@@ -1,0 +1,946 @@
+#include "EvsGameFramework.h"
+#include "EvsGameSubsystems.h"
+#include "EvsGameRules.h"
+#include "EvsBattleSubsystem.h"
+#include "EvsHudWidget.h"
+#include "EvsUnitSubsystem.h"
+#include "EvsWorldActors.h"
+#include "EvsGroundSubsystem.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+#include "Misc/App.h"
+
+namespace
+{
+	// 自動試験が、場面を組み立てない素のワールドを使うための切り替え。
+	TAutoConsoleVariable<int32> CVarAutoBuildScenario(
+		TEXT("evs.Scenario.AutoBuild"), 1,
+		TEXT("1: ゲームの開始時に GameData/scenario_minimal.json の場面を組み立てる。0: 組み立てない（自動試験用）。"));
+
+	const FName PotionItemId(TEXT("potion"));
+	const FString SaveSlotName(TEXT("slot1"));
+
+	template <typename SubsystemType>
+	SubsystemType* GetGameSubsystem(const UObject* WorldContext)
+	{
+		const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+		UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		return GameInstance ? GameInstance->GetSubsystem<SubsystemType>() : nullptr;
+	}
+
+	// 升目からはみ出さない、種から決まる散らし方。
+	FVector2D ScatterOffset(int32 Index, float SpreadCm)
+	{
+		const double Angle = Index * 2.39996322972865332;
+		const double Radius = SpreadCm * FMath::Sqrt((Index + 0.5) / 16.0);
+		return FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * FMath::Min<double>(Radius, SpreadCm * 3.0);
+	}
+}
+
+// ================= AEvsChest =================
+
+AEvsChest::AEvsChest()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(Mesh);
+	Mesh->SetMobility(EComponentMobility::Movable);
+}
+
+void AEvsChest::Setup(const FEvsChestDef& InDef)
+{
+	Def = InDef;
+	RefreshVisual();
+}
+
+void AEvsChest::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		Mesh->SetStaticMesh(Cube);
+		Mesh->SetWorldScale3D(FVector(0.9, 0.6, 0.6));
+	}
+	RefreshVisual();
+}
+
+FName AEvsChest::GetFlagName() const
+{
+	return FName(*FString::Printf(TEXT("chest.%s"), *Def.Id.ToString()));
+}
+
+void AEvsChest::RefreshVisual()
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const bool bOpened = Progress && Progress->HasFlag(GetFlagName());
+	// 【暫定】開いた宝箱は色を暗くするだけ。
+	const FLinearColor Color = bOpened ? FLinearColor(0.12f, 0.08f, 0.05f) : FLinearColor(0.75f, 0.50f, 0.10f);
+	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
+	{
+		Mesh->SetMaterial(0, Material);
+	}
+}
+
+bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Progress || !Inventory || !Master)
+	{
+		OutMessage = TEXT("いまは調べられません");
+		return false;
+	}
+	if (Progress->HasFlag(GetFlagName()))
+	{
+		OutMessage = TEXT("宝箱は空っぽだ");
+		return false;
+	}
+	// 品物を渡せたときだけ「開けた」と記録する（渡せずに開いてしまうことを防ぐ）。
+	if (!Inventory->AddItem(Def.Item, Def.Count))
+	{
+		OutMessage = TEXT("宝箱の中身を受け取れなかった");
+		return false;
+	}
+	Progress->SetFlag(GetFlagName());
+	RefreshVisual();
+	const FEvsItemDef* Item = Master->Get().FindItem(Def.Item);
+	OutMessage = FString::Printf(TEXT("%s を %d 個手に入れた"), Item ? *Item->Name : *Def.Item.ToString(), Def.Count);
+	return true;
+}
+
+// ================= AEvsPlayerCharacter =================
+
+AEvsPlayerCharacter::AEvsPlayerCharacter()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	GetCapsuleComponent()->InitCapsuleSize(40.f, 90.f);
+
+	bUseControllerRotationYaw = false;
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->bOrientRotationToMovement = true;
+	Movement->RotationRate = FRotator(0.0, 720.0, 0.0);
+	Movement->MaxWalkSpeed = 600.f;
+	Movement->SetWalkableFloorAngle(50.f);
+
+	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
+	CameraArm->SetupAttachment(GetCapsuleComponent());
+	CameraArm->TargetArmLength = 1100.f;
+	CameraArm->bUsePawnControlRotation = true;
+	CameraArm->bDoCollisionTest = false;
+	CameraArm->SetRelativeLocation(FVector(0.0, 0.0, 60.0));
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(CameraArm);
+
+	// 【暫定】主人公の体は金色の円柱。正式には人物のモデル（仕様書 16.02）。
+	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(GetCapsuleComponent());
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body->SetRelativeScale3D(FVector(0.8, 0.8, 1.8));
+}
+
+void AEvsPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+	{
+		Body->SetStaticMesh(Cylinder);
+	}
+	if (UMaterialInstanceDynamic* Gold = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 0.78f, 0.10f)))
+	{
+		Body->SetMaterial(0, Gold);
+	}
+	if (AController* OwnerController = GetController())
+	{
+		OwnerController->SetControlRotation(FRotator(-35.0, 0.0, 0.0));
+	}
+	RegisterUnit();
+}
+
+void AEvsPlayerCharacter::RegisterUnit()
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Units || !Master || !Party)
+	{
+		return;
+	}
+	const FEvsPartyMember* Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
+	int32 TypeIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Type = Protagonist ? Master->Get().FindUnitType(Protagonist->UnitType, &TypeIndex) : nullptr;
+	if (!Type)
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("主人公の単位の種類がマスターデータにありません。主人公を人物として登録できません"));
+		return;
+	}
+	FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Protagonist->Level, INDEX_NONE);
+	Params.PersonId = Protagonist->PersonId;
+	Params.Team = EEvsTeam::Ally;
+	Params.Location = GetFeetLocation();
+	Params.bActorDriven = true;
+	UnitId = Units->SpawnUnit(Params);
+	AttackPower = Params.Attack;
+	Units->SetLeaderActor(this, UnitId, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+}
+
+FVector AEvsPlayerCharacter::GetFeetLocation() const
+{
+	return GetActorLocation() - FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+}
+
+bool AEvsPlayerCharacter::IsDown() const
+{
+	const UWorld* World = GetWorld();
+	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	return Units && Units->GetUnitHealth(UnitId, Hp, MaxHp) && Hp <= 0.f;
+}
+
+void AEvsPlayerCharacter::MoveInput(const FVector2D& Value)
+{
+	if (!Controller || IsDown())
+	{
+		return;
+	}
+	const FRotator YawRotation(0.0, Controller->GetControlRotation().Yaw, 0.0);
+	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	AddMovementInput(Forward, Value.Y);
+	AddMovementInput(Right, Value.X);
+}
+
+void AEvsPlayerCharacter::LookInput(const FVector2D& Value)
+{
+	AddControllerYawInput(Value.X);
+	AddControllerPitchInput(-Value.Y);
+}
+
+void AEvsPlayerCharacter::ZoomInput(float Value)
+{
+	CameraArm->TargetArmLength = FMath::Clamp(CameraArm->TargetArmLength - Value * 150.f, 400.f, 4000.f);
+}
+
+bool AEvsPlayerCharacter::Attack()
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units || UnitId == 0 || IsDown())
+	{
+		return false;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (Now < NextAttackTime)
+	{
+		return false;
+	}
+	NextAttackTime = Now + AttackIntervalSec;
+	const FVector Center = GetFeetLocation() + GetActorForwardVector() * AttackReachCm;
+	Units->QueueAreaAttack(Center, AttackRadiusCm, EEvsTeam::Ally, AttackPower, UnitId);
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("PlayerAttack"));
+	}
+	return true;
+}
+
+bool AEvsPlayerCharacter::Interact(FString& OutMessage)
+{
+	if (IsDown())
+	{
+		return false;
+	}
+	AActor* Best = nullptr;
+	double BestDistSq = FMath::Square<double>(InteractRadiusCm);
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (!It->Implements<UEvsInteractable>())
+		{
+			continue;
+		}
+		const double DistSq = FVector::DistSquared2D(It->GetActorLocation(), GetActorLocation());
+		if (DistSq <= BestDistSq)
+		{
+			Best = *It;
+			BestDistSq = DistSq;
+		}
+	}
+	if (IEvsInteractable* Interactable = Cast<IEvsInteractable>(Best))
+	{
+		return Interactable->Interact(this, OutMessage);
+	}
+	OutMessage = TEXT("近くに調べられるものはない");
+	return false;
+}
+
+// ================= AEvsPlayerController =================
+
+AEvsPlayerController::AEvsPlayerController()
+{
+	bShowMouseCursor = false;
+}
+
+void AEvsPlayerController::EnsureInputObjects()
+{
+	if (MappingContext)
+	{
+		return;
+	}
+	auto MakeAction = [this](const TCHAR* Name, EInputActionValueType Type, bool bWhenPaused)
+	{
+		UInputAction* Action = NewObject<UInputAction>(this, Name);
+		Action->ValueType = Type;
+		Action->bTriggerWhenPaused = bWhenPaused;
+		return Action;
+	};
+	MoveAction = MakeAction(TEXT("IA_Move"), EInputActionValueType::Axis2D, false);
+	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D, true);
+	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D, true);
+	AttackAction = MakeAction(TEXT("IA_Attack"), EInputActionValueType::Boolean, false);
+	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean, false);
+	PauseAction = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean, true);
+	// 号令・持ち物の表示は、一時停止の間も出せる（決定記録 DEC-037）。
+	OrderFollowAction = MakeAction(TEXT("IA_OrderFollow"), EInputActionValueType::Boolean, true);
+	OrderAttackAction = MakeAction(TEXT("IA_OrderAttack"), EInputActionValueType::Boolean, true);
+	OrderHoldAction = MakeAction(TEXT("IA_OrderHold"), EInputActionValueType::Boolean, true);
+	SaveAction = MakeAction(TEXT("IA_Save"), EInputActionValueType::Boolean, true);
+	LoadAction = MakeAction(TEXT("IA_Load"), EInputActionValueType::Boolean, true);
+	InventoryAction = MakeAction(TEXT("IA_Inventory"), EInputActionValueType::Boolean, true);
+	PotionAction = MakeAction(TEXT("IA_Potion"), EInputActionValueType::Boolean, false);
+
+	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Evs"));
+	auto MapAxis = [this](const UInputAction* Action, FKey Key, bool bSwizzle, bool bNegate)
+	{
+		FEnhancedActionKeyMapping& Mapping = MappingContext->MapKey(Action, Key);
+		if (bSwizzle)
+		{
+			UInputModifierSwizzleAxis* Swizzle = NewObject<UInputModifierSwizzleAxis>(MappingContext);
+			Swizzle->Order = EInputAxisSwizzle::YXZ;
+			Mapping.Modifiers.Add(Swizzle);
+		}
+		if (bNegate)
+		{
+			Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(MappingContext));
+		}
+	};
+	// 移動：X が右、Y が前。
+	MapAxis(MoveAction, EKeys::W, true, false);
+	MapAxis(MoveAction, EKeys::S, true, true);
+	MapAxis(MoveAction, EKeys::D, false, false);
+	MapAxis(MoveAction, EKeys::A, false, true);
+	MappingContext->MapKey(LookAction, EKeys::Mouse2D);
+	MappingContext->MapKey(ZoomAction, EKeys::MouseWheelAxis);
+	MappingContext->MapKey(AttackAction, EKeys::LeftMouseButton);
+	MappingContext->MapKey(AttackAction, EKeys::SpaceBar);
+	MappingContext->MapKey(InteractAction, EKeys::E);
+	MappingContext->MapKey(PauseAction, EKeys::P);
+	MappingContext->MapKey(OrderFollowAction, EKeys::One);
+	MappingContext->MapKey(OrderAttackAction, EKeys::Two);
+	MappingContext->MapKey(OrderHoldAction, EKeys::Three);
+	MappingContext->MapKey(SaveAction, EKeys::F5);
+	MappingContext->MapKey(LoadAction, EKeys::F9);
+	MappingContext->MapKey(InventoryAction, EKeys::I);
+	MappingContext->MapKey(PotionAction, EKeys::Q);
+}
+
+void AEvsPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+	EnsureInputObjects();
+	UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent);
+	if (!Input)
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("Enhanced Input が使えません。Config/DefaultInput.ini を確かめてください"));
+		return;
+	}
+	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnMove);
+	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnLook);
+	Input->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnZoom);
+	Input->BindAction(AttackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnAttack);
+	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnInteract);
+	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPause);
+	Input->BindAction(OrderFollowAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderFollow);
+	Input->BindAction(OrderAttackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderAttack);
+	Input->BindAction(OrderHoldAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderHold);
+	Input->BindAction(SaveAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnSave);
+	Input->BindAction(LoadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnLoad);
+	Input->BindAction(InventoryAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnToggleInventory);
+	Input->BindAction(PotionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnUsePotion);
+}
+
+void AEvsPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+	EnsureInputObjects();
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			InputSubsystem->AddMappingContext(MappingContext, 0);
+		}
+	}
+	SetInputMode(FInputModeGameOnly());
+}
+
+AEvsPlayerCharacter* AEvsPlayerController::GetEvsCharacter() const
+{
+	return Cast<AEvsPlayerCharacter>(GetPawn());
+}
+
+void AEvsPlayerController::Notify(const FString& Message) const
+{
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		Notice->Post(Message);
+	}
+}
+
+void AEvsPlayerController::OnMove(const FInputActionValue& Value)
+{
+	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
+	{
+		Hero->MoveInput(Value.Get<FVector2D>());
+	}
+}
+
+void AEvsPlayerController::OnLook(const FInputActionValue& Value)
+{
+	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
+	{
+		Hero->LookInput(Value.Get<FVector2D>());
+	}
+}
+
+void AEvsPlayerController::OnZoom(const FInputActionValue& Value)
+{
+	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
+	{
+		Hero->ZoomInput(Value.Get<float>());
+	}
+}
+
+void AEvsPlayerController::OnAttack()
+{
+	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
+	{
+		Hero->Attack();
+	}
+}
+
+void AEvsPlayerController::OnInteract()
+{
+	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
+	{
+		FString Message;
+		Hero->Interact(Message);
+		if (!Message.IsEmpty())
+		{
+			Notify(Message);
+		}
+	}
+}
+
+void AEvsPlayerController::OnPause()
+{
+	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+	{
+		Battle->SetPaused(!Battle->IsPaused());
+	}
+}
+
+void AEvsPlayerController::OnOrderFollow()
+{
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		Units->SetPartyOrder(EEvsPartyOrder::Follow);
+		Notify(TEXT("号令：追従"));
+	}
+}
+
+void AEvsPlayerController::OnOrderAttack()
+{
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		Units->SetPartyOrder(EEvsPartyOrder::Attack);
+		Notify(TEXT("号令：攻撃"));
+	}
+}
+
+void AEvsPlayerController::OnOrderHold()
+{
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		Units->SetPartyOrder(EEvsPartyOrder::Hold);
+		Notify(TEXT("号令：待機"));
+	}
+}
+
+void AEvsPlayerController::OnSave()
+{
+	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
+	AEvsPlayerCharacter* Hero = GetEvsCharacter();
+	if (!Save || !Hero)
+	{
+		return;
+	}
+	FString Error;
+	if (Save->SaveToSlot(SaveSlotName, Hero->GetFeetLocation(), Error))
+	{
+		Notify(TEXT("保存しました"));
+	}
+	else
+	{
+		Notify(FString::Printf(TEXT("保存できませんでした：%s"), *Error));
+	}
+}
+
+void AEvsPlayerController::OnLoad()
+{
+	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
+	AEvsPlayerCharacter* Hero = GetEvsCharacter();
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (!Save || !Hero || !GameMode)
+	{
+		return;
+	}
+	FString Error;
+	FVector Location;
+	if (!Save->LoadFromSlot(SaveSlotName, Location, Error))
+	{
+		Notify(FString::Printf(TEXT("読み込めませんでした：%s"), *Error));
+		return;
+	}
+	Hero->SetActorLocation(Location + FVector(0.0, 0.0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+	GameMode->RebuildUnitsFromState();
+	Notify(TEXT("読み込みました"));
+}
+
+void AEvsPlayerController::OnToggleInventory()
+{
+	if (AEvsHUD* Hud = GetHUD<AEvsHUD>())
+	{
+		Hud->ToggleInventory();
+	}
+}
+
+void AEvsPlayerController::OnUsePotion()
+{
+	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+	{
+		FString Message;
+		Battle->UsePotionOnLeader(PotionItemId, Message);
+		Notify(Message);
+	}
+}
+
+// ================= AEvsHUD =================
+
+void AEvsHUD::BeginPlay()
+{
+	Super::BeginPlay();
+	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	if (!Viewport)
+	{
+		return;	// 画面なしの実行では表示を作らない
+	}
+	SAssignNew(Widget, SEvsHudWidget).OwnerHud(this);
+	Viewport->AddViewportWidgetContent(Widget.ToSharedRef(), 10);
+}
+
+void AEvsHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (Widget.IsValid())
+	{
+		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+		{
+			Viewport->RemoveViewportWidgetContent(Widget.ToSharedRef());
+		}
+		Widget.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+// ================= AEvsGameMode =================
+
+AEvsGameMode::AEvsGameMode()
+{
+	DefaultPawnClass = AEvsPlayerCharacter::StaticClass();
+	PlayerControllerClass = AEvsPlayerController::StaticClass();
+	HUDClass = AEvsHUD::StaticClass();
+}
+
+void AEvsGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	if (CVarAutoBuildScenario.GetValueOnGameThread() != 0)
+	{
+		BuildScene();
+	}
+}
+
+void AEvsGameMode::BuildScene()
+{
+	UWorld* World = GetWorld();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!World || !Master || !Master->IsLoaded())
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("マスターデータを読めていないため、場面を組み立てられません"));
+		return;
+	}
+	const FEvsScenarioDef& Scenario = Master->Get().Scenario;
+
+	// 光と空。
+	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-50.0, 35.0, 0.0)))
+	{
+		Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+		if (UDirectionalLightComponent* SunLight = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		{
+			SunLight->SetAtmosphereSunLight(true);
+		}
+	}
+	World->SpawnActor<ASkyAtmosphere>();
+	if (ASkyLight* Sky = World->SpawnActor<ASkyLight>())
+	{
+		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+		Sky->GetLightComponent()->SetRealTimeCapture(true);
+	}
+	World->SpawnActor<AExponentialHeightFog>();
+
+	// 地形。【暫定】計算で作るなだらかな地形を、動的メッシュで表示する。
+	FEvsTerrainSettings Settings;
+	Settings.Seed = Scenario.TerrainSeed;
+	const TArray<FEvsMountainDef> NoMountains;
+	if (AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>())
+	{
+		Info->WorldId = TEXT("minimal");
+		Info->SetTerrain(Settings, NoMountains);
+	}
+	const FEvsTerrainSampler Sampler(Settings, NoMountains);
+	if (AEvsTerrainActor* Terrain = World->SpawnActor<AEvsTerrainActor>())
+	{
+		Terrain->Build(Sampler, 0.0, 0.0, Scenario.TerrainSizeM, Scenario.TerrainCellM);
+	}
+
+	// 主人公の出発点。
+	StartLocation = FVector(Scenario.PlayerStart.X * 100.0, Scenario.PlayerStart.Y * 100.0,
+		Sampler.BaseHeight(Scenario.PlayerStart.X, Scenario.PlayerStart.Y) * 100.0);
+	PlayerStart = World->SpawnActor<APlayerStart>(StartLocation + FVector(0.0, 0.0, 120.0), FRotator::ZeroRotator);
+	bSceneBuilt = true;
+}
+
+AActor* AEvsGameMode::ChoosePlayerStart_Implementation(AController* Player)
+{
+	if (PlayerStart)
+	{
+		return PlayerStart;
+	}
+	return Super::ChoosePlayerStart_Implementation(Player);
+}
+
+void AEvsGameMode::RegisterBehaviors()
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Units || !Master)
+	{
+		return;
+	}
+	for (const FEvsBehaviorProgram& Program : Master->Get().Behaviors)
+	{
+		TArray<FString> Errors;
+		if (Units->RegisterBehaviorProgram(Program, Errors) == INDEX_NONE)
+		{
+			for (const FString& Error : Errors)
+			{
+				UE_LOG(LogEvsGame, Error, TEXT("行動プログラムを登録できません: %s"), *Error);
+			}
+		}
+	}
+}
+
+int32 AEvsGameMode::FindBehaviorIndex(const FString& Name) const
+{
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	return Units ? Units->FindBehaviorProgram(Name) : INDEX_NONE;
+}
+
+void AEvsGameMode::StartPlay()
+{
+	// 行動プログラムは、人物を出す前に登録しておく。
+	RegisterBehaviors();
+	// ここで各アクターの BeginPlay が呼ばれ、主人公が人物として登録される。
+	Super::StartPlay();
+	if (!bSceneBuilt)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	if (Units)
+	{
+		if (!Units->GetLeaderActor())
+		{
+			// 主人公のいないワールド（自動試験）では、出発点を主人公の位置として扱う。
+			Units->SetLeaderLocation(StartLocation);
+		}
+		Units->OnUnitDied.AddUObject(this, &AEvsGameMode::HandleUnitDied);
+	}
+	if (UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>())
+	{
+		Battle->SetRespawnLocation(StartLocation);
+		Battle->OnBattleStateChanged.AddUObject(this, &AEvsGameMode::HandleBattleStateChanged);
+	}
+	SpawnMissingCompanions();
+	SpawnEnemies();
+	SpawnChests();
+	SetupAutoShot();
+}
+
+// 【検証用】起動の引数に -EvsAutoShot を付けると、決まった時刻に画面を保存して終了する。
+// 画面を出さない実行（-RenderOffscreen）で、表示が正しいかを画像で確かめるために使う。遊びの機能ではない。
+void AEvsGameMode::SetupAutoShot()
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("EvsAutoShot")))
+	{
+		return;
+	}
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Screens"));
+	FTimerManager& Timers = GetWorldTimerManager();
+	FTimerHandle Handle;
+	Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [Dir]()
+	{
+		UE_LOG(LogEvsGame, Display, TEXT("検証用：開始時の画面を保存します。直近のフレームは %.1f fps 相当（画面を出さない実行での参考値）"), FApp::GetDeltaTime() > 0.0 ? 1.0 / FApp::GetDeltaTime() : 0.0);
+		FScreenshotRequest::RequestScreenshot(Dir / TEXT("autoshot_1_start.png"), true, false);
+	}), 8.f, false);
+	Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		// 主人公を最初の敵の群れの手前へ移し、号令を「攻撃」にする。
+		const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+		UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+		const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+		if (!Master || !Units || Master->Get().Scenario.EnemyGroups.Num() == 0)
+		{
+			return;
+		}
+		const FEvsEnemyGroupDef& Group = Master->Get().Scenario.EnemyGroups[0];
+		for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			FVector Location((Group.Center.X - 22.0) * 100.0, Group.Center.Y * 100.0, 0.0);
+			Location.Z = (Ground ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0;
+			It->SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
+			if (AController* PlayerController = It->GetController())
+			{
+				PlayerController->SetControlRotation(FRotator(-30.0, 0.0, 0.0));
+			}
+		}
+		Units->SetPartyOrder(EEvsPartyOrder::Attack);
+	}), 10.f, false);
+	Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [Dir]()
+	{
+		UE_LOG(LogEvsGame, Display, TEXT("検証用：戦闘中の画面を保存します。直近のフレームは %.1f fps 相当（画面を出さない実行での参考値）"), FApp::GetDeltaTime() > 0.0 ? 1.0 / FApp::GetDeltaTime() : 0.0);
+		FScreenshotRequest::RequestScreenshot(Dir / TEXT("autoshot_2_battle.png"), true, false);
+	}), 20.f, false);
+	Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, []()
+	{
+		FPlatformMisc::RequestExit(false);
+	}), 24.f, false);
+}
+
+int32 AEvsGameMode::SpawnMissingCompanions()
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsGroundSubsystem* Ground = World ? World->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	if (!Units || !Master || !Party)
+	{
+		return 0;
+	}
+	const FVector Around = Units->GetLeaderLocation();
+	int32 Spawned = 0;
+	int32 Slot = 0;
+	for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+	{
+		if (Member.Protagonist || Member.State != EEvsMemberState::Active)
+		{
+			continue;
+		}
+		++Slot;
+		if (CompanionUnitByPerson.Contains(Member.PersonId))
+		{
+			continue;
+		}
+		int32 TypeIndex = INDEX_NONE;
+		const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Member.UnitType, &TypeIndex);
+		if (!Type)
+		{
+			UE_LOG(LogEvsGame, Error, TEXT("%s の単位の種類「%s」がありません。ワールドへ出せません"), *Member.Name, *Member.UnitType.ToString());
+			continue;
+		}
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member.Level, FindBehaviorIndex(Type->Behavior));
+		Params.PersonId = Member.PersonId;
+		Params.Team = EEvsTeam::Ally;
+		const FVector2D Offset = ScatterOffset(Slot, 400.f);
+		Params.Location = FVector(Around.X + Offset.X, Around.Y + Offset.Y, Around.Z);
+		if (Ground && Ground->HasTerrain())
+		{
+			Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
+		}
+		const int32 NewUnitId = Units->SpawnUnit(Params);
+		if (NewUnitId != 0)
+		{
+			CompanionUnitByPerson.Add(Member.PersonId, NewUnitId);
+			++Spawned;
+		}
+	}
+	return Spawned;
+}
+
+void AEvsGameMode::SpawnEnemies()
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Units || !Master)
+	{
+		return;
+	}
+	for (const FEvsEnemyGroupDef& Group : Master->Get().Scenario.EnemyGroups)
+	{
+		int32 TypeIndex = INDEX_NONE;
+		const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Group.UnitType, &TypeIndex);
+		if (!Type)
+		{
+			continue;
+		}
+		const int32 BehaviorIndex = FindBehaviorIndex(Type->Behavior);
+		for (int32 Index = 0; Index < Group.Count; ++Index)
+		{
+			FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, BehaviorIndex);
+			Params.Team = EEvsTeam::Enemy;
+			const FVector2D Offset = ScatterOffset(Index, Group.SpreadM * 100.f);
+			Params.Location = FVector(Group.Center.X * 100.0 + Offset.X, Group.Center.Y * 100.0 + Offset.Y, 0.0);
+			if (Ground && Ground->HasTerrain())
+			{
+				Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
+			}
+			Units->SpawnUnit(Params);
+		}
+	}
+}
+
+void AEvsGameMode::SpawnChests()
+{
+	UWorld* World = GetWorld();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	for (const FEvsChestDef& Def : Master->Get().Scenario.Chests)
+	{
+		FVector Location(Def.Location.X * 100.0, Def.Location.Y * 100.0, 0.0);
+		if (Ground && Ground->HasTerrain())
+		{
+			Location.Z = Ground->GetGroundZ(Location.X, Location.Y);
+		}
+		Location.Z += 30.0;
+		if (AEvsChest* Chest = World->SpawnActor<AEvsChest>(Location, FRotator::ZeroRotator))
+		{
+			Chest->Setup(Def);
+			Chests.Add(Chest);
+		}
+	}
+}
+
+void AEvsGameMode::HandleUnitDied(const FEvsUnitDeath& Death)
+{
+	if (Death.Team == EEvsTeam::Ally && Death.PersonId > 0)
+	{
+		CompanionUnitByPerson.Remove(Death.PersonId);
+	}
+}
+
+void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
+{
+	if (bInBattle)
+	{
+		return;
+	}
+	// 【暫定】戦闘が終わったら、戦闘不能の仲間を同行中へ戻し、主人公の近くへ出し直す。
+	// 正式な復帰の条件（宿屋・回復など）は未確定（仕様書 06.10）。
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Party && Party->ReviveAll() > 0)
+	{
+		const int32 Spawned = SpawnMissingCompanions();
+		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		{
+			Notice->Post(FString::Printf(TEXT("戦闘不能の仲間 %d 人が復帰した"), Spawned));
+		}
+	}
+}
+
+void AEvsGameMode::RebuildUnitsFromState()
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units)
+	{
+		return;
+	}
+	Units->DespawnAllUnits();
+	CompanionUnitByPerson.Reset();
+	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
+	{
+		It->RegisterUnit();
+	}
+	if (!Units->GetLeaderActor())
+	{
+		Units->SetLeaderLocation(StartLocation);
+	}
+	SpawnMissingCompanions();
+	// 【暫定】敵は、倒した数に関係なく最初の配置で出し直す（敵の状態は保存していない）。
+	SpawnEnemies();
+	for (AEvsChest* Chest : Chests)
+	{
+		if (Chest)
+		{
+			Chest->RefreshVisual();
+		}
+	}
+}

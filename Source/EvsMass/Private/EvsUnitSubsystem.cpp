@@ -1,0 +1,432 @@
+#include "EvsUnitSubsystem.h"
+#include "EvsUnitVisualizer.h"
+#include "MassEntityManager.h"
+#include "MassEntitySubsystem.h"
+#include "Mass/EntityFragments.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+DEFINE_LOG_CATEGORY(LogEvsMass);
+
+namespace
+{
+	TAutoConsoleVariable<int32> CVarShowUnitVisuals(
+		TEXT("evs.Units.ShowVisuals"), 1,
+		TEXT("1: 人物の仮の表示（円柱）を出す。0: 出さない（処理時間の切り分け用）。"));
+}
+
+bool UEvsUnitSubsystem::ShouldShowVisuals()
+{
+	return CVarShowUnitVisuals.GetValueOnGameThread() != 0;
+}
+
+// ---------------- FEvsSpatialHash ----------------
+
+void FEvsSpatialHash::Reset()
+{
+	Entries.Reset();
+	IndexByEntity.Reset();
+	for (TPair<FIntPoint, TArray<int32>>& Cell : Cells)
+	{
+		Cell.Value.Reset();
+	}
+	// 人物が動き回ると空の升目がたまるので、ときどき捨てる。
+	if (Cells.Num() > 4096)
+	{
+		Cells.Empty();
+	}
+}
+
+void FEvsSpatialHash::Add(const FEvsSpatialEntry& Entry)
+{
+	const int32 Index = Entries.Add(Entry);
+	const FIntPoint Key(FMath::FloorToInt32(Entry.Location.X / CellCm), FMath::FloorToInt32(Entry.Location.Y / CellCm));
+	Cells.FindOrAdd(Key).Add(Index);
+	IndexByEntity.Add(Entry.Entity, Index);
+}
+
+const FEvsSpatialEntry* FEvsSpatialHash::Find(FMassEntityHandle Entity) const
+{
+	if (const int32* Index = IndexByEntity.Find(Entity))
+	{
+		return &Entries[*Index];
+	}
+	return nullptr;
+}
+
+// ---------------- FEvsFrameStats ----------------
+
+void FEvsFrameStats::EndFrame()
+{
+	double FrameMs = 0.0;
+	for (int32 Index = 0; Index < NumProcessors; ++Index)
+	{
+		const uint64 Cycles = CyclesThisFrame[Index].exchange(0, std::memory_order_relaxed);
+		const double Ms = FPlatformTime::ToMilliseconds64(Cycles);
+		TotalMsByProcessor[Index] += Ms;
+		if (Ms > MaxMsByProcessor[Index])
+		{
+			MaxMsByProcessor[Index] = Ms;
+			MaxFrameByProcessor[Index] = Frames;
+		}
+		FrameMs += Ms;
+	}
+	if (FrameMs <= 0.0)
+	{
+		return;	// 人物の処理が動かなかったフレームは数えない
+	}
+	TotalMs += FrameMs;
+	if (FrameMs > MaxMs)
+	{
+		MaxMs = FrameMs;
+		MaxFrameIndex = Frames;
+	}
+	++Frames;
+}
+
+void FEvsFrameStats::Reset()
+{
+	for (int32 Index = 0; Index < NumProcessors; ++Index)
+	{
+		CyclesThisFrame[Index].store(0, std::memory_order_relaxed);
+		TotalMsByProcessor[Index] = 0.0;
+		MaxMsByProcessor[Index] = 0.0;
+		MaxFrameByProcessor[Index] = -1;
+	}
+	TotalMs = 0.0;
+	MaxMs = 0.0;
+	Frames = 0;
+	MaxFrameIndex = -1;
+}
+
+const TCHAR* FEvsFrameStats::GetProcessorName(EEvsProcessorId Id)
+{
+	switch (Id)
+	{
+	case EEvsProcessorId::ActorSync: return TEXT("actorSync");
+	case EEvsProcessorId::SpatialHash: return TEXT("spatialHash");
+	case EEvsProcessorId::Targeting: return TEXT("targeting");
+	case EEvsProcessorId::Behavior: return TEXT("behavior");
+	case EEvsProcessorId::Steering: return TEXT("steering");
+	case EEvsProcessorId::Attack: return TEXT("attack");
+	case EEvsProcessorId::Damage: return TEXT("damage");
+	case EEvsProcessorId::VisualSync: return TEXT("visualSync");
+	default: return TEXT("unknown");
+	}
+}
+
+// ---------------- UEvsUnitSubsystem ----------------
+
+void UEvsUnitSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Collection.InitializeDependency<UMassEntitySubsystem>();
+	Super::Initialize(Collection);
+}
+
+void UEvsUnitSubsystem::Deinitialize()
+{
+	Units.Reset();
+	OnUnitDied.Clear();
+	Super::Deinitialize();
+}
+
+TStatId UEvsUnitSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UEvsUnitSubsystem, STATGROUP_Tickables);
+}
+
+FMassEntityManager* UEvsUnitSubsystem::GetEntityManager() const
+{
+	if (const UWorld* World = GetWorld())
+	{
+		if (UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>())
+		{
+			return &EntitySubsystem->GetMutableEntityManager();
+		}
+	}
+	return nullptr;
+}
+
+void UEvsUnitSubsystem::EnsureArchetypes(FMassEntityManager& EntityManager)
+{
+	if (UnitArchetype.IsValid())
+	{
+		return;
+	}
+	const UScriptStruct* Common[] = {
+		FTransformFragment::StaticStruct(),
+		FEvsUnitFragment::StaticStruct(),
+		FEvsHealthFragment::StaticStruct(),
+		FEvsCombatStatsFragment::StaticStruct(),
+		FEvsAttackStateFragment::StaticStruct(),
+		FEvsTargetFragment::StaticStruct(),
+		FEvsPerceptionFragment::StaticStruct(),
+		FEvsBehaviorFragment::StaticStruct(),
+		FEvsMoveFragment::StaticStruct(),
+	};
+	UnitArchetype = EntityManager.CreateArchetype(MakeArrayView(Common));
+
+	TArray<const UScriptStruct*> WithTag(Common, UE_ARRAY_COUNT(Common));
+	WithTag.Add(FEvsActorDrivenTag::StaticStruct());
+	ActorDrivenArchetype = EntityManager.CreateArchetype(MakeArrayView(WithTag));
+}
+
+int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
+{
+	check(IsInGameThread());
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!EntityManager)
+	{
+		UE_LOG(LogEvsMass, Error, TEXT("人物を生成できません：MassEntity のサブシステムがありません"));
+		return 0;
+	}
+	if (EntityManager->IsProcessing())
+	{
+		UE_LOG(LogEvsMass, Error, TEXT("人物の処理が動いている間は生成できません"));
+		return 0;
+	}
+	EnsureArchetypes(*EntityManager);
+
+	const FMassEntityHandle Entity = EntityManager->CreateEntity(Params.bActorDriven ? ActorDrivenArchetype : UnitArchetype);
+	const int32 UnitId = NextUnitId++;
+
+	EntityManager->GetFragmentDataChecked<FTransformFragment>(Entity).GetMutableTransform().SetLocation(Params.Location);
+
+	FEvsUnitFragment& Unit = EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Entity);
+	Unit.UnitId = UnitId;
+	Unit.PersonId = Params.PersonId;
+	Unit.TypeIndex = Params.TypeIndex;
+	Unit.Team = Params.Team;
+	Unit.FormationSlot = (Params.Team == EEvsTeam::Ally && !Params.bActorDriven) ? NextAllySlot++ : 0;
+
+	FEvsHealthFragment& Health = EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Entity);
+	Health.MaxHp = FMath::Max(1.f, Params.MaxHp);
+	Health.Hp = Params.Hp < 0.f ? Health.MaxHp : FMath::Min(Params.Hp, Health.MaxHp);
+
+	FEvsCombatStatsFragment& Stat = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Entity);
+	Stat.Attack = Params.Attack;
+	Stat.Defense = Params.Defense;
+	Stat.RangeCm = Params.RangeCm;
+	Stat.IntervalSec = FMath::Max(0.05f, Params.IntervalSec);
+	Stat.SpeedCm = Params.SpeedCm;
+	Stat.RadiusCm = Params.RadiusCm;
+	Stat.AggroCm = Params.AggroCm;
+
+	// 探す時刻を人ごとにずらし、同じフレームに探索が集中しないようにする。
+	const double Now = GetWorld()->GetTimeSeconds();
+	EntityManager->GetFragmentDataChecked<FEvsTargetFragment>(Entity).NextSearchTime = Now + (UnitId % 10) * 0.05;
+	EntityManager->GetFragmentDataChecked<FEvsAttackStateFragment>(Entity).NextAttackTime = Now + (UnitId % 7) * 0.1;
+	EntityManager->GetFragmentDataChecked<FEvsBehaviorFragment>(Entity).ProgramIndex = Programs.IsValidIndex(Params.BehaviorIndex) ? Params.BehaviorIndex : INDEX_NONE;
+
+	FUnitRecord Record;
+	Record.Entity = Entity;
+	Record.Team = Params.Team;
+	Units.Add(UnitId, Record);
+	++AliveCount[static_cast<int32>(Params.Team)];
+	return UnitId;
+}
+
+void UEvsUnitSubsystem::DespawnAllUnits()
+{
+	check(IsInGameThread());
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (EntityManager && !EntityManager->IsProcessing())
+	{
+		TArray<FMassEntityHandle> Entities;
+		for (const TPair<int32, FUnitRecord>& Pair : Units)
+		{
+			if (EntityManager->IsEntityValid(Pair.Value.Entity))
+			{
+				Entities.Add(Pair.Value.Entity);
+			}
+		}
+		EntityManager->BatchDestroyEntities(Entities);
+	}
+	Units.Reset();
+	AliveCount[0] = AliveCount[1] = 0;
+	NextAllySlot = 0;
+	LeaderUnitId = 0;
+	LeaderActor.Reset();
+	SpatialHash.Reset();
+	DamageRequests.Reset();
+	AreaAttacks.Reset();
+	PendingDeaths.Reset();
+	UpdateVisuals({}, {});
+}
+
+int32 UEvsUnitSubsystem::GetAliveCount(EEvsTeam Team) const
+{
+	return AliveCount[static_cast<int32>(Team)];
+}
+
+bool UEvsUnitSubsystem::GetUnitHealth(int32 UnitId, float& OutHp, float& OutMaxHp) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	const FEvsHealthFragment& Health = EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Record->Entity);
+	OutHp = Health.Hp;
+	OutMaxHp = Health.MaxHp;
+	return true;
+}
+
+bool UEvsUnitSubsystem::SetUnitHealth(int32 UnitId, float Hp)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	FEvsHealthFragment& Health = EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Record->Entity);
+	Health.Hp = FMath::Clamp(Hp, 0.f, Health.MaxHp);
+	return true;
+}
+
+bool UEvsUnitSubsystem::GetUnitLocation(int32 UnitId, FVector& OutLocation) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	OutLocation = EntityManager->GetFragmentDataChecked<FTransformFragment>(Record->Entity).GetTransform().GetLocation();
+	return true;
+}
+
+bool UEvsUnitSubsystem::SetUnitLocation(int32 UnitId, const FVector& Location)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	EntityManager->GetFragmentDataChecked<FTransformFragment>(Record->Entity).GetMutableTransform().SetLocation(Location);
+	return true;
+}
+
+bool UEvsUnitSubsystem::GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	const FEvsBehaviorFragment& Behavior = EntityManager->GetFragmentDataChecked<FEvsBehaviorFragment>(Record->Entity);
+	OutAction = Behavior.Action;
+	OutBlockId = Behavior.BlockId;
+	return true;
+}
+
+void UEvsUnitSubsystem::SetLeaderActor(AActor* Actor, int32 InLeaderUnitId, float FeetOffsetCm)
+{
+	LeaderActor = Actor;
+	LeaderUnitId = InLeaderUnitId;
+	LeaderFeetOffsetCm = FeetOffsetCm;
+	if (Actor)
+	{
+		LeaderLocation = Actor->GetActorLocation() - FVector(0.0, 0.0, FeetOffsetCm);
+	}
+}
+
+int32 UEvsUnitSubsystem::RegisterBehaviorProgram(const FEvsBehaviorProgram& Program, TArray<FString>& OutErrors)
+{
+	FEvsCompiledProgram Compiled;
+	if (!EvsBehavior::Compile(Program, Compiled, OutErrors))
+	{
+		return INDEX_NONE;
+	}
+	const int32 Existing = FindBehaviorProgram(Program.Name);
+	if (Existing != INDEX_NONE)
+	{
+		Programs[Existing] = MoveTemp(Compiled);
+		return Existing;
+	}
+	return Programs.Add(MoveTemp(Compiled));
+}
+
+int32 UEvsUnitSubsystem::FindBehaviorProgram(const FString& Name) const
+{
+	return Programs.IndexOfByPredicate([&Name](const FEvsCompiledProgram& Program) { return Program.Name == Name; });
+}
+
+void UEvsUnitSubsystem::QueueAreaAttack(const FVector& Center, float RadiusCm, EEvsTeam AttackerTeam, float Attack, int32 AttackerUnitId)
+{
+	check(IsInGameThread());
+	FEvsAreaAttack Area;
+	Area.Center = Center;
+	Area.RadiusCm = RadiusCm;
+	Area.Attack = Attack;
+	Area.AttackerTeam = AttackerTeam;
+	Area.AttackerUnitId = AttackerUnitId;
+	AreaAttacks.Add(Area);
+}
+
+void UEvsUnitSubsystem::NotifyUnitRemoved(int32 UnitId)
+{
+	FUnitRecord Record;
+	if (Units.RemoveAndCopyValue(UnitId, Record))
+	{
+		--AliveCount[static_cast<int32>(Record.Team)];
+	}
+}
+
+void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (!Visualizer)
+	{
+		if (AllyTransforms.Num() == 0 && EnemyTransforms.Num() == 0)
+		{
+			return;
+		}
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.ObjectFlags |= RF_Transient;
+		Visualizer = World->SpawnActor<AEvsUnitVisualizer>(SpawnParams);
+	}
+	if (Visualizer)
+	{
+		Visualizer->SetInstances(EEvsTeam::Ally, AllyTransforms);
+		Visualizer->SetInstances(EEvsTeam::Enemy, EnemyTransforms);
+	}
+}
+
+void UEvsUnitSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	Stats.EndFrame();
+
+	// このフレームに升目の表が作られなかった（人物が誰もいない）なら、古い中身を残さない。
+	if (SpatialHashFrame != GFrameCounter && SpatialHash.Num() > 0)
+	{
+		SpatialHash.Reset();
+		UpdateVisuals({}, {});
+	}
+	// 誰もいないと「被害の反映」が動かず、範囲攻撃の要求が残り続けるので捨てる。
+	if (SpatialHashFrame != GFrameCounter)
+	{
+		AreaAttacks.Reset();
+		DamageRequests.Reset();
+	}
+
+	if (PendingDeaths.Num() > 0)
+	{
+		// 配っている間に新しい記録が足されてもよいように、いったん取り出す。
+		TArray<FEvsUnitDeath> Deaths = MoveTemp(PendingDeaths);
+		PendingDeaths.Reset();
+		for (const FEvsUnitDeath& Death : Deaths)
+		{
+			OnUnitDied.Broadcast(Death);
+		}
+	}
+}

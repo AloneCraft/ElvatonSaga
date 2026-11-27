@@ -1,0 +1,190 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "EvsGameTypes.h"
+#include "EvsBehavior.h"
+#include "EvsGameSubsystems.generated.h"
+
+// ゲームを通して1つずつある仕組み（レベルをまたいで残る）。
+// 決まりごとは EvsGameRules の関数にあり、ここは状態を持って知らせるだけにする。
+
+DECLARE_MULTICAST_DELEGATE(FEvsOnChanged);
+
+// 読み込んだマスターデータ（GameData/*.json）の中身。
+struct ELVATONSAGA_API FEvsMasterData
+{
+	TArray<FEvsItemDef> Items;
+	TArray<FEvsUnitTypeDef> UnitTypes;
+	TArray<FEvsPersonDef> People;
+	TArray<FEvsQuestDef> Quests;
+	TArray<FEvsBehaviorProgram> Behaviors;
+	FEvsScenarioDef Scenario;
+
+	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
+	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);
+
+	const FEvsItemDef* FindItem(FName Id) const;
+	const FEvsUnitTypeDef* FindUnitType(FName Id, int32* OutIndex = nullptr) const;
+	const FEvsQuestDef* FindQuest(FName Id) const;
+};
+
+// マスターデータ（仕様書 18.05）。起動時に GameData/ を読む。
+UCLASS()
+class ELVATONSAGA_API UEvsMasterDataSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	bool IsLoaded() const { return bLoaded; }
+	const TArray<FString>& GetLoadErrors() const { return LoadErrors; }
+	const FEvsMasterData& Get() const { return Data; }
+
+	static FString GetGameDataDirectory();
+
+private:
+	FEvsMasterData Data;
+	TArray<FString> LoadErrors;
+	bool bLoaded = false;
+};
+
+// お知らせ（画面の隅に出す短い文。仕様書 14.02）。
+UCLASS()
+class ELVATONSAGA_API UEvsNoticeSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	void Post(const FString& Message);
+	// 新しい順に最大 MaxCount 件。
+	void GetRecent(int32 MaxCount, TArray<FString>& OutMessages) const;
+
+private:
+	struct FNotice
+	{
+		FString Message;
+		double Time = 0.0;
+	};
+	TArray<FNotice> Notices;
+};
+
+// 進行の印（開けた宝箱など。仕様書 18.06）。
+UCLASS()
+class ELVATONSAGA_API UEvsProgressSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	bool HasFlag(FName Flag) const { return Flags.Contains(Flag); }
+	void SetFlag(FName Flag) { Flags.Add(Flag); }
+	void GetFlags(TArray<FName>& OutFlags) const;
+	void SetFlags(const TArray<FName>& InFlags);
+
+	double PlayTimeSec = 0.0;
+
+private:
+	TSet<FName> Flags;
+};
+
+// パーティーの名簿と成長（仕様書 06・09）。
+UCLASS()
+class ELVATONSAGA_API UEvsPartySubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	const FEvsPartyRoster& GetRoster() const { return Roster; }
+	void SetRoster(const FEvsPartyRoster& InRoster);
+	// 最初の名簿（マスターデータの people）へ戻す。
+	void ResetToInitial();
+
+	// 同行中の全員に経験値を配る。レベルが上がった人数を返す。
+	int32 AwardExp(int32 Exp);
+	bool SetMemberState(int32 PersonId, EEvsMemberState State);
+	// 戦闘不能の全員を同行中へ戻す。戻した人数を返す。
+	int32 ReviveAll();
+
+	FEvsOnChanged OnChanged;
+
+private:
+	FEvsPartyRoster Roster;
+};
+
+// 持ち物と所持金（仕様書 10・12.01）。
+UCLASS()
+class ELVATONSAGA_API UEvsInventorySubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	const FEvsInventoryState& GetState() const { return State; }
+	void SetState(const FEvsInventoryState& InState);
+
+	int32 GetCount(FName ItemId) const;
+	// マスターデータに無い品物は受け取らない。
+	bool AddItem(FName ItemId, int32 Count);
+	bool RemoveItem(FName ItemId, int32 Count);
+	bool AddGold(int32 Amount);
+	bool SpendGold(int32 Amount);
+
+	FEvsOnChanged OnChanged;
+
+private:
+	FEvsInventoryState State;
+};
+
+// クエスト（仕様書 13）。
+UCLASS()
+class ELVATONSAGA_API UEvsQuestSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	const FEvsQuestLog& GetLog() const { return Log; }
+	void SetLog(const FEvsQuestLog& InLog);
+	void ResetToInitial();
+
+	bool Accept(FName QuestId);
+	// 敵を倒したことを知らせる。達成したクエストは、その場で報酬を渡す。
+	// 【暫定】報酬の受け取り操作（依頼人へ報告するなど）はまだなく、達成と同時に渡す。
+	void NotifyKill(FName KilledUnitType);
+
+	FEvsOnChanged OnChanged;
+
+private:
+	void GrantReward(const FEvsQuestDef& Def);
+
+	FEvsQuestLog Log;
+};
+
+// 保存と読み込み（仕様書 18.01・18.02）。
+UCLASS()
+class ELVATONSAGA_API UEvsSaveSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	static FString GetSlotPath(const FString& Slot);
+
+	// いまの状態を集めて書く。一時ファイルへ書いてから置き換える。
+	bool SaveToSlot(const FString& Slot, const FVector& PlayerLocation, FString& OutError);
+	// 読んで各サブシステムへ入れる。失敗したら何も変えない。
+	bool LoadFromSlot(const FString& Slot, FVector& OutPlayerLocation, FString& OutError);
+	bool DoesSlotExist(const FString& Slot) const;
+};
+
+// 【スタブ】音（仕様書 17）。鳴らす要求を受けるが、まだ鳴らない。
+// 未実装：音の再生、同時発音の制御、音量の設定。
+// 置き換える条件：音の素材と、音を作り込む段階に入るとき。
+UCLASS()
+class ELVATONSAGA_API UEvsAudioSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	// 鳴らせたら true。いまは常に false を返す（鳴ったことにしない）。
+	bool RequestCue(FName Cue);
+	int32 GetRequestCount() const { return RequestCount; }
+
+private:
+	TSet<FName> LoggedCues;
+	int32 RequestCount = 0;
+};

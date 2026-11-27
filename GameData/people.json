@@ -1,0 +1,151 @@
+{
+  "people": [
+    {
+      "personId": 1,
+      "name": "主人公",
+      "unitType": "hero",
+      "role": "主人公（名前は未定）",
+      "protagonist": true
+    },
+    {
+      "personId": 2,
+      "name": "カルド",
+      "unitType": "ally_fighter",
+      "role": "仮：前衛",
+      "protagonist": false
+    },
+    {
+      "personId": 3,
+      "name": "ロヴァン",
+      "unitType": "ally_guard",
+      "role": "仮：盾役",
+      "protagonist": false
+    },
+    {
+      "personId": 4,
+      "name": "テオ",
+      "unitType": "ally_scout",
+      "role": "仮：斥候",
+      "protagonist": false
+    },
+    {
+      "personId": 5,
+      "name": "ネリス",
+      "unitType": "ally_healer",
+      "role": "仮：支援役",
+      "protagonist": false
+    },
+    {
+      "personId": 6,
+      "name": "ネヴラ",
+      "unitType": "ally_fighter",
+      "role": "仮：前衛",
+      "protagonist": false
+    },
+    {
+      "personId": 7,
+      "name": "ヴェスカ",
+      "unitType": "ally_scout",
+      "role": "仮：斥候",
+      "protagonist": false
+    },
+    {
+      "personId": 8,
+      "name": "リッケ",
+      "unitType": "ally_healer",
+      "role": "仮：支援役",
+      "protagonist": false
+    },
+    {
+      "personId": 9,
+      "name": "レオルト",
+      "unitType": "ally_guard",
+      "role": "仮：盾役",
+      "protagonist": false
+    },
+    {
+      "personId": 10,
+      "name": "傭兵1",
+      "unitType": "ally_fighter",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 11,
+      "name": "傭兵2",
+      "unitType": "ally_guard",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 12,
+      "name": "傭兵3",
+      "unitType": "ally_scout",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 13,
+      "name": "傭兵4",
+      "unitType": "ally_fighter",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 14,
+      "name": "傭兵5",
+      "unitType": "ally_guard",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 15,
+      "name": "傭兵6",
+      "unitType": "ally_scout",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 16,
+      "name": "傭兵7",
+      "unitType": "ally_fighter",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 17,
+      "name": "傭兵8",
+      "unitType": "ally_guard",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 18,
+      "name": "傭兵9",
+      "unitType": "ally_scout",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 19,
+      "name": "傭兵10",
+      "unitType": "ally_fighter",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 20,
+      "name": "傭兵11",
+      "unitType": "ally_guard",
+      "role": "仮：傭兵",
+      "protagonist": false
+    },
+    {
+      "personId": 21,
+      "name": "傭兵12",
+      "unitType": "ally_scout",
+      "role": "仮：傭兵",
+      "protagonist": false
+    }
+  ]
+}

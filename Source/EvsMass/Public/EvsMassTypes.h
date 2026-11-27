@@ -1,0 +1,131 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "MassEntityTypes.h"
+#include "Mass/EntityHandle.h"
+#include "EvsMassTypes.generated.h"
+
+EVSMASS_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsMass, Log, All);
+
+// 陣営。
+UENUM()
+enum class EEvsTeam : uint8
+{
+	Ally,	// 主人公と仲間
+	Enemy,	// 敵
+};
+
+// 仲間全体への号令（仕様書 06.08）。
+UENUM()
+enum class EEvsPartyOrder : uint8
+{
+	Follow,	// 追従
+	Attack,	// 攻撃
+	Hold,	// 待機
+};
+
+// 行動ブロックが選ぶ行動（仕様書 08.02）。
+UENUM()
+enum class EEvsAction : uint8
+{
+	None,				// 何も選ばれなかった（その場で待機として扱う）
+	AttackNearest,		// 近い敵を攻撃
+	FollowLeader,		// 主人公に追従
+	HoldPosition,		// その場で待機
+	HealWeakestAlly,	// 弱った味方を回復【未実装】
+};
+
+// ---- 人物の Fragment（仕様書/実装仕様/全体骨格.md「人物の Fragment」）----
+
+USTRUCT()
+struct EVSMASS_API FEvsUnitFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	int32 UnitId = 0;			// ワールドにいる間だけ有効な番号
+	int32 PersonId = 0;			// 名簿の人物ID。敵は 0
+	int32 TypeIndex = 0;		// 単位の種類の番号（マスターデータの並び順）
+	int32 FormationSlot = 0;	// 追従するときの並び位置
+	EEvsTeam Team = EEvsTeam::Ally;
+};
+
+USTRUCT()
+struct EVSMASS_API FEvsHealthFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	float Hp = 1.f;
+	float MaxHp = 1.f;
+};
+
+USTRUCT()
+struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	float Attack = 10.f;
+	float Defense = 0.f;
+	float RangeCm = 150.f;		// 届く距離（体の端から端）
+	float IntervalSec = 1.f;	// 攻撃の間隔
+	float SpeedCm = 450.f;		// 速さ
+	float RadiusCm = 40.f;		// 体の半径
+	float AggroCm = 4000.f;		// 敵に気づく距離
+};
+
+USTRUCT()
+struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	double NextAttackTime = 0.0;
+};
+
+USTRUCT()
+struct EVSMASS_API FEvsTargetFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FMassEntityHandle Target;
+	FVector TargetLocation = FVector::ZeroVector;
+	float TargetDefense = 0.f;
+	float DistanceCm = 0.f;		// 体の端から端までの距離
+	double NextSearchTime = 0.0;
+	bool bHasTarget = false;
+};
+
+// 行動の判断に使う値。感知の処理が埋め、行動ブロックの評価が読む。
+USTRUCT()
+struct EVSMASS_API FEvsPerceptionFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	float EnemyDistanceCm = 0.f;
+	float SelfHpPct = 100.f;
+	float WeakestAllyHpPct = 100.f;
+	bool bHasEnemy = false;
+};
+
+USTRUCT()
+struct EVSMASS_API FEvsBehaviorFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	int32 ProgramIndex = 0;
+	int32 BlockId = -1;		// 選んだブロックの ID（編集画面に「いま動いているブロック」を出すため）
+	EEvsAction Action = EEvsAction::None;
+};
+
+USTRUCT()
+struct EVSMASS_API FEvsMoveFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FVector Velocity = FVector::ZeroVector;
+};
+
+// 位置をアクターが決める印（主人公）。移動・攻撃・表示の処理から除く。
+USTRUCT()
+struct EVSMASS_API FEvsActorDrivenTag : public FMassTag
+{
+	GENERATED_BODY()
+};

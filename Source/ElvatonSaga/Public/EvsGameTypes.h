@@ -1,0 +1,243 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EvsMassTypes.h"
+#include "EvsGameTypes.generated.h"
+
+ELVATONSAGA_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsGame, Log, All);
+
+// ゲームの決まりごとで使うデータの型。GameData/*.json と保存データの形でもある。
+// 決まりごとは、ここと EvsGameRules の素の構造体・関数に書き、サブシステムは薄く包むだけにする
+// （ワールドなしの自動試験で確かめられるようにするため）。
+
+// ---------------- マスターデータ ----------------
+
+UENUM()
+enum class EEvsItemKind : uint8
+{
+	Consumable,	// 消耗品
+	Weapon,		// 武器
+	Armor,		// 防具
+	Accessory,	// 装飾品
+	KeyItem,	// 貴重品
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsItemDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() EEvsItemKind Kind = EEvsItemKind::Consumable;
+	UPROPERTY() float HealAmount = 0.f;	// 消耗品：使うと回復する体力
+	UPROPERTY() int32 Price = 0;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsItemFile
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FEvsItemDef> Items;
+};
+
+// 単位の種類（仲間の役割ごと、敵の種類ごとの能力）。長さは m。
+USTRUCT()
+struct ELVATONSAGA_API FEvsUnitTypeDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() EEvsTeam Team = EEvsTeam::Enemy;
+	UPROPERTY() float MaxHp = 100.f;
+	UPROPERTY() float Attack = 10.f;
+	UPROPERTY() float Defense = 0.f;
+	UPROPERTY() float RangeM = 1.5f;
+	UPROPERTY() float IntervalSec = 1.f;
+	UPROPERTY() float SpeedM = 4.5f;
+	UPROPERTY() float RadiusM = 0.4f;
+	UPROPERTY() float AggroM = 40.f;
+	UPROPERTY() int32 ExpReward = 0;
+	UPROPERTY() int32 GoldReward = 0;
+	UPROPERTY() FString Behavior;	// 行動プログラムの名前
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsUnitTypeFile
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FEvsUnitTypeDef> Types;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsPersonDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 PersonId = 0;
+	UPROPERTY() FString Name;
+	UPROPERTY() FName UnitType;
+	UPROPERTY() FString Role;
+	UPROPERTY() bool Protagonist = false;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsPeopleFile
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FEvsPersonDef> People;
+};
+
+UENUM()
+enum class EEvsQuestKind : uint8
+{
+	KillCount,	// 指定の種類の敵を指定の数だけ倒す
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsQuestDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Title;
+	UPROPERTY() FString Description;
+	UPROPERTY() EEvsQuestKind Kind = EEvsQuestKind::KillCount;
+	UPROPERTY() FName TargetUnitType;	// 空ならどの敵でも数える
+	UPROPERTY() int32 TargetCount = 1;
+	UPROPERTY() int32 RewardGold = 0;
+	UPROPERTY() FName RewardItem;
+	UPROPERTY() int32 RewardItemCount = 0;
+	UPROPERTY() int32 RewardExp = 0;
+	UPROPERTY() bool AutoAccept = false;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsQuestFile
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FEvsQuestDef> Quests;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsEnemyGroupDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName UnitType;
+	UPROPERTY() int32 Count = 1;
+	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;	// m
+	UPROPERTY() float SpreadM = 10.f;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsChestDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
+	UPROPERTY() FName Item;
+	UPROPERTY() int32 Count = 1;
+};
+
+// 最小のゲームの場面（GameData/scenario_minimal.json）。
+USTRUCT()
+struct ELVATONSAGA_API FEvsScenarioDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Name;
+	UPROPERTY() int64 TerrainSeed = 1;
+	UPROPERTY() float TerrainSizeM = 800.f;
+	UPROPERTY() float TerrainCellM = 4.f;
+	UPROPERTY() FVector2D PlayerStart = FVector2D::ZeroVector;	// m
+	UPROPERTY() TArray<FEvsEnemyGroupDef> EnemyGroups;
+	UPROPERTY() TArray<FEvsChestDef> Chests;
+};
+
+// ---------------- 進行中の状態（保存の対象）----------------
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsInventoryState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TMap<FName, int32> Items;	// 品物の ID → 個数
+	UPROPERTY() int32 Gold = 0;
+};
+
+UENUM()
+enum class EEvsMemberState : uint8
+{
+	Active,	// 同行中
+	Down,	// 戦闘不能
+	Away,	// 一時離脱
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsPartyMember
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 PersonId = 0;
+	UPROPERTY() FString Name;
+	UPROPERTY() FName UnitType;
+	UPROPERTY() FString Role;
+	UPROPERTY() int32 Level = 1;
+	UPROPERTY() int32 Exp = 0;	// いまのレベルになってからの経験値
+	UPROPERTY() EEvsMemberState State = EEvsMemberState::Active;
+	UPROPERTY() bool Protagonist = false;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsPartyRoster
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsPartyMember> Members;
+};
+
+UENUM()
+enum class EEvsQuestState : uint8
+{
+	Inactive,	// 未発生
+	Active,		// 進行中
+	Completed,	// 達成（報酬の受け取り前）
+	Rewarded,	// 報酬を受け取った
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsQuestProgress
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() EEvsQuestState State = EEvsQuestState::Inactive;
+	UPROPERTY() int32 Count = 0;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsQuestLog
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsQuestProgress> Quests;
+};
+
+// 保存データ（Saved/SaveGames/<枠>.json）。
+USTRUCT()
+struct ELVATONSAGA_API FEvsSaveData
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 FormatVersion = 1;
+	UPROPERTY() FString SavedAt;
+	UPROPERTY() FVector PlayerLocation = FVector::ZeroVector;	// cm
+	UPROPERTY() double PlayTimeSec = 0.0;
+	UPROPERTY() FEvsPartyRoster Roster;
+	UPROPERTY() FEvsInventoryState Inventory;
+	UPROPERTY() FEvsQuestLog QuestLog;
+	UPROPERTY() TArray<FName> Flags;	// 進行の印（開けた宝箱など）
+};

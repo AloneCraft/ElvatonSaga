@@ -1,0 +1,285 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Mass/EntityHandle.h"
+#include "MassArchetypeTypes.h"
+#include "Mass/ExternalSubsystemTraits.h"
+#include "EvsMassTypes.h"
+#include "EvsBehavior.h"
+#include <atomic>
+#include "EvsUnitSubsystem.generated.h"
+
+struct FMassEntityManager;
+class AEvsUnitVisualizer;
+
+// 人物を1人生成するときの指定。
+USTRUCT()
+struct EVSMASS_API FEvsUnitSpawnParams
+{
+	GENERATED_BODY()
+
+	int32 PersonId = 0;
+	int32 TypeIndex = 0;
+	EEvsTeam Team = EEvsTeam::Enemy;
+	FVector Location = FVector::ZeroVector;	// cm
+	float MaxHp = 100.f;
+	float Hp = -1.f;			// 負なら MaxHp
+	float Attack = 10.f;
+	float Defense = 0.f;
+	float RangeCm = 150.f;
+	float IntervalSec = 1.f;
+	float SpeedCm = 450.f;
+	float RadiusCm = 40.f;
+	float AggroCm = 4000.f;
+	int32 BehaviorIndex = 0;
+	bool bActorDriven = false;	// 位置をアクターが決める（主人公）
+};
+
+// 倒れた記録。ゲームの決まりごと（報酬など）は受け取った側が決める。
+struct FEvsUnitDeath
+{
+	int32 UnitId = 0;
+	int32 PersonId = 0;
+	int32 TypeIndex = 0;
+	int32 KillerUnitId = 0;
+	EEvsTeam Team = EEvsTeam::Enemy;
+	bool bActorDriven = false;
+	FVector Location = FVector::ZeroVector;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnUnitDied, const FEvsUnitDeath&);
+
+struct FEvsDamageRequest
+{
+	FMassEntityHandle Target;
+	float Damage = 0.f;
+	int32 AttackerUnitId = 0;
+};
+
+struct FEvsAreaAttack
+{
+	FVector Center = FVector::ZeroVector;
+	float RadiusCm = 0.f;
+	float Attack = 0.f;
+	int32 AttackerUnitId = 0;
+	EEvsTeam AttackerTeam = EEvsTeam::Ally;
+};
+
+struct FEvsSpatialEntry
+{
+	FMassEntityHandle Entity;
+	FVector Location = FVector::ZeroVector;
+	float RadiusCm = 0.f;
+	float Defense = 0.f;
+	float HpPct = 100.f;
+	int32 UnitId = 0;
+	EEvsTeam Team = EEvsTeam::Ally;
+};
+
+// 5m 升目の表。毎フレーム作り直す。作っている間は1つの処理だけが書き、ほかは読むだけ。
+class EVSMASS_API FEvsSpatialHash
+{
+public:
+	static constexpr double CellCm = 500.0;
+
+	void Reset();
+	void Add(const FEvsSpatialEntry& Entry);
+	int32 Num() const { return Entries.Num(); }
+	const FEvsSpatialEntry* Find(FMassEntityHandle Entity) const;
+
+	// 中心から半径以内（水平距離）の全員について Fn(記録, 水平距離の2乗) を呼ぶ。
+	template <typename FuncType>
+	void ForEachInRadius(const FVector& Center, double RadiusCm, FuncType&& Fn) const
+	{
+		const int32 MinX = FMath::FloorToInt32((Center.X - RadiusCm) / CellCm);
+		const int32 MaxX = FMath::FloorToInt32((Center.X + RadiusCm) / CellCm);
+		const int32 MinY = FMath::FloorToInt32((Center.Y - RadiusCm) / CellCm);
+		const int32 MaxY = FMath::FloorToInt32((Center.Y + RadiusCm) / CellCm);
+		const double RadiusSq = RadiusCm * RadiusCm;
+		// 半径が大きいと、誰もいない升目を大量に調べることになる。
+		// 調べる升目の数が人数より多いときは、全員を直接調べるほうが速い（見つかる相手は同じ）。
+		const int64 CellCount = static_cast<int64>(MaxX - MinX + 1) * static_cast<int64>(MaxY - MinY + 1);
+		if (CellCount > Entries.Num())
+		{
+			for (const FEvsSpatialEntry& Entry : Entries)
+			{
+				const double DistSq = FVector::DistSquaredXY(Entry.Location, Center);
+				if (DistSq <= RadiusSq)
+				{
+					Fn(Entry, DistSq);
+				}
+			}
+			return;
+		}
+		for (int32 CY = MinY; CY <= MaxY; ++CY)
+		{
+			for (int32 CX = MinX; CX <= MaxX; ++CX)
+			{
+				if (const TArray<int32>* Cell = Cells.Find(FIntPoint(CX, CY)))
+				{
+					for (const int32 Index : *Cell)
+					{
+						const FEvsSpatialEntry& Entry = Entries[Index];
+						const double DistSq = FVector::DistSquaredXY(Entry.Location, Center);
+						if (DistSq <= RadiusSq)
+						{
+							Fn(Entry, DistSq);
+						}
+					}
+				}
+			}
+		}
+	}
+
+private:
+	TArray<FEvsSpatialEntry> Entries;
+	TMap<FIntPoint, TArray<int32>> Cells;
+	TMap<FMassEntityHandle, int32> IndexByEntity;
+};
+
+// 人物の処理の番号（時間の内訳を取るため）。並びは Processor の実行順。
+enum class EEvsProcessorId : uint8
+{
+	ActorSync,
+	SpatialHash,
+	Targeting,
+	Behavior,
+	Steering,
+	Attack,
+	Damage,
+	VisualSync,
+	Count,
+};
+
+// 人物の処理にかかった時間の記録（仕様書 20。先行検証 V1 で使う）。
+struct EVSMASS_API FEvsFrameStats
+{
+	static constexpr int32 NumProcessors = static_cast<int32>(EEvsProcessorId::Count);
+
+	std::atomic<uint64> CyclesThisFrame[NumProcessors] = {};
+	double TotalMsByProcessor[NumProcessors] = {};
+	double MaxMsByProcessor[NumProcessors] = {};
+	int32 MaxFrameByProcessor[NumProcessors] = {};
+	double TotalMs = 0.0;
+	double MaxMs = 0.0;
+	int32 Frames = 0;
+	int32 MaxFrameIndex = -1;	// 最大だったのが何フレーム目か
+
+	void EndFrame();
+	void Reset();
+	double GetAverageMs() const { return Frames > 0 ? TotalMs / Frames : 0.0; }
+	double GetAverageMs(EEvsProcessorId Id) const { return Frames > 0 ? TotalMsByProcessor[static_cast<int32>(Id)] / Frames : 0.0; }
+	static const TCHAR* GetProcessorName(EEvsProcessorId Id);
+};
+
+struct FEvsScopedProcessorTimer
+{
+	FEvsScopedProcessorTimer(FEvsFrameStats& InStats, EEvsProcessorId InId) : Stats(InStats), Start(FPlatformTime::Cycles64()), Id(InId) {}
+	~FEvsScopedProcessorTimer() { Stats.CyclesThisFrame[static_cast<int32>(Id)].fetch_add(FPlatformTime::Cycles64() - Start, std::memory_order_relaxed); }
+	FEvsFrameStats& Stats;
+	uint64 Start;
+	EEvsProcessorId Id;
+};
+
+// 人物（仲間・敵・主人公）を MassEntity の Entity として生成・破棄し、処理どうしが共有する表を持つ。
+// ゲームの決まりごと（経験値・報酬・クエスト）は知らない。
+UCLASS()
+class EVSMASS_API UEvsUnitSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	// ---- 生成と破棄（ゲームスレッドから、人物の処理が動いていないときに呼ぶ）----
+	// 単位ID を返す。失敗したら 0。
+	int32 SpawnUnit(const FEvsUnitSpawnParams& Params);
+	void DespawnAllUnits();
+
+	// ---- 問い合わせ（ゲームスレッド）----
+	int32 GetAliveCount(EEvsTeam Team) const;
+	bool GetUnitHealth(int32 UnitId, float& OutHp, float& OutMaxHp) const;
+	bool SetUnitHealth(int32 UnitId, float Hp);
+	bool GetUnitLocation(int32 UnitId, FVector& OutLocation) const;
+	bool SetUnitLocation(int32 UnitId, const FVector& Location);
+	bool GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const;
+
+	// ---- 主人公と号令 ----
+	// 主人公のアクターと、その足元までの高さ。位置は毎フレーム Entity へ写される。
+	void SetLeaderActor(AActor* Actor, int32 LeaderUnitId, float FeetOffsetCm);
+	AActor* GetLeaderActor() const { return LeaderActor.Get(); }
+	int32 GetLeaderUnitId() const { return LeaderUnitId; }
+	float GetLeaderFeetOffsetCm() const { return LeaderFeetOffsetCm; }
+	void SetLeaderLocation(const FVector& Location) { LeaderLocation = Location; }
+	FVector GetLeaderLocation() const { return LeaderLocation; }
+	void SetPartyOrder(EEvsPartyOrder Order) { PartyOrder = Order; }
+	EEvsPartyOrder GetPartyOrder() const { return PartyOrder; }
+
+	// ---- 行動プログラム ----
+	// 検査して登録し、番号を返す。不正なら INDEX_NONE を返し、理由を OutErrors へ入れる。
+	int32 RegisterBehaviorProgram(const FEvsBehaviorProgram& Program, TArray<FString>& OutErrors);
+	int32 FindBehaviorProgram(const FString& Name) const;
+	const TArray<FEvsCompiledProgram>& GetPrograms() const { return Programs; }
+
+	// ---- 攻撃の要求 ----
+	// 範囲への攻撃（主人公の近接攻撃）。次の「被害の反映」で、範囲内の相手陣営へ当たる。
+	void QueueAreaAttack(const FVector& Center, float RadiusCm, EEvsTeam AttackerTeam, float Attack, int32 AttackerUnitId);
+
+	// 倒れたことの知らせ。フレームの終わりにゲームスレッドで配る。
+	FEvsOnUnitDied OnUnitDied;
+
+	// ---- 人物の処理（Processor）だけが使う ----
+	FEvsSpatialHash SpatialHash;
+	uint64 SpatialHashFrame = 0;
+	TArray<FEvsDamageRequest> DamageRequests;
+	TArray<FEvsAreaAttack> AreaAttacks;
+	TArray<FEvsUnitDeath> PendingDeaths;
+	FEvsFrameStats Stats;
+	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms);
+	// 人物の仮の表示を出すかどうか（処理時間の切り分け用。コンソール変数 evs.Units.ShowVisuals）。
+	static bool ShouldShowVisuals();
+	void NotifyUnitRemoved(int32 UnitId);
+
+private:
+	struct FUnitRecord
+	{
+		FMassEntityHandle Entity;
+		EEvsTeam Team = EEvsTeam::Enemy;
+	};
+
+	FMassEntityManager* GetEntityManager() const;
+	void EnsureArchetypes(FMassEntityManager& EntityManager);
+
+	TMap<int32, FUnitRecord> Units;
+	int32 NextUnitId = 1;
+	int32 NextAllySlot = 0;
+	int32 AliveCount[2] = { 0, 0 };
+
+	FMassArchetypeHandle UnitArchetype;
+	FMassArchetypeHandle ActorDrivenArchetype;
+
+	TArray<FEvsCompiledProgram> Programs;
+
+	TWeakObjectPtr<AActor> LeaderActor;
+	int32 LeaderUnitId = 0;
+	float LeaderFeetOffsetCm = 0.f;
+	FVector LeaderLocation = FVector::ZeroVector;
+	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
+
+	UPROPERTY() TObjectPtr<AEvsUnitVisualizer> Visualizer;
+};
+
+// 人物の処理は、このサブシステムを別スレッドからも使う。書く処理と読む処理の順序は Mass が決める。
+template <>
+struct TMassExternalSubsystemTraits<UEvsUnitSubsystem> final
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
+	};
+};

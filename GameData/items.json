@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "id": "potion",
+      "name": "回復薬",
+      "kind": "Consumable",
+      "healAmount": 80,
+      "price": 30
+    },
+    {
+      "id": "old_sword",
+      "name": "古びた剣",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 120
+    },
+    {
+      "id": "charm",
+      "name": "お守り",
+      "kind": "Accessory",
+      "healAmount": 0,
+      "price": 200
+    }
+  ]
+}

@@ -1,0 +1,211 @@
+#include "EvsWorldActors.h"
+#include "EvsGroundSubsystem.h"
+#include "Components/DynamicMeshComponent.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/MeshNormals.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Engine/World.h"
+#include "Engine/CollisionProfile.h"
+
+using UE::Geometry::FDynamicMesh3;
+using UE::Geometry::FIndex3i;
+
+// ---------------- UEvsGroundSubsystem ----------------
+
+void UEvsGroundSubsystem::SetSampler(TSharedPtr<const FEvsTerrainSampler, ESPMode::ThreadSafe> InSampler)
+{
+	check(IsInGameThread());
+	Sampler = MoveTemp(InSampler);
+}
+
+void UEvsGroundSubsystem::ClearSampler()
+{
+	check(IsInGameThread());
+	Sampler.Reset();
+}
+
+double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
+{
+	if (const FEvsTerrainSampler* Terrain = Sampler.Get())
+	{
+		return Terrain->BaseHeight(XCm * 0.01, YCm * 0.01) * 100.0;
+	}
+	return 0.0;
+}
+
+// ---------------- EvsVisual ----------------
+
+UMaterialInstanceDynamic* EvsVisual::MakeColorMaterial(UObject* Outer, const FLinearColor& Color)
+{
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (!Base)
+	{
+		return nullptr;
+	}
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Base, Outer);
+	if (Material)
+	{
+		Material->SetVectorParameterValue(TEXT("Color"), Color);
+	}
+	return Material;
+}
+
+namespace
+{
+	// 4 点の面を、指定した向きが表になるように足す。
+	void AppendQuad(FDynamicMesh3& Mesh, const FVector3d& A, const FVector3d& B, const FVector3d& C, const FVector3d& D, const FVector3d& Outward)
+	{
+		const int32 IA = Mesh.AppendVertex(A);
+		const int32 IB = Mesh.AppendVertex(B);
+		const int32 IC = Mesh.AppendVertex(C);
+		const int32 ID = Mesh.AppendVertex(D);
+		// UE は左手系なので、面の表は (V2 - V0) × (V1 - V0) の向きになる。
+		const FVector3d Normal = (C - A).Cross(B - A);
+		if (Normal.Dot(Outward) >= 0.0)
+		{
+			Mesh.AppendTriangle(IA, IB, IC);
+			Mesh.AppendTriangle(IA, IC, ID);
+		}
+		else
+		{
+			Mesh.AppendTriangle(IA, IC, IB);
+			Mesh.AppendTriangle(IA, ID, IC);
+		}
+	}
+}
+
+void EvsVisual::AppendBox(FDynamicMesh3& Mesh, const FVector3d& Min, const FVector3d& Max)
+{
+	const FVector3d P000(Min.X, Min.Y, Min.Z), P100(Max.X, Min.Y, Min.Z), P110(Max.X, Max.Y, Min.Z), P010(Min.X, Max.Y, Min.Z);
+	const FVector3d P001(Min.X, Min.Y, Max.Z), P101(Max.X, Min.Y, Max.Z), P111(Max.X, Max.Y, Max.Z), P011(Min.X, Max.Y, Max.Z);
+	AppendQuad(Mesh, P000, P100, P110, P010, FVector3d(0, 0, -1));
+	AppendQuad(Mesh, P001, P101, P111, P011, FVector3d(0, 0, 1));
+	AppendQuad(Mesh, P000, P100, P101, P001, FVector3d(0, -1, 0));
+	AppendQuad(Mesh, P010, P110, P111, P011, FVector3d(0, 1, 0));
+	AppendQuad(Mesh, P000, P010, P011, P001, FVector3d(-1, 0, 0));
+	AppendQuad(Mesh, P100, P110, P111, P101, FVector3d(1, 0, 0));
+}
+
+void EvsVisual::CommitMesh(UDynamicMeshComponent* Component, FDynamicMesh3&& Mesh, const FLinearColor& Color)
+{
+	if (!Component)
+	{
+		return;
+	}
+	Mesh.EnableVertexNormals(FVector3f::UnitZ());
+	UE::Geometry::FMeshNormals::QuickComputeVertexNormals(Mesh);
+	Component->SetMesh(MoveTemp(Mesh));
+	Component->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Component->SetComplexAsSimpleCollisionEnabled(true, true);
+	if (UMaterialInstanceDynamic* Material = MakeColorMaterial(Component, Color))
+	{
+		Component->SetMaterial(0, Material);
+	}
+	Component->NotifyMeshUpdated();
+}
+
+// ---------------- AEvsWorldInfo ----------------
+
+AEvsWorldInfo::AEvsWorldInfo()
+{
+	PrimaryActorTick.bCanEverTick = false;
+}
+
+void AEvsWorldInfo::SetTerrain(const FEvsTerrainSettings& InSettings, const TArray<FEvsMountainDef>& InMountains)
+{
+	TerrainSettings = InSettings;
+	Mountains = InMountains;
+	RegisterWithGroundSubsystem();
+}
+
+void AEvsWorldInfo::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+	RegisterWithGroundSubsystem();
+}
+
+void AEvsWorldInfo::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>())
+		{
+			Ground->ClearSampler();
+		}
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void AEvsWorldInfo::RegisterWithGroundSubsystem()
+{
+	UWorld* World = GetWorld();
+	if (!World || WorldId.IsEmpty())
+	{
+		return;
+	}
+	if (UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>())
+	{
+		Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, Mountains));
+	}
+}
+
+// ---------------- AEvsTerrainActor ----------------
+
+AEvsTerrainActor::AEvsTerrainActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	MeshComponent = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(MeshComponent);
+}
+
+void AEvsTerrainActor::Build(const FEvsTerrainSampler& Sampler, double CenterXM, double CenterYM, double SizeM, double CellM)
+{
+	const int32 Cells = FMath::Max(1, FMath::RoundToInt32(SizeM / FMath::Max(0.5, CellM)));
+	const double Step = SizeM / Cells;
+	const double MinX = CenterXM - SizeM * 0.5;
+	const double MinY = CenterYM - SizeM * 0.5;
+	const int32 Row = Cells + 1;
+
+	FDynamicMesh3 Mesh;
+	for (int32 IY = 0; IY <= Cells; ++IY)
+	{
+		for (int32 IX = 0; IX <= Cells; ++IX)
+		{
+			const double X = MinX + IX * Step;
+			const double Y = MinY + IY * Step;
+			Mesh.AppendVertex(FVector3d(X * 100.0, Y * 100.0, Sampler.BaseHeight(X, Y) * 100.0));
+		}
+	}
+	for (int32 IY = 0; IY < Cells; ++IY)
+	{
+		for (int32 IX = 0; IX < Cells; ++IX)
+		{
+			const int32 V00 = IY * Row + IX;
+			const int32 V10 = V00 + 1;
+			const int32 V01 = V00 + Row;
+			const int32 V11 = V01 + 1;
+			// 上向きが表になる順（左手系）。
+			Mesh.AppendTriangle(V00, V01, V10);
+			Mesh.AppendTriangle(V10, V01, V11);
+		}
+	}
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), FLinearColor(0.20f, 0.42f, 0.16f));
+}
+
+// ---------------- AEvsGeneratedActor ----------------
+
+AEvsGeneratedActor::AEvsGeneratedActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	MeshComponent = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(MeshComponent);
+}
+
+void AEvsGeneratedActor::BuildSolidBox(const FVector& SizeM, const FLinearColor& Color)
+{
+	FDynamicMesh3 Mesh;
+	const FVector3d Half(SizeM.X * 50.0, SizeM.Y * 50.0, 0.0);
+	EvsVisual::AppendBox(Mesh, FVector3d(-Half.X, -Half.Y, 0.0), FVector3d(Half.X, Half.Y, SizeM.Z * 100.0));
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+}

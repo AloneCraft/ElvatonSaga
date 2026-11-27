@@ -1,0 +1,556 @@
+#include "EvsGameSubsystems.h"
+#include "EvsGameRules.h"
+#include "JsonObjectConverter.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "Engine/GameInstance.h"
+
+namespace
+{
+	template <typename StructType>
+	bool ReadJsonFile(const FString& Path, StructType& Out, TArray<FString>& OutErrors)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *Path))
+		{
+			OutErrors.Add(FString::Printf(TEXT("読めません: %s"), *Path));
+			return false;
+		}
+		if (!FJsonObjectConverter::JsonObjectStringToUStruct(Text, &Out, 0, 0))
+		{
+			OutErrors.Add(FString::Printf(TEXT("JSON として解釈できません: %s"), *Path));
+			return false;
+		}
+		return true;
+	}
+}
+
+// ---------------- FEvsMasterData ----------------
+
+bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErrors)
+{
+	const int32 ErrorsBefore = OutErrors.Num();
+	FEvsItemFile ItemFile;
+	FEvsUnitTypeFile TypeFile;
+	FEvsPeopleFile PeopleFile;
+	FEvsQuestFile QuestFile;
+	FEvsBehaviorFile BehaviorFile;
+	FEvsScenarioDef ScenarioDef;
+	ReadJsonFile(Directory / TEXT("items.json"), ItemFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("unit_types.json"), TypeFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("people.json"), PeopleFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("quests.json"), QuestFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("behaviors.json"), BehaviorFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("scenario_minimal.json"), ScenarioDef, OutErrors);
+	if (OutErrors.Num() != ErrorsBefore)
+	{
+		return false;
+	}
+
+	Items = MoveTemp(ItemFile.Items);
+	UnitTypes = MoveTemp(TypeFile.Types);
+	People = MoveTemp(PeopleFile.People);
+	Quests = MoveTemp(QuestFile.Quests);
+	Behaviors = MoveTemp(BehaviorFile.Programs);
+	Scenario = MoveTemp(ScenarioDef);
+
+	// 参照の整合を確かめる。足りないものを黙って補わない。
+	TSet<FName> ItemIds;
+	for (const FEvsItemDef& Item : Items)
+	{
+		bool bAlready = false;
+		ItemIds.Add(Item.Id, &bAlready);
+		if (Item.Id.IsNone() || bAlready)
+		{
+			OutErrors.Add(FString::Printf(TEXT("items.json: ID が空か重複しています: %s"), *Item.Id.ToString()));
+		}
+	}
+	TSet<FString> BehaviorNames;
+	for (const FEvsBehaviorProgram& Program : Behaviors)
+	{
+		BehaviorNames.Add(Program.Name);
+		FEvsCompiledProgram Compiled;
+		EvsBehavior::Compile(Program, Compiled, OutErrors);
+	}
+	TSet<FName> TypeIds;
+	for (const FEvsUnitTypeDef& Type : UnitTypes)
+	{
+		bool bAlready = false;
+		TypeIds.Add(Type.Id, &bAlready);
+		if (Type.Id.IsNone() || bAlready)
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: ID が空か重複しています: %s"), *Type.Id.ToString()));
+		}
+		if (!Type.Behavior.IsEmpty() && !BehaviorNames.Contains(Type.Behavior))
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の行動プログラム「%s」がありません"), *Type.Id.ToString(), *Type.Behavior));
+		}
+		if (Type.MaxHp <= 0.f || Type.SpeedM < 0.f || Type.RadiusM <= 0.f || Type.IntervalSec <= 0.f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の数値が正しくありません"), *Type.Id.ToString()));
+		}
+	}
+	TSet<int32> PersonIds;
+	int32 Protagonists = 0;
+	for (const FEvsPersonDef& Person : People)
+	{
+		bool bAlready = false;
+		PersonIds.Add(Person.PersonId, &bAlready);
+		if (Person.PersonId <= 0 || bAlready)
+		{
+			OutErrors.Add(FString::Printf(TEXT("people.json: 人物ID が正しくないか重複しています: %d"), Person.PersonId));
+		}
+		if (!TypeIds.Contains(Person.UnitType))
+		{
+			OutErrors.Add(FString::Printf(TEXT("people.json: %s の単位の種類「%s」がありません"), *Person.Name, *Person.UnitType.ToString()));
+		}
+		Protagonists += Person.Protagonist ? 1 : 0;
+	}
+	if (Protagonists != 1)
+	{
+		OutErrors.Add(FString::Printf(TEXT("people.json: 主人公はちょうど1人にしてください（いまは %d 人）"), Protagonists));
+	}
+	for (const FEvsQuestDef& Quest : Quests)
+	{
+		if (!Quest.TargetUnitType.IsNone() && !TypeIds.Contains(Quest.TargetUnitType))
+		{
+			OutErrors.Add(FString::Printf(TEXT("quests.json: %s の対象「%s」がありません"), *Quest.Id.ToString(), *Quest.TargetUnitType.ToString()));
+		}
+		if (!Quest.RewardItem.IsNone() && !ItemIds.Contains(Quest.RewardItem))
+		{
+			OutErrors.Add(FString::Printf(TEXT("quests.json: %s の報酬の品物「%s」がありません"), *Quest.Id.ToString(), *Quest.RewardItem.ToString()));
+		}
+		if (Quest.TargetCount <= 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("quests.json: %s の目標の数が正しくありません"), *Quest.Id.ToString()));
+		}
+	}
+	for (const FEvsEnemyGroupDef& Group : Scenario.EnemyGroups)
+	{
+		if (!TypeIds.Contains(Group.UnitType))
+		{
+			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 敵の種類「%s」がありません"), *Group.UnitType.ToString()));
+		}
+	}
+	for (const FEvsChestDef& Chest : Scenario.Chests)
+	{
+		if (!ItemIds.Contains(Chest.Item))
+		{
+			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱 %s の品物「%s」がありません"), *Chest.Id.ToString(), *Chest.Item.ToString()));
+		}
+	}
+	return OutErrors.Num() == ErrorsBefore;
+}
+
+const FEvsItemDef* FEvsMasterData::FindItem(FName Id) const
+{
+	return Items.FindByPredicate([Id](const FEvsItemDef& Item) { return Item.Id == Id; });
+}
+
+const FEvsUnitTypeDef* FEvsMasterData::FindUnitType(FName Id, int32* OutIndex) const
+{
+	const int32 Index = UnitTypes.IndexOfByPredicate([Id](const FEvsUnitTypeDef& Type) { return Type.Id == Id; });
+	if (OutIndex)
+	{
+		*OutIndex = Index;
+	}
+	return UnitTypes.IsValidIndex(Index) ? &UnitTypes[Index] : nullptr;
+}
+
+const FEvsQuestDef* FEvsMasterData::FindQuest(FName Id) const
+{
+	return Quests.FindByPredicate([Id](const FEvsQuestDef& Quest) { return Quest.Id == Id; });
+}
+
+// ---------------- UEvsMasterDataSubsystem ----------------
+
+FString UEvsMasterDataSubsystem::GetGameDataDirectory()
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("GameData"));
+}
+
+void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	LoadErrors.Reset();
+	bLoaded = Data.LoadFrom(GetGameDataDirectory(), LoadErrors);
+	for (const FString& Error : LoadErrors)
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("マスターデータ: %s"), *Error);
+	}
+	if (bLoaded)
+	{
+		UE_LOG(LogEvsGame, Log, TEXT("マスターデータを読みました：品物 %d、単位の種類 %d、人物 %d、クエスト %d、行動プログラム %d"),
+			Data.Items.Num(), Data.UnitTypes.Num(), Data.People.Num(), Data.Quests.Num(), Data.Behaviors.Num());
+	}
+}
+
+// ---------------- UEvsNoticeSubsystem ----------------
+
+void UEvsNoticeSubsystem::Post(const FString& Message)
+{
+	FNotice Notice;
+	Notice.Message = Message;
+	Notice.Time = FPlatformTime::Seconds();
+	Notices.Add(Notice);
+	if (Notices.Num() > 50)
+	{
+		Notices.RemoveAt(0, Notices.Num() - 50);
+	}
+	UE_LOG(LogEvsGame, Log, TEXT("お知らせ: %s"), *Message);
+}
+
+void UEvsNoticeSubsystem::GetRecent(int32 MaxCount, TArray<FString>& OutMessages) const
+{
+	OutMessages.Reset();
+	for (int32 Index = Notices.Num() - 1; Index >= 0 && OutMessages.Num() < MaxCount; --Index)
+	{
+		OutMessages.Add(Notices[Index].Message);
+	}
+}
+
+// ---------------- UEvsProgressSubsystem ----------------
+
+void UEvsProgressSubsystem::GetFlags(TArray<FName>& OutFlags) const
+{
+	OutFlags = Flags.Array();
+	OutFlags.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+}
+
+void UEvsProgressSubsystem::SetFlags(const TArray<FName>& InFlags)
+{
+	Flags.Reset();
+	Flags.Append(InFlags);
+}
+
+// ---------------- UEvsPartySubsystem ----------------
+
+void UEvsPartySubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Collection.InitializeDependency<UEvsMasterDataSubsystem>();
+	Super::Initialize(Collection);
+	ResetToInitial();
+}
+
+void UEvsPartySubsystem::ResetToInitial()
+{
+	Roster = FEvsPartyRoster();
+	if (const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>())
+	{
+		for (const FEvsPersonDef& Person : Master->Get().People)
+		{
+			FString Error;
+			if (!EvsParty::AddMember(Roster, Person, Error))
+			{
+				UE_LOG(LogEvsGame, Error, TEXT("名簿へ加えられません: %s"), *Error);
+			}
+		}
+	}
+	OnChanged.Broadcast();
+}
+
+void UEvsPartySubsystem::SetRoster(const FEvsPartyRoster& InRoster)
+{
+	Roster = InRoster;
+	OnChanged.Broadcast();
+}
+
+int32 UEvsPartySubsystem::AwardExp(int32 Exp)
+{
+	int32 LeveledUp = 0;
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Member.State == EEvsMemberState::Active && EvsGrowth::AddExp(Member, Exp) > 0)
+		{
+			++LeveledUp;
+		}
+	}
+	if (Exp > 0)
+	{
+		OnChanged.Broadcast();
+	}
+	return LeveledUp;
+}
+
+bool UEvsPartySubsystem::SetMemberState(int32 PersonId, EEvsMemberState State)
+{
+	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		return false;
+	}
+	if (Member->State != State)
+	{
+		Member->State = State;
+		OnChanged.Broadcast();
+	}
+	return true;
+}
+
+int32 UEvsPartySubsystem::ReviveAll()
+{
+	int32 Revived = 0;
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Member.State == EEvsMemberState::Down)
+		{
+			Member.State = EEvsMemberState::Active;
+			++Revived;
+		}
+	}
+	if (Revived > 0)
+	{
+		OnChanged.Broadcast();
+	}
+	return Revived;
+}
+
+// ---------------- UEvsInventorySubsystem ----------------
+
+void UEvsInventorySubsystem::SetState(const FEvsInventoryState& InState)
+{
+	State = InState;
+	OnChanged.Broadcast();
+}
+
+int32 UEvsInventorySubsystem::GetCount(FName ItemId) const
+{
+	return EvsInventory::GetCount(State, ItemId);
+}
+
+bool UEvsInventorySubsystem::AddItem(FName ItemId, int32 Count)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master || !Master->Get().FindItem(ItemId))
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("マスターデータに無い品物は受け取れません: %s"), *ItemId.ToString());
+		return false;
+	}
+	if (!EvsInventory::Add(State, ItemId, Count))
+	{
+		return false;
+	}
+	OnChanged.Broadcast();
+	return true;
+}
+
+bool UEvsInventorySubsystem::RemoveItem(FName ItemId, int32 Count)
+{
+	if (!EvsInventory::Remove(State, ItemId, Count))
+	{
+		return false;
+	}
+	OnChanged.Broadcast();
+	return true;
+}
+
+bool UEvsInventorySubsystem::AddGold(int32 Amount)
+{
+	if (!EvsInventory::AddGold(State, Amount))
+	{
+		return false;
+	}
+	OnChanged.Broadcast();
+	return true;
+}
+
+bool UEvsInventorySubsystem::SpendGold(int32 Amount)
+{
+	if (!EvsInventory::SpendGold(State, Amount))
+	{
+		return false;
+	}
+	OnChanged.Broadcast();
+	return true;
+}
+
+// ---------------- UEvsQuestSubsystem ----------------
+
+void UEvsQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Collection.InitializeDependency<UEvsMasterDataSubsystem>();
+	Collection.InitializeDependency<UEvsPartySubsystem>();
+	Collection.InitializeDependency<UEvsInventorySubsystem>();
+	Collection.InitializeDependency<UEvsNoticeSubsystem>();
+	Super::Initialize(Collection);
+	ResetToInitial();
+}
+
+void UEvsQuestSubsystem::ResetToInitial()
+{
+	Log = FEvsQuestLog();
+	if (const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>())
+	{
+		for (const FEvsQuestDef& Def : Master->Get().Quests)
+		{
+			if (Def.AutoAccept)
+			{
+				EvsQuest::Accept(Log, Def);
+			}
+		}
+	}
+	OnChanged.Broadcast();
+}
+
+void UEvsQuestSubsystem::SetLog(const FEvsQuestLog& InLog)
+{
+	Log = InLog;
+	OnChanged.Broadcast();
+}
+
+bool UEvsQuestSubsystem::Accept(FName QuestId)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
+	if (!Def || !EvsQuest::Accept(Log, *Def))
+	{
+		return false;
+	}
+	OnChanged.Broadcast();
+	return true;
+}
+
+void UEvsQuestSubsystem::NotifyKill(FName KilledUnitType)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	bool bChanged = false;
+	for (const FEvsQuestDef& Def : Master->Get().Quests)
+	{
+		if (!EvsQuest::NotifyKill(Log, Def, KilledUnitType))
+		{
+			continue;
+		}
+		bChanged = true;
+		// 報酬は「受け取った」に変えられたときだけ渡す（二重に渡さない）。
+		if (EvsQuest::ClaimReward(Log, Def))
+		{
+			GrantReward(Def);
+		}
+	}
+	if (bChanged)
+	{
+		OnChanged.Broadcast();
+	}
+}
+
+void UEvsQuestSubsystem::GrantReward(const FEvsQuestDef& Def)
+{
+	UGameInstance* GameInstance = GetGameInstance();
+	if (UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>())
+	{
+		Inventory->AddGold(Def.RewardGold);
+		if (!Def.RewardItem.IsNone() && Def.RewardItemCount > 0)
+		{
+			Inventory->AddItem(Def.RewardItem, Def.RewardItemCount);
+		}
+	}
+	if (UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>())
+	{
+		Party->AwardExp(Def.RewardExp);
+	}
+	if (UEvsNoticeSubsystem* Notice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>())
+	{
+		Notice->Post(FString::Printf(TEXT("クエスト達成：%s（報酬 %d ゴールド）"), *Def.Title, Def.RewardGold));
+	}
+}
+
+// ---------------- UEvsSaveSubsystem ----------------
+
+FString UEvsSaveSubsystem::GetSlotPath(const FString& Slot)
+{
+	return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + TEXT(".json"));
+}
+
+bool UEvsSaveSubsystem::DoesSlotExist(const FString& Slot) const
+{
+	return FPaths::FileExists(GetSlotPath(Slot));
+}
+
+bool UEvsSaveSubsystem::SaveToSlot(const FString& Slot, const FVector& PlayerLocation, FString& OutError)
+{
+	UGameInstance* GameInstance = GetGameInstance();
+	FEvsSaveData Data;
+	Data.FormatVersion = EvsSave::CurrentFormatVersion;
+	Data.SavedAt = FDateTime::Now().ToIso8601();
+	Data.PlayerLocation = PlayerLocation;
+	Data.Roster = GameInstance->GetSubsystem<UEvsPartySubsystem>()->GetRoster();
+	Data.Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>()->GetState();
+	Data.QuestLog = GameInstance->GetSubsystem<UEvsQuestSubsystem>()->GetLog();
+	UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
+	Progress->GetFlags(Data.Flags);
+	Data.PlayTimeSec = Progress->PlayTimeSec;
+
+	FString Json;
+	if (!EvsSave::ToJson(Data, Json))
+	{
+		OutError = TEXT("保存データを作れません");
+		return false;
+	}
+	const FString Path = GetSlotPath(Slot);
+	const FString TempPath = Path + TEXT(".tmp");
+	if (!FFileHelper::SaveStringToFile(Json, *TempPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		OutError = FString::Printf(TEXT("保存先へ書けません: %s"), *TempPath);
+		return false;
+	}
+	// 書いたものが読めることを確かめてから、前の保存を置き換える。
+	FString CheckJson;
+	FEvsSaveData Check;
+	FString CheckError;
+	if (!FFileHelper::LoadFileToString(CheckJson, *TempPath) || !EvsSave::FromJson(CheckJson, Check, CheckError))
+	{
+		IFileManager::Get().Delete(*TempPath);
+		OutError = FString::Printf(TEXT("書いた保存データを読み直せません: %s"), *CheckError);
+		return false;
+	}
+	if (!IFileManager::Get().Move(*Path, *TempPath, true, true))
+	{
+		OutError = FString::Printf(TEXT("保存データを置き換えられません: %s"), *Path);
+		return false;
+	}
+	return true;
+}
+
+bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLocation, FString& OutError)
+{
+	const FString Path = GetSlotPath(Slot);
+	FString Json;
+	if (!FFileHelper::LoadFileToString(Json, *Path))
+	{
+		OutError = FString::Printf(TEXT("保存データがありません: %s"), *Path);
+		return false;
+	}
+	FEvsSaveData Data;
+	if (!EvsSave::FromJson(Json, Data, OutError))
+	{
+		return false;
+	}
+	UGameInstance* GameInstance = GetGameInstance();
+	GameInstance->GetSubsystem<UEvsPartySubsystem>()->SetRoster(Data.Roster);
+	GameInstance->GetSubsystem<UEvsInventorySubsystem>()->SetState(Data.Inventory);
+	GameInstance->GetSubsystem<UEvsQuestSubsystem>()->SetLog(Data.QuestLog);
+	UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
+	Progress->SetFlags(Data.Flags);
+	Progress->PlayTimeSec = Data.PlayTimeSec;
+	OutPlayerLocation = Data.PlayerLocation;
+	return true;
+}
+
+// ---------------- UEvsAudioSubsystem ----------------
+
+bool UEvsAudioSubsystem::RequestCue(FName Cue)
+{
+	++RequestCount;
+	bool bAlready = false;
+	LoggedCues.Add(Cue, &bAlready);
+	if (!bAlready)
+	{
+		UE_LOG(LogEvsGame, Log, TEXT("【スタブ】音「%s」の要求を受けましたが、音はまだ実装されていません"), *Cue.ToString());
+	}
+	return false;
+}

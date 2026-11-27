@@ -1,0 +1,674 @@
+#include "EvsUnitProcessors.h"
+#include "EvsUnitSubsystem.h"
+#include "EvsGroundSubsystem.h"
+#include "MassExecutionContext.h"
+#include "MassEntityManager.h"
+#include "MassCommandBuffer.h"
+#include "Mass/EntityFragments.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+
+// 地面の高さは、作った後は変わらない計算式を読むだけなので、どのスレッドから使ってもよい。
+template <>
+struct TMassExternalSubsystemTraits<UEvsGroundSubsystem> final
+{
+	enum
+	{
+		GameThreadOnly = false,
+		ThreadSafeWrite = false,
+	};
+};
+
+namespace
+{
+	const FName NameActorSync(TEXT("EvsActorSyncProcessor"));
+	const FName NameSpatialHash(TEXT("EvsSpatialHashProcessor"));
+	const FName NameTargeting(TEXT("EvsTargetingProcessor"));
+	const FName NameBehavior(TEXT("EvsBehaviorProcessor"));
+	const FName NameSteering(TEXT("EvsSteeringProcessor"));
+	const FName NameAttack(TEXT("EvsAttackProcessor"));
+	const FName NameDamage(TEXT("EvsDamageProcessor"));
+
+	const double TargetSearchIntervalSec = 0.5;
+	const double AllyCheckRadiusCm = 2000.0;
+	const double FormationSpacingCm = 180.0;
+	const double GoldenAngleRad = 2.39996322972865332;
+
+	UEvsUnitSubsystem* GetUnits(FMassExecutionContext& Context)
+	{
+		UWorld* World = Context.GetWorld();
+		return World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	}
+}
+
+// ---------------- 1 UEvsActorSyncProcessor ----------------
+
+UEvsActorSyncProcessor::UEvsActorSyncProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	bRequiresGameThreadExecution = true;
+}
+
+void UEvsActorSyncProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::All);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UEvsActorSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::ActorSync);
+	const AActor* Leader = Units->GetLeaderActor();
+	if (!Leader)
+	{
+		return;
+	}
+	const FVector Feet = Leader->GetActorLocation() - FVector(0.0, 0.0, Units->GetLeaderFeetOffsetCm());
+	Units->SetLeaderLocation(Feet);
+	const int32 LeaderUnitId = Units->GetLeaderUnitId();
+
+	EntityQuery.ForEachEntityChunk(Context, [&Feet, LeaderUnitId](FMassExecutionContext& ChunkContext)
+	{
+		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			if (UnitList[It].UnitId == LeaderUnitId)
+			{
+				Transforms[It].GetMutableTransform().SetLocation(Feet);
+			}
+		}
+	});
+}
+
+// ---------------- 2 UEvsSpatialHashProcessor ----------------
+
+UEvsSpatialHashProcessor::UEvsSpatialHashProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(NameActorSync);
+}
+
+void UEvsSpatialHashProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::SpatialHash);
+	FEvsSpatialHash& Hash = Units->SpatialHash;
+	Hash.Reset();
+	Units->SpatialHashFrame = GFrameCounter;
+
+	EntityQuery.ForEachEntityChunk(Context, [&Hash](FMassExecutionContext& ChunkContext)
+	{
+		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
+		const TConstArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetFragmentView<FEvsHealthFragment>();
+		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			if (HealthList[It].Hp <= 0.f)
+			{
+				continue;	// 倒れている（主人公の復帰待ち）人物は、探す対象にしない
+			}
+			FEvsSpatialEntry Entry;
+			Entry.Entity = ChunkContext.GetEntity(It);
+			Entry.Location = Transforms[It].GetTransform().GetLocation();
+			Entry.RadiusCm = StatList[It].RadiusCm;
+			Entry.Defense = StatList[It].Defense;
+			Entry.HpPct = HealthList[It].Hp / HealthList[It].MaxHp * 100.f;
+			Entry.UnitId = UnitList[It].UnitId;
+			Entry.Team = UnitList[It].Team;
+			Hash.Add(Entry);
+		}
+	});
+}
+
+// ---------------- 3 UEvsTargetingProcessor ----------------
+
+UEvsTargetingProcessor::UEvsTargetingProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(NameSpatialHash);
+}
+
+void UEvsTargetingProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTargetFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Targeting);
+	const FEvsSpatialHash& Hash = Units->SpatialHash;
+	const double Now = Context.GetWorld()->GetTimeSeconds();
+
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, Now](FMassExecutionContext& ChunkContext)
+	{
+		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
+		const TConstArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetFragmentView<FEvsHealthFragment>();
+		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
+		const TArrayView<FEvsTargetFragment> TargetList = ChunkContext.GetMutableFragmentView<FEvsTargetFragment>();
+		const TArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetMutableFragmentView<FEvsPerceptionFragment>();
+
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			const FVector Location = Transforms[It].GetTransform().GetLocation();
+			const FEvsUnitFragment& Unit = UnitList[It];
+			const FEvsCombatStatsFragment& Stat = StatList[It];
+			FEvsTargetFragment& Target = TargetList[It];
+			FEvsPerceptionFragment& Perception = PerceptionList[It];
+
+			if (Now >= Target.NextSearchTime)
+			{
+				Target.NextSearchTime = Now + TargetSearchIntervalSec;
+				const FEvsSpatialEntry* Best = nullptr;
+				double BestDistSq = TNumericLimits<double>::Max();
+				float WeakestAlly = 100.f;
+				const double SearchRadius = FMath::Max<double>(Stat.AggroCm, AllyCheckRadiusCm);
+				Hash.ForEachInRadius(Location, SearchRadius, [&](const FEvsSpatialEntry& Entry, double DistSq)
+				{
+					if (Entry.UnitId == Unit.UnitId)
+					{
+						return;
+					}
+					if (Entry.Team != Unit.Team)
+					{
+						// 同じ距離なら単位ID の小さい方を選び、結果を一意にする。
+						if (DistSq <= FMath::Square<double>(Stat.AggroCm) &&
+							(DistSq < BestDistSq || (DistSq == BestDistSq && Best && Entry.UnitId < Best->UnitId)))
+						{
+							Best = &Entry;
+							BestDistSq = DistSq;
+						}
+					}
+					else if (DistSq <= FMath::Square(AllyCheckRadiusCm))
+					{
+						WeakestAlly = FMath::Min(WeakestAlly, Entry.HpPct);
+					}
+				});
+				Perception.WeakestAllyHpPct = WeakestAlly;
+				Target.bHasTarget = Best != nullptr;
+				if (Best)
+				{
+					Target.Target = Best->Entity;
+				}
+			}
+
+			// 探さないフレームも、狙っている相手の位置は追い直す。
+			if (Target.bHasTarget)
+			{
+				if (const FEvsSpatialEntry* Entry = Hash.Find(Target.Target))
+				{
+					Target.TargetLocation = Entry->Location;
+					Target.TargetDefense = Entry->Defense;
+					Target.DistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Entry->Location, Location)) - Entry->RadiusCm - Stat.RadiusCm);
+				}
+				else
+				{
+					Target.bHasTarget = false;
+					Target.NextSearchTime = Now;	// 相手が消えたので、次のフレームで探し直す
+				}
+			}
+
+			Perception.bHasEnemy = Target.bHasTarget;
+			Perception.EnemyDistanceCm = Target.bHasTarget ? Target.DistanceCm : 0.f;
+			Perception.SelfHpPct = HealthList[It].Hp / HealthList[It].MaxHp * 100.f;
+		}
+	});
+}
+
+// ---------------- 4 UEvsBehaviorProcessor ----------------
+
+UEvsBehaviorProcessor::UEvsBehaviorProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(NameTargeting);
+}
+
+void UEvsBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Behavior);
+	const TArray<FEvsCompiledProgram>& Programs = Units->GetPrograms();
+	const EEvsPartyOrder Order = Units->GetPartyOrder();
+
+	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order](FMassExecutionContext& ChunkContext)
+	{
+		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
+		const TArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetMutableFragmentView<FEvsBehaviorFragment>();
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			FEvsBehaviorFragment& Behavior = BehaviorList[It];
+			if (!Programs.IsValidIndex(Behavior.ProgramIndex))
+			{
+				// 行動プログラムが無い人物は何もしない（勝手に既定の行動を当てはめない）。
+				Behavior.Action = EEvsAction::None;
+				Behavior.BlockId = -1;
+				continue;
+			}
+			const FEvsPerceptionFragment& Perception = PerceptionList[It];
+			FEvsBehaviorInput Input;
+			Input.bHasEnemy = Perception.bHasEnemy;
+			Input.EnemyDistanceCm = Perception.EnemyDistanceCm;
+			Input.SelfHpPct = Perception.SelfHpPct;
+			Input.WeakestAllyHpPct = Perception.WeakestAllyHpPct;
+			Input.Order = Order;
+			const FEvsBehaviorResult Result = EvsBehavior::Evaluate(Programs[Behavior.ProgramIndex], Input);
+			Behavior.Action = Result.Action;
+			Behavior.BlockId = Result.BlockId;
+		}
+	});
+}
+
+// ---------------- 5 UEvsSteeringProcessor ----------------
+
+UEvsSteeringProcessor::UEvsSteeringProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(NameBehavior);
+}
+
+void UEvsSteeringProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsMoveFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTargetFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddSubsystemRequirement<UEvsGroundSubsystem>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Steering);
+	const FEvsSpatialHash& Hash = Units->SpatialHash;
+	const FVector LeaderLocation = Units->GetLeaderLocation();
+	const UEvsGroundSubsystem* Ground = Context.GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	const bool bHasTerrain = Ground && Ground->HasTerrain();
+	const float DeltaTime = Context.GetDeltaTimeSeconds();
+
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, Ground, bHasTerrain, DeltaTime](FMassExecutionContext& ChunkContext)
+	{
+		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
+		const TArrayView<FEvsMoveFragment> MoveList = ChunkContext.GetMutableFragmentView<FEvsMoveFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
+		const TConstArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetFragmentView<FEvsBehaviorFragment>();
+		const TConstArrayView<FEvsTargetFragment> TargetList = ChunkContext.GetFragmentView<FEvsTargetFragment>();
+		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
+
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			FTransform& Transform = Transforms[It].GetMutableTransform();
+			FVector Location = Transform.GetLocation();
+			const FEvsUnitFragment& Unit = UnitList[It];
+			const FEvsCombatStatsFragment& Stat = StatList[It];
+			const FEvsTargetFragment& Target = TargetList[It];
+
+			// 行動から、向かう先と、止まる距離を決める。
+			FVector2D Desired = FVector2D::ZeroVector;
+			switch (BehaviorList[It].Action)
+			{
+			case EEvsAction::AttackNearest:
+				if (Target.bHasTarget && Target.DistanceCm > Stat.RangeCm * 0.8f)
+				{
+					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Stat.SpeedCm;
+				}
+				break;
+			case EEvsAction::FollowLeader:
+			{
+				// 主人公を中心に、らせん状の並び位置へ向かう。
+				const double Radius = FormationSpacingCm * FMath::Sqrt(static_cast<double>(Unit.FormationSlot) + 1.0);
+				const double Angle = Unit.FormationSlot * GoldenAngleRad;
+				const FVector2D Slot(LeaderLocation.X + Radius * FMath::Cos(Angle), LeaderLocation.Y + Radius * FMath::Sin(Angle));
+				const FVector2D ToSlot = Slot - FVector2D(Location);
+				const double Dist = ToSlot.Size();
+				if (Dist > 60.0)
+				{
+					Desired = ToSlot / Dist * Stat.SpeedCm * FMath::Min(1.0, Dist / 200.0);
+				}
+				break;
+			}
+			case EEvsAction::HoldPosition:
+			case EEvsAction::None:
+			default:
+				break;
+			}
+
+			// 近い人から離れる。
+			FVector2D Push = FVector2D::ZeroVector;
+			Hash.ForEachInRadius(Location, Stat.RadiusCm + 150.0, [&](const FEvsSpatialEntry& Entry, double DistSq)
+			{
+				if (Entry.UnitId == Unit.UnitId)
+				{
+					return;
+				}
+				const double MinDist = Stat.RadiusCm + Entry.RadiusCm + 20.0;
+				if (DistSq >= MinDist * MinDist)
+				{
+					return;
+				}
+				const double Dist = FMath::Sqrt(DistSq);
+				FVector2D Away = FVector2D(Location - Entry.Location);
+				if (Dist < 1.0)
+				{
+					// 完全に重なったときは、単位ID から決まる向きへ逃がす（毎回同じ向きになる）。
+					const double Angle = Unit.UnitId * GoldenAngleRad;
+					Away = FVector2D(FMath::Cos(Angle), FMath::Sin(Angle));
+				}
+				else
+				{
+					Away /= Dist;
+				}
+				Push += Away * ((MinDist - Dist) / MinDist);
+			});
+			Desired += Push * Stat.SpeedCm * 1.5;
+			Desired = Desired.GetClampedToMaxSize(Stat.SpeedCm);
+
+			FEvsMoveFragment& Move = MoveList[It];
+			const FVector DesiredVelocity(Desired.X, Desired.Y, 0.0);
+			Move.Velocity = FMath::Lerp(Move.Velocity, DesiredVelocity, FMath::Min(1.f, DeltaTime * 8.f));
+			Location += Move.Velocity * DeltaTime;
+			if (bHasTerrain)
+			{
+				Location.Z = Ground->GetGroundZ(Location.X, Location.Y);
+			}
+			Transform.SetLocation(Location);
+			if (Move.Velocity.SizeSquared2D() > 100.0)
+			{
+				Transform.SetRotation(FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(Move.Velocity.Y, Move.Velocity.X)), 0.0).Quaternion());
+			}
+		}
+	});
+}
+
+// ---------------- 6 UEvsAttackProcessor ----------------
+
+UEvsAttackProcessor::UEvsAttackProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(NameSteering);
+}
+
+void UEvsAttackProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FEvsTargetFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsAttackStateFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Attack);
+	TArray<FEvsDamageRequest>& Requests = Units->DamageRequests;
+	const double Now = Context.GetWorld()->GetTimeSeconds();
+
+	EntityQuery.ForEachEntityChunk(Context, [&Requests, Now](FMassExecutionContext& ChunkContext)
+	{
+		const TConstArrayView<FEvsTargetFragment> TargetList = ChunkContext.GetFragmentView<FEvsTargetFragment>();
+		const TArrayView<FEvsAttackStateFragment> AttackList = ChunkContext.GetMutableFragmentView<FEvsAttackStateFragment>();
+		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
+		const TConstArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetFragmentView<FEvsBehaviorFragment>();
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			const FEvsTargetFragment& Target = TargetList[It];
+			const FEvsCombatStatsFragment& Stat = StatList[It];
+			if (BehaviorList[It].Action != EEvsAction::AttackNearest || !Target.bHasTarget || Target.DistanceCm > Stat.RangeCm || Now < AttackList[It].NextAttackTime)
+			{
+				continue;
+			}
+			AttackList[It].NextAttackTime = Now + Stat.IntervalSec;
+			FEvsDamageRequest Request;
+			Request.Target = Target.Target;
+			// 【暫定】被害 = max(1, 攻撃 − 防御)。正式な計算式は未確定（仕様書 07.12）。
+			Request.Damage = FMath::Max(1.f, Stat.Attack - Target.TargetDefense);
+			Request.AttackerUnitId = UnitList[It].UnitId;
+			Requests.Add(Request);
+		}
+	});
+}
+
+// ---------------- 7 UEvsDamageProcessor ----------------
+
+UEvsDamageProcessor::UEvsDamageProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(NameAttack);
+	bRequiresGameThreadExecution = true;
+}
+
+void UEvsDamageProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FEvsHealthFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Damage);
+
+	// 範囲への攻撃を、範囲内の相手陣営ひとりずつへの要求に直す。
+	for (const FEvsAreaAttack& Area : Units->AreaAttacks)
+	{
+		Units->SpatialHash.ForEachInRadius(Area.Center, Area.RadiusCm + 100.0, [&](const FEvsSpatialEntry& Entry, double DistSq)
+		{
+			if (Entry.Team == Area.AttackerTeam || Entry.UnitId == Area.AttackerUnitId)
+			{
+				return;
+			}
+			const double Reach = Area.RadiusCm + Entry.RadiusCm;
+			if (DistSq > Reach * Reach)
+			{
+				return;
+			}
+			FEvsDamageRequest Request;
+			Request.Target = Entry.Entity;
+			Request.Damage = FMath::Max(1.f, Area.Attack - Entry.Defense);
+			Request.AttackerUnitId = Area.AttackerUnitId;
+			Units->DamageRequests.Add(Request);
+		});
+	}
+	Units->AreaAttacks.Reset();
+
+	if (Units->DamageRequests.Num() == 0)
+	{
+		return;
+	}
+
+	struct FAccumulated
+	{
+		float Damage = 0.f;
+		int32 LastAttackerUnitId = 0;
+	};
+	TMap<FMassEntityHandle, FAccumulated> DamageByEntity;
+	DamageByEntity.Reserve(Units->DamageRequests.Num());
+	for (const FEvsDamageRequest& Request : Units->DamageRequests)
+	{
+		FAccumulated& Accumulated = DamageByEntity.FindOrAdd(Request.Target);
+		Accumulated.Damage += Request.Damage;
+		Accumulated.LastAttackerUnitId = Request.AttackerUnitId;
+	}
+	Units->DamageRequests.Reset();
+
+	EntityQuery.ForEachEntityChunk(Context, [Units, &DamageByEntity](FMassExecutionContext& ChunkContext)
+	{
+		const TArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetMutableFragmentView<FEvsHealthFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
+		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
+		const bool bActorDriven = ChunkContext.DoesArchetypeHaveTag<FEvsActorDrivenTag>();
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			const FMassEntityHandle Entity = ChunkContext.GetEntity(It);
+			const FAccumulated* Accumulated = DamageByEntity.Find(Entity);
+			FEvsHealthFragment& Health = HealthList[It];
+			if (!Accumulated || Health.Hp <= 0.f)
+			{
+				continue;
+			}
+			Health.Hp -= Accumulated->Damage;
+			if (Health.Hp > 0.f)
+			{
+				continue;
+			}
+			Health.Hp = 0.f;
+			const FEvsUnitFragment& Unit = UnitList[It];
+			FEvsUnitDeath Death;
+			Death.UnitId = Unit.UnitId;
+			Death.PersonId = Unit.PersonId;
+			Death.TypeIndex = Unit.TypeIndex;
+			Death.Team = Unit.Team;
+			Death.KillerUnitId = Accumulated->LastAttackerUnitId;
+			Death.bActorDriven = bActorDriven;
+			Death.Location = Transforms[It].GetTransform().GetLocation();
+			Units->PendingDeaths.Add(Death);
+			if (!bActorDriven)
+			{
+				// 主人公の Entity は残す（復帰はゲームの決まりごとの側が決める）。
+				ChunkContext.Defer().DestroyEntity(Entity);
+				Units->NotifyUnitRemoved(Unit.UnitId);
+			}
+		}
+	});
+}
+
+// ---------------- 8 UEvsVisualSyncProcessor ----------------
+
+UEvsVisualSyncProcessor::UEvsVisualSyncProcessor()
+	: EntityQuery(*this)
+{
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::AllNetModes);
+	ProcessingPhase = EMassProcessingPhase::PrePhysics;
+	ExecutionOrder.ExecuteAfter.Add(NameDamage);
+	bRequiresGameThreadExecution = true;
+}
+
+void UEvsVisualSyncProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
+	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+void UEvsVisualSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	UEvsUnitSubsystem* Units = GetUnits(Context);
+	if (!Units)
+	{
+		return;
+	}
+	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::VisualSync);
+	AllyTransforms.Reset();
+	EnemyTransforms.Reset();
+	if (!UEvsUnitSubsystem::ShouldShowVisuals())
+	{
+		Units->UpdateVisuals(AllyTransforms, EnemyTransforms);
+		return;
+	}
+
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& ChunkContext)
+	{
+		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
+		const TConstArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetFragmentView<FEvsHealthFragment>();
+		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
+		{
+			if (HealthList[It].Hp <= 0.f)
+			{
+				continue;	// このフレームに倒れた人物は描かない
+			}
+			(UnitList[It].Team == EEvsTeam::Ally ? AllyTransforms : EnemyTransforms).Add(Transforms[It].GetTransform());
+		}
+	});
+	Units->UpdateVisuals(AllyTransforms, EnemyTransforms);
+}

@@ -1,0 +1,244 @@
+#include "EvsWorldEdit.h"
+
+namespace
+{
+	// 建物の余白（03_生成規則.md の定数表）。
+	const double BuildingMarginM = 1.5;
+
+	struct FEvsFootprintBox
+	{
+		FVector2D Center;
+		FVector2D AxisX;	// 正面に沿う向き
+		FVector2D AxisY;
+		FVector2D HalfSize;	// 余白を含む
+	};
+
+	FEvsFootprintBox MakeBox(const FEvsBuildingDef& Building)
+	{
+		const FVector Size = EvsWorldDocOps::BuildingSizeM(Building.Type);
+		const double Rad = FMath::DegreesToRadians(Building.LocalYawDeg);
+		FEvsFootprintBox Box;
+		Box.Center = Building.LocalPos;
+		Box.AxisX = FVector2D(FMath::Cos(Rad), FMath::Sin(Rad));
+		Box.AxisY = FVector2D(-Box.AxisX.Y, Box.AxisX.X);
+		// 建物の正面（幅）は AxisY の向き、奥行は AxisX の向きに取る。
+		Box.HalfSize = FVector2D(Size.Y * 0.5 + BuildingMarginM, Size.X * 0.5 + BuildingMarginM);
+		return Box;
+	}
+
+	// 分離軸の方法で、2つの向きのある長方形が重なるかを調べる。
+	bool Overlaps(const FEvsFootprintBox& A, const FEvsFootprintBox& B)
+	{
+		const FVector2D Axes[4] = { A.AxisX, A.AxisY, B.AxisX, B.AxisY };
+		const FVector2D Delta = B.Center - A.Center;
+		for (const FVector2D& Axis : Axes)
+		{
+			const double RadiusA = FMath::Abs(FVector2D::DotProduct(A.AxisX, Axis)) * A.HalfSize.X + FMath::Abs(FVector2D::DotProduct(A.AxisY, Axis)) * A.HalfSize.Y;
+			const double RadiusB = FMath::Abs(FVector2D::DotProduct(B.AxisX, Axis)) * B.HalfSize.X + FMath::Abs(FVector2D::DotProduct(B.AxisY, Axis)) * B.HalfSize.Y;
+			if (FMath::Abs(FVector2D::DotProduct(Delta, Axis)) > RadiusA + RadiusB)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// 長方形の4隅がすべて、町の半径の内側にあるか。
+	bool InsideTown(const FEvsFootprintBox& Box, double RadiusM)
+	{
+		// 余白は半径の判定に含めない（底面そのものが内側にあればよい）。
+		const FVector2D Half(Box.HalfSize.X - BuildingMarginM, Box.HalfSize.Y - BuildingMarginM);
+		for (int32 Corner = 0; Corner < 4; ++Corner)
+		{
+			const double SX = (Corner & 1) ? 1.0 : -1.0;
+			const double SY = (Corner & 2) ? 1.0 : -1.0;
+			const FVector2D Point = Box.Center + Box.AxisX * (Half.X * SX) + Box.AxisY * (Half.Y * SY);
+			if (Point.SizeSquared() > RadiusM * RadiusM)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool CheckPlacement(const FEvsTownDef& Town, const FEvsBuildingDef& Candidate, FString& OutError)
+	{
+		if (!FMath::IsFinite(Candidate.LocalPos.X) || !FMath::IsFinite(Candidate.LocalPos.Y) || !FMath::IsFinite(Candidate.LocalYawDeg))
+		{
+			OutError = TEXT("位置か向きが数値ではありません");
+			return false;
+		}
+		const FEvsFootprintBox Box = MakeBox(Candidate);
+		if (!InsideTown(Box, Town.RadiusM))
+		{
+			OutError = FString::Printf(TEXT("建物が町「%s」の範囲（半径 %.0fm）からはみ出します"), *Town.Name, Town.RadiusM);
+			return false;
+		}
+		for (const FEvsBuildingDef& Other : Town.Buildings)
+		{
+			if (Other.Id == Candidate.Id || Other.Placement == EEvsPlacement::WorldFixed)
+			{
+				continue;
+			}
+			if (Overlaps(Box, MakeBox(Other)))
+			{
+				OutError = FString::Printf(TEXT("建物 %s と重なります"), *Other.Id);
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+bool EvsWorldEdit::AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type,
+	const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError)
+{
+	FEvsTownDef* Town = Doc.FindTown(TownId);
+	if (!Town)
+	{
+		OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+		return false;
+	}
+	if (Town->Buildings.Num() >= 120)
+	{
+		OutError = TEXT("1つの町の建物は 120 棟までです");
+		return false;
+	}
+	FEvsBuildingDef Building;
+	Building.Type = Type;
+	Building.Placement = EEvsPlacement::Manual;
+	Building.LocalPos = EvsWorldDocOps::QuantizePoint(LocalPos);
+	Building.LocalYawDeg = EvsWorldDocOps::QuantizeAngle(LocalYawDeg);
+	if (!CheckPlacement(*Town, Building, OutError))
+	{
+		return false;
+	}
+	// 検査に通ってから発番する（通らなかった案で番号を使わない）。
+	Building.Id = EvsWorldDocOps::IssueId(Doc, TEXT("BLD"));
+	OutBuildingId = Building.Id;
+	Town->Buildings.Add(Building);
+	return true;
+}
+
+bool EvsWorldEdit::MoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId,
+	const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError)
+{
+	FEvsTownDef* Town = nullptr;
+	FEvsBuildingDef* Building = Doc.FindBuilding(BuildingId, &Town);
+	if (!Building || !Town)
+	{
+		OutError = FString::Printf(TEXT("建物 %s がありません"), *BuildingId);
+		return false;
+	}
+	FEvsBuildingDef Candidate = *Building;
+	Candidate.LocalPos = EvsWorldDocOps::QuantizePoint(NewLocalPos);
+	Candidate.LocalYawDeg = EvsWorldDocOps::QuantizeAngle(NewLocalYawDeg);
+	Candidate.Placement = EEvsPlacement::Manual;
+	if (!CheckPlacement(*Town, Candidate, OutError))
+	{
+		return false;
+	}
+	*Building = Candidate;
+	return true;
+}
+
+bool EvsWorldEdit::RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError)
+{
+	for (FEvsTownDef& Town : Doc.Towns)
+	{
+		const int32 Index = Town.Buildings.IndexOfByPredicate([&BuildingId](const FEvsBuildingDef& Building) { return Building.Id == BuildingId; });
+		if (Index != INDEX_NONE)
+		{
+			Town.Buildings.RemoveAt(Index);
+			return true;
+		}
+	}
+	OutError = FString::Printf(TEXT("建物 %s がありません"), *BuildingId);
+	return false;
+}
+
+bool EvsWorldEdit::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError)
+{
+	FEvsTownDef* Town = Doc.FindTown(TownId);
+	if (!Town)
+	{
+		OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+		return false;
+	}
+	const FVector2D Center = EvsWorldDocOps::QuantizePoint(NewCenter);
+	if (!FMath::IsFinite(Center.X) || !FMath::IsFinite(Center.Y))
+	{
+		OutError = TEXT("位置が数値ではありません");
+		return false;
+	}
+	const double Half = Doc.World.SizeM * 0.5;
+	const double Reach = Town->RadiusM + 100.0;
+	if (FMath::Abs(Center.X) + Reach > Half || FMath::Abs(Center.Y) + Reach > Half)
+	{
+		OutError = TEXT("町が世界の範囲からはみ出します");
+		return false;
+	}
+	for (const FEvsTownDef& Other : Doc.Towns)
+	{
+		if (Other.Id != TownId && FVector2D::Distance(Other.Center, Center) < Other.RadiusM + Town->RadiusM + 100.0)
+		{
+			OutError = FString::Printf(TEXT("町「%s」に近すぎます（半径の和 + 100m 以上離すこと）"), *Other.Name);
+			return false;
+		}
+	}
+	Town->Center = Center;
+	return true;
+}
+
+bool EvsWorldEdit::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos)
+{
+	const FEvsTownDef* Town = Doc.FindTown(TownId);
+	if (!Town)
+	{
+		return false;
+	}
+	FEvsBuildingDef Candidate;
+	Candidate.Type = Type;
+	// 中心から外へ、らせん状に 4m 刻みで探す。結果は毎回同じになる。
+	const int32 MaxSteps = FMath::Square(FMath::CeilToInt32(Town->RadiusM / 4.0) * 2 + 1);
+	for (int32 Step = 0; Step < MaxSteps; ++Step)
+	{
+		const double Radius = 4.0 * FMath::Sqrt(static_cast<double>(Step));
+		const double Angle = Step * 2.39996322972865332;
+		Candidate.LocalPos = EvsWorldDocOps::QuantizePoint(FVector2D(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle)));
+		FString Ignored;
+		if (CheckPlacement(*Town, Candidate, Ignored))
+		{
+			OutLocalPos = Candidate.LocalPos;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool EvsWorldEdit::CheckTownBuildings(const FEvsTownDef& Town, TArray<FString>& OutErrors)
+{
+	const int32 ErrorsBefore = OutErrors.Num();
+	for (int32 I = 0; I < Town.Buildings.Num(); ++I)
+	{
+		const FEvsBuildingDef& A = Town.Buildings[I];
+		if (A.Placement == EEvsPlacement::WorldFixed)
+		{
+			continue;
+		}
+		const FEvsFootprintBox BoxA = MakeBox(A);
+		if (!InsideTown(BoxA, Town.RadiusM))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s が町「%s」の範囲からはみ出しています"), *A.Id, *Town.Name));
+		}
+		for (int32 J = I + 1; J < Town.Buildings.Num(); ++J)
+		{
+			const FEvsBuildingDef& B = Town.Buildings[J];
+			if (B.Placement != EEvsPlacement::WorldFixed && Overlaps(BoxA, MakeBox(B)))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s と %s が重なっています"), *A.Id, *B.Id));
+			}
+		}
+	}
+	return OutErrors.Num() == ErrorsBefore;
+}

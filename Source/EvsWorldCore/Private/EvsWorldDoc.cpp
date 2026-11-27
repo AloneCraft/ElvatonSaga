@@ -1,0 +1,454 @@
+#include "EvsWorldDoc.h"
+#include "EvsCoreLog.h"
+#include "JsonObjectConverter.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+
+DEFINE_LOG_CATEGORY(LogEvsCore);
+
+namespace
+{
+	const int32 SupportedFormatVersion = 1;
+
+	template <typename StructType>
+	bool ReadStructFile(const FString& Path, StructType& Out, TArray<FString>& OutErrors, bool bOptional = false)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *Path))
+		{
+			if (bOptional && !FPaths::FileExists(Path))
+			{
+				return true;
+			}
+			OutErrors.Add(FString::Printf(TEXT("読めません: %s"), *Path));
+			return false;
+		}
+		if (!FJsonObjectConverter::JsonObjectStringToUStruct(Text, &Out, 0, 0))
+		{
+			OutErrors.Add(FString::Printf(TEXT("JSON として解釈できません: %s"), *Path));
+			return false;
+		}
+		return true;
+	}
+
+	template <typename StructType>
+	bool WriteStructFile(const FString& Path, const StructType& In, TArray<FString>& OutErrors)
+	{
+		FString Text;
+		if (!FJsonObjectConverter::UStructToJsonObjectString(In, Text, 0, 0, 0, nullptr, true))
+		{
+			OutErrors.Add(FString::Printf(TEXT("JSON へ変換できません: %s"), *Path));
+			return false;
+		}
+		// 改行は LF、字下げは空白2つに統一する（git の差分を安定させる）。
+		Text.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+		Text.ReplaceInline(TEXT("\t"), TEXT("  "));
+		if (!Text.EndsWith(TEXT("\n")))
+		{
+			Text += TEXT("\n");
+		}
+
+		const FString TempPath = Path + TEXT(".tmp");
+		if (!FFileHelper::SaveStringToFile(Text, *TempPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			OutErrors.Add(FString::Printf(TEXT("書けません: %s"), *TempPath));
+			return false;
+		}
+		// 読み直して、書いた内容がそのまま解釈できることを確かめてから置き換える。
+		StructType Check;
+		FString CheckText;
+		if (!FFileHelper::LoadFileToString(CheckText, *TempPath) || !FJsonObjectConverter::JsonObjectStringToUStruct(CheckText, &Check, 0, 0))
+		{
+			OutErrors.Add(FString::Printf(TEXT("書いた内容を読み直せません: %s"), *TempPath));
+			IFileManager::Get().Delete(*TempPath);
+			return false;
+		}
+		if (!IFileManager::Get().Move(*Path, *TempPath, true, true))
+		{
+			OutErrors.Add(FString::Printf(TEXT("置き換えられません: %s"), *Path));
+			return false;
+		}
+		return true;
+	}
+
+	bool IsFiniteNumber(double Value)
+	{
+		return FMath::IsFinite(Value);
+	}
+
+	int32 SerialOf(const FString& Id)
+	{
+		int32 DashIndex = INDEX_NONE;
+		if (!Id.FindLastChar(TEXT('-'), DashIndex))
+		{
+			return 0;
+		}
+		return FCString::Atoi(*Id.Mid(DashIndex + 1));
+	}
+}
+
+FEvsTownDef* FEvsWorldDoc::FindTown(const FString& TownId)
+{
+	return Towns.FindByPredicate([&TownId](const FEvsTownDef& Town) { return Town.Id == TownId; });
+}
+
+const FEvsTownDef* FEvsWorldDoc::FindTown(const FString& TownId) const
+{
+	return Towns.FindByPredicate([&TownId](const FEvsTownDef& Town) { return Town.Id == TownId; });
+}
+
+FEvsBuildingDef* FEvsWorldDoc::FindBuilding(const FString& BuildingId, FEvsTownDef** OutTown)
+{
+	for (FEvsTownDef& Town : Towns)
+	{
+		for (FEvsBuildingDef& Building : Town.Buildings)
+		{
+			if (Building.Id == BuildingId)
+			{
+				if (OutTown)
+				{
+					*OutTown = &Town;
+				}
+				return &Building;
+			}
+		}
+	}
+	return nullptr;
+}
+
+FEvsTerrainSettings FEvsWorldDoc::MakeTerrainSettings() const
+{
+	FEvsTerrainSettings Settings;
+	Settings.Seed = World.Seed;
+	Settings.PlainBaseHeightM = World.PlainBaseHeightM;
+	return Settings;
+}
+
+double EvsWorldDocOps::QuantizeLength(double ValueM)
+{
+	return FMath::RoundToDouble(ValueM * 1000.0) / 1000.0;
+}
+
+double EvsWorldDocOps::QuantizeAngle(double ValueDeg)
+{
+	return FMath::RoundToDouble(ValueDeg * 100.0) / 100.0;
+}
+
+FVector2D EvsWorldDocOps::QuantizePoint(const FVector2D& PointM)
+{
+	return FVector2D(QuantizeLength(PointM.X), QuantizeLength(PointM.Y));
+}
+
+FString EvsWorldDocOps::IssueId(FEvsWorldDoc& Doc, const TCHAR* Prefix)
+{
+	const int32 Serial = Doc.World.NextSerial;
+	Doc.World.NextSerial = Serial + 1;
+	return FString::Printf(TEXT("%s-%06d"), Prefix, Serial);
+}
+
+FVector2D EvsWorldDocOps::TownToWorld(const FEvsTownDef& Town, const FVector2D& LocalPos)
+{
+	const double Rad = FMath::DegreesToRadians(Town.YawDeg);
+	const double C = FMath::Cos(Rad);
+	const double S = FMath::Sin(Rad);
+	return FVector2D(Town.Center.X + LocalPos.X * C - LocalPos.Y * S, Town.Center.Y + LocalPos.X * S + LocalPos.Y * C);
+}
+
+FVector2D EvsWorldDocOps::WorldToTown(const FEvsTownDef& Town, const FVector2D& WorldPos)
+{
+	const double Rad = FMath::DegreesToRadians(Town.YawDeg);
+	const double C = FMath::Cos(Rad);
+	const double S = FMath::Sin(Rad);
+	const double DX = WorldPos.X - Town.Center.X;
+	const double DY = WorldPos.Y - Town.Center.Y;
+	return FVector2D(DX * C + DY * S, -DX * S + DY * C);
+}
+
+FVector EvsWorldDocOps::BuildingSizeM(EEvsBuildingType Type)
+{
+	switch (Type)
+	{
+	case EEvsBuildingType::Shop: return FVector(10.0, 8.0, 4.5);
+	case EEvsBuildingType::Inn: return FVector(14.0, 10.0, 7.0);
+	case EEvsBuildingType::Temple: return FVector(16.0, 22.0, 10.0);
+	case EEvsBuildingType::Hall: return FVector(18.0, 14.0, 8.0);
+	case EEvsBuildingType::House:
+	default: return FVector(8.0, 7.0, 4.0);
+	}
+}
+
+bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutErrors)
+{
+	const int32 ErrorsBefore = OutErrors.Num();
+	TSet<FString> SeenIds;
+	int32 MaxSerial = 0;
+
+	auto CheckId = [&](const FString& Id, const TCHAR* What)
+	{
+		if (Id.IsEmpty())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の ID が空です"), What));
+			return;
+		}
+		bool bAlready = false;
+		SeenIds.Add(Id, &bAlready);
+		if (bAlready)
+		{
+			OutErrors.Add(FString::Printf(TEXT("ID が重複しています: %s"), *Id));
+		}
+		MaxSerial = FMath::Max(MaxSerial, SerialOf(Id));
+	};
+	auto CheckNumber = [&](double Value, const FString& Id, const TCHAR* Field)
+	{
+		if (!IsFiniteNumber(Value))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の %s が数値ではありません（NaN か無限大）"), *Id, Field));
+		}
+	};
+	auto CheckRange = [&](double Value, double Min, double Max, const FString& Id, const TCHAR* Field)
+	{
+		CheckNumber(Value, Id, Field);
+		if (IsFiniteNumber(Value) && (Value < Min || Value > Max))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の %s が範囲外です: %g（%g〜%g）"), *Id, Field, Value, Min, Max));
+		}
+	};
+
+	if (Doc.World.FormatVersion > SupportedFormatVersion)
+	{
+		OutErrors.Add(FString::Printf(TEXT("formatVersion %d は、この版が対応する %d より新しいため読めません"), Doc.World.FormatVersion, SupportedFormatVersion));
+	}
+	if (Doc.World.WorldId.IsEmpty())
+	{
+		OutErrors.Add(TEXT("worldId が空です"));
+	}
+	if (Doc.World.SizeM != 4032 && Doc.World.SizeM != 8064 && Doc.World.SizeM != 16128)
+	{
+		OutErrors.Add(FString::Printf(TEXT("sizeM は 4032・8064・16128 のいずれかです: %d"), Doc.World.SizeM));
+	}
+	const double Half = Doc.World.SizeM * 0.5;
+
+	for (const FEvsMountainDef& M : Doc.Sketch.Mountains)
+	{
+		CheckId(M.Id, TEXT("山地"));
+		CheckRange(M.RadiusM.X, 50.0, 4000.0, M.Id, TEXT("radiusM[0]"));
+		CheckRange(M.RadiusM.Y, 50.0, 4000.0, M.Id, TEXT("radiusM[1]"));
+		CheckRange(M.PeakHeightM, 50.0, 800.0, M.Id, TEXT("peakHeightM"));
+		CheckRange(M.Center.X, -Half, Half, M.Id, TEXT("center.x"));
+		CheckRange(M.Center.Y, -Half, Half, M.Id, TEXT("center.y"));
+	}
+	for (const FEvsForestDef& F : Doc.Sketch.Forests)
+	{
+		CheckId(F.Id, TEXT("森"));
+		CheckRange(F.RadiusM.X, 50.0, 4000.0, F.Id, TEXT("radiusM[0]"));
+		CheckRange(F.RadiusM.Y, 50.0, 4000.0, F.Id, TEXT("radiusM[1]"));
+		CheckRange(F.Density, 0.0, 1.0, F.Id, TEXT("density"));
+		CheckRange(F.Center.X, -Half, Half, F.Id, TEXT("center.x"));
+		CheckRange(F.Center.Y, -Half, Half, F.Id, TEXT("center.y"));
+	}
+	for (const FEvsRiverDef& R : Doc.Sketch.Rivers)
+	{
+		CheckId(R.Id, TEXT("川"));
+		CheckRange(R.WidthM, 6.0, 60.0, R.Id, TEXT("widthM"));
+		CheckRange(R.DepthM, 1.0, 6.0, R.Id, TEXT("depthM"));
+		if (R.Points.Num() < 2 || R.Points.Num() > 32)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の points は 2〜32 点です: %d"), *R.Id, R.Points.Num()));
+		}
+		for (const FVector2D& P : R.Points)
+		{
+			CheckNumber(P.X, R.Id, TEXT("points.x"));
+			CheckNumber(P.Y, R.Id, TEXT("points.y"));
+		}
+	}
+
+	TSet<FString> TownIds;
+	for (const FEvsTownDef& Town : Doc.Towns)
+	{
+		CheckId(Town.Id, TEXT("町"));
+		TownIds.Add(Town.Id);
+		CheckRange(Town.RadiusM, 60.0, 400.0, Town.Id, TEXT("radiusM"));
+		CheckNumber(Town.Center.X, Town.Id, TEXT("center.x"));
+		CheckNumber(Town.Center.Y, Town.Id, TEXT("center.y"));
+		CheckNumber(Town.YawDeg, Town.Id, TEXT("yawDeg"));
+		const double Reach = Town.RadiusM + 100.0;
+		if (FMath::Abs(Town.Center.X) + Reach > Half || FMath::Abs(Town.Center.Y) + Reach > Half)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s が世界の範囲に入っていません（中心から 半径+100m が世界の内側であること）"), *Town.Id));
+		}
+		int32 QuotaTotal = 0;
+		for (const TPair<FString, int32>& Quota : Town.BuildingQuota)
+		{
+			if (Quota.Value < 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の buildingQuota が負です: %s"), *Town.Id, *Quota.Key));
+			}
+			QuotaTotal += Quota.Value;
+		}
+		if (QuotaTotal > 120)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の建物の合計は 120 までです: %d"), *Town.Id, QuotaTotal));
+		}
+
+		TSet<FString> StreetIds;
+		for (const FEvsGateDef& Gate : Town.Gates)
+		{
+			CheckId(Gate.Id, TEXT("門"));
+			CheckNumber(Gate.AngleDeg, Gate.Id, TEXT("angleDeg"));
+		}
+		for (const FEvsStreetDef& Street : Town.Streets)
+		{
+			CheckId(Street.Id, TEXT("街路"));
+			StreetIds.Add(Street.Id);
+		}
+		for (const FEvsBuildingDef& Building : Town.Buildings)
+		{
+			CheckId(Building.Id, TEXT("建物"));
+			CheckNumber(Building.LocalPos.X, Building.Id, TEXT("localPos.x"));
+			CheckNumber(Building.LocalPos.Y, Building.Id, TEXT("localPos.y"));
+			CheckNumber(Building.LocalYawDeg, Building.Id, TEXT("localYawDeg"));
+			if (!Building.StreetId.IsEmpty() && !StreetIds.Contains(Building.StreetId))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の streetId が同じ町の街路を指していません: %s"), *Building.Id, *Building.StreetId));
+			}
+		}
+	}
+
+	TSet<FString> ConnectionIds;
+	TSet<FString> ConnectionPairs;
+	for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
+	{
+		CheckId(Connection.Id, TEXT("街道の接続"));
+		ConnectionIds.Add(Connection.Id);
+		if (!TownIds.Contains(Connection.FromTown) || !TownIds.Contains(Connection.ToTown))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の端の町が存在しません: %s → %s"), *Connection.Id, *Connection.FromTown, *Connection.ToTown));
+		}
+		if (Connection.FromTown == Connection.ToTown)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の両端が同じ町です"), *Connection.Id));
+		}
+		const FString Pair = Connection.FromTown < Connection.ToTown
+			? Connection.FromTown + TEXT("|") + Connection.ToTown
+			: Connection.ToTown + TEXT("|") + Connection.FromTown;
+		bool bAlready = false;
+		ConnectionPairs.Add(Pair, &bAlready);
+		if (bAlready)
+		{
+			OutErrors.Add(FString::Printf(TEXT("同じ町の組の接続が重複しています: %s"), *Connection.Id));
+		}
+		if (Connection.Waypoints.Num() > 8)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の waypoints は 8 点までです"), *Connection.Id));
+		}
+	}
+	TSet<FString> RiverIds;
+	for (const FEvsRiverDef& R : Doc.Sketch.Rivers)
+	{
+		RiverIds.Add(R.Id);
+	}
+	for (const FEvsBridgeDef& Bridge : Doc.Roads.Bridges)
+	{
+		CheckId(Bridge.Id, TEXT("橋"));
+		if (!ConnectionIds.Contains(Bridge.ConnectionId) || !RiverIds.Contains(Bridge.RiverId))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の参照先（接続か川）が存在しません"), *Bridge.Id));
+		}
+	}
+	for (const FEvsTownDef& Town : Doc.Towns)
+	{
+		for (const FEvsGateDef& Gate : Town.Gates)
+		{
+			if (!Gate.ConnectionId.IsEmpty() && !ConnectionIds.Contains(Gate.ConnectionId))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の connectionId が存在しません: %s"), *Gate.Id, *Gate.ConnectionId));
+			}
+		}
+	}
+	for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+	{
+		CheckId(Area.Id, TEXT("保護範囲"));
+		if (Area.Polygon.Num() < 3 || Area.Polygon.Num() > 32)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の polygon は 3〜32 点です: %d"), *Area.Id, Area.Polygon.Num()));
+		}
+	}
+
+	if (Doc.World.NextSerial <= MaxSerial)
+	{
+		OutErrors.Add(FString::Printf(TEXT("nextSerial（%d）は、使われている番号の最大値（%d）より大きくなければなりません"), Doc.World.NextSerial, MaxSerial));
+	}
+
+	return OutErrors.Num() == ErrorsBefore;
+}
+
+bool EvsWorldDocIO::Load(const FString& Directory, FEvsWorldDoc& OutDoc, TArray<FString>& OutErrors)
+{
+	FEvsWorldDoc Doc;
+	bool bOk = ReadStructFile(Directory / TEXT("world.json"), Doc.World, OutErrors);
+	bOk &= ReadStructFile(Directory / TEXT("sketch.json"), Doc.Sketch, OutErrors, true);
+	bOk &= ReadStructFile(Directory / TEXT("roads.json"), Doc.Roads, OutErrors, true);
+	bOk &= ReadStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors, true);
+
+	TArray<FString> TownFiles;
+	IFileManager::Get().FindFiles(TownFiles, *(Directory / TEXT("towns") / TEXT("*.json")), true, false);
+	TownFiles.Sort();	// 読む順を固定する
+	for (const FString& FileName : TownFiles)
+	{
+		FEvsTownDef Town;
+		if (ReadStructFile(Directory / TEXT("towns") / FileName, Town, OutErrors))
+		{
+			Doc.Towns.Add(MoveTemp(Town));
+		}
+		else
+		{
+			bOk = false;
+		}
+	}
+	if (!bOk)
+	{
+		return false;
+	}
+	if (!EvsWorldDocOps::Validate(Doc, OutErrors))
+	{
+		return false;
+	}
+	OutDoc = MoveTemp(Doc);
+	return true;
+}
+
+bool EvsWorldDocIO::Save(const FString& Directory, const FEvsWorldDoc& Doc, TArray<FString>& OutErrors)
+{
+	if (!EvsWorldDocOps::Validate(Doc, OutErrors))
+	{
+		return false;
+	}
+	IFileManager& FileManager = IFileManager::Get();
+	FileManager.MakeDirectory(*(Directory / TEXT("towns")), true);
+
+	bool bOk = WriteStructFile(Directory / TEXT("world.json"), Doc.World, OutErrors);
+	bOk &= WriteStructFile(Directory / TEXT("sketch.json"), Doc.Sketch, OutErrors);
+	bOk &= WriteStructFile(Directory / TEXT("roads.json"), Doc.Roads, OutErrors);
+	bOk &= WriteStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors);
+
+	TSet<FString> Written;
+	for (const FEvsTownDef& Town : Doc.Towns)
+	{
+		const FString FileName = Town.Id + TEXT(".json");
+		Written.Add(FileName);
+		bOk &= WriteStructFile(Directory / TEXT("towns") / FileName, Town, OutErrors);
+	}
+	// 文書から消えた町のファイルを消す。
+	TArray<FString> Existing;
+	FileManager.FindFiles(Existing, *(Directory / TEXT("towns") / TEXT("*.json")), true, false);
+	for (const FString& FileName : Existing)
+	{
+		if (!Written.Contains(FileName))
+		{
+			FileManager.Delete(*(Directory / TEXT("towns") / FileName));
+		}
+	}
+	return bOk;
+}

@@ -1,0 +1,72 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EditorSubsystem.h"
+#include "Commandlets/Commandlet.h"
+#include "EvsWorldDoc.h"
+#include "EvsWorldEditorSubsystem.generated.h"
+
+EVSWORLDEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsEditor, Log, All);
+
+class AEvsGeneratedActor;
+
+DECLARE_MULTICAST_DELEGATE(FEvsOnWorldDocChanged);
+
+// レベルエディターの中心（仕様書 22、実装仕様 M1_レベルエディター）。
+// 意味データ（WorldData/<世界ID>/）を開き、編集操作を受け付け、保存する。
+//
+// 【暫定】いまは「基本的な配置と編集」だけである。
+//   できること：開く・保存、建物を足す・動かす・消す、町を動かす、建物を仮の箱で表示する。
+//   未実装：地形・街路・街道・川・植生の生成、自動整合と検査（CHK-03〜12）、Landscape への反映、
+//           取っ手による操作、取り消し（Undo）、不合格のときの修正候補。
+// 置き換える条件：実装計画の段階3 でレベルエディターを作り込むとき。
+UCLASS()
+class EVSWORLDEDITOR_API UEvsWorldEditorSubsystem : public UEditorSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static FString GetWorldDirectory(const FString& WorldId);
+
+	bool OpenWorld(const FString& WorldId, TArray<FString>& OutErrors);
+	bool SaveWorld(TArray<FString>& OutErrors);
+	void CloseWorld();
+
+	bool IsOpen() const { return bOpen; }
+	bool IsDirty() const { return bDirty; }
+	const FEvsWorldDoc& GetDoc() const { return Doc; }
+
+	// 編集操作。成立しなければ文書を変えず、理由を返す。
+	bool AddBuilding(const FString& TownId, EEvsBuildingType Type, const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError);
+	// 町の中の空いている場所を探して足す。
+	bool AddBuildingAtFreeSpot(const FString& TownId, EEvsBuildingType Type, FString& OutBuildingId, FString& OutError);
+	bool MoveBuilding(const FString& BuildingId, const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError);
+	bool RemoveBuilding(const FString& BuildingId, FString& OutError);
+	bool MoveTown(const FString& TownId, const FVector2D& NewCenter, FString& OutError);
+
+	// 開いているレベルへ、建物を仮の箱として出し直す。出した数を返す。箱は保存されない。
+	int32 SyncPreviewActors();
+	void ClearPreviewActors();
+
+	FEvsOnWorldDocChanged OnDocChanged;
+
+private:
+	void MarkChanged();
+
+	FEvsWorldDoc Doc;
+	bool bOpen = false;
+	bool bDirty = false;
+	TArray<TWeakObjectPtr<AEvsGeneratedActor>> PreviewActors;
+};
+
+// 画面なしの実行入口（実装仕様 M1_レベルエディター/05「コマンドレット」）。
+//   UnrealEditor-Cmd.exe <uproject> -run=EvsWorld -world=T1 -op=check
+// 【暫定】いまあるのは check（読み込みと制約の検査）だけ。hash・edit・expand・bench は未実装で、指定するとエラーで終わる。
+// 終了コード：すべて合格 0、不合格あり 1、実行できない 2。
+UCLASS()
+class EVSWORLDEDITOR_API UEvsWorldCommandlet : public UCommandlet
+{
+	GENERATED_BODY()
+public:
+	virtual int32 Main(const FString& Params) override;
+};

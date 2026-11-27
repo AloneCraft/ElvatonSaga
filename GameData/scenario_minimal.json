@@ -1,0 +1,68 @@
+{
+  "name": "最小のゲーム",
+  "terrainSeed": 20261127,
+  "terrainSizeM": 800,
+  "terrainCellM": 4,
+  "playerStart": {
+    "x": 0,
+    "y": 0
+  },
+  "enemyGroups": [
+    {
+      "unitType": "enemy_grunt",
+      "count": 12,
+      "center": {
+        "x": 120,
+        "y": 40
+      },
+      "spreadM": 12
+    },
+    {
+      "unitType": "enemy_grunt",
+      "count": 10,
+      "center": {
+        "x": -60,
+        "y": 180
+      },
+      "spreadM": 10
+    },
+    {
+      "unitType": "enemy_grunt",
+      "count": 8,
+      "center": {
+        "x": -200,
+        "y": -120
+      },
+      "spreadM": 10
+    },
+    {
+      "unitType": "enemy_brute",
+      "count": 3,
+      "center": {
+        "x": -200,
+        "y": -120
+      },
+      "spreadM": 6
+    }
+  ],
+  "chests": [
+    {
+      "id": "chest_a",
+      "location": {
+        "x": 30,
+        "y": -25
+      },
+      "item": "potion",
+      "count": 3
+    },
+    {
+      "id": "chest_b",
+      "location": {
+        "x": 150,
+        "y": 60
+      },
+      "item": "potion",
+      "count": 2
+    }
+  ]
+}

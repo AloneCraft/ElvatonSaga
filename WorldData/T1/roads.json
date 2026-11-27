@@ -1,0 +1,41 @@
+{
+  "connections": [
+    {
+      "id": "CON-000008",
+      "fromTown": "TWN-000005",
+      "toTown": "TWN-000006",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000009",
+      "fromTown": "TWN-000005",
+      "toTown": "TWN-000007",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000010",
+      "fromTown": "TWN-000006",
+      "toTown": "TWN-000007",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt": {
+        "x": 0,
+        "y": 0
+      }
+    }
+  ],
+  "bridges": []
+}

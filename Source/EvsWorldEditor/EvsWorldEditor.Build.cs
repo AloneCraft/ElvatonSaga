@@ -1,0 +1,15 @@
+using UnrealBuildTool;
+
+// レベルエディター（専用タブ、配置と編集、画面なしの実行入口）。エディター専用。
+public class EvsWorldEditor : ModuleRules
+{
+	public EvsWorldEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		PublicDependencyModuleNames.AddRange(new string[] {
+			"Core", "CoreUObject", "Engine", "UnrealEd", "EditorSubsystem", "Slate", "SlateCore", "InputCore",
+			"WorkspaceMenuStructure", "ToolMenus", "Json", "JsonUtilities",
+			"EvsWorldCore", "EvsWorldRuntime", "EvsMass", "ElvatonSaga"
+		});
+	}
+}

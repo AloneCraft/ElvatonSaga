@@ -1,0 +1,70 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EvsGameTypes.h"
+#include "EvsUnitSubsystem.h"
+
+// ゲームの決まりごと（純粋な関数）。ワールドやサブシステムに触れない。
+// 数値はすべて仮の値で、正式な式は未確定（仕様書 09・10・12・13 の未確定事項）。
+
+namespace EvsInventory
+{
+	ELVATONSAGA_API int32 GetCount(const FEvsInventoryState& State, FName ItemId);
+	// 個数は 1 以上。0 以下を渡すと何もせず false を返す。
+	ELVATONSAGA_API bool Add(FEvsInventoryState& State, FName ItemId, int32 Count);
+	// 足りなければ何も変えずに false を返す（負の個数を作らない）。
+	ELVATONSAGA_API bool Remove(FEvsInventoryState& State, FName ItemId, int32 Count);
+	ELVATONSAGA_API bool AddGold(FEvsInventoryState& State, int32 Amount);
+	ELVATONSAGA_API bool SpendGold(FEvsInventoryState& State, int32 Amount);
+}
+
+namespace EvsGrowth
+{
+	inline constexpr int32 MaxLevel = 99;
+
+	// 【暫定】次のレベルまでに必要な経験値 = 30 × レベル²。
+	ELVATONSAGA_API int32 ExpToNextLevel(int32 Level);
+	// 経験値を足し、上がったレベルの数を返す。最大レベルでは経験値をためない。
+	ELVATONSAGA_API int32 AddExp(FEvsPartyMember& Member, int32 Exp);
+	// 【暫定】レベルによる能力の倍率 = 1 + 0.08 ×（レベル − 1）。体力と攻撃にだけ掛ける。
+	ELVATONSAGA_API float StatScale(int32 Level);
+}
+
+namespace EvsParty
+{
+	ELVATONSAGA_API FEvsPartyMember* Find(FEvsPartyRoster& Roster, int32 PersonId);
+	ELVATONSAGA_API const FEvsPartyMember* Find(const FEvsPartyRoster& Roster, int32 PersonId);
+	// 同じ人物を二重に加えない。人物ID が 0 以下、または既にいるなら false。
+	ELVATONSAGA_API bool AddMember(FEvsPartyRoster& Roster, const FEvsPersonDef& Person, FString& OutError);
+	// 主人公は外せない。
+	ELVATONSAGA_API bool RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
+	ELVATONSAGA_API int32 CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State);
+	ELVATONSAGA_API const FEvsPartyMember* FindProtagonist(const FEvsPartyRoster& Roster);
+}
+
+namespace EvsQuest
+{
+	ELVATONSAGA_API FEvsQuestProgress* Find(FEvsQuestLog& Log, FName QuestId);
+	ELVATONSAGA_API const FEvsQuestProgress* Find(const FEvsQuestLog& Log, FName QuestId);
+	// 未発生のクエストを進行中にする。既に受けていれば false。
+	ELVATONSAGA_API bool Accept(FEvsQuestLog& Log, const FEvsQuestDef& Def);
+	// 敵を倒したことを知らせる。進行中で対象の種類なら数を進め、目標に届いたら達成にする。状態が変われば true。
+	ELVATONSAGA_API bool NotifyKill(FEvsQuestLog& Log, const FEvsQuestDef& Def, FName KilledUnitType);
+	// 達成のクエストを「報酬を受け取った」にする。受け取れるのは一度だけ。
+	ELVATONSAGA_API bool ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def);
+}
+
+namespace EvsSave
+{
+	inline constexpr int32 CurrentFormatVersion = 1;
+
+	ELVATONSAGA_API bool ToJson(const FEvsSaveData& Data, FString& OutJson);
+	// 新しすぎる版・壊れた内容は読み込まず、理由を返す。
+	ELVATONSAGA_API bool FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutError);
+}
+
+namespace EvsGameplay
+{
+	// 単位の種類とレベルから、人物を生成するときの指定を作る。
+	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex);
+}

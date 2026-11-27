@@ -1,0 +1,59 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "EvsUnitSubsystem.h"
+#include "EvsBattleSubsystem.generated.h"
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnBattleStateChanged, bool /*bInBattle*/);
+
+// 戦闘の進行（仕様書 07.01）と、戦闘の結果をほかの仕組みへつなぐ役（仕様書 12.06 戦闘報酬）。
+// 探索と同じ空間で戦うので、画面は切り替えない（決定記録 DEC-022）。
+//
+// 人物が倒れた知らせ（EvsMass）を受け、経験値・お金・クエスト・名簿へ配る。
+// EvsMass 側はゲームの決まりごとを知らないので、ここが唯一のつなぎ目である。
+UCLASS()
+class ELVATONSAGA_API UEvsBattleSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	// 戦闘中かどうか。主人公の近く（BattleRadiusCm 以内）に敵がいれば戦闘中。
+	// 敵がいなくなって LeaveDelaySec たつと探索中へ戻る。
+	bool IsInBattle() const { return bInBattle; }
+	int32 GetNearbyEnemyCount() const { return NearbyEnemies; }
+	int32 GetTotalKills() const { return TotalKills; }
+
+	// 一時停止（決定記録 DEC-037）。停止中は人物の処理も止まる。
+	void SetPaused(bool bPaused);
+	bool IsPaused() const;
+
+	// 持ち物の回復薬を1つ使い、主人公を回復する。使えなければ理由を返す。
+	bool UsePotionOnLeader(FName ItemId, FString& OutMessage);
+
+	// 主人公が倒れたときに戻る場所（cm）。
+	void SetRespawnLocation(const FVector& Location) { RespawnLocation = Location; }
+
+	FEvsOnBattleStateChanged OnBattleStateChanged;
+
+	static constexpr float BattleRadiusCm = 4000.f;
+	static constexpr float LeaveDelaySec = 3.f;
+	static constexpr float RespawnDelaySec = 3.f;
+
+private:
+	void HandleUnitDied(const FEvsUnitDeath& Death);
+	void RespawnLeader();
+
+	FDelegateHandle DiedHandle;
+	bool bInBattle = false;
+	int32 NearbyEnemies = 0;
+	int32 TotalKills = 0;
+	double LastEnemySeenTime = -1000.0;
+	double LeaderDownTime = -1.0;
+	FVector RespawnLocation = FVector::ZeroVector;
+};

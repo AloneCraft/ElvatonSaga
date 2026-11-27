@@ -1,0 +1,207 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/HUD.h"
+#include "UObject/Interface.h"
+#include "InputActionValue.h"
+#include "EvsGameTypes.h"
+#include "EvsGameFramework.generated.h"
+
+class APlayerStart;
+class UCameraComponent;
+class USpringArmComponent;
+class UStaticMeshComponent;
+class UInputAction;
+class UInputMappingContext;
+class AEvsPlayerCharacter;
+class SEvsHudWidget;
+
+// ---------------- 調べられるもの（仕様書 11.05）----------------
+
+UINTERFACE()
+class ELVATONSAGA_API UEvsInteractable : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class ELVATONSAGA_API IEvsInteractable
+{
+	GENERATED_BODY()
+public:
+	// 調べた結果を OutMessage へ入れる。何かが起きたら true。
+	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) = 0;
+};
+
+// 宝箱（仕様書 11.06）。開けたことは進行の印として残り、保存される。
+UCLASS()
+class ELVATONSAGA_API AEvsChest : public AActor, public IEvsInteractable
+{
+	GENERATED_BODY()
+public:
+	AEvsChest();
+	void Setup(const FEvsChestDef& InDef);
+	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+	FName GetFlagName() const;
+	// 進行の印に合わせて見た目を直す（読み込みの後に呼ぶ）。
+	void RefreshVisual();
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	FEvsChestDef Def;
+};
+
+// ---------------- 主人公（仕様書 05.01・15.04・15.05）----------------
+
+UCLASS()
+class ELVATONSAGA_API AEvsPlayerCharacter : public ACharacter
+{
+	GENERATED_BODY()
+public:
+	AEvsPlayerCharacter();
+
+	void MoveInput(const FVector2D& Value);
+	void LookInput(const FVector2D& Value);
+	void ZoomInput(float Value);
+	// 目の前の範囲へ近接攻撃する。出せたら true（間隔が空いていない・倒れている間は false）。
+	bool Attack();
+	// 近くの調べられるものを調べる。
+	bool Interact(FString& OutMessage);
+
+	// 自分を人物（Entity）として登録し直す。開始時と、読み込みの後に呼ぶ。
+	void RegisterUnit();
+
+	int32 GetUnitId() const { return UnitId; }
+	bool IsDown() const;
+	FVector GetFeetLocation() const;
+
+	static constexpr float AttackIntervalSec = 0.45f;
+	static constexpr float AttackReachCm = 130.f;
+	static constexpr float AttackRadiusCm = 200.f;
+	static constexpr float InteractRadiusCm = 300.f;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UPROPERTY() TObjectPtr<USpringArmComponent> CameraArm;
+	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
+
+	int32 UnitId = 0;
+	float AttackPower = 10.f;
+	double NextAttackTime = 0.0;
+};
+
+// ---------------- 入力（仕様書 15.01・15.02）----------------
+// 入力の定義はコードで作る（アセットを使わない）。割り当ての変更（仕様書 15.07）はまだない。
+
+UCLASS()
+class ELVATONSAGA_API AEvsPlayerController : public APlayerController
+{
+	GENERATED_BODY()
+public:
+	AEvsPlayerController();
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void SetupInputComponent() override;
+
+private:
+	void EnsureInputObjects();
+	AEvsPlayerCharacter* GetEvsCharacter() const;
+	void Notify(const FString& Message) const;
+
+	void OnMove(const FInputActionValue& Value);
+	void OnLook(const FInputActionValue& Value);
+	void OnZoom(const FInputActionValue& Value);
+	void OnAttack();
+	void OnInteract();
+	void OnPause();
+	void OnOrderFollow();
+	void OnOrderAttack();
+	void OnOrderHold();
+	void OnSave();
+	void OnLoad();
+	void OnToggleInventory();
+	void OnUsePotion();
+
+	UPROPERTY() TObjectPtr<UInputMappingContext> MappingContext;
+	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
+	UPROPERTY() TObjectPtr<UInputAction> LookAction;
+	UPROPERTY() TObjectPtr<UInputAction> ZoomAction;
+	UPROPERTY() TObjectPtr<UInputAction> AttackAction;
+	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
+	UPROPERTY() TObjectPtr<UInputAction> PauseAction;
+	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;
+	UPROPERTY() TObjectPtr<UInputAction> OrderAttackAction;
+	UPROPERTY() TObjectPtr<UInputAction> OrderHoldAction;
+	UPROPERTY() TObjectPtr<UInputAction> SaveAction;
+	UPROPERTY() TObjectPtr<UInputAction> LoadAction;
+	UPROPERTY() TObjectPtr<UInputAction> InventoryAction;
+	UPROPERTY() TObjectPtr<UInputAction> PotionAction;
+};
+
+// ---------------- 画面表示（仕様書 14.02）----------------
+
+UCLASS()
+class ELVATONSAGA_API AEvsHUD : public AHUD
+{
+	GENERATED_BODY()
+public:
+	void ToggleInventory() { bShowInventory = !bShowInventory; }
+	bool IsInventoryVisible() const { return bShowInventory; }
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	TSharedPtr<SEvsHudWidget> Widget;
+	bool bShowInventory = false;
+};
+
+// ---------------- ゲームの進行役 ----------------
+
+// 最小のゲームの場面を、起動時にコードで組み立てる（仕様書/実装仕様/全体骨格.md「起動の順序」）。
+// 【暫定】本物のマップは、レベルエディターを作り込む段階で用意する。
+UCLASS()
+class ELVATONSAGA_API AEvsGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+public:
+	AEvsGameMode();
+
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void StartPlay() override;
+	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+
+	// 同行中の名簿どおりに、まだワールドにいない仲間を出す。出した人数を返す。
+	int32 SpawnMissingCompanions();
+	// 読み込みの後など、ワールドの人物と宝箱を、いまの状態に合わせて出し直す。
+	void RebuildUnitsFromState();
+
+	FVector GetStartLocation() const { return StartLocation; }
+	bool IsSceneBuilt() const { return bSceneBuilt; }
+
+private:
+	void BuildScene();
+	void RegisterBehaviors();
+	int32 FindBehaviorIndex(const FString& Name) const;
+	void SpawnEnemies();
+	void SpawnChests();
+	void HandleBattleStateChanged(bool bInBattle);
+	void SetupAutoShot();
+	void HandleUnitDied(const struct FEvsUnitDeath& Death);
+
+	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
+	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;
+	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
+	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
+	bool bSceneBuilt = false;
+};

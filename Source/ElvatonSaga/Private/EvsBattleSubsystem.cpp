@@ -1,0 +1,249 @@
+#include "EvsBattleSubsystem.h"
+#include "EvsGameSubsystems.h"
+#include "EvsGameRules.h"
+#include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "Kismet/GameplayStatics.h"
+#include "GameFramework/Actor.h"
+
+void UEvsBattleSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (UEvsUnitSubsystem* Units = InWorld.GetSubsystem<UEvsUnitSubsystem>())
+	{
+		DiedHandle = Units->OnUnitDied.AddUObject(this, &UEvsBattleSubsystem::HandleUnitDied);
+	}
+}
+
+void UEvsBattleSubsystem::Deinitialize()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>())
+		{
+			Units->OnUnitDied.Remove(DiedHandle);
+		}
+	}
+	Super::Deinitialize();
+}
+
+TStatId UEvsBattleSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UEvsBattleSubsystem, STATGROUP_Tickables);
+}
+
+void UEvsBattleSubsystem::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+
+	if (UGameInstance* GameInstance = World->GetGameInstance())
+	{
+		if (UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>())
+		{
+			Progress->PlayTimeSec += DeltaTime;
+		}
+	}
+
+	// 主人公の近くにいる敵を数える。人物の処理が終わった後なので、升目の表を読んでよい。
+	NearbyEnemies = 0;
+	Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), BattleRadiusCm, [this](const FEvsSpatialEntry& Entry, double)
+	{
+		NearbyEnemies += (Entry.Team == EEvsTeam::Enemy) ? 1 : 0;
+	});
+	if (NearbyEnemies > 0)
+	{
+		LastEnemySeenTime = Now;
+	}
+	const bool bNowInBattle = (Now - LastEnemySeenTime) < LeaveDelaySec;
+	if (bNowInBattle != bInBattle)
+	{
+		bInBattle = bNowInBattle;
+		OnBattleStateChanged.Broadcast(bInBattle);
+		if (UGameInstance* GameInstance = World->GetGameInstance())
+		{
+			if (UEvsAudioSubsystem* Audio = GameInstance->GetSubsystem<UEvsAudioSubsystem>())
+			{
+				Audio->RequestCue(bInBattle ? TEXT("BattleStart") : TEXT("BattleEnd"));
+			}
+		}
+	}
+
+	if (LeaderDownTime >= 0.0 && Now - LeaderDownTime >= RespawnDelaySec)
+	{
+		RespawnLeader();
+	}
+}
+
+void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
+{
+	UWorld* World = GetWorld();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	if (!GameInstance)
+	{
+		return;
+	}
+	const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
+	UEvsNoticeSubsystem* Notice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>();
+
+	if (Death.bActorDriven)
+	{
+		// 【暫定】主人公が倒れたら、少し待って出発点で全回復して戻す。
+		// 正式な扱い（全滅の条件、やり直しの位置）は未確定（仕様書 07.01・18.03）。
+		if (LeaderDownTime < 0.0)
+		{
+			LeaderDownTime = World->GetTimeSeconds();
+			if (Notice)
+			{
+				Notice->Post(TEXT("主人公が倒れた。まもなく出発点へ戻ります"));
+			}
+		}
+		return;
+	}
+
+	if (Death.Team == EEvsTeam::Ally)
+	{
+		if (Party && Death.PersonId > 0)
+		{
+			Party->SetMemberState(Death.PersonId, EEvsMemberState::Down);
+			if (const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), Death.PersonId))
+			{
+				if (Notice)
+				{
+					Notice->Post(FString::Printf(TEXT("%s が戦闘不能になった"), *Member->Name));
+				}
+			}
+		}
+		return;
+	}
+
+	// 敵が倒れた：経験値・お金・クエスト・音へ配る。
+	++TotalKills;
+	const FEvsUnitTypeDef* Type = (Master && Master->Get().UnitTypes.IsValidIndex(Death.TypeIndex)) ? &Master->Get().UnitTypes[Death.TypeIndex] : nullptr;
+	if (!Type)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("倒れた敵の種類（番号 %d）がマスターデータにありません。報酬を出しません"), Death.TypeIndex);
+		return;
+	}
+	if (Party)
+	{
+		const int32 LeveledUp = Party->AwardExp(Type->ExpReward);
+		if (LeveledUp > 0 && Notice)
+		{
+			Notice->Post(FString::Printf(TEXT("%d 人のレベルが上がった"), LeveledUp));
+		}
+	}
+	if (UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>())
+	{
+		Inventory->AddGold(Type->GoldReward);
+	}
+	if (UEvsQuestSubsystem* Quest = GameInstance->GetSubsystem<UEvsQuestSubsystem>())
+	{
+		Quest->NotifyKill(Type->Id);
+	}
+	if (UEvsAudioSubsystem* Audio = GameInstance->GetSubsystem<UEvsAudioSubsystem>())
+	{
+		Audio->RequestCue(TEXT("EnemyDown"));
+	}
+}
+
+void UEvsBattleSubsystem::RespawnLeader()
+{
+	LeaderDownTime = -1.0;
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units)
+	{
+		return;
+	}
+	const int32 LeaderUnitId = Units->GetLeaderUnitId();
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	if (Units->GetUnitHealth(LeaderUnitId, Hp, MaxHp))
+	{
+		Units->SetUnitHealth(LeaderUnitId, MaxHp);
+	}
+	if (AActor* Leader = Units->GetLeaderActor())
+	{
+		Leader->SetActorLocation(RespawnLocation + FVector(0.0, 0.0, Units->GetLeaderFeetOffsetCm() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	if (UGameInstance* GameInstance = World->GetGameInstance())
+	{
+		if (UEvsNoticeSubsystem* Notice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>())
+		{
+			Notice->Post(TEXT("出発点へ戻った"));
+		}
+	}
+}
+
+void UEvsBattleSubsystem::SetPaused(bool bPaused)
+{
+	if (UWorld* World = GetWorld())
+	{
+		UGameplayStatics::SetGamePaused(World, bPaused);
+	}
+}
+
+bool UEvsBattleSubsystem::IsPaused() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->IsPaused();
+}
+
+bool UEvsBattleSubsystem::UsePotionOnLeader(FName ItemId, FString& OutMessage)
+{
+	UWorld* World = GetWorld();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!GameInstance || !Units)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
+	const FEvsItemDef* Item = Master ? Master->Get().FindItem(ItemId) : nullptr;
+	if (!Item || Item->Kind != EEvsItemKind::Consumable || Item->HealAmount <= 0.f)
+	{
+		OutMessage = TEXT("回復に使える品物ではありません");
+		return false;
+	}
+	if (!Inventory || Inventory->GetCount(ItemId) <= 0)
+	{
+		OutMessage = FString::Printf(TEXT("%s を持っていません"), *Item->Name);
+		return false;
+	}
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	if (!Units->GetUnitHealth(Units->GetLeaderUnitId(), Hp, MaxHp))
+	{
+		OutMessage = TEXT("主人公がいません");
+		return false;
+	}
+	if (Hp <= 0.f)
+	{
+		OutMessage = TEXT("倒れている間は使えません");
+		return false;
+	}
+	if (Hp >= MaxHp)
+	{
+		OutMessage = TEXT("体力は満タンです");
+		return false;
+	}
+	// 先に品物を減らし、減らせたときだけ回復する（品物が減らずに回復することを防ぐ）。
+	if (!Inventory->RemoveItem(ItemId, 1))
+	{
+		OutMessage = FString::Printf(TEXT("%s を使えませんでした"), *Item->Name);
+		return false;
+	}
+	Units->SetUnitHealth(Units->GetLeaderUnitId(), FMath::Min(MaxHp, Hp + Item->HealAmount));
+	OutMessage = FString::Printf(TEXT("%s を使った"), *Item->Name);
+	return true;
+}

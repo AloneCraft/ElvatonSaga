@@ -1,0 +1,373 @@
+#include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "EvsGameRules.h"
+#include "EvsGameSubsystems.h"
+#include "EvsGameFramework.h"
+#include "EvsBattleSubsystem.h"
+#include "EvsUnitSubsystem.h"
+#include "EvsGroundSubsystem.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	const EAutomationTestFlags EvsGameTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+
+	FEvsPersonDef MakePerson(int32 Id, const TCHAR* Name, bool bProtagonist)
+	{
+		FEvsPersonDef Person;
+		Person.PersonId = Id;
+		Person.Name = Name;
+		Person.UnitType = TEXT("hero");
+		Person.Protagonist = bProtagonist;
+		return Person;
+	}
+}
+
+// ---------------- 決まりごと（ワールドなし）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameInventoryTest, "Evs.Game.Rules.Inventory", EvsGameTestFlags)
+bool FEvsGameInventoryTest::RunTest(const FString& Parameters)
+{
+	FEvsInventoryState State;
+	TestTrue(TEXT("品物を足せる"), EvsInventory::Add(State, TEXT("potion"), 3));
+	TestEqual(TEXT("個数"), EvsInventory::GetCount(State, TEXT("potion")), 3);
+	TestFalse(TEXT("0 個は足せない"), EvsInventory::Add(State, TEXT("potion"), 0));
+	TestFalse(TEXT("負の個数は足せない"), EvsInventory::Add(State, TEXT("potion"), -1));
+	TestFalse(TEXT("持っている数より多くは減らせない"), EvsInventory::Remove(State, TEXT("potion"), 4));
+	TestEqual(TEXT("減らせなかったときは個数が変わらない"), EvsInventory::GetCount(State, TEXT("potion")), 3);
+	TestTrue(TEXT("減らせる"), EvsInventory::Remove(State, TEXT("potion"), 3));
+	TestEqual(TEXT("0 個になった品物は一覧から消える"), State.Items.Num(), 0);
+	TestFalse(TEXT("持っていない品物は減らせない"), EvsInventory::Remove(State, TEXT("potion"), 1));
+
+	TestTrue(TEXT("お金を足せる"), EvsInventory::AddGold(State, 100));
+	TestFalse(TEXT("足りないお金は払えない"), EvsInventory::SpendGold(State, 101));
+	TestEqual(TEXT("払えなかったときは所持金が変わらない"), State.Gold, 100);
+	TestTrue(TEXT("払える"), EvsInventory::SpendGold(State, 100));
+	TestEqual(TEXT("所持金"), State.Gold, 0);
+
+	EvsInventory::AddGold(State, MAX_int32);
+	EvsInventory::AddGold(State, 10);
+	TestEqual(TEXT("所持金は上限で止まり、負へ回り込まない"), State.Gold, MAX_int32);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameGrowthTest, "Evs.Game.Rules.Growth", EvsGameTestFlags)
+bool FEvsGameGrowthTest::RunTest(const FString& Parameters)
+{
+	FEvsPartyMember Member;
+	TestEqual(TEXT("レベル1→2 に必要な経験値"), EvsGrowth::ExpToNextLevel(1), 30);
+	TestEqual(TEXT("足りなければレベルは上がらない"), EvsGrowth::AddExp(Member, 29), 0);
+	TestEqual(TEXT("レベル"), Member.Level, 1);
+	TestEqual(TEXT("ちょうど届くと1つ上がる"), EvsGrowth::AddExp(Member, 1), 1);
+	TestEqual(TEXT("レベル"), Member.Level, 2);
+	TestEqual(TEXT("余りは 0"), Member.Exp, 0);
+	// レベル2→3 は 120、3→4 は 270。合わせて 390 でちょうどレベル4。
+	TestEqual(TEXT("まとめて入ると複数上がる"), EvsGrowth::AddExp(Member, 390), 2);
+	TestEqual(TEXT("レベル"), Member.Level, 4);
+	TestEqual(TEXT("0 以下の経験値は無視する"), EvsGrowth::AddExp(Member, -5), 0);
+
+	Member.Level = EvsGrowth::MaxLevel;
+	Member.Exp = 0;
+	TestEqual(TEXT("最大レベルでは上がらない"), EvsGrowth::AddExp(Member, 1000000), 0);
+	TestEqual(TEXT("最大レベルのまま"), Member.Level, EvsGrowth::MaxLevel);
+	TestEqual(TEXT("最大レベルでは経験値をためない"), Member.Exp, 0);
+
+	FEvsPartyMember Fresh;
+	EvsGrowth::AddExp(Fresh, MAX_int32);
+	TestTrue(TEXT("とても大きな経験値でも最大レベルで止まる"), Fresh.Level == EvsGrowth::MaxLevel);
+	TestTrue(TEXT("レベルが上がると能力の倍率が上がる"), EvsGrowth::StatScale(10) > EvsGrowth::StatScale(1));
+	TestEqual(TEXT("レベル1の倍率は 1"), EvsGrowth::StatScale(1), 1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePartyTest, "Evs.Game.Rules.Party", EvsGameTestFlags)
+bool FEvsGamePartyTest::RunTest(const FString& Parameters)
+{
+	FEvsPartyRoster Roster;
+	FString Error;
+	TestTrue(TEXT("主人公を加えられる"), EvsParty::AddMember(Roster, MakePerson(1, TEXT("主人公"), true), Error));
+	TestTrue(TEXT("仲間を加えられる"), EvsParty::AddMember(Roster, MakePerson(2, TEXT("仲間A"), false), Error));
+	TestFalse(TEXT("同じ人物を二重に加えられない"), EvsParty::AddMember(Roster, MakePerson(2, TEXT("仲間A"), false), Error));
+	TestFalse(TEXT("主人公を2人にできない"), EvsParty::AddMember(Roster, MakePerson(3, TEXT("別の主人公"), true), Error));
+	TestFalse(TEXT("人物ID が 0 の人物は加えられない"), EvsParty::AddMember(Roster, MakePerson(0, TEXT("不正"), false), Error));
+	TestEqual(TEXT("人数"), Roster.Members.Num(), 2);
+
+	// 100 人を加えても、欠けたり重複したりしない（決定記録 DEC-001）。
+	for (int32 Id = 10; Id < 110; ++Id)
+	{
+		EvsParty::AddMember(Roster, MakePerson(Id, *FString::Printf(TEXT("傭兵%d"), Id), false), Error);
+	}
+	TestEqual(TEXT("100 人を加えた後の人数"), Roster.Members.Num(), 102);
+	TSet<int32> Ids;
+	for (const FEvsPartyMember& Member : Roster.Members)
+	{
+		Ids.Add(Member.PersonId);
+	}
+	TestEqual(TEXT("人物ID が重複していない"), Ids.Num(), 102);
+
+	TestFalse(TEXT("主人公は外せない"), EvsParty::RemoveMember(Roster, 1, Error));
+	TestTrue(TEXT("仲間は外せる"), EvsParty::RemoveMember(Roster, 2, Error));
+	TestFalse(TEXT("いない人物は外せない"), EvsParty::RemoveMember(Roster, 2, Error));
+	TestEqual(TEXT("同行中の人数"), EvsParty::CountByState(Roster, EEvsMemberState::Active), 101);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameQuestTest, "Evs.Game.Rules.Quest", EvsGameTestFlags)
+bool FEvsGameQuestTest::RunTest(const FString& Parameters)
+{
+	FEvsQuestDef Def;
+	Def.Id = TEXT("q");
+	Def.TargetUnitType = TEXT("enemy_grunt");
+	Def.TargetCount = 3;
+
+	FEvsQuestLog Log;
+	TestFalse(TEXT("受けていないクエストは進まない"), EvsQuest::NotifyKill(Log, Def, TEXT("enemy_grunt")));
+	TestTrue(TEXT("受けられる"), EvsQuest::Accept(Log, Def));
+	TestFalse(TEXT("二重には受けられない"), EvsQuest::Accept(Log, Def));
+	TestFalse(TEXT("対象でない敵は数えない"), EvsQuest::NotifyKill(Log, Def, TEXT("enemy_brute")));
+	TestFalse(TEXT("達成前は報酬を受け取れない"), EvsQuest::ClaimReward(Log, Def));
+	EvsQuest::NotifyKill(Log, Def, TEXT("enemy_grunt"));
+	EvsQuest::NotifyKill(Log, Def, TEXT("enemy_grunt"));
+	TestEqual(TEXT("数が進む"), EvsQuest::Find(Log, Def.Id)->Count, 2);
+	TestEqual(TEXT("まだ進行中"), EvsQuest::Find(Log, Def.Id)->State, EEvsQuestState::Active);
+	EvsQuest::NotifyKill(Log, Def, TEXT("enemy_grunt"));
+	TestEqual(TEXT("目標に届くと達成になる"), EvsQuest::Find(Log, Def.Id)->State, EEvsQuestState::Completed);
+	TestFalse(TEXT("達成の後は数が進まない"), EvsQuest::NotifyKill(Log, Def, TEXT("enemy_grunt")));
+	TestEqual(TEXT("数は目標で止まる"), EvsQuest::Find(Log, Def.Id)->Count, 3);
+	TestTrue(TEXT("報酬を受け取れる"), EvsQuest::ClaimReward(Log, Def));
+	TestFalse(TEXT("報酬は一度しか受け取れない"), EvsQuest::ClaimReward(Log, Def));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameSaveTest, "Evs.Game.Rules.Save", EvsGameTestFlags)
+bool FEvsGameSaveTest::RunTest(const FString& Parameters)
+{
+	FEvsSaveData Data;
+	Data.FormatVersion = EvsSave::CurrentFormatVersion;
+	Data.PlayerLocation = FVector(123.0, -456.0, 78.0);
+	Data.PlayTimeSec = 321.5;
+	FString Error;
+	EvsParty::AddMember(Data.Roster, MakePerson(1, TEXT("主人公"), true), Error);
+	EvsParty::AddMember(Data.Roster, MakePerson(2, TEXT("カルド"), false), Error);
+	Data.Roster.Members[1].Level = 7;
+	Data.Roster.Members[1].Exp = 55;
+	Data.Roster.Members[1].State = EEvsMemberState::Down;
+	EvsInventory::Add(Data.Inventory, TEXT("potion"), 4);
+	Data.Inventory.Gold = 250;
+	FEvsQuestProgress Progress;
+	Progress.Id = TEXT("q_first_hunt");
+	Progress.State = EEvsQuestState::Active;
+	Progress.Count = 6;
+	Data.QuestLog.Quests.Add(Progress);
+	Data.Flags = { TEXT("chest.chest_a") };
+
+	FString Json;
+	TestTrue(TEXT("保存データを JSON にできる"), EvsSave::ToJson(Data, Json));
+	FEvsSaveData Loaded;
+	TestTrue(TEXT("JSON から読み戻せる"), EvsSave::FromJson(Json, Loaded, Error));
+	TestTrue(TEXT("主人公の位置"), Loaded.PlayerLocation.Equals(Data.PlayerLocation, 0.001));
+	TestEqual(TEXT("人数"), Loaded.Roster.Members.Num(), 2);
+	if (Loaded.Roster.Members.Num() == 2)
+	{
+		TestEqual(TEXT("名前"), Loaded.Roster.Members[1].Name, FString(TEXT("カルド")));
+		TestEqual(TEXT("レベル"), Loaded.Roster.Members[1].Level, 7);
+		TestEqual(TEXT("経験値"), Loaded.Roster.Members[1].Exp, 55);
+		TestEqual(TEXT("状態"), Loaded.Roster.Members[1].State, EEvsMemberState::Down);
+	}
+	TestEqual(TEXT("品物の数"), EvsInventory::GetCount(Loaded.Inventory, TEXT("potion")), 4);
+	TestEqual(TEXT("所持金"), Loaded.Inventory.Gold, 250);
+	TestEqual(TEXT("クエストの数"), Loaded.QuestLog.Quests.Num(), 1);
+	if (Loaded.QuestLog.Quests.Num() == 1)
+	{
+		TestEqual(TEXT("クエストの進み"), Loaded.QuestLog.Quests[0].Count, 6);
+		TestEqual(TEXT("クエストの状態"), Loaded.QuestLog.Quests[0].State, EEvsQuestState::Active);
+	}
+	TestTrue(TEXT("進行の印"), Loaded.Flags.Contains(FName(TEXT("chest.chest_a"))));
+
+	FEvsSaveData Ignored;
+	// 壊れた JSON を読ませると、エンジンの変換処理が警告を出す。想定どおりなので、失敗や警告に数えない。
+	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	TestFalse(TEXT("壊れた内容を拒否する"), EvsSave::FromJson(TEXT("{ これは JSON ではない"), Ignored, Error));
+	TestFalse(TEXT("版の番号がない内容を拒否する"), EvsSave::FromJson(TEXT("{}"), Ignored, Error));
+	FEvsSaveData Future = Data;
+	Future.FormatVersion = EvsSave::CurrentFormatVersion + 1;
+	FString FutureJson;
+	EvsSave::ToJson(Future, FutureJson);
+	TestFalse(TEXT("新しすぎる版を拒否する"), EvsSave::FromJson(FutureJson, Ignored, Error));
+	FEvsSaveData NoHero = Data;
+	NoHero.Roster.Members.RemoveAt(0);
+	FString NoHeroJson;
+	EvsSave::ToJson(NoHero, NoHeroJson);
+	TestFalse(TEXT("主人公のいない保存データを拒否する"), EvsSave::FromJson(NoHeroJson, Ignored, Error));
+	return true;
+}
+
+// ---------------- マスターデータ ----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameMasterDataTest, "Evs.Game.Data.MasterData", EvsGameTestFlags)
+bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	TestTrue(TEXT("GameData を読める"), bLoaded);
+	TestTrue(TEXT("品物がある"), Data.Items.Num() > 0);
+	TestTrue(TEXT("単位の種類がある"), Data.UnitTypes.Num() > 0);
+	TestTrue(TEXT("人物が 9 人以上いる（主人公と8名）"), Data.People.Num() >= 9);
+	TestTrue(TEXT("クエストがある"), Data.Quests.Num() > 0);
+	TestTrue(TEXT("行動プログラムがある"), Data.Behaviors.Num() >= 2);
+	TestNotNull(TEXT("回復薬がある"), Data.FindItem(TEXT("potion")));
+	TestNotNull(TEXT("主人公の単位の種類がある"), Data.FindUnitType(TEXT("hero")));
+	TestTrue(TEXT("場面に敵の群れがある"), Data.Scenario.EnemyGroups.Num() > 0);
+
+	FEvsMasterData Missing;
+	TArray<FString> MissingErrors;
+	TestFalse(TEXT("存在しないフォルダーは読み込みに失敗する"), Missing.LoadFrom(FPaths::ProjectSavedDir() / TEXT("EvsTests") / TEXT("NoSuchDir"), MissingErrors));
+	TestTrue(TEXT("失敗の理由が返る"), MissingErrors.Num() > 0);
+	return true;
+}
+
+// ---------------- 最小のゲームの通し（先行検証ではなく、つながりの確認）----------------
+// 場面を組み立て、仲間を敵の群れへ向かわせ、倒す → 経験値・お金・クエストが進む → 保存 → 読み込み、までを通す。
+// 主人公のアクターはいない（画面と入力が無いため）。主人公の位置は直接指定する。
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameMinimalLoopTest, "Evs.Game.Loop.Minimal", EvsGameTestFlags)
+bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UGameInstance* GameInstance = World->GetGameInstance();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>();
+	UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
+	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
+	UEvsQuestSubsystem* Quest = GameInstance->GetSubsystem<UEvsQuestSubsystem>();
+	UEvsSaveSubsystem* Save = GameInstance->GetSubsystem<UEvsSaveSubsystem>();
+	UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
+	UEvsAudioSubsystem* Audio = GameInstance->GetSubsystem<UEvsAudioSubsystem>();
+
+	bool bReady = TestNotNull(TEXT("進行役（GameMode）が AEvsGameMode である"), GameMode);
+	bReady &= TestNotNull(TEXT("人物のサブシステム"), Units);
+	bReady &= TestNotNull(TEXT("戦闘の進行のサブシステム"), Battle);
+	bReady &= TestTrue(TEXT("マスターデータを読めている"), Master && Master->IsLoaded());
+	if (bReady)
+	{
+		const FEvsScenarioDef& Scenario = Master->Get().Scenario;
+		int32 ExpectedEnemies = 0;
+		for (const FEvsEnemyGroupDef& Group : Scenario.EnemyGroups)
+		{
+			ExpectedEnemies += Group.Count;
+		}
+		const int32 ExpectedCompanions = Party->GetRoster().Members.Num() - 1;
+
+		TestTrue(TEXT("場面が組み立てられている"), GameMode->IsSceneBuilt());
+		TestTrue(TEXT("地面の高さを問い合わせられる"), World->GetSubsystem<UEvsGroundSubsystem>()->HasTerrain());
+		TestEqual(TEXT("仲間が名簿の人数だけワールドにいる"), Units->GetAliveCount(EEvsTeam::Ally), ExpectedCompanions);
+		TestEqual(TEXT("敵が場面の定義どおりの数いる"), Units->GetAliveCount(EEvsTeam::Enemy), ExpectedEnemies);
+		TestEqual(TEXT("同じ仲間を二重には出さない"), GameMode->SpawnMissingCompanions(), 0);
+
+		const FEvsQuestProgress* QuestProgress = EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt"));
+		TestTrue(TEXT("最初のクエストが進行中で始まる"), QuestProgress && QuestProgress->State == EEvsQuestState::Active);
+		TestEqual(TEXT("所持金は 0 から始まる"), Inventory->GetState().Gold, 0);
+
+		// 号令が「追従」のとき：主人公（の位置）へ集まる。敵は遠いので戦闘にならない。
+		for (int32 Frame = 0; Frame < 120; ++Frame)
+		{
+			Wrapper.TickTestWorld(1.f / 60.f);
+		}
+		TestFalse(TEXT("敵が遠いあいだは探索中"), Battle->IsInBattle());
+		TestEqual(TEXT("戦っていないので、誰も倒れていない"), Battle->GetTotalKills(), 0);
+
+		// 主人公の位置を最初の敵の群れの近くへ移し、号令を「攻撃」にする。
+		const FEvsEnemyGroupDef& Group = Scenario.EnemyGroups[0];
+		Units->SetLeaderLocation(FVector((Group.Center.X - 20.0) * 100.0, Group.Center.Y * 100.0, 0.0));
+		Units->SetPartyOrder(EEvsPartyOrder::Attack);
+		bool bSawBattle = false;
+		int32 Frames = 0;
+		while (Frames < 90 * 60 && Battle->GetTotalKills() < 12)
+		{
+			Wrapper.TickTestWorld(1.f / 60.f);
+			bSawBattle |= Battle->IsInBattle();
+			++Frames;
+		}
+		AddInfo(FString::Printf(TEXT("%.1f 秒ぶんで %d 体を倒した。残り 味方 %d・敵 %d。所持金 %d"),
+			Frames / 60.0, Battle->GetTotalKills(), Units->GetAliveCount(EEvsTeam::Ally), Units->GetAliveCount(EEvsTeam::Enemy), Inventory->GetState().Gold));
+
+		TestTrue(TEXT("敵の近くでは戦闘中になる"), bSawBattle);
+		TestTrue(TEXT("90 秒以内に最初の群れ（12 体）を倒す"), Battle->GetTotalKills() >= 12);
+		TestEqual(TEXT("敵の数が、倒した数だけ減っている"), Units->GetAliveCount(EEvsTeam::Enemy), ExpectedEnemies - Battle->GetTotalKills());
+
+		// 倒した結果が、ほかの仕組みへ届いている。
+		const FEvsUnitTypeDef* Grunt = Master->Get().FindUnitType(TEXT("enemy_grunt"));
+		const FEvsQuestDef* QuestDef = Master->Get().FindQuest(TEXT("q_first_hunt"));
+		QuestProgress = EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt"));
+		TestTrue(TEXT("クエストが達成され、報酬を受け取っている"), QuestProgress && QuestProgress->State == EEvsQuestState::Rewarded);
+		if (Grunt && QuestDef)
+		{
+			TestEqual(TEXT("所持金 ＝ 倒した数 × 敵のお金 ＋ クエストの報酬"), Inventory->GetState().Gold, Battle->GetTotalKills() * Grunt->GoldReward + QuestDef->RewardGold);
+			TestEqual(TEXT("クエストの報酬の品物が入っている"), Inventory->GetCount(QuestDef->RewardItem), QuestDef->RewardItemCount);
+		}
+		const FEvsPartyMember* Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
+		TestTrue(TEXT("主人公に経験値が入り、レベルが上がっている"), Protagonist && Protagonist->Level > 1);
+		TestTrue(TEXT("音の要求が出ている"), Audio->GetRequestCount() > 0);
+		TestFalse(TEXT("音のスタブは「鳴った」と返さない"), Audio->RequestCue(TEXT("Test")));
+
+		// 回復薬：主人公のアクターがいないので使えない。持ち物は減らない。
+		FString PotionMessage;
+		const int32 PotionsBefore = Inventory->GetCount(TEXT("potion"));
+		TestFalse(TEXT("主人公がいなければ回復薬は使えない"), Battle->UsePotionOnLeader(TEXT("potion"), PotionMessage));
+		TestEqual(TEXT("使えなかったときは品物が減らない"), Inventory->GetCount(TEXT("potion")), PotionsBefore);
+
+		// 保存 → 状態を変える → 読み込み → 保存した時点へ戻る。
+		const FString Slot = TEXT("evs_test_slot");
+		Progress->SetFlag(TEXT("chest.test"));
+		FString Error;
+		TestTrue(TEXT("保存できる"), Save->SaveToSlot(Slot, FVector(100.0, 200.0, 300.0), Error));
+		const int32 SavedGold = Inventory->GetState().Gold;
+		const int32 SavedLevel = Protagonist ? Protagonist->Level : 0;
+		Inventory->AddGold(999);
+		Party->AwardExp(100000);
+		Progress->SetFlag(TEXT("chest.after_save"));
+		FVector LoadedLocation;
+		TestTrue(TEXT("読み込める"), Save->LoadFromSlot(Slot, LoadedLocation, Error));
+		TestTrue(TEXT("主人公の位置が戻る"), LoadedLocation.Equals(FVector(100.0, 200.0, 300.0), 0.01));
+		TestEqual(TEXT("所持金が保存した値へ戻る"), Inventory->GetState().Gold, SavedGold);
+		Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
+		TestEqual(TEXT("レベルが保存した値へ戻る"), Protagonist ? Protagonist->Level : -1, SavedLevel);
+		TestTrue(TEXT("保存した進行の印が残る"), Progress->HasFlag(TEXT("chest.test")));
+		TestFalse(TEXT("保存の後に付けた印は消える"), Progress->HasFlag(TEXT("chest.after_save")));
+		TestFalse(TEXT("存在しない枠は読み込めない"), Save->LoadFromSlot(TEXT("evs_no_such_slot"), LoadedLocation, Error));
+		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
+
+		// 読み込みの後に、ワールドの人物を出し直せる。
+		GameMode->RebuildUnitsFromState();
+		TestEqual(TEXT("出し直した後、同行中の仲間の数だけワールドにいる"),
+			Units->GetAliveCount(EEvsTeam::Ally), EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Active) - 1);
+		TestEqual(TEXT("出し直した後、敵は最初の数に戻る【暫定】"), Units->GetAliveCount(EEvsTeam::Enemy), ExpectedEnemies);
+	}
+
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.EndPlayInTestWorld();
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+#endif

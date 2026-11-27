@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000006",
+  "name": "試験町B",
+  "center": {
+    "x": 500,
+    "y": 900
+  },
+  "yawDeg": 0,
+  "radiusM": 130,
+  "layout": "Grid",
+  "seed": 2,
+  "buildingQuota": {
+    "House": 13,
+    "Shop": 4,
+    "Inn": 1,
+    "Temple": 1,
+    "Hall": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

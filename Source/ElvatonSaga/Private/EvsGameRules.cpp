@@ -1,0 +1,289 @@
+#include "EvsGameRules.h"
+#include "JsonObjectConverter.h"
+
+DEFINE_LOG_CATEGORY(LogEvsGame);
+
+// ---------------- 持ち物 ----------------
+
+int32 EvsInventory::GetCount(const FEvsInventoryState& State, FName ItemId)
+{
+	return State.Items.FindRef(ItemId);
+}
+
+bool EvsInventory::Add(FEvsInventoryState& State, FName ItemId, int32 Count)
+{
+	if (ItemId.IsNone() || Count <= 0)
+	{
+		return false;
+	}
+	int32& Current = State.Items.FindOrAdd(ItemId);
+	// 桁あふれで個数が負へ回り込まないようにする。
+	Current = static_cast<int32>(FMath::Min<int64>(static_cast<int64>(Current) + Count, MAX_int32));
+	return true;
+}
+
+bool EvsInventory::Remove(FEvsInventoryState& State, FName ItemId, int32 Count)
+{
+	if (Count <= 0)
+	{
+		return false;
+	}
+	int32* Current = State.Items.Find(ItemId);
+	if (!Current || *Current < Count)
+	{
+		return false;
+	}
+	*Current -= Count;
+	if (*Current == 0)
+	{
+		State.Items.Remove(ItemId);
+	}
+	return true;
+}
+
+bool EvsInventory::AddGold(FEvsInventoryState& State, int32 Amount)
+{
+	if (Amount <= 0)
+	{
+		return false;
+	}
+	State.Gold = static_cast<int32>(FMath::Min<int64>(static_cast<int64>(State.Gold) + Amount, MAX_int32));
+	return true;
+}
+
+bool EvsInventory::SpendGold(FEvsInventoryState& State, int32 Amount)
+{
+	if (Amount <= 0 || State.Gold < Amount)
+	{
+		return false;
+	}
+	State.Gold -= Amount;
+	return true;
+}
+
+// ---------------- 成長 ----------------
+
+int32 EvsGrowth::ExpToNextLevel(int32 Level)
+{
+	const int64 Clamped = FMath::Clamp(Level, 1, MaxLevel);
+	return static_cast<int32>(30 * Clamped * Clamped);
+}
+
+int32 EvsGrowth::AddExp(FEvsPartyMember& Member, int32 Exp)
+{
+	if (Exp <= 0)
+	{
+		return 0;
+	}
+	Member.Level = FMath::Clamp(Member.Level, 1, MaxLevel);
+	if (Member.Level >= MaxLevel)
+	{
+		Member.Exp = 0;
+		return 0;
+	}
+	int64 Pool = static_cast<int64>(Member.Exp) + Exp;
+	int32 Gained = 0;
+	while (Member.Level < MaxLevel && Pool >= ExpToNextLevel(Member.Level))
+	{
+		Pool -= ExpToNextLevel(Member.Level);
+		++Member.Level;
+		++Gained;
+	}
+	Member.Exp = Member.Level >= MaxLevel ? 0 : static_cast<int32>(Pool);
+	return Gained;
+}
+
+float EvsGrowth::StatScale(int32 Level)
+{
+	return 1.f + 0.08f * (FMath::Clamp(Level, 1, MaxLevel) - 1);
+}
+
+// ---------------- 名簿 ----------------
+
+FEvsPartyMember* EvsParty::Find(FEvsPartyRoster& Roster, int32 PersonId)
+{
+	return Roster.Members.FindByPredicate([PersonId](const FEvsPartyMember& Member) { return Member.PersonId == PersonId; });
+}
+
+const FEvsPartyMember* EvsParty::Find(const FEvsPartyRoster& Roster, int32 PersonId)
+{
+	return Roster.Members.FindByPredicate([PersonId](const FEvsPartyMember& Member) { return Member.PersonId == PersonId; });
+}
+
+bool EvsParty::AddMember(FEvsPartyRoster& Roster, const FEvsPersonDef& Person, FString& OutError)
+{
+	if (Person.PersonId <= 0)
+	{
+		OutError = TEXT("人物ID が正しくありません");
+		return false;
+	}
+	if (Find(Roster, Person.PersonId))
+	{
+		OutError = FString::Printf(TEXT("人物 %d は既に名簿にいます"), Person.PersonId);
+		return false;
+	}
+	if (Person.Protagonist && FindProtagonist(Roster))
+	{
+		OutError = TEXT("主人公は1人だけです");
+		return false;
+	}
+	FEvsPartyMember Member;
+	Member.PersonId = Person.PersonId;
+	Member.Name = Person.Name;
+	Member.UnitType = Person.UnitType;
+	Member.Role = Person.Role;
+	Member.Protagonist = Person.Protagonist;
+	Roster.Members.Add(Member);
+	return true;
+}
+
+bool EvsParty::RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError)
+{
+	const int32 Index = Roster.Members.IndexOfByPredicate([PersonId](const FEvsPartyMember& Member) { return Member.PersonId == PersonId; });
+	if (Index == INDEX_NONE)
+	{
+		OutError = FString::Printf(TEXT("人物 %d は名簿にいません"), PersonId);
+		return false;
+	}
+	if (Roster.Members[Index].Protagonist)
+	{
+		OutError = TEXT("主人公は名簿から外せません");
+		return false;
+	}
+	Roster.Members.RemoveAt(Index);
+	return true;
+}
+
+int32 EvsParty::CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State)
+{
+	int32 Count = 0;
+	for (const FEvsPartyMember& Member : Roster.Members)
+	{
+		Count += (Member.State == State) ? 1 : 0;
+	}
+	return Count;
+}
+
+const FEvsPartyMember* EvsParty::FindProtagonist(const FEvsPartyRoster& Roster)
+{
+	return Roster.Members.FindByPredicate([](const FEvsPartyMember& Member) { return Member.Protagonist; });
+}
+
+// ---------------- クエスト ----------------
+
+FEvsQuestProgress* EvsQuest::Find(FEvsQuestLog& Log, FName QuestId)
+{
+	return Log.Quests.FindByPredicate([QuestId](const FEvsQuestProgress& Progress) { return Progress.Id == QuestId; });
+}
+
+const FEvsQuestProgress* EvsQuest::Find(const FEvsQuestLog& Log, FName QuestId)
+{
+	return Log.Quests.FindByPredicate([QuestId](const FEvsQuestProgress& Progress) { return Progress.Id == QuestId; });
+}
+
+bool EvsQuest::Accept(FEvsQuestLog& Log, const FEvsQuestDef& Def)
+{
+	if (Def.Id.IsNone())
+	{
+		return false;
+	}
+	FEvsQuestProgress* Progress = Find(Log, Def.Id);
+	if (!Progress)
+	{
+		FEvsQuestProgress New;
+		New.Id = Def.Id;
+		Progress = &Log.Quests.Add_GetRef(New);
+	}
+	if (Progress->State != EEvsQuestState::Inactive)
+	{
+		return false;
+	}
+	Progress->State = EEvsQuestState::Active;
+	Progress->Count = 0;
+	return true;
+}
+
+bool EvsQuest::NotifyKill(FEvsQuestLog& Log, const FEvsQuestDef& Def, FName KilledUnitType)
+{
+	FEvsQuestProgress* Progress = Find(Log, Def.Id);
+	if (!Progress || Progress->State != EEvsQuestState::Active || Def.Kind != EEvsQuestKind::KillCount)
+	{
+		return false;
+	}
+	if (!Def.TargetUnitType.IsNone() && Def.TargetUnitType != KilledUnitType)
+	{
+		return false;
+	}
+	Progress->Count = FMath::Min(Progress->Count + 1, FMath::Max(1, Def.TargetCount));
+	if (Progress->Count >= Def.TargetCount)
+	{
+		Progress->State = EEvsQuestState::Completed;
+	}
+	return true;
+}
+
+bool EvsQuest::ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def)
+{
+	FEvsQuestProgress* Progress = Find(Log, Def.Id);
+	if (!Progress || Progress->State != EEvsQuestState::Completed)
+	{
+		return false;
+	}
+	Progress->State = EEvsQuestState::Rewarded;
+	return true;
+}
+
+// ---------------- 保存 ----------------
+
+bool EvsSave::ToJson(const FEvsSaveData& Data, FString& OutJson)
+{
+	return FJsonObjectConverter::UStructToJsonObjectString(Data, OutJson, 0, 0, 0, nullptr, true);
+}
+
+bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutError)
+{
+	FEvsSaveData Data;
+	Data.FormatVersion = 0;
+	if (!FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Data, 0, 0))
+	{
+		OutError = TEXT("保存データを解釈できません（壊れている可能性があります）");
+		return false;
+	}
+	if (Data.FormatVersion <= 0)
+	{
+		OutError = TEXT("保存データに版の番号がありません");
+		return false;
+	}
+	if (Data.FormatVersion > CurrentFormatVersion)
+	{
+		OutError = FString::Printf(TEXT("保存データの版（%d）が、この版が対応する %d より新しいため読めません"), Data.FormatVersion, CurrentFormatVersion);
+		return false;
+	}
+	if (!EvsParty::FindProtagonist(Data.Roster))
+	{
+		OutError = TEXT("保存データに主人公がいません");
+		return false;
+	}
+	OutData = MoveTemp(Data);
+	return true;
+}
+
+// ---------------- 人物の生成 ----------------
+
+FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex)
+{
+	const float Scale = EvsGrowth::StatScale(Level);
+	FEvsUnitSpawnParams Params;
+	Params.TypeIndex = TypeIndex;
+	Params.Team = Type.Team;
+	Params.MaxHp = Type.MaxHp * Scale;
+	Params.Attack = Type.Attack * Scale;
+	Params.Defense = Type.Defense;
+	Params.RangeCm = Type.RangeM * 100.f;
+	Params.IntervalSec = Type.IntervalSec;
+	Params.SpeedCm = Type.SpeedM * 100.f;
+	Params.RadiusCm = Type.RadiusM * 100.f;
+	Params.AggroCm = Type.AggroM * 100.f;
+	Params.BehaviorIndex = BehaviorIndex;
+	return Params;
+}

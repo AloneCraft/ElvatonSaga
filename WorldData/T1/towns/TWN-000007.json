@@ -1,0 +1,20 @@
+{
+  "id": "TWN-000007",
+  "name": "試験町C",
+  "center": {
+    "x": -1100,
+    "y": -500
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 3,
+  "buildingQuota": {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

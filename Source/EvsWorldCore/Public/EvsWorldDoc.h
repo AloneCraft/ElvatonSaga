@@ -1,0 +1,250 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EvsTerrain.h"
+#include "EvsWorldDoc.generated.h"
+
+// マップの意味データ（正本）。形は 仕様書/実装仕様/M1_レベルエディター/02_意味データ.md と1対1。
+// 単位は m と度。+X が北、+Y が東。
+
+UENUM()
+enum class EEvsTownLayout : uint8
+{
+	Organic,	// 広場中心型
+	Grid,		// 碁盤の目型
+};
+
+UENUM()
+enum class EEvsBuildingType : uint8
+{
+	House,		// 民家
+	Shop,		// 店
+	Inn,		// 宿
+	Temple,		// 神殿
+	Hall,		// 館
+};
+
+UENUM()
+enum class EEvsPlacement : uint8
+{
+	Auto,		// 生成が置いた
+	Manual,		// 利用者が置いた（町座標で固定）
+	WorldFixed,	// 世界座標で固定
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 FormatVersion = 1;
+	UPROPERTY() FString WorldId;
+	UPROPERTY() FString Name;
+	UPROPERTY() int64 Seed = 1;
+	UPROPERTY() int32 SizeM = 4032;
+	UPROPERTY() double GridSpacingM = 1.0;
+	UPROPERTY() double PlainBaseHeightM = 20.0;
+	UPROPERTY() int32 NextSerial = 1;
+	UPROPERTY() int32 GeneratorVersion = 1;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsForestDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;
+	UPROPERTY() FVector2D RadiusM = FVector2D(300.0, 300.0);
+	UPROPERTY() double YawDeg = 0.0;
+	UPROPERTY() double Density = 0.6;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsRiverDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() double WidthM = 20.0;
+	UPROPERTY() double DepthM = 3.0;
+	UPROPERTY() TArray<FVector2D> Points;	// 上流から下流
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsSketch
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsMountainDef> Mountains;
+	UPROPERTY() TArray<FEvsForestDef> Forests;
+	UPROPERTY() TArray<FEvsRiverDef> Rivers;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsGateDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString ConnectionId;
+	UPROPERTY() double AngleDeg = 0.0;
+	UPROPERTY() bool AngleFixed = false;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsStreetDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Kind;				// main / sub / access
+	UPROPERTY() double WidthM = 5.0;
+	UPROPERTY() TArray<FVector2D> Points;	// 町座標の折れ線
+	UPROPERTY() FString GateId;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsBuildingDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() EEvsBuildingType Type = EEvsBuildingType::House;
+	UPROPERTY() EEvsPlacement Placement = EEvsPlacement::Auto;
+	UPROPERTY() FVector2D LocalPos = FVector2D::ZeroVector;	// 町座標
+	UPROPERTY() double LocalYawDeg = 0.0;
+	UPROPERTY() FString StreetId;
+	// Placement が WorldFixed のときだけ使う。
+	UPROPERTY() FVector2D WorldPos = FVector2D::ZeroVector;
+	UPROPERTY() double WorldYawDeg = 0.0;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsTownDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;
+	UPROPERTY() double YawDeg = 0.0;
+	UPROPERTY() double RadiusM = 80.0;
+	UPROPERTY() EEvsTownLayout Layout = EEvsTownLayout::Organic;
+	UPROPERTY() int64 Seed = 1;
+	UPROPERTY() TMap<FString, int32> BuildingQuota;	// 種類の名前 → 数
+	UPROPERTY() TArray<FEvsGateDef> Gates;
+	UPROPERTY() TArray<FEvsStreetDef> Streets;
+	UPROPERTY() TArray<FEvsBuildingDef> Buildings;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsConnectionDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString FromTown;
+	UPROPERTY() FString ToTown;
+	UPROPERTY() double WidthM = 6.0;
+	UPROPERTY() TArray<FVector2D> Waypoints;
+	UPROPERTY() bool HasBridgeAt = false;
+	UPROPERTY() FVector2D BridgeAt = FVector2D::ZeroVector;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsBridgeDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString ConnectionId;
+	UPROPERTY() FString RiverId;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsRoads
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsConnectionDef> Connections;
+	UPROPERTY() TArray<FEvsBridgeDef> Bridges;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsProtectArea
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() TArray<FVector2D> Polygon;
+	UPROPERTY() bool KeepTerrain = true;
+	UPROPERTY() bool NoRoad = true;
+	UPROPERTY() bool NoVegetation = true;
+	UPROPERTY() bool NoBuilding = true;
+};
+
+USTRUCT()
+struct EVSWORLDCORE_API FEvsProtect
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsProtectArea> Areas;
+};
+
+// 意味データの全体。world.json・sketch.json・towns/*.json・roads.json・protect.json に分けて保存する。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldDoc
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FEvsWorldSettings World;
+	UPROPERTY() FEvsSketch Sketch;
+	UPROPERTY() TArray<FEvsTownDef> Towns;
+	UPROPERTY() FEvsRoads Roads;
+	UPROPERTY() FEvsProtect Protect;
+
+	FEvsTownDef* FindTown(const FString& TownId);
+	const FEvsTownDef* FindTown(const FString& TownId) const;
+	FEvsBuildingDef* FindBuilding(const FString& BuildingId, FEvsTownDef** OutTown = nullptr);
+
+	// 基本地形の計算に使う設定を取り出す。
+	FEvsTerrainSettings MakeTerrainSettings() const;
+};
+
+namespace EvsWorldDocOps
+{
+	// 長さは mm、角度は 0.01 度に丸める。文書へ値を入れるときに必ず通す（決定記録 DEC-059）。
+	EVSWORLDCORE_API double QuantizeLength(double ValueM);
+	EVSWORLDCORE_API double QuantizeAngle(double ValueDeg);
+	EVSWORLDCORE_API FVector2D QuantizePoint(const FVector2D& PointM);
+
+	// 新しい ID を発番する。番号は全種類共通で、二度と使わない。
+	EVSWORLDCORE_API FString IssueId(FEvsWorldDoc& Doc, const TCHAR* Prefix);
+
+	// 文書全体の制約を確かめる（02_意味データ.md「文書全体の制約」の 1・2・4・5・6）。
+	// 違反を OutErrors へ足し、違反がなければ true を返す。
+	// 制約 3（門と接続の対応）と 7（建物の数）は「補完」が未実装のため、まだ確かめない。
+	EVSWORLDCORE_API bool Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutErrors);
+
+	// 町座標 → 世界座標。
+	EVSWORLDCORE_API FVector2D TownToWorld(const FEvsTownDef& Town, const FVector2D& LocalPos);
+	EVSWORLDCORE_API FVector2D WorldToTown(const FEvsTownDef& Town, const FVector2D& WorldPos);
+
+	// 建物の種類ごとの底面の寸法［m］（幅＝正面の長さ、奥行、高さ）。03_生成規則.md の定数表。
+	EVSWORLDCORE_API FVector BuildingSizeM(EEvsBuildingType Type);
+}
+
+namespace EvsWorldDocIO
+{
+	// フォルダー（WorldData/<世界ID>/）から読む。失敗したら理由を OutErrors へ入れて false を返す。
+	// 読んだ後に Validate を通し、違反があれば読み込みを拒否する（自動で直さない）。
+	EVSWORLDCORE_API bool Load(const FString& Directory, FEvsWorldDoc& OutDoc, TArray<FString>& OutErrors);
+
+	// フォルダーへ書く。一時ファイルへ書き、読み直して確かめてから置き換える。
+	EVSWORLDCORE_API bool Save(const FString& Directory, const FEvsWorldDoc& Doc, TArray<FString>& OutErrors);
+}
