@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="953" viewBox="0 0 1280 953" role="img" aria-labelledby="title desc">
+<title id="title">09  成長の仕様構成</title>
+<desc id="desc">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">09  成長の仕様構成</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</text>
+<rect x="44" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">09.01</text>
+<text x="64" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">経験値</text>
+<text x="64" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  獲得源と獲得条件</text>
+<text x="64" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  獲得量の計算</text>
+<text x="64" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  参加者への配分</text>
+<rect x="452" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">09.02</text>
+<text x="472" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">レベル</text>
+<text x="472" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  レベルと必要経験値</text>
+<text x="472" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  上昇時の処理</text>
+<text x="472" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  上限到達時の扱い</text>
+<rect x="860" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">09.03</text>
+<text x="880" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">能力値成長</text>
+<text x="880" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  成長対象の能力値</text>
+<text x="880" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  成長量の決定</text>
+<text x="880" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  成長結果の反映</text>
+<rect x="44" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">09.04</text>
+<text x="64" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">技の習得</text>
+<text x="64" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  習得可能な技</text>
+<text x="64" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  習得条件</text>
+<text x="64" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  習得と使用解禁</text>
+<rect x="452" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">09.05</text>
+<text x="472" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">魔法の習得</text>
+<text x="472" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  習得可能な魔法</text>
+<text x="472" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  習得条件</text>
+<text x="472" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  習得と使用解禁</text>
+<rect x="860" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">09.06</text>
+<text x="880" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">熟練度</text>
+<text x="880" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  採用目的と対象範囲</text>
+<text x="880" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  蓄積・上昇条件</text>
+<text x="880" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  効果と上限</text>
+<rect x="44" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">09.07</text>
+<text x="64" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">キャラクター固有成長</text>
+<text x="64" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  人物別の成長特性</text>
+<text x="64" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  固有の成長条件</text>
+<text x="64" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  共通成長規則との関係</text>
+<path d="M44,886 L1236,886" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="915" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">仕様書の項目構成を図示。項目の存在だけで、すべての機能・方式が採用済みになるわけではありません。</text>
+</svg>

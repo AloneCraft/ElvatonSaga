@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1181" viewBox="0 0 1280 1181" role="img" aria-labelledby="title desc">
+<title id="title">05  キャラクターの仕様構成</title>
+<desc id="desc">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">05  キャラクターの仕様構成</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</text>
+<rect x="44" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.01</text>
+<text x="64" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">主人公</text>
+<text x="64" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  基本プロフィール</text>
+<text x="64" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  物語上の立場</text>
+<text x="64" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  固有の特徴</text>
+<rect x="452" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.02</text>
+<text x="472" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">仲間</text>
+<text x="472" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  仲間として採用する人物一覧</text>
+<text x="472" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  人物ごとの基本設定</text>
+<text x="472" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  固有の役割と特徴</text>
+<rect x="860" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.03</text>
+<text x="880" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">傭兵</text>
+<text x="880" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  傭兵の分類</text>
+<text x="880" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  個体ごとの基本設定</text>
+<text x="880" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  仲間との区分</text>
+<rect x="44" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.04</text>
+<text x="64" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">神々</text>
+<text x="64" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  採用する神の一覧</text>
+<text x="64" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  人物としての設定</text>
+<text x="64" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  登場形態と固有の目的</text>
+<rect x="452" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.05</text>
+<text x="472" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">一般NPC</text>
+<text x="472" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  生活上の立場</text>
+<text x="472" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  配置先と所属</text>
+<text x="472" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  個体識別と基本設定</text>
+<rect x="860" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.06</text>
+<text x="880" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">敵対人物</text>
+<text x="880" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  敵対人物の一覧</text>
+<text x="880" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  敵対する動機</text>
+<text x="880" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  所属と立場</text>
+<rect x="44" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.07</text>
+<text x="64" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">モンスター</text>
+<text x="64" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  種類と分類</text>
+<text x="64" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  生態と生息条件</text>
+<text x="64" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  個体差と派生種</text>
+<rect x="452" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.08</text>
+<text x="472" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">能力値</text>
+<text x="472" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  能力値の種類と意味</text>
+<text x="472" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  基礎値と補正値</text>
+<text x="472" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  有効範囲と制限</text>
+<rect x="860" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.09</text>
+<text x="880" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">性格・個性</text>
+<text x="880" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  性格を表す項目</text>
+<text x="880" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  価値観と嗜好</text>
+<text x="880" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  個性の表現方針</text>
+<rect x="44" y="874" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="904.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.10</text>
+<text x="64" y="935" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">職業・役割</text>
+<text x="64" y="979" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  職業と役割の分類</text>
+<text x="64" y="1019" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  就任条件と変更可否</text>
+<text x="64" y="1059" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  得意分野と制約</text>
+<rect x="452" y="874" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="904.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">05.11</text>
+<text x="472" y="935" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">キャラクター間の関係</text>
+<text x="472" y="979" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  関係の種類</text>
+<text x="472" y="1019" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  初期関係</text>
+<text x="472" y="1059" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  関係変化の条件</text>
+<path d="M44,1114 L1236,1114" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="1143" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">仕様書の項目構成を図示。項目の存在だけで、すべての機能・方式が採用済みになるわけではありません。</text>
+</svg>

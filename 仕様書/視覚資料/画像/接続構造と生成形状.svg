@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1060" viewBox="0 0 1440 1060" role="img" aria-labelledby="title desc">
+<title id="title">「つながり」と「位置・形状」を分ける</title>
+<desc id="desc">関係を正本として保持し、配置を変えたときに生成結果を合わせる設計案。包含と位置の追従は別の規則として持つ。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">「つながり」と「位置・形状」を分ける</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">関係を正本として保持し、配置を変えたときに生成結果を合わせる設計案。包含と位置の追従は別の規則として持つ。</text>
+<rect x="44" y="184" width="638" height="580" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="66" y="221.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">意味と関係  /  トポロジー</text>
+<path d="M44,242 L682,242" fill="none" stroke="#33465f" stroke-width="2"/>
+<rect x="80" y="278" width="566" height="74" rx="16" fill="#273c43" stroke="#5ad5cb" stroke-width="1.4"/>
+<text x="363" y="324.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="22" font-weight="700">町A  —  安定した町ID</text>
+<path d="M363,352 L363,383 L213,383 L213,405" fill="none" stroke="#33465f" stroke-width="2"/>
+<path d="M363,383 L514,383 L514,405" fill="none" stroke="#33465f" stroke-width="2"/>
+<rect x="90" y="405" width="246" height="80" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="213" y="452.0" text-anchor="middle" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">建物B  /  町に所属</text>
+<rect x="391" y="405" width="246" height="80" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="514" y="452.0" text-anchor="middle" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">広場P  /  町に所属</text>
+<rect x="90" y="539" width="246" height="80" rx="16" fill="#173536" stroke="#5ad5cb" stroke-width="1.4"/>
+<text x="213" y="586.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="20" font-weight="400">建物の入口E</text>
+<rect x="391" y="539" width="246" height="80" rx="16" fill="#173536" stroke="#5ad5cb" stroke-width="1.4"/>
+<text x="514" y="586.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="20" font-weight="400">道路R</text>
+<path d="M213,485 L213,539" fill="none" stroke="#33465f" stroke-width="2"/>
+<path d="M336,578 L391,578" fill="none" stroke="#5ad5cb" stroke-width="3"/>
+<text x="363" y="645.0" text-anchor="middle" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">入口Eと道路Rは接続する</text>
+<text x="80" y="706.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">所属・接続・必須経路を失わない。</text>
+<rect x="758" y="184" width="638" height="580" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="780" y="221.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">配置と生成結果  /  ジオメトリ</text>
+<path d="M758,242 L1396,242" fill="none" stroke="#33465f" stroke-width="2"/>
+<rect x="779" y="266" width="596" height="324" rx="12" fill="#102925" stroke="#315547" stroke-width="1.4"/>
+<path d="M839,266 Q879,428.0 834,590" fill="none" stroke="#205469" stroke-width="26"/>
+<rect x="1074.28" y="311.56" width="250" height="175" rx="25" fill="#254334" stroke="#586e49" stroke-width="1.4"/>
+<path d="M791,466.88 L855,466.88 L989,466.88 L1184.28,408.56" fill="none" stroke="#b29b6f" stroke-width="14"/>
+<path d="M837,466.88 L873,466.88" fill="none" stroke="#d3c3a3" stroke-width="19"/>
+<circle cx="1184.28" cy="408.56" r="18" fill="#c4a56e"/>
+<path d="M1184.28,408.56 L1138.28,408.56 L1138.28,383.56" fill="none" stroke="#5ad5cb" stroke-width="4"/>
+<path d="M1184.28,408.56 L1286.28,408.56 L1286.28,368.56" fill="none" stroke="#5ad5cb" stroke-width="4"/>
+<path d="M1184.28,408.56 L1256.28,408.56 L1256.28,486.56" fill="none" stroke="#5ad5cb" stroke-width="4"/>
+<rect x="1106.28" y="335.56" width="64" height="48" rx="5" fill="#776146" stroke="#e7bd78" stroke-width="1.4"/>
+<path d="M1101.28,343.56 L1138.28,317.56 L1175.28,343.56 Z" fill="#e7bd78"/>
+<rect x="1131.28" y="370.56" width="14" height="13" rx="1" fill="#0a0e16"/>
+<rect x="1254.28" y="320.56" width="64" height="48" rx="5" fill="#49776e" stroke="#5ad5cb" stroke-width="1.4"/>
+<path d="M1249.28,328.56 L1286.28,302.56 L1323.28,328.56 Z" fill="#5ad5cb"/>
+<rect x="1279.28" y="355.56" width="14" height="13" rx="1" fill="#0a0e16"/>
+<rect x="1224.28" y="438.56" width="64" height="48" rx="5" fill="#776146" stroke="#e7bd78" stroke-width="1.4"/>
+<path d="M1219.28,446.56 L1256.28,420.56 L1293.28,446.56 Z" fill="#e7bd78"/>
+<rect x="1249.28" y="473.56" width="14" height="13" rx="1" fill="#0a0e16"/>
+<text x="782" y="635.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">座標・向き・敷地・道路形状・入口位置</text>
+<text x="782" y="680.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">入力の変更に合わせて影響範囲を再生成。</text>
+<text x="782" y="720.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">同じIDへ新しい形状を対応付ける。</text>
+<rect x="44" y="810" width="1352" height="132" rx="16" fill="#172438"/>
+<text x="68" y="853.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">追従の規則を明示する</text>
+<text x="68" y="893.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="20" font-weight="400">町を動かしたときにどの建物が一緒に動くか、地形や固定物をどう保護するかを別に指定する。</text>
+<path d="M44,993 L1396,993" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="1022" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">論理的な所属だけで座標まで自動移動させるとは限りません。追従・保護・更新範囲は22.03／22.06／22.10で定義します。</text>
+</svg>

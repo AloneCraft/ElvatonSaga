@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" role="img" aria-labelledby="title desc">
+<title id="title">多数の仲間を見渡して役割を変える</title>
+<desc id="desc">画面構成案：検索・複数選択・役割の一括変更・取り消し。HTMLの人数切替は表示確認用の例です。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">多数の仲間を見渡して役割を変える</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">画面構成案：検索・複数選択・役割の一括変更・取り消し。HTMLの人数切替は表示確認用の例です。</text>
+<rect x="44" y="178" width="1352" height="98" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="68" y="219.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">表示例</text>
+<text x="68" y="253.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="28" font-weight="700">72名</text>
+<circle cx="255" cy="218" r="6" fill="#e7bd78"/>
+<text x="272" y="224.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">攻撃</text>
+<text x="415" y="250.0" text-anchor="end" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="28" font-weight="700">18</text>
+<path d="M255,253 L375,253" fill="none" stroke="#e7bd78" stroke-width="3"/>
+<circle cx="500" cy="218" r="6" fill="#86b7f7"/>
+<text x="517" y="224.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">護衛</text>
+<text x="660" y="250.0" text-anchor="end" fill="#86b7f7" font-family="Noto Sans CJK JP, sans-serif" font-size="28" font-weight="700">18</text>
+<path d="M500,253 L620,253" fill="none" stroke="#86b7f7" stroke-width="3"/>
+<circle cx="745" cy="218" r="6" fill="#5ad5cb"/>
+<text x="762" y="224.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">回復</text>
+<text x="905" y="250.0" text-anchor="end" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="28" font-weight="700">18</text>
+<path d="M745,253 L865,253" fill="none" stroke="#5ad5cb" stroke-width="3"/>
+<circle cx="990" cy="218" r="6" fill="#e5a6c4"/>
+<text x="1007" y="224.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">補助</text>
+<text x="1150" y="250.0" text-anchor="end" fill="#e5a6c4" font-family="Noto Sans CJK JP, sans-serif" font-size="28" font-weight="700">18</text>
+<path d="M990,253 L1110,253" fill="none" stroke="#e5a6c4" stroke-width="3"/>
+<rect x="44" y="300" width="860" height="551" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="66" y="337.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">隊員名簿</text>
+<path d="M44,358 L904,358" fill="none" stroke="#33465f" stroke-width="2"/>
+<rect x="66" y="378" width="535" height="43" rx="8" fill="#0a0e16" stroke="#33465f" stroke-width="1.4"/>
+<text x="82" y="406.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">隊員名・番号・所属で検索</text>
+<rect x="620" y="378" width="260" height="40" rx="8" fill="#172438" stroke="#33465f" stroke-width="1.4"/>
+<text x="750.0" y="405.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">すべての隊</text>
+<text x="66" y="463.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">1名を選択中</text>
+<text x="880" y="463.0" text-anchor="end" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">表示中を選択  /  選択解除</text>
+<rect x="66" y="482" width="814" height="37" rx="4" fill="#172438"/>
+<text x="95" y="507.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">選択</text>
+<text x="194" y="507.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">隊員</text>
+<text x="440" y="507.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">役割</text>
+<text x="596" y="507.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">所属</text>
+<text x="730" y="507.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">状態</text>
+<rect x="66" y="524" width="814" height="45" rx="3" fill="#243a45"/>
+<rect x="102" y="537" width="16" height="16" rx="3" fill="#5ad5cb" stroke="#33465f" stroke-width="1.4"/>
+<text x="194" y="554.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">隊員001</text>
+<text x="440" y="554.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">攻撃</text>
+<text x="596" y="554.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">第1隊</text>
+<text x="730" y="554.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">行動可能</text>
+<rect x="102" y="585" width="16" height="16" rx="3" fill="#0a0e16" stroke="#33465f" stroke-width="1.4"/>
+<text x="194" y="602.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">隊員002</text>
+<text x="440" y="602.0" text-anchor="start" fill="#86b7f7" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">護衛</text>
+<text x="596" y="602.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">第1隊</text>
+<text x="730" y="602.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">行動可能</text>
+<rect x="102" y="633" width="16" height="16" rx="3" fill="#0a0e16" stroke="#33465f" stroke-width="1.4"/>
+<text x="194" y="650.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">隊員003</text>
+<text x="440" y="650.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">回復</text>
+<text x="596" y="650.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">第1隊</text>
+<text x="730" y="650.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">行動可能</text>
+<rect x="102" y="681" width="16" height="16" rx="3" fill="#0a0e16" stroke="#33465f" stroke-width="1.4"/>
+<text x="194" y="698.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">隊員004</text>
+<text x="440" y="698.0" text-anchor="start" fill="#e5a6c4" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">補助</text>
+<text x="596" y="698.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">第1隊</text>
+<text x="730" y="698.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">行動可能</text>
+<rect x="102" y="729" width="16" height="16" rx="3" fill="#0a0e16" stroke="#33465f" stroke-width="1.4"/>
+<text x="194" y="746.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">隊員005</text>
+<text x="440" y="746.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">攻撃</text>
+<text x="596" y="746.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">第1隊</text>
+<text x="730" y="746.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">待機</text>
+<rect x="102" y="777" width="16" height="16" rx="3" fill="#0a0e16" stroke="#33465f" stroke-width="1.4"/>
+<text x="194" y="794.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">隊員006</text>
+<text x="440" y="794.0" text-anchor="start" fill="#86b7f7" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">護衛</text>
+<text x="596" y="794.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">第1隊</text>
+<text x="730" y="794.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">行動可能</text>
+<rect x="928" y="300" width="468" height="295" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="950" y="337.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">選択中の隊員</text>
+<path d="M928,358 L1396,358" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="950" y="397.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="29" font-weight="700">隊員001</text>
+<text x="950" y="434.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">現在の役割：攻撃  /  第1隊</text>
+<rect x="950" y="467" width="190" height="40" rx="8" fill="#172438" stroke="#33465f" stroke-width="1.4"/>
+<text x="1045.0" y="494.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">回復</text>
+<rect x="1156" y="467" width="218" height="40" rx="8" fill="#244b51" stroke="#47847e" stroke-width="1.4"/>
+<text x="1265.0" y="494.0" text-anchor="middle" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">役割を適用</text>
+<text x="950" y="553.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">適用後は「元に戻す」で取り消せる</text>
+<rect x="928" y="619" width="468" height="232" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="950" y="656.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">集団の構成</text>
+<path d="M928,677 L1396,677" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="950" y="710.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">攻撃</text>
+<rect x="1015" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1034" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1053" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1072" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1091" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1110" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1129" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1148" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1167" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1186" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1205" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1224" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1243" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1262" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1281" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1300" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1319" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<rect x="1338" y="696" width="13" height="13" rx="3" fill="#e7bd78"/>
+<text x="950" y="744.0" text-anchor="start" fill="#86b7f7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">護衛</text>
+<rect x="1015" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1034" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1053" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1072" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1091" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1110" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1129" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1148" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1167" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1186" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1205" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1224" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1243" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1262" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1281" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1300" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1319" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<rect x="1338" y="730" width="13" height="13" rx="3" fill="#86b7f7"/>
+<text x="950" y="778.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">回復</text>
+<rect x="1015" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1034" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1053" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1072" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1091" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1110" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1129" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1148" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1167" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1186" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1205" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1224" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1243" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1262" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1281" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1300" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1319" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<rect x="1338" y="764" width="13" height="13" rx="3" fill="#5ad5cb"/>
+<text x="950" y="812.0" text-anchor="start" fill="#e5a6c4" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">補助</text>
+<rect x="1015" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1034" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1053" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1072" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1091" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1110" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1129" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1148" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1167" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1186" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1205" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1224" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1243" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1262" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1281" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1300" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1319" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<rect x="1338" y="798" width="13" height="13" rx="3" fill="#e5a6c4"/>
+<text x="44" y="900.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">人数は「多い」という体験を検討するための例。固定の必須数・上限・性能保証ではありません。</text>
+<path d="M44,933 L1396,933" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="962" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">画面構成の模式図です。四角の配置は実際の隊列を定義しません。操作内容はHTML内の一時的なデモ状態に反映されます。</text>
+</svg>

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" role="img" aria-labelledby="title desc">
+<title id="title">仕様を探し、本文と図を行き来する</title>
+<desc id="desc">画面構成案：22分野・211項目・635詳細の全869仕様をたどる、オフラインの閲覧ガイドです。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">仕様を探し、本文と図を行き来する</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">画面構成案：22分野・211項目・635詳細の全869仕様をたどる、オフラインの閲覧ガイドです。</text>
+<rect x="44" y="180" width="330" height="660" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="66" y="217.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">仕様を探す</text>
+<path d="M44,238 L374,238" fill="none" stroke="#33465f" stroke-width="2"/>
+<rect x="64" y="260" width="290" height="47" rx="8" fill="#0a0e16" stroke="#33465f" stroke-width="1.4"/>
+<text x="80" y="290.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">番号・タイトル・本文で検索</text>
+<rect x="64" y="324" width="290" height="40" rx="8" fill="#172438" stroke="#33465f" stroke-width="1.4"/>
+<text x="209.0" y="351.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">すべての分野</text>
+<text x="80" y="400.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  基本理念</text>
+<text x="80" y="444.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  世界設定</text>
+<text x="80" y="488.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  ストーリー</text>
+<text x="80" y="532.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">04  ワールド</text>
+<text x="80" y="576.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">05  キャラクター</text>
+<text x="80" y="620.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">06  パーティー</text>
+<text x="80" y="664.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">07  戦闘</text>
+<rect x="64" y="681" width="290" height="38" rx="7" fill="#3b3326"/>
+<text x="80" y="708.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">08  行動AI</text>
+<text x="80" y="752.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">09  成長</text>
+<text x="80" y="811.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">ほか13分野 / 全869仕様</text>
+<rect x="398" y="180" width="998" height="660" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="420" y="217.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">仕様の本文を読む</text>
+<path d="M398,238 L1396,238" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="422" y="272.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">08  行動AI  /  08.08  条件分岐</text>
+<text x="422" y="324.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="30" font-weight="700">IF条件をブロックで組み立てる</text>
+<rect x="422" y="352" width="950" height="76" rx="10" fill="#172438"/>
+<text x="440" y="382.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">状態：一部確定・設計案あり</text>
+<text x="440" y="411.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">要求・提案・未確定事項を分けて読む</text>
+<text x="422" y="476.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">具体的な設計案</text>
+<text x="422" y="514.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">条件と行動を視覚的に接続し、人物の行動方針を表す。</text>
+<text x="422" y="547.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">保存する定義と、実行中の人物状態を分けて考える。</text>
+<text x="422" y="600.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">未確定事項</text>
+<text x="422" y="638.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">利用できる条件・実行順・安全な適用・実行不能時の扱い。</text>
+<rect x="422" y="697" width="260" height="40" rx="8" fill="#244b51" stroke="#47847e" stroke-width="1.4"/>
+<text x="552.0" y="724.0" text-anchor="middle" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">元のMarkdownを開く</text>
+<rect x="699" y="697" width="260" height="40" rx="8" fill="#172438" stroke="#33465f" stroke-width="1.4"/>
+<text x="829.0" y="724.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">構成図を拡大</text>
+<rect x="976" y="697" width="260" height="40" rx="8" fill="#172438" stroke="#33465f" stroke-width="1.4"/>
+<text x="1106.0" y="724.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">行動ブロックモックへ</text>
+<text x="422" y="795.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">図・本文・操作例を往復し、対象の仕様IDを確認する。</text>
+<text x="44" y="893.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">要求の正本は各Markdown。HTMLは内容の要点と構成を確認するための補助資料です。</text>
+<path d="M44,933 L1396,933" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="962" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">画面構成の模式図です。HTMLには実際の全869ノードを埋め込み、分野の絞り込み・本文検索・図の拡大を実装しています。</text>
+</svg>

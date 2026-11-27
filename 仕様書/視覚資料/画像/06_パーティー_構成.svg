@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1181" viewBox="0 0 1280 1181" role="img" aria-labelledby="title desc">
+<title id="title">06  パーティーの仕様構成</title>
+<desc id="desc">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">06  パーティーの仕様構成</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</text>
+<rect x="44" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.01</text>
+<text x="64" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">パーティー編成</text>
+<text x="64" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  所属と同行対象</text>
+<text x="64" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  編成変更の条件</text>
+<text x="64" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  編成内容の保持</text>
+<rect x="452" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.02</text>
+<text x="472" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">多数の仲間の編成</text>
+<text x="472" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  多数の仲間への対応</text>
+<text x="472" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  編成人数と同時参加人数</text>
+<text x="472" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  人数制限の確定条件</text>
+<rect x="860" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.03</text>
+<text x="880" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">加入・離脱</text>
+<text x="880" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  加入と離脱の条件</text>
+<text x="880" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  一時離脱と復帰</text>
+<text x="880" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  離脱時の所属処理</text>
+<rect x="44" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.04</text>
+<text x="64" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">隊列</text>
+<text x="64" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  配置枠と並び順</text>
+<text x="64" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  移動中の隊列変化</text>
+<text x="64" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  狭い場所での再配置</text>
+<rect x="452" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.05</text>
+<text x="472" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">自動追従</text>
+<text x="472" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  追従対象と追従距離</text>
+<text x="472" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  遅れと分断への対処</text>
+<text x="472" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  追従の中断と再開</text>
+<rect x="860" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.06</text>
+<text x="880" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">役割分担</text>
+<text x="880" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  主な仕事と補助の仕事</text>
+<text x="880" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  役割の割り当て</text>
+<text x="880" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  役割の重複と不足</text>
+<rect x="44" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.07</text>
+<text x="64" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">部隊編成</text>
+<text x="64" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  部隊への所属</text>
+<text x="64" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  部隊ごとの指揮範囲</text>
+<text x="64" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  部隊の分割と合流</text>
+<rect x="452" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.08</text>
+<text x="472" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">仲間への指示</text>
+<text x="472" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  指示の種類</text>
+<text x="472" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  指示対象と適用範囲</text>
+<text x="472" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  指示の更新と解除</text>
+<rect x="860" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.09</text>
+<text x="880" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">仲間の自律行動</text>
+<text x="880" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  自律行動の許可範囲</text>
+<text x="880" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  プレイヤー指示への応答</text>
+<text x="880" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  自律行動の停止と再開</text>
+<rect x="44" y="874" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="904.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">06.10</text>
+<text x="64" y="935" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">戦闘不能者の管理</text>
+<text x="64" y="979" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  戦闘不能者の把握</text>
+<text x="64" y="1019" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  部隊行動中の扱い</text>
+<text x="64" y="1059" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  復帰後の再編入</text>
+<path d="M44,1114 L1236,1114" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="1143" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">仕様書の項目構成を図示。項目の存在だけで、すべての機能・方式が採用済みになるわけではありません。</text>
+</svg>

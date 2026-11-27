@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1181" viewBox="0 0 1280 1181" role="img" aria-labelledby="title desc">
+<title id="title">10  装備・アイテムの仕様構成</title>
+<desc id="desc">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">10  装備・アイテムの仕様構成</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">カードは第2階層、カード内の項目は第3階層。本文は各日本語Markdownを参照。</text>
+<rect x="44" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.01</text>
+<text x="64" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">武器</text>
+<text x="64" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  武器分類</text>
+<text x="64" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  武器一覧と個別データ</text>
+<text x="64" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  戦闘行動との対応</text>
+<rect x="452" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.02</text>
+<text x="472" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">防具</text>
+<text x="472" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  防具分類</text>
+<text x="472" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  防具一覧と個別データ</text>
+<text x="472" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  装備部位との対応</text>
+<rect x="860" y="190" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="220.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.03</text>
+<text x="880" y="251" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">装飾品</text>
+<text x="880" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  装飾品分類</text>
+<text x="880" y="335" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  装飾品一覧と個別データ</text>
+<text x="880" y="375" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  装着箇所との対応</text>
+<rect x="44" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.04</text>
+<text x="64" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">消耗品</text>
+<text x="64" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  使用対象と条件</text>
+<text x="64" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  消費と効果発生</text>
+<text x="64" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  使用失敗時の扱い</text>
+<rect x="452" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.05</text>
+<text x="472" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">貴重品</text>
+<text x="472" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  貴重品の分類</text>
+<text x="472" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  保有状態と用途</text>
+<text x="472" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  移動・売却・廃棄の可否</text>
+<rect x="860" y="418" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="448.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.06</text>
+<text x="880" y="479" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">ストーリーアイテム</text>
+<text x="880" y="523" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  物語上の役割</text>
+<text x="880" y="563" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  取得・使用条件</text>
+<text x="880" y="603" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  進行状態との対応</text>
+<rect x="44" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.07</text>
+<text x="64" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">所持品管理</text>
+<text x="64" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  共有・個人所持の区分</text>
+<text x="64" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  数量と所持容量</text>
+<text x="64" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  移動・譲渡・廃棄</text>
+<rect x="452" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.08</text>
+<text x="472" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">装備条件</text>
+<text x="472" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  装備可能な人物の条件</text>
+<text x="472" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  部位と組み合わせの制約</text>
+<text x="472" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  装備変更が可能な状態</text>
+<rect x="860" y="646" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="676.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.09</text>
+<text x="880" y="707" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">装備効果</text>
+<text x="880" y="751" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  能力値への補正</text>
+<text x="880" y="791" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  付加効果と発動条件</text>
+<text x="880" y="831" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  効果の重複と解除</text>
+<rect x="44" y="874" width="376" height="202" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="904.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">10.10</text>
+<text x="64" y="935" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">入手方法</text>
+<text x="64" y="979" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">01  取得元の分類</text>
+<text x="64" y="1019" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">02  取得時の成立条件</text>
+<text x="64" y="1059" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">03  取得失敗・重複の扱い</text>
+<path d="M44,1114 L1236,1114" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="1143" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">仕様書の項目構成を図示。項目の存在だけで、すべての機能・方式が採用済みになるわけではありません。</text>
+</svg>

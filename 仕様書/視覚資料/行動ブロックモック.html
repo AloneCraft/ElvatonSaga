@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ELVATON SAGA｜行動ブロック モック</title>
+<style>
+:root{color-scheme:dark;--bg:#0a0e16;--panel:#121b2a;--panel2:#172236;--text:#e9eef7;--muted:#aab8cb;--line:#2a3a50;--gold:#e7bd78;--teal:#5ad5cb;--blue:#8cbaf2;--red:#ff9d9d;--purple:#c0a4e8;--radius:13px}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 52% -20%,#233147 0,transparent 55%),var(--bg);color:var(--text);font:14px/1.55 "Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif}button,input,select{font:inherit}button,select{cursor:pointer}button{color:var(--text);border:1px solid var(--line);background:#1b293c;border-radius:7px;padding:7px 11px;font-weight:650;transition:background .15s,border-color .15s}button:hover:not(:disabled){background:#273a52;border-color:#61758e}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--teal);outline-offset:3px}button:disabled{cursor:not-allowed;opacity:.42}a{color:var(--teal);text-underline-offset:4px}h1,h2,h3,p{margin:0}h2{font-size:16px;letter-spacing:.03em}h3{font-size:13px}small{font-size:11px}select,input[type=number]{background:#0b1421;color:var(--text);border:1px solid #456074;border-radius:6px;padding:5px 7px}select{max-width:100%}.app{max-width:1640px;margin:auto;padding:21px 24px 24px}.masthead{display:flex;gap:24px;justify-content:space-between;align-items:center;margin-bottom:16px}.brand{font:700 20px/1.1 Georgia,"Times New Roman",serif;letter-spacing:.16em;color:var(--gold)}.brand small{display:block;color:var(--muted);font:11px/1.4 sans-serif;letter-spacing:.12em;margin-top:7px}.masthead a{font-size:12px;white-space:nowrap}.title-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.title-line h1{font-size:24px;line-height:1.4}.badge{display:inline-flex;align-items:center;gap:6px;font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid #4c617a;color:var(--muted);white-space:nowrap}.badge.gold{color:var(--gold);border-color:#69553c;background:#e7bd780b}.badge.teal{color:var(--teal);border-color:#38615f;background:#5ad5cb09}.lead{margin-top:6px;color:var(--muted);font-size:12px}.notice{display:flex;gap:10px;align-items:flex-start;color:#c0ccdc;font-size:11px;background:#131c2b;border:1px solid #2b3a50;padding:9px 12px;border-radius:8px;margin:13px 0 16px}.notice strong{color:var(--gold);white-space:nowrap}.workspace{display:grid;grid-template-columns:222px minmax(410px,1fr) 304px;gap:14px;align-items:start}.pane{background:linear-gradient(155deg,#162132,#111a28);border:1px solid var(--line);border-radius:var(--radius);min-width:0;box-shadow:0 12px 26px #0002}.pane-head{padding:14px 15px 12px;border-bottom:1px solid var(--line)}.eyebrow{font-size:10px;color:var(--teal);letter-spacing:.13em;margin-bottom:3px;font-weight:700}.pane-body{padding:13px}.muted{color:var(--muted)}.small{font-size:11px}.section-title{display:flex;align-items:center;justify-content:space-between;margin:17px 0 8px;gap:8px;font-size:11px;color:#b9c7d9;letter-spacing:.06em}.section-title:first-child{margin-top:0}.sample-select{width:100%;margin-top:7px;padding:9px}.sample-description{font-size:11px;color:var(--muted);margin-top:7px;min-height:34px}.palette-item{width:100%;display:flex;align-items:center;gap:9px;text-align:left;padding:10px 9px;margin:7px 0;background:#172638;border-color:#30465c}.palette-item strong{display:block;font-size:12px}.palette-item small{display:block;font-weight:400;color:var(--muted);font-size:10px}.shape{width:31px;height:28px;display:grid;place-items:center;flex:none;font-size:10px;font-weight:800}.shape.condition{clip-path:polygon(20% 0,80% 0,100% 50%,80% 100%,20% 100%,0 50%);background:#2f6767;color:#d4fffa}.shape.value{border-radius:16px;background:#394f75;color:#e3edff}.shape.action{background:#5b496d;color:#f1e4ff;border-radius:4px;clip-path:polygon(0 0,25% 0,25% 12%,55% 12%,55% 0,100% 0,100% 100%,55% 100%,55% 88%,25% 88%,25% 100%,0 100%)}.palette-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.palette-grid button{display:flex;gap:6px;align-items:center;text-align:left;font-size:11px;padding:9px 6px;background:#241f34;border-color:#493d60}.palette-grid .shape{width:25px;height:25px;font-size:10px}.target-box{background:#0b1723;border:1px solid #345855;border-radius:8px;padding:9px;font-size:11px;line-height:1.7;margin-top:15px}.target-box strong{color:var(--teal);display:block;word-break:break-word}.legend{display:grid;gap:8px;margin-top:15px;padding-top:13px;border-top:1px solid var(--line);color:var(--muted);font-size:10px}.legend-row{display:flex;gap:7px;align-items:center}.legend .shape{width:24px;height:22px;font-size:9px}.hint-box{font-size:10px;color:var(--muted);line-height:1.8;border-left:2px solid #5b6b80;padding:0 0 0 9px;margin-top:14px}.editor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.editor-head h2{font-size:16px}.version-row{display:flex;gap:7px;align-items:center;margin-top:6px;flex-wrap:wrap}.toolbar{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--line);background:#111b29}.toolbar button{font-size:11px;padding:7px 9px}.primary{color:#10221f;background:var(--teal);border-color:var(--teal)}.primary:hover:not(:disabled){background:#8ce8df;border-color:#8ce8df}.gold-button{color:#291c0a;background:var(--gold);border-color:var(--gold)}.gold-button:hover:not(:disabled){background:#f0cf9a;border-color:#f0cf9a}.toolbar .spacer{flex:1}.root-selection{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:11px 13px 8px;font-size:11px}.root-selection button{font-size:10px;padding:4px 8px}.program{padding:8px 12px 15px;min-height:450px;overflow:auto;background-image:radial-gradient(#37475d4a 1px,transparent 1px);background-size:16px 16px;scrollbar-color:#4c617a transparent}.program-list{display:grid;gap:10px;min-width:320px}.node{position:relative;min-width:0}.node.selected-container{box-shadow:0 0 0 2px var(--teal),0 0 18px #5ad5cb16}.if-node{border:1px solid #72583a;border-left:6px solid var(--gold);border-radius:10px;background:#5944274d;padding:8px 0 9px 8px}.if-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding-right:8px}.if-label{color:#f6d8a9;font-weight:900;font-size:12px;letter-spacing:.04em}.condition-chip{display:flex;align-items:center;gap:5px;padding:5px 8px;border:1px solid #4b8d89;border-radius:12px;background:#173b3e;flex-wrap:wrap;min-height:39px;box-shadow:inset 3px 0 #5ad5cb55}.condition-chip .metric{max-width:112px;font-size:11px;border:0;background:transparent;padding:3px 0;color:#d5fffb}.condition-chip .operator{font-size:12px;padding:3px 4px;border-color:#478481;background:#112b30;width:44px}.condition-chip .value-input{font-size:12px;text-align:center;padding:3px 4px;width:49px;border-radius:16px;background:#203958;border:1px solid #7a9ac1;color:#f4f8ff;font-weight:700}.unit{font-size:10px;color:#bce6e5}.mini-status{font-size:10px;font-weight:750;white-space:nowrap;border-radius:4px;padding:2px 5px;background:#111a2a;color:#9aacc2;min-width:33px;text-align:center}.mini-status.true{background:#153e35;color:#88edd6}.mini-status.false{background:#3b2b29;color:#f4c2a6}.mini-status.chosen{background:#5ad5cb;color:#122b26}.mini-status.blocked{background:#512d34;color:#ffb8b8}.node-controls{display:flex;gap:4px;margin-left:auto;align-items:center}.icon-button{font-size:11px;line-height:1;padding:5px 7px;background:#182333;border-color:#486078;min-width:25px;min-height:25px}.icon-button.remove{color:#eeb2b4}.choose-target{font-size:10px;padding:4px 7px;color:#b7e8e2;border-color:#456962;background:#19302f}.if-children{margin:8px -1px 0 9px;padding:10px 8px 10px 11px;background:#0d1522;border:1px solid #72583a;border-right:0;border-radius:8px 0 0 8px;display:grid;gap:10px;min-width:0}.if-tail{font-size:9px;color:#c8af88;padding:5px 9px 0;display:flex;justify-content:space-between;gap:8px}.action-node{background:#342b45;border:1px solid #78608d;border-left:5px solid var(--purple);border-radius:7px;padding:9px 9px 9px 11px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:inset 0 2px #ccb1e31a}.action-node:before{content:"";position:absolute;top:-1px;left:24px;width:22px;height:5px;border:1px solid #78608d;border-top:0;background:#0d1522;border-radius:0 0 4px 4px}.action-icon{font-size:15px;color:#e5c8ff}.action-meta{min-width:0}.action-title{font-size:12px;font-weight:750;color:#f2e6ff}.action-sub{font-size:9px;color:#bfabc9;margin-top:1px}.action-node.is-chosen{border-color:var(--teal);border-left-color:var(--teal);background:#173e3a;box-shadow:0 0 0 1px #5ad5cb50,0 4px 18px #0003}.action-node.is-chosen:before{border-color:var(--teal)}.action-node.is-chosen .action-title{color:#c5fff3}.action-node.is-chosen .action-sub{color:#98d8cc}.node.is-false>.if-head{opacity:.7}.node.is-error{border-color:var(--red);box-shadow:0 0 0 1px #ff9d9d55}.empty-branch{display:flex;justify-content:space-between;gap:8px;align-items:center;border:1px dashed #6a6371;border-radius:6px;padding:11px;color:#baa9bf;font-size:10px}.empty-branch button{font-size:10px}.editor-foot{border-top:1px solid var(--line);padding:10px 13px;background:#0e1724;border-radius:0 0 var(--radius) var(--radius);font-size:10px;color:var(--muted);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}.validation{margin:0 12px 12px;padding:9px 11px;background:#42282d;border:1px solid #875761;border-radius:7px;font-size:11px;color:#ffd0d0}.validation[hidden]{display:none}.validation ul{margin:5px 0 0;padding-left:18px}.state-card{background:#0d1725;border:1px solid #2d4158;border-radius:9px;padding:11px;margin-bottom:9px}.state-label{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11px;color:#c3cfde}.state-value{font-size:19px;line-height:1.1;color:#e9eef7;font-weight:750;font-variant-numeric:tabular-nums}.state-value small{font-size:10px;color:var(--muted);margin-left:3px}.state-card input[type=range]{width:100%;accent-color:var(--teal);margin:12px 0 0;height:15px;cursor:pointer}.range-labels{display:flex;justify-content:space-between;color:#768aa5;font-size:9px;margin-top:1px}.right-actions{display:flex;gap:6px;align-items:center;margin:12px 0}.right-actions button{font-size:11px;flex:1}.run-note{color:var(--muted);font-size:10px;line-height:1.7;min-height:34px}.result-card{background:linear-gradient(135deg,#173731,#102e2b);border:1px solid #3d8176;border-radius:9px;padding:13px;margin-top:12px}.result-label{font-size:10px;color:#a2d8cc;letter-spacing:.08em}.result-action{color:#baffed;font-size:23px;font-weight:750;margin:3px 0 4px;letter-spacing:.04em}.result-explain{font-size:11px;color:#c6e0d9;line-height:1.7}.result-effect{font-size:11px;margin-top:9px;border-top:1px solid #365c55;padding-top:8px;color:var(--gold)}.trace{margin:11px 0 0;display:grid;gap:6px;padding:0;list-style:none}.trace li{font-size:10px;color:#bac9d8;display:flex;gap:7px;align-items:start}.trace-index{display:inline-grid;place-items:center;background:#243549;border:1px solid #38516a;border-radius:50%;font-size:9px;min-width:17px;height:17px;color:#bed0e4}.trace code{color:#8cbeb4;font-size:9px;word-break:break-all}.trace .truth{color:var(--teal)}.trace .false-word{color:#e1b18c}.trace .selected-word{color:var(--gold)}.simulation-mini{margin-top:12px;padding-top:11px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:space-between;font-size:10px;color:var(--muted)}.simulation-mini strong{color:#e2e9f3}.bottom-note{display:flex;justify-content:space-between;gap:18px;margin-top:13px;padding:0 1px;font-size:10px;color:#8fa1b9}.bottom-note span:last-child{text-align:right}.toast{position:fixed;bottom:18px;left:50%;transform:translate(-50%,18px);background:#22364c;border:1px solid #5a7896;border-radius:10px;padding:10px 16px;color:#eef5ff;font-size:12px;box-shadow:0 7px 30px #0006;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:10;max-width:calc(100vw - 30px)}.toast.visible{opacity:1;transform:translate(-50%,0)}.sample-divider{display:flex;align-items:center;gap:7px;color:#b6c5d6;font-size:10px;padding:7px 1px 4px}.sample-divider:after{content:"";height:1px;background:#314156;flex:1}
+@media(min-width:1500px){.workspace{grid-template-columns:236px minmax(440px,1fr) 320px}.program{min-height:520px}}
+@media(max-width:1150px){.app{padding:16px}.workspace{grid-template-columns:195px minmax(360px,1fr) 270px;gap:10px}.node-controls{margin-left:0}.if-head{gap:5px}.condition-chip{padding:4px 5px}.if-children{padding-left:8px}.title-line h1{font-size:22px}.pane-body{padding:11px}.palette-item{padding:9px 6px}.if-head .choose-target{font-size:9px}.condition-chip .metric{max-width:101px}}
+@media(max-width:940px){.workspace{grid-template-columns:minmax(0,1fr)}.masthead{align-items:flex-start;gap:10px}.masthead a{font-size:10px}.app{padding:14px 10px}.title-line h1{font-size:21px}.notice{flex-direction:column;gap:2px}.left-pane .pane-body{display:grid;grid-template-columns:1fr 1fr;gap:12px}.left-pane .palette-section{grid-column:1}.left-pane .palette-actions{grid-column:2;grid-row:2}.left-pane .sample-section{grid-column:1 / -1}.left-pane .target-box{grid-column:1 / -1;margin-top:0}.left-pane .legend{grid-column:1 / -1;display:flex;flex-wrap:wrap;margin-top:0}.left-pane .hint-box{display:none}.palette-grid{grid-template-columns:1fr 1fr}.program{min-height:350px}.right-pane .state-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.right-pane .state-card{margin-bottom:0}.bottom-note{display:block}.bottom-note span{display:block}.bottom-note span:last-child{text-align:left;margin-top:5px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="masthead">
+    <div class="brand">ELVATON SAGA<small>エルヴァトンサーガ · 行動方針エディター</small></div>
+    <a href="仕様ガイド.html" id="guide-link">← 仕様ガイドに戻る</a>
+  </header>
+  <section aria-labelledby="page-title">
+    <div class="title-line"><h1 id="page-title">仲間の判断を、ブロックで組み立てる。</h1><span class="badge gold">操作できる画面案</span><span class="badge teal">AIアクション戦闘</span></div>
+    <p class="lead">条件をつなぎ、行動方針を作成。右側の状況を変えると、AIが何を選ぶか確認できます。</p>
+    <div class="notice"><strong>オフライン仕様モック</strong><span>Scratch風の編集・判定を試す画面です。Scratchランタイム・Blueprint・実際のMassEntityは動作していません。人数・距離・HP・効果量を含む数値と優先方式は、すべてデモ用です。</span></div>
+  </section>
+  <div class="workspace">
+    <aside class="pane left-pane" aria-labelledby="palette-title">
+      <div class="pane-head"><div class="eyebrow">01 / BLOCK PALETTE</div><h2 id="palette-title">ブロックの種類</h2></div>
+      <div class="pane-body">
+        <section class="sample-section"><label for="role-select" class="small muted">役割のサンプル</label><select id="role-select" class="sample-select"><option value="support">支援役｜回復を優先</option><option value="attack">攻撃役｜距離を見て接近</option><option value="guard">護衛役｜味方を守る</option></select><p class="sample-description" id="sample-description"></p></section>
+        <section class="palette-section"><div class="section-title"><span>条件を持つIF</span><span>＋で追加</span></div>
+          <button class="palette-item" id="add-if-ally" data-add-if="allyHp"><span class="shape condition">IF</span><span><strong>仲間のHP</strong><small>回復・救助の判断</small></span></button>
+          <button class="palette-item" id="add-if-distance" data-add-if="enemyDistance"><span class="shape condition">IF</span><span><strong>敵との距離</strong><small>攻撃・退避の判断</small></span></button>
+          <button class="palette-item" id="add-if-self" data-add-if="selfHp"><span class="shape condition">IF</span><span><strong>自分のHP</strong><small>危険と継続の判断</small></span></button>
+        </section>
+        <section class="palette-actions"><div class="section-title"><span>行動</span><span>組み合わせる</span></div><div class="palette-grid">
+          <button id="add-action-heal" data-add-action="heal"><span class="shape action">＋</span>回復</button><button id="add-action-attack" data-add-action="attack"><span class="shape action">＋</span>攻撃</button>
+          <button id="add-action-guard" data-add-action="guard"><span class="shape action">＋</span>護衛</button><button id="add-action-approach" data-add-action="approach"><span class="shape action">＋</span>接近</button>
+          <button id="add-action-retreat" data-add-action="retreat"><span class="shape action">＋</span>退避</button><button id="add-action-wait" data-add-action="wait"><span class="shape action">＋</span>待機</button>
+        </div></section>
+        <div class="target-box">現在の追加先<strong id="target-label">ルール全体</strong><span>IFの「中へ追加」で入れ子にできます。</span></div>
+        <div class="legend"><div class="legend-row"><span class="shape condition">条件</span>比較して真・偽を返す</div><div class="legend-row"><span class="shape value">値</span>丸い入力欄で比較値を編集</div><div class="legend-row"><span class="shape action">行動</span>選ばれたときに実行する</div></div>
+        <div class="hint-box">固定の2段上限はありません。使える命令や深さの制約は、今後の仕様決定に従います。ここではループ・変数・関数を追加していません。</div>
+      </div>
+    </aside>
+    <section class="pane editor-pane" aria-labelledby="editor-title">
+      <div class="pane-head editor-head"><div><div class="eyebrow">02 / BEHAVIOR PROGRAM</div><h2 id="editor-title">組み立て領域</h2><div class="version-row"><span class="badge teal" id="apply-status">適用済み</span><span class="small muted" id="version-label"></span></div></div><button id="reset-program" class="icon-button" title="現在の役割のサンプルに戻す">サンプルに戻す</button></div>
+      <div class="toolbar"><button id="apply-program" class="primary">検証して適用</button><button id="evaluate-program">編集中を判定</button><span class="spacer"></span><button id="undo-program" disabled>↶ ひとつ戻す</button></div>
+      <div class="root-selection"><span>上から順に確認 → 最初に成立する行動を1つ選択 <span class="muted">（デモ）</span></span><button id="select-root">全体へ追加</button></div>
+      <div class="program" id="program" aria-label="編集する行動ブロック"></div>
+      <div class="validation" id="validation" role="alert" hidden></div>
+      <div class="editor-foot"><span id="program-stats"></span><span>条件・値・行動の種類とブロックIDを保持</span></div>
+    </section>
+    <aside class="pane right-pane" aria-labelledby="state-title">
+      <div class="pane-head"><div class="eyebrow">03 / SIMULATION</div><h2 id="state-title">状況と実行確認</h2><p class="small muted" style="margin-top:4px">スライダーで条件の真偽が変わります。</p></div>
+      <div class="pane-body">
+        <div class="state-grid">
+          <div class="state-card"><label for="state-allyHp" class="state-label">仲間のHP <span class="state-value"><output id="value-allyHp">42</output><small>%</small></span></label><input id="state-allyHp" data-state="allyHp" type="range" min="0" max="100" step="1" value="42"><div class="range-labels"><span>危険</span><span>全快</span></div></div>
+          <div class="state-card"><label for="state-enemyDistance" class="state-label">敵との距離 <span class="state-value"><output id="value-enemyDistance">7</output><small>m</small></span></label><input id="state-enemyDistance" data-state="enemyDistance" type="range" min="0" max="30" step="1" value="7"><div class="range-labels"><span>近い</span><span>遠い</span></div></div>
+          <div class="state-card"><label for="state-allyDistance" class="state-label">仲間との距離 <span class="state-value"><output id="value-allyDistance">4</output><small>m</small></span></label><input id="state-allyDistance" data-state="allyDistance" type="range" min="0" max="20" step="1" value="4"><div class="range-labels"><span>近い</span><span>遠い</span></div></div>
+          <div class="state-card"><label for="state-selfHp" class="state-label">自分のHP <span class="state-value"><output id="value-selfHp">78</output><small>%</small></span></label><input id="state-selfHp" data-state="selfHp" type="range" min="0" max="100" step="1" value="78"><div class="range-labels"><span>危険</span><span>全快</span></div></div>
+        </div>
+        <div class="right-actions"><button id="step-program" class="gold-button">▶ 1ステップ実行</button><button id="reset-state">状況を戻す</button></div>
+        <p class="run-note" id="run-note"></p>
+        <div class="result-card" aria-live="polite"><div class="result-label" id="result-mode">評価プレビュー</div><div class="result-action" id="result-action">回復</div><p class="result-explain" id="result-explain"></p><div class="result-effect" id="result-effect" hidden></div></div>
+        <div class="section-title" style="margin-bottom:6px"><span>判断の経路</span><span id="trace-version"></span></div><ol class="trace" id="trace"></ol>
+        <div class="simulation-mini"><span>実行回数 <strong id="step-count">0</strong></span><span>敵HP <strong id="enemy-hp">100</strong>%</span><span>護衛 <strong id="guard-state">未実行</strong></span></div>
+      </div>
+    </aside>
+  </div>
+  <footer class="bottom-note"><span>数値はすべてデモ値です。人数の保証値、技の射程、回復量、命令の正式な採用を示すものではありません。</span><span>仕様参照：08.08 条件分岐 · 08.09 カスタマイズ · 14.07 行動AI編集画面</span></footer>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+  'use strict';
+  const metrics = {
+    allyHp: {label:'仲間のHP',unit:'%',default:55,op:'<'},
+    enemyDistance: {label:'敵との距離',unit:'m',default:5,op:'<'},
+    allyDistance: {label:'仲間との距離',unit:'m',default:8,op:'<='},
+    selfHp: {label:'自分のHP',unit:'%',default:35,op:'<'}
+  };
+  const operators = ['<','<=','>','>=','=='];
+  const operatorLabels = {'<':'<','<=':'≤','>':'>','>=':'≥','==':'='};
+  const actions = {
+    heal:{label:'回復する',short:'回復',icon:'＋',description:'仲間のHPを回復する'},
+    attack:{label:'攻撃する',short:'攻撃',icon:'↗',description:'近くの敵へ攻撃する'},
+    guard:{label:'仲間を護衛する',short:'護衛',icon:'◇',description:'仲間を守る状態になる'},
+    approach:{label:'敵へ接近する',short:'接近',icon:'→',description:'攻撃できる距離へ近づく'},
+    retreat:{label:'距離を取る',short:'退避',icon:'←',description:'敵から離れる'},
+    wait:{label:'待機する',short:'待機',icon:'·',description:'次の判断を待つ'}
+  };
+  const descriptions = {
+    support:'傷ついた仲間が近ければ回復。近い敵には護衛で対応します。',
+    attack:'敵が近ければ攻撃。味方が危険なら護衛し、それ以外は接近します。',
+    guard:'仲間の近くで迫る敵に備えます。自身が危険なときは距離を取ります。'
+  };
+  const $ = id => document.getElementById(id);
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const makeIf = (id,metric,op,value,children=[]) => ({id,type:'if',condition:{metric,op,value},children});
+  const makeAction = (id,action) => ({id,type:'action',action});
+  const defaultState = () => ({allyHp:42,selfHp:78,enemyDistance:7,allyDistance:4,enemyHp:100,guarding:false});
+  function sample(role){
+    if(role==='attack') return [makeIf('attack-range','enemyDistance','<=',3,[makeAction('attack-strike','attack')]),makeIf('attack-ally','allyHp','<',35,[makeAction('attack-protect','guard')]),makeAction('attack-approach','approach')];
+    if(role==='guard') return [makeIf('guard-self','selfHp','<',35,[makeAction('guard-retreat','retreat')]),makeIf('guard-threat','enemyDistance','<',6,[makeIf('guard-near','allyDistance','<=',10,[makeAction('guard-protect','guard')])]),makeAction('guard-wait','wait')];
+    return [makeIf('support-hp','allyHp','<',55,[makeIf('support-near','allyDistance','<=',8,[makeAction('support-heal','heal')])]),makeIf('support-threat','enemyDistance','<',5,[makeAction('support-protect','guard')]),makeAction('support-wait','wait')];
+  }
+  let role='support';
+  let program=sample(role);
+  let appliedProgram=clone(program);
+  let simulation=defaultState();
+  let selectedContainer=null;
+  let draftRevision=1;
+  let appliedVersion=1;
+  let sequence=0;
+  let steps=0;
+  let history=[];
+  let validationErrors=[];
+  let lastEffect='';
+  let lastEvaluation=null;
+  let toastTimer;
+  const isDirty = () => JSON.stringify(program)!==JSON.stringify(appliedProgram);
+  function toast(message){$('toast').textContent=message;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),2600);}
+  function locate(id,nodes=program,parentId=null){
+    for(let index=0;index<nodes.length;index++){
+      const node=nodes[index];
+      if(node.id===id)return {node,nodes,index,parentId};
+      if(node.type==='if'){const found=locate(id,node.children,node.id);if(found)return found;}
+    }
+    return null;
+  }
+  function validate(nodes){
+    const errors=[];
+    const seen=new Set();
+    const active=new Set();
+    function walk(items){
+      if(!Array.isArray(items)){errors.push({id:null,message:'接続先の構造が不正です。'});return;}
+      for(const node of items){
+        if(!node||typeof node!=='object'){errors.push({id:null,message:'ブロックの定義が不正です。'});continue;}
+        if(active.has(node)){errors.push({id:node.id,message:'親子関係が循環しています。'});continue;}
+        if(!node.id||seen.has(node.id)){errors.push({id:node.id,message:'ブロックIDがないか重複しています。'});continue;}
+        seen.add(node.id);active.add(node);
+        if(node.type==='if'){
+          const condition=node.condition||{};
+          if(!metrics[condition.metric]||!operators.includes(condition.op)||!Number.isFinite(condition.value))errors.push({id:node.id,message:'条件の種類・比較方法・数値を確認してください。'});
+          if(!Array.isArray(node.children)||node.children.length===0)errors.push({id:node.id,message:'IFの中へ行動または別のIFを追加してください。'});
+          if(Array.isArray(node.children))walk(node.children);
+        }else if(node.type==='action'){
+          if(!actions[node.action])errors.push({id:node.id,message:'利用できない行動です。'});
+        }else errors.push({id:node.id,message:'条件・値・行動の接続型が不正です。'});
+        active.delete(node);
+      }
+    }
+    if(nodes.length===0)errors.push({id:null,message:'行動方針が空です。IFまたは行動を追加してください。'});
+    walk(nodes);
+    return errors;
+  }
+  function compare(a,op,b){if(op==='<')return a<b;if(op==='<=')return a<=b;if(op==='>')return a>b;if(op==='>=')return a>=b;return a===b;}
+  function canAct(action,state){
+    if(action==='heal'&&state.allyHp>=100)return {ok:false,reason:'仲間は全快しています'};
+    if(action==='heal'&&state.allyDistance>8)return {ok:false,reason:'回復のデモ射程外です'};
+    if(action==='attack'&&state.enemyHp<=0)return {ok:false,reason:'敵のHPが残っていません'};
+    if(action==='attack'&&state.enemyDistance>3)return {ok:false,reason:'攻撃のデモ射程外です'};
+    if(action==='guard'&&state.allyDistance>10)return {ok:false,reason:'護衛対象が離れています'};
+    if(action==='approach'&&state.enemyDistance<=2)return {ok:false,reason:'すでに十分近い位置です'};
+    if(action==='retreat'&&state.enemyDistance>=30)return {ok:false,reason:'デモ範囲の端にいます'};
+    return {ok:true,reason:''};
+  }
+  function evaluate(nodes,state,source='draft'){
+    const errors=validate(nodes);
+    const result={source,revision:source==='applied'?appliedVersion:draftRevision,trace:[],statuses:{},chosen:null,errors};
+    if(errors.length)return result;
+    function skip(items,reason){for(const node of items){result.statuses[node.id]={kind:'skipped',reason};if(node.type==='if')skip(node.children,reason);}}
+    function walk(items){
+      for(let index=0;index<items.length;index++){
+        const node=items[index];
+        if(result.chosen){skip(items.slice(index),'先に選ばれた行動があります');break;}
+        if(node.type==='if'){
+          const c=node.condition;const value=state[c.metric];const truth=compare(value,c.op,c.value);const meta=metrics[c.metric];
+          result.statuses[node.id]={kind:truth?'true':'false',value,reason:truth?'条件が成立':'条件が不成立'};
+          result.trace.push({id:node.id,type:'condition',truth,text:`${meta.label} ${value}${meta.unit} ${operatorLabels[c.op]} ${c.value}${meta.unit}`});
+          if(truth)walk(node.children);else skip(node.children,'親の条件が不成立です');
+        }else{
+          const allowed=canAct(node.action,state);
+          if(allowed.ok){result.chosen={id:node.id,action:node.action,label:actions[node.action].short};result.statuses[node.id]={kind:'chosen',reason:'今回の行動として選択'};result.trace.push({id:node.id,type:'action',chosen:true,text:actions[node.action].label});}
+          else{result.statuses[node.id]={kind:'blocked',reason:allowed.reason};result.trace.push({id:node.id,type:'action',chosen:false,text:`${actions[node.action].label}：${allowed.reason}`});}
+        }
+      }
+    }
+    walk(nodes);
+    return result;
+  }
+  function statusChip(id){
+    const status=lastEvaluation?.statuses[id];
+    if(!status)return '<span class="mini-status">未判定</span>';
+    const labels={true:'真',false:'偽',chosen:'選択',blocked:'不可',skipped:'未評価'};
+    return `<span class="mini-status ${status.kind}" title="${escapeHtml(status.reason)}" data-status="${status.kind}">${labels[status.kind]}</span>`;
+  }
+  function nodeControls(node,index,total){return `<div class="node-controls"><button class="icon-button" data-node-action="up" data-node-id="${node.id}" aria-label="${escapeHtml(node.id)}を上へ移動" title="上へ移動"${index===0?' disabled':''}>↑</button><button class="icon-button" data-node-action="down" data-node-id="${node.id}" aria-label="${escapeHtml(node.id)}を下へ移動" title="下へ移動"${index===total-1?' disabled':''}>↓</button><button class="icon-button remove" data-node-action="delete" data-node-id="${node.id}" aria-label="${escapeHtml(node.id)}を削除" title="このブロックと内部のブロックを削除">×</button></div>`;}
+  function renderNodes(nodes,depth=0){
+    return nodes.map((node,index)=>{
+      const error=validationErrors.some(v=>v.id===node.id);
+      const status=lastEvaluation?.statuses[node.id]?.kind;
+      if(node.type==='action'){
+        const action=actions[node.action];
+        return `<div class="node action-node${status==='chosen'?' is-chosen':''}${error?' is-error':''}" data-node-id="${node.id}" data-node-type="action" data-depth="${depth}" data-action-kind="${node.action}"><span class="action-icon" aria-hidden="true">${action.icon}</span><div class="action-meta"><div class="action-title">${action.label}</div><div class="action-sub">行動 · ${node.id}</div></div>${statusChip(node.id)}${nodeControls(node,index,nodes.length)}</div>`;
+      }
+      const c=node.condition;const meta=metrics[c.metric];
+      const options=Object.entries(metrics).map(([key,value])=>`<option value="${key}"${key===c.metric?' selected':''}>${value.label}</option>`).join('');
+      const ops=operators.map(op=>`<option value="${escapeHtml(op)}"${op===c.op?' selected':''}>${escapeHtml(operatorLabels[op])}</option>`).join('');
+      const children=node.children.length?renderNodes(node.children,depth+1):`<div class="empty-branch"><span>ここに行動やIFをつなぎます</span><button data-select-container="${node.id}">この中を追加先にする</button></div>`;
+      return `<section class="node if-node${selectedContainer===node.id?' selected-container':''}${status==='false'?' is-false':''}${error?' is-error':''}" data-node-id="${node.id}" data-node-type="if" data-depth="${depth}" aria-label="${escapeHtml(meta.label)}の条件ブロック"><div class="if-head"><span class="if-label">IF</span><div class="condition-chip" aria-label="条件と比較値"><select class="metric" data-condition-field="metric" data-node-id="${node.id}" aria-label="比較する情報">${options}</select><select class="operator" data-condition-field="op" data-node-id="${node.id}" aria-label="比較方法">${ops}</select><input class="value-input" id="threshold-${node.id}" data-condition-field="value" data-node-id="${node.id}" type="number" step="1" value="${c.value??''}" aria-label="${escapeHtml(meta.label)}の比較値"><span class="unit">${meta.unit}</span></div>${statusChip(node.id)}<button class="choose-target" data-select-container="${node.id}" aria-pressed="${selectedContainer===node.id}">中へ追加</button>${nodeControls(node,index,nodes.length)}</div><div class="if-children">${children}</div><div class="if-tail"><span>条件が真のとき、この中を確認</span><span>${node.id}</span></div></section>`;
+    }).join('');
+  }
+  function programStats(nodes,depth=0){let count=0,maxDepth=depth;for(const node of nodes){count++;if(node.type==='if'){const stats=programStats(node.children,depth+1);count+=stats.count;maxDepth=Math.max(maxDepth,stats.maxDepth);}}return {count,maxDepth};}
+  function renderProgram(){
+    $('program').innerHTML=`<div class="program-list">${program.length?renderNodes(program):'<div class="empty-branch">左のパレットからIFか行動を追加してください。</div>'}</div>`;
+    const stats=programStats(program);$('program-stats').textContent=`${stats.count} ブロック / IFの深さ ${stats.maxDepth}（デモに固定上限なし）`;
+    $('validation').hidden=!validationErrors.length;
+    if(validationErrors.length)$('validation').innerHTML=`<strong>この設定はまだ適用できません</strong><ul>${validationErrors.map(error=>`<li>${escapeHtml(error.message)}${error.id?'〈'+escapeHtml(error.id)+'〉':''}</li>`).join('')}</ul>`;
+  }
+  function renderStatus(){
+    const dirty=isDirty();$('apply-status').textContent=dirty?'未適用の編集あり':'適用済み';$('apply-status').className=`badge ${dirty?'gold':'teal'}`;
+    $('version-label').textContent=`編集中 r${draftRevision} · 実行設定 v${appliedVersion}`;
+    $('undo-program').disabled=history.length===0;
+    $('step-program').disabled=dirty||validate(appliedProgram).length>0;
+    $('run-note').textContent=dirty?'編集内容はまだ実行されません。「検証して適用」の後に1ステップ実行できます。':'1ステップ実行は適用済み設定を使い、HPや距離をデモの範囲で1回更新します。';
+    const selected=selectedContainer&&locate(selectedContainer);
+    $('target-label').textContent=selected?`${metrics[selected.node.condition.metric].label} のIF内 (${selectedContainer})`:'ルール全体（優先順の一覧）';
+    $('sample-description').textContent=descriptions[role];$('role-select').value=role;
+  }
+  function renderState(){
+    for(const key of Object.keys(metrics)){$('state-'+key).value=simulation[key];$('value-'+key).textContent=simulation[key];}
+    $('step-count').textContent=steps;$('enemy-hp').textContent=simulation.enemyHp;$('guard-state').textContent=simulation.guarding?'実行済み':'未実行';
+  }
+  function renderResult(){
+    const result=lastEvaluation;
+    $('result-mode').textContent=result?.source==='applied'?'適用済み設定を1ステップ実行':'編集中の評価プレビュー';
+    $('result-action').textContent=result?.errors.length?'設定を確認':result?.chosen?result.chosen.label:'行動なし';
+    $('result-explain').textContent=result?.errors.length?'未接続や条件入力を直してから、再度判定してください。':result?.chosen?(result.source==='applied'?'実行前の状況で選ばれた行動を1回反映しました。次の判定は更新後の状況を使います。':'上から条件を確認し、この行動が最初に成立しました。まだHPや距離は変わっていません。'):'条件に合う行動、または実行可能な行動がありません。待機の追加や条件を確認できます。';
+    $('result-effect').hidden=!lastEffect;$('result-effect').textContent=lastEffect;
+    $('trace-version').textContent=result?(result.source==='applied'?`実行 v${result.revision}`:`編集 r${result.revision}`):'';
+    $('trace').innerHTML=result?.trace.length?result.trace.map((entry,index)=>`<li data-trace-node="${entry.id}"><span class="trace-index">${index+1}</span><span>${escapeHtml(entry.text)} <strong class="${entry.type==='condition'?(entry.truth?'truth':'false-word'):entry.chosen?'selected-word':'false-word'}">${entry.type==='condition'?(entry.truth?'真':'偽'):entry.chosen?'選択':'不可'}</strong><br><code>${entry.id}</code></span></li>`).join(''):'<li>有効なブロックを組み立てると判断の経路が表示されます。</li>';
+  }
+  function renderAll(){renderProgram();renderStatus();renderState();renderResult();}
+  function remember(){history.push({program:clone(program),selectedContainer});if(history.length>60)history.shift();}
+  function changed(){draftRevision++;validationErrors=validate(program);lastEffect='';lastEvaluation=evaluate(program,simulation);renderAll();}
+  function addNode(node){
+    remember();
+    const parent=selectedContainer&&locate(selectedContainer);
+    const target=parent&&parent.node.type==='if'?parent.node.children:program;
+    const final=target[target.length-1];
+    if(target===program&&final?.type==='action'&&['wait','approach'].includes(final.action))target.splice(target.length-1,0,node);else target.push(node);
+    changed();toast(node.type==='if'?'IFを追加しました。中へ行動をつないでください。':'行動を追加しました。適用前に判定できます。');
+  }
+  function applyProgram(){
+    validationErrors=validate(program);
+    if(validationErrors.length){lastEvaluation=evaluate(program,simulation);lastEffect='';renderAll();toast('未完成のブロックがあります。強調された箇所を確認してください。');return false;}
+    appliedProgram=clone(program);appliedVersion++;lastEvaluation=evaluate(program,simulation);lastEffect='';renderAll();toast(`実行設定 v${appliedVersion} に適用しました。`);return true;
+  }
+  function preview(){validationErrors=validate(program);lastEffect='';lastEvaluation=evaluate(program,simulation);renderProgram();renderResult();renderStatus();return clone(lastEvaluation);}
+  function runStep(){
+    if(isDirty()){toast('編集内容を適用してから実行してください。');return false;}
+    const result=evaluate(appliedProgram,simulation,'applied');
+    if(result.errors.length){validationErrors=result.errors;lastEvaluation=result;renderAll();return false;}
+    lastEvaluation=result;steps++;
+    if(!result.chosen)lastEffect='今回の更新：行動が成立せず、状況は変化しませんでした。';
+    else{
+      const action=result.chosen.action;
+      if(action==='heal'){const previous=simulation.allyHp;simulation.allyHp=Math.min(100,previous+20);lastEffect=`仲間のHP：${previous}% → ${simulation.allyHp}%（回復量はデモ）`;}
+      else if(action==='attack'){const previous=simulation.enemyHp;simulation.enemyHp=Math.max(0,previous-18);lastEffect=`敵のHP：${previous}% → ${simulation.enemyHp}%（ダメージはデモ）`;}
+      else if(action==='guard'){simulation.guarding=true;lastEffect='仲間を守る行動を実行しました（護衛状態のデモ）。';}
+      else if(action==='approach'){const previous=simulation.enemyDistance;simulation.enemyDistance=Math.max(2,previous-2);lastEffect=`敵との距離：${previous}m → ${simulation.enemyDistance}m（移動量はデモ）`;}
+      else if(action==='retreat'){const previous=simulation.enemyDistance;simulation.enemyDistance=Math.min(30,previous+3);lastEffect=`敵との距離：${previous}m → ${simulation.enemyDistance}m（移動量はデモ）`;}
+      else lastEffect='待機しました。HPと距離は変化していません。';
+    }
+    renderAll();return clone(result);
+  }
+  function resetSituation(){simulation=defaultState();steps=0;lastEffect='';lastEvaluation=evaluate(program,simulation);renderAll();}
+  function loadSample(value){role=descriptions[value]?value:'support';program=sample(role);appliedProgram=clone(program);selectedContainer=null;draftRevision++;appliedVersion++;history=[];validationErrors=[];resetSituation();toast('役割のサンプルと状況を読み込みました。');}
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('button');if(!button||button.disabled)return;
+    if(button.dataset.addIf){const metric=button.dataset.addIf;const meta=metrics[metric];addNode(makeIf(`block-${++sequence}`,metric,meta.op,meta.default));return;}
+    if(button.dataset.addAction){addNode(makeAction(`block-${++sequence}`,button.dataset.addAction));return;}
+    if(button.dataset.selectContainer){selectedContainer=button.dataset.selectContainer;renderProgram();renderStatus();toast('追加先をIFの中に変更しました。');return;}
+    if(button.dataset.nodeAction){
+      const found=locate(button.dataset.nodeId);if(!found)return;
+      remember();
+      if(button.dataset.nodeAction==='delete'){found.nodes.splice(found.index,1);if(selectedContainer&&!locate(selectedContainer))selectedContainer=null;}
+      else{const offset=button.dataset.nodeAction==='up'?-1:1;const destination=found.index+offset;if(destination<0||destination>=found.nodes.length){history.pop();return;}[found.nodes[found.index],found.nodes[destination]]=[found.nodes[destination],found.nodes[found.index]];}
+      changed();return;
+    }
+    switch(button.id){
+      case 'select-root':selectedContainer=null;renderProgram();renderStatus();toast('追加先をルール全体に変更しました。');break;
+      case 'apply-program':applyProgram();break;
+      case 'evaluate-program':preview();break;
+      case 'step-program':runStep();break;
+      case 'reset-state':resetSituation();toast('デモの状況を初期値に戻しました。');break;
+      case 'reset-program':loadSample(role);break;
+      case 'undo-program':{const previous=history.pop();if(!previous)break;program=previous.program;selectedContainer=previous.selectedContainer;changed();toast('編集をひとつ戻しました。');break;}
+    }
+  });
+  document.addEventListener('change',event=>{
+    const target=event.target;
+    if(target.id==='role-select'){loadSample(target.value);return;}
+    if(target.dataset.conditionField){const found=locate(target.dataset.nodeId);if(!found||found.node.type!=='if')return;remember();const field=target.dataset.conditionField;if(field==='value')found.node.condition.value=target.value.trim()===''?null:Number(target.value);else if(field==='metric'){found.node.condition.metric=target.value;found.node.condition.value=metrics[target.value].default;found.node.condition.op=metrics[target.value].op;}else found.node.condition.op=target.value;changed();}
+  });
+  document.addEventListener('input',event=>{
+    const key=event.target.dataset.state;if(!key)return;
+    simulation[key]=Number(event.target.value);simulation.guarding=false;lastEffect='';lastEvaluation=evaluate(program,simulation);renderState();renderProgram();renderResult();
+  });
+  lastEvaluation=evaluate(program,simulation);
+  renderAll();
+  window.__elvatonDemo={
+    getState:()=>clone({role,program,appliedProgram,simulation,selectedContainer,draftRevision,appliedVersion,dirty:isDirty(),steps,validationErrors,lastEvaluation}),
+    evaluate:preview,
+    step:runStep,
+    resetState:resetSituation,
+    loadSample,
+    version:'1.0.0'
+  };
+})();
+</script>
+</body>
+</html>

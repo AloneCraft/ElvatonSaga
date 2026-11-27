@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1100" viewBox="0 0 1280 1100" role="img" aria-labelledby="title desc">
+<title id="title">仕様全体を見渡す</title>
+<desc id="desc">22分野を4つの読み方で整理。正式な所有構造は、1つのルートから第1〜第3階層へつながります。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">仕様全体を見渡す</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">22分野を4つの読み方で整理。正式な所有構造は、1つのルートから第1〜第3階層へつながります。</text>
+<rect x="44" y="185" width="376" height="143" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="223" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">多数の仲間</text>
+<text x="64" y="267" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">固定人数ではなく、体験と評価条件を定</text>
+<text x="64" y="295" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">める</text>
+<rect x="452" y="185" width="376" height="143" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="472" y="223" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">AIアクション</text>
+<text x="472" y="267" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">人物が状況を読み、行動を判断する</text>
+<rect x="860" y="185" width="376" height="143" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="880" y="223" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">ビジュアルブロック</text>
+<text x="880" y="267" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">行動方針をブロックで組み立てる</text>
+<rect x="44" y="369" width="580" height="280" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="68" y="411.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="24" font-weight="700">作品・舞台・人物</text>
+<text x="68" y="463.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">01 基本理念</text>
+<text x="348" y="463.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">02 世界設定</text>
+<text x="68" y="512.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">03 ストーリー</text>
+<text x="348" y="512.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">04 ワールド</text>
+<text x="68" y="561.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">05 キャラクター</text>
+<rect x="656" y="369" width="580" height="280" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="680" y="411.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="24" font-weight="700">ゲームの仕組み</text>
+<text x="680" y="463.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">06 パーティー</text>
+<text x="960" y="463.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">07 戦闘</text>
+<text x="680" y="512.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">08 行動AI</text>
+<text x="960" y="512.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">09 成長</text>
+<text x="680" y="561.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">10 装備・アイテム</text>
+<text x="960" y="561.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">11 探索</text>
+<text x="680" y="610.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">12 経済</text>
+<text x="960" y="610.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">13 クエスト</text>
+<rect x="44" y="679" width="580" height="280" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="68" y="721.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="24" font-weight="700">プレイヤーへ伝える</text>
+<text x="68" y="773.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">14 UI・UX</text>
+<text x="348" y="773.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">15 操作</text>
+<text x="68" y="822.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">16 映像表現</text>
+<text x="348" y="822.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">17 音響</text>
+<rect x="656" y="679" width="580" height="280" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="680" y="721.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="24" font-weight="700">制作・実装・評価・配布</text>
+<text x="680" y="773.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">18 データ管理</text>
+<text x="960" y="773.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">19 技術基盤</text>
+<text x="680" y="822.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">20 非機能要件</text>
+<text x="960" y="822.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">21 配布</text>
+<text x="680" y="871.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">22 レベルエディター</text>
+<text x="44" y="1020.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">22では、生成したマップの町・建物を動かしても、周囲が自動で整合する制作環境を扱います。</text>
+<path d="M44,1033 L1236,1033" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="1062" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">4つのまとまりは閲覧用の整理です。仕様ID・正式な階層・承認状態は本文と仕様索引を正本にします。</text>
+</svg>

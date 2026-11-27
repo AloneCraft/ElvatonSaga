@@ -1,0 +1,345 @@
+{
+  "project_title": "ELVATON SAGA（エルヴァトンサーガ）",
+  "revision": "1.2",
+  "checked_at": "2026-11-27",
+  "scope": "配布する仕様文書の構造・参照・文字コード・本文有無の検査。ゲーム実装の検証ではない。",
+  "result": "合格",
+  "markdown_files": 869,
+  "unique_spec_ids": 869,
+  "internal_links_checked": 11625,
+  "image_links_checked": 83,
+  "external_source_links": 1,
+  "visual_file_counts": {
+    "html": 4,
+    "png": 34,
+    "svg": 34
+  },
+  "all_spec_ids_preserved_from_v1_1": true,
+  "existing_spec_count": 804,
+  "added_spec_count": 65,
+  "counts_by_depth": {
+    "0": 1,
+    "1": 22,
+    "2": 211,
+    "3": 635
+  },
+  "all_files_have_body": true,
+  "all_leaf_nodes_have_specific_proposals": true,
+  "unique_leaf_body_count": 635,
+  "single_tree_reachable_nodes": 869,
+  "all_leaf_nodes_have_acceptance_proposals": true,
+  "all_leaf_nodes_have_open_questions": true,
+  "all_parent_links_valid": true,
+  "all_relative_links_valid": true,
+  "all_sources_valid": true,
+  "all_files_utf8": true,
+  "all_markdown_names_japanese": true,
+  "formal_title_applied": true,
+  "game_implementation_checked": false,
+  "game_tests_executed": false,
+  "markdown_total_characters": 2083658,
+  "leaf_specific_content_characters": {
+    "minimum": 200,
+    "median": 230,
+    "maximum": 408,
+    "total": 154505
+  },
+  "html_verification": {
+    "method": "HTMLのJavaScriptをNode.jsで実行し、DOMスタブを使って主要な処理を検査。実ブラウザーによる検証とは区別する。",
+    "browser_display_verified": false,
+    "browser_interaction_verified": false,
+    "reason": "前版作成時にブラウザー実体の利用とローカルファイル表示が制限されており、本版でもブラウザーを使った表示・操作確認は行っていない。",
+    "guide": {
+      "method": "Node.js VMで実HTMLのJavaScriptを実行。HTMLから抽出した構造を最小DOMスタブで再現し、入力・変更・クリック相当のイベントを送信。",
+      "fixture": {
+        "nodes": 869,
+        "domains": 22,
+        "source": "生成済み仕様索引と本文JSONから作成した検査用データ"
+      },
+      "checks": [
+        {
+          "name": "データ未挿入時の初期化",
+          "result": "合格"
+        },
+        {
+          "name": "869仕様・22分野の初期化",
+          "result": "合格"
+        },
+        {
+          "name": "分野選択と階層ノードの構築",
+          "result": "合格"
+        },
+        {
+          "name": "葉ノードの選択・本文・決定・相対Markdownリンク",
+          "result": "合格"
+        },
+        {
+          "name": "同じ親の前後の項目へ移動",
+          "result": "合格"
+        },
+        {
+          "name": "全角番号の正規化検索",
+          "result": "合格"
+        },
+        {
+          "name": "本文に含まれる語の検索",
+          "result": "合格"
+        },
+        {
+          "name": "複数語のAND検索",
+          "result": "合格"
+        },
+        {
+          "name": "分野内の検索絞り込み",
+          "result": "合格"
+        },
+        {
+          "name": "一致なしと検索解除",
+          "result": "合格"
+        },
+        {
+          "name": "ハッシュ指定からの遷移・無効IDの復帰",
+          "result": "合格"
+        },
+        {
+          "name": "ホームの仕様入口の委譲イベント",
+          "result": "合格"
+        },
+        {
+          "name": "検索ショートカットのイベント処理",
+          "result": "合格"
+        },
+        {
+          "name": "図の表示・閉じる要求とload/errorハンドラー",
+          "result": "合格"
+        },
+        {
+          "name": "追加したレベルエディターと中心要件の閲覧",
+          "result": "合格"
+        },
+        {
+          "name": "元HTMLを変更していないこと",
+          "result": "合格"
+        }
+      ],
+      "passed": 16,
+      "browser_used": false,
+      "html_modified": false,
+      "unverified": [
+        "ブラウザーの実描画、CSS、色・文字サイズ、レスポンシブ配置、横幅のはみ出し",
+        "実際のマウス・タッチ操作、detailsのネイティブ開閉、focusやキーボード操作のブラウザー挙動",
+        "dialogのネイティブ表示・フォーカス管理・背景クリック範囲",
+        "画像の実読込・表示品質、SVGの拡大表示",
+        "file URLでのMarkdown・モック遷移、ブラウザー履歴のネイティブ動作"
+      ]
+    },
+    "party": {
+      "tool": "Node.js vm with purpose-built DOM stub",
+      "passed": 14,
+      "checks": [
+        "initial roster, selection, role counts and checkbox state",
+        "demo size changes preserve common IDs and prune unavailable selections",
+        "role filtering preserves hidden selected IDs",
+        "select visible adds to existing selection and updates header checkbox",
+        "bulk role edit includes hidden selection and keeps filtered-out IDs",
+        "undo restores original roles and filtered results",
+        "clear selection and select-all checkbox toggle only filtered rows",
+        "group and full-width numeric search combine; no-results preserve selection",
+        "formation selection and Ctrl/Shift roster selection use member IDs",
+        "keyboard row selection and independent checkboxes",
+        "role edits remain attached to common member IDs across demo sizes",
+        "reset restores roles, clears filters and undo, keeps current demo size",
+        "applying the existing role is a no-op; state API returns isolated copies",
+        "footer and offline contract"
+      ],
+      "browserUsed": false,
+      "visualLayoutAssessed": false
+    },
+    "blocks": {
+      "method": "Node.jsによる構文と内部ロジックの検査",
+      "result": "合格",
+      "checks": [
+        "初期状態の回復行動選択",
+        "回復・護衛・接近後の攻撃・退避",
+        "4段のIF入れ子",
+        "未適用の編集がある場合の実行防止",
+        "不正構造・不正値の適用拒否",
+        "ブロック削除と取り消し"
+      ],
+      "browser_used": false,
+      "reused_verified_revision": "1.1",
+      "unchanged_bytes_verified": true,
+      "sha256": "2cec2fdd22de059de610ddd7d20aed3fa5962a06ac79f87444332b4db2c06c74"
+    },
+    "visuals": {
+      "svg_diagrams": 30,
+      "svg_screen_schematics": 4,
+      "png_renders": 34,
+      "screen_schematics_are_browser_screenshots": false,
+      "rendering": "SVGをInkscapeでPNGへ描画。追加図と主要図を画像で確認。"
+    },
+    "level_auto_alignment": {
+      "artifact": "visuals/レベル自動整合モック.html",
+      "verification": "Node syntax, pure geometry/history functions, static dependency checks, and a minimal element/event contract harness",
+      "browserUsed": false,
+      "screenshotsTaken": false,
+      "limitations": [
+        "No browser rendering or real pointer/touch environment was exercised.",
+        "The event harness verifies state transitions and visible text assignments, not layout or native form validation.",
+        "This is a 2D orthogonal routing and rectangular parcel/protection model, not a 3D terrain or game-engine solver."
+      ],
+      "passed": 16,
+      "failed": 0,
+      "tests": [
+        {
+          "name": "Embedded JavaScript parses without external dependencies",
+          "status": "pass",
+          "detail": {
+            "scriptCount": 2,
+            "uniqueLiteralIds": 45,
+            "externalDependencies": 0
+          }
+        },
+        {
+          "name": "Initial map is valid with eight explicit connections",
+          "status": "pass",
+          "detail": {
+            "routeCount": 8,
+            "buildingCount": 5,
+            "protectedCount": 2
+          }
+        },
+        {
+          "name": "Solver is deterministic and never mutates its input",
+          "status": "pass",
+          "detail": {
+            "repeatedResultsEqual": true,
+            "inputMutation": false
+          }
+        },
+        {
+          "name": "Town anchor moves all owned buildings, entries and plots by the same delta",
+          "status": "pass",
+          "detail": {
+            "main": 2,
+            "branch": 3,
+            "plots": 3,
+            "buildings": 3
+          }
+        },
+        {
+          "name": "Building move updates only that building and preserves its doorway connection",
+          "status": "pass",
+          "detail": {
+            "main": 1,
+            "branch": 1,
+            "plots": 1,
+            "buildings": 1
+          }
+        },
+        {
+          "name": "Town scale changes spacing while retaining building size and the other town",
+          "status": "pass",
+          "detail": {
+            "scale": 1.25,
+            "unchangedPhysicalBuildingSize": true,
+            "decimalCoordinatesPreserved": true
+          }
+        },
+        {
+          "name": "Protected-region collision is rejected while fixed objects remain unchanged",
+          "status": "pass",
+          "detail": {
+            "validation": "NG",
+            "resolvedRoutes": 7,
+            "totalRoutes": 8,
+            "protectedObjectsMoved": 0
+          }
+        },
+        {
+          "name": "Overlapping plots, outside-map plots and blocked anchors are rejected",
+          "status": "pass",
+          "detail": {
+            "overlapRejected": true,
+            "boundsRejected": true,
+            "blockedAnchorRejected": true
+          }
+        },
+        {
+          "name": "Valid routes are orthogonal, terminate at explicit nodes, and avoid protected rectangles",
+          "status": "pass",
+          "detail": {
+            "validScenarios": 4,
+            "routeCount": 32,
+            "segmentsChecked": 96
+          }
+        },
+        {
+          "name": "Undo restores exact previous geometry, including recovery from an invalid layout",
+          "status": "pass",
+          "detail": {
+            "undoExact": true,
+            "invalidRecovery": true,
+            "resetUndoable": true,
+            "noOpAddsHistory": false
+          }
+        },
+        {
+          "name": "Public state API returns isolated copies and cannot be replaced",
+          "status": "pass",
+          "detail": {
+            "deepCopy": true,
+            "frozenApi": true,
+            "nonReplaceableProperty": true
+          }
+        },
+        {
+          "name": "UI example buttons show valid moves and an explicit NG collision, then Undo restores",
+          "status": "pass",
+          "detail": {
+            "exampleButtons": 4,
+            "visibleNg": true,
+            "undo": true
+          }
+        },
+        {
+          "name": "Numeric controls, nudge controls and keyboard controls change the selected object",
+          "status": "pass",
+          "detail": {
+            "numericInput": true,
+            "nudge": true,
+            "keyboardStep10": true,
+            "keyboardFineStep1": true,
+            "invalidNumberIgnored": true
+          }
+        },
+        {
+          "name": "Scale drag previews immediately and commits one undo entry",
+          "status": "pass",
+          "detail": {
+            "immediatePreview": true,
+            "oneUndoEntry": true
+          }
+        },
+        {
+          "name": "Pointer dragging follows the anchor, creates one undo entry, and cancel restores",
+          "status": "pass",
+          "detail": {
+            "dragUpdates": true,
+            "oneUndoEntry": true,
+            "pointerCancelRestores": true
+          }
+        },
+        {
+          "name": "Reset restores initial geometry and is itself undoable",
+          "status": "pass",
+          "detail": {
+            "resetValid": true,
+            "undoAfterReset": true
+          }
+        }
+      ]
+    }
+  },
+  "errors": []
+}

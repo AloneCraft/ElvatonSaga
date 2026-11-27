@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="920" viewBox="0 0 1280 920" role="img" aria-labelledby="title desc">
+<title id="title">AIが判断してアクションを実行する</title>
+<desc id="desc">ブロックで設定するのは行動方針。各人物の状態と周囲の状況を使い、実行できる行動を選びます。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">AIが判断してアクションを実行する</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ブロックで設定するのは行動方針。各人物の状態と周囲の状況を使い、実行できる行動を選びます。</text>
+<rect x="64" y="205" width="352" height="180" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="84" y="243" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">01 状況を認識</text>
+<text x="84" y="287" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">自分・仲間・敵・地形</text>
+<text x="84" y="315" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">取得した情報と有効性を確認</text>
+<rect x="464" y="205" width="352" height="180" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="484" y="243" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">02 方針を参照</text>
+<text x="484" y="287" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">人物の役割と指示</text>
+<text x="484" y="315" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">組み立てたブロック定義</text>
+<rect x="864" y="205" width="352" height="180" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="884" y="243" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">03 条件を評価</text>
+<text x="884" y="287" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">IFの真偽・対象・比較値</text>
+<text x="884" y="315" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">不明な値と実行不能を区別</text>
+<rect x="64" y="480" width="352" height="180" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="84" y="518" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">06 状態を更新</text>
+<text x="84" y="562" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">結果・消費・対象の変化</text>
+<text x="84" y="590" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">次の判断へ情報を返す</text>
+<rect x="464" y="480" width="352" height="180" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="484" y="518" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">05 アクション</text>
+<text x="484" y="562" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">移動・攻撃・回復・護衛など</text>
+<text x="484" y="590" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">成立条件を確認して実行</text>
+<rect x="864" y="480" width="352" height="180" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="884" y="518" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">04 行動を選ぶ</text>
+<text x="884" y="562" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">候補・優先順位・競合</text>
+<text x="884" y="590" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">対象と必要な資源を確認</text>
+<path d="M416,295 L464,295" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M816,295 L864,295" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M1040,385 L1040,480" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M864,570 L816,570" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M464,570 L416,570" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M64,570 L28,570 L28,295 L64,295" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="64" y="710" width="1152" height="98" rx="16" fill="#172438"/>
+<text x="86" y="748.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="20" font-weight="700">プレイヤーの役割</text>
+<text x="86" y="781.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">行動方針をブロックで編集する。直接操作・即時指揮・ポーズの範囲は別途決定。</text>
+<path d="M44,853 L1236,853" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="882" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">行動例や評価手順は設計案。判断と実行の対応をモックで確認し、実ゲームでは別途検証します。</text>
+</svg>

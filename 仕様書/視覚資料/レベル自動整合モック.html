@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>レベル自動整合 — ELVATON SAGA 仕様モック</title>
+<style>
+:root{--bg:#0a0e16;--surface:#121b2a;--surface2:#172235;--line:#29364a;--text:#e9eef7;--muted:#a1b0c5;--gold:#e7bd78;--teal:#5ad5cb;--red:#f19496;--blue:#87aff1;--shadow:0 14px 40px #0003}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 82% 0%,#20314965,transparent 45%),var(--bg);color:var(--text);font:14px/1.65 "Yu Gothic UI","Meiryo",sans-serif}button,input,select{font:inherit}button,a,input,select{touch-action:manipulation;outline-offset:4px}button{cursor:pointer;background:#19263a;color:var(--text);border:1px solid #35465d;border-radius:7px;padding:8px 12px}button:hover:not(:disabled){background:#26364e;border-color:#71869f}button:disabled{opacity:.4;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--teal)}a{color:var(--muted);text-decoration:none}a:hover{color:var(--text)}.shell{max-width:1540px;padding:0 28px 28px;margin:0 auto}.topbar{min-height:83px;display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid var(--line)}.brand{display:flex;align-items:center;gap:13px}.emblem{width:32px;height:41px;color:var(--gold)}.wordmark{font-family:Georgia,"Times New Roman",serif;font-size:21px;line-height:1.2;letter-spacing:3.5px}.brand-sub{font-size:10px;letter-spacing:3px;color:var(--muted);margin-top:6px}.toplinks{display:flex;gap:22px;align-items:center}.back-link{font-size:12px}.badge{color:var(--gold);border:1px solid #67563b;background:#e7bd7810;padding:4px 10px;border-radius:4px;font-size:11px}.heading{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;padding:25px 0 22px}.eyebrow{font-size:10px;letter-spacing:.22em;font-weight:700;color:var(--gold);margin:0 0 6px}.heading h1{font-size:28px;letter-spacing:.05em;font-weight:650;line-height:1.35;margin:0}.description{color:var(--muted);font-size:13px;margin:10px 0 0;max-width:760px}.heading-note{font-size:11px;color:var(--teal);white-space:nowrap;display:flex;align-items:center;gap:7px}.heading-note:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--teal)}.overview{display:grid;grid-template-columns:1.3fr repeat(3,1fr);border:1px solid var(--line);border-radius:10px;background:linear-gradient(110deg,#19263a,#111a29);overflow:hidden;margin-bottom:17px}.stat{padding:14px 20px;min-width:0}.stat+.stat{border-left:1px solid var(--line)}.stat-label{font-size:10px;color:var(--muted);letter-spacing:.05em}.stat-value{font-size:21px;line-height:1.4;font-weight:600;margin-top:2px;display:flex;align-items:baseline;gap:8px}.stat-value small{font-size:11px;font-weight:400;color:var(--muted)}.stat-value.good{color:var(--teal)}.stat-value.bad{color:var(--red)}.stat-note{font-size:10px;color:var(--muted);margin-top:2px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 332px;gap:17px;align-items:start}.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);overflow:hidden}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 17px;border-bottom:1px solid var(--line)}.panel-title{font-size:14px;font-weight:600;margin:0}.panel-kicker{color:var(--muted);font-size:10px;letter-spacing:.08em}.map-toolbar{padding:13px 16px 12px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);background:#101927}.example-label{font-size:10px;color:var(--muted);margin-bottom:7px}.examples{display:flex;gap:6px;flex-wrap:wrap}.examples button{font-size:11px;padding:6px 9px}.examples .danger-example{color:#ecc0bc;border-color:#674849;background:#33252d}.history{display:flex;gap:6px;padding-top:22px;flex-shrink:0}.history button{font-size:11px;padding:6px 10px;background:transparent}.map-wrap{position:relative;overflow:hidden;background:#0b1420}.map{display:block;width:100%;height:auto;aspect-ratio:1000 / 640;min-height:0;touch-action:none;user-select:none}.map:focus-visible{outline-offset:-3px}.map .draggable{cursor:grab}.map.is-dragging .draggable{cursor:grabbing}.map .object-focus{fill:none;stroke:transparent;stroke-width:2}.map .selected .object-focus{stroke:var(--teal)}.map .draggable:focus .object-focus{stroke:#fff;stroke-dasharray:4 3}.map text{font-family:"Yu Gothic UI","Meiryo",sans-serif;paint-order:stroke;stroke:#0b1420;stroke-width:3px;stroke-linejoin:round;pointer-events:none}.map .road{fill:none;stroke-linecap:round;stroke-linejoin:round}.map .main-road{stroke:#c0a36f;stroke-width:8}.map .branch-road{stroke:#5ad5cb;stroke-width:3.5}.map .road-bed{stroke:#09111c;stroke-width:15}.map .unresolved{stroke:var(--red);stroke-width:2;stroke-dasharray:7 6;fill:none;opacity:.9}.map .town-area{fill:#e7bd7804;stroke:#e7bd7848;stroke-width:1.2;stroke-dasharray:6 7}.map .town-b{fill:#87aff105;stroke:#87aff14c}.map .parcel{fill:#5ad5cb0d;stroke:#5ad5cb69;stroke-width:1;stroke-dasharray:4 3}.map .parcel.invalid{fill:#f1949618;stroke:#f19496}.map .building-body{fill:#24394b;stroke:#82b7b5;stroke-width:1.2}.map .invalid .building-body{fill:#51313c;stroke:#f19496}.map .building-roof{fill:#314b5d;stroke:#8fbec1;stroke-width:.9}.map .town-handle{fill:#2b2830;stroke:#e7bd78;stroke-width:1.6}.map .town-label{font-size:15px;font-weight:700;fill:#ead5af}.map .building-label{font-size:12px;fill:#dbe8f4}.map .map-note{font-size:10px;fill:#879bb1}.map .protected-label{font-size:12px;fill:#c6b6a0}.map .gate-label{font-size:11px;fill:#b3c2d5}.map .ghost{fill:none;stroke:#c4d0df;stroke-width:1;stroke-dasharray:3 5;opacity:.32;pointer-events:none}.map-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}.legend-item{display:inline-flex;gap:6px;align-items:center}.legend-line{width:22px;height:3px;background:var(--gold);border-radius:2px}.legend-line.teal{background:var(--teal)}.legend-box{width:11px;height:11px;border:1px dashed #5ad5cb;background:#5ad5cb12}.legend-box.fixed{background:repeating-linear-gradient(135deg,#aa927b22 0 2px,transparent 2px 5px);border:1px solid #8c7a67}.map-help{padding:10px 16px 12px;border-top:1px solid #243247;color:var(--muted);font-size:11px}.map-help strong{color:#d0deef;font-weight:500}.status-box{margin:14px 16px 16px;padding:12px 14px;border:1px solid #2b5a57;background:#5ad5cb08;border-radius:7px}.status-box.invalid{border-color:#764a55;background:#f1949608}.status-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:5px;font-size:12px;font-weight:600;color:var(--teal)}.status-box.invalid .status-heading{color:var(--red)}.status-seq{color:var(--muted);font-size:9px;font-weight:400;white-space:nowrap}.status-body{font-size:11px;color:#bccbde;line-height:1.8}.status-body p{margin:0}.issues{color:#eab1b5;padding:0 0 0 17px;margin:6px 0 0;font-size:11px}.side{display:grid;gap:15px}.inspector{padding:16px}.field-label{font-size:11px;color:#cbd8e8;display:block;margin-bottom:6px}.selection{width:100%;background:#0d1623;color:var(--text);border:1px solid #3a4b64;border-radius:7px;padding:10px 12px;font-size:12px}.selected-description{font-size:11px;color:var(--muted);margin:11px 0 14px;min-height:54px;line-height:1.75}.position-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}.number-field label{font-size:10px;color:var(--muted);display:block;margin-bottom:5px}.number-field input{width:100%;min-width:0;background:#0c1522;color:var(--text);border:1px solid #34465f;border-radius:6px;padding:8px 10px;font-variant-numeric:tabular-nums;font-size:13px}.apply{background:var(--gold);border-color:var(--gold);color:#1a2331;font-weight:700;font-size:12px;width:100%;margin-top:10px;padding:9px 12px}.apply:hover:not(:disabled){background:#f2ce93;border-color:#f2ce93}.field-message{font-size:10px;min-height:18px;color:var(--red);margin:5px 0 0}.nudge{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}.nudge button{font-size:16px;padding:3px}.nudge-note{font-size:10px;color:var(--muted);margin:6px 0 14px}.scale-box{border-top:1px solid var(--line);padding-top:13px}.scale-title{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}.scale-title label{font-size:11px;color:#d0dced}.scale-title output{font-size:12px;color:var(--gold);font-variant-numeric:tabular-nums}.scale-box input{width:100%;accent-color:var(--gold);margin:5px 0 2px}.scale-range{display:flex;justify-content:space-between;color:var(--muted);font-size:9px}.scale-note{font-size:10px;line-height:1.8;color:var(--muted);margin:7px 0 0}.scale-box[hidden]{display:none}.checks{padding:5px 16px 10px}.check{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #263247;font-size:11px}.check:last-child{border-bottom:0}.check-value{font-size:10px;color:var(--teal);white-space:nowrap}.check-value.bad{color:var(--red)}.topology{padding:12px 16px 14px}.topology-note{font-size:10px;color:var(--muted);line-height:1.8;margin:0 0 9px}.edge{display:grid;grid-template-columns:33px minmax(0,1fr) 26px;gap:7px;align-items:center;font-size:10px;padding:5px 0;border-bottom:1px solid #ffffff06}.edge:last-child{border-bottom:0}.edge-id{color:#8298b1;font-size:9px;font-variant-numeric:tabular-nums}.edge-label{color:#bccbdd}.edge-state{color:var(--teal);text-align:right}.edge-state.bad{color:var(--red)}.explanation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin-top:18px}.explain-card{padding:17px 18px;background:#111b2a;border:1px solid var(--line);border-radius:9px}.explain-label{font-size:9px;letter-spacing:.14em;color:var(--gold);margin-bottom:7px}.explain-card h2{font-size:13px;margin:0 0 8px}.explain-card p{font-size:11px;color:var(--muted);margin:0;line-height:1.85}.explain-card strong{color:#cbd8ea;font-weight:500}.footer{margin-top:17px;font-size:10px;line-height:1.9;color:#91a2b9}.footer p{margin:0}.footer strong{color:#c6d4e6;font-weight:500}.sr-only{position:absolute;width:1px;height:1px;clip:rect(0,0,0,0);overflow:hidden;white-space:nowrap}.noscript{background:#442730;color:#ffd9dc;padding:16px;border-radius:7px;margin:15px 0}
+@media(min-width:1450px){.layout{grid-template-columns:minmax(0,1fr) 356px}.inspector{padding:18px}.map-toolbar{padding:15px 18px}.examples button{font-size:12px;padding:7px 11px}.stat{padding:15px 23px}.map-help{font-size:12px}.status-body{font-size:12px}}
+@media(max-width:1150px){.shell{padding-inline:20px}.layout{grid-template-columns:minmax(0,1fr) 300px;gap:13px}.history{padding-top:0}.map-toolbar{flex-direction:column;gap:9px}.history{align-self:flex-end}.examples{gap:5px}.examples button{font-size:10px}.stat{padding:12px 15px}.stat-value{font-size:19px}.explanation{gap:12px}.explain-card{padding:15px}}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr;align-items:start;gap:13px}.side>.panel:first-child{grid-row:span 2}.map-toolbar{flex-direction:row}.history{padding-top:22px;align-self:flex-start}.examples button{font-size:11px}.selected-description{min-height:0}.explanation{grid-template-columns:1fr 1fr}.explanation .explain-card:last-child{grid-column:1/-1}.heading-note{display:none}.side>.panel:last-child .topology{padding-top:10px}.map-help{font-size:12px}.status-body{font-size:12px}}
+@media(max-width:600px){.shell{padding:0 12px 20px}.topbar{min-height:76px;gap:10px}.brand{gap:8px}.emblem{width:25px}.wordmark{font-size:15px;letter-spacing:2px}.brand-sub{font-size:8px;letter-spacing:2px}.toplinks{flex-direction:column-reverse;align-items:flex-end;gap:5px}.back-link{font-size:10px}.badge{font-size:9px;padding:3px 7px}.heading{padding:20px 0 17px}.heading h1{font-size:25px}.description{font-size:12px}.overview{grid-template-columns:1fr 1fr;margin-bottom:13px}.stat{padding:11px 13px}.stat:nth-child(3){border-left:0;border-top:1px solid var(--line)}.stat:nth-child(4){border-top:1px solid var(--line)}.stat-value{font-size:19px;gap:5px}.stat-value small{font-size:10px}.stat-label{font-size:9px}.stat-note{font-size:9px}.panel-head{padding:13px 14px}.panel-title{font-size:13px}.map-toolbar{flex-direction:column;padding:11px 12px;gap:7px}.history{align-self:flex-end;padding-top:0}.example-label{font-size:9px}.examples button{padding:6px 8px;font-size:10px}.map-legend{gap:9px;padding:9px 12px;font-size:9px}.map-help{padding:10px 12px;font-size:10px}.map{min-height:290px;aspect-ratio:1000 / 700}.status-box{margin:12px;padding:10px 11px}.status-heading{font-size:11px;align-items:flex-start;gap:6px}.status-body,.issues{font-size:10px}.side{grid-template-columns:1fr}.side>.panel:first-child{grid-row:auto}.explanation{grid-template-columns:1fr;gap:11px;margin-top:13px}.explanation .explain-card:last-child{grid-column:auto}.explain-card{padding:14px 15px}.explain-card p{font-size:11px}.footer{font-size:9px}.nudge button{padding:6px}.selected-description{margin-bottom:12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header class="topbar"><div class="brand"><svg class="emblem" viewBox="0 0 36 46" fill="none" aria-hidden="true"><path d="m18 2 14 9v23L18 44 4 34V11L18 2Z" stroke="currentColor" stroke-width="1.2"/><path d="M25 12H12v22h13M12 22h10M18 6v34" stroke="currentColor" stroke-width="1.2"/><path d="m8 12 20 22" stroke="currentColor" stroke-opacity=".3"/></svg><div><div class="wordmark">ELVATON SAGA</div><div class="brand-sub">エルヴァトンサーガ</div></div></div><div class="toplinks"><a class="back-link" href="仕様ガイド.html">← 仕様ガイドへ</a><span class="badge">仕様モック · 2D</span></div></header>
+<section class="heading" aria-labelledby="pageTitle"><div><p class="eyebrow">LEVEL ADAPTATION</p><h1 id="pageTitle">レベル自動整合</h1><p class="description">基本マップを起点に、町や建物の位置を変える。<br>つながる相手を保ち、道路・入口への支道・周辺敷地をその場で整える。</p></div><div class="heading-note">操作ごとに即時再計算</div></section>
+<noscript><div class="noscript">このモックの操作にはJavaScriptが必要です。表示は2Dの説明用モデルです。</div></noscript>
+<section class="overview" aria-label="現在の整合状態">
+<div class="stat"><div class="stat-label">配置の検査</div><div id="validationValue" class="stat-value">—</div><div id="validationNote" class="stat-note">初期配置を確認中</div></div>
+<div class="stat"><div class="stat-label">接続IDの維持</div><div class="stat-value"><span id="topologyCount">—</span><small>本</small></div><div class="stat-note">つながる相手は固定</div></div>
+<div class="stat"><div class="stat-label">経路の成立</div><div id="routeValue" class="stat-value"><span id="routeCount">—</span><small>本</small></div><div class="stat-note">位置に合わせて形状を再計算</div></div>
+<div class="stat"><div class="stat-label">固定物の位置</div><div class="stat-value"><span id="protectedCount">—</span><small>件を維持</small></div><div class="stat-note">衝突時は検査NG</div></div>
+</section>
+<main class="layout">
+<section class="panel" aria-labelledby="mapTitle"><header class="panel-head"><h2 class="panel-title" id="mapTitle">町と建物の配置</h2><span class="panel-kicker">SCHEMATIC MAP</span></header>
+<div class="map-toolbar"><div><div class="example-label">操作例 — それぞれ初期配置から再現</div><div class="examples"><button id="exampleTown">① 町Aを移動</button><button id="exampleBuilding">② 鍛冶屋を移動</button><button id="exampleScale">③ 町Aを拡張</button><button id="exampleInvalid" class="danger-example">④ 固定物へ重ねる</button></div></div><div class="history"><button id="undoButton" disabled aria-label="直前の配置変更を元に戻す">↶ 元に戻す</button><button id="resetButton">初期配置</button></div></div>
+<div class="map-wrap"><svg id="levelMap" class="map" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid meet" role="group" aria-labelledby="mapSvgTitle mapSvgDescription" tabindex="0"><title id="mapSvgTitle">町と建物を移動できる2Dの模式マップ</title><desc id="mapSvgDescription">町A・町Bのアンカーと5棟の建物を選べます。ドラッグ、方向キー、または隣の数値入力で移動できます。固定遺構と岩盤は動きません。</desc><g id="mapScene"></g></svg></div>
+<div class="map-legend" aria-label="凡例"><span class="legend-item"><span class="legend-line"></span>広域道路</span><span class="legend-item"><span class="legend-line teal"></span>入口への支道</span><span class="legend-item"><span class="legend-box"></span>周辺敷地</span><span class="legend-item"><span class="legend-box fixed"></span>固定物・保護範囲</span></div>
+<div class="map-help"><strong>町の菱形／建物をドラッグ。</strong> 選択後は方向キーで10、Shift＋方向キーで1移動。右の座標入力と矢印ボタンでも操作できます。単位は説明用です。</div>
+<div id="statusBox" class="status-box"><div class="status-heading"><span id="statusTitle">初期配置</span><span id="revisionText" class="status-seq">変更 0</span></div><div class="status-body"><p id="changeText"></p><p id="connectionText"></p></div><ul id="issueList" class="issues" hidden></ul></div>
+</section>
+<aside class="side" aria-label="配置の操作と検査">
+<section class="panel" aria-labelledby="inspectorTitle"><header class="panel-head"><h2 class="panel-title" id="inspectorTitle">選択した対象を動かす</h2><span class="panel-kicker">TRANSFORM</span></header><div class="inspector"><label class="field-label" for="objectSelect">対象</label><select id="objectSelect" class="selection"><optgroup label="町 — 全体アンカー"><option value="town:A">町A（配下3棟）</option><option value="town:B">町B（配下2棟）</option></optgroup><optgroup label="町Aの建物"><option value="building:inn">宿屋</option><option value="building:smith">鍛冶屋</option><option value="building:guild">集会所</option></optgroup><optgroup label="町Bの建物"><option value="building:watch">見張り所</option><option value="building:market">交易所</option></optgroup></select><p id="selectedDescription" class="selected-description"></p><form id="positionForm"><div class="position-fields"><div class="number-field"><label for="positionX">マップ上のX</label><input id="positionX" type="number" min="0" max="1000" step="0.01" inputmode="decimal" required></div><div class="number-field"><label for="positionY">マップ上のY</label><input id="positionY" type="number" min="0" max="640" step="0.01" inputmode="decimal" required></div></div><button class="apply" type="submit">座標を反映して再計算</button><p id="fieldMessage" class="field-message" aria-live="polite"></p></form><div class="nudge" aria-label="選択対象を10単位移動"><button type="button" data-nudge="left" aria-label="左へ10移動">←</button><button type="button" data-nudge="up" aria-label="上へ10移動">↑</button><button type="button" data-nudge="down" aria-label="下へ10移動">↓</button><button type="button" data-nudge="right" aria-label="右へ10移動">→</button></div><p class="nudge-note">矢印ボタンは1回につき10単位。上がYの減少方向。</p><div id="scaleBox" class="scale-box"><div class="scale-title"><label for="townScale">町の配置規模</label><output id="scaleValue" for="townScale">1.00×</output></div><input id="townScale" type="range" min="0.7" max="1.5" step="0.05" value="1" aria-describedby="scaleNote"><div class="scale-range"><span>0.70×</span><span>1.00×</span><span>1.50×</span></div><p class="scale-note" id="scaleNote">アンカーから各建物までの間隔を変えます。建物自体の大きさは一定。人口・実寸・性能を表す値ではありません。</p></div></div></section>
+<section class="panel" aria-labelledby="checkTitle"><header class="panel-head"><h2 class="panel-title" id="checkTitle">整合の検査</h2><span class="panel-kicker">VALIDATION</span></header><div id="checkList" class="checks"></div></section>
+<section class="panel" aria-labelledby="topologyTitle"><header class="panel-head"><h2 class="panel-title" id="topologyTitle">維持する接続</h2><span class="panel-kicker">TOPOLOGY</span></header><div class="topology"><p class="topology-note">IDで接続先を固定し、線の形だけを更新。線の交差で接続IDは増えません。NGは経路が未成立の状態です。</p><div id="edgeList"></div></div></section>
+</aside>
+</main>
+<section class="explanation" aria-label="自動整合の考え方">
+<article class="explain-card"><div class="explain-label">01 / FOLLOW POSITION</div><h2>位置が変わると追従するもの</h2><p>町の移動では<strong>配下の建物・入口・敷地</strong>が同じ差分で移動。建物単体の移動ではその入口と敷地が追従します。道路と支道は、現在の位置からまとめて再計算します。</p></article>
+<article class="explain-card"><div class="explain-label">02 / KEEP RELATIONSHIPS</div><h2>変更しても守るもの</h2><p><strong>町同士・街道端・建物入口の接続ID</strong>と固定物の位置を保ちます。固定物は回避し、敷地が重なる、マップ外へ出る、経路が届かない場合は<strong>検査NG</strong>とします。</p></article>
+<article class="explain-card"><div class="explain-label">03 / SCOPE OF THIS MODEL</div><h2>連続した世界の、編集の考え方</h2><p>基本マップが生成済みという前提の<strong>2D簡易モデル</strong>です。シームレス空間は概念のみ。実3D地形、UE5、MassEntity、ゲームコードの実行や自動生成結果の保証は含みません。</p></article>
+</section>
+<footer class="footer"><p><strong>モデルの単位・規模・配置は説明用です。</strong> 実寸、人数、性能、ゲーム本編の確定仕様を示しません。直交経路と長方形の敷地・保護範囲のみを検査し、高低差・地形造成・建物の向き・通行幅の実地判定は扱いません。<br>変更はこのページ内の候補配置です。検査NGは採用できる成功結果として扱いません。外部通信やAI生成待ちはなく、再読み込みで初期配置に戻ります。</p></footer>
+<div id="liveStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+</div>
+<script id="level-core">
+/* Deterministic, DOM-independent geometry and history model. Units are illustrative. */
+globalThis.__elvatonLevelCore=(()=>{
+  'use strict';
+  const W=1000,H=640,MARGIN=20,CLEARANCE=9,EPS=0.00001;
+  const clone=value=>JSON.parse(JSON.stringify(value));
+  const round=value=>Math.round(value*100)/100;
+  const initial={towns:[{id:'A',name:'町A',x:260,y:330,scale:1},{id:'B',name:'町B',x:750,y:250,scale:1}],buildings:[{id:'inn',town:'A',name:'宿屋',dx:-65,dy:-72,w:56,h:34},{id:'smith',town:'A',name:'鍛冶屋',dx:80,dy:-54,w:56,h:36},{id:'guild',town:'A',name:'集会所',dx:-2,dy:80,w:62,h:38},{id:'watch',town:'B',name:'見張り所',dx:-57,dy:-58,w:58,h:38},{id:'market',town:'B',name:'交易所',dx:50,dy:65,w:62,h:36}]};
+  const fixed=[{id:'ruins',name:'保護遺構',x:475,y:405,w:110,h:105},{id:'rock',name:'固定岩盤',x:485,y:86,w:110,h:78}];
+  const gates=[{id:'gate:west',name:'街道西端',x:45,y:480},{id:'gate:east',name:'街道東端',x:955,y:125}];
+  const topology=[{id:'R-01',type:'main',from:'gate:west',to:'town:A',label:'街道西端 ↔ 町A'},{id:'R-02',type:'main',from:'town:A',to:'town:B',label:'町A ↔ 町B'},{id:'R-03',type:'main',from:'town:B',to:'gate:east',label:'町B ↔ 街道東端'},{id:'B-01',type:'branch',from:'town:A',to:'building:inn',label:'町A ↔ 宿屋入口'},{id:'B-02',type:'branch',from:'town:A',to:'building:smith',label:'町A ↔ 鍛冶屋入口'},{id:'B-03',type:'branch',from:'town:A',to:'building:guild',label:'町A ↔ 集会所入口'},{id:'B-04',type:'branch',from:'town:B',to:'building:watch',label:'町B ↔ 見張り所入口'},{id:'B-05',type:'branch',from:'town:B',to:'building:market',label:'町B ↔ 交易所入口'}];
+  const signature=topology.map(e=>e.id+':'+e.from+'>'+e.to).join('|');
+  function createInitial(){return clone(initial);}
+  function rectFor(b,padding=0){return{x:round(b.x-b.w/2-padding),y:round(b.y-b.h/2-padding),w:b.w+padding*2,h:b.h+padding*2};}
+  function inflate(rect,padding){return{x:round(rect.x-padding),y:round(rect.y-padding),w:round(rect.w+padding*2),h:round(rect.h+padding*2)};}
+  function inside(point,rect){return point.x>rect.x+EPS&&point.x<rect.x+rect.w-EPS&&point.y>rect.y+EPS&&point.y<rect.y+rect.h-EPS;}
+  function overlap(a,b){return a.x<b.x+b.w-EPS&&a.x+a.w>b.x+EPS&&a.y<b.y+b.h-EPS&&a.y+a.h>b.y+EPS;}
+  function inBounds(rect){return rect.x>=MARGIN&&rect.y>=MARGIN&&rect.x+rect.w<=W-MARGIN&&rect.y+rect.h<=H-MARGIN;}
+  function segmentClear(a,b,obstacles){
+    if(Math.abs(a.x-b.x)>EPS&&Math.abs(a.y-b.y)>EPS)return false;
+    return !obstacles.some(r=>Math.abs(a.y-b.y)<EPS?(a.y>r.y+EPS&&a.y<r.y+r.h-EPS&&Math.max(a.x,b.x)>r.x+EPS&&Math.min(a.x,b.x)<r.x+r.w-EPS):(a.x>r.x+EPS&&a.x<r.x+r.w-EPS&&Math.max(a.y,b.y)>r.y+EPS&&Math.min(a.y,b.y)<r.y+r.h-EPS));
+  }
+  function simplify(points){
+    return points.filter((p,i)=>i===0||i===points.length-1||!((Math.abs(points[i-1].x-p.x)<EPS&&Math.abs(p.x-points[i+1].x)<EPS)||(Math.abs(points[i-1].y-p.y)<EPS&&Math.abs(p.y-points[i+1].y)<EPS)));
+  }
+  function route(start,end,obstacles){
+    const allowed=p=>p.x>=MARGIN&&p.x<=W-MARGIN&&p.y>=MARGIN&&p.y<=H-MARGIN&&!obstacles.some(r=>inside(p,r));
+    if(!allowed(start)||!allowed(end))return null;
+    if(Math.abs(start.x-end.x)<EPS&&Math.abs(start.y-end.y)<EPS)return[clone(start),clone(end)];
+    const sorted=values=>[...new Set(values.map(round))].sort((a,b)=>a-b);
+    const xs=sorted([MARGIN,W-MARGIN,start.x,end.x,...obstacles.flatMap(r=>[r.x,r.x+r.w])]).filter(x=>x>=MARGIN&&x<=W-MARGIN);
+    const ys=sorted([MARGIN,H-MARGIN,start.y,end.y,...obstacles.flatMap(r=>[r.y,r.y+r.h])]).filter(y=>y>=MARGIN&&y<=H-MARGIN);
+    const nx=xs.length,ny=ys.length,pointFor=node=>({x:xs[node%nx],y:ys[Math.floor(node/nx)]});
+    const valid=Array.from({length:nx*ny},(_,node)=>allowed(pointFor(node)));
+    const startNode=ys.indexOf(round(start.y))*nx+xs.indexOf(round(start.x));
+    const endNode=ys.indexOf(round(end.y))*nx+xs.indexOf(round(end.x));
+    const startState=startNode*3;
+    const distance=new Map([[startState,0]]),previous=new Map(),closed=new Set(),open=[{state:startState,g:0,f:Math.abs(start.x-end.x)+Math.abs(start.y-end.y)}];
+    while(open.length){
+      let best=0;
+      for(let i=1;i<open.length;i++)if(open[i].f<open[best].f-EPS||(Math.abs(open[i].f-open[best].f)<EPS&&(open[i].g<open[best].g-EPS||(Math.abs(open[i].g-open[best].g)<EPS&&open[i].state<open[best].state))))best=i;
+      const item=open.splice(best,1)[0],state=item.state;
+      if(closed.has(state))continue;
+      closed.add(state);
+      const node=Math.floor(state/3),direction=state%3,point=pointFor(node);
+      if(node===endNode){
+        const points=[];let cursor=state;
+        while(cursor!==undefined){points.push(pointFor(Math.floor(cursor/3)));cursor=previous.get(cursor);}
+        return simplify(points.reverse());
+      }
+      const ix=node%nx,iy=Math.floor(node/nx),neighbors=[];
+      if(ix>0)neighbors.push([node-1,1]);
+      if(ix<nx-1)neighbors.push([node+1,1]);
+      if(iy>0)neighbors.push([node-nx,2]);
+      if(iy<ny-1)neighbors.push([node+nx,2]);
+      for(const[nextNode,nextDirection]of neighbors){
+        const nextPoint=pointFor(nextNode),nextState=nextNode*3+nextDirection;
+        if(!valid[nextNode]||closed.has(nextState)||!segmentClear(point,nextPoint,obstacles))continue;
+        const cost=item.g+Math.abs(nextPoint.x-point.x)+Math.abs(nextPoint.y-point.y)+(direction&&direction!==nextDirection?12:0);
+        if(cost>=(distance.get(nextState)??Infinity)-EPS)continue;
+        distance.set(nextState,cost);previous.set(nextState,state);
+        open.push({state:nextState,g:cost,f:cost+Math.abs(nextPoint.x-end.x)+Math.abs(nextPoint.y-end.y)});
+      }
+    }
+    return null;
+  }
+  function worldBuildings(model){
+    return model.buildings.map(b=>{const town=model.towns.find(t=>t.id===b.town);const x=round(town.x+b.dx*town.scale),y=round(town.y+b.dy*town.scale);const world={...b,x,y};const plot=rectFor(world,12);return{...world,plot,entry:{x,y:round(y+b.h/2)},approach:{x,y:round(plot.y+plot.h+CLEARANCE+1)}};});
+  }
+  function solve(model){
+    const buildings=worldBuildings(model),nodes={};
+    gates.forEach(g=>nodes[g.id]={x:g.x,y:g.y});
+    model.towns.forEach(t=>nodes['town:'+t.id]={x:t.x,y:t.y});
+    buildings.forEach(b=>nodes['building:'+b.id]=clone(b.entry));
+    const errors=[],invalidBuildings=new Set();
+    const add=(code,text,ids=[])=>{errors.push({code,text,ids:[...ids]});ids.forEach(id=>invalidBuildings.add(id));};
+    model.towns.forEach(t=>{if(t.x<MARGIN||t.x>W-MARGIN||t.y<MARGIN||t.y>H-MARGIN)add('bounds',t.name+'のアンカーが操作範囲の外です。');for(const p of fixed)if(inside(t,p))add('protection',t.name+'のアンカーが「'+p.name+'」の保護範囲に重なっています。');});
+    for(const b of buildings){
+      if(!inBounds(b.plot))add('bounds',b.name+'の敷地がマップ外にはみ出しています。',[b.id]);
+      for(const p of fixed)if(overlap(b.plot,p))add('protection',b.name+'の敷地が「'+p.name+'」の保護範囲に重なっています。',[b.id]);
+    }
+    for(let i=0;i<buildings.length;i++)for(let j=i+1;j<buildings.length;j++)if(overlap(buildings[i].plot,buildings[j].plot))add('overlap',buildings[i].name+'と'+buildings[j].name+'の敷地が重なっています。',[buildings[i].id,buildings[j].id]);
+    const obstacles=[...fixed.map(r=>inflate(r,CLEARANCE)),...buildings.map(b=>inflate(b.plot,CLEARANCE))];
+    const routes=topology.map(edge=>{
+      const start=nodes[edge.from],end=nodes[edge.to],building=edge.type==='branch'?buildings.find(b=>'building:'+b.id===edge.to):null;
+      let points=route(start,building?building.approach:end,obstacles);
+      if(points&&building){
+        const entryObstacles=[...fixed.map(r=>inflate(r,3)),...buildings.filter(b=>b.id!==building.id).map(b=>inflate(b.plot,3))];
+        if(!segmentClear(building.approach,building.entry,entryObstacles))points=null;
+        else points=simplify([...points,clone(building.entry)]);
+      }
+      if(!points)add('route',edge.label+'の経路が成立しません。');
+      return{...edge,valid:!!points,points:points||[],start:clone(start),end:clone(end)};
+    });
+    const envelopes=model.towns.map(t=>{
+      const owned=buildings.filter(b=>b.town===t.id),left=Math.min(t.x-30,...owned.map(b=>b.plot.x))-26,top=Math.min(t.y-30,...owned.map(b=>b.plot.y))-29,right=Math.max(t.x+30,...owned.map(b=>b.plot.x+b.plot.w))+26,bottom=Math.max(t.y+30,...owned.map(b=>b.plot.y+b.plot.h))+26;
+      return{id:t.id,name:t.name,x:round(left),y:round(top),w:round(right-left),h:round(bottom-top)};
+    });
+    const checks=[{id:'bounds',label:'マップ内に配置',ok:!errors.some(e=>e.code==='bounds')},{id:'overlap',label:'敷地どうしの重なり',ok:!errors.some(e=>e.code==='overlap')},{id:'protection',label:'固定物の保護範囲',ok:!errors.some(e=>e.code==='protection')},{id:'route',label:'全入口・街道端へ到達',ok:routes.every(r=>r.valid)},{id:'topology',label:'接続ID・接続先を維持',ok:true}];
+    return{width:W,height:H,towns:clone(model.towns),buildings,protected:clone(fixed),gates:clone(gates),envelopes,routes,topology:{signature,edges:clone(topology),preserved:true},validation:{ok:errors.length===0,errors,checks,invalidBuildingIds:[...invalidBuildings],resolvedRoutes:routes.filter(r=>r.valid).length,totalRoutes:topology.length,protectedUnchanged:true}};
+  }
+  function positionOf(model,id){
+    if(id.startsWith('town:')){const t=model.towns.find(t=>'town:'+t.id===id);if(t)return{x:t.x,y:t.y};}
+    else{const b=worldBuildings(model).find(b=>'building:'+b.id===id);if(b)return{x:b.x,y:b.y};}
+    throw new Error('Unknown object: '+id);
+  }
+  function withPosition(model,id,x,y){
+    if(!Number.isFinite(x)||!Number.isFinite(y))throw new Error('Coordinates must be finite.');
+    const next=clone(model);
+    if(id.startsWith('town:')){const town=next.towns.find(t=>'town:'+t.id===id);if(!town)throw new Error('Unknown town.');town.x=round(x);town.y=round(y);}
+    else{const b=next.buildings.find(b=>'building:'+b.id===id);if(!b)throw new Error('Unknown building.');const town=next.towns.find(t=>t.id===b.town);b.dx=(round(x)-town.x)/town.scale;b.dy=(round(y)-town.y)/town.scale;}
+    return next;
+  }
+  function withScale(model,townId,scale){
+    if(!Number.isFinite(scale)||scale<0.7||scale>1.5)throw new Error('Scale must be within the example range.');
+    const next=clone(model),town=next.towns.find(t=>t.id===townId);if(!town)throw new Error('Unknown town.');town.scale=round(scale);return next;
+  }
+  function createSession(){return{model:createInitial(),history:[],revision:0,lastAction:'初期配置'};}
+  function commit(session,model,label){
+    if(JSON.stringify(session.model)===JSON.stringify(model))return clone(session);
+    return{model:clone(model),history:[...clone(session.history),clone(session.model)].slice(-50),revision:session.revision+1,lastAction:label};
+  }
+  function undo(session){
+    if(!session.history.length)return clone(session);
+    const history=clone(session.history),model=history.pop();return{model,history,revision:session.revision+1,lastAction:'直前の変更を元に戻しました'};
+  }
+  function diff(before,after){
+    const changedRoutes=after.routes.filter(r=>{const old=before.routes.find(p=>p.id===r.id);return JSON.stringify(old.points)!==JSON.stringify(r.points)||old.valid!==r.valid;});
+    return{main:changedRoutes.filter(r=>r.type==='main').length,branch:changedRoutes.filter(r=>r.type==='branch').length,plots:after.buildings.filter(b=>JSON.stringify(before.buildings.find(p=>p.id===b.id).plot)!==JSON.stringify(b.plot)).length,buildings:after.buildings.filter(b=>{const p=before.buildings.find(p=>p.id===b.id);return b.x!==p.x||b.y!==p.y;}).length};
+  }
+  return Object.freeze({createInitial,createSession,solve,positionOf,withPosition,withScale,commit,undo,diff,clone,segmentClear,inflate});
+})();
+</script>
+<script id="level-ui">
+(()=>{
+  'use strict';
+  const Core=globalThis.__elvatonLevelCore;
+  delete globalThis.__elvatonLevelCore;
+  const $=id=>document.getElementById(id),map=$('levelMap');
+  let session=Core.createSession(),selected='town:A',solution=Core.solve(session.model),previousSolution=solution,lastDiff={main:0,branch:0,plots:0,buildings:0},live=null,drag=null,lastAnnouncement='';
+  const fmt=n=>Number(n.toFixed(2)).toString();
+  const path=points=>points.map((p,i)=>(i?'L':'M')+fmt(p.x)+' '+fmt(p.y)).join(' ');
+  const currentModel=()=>live?live.model:session.model;
+  const labelFor=id=>id.startsWith('town:')?currentModel().towns.find(t=>'town:'+t.id===id).name:currentModel().buildings.find(b=>'building:'+b.id===id).name;
+  const safeText=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function announce(text){if(text!==lastAnnouncement){$('liveStatus').textContent=text;lastAnnouncement=text;}}
+  function renderMap(){
+    const s=solution,invalid=new Set(s.validation.invalidBuildingIds),parts=[];
+    parts.push('<defs><pattern id="levelGrid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" fill="none" stroke="#6b88a1" stroke-opacity=".075" stroke-width="1"/></pattern><pattern id="protectedHatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><line x1="0" y1="0" x2="0" y2="9" stroke="#a89278" stroke-opacity=".18" stroke-width="3"/></pattern><clipPath id="mapClip"><rect x="0" y="0" width="1000" height="640"/></clipPath></defs>');
+    parts.push('<g clip-path="url(#mapClip)"><rect width="1000" height="640" fill="#0c1622"/><rect width="1000" height="640" fill="url(#levelGrid)"/><path d="M-20 102C130 18 267 49 386 126S585 234 716 128S917 5 1040 57M-20 125C134 41 265 70 386 148S580 258 722 150S925 30 1040 80M-20 148C138 65 263 91 387 171S580 282 730 172S931 55 1040 103M-20 554C167 451 309 563 432 585S641 562 734 490S946 421 1040 480M-20 579C163 474 314 586 433 608S647 586 744 512S948 447 1040 507" fill="none" stroke="#678073" stroke-width="1" opacity=".13"/><path d="M22 608H978M22 24V608" stroke="#577087" stroke-opacity=".12" fill="none"/><text x="35" y="592" class="map-note">基本マップ / 地形背景は模式表現</text><text x="960" y="591" class="map-note" text-anchor="end">X →　Y ↓</text>');
+    for(const e of s.envelopes)parts.push('<rect class="town-area '+(e.id==='B'?'town-b':'')+'" x="'+fmt(e.x)+'" y="'+fmt(e.y)+'" width="'+fmt(e.w)+'" height="'+fmt(e.h)+'" rx="36"/><text class="map-note" x="'+fmt(e.x+17)+'" y="'+fmt(e.y+18)+'">'+e.name+'の整合範囲（目安）</text>');
+    for(const p of s.protected)parts.push('<g aria-label="'+p.name+'、固定された保護範囲"><rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" rx="8" fill="#302b2c" stroke="#8f7c66" stroke-width="1.1"/><rect x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" rx="8" fill="url(#protectedHatch)"/><path d="M'+(p.x+26)+' '+(p.y+28)+'v-9h16v17h17v-10h22v17H'+(p.x+26)+'Z" fill="#76665733" stroke="#aa927a" stroke-opacity=".6"/><text x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h-28)+'" text-anchor="middle" class="protected-label">'+p.name+'</text><text x="'+(p.x+p.w/2)+'" y="'+(p.y+p.h-12)+'" text-anchor="middle" class="map-note">固定・変更しない</text></g>');
+    for(const b of s.buildings)parts.push('<rect class="parcel '+(invalid.has(b.id)?'invalid':'')+'" x="'+fmt(b.plot.x)+'" y="'+fmt(b.plot.y)+'" width="'+b.plot.w+'" height="'+b.plot.h+'" rx="5"/>');
+    for(const r of s.routes.filter(r=>r.valid))if(r.type==='main')parts.push('<path class="road road-bed" d="'+path(r.points)+'"/><path class="road main-road" d="'+path(r.points)+'"/>');
+    for(const r of s.routes.filter(r=>r.valid&&r.type==='branch'))parts.push('<path class="road" d="'+path(r.points)+'" stroke="#0b1622" stroke-width="7"/><path class="road branch-road" d="'+path(r.points)+'"/>');
+    for(const r of s.routes.filter(r=>!r.valid))parts.push('<path class="unresolved" d="'+path([r.start,r.end])+'"/>');
+    for(const g of s.gates){const east=g.id==='gate:east';parts.push('<g><circle cx="'+g.x+'" cy="'+g.y+'" r="7" fill="#172332" stroke="#e7bd78" stroke-width="2"/><circle cx="'+g.x+'" cy="'+g.y+'" r="2" fill="#e7bd78"/><text x="'+(g.x+(east?-12:12))+'" y="'+(g.y-17)+'" text-anchor="'+(east?'end':'start')+'" class="gate-label">'+g.name+'</text><text x="'+(g.x+(east?-12:12))+'" y="'+(g.y-2)+'" text-anchor="'+(east?'end':'start')+'" class="map-note">固定接続点</text></g>');}
+    for(const b of s.buildings){
+      const id='building:'+b.id,isSelected=selected===id;
+      parts.push('<g class="draggable '+(isSelected?'selected ':'')+(invalid.has(b.id)?'invalid':'')+'" data-object="'+id+'" tabindex="0" role="button" aria-label="'+b.name+'、'+(b.town==='A'?'町A':'町B')+'。X '+fmt(b.x)+'、Y '+fmt(b.y)+'。方向キーで移動" aria-pressed="'+isSelected+'"><title>'+b.name+'を移動</title><rect class="object-focus" x="'+fmt(b.x-b.w/2-7)+'" y="'+fmt(b.y-b.h/2-7)+'" width="'+(b.w+14)+'" height="'+(b.h+14)+'" rx="6"/><rect class="building-body" x="'+fmt(b.x-b.w/2)+'" y="'+fmt(b.y-b.h/2)+'" width="'+b.w+'" height="'+b.h+'" rx="3"/><path class="building-roof" d="M'+fmt(b.x-b.w/2-3)+' '+fmt(b.y-2)+'L'+fmt(b.x)+' '+fmt(b.y-b.h/2-7)+'L'+fmt(b.x+b.w/2+3)+' '+fmt(b.y-2)+'Z"/><rect x="'+fmt(b.x-5)+'" y="'+fmt(b.entry.y-8)+'" width="10" height="9" rx="1" fill="#5ad5cb"/><circle cx="'+fmt(b.entry.x)+'" cy="'+fmt(b.entry.y)+'" r="2.8" fill="#d4fff5"/><text class="building-label" x="'+fmt(b.x)+'" y="'+fmt(b.y-b.h/2-14)+'" text-anchor="middle">'+b.name+'</text></g>');
+    }
+    for(const t of s.towns){const id='town:'+t.id,isSelected=selected===id;parts.push('<g class="draggable '+(isSelected?'selected':'')+'" data-object="'+id+'" tabindex="0" role="button" aria-label="'+t.name+'の全体アンカー。X '+fmt(t.x)+'、Y '+fmt(t.y)+'。方向キーで配下の建物ごと移動" aria-pressed="'+isSelected+'"><title>'+t.name+'と配下の建物をまとめて移動</title><circle class="object-focus" cx="'+fmt(t.x)+'" cy="'+fmt(t.y)+'" r="23"/><circle cx="'+fmt(t.x)+'" cy="'+fmt(t.y)+'" r="19" fill="#0d1824" fill-opacity=".85"/><path class="town-handle" d="M'+fmt(t.x)+' '+fmt(t.y-13)+'L'+fmt(t.x+13)+' '+fmt(t.y)+'L'+fmt(t.x)+' '+fmt(t.y+13)+'L'+fmt(t.x-13)+' '+fmt(t.y)+'Z"/><path d="M'+fmt(t.x-5)+' '+fmt(t.y)+'h10M'+fmt(t.x)+' '+fmt(t.y-5)+'v10" stroke="#e7bd78" stroke-width="1.5"/><text class="town-label" x="'+fmt(t.x+27)+'" y="'+fmt(t.y-7)+'">'+t.name+'</text><text class="map-note" x="'+fmt(t.x+27)+'" y="'+fmt(t.y+10)+'">全体アンカー</text></g>');}
+    parts.push('</g>');
+    const activeId=document.activeElement?.getAttribute?.('data-object');
+    $('mapScene').innerHTML=parts.join('');
+    if(activeId&&!drag)map.querySelector('[data-object="'+activeId+'"]')?.focus({preventScroll:true});
+  }
+  function renderInspector(){
+    const model=currentModel(),pos=Core.positionOf(model,selected),isTown=selected.startsWith('town:');
+    $('objectSelect').value=selected;
+    if(document.activeElement!==$('positionX'))$('positionX').value=fmt(pos.x);
+    if(document.activeElement!==$('positionY'))$('positionY').value=fmt(pos.y);
+    $('scaleBox').hidden=!isTown;
+    if(isTown){const town=model.towns.find(t=>'town:'+t.id===selected),count=model.buildings.filter(b=>b.town===town.id).length;$('selectedDescription').textContent=town.name+'の全体アンカー。移動すると配下'+count+'棟とその入口・敷地が同じ差分で追従し、接続経路を再計算します。';$('townScale').value=town.scale;$('scaleValue').value=town.scale.toFixed(2)+'×';}
+    else{const b=model.buildings.find(b=>'building:'+b.id===selected);$('selectedDescription').textContent=b.name+'は町'+b.town+'に従属。単体移動では入口と敷地が追従し、支道を再計算。親の町を動かすと、この建物も一緒に動きます。';}
+  }
+  function renderStatus(){
+    const v=solution.validation,isValid=v.ok;
+    $('validationValue').textContent=isValid?'検査OK':'検査NG';$('validationValue').className='stat-value '+(isValid?'good':'bad');
+    $('validationNote').textContent=isValid?'簡易モデルの条件を満たす':'未成立の候補配置';
+    $('topologyCount').textContent=solution.routes.length+' / '+solution.routes.length;
+    $('routeCount').textContent=v.resolvedRoutes+' / '+v.totalRoutes;$('routeValue').className='stat-value '+(v.resolvedRoutes===v.totalRoutes?'good':'bad');
+    $('protectedCount').textContent=solution.protected.length+' / '+solution.protected.length;
+    $('statusBox').className='status-box'+(isValid?'':' invalid');
+    const action=live?live.label:session.lastAction;
+    $('statusTitle').textContent=action+' · '+(isValid?'検査OK':'検査NG');
+    $('revisionText').textContent=live?'操作中 · 即時再計算':'変更 '+session.revision;
+    $('changeText').textContent=session.revision===0&&!live?'初期配置の道路3本・支道5本・敷地5件を検査しました。':'形状が変わった項目：広域道路 '+lastDiff.main+'本 / 支道 '+lastDiff.branch+'本 / 敷地 '+lastDiff.plots+'件。';
+    $('connectionText').textContent=isValid?'接続ID 8本を維持。全経路が成立し、固定物の位置も変わっていません。':'接続ID 8本と固定物の位置は維持。未成立の配置は成功結果として採用できません。';
+    $('issueList').hidden=!v.errors.length;$('issueList').innerHTML=v.errors.slice(0,5).map(e=>'<li>'+safeText(e.text)+'</li>').join('')+(v.errors.length>5?'<li>ほか'+(v.errors.length-5)+'件。検査欄と経路一覧を確認してください。</li>':'');
+    $('checkList').innerHTML=v.checks.map(c=>'<div class="check"><span>'+c.label+'</span><span class="check-value '+(c.ok?'':'bad')+'">'+(c.ok?(c.id==='overlap'?'重なりなし':c.id==='topology'?'維持':'OK'):'NG')+'</span></div>').join('');
+    $('edgeList').innerHTML=solution.routes.map(r=>'<div class="edge"><span class="edge-id">'+r.id+'</span><span class="edge-label">'+r.label+'</span><span class="edge-state '+(r.valid?'':'bad')+'">'+(r.valid?'OK':'NG')+'</span></div>').join('');
+    $('undoButton').disabled=session.history.length===0||!!live;
+    $('resetButton').disabled=JSON.stringify(currentModel())===JSON.stringify(Core.createInitial());
+  }
+  function render(){renderMap();renderInspector();renderStatus();}
+  function selectObject(id){finishLive();selected=id;$('fieldMessage').textContent='';renderInspector();renderMap();}
+  function applyModel(model,label){
+    finishLive();previousSolution=solution;session=Core.commit(session,model,label);solution=Core.solve(session.model);lastDiff=Core.diff(previousSolution,solution);render();announce(label+'。'+(solution.validation.ok?'検査OK。接続ID8本を維持しています。':'検査NG。'+solution.validation.errors[0].text));
+  }
+  function beginLive(label){if(!live)live={base:Core.clone(session),before:solution,model:Core.clone(session.model),label};}
+  function updateLive(model){live.model=model;solution=Core.solve(model);lastDiff=Core.diff(live.before,solution);render();}
+  function finishLive(){
+    if(!live)return;
+    const completed=live;live=null;session=Core.commit(completed.base,completed.model,completed.label);previousSolution=completed.before;solution=Core.solve(session.model);lastDiff=Core.diff(previousSolution,solution);renderStatus();announce(completed.label+'。'+(solution.validation.ok?'検査OK。':'検査NG。'+solution.validation.errors[0].text));
+  }
+  function cancelLive(){if(!live)return;session=live.base;solution=live.before;live=null;lastDiff={main:0,branch:0,plots:0,buildings:0};render();announce('操作を取り消しました。');}
+  function nudge(dx,dy){const pos=Core.positionOf(currentModel(),selected);applyModel(Core.withPosition(currentModel(),selected,pos.x+dx,pos.y+dy),labelFor(selected)+'を移動');}
+  $('objectSelect').addEventListener('change',event=>selectObject(event.target.value));
+  $('positionForm').addEventListener('submit',event=>{event.preventDefault();const x=$('positionX').valueAsNumber,y=$('positionY').valueAsNumber;if(!Number.isFinite(x)||!Number.isFinite(y)){ $('fieldMessage').textContent='XとYに数値を入力してください。';return; }$('fieldMessage').textContent='';applyModel(Core.withPosition(currentModel(),selected,x,y),labelFor(selected)+'の座標を変更');});
+  document.querySelectorAll('[data-nudge]').forEach(button=>button.addEventListener('click',()=>{const delta={left:[-10,0],right:[10,0],up:[0,-10],down:[0,10]}[button.dataset.nudge];nudge(...delta);}));
+  $('townScale').addEventListener('input',event=>{if(!selected.startsWith('town:'))return;beginLive(labelFor(selected)+'の規模を変更');updateLive(Core.withScale(currentModel(),selected.split(':')[1],Number(event.target.value)));});
+  $('townScale').addEventListener('change',()=>{finishLive();render();});
+  $('townScale').addEventListener('blur',()=>{if(live&&!drag){finishLive();render();}});
+  $('undoButton').addEventListener('click',()=>{finishLive();previousSolution=solution;session=Core.undo(session);solution=Core.solve(session.model);lastDiff=Core.diff(previousSolution,solution);render();announce('元に戻しました。'+(solution.validation.ok?'検査OK。':'検査NG。'));});
+  $('resetButton').addEventListener('click',()=>{selected='town:A';applyModel(Core.createInitial(),'初期配置へ戻しました');});
+  $('exampleTown').addEventListener('click',()=>{selected='town:A';applyModel(Core.withPosition(Core.createInitial(),'town:A',360,330),'町Aを移動する例');});
+  $('exampleBuilding').addEventListener('click',()=>{selected='building:smith';applyModel(Core.withPosition(Core.createInitial(),'building:smith',370,365),'鍛冶屋を移動する例');});
+  $('exampleScale').addEventListener('click',()=>{selected='town:A';applyModel(Core.withScale(Core.createInitial(),'A',1.25),'町Aを1.25倍へ拡張する例');});
+  $('exampleInvalid').addEventListener('click',()=>{selected='building:smith';applyModel(Core.withPosition(Core.createInitial(),'building:smith',530,450),'固定遺構へ重ねる例');});
+  function mapPoint(event){const matrix=map.getScreenCTM();if(!matrix)return null;return new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());}
+  map.addEventListener('pointerdown',event=>{
+    if(event.button!==0||drag)return;const object=event.target.closest('[data-object]');if(!object)return;const point=mapPoint(event);if(!point)return;
+    finishLive();selected=object.dataset.object;const position=Core.positionOf(session.model,selected);drag={pointerId:event.pointerId,start:point,position,moved:false,id:selected};
+    map.setPointerCapture(event.pointerId);map.classList.add('is-dragging');map.focus({preventScroll:true});renderInspector();renderMap();event.preventDefault();
+  });
+  map.addEventListener('pointermove',event=>{
+    if(!drag||event.pointerId!==drag.pointerId)return;const point=mapPoint(event);if(!point)return;const dx=point.x-drag.start.x,dy=point.y-drag.start.y;if(!drag.moved&&Math.abs(dx)+Math.abs(dy)<1)return;
+    drag.moved=true;beginLive(labelFor(drag.id)+'をドラッグ移動');const x=Math.round(drag.position.x+dx),y=Math.round(drag.position.y+dy);updateLive(Core.withPosition(live.base.model,drag.id,x,y));
+  });
+  function finishDrag(event,cancel){if(!drag||event.pointerId!==drag.pointerId)return;const captured=drag.pointerId;drag=null;map.classList.remove('is-dragging');if(map.hasPointerCapture(captured))map.releasePointerCapture(captured);if(cancel)cancelLive();else finishLive();render();}
+  map.addEventListener('pointerup',event=>finishDrag(event,false));map.addEventListener('pointercancel',event=>finishDrag(event,true));
+  map.addEventListener('lostpointercapture',event=>{if(drag&&event.pointerId===drag.pointerId)finishDrag(event,true);});
+  map.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&drag){const pointerId=drag.pointerId;drag=null;map.classList.remove('is-dragging');if(map.hasPointerCapture(pointerId))map.releasePointerCapture(pointerId);cancelLive();event.preventDefault();return;}
+    const object=event.target.closest('[data-object]');if(object)selected=object.dataset.object;
+    if(event.key==='Enter'||event.key===' '){event.preventDefault();if(object)selectObject(object.dataset.object);return;}
+    const step=event.shiftKey?1:10,delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[event.key];if(!delta)return;event.preventDefault();nudge(...delta);
+  });
+  Object.defineProperty(window,'__elvatonLevel',{value:Object.freeze({getState:()=>Core.clone({model:currentModel(),solution,selectedId:selected,undoDepth:session.history.length,revision:session.revision,lastAction:live?live.label:session.lastAction,changed:lastDiff,livePreview:!!live})}),writable:false,configurable:false});
+  render();
+})();
+</script>
+</body>
+</html>

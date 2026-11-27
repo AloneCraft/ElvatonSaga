@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1140" viewBox="0 0 1280 1140" role="img" aria-labelledby="title desc">
+<title id="title">変更の影響を追って、必要な部分を更新する</title>
+<desc id="desc">設計案：変更前後の占有範囲と依存関係から対象を求める。全マップを毎回作り直す前提にはしない。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">変更の影響を追って、必要な部分を更新する</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">設計案：変更前後の占有範囲と依存関係から対象を求める。全マップを毎回作り直す前提にはしない。</text>
+<rect x="362" y="180" width="556" height="133" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="382" y="218" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">町・建物の位置や規模を変更</text>
+<text x="382" y="262" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">位置・所属・接続・固定条件の差分を記録</text>
+<path d="M640,313 L640,350" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="362" y="350" width="556" height="133" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="382" y="388" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">影響範囲を求める</text>
+<text x="382" y="432" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">旧位置・新位置・道路端点・参照先を追跡</text>
+<path d="M640,483 L640,520 L240,520 L240,555" fill="none" stroke="#5ad5cb" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M640,520 L640,555" fill="none" stroke="#5ad5cb" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M640,520 L1040,520 L1040,555" fill="none" stroke="#5ad5cb" stroke-width="2" marker-end="url(#arrow)"/>
+<rect x="64" y="555" width="352" height="182" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="84" y="593" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">地形・敷地・接地</text>
+<text x="84" y="637" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">保護範囲と境界を確認。</text>
+<text x="84" y="665" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">必要な形状を更新。</text>
+<rect x="464" y="555" width="352" height="182" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="484" y="593" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">道路・入口・内部接続</text>
+<text x="484" y="637" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">接続条件に従って再計算。</text>
+<text x="484" y="665" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">旧経路と交差部を整理。</text>
+<rect x="864" y="555" width="352" height="182" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="884" y="593" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">配置物と参照</text>
+<text x="884" y="637" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">NPC・イベント等の位置と</text>
+<text x="884" y="665" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">安定IDによる参照を整合。</text>
+<path d="M240,737 L240,773 L640,773" fill="none" stroke="#33465f" stroke-width="2"/>
+<path d="M1040,737 L1040,773 L640,773" fill="none" stroke="#33465f" stroke-width="2"/>
+<path d="M640,737 L640,805" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="190" y="805" width="900" height="144" rx="16" fill="#132e31" stroke="#5ad5cb" stroke-width="1.4"/>
+<text x="214" y="848.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="24" font-weight="700">歩行経路・衝突・到達性・参照を検査</text>
+<text x="214" y="889.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">成立 → 新しい生成版へ反映    /    不成立 → 理由を表示して修正・復元</text>
+<text x="64" y="1010.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">相互依存する地形と道路などは、再計算の収束・打切り条件を定める。固定対象を黙って変更しない。</text>
+<path d="M44,1073 L1236,1073" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="1102" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">矢印は概念上の依存です。並列実行・再評価・確定タイミングの詳細と、性能目標は実装設計と検証で決めます。</text>
+</svg>

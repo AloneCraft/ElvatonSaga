@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1070" viewBox="0 0 1280 1070" role="img" aria-labelledby="title desc">
+<title id="title">MassEntityと行動ブロックの役割</title>
+<desc id="desc">技術前提：Unreal EngineのMassEntity。下図の役割分担・データ項目・処理の接続は設計案です。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">MassEntityと行動ブロックの役割</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">技術前提：Unreal EngineのMassEntity。下図の役割分担・データ項目・処理の接続は設計案です。</text>
+<rect x="44" y="190" width="570" height="160" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="219.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">編集する情報</text>
+<text x="64" y="252" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">行動方針の定義</text>
+<text x="64" y="296" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">Scratch風のブロック → 構造の検査 → 実行用の表現</text>
+<text x="64" y="324" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">複数の人物で共有できる方針と、人物ごとの状態を分ける</text>
+<rect x="650" y="190" width="586" height="160" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="670" y="219.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">実行時の情報</text>
+<text x="670" y="252" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">ゲーム世界の情報</text>
+<text x="670" y="296" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">人物・対象・地形・指示・行動結果</text>
+<text x="670" y="324" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">認識できる情報と、現在の実際の状態を区別する</text>
+<path d="M329,350 L329,405" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<path d="M943,350 L943,405" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="44" y="405" width="1192" height="338" rx="20" fill="#0d2029" stroke="#315c61" stroke-width="1.4"/>
+<text x="68" y="446.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="25" font-weight="700">MassEntity上の状態と処理</text>
+<rect x="68" y="480" width="364" height="224" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="88" y="518" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">状態：Fragments</text>
+<text x="88" y="562" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">役割・状態・対象参照</text>
+<text x="88" y="590" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">ブロック実行位置など</text>
+<text x="88" y="618" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">保存用人物IDと実行時参照を分ける</text>
+<rect x="458" y="480" width="364" height="224" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="478" y="518" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">判断：Processors</text>
+<text x="478" y="562" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">認識した情報を参照</text>
+<text x="478" y="590" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">ブロック条件を評価</text>
+<text x="478" y="618" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">行動候補と優先度を判断</text>
+<rect x="848" y="480" width="364" height="224" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="868" y="518" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">行動要求</text>
+<text x="868" y="562" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">移動・攻撃・支援の要求</text>
+<text x="868" y="590" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">対象と成立条件を確認</text>
+<text x="868" y="618" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">結果を人物状態へ戻す</text>
+<path d="M432,585 L458,585" fill="none" stroke="#5ad5cb" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M822,585 L848,585" fill="none" stroke="#5ad5cb" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M1010,743 L1010,790" fill="none" stroke="#5ad5cb" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="44" y="790" width="1192" height="151" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="68" y="832.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">描画・物理・経路・アニメーションとの接続</text>
+<text x="68" y="872.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="20" font-weight="400">Actorとの対応や周辺プラグインの採否は別途設計する。MassEntityの採用だけで、</text>
+<text x="68" y="905.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="20" font-weight="400">すべてのAI・表示・物理が自動的に完成するという前提にはしない。</text>
+<path d="M44,1003 L1236,1003" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="1032" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">用語の根拠：Epic Games「MassEntity Overview」。UEの版・周辺機能・実装詳細は仕様本文を参照。</text>
+</svg>

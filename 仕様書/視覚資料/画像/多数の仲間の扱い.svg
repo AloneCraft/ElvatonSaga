@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="960" viewBox="0 0 1280 960" role="img" aria-labelledby="title desc">
+<title id="title">「多い」を複数の条件に分けて考える</title>
+<desc id="desc">100人を必須数・最低数・上限・性能保証にしません。多数を扱う体験と、評価する条件を明確にします。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">「多い」を複数の条件に分けて考える</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">100人を必須数・最低数・上限・性能保証にしません。多数を扱う体験と、評価する条件を明確にします。</text>
+<rect x="44" y="195" width="580" height="190" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="224.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">観点 01</text>
+<text x="64" y="257" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">編成する人数</text>
+<text x="64" y="301" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">誰がパーティーに所属するか。</text>
+<text x="64" y="329" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">所属・役割・状態を保持する。</text>
+<rect x="656" y="195" width="580" height="190" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="676" y="224.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">観点 02</text>
+<text x="676" y="257" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">同時に活動する人数</text>
+<text x="676" y="301" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">同じ場面で移動や戦闘をする人物。</text>
+<text x="676" y="329" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">編成数と同じかは未確定。</text>
+<rect x="44" y="413" width="580" height="190" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="64" y="442.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">観点 03</text>
+<text x="64" y="475" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">画面に表示する人数</text>
+<text x="64" y="519" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">視界と表示品質に応じた見せ方。</text>
+<text x="64" y="547" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">見えない人物の状態も区別する。</text>
+<rect x="656" y="413" width="580" height="190" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="676" y="442.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">観点 04</text>
+<text x="676" y="475" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="23" font-weight="700">AIを更新する対象</text>
+<text x="676" y="519" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">状況や重要度に応じた判断処理。</text>
+<text x="676" y="547" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">更新頻度と応答品質を評価する。</text>
+<rect x="44" y="680" width="1192" height="167" rx="16" fill="#172438"/>
+<text x="68" y="722.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="24" font-weight="700">評価条件を組み合わせる</text>
+<rect x="68" y="749" width="264" height="57" rx="16" fill="#121b2a"/>
+<text x="86" y="785.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">味方数・敵数</text>
+<rect x="354" y="749" width="264" height="57" rx="16" fill="#121b2a"/>
+<text x="372" y="785.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">役割と行動の種類</text>
+<rect x="640" y="749" width="264" height="57" rx="16" fill="#121b2a"/>
+<text x="658" y="785.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">地形と密集度</text>
+<rect x="926" y="749" width="264" height="57" rx="16" fill="#121b2a"/>
+<text x="944" y="785.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">表示品質・機材</text>
+<path d="M44,893 L1236,893" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="922" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">区分と評価の進め方は設計案。具体的な目標人数・機材・合格基準は、測定と体験確認を踏まえて決めます。</text>
+</svg>

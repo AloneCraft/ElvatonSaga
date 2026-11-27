@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" role="img" aria-labelledby="title desc">
+<title id="title">町・建物を動かして、自動整合を確かめる</title>
+<desc id="desc">画面構成案：2Dの模式マップで配置と接続の変化を見る。操作できるHTMLを同梱しています。</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#5ad5cb"/></marker></defs>
+<rect width="100%" height="100%" fill="#0a0e16"/>
+<text x="44" y="40.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">ELVATON SAGA  /  仕様書 v1.2</text>
+<text x="44" y="88.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="32" font-weight="700">町・建物を動かして、自動整合を確かめる</text>
+<text x="44" y="124" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400">画面構成案：2Dの模式マップで配置と接続の変化を見る。操作できるHTMLを同梱しています。</text>
+<rect x="44" y="180" width="896" height="630" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="66" y="217.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">配置と接続のプレビュー</text>
+<path d="M44,238 L940,238" fill="none" stroke="#33465f" stroke-width="2"/>
+<rect x="65" y="261" width="854" height="440" rx="12" fill="#102925" stroke="#315547" stroke-width="1.4"/>
+<path d="M125,261 Q165,481.0 120,701" fill="none" stroke="#205469" stroke-width="26"/>
+<rect x="535.72" y="357.6" width="250" height="175" rx="25" fill="#254334" stroke="#586e49" stroke-width="1.4"/>
+<path d="M77,533.8 L141,533.8 L275,533.8 L645.72,454.6" fill="none" stroke="#b29b6f" stroke-width="14"/>
+<path d="M123,533.8 L159,533.8" fill="none" stroke="#d3c3a3" stroke-width="19"/>
+<circle cx="645.72" cy="454.6" r="18" fill="#c4a56e"/>
+<path d="M645.72,454.6 L599.72,454.6 L599.72,429.6" fill="none" stroke="#5ad5cb" stroke-width="4"/>
+<path d="M645.72,454.6 L747.72,454.6 L747.72,414.6" fill="none" stroke="#5ad5cb" stroke-width="4"/>
+<path d="M645.72,454.6 L717.72,454.6 L717.72,532.6" fill="none" stroke="#5ad5cb" stroke-width="4"/>
+<rect x="567.72" y="381.6" width="64" height="48" rx="5" fill="#776146" stroke="#e7bd78" stroke-width="1.4"/>
+<path d="M562.72,389.6 L599.72,363.6 L636.72,389.6 Z" fill="#e7bd78"/>
+<rect x="592.72" y="416.6" width="14" height="13" rx="1" fill="#0a0e16"/>
+<rect x="715.72" y="366.6" width="64" height="48" rx="5" fill="#49776e" stroke="#5ad5cb" stroke-width="1.4"/>
+<path d="M710.72,374.6 L747.72,348.6 L784.72,374.6 Z" fill="#5ad5cb"/>
+<rect x="740.72" y="401.6" width="14" height="13" rx="1" fill="#0a0e16"/>
+<rect x="685.72" y="484.6" width="64" height="48" rx="5" fill="#776146" stroke="#e7bd78" stroke-width="1.4"/>
+<path d="M680.72,492.6 L717.72,466.6 L754.72,492.6 Z" fill="#e7bd78"/>
+<rect x="710.72" y="519.6" width="14" height="13" rx="1" fill="#0a0e16"/>
+<text x="87" y="290.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">固定の橋</text>
+<text x="645.72" y="559.6" text-anchor="middle" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">町A  /  同じID</text>
+<text x="747.72" y="337.6" text-anchor="middle" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">建物B</text>
+<text x="68" y="756.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="19" font-weight="400">町のアンカーと建物を移動 → 道路・入口・周囲の敷地が追従</text>
+<rect x="964" y="180" width="432" height="630" rx="16" fill="#121b2a" stroke="#33465f" stroke-width="1.4"/>
+<text x="986" y="217.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="700">位置の編集と確認</text>
+<path d="M964,238 L1396,238" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="986" y="277.0" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">編集対象</text>
+<rect x="986" y="295" width="388" height="40" rx="8" fill="#244b51" stroke="#47847e" stroke-width="1.4"/>
+<text x="1180.0" y="322.0" text-anchor="middle" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">町A / 建物B を選択</text>
+<text x="986" y="390.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">横の位置</text>
+<text x="1374" y="390.0" text-anchor="end" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">表示例</text>
+<path d="M986,420 L1374,420" fill="none" stroke="#33465f" stroke-width="6"/>
+<path d="M986,420 L1226.56,420" fill="none" stroke="#5ad5cb" stroke-width="6"/>
+<text x="986" y="484.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">縦の位置</text>
+<text x="1374" y="484.0" text-anchor="end" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">表示例</text>
+<path d="M986,514 L1374,514" fill="none" stroke="#33465f" stroke-width="6"/>
+<path d="M986,514 L1148.96,514" fill="none" stroke="#5ad5cb" stroke-width="6"/>
+<text x="986" y="578.0" text-anchor="start" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">町の規模</text>
+<text x="1374" y="578.0" text-anchor="end" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400">表示例</text>
+<path d="M986,608 L1374,608" fill="none" stroke="#33465f" stroke-width="6"/>
+<path d="M986,608 L1211.04,608" fill="none" stroke="#5ad5cb" stroke-width="6"/>
+<rect x="986" y="667" width="388" height="65" rx="9" fill="#173a34" stroke="#3f7c6c" stroke-width="1.4"/>
+<text x="1005" y="707.0" text-anchor="start" fill="#5ad5cb" font-family="Noto Sans CJK JP, sans-serif" font-size="18" font-weight="400">接続関係と未整合の理由を表示</text>
+<rect x="986" y="751" width="188" height="40" rx="8" fill="#172438" stroke="#33465f" stroke-width="1.4"/>
+<text x="1080.0" y="778.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">元に戻す</text>
+<rect x="1186" y="751" width="188" height="40" rx="8" fill="#172438" stroke="#33465f" stroke-width="1.4"/>
+<text x="1280.0" y="778.0" text-anchor="middle" fill="#e9eef7" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">初期状態へ</text>
+<text x="44" y="870.0" text-anchor="start" fill="#e7bd78" font-family="Noto Sans CJK JP, sans-serif" font-size="21" font-weight="400">確認すること：接続の維持 / 変更した範囲 / 保護対象 / 不成立時の扱い</text>
+<path d="M44,933 L1396,933" fill="none" stroke="#33465f" stroke-width="2"/>
+<text x="44" y="962" text-anchor="start" fill="#bac7d8" font-family="Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400">画面の模式図であり実ブラウザーのキャプチャではありません。HTMLは説明用の2D計算で、UEの3Dレベル生成を実行しません。</text>
+</svg>
