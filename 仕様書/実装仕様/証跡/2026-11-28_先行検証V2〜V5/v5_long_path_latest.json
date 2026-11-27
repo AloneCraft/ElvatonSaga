@@ -1,0 +1,9 @@
+{
+  "test": "Evs.Risk.V5.LongPath",
+  "boundsVolumes": 11,
+  "navUnlockWaitSeconds": 1.844,
+  "navBuildSeconds": 0.242,
+  "maxSearchNodes": 65536,
+  "path": {"found": true, "partial": false, "lengthM": 2291.83, "points": 84, "endGapCm": 0.0, "querySeconds": 0.00052},
+  "limited2048": {"found": true, "partial": false, "lengthM": 2291.83, "endGapCm": 0.0}
+}

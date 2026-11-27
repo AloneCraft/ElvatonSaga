@@ -209,3 +209,34 @@ void AEvsGeneratedActor::BuildSolidBox(const FVector& SizeM, const FLinearColor&
 	EvsVisual::AppendBox(Mesh, FVector3d(-Half.X, -Half.Y, 0.0), FVector3d(Half.X, Half.Y, SizeM.Z * 100.0));
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
 }
+
+void AEvsGeneratedActor::BuildBuilding(const FVector& SizeM, const FEvsBuildingShape& Shape, const FLinearColor& Color)
+{
+	// cm に直す。X は奥行、Y は幅、正面は +X。
+	const double HX = SizeM.X * 50.0;
+	const double HY = SizeM.Y * 50.0;
+	const double Top = SizeM.Z * 100.0;
+	const double Wall = Shape.WallThicknessM * 100.0;
+	const double Floor = Shape.FloorHeightM * 100.0;
+	const double RoofBottom = Top - Wall;
+	const double DoorHalf = FMath::Min(Shape.DoorWidthM * 50.0, HY - Wall);
+	const double DoorTop = FMath::Min(Floor + Shape.DoorHeightM * 100.0, RoofBottom);
+
+	FDynamicMesh3 Mesh;
+	// 床（地面から床の高さまで）。扉の敷居はこの段差になる。
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, 0.0), FVector3d(HX, HY, Floor));
+	// 背面（-X）と両側面（±Y）。
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, Floor), FVector3d(-HX + Wall, HY, RoofBottom));
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX + Wall, -HY, Floor), FVector3d(HX - Wall, -HY + Wall, RoofBottom));
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX + Wall, HY - Wall, Floor), FVector3d(HX - Wall, HY, RoofBottom));
+	// 正面（+X）：扉の左右と、扉の上。
+	EvsVisual::AppendBox(Mesh, FVector3d(HX - Wall, -HY, Floor), FVector3d(HX, -DoorHalf, RoofBottom));
+	EvsVisual::AppendBox(Mesh, FVector3d(HX - Wall, DoorHalf, Floor), FVector3d(HX, HY, RoofBottom));
+	if (DoorTop < RoofBottom)
+	{
+		EvsVisual::AppendBox(Mesh, FVector3d(HX - Wall, -DoorHalf, DoorTop), FVector3d(HX, DoorHalf, RoofBottom));
+	}
+	// 平らな屋根。
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, RoofBottom), FVector3d(HX, HY, Top));
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+}

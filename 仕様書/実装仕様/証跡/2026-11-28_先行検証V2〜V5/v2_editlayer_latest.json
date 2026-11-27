@@ -1,0 +1,14 @@
+{
+  "test": "EvsGpu.Risk.V2.LandscapeEditLayer",
+  "sizeVerts": 253,
+  "writeVerts": [81, 61],
+  "writeSeconds": 0.0013,
+  "mergeSeconds": 0.0458,
+  "readBackMismatch": 0,
+  "collisionChecked": 221,
+  "collisionMismatch": 0,
+  "collisionMissing": 0,
+  "worstErrorCm": 0.0664,
+  "collisionChangedBeforeMerge": 0,
+  "collisionCheckedBeforeMerge": 221
+}

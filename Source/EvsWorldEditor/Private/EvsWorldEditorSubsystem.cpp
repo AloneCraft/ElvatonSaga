@@ -197,7 +197,7 @@ int32 UEvsWorldEditorSubsystem::SyncPreviewActors()
 			Actor->SetActorLabel(FString::Printf(TEXT("EVS_Building_%s"), *Building.Id));
 			// アクターの X が正面の向き。底面は「奥行 × 幅」になる。
 			const FVector Size = EvsWorldDocOps::BuildingSizeM(Building.Type);
-			Actor->BuildSolidBox(FVector(Size.Y, Size.X, Size.Z), BuildingColor(Building.Type));
+			Actor->BuildBuilding(FVector(Size.Y, Size.X, Size.Z), FEvsBuildingShape(), BuildingColor(Building.Type));
 			PreviewActors.Add(Actor);
 		}
 	}

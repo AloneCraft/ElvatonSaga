@@ -1,0 +1,8 @@
+{
+  "test": "Evs.Risk.V3.BuildingNavSave",
+  "navUnlockWaitSeconds": [1.886, 1.489],
+  "navBuildSeconds": 0.015,
+  "door16": {"found": true, "partial": false, "lengthCm": 2209.7, "endGapCm": 0.0, "throughDoor": true},
+  "door06": {"reached": false, "found": true, "partial": true, "endGapCm": 467.0},
+  "reload": {"trianglesBefore": 96, "trianglesAfter": 96, "floorHit": true, "doorOpen": true, "wallHit": true, "savedNavPathUsable": true, "rebuiltNavPathOk": true}
+}

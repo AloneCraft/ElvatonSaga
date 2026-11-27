@@ -64,6 +64,21 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Evs") TObjectPtr<UDynamicMeshComponent> MeshComponent;
 };
 
+// 建物の仮の箱の寸法（03_生成規則.md の定数表「建物」）。単位は m。
+struct FEvsBuildingShape
+{
+	double WallThicknessM = 0.3;
+	double FloorHeightM = 0.15;
+	double DoorWidthM = 1.6;
+	double DoorHeightM = 2.4;
+
+	// 入口の基準点（G5）：扉の中心から外へ・中へ 1.5m。ローカル座標（m）、高さは床。
+	static constexpr double EntranceOffsetM = 1.5;
+	static FVector2D DoorCenterLocalM(const FVector& SizeM) { return FVector2D(SizeM.X * 0.5, 0.0); }
+	static FVector2D EntranceOutsideLocalM(const FVector& SizeM) { return FVector2D(SizeM.X * 0.5 + EntranceOffsetM, 0.0); }
+	static FVector2D EntranceInsideLocalM(const FVector& SizeM) { return FVector2D(SizeM.X * 0.5 - EntranceOffsetM, 0.0); }
+};
+
 // 意味データから作られる生成物の共通アクター。元になった ID を必ず持つ。
 // 名前を参照の根拠にしない（検索は SemanticId で行う）。
 UCLASS()
@@ -78,9 +93,12 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Evs") FName Kind;
 	UPROPERTY(VisibleAnywhere, Category = "Evs") FString InputHash;
 
-	// 【暫定】扉も屋内もない、中の詰まった箱を作る。底面の中心がアクターの位置。
-	// 正式には、扉の開口と1部屋の屋内を持つ箱（03_生成規則.md G5）。
+	// 中の詰まった箱を作る（地面の板など）。底面の中心がアクターの位置。SizeM は (X, Y, 高さ)。
 	void BuildSolidBox(const FVector& SizeM, const FLinearColor& Color);
+
+	// 建物の仮の箱（03_生成規則.md G5）：壁4面、床、平らな屋根、正面の中央に扉の開口。屋内は1部屋。
+	// 底面の中心がアクターの位置。SizeM は (奥行, 幅, 高さ)。正面（扉の面）はローカルの +X 側。
+	void BuildBuilding(const FVector& SizeM, const FEvsBuildingShape& Shape, const FLinearColor& Color);
 
 	UPROPERTY(VisibleAnywhere, Category = "Evs") TObjectPtr<UDynamicMeshComponent> MeshComponent;
 };
