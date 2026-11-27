@@ -1,0 +1,10 @@
+{
+  "mode": "bench100v200",
+  "averageFps": 98.35,
+  "frames": 784,
+  "seconds": 7.971,
+  "alliesAlive": 120,
+  "enemiesAlive": 233,
+  "processorAvgMs": 1.1723,
+  "note": "画面を出さない実行（-RenderOffscreen）での参考値。正式な確認は、利用者が窓で実行して行う"
+}

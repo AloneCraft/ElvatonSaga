@@ -1,0 +1,18 @@
+{
+  "test": "Evs.Risk.V1.MassCombat100v200",
+  "allies": 100,
+  "enemies": 200,
+  "withVisuals": {
+    "frames": 844, "simulatedSeconds": 14.07, "alliesAlive": 0, "enemiesAlive": 174, "deaths": 126,
+    "processorAvgMs": 1.9813, "processorMaxMs": 29.5126, "processorMaxFrame": 843, "processorSteadyMaxMs": 29.5126,
+    "worldTickWallMsPerFrame": 5.9511, "otherThanProcessorsMsPerFrame": 3.9698,
+    "processorAvgMsByName": { "actorSync": 0.0001, "spatialHash": 0.0497, "targeting": 1.5728, "behavior": 0.0197, "steering": 0.2183, "attack": 0.0118, "damage": 0.0125, "visualSync": 0.0964 }
+  },
+  "noVisuals": {
+    "frames": 844, "simulatedSeconds": 14.07, "alliesAlive": 0, "enemiesAlive": 174, "deaths": 126,
+    "processorAvgMs": 1.9654, "processorMaxMs": 56.5237, "processorMaxFrame": 401, "processorSteadyMaxMs": 56.5237,
+    "worldTickWallMsPerFrame": 4.7503, "otherThanProcessorsMsPerFrame": 2.7849,
+    "processorAvgMsByName": { "actorSync": 0.0001, "spatialHash": 0.0450, "targeting": 1.6688, "behavior": 0.0174, "steering": 0.2073, "attack": 0.0098, "damage": 0.0156, "visualSync": 0.0013 }
+  },
+  "note": "画面なし（-nullrhi）。GPU での描画の時間は含まない。fps は未検証"
+}

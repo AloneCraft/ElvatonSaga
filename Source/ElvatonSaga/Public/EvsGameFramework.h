@@ -197,6 +197,7 @@ private:
 	void SpawnChests();
 	void HandleBattleStateChanged(bool bInBattle);
 	void SetupAutoShot();
+	void SpawnBenchArmies(int32 AllyCount, int32 EnemyCount);
 	void HandleUnitDied(const struct FEvsUnitDeath& Death);
 
 	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
