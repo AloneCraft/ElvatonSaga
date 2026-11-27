@@ -44,7 +44,7 @@
 | `FEvsWalkerTag` | Tag | 通行検査の人物であることの印 |
 | `UEvsPathSubsystem` | World Subsystem | 経路の点列を番号で預かる（Fragment に可変長の配列を持たせない） |
 | `UEvsPathFollowProcessor` | Processor | 経路点に近づいたら次の点へ進め、`FMassMoveTargetFragment` に目標を書く。Steering より前に実行する |
-| `UEvsGroundSnapProcessor` | Processor | Z を経路の区間の高さに合わせる（橋や床の上を正しく歩かせる）。Movement の後に実行する |
+| `UEvsGroundSnapProcessor` | Processor | Z をナビメッシュの面へ合わせる（`UNavigationSystemV1::ProjectPointToNavigation`、探す範囲は上下 2m）。地面・橋・床のどれでも正しい高さになる。Movement の後に実行する。面が見つからない人は前の Z を保ち、その回数を集計に残す |
 | `UEvsPassageStatsProcessor` | Processor | 速さ 0.2m/s 未満が続いた時間を数え、到着を記録する |
 
 守ること：
@@ -52,6 +52,8 @@
 - Processor は Fragment だけを読み書きする。アクターやコンポーネントを探さない。
 - 人物の同一性は `FEvsPersonIdFragment` で追う。Entity のハンドルを保存や報告の ID に使わない（22.16.01、19.02.02）。
 - 経路の要求は `UEvsPathSubsystem` が受け、1フレームあたり最大 20 件まで `UNavigationSystemV1::FindPathSync` で解く。
+- **ナビメッシュに問い合わせる処理は、必ずゲームスレッドで行う。** Mass の Processor は標準では別スレッドで動くので、`UEvsGroundSnapProcessor` は `bRequiresGameThreadExecution = true` にする。`UEvsPathFollowProcessor` と `UEvsPassageStatsProcessor` は Fragment と `UEvsPathSubsystem` の読み取りだけにし、別スレッドで動かしてよい（`UEvsPathSubsystem` の経路の表は、検査の開始前に作り終え、検査中は書き換えない）。
+- 経路が長いので、[06 の「経路探索の上限」](06_UEへの反映.md)の設定を前提にする。
 
 ## 経路
 
@@ -92,6 +94,8 @@
 - 手動：専用タブの「通行検査」。PIE を始め、終わったら自動で止める。
 - 自動：機能試験 `Evs.Mass.Passage.T1`（`AFunctionalTest` 派生の `AEvsPassageTest` をレベルに置く）。
 - 制限時間は PAS-3 の上限 + 60 秒。超えたら不合格で止める。
+- T1 の全行程は約 4km で、歩くだけで 15 分ほどかかる。開発中の確認用に、短い試験 `Evs.Mass.Passage.Short` も作る：町B の広場 → 門 → 最寄りの橋を渡って 100m 先、の1区間だけを100人で歩く（門・街路・橋を通る）。合否の条件は同じ。**受入に使うのは全行程の `Evs.Mass.Passage.T1` である。**
+- 検査中の視点は自由に動かせるカメラ（`ADefaultPawn`）とし、開始時に出発地点の上空 60m から見下ろす位置へ置く。`ElvatonSaga` モジュールの `AEvsGameMode` がこれを設定する。
 
 ## 狭い場所が見つかったとき
 

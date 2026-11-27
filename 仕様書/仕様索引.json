@@ -710,8 +710,8 @@
         "DEC-048"
       ],
       "path": "エルヴァトンサーガ仕様.md",
-      "sha256": "d36c49df820596b807909657e78fdc5c7ac1a8ca1b10c8d3079b87c353faf71c",
-      "size_bytes": 41194
+      "sha256": "9c5567261b5394ccf1cad195ed2c0a115b5d80659d46138c6c63fe3351b16c47",
+      "size_bytes": 41573
     },
     {
       "spec_id": "EVS-SPEC-000002",
@@ -23827,8 +23827,8 @@
         "DEC-045"
       ],
       "path": "22_レベルエディター/05_道路ネットワーク/02_交差点・橋・勾配.md",
-      "sha256": "f65f0f8fdadfdb12258503e278d75f1f0ae92a513719f9fe3aaa0b4e730e686c",
-      "size_bytes": 5895
+      "sha256": "88b1af92f45e5709cbde65b1e3c161aa7a8809d82d7600021fe6c13c181bb024",
+      "size_bytes": 5911
     },
     {
       "spec_id": "EVS-SPEC-000825",
@@ -25603,6 +25603,7 @@
     "decisions": "実装仕様/決定記録.md",
     "milestones": {
       "M1": "実装仕様/M1_レベルエディター/"
-    }
+    },
+    "review": "実装仕様/点検記録.md"
   }
 }
