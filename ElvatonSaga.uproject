@@ -4,15 +4,58 @@
 	"Category": "",
 	"Description": "ELVATON SAGA（エルヴァトンサーガ）",
 	"Modules": [
-		{ "Name": "EvsWorldCore", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "EvsWorldRuntime", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "EvsMass", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "ElvatonSaga", "Type": "Runtime", "LoadingPhase": "Default" },
-		{ "Name": "EvsWorldEditor", "Type": "Editor", "LoadingPhase": "PostEngineInit" }
+		{
+			"Name": "EvsWorldCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "EvsWorldRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "EvsMass",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ElvatonSaga",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "EvsWorldEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
 	],
 	"Plugins": [
-		{ "Name": "MassGameplay", "Enabled": true },
-		{ "Name": "PythonScriptPlugin", "Enabled": true },
-		{ "Name": "EditorScriptingUtilities", "Enabled": true }
+		{
+			"Name": "MassGameplay",
+			"Enabled": true
+		},
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": true
+		},
+		{
+			"Name": "EditorScriptingUtilities",
+			"Enabled": true
+		},
+		{
+			"Name": "MCPClientToolset",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
+			"Name": "ModelContextProtocol",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		}
 	]
 }

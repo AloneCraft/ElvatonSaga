@@ -14,5 +14,7 @@ Saved/
 *.xcworkspace
 Plugins/*/Binaries/
 Plugins/*/Intermediate/
+# 書き出しのときにエンジンが作る記録
+Build/*/FileOpenOrder/
 # 作業用
 Work/
