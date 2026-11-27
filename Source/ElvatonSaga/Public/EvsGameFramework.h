@@ -130,6 +130,13 @@ private:
 	void OnLoad();
 	void OnToggleInventory();
 	void OnUsePotion();
+	void OnConfirm();
+	void OnContinue();
+	void OnMenu();
+	void OnTabNext();
+	void OnTabPrev();
+	// 題名とメニューの間は、移動・攻撃などの遊びの入力を受けない。
+	bool CanUseGameplayInput() const;
 
 	UPROPERTY() TObjectPtr<UInputMappingContext> MappingContext;
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
@@ -145,6 +152,11 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> LoadAction;
 	UPROPERTY() TObjectPtr<UInputAction> InventoryAction;
 	UPROPERTY() TObjectPtr<UInputAction> PotionAction;
+	UPROPERTY() TObjectPtr<UInputAction> ConfirmAction;
+	UPROPERTY() TObjectPtr<UInputAction> ContinueAction;
+	UPROPERTY() TObjectPtr<UInputAction> MenuAction;
+	UPROPERTY() TObjectPtr<UInputAction> TabNextAction;
+	UPROPERTY() TObjectPtr<UInputAction> TabPrevAction;
 };
 
 // ---------------- 画面表示（仕様書 14.02）----------------
@@ -153,17 +165,12 @@ UCLASS()
 class ELVATONSAGA_API AEvsHUD : public AHUD
 {
 	GENERATED_BODY()
-public:
-	void ToggleInventory() { bShowInventory = !bShowInventory; }
-	bool IsInventoryVisible() const { return bShowInventory; }
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	TSharedPtr<SEvsHudWidget> Widget;
-	bool bShowInventory = false;
 };
 
 // ---------------- ゲームの進行役 ----------------
@@ -186,6 +193,10 @@ public:
 	// 読み込みの後など、ワールドの人物と宝箱を、いまの状態に合わせて出し直す。
 	void RebuildUnitsFromState();
 
+	// 保存の枠（いまは1つだけ）から読み込み、主人公と人物を出し直す。読めなければ何も変えずに理由を返す。
+	bool LoadFromDefaultSlot(FString& OutMessage);
+	static const FString& GetDefaultSaveSlot();
+
 	FVector GetStartLocation() const { return StartLocation; }
 	bool IsSceneBuilt() const { return bSceneBuilt; }
 
@@ -197,6 +208,8 @@ private:
 	void SpawnChests();
 	void HandleBattleStateChanged(bool bInBattle);
 	void SetupAutoShot();
+	// 窓のある実行なら題名画面を出す（自動試験・検証用の起動では出さない）。
+	void SetupTitleScreen();
 	void SpawnBenchArmies(int32 AllyCount, int32 EnemyCount);
 	void HandleUnitDied(const struct FEvsUnitDeath& Death);
 

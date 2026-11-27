@@ -287,3 +287,82 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.BehaviorIndex = BehaviorIndex;
 	return Params;
 }
+
+// ---------------- EvsScreenFlow ----------------
+
+bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Title)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Playing;
+	return true;
+}
+
+bool EvsScreenFlow::CanContinue(const FEvsScreenFlowState& State, bool bSaveExists)
+{
+	return State.Screen == EEvsScreen::Title && bSaveExists;
+}
+
+bool EvsScreenFlow::Continue(FEvsScreenFlowState& State, bool bSaveExists)
+{
+	if (!CanContinue(State, bSaveExists))
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Playing;
+	return true;
+}
+
+bool EvsScreenFlow::OpenMenu(FEvsScreenFlowState& State, EEvsMenuTab Tab)
+{
+	if (State.Screen != EEvsScreen::Playing || Tab >= EEvsMenuTab::Count)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Menu;
+	State.Tab = Tab;
+	return true;
+}
+
+bool EvsScreenFlow::CloseMenu(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Menu)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Playing;
+	return true;
+}
+
+bool EvsScreenFlow::CycleTab(FEvsScreenFlowState& State, int32 Direction)
+{
+	if (State.Screen != EEvsScreen::Menu || Direction == 0)
+	{
+		return false;
+	}
+	const int32 Count = static_cast<int32>(EEvsMenuTab::Count);
+	const int32 Next = ((static_cast<int32>(State.Tab) + (Direction > 0 ? 1 : -1)) % Count + Count) % Count;
+	State.Tab = static_cast<EEvsMenuTab>(Next);
+	return true;
+}
+
+bool EvsScreenFlow::AllowsGameplayInput(const FEvsScreenFlowState& State)
+{
+	return State.Screen == EEvsScreen::Playing;
+}
+
+const TCHAR* EvsScreenFlow::TabName(EEvsMenuTab Tab)
+{
+	switch (Tab)
+	{
+	case EEvsMenuTab::Party: return TEXT("仲間");
+	case EEvsMenuTab::Items: return TEXT("持ち物");
+	case EEvsMenuTab::Equipment: return TEXT("装備");
+	case EEvsMenuTab::Quests: return TEXT("クエスト");
+	case EEvsMenuTab::Behavior: return TEXT("行動");
+	case EEvsMenuTab::Settings: return TEXT("設定");
+	default: return TEXT("");
+	}
+}

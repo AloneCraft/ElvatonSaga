@@ -3,6 +3,7 @@
 #include "EvsGameRules.h"
 #include "EvsBattleSubsystem.h"
 #include "EvsHudWidget.h"
+#include "EvsScreenFlowSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsWorldActors.h"
 #include "EvsGroundSubsystem.h"
@@ -37,6 +38,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
+#include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Misc/App.h"
 
@@ -340,6 +342,12 @@ void AEvsPlayerController::EnsureInputObjects()
 	LoadAction = MakeAction(TEXT("IA_Load"), EInputActionValueType::Boolean, true);
 	InventoryAction = MakeAction(TEXT("IA_Inventory"), EInputActionValueType::Boolean, true);
 	PotionAction = MakeAction(TEXT("IA_Potion"), EInputActionValueType::Boolean, false);
+	// 題名とメニューの操作。ゲームを止めている間に使うので、止まっていても受ける。
+	ConfirmAction = MakeAction(TEXT("IA_Confirm"), EInputActionValueType::Boolean, true);
+	ContinueAction = MakeAction(TEXT("IA_Continue"), EInputActionValueType::Boolean, true);
+	MenuAction = MakeAction(TEXT("IA_Menu"), EInputActionValueType::Boolean, true);
+	TabNextAction = MakeAction(TEXT("IA_TabNext"), EInputActionValueType::Boolean, true);
+	TabPrevAction = MakeAction(TEXT("IA_TabPrev"), EInputActionValueType::Boolean, true);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Evs"));
 	auto MapAxis = [this](const UInputAction* Action, FKey Key, bool bSwizzle, bool bNegate)
@@ -374,6 +382,12 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(LoadAction, EKeys::F9);
 	MappingContext->MapKey(InventoryAction, EKeys::I);
 	MappingContext->MapKey(PotionAction, EKeys::Q);
+	MappingContext->MapKey(ConfirmAction, EKeys::Enter);
+	MappingContext->MapKey(ContinueAction, EKeys::C);
+	MappingContext->MapKey(MenuAction, EKeys::Tab);
+	MappingContext->MapKey(MenuAction, EKeys::Escape);
+	MappingContext->MapKey(TabNextAction, EKeys::Right);
+	MappingContext->MapKey(TabPrevAction, EKeys::Left);
 }
 
 void AEvsPlayerController::SetupInputComponent()
@@ -399,6 +413,11 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(LoadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnLoad);
 	Input->BindAction(InventoryAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnToggleInventory);
 	Input->BindAction(PotionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnUsePotion);
+	Input->BindAction(ConfirmAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnConfirm);
+	Input->BindAction(ContinueAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnContinue);
+	Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnMenu);
+	Input->BindAction(TabNextAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnTabNext);
+	Input->BindAction(TabPrevAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnTabPrev);
 }
 
 void AEvsPlayerController::BeginPlay()
@@ -430,6 +449,10 @@ void AEvsPlayerController::Notify(const FString& Message) const
 
 void AEvsPlayerController::OnMove(const FInputActionValue& Value)
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
 		Hero->MoveInput(Value.Get<FVector2D>());
@@ -438,6 +461,10 @@ void AEvsPlayerController::OnMove(const FInputActionValue& Value)
 
 void AEvsPlayerController::OnLook(const FInputActionValue& Value)
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
 		Hero->LookInput(Value.Get<FVector2D>());
@@ -446,6 +473,10 @@ void AEvsPlayerController::OnLook(const FInputActionValue& Value)
 
 void AEvsPlayerController::OnZoom(const FInputActionValue& Value)
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
 		Hero->ZoomInput(Value.Get<float>());
@@ -454,6 +485,10 @@ void AEvsPlayerController::OnZoom(const FInputActionValue& Value)
 
 void AEvsPlayerController::OnAttack()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
 		Hero->Attack();
@@ -462,6 +497,10 @@ void AEvsPlayerController::OnAttack()
 
 void AEvsPlayerController::OnInteract()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
 		FString Message;
@@ -475,6 +514,10 @@ void AEvsPlayerController::OnInteract()
 
 void AEvsPlayerController::OnPause()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
 	{
 		Battle->SetPaused(!Battle->IsPaused());
@@ -483,6 +526,10 @@ void AEvsPlayerController::OnPause()
 
 void AEvsPlayerController::OnOrderFollow()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
 	{
 		Units->SetPartyOrder(EEvsPartyOrder::Follow);
@@ -492,6 +539,10 @@ void AEvsPlayerController::OnOrderFollow()
 
 void AEvsPlayerController::OnOrderAttack()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
 	{
 		Units->SetPartyOrder(EEvsPartyOrder::Attack);
@@ -501,6 +552,10 @@ void AEvsPlayerController::OnOrderAttack()
 
 void AEvsPlayerController::OnOrderHold()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
 	{
 		Units->SetPartyOrder(EEvsPartyOrder::Hold);
@@ -510,6 +565,10 @@ void AEvsPlayerController::OnOrderHold()
 
 void AEvsPlayerController::OnSave()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
 	AEvsPlayerCharacter* Hero = GetEvsCharacter();
 	if (!Save || !Hero)
@@ -529,35 +588,95 @@ void AEvsPlayerController::OnSave()
 
 void AEvsPlayerController::OnLoad()
 {
-	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
-	AEvsPlayerCharacter* Hero = GetEvsCharacter();
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
-	if (!Save || !Hero || !GameMode)
+	FString Message;
+	if (GameMode)
 	{
-		return;
+		GameMode->LoadFromDefaultSlot(Message);
+		Notify(Message);
 	}
-	FString Error;
-	FVector Location;
-	if (!Save->LoadFromSlot(SaveSlotName, Location, Error))
-	{
-		Notify(FString::Printf(TEXT("読み込めませんでした：%s"), *Error));
-		return;
-	}
-	Hero->SetActorLocation(Location + FVector(0.0, 0.0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
-	GameMode->RebuildUnitsFromState();
-	Notify(TEXT("読み込みました"));
 }
 
 void AEvsPlayerController::OnToggleInventory()
 {
-	if (AEvsHUD* Hud = GetHUD<AEvsHUD>())
+	// 持ち物は、メニューの「持ち物」の項目で見る。
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (Flow && Flow->GetState().Screen != EEvsScreen::Title)
 	{
-		Hud->ToggleInventory();
+		Flow->ToggleMenu(EEvsMenuTab::Items);
+	}
+}
+
+bool AEvsPlayerController::CanUseGameplayInput() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	return !Flow || Flow->AllowsGameplayInput();
+}
+
+void AEvsPlayerController::OnConfirm()
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (Flow && Flow->StartNewGame())
+	{
+		Notify(TEXT("はじめから始めます"));
+	}
+}
+
+void AEvsPlayerController::OnContinue()
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Title)
+	{
+		return;
+	}
+	FString Message;
+	Flow->ContinueGame(Message);
+	Notify(Message);
+}
+
+void AEvsPlayerController::OnMenu()
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow)
+	{
+		return;
+	}
+	if (Flow->GetState().Screen == EEvsScreen::Menu)
+	{
+		Flow->CloseMenu();
+	}
+	else
+	{
+		Flow->OpenMenu(EEvsMenuTab::Party);
+	}
+}
+
+void AEvsPlayerController::OnTabNext()
+{
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
+	{
+		Flow->CycleTab(1);
+	}
+}
+
+void AEvsPlayerController::OnTabPrev()
+{
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
+	{
+		Flow->CycleTab(-1);
 	}
 }
 
 void AEvsPlayerController::OnUsePotion()
 {
+	if (!CanUseGameplayInput())
+	{
+		return;
+	}
 	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
 	{
 		FString Message;
@@ -697,6 +816,117 @@ int32 AEvsGameMode::FindBehaviorIndex(const FString& Name) const
 	return Units ? Units->FindBehaviorProgram(Name) : INDEX_NONE;
 }
 
+const FString& AEvsGameMode::GetDefaultSaveSlot()
+{
+	return SaveSlotName;
+}
+
+bool AEvsGameMode::LoadFromDefaultSlot(FString& OutMessage)
+{
+	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
+	if (!Save)
+	{
+		OutMessage = TEXT("読み込めませんでした：保存の仕組みがありません");
+		return false;
+	}
+	FString Error;
+	FVector Location;
+	if (!Save->LoadFromSlot(SaveSlotName, Location, Error))
+	{
+		OutMessage = FString::Printf(TEXT("読み込めませんでした：%s"), *Error);
+		return false;
+	}
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		It->SetActorLocation(Location + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	RebuildUnitsFromState();
+	OutMessage = TEXT("読み込みました");
+	return true;
+}
+
+void AEvsGameMode::SetupTitleScreen()
+{
+	UWorld* World = GetWorld();
+	const bool bVerification = FParse::Param(FCommandLine::Get(), TEXT("EvsAutoShot")) || FParse::Param(FCommandLine::Get(), TEXT("EvsBench"));
+	const bool bShotScreens = FParse::Param(FCommandLine::Get(), TEXT("EvsShotScreens"));
+	if (!World || !World->GetGameViewport() || (bVerification && !bShotScreens))
+	{
+		return;	// 画面のない実行（自動試験）と、検証用の起動では題名を出さない
+	}
+	UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow)
+	{
+		return;
+	}
+	Flow->EnterTitle();
+	if (!bShotScreens)
+	{
+		return;
+	}
+	// 【検証用】-EvsShotScreens：題名 → はじめから → メニューの項目を順に開き、画面を Work/Screens/ へ保存して終了する。
+	// 題名とメニューの間はゲームが止まり、ワールドのタイマーも止まるので、止まらない時計（FTSTicker）で進める。
+	// 各段階で「止まっているか」をログへ書く（自動試験では操作役がいないため、一時停止はここで確かめる）。
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Screens"));
+	TWeakObjectPtr<UEvsScreenFlowSubsystem> WeakFlow = Flow;
+	TWeakObjectPtr<UEvsBattleSubsystem> WeakBattle = World->GetSubsystem<UEvsBattleSubsystem>();
+	auto Report = [WeakFlow, WeakBattle](const TCHAR* Label)
+	{
+		const bool bPaused = WeakBattle.IsValid() && WeakBattle->IsPaused();
+		const int32 Screen = WeakFlow.IsValid() ? static_cast<int32>(WeakFlow->GetState().Screen) : -1;
+		UE_LOG(LogEvsGame, Display, TEXT("画面の確認：%s → 画面 %d（0 題名・1 遊ぶ・2 メニュー）、止まっている %s"), Label, Screen, bPaused ? TEXT("はい") : TEXT("いいえ"));
+	};
+	auto Shot = [Dir, Report](const TCHAR* Name, const TCHAR* Label)
+	{
+		return [Dir, Name, Label, Report]() { Report(Label); FScreenshotRequest::RequestScreenshot(Dir / FString(Name), true, false); };
+	};
+	struct FStep
+	{
+		double Time;
+		TFunction<void()> Action;
+	};
+	TArray<FStep> Steps = {
+		{ 3.0, Shot(TEXT("screens_1_title.png"), TEXT("題名")) },
+		{ 4.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->StartNewGame(); } } },
+		{ 5.0, Shot(TEXT("screens_2_playing.png"), TEXT("はじめから")) },
+		{ 6.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->OpenMenu(EEvsMenuTab::Party); } } },
+		{ 7.0, Shot(TEXT("screens_3_menu_party.png"), TEXT("メニュー：仲間")) },
+		{ 8.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->CycleTab(1); } } },
+		{ 9.0, Shot(TEXT("screens_4_menu_items.png"), TEXT("メニュー：持ち物")) },
+		{ 10.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->CycleTab(-1); WeakFlow->CycleTab(-1); } } },
+		{ 11.0, Shot(TEXT("screens_5_menu_settings.png"), TEXT("メニュー：設定")) },
+		{ 12.0, [WeakFlow, Report]() { if (WeakFlow.IsValid()) { WeakFlow->CloseMenu(); } Report(TEXT("メニューを閉じた")); } },
+		// 利用者が P キーで止めてからメニューを開いて閉じると、止めたままになるか。
+		{ 13.0, [WeakFlow, WeakBattle, Report]()
+			{
+				if (WeakFlow.IsValid() && WeakBattle.IsValid())
+				{
+					WeakBattle->SetPaused(true);
+					WeakFlow->OpenMenu(EEvsMenuTab::Party);
+					WeakFlow->CloseMenu();
+				}
+				Report(TEXT("利用者が止めてからメニューを開いて閉じた"));
+				if (WeakBattle.IsValid())
+				{
+					WeakBattle->SetPaused(false);
+				}
+				Report(TEXT("利用者が再開した"));
+			} },
+		{ 15.0, []() { FPlatformMisc::RequestExit(false); } },
+	};
+	const double Start = FPlatformTime::Seconds();
+	TSharedRef<int32> Next = MakeShared<int32>(0);
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("EvsShotScreens"), 0.f, [Steps, Start, Next](float) -> bool
+	{
+		const double Elapsed = FPlatformTime::Seconds() - Start;
+		while (*Next < Steps.Num() && Elapsed >= Steps[*Next].Time)
+		{
+			Steps[(*Next)++].Action();
+		}
+		return *Next < Steps.Num();
+	});
+}
+
 void AEvsGameMode::StartPlay()
 {
 	// 行動プログラムは、人物を出す前に登録しておく。
@@ -726,6 +956,7 @@ void AEvsGameMode::StartPlay()
 	SpawnMissingCompanions();
 	SpawnEnemies();
 	SpawnChests();
+	SetupTitleScreen();
 	SetupAutoShot();
 }
 

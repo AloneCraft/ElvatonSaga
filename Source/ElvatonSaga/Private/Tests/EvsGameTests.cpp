@@ -10,6 +10,7 @@
 #include "EvsBattleSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsGroundSubsystem.h"
+#include "EvsScreenFlowSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -366,6 +367,96 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 
 	Wrapper.ForwardErrorMessages(this);
 	Wrapper.EndPlayInTestWorld();
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// ---------------- 画面の移り方（題名・遊ぶ・メニュー）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameScreenFlowTest, "Evs.Game.Rules.ScreenFlow", EvsGameTestFlags)
+bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
+{
+	FEvsScreenFlowState State;
+	TestTrue(TEXT("初めは題名画面"), State.Screen == EEvsScreen::Title);
+	TestFalse(TEXT("題名では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(State));
+	TestFalse(TEXT("題名からメニューは開けない"), EvsScreenFlow::OpenMenu(State, EEvsMenuTab::Items));
+	TestFalse(TEXT("保存がなければ「つづきから」はできない"), EvsScreenFlow::Continue(State, false));
+	TestTrue(TEXT("できなかったときは題名のまま"), State.Screen == EEvsScreen::Title);
+
+	{
+		FEvsScreenFlowState Copy = State;
+		TestTrue(TEXT("保存があれば「つづきから」で遊ぶ画面へ"), EvsScreenFlow::Continue(Copy, true) && Copy.Screen == EEvsScreen::Playing);
+	}
+	TestTrue(TEXT("「はじめから」で遊ぶ画面へ"), EvsScreenFlow::StartNew(State) && State.Screen == EEvsScreen::Playing);
+	TestTrue(TEXT("遊ぶ画面では遊びの入力を受ける"), EvsScreenFlow::AllowsGameplayInput(State));
+	TestFalse(TEXT("遊んでいる間に「はじめから」はできない"), EvsScreenFlow::StartNew(State));
+	TestFalse(TEXT("遊んでいる間に「つづきから」はできない"), EvsScreenFlow::Continue(State, true));
+	TestFalse(TEXT("開いていないメニューは閉じられない"), EvsScreenFlow::CloseMenu(State));
+	TestFalse(TEXT("遊んでいる間は項目を動かせない"), EvsScreenFlow::CycleTab(State, 1));
+
+	TestTrue(TEXT("メニューを開ける"), EvsScreenFlow::OpenMenu(State, EEvsMenuTab::Quests) && State.Screen == EEvsScreen::Menu && State.Tab == EEvsMenuTab::Quests);
+	TestFalse(TEXT("メニューでは遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(State));
+	TestFalse(TEXT("メニューを二重には開けない"), EvsScreenFlow::OpenMenu(State, EEvsMenuTab::Party));
+
+	// 項目を一周させると元へ戻る。逆向きも同じ。端では反対の端へ回る。
+	const int32 Count = static_cast<int32>(EEvsMenuTab::Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		EvsScreenFlow::CycleTab(State, 1);
+	}
+	TestTrue(TEXT("右へ一周すると元の項目"), State.Tab == EEvsMenuTab::Quests);
+	State.Tab = EEvsMenuTab::Party;
+	EvsScreenFlow::CycleTab(State, -1);
+	TestTrue(TEXT("先頭から左へ動かすと最後の項目"), State.Tab == EEvsMenuTab::Settings);
+	EvsScreenFlow::CycleTab(State, 1);
+	TestTrue(TEXT("最後から右へ動かすと先頭の項目"), State.Tab == EEvsMenuTab::Party);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		TestTrue(TEXT("どの項目にも名前がある"), FCString::Strlen(EvsScreenFlow::TabName(static_cast<EEvsMenuTab>(Index))) > 0);
+	}
+
+	TestTrue(TEXT("メニューを閉じると遊ぶ画面へ"), EvsScreenFlow::CloseMenu(State) && State.Screen == EEvsScreen::Playing);
+	return true;
+}
+
+// 題名とメニューの間はゲームを止める要求を出し、閉じると取り下げる。
+// エンジンの一時停止は手元の操作役がいないと効かないので、ここでは要求の出し入れだけを確かめる。
+// 実際に止まること、利用者が止めていた場合に止めたままになることは、Tools/shotscreens.bat のログで確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameScreenFlowHoldTest, "Evs.Game.Flow.HoldAndRelease", EvsGameTestFlags)
+bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>();
+	if (TestNotNull(TEXT("画面の移り方のサブシステム"), Flow) && TestNotNull(TEXT("戦闘の進行のサブシステム"), Battle))
+	{
+		TestTrue(TEXT("画面のない実行では、題名を出さずに遊ぶ画面から始まる"), Flow->GetState().Screen == EEvsScreen::Playing);
+		TestFalse(TEXT("始めは止める要求を出していない"), Flow->IsHoldingGame());
+
+		Flow->EnterTitle();
+		TestTrue(TEXT("題名の間は止める要求を出す"), Flow->IsHoldingGame());
+		TestFalse(TEXT("題名の間は遊びの入力を受けない"), Flow->AllowsGameplayInput());
+		TestTrue(TEXT("「はじめから」で遊ぶ画面へ"), Flow->StartNewGame());
+		TestFalse(TEXT("遊び始めると要求を取り下げる"), Flow->IsHoldingGame());
+
+		TestTrue(TEXT("メニューを開ける"), Flow->OpenMenu(EEvsMenuTab::Party));
+		TestTrue(TEXT("メニューの間は止める要求を出す"), Flow->IsHoldingGame());
+		Flow->ToggleMenu(EEvsMenuTab::Items);
+		TestTrue(TEXT("開いたまま別の項目を選ぶと、項目が切り替わる"), Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Items);
+		Flow->ToggleMenu(EEvsMenuTab::Items);
+		TestTrue(TEXT("同じ項目をもう一度選ぶと閉じる"), Flow->GetState().Screen == EEvsScreen::Playing);
+		TestFalse(TEXT("メニューを閉じると要求を取り下げる"), Flow->IsHoldingGame());
+		Flow->CloseMenu();
+		TestFalse(TEXT("閉じたメニューをもう一度閉じても、要求の状態は変わらない"), Flow->IsHoldingGame());
+	}
 	Wrapper.DestroyTestWorld(true);
 	return true;
 }

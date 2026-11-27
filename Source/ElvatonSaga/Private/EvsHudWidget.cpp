@@ -4,6 +4,7 @@
 #include "EvsGameRules.h"
 #include "EvsBattleSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsScreenFlowSubsystem.h"
 #include "Algo/Reverse.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -11,6 +12,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace
@@ -53,6 +55,8 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		SNew(SOverlay)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(16.f)
 		[
+			SNew(SBox).Visibility(this, &SEvsHudWidget::GetPlayingHudVisibility)
+			[
 			MakePanel(
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
@@ -65,9 +69,12 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 					SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
 					.Text(this, &SEvsHudWidget::GetQuestText)
 				])
+			]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f)
 		[
+			SNew(SBox).Visibility(this, &SEvsHudWidget::GetPlayingHudVisibility)
+			[
 			MakePanel(
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
@@ -78,19 +85,65 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 				[
 					SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
-					.Text(FText::FromString(TEXT("WASD 移動 / マウス 視点 / ホイール 寄り引き / 左クリック・スペース 攻撃 / E 調べる / Q 回復薬\n1 追従 / 2 攻撃 / 3 待機 / P 一時停止 / I 持ち物 / F5 保存 / F9 読み込み")))
+					.Text(FText::FromString(TEXT("WASD 移動 / マウス 視点 / ホイール 寄り引き / 左クリック・スペース 攻撃 / E 調べる / Q 回復薬\n1 追従 / 2 攻撃 / 3 待機 / P 一時停止 / Tab・Esc メニュー / I 持ち物 / F5 保存 / F9 読み込み")))
 				])
+			]
 		]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(16.f)
+		// 題名画面：画面全体を暗くして、中央に題名と操作を出す。
+		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
 			SNew(SBorder)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(Panel)
-			.Padding(10.f)
-			.Visibility(this, &SEvsHudWidget::GetInventoryVisibility)
+			.BorderBackgroundColor(FLinearColor(0.02f, 0.03f, 0.06f, 0.92f))
+			.Visibility(this, &SEvsHudWidget::GetTitleVisibility)
+			.HAlign(HAlign_Center).VAlign(VAlign_Center)
 			[
-				SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor::White)
-				.Text(this, &SEvsHudWidget::GetInventoryText)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(STextBlock).Font(HudFont(48)).ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.4f))
+					.Text(FText::FromString(TEXT("ELVATON SAGA")))
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 8.f, 0.f, 32.f)
+				[
+					SNew(STextBlock).Font(HudFont(20)).ColorAndOpacity(FLinearColor(0.85f, 0.85f, 0.9f))
+					.Text(FText::FromString(TEXT("エルヴァトンサーガ")))
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(STextBlock).Font(HudFont(18)).ColorAndOpacity(FLinearColor::White).Justification(ETextJustify::Center)
+					.Text(this, &SEvsHudWidget::GetTitleText)
+				]
+			]
+		]
+		// メニュー：中央に、項目の並びと、選んだ項目の中身を出す。
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.8f))
+			.Padding(20.f)
+			.Visibility(this, &SEvsHudWidget::GetMenuVisibility)
+			[
+				SNew(SBox).MinDesiredWidth(720.f).MinDesiredHeight(420.f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Font(HudFont(18)).ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
+						.Text(this, &SEvsHudWidget::GetMenuTabsText)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 0.f)
+					[
+						SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(FLinearColor::White)
+						.Text(this, &SEvsHudWidget::GetMenuBodyText)
+					]
+					+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Bottom).Padding(0.f, 14.f, 0.f, 0.f)
+					[
+						SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
+						.Text(FText::FromString(TEXT("← → 項目を切り替える / Tab・Esc 閉じる（メニューの間はゲームが止まる）")))
+					]
+				]
 			]
 		]
 	];
@@ -214,8 +267,103 @@ FText SEvsHudWidget::GetInventoryText() const
 	return FText::FromString(Text);
 }
 
-EVisibility SEvsHudWidget::GetInventoryVisibility() const
+const UEvsScreenFlowSubsystem* SEvsHudWidget::GetFlow() const
 {
 	const AEvsHUD* Hud = OwnerHud.Get();
-	return (Hud && Hud->IsInventoryVisible()) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+	const UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+}
+
+EVisibility SEvsHudWidget::GetTitleVisibility() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	return (Flow && Flow->GetState().Screen == EEvsScreen::Title) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
+EVisibility SEvsHudWidget::GetMenuVisibility() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	return (Flow && Flow->GetState().Screen == EEvsScreen::Menu) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
+EVisibility SEvsHudWidget::GetPlayingHudVisibility() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	return (Flow && Flow->GetState().Screen == EEvsScreen::Title) ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+}
+
+FText SEvsHudWidget::GetTitleText() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	const bool bCanContinue = Flow && Flow->CanContinue();
+	return FText::FromString(FString::Printf(TEXT("Enter：はじめから\nC：つづきから%s"),
+		bCanContinue ? TEXT("") : TEXT("（保存がありません）")));
+}
+
+FText SEvsHudWidget::GetMenuTabsText() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	if (!Flow)
+	{
+		return FText::GetEmpty();
+	}
+	FString Text;
+	for (int32 Index = 0; Index < static_cast<int32>(EEvsMenuTab::Count); ++Index)
+	{
+		const EEvsMenuTab Tab = static_cast<EEvsMenuTab>(Index);
+		const TCHAR* Name = EvsScreenFlow::TabName(Tab);
+		Text += (Tab == Flow->GetState().Tab) ? FString::Printf(TEXT("【%s】 "), Name) : FString::Printf(TEXT(" %s  "), Name);
+	}
+	return FText::FromString(Text);
+}
+
+FText SEvsHudWidget::GetPartyText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+	if (!Party)
+	{
+		return FText::GetEmpty();
+	}
+	const FEvsPartyRoster& Roster = Party->GetRoster();
+	FString Text = FString::Printf(TEXT("名簿（%d 人。主人公を含む）"), Roster.Members.Num());
+	// 多いときは先頭の 12 人だけ出す。【暫定】並べ替えと送りは、パーティーを作り込むときに作る。
+	const int32 Shown = FMath::Min(Roster.Members.Num(), 12);
+	for (int32 Index = 0; Index < Shown; ++Index)
+	{
+		const FEvsPartyMember& Member = Roster.Members[Index];
+		const TCHAR* State = Member.State == EEvsMemberState::Down ? TEXT("  戦闘不能") : TEXT("");
+		Text += FString::Printf(TEXT("\n%s  Lv %d  %s%s"), *Member.Name, Member.Level, *Member.Role, State);
+	}
+	if (Roster.Members.Num() > Shown)
+	{
+		Text += FString::Printf(TEXT("\n……ほか %d 人"), Roster.Members.Num() - Shown);
+	}
+	return FText::FromString(Text);
+}
+
+FText SEvsHudWidget::GetMenuBodyText() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	if (!Flow)
+	{
+		return FText::GetEmpty();
+	}
+	switch (Flow->GetState().Tab)
+	{
+	case EEvsMenuTab::Party: return GetPartyText();
+	case EEvsMenuTab::Items: return GetInventoryText();
+	case EEvsMenuTab::Quests:
+	{
+		const FText Quests = GetQuestText();
+		return Quests.IsEmpty() ? FText::FromString(TEXT("受けているクエストはない")) : Quests;
+	}
+	// 【未実装】中身はそれぞれの機能を作るときに足す。作ったように見せない。
+	case EEvsMenuTab::Equipment: return FText::FromString(TEXT("【未実装】装備の画面はまだない"));
+	case EEvsMenuTab::Behavior: return FText::FromString(TEXT("【未実装】行動の編集画面はまだない"));
+	case EEvsMenuTab::Settings: return FText::FromString(TEXT("【未実装】設定の画面はまだない"));
+	default: return FText::GetEmpty();
+	}
 }

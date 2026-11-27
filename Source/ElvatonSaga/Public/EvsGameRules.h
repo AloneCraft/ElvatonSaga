@@ -68,3 +68,46 @@ namespace EvsGameplay
 	// 単位の種類とレベルから、人物を生成するときの指定を作る。
 	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex);
 }
+
+// 画面の移り方（仕様書 14.01 題名画面・14.03 メニュー）。【暫定】形だけ：題名 → 遊ぶ → メニュー。
+// 「題名へ戻る」は、遊びの状態を初めに戻す仕組みがまだないので作っていない。
+enum class EEvsScreen : uint8
+{
+	Title,		// 題名画面。ゲームは止まっている
+	Playing,	// 遊んでいる
+	Menu,		// メニュー。ゲームは止まっている
+};
+
+enum class EEvsMenuTab : uint8
+{
+	Party,
+	Items,
+	Equipment,
+	Quests,
+	Behavior,
+	Settings,
+	Count
+};
+
+struct FEvsScreenFlowState
+{
+	EEvsScreen Screen = EEvsScreen::Title;
+	EEvsMenuTab Tab = EEvsMenuTab::Party;
+};
+
+namespace EvsScreenFlow
+{
+	// 題名から「はじめから」。題名のときだけ移れる。
+	ELVATONSAGA_API bool StartNew(FEvsScreenFlowState& State);
+	// 題名から「つづきから」。保存があるときだけ移れる（読み込みそのものは呼び出し側が行う）。
+	ELVATONSAGA_API bool CanContinue(const FEvsScreenFlowState& State, bool bSaveExists);
+	ELVATONSAGA_API bool Continue(FEvsScreenFlowState& State, bool bSaveExists);
+	// 遊んでいるときだけメニューを開ける。
+	ELVATONSAGA_API bool OpenMenu(FEvsScreenFlowState& State, EEvsMenuTab Tab);
+	ELVATONSAGA_API bool CloseMenu(FEvsScreenFlowState& State);
+	// メニューの項目を左右へ動かす。端では反対の端へ回る。メニューのときだけ動く。
+	ELVATONSAGA_API bool CycleTab(FEvsScreenFlowState& State, int32 Direction);
+	// 移動・攻撃などの遊びの入力を受けてよいか。
+	ELVATONSAGA_API bool AllowsGameplayInput(const FEvsScreenFlowState& State);
+	ELVATONSAGA_API const TCHAR* TabName(EEvsMenuTab Tab);
+}
