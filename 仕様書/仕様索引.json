@@ -3,7 +3,7 @@
     "english": "ELVATON SAGA",
     "japanese": "エルヴァトンサーガ"
   },
-  "revision": "1.2",
+  "revision": "1.3",
   "updated_at": "2026-11-27",
   "root_spec_id": "EVS-SPEC-000001",
   "root_path": "エルヴァトンサーガ仕様.md",
@@ -288,6 +288,226 @@
       "limit": "候補名はSRC-17を参照。WFCを含めた具体的アルゴリズムや、各候補の採用・対応版・機能の検証は未確定。名称を記録したことを導入済みの根拠にしない。",
       "owner_spec_id": "EVS-SPEC-000840",
       "owner_path": "22_レベルエディター/09_生成ルール/02_PCGなどの生成方式.md"
+    },
+    {
+      "id": "DEC-027",
+      "owner": "22.01.01",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "最初の実装段階（M1）はレベルエディターとする。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000807",
+      "owner_path": "22_レベルエディター/01_エディター基本構成/01_編集対象と制作範囲.md"
+    },
+    {
+      "id": "DEC-028",
+      "owner": "22.01.01",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "レベルエディターは Unreal Editor の中に作る。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000807",
+      "owner_path": "22_レベルエディター/01_エディター基本構成/01_編集対象と制作範囲.md"
+    },
+    {
+      "id": "DEC-029",
+      "owner": "22.10.03",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "検査に合格したら即反映し、不合格なら何も変えず理由と修正候補を示す。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000845",
+      "owner_path": "22_レベルエディター/10_変更の自動整合/03_不成立時の扱い.md"
+    },
+    {
+      "id": "DEC-030",
+      "owner": "22.03.02",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "最初の検証用マップは4km四方・町3つ。8km・16kmへ広げても町の大きさを保ち、マップだけ・町だけを広げられる。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000816",
+      "owner_path": "22_レベルエディター/03_配置と形状の編集/02_位置と規模の編集.md"
+    },
+    {
+      "id": "DEC-031",
+      "owner": "22.01.01",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "M1 に川と橋の自動配置・建物の屋内と入口・100人の通行検査・植生の自動配置を含める。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000807",
+      "owner_path": "22_レベルエディター/01_エディター基本構成/01_編集対象と制作範囲.md"
+    },
+    {
+      "id": "DEC-032",
+      "owner": "22.09.01",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "基本マップは粗い配置図から生成し、細部は乱数の種で決める。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000839",
+      "owner_path": "22_レベルエディター/09_生成ルール/01_生成入力と再現性.md"
+    },
+    {
+      "id": "DEC-033",
+      "owner": "22.06.02",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "町の形は広場中心型と碁盤の目型を町ごとに選ぶ。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000828",
+      "owner_path": "22_レベルエディター/06_町と街区の編集/02_街区・広場・道路.md"
+    },
+    {
+      "id": "DEC-034",
+      "owner": "22.11.02",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "M1 の建物・橋・木は仮の箱で作り、後で差し替えられる仕組みにする。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000848",
+      "owner_path": "22_レベルエディター/11_アセット配置/02_差し替えと接続情報.md"
+    },
+    {
+      "id": "DEC-035",
+      "owner": "22.16.03",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "プロジェクトを git で管理する。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000869",
+      "owner_path": "22_レベルエディター/16_編集データ管理/03_保存・復元・生成履歴.md"
+    },
+    {
+      "id": "DEC-036",
+      "owner": "07.01.01",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "戦闘では主人公だけを直接操作し、仲間は AI と簡単な号令で動く。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000230",
+      "owner_path": "07_戦闘/01_戦闘開始・終了/01_戦闘へ移行する条件.md"
+    },
+    {
+      "id": "DEC-037",
+      "owner": "07.01.01",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "戦闘中に一時停止でき、停止中に号令とブロックの修正ができる。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000230",
+      "owner_path": "07_戦闘/01_戦闘開始・終了/01_戦闘へ移行する条件.md"
+    },
+    {
+      "id": "DEC-038",
+      "owner": "20.07.01",
+      "source": "SRC-20",
+      "status": "確定指定",
+      "text": "最初の戦闘試作の合格の規模は味方100・敵200、RTX 3060 程度・1920×1080 で平均60fps。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000769",
+      "owner_path": "20_非機能要件/07_大規模戦闘性能/01_人数・役割・敵数の評価条件.md"
+    },
+    {
+      "id": "DEC-039",
+      "owner": "19.01.02",
+      "source": "SRC-21",
+      "status": "環境事実",
+      "text": "エンジンは Unreal Engine 5.8.4 を使う。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000697",
+      "owner_path": "19_技術基盤/01_ゲームエンジン/02_採用製品・バージョンの記録.md"
+    },
+    {
+      "id": "DEC-040",
+      "owner": "22.09.02",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "M1 の生成は自作の生成コアで行い、PCG・WFC・Water は M1 では使わない。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000840",
+      "owner_path": "22_レベルエディター/09_生成ルール/02_PCGなどの生成方式.md"
+    },
+    {
+      "id": "DEC-041",
+      "owner": "22.03.03",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "意味データを正本とし JSON で保存する。生成物は派生物とする。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000817",
+      "owner_path": "22_レベルエディター/03_配置と形状の編集/03_意味データと生成物の分離.md"
+    },
+    {
+      "id": "DEC-042",
+      "owner": "22.10.02",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "高さは場所だけで決まる関数の重ね合わせで求め、計算と反映を分ける。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000844",
+      "owner_path": "22_レベルエディター/10_変更の自動整合/02_依存順序と局所再生成.md"
+    },
+    {
+      "id": "DEC-043",
+      "owner": "22.14.01",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "地形は Landscape の編集レイヤー、建物・道・橋は動的メッシュ、植生は階層インスタンスで反映する。M1 は World Partition を使わない。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000859",
+      "owner_path": "22_レベルエディター/14_ナビゲーション編集/01_歩行可能領域.md"
+    },
+    {
+      "id": "DEC-044",
+      "owner": "22.01.02",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "編集画面は専用タブと取っ手アクターで作る。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000808",
+      "owner_path": "22_レベルエディター/01_エディター基本構成/02_ビューと選択の連動.md"
+    },
+    {
+      "id": "DEC-045",
+      "owner": "22.15.02",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "生成規則の定数表と検査 CHK-01〜12・CHK-U1〜U3 を採用する。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000864",
+      "owner_path": "22_レベルエディター/15_プレビューと検証/02_形状と接続の検査.md"
+    },
+    {
+      "id": "DEC-046",
+      "owner": "22.14.02",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "通行検査は MassEntity で100人を歩かせ PAS-1〜5 で合否を決める。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000860",
+      "owner_path": "22_レベルエディター/14_ナビゲーション編集/02_多数の仲間の通行.md"
+    },
+    {
+      "id": "DEC-047",
+      "owner": "21.05.01",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "M1 の試験世界は独自の仮名だけで作る。原作由来の要素は資料と権利条件を確認してから扱う。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000798",
+      "owner_path": "21_配布/05_ライセンス/01_原作要素の権利確認.md"
+    },
+    {
+      "id": "DEC-048",
+      "owner": "22.01.01",
+      "source": "SRC-19",
+      "status": "委任による確定",
+      "text": "M1 で作らないものを実装仕様 M1-00 の一覧のとおりとする。",
+      "limit": "詳細と適用範囲は 実装仕様/決定記録.md と M1 の各文書を正本とする。",
+      "owner_spec_id": "EVS-SPEC-000807",
+      "owner_path": "22_レベルエディター/01_エディター基本構成/01_編集対象と制作範囲.md"
     }
   ],
   "sources": {
@@ -399,6 +619,24 @@
       "kind": "今回の会話のユーザーによる中心要件の明確化",
       "title": "生成マップにおける位置変更と自動整合",
       "text": "つまり基本的なマップは生成されるので町の位置、建物の位置が変わっても自動で整合してくれるということ"
+    },
+    "SRC-19": {
+      "date": "2026-11-27",
+      "kind": "今回の会話のユーザー指示",
+      "title": "UE5とMassEntityでの実装、不足仕様の確定の委任",
+      "text": "内部の仕様書を読んでUE5で実装する。massive entityを使う。疑問があれば質問してきて。そしてこの仕様書に足りないものをどんどん確定していき完成させて。後はそれを読むだけでほとんど迷わずに/goalで実装できるレベルまで仕様を固めて"
+    },
+    "SRC-20": {
+      "date": "2026-11-27",
+      "kind": "今回の会話での質問へのユーザー回答",
+      "title": "M1の範囲と主要方針の選択",
+      "text": "レベルエディター先行。主人公を直接操作。一時停止できる。味方100・敵200。UEエディター内。合格なら即反映。4km四方・町3つ、後で8km,16kmにしても町のサイズは維持してマップを広げたり町だけ広げたりできるように。川と橋・建物の屋内と入口・仲間100人の通行検査・木や草の自動配置。粗い配置図から生成。町の形は両方を町ごとに選ぶ。仮の箱で進める。gitを始める。全文は 実装仕様/決定記録.md。"
+    },
+    "SRC-21": {
+      "date": "2026-11-27",
+      "kind": "作業環境の調査結果",
+      "title": "UE 5.8.4 と基準機",
+      "text": "UE 5.8.4 が G:/Program Files/Epic Games/UE_5.8 にある。MassEntity・MassGameplay・MassAI が利用できる。基準機は Core i7-14700F、GeForce RTX 4060 Ti、メモリ64GB。"
     }
   },
   "nodes": [
@@ -409,7 +647,7 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": null,
       "depth": 0,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "既存構成と追記依頼を反映",
       "content_status": "一部確定・設計案あり",
@@ -467,11 +705,13 @@
         "DEC-014",
         "DEC-015",
         "DEC-019",
-        "DEC-020"
+        "DEC-020",
+        "DEC-027",
+        "DEC-048"
       ],
       "path": "エルヴァトンサーガ仕様.md",
-      "sha256": "58b66bfe6b1345ddc42d9227914335ac6f91e4be473aae0b1804c939ae05948d",
-      "size_bytes": 39591
+      "sha256": "d36c49df820596b807909657e78fdc5c7ac1a8ca1b10c8d3079b87c353faf71c",
+      "size_bytes": 41194
     },
     {
       "spec_id": "EVS-SPEC-000002",
@@ -6027,10 +6267,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000192",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "設計案・採否未定",
+      "content_status": "方針を確定・詳細は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -6044,10 +6284,12 @@
         "EVS-SPEC-000204",
         "EVS-SPEC-000858"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-038"
+      ],
       "path": "06_パーティー/02_多数の仲間の編成/02_編成人数と同時参加人数.md",
-      "sha256": "51c8ed29df93473638e82e23d23e2acf389a096bf83ca0b49b5681281edde98b",
-      "size_bytes": 5368
+      "sha256": "9517e0a5f81b4772d1fb89ac6fa7baadbac3e9bb04fef9a678ad1608c2f972aa",
+      "size_bytes": 5858
     },
     {
       "spec_id": "EVS-SPEC-000195",
@@ -7081,10 +7323,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000229",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "一部確定・設計案あり",
+      "content_status": "方針を確定・詳細は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -7099,11 +7341,13 @@
       ],
       "decision_ids": [
         "DEC-018",
-        "DEC-022"
+        "DEC-022",
+        "DEC-036",
+        "DEC-037"
       ],
       "path": "07_戦闘/01_戦闘開始・終了/01_戦闘へ移行する条件.md",
-      "sha256": "d55701445f5ff506126d9430f17ff1015e9beac0573981b3289299225ec94eef",
-      "size_bytes": 6094
+      "sha256": "37a18c5f54cf2765b88850bf071fd0806f6e1e5213092cf35ad3c0fb03fa9825",
+      "size_bytes": 6698
     },
     {
       "spec_id": "EVS-SPEC-000231",
@@ -16616,10 +16860,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000579",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "設計案・採否未定",
+      "content_status": "方針を確定・詳細は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -16631,10 +16875,12 @@
         "EVS-SPEC-000298",
         "EVS-SPEC-000545"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-036"
+      ],
       "path": "15_操作/04_キャラクター操作/01_移動指示.md",
-      "sha256": "203d1cf4d790b2c6a31fb4c370b6c75b1e8e3f86d41c523f2b01b561d57f61d0",
-      "size_bytes": 5160
+      "sha256": "f666ec40abf642a186b5bcd4a4bd9b82c6fc23d481c73cc6b22f27b1c2ebb0bc",
+      "size_bytes": 5610
     },
     {
       "spec_id": "EVS-SPEC-000581",
@@ -17373,10 +17619,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000604",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "一部確定・設計案あり",
+      "content_status": "方針を確定・詳細は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -17389,11 +17635,12 @@
         "EVS-SPEC-000797"
       ],
       "decision_ids": [
-        "DEC-012"
+        "DEC-012",
+        "DEC-034"
       ],
       "path": "16_映像表現/03_建築モデル/03_購入アセットの選定基準.md",
-      "sha256": "15dd83e37397f63dbfaa8338bc0b9cc3d013145a192bf775d9a7812e6ad80ed0",
-      "size_bytes": 4802
+      "sha256": "f7b798d842573b0ad78138d1bfd5274c0a9ae5e2082f4e681af82eba06f62d59",
+      "size_bytes": 5342
     },
     {
       "spec_id": "EVS-SPEC-000608",
@@ -19888,10 +20135,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000695",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "一部確定・設計案あり",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -19904,11 +20151,13 @@
         "EVS-SPEC-000703"
       ],
       "decision_ids": [
-        "DEC-016"
+        "DEC-016",
+        "DEC-039",
+        "DEC-040"
       ],
       "path": "19_技術基盤/01_ゲームエンジン/02_採用製品・バージョンの記録.md",
-      "sha256": "70b1ec2d30e8a39004ac0cda890bfbe20e9c4a69c2c0b2c4be74baff6c3f828a",
-      "size_bytes": 5507
+      "sha256": "4fa29c384dcdb7cb5f3d65bb61c6c3479976679f9fd4c91509e662955df8da4c",
+      "size_bytes": 6113
     },
     {
       "spec_id": "EVS-SPEC-000698",
@@ -19975,10 +20224,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000699",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -19992,10 +20241,12 @@
         "EVS-SPEC-000838",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-042"
+      ],
       "path": "19_技術基盤/02_アーキテクチャ/01_責務とモジュール境界.md",
-      "sha256": "bf3ba3464db88885cd423a0a84095b78d6ca4a348d3429a80c62f7a939dfdf22",
-      "size_bytes": 6981
+      "sha256": "3c6762891fb7b61719c200789bcb4c2c57c646bc94180f50a6f0bf174c3d785c",
+      "size_bytes": 7570
     },
     {
       "spec_id": "EVS-SPEC-000701",
@@ -21905,10 +22156,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000768",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "設計案・採否未定",
+      "content_status": "方針を確定・詳細は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -21920,10 +22171,12 @@
         "EVS-SPEC-000335",
         "EVS-SPEC-000739"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-038"
+      ],
       "path": "20_非機能要件/07_大規模戦闘性能/01_人数・役割・敵数の評価条件.md",
-      "sha256": "8fa29362be1dcd5ec63ca25f61d192d877c131493f2adee033b10d01d0b0dff3",
-      "size_bytes": 5148
+      "sha256": "4fc0b9f5e9ab39e3442124f800b05bfd440cbdafc381703ee8429717f27323f3",
+      "size_bytes": 5657
     },
     {
       "spec_id": "EVS-SPEC-000770",
@@ -22711,10 +22964,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000797",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
-      "content_status": "設計案・採否未定",
+      "content_status": "方針を確定・詳細は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -22726,10 +22979,12 @@
         "EVS-SPEC-000723",
         "EVS-SPEC-000781"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-047"
+      ],
       "path": "21_配布/05_ライセンス/01_原作要素の権利確認.md",
-      "sha256": "7b0907d7d70600fcca407e1d381f7bc1b83762f0dd093c11c6823343127a33be",
-      "size_bytes": 4814
+      "sha256": "18e0f13302afd14031ba8fdef7e4194665188849b19332f8b0f7a527a4ccdbb2",
+      "size_bytes": 5323
     },
     {
       "spec_id": "EVS-SPEC-000799",
@@ -23017,10 +23272,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000806",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "一部確定・設計案あり",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23035,11 +23290,15 @@
         "EVS-SPEC-000772"
       ],
       "decision_ids": [
-        "DEC-025"
+        "DEC-025",
+        "DEC-027",
+        "DEC-028",
+        "DEC-031",
+        "DEC-048"
       ],
       "path": "22_レベルエディター/01_エディター基本構成/01_編集対象と制作範囲.md",
-      "sha256": "9a45872ca318b3c41aefd6df7516efccda57a1cd3c6baa1598ed462de6abe533",
-      "size_bytes": 5942
+      "sha256": "5dd2a52ad0ed7092da8fd537c863e61f876f4db4f5b705d49721099f039d8ad6",
+      "size_bytes": 6674
     },
     {
       "spec_id": "EVS-SPEC-000808",
@@ -23048,10 +23307,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000806",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23065,10 +23324,12 @@
         "EVS-SPEC-000699",
         "EVS-SPEC-000772"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-044"
+      ],
       "path": "22_レベルエディター/01_エディター基本構成/02_ビューと選択の連動.md",
-      "sha256": "8808551c3f59a45130aa4cb8247c63d8d35ad8be18ff55f9d18f406d7581f2e1",
-      "size_bytes": 5819
+      "sha256": "a2a02edcd8c246e48941d632749d2205c20921aee9bbd877c74a4cdb4f37caad",
+      "size_bytes": 6364
     },
     {
       "spec_id": "EVS-SPEC-000809",
@@ -23077,10 +23338,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000806",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23094,10 +23355,13 @@
         "EVS-SPEC-000699",
         "EVS-SPEC-000772"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-029",
+        "DEC-042"
+      ],
       "path": "22_レベルエディター/01_エディター基本構成/03_操作と生成の状態.md",
-      "sha256": "88f2d010c00a3481efd62b45c24e344cde4aba0119722fcf91022adc1281c851",
-      "size_bytes": 5888
+      "sha256": "d349f0ecf212682c65d77b55a72a14c3a6fac68f9ad7c650c0b2872c0a08c215",
+      "size_bytes": 6661
     },
     {
       "spec_id": "EVS-SPEC-000810",
@@ -23137,10 +23401,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000810",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23154,10 +23418,12 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000682"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-041"
+      ],
       "path": "22_レベルエディター/02_接続構造の編集/01_包含関係.md",
-      "sha256": "3556bc4f761d66e59ef28f23d2fb2ef769c56830fa48db9b25b70ead6f692b38",
-      "size_bytes": 5479
+      "sha256": "4ce34af6097f09502ef153f1d737259e95512f8f57793640ed53355d3eeaab7c",
+      "size_bytes": 6076
     },
     {
       "spec_id": "EVS-SPEC-000812",
@@ -23166,10 +23432,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000810",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23183,10 +23449,12 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000682"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/02_接続構造の編集/02_隣接と接続.md",
-      "sha256": "f25de44cf7319d5c293e0651d1043772da9bccff61189a7f809499a5ac6adcc2",
-      "size_bytes": 6180
+      "sha256": "ae8fbe22e66a9d41f69715d9a4663259855fa657a9b5f934fa76725756271e14",
+      "size_bytes": 6754
     },
     {
       "spec_id": "EVS-SPEC-000813",
@@ -23195,10 +23463,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000810",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23212,10 +23480,12 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000682"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/02_接続構造の編集/03_必須経路と制約.md",
-      "sha256": "418efcbae018a891f6a4879edbe088117270d68783769d7b960dc58ae95739cc",
-      "size_bytes": 5459
+      "sha256": "046934e5422f531b91b8dec4cce009c2d3b6f08b94f6b181c65128c6636cfa32",
+      "size_bytes": 6045
     },
     {
       "spec_id": "EVS-SPEC-000814",
@@ -23255,10 +23525,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000814",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23272,10 +23542,12 @@
         "EVS-SPEC-000682",
         "EVS-SPEC-000866"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-042"
+      ],
       "path": "22_レベルエディター/03_配置と形状の編集/01_座標・縮尺・アンカー.md",
-      "sha256": "82029959de86add955a148d93f308241d05d6a9a1156e761074c257a698b16c6",
-      "size_bytes": 5257
+      "sha256": "57c49f12e174643dacd9e2810fe61617b6829fd74d4514b426b15fe58a5dc0f4",
+      "size_bytes": 5910
     },
     {
       "spec_id": "EVS-SPEC-000816",
@@ -23284,10 +23556,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000814",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23301,10 +23573,12 @@
         "EVS-SPEC-000682",
         "EVS-SPEC-000866"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-030"
+      ],
       "path": "22_レベルエディター/03_配置と形状の編集/02_位置と規模の編集.md",
-      "sha256": "90c5b181ae86058889f8ba5f4dfb5c5a3637b8c5ea56c76d433599a8d79f0ec9",
-      "size_bytes": 5271
+      "sha256": "61e22bd672eb06cb0d01ef41aec9ad9a9cf4fcdc64fb6acb2c1b51922eccd8b1",
+      "size_bytes": 5989
     },
     {
       "spec_id": "EVS-SPEC-000817",
@@ -23313,10 +23587,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000814",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23330,10 +23604,12 @@
         "EVS-SPEC-000682",
         "EVS-SPEC-000866"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-041"
+      ],
       "path": "22_レベルエディター/03_配置と形状の編集/03_意味データと生成物の分離.md",
-      "sha256": "933fc884243c139432dfa3a2441d769f6b06f8ce217f8fde629b60b6dc1a53ed",
-      "size_bytes": 5273
+      "sha256": "aadd270f7342522fc932d3b6ebb949ab4af18182a651218e11adca23bd03dd02",
+      "size_bytes": 5958
     },
     {
       "spec_id": "EVS-SPEC-000818",
@@ -23373,10 +23649,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000818",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23390,10 +23666,12 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000846"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/04_地形と水系の編集/01_標高・傾斜と接地.md",
-      "sha256": "1535224ed0b67d0a3cf740b958c19148b62c12b274b4694cfd2c017dca57289b",
-      "size_bytes": 5268
+      "sha256": "ea1c5739771ee0643eff17e0a297d3b3e1f56f04c6923ab402028a65637bcbca",
+      "size_bytes": 5827
     },
     {
       "spec_id": "EVS-SPEC-000820",
@@ -23402,10 +23680,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000818",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23419,10 +23697,13 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000846"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-031",
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/04_地形と水系の編集/02_河川・湖・水際.md",
-      "sha256": "dd48bd59d27e77e3368e3ec375c3afcd9aa867f22c1b967b5e98098250fe0191",
-      "size_bytes": 5345
+      "sha256": "6559913cd50571c3fade04650f691e40428ccdca79ada19b77484867fe3f6a8c",
+      "size_bytes": 5956
     },
     {
       "spec_id": "EVS-SPEC-000821",
@@ -23431,10 +23712,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000818",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23448,10 +23729,12 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000846"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/04_地形と水系の編集/03_変更境界の連続性.md",
-      "sha256": "6663ca30a405cadcf93fbc5cc12315c805dba94085ecf149c1dd81d6a6ed71fd",
-      "size_bytes": 5328
+      "sha256": "c57bc25c6044896b12cc9edfbcbea4fdcfd5b7aafdcf51c91a86c9c97c8dc543",
+      "size_bytes": 5919
     },
     {
       "spec_id": "EVS-SPEC-000822",
@@ -23491,10 +23774,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000822",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23508,10 +23791,12 @@
         "EVS-SPEC-000830",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/05_道路ネットワーク/01_接続端点と経路.md",
-      "sha256": "10ad5c84841fac3a408e9717d530f1bae9d549dabecb9ced2d3669e442cfb1aa",
-      "size_bytes": 5277
+      "sha256": "891d83fb12d43f931b763f7236cc90ffffbe0c526a3048f31b6dc49c39de891a",
+      "size_bytes": 5807
     },
     {
       "spec_id": "EVS-SPEC-000824",
@@ -23520,10 +23805,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000822",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23537,10 +23822,13 @@
         "EVS-SPEC-000830",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-031",
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/05_道路ネットワーク/02_交差点・橋・勾配.md",
-      "sha256": "db7611db54f2165070c4d1db65c93154366273cfc0fb98c5281d5a8558441062",
-      "size_bytes": 5258
+      "sha256": "f65f0f8fdadfdb12258503e278d75f1f0ae92a513719f9fe3aaa0b4e730e686c",
+      "size_bytes": 5895
     },
     {
       "spec_id": "EVS-SPEC-000825",
@@ -23549,10 +23837,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000822",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23566,10 +23854,12 @@
         "EVS-SPEC-000830",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-029"
+      ],
       "path": "22_レベルエディター/05_道路ネットワーク/03_移動後の再接続.md",
-      "sha256": "070e05701fa1753e5fc1dc0229196f2906eeb5ffdca6f95b5b74803e75d9fe69",
-      "size_bytes": 5291
+      "sha256": "788f54c696f0322ae668811e210b1e87b4346e41a479c8dfe5c6422f968a4b99",
+      "size_bytes": 5914
     },
     {
       "spec_id": "EVS-SPEC-000826",
@@ -23609,10 +23899,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000826",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23626,10 +23916,12 @@
         "EVS-SPEC-000822",
         "EVS-SPEC-000830"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-030"
+      ],
       "path": "22_レベルエディター/06_町と街区の編集/01_町の移動と規模変更.md",
-      "sha256": "973107cdd5a7b10432fe63087905ef21a2feb18c5213a4013dd3c822ee6aaf69",
-      "size_bytes": 6349
+      "sha256": "55ab641f7fd92f10b30cf21c2d7684d66dcd2733008538c2e518ab6c444553cd",
+      "size_bytes": 7031
     },
     {
       "spec_id": "EVS-SPEC-000828",
@@ -23638,10 +23930,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000826",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23655,10 +23947,12 @@
         "EVS-SPEC-000822",
         "EVS-SPEC-000830"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-033"
+      ],
       "path": "22_レベルエディター/06_町と街区の編集/02_街区・広場・道路.md",
-      "sha256": "bf6d188a43090b3befcf691c0437a8cabbcef09e6702ba05e98955b252490b89",
-      "size_bytes": 5590
+      "sha256": "de03b42b75166f40b6ee4a68403c136f1305a197fb45ca415dffa7fef5099400",
+      "size_bytes": 6137
     },
     {
       "spec_id": "EVS-SPEC-000829",
@@ -23667,10 +23961,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000826",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23684,10 +23978,12 @@
         "EVS-SPEC-000822",
         "EVS-SPEC-000830"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-041"
+      ],
       "path": "22_レベルエディター/06_町と街区の編集/03_生成対象と固定対象.md",
-      "sha256": "ba63742ad8503d9e9c7ddf04dba3af2bf37383bbc9bfc7f8a78fd23102d0ed6c",
-      "size_bytes": 5594
+      "sha256": "414303e33af062125cda53ffa3aacf393777aa547a6e7391dbc52ba161a5a528",
+      "size_bytes": 6281
     },
     {
       "spec_id": "EVS-SPEC-000830",
@@ -23727,10 +24023,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000830",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23744,10 +24040,12 @@
         "EVS-SPEC-000711",
         "EVS-SPEC-000858"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/07_建築物の編集/01_建物の移動と接地.md",
-      "sha256": "58af09a676052e57f1417a398c1e1ea6bb3c1eaa9b5e9b02c99337f22dd3a012",
-      "size_bytes": 5989
+      "sha256": "c50df4ca3027e0078361e04d93afc6548210a9036fd2895542035c8964f60ca6",
+      "size_bytes": 6653
     },
     {
       "spec_id": "EVS-SPEC-000832",
@@ -23756,10 +24054,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000830",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23773,10 +24071,12 @@
         "EVS-SPEC-000711",
         "EVS-SPEC-000858"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-031"
+      ],
       "path": "22_レベルエディター/07_建築物の編集/02_外部入口と内部空間.md",
-      "sha256": "97689596be90c1a0fc26f47ad835c84bcf7018d984c48c3b9b1fbb8b0b5cc46f",
-      "size_bytes": 5274
+      "sha256": "3d099b6b854b608bc91d4de112a56b4a87342a4839c258e895d7af724033ea18",
+      "size_bytes": 5963
     },
     {
       "spec_id": "EVS-SPEC-000833",
@@ -23785,10 +24085,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000830",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23802,10 +24102,12 @@
         "EVS-SPEC-000711",
         "EVS-SPEC-000858"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/07_建築物の編集/03_部屋・通路・階段.md",
-      "sha256": "59c72706e86c90fc6f4b49c382a4384dff038397179b9f598decddd6e31281ba",
-      "size_bytes": 5262
+      "sha256": "ff331d6b2cddb7ca5132cc75cf47bfc0aec6635dc84efddec5e6e191a9a1dac7",
+      "size_bytes": 5782
     },
     {
       "spec_id": "EVS-SPEC-000834",
@@ -23845,10 +24147,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000834",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23862,10 +24164,12 @@
         "EVS-SPEC-000442",
         "EVS-SPEC-000492"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/08_ダンジョンの編集/01_城と神殿の用途に沿う構造.md",
-      "sha256": "665e5af87a4585677f88a30d937cb8b42062249ed4365240f4705ecb2ce909fc",
-      "size_bytes": 5435
+      "sha256": "53653468c7d47011a92a08f7448c465ace36d775f70e63c077a4773e4d6e0f3f",
+      "size_bytes": 5906
     },
     {
       "spec_id": "EVS-SPEC-000836",
@@ -23874,10 +24178,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000834",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23891,10 +24195,12 @@
         "EVS-SPEC-000442",
         "EVS-SPEC-000492"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/08_ダンジョンの編集/02_洞窟と迷宮の接続.md",
-      "sha256": "62c3bf4431023fc3327ce36402a40eadbab0ffebf8c4e71b4e58a9b452a2620e",
-      "size_bytes": 5467
+      "sha256": "775b90c46addec8ba8e612794b1420fc04fe13f179873be31b41383ef83cb235",
+      "size_bytes": 5926
     },
     {
       "spec_id": "EVS-SPEC-000837",
@@ -23903,10 +24209,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000834",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23920,10 +24226,12 @@
         "EVS-SPEC-000442",
         "EVS-SPEC-000492"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/08_ダンジョンの編集/03_探索条件と到達性.md",
-      "sha256": "8be26437bb618507eaef52f7f3437d3e8a38fd2a0a300c96c388844a3aac5020",
-      "size_bytes": 5506
+      "sha256": "f8f599d8dc2fa311bc23ac90b18e7cacf4bfc2f922d193a0f97fb8eca656ddad",
+      "size_bytes": 5995
     },
     {
       "spec_id": "EVS-SPEC-000838",
@@ -23963,10 +24271,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000838",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -23980,10 +24288,13 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000850"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-032",
+        "DEC-042"
+      ],
       "path": "22_レベルエディター/09_生成ルール/01_生成入力と再現性.md",
-      "sha256": "95dee23f8cfa8f45d90260cfaef1e01c6a45a2ad9b3a91ee9ec7fecf10f6b7d4",
-      "size_bytes": 6019
+      "sha256": "28fd5bed6d486b84ae28f314dd4fade0ddb5be97c6daf63db17790295f8b4e0a",
+      "size_bytes": 6628
     },
     {
       "spec_id": "EVS-SPEC-000840",
@@ -23992,10 +24303,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000838",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24010,11 +24321,12 @@
         "EVS-SPEC-000850"
       ],
       "decision_ids": [
-        "DEC-026"
+        "DEC-026",
+        "DEC-040"
       ],
       "path": "22_レベルエディター/09_生成ルール/02_PCGなどの生成方式.md",
-      "sha256": "4ba78a0535829b6ca71b4a32b11edf49915d3b1ff3d72479be6150366b72e103",
-      "size_bytes": 6057
+      "sha256": "bb1878296d1596dc99b28d52e3146188f4361090cc658cd38d28482a84e246df",
+      "size_bytes": 6683
     },
     {
       "spec_id": "EVS-SPEC-000841",
@@ -24023,10 +24335,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000838",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24040,10 +24352,13 @@
         "EVS-SPEC-000842",
         "EVS-SPEC-000850"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-040",
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/09_生成ルール/03_WFCなどの配置制約.md",
-      "sha256": "35791a8ae6aa9bdb93473333da0488f79a96f7d3a9d3cb38c64190ce56574ecd",
-      "size_bytes": 6007
+      "sha256": "a76a4e0726abedd1eae524d427570ea4f4d525021084aabd6fb01c63a3c4b540",
+      "size_bytes": 6595
     },
     {
       "spec_id": "EVS-SPEC-000842",
@@ -24083,10 +24398,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000842",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24100,10 +24415,12 @@
         "EVS-SPEC-000731",
         "EVS-SPEC-000772"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-042"
+      ],
       "path": "22_レベルエディター/10_変更の自動整合/01_影響範囲の計算.md",
-      "sha256": "bf7fd449a3f98b3840fbbadfd1ec360d5540e0b6caab7d0e8cb34bad923413dc",
-      "size_bytes": 6092
+      "sha256": "911d3dc63c36a00144bc6fabf13803f7241926ae4704cd0e6fdd46149b1a3f64",
+      "size_bytes": 6670
     },
     {
       "spec_id": "EVS-SPEC-000844",
@@ -24112,10 +24429,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000842",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "一部確定・設計案あり",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24130,11 +24447,13 @@
         "EVS-SPEC-000772"
       ],
       "decision_ids": [
-        "DEC-021"
+        "DEC-021",
+        "DEC-029",
+        "DEC-042"
       ],
       "path": "22_レベルエディター/10_変更の自動整合/02_依存順序と局所再生成.md",
-      "sha256": "16308c462c5f2495c56eba9d42226ea223321bf80dd62dc398f613d017775be8",
-      "size_bytes": 6500
+      "sha256": "ab229f2311c0c2d642ed4257036835573ce8f8f2ef38533b28d946962ffaa406",
+      "size_bytes": 7259
     },
     {
       "spec_id": "EVS-SPEC-000845",
@@ -24143,10 +24462,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000842",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24160,10 +24479,12 @@
         "EVS-SPEC-000731",
         "EVS-SPEC-000772"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-029"
+      ],
       "path": "22_レベルエディター/10_変更の自動整合/03_不成立時の扱い.md",
-      "sha256": "939d98e7fc919b6315949cd18d3d2b306e97db9da86e201be5a37b881e271988",
-      "size_bytes": 6074
+      "sha256": "7396e16c1f08704b6f0d4261758804131905d66fcddddc67e233a9d97245b6e9",
+      "size_bytes": 6692
     },
     {
       "spec_id": "EVS-SPEC-000846",
@@ -24203,10 +24524,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000846",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24220,10 +24541,12 @@
         "EVS-SPEC-000814",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-031"
+      ],
       "path": "22_レベルエディター/11_アセット配置/01_手動と自動の配置.md",
-      "sha256": "0c497d1b6fa202ce35c5c2e86e9043923de948a38a2fbd89dd674f11d50c04c6",
-      "size_bytes": 5810
+      "sha256": "5d52f3c9a2556e0264477be44808ff6356c6588eb1aeb3f0dfab10fb5d43163d",
+      "size_bytes": 6465
     },
     {
       "spec_id": "EVS-SPEC-000848",
@@ -24232,10 +24555,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000846",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24249,10 +24572,12 @@
         "EVS-SPEC-000814",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-034"
+      ],
       "path": "22_レベルエディター/11_アセット配置/02_差し替えと接続情報.md",
-      "sha256": "5ac64d492e859f1619f56fe5772a231a951176884e94d7ca29d282efdbf6c5c7",
-      "size_bytes": 5797
+      "sha256": "d06153a539da42648d0e20b5694d4906df5918305238a7596718f5e146b7c9ba",
+      "size_bytes": 6415
     },
     {
       "spec_id": "EVS-SPEC-000849",
@@ -24261,10 +24586,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000846",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24278,10 +24603,12 @@
         "EVS-SPEC-000814",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-041"
+      ],
       "path": "22_レベルエディター/11_アセット配置/03_保護範囲と再生成.md",
-      "sha256": "fab4c1effeb2bec572591109017ad16ef046730ae0835d8178cd90dd3cd4f9e3",
-      "size_bytes": 5771
+      "sha256": "941fdff35615407e0a27cd5183eaef00c4509b71bd3e413a0d7f0efba82fcadf",
+      "size_bytes": 6464
     },
     {
       "spec_id": "EVS-SPEC-000850",
@@ -24321,10 +24648,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000850",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24338,10 +24665,12 @@
         "EVS-SPEC-000838",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/12_AIによるレベル制作/01_指示から構造への変換.md",
-      "sha256": "2be1dc3ef0e78a04c4929a762d73d75b85dffbf7aaa64f2dfebd5d96447add6f",
-      "size_bytes": 6069
+      "sha256": "fa2e860e98d096247583781e601862974935bfdf8601743b72105518ca4e1884",
+      "size_bytes": 6546
     },
     {
       "spec_id": "EVS-SPEC-000852",
@@ -24350,10 +24679,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000850",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24367,10 +24696,13 @@
         "EVS-SPEC-000838",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-047",
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/12_AIによるレベル制作/02_二次元原図の三次元解釈.md",
-      "sha256": "26375de37fb78263b0518646f8883522646705198df0830e46b875904dfd4bb9",
-      "size_bytes": 6052
+      "sha256": "08eb1c4f5e58c1a501802bffab48abc233edcd5399d54d4debb4369ea8fbf5f5",
+      "size_bytes": 6705
     },
     {
       "spec_id": "EVS-SPEC-000853",
@@ -24379,10 +24711,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000850",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24396,10 +24728,12 @@
         "EVS-SPEC-000838",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/12_AIによるレベル制作/03_変更提案と適用.md",
-      "sha256": "d619b261c8b899f1ab0785e36b6666c44e20a3e83afc1db69d9993f50f8ea547",
-      "size_bytes": 6100
+      "sha256": "a77d3ba766736f85dce05214803c546a72884cc6bb6acb39199a0054a69290b4",
+      "size_bytes": 6567
     },
     {
       "spec_id": "EVS-SPEC-000854",
@@ -24439,10 +24773,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000854",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24456,10 +24790,12 @@
         "EVS-SPEC-000686",
         "EVS-SPEC-000699"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/13_ゲーム要素の配置/01_NPCと敵の配置.md",
-      "sha256": "ce1153b8896cbed9e5a200764d63e19c76d6e68035deeee636b67b73f66208e3",
-      "size_bytes": 4895
+      "sha256": "20e859b3dc43c7ab01e823a20d9def51b36a366b84d1a9dc063fdd3bcc9ebb23",
+      "size_bytes": 5358
     },
     {
       "spec_id": "EVS-SPEC-000856",
@@ -24468,10 +24804,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000854",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24485,10 +24821,12 @@
         "EVS-SPEC-000686",
         "EVS-SPEC-000699"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/13_ゲーム要素の配置/02_宝箱とアイテムの配置.md",
-      "sha256": "30c7b322406846cb009f39a7dee034894bc4d2ef0b2d9222aeb9644357d61e6c",
-      "size_bytes": 4857
+      "sha256": "4f3fc07a72ce2db1119b941e92e5a2df7529d9b837e16236426022462d6b9284",
+      "size_bytes": 5331
     },
     {
       "spec_id": "EVS-SPEC-000857",
@@ -24497,10 +24835,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000854",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "設計案・採否未定（M1対象外）",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24514,10 +24852,12 @@
         "EVS-SPEC-000686",
         "EVS-SPEC-000699"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-048"
+      ],
       "path": "22_レベルエディター/13_ゲーム要素の配置/03_イベントとトリガーの参照.md",
-      "sha256": "0430f46a2f5500077f870accb76724bd706e01fd620d5300c3d402dbc7541ef6",
-      "size_bytes": 4949
+      "sha256": "46aedfeb78c148a6ab7f755cc18c80e2e3a5ecdd37000d2ad878c0a2e97b3f9e",
+      "size_bytes": 5429
     },
     {
       "spec_id": "EVS-SPEC-000858",
@@ -24557,10 +24897,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000858",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24574,10 +24914,12 @@
         "EVS-SPEC-000715",
         "EVS-SPEC-000768"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-043"
+      ],
       "path": "22_レベルエディター/14_ナビゲーション編集/01_歩行可能領域.md",
-      "sha256": "b7b952ccea58ebb5b2b32422d4b0f7b7031c93c159af0437ccbd84cedb233d8e",
-      "size_bytes": 4785
+      "sha256": "f256a6733a2a8590ae0d6afde3c6b7303ffac7bff0c0978478f37ae7a7d2c05b",
+      "size_bytes": 5473
     },
     {
       "spec_id": "EVS-SPEC-000860",
@@ -24586,10 +24928,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000858",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24603,10 +24945,12 @@
         "EVS-SPEC-000715",
         "EVS-SPEC-000768"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-046"
+      ],
       "path": "22_レベルエディター/14_ナビゲーション編集/02_多数の仲間の通行.md",
-      "sha256": "4ddce8a8b2ab4aa51fb1376be9464b07f12a00b17be916aa85783fc273bcae6b",
-      "size_bytes": 4886
+      "sha256": "89974688859a15a92fa720c5e3bf3e892c56441bfc6b92bb46cfcc1b994a94ba",
+      "size_bytes": 5478
     },
     {
       "spec_id": "EVS-SPEC-000861",
@@ -24615,10 +24959,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000858",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24632,10 +24976,12 @@
         "EVS-SPEC-000715",
         "EVS-SPEC-000768"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/14_ナビゲーション編集/03_到達不能の検出.md",
-      "sha256": "abcac3bb193f405063e0d0b94250cfb44e22039a2ea62ad024d16e686f30036d",
-      "size_bytes": 4833
+      "sha256": "56f061f675fece3179475c780908aeb2451f7bfa271920371245349d76ef4359",
+      "size_bytes": 5389
     },
     {
       "spec_id": "EVS-SPEC-000862",
@@ -24675,10 +25021,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000862",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24692,10 +25038,12 @@
         "EVS-SPEC-000768",
         "EVS-SPEC-000772"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-029"
+      ],
       "path": "22_レベルエディター/15_プレビューと検証/01_変更前後の確認.md",
-      "sha256": "a65e42fb9291ae9a85db21510f722dd57edcd00ac3a1e4061e4b82d930706903",
-      "size_bytes": 5656
+      "sha256": "f26340b223a5674669529fb44a3317528219a6bd140407ab70b3dcb6e591e27a",
+      "size_bytes": 6368
     },
     {
       "spec_id": "EVS-SPEC-000864",
@@ -24704,10 +25052,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000862",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24721,10 +25069,12 @@
         "EVS-SPEC-000768",
         "EVS-SPEC-000772"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-045"
+      ],
       "path": "22_レベルエディター/15_プレビューと検証/02_形状と接続の検査.md",
-      "sha256": "e69eb25297b7f51b65f97a29e3a8c3af1c05ccaeb5bdfaa78c48b2fd31bdfef8",
-      "size_bytes": 5671
+      "sha256": "20521f53b02c5bbbd63f5ee1c06687fc0d5148f17c4df260430f4abd96ffe14e",
+      "size_bytes": 6230
     },
     {
       "spec_id": "EVS-SPEC-000865",
@@ -24733,10 +25083,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000862",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24750,10 +25100,12 @@
         "EVS-SPEC-000768",
         "EVS-SPEC-000772"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-046"
+      ],
       "path": "22_レベルエディター/15_プレビューと検証/03_プレイテストと性能.md",
-      "sha256": "01aeb44024094791c944fb57355c1e125f98adac956eb199a10cc4f4b70bc92e",
-      "size_bytes": 5693
+      "sha256": "3fc13316f4c8967182d1a53fbe51d65d9de98cace161cb1e7d698b95518d75fd",
+      "size_bytes": 6488
     },
     {
       "spec_id": "EVS-SPEC-000866",
@@ -24793,10 +25145,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000866",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24810,10 +25162,12 @@
         "EVS-SPEC-000785",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-041"
+      ],
       "path": "22_レベルエディター/16_編集データ管理/01_安定IDと依存関係.md",
-      "sha256": "90789dc5ae70156140a2dc41bb21af6f6db56f66ea74180a837b812a86a150f1",
-      "size_bytes": 6205
+      "sha256": "459e9de28d361a96ff6292166d57885dbef673f36e7471e3f5ef3ba0805b8f69",
+      "size_bytes": 6778
     },
     {
       "spec_id": "EVS-SPEC-000868",
@@ -24822,10 +25176,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000866",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24839,10 +25193,12 @@
         "EVS-SPEC-000785",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-042"
+      ],
       "path": "22_レベルエディター/16_編集データ管理/02_取り消しと差分.md",
-      "sha256": "c6faf30a6edc358a4b32ac033068679faea8944d25dbcbb739901ef79b9bb198",
-      "size_bytes": 5506
+      "sha256": "b170bcffc9fcac4f2bd6b9dada7e26728ea5282baa21f41636d0f73e0650a9bb",
+      "size_bytes": 6204
     },
     {
       "spec_id": "EVS-SPEC-000869",
@@ -24851,10 +25207,10 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000866",
       "depth": 3,
-      "revision": "1.2",
+      "revision": "1.3",
       "updated_at": "2026-11-27",
       "structure_status": "追記依頼を反映",
-      "content_status": "設計案・採否未定",
+      "content_status": "M1範囲を確定・他は設計案",
       "implementation_status": "未確認",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -24868,10 +25224,13 @@
         "EVS-SPEC-000785",
         "EVS-SPEC-000842"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-035",
+        "DEC-041"
+      ],
       "path": "22_レベルエディター/16_編集データ管理/03_保存・復元・生成履歴.md",
-      "sha256": "f3e08609df03d3c657d8e8413a5f446fa94d2d2fd6af400d7dd8c4ab36cd9450",
-      "size_bytes": 5566
+      "sha256": "6a5cefee1e4f9ca3d6a3f8c7348e4269a260d4770d766cef77c625c3d529500c",
+      "size_bytes": 6334
     }
   ],
   "visuals": {
@@ -25238,5 +25597,12 @@
         "size_bytes": 45002
       }
     ]
+  },
+  "implementation_spec": {
+    "entry": "実装仕様/README.md",
+    "decisions": "実装仕様/決定記録.md",
+    "milestones": {
+      "M1": "実装仕様/M1_レベルエディター/"
+    }
   }
 }
