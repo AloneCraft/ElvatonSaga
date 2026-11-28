@@ -84,13 +84,13 @@ bool FEvsWorldGenPlanTest::RunTest(const FString& Parameters)
 
 	for (const FEvsTownDef& Town : Doc.Towns)
 	{
-		// 街路の数：広場中心型は2本、碁盤型は4本。
+		// 街路の数（G4）：広場中心型は放射路が 3 本以上、碁盤型は十字の主街路 4 本と支街路。細かい形は Evs.Core.TownLayout.Basic で確かめる。
 		int32 Streets = 0;
 		for (const FEvsGenStrip& Strip : Plan.Streets)
 		{
 			Streets += Strip.OwnerId.StartsWith(Town.Id + TEXT("/")) ? 1 : 0;
 		}
-		TestEqual(FString::Printf(TEXT("%s：街路の数"), *Town.Id), Streets, Town.Layout == EEvsTownLayout::Grid ? 4 : 2);
+		TestTrue(FString::Printf(TEXT("%s：街路の数（%d 本）"), *Town.Id, Streets), Streets >= (Town.Layout == EEvsTownLayout::Grid ? 5 : 3));
 
 		// 建物の数は、種類ごとの数の合計（置ききれなかった分を除く）。
 		int32 Quota = 0;

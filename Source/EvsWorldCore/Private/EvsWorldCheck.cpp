@@ -29,6 +29,9 @@ namespace EvsWorldCheckImpl
 	constexpr double RoadProfileSectionM = 20.0;	// 縦断勾配を見る区間
 	constexpr double BridgeLengthMaxM = 60.0;
 	constexpr double BridgeAbutmentM = 4.0;			// 橋台（両岸へ 4m ずつ）
+	constexpr double BridgeApproachSlopeMax = 0.12;	// 取り付け勾配の上限
+	constexpr double BridgeApproachM = 30.0;		// 橋の前後で取り付けを見る長さ
+	constexpr double BridgeClearanceMinM = 3.0;		// 橋面と水面の間隔の下限
 	constexpr double BridgeAngleMinDeg = 60.0;		// 川との角度の下限（上限は 120 度。折り返して 60〜90 で見る）
 	constexpr double RiverSampleStepM = 5.0;
 	constexpr double RiverDigMaxM = 30.0;
@@ -551,7 +554,37 @@ namespace EvsWorldCheckImpl
 				}
 			}
 
-			// 街路と重ならない（広場は計画に無いので検査しない）。
+			// 広場（G4）と重ならない。円の広場は中心から箱までの距離、長方形の広場は箱どうしの重なりで見る。
+			for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+			{
+				if (Plaza.TownId != Town->Id)
+				{
+					continue;
+				}
+				bool bHit = false;
+				if (Plaza.bCircle)
+				{
+					bHit = DistPointToObb(Plaza.CenterM, Boxes[I]) < Plaza.RadiusM - Eps;
+				}
+				else
+				{
+					FObb PlazaBox;
+					PlazaBox.Center = Plaza.CenterM;
+					const double Yaw = FMath::DegreesToRadians(Plaza.YawDeg);
+					PlazaBox.Axis = FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw));
+					PlazaBox.Perp = FVector2D(-PlazaBox.Axis.Y, PlazaBox.Axis.X);
+					PlazaBox.HalfU = Plaza.HalfSizeM.X - Eps;
+					PlazaBox.HalfV = Plaza.HalfSizeM.Y - Eps;
+					bHit = ObbOverlap(PlazaBox, Boxes[I]);
+				}
+				if (bHit)
+				{
+					AddIssue(Out, TEXT("CHK-04"), EEvsCheckSeverity::Error, Building.Id, { Town->Id },
+						FString::Printf(TEXT("%s %s が町の広場にかかっています"), *Label, *Building.Id), &Building.WorldPosM);
+				}
+			}
+
+			// 街路と重ならない。
 			for (const FEvsGenStrip& Street : Plan.Streets)
 			{
 				if (IsTownStrip(Street, Town->Id) && DistPolylineToObb(Street.PointsM, Boxes[I]) < Street.WidthM * 0.5 - Eps)
@@ -659,6 +692,44 @@ namespace EvsWorldCheckImpl
 					Nearest = &Street;
 				}
 			}
+			// 広場（G4）の縁も、入口がつながる先として数える。
+			double PlazaEdge = TNumericLimits<double>::Max();
+			for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+			{
+				if (Plaza.TownId != Building.TownId)
+				{
+					continue;
+				}
+				if (Plaza.bCircle)
+				{
+					PlazaEdge = FMath::Min(PlazaEdge, FVector2D::Distance(DoorOutside, Plaza.CenterM) - Plaza.RadiusM);
+				}
+				else
+				{
+					const double Yaw = FMath::DegreesToRadians(Plaza.YawDeg);
+					const FVector2D U(FMath::Cos(Yaw), FMath::Sin(Yaw));
+					const FVector2D V(-U.Y, U.X);
+					const FVector2D D = DoorOutside - Plaza.CenterM;
+					const double Ox = FMath::Max(0.0, FMath::Abs(FVector2D::DotProduct(D, U)) - Plaza.HalfSizeM.X);
+					const double Oy = FMath::Max(0.0, FMath::Abs(FVector2D::DotProduct(D, V)) - Plaza.HalfSizeM.Y);
+					PlazaEdge = FMath::Min(PlazaEdge, FMath::Sqrt(Ox * Ox + Oy * Oy));
+				}
+			}
+			if (PlazaEdge <= AccessNearM && PlazaEdge <= NearestEdge)
+			{
+				continue;	// 広場に面している
+			}
+			const bool bAlreadyError = Out.ContainsByPredicate([&Building](const FEvsCheckIssue& I) { return I.Severity == EEvsCheckSeverity::Error && I.TargetId == Building.Id; });
+			if (bAlreadyError)
+			{
+				continue;	// 町の外の建物など、前の検査がもう誤りにした建物は重ねて出さない
+			}
+			if (Ctx.Plan.AccessFailures.Contains(Building.Id))
+			{
+				AddIssue(Out, TEXT("CHK-06"), EEvsCheckSeverity::Error, Building.Id, { Building.TownId },
+					FString::Printf(TEXT("%s %s の入口から街路へ、支道を作れません（ほかの建物にふさがれているか、道が見つからない）"), *Label, *Building.Id), &DoorOutside);
+				continue;
+			}
 			if (!Nearest)
 			{
 				AddIssue(Out, TEXT("CHK-06"), EEvsCheckSeverity::Warning, Building.Id, { Building.TownId },
@@ -672,9 +743,9 @@ namespace EvsWorldCheckImpl
 			}
 			else if (NearestEdge > AccessNearM)
 			{
-				// 仕様は支道を作ってつなぐ（03 の G4「区画の置き方」7）。支道が未実装なので、不合格ではなく注意にする。
-				AddIssue(Out, TEXT("CHK-06"), EEvsCheckSeverity::Warning, Building.Id, { Nearest->OwnerId },
-					FString::Printf(TEXT("%s %s の入口が街路 %s の縁から %.1fm 離れています（%.0fm を超える所は支道でつなぐ決まりですが、支道は未実装です）"), *Label, *Building.Id, *Nearest->OwnerId, NearestEdge, AccessNearM), &DoorOutside);
+				// 4m を超える所は、生成が支道（03 の G4「区画の置き方」7）を作ってつなぐ。それでも離れていれば誤り。
+				AddIssue(Out, TEXT("CHK-06"), EEvsCheckSeverity::Error, Building.Id, { Nearest->OwnerId },
+					FString::Printf(TEXT("%s %s の入口が、街路・支道・広場のどれの縁からも %.1fm 離れています（上限 %.0fm）"), *Label, *Building.Id, FMath::Min(NearestEdge, PlazaEdge), AccessNearM), &DoorOutside);
 			}
 		}
 	}
@@ -903,17 +974,109 @@ namespace EvsWorldCheckImpl
 		}
 	}
 
-	// ---------------- CHK-08 橋（仮の橋の角度と長さだけ。すべて注意） ----------------
+	// ---------------- CHK-08 橋（DEC-127） ----------------
+	// 計画の橋（G6）ごとに、長さ 60m 以下・水面との間隔 3.0m 以上・川との角度 60〜120 度・取り付け勾配 12% 以下。
+	// 街道が川を渡るのに、その所に橋が無いときも誤り。
 	void CheckBridges(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
 	{
 		const FEvsWorldDoc& Doc = Ctx.Doc;
+		auto RiverIndexOf = [&Doc](const FString& RiverId) { return Doc.Sketch.Rivers.IndexOfByPredicate([&RiverId](const FEvsRiverDef& R) { return R.Id == RiverId; }); };
+		for (const FEvsGenBridge& Bridge : Ctx.Plan.Bridges)
+		{
+			const FVector2D Mid = (Bridge.StartM + Bridge.EndM) * 0.5;
+			const int32 RiverIndex = RiverIndexOf(Bridge.RiverId);
+			const FString RiverName = RiverIndex != INDEX_NONE ? Doc.Sketch.Rivers[RiverIndex].Name : Bridge.RiverId;
+			if (Bridge.LengthM > BridgeLengthMaxM + 1.0e-6)
+			{
+				AddIssue(Out, TEXT("CHK-08"), EEvsCheckSeverity::Error, Bridge.ConnectionId, { Bridge.RiverId, Bridge.Id },
+					FString::Printf(TEXT("街道 %s の橋（川「%s」）の長さが %.1fm で、上限 %.0fm を超えています"), *Bridge.ConnectionId, *RiverName, Bridge.LengthM, BridgeLengthMaxM), &Mid);
+			}
+			if (Bridge.DeckHeightM - Bridge.WaterMaxM < BridgeClearanceMinM - 1.0e-6)
+			{
+				AddIssue(Out, TEXT("CHK-08"), EEvsCheckSeverity::Error, Bridge.ConnectionId, { Bridge.RiverId, Bridge.Id },
+					FString::Printf(TEXT("街道 %s の橋（川「%s」）と水面の間隔が %.2fm で、%.1fm に足りません"), *Bridge.ConnectionId, *RiverName, Bridge.DeckHeightM - Bridge.WaterMaxM, BridgeClearanceMinM), &Mid);
+			}
+			// 川との角度：橋の中ほどに最も近い川の線分の向きと比べる。
+			if (RiverIndex != INDEX_NONE && Ctx.RiverLines.IsValidIndex(RiverIndex) && Ctx.RiverLines[RiverIndex].Num() >= 2)
+			{
+				const TArray<FVector2D>& Line = Ctx.RiverLines[RiverIndex];
+				double Best = TNumericLimits<double>::Max();
+				FVector2D RiverDir = FVector2D(1.0, 0.0);
+				for (int32 K = 1; K < Line.Num(); ++K)
+				{
+					const double D = DistPointToSegment(Mid, Line[K - 1], Line[K]);
+					if (D < Best)
+					{
+						Best = D;
+						RiverDir = (Line[K] - Line[K - 1]).GetSafeNormal();
+					}
+				}
+				const FVector2D BridgeDir = (Bridge.EndM - Bridge.StartM).GetSafeNormal();
+				const double AngleDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FMath::Abs(FVector2D::DotProduct(BridgeDir, RiverDir)), 0.0, 1.0)));
+				if (AngleDeg < BridgeAngleMinDeg - 1.0e-6)
+				{
+					AddIssue(Out, TEXT("CHK-08"), EEvsCheckSeverity::Error, Bridge.ConnectionId, { Bridge.RiverId, Bridge.Id },
+						FString::Printf(TEXT("街道 %s の橋（川「%s」）と川の角度が %.0f 度で、%.0f〜%.0f 度の範囲外です"), *Bridge.ConnectionId, *RiverName, AngleDeg, BridgeAngleMinDeg, 180.0 - BridgeAngleMinDeg), &Mid);
+				}
+			}
+			// 取り付け勾配：橋の前後で、街道の道のり 30m 以内の縦断が、橋面から 12% 以下（道のりで測る。縦断の作り方と同じ）。
+			const FEvsGenStrip* Highway = Ctx.Plan.Highways.FindByPredicate([&Bridge](const FEvsGenStrip& H) { return H.OwnerId == Bridge.ConnectionId; });
+			if (Highway && Highway->ProfileM.Num() == Highway->PointsM.Num() && Highway->PointsM.Num() >= 2)
+			{
+				const TArray<FVector2D>& Pts = Highway->PointsM;
+				const int32 N = Pts.Num();
+				TArray<double> Along;
+				Along.SetNumUninitialized(N);
+				Along[0] = 0.0;
+				for (int32 I = 1; I < N; ++I)
+				{
+					Along[I] = Along[I - 1] + FVector2D::Distance(Pts[I - 1], Pts[I]);
+				}
+				int32 First = INDEX_NONE;
+				int32 Last = INDEX_NONE;
+				for (int32 I = 0; I < N; ++I)
+				{
+					if (EvsWorldGen::IsOnBridge(Bridge, Pts[I]))
+					{
+						First = First == INDEX_NONE ? I : First;
+						Last = I;
+					}
+				}
+				double Worst = 0.0;
+				FVector2D WorstAt = Mid;
+				if (First != INDEX_NONE)
+				{
+					auto Look = [&](int32 I, int32 End)
+					{
+						const double Run = FMath::Abs(Along[End] - Along[I]);
+						if (Run < 1.0 || Run > BridgeApproachM)
+						{
+							return;
+						}
+						const double Slope = FMath::Abs(Highway->ProfileM[I] - Bridge.DeckHeightM) / Run;
+						if (Slope > Worst)
+						{
+							Worst = Slope;
+							WorstAt = Pts[I];
+						}
+					};
+					for (int32 I = First - 1; I >= 0; --I) { Look(I, First); }
+					for (int32 I = Last + 1; I < N; ++I) { Look(I, Last); }
+				}
+				if (Worst > BridgeApproachSlopeMax + 1.0e-6)
+				{
+					AddIssue(Out, TEXT("CHK-08"), EEvsCheckSeverity::Error, Bridge.ConnectionId, { Bridge.RiverId, Bridge.Id },
+						FString::Printf(TEXT("街道 %s の橋（川「%s」）の取り付け勾配が %.1f%% で、上限 %.0f%% を超えています"), *Bridge.ConnectionId, *RiverName, Worst * 100.0, BridgeApproachSlopeMax * 100.0), &WorstAt);
+				}
+			}
+		}
+		// 川を渡るのに橋が無い所。
 		for (const FEvsGenStrip& Strip : Ctx.Plan.Highways)
 		{
 			for (int32 RiverIndex = 0; RiverIndex < Doc.Sketch.Rivers.Num(); ++RiverIndex)
 			{
 				const FEvsRiverDef& River = Doc.Sketch.Rivers[RiverIndex];
 				const TArray<FVector2D>& Line = Ctx.RiverLines[RiverIndex];
-				TArray<FVector2D> Found;	// 見つけた交点（川の折れ線の継ぎ目で二重に数えない）
 				for (int32 I = 1; I < Strip.PointsM.Num(); ++I)
 				{
 					for (int32 K = 1; K < Line.Num(); ++K)
@@ -923,28 +1086,13 @@ namespace EvsWorldCheckImpl
 						{
 							continue;
 						}
-						if (Found.ContainsByPredicate([&At](const FVector2D& P) { return FVector2D::Distance(P, At) < 1.0; }))
+						const bool bCovered = Ctx.Plan.Bridges.ContainsByPredicate([&Strip, &River, &At](const FEvsGenBridge& B)
+							{ return B.ConnectionId == Strip.OwnerId && B.RiverId == River.Id && DistPointToSegment(At, B.StartM, B.EndM) <= B.WidthM * 0.5 + 1.0; });
+						if (!bCovered)
 						{
-							continue;
+							AddIssue(Out, TEXT("CHK-08"), EEvsCheckSeverity::Error, Strip.OwnerId, { River.Id },
+								FString::Printf(TEXT("街道 %s が川「%s」を渡る所に橋がありません"), *Strip.OwnerId, *River.Name), &At);
 						}
-						Found.Add(At);
-						const FVector2D RoadDir = (Strip.PointsM[I] - Strip.PointsM[I - 1]).GetSafeNormal();
-						const FVector2D RiverDir = (Line[K] - Line[K - 1]).GetSafeNormal();
-						const double CosAngle = FMath::Clamp(FMath::Abs(FVector2D::DotProduct(RoadDir, RiverDir)), 0.0, 1.0);
-						const double AngleDeg = FMath::RadiansToDegrees(FMath::Acos(CosAngle));	// 0〜90 度（川との角度を折り返したもの）
-						const double SinAngle = FMath::Max(FMath::Sin(FMath::DegreesToRadians(AngleDeg)), 0.05);
-						const double LengthM = River.WidthM / SinAngle + 2.0 * BridgeAbutmentM;
-						FString Message = FString::Printf(TEXT("街道 %s が川「%s」を渡ります。橋は未実装のため、直線で渡る仮の橋として評価しました（川との角度 %.0f 度、橋の長さ %.0fm）。"),
-							*Strip.OwnerId, *River.Name, AngleDeg, LengthM);
-						if (AngleDeg < BridgeAngleMinDeg)
-						{
-							Message += FString::Printf(TEXT("角度が %.0f〜%.0f 度の範囲外です。"), BridgeAngleMinDeg, 180.0 - BridgeAngleMinDeg);
-						}
-						if (LengthM > BridgeLengthMaxM)
-						{
-							Message += FString::Printf(TEXT("長さが %.0fm を超えます。"), BridgeLengthMaxM);
-						}
-						AddIssue(Out, TEXT("CHK-08"), EEvsCheckSeverity::Warning, Strip.OwnerId, { River.Id }, Message, &At);
 					}
 				}
 			}
@@ -1025,7 +1173,7 @@ namespace EvsWorldCheckImpl
 	{
 		for (const FEvsGenBuilding& Building : Ctx.Plan.Buildings)
 		{
-			const bool bAlreadyError = Out.ContainsByPredicate([&Building](const FEvsCheckIssue& I) { return I.Severity == EEvsCheckSeverity::Error && I.TargetId == Building.Id; });
+			const bool bAlreadyError = Out.ContainsByPredicate([&Building](const FEvsCheckIssue& I) { return I.Severity == EEvsCheckSeverity::Error && (I.TargetId == Building.Id || I.RelatedIds.Contains(Building.Id)); });
 			if (!Building.bHasPad || bAlreadyError)
 			{
 				continue;
@@ -1063,7 +1211,7 @@ namespace EvsWorldCheckImpl
 	}
 
 	// ---------------- CHK-09 必須の経路（歩行格子 G8） ----------------
-	// 広場が計画に無いので、広場の代わりに町の中心（近くの歩ける升目へ寄せる）を使う。
+	// 広場（G4）の中心は町の中心なので、町の中心（近くの歩ける升目へ寄せる）を広場の点として使う。
 	void CheckWalkPaths(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
 	{
 		const FEvsWorldDoc& Doc = Ctx.Doc;
@@ -1118,7 +1266,7 @@ namespace EvsWorldCheckImpl
 			TArray<FString> Related;
 			if (Building) { Related.Add(Building->TownId); }
 			AddIssue(Out, TEXT("CHK-09"), EEvsCheckSeverity::Error, BuildingId, Related,
-				FString::Printf(TEXT("建物 %s の扉から、町の中心へ歩いて行けません（歩行格子で到達できない）"), *BuildingId), Building ? &Building->WorldPosM : nullptr);
+				FString::Printf(TEXT("建物 %s の扉から、町の広場へ歩いて行けません（歩行格子で到達できない）"), *BuildingId), Building ? &Building->WorldPosM : nullptr);
 		}
 	}
 }
@@ -1153,10 +1301,7 @@ TArray<FEvsCheckNotRun> EvsWorldCheck::ListNotRun()
 		Item.Reason = Reason;
 		List.Add(Item);
 	};
-	Add(TEXT("CHK-04"), TEXT("広場が計画に無いため、建物と広場の重なりは検査していません（数・底面どうし・街路・半径・保護範囲は検査しています）"));
-	Add(TEXT("CHK-06"), TEXT("建物の段と支道が計画に無いため、扉から街路までの勾配（15% 以下）と、支道を含むつながりは検査していません（入口の前がふさがれていないこと・街路の幅・街路の縁までの距離は検査しています）"));
-	Add(TEXT("CHK-08"), TEXT("水面との間隔（3.0m 以上）と取り付け勾配（12% 以下）は検査していません（橋面の高さと街道の縦断は、これを満たすように作っています）。角度と長さは「注意」で出しています"));
-	Add(TEXT("CHK-09"), TEXT("広場（G4）が計画に無いため、広場の代わりに町の中心（近くの歩ける升目へ寄せる）で、接続のある町どうしと、建物の扉から町の中心へ歩いて行けるかを検査しています"));
+	Add(TEXT("CHK-06"), TEXT("扉から街路までの地面の勾配（15% 以下）は、段（G5）と町の基準面（傾き 4% 以下）から満たされるとみなし、検査していません（入口の前がふさがれていないこと・街路・支道・広場の縁までの距離・支道を作れたか・街路の幅は検査しています）"));
 	Add(TEXT("CHK-10"), TEXT("増分の生成（汚れ範囲）が無いため、境界の連続は検査していません"));
 	return List;
 }

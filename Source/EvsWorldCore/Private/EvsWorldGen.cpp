@@ -1,4 +1,5 @@
 #include "EvsWorldGen.h"
+#include "EvsTownLayout.h"
 #include "Hash/CityHash.h"
 
 namespace
@@ -19,17 +20,6 @@ namespace
 		}
 		return Result;
 	}
-
-	// 自動で建物を置く候補の列。街路の片側に沿って、決まった間隔で並べる。
-	struct FSlotLine
-	{
-		FVector2D OriginLocal;	// 列の始まり（町座標）
-		FVector2D AlongLocal;	// 列の向き（単位ベクトル）
-		FVector2D FacingLocal;	// 建物の正面の向き（街路の方向）
-		double OffsetM;			// 街路の中心から、建物の正面までの距離
-		double LengthM;			// 列の長さ
-		double CursorM = 0.0;	// 次に置く位置
-	};
 }
 
 namespace
@@ -418,6 +408,16 @@ double FEvsGenTerrain::ApplyBuildingPads(double X, double Y, double Height) cons
 			Hits.Add(Index);
 		}
 	}
+	// 建物の底面の内側は、その建物の段の高さそのもの（隣の段の戻しが底面へ入り込んで、床が傾かないように。DEC-127）。
+	for (const int32 Index : Hits)
+	{
+		const FEvsGenBuilding& B = PadBuildings[Index];
+		const FVector2D L = EvsPadLocal(B, X, Y);
+		if (L.X <= B.SizeM.X * 0.5 + 0.05 && L.Y <= B.SizeM.Y * 0.5 + 0.05)	// 縁の上の点も含める（計算の誤差で外と判定しない）
+		{
+			return B.PadHeightM;
+		}
+	}
 	Hits.Sort([this](int32 A, int32 B) { return PadBuildings[A].Id < PadBuildings[B].Id; });
 	for (const int32 Index : Hits)
 	{
@@ -530,7 +530,8 @@ double FEvsGenTerrain::ApplyHighways(double X, double Y, double Height) const
 		{
 			continue;
 		}
-		// 橋の区間（橋の線から 幅/2 + 9m 以内）には作用させない。橋の下は川のままにする。
+		// 川を渡る区間（橋台を除いた、橋の線から 幅/2 + 9m 以内）には作用させない。橋の下は川のままにする。
+		// 両岸の橋台（4m）の地面は縦断の高さ（橋面）まで上げる。上げないと、橋の端の地面と道の間に段ができ、歩いて渡れない（DEC-127）。
 		bool bOnBridge = false;
 		for (const FEvsGenBridge& Bridge : Bridges)
 		{
@@ -541,7 +542,8 @@ double FEvsGenTerrain::ApplyHighways(double X, double Y, double Height) const
 			const FVector2D Seg = Bridge.EndM - Bridge.StartM;
 			const double Len2 = Seg.SizeSquared();
 			const double T = Len2 > 0.0 ? FVector2D::DotProduct(P - Bridge.StartM, Seg) / Len2 : 0.0;
-			if (T >= 0.0 && T <= 1.0 && FVector2D::Distance(P, Bridge.StartM + Seg * T) <= Inner + EvsWorldGen::RoadBlendM)
+			const double Abut = Bridge.LengthM > 0.0 ? FMath::Min(0.5, EvsWorldGen::BridgeAbutmentM / Bridge.LengthM) : 0.0;
+			if (T >= Abut && T <= 1.0 - Abut && FVector2D::Distance(P, Bridge.StartM + Seg * T) <= Inner + EvsWorldGen::RoadBlendM)
 			{
 				bOnBridge = true;
 				break;
@@ -700,6 +702,15 @@ bool EvsWorldGen::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, E
 		{
 			bFree = FVector2D::Distance(P, Occupied[I].Key) >= Occupied[I].Value + Radius;
 		}
+		// 広場（G4）にも置かない。長方形の広場は、外接する円で避ける。
+		for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+		{
+			if (bFree && Plaza.TownId == TownId)
+			{
+				const double PlazaRadius = Plaza.bCircle ? Plaza.RadiusM : Plaza.HalfSizeM.Size();
+				bFree = FVector2D::Distance(P, EvsWorldDocOps::WorldToTown(*Town, Plaza.CenterM)) >= PlazaRadius + BuildingSetbackM + Radius;
+			}
+		}
 		if (bFree)
 		{
 			OutLocalPos = P;
@@ -728,7 +739,8 @@ bool EvsWorldGen::CheckManualBuilding(const FEvsWorldDoc& Doc, const FString& Bu
 	}
 	for (const FEvsGenStrip& Strip : Plan.Streets)
 	{
-		if (!Strip.OwnerId.StartsWith(Town->Id + TEXT("/")))
+		// その建物自身の支道（扉から街路へ引く道）は、建物がかかっても構わない。
+		if (!Strip.OwnerId.StartsWith(Town->Id + TEXT("/")) || Strip.OwnerId.EndsWith(TEXT("/ACCESS/") + BuildingId))
 		{
 			continue;
 		}
@@ -743,14 +755,52 @@ bool EvsWorldGen::CheckManualBuilding(const FEvsWorldDoc& Doc, const FString& Bu
 			}
 		}
 	}
+	// 広場（G4）にかからない。
+	for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+	{
+		if (Plaza.TownId != Town->Id)
+		{
+			continue;
+		}
+		const FVector2D C = EvsWorldDocOps::WorldToTown(*Town, Plaza.CenterM);
+		const double PlazaRadius = Plaza.bCircle ? Plaza.RadiusM : Plaza.HalfSizeM.Size();
+		if (FVector2D::Distance(P, C) < PlazaRadius + BuildingSetbackM + Radius * 0.5)
+		{
+			OutError = TEXT("広場にかかります");
+			return false;
+		}
+	}
+	// ほかの建物：両方の底面に 1.5m の余白を付けた長方形が重ならない（編集の検査 CHK-04 と同じ）。
+	auto Obb = [](const FEvsGenBuilding& B, FVector2D& OutC, FVector2D& OutU, FVector2D& OutV, FVector2D& OutHalf)
+	{
+		const double Yaw = FMath::DegreesToRadians(B.WorldYawDeg);
+		OutC = B.WorldPosM;
+		OutU = FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		OutV = FVector2D(-OutU.Y, OutU.X);
+		OutHalf = FVector2D(B.SizeM.X * 0.5 + 1.5, B.SizeM.Y * 0.5 + 1.5);
+	};
+	FVector2D TC, TU, TV, TH;
+	Obb(*Target, TC, TU, TV, TH);
 	for (const FEvsGenBuilding& Other : Plan.Buildings)
 	{
 		if (Other.Id == BuildingId || Other.TownId != Town->Id)
 		{
 			continue;
 		}
-		const FVector2D Q = EvsWorldDocOps::WorldToTown(*Town, Other.WorldPosM);
-		if (FVector2D::Distance(P, Q) < Radius + FootprintRadius(Other.SizeM))
+		FVector2D OC, OU, OV, OH;
+		Obb(Other, OC, OU, OV, OH);
+		bool bSeparated = false;
+		for (const FVector2D& Axis : { TU, TV, OU, OV })
+		{
+			const double RA = FMath::Abs(FVector2D::DotProduct(TU, Axis)) * TH.X + FMath::Abs(FVector2D::DotProduct(TV, Axis)) * TH.Y;
+			const double RB = FMath::Abs(FVector2D::DotProduct(OU, Axis)) * OH.X + FMath::Abs(FVector2D::DotProduct(OV, Axis)) * OH.Y;
+			if (FMath::Abs(FVector2D::DotProduct(OC - TC, Axis)) > RA + RB)
+			{
+				bSeparated = true;
+				break;
+			}
+		}
+		if (!bSeparated)
 		{
 			OutError = FString::Printf(TEXT("%s建物 %s と重なります"), Other.bAuto ? TEXT("自動で並べた") : TEXT(""), *Other.Id);
 			return false;
@@ -1549,10 +1599,7 @@ namespace
 				{
 					continue;
 				}
-				const FVector2D Seg = Bridge.EndM - Bridge.StartM;
-				const double Len2 = Seg.SizeSquared();
-				const double T = Len2 > 0.0 ? FVector2D::DotProduct(Pts[I] - Bridge.StartM, Seg) / Len2 : 0.0;
-				if (T >= -1.0e-6 && T <= 1.0 + 1.0e-6 && FVector2D::Distance(Pts[I], Bridge.StartM + Seg * FMath::Clamp(T, 0.0, 1.0)) <= Bridge.WidthM * 0.5 + 1.0)
+				if (EvsWorldGen::IsOnBridge(Bridge, Pts[I]))
 				{
 					Raw[I] = Bridge.DeckHeightM;
 					Pin[I] = Bridge.DeckHeightM;
@@ -1600,12 +1647,18 @@ namespace
 				? EvsWorldGen::RoadApproachSlope * Distance
 				: EvsWorldGen::RoadApproachSlope * EvsWorldGen::RoadApproachM + EvsWorldGen::RoadProfileConeSlope * (Distance - EvsWorldGen::RoadApproachM);
 		};
-		for (int32 P = 0; P < Count; ++P)
+		// 門（両端）を先に、橋を後に掛ける。近くで食い違うときは、後に掛けた橋の取り付けを守る。
+		TArray<int32> PinOrder;
+		for (int32 P : { 0, Count - 1 })
 		{
-			if (Pin[P] <= NoPin)
-			{
-				continue;
-			}
+			if (Pin[P] > NoPin) { PinOrder.AddUnique(P); }
+		}
+		for (int32 P = 1; P + 1 < Count; ++P)
+		{
+			if (Pin[P] > NoPin) { PinOrder.Add(P); }
+		}
+		for (const int32 P : PinOrder)
+		{
 			Smooth[P] = Pin[P];
 			for (int32 I = 0; I < Count; ++I)
 			{
@@ -1619,6 +1672,14 @@ namespace
 		}
 		Highway.ProfileM = MoveTemp(Smooth);
 	}
+}
+
+bool EvsWorldGen::IsOnBridge(const FEvsGenBridge& Bridge, const FVector2D& P)
+{
+	const FVector2D Seg = Bridge.EndM - Bridge.StartM;
+	const double Len2 = Seg.SizeSquared();
+	const double T = Len2 > 0.0 ? FVector2D::DotProduct(P - Bridge.StartM, Seg) / Len2 : 0.0;
+	return T >= -1.0e-6 && T <= 1.0 + 1.0e-6 && FVector2D::Distance(P, Bridge.StartM + Seg * FMath::Clamp(T, 0.0, 1.0)) <= Bridge.WidthM * 0.5 + 1.0;
 }
 
 FEvsGenTownPad EvsWorldGen::FitTownPad(const FEvsTerrainSampler& Base, const FEvsTownDef& Town)
@@ -1718,133 +1779,74 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 	}
 	Towns.Sort([](const FEvsTownDef& A, const FEvsTownDef& B) { return A.Id < B.Id; });
 
+	TMap<FString, double> GateAngles;	// 「町ID|接続ID」→ 門の角度（町座標）。街道の起点に使う
 	for (const FEvsTownDef* TownPtr : Towns)
 	{
 		const FEvsTownDef& Town = *TownPtr;
-		const double R = Town.RadiusM;
 
 		Plan.Pads.Add(FitTownPad(BaseTerrain, Town));
 
-		// 街路：主街路は町の X 方向、横の街路は Y 方向。碁盤型は X 方向の平行な街路を2本足す。
-		const double StreetHalf = R * 0.9;
-		auto AddStreet = [&Plan, &Town](const TCHAR* Suffix, double Width, const FVector2D& A, const FVector2D& B)
+		// 街路と区画（G4）：門・広場・放射路・環状路（広場中心型）または街区（碁盤の目型）と、建物の区画。
+		const TArray<FEvsLayoutGate> Gates = EvsTownLayout::ResolveGates(Doc, Town);
+		const FEvsTownLayout Layout = EvsTownLayout::Layout(Doc, Town, Gates);
+		for (const FEvsLayoutGate& Gate : Layout.Gates)
+		{
+			GateAngles.Add(Town.Id + TEXT("|") + Gate.ConnectionId, Gate.AngleDeg);
+		}
+		{
+			FEvsGenPlaza Plaza;
+			Plaza.TownId = Town.Id;
+			Plaza.bCircle = Layout.Plaza.bCircle;
+			Plaza.CenterM = EvsWorldDocOps::TownToWorld(Town, Layout.Plaza.CenterLocal);
+			Plaza.RadiusM = Layout.Plaza.RadiusM;
+			Plaza.HalfSizeM = Layout.Plaza.HalfSizeM;
+			Plaza.YawDeg = Town.YawDeg;
+			Plan.Plazas.Add(Plaza);
+		}
+		for (const FEvsLayoutStreet& Street : Layout.Streets)
 		{
 			FEvsGenStrip Strip;
-			Strip.OwnerId = Town.Id + Suffix;
+			Strip.OwnerId = Town.Id + TEXT("/") + Street.Key;
 			Strip.Kind = TEXT("Street");
-			Strip.WidthM = Width;
-			Strip.PointsM = ToWorld(Town, { A, B });
-			Plan.Streets.Add(Strip);
-		};
-		AddStreet(TEXT("/MAIN"), MainStreetWidthM, FVector2D(-StreetHalf, 0.0), FVector2D(StreetHalf, 0.0));
-		AddStreet(TEXT("/CROSS"), SubStreetWidthM, FVector2D(0.0, -StreetHalf), FVector2D(0.0, StreetHalf));
-		const bool bGrid = Town.Layout == EEvsTownLayout::Grid;
-		const double ParallelY = R * 0.45;
-		if (bGrid)
-		{
-			const double Half = FMath::Sqrt(FMath::Max(0.0, StreetHalf * StreetHalf - ParallelY * ParallelY));
-			AddStreet(TEXT("/PARALLEL-N"), SubStreetWidthM, FVector2D(-Half, ParallelY), FVector2D(Half, ParallelY));
-			AddStreet(TEXT("/PARALLEL-S"), SubStreetWidthM, FVector2D(-Half, -ParallelY), FVector2D(Half, -ParallelY));
+			Strip.WidthM = Street.WidthM;
+			Strip.PointsM = ToWorld(Town, Street.PointsLocal);
+			Plan.Streets.Add(MoveTemp(Strip));
 		}
-
-		// 利用者が置いた建物は、そのまま使う。
-		TMap<EEvsBuildingType, int32> ManualCount;
-		for (const FEvsBuildingDef& Building : Town.Buildings)
+		for (const FEvsLayoutBuilding& Placed : Layout.Buildings)
 		{
 			FEvsGenBuilding Gen;
-			Gen.Id = Building.Id;
+			Gen.Id = Placed.bManual ? Placed.DocId : FString::Printf(TEXT("%s/%s"), *Town.Id, *Placed.Key);
 			Gen.TownId = Town.Id;
-			Gen.Type = Building.Type;
-			Gen.bAuto = false;
-			const bool bWorldFixed = Building.Placement == EEvsPlacement::WorldFixed;
-			Gen.WorldPosM = bWorldFixed ? Building.WorldPos : EvsWorldDocOps::TownToWorld(Town, Building.LocalPos);
-			Gen.WorldYawDeg = bWorldFixed ? Building.WorldYawDeg : Town.YawDeg + Building.LocalYawDeg;
-			const FVector Size = EvsWorldDocOps::BuildingSizeM(Building.Type);
+			Gen.Type = Placed.Type;
+			Gen.bAuto = !Placed.bManual;
+			const FEvsBuildingDef* Def = Placed.bManual ? Town.Buildings.FindByPredicate([&Placed](const FEvsBuildingDef& B) { return B.Id == Placed.DocId; }) : nullptr;
+			if (Def && Def->Placement == EEvsPlacement::WorldFixed)
+			{
+				Gen.WorldPosM = Def->WorldPos;
+				Gen.WorldYawDeg = Def->WorldYawDeg;
+			}
+			else
+			{
+				Gen.WorldPosM = EvsWorldDocOps::TownToWorld(Town, Placed.LocalPos);
+				Gen.WorldYawDeg = Town.YawDeg + Placed.LocalYawDeg;
+			}
+			const FVector Size = EvsWorldDocOps::BuildingSizeM(Placed.Type);	// （幅, 奥行, 高さ）
 			Gen.SizeM = FVector(Size.Y, Size.X, Size.Z);
 			Plan.Buildings.Add(Gen);
-			ManualCount.FindOrAdd(Building.Type)++;
 		}
-
-		// 自動で置く建物の一覧。大きい種類から置く（大きいものほど置ける所が少ないため）。
-		TArray<EEvsBuildingType> ToPlace;
-		for (const EEvsBuildingType Type : { EEvsBuildingType::Temple, EEvsBuildingType::Hall, EEvsBuildingType::Inn, EEvsBuildingType::Shop, EEvsBuildingType::House })
+		int32 UnplacedCount = 0;
+		for (const TPair<EEvsBuildingType, int32>& Pair : Layout.Unplaced)
 		{
-			int32 Quota = 0;
-			for (const TPair<FString, int32>& Pair : Town.BuildingQuota)
-			{
-				EEvsBuildingType Parsed;
-				if (ParseBuildingType(Pair.Key, Parsed) && Parsed == Type)
-				{
-					Quota += Pair.Value;
-				}
-			}
-			const int32 Count = FMath::Max(0, Quota - ManualCount.FindRef(Type));
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				ToPlace.Add(Type);
-			}
+			UnplacedCount += Pair.Value;
 		}
-
-		// 候補の列：主街路の両側、横の街路の両側（碁盤型は平行な街路の外側も）。
-		const double MainEdge = MainStreetWidthM * 0.5 + BuildingSetbackM;
-		const double SubEdge = SubStreetWidthM * 0.5 + BuildingSetbackM;
-		const double LargestDepthM = 26.0;	// 神殿の奥行 22m ＋ 両側の余白（1.5m ずつ）＋ 1m
-		const double Clear = SubStreetWidthM * 0.5 + BuildingSetbackM + LargestDepthM;	// 交差点の付近は、いちばん大きな建物の奥行の分だけ空ける
-		TArray<FSlotLine> Lines;
-		Lines.Add({ FVector2D(Clear, 0.0), FVector2D(1, 0), FVector2D(0, -1), MainEdge, StreetHalf - Clear });
-		Lines.Add({ FVector2D(Clear, 0.0), FVector2D(1, 0), FVector2D(0, 1), MainEdge, StreetHalf - Clear });
-		Lines.Add({ FVector2D(-Clear, 0.0), FVector2D(-1, 0), FVector2D(0, -1), MainEdge, StreetHalf - Clear });
-		Lines.Add({ FVector2D(-Clear, 0.0), FVector2D(-1, 0), FVector2D(0, 1), MainEdge, StreetHalf - Clear });
-		const double CrossClear = MainStreetWidthM * 0.5 + BuildingSetbackM + LargestDepthM;
-		const double CrossLength = (bGrid ? ParallelY - SubStreetWidthM * 0.5 - BuildingSetbackM : StreetHalf) - CrossClear;
-		Lines.Add({ FVector2D(0.0, CrossClear), FVector2D(0, 1), FVector2D(-1, 0), SubEdge, CrossLength });
-		Lines.Add({ FVector2D(0.0, CrossClear), FVector2D(0, 1), FVector2D(1, 0), SubEdge, CrossLength });
-		Lines.Add({ FVector2D(0.0, -CrossClear), FVector2D(0, -1), FVector2D(-1, 0), SubEdge, CrossLength });
-		Lines.Add({ FVector2D(0.0, -CrossClear), FVector2D(0, -1), FVector2D(1, 0), SubEdge, CrossLength });
-
-		int32 AutoIndex = 0;
-		int32 LineIndex = 0;
-		for (const EEvsBuildingType Type : ToPlace)
+		if (UnplacedCount > 0)
 		{
-			const FVector Size = EvsWorldDocOps::BuildingSizeM(Type);	// （幅, 奥行, 高さ）
-			const double Width = Size.X;
-			const double Depth = Size.Y;
-			bool bPlaced = false;
-			// 列を順に回して、空きのある列へ置く（片側だけに偏らないように）。
-			for (int32 Attempt = 0; Attempt < Lines.Num() && !bPlaced; ++Attempt)
-			{
-				FSlotLine& Line = Lines[(LineIndex + Attempt) % Lines.Num()];
-				if (Line.CursorM + Width > Line.LengthM)
-				{
-					continue;
-				}
-				const double AlongM = Line.CursorM + Width * 0.5;
-				// 建物の中心：街路から（正面までの距離 ＋ 奥行の半分）だけ、正面と逆向きへ下がる。
-				const FVector2D Local = Line.OriginLocal + Line.AlongLocal * AlongM - Line.FacingLocal * (Line.OffsetM + Depth * 0.5);
-				// 建物の角が町の半径に収まるか。
-				const double Corner = Local.Size() + FMath::Sqrt(Width * Width + Depth * Depth) * 0.5;
-				if (Corner > R)
-				{
-					Line.CursorM = Line.LengthM;	// この列は使い切った
-					continue;
-				}
-				FEvsGenBuilding Gen;
-				Gen.Id = FString::Printf(TEXT("%s/AUTO-%03d"), *Town.Id, AutoIndex++);
-				Gen.TownId = Town.Id;
-				Gen.Type = Type;
-				Gen.bAuto = true;
-				Gen.WorldPosM = EvsWorldDocOps::TownToWorld(Town, Local);
-				Gen.WorldYawDeg = Town.YawDeg + FMath::RadiansToDegrees(FMath::Atan2(Line.FacingLocal.Y, Line.FacingLocal.X));
-				Gen.SizeM = FVector(Depth, Width, Size.Z);
-				Plan.Buildings.Add(Gen);
-				Line.CursorM += Width + BuildingGapM;
-				bPlaced = true;
-				LineIndex = (LineIndex + Attempt + 1) % Lines.Num();
-			}
-			if (!bPlaced)
-			{
-				Plan.Unplaced.FindOrAdd(Town.Id)++;
-			}
+			Plan.Unplaced.Add(Town.Id, UnplacedCount);
+			Plan.SuggestedRadiusM.Add(Town.Id, Layout.SuggestedRadiusM);
+		}
+		for (const FString& Failed : Layout.AccessFailures)
+		{
+			Plan.AccessFailures.Add(Failed);
 		}
 	}
 
@@ -1879,8 +1881,11 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 		TArray<FVector2D> Middle = Connection->Waypoints;
 		const FVector2D FirstTarget = Middle.Num() > 0 ? Middle[0] : To->Center;
 		const FVector2D LastSource = Middle.Num() > 0 ? Middle.Last() : From->Center;
-		const FVector2D Start = From->Center + (FirstTarget - From->Center).GetSafeNormal() * From->RadiusM;
-		const FVector2D End = To->Center + (LastSource - To->Center).GetSafeNormal() * To->RadiusM;
+		// 門（G4）があればその位置から。無ければ（町の配置に無い接続）町の縁の、最初の目標へ向かう点。
+		const double* FromGate = GateAngles.Find(From->Id + TEXT("|") + Connection->Id);
+		const double* ToGate = GateAngles.Find(To->Id + TEXT("|") + Connection->Id);
+		const FVector2D Start = FromGate ? EvsTownLayout::GateWorldPos(*From, *FromGate) : From->Center + (FirstTarget - From->Center).GetSafeNormal() * From->RadiusM;
+		const FVector2D End = ToGate ? EvsTownLayout::GateWorldPos(*To, *ToGate) : To->Center + (LastSource - To->Center).GetSafeNormal() * To->RadiusM;
 		if (!RouteGrid.IsValid())
 		{
 			RouteGrid = MakeUnique<FEvsRouteGrid>(Doc, BaseTerrain, Plan);

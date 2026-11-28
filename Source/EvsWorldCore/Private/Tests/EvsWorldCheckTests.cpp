@@ -285,10 +285,7 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 		for (FEvsGenStrip& Street : Plan.Streets)
 		{
-			if (Street.OwnerId.EndsWith(TEXT("/MAIN")))
-			{
-				Street.WidthM = 1.0;	// 幅 2m 未満の街路
-			}
+			Street.WidthM = 1.0;	// 町の街路と支道をすべて幅 2m 未満にする（入口がつながる先の街路も細くなる）
 		}
 		WcExpectOnly(*this, TEXT("CHK-06 つながる街路の幅が 2m 未満"), Doc, Plan, TEXT("CHK-06"));
 	}
@@ -417,22 +414,53 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		WcExpectOnly(*this, TEXT("CHK-07 世界の端から 16m 以内を通る"), Doc, Plan, TEXT("CHK-07"));
 	}
 
-	// ---- CHK-08 橋：経路探索は川を 60〜120 度で渡る。検査は川を渡る所を橋とみなして、角度と長さを「注意」で出す ----
+	// ---- CHK-08 橋（DEC-127）：計画の橋ごとに、長さ・水面との間隔・川との角度・取り付け勾配を見る。川を渡るのに橋が無い所も誤り ----
 	{
 		FEvsWorldDoc Doc = WcMakeDoc();
 		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
 		const FString B = WcAddTown(Doc, 0.0, 700.0, 80.0);
 		WcAddConnection(Doc, A, B);
 		WcAddRiver(Doc, 20.0, { FVector2D(-2100.0, 350.0), FVector2D(2100.0, 350.0) });	// 街道と直角
-		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
-		const FEvsCheckIssue* Warning = WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Warning);
-		TestNotNull(TEXT("CHK-08 川を渡る街道に、橋の注意が出る"), Warning);
-		TestNull(TEXT("CHK-08 橋を、誤りにしない"), WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Error));
-		if (Warning)
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+		TestNull(FString::Printf(TEXT("CHK-08 直角に渡る橋には何も出ない。実際の結果：%s"), *WcDescribe(Issues)), WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Warning));
+		TestFalse(FString::Printf(TEXT("CHK-08 川を渡る街道に誤りは出ない。実際の結果：%s"), *WcDescribe(Issues)), EvsWorldCheck::HasError(Issues));
+		if (TestEqual(TEXT("CHK-08 橋が 1 つ"), Plan.Bridges.Num(), 1))
 		{
-			TestFalse(TEXT("CHK-08 直角に渡るなら、角度と長さの範囲外は言わない"), Warning->Message.Contains(TEXT("範囲外")) || Warning->Message.Contains(TEXT("を超えます")));
+			FEvsGenPlan Long = Plan;
+			Long.Bridges[0].LengthM = 70.0;
+			WcExpectOnly(*this, TEXT("CHK-08 橋が 60m を超える"), Doc, Long, TEXT("CHK-08"));
+			FEvsGenPlan Low = Plan;
+			Low.Bridges[0].DeckHeightM = Low.Bridges[0].WaterMaxM + 1.0;
+			WcExpectOnly(*this, TEXT("CHK-08 水面との間隔が 3m 未満"), Doc, Low, TEXT("CHK-08"), { TEXT("CHK-05") });
+			FEvsGenPlan Skew = Plan;
+			const FVector2D Mid = (Skew.Bridges[0].StartM + Skew.Bridges[0].EndM) * 0.5;
+			const double Half = Skew.Bridges[0].LengthM * 0.5;
+			const FVector2D Dir = FVector2D(FMath::Cos(FMath::DegreesToRadians(30.0)), FMath::Sin(FMath::DegreesToRadians(30.0)));	// 川（X 方向）と 30 度
+			Skew.Bridges[0].StartM = Mid - Dir * Half;
+			Skew.Bridges[0].EndM = Mid + Dir * Half;
+			const TArray<FEvsCheckIssue> SkewIssues = EvsWorldCheck::Run(Doc, Skew);
+			const FEvsCheckIssue* Angle = SkewIssues.FindByPredicate([](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-08") && I.Message.Contains(TEXT("角度")); });
+			TestNotNull(FString::Printf(TEXT("CHK-08 川と 30 度の橋は、角度の誤り。実際の結果：%s"), *WcDescribe(SkewIssues)), Angle);
+			FEvsGenPlan Steep = Plan;
+			FEvsGenStrip& Road = Steep.Highways[0];
+			for (int32 I = 0; I < Road.PointsM.Num(); ++I)
+			{
+				const double ToEnd = FMath::Min(FVector2D::Distance(Road.PointsM[I], Steep.Bridges[0].StartM), FVector2D::Distance(Road.PointsM[I], Steep.Bridges[0].EndM));
+				if (ToEnd > 5.0 && ToEnd < 25.0 && FVector2D::Distance(Road.PointsM[I], Mid) > Half)
+				{
+					Road.ProfileM[I] = Steep.Bridges[0].DeckHeightM - 0.3 * ToEnd;	// 30% で下る
+				}
+			}
+			const TArray<FEvsCheckIssue> SteepIssues = EvsWorldCheck::Run(Doc, Steep);
+			const FEvsCheckIssue* Approach = SteepIssues.FindByPredicate([](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-08") && I.Message.Contains(TEXT("取り付け勾配")); });
+			TestNotNull(FString::Printf(TEXT("CHK-08 取り付け勾配が 12%% を超えると誤り。実際の結果：%s"), *WcDescribe(SteepIssues)), Approach);
+			FEvsGenPlan NoBridge = Plan;
+			NoBridge.Bridges.Reset();
+			const TArray<FEvsCheckIssue> NoBridgeIssues = EvsWorldCheck::Run(Doc, NoBridge);
+			const FEvsCheckIssue* Missing = NoBridgeIssues.FindByPredicate([](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-08") && I.Message.Contains(TEXT("橋がありません")); });
+			TestNotNull(FString::Printf(TEXT("CHK-08 川を渡るのに橋が無いと誤り。実際の結果：%s"), *WcDescribe(NoBridgeIssues)), Missing);
 		}
-		TestFalse(FString::Printf(TEXT("CHK-07 川を渡る街道に誤りは出ない。実際の結果：%s"), *WcDescribe(Issues)), EvsWorldCheck::HasError(Issues));
 	}
 	{
 		// 街道と 30 度で交わる川でも、経路探索は川と 60〜120 度の移動で渡る。橋が 1 つ作られ、誤りは出ない。
@@ -470,7 +498,7 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 	// ---- 未確認の一覧は、合格と読ませない ----
 	{
 		const TArray<FEvsCheckNotRun> NotRun = EvsWorldCheck::ListNotRun();
-		for (const TCHAR* Id : { TEXT("CHK-09"), TEXT("CHK-10") })
+		for (const TCHAR* Id : { TEXT("CHK-10") })
 		{
 			TestTrue(FString::Printf(TEXT("%s は未確認の一覧に載る"), Id), NotRun.ContainsByPredicate([Id](const FEvsCheckNotRun& Item) { return Item.CheckId == Id && !Item.Reason.IsEmpty(); }));
 		}

@@ -69,7 +69,10 @@ bool FEvsEditorEditBasicTest::RunTest(const FString& Parameters)
 	{
 		FString Error;
 		const FString MovedId = NewIds.Last();
-		const FVector2D Free(60.0, -60.0);
+		// 行き先は、街路と自動の建物を避けた空き地を探して決める（G4 の配置で町の中の空きは変わるため）。
+		FVector2D Free;
+		const FEvsBuildingDef* ToMove = Doc.FindBuilding(MovedId);
+		TestTrue(TEXT("動かす先の空き地が見つかる"), ToMove && EvsWorldGen::FindFreeSpot(Doc, TownId, ToMove->Type, Free));
 		TestTrue(TEXT("空いている場所へ動かせる"), EvsWorldEdit::MoveBuilding(Doc, MovedId, Free, 90.0, Error));
 		const FEvsBuildingDef* Moved = Doc.FindBuilding(MovedId);
 		TestTrue(TEXT("動かした位置になっている"), Moved && Moved->LocalPos.Equals(Free, 1e-9) && Moved->LocalYawDeg == 90.0);
@@ -180,11 +183,12 @@ bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 	// 行き先は、街路・自動で並べた建物と重ならない空き地にする（重なる所へは断る）。
 	FVector2D Free;
 	TestTrue(TEXT("動かす先の空き地が見つかる"), EvsWorldGen::FindFreeSpot(Subsystem->GetDoc(), TownId, EEvsBuildingType::Inn, Free));
-	TestTrue(TEXT("動かせる"), Subsystem->MoveBuilding(NewId, Free, 45.0, Error));
+	TestTrue(FString::Printf(TEXT("動かせる（理由：%s）"), *Error), Subsystem->MoveBuilding(NewId, Free, 45.0, Error) || (AddInfo(Error), false));
 	const FEvsBuildingDef* Moved = Subsystem->GetDoc().FindBuilding(NewId);
 	const FVector2D MovedPos = Moved ? Moved->LocalPos : FVector2D::ZeroVector;
-	TestFalse(TEXT("街路の上へは動かせない"), Subsystem->MoveBuilding(NewId, FVector2D::ZeroVector, 0.0, Error));
-	TestTrue(TEXT("断られたときは位置が変わらない"), Subsystem->GetDoc().FindBuilding(NewId)->LocalPos.Equals(MovedPos));
+	TestFalse(TEXT("町の中心（広場）の上へは動かせない"), Subsystem->MoveBuilding(NewId, FVector2D::ZeroVector, 0.0, Error));
+	const FEvsBuildingDef* AfterRefuse = Subsystem->GetDoc().FindBuilding(NewId);
+	TestTrue(TEXT("断られたときは位置が変わらない"), AfterRefuse && AfterRefuse->LocalPos.Equals(MovedPos));
 	TestTrue(TEXT("消せる"), Subsystem->RemoveBuilding(NewId, Error));
 	TestTrue(TEXT("消した後も反映できる"), Subsystem->ApplyToLevel(false).bOk);
 	TestTrue(TEXT("生成物を消せる"), Subsystem->ClearGenerated() > 0);

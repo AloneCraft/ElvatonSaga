@@ -1,5 +1,6 @@
 #include "EvsWorldEdit.h"
 #include "EvsWorldGen.h"
+#include "EvsTownLayout.h"
 
 namespace
 {
@@ -190,7 +191,9 @@ bool EvsWorldEdit::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVec
 			return false;
 		}
 	}
-	Town->Center = Center;
+	// 動かす前に門を文書へ書いておく（補完）。ほかの町の門は、方位が 45 度を超えて変わらない限り動かず、街路も変わらない。
+	EvsTownLayout::CompleteGates(Doc);
+	Doc.FindTown(TownId)->Center = Center;
 	return true;
 }
 

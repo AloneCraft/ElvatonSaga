@@ -8,8 +8,8 @@
 // 【暫定】形だけ（実装計画「段階1 の残り」3 番）。次の簡単な形で作る。
 //   - 町のならし（G3）：半径内の基本地形を 8m 間隔で標本にとり、最小二乗の平面（傾きは 4% まで、高さは標本の中央値）を基準面にする。
 //     半径の内側は基準面、外側 40m でなめらかに元へ戻す。
-//   - 街路：町の向きに沿ったまっすぐな主街路と横の街路。碁盤型は平行な街路を2本足す（G4 の代わり）
-//   - 建物：種類ごとの数（BuildingQuota）から、利用者が置いた分を引いた数を、街路沿いに並べる。正面は街路へ向ける（G4・G5 の代わり）
+//   - 街路と区画（G4、EvsTownLayout）：門・広場・主街路・放射路・環状路（広場中心型）、街区と十字の主街路（碁盤の目型）、
+//     区画の置き方（神殿 → 館 → 宿 → 店 → 民家、広場に面する所から）、手置きの建物の支道。補完（文書への書き足し）はまだで、毎回計画の中で作る。
 //   - 街道（G6）：8m の費用格子の A*（門 → 経由点 → 相手の門。接続どうしは独立）で経路を探し、間引き（許容 6m）・Catmull-Rom・4m 間隔の点列に仕上げる。
 //     経路が無い接続は街道を作らず、Unrouted に記録する（CHK-07 の「経路が無い」）。門は町の縁の、最初の目標へ向かう点（G4 の門は未実装）。
 //   - 川（G2）：中心化 Catmull-Rom で 5m 間隔にし、水面は上流から下流へ上がらない。川の中を掘り、岸をなめらかに戻す。
@@ -86,6 +86,17 @@ struct FEvsGenBridge
 	double WaterMaxM = 0.0;		// 橋の下の水面の最大
 };
 
+// 町の広場（G4）。広場中心型は円、碁盤の目型は中心の街区（町の向きに沿った長方形）。
+struct FEvsGenPlaza
+{
+	FString TownId;
+	bool bCircle = true;
+	FVector2D CenterM = FVector2D::ZeroVector;
+	double RadiusM = 0.0;
+	FVector2D HalfSizeM = FVector2D::ZeroVector;
+	double YawDeg = 0.0;
+};
+
 // 経路が見つからず、街道を作れなかった接続（G6 の 7。CHK-07 が「経路が無い」誤りにする）。
 struct FEvsGenUnrouted
 {
@@ -103,8 +114,11 @@ struct FEvsGenPlan
 	TArray<FEvsGenStrip> Highways;
 	TArray<FEvsGenUnrouted> Unrouted;	// 作れなかった接続（接続の ID の順）
 	TArray<FEvsGenBuilding> Buildings;
-	// 置ききれなかった自動の建物の数（町ID → 数）。検査は未実装なので、記録して表示するだけ。
+	TArray<FEvsGenPlaza> Plazas;
+	// 置ききれなかった自動の建物の数（町ID → 数）と、置けるようになる半径の概算（CHK-04 の修正候補）。
 	TMap<FString, int32> Unplaced;
+	TMap<FString, double> SuggestedRadiusM;
+	TArray<FString> AccessFailures;		// 支道を作れなかった手置きの建物の ID（CHK-06）
 };
 
 // 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 段 → 街道）。
@@ -184,6 +198,9 @@ namespace EvsWorldGen
 	inline constexpr double RoadProfileConeSlope = 0.14;	// 取り付けの外で、固定した点から離れるときの勾配の上限（上限 15% に余裕を残す）
 	inline constexpr double RoadShoulderM = 1.0;			// 幅/2 の外で縦断の高さにする幅
 	inline constexpr double RoadBlendM = 8.0;				// その外で前段の高さへ戻す幅
+
+	// 点 P が橋の上か（橋の線へ下ろした足が両端の間にあり、線から 幅/2 + 1m 以内）。縦断・検査・高さの層で同じ判定を使う。
+	EVSWORLDCORE_API bool IsOnBridge(const FEvsGenBridge& Bridge, const FVector2D& P);
 
 	// 町の基準面（G3）。基本地形だけから決まる。
 	EVSWORLDCORE_API FEvsGenTownPad FitTownPad(const FEvsTerrainSampler& Base, const FEvsTownDef& Town);

@@ -1,5 +1,8 @@
 // 歩行格子（G8）の試験。小さな世界をコードで作り、外から見える振る舞いだけを確かめる。
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#include "EvsWorldCheck.h"
+#include "EvsWorldEdit.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
 #include "EvsWalkGrid.h"
@@ -204,4 +207,96 @@ bool FEvsWalkGridBasicTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+// 試験世界 T1 で、町 C を川へ向けて 100m ずつ動かしても、ほかの町どうしは歩いて行き来できる（CHK-09 が誤りを出さない）。
+// 専用タブの試験（EvsGpu.Editor.Panel.UndoAndCheck）と同じ動かし方。誤りが出たら、歩行格子の様子を記録に出す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWalkGridMoveTownT1Test, "Evs.Core.WalkGrid.MoveTownT1", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FEvsWalkGridMoveTownT1Test::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	TArray<FString> LoadErrors;
+	if (!TestTrue(TEXT("T1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("T1")), Doc, LoadErrors)))
+	{
+		return false;
+	}
+	const FString TownC = TEXT("TWN-000007");
+	if (!TestNotNull(TEXT("町 C がある"), Doc.FindTown(TownC)) || !TestTrue(TEXT("川がある"), Doc.Sketch.Rivers.Num() > 0))
+	{
+		return false;
+	}
+	const FVector2D Start = Doc.FindTown(TownC)->Center;
+	FVector2D Nearest = Doc.Sketch.Rivers[0].Points[0];
+	for (const FVector2D& P : Doc.Sketch.Rivers[0].Points)
+	{
+		if (FVector2D::Distance(P, Start) < FVector2D::Distance(Nearest, Start)) { Nearest = P; }
+	}
+	const FVector2D Step = (Nearest - Start).GetSafeNormal() * 100.0;
+	for (int32 I = 0; I < 30; ++I)
+	{
+		FEvsWorldDoc Next = Doc;
+		FString Error;
+		if (!EvsWorldEdit::MoveTown(Next, TownC, Next.FindTown(TownC)->Center + Step, Error))
+		{
+			AddInfo(FString::Printf(TEXT("%d 回目：動かす操作が断った（%s）"), I + 1, *Error));
+			break;
+		}
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Next);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Next, Plan);
+		const bool bWalkError = Issues.ContainsByPredicate([](const FEvsCheckIssue& X) { return X.CheckId == TEXT("CHK-09") && X.Severity == EEvsCheckSeverity::Error; });
+		if (bWalkError)
+		{
+			const FEvsGenTerrain Final(Next.MakeTerrainSampler(), Plan);
+			const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Next, Plan, Final);
+			for (const FEvsCheckIssue& X : Issues)
+			{
+				if (X.Severity == EEvsCheckSeverity::Error) { AddError(FString::Printf(TEXT("%d 回目：%s"), I + 1, *X.ToString())); }
+			}
+			for (const FEvsTownDef& Town : Next.Towns)
+			{
+				FVector2D Snapped;
+				const bool bSnap = Grid.FindNearestWalkable(Town.Center, EvsWalkGrid::PlazaSnapCells, Snapped);
+				int32 Walkable = 0;
+				for (int32 DX = -20; DX <= 20; ++DX)
+				{
+					for (int32 DY = -20; DY <= 20; ++DY)
+					{
+						Walkable += Grid.IsWalkable(Town.Center + FVector2D(DX, DY)) ? 1 : 0;
+					}
+				}
+				AddInfo(FString::Printf(TEXT("町 %s：中心の成分 %d、寄せた先 %s (%.1f, %.1f) の成分 %d、中心から 20m 四方の歩ける升目 %d / 1681"),
+					*Town.Id, Grid.ComponentAt(Town.Center), bSnap ? TEXT("あり") : TEXT("なし"), Snapped.X, Snapped.Y, bSnap ? Grid.ComponentAt(Snapped) : -1, Walkable));
+			}
+			for (const FEvsGenStrip& H : Plan.Highways)
+			{
+				const int32 C0 = Grid.ComponentAt(H.PointsM[0]);
+				const int32 C1 = Grid.ComponentAt(H.PointsM.Last());
+				int32 Breaks = 0;
+				FVector2D FirstBreak = FVector2D::ZeroVector;
+				for (const FVector2D& P : H.PointsM)
+				{
+					if (!Grid.IsWalkable(P)) { if (Breaks++ == 0) { FirstBreak = P; } }
+				}
+				AddInfo(FString::Printf(TEXT("街道 %s：始まりの成分 %d、終わりの成分 %d、歩けない点 %d（最初 %.0f, %.0f）"), *H.OwnerId, C0, C1, Breaks, FirstBreak.X, FirstBreak.Y));
+			}
+			for (const FEvsGenBridge& B : Plan.Bridges)
+			{
+				FVector2D S0, S1;
+				const bool b0 = Grid.FindNearestWalkable(B.StartM, EvsWalkGrid::BridgeSnapCells, S0);
+				const bool b1 = Grid.FindNearestWalkable(B.EndM, EvsWalkGrid::BridgeSnapCells, S1);
+				AddInfo(FString::Printf(TEXT("橋 %s（%s）：(%.1f, %.1f)〜(%.1f, %.1f)、長さ %.1f、結べない一覧に %s、始まりの寄せ先 %s 成分 %d、終わりの寄せ先 %s 成分 %d、始まりの高さ %.2f・終わりの高さ %.2f・橋面 %.2f"),
+					*B.Id, *B.ConnectionId, B.StartM.X, B.StartM.Y, B.EndM.X, B.EndM.Y, B.LengthM, Grid.UnlinkedBridgeIds.Contains(B.Id) ? TEXT("ある") : TEXT("ない"),
+					b0 ? TEXT("あり") : TEXT("なし"), b0 ? Grid.ComponentAt(S0) : -1, b1 ? TEXT("あり") : TEXT("なし"), b1 ? Grid.ComponentAt(S1) : -1,
+					Final.HeightM(B.StartM.X, B.StartM.Y), Final.HeightM(B.EndM.X, B.EndM.Y), B.DeckHeightM));
+			}
+			return false;
+		}
+		Doc = MoveTemp(Next);
+		if (EvsWorldCheck::HasError(Issues))
+		{
+			AddInfo(FString::Printf(TEXT("%d 回目：別の検査の誤りで止まる（CHK-09 は出ない）"), I + 1));
+			break;
+		}
+	}
+	return true;
+}
+
+#endif
