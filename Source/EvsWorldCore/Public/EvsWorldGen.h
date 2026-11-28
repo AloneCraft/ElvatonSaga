@@ -13,8 +13,10 @@
 //     経路が無い接続は街道を作らず、Unrouted に記録する（CHK-07 の「経路が無い」）。門は町の縁の、最初の目標へ向かう点（G4 の門は未実装）。
 //   - 川（G2）：中心化 Catmull-Rom で 5m 間隔にし、水面は上流から下流へ上がらない。川の中を掘り、岸をなめらかに戻す。
 //   - 橋（G6）：街道が川の幅の範囲へ入る点と出る点の間に、橋台つきの直線の橋。経路探索は川の升目を、川と 60〜120 度で交わる移動でだけ通し、その区間を直線にする。
-//     街道の高さへの作用（縦断・G7 の街道の層）と、橋の前後 30m の取り付けは未実装。
-// 未実装：植生・歩行格子（G8・G9）、検査（CHK-03〜12）、増分の生成、計画ハッシュの正式な定義、門。
+//   - 街道の縦断（G6）：中心線の高さを 40m の移動平均でならし、門は町の基準面、橋の区間は橋面に固定する。
+//     固定した点の前後 30m は 12% 以下の勾配で取り付ける（橋は仕様どおり。門も同じ扱いにした。DEC-125）。
+//     高さへの作用（G7 の街道の層）：中心線から 幅/2+1m は縦断の高さ、その外 8m で前段の高さへ戻す。町の半径の内側と橋の区間には作用させない。
+// 未実装：植生（G9）、段（G5 の建物の段と、G7 の段の層）、増分の生成、計画ハッシュの正式な定義、門。
 // 橋の ID の発番（補完）も未実装。意味データに同じ「接続×川」の橋があればその ID を使い、無ければ仮の名前にする。
 // 自動で並べた建物は意味データへ書き戻さない（「補完」は未実装）。利用者が置いた建物との重なりも確かめない。
 
@@ -33,6 +35,7 @@ struct FEvsGenStrip
 	FString Kind;		// "Street" または "Highway"
 	double WidthM = 5.0;
 	TArray<FVector2D> PointsM;
+	TArray<double> ProfileM;	// 街道だけ：各点の縦断の高さ［m］（PointsM と同じ数）。街路は空
 };
 
 struct FEvsGenBuilding
@@ -94,8 +97,9 @@ struct FEvsGenPlan
 	TMap<FString, int32> Unplaced;
 };
 
-// 生成後の地面の高さ（基本地形 → 川 → 町のならし。G7 の重ね合わせの順）。街道の高さへの作用は未実装。
+// 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 街道）。段の層は未実装。
 // 川の一覧を渡さなければ川は無いものとして扱う（地図画像から作った世界は川を持たない）。
+// 街道の層は、計画を渡す版でだけ掛かる（最終の高さ。反映と歩行格子が使う）。
 class EVSWORLDCORE_API FEvsGenTerrain
 {
 public:
@@ -104,6 +108,8 @@ public:
 	// 基本地形の計算を渡す版。地形の分類つきの世界は、FEvsWorldDoc::MakeTerrainSampler() の結果を渡す。
 	FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FEvsGenTownPad>& InPads,
 		const TArray<FEvsGenRiver>& InRivers = TArray<FEvsGenRiver>());
+	// 最終の高さ（川・町のならし・街道の層をすべて掛ける）。
+	FEvsGenTerrain(const FEvsTerrainSampler& InBase, const FEvsGenPlan& Plan);
 	double HeightM(double X, double Y) const;
 	const FEvsTerrainSampler& GetBase() const { return Base; }
 
@@ -119,11 +125,20 @@ private:
 	};
 	void BuildRiverGrids();
 	double ApplyRiver(int32 RiverIndex, double X, double Y, double Height) const;
+	void BuildHighwayGrid();
+	double ApplyHighways(double X, double Y, double Height) const;
 
 	FEvsTerrainSampler Base;
 	TArray<FEvsGenTownPad> Pads;
 	TArray<FEvsGenRiver> Rivers;
 	TArray<FRiverGrid> RiverGrids;
+	TArray<FEvsGenStrip> Highways;		// 縦断の高さを持つ街道（ID の順）
+	TArray<FEvsGenBridge> Bridges;
+	// 街道の線分を 64m の升目に登録した表（作用の及ぶ範囲だけ）。値は (街道の番号 << 20) | 線分の番号。
+	FVector2D HighwayGridMin = FVector2D::ZeroVector;
+	int32 HighwayCellsX = 0;
+	int32 HighwayCellsY = 0;
+	TArray<TArray<int32>> HighwayCells;
 };
 
 namespace EvsWorldGen
@@ -143,6 +158,13 @@ namespace EvsWorldGen
 	inline constexpr double BridgeAbutmentM = 4.0;		// 橋台（両岸へ延ばす長さ）
 	inline constexpr double BridgeClearanceM = 3.0;		// 橋面と水面の間隔の下限
 	inline constexpr double BridgeMaxLengthM = 60.0;	// 橋の長さの上限
+	// 街道の縦断と高さへの作用（G6）。
+	inline constexpr double RoadProfileWindowM = 40.0;		// 縦断の移動平均の幅
+	inline constexpr double RoadApproachM = 30.0;			// 固定した点（橋・門）の前後で取り付ける長さ
+	inline constexpr double RoadApproachSlope = 0.12;		// 取り付けの勾配の上限
+	inline constexpr double RoadProfileConeSlope = 0.14;	// 取り付けの外で、固定した点から離れるときの勾配の上限（上限 15% に余裕を残す）
+	inline constexpr double RoadShoulderM = 1.0;			// 幅/2 の外で縦断の高さにする幅
+	inline constexpr double RoadBlendM = 8.0;				// その外で前段の高さへ戻す幅
 
 	// 同じ文書からは、いつも同じ計画を作る。
 	EVSWORLDCORE_API FEvsGenPlan BuildPlan(const FEvsWorldDoc& Doc);

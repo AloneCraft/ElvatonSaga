@@ -278,7 +278,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	Result.PlanHash = EvsWorldGen::PlanHash(Plan);
 	// 基本地形の計算（分類があれば分類の高さ、なければ山地の楕円）。分類つきは表を作るので、1回だけ作って使い回す。
 	const FEvsTerrainSampler BaseSampler = Doc.MakeTerrainSampler();
-	const FEvsGenTerrain Terrain(BaseSampler, Plan.Pads, Plan.Rivers);	// 基本地形 → 川 → 町のならし
+	const FEvsGenTerrain Terrain(BaseSampler, Plan);	// 最終の高さ：基本地形 → 川 → 町のならし → 街道（G7）
 
 	// 0. レベルの世界情報へ分類を渡す（ゲームの中の地面の高さに使う）。分類が無い世界では、あれば分類を空にする。
 	ApplyWorldInfo(World, Doc);

@@ -264,6 +264,8 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		Strip.Kind = TEXT("Highway");
 		Strip.WidthM = 12.0;
 		Strip.PointsM = { FVector2D(40.0, 10.0), FVector2D(40.0, 70.0) };
+		const FEvsGenTownPad& Pad = Plan.Pads[0];
+		Strip.ProfileM = { Pad.HeightM, Pad.HeightM };	// 町の中なので、縦断は町の基準面
 		Plan.Highways.Add(Strip);
 		WcExpectOnly(*this, TEXT("CHK-05 底面が街道にかかる"), Doc, Plan, TEXT("CHK-05"));
 	}

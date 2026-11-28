@@ -337,6 +337,144 @@ double FEvsGenTerrain::ApplyRiver(int32 RiverIndex, double X, double Y, double H
 	return FMath::Lerp(Bed, Target, SmoothStep01((BestDistance - Half) / EvsWorldGen::RiverBankBlendM));
 }
 
+FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const FEvsGenPlan& Plan)
+	: Base(InBase)
+	, Pads(Plan.Pads)
+	, Rivers(Plan.Rivers)
+	, Highways(Plan.Highways)
+	, Bridges(Plan.Bridges)
+{
+	BuildRiverGrids();
+	Highways.RemoveAll([](const FEvsGenStrip& Strip) { return Strip.ProfileM.Num() != Strip.PointsM.Num() || Strip.PointsM.Num() < 2; });
+	Highways.Sort([](const FEvsGenStrip& A, const FEvsGenStrip& B) { return A.OwnerId < B.OwnerId; });
+	BuildHighwayGrid();
+}
+
+void FEvsGenTerrain::BuildHighwayGrid()
+{
+	constexpr double CellM = 64.0;
+	if (Highways.Num() == 0)
+	{
+		return;
+	}
+	FBox2D Bounds(ForceInit);
+	for (const FEvsGenStrip& Strip : Highways)
+	{
+		for (const FVector2D& P : Strip.PointsM)
+		{
+			Bounds += P;
+		}
+	}
+	const double Reach = 32.0;	// 幅/2 + 1 + 8 の上限より大きく取る
+	HighwayGridMin = Bounds.Min - FVector2D(Reach, Reach);
+	HighwayCellsX = FMath::Max(1, FMath::CeilToInt32((Bounds.Max.X - Bounds.Min.X + 2.0 * Reach) / CellM));
+	HighwayCellsY = FMath::Max(1, FMath::CeilToInt32((Bounds.Max.Y - Bounds.Min.Y + 2.0 * Reach) / CellM));
+	HighwayCells.SetNum(HighwayCellsX * HighwayCellsY);
+	for (int32 H = 0; H < Highways.Num(); ++H)
+	{
+		const FEvsGenStrip& Strip = Highways[H];
+		const double StripReach = Strip.WidthM * 0.5 + EvsWorldGen::RoadShoulderM + EvsWorldGen::RoadBlendM;
+		for (int32 I = 0; I + 1 < Strip.PointsM.Num(); ++I)
+		{
+			const FVector2D A = Strip.PointsM[I];
+			const FVector2D B = Strip.PointsM[I + 1];
+			const int32 X0 = FMath::Clamp(FMath::FloorToInt32((FMath::Min(A.X, B.X) - StripReach - HighwayGridMin.X) / CellM), 0, HighwayCellsX - 1);
+			const int32 X1 = FMath::Clamp(FMath::FloorToInt32((FMath::Max(A.X, B.X) + StripReach - HighwayGridMin.X) / CellM), 0, HighwayCellsX - 1);
+			const int32 Y0 = FMath::Clamp(FMath::FloorToInt32((FMath::Min(A.Y, B.Y) - StripReach - HighwayGridMin.Y) / CellM), 0, HighwayCellsY - 1);
+			const int32 Y1 = FMath::Clamp(FMath::FloorToInt32((FMath::Max(A.Y, B.Y) + StripReach - HighwayGridMin.Y) / CellM), 0, HighwayCellsY - 1);
+			for (int32 CY = Y0; CY <= Y1; ++CY)
+			{
+				for (int32 CX = X0; CX <= X1; ++CX)
+				{
+					HighwayCells[CY * HighwayCellsX + CX].Add((H << 20) | I);
+				}
+			}
+		}
+	}
+}
+
+double FEvsGenTerrain::ApplyHighways(double X, double Y, double Height) const
+{
+	if (HighwayCells.Num() == 0)
+	{
+		return Height;
+	}
+	constexpr double CellM = 64.0;
+	const int32 CX = FMath::FloorToInt32((X - HighwayGridMin.X) / CellM);
+	const int32 CY = FMath::FloorToInt32((Y - HighwayGridMin.Y) / CellM);
+	if (CX < 0 || CY < 0 || CX >= HighwayCellsX || CY >= HighwayCellsY)
+	{
+		return Height;
+	}
+	const TArray<int32>& Cell = HighwayCells[CY * HighwayCellsX + CX];
+	if (Cell.Num() == 0)
+	{
+		return Height;
+	}
+	const FVector2D P(X, Y);
+	// 町の半径の内側には作用させない（町のならしの高さのまま）。
+	for (const FEvsGenTownPad& Pad : Pads)
+	{
+		if (FVector2D::DistSquared(P, Pad.CenterM) < Pad.RadiusM * Pad.RadiusM)
+		{
+			return Height;
+		}
+	}
+	// 街道ごとに（ID の小さい順に）、いちばん近い線分を探して作用させる。登録は街道の番号の順に並んでいる。
+	int32 Index = 0;
+	while (Index < Cell.Num())
+	{
+		const int32 H = Cell[Index] >> 20;
+		const FEvsGenStrip& Strip = Highways[H];
+		double Best = TNumericLimits<double>::Max();
+		double BestProfile = 0.0;
+		for (; Index < Cell.Num() && (Cell[Index] >> 20) == H; ++Index)
+		{
+			const int32 I = Cell[Index] & 0xFFFFF;
+			const FVector2D A = Strip.PointsM[I];
+			const FVector2D B = Strip.PointsM[I + 1];
+			const FVector2D AB = B - A;
+			const double Len2 = AB.SizeSquared();
+			const double T = Len2 > 0.0 ? FMath::Clamp(FVector2D::DotProduct(P - A, AB) / Len2, 0.0, 1.0) : 0.0;
+			const double D = FVector2D::Distance(P, A + AB * T);
+			if (D < Best)
+			{
+				Best = D;
+				BestProfile = FMath::Lerp(Strip.ProfileM[I], Strip.ProfileM[I + 1], T);
+			}
+		}
+		const double Inner = Strip.WidthM * 0.5 + EvsWorldGen::RoadShoulderM;
+		if (Best > Inner + EvsWorldGen::RoadBlendM)
+		{
+			continue;
+		}
+		// 橋の区間（橋の線から 幅/2 + 9m 以内）には作用させない。橋の下は川のままにする。
+		bool bOnBridge = false;
+		for (const FEvsGenBridge& Bridge : Bridges)
+		{
+			if (Bridge.ConnectionId != Strip.OwnerId)
+			{
+				continue;
+			}
+			const FVector2D Seg = Bridge.EndM - Bridge.StartM;
+			const double Len2 = Seg.SizeSquared();
+			const double T = Len2 > 0.0 ? FVector2D::DotProduct(P - Bridge.StartM, Seg) / Len2 : 0.0;
+			if (T >= 0.0 && T <= 1.0 && FVector2D::Distance(P, Bridge.StartM + Seg * T) <= Inner + EvsWorldGen::RoadBlendM)
+			{
+				bOnBridge = true;
+				break;
+			}
+		}
+		if (bOnBridge)
+		{
+			continue;
+		}
+		const double Weight = Best <= Inner ? 1.0 : 1.0 - SmoothStep01((Best - Inner) / EvsWorldGen::RoadBlendM);
+		Height = FMath::Lerp(Height, BestProfile, Weight);
+	}
+	return Height;
+}
+
 double FEvsGenTerrain::HeightM(double X, double Y) const
 {
 	double Height = Base.BaseHeight(X, Y);
@@ -355,7 +493,7 @@ double FEvsGenTerrain::HeightM(double X, double Y) const
 		const double Weight = 1.0 - SmoothStep01((Distance - Flat) / EvsWorldGen::PadBlendM);
 		Height = FMath::Lerp(Height, Pad.HeightM, Weight);
 	}
-	return Height;
+	return ApplyHighways(X, Y, Height);
 }
 
 // ---------------- EvsWorldGen ----------------
@@ -1293,6 +1431,113 @@ namespace
 	}
 }
 
+namespace
+{
+	// 街道の縦断の高さを作る。橋の区間は橋面、門（両端）は町の基準面に固定し、それ以外は 40m の移動平均。
+	// 固定した点から 30m 以内は、固定した高さから 12% 以下の勾配に収める（橋の取り付け。門にも同じく掛ける）。
+	// 30m より先も、固定した高さから「30m × 12% ＋ 超えた分 × 14%」の範囲に収める（縦断勾配の上限 15% より少し緩く。30m の所で段にしない）。
+	void EvsRouteProfile(FEvsGenStrip& Highway, const FEvsGenPlan& Plan, const FEvsWorldDoc& Doc, const FEvsGenTerrain& RoadGround)
+	{
+		const TArray<FVector2D>& Pts = Highway.PointsM;
+		const int32 Count = Pts.Num();
+		Highway.ProfileM.Reset();
+		if (Count == 0)
+		{
+			return;
+		}
+		TArray<double> Along;	// 各点までの道のり
+		Along.SetNumUninitialized(Count);
+		Along[0] = 0.0;
+		for (int32 I = 1; I < Count; ++I)
+		{
+			Along[I] = Along[I - 1] + FVector2D::Distance(Pts[I - 1], Pts[I]);
+		}
+		TArray<double> Raw;
+		TArray<double> Pin;		// 固定する高さ（固定しない点は NaN の代わりに大きな負の値）
+		constexpr double NoPin = -1.0e30;
+		Raw.SetNumUninitialized(Count);
+		Pin.Init(NoPin, Count);
+		for (int32 I = 0; I < Count; ++I)
+		{
+			Raw[I] = RoadGround.HeightM(Pts[I].X, Pts[I].Y);
+			for (const FEvsGenBridge& Bridge : Plan.Bridges)
+			{
+				if (Bridge.ConnectionId != Highway.OwnerId)
+				{
+					continue;
+				}
+				const FVector2D Seg = Bridge.EndM - Bridge.StartM;
+				const double Len2 = Seg.SizeSquared();
+				const double T = Len2 > 0.0 ? FVector2D::DotProduct(Pts[I] - Bridge.StartM, Seg) / Len2 : 0.0;
+				if (T >= -1.0e-6 && T <= 1.0 + 1.0e-6 && FVector2D::Distance(Pts[I], Bridge.StartM + Seg * FMath::Clamp(T, 0.0, 1.0)) <= Bridge.WidthM * 0.5 + 1.0)
+				{
+					Raw[I] = Bridge.DeckHeightM;
+					Pin[I] = Bridge.DeckHeightM;
+					break;
+				}
+			}
+		}
+		// 門（両端）は町の基準面の高さ。
+		const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&Highway](const FEvsConnectionDef& C) { return C.Id == Highway.OwnerId; });
+		auto PadHeight = [&Plan](const FString& TownId, double Fallback)
+		{
+			const FEvsGenTownPad* Pad = Plan.Pads.FindByPredicate([&TownId](const FEvsGenTownPad& P) { return P.TownId == TownId; });
+			return Pad ? Pad->HeightM : Fallback;
+		};
+		if (Connection)
+		{
+			Pin[0] = PadHeight(Connection->FromTown, Raw[0]);
+			Pin[Count - 1] = PadHeight(Connection->ToTown, Raw[Count - 1]);
+		}
+		// 40m の移動平均（道のりで ±20m の点の平均）。
+		TArray<double> Smooth;
+		Smooth.SetNumUninitialized(Count);
+		const double HalfWindow = EvsWorldGen::RoadProfileWindowM * 0.5;
+		int32 Lo = 0;
+		int32 Hi = 0;
+		double Sum = 0.0;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			while (Hi < Count && Along[Hi] <= Along[I] + HalfWindow)
+			{
+				Sum += Raw[Hi];
+				++Hi;
+			}
+			while (Lo < Hi && Along[Lo] < Along[I] - HalfWindow)
+			{
+				Sum -= Raw[Lo];
+				++Lo;
+			}
+			Smooth[I] = Sum / FMath::Max(1, Hi - Lo);
+		}
+		// 固定した点と、その前後の取り付け。
+		auto Allowance = [](double Distance)
+		{
+			return Distance <= EvsWorldGen::RoadApproachM
+				? EvsWorldGen::RoadApproachSlope * Distance
+				: EvsWorldGen::RoadApproachSlope * EvsWorldGen::RoadApproachM + EvsWorldGen::RoadProfileConeSlope * (Distance - EvsWorldGen::RoadApproachM);
+		};
+		for (int32 P = 0; P < Count; ++P)
+		{
+			if (Pin[P] <= NoPin)
+			{
+				continue;
+			}
+			Smooth[P] = Pin[P];
+			for (int32 I = 0; I < Count; ++I)
+			{
+				if (I == P || Pin[I] > NoPin)
+				{
+					continue;
+				}
+				const double Rise = Allowance(FMath::Abs(Along[I] - Along[P]));
+				Smooth[I] = FMath::Clamp(Smooth[I], Pin[P] - Rise, Pin[P] + Rise);
+			}
+		}
+		Highway.ProfileM = MoveTemp(Smooth);
+	}
+}
+
 FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 {
 	FEvsGenPlan Plan;
@@ -1548,6 +1793,15 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 			}
 		}
 	}
+
+	// 街道の縦断（G6 の線形の仕上げ 3）。高さは川を掘る前の地面（基本地形 → 町のならし。経路探索の費用格子と同じ）から取る。
+	{
+		const FEvsGenTerrain RoadGround(BaseTerrain, Plan.Pads);
+		for (FEvsGenStrip& Highway : Plan.Highways)
+		{
+			EvsRouteProfile(Highway, Plan, Doc, RoadGround);
+		}
+	}
 	return Plan;
 }
 
@@ -1577,6 +1831,10 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 			for (const FVector2D& Point : Strip.PointsM)
 			{
 				Text += FString::Printf(TEXT("|%lld,%lld"), Mm(Point.X), Mm(Point.Y));
+			}
+			for (const double Height : Strip.ProfileM)
+			{
+				Text += FString::Printf(TEXT("|h%lld"), Mm(Height));
 			}
 			Text += TEXT("\n");
 		}

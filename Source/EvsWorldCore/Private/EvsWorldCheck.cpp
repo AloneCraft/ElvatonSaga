@@ -1,4 +1,5 @@
 #include "EvsWorldCheck.h"
+#include "EvsWalkGrid.h"
 
 // 検査の規則は 04_自動整合と検査.md の「検査の一覧」と、03_生成規則.md の各段の「条件」に従う。
 // 計画（FEvsGenPlan）はまだ形だけ（EvsWorldGen.h の冒頭）なので、計画に無いもの
@@ -24,7 +25,6 @@ namespace EvsWorldCheckImpl
 	constexpr double RoadWorldEdgeM = 16.0;			// 世界の端から通れない幅
 	constexpr double RoadSampleStepM = 4.0;			// 中心線の点の間隔
 	constexpr double RoadCellM = 8.0;				// 費用格子の升目
-	constexpr double RoadProfileWindowM = 20.0;		// 縦断の移動平均の半幅（40m の平均）
 	constexpr double RoadProfileSectionM = 20.0;	// 縦断勾配を見る区間
 	constexpr double BridgeLengthMaxM = 60.0;
 	constexpr double BridgeAbutmentM = 4.0;			// 橋台（両岸へ 4m ずつ）
@@ -873,9 +873,8 @@ namespace EvsWorldCheckImpl
 				I = J;
 			}
 			// 経路探索（G6）は通れない勾配を避けるので、勾配の指摘は誤りで出す。
-			// ただし街道の縦断の高さへの作用（G6 の縦断・G7 の街道の層）が未実装なので、地面の高さで評価している。
 			const EEvsCheckSeverity SlopeSeverity = EEvsCheckSeverity::Error;
-			const TCHAR* SlopeNote = TEXT("（街道の高さへの作用が未実装のため、地面の高さで評価しています）");
+			const TCHAR* SlopeNote = TEXT("");
 
 			// 通れない升目：勾配 20% 超（8m の升目ごとに、前後 1 升目の高さの差から）。
 			int32 SteepCount = 0;
@@ -908,42 +907,49 @@ namespace EvsWorldCheckImpl
 					FString::Printf(TEXT("街道 %s が、勾配 %.0f%% を超える通れない升目を %d か所通ります（最大 %.0f%%）%s"), *Strip.OwnerId, RoadSlopeImpassable * 100.0, SteepCount, SteepWorst * 100.0, SlopeNote), &SteepAt);
 			}
 
-			// 縦断勾配：中心線の高さを 40m の移動平均でならし、20m 区間の勾配が 15% 以下。両端は動かさない。
-			const int32 Window = FMath::Max(1, FMath::RoundToInt32(RoadProfileWindowM / RoadSampleStepM));
-			const int32 Section = FMath::Max(1, FMath::RoundToInt32(RoadProfileSectionM / RoadSampleStepM));
-			if (Count > Section)
+			// 縦断勾配：計画の縦断の高さ（G6。40m の移動平均、門と橋は固定、前後 30m を 12% 以下で取り付け）で、20m 区間の勾配が 15% 以下。
+			if (Strip.ProfileM.Num() == Strip.PointsM.Num() && Strip.PointsM.Num() >= 2)
 			{
-				TArray<double> Smooth;
-				for (int32 I = 0; I < Count; ++I)
+				const int32 N = Strip.PointsM.Num();
+				TArray<double> Along;
+				Along.SetNumUninitialized(N);
+				Along[0] = 0.0;
+				for (int32 I = 1; I < N; ++I)
 				{
-					const int32 Lo = FMath::Max(0, I - Window);
-					const int32 Hi = FMath::Min(Count - 1, I + Window);
-					double Sum = 0.0;
-					for (int32 K = Lo; K <= Hi; ++K)
-					{
-						Sum += Heights[K];
-					}
-					Smooth.Add(Sum / (Hi - Lo + 1));
+					Along[I] = Along[I - 1] + FVector2D::Distance(Strip.PointsM[I - 1], Strip.PointsM[I]);
 				}
-				Smooth[0] = Heights[0];
-				Smooth[Count - 1] = Heights[Count - 1];
 				double Worst = 0.0;
-				FVector2D WorstAt = Samples[0];
-				for (int32 I = 0; I + Section < Count; ++I)
+				FVector2D WorstAt = Strip.PointsM[0];
+				int32 J = 0;
+				for (int32 I = 0; I < N; ++I)
 				{
-					const double Run = FVector2D::Distance(Samples[I], Samples[I + Section]);
-					const double Slope = Run > 0.0 ? FMath::Abs(Smooth[I + Section] - Smooth[I]) / Run : 0.0;
+					J = FMath::Max(J, I);
+					while (J + 1 < N && Along[J] - Along[I] < RoadProfileSectionM)
+					{
+						++J;
+					}
+					const double Run = Along[J] - Along[I];
+					if (Run < RoadProfileSectionM * 0.5)
+					{
+						break;
+					}
+					const double Slope = FMath::Abs(Strip.ProfileM[J] - Strip.ProfileM[I]) / Run;
 					if (Slope > Worst)
 					{
 						Worst = Slope;
-						WorstAt = Samples[I];
+						WorstAt = Strip.PointsM[I];
 					}
 				}
 				if (Worst > RoadProfileSlopeMax)
 				{
 					AddIssue(Out, TEXT("CHK-07"), SlopeSeverity, Strip.OwnerId, {},
-						FString::Printf(TEXT("街道 %s の縦断勾配が %.0f%% で、上限 %.0f%% を超えています%s"), *Strip.OwnerId, Worst * 100.0, RoadProfileSlopeMax * 100.0, SlopeNote), &WorstAt);
+						FString::Printf(TEXT("街道 %s の縦断勾配が %.0f%% で、上限 %.0f%% を超えています"), *Strip.OwnerId, Worst * 100.0, RoadProfileSlopeMax * 100.0), &WorstAt);
 				}
+			}
+			else
+			{
+				AddIssue(Out, TEXT("CHK-07"), SlopeSeverity, Strip.OwnerId, {},
+					FString::Printf(TEXT("街道 %s に縦断の高さがありません（計画の誤り）"), *Strip.OwnerId), Strip.PointsM.Num() > 0 ? &Strip.PointsM[0] : nullptr);
 			}
 		}
 	}
@@ -1061,6 +1067,57 @@ FString FEvsCheckIssue::ToString() const
 	return Text;
 }
 
+namespace EvsWorldCheckImpl
+{
+	// ---------------- CHK-09 必須の経路（歩行格子 G8） ----------------
+	// 広場が計画に無いので、広場の代わりに町の中心（近くの歩ける升目へ寄せる）を使う。
+	void CheckWalkPaths(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
+	{
+		const FEvsWorldDoc& Doc = Ctx.Doc;
+		if (Doc.Towns.Num() == 0)
+		{
+			return;
+		}
+		const FEvsGenTerrain Final(Ctx.Base, Ctx.Plan);	// 最終の高さ（川・町のならし・街道）
+		const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Doc, Ctx.Plan, Final);
+		// 前の検査がもう誤りにした対象（経路の無い接続、町の外の建物、入口がふさがれた建物など）は、原因の方で直すので重ねて出さない。
+		auto AlreadyError = [&Out](const FString& Id)
+		{
+			return Out.ContainsByPredicate([&Id](const FEvsCheckIssue& I) { return I.Severity == EEvsCheckSeverity::Error && I.TargetId == Id; });
+		};
+		// ① 接続のある町の広場どうし。
+		for (const FString& ConnectionId : EvsWalkGrid::FindUnreachableConnections(Doc, Grid))
+		{
+			if (AlreadyError(ConnectionId))
+			{
+				continue;
+			}
+			const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&ConnectionId](const FEvsConnectionDef& C) { return C.Id == ConnectionId; });
+			const FEvsTownDef* From = Connection ? Doc.FindTown(Connection->FromTown) : nullptr;
+			const FEvsTownDef* To = Connection ? Doc.FindTown(Connection->ToTown) : nullptr;
+			TArray<FString> Related;
+			if (From) { Related.Add(From->Id); }
+			if (To) { Related.Add(To->Id); }
+			AddIssue(Out, TEXT("CHK-09"), EEvsCheckSeverity::Error, ConnectionId, Related,
+				FString::Printf(TEXT("接続 %s：町「%s」と町「%s」の間を歩いて行き来できません（歩行格子で到達できない）"), *ConnectionId,
+					From ? *From->Name : TEXT("?"), To ? *To->Name : TEXT("?")), From ? &From->Center : nullptr);
+		}
+		// ② 各建物の扉から、その町の広場。
+		for (const FString& BuildingId : EvsWalkGrid::FindUnreachableRooms(Doc, Grid))
+		{
+			if (AlreadyError(BuildingId))
+			{
+				continue;
+			}
+			const FEvsGenBuilding* Building = Ctx.Plan.Buildings.FindByPredicate([&BuildingId](const FEvsGenBuilding& B) { return B.Id == BuildingId; });
+			TArray<FString> Related;
+			if (Building) { Related.Add(Building->TownId); }
+			AddIssue(Out, TEXT("CHK-09"), EEvsCheckSeverity::Error, BuildingId, Related,
+				FString::Printf(TEXT("建物 %s の扉から、町の中心へ歩いて行けません（歩行格子で到達できない）"), *BuildingId), Building ? &Building->WorldPosM : nullptr);
+		}
+	}
+}
+
 TArray<FEvsCheckIssue> EvsWorldCheck::Run(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan)
 {
 	TArray<FEvsCheckIssue> Issues;
@@ -1072,6 +1129,7 @@ TArray<FEvsCheckIssue> EvsWorldCheck::Run(const FEvsWorldDoc& Doc, const FEvsGen
 	EvsWorldCheckImpl::CheckHighways(Ctx, Issues);
 	EvsWorldCheckImpl::CheckBridges(Ctx, Issues);
 	EvsWorldCheckImpl::CheckRivers(Ctx, Issues);
+	EvsWorldCheckImpl::CheckWalkPaths(Ctx, Issues);
 	return Issues;
 }
 
@@ -1093,9 +1151,8 @@ TArray<FEvsCheckNotRun> EvsWorldCheck::ListNotRun()
 	Add(TEXT("CHK-04"), TEXT("広場が計画に無いため、建物と広場の重なりは検査していません（数・底面どうし・街路・半径・保護範囲は検査しています）"));
 	Add(TEXT("CHK-05"), TEXT("建物の段（G5）が計画に無いため、段の内側の高さのばらつき（0.05m 以下）は検査していません（底面と川・街道・保護範囲の重なりは検査しています）"));
 	Add(TEXT("CHK-06"), TEXT("建物の段と支道が計画に無いため、扉から街路までの勾配（15% 以下）と、支道を含むつながりは検査していません（入口の前がふさがれていないこと・街路の幅・街路の縁までの距離は検査しています）"));
-	Add(TEXT("CHK-07"), TEXT("街道の高さへの作用（G6 の縦断・橋の前後 30m の取り付け、G7 の街道の層）が未実装のため、勾配（20% 超の升目・縦断 15%）は川を掘る前の地面の高さで評価しています。橋の区間は地面の勾配を見ません。経路があること・他の町・保護範囲・世界の端は検査しています"));
-	Add(TEXT("CHK-08"), TEXT("橋（G6）が計画に無いため、水面との間隔（3.0m 以上）と取り付け勾配（12% 以下）は検査していません。角度と長さは、街道が川を渡る所を仮の橋とみなして「注意」で出しています"));
-	Add(TEXT("CHK-09"), TEXT("歩行格子（G8）が無いため、必須の経路（広場どうし・建物から広場）は検査していません"));
+	Add(TEXT("CHK-08"), TEXT("水面との間隔（3.0m 以上）と取り付け勾配（12% 以下）は検査していません（橋面の高さと街道の縦断は、これを満たすように作っています）。角度と長さは「注意」で出しています"));
+	Add(TEXT("CHK-09"), TEXT("広場（G4）が計画に無いため、広場の代わりに町の中心（近くの歩ける升目へ寄せる）で、接続のある町どうしと、建物の扉から町の中心へ歩いて行けるかを検査しています"));
 	Add(TEXT("CHK-10"), TEXT("増分の生成（汚れ範囲）が無いため、境界の連続は検査していません"));
 	Add(TEXT("CHK-11"), TEXT("植生（G9）が無いため、植生の干渉は検査していません"));
 	return List;

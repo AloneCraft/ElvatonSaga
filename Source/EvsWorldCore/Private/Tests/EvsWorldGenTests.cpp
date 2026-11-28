@@ -4,6 +4,7 @@
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
 #include "EvsWorldGen.h"
+#include "EvsWorldCheck.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -623,6 +624,138 @@ bool FEvsWorldGenRouteTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("T1：接続の並び順を変えても計画が同じ（接続どうしは独立に探索する）"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Reversed)), EvsWorldGen::PlanHash(Plan));
 		}
 	}
+	return true;
+}
+
+// 街道の縦断と高さへの作用（G6 の線形の仕上げ 3・4、G7 の街道の層。DEC-125）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldGenProfileTest, "Evs.Core.WorldGen.Profile", EvsWorldGenTestFlags)
+bool FEvsWorldGenProfileTest::RunTest(const FString& Parameters)
+{
+	// 2 つの町の間に川と、なだらかな丘がある。
+	FEvsWorldDoc Doc = RtMakeDoc();
+	const FString A = RtAddTown(Doc, 0.0, 0.0, 100.0);
+	const FString B = RtAddTown(Doc, 0.0, 700.0, 80.0);
+	const FString Connection = RtAddConnection(Doc, A, B);
+	RtAddMountain(Doc, 0.0, 520.0, 250.0, 25.0);
+	FEvsRiverDef River;
+	River.Id = EvsWorldDocOps::IssueId(Doc, TEXT("RIV"));
+	River.Name = River.Id;
+	River.WidthM = 20.0;
+	River.DepthM = 3.0;
+	River.Points = { FVector2D(-2100.0, 300.0), FVector2D(2100.0, 300.0) };
+	Doc.Sketch.Rivers.Add(River);
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsGenStrip* Highway = FindStrip(Plan.Highways, Connection);
+	if (!TestNotNull(TEXT("街道が作られる"), Highway) || !TestEqual(TEXT("橋が 1 つ"), Plan.Bridges.Num(), 1))
+	{
+		return false;
+	}
+	const FEvsGenBridge& Bridge = Plan.Bridges[0];
+	const TArray<FVector2D>& Pts = Highway->PointsM;
+	const TArray<double>& Profile = Highway->ProfileM;
+	if (!TestEqual(TEXT("縦断の高さは点と同じ数"), Profile.Num(), Pts.Num()))
+	{
+		return false;
+	}
+	const FEvsGenTownPad* PadA = Plan.Pads.FindByPredicate([&A](const FEvsGenTownPad& P) { return P.TownId == A; });
+	const FEvsGenTownPad* PadB = Plan.Pads.FindByPredicate([&B](const FEvsGenTownPad& P) { return P.TownId == B; });
+	if (TestNotNull(TEXT("町 A のならし"), PadA) && TestNotNull(TEXT("町 B のならし"), PadB))
+	{
+		TestTrue(TEXT("始まり（門）は出発の町の基準面"), FMath::IsNearlyEqual(Profile[0], PadA->HeightM, 1.0e-6));
+		TestTrue(TEXT("終わり（門）は到着の町の基準面"), FMath::IsNearlyEqual(Profile.Last(), PadB->HeightM, 1.0e-6));
+	}
+	// 橋の上の点は橋面の高さ。橋の両端から 30m 以内は、橋面から 12% 以下の勾配。
+	TArray<double> Along;
+	Along.Add(0.0);
+	for (int32 I = 1; I < Pts.Num(); ++I)
+	{
+		Along.Add(Along.Last() + FVector2D::Distance(Pts[I - 1], Pts[I]));
+	}
+	bool bDeck = true;
+	bool bApproach = true;
+	int32 OnBridge = 0;
+	for (int32 I = 0; I < Pts.Num(); ++I)
+	{
+		const double ToBridge = RtDistanceToSegment(Pts[I], Bridge.StartM, Bridge.EndM);
+		if (ToBridge < 0.01)
+		{
+			++OnBridge;
+			bDeck &= FMath::IsNearlyEqual(Profile[I], Bridge.DeckHeightM, 1.0e-6);
+		}
+		else
+		{
+			const double ToEnd = FMath::Min(FVector2D::Distance(Pts[I], Bridge.StartM), FVector2D::Distance(Pts[I], Bridge.EndM));
+			if (ToEnd <= EvsWorldGen::RoadApproachM)
+			{
+				// 道のりは直線距離以上なので、直線距離で見た上限は甘くならない側
+				bApproach &= FMath::Abs(Profile[I] - Bridge.DeckHeightM) <= EvsWorldGen::RoadApproachSlope * EvsWorldGen::RoadApproachM + 1.0e-6;
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("橋の上に点がある（%d 点）"), OnBridge), OnBridge > 0);
+	TestTrue(TEXT("橋の上の点は橋面の高さ"), bDeck);
+	TestTrue(TEXT("橋の前後 30m は、橋面から 30m × 12% 以内"), bApproach);
+	// 20m 区間の縦断勾配が 15% 以下（なだらかな丘なので、なめらかにすれば満たせる）。
+	double Worst = 0.0;
+	for (int32 I = 0, J = 0; I < Pts.Num(); ++I)
+	{
+		J = FMath::Max(J, I);
+		while (J + 1 < Pts.Num() && Along[J] - Along[I] < 20.0)
+		{
+			++J;
+		}
+		if (Along[J] - Along[I] >= 10.0)
+		{
+			Worst = FMath::Max(Worst, FMath::Abs(Profile[J] - Profile[I]) / (Along[J] - Along[I]));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("20m 区間の縦断勾配が 15%% 以下（最大 %.1f%%）"), Worst * 100.0), Worst <= 0.15);
+
+	// 最終の高さ：町と橋から離れた中心線の上は縦断の高さ。中心線から 幅/2 + 9m より外は、街道を掛ける前の高さのまま。
+	const FEvsTerrainSampler Sampler = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Final(Sampler, Plan);
+	const FEvsGenTerrain Before(Sampler, Plan.Pads, Plan.Rivers);
+	int32 Checked = 0;
+	bool bOnLine = true;
+	bool bOutside = true;
+	const double Reach = Highway->WidthM * 0.5 + EvsWorldGen::RoadShoulderM + EvsWorldGen::RoadBlendM;
+	for (int32 I = 1; I + 1 < Pts.Num(); I += 5)
+	{
+		const FVector2D P = Pts[I];
+		const bool bNearTown = FVector2D::Distance(P, FVector2D(0.0, 0.0)) < 100.0 + 2.0 * Reach || FVector2D::Distance(P, FVector2D(0.0, 700.0)) < 80.0 + 2.0 * Reach;
+		const bool bNearBridge = RtDistanceToSegment(P, Bridge.StartM, Bridge.EndM) < 2.0 * Reach;
+		if (bNearTown || bNearBridge)
+		{
+			continue;
+		}
+		++Checked;
+		bOnLine &= FMath::IsNearlyEqual(Final.HeightM(P.X, P.Y), Profile[I], 1.0e-3);
+		const FVector2D Dir = (Pts[I + 1] - Pts[I - 1]).GetSafeNormal();
+		const FVector2D Side = P + FVector2D(-Dir.Y, Dir.X) * (Reach + 3.0);
+		// 横の点が別の区間の作用の範囲に入っていないときだけ見る（曲がり角の内側を除く）。
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 K = 0; K + 1 < Pts.Num(); ++K)
+		{
+			Nearest = FMath::Min(Nearest, RtDistanceToSegment(Side, Pts[K], Pts[K + 1]));
+		}
+		if (Nearest > Reach + 0.5)
+		{
+			bOutside &= FMath::IsNearlyEqual(Final.HeightM(Side.X, Side.Y), Before.HeightM(Side.X, Side.Y), 1.0e-6);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("確かめた点がある（%d 点）"), Checked), Checked > 10);
+	TestTrue(TEXT("中心線の上は縦断の高さ"), bOnLine);
+	TestTrue(TEXT("作用の範囲の外は、街道を掛ける前の高さのまま"), bOutside);
+	// 町の中心は町のならしの高さのまま。
+	if (PadA)
+	{
+		TestTrue(TEXT("町の中は街道の作用を受けない"), FMath::IsNearlyEqual(Final.HeightM(0.0, 0.0), PadA->HeightM, 1.0e-6));
+	}
+	// 検査（CHK-07）は縦断の誤りを出さない。
+	const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+	const bool bProfileError = Issues.ContainsByPredicate([](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-07") && I.Severity == EEvsCheckSeverity::Error; });
+	TestFalse(TEXT("CHK-07 の誤りが出ない"), bProfileError);
+	TestEqual(TEXT("同じ入力から同じ計画（縦断を含む）"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)), EvsWorldGen::PlanHash(Plan));
 	return true;
 }
 
