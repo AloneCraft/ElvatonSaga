@@ -498,8 +498,8 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			AttackList[It].NextAttackTime = Now + Stat.IntervalSec;
 			FEvsDamageRequest Request;
 			Request.Target = Target.Target;
-			// 【暫定】被害 = max(1, 攻撃 − 防御)。正式な計算式は未確定（仕様書 07.12）。
-			Request.Damage = FMath::Max(1.f, Stat.Attack - Target.TargetDefense);
+			Request.Input.Attack = Stat.Attack;
+			Request.Input.Defense = Target.TargetDefense;
 			Request.AttackerUnitId = UnitList[It].UnitId;
 			Requests.Add(Request);
 		}
@@ -551,7 +551,8 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			}
 			FEvsDamageRequest Request;
 			Request.Target = Entry.Entity;
-			Request.Damage = FMath::Max(1.f, Area.Attack - Entry.Defense);
+			Request.Input.Attack = Area.Attack;
+			Request.Input.Defense = Entry.Defense;
 			Request.AttackerUnitId = Area.AttackerUnitId;
 			Units->DamageRequests.Add(Request);
 		});
@@ -573,7 +574,7 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	for (const FEvsDamageRequest& Request : Units->DamageRequests)
 	{
 		FAccumulated& Accumulated = DamageByEntity.FindOrAdd(Request.Target);
-		Accumulated.Damage += Request.Damage;
+		Accumulated.Damage += EvsCombat::ComputeDamage(Request.Input, Units->DamageRandom.GetFraction());
 		Accumulated.LastAttackerUnitId = Request.AttackerUnitId;
 	}
 	Units->DamageRequests.Reset();
@@ -671,4 +672,18 @@ void UEvsVisualSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 		}
 	});
 	Units->UpdateVisuals(AllyTransforms, EnemyTransforms);
+}
+
+// ---------------- 被害の計算 ----------------
+
+float EvsCombat::ComputeDamage(const FDamageInput& In, float Roll)
+{
+	if (In.Attack <= 0.f || In.PowerScale <= 0.f || In.TakenScale <= 0.f)
+	{
+		return 0.f;
+	}
+	const float Defense = FMath::Max(0.f, In.Defense);
+	const float Variance = FMath::Lerp(VarianceMin, VarianceMax, FMath::Clamp(Roll, 0.f, 1.f));
+	const float Raw = In.Attack * DefenseScale / (DefenseScale + Defense) * In.PowerScale * In.TakenScale * Variance;
+	return FMath::Max(1.f, static_cast<float>(FMath::RoundToInt(Raw)));
 }

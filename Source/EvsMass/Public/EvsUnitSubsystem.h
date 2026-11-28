@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvsCombatMath.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Mass/EntityHandle.h"
 #include "MassArchetypeTypes.h"
@@ -50,10 +51,11 @@ struct FEvsUnitDeath
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnUnitDied, const FEvsUnitDeath&);
 
+// 被害の要求。被害の値は、被害の処理（UEvsDamageProcessor）が EvsCombat::ComputeDamage で 1 か所だけで計算する。
 struct FEvsDamageRequest
 {
 	FMassEntityHandle Target;
-	float Damage = 0.f;
+	EvsCombat::FDamageInput Input;
 	int32 AttackerUnitId = 0;
 };
 
@@ -240,6 +242,8 @@ public:
 	FEvsSpatialHash SpatialHash;
 	uint64 SpatialHashFrame = 0;
 	TArray<FEvsDamageRequest> DamageRequests;
+	// 被害のゆらぎの乱数。被害の処理はゲームの流れの上で動くので、種を決めれば結果は毎回同じになる。
+	FRandomStream DamageRandom = FRandomStream(20261128);
 	TArray<FEvsAreaAttack> AreaAttacks;
 	TArray<FEvsUnitDeath> PendingDeaths;
 	FEvsFrameStats Stats;

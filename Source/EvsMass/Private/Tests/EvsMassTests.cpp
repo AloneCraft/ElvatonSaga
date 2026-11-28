@@ -196,6 +196,43 @@ bool FEvsMassBehaviorEvaluateTest::RunTest(const FString& Parameters)
 
 // ---------------- 升目の表 ----------------
 
+// 被害の計算（DEC-103）：割合式、ゆらぎ 0.9〜1.1、四捨五入、最低 1、倍率 0 なら被害なし。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassCombatDamageTest, "Evs.Mass.Combat.Damage", EvsMassTestFlags)
+bool FEvsMassCombatDamageTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsCombat;
+	auto Make = [](float Attack, float Defense, float Power = 1.f, float Taken = 1.f)
+	{
+		FDamageInput In;
+		In.Attack = Attack;
+		In.Defense = Defense;
+		In.PowerScale = Power;
+		In.TakenScale = Taken;
+		return In;
+	};
+	TestEqual(TEXT("防御 0・ゆらぎの中央なら、攻撃そのまま"), ComputeDamage(Make(100.f, 0.f), 0.5f), 100.f);
+	TestEqual(TEXT("防御が基準と同じなら半分"), ComputeDamage(Make(100.f, DefenseScale), 0.5f), 50.f);
+	TestEqual(TEXT("ゆらぎの下限は 0.9 倍"), ComputeDamage(Make(100.f, 0.f), 0.f), 90.f);
+	TestEqual(TEXT("ゆらぎの上限は 1.1 倍"), ComputeDamage(Make(100.f, 0.f), 1.f), 110.f);
+	TestEqual(TEXT("威力の倍率がかかる"), ComputeDamage(Make(100.f, 0.f, 1.5f), 0.5f), 150.f);
+	TestEqual(TEXT("受ける側の倍率がかかる"), ComputeDamage(Make(100.f, 0.f, 1.f, 0.5f), 0.5f), 50.f);
+	TestEqual(TEXT("四捨五入する（28 × 100 ÷ 106 = 26.4）"), ComputeDamage(Make(28.f, 6.f), 0.5f), 26.f);
+	TestEqual(TEXT("どんなに防御が高くても最低 1"), ComputeDamage(Make(1.f, 100000.f), 0.f), 1.f);
+	TestEqual(TEXT("負の防御は 0 とみなす"), ComputeDamage(Make(100.f, -50.f), 0.5f), 100.f);
+	TestEqual(TEXT("受ける側の倍率 0 なら被害なし（回避の無敵など）"), ComputeDamage(Make(100.f, 0.f, 1.f, 0.f), 0.5f), 0.f);
+	TestEqual(TEXT("攻撃 0 なら被害なし"), ComputeDamage(Make(0.f, 0.f), 0.5f), 0.f);
+	// 防御が上がるほど被害は減り続け、0 にはならない（引き算式のように急に 1 へ落ちない）。
+	float Prev = ComputeDamage(Make(50.f, 0.f), 0.5f);
+	for (float Def = 10.f; Def <= 200.f; Def += 10.f)
+	{
+		const float Now = ComputeDamage(Make(50.f, Def), 0.5f);
+		TestTrue(FString::Printf(TEXT("防御 %.0f で被害が増えない"), Def), Now <= Prev);
+		TestTrue(FString::Printf(TEXT("防御 %.0f でも 1 以上"), Def), Now >= 1.f);
+		Prev = Now;
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpatialHashTest, "Evs.Mass.SpatialHash.Query", EvsMassTestFlags)
 bool FEvsMassSpatialHashTest::RunTest(const FString& Parameters)
 {
