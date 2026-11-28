@@ -15,6 +15,7 @@
 namespace EvsWorldEdit
 {
 	// 建物を足す。配置は Manual。新しい建物の ID を OutBuildingId へ入れる。
+	// 足すと、その種類の数（BuildingQuota）も1つ増える。消すと1つ減る。
 	EVSWORLDCORE_API bool AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type,
 		const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError);
 

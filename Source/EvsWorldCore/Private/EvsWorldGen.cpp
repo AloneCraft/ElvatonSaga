@@ -79,6 +79,164 @@ bool EvsWorldGen::ParseBuildingType(const FString& Name, EEvsBuildingType& OutTy
 	return false;
 }
 
+const TCHAR* EvsWorldGen::BuildingTypeKey(EEvsBuildingType Type)
+{
+	switch (Type)
+	{
+	case EEvsBuildingType::Shop: return TEXT("Shop");
+	case EEvsBuildingType::Inn: return TEXT("Inn");
+	case EEvsBuildingType::Temple: return TEXT("Temple");
+	case EEvsBuildingType::Hall: return TEXT("Hall");
+	case EEvsBuildingType::House:
+	default: return TEXT("House");
+	}
+}
+
+void EvsWorldGen::AdjustQuota(FEvsTownDef& Town, EEvsBuildingType Type, int32 Delta)
+{
+	for (TPair<FString, int32>& Pair : Town.BuildingQuota)
+	{
+		EEvsBuildingType Parsed;
+		if (ParseBuildingType(Pair.Key, Parsed) && Parsed == Type)
+		{
+			Pair.Value = FMath::Max(0, Pair.Value + Delta);
+			return;
+		}
+	}
+	if (Delta > 0)
+	{
+		Town.BuildingQuota.Add(BuildingTypeKey(Type), Delta);
+	}
+}
+
+namespace
+{
+	double DistanceToSegment(const FVector2D& P, const FVector2D& A, const FVector2D& B)
+	{
+		const FVector2D AB = B - A;
+		const double LengthSq = AB.SizeSquared();
+		const double T = LengthSq > 0.0 ? FMath::Clamp(FVector2D::DotProduct(P - A, AB) / LengthSq, 0.0, 1.0) : 0.0;
+		return FVector2D::Distance(P, A + AB * T);
+	}
+
+	// 建物の底面を囲む円の半径（余白 1.5m を含む）。重なりを控えめに判定するために使う。
+	double FootprintRadius(const FVector& SizeM)
+	{
+		return 0.5 * FMath::Sqrt(SizeM.X * SizeM.X + SizeM.Y * SizeM.Y) + 1.5;
+	}
+}
+
+bool EvsWorldGen::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos)
+{
+	const FEvsTownDef* Town = Doc.FindTown(TownId);
+	if (!Town)
+	{
+		return false;
+	}
+	const FEvsGenPlan Plan = BuildPlan(Doc);
+	const double Radius = FootprintRadius(EvsWorldDocOps::BuildingSizeM(Type));
+	TArray<TPair<FVector2D, double>> Occupied;	// 町座標の中心と半径
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		if (Building.TownId == TownId)
+		{
+			Occupied.Add({ EvsWorldDocOps::WorldToTown(*Town, Building.WorldPosM), FootprintRadius(Building.SizeM) });
+		}
+	}
+	TArray<TPair<TArray<FVector2D>, double>> Streets;	// 町座標の折れ線と、避ける幅
+	for (const FEvsGenStrip& Strip : Plan.Streets)
+	{
+		if (Strip.OwnerId.StartsWith(TownId + TEXT("/")))
+		{
+			TArray<FVector2D> Local;
+			for (const FVector2D& Point : Strip.PointsM)
+			{
+				Local.Add(EvsWorldDocOps::WorldToTown(*Town, Point));
+			}
+			Streets.Add({ Local, Strip.WidthM * 0.5 + BuildingSetbackM });
+		}
+	}
+	const int32 MaxSteps = FMath::Square(FMath::CeilToInt32(Town->RadiusM / 4.0) * 2 + 1);
+	for (int32 Step = 0; Step < MaxSteps; ++Step)
+	{
+		const double R = 4.0 * FMath::Sqrt(static_cast<double>(Step));
+		const double Angle = Step * 2.39996322972865332;
+		const FVector2D P = EvsWorldDocOps::QuantizePoint(FVector2D(R * FMath::Cos(Angle), R * FMath::Sin(Angle)));
+		if (P.Size() + Radius > Town->RadiusM)
+		{
+			continue;
+		}
+		bool bFree = true;
+		for (const TPair<TArray<FVector2D>, double>& Street : Streets)
+		{
+			for (int32 I = 1; I < Street.Key.Num() && bFree; ++I)
+			{
+				bFree = DistanceToSegment(P, Street.Key[I - 1], Street.Key[I]) >= Street.Value + Radius;
+			}
+		}
+		for (int32 I = 0; I < Occupied.Num() && bFree; ++I)
+		{
+			bFree = FVector2D::Distance(P, Occupied[I].Key) >= Occupied[I].Value + Radius;
+		}
+		if (bFree)
+		{
+			OutLocalPos = P;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool EvsWorldGen::CheckManualBuilding(const FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError)
+{
+	const FEvsGenPlan Plan = BuildPlan(Doc);
+	const FEvsGenBuilding* Target = Plan.Buildings.FindByPredicate([&BuildingId](const FEvsGenBuilding& B) { return B.Id == BuildingId; });
+	const FEvsTownDef* Town = Target ? Doc.FindTown(Target->TownId) : nullptr;
+	if (!Target || !Town)
+	{
+		OutError = FString::Printf(TEXT("建物 %s がありません"), *BuildingId);
+		return false;
+	}
+	const FVector2D P = EvsWorldDocOps::WorldToTown(*Town, Target->WorldPosM);
+	const double Radius = FootprintRadius(Target->SizeM);
+	if (P.Size() + Radius > Town->RadiusM)
+	{
+		OutError = FString::Printf(TEXT("町「%s」の範囲（半径 %.0fm）からはみ出します"), *Town->Name, Town->RadiusM);
+		return false;
+	}
+	for (const FEvsGenStrip& Strip : Plan.Streets)
+	{
+		if (!Strip.OwnerId.StartsWith(Town->Id + TEXT("/")))
+		{
+			continue;
+		}
+		for (int32 I = 1; I < Strip.PointsM.Num(); ++I)
+		{
+			const FVector2D A = EvsWorldDocOps::WorldToTown(*Town, Strip.PointsM[I - 1]);
+			const FVector2D B = EvsWorldDocOps::WorldToTown(*Town, Strip.PointsM[I]);
+			if (DistanceToSegment(P, A, B) < Strip.WidthM * 0.5 + BuildingSetbackM + Radius)
+			{
+				OutError = TEXT("街路にかかります（街路の縁から 2m 以上、建物の大きさの分だけ離してください）");
+				return false;
+			}
+		}
+	}
+	for (const FEvsGenBuilding& Other : Plan.Buildings)
+	{
+		if (Other.Id == BuildingId || Other.TownId != Town->Id)
+		{
+			continue;
+		}
+		const FVector2D Q = EvsWorldDocOps::WorldToTown(*Town, Other.WorldPosM);
+		if (FVector2D::Distance(P, Q) < Radius + FootprintRadius(Other.SizeM))
+		{
+			OutError = FString::Printf(TEXT("%s建物 %s と重なります"), Other.bAuto ? TEXT("自動で並べた") : TEXT(""), *Other.Id);
+			return false;
+		}
+	}
+	return true;
+}
+
 FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 {
 	FEvsGenPlan Plan;

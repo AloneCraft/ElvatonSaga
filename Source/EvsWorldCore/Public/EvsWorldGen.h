@@ -79,4 +79,13 @@ namespace EvsWorldGen
 	EVSWORLDCORE_API FString PlanHash(const FEvsGenPlan& Plan);
 	// 種類の名前（"House" など）から種類へ。知らない名前なら false。
 	EVSWORLDCORE_API bool ParseBuildingType(const FString& Name, EEvsBuildingType& OutType);
+	EVSWORLDCORE_API const TCHAR* BuildingTypeKey(EEvsBuildingType Type);
+	// 種類ごとの数（BuildingQuota）を Delta だけ変える。0 より小さくはしない。
+	EVSWORLDCORE_API void AdjustQuota(FEvsTownDef& Town, EEvsBuildingType Type, int32 Delta);
+	// 町の中で、街路・計画の建物（自動で並べたものを含む）・町の外に重ならない空き地を探す（町座標［m］）。
+	// 中心から外へ、らせん状に 4m 刻みで探す。結果は毎回同じ。見つからなければ false。
+	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
+	// 手で置いた建物が、町の範囲・街路・計画のほかの建物（自動で並べたものを含む）にかからないか。FindFreeSpot と同じ決まり。
+	// かかるなら理由を返して false。底面を囲む円で判定するので、箱どうしの判定より少し控えめ（離れていても断ることがある）。
+	EVSWORLDCORE_API bool CheckManualBuilding(const FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError);
 }

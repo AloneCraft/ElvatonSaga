@@ -41,6 +41,7 @@ public:
 	bool AddBuilding(const FString& TownId, EEvsBuildingType Type, const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError);
 	// 町の中の空いている場所を探して足す。
 	bool AddBuildingAtFreeSpot(const FString& TownId, EEvsBuildingType Type, FString& OutBuildingId, FString& OutError);
+	// 街路・計画のほかの建物（自動で並べたものを含む）にかかるなら、動かさずに断る（DEC-094）。
 	bool MoveBuilding(const FString& BuildingId, const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError);
 	bool RemoveBuilding(const FString& BuildingId, FString& OutError);
 	bool MoveTown(const FString& TownId, const FVector2D& NewCenter, FString& OutError);

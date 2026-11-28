@@ -1,5 +1,6 @@
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldGen.h"
 #include "EvsWorldActors.h"
 #include "Editor.h"
 #include "Engine/World.h"
@@ -86,7 +87,7 @@ bool UEvsWorldEditorSubsystem::AddBuildingAtFreeSpot(const FString& TownId, EEvs
 		return false;
 	}
 	FVector2D Spot;
-	if (!EvsWorldEdit::FindFreeSpot(Doc, TownId, Type, Spot))
+	if (!EvsWorldGen::FindFreeSpot(Doc, TownId, Type, Spot))
 	{
 		OutError = TEXT("町の中に空いている場所がありません");
 		return false;
@@ -101,10 +102,14 @@ bool UEvsWorldEditorSubsystem::MoveBuilding(const FString& BuildingId, const FVe
 		OutError = TEXT("世界を開いていません");
 		return false;
 	}
-	if (!EvsWorldEdit::MoveBuilding(Doc, BuildingId, NewLocalPos, NewLocalYawDeg, OutError))
+	// 写しの上で動かし、街路・自動で並べた建物にかからないことを確かめてから書き戻す（探索で、重なっても動いていたのを見つけた）。
+	FEvsWorldDoc Moved = Doc;
+	if (!EvsWorldEdit::MoveBuilding(Moved, BuildingId, NewLocalPos, NewLocalYawDeg, OutError) ||
+		!EvsWorldGen::CheckManualBuilding(Moved, BuildingId, OutError))
 	{
 		return false;
 	}
+	Doc = MoveTemp(Moved);
 	MarkChanged();
 	return true;
 }

@@ -1,4 +1,5 @@
 #include "EvsWorldEdit.h"
+#include "EvsWorldGen.h"
 
 namespace
 {
@@ -117,6 +118,8 @@ bool EvsWorldEdit::AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBui
 	Building.Id = EvsWorldDocOps::IssueId(Doc, TEXT("BLD"));
 	OutBuildingId = Building.Id;
 	Town->Buildings.Add(Building);
+	// 足した分だけ、その種類の数を増やす（増やさないと、自動で並べた建物が1つ減るだけで、数が変わらない）。
+	EvsWorldGen::AdjustQuota(*Town, Type, 1);
 	return true;
 }
 
@@ -149,6 +152,7 @@ bool EvsWorldEdit::RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, 
 		const int32 Index = Town.Buildings.IndexOfByPredicate([&BuildingId](const FEvsBuildingDef& Building) { return Building.Id == BuildingId; });
 		if (Index != INDEX_NONE)
 		{
+			EvsWorldGen::AdjustQuota(Town, Town.Buildings[Index].Type, -1);
 			Town.Buildings.RemoveAt(Index);
 			return true;
 		}

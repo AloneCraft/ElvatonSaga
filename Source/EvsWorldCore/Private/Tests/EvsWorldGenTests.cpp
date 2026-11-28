@@ -167,31 +167,56 @@ bool FEvsWorldGenPlanTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("元へ戻すと計画も元に戻る"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Moved)), Hash);
 	}
 
-	// 利用者が置いた建物は、そのまま計画に入り、その種類の自動の建物が1つ減る。
+	// 利用者が建物を足すと、その種類の数が1つ増え、自動で並べる建物の数は変わらない。
+	// 足す場所は、街路と、自動で並べた建物を避けて探す（EvsWorldGen::FindFreeSpot）。
 	{
 		FEvsWorldDoc Edited = Doc;
-		FEvsTownDef& Town = Edited.Towns[0];
+		const FString TownId = Edited.Towns[0].Id;
+		auto Count = [&TownId](const FEvsGenPlan& P, bool bAuto)
+		{
+			int32 N = 0;
+			for (const FEvsGenBuilding& Building : P.Buildings)
+			{
+				N += (Building.TownId == TownId && Building.Type == EEvsBuildingType::Inn && Building.bAuto == bAuto) ? 1 : 0;
+			}
+			return N;
+		};
+		const int32 AutoBefore = Count(Plan, true);
 		FVector2D Spot;
 		FString NewId;
 		FString Error;
-		int32 AutoBefore = 0;
-		for (const FEvsGenBuilding& Building : Plan.Buildings)
-		{
-			AutoBefore += (Building.TownId == Town.Id && Building.Type == EEvsBuildingType::Inn && Building.bAuto) ? 1 : 0;
-		}
-		if (TestTrue(TEXT("空いている場所が見つかる"), EvsWorldEdit::FindFreeSpot(Edited, Town.Id, EEvsBuildingType::Inn, Spot)) &&
-			TestTrue(TEXT("宿を足せる"), EvsWorldEdit::AddBuilding(Edited, Town.Id, EEvsBuildingType::Inn, Spot, 0.0, NewId, Error)))
+		if (TestTrue(TEXT("街路と自動の建物を避けた空き地が見つかる"), EvsWorldGen::FindFreeSpot(Edited, TownId, EEvsBuildingType::Inn, Spot)) &&
+			TestTrue(TEXT("宿を足せる"), EvsWorldEdit::AddBuilding(Edited, TownId, EEvsBuildingType::Inn, Spot, 0.0, NewId, Error)))
 		{
 			const FEvsGenPlan EditedPlan = EvsWorldGen::BuildPlan(Edited);
-			int32 AutoAfter = 0;
-			bool bManualFound = false;
+			TestEqual(TEXT("足すと、町の宿が1つ増える"), Count(EditedPlan, true) + Count(EditedPlan, false), AutoBefore + 1);
+			TestEqual(TEXT("自動で並べる宿の数は変わらない"), Count(EditedPlan, true), AutoBefore);
+			TestTrue(TEXT("足した建物が計画に入る"), EditedPlan.Buildings.ContainsByPredicate([&NewId](const FEvsGenBuilding& B) { return B.Id == NewId && !B.bAuto; }));
+			// 足した建物が、自動の建物と重ならない（編集操作と同じ重なりの検査）。
+			const FEvsTownDef& Town = *Edited.FindTown(TownId);
+			FEvsTownDef Check = Town;
+			Check.Buildings.Reset();
 			for (const FEvsGenBuilding& Building : EditedPlan.Buildings)
 			{
-				AutoAfter += (Building.TownId == Town.Id && Building.Type == EEvsBuildingType::Inn && Building.bAuto) ? 1 : 0;
-				bManualFound |= (Building.Id == NewId && !Building.bAuto);
+				if (Building.TownId == TownId)
+				{
+					FEvsBuildingDef Def;
+					Def.Id = Building.Id;
+					Def.Type = Building.Type;
+					Def.LocalPos = EvsWorldDocOps::WorldToTown(Town, Building.WorldPosM);
+					Def.LocalYawDeg = Building.WorldYawDeg - Town.YawDeg;
+					Check.Buildings.Add(Def);
+				}
 			}
-			TestTrue(TEXT("利用者が置いた建物が計画に入る"), bManualFound);
-			TestEqual(TEXT("その種類の自動の建物が1つ減る"), AutoAfter, AutoBefore - 1);
+			TArray<FString> Errors;
+			const bool bOk = EvsWorldEdit::CheckTownBuildings(Check, Errors);
+			for (const FString& E : Errors)
+			{
+				AddInfo(E);
+			}
+			TestTrue(TEXT("足した建物が、自動で並べた建物と重ならない"), bOk);
+			TestTrue(TEXT("消すと、その種類の数が1つ減る"), EvsWorldEdit::RemoveBuilding(Edited, NewId, Error)
+				&& Count(EvsWorldGen::BuildPlan(Edited), true) + Count(EvsWorldGen::BuildPlan(Edited), false) == AutoBefore);
 		}
 	}
 

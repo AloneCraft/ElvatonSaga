@@ -177,7 +177,14 @@ bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 	const FEvsApplyResult Applied = Subsystem->ApplyToLevel(false);
 	TestTrue(TEXT("反映できる"), Applied.bOk);
 	TestEqual(TEXT("足した宿の分を含めて、計画の数だけ建物が置かれる"), Applied.Buildings, EvsWorldGen::BuildPlan(Subsystem->GetDoc()).Buildings.Num());
-	TestTrue(TEXT("動かせる"), Subsystem->MoveBuilding(NewId, FVector2D(40.0, 40.0), 45.0, Error));
+	// 行き先は、街路・自動で並べた建物と重ならない空き地にする（重なる所へは断る）。
+	FVector2D Free;
+	TestTrue(TEXT("動かす先の空き地が見つかる"), EvsWorldGen::FindFreeSpot(Subsystem->GetDoc(), TownId, EEvsBuildingType::Inn, Free));
+	TestTrue(TEXT("動かせる"), Subsystem->MoveBuilding(NewId, Free, 45.0, Error));
+	const FEvsBuildingDef* Moved = Subsystem->GetDoc().FindBuilding(NewId);
+	const FVector2D MovedPos = Moved ? Moved->LocalPos : FVector2D::ZeroVector;
+	TestFalse(TEXT("街路の上へは動かせない"), Subsystem->MoveBuilding(NewId, FVector2D::ZeroVector, 0.0, Error));
+	TestTrue(TEXT("断られたときは位置が変わらない"), Subsystem->GetDoc().FindBuilding(NewId)->LocalPos.Equals(MovedPos));
 	TestTrue(TEXT("消せる"), Subsystem->RemoveBuilding(NewId, Error));
 	TestTrue(TEXT("消した後も反映できる"), Subsystem->ApplyToLevel(false).bOk);
 	TestTrue(TEXT("生成物を消せる"), Subsystem->ClearGenerated() > 0);

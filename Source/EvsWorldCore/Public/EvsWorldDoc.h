@@ -211,6 +211,7 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 	FEvsTownDef* FindTown(const FString& TownId);
 	const FEvsTownDef* FindTown(const FString& TownId) const;
 	FEvsBuildingDef* FindBuilding(const FString& BuildingId, FEvsTownDef** OutTown = nullptr);
+	const FEvsBuildingDef* FindBuilding(const FString& BuildingId) const { return const_cast<FEvsWorldDoc*>(this)->FindBuilding(BuildingId); }
 
 	// 基本地形の計算に使う設定を取り出す。
 	FEvsTerrainSettings MakeTerrainSettings() const;
