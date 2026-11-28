@@ -15,6 +15,10 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
+#include "EngineUtils.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/DrawElements.h"
 
 namespace
 {
@@ -161,6 +165,51 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+}
+
+int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	// 名前は、ほかの表示（パネル・題名・メニュー）より下の層に描く。
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	APlayerController* Controller = Hud ? Hud->GetOwningPlayerController() : nullptr;
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	const bool bPlaying = !Flow || Flow->GetState().Screen == EEvsScreen::Playing;
+	if (World && Controller && bPlaying)
+	{
+		const APawn* Pawn = Controller->GetPawn();
+		const FVector Center = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
+		const FSlateFontInfo Font = HudFont(14);
+		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const float Scale = AllottedGeometry.Scale > 0.f ? AllottedGeometry.Scale : 1.f;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			const IEvsInteractable* Interactable = Cast<IEvsInteractable>(*It);
+			if (!Interactable || (Pawn && FVector::Dist(It->GetActorLocation(), Center) > LabelRangeCm))
+			{
+				continue;
+			}
+			const FString Label = Interactable->GetLabel();
+			FVector Origin;
+			FVector Extent;
+			It->GetActorBounds(true, Origin, Extent);
+			FVector2D ScreenPos;
+			if (Label.IsEmpty() || !Controller->ProjectWorldLocationToScreen(Origin + FVector(0.0, 0.0, Extent.Z + 40.0), ScreenPos, true))
+			{
+				continue;
+			}
+			const FVector2D Size = Measure->Measure(Label, Font);
+			const FVector2D Local = ScreenPos / Scale - FVector2D(Size.X * 0.5f, Size.Y);
+			const FVector2D Padding(6.f, 3.f);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+				AllottedGeometry.ToPaintGeometry(Size + Padding * 2.f, FSlateLayoutTransform(Local - Padding)),
+				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, 0.6f));
+			FSlateDrawElement::MakeText(OutDrawElements, LayerId + 1,
+				AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(Local)), Label, Font, ESlateDrawEffect::None, FLinearColor::White);
+		}
+	}
+	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 2, InWidgetStyle, bParentEnabled);
 }
 
 FText SEvsHudWidget::GetStatusText() const

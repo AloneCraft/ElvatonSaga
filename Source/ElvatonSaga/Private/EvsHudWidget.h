@@ -16,6 +16,10 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	// 調べられる物の頭上に名前を描く（利用者が、箱が何かを見分けられるように）。
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	static constexpr float LabelRangeCm = 4000.f;	// 主人公からこの距離までの物だけ名前を出す
 
 private:
 	FText GetStatusText() const;

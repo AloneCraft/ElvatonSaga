@@ -94,6 +94,11 @@ void AEvsTalker::BeginPlay()
 	}
 }
 
+FString AEvsTalker::GetLabel() const
+{
+	return FString::Printf(TEXT("%s（E で話す）"), *Def.Name);
+}
+
 bool AEvsTalker::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 {
 	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
@@ -146,6 +151,12 @@ void AEvsServicePoint::BeginPlay()
 	}
 }
 
+FString AEvsServicePoint::GetLabel() const
+{
+	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : (Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場") : TEXT("店"));
+	return FString::Printf(TEXT("%s（%s・E で使う）"), *Def.Name, Kind);
+}
+
 bool AEvsServicePoint::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 {
 	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
@@ -194,11 +205,17 @@ void AEvsChest::RefreshVisual()
 	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
 	const bool bOpened = Progress && Progress->HasFlag(GetFlagName());
 	// 【暫定】開いた宝箱は色を暗くするだけ。
-	const FLinearColor Color = bOpened ? FLinearColor(0.12f, 0.08f, 0.05f) : FLinearColor(0.75f, 0.50f, 0.10f);
+	const FLinearColor Color = bOpened ? FLinearColor(0.12f, 0.08f, 0.05f) : FLinearColor(0.50f, 0.18f, 0.06f);	// 赤茶色（黄色の店と見分ける）
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
 	}
+}
+
+FString AEvsChest::GetLabel() const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	return (Progress && Progress->HasFlag(GetFlagName())) ? FString(TEXT("宝箱（空）")) : FString(TEXT("宝箱（E で開ける）"));
 }
 
 bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)

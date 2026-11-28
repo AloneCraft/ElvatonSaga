@@ -3,6 +3,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "EvsGameRules.h"
 #include "EvsGameSubsystems.h"
@@ -942,6 +943,53 @@ bool FEvsGameWorldTimeLoopTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("読み込むと、保存した時点の時刻へ戻る"), FMath::IsNearlyEqual(Time->GetHours(), SavedHours, 1e-6));
 			IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
 		}
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// ---------------- 頭上の名前 ----------------
+
+// 調べられる物には、何であるかが分かる名前がある。宝箱は開けると「空」に変わる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameLabelsTest, "Evs.Game.Loop.Labels", EvsGameTestFlags)
+bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	int32 Labeled = 0;
+	int32 Unlabeled = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (const IEvsInteractable* Interactable = Cast<IEvsInteractable>(*It))
+		{
+			(Interactable->GetLabel().IsEmpty() ? Unlabeled : Labeled)++;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("調べられる物がある（%d 個）"), Labeled), Labeled > 0);
+	TestEqual(TEXT("調べられる物には、すべて名前がある"), Unlabeled, 0);
+
+	AEvsChest* Chest = nullptr;
+	for (TActorIterator<AEvsChest> It(World); It && !Chest; ++It)
+	{
+		Chest = *It;
+	}
+	if (TestNotNull(TEXT("宝箱がある"), Chest))
+	{
+		TestTrue(TEXT("開ける前は「E で開ける」"), Chest->GetLabel().Contains(TEXT("E で開ける")));
+		FString Message;
+		TestTrue(TEXT("宝箱を開けられる"), Chest->Interact(nullptr, Message));
+		TestTrue(TEXT("開けた後は「空」"), Chest->GetLabel().Contains(TEXT("空")));
+	}
+	for (TActorIterator<AEvsServicePoint> It(World); It; ++It)
+	{
+		TestTrue(TEXT("施設の名前に、使い方（E で使う）が出る"), It->GetLabel().Contains(TEXT("E で使う")));
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;

@@ -33,6 +33,8 @@ class ELVATONSAGA_API IEvsInteractable
 public:
 	// 調べた結果を OutMessage へ入れる。何かが起きたら true。
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) = 0;
+	// 頭上に出す名前（何であるかを利用者に知らせる）。空なら出さない。
+	virtual FString GetLabel() const { return FString(); }
 };
 
 // 宝箱（仕様書 11.06）。開けたことは進行の印として残り、保存される。
@@ -44,6 +46,7 @@ public:
 	AEvsChest();
 	void Setup(const FEvsChestDef& InDef);
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+	virtual FString GetLabel() const override;
 	FName GetFlagName() const;
 	// 進行の印に合わせて見た目を直す（読み込みの後に呼ぶ）。
 	void RefreshVisual();
@@ -66,6 +69,7 @@ public:
 	AEvsServicePoint();
 	void Setup(const FEvsServiceDef& InDef);
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+	virtual FString GetLabel() const override;
 	FName GetServiceId() const { return Def.Id; }
 
 protected:
@@ -85,6 +89,7 @@ public:
 	AEvsTalker();
 	void Setup(const FEvsTalkerDef& InDef) { Def = InDef; }
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+	virtual FString GetLabel() const override;
 
 protected:
 	virtual void BeginPlay() override;
