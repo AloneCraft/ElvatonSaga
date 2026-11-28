@@ -7,6 +7,7 @@
 #include "EvsUnitSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -18,6 +19,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -31,7 +33,21 @@ namespace
 		TFunction<bool(FString& Detail)> Check;
 		double MinWaitSec = 0.3;
 		double TimeoutSec = 10.0;
+		// 空でなければ、確かめる直前に画面の画像を撮る（様子を人が見るため。合否には使わない）。
+		FString ShotName;
 	};
+
+	// 結果のファイルの場所。画像はその隣の shots フォルダへ置く。
+	FString ResultPath()
+	{
+		FString OutPath;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("EvsPlayTestOut="), OutPath))
+		{
+			OutPath = FPaths::ProjectSavedDir() / TEXT("PlayTest") / TEXT("result.txt");
+		}
+		return OutPath;
+	}
+	FString ShotDir() { return FPaths::GetPath(ResultPath()) / TEXT("shots"); }
 
 	class FPlayTestRunner : public TSharedFromThis<FPlayTestRunner>
 	{
@@ -44,6 +60,7 @@ namespace
 		void Run()
 		{
 			BuildSteps();
+			AssignShots();
 			UE_LOG(LogEvsGame, Display, TEXT("遊びの試験：%d 段階を始めます（キーは作り物の入力として操作役へ渡す）"), Steps.Num());
 			RunStart = FPlatformTime::Seconds();
 			TSharedRef<FPlayTestRunner> Self = AsShared();
@@ -51,6 +68,43 @@ namespace
 		}
 
 	private:
+		// ---------------- 画面の画像 ----------------
+
+		// 場面が変わる所だけ撮る。最後の段階は、撮り終える前に終了するので撮らない。
+		void AssignShots()
+		{
+			const TCHAR* Table[][2] = {
+				{ TEXT("題名画面が出て"), TEXT("title") },
+				{ TEXT("Enter で「はじめから」"), TEXT("start") },
+				{ TEXT("E で話す"), TEXT("talk") },
+				{ TEXT("E で宝箱を開ける"), TEXT("chest") },
+				{ TEXT("Tab でメニュー"), TEXT("menu") },
+				{ TEXT("Enter で装備を付ける"), TEXT("equip") },
+				{ TEXT("P で一時停止すると"), TEXT("pause") },
+				{ TEXT("E で店を使い"), TEXT("shop") },
+				{ TEXT("E で宿に泊まる"), TEXT("inn") },
+				{ TEXT("F9 で読み込む"), TEXT("load") },
+			};
+			for (const auto& Row : Table)
+			{
+				for (int32 I = 0; I < Steps.Num() - 1; ++I)
+				{
+					if (Steps[I].ShotName.IsEmpty() && Steps[I].Label.Contains(Row[0]))
+					{
+						Steps[I].ShotName = Row[1];
+						break;
+					}
+				}
+			}
+		}
+
+		void Shot(const FString& Name)
+		{
+			const FString Path = ShotDir() / FString::Printf(TEXT("%02d_%s.png"), Index + 1, *Name);
+			FScreenshotRequest::RequestScreenshot(Path, true, false);
+			UE_LOG(LogEvsGame, Display, TEXT("遊びの試験：画像を撮る %s"), *Path);
+		}
+
 		// ---------------- 状態を読む ----------------
 
 		UWorld* GetWorld() const { return World.Get(); }
@@ -138,6 +192,9 @@ namespace
 			const USpringArmComponent* Arm = Hero() ? Hero()->FindComponentByClass<USpringArmComponent>() : nullptr;
 			return Arm ? Arm->TargetArmLength : -1.f;
 		}
+		// 画面の表示の種類。エンジンの開発用のキー（F5 でシェーダーの重さの表示など）が動くと、ライトありから変わる。
+		int32 ViewMode() const { UGameViewportClient* V = GetWorld() ? GetWorld()->GetGameViewport() : nullptr; return V ? V->ViewModeIndex : -1; }
+		bool ViewIsLit() const { return ViewMode() == VMI_Lit; }
 		double ControlYaw() const { return PC() ? PC()->GetControlRotation().Yaw : 0.0; }
 		static FVector2D M(const FVector2D& Meters) { return Meters * 100.0; }
 
@@ -192,6 +249,13 @@ namespace
 			return true;
 		}
 		// 目標の位置へ、移動キー（W・A・S・D）を人のように押し分けて歩く。着いたら true。
+		void ResetWalk()
+		{
+			WalkCheckPos = HeroPos();
+			WalkCheckAt = FPlatformTime::Seconds();
+			DetourUntil = 0.0;
+			DetourCount = 0;
+		}
 		bool WalkTowards(const FVector2D& TargetCm, double StopCm)
 		{
 			const FVector2D Delta = TargetCm - HeroPos();
@@ -203,7 +267,28 @@ namespace
 				}
 				return true;
 			}
-			const FVector2D Dir = Delta.GetSafeNormal();
+			FVector2D Dir = Delta.GetSafeNormal();
+			// 試験の歩き方は道を探さない。箱や仲間に引っかかって 1 秒で 30cm も進まなければ、
+			// 行きたい向きの横へ 1 秒歩いてよける（2 回続けて引っかかったら反対の横へ）。人が遊ぶときに回り込むのと同じ。
+			const double Now = FPlatformTime::Seconds();
+			if (Now < DetourUntil)
+			{
+				Dir = DetourDir;
+			}
+			else if (Now - WalkCheckAt > 1.0)
+			{
+				if (FVector2D::Distance(HeroPos(), WalkCheckPos) < 30.0)
+				{
+					++DetourCount;
+					const double Side = ((DetourCount - 1) / 2) % 2 == 0 ? 1.0 : -1.0;
+					DetourDir = FVector2D(-Dir.Y, Dir.X) * Side;
+					DetourUntil = Now + 1.0;
+					Dir = DetourDir;
+					UE_LOG(LogEvsGame, Display, TEXT("遊びの試験：引っかかったので横へよける（%d 回目）"), DetourCount);
+				}
+				WalkCheckPos = HeroPos();
+				WalkCheckAt = Now;
+			}
 			const double YawRad = FMath::DegreesToRadians(ControlYaw());
 			const FVector2D Forward(FMath::Cos(YawRad), FMath::Sin(YawRad));
 			const FVector2D Right(-Forward.Y, Forward.X);
@@ -220,6 +305,7 @@ namespace
 		{
 			FPlayStep Step;
 			Step.Label = Label;
+			Step.Begin = [this]() { ResetWalk(); };
 			Step.Update = [this, TargetCm, StopCm](double) { return WalkTowards(TargetCm(), StopCm); };
 			Step.Check = [this, TargetCm, StopCm](FString& Detail)
 			{
@@ -294,6 +380,10 @@ namespace
 			{
 				return true;
 			}
+			if (!Step.ShotName.IsEmpty())
+			{
+				Shot(Step.ShotName);
+			}
 			FString Detail;
 			const bool bTimedOut = Step.Update && Elapsed >= Step.TimeoutSec;
 			bool bOk = Step.Check ? Step.Check(Detail) : true;
@@ -322,11 +412,7 @@ namespace
 			}
 			const FString Summary = FString::Printf(TEXT("遊びの試験の結果：%d 段階のうち 不合格 %d"), Steps.Num(), Failed);
 			UE_LOG(LogEvsGame, Display, TEXT("%s"), *Summary);
-			FString OutPath;
-			if (!FParse::Value(FCommandLine::Get(), TEXT("EvsPlayTestOut="), OutPath))
-			{
-				OutPath = FPaths::ProjectSavedDir() / TEXT("PlayTest") / TEXT("result.txt");
-			}
+			const FString OutPath = ResultPath();
 			const FString Text = FString(Failed == 0 ? TEXT("PASS") : TEXT("FAIL")) + TEXT("\n") + Summary + TEXT("\n") + FString::Join(Lines, TEXT("\n")) + TEXT("\n");
 			FFileHelper::SaveStringToFile(Text, *OutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 			FPlatformMisc::RequestExitWithStatus(false, Failed == 0 ? 0 : 1);
@@ -343,6 +429,15 @@ namespace
 		bool bStarted = false;
 		bool bUpdateFinished = false;	// Update が終わった（true を返した、または時間切れ）
 		double LastTapAt = 0.0;
+		int32 AxisFrames = 0;
+		// 歩く段階で、引っかかりを見つけるための値
+		FVector2D WalkCheckPos = FVector2D::ZeroVector;
+		double WalkCheckAt = 0.0;
+		double DetourUntil = 0.0;
+		FVector2D DetourDir = FVector2D::ZeroVector;
+		int32 DetourCount = 0;	// マウスの段階で、入力を送ったフレームの数
+		double BattleSeenAt = -1.0;	// 戦闘の段階で、初めて戦闘中と分かった時刻（段階の始めからの秒）
+		bool bBattleShot = false;
 		double RunStart = 0.0;
 		static constexpr double MaxRunSec = 900.0;
 		double StepStart = 0.0;
@@ -417,8 +512,10 @@ namespace
 				return Along > 200.0 && Along > Move.Size() * 0.9;
 			}, 1.0 });
 		Steps.Add({ TEXT("マウスを右へ動かすと、カメラが右へ回る"),
-			[this]() { SavedYaw = ControlYaw(); },
-			[this](double Elapsed) { SendKey(EKeys::MouseX, IE_Axis, 4.f); return Elapsed > 0.5; },
+			[this]() { SavedYaw = ControlYaw(); AxisFrames = 0; },
+			// マウスの入力は「1 フレームで動いた量」なので、時間で送ると回る角度がフレームの速さで変わる。
+			// 決まったフレーム数だけ送り、速さに左右されないようにする。
+			[this](double) { if (AxisFrames < 30) { SendKey(EKeys::MouseX, IE_Axis, 4.f); ++AxisFrames; } return AxisFrames >= 30; },
 			[this](FString& D) { const double Turned = FRotator::NormalizeAxis(ControlYaw() - SavedYaw); D = FString::Printf(TEXT("回った角度 %.1f 度"), Turned); return Turned > 5.0; }, 0.0, 3.0 });
 		Steps.Add({ TEXT("ホイールを前へ回すと、カメラが寄る"),
 			[this]() { SavedArm = ArmLength(); SendKey(EKeys::MouseWheelAxis, IE_Axis, 1.f); }, nullptr,
@@ -509,6 +606,7 @@ namespace
 			{
 				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
 				SavedKills = B ? B->GetTotalKills() : 0;
+				ResetWalk();
 				SavedGold = Gold();
 				SavedLevels = TotalLevels();
 				SavedQuest = QuestCount();
@@ -517,6 +615,19 @@ namespace
 			{
 				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
 				WalkTowards(M(Enemies.Center), 300.0);
+				// 戦闘に入って 3 秒たったら、戦いの最中の画像を 1 枚撮る。
+				if (B && B->IsInBattle())
+				{
+					if (BattleSeenAt < 0.0)
+					{
+						BattleSeenAt = Elapsed;
+					}
+					else if (!bBattleShot && Elapsed - BattleSeenAt > 3.0)
+					{
+						bBattleShot = true;
+						Shot(TEXT("battle"));
+					}
+				}
 				if (B && B->IsInBattle() && FPlatformTime::Seconds() - LastTapAt > 0.5)
 				{
 					TapAgain(EKeys::SpaceBar);
@@ -555,8 +666,8 @@ namespace
 			[this](FString& D)
 			{
 				const FString Path = UEvsSaveSubsystem::GetSlotPath(EvsPlayTest::SaveSlotName());
-				D = FString::Printf(TEXT("保存の枠 %s・ファイル %d"), *EvsPlayTest::SaveSlotName(), FPaths::FileExists(Path));
-				return FPaths::FileExists(Path) && RecentNotices(1).Contains(TEXT("保存しました"));
+				D = FString::Printf(TEXT("保存の枠 %s・ファイル %d・表示はライトありのまま %d（表示の種類 %d）"), *EvsPlayTest::SaveSlotName(), FPaths::FileExists(Path), ViewIsLit(), ViewMode());
+				return FPaths::FileExists(Path) && RecentNotices(1).Contains(TEXT("保存しました")) && ViewIsLit();
 			} });
 		Steps.Add({ TEXT("保存の後に S で歩いて、保存した位置から離れる"),
 			[this]() { Press(EKeys::S); }, nullptr,
@@ -571,7 +682,8 @@ namespace
 				const double FacingInn = FVector2D::DotProduct(FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)), ToInn);
 				D = FString::Printf(TEXT("保存した位置から %.0fcm・所持金 %d（保存時 %d）・薬 %d（保存時 %d）・位置 (%.0f, %.0f)cm・向き %.0f 度・宿への向きとの内積 %.2f"),
 					Dist, Gold(), SavedGold, ItemCount(Potion), SavedPotions, HeroPos().X, HeroPos().Y, ControlYaw(), FacingInn);
-				return Dist < 100.0 && Gold() == SavedGold && ItemCount(Potion) == SavedPotions;
+				D += FString::Printf(TEXT("・表示はライトありのまま %d"), ViewIsLit());
+				return Dist < 100.0 && Gold() == SavedGold && ItemCount(Potion) == SavedPotions && ViewIsLit();
 			}, 1.0 });
 		// 保存した位置は宿のそばで、来た道によってはカメラの前（W）が宿の箱を向く。読み込む前に歩けると分かっている向き（S）で確かめる。
 		Steps.Add({ TEXT("読み込んだ後も、読み込む前に歩けた向き（S）へ歩ける"), [this]() { SavedPos = HeroPos(); Press(EKeys::S); }, nullptr,
@@ -599,5 +711,7 @@ void EvsPlayTest::Start(AEvsGameMode* GameMode)
 	}
 	// 前回の遊びの試験の保存を消してから始める（利用者の保存 slot1 には触らない）。
 	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(SaveSlotName()), false, true, true);
+	// 前回の画像を消す（今回の様子だけを残す）。
+	IFileManager::Get().DeleteDirectory(*ShotDir(), false, true);
 	MakeShared<FPlayTestRunner>(GameMode)->Run();
 }
