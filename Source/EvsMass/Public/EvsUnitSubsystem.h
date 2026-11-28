@@ -204,6 +204,10 @@ public:
 	int32 GetAliveCount(EEvsTeam Team) const;
 	bool GetUnitHealth(int32 UnitId, float& OutHp, float& OutMaxHp) const;
 	bool SetUnitHealth(int32 UnitId, float Hp);
+	// 能力（最大体力・攻撃・防御）を読む・変える。装備を付け替えたときに使う。
+	// 最大体力が増えたら、いまの体力も同じだけ増やす。減ったら、いまの体力を新しい最大に収める。
+	bool GetUnitCombatStats(int32 UnitId, float& OutMaxHp, float& OutAttack, float& OutDefense) const;
+	bool SetUnitCombatStats(int32 UnitId, float MaxHp, float Attack, float Defense);
 	bool GetUnitLocation(int32 UnitId, FVector& OutLocation) const;
 	bool SetUnitLocation(int32 UnitId, const FVector& Location);
 	bool GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const;

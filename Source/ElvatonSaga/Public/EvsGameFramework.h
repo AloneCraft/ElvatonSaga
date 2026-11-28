@@ -77,6 +77,8 @@ public:
 	void RegisterUnit();
 
 	int32 GetUnitId() const { return UnitId; }
+	// 装備を付け替えたときに、手で出す攻撃の強さを合わせる。
+	void SetAttackPower(float InAttackPower) { AttackPower = InAttackPower; }
 	bool IsDown() const;
 	FVector GetFeetLocation() const;
 
@@ -192,6 +194,15 @@ public:
 	int32 SpawnMissingCompanions();
 	// 読み込みの後など、ワールドの人物と宝箱を、いまの状態に合わせて出し直す。
 	void RebuildUnitsFromState();
+
+	// 持ち物の中から、その人の欄ごとにいちばん強い装備を付け、能力をすぐ反映する（仕様書 10.08）。
+	// 【暫定】形だけの操作：付ける物を選ぶ画面はない。付け替えた物があれば true。
+	bool EquipBest(int32 PersonId, FString& OutMessage);
+	// 名簿と装備から能力を計算し直し、ワールドの人物へ反映する。人物がいなければ false。
+	bool RefreshMemberStats(int32 PersonId);
+	int32 GetProtagonistPersonId() const;
+	// ワールドに出ている仲間の単位ID。いなければ 0。
+	int32 FindCompanionUnitId(int32 PersonId) const { const int32* Found = CompanionUnitByPerson.Find(PersonId); return Found ? *Found : 0; }
 
 	// 保存の枠（いまは1つだけ）から読み込み、主人公と人物を出し直す。読めなければ何も変えずに理由を返す。
 	bool LoadFromDefaultSlot(FString& OutMessage);

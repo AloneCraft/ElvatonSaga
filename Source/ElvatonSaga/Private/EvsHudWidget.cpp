@@ -344,6 +344,40 @@ FText SEvsHudWidget::GetPartyText() const
 	return FText::FromString(Text);
 }
 
+FText SEvsHudWidget::GetEquipmentText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+	const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+	if (!Party || !Master)
+	{
+		return FText::GetEmpty();
+	}
+	const TArray<FEvsItemDef>& Items = Master->Get().Items;
+	auto ItemName = [&Items](FName Id) -> FString
+	{
+		const FEvsItemDef* Def = Id.IsNone() ? nullptr : Items.FindByPredicate([Id](const FEvsItemDef& Item) { return Item.Id == Id; });
+		return Def ? Def->Name : FString(TEXT("なし"));
+	};
+	FString Text = TEXT("装備（【仮】付け替えの画面はまだない。Enter：主人公に、持ち物のいちばん強い装備を付ける）");
+	const FEvsPartyRoster& Roster = Party->GetRoster();
+	const int32 Shown = FMath::Min(Roster.Members.Num(), 10);
+	for (int32 Index = 0; Index < Shown; ++Index)
+	{
+		const FEvsPartyMember& Member = Roster.Members[Index];
+		const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
+		Text += FString::Printf(TEXT("\n%s  武器 %s / 防具 %s / 装飾品 %s  （攻撃 +%.0f・防御 +%.0f・最大体力 +%.0f）"),
+			*Member.Name, *ItemName(Member.Weapon), *ItemName(Member.Armor), *ItemName(Member.Accessory), Bonus.Attack, Bonus.Defense, Bonus.MaxHp);
+	}
+	if (Roster.Members.Num() > Shown)
+	{
+		Text += FString::Printf(TEXT("\n……ほか %d 人"), Roster.Members.Num() - Shown);
+	}
+	return FText::FromString(Text);
+}
+
 FText SEvsHudWidget::GetMenuBodyText() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
@@ -361,7 +395,7 @@ FText SEvsHudWidget::GetMenuBodyText() const
 		return Quests.IsEmpty() ? FText::FromString(TEXT("受けているクエストはない")) : Quests;
 	}
 	// 【未実装】中身はそれぞれの機能を作るときに足す。作ったように見せない。
-	case EEvsMenuTab::Equipment: return FText::FromString(TEXT("【未実装】装備の画面はまだない"));
+	case EEvsMenuTab::Equipment: return GetEquipmentText();
 	case EEvsMenuTab::Behavior: return FText::FromString(TEXT("【未実装】行動の編集画面はまだない"));
 	case EEvsMenuTab::Settings: return FText::FromString(TEXT("【未実装】設定の画面はまだない"));
 	default: return FText::GetEmpty();

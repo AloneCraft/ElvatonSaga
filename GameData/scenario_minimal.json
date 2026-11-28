@@ -63,6 +63,24 @@
       },
       "item": "potion",
       "count": 2
+    },
+    {
+      "id": "chest_c",
+      "location": {
+        "x": 12,
+        "y": 8
+      },
+      "item": "old_sword",
+      "count": 1
+    },
+    {
+      "id": "chest_d",
+      "location": {
+        "x": 12,
+        "y": -8
+      },
+      "item": "rough_armor",
+      "count": 1
     }
   ]
 }

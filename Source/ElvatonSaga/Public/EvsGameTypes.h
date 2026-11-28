@@ -32,6 +32,10 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() EEvsItemKind Kind = EEvsItemKind::Consumable;
 	UPROPERTY() float HealAmount = 0.f;	// 消耗品：使うと回復する体力
 	UPROPERTY() int32 Price = 0;
+	// 装備品：付けると足される能力（仕様書 10.08）。【暫定】値はすべて仮。
+	UPROPERTY() float AttackBonus = 0.f;
+	UPROPERTY() float DefenseBonus = 0.f;
+	UPROPERTY() float MaxHpBonus = 0.f;
 };
 
 USTRUCT()
@@ -189,6 +193,10 @@ struct ELVATONSAGA_API FEvsPartyMember
 	UPROPERTY() int32 Exp = 0;	// いまのレベルになってからの経験値
 	UPROPERTY() EEvsMemberState State = EEvsMemberState::Active;
 	UPROPERTY() bool Protagonist = false;
+	// 装備の欄（仕様書 10.08）。空は NAME_None。【暫定】欄は武器・防具・装飾品の3つ。
+	UPROPERTY() FName Weapon;
+	UPROPERTY() FName Armor;
+	UPROPERTY() FName Accessory;
 };
 
 USTRUCT()

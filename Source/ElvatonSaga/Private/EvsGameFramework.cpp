@@ -208,7 +208,8 @@ void AEvsPlayerCharacter::RegisterUnit()
 		UE_LOG(LogEvsGame, Error, TEXT("主人公の単位の種類がマスターデータにありません。主人公を人物として登録できません"));
 		return;
 	}
-	FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Protagonist->Level, INDEX_NONE);
+	FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Protagonist->Level, INDEX_NONE,
+		EvsEquipment::Sum(*Protagonist, Master->Get().Items));
 	Params.PersonId = Protagonist->PersonId;
 	Params.Team = EEvsTeam::Ally;
 	Params.Location = GetFeetLocation();
@@ -620,9 +621,22 @@ bool AEvsPlayerController::CanUseGameplayInput() const
 void AEvsPlayerController::OnConfirm()
 {
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-	if (Flow && Flow->StartNewGame())
+	if (!Flow)
+	{
+		return;
+	}
+	if (Flow->StartNewGame())
 	{
 		Notify(TEXT("はじめから始めます"));
+		return;
+	}
+	// 【暫定】形だけの操作：メニューの「装備」で Enter を押すと、主人公に持ち物のいちばん強い装備を付ける。
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (GameMode && Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Equipment)
+	{
+		FString Message;
+		GameMode->EquipBest(GameMode->GetProtagonistPersonId(), Message);
+		Notify(Message);
 	}
 }
 
@@ -814,6 +828,100 @@ int32 AEvsGameMode::FindBehaviorIndex(const FString& Name) const
 {
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	return Units ? Units->FindBehaviorProgram(Name) : INDEX_NONE;
+}
+
+int32 AEvsGameMode::GetProtagonistPersonId() const
+{
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsPartyMember* Protagonist = Party ? EvsParty::FindProtagonist(Party->GetRoster()) : nullptr;
+	return Protagonist ? Protagonist->PersonId : 0;
+}
+
+bool AEvsGameMode::EquipBest(int32 PersonId, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party || !Inventory || !Master)
+	{
+		OutMessage = TEXT("装備できません：仕組みがそろっていません");
+		return false;
+	}
+	// 写しの上で付け替え、すべて成り立ってから書き戻す。
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("装備できません：その人は名簿にいません");
+		return false;
+	}
+	const TArray<FEvsItemDef>& Defs = Master->Get().Items;
+	auto Score = [&Defs](FName Id)
+	{
+		const FEvsItemDef* Def = Id.IsNone() ? nullptr : Defs.FindByPredicate([Id](const FEvsItemDef& Item) { return Item.Id == Id; });
+		return Def ? Def->AttackBonus + Def->DefenseBonus + Def->MaxHpBonus : -1.f;
+	};
+	TArray<FString> Changed;
+	for (int32 Index = 0; Index < static_cast<int32>(EEvsEquipSlot::Count); ++Index)
+	{
+		const EEvsEquipSlot Slot = static_cast<EEvsEquipSlot>(Index);
+		const FEvsItemDef* Best = EvsEquipment::FindBest(Items, Defs, Slot);
+		FString Error;
+		if (Best && Score(Best->Id) > Score(EvsEquipment::GetEquipped(*Member, Slot)) && EvsEquipment::Equip(*Member, Items, *Best, Error))
+		{
+			Changed.Add(FString::Printf(TEXT("%s：%s"), EvsEquipment::SlotName(Slot), *Best->Name));
+		}
+	}
+	if (Changed.Num() == 0)
+	{
+		OutMessage = FString::Printf(TEXT("%s：付け替える装備がありません"), *Member->Name);
+		return false;
+	}
+	const FString Name = Member->Name;
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	RefreshMemberStats(PersonId);
+	OutMessage = FString::Printf(TEXT("%s が装備しました（%s）"), *Name, *FString::Join(Changed, TEXT("・")));
+	return true;
+}
+
+bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsPartyMember* Member = Party ? EvsParty::Find(Party->GetRoster(), PersonId) : nullptr;
+	int32 TypeIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Type = (Member && Master) ? Master->Get().FindUnitType(Member->UnitType, &TypeIndex) : nullptr;
+	if (!Units || !Type)
+	{
+		return false;
+	}
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member->Level, INDEX_NONE, EvsEquipment::Sum(*Member, Master->Get().Items));
+	int32 UnitId = 0;
+	AEvsPlayerCharacter* Hero = nullptr;
+	if (Member->Protagonist)
+	{
+		for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			Hero = *It;
+			UnitId = Hero->GetUnitId();
+		}
+	}
+	else if (const int32* Found = CompanionUnitByPerson.Find(PersonId))
+	{
+		UnitId = *Found;
+	}
+	if (UnitId == 0 || !Units->SetUnitCombatStats(UnitId, Params.MaxHp, Params.Attack, Params.Defense))
+	{
+		return false;
+	}
+	if (Hero)
+	{
+		Hero->SetAttackPower(Params.Attack);
+	}
+	return true;
 }
 
 const FString& AEvsGameMode::GetDefaultSaveSlot()
@@ -1132,7 +1240,8 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			UE_LOG(LogEvsGame, Error, TEXT("%s の単位の種類「%s」がありません。ワールドへ出せません"), *Member.Name, *Member.UnitType.ToString());
 			continue;
 		}
-		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member.Level, FindBehaviorIndex(Type->Behavior));
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member.Level, FindBehaviorIndex(Type->Behavior),
+			EvsEquipment::Sum(Member, Master->Get().Items));
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;
 		const FVector2D Offset = ScatterOffset(Slot, 400.f);

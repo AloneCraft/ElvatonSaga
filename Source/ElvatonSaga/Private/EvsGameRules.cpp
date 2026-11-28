@@ -270,15 +270,15 @@ bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutE
 
 // ---------------- 人物の生成 ----------------
 
-FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex)
+FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus)
 {
 	const float Scale = EvsGrowth::StatScale(Level);
 	FEvsUnitSpawnParams Params;
 	Params.TypeIndex = TypeIndex;
 	Params.Team = Type.Team;
-	Params.MaxHp = Type.MaxHp * Scale;
-	Params.Attack = Type.Attack * Scale;
-	Params.Defense = Type.Defense;
+	Params.MaxHp = Type.MaxHp * Scale + Bonus.MaxHp;
+	Params.Attack = Type.Attack * Scale + Bonus.Attack;
+	Params.Defense = Type.Defense + Bonus.Defense;
 	Params.RangeCm = Type.RangeM * 100.f;
 	Params.IntervalSec = Type.IntervalSec;
 	Params.SpeedCm = Type.SpeedM * 100.f;
@@ -286,6 +286,124 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.AggroCm = Type.AggroM * 100.f;
 	Params.BehaviorIndex = BehaviorIndex;
 	return Params;
+}
+
+// ---------------- EvsEquipment ----------------
+
+bool EvsEquipment::SlotForKind(EEvsItemKind Kind, EEvsEquipSlot& OutSlot)
+{
+	switch (Kind)
+	{
+	case EEvsItemKind::Weapon: OutSlot = EEvsEquipSlot::Weapon; return true;
+	case EEvsItemKind::Armor: OutSlot = EEvsEquipSlot::Armor; return true;
+	case EEvsItemKind::Accessory: OutSlot = EEvsEquipSlot::Accessory; return true;
+	default: return false;
+	}
+}
+
+namespace
+{
+	FName& SlotRef(FEvsPartyMember& Member, EEvsEquipSlot Slot)
+	{
+		switch (Slot)
+		{
+		case EEvsEquipSlot::Armor: return Member.Armor;
+		case EEvsEquipSlot::Accessory: return Member.Accessory;
+		case EEvsEquipSlot::Weapon:
+		default: return Member.Weapon;
+		}
+	}
+
+	const FEvsItemDef* FindItem(const TArray<FEvsItemDef>& Items, FName Id)
+	{
+		return Items.FindByPredicate([Id](const FEvsItemDef& Item) { return Item.Id == Id; });
+	}
+}
+
+FName EvsEquipment::GetEquipped(const FEvsPartyMember& Member, EEvsEquipSlot Slot)
+{
+	return SlotRef(const_cast<FEvsPartyMember&>(Member), Slot);
+}
+
+const TCHAR* EvsEquipment::SlotName(EEvsEquipSlot Slot)
+{
+	switch (Slot)
+	{
+	case EEvsEquipSlot::Weapon: return TEXT("武器");
+	case EEvsEquipSlot::Armor: return TEXT("防具");
+	case EEvsEquipSlot::Accessory: return TEXT("装飾品");
+	default: return TEXT("");
+	}
+}
+
+bool EvsEquipment::Equip(FEvsPartyMember& Member, FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError)
+{
+	EEvsEquipSlot Slot;
+	if (!SlotForKind(Item.Kind, Slot))
+	{
+		OutError = FString::Printf(TEXT("%s は装備できません"), *Item.Name);
+		return false;
+	}
+	if (!EvsInventory::Remove(Inventory, Item.Id, 1))
+	{
+		OutError = FString::Printf(TEXT("%s を持っていません"), *Item.Name);
+		return false;
+	}
+	FName& Equipped = SlotRef(Member, Slot);
+	if (!Equipped.IsNone())
+	{
+		EvsInventory::Add(Inventory, Equipped, 1);
+	}
+	Equipped = Item.Id;
+	return true;
+}
+
+bool EvsEquipment::Unequip(FEvsPartyMember& Member, FEvsInventoryState& Inventory, EEvsEquipSlot Slot)
+{
+	FName& Equipped = SlotRef(Member, Slot);
+	if (Equipped.IsNone())
+	{
+		return false;
+	}
+	EvsInventory::Add(Inventory, Equipped, 1);
+	Equipped = NAME_None;
+	return true;
+}
+
+FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEvsItemDef>& Items)
+{
+	FEvsEquipBonus Bonus;
+	for (const FName Id : { Member.Weapon, Member.Armor, Member.Accessory })
+	{
+		if (const FEvsItemDef* Item = Id.IsNone() ? nullptr : FindItem(Items, Id))
+		{
+			Bonus.Attack += Item->AttackBonus;
+			Bonus.Defense += Item->DefenseBonus;
+			Bonus.MaxHp += Item->MaxHpBonus;
+		}
+	}
+	return Bonus;
+}
+
+const FEvsItemDef* EvsEquipment::FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot)
+{
+	const FEvsItemDef* Best = nullptr;
+	float BestScore = -1.f;
+	for (const FEvsItemDef& Item : Items)
+	{
+		EEvsEquipSlot ItemSlot;
+		if (!SlotForKind(Item.Kind, ItemSlot) || ItemSlot != Slot || EvsInventory::GetCount(Inventory, Item.Id) <= 0)
+		{
+			continue;
+		}
+		const float Score = Item.AttackBonus + Item.DefenseBonus + Item.MaxHpBonus;
+		if (!Best || Score > BestScore || (Score == BestScore && Item.Id.LexicalLess(Best->Id)))
+		{
+			Best = &Item;
+			BestScore = Score;
+		}
+	}
+	return Best;
 }
 
 // ---------------- EvsScreenFlow ----------------

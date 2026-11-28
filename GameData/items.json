@@ -5,21 +5,40 @@
       "name": "回復薬",
       "kind": "Consumable",
       "healAmount": 80,
-      "price": 30
+      "price": 30,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
     },
     {
       "id": "old_sword",
       "name": "古びた剣",
       "kind": "Weapon",
       "healAmount": 0,
-      "price": 120
+      "price": 120,
+      "attackBonus": 5,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
     },
     {
       "id": "charm",
       "name": "お守り",
       "kind": "Accessory",
       "healAmount": 0,
-      "price": 200
+      "price": 200,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 20
+    },
+    {
+      "id": "rough_armor",
+      "name": "仮の革鎧",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 80,
+      "attackBonus": 0,
+      "defenseBonus": 2,
+      "maxHpBonus": 10
     }
   ]
 }

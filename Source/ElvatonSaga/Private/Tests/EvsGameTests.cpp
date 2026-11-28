@@ -461,4 +461,131 @@ bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ---------------- 装備（形だけ）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipmentRulesTest, "Evs.Game.Rules.Equipment", EvsGameTestFlags)
+bool FEvsGameEquipmentRulesTest::RunTest(const FString& Parameters)
+{
+	TArray<FEvsItemDef> Items;
+	auto MakeItem = [&Items](const TCHAR* Id, EEvsItemKind Kind, float Attack, float Defense, float MaxHp)
+	{
+		FEvsItemDef Item;
+		Item.Id = Id;
+		Item.Name = Id;
+		Item.Kind = Kind;
+		Item.AttackBonus = Attack;
+		Item.DefenseBonus = Defense;
+		Item.MaxHpBonus = MaxHp;
+		Items.Add(Item);
+	};
+	MakeItem(TEXT("sword_a"), EEvsItemKind::Weapon, 5.f, 0.f, 0.f);
+	MakeItem(TEXT("sword_b"), EEvsItemKind::Weapon, 8.f, 0.f, 0.f);
+	MakeItem(TEXT("armor_a"), EEvsItemKind::Armor, 0.f, 2.f, 10.f);
+	MakeItem(TEXT("potion"), EEvsItemKind::Consumable, 0.f, 0.f, 0.f);
+
+	FEvsPartyMember Member;
+	FEvsInventoryState Inventory;
+	FString Error;
+	TestFalse(TEXT("持っていない物は付けられない"), EvsEquipment::Equip(Member, Inventory, Items[0], Error));
+	EvsInventory::Add(Inventory, TEXT("sword_a"), 1);
+	EvsInventory::Add(Inventory, TEXT("sword_b"), 1);
+	EvsInventory::Add(Inventory, TEXT("armor_a"), 1);
+	EvsInventory::Add(Inventory, TEXT("potion"), 2);
+	TestFalse(TEXT("装備品でない物は付けられない"), EvsEquipment::Equip(Member, Inventory, Items[3], Error));
+	TestEqual(TEXT("付けられなかった物は持ち物に残る"), EvsInventory::GetCount(Inventory, TEXT("potion")), 2);
+
+	TestTrue(TEXT("剣を付けられる"), EvsEquipment::Equip(Member, Inventory, Items[0], Error));
+	TestEqual(TEXT("付けた剣は武器の欄に入る"), Member.Weapon, FName(TEXT("sword_a")));
+	TestEqual(TEXT("付けた剣は持ち物から減る"), EvsInventory::GetCount(Inventory, TEXT("sword_a")), 0);
+	TestTrue(TEXT("別の剣に付け替えられる"), EvsEquipment::Equip(Member, Inventory, Items[1], Error));
+	TestEqual(TEXT("前の剣は持ち物へ戻る"), EvsInventory::GetCount(Inventory, TEXT("sword_a")), 1);
+	TestTrue(TEXT("防具を付けられる"), EvsEquipment::Equip(Member, Inventory, Items[2], Error));
+
+	const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
+	TestEqual(TEXT("攻撃の合計"), Bonus.Attack, 8.f);
+	TestEqual(TEXT("防御の合計"), Bonus.Defense, 2.f);
+	TestEqual(TEXT("最大体力の合計"), Bonus.MaxHp, 10.f);
+
+	TestTrue(TEXT("外せる"), EvsEquipment::Unequip(Member, Inventory, EEvsEquipSlot::Weapon));
+	TestTrue(TEXT("外した物は持ち物へ戻る"), EvsInventory::GetCount(Inventory, TEXT("sword_b")) == 1 && Member.Weapon.IsNone());
+	TestFalse(TEXT("空の欄は外せない"), EvsEquipment::Unequip(Member, Inventory, EEvsEquipSlot::Weapon));
+
+	const FEvsItemDef* Best = EvsEquipment::FindBest(Inventory, Items, EEvsEquipSlot::Weapon);
+	TestTrue(TEXT("持ち物のいちばん強い武器を選ぶ"), Best && Best->Id == FName(TEXT("sword_b")));
+	TestNull(TEXT("持っていない種類の欄では選ばない"), EvsEquipment::FindBest(Inventory, Items, EEvsEquipSlot::Accessory));
+
+	// 装備の分は、レベルの倍率を掛けた後に足す。
+	FEvsUnitTypeDef Type;
+	Type.MaxHp = 100.f;
+	Type.Attack = 10.f;
+	Type.Defense = 1.f;
+	FEvsEquipBonus Extra;
+	Extra.Attack = 5.f;
+	Extra.Defense = 2.f;
+	Extra.MaxHp = 20.f;
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(Type, 0, 3, INDEX_NONE, Extra);
+	TestTrue(TEXT("人物の能力に装備の分が足される"), FMath::IsNearlyEqual(Params.Attack, 10.f * EvsGrowth::StatScale(3) + 5.f)
+		&& FMath::IsNearlyEqual(Params.Defense, 3.f) && FMath::IsNearlyEqual(Params.MaxHp, 100.f * EvsGrowth::StatScale(3) + 20.f));
+	return true;
+}
+
+// 試験用のワールドで、仲間に装備を付けると、ワールドの人物の能力がすぐ変わる。保存と読み込みで装備が残る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipmentLoopTest, "Evs.Game.Loop.Equipment", EvsGameTestFlags)
+bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UGameInstance* GameInstance = World->GetGameInstance();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
+	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
+	UEvsSaveSubsystem* Save = GameInstance->GetSubsystem<UEvsSaveSubsystem>();
+	if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("人物のサブシステム"), Units))
+	{
+		// 主人公でない、最初の仲間。
+		const FEvsPartyMember* Companion = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& Member) { return !Member.Protagonist; });
+		if (TestNotNull(TEXT("仲間がいる"), Companion))
+		{
+			const int32 PersonId = Companion->PersonId;
+			const int32 UnitId = GameMode->FindCompanionUnitId(PersonId);
+			float MaxHpBefore = 0.f, AttackBefore = 0.f, DefenseBefore = 0.f;
+			if (TestTrue(TEXT("仲間がワールドにいる"), UnitId != 0 && Units->GetUnitCombatStats(UnitId, MaxHpBefore, AttackBefore, DefenseBefore)))
+			{
+				FString Message;
+				TestFalse(TEXT("持ち物に装備がなければ、付け替えない"), GameMode->EquipBest(PersonId, Message));
+				Inventory->AddItem(TEXT("old_sword"), 1);
+				TestTrue(FString::Printf(TEXT("剣を付けられる（%s）"), *Message), GameMode->EquipBest(PersonId, Message));
+				float MaxHp = 0.f, Attack = 0.f, Defense = 0.f;
+				Units->GetUnitCombatStats(UnitId, MaxHp, Attack, Defense);
+				TestTrue(FString::Printf(TEXT("ワールドの人物の攻撃が 5 増える（%.1f → %.1f）"), AttackBefore, Attack), FMath::IsNearlyEqual(Attack, AttackBefore + 5.f));
+				TestEqual(TEXT("剣は持ち物から減る"), Inventory->GetCount(TEXT("old_sword")), 0);
+
+				// 保存して、装備を外した状態にしてから読み込む。
+				const FString Slot = TEXT("test_equipment");
+				FString Error;
+				if (TestTrue(TEXT("保存できる"), Save->SaveToSlot(Slot, FVector::ZeroVector, Error)))
+				{
+					FEvsPartyRoster Changed = Party->GetRoster();
+					EvsParty::Find(Changed, PersonId)->Weapon = NAME_None;
+					Party->SetRoster(Changed);
+					FVector Location;
+					TestTrue(TEXT("読み込める"), Save->LoadFromSlot(Slot, Location, Error));
+					TestEqual(TEXT("読み込むと装備が戻る"), EvsParty::Find(Party->GetRoster(), PersonId)->Weapon, FName(TEXT("old_sword")));
+					IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
+				}
+			}
+		}
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 #endif

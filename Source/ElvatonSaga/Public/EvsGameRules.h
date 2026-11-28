@@ -63,10 +63,42 @@ namespace EvsSave
 	ELVATONSAGA_API bool FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutError);
 }
 
+// 装備（仕様書 10.08・10.09）。【暫定】形だけ：欄は3つ、効果は能力の足し算だけ。
+enum class EEvsEquipSlot : uint8
+{
+	Weapon,
+	Armor,
+	Accessory,
+	Count
+};
+
+struct FEvsEquipBonus
+{
+	float Attack = 0.f;
+	float Defense = 0.f;
+	float MaxHp = 0.f;
+};
+
+namespace EvsEquipment
+{
+	// 持ち物の種類から、付ける欄を決める。装備品でなければ false。
+	ELVATONSAGA_API bool SlotForKind(EEvsItemKind Kind, EEvsEquipSlot& OutSlot);
+	ELVATONSAGA_API FName GetEquipped(const FEvsPartyMember& Member, EEvsEquipSlot Slot);
+	ELVATONSAGA_API const TCHAR* SlotName(EEvsEquipSlot Slot);
+	// 持ち物から1つ取って付ける。付いていた物は持ち物へ戻す。付けられなければ何も変えずに理由を返す。
+	ELVATONSAGA_API bool Equip(FEvsPartyMember& Member, FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError);
+	// 外して持ち物へ戻す。何も付いていなければ false。
+	ELVATONSAGA_API bool Unequip(FEvsPartyMember& Member, FEvsInventoryState& Inventory, EEvsEquipSlot Slot);
+	// 付いている物の能力を足し合わせる。マスターデータにない物は数えない。
+	ELVATONSAGA_API FEvsEquipBonus Sum(const FEvsPartyMember& Member, const TArray<FEvsItemDef>& Items);
+	// 持ち物の中で、その欄に付けられる物のうち、能力の合計がいちばん大きい物（同じなら ID の小さい物）。無ければ null。
+	ELVATONSAGA_API const FEvsItemDef* FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot);
+}
+
 namespace EvsGameplay
 {
-	// 単位の種類とレベルから、人物を生成するときの指定を作る。
-	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex);
+	// 単位の種類とレベル（と装備）から、人物を生成するときの指定を作る。装備の分は、レベルの倍率を掛けた後に足す。
+	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus = FEvsEquipBonus());
 }
 
 // 画面の移り方（仕様書 14.01 題名画面・14.03 メニュー）。【暫定】形だけ：題名 → 遊ぶ → メニュー。

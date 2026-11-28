@@ -1,0 +1,78 @@
+#include "EvsWorldTimeSubsystem.h"
+#include "EvsGameSubsystems.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+
+namespace
+{
+	UEvsProgressSubsystem* GetProgress(const UWorld* World)
+	{
+		UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		return GameInstance ? GameInstance->GetSubsystem<UEvsProgressSubsystem>() : nullptr;
+	}
+}
+
+TStatId UEvsWorldTimeSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UEvsWorldTimeSubsystem, STATGROUP_Tickables);
+}
+
+void UEvsWorldTimeSubsystem::Tick(float DeltaTime)
+{
+	UEvsProgressSubsystem* Progress = GetProgress(GetWorld());
+	if (!Progress)
+	{
+		return;
+	}
+	EvsWorldTime::Advance(Progress->TimeOfDayHours, Progress->DayIndex, DeltaTime);
+	UpdateSun();
+}
+
+void UEvsWorldTimeSubsystem::SetSun(ADirectionalLight* InSun)
+{
+	Sun = InSun;
+	UpdateSun();
+}
+
+double UEvsWorldTimeSubsystem::GetHours() const
+{
+	const UEvsProgressSubsystem* Progress = GetProgress(GetWorld());
+	return Progress ? Progress->TimeOfDayHours : 0.0;
+}
+
+int32 UEvsWorldTimeSubsystem::GetDay() const
+{
+	const UEvsProgressSubsystem* Progress = GetProgress(GetWorld());
+	return Progress ? Progress->DayIndex : 0;
+}
+
+EEvsWeather UEvsWorldTimeSubsystem::GetWeather() const
+{
+	return EvsWorldTime::WeatherAt(WeatherSeed, GetDay(), GetHours());
+}
+
+void UEvsWorldTimeSubsystem::SetHours(double Hours)
+{
+	if (UEvsProgressSubsystem* Progress = GetProgress(GetWorld()))
+	{
+		Progress->TimeOfDayHours = FMath::Clamp(Hours, 0.0, 23.999);
+	}
+	UpdateSun();
+}
+
+double UEvsWorldTimeSubsystem::GetSunPitchDeg() const
+{
+	// 太陽が高いほど、光は下向き（ピッチは負）。夜は地平線の下から照らさないよう、少し上向きにする。
+	return -EvsWorldTime::SunElevationDeg(GetHours());
+}
+
+void UEvsWorldTimeSubsystem::UpdateSun()
+{
+	if (ADirectionalLight* Light = Sun.Get())
+	{
+		// 太陽は東（+Y）から昇り、西へ沈む。向きのヨーは時刻で回す。
+		const double Yaw = 90.0 + (GetHours() - 6.0) / 12.0 * 180.0;
+		Light->SetActorRotation(FRotator(GetSunPitchDeg(), Yaw, 0.0));
+	}
+}

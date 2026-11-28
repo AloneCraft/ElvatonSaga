@@ -27,6 +27,7 @@ private:
 	FText GetMenuTabsText() const;
 	FText GetMenuBodyText() const;
 	FText GetPartyText() const;
+	FText GetEquipmentText() const;
 	EVisibility GetTitleVisibility() const;
 	EVisibility GetMenuVisibility() const;
 	EVisibility GetPlayingHudVisibility() const;

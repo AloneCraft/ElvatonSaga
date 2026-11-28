@@ -286,6 +286,41 @@ bool UEvsUnitSubsystem::SetUnitHealth(int32 UnitId, float Hp)
 	return true;
 }
 
+bool UEvsUnitSubsystem::GetUnitCombatStats(int32 UnitId, float& OutMaxHp, float& OutAttack, float& OutDefense) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	const FEvsHealthFragment& Health = EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Record->Entity);
+	const FEvsCombatStatsFragment& CombatStats = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity);
+	OutMaxHp = Health.MaxHp;
+	OutAttack = CombatStats.Attack;
+	OutDefense = CombatStats.Defense;
+	return true;
+}
+
+bool UEvsUnitSubsystem::SetUnitCombatStats(int32 UnitId, float MaxHp, float Attack, float Defense)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity) || MaxHp <= 0.f)
+	{
+		return false;
+	}
+	FEvsHealthFragment& Health = EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Record->Entity);
+	FEvsCombatStatsFragment& CombatStats = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity);
+	const float Gain = FMath::Max(0.f, MaxHp - Health.MaxHp);
+	Health.MaxHp = MaxHp;
+	// 倒れている人（体力 0）は、装備を変えても起き上がらせない。
+	Health.Hp = Health.Hp > 0.f ? FMath::Clamp(Health.Hp + Gain, 0.f, MaxHp) : 0.f;
+	CombatStats.Attack = Attack;
+	CombatStats.Defense = Defense;
+	return true;
+}
+
 bool UEvsUnitSubsystem::GetUnitLocation(int32 UnitId, FVector& OutLocation) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
