@@ -140,6 +140,23 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱 %s の品物「%s」がありません"), *Chest.Id.ToString(), *Chest.Item.ToString()));
 		}
 	}
+	for (const FEvsServiceDef& Service : Scenario.Services)
+	{
+		for (const FName Item : Service.Items)
+		{
+			if (!ItemIds.Contains(Item))
+			{
+				OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 施設 %s の品物「%s」がありません"), *Service.Id.ToString(), *Item.ToString()));
+			}
+		}
+		for (const int32 PersonId : Service.People)
+		{
+			if (!People.ContainsByPredicate([PersonId](const FEvsPersonDef& Person) { return Person.PersonId == PersonId; }))
+			{
+				OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 施設 %s の人物 %d がいません"), *Service.Id.ToString(), PersonId));
+			}
+		}
+	}
 	return OutErrors.Num() == ErrorsBefore;
 }
 
@@ -240,6 +257,10 @@ void UEvsPartySubsystem::ResetToInitial()
 	{
 		for (const FEvsPersonDef& Person : Master->Get().People)
 		{
+			if (!Person.InitiallyJoined)
+			{
+				continue;	// 雇い場で雇うまでは仲間でない
+			}
 			FString Error;
 			if (!EvsParty::AddMember(Roster, Person, Error))
 			{

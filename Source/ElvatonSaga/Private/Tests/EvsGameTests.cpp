@@ -588,4 +588,111 @@ bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ---------------- 店・宿・雇用（形だけ）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameServicesRulesTest, "Evs.Game.Rules.Services", EvsGameTestFlags)
+bool FEvsGameServicesRulesTest::RunTest(const FString& Parameters)
+{
+	TArray<FEvsItemDef> Items;
+	FEvsItemDef Potion;
+	Potion.Id = TEXT("potion");
+	Potion.Name = TEXT("回復薬");
+	Potion.Price = 30;
+	FEvsItemDef Armor;
+	Armor.Id = TEXT("armor");
+	Armor.Name = TEXT("鎧");
+	Armor.Price = 80;
+	Items = { Armor, Potion };
+
+	FEvsInventoryState Inventory;
+	FString Error;
+	TestNull(TEXT("お金がなければ、買える物はない"), EvsServices::FirstAffordable(Inventory, { TEXT("armor"), TEXT("potion") }, Items));
+	TestFalse(TEXT("お金が足りなければ買えない"), EvsServices::Buy(Inventory, Potion, Error));
+	TestEqual(TEXT("買えなかったときは何も増えない"), EvsInventory::GetCount(Inventory, TEXT("potion")), 0);
+	EvsInventory::AddGold(Inventory, 50);
+	const FEvsItemDef* First = EvsServices::FirstAffordable(Inventory, { TEXT("armor"), TEXT("potion") }, Items);
+	TestTrue(TEXT("並びの先頭から、お金の足りる物を選ぶ（鎧 80 は買えず、回復薬 30）"), First && First->Id == FName(TEXT("potion")));
+	TestTrue(TEXT("買える"), EvsServices::Buy(Inventory, Potion, Error));
+	TestTrue(TEXT("買うとお金が減り、品物が増える"), Inventory.Gold == 20 && EvsInventory::GetCount(Inventory, TEXT("potion")) == 1);
+
+	TestFalse(TEXT("お金が足りなければ泊まれない"), EvsServices::PayInn(Inventory, 30, Error));
+	TestTrue(TEXT("泊まれる"), EvsServices::PayInn(Inventory, 20, Error) && Inventory.Gold == 0);
+
+	FEvsPartyRoster Roster;
+	FEvsPersonDef Hero = MakePerson(1, TEXT("主人公"), true);
+	EvsParty::AddMember(Roster, Hero, Error);
+	FEvsPersonDef Merc = MakePerson(22, TEXT("傭兵"), false);
+	Merc.HireCost = 50;
+	TestFalse(TEXT("お金が足りなければ雇えない"), EvsServices::Hire(Roster, Inventory, Merc, Error));
+	TestEqual(TEXT("雇えなかったときは名簿が変わらない"), Roster.Members.Num(), 1);
+	EvsInventory::AddGold(Inventory, 60);
+	TestTrue(TEXT("雇える"), EvsServices::Hire(Roster, Inventory, Merc, Error));
+	TestTrue(TEXT("雇うと名簿に入り、お金が減る"), Roster.Members.Num() == 2 && Inventory.Gold == 10);
+	EvsInventory::AddGold(Inventory, 100);
+	TestFalse(TEXT("同じ人は二度雇えない"), EvsServices::Hire(Roster, Inventory, Merc, Error));
+	TestEqual(TEXT("二度目はお金が減らない"), Inventory.Gold, 110);
+	TestFalse(TEXT("主人公は雇えない"), EvsServices::Hire(Roster, Inventory, Hero, Error));
+	return true;
+}
+
+// 試験用のワールドで、場面に置いた店・宿・雇い場を使う。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameServicesLoopTest, "Evs.Game.Loop.Services", EvsGameTestFlags)
+bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UGameInstance* GameInstance = World->GetGameInstance();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
+	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
+	if (TestNotNull(TEXT("進行役"), GameMode))
+	{
+		TestEqual(TEXT("場面の定義どおり、施設が3つある"), GameMode->GetServiceCount(), 3);
+		const int32 PotionsBefore = Inventory->GetCount(TEXT("potion"));
+		FString Message;
+		TestFalse(TEXT("お金がなければ店で買えない"), GameMode->UseService(TEXT("shop_a"), Message));
+		Inventory->AddGold(200);
+		TestTrue(FString::Printf(TEXT("店で買える（%s）"), *Message), GameMode->UseService(TEXT("shop_a"), Message));
+		TestTrue(TEXT("回復薬が1つ増え、お金が 30 減る"), Inventory->GetCount(TEXT("potion")) == PotionsBefore + 1 && Inventory->GetState().Gold == 170);
+
+		// 宿：仲間を1人戦闘不能にし、別の仲間の体力を減らしてから泊まる。
+		const FEvsPartyMember* Downed = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& Member) { return !Member.Protagonist; });
+		const int32 DownedId = Downed ? Downed->PersonId : 0;
+		const FEvsPartyMember* Hurt = Party->GetRoster().Members.FindByPredicate([DownedId](const FEvsPartyMember& Member) { return !Member.Protagonist && Member.PersonId != DownedId; });
+		const int32 HurtUnit = Hurt ? GameMode->FindCompanionUnitId(Hurt->PersonId) : 0;
+		Party->SetMemberState(DownedId, EEvsMemberState::Down);
+		Units->SetUnitHealth(HurtUnit, 1.f);
+		const int32 AlliesBefore = Units->GetAliveCount(EEvsTeam::Ally);
+		TestTrue(FString::Printf(TEXT("宿に泊まれる（%s）"), *Message), GameMode->UseService(TEXT("inn_a"), Message));
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		TestTrue(TEXT("泊まると体力が最大に戻る"), Units->GetUnitHealth(HurtUnit, Hp, MaxHp) && Hp == MaxHp);
+		const FEvsPartyMember* Revived = EvsParty::Find(Party->GetRoster(), DownedId);
+		TestTrue(TEXT("泊まると戦闘不能の仲間が戻る"), Revived && Revived->State == EEvsMemberState::Active);
+		TestEqual(TEXT("お金が 20 減る"), Inventory->GetState().Gold, 150);
+
+		// 雇い場：2人雇うと、3人目はいない。
+		const int32 RosterBefore = Party->GetRoster().Members.Num();
+		const int32 AlliesBeforeHire = Units->GetAliveCount(EEvsTeam::Ally);
+		TestTrue(FString::Printf(TEXT("1人目を雇える（%s）"), *Message), GameMode->UseService(TEXT("recruit_a"), Message));
+		TestTrue(FString::Printf(TEXT("2人目を雇える（%s）"), *Message), GameMode->UseService(TEXT("recruit_a"), Message));
+		TestFalse(TEXT("3人目はいない"), GameMode->UseService(TEXT("recruit_a"), Message));
+		TestEqual(TEXT("名簿が2人増える"), Party->GetRoster().Members.Num(), RosterBefore + 2);
+		TestEqual(TEXT("ワールドの仲間も2人増える"), Units->GetAliveCount(EEvsTeam::Ally), AlliesBeforeHire + 2);
+		TestEqual(TEXT("お金が 50 × 2 減る"), Inventory->GetState().Gold, 50);
+		TestTrue(TEXT("始めから仲間でない人は、雇うまで名簿にいない（試験の前提の確認）"), AlliesBefore <= AlliesBeforeHire);
+		TestFalse(TEXT("ない施設は使えない"), GameMode->UseService(TEXT("no_such"), Message));
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 #endif

@@ -82,5 +82,49 @@
       "item": "rough_armor",
       "count": 1
     }
+  ],
+  "services": [
+    {
+      "id": "shop_a",
+      "name": "仮の店",
+      "kind": "Shop",
+      "location": {
+        "x": -15,
+        "y": 10
+      },
+      "items": [
+        "potion",
+        "rough_armor"
+      ],
+      "price": 0,
+      "people": []
+    },
+    {
+      "id": "inn_a",
+      "name": "仮の宿",
+      "kind": "Inn",
+      "location": {
+        "x": -15,
+        "y": 0
+      },
+      "items": [],
+      "price": 20,
+      "people": []
+    },
+    {
+      "id": "recruit_a",
+      "name": "仮の雇い場",
+      "kind": "Recruiter",
+      "location": {
+        "x": -15,
+        "y": -10
+      },
+      "items": [],
+      "price": 0,
+      "people": [
+        22,
+        23
+      ]
+    }
   ]
 }

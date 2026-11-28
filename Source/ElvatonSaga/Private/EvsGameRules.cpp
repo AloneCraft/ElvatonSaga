@@ -406,6 +406,72 @@ const FEvsItemDef* EvsEquipment::FindBest(const FEvsInventoryState& Inventory, c
 	return Best;
 }
 
+// ---------------- EvsServices ----------------
+
+bool EvsServices::Buy(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError)
+{
+	if (Item.Price < 0)
+	{
+		OutError = FString::Printf(TEXT("%s の値段が正しくありません"), *Item.Name);
+		return false;
+	}
+	if (Inventory.Gold < Item.Price)
+	{
+		OutError = FString::Printf(TEXT("お金が足りません（%s は %d）"), *Item.Name, Item.Price);
+		return false;
+	}
+	EvsInventory::SpendGold(Inventory, Item.Price);
+	EvsInventory::Add(Inventory, Item.Id, 1);
+	return true;
+}
+
+const FEvsItemDef* EvsServices::FirstAffordable(const FEvsInventoryState& Inventory, const TArray<FName>& ItemIds, const TArray<FEvsItemDef>& Items)
+{
+	for (const FName Id : ItemIds)
+	{
+		const FEvsItemDef* Item = Items.FindByPredicate([Id](const FEvsItemDef& Def) { return Def.Id == Id; });
+		if (Item && Item->Price >= 0 && Inventory.Gold >= Item->Price)
+		{
+			return Item;
+		}
+	}
+	return nullptr;
+}
+
+bool EvsServices::PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError)
+{
+	if (Price < 0 || Inventory.Gold < Price)
+	{
+		OutError = FString::Printf(TEXT("お金が足りません（宿は %d）"), Price);
+		return false;
+	}
+	EvsInventory::SpendGold(Inventory, Price);
+	return true;
+}
+
+bool EvsServices::Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, FString& OutError)
+{
+	if (Person.Protagonist || EvsParty::Find(Roster, Person.PersonId))
+	{
+		OutError = FString::Printf(TEXT("%s はもう仲間です"), *Person.Name);
+		return false;
+	}
+	if (Person.HireCost < 0 || Inventory.Gold < Person.HireCost)
+	{
+		OutError = FString::Printf(TEXT("お金が足りません（%s を雇うには %d）"), *Person.Name, Person.HireCost);
+		return false;
+	}
+	// 名簿へ加えられることを先に確かめてから、お金を払う。
+	FEvsPartyRoster Next = Roster;
+	if (!EvsParty::AddMember(Next, Person, OutError))
+	{
+		return false;
+	}
+	EvsInventory::SpendGold(Inventory, Person.HireCost);
+	Roster = MoveTemp(Next);
+	return true;
+}
+
 // ---------------- EvsScreenFlow ----------------
 
 bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)

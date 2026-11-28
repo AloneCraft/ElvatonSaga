@@ -69,6 +69,55 @@ namespace
 	}
 }
 
+// ================= AEvsServicePoint =================
+
+AEvsServicePoint::AEvsServicePoint()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(Mesh);
+	Mesh->SetMobility(EComponentMobility::Movable);
+}
+
+void AEvsServicePoint::Setup(const FEvsServiceDef& InDef)
+{
+	Def = InDef;
+}
+
+void AEvsServicePoint::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		Mesh->SetStaticMesh(Cube);
+		Mesh->SetWorldScale3D(FVector(1.6, 1.6, 2.2));
+	}
+	FLinearColor Color(0.85f, 0.75f, 0.15f);
+	if (Def.Kind == EEvsServiceKind::Inn)
+	{
+		Color = FLinearColor(0.90f, 0.45f, 0.10f);
+	}
+	else if (Def.Kind == EEvsServiceKind::Recruiter)
+	{
+		Color = FLinearColor(0.50f, 0.25f, 0.70f);
+	}
+	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
+	{
+		Mesh->SetMaterial(0, Material);
+	}
+}
+
+bool AEvsServicePoint::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
+{
+	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	if (!GameMode)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	return GameMode->UseService(Def.Id, OutMessage);
+}
+
 // ================= AEvsChest =================
 
 AEvsChest::AEvsChest()
@@ -830,6 +879,137 @@ int32 AEvsGameMode::FindBehaviorIndex(const FString& Name) const
 	return Units ? Units->FindBehaviorProgram(Name) : INDEX_NONE;
 }
 
+void AEvsGameMode::SpawnServices()
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	for (AEvsServicePoint* Old : Services)
+	{
+		if (Old)
+		{
+			Old->Destroy();
+		}
+	}
+	Services.Reset();
+	for (const FEvsServiceDef& Def : Master->Get().Scenario.Services)
+	{
+		FVector Location(Def.Location.X * 100.0, Def.Location.Y * 100.0, 0.0);
+		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 110.0;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AEvsServicePoint* Point = GetWorld()->SpawnActor<AEvsServicePoint>(Location, FRotator::ZeroRotator, Params))
+		{
+			Point->Setup(Def);
+			Services.Add(Point);
+		}
+	}
+}
+
+void AEvsGameMode::HealAllAllies()
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Units)
+	{
+		return;
+	}
+	TArray<int32> UnitIds;
+	CompanionUnitByPerson.GenerateValueArray(UnitIds);
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		UnitIds.Add(It->GetUnitId());
+	}
+	for (const int32 UnitId : UnitIds)
+	{
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		if (UnitId != 0 && Units->GetUnitHealth(UnitId, Hp, MaxHp))
+		{
+			Units->SetUnitHealth(UnitId, MaxHp);
+		}
+	}
+}
+
+bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	if (!Def || !Inventory || !Party)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	// 写しの上で決まりを通し、成り立ったときだけ書き戻す。
+	FEvsInventoryState Items = Inventory->GetState();
+	FString Error;
+	switch (Def->Kind)
+	{
+	case EEvsServiceKind::Shop:
+	{
+		const FEvsItemDef* Item = EvsServices::FirstAffordable(Items, Def->Items, Master->Get().Items);
+		if (!Item)
+		{
+			OutMessage = FString::Printf(TEXT("%s：お金が足りません（所持金 %d）"), *Def->Name, Items.Gold);
+			return false;
+		}
+		if (!EvsServices::Buy(Items, *Item, Error))
+		{
+			OutMessage = Def->Name + TEXT("：") + Error;
+			return false;
+		}
+		Inventory->SetState(Items);
+		OutMessage = FString::Printf(TEXT("%s：%s を %d で買った（残り %d）"), *Def->Name, *Item->Name, Item->Price, Items.Gold);
+		return true;
+	}
+	case EEvsServiceKind::Inn:
+	{
+		if (!EvsServices::PayInn(Items, Def->Price, Error))
+		{
+			OutMessage = Def->Name + TEXT("：") + Error;
+			return false;
+		}
+		Inventory->SetState(Items);
+		const int32 Revived = Party->ReviveAll();
+		SpawnMissingCompanions();
+		HealAllAllies();
+		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。全員が回復した（戦闘不能から戻った仲間 %d 人）"), *Def->Name, Def->Price, Revived);
+		return true;
+	}
+	case EEvsServiceKind::Recruiter:
+	{
+		FEvsPartyRoster Roster = Party->GetRoster();
+		for (const int32 PersonId : Def->People)
+		{
+			const FEvsPersonDef* Person = Master->Get().People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+			if (!Person || EvsParty::Find(Roster, PersonId))
+			{
+				continue;
+			}
+			if (!EvsServices::Hire(Roster, Items, *Person, Error))
+			{
+				OutMessage = Def->Name + TEXT("：") + Error;
+				return false;
+			}
+			Party->SetRoster(Roster);
+			Inventory->SetState(Items);
+			SpawnMissingCompanions();
+			OutMessage = FString::Printf(TEXT("%s：%s を %d で雇った"), *Def->Name, *Person->Name, Person->HireCost);
+			return true;
+		}
+		OutMessage = FString::Printf(TEXT("%s：いま雇える人はいません"), *Def->Name);
+		return false;
+	}
+	default:
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+}
+
 int32 AEvsGameMode::GetProtagonistPersonId() const
 {
 	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
@@ -1064,6 +1244,7 @@ void AEvsGameMode::StartPlay()
 	SpawnMissingCompanions();
 	SpawnEnemies();
 	SpawnChests();
+	SpawnServices();
 	SetupTitleScreen();
 	SetupAutoShot();
 }

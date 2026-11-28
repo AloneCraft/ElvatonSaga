@@ -56,6 +56,26 @@ private:
 	FEvsChestDef Def;
 };
 
+// 町の施設（仕様書 12.02・12.04・12.05）。近づいて調べると、進行役の UseService を呼ぶ。
+// 【暫定】見た目は種類ごとの色の箱（店＝黄、宿＝橙、雇い場＝紫）。
+UCLASS()
+class ELVATONSAGA_API AEvsServicePoint : public AActor, public IEvsInteractable
+{
+	GENERATED_BODY()
+public:
+	AEvsServicePoint();
+	void Setup(const FEvsServiceDef& InDef);
+	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+	FName GetServiceId() const { return Def.Id; }
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	FEvsServiceDef Def;
+};
+
 // ---------------- 主人公（仕様書 05.01・15.04・15.05）----------------
 
 UCLASS()
@@ -198,6 +218,10 @@ public:
 	// 持ち物の中から、その人の欄ごとにいちばん強い装備を付け、能力をすぐ反映する（仕様書 10.08）。
 	// 【暫定】形だけの操作：付ける物を選ぶ画面はない。付け替えた物があれば true。
 	bool EquipBest(int32 PersonId, FString& OutMessage);
+	// 町の施設を使う（店で買う・宿に泊まる・雇う）。使えたら true。結果の文を OutMessage へ入れる。
+	bool UseService(FName ServiceId, FString& OutMessage);
+	int32 GetServiceCount() const { return Services.Num(); }
+
 	// 名簿と装備から能力を計算し直し、ワールドの人物へ反映する。人物がいなければ false。
 	bool RefreshMemberStats(int32 PersonId);
 	int32 GetProtagonistPersonId() const;
@@ -217,6 +241,9 @@ private:
 	int32 FindBehaviorIndex(const FString& Name) const;
 	void SpawnEnemies();
 	void SpawnChests();
+	void SpawnServices();
+	// 主人公と、ワールドにいる仲間全員の体力を最大にする。
+	void HealAllAllies();
 	void HandleBattleStateChanged(bool bInBattle);
 	void SetupAutoShot();
 	// 窓のある実行なら題名画面を出す（自動試験・検証用の起動では出さない）。
@@ -226,6 +253,7 @@ private:
 
 	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
 	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;
+	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
 	bool bSceneBuilt = false;

@@ -84,6 +84,10 @@ struct ELVATONSAGA_API FEvsPersonDef
 	UPROPERTY() FName UnitType;
 	UPROPERTY() FString Role;
 	UPROPERTY() bool Protagonist = false;
+	// 始めから仲間か。false の人は、雇い場で雇うと仲間になる（仕様書 12.05）。
+	UPROPERTY() bool InitiallyJoined = true;
+	// 雇うときの値段。【暫定】仮の値。
+	UPROPERTY() int32 HireCost = 0;
 };
 
 USTRUCT()
@@ -146,6 +150,29 @@ struct ELVATONSAGA_API FEvsChestDef
 	UPROPERTY() int32 Count = 1;
 };
 
+// 町の施設（仕様書 12.02 店・12.04 宿・12.05 雇用）。【暫定】形だけ：近づいて調べると、決まった1つの操作をする。
+UENUM()
+enum class EEvsServiceKind : uint8
+{
+	Shop,		// 店：並びの先頭から、お金の足りる物を1つ買う
+	Inn,		// 宿：お金を払うと、全員が全回復し、戦闘不能の仲間も戻る
+	Recruiter,	// 雇い場：まだ仲間でない人を1人雇う
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsServiceDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() EEvsServiceKind Kind = EEvsServiceKind::Shop;
+	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
+	UPROPERTY() TArray<FName> Items;	// 店：売る物の並び
+	UPROPERTY() int32 Price = 0;		// 宿：泊まる値段
+	UPROPERTY() TArray<int32> People;	// 雇い場：雇える人の並び（人物ID）
+};
+
 // 最小のゲームの場面（GameData/scenario_minimal.json）。
 USTRUCT()
 struct ELVATONSAGA_API FEvsScenarioDef
@@ -159,6 +186,7 @@ struct ELVATONSAGA_API FEvsScenarioDef
 	UPROPERTY() FVector2D PlayerStart = FVector2D::ZeroVector;	// m
 	UPROPERTY() TArray<FEvsEnemyGroupDef> EnemyGroups;
 	UPROPERTY() TArray<FEvsChestDef> Chests;
+	UPROPERTY() TArray<FEvsServiceDef> Services;
 };
 
 // ---------------- 進行中の状態（保存の対象）----------------

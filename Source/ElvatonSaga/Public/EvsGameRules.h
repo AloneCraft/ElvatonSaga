@@ -95,6 +95,19 @@ namespace EvsEquipment
 	ELVATONSAGA_API const FEvsItemDef* FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot);
 }
 
+// 町の施設の決まり（仕様書 12.02・12.04・12.05）。【暫定】値段は仮の値。成り立たなければ何も変えずに理由を返す。
+namespace EvsServices
+{
+	// 1つ買う。お金が足りなければ false。
+	ELVATONSAGA_API bool Buy(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError);
+	// 並びの先頭から、お金の足りる最初の物。無ければ null。
+	ELVATONSAGA_API const FEvsItemDef* FirstAffordable(const FEvsInventoryState& Inventory, const TArray<FName>& ItemIds, const TArray<FEvsItemDef>& Items);
+	// 宿に泊まる（お金を払う）。回復そのものは呼び出し側が行う。
+	ELVATONSAGA_API bool PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError);
+	// 雇う。名簿にいる人・主人公は雇えない。お金が足りなければ false。
+	ELVATONSAGA_API bool Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, FString& OutError);
+}
+
 namespace EvsGameplay
 {
 	// 単位の種類とレベル（と装備）から、人物を生成するときの指定を作る。装備の分は、レベルの倍率を掛けた後に足す。
