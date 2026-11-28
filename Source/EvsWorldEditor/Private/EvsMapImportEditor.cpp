@@ -133,6 +133,10 @@ FString FEvsMapImportResult::MakeSummary() const
 		return Text;
 	}
 	Text += FString::Printf(TEXT("画像 %d x %d。分類ごとの画素の数:\n"), ImageWidth, ImageHeight);
+	if (ArrangeStrength > 0.0)
+	{
+		Text += FString::Printf(TEXT("アレンジ：混ぜ具合 %.2f、種 %lld。元の陸との重なり %.2f、大まかな並びの似かた %.2f\n"), ArrangeStrength, ArrangeSeed, LandOverlap, CoarseCorrelation);
+	}
 	for (int32 Index = 0; Index < ClassCounts.Num(); ++Index)
 	{
 		Text += FString::Printf(TEXT("  %s: %d\n"), MieClassName(Index), ClassCounts[Index]);
@@ -190,8 +194,34 @@ FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportReques
 	// 2. 分類 → 多数決 → 札の検出 → 札の穴埋め。
 	FEvsTerrainMask Mask = EvsMapImport::Classify(Pixels, Result.ImageWidth, Result.ImageHeight, EvsMapImport::DefaultPalette());
 	EvsMapImport::MajorityFilter(Mask, 2);
-	const TArray<FEvsMapLabel> Labels = EvsMapImport::FindLabels(Mask);
+	TArray<FEvsMapLabel> Labels = EvsMapImport::FindLabels(Mask);
 	EvsMapImport::FillLabels(Mask);
+
+	// 2b. アレンジ（DEC-124）：陸と島の並びと札の位置関係だけを残し、海岸・山・湖・砂地・森を作り直す。
+	if (Request.ArrangeStrength > 0.0)
+	{
+		TArray<FIntPoint> Centers;
+		for (const FEvsMapLabel& Label : Labels)
+		{
+			Centers.Add(Label.Center);
+		}
+		FEvsArrangeSettings Arrange;
+		Arrange.Strength = FMath::Clamp(Request.ArrangeStrength, 0.0, 1.0);
+		Arrange.Seed = Request.ArrangeSeed;
+		FEvsArrangeResult Arranged = EvsMapImport::Arrange(Mask, Request.SizeM, Centers, Arrange);
+		for (int32 Index = 0; Index < Labels.Num(); ++Index)
+		{
+			const FIntPoint Shift = Arranged.LabelCenters[Index] - Labels[Index].Center;
+			Labels[Index].Center += Shift;
+			Labels[Index].Rect.Min += Shift;
+			Labels[Index].Rect.Max += Shift;
+		}
+		Result.ArrangeStrength = Arrange.Strength;
+		Result.ArrangeSeed = Arrange.Seed;
+		Result.LandOverlap = Arranged.LandOverlap;
+		Result.CoarseCorrelation = EvsMapImport::CoarseLandCorrelation(Mask, Arranged.Mask);
+		Mask = MoveTemp(Arranged.Mask);
+	}
 	Result.ClassCounts = EvsMapImport::CountClasses(Mask);
 	Result.LabelsFound = Labels.Num();
 
@@ -352,11 +382,11 @@ FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportReques
 	return Result;
 }
 
-// 使い方：Evs.ImportMapImage <画像> <出力フォルダー> <worldId>
+// 使い方：Evs.ImportMapImage <画像> <出力フォルダー> <worldId> [混ぜ具合 0〜1] [種]
 // 画像と出力フォルダーは、相対ならプロジェクトのフォルダーからの相対。名前は worldId と同じにする。
 static FAutoConsoleCommand GEvsImportMapImageCommand(
 	TEXT("Evs.ImportMapImage"),
-	TEXT("地図画像から世界の意味データを作る。使い方: Evs.ImportMapImage <画像> <出力フォルダー> <worldId>。WorldData/T1 へは書かない"),
+	TEXT("地図画像から世界の意味データを作る。使い方: Evs.ImportMapImage <画像> <出力フォルダー> <worldId> [アレンジの混ぜ具合 0〜1] [種]。WorldData/T1 へは書かない"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		if (Args.Num() < 3)
@@ -369,6 +399,14 @@ static FAutoConsoleCommand GEvsImportMapImageCommand(
 		Request.OutputDir = Args[1];
 		Request.WorldId = Args[2];
 		Request.Name = Args[2];
+		if (Args.Num() >= 4)
+		{
+			Request.ArrangeStrength = FCString::Atod(*Args[3]);
+		}
+		if (Args.Num() >= 5)
+		{
+			Request.ArrangeSeed = FCString::Atoi64(*Args[4]);
+		}
 		const FEvsMapImportResult Result = EvsMapImportEditor::ImportMapImage(Request);
 		const FString Summary = Result.MakeSummary();
 		if (Result.bOk)
@@ -379,4 +417,95 @@ static FAutoConsoleCommand GEvsImportMapImageCommand(
 		{
 			UE_LOG(LogEvsCore, Error, TEXT("%s"), *Summary);
 		}
+	}));
+
+// アレンジの下見（DEC-124）：取り込まずに、アレンジした分類を平らな画像（PNG）に書き、元との重なりを記録に出す。
+// 使い方：Evs.ArrangePreview <画像> <出力 PNG> <混ぜ具合> <種> [曲げる量 m] [海岸のノイズ] [ぼかす幅 m] [海岸の波長 m]
+// 札の位置は白い四角で描く。値の調整と、種どうしの見比べに使う。
+namespace
+{
+	FColor MiePreviewColor(EEvsTerrainClass K)
+	{
+		switch (K)
+		{
+		case EEvsTerrainClass::Sea: return FColor(60, 110, 200);
+		case EEvsTerrainClass::Lake: return FColor(40, 60, 150);
+		case EEvsTerrainClass::Plain: return FColor(130, 190, 90);
+		case EEvsTerrainClass::Forest: return FColor(50, 120, 50);
+		case EEvsTerrainClass::Mountain: return FColor(150, 140, 130);
+		case EEvsTerrainClass::HighMountain: return FColor(90, 70, 50);
+		case EEvsTerrainClass::Sand: return FColor(220, 200, 120);
+		case EEvsTerrainClass::Road: return FColor(140, 120, 60);
+		default: return FColor(0, 0, 0);
+		}
+	}
+}
+
+static FAutoConsoleCommand GEvsArrangePreviewCommand(
+	TEXT("Evs.ArrangePreview"),
+	TEXT("アレンジの下見の画像を書く。使い方: Evs.ArrangePreview <画像> <出力 PNG> <混ぜ具合> <種> [曲げる量 m] [海岸のノイズ] [ぼかす幅 m] [海岸の波長 m]"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.Num() < 4)
+		{
+			UE_LOG(LogEvsCore, Error, TEXT("使い方: Evs.ArrangePreview <画像> <出力 PNG> <混ぜ具合> <種> [曲げる量 m] [海岸のノイズ] [ぼかす幅 m] [海岸の波長 m]"));
+			return;
+		}
+		TArray<FColor> Pixels;
+		int32 W = 0, H = 0;
+		FString Error;
+		if (!MieLoadPng(MieFullPath(Args[0]), Pixels, W, H, Error))
+		{
+			UE_LOG(LogEvsCore, Error, TEXT("%s"), *Error);
+			return;
+		}
+		FEvsTerrainMask Mask = EvsMapImport::Classify(Pixels, W, H, EvsMapImport::DefaultPalette());
+		EvsMapImport::MajorityFilter(Mask, 2);
+		const TArray<FEvsMapLabel> Labels = EvsMapImport::FindLabels(Mask);
+		EvsMapImport::FillLabels(Mask);
+		TArray<FIntPoint> Centers;
+		for (const FEvsMapLabel& Label : Labels)
+		{
+			Centers.Add(Label.Center);
+		}
+		FEvsArrangeSettings Settings;
+		Settings.Strength = FCString::Atod(*Args[2]);
+		Settings.Seed = FCString::Atoi64(*Args[3]);
+		if (Args.Num() >= 5) { Settings.WarpAmplitudeM = FCString::Atod(*Args[4]); }
+		if (Args.Num() >= 6) { Settings.CoastNoise = FCString::Atod(*Args[5]); }
+		if (Args.Num() >= 7) { Settings.BlurM = FCString::Atod(*Args[6]); }
+		if (Args.Num() >= 8) { Settings.CoastWavelengthM = FCString::Atod(*Args[7]); }
+		const FEvsArrangeResult Arranged = EvsMapImport::Arrange(Mask, 8064.0, Centers, Settings);
+
+		TArray<FColor> Out;
+		Out.SetNumUninitialized(W * H);
+		for (int32 I = 0; I < W * H; ++I)
+		{
+			Out[I] = MiePreviewColor(static_cast<EEvsTerrainClass>(Arranged.Mask.Classes[I]));
+		}
+		for (const FIntPoint& C : Arranged.LabelCenters)
+		{
+			for (int32 Y = C.Y - 4; Y <= C.Y + 4; ++Y)
+			{
+				for (int32 X = C.X - 4; X <= C.X + 4; ++X)
+				{
+					if (X >= 0 && Y >= 0 && X < W && Y < H)
+					{
+						Out[Y * W + X] = FColor::White;
+					}
+				}
+			}
+		}
+		IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		const TSharedPtr<IImageWrapper> Wrapper = Module.CreateImageWrapper(EImageFormat::PNG);
+		const FString OutPath = MieFullPath(Args[1]);
+		if (!Wrapper.IsValid() || !Wrapper->SetRaw(Out.GetData(), Out.Num() * sizeof(FColor), W, H, ERGBFormat::BGRA, 8)
+			|| !FFileHelper::SaveArrayToFile(Wrapper->GetCompressed(), *OutPath))
+		{
+			UE_LOG(LogEvsCore, Error, TEXT("下見の画像を書けません: %s"), *OutPath);
+			return;
+		}
+		UE_LOG(LogEvsCore, Log, TEXT("アレンジの下見を書きました: %s（混ぜ具合 %.2f、種 %lld、曲げる量 %.0fm、海岸のノイズ %.2f、ぼかす幅 %.0fm、海岸の波長 %.0fm）。元の陸との重なり %.3f、大まかな並びの似かた %.3f"),
+			*OutPath, Settings.Strength, Settings.Seed, Settings.WarpAmplitudeM, Settings.CoastNoise, Settings.BlurM, Settings.CoastWavelengthM,
+			Arranged.LandOverlap, EvsMapImport::CoarseLandCorrelation(Mask, Arranged.Mask));
 	}));

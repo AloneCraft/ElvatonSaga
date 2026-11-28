@@ -74,7 +74,7 @@ bool UEvsWorldEditorSubsystem::IsValidNewWorldId(const FString& WorldId, FString
 	return true;
 }
 
-bool UEvsWorldEditorSubsystem::ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors)
+bool UEvsWorldEditorSubsystem::ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors, double ArrangeStrength, int64 ArrangeSeed)
 {
 	FString IdError;
 	if (!IsValidNewWorldId(WorldId, IdError))
@@ -87,6 +87,8 @@ bool UEvsWorldEditorSubsystem::ImportMapImageAsNewWorld(const FString& ImagePath
 	Request.OutputDir = GetWorldDirectory(WorldId);
 	Request.WorldId = WorldId;
 	Request.Name = WorldId;
+	Request.ArrangeStrength = ArrangeStrength;
+	Request.ArrangeSeed = ArrangeSeed;
 	const FEvsMapImportResult Result = EvsMapImportEditor::ImportMapImage(Request);
 	OutSummary = Result.MakeSummary();
 	if (!Result.bOk)

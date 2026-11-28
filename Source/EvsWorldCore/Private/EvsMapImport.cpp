@@ -68,6 +68,340 @@ namespace
 	}
 }
 
+namespace EvsArrangeImpl
+{
+	// 画素の値の表を、半径 R の箱で 1 回ならす（縦と横に分けて行う。端は端の値を伸ばす）。
+	void BoxBlur(TArray<float>& F, int32 W, int32 H, int32 R)
+	{
+		if (R <= 0)
+		{
+			return;
+		}
+		TArray<float> Tmp;
+		Tmp.SetNumUninitialized(W * H);
+		TArray<double> Prefix;
+		const float Inv = 1.0f / static_cast<float>(2 * R + 1);
+		Prefix.SetNumUninitialized(FMath::Max(W, H) + 1);
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			Prefix[0] = 0.0;
+			for (int32 X = 0; X < W; ++X)
+			{
+				Prefix[X + 1] = Prefix[X] + F[Y * W + X];
+			}
+			for (int32 X = 0; X < W; ++X)
+			{
+				const int32 A = X - R;
+				const int32 B = X + R;
+				double Sum = Prefix[FMath::Min(B, W - 1) + 1] - Prefix[FMath::Max(A, 0)];
+				if (A < 0) { Sum += static_cast<double>(-A) * F[Y * W]; }
+				if (B > W - 1) { Sum += static_cast<double>(B - (W - 1)) * F[Y * W + W - 1]; }
+				Tmp[Y * W + X] = static_cast<float>(Sum) * Inv;
+			}
+		}
+		for (int32 X = 0; X < W; ++X)
+		{
+			Prefix[0] = 0.0;
+			for (int32 Y = 0; Y < H; ++Y)
+			{
+				Prefix[Y + 1] = Prefix[Y] + Tmp[Y * W + X];
+			}
+			for (int32 Y = 0; Y < H; ++Y)
+			{
+				const int32 A = Y - R;
+				const int32 B = Y + R;
+				double Sum = Prefix[FMath::Min(B, H - 1) + 1] - Prefix[FMath::Max(A, 0)];
+				if (A < 0) { Sum += static_cast<double>(-A) * Tmp[X]; }
+				if (B > H - 1) { Sum += static_cast<double>(B - (H - 1)) * Tmp[(H - 1) * W + X]; }
+				F[Y * W + X] = static_cast<float>(Sum) * Inv;
+			}
+		}
+	}
+
+	// 画素の座標（画素 i の中心が i）で双線形に読む。外は端の値。
+	float Sample(const TArray<float>& F, int32 W, int32 H, double X, double Y)
+	{
+		X = FMath::Clamp(X, 0.0, static_cast<double>(W - 1));
+		Y = FMath::Clamp(Y, 0.0, static_cast<double>(H - 1));
+		const int32 X0 = FMath::Min(static_cast<int32>(X), W - 1);
+		const int32 Y0 = FMath::Min(static_cast<int32>(Y), H - 1);
+		const int32 X1 = FMath::Min(X0 + 1, W - 1);
+		const int32 Y1 = FMath::Min(Y0 + 1, H - 1);
+		const float TX = static_cast<float>(X - X0);
+		const float TY = static_cast<float>(Y - Y0);
+		const float A = FMath::Lerp(F[Y0 * W + X0], F[Y0 * W + X1], TX);
+		const float B = FMath::Lerp(F[Y1 * W + X0], F[Y1 * W + X1], TX);
+		return FMath::Lerp(A, B, TY);
+	}
+
+	// Candidates のうち Value の大きい順に K 個へ Class を付ける（同じ値なら番号の小さい方。結果を一意にする）。
+	// 選んだ画素は Candidates から外す（残りは番号の順に並べ直す）。
+	void TakeTop(const TArray<float>& Value, TArray<int32>& Candidates, int32 K, TArray<uint8>& Out, EEvsTerrainClass Class)
+	{
+		K = FMath::Clamp(K, 0, Candidates.Num());
+		if (K == 0)
+		{
+			return;
+		}
+		Candidates.Sort([&Value](int32 A, int32 B) { return Value[A] != Value[B] ? Value[A] > Value[B] : A < B; });
+		for (int32 I = 0; I < K; ++I)
+		{
+			Out[Candidates[I]] = static_cast<uint8>(Class);
+		}
+		Candidates.RemoveAt(0, K, EAllowShrinking::No);
+		Candidates.Sort();
+	}
+}
+
+FEvsArrangeResult EvsMapImport::Arrange(const FEvsTerrainMask& Source, double WorldSizeM, const TArray<FIntPoint>& LabelCenters, const FEvsArrangeSettings& Settings)
+{
+	using namespace EvsArrangeImpl;
+	using C = EEvsTerrainClass;
+	FEvsArrangeResult Result;
+	Result.Mask = Source;
+	Result.LabelCenters = LabelCenters;
+	const int32 W = Source.Width;
+	const int32 H = Source.Height;
+	const double S = FMath::Clamp(Settings.Strength, 0.0, 1.0);
+	if (S <= 0.0 || W <= 1 || H <= 1 || Source.Classes.Num() != W * H || WorldSizeM <= 0.0)
+	{
+		return Result;
+	}
+	const int32 N = W * H;
+	const double CellM = WorldSizeM / W;
+
+	FEvsTerrainSettings NoiseSettings;
+	NoiseSettings.Seed = Settings.Seed;
+	const FEvsTerrainSampler Noise(NoiseSettings, TArray<FEvsMountainDef>());
+	auto Fbm = [&Noise](double X, double Y, double Wavelength, int32 Octaves, uint64 Layer)
+	{
+		double Sum = 0.0, Norm = 0.0, Amp = 1.0;
+		for (int32 O = 0; O < Octaves; ++O)
+		{
+			Sum += Noise.NoiseValue(X, Y, Wavelength, Layer + O) * Amp;
+			Norm += Amp;
+			Amp *= 0.5;
+			Wavelength *= 0.5;
+		}
+		return Sum / Norm;
+	};
+	// 画素の中心の位置［m］（ノイズを読むだけなので、向きは問わない）。
+	auto PosM = [CellM](int32 I) { return (I + 0.5) * CellM; };
+
+	// 1. 分類ごとの印（0/1）をぼかす。細かい形を捨て、大まかな並びだけを残す。
+	const int32 BlurR = FMath::Max(0, FMath::RoundToInt32(S * Settings.BlurM / CellM * 0.5));
+	auto Blurred = [&](TFunctionRef<bool(C)> Is)
+	{
+		TArray<float> F;
+		F.SetNumUninitialized(N);
+		for (int32 I = 0; I < N; ++I)
+		{
+			F[I] = Is(static_cast<C>(Source.Classes[I])) ? 1.0f : 0.0f;
+		}
+		BoxBlur(F, W, H, BlurR);
+		BoxBlur(F, W, H, BlurR);	// 2 回で山形のならしに近づける
+		return F;
+	};
+	const TArray<float> LandB = Blurred([](C K) { return K != C::Sea; });
+	const TArray<float> MountB = Blurred([](C K) { return K == C::Mountain || K == C::HighMountain; });
+	const TArray<float> HighB = Blurred([](C K) { return K == C::HighMountain; });
+	const TArray<float> LakeB = Blurred([](C K) { return K == C::Lake; });
+	const TArray<float> SandB = Blurred([](C K) { return K == C::Sand; });
+	const TArray<float> ForestB = Blurred([](C K) { return K == C::Forest; });
+
+	// 2. 全体を大きく曲げる（出力の画素 p は、元の p + D(p) を読む）。
+	const double WarpPx = S * Settings.WarpAmplitudeM / CellM;
+	TArray<float> Dx, Dy;
+	Dx.SetNumUninitialized(N);
+	Dy.SetNumUninitialized(N);
+	for (int32 Y = 0; Y < H; ++Y)
+	{
+		for (int32 X = 0; X < W; ++X)
+		{
+			Dx[Y * W + X] = static_cast<float>(WarpPx * Fbm(PosM(X), PosM(Y), Settings.WarpWavelengthM, 3, 3000));
+			Dy[Y * W + X] = static_cast<float>(WarpPx * Fbm(PosM(X), PosM(Y), Settings.WarpWavelengthM, 3, 3100));
+		}
+	}
+	auto Warped = [&](const TArray<float>& F, int32 I) { return Sample(F, W, H, (I % W) + Dx[I], (I / W) + Dy[I]); };
+
+	// 3. 陸と海：ぼかして曲げた陸の値に、海岸のノイズを足す。陸の画素の数は元と同じにする。
+	const TArray<int32> Counts = CountClasses(Source);
+	const int32 LandCount = N - Counts[static_cast<int32>(C::Sea)];
+	TArray<float> Value;
+	Value.SetNumUninitialized(N);
+	for (int32 I = 0; I < N; ++I)
+	{
+		Value[I] = Warped(LandB, I) + static_cast<float>(S * Settings.CoastNoise * Fbm(PosM(I % W), PosM(I / W), Settings.CoastWavelengthM, 4, 3200));
+	}
+	TArray<uint8> Out;
+	Out.Init(static_cast<uint8>(C::Sea), N);
+	TArray<int32> Candidates;
+	Candidates.Reserve(N);
+	for (int32 I = 0; I < N; ++I)
+	{
+		Candidates.Add(I);
+	}
+	TakeTop(Value, Candidates, LandCount, Out, C::Plain);
+	Candidates.Reset();
+	for (int32 I = 0; I < N; ++I)
+	{
+		if (Out[I] != static_cast<uint8>(C::Sea))
+		{
+			Candidates.Add(I);
+		}
+	}
+	FEvsTerrainMask Shape;
+	Shape.Width = W;
+	Shape.Height = H;
+	Shape.Classes = Out;
+	const TArray<float> SeaDist = DistanceField(Shape, [](C K) { return K == C::Sea; });
+	auto CoastFade = [&](int32 I, double FromM, double ToM) { return static_cast<float>(SmoothStep01((SeaDist[I] * CellM - FromM) / FMath::Max(1.0, ToM - FromM))); };
+
+	// 4. 陸の中の分類を作り直す。元の割合を保ち、場所は「元の並び（ぼかして曲げた物）」と「新しいノイズ」を混ぜ具合で混ぜて決める。
+	auto Mix = [S](float Original, double Fresh) { return static_cast<float>((1.0 - S) * Original + S * Fresh); };
+	const int32 MountCount = Counts[static_cast<int32>(C::Mountain)] + Counts[static_cast<int32>(C::HighMountain)];
+	// 山：尾根の筋（1 − |ノイズ|）と大きなうねり。海岸の近くには山を置きにくくする。
+	TArray<float> MountValue;
+	MountValue.SetNumZeroed(N);
+	for (const int32 I : Candidates)
+	{
+		const double X = PosM(I % W), Y = PosM(I / W);
+		const double Ridge = 1.0 - FMath::Abs(Noise.NoiseValue(X, Y, 2400.0, 4000));
+		const double Fresh = (0.55 * Ridge * Ridge + 0.45 * (0.5 + 0.5 * Fbm(X, Y, 3000.0, 3, 4100))) * CoastFade(I, 60.0, 400.0);
+		MountValue[I] = Mix(Warped(MountB, I), Fresh);
+	}
+	TArray<int32> MountPixels = Candidates;
+	TakeTop(MountValue, Candidates, MountCount, Out, C::Mountain);
+	MountPixels.RemoveAll([&Out](int32 I) { return Out[I] != static_cast<uint8>(C::Mountain); });
+	// 高い山：山の中で、山の値の高い所。
+	TArray<float> HighValue;
+	HighValue.SetNumZeroed(N);
+	for (const int32 I : MountPixels)
+	{
+		HighValue[I] = Mix(Warped(HighB, I), MountValue[I] + 0.15 * Fbm(PosM(I % W), PosM(I / W), 900.0, 2, 4200));
+	}
+	TakeTop(HighValue, MountPixels, Counts[static_cast<int32>(C::HighMountain)], Out, C::HighMountain);
+
+	auto FillByNoise = [&](const TArray<float>& OriginalB, double Wavelength, int32 Octaves, uint64 Layer, double FadeFromM, double FadeToM, C Class)
+	{
+		TArray<float> V;
+		V.SetNumZeroed(N);
+		for (const int32 I : Candidates)
+		{
+			const double Fade = FadeToM > 0.0 ? CoastFade(I, FadeFromM, FadeToM) : 1.0;
+			const double Fresh = (0.5 + 0.5 * Fbm(PosM(I % W), PosM(I / W), Wavelength, Octaves, Layer)) * Fade;
+			V[I] = Mix(Warped(OriginalB, I), Fresh);
+		}
+		TakeTop(V, Candidates, Counts[static_cast<int32>(Class)], Out, Class);
+	};
+	FillByNoise(LakeB, 700.0, 3, 4300, 150.0, 450.0, C::Lake);		// 湖：海から離れた所の小さなまとまり
+	FillByNoise(SandB, 2200.0, 3, 4400, 0.0, 0.0, C::Sand);			// 砂地：大きなまとまり
+	FillByNoise(ForestB, 900.0, 4, 4500, 0.0, 0.0, C::Forest);		// 森
+	// 残り（元の平地・道・わからない所の分）は平地。
+	Result.Mask.Classes = MoveTemp(Out);
+
+	// 5. 札の中心を新しい地図の上へ移す（p + D(p) = 元の中心 となる p を、繰り返しで求める）。
+	//    そのあと、近く（600m 以内）の平らな陸（平地・森・砂地で、水から 64m、山から 120m 以上）へ寄せる。
+	const TArray<float> WaterDist = DistanceField(Result.Mask, [](C K) { return K == C::Sea || K == C::Lake; });
+	const TArray<float> MountDist = DistanceField(Result.Mask, [](C K) { return K == C::Mountain || K == C::HighMountain; });
+	const int32 SearchPx = FMath::Max(1, FMath::RoundToInt32(600.0 / CellM));
+	const float WaterMinPx = static_cast<float>(64.0 / CellM);
+	const float MountMinPx = static_cast<float>(120.0 / CellM);
+	for (FIntPoint& Center : Result.LabelCenters)
+	{
+		double PX = Center.X, PY = Center.Y;
+		for (int32 Iter = 0; Iter < 16; ++Iter)
+		{
+			const double NX = Center.X - Sample(Dx, W, H, PX, PY);
+			const double NY = Center.Y - Sample(Dy, W, H, PX, PY);
+			PX = NX;
+			PY = NY;
+		}
+		const int32 BX = FMath::Clamp(FMath::RoundToInt32(PX), 0, W - 1);
+		const int32 BY = FMath::Clamp(FMath::RoundToInt32(PY), 0, H - 1);
+		FIntPoint Best(BX, BY);
+		int64 BestD2 = MAX_int64;
+		const int64 Limit = static_cast<int64>(SearchPx) * SearchPx;
+		for (int32 Y = FMath::Max(0, BY - SearchPx); Y <= FMath::Min(H - 1, BY + SearchPx); ++Y)
+		{
+			for (int32 X = FMath::Max(0, BX - SearchPx); X <= FMath::Min(W - 1, BX + SearchPx); ++X)
+			{
+				const int32 I = Y * W + X;
+				const C K = static_cast<C>(Result.Mask.Classes[I]);
+				if ((K != C::Plain && K != C::Forest && K != C::Sand) || WaterDist[I] < WaterMinPx || MountDist[I] < MountMinPx)
+				{
+					continue;
+				}
+				const int64 D2 = static_cast<int64>(X - BX) * (X - BX) + static_cast<int64>(Y - BY) * (Y - BY);
+				if (D2 < BestD2 && D2 <= Limit)
+				{
+					BestD2 = D2;
+					Best = FIntPoint(X, Y);
+				}
+			}
+		}
+		Center = Best;	// 見つからなければ移しただけの位置（町にするかは、取り込みの検査が決める）
+	}
+
+	Result.LandOverlap = LandOverlap(Source, Result.Mask);
+	return Result;
+}
+
+double EvsMapImport::LandOverlap(const FEvsTerrainMask& A, const FEvsTerrainMask& B)
+{
+	if (A.Width != B.Width || A.Height != B.Height || A.Classes.Num() != B.Classes.Num())
+	{
+		return 0.0;
+	}
+	int64 Both = 0, Either = 0;
+	const uint8 Sea = static_cast<uint8>(EEvsTerrainClass::Sea);
+	for (int32 I = 0; I < A.Classes.Num(); ++I)
+	{
+		const bool LA = A.Classes[I] != Sea;
+		const bool LB = B.Classes[I] != Sea;
+		Both += (LA && LB) ? 1 : 0;
+		Either += (LA || LB) ? 1 : 0;
+	}
+	return Either > 0 ? static_cast<double>(Both) / Either : 1.0;
+}
+
+double EvsMapImport::CoarseLandCorrelation(const FEvsTerrainMask& A, const FEvsTerrainMask& B, int32 Blocks)
+{
+	if (A.Width != B.Width || A.Height != B.Height || A.Classes.Num() != B.Classes.Num() || Blocks <= 0 || A.Width < Blocks || A.Height < Blocks)
+	{
+		return 0.0;
+	}
+	TArray<double> FA, FB;
+	FA.Init(0.0, Blocks * Blocks);
+	FB.Init(0.0, Blocks * Blocks);
+	const uint8 Sea = static_cast<uint8>(EEvsTerrainClass::Sea);
+	for (int32 Y = 0; Y < A.Height; ++Y)
+	{
+		for (int32 X = 0; X < A.Width; ++X)
+		{
+			const int32 Cell = (Y * Blocks / A.Height) * Blocks + (X * Blocks / A.Width);
+			FA[Cell] += A.Classes[Y * A.Width + X] != Sea ? 1.0 : 0.0;
+			FB[Cell] += B.Classes[Y * A.Width + X] != Sea ? 1.0 : 0.0;
+		}
+	}
+	double MA = 0.0, MB = 0.0;
+	for (int32 I = 0; I < FA.Num(); ++I)
+	{
+		MA += FA[I];
+		MB += FB[I];
+	}
+	MA /= FA.Num();
+	MB /= FB.Num();
+	double SAB = 0.0, SAA = 0.0, SBB = 0.0;
+	for (int32 I = 0; I < FA.Num(); ++I)
+	{
+		SAB += (FA[I] - MA) * (FB[I] - MB);
+		SAA += (FA[I] - MA) * (FA[I] - MA);
+		SBB += (FB[I] - MB) * (FB[I] - MB);
+	}
+	return (SAA > 0.0 && SBB > 0.0) ? SAB / FMath::Sqrt(SAA * SBB) : 0.0;
+}
+
 // ---- FEvsTerrainMask ----
 
 void FEvsTerrainMask::Init(int32 InWidth, int32 InHeight, EEvsTerrainClass Fill)

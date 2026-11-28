@@ -52,7 +52,8 @@ public:
 	// 地図画像（PNG）から新しい世界 WorldData/<WorldId> を作り、その世界を開く。
 	// 同じIDの世界やフォルダーがあれば何も書かずに断る（T1 と既存の世界は上書きしない）。失敗したら作りかけのフォルダーを消す。
 	// 開いたあとの「反映」は呼ばない（専用タブの「開く」と同じく、呼び出し側が反映する）。
-	bool ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors);
+	// ArrangeStrength・ArrangeSeed はアレンジ（DEC-124）の混ぜ具合（0〜1。0 は画像のまま）と種。
+	bool ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors, double ArrangeStrength = 0.0, int64 ArrangeSeed = 1);
 
 	bool OpenWorld(const FString& WorldId, TArray<FString>& OutErrors);
 	bool SaveWorld(TArray<FString>& OutErrors);

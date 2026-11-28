@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000009",
+  "name": "札 9",
+  "center":
+  {
+    "x": 2634.1880000000001,
+    "y": -956.81200000000001
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 10,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

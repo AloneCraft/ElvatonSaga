@@ -478,4 +478,88 @@ bool FEvsMapImportNaturalTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+// アレンジ（DEC-124）：陸と島の並びと札の位置関係を残し、形を作り直す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportArrangeTest, "Evs.Core.MapImport.Arrange", EvsMapImportTestFlags)
+bool FEvsMapImportArrangeTest::RunTest(const FString& Parameters)
+{
+	// 256 画素 × 8064m（1 画素 31.5m）。西に大陸（中に山脈・湖・砂地・森）、東に島。
+	constexpr int32 Size = 256;
+	constexpr double WorldM = 8064.0;
+	FEvsTerrainMask Source;
+	Source.Init(Size, Size, C::Sea);
+	for (int32 Y = 0; Y < Size; ++Y)
+	{
+		for (int32 X = 0; X < Size; ++X)
+		{
+			const double DX = (X - 80) / 60.0, DY = (Y - 128) / 100.0;
+			if (DX * DX + DY * DY <= 1.0)
+			{
+				C K = C::Plain;
+				if (X >= 70 && X <= 84 && Y >= 60 && Y <= 200) { K = (X >= 75 && X <= 79) ? C::HighMountain : C::Mountain; }
+				else if (X >= 40 && X <= 55 && Y >= 110 && Y <= 125) { K = C::Lake; }
+				else if (X >= 95 && X <= 120 && Y >= 150 && Y <= 190) { K = C::Sand; }
+				else if (X >= 30 && X <= 60 && Y >= 150 && Y <= 190) { K = C::Forest; }
+				Source.Set(X, Y, K);
+			}
+			const double IX = (X - 200) / 30.0, IY = (Y - 70) / 30.0;
+			if (IX * IX + IY * IY <= 1.0)
+			{
+				Source.Set(X, Y, C::Plain);
+			}
+		}
+	}
+	// 札：大陸の北、大陸の南、東の島。
+	const TArray<FIntPoint> Labels = { FIntPoint(100, 60), FIntPoint(100, 200), FIntPoint(200, 70) };
+
+	FEvsArrangeSettings Off;
+	const FEvsArrangeResult Same = EvsMapImport::Arrange(Source, WorldM, Labels, Off);
+	TestTrue(TEXT("混ぜ具合 0 なら画像のまま"), Same.Mask.Classes == Source.Classes && Same.LabelCenters == Labels);
+
+	FEvsArrangeSettings Strong;
+	Strong.Strength = 1.0;
+	Strong.Seed = 7;
+	const FEvsArrangeResult A = EvsMapImport::Arrange(Source, WorldM, Labels, Strong);
+	const FEvsArrangeResult A2 = EvsMapImport::Arrange(Source, WorldM, Labels, Strong);
+	TestTrue(TEXT("同じ種なら同じ結果"), A.Mask.Classes == A2.Mask.Classes && A.LabelCenters == A2.LabelCenters);
+	FEvsArrangeSettings Other = Strong;
+	Other.Seed = 8;
+	const FEvsArrangeResult B = EvsMapImport::Arrange(Source, WorldM, Labels, Other);
+	TestTrue(FString::Printf(TEXT("種を変えると別の形（重なり %.2f）"), EvsMapImport::LandOverlap(A.Mask, B.Mask)), EvsMapImport::LandOverlap(A.Mask, B.Mask) < 0.95);
+
+	// 分類ごとの画素の数は元と同じ（陸の広さと、山・湖・砂地・森の割合を保つ）。
+	TestTrue(TEXT("分類ごとの画素の数が元と同じ"), EvsMapImport::CountClasses(A.Mask) == EvsMapImport::CountClasses(Source));
+
+	// 形は離れ、並びは残る。
+	const double Overlap = A.LandOverlap;
+	const double Coarse = EvsMapImport::CoarseLandCorrelation(Source, A.Mask, 8);
+	TestTrue(FString::Printf(TEXT("陸の形は元と離れる（重なり %.2f が 0.9 未満）"), Overlap), Overlap < 0.9);
+	TestTrue(FString::Printf(TEXT("陸はおおむね同じ所に残る（重なり %.2f が 0.3 以上）"), Overlap), Overlap >= 0.3);
+	TestTrue(FString::Printf(TEXT("大まかな陸の並びは似ている（相関 %.2f が 0.5 以上）"), Coarse), Coarse >= 0.5);
+	// 東の島は東に、西の大陸は西に残る（区画の陸の割合で見る）。
+	auto LandIn = [](const FEvsTerrainMask& M, int32 X0, int32 X1)
+	{
+		int32 Count = 0;
+		for (int32 Y = 0; Y < M.Height; ++Y)
+		{
+			for (int32 X = X0; X < X1; ++X)
+			{
+				Count += M.Get(X, Y) != C::Sea ? 1 : 0;
+			}
+		}
+		return Count;
+	};
+	TestTrue(TEXT("東の端（列 170〜256）に陸がある（島が残る）"), LandIn(A.Mask, 170, 256) > 0);
+	TestTrue(TEXT("陸の多くは西半分にある"), LandIn(A.Mask, 0, 128) > 2 * LandIn(A.Mask, 128, 256));
+
+	// 札は平らな陸の上にあり、東西・南北の順が保たれる。
+	for (int32 I = 0; I < Labels.Num(); ++I)
+	{
+		const C K = A.Mask.Get(A.LabelCenters[I].X, A.LabelCenters[I].Y);
+		TestTrue(FString::Printf(TEXT("札 %d は平地・森・砂地の上（%d）"), I + 1, static_cast<int32>(K)), K == C::Plain || K == C::Forest || K == C::Sand);
+	}
+	TestTrue(TEXT("北の札は南の札より北"), A.LabelCenters[0].Y < A.LabelCenters[1].Y);
+	TestTrue(TEXT("島の札は大陸の札より東"), A.LabelCenters[2].X > A.LabelCenters[0].X && A.LabelCenters[2].X > A.LabelCenters[1].X);
+	return true;
+}
+
+#endif

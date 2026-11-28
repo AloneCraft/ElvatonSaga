@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000015",
+  "name": "札 15",
+  "center":
+  {
+    "x": 2106.5630000000001,
+    "y": 2878.3130000000001
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 16,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

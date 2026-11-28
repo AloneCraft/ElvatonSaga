@@ -49,6 +49,27 @@ struct FEvsMapLabel
 	FIntPoint Center;
 };
 
+// アレンジ（DEC-124）：地図画像の陸と島の並びと、札（町）の位置関係だけを残し、海岸・山・湖・砂地・森を作り直す。
+// 「原作の地図と見比べれば、言われてみれば分かる」程度に離すための設定。
+struct FEvsArrangeSettings
+{
+	double Strength = 0.0;				// 混ぜ具合。0 は画像のまま、1 は強め（W1 の画像で、元の陸との重なりが約 0.67）。0〜1 に収める
+	int64 Seed = 1;						// 乱数の種。同じ画像・同じ種・同じ混ぜ具合なら同じ結果
+	// 以下は Strength = 1 のときの値（Strength を掛けて使う）。
+	double BlurM = 500.0;				// 画像の輪郭をぼかす幅。細かい海岸の形を捨てる
+	double WarpAmplitudeM = 1600.0;		// 全体を大きく曲げる量
+	double WarpWavelengthM = 3200.0;	// 曲げる波の長さ
+	double CoastNoise = 0.55;			// 海岸を作り直すノイズの強さ（ぼかした陸の値 0〜1 に足す）
+	double CoastWavelengthM = 1200.0;	// 海岸のノイズの波長（入り江・岬・小島の大きさ）
+};
+
+struct FEvsArrangeResult
+{
+	FEvsTerrainMask Mask;				// 作り直した分類
+	TArray<FIntPoint> LabelCenters;		// 札の中心を、作り直した地図の上へ移したもの（入力と同じ並び）
+	double LandOverlap = 1.0;			// 元の陸との重なり（LandOverlap 関数の値）
+};
+
 namespace EvsMapImport
 {
 	using FPalette = TArray<TPair<EEvsTerrainClass, FColor>>;
@@ -82,6 +103,17 @@ namespace EvsMapImport
 	EVSWORLDCORE_API bool WriteMaskFile(const FString& Path, const FEvsTerrainMask& Mask, FString& OutError);
 	// 先頭の印・大きさ・長さ・分類の番号（Count 未満）を確かめる。確かめに通らなければ false で、OutMask は変えない。
 	EVSWORLDCORE_API bool ReadMaskFile(const FString& Path, FEvsTerrainMask& OutMask, FString& OutError);
+
+	// アレンジする（DEC-124）。Source は札の穴埋めの後の分類。LabelCenters は札の中心（画素）。
+	// 陸の画素の数と、陸の中の分類ごとの画素の数は元と同じにする（道は平地に入れる。道は街道の生成が作る）。
+	// 札は、曲げた先へ移し、近くの平らな陸へ寄せる。Strength が 0 以下なら Source をそのまま返す。
+	EVSWORLDCORE_API FEvsArrangeResult Arrange(const FEvsTerrainMask& Source, double WorldSizeM, const TArray<FIntPoint>& LabelCenters, const FEvsArrangeSettings& Settings);
+
+	// 陸（海でない画素）の重なり：両方とも陸の画素の数 ÷ どちらかが陸の画素の数（0〜1）。大きさが違えば 0。
+	EVSWORLDCORE_API double LandOverlap(const FEvsTerrainMask& A, const FEvsTerrainMask& B);
+
+	// 大まかな並びの似かた：Blocks × Blocks の区画ごとの陸の割合の相関係数（−1〜1）。
+	EVSWORLDCORE_API double CoarseLandCorrelation(const FEvsTerrainMask& A, const FEvsTerrainMask& B, int32 Blocks = 8);
 
 	// 分類から高さの計算を作る（共有して使う）。
 	EVSWORLDCORE_API FEvsMaskTerrainPtr MakeMaskTerrain(const FEvsTerrainMask& Mask, double WorldSizeM, const FEvsMaskTerrainSettings& Settings);

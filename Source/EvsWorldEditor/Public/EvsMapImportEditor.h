@@ -19,6 +19,9 @@ struct FEvsMapImportRequest
 	// 【仮の形】{ "labels": [ { "number": 1, "kind": "Town", "name": "…" }, … ] }。number は札の通し番号
 	// （画像の上から下、同じ高さなら左から右へ 1, 2, …）。kind が Town 以外の札は、町にせず一覧に残す。
 	FString LabelTablePath;
+	// アレンジ（DEC-124）。混ぜ具合 0 は画像のまま、1 は強め。種を変えると別の作り直しになる。
+	double ArrangeStrength = 0.0;
+	int64 ArrangeSeed = 1;
 };
 
 // 町にできなかった札。
@@ -41,6 +44,10 @@ struct FEvsMapImportResult
 	int32 TownsCreated = 0;
 	TArray<FEvsMapImportSkippedLabel> Skipped;
 	bool bUsedLabelTable = false;
+	double ArrangeStrength = 0.0;		// 使ったアレンジの混ぜ具合（0 ならアレンジしていない）
+	int64 ArrangeSeed = 1;
+	double LandOverlap = 1.0;			// 元の画像の陸との重なり（0〜1）
+	double CoarseCorrelation = 1.0;		// 大まかな陸の並びの似かた（−1〜1）
 
 	// 利用者に見せる要約。
 	FString MakeSummary() const;

@@ -14,6 +14,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
@@ -156,6 +157,28 @@ public:
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Import", "地図画像を取り込む"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnImport)) ]
 			]
+			// アレンジ（DEC-124）：取り込むときに、陸と島の並びと町の位置関係だけを残して作り直す。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("ArrangeLabel", "アレンジの混ぜ具合（0＝画像のまま、1＝強め）"))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f)
+				[
+					SAssignNew(ArrangeStrengthBox, SSpinBox<double>).MinValue(0.0).MaxValue(1.0).Delta(0.05).Value(1.0)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 6.f, 0.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("ArrangeSeedLabel", "乱数の種"))
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SAssignNew(ArrangeSeedBox, SSpinBox<int32>).MinValue(1).MaxValue(999999).Delta(1).Value(1).MinDesiredWidth(80.f)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("NewSeed", "種を変える"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnNewSeed)) ]
+			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
 			[
 				SNew(SHorizontalBox)
@@ -284,6 +307,17 @@ public:
 	// 検査結果の行を選んだことにする（行を押したときと同じ処理）。対象を上の一覧で選べたら true。
 	bool ClickCheckRow(int32 Index) { return CheckRows.IsValidIndex(Index) && SelectCheckTarget(CheckRows[Index]); }
 	void SetNewWorldIdText(const FString& WorldId) { NewWorldIdBox->SetText(FText::FromString(WorldId)); }
+	// アレンジの欄（試験からも使う）。
+	void SetArrange(double Strength, int32 Seed) { ArrangeStrengthBox->SetValue(Strength); ArrangeSeedBox->SetValue(Seed); }
+
+	// 種を、いまの値と違う値にする（同じ画像から別の作り直しを試す）。
+	FReply OnNewSeed()
+	{
+		const int32 Current = ArrangeSeedBox->GetValue();
+		const int32 Next = 1 + static_cast<int32>((static_cast<uint32>(Current) * 2654435761u + static_cast<uint32>(FDateTime::Now().GetTicks())) % 999999u);
+		ArrangeSeedBox->SetValue(Next == Current ? (Current % 999999) + 1 : Next);
+		return FReply::Handled();
+	}
 	// 「地図画像を取り込む」の、ファイル選択の窓を飛ばした版（試験用）。画像のパスを直接渡す。
 	FReply ClickImportFile(const FString& ImagePath) { return ImportFromFile(ImagePath); }
 	// 世界の一覧の候補（「世界を選ぶ」に出るもの）。
@@ -628,7 +662,7 @@ private:
 		}
 		FString Summary;
 		TArray<FString> Errors;
-		if (Subsystem->ImportMapImageAsNewWorld(ImagePath, WorldId, Summary, Errors))
+		if (Subsystem->ImportMapImageAsNewWorld(ImagePath, WorldId, Summary, Errors, ArrangeStrengthBox->GetValue(), ArrangeSeedBox->GetValue()))
 		{
 			WorldIdBox->SetText(FText::FromString(WorldId));
 			NewWorldIdBox->SetText(FText::FromString(UEvsWorldEditorSubsystem::SuggestNewWorldId()));	// 続けて取り込むときの次の番号
@@ -763,6 +797,8 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FEvsPanelItem>>> ListView;
 	TSharedPtr<SEditableTextBox> WorldIdBox;
 	TSharedPtr<SEditableTextBox> NewWorldIdBox;
+	TSharedPtr<SSpinBox<double>> ArrangeStrengthBox;
+	TSharedPtr<SSpinBox<int32>> ArrangeSeedBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> WorldCombo;
 	TArray<TSharedPtr<FString>> WorldIdOptions;
 	TSharedPtr<STextBlock> StatusText;
