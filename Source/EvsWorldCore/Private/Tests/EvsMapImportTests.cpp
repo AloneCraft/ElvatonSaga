@@ -83,11 +83,14 @@ bool FEvsMapImportClassifyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("黄に近い色は砂地"), ClassOf(Rgb3(0xD9 - 3, 0xC3 + 2, 0x1E + 3)) == C::Sand);
 	TestTrue(TEXT("白に近い色は札"), ClassOf(Rgb3(250, 252, 255)) == C::Label);
 
-	// 1 画素だけの別の色は、多数決で消える。道と札は消えない。
+	// 1 画素だけの別の色は、多数決で消える。1 画素だけの道（隣に道がない）も消える。道の線と札は消えない。
 	constexpr int32 Size = 32;
 	TArray<FColor> Pixels = FilledImage(Size, Rgb(0x50A000));
 	Pixels[10 * Size + 10] = Rgb(0x3D3DFF); // 平地の中の海 1 画素
-	Pixels[20 * Size + 20] = Rgb(0x877E3C); // 道 1 画素
+	Pixels[20 * Size + 20] = Rgb(0x877E3C); // 道 1 画素（隣に道がない）
+	Pixels[25 * Size + 10] = Rgb(0x877E3C); // 道の線 3 画素
+	Pixels[25 * Size + 11] = Rgb(0x877E3C);
+	Pixels[25 * Size + 12] = Rgb(0x877E3C);
 	Pixels[5 * Size + 5] = Rgb(0xFFFFFF);   // 札 1 画素
 	Pixels[28 * Size + 3] = Rgb3(0, 0, 0); // 黒 1 画素
 	FEvsTerrainMask Mask = EvsMapImport::Classify(Pixels, Size, Size, Palette);
@@ -98,10 +101,11 @@ bool FEvsMapImportClassifyTest::RunTest(const FString& Parameters)
 	const TArray<int32> After = EvsMapImport::CountClasses(Mask);
 	TestEqual(TEXT("多数決の後：1 画素の海は消える"), After[static_cast<int32>(C::Sea)], 0);
 	TestEqual(TEXT("多数決の後：1 画素の Unknown は消える"), After[static_cast<int32>(C::Unknown)], 0);
-	TestEqual(TEXT("多数決の後：道は残る"), After[static_cast<int32>(C::Road)], 1);
+	TestEqual(TEXT("多数決の後：道の線（3 画素）は残り、1 画素だけの道は消える"), After[static_cast<int32>(C::Road)], 3);
+	TestTrue(TEXT("1 画素だけの道は周りの平地になる"), Mask.Get(20, 20) == C::Plain);
 	TestEqual(TEXT("多数決の後：札は残る"), After[static_cast<int32>(C::Label)], 1);
 	TestTrue(TEXT("消えた画素は周りの平地になる"), Mask.Get(10, 10) == C::Plain && Mask.Get(3, 28) == C::Plain);
-	TestEqual(TEXT("画素の数は変わらない"), After[static_cast<int32>(C::Plain)] + 2, Size * Size);
+	TestEqual(TEXT("画素の数は変わらない"), After[static_cast<int32>(C::Plain)] + 4, Size * Size);
 
 	// 票がない（周りが道と札だけ）の画素は Unknown になる。
 	FEvsTerrainMask Isolated;

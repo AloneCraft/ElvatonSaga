@@ -1,5 +1,6 @@
 #include "EvsWorldApplier.h"
 #include "EvsWorldActors.h"
+#include "EvsTerrainPaint.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "Async/ParallelFor.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -295,11 +296,23 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 		const double MergeStart = FPlatformTime::Seconds();
 		Landscape->ForceLayersFullUpdate();
 		Result.MergeSeconds = FPlatformTime::Seconds() - MergeStart;
+		// 地面の仮の色付け（見た目の確認のための仮）。分類のない世界（T1 など）は何も付けず、今までの見た目のまま。
+		EvsTerrainPaint::ApplyToLandscape(Landscape, Doc.TerrainMaskData.IsValid() ? Doc.TerrainMaskData.Get() : nullptr, static_cast<double>(Doc.World.SizeM));
 	}
 
 	// 2・3. 街路・街道・建物を作り直す。
 	const double ActorStart = FPlatformTime::Seconds();
 	ClearGeneratedActors(World);
+	// 分類のある世界だけ、海面の高さに大きな平らな板（青い単色）を置く。見た目の確認のための仮の水面。
+	if (Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0)
+	{
+		if (AEvsGeneratedActor* Sea = SpawnGenerated(World, TEXT("SEA"), TEXT("Sea"), Result.PlanHash, FVector(0.0, 0.0, Doc.Terrain.SeaLevelM * 100.0 - 100.0), 0.0))
+		{
+			const double SideM = Doc.World.SizeM + 2000.0;
+			Sea->BuildSolidBox(FVector(SideM, SideM, 1.0), FLinearColor::FromSRGBColor(FColor(20, 70, 170)));	// 上面が海面、厚み 1m
+			Sea->SetActorEnableCollision(false);
+		}
+	}
 	for (const FEvsGenStrip& Strip : Plan.Streets)
 	{
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Street"), Result.PlanHash, FVector::ZeroVector, 0.0))

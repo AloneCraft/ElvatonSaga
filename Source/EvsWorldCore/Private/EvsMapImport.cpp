@@ -108,7 +108,9 @@ EvsMapImport::FPalette EvsMapImport::DefaultPalette()
 		{C::Forest, 0x408100}, {C::Forest, 0x3C7900}, {C::Forest, 0x244900}, {C::Forest, 0x071300},
 		{C::Mountain, 0xC5C3C1}, {C::Mountain, 0x77797B}, {C::Mountain, 0xC8CDD2}, {C::Mountain, 0xC7C8C9}, {C::Mountain, 0x787A7D},
 		{C::HighMountain, 0x483900}, {C::HighMountain, 0x504800}, {C::HighMountain, 0x504900}, {C::HighMountain, 0x412B00},
-		{C::HighMountain, 0x3C2306}, {C::HighMountain, 0x1D1206}, {C::HighMountain, 0x795328},
+		{C::HighMountain, 0x3C2306}, {C::HighMountain, 0x1D1206},
+		// 岩の模様（灰色）の中の茶色っぽい点。高い山や道に分けると、山がまだらに切れて高さが上がらなかった（DEC-117）。
+		{C::Mountain, 0x795328}, {C::Mountain, 0x83725E},
 		{C::Sand, 0xD9C31E},
 		{C::Road, 0x877E3C}, {C::Road, 0x8D7943},
 		{C::Label, 0xFFFFFF},
@@ -170,7 +172,22 @@ void EvsMapImport::MajorityFilter(FEvsTerrainMask& Mask, int32 Radius)
 		for (int32 X = 0; X < W; ++X)
 		{
 			const uint8 Self = Mask.Classes[Y * W + X];
-			if (Self == static_cast<uint8>(EEvsTerrainClass::Label) || Self == static_cast<uint8>(EEvsTerrainClass::Road))
+			// 札と道は残す。ただし道は線なので、隣（8 近傍）に道が 1 つもない道の点は、ならす対象にする。
+			// 岩の模様の中の明るい点が道に分けられ、山の中に点として残っていた（DEC-117）。
+			bool bKeep = Self == static_cast<uint8>(EEvsTerrainClass::Label);
+			if (Self == static_cast<uint8>(EEvsTerrainClass::Road))
+			{
+				for (int32 DY = -1; DY <= 1 && !bKeep; ++DY)
+				{
+					for (int32 DX = -1; DX <= 1 && !bKeep; ++DX)
+					{
+						const int32 XX = X + DX;
+						const int32 YY = Y + DY;
+						bKeep = (DX != 0 || DY != 0) && XX >= 0 && XX < W && YY >= 0 && YY < H && Mask.Classes[YY * W + XX] == Self;
+					}
+				}
+			}
+			if (bKeep)
 			{
 				Out[Y * W + X] = Self;
 				continue;

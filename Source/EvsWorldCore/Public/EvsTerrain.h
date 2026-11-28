@@ -46,7 +46,7 @@ struct EVSWORLDCORE_API FEvsMaskTerrainSettings
 	UPROPERTY() double MountainPeakM = 420.0;
 	UPROPERTY() double HighExtraM = 200.0;
 	UPROPERTY() double CoastWidthM = 60.0;
-	UPROPERTY() double MountainRampM = 400.0;
+	UPROPERTY() double MountainRampM = 150.0;
 	UPROPERTY() double NoiseAmplitudeM = 4.0; // 小さな凹凸（G1 の勾配ノイズ）の大きさ。0 で凹凸なし
 	UPROPERTY() int64 Seed = 1;
 };
