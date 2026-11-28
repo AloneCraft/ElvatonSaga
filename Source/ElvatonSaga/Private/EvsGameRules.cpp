@@ -616,6 +616,12 @@ bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, F
 		Block->Param = Block->Param + 10.f > 100.f ? 10.f : FMath::RoundToFloat((Block->Param + 10.f) / 10.f) * 10.f;
 		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before), *ConditionText(*Block));
 	}
+	else if (Block->Condition == EEvsCondition::OrderIs)
+	{
+		// 号令は 追従 → 攻撃 → 待機 → 追従 と回す。
+		Block->Param = static_cast<float>((FMath::RoundToInt32(Block->Param) + 1) % 3);
+		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before), *ConditionText(*Block));
+	}
 	else
 	{
 		OutDescription = TEXT("このブロックは、いまの編集画面では変えられません（【仮】形だけの編集）");
@@ -630,6 +636,178 @@ bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, F
 		return false;
 	}
 	return true;
+}
+
+namespace
+{
+	// ブロックを含む並び（最上位か、どこかの「なら」「そうでなければ」）を探す。
+	TArray<int32>* FindParentList(FEvsBehaviorProgram& Program, int32 BlockId)
+	{
+		if (Program.Root.Contains(BlockId))
+		{
+			return &Program.Root;
+		}
+		for (FEvsBehaviorBlock& Block : Program.Blocks)
+		{
+			if (Block.Then.Contains(BlockId))
+			{
+				return &Block.Then;
+			}
+			if (Block.Else.Contains(BlockId))
+			{
+				return &Block.Else;
+			}
+		}
+		return nullptr;
+	}
+
+	int32 NextBlockId(const FEvsBehaviorProgram& Program)
+	{
+		int32 MaxId = 0;
+		for (const FEvsBehaviorBlock& Block : Program.Blocks)
+		{
+			MaxId = FMath::Max(MaxId, Block.Id);
+		}
+		return MaxId + 1;
+	}
+
+	// 変えた後のプログラムが成り立つか確かめ、成り立たなければ元へ戻す。
+	bool KeepIfValid(FEvsBehaviorProgram& Program, const FEvsBehaviorProgram& Before, FString& OutDescription)
+	{
+		FEvsCompiledProgram Compiled;
+		TArray<FString> Errors;
+		if (EvsBehavior::Compile(Program, Compiled, Errors))
+		{
+			return true;
+		}
+		Program = Before;
+		OutDescription = TEXT("変えると成り立たないので、変えませんでした：") + FString::Join(Errors, TEXT(" / "));
+		return false;
+	}
+
+	float DefaultParam(EEvsCondition Condition)
+	{
+		switch (Condition)
+		{
+		case EEvsCondition::EnemyWithin: return 10.f;
+		case EEvsCondition::SelfHpBelow: return 50.f;
+		case EEvsCondition::AllyHpBelow: return 50.f;
+		case EEvsCondition::OrderIs: return static_cast<float>(EEvsPartyOrder::Follow);
+		default: return 0.f;
+		}
+	}
+}
+
+bool EvsBehaviorEdit::AddBlockAfter(FEvsBehaviorProgram& Program, int32 AfterBlockId, EEvsBlockKind Kind, int32& OutNewId, FString& OutDescription)
+{
+	const FEvsBehaviorProgram Before = Program;
+	TArray<int32>* List = FindParentList(Program, AfterBlockId);
+	const int32 Insert = List ? List->IndexOfByKey(AfterBlockId) + 1 : Program.Root.Num();
+	if (!List)
+	{
+		List = &Program.Root;
+	}
+	FEvsBehaviorBlock Block;
+	Block.Id = NextBlockId(Program);
+	Block.Kind = Kind;
+	if (Kind == EEvsBlockKind::If)
+	{
+		Block.Condition = EEvsCondition::EnemyWithin;
+		Block.Param = DefaultParam(Block.Condition);
+		FEvsBehaviorBlock Child;
+		Child.Id = Block.Id + 1;
+		Child.Kind = EEvsBlockKind::Action;
+		Child.Action = EEvsAction::HoldPosition;
+		Block.Then = { Child.Id };
+		List->Insert(Block.Id, Insert);
+		Program.Blocks.Add(Block);
+		Program.Blocks.Add(Child);
+		OutDescription = FString::Printf(TEXT("「もし %s なら（その場で待つ）」を足した"), *ConditionText(Block));
+	}
+	else
+	{
+		Block.Action = EEvsAction::HoldPosition;
+		List->Insert(Block.Id, Insert);
+		Program.Blocks.Add(Block);
+		OutDescription = FString::Printf(TEXT("「%s」を足した"), ActionName(Block.Action));
+	}
+	OutNewId = Block.Id;
+	return KeepIfValid(Program, Before, OutDescription);
+}
+
+bool EvsBehaviorEdit::RemoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription)
+{
+	const FEvsBehaviorProgram Before = Program;
+	TArray<int32>* List = FindParentList(Program, BlockId);
+	if (!List)
+	{
+		OutDescription = TEXT("消すブロックを選んでください");
+		return false;
+	}
+	List->Remove(BlockId);
+	// 中身ごと消す（どこからも指されなくなったブロックを取り除く）。
+	TArray<int32> Stack = { BlockId };
+	TSet<int32> Removed;
+	while (Stack.Num() > 0)
+	{
+		const int32 Id = Stack.Pop();
+		if (Removed.Contains(Id))
+		{
+			continue;
+		}
+		Removed.Add(Id);
+		if (const FEvsBehaviorBlock* Block = Program.Blocks.FindByPredicate([Id](const FEvsBehaviorBlock& B) { return B.Id == Id; }))
+		{
+			Stack.Append(Block->Then);
+			Stack.Append(Block->Else);
+		}
+	}
+	Program.Blocks.RemoveAll([&Removed](const FEvsBehaviorBlock& B) { return Removed.Contains(B.Id); });
+	OutDescription = FString::Printf(TEXT("ブロックを %d 個消した"), Removed.Num());
+	return KeepIfValid(Program, Before, OutDescription);
+}
+
+bool EvsBehaviorEdit::MoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, int32 Direction, FString& OutDescription)
+{
+	TArray<int32>* List = FindParentList(Program, BlockId);
+	if (!List || Direction == 0)
+	{
+		OutDescription = TEXT("動かすブロックを選んでください");
+		return false;
+	}
+	const int32 From = List->IndexOfByKey(BlockId);
+	const int32 To = From + (Direction < 0 ? -1 : 1);
+	if (!List->IsValidIndex(To))
+	{
+		OutDescription = Direction < 0 ? TEXT("もう一番上です") : TEXT("もう一番下です");
+		return false;
+	}
+	const FEvsBehaviorProgram Before = Program;
+	List->Swap(From, To);
+	OutDescription = Direction < 0 ? TEXT("1つ上へ動かした（先に評価される）") : TEXT("1つ下へ動かした（後で評価される）");
+	return KeepIfValid(Program, Before, OutDescription);
+}
+
+bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription)
+{
+	FEvsBehaviorBlock* Block = Program.Blocks.FindByPredicate([BlockId](const FEvsBehaviorBlock& B) { return B.Id == BlockId; });
+	if (!Block || Block->Kind != EEvsBlockKind::If)
+	{
+		OutDescription = TEXT("条件のブロック（もし〜なら）を選んでください");
+		return false;
+	}
+	const FEvsBehaviorProgram Before = Program;
+	static const EEvsCondition Order[] = { EEvsCondition::EnemyWithin, EEvsCondition::SelfHpBelow, EEvsCondition::AllyHpBelow, EEvsCondition::OrderIs };
+	int32 Index = INDEX_NONE;
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Order); ++I)
+	{
+		Index = Order[I] == Block->Condition ? I : Index;
+	}
+	const FString OldText = ConditionText(*Block);
+	Block->Condition = Order[(Index + 1) % UE_ARRAY_COUNT(Order)];
+	Block->Param = DefaultParam(Block->Condition);
+	OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *OldText, *ConditionText(*Block));
+	return KeepIfValid(Program, Before, OutDescription);
 }
 
 // ---------------- EvsWorldTime ----------------

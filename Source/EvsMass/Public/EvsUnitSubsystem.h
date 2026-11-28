@@ -239,6 +239,8 @@ public:
 	bool SetUnitHealth(int32 UnitId, float Hp);
 	// 受ける被害の倍率（防御の構え・回避の無敵など。0 なら被害を受けない）。
 	bool SetUnitDamageTakenScale(int32 UnitId, float Scale);
+	// いまの受ける被害の倍率を読む。単位が無ければ false。
+	bool GetUnitDamageTakenScale(int32 UnitId, float& OutScale) const;
 	// かかっている状態異常の残り時間。かかっていなければ false。
 	bool GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const;
 	// 鈍足などで決まる、歩く速さの倍率。

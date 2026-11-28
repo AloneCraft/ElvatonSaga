@@ -303,6 +303,18 @@ bool UEvsUnitSubsystem::SetUnitDamageTakenScale(int32 UnitId, float Scale)
 	return true;
 }
 
+bool UEvsUnitSubsystem::GetUnitDamageTakenScale(int32 UnitId, float& OutScale) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	OutScale = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).DamageTakenScale;
+	return true;
+}
+
 bool UEvsUnitSubsystem::GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

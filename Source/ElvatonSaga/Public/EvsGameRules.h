@@ -136,6 +136,18 @@ namespace EvsBehaviorEdit
 	// 選んだブロックを1段変える。行動のブロックは、実装済みの行動の次の種類へ。条件のブロックは、数値を 10 ずつ（100 の次は 10）。
 	// 変えられないブロック（「常に」「号令が」の条件）なら何も変えずに false。変えた後のプログラムが成り立たなければ元に戻して false。
 	ELVATONSAGA_API bool ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+
+	// ブロックを足す・消す・並べ替える・条件の種類を変える（仕様書 08.09・14.07）。
+	// どれも、変えた後のプログラムが成り立たなければ（Compile で拒否されれば）元に戻して false を返す。
+	// 選んだブロックの後ろ（同じ並びの中）へ足す。選んだブロックが無ければ最上位の最後へ足す。
+	// 「もし〜なら」は、中身が空だと成り立たないので、中に「その場で待つ」を1つ入れて足す。
+	ELVATONSAGA_API bool AddBlockAfter(FEvsBehaviorProgram& Program, int32 AfterBlockId, EEvsBlockKind Kind, int32& OutNewId, FString& OutDescription);
+	// ブロックを消す。「もし〜なら」は中身ごと消す。
+	ELVATONSAGA_API bool RemoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+	// 同じ並びの中で、1つ上（Direction < 0）か下（> 0）へ動かす。
+	ELVATONSAGA_API bool MoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, int32 Direction, FString& OutDescription);
+	// 「もし〜なら」の条件の種類を次へ変える（敵が近い → 自分の体力 → 味方の体力 → 号令 → 敵が近い）。数値は種類ごとの初期値にする。
+	ELVATONSAGA_API bool CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
 }
 
 // 昼夜と天候（仕様書 04.11・04.12）。【暫定】形だけ：太陽が動き、天候は印だけ（雨などの見た目はない）。

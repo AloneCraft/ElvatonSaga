@@ -816,9 +816,78 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 	FEvsBehaviorProgram Fixed = Program;
 	Fixed.Blocks.Add(Order);
 	const FEvsBehaviorProgram Before = Fixed;
-	TestFalse(TEXT("号令の条件は、いまの編集では変えられない"), EvsBehaviorEdit::ChangeBlock(Fixed, 4, Message));
+	TestTrue(TEXT("号令の条件は、追従 → 攻撃 と回せる"), EvsBehaviorEdit::ChangeBlock(Fixed, 4, Message));
+	TestEqual(TEXT("号令は攻撃になる"), Fixed.Blocks.Last().Param, static_cast<float>(EEvsPartyOrder::Attack));
 	TestFalse(TEXT("ないブロックは変えられない"), EvsBehaviorEdit::ChangeBlock(Fixed, 99, Message));
 	TestEqual(TEXT("変えられなかったときは何も変わらない"), Fixed.Blocks.Num(), Before.Blocks.Num());
+	return true;
+}
+
+// 行動ブロックを足す・消す・並べ替える・条件の種類を変える（仕様書 08.09・14.07）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditOpsTest, "Evs.Game.Rules.BehaviorEditOps", EvsGameTestFlags)
+bool FEvsGameBehaviorEditOpsTest::RunTest(const FString& Parameters)
+{
+	auto Compiles = [](const FEvsBehaviorProgram& P)
+	{
+		FEvsCompiledProgram Compiled;
+		TArray<FString> Errors;
+		return EvsBehavior::Compile(P, Compiled, Errors);
+	};
+	// 最上位：[1: もし敵が 40m 以内なら → 2: 攻撃] [3: 付いていく]
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("ops");
+	FEvsBehaviorBlock If;
+	If.Id = 1;
+	If.Kind = EEvsBlockKind::If;
+	If.Condition = EEvsCondition::EnemyWithin;
+	If.Param = 40.f;
+	If.Then = { 2 };
+	FEvsBehaviorBlock Attack;
+	Attack.Id = 2;
+	Attack.Kind = EEvsBlockKind::Action;
+	Attack.Action = EEvsAction::AttackNearest;
+	FEvsBehaviorBlock Follow;
+	Follow.Id = 3;
+	Follow.Kind = EEvsBlockKind::Action;
+	Follow.Action = EEvsAction::FollowLeader;
+	Program.Blocks = { If, Attack, Follow };
+	Program.Root = { 1, 3 };
+	TestTrue(TEXT("元のプログラムは成り立つ"), Compiles(Program));
+
+	FString Message;
+	int32 NewId = -1;
+	TestTrue(TEXT("行動のブロックを、選んだブロックの後ろへ足せる"), EvsBehaviorEdit::AddBlockAfter(Program, 2, EEvsBlockKind::Action, NewId, Message));
+	TestTrue(TEXT("足したブロックは「なら」の中の 2 の後ろに入る"), Program.Blocks.FindByPredicate([](const FEvsBehaviorBlock& B) { return B.Id == 1; })->Then == TArray<int32>({ 2, NewId }));
+	TestTrue(TEXT("足した後も成り立つ"), Compiles(Program));
+
+	int32 IfId = -1;
+	TestTrue(TEXT("「もし〜なら」を最上位へ足せる"), EvsBehaviorEdit::AddBlockAfter(Program, 3, EEvsBlockKind::If, IfId, Message));
+	TestEqual(TEXT("最上位の最後に入る"), Program.Root.Last(), IfId);
+	const FEvsBehaviorBlock* NewIf = Program.Blocks.FindByPredicate([IfId](const FEvsBehaviorBlock& B) { return B.Id == IfId; });
+	TestTrue(TEXT("足した「もし」は中身を1つ持つ（空の IF は成り立たないため）"), NewIf && NewIf->Then.Num() == 1);
+	TestTrue(TEXT("足した後も成り立つ"), Compiles(Program));
+
+	TestTrue(TEXT("条件の種類を変えられる"), EvsBehaviorEdit::CycleCondition(Program, IfId, Message));
+	NewIf = Program.Blocks.FindByPredicate([IfId](const FEvsBehaviorBlock& B) { return B.Id == IfId; });
+	TestTrue(TEXT("敵が近い → 自分の体力（初期値 50%）"), NewIf && NewIf->Condition == EEvsCondition::SelfHpBelow && NewIf->Param == 50.f);
+	TestFalse(TEXT("行動のブロックの条件の種類は変えられない"), EvsBehaviorEdit::CycleCondition(Program, 3, Message));
+
+	TestTrue(TEXT("1つ上へ動かせる"), EvsBehaviorEdit::MoveBlock(Program, 3, -1, Message));
+	TestTrue(TEXT("付いていくが一番上になる"), Program.Root[0] == 3 && Program.Root[1] == 1);
+	TestFalse(TEXT("一番上からはさらに上へ動かせない"), EvsBehaviorEdit::MoveBlock(Program, 3, -1, Message));
+
+	const int32 BlocksBefore = Program.Blocks.Num();
+	TestTrue(TEXT("「もし」を中身ごと消せる"), EvsBehaviorEdit::RemoveBlock(Program, IfId, Message));
+	TestEqual(TEXT("「もし」と中身の 2 個が減る"), Program.Blocks.Num(), BlocksBefore - 2);
+	TestFalse(TEXT("消したブロックは最上位に残らない"), Program.Root.Contains(IfId));
+	TestTrue(TEXT("消した後も成り立つ"), Compiles(Program));
+
+	// 「なら」の中身を全部消すと空の IF になり成り立たないので、消さずに元のまま。
+	TestTrue(TEXT("「なら」の中の 1 つは消せる"), EvsBehaviorEdit::RemoveBlock(Program, NewId, Message));
+	const FEvsBehaviorProgram Kept = Program;
+	TestFalse(TEXT("「なら」の最後の 1 つは消せない（成り立たなくなる）"), EvsBehaviorEdit::RemoveBlock(Program, 2, Message));
+	TestEqual(TEXT("消せなかったときは何も変わらない"), Program.Blocks.Num(), Kept.Blocks.Num());
+	TestTrue(TEXT("断った理由を説明する"), Message.Contains(TEXT("成り立たない")));
 	return true;
 }
 

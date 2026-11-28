@@ -90,7 +90,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 				[
 					SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
-					.Text(FText::FromString(TEXT("WASD 移動 / マウス 視点 / ホイール 寄り引き / 左クリック・スペース 攻撃 / E 調べる / Q 回復薬\n1 追従 / 2 攻撃 / 3 待機 / P 一時停止 / Tab・Esc メニュー / I 持ち物 / F5 保存 / F9 読み込み")))
+					.Text(FText::FromString(TEXT("WASD 移動 / マウス 視点 / ホイール 寄り引き / 左クリック・スペース 攻撃 / 右クリック 防御 / 左Shift 回避 / E 調べる / Q 回復薬\n1 追従 / 2 攻撃 / 3 待機 / P 一時停止 / Tab・Esc メニュー / I 持ち物 / F5 保存 / F9 読み込み")))
 				])
 			]
 		]

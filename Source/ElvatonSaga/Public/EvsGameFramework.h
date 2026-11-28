@@ -125,15 +125,37 @@ public:
 	bool IsDown() const;
 	FVector GetFeetLocation() const;
 
+	// ---- 防御と回避（仕様書 07.05・07.06。値は仮：決定記録 DEC-104 の実装）----
+	// 構えを始める・やめる。構えの間は、受ける被害が半分になり、歩く速さが半分になり、攻撃できない。
+	void SetGuarding(bool bGuard);
+	bool IsGuarding() const { return bGuarding; }
+	// 回避する。出せたら true（待ち時間の間・倒れている間は false）。
+	bool Dodge();
+	// 回避の無敵の間か。
+	bool IsDodgeInvulnerable() const;
+
 	static constexpr float AttackIntervalSec = 0.45f;
 	static constexpr float AttackReachCm = 130.f;
 	static constexpr float AttackRadiusCm = 200.f;
 	static constexpr float InteractRadiusCm = 300.f;
+	// 防御と回避（仮の値）
+	static constexpr float GuardDamageScale = 0.5f;
+	static constexpr float GuardSpeedScale = 0.5f;
+	static constexpr float DodgeDistanceCm = 400.f;
+	static constexpr float DodgeMoveSec = 0.25f;
+	static constexpr float DodgeInvulnerableSec = 0.35f;
+	static constexpr float DodgeCooldownSec = 1.f;
+	static constexpr float BaseWalkSpeedCm = 600.f;
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	// 構えと回避の状態から、受ける被害の倍率と歩く速さを決めて反映する（毎フレーム）。
+	void UpdateDefense();
+	void EndDodgeMove();
+
 	UPROPERTY() TObjectPtr<USpringArmComponent> CameraArm;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
@@ -141,6 +163,20 @@ private:
 	int32 UnitId = 0;
 	float AttackPower = 10.f;
 	double NextAttackTime = 0.0;
+
+	// 防御と回避。時刻はワールドの時間（一時停止の間は進まない）。
+	bool bGuarding = false;
+	double DodgeInvulnerableUntil = -1.0;
+	double DodgeMoveUntil = -1.0;
+	double NextDodgeTime = 0.0;
+	FVector DodgeDirection = FVector::ForwardVector;
+	bool bDodgeMoving = false;
+	float SavedMaxAcceleration = 0.f;
+	// 直近の移動入力（回避の向きに使う）
+	FVector2D LastMoveInput = FVector2D::ZeroVector;
+	double LastMoveInputTime = -100.0;
+	// 単位へ最後に反映した倍率。反映できていないときは負。
+	float AppliedDamageScale = -1.f;
 };
 
 // ---------------- 入力（仕様書 15.01・15.02）----------------
@@ -166,6 +202,9 @@ private:
 	void OnLook(const FInputActionValue& Value);
 	void OnZoom(const FInputActionValue& Value);
 	void OnAttack();
+	void OnGuardStart();
+	void OnGuardEnd();
+	void OnDodge();
 	void OnInteract();
 	void OnPause();
 	void OnOrderFollow();
@@ -193,6 +232,8 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> LookAction;
 	UPROPERTY() TObjectPtr<UInputAction> ZoomAction;
 	UPROPERTY() TObjectPtr<UInputAction> AttackAction;
+	UPROPERTY() TObjectPtr<UInputAction> GuardAction;
+	UPROPERTY() TObjectPtr<UInputAction> DodgeAction;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> PauseAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;

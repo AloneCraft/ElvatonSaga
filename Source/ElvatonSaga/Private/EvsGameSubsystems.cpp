@@ -320,6 +320,82 @@ bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, 
 	return true;
 }
 
+int32 UEvsBehaviorEditSubsystem::SelectedBlockId() const
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		return -1;
+	}
+	const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Programs[SelectedProgram]);
+	return Lines.IsValidIndex(SelectedLine) ? Lines[SelectedLine].BlockId : -1;
+}
+
+bool UEvsBehaviorEditSubsystem::FinishEdit(bool bChanged, int32 FocusBlockId, FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		return false;
+	}
+	const FEvsBehaviorProgram& Program = Programs[SelectedProgram];
+	const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Program);
+	const int32 Found = Lines.IndexOfByPredicate([FocusBlockId](const FEvsBlockLine& Line) { return Line.BlockId == FocusBlockId; });
+	SelectedLine = Found != INDEX_NONE ? Found : FMath::Clamp(SelectedLine, 0, FMath::Max(0, Lines.Num() - 1));
+	if (!bChanged)
+	{
+		return false;
+	}
+	OutChanged = Program;
+	OutMessage = FString::Printf(TEXT("%s：%s（F5 で保存すると残る）"), *Program.Name, *OutMessage);
+	return true;
+}
+
+bool UEvsBehaviorEditSubsystem::AddAfterSelected(EEvsBlockKind Kind, FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		OutMessage = TEXT("行動プログラムがありません");
+		return false;
+	}
+	int32 NewId = -1;
+	const bool bChanged = EvsBehaviorEdit::AddBlockAfter(Programs[SelectedProgram], SelectedBlockId(), Kind, NewId, OutMessage);
+	return FinishEdit(bChanged, NewId, OutChanged, OutMessage);
+}
+
+bool UEvsBehaviorEditSubsystem::RemoveSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		OutMessage = TEXT("行動プログラムがありません");
+		return false;
+	}
+	const bool bChanged = EvsBehaviorEdit::RemoveBlock(Programs[SelectedProgram], SelectedBlockId(), OutMessage);
+	return FinishEdit(bChanged, -1, OutChanged, OutMessage);
+}
+
+bool UEvsBehaviorEditSubsystem::MoveSelected(int32 Direction, FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		OutMessage = TEXT("行動プログラムがありません");
+		return false;
+	}
+	const int32 Id = SelectedBlockId();
+	const bool bChanged = EvsBehaviorEdit::MoveBlock(Programs[SelectedProgram], Id, Direction, OutMessage);
+	return FinishEdit(bChanged, Id, OutChanged, OutMessage);
+}
+
+bool UEvsBehaviorEditSubsystem::CycleSelectedCondition(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		OutMessage = TEXT("行動プログラムがありません");
+		return false;
+	}
+	const int32 Id = SelectedBlockId();
+	const bool bChanged = EvsBehaviorEdit::CycleCondition(Programs[SelectedProgram], Id, OutMessage);
+	return FinishEdit(bChanged, Id, OutChanged, OutMessage);
+}
+
 void UEvsPartySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Collection.InitializeDependency<UEvsMasterDataSubsystem>();

@@ -10,6 +10,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "HAL/PlatformFileManager.h"
 #include "InputCoreTypes.h"
@@ -195,6 +196,14 @@ namespace
 		// 画面の表示の種類。エンジンの開発用のキー（F5 でシェーダーの重さの表示など）が動くと、ライトありから変わる。
 		int32 ViewMode() const { UGameViewportClient* V = GetWorld() ? GetWorld()->GetGameViewport() : nullptr; return V ? V->ViewModeIndex : -1; }
 		bool ViewIsLit() const { return ViewMode() == VMI_Lit; }
+		// 主人公の受ける被害の倍率（読めなければ -1）と、歩く最大の速さ（読めなければ -1）。
+		float HeroDamageScale() const
+		{
+			const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+			float Scale = -1.f;
+			return (U && U->GetUnitDamageTakenScale(U->GetLeaderUnitId(), Scale)) ? Scale : -1.f;
+		}
+		float HeroWalkSpeed() const { return Hero() ? Hero()->GetCharacterMovement()->MaxWalkSpeed : -1.f; }
 		double ControlYaw() const { return PC() ? PC()->GetControlRotation().Yaw : 0.0; }
 		static FVector2D M(const FVector2D& Meters) { return Meters * 100.0; }
 
@@ -452,6 +461,14 @@ namespace
 		int32 SavedLevels = 0;
 		int32 SavedQuest = 0;
 		int32 SavedPotions = 0;
+		// 防御と回避の段階の値
+		float GuardHeldScale = -1.f;
+		float GuardHeldSpeed = -1.f;
+		bool DodgeTapped = false;
+		double DodgeTapElapsed = 0.0;
+		float DodgeScaleSeen = -1.f;
+		double DodgeMoved = -1.0;
+		float DodgeScaleAfter = -1.f;
 	};
 
 	void FPlayTestRunner::BuildSteps()
@@ -597,6 +614,77 @@ namespace
 			}, 0.0, 3.0 });
 		Steps.Add({ TEXT("もう一度 P で再開する"), [this]() { Tap(EKeys::P); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("ワールドが止まっている %d"), WorldPaused()); return !WorldPaused(); } });
+
+		// 6.5 防御と回避（値は仮：決定記録 DEC-104。主人公の受ける被害の倍率は、単位の部品から読む）
+		Steps.Add({ TEXT("右クリックを押している間、受ける被害が半分になり、歩みが遅くなる"),
+			[this]() { GuardHeldScale = -1.f; GuardHeldSpeed = -1.f; Press(EKeys::RightMouseButton); },
+			[this](double Elapsed)
+			{
+				if (Elapsed >= 0.3 && GuardHeldScale < 0.f)
+				{
+					GuardHeldScale = HeroDamageScale();
+					GuardHeldSpeed = HeroWalkSpeed();
+					Release(EKeys::RightMouseButton);
+				}
+				return Elapsed >= 0.7;
+			},
+			[this](FString& D)
+			{
+				const float After = HeroDamageScale();
+				const float AfterSpeed = HeroWalkSpeed();
+				D = FString::Printf(TEXT("押している間：倍率 %.2f（期待 0.5）・歩く速さ %.0fcm/s（期待 300）／離した後：倍率 %.2f（期待 1）・歩く速さ %.0fcm/s（期待 600）"),
+					GuardHeldScale, GuardHeldSpeed, After, AfterSpeed);
+				return FMath::IsNearlyEqual(GuardHeldScale, 0.5f, 0.01f) && FMath::IsNearlyEqual(GuardHeldSpeed, 300.f, 1.f)
+					&& FMath::IsNearlyEqual(After, 1.f, 0.01f) && FMath::IsNearlyEqual(AfterSpeed, 600.f, 1.f);
+			}, 0.0, 3.0 });
+		Steps.Add({ TEXT("左 Shift で回避すると、前へ跳び、短い間だけ無敵になる"),
+			[this]()
+			{
+				DodgeTapped = false;
+				DodgeScaleSeen = -1.f;
+				DodgeMoved = -1.0;
+				DodgeScaleAfter = -1.f;
+				Press(EKeys::W);
+			},
+			[this](double Elapsed)
+			{
+				// W を 0.3 秒押して歩き出してから、左 Shift をたたく。進んだ距離は、たたいた所から測る。
+				if (!DodgeTapped)
+				{
+					if (Elapsed >= 0.3)
+					{
+						DodgeTapped = true;
+						DodgeTapElapsed = Elapsed;
+						SavedPos = HeroPos();
+						Tap(EKeys::LeftShift);
+					}
+					return false;
+				}
+				const double Since = Elapsed - DodgeTapElapsed;
+				// 0.1 秒以内に、倍率 0（無敵）を見つける。
+				if (Since <= 0.1 && DodgeScaleSeen != 0.f)
+				{
+					DodgeScaleSeen = HeroDamageScale();
+				}
+				// 回避の動き（0.25 秒）が終わった後の 0.3 秒の時点で、進んだ距離を測る。
+				// 歩くだけなら 0.3 秒で約 180cm なので、300cm 以上なら跳んだ分が入っている。
+				if (Since >= 0.3 && DodgeMoved < 0.0)
+				{
+					DodgeMoved = FVector2D::Distance(SavedPos, HeroPos());
+				}
+				if (Since >= 0.6)
+				{
+					DodgeScaleAfter = HeroDamageScale();
+					return true;
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("0.1 秒以内の倍率 %.2f（期待 0）・0.3 秒後までに進んだ距離 %.0fcm（期待 300 以上）・0.6 秒後の倍率 %.2f（期待 1）"),
+					DodgeScaleSeen, DodgeMoved, DodgeScaleAfter);
+				return DodgeScaleSeen == 0.f && DodgeMoved >= 300.0 && FMath::IsNearlyEqual(DodgeScaleAfter, 1.f, 0.01f);
+			}, 0.0, 4.0 });
 
 		// 7. 戦闘とレベルアップ
 		Steps.Add({ TEXT("2 で号令「攻撃」"), [this]() { Tap(EKeys::Two); }, nullptr,

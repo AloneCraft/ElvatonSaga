@@ -195,8 +195,18 @@ public:
 	void MoveCursor(int32 Direction);
 	// 選んでいる行のブロックを変える。変えたら、そのプログラムを OutChanged へ入れて true。
 	bool ChangeSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	// 選んでいる行の後ろへ足す・消す・上下へ動かす・条件の種類を変える。変えたら、そのプログラムを OutChanged へ入れて true。
+	bool AddAfterSelected(EEvsBlockKind Kind, FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	bool RemoveSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	bool MoveSelected(int32 Direction, FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	bool CycleSelectedCondition(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
 
 private:
+	// 選んでいる行のブロックの ID（「そうでなければ」の行や、行が無ければ -1）。
+	int32 SelectedBlockId() const;
+	// 編集した後に、選ぶ行をそのブロックへ合わせ、メッセージを整える。
+	bool FinishEdit(bool bChanged, int32 FocusBlockId, FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+
 	TArray<FEvsBehaviorProgram> Programs;
 	int32 SelectedProgram = 0;
 	int32 SelectedLine = 0;
