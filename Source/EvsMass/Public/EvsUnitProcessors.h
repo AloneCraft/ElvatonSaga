@@ -99,6 +99,19 @@ protected:
 	FMassEntityQuery EntityQuery;
 };
 
+// 4.5 状態異常の時間を進め、毒の被害を出し、鈍足の速さの倍率を決める（ゲームスレッド）。
+UCLASS()
+class EVSMASS_API UEvsStatusProcessor : public UMassProcessor
+{
+	GENERATED_BODY()
+public:
+	UEvsStatusProcessor();
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	FMassEntityQuery EntityQuery;
+};
+
 // 8 表示用のインスタンスへ位置を写す（ゲームスレッド）。
 UCLASS()
 class EVSMASS_API UEvsVisualSyncProcessor : public UMassProcessor

@@ -286,6 +286,16 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.AggroCm = Type.AggroM * 100.f;
 	Params.HealPower = Type.HealPower * Scale;
 	Params.HealCooldownSec = Type.HealCooldownSec;
+	Params.ResistFire = Type.ResistFire;
+	Params.ResistIce = Type.ResistIce;
+	Params.SpellPower = Type.SpellPower;
+	Params.SpellRadiusCm = Type.SpellRadiusM * 100.f;
+	Params.SpellRangeCm = Type.SpellRangeM * 100.f;
+	Params.SpellCooldownSec = Type.SpellCooldownSec;
+	Params.SpellElement = Type.SpellElement;
+	Params.SpellStatus = Type.SpellStatus;
+	Params.SpellStatusSec = Type.SpellStatusSec;
+	Params.SpellStatusMagnitude = Type.SpellStatusMagnitude;
 	Params.BehaviorIndex = BehaviorIndex;
 	return Params;
 }
@@ -511,6 +521,7 @@ const TCHAR* EvsBehaviorEdit::ActionName(EEvsAction Action)
 	case EEvsAction::FollowLeader: return TEXT("主人公に付いていく");
 	case EEvsAction::HoldPosition: return TEXT("その場で待つ");
 	case EEvsAction::HealWeakestAlly: return TEXT("弱った味方を回復する");
+	case EEvsAction::CastSpell: return TEXT("魔法を使う");
 	case EEvsAction::None:
 	default: return TEXT("何もしない");
 	}
@@ -582,7 +593,7 @@ bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, F
 	const FEvsBehaviorBlock Before = *Block;
 	if (Block->Kind == EEvsBlockKind::Action)
 	{
-		static const EEvsAction Order[] = { EEvsAction::AttackNearest, EEvsAction::FollowLeader, EEvsAction::HoldPosition, EEvsAction::HealWeakestAlly };
+		static const EEvsAction Order[] = { EEvsAction::AttackNearest, EEvsAction::FollowLeader, EEvsAction::HoldPosition, EEvsAction::HealWeakestAlly, EEvsAction::CastSpell };
 		int32 Index = 0;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Order); ++I)
 		{

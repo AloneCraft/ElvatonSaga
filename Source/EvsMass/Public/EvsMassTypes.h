@@ -32,7 +32,26 @@ enum class EEvsAction : uint8
 	AttackNearest,		// 近い敵を攻撃
 	FollowLeader,		// 主人公に追従
 	HoldPosition,		// その場で待機
-	HealWeakestAlly,	// 弱った味方を回復【未実装】
+	HealWeakestAlly,	// 弱った味方を回復
+	CastSpell,			// 魔法を使う（待ち時間の間は、近い敵を攻撃する）
+};
+
+// 属性（仕様書 07.04。名前は仮。決定記録 DEC-104）。
+UENUM()
+enum class EEvsElement : uint8
+{
+	None,	// 属性なし
+	Fire,	// 火（仮）
+	Ice,	// 氷（仮）
+};
+
+// 状態異常の種類（仕様書 07.13。名前は仮。決定記録 DEC-104）。
+UENUM()
+enum class EEvsStatusKind : uint8
+{
+	None,
+	Poison,	// 毒：毎秒、強さの分だけ被害を受ける（防御は効かない）
+	Slow,	// 鈍足：歩く速さが (1 − 強さ) 倍になる
 };
 
 // ---- 人物の Fragment（仕様書/実装仕様/全体骨格.md「人物の Fragment」）----
@@ -72,6 +91,47 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	float AggroCm = 4000.f;		// 敵に気づく距離
 	float HealPower = 0.f;		// 1 回の回復の量。0 なら回復できない（仕様書 07.07）
 	float HealCooldownSec = 3.f;	// 回復の待ち時間（資源は持たない。DEC-105）
+	// 受ける被害の倍率。防御の構え・回避の無敵などで変わる（0 なら被害を受けない）。
+	float DamageTakenScale = 1.f;
+	// 属性ごとの受ける被害の倍率（耐性。1 なら普通、0.5 なら半分）。
+	float ResistFire = 1.f;
+	float ResistIce = 1.f;
+};
+
+// 魔法（仕様書 07.04）。Power が 0 の人は魔法を使えない。資源は持たず、待ち時間だけ（DEC-105）。
+USTRUCT()
+struct EVSMASS_API FEvsSpellFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	float Power = 0.f;			// 威力の倍率（攻撃にかける）
+	float RadiusCm = 300.f;		// 当たる範囲の半径
+	float RangeCm = 1500.f;		// 届く距離
+	float CooldownSec = 6.f;	// 待ち時間
+	EEvsElement Element = EEvsElement::None;
+	EEvsStatusKind Status = EEvsStatusKind::None;	// 当てた相手に付ける状態異常
+	float StatusSec = 0.f;
+	float StatusMagnitude = 0.f;
+};
+
+// かかっている状態異常（仕様書 07.13）。同時に 4 つまで。
+struct FEvsStatusEffect
+{
+	EEvsStatusKind Kind = EEvsStatusKind::None;
+	float RemainingSec = 0.f;
+	float Magnitude = 0.f;
+	float TickTimer = 0.f;
+	int32 SourceUnitId = 0;
+};
+
+USTRUCT()
+struct EVSMASS_API FEvsStatusFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	static constexpr int32 MaxEffects = 4;
+	FEvsStatusEffect Effects[MaxEffects];
+	float SpeedScale = 1.f;		// 鈍足などで決まる、歩く速さの倍率
 };
 
 USTRUCT()
@@ -81,6 +141,7 @@ struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
 
 	double NextAttackTime = 0.0;
 	double NextHealTime = 0.0;
+	double NextSpellTime = 0.0;
 };
 
 USTRUCT()

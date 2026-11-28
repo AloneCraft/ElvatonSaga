@@ -804,7 +804,9 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
 	TestEqual(TEXT("待つの次は回復（実装済み）"), Program.Blocks[1].Action, EEvsAction::HealWeakestAlly);
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
-	TestEqual(TEXT("回復の次は攻撃へ戻る"), Program.Blocks[1].Action, EEvsAction::AttackNearest);
+	TestEqual(TEXT("回復の次は魔法"), Program.Blocks[1].Action, EEvsAction::CastSpell);
+	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
+	TestEqual(TEXT("魔法の次は攻撃へ戻る"), Program.Blocks[1].Action, EEvsAction::AttackNearest);
 
 	FEvsBehaviorBlock Order;
 	Order.Id = 4;

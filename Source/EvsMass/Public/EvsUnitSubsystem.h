@@ -35,6 +35,16 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float AggroCm = 4000.f;
 	float HealPower = 0.f;
 	float HealCooldownSec = 3.f;
+	float ResistFire = 1.f;
+	float ResistIce = 1.f;
+	float SpellPower = 0.f;
+	float SpellRadiusCm = 300.f;
+	float SpellRangeCm = 1500.f;
+	float SpellCooldownSec = 6.f;
+	EEvsElement SpellElement = EEvsElement::None;
+	EEvsStatusKind SpellStatus = EEvsStatusKind::None;
+	float SpellStatusSec = 0.f;
+	float SpellStatusMagnitude = 0.f;
 	int32 BehaviorIndex = 0;
 	bool bActorDriven = false;	// 位置をアクターが決める（主人公）
 };
@@ -59,6 +69,11 @@ struct FEvsDamageRequest
 	FMassEntityHandle Target;
 	EvsCombat::FDamageInput Input;
 	int32 AttackerUnitId = 0;
+	EEvsElement Element = EEvsElement::None;
+	// 当たったときに付ける状態異常（被害が 0 なら付けない）。
+	EEvsStatusKind Status = EEvsStatusKind::None;
+	float StatusSec = 0.f;
+	float StatusMagnitude = 0.f;
 };
 
 // 回復の要求。被害の処理（UEvsDamageProcessor）がまとめて当てる。最大の体力は超えず、倒れた人は戻さない。
@@ -76,6 +91,11 @@ struct FEvsAreaAttack
 	float Attack = 0.f;
 	int32 AttackerUnitId = 0;
 	EEvsTeam AttackerTeam = EEvsTeam::Ally;
+	float PowerScale = 1.f;
+	EEvsElement Element = EEvsElement::None;
+	EEvsStatusKind Status = EEvsStatusKind::None;
+	float StatusSec = 0.f;
+	float StatusMagnitude = 0.f;
 };
 
 struct FEvsSpatialEntry
@@ -161,6 +181,7 @@ enum class EEvsProcessorId : uint8
 	Attack,
 	Damage,
 	VisualSync,
+	Status,
 	Count,
 };
 
@@ -216,6 +237,12 @@ public:
 	int32 GetAliveCount(EEvsTeam Team) const;
 	bool GetUnitHealth(int32 UnitId, float& OutHp, float& OutMaxHp) const;
 	bool SetUnitHealth(int32 UnitId, float Hp);
+	// 受ける被害の倍率（防御の構え・回避の無敵など。0 なら被害を受けない）。
+	bool SetUnitDamageTakenScale(int32 UnitId, float Scale);
+	// かかっている状態異常の残り時間。かかっていなければ false。
+	bool GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const;
+	// 鈍足などで決まる、歩く速さの倍率。
+	float GetUnitSpeedScale(int32 UnitId) const;
 	// 能力（最大体力・攻撃・防御）を読む・変える。装備を付け替えたときに使う。
 	// 最大体力が増えたら、いまの体力も同じだけ増やす。減ったら、いまの体力を新しい最大に収める。
 	bool GetUnitCombatStats(int32 UnitId, float& OutMaxHp, float& OutAttack, float& OutDefense) const;
@@ -256,6 +283,9 @@ public:
 	// 回復した量と回数の合計（試験と、画面の知らせのため）。
 	float TotalHealed = 0.f;
 	int32 HealCount = 0;
+	// 魔法を使った回数と、状態異常を付けた回数（試験と、画面の知らせのため）。
+	int32 SpellCastCount = 0;
+	int32 StatusAppliedCount = 0;
 	// 被害のゆらぎの乱数。被害の処理はゲームの流れの上で動くので、種を決めれば結果は毎回同じになる。
 	FRandomStream DamageRandom = FRandomStream(20261128);
 	TArray<FEvsAreaAttack> AreaAttacks;

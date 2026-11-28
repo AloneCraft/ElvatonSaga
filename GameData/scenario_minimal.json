@@ -43,6 +43,15 @@
         "y": -120
       },
       "spreadM": 6
+    },
+    {
+      "unitType": "enemy_caster",
+      "count": 2,
+      "center": {
+        "x": -60,
+        "y": 180
+      },
+      "spreadM": 8
     }
   ],
   "chests": [

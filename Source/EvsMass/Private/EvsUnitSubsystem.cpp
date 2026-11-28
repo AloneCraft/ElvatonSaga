@@ -111,6 +111,7 @@ const TCHAR* FEvsFrameStats::GetProcessorName(EEvsProcessorId Id)
 	case EEvsProcessorId::Attack: return TEXT("attack");
 	case EEvsProcessorId::Damage: return TEXT("damage");
 	case EEvsProcessorId::VisualSync: return TEXT("visualSync");
+	case EEvsProcessorId::Status: return TEXT("status");
 	default: return TEXT("unknown");
 	}
 }
@@ -163,6 +164,8 @@ void UEvsUnitSubsystem::EnsureArchetypes(FMassEntityManager& EntityManager)
 		FEvsPerceptionFragment::StaticStruct(),
 		FEvsBehaviorFragment::StaticStruct(),
 		FEvsMoveFragment::StaticStruct(),
+		FEvsSpellFragment::StaticStruct(),
+		FEvsStatusFragment::StaticStruct(),
 	};
 	UnitArchetype = EntityManager.CreateArchetype(MakeArrayView(Common));
 
@@ -213,6 +216,18 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.AggroCm = Params.AggroCm;
 	Stat.HealPower = FMath::Max(0.f, Params.HealPower);
 	Stat.HealCooldownSec = FMath::Max(0.1f, Params.HealCooldownSec);
+	Stat.ResistFire = FMath::Max(0.f, Params.ResistFire);
+	Stat.ResistIce = FMath::Max(0.f, Params.ResistIce);
+
+	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Entity);
+	Spell.Power = FMath::Max(0.f, Params.SpellPower);
+	Spell.RadiusCm = FMath::Max(50.f, Params.SpellRadiusCm);
+	Spell.RangeCm = FMath::Max(100.f, Params.SpellRangeCm);
+	Spell.CooldownSec = FMath::Max(0.5f, Params.SpellCooldownSec);
+	Spell.Element = Params.SpellElement;
+	Spell.Status = Params.SpellStatus;
+	Spell.StatusSec = FMath::Max(0.f, Params.SpellStatusSec);
+	Spell.StatusMagnitude = FMath::Max(0.f, Params.SpellStatusMagnitude);
 
 	// 探す時刻を人ごとにずらし、同じフレームに探索が集中しないようにする。
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -274,6 +289,49 @@ bool UEvsUnitSubsystem::GetUnitHealth(int32 UnitId, float& OutHp, float& OutMaxH
 	OutHp = Health.Hp;
 	OutMaxHp = Health.MaxHp;
 	return true;
+}
+
+bool UEvsUnitSubsystem::SetUnitDamageTakenScale(int32 UnitId, float Scale)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).DamageTakenScale = FMath::Max(0.f, Scale);
+	return true;
+}
+
+bool UEvsUnitSubsystem::GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	const FEvsStatusFragment& Status = EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity);
+	for (const FEvsStatusEffect& Effect : Status.Effects)
+	{
+		if (Effect.Kind == Kind && Effect.RemainingSec > 0.f)
+		{
+			OutRemainingSec = Effect.RemainingSec;
+			return true;
+		}
+	}
+	return false;
+}
+
+float UEvsUnitSubsystem::GetUnitSpeedScale(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 1.f;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity).SpeedScale;
 }
 
 bool UEvsUnitSubsystem::SetUnitHealth(int32 UnitId, float Hp)

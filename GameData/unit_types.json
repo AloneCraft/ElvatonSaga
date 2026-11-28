@@ -112,7 +112,32 @@
       "aggroM": 35,
       "expReward": 45,
       "goldReward": 20,
-      "behavior": "enemy_default"
+      "behavior": "enemy_default",
+      "resistFire": 0.5
+    },
+    {
+      "id": "enemy_caster",
+      "name": "魔物の術者（仮）",
+      "team": "Enemy",
+      "maxHp": 60,
+      "attack": 8,
+      "defense": 2,
+      "rangeM": 1.4,
+      "intervalSec": 1.2,
+      "speedM": 4.2,
+      "radiusM": 0.4,
+      "aggroM": 40,
+      "expReward": 14,
+      "goldReward": 8,
+      "spellPower": 1.5,
+      "spellRadiusM": 3.0,
+      "spellRangeM": 15.0,
+      "spellCooldownSec": 6.0,
+      "spellElement": "Fire",
+      "spellStatus": "Poison",
+      "spellStatusSec": 4.0,
+      "spellStatusMagnitude": 3.0,
+      "behavior": "enemy_caster"
     }
   ]
 }

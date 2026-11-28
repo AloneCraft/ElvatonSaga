@@ -67,6 +67,17 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() int32 GoldReward = 0;
 	UPROPERTY() float HealPower = 0.f;		// 1 回の回復の量（0 なら回復しない。仮の値）
 	UPROPERTY() float HealCooldownSec = 3.f;	// 回復の待ち時間（DEC-105）
+	UPROPERTY() float ResistFire = 1.f;		// 火の被害の倍率（耐性。仮の値）
+	UPROPERTY() float ResistIce = 1.f;		// 氷の被害の倍率（耐性。仮の値）
+	// 魔法（仕様書 07.04、DEC-104・105）。SpellPower が 0 なら魔法を使わない。値は仮。
+	UPROPERTY() float SpellPower = 0.f;
+	UPROPERTY() float SpellRadiusM = 3.f;
+	UPROPERTY() float SpellRangeM = 15.f;
+	UPROPERTY() float SpellCooldownSec = 6.f;
+	UPROPERTY() EEvsElement SpellElement = EEvsElement::None;
+	UPROPERTY() EEvsStatusKind SpellStatus = EEvsStatusKind::None;
+	UPROPERTY() float SpellStatusSec = 0.f;
+	UPROPERTY() float SpellStatusMagnitude = 0.f;
 	UPROPERTY() FString Behavior;	// 行動プログラムの名前
 };
 

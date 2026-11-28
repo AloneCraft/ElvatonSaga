@@ -224,6 +224,45 @@
           "else": []
         }
       ]
+    },
+    {
+      "name": "enemy_caster",
+      "root": [
+        1
+      ],
+      "blocks": [
+        {
+          "id": 1,
+          "kind": "If",
+          "condition": "EnemyWithin",
+          "param": 40,
+          "action": "None",
+          "then": [
+            2
+          ],
+          "else": [
+            3
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "CastSpell",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 3,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "HoldPosition",
+          "then": [],
+          "else": []
+        }
+      ]
     }
   ]
 }

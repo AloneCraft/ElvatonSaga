@@ -356,6 +356,198 @@ bool FEvsMassHealTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace
+{
+	FEvsBehaviorProgram MakeSingleAction(const TCHAR* Name, EEvsAction Action)
+	{
+		FEvsBehaviorProgram Program;
+		Program.Name = Name;
+		Program.Root = { 1 };
+		Program.Blocks = { MakeAction(1, Action) };
+		return Program;
+	}
+
+	FEvsUnitSpawnParams MakeTestUnit(EEvsTeam Team, const FVector& Location, int32 Behavior)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.Team = Team;
+		Params.Location = Location;
+		Params.MaxHp = 100.f;
+		Params.Attack = 10.f;
+		Params.RangeCm = 150.f;
+		Params.IntervalSec = 1.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.AggroCm = 3000.f;
+		Params.BehaviorIndex = Behavior;
+		return Params;
+	}
+}
+
+// 遠距離攻撃（仕様書 07.03）：離れた所から当て、近づかれすぎたら下がる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassRangedTest, "Evs.Mass.Sim.Ranged", EvsMassTestFlags)
+bool FEvsMassRangedTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 AttackIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_attack_only"), EEvsAction::AttackNearest), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_only"), EEvsAction::HoldPosition), Errors);
+
+	// 届く距離 10m の射手と、9m 先の動かない的。
+	FEvsUnitSpawnParams Archer = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), AttackIndex);
+	Archer.RangeCm = 1000.f;
+	const int32 ArcherId = Units->SpawnUnit(Archer);
+	const int32 FarId = Units->SpawnUnit(MakeTestUnit(EEvsTeam::Enemy, FVector(900.0, 0.0, 0.0), IdleIndex));
+	FVector ArcherStart;
+	Units->GetUnitLocation(ArcherId, ArcherStart);
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	FVector ArcherNow;
+	Units->GetUnitLocation(ArcherId, ArcherNow);
+	TestTrue(TEXT("離れた所から当たる（的の体力が減った）"), Units->GetUnitHealth(FarId, Hp, MaxHp) && Hp < MaxHp);
+	TestTrue(TEXT("届く距離の中なので、射手は近づかない"), FVector::DistXY(ArcherNow, ArcherStart) < 100.0);
+	Units->DespawnAllUnits();
+
+	// 2m まで近づかれた射手は、届く距離の 4 割（4m）より遠くへ下がる。
+	const int32 ArcherId2 = Units->SpawnUnit(Archer);
+	Units->SpawnUnit(MakeTestUnit(EEvsTeam::Enemy, FVector(200.0, 0.0, 0.0), IdleIndex));
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	Units->GetUnitLocation(ArcherId2, ArcherNow);
+	TestTrue(TEXT("近づかれすぎた射手は下がる"), FVector::DistXY(ArcherNow, FVector(200.0, 0.0, 0.0)) > 400.0);
+	AddInfo(FString::Printf(TEXT("下がった後の的までの距離 %.0fcm"), FVector::DistXY(ArcherNow, FVector(200.0, 0.0, 0.0))));
+	Units->DespawnAllUnits();
+	return true;
+}
+
+// 魔法と状態異常（仕様書 07.04・07.13）：範囲に当たり、耐性で減り、毒は時間で被害を出して消え、鈍足は速さを落とす。
+// 受ける被害の倍率 0（回避の無敵）では、被害も状態異常も受けない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpellStatusTest, "Evs.Mass.Sim.SpellStatus", EvsMassTestFlags)
+bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 CastIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_cast_only"), EEvsAction::CastSpell), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_only2"), EEvsAction::HoldPosition), Errors);
+	TestTrue(TEXT("行動プログラムを登録できる"), CastIndex != INDEX_NONE && IdleIndex != INDEX_NONE);
+
+	// 術者（火・毒 4 秒・毎秒 5）と、12m 先に固まった 3 人（普通・火に強い・無敵）。
+	FEvsUnitSpawnParams Caster = MakeTestUnit(EEvsTeam::Enemy, FVector(0.0, 0.0, 0.0), CastIndex);
+	Caster.Attack = 40.f;
+	Caster.SpellPower = 1.f;
+	Caster.SpellRadiusCm = 400.f;
+	Caster.SpellRangeCm = 1500.f;
+	Caster.SpellCooldownSec = 30.f;
+	Caster.SpellElement = EEvsElement::Fire;
+	Caster.SpellStatus = EEvsStatusKind::Poison;
+	Caster.SpellStatusSec = 4.f;
+	Caster.SpellStatusMagnitude = 5.f;
+	// 待ち時間の間は近い敵を攻撃しに行くので、試験では動かないようにする（毒の被害だけを数えるため）。
+	Caster.SpeedCm = 0.f;
+	Units->SpawnUnit(Caster);
+	FEvsUnitSpawnParams Normal = MakeTestUnit(EEvsTeam::Ally, FVector(1200.0, 0.0, 0.0), IdleIndex);
+	Normal.MaxHp = 1000.f;
+	const int32 NormalId = Units->SpawnUnit(Normal);
+	FEvsUnitSpawnParams Resist = Normal;
+	Resist.Location = FVector(1200.0, 150.0, 0.0);
+	Resist.ResistFire = 0.5f;
+	const int32 ResistId = Units->SpawnUnit(Resist);
+	FEvsUnitSpawnParams Guard = Normal;
+	Guard.Location = FVector(1200.0, -150.0, 0.0);
+	const int32 GuardId = Units->SpawnUnit(Guard);
+	Units->SetUnitDamageTakenScale(GuardId, 0.f);
+
+	// 最初の魔法が当たるまで進める。
+	int32 Frame = 0;
+	while (Frame < 60 * 3 && Units->SpellCastCount == 0)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		++Frame;
+	}
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestEqual(TEXT("魔法を 1 回使った"), Units->SpellCastCount, 1);
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	Units->GetUnitHealth(NormalId, Hp, MaxHp);
+	const float NormalHit = MaxHp - Hp;
+	Units->GetUnitHealth(ResistId, Hp, MaxHp);
+	const float ResistHit = MaxHp - Hp;
+	Units->GetUnitHealth(GuardId, Hp, MaxHp);
+	const float GuardHit = MaxHp - Hp;
+	// 攻撃 40・防御 0・威力 1 → 36〜44。火に強い人は半分の 18〜22。
+	TestTrue(FString::Printf(TEXT("普通の人は 36〜44 の被害（%.0f）"), NormalHit), NormalHit >= 36.f && NormalHit <= 44.f);
+	TestTrue(FString::Printf(TEXT("火に強い人は半分ほど（%.0f）"), ResistHit), ResistHit >= 18.f && ResistHit <= 22.f);
+	TestEqual(TEXT("無敵の人は被害を受けない"), GuardHit, 0.f);
+	float Remaining = 0.f;
+	TestTrue(TEXT("当たった人は毒になる"), Units->GetUnitStatus(NormalId, EEvsStatusKind::Poison, Remaining) && Remaining > 3.5f);
+	TestFalse(TEXT("無敵の人は毒にならない"), Units->GetUnitStatus(GuardId, EEvsStatusKind::Poison, Remaining));
+
+	// 毒は 4 秒の間に 1 秒ごと（3〜4 回。境目の丸めで変わる）、毎回 4〜6 の被害（防御 0、ゆらぎ）を出し、消える。
+	Units->GetUnitHealth(NormalId, Hp, MaxHp);
+	const float AfterHit = Hp;
+	for (int32 I = 0; I < 60 * 5; ++I)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	Units->GetUnitHealth(NormalId, Hp, MaxHp);
+	const float PoisonDamage = AfterHit - Hp;
+	TestTrue(FString::Printf(TEXT("毒の被害は 3〜4 回分の 12〜24（%.0f）"), PoisonDamage), PoisonDamage >= 12.f && PoisonDamage <= 24.f);
+	TestFalse(TEXT("時間がたつと毒は消える"), Units->GetUnitStatus(NormalId, EEvsStatusKind::Poison, Remaining));
+	TestEqual(TEXT("待ち時間の間は、二度目の魔法を使わない"), Units->SpellCastCount, 1);
+	Units->DespawnAllUnits();
+
+	// 鈍足（氷）は速さを (1 − 強さ) 倍にし、時間で戻る。
+	Caster.SpellElement = EEvsElement::Ice;
+	Caster.SpellStatus = EEvsStatusKind::Slow;
+	Caster.SpellStatusSec = 2.f;
+	Caster.SpellStatusMagnitude = 0.5f;
+	Units->SpawnUnit(Caster);
+	const int32 SlowId = Units->SpawnUnit(Normal);
+	Frame = 0;
+	while (Frame < 60 * 3 && Units->SpellCastCount < 2)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		++Frame;
+	}
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestTrue(TEXT("鈍足になる"), Units->GetUnitStatus(SlowId, EEvsStatusKind::Slow, Remaining));
+	TestEqual(TEXT("鈍足の間、速さは半分"), Units->GetUnitSpeedScale(SlowId), 0.5f);
+	for (int32 I = 0; I < 60 * 3; ++I)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestEqual(TEXT("鈍足が切れると速さは戻る"), Units->GetUnitSpeedScale(SlowId), 1.f);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSmallBattleTest, "Evs.Mass.Sim.SmallBattle", EvsMassTestFlags)
 bool FEvsMassSmallBattleTest::RunTest(const FString& Parameters)
 {

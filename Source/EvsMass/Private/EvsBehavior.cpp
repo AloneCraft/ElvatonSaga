@@ -8,6 +8,7 @@ bool EvsBehavior::IsActionSupported(EEvsAction Action)
 	case EEvsAction::FollowLeader:
 	case EEvsAction::HoldPosition:
 	case EEvsAction::HealWeakestAlly:	// 回復（仕様書 07.07、決定記録 DEC-003）
+	case EEvsAction::CastSpell:			// 魔法（仕様書 07.04、決定記録 DEC-104）
 		return true;
 	case EEvsAction::None:
 	default:
