@@ -472,6 +472,33 @@ bool EvsServices::Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, c
 	return true;
 }
 
+// ---------------- EvsDialogue ----------------
+
+int32 EvsDialogue::NextLineIndex(int32 Current, int32 LineCount)
+{
+	if (LineCount <= 0)
+	{
+		return -1;
+	}
+	// まだ話していないとき、最後の台詞の次は、先頭へ戻る。
+	return (Current < 0 || Current + 1 >= LineCount) ? 0 : Current + 1;
+}
+
+FName EvsDialogue::StoryFlagName(FName StoryFlag)
+{
+	return StoryFlag.IsNone() ? NAME_None : FName(*(TEXT("story.") + StoryFlag.ToString()));
+}
+
+int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
+{
+	int32 Count = 0;
+	for (const FName Flag : Flags)
+	{
+		Count += Flag.ToString().StartsWith(TEXT("story.")) ? 1 : 0;
+	}
+	return Count;
+}
+
 // ---------------- EvsScreenFlow ----------------
 
 bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)

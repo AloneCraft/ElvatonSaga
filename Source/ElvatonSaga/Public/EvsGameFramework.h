@@ -76,6 +76,24 @@ private:
 	FEvsServiceDef Def;
 };
 
+// 話せる人。調べると、進行役の Talk を呼ぶ。【暫定】見た目は水色の柱。
+UCLASS()
+class ELVATONSAGA_API AEvsTalker : public AActor, public IEvsInteractable
+{
+	GENERATED_BODY()
+public:
+	AEvsTalker();
+	void Setup(const FEvsTalkerDef& InDef) { Def = InDef; }
+	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	FEvsTalkerDef Def;
+};
+
 // ---------------- 主人公（仕様書 05.01・15.04・15.05）----------------
 
 UCLASS()
@@ -222,6 +240,13 @@ public:
 	bool UseService(FName ServiceId, FString& OutMessage);
 	int32 GetServiceCount() const { return Services.Num(); }
 
+	// 話す（仕様書 14.10）。次の台詞を返し、初めてなら物語の進み具合の印を立てる。
+	bool Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine);
+	int32 GetTalkerCount() const { return Talkers.Num(); }
+	// いま画面の下に出す会話（話してから DialogueShowSec の間だけ）。出すものがなければ false。
+	bool GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const;
+	static constexpr double DialogueShowSec = 6.0;
+
 	// 名簿と装備から能力を計算し直し、ワールドの人物へ反映する。人物がいなければ false。
 	bool RefreshMemberStats(int32 PersonId);
 	int32 GetProtagonistPersonId() const;
@@ -242,6 +267,7 @@ private:
 	void SpawnEnemies();
 	void SpawnChests();
 	void SpawnServices();
+	void SpawnTalkers();
 	// 主人公と、ワールドにいる仲間全員の体力を最大にする。
 	void HealAllAllies();
 	void HandleBattleStateChanged(bool bInBattle);
@@ -254,6 +280,11 @@ private:
 	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
 	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
+	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
+	TMap<FName, int32> TalkerLineIndex;	// 話せる人 → いま出している台詞の番号
+	FString DialogueSpeaker;
+	FString DialogueLine;
+	double DialogueShownAt = -1000.0;
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
 	bool bSceneBuilt = false;

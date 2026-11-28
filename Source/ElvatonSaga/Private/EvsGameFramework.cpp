@@ -69,6 +69,44 @@ namespace
 	}
 }
 
+// ================= AEvsTalker =================
+
+AEvsTalker::AEvsTalker()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(Mesh);
+	Mesh->SetMobility(EComponentMobility::Movable);
+}
+
+void AEvsTalker::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+	{
+		Mesh->SetStaticMesh(Cylinder);
+		Mesh->SetWorldScale3D(FVector(0.6, 0.6, 1.8));
+	}
+	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, FLinearColor(0.20f, 0.80f, 0.85f)))
+	{
+		Mesh->SetMaterial(0, Material);
+	}
+}
+
+bool AEvsTalker::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
+{
+	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	FString Speaker;
+	FString Line;
+	if (!GameMode || !GameMode->Talk(Def.Id, Speaker, Line))
+	{
+		OutMessage = TEXT("いまは話せません");
+		return false;
+	}
+	OutMessage = FString::Printf(TEXT("%s「%s」"), *Speaker, *Line);
+	return true;
+}
+
 // ================= AEvsServicePoint =================
 
 AEvsServicePoint::AEvsServicePoint()
@@ -909,6 +947,71 @@ void AEvsGameMode::SpawnServices()
 	}
 }
 
+void AEvsGameMode::SpawnTalkers()
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	for (const FEvsTalkerDef& Def : Master->Get().Scenario.Talkers)
+	{
+		FVector Location(Def.Location.X * 100.0, Def.Location.Y * 100.0, 0.0);
+		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 90.0;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AEvsTalker* Talker = GetWorld()->SpawnActor<AEvsTalker>(Location, FRotator::ZeroRotator, Params))
+		{
+			Talker->Setup(Def);
+			Talkers.Add(Talker);
+		}
+	}
+}
+
+bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const FEvsTalkerDef* Def = Master ? Master->Get().Scenario.Talkers.FindByPredicate([TalkerId](const FEvsTalkerDef& Talker) { return Talker.Id == TalkerId; }) : nullptr;
+	if (!Def || !Progress)
+	{
+		return false;
+	}
+	int32& Index = TalkerLineIndex.FindOrAdd(TalkerId, -1);
+	Index = EvsDialogue::NextLineIndex(Index, Def->Lines.Num());
+	if (Index < 0)
+	{
+		return false;
+	}
+	const FName Flag = EvsDialogue::StoryFlagName(Def->StoryFlag);
+	if (!Flag.IsNone() && !Progress->HasFlag(Flag))
+	{
+		Progress->SetFlag(Flag);
+		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		{
+			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
+		}
+	}
+	OutSpeaker = Def->Name;
+	OutLine = Def->Lines[Index];
+	DialogueSpeaker = OutSpeaker;
+	DialogueLine = OutLine;
+	DialogueShownAt = FPlatformTime::Seconds();
+	return true;
+}
+
+bool AEvsGameMode::GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const
+{
+	if (FPlatformTime::Seconds() - DialogueShownAt > DialogueShowSec)
+	{
+		return false;
+	}
+	OutSpeaker = DialogueSpeaker;
+	OutLine = DialogueLine;
+	return true;
+}
+
 void AEvsGameMode::HealAllAllies()
 {
 	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
@@ -1245,6 +1348,7 @@ void AEvsGameMode::StartPlay()
 	SpawnEnemies();
 	SpawnChests();
 	SpawnServices();
+	SpawnTalkers();
 	SetupTitleScreen();
 	SetupAutoShot();
 }

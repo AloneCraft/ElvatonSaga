@@ -28,6 +28,8 @@ private:
 	FText GetMenuBodyText() const;
 	FText GetPartyText() const;
 	FText GetEquipmentText() const;
+	FText GetDialogueText() const;
+	EVisibility GetDialogueVisibility() const;
 	EVisibility GetTitleVisibility() const;
 	EVisibility GetMenuVisibility() const;
 	EVisibility GetPlayingHudVisibility() const;

@@ -89,6 +89,19 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				])
 			]
 		]
+		// 会話：下の中央に、話した人と台詞を出す（話してから数秒だけ）。
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 120.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.75f))
+			.Padding(14.f)
+			.Visibility(this, &SEvsHudWidget::GetDialogueVisibility)
+			[
+				SNew(STextBlock).Font(HudFont(18)).ColorAndOpacity(FLinearColor::White)
+				.Text(this, &SEvsHudWidget::GetDialogueText)
+			]
+		]
 		// 題名画面：画面全体を暗くして、中央に題名と操作を出す。
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
@@ -378,6 +391,28 @@ FText SEvsHudWidget::GetEquipmentText() const
 	return FText::FromString(Text);
 }
 
+FText SEvsHudWidget::GetDialogueText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	FString Speaker;
+	FString Line;
+	if (!GameMode || !GameMode->GetCurrentDialogue(Speaker, Line))
+	{
+		return FText::GetEmpty();
+	}
+	return FText::FromString(FString::Printf(TEXT("%s\n%s"), *Speaker, *Line));
+}
+
+EVisibility SEvsHudWidget::GetDialogueVisibility() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	FString Speaker;
+	FString Line;
+	return (GameMode && GameMode->GetCurrentDialogue(Speaker, Line)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
 FText SEvsHudWidget::GetMenuBodyText() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
@@ -392,7 +427,16 @@ FText SEvsHudWidget::GetMenuBodyText() const
 	case EEvsMenuTab::Quests:
 	{
 		const FText Quests = GetQuestText();
-		return Quests.IsEmpty() ? FText::FromString(TEXT("受けているクエストはない")) : Quests;
+		FString Text = Quests.IsEmpty() ? FString(TEXT("受けているクエストはない")) : Quests.ToString();
+		const AEvsHUD* Hud = OwnerHud.Get();
+		UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
+		if (const UEvsProgressSubsystem* Progress = GameInstance ? GameInstance->GetSubsystem<UEvsProgressSubsystem>() : nullptr)
+		{
+			TArray<FName> Flags;
+			Progress->GetFlags(Flags);
+			Text += FString::Printf(TEXT("\n\n物語の進み具合：%d（【仮】物語の中身は未作成）"), EvsDialogue::CountStoryFlags(Flags));
+		}
+		return FText::FromString(Text);
 	}
 	// 【未実装】中身はそれぞれの機能を作るときに足す。作ったように見せない。
 	case EEvsMenuTab::Equipment: return GetEquipmentText();

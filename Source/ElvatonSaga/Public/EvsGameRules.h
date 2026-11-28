@@ -108,6 +108,17 @@ namespace EvsServices
 	ELVATONSAGA_API bool Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, FString& OutError);
 }
 
+// 会話と物語の進み具合（仕様書 03・14.10）。【暫定】形だけ。
+namespace EvsDialogue
+{
+	// 次の台詞の番号。いまが -1（まだ話していない）なら 0。最後の次は先頭へ戻る。台詞がなければ -1。
+	ELVATONSAGA_API int32 NextLineIndex(int32 Current, int32 LineCount);
+	// 物語の進み具合の印の名前（進行の印に入れる名前）。
+	ELVATONSAGA_API FName StoryFlagName(FName StoryFlag);
+	// 物語の進み具合 = 立っている「story.」の印の数。
+	ELVATONSAGA_API int32 CountStoryFlags(const TArray<FName>& Flags);
+}
+
 namespace EvsGameplay
 {
 	// 単位の種類とレベル（と装備）から、人物を生成するときの指定を作る。装備の分は、レベルの倍率を掛けた後に足す。

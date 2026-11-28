@@ -173,6 +173,20 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() TArray<int32> People;	// 雇い場：雇える人の並び（人物ID）
 };
 
+// 話せる人（仕様書 03 物語・14.10 会話）。【暫定】形だけ：調べるたびに次の台詞を出す。台詞はすべて仮。
+USTRUCT()
+struct ELVATONSAGA_API FEvsTalkerDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
+	UPROPERTY() TArray<FString> Lines;
+	// 初めて話したときに立てる、物語の進み具合の印（「story.」を付けて進行の印に入れる）。
+	UPROPERTY() FName StoryFlag;
+};
+
 // 最小のゲームの場面（GameData/scenario_minimal.json）。
 USTRUCT()
 struct ELVATONSAGA_API FEvsScenarioDef
@@ -187,6 +201,7 @@ struct ELVATONSAGA_API FEvsScenarioDef
 	UPROPERTY() TArray<FEvsEnemyGroupDef> EnemyGroups;
 	UPROPERTY() TArray<FEvsChestDef> Chests;
 	UPROPERTY() TArray<FEvsServiceDef> Services;
+	UPROPERTY() TArray<FEvsTalkerDef> Talkers;
 };
 
 // ---------------- 進行中の状態（保存の対象）----------------

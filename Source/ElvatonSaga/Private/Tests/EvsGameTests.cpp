@@ -695,4 +695,68 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ---------------- 会話と物語の進み具合（形だけ）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameDialogueRulesTest, "Evs.Game.Rules.Dialogue", EvsGameTestFlags)
+bool FEvsGameDialogueRulesTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("まだ話していなければ、最初の台詞"), EvsDialogue::NextLineIndex(-1, 3), 0);
+	TestEqual(TEXT("次の台詞へ進む"), EvsDialogue::NextLineIndex(0, 3), 1);
+	TestEqual(TEXT("最後の次は先頭へ戻る"), EvsDialogue::NextLineIndex(2, 3), 0);
+	TestEqual(TEXT("台詞がなければ -1"), EvsDialogue::NextLineIndex(-1, 0), -1);
+	TestEqual(TEXT("印の名前に「story.」が付く"), EvsDialogue::StoryFlagName(TEXT("met")), FName(TEXT("story.met")));
+	TestTrue(TEXT("印がなければ名前もない"), EvsDialogue::StoryFlagName(NAME_None).IsNone());
+	TestEqual(TEXT("物語の印だけを数える"), EvsDialogue::CountStoryFlags({ TEXT("story.a"), TEXT("chest.x"), TEXT("story.b") }), 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameDialogueLoopTest, "Evs.Game.Loop.Dialogue", EvsGameTestFlags)
+bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsProgressSubsystem* Progress = World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	if (TestNotNull(TEXT("進行役"), GameMode))
+	{
+		TestEqual(TEXT("場面の定義どおり、話せる人が2人いる"), GameMode->GetTalkerCount(), 2);
+		auto StoryCount = [Progress]()
+		{
+			TArray<FName> Flags;
+			Progress->GetFlags(Flags);
+			return EvsDialogue::CountStoryFlags(Flags);
+		};
+		TestEqual(TEXT("始めは物語が進んでいない"), StoryCount(), 0);
+		FString Speaker;
+		FString First;
+		FString Second;
+		FString Third;
+		FString Fourth;
+		TestTrue(TEXT("話せる"), GameMode->Talk(TEXT("talker_a"), Speaker, First));
+		TestTrue(TEXT("台詞は仮であることを示す"), First.StartsWith(TEXT("【仮】")));
+		TestEqual(TEXT("初めて話すと、物語が1つ進む"), StoryCount(), 1);
+		FString CurrentSpeaker;
+		FString CurrentLine;
+		TestTrue(TEXT("話した直後は、画面に会話が出る"), GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentLine == First && CurrentSpeaker == Speaker);
+		GameMode->Talk(TEXT("talker_a"), Speaker, Second);
+		GameMode->Talk(TEXT("talker_a"), Speaker, Third);
+		GameMode->Talk(TEXT("talker_a"), Speaker, Fourth);
+		TestNotEqual(TEXT("2回目は次の台詞"), Second, First);
+		TestEqual(TEXT("台詞を一巡すると先頭へ戻る（3つの台詞）"), Fourth, First);
+		TestEqual(TEXT("同じ人と何度話しても、物語は1つしか進まない"), StoryCount(), 1);
+		TestTrue(TEXT("別の人と話せる"), GameMode->Talk(TEXT("talker_b"), Speaker, First));
+		TestEqual(TEXT("別の人と初めて話すと、物語がもう1つ進む"), StoryCount(), 2);
+		TestFalse(TEXT("いない人とは話せない"), GameMode->Talk(TEXT("no_such"), Speaker, First));
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 #endif

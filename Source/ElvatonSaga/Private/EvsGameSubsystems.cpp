@@ -140,6 +140,13 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱 %s の品物「%s」がありません"), *Chest.Id.ToString(), *Chest.Item.ToString()));
 		}
 	}
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		if (Talker.Lines.Num() == 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 話せる人 %s に台詞がありません"), *Talker.Id.ToString()));
+		}
+	}
 	for (const FEvsServiceDef& Service : Scenario.Services)
 	{
 		for (const FName Item : Service.Items)
