@@ -116,10 +116,34 @@ namespace
 	}
 
 	// 帯（街路・街道）を、地面に沿った薄い板として作る。4m ごとに地面の高さを取り、+5cm 浮かせる。
-	void BuildStrip(AEvsGeneratedActor* Actor, const FEvsGenStrip& Strip, const FEvsGenTerrain& Terrain, const FLinearColor& Color)
+	// Bridges を渡すと、その街道の橋の区間（橋台を含む）は、地面ではなく橋面の高さに沿わせる。
+	void BuildStrip(AEvsGeneratedActor* Actor, const FEvsGenStrip& Strip, const FEvsGenTerrain& Terrain, const FLinearColor& Color, const TArray<FEvsGenBridge>* Bridges = nullptr)
 	{
 		UE::Geometry::FDynamicMesh3 Mesh;
 		const double Half = Strip.WidthM * 0.5;
+		auto BridgeDeck = [&Strip, Bridges](const FVector2D& P, double& OutDeckM)
+		{
+			if (!Bridges)
+			{
+				return false;
+			}
+			for (const FEvsGenBridge& Bridge : *Bridges)
+			{
+				const FVector2D AB = Bridge.EndM - Bridge.StartM;
+				const double LengthSq = AB.SizeSquared();
+				if (Bridge.ConnectionId != Strip.OwnerId || LengthSq <= 0.0)
+				{
+					continue;
+				}
+				const double T = FVector2D::DotProduct(P - Bridge.StartM, AB) / LengthSq;
+				if (T >= 0.0 && T <= 1.0 && FVector2D::Distance(P, Bridge.StartM + AB * T) <= Bridge.WidthM * 0.5 + 1.0)
+				{
+					OutDeckM = Bridge.DeckHeightM;
+					return true;
+				}
+			}
+			return false;
+		};
 		for (int32 Segment = 1; Segment < Strip.PointsM.Num(); ++Segment)
 		{
 			const FVector2D A = Strip.PointsM[Segment - 1];
@@ -139,8 +163,10 @@ namespace
 				const FVector2D P = A + Dir * (Length * Step / Steps);
 				const FVector2D L = P + Side * Half;
 				const FVector2D R = P - Side * Half;
-				const int32 Left = Mesh.AppendVertex(FVector3d(L.X * 100.0, L.Y * 100.0, Terrain.HeightM(L.X, L.Y) * 100.0 + 5.0));
-				const int32 Right = Mesh.AppendVertex(FVector3d(R.X * 100.0, R.Y * 100.0, Terrain.HeightM(R.X, R.Y) * 100.0 + 5.0));
+				double DeckM = 0.0;
+				const bool bOnBridge = BridgeDeck(P, DeckM);
+				const int32 Left = Mesh.AppendVertex(FVector3d(L.X * 100.0, L.Y * 100.0, (bOnBridge ? DeckM : Terrain.HeightM(L.X, L.Y)) * 100.0 + 5.0));
+				const int32 Right = Mesh.AppendVertex(FVector3d(R.X * 100.0, R.Y * 100.0, (bOnBridge ? DeckM : Terrain.HeightM(R.X, R.Y)) * 100.0 + 5.0));
 				if (PrevLeft != INDEX_NONE)
 				{
 					// 上向きが表になる順（左手系）。
@@ -150,6 +176,36 @@ namespace
 				PrevLeft = Left;
 				PrevRight = Right;
 			}
+		}
+		EvsVisual::CommitMesh(Actor->MeshComponent, MoveTemp(Mesh), Color);
+	}
+
+	// 川の水面（G2 6）：中心線に沿った幅 widthM の帯。高さは各点の水面 W(s)。見た目の確認のための仮の青い単色。
+	void BuildRiverWater(AEvsGeneratedActor* Actor, const FEvsGenRiver& River, const FLinearColor& Color)
+	{
+		UE::Geometry::FDynamicMesh3 Mesh;
+		const double Half = River.WidthM * 0.5;
+		const int32 Count = River.PointsM.Num();
+		int32 PrevLeft = INDEX_NONE;
+		int32 PrevRight = INDEX_NONE;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			// 向きは前後の点から決める（曲がり角でも帯がねじれないように）。
+			const FVector2D Dir = (River.PointsM[FMath::Min(Index + 1, Count - 1)] - River.PointsM[FMath::Max(Index - 1, 0)]).GetSafeNormal();
+			const FVector2D Side(-Dir.Y, Dir.X);
+			const FVector2D L = River.PointsM[Index] + Side * Half;
+			const FVector2D R = River.PointsM[Index] - Side * Half;
+			const double ZCm = River.SurfaceM[Index] * 100.0;
+			const int32 Left = Mesh.AppendVertex(FVector3d(L.X * 100.0, L.Y * 100.0, ZCm));
+			const int32 Right = Mesh.AppendVertex(FVector3d(R.X * 100.0, R.Y * 100.0, ZCm));
+			if (PrevLeft != INDEX_NONE)
+			{
+				// BuildStrip と同じ、上向きが表になる順。
+				Mesh.AppendTriangle(PrevLeft, Left, PrevRight);
+				Mesh.AppendTriangle(PrevRight, Left, Right);
+			}
+			PrevLeft = Left;
+			PrevRight = Right;
 		}
 		EvsVisual::CommitMesh(Actor->MeshComponent, MoveTemp(Mesh), Color);
 	}
@@ -222,7 +278,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	Result.PlanHash = EvsWorldGen::PlanHash(Plan);
 	// 基本地形の計算（分類があれば分類の高さ、なければ山地の楕円）。分類つきは表を作るので、1回だけ作って使い回す。
 	const FEvsTerrainSampler BaseSampler = Doc.MakeTerrainSampler();
-	const FEvsGenTerrain Terrain(BaseSampler, Plan.Pads);
+	const FEvsGenTerrain Terrain(BaseSampler, Plan.Pads, Plan.Rivers);	// 基本地形 → 川 → 町のならし
 
 	// 0. レベルの世界情報へ分類を渡す（ゲームの中の地面の高さに使う）。分類が無い世界では、あれば分類を空にする。
 	ApplyWorldInfo(World, Doc);
@@ -325,8 +381,29 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	{
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Highway"), Result.PlanHash, FVector::ZeroVector, 0.0))
 		{
-			BuildStrip(Actor, Strip, Terrain, FLinearColor(0.55f, 0.42f, 0.28f));
+			BuildStrip(Actor, Strip, Terrain, FLinearColor(0.55f, 0.42f, 0.28f), &Plan.Bridges);
 			++Result.Highways;
+		}
+	}
+	for (const FEvsGenRiver& River : Plan.Rivers)
+	{
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("River"), Result.PlanHash, FVector::ZeroVector, 0.0))
+		{
+			BuildRiverWater(Actor, River, FLinearColor::FromSRGBColor(FColor(20, 70, 170)));
+			Actor->SetActorEnableCollision(false);
+			++Result.Rivers;
+		}
+	}
+	// 橋：板（厚さ 0.3m）。上面が橋面の高さ。欄干は未実装（実装仕様の橋の規則にある、両側の高さ 1.0m の欄干）。
+	for (const FEvsGenBridge& Bridge : Plan.Bridges)
+	{
+		const FVector2D Center = (Bridge.StartM + Bridge.EndM) * 0.5;
+		const FVector2D Dir = (Bridge.EndM - Bridge.StartM).GetSafeNormal();
+		const FVector LocationCm(Center.X * 100.0, Center.Y * 100.0, (Bridge.DeckHeightM - 0.3) * 100.0);
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Bridge.Id, TEXT("Bridge"), Result.PlanHash, LocationCm, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X))))
+		{
+			Actor->BuildSolidBox(FVector(Bridge.LengthM, Bridge.WidthM, 0.3), FLinearColor(0.40f, 0.30f, 0.20f));
+			++Result.Bridges;
 		}
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
@@ -344,7 +421,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	Result.ActorSeconds = FPlatformTime::Seconds() - ActorStart;
 	Result.bOk = true;
-	UE_LOG(LogEvsEditor, Display, TEXT("反映：街路 %d・街道 %d・建物 %d（置けなかった建物 %d）、計画 %s。高さ %.2f 秒・合成 %.2f 秒・生成物 %.2f 秒"),
-		Result.Streets, Result.Highways, Result.Buildings, Result.Unplaced, *Result.PlanHash, Result.HeightSeconds, Result.MergeSeconds, Result.ActorSeconds);
+	UE_LOG(LogEvsEditor, Display, TEXT("反映：街路 %d・街道 %d・川 %d・橋 %d・建物 %d（置けなかった建物 %d）、計画 %s。高さ %.2f 秒・合成 %.2f 秒・生成物 %.2f 秒"),
+		Result.Streets, Result.Highways, Result.Rivers, Result.Bridges, Result.Buildings, Result.Unplaced, *Result.PlanHash, Result.HeightSeconds, Result.MergeSeconds, Result.ActorSeconds);
 	return Result;
 }

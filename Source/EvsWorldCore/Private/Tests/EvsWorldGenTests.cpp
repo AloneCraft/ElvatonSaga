@@ -226,4 +226,192 @@ bool FEvsWorldGenPlanTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 川（G2）と橋（G6）：川の中は岸より低く、川底は下流ほど低く、街道と川の交わりに橋があり、同じ入力から同じ計画になる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldGenRiverTest, "Evs.Core.WorldGen.River", EvsWorldGenTestFlags)
+bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	if (!TestTrue(TEXT("試験世界 T1 を読める"), LoadT1(*this, Doc)))
+	{
+		return false;
+	}
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FString Hash = EvsWorldGen::PlanHash(Plan);
+	TestEqual(TEXT("同じ文書から2回作った計画が一致する"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)), Hash);
+	if (!TestEqual(TEXT("T1 の川は 1 本"), Plan.Rivers.Num(), 1))
+	{
+		return false;
+	}
+	const FEvsGenRiver& River = Plan.Rivers[0];
+	const double Half = River.WidthM * 0.5;
+	TestEqual(TEXT("川の ID"), River.RiverId, FString(TEXT("RIV-000004")));
+	if (!TestTrue(TEXT("中心線の点がある"), River.PointsM.Num() > 100 && River.SurfaceM.Num() == River.PointsM.Num() && River.DistM.Num() == River.PointsM.Num()))
+	{
+		return false;
+	}
+
+	// 中心線：5m 間隔（最後の区間だけ短くてよい）、始点と終点は世界の外（制御点の端）。
+	bool bSpacing = true;
+	for (int32 Index = 1; Index + 1 < River.PointsM.Num(); ++Index)
+	{
+		bSpacing &= FMath::Abs(FVector2D::Distance(River.PointsM[Index - 1], River.PointsM[Index]) - EvsWorldGen::RiverSpacingM) < 0.05;	// 折れ線の弦は弧より少し短い
+	}
+	TestTrue(TEXT("中心線の点の間隔が約 5m"), bSpacing);
+	TestTrue(TEXT("始点が制御点の最初の点"), River.PointsM[0].Equals(Doc.Sketch.Rivers[0].Points[0], 1.0e-6));
+	TestTrue(TEXT("終点が制御点の最後の点"), River.PointsM.Last().Equals(Doc.Sketch.Rivers[0].Points.Last(), 1.0e-6));
+
+	// 水面は上流から下流へ上がらない。掘る深さは 30m 以内。
+	bool bNonIncreasing = true;
+	for (int32 Index = 1; Index < River.SurfaceM.Num(); ++Index)
+	{
+		bNonIncreasing &= River.SurfaceM[Index] <= River.SurfaceM[Index - 1];
+	}
+	TestTrue(TEXT("水面が上流から下流へ決して上がらない"), bNonIncreasing);
+	TestTrue(TEXT("掘る深さが上限（30m）以内"), River.MaxCutM <= EvsWorldGen::RiverMaxCutM);
+
+	// 地面の高さ：町のならしを除いて、川だけの効果を見る。
+	const FEvsTerrainSampler BaseSampler = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain NoRiver(BaseSampler, TArray<FEvsGenTownPad>());
+	const FEvsGenTerrain WithRiver(BaseSampler, TArray<FEvsGenTownPad>(), Plan.Rivers);
+	bool bBedExact = true;
+	bool bBedLower = true;
+	bool bDownhill = true;
+	bool bBankHigher = true;
+	double PreviousBed = TNumericLimits<double>::Max();
+	for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
+	{
+		const FVector2D P = River.PointsM[Index];
+		const double Bed = WithRiver.HeightM(P.X, P.Y);
+		bBedExact &= FMath::IsNearlyEqual(Bed, River.SurfaceM[Index] - River.DepthM, 1.0e-6);
+		bBedLower &= Bed <= NoRiver.HeightM(P.X, P.Y) - (EvsWorldGen::RiverFreeboardM + River.DepthM) + 1.0e-6;
+		bDownhill &= Bed <= PreviousBed + 1.0e-6;	// 下流ほど川底が低い（同じか低い）
+		PreviousBed = Bed;
+		if (Index % 10 == 5)
+		{
+			// 川の片側、岸のなじませ幅の外（d = widthM/2 + 15 + 5）は、川底より高い。川の中は岸より低い。
+			const FVector2D Dir = (River.PointsM[FMath::Min(Index + 1, River.PointsM.Num() - 1)] - River.PointsM[Index - 1]).GetSafeNormal();
+			// 斜面の下り側だけが低いこともあるので、両側のうち高い方で比べる。
+			const FVector2D Normal(-Dir.Y, Dir.X);
+			const double Offset = Half + EvsWorldGen::RiverBankBlendM + 5.0;
+			const FVector2D Left = P + Normal * Offset;
+			const FVector2D Right = P - Normal * Offset;
+			bBankHigher &= FMath::Max(WithRiver.HeightM(Left.X, Left.Y), WithRiver.HeightM(Right.X, Right.Y)) > Bed + 1.0;
+		}
+	}
+	TestTrue(TEXT("川の中心の高さが、水面 − 深さ（川床）に一致する"), bBedExact);
+	TestTrue(TEXT("川の中は、川のない地形より水面の下がりと深さの分だけ低い"), bBedLower);
+	TestTrue(TEXT("下流ほど川底が低い（上がらない）"), bDownhill);
+	TestTrue(TEXT("川の中は岸より低く、岸は水面 + 0.5m 以上"), bBankHigher);
+	// 川から十分離れた場所は、川のない地形と同じ。
+	{
+		const FVector2D Far(0.0, 1500.0);
+		TestTrue(TEXT("川から離れた場所の高さは変わらない"), FMath::IsNearlyEqual(WithRiver.HeightM(Far.X, Far.Y), NoRiver.HeightM(Far.X, Far.Y), 1.0e-9));
+	}
+
+	// 橋：A–B（CON-000008）と B–C（CON-000010）が川を渡る。A–C（CON-000009）は渡らない。
+	TestEqual(TEXT("橋が 2 つ"), Plan.Bridges.Num(), 2);
+	const FEvsGenTerrain Terrain(BaseSampler, Plan.Pads, Plan.Rivers);
+	for (const FString& ConnectionId : { FString(TEXT("CON-000008")), FString(TEXT("CON-000010")) })
+	{
+		const FEvsGenBridge* Bridge = Plan.Bridges.FindByPredicate([&ConnectionId](const FEvsGenBridge& B) { return B.ConnectionId == ConnectionId; });
+		const FEvsGenStrip* Highway = FindStrip(Plan.Highways, ConnectionId);
+		if (!TestTrue(FString::Printf(TEXT("%s：街道と橋がある"), *ConnectionId), Bridge && Highway))
+		{
+			continue;
+		}
+		TestEqual(FString::Printf(TEXT("%s：橋の川"), *ConnectionId), Bridge->RiverId, River.RiverId);
+		TestEqual(FString::Printf(TEXT("%s：橋の ID（補完が未実装のため仮の名前）"), *ConnectionId), Bridge->Id, ConnectionId + TEXT("/") + River.RiverId);
+		TestTrue(FString::Printf(TEXT("%s：橋の幅が街道と同じ"), *ConnectionId), FMath::IsNearlyEqual(Bridge->WidthM, Highway->WidthM));
+		TestTrue(FString::Printf(TEXT("%s：橋の長さが 60m 以下（%.1fm）"), *ConnectionId, Bridge->LengthM), Bridge->LengthM <= EvsWorldGen::BridgeMaxLengthM);
+		TestTrue(FString::Printf(TEXT("%s：長さ = 両端の距離 = 川を渡る距離 + 橋台 8m を超える"), *ConnectionId),
+			FMath::IsNearlyEqual(FVector2D::Distance(Bridge->StartM, Bridge->EndM), Bridge->LengthM, 1.0e-6) && Bridge->LengthM >= River.WidthM + 2.0 * EvsWorldGen::BridgeAbutmentM - 1.0e-6);
+		// 橋の中央は川の中、両端は川の幅の外（橋台は岸の上）。
+		const FVector2D Middle = (Bridge->StartM + Bridge->EndM) * 0.5;
+		auto DistanceToRiver = [&River](const FVector2D& P)
+		{
+			double Best = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index + 1 < River.PointsM.Num(); ++Index)
+			{
+				const FVector2D AB = River.PointsM[Index + 1] - River.PointsM[Index];
+				const double T = FMath::Clamp(FVector2D::DotProduct(P - River.PointsM[Index], AB) / AB.SizeSquared(), 0.0, 1.0);
+				Best = FMath::Min(Best, FVector2D::Distance(P, River.PointsM[Index] + AB * T));
+			}
+			return Best;
+		};
+		TestTrue(FString::Printf(TEXT("%s：橋の中央は川の中"), *ConnectionId), DistanceToRiver(Middle) < Half);
+		TestTrue(FString::Printf(TEXT("%s：橋の両端は川の幅の外（橋台）"), *ConnectionId),
+			DistanceToRiver(Bridge->StartM) >= Half - 0.01 && DistanceToRiver(Bridge->EndM) >= Half - 0.01);
+		// 橋は街道の上にある。
+		bool bOnHighway = false;
+		for (int32 Index = 1; Index < Highway->PointsM.Num(); ++Index)
+		{
+			const FVector2D AB = Highway->PointsM[Index] - Highway->PointsM[Index - 1];
+			const auto DistanceToHighway = [&](const FVector2D& P)
+			{
+				const double T = FMath::Clamp(FVector2D::DotProduct(P - Highway->PointsM[Index - 1], AB) / AB.SizeSquared(), 0.0, 1.0);
+				return FVector2D::Distance(P, Highway->PointsM[Index - 1] + AB * T);
+			};
+			bOnHighway |= DistanceToHighway(Bridge->StartM) < 1.0e-3 && DistanceToHighway(Bridge->EndM) < 1.0e-3;
+		}
+		TestTrue(FString::Printf(TEXT("%s：橋が街道の線の上にある"), *ConnectionId), bOnHighway);
+		// 橋面：両岸の地面の高い方以上、橋の下の水面の最大 + 3.0m 以上。
+		const double Ground = FMath::Max(Terrain.HeightM(Bridge->StartM.X, Bridge->StartM.Y), Terrain.HeightM(Bridge->EndM.X, Bridge->EndM.Y));
+		TestTrue(FString::Printf(TEXT("%s：橋面が両岸の地面以上"), *ConnectionId), Bridge->DeckHeightM >= Ground - 1.0e-9);
+		TestTrue(FString::Printf(TEXT("%s：橋面と水面の間隔が 3.0m 以上"), *ConnectionId), Bridge->DeckHeightM - Bridge->WaterMaxM >= EvsWorldGen::BridgeClearanceM - 1.0e-9);
+		TestTrue(FString::Printf(TEXT("%s：橋の下の水面の最大が、川の水面の最低と最高の間"), *ConnectionId),
+			Bridge->WaterMaxM >= River.SurfaceM.Last() && Bridge->WaterMaxM <= River.SurfaceM[0]);
+	}
+	TestFalse(TEXT("川を渡らない街道（A–C）に橋はない"), Plan.Bridges.ContainsByPredicate([](const FEvsGenBridge& B) { return B.ConnectionId == TEXT("CON-000009"); }));
+
+	// 意味データに橋の ID があれば、それを使う。
+	{
+		FEvsWorldDoc Stored = Doc;
+		FEvsBridgeDef Def;
+		Def.Id = TEXT("BRG-000007");
+		Def.ConnectionId = TEXT("CON-000008");
+		Def.RiverId = River.RiverId;
+		Stored.Roads.Bridges.Add(Def);
+		// 計画は変数に取ってから探す（一時の結果を探して、消えた後に読んでいた）。
+		const FEvsGenPlan StoredPlan = EvsWorldGen::BuildPlan(Stored);
+		const FEvsGenBridge* Bridge = StoredPlan.Bridges.FindByPredicate([](const FEvsGenBridge& B) { return B.ConnectionId == TEXT("CON-000008"); });
+		TestTrue(TEXT("意味データの橋の ID を使う"), Bridge && Bridge->Id == TEXT("BRG-000007"));
+	}
+
+	// 川を動かすと計画が変わり、川を無くすと川も橋も無くなる（街道は変わらない）。
+	{
+		FEvsWorldDoc Moved = Doc;
+		Moved.Sketch.Rivers[0].Points[2].Y += 200.0;
+		TestNotEqual(TEXT("川の制御点を動かすと計画が変わる"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Moved)), Hash);
+		FEvsWorldDoc Dry = Doc;
+		Dry.Sketch.Rivers.Reset();
+		const FEvsGenPlan DryPlan = EvsWorldGen::BuildPlan(Dry);
+		TestEqual(TEXT("川を無くすと川が無い"), DryPlan.Rivers.Num(), 0);
+		TestEqual(TEXT("川を無くすと橋が無い"), DryPlan.Bridges.Num(), 0);
+		TestEqual(TEXT("川を無くしても街道の数は同じ"), DryPlan.Highways.Num(), Plan.Highways.Num());
+		TestEqual(TEXT("川を無くしても建物の数は同じ"), DryPlan.Buildings.Num(), Plan.Buildings.Num());
+		TestNotEqual(TEXT("川を無くすと計画が変わる"), EvsWorldGen::PlanHash(DryPlan), Hash);
+		const FEvsGenTerrain DryTerrain(Dry.MakeTerrainSampler(), DryPlan.Pads, DryPlan.Rivers);
+		TestTrue(TEXT("川を無くすと、川の中心の高さは基本地形のまま"), FMath::IsNearlyEqual(DryTerrain.HeightM(River.PointsM[50].X, River.PointsM[50].Y), NoRiver.HeightM(River.PointsM[50].X, River.PointsM[50].Y), 1.0e-9));
+	}
+
+	// 地図画像から作った世界（W1）は川を持たないので、川も橋も作らない。
+	{
+		FEvsWorldDoc Imported;
+		TArray<FString> Errors;
+		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1"));
+		if (EvsWorldDocIO::Load(Dir, Imported, Errors))
+		{
+			TestEqual(TEXT("W1 は川を持たない"), Imported.Sketch.Rivers.Num(), 0);
+			const FEvsGenPlan ImportedPlan = EvsWorldGen::BuildPlan(Imported);
+			TestEqual(TEXT("W1 の計画に川が無い"), ImportedPlan.Rivers.Num(), 0);
+			TestEqual(TEXT("W1 の計画に橋が無い"), ImportedPlan.Bridges.Num(), 0);
+		}
+		else
+		{
+			AddInfo(TEXT("W1 を読めなかったので、川の無い世界の確認を省いた"));
+		}
+	}
+	return true;
+}
+
 #endif

@@ -10,7 +10,10 @@
 //   - 街路：町の向きに沿ったまっすぐな主街路と横の街路。碁盤型は平行な街路を2本足す（G4 の代わり）
 //   - 建物：種類ごとの数（BuildingQuota）から、利用者が置いた分を引いた数を、街路沿いに並べる。正面は街路へ向ける（G4・G5 の代わり）
 //   - 街道：町の縁から縁まで、経由点を通るまっすぐな線（G6 の代わり）
-// 未実装：川・橋・植生（G2・G8・G9）、検査（CHK-03〜12）、増分の生成、計画ハッシュの正式な定義、門。
+//   - 川（G2）：中心化 Catmull-Rom で 5m 間隔にし、水面は上流から下流へ上がらない。川の中を掘り、岸をなめらかに戻す。
+//   - 橋（G6）：街道（今はまっすぐな折れ線）が川の幅の範囲へ入る点と出る点の間に、橋台つきの直線の橋。街道の高さへの作用と、前後 30m の取り付けは未実装。
+// 未実装：植生・歩行格子（G8・G9）、検査（CHK-03〜12）、増分の生成、計画ハッシュの正式な定義、門。
+// 橋の ID の発番（補完）も未実装。意味データに同じ「接続×川」の橋があればその ID を使い、無ければ仮の名前にする。
 // 自動で並べた建物は意味データへ書き戻さない（「補完」は未実装）。利用者が置いた建物との重なりも確かめない。
 
 struct FEvsGenTownPad
@@ -41,9 +44,38 @@ struct FEvsGenBuilding
 	FVector SizeM = FVector::ZeroVector;	// （奥行, 幅, 高さ）。AEvsGeneratedActor::BuildBuilding と同じ順
 };
 
+// 川（G2）。中心線は 5m 間隔の点列。点は世界座標［m］。
+struct FEvsGenRiver
+{
+	FString RiverId;
+	FString Name;
+	double WidthM = 20.0;
+	double DepthM = 3.0;
+	TArray<FVector2D> PointsM;
+	TArray<double> DistM;		// 各点までの道のり s［m］（始点が 0）
+	TArray<double> SurfaceM;	// 各点の水面の高さ W(s)。上流から下流へ決して上がらない
+	double MaxCutM = 0.0;		// 掘る深さ（基本地形 − 川床）の最大。30m を超える川は CHK-12 で不合格にする（検査は未実装）
+};
+
+// 橋（G6）。街道が川の範囲を渡る所。橋台（両岸へ 4m）を含む直線。
+struct FEvsGenBridge
+{
+	FString Id;				// 意味データに同じ「接続×川」の橋があればその ID。無ければ「接続ID/川ID」（補完が未実装のため仮の名前）
+	FString ConnectionId;
+	FString RiverId;
+	FVector2D StartM = FVector2D::ZeroVector;
+	FVector2D EndM = FVector2D::ZeroVector;
+	double WidthM = 6.0;		// 街道と同じ
+	double LengthM = 0.0;		// 川を渡る距離 + 橋台 8m
+	double DeckHeightM = 0.0;	// 橋面の高さ
+	double WaterMaxM = 0.0;		// 橋の下の水面の最大
+};
+
 struct FEvsGenPlan
 {
 	TArray<FEvsGenTownPad> Pads;
+	TArray<FEvsGenRiver> Rivers;
+	TArray<FEvsGenBridge> Bridges;
 	TArray<FEvsGenStrip> Streets;
 	TArray<FEvsGenStrip> Highways;
 	TArray<FEvsGenBuilding> Buildings;
@@ -51,19 +83,36 @@ struct FEvsGenPlan
 	TMap<FString, int32> Unplaced;
 };
 
-// 生成後の地面の高さ（基本地形 ＋ 町のならし）。
+// 生成後の地面の高さ（基本地形 → 川 → 町のならし。G7 の重ね合わせの順）。街道の高さへの作用は未実装。
+// 川の一覧を渡さなければ川は無いものとして扱う（地図画像から作った世界は川を持たない）。
 class EVSWORLDCORE_API FEvsGenTerrain
 {
 public:
-	FEvsGenTerrain(const FEvsTerrainSettings& Settings, const TArray<FEvsMountainDef>& Mountains, const TArray<FEvsGenTownPad>& InPads);
+	FEvsGenTerrain(const FEvsTerrainSettings& Settings, const TArray<FEvsMountainDef>& Mountains, const TArray<FEvsGenTownPad>& InPads,
+		const TArray<FEvsGenRiver>& InRivers = TArray<FEvsGenRiver>());
 	// 基本地形の計算を渡す版。地形の分類つきの世界は、FEvsWorldDoc::MakeTerrainSampler() の結果を渡す。
-	FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FEvsGenTownPad>& InPads);
+	FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FEvsGenTownPad>& InPads,
+		const TArray<FEvsGenRiver>& InRivers = TArray<FEvsGenRiver>());
 	double HeightM(double X, double Y) const;
 	const FEvsTerrainSampler& GetBase() const { return Base; }
 
 private:
+	// 川の中心線の線分を 64m の升目に登録した表（川の影響の及ぶ範囲だけ）。
+	struct FRiverGrid
+	{
+		int32 CellX0 = 0;
+		int32 CellY0 = 0;
+		int32 CellsX = 0;
+		int32 CellsY = 0;
+		TArray<TArray<int32>> Cells;	// 升目ごとの、線分（点 i と i+1）の番号
+	};
+	void BuildRiverGrids();
+	double ApplyRiver(int32 RiverIndex, double X, double Y, double Height) const;
+
 	FEvsTerrainSampler Base;
 	TArray<FEvsGenTownPad> Pads;
+	TArray<FEvsGenRiver> Rivers;
+	TArray<FRiverGrid> RiverGrids;
 };
 
 namespace EvsWorldGen
@@ -74,6 +123,15 @@ namespace EvsWorldGen
 	inline constexpr double SubStreetWidthM = 5.0;
 	inline constexpr double BuildingSetbackM = 2.0;	// 街路の縁から建物までの下がり
 	inline constexpr double BuildingGapM = 3.5;		// 隣の建物との間（両側の余白 1.5m ずつ ＋ 0.5m）
+	// 川（G2）と橋（G6）。数値は 03_生成規則.md の定数表と同じ（EvsConstants.h へ集めるまでここに置く）。
+	inline constexpr double RiverSpacingM = 5.0;		// 中心線の点の間隔
+	inline constexpr double RiverBankBlendM = 15.0;		// 川床から元の高さへ戻す幅
+	inline constexpr double RiverFreeboardM = 1.0;		// 水面は基本地形より 1.0m 以上低い
+	inline constexpr double RiverBankRaiseM = 0.5;		// 岸は水面 + 0.5m まで盛る
+	inline constexpr double RiverMaxCutM = 30.0;		// 掘る深さの上限
+	inline constexpr double BridgeAbutmentM = 4.0;		// 橋台（両岸へ延ばす長さ）
+	inline constexpr double BridgeClearanceM = 3.0;		// 橋面と水面の間隔の下限
+	inline constexpr double BridgeMaxLengthM = 60.0;	// 橋の長さの上限
 
 	// 同じ文書からは、いつも同じ計画を作る。
 	EVSWORLDCORE_API FEvsGenPlan BuildPlan(const FEvsWorldDoc& Doc);

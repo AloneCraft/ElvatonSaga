@@ -11,7 +11,7 @@ class ALandscape;
 // 【暫定】形だけ（実装計画「段階1 の残り」3 番）。
 //   - 毎回すべて作り直す（増分の反映、InputHash による差分は未実装）
 //   - Landscape は世界の全面へ高さを書く（4032m の世界で数秒〜十数秒かかる）
-//   - ナビの範囲・植生・川の水面・橋は作らない。地表の材質は付けない（エンジンの初期の見た目）
+//   - 川の水面は青い単色の帯、橋は板（欄干と前後 30m の取り付けは未実装）。ナビの範囲・植生は作らない。地表の材質は付けない（エンジンの初期の見た目）
 // 書き込みの方法は先行検証 V2 で確かめたもの（決定記録 DEC-080）。
 struct FEvsApplyResult
 {
@@ -20,6 +20,8 @@ struct FEvsApplyResult
 	FString PlanHash;
 	int32 Streets = 0;
 	int32 Highways = 0;
+	int32 Rivers = 0;
+	int32 Bridges = 0;
 	int32 Buildings = 0;
 	int32 Unplaced = 0;
 	double HeightSeconds = 0.0;

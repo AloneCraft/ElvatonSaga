@@ -116,9 +116,16 @@ bool FEvsWorldGenApplyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("街路が計画の数だけ置かれる"), CountKind(World, TEXT("Street")), Plan.Streets.Num());
 	TestEqual(TEXT("街道が計画の数だけ置かれる"), CountKind(World, TEXT("Highway")), Plan.Highways.Num());
 	TestEqual(TEXT("建物の数は、試験世界の3つの町の種類ごとの数の合計（30 + 20 + 10 棟）"), Plan.Buildings.Num(), 60);
+	// 川（中央の川 1本）の水面と、街道が川を渡る橋（A–B と B–C の 2 つ）。街路・街道・建物の数は川を足す前と同じ（川は街路・街道・建物の数に影響しない）。
+	TestEqual(TEXT("川の水面が計画の数だけ置かれる"), CountKind(World, TEXT("River")), Plan.Rivers.Num());
+	TestEqual(TEXT("橋が計画の数だけ置かれる"), CountKind(World, TEXT("Bridge")), Plan.Bridges.Num());
+	TestEqual(TEXT("試験世界の川は 1 本"), Plan.Rivers.Num(), 1);
+	TestEqual(TEXT("試験世界の橋は 2 つ（A–B と B–C）"), Plan.Bridges.Num(), 2);
+	TestEqual(TEXT("反映の結果の川の数"), First.Rivers, Plan.Rivers.Num());
+	TestEqual(TEXT("反映の結果の橋の数"), First.Bridges, Plan.Bridges.Num());
 
 	// 2. 高さ。町の中心はならした高さ。頂点の真上で測る（町の中心は 1m 単位）。高さの刻み 1.6cm に余裕を見て 2cm まで許す。
-	const FEvsGenTerrain Terrain(Subsystem->GetDoc().MakeTerrainSettings(), Subsystem->GetDoc().Sketch.Mountains, Plan.Pads);
+	const FEvsGenTerrain Terrain(Subsystem->GetDoc().MakeTerrainSettings(), Subsystem->GetDoc().Sketch.Mountains, Plan.Pads, Plan.Rivers);
 	for (const FEvsGenTownPad& Pad : Plan.Pads)
 	{
 		const double Ground = GroundCm(Landscape, Pad.CenterM);
@@ -156,7 +163,7 @@ bool FEvsWorldGenApplyTest::RunTest(const FString& Parameters)
 	TestNotEqual(TEXT("動かすと計画が変わる"), Second.PlanHash, First.PlanHash);
 	TestEqual(TEXT("動かしても建物の数は同じ"), CountKind(World, TEXT("Building")), Plan.Buildings.Num());
 	const FEvsGenPlan MovedPlan = EvsWorldGen::BuildPlan(Subsystem->GetDoc());
-	const FEvsGenTerrain MovedTerrain(Subsystem->GetDoc().MakeTerrainSettings(), Subsystem->GetDoc().Sketch.Mountains, MovedPlan.Pads);
+	const FEvsGenTerrain MovedTerrain(Subsystem->GetDoc().MakeTerrainSettings(), Subsystem->GetDoc().Sketch.Mountains, MovedPlan.Pads, MovedPlan.Rivers);
 	const FEvsGenTownPad* MovedPad = MovedPlan.Pads.FindByPredicate([&TownC](const FEvsGenTownPad& Pad) { return Pad.TownId == TownC.Id; });
 	if (TestNotNull(TEXT("動かした町のならす範囲がある"), MovedPad))
 	{
