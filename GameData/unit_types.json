@@ -55,7 +55,7 @@
       "maxHp": 100,
       "attack": 11,
       "defense": 2,
-      "rangeM": 1.4,
+      "rangeM": 12.0,
       "intervalSec": 0.8,
       "speedM": 6.0,
       "radiusM": 0.35,
@@ -78,7 +78,9 @@
       "aggroM": 30,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "companion_support"
+      "behavior": "companion_support",
+      "healPower": 30,
+      "healCooldownSec": 3.0
     },
     {
       "id": "enemy_grunt",

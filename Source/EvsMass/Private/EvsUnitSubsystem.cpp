@@ -211,6 +211,8 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.SpeedCm = Params.SpeedCm;
 	Stat.RadiusCm = Params.RadiusCm;
 	Stat.AggroCm = Params.AggroCm;
+	Stat.HealPower = FMath::Max(0.f, Params.HealPower);
+	Stat.HealCooldownSec = FMath::Max(0.1f, Params.HealCooldownSec);
 
 	// 探す時刻を人ごとにずらし、同じフレームに探索が集中しないようにする。
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -249,6 +251,7 @@ void UEvsUnitSubsystem::DespawnAllUnits()
 	LeaderActor.Reset();
 	SpatialHash.Reset();
 	DamageRequests.Reset();
+	HealRequests.Reset();
 	AreaAttacks.Reset();
 	PendingDeaths.Reset();
 	UpdateVisuals({}, {});
@@ -452,6 +455,7 @@ void UEvsUnitSubsystem::Tick(float DeltaTime)
 	{
 		AreaAttacks.Reset();
 		DamageRequests.Reset();
+		HealRequests.Reset();
 	}
 
 	if (PendingDeaths.Num() > 0)

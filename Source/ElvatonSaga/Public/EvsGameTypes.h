@@ -65,6 +65,8 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float AggroM = 40.f;
 	UPROPERTY() int32 ExpReward = 0;
 	UPROPERTY() int32 GoldReward = 0;
+	UPROPERTY() float HealPower = 0.f;		// 1 回の回復の量（0 なら回復しない。仮の値）
+	UPROPERTY() float HealCooldownSec = 3.f;	// 回復の待ち時間（DEC-105）
 	UPROPERTY() FString Behavior;	// 行動プログラムの名前
 };
 

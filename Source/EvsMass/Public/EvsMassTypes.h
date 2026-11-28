@@ -70,6 +70,8 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	float SpeedCm = 450.f;		// 速さ
 	float RadiusCm = 40.f;		// 体の半径
 	float AggroCm = 4000.f;		// 敵に気づく距離
+	float HealPower = 0.f;		// 1 回の回復の量。0 なら回復できない（仕様書 07.07）
+	float HealCooldownSec = 3.f;	// 回復の待ち時間（資源は持たない。DEC-105）
 };
 
 USTRUCT()
@@ -78,6 +80,7 @@ struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
 	GENERATED_BODY()
 
 	double NextAttackTime = 0.0;
+	double NextHealTime = 0.0;
 };
 
 USTRUCT()
@@ -103,6 +106,11 @@ struct EVSMASS_API FEvsPerceptionFragment : public FMassFragment
 	float SelfHpPct = 100.f;
 	float WeakestAllyHpPct = 100.f;
 	bool bHasEnemy = false;
+	// いちばん弱った味方（体力が満たんでない人だけ）。回復の行動が向かう先。
+	FMassEntityHandle WeakestAlly;
+	FVector WeakestAllyLocation = FVector::ZeroVector;
+	float WeakestAllyDistanceCm = 0.f;	// 体の端から端までの距離
+	bool bHasWeakAlly = false;
 };
 
 USTRUCT()

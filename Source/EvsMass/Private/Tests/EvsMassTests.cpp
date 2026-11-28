@@ -141,18 +141,21 @@ bool FEvsMassBehaviorEvaluateTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("外側の IF が不成立で else が空 → 次のブロックへ進む"), Result.Action, EEvsAction::HoldPosition);
 	TestEqual(TEXT("そのときのブロックの ID"), Result.BlockId, 9);
 
-	// 未実装の行動は成功扱いにせず、飛ばして次へ進む。
+	// 回復は実装済みなので選ばれる（仕様書 07.07）。
 	FEvsBehaviorProgram Support;
 	Support.Name = TEXT("support");
 	Support.Root = { 1, 3 };
 	Support.Blocks = { MakeIf(1, EEvsCondition::AllyHpBelow, 50.f, { 2 }, {}), MakeAction(2, EEvsAction::HealWeakestAlly), MakeAction(3, EEvsAction::FollowLeader) };
-	TestTrue(TEXT("未実装の行動を含んでも変換はできる"), EvsBehavior::Compile(Support, Compiled, Errors));
+	TestTrue(TEXT("回復を含むプログラムを変換できる"), EvsBehavior::Compile(Support, Compiled, Errors));
 	FEvsBehaviorInput Weak;
 	Weak.WeakestAllyHpPct = 20.f;
 	Result = EvsBehavior::Evaluate(Compiled, Weak);
-	TestEqual(TEXT("未実装の回復は選ばれず、次の行動になる"), Result.Action, EEvsAction::FollowLeader);
-	TestEqual(TEXT("飛ばした数が記録される"), Result.SkippedUnsupported, 1);
-	TestFalse(TEXT("回復は未実装として報告される"), EvsBehavior::IsActionSupported(EEvsAction::HealWeakestAlly));
+	TestEqual(TEXT("弱った味方がいれば回復を選ぶ"), Result.Action, EEvsAction::HealWeakestAlly);
+	TestEqual(TEXT("飛ばした行動はない"), Result.SkippedUnsupported, 0);
+	TestTrue(TEXT("回復は実装済みとして報告される"), EvsBehavior::IsActionSupported(EEvsAction::HealWeakestAlly));
+	// 行動のブロックに「何もしない」は置けない（変換で拒否する）。
+	Support.Blocks[1].Action = EEvsAction::None;
+	TestFalse(TEXT("何もしない行動のブロックは変換で拒否される"), EvsBehavior::Compile(Support, Compiled, Errors));
 
 	// 不正なプログラムを拒否する。
 	{
@@ -266,6 +269,92 @@ bool FEvsMassSpatialHashTest::RunTest(const FString& Parameters)
 }
 
 // ---------------- 小さな戦闘（処理のつながりの確認）----------------
+
+// 回復（仕様書 07.07・08.05）：支援役は、弱った味方へ近づいて回復し、最大の体力を超えない。待ち時間を守る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassHealTest, "Evs.Mass.Sim.Heal", EvsMassTestFlags)
+bool FEvsMassHealTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	FEvsBehaviorProgram HealProgram;
+	HealProgram.Name = TEXT("test_heal");
+	HealProgram.Root = { 1, 3 };
+	HealProgram.Blocks = { MakeIf(1, EEvsCondition::AllyHpBelow, 100.f, { 2 }, {}), MakeAction(2, EEvsAction::HealWeakestAlly), MakeAction(3, EEvsAction::HoldPosition) };
+	FEvsBehaviorProgram Idle;
+	Idle.Name = TEXT("test_idle");
+	Idle.Root = { 1 };
+	Idle.Blocks = { MakeAction(1, EEvsAction::HoldPosition) };
+	TArray<FString> Errors;
+	const int32 HealIndex = Units->RegisterBehaviorProgram(HealProgram, Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(Idle, Errors);
+	TestTrue(TEXT("行動プログラムを登録できる"), HealIndex != INDEX_NONE && IdleIndex != INDEX_NONE);
+
+	auto Spawn = [Units](const FVector& Location, int32 Behavior, float HealPower)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.Team = EEvsTeam::Ally;
+		Params.Location = Location;
+		Params.MaxHp = 100.f;
+		Params.RangeCm = 300.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.AggroCm = 2000.f;
+		Params.HealPower = HealPower;
+		Params.HealCooldownSec = 1.f;
+		Params.BehaviorIndex = Behavior;
+		return Units->SpawnUnit(Params);
+	};
+	// 支援役から 15m 離れた所に、けが人（体力 40/100）と、満たんの人を置く。
+	const int32 Healer = Spawn(FVector(0.0, 0.0, 0.0), HealIndex, 25.f);
+	const int32 Hurt = Spawn(FVector(1500.0, 0.0, 0.0), IdleIndex, 0.f);
+	const int32 Full = Spawn(FVector(-1500.0, 0.0, 0.0), IdleIndex, 0.f);
+	Units->SetUnitHealth(Hurt, 40.f);
+
+	FVector HealerStart;
+	Units->GetUnitLocation(Healer, HealerStart);
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	int32 FirstHealFrame = -1;
+	for (int32 Frame = 0; Frame < 60 * 10; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		if (FirstHealFrame < 0 && Units->HealCount > 0)
+		{
+			FirstHealFrame = Frame;
+		}
+	}
+	FVector HealerEnd;
+	Units->GetUnitLocation(Healer, HealerEnd);
+	TestTrue(TEXT("支援役は、けが人の方へ近づいた"), FVector::DistXY(HealerEnd, FVector(1500.0, 0.0, 0.0)) < FVector::DistXY(HealerStart, FVector(1500.0, 0.0, 0.0)) - 500.0);
+	TestTrue(TEXT("回復が起きた"), Units->HealCount > 0);
+	TestTrue(TEXT("けが人の体力が戻った（最大を超えない）"), Units->GetUnitHealth(Hurt, Hp, MaxHp) && Hp == MaxHp);
+	// 40 → 100 には 25 ずつ 3 回要る（最後の 1 回は 15 だけ戻る）。待ち時間が 1 秒なので、3 回で止まる。
+	TestEqual(TEXT("回復の回数は、満たんになるまでの 3 回"), Units->HealCount, 3);
+	TestEqual(TEXT("回復した量の合計は、減っていた 60"), Units->TotalHealed, 60.f);
+	TestTrue(TEXT("満たんの人は回復されない（体力は最大のまま）"), Units->GetUnitHealth(Full, Hp, MaxHp) && Hp == MaxHp);
+	AddInfo(FString::Printf(TEXT("最初の回復は %d フレーム目。回復 %d 回・合計 %.0f"), FirstHealFrame, Units->HealCount, Units->TotalHealed));
+
+	// 倒れた人（体力 0）は回復で戻さない。
+	Units->SetUnitHealth(Hurt, 0.f);
+	const int32 CountBefore = Units->HealCount;
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestEqual(TEXT("体力 0 の人には回復しない"), Units->HealCount, CountBefore);
+
+	Units->DespawnAllUnits();
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSmallBattleTest, "Evs.Mass.Sim.SmallBattle", EvsMassTestFlags)
 bool FEvsMassSmallBattleTest::RunTest(const FString& Parameters)

@@ -33,6 +33,8 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float SpeedCm = 450.f;
 	float RadiusCm = 40.f;
 	float AggroCm = 4000.f;
+	float HealPower = 0.f;
+	float HealCooldownSec = 3.f;
 	int32 BehaviorIndex = 0;
 	bool bActorDriven = false;	// 位置をアクターが決める（主人公）
 };
@@ -57,6 +59,14 @@ struct FEvsDamageRequest
 	FMassEntityHandle Target;
 	EvsCombat::FDamageInput Input;
 	int32 AttackerUnitId = 0;
+};
+
+// 回復の要求。被害の処理（UEvsDamageProcessor）がまとめて当てる。最大の体力は超えず、倒れた人は戻さない。
+struct FEvsHealRequest
+{
+	FMassEntityHandle Target;
+	float Amount = 0.f;
+	int32 HealerUnitId = 0;
 };
 
 struct FEvsAreaAttack
@@ -242,6 +252,10 @@ public:
 	FEvsSpatialHash SpatialHash;
 	uint64 SpatialHashFrame = 0;
 	TArray<FEvsDamageRequest> DamageRequests;
+	TArray<FEvsHealRequest> HealRequests;
+	// 回復した量と回数の合計（試験と、画面の知らせのため）。
+	float TotalHealed = 0.f;
+	int32 HealCount = 0;
 	// 被害のゆらぎの乱数。被害の処理はゲームの流れの上で動くので、種を決めれば結果は毎回同じになる。
 	FRandomStream DamageRandom = FRandomStream(20261128);
 	TArray<FEvsAreaAttack> AreaAttacks;

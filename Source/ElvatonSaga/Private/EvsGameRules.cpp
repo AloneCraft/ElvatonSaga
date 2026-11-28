@@ -284,6 +284,8 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.SpeedCm = Type.SpeedM * 100.f;
 	Params.RadiusCm = Type.RadiusM * 100.f;
 	Params.AggroCm = Type.AggroM * 100.f;
+	Params.HealPower = Type.HealPower * Scale;
+	Params.HealCooldownSec = Type.HealCooldownSec;
 	Params.BehaviorIndex = BehaviorIndex;
 	return Params;
 }
@@ -508,7 +510,7 @@ const TCHAR* EvsBehaviorEdit::ActionName(EEvsAction Action)
 	case EEvsAction::AttackNearest: return TEXT("近い敵を攻撃する");
 	case EEvsAction::FollowLeader: return TEXT("主人公に付いていく");
 	case EEvsAction::HoldPosition: return TEXT("その場で待つ");
-	case EEvsAction::HealWeakestAlly: return TEXT("弱った味方を回復する（未実装）");
+	case EEvsAction::HealWeakestAlly: return TEXT("弱った味方を回復する");
 	case EEvsAction::None:
 	default: return TEXT("何もしない");
 	}
