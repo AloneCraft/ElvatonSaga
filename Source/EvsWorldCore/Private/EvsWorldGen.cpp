@@ -40,6 +40,12 @@ FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSettings& Settings, const TArray
 {
 }
 
+FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FEvsGenTownPad>& InPads)
+	: Base(InBase)
+	, Pads(InPads)
+{
+}
+
 double FEvsGenTerrain::HeightM(double X, double Y) const
 {
 	double Height = Base.BaseHeight(X, Y);
@@ -240,7 +246,7 @@ bool EvsWorldGen::CheckManualBuilding(const FEvsWorldDoc& Doc, const FString& Bu
 FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 {
 	FEvsGenPlan Plan;
-	const FEvsTerrainSampler BaseTerrain(Doc.MakeTerrainSettings(), Doc.Sketch.Mountains);
+	const FEvsTerrainSampler BaseTerrain = Doc.MakeTerrainSampler(); // 分類があればその高さ、なければ楕円の山地
 
 	// 町は ID の順に扱う（文書の並び順に左右されないように）。
 	TArray<const FEvsTownDef*> Towns;

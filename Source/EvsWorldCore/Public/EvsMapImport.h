@@ -49,23 +49,6 @@ struct FEvsMapLabel
 	FIntPoint Center;
 };
 
-// 高さの計算の設定。数値の山 420m・+200m は決定記録 DEC-112。
-// 他は仮の値（NoiseAmplitudeM も仮）。
-struct FEvsMaskTerrainSettings
-{
-	double SeaLevelM = 0.0;
-	double SeaDepthM = 20.0;
-	double LakeDepthM = 6.0;
-	double PlainHeightM = 20.0;
-	double SandHeightM = 16.0;
-	double MountainPeakM = 420.0;
-	double HighExtraM = 200.0;
-	double CoastWidthM = 60.0;
-	double MountainRampM = 400.0;
-	double NoiseAmplitudeM = 4.0; // 小さな凹凸（G1 の勾配ノイズ）の大きさ。0 で凹凸なし
-	int64 Seed = 1;
-};
-
 namespace EvsMapImport
 {
 	using FPalette = TArray<TPair<EEvsTerrainClass, FColor>>;
@@ -92,10 +75,20 @@ namespace EvsMapImport
 
 	// 分類ごとの画素の数。長さは EEvsTerrainClass::Count、添字は分類の番号。
 	EVSWORLDCORE_API TArray<int32> CountClasses(const FEvsTerrainMask& Mask);
+
+	// 分類の画像のファイル（意味データの sketch.terrainMask が指す）。形は小さな独自の形式：
+	//   先頭 8 バイト "EVSMASK1"、続いて幅・高さを int32（リトルエンディアン）、続いて 1 画素 1 バイトの分類（行 0 が北）。
+	// 一時ファイルへ書いてから置き換える。失敗したら理由を OutError へ入れて false を返す。
+	EVSWORLDCORE_API bool WriteMaskFile(const FString& Path, const FEvsTerrainMask& Mask, FString& OutError);
+	// 先頭の印・大きさ・長さ・分類の番号（Count 未満）を確かめる。確かめに通らなければ false で、OutMask は変えない。
+	EVSWORLDCORE_API bool ReadMaskFile(const FString& Path, FEvsTerrainMask& OutMask, FString& OutError);
+
+	// 分類から高さの計算を作る（共有して使う）。
+	EVSWORLDCORE_API FEvsMaskTerrainPtr MakeMaskTerrain(const FEvsTerrainMask& Mask, double WorldSizeM, const FEvsMaskTerrainSettings& Settings);
 }
 
 // 分類の画像から高さを作る。作った後は中身を変えないので、どのスレッドから呼んでもよい。
-// 世界は原点中心の正方形（一辺 WorldSizeM）。画像の行 0 が北（+Y）、列 0 が西（-X）。
+// 世界は原点中心の正方形（一辺 WorldSizeM）。座標は +X が北、+Y が東（仕様書 M1-01）。画像の行 0 が北の端（+X）、列 0 が西の端（-Y）。
 class EVSWORLDCORE_API FEvsMaskTerrain
 {
 public:

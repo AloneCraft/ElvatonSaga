@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Info.h"
 #include "EvsTerrain.h"
+#include "EvsMapImport.h"
 #include "EvsWorldActors.generated.h"
 
 class UDynamicMeshComponent;
@@ -37,8 +38,23 @@ public:
 	UPROPERTY() FEvsTerrainSettings TerrainSettings;
 	UPROPERTY() TArray<FEvsMountainDef> Mountains;
 
+	// 地形の分類（地図画像の取り込みの結果）。レベルに保存するので、配布物でも使える。
+	// MaskClasses が空なら分類は使わず、今までどおり Mountains の楕円で地形を作る。
+	// 画素は 1 つ 1 バイトの分類（EEvsTerrainClass）。行 0 が北。MaskWorldSizeM は世界の一辺［m］。
+	UPROPERTY() TArray<uint8> MaskClasses;
+	UPROPERTY() int32 MaskWidth = 0;
+	UPROPERTY() int32 MaskHeight = 0;
+	UPROPERTY() double MaskWorldSizeM = 0.0;
+	UPROPERTY() FEvsMaskTerrainSettings MaskSettings;
+
 	// 地形の設定を入れ、地面の高さのサブシステムへ登録する。
 	void SetTerrain(const FEvsTerrainSettings& InSettings, const TArray<FEvsMountainDef>& InMountains);
+
+	// 地形の分類を入れて登録し直す。分類が空（幅・高さが 0 か、画素の数が合わない）なら分類を消す。
+	void SetTerrainMask(const FEvsTerrainMask& InMask, double InWorldSizeM, const FEvsMaskTerrainSettings& InSettings);
+
+	// 分類の画素の数が幅 × 高さと合い、世界の広さが正のとき true。
+	bool HasTerrainMask() const;
 
 	virtual void PostRegisterAllComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

@@ -31,6 +31,30 @@ struct EVSWORLDCORE_API FEvsTerrainSettings
 	UPROPERTY() double RidgeWavelengthM = 300.0;
 };
 
+// 地図画像から作る高さの計算の設定（EvsMapImport.h の FEvsMaskTerrain が使う）。数値の山 420m・+200m は決定記録 DEC-112。
+// 他は仮の値（NoiseAmplitudeM も仮）。レベルの世界情報にも保存するので USTRUCT にしてある。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsMaskTerrainSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY() double SeaLevelM = 0.0;
+	UPROPERTY() double SeaDepthM = 20.0;
+	UPROPERTY() double LakeDepthM = 6.0;
+	UPROPERTY() double PlainHeightM = 20.0;
+	UPROPERTY() double SandHeightM = 16.0;
+	UPROPERTY() double MountainPeakM = 420.0;
+	UPROPERTY() double HighExtraM = 200.0;
+	UPROPERTY() double CoastWidthM = 60.0;
+	UPROPERTY() double MountainRampM = 400.0;
+	UPROPERTY() double NoiseAmplitudeM = 4.0; // 小さな凹凸（G1 の勾配ノイズ）の大きさ。0 で凹凸なし
+	UPROPERTY() int64 Seed = 1;
+};
+
+// 地形の分類から作った高さ（EvsMapImport.h）。作った後は中身を変えないので、共有して使う。
+class FEvsMaskTerrain;
+using FEvsMaskTerrainPtr = TSharedPtr<const FEvsMaskTerrain, ESPMode::ThreadSafe>;
+
 // 基本地形の高さを、場所だけから計算する（生成規則 G1）。
 // 作った後は中身を変えないので、どのスレッドから呼んでもよい。
 class EVSWORLDCORE_API FEvsTerrainSampler
@@ -39,8 +63,13 @@ public:
 	FEvsTerrainSampler() = default;
 	FEvsTerrainSampler(const FEvsTerrainSettings& InSettings, const TArray<FEvsMountainDef>& InMountains);
 
+	// 分類つき。InMaskTerrain が有効なら、BaseHeight はその高さを返す（山地の楕円は使わない）。無効なら 2 引数の版と同じ。
+	FEvsTerrainSampler(const FEvsTerrainSettings& InSettings, const TArray<FEvsMountainDef>& InMountains, FEvsMaskTerrainPtr InMaskTerrain);
+
 	// 地点 (x, y)［m］の高さ［m］。
 	double BaseHeight(double X, double Y) const;
+
+	bool HasMaskTerrain() const { return MaskTerrain.IsValid(); }
 
 	const FEvsTerrainSettings& GetSettings() const { return Settings; }
 
@@ -54,4 +83,5 @@ private:
 
 	FEvsTerrainSettings Settings;
 	TArray<FMountain> Mountains;
+	FEvsMaskTerrainPtr MaskTerrain; // 作った後は変えない
 };

@@ -126,6 +126,25 @@ FEvsTerrainSettings FEvsWorldDoc::MakeTerrainSettings() const
 	return Settings;
 }
 
+FEvsMaskTerrainSettings FEvsWorldDoc::MakeMaskTerrainSettings() const
+{
+	FEvsMaskTerrainSettings Settings;
+	Settings.Seed = World.Seed;
+	Settings.SeaLevelM = Terrain.SeaLevelM;
+	Settings.PlainHeightM = World.PlainBaseHeightM;
+	return Settings;
+}
+
+FEvsTerrainSampler FEvsWorldDoc::MakeTerrainSampler() const
+{
+	if (TerrainMaskData.IsValid() && TerrainMaskData->Width > 0)
+	{
+		const FEvsMaskTerrainPtr MaskTerrain = EvsMapImport::MakeMaskTerrain(*TerrainMaskData, static_cast<double>(World.SizeM), MakeMaskTerrainSettings());
+		return FEvsTerrainSampler(MakeTerrainSettings(), Sketch.Mountains, MaskTerrain);
+	}
+	return FEvsTerrainSampler(MakeTerrainSettings(), Sketch.Mountains);
+}
+
 double EvsWorldDocOps::QuantizeLength(double ValueM)
 {
 	return FMath::RoundToDouble(ValueM * 1000.0) / 1000.0;
@@ -229,6 +248,16 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		OutErrors.Add(FString::Printf(TEXT("sizeM は 4032・8064・16128 のいずれかです: %d"), Doc.World.SizeM));
 	}
 	const double Half = Doc.World.SizeM * 0.5;
+	CheckNumber(Doc.Terrain.SeaLevelM, TEXT("terrain"), TEXT("seaLevelM"));
+	if (!Doc.Terrain.TerrainMask.IsEmpty())
+	{
+		// 世界のフォルダの中のファイル名だけを許す（フォルダの外を指さない）。
+		const FString& MaskName = Doc.Terrain.TerrainMask;
+		if (MaskName.Contains(TEXT("/")) || MaskName.Contains(TEXT("\\")) || MaskName.Contains(TEXT("..")) || MaskName.Contains(TEXT(":")))
+		{
+			OutErrors.Add(FString::Printf(TEXT("terrainMask は世界のフォルダの中のファイル名だけです: %s"), *MaskName));
+		}
+	}
 
 	for (const FEvsMountainDef& M : Doc.Sketch.Mountains)
 	{
@@ -411,9 +440,24 @@ bool EvsWorldDocIO::Load(const FString& Directory, FEvsWorldDoc& OutDoc, TArray<
 	{
 		return false;
 	}
+	if (FPaths::FileExists(Directory / TEXT("terrain.json")) && !ReadStructFile(Directory / TEXT("terrain.json"), Doc.Terrain, OutErrors))
+	{
+		return false;
+	}
 	if (!EvsWorldDocOps::Validate(Doc, OutErrors))
 	{
 		return false;
+	}
+	if (!Doc.Terrain.TerrainMask.IsEmpty())
+	{
+		FEvsTerrainMask Mask;
+		FString Error;
+		if (!EvsMapImport::ReadMaskFile(Directory / Doc.Terrain.TerrainMask, Mask, Error))
+		{
+			OutErrors.Add(FString::Printf(TEXT("terrainMask を読めません: %s"), *Error));
+			return false;
+		}
+		Doc.TerrainMaskData = MakeShared<const FEvsTerrainMask>(MoveTemp(Mask));
 	}
 	OutDoc = MoveTemp(Doc);
 	return true;
@@ -428,8 +472,37 @@ bool EvsWorldDocIO::Save(const FString& Directory, const FEvsWorldDoc& Doc, TArr
 	IFileManager& FileManager = IFileManager::Get();
 	FileManager.MakeDirectory(*(Directory / TEXT("towns")), true);
 
-	bool bOk = WriteStructFile(Directory / TEXT("world.json"), Doc.World, OutErrors);
+	bool bOk = true;
+	if (!Doc.Terrain.TerrainMask.IsEmpty())
+	{
+		const FString MaskPath = Directory / Doc.Terrain.TerrainMask;
+		if (Doc.TerrainMaskData.IsValid())
+		{
+			FString Error;
+			if (!EvsMapImport::WriteMaskFile(MaskPath, *Doc.TerrainMaskData, Error))
+			{
+				OutErrors.Add(Error);
+				bOk = false;
+			}
+		}
+		else if (!FPaths::FileExists(MaskPath))
+		{
+			// 分類の画素を持っていない文書は、フォルダーに既にあるファイルをそのまま使う。無ければ書けない。
+			OutErrors.Add(FString::Printf(TEXT("terrainMask の画素がなく、ファイルもありません: %s"), *MaskPath));
+			bOk = false;
+		}
+	}
+	bOk &= WriteStructFile(Directory / TEXT("world.json"), Doc.World, OutErrors);
 	bOk &= WriteStructFile(Directory / TEXT("sketch.json"), Doc.Sketch, OutErrors);
+	// 地図画像から作った世界だけ terrain.json を書く。分類を使わない世界では、古い terrain.json を消す。
+	if (!Doc.Terrain.TerrainMask.IsEmpty())
+	{
+		bOk &= WriteStructFile(Directory / TEXT("terrain.json"), Doc.Terrain, OutErrors);
+	}
+	else if (FPaths::FileExists(Directory / TEXT("terrain.json")))
+	{
+		FileManager.Delete(*(Directory / TEXT("terrain.json")));
+	}
 	bOk &= WriteStructFile(Directory / TEXT("roads.json"), Doc.Roads, OutErrors);
 	bOk &= WriteStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors);
 

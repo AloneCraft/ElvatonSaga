@@ -207,15 +207,17 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	Settings.MountainRampM = 250.0;
 	Settings.CoastWidthM = 300.0;
 	const FEvsMaskTerrain Terrain(Mask, WorldSizeM, Settings);
+	// 世界の座標は +X が北、+Y が東。この試験は (東, 北) の順で書くので、入れ替えて渡す。
+	auto HeightEN = [&Terrain](double East, double North) { return Terrain.HeightM(North, East); };
 
-	// 画素 (px, py) の中心の世界座標：X = (px + 0.5) * 100 - 1600、Y = 1600 - (py + 0.5) * 100
+	// 画素 (px, py) の中心の世界座標：東 = (px + 0.5) * 100 - 1600、北 = 1600 - (py + 0.5) * 100
 	auto WorldX = [](int32 Px) { return (Px + 0.5) * 100.0 - 1600.0; };
 	auto WorldY = [](int32 Py) { return 1600.0 - (Py + 0.5) * 100.0; };
 
-	const double SeaH = Terrain.HeightM(WorldX(1), WorldY(16));
-	const double PlainH = Terrain.HeightM(WorldX(8), WorldY(28));
-	const double MountainH = Terrain.HeightM(WorldX(13), WorldY(11));
-	const double HighH = Terrain.HeightM(WorldX(19), WorldY(11));
+	const double SeaH = HeightEN(WorldX(1), WorldY(16));
+	const double PlainH = HeightEN(WorldX(8), WorldY(28));
+	const double MountainH = HeightEN(WorldX(13), WorldY(11));
+	const double HighH = HeightEN(WorldX(19), WorldY(11));
 	TestTrue(TEXT("海は SeaLevelM より低い"), SeaH < Settings.SeaLevelM);
 	TestTrue(TEXT("海の高さは SeaLevelM - SeaDepthM"), FMath::IsNearlyEqual(SeaH, Settings.SeaLevelM - Settings.SeaDepthM, 0.01));
 	TestTrue(TEXT("平地は PlainHeightM 付近"), FMath::IsNearlyEqual(PlainH, Settings.PlainHeightM, 0.5));
@@ -224,32 +226,32 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("高い山はさらに高い"), HighH > MountainH + 100.0);
 	TestTrue(TEXT("高い山は山 + 200m に近い"), FMath::IsNearlyEqual(HighH, MountainH + Settings.HighExtraM, 10.0));
 
-	// 向き：画像の上が北（+Y）、右が東（+X）。山は画像の上寄り・右寄りにあるので、+Y・+X の側が高い。
-	TestTrue(TEXT("北（+Y）の山は高い"), Terrain.HeightM(WorldX(19), WorldY(11)) > 300.0 && WorldY(11) > 0.0);
-	TestTrue(TEXT("南（-Y）の同じ東西の位置は平地"), Terrain.HeightM(WorldX(19), WorldY(28)) < 60.0);
-	TestTrue(TEXT("西の海は X が負の側"), WorldX(1) < 0.0);
+	// 向き：画像の上が北（+X）、右が東（+Y）。山は画像の上寄り・右寄りにあるので、北・東の側が高い。
+	TestTrue(TEXT("北の山は高い"), HeightEN(WorldX(19), WorldY(11)) > 300.0 && WorldY(11) > 0.0);
+	TestTrue(TEXT("南の同じ東西の位置は平地"), HeightEN(WorldX(19), WorldY(28)) < 60.0);
+	TestTrue(TEXT("西の海は東の座標が負の側"), WorldX(1) < 0.0);
 
 	// 海岸はなめらか：海から陸へ 1m おきに歩いて、高さが単調に上がり、隣との差が小さい。
-	double Previous = Terrain.HeightM(-1500.0, WorldY(16));
+	double Previous = HeightEN(-1500.0, WorldY(16));
 	double MaxStep = 0.0;
 	bool bMonotonic = true;
 	for (int32 Step = 1; Step <= 500; ++Step)
 	{
-		const double H = Terrain.HeightM(-1500.0 + Step, WorldY(16));
+		const double H = HeightEN(-1500.0 + Step, WorldY(16));
 		MaxStep = FMath::Max(MaxStep, FMath::Abs(H - Previous));
 		bMonotonic &= (H >= Previous - 1.0e-9);
 		Previous = H;
 	}
 	TestTrue(TEXT("海岸は 1m あたりの高さの差が 0.5m 未満"), MaxStep < 0.5);
 	TestTrue(TEXT("海から陸へ向かって高さが下がらない"), bMonotonic);
-	TestTrue(TEXT("海岸のすぐ陸側は、平地より低く海より高い"), Terrain.HeightM(WorldX(4), WorldY(16)) > SeaH && Terrain.HeightM(WorldX(4), WorldY(16)) < PlainH);
+	TestTrue(TEXT("海岸のすぐ陸側は、平地より低く海より高い"), HeightEN(WorldX(4), WorldY(16)) > SeaH && HeightEN(WorldX(4), WorldY(16)) < PlainH);
 
 	// 山の縁もなめらか：山の縁から中へ 1m おきに歩く。
 	double MaxMountainStep = 0.0;
-	double PrevM = Terrain.HeightM(-600.0, WorldY(11));
+	double PrevM = HeightEN(-600.0, WorldY(11));
 	for (int32 Step = 1; Step <= 600; ++Step)
 	{
-		const double H = Terrain.HeightM(-600.0 + Step, WorldY(11));
+		const double H = HeightEN(-600.0 + Step, WorldY(11));
 		MaxMountainStep = FMath::Max(MaxMountainStep, FMath::Abs(H - PrevM));
 		PrevM = H;
 	}
@@ -263,9 +265,10 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	FEvsMaskTerrainSettings MiscSettings;
 	MiscSettings.NoiseAmplitudeM = 0.0;
 	const FEvsMaskTerrain MiscTerrain(Misc, 800.0, MiscSettings);
-	TestTrue(TEXT("湖は PlainHeightM - LakeDepthM"), FMath::IsNearlyEqual(MiscTerrain.HeightM(-350.0, 0.0), MiscSettings.PlainHeightM - MiscSettings.LakeDepthM, 0.01));
-	TestTrue(TEXT("砂地は SandHeightM"), FMath::IsNearlyEqual(MiscTerrain.HeightM(350.0, 0.0), MiscSettings.SandHeightM, 0.01));
-	TestTrue(TEXT("世界の外は端の値"), FMath::IsNearlyEqual(MiscTerrain.HeightM(5000.0, 0.0), MiscTerrain.HeightM(399.0, 0.0), 0.5));
+	auto MiscHeightEN = [&MiscTerrain](double East, double North) { return MiscTerrain.HeightM(North, East); };
+	TestTrue(TEXT("湖は PlainHeightM - LakeDepthM"), FMath::IsNearlyEqual(MiscHeightEN(-350.0, 0.0), MiscSettings.PlainHeightM - MiscSettings.LakeDepthM, 0.01));
+	TestTrue(TEXT("砂地は SandHeightM"), FMath::IsNearlyEqual(MiscHeightEN(350.0, 0.0), MiscSettings.SandHeightM, 0.01));
+	TestTrue(TEXT("世界の外は端の値"), FMath::IsNearlyEqual(MiscHeightEN(5000.0, 0.0), MiscHeightEN(399.0, 0.0), 0.5));
 
 	// 同じ入力から同じ高さ。種を変えると凹凸が変わる。
 	FEvsMaskTerrainSettings Noisy;
@@ -284,15 +287,15 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 		const double HA = NoisyA.HeightM(X, Y);
 		bSame &= (HA == NoisyB.HeightM(X, Y));
 		bSeedDiffers |= (HA != NoisyC.HeightM(X, Y));
-		if (X < -1450.0)
+		if (Y < -1450.0)
 		{
-			bSeaFlat &= FMath::IsNearlyEqual(HA, -20.0, 0.01); // 海の中は凹凸を足さない
+			bSeaFlat &= FMath::IsNearlyEqual(HA, -20.0, 0.01); // 海（西＝東の座標が負の側）の中は凹凸を足さない
 		}
 	}
 	TestTrue(TEXT("同じ入力から同じ高さ"), bSame);
 	TestTrue(TEXT("種を変えると高さが変わる"), bSeedDiffers);
 	TestTrue(TEXT("海の中には凹凸を足さない"), bSeaFlat);
-	const double NoisyPlain = NoisyA.HeightM(WorldX(8), WorldY(28));
+	const double NoisyPlain = NoisyA.HeightM(WorldY(28), WorldX(8));
 	TestTrue(TEXT("凹凸を足しても平地は PlainHeightM から 10m 以内"), FMath::Abs(NoisyPlain - Noisy.PlainHeightM) < 10.0);
 
 	return true;

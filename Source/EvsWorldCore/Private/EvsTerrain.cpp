@@ -1,5 +1,6 @@
 #include "EvsTerrain.h"
 #include "EvsRng.h"
+#include "EvsMapImport.h"
 
 namespace
 {
@@ -46,6 +47,12 @@ FEvsTerrainSampler::FEvsTerrainSampler(const FEvsTerrainSettings& InSettings, co
 	}
 }
 
+FEvsTerrainSampler::FEvsTerrainSampler(const FEvsTerrainSettings& InSettings, const TArray<FEvsMountainDef>& InMountains, FEvsMaskTerrainPtr InMaskTerrain)
+	: FEvsTerrainSampler(InSettings, InMountains)
+{
+	MaskTerrain = MoveTemp(InMaskTerrain);
+}
+
 double FEvsTerrainSampler::GradientNoise(double X, double Y, uint64 Layer) const
 {
 	const double FloorX = FMath::FloorToDouble(X);
@@ -76,6 +83,12 @@ double FEvsTerrainSampler::GradientNoise(double X, double Y, uint64 Layer) const
 
 double FEvsTerrainSampler::BaseHeight(double X, double Y) const
 {
+	// 地形の分類があれば、高さはそれだけで決まる（楕円の山地の式は使わない）。
+	if (MaskTerrain.IsValid())
+	{
+		return MaskTerrain->HeightM(X, Y);
+	}
+
 	// 山地の寄与と、山の中ほど凹凸を大きくするための係数。
 	double MountainMask = 0.0;
 	double MountainSum = 0.0;

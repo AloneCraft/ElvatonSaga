@@ -1,0 +1,351 @@
+#include "Misc/AutomationTest.h"
+#include "JsonObjectConverter.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "EvsMapImport.h"
+#include "EvsTerrain.h"
+#include "EvsWorldDoc.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+// 地形の分類のファイル・分類つきの地形の計算・意味データの読み書き（新しい項目）の試験。
+// 試験の出力は Saved の下へ書く。WorldData は読むだけ。
+
+namespace
+{
+	const EAutomationTestFlags EvsMapImportFileTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+
+	// 左 1/3 が海、真ん中が平地、右 1/3 が山（その中に高い山）、下の行は砂地、1 画素だけ道。
+	FEvsTerrainMask MifMakeSmallMask(int32 Size)
+	{
+		using C = EEvsTerrainClass;
+		FEvsTerrainMask Mask;
+		Mask.Init(Size, Size, C::Plain);
+		for (int32 Y = 0; Y < Size; ++Y)
+		{
+			for (int32 X = 0; X < Size; ++X)
+			{
+				if (X < Size / 3)
+				{
+					Mask.Set(X, Y, C::Sea);
+				}
+				else if (X >= Size * 2 / 3)
+				{
+					Mask.Set(X, Y, (X >= Size * 5 / 6 && Y > Size / 4 && Y < Size * 3 / 4) ? C::HighMountain : C::Mountain);
+				}
+				else if (Y >= Size - 4)
+				{
+					Mask.Set(X, Y, C::Sand);
+				}
+			}
+		}
+		Mask.Set(Size / 2, Size / 2, C::Road);
+		return Mask;
+	}
+
+	FString MifTempDir(const TCHAR* Name)
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("EvsTests") / TEXT("CoreMapImport") / Name);
+	}
+
+	FString MifT1Dir()
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("T1"));
+	}
+
+	// 改行を LF にそろえて読む。
+	bool MifReadText(const FString& Path, FString& OutText)
+	{
+		if (!FFileHelper::LoadFileToString(OutText, *Path))
+		{
+			return false;
+		}
+		OutText.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+		return true;
+	}
+}
+
+// 分類ファイルの書き・読みの往復と、壊れたファイルの拒否。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportFileTest, "Evs.Core.MapImport.File", EvsMapImportFileTestFlags)
+bool FEvsMapImportFileTest::RunTest(const FString& Parameters)
+{
+	const FString Dir = MifTempDir(TEXT("File"));
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	IFileManager::Get().MakeDirectory(*Dir, true);
+
+	// 幅と高さが違う画像で往復する（行と列の取り違えを見つけるため）。
+	FEvsTerrainMask Mask;
+	Mask.Init(37, 21, EEvsTerrainClass::Sea);
+	for (int32 Y = 0; Y < Mask.Height; ++Y)
+	{
+		for (int32 X = 0; X < Mask.Width; ++X)
+		{
+			Mask.Set(X, Y, static_cast<EEvsTerrainClass>((X * 3 + Y * 7) % static_cast<int32>(EEvsTerrainClass::Count)));
+		}
+	}
+	const FString Path = Dir / TEXT("mask.evsmask");
+	FString Error;
+	TestTrue(TEXT("書ける"), EvsMapImport::WriteMaskFile(Path, Mask, Error));
+
+	TArray<uint8> Bytes;
+	if (TestTrue(TEXT("書いたファイルを読める"), FFileHelper::LoadFileToArray(Bytes, *Path)))
+	{
+		TestEqual(TEXT("ファイルの長さ = 先頭の印 8 + 幅高さ 8 + 画素"), Bytes.Num(), 16 + 37 * 21);
+		TestTrue(TEXT("先頭の印が EVSMASK1"), Bytes.Num() >= 8 && FMemory::Memcmp(Bytes.GetData(), "EVSMASK1", 8) == 0);
+		TestEqual(TEXT("幅（リトルエンディアン）"), Bytes.Num() > 8 ? static_cast<int32>(Bytes[8]) : -1, 37);
+		TestEqual(TEXT("高さ（リトルエンディアン）"), Bytes.Num() > 12 ? static_cast<int32>(Bytes[12]) : -1, 21);
+	}
+	TestFalse(TEXT("一時ファイルが残らない"), FPaths::FileExists(Path + TEXT(".tmp")));
+
+	FEvsTerrainMask Back;
+	if (TestTrue(TEXT("読める"), EvsMapImport::ReadMaskFile(Path, Back, Error)))
+	{
+		TestEqual(TEXT("幅が同じ"), Back.Width, Mask.Width);
+		TestEqual(TEXT("高さが同じ"), Back.Height, Mask.Height);
+		TestTrue(TEXT("画素がすべて同じ"), Back.Classes == Mask.Classes);
+	}
+
+	// 壊れたファイルは拒否し、出力を変えない。
+	FEvsTerrainMask Untouched;
+	Untouched.Init(2, 2, EEvsTerrainClass::Forest);
+	{
+		TArray<uint8> BadMagic = Bytes;
+		BadMagic[7] = '2';
+		FFileHelper::SaveArrayToFile(BadMagic, *(Dir / TEXT("bad_magic.evsmask")));
+		TestFalse(TEXT("先頭の印が違うと拒否"), EvsMapImport::ReadMaskFile(Dir / TEXT("bad_magic.evsmask"), Untouched, Error));
+
+		TArray<uint8> Short = Bytes;
+		Short.SetNum(Short.Num() - 1);
+		FFileHelper::SaveArrayToFile(Short, *(Dir / TEXT("short.evsmask")));
+		TestFalse(TEXT("長さが足りないと拒否"), EvsMapImport::ReadMaskFile(Dir / TEXT("short.evsmask"), Untouched, Error));
+
+		TArray<uint8> BadClass = Bytes;
+		BadClass.Last() = static_cast<uint8>(EEvsTerrainClass::Count);
+		FFileHelper::SaveArrayToFile(BadClass, *(Dir / TEXT("bad_class.evsmask")));
+		TestFalse(TEXT("分類の番号が範囲外だと拒否"), EvsMapImport::ReadMaskFile(Dir / TEXT("bad_class.evsmask"), Untouched, Error));
+
+		TestFalse(TEXT("無いファイルは拒否"), EvsMapImport::ReadMaskFile(Dir / TEXT("none.evsmask"), Untouched, Error));
+		TestTrue(TEXT("拒否したとき出力は変わらない"), Untouched.Width == 2 && Untouched.Height == 2 && Untouched.Classes.Num() == 4 && Untouched.Classes[0] == static_cast<uint8>(EEvsTerrainClass::Forest));
+	}
+	{
+		FEvsTerrainMask Empty;
+		TestFalse(TEXT("空の画像は書かない"), EvsMapImport::WriteMaskFile(Dir / TEXT("empty.evsmask"), Empty, Error));
+	}
+
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
+// 分類つきの FEvsTerrainSampler は FEvsMaskTerrain と同じ高さを返す。分類なしなら今までの高さ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportSamplerTest, "Evs.Core.MapImport.Sampler", EvsMapImportFileTestFlags)
+bool FEvsMapImportSamplerTest::RunTest(const FString& Parameters)
+{
+	const FEvsTerrainMask Mask = MifMakeSmallMask(48);
+	FEvsMaskTerrainSettings MaskSettings;
+	MaskSettings.Seed = 777;
+	constexpr double WorldSizeM = 4032.0;
+	const FEvsMaskTerrain Direct(Mask, WorldSizeM, MaskSettings);
+
+	FEvsTerrainSettings TerrainSettings;
+	TerrainSettings.Seed = 777;
+	FEvsMountainDef Mountain; // 分類があるときは使われないはず
+	Mountain.Center = FVector2D(0.0, 0.0);
+	Mountain.RadiusM = FVector2D(900.0, 900.0);
+	Mountain.PeakHeightM = 800.0;
+	const TArray<FEvsMountainDef> Mountains = {Mountain};
+
+	const FEvsTerrainSampler WithMask(TerrainSettings, Mountains, EvsMapImport::MakeMaskTerrain(Mask, WorldSizeM, MaskSettings));
+	TestTrue(TEXT("分類つきと分かる"), WithMask.HasMaskTerrain());
+
+	bool bAllSame = true;
+	for (double Y = -2000.0; Y <= 2000.0; Y += 333.0)
+	{
+		for (double X = -2000.0; X <= 2000.0; X += 291.0)
+		{
+			bAllSame &= (WithMask.BaseHeight(X, Y) == Direct.HeightM(X, Y));
+		}
+	}
+	TestTrue(TEXT("分類つきのサンプラーは FEvsMaskTerrain と同じ高さを返す"), bAllSame);
+	// 座標は +X が北、+Y が東。画像の左（西）は Y が負の側。
+	TestTrue(TEXT("海（西の端）は海面より低い"), WithMask.BaseHeight(0.0, -1900.0) < MaskSettings.SeaLevelM);
+	TestTrue(TEXT("高い山（東）は平地より高い"), WithMask.BaseHeight(0.0, 1800.0) > MaskSettings.PlainHeightM + 100.0);
+
+	// 分類が空の共有ポインターなら、今までどおり。
+	const FEvsTerrainSampler WithNull(TerrainSettings, Mountains, FEvsMaskTerrainPtr());
+	const FEvsTerrainSampler Plain2Args(TerrainSettings, Mountains);
+	TestFalse(TEXT("空の分類は分類なし"), WithNull.HasMaskTerrain());
+	bool bNullSame = true;
+	for (double Y = -1500.0; Y <= 1500.0; Y += 500.0)
+	{
+		for (double X = -1500.0; X <= 1500.0; X += 500.0)
+		{
+			bNullSame &= (WithNull.BaseHeight(X, Y) == Plain2Args.BaseHeight(X, Y));
+		}
+	}
+	TestTrue(TEXT("分類が空なら 2 引数の版と同じ高さ"), bNullSame);
+	TestTrue(TEXT("楕円の山の中心は高い（分類なしの式）"), Plain2Args.BaseHeight(0.0, 0.0) > TerrainSettings.PlainBaseHeightM + 300.0);
+
+	// 試験世界 T1（分類なし）：MakeTerrainSampler は今までの式と同じ高さを返す。
+	FEvsWorldDoc T1;
+	TArray<FString> Errors;
+	if (TestTrue(TEXT("T1 を読める"), EvsWorldDocIO::Load(MifT1Dir(), T1, Errors)))
+	{
+		TestFalse(TEXT("T1 は分類を持たない"), T1.TerrainMaskData.IsValid());
+		const FEvsTerrainSampler Old(T1.MakeTerrainSettings(), T1.Sketch.Mountains);
+		const FEvsTerrainSampler New = T1.MakeTerrainSampler();
+		TestFalse(TEXT("T1 のサンプラーは分類なし"), New.HasMaskTerrain());
+		const FVector2D Points[] = {
+			FVector2D(0.0, 0.0), FVector2D(1400.0, -1400.0), FVector2D(-1400.0, 1400.0), FVector2D(300.0, -800.0),
+			FVector2D(-2000.0, 2000.0), FVector2D(1234.5, 678.9),
+		};
+		bool bSameAsOld = true;
+		for (const FVector2D& P : Points)
+		{
+			bSameAsOld &= (New.BaseHeight(P.X, P.Y) == Old.BaseHeight(P.X, P.Y));
+		}
+		TestTrue(TEXT("T1 の高さが今までの式と同じ"), bSameAsOld);
+		TestTrue(TEXT("T1 の北西山地の中心は高い"), New.BaseHeight(1400.0, -1400.0) > T1.World.PlainBaseHeightM + 200.0);
+	}
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	return true;
+}
+
+// 意味データ（新しい項目つき）の保存と読み込みの往復。既定のままなら項目を書かない。T1 のファイルは変わらない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportDocTest, "Evs.Core.MapImport.Doc", EvsMapImportFileTestFlags)
+bool FEvsMapImportDocTest::RunTest(const FString& Parameters)
+{
+	const FString Dir = MifTempDir(TEXT("Doc"));
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+
+	FEvsWorldDoc Doc;
+	Doc.World.WorldId = TEXT("MIF");
+	Doc.World.Name = TEXT("分類つき");
+	Doc.World.Seed = 99;
+	Doc.World.SizeM = 4032;
+	Doc.Terrain.SeaLevelM = 3.5;
+	Doc.Terrain.TerrainMask = TEXT("terrain_mask.evsmask");
+	const FEvsTerrainMask Mask = MifMakeSmallMask(40);
+	Doc.TerrainMaskData = MakeShared<const FEvsTerrainMask>(Mask);
+
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("保存できる"), EvsWorldDocIO::Save(Dir, Doc, Errors)))
+	{
+		for (const FString& Error : Errors) { AddError(Error); }
+		return false;
+	}
+	TestTrue(TEXT("分類ファイルが書かれた"), FPaths::FileExists(Dir / TEXT("terrain_mask.evsmask")));
+
+	// 新しい項目は terrain.json に書き、world.json・sketch.json には足さない（DEC-114）。
+	FString TerrainText;
+	FString WorldText;
+	MifReadText(Dir / TEXT("terrain.json"), TerrainText);
+	MifReadText(Dir / TEXT("world.json"), WorldText);
+	TestTrue(TEXT("terrain.json に seaLevelM がある"), TerrainText.Contains(TEXT("\"seaLevelM\": 3.5")));
+	TestTrue(TEXT("terrain.json に terrainMask がある"), TerrainText.Contains(TEXT("\"terrainMask\": \"terrain_mask.evsmask\"")));
+	TestFalse(TEXT("world.json には seaLevelM を足さない"), WorldText.Contains(TEXT("seaLevelM")));
+
+	FEvsWorldDoc Back;
+	Errors.Reset();
+	if (TestTrue(TEXT("読める"), EvsWorldDocIO::Load(Dir, Back, Errors)))
+	{
+		TestEqual(TEXT("seaLevelM が往復する"), Back.Terrain.SeaLevelM, 3.5);
+		TestEqual(TEXT("terrainMask の名前が往復する"), Back.Terrain.TerrainMask, Doc.Terrain.TerrainMask);
+		if (TestTrue(TEXT("分類の画素を読んだ"), Back.TerrainMaskData.IsValid()))
+		{
+			TestTrue(TEXT("分類の画素が往復する"), Back.TerrainMaskData->Classes == Mask.Classes && Back.TerrainMaskData->Width == Mask.Width);
+		}
+		const FEvsTerrainSampler A = Doc.MakeTerrainSampler();
+		const FEvsTerrainSampler B = Back.MakeTerrainSampler();
+		TestTrue(TEXT("読んだ世界のサンプラーは分類つき"), B.HasMaskTerrain());
+		TestTrue(TEXT("海（西）は海面 3.5 より低い"), B.BaseHeight(0.0, -1900.0) < 3.5);
+		TestTrue(TEXT("保存前と読み直しで高さが同じ"), A.BaseHeight(1500.0, 300.0) == B.BaseHeight(1500.0, 300.0) && A.BaseHeight(-1700.0, -200.0) == B.BaseHeight(-1700.0, -200.0));
+	}
+	else
+	{
+		for (const FString& Error : Errors) { AddError(Error); }
+	}
+
+	// 分類のファイルが無い・壊れていると、読み込みを拒否する（自動で直さない）。
+	IFileManager::Get().Delete(*(Dir / TEXT("terrain_mask.evsmask")));
+	{
+		FEvsWorldDoc Rejected;
+		TArray<FString> RejectErrors;
+		TestFalse(TEXT("分類のファイルが無いと読み込みを拒否"), EvsWorldDocIO::Load(Dir, Rejected, RejectErrors));
+		TestTrue(TEXT("理由が出る"), RejectErrors.Num() > 0);
+	}
+
+	// フォルダの外を指す名前は保存できない。
+	{
+		FEvsWorldDoc Bad = Doc;
+		Bad.Terrain.TerrainMask = TEXT("../escape.evsmask");
+		TArray<FString> BadErrors;
+		TestFalse(TEXT("フォルダの外を指す terrainMask は拒否"), EvsWorldDocIO::Save(Dir, Bad, BadErrors));
+	}
+
+	// 既定のまま（分類なし・海面 0）なら、新しい項目を書かない。
+	{
+		FEvsWorldDoc Plain = Doc;
+		Plain.Terrain.SeaLevelM = 0.0;
+		Plain.Terrain.TerrainMask.Reset();
+		Plain.TerrainMaskData.Reset();
+		const FString PlainDir = MifTempDir(TEXT("DocPlain"));
+		IFileManager::Get().DeleteDirectory(*PlainDir, false, true);
+		TArray<FString> PlainErrors;
+		if (TestTrue(TEXT("分類なしを保存できる"), EvsWorldDocIO::Save(PlainDir, Plain, PlainErrors)))
+		{
+			FString PlainWorld;
+			FString PlainSketch;
+			MifReadText(PlainDir / TEXT("world.json"), PlainWorld);
+			MifReadText(PlainDir / TEXT("sketch.json"), PlainSketch);
+			TestFalse(TEXT("seaLevelM を書かない"), PlainWorld.Contains(TEXT("seaLevelM")));
+			TestFalse(TEXT("terrainMask を書かない"), PlainSketch.Contains(TEXT("terrainMask")));
+			TestFalse(TEXT("分類なしなら terrain.json を書かない"), FPaths::FileExists(PlainDir / TEXT("terrain.json")));
+			FEvsWorldDoc PlainBack;
+			TestTrue(TEXT("分類なしを読み直せる"), EvsWorldDocIO::Load(PlainDir, PlainBack, PlainErrors) && !PlainBack.TerrainMaskData.IsValid());
+		}
+		IFileManager::Get().DeleteDirectory(*PlainDir, false, true);
+	}
+
+	// T1 を読んで別の場所へ書き、読み直しても、中身（値）は変わらない。terrain.json は書かない（正本の WorldData/T1 には書かない）。
+	// 文字の並び（数の書き方・波かっこの位置）は、T1 のファイルがこの書き出しで作られたものではないので一致しない（もとからの動き）。
+	{
+		FEvsWorldDoc T1;
+		TArray<FString> T1Errors;
+		const FString T1Out = MifTempDir(TEXT("DocT1"));
+		IFileManager::Get().DeleteDirectory(*T1Out, false, true);
+		if (TestTrue(TEXT("T1 を読める"), EvsWorldDocIO::Load(MifT1Dir(), T1, T1Errors)) && TestTrue(TEXT("T1 を別の場所へ保存できる"), EvsWorldDocIO::Save(T1Out, T1, T1Errors)))
+		{
+			TestFalse(TEXT("T1 には terrain.json を書かない"), FPaths::FileExists(T1Out / TEXT("terrain.json")));
+			FEvsWorldDoc T1Back;
+			if (TestTrue(TEXT("書いた T1 を読み直せる"), EvsWorldDocIO::Load(T1Out, T1Back, T1Errors)))
+			{
+				auto ToJson = [](const auto& Value)
+				{
+					FString Text;
+					FJsonObjectConverter::UStructToJsonObjectString(Value, Text, 0, 0, 0, nullptr, false);
+					return Text;
+				};
+				TestEqual(TEXT("T1 の world は読み書きで変わらない"), ToJson(T1Back.World), ToJson(T1.World));
+				TestEqual(TEXT("T1 の sketch は読み書きで変わらない"), ToJson(T1Back.Sketch), ToJson(T1.Sketch));
+				TestEqual(TEXT("T1 の roads は読み書きで変わらない"), ToJson(T1Back.Roads), ToJson(T1.Roads));
+				TestEqual(TEXT("T1 の protect は読み書きで変わらない"), ToJson(T1Back.Protect), ToJson(T1.Protect));
+				TestEqual(TEXT("T1 の町の数は変わらない"), T1Back.Towns.Num(), T1.Towns.Num());
+				for (int32 Index = 0; Index < FMath::Min(T1Back.Towns.Num(), T1.Towns.Num()); ++Index)
+				{
+					TestEqual(*FString::Printf(TEXT("T1 の町 %s は読み書きで変わらない"), *T1.Towns[Index].Id), ToJson(T1Back.Towns[Index]), ToJson(T1.Towns[Index]));
+				}
+			}
+		}
+		for (const FString& Error : T1Errors) { AddError(Error); }
+		IFileManager::Get().DeleteDirectory(*T1Out, false, true);
+	}
+
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
+#endif

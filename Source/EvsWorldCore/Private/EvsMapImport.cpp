@@ -1,4 +1,7 @@
 #include "EvsMapImport.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
 
 namespace
 {
@@ -340,6 +343,107 @@ TArray<int32> EvsMapImport::CountClasses(const FEvsTerrainMask& Mask)
 	return Counts;
 }
 
+// ---- 分類の画像のファイル ----
+
+namespace
+{
+	// 先頭の印（8 バイト）と、続く幅・高さ（int32 を 2 つ）。
+	constexpr int32 MaskFileMagicLength = 8;
+	constexpr int32 MaskFileHeaderLength = MaskFileMagicLength + 8;
+	const ANSICHAR MaskFileMagic[MaskFileMagicLength + 1] = "EVSMASK1";
+}
+
+bool EvsMapImport::WriteMaskFile(const FString& Path, const FEvsTerrainMask& Mask, FString& OutError)
+{
+	if (Mask.Width <= 0 || Mask.Height <= 0 || Mask.Classes.Num() != Mask.Width * Mask.Height)
+	{
+		OutError = FString::Printf(TEXT("分類の画像の大きさが正しくありません: %d x %d（画素 %d）"), Mask.Width, Mask.Height, Mask.Classes.Num());
+		return false;
+	}
+	TArray<uint8> Bytes;
+	Bytes.SetNumUninitialized(MaskFileHeaderLength + Mask.Classes.Num());
+	FMemory::Memcpy(Bytes.GetData(), MaskFileMagic, MaskFileMagicLength);
+	const int32 W = Mask.Width;
+	const int32 H = Mask.Height;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		Bytes[MaskFileMagicLength + I] = static_cast<uint8>((static_cast<uint32>(W) >> (8 * I)) & 255); // リトルエンディアン
+		Bytes[MaskFileMagicLength + 4 + I] = static_cast<uint8>((static_cast<uint32>(H) >> (8 * I)) & 255);
+	}
+	FMemory::Memcpy(Bytes.GetData() + MaskFileHeaderLength, Mask.Classes.GetData(), Mask.Classes.Num());
+
+	// 一時ファイルへ書いてから置き換える（途中で落ちても壊れたファイルを残さない）。
+	const FString TempPath = Path + TEXT(".tmp");
+	if (!FFileHelper::SaveArrayToFile(Bytes, *TempPath))
+	{
+		OutError = FString::Printf(TEXT("書けません: %s"), *TempPath);
+		return false;
+	}
+	if (!IFileManager::Get().Move(*Path, *TempPath, true, true))
+	{
+		OutError = FString::Printf(TEXT("置き換えられません: %s"), *Path);
+		return false;
+	}
+	return true;
+}
+
+bool EvsMapImport::ReadMaskFile(const FString& Path, FEvsTerrainMask& OutMask, FString& OutError)
+{
+	// 無いファイルを読もうとすると、エンジンが警告を出すので、先に確かめる。
+	if (!FPaths::FileExists(Path))
+	{
+		OutError = FString::Printf(TEXT("分類ファイルがありません: %s"), *Path);
+		return false;
+	}
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path))
+	{
+		OutError = FString::Printf(TEXT("読めません: %s"), *Path);
+		return false;
+	}
+	if (Bytes.Num() < MaskFileHeaderLength || FMemory::Memcmp(Bytes.GetData(), MaskFileMagic, MaskFileMagicLength) != 0)
+	{
+		OutError = FString::Printf(TEXT("分類の画像のファイルではありません（先頭の印が EVSMASK1 でない）: %s"), *Path);
+		return false;
+	}
+	uint32 W = 0;
+	uint32 H = 0;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		W |= static_cast<uint32>(Bytes[MaskFileMagicLength + I]) << (8 * I);
+		H |= static_cast<uint32>(Bytes[MaskFileMagicLength + 4 + I]) << (8 * I);
+	}
+	if (W == 0 || H == 0 || W > 16384 || H > 16384)
+	{
+		OutError = FString::Printf(TEXT("分類の画像の大きさが正しくありません: %u x %u（%s）"), W, H, *Path);
+		return false;
+	}
+	const int64 Expected = static_cast<int64>(W) * static_cast<int64>(H);
+	if (static_cast<int64>(Bytes.Num() - MaskFileHeaderLength) != Expected)
+	{
+		OutError = FString::Printf(TEXT("分類の画像の長さが合いません: 画素 %lld 個のはずが %d バイト（%s）"), Expected, Bytes.Num() - MaskFileHeaderLength, *Path);
+		return false;
+	}
+	for (int32 I = MaskFileHeaderLength; I < Bytes.Num(); ++I)
+	{
+		if (Bytes[I] >= ClassCount)
+		{
+			OutError = FString::Printf(TEXT("分類の番号が範囲外です: %d（%s）"), static_cast<int32>(Bytes[I]), *Path);
+			return false;
+		}
+	}
+	OutMask.Width = static_cast<int32>(W);
+	OutMask.Height = static_cast<int32>(H);
+	OutMask.Classes.SetNumUninitialized(static_cast<int32>(Expected));
+	FMemory::Memcpy(OutMask.Classes.GetData(), Bytes.GetData() + MaskFileHeaderLength, static_cast<SIZE_T>(Expected));
+	return true;
+}
+
+FEvsMaskTerrainPtr EvsMapImport::MakeMaskTerrain(const FEvsTerrainMask& Mask, double WorldSizeM, const FEvsMaskTerrainSettings& Settings)
+{
+	return MakeShared<const FEvsMaskTerrain, ESPMode::ThreadSafe>(Mask, WorldSizeM, Settings);
+}
+
 // ---- FEvsMaskTerrain ----
 
 FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSizeM, const FEvsMaskTerrainSettings& InSettings)
@@ -407,9 +511,10 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 
 double FEvsMaskTerrain::Bilinear(const TArray<float>& Field, double X, double Y) const
 {
-	// 画素 (px, py) の中心は X = (px + 0.5) * Cell - Size/2、Y = Size/2 - (py + 0.5) * Cell。
-	const double U = FMath::Clamp((X + WorldSizeM * 0.5) / CellM - 0.5, 0.0, static_cast<double>(Width - 1));
-	const double V = FMath::Clamp((WorldSizeM * 0.5 - Y) / CellM - 0.5, 0.0, static_cast<double>(Height - 1));
+	// 座標は +X が北、+Y が東（仕様書 M1-01）。画像の行 0 が北の端、列 0 が西の端。
+	// 画素 (px, py) の中心は X（北）= Size/2 - (py + 0.5) * Cell、Y（東）= (px + 0.5) * Cell - Size/2。
+	const double U = FMath::Clamp((Y + WorldSizeM * 0.5) / CellM - 0.5, 0.0, static_cast<double>(Width - 1));
+	const double V = FMath::Clamp((WorldSizeM * 0.5 - X) / CellM - 0.5, 0.0, static_cast<double>(Height - 1));
 	const int32 X0 = FMath::Min(static_cast<int32>(FMath::FloorToDouble(U)), Width - 1);
 	const int32 Y0 = FMath::Min(static_cast<int32>(FMath::FloorToDouble(V)), Height - 1);
 	const int32 X1 = FMath::Min(X0 + 1, Width - 1);

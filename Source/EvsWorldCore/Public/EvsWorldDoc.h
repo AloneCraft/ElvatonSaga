@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "EvsTerrain.h"
+#include "EvsMapImport.h"
 #include "EvsWorldDoc.generated.h"
 
 // マップの意味データ（正本）。形は 仕様書/実装仕様/M1_レベルエディター/02_意味データ.md と1対1。
@@ -81,6 +82,18 @@ struct EVSWORLDCORE_API FEvsSketch
 	UPROPERTY() TArray<FEvsMountainDef> Mountains;
 	UPROPERTY() TArray<FEvsForestDef> Forests;
 	UPROPERTY() TArray<FEvsRiverDef> Rivers;
+	// 地形の分類ファイルの名前（世界のフォルダの中。例 "terrain_mask.evsmask"）。空なら使わず、楕円の山地で地形を作る。空なら書かない
+};
+
+// 地図画像から作った世界だけが持つ設定（terrain.json）。T1 のような世界は、このファイルを持たない。
+// world.json・sketch.json に項目を足さないのは、既存の世界のファイルを1文字も変えないため（決定記録 DEC-114）。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsTerrainMaskInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY() double SeaLevelM = 0.0;		// 海と湖の水面の高さ
+	UPROPERTY() FString TerrainMask;		// 世界のフォルダの中の分類ファイルの名前（空なら分類を使わない）
 };
 
 USTRUCT()
@@ -208,6 +221,12 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 	UPROPERTY() FEvsRoads Roads;
 	UPROPERTY() FEvsProtect Protect;
 
+	// 地形の分類の画素（sketch.terrainMask を読んだもの）。JSON には入らない。作った後は変えないので共有する。
+	// 地図画像から作った世界の設定（terrain.json）。TerrainMask が空なら、分類を使わない。
+	UPROPERTY() FEvsTerrainMaskInfo Terrain;
+	// Terrain.TerrainMask が空でなければ、Load が読む。Save はこれを書く。
+	TSharedPtr<const FEvsTerrainMask> TerrainMaskData;
+
 	FEvsTownDef* FindTown(const FString& TownId);
 	const FEvsTownDef* FindTown(const FString& TownId) const;
 	FEvsBuildingDef* FindBuilding(const FString& BuildingId, FEvsTownDef** OutTown = nullptr);
@@ -215,6 +234,13 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 
 	// 基本地形の計算に使う設定を取り出す。
 	FEvsTerrainSettings MakeTerrainSettings() const;
+
+	// 地形の分類から高さを作るときの設定（種・水面・平地の高さは world.json から。他は既定）。
+	FEvsMaskTerrainSettings MakeMaskTerrainSettings() const;
+
+	// 基本地形の計算を作る。分類（TerrainMaskData）があればその高さ、なければ MakeTerrainSettings と山地の楕円。
+	// 分類があると、呼ぶたびに高さの表を作る（1024 x 1024 で数百ミリ秒の見込み）。繰り返し呼ぶなら使い回すこと。
+	FEvsTerrainSampler MakeTerrainSampler() const;
 };
 
 namespace EvsWorldDocOps

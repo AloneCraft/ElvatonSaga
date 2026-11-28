@@ -56,6 +56,8 @@ class EVSWORLDCORE_API FEvsGenTerrain
 {
 public:
 	FEvsGenTerrain(const FEvsTerrainSettings& Settings, const TArray<FEvsMountainDef>& Mountains, const TArray<FEvsGenTownPad>& InPads);
+	// 基本地形の計算を渡す版。地形の分類つきの世界は、FEvsWorldDoc::MakeTerrainSampler() の結果を渡す。
+	FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FEvsGenTownPad>& InPads);
 	double HeightM(double X, double Y) const;
 	const FEvsTerrainSampler& GetBase() const { return Base; }
 

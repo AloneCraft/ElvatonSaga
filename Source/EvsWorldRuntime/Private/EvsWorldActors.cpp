@@ -119,6 +119,32 @@ void AEvsWorldInfo::SetTerrain(const FEvsTerrainSettings& InSettings, const TArr
 	RegisterWithGroundSubsystem();
 }
 
+void AEvsWorldInfo::SetTerrainMask(const FEvsTerrainMask& InMask, double InWorldSizeM, const FEvsMaskTerrainSettings& InSettings)
+{
+	if (InMask.Width > 0 && InMask.Height > 0 && InMask.Classes.Num() == InMask.Width * InMask.Height && InWorldSizeM > 0.0)
+	{
+		MaskClasses = InMask.Classes;
+		MaskWidth = InMask.Width;
+		MaskHeight = InMask.Height;
+		MaskWorldSizeM = InWorldSizeM;
+		MaskSettings = InSettings;
+	}
+	else
+	{
+		MaskClasses.Reset();
+		MaskWidth = 0;
+		MaskHeight = 0;
+		MaskWorldSizeM = 0.0;
+		MaskSettings = FEvsMaskTerrainSettings();
+	}
+	RegisterWithGroundSubsystem();
+}
+
+bool AEvsWorldInfo::HasTerrainMask() const
+{
+	return MaskWidth > 0 && MaskHeight > 0 && MaskClasses.Num() == MaskWidth * MaskHeight && MaskWorldSizeM > 0.0;
+}
+
 void AEvsWorldInfo::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
@@ -146,7 +172,18 @@ void AEvsWorldInfo::RegisterWithGroundSubsystem()
 	}
 	if (UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>())
 	{
-		Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, Mountains));
+		FEvsMaskTerrainPtr MaskTerrain;
+		if (HasTerrainMask())
+		{
+			// 画素の配列は UPROPERTY で持つので、計算に使う形（FEvsTerrainMask）へ移す。
+			FEvsTerrainMask Mask;
+			Mask.Width = MaskWidth;
+			Mask.Height = MaskHeight;
+			Mask.Classes = MaskClasses;
+			MaskTerrain = EvsMapImport::MakeMaskTerrain(Mask, MaskWorldSizeM, MaskSettings);
+		}
+		// MaskTerrain が空なら、今までどおり楕円の山地で作る。
+		Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, Mountains, MaskTerrain));
 	}
 }
 
