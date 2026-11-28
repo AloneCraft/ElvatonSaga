@@ -24,6 +24,8 @@ struct FEvsApplyResult
 	int32 Bridges = 0;
 	int32 Buildings = 0;
 	int32 Unplaced = 0;
+	int32 VegetationTiles = 0;
+	int32 VegetationInstances = 0;
 	double HeightSeconds = 0.0;
 	double MergeSeconds = 0.0;
 	double ActorSeconds = 0.0;

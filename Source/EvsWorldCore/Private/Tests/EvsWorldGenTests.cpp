@@ -63,9 +63,9 @@ bool FEvsWorldGenPlanTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("町の数だけ、ならす範囲がある"), Plan.Pads.Num(), Doc.Towns.Num());
 	for (const FEvsGenTownPad& Pad : Plan.Pads)
 	{
-		const double Base = Terrain.GetBase().BaseHeight(Pad.CenterM.X, Pad.CenterM.Y);
-		TestTrue(FString::Printf(TEXT("%s：ならした高さは、町の中心の基本地形の高さ"), *Pad.TownId), FMath::IsNearlyEqual(Pad.HeightM, Base, 1e-9));
-		const double Inner = Pad.RadiusM + EvsWorldGen::PadFlatExtraM - 1.0;
+		// 基準面（G3）：傾きは 4% まで。半径の内側は基準面の高さ。
+		TestTrue(FString::Printf(TEXT("%s：基準面の傾きが 4%% 以下"), *Pad.TownId), FMath::Sqrt(Pad.SlopeX * Pad.SlopeX + Pad.SlopeY * Pad.SlopeY) <= EvsWorldGen::PadPlaneSlopeMax + 1e-9);
+		const double Inner = Pad.RadiusM - 1.0;
 		bool bFlat = true;
 		for (int32 Angle = 0; Angle < 360; Angle += 30)
 		{
@@ -73,11 +73,11 @@ bool FEvsWorldGenPlanTest::RunTest(const FString& Parameters)
 			for (const double Distance : { 0.0, Pad.RadiusM * 0.5, Inner })
 			{
 				const FVector2D P = Pad.CenterM + Dir * Distance;
-				bFlat &= FMath::IsNearlyEqual(Terrain.HeightM(P.X, P.Y), Pad.HeightM, 1e-6);
+				bFlat &= FMath::IsNearlyEqual(Terrain.HeightM(P.X, P.Y), Pad.PlaneHeightAt(P), 1e-6);
 			}
 		}
-		TestTrue(FString::Printf(TEXT("%s：町の中（半径 + %.0fm まで）は平ら"), *Pad.TownId, EvsWorldGen::PadFlatExtraM), bFlat);
-		const FVector2D Far = Pad.CenterM + FVector2D(Pad.RadiusM + EvsWorldGen::PadFlatExtraM + EvsWorldGen::PadBlendM + 5.0, 0.0);
+		TestTrue(FString::Printf(TEXT("%s：町の中（半径まで）は基準面の高さ"), *Pad.TownId), bFlat);
+		const FVector2D Far = Pad.CenterM + FVector2D(Pad.RadiusM + EvsWorldGen::PadBlendM + 5.0, 0.0);
 		TestTrue(FString::Printf(TEXT("%s：なじませる幅より外は、基本地形のまま"), *Pad.TownId),
 			FMath::IsNearlyEqual(Terrain.HeightM(Far.X, Far.Y), Terrain.GetBase().BaseHeight(Far.X, Far.Y), 1e-9));
 	}
@@ -661,8 +661,8 @@ bool FEvsWorldGenProfileTest::RunTest(const FString& Parameters)
 	const FEvsGenTownPad* PadB = Plan.Pads.FindByPredicate([&B](const FEvsGenTownPad& P) { return P.TownId == B; });
 	if (TestNotNull(TEXT("町 A のならし"), PadA) && TestNotNull(TEXT("町 B のならし"), PadB))
 	{
-		TestTrue(TEXT("始まり（門）は出発の町の基準面"), FMath::IsNearlyEqual(Profile[0], PadA->HeightM, 1.0e-6));
-		TestTrue(TEXT("終わり（門）は到着の町の基準面"), FMath::IsNearlyEqual(Profile.Last(), PadB->HeightM, 1.0e-6));
+		TestTrue(TEXT("始まり（門）は出発の町の基準面（門の位置での高さ）"), FMath::IsNearlyEqual(Profile[0], PadA->PlaneHeightAt(Pts[0]), 1.0e-6));
+		TestTrue(TEXT("終わり（門）は到着の町の基準面"), FMath::IsNearlyEqual(Profile.Last(), PadB->PlaneHeightAt(Pts.Last()), 1.0e-6));
 	}
 	// 橋の上の点は橋面の高さ。橋の両端から 30m 以内は、橋面から 12% 以下の勾配。
 	TArray<double> Along;
@@ -749,7 +749,7 @@ bool FEvsWorldGenProfileTest::RunTest(const FString& Parameters)
 	// 町の中心は町のならしの高さのまま。
 	if (PadA)
 	{
-		TestTrue(TEXT("町の中は街道の作用を受けない"), FMath::IsNearlyEqual(Final.HeightM(0.0, 0.0), PadA->HeightM, 1.0e-6));
+		TestTrue(TEXT("町の中は街道の作用を受けない"), FMath::IsNearlyEqual(Final.HeightM(0.0, 0.0), PadA->PlaneHeightAt(FVector2D(0.0, 0.0)), 1.0e-6) || Plan.Buildings.ContainsByPredicate([](const FEvsGenBuilding& B) { return FVector2D::Distance(B.WorldPosM, FVector2D(0.0, 0.0)) < 20.0; }));
 	}
 	// 検査（CHK-07）は縦断の誤りを出さない。
 	const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);

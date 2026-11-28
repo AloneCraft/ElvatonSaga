@@ -6,7 +6,8 @@
 
 // 生成の計画（実装仕様 M1_レベルエディター/03_生成規則.md）。
 // 【暫定】形だけ（実装計画「段階1 の残り」3 番）。次の簡単な形で作る。
-//   - 町のならし：町の中心の基本地形の高さで、半径 + PadFlatExtraM まで平らにし、外側 PadBlendM でなめらかに元へ戻す（G3 の代わり）
+//   - 町のならし（G3）：半径内の基本地形を 8m 間隔で標本にとり、最小二乗の平面（傾きは 4% まで、高さは標本の中央値）を基準面にする。
+//     半径の内側は基準面、外側 40m でなめらかに元へ戻す。
 //   - 街路：町の向きに沿ったまっすぐな主街路と横の街路。碁盤型は平行な街路を2本足す（G4 の代わり）
 //   - 建物：種類ごとの数（BuildingQuota）から、利用者が置いた分を引いた数を、街路沿いに並べる。正面は街路へ向ける（G4・G5 の代わり）
 //   - 街道（G6）：8m の費用格子の A*（門 → 経由点 → 相手の門。接続どうしは独立）で経路を探し、間引き（許容 6m）・Catmull-Rom・4m 間隔の点列に仕上げる。
@@ -25,7 +26,14 @@ struct FEvsGenTownPad
 	FString TownId;
 	FVector2D CenterM = FVector2D::ZeroVector;
 	double RadiusM = 0.0;
-	double HeightM = 0.0;	// ならした高さ
+	double HeightM = 0.0;	// 基準面の、町の中心での高さ
+	double SlopeX = 0.0;	// 基準面の傾き（世界の X 方向へ 1m あたり）
+	double SlopeY = 0.0;	// 同じく Y 方向
+	double MaxCutFillM = 0.0;	// 標本での基準面と基本地形の差の最大（CHK-03）
+	double MeanSlope = 0.0;		// 標本での基本地形の勾配の平均（CHK-03）
+
+	// 基準面の、地点 P での高さ。
+	double PlaneHeightAt(const FVector2D& P) const { return HeightM + SlopeX * (P.X - CenterM.X) + SlopeY * (P.Y - CenterM.Y); }
 };
 
 // 帯（街路・街道）。点は世界座標［m］。
@@ -47,6 +55,8 @@ struct FEvsGenBuilding
 	FVector2D WorldPosM = FVector2D::ZeroVector;
 	double WorldYawDeg = 0.0;	// 正面（扉の面）の向き
 	FVector SizeM = FVector::ZeroVector;	// （奥行, 幅, 高さ）。AEvsGeneratedActor::BuildBuilding と同じ順
+	bool bHasPad = false;		// 段（G5）があるか（町の基準面がある建物だけ）
+	double PadHeightM = 0.0;	// 段の高さ＝底面の中心での町の基準面の高さ。床は段 + 0.15m
 };
 
 // 川（G2）。中心線は 5m 間隔の点列。点は世界座標［m］。
@@ -97,7 +107,7 @@ struct FEvsGenPlan
 	TMap<FString, int32> Unplaced;
 };
 
-// 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 街道）。段の層は未実装。
+// 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 段 → 街道）。
 // 川の一覧を渡さなければ川は無いものとして扱う（地図画像から作った世界は川を持たない）。
 // 街道の層は、計画を渡す版でだけ掛かる（最終の高さ。反映と歩行格子が使う）。
 class EVSWORLDCORE_API FEvsGenTerrain
@@ -108,7 +118,7 @@ public:
 	// 基本地形の計算を渡す版。地形の分類つきの世界は、FEvsWorldDoc::MakeTerrainSampler() の結果を渡す。
 	FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FEvsGenTownPad>& InPads,
 		const TArray<FEvsGenRiver>& InRivers = TArray<FEvsGenRiver>());
-	// 最終の高さ（川・町のならし・街道の層をすべて掛ける）。
+	// 最終の高さ（川・町のならし・段・街道の層をすべて掛ける）。
 	FEvsGenTerrain(const FEvsTerrainSampler& InBase, const FEvsGenPlan& Plan);
 	double HeightM(double X, double Y) const;
 	const FEvsTerrainSampler& GetBase() const { return Base; }
@@ -127,6 +137,8 @@ private:
 	double ApplyRiver(int32 RiverIndex, double X, double Y, double Height) const;
 	void BuildHighwayGrid();
 	double ApplyHighways(double X, double Y, double Height) const;
+	void BuildPadGrid();
+	double ApplyBuildingPads(double X, double Y, double Height) const;
 
 	FEvsTerrainSampler Base;
 	TArray<FEvsGenTownPad> Pads;
@@ -139,12 +151,19 @@ private:
 	int32 HighwayCellsX = 0;
 	int32 HighwayCellsY = 0;
 	TArray<TArray<int32>> HighwayCells;
+	TArray<FEvsGenBuilding> PadBuildings;		// 段のある建物
+	TMap<int64, TArray<int32>> PadCells;		// 64m の升目 → 段の建物の番号
 };
 
 namespace EvsWorldGen
 {
-	inline constexpr double PadFlatExtraM = 10.0;	// 半径の外へ平らにする幅
-	inline constexpr double PadBlendM = 30.0;		// 平らな所から元の高さへ戻す幅
+	inline constexpr double PadBlendM = 40.0;		// 基準面から元の高さへ戻す幅（半径の外）
+	inline constexpr double PadSampleStepM = 8.0;	// 基準面の標本の間隔
+	inline constexpr double PadPlaneSlopeMax = 0.04;	// 基準面の傾きの上限
+	// 建物の段（G5）。
+	inline constexpr double BuildingPadMarginM = 1.0;	// 底面の周りの水平な幅
+	inline constexpr double BuildingPadBlendM = 3.0;	// 段の外で町のならしへ戻す幅
+	inline constexpr double BuildingFloorRiseM = 0.15;	// 床は段の高さ + 0.15m
 	inline constexpr double MainStreetWidthM = 8.0;
 	inline constexpr double SubStreetWidthM = 5.0;
 	inline constexpr double BuildingSetbackM = 2.0;	// 街路の縁から建物までの下がり
@@ -165,6 +184,9 @@ namespace EvsWorldGen
 	inline constexpr double RoadProfileConeSlope = 0.14;	// 取り付けの外で、固定した点から離れるときの勾配の上限（上限 15% に余裕を残す）
 	inline constexpr double RoadShoulderM = 1.0;			// 幅/2 の外で縦断の高さにする幅
 	inline constexpr double RoadBlendM = 8.0;				// その外で前段の高さへ戻す幅
+
+	// 町の基準面（G3）。基本地形だけから決まる。
+	EVSWORLDCORE_API FEvsGenTownPad FitTownPad(const FEvsTerrainSampler& Base, const FEvsTownDef& Town);
 
 	// 同じ文書からは、いつも同じ計画を作る。
 	EVSWORLDCORE_API FEvsGenPlan BuildPlan(const FEvsWorldDoc& Doc);

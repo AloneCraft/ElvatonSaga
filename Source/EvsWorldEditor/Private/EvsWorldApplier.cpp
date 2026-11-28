@@ -1,4 +1,5 @@
 #include "EvsWorldApplier.h"
+#include "EvsVegetation.h"
 #include "EvsWorldActors.h"
 #include "EvsTerrainPaint.h"
 #include "EvsWorldEditorSubsystem.h"
@@ -408,11 +409,50 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
-		const FVector LocationCm(Building.WorldPosM.X * 100.0, Building.WorldPosM.Y * 100.0, Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y) * 100.0);
+		// 建物は段（G5）の上に置く。段の無い建物は、中心の地面の高さ。
+		const double BaseZ = Building.bHasPad ? Building.PadHeightM : Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y);
+		const FVector LocationCm(Building.WorldPosM.X * 100.0, Building.WorldPosM.Y * 100.0, BaseZ * 100.0);
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Building.Id, TEXT("Building"), Result.PlanHash, LocationCm, Building.WorldYawDeg))
 		{
 			Actor->BuildBuilding(Building.SizeM, FEvsBuildingShape(), BuildingColor(Building.Type));
 			++Result.Buildings;
+		}
+	}
+	// 植生（G9）：256m のタイルごとに 1 つ。【暫定】見た目は基本形（BuildVegetation の注を参照）。
+	{
+		const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+		TArray<FIntPoint> TileKeys;
+		Veg.Tiles.GetKeys(TileKeys);
+		TileKeys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+		for (const FIntPoint& Key : TileKeys)
+		{
+			const TArray<FEvsVegInstance>& List = Veg.Tiles.FindChecked(Key);
+			TArray<FTransform> Trees;
+			TArray<FTransform> Shrubs;
+			for (const FEvsVegInstance& V : List)
+			{
+				const double Z = Terrain.HeightM(V.PosM.X, V.PosM.Y);
+				const FRotator Rot(0.0, V.YawDeg, 0.0);
+				if (V.Kind == 0)
+				{
+					// 木：高さ 8m・幅 4m の円錐（基本形は 1m の大きさで、中心が原点）。
+					const FVector Scale(4.0 * V.Scale, 4.0 * V.Scale, 8.0 * V.Scale);
+					Trees.Add(FTransform(Rot, FVector(V.PosM.X * 100.0, V.PosM.Y * 100.0, (Z + 4.0 * V.Scale) * 100.0), Scale));
+				}
+				else
+				{
+					// 低木：直径 1.2m の球の下半分を地面に埋める。
+					const FVector Scale(1.2 * V.Scale);
+					Shrubs.Add(FTransform(Rot, FVector(V.PosM.X * 100.0, V.PosM.Y * 100.0, Z * 100.0), Scale));
+				}
+			}
+			const FString TileId = FString::Printf(TEXT("VEG_%d_%d"), Key.X, Key.Y);
+			if (AEvsGeneratedActor* Actor = SpawnGenerated(World, TileId, TEXT("Vegetation"), Result.PlanHash, FVector::ZeroVector, 0.0))
+			{
+				Actor->BuildVegetation(Trees, Shrubs);
+				++Result.VegetationTiles;
+				Result.VegetationInstances += Trees.Num() + Shrubs.Num();
+			}
 		}
 	}
 	for (const TPair<FString, int32>& Pair : Plan.Unplaced)

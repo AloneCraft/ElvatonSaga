@@ -1,5 +1,7 @@
 #include "EvsWorldCheck.h"
 #include "EvsWalkGrid.h"
+#include "EvsVegetation.h"
+#include "EvsCoreLog.h"
 
 // 検査の規則は 04_自動整合と検査.md の「検査の一覧」と、03_生成規則.md の各段の「条件」に従う。
 // 計画（FEvsGenPlan）はまだ形だけ（EvsWorldGen.h の冒頭）なので、計画に無いもの
@@ -8,14 +10,13 @@
 namespace EvsWorldCheckImpl
 {
 	// ---------------- 定数（03_生成規則.md の定数表） ----------------
+	constexpr double PadFlatnessMaxM = 0.05;		// 段の中の高さのばらつきの上限（CHK-05）
 	constexpr double SiteMeanSlopeMax = 0.15;		// 町の立地：平均勾配の上限
 	constexpr double SiteCutFillMaxM = 12.0;		// 町の立地：切土・盛土の上限
-	constexpr double SitePlaneSlopeMax = 0.04;		// 町の基準面の傾きの上限
 	constexpr double SiteRiverMarginM = 20.0;		// 川との余裕
 	constexpr double SiteTownGapM = 100.0;			// 町どうしの余裕
 	constexpr double SiteBlendM = 40.0;				// 保護範囲との判定に足す幅
 	constexpr double SiteWorldMarginM = 100.0;		// 世界の端までの余裕
-	constexpr double SiteSampleStepM = 8.0;			// 基準面の標本の間隔
 	constexpr double DoorOutsideM = 1.5;			// 入口の外側の基準点までの距離
 	constexpr double AccessNearM = 4.0;				// 支道が要らない距離（街路の縁から）
 	constexpr double AccessWidthMinM = 2.0;			// 入口から街路までに必要な幅
@@ -410,16 +411,6 @@ namespace EvsWorldCheckImpl
 		return Strip.OwnerId.StartsWith(TownId + TEXT("/"));
 	}
 
-	double MedianOf(TArray<double> Values)
-	{
-		if (Values.Num() == 0)
-		{
-			return 0.0;
-		}
-		Values.Sort();
-		const int32 N = Values.Num();
-		return (N % 2 == 1) ? Values[N / 2] : 0.5 * (Values[N / 2 - 1] + Values[N / 2]);
-	}
 
 	FString BuildingLabel(const FContext& Ctx, const FEvsGenBuilding& Building)
 	{
@@ -441,69 +432,18 @@ namespace EvsWorldCheckImpl
 			const double R = Town.RadiusM;
 			const FVector2D& C = Town.Center;
 
-			// 半径内の Base を 8m 間隔で標本にとる。
-			struct FSample { double Dx, Dy, H; };
-			TArray<FSample> Samples;
-			double SlopeSum = 0.0;
-			const int32 N = FMath::FloorToInt32(R / SiteSampleStepM);
-			for (int32 Ix = -N; Ix <= N; ++Ix)
+			// 基準面（G3）は計画が作ったものを読む（同じ計算を 2 か所に持たない）。
+			const FEvsGenTownPad* Pad = Ctx.Plan.Pads.FindByPredicate([&Town](const FEvsGenTownPad& P) { return P.TownId == Town.Id; });
+			const FEvsGenTownPad Fitted = Pad ? *Pad : EvsWorldGen::FitTownPad(Ctx.Base, Town);
+			if (Fitted.MeanSlope > SiteMeanSlopeMax)
 			{
-				for (int32 Iy = -N; Iy <= N; ++Iy)
-				{
-					const double Dx = Ix * SiteSampleStepM;
-					const double Dy = Iy * SiteSampleStepM;
-					if (Dx * Dx + Dy * Dy > R * R)
-					{
-						continue;
-					}
-					const double X = C.X + Dx;
-					const double Y = C.Y + Dy;
-					Samples.Add({ Dx, Dy, Ctx.Base.BaseHeight(X, Y) });
-					const double Gx = (Ctx.Base.BaseHeight(X + SiteSampleStepM, Y) - Ctx.Base.BaseHeight(X - SiteSampleStepM, Y)) / (2.0 * SiteSampleStepM);
-					const double Gy = (Ctx.Base.BaseHeight(X, Y + SiteSampleStepM) - Ctx.Base.BaseHeight(X, Y - SiteSampleStepM)) / (2.0 * SiteSampleStepM);
-					SlopeSum += FMath::Sqrt(Gx * Gx + Gy * Gy);
-				}
+				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
+					FString::Printf(TEXT("町「%s」の土地の平均勾配が %.1f%% で、上限 %.0f%% を超えています"), *Town.Name, Fitted.MeanSlope * 100.0, SiteMeanSlopeMax * 100.0), &C);
 			}
-			if (Samples.Num() > 0)
+			if (Fitted.MaxCutFillM > SiteCutFillMaxM)
 			{
-				const double MeanSlope = SlopeSum / Samples.Num();
-				if (MeanSlope > SiteMeanSlopeMax)
-				{
-					AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
-						FString::Printf(TEXT("町「%s」の土地の平均勾配が %.1f%% で、上限 %.0f%% を超えています"), *Town.Name, MeanSlope * 100.0, SiteMeanSlopeMax * 100.0), &C);
-				}
-
-				// 基準面：最小二乗の傾き（標本は中心について対称なので、軸ごとに求めてよい）を 4% に切り詰め、
-				// 高さは標本の中央値に合わせる。
-				double SumDxDx = 0.0, SumDyDy = 0.0, SumDxH = 0.0, SumDyH = 0.0;
-				TArray<double> Heights;
-				for (const FSample& S : Samples)
-				{
-					SumDxDx += S.Dx * S.Dx;
-					SumDyDy += S.Dy * S.Dy;
-					SumDxH += S.Dx * S.H;
-					SumDyH += S.Dy * S.H;
-					Heights.Add(S.H);
-				}
-				double Bx = SumDxDx > 0.0 ? SumDxH / SumDxDx : 0.0;
-				double By = SumDyDy > 0.0 ? SumDyH / SumDyDy : 0.0;
-				const double PlaneSlope = FMath::Sqrt(Bx * Bx + By * By);
-				if (PlaneSlope > SitePlaneSlopeMax)
-				{
-					Bx *= SitePlaneSlopeMax / PlaneSlope;
-					By *= SitePlaneSlopeMax / PlaneSlope;
-				}
-				const double PlaneHeight = MedianOf(Heights);
-				double MaxCutFill = 0.0;
-				for (const FSample& S : Samples)
-				{
-					MaxCutFill = FMath::Max(MaxCutFill, FMath::Abs(S.H - (PlaneHeight + Bx * S.Dx + By * S.Dy)));
-				}
-				if (MaxCutFill > SiteCutFillMaxM)
-				{
-					AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
-						FString::Printf(TEXT("町「%s」を基準面にならすと、切土・盛土が最大 %.1fm になり、上限 %.0fm を超えています"), *Town.Name, MaxCutFill, SiteCutFillMaxM), &C);
-				}
+				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
+					FString::Printf(TEXT("町「%s」を基準面にならすと、切土・盛土が最大 %.1fm になり、上限 %.0fm を超えています"), *Town.Name, Fitted.MaxCutFillM, SiteCutFillMaxM), &C);
 			}
 
 			// 川の中心線から radiusM + widthM/2 + 20 以上離れる。
@@ -880,14 +820,23 @@ namespace EvsWorldCheckImpl
 			int32 SteepCount = 0;
 			double SteepWorst = 0.0;
 			FVector2D SteepAt = FVector2D::ZeroVector;
-			const int32 CellStride = FMath::Max(1, FMath::RoundToInt32(RoadCellM / RoadSampleStepM));
-			for (int32 I = 0; I < Count; I += CellStride)
+			// 升目は経路探索の費用格子と同じ（世界の西南の角から 8m ごと）。勾配は升目の中心で、前後 1 升目の高さの差から求める。
+			TSet<int64> SeenCells;
+			for (int32 I = 0; I < Count; ++I)
 			{
-				const FVector2D& P = Samples[I];
 				if (Bridged[I])
 				{
 					continue;
 				}
+				const int32 CellI = FMath::FloorToInt32((Samples[I].X + Ctx.Half) / RoadCellM);
+				const int32 CellJ = FMath::FloorToInt32((Samples[I].Y + Ctx.Half) / RoadCellM);
+				bool bSeen = false;
+				SeenCells.Add((static_cast<int64>(CellI) << 32) ^ static_cast<uint32>(CellJ), &bSeen);
+				if (bSeen)
+				{
+					continue;
+				}
+				const FVector2D P(-Ctx.Half + (CellI + 0.5) * RoadCellM, -Ctx.Half + (CellJ + 0.5) * RoadCellM);
 				const double Gx = (Ctx.RoadGround.HeightM(P.X + RoadCellM, P.Y) - Ctx.RoadGround.HeightM(P.X - RoadCellM, P.Y)) / (2.0 * RoadCellM);
 				const double Gy = (Ctx.RoadGround.HeightM(P.X, P.Y + RoadCellM) - Ctx.RoadGround.HeightM(P.X, P.Y - RoadCellM)) / (2.0 * RoadCellM);
 				const double Slope = FMath::Sqrt(Gx * Gx + Gy * Gy);
@@ -1069,6 +1018,50 @@ FString FEvsCheckIssue::ToString() const
 
 namespace EvsWorldCheckImpl
 {
+	// ---------------- CHK-05 段の平らさ（G5） ----------------
+	// 段のある建物ごとに、底面の中を 2m 間隔で最終の高さを見て、ばらつきが 0.05m 以下か。
+	// 前の検査がもう誤りにした建物（重なり・入口がふさがれたなど）は、原因の方で直すので重ねて出さない。
+	void CheckBuildingPads(const FContext& Ctx, const FEvsGenTerrain& Final, TArray<FEvsCheckIssue>& Out)
+	{
+		for (const FEvsGenBuilding& Building : Ctx.Plan.Buildings)
+		{
+			const bool bAlreadyError = Out.ContainsByPredicate([&Building](const FEvsCheckIssue& I) { return I.Severity == EEvsCheckSeverity::Error && I.TargetId == Building.Id; });
+			if (!Building.bHasPad || bAlreadyError)
+			{
+				continue;
+			}
+			const double Yaw = FMath::DegreesToRadians(Building.WorldYawDeg);
+			const FVector2D F(FMath::Cos(Yaw), FMath::Sin(Yaw));
+			const FVector2D R(-F.Y, F.X);
+			double Lo = TNumericLimits<double>::Max();
+			double Hi = -TNumericLimits<double>::Max();
+			FVector2D WorstAt = Building.WorldPosM;
+			double WorstDiff = -1.0;
+			const int32 NX = FMath::Max(1, FMath::CeilToInt32(Building.SizeM.X / 2.0));
+			const int32 NY = FMath::Max(1, FMath::CeilToInt32(Building.SizeM.Y / 2.0));
+			for (int32 I = 0; I <= NX; ++I)
+			{
+				for (int32 J = 0; J <= NY; ++J)
+				{
+					const FVector2D P = Building.WorldPosM + F * ((I / static_cast<double>(NX) - 0.5) * Building.SizeM.X) + R * ((J / static_cast<double>(NY) - 0.5) * Building.SizeM.Y);
+					const double H = Final.HeightM(P.X, P.Y);
+					if (FMath::Abs(H - Building.PadHeightM) > WorstDiff)
+					{
+						WorstDiff = FMath::Abs(H - Building.PadHeightM);
+						WorstAt = P;
+					}
+					Lo = FMath::Min(Lo, H);
+					Hi = FMath::Max(Hi, H);
+				}
+			}
+			if (Hi - Lo > PadFlatnessMaxM)
+			{
+				AddIssue(Out, TEXT("CHK-05"), EEvsCheckSeverity::Error, Building.Id, { Building.TownId },
+					FString::Printf(TEXT("建物 %s の段の中の高さが %.2fm ばらついています（上限 %.2fm。街道などの高さが段にかかっている）"), *Building.Id, Hi - Lo, PadFlatnessMaxM), &WorstAt);
+			}
+		}
+	}
+
 	// ---------------- CHK-09 必須の経路（歩行格子 G8） ----------------
 	// 広場が計画に無いので、広場の代わりに町の中心（近くの歩ける升目へ寄せる）を使う。
 	void CheckWalkPaths(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
@@ -1078,7 +1071,19 @@ namespace EvsWorldCheckImpl
 		{
 			return;
 		}
-		const FEvsGenTerrain Final(Ctx.Base, Ctx.Plan);	// 最終の高さ（川・町のならし・街道）
+		// 段（CHK-05 の残り）も最終の高さで見るので、ここでまとめて作る。
+		const FEvsGenTerrain Final(Ctx.Base, Ctx.Plan);	// 最終の高さ（川・町のならし・段・街道）
+		CheckBuildingPads(Ctx, Final, Out);
+		// CHK-11 植生の干渉：植生（G9）を作り、立たない条件の範囲に 1 本も無いかを、結果の側から確かめ直す。
+		{
+			const double VegStart = FPlatformTime::Seconds();
+			const FEvsVegetation Veg = EvsVegetation::Build(Doc, Ctx.Plan, Final);
+			for (const FString& Message : EvsVegetation::FindViolations(Doc, Ctx.Plan, Final, Veg))
+			{
+				AddIssue(Out, TEXT("CHK-11"), EEvsCheckSeverity::Error, TEXT("VEG"), {}, Message, nullptr);
+			}
+			UE_LOG(LogEvsCore, Log, TEXT("CHK-11：植生 %d 本を %.2f 秒で作って確かめた"), Veg.TotalCount(), FPlatformTime::Seconds() - VegStart);
+		}
 		const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Doc, Ctx.Plan, Final);
 		// 前の検査がもう誤りにした対象（経路の無い接続、町の外の建物、入口がふさがれた建物など）は、原因の方で直すので重ねて出さない。
 		auto AlreadyError = [&Out](const FString& Id)
@@ -1149,11 +1154,9 @@ TArray<FEvsCheckNotRun> EvsWorldCheck::ListNotRun()
 		List.Add(Item);
 	};
 	Add(TEXT("CHK-04"), TEXT("広場が計画に無いため、建物と広場の重なりは検査していません（数・底面どうし・街路・半径・保護範囲は検査しています）"));
-	Add(TEXT("CHK-05"), TEXT("建物の段（G5）が計画に無いため、段の内側の高さのばらつき（0.05m 以下）は検査していません（底面と川・街道・保護範囲の重なりは検査しています）"));
 	Add(TEXT("CHK-06"), TEXT("建物の段と支道が計画に無いため、扉から街路までの勾配（15% 以下）と、支道を含むつながりは検査していません（入口の前がふさがれていないこと・街路の幅・街路の縁までの距離は検査しています）"));
 	Add(TEXT("CHK-08"), TEXT("水面との間隔（3.0m 以上）と取り付け勾配（12% 以下）は検査していません（橋面の高さと街道の縦断は、これを満たすように作っています）。角度と長さは「注意」で出しています"));
 	Add(TEXT("CHK-09"), TEXT("広場（G4）が計画に無いため、広場の代わりに町の中心（近くの歩ける升目へ寄せる）で、接続のある町どうしと、建物の扉から町の中心へ歩いて行けるかを検査しています"));
 	Add(TEXT("CHK-10"), TEXT("増分の生成（汚れ範囲）が無いため、境界の連続は検査していません"));
-	Add(TEXT("CHK-11"), TEXT("植生（G9）が無いため、植生の干渉は検査していません"));
 	return List;
 }

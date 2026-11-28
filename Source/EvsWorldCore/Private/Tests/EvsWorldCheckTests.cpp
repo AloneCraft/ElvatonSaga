@@ -470,7 +470,7 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 	// ---- 未確認の一覧は、合格と読ませない ----
 	{
 		const TArray<FEvsCheckNotRun> NotRun = EvsWorldCheck::ListNotRun();
-		for (const TCHAR* Id : { TEXT("CHK-09"), TEXT("CHK-10"), TEXT("CHK-11") })
+		for (const TCHAR* Id : { TEXT("CHK-09"), TEXT("CHK-10") })
 		{
 			TestTrue(FString::Printf(TEXT("%s は未確認の一覧に載る"), Id), NotRun.ContainsByPredicate([Id](const FEvsCheckNotRun& Item) { return Item.CheckId == Id && !Item.Reason.IsEmpty(); }));
 		}

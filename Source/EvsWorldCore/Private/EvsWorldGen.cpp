@@ -345,9 +345,91 @@ FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const FEvsGenPl
 	, Bridges(Plan.Bridges)
 {
 	BuildRiverGrids();
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		if (Building.bHasPad)
+		{
+			PadBuildings.Add(Building);
+		}
+	}
+	BuildPadGrid();
 	Highways.RemoveAll([](const FEvsGenStrip& Strip) { return Strip.ProfileM.Num() != Strip.PointsM.Num() || Strip.PointsM.Num() < 2; });
 	Highways.Sort([](const FEvsGenStrip& A, const FEvsGenStrip& B) { return A.OwnerId < B.OwnerId; });
 	BuildHighwayGrid();
+}
+
+namespace
+{
+	constexpr double EvsPadCellM = 64.0;
+	int64 EvsPadCellKey(int32 CX, int32 CY) { return (static_cast<int64>(CX) << 32) ^ static_cast<uint32>(CY); }
+
+	// 建物の向きの座標（正面方向 F、横方向 R）で、底面の中心からの距離 (|f|, |r|) を返す。
+	FVector2D EvsPadLocal(const FEvsGenBuilding& B, double X, double Y)
+	{
+		const double Yaw = FMath::DegreesToRadians(B.WorldYawDeg);
+		const FVector2D F(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D R(-F.Y, F.X);
+		const FVector2D D(X - B.WorldPosM.X, Y - B.WorldPosM.Y);
+		return FVector2D(FMath::Abs(FVector2D::DotProduct(D, F)), FMath::Abs(FVector2D::DotProduct(D, R)));
+	}
+}
+
+void FEvsGenTerrain::BuildPadGrid()
+{
+	for (int32 Index = 0; Index < PadBuildings.Num(); ++Index)
+	{
+		const FEvsGenBuilding& B = PadBuildings[Index];
+		const double Reach = 0.5 * FMath::Sqrt(B.SizeM.X * B.SizeM.X + B.SizeM.Y * B.SizeM.Y) + EvsWorldGen::BuildingPadMarginM + EvsWorldGen::BuildingPadBlendM;
+		const int32 X0 = FMath::FloorToInt32((B.WorldPosM.X - Reach) / EvsPadCellM);
+		const int32 X1 = FMath::FloorToInt32((B.WorldPosM.X + Reach) / EvsPadCellM);
+		const int32 Y0 = FMath::FloorToInt32((B.WorldPosM.Y - Reach) / EvsPadCellM);
+		const int32 Y1 = FMath::FloorToInt32((B.WorldPosM.Y + Reach) / EvsPadCellM);
+		for (int32 CY = Y0; CY <= Y1; ++CY)
+		{
+			for (int32 CX = X0; CX <= X1; ++CX)
+			{
+				PadCells.FindOrAdd(EvsPadCellKey(CX, CY)).Add(Index);
+			}
+		}
+	}
+}
+
+double FEvsGenTerrain::ApplyBuildingPads(double X, double Y, double Height) const
+{
+	if (PadBuildings.Num() == 0)
+	{
+		return Height;
+	}
+	const TArray<int32>* Cell = PadCells.Find(EvsPadCellKey(FMath::FloorToInt32(X / EvsPadCellM), FMath::FloorToInt32(Y / EvsPadCellM)));
+	if (!Cell)
+	{
+		return Height;
+	}
+	// 同じ種類が重なるときは ID の小さい方を先に（建物は ID の順に並んでいる前提にせず、ここで並べる）。
+	TArray<int32, TInlineAllocator<8>> Hits;
+	for (const int32 Index : *Cell)
+	{
+		const FEvsGenBuilding& B = PadBuildings[Index];
+		const FVector2D L = EvsPadLocal(B, X, Y);
+		const double Ox = FMath::Max(0.0, L.X - (B.SizeM.X * 0.5 + EvsWorldGen::BuildingPadMarginM));
+		const double Oy = FMath::Max(0.0, L.Y - (B.SizeM.Y * 0.5 + EvsWorldGen::BuildingPadMarginM));
+		if (FMath::Sqrt(Ox * Ox + Oy * Oy) < EvsWorldGen::BuildingPadBlendM)
+		{
+			Hits.Add(Index);
+		}
+	}
+	Hits.Sort([this](int32 A, int32 B) { return PadBuildings[A].Id < PadBuildings[B].Id; });
+	for (const int32 Index : Hits)
+	{
+		const FEvsGenBuilding& B = PadBuildings[Index];
+		const FVector2D L = EvsPadLocal(B, X, Y);
+		const double Ox = FMath::Max(0.0, L.X - (B.SizeM.X * 0.5 + EvsWorldGen::BuildingPadMarginM));
+		const double Oy = FMath::Max(0.0, L.Y - (B.SizeM.Y * 0.5 + EvsWorldGen::BuildingPadMarginM));
+		const double Out = FMath::Sqrt(Ox * Ox + Oy * Oy);	// 段の縁からの距離（内側は 0）
+		const double Weight = 1.0 - SmoothStep01(Out / EvsWorldGen::BuildingPadBlendM);
+		Height = FMath::Lerp(Height, B.PadHeightM, Weight);
+	}
+	return Height;
 }
 
 void FEvsGenTerrain::BuildHighwayGrid()
@@ -485,14 +567,15 @@ double FEvsGenTerrain::HeightM(double X, double Y) const
 	for (const FEvsGenTownPad& Pad : Pads)
 	{
 		const double Distance = FVector2D::Distance(FVector2D(X, Y), Pad.CenterM);
-		const double Flat = Pad.RadiusM + EvsWorldGen::PadFlatExtraM;
+		const double Flat = Pad.RadiusM;
 		if (Distance >= Flat + EvsWorldGen::PadBlendM)
 		{
 			continue;
 		}
 		const double Weight = 1.0 - SmoothStep01((Distance - Flat) / EvsWorldGen::PadBlendM);
-		Height = FMath::Lerp(Height, Pad.HeightM, Weight);
+		Height = FMath::Lerp(Height, Pad.PlaneHeightAt(FVector2D(X, Y)), Weight);
 	}
+	Height = ApplyBuildingPads(X, Y, Height);
 	return ApplyHighways(X, Y, Height);
 }
 
@@ -1479,15 +1562,15 @@ namespace
 		}
 		// 門（両端）は町の基準面の高さ。
 		const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&Highway](const FEvsConnectionDef& C) { return C.Id == Highway.OwnerId; });
-		auto PadHeight = [&Plan](const FString& TownId, double Fallback)
+		auto PadHeight = [&Plan](const FString& TownId, const FVector2D& At, double Fallback)
 		{
 			const FEvsGenTownPad* Pad = Plan.Pads.FindByPredicate([&TownId](const FEvsGenTownPad& P) { return P.TownId == TownId; });
-			return Pad ? Pad->HeightM : Fallback;
+			return Pad ? Pad->PlaneHeightAt(At) : Fallback;
 		};
 		if (Connection)
 		{
-			Pin[0] = PadHeight(Connection->FromTown, Raw[0]);
-			Pin[Count - 1] = PadHeight(Connection->ToTown, Raw[Count - 1]);
+			Pin[0] = PadHeight(Connection->FromTown, Pts[0], Raw[0]);
+			Pin[Count - 1] = PadHeight(Connection->ToTown, Pts[Count - 1], Raw[Count - 1]);
 		}
 		// 40m の移動平均（道のりで ±20m の点の平均）。
 		TArray<double> Smooth;
@@ -1538,6 +1621,72 @@ namespace
 	}
 }
 
+FEvsGenTownPad EvsWorldGen::FitTownPad(const FEvsTerrainSampler& Base, const FEvsTownDef& Town)
+{
+	FEvsGenTownPad Pad;
+	Pad.TownId = Town.Id;
+	Pad.CenterM = Town.Center;
+	Pad.RadiusM = Town.RadiusM;
+	// 半径内の Base を 8m 間隔で標本にとる（中心について対称な格子なので、傾きは軸ごとの最小二乗で求まる）。
+	struct FSample { double Dx, Dy, H; };
+	TArray<FSample> Samples;
+	double SlopeSum = 0.0;
+	const double Step = PadSampleStepM;
+	const int32 N = FMath::FloorToInt32(Town.RadiusM / Step);
+	for (int32 Ix = -N; Ix <= N; ++Ix)
+	{
+		for (int32 Iy = -N; Iy <= N; ++Iy)
+		{
+			const double Dx = Ix * Step;
+			const double Dy = Iy * Step;
+			if (Dx * Dx + Dy * Dy > Town.RadiusM * Town.RadiusM)
+			{
+				continue;
+			}
+			const double X = Town.Center.X + Dx;
+			const double Y = Town.Center.Y + Dy;
+			Samples.Add({ Dx, Dy, Base.BaseHeight(X, Y) });
+			const double Gx = (Base.BaseHeight(X + Step, Y) - Base.BaseHeight(X - Step, Y)) / (2.0 * Step);
+			const double Gy = (Base.BaseHeight(X, Y + Step) - Base.BaseHeight(X, Y - Step)) / (2.0 * Step);
+			SlopeSum += FMath::Sqrt(Gx * Gx + Gy * Gy);
+		}
+	}
+	if (Samples.Num() == 0)
+	{
+		Pad.HeightM = Base.BaseHeight(Town.Center.X, Town.Center.Y);
+		return Pad;
+	}
+	double SumXX = 0.0, SumYY = 0.0, SumXH = 0.0, SumYH = 0.0;
+	TArray<double> Heights;
+	for (const FSample& S : Samples)
+	{
+		SumXX += S.Dx * S.Dx;
+		SumYY += S.Dy * S.Dy;
+		SumXH += S.Dx * S.H;
+		SumYH += S.Dy * S.H;
+		Heights.Add(S.H);
+	}
+	double Bx = SumXX > 0.0 ? SumXH / SumXX : 0.0;
+	double By = SumYY > 0.0 ? SumYH / SumYY : 0.0;
+	const double Tilt = FMath::Sqrt(Bx * Bx + By * By);
+	if (Tilt > PadPlaneSlopeMax)
+	{
+		Bx *= PadPlaneSlopeMax / Tilt;	// 向きを保って 4% に切り詰める
+		By *= PadPlaneSlopeMax / Tilt;
+	}
+	Heights.Sort();
+	const int32 Mid = Heights.Num() / 2;
+	Pad.HeightM = (Heights.Num() % 2 == 1) ? Heights[Mid] : 0.5 * (Heights[Mid - 1] + Heights[Mid]);	// 標本の中央値
+	Pad.SlopeX = Bx;
+	Pad.SlopeY = By;
+	Pad.MeanSlope = SlopeSum / Samples.Num();
+	for (const FSample& S : Samples)
+	{
+		Pad.MaxCutFillM = FMath::Max(Pad.MaxCutFillM, FMath::Abs(S.H - (Pad.HeightM + Bx * S.Dx + By * S.Dy)));
+	}
+	return Pad;
+}
+
 FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 {
 	FEvsGenPlan Plan;
@@ -1574,12 +1723,7 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 		const FEvsTownDef& Town = *TownPtr;
 		const double R = Town.RadiusM;
 
-		FEvsGenTownPad Pad;
-		Pad.TownId = Town.Id;
-		Pad.CenterM = Town.Center;
-		Pad.RadiusM = R;
-		Pad.HeightM = BaseTerrain.BaseHeight(Town.Center.X, Town.Center.Y);
-		Plan.Pads.Add(Pad);
+		Plan.Pads.Add(FitTownPad(BaseTerrain, Town));
 
 		// 街路：主街路は町の X 方向、横の街路は Y 方向。碁盤型は X 方向の平行な街路を2本足す。
 		const double StreetHalf = R * 0.9;
@@ -1704,6 +1848,17 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 		}
 	}
 
+	// 建物の段（G5）：底面の中心での町の基準面の高さ。
+	for (FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		const FEvsGenTownPad* Pad = Plan.Pads.FindByPredicate([&Building](const FEvsGenTownPad& P) { return P.TownId == Building.TownId; });
+		if (Pad)
+		{
+			Building.bHasPad = true;
+			Building.PadHeightM = Pad->PlaneHeightAt(Building.WorldPosM);
+		}
+	}
+
 	// 街道（G6）：門 → 経由点 → 相手の門を、費用格子の A* で探す。接続は ID の順（結果は順序に依存しない）。
 	// 経路が無い接続は街道を作らず、Unrouted に記録する。
 	TArray<const FEvsConnectionDef*> Connections;
@@ -1811,7 +1966,7 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };
 	for (const FEvsGenTownPad& Pad : Plan.Pads)
 	{
-		Text += FString::Printf(TEXT("P|%s|%lld|%lld|%lld|%lld\n"), *Pad.TownId, Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM));
+		Text += FString::Printf(TEXT("P|%s|%lld|%lld|%lld|%lld|%lld|%lld\n"), *Pad.TownId, Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM), Mm(Pad.SlopeX * 1000.0), Mm(Pad.SlopeY * 1000.0));
 	}
 	// 川と橋は、ある世界だけ書く（持たない世界の計画ハッシュは、川を足す前と変わらない）。
 	for (const FEvsGenRiver& River : Plan.Rivers)

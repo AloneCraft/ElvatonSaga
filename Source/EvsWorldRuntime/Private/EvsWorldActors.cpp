@@ -4,6 +4,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "Engine/CollisionProfile.h"
@@ -276,4 +278,37 @@ void AEvsGeneratedActor::BuildBuilding(const FVector& SizeM, const FEvsBuildingS
 	// 平らな屋根。
 	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, RoofBottom), FVector3d(HX, HY, Top));
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+}
+
+void AEvsGeneratedActor::BuildVegetation(const TArray<FTransform>& Trees, const TArray<FTransform>& Shrubs)
+{
+	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	auto AddLayer = [this, BaseMaterial](const TCHAR* Name, const TCHAR* MeshPath, const TArray<FTransform>& Instances, const FLinearColor& Color, bool bCollision)
+	{
+		if (Instances.Num() == 0)
+		{
+			return;
+		}
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
+		if (!Mesh)
+		{
+			return;
+		}
+		UHierarchicalInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Name);
+		Component->SetStaticMesh(Mesh);
+		Component->SetupAttachment(GetRootComponent());
+		Component->SetMobility(EComponentMobility::Movable);	// 根の部品（動的メッシュ）に合わせる
+		Component->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+		if (BaseMaterial)
+		{
+			UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMaterial, Component);
+			Material->SetVectorParameterValue(TEXT("Color"), Color);
+			Component->SetMaterial(0, Material);
+		}
+		Component->RegisterComponent();
+		AddInstanceComponent(Component);
+		Component->AddInstances(Instances, false, true);
+	};
+	AddLayer(TEXT("Trees"), TEXT("/Engine/BasicShapes/Cone.Cone"), Trees, FLinearColor(0.10f, 0.30f, 0.10f), true);
+	AddLayer(TEXT("Shrubs"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), Shrubs, FLinearColor(0.20f, 0.40f, 0.12f), false);
 }
