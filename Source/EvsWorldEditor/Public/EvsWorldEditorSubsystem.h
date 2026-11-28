@@ -118,7 +118,7 @@ private:
 
 // 画面なしの実行入口（実装仕様 M1_レベルエディター/05「コマンドレット」）。
 //   UnrealEditor-Cmd.exe <uproject> -run=EvsWorld -world=T1 -op=check
-// 【暫定】いまあるのは check（読み込みと制約の検査）だけ。hash・edit・expand・bench は未実装で、指定するとエラーで終わる。
+// 操作は check・hash・edit・expand・bench（中身は EvsWorldCli）。-report=<出力 JSON> で報告を書く。
 // 終了コード：すべて合格 0、不合格あり 1、実行できない 2。
 UCLASS()
 class EVSWORLDEDITOR_API UEvsWorldCommandlet : public UCommandlet

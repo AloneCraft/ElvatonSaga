@@ -29,6 +29,20 @@ namespace EvsWorldEdit
 	// 町を動かす。建物は町座標を保って一緒に動く。
 	EVSWORLDCORE_API bool MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError);
 
+	// 町の設定を変える（町だけ広げる・形式を変える。03「規模の変更」）。変えない項目は空のまま渡す。
+	// 半径は 60〜400、建物の数の合計は 1〜120。形式か町の種を変えたら、その町の街路と自動の建物を作り直す（02「街路と区画の安定性」）。
+	struct FTownSettings
+	{
+		TOptional<double> RadiusM;
+		TMap<FString, int32> BuildingQuota;		// 種類の名前 → 数。入っている種類だけ変える
+		TOptional<EEvsTownLayout> Layout;
+		TOptional<int64> Seed;
+	};
+	EVSWORLDCORE_API bool SetTown(FEvsWorldDoc& Doc, const FString& TownId, const FTownSettings& Settings, FString& OutError);
+
+	// 川の制御点を動かす。点は世界座標。端の点も動かせる（世界の外へ出す決まりは検査 CHK-12 が見る）。
+	EVSWORLDCORE_API bool MoveRiverPoint(FEvsWorldDoc& Doc, const FString& RiverId, int32 Index, const FVector2D& NewPos, FString& OutError);
+
 	// 町の中で、指定の種類の建物を置ける空き位置を、中心から外へ探す。見つかれば true。
 	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
 

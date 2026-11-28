@@ -209,6 +209,9 @@ namespace EvsWorldGen
 	EVSWORLDCORE_API FEvsGenPlan BuildPlan(const FEvsWorldDoc& Doc);
 	// 計画を比べるための値。座標は mm に丸めて並べ、CityHash64 で 16 進の文字列にする。
 	EVSWORLDCORE_API FString PlanHash(const FEvsGenPlan& Plan);
+	// 部分ハッシュ（受入 P4・S2・S3・S12・S14 で「変わらない」を確かめるため）。キーは「town:町ID」「highway:接続ID」「river:川ID」。
+	// 町はならし・街路（支道を含む）・建物、街道は帯と縦断と橋と作れなかった記録、川は中心線と水面を含む。
+	EVSWORLDCORE_API TMap<FString, FString> PlanHashParts(const FEvsGenPlan& Plan);
 	// 種類の名前（"House" など）から種類へ。知らない名前なら false。
 	EVSWORLDCORE_API bool ParseBuildingType(const FString& Name, EEvsBuildingType& OutType);
 	EVSWORLDCORE_API const TCHAR* BuildingTypeKey(EEvsBuildingType Type);

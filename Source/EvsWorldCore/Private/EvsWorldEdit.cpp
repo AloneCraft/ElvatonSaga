@@ -297,3 +297,129 @@ bool EvsWorldEdit::CheckTownBuildings(const FEvsTownDef& Town, TArray<FString>& 
 	}
 	return OutErrors.Num() == ErrorsBefore;
 }
+
+bool EvsWorldEdit::SetTown(FEvsWorldDoc& Doc, const FString& TownId, const FTownSettings& Settings, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsTownDef* Town = Work.FindTown(TownId);
+		if (!Town)
+		{
+			OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+			return false;
+		}
+		if (Settings.RadiusM.IsSet())
+		{
+			const double R = Settings.RadiusM.GetValue();
+			if (!FMath::IsFinite(R) || R < 60.0 || R > 400.0)
+			{
+				OutError = FString::Printf(TEXT("町の半径は 60〜400m です: %.1f"), R);
+				return false;
+			}
+			Town->RadiusM = EvsWorldDocOps::QuantizePoint(FVector2D(R, 0.0)).X;
+		}
+		for (const TPair<FString, int32>& Pair : Settings.BuildingQuota)
+		{
+			EEvsBuildingType Type;
+			if (!EvsWorldGen::ParseBuildingType(Pair.Key, Type) || Pair.Value < 0)
+			{
+				OutError = FString::Printf(TEXT("建物の種類か数が正しくありません: %s = %d"), *Pair.Key, Pair.Value);
+				return false;
+			}
+			// 種類の名前は文書の書き方（House など）にそろえる。
+			FString Key = EvsWorldGen::BuildingTypeKey(Type);
+			TArray<FString> Same;
+			for (const TPair<FString, int32>& Old : Town->BuildingQuota)
+			{
+				EEvsBuildingType OldType;
+				if (EvsWorldGen::ParseBuildingType(Old.Key, OldType) && OldType == Type)
+				{
+					Same.Add(Old.Key);
+				}
+			}
+			for (const FString& K : Same)
+			{
+				Town->BuildingQuota.Remove(K);
+			}
+			if (Pair.Value > 0)
+			{
+				Town->BuildingQuota.Add(Key, Pair.Value);
+			}
+		}
+		int32 Total = 0;
+		for (const TPair<FString, int32>& Pair : Town->BuildingQuota)
+		{
+			Total += Pair.Value;
+		}
+		if (Total < 1 || Total > 120)
+		{
+			OutError = FString::Printf(TEXT("建物の数の合計は 1〜120 です: %d"), Total);
+			return false;
+		}
+		// 手置きの建物の数より少なくはできない（手置きは利用者が消す）。
+		for (const FEvsBuildingDef& B : Town->Buildings)
+		{
+			if (B.Placement == EEvsPlacement::Auto)
+			{
+				continue;
+			}
+			int32 Manual = 0, Quota = 0;
+			for (const FEvsBuildingDef& C : Town->Buildings)
+			{
+				Manual += (C.Placement != EEvsPlacement::Auto && C.Type == B.Type) ? 1 : 0;
+			}
+			for (const TPair<FString, int32>& Pair : Town->BuildingQuota)
+			{
+				EEvsBuildingType T;
+				Quota += (EvsWorldGen::ParseBuildingType(Pair.Key, T) && T == B.Type) ? Pair.Value : 0;
+			}
+			if (Quota < Manual)
+			{
+				OutError = FString::Printf(TEXT("%s の数を、利用者が置いた %d 棟より少なくはできません（先に建物を消してください）"), EvsWorldGen::BuildingTypeKey(B.Type), Manual);
+				return false;
+			}
+		}
+		const bool bRelayout = (Settings.Layout.IsSet() && Settings.Layout.GetValue() != Town->Layout) || (Settings.Seed.IsSet() && Settings.Seed.GetValue() != Town->Seed);
+		if (Settings.Layout.IsSet())
+		{
+			Town->Layout = Settings.Layout.GetValue();
+		}
+		if (Settings.Seed.IsSet())
+		{
+			Town->Seed = Settings.Seed.GetValue();
+		}
+		if (bRelayout)
+		{
+			// 形式か種を変えたら、町を作り直す（街路と自動の建物を消し、補完に作らせる）。
+			Town->Streets.Reset();
+			Town->Buildings.RemoveAll([](const FEvsBuildingDef& B) { return B.Placement == EEvsPlacement::Auto; });
+		}
+		return true;
+	});
+}
+
+bool EvsWorldEdit::MoveRiverPoint(FEvsWorldDoc& Doc, const FString& RiverId, int32 Index, const FVector2D& NewPos, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsRiverDef* River = Work.Sketch.Rivers.FindByPredicate([&RiverId](const FEvsRiverDef& R) { return R.Id == RiverId; });
+		if (!River)
+		{
+			OutError = FString::Printf(TEXT("川 %s がありません"), *RiverId);
+			return false;
+		}
+		if (!River->Points.IsValidIndex(Index))
+		{
+			OutError = FString::Printf(TEXT("川 %s に %d 番目の制御点はありません"), *RiverId, Index);
+			return false;
+		}
+		const FVector2D P = EvsWorldDocOps::QuantizePoint(NewPos);
+		if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y))
+		{
+			OutError = TEXT("位置が数値ではありません");
+			return false;
+		}
+		River->Points[Index] = P;
+		return true;
+	});
+}

@@ -1122,6 +1122,241 @@ FVector2D EvsTownLayout::GateWorldPos(const FEvsTownDef& Town, double GateAngleD
 	return Town.Center + Dir * Town.RadiusM;
 }
 
+// 町だけ広げる（organic）【暫定】：保存の街路の点と ID をそのまま使い、半径が広がった分だけ延ばす。
+// - 主街路：最後の点を、同じ門の方向のまま新しい円周へ。最後の区間がすでに放射方向なら最後の点を動かし、そうでなければ点を足す（古い形は変えない）。
+// - 追加の放射路：同じ方向のまま、長さを新しい R×0.85 へ。
+// - 環状路：保存のものはそのまま。保存に無く R ≥ 110 になったときだけ、いま作った環状路（ID なし）を使う。
+// - 広場の半径：保存の主街路（無ければ放射路）の最初の点までの距離を使い、半径が広がっても広場は大きくしない。
+// 保存の街路が新しい円の外へ出るとき（半径が縮んだ）、門や放射路の数・方向が合わないときは false（呼び出し側が町の街路を作り直す）。
+// 成功したとき Out.Streets の点と DocId、Out.Plaza.RadiusM を書き換える。
+static bool EvsLayTryGrowOrganic(const FEvsTownDef& Town, FEvsTownLayout& Out)
+{
+	const double R = Town.RadiusM;
+	TArray<const FEvsStreetDef*> Mains;
+	TArray<const FEvsStreetDef*> Radials;
+	const FEvsStreetDef* Ring = nullptr;
+	for (const FEvsStreetDef& S : Town.Streets)
+	{
+		if (S.Kind == TEXT("access"))
+		{
+			continue;
+		}
+		if (S.Points.Num() < 2)
+		{
+			return false;
+		}
+		for (const FVector2D& P : S.Points)
+		{
+			if (P.Size() > R + 0.01)
+			{
+				return false;	// 半径が縮んで街路が外へ出る
+			}
+		}
+		if (S.Kind == TEXT("main"))
+		{
+			Mains.Add(&S);
+		}
+		else if (S.Kind == TEXT("sub") && S.Points.Num() >= 3 && S.Points[0].Equals(S.Points.Last(), 0.01))
+		{
+			if (Ring)
+			{
+				return false;
+			}
+			Ring = &S;
+		}
+		else if (S.Kind == TEXT("sub") && S.Points.Num() == 2)
+		{
+			Radials.Add(&S);
+		}
+		else
+		{
+			return false;
+		}
+	}
+	if (Mains.Num() + Radials.Num() == 0)
+	{
+		return false;
+	}
+
+	TArray<FEvsLayoutStreet> NewStreets = Out.Streets;
+	TArray<bool> UsedMain;
+	UsedMain.Init(false, Mains.Num());
+	TArray<bool> UsedRadial;
+	UsedRadial.Init(false, Radials.Num());
+	double OldRp = -1.0;
+	int32 FreshMains = 0;
+	int32 FreshRadials = 0;
+	bool bFreshRing = false;
+	for (FEvsLayoutStreet& F : NewStreets)
+	{
+		if (F.Kind == TEXT("main"))
+		{
+			++FreshMains;
+			const FEvsLayoutGate* Gate = Out.Gates.FindByPredicate([&F](const FEvsLayoutGate& G) { return G.ConnectionId == F.ConnectionId; });
+			if (!Gate)
+			{
+				return false;
+			}
+			int32 Found = INDEX_NONE;
+			for (int32 J = 0; J < Mains.Num() && Found == INDEX_NONE; ++J)
+			{
+				if (!UsedMain[J] && FMath::Abs(EvsLayNormDeg(EvsLayAngleOf(Mains[J]->Points.Last()) - Gate->AngleDeg)) < 0.1)
+				{
+					Found = J;
+				}
+			}
+			if (Found == INDEX_NONE)
+			{
+				return false;
+			}
+			UsedMain[Found] = true;
+			const FEvsStreetDef& M = *Mains[Found];
+			const double Rp = M.Points[0].Size();
+			if (OldRp < 0.0)
+			{
+				OldRp = Rp;
+			}
+			else if (FMath::Abs(Rp - OldRp) > 0.02)
+			{
+				return false;
+			}
+			TArray<FVector2D> P = M.Points;
+			const FVector2D D = EvsLayDir(Gate->AngleDeg);
+			const FVector2D NewEnd = D * R;
+			const FVector2D LastSeg = P.Last() - P[P.Num() - 2];
+			const bool bRadialTail = P.Num() >= 3 && LastSeg.Size() > 1e-6 && FMath::Abs(FVector2D::CrossProduct(LastSeg.GetSafeNormal(), D)) < 1e-3 && FVector2D::DotProduct(LastSeg, D) > 0.0;
+			if (bRadialTail)
+			{
+				P.Last() = NewEnd;
+			}
+			else if (FVector2D::Distance(P.Last(), NewEnd) > 0.01)
+			{
+				P.Add(NewEnd);
+			}
+			F.PointsLocal = MoveTemp(P);
+			F.DocId = M.Id;
+		}
+		else if (F.Key.StartsWith(TEXT("RADIAL-")))
+		{
+			++FreshRadials;
+			if (F.PointsLocal.Num() < 2)
+			{
+				return false;
+			}
+			const double Angle = EvsLayAngleOf(F.PointsLocal[1]);
+			int32 Found = INDEX_NONE;
+			for (int32 J = 0; J < Radials.Num() && Found == INDEX_NONE; ++J)
+			{
+				if (!UsedRadial[J] && FMath::Abs(EvsLayNormDeg(EvsLayAngleOf(Radials[J]->Points.Last()) - Angle)) < 0.1)
+				{
+					Found = J;
+				}
+			}
+			if (Found == INDEX_NONE)
+			{
+				return false;
+			}
+			UsedRadial[Found] = true;
+			const FEvsStreetDef& S = *Radials[Found];
+			if (OldRp < 0.0 && Mains.Num() == 0)
+			{
+				OldRp = S.Points[0].Size();
+			}
+			const double NewLen = R * 0.85;
+			if (NewLen <= S.Points[0].Size() + 1.0)
+			{
+				return false;
+			}
+			F.PointsLocal = { S.Points[0], S.Points.Last().GetSafeNormal() * NewLen };
+			F.DocId = S.Id;
+		}
+		else if (F.Key == TEXT("RING"))
+		{
+			bFreshRing = true;
+			if (Ring)
+			{
+				F.PointsLocal = Ring->Points;
+				F.DocId = Ring->Id;
+			}
+		}
+	}
+	if (FreshMains != Mains.Num() || FreshRadials != Radials.Num() || (Ring && !bFreshRing) || OldRp < 0.0)
+	{
+		return false;
+	}
+	Out.Streets = MoveTemp(NewStreets);
+	Out.Plaza.RadiusM = OldRp;
+	return true;
+}
+
+// 町だけ広げる（grid）【暫定】：保存の街路がすべて、いま作った街路の中に同じ線として残っていれば、その ID を引き継ぐ。
+// 街路の線の位置は半径に依らない（街区の寸法で決まる）ので、半径が広がると、既存の線は同じ位置のまま延び、街区の線が足される。
+// 線の同一性：向き（X 一定か Y 一定か）・一定の座標（0.01m 以内）・種類・幅。主街路は十字の4本を、延びる側の符号で区別する。
+// 保存の線がいま作った街路に無いとき（半径が縮んだ）は false。
+static bool EvsLayTryGrowGrid(const FEvsTownDef& Town, FEvsTownLayout& Out)
+{
+	TArray<bool> Used;
+	Used.Init(false, Out.Streets.Num());
+	TArray<FString> Ids;
+	Ids.Init(FString(), Out.Streets.Num());
+	int32 StoredCount = 0;
+	for (const FEvsStreetDef& S : Town.Streets)
+	{
+		if (S.Kind == TEXT("access"))
+		{
+			continue;
+		}
+		++StoredCount;
+		if (S.Points.Num() != 2)
+		{
+			return false;
+		}
+		const bool bVert = FMath::Abs(S.Points[0].X - S.Points[1].X) < 0.01;
+		const bool bHorz = FMath::Abs(S.Points[0].Y - S.Points[1].Y) < 0.01;
+		if (bVert == bHorz)
+		{
+			return false;
+		}
+		const double C = bVert ? S.Points[0].X : S.Points[0].Y;
+		const double Mid = bVert ? (S.Points[0].Y + S.Points[1].Y) * 0.5 : (S.Points[0].X + S.Points[1].X) * 0.5;
+		int32 Found = INDEX_NONE;
+		for (int32 I = 0; I < Out.Streets.Num() && Found == INDEX_NONE; ++I)
+		{
+			const FEvsLayoutStreet& F = Out.Streets[I];
+			if (Used[I] || F.Kind != S.Kind || F.PointsLocal.Num() != 2 || !FMath::IsNearlyEqual(F.WidthM, S.WidthM, 1e-3))
+			{
+				continue;
+			}
+			const bool bFVert = FMath::Abs(F.PointsLocal[0].X - F.PointsLocal[1].X) < 0.01;
+			if (bFVert != bVert)
+			{
+				continue;
+			}
+			const double FC = bFVert ? F.PointsLocal[0].X : F.PointsLocal[0].Y;
+			const double FMid = bFVert ? (F.PointsLocal[0].Y + F.PointsLocal[1].Y) * 0.5 : (F.PointsLocal[0].X + F.PointsLocal[1].X) * 0.5;
+			if (FMath::Abs(FC - C) < 0.01 && (S.Kind != TEXT("main") || (FMid >= 0.0) == (Mid >= 0.0)))
+			{
+				Found = I;
+			}
+		}
+		if (Found == INDEX_NONE)
+		{
+			return false;
+		}
+		Used[Found] = true;
+		Ids[Found] = S.Id;
+	}
+	if (StoredCount == 0)
+	{
+		return false;
+	}
+	for (int32 I = 0; I < Out.Streets.Num(); ++I)
+	{
+		Out.Streets[I].DocId = Ids[I];
+	}
+	return true;
+}
+
 // Layout と LayoutKeep の本体。bKeep が真なら、保存された街路と自動の建物を、成り立つ限り使う。
 static FEvsTownLayout EvsLayRun(const FEvsWorldDoc& Doc, const FEvsTownDef& Town, const TArray<FEvsLayoutGate>& Gates, bool bKeep, bool& bOutRebuilt)
 {
@@ -1226,6 +1461,15 @@ static FEvsTownLayout EvsLayRun(const FEvsWorldDoc& Doc, const FEvsTownDef& Town
 				Out.Streets[I].DocId = Stored[Match[I]]->Id;
 			}
 			bOutRebuilt = false;
+		}
+		else if (Town.Layout == EEvsTownLayout::Grid ? EvsLayTryGrowGrid(Town, Out) : EvsLayTryGrowOrganic(Town, Out))
+		{
+			// 半径が広がっただけなら、保存の街路を延ばして使う（町だけ広げる）。
+			bOutRebuilt = false;
+			if (Town.Layout != EEvsTownLayout::Grid)
+			{
+				Ctx.PlazaR = Out.Plaza.RadiusM;	// 広場は大きくしない（既存の広場まわりの建物を動かさない）
+			}
 		}
 	}
 

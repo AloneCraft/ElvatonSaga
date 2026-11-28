@@ -1,0 +1,761 @@
+#include "EvsWorldFix.h"
+#include "EvsWorldEdit.h"
+#include "EvsWorldGen.h"
+
+// 修正候補の探し方は EvsWorldFix.h の冒頭と、04_自動整合と検査.md「不合格のときの動き」の表に従う。
+
+namespace EvsWorldFixImpl
+{
+	// ---------------- 定数 ----------------
+	constexpr double TownStepM = 16.0;				// 町の探索の刻み（仕様）
+	constexpr double TownMaxM = 400.0;				// 町の探索の最大（仕様）
+	constexpr int32 TownFullCheckCap = 6;			// 【暫定】町：全検査を回す候補の数の上限
+	constexpr double BuildingStepM = 1.0;			// 建物の探索の刻み（仕様）
+	constexpr double BuildingMaxM = 20.0;			// 建物の探索の最大（仕様）
+	constexpr int32 BuildingFullCheckCap = 24;		// 【暫定】建物：全検査を回す候補の数の上限
+	constexpr double SiteMeanSlopeMax = 0.15;		// EvsWorldCheck.cpp の CHK-03 と同じ値
+	constexpr double SiteCutFillMaxM = 12.0;
+	constexpr double SiteRiverMarginM = 20.0;
+	constexpr double SiteTownGapM = 100.0;
+	constexpr double SiteBlendM = 40.0;
+	constexpr double SiteWorldMarginM = 100.0;
+	constexpr double BridgeSearchM = 300.0;			// 橋：現在の渡河点から両側へ探す道のり（仕様の細部は暫定）
+	constexpr double BridgeSampleStepM = 4.0;		// 橋：川の中心線の標本の間隔
+	constexpr double BridgeLengthMaxM = 60.0;
+	constexpr double BridgeAbutmentM = 8.0;			// 橋台（両岸へ 4m ずつ）
+	constexpr double BridgeAngleMinDeg = 60.0;
+	constexpr double BridgeMinMoveM = 8.0;			// 現在の渡河点とほぼ同じ点は候補にしない
+	constexpr double BridgeWorldEdgeM = 16.0;
+	constexpr double RadiusGrowth = 1.1;			// 区画不足：概算で足りなかったときに広げる割合
+	constexpr int32 RadiusRetry = 6;
+
+	// ---------------- 幾何 ----------------
+	double DistPointToSegment(const FVector2D& P, const FVector2D& A, const FVector2D& B)
+	{
+		const FVector2D AB = B - A;
+		const double LengthSq = AB.SizeSquared();
+		const double T = LengthSq > 0.0 ? FMath::Clamp(FVector2D::DotProduct(P - A, AB) / LengthSq, 0.0, 1.0) : 0.0;
+		return FVector2D::Distance(P, A + AB * T);
+	}
+
+	double DistPointToPolyline(const FVector2D& P, const TArray<FVector2D>& Pts)
+	{
+		if (Pts.Num() == 0)
+		{
+			return TNumericLimits<double>::Max();
+		}
+		if (Pts.Num() == 1)
+		{
+			return FVector2D::Distance(P, Pts[0]);
+		}
+		double Best = TNumericLimits<double>::Max();
+		for (int32 I = 1; I < Pts.Num(); ++I)
+		{
+			Best = FMath::Min(Best, DistPointToSegment(P, Pts[I - 1], Pts[I]));
+		}
+		return Best;
+	}
+
+	bool PointInPolygon(const FVector2D& P, const TArray<FVector2D>& Polygon)
+	{
+		bool bInside = false;
+		for (int32 I = 0, J = Polygon.Num() - 1; I < Polygon.Num(); J = I++)
+		{
+			const FVector2D& A = Polygon[I];
+			const FVector2D& B = Polygon[J];
+			if (((A.Y > P.Y) != (B.Y > P.Y)) && (P.X < (B.X - A.X) * (P.Y - A.Y) / (B.Y - A.Y) + A.X))
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	bool CircleIntersectsPolygon(const FVector2D& C, double R, const TArray<FVector2D>& Polygon)
+	{
+		if (Polygon.Num() < 3)
+		{
+			return false;
+		}
+		if (PointInPolygon(C, Polygon))
+		{
+			return true;
+		}
+		for (int32 I = 0; I < Polygon.Num(); ++I)
+		{
+			if (DistPointToSegment(C, Polygon[I], Polygon[(I + 1) % Polygon.Num()]) < R)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// 中心 Origin の周りの、半径 Radius の輪の上の点。点の数は弧の長さを刻みで割った数（8 点以上）。0 度（+X）から反時計回り。
+	void MakeRing(const FVector2D& Origin, double Radius, double StepM, TArray<FVector2D>& Out)
+	{
+		Out.Reset();
+		const int32 Count = FMath::Max(8, FMath::CeilToInt(2.0 * UE_DOUBLE_PI * Radius / StepM));
+		for (int32 K = 0; K < Count; ++K)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI * K / Count;
+			Out.Add(Origin + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+		}
+	}
+
+	// ---------------- 検査の結果の読み取り ----------------
+	// 誤り（Error）のうち、CheckIds のどれかで、対象か関係する ID が Id のもの。
+	bool HasErrorFor(const TArray<FEvsCheckIssue>& Issues, const TArray<FString>& CheckIds, const FString& Id)
+	{
+		for (const FEvsCheckIssue& Issue : Issues)
+		{
+			if (Issue.Severity == EEvsCheckSeverity::Error && CheckIds.Contains(Issue.CheckId)
+				&& (Issue.TargetId == Id || Issue.RelatedIds.Contains(Id)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// ---------------- 文脈（重い計算は、必要になってから 1 回だけ） ----------------
+	struct FContext
+	{
+		const FEvsWorldDoc& Doc;
+		TSharedPtr<FEvsGenPlan> PlanPtr;
+		TSharedPtr<FEvsTerrainSampler> BasePtr;
+
+		explicit FContext(const FEvsWorldDoc& InDoc) : Doc(InDoc) {}
+
+		const FEvsGenPlan& Plan()
+		{
+			if (!PlanPtr.IsValid())
+			{
+				PlanPtr = MakeShared<FEvsGenPlan>(EvsWorldGen::BuildPlan(Doc));
+			}
+			return *PlanPtr;
+		}
+
+		const FEvsTerrainSampler& Base()
+		{
+			if (!BasePtr.IsValid())
+			{
+				BasePtr = MakeShared<FEvsTerrainSampler>(Doc.MakeTerrainSampler());
+			}
+			return *BasePtr;
+		}
+	};
+
+	// 川の中心線（世界座標）。計画にあればそれ、無ければ文書の点列。
+	TArray<FVector2D> RiverLine(FContext& Ctx, const FString& RiverId)
+	{
+		const FEvsGenRiver* Planned = Ctx.Plan().Rivers.FindByPredicate([&RiverId](const FEvsGenRiver& R) { return R.RiverId == RiverId; });
+		if (Planned && Planned->PointsM.Num() >= 2)
+		{
+			return Planned->PointsM;
+		}
+		const FEvsRiverDef* Def = Ctx.Doc.Sketch.Rivers.FindByPredicate([&RiverId](const FEvsRiverDef& R) { return R.Id == RiverId; });
+		return Def ? Def->Points : TArray<FVector2D>();
+	}
+
+	// ---------------- CHK-03：町を動かす ----------------
+	bool TownPassesFullCheck(const FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter)
+	{
+		FEvsWorldDoc Work = Doc;
+		FString Error;
+		if (!EvsWorldEdit::MoveTown(Work, TownId, NewCenter, Error))
+		{
+			return false;
+		}
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Work, EvsWorldGen::BuildPlan(Work));
+		return !HasErrorFor(Issues, { TEXT("CHK-03") }, TownId);
+	}
+
+	void SuggestTown(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
+	{
+		const FEvsWorldDoc& Doc = Ctx.Doc;
+		const FEvsTownDef* Town = Doc.FindTown(Issue.TargetId);
+		if (!Town)
+		{
+			return;
+		}
+		const double Half = Doc.World.SizeM * 0.5;
+		const double R = Town->RadiusM;
+
+		// 基準面の当てはめに使う町（位置だけ変える）。建物などは持たせない。
+		FEvsTownDef Probe;
+		Probe.Id = Town->Id;
+		Probe.YawDeg = Town->YawDeg;
+		Probe.RadiusM = Town->RadiusM;
+		Probe.Layout = Town->Layout;
+		Probe.Seed = Town->Seed;
+
+		int32 FullChecks = 0;
+		TArray<FVector2D> Ring;
+		for (int32 K = 1; K * TownStepM <= TownMaxM + 1.0e-9; ++K)
+		{
+			MakeRing(Town->Center, K * TownStepM, TownStepM, Ring);
+			for (const FVector2D& Raw : Ring)
+			{
+				const FVector2D C = EvsWorldDocOps::QuantizePoint(Raw);
+
+				// 安い判定（CHK-03 の規則のうち、基準面・川・町どうし・保護範囲・世界の端）。通らなければ全検査をしない。
+				const double Margin = R + SiteWorldMarginM;
+				if (FMath::Abs(C.X) + Margin > Half || FMath::Abs(C.Y) + Margin > Half)
+				{
+					continue;
+				}
+				bool bOk = true;
+				for (const FEvsTownDef& Other : Doc.Towns)
+				{
+					if (Other.Id != Town->Id && FVector2D::Distance(C, Other.Center) < R + Other.RadiusM + SiteTownGapM)
+					{
+						bOk = false;
+						break;
+					}
+				}
+				if (!bOk)
+				{
+					continue;
+				}
+				for (const FEvsRiverDef& River : Doc.Sketch.Rivers)
+				{
+					if (DistPointToPolyline(C, RiverLine(Ctx, River.Id)) < R + River.WidthM * 0.5 + SiteRiverMarginM)
+					{
+						bOk = false;
+						break;
+					}
+				}
+				if (!bOk)
+				{
+					continue;
+				}
+				for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+				{
+					if (Area.KeepTerrain && CircleIntersectsPolygon(C, R + SiteBlendM, Area.Polygon))
+					{
+						bOk = false;
+						break;
+					}
+				}
+				if (!bOk)
+				{
+					continue;
+				}
+				Probe.Center = C;
+				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
+				if (Pad.MeanSlope > SiteMeanSlopeMax || Pad.MaxCutFillM > SiteCutFillMaxM)
+				{
+					continue;
+				}
+
+				// 安い判定を通った候補だけ、全検査（上限つき）。
+				if (FullChecks >= TownFullCheckCap)
+				{
+					return;
+				}
+				++FullChecks;
+				if (TownPassesFullCheck(Doc, Town->Id, C))
+				{
+					FEvsFixSuggestion Fix;
+					Fix.CheckId = Issue.CheckId;
+					Fix.TargetId = Town->Id;
+					Fix.Kind = TEXT("MoveTown");
+					Fix.Position = C;
+					Fix.Label = TEXT("候補の位置へ動かす");
+					Fix.Description = FString::Printf(TEXT("町「%s」を、いまの位置から %.0fm 離れた (%.1f, %.1f) へ動かすと、町の立地の検査（CHK-03）に合格します"),
+						*Town->Name, FVector2D::Distance(C, Town->Center), C.X, C.Y);
+					Out.Add(Fix);
+					return;
+				}
+			}
+		}
+	}
+
+	// ---------------- CHK-04：区画不足 → 半径 ----------------
+	void SuggestRadius(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
+	{
+		const FEvsTownDef* Town = Ctx.Doc.FindTown(Issue.TargetId);
+		if (!Town || Ctx.Plan().Unplaced.FindRef(Town->Id) <= 0)
+		{
+			return;
+		}
+		// 計画の概算から始め、足りなければ少しずつ広げて、置けることを確かめる。
+		double Suggested = Ctx.Plan().SuggestedRadiusM.FindRef(Town->Id);
+		double Radius = FMath::CeilToDouble(FMath::Max(Suggested, Town->RadiusM * RadiusGrowth));
+		for (int32 Try = 0; Try < RadiusRetry; ++Try)
+		{
+			FEvsWorldDoc Work = Ctx.Doc;
+			Work.FindTown(Town->Id)->RadiusM = EvsWorldDocOps::QuantizeLength(Radius);
+			if (EvsWorldGen::BuildPlan(Work).Unplaced.FindRef(Town->Id) <= 0)
+			{
+				FEvsFixSuggestion Fix;
+				Fix.CheckId = Issue.CheckId;
+				Fix.TargetId = Town->Id;
+				Fix.Kind = TEXT("SetRadius");
+				Fix.RadiusM = EvsWorldDocOps::QuantizeLength(Radius);
+				Fix.Label = TEXT("半径を広げる");
+				Fix.Description = FString::Printf(TEXT("町「%s」の半径を %.0fm から %.0fm に広げると、指定の数の建物を置けます"), *Town->Name, Town->RadiusM, Fix.RadiusM);
+				Out.Add(Fix);
+				return;
+			}
+			Radius = FMath::CeilToDouble(Radius * RadiusGrowth);
+		}
+	}
+
+	// ---------------- CHK-04：固定建物が範囲外 → manual へ ----------------
+	void SuggestMakeManual(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out, TMap<FString, int32>& OutIndexByTown)
+	{
+		// 「半径からのはみ出し」の誤りだけを対象にする（重なりなど、ほかの CHK-04 は対象外）。
+		if (!Issue.Message.Contains(TEXT("はみ出")))
+		{
+			return;
+		}
+		const FEvsBuildingDef* Def = Ctx.Doc.FindBuilding(Issue.TargetId);
+		if (!Def || Def->Placement != EEvsPlacement::WorldFixed)
+		{
+			return;
+		}
+		const FEvsTownDef* Town = nullptr;
+		for (const FEvsTownDef& Candidate : Ctx.Doc.Towns)
+		{
+			if (Candidate.Buildings.ContainsByPredicate([Def](const FEvsBuildingDef& B) { return B.Id == Def->Id; }))
+			{
+				Town = &Candidate;
+				break;
+			}
+		}
+		if (!Town)
+		{
+			return;
+		}
+		if (const int32* Existing = OutIndexByTown.Find(Town->Id))
+		{
+			Out[*Existing].BuildingIds.AddUnique(Def->Id);
+		}
+		else
+		{
+			FEvsFixSuggestion Fix;
+			Fix.CheckId = Issue.CheckId;
+			Fix.TargetId = Town->Id;
+			Fix.Kind = TEXT("MakeManual");
+			Fix.BuildingIds.Add(Def->Id);
+			Fix.Label = TEXT("町に追従させる（manual に変える）");
+			OutIndexByTown.Add(Town->Id, Out.Num());
+			Out.Add(Fix);
+		}
+	}
+
+	void FinishMakeManualText(const FEvsWorldDoc& Doc, FEvsFixSuggestion& Fix)
+	{
+		const FEvsTownDef* Town = Doc.FindTown(Fix.TargetId);
+		Fix.Description = FString::Printf(TEXT("町「%s」の半径の外にある世界固定の建物（%s）を、町に追従する手置き（manual）に変えます。位置は今のままで、町を動かすと一緒に動きます。半径の外のままなので、そのあと建物を町の中へ動かしてください"),
+			Town ? *Town->Name : *Fix.TargetId, *FString::Join(Fix.BuildingIds, TEXT("、")));
+	}
+
+	// ---------------- CHK-05・CHK-06：建物を動かす ----------------
+	bool BuildingPassesFullCheck(const FEvsWorldDoc& Doc, const FString& BuildingId, const FVector2D& LocalPos, double LocalYawDeg)
+	{
+		FEvsWorldDoc Work = Doc;
+		FString Error;
+		if (!EvsWorldEdit::MoveBuilding(Work, BuildingId, LocalPos, LocalYawDeg, Error))
+		{
+			return false;
+		}
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Work, EvsWorldGen::BuildPlan(Work));
+		return !HasErrorFor(Issues, { TEXT("CHK-04"), TEXT("CHK-05"), TEXT("CHK-06") }, BuildingId);
+	}
+
+	void SuggestBuilding(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
+	{
+		const FEvsWorldDoc& Doc = Ctx.Doc;
+		const FEvsBuildingDef* Def = Doc.FindBuilding(Issue.TargetId);	// 自動の建物（文書に無い）は動かせないので候補なし
+		if (!Def)
+		{
+			return;
+		}
+		const FEvsTownDef* Town = nullptr;
+		for (const FEvsTownDef& Candidate : Doc.Towns)
+		{
+			if (Candidate.Buildings.ContainsByPredicate([Def](const FEvsBuildingDef& B) { return B.Id == Def->Id; }))
+			{
+				Town = &Candidate;
+				break;
+			}
+		}
+		if (!Town)
+		{
+			return;
+		}
+		const bool bFixed = Def->Placement == EEvsPlacement::WorldFixed;
+		const FVector2D StartLocal = bFixed ? EvsWorldDocOps::WorldToTown(*Town, Def->WorldPos) : Def->LocalPos;
+		const double YawLocal = EvsWorldDocOps::QuantizeAngle(bFixed ? Def->WorldYawDeg - Town->YawDeg : Def->LocalYawDeg);
+
+		const FVector Size = EvsWorldDocOps::BuildingSizeM(Def->Type);
+		const double HalfDiag = 0.5 * FMath::Sqrt(Size.X * Size.X + Size.Y * Size.Y);
+
+		// 手置き・世界固定のほかの建物（自動の建物は、並べ直されるので避けなくてよい）の町座標と外接円の半径。
+		struct FOther { FVector2D Local; double HalfDiag; };
+		TArray<FOther> Others;
+		for (const FEvsBuildingDef& B : Town->Buildings)
+		{
+			if (B.Id == Def->Id || B.Placement == EEvsPlacement::Auto)
+			{
+				continue;
+			}
+			const FVector S = EvsWorldDocOps::BuildingSizeM(B.Type);
+			Others.Add({ B.Placement == EEvsPlacement::WorldFixed ? EvsWorldDocOps::WorldToTown(*Town, B.WorldPos) : B.LocalPos,
+				0.5 * FMath::Sqrt(S.X * S.X + S.Y * S.Y) });
+		}
+
+		int32 FullChecks = 0;
+		TArray<FVector2D> Ring;
+		for (int32 K = 1; K * BuildingStepM <= BuildingMaxM + 1.0e-9; ++K)
+		{
+			MakeRing(StartLocal, K * BuildingStepM, BuildingStepM, Ring);
+			for (const FVector2D& Raw : Ring)
+			{
+				const FVector2D P = EvsWorldDocOps::QuantizePoint(Raw);
+
+				// 安い判定：外接円が町の半径の内側にあり、手置きのほかの建物の外接円と離れている（少し控えめな判定）。
+				if (P.Size() + HalfDiag > Town->RadiusM)
+				{
+					continue;
+				}
+				bool bOk = true;
+				for (const FOther& Other : Others)
+				{
+					if (FVector2D::Distance(P, Other.Local) < HalfDiag + Other.HalfDiag)
+					{
+						bOk = false;
+						break;
+					}
+				}
+				if (!bOk)
+				{
+					continue;
+				}
+
+				if (FullChecks >= BuildingFullCheckCap)
+				{
+					return;
+				}
+				++FullChecks;
+				if (BuildingPassesFullCheck(Doc, Def->Id, P, YawLocal))
+				{
+					FEvsFixSuggestion Fix;
+					Fix.CheckId = Issue.CheckId;
+					Fix.TargetId = Def->Id;
+					Fix.Kind = TEXT("MoveBuilding");
+					Fix.Position = P;
+					Fix.YawDeg = YawLocal;
+					Fix.Label = TEXT("候補の位置へ動かす");
+					Fix.Description = FString::Printf(TEXT("建物 %s を、いまの位置から %.0fm 離れた町座標 (%.1f, %.1f) へ動かすと、検査（CHK-04・05・06）に合格します（向きは変えません。手置き［manual］になります）"),
+						*Def->Id, FVector2D::Distance(P, StartLocal), P.X, P.Y);
+					Out.Add(Fix);
+					return;
+				}
+			}
+		}
+	}
+
+	// ---------------- CHK-08：橋の渡河点 ----------------
+	// 経路の向き：町の中心（と経由点）をつないだ折れ線のうち、点 P に最も近い線分の向き。
+	FVector2D RouteDirectionAt(const FEvsWorldDoc& Doc, const FEvsConnectionDef& Connection, const FVector2D& P)
+	{
+		const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
+		const FEvsTownDef* To = Doc.FindTown(Connection.ToTown);
+		TArray<FVector2D> Route;
+		if (From) { Route.Add(From->Center); }
+		Route.Append(Connection.Waypoints);
+		if (To) { Route.Add(To->Center); }
+		double Best = TNumericLimits<double>::Max();
+		FVector2D Dir = FVector2D::ZeroVector;
+		for (int32 I = 1; I < Route.Num(); ++I)
+		{
+			const double D = DistPointToSegment(P, Route[I - 1], Route[I]);
+			if (D < Best)
+			{
+				Best = D;
+				Dir = (Route[I] - Route[I - 1]).GetSafeNormal();
+			}
+		}
+		return Dir;
+	}
+
+	void SuggestBridge(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
+	{
+		const FEvsWorldDoc& Doc = Ctx.Doc;
+		const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&Issue](const FEvsConnectionDef& C) { return C.Id == Issue.TargetId; });
+		if (!Connection || !Issue.bHasLocation)
+		{
+			return;
+		}
+		// 同じ川（検査の「関係する ID」にある川）。
+		const FEvsRiverDef* RiverDef = nullptr;
+		for (const FString& Related : Issue.RelatedIds)
+		{
+			RiverDef = Doc.Sketch.Rivers.FindByPredicate([&Related](const FEvsRiverDef& R) { return R.Id == Related; });
+			if (RiverDef)
+			{
+				break;
+			}
+		}
+		if (!RiverDef)
+		{
+			return;
+		}
+		const TArray<FVector2D> Line = RiverLine(Ctx, RiverDef->Id);
+		if (Line.Num() < 2)
+		{
+			return;
+		}
+
+		// 中心線の道のり。いまの渡河点に最も近い位置の道のりを S0 とする。
+		TArray<double> Cum;
+		Cum.Add(0.0);
+		for (int32 I = 1; I < Line.Num(); ++I)
+		{
+			Cum.Add(Cum.Last() + FVector2D::Distance(Line[I - 1], Line[I]));
+		}
+		const FVector2D Current = Issue.LocationM;
+		double BestDist = TNumericLimits<double>::Max();
+		double S0 = 0.0;
+		for (int32 I = 1; I < Line.Num(); ++I)
+		{
+			const FVector2D AB = Line[I] - Line[I - 1];
+			const double LengthSq = AB.SizeSquared();
+			const double T = LengthSq > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Current - Line[I - 1], AB) / LengthSq, 0.0, 1.0) : 0.0;
+			const double D = FVector2D::Distance(Current, Line[I - 1] + AB * T);
+			if (D < BestDist)
+			{
+				BestDist = D;
+				S0 = Cum[I - 1] + T * FMath::Sqrt(LengthSq);
+			}
+		}
+
+		auto PointAt = [&](double S, FVector2D& OutP, FVector2D& OutTangent)
+		{
+			S = FMath::Clamp(S, 0.0, Cum.Last());
+			int32 Seg = 1;
+			while (Seg < Line.Num() - 1 && Cum[Seg] < S)
+			{
+				++Seg;
+			}
+			const FVector2D AB = Line[Seg] - Line[Seg - 1];
+			const double Len = Cum[Seg] - Cum[Seg - 1];
+			const double T = Len > 0.0 ? FMath::Clamp((S - Cum[Seg - 1]) / Len, 0.0, 1.0) : 0.0;
+			OutP = Line[Seg - 1] + AB * T;
+			OutTangent = AB.GetSafeNormal();
+		};
+
+		const double Half = Doc.World.SizeM * 0.5 - BridgeWorldEdgeM;
+		const double CosMax = FMath::Cos(FMath::DegreesToRadians(BridgeAngleMinDeg));	// 川との角度 60〜120 度 ⇔ |cos| ≤ cos 60 度
+		bool bFound = false;
+		double Nearest = TNumericLimits<double>::Max();
+		FVector2D BestPoint = FVector2D::ZeroVector;
+		for (double Offset = -BridgeSearchM; Offset <= BridgeSearchM + 1.0e-9; Offset += BridgeSampleStepM)
+		{
+			const double S = S0 + Offset;
+			if (S < 0.0 || S > Cum.Last())
+			{
+				continue;
+			}
+			FVector2D P, Tangent;
+			PointAt(S, P, Tangent);
+			if (FMath::Abs(P.X) > Half || FMath::Abs(P.Y) > Half)
+			{
+				continue;
+			}
+			const FVector2D Dir = RouteDirectionAt(Doc, *Connection, P);
+			if (Dir.IsNearlyZero() || Tangent.IsNearlyZero())
+			{
+				continue;
+			}
+			const double CosA = FMath::Abs(FVector2D::DotProduct(Tangent, Dir));
+			if (CosA > CosMax)
+			{
+				continue;
+			}
+			const double SinA = FMath::Sqrt(FMath::Max(0.0, 1.0 - CosA * CosA));
+			if (SinA < 1.0e-6 || RiverDef->WidthM / SinA + BridgeAbutmentM > BridgeLengthMaxM)
+			{
+				continue;
+			}
+			const double D = FVector2D::Distance(P, Current);
+			if (D < BridgeMinMoveM)
+			{
+				continue;
+			}
+			if (D < Nearest)
+			{
+				Nearest = D;
+				BestPoint = P;
+				bFound = true;
+			}
+		}
+		if (!bFound)
+		{
+			return;
+		}
+		FEvsFixSuggestion Fix;
+		Fix.CheckId = Issue.CheckId;
+		Fix.TargetId = Connection->Id;
+		Fix.Kind = TEXT("FixBridgeAt");
+		Fix.Position = EvsWorldDocOps::QuantizePoint(BestPoint);
+		Fix.Label = TEXT("橋の位置をここに固定する");
+		Fix.Description = FString::Printf(TEXT("街道 %s が川「%s」を渡る所を、いまの位置から %.0fm 離れた (%.1f, %.1f) に固定します。ここなら川と 60〜120 度で交わり、橋の長さも 60m 以内になる見込みです（確かめるのは検査です）"),
+			*Connection->Id, *RiverDef->Name, Nearest, Fix.Position.X, Fix.Position.Y);
+		Out.Add(Fix);
+	}
+}
+
+TArray<FEvsFixSuggestion> EvsWorldFix::Suggest(const FEvsWorldDoc& Doc, const TArray<FEvsCheckIssue>& Issues)
+{
+	TArray<FEvsFixSuggestion> Out;
+	EvsWorldFixImpl::FContext Ctx(Doc);
+	TSet<FString> Done;	// 「種類|対象」を一度出したら、同じものは出さない
+	TMap<FString, int32> ManualIndexByTown;
+
+	auto First = [&Done](const TCHAR* Kind, const FString& Target)
+	{
+		bool bAlready = false;
+		Done.Add(FString(Kind) + TEXT("|") + Target, &bAlready);
+		return !bAlready;
+	};
+
+	for (const FEvsCheckIssue& Issue : Issues)
+	{
+		if (Issue.Severity != EEvsCheckSeverity::Error)
+		{
+			continue;
+		}
+		if (Issue.CheckId == TEXT("CHK-03"))
+		{
+			if (First(TEXT("MoveTown"), Issue.TargetId))
+			{
+				EvsWorldFixImpl::SuggestTown(Ctx, Issue, Out);
+			}
+		}
+		else if (Issue.CheckId == TEXT("CHK-04"))
+		{
+			if (Doc.FindTown(Issue.TargetId))
+			{
+				if (First(TEXT("SetRadius"), Issue.TargetId))
+				{
+					EvsWorldFixImpl::SuggestRadius(Ctx, Issue, Out);
+				}
+			}
+			else
+			{
+				EvsWorldFixImpl::SuggestMakeManual(Ctx, Issue, Out, ManualIndexByTown);
+			}
+		}
+		else if (Issue.CheckId == TEXT("CHK-05") || Issue.CheckId == TEXT("CHK-06"))
+		{
+			if (First(TEXT("MoveBuilding"), Issue.TargetId))
+			{
+				EvsWorldFixImpl::SuggestBuilding(Ctx, Issue, Out);
+			}
+		}
+		else if (Issue.CheckId == TEXT("CHK-08"))
+		{
+			if (First(TEXT("FixBridgeAt"), Issue.TargetId))
+			{
+				EvsWorldFixImpl::SuggestBridge(Ctx, Issue, Out);
+			}
+		}
+		// CHK-07 ほか：候補を出さない。
+	}
+
+	// 一覧がそろってから、説明の文を作る。
+	for (FEvsFixSuggestion& Fix : Out)
+	{
+		if (Fix.Kind == TEXT("MakeManual"))
+		{
+			EvsWorldFixImpl::FinishMakeManualText(Doc, Fix);
+		}
+	}
+	return Out;
+}
+
+bool EvsWorldFix::Apply(FEvsWorldDoc& Doc, const FEvsFixSuggestion& Fix, FString& OutError)
+{
+	if (Fix.Kind == TEXT("MoveTown"))
+	{
+		return EvsWorldEdit::MoveTown(Doc, Fix.TargetId, Fix.Position, OutError);
+	}
+	if (Fix.Kind == TEXT("MoveBuilding"))
+	{
+		return EvsWorldEdit::MoveBuilding(Doc, Fix.TargetId, Fix.Position, Fix.YawDeg, OutError);
+	}
+	if (Fix.Kind == TEXT("SetRadius"))
+	{
+		FEvsTownDef* Town = Doc.FindTown(Fix.TargetId);
+		if (!Town)
+		{
+			OutError = FString::Printf(TEXT("町 %s がありません"), *Fix.TargetId);
+			return false;
+		}
+		if (Fix.RadiusM <= 0.0)
+		{
+			OutError = TEXT("半径は 0 より大きくしてください");
+			return false;
+		}
+		Town->RadiusM = EvsWorldDocOps::QuantizeLength(Fix.RadiusM);
+		return true;
+	}
+	if (Fix.Kind == TEXT("MakeManual"))
+	{
+		// 先にすべて確かめ、1つでも成り立たなければ文書を変えない。
+		TArray<FEvsBuildingDef*> Targets;
+		TArray<FEvsTownDef*> Owners;
+		for (const FString& BuildingId : Fix.BuildingIds)
+		{
+			FEvsTownDef* Town = nullptr;
+			FEvsBuildingDef* Building = Doc.FindBuilding(BuildingId, &Town);
+			if (!Building || !Town)
+			{
+				OutError = FString::Printf(TEXT("建物 %s がありません"), *BuildingId);
+				return false;
+			}
+			if (Building->Placement != EEvsPlacement::WorldFixed)
+			{
+				OutError = FString::Printf(TEXT("建物 %s は世界固定ではありません"), *BuildingId);
+				return false;
+			}
+			Targets.Add(Building);
+			Owners.Add(Town);
+		}
+		if (Targets.Num() == 0)
+		{
+			OutError = TEXT("manual に変える建物がありません");
+			return false;
+		}
+		for (int32 I = 0; I < Targets.Num(); ++I)
+		{
+			FEvsBuildingDef& B = *Targets[I];
+			const FEvsTownDef& Town = *Owners[I];
+			B.LocalPos = EvsWorldDocOps::QuantizePoint(EvsWorldDocOps::WorldToTown(Town, B.WorldPos));
+			B.LocalYawDeg = EvsWorldDocOps::QuantizeAngle(B.WorldYawDeg - Town.YawDeg);
+			B.Placement = EEvsPlacement::Manual;
+			B.WorldPos = FVector2D::ZeroVector;
+			B.WorldYawDeg = 0.0;
+		}
+		return true;
+	}
+	if (Fix.Kind == TEXT("FixBridgeAt"))
+	{
+		FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&Fix](const FEvsConnectionDef& C) { return C.Id == Fix.TargetId; });
+		if (!Connection)
+		{
+			OutError = FString::Printf(TEXT("接続 %s がありません"), *Fix.TargetId);
+			return false;
+		}
+		Connection->HasBridgeAt = true;
+		Connection->BridgeAt = EvsWorldDocOps::QuantizePoint(Fix.Position);
+		return true;
+	}
+	OutError = FString::Printf(TEXT("知らない種類の修正候補です：%s"), *Fix.Kind);
+	return false;
+}

@@ -1,4 +1,8 @@
 #include "EvsWorldEditorSubsystem.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "EvsWorldCli.h"
 #include "EvsMapImportEditor.h"
 #include "EvsWorldEdit.h"
 #include "HAL/FileManager.h"
@@ -417,49 +421,38 @@ FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 
 int32 UEvsWorldCommandlet::Main(const FString& Params)
 {
-	FString WorldId;
-	FString Op = TEXT("check");
-	FParse::Value(*Params, TEXT("world="), WorldId);
-	FParse::Value(*Params, TEXT("op="), Op);
-	if (WorldId.IsEmpty())
+	// 中身は生成コアの EvsWorldCli（試験からも呼べる）。ここは引数を読んで、報告をファイルと記録へ出すだけ。
+	TMap<FString, FString> Args;
+	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out") })
 	{
-		UE_LOG(LogEvsEditor, Error, TEXT("-world=<世界ID> を指定してください"));
-		return 2;
-	}
-	if (Op != TEXT("check"))
-	{
-		UE_LOG(LogEvsEditor, Error, TEXT("操作「%s」はまだ実装されていません（いま使えるのは check だけ）"), *Op);
-		return 2;
-	}
-	FEvsWorldDoc Doc;
-	TArray<FString> Errors;
-	const FString Directory = UEvsWorldEditorSubsystem::GetWorldDirectory(WorldId);
-	if (!FPaths::DirectoryExists(Directory))
-	{
-		UE_LOG(LogEvsEditor, Error, TEXT("世界のフォルダーがありません: %s"), *Directory);
-		return 2;
-	}
-	bool bOk = EvsWorldDocIO::Load(Directory, Doc, Errors);
-	if (bOk)
-	{
-		for (const FEvsTownDef& Town : Doc.Towns)
+		FString Value;
+		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
 		{
-			bOk &= EvsWorldEdit::CheckTownBuildings(Town, Errors);
+			Args.Add(Key, Value);
 		}
 	}
-	for (const FString& Error : Errors)
+	if (FParse::Param(*Params, TEXT("save")))
 	{
-		UE_LOG(LogEvsEditor, Error, TEXT("%s"), *Error);
+		Args.Add(TEXT("save"), TEXT("1"));
 	}
-	if (bOk)
+	const FString WorldsRoot = FPaths::ProjectDir() / TEXT("WorldData");
+	const FEvsCliResult Result = EvsWorldCli::Run(WorldsRoot, Args);
+	for (const FString& Message : Result.Messages)
 	{
-		int32 Buildings = 0;
-		for (const FEvsTownDef& Town : Doc.Towns)
+		UE_LOG(LogEvsEditor, Display, TEXT("%s"), *Message);
+	}
+	FString ReportPath;
+	if (FParse::Value(*Params, TEXT("report="), ReportPath) && Result.Report.IsValid())
+	{
+		FString Json;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+		FJsonSerializer::Serialize(Result.Report.ToSharedRef(), Writer);
+		if (!FFileHelper::SaveStringToFile(Json, *ReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
-			Buildings += Town.Buildings.Num();
+			UE_LOG(LogEvsEditor, Error, TEXT("報告を書けません: %s"), *ReportPath);
+			return 2;
 		}
-		UE_LOG(LogEvsEditor, Display, TEXT("世界 %s：町 %d、建物 %d、街道 %d、川 %d、山地 %d。制約の検査に合格（自動整合の検査は未実装）"),
-			*WorldId, Doc.Towns.Num(), Buildings, Doc.Roads.Connections.Num(), Doc.Sketch.Rivers.Num(), Doc.Sketch.Mountains.Num());
 	}
-	return bOk ? 0 : 1;
+	UE_LOG(LogEvsEditor, Display, TEXT("終了コード %d"), Result.ExitCode);
+	return Result.ExitCode;
 }

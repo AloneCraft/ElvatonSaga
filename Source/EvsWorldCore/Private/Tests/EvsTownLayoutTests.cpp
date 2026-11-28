@@ -706,6 +706,34 @@ namespace
 		}
 		return true;
 	}
+
+	// 町だけ広げた後の街路：保存の街路がすべて同じ ID で残り、organic の主街路は新しい円周で終わり、追加の放射路は R×0.85 まで延びる。
+	void EvsLayKeepCheckGrowth(FAutomationTestBase& Test, const FString& Label, const FEvsTownDef& Stored, const FEvsTownLayout& L, double Radius, bool bOrganic)
+	{
+		for (const FEvsStreetDef& S : Stored.Streets)
+		{
+			Test.TestTrue(FString::Printf(TEXT("%s：保存の街路 %s が同じ ID で残る"), *Label, *S.Id), L.Streets.ContainsByPredicate([&S](const FEvsLayoutStreet& F) { return F.DocId == S.Id; }));
+		}
+		if (!bOrganic)
+		{
+			return;
+		}
+		for (const FEvsLayoutStreet& F : L.Streets)
+		{
+			if (F.DocId.IsEmpty() || F.PointsLocal.Num() < 2)
+			{
+				continue;
+			}
+			if (F.Kind == TEXT("main"))
+			{
+				Test.TestEqual(FString::Printf(TEXT("%s：主街路 %s の最後の点が新しい円周の上"), *Label, *F.Key), F.PointsLocal.Last().Size(), Radius, 1e-6);
+			}
+			else if (F.Key.StartsWith(TEXT("RADIAL-")))
+			{
+				Test.TestEqual(FString::Printf(TEXT("%s：放射路 %s が R×0.85 まで延びる"), *Label, *F.Key), F.PointsLocal.Last().Size(), Radius * 0.85, 1e-6);
+			}
+		}
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownLayoutKeepTest, "Evs.Core.TownLayout.Keep", EvsLayTestFlags)
@@ -760,25 +788,25 @@ bool FEvsTownLayoutKeepTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("補完 (f)：同じ入力から同じ結果"), EvsLayTestSameLayout(LB, LB2) && bRebuilt == bRebuilt2);
 	}
 
-	// (c) 半径を 230 → 260 に広げる：主街路の端が円周から外れるので街路は作り直し。広場の半径は両方 30m で同じ。
+	// (g) 町だけ広げる（organic）：半径 230 → 260、民家 +15。街路は同じ ID のまま延び、既存 30 棟は動かず、15 棟が増える。
+	FEvsTownDef Town260 = Stored;
+	FEvsTownLayout LG;
 	{
-		FEvsTownDef Town = Stored;
-		Town.RadiusM = 260.0;
-		const TArray<FEvsLayoutGate> Gates260 = Gates;	// 方位は同じ
-		bool bRebuilt = false;
-		const FEvsTownLayout L = EvsTownLayout::LayoutKeep(Doc, Town, Gates260, bRebuilt);
-		TestTrue(TEXT("補完 (c)：街路を作り直す"), bRebuilt);
-		bool bNoIds = true;
-		for (const FEvsLayoutStreet& S : L.Streets)
-		{
-			bNoIds &= S.DocId.IsEmpty();
-		}
-		TestTrue(TEXT("補完 (c)：作り直した街路に保存の ID は無い"), bNoIds);
-		TestEqual(TEXT("補完 (c)：建物は 30 棟のまま"), L.Buildings.Num(), 30);
-		TestTrue(TEXT("補完 (c)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(Stored, L));
-		// 目安：街路の形が少し変わっても、多くの建物（広場まわりを含む）は残る。
-		TestTrue(FString::Printf(TEXT("補完 (c)：多くの建物が残る（%d 棟）"), EvsLayKeepCountKept(L)), EvsLayKeepCountKept(L) >= 10);
-		EvsLayTestCheckBuildings(*this, TEXT("補完 (c)"), L, 260.0, 5.5);
+		Town260.RadiusM = 260.0;
+		Town260.BuildingQuota.Add(TEXT("House"), 35);
+		bool bRebuilt = true;
+		LG = EvsTownLayout::LayoutKeep(Doc, Town260, Gates, bRebuilt);
+		TestFalse(TEXT("補完 (g)：街路は作り直さず延ばす"), bRebuilt);
+		TestEqual(TEXT("補完 (g)：建物は 45"), LG.Buildings.Num(), 45);
+		TestEqual(TEXT("補完 (g)：既存 30 棟が残る"), EvsLayKeepCountKept(LG), 30);
+		TestEqual(TEXT("補完 (g)：新しい建物 15 棟"), EvsLayKeepCountNew(LG), 15);
+		TestTrue(TEXT("補完 (g)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(Stored, LG));
+		TestEqual(TEXT("補完 (g)：置けない建物なし"), LG.Unplaced.Num(), 0);
+		TestEqual(TEXT("補完 (g)：広場の半径は保存の街路から（30m）"), LG.Plaza.RadiusM, 30.0, 0.02);
+		EvsLayKeepCheckGrowth(*this, TEXT("補完 (g)"), Stored, LG, 260.0, true);
+		EvsLayTestCheckBuildings(*this, TEXT("補完 (g)"), LG, 260.0, 5.5);
+		bool bRebuilt2 = true;
+		TestTrue(TEXT("補完 (g)：同じ入力から同じ結果"), EvsLayTestSameLayout(LG, EvsTownLayout::LayoutKeep(Doc, Town260, Gates, bRebuilt2)));
 	}
 
 	// (d) 手置きの建物を、自動の建物 1 棟の場所に重ねる：その 1 棟だけが落ち、ほかは動かない。
@@ -841,6 +869,66 @@ bool FEvsTownLayoutKeepTest::RunTest(const FString& Parameters)
 				TestTrue(FString::Printf(TEXT("補完 (e)：民家 %s は ID の小さい 17 棟だけ残る"), *HouseIds[I]), EvsLayKeepHasDocId(L, HouseIds[I]) == (I < 17));
 			}
 		}
+	}
+
+	// (i) 半径を縮める：260 → 200（(g) の 45 棟を保存した状態から）。街路は作り直し【暫定】。円の外の建物は無く、残せる建物は動かない。
+	{
+		FEvsTownDef Big = Town260;
+		EvsLayKeepStore(Big, LG);
+		FEvsTownDef Small = Big;
+		Small.RadiusM = 200.0;
+		bool bRebuilt = false;
+		const FEvsTownLayout L = EvsTownLayout::LayoutKeep(Doc, Small, Gates, bRebuilt);
+		TestTrue(TEXT("補完 (i)：街路は作り直す【暫定】"), bRebuilt);
+		int32 UnplacedTotal = 0;
+		for (const TPair<EEvsBuildingType, int32>& Pair : L.Unplaced)
+		{
+			UnplacedTotal += Pair.Value;
+		}
+		TestEqual(TEXT("補完 (i)：置いた数 + 置けない数 = 割り当て 45"), L.Buildings.Num() + UnplacedTotal, 45);
+		TestTrue(TEXT("補完 (i)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(Big, L));
+		TestTrue(FString::Printf(TEXT("補完 (i)：円の内側に収まる既存の建物の一部は残る（%d 棟）"), EvsLayKeepCountKept(L)), EvsLayKeepCountKept(L) > 0);
+		EvsLayTestCheckBuildings(*this, TEXT("補完 (i)"), L, 200.0, 5.5);
+	}
+
+	// (h) 町だけ広げる（grid）：半径 190 → 260。既存の街路は同じ ID のまま、既存の建物はほぼ残る。
+	{
+		FEvsWorldDoc GDoc = EvsLayTestMakeDoc(EEvsTownLayout::Grid, 190.0, 20, 6, 2, 1, 1, TwoGates);
+		const TArray<FEvsLayoutGate> GGates = EvsTownLayout::ResolveGates(GDoc, GDoc.Towns[0]);
+		EvsLayKeepStore(GDoc.Towns[0], EvsTownLayout::Layout(GDoc, GDoc.Towns[0], GGates));
+		const FEvsTownDef GStored = GDoc.Towns[0];
+		FEvsTownDef Wide = GStored;
+		Wide.RadiusM = 260.0;
+		bool bRebuilt = true;
+		const FEvsTownLayout L = EvsTownLayout::LayoutKeep(GDoc, Wide, GGates, bRebuilt);
+		TestFalse(TEXT("補完 (h)：grid は街路を作り直さず、線を延ばして足す"), bRebuilt);
+		TestEqual(TEXT("補完 (h)：建物は 30 棟のまま"), L.Buildings.Num(), 30);
+		TestTrue(TEXT("補完 (h)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(GStored, L));
+		// 門の寄せ先の街路が変わると、その延長部分の近くの建物は落ちうる。多くは残る。
+		TestTrue(FString::Printf(TEXT("補完 (h)：既存の建物の多くが残る（%d 棟）"), EvsLayKeepCountKept(L)), EvsLayKeepCountKept(L) >= 24);
+		EvsLayKeepCheckGrowth(*this, TEXT("補完 (h)"), GStored, L, 260.0, false);
+		EvsLayTestCheckBuildings(*this, TEXT("補完 (h)"), L, 260.0, 5.5);
+	}
+
+	// (j) 町 A の例（受入 S6）：organic 半径 190 → 260（広場の半径は 26.6m → 30m になるはずだが、既存の配置では広げない）、民家 +15。既存 30 棟は不変。
+	{
+		FEvsWorldDoc JDoc = EvsLayTestMakeDoc(EEvsTownLayout::Organic, 190.0, 20, 6, 2, 1, 1, TwoGates);
+		const TArray<FEvsLayoutGate> JGates = EvsTownLayout::ResolveGates(JDoc, JDoc.Towns[0]);
+		EvsLayKeepStore(JDoc.Towns[0], EvsTownLayout::Layout(JDoc, JDoc.Towns[0], JGates));
+		const FEvsTownDef JStored = JDoc.Towns[0];
+		FEvsTownDef Wide = JStored;
+		Wide.RadiusM = 260.0;
+		Wide.BuildingQuota.Add(TEXT("House"), 35);
+		bool bRebuilt = true;
+		const FEvsTownLayout L = EvsTownLayout::LayoutKeep(JDoc, Wide, JGates, bRebuilt);
+		TestFalse(TEXT("補完 (j)：街路は作り直さず延ばす"), bRebuilt);
+		TestEqual(TEXT("補完 (j)：建物は 45"), L.Buildings.Num(), 45);
+		TestEqual(TEXT("補完 (j)：既存 30 棟が残る"), EvsLayKeepCountKept(L), 30);
+		TestEqual(TEXT("補完 (j)：新しい建物 15 棟"), EvsLayKeepCountNew(L), 15);
+		TestTrue(TEXT("補完 (j)：既存 30 棟の位置が不変"), EvsLayKeepAllKeptSame(JStored, L));
+		TestEqual(TEXT("補完 (j)：広場は古い半径（26.6m）のまま"), L.Plaza.RadiusM, 26.6, 0.02);
+		EvsLayKeepCheckGrowth(*this, TEXT("補完 (j)"), JStored, L, 260.0, true);
+		EvsLayTestCheckBuildings(*this, TEXT("補完 (j)"), L, 260.0, 5.5);
 	}
 
 	return true;

@@ -1,0 +1,26 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Dom/JsonObject.h"
+
+// 画面なしの実行入口の中身（仕様書 M1-05「コマンドレット」。DEC-129）。コマンドレット（UEvsWorldCommandlet）から呼ぶ。
+// 生成コアだけを使い、レベルを開かない。試験からも直接呼べる。
+//   check  : 読み込みと全生成、検査。誤りがあれば終了コード 1
+//   hash   : 計画ハッシュと部分ハッシュ
+//   edit   : script（JSON）の編集操作の列を順に当て、各段の検査結果とハッシュを出す。新しい誤りが出る操作は断る（専用タブと同じ）。
+//            save を付けたときだけ保存する（正本の T1 へは保存しない）
+//   expand : mode=border|spacing、size=8064|16128 で広げた世界を out（新しい世界 ID）へ作る
+//   bench  : 各段の所要時間を測る
+// 終了コード：すべて合格 0、不合格あり 1、実行できない 2。
+struct FEvsCliResult
+{
+	int32 ExitCode = 2;
+	TSharedPtr<FJsonObject> Report;
+	TArray<FString> Messages;	// 記録へ出す文（日本語）
+};
+
+namespace EvsWorldCli
+{
+	// WorldsRoot は世界のフォルダーを並べた場所（ふつうは <プロジェクト>/WorldData）。Args はコマンドの値（world・op・script・save・mode・size・out）。
+	EVSWORLDCORE_API FEvsCliResult Run(const FString& WorldsRoot, const TMap<FString, FString>& Args);
+}

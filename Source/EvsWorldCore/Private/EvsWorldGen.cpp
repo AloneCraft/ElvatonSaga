@@ -2048,3 +2048,66 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	const FTCHARToUTF8 Utf8(*Text);
 	return FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length()));
 }
+
+TMap<FString, FString> EvsWorldGen::PlanHashParts(const FEvsGenPlan& Plan)
+{
+	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };
+	TMap<FString, FString> Texts;
+	auto StripText = [&Mm](const FEvsGenStrip& Strip)
+	{
+		FString T = FString::Printf(TEXT("S|%s|%s|%lld"), *Strip.OwnerId, *Strip.Kind, Mm(Strip.WidthM));
+		for (const FVector2D& Point : Strip.PointsM)
+		{
+			T += FString::Printf(TEXT("|%lld,%lld"), Mm(Point.X), Mm(Point.Y));
+		}
+		for (const double Height : Strip.ProfileM)
+		{
+			T += FString::Printf(TEXT("|h%lld"), Mm(Height));
+		}
+		return T + TEXT("\n");
+	};
+	for (const FEvsGenTownPad& Pad : Plan.Pads)
+	{
+		Texts.FindOrAdd(TEXT("town:") + Pad.TownId) += FString::Printf(TEXT("P|%lld|%lld|%lld|%lld|%lld|%lld\n"), Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM), Mm(Pad.SlopeX * 1000.0), Mm(Pad.SlopeY * 1000.0));
+	}
+	for (const FEvsGenStrip& Strip : Plan.Streets)
+	{
+		int32 Slash = INDEX_NONE;
+		const FString TownId = Strip.OwnerId.FindChar(TEXT('/'), Slash) ? Strip.OwnerId.Left(Slash) : Strip.OwnerId;
+		Texts.FindOrAdd(TEXT("town:") + TownId) += StripText(Strip);
+	}
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		Texts.FindOrAdd(TEXT("town:") + Building.TownId) += FString::Printf(TEXT("B|%s|%d|%lld|%lld|%lld\n"), *Building.Id, static_cast<int32>(Building.Type),
+			Mm(Building.WorldPosM.X), Mm(Building.WorldPosM.Y), Mm(Building.WorldYawDeg));
+	}
+	for (const FEvsGenStrip& Strip : Plan.Highways)
+	{
+		Texts.FindOrAdd(TEXT("highway:") + Strip.OwnerId) += StripText(Strip);
+	}
+	for (const FEvsGenBridge& Bridge : Plan.Bridges)
+	{
+		Texts.FindOrAdd(TEXT("highway:") + Bridge.ConnectionId) += FString::Printf(TEXT("G|%s|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *Bridge.Id, *Bridge.RiverId,
+			Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM));
+	}
+	for (const FEvsGenUnrouted& Unrouted : Plan.Unrouted)
+	{
+		Texts.FindOrAdd(TEXT("highway:") + Unrouted.ConnectionId) += FString::Printf(TEXT("U|%lld,%lld\n"), Mm(Unrouted.ClosestM.X), Mm(Unrouted.ClosestM.Y));
+	}
+	for (const FEvsGenRiver& River : Plan.Rivers)
+	{
+		FString& T = Texts.FindOrAdd(TEXT("river:") + River.RiverId);
+		T += FString::Printf(TEXT("R|%lld|%lld|%d"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num());
+		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
+		{
+			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
+		}
+	}
+	TMap<FString, FString> Result;
+	for (const TPair<FString, FString>& Pair : Texts)
+	{
+		const FTCHARToUTF8 Utf8(*Pair.Value);
+		Result.Add(Pair.Key, FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length())));
+	}
+	return Result;
+}
