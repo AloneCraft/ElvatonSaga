@@ -172,6 +172,33 @@ public:
 	bool DoesSlotExist(const FString& Slot) const;
 };
 
+// 行動プログラムの編集（仕様書 14.07）。始めは GameData/behaviors.json の写し。保存の対象。
+// 【暫定】形だけ：メニューの「行動」の項目から、選んだブロックを1段ずつ変える。並べ替え・足す・消すはまだない。
+UCLASS()
+class ELVATONSAGA_API UEvsBehaviorEditSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	const TArray<FEvsBehaviorProgram>& GetPrograms() const { return Programs; }
+	// 読み込みのとき。空ならマスターデータへ戻す。
+	void SetPrograms(const TArray<FEvsBehaviorProgram>& InPrograms);
+	void ResetToMaster();
+
+	int32 GetSelectedProgram() const { return SelectedProgram; }
+	int32 GetSelectedLine() const { return SelectedLine; }
+	void CycleProgram(int32 Direction);
+	void MoveCursor(int32 Direction);
+	// 選んでいる行のブロックを変える。変えたら、そのプログラムを OutChanged へ入れて true。
+	bool ChangeSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+
+private:
+	TArray<FEvsBehaviorProgram> Programs;
+	int32 SelectedProgram = 0;
+	int32 SelectedLine = 0;
+};
+
 // 【スタブ】音（仕様書 17）。鳴らす要求を受けるが、まだ鳴らない。
 // 未実装：音の再生、同時発音の制御、音量の設定。
 // 置き換える条件：音の素材と、音を作り込む段階に入るとき。

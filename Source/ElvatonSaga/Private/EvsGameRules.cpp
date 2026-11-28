@@ -499,6 +499,126 @@ int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 	return Count;
 }
 
+// ---------------- EvsBehaviorEdit ----------------
+
+const TCHAR* EvsBehaviorEdit::ActionName(EEvsAction Action)
+{
+	switch (Action)
+	{
+	case EEvsAction::AttackNearest: return TEXT("近い敵を攻撃する");
+	case EEvsAction::FollowLeader: return TEXT("主人公に付いていく");
+	case EEvsAction::HoldPosition: return TEXT("その場で待つ");
+	case EEvsAction::HealWeakestAlly: return TEXT("弱った味方を回復する（未実装）");
+	case EEvsAction::None:
+	default: return TEXT("何もしない");
+	}
+}
+
+FString EvsBehaviorEdit::ConditionText(const FEvsBehaviorBlock& Block)
+{
+	switch (Block.Condition)
+	{
+	case EEvsCondition::EnemyWithin: return FString::Printf(TEXT("敵が %.0fm 以内にいる"), Block.Param);
+	case EEvsCondition::SelfHpBelow: return FString::Printf(TEXT("自分の体力が %.0f%% 未満"), Block.Param);
+	case EEvsCondition::AllyHpBelow: return FString::Printf(TEXT("近くの味方の体力が %.0f%% 未満"), Block.Param);
+	case EEvsCondition::OrderIs:
+	{
+		const EEvsPartyOrder Order = static_cast<EEvsPartyOrder>(FMath::RoundToInt32(Block.Param));
+		return FString::Printf(TEXT("号令が「%s」"), Order == EEvsPartyOrder::Attack ? TEXT("攻撃") : (Order == EEvsPartyOrder::Hold ? TEXT("待機") : TEXT("追従")));
+	}
+	case EEvsCondition::Always:
+	default: return TEXT("常に");
+	}
+}
+
+namespace
+{
+	void FlattenInto(const FEvsBehaviorProgram& Program, const TArray<int32>& Ids, int32 Depth, TArray<FEvsBlockLine>& Out, TSet<int32>& Visited)
+	{
+		for (const int32 Id : Ids)
+		{
+			const FEvsBehaviorBlock* Block = Program.Blocks.FindByPredicate([Id](const FEvsBehaviorBlock& B) { return B.Id == Id; });
+			if (!Block || Visited.Contains(Id) || Depth > 8)
+			{
+				continue;	// 壊れたプログラムでも止まらないように（正しさは Compile が確かめる）
+			}
+			Visited.Add(Id);
+			if (Block->Kind == EEvsBlockKind::If)
+			{
+				Out.Add({ Id, Depth, FString::Printf(TEXT("もし %s なら"), *EvsBehaviorEdit::ConditionText(*Block)) });
+				FlattenInto(Program, Block->Then, Depth + 1, Out, Visited);
+				if (Block->Else.Num() > 0)
+				{
+					Out.Add({ -1, Depth, TEXT("そうでなければ") });
+					FlattenInto(Program, Block->Else, Depth + 1, Out, Visited);
+				}
+			}
+			else
+			{
+				Out.Add({ Id, Depth, EvsBehaviorEdit::ActionName(Block->Action) });
+			}
+		}
+	}
+}
+
+TArray<FEvsBlockLine> EvsBehaviorEdit::Flatten(const FEvsBehaviorProgram& Program)
+{
+	TArray<FEvsBlockLine> Lines;
+	TSet<int32> Visited;
+	FlattenInto(Program, Program.Root, 0, Lines, Visited);
+	return Lines;
+}
+
+bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription)
+{
+	FEvsBehaviorBlock* Block = Program.Blocks.FindByPredicate([BlockId](const FEvsBehaviorBlock& B) { return B.Id == BlockId; });
+	if (!Block)
+	{
+		OutDescription = TEXT("ブロックを選んでください");
+		return false;
+	}
+	const FEvsBehaviorBlock Before = *Block;
+	if (Block->Kind == EEvsBlockKind::Action)
+	{
+		static const EEvsAction Order[] = { EEvsAction::AttackNearest, EEvsAction::FollowLeader, EEvsAction::HoldPosition, EEvsAction::HealWeakestAlly };
+		int32 Index = 0;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Order); ++I)
+		{
+			Index = (Order[I] == Block->Action) ? I : Index;
+		}
+		// 実装済みの行動だけを選ぶ（未実装の行動を選べるようにしない）。
+		for (int32 Step = 1; Step <= UE_ARRAY_COUNT(Order); ++Step)
+		{
+			const EEvsAction Next = Order[(Index + Step) % UE_ARRAY_COUNT(Order)];
+			if (EvsBehavior::IsActionSupported(Next))
+			{
+				Block->Action = Next;
+				break;
+			}
+		}
+		OutDescription = FString::Printf(TEXT("行動を「%s」→「%s」に変えた"), ActionName(Before.Action), ActionName(Block->Action));
+	}
+	else if (Block->Condition == EEvsCondition::EnemyWithin || Block->Condition == EEvsCondition::SelfHpBelow || Block->Condition == EEvsCondition::AllyHpBelow)
+	{
+		Block->Param = Block->Param + 10.f > 100.f ? 10.f : FMath::RoundToFloat((Block->Param + 10.f) / 10.f) * 10.f;
+		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before), *ConditionText(*Block));
+	}
+	else
+	{
+		OutDescription = TEXT("このブロックは、いまの編集画面では変えられません（【仮】形だけの編集）");
+		return false;
+	}
+	FEvsCompiledProgram Compiled;
+	TArray<FString> Errors;
+	if (!EvsBehavior::Compile(Program, Compiled, Errors))
+	{
+		*Block = Before;
+		OutDescription = TEXT("変えると成り立たないので、変えませんでした：") + FString::Join(Errors, TEXT(" / "));
+		return false;
+	}
+	return true;
+}
+
 // ---------------- EvsScreenFlow ----------------
 
 bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)

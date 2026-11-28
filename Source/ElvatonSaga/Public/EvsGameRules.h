@@ -119,6 +119,25 @@ namespace EvsDialogue
 	ELVATONSAGA_API int32 CountStoryFlags(const TArray<FName>& Flags);
 }
 
+// 行動ブロックの編集（仕様書 14.07）。【暫定】形だけ：入れ子の一覧で見て、選んだブロックを1段ずつ変える。
+struct FEvsBlockLine
+{
+	int32 BlockId = -1;	// 「そうでなければ」の見出しの行は -1
+	int32 Depth = 0;
+	FString Text;
+};
+
+namespace EvsBehaviorEdit
+{
+	ELVATONSAGA_API const TCHAR* ActionName(EEvsAction Action);
+	ELVATONSAGA_API FString ConditionText(const FEvsBehaviorBlock& Block);
+	// 上から評価する順に、入れ子の深さつきで並べる。
+	ELVATONSAGA_API TArray<FEvsBlockLine> Flatten(const FEvsBehaviorProgram& Program);
+	// 選んだブロックを1段変える。行動のブロックは、実装済みの行動の次の種類へ。条件のブロックは、数値を 10 ずつ（100 の次は 10）。
+	// 変えられないブロック（「常に」「号令が」の条件）なら何も変えずに false。変えた後のプログラムが成り立たなければ元に戻して false。
+	ELVATONSAGA_API bool ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+}
+
 namespace EvsGameplay
 {
 	// 単位の種類とレベル（と装備）から、人物を生成するときの指定を作る。装備の分は、レベルの倍率を掛けた後に足す。

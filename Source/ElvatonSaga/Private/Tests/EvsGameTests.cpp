@@ -759,4 +759,123 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ---------------- 行動ブロックの編集（形だけ）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditRulesTest, "Evs.Game.Rules.BehaviorEdit", EvsGameTestFlags)
+bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
+{
+	// もし 敵が 40m 以内 なら 攻撃、そうでなければ 付いていく。
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("test");
+	FEvsBehaviorBlock If;
+	If.Id = 1;
+	If.Kind = EEvsBlockKind::If;
+	If.Condition = EEvsCondition::EnemyWithin;
+	If.Param = 40.f;
+	If.Then = { 2 };
+	If.Else = { 3 };
+	FEvsBehaviorBlock Attack;
+	Attack.Id = 2;
+	Attack.Action = EEvsAction::AttackNearest;
+	FEvsBehaviorBlock Follow;
+	Follow.Id = 3;
+	Follow.Action = EEvsAction::FollowLeader;
+	Program.Blocks = { If, Attack, Follow };
+	Program.Root = { 1 };
+
+	const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Program);
+	TestEqual(TEXT("条件・攻撃・そうでなければ・付いていく、の4行に並ぶ"), Lines.Num(), 4);
+	TestTrue(TEXT("入れ子の深さが付く"), Lines.Num() == 4 && Lines[0].Depth == 0 && Lines[1].Depth == 1 && Lines[2].BlockId == -1 && Lines[3].Depth == 1);
+	TestTrue(TEXT("条件は言葉で出る"), Lines.Num() > 0 && Lines[0].Text.Contains(TEXT("40m")));
+
+	FString Message;
+	TestTrue(TEXT("条件の数値を変えられる"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message));
+	TestEqual(TEXT("数値は 10 増える"), Program.Blocks[0].Param, 50.f);
+	Program.Blocks[0].Param = 100.f;
+	EvsBehaviorEdit::ChangeBlock(Program, 1, Message);
+	TestEqual(TEXT("100 の次は 10"), Program.Blocks[0].Param, 10.f);
+
+	TestTrue(TEXT("行動を変えられる"), EvsBehaviorEdit::ChangeBlock(Program, 2, Message));
+	TestEqual(TEXT("攻撃の次は付いていく"), Program.Blocks[1].Action, EEvsAction::FollowLeader);
+	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
+	TestEqual(TEXT("付いていくの次は待つ"), Program.Blocks[1].Action, EEvsAction::HoldPosition);
+	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
+	TestEqual(TEXT("未実装の回復は飛ばして、攻撃へ戻る"), Program.Blocks[1].Action, EEvsAction::AttackNearest);
+
+	FEvsBehaviorBlock Order;
+	Order.Id = 4;
+	Order.Kind = EEvsBlockKind::If;
+	Order.Condition = EEvsCondition::OrderIs;
+	Order.Then = { 2 };
+	FEvsBehaviorProgram Fixed = Program;
+	Fixed.Blocks.Add(Order);
+	const FEvsBehaviorProgram Before = Fixed;
+	TestFalse(TEXT("号令の条件は、いまの編集では変えられない"), EvsBehaviorEdit::ChangeBlock(Fixed, 4, Message));
+	TestFalse(TEXT("ないブロックは変えられない"), EvsBehaviorEdit::ChangeBlock(Fixed, 99, Message));
+	TestEqual(TEXT("変えられなかったときは何も変わらない"), Fixed.Blocks.Num(), Before.Blocks.Num());
+	return true;
+}
+
+// 試験用のワールドで、行動ブロックを変えるとすぐ反映され、保存と読み込みで残る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditLoopTest, "Evs.Game.Loop.BehaviorEdit", EvsGameTestFlags)
+bool FEvsGameBehaviorEditLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UGameInstance* GameInstance = World->GetGameInstance();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsBehaviorEditSubsystem* Edit = GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>();
+	UEvsSaveSubsystem* Save = GameInstance->GetSubsystem<UEvsSaveSubsystem>();
+	if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("行動の編集の仕組み"), Edit))
+	{
+		TestTrue(TEXT("始めは GameData の行動プログラムが入っている"), Edit->GetPrograms().Num() > 0);
+		// 行動のブロックの行を探して選ぶ。
+		const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Edit->GetPrograms()[Edit->GetSelectedProgram()]);
+		int32 ActionLine = INDEX_NONE;
+		for (int32 Index = 0; Index < Lines.Num() && ActionLine == INDEX_NONE; ++Index)
+		{
+			const FEvsBehaviorBlock* Block = Edit->GetPrograms()[Edit->GetSelectedProgram()].Blocks.FindByPredicate([&](const FEvsBehaviorBlock& B) { return B.Id == Lines[Index].BlockId; });
+			ActionLine = (Block && Block->Kind == EEvsBlockKind::Action) ? Index : INDEX_NONE;
+		}
+		if (TestTrue(TEXT("行動のブロックがある"), ActionLine != INDEX_NONE))
+		{
+			Edit->MoveCursor(ActionLine);
+			TestEqual(TEXT("選んだ行へ動く"), Edit->GetSelectedLine(), ActionLine);
+			FEvsBehaviorProgram Changed;
+			FString Message;
+			FString Error;
+			TestTrue(FString::Printf(TEXT("ブロックを変えられる（%s）"), *Message), Edit->ChangeSelected(Changed, Message));
+			TestTrue(FString::Printf(TEXT("動いている人物へ反映できる（%s）"), *Error), GameMode->ApplyBehaviorProgram(Changed, Error));
+			const int32 Index = Units->FindBehaviorProgram(Changed.Name);
+			TestTrue(TEXT("同じ名前のプログラムが置き換わる（増えない）"), Index != INDEX_NONE && Units->GetPrograms().Num() == Edit->GetPrograms().Num());
+
+			const FString Slot = TEXT("test_behavior_edit");
+			if (TestTrue(TEXT("保存できる"), Save->SaveToSlot(Slot, FVector::ZeroVector, Error)))
+			{
+				Edit->ResetToMaster();
+				FVector Location;
+				TestTrue(TEXT("読み込める"), Save->LoadFromSlot(Slot, Location, Error));
+				const FEvsBehaviorProgram* Loaded = Edit->GetPrograms().FindByPredicate([&Changed](const FEvsBehaviorProgram& P) { return P.Name == Changed.Name; });
+				bool bSame = Loaded && Loaded->Blocks.Num() == Changed.Blocks.Num();
+				for (int32 B = 0; bSame && B < Changed.Blocks.Num(); ++B)
+				{
+					bSame &= Loaded->Blocks[B].Action == Changed.Blocks[B].Action && Loaded->Blocks[B].Param == Changed.Blocks[B].Param;
+				}
+				TestTrue(TEXT("読み込むと、変えた行動プログラムが戻る"), bSame);
+				IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
+			}
+		}
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 #endif

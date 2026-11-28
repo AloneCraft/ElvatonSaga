@@ -29,6 +29,7 @@ private:
 	FText GetPartyText() const;
 	FText GetEquipmentText() const;
 	FText GetDialogueText() const;
+	FText GetBehaviorText() const;
 	EVisibility GetDialogueVisibility() const;
 	EVisibility GetTitleVisibility() const;
 	EVisibility GetMenuVisibility() const;

@@ -436,6 +436,10 @@ void AEvsPlayerController::EnsureInputObjects()
 	MenuAction = MakeAction(TEXT("IA_Menu"), EInputActionValueType::Boolean, true);
 	TabNextAction = MakeAction(TEXT("IA_TabNext"), EInputActionValueType::Boolean, true);
 	TabPrevAction = MakeAction(TEXT("IA_TabPrev"), EInputActionValueType::Boolean, true);
+	CursorUpAction = MakeAction(TEXT("IA_CursorUp"), EInputActionValueType::Boolean, true);
+	CursorDownAction = MakeAction(TEXT("IA_CursorDown"), EInputActionValueType::Boolean, true);
+	ProgramPrevAction = MakeAction(TEXT("IA_ProgramPrev"), EInputActionValueType::Boolean, true);
+	ProgramNextAction = MakeAction(TEXT("IA_ProgramNext"), EInputActionValueType::Boolean, true);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Evs"));
 	auto MapAxis = [this](const UInputAction* Action, FKey Key, bool bSwizzle, bool bNegate)
@@ -476,6 +480,10 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(MenuAction, EKeys::Escape);
 	MappingContext->MapKey(TabNextAction, EKeys::Right);
 	MappingContext->MapKey(TabPrevAction, EKeys::Left);
+	MappingContext->MapKey(CursorUpAction, EKeys::Up);
+	MappingContext->MapKey(CursorDownAction, EKeys::Down);
+	MappingContext->MapKey(ProgramPrevAction, EKeys::LeftBracket);
+	MappingContext->MapKey(ProgramNextAction, EKeys::RightBracket);
 }
 
 void AEvsPlayerController::SetupInputComponent()
@@ -506,6 +514,10 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnMenu);
 	Input->BindAction(TabNextAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnTabNext);
 	Input->BindAction(TabPrevAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnTabPrev);
+	Input->BindAction(CursorUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnCursorUp);
+	Input->BindAction(CursorDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnCursorDown);
+	Input->BindAction(ProgramPrevAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnProgramPrev);
+	Input->BindAction(ProgramNextAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnProgramNext);
 }
 
 void AEvsPlayerController::BeginPlay()
@@ -717,8 +729,22 @@ void AEvsPlayerController::OnConfirm()
 		Notify(TEXT("はじめから始めます"));
 		return;
 	}
-	// 【暫定】形だけの操作：メニューの「装備」で Enter を押すと、主人公に持ち物のいちばん強い装備を付ける。
+	// 【暫定】形だけの操作：メニューの「行動」で Enter を押すと、選んだブロックを1段変え、すぐ反映する。
 	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (GameMode && Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		FString Error;
+		if (Edit->ChangeSelected(Changed, Message) && !GameMode->ApplyBehaviorProgram(Changed, Error))
+		{
+			Message = TEXT("変えましたが、反映できませんでした：") + Error;
+		}
+		Notify(Message);
+		return;
+	}
+	// 【暫定】形だけの操作：メニューの「装備」で Enter を押すと、主人公に持ち物のいちばん強い装備を付ける。
 	if (GameMode && Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Equipment)
 	{
 		FString Message;
@@ -753,6 +779,48 @@ void AEvsPlayerController::OnMenu()
 	else
 	{
 		Flow->OpenMenu(EEvsMenuTab::Party);
+	}
+}
+
+bool AEvsPlayerController::IsBehaviorTabOpen() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	return Flow && Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Behavior;
+}
+
+void AEvsPlayerController::OnCursorUp()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		Edit->MoveCursor(-1);
+	}
+}
+
+void AEvsPlayerController::OnCursorDown()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		Edit->MoveCursor(1);
+	}
+}
+
+void AEvsPlayerController::OnProgramPrev()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		Edit->CycleProgram(-1);
+	}
+}
+
+void AEvsPlayerController::OnProgramNext()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		Edit->CycleProgram(1);
 	}
 }
 
@@ -898,7 +966,9 @@ void AEvsGameMode::RegisterBehaviors()
 	{
 		return;
 	}
-	for (const FEvsBehaviorProgram& Program : Master->Get().Behaviors)
+	// 編集中のプログラム（始めは GameData/behaviors.json の写し、読み込んだ後は保存した内容）を登録する。
+	const UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	for (const FEvsBehaviorProgram& Program : Edit ? Edit->GetPrograms() : Master->Get().Behaviors)
 	{
 		TArray<FString> Errors;
 		if (Units->RegisterBehaviorProgram(Program, Errors) == INDEX_NONE)
@@ -1113,6 +1183,18 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	}
 }
 
+bool AEvsGameMode::ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	TArray<FString> Errors;
+	if (!Units || Units->RegisterBehaviorProgram(Program, Errors) == INDEX_NONE)
+	{
+		OutError = FString::Join(Errors, TEXT(" / "));
+		return false;
+	}
+	return true;
+}
+
 int32 AEvsGameMode::GetProtagonistPersonId() const
 {
 	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
@@ -1231,6 +1313,7 @@ bool AEvsGameMode::LoadFromDefaultSlot(FString& OutMessage)
 	{
 		It->SetActorLocation(Location + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
 	}
+	RegisterBehaviors();	// 保存した行動プログラムを登録し直す
 	RebuildUnitsFromState();
 	OutMessage = TEXT("読み込みました");
 	return true;

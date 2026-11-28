@@ -175,6 +175,11 @@ private:
 	void OnMenu();
 	void OnTabNext();
 	void OnTabPrev();
+	void OnCursorUp();
+	void OnCursorDown();
+	void OnProgramPrev();
+	void OnProgramNext();
+	bool IsBehaviorTabOpen() const;
 	// 題名とメニューの間は、移動・攻撃などの遊びの入力を受けない。
 	bool CanUseGameplayInput() const;
 
@@ -197,6 +202,10 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> MenuAction;
 	UPROPERTY() TObjectPtr<UInputAction> TabNextAction;
 	UPROPERTY() TObjectPtr<UInputAction> TabPrevAction;
+	UPROPERTY() TObjectPtr<UInputAction> CursorUpAction;
+	UPROPERTY() TObjectPtr<UInputAction> CursorDownAction;
+	UPROPERTY() TObjectPtr<UInputAction> ProgramPrevAction;
+	UPROPERTY() TObjectPtr<UInputAction> ProgramNextAction;
 };
 
 // ---------------- 画面表示（仕様書 14.02）----------------
@@ -243,6 +252,9 @@ public:
 	// 話す（仕様書 14.10）。次の台詞を返し、初めてなら物語の進み具合の印を立てる。
 	bool Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine);
 	int32 GetTalkerCount() const { return Talkers.Num(); }
+
+	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。
+	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);
 	// いま画面の下に出す会話（話してから DialogueShowSec の間だけ）。出すものがなければ false。
 	bool GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const;
 	static constexpr double DialogueShowSec = 6.0;

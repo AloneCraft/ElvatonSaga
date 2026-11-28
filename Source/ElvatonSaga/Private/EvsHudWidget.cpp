@@ -154,7 +154,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 					+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Bottom).Padding(0.f, 14.f, 0.f, 0.f)
 					[
 						SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
-						.Text(FText::FromString(TEXT("← → 項目を切り替える / Tab・Esc 閉じる（メニューの間はゲームが止まる）")))
+						.Text(FText::FromString(TEXT("← → 項目を切り替える / Tab・Esc 閉じる（メニューの間はゲームが止まる）/ 装備・行動の項目では Enter で操作")))
 					]
 				]
 			]
@@ -391,6 +391,27 @@ FText SEvsHudWidget::GetEquipmentText() const
 	return FText::FromString(Text);
 }
 
+FText SEvsHudWidget::GetBehaviorText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
+	const UEvsBehaviorEditSubsystem* Edit = GameInstance ? GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>() : nullptr;
+	if (!Edit || !Edit->GetPrograms().IsValidIndex(Edit->GetSelectedProgram()))
+	{
+		return FText::FromString(TEXT("行動プログラムがない"));
+	}
+	const FEvsBehaviorProgram& Program = Edit->GetPrograms()[Edit->GetSelectedProgram()];
+	FString Text = FString::Printf(TEXT("行動プログラム：%s（%d / %d、[ ] で切り替え）\n↑↓ でブロックを選び、Enter で変える（【仮】形だけの編集。F5 で保存すると残る）\n"),
+		*Program.Name, Edit->GetSelectedProgram() + 1, Edit->GetPrograms().Num());
+	const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Program);
+	for (int32 Index = 0; Index < Lines.Num(); ++Index)
+	{
+		Text += FString::Printf(TEXT("\n%s%s%s"), Index == Edit->GetSelectedLine() ? TEXT("▶ ") : TEXT("　 "),
+			*FString::ChrN(Lines[Index].Depth * 2, TEXT('　')), *Lines[Index].Text);
+	}
+	return FText::FromString(Text);
+}
+
 FText SEvsHudWidget::GetDialogueText() const
 {
 	const AEvsHUD* Hud = OwnerHud.Get();
@@ -440,7 +461,7 @@ FText SEvsHudWidget::GetMenuBodyText() const
 	}
 	// 【未実装】中身はそれぞれの機能を作るときに足す。作ったように見せない。
 	case EEvsMenuTab::Equipment: return GetEquipmentText();
-	case EEvsMenuTab::Behavior: return FText::FromString(TEXT("【未実装】行動の編集画面はまだない"));
+	case EEvsMenuTab::Behavior: return GetBehaviorText();
 	case EEvsMenuTab::Settings: return FText::FromString(TEXT("【未実装】設定の画面はまだない"));
 	default: return FText::GetEmpty();
 	}

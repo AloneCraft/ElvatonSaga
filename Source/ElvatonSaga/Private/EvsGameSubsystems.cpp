@@ -250,6 +250,76 @@ void UEvsProgressSubsystem::SetFlags(const TArray<FName>& InFlags)
 
 // ---------------- UEvsPartySubsystem ----------------
 
+void UEvsBehaviorEditSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Collection.InitializeDependency<UEvsMasterDataSubsystem>();
+	Super::Initialize(Collection);
+	ResetToMaster();
+}
+
+void UEvsBehaviorEditSubsystem::ResetToMaster()
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	Programs = Master ? Master->Get().Behaviors : TArray<FEvsBehaviorProgram>();
+	SelectedProgram = 0;
+	SelectedLine = 0;
+}
+
+void UEvsBehaviorEditSubsystem::SetPrograms(const TArray<FEvsBehaviorProgram>& InPrograms)
+{
+	if (InPrograms.Num() == 0)
+	{
+		ResetToMaster();
+		return;
+	}
+	Programs = InPrograms;
+	SelectedProgram = FMath::Clamp(SelectedProgram, 0, Programs.Num() - 1);
+	SelectedLine = 0;
+}
+
+void UEvsBehaviorEditSubsystem::CycleProgram(int32 Direction)
+{
+	if (Programs.Num() == 0 || Direction == 0)
+	{
+		return;
+	}
+	SelectedProgram = ((SelectedProgram + (Direction > 0 ? 1 : -1)) % Programs.Num() + Programs.Num()) % Programs.Num();
+	SelectedLine = 0;
+}
+
+void UEvsBehaviorEditSubsystem::MoveCursor(int32 Direction)
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		return;
+	}
+	const int32 Count = EvsBehaviorEdit::Flatten(Programs[SelectedProgram]).Num();
+	SelectedLine = Count > 0 ? FMath::Clamp(SelectedLine + Direction, 0, Count - 1) : 0;
+}
+
+bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		OutMessage = TEXT("行動プログラムがありません");
+		return false;
+	}
+	FEvsBehaviorProgram& Program = Programs[SelectedProgram];
+	const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Program);
+	if (!Lines.IsValidIndex(SelectedLine) || Lines[SelectedLine].BlockId < 0)
+	{
+		OutMessage = TEXT("この行は変えられません");
+		return false;
+	}
+	if (!EvsBehaviorEdit::ChangeBlock(Program, Lines[SelectedLine].BlockId, OutMessage))
+	{
+		return false;
+	}
+	OutChanged = Program;
+	OutMessage = FString::Printf(TEXT("%s：%s（F5 で保存すると残る）"), *Program.Name, *OutMessage);
+	return true;
+}
+
 void UEvsPartySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Collection.InitializeDependency<UEvsMasterDataSubsystem>();
@@ -511,6 +581,7 @@ bool UEvsSaveSubsystem::SaveToSlot(const FString& Slot, const FVector& PlayerLoc
 	Data.QuestLog = GameInstance->GetSubsystem<UEvsQuestSubsystem>()->GetLog();
 	UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
 	Progress->GetFlags(Data.Flags);
+	Data.Behaviors = GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>()->GetPrograms();
 	Data.PlayTimeSec = Progress->PlayTimeSec;
 
 	FString Json;
@@ -564,6 +635,7 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	GameInstance->GetSubsystem<UEvsQuestSubsystem>()->SetLog(Data.QuestLog);
 	UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
 	Progress->SetFlags(Data.Flags);
+	GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>()->SetPrograms(Data.Behaviors);
 	Progress->PlayTimeSec = Data.PlayTimeSec;
 	OutPlayerLocation = Data.PlayerLocation;
 	return true;

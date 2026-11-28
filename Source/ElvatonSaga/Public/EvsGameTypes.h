@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "EvsMassTypes.h"
+#include "EvsBehavior.h"
 #include "EvsGameTypes.generated.h"
 
 ELVATONSAGA_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsGame, Log, All);
@@ -291,4 +292,6 @@ struct ELVATONSAGA_API FEvsSaveData
 	UPROPERTY() FEvsInventoryState Inventory;
 	UPROPERTY() FEvsQuestLog QuestLog;
 	UPROPERTY() TArray<FName> Flags;	// 進行の印（開けた宝箱など）
+	// 編集した行動プログラム（仕様書 14.07）。空なら GameData/behaviors.json のまま。
+	UPROPERTY() TArray<FEvsBehaviorProgram> Behaviors;
 };
