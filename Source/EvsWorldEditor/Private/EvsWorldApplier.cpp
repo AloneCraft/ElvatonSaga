@@ -37,7 +37,7 @@ namespace
 		return static_cast<uint16>(FMath::Clamp(Value, 0.0, 65535.0));
 	}
 
-	ALandscape* CreateLandscape(UWorld* World, const FEvsWorldDoc& Doc, int32 SizeVerts)
+	ALandscape* CreateLandscape(UWorld* World, const FEvsWorldDoc& Doc, int32 SizeVerts, const FVector& Scale)
 	{
 		TArray<uint16> Heights;
 		Heights.Init(32768, SizeVerts * SizeVerts);
@@ -46,7 +46,7 @@ namespace
 		{
 			return nullptr;
 		}
-		Landscape->SetActorScale3D(EvsWorldApplier::LandscapeScale());
+		Landscape->SetActorScale3D(Scale);
 		Landscape->Tags.AddUnique(EvsWorldApplier::GeneratedTag());
 		Landscape->SetActorLabel(TEXT("EVS_Landscape"));
 		TMap<FGuid, TArray<uint16>> HeightDataPerLayer;
@@ -74,6 +74,44 @@ namespace
 		Actor->SetActorLabel(FString::Printf(TEXT("EVS_%s_%s"), *Kind, *SemanticId.Replace(TEXT("/"), TEXT("_"))));
 		Actor->SetFolderPath(FName(*FString::Printf(TEXT("EVS/生成物/%s"), *Kind)));
 		return Actor;
+	}
+
+	// レベルの AEvsWorldInfo へ地形の設定と分類を渡す。分類のある世界では、無ければ作る。
+	// 分類の無い世界では、世界情報が既にあるときだけ分類を空にする（T1 のような世界は世界情報を新しく作らない）。
+	void ApplyWorldInfo(UWorld* World, const FEvsWorldDoc& Doc)
+	{
+		const bool bHasMask = Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0;
+		AEvsWorldInfo* Info = nullptr;
+		for (TActorIterator<AEvsWorldInfo> It(World); It; ++It)
+		{
+			Info = *It;
+			break;
+		}
+		if (!Info && bHasMask)
+		{
+			Info = World->SpawnActor<AEvsWorldInfo>();
+			if (Info)
+			{
+				Info->Tags.AddUnique(EvsWorldApplier::GeneratedTag());
+				Info->SetActorLabel(TEXT("EVS_WorldInfo"));
+			}
+		}
+		if (!Info)
+		{
+			return;
+		}
+		// 登録は SetTerrainMask が 1 回だけ行う（分類があると登録のたびに高さの表を作るため）。
+		Info->WorldId = Doc.World.WorldId;
+		Info->TerrainSettings = Doc.MakeTerrainSettings();
+		Info->Mountains = Doc.Sketch.Mountains;
+		if (bHasMask)
+		{
+			Info->SetTerrainMask(*Doc.TerrainMaskData, static_cast<double>(Doc.World.SizeM), Doc.MakeMaskTerrainSettings());
+		}
+		else
+		{
+			Info->SetTerrainMask(FEvsTerrainMask(), 0.0, FEvsMaskTerrainSettings());
+		}
 	}
 
 	// 帯（街路・街道）を、地面に沿った薄い板として作る。4m ごとに地面の高さを取り、+5cm 浮かせる。
@@ -127,9 +165,9 @@ FVector EvsWorldApplier::LandscapeLocationCm(const FEvsWorldDoc& Doc)
 	return FVector(-Half, -Half, 40000.0);
 }
 
-FVector EvsWorldApplier::LandscapeScale()
+FVector EvsWorldApplier::LandscapeScale(double GridSpacingM)
 {
-	return FVector(100.0, 100.0, 200.0);
+	return FVector(GridSpacingM * 100.0, GridSpacingM * 100.0, 200.0);
 }
 
 ALandscape* EvsWorldApplier::FindLandscape(UWorld* World)
@@ -181,29 +219,41 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	Result.PlanHash = EvsWorldGen::PlanHash(Plan);
-	const FEvsGenTerrain Terrain(Doc.MakeTerrainSettings(), Doc.Sketch.Mountains, Plan.Pads);
+	// 基本地形の計算（分類があれば分類の高さ、なければ山地の楕円）。分類つきは表を作るので、1回だけ作って使い回す。
+	const FEvsTerrainSampler BaseSampler = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(BaseSampler, Plan.Pads);
+
+	// 0. レベルの世界情報へ分類を渡す（ゲームの中の地面の高さに使う）。分類が無い世界では、あれば分類を空にする。
+	ApplyWorldInfo(World, Doc);
 
 	// 1. 高さ。
 	if (bWriteLandscape)
 	{
-		if (Doc.World.SizeM <= 0 || Doc.World.SizeM % ComponentSizeQuads != 0)
+		const double Spacing = Doc.World.GridSpacingM;
+		if (Spacing <= 0.0)
 		{
-			Result.Error = FString::Printf(TEXT("世界の大きさ %dm は %d の倍数でないため、Landscape を作れません（いまの形だけの反映の制約）"), Doc.World.SizeM, ComponentSizeQuads);
+			Result.Error = FString::Printf(TEXT("gridSpacingM が正ではありません: %g"), Spacing);
 			return Result;
 		}
-		const int32 SizeVerts = Doc.World.SizeM + 1;	// 頂点の間隔は 1m
-		const FVector Location = LandscapeLocationCm(Doc);
-		const FVector Scale = LandscapeScale();
-		ALandscape* Landscape = FindLandscape(World);
-		if (Landscape && (!Landscape->GetActorLocation().Equals(Location, 1.0) || !Landscape->GetLandscapeInfo()))
+		const int32 Quads = FMath::RoundToInt32(Doc.World.SizeM / Spacing);	// 一辺の升の数
+		if (Doc.World.SizeM <= 0 || Quads <= 0 || !FMath::IsNearlyEqual(Quads * Spacing, static_cast<double>(Doc.World.SizeM), 1.0e-6) || Quads % ComponentSizeQuads != 0)
 		{
-			// 世界の大きさが変わった：作り直す。
+			Result.Error = FString::Printf(TEXT("世界の大きさ %dm を間隔 %gm で割った升の数が %d の倍数でないため、Landscape を作れません"), Doc.World.SizeM, Spacing, ComponentSizeQuads);
+			return Result;
+		}
+		const int32 SizeVerts = Quads + 1;	// 頂点の間隔は gridSpacingM
+		const FVector Location = LandscapeLocationCm(Doc);
+		const FVector Scale = LandscapeScale(Spacing);
+		ALandscape* Landscape = FindLandscape(World);
+		if (Landscape && (!Landscape->GetActorLocation().Equals(Location, 1.0) || !Landscape->GetActorScale3D().Equals(Scale, 0.01) || !Landscape->GetLandscapeInfo()))
+		{
+			// 世界の大きさか頂点の間隔が変わった：作り直す。
 			World->EditorDestroyActor(Landscape, false);
 			Landscape = nullptr;
 		}
 		if (!Landscape)
 		{
-			Landscape = CreateLandscape(World, Doc, SizeVerts);
+			Landscape = CreateLandscape(World, Doc, SizeVerts, Scale);
 		}
 		ULandscapeInfo* Info = Landscape ? Landscape->GetLandscapeInfo() : nullptr;
 		if (!Info)

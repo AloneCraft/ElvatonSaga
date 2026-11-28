@@ -247,6 +247,11 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	{
 		OutErrors.Add(FString::Printf(TEXT("sizeM は 4032・8064・16128 のいずれかです: %d"), Doc.World.SizeM));
 	}
+	// 高さの標本間隔：形だけの世界（T1）は 1.0、地図画像から作る世界は 2.0（決定記録 DEC-115）。
+	if (!(Doc.World.GridSpacingM == 1.0 || Doc.World.GridSpacingM == 2.0))
+	{
+		OutErrors.Add(FString::Printf(TEXT("gridSpacingM は 1.0 か 2.0 です: %g"), Doc.World.GridSpacingM));
+	}
 	const double Half = Doc.World.SizeM * 0.5;
 	CheckNumber(Doc.Terrain.SeaLevelM, TEXT("terrain"), TEXT("seaLevelM"));
 	if (!Doc.Terrain.TerrainMask.IsEmpty())

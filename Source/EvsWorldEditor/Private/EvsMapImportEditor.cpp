@@ -220,6 +220,7 @@ FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportReques
 	Doc.World.Name = Request.Name.IsEmpty() ? Request.WorldId : Request.Name;
 	Doc.World.Seed = Request.Seed;
 	Doc.World.SizeM = Request.SizeM;
+	Doc.World.GridSpacingM = 2.0;	// 地図画像から作る世界は 2m 間隔（決定記録 DEC-115）。8064m で 4033 x 4033 頂点
 	Doc.Terrain.SeaLevelM = 0.0;
 	Doc.World.NextSerial = 1;
 	Doc.Terrain.TerrainMask = MaskFileName;

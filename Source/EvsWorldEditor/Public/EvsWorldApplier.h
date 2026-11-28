@@ -43,5 +43,6 @@ namespace EvsWorldApplier
 
 	// 世界の大きさから Landscape の位置と縮尺を決める（06 の決まり：中心が原点、縮尺 (100, 100, 200)、高さの位置 400m）。
 	EVSWORLDEDITOR_API FVector LandscapeLocationCm(const FEvsWorldDoc& Doc);
-	EVSWORLDEDITOR_API FVector LandscapeScale();
+	// 縮尺の XY は頂点の間隔［cm］（gridSpacingM 1.0 → 100、2.0 → 200）。Z は 200 固定。
+	EVSWORLDEDITOR_API FVector LandscapeScale(double GridSpacingM = 1.0);
 }
