@@ -138,6 +138,28 @@ namespace EvsBehaviorEdit
 	ELVATONSAGA_API bool ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
 }
 
+// 昼夜と天候（仕様書 04.11・04.12）。【暫定】形だけ：太陽が動き、天候は印だけ（雨などの見た目はない）。
+enum class EEvsWeather : uint8
+{
+	Clear,
+	Cloudy,
+	Rain,
+};
+
+namespace EvsWorldTime
+{
+	inline constexpr double SecondsPerGameHour = 60.0;	// 【暫定】仮の値：ゲームの1日 = 24 分
+	inline constexpr double WeatherPeriodHours = 6.0;	// 天候が変わりうる間隔
+
+	// 時刻を進める。24 時を超えたら日を進める。
+	ELVATONSAGA_API void Advance(double& InOutHours, int32& InOutDay, double DeltaSeconds);
+	// 太陽の高さ［度］。6 時と 18 時に 0（地平線）、12 時に最も高く（60 度）、夜は負。
+	ELVATONSAGA_API double SunElevationDeg(double Hours);
+	// その日・その時刻の天候。種と、何番目の 6 時間かから決まる（同じ入力なら同じ天候）。
+	ELVATONSAGA_API EEvsWeather WeatherAt(int64 Seed, int32 Day, double Hours);
+	ELVATONSAGA_API const TCHAR* WeatherName(EEvsWeather Weather);
+}
+
 namespace EvsGameplay
 {
 	// 単位の種類とレベル（と装備）から、人物を生成するときの指定を作る。装備の分は、レベルの倍率を掛けた後に足す。

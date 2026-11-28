@@ -294,4 +294,7 @@ struct ELVATONSAGA_API FEvsSaveData
 	UPROPERTY() TArray<FName> Flags;	// 進行の印（開けた宝箱など）
 	// 編集した行動プログラム（仕様書 14.07）。空なら GameData/behaviors.json のまま。
 	UPROPERTY() TArray<FEvsBehaviorProgram> Behaviors;
+	// ゲームの中の時刻（0〜24 時）と、何日目か（仕様書 04.11・04.12）。
+	UPROPERTY() double TimeOfDayHours = 8.0;
+	UPROPERTY() int32 DayIndex = 0;
 };

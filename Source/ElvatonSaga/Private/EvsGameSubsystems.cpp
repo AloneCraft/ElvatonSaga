@@ -583,6 +583,8 @@ bool UEvsSaveSubsystem::SaveToSlot(const FString& Slot, const FVector& PlayerLoc
 	Progress->GetFlags(Data.Flags);
 	Data.Behaviors = GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>()->GetPrograms();
 	Data.PlayTimeSec = Progress->PlayTimeSec;
+	Data.TimeOfDayHours = Progress->TimeOfDayHours;
+	Data.DayIndex = Progress->DayIndex;
 
 	FString Json;
 	if (!EvsSave::ToJson(Data, Json))
@@ -637,6 +639,8 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	Progress->SetFlags(Data.Flags);
 	GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>()->SetPrograms(Data.Behaviors);
 	Progress->PlayTimeSec = Data.PlayTimeSec;
+	Progress->TimeOfDayHours = FMath::Clamp(Data.TimeOfDayHours, 0.0, 23.999);
+	Progress->DayIndex = FMath::Max(0, Data.DayIndex);
 	OutPlayerLocation = Data.PlayerLocation;
 	return true;
 }

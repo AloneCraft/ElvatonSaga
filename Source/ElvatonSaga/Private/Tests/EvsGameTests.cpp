@@ -11,6 +11,7 @@
 #include "EvsUnitSubsystem.h"
 #include "EvsGroundSubsystem.h"
 #include "EvsScreenFlowSubsystem.h"
+#include "EvsWorldTimeSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -872,6 +873,74 @@ bool FEvsGameBehaviorEditLoopTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("読み込むと、変えた行動プログラムが戻る"), bSame);
 				IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
 			}
+		}
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// ---------------- 昼夜と天候（形だけ）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameWorldTimeRulesTest, "Evs.Game.Rules.WorldTime", EvsGameTestFlags)
+bool FEvsGameWorldTimeRulesTest::RunTest(const FString& Parameters)
+{
+	double Hours = 23.5;
+	int32 Day = 0;
+	EvsWorldTime::Advance(Hours, Day, EvsWorldTime::SecondsPerGameHour);
+	TestTrue(TEXT("24 時を超えると次の日の 0 時台"), Day == 1 && FMath::IsNearlyEqual(Hours, 0.5));
+	EvsWorldTime::Advance(Hours, Day, -10.0);
+	TestTrue(TEXT("時間は戻らない"), FMath::IsNearlyEqual(Hours, 0.5));
+	TestTrue(TEXT("昼の 12 時がいちばん高い"), FMath::IsNearlyEqual(EvsWorldTime::SunElevationDeg(12.0), 60.0, 1e-6));
+	TestTrue(TEXT("朝 6 時と夕方 18 時は地平線"), FMath::IsNearlyZero(EvsWorldTime::SunElevationDeg(6.0), 1e-6) && FMath::IsNearlyZero(EvsWorldTime::SunElevationDeg(18.0), 1e-6));
+	TestTrue(TEXT("夜は地平線の下"), EvsWorldTime::SunElevationDeg(0.0) < 0.0);
+	TestTrue(TEXT("同じ日・同じ 6 時間の中では天候が同じ"), EvsWorldTime::WeatherAt(7, 3, 6.5) == EvsWorldTime::WeatherAt(7, 3, 11.9));
+	TSet<EEvsWeather> Seen;
+	for (int32 D = 0; D < 30; ++D)
+	{
+		for (double H = 0.0; H < 24.0; H += 6.0)
+		{
+			Seen.Add(EvsWorldTime::WeatherAt(20261127, D, H));
+		}
+	}
+	TestEqual(TEXT("30 日のうちに、晴れ・くもり・雨のすべてが出る"), Seen.Num(), 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameWorldTimeLoopTest, "Evs.Game.Loop.WorldTime", EvsGameTestFlags)
+bool FEvsGameWorldTimeLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsWorldTimeSubsystem* Time = World->GetSubsystem<UEvsWorldTimeSubsystem>();
+	UEvsSaveSubsystem* Save = World->GetGameInstance()->GetSubsystem<UEvsSaveSubsystem>();
+	if (TestNotNull(TEXT("時刻の仕組み"), Time))
+	{
+		Time->SetHours(8.0);
+		const double PitchBefore = Time->GetSunPitchDeg();
+		// エンジンは 1 フレームで進む時間に上限（0.4 秒）を設けているので、0.25 秒ずつ 240 フレーム進める（合わせて 60 秒 = ゲームの 1 時間）。
+		for (int32 Frame = 0; Frame < 240; ++Frame)
+		{
+			Wrapper.TickTestWorld(0.25f);
+		}
+		TestTrue(FString::Printf(TEXT("ワールドを進めると時刻が進む（%.2f 時）"), Time->GetHours()), FMath::IsNearlyEqual(Time->GetHours(), 9.0, 0.05));
+		TestTrue(TEXT("時刻が進むと太陽が高くなる（朝）"), Time->GetSunPitchDeg() < PitchBefore);
+		const double SavedHours = Time->GetHours();
+		FString Error;
+		const FString Slot = TEXT("test_world_time");
+		if (TestTrue(TEXT("保存できる"), Save->SaveToSlot(Slot, FVector::ZeroVector, Error)))
+		{
+			Time->SetHours(20.0);
+			FVector Location;
+			TestTrue(TEXT("読み込める"), Save->LoadFromSlot(Slot, Location, Error));
+			TestTrue(TEXT("読み込むと、保存した時点の時刻へ戻る"), FMath::IsNearlyEqual(Time->GetHours(), SavedHours, 1e-6));
+			IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
 		}
 	}
 	Wrapper.DestroyTestWorld(true);

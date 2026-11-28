@@ -619,6 +619,50 @@ bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, F
 	return true;
 }
 
+// ---------------- EvsWorldTime ----------------
+
+void EvsWorldTime::Advance(double& InOutHours, int32& InOutDay, double DeltaSeconds)
+{
+	if (DeltaSeconds <= 0.0)
+	{
+		return;
+	}
+	InOutHours += DeltaSeconds / SecondsPerGameHour;
+	while (InOutHours >= 24.0)
+	{
+		InOutHours -= 24.0;
+		++InOutDay;
+	}
+}
+
+double EvsWorldTime::SunElevationDeg(double Hours)
+{
+	return 60.0 * FMath::Sin((Hours - 6.0) / 12.0 * UE_DOUBLE_PI);	// PI は float なので、6 時・18 時で 0 にならない
+}
+
+EEvsWeather EvsWorldTime::WeatherAt(int64 Seed, int32 Day, double Hours)
+{
+	const int64 Period = static_cast<int64>(Day) * 4 + static_cast<int64>(FMath::FloorToInt32(Hours / WeatherPeriodHours));
+	// SplitMix64 相当の混ぜ方（EvsRng と同じ考え方）。
+	uint64 X = static_cast<uint64>(Seed) ^ (static_cast<uint64>(Period) * 0x9E3779B97F4A7C15ull);
+	X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ull;
+	X = (X ^ (X >> 27)) * 0x94D049BB133111EBull;
+	X = X ^ (X >> 31);
+	const uint64 Roll = X % 10;	// 晴れ 6・くもり 3・雨 1 の割合（仮）
+	return Roll < 6 ? EEvsWeather::Clear : (Roll < 9 ? EEvsWeather::Cloudy : EEvsWeather::Rain);
+}
+
+const TCHAR* EvsWorldTime::WeatherName(EEvsWeather Weather)
+{
+	switch (Weather)
+	{
+	case EEvsWeather::Cloudy: return TEXT("くもり");
+	case EEvsWeather::Rain: return TEXT("雨");
+	case EEvsWeather::Clear:
+	default: return TEXT("晴れ");
+	}
+}
+
 // ---------------- EvsScreenFlow ----------------
 
 bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)

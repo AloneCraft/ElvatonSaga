@@ -5,6 +5,7 @@
 #include "EvsBattleSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsScreenFlowSubsystem.h"
+#include "EvsWorldTimeSubsystem.h"
 #include "Algo/Reverse.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -188,14 +189,22 @@ FText SEvsHudWidget::GetStatusText() const
 	const int32 Companions = FMath::Max(0, Roster.Members.Num() - 1);
 	const int32 Down = EvsParty::CountByState(Roster, EEvsMemberState::Down);
 
+	// 時刻と天候（【仮】天候は印だけで、見た目は変わらない）。
+	FString TimeText;
+	if (const UEvsWorldTimeSubsystem* Time = World->GetSubsystem<UEvsWorldTimeSubsystem>())
+	{
+		const double Hours = Time->GetHours();
+		TimeText = FString::Printf(TEXT("%d 日目 %02d:%02d   天候：%s（【仮】印だけ）"), Time->GetDay() + 1,
+			FMath::FloorToInt32(Hours), FMath::FloorToInt32(FMath::Frac(Hours) * 60.0), EvsWorldTime::WeatherName(Time->GetWeather()));
+	}
 	const TCHAR* State = Battle->IsPaused() ? TEXT("一時停止") : (Battle->IsInBattle() ? TEXT("戦闘中") : TEXT("探索中"));
 	const FString Text = FString::Printf(
-		TEXT("%s  Lv %d   体力 %d / %d\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d\n状態：%s   号令：%s   所持金 %d"),
+		TEXT("%s  Lv %d   体力 %d / %d\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d\n状態：%s   号令：%s   所持金 %d\n%s"),
 		Protagonist ? *Protagonist->Name : TEXT("主人公"),
 		Protagonist ? Protagonist->Level : 1,
 		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp),
 		Companions, Down, Battle->GetNearbyEnemyCount(),
-		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold);
+		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *TimeText);
 	return FText::FromString(Text);
 }
 

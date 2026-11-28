@@ -4,6 +4,7 @@
 #include "EvsBattleSubsystem.h"
 #include "EvsHudWidget.h"
 #include "EvsScreenFlowSubsystem.h"
+#include "EvsWorldTimeSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsWorldActors.h"
 #include "EvsGroundSubsystem.h"
@@ -917,6 +918,12 @@ void AEvsGameMode::BuildScene()
 		if (UDirectionalLightComponent* SunLight = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 		{
 			SunLight->SetAtmosphereSunLight(true);
+		}
+		// 太陽の向きは、時刻に合わせて動かす（昼夜）。
+		if (UEvsWorldTimeSubsystem* Time = World->GetSubsystem<UEvsWorldTimeSubsystem>())
+		{
+			Time->WeatherSeed = Scenario.TerrainSeed;
+			Time->SetSun(Sun);
 		}
 	}
 	World->SpawnActor<ASkyAtmosphere>();

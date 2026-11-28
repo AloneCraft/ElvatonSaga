@@ -80,6 +80,9 @@ public:
 	void SetFlags(const TArray<FName>& InFlags);
 
 	double PlayTimeSec = 0.0;
+	// ゲームの中の時刻と日（UEvsWorldTimeSubsystem が進める。保存の対象）。
+	double TimeOfDayHours = 8.0;
+	int32 DayIndex = 0;
 
 private:
 	TSet<FName> Flags;
