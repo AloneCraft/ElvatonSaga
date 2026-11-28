@@ -47,8 +47,14 @@ bool FEvsEditorEditBasicTest::RunTest(const FString& Parameters)
 			NewIds.Add(NewId);
 		}
 	}
-	TestEqual(TEXT("5 棟が足されている"), Doc.FindTown(TownId)->Buildings.Num(), 5);
-	TestEqual(TEXT("発番した数だけ番号が進む"), Doc.World.NextSerial, SerialBefore + 5);
+	// 編集の前に補完するので、文書には自動の建物と街路も書かれる（DEC-128）。数えるのは手置きの建物だけ。
+	int32 ManualCount = 0;
+	for (const FEvsBuildingDef& B : Doc.FindTown(TownId)->Buildings)
+	{
+		ManualCount += B.Placement == EEvsPlacement::Manual ? 1 : 0;
+	}
+	TestEqual(TEXT("5 棟が足されている"), ManualCount, 5);
+	TestTrue(TEXT("発番した数だけ番号が進む（補完の発番を含む）"), Doc.World.NextSerial >= SerialBefore + 5);
 	TArray<FString> CheckErrors;
 	TestTrue(TEXT("足した建物どうしが重ならず、町の範囲に入っている"), EvsWorldEdit::CheckTownBuildings(*Doc.FindTown(TownId), CheckErrors));
 
@@ -174,7 +180,7 @@ bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("開いた直後は未保存の変更がない"), Subsystem->IsDirty());
 	const FString TownId = Subsystem->GetDoc().Towns[0].Id;
-	TestTrue(TEXT("空いている場所へ建物を足せる"), Subsystem->AddBuildingAtFreeSpot(TownId, EEvsBuildingType::Inn, NewId, Error));
+	{ const bool bAdded = Subsystem->AddBuildingAtFreeSpot(TownId, EEvsBuildingType::Inn, NewId, Error); TestTrue(FString::Printf(TEXT("空いている場所へ建物を足せる（理由：%s）"), *Error), bAdded); }
 	TestTrue(TEXT("足すと未保存の変更になる"), Subsystem->IsDirty());
 	// 地形は書かず（GPU が要るため。地形まで含めた反映は EvsGpu.Editor.WorldGen.ApplyT1）、建物・街路・街道だけを置き直す。
 	const FEvsApplyResult Applied = Subsystem->ApplyToLevel(false);

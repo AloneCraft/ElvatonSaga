@@ -1,6 +1,7 @@
 #include "EvsWorldEdit.h"
 #include "EvsWorldGen.h"
 #include "EvsTownLayout.h"
+#include "EvsWorldComplete.h"
 
 namespace
 {
@@ -78,7 +79,8 @@ namespace
 		}
 		for (const FEvsBuildingDef& Other : Town.Buildings)
 		{
-			if (Other.Id == Candidate.Id || Other.Placement == EEvsPlacement::WorldFixed)
+			// 自動の建物とは比べない。手置きの建物は利用者の位置に固定で、自動の建物の方が補完でよけて置き直される（03 の G4「区画の置き方」6）。
+			if (Other.Id == Candidate.Id || Other.Placement == EEvsPlacement::WorldFixed || Other.Placement == EEvsPlacement::Auto)
 			{
 				continue;
 			}
@@ -92,7 +94,15 @@ namespace
 	}
 }
 
-bool EvsWorldEdit::AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type,
+namespace EvsWorldEditImpl
+{
+	bool AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError);
+	bool MoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError);
+	bool RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError);
+	bool MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError);
+}
+
+bool EvsWorldEditImpl::AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type,
 	const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError)
 {
 	FEvsTownDef* Town = Doc.FindTown(TownId);
@@ -124,7 +134,7 @@ bool EvsWorldEdit::AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBui
 	return true;
 }
 
-bool EvsWorldEdit::MoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId,
+bool EvsWorldEditImpl::MoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId,
 	const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError)
 {
 	FEvsTownDef* Town = nullptr;
@@ -146,7 +156,7 @@ bool EvsWorldEdit::MoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId,
 	return true;
 }
 
-bool EvsWorldEdit::RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError)
+bool EvsWorldEditImpl::RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError)
 {
 	for (FEvsTownDef& Town : Doc.Towns)
 	{
@@ -162,7 +172,7 @@ bool EvsWorldEdit::RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, 
 	return false;
 }
 
-bool EvsWorldEdit::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError)
+bool EvsWorldEditImpl::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError)
 {
 	FEvsTownDef* Town = Doc.FindTown(TownId);
 	if (!Town)
@@ -191,10 +201,48 @@ bool EvsWorldEdit::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVec
 			return false;
 		}
 	}
-	// 動かす前に門を文書へ書いておく（補完）。ほかの町の門は、方位が 45 度を超えて変わらない限り動かず、街路も変わらない。
-	EvsTownLayout::CompleteGates(Doc);
 	Doc.FindTown(TownId)->Center = Center;
 	return true;
+}
+
+// ---- 公開の編集操作：補完した写しへ当て、成り立てば文書を置き換える（DEC-128） ----
+// 編集の前に補完しておくと、ほかの町の門・街路・自動の建物は、成り立つ限りそのまま残る（安定性）。
+// 成り立たなければ、文書は（補完も含めて）変えない。
+namespace
+{
+	template <typename TOp>
+	bool EvsEditOnCompleted(FEvsWorldDoc& Doc, TOp&& Op)
+	{
+		FEvsWorldDoc Work = Doc;
+		EvsWorldComplete::Complete(Work);
+		if (!Op(Work))
+		{
+			return false;
+		}
+		Doc = MoveTemp(Work);
+		return true;
+	}
+}
+
+bool EvsWorldEdit::AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type,
+	const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::AddBuilding(Work, TownId, Type, LocalPos, LocalYawDeg, OutBuildingId, OutError); });
+}
+
+bool EvsWorldEdit::MoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::MoveBuilding(Work, BuildingId, NewLocalPos, NewLocalYawDeg, OutError); });
+}
+
+bool EvsWorldEdit::RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::RemoveBuilding(Work, BuildingId, OutError); });
+}
+
+bool EvsWorldEdit::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::MoveTown(Work, TownId, NewCenter, OutError); });
 }
 
 bool EvsWorldEdit::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos)

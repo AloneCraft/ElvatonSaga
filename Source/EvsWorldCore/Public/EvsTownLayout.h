@@ -27,6 +27,7 @@ struct FEvsLayoutStreet
 	TArray<FVector2D> PointsLocal;
 	FString GateId;
 	FString ConnectionId;	// 門へ向かう街路のとき、その接続（GateId が空でも分かるように持つ）
+	FString DocId;			// LayoutKeep で、保存された街路を引き継いだときのその ID。新しく作った街路は空
 };
 
 // 広場。円（organic）または軸に平行な長方形（grid）。中心は町の原点。
@@ -79,6 +80,14 @@ namespace EvsTownLayout
 	// 町の街路と区画を最初から作る。Town.Streets と自動の建物は無視する。
 	// 手置き・世界固定の建物は動かさない障害物として扱う。
 	EVSWORLDCORE_API FEvsTownLayout Layout(const FEvsWorldDoc& Doc, const FEvsTownDef& Town, const TArray<FEvsLayoutGate>& Gates);
+
+	// 補完用：保存された街路と自動の建物を、成り立つ限りそのまま使い、足りない自動の建物だけを置く。
+	// 街路：いま作った街路の組と、Town.Streets（支道を除く）が、本数・種類・幅・点（0.01m 以内）まで一致すれば保存の ID を引き継ぐ。
+	//   一致しなければ町の街路をすべて作り直し（bOutStreetsRebuilt = true、DocId は空）【暫定】。
+	// 自動の建物：種類ごとに「割り当て − 手置き」を超える分を ID の大きい方から捨て、残りのうち成り立つものを残す
+	//   （DocId に保存の ID。Key も同じ）。成り立たない建物と足りない分は、通常の区画の規則で置く（DocId は空）。
+	// 支道は手置きの位置から毎回作り直す（保存しない）。
+	EVSWORLDCORE_API FEvsTownLayout LayoutKeep(const FEvsWorldDoc& Doc, const FEvsTownDef& Town, const TArray<FEvsLayoutGate>& Gates, bool& bOutStreetsRebuilt);
 
 	// 門の世界座標（円周上）。中心 + R × (cos, sin)（Town.YawDeg + AngleDeg）。街道の起点に使う。
 	EVSWORLDCORE_API FVector2D GateWorldPos(const FEvsTownDef& Town, double GateAngleDeg);

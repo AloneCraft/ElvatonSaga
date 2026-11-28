@@ -1,5 +1,7 @@
 #include "EvsWorldGen.h"
 #include "EvsTownLayout.h"
+#include "EvsWorldComplete.h"
+#include "EvsWorldGenInternal.h"
 #include "Hash/CityHash.h"
 
 namespace
@@ -1750,6 +1752,16 @@ FEvsGenTownPad EvsWorldGen::FitTownPad(const FEvsTerrainSampler& Base, const FEv
 
 FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 {
+	// 計画は補完した文書から作る（仕様書 M1-03「補完と生成」）。渡された文書は変えず、写しを補完する（DEC-128）。
+	FEvsWorldDoc Completed = Doc;
+	FEvsGenPlan Plan;
+	EvsWorldComplete::CompleteAndPlan(Completed, Plan);
+	return Plan;
+}
+
+FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, const TMap<FString, FEvsTownLayout>& Layouts)
+{
+	using namespace EvsWorldGen;	// 定数と関数（FitTownPad など）を、名前空間の外から使う
 	FEvsGenPlan Plan;
 	const FEvsTerrainSampler BaseTerrain = Doc.MakeTerrainSampler(); // 分類があればその高さ、なければ楕円の山地
 
@@ -1786,67 +1798,85 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 
 		Plan.Pads.Add(FitTownPad(BaseTerrain, Town));
 
-		// 街路と区画（G4）：門・広場・放射路・環状路（広場中心型）または街区（碁盤の目型）と、建物の区画。
-		const TArray<FEvsLayoutGate> Gates = EvsTownLayout::ResolveGates(Doc, Town);
-		const FEvsTownLayout Layout = EvsTownLayout::Layout(Doc, Town, Gates);
-		for (const FEvsLayoutGate& Gate : Layout.Gates)
+		// 街路と区画（G4）：補完した文書の街路と建物を使う。広場・支道・置けなかった数は、補完で作った町の配置から読む。
+		for (const FEvsGateDef& Gate : Town.Gates)
 		{
 			GateAngles.Add(Town.Id + TEXT("|") + Gate.ConnectionId, Gate.AngleDeg);
 		}
+		const FEvsTownLayout* Layout = Layouts.Find(Town.Id);
+		if (Layout)
 		{
 			FEvsGenPlaza Plaza;
 			Plaza.TownId = Town.Id;
-			Plaza.bCircle = Layout.Plaza.bCircle;
-			Plaza.CenterM = EvsWorldDocOps::TownToWorld(Town, Layout.Plaza.CenterLocal);
-			Plaza.RadiusM = Layout.Plaza.RadiusM;
-			Plaza.HalfSizeM = Layout.Plaza.HalfSizeM;
+			Plaza.bCircle = Layout->Plaza.bCircle;
+			Plaza.CenterM = EvsWorldDocOps::TownToWorld(Town, Layout->Plaza.CenterLocal);
+			Plaza.RadiusM = Layout->Plaza.RadiusM;
+			Plaza.HalfSizeM = Layout->Plaza.HalfSizeM;
 			Plaza.YawDeg = Town.YawDeg;
 			Plan.Plazas.Add(Plaza);
 		}
-		for (const FEvsLayoutStreet& Street : Layout.Streets)
+		for (const FEvsStreetDef& Street : Town.Streets)
 		{
 			FEvsGenStrip Strip;
-			Strip.OwnerId = Town.Id + TEXT("/") + Street.Key;
+			Strip.OwnerId = Town.Id + TEXT("/") + Street.Id;
 			Strip.Kind = TEXT("Street");
 			Strip.WidthM = Street.WidthM;
-			Strip.PointsM = ToWorld(Town, Street.PointsLocal);
+			Strip.PointsM = ToWorld(Town, Street.Points);
 			Plan.Streets.Add(MoveTemp(Strip));
 		}
-		for (const FEvsLayoutBuilding& Placed : Layout.Buildings)
+		if (Layout)
+		{
+			for (const FEvsLayoutStreet& Street : Layout->Streets)
+			{
+				if (Street.Kind != TEXT("access"))
+				{
+					continue;	// 支道だけは保存しないので、配置から読む
+				}
+				FEvsGenStrip Strip;
+				Strip.OwnerId = Town.Id + TEXT("/") + Street.Key;
+				Strip.Kind = TEXT("Street");
+				Strip.WidthM = Street.WidthM;
+				Strip.PointsM = ToWorld(Town, Street.PointsLocal);
+				Plan.Streets.Add(MoveTemp(Strip));
+			}
+		}
+		for (const FEvsBuildingDef& Def : Town.Buildings)
 		{
 			FEvsGenBuilding Gen;
-			Gen.Id = Placed.bManual ? Placed.DocId : FString::Printf(TEXT("%s/%s"), *Town.Id, *Placed.Key);
+			Gen.Id = Def.Id;
 			Gen.TownId = Town.Id;
-			Gen.Type = Placed.Type;
-			Gen.bAuto = !Placed.bManual;
-			const FEvsBuildingDef* Def = Placed.bManual ? Town.Buildings.FindByPredicate([&Placed](const FEvsBuildingDef& B) { return B.Id == Placed.DocId; }) : nullptr;
-			if (Def && Def->Placement == EEvsPlacement::WorldFixed)
+			Gen.Type = Def.Type;
+			Gen.bAuto = Def.Placement == EEvsPlacement::Auto;
+			if (Def.Placement == EEvsPlacement::WorldFixed)
 			{
-				Gen.WorldPosM = Def->WorldPos;
-				Gen.WorldYawDeg = Def->WorldYawDeg;
+				Gen.WorldPosM = Def.WorldPos;
+				Gen.WorldYawDeg = Def.WorldYawDeg;
 			}
 			else
 			{
-				Gen.WorldPosM = EvsWorldDocOps::TownToWorld(Town, Placed.LocalPos);
-				Gen.WorldYawDeg = Town.YawDeg + Placed.LocalYawDeg;
+				Gen.WorldPosM = EvsWorldDocOps::TownToWorld(Town, Def.LocalPos);
+				Gen.WorldYawDeg = Town.YawDeg + Def.LocalYawDeg;
 			}
-			const FVector Size = EvsWorldDocOps::BuildingSizeM(Placed.Type);	// （幅, 奥行, 高さ）
+			const FVector Size = EvsWorldDocOps::BuildingSizeM(Def.Type);	// （幅, 奥行, 高さ）
 			Gen.SizeM = FVector(Size.Y, Size.X, Size.Z);
 			Plan.Buildings.Add(Gen);
 		}
-		int32 UnplacedCount = 0;
-		for (const TPair<EEvsBuildingType, int32>& Pair : Layout.Unplaced)
+		if (Layout)
 		{
-			UnplacedCount += Pair.Value;
-		}
-		if (UnplacedCount > 0)
-		{
-			Plan.Unplaced.Add(Town.Id, UnplacedCount);
-			Plan.SuggestedRadiusM.Add(Town.Id, Layout.SuggestedRadiusM);
-		}
-		for (const FString& Failed : Layout.AccessFailures)
-		{
-			Plan.AccessFailures.Add(Failed);
+			int32 UnplacedCount = 0;
+			for (const TPair<EEvsBuildingType, int32>& Pair : Layout->Unplaced)
+			{
+				UnplacedCount += Pair.Value;
+			}
+			if (UnplacedCount > 0)
+			{
+				Plan.Unplaced.Add(Town.Id, UnplacedCount);
+				Plan.SuggestedRadiusM.Add(Town.Id, Layout->SuggestedRadiusM);
+			}
+			for (const FString& Failed : Layout->AccessFailures)
+			{
+				Plan.AccessFailures.Add(Failed);
+			}
 		}
 	}
 

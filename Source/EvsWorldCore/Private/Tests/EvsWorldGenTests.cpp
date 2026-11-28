@@ -147,7 +147,8 @@ bool FEvsWorldGenPlanTest::RunTest(const FString& Parameters)
 	// 町を1つ動かすと計画が変わり、ほかの町の街路は変わらない。元へ戻すと計画も元に戻る。
 	{
 		FEvsWorldDoc Moved = Doc;
-		FEvsTownDef& Town = Moved.Towns.Last();
+		// 編集の操作は補完した写しで文書を置き換えるので、町への参照ではなく ID と値を持っておく。
+		const FEvsTownDef Town = Moved.Towns.Last();
 		const FVector2D Original = Town.Center;
 		FString Error;
 		TestTrue(TEXT("町を動かせる"), EvsWorldEdit::MoveTown(Moved, Town.Id, Original + FVector2D(300.0, 0.0), Error));
@@ -321,7 +322,8 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 			continue;
 		}
 		TestEqual(FString::Printf(TEXT("%s：橋の川"), *ConnectionId), Bridge->RiverId, River.RiverId);
-		TestEqual(FString::Printf(TEXT("%s：橋の ID（補完が未実装のため仮の名前）"), *ConnectionId), Bridge->Id, ConnectionId + TEXT("/") + River.RiverId);
+		// 橋の ID は補完が発番する（DEC-128）。補完した文書の roads.json の橋と同じ ID になる。
+		TestTrue(FString::Printf(TEXT("%s：橋の ID が発番されている（%s）"), *ConnectionId, *Bridge->Id), Bridge->Id.StartsWith(TEXT("BRG-")));
 		TestTrue(FString::Printf(TEXT("%s：橋の幅が街道と同じ"), *ConnectionId), FMath::IsNearlyEqual(Bridge->WidthM, Highway->WidthM));
 		TestTrue(FString::Printf(TEXT("%s：橋の長さが 60m 以下（%.1fm）"), *ConnectionId, Bridge->LengthM), Bridge->LengthM <= EvsWorldGen::BridgeMaxLengthM);
 		TestTrue(FString::Printf(TEXT("%s：長さ = 両端の距離 = 川を渡る距離 + 橋台 8m を超える"), *ConnectionId),

@@ -254,7 +254,8 @@ namespace
 		TArray<TArray<FVector2D>> NoBuildPolys;			// 町座標へ直した noBuilding の範囲
 
 		// 余白つきの底面を、この位置に置いてよいか。
-		bool CanPlace(const FVector2D& Center, double YawDeg, double Width, double Depth) const
+		// Slack は、他の建物との間に余分に空ける距離（置くときは 1cm。残すかどうかの確認では 0）。
+		bool CanPlace(const FVector2D& Center, double YawDeg, double Width, double Depth, double Slack = 0.01) const
 		{
 			const FEvsLayRect Rc = EvsLayMakeRect(Center, YawDeg, Width, Depth, EvsLayMarginM);
 			FVector2D Corners[4];
@@ -285,8 +286,8 @@ namespace
 			for (const FEvsLayRect& Other : Built)
 			{
 				FEvsLayRect OtherMargin = Other;
-				OtherMargin.HalfF += EvsLayMarginM + 0.01;	// ちょうど接する（間がちょうど 3m）は、編集の検査が重なりとみなすので 1cm 余分に空ける
-				OtherMargin.HalfW += EvsLayMarginM + 0.01;
+				OtherMargin.HalfF += EvsLayMarginM + Slack;	// ちょうど接する（間がちょうど 3m）は、編集の検査が重なりとみなすので 1cm 余分に空ける
+				OtherMargin.HalfW += EvsLayMarginM + Slack;
 				if (EvsLayRectsOverlap(Rc, OtherMargin))
 				{
 					return false;
@@ -958,6 +959,30 @@ namespace
 		return OutPath.Num() >= 2;
 	}
 
+	// 扉の外の点（正面から 1.5m）が、街路か広場の縁から 4m 以内か（CHK-06 と同じ）。補完で残す自動の建物の条件に使う。
+	bool EvsLayDoorReaches(const FEvsLayCtx& Ctx, const FEvsLayRect& Footprint)
+	{
+		const FVector2D Door = Footprint.C + Footprint.AxF * (Footprint.HalfF + EvsLayMarginM);
+		for (const FEvsLayStreetGeo& Street : Ctx.Streets)
+		{
+			for (int32 I = 0; I + 1 < Street.Pts.Num(); ++I)
+			{
+				if (FVector2D::Distance(Door, EvsLayClosestOnSeg(Door, Street.Pts[I], Street.Pts[I + 1])) - Street.HalfW <= EvsLayAccessNearM)
+				{
+					return true;
+				}
+			}
+		}
+		if (Ctx.bPlazaCircle)
+		{
+			return Door.Size() - Ctx.PlazaR <= EvsLayAccessNearM;
+		}
+		const FVector2D L = EvsLayToLocal(Ctx.PlazaRect, Door);
+		const double DX = FMath::Max(FMath::Abs(L.X) - Ctx.PlazaRect.HalfF, 0.0);
+		const double DY = FMath::Max(FMath::Abs(L.Y) - Ctx.PlazaRect.HalfW, 0.0);
+		return FMath::Sqrt(DX * DX + DY * DY) <= EvsLayAccessNearM;
+	}
+
 	// 手置きの建物の入口が街路から遠いときの支道。作れなければ false。
 	// 扉の外の点から最も近い街路上の点まで直線。他の建物と重なる・40m 超なら格子で探す。
 	// 戻り値 true のとき、OutNeeded が偽なら支道は要らない。
@@ -1097,7 +1122,8 @@ FVector2D EvsTownLayout::GateWorldPos(const FEvsTownDef& Town, double GateAngleD
 	return Town.Center + Dir * Town.RadiusM;
 }
 
-FEvsTownLayout EvsTownLayout::Layout(const FEvsWorldDoc& Doc, const FEvsTownDef& Town, const TArray<FEvsLayoutGate>& Gates)
+// Layout と LayoutKeep の本体。bKeep が真なら、保存された街路と自動の建物を、成り立つ限り使う。
+static FEvsTownLayout EvsLayRun(const FEvsWorldDoc& Doc, const FEvsTownDef& Town, const TArray<FEvsLayoutGate>& Gates, bool bKeep, bool& bOutRebuilt)
 {
 	FEvsTownLayout Out;
 	FEvsLayCtx Ctx;
@@ -1142,6 +1168,67 @@ FEvsTownLayout EvsTownLayout::Layout(const FEvsWorldDoc& Doc, const FEvsTownDef&
 		Ctx.bPlazaCircle = true;
 		Ctx.PlazaR = Out.Plaza.RadiusM;
 	}
+
+	// 保存された街路の再利用【暫定】：いま作った街路の組と、保存された街路（支道を除く）が、
+	// 本数・種類・幅・点（0.01m 以内）まで一致するときだけ、保存された ID を引き継いで使う。
+	// 一致しなければ（門が動いた・半径や型が変わった・門が増減した）、町の街路をすべて作り直した扱いにする。
+	bOutRebuilt = true;
+	if (bKeep)
+	{
+		TArray<const FEvsStreetDef*> Stored;
+		for (const FEvsStreetDef& S : Town.Streets)
+		{
+			if (S.Kind != TEXT("access"))
+			{
+				Stored.Add(&S);
+			}
+		}
+		TArray<int32> Match;
+		Match.Init(INDEX_NONE, Out.Streets.Num());
+		TArray<bool> Used;
+		Used.Init(false, Stored.Num());
+		bool bAll = Stored.Num() == Out.Streets.Num() && Stored.Num() > 0;
+		for (int32 I = 0; bAll && I < Out.Streets.Num(); ++I)
+		{
+			const FEvsLayoutStreet& Fresh = Out.Streets[I];
+			int32 Found = INDEX_NONE;
+			for (int32 J = 0; J < Stored.Num() && Found == INDEX_NONE; ++J)
+			{
+				const FEvsStreetDef& S = *Stored[J];
+				if (Used[J] || S.Kind != Fresh.Kind || !FMath::IsNearlyEqual(S.WidthM, Fresh.WidthM, 1e-3) || S.Points.Num() != Fresh.PointsLocal.Num())
+				{
+					continue;
+				}
+				bool bSame = true;
+				for (int32 K = 0; bSame && K < S.Points.Num(); ++K)
+				{
+					bSame = S.Points[K].Equals(Fresh.PointsLocal[K], 0.01);
+				}
+				if (bSame)
+				{
+					Found = J;
+				}
+			}
+			if (Found == INDEX_NONE)
+			{
+				bAll = false;
+			}
+			else
+			{
+				Used[Found] = true;
+				Match[I] = Found;
+			}
+		}
+		if (bAll)
+		{
+			for (int32 I = 0; I < Out.Streets.Num(); ++I)
+			{
+				Out.Streets[I].DocId = Stored[Match[I]]->Id;
+			}
+			bOutRebuilt = false;
+		}
+	}
+
 	for (const FEvsLayoutStreet& Street : Out.Streets)
 	{
 		FEvsLayStreetGeo Geo;
@@ -1212,30 +1299,107 @@ FEvsTownLayout EvsTownLayout::Layout(const FEvsWorldDoc& Doc, const FEvsTownDef&
 	}
 
 	// 置く建物の一覧：神殿 → 館 → 宿 → 店 → 民家。数は割り当てから手置きの分を引く。
-	TArray<EEvsBuildingType> ToPlace;
-	for (const EEvsBuildingType Type : { EEvsBuildingType::Temple, EEvsBuildingType::Hall, EEvsBuildingType::Inn, EEvsBuildingType::Shop, EEvsBuildingType::House })
+	const EEvsBuildingType TypeOrder[5] = { EEvsBuildingType::Temple, EEvsBuildingType::Hall, EEvsBuildingType::Inn, EEvsBuildingType::Shop, EEvsBuildingType::House };
+	auto TypeIndex = [&TypeOrder](EEvsBuildingType Type)
+	{
+		for (int32 I = 0; I < 5; ++I)
+		{
+			if (TypeOrder[I] == Type)
+			{
+				return I;
+			}
+		}
+		return 4;
+	};
+	int32 Allowed[5] = { 0, 0, 0, 0, 0 };	// 種類ごとの、自動で置く数（割り当て − 手置き）
+	for (int32 T = 0; T < 5; ++T)
 	{
 		int32 Quota = 0;
 		for (const TPair<FString, int32>& Pair : Town.BuildingQuota)
 		{
 			EEvsBuildingType Parsed;
-			if (EvsLayParseType(Pair.Key, Parsed) && Parsed == Type)
+			if (EvsLayParseType(Pair.Key, Parsed) && Parsed == TypeOrder[T])
 			{
 				Quota += Pair.Value;
 			}
 		}
-		const int32 Count = FMath::Max(0, Quota - ManualCount.FindRef(Type));
-		for (int32 I = 0; I < Count; ++I)
+		Allowed[T] = FMath::Max(0, Quota - ManualCount.FindRef(TypeOrder[T]));
+	}
+
+	// 保存された自動の建物の再利用【暫定】：
+	// 1. ID の小さい順に確かめ、半径の内側・広場・街路・保護範囲・手置きと残した建物（両方の余白）に問題が無いものだけ残す。
+	//    残した建物どうしは、置いたときの順が分からないので余白の 1cm の余裕を求めない（接するだけなら可）。
+	// 2. 残ったものが「割り当て − 手置き」を種類ごとに超えるなら、ID の大きい方から捨てる。
+	int32 KeptCount[5] = { 0, 0, 0, 0, 0 };
+	double AreaKept = 0.0;
+	if (bKeep)
+	{
+		TArray<const FEvsBuildingDef*> Stored;
+		for (const FEvsBuildingDef& B : Town.Buildings)
 		{
-			ToPlace.Add(Type);
+			if (B.Placement == EEvsPlacement::Auto)
+			{
+				Stored.Add(&B);
+			}
+		}
+		Stored.StableSort([](const FEvsBuildingDef& A, const FEvsBuildingDef& B) { return A.Id < B.Id; });
+		const int32 BuiltBase = Ctx.Built.Num();
+		TArray<const FEvsBuildingDef*> Valid;
+		for (const FEvsBuildingDef* B : Stored)
+		{
+			const FVector Size = EvsWorldDocOps::BuildingSizeM(B->Type);
+			if (!Ctx.CanPlace(B->LocalPos, B->LocalYawDeg, Size.X, Size.Y, 0.0)
+				|| !EvsLayDoorReaches(Ctx, EvsLayMakeRect(B->LocalPos, B->LocalYawDeg, Size.X, Size.Y, 0.0)))
+			{
+				continue;	// 成り立たなくなった建物（重なる・入口が街路から遠くなった）は、あとで置き直す
+			}
+			Ctx.Built.Add(EvsLayMakeRect(B->LocalPos, B->LocalYawDeg, Size.X, Size.Y, 0.0));
+			Valid.Add(B);
+		}
+		// 成り立つものの中で、割り当てを超える分を ID の大きい方から捨てる（先頭から Allowed 個まで残す）。
+		Ctx.Built.SetNum(BuiltBase);
+		int32 Seen[5] = { 0, 0, 0, 0, 0 };
+		for (const FEvsBuildingDef* B : Valid)
+		{
+			const int32 T = TypeIndex(B->Type);
+			if (Seen[T] >= Allowed[T])
+			{
+				continue;
+			}
+			++Seen[T];
+			const FVector Size = EvsWorldDocOps::BuildingSizeM(B->Type);
+			FEvsLayoutBuilding Kept;
+			Kept.Key = B->Id;
+			Kept.DocId = B->Id;
+			Kept.Type = B->Type;
+			Kept.LocalPos = B->LocalPos;
+			Kept.LocalYawDeg = B->LocalYawDeg;
+			Kept.StreetKey = B->StreetId;
+			if (const FEvsLayoutStreet* Street = Out.Streets.FindByPredicate([B](const FEvsLayoutStreet& S) { return !S.DocId.IsEmpty() && S.DocId == B->StreetId; }))
+			{
+				Kept.StreetKey = Street->Key;
+			}
+			Out.Buildings.Add(MoveTemp(Kept));
+			Ctx.Built.Add(EvsLayMakeRect(B->LocalPos, B->LocalYawDeg, Size.X, Size.Y, 0.0));
+			++KeptCount[T];
+			AreaKept += Size.X * Size.Y;
+		}
+	}
+
+	TArray<EEvsBuildingType> ToPlace;
+	for (int32 T = 0; T < 5; ++T)
+	{
+		for (int32 I = KeptCount[T]; I < Allowed[T]; ++I)
+		{
+			ToPlace.Add(TypeOrder[T]);
 		}
 	}
 
 	FEvsLayPlacer Placer(Ctx, Out);
 	Placer.Order = StreetOrder;
 	Placer.LastSide.Init(0, Ctx.Streets.Num());
-	double AreaAll = 0.0;
-	double AreaPlaced = 0.0;
+	double AreaAll = AreaKept;
+	double AreaPlaced = AreaKept;
 	for (const EEvsBuildingType Type : ToPlace)
 	{
 		const FVector Size = EvsWorldDocOps::BuildingSizeM(Type);
@@ -1258,6 +1422,17 @@ FEvsTownLayout EvsTownLayout::Layout(const FEvsWorldDoc& Doc, const FEvsTownDef&
 		Out.SuggestedRadiusM = FMath::Max(Out.SuggestedRadiusM, Town.RadiusM + 10.0);
 	}
 	return Out;
+}
+
+FEvsTownLayout EvsTownLayout::Layout(const FEvsWorldDoc& Doc, const FEvsTownDef& Town, const TArray<FEvsLayoutGate>& Gates)
+{
+	bool bIgnored = false;
+	return EvsLayRun(Doc, Town, Gates, false, bIgnored);
+}
+
+FEvsTownLayout EvsTownLayout::LayoutKeep(const FEvsWorldDoc& Doc, const FEvsTownDef& Town, const TArray<FEvsLayoutGate>& Gates, bool& bOutStreetsRebuilt)
+{
+	return EvsLayRun(Doc, Town, Gates, true, bOutStreetsRebuilt);
 }
 
 bool EvsTownLayout::CompleteGates(FEvsWorldDoc& Doc)

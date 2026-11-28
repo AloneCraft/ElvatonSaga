@@ -149,7 +149,8 @@ namespace
 	}
 
 	// 自動の建物の不変条件：重ならない・街路と広場に触れない・半径の内側・街路か広場に面する。
-	void EvsLayTestCheckBuildings(FAutomationTestBase& Test, const FString& Label, const FEvsTownLayout& L, double Radius)
+	// MaxFrontGapM：正面から街路・広場の縁までの上限。新しく置いた建物は 2m。補完で残した建物は、街路が付き直ると少し離れるので、入口の検査（CHK-06：扉の外 1.5m の点から縁まで 4m 以内）の上限 5.5m で見る。
+	void EvsLayTestCheckBuildings(FAutomationTestBase& Test, const FString& Label, const FEvsTownLayout& L, double Radius, double MaxFrontGapM = 2.0)
 	{
 		const TArray<FEvsLayoutBuilding>& Bs = L.Buildings;
 		for (int32 I = 0; I < Bs.Num(); ++I)
@@ -232,7 +233,7 @@ namespace
 
 			// 正面が街路（または広場）の縁から 1.5〜2m にある（街路の縁から 2m 下げ、余白 1.5m は確保）。
 			const double Edge = FMath::Min(NearestEdge, PlazaEdge);
-			Test.TestTrue(FString::Printf(TEXT("%s：%s の正面が街路か広場に面する（%.2fm）"), *Label, *Bs[I].Key, Edge), Edge >= 1.5 - 1e-6 && Edge <= 2.0 + 1e-6);
+			Test.TestTrue(FString::Printf(TEXT("%s：%s の正面が街路か広場に面する（%.2fm）"), *Label, *Bs[I].Key, Edge), Edge >= 1.5 - 1e-6 && Edge <= MaxFrontGapM + 1e-6);
 		}
 	}
 
@@ -601,6 +602,245 @@ bool FEvsTownLayoutBasicTest::RunTest(const FString& Parameters)
 			bClear &= !EvsLayTestOverlap(EvsLayTestMakeRect(B, 0.0), Zone);
 		}
 		TestTrue(TEXT("保護範囲：noBuilding の範囲に建物を置かない"), bClear);
+	}
+
+	return true;
+}
+
+// ---------------- 補完（LayoutKeep） ----------------
+
+namespace
+{
+	// Layout の結果を、文書へ保存した形（街路 STR-…、自動の建物 BLD-…。置いた順に番号）にして Town へ書く。手置きは元のまま残す。
+	void EvsLayKeepStore(FEvsTownDef& Town, const FEvsTownLayout& L)
+	{
+		TArray<FEvsBuildingDef> Manuals;
+		for (const FEvsBuildingDef& B : Town.Buildings)
+		{
+			if (B.Placement != EEvsPlacement::Auto)
+			{
+				Manuals.Add(B);
+			}
+		}
+		Town.Streets.Reset();
+		TMap<FString, FString> KeyToId;
+		for (const FEvsLayoutStreet& S : L.Streets)
+		{
+			if (S.Kind == TEXT("access"))
+			{
+				continue;
+			}
+			FEvsStreetDef Def;
+			Def.Id = FString::Printf(TEXT("STR-%06d"), Town.Streets.Num() + 1);
+			Def.Kind = S.Kind;
+			Def.WidthM = S.WidthM;
+			Def.Points = S.PointsLocal;
+			Def.GateId = S.GateId;
+			KeyToId.Add(S.Key, Def.Id);
+			Town.Streets.Add(Def);
+		}
+		Town.Buildings = Manuals;
+		int32 Serial = 0;
+		for (const FEvsLayoutBuilding& B : L.Buildings)
+		{
+			if (B.bManual)
+			{
+				continue;
+			}
+			FEvsBuildingDef Def;
+			Def.Id = FString::Printf(TEXT("BLD-%06d"), 1000 + Serial++);
+			Def.Type = B.Type;
+			Def.Placement = EEvsPlacement::Auto;
+			Def.LocalPos = B.LocalPos;
+			Def.LocalYawDeg = B.LocalYawDeg;
+			Def.StreetId = KeyToId.FindRef(B.StreetKey);
+			Town.Buildings.Add(Def);
+		}
+	}
+
+	const FEvsBuildingDef* EvsLayKeepFind(const FEvsTownDef& Town, const FString& Id)
+	{
+		return Town.Buildings.FindByPredicate([&Id](const FEvsBuildingDef& B) { return B.Id == Id; });
+	}
+
+	// 残った建物（DocId あり）が、保存の位置のままか。
+	bool EvsLayKeepSamePos(const FEvsTownDef& Stored, const FEvsLayoutBuilding& B)
+	{
+		const FEvsBuildingDef* Def = EvsLayKeepFind(Stored, B.DocId);
+		return Def && Def->LocalPos == B.LocalPos && Def->LocalYawDeg == B.LocalYawDeg && Def->Type == B.Type;
+	}
+
+	int32 EvsLayKeepCountKept(const FEvsTownLayout& L)
+	{
+		int32 N = 0;
+		for (const FEvsLayoutBuilding& B : L.Buildings)
+		{
+			N += (!B.bManual && !B.DocId.IsEmpty()) ? 1 : 0;
+		}
+		return N;
+	}
+
+	int32 EvsLayKeepCountNew(const FEvsTownLayout& L)
+	{
+		int32 N = 0;
+		for (const FEvsLayoutBuilding& B : L.Buildings)
+		{
+			N += (!B.bManual && B.DocId.IsEmpty()) ? 1 : 0;
+		}
+		return N;
+	}
+
+	bool EvsLayKeepHasDocId(const FEvsTownLayout& L, const FString& Id)
+	{
+		return L.Buildings.ContainsByPredicate([&Id](const FEvsLayoutBuilding& B) { return B.DocId == Id; });
+	}
+
+	bool EvsLayKeepAllKeptSame(const FEvsTownDef& Stored, const FEvsTownLayout& L)
+	{
+		for (const FEvsLayoutBuilding& B : L.Buildings)
+		{
+			if (!B.bManual && !B.DocId.IsEmpty() && !EvsLayKeepSamePos(Stored, B))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownLayoutKeepTest, "Evs.Core.TownLayout.Keep", EvsLayTestFlags)
+bool FEvsTownLayoutKeepTest::RunTest(const FString& Parameters)
+{
+	const TArray<double> TwoGates = { 30.0, 200.0 };
+	FEvsWorldDoc Doc = EvsLayTestMakeDoc(EEvsTownLayout::Organic, 230.0, 20, 6, 2, 1, 1, TwoGates);
+	const TArray<FEvsLayoutGate> Gates = EvsTownLayout::ResolveGates(Doc, Doc.Towns[0]);
+	const FEvsTownLayout L0 = EvsTownLayout::Layout(Doc, Doc.Towns[0], Gates);
+	TestEqual(TEXT("補完：もとの配置は 30 棟"), L0.Buildings.Num(), 30);
+	EvsLayKeepStore(Doc.Towns[0], L0);
+	const FEvsTownDef Stored = Doc.Towns[0];
+
+	// (a) 入力が変わらなければ、すべてそのまま。
+	{
+		bool bRebuilt = true;
+		const FEvsTownLayout L = EvsTownLayout::LayoutKeep(Doc, Stored, Gates, bRebuilt);
+		TestFalse(TEXT("補完 (a)：街路は作り直さない"), bRebuilt);
+		TestEqual(TEXT("補完 (a)：建物は 30"), L.Buildings.Num(), 30);
+		TestEqual(TEXT("補完 (a)：30 棟とも保存の建物"), EvsLayKeepCountKept(L), 30);
+		TestEqual(TEXT("補完 (a)：新しい建物なし"), EvsLayKeepCountNew(L), 0);
+		TestTrue(TEXT("補完 (a)：位置と向きが同じ"), EvsLayKeepAllKeptSame(Stored, L));
+		bool bStreetIds = L.Streets.Num() == Stored.Streets.Num();
+		for (const FEvsLayoutStreet& S : L.Streets)
+		{
+			bStreetIds &= !S.DocId.IsEmpty() && Stored.Streets.ContainsByPredicate([&S](const FEvsStreetDef& D) { return D.Id == S.DocId; });
+		}
+		TestTrue(TEXT("補完 (a)：街路が保存の ID を引き継ぐ"), bStreetIds);
+		TestEqual(TEXT("補完 (a)：置けない建物なし"), L.Unplaced.Num(), 0);
+		EvsLayTestCheckBuildings(*this, TEXT("補完 (a)"), L, Stored.RadiusM);
+	}
+
+	// (b) 民家を 5 つ増やす：既存 30 棟は動かず、5 棟だけ足す。
+	FEvsTownLayout LB;
+	{
+		FEvsTownDef Town = Stored;
+		Town.BuildingQuota.Add(TEXT("House"), 25);
+		bool bRebuilt = true;
+		LB = EvsTownLayout::LayoutKeep(Doc, Town, Gates, bRebuilt);
+		TestFalse(TEXT("補完 (b)：街路は作り直さない"), bRebuilt);
+		TestEqual(TEXT("補完 (b)：建物は 35"), LB.Buildings.Num(), 35);
+		TestEqual(TEXT("補完 (b)：既存 30 棟が残る"), EvsLayKeepCountKept(LB), 30);
+		TestEqual(TEXT("補完 (b)：新しい建物 5 棟"), EvsLayKeepCountNew(LB), 5);
+		TestTrue(TEXT("補完 (b)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(Stored, LB));
+		TestEqual(TEXT("補完 (b)：民家 25"), EvsLayTestCount(LB, EEvsBuildingType::House, false), 25);
+		TestEqual(TEXT("補完 (b)：置けない建物なし"), LB.Unplaced.Num(), 0);
+		EvsLayTestCheckBuildings(*this, TEXT("補完 (b)"), LB, Stored.RadiusM);
+
+		// (f) 決定性。
+		bool bRebuilt2 = true;
+		const FEvsTownLayout LB2 = EvsTownLayout::LayoutKeep(Doc, Town, Gates, bRebuilt2);
+		TestTrue(TEXT("補完 (f)：同じ入力から同じ結果"), EvsLayTestSameLayout(LB, LB2) && bRebuilt == bRebuilt2);
+	}
+
+	// (c) 半径を 230 → 260 に広げる：主街路の端が円周から外れるので街路は作り直し。広場の半径は両方 30m で同じ。
+	{
+		FEvsTownDef Town = Stored;
+		Town.RadiusM = 260.0;
+		const TArray<FEvsLayoutGate> Gates260 = Gates;	// 方位は同じ
+		bool bRebuilt = false;
+		const FEvsTownLayout L = EvsTownLayout::LayoutKeep(Doc, Town, Gates260, bRebuilt);
+		TestTrue(TEXT("補完 (c)：街路を作り直す"), bRebuilt);
+		bool bNoIds = true;
+		for (const FEvsLayoutStreet& S : L.Streets)
+		{
+			bNoIds &= S.DocId.IsEmpty();
+		}
+		TestTrue(TEXT("補完 (c)：作り直した街路に保存の ID は無い"), bNoIds);
+		TestEqual(TEXT("補完 (c)：建物は 30 棟のまま"), L.Buildings.Num(), 30);
+		TestTrue(TEXT("補完 (c)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(Stored, L));
+		// 目安：街路の形が少し変わっても、多くの建物（広場まわりを含む）は残る。
+		TestTrue(FString::Printf(TEXT("補完 (c)：多くの建物が残る（%d 棟）"), EvsLayKeepCountKept(L)), EvsLayKeepCountKept(L) >= 10);
+		EvsLayTestCheckBuildings(*this, TEXT("補完 (c)"), L, 260.0, 5.5);
+	}
+
+	// (d) 手置きの建物を、自動の建物 1 棟の場所に重ねる：その 1 棟だけが落ち、ほかは動かない。
+	{
+		const FEvsBuildingDef* Target = nullptr;
+		for (const FEvsBuildingDef& B : Stored.Buildings)
+		{
+			if (B.Type == EEvsBuildingType::House)
+			{
+				Target = &B;
+				break;
+			}
+		}
+		if (TestNotNull(TEXT("補完 (d)：対象の民家がある"), Target))
+		{
+			FEvsTownDef Town = Stored;
+			FEvsBuildingDef Manual;
+			Manual.Id = TEXT("BLD-900001");
+			Manual.Type = Target->Type;
+			Manual.Placement = EEvsPlacement::Manual;
+			Manual.LocalPos = Target->LocalPos;
+			Manual.LocalYawDeg = Target->LocalYawDeg;
+			Town.Buildings.Add(Manual);
+			bool bRebuilt = true;
+			const FEvsTownLayout L = EvsTownLayout::LayoutKeep(Doc, Town, Gates, bRebuilt);
+			TestFalse(TEXT("補完 (d)：街路は作り直さない"), bRebuilt);
+			TestFalse(TEXT("補完 (d)：重なった自動の建物は落ちる"), EvsLayKeepHasDocId(L, Target->Id));
+			TestEqual(TEXT("補完 (d)：ほかの自動の建物 29 棟は残る"), EvsLayKeepCountKept(L), 29);
+			TestTrue(TEXT("補完 (d)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(Stored, L));
+			// 民家の割り当て 20 のうち 1 つが手置きになるので、自動の民家は 19。足す建物は無い。
+			TestEqual(TEXT("補完 (d)：新しい建物なし（手置きが 1 棟分を担う）"), EvsLayKeepCountNew(L), 0);
+			TestEqual(TEXT("補完 (d)：手置きは 1 棟"), EvsLayTestCount(L, EEvsBuildingType::House, true), 1);
+			TestEqual(TEXT("補完 (d)：自動の民家 19"), EvsLayTestCount(L, EEvsBuildingType::House, false), 19);
+		}
+	}
+
+	// (e) 民家を 3 つ減らす：ID の大きい民家 3 棟が消え、ほかは動かない。
+	{
+		TArray<FString> HouseIds;
+		for (const FEvsBuildingDef& B : Stored.Buildings)
+		{
+			if (B.Type == EEvsBuildingType::House)
+			{
+				HouseIds.Add(B.Id);
+			}
+		}
+		HouseIds.Sort();
+		FEvsTownDef Town = Stored;
+		Town.BuildingQuota.Add(TEXT("House"), 17);
+		bool bRebuilt = true;
+		const FEvsTownLayout L = EvsTownLayout::LayoutKeep(Doc, Town, Gates, bRebuilt);
+		TestFalse(TEXT("補完 (e)：街路は作り直さない"), bRebuilt);
+		TestEqual(TEXT("補完 (e)：建物は 27"), L.Buildings.Num(), 27);
+		TestEqual(TEXT("補完 (e)：新しい建物なし"), EvsLayKeepCountNew(L), 0);
+		TestTrue(TEXT("補完 (e)：残した建物の位置が同じ"), EvsLayKeepAllKeptSame(Stored, L));
+		if (TestEqual(TEXT("補完 (e)：民家は 20"), HouseIds.Num(), 20))
+		{
+			for (int32 I = 0; I < 20; ++I)
+			{
+				TestTrue(FString::Printf(TEXT("補完 (e)：民家 %s は ID の小さい 17 棟だけ残る"), *HouseIds[I]), EvsLayKeepHasDocId(L, HouseIds[I]) == (I < 17));
+			}
+		}
 	}
 
 	return true;
