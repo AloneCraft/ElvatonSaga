@@ -87,6 +87,12 @@ double FEvsTerrainSampler::RidgeValue(double X, double Y) const
 	return 1.0 - FMath::Abs(GradientNoise(X * RidgeScale, Y * RidgeScale, 1000));
 }
 
+double FEvsTerrainSampler::NoiseValue(double X, double Y, double WavelengthM, uint64 Layer) const
+{
+	const double Scale = 1.0 / FMath::Max(1.0, WavelengthM);
+	return GradientNoise(X * Scale, Y * Scale, Layer);
+}
+
 double FEvsTerrainSampler::BaseHeight(double X, double Y) const
 {
 	// 地形の分類があれば、高さはそれだけで決まる（楕円の山地の式は使わない）。

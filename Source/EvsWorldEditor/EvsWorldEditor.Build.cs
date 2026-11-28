@@ -9,7 +9,7 @@ public class EvsWorldEditor : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "UnrealEd", "EditorSubsystem", "Slate", "SlateCore", "InputCore",
 			"WorkspaceMenuStructure", "ToolMenus", "Json", "JsonUtilities", "Landscape", "Foliage", "NavigationSystem", "GeometryFramework", "GeometryCore", "RHI", "RenderCore",
-			"ImageWrapper", "MaterialEditor", "EvsWorldCore", "EvsWorldRuntime", "EvsMass", "ElvatonSaga"
+			"ImageWrapper", "DesktopPlatform", "MaterialEditor", "EvsWorldCore", "EvsWorldRuntime", "EvsMass", "ElvatonSaga"
 		});
 	}
 }

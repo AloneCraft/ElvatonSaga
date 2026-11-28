@@ -210,6 +210,10 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	Settings.NoiseAmplitudeM = 0.0; // 形を確かめるときは凹凸を足さない
 	Settings.MountainRampM = 250.0;
 	Settings.CoastWidthM = 300.0;
+	// この試験は画素どおりの形を確かめるので、自然なゆがみ（DEC-119）は切る。ゆがみの試験は Evs.Core.MapImport.Natural。
+	Settings.WarpAmplitudeM = 0.0;
+	Settings.CoastNoiseM = 0.0;
+	Settings.ValleyDepthFraction = 0.0;
 	const FEvsMaskTerrain Terrain(Mask, WorldSizeM, Settings);
 	// 世界の座標は +X が北、+Y が東。この試験は (東, 北) の順で書くので、入れ替えて渡す。
 	auto HeightEN = [&Terrain](double East, double North) { return Terrain.HeightM(North, East); };
@@ -281,6 +285,9 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	FillMaskRect(Misc, 4, 0, 7, 7, C::Sand);
 	FEvsMaskTerrainSettings MiscSettings;
 	MiscSettings.NoiseAmplitudeM = 0.0;
+	MiscSettings.WarpAmplitudeM = 0.0;
+	MiscSettings.CoastNoiseM = 0.0;
+	MiscSettings.ValleyDepthFraction = 0.0;
 	const FEvsMaskTerrain MiscTerrain(Misc, 800.0, MiscSettings);
 	auto MiscHeightEN = [&MiscTerrain](double East, double North) { return MiscTerrain.HeightM(North, East); };
 	TestTrue(TEXT("湖は PlainHeightM - LakeDepthM"), FMath::IsNearlyEqual(MiscHeightEN(-350.0, 0.0), MiscSettings.PlainHeightM - MiscSettings.LakeDepthM, 0.01));
@@ -290,6 +297,9 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	// 同じ入力から同じ高さ。種を変えると凹凸が変わる。
 	FEvsMaskTerrainSettings Noisy;
 	Noisy.Seed = 20261128;
+	Noisy.WarpAmplitudeM = 0.0;
+	Noisy.CoastNoiseM = 0.0;
+	Noisy.ValleyDepthFraction = 0.0;
 	const FEvsMaskTerrain NoisyA(Mask, WorldSizeM, Noisy);
 	const FEvsMaskTerrain NoisyB(Mask, WorldSizeM, Noisy);
 	Noisy.Seed = 20261129;
@@ -314,6 +324,156 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("海の中には凹凸を足さない"), bSeaFlat);
 	const double NoisyPlain = NoisyA.HeightM(WorldY(28), WorldX(8));
 	TestTrue(TEXT("凹凸を足しても平地は PlainHeightM から 10m 以内"), FMath::Abs(NoisyPlain - Noisy.PlainHeightM) < 10.0);
+
+	return true;
+}
+
+// 自然なゆがみ（輪郭のゆがみ・海岸の細かいノイズ・谷。決定記録 DEC-119）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportNaturalTest, "Evs.Core.MapImport.Natural", EvsMapImportTestFlags)
+bool FEvsMapImportNaturalTest::RunTest(const FString& Parameters)
+{
+	// 64×64 画素、一辺 6400m（1 画素 100m）。
+	//   海：列 0〜19（西。海岸は東 -1200m のまっすぐな線）／山：列 36〜60・行 8〜55／他は平地
+	constexpr int32 Size = 64;
+	constexpr double WorldSizeM = 6400.0;
+	FEvsTerrainMask Mask;
+	Mask.Init(Size, Size, C::Plain);
+	FillMaskRect(Mask, 0, 0, 19, Size - 1, C::Sea);
+	FillMaskRect(Mask, 36, 8, 60, 55, C::Mountain);
+
+	// 形の確認には、小さな凹凸は足さない。
+	FEvsMaskTerrainSettings Straight;
+	Straight.NoiseAmplitudeM = 0.0;
+	Straight.WarpAmplitudeM = 0.0;
+	Straight.CoastNoiseM = 0.0;
+	Straight.ValleyDepthFraction = 0.0;
+	FEvsMaskTerrainSettings Natural = Straight;
+	Natural.WarpAmplitudeM = 200.0;
+	Natural.CoastNoiseM = 20.0;
+	Natural.ValleyDepthFraction = 0.25;
+	const FEvsMaskTerrain StraightTerrain(Mask, WorldSizeM, Straight);
+	const FEvsMaskTerrain NaturalTerrain(Mask, WorldSizeM, Natural);
+	// 世界の座標は +X が北、+Y が東。この試験は (東, 北) の順で書く。
+	auto HeightEN = [](const FEvsMaskTerrain& T, double East, double North) { return T.HeightM(North, East); };
+
+	// 1. 海岸線：北の位置ごとに、東へ歩いて高さが海面を越える所（海岸）を探し、その東の位置のばらつきを見る。
+	auto CoastSpread = [&HeightEN](const FEvsMaskTerrain& T, const FEvsMaskTerrainSettings& S, int32& OutFound)
+	{
+		double MinEast = 1.0e9;
+		double MaxEast = -1.0e9;
+		OutFound = 0;
+		for (double North = -1500.0; North <= 1500.0; North += 75.0)
+		{
+			for (double East = -2400.0; East <= 0.0; East += 2.0)
+			{
+				if (HeightEN(T, East, North) > S.SeaLevelM)
+				{
+					MinEast = FMath::Min(MinEast, East);
+					MaxEast = FMath::Max(MaxEast, East);
+					++OutFound;
+					break;
+				}
+			}
+		}
+		return OutFound > 0 ? MaxEast - MinEast : 0.0;
+	};
+	int32 FoundStraight = 0;
+	int32 FoundNatural = 0;
+	const double SpreadStraight = CoastSpread(StraightTerrain, Straight, FoundStraight);
+	const double SpreadNatural = CoastSpread(NaturalTerrain, Natural, FoundNatural);
+	TestEqual(TEXT("ゆがめない海岸は、どの北の位置でも見つかる"), FoundStraight, 41);
+	TestEqual(TEXT("ゆがめた海岸も、どの北の位置でも見つかる"), FoundNatural, 41);
+	TestTrue(FString::Printf(TEXT("ゆがめない海岸はまっすぐ（東西のばらつき %.0fm）"), SpreadStraight), SpreadStraight <= 6.0);
+	TestTrue(FString::Printf(TEXT("ゆがめた海岸はまっすぐでない（東西のばらつき %.0fm、40m 以上）"), SpreadNatural), SpreadNatural >= 40.0);
+	TestTrue(FString::Printf(TEXT("ゆがめた海岸のずれは数百 m 以内（%.0fm、700m 未満）"), SpreadNatural), SpreadNatural < 700.0);
+
+	// 2. 大きな形：海岸から 1km 以上離れた海は海面より低く、山の真ん中は平地より十分高い。
+	// 海岸は東 -1200m 付近（ゆがみで ±数百 m）。東 -3100〜-2500m は 1.3km 以上離れている。
+	bool bSeaLow = true;
+	double MaxSea = -1.0e9;
+	for (double East = -3100.0; East <= -2500.0; East += 100.0)
+	{
+		for (double North = -3100.0; North <= 3100.0; North += 200.0)
+		{
+			const double H = HeightEN(NaturalTerrain, East, North);
+			MaxSea = FMath::Max(MaxSea, H);
+			bSeaLow &= (H < Natural.SeaLevelM);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("海岸から 1km 以上離れた海は海面より低い（最大 %.1fm）"), MaxSea), bSeaLow);
+	// 山は東 400〜2900m・北 -2400〜2400m。真ん中あたり（縁から 1km 以上）を見る。
+	// 谷で最大 25%、尾根の筋で 0.65 倍まで下がるので、頂上の 0.65 × 0.75 ≒ 0.49 倍は残る（約 205m。余裕を見て 150m）。
+	double MinMountain = 1.0e9;
+	for (double East = 1400.0; East <= 1900.0; East += 100.0)
+	{
+		for (double North = -1000.0; North <= 1000.0; North += 100.0)
+		{
+			MinMountain = FMath::Min(MinMountain, HeightEN(NaturalTerrain, East, North));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("山の真ん中は平地より 150m 以上高い（最低 %.0fm）"), MinMountain), MinMountain > Natural.PlainHeightM + 150.0);
+
+	// 3. 同じ入力から同じ高さ。種を変えると変わる（小さな凹凸も含めた既定の設定で）。
+	FEvsMaskTerrainSettings Defaults;
+	Defaults.Seed = 4242;
+	const FEvsMaskTerrain DefaultsA(Mask, WorldSizeM, Defaults);
+	const FEvsMaskTerrain DefaultsB(Mask, WorldSizeM, Defaults);
+	Defaults.Seed = 4243;
+	const FEvsMaskTerrain DefaultsC(Mask, WorldSizeM, Defaults);
+	bool bSame = true;
+	int32 DifferCount = 0;
+	for (int32 Index = 0; Index < 400; ++Index)
+	{
+		const double X = -3000.0 + (Index * 53) % 6000;
+		const double Y = -3000.0 + (Index * 97) % 6000;
+		const double HA = DefaultsA.HeightM(X, Y);
+		bSame &= (HA == DefaultsB.HeightM(X, Y));
+		if (HA != DefaultsC.HeightM(X, Y)) { ++DifferCount; }
+	}
+	TestTrue(TEXT("同じ入力から同じ高さ"), bSame);
+	TestTrue(FString::Printf(TEXT("種を変えると高さが変わる（%d / 400 点）"), DifferCount), DifferCount > 100);
+
+	// 4. 谷：山の中の高さのばらつきが増え、どの点も刻まないときより高くならない（山の高さの最大も超えない）。
+	FEvsMaskTerrainSettings NoValley = Natural;
+	NoValley.ValleyDepthFraction = 0.0;
+	const FEvsMaskTerrain NoValleyTerrain(Mask, WorldSizeM, NoValley);
+	double SumA = 0.0, SumSqA = 0.0, SumB = 0.0, SumSqB = 0.0, MaxA = -1.0e9, MaxB = -1.0e9;
+	bool bNeverHigher = true;
+	int32 Count = 0;
+	for (double East = 700.0; East <= 2600.0; East += 20.0)
+	{
+		for (double North = -2000.0; North <= 2000.0; North += 40.0)
+		{
+			const double WithValley = HeightEN(NaturalTerrain, East, North);
+			const double Without = HeightEN(NoValleyTerrain, East, North);
+			bNeverHigher &= (WithValley <= Without + 1.0e-9);
+			SumA += Without; SumSqA += Without * Without; MaxA = FMath::Max(MaxA, Without);
+			SumB += WithValley; SumSqB += WithValley * WithValley; MaxB = FMath::Max(MaxB, WithValley);
+			++Count;
+		}
+	}
+	const double VarA = SumSqA / Count - FMath::Square(SumA / Count);
+	const double VarB = SumSqB / Count - FMath::Square(SumB / Count);
+	TestTrue(TEXT("谷を刻んでも、どの点も刻まないときより高くならない"), bNeverHigher);
+	TestTrue(FString::Printf(TEXT("谷の最大の高さは刻まないときを超えない（%.0fm <= %.0fm）"), MaxB, MaxA), MaxB <= MaxA + 1.0e-9);
+	TestTrue(FString::Printf(TEXT("谷を刻むと山の高さのばらつきが増える（分散 %.0f -> %.0f）"), VarA, VarB), VarB > VarA);
+	TestTrue(TEXT("谷を刻むと山の平均の高さが下がる"), SumB < SumA);
+
+	// 5. 斜面が無限に急にならない：海から平地・山まで、1m おきに歩いて隣との差の最大を見る。
+	// 理屈の上の上限：山の高さ（最大 620m）に、尾根の筋・谷・山の縁の傾きと、ゆがみで位置がずれる分（傾きが 1 + 約 2.6 倍まで）を掛けても、
+	// 1m あたりおよそ 60m 以内。実際の傾きはこれよりずっと小さいので、余裕を見て 30m とする。
+	double MaxStep = 0.0;
+	for (const double North : {-1000.0, 0.0, 1000.0})
+	{
+		double Previous = HeightEN(NaturalTerrain, -3000.0, North);
+		for (int32 Step = 1; Step <= 6000; ++Step)
+		{
+			const double H = HeightEN(NaturalTerrain, -3000.0 + Step, North);
+			MaxStep = FMath::Max(MaxStep, FMath::Abs(H - Previous));
+			Previous = H;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("1m おきの高さの差は 30m 未満（最大 %.2fm）"), MaxStep), MaxStep < 30.0);
 
 	return true;
 }

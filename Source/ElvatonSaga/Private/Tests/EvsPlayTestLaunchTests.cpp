@@ -48,7 +48,7 @@ bool FEvsGamePlayTestLaunchTest::RunTest(const FString& Parameters)
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutFile), true);
 
 	const FString Args = FString::Printf(
-		TEXT("\"%s\" -game -RenderOffscreen -ResX=1280 -ResY=720 -unattended -nosplash -nosound -EvsPlayTest -EvsPlayTestOut=\"%s\" -log -abslog=\"%s\""),
+		TEXT("\"%s\" -game -RenderOffscreen -ResX=1280 -ResY=720 -unattended -nosplash -nosound -EvsPlayTest -EvsPlayTestOut=\"%s\" -abslog=\"%s\""),
 		*Project, *OutFile, *LogFile);
 
 	TSharedRef<FEvsPlayTestLaunchState> State = MakeShared<FEvsPlayTestLaunchState>();

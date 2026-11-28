@@ -6,7 +6,12 @@
 #include "EvsWorldEdit.h"
 #include "Editor.h"
 #include "Styling/CoreStyle.h"
+#include "DesktopPlatformModule.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IDesktopPlatform.h"
+#include "Misc/Paths.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
@@ -101,9 +106,44 @@ public:
 				[
 					SAssignNew(WorldIdBox, SEditableTextBox).Text(FText::FromString(TEXT("T1")))
 				]
+				// WorldData の下にある世界（T1 に限らない）を一覧から選ぶ。選ぶと世界ID の欄へ入る。
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)
+				[
+					SAssignNew(WorldCombo, SComboBox<TSharedPtr<FString>>)
+					.OptionsSource(&WorldIdOptions)
+					.OnComboBoxOpening_Lambda([this]() { RefreshWorldOptions(); })
+					.OnGenerateWidget_Lambda([](TSharedPtr<FString> Option)
+					{
+						return SNew(STextBlock).Text(FText::FromString(Option.IsValid() ? *Option : FString()));
+					})
+					.OnSelectionChanged_Lambda([this](TSharedPtr<FString> Option, ESelectInfo::Type)
+					{
+						if (Option.IsValid() && WorldIdBox.IsValid())
+						{
+							WorldIdBox->SetText(FText::FromString(*Option));
+						}
+					})
+					[
+						SNew(STextBlock).Text(LOCTEXT("PickWorld", "世界を選ぶ"))
+					]
+				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Open", "開く"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnOpen)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Save", "保存"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSave)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Apply", "生成して反映"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSync)) ]
+			]
+			// 地図画像から新しい世界を作る（ファイルを選ぶ → WorldData/<新しい世界ID> へ取り込む → 開いて反映）。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("NewWorldIdLabel", "新しい世界ID"))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f)
+				[
+					SAssignNew(NewWorldIdBox, SEditableTextBox).Text(FText::FromString(UEvsWorldEditorSubsystem::SuggestNewWorldId()))
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Import", "地図画像を取り込む"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnImport)) ]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
 			[
@@ -128,7 +168,7 @@ public:
 				SAssignNew(StatusText, STextBlock)
 				.ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
 				.AutoWrapText(true)
-				.Text(LOCTEXT("Initial", "動かすボタンの向きは、ビューポートの左下の軸の矢印（赤が X、緑が Y）と同じです。町は 50m、建物は 5m ずつ動きます。世界ID を入れて「開く」を押してください。開くと地形・街路・街道・建物を生成して反映します（数秒〜十数秒）。【形だけ】検査・取り消し・川・橋・植生はまだありません。"))
+				.Text(LOCTEXT("Initial", "動かすボタンの向きは、ビューポートの左下の軸の矢印（赤が X、緑が Y）と同じです。町は 50m、建物は 5m ずつ動きます。世界ID を入れるか「世界を選ぶ」で選び、「開く」を押してください（地図画像から新しい世界を作るときは「地図画像を取り込む」）。開くと地形・街路・街道・建物を生成して反映します（数秒〜十数秒）。【形だけ】検査・取り消し・川・橋・植生はまだありません。"))
 			]
 			+ SVerticalBox::Slot().FillHeight(1.f).Padding(4.f)
 			[
@@ -175,6 +215,11 @@ public:
 	FReply ClickAdd(EEvsBuildingType Type) { return OnAddBuilding(Type); }
 	FReply ClickMove(double DX, double DY) { return OnMoveSelected(DX, DY); }
 	FReply ClickRemove() { return OnRemoveSelected(); }
+	void SetNewWorldIdText(const FString& WorldId) { NewWorldIdBox->SetText(FText::FromString(WorldId)); }
+	// 「地図画像を取り込む」の、ファイル選択の窓を飛ばした版（試験用）。画像のパスを直接渡す。
+	FReply ClickImportFile(const FString& ImagePath) { return ImportFromFile(ImagePath); }
+	// 世界の一覧の候補（「世界を選ぶ」に出るもの）。
+	TArray<FString> GetWorldOptions() { RefreshWorldOptions(); TArray<FString> Ids; for (const TSharedPtr<FString>& Id : WorldIdOptions) { Ids.Add(*Id); } return Ids; }
 
 private:
 	static UEvsWorldEditorSubsystem* GetSubsystem()
@@ -286,6 +331,30 @@ private:
 		return (ListView.IsValid() && ListView->GetNumItemsSelected() > 0) ? ListView->GetSelectedItems()[0] : nullptr;
 	}
 
+	void RefreshWorldOptions()
+	{
+		WorldIdOptions.Reset();
+		for (const FString& Id : UEvsWorldEditorSubsystem::ListWorldIds())
+		{
+			WorldIdOptions.Add(MakeShared<FString>(Id));
+		}
+		if (WorldCombo.IsValid())
+		{
+			WorldCombo->RefreshOptions();
+		}
+	}
+
+	// 世界を開いたあとの共通の処理：最初の町を選び、生成して反映する。
+	void AfterOpened(const FString& Prefix)
+	{
+		// 最初の町を選んでおく（選ばないと「足す」「動かす」が使えず、分かりにくいため）。
+		if (ListView.IsValid() && Items.Num() > 0)
+		{
+			ListView->SetSelection(Items[0]);
+		}
+		ApplyAndReport(Prefix);
+	}
+
 	FReply OnOpen()
 	{
 		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
@@ -297,16 +366,61 @@ private:
 		const FString WorldId = WorldIdBox->GetText().ToString().TrimStartAndEnd();
 		if (Subsystem->OpenWorld(WorldId, Errors))
 		{
-			// 最初の町を選んでおく（選ばないと「足す」「動かす」が使えず、分かりにくいため）。
-			if (ListView.IsValid() && Items.Num() > 0)
-			{
-				ListView->SetSelection(Items[0]);
-			}
-			ApplyAndReport(FString::Printf(TEXT("世界 %s を開きました（一覧の町を選んでから、足す・動かすを押す）"), *WorldId));
+			AfterOpened(FString::Printf(TEXT("世界 %s を開きました（一覧の町を選んでから、足す・動かすを押す）"), *WorldId));
 		}
 		else
 		{
 			SetStatus(TEXT("開けません：") + FString::Join(Errors, TEXT(" / ")));
+		}
+		return FReply::Handled();
+	}
+
+	// 画像のファイルを選ぶ窓を出し、選んだ画像から新しい世界を作る。
+	FReply OnImport()
+	{
+		IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
+		if (!Desktop)
+		{
+			SetStatus(TEXT("取り込めません：ファイルを選ぶ窓を出せません"));
+			return FReply::Handled();
+		}
+		TArray<FString> Files;
+		const void* ParentWindow = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+		const FString DefaultDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("Sources"));
+		if (!Desktop->OpenFileDialog(ParentWindow, TEXT("地図画像（PNG）を選ぶ"), DefaultDir, TEXT(""), TEXT("PNG 画像 (*.png)|*.png"), EFileDialogFlags::None, Files) || Files.Num() == 0)
+		{
+			SetStatus(TEXT("取り込みをやめました（画像を選びませんでした）"));
+			return FReply::Handled();
+		}
+		return ImportFromFile(Files[0]);
+	}
+
+	// 画像のパスと「新しい世界ID」の欄から新しい世界を作り、開いて反映する。同じIDがあれば断る。
+	FReply ImportFromFile(const FString& ImagePath)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return FReply::Handled();
+		}
+		FString WorldId = NewWorldIdBox->GetText().ToString().TrimStartAndEnd();
+		if (WorldId.IsEmpty())
+		{
+			WorldId = UEvsWorldEditorSubsystem::SuggestNewWorldId();
+			NewWorldIdBox->SetText(FText::FromString(WorldId));
+		}
+		FString Summary;
+		TArray<FString> Errors;
+		if (Subsystem->ImportMapImageAsNewWorld(ImagePath, WorldId, Summary, Errors))
+		{
+			WorldIdBox->SetText(FText::FromString(WorldId));
+			NewWorldIdBox->SetText(FText::FromString(UEvsWorldEditorSubsystem::SuggestNewWorldId()));	// 続けて取り込むときの次の番号
+			UE_LOG(LogEvsEditor, Display, TEXT("地図画像を取り込みました: %s\n%s"), *WorldId, *Summary);
+			AfterOpened(FString::Printf(TEXT("地図画像から世界 %s を作って開きました（町 %d）"), *WorldId, Subsystem->GetDoc().Towns.Num()));
+		}
+		else
+		{
+			SetStatus(TEXT("取り込めません：") + FString::Join(Errors, TEXT(" / ")));
 		}
 		return FReply::Handled();
 	}
@@ -428,6 +542,9 @@ private:
 	TArray<TSharedPtr<FEvsPanelItem>> Items;
 	TSharedPtr<SListView<TSharedPtr<FEvsPanelItem>>> ListView;
 	TSharedPtr<SEditableTextBox> WorldIdBox;
+	TSharedPtr<SEditableTextBox> NewWorldIdBox;
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> WorldCombo;
+	TArray<TSharedPtr<FString>> WorldIdOptions;
 	TSharedPtr<STextBlock> StatusText;
 	FDelegateHandle ChangedHandle;
 };

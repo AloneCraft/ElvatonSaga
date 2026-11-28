@@ -86,7 +86,8 @@ namespace
 	bool MieLoadPng(const FString& Path, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError)
 	{
 		TArray<uint8> Bytes;
-		if (!FFileHelper::LoadFileToArray(Bytes, *Path))
+		// 無いファイルを読もうとするとエンジンが警告を出すので、先に確かめる。
+		if (!FPaths::FileExists(Path) || !FFileHelper::LoadFileToArray(Bytes, *Path))
 		{
 			OutError = FString::Printf(TEXT("画像を読めません: %s"), *Path);
 			return false;

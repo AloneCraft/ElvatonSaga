@@ -1,5 +1,7 @@
 #include "EvsWorldEditorSubsystem.h"
+#include "EvsMapImportEditor.h"
 #include "EvsWorldEdit.h"
+#include "HAL/FileManager.h"
 #include "EvsWorldGen.h"
 #include "EvsWorldActors.h"
 #include "Editor.h"
@@ -13,6 +15,88 @@ DEFINE_LOG_CATEGORY(LogEvsEditor);
 FString UEvsWorldEditorSubsystem::GetWorldDirectory(const FString& WorldId)
 {
 	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / WorldId);
+}
+
+TArray<FString> UEvsWorldEditorSubsystem::ListWorldIds()
+{
+	TArray<FString> Folders;
+	IFileManager::Get().FindFiles(Folders, *(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData")) / TEXT("*")), false, true);
+	TArray<FString> Ids;
+	for (const FString& Folder : Folders)
+	{
+		if (FPaths::FileExists(GetWorldDirectory(Folder) / TEXT("world.json")))
+		{
+			Ids.Add(Folder);
+		}
+	}
+	Ids.Sort();
+	return Ids;
+}
+
+FString UEvsWorldEditorSubsystem::SuggestNewWorldId()
+{
+	for (int32 Number = 2; Number < 10000; ++Number)
+	{
+		const FString Id = FString::Printf(TEXT("W%d"), Number);
+		if (!FPaths::DirectoryExists(GetWorldDirectory(Id)))
+		{
+			return Id;
+		}
+	}
+	return FString();
+}
+
+bool UEvsWorldEditorSubsystem::IsValidNewWorldId(const FString& WorldId, FString& OutError)
+{
+	if (WorldId.IsEmpty())
+	{
+		OutError = TEXT("新しい世界ID が空です");
+		return false;
+	}
+	for (const TCHAR Char : WorldId)
+	{
+		if (!FChar::IsAlnum(Char) || Char > 127)
+		{
+			OutError = FString::Printf(TEXT("世界ID（%s）は半角の英数字だけにしてください"), *WorldId);
+			return false;
+		}
+	}
+	if (WorldId.Equals(TEXT("T1"), ESearchCase::IgnoreCase))
+	{
+		OutError = TEXT("T1 は正本の世界なので、上書きできません");
+		return false;
+	}
+	if (FPaths::DirectoryExists(GetWorldDirectory(WorldId)))
+	{
+		OutError = FString::Printf(TEXT("世界ID（%s）はすでにあります。上書きしません。別のIDにしてください"), *WorldId);
+		return false;
+	}
+	return true;
+}
+
+bool UEvsWorldEditorSubsystem::ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors)
+{
+	FString IdError;
+	if (!IsValidNewWorldId(WorldId, IdError))
+	{
+		OutErrors.Add(IdError);
+		return false;
+	}
+	FEvsMapImportRequest Request;
+	Request.ImagePath = ImagePath;
+	Request.OutputDir = GetWorldDirectory(WorldId);
+	Request.WorldId = WorldId;
+	Request.Name = WorldId;
+	const FEvsMapImportResult Result = EvsMapImportEditor::ImportMapImage(Request);
+	OutSummary = Result.MakeSummary();
+	if (!Result.bOk)
+	{
+		OutErrors.Append(Result.Errors);
+		// 上で「フォルダーが無い」ことを確かめてあるので、ここにあるのは今回の作りかけだけ。
+		IFileManager::Get().DeleteDirectory(*Request.OutputDir, false, true);
+		return false;
+	}
+	return OpenWorld(WorldId, OutErrors);
 }
 
 bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>& OutErrors)

@@ -103,14 +103,20 @@ private:
 	// 画素の中心の値を双線形補間する。
 	double Bilinear(const TArray<float>& Field, double X, double Y) const;
 
+	// 波長 WavelengthM から始めて、波長を半分ずつにしながら Octaves 段重ねた勾配ノイズ（−1〜1 ほどにそろえる）。
+	double Fbm(double X, double Y, double WavelengthM, int32 Octaves, uint64 Layer) const;
+
+	// 分類の表を読む位置を、勾配ノイズでずらす（WarpAmplitudeM が 0 ならそのまま）。
+	void WarpPoint(double X, double Y, double& OutX, double& OutY) const;
+
 	FEvsMaskTerrainSettings Settings;
 	int32 Width = 0;
 	int32 Height = 0;
 	double WorldSizeM = 0.0;
 	double CellM = 1.0;
-	TArray<float> BaseField;   // 画素ごとの高さ（山の分と凹凸を除く）
-	TArray<float> MountainField; // 画素ごとの山の高さ（海岸の重みを掛けたもの。尾根の筋は問い合わせのときに掛ける）
+	TArray<float> LandField;     // 画素ごとの陸の高さ（海岸の重みと山の分と凹凸を除く）
+	TArray<float> MountainField; // 画素ごとの山の高さ（海岸の重み・尾根の筋・谷は問い合わせのときに掛ける）
 	TArray<float> HighField;     // 画素ごとの高い山の上乗せ（同上）
-	TArray<float> NoiseWeight; // 画素ごとの凹凸の重み（海 0、海岸でなめらかに 1 へ）
+	TArray<float> SeaDistField;  // 画素ごとの、海までの距離［m］（海の画素は 0。海が無ければ大きな値）
 	FEvsTerrainSampler NoiseSampler;
 };

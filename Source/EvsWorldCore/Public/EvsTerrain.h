@@ -49,6 +49,17 @@ struct EVSWORLDCORE_API FEvsMaskTerrainSettings
 	UPROPERTY() double MountainRampM = 250.0;
 	UPROPERTY() double NoiseAmplitudeM = 4.0; // 小さな凹凸（G1 の勾配ノイズ）の大きさ。0 で凹凸なし
 	UPROPERTY() int64 Seed = 1;
+
+	// ---- 自然なゆがみ（決定記録 DEC-119。地図画像は「言われてみれば似る」程度のイメージ）----
+	// 輪郭のゆがみ：分類の表を読む位置を、勾配ノイズでこの量までずらす。0 でゆがめない。
+	UPROPERTY() double WarpAmplitudeM = 200.0;
+	UPROPERTY() double WarpWavelengthM = 1200.0; // ゆがみの大きな波の長さ（細かい波は 1/2、1/4）
+	// 海岸の距離に足す細かいノイズの大きさ［m］と波長［m］。0 で足さない。海の中は動かさない。
+	UPROPERTY() double CoastNoiseM = 20.0;
+	UPROPERTY() double CoastNoiseWavelengthM = 150.0;
+	// 谷：山の高さを最大でこの割合だけ下げる筋を刻む（0〜1）。0 で刻まない。山の高い所ほど深く刻まれる。
+	UPROPERTY() double ValleyDepthFraction = 0.25;
+	UPROPERTY() double ValleyWavelengthM = 500.0;
 };
 
 // 地形の分類から作った高さ（EvsMapImport.h）。作った後は中身を変えないので、共有して使う。
@@ -75,6 +86,9 @@ public:
 
 	// 尾根の筋の値（0〜1）。G1 の Ridge と同じ式（1 − |勾配ノイズ|、波長 RidgeWavelengthM）。
 	double RidgeValue(double X, double Y) const;
+
+	// 波長 WavelengthM の勾配ノイズ（値は −1〜1 ほど）。Layer を変えると別のノイズになる。種は Settings.Seed。
+	double NoiseValue(double X, double Y, double WavelengthM, uint64 Layer) const;
 
 private:
 	struct FMountain

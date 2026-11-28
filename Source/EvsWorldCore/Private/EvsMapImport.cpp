@@ -489,14 +489,13 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 	const TArray<float> DistToNonHigh = DistanceField(InMask, [](C K) { return K != C::HighMountain; });
 	const TArray<float> DistToSea = DistanceField(InMask, [](C K) { return K == C::Sea; });
 
-	const double SeaFloor = Settings.SeaLevelM - Settings.SeaDepthM;
 	const double Ramp = FMath::Max(1.0, Settings.MountainRampM);
-	const double Coast = FMath::Max(1.0e-6, Settings.CoastWidthM);
+	constexpr double FarM = 1.0e6; // 海が無いときの距離の上限（補間で桁あふれしない大きさ）
 
-	BaseField.SetNumUninitialized(Width * Height);
+	LandField.SetNumUninitialized(Width * Height);
 	MountainField.SetNumUninitialized(Width * Height);
 	HighField.SetNumUninitialized(Width * Height);
-	NoiseWeight.SetNumUninitialized(Width * Height);
+	SeaDistField.SetNumUninitialized(Width * Height);
 	for (int32 Index = 0; Index < Width * Height; ++Index)
 	{
 		const C K = static_cast<C>(InMask.Classes[Index]);
@@ -524,12 +523,39 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 			break;
 		}
 
-		// 海からの距離でなめらかに海底とつなぐ（海の画素では 0）。
-		const double CoastWeight = (K == C::Sea) ? 0.0 : SmoothStep01(DistToSea[Index] * CellM / Coast);
-		BaseField[Index] = static_cast<float>(SeaFloor + (Land - SeaFloor) * CoastWeight);
-		MountainField[Index] = static_cast<float>(Mountain * CoastWeight);
-		HighField[Index] = static_cast<float>(High * CoastWeight);
-		NoiseWeight[Index] = static_cast<float>(CoastWeight);
+		LandField[Index] = static_cast<float>(Land);
+		MountainField[Index] = static_cast<float>(Mountain);
+		HighField[Index] = static_cast<float>(High);
+		SeaDistField[Index] = (K == C::Sea) ? 0.0f : static_cast<float>(FMath::Min(DistToSea[Index] * CellM, FarM));
+	}
+}
+
+double FEvsMaskTerrain::Fbm(double X, double Y, double WavelengthM, int32 Octaves, uint64 Layer) const
+{
+	double Sum = 0.0;
+	double Norm = 0.0;
+	double Amplitude = 1.0;
+	double Wavelength = WavelengthM;
+	for (int32 Octave = 0; Octave < Octaves; ++Octave)
+	{
+		// 段ごとに別の層（種の混ぜ方）を使う。
+		Sum += NoiseSampler.NoiseValue(X, Y, Wavelength, Layer + static_cast<uint64>(Octave)) * Amplitude;
+		Norm += Amplitude;
+		Amplitude *= 0.5;
+		Wavelength *= 0.5;
+	}
+	return Norm > 0.0 ? Sum / Norm : 0.0;
+}
+
+void FEvsMaskTerrain::WarpPoint(double X, double Y, double& OutX, double& OutY) const
+{
+	OutX = X;
+	OutY = Y;
+	if (Settings.WarpAmplitudeM != 0.0)
+	{
+		// 3 段重ね（波長 W、W/2、W/4）。X と Y で別のノイズを使う。ずれは最大でおよそ WarpAmplitudeM。
+		OutX += Settings.WarpAmplitudeM * Fbm(X, Y, Settings.WarpWavelengthM, 3, 2000);
+		OutY += Settings.WarpAmplitudeM * Fbm(X, Y, Settings.WarpWavelengthM, 3, 2100);
 	}
 }
 
@@ -550,25 +576,52 @@ double FEvsMaskTerrain::Bilinear(const TArray<float>& Field, double X, double Y)
 	return A + (B - A) * FY;
 }
 
-double FEvsMaskTerrain::HeightM(double X, double Y) const
+double FEvsMaskTerrain::HeightM(double InX, double InY) const
 {
+	const double SeaFloor = Settings.SeaLevelM - Settings.SeaDepthM;
 	if (Width <= 0 || Height <= 0)
 	{
-		return Settings.SeaLevelM - Settings.SeaDepthM; // 空の画像からは作れない。海として返す。
+		return SeaFloor; // 空の画像からは作れない。海として返す。
 	}
-	double Result = Bilinear(BaseField, X, Y);
-	const double Mountain = Bilinear(MountainField, X, Y);
-	const double High = Bilinear(HighField, X, Y);
+
+	// 分類の表は、ゆがめた位置で読む。輪郭が画素の形でなく、入り江と岬になる。
+	double X = InX;
+	double Y = InY;
+	WarpPoint(InX, InY, X, Y);
+
+	// 海岸の重み（海 0、海岸でなめらかに 1 へ）。距離に細かいノイズを足して浜の形を崩す。
+	// 足す量は、海に近いほど小さくして（海の画素の中では 0）、海の中が持ち上がらないようにする。
+	double SeaDist = Bilinear(SeaDistField, X, Y);
+	if (Settings.CoastNoiseM > 0.0 && SeaDist > 0.0)
+	{
+		const double Fade = SmoothStep01(SeaDist / Settings.CoastNoiseM);
+		SeaDist = FMath::Max(0.0, SeaDist + Settings.CoastNoiseM * Fbm(X, Y, Settings.CoastNoiseWavelengthM, 2, 3000) * Fade);
+	}
+	const double CoastWeight = SmoothStep01(SeaDist / FMath::Max(1.0e-6, Settings.CoastWidthM));
+
+	const double Land = Bilinear(LandField, X, Y);
+	double Result = SeaFloor + (Land - SeaFloor) * CoastWeight;
+	const double Mountain = Bilinear(MountainField, X, Y) * CoastWeight;
+	const double High = Bilinear(HighField, X, Y) * CoastWeight;
 	if (Mountain > 0.0 || High > 0.0)
 	{
 		// 尾根の筋で、山の高さを頂上の 0.65〜1 倍の間で変える（G1 と同じ式）。
-		Result += (Mountain + High) * (0.65 + 0.35 * NoiseSampler.RidgeValue(X, Y));
+		double Factor = 0.65 + 0.35 * NoiseSampler.RidgeValue(X, Y);
+		if (Settings.ValleyDepthFraction > 0.0 && Settings.MountainPeakM > 0.0)
+		{
+			// 谷：|ノイズ| が 0 に近い筋を谷とし、山の高さを最大 ValleyDepthFraction だけ下げる。
+			// 山が高い所ほど深く刻む（山の高さの割合を掛ける）。掛ける数は 1 以下なので、刻んで高くなることはない。
+			const double Channel = 1.0 - SmoothStep01(FMath::Abs(NoiseSampler.NoiseValue(X, Y, Settings.ValleyWavelengthM, 4000)) / 0.6);
+			const double Share = FMath::Clamp(Mountain / Settings.MountainPeakM, 0.0, 1.0);
+			Factor *= 1.0 - FMath::Clamp(Settings.ValleyDepthFraction, 0.0, 1.0) * Channel * Share;
+		}
+		Result += (Mountain + High) * Factor;
 	}
 	if (Settings.NoiseAmplitudeM != 0.0)
 	{
 		// 小さな凹凸は、山の中ほど大きくする（G1 と同じく最大 3 倍）。
 		const double MountainMask = Settings.MountainPeakM > 0.0 ? FMath::Clamp(Mountain / Settings.MountainPeakM, 0.0, 1.0) : 0.0;
-		Result += NoiseSampler.BaseHeight(X, Y) * Bilinear(NoiseWeight, X, Y) * (1.0 + 2.0 * MountainMask);
+		Result += NoiseSampler.BaseHeight(X, Y) * CoastWeight * (1.0 + 2.0 * MountainMask);
 	}
 	return Result;
 }

@@ -28,6 +28,17 @@ class EVSWORLDEDITOR_API UEvsWorldEditorSubsystem : public UEditorSubsystem
 
 public:
 	static FString GetWorldDirectory(const FString& WorldId);
+	// WorldData の下にある世界の ID（world.json があるフォルダー。Sources など世界でないものは含めない）。名前順。
+	static TArray<FString> ListWorldIds();
+	// 取り込みの既定の新しい世界ID。W2、W3、… のうち、まだ無い最初のもの。
+	static FString SuggestNewWorldId();
+	// 新しい世界ID として使えるか。使えなければ理由を OutError へ入れる（空・英数字以外・T1・すでにあるフォルダーは不可）。
+	static bool IsValidNewWorldId(const FString& WorldId, FString& OutError);
+
+	// 地図画像（PNG）から新しい世界 WorldData/<WorldId> を作り、その世界を開く。
+	// 同じIDの世界やフォルダーがあれば何も書かずに断る（T1 と既存の世界は上書きしない）。失敗したら作りかけのフォルダーを消す。
+	// 開いたあとの「反映」は呼ばない（専用タブの「開く」と同じく、呼び出し側が反映する）。
+	bool ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors);
 
 	bool OpenWorld(const FString& WorldId, TArray<FString>& OutErrors);
 	bool SaveWorld(TArray<FString>& OutErrors);
