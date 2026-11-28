@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000004",
+  "name": "札 5",
+  "center":
+  {
+    "x": 3248.4380000000001,
+    "y": -3248.4369999999999
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 6,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

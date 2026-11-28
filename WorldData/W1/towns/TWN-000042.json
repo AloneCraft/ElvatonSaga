@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000042",
+  "name": "札 47",
+  "center":
+  {
+    "x": -2484.5619999999999,
+    "y": 2043.5630000000001
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 48,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

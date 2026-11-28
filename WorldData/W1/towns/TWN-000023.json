@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000023",
+  "name": "札 26",
+  "center":
+  {
+    "x": -90.561999999999998,
+    "y": -2240.4369999999999
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 27,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

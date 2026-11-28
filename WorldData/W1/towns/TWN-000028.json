@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000028",
+  "name": "札 31",
+  "center":
+  {
+    "x": -1098.5619999999999,
+    "y": 1413.5630000000001
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 32,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

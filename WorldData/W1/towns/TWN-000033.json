@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000033",
+  "name": "札 36",
+  "center":
+  {
+    "x": -1791.5619999999999,
+    "y": 783.56299999999999
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 37,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}
