@@ -4,6 +4,7 @@
 #include "Editor.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldGen.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -143,7 +144,7 @@ bool FEvsEditorEditBasicTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// エディターのサブシステム：開く → 足す → 箱を出す → 閉じる。正本は保存しない。
+// エディターのサブシステム：開く → 足す → 反映 → 動かす・消す → 閉じる。正本は保存しない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEditorSubsystemTest, "Evs.Editor.Subsystem.OpenEdit", EvsEditorTestFlags)
 bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 {
@@ -172,11 +173,14 @@ bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 	const FString TownId = Subsystem->GetDoc().Towns[0].Id;
 	TestTrue(TEXT("空いている場所へ建物を足せる"), Subsystem->AddBuildingAtFreeSpot(TownId, EEvsBuildingType::Inn, NewId, Error));
 	TestTrue(TEXT("足すと未保存の変更になる"), Subsystem->IsDirty());
-	const int32 Boxes = Subsystem->SyncPreviewActors();
-	TestEqual(TEXT("建物の数だけ箱が出る"), Boxes, 1);
+	// 地形は書かず（GPU が要るため。地形まで含めた反映は EvsGpu.Editor.WorldGen.ApplyT1）、建物・街路・街道だけを置き直す。
+	const FEvsApplyResult Applied = Subsystem->ApplyToLevel(false);
+	TestTrue(TEXT("反映できる"), Applied.bOk);
+	TestEqual(TEXT("足した宿の分を含めて、計画の数だけ建物が置かれる"), Applied.Buildings, EvsWorldGen::BuildPlan(Subsystem->GetDoc()).Buildings.Num());
 	TestTrue(TEXT("動かせる"), Subsystem->MoveBuilding(NewId, FVector2D(40.0, 40.0), 45.0, Error));
 	TestTrue(TEXT("消せる"), Subsystem->RemoveBuilding(NewId, Error));
-	TestEqual(TEXT("消した後は箱が出ない"), Subsystem->SyncPreviewActors(), 0);
+	TestTrue(TEXT("消した後も反映できる"), Subsystem->ApplyToLevel(false).bOk);
+	TestTrue(TEXT("生成物を消せる"), Subsystem->ClearGenerated() > 0);
 	// 正本を書き換えないよう、保存せずに閉じる。
 	Subsystem->CloseWorld();
 	TestFalse(TEXT("閉じた後は開いていない"), Subsystem->IsOpen());

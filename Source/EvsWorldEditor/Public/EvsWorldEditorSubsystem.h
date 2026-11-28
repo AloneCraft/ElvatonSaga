@@ -4,6 +4,7 @@
 #include "EditorSubsystem.h"
 #include "Commandlets/Commandlet.h"
 #include "EvsWorldDoc.h"
+#include "EvsWorldApplier.h"
 #include "EvsWorldEditorSubsystem.generated.h"
 
 EVSWORLDEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsEditor, Log, All);
@@ -15,10 +16,10 @@ DECLARE_MULTICAST_DELEGATE(FEvsOnWorldDocChanged);
 // レベルエディターの中心（仕様書 22、実装仕様 M1_レベルエディター）。
 // 意味データ（WorldData/<世界ID>/）を開き、編集操作を受け付け、保存する。
 //
-// 【暫定】いまは「基本的な配置と編集」だけである。
-//   できること：開く・保存、建物を足す・動かす・消す、町を動かす、建物を仮の箱で表示する。
-//   未実装：地形・街路・街道・川・植生の生成、自動整合と検査（CHK-03〜12）、Landscape への反映、
-//           取っ手による操作、取り消し（Undo）、不合格のときの修正候補。
+// 【暫定】形だけ（実装計画「段階1 の残り」3 番）。
+//   できること：開く・保存、建物を足す・動かす・消す、町を動かす、
+//               生成して反映（Landscape の高さ・町のならし・まっすぐな街路と街道・建物。EvsWorldGen と EvsWorldApplier）。
+//   未実装：川・橋・植生の生成、自動整合と検査（CHK-03〜12）、増分の反映、取っ手による操作、取り消し（Undo）、不合格のときの修正候補。
 // 置き換える条件：実装計画の段階3 でレベルエディターを作り込むとき。
 UCLASS()
 class EVSWORLDEDITOR_API UEvsWorldEditorSubsystem : public UEditorSubsystem
@@ -44,9 +45,12 @@ public:
 	bool RemoveBuilding(const FString& BuildingId, FString& OutError);
 	bool MoveTown(const FString& TownId, const FVector2D& NewCenter, FString& OutError);
 
-	// 開いているレベルへ、建物を仮の箱として出し直す。出した数を返す。箱は保存されない。
-	int32 SyncPreviewActors();
-	void ClearPreviewActors();
+	// 生成して、開いているレベルへ反映する（毎回すべて作り直す）。生成物はレベルと一緒に保存される。
+	// bWriteLandscape が false なら、建物・街路・街道だけを置き直す（自動試験の短縮用）。
+	FEvsApplyResult ApplyToLevel(bool bWriteLandscape = true);
+	// 生成物（建物・街路・街道）を消す。Landscape は残す。
+	int32 ClearGenerated();
+	const FEvsApplyResult& GetLastApply() const { return LastApply; }
 
 	FEvsOnWorldDocChanged OnDocChanged;
 
@@ -56,7 +60,7 @@ private:
 	FEvsWorldDoc Doc;
 	bool bOpen = false;
 	bool bDirty = false;
-	TArray<TWeakObjectPtr<AEvsGeneratedActor>> PreviewActors;
+	FEvsApplyResult LastApply;
 };
 
 // 画面なしの実行入口（実装仕様 M1_レベルエディター/05「コマンドレット」）。

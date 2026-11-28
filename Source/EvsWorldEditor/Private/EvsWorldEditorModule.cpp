@@ -28,6 +28,7 @@ namespace
 		FString TownId;
 		FString Label;
 		bool bTown = false;
+		bool bRoad = false;
 	};
 
 	const TCHAR* BuildingTypeName(EEvsBuildingType Type)
@@ -93,7 +94,7 @@ public:
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Open", "開く"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnOpen)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Save", "保存"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSave)) ]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Sync", "箱を出し直す"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSync)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Apply", "生成して反映"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSync)) ]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
 			[
@@ -107,10 +108,10 @@ public:
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("北へ5m"), 5.0, 0.0) ]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("南へ5m"), -5.0, 0.0) ]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("東へ5m"), 0.0, 5.0) ]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("西へ5m"), 0.0, -5.0) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("北へ（町 50m・建物 5m）"), 5.0, 0.0) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("南へ（町 50m・建物 5m）"), -5.0, 0.0) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("東へ（町 50m・建物 5m）"), 0.0, 5.0) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("西へ（町 50m・建物 5m）"), 0.0, -5.0) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ Button(LOCTEXT("Remove", "選んだ建物を消す"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRemoveSelected)) ]
 			]
 			+ SVerticalBox::Slot().FillHeight(1.f).Padding(4.f)
@@ -124,7 +125,7 @@ public:
 			[
 				SAssignNew(StatusText, STextBlock)
 				.AutoWrapText(true)
-				.Text(LOCTEXT("Initial", "世界ID を入れて「開く」を押してください。自動整合（街道のつなぎ直しなど）はまだ実装されていません。"))
+				.Text(LOCTEXT("Initial", "世界ID を入れて「開く」を押してください。開くと地形・街路・街道・建物を生成して反映します（数秒〜十数秒）。【形だけ】検査・取り消し・川・橋・植生はまだありません。"))
 			]
 		];
 		RefreshList();
@@ -184,6 +185,17 @@ private:
 					Items.Add(Item);
 				}
 			}
+			for (const FEvsConnectionDef& Connection : Subsystem->GetDoc().Roads.Connections)
+			{
+				const FEvsTownDef* From = Subsystem->GetDoc().FindTown(Connection.FromTown);
+				const FEvsTownDef* To = Subsystem->GetDoc().FindTown(Connection.ToTown);
+				TSharedPtr<FEvsPanelItem> Item = MakeShared<FEvsPanelItem>();
+				Item->Id = Connection.Id;
+				Item->bRoad = true;
+				Item->Label = FString::Printf(TEXT("街道 %s：%s → %s  幅 %.0fm"), *Connection.Id,
+					From ? *From->Name : *Connection.FromTown, To ? *To->Name : *Connection.ToTown, Connection.WidthM);
+				Items.Add(Item);
+			}
 		}
 		if (ListView.IsValid())
 		{
@@ -207,6 +219,29 @@ private:
 			];
 	}
 
+	// 生成して反映し、結果を表示する。Prefix は直前の操作の説明。
+	void ApplyAndReport(const FString& Prefix)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return;
+		}
+		const FEvsApplyResult Result = Subsystem->ApplyToLevel();
+		if (!Result.bOk)
+		{
+			SetStatus(Prefix + TEXT("。反映できません：") + Result.Error);
+			return;
+		}
+		FString Message = FString::Printf(TEXT("%s。反映しました：街路 %d・街道 %d・建物 %d（%.1f 秒）"), *Prefix, Result.Streets, Result.Highways, Result.Buildings,
+			Result.HeightSeconds + Result.MergeSeconds + Result.ActorSeconds);
+		if (Result.Unplaced > 0)
+		{
+			Message += FString::Printf(TEXT("。町に置ききれなかった建物 %d 棟（検査は未実装）"), Result.Unplaced);
+		}
+		SetStatus(Message);
+	}
+
 	TSharedPtr<FEvsPanelItem> GetSelected() const
 	{
 		return (ListView.IsValid() && ListView->GetNumItemsSelected() > 0) ? ListView->GetSelectedItems()[0] : nullptr;
@@ -223,8 +258,7 @@ private:
 		const FString WorldId = WorldIdBox->GetText().ToString().TrimStartAndEnd();
 		if (Subsystem->OpenWorld(WorldId, Errors))
 		{
-			const int32 Boxes = Subsystem->SyncPreviewActors();
-			SetStatus(FString::Printf(TEXT("世界 %s を開きました（建物の箱 %d 個を表示）"), *WorldId, Boxes));
+			ApplyAndReport(FString::Printf(TEXT("世界 %s を開きました"), *WorldId));
 		}
 		else
 		{
@@ -250,10 +284,7 @@ private:
 
 	FReply OnSync()
 	{
-		if (UEvsWorldEditorSubsystem* Subsystem = GetSubsystem())
-		{
-			SetStatus(FString::Printf(TEXT("建物の箱 %d 個を出し直しました"), Subsystem->SyncPreviewActors()));
-		}
+		ApplyAndReport(TEXT("生成し直しました"));
 		return FReply::Handled();
 	}
 
@@ -270,8 +301,7 @@ private:
 		FString Error;
 		if (Subsystem->AddBuildingAtFreeSpot(Selected->TownId, Type, NewId, Error))
 		{
-			Subsystem->SyncPreviewActors();
-			SetStatus(FString::Printf(TEXT("%s %s を足しました（未保存）"), BuildingTypeName(Type), *NewId));
+			ApplyAndReport(FString::Printf(TEXT("%s %s を足しました（未保存）"), BuildingTypeName(Type), *NewId));
 		}
 		else
 		{
@@ -291,11 +321,16 @@ private:
 		}
 		FString Error;
 		bool bOk = false;
-		if (Selected->bTown)
+		if (Selected->bRoad)
 		{
+			Error = TEXT("街道は動かせません（町を動かすと付き直ります）");
+		}
+		else if (Selected->bTown)
+		{
+			// 町は 50m ずつ動かす（建物の 10 倍）。
 			if (const FEvsTownDef* Town = Subsystem->GetDoc().FindTown(Selected->Id))
 			{
-				bOk = Subsystem->MoveTown(Selected->Id, Town->Center + FVector2D(DX, DY), Error);
+				bOk = Subsystem->MoveTown(Selected->Id, Town->Center + FVector2D(DX, DY) * 10.0, Error);
 			}
 		}
 		else
@@ -308,8 +343,7 @@ private:
 		}
 		if (bOk)
 		{
-			Subsystem->SyncPreviewActors();
-			SetStatus(FString::Printf(TEXT("%s を動かしました（未保存）"), *Selected->Id));
+			ApplyAndReport(FString::Printf(TEXT("%s を動かしました（未保存）"), *Selected->Id));
 		}
 		else
 		{
@@ -322,16 +356,15 @@ private:
 	{
 		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
 		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
-		if (!Subsystem || !Selected.IsValid() || Selected->bTown)
+		if (!Subsystem || !Selected.IsValid() || Selected->bTown || Selected->bRoad)
 		{
-			SetStatus(TEXT("一覧で、消す建物を選んでください（町はまだ消せません）"));
+			SetStatus(TEXT("一覧で、消す建物を選んでください（町と街道はまだ消せません。自動で並べた建物は一覧に出ません）"));
 			return FReply::Handled();
 		}
 		FString Error;
 		if (Subsystem->RemoveBuilding(Selected->Id, Error))
 		{
-			Subsystem->SyncPreviewActors();
-			SetStatus(FString::Printf(TEXT("%s を消しました（未保存）"), *Selected->Id));
+			ApplyAndReport(FString::Printf(TEXT("%s を消しました（未保存）"), *Selected->Id));
 		}
 		else
 		{

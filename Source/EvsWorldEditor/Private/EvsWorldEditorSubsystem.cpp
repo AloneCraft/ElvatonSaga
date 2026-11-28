@@ -8,21 +8,6 @@
 
 DEFINE_LOG_CATEGORY(LogEvsEditor);
 
-namespace
-{
-	FLinearColor BuildingColor(EEvsBuildingType Type)
-	{
-		switch (Type)
-		{
-		case EEvsBuildingType::Shop: return FLinearColor(0.85f, 0.75f, 0.15f);
-		case EEvsBuildingType::Inn: return FLinearColor(0.90f, 0.45f, 0.10f);
-		case EEvsBuildingType::Temple: return FLinearColor(0.90f, 0.90f, 0.90f);
-		case EEvsBuildingType::Hall: return FLinearColor(0.50f, 0.25f, 0.70f);
-		case EEvsBuildingType::House:
-		default: return FLinearColor(0.70f, 0.55f, 0.38f);
-		}
-	}
-}
 
 FString UEvsWorldEditorSubsystem::GetWorldDirectory(const FString& WorldId)
 {
@@ -66,7 +51,6 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 
 void UEvsWorldEditorSubsystem::CloseWorld()
 {
-	ClearPreviewActors();
 	Doc = FEvsWorldDoc();
 	bOpen = false;
 	bDirty = false;
@@ -155,53 +139,23 @@ bool UEvsWorldEditorSubsystem::MoveTown(const FString& TownId, const FVector2D& 
 	return true;
 }
 
-void UEvsWorldEditorSubsystem::ClearPreviewActors()
+int32 UEvsWorldEditorSubsystem::ClearGenerated()
 {
-	for (const TWeakObjectPtr<AEvsGeneratedActor>& Actor : PreviewActors)
-	{
-		if (Actor.IsValid())
-		{
-			Actor->Destroy();
-		}
-	}
-	PreviewActors.Reset();
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	return EvsWorldApplier::ClearGeneratedActors(World);
 }
 
-int32 UEvsWorldEditorSubsystem::SyncPreviewActors()
+FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 {
-	ClearPreviewActors();
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-	if (!World || !bOpen)
+	if (!bOpen)
 	{
-		return 0;
+		LastApply = FEvsApplyResult();
+		LastApply.Error = TEXT("世界を開いていません");
+		return LastApply;
 	}
-	// 【暫定】高さは基本地形（G1）だけから求める。町のならしや建物の段はまだ無い。
-	const FEvsTerrainSampler Sampler(Doc.MakeTerrainSettings(), Doc.Sketch.Mountains);
-	for (const FEvsTownDef& Town : Doc.Towns)
-	{
-		for (const FEvsBuildingDef& Building : Town.Buildings)
-		{
-			const bool bFixed = Building.Placement == EEvsPlacement::WorldFixed;
-			const FVector2D Pos = bFixed ? Building.WorldPos : EvsWorldDocOps::TownToWorld(Town, Building.LocalPos);
-			const double Yaw = bFixed ? Building.WorldYawDeg : Town.YawDeg + Building.LocalYawDeg;
-			const FVector Location(Pos.X * 100.0, Pos.Y * 100.0, Sampler.BaseHeight(Pos.X, Pos.Y) * 100.0);
-			FActorSpawnParameters SpawnParams;
-			SpawnParams.ObjectFlags |= RF_Transient;	// レベルへ保存しない
-			AEvsGeneratedActor* Actor = World->SpawnActor<AEvsGeneratedActor>(Location, FRotator(0.0, Yaw, 0.0), SpawnParams);
-			if (!Actor)
-			{
-				continue;
-			}
-			Actor->SemanticId = Building.Id;
-			Actor->Kind = TEXT("Building");
-			Actor->SetActorLabel(FString::Printf(TEXT("EVS_Building_%s"), *Building.Id));
-			// アクターの X が正面の向き。底面は「奥行 × 幅」になる。
-			const FVector Size = EvsWorldDocOps::BuildingSizeM(Building.Type);
-			Actor->BuildBuilding(FVector(Size.Y, Size.X, Size.Z), FEvsBuildingShape(), BuildingColor(Building.Type));
-			PreviewActors.Add(Actor);
-		}
-	}
-	return PreviewActors.Num();
+	LastApply = EvsWorldApplier::Apply(World, Doc, bWriteLandscape);
+	return LastApply;
 }
 
 // ---------------- UEvsWorldCommandlet ----------------

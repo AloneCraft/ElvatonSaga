@@ -8,7 +8,7 @@ public class EvsWorldEditor : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "UnrealEd", "EditorSubsystem", "Slate", "SlateCore", "InputCore",
-			"WorkspaceMenuStructure", "ToolMenus", "Json", "JsonUtilities", "Landscape", "Foliage", "NavigationSystem", "GeometryFramework", "GeometryCore", "RHI",
+			"WorkspaceMenuStructure", "ToolMenus", "Json", "JsonUtilities", "Landscape", "Foliage", "NavigationSystem", "GeometryFramework", "GeometryCore", "RHI", "RenderCore",
 			"EvsWorldCore", "EvsWorldRuntime", "EvsMass", "ElvatonSaga"
 		});
 	}
