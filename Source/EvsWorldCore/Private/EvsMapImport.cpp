@@ -494,11 +494,15 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 	const double Coast = FMath::Max(1.0e-6, Settings.CoastWidthM);
 
 	BaseField.SetNumUninitialized(Width * Height);
+	MountainField.SetNumUninitialized(Width * Height);
+	HighField.SetNumUninitialized(Width * Height);
 	NoiseWeight.SetNumUninitialized(Width * Height);
 	for (int32 Index = 0; Index < Width * Height; ++Index)
 	{
 		const C K = static_cast<C>(InMask.Classes[Index]);
 		double Land = Settings.PlainHeightM;
+		double Mountain = 0.0;
+		double High = 0.0;
 		switch (K)
 		{
 		case C::Lake:
@@ -509,10 +513,11 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 			break;
 		case C::Mountain:
 		case C::HighMountain:
-			Land += Settings.MountainPeakM * SmoothStep01(DistToNonMountain[Index] * CellM / Ramp);
+			// 山の分は、問い合わせのときに尾根の筋（0.65〜1 倍）を掛ける（G1 と同じ。頂上を平らにしない。DEC-118）。
+			Mountain = Settings.MountainPeakM * SmoothStep01(DistToNonMountain[Index] * CellM / Ramp);
 			if (K == C::HighMountain)
 			{
-				Land += Settings.HighExtraM * SmoothStep01(DistToNonHigh[Index] * CellM / Ramp);
+				High = Settings.HighExtraM * SmoothStep01(DistToNonHigh[Index] * CellM / Ramp);
 			}
 			break;
 		default:
@@ -522,6 +527,8 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 		// 海からの距離でなめらかに海底とつなぐ（海の画素では 0）。
 		const double CoastWeight = (K == C::Sea) ? 0.0 : SmoothStep01(DistToSea[Index] * CellM / Coast);
 		BaseField[Index] = static_cast<float>(SeaFloor + (Land - SeaFloor) * CoastWeight);
+		MountainField[Index] = static_cast<float>(Mountain * CoastWeight);
+		HighField[Index] = static_cast<float>(High * CoastWeight);
 		NoiseWeight[Index] = static_cast<float>(CoastWeight);
 	}
 }
@@ -550,9 +557,18 @@ double FEvsMaskTerrain::HeightM(double X, double Y) const
 		return Settings.SeaLevelM - Settings.SeaDepthM; // 空の画像からは作れない。海として返す。
 	}
 	double Result = Bilinear(BaseField, X, Y);
+	const double Mountain = Bilinear(MountainField, X, Y);
+	const double High = Bilinear(HighField, X, Y);
+	if (Mountain > 0.0 || High > 0.0)
+	{
+		// 尾根の筋で、山の高さを頂上の 0.65〜1 倍の間で変える（G1 と同じ式）。
+		Result += (Mountain + High) * (0.65 + 0.35 * NoiseSampler.RidgeValue(X, Y));
+	}
 	if (Settings.NoiseAmplitudeM != 0.0)
 	{
-		Result += NoiseSampler.BaseHeight(X, Y) * Bilinear(NoiseWeight, X, Y);
+		// 小さな凹凸は、山の中ほど大きくする（G1 と同じく最大 3 倍）。
+		const double MountainMask = Settings.MountainPeakM > 0.0 ? FMath::Clamp(Mountain / Settings.MountainPeakM, 0.0, 1.0) : 0.0;
+		Result += NoiseSampler.BaseHeight(X, Y) * Bilinear(NoiseWeight, X, Y) * (1.0 + 2.0 * MountainMask);
 	}
 	return Result;
 }

@@ -46,7 +46,7 @@ struct EVSWORLDCORE_API FEvsMaskTerrainSettings
 	UPROPERTY() double MountainPeakM = 420.0;
 	UPROPERTY() double HighExtraM = 200.0;
 	UPROPERTY() double CoastWidthM = 60.0;
-	UPROPERTY() double MountainRampM = 150.0;
+	UPROPERTY() double MountainRampM = 250.0;
 	UPROPERTY() double NoiseAmplitudeM = 4.0; // 小さな凹凸（G1 の勾配ノイズ）の大きさ。0 で凹凸なし
 	UPROPERTY() int64 Seed = 1;
 };
@@ -72,6 +72,9 @@ public:
 	bool HasMaskTerrain() const { return MaskTerrain.IsValid(); }
 
 	const FEvsTerrainSettings& GetSettings() const { return Settings; }
+
+	// 尾根の筋の値（0〜1）。G1 の Ridge と同じ式（1 − |勾配ノイズ|、波長 RidgeWavelengthM）。
+	double RidgeValue(double X, double Y) const;
 
 private:
 	struct FMountain

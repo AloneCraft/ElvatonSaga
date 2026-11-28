@@ -226,9 +226,22 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("海の高さは SeaLevelM - SeaDepthM"), FMath::IsNearlyEqual(SeaH, Settings.SeaLevelM - Settings.SeaDepthM, 0.01));
 	TestTrue(TEXT("平地は PlainHeightM 付近"), FMath::IsNearlyEqual(PlainH, Settings.PlainHeightM, 0.5));
 	TestTrue(TEXT("山の真ん中は平地より十分高い"), MountainH > PlainH + 300.0);
-	TestTrue(TEXT("山の真ん中は平地 + 420m に近い"), FMath::IsNearlyEqual(MountainH, Settings.PlainHeightM + Settings.MountainPeakM, 10.0));
-	TestTrue(TEXT("高い山はさらに高い"), HighH > MountainH + 100.0);
-	TestTrue(TEXT("高い山は山 + 200m に近い"), FMath::IsNearlyEqual(HighH, MountainH + Settings.HighExtraM, 10.0));
+	// 山の高さは、尾根の筋で頂上の 0.65〜1 倍の間になる（頂上が平らにならない。DEC-118）。
+	TestTrue(FString::Printf(TEXT("山の真ん中は、平地 + 420m の 0.65〜1 倍（%.0fm）"), MountainH), MountainH >= Settings.PlainHeightM + 0.65 * Settings.MountainPeakM - 1.0 && MountainH <= Settings.PlainHeightM + Settings.MountainPeakM + 1.0);
+	TestTrue(FString::Printf(TEXT("高い山の真ん中は、平地 + (420 + 200)m の 0.65〜1 倍（%.0fm）"), HighH), HighH >= Settings.PlainHeightM + 0.65 * (Settings.MountainPeakM + Settings.HighExtraM) - 1.0 && HighH <= Settings.PlainHeightM + Settings.MountainPeakM + Settings.HighExtraM + 1.0);
+	// 尾根の筋で、山の中の高さは場所ごとに変わる（平らな台地にならない）。
+	double MinTop = 1.0e9;
+	double MaxTop = -1.0e9;
+	for (int32 Px = 12; Px <= 15; ++Px)
+	{
+		for (int32 Py = 4; Py <= 19; ++Py)
+		{
+			const double H = HeightEN(WorldX(Px), WorldY(Py));
+			MinTop = FMath::Min(MinTop, H);
+			MaxTop = FMath::Max(MaxTop, H);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("山の中の高さは場所ごとに変わる（%.0f〜%.0fm）"), MinTop, MaxTop), MaxTop - MinTop > 20.0);
 
 	// 向き：画像の上が北（+X）、右が東（+Y）。山は画像の上寄り・右寄りにあるので、北・東の側が高い。
 	TestTrue(TEXT("北の山は高い"), HeightEN(WorldX(19), WorldY(11)) > 300.0 && WorldY(11) > 0.0);
@@ -259,7 +272,7 @@ bool FEvsMapImportHeightTest::RunTest(const FString& Parameters)
 		MaxMountainStep = FMath::Max(MaxMountainStep, FMath::Abs(H - PrevM));
 		PrevM = H;
 	}
-	TestTrue(TEXT("山の斜面は 1m あたりの高さの差が 3m 未満"), MaxMountainStep < 3.0);
+	TestTrue(FString::Printf(TEXT("山の斜面は 1m あたりの高さの差が 4m 未満（%.2fm）"), MaxMountainStep), MaxMountainStep < 4.0);
 
 	// 湖・砂地・世界の外。
 	FEvsTerrainMask Misc;
