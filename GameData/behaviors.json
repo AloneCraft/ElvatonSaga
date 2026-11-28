@@ -40,7 +40,215 @@
       ]
     },
     {
-      "name": "companion_default",
+      "name": "companion_fighter",
+      "root": [
+        1,
+        5
+      ],
+      "blocks": [
+        {
+          "id": 1,
+          "kind": "If",
+          "condition": "OrderIs",
+          "param": 2,
+          "action": "None",
+          "then": [
+            2
+          ],
+          "else": []
+        },
+        {
+          "id": 2,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "HoldPosition",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 5,
+          "kind": "If",
+          "condition": "OrderIs",
+          "param": 1,
+          "action": "None",
+          "then": [
+            6
+          ],
+          "else": [
+            8
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "If",
+          "condition": "EnemyWithin",
+          "param": 30,
+          "action": "None",
+          "then": [
+            7
+          ],
+          "else": [
+            9
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "AttackNearest",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 9,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "FollowLeader",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 8,
+          "kind": "If",
+          "condition": "EnemyWithin",
+          "param": 8,
+          "action": "None",
+          "then": [
+            10
+          ],
+          "else": [
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "AttackNearest",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 11,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "FollowLeader",
+          "then": [],
+          "else": []
+        }
+      ]
+    },
+    {
+      "name": "companion_guard",
+      "root": [
+        1,
+        5
+      ],
+      "blocks": [
+        {
+          "id": 1,
+          "kind": "If",
+          "condition": "OrderIs",
+          "param": 2,
+          "action": "None",
+          "then": [
+            2
+          ],
+          "else": []
+        },
+        {
+          "id": 2,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "HoldPosition",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 5,
+          "kind": "If",
+          "condition": "OrderIs",
+          "param": 1,
+          "action": "None",
+          "then": [
+            6
+          ],
+          "else": [
+            8
+          ]
+        },
+        {
+          "id": 6,
+          "kind": "If",
+          "condition": "EnemyWithin",
+          "param": 30,
+          "action": "None",
+          "then": [
+            7
+          ],
+          "else": [
+            9
+          ]
+        },
+        {
+          "id": 7,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "AttackNearest",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 9,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "FollowLeader",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 8,
+          "kind": "If",
+          "condition": "EnemyWithin",
+          "param": 8,
+          "action": "None",
+          "then": [
+            10
+          ],
+          "else": [
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "AttackNearest",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 11,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "FollowLeader",
+          "then": [],
+          "else": []
+        }
+      ]
+    },
+    {
+      "name": "companion_scout",
       "root": [
         1,
         5

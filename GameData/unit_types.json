@@ -30,7 +30,7 @@
       "aggroM": 30,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "companion_default"
+      "behavior": "companion_fighter"
     },
     {
       "id": "ally_guard",
@@ -46,7 +46,7 @@
       "aggroM": 30,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "companion_default"
+      "behavior": "companion_guard"
     },
     {
       "id": "ally_scout",
@@ -62,7 +62,7 @@
       "aggroM": 30,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "companion_default"
+      "behavior": "companion_scout"
     },
     {
       "id": "ally_healer",

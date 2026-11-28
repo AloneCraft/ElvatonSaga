@@ -81,6 +81,7 @@ namespace
 				{ TEXT("E で宝箱を開ける"), TEXT("chest") },
 				{ TEXT("Tab でメニュー"), TEXT("menu") },
 				{ TEXT("Enter で装備を付ける"), TEXT("equip") },
+				{ TEXT("N で行動のブロックを足す"), TEXT("behavior") },
 				{ TEXT("P で一時停止すると"), TEXT("pause") },
 				{ TEXT("E で店を使い"), TEXT("shop") },
 				{ TEXT("E で宿に泊まる"), TEXT("inn") },
@@ -181,6 +182,38 @@ namespace
 		{
 			const UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
 			return Flow ? Flow->GetState().Screen : EEvsScreen::Playing;
+		}
+		// 選んでいる行動プログラム（読めなければ nullptr）と、その行の数・選んでいる行のブロック。
+		const FEvsBehaviorProgram* BehaviorProgram() const
+		{
+			const UEvsBehaviorEditSubsystem* E = GameSub<UEvsBehaviorEditSubsystem>();
+			return (E && E->GetPrograms().IsValidIndex(E->GetSelectedProgram())) ? &E->GetPrograms()[E->GetSelectedProgram()] : nullptr;
+		}
+		int32 BehaviorLineCount() const
+		{
+			const FEvsBehaviorProgram* P = BehaviorProgram();
+			return P ? EvsBehaviorEdit::Flatten(*P).Num() : -1;
+		}
+		int32 BehaviorSelectedLine() const
+		{
+			const UEvsBehaviorEditSubsystem* E = GameSub<UEvsBehaviorEditSubsystem>();
+			return E ? E->GetSelectedLine() : -1;
+		}
+		// 選んでいる行のブロックの ID（「そうでなければ」の行や、読めなければ -1）。
+		int32 BehaviorSelectedBlockId() const
+		{
+			const FEvsBehaviorProgram* P = BehaviorProgram();
+			if (!P)
+			{
+				return -1;
+			}
+			const TArray<FEvsBlockLine> BlockLines = EvsBehaviorEdit::Flatten(*P);
+			return BlockLines.IsValidIndex(BehaviorSelectedLine()) ? BlockLines[BehaviorSelectedLine()].BlockId : -1;
+		}
+		const FEvsBehaviorBlock* BehaviorBlock(int32 BlockId) const
+		{
+			const FEvsBehaviorProgram* P = BehaviorProgram();
+			return P ? P->Blocks.FindByPredicate([BlockId](const FEvsBehaviorBlock& B) { return B.Id == BlockId; }) : nullptr;
 		}
 		EEvsMenuTab Tab() const
 		{
@@ -461,6 +494,12 @@ namespace
 		int32 SavedLevels = 0;
 		int32 SavedQuest = 0;
 		int32 SavedPotions = 0;
+		// 行動ブロックの編集の段階の値
+		int32 SavedLineCount = 0;
+		TArray<FEvsBehaviorProgram> SavedPrograms;
+		int32 SavedBlockId = -1;
+		EEvsCondition SavedCondition = EEvsCondition::Always;
+		float SavedParam = 0.f;
 		// 防御と回避の段階の値
 		float GuardHeldScale = -1.f;
 		float GuardHeldSpeed = -1.f;
@@ -593,6 +632,117 @@ namespace
 				const FEvsPartyMember* P = Protagonist();
 				D = FString::Printf(TEXT("主人公の武器 %s・防具 %s"), P ? *P->Weapon.ToString() : TEXT("-"), P ? *P->Armor.ToString() : TEXT("-"));
 				return P && P->Weapon == Sword.Item;
+			} });
+		// 行動ブロックの編集（決定記録 DEC-110）。メニューは開いたまま、「行動」の項目へ移って操作する。
+		// 「装備」から → を 2 回で「行動」（装備 → クエスト → 行動）。閉じるのは次の Esc が、どの項目からでも行う。
+		Steps.Add({ TEXT("→ を押して「行動」の項目へ移る"),
+			[this]()
+			{
+				// 後片付けのため、試験で変える前の行動プログラムを覚えておく。
+				const UEvsBehaviorEditSubsystem* E = GameSub<UEvsBehaviorEditSubsystem>();
+				SavedPrograms = E ? E->GetPrograms() : TArray<FEvsBehaviorProgram>();
+			},
+			[this](double Elapsed)
+			{
+				if (Tab() == EEvsMenuTab::Behavior)
+				{
+					return true;
+				}
+				if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::Right);
+				}
+				return false;
+			},
+			[this](FString& D) { D = FString::Printf(TEXT("項目 %d（4 行動）・行の数 %d"), (int32)Tab(), BehaviorLineCount()); return Tab() == EEvsMenuTab::Behavior && BehaviorLineCount() > 0; }, 0.0, 5.0 });
+		Steps.Add({ TEXT("N で行動のブロックを足すと、行が 1 つ増える"), [this]() { SavedLineCount = BehaviorLineCount(); Tap(EKeys::N); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("行の数 %d → %d（+1 のはず）"), SavedLineCount, BehaviorLineCount()); return SavedLineCount > 0 && BehaviorLineCount() == SavedLineCount + 1; } });
+		Steps.Add({ TEXT("Delete で足したブロックを消すと、行の数が元に戻る"), [this]() { Tap(EKeys::Delete); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("行の数 %d（足す前は %d）"), BehaviorLineCount(), SavedLineCount); return BehaviorLineCount() == SavedLineCount; } });
+		Steps.Add({ TEXT("↑↓ で条件の行（もし〜なら）を選ぶ"), nullptr,
+			[this](double Elapsed)
+			{
+				const FEvsBehaviorProgram* P = BehaviorProgram();
+				if (!P)
+				{
+					return true;
+				}
+				const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(*P);
+				const int32 Target = Lines.IndexOfByPredicate([this](const FEvsBlockLine& L) { const FEvsBehaviorBlock* B = BehaviorBlock(L.BlockId); return B && B->Kind == EEvsBlockKind::If; });
+				if (Target == INDEX_NONE || BehaviorSelectedLine() == Target)
+				{
+					return true;
+				}
+				if (Elapsed > 0.1)
+				{
+					TapAgain(BehaviorSelectedLine() < Target ? EKeys::Down : EKeys::Up);
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				const FEvsBehaviorBlock* B = BehaviorBlock(BehaviorSelectedBlockId());
+				D = FString::Printf(TEXT("選んだ行 %d・ブロック %d・条件の行か %d"), BehaviorSelectedLine(), BehaviorSelectedBlockId(), B && B->Kind == EEvsBlockKind::If);
+				return B && B->Kind == EEvsBlockKind::If;
+			}, 0.0, 5.0 });
+		Steps.Add({ TEXT("V で条件の種類を変えられる"),
+			[this]()
+			{
+				SavedBlockId = BehaviorSelectedBlockId();
+				const FEvsBehaviorBlock* B = BehaviorBlock(SavedBlockId);
+				SavedCondition = B ? B->Condition : EEvsCondition::Always;
+				SavedParam = B ? B->Param : 0.f;
+				Tap(EKeys::V);
+			}, nullptr,
+			[this](FString& D)
+			{
+				const FEvsBehaviorBlock* B = BehaviorBlock(SavedBlockId);
+				D = FString::Printf(TEXT("ブロック %d の条件の種類 %d → %d、数値 %.0f → %.0f"), SavedBlockId, (int32)SavedCondition, B ? (int32)B->Condition : -1, SavedParam, B ? B->Param : -1.f);
+				return B && B->Kind == EEvsBlockKind::If && B->Condition != SavedCondition;
+			} });
+		// 後の段階（戦闘など）で、仲間の行動を変えたままにしないよう、種類が一巡して元に戻るまで V を押す（種類は 4 つで一巡）。
+		Steps.Add({ TEXT("V を続けて押すと、条件の種類が一巡して元に戻る"), nullptr,
+			[this](double Elapsed)
+			{
+				const FEvsBehaviorBlock* B = BehaviorBlock(SavedBlockId);
+				if (!B || B->Condition == SavedCondition)
+				{
+					return true;
+				}
+				if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::V);
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				const FEvsBehaviorBlock* B = BehaviorBlock(SavedBlockId);
+				D = FString::Printf(TEXT("条件の種類 %d（元は %d）・数値 %.0f（元は %.0f。種類を変えると数値は初期値になる）"), B ? (int32)B->Condition : -1, (int32)SavedCondition, B ? B->Param : -1.f, SavedParam);
+				return B && B->Condition == SavedCondition;
+			}, 0.0, 5.0 });
+		// 条件の種類を回すと数値が初期値になる（敵の「40m 以内」が「10m 以内」になるなど）。後の戦闘の段階に響かないよう、
+		// 試験で変えた行動プログラムを元へ戻し、動いている人物へも反映し直す（試験の後片付け。キー入力ではない）。
+		Steps.Add({ TEXT("試験で変えた行動プログラムを元へ戻す（後片付け）"),
+			[this]()
+			{
+				UEvsBehaviorEditSubsystem* E = GameSub<UEvsBehaviorEditSubsystem>();
+				AEvsGameMode* Mode = GameMode.Get();
+				if (E && Mode && SavedPrograms.Num() > 0)
+				{
+					E->SetPrograms(SavedPrograms);
+					FString Error;
+					for (const FEvsBehaviorProgram& Program : SavedPrograms)
+					{
+						Mode->ApplyBehaviorProgram(Program, Error);
+					}
+				}
+			}, nullptr,
+			[this](FString& D)
+			{
+				const FEvsBehaviorBlock* B = BehaviorBlock(SavedBlockId);
+				D = FString::Printf(TEXT("条件の種類 %d・数値 %.0f（元は %d・%.0f）"), B ? (int32)B->Condition : -1, B ? B->Param : -1.f, (int32)SavedCondition, SavedParam);
+				return B && B->Condition == SavedCondition && B->Param == SavedParam;
 			} });
 		Steps.Add({ TEXT("Esc でメニューを閉じると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });

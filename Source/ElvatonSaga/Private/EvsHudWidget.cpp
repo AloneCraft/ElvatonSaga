@@ -154,7 +154,13 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 0.f)
 					[
 						SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(FLinearColor::White)
+						.Visibility(this, &SEvsHudWidget::GetMenuBodyTextVisibility)
 						.Text(this, &SEvsHudWidget::GetMenuBodyText)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 0.f)
+					[
+						SAssignNew(BehaviorBox, SVerticalBox)
+						.Visibility(this, &SEvsHudWidget::GetBehaviorBoxVisibility)
 					]
 					+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Bottom).Padding(0.f, 14.f, 0.f, 0.f)
 					[
@@ -449,26 +455,114 @@ FText SEvsHudWidget::GetEquipmentText() const
 	return FText::FromString(Text);
 }
 
-FText SEvsHudWidget::GetBehaviorText() const
+void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	RefreshBehaviorBox();
+}
+
+EVisibility SEvsHudWidget::GetMenuBodyTextVisibility() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	return (Flow && Flow->GetState().Tab == EEvsMenuTab::Behavior) ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+}
+
+EVisibility SEvsHudWidget::GetBehaviorBoxVisibility() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	return (Flow && Flow->GetState().Tab == EEvsMenuTab::Behavior) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
+void SEvsHudWidget::RefreshBehaviorBox()
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	if (!BehaviorBox.IsValid() || !Flow || Flow->GetState().Screen != EEvsScreen::Menu || Flow->GetState().Tab != EEvsMenuTab::Behavior)
+	{
+		return;
+	}
 	const AEvsHUD* Hud = OwnerHud.Get();
 	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
 	const UEvsBehaviorEditSubsystem* Edit = GameInstance ? GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>() : nullptr;
-	if (!Edit || !Edit->GetPrograms().IsValidIndex(Edit->GetSelectedProgram()))
+	const bool bValid = Edit && Edit->GetPrograms().IsValidIndex(Edit->GetSelectedProgram());
+	const FEvsBehaviorProgram* Program = bValid ? &Edit->GetPrograms()[Edit->GetSelectedProgram()] : nullptr;
+	const TArray<FEvsBlockLine> Lines = Program ? EvsBehaviorEdit::Flatten(*Program) : TArray<FEvsBlockLine>();
+
+	// 作り直すかどうかは、見た目に出る値だけから決める（毎フレーム全部は作り直さない）。
+	FString Key = bValid ? FString::Printf(TEXT("%d/%d|%d|%s"), Edit->GetSelectedProgram(), Edit->GetPrograms().Num(), Edit->GetSelectedLine(), *Program->Name) : FString(TEXT("-"));
+	for (const FEvsBlockLine& Line : Lines)
 	{
-		return FText::FromString(TEXT("行動プログラムがない"));
+		Key += FString::Printf(TEXT("|%d:%d:%s"), Line.BlockId, Line.Depth, *Line.Text);
 	}
-	const FEvsBehaviorProgram& Program = Edit->GetPrograms()[Edit->GetSelectedProgram()];
-	FString Text = FString::Printf(TEXT("行動プログラム：%s（%d / %d、[ ] で切り替え）\n↑↓ でブロックを選び、Enter で変える（【仮】形だけの編集。F5 で保存すると残る）\n"),
-		*Program.Name, Edit->GetSelectedProgram() + 1, Edit->GetPrograms().Num());
-	const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Program);
+	if (Key == BehaviorKey)
+	{
+		return;
+	}
+	BehaviorKey = Key;
+
+	BehaviorBox->ClearChildren();
+	if (!bValid)
+	{
+		BehaviorBox->AddSlot().AutoHeight()
+		[
+			SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(FLinearColor::White)
+			.Text(FText::FromString(TEXT("行動プログラムがない")))
+		];
+		return;
+	}
+	BehaviorBox->AddSlot().AutoHeight()
+	[
+		SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(FLinearColor::White)
+		.Text(FText::FromString(FString::Printf(TEXT("行動プログラム：%s（%d / %d）"), *Program->Name, Edit->GetSelectedProgram() + 1, Edit->GetPrograms().Num())))
+	];
+	BehaviorBox->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 8.f)
+	[
+		SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f)).WrapTextAt(700.f)
+		.Text(FText::FromString(TEXT("[ ] プログラムを切り替え ／ ↑↓ 選ぶ ／ Enter 変える ／ N 行動を足す ／ F もしを足す ／ Delete 消す ／ PageUp・PageDown 上下へ ／ V 条件の種類（F5 で保存すると残る）")))
+	];
+	// 種類の区別は色だけに頼らない：文頭の「もし」「そうでなければ」と、選んだ行の「▶」でも分かる。
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
-		Text += FString::Printf(TEXT("\n%s%s%s"), Index == Edit->GetSelectedLine() ? TEXT("▶ ") : TEXT("　 "),
-			*FString::ChrN(Lines[Index].Depth * 2, TEXT('　')), *Lines[Index].Text);
+		const FEvsBlockLine& Line = Lines[Index];
+		const FEvsBehaviorBlock* Block = Line.BlockId >= 0 ? Program->Blocks.FindByPredicate([&Line](const FEvsBehaviorBlock& B) { return B.Id == Line.BlockId; }) : nullptr;
+		const bool bSelected = Index == Edit->GetSelectedLine();
+		FLinearColor Fill;
+		FLinearColor SelectedFill;
+		if (!Block)	// 「そうでなければ」の見出し
+		{
+			Fill = FLinearColor(0.2f, 0.2f, 0.2f);
+			SelectedFill = FLinearColor(0.7f, 0.7f, 0.7f);
+		}
+		else if (Block->Kind == EEvsBlockKind::If)	// 条件：橙系
+		{
+			Fill = FLinearColor(0.45f, 0.2f, 0.02f);
+			SelectedFill = FLinearColor(1.f, 0.6f, 0.15f);
+		}
+		else	// 行動：青系
+		{
+			Fill = FLinearColor(0.05f, 0.15f, 0.4f);
+			SelectedFill = FLinearColor(0.4f, 0.65f, 1.f);
+		}
+		const FString Text = FString::Printf(TEXT("%s%s"), bSelected ? TEXT("▶ ") : TEXT("　 "), *Line.Text);
+		BehaviorBox->AddSlot().AutoHeight().Padding(FMargin(Line.Depth * 28.f, 2.f, 0.f, 2.f))
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(bSelected ? FLinearColor::White : FLinearColor(0.f, 0.f, 0.f, 0.f))
+			.Padding(2.f)
+			[
+				SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(bSelected ? SelectedFill : Fill)
+				.Padding(FMargin(8.f, 4.f))
+				[
+					SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(bSelected ? FLinearColor::Black : FLinearColor::White)
+					.Text(FText::FromString(Text))
+				]
+			]
+		];
 	}
-	return FText::FromString(Text);
 }
+
 
 FText SEvsHudWidget::GetDialogueText() const
 {
@@ -519,7 +613,8 @@ FText SEvsHudWidget::GetMenuBodyText() const
 	}
 	// 【未実装】中身はそれぞれの機能を作るときに足す。作ったように見せない。
 	case EEvsMenuTab::Equipment: return GetEquipmentText();
-	case EEvsMenuTab::Behavior: return GetBehaviorText();
+	// 「行動」の項目は、本文の文字ではなく、ブロックの並び（BehaviorBox）で出す。
+	case EEvsMenuTab::Behavior: return FText::GetEmpty();
 	case EEvsMenuTab::Settings: return FText::FromString(TEXT("【未実装】設定の画面はまだない"));
 	default: return FText::GetEmpty();
 	}

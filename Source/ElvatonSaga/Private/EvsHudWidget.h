@@ -4,6 +4,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class AEvsHUD;
+class SVerticalBox;
 
 // 【暫定】最小の画面表示（仕様書 14.02）。文字だけで、体力・仲間の人数・戦闘の状態・
 // クエスト・所持金・号令・お知らせを出す。持ち物・仲間・クエストの一覧は、メニューの中で見る。
@@ -20,6 +21,8 @@ public:
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	static constexpr float LabelRangeCm = 4000.f;	// 主人公からこの距離までの物だけ名前を出す
+	// 「行動」の項目のブロックの並びは、中身が変わったときだけ作り直す。
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 	FText GetStatusText() const;
@@ -33,7 +36,10 @@ private:
 	FText GetPartyText() const;
 	FText GetEquipmentText() const;
 	FText GetDialogueText() const;
-	FText GetBehaviorText() const;
+	// 「行動」の項目：行ごとに色付きの枠を縦に並べる（仕様書 14.07）。
+	void RefreshBehaviorBox();
+	EVisibility GetMenuBodyTextVisibility() const;
+	EVisibility GetBehaviorBoxVisibility() const;
 	EVisibility GetDialogueVisibility() const;
 	EVisibility GetTitleVisibility() const;
 	EVisibility GetMenuVisibility() const;
@@ -41,4 +47,7 @@ private:
 	const class UEvsScreenFlowSubsystem* GetFlow() const;
 
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
+	TSharedPtr<SVerticalBox> BehaviorBox;
+	// 最後に作った並びの内容（プログラムの番号・名前・選んだ行・各行の ID と深さと文）。違えば作り直す。
+	FString BehaviorKey;
 };

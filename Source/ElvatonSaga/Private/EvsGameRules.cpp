@@ -810,6 +810,71 @@ bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId
 	return KeepIfValid(Program, Before, OutDescription);
 }
 
+FString EvsParty::BehaviorNameFor(const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type)
+{
+	return Member.BehaviorOverride.IsEmpty() ? Type.Behavior : Member.BehaviorOverride;
+}
+
+FString EvsParty::PersonalProgramName(int32 PersonId)
+{
+	return FString::Printf(TEXT("person_%d"), PersonId);
+}
+
+bool EvsBehaviorEdit::MakePersonalProgram(TArray<FEvsBehaviorProgram>& Programs, FEvsPartyMember& Member, const FEvsUnitTypeDef& Type, FString& OutName, FString& OutError)
+{
+	const FString Name = EvsParty::PersonalProgramName(Member.PersonId);
+	if (Member.BehaviorOverride == Name && Programs.ContainsByPredicate([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; }))
+	{
+		OutName = Name;
+		return true;
+	}
+	const FString BaseName = EvsParty::BehaviorNameFor(Member, Type);
+	const FEvsBehaviorProgram* Base = Programs.FindByPredicate([&BaseName](const FEvsBehaviorProgram& P) { return P.Name == BaseName; });
+	if (!Base)
+	{
+		OutError = FString::Printf(TEXT("%s の元にする行動プログラム「%s」がありません"), *Member.Name, *BaseName);
+		return false;
+	}
+	FEvsBehaviorProgram Personal = *Base;
+	Personal.Name = Name;
+	Programs.RemoveAll([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+	Programs.Add(Personal);
+	Member.BehaviorOverride = Name;
+	OutName = Name;
+	return true;
+}
+
+bool EvsBehaviorEdit::ClearPersonalProgram(TArray<FEvsBehaviorProgram>& Programs, FEvsPartyMember& Member, FString& OutError)
+{
+	if (Member.BehaviorOverride.IsEmpty())
+	{
+		OutError = FString::Printf(TEXT("%s は役割の行動プログラムを使っています"), *Member.Name);
+		return false;
+	}
+	const FString Name = Member.BehaviorOverride;
+	Programs.RemoveAll([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+	Member.BehaviorOverride.Reset();
+	return true;
+}
+
+TArray<FEvsBehaviorProgram> EvsBehaviorEdit::MergePrograms(const TArray<FEvsBehaviorProgram>& Master, const TArray<FEvsBehaviorProgram>& Saved)
+{
+	TArray<FEvsBehaviorProgram> Result = Master;
+	for (const FEvsBehaviorProgram& Program : Saved)
+	{
+		FEvsBehaviorProgram* Same = Result.FindByPredicate([&Program](const FEvsBehaviorProgram& P) { return P.Name == Program.Name; });
+		if (Same)
+		{
+			*Same = Program;
+		}
+		else
+		{
+			Result.Add(Program);
+		}
+	}
+	return Result;
+}
+
 // ---------------- EvsWorldTime ----------------
 
 void EvsWorldTime::Advance(double& InOutHours, int32& InOutDay, double DeltaSeconds)

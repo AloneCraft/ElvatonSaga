@@ -40,6 +40,10 @@ namespace EvsParty
 	ELVATONSAGA_API bool RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API int32 CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State);
 	ELVATONSAGA_API const FEvsPartyMember* FindProtagonist(const FEvsPartyRoster& Roster);
+	// この人が使う行動プログラムの名前。個別の上書きがあればそれ、なければ役割（人物の種類）のもの。
+	ELVATONSAGA_API FString BehaviorNameFor(const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type);
+	// 個別のプログラムの名前（person_<人物ID>）。
+	ELVATONSAGA_API FString PersonalProgramName(int32 PersonId);
 }
 
 namespace EvsQuest
@@ -148,6 +152,15 @@ namespace EvsBehaviorEdit
 	ELVATONSAGA_API bool MoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, int32 Direction, FString& OutDescription);
 	// 「もし〜なら」の条件の種類を次へ変える（敵が近い → 自分の体力 → 味方の体力 → 号令 → 敵が近い）。数値は種類ごとの初期値にする。
 	ELVATONSAGA_API bool CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+
+	// この人だけのプログラムを作る（DEC-106）：いま使っているプログラムを写して person_<人物ID> の名前で加え、上書きの欄に入れる。
+	// 既に個別のものがあれば、作り直さずにそれを返す。OutName に、この人が使うプログラムの名前を入れる。
+	ELVATONSAGA_API bool MakePersonalProgram(TArray<FEvsBehaviorProgram>& Programs, FEvsPartyMember& Member, const FEvsUnitTypeDef& Type, FString& OutName, FString& OutError);
+	// この人の個別のプログラムをやめ、役割のプログラムへ戻す（個別のプログラムは一覧から消す）。
+	ELVATONSAGA_API bool ClearPersonalProgram(TArray<FEvsBehaviorProgram>& Programs, FEvsPartyMember& Member, FString& OutError);
+	// 読み込んだ保存のプログラムを、マスターデータのプログラムへ重ねる。同じ名前は保存の中身で置き換え、保存にしかないもの（個別のもの）は後ろへ足す。
+	// マスターデータにだけあるもの（新しく足した役割など）は残る（古い保存を読んでも人物が動かなくならないように）。
+	ELVATONSAGA_API TArray<FEvsBehaviorProgram> MergePrograms(const TArray<FEvsBehaviorProgram>& Master, const TArray<FEvsBehaviorProgram>& Saved);
 }
 
 // 昼夜と天候（仕様書 04.11・04.12）。【暫定】形だけ：太陽が動き、天候は印だけ（雨などの見た目はない）。

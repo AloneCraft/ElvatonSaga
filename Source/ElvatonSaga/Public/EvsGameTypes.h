@@ -254,6 +254,8 @@ struct ELVATONSAGA_API FEvsPartyMember
 	UPROPERTY() FName Weapon;
 	UPROPERTY() FName Armor;
 	UPROPERTY() FName Accessory;
+	// この人だけの行動プログラムの名前。空なら役割（人物の種類）のプログラムを使う（決定記録 DEC-106・111）。
+	UPROPERTY() FString BehaviorOverride;
 };
 
 USTRUCT()

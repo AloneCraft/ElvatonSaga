@@ -592,6 +592,13 @@ void AEvsPlayerController::EnsureInputObjects()
 	CursorDownAction = MakeAction(TEXT("IA_CursorDown"), EInputActionValueType::Boolean, true);
 	ProgramPrevAction = MakeAction(TEXT("IA_ProgramPrev"), EInputActionValueType::Boolean, true);
 	ProgramNextAction = MakeAction(TEXT("IA_ProgramNext"), EInputActionValueType::Boolean, true);
+	// 行動ブロックの編集。ゲームを止めている間に使うので、止まっていても受ける。
+	BehaviorAddActionAction = MakeAction(TEXT("IA_BehaviorAddAction"), EInputActionValueType::Boolean, true);
+	BehaviorAddIfAction = MakeAction(TEXT("IA_BehaviorAddIf"), EInputActionValueType::Boolean, true);
+	BehaviorRemoveAction = MakeAction(TEXT("IA_BehaviorRemove"), EInputActionValueType::Boolean, true);
+	BehaviorMoveUpAction = MakeAction(TEXT("IA_BehaviorMoveUp"), EInputActionValueType::Boolean, true);
+	BehaviorMoveDownAction = MakeAction(TEXT("IA_BehaviorMoveDown"), EInputActionValueType::Boolean, true);
+	BehaviorCycleConditionAction = MakeAction(TEXT("IA_BehaviorCycleCondition"), EInputActionValueType::Boolean, true);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Evs"));
 	auto MapAxis = [this](const UInputAction* Action, FKey Key, bool bSwizzle, bool bNegate)
@@ -638,6 +645,12 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(CursorDownAction, EKeys::Down);
 	MappingContext->MapKey(ProgramPrevAction, EKeys::LeftBracket);
 	MappingContext->MapKey(ProgramNextAction, EKeys::RightBracket);
+	MappingContext->MapKey(BehaviorAddActionAction, EKeys::N);
+	MappingContext->MapKey(BehaviorAddIfAction, EKeys::F);
+	MappingContext->MapKey(BehaviorRemoveAction, EKeys::Delete);
+	MappingContext->MapKey(BehaviorMoveUpAction, EKeys::PageUp);
+	MappingContext->MapKey(BehaviorMoveDownAction, EKeys::PageDown);
+	MappingContext->MapKey(BehaviorCycleConditionAction, EKeys::V);
 }
 
 void AEvsPlayerController::SetupInputComponent()
@@ -676,6 +689,12 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(CursorDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnCursorDown);
 	Input->BindAction(ProgramPrevAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnProgramPrev);
 	Input->BindAction(ProgramNextAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnProgramNext);
+	Input->BindAction(BehaviorAddActionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorAddAction);
+	Input->BindAction(BehaviorAddIfAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorAddIf);
+	Input->BindAction(BehaviorRemoveAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorRemove);
+	Input->BindAction(BehaviorMoveUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveUp);
+	Input->BindAction(BehaviorMoveDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveDown);
+	Input->BindAction(BehaviorCycleConditionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorCycleCondition);
 }
 
 void AEvsPlayerController::BeginPlay()
@@ -1013,6 +1032,97 @@ void AEvsPlayerController::OnProgramNext()
 	if (Edit && IsBehaviorTabOpen())
 	{
 		Edit->CycleProgram(1);
+	}
+}
+
+void AEvsPlayerController::ReportBehaviorEdit(bool bChanged, const FEvsBehaviorProgram& Changed, const FString& Message)
+{
+	FString Text = Message;
+	if (bChanged)
+	{
+		AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+		FString Error;
+		if (GameMode && !GameMode->ApplyBehaviorProgram(Changed, Error))
+		{
+			Text = TEXT("変えましたが、反映できませんでした：") + Error;
+		}
+	}
+	else if (Text.IsEmpty())
+	{
+		Text = TEXT("変えられませんでした");
+	}
+	Notify(Text);
+}
+
+void AEvsPlayerController::OnBehaviorAddAction()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->AddAfterSelected(EEvsBlockKind::Action, Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorAddIf()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->AddAfterSelected(EEvsBlockKind::If, Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorRemove()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->RemoveSelected(Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorMoveUp()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->MoveSelected(-1, Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorMoveDown()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->MoveSelected(1, Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorCycleCondition()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->CycleSelectedCondition(Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
 	}
 }
 
@@ -1811,7 +1921,7 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			UE_LOG(LogEvsGame, Error, TEXT("%s の単位の種類「%s」がありません。ワールドへ出せません"), *Member.Name, *Member.UnitType.ToString());
 			continue;
 		}
-		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member.Level, FindBehaviorIndex(Type->Behavior),
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member.Level, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)),
 			EvsEquipment::Sum(Member, Master->Get().Items));
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;

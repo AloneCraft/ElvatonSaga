@@ -272,7 +272,9 @@ void UEvsBehaviorEditSubsystem::SetPrograms(const TArray<FEvsBehaviorProgram>& I
 		ResetToMaster();
 		return;
 	}
-	Programs = InPrograms;
+	// マスターデータへ保存の中身を重ねる（古い保存を読んでも、新しく足した役割のプログラムは残る）。
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	Programs = EvsBehaviorEdit::MergePrograms(Master ? Master->Get().Behaviors : TArray<FEvsBehaviorProgram>(), InPrograms);
 	SelectedProgram = FMath::Clamp(SelectedProgram, 0, Programs.Num() - 1);
 	SelectedLine = 0;
 }

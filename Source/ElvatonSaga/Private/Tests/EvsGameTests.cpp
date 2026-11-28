@@ -823,6 +823,62 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 役割ごとのプログラムと、一人だけの上書き（DEC-106・111）。保存を重ねても役割のプログラムは残る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorRolesTest, "Evs.Game.Rules.BehaviorRoles", EvsGameTestFlags)
+bool FEvsGameBehaviorRolesTest::RunTest(const FString& Parameters)
+{
+	auto MakeProgram = [](const TCHAR* Name, EEvsAction Action)
+	{
+		FEvsBehaviorProgram Program;
+		Program.Name = Name;
+		FEvsBehaviorBlock Block;
+		Block.Id = 1;
+		Block.Kind = EEvsBlockKind::Action;
+		Block.Action = Action;
+		Program.Blocks = { Block };
+		Program.Root = { 1 };
+		return Program;
+	};
+	TArray<FEvsBehaviorProgram> Programs = { MakeProgram(TEXT("companion_fighter"), EEvsAction::AttackNearest), MakeProgram(TEXT("companion_guard"), EEvsAction::FollowLeader) };
+	FEvsUnitTypeDef Fighter;
+	Fighter.Id = TEXT("ally_fighter");
+	Fighter.Behavior = TEXT("companion_fighter");
+	FEvsPartyMember Member;
+	Member.PersonId = 7;
+	Member.Name = TEXT("試しの仲間");
+	TestEqual(TEXT("上書きが無ければ役割のプログラム"), EvsParty::BehaviorNameFor(Member, Fighter), FString(TEXT("companion_fighter")));
+
+	FString Name;
+	FString Error;
+	TestTrue(TEXT("この人だけのプログラムを作れる"), EvsBehaviorEdit::MakePersonalProgram(Programs, Member, Fighter, Name, Error));
+	TestEqual(TEXT("名前は person_<人物ID>"), Name, FString(TEXT("person_7")));
+	TestEqual(TEXT("上書きの欄に入る"), Member.BehaviorOverride, Name);
+	TestEqual(TEXT("この人は個別のプログラムを使う"), EvsParty::BehaviorNameFor(Member, Fighter), Name);
+	const FEvsBehaviorProgram* Personal = Programs.FindByPredicate([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+	TestTrue(TEXT("中身は役割のプログラムの写し"), Personal && Personal->Blocks.Num() == 1 && Personal->Blocks[0].Action == EEvsAction::AttackNearest);
+	TestTrue(TEXT("もう一度作っても、二重にならない"), EvsBehaviorEdit::MakePersonalProgram(Programs, Member, Fighter, Name, Error) && Programs.Num() == 3);
+
+	// 個別のものを変えても、役割のものは変わらない。
+	Programs.Last().Blocks[0].Action = EEvsAction::HoldPosition;
+	TestEqual(TEXT("役割のプログラムは元のまま"), Programs[0].Blocks[0].Action, EEvsAction::AttackNearest);
+
+	// 保存を重ねる：保存には個別のものと、変えた役割のもの（guard）だけがあり、fighter は無い。
+	FEvsBehaviorProgram SavedGuard = MakeProgram(TEXT("companion_guard"), EEvsAction::HoldPosition);
+	const TArray<FEvsBehaviorProgram> Merged = EvsBehaviorEdit::MergePrograms({ MakeProgram(TEXT("companion_fighter"), EEvsAction::AttackNearest), MakeProgram(TEXT("companion_guard"), EEvsAction::FollowLeader), MakeProgram(TEXT("companion_scout"), EEvsAction::AttackNearest) },
+		{ SavedGuard, Programs.Last() });
+	TestEqual(TEXT("重ねた後の数は、マスターの 3 ＋ 個別の 1"), Merged.Num(), 4);
+	const FEvsBehaviorProgram* Guard = Merged.FindByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("companion_guard"); });
+	TestTrue(TEXT("保存で変えた役割のプログラムは、保存の中身になる"), Guard && Guard->Blocks[0].Action == EEvsAction::HoldPosition);
+	TestTrue(TEXT("保存に無い新しい役割のプログラムも残る"), Merged.ContainsByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("companion_scout"); }));
+	TestTrue(TEXT("個別のプログラムも残る"), Merged.ContainsByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("person_7"); }));
+
+	TestTrue(TEXT("個別をやめて役割へ戻せる"), EvsBehaviorEdit::ClearPersonalProgram(Programs, Member, Error));
+	TestTrue(TEXT("上書きの欄は空になる"), Member.BehaviorOverride.IsEmpty());
+	TestEqual(TEXT("個別のプログラムは一覧から消える"), Programs.Num(), 2);
+	TestFalse(TEXT("上書きが無い人には、やめる操作はできない"), EvsBehaviorEdit::ClearPersonalProgram(Programs, Member, Error));
+	return true;
+}
+
 // 行動ブロックを足す・消す・並べ替える・条件の種類を変える（仕様書 08.09・14.07）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditOpsTest, "Evs.Game.Rules.BehaviorEditOps", EvsGameTestFlags)
 bool FEvsGameBehaviorEditOpsTest::RunTest(const FString& Parameters)

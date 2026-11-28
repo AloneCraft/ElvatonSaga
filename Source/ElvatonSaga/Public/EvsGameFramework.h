@@ -224,6 +224,15 @@ private:
 	void OnProgramPrev();
 	void OnProgramNext();
 	bool IsBehaviorTabOpen() const;
+	// 行動の編集（決定記録 DEC-110）。メニューの「行動」の項目を開いている間だけ効く。
+	void OnBehaviorAddAction();
+	void OnBehaviorAddIf();
+	void OnBehaviorRemove();
+	void OnBehaviorMoveUp();
+	void OnBehaviorMoveDown();
+	void OnBehaviorCycleCondition();
+	// 編集の結果を、変えられていれば動いている人物へすぐ反映し、結果の文（変えられなければ理由の文）をお知らせへ出す。
+	void ReportBehaviorEdit(bool bChanged, const FEvsBehaviorProgram& Changed, const FString& Message);
 	// 題名とメニューの間は、移動・攻撃などの遊びの入力を受けない。
 	bool CanUseGameplayInput() const;
 
@@ -252,6 +261,12 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> CursorDownAction;
 	UPROPERTY() TObjectPtr<UInputAction> ProgramPrevAction;
 	UPROPERTY() TObjectPtr<UInputAction> ProgramNextAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddActionAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddIfAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorRemoveAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveUpAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveDownAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorCycleConditionAction;
 };
 
 // ---------------- 画面表示（仕様書 14.02）----------------
