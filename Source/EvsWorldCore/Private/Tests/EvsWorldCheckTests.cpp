@@ -299,45 +299,123 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		WcAddConnection(Doc, A, B);
 		FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 		Plan.Highways.Reset();	// 経路が無い
+		Plan.Unrouted.Reset();
 		WcExpectOnly(*this, TEXT("CHK-07 接続に経路が無い"), Doc, Plan, TEXT("CHK-07"));
 	}
 	{
+		// 急な山が街道の真上にあっても、経路探索が回り込めば、勾配の誤りは出ない。
 		FEvsWorldDoc Doc = WcMakeDoc();
 		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
 		const FString B = WcAddTown(Doc, 0.0, 800.0, 80.0);
 		WcAddConnection(Doc, A, B);
-		WcAddMountain(Doc, 0.0, 400.0, 150.0, 600.0);	// 真っすぐな街道が高い山を越える
-		// 街道の経路探索（G6）が未実装で、仮の直線の街道の勾配は「注意」で出す（DEC-122）。誤りは出さない。
-		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
-		TestFalse(TEXT("CHK-07 急な勾配：誤りは出ない"), EvsWorldCheck::HasError(Issues));
-		TestTrue(TEXT("CHK-07 急な勾配：通れない升目の注意が出る"), Issues.ContainsByPredicate([](const FEvsCheckIssue& I)
-			{ return I.CheckId == TEXT("CHK-07") && I.Severity == EEvsCheckSeverity::Warning && I.Message.Contains(TEXT("通れない升目")); }));
+		WcAddMountain(Doc, 0.0, 400.0, 150.0, 600.0);
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		TestEqual(TEXT("CHK-07 急な山：街道が作られる"), Plan.Highways.Num(), 1);
+		TestEqual(TEXT("CHK-07 急な山：作れなかった接続は無い"), Plan.Unrouted.Num(), 0);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+		TestFalse(FString::Printf(TEXT("CHK-07 急な山：回り込むので誤りは出ない。実際の結果：%s"), *WcDescribe(Issues)), EvsWorldCheck::HasError(Issues));
 	}
 	{
+		// 目的の町の周りがすべて急な斜面なら、経路が無い。計画に「作れなかった接続」が残り、CHK-07 が誤りにする。
+		FEvsWorldDoc Doc = WcMakeDoc();
+		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
+		const FString B = WcAddTown(Doc, 0.0, 800.0, 80.0);
+		WcAddConnection(Doc, A, B);
+		WcAddMountain(Doc, 0.0, 800.0, 500.0, 600.0);	// 町 B が高い山の頂にあり、周りはすべて急な斜面
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		TestEqual(TEXT("CHK-07 周りが急：街道が作られない"), Plan.Highways.Num(), 0);
+		TestEqual(TEXT("CHK-07 周りが急：作れなかった接続が 1 つ"), Plan.Unrouted.Num(), 1);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+		const FEvsCheckIssue* Issue = Issues.FindByPredicate([](const FEvsCheckIssue& I)
+			{ return I.CheckId == TEXT("CHK-07") && I.Severity == EEvsCheckSeverity::Error && I.Message.Contains(TEXT("経路がありません")); });
+		TestNotNull(FString::Printf(TEXT("CHK-07 周りが急：「経路がありません」の誤りが出る。実際の結果：%s"), *WcDescribe(Issues)), Issue);
+		if (Issue)
+		{
+			TestTrue(TEXT("CHK-07 周りが急：途切れた場所の位置が付く"), Issue->bHasLocation);
+		}
+	}
+	{
+		// noRoad の保護範囲が街道の真上にあっても、経路は避ける。
 		FEvsWorldDoc Doc = WcMakeDoc();
 		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
 		const FString B = WcAddTown(Doc, 0.0, 500.0, 80.0);
 		WcAddConnection(Doc, A, B);
 		WcAddArea(Doc, { FVector2D(-50.0, 250.0), FVector2D(50.0, 250.0), FVector2D(50.0, 350.0), FVector2D(-50.0, 350.0) }, false, true, false);
-		WcExpectOnly(*this, TEXT("CHK-07 noRoad の保護範囲を通る"), Doc, TEXT("CHK-07"));
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
+		TestFalse(FString::Printf(TEXT("CHK-07 noRoad：経路は保護範囲を避ける。実際の結果：%s"), *WcDescribe(Issues)), EvsWorldCheck::HasError(Issues));
 	}
 	{
+		// 検査の規則そのもの：noRoad を通る街道（計画へ手で足す）を誤りにする。
 		FEvsWorldDoc Doc = WcMakeDoc();
 		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
 		const FString B = WcAddTown(Doc, 0.0, 500.0, 80.0);
-		WcAddTown(Doc, 90.0, 250.0, 50.0);	// 街道から 90m < 50 + 50。ほかの町との間隔（CHK-03）は足りている
 		WcAddConnection(Doc, A, B);
-		WcExpectOnly(*this, TEXT("CHK-07 第三の町に近い"), Doc, TEXT("CHK-07"));
+		WcAddArea(Doc, { FVector2D(-50.0, 250.0), FVector2D(50.0, 250.0), FVector2D(50.0, 350.0), FVector2D(-50.0, 350.0) }, false, true, false);
+		FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		FEvsGenStrip Strip;
+		Strip.OwnerId = Doc.Roads.Connections[0].Id;
+		Strip.Kind = TEXT("Highway");
+		Strip.WidthM = 6.0;
+		Strip.PointsM = { FVector2D(0.0, 100.0), FVector2D(0.0, 420.0) };
+		Plan.Highways = { Strip };
+		Plan.Unrouted.Reset();
+		WcExpectOnly(*this, TEXT("CHK-07 noRoad の保護範囲を通る"), Doc, Plan, TEXT("CHK-07"));
 	}
 	{
+		// 第三の町の近くは、経路が避ける。
+		FEvsWorldDoc Doc = WcMakeDoc();
+		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
+		const FString B = WcAddTown(Doc, 0.0, 500.0, 80.0);
+		WcAddTown(Doc, 90.0, 250.0, 50.0);	// ほかの町との間隔（CHK-03）は足りている
+		WcAddConnection(Doc, A, B);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
+		TestFalse(FString::Printf(TEXT("CHK-07 第三の町：経路は避ける。実際の結果：%s"), *WcDescribe(Issues)), EvsWorldCheck::HasError(Issues));
+	}
+	{
+		// 検査の規則そのもの：第三の町に近すぎる街道（計画へ手で足す）を誤りにする。
+		FEvsWorldDoc Doc = WcMakeDoc();
+		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
+		const FString B = WcAddTown(Doc, 0.0, 500.0, 80.0);
+		WcAddTown(Doc, 90.0, 250.0, 50.0);	// 街道から 90m < 50 + 50
+		WcAddConnection(Doc, A, B);
+		FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		FEvsGenStrip Strip;
+		Strip.OwnerId = Doc.Roads.Connections[0].Id;
+		Strip.Kind = TEXT("Highway");
+		Strip.WidthM = 6.0;
+		Strip.PointsM = { FVector2D(0.0, 100.0), FVector2D(0.0, 420.0) };
+		Plan.Highways = { Strip };
+		Plan.Unrouted.Reset();
+		WcExpectOnly(*this, TEXT("CHK-07 第三の町に近い"), Doc, Plan, TEXT("CHK-07"));
+	}
+	{
+		// 経由点が世界の端（16m 以内）にあると通れない升目なので、経路が無い。
 		FEvsWorldDoc Doc = WcMakeDoc();
 		const FString A = WcAddTown(Doc, 1800.0, 0.0, 80.0);
 		const FString B = WcAddTown(Doc, 1800.0, 600.0, 80.0);
-		WcAddConnection(Doc, A, B, { FVector2D(2010.0, 300.0) });	// 世界の端（2016）から 16m 以内
-		WcExpectOnly(*this, TEXT("CHK-07 世界の端を通る"), Doc, TEXT("CHK-07"));
+		WcAddConnection(Doc, A, B, { FVector2D(2010.0, 300.0) });
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		TestEqual(TEXT("CHK-07 世界の端の経由点：作れなかった接続が 1 つ"), Plan.Unrouted.Num(), 1);
+		WcExpectOnly(*this, TEXT("CHK-07 世界の端を通る"), Doc, Plan, TEXT("CHK-07"));
+	}
+	{
+		// 検査の規則そのもの：世界の端から 16m 以内を通る街道（計画へ手で足す）を誤りにする。
+		FEvsWorldDoc Doc = WcMakeDoc();
+		const FString A = WcAddTown(Doc, 1800.0, 0.0, 80.0);
+		const FString B = WcAddTown(Doc, 1800.0, 600.0, 80.0);
+		WcAddConnection(Doc, A, B);
+		FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		FEvsGenStrip Strip;
+		Strip.OwnerId = Doc.Roads.Connections[0].Id;
+		Strip.Kind = TEXT("Highway");
+		Strip.WidthM = 6.0;
+		Strip.PointsM = { FVector2D(1880.0, 0.0), FVector2D(2010.0, 300.0), FVector2D(1880.0, 600.0) };
+		Plan.Highways = { Strip };
+		Plan.Unrouted.Reset();
+		WcExpectOnly(*this, TEXT("CHK-07 世界の端から 16m 以内を通る"), Doc, Plan, TEXT("CHK-07"));
 	}
 
-	// ---- CHK-08 橋：橋は未実装なので、仮の橋の評価はすべて「注意」で、誤りにならない ----
+	// ---- CHK-08 橋：経路探索は川を 60〜120 度で渡る。検査は川を渡る所を橋とみなして、角度と長さを「注意」で出す ----
 	{
 		FEvsWorldDoc Doc = WcMakeDoc();
 		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
@@ -346,27 +424,32 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		WcAddRiver(Doc, 20.0, { FVector2D(-2100.0, 350.0), FVector2D(2100.0, 350.0) });	// 街道と直角
 		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
 		const FEvsCheckIssue* Warning = WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Warning);
-		TestNotNull(TEXT("CHK-08 川を渡る街道に、仮の橋の注意が出る"), Warning);
-		TestNull(TEXT("CHK-08 橋の未実装を、誤りにしない"), WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Error));
+		TestNotNull(TEXT("CHK-08 川を渡る街道に、橋の注意が出る"), Warning);
+		TestNull(TEXT("CHK-08 橋を、誤りにしない"), WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Error));
 		if (Warning)
 		{
 			TestFalse(TEXT("CHK-08 直角に渡るなら、角度と長さの範囲外は言わない"), Warning->Message.Contains(TEXT("範囲外")) || Warning->Message.Contains(TEXT("を超えます")));
 		}
+		TestFalse(FString::Printf(TEXT("CHK-07 川を渡る街道に誤りは出ない。実際の結果：%s"), *WcDescribe(Issues)), EvsWorldCheck::HasError(Issues));
 	}
 	{
+		// 街道と 30 度で交わる川でも、経路探索は川と 60〜120 度の移動で渡る。橋が 1 つ作られ、誤りは出ない。
 		FEvsWorldDoc Doc = WcMakeDoc();
 		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
 		const FString B = WcAddTown(Doc, 0.0, 700.0, 80.0);
 		WcAddConnection(Doc, A, B);
-		WcAddRiver(Doc, 20.0, { FVector2D(-1500.0, -2248.0), FVector2D(1500.0, 2948.0) });	// 街道と 30 度で交わる
-		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
-		const FEvsCheckIssue* Warning = WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Warning);
-		TestNotNull(TEXT("CHK-08 斜めに渡る街道に注意が出る"), Warning);
-		if (Warning)
+		WcAddRiver(Doc, 20.0, { FVector2D(-1500.0, -2248.0), FVector2D(1500.0, 2948.0) });
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+		TestEqual(TEXT("CHK-08 斜めの川：橋が 1 つ"), Plan.Bridges.Num(), 1);
+		TestNull(TEXT("CHK-08 斜めの川：誤りにしない"), WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Error));
+		TestFalse(FString::Printf(TEXT("CHK-07 斜めの川：誤りは出ない。実際の結果：%s"), *WcDescribe(Issues)), EvsWorldCheck::HasError(Issues));
+		if (Plan.Bridges.Num() == 1)
 		{
-			TestTrue(TEXT("CHK-08 川との角度が範囲外だと言う"), Warning->Message.Contains(TEXT("範囲外")));
+			const FVector2D BridgeDir = (Plan.Bridges[0].EndM - Plan.Bridges[0].StartM).GetSafeNormal();
+			const FVector2D RiverDir = FVector2D(3000.0, 5196.0).GetSafeNormal();
+			TestTrue(TEXT("CHK-08 斜めの川：橋が川と 60〜120 度で交わる"), FMath::Abs(FVector2D::DotProduct(BridgeDir, RiverDir)) <= FMath::Cos(FMath::DegreesToRadians(59.0)));
 		}
-		TestNull(TEXT("CHK-08 斜めでも誤りにしない"), WcFind(Issues, TEXT("CHK-08"), EEvsCheckSeverity::Error));
 	}
 
 	// ---- CHK-12 川の成立 ----

@@ -9,9 +9,11 @@
 //   - 町のならし：町の中心の基本地形の高さで、半径 + PadFlatExtraM まで平らにし、外側 PadBlendM でなめらかに元へ戻す（G3 の代わり）
 //   - 街路：町の向きに沿ったまっすぐな主街路と横の街路。碁盤型は平行な街路を2本足す（G4 の代わり）
 //   - 建物：種類ごとの数（BuildingQuota）から、利用者が置いた分を引いた数を、街路沿いに並べる。正面は街路へ向ける（G4・G5 の代わり）
-//   - 街道：町の縁から縁まで、経由点を通るまっすぐな線（G6 の代わり）
+//   - 街道（G6）：8m の費用格子の A*（門 → 経由点 → 相手の門。接続どうしは独立）で経路を探し、間引き（許容 6m）・Catmull-Rom・4m 間隔の点列に仕上げる。
+//     経路が無い接続は街道を作らず、Unrouted に記録する（CHK-07 の「経路が無い」）。門は町の縁の、最初の目標へ向かう点（G4 の門は未実装）。
 //   - 川（G2）：中心化 Catmull-Rom で 5m 間隔にし、水面は上流から下流へ上がらない。川の中を掘り、岸をなめらかに戻す。
-//   - 橋（G6）：街道（今はまっすぐな折れ線）が川の幅の範囲へ入る点と出る点の間に、橋台つきの直線の橋。街道の高さへの作用と、前後 30m の取り付けは未実装。
+//   - 橋（G6）：街道が川の幅の範囲へ入る点と出る点の間に、橋台つきの直線の橋。経路探索は川の升目を、川と 60〜120 度で交わる移動でだけ通し、その区間を直線にする。
+//     街道の高さへの作用（縦断・G7 の街道の層）と、橋の前後 30m の取り付けは未実装。
 // 未実装：植生・歩行格子（G8・G9）、検査（CHK-03〜12）、増分の生成、計画ハッシュの正式な定義、門。
 // 橋の ID の発番（補完）も未実装。意味データに同じ「接続×川」の橋があればその ID を使い、無ければ仮の名前にする。
 // 自動で並べた建物は意味データへ書き戻さない（「補完」は未実装）。利用者が置いた建物との重なりも確かめない。
@@ -71,6 +73,14 @@ struct FEvsGenBridge
 	double WaterMaxM = 0.0;		// 橋の下の水面の最大
 };
 
+// 経路が見つからず、街道を作れなかった接続（G6 の 7。CHK-07 が「経路が無い」誤りにする）。
+struct FEvsGenUnrouted
+{
+	FString ConnectionId;
+	FString Reason;
+	FVector2D ClosestM = FVector2D::ZeroVector;	// 探索が目標へ最も近づいた点（途切れた場所）
+};
+
 struct FEvsGenPlan
 {
 	TArray<FEvsGenTownPad> Pads;
@@ -78,6 +88,7 @@ struct FEvsGenPlan
 	TArray<FEvsGenBridge> Bridges;
 	TArray<FEvsGenStrip> Streets;
 	TArray<FEvsGenStrip> Highways;
+	TArray<FEvsGenUnrouted> Unrouted;	// 作れなかった接続（接続の ID の順）
 	TArray<FEvsGenBuilding> Buildings;
 	// 置ききれなかった自動の建物の数（町ID → 数）。検査は未実装なので、記録して表示するだけ。
 	TMap<FString, int32> Unplaced;

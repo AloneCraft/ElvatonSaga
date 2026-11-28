@@ -9,6 +9,7 @@
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IDesktopPlatform.h"
+#include "InputCoreTypes.h"
 #include "Misc/Paths.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
@@ -32,6 +33,15 @@ namespace EvsWorldPanelDetail
 		bool bRoad = false;
 	};
 
+	// 検査結果の一覧の 1 行。誤り・注意・未確認のどれか。
+	struct FEvsPanelCheckRow
+	{
+		FString Text;
+		FString TargetId;
+		TArray<FString> RelatedIds;
+		bool bNotRun = false;
+	};
+
 	inline const TCHAR* BuildingTypeName(EEvsBuildingType Type)
 	{
 		switch (Type)
@@ -47,9 +57,10 @@ namespace EvsWorldPanelDetail
 }
 
 // 【暫定】レベルエディターの専用タブ（実装仕様 M1_レベルエディター/05）。
-// いまあるのは、開く・保存・建物を足す・5m ずつ動かす・消す・一覧、だけである。
-// 正式には、ビューポートの取っ手で動かし、検査結果と修正候補を表示する。
+// いまあるのは、開く・保存・建物を足す・5m ずつ動かす・消す・一覧、検査結果の一覧（誤りがあれば反映しない）、取り消し・やり直し、だけである。
+// 正式には、ビューポートの取っ手で動かし、修正候補を表示する。
 using EvsWorldPanelDetail::FEvsPanelItem;
+using EvsWorldPanelDetail::FEvsPanelCheckRow;
 using EvsWorldPanelDetail::BuildingTypeName;
 
 class SEvsWorldPanel : public SCompoundWidget
@@ -163,12 +174,27 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("緑の矢印の逆（Y−）へ"), 0.0, -5.0) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Remove", "選んだ建物を消す"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRemoveSelected)) ]
 			]
+			// 取り消し・やり直し（Ctrl+Z・Ctrl+Y も同じ。このタブに入力の焦点があるとき）。押せるのは、戻せる操作があるときだけ。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SNew(SButton).Text(LOCTEXT("Undo", "取り消す")).OnClicked(FOnClicked::CreateSP(this, &SEvsWorldPanel::OnUndo))
+					.IsEnabled_Lambda([]() { const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem(); return Subsystem && Subsystem->CanUndo(); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SNew(SButton).Text(LOCTEXT("Redo", "やり直す")).OnClicked(FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRedo))
+					.IsEnabled_Lambda([]() { const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem(); return Subsystem && Subsystem->CanRedo(); })
+				]
+			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
 			[
 				SAssignNew(StatusText, STextBlock)
 				.ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
 				.AutoWrapText(true)
-				.Text(LOCTEXT("Initial", "動かすボタンの向きは、ビューポートの左下の軸の矢印（赤が X、緑が Y）と同じです。町は 50m、建物は 5m ずつ動きます。世界ID を入れるか「世界を選ぶ」で選び、「開く」を押してください（地図画像から新しい世界を作るときは「地図画像を取り込む」）。開くと地形・街路・街道・建物を生成して反映します（数秒〜十数秒）。【形だけ】検査・取り消し・川・橋・植生はまだありません。"))
+				.Text(LOCTEXT("Initial", "動かすボタンの向きは、ビューポートの左下の軸の矢印（赤が X、緑が Y）と同じです。町は 50m、建物は 5m ずつ動きます。世界ID を入れるか「世界を選ぶ」で選び、「開く」を押してください（地図画像から新しい世界を作るときは「地図画像を取り込む」）。開くと検査してから、地形・街路・街道・建物を生成して反映します（数秒〜十数秒）。検査で誤りが出たときは反映しません。「取り消す」で戻せます。【形だけ】川・橋・植生の生成はまだありません。"))
 			]
 			+ SVerticalBox::Slot().FillHeight(1.f).Padding(4.f)
 			[
@@ -177,8 +203,43 @@ public:
 				.SelectionMode(ESelectionMode::Single)
 				.OnGenerateRow(this, &SEvsWorldPanel::OnGenerateRow)
 			]
+			// 検査結果：誤り・注意・未確認の数と、1 件ずつの文。行を選ぶと、対象を上の一覧で選ぶ。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SAssignNew(CheckSummaryText, STextBlock).AutoWrapText(true)
+				.Text(LOCTEXT("CheckNone", "検査：まだ実行していません（反映の前に自動で実行します）"))
+			]
+			+ SVerticalBox::Slot().FillHeight(0.8f).Padding(4.f)
+			[
+				SAssignNew(CheckListView, SListView<TSharedPtr<FEvsPanelCheckRow>>)
+				.ListItemsSource(&CheckRows)
+				.SelectionMode(ESelectionMode::Single)
+				.OnGenerateRow(this, &SEvsWorldPanel::OnGenerateCheckRow)
+				.OnSelectionChanged_Lambda([this](TSharedPtr<FEvsPanelCheckRow> Row, ESelectInfo::Type) { SelectCheckTarget(Row); })
+			]
 		];
 		RefreshList();
+		RefreshCheckList();
+	}
+
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+
+	// Ctrl+Z で取り消し、Ctrl+Y（または Ctrl+Shift+Z）でやり直し。文字の入力欄に焦点があるときは、入力欄が先に処理する。
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
+	{
+		if (InKeyEvent.IsControlDown())
+		{
+			const FKey Key = InKeyEvent.GetKey();
+			if (Key == EKeys::Z)
+			{
+				return InKeyEvent.IsShiftDown() ? OnRedo() : OnUndo();
+			}
+			if (Key == EKeys::Y)
+			{
+				return OnRedo();
+			}
+		}
+		return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 	}
 
 	virtual ~SEvsWorldPanel() override
@@ -215,6 +276,13 @@ public:
 	FReply ClickAdd(EEvsBuildingType Type) { return OnAddBuilding(Type); }
 	FReply ClickMove(double DX, double DY) { return OnMoveSelected(DX, DY); }
 	FReply ClickRemove() { return OnRemoveSelected(); }
+	FReply ClickUndo() { return OnUndo(); }
+	FReply ClickRedo() { return OnRedo(); }
+	// 検査結果の一覧（誤り → 注意 → 未確認）の文と、数の行。
+	TArray<FString> GetCheckRowTexts() const { TArray<FString> Texts; for (const TSharedPtr<FEvsPanelCheckRow>& Row : CheckRows) { Texts.Add(Row->Text); } return Texts; }
+	FString GetCheckSummaryText() const { return CheckSummaryText.IsValid() ? CheckSummaryText->GetText().ToString() : FString(); }
+	// 検査結果の行を選んだことにする（行を押したときと同じ処理）。対象を上の一覧で選べたら true。
+	bool ClickCheckRow(int32 Index) { return CheckRows.IsValidIndex(Index) && SelectCheckTarget(CheckRows[Index]); }
 	void SetNewWorldIdText(const FString& WorldId) { NewWorldIdBox->SetText(FText::FromString(WorldId)); }
 	// 「地図画像を取り込む」の、ファイル選択の窓を飛ばした版（試験用）。画像のパスを直接渡す。
 	FReply ClickImportFile(const FString& ImagePath) { return ImportFromFile(ImagePath); }
@@ -311,6 +379,25 @@ private:
 		{
 			return;
 		}
+		// 反映の前に検査する。誤りが 1 つでもあれば反映しない（実装仕様 04「合格なら即反映」）。
+		const FEvsCheckReport& Report = Subsystem->RunCheck();
+		RefreshCheckList();
+		const FString CheckSummary = MakeCheckSummary(Report);
+		if (Report.HasError())
+		{
+			TArray<FString> Shown;
+			for (const FEvsCheckIssue& Issue : Report.Issues)
+			{
+				if (Issue.Severity == EEvsCheckSeverity::Error && Shown.Num() < 3)
+				{
+					Shown.Add(Issue.ToString());
+				}
+			}
+			const int32 Errors = Report.CountErrors();
+			SetStatus(FString::Printf(TEXT("%s。検査で誤りが %d 件あるため、反映していません（ビューポートは前の反映のままです。「取り消す」で戻せます）：%s%s"), *Prefix, Errors,
+				*FString::Join(Shown, TEXT(" / ")), Errors > Shown.Num() ? *FString::Printf(TEXT(" ほか %d 件"), Errors - Shown.Num()) : TEXT("")));
+			return;
+		}
 		const FEvsApplyResult Result = Subsystem->ApplyToLevel();
 		if (!Result.bOk)
 		{
@@ -321,9 +408,139 @@ private:
 			Result.HeightSeconds + Result.MergeSeconds + Result.ActorSeconds);
 		if (Result.Unplaced > 0)
 		{
-			Message += FString::Printf(TEXT("。町に置ききれなかった建物 %d 棟（検査は未実装）"), Result.Unplaced);
+			Message += FString::Printf(TEXT("。町に置ききれなかった建物 %d 棟"), Result.Unplaced);
 		}
-		SetStatus(Message);
+		SetStatus(Message + TEXT("。") + CheckSummary);
+	}
+
+	// 「検査：誤り 0・注意 3・未確認 8」の 1 行。未確認があるときは、合格ではないと添える。
+	static FString MakeCheckSummary(const FEvsCheckReport& Report)
+	{
+		if (!Report.bRan)
+		{
+			return TEXT("検査：まだ実行していません");
+		}
+		FString Text = FString::Printf(TEXT("検査：誤り %d・注意 %d・未確認 %d"), Report.CountErrors(), Report.CountWarnings(), Report.NotRun.Num());
+		if (Report.NotRun.Num() > 0)
+		{
+			Text += TEXT("（未確認の項目は合格ではありません。下の一覧に理由があります）");
+		}
+		return Text;
+	}
+
+	// 検査結果の一覧を作り直す。誤り → 注意 → 未確認の順。
+	void RefreshCheckList()
+	{
+		CheckRows.Reset();
+		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const FEvsCheckReport Empty;
+		const FEvsCheckReport& Report = Subsystem ? Subsystem->GetLastCheck() : Empty;
+		for (const EEvsCheckSeverity Severity : { EEvsCheckSeverity::Error, EEvsCheckSeverity::Warning })
+		{
+			for (const FEvsCheckIssue& Issue : Report.Issues)
+			{
+				if (Issue.Severity != Severity)
+				{
+					continue;
+				}
+				TSharedPtr<FEvsPanelCheckRow> Row = MakeShared<FEvsPanelCheckRow>();
+				Row->Text = FString::Printf(TEXT("%s %s"), Severity == EEvsCheckSeverity::Error ? TEXT("✖ 誤り") : TEXT("▲ 注意"), *Issue.ToString());
+				Row->TargetId = Issue.TargetId;
+				Row->RelatedIds = Issue.RelatedIds;
+				CheckRows.Add(Row);
+			}
+		}
+		for (const FEvsCheckNotRun& NotRun : Report.NotRun)
+		{
+			TSharedPtr<FEvsPanelCheckRow> Row = MakeShared<FEvsPanelCheckRow>();
+			Row->Text = FString::Printf(TEXT("▲ 未確認：%s %s"), *NotRun.CheckId, *NotRun.Reason);
+			Row->bNotRun = true;
+			CheckRows.Add(Row);
+		}
+		if (CheckSummaryText.IsValid())
+		{
+			CheckSummaryText->SetText(FText::FromString(MakeCheckSummary(Report)));
+		}
+		if (CheckListView.IsValid())
+		{
+			CheckListView->RequestListRefresh();
+		}
+	}
+
+	TSharedRef<ITableRow> OnGenerateCheckRow(TSharedPtr<FEvsPanelCheckRow> Row, const TSharedRef<STableViewBase>& Owner)
+	{
+		return SNew(STableRow<TSharedPtr<FEvsPanelCheckRow>>, Owner)
+			[
+				SNew(STextBlock).Text(FText::FromString(Row->Text)).AutoWrapText(true)
+			];
+	}
+
+	// 検査結果の行を選んだとき、対象（町・建物・街道）を上の一覧で選ぶ。対象が一覧に無ければ、関係する ID を順に試す。
+	// 【暫定】ビューポートの視点を位置へ寄せることは、まだしない。
+	bool SelectCheckTarget(const TSharedPtr<FEvsPanelCheckRow>& Row)
+	{
+		if (!Row.IsValid() || Row->bNotRun)
+		{
+			return false;
+		}
+		if (SelectRow(Row->TargetId))
+		{
+			return true;
+		}
+		for (const FString& Related : Row->RelatedIds)
+		{
+			if (SelectRow(Related))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// 取り消し・やり直しのあと、選んでいた行が無くなっていたら、その町を選ぶ。そのうえで検査して反映し直す。
+	void AfterUndoRedo(const FString& Prefix, const FString& PreviousId, const FString& PreviousTownId)
+	{
+		if (!SelectRow(PreviousId))
+		{
+			SelectRow(PreviousTownId);
+		}
+		ApplyAndReport(Prefix);
+	}
+
+	FReply OnUndo()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
+		const FString PreviousId = Selected.IsValid() ? Selected->Id : FString();
+		const FString PreviousTownId = Selected.IsValid() ? Selected->TownId : FString();
+		FString Error;
+		if (Subsystem && Subsystem->Undo(Error))
+		{
+			AfterUndoRedo(TEXT("取り消しました（未保存）"), PreviousId, PreviousTownId);
+		}
+		else
+		{
+			SetStatus(TEXT("取り消せません：") + (Subsystem ? Error : FString(TEXT("エディターの機能が見つかりません"))));
+		}
+		return FReply::Handled();
+	}
+
+	FReply OnRedo()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
+		const FString PreviousId = Selected.IsValid() ? Selected->Id : FString();
+		const FString PreviousTownId = Selected.IsValid() ? Selected->TownId : FString();
+		FString Error;
+		if (Subsystem && Subsystem->Redo(Error))
+		{
+			AfterUndoRedo(TEXT("やり直しました（未保存）"), PreviousId, PreviousTownId);
+		}
+		else
+		{
+			SetStatus(TEXT("やり直せません：") + (Subsystem ? Error : FString(TEXT("エディターの機能が見つかりません"))));
+		}
+		return FReply::Handled();
 	}
 
 	TSharedPtr<FEvsPanelItem> GetSelected() const
@@ -470,6 +687,7 @@ private:
 		else
 		{
 			SetStatus(TEXT("足せません：") + Error);
+			RefreshCheckList();	// 検査で断られたときは、何が悪かったかを検査の一覧に出す
 		}
 		return FReply::Handled();
 	}
@@ -512,6 +730,7 @@ private:
 		else
 		{
 			SetStatus(TEXT("動かせません：") + Error);
+			RefreshCheckList();	// 検査で断られたときは、何が悪かったかを検査の一覧に出す
 		}
 		return FReply::Handled();
 	}
@@ -535,6 +754,7 @@ private:
 		else
 		{
 			SetStatus(TEXT("消せません：") + Error);
+			RefreshCheckList();	// 検査で断られたときは、何が悪かったかを検査の一覧に出す
 		}
 		return FReply::Handled();
 	}
@@ -546,6 +766,9 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> WorldCombo;
 	TArray<TSharedPtr<FString>> WorldIdOptions;
 	TSharedPtr<STextBlock> StatusText;
+	TArray<TSharedPtr<FEvsPanelCheckRow>> CheckRows;
+	TSharedPtr<SListView<TSharedPtr<FEvsPanelCheckRow>>> CheckListView;
+	TSharedPtr<STextBlock> CheckSummaryText;
 	FDelegateHandle ChangedHandle;
 };
 

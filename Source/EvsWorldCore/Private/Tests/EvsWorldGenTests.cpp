@@ -341,19 +341,23 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s：橋の中央は川の中"), *ConnectionId), DistanceToRiver(Middle) < Half);
 		TestTrue(FString::Printf(TEXT("%s：橋の両端は川の幅の外（橋台）"), *ConnectionId),
 			DistanceToRiver(Bridge->StartM) >= Half - 0.01 && DistanceToRiver(Bridge->EndM) >= Half - 0.01);
-		// 橋は街道の上にある。
-		bool bOnHighway = false;
-		for (int32 Index = 1; Index < Highway->PointsM.Num(); ++Index)
+		// 橋は街道の上にある：橋の両端と真ん中が、街道の折れ線（どの線分でもよい）から 0.5m 以内。
+		// 経路探索（G6）の街道は 4m おきの点なので、橋の区間も何本もの線分に分かれる。
+		const auto DistanceToHighway = [&](const FVector2D& P)
 		{
-			const FVector2D AB = Highway->PointsM[Index] - Highway->PointsM[Index - 1];
-			const auto DistanceToHighway = [&](const FVector2D& P)
+			double Best = TNumericLimits<double>::Max();
+			for (int32 Index = 1; Index < Highway->PointsM.Num(); ++Index)
 			{
-				const double T = FMath::Clamp(FVector2D::DotProduct(P - Highway->PointsM[Index - 1], AB) / AB.SizeSquared(), 0.0, 1.0);
-				return FVector2D::Distance(P, Highway->PointsM[Index - 1] + AB * T);
-			};
-			bOnHighway |= DistanceToHighway(Bridge->StartM) < 1.0e-3 && DistanceToHighway(Bridge->EndM) < 1.0e-3;
-		}
-		TestTrue(FString::Printf(TEXT("%s：橋が街道の線の上にある"), *ConnectionId), bOnHighway);
+				const FVector2D AB = Highway->PointsM[Index] - Highway->PointsM[Index - 1];
+				const double T = AB.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(P - Highway->PointsM[Index - 1], AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+				Best = FMath::Min(Best, FVector2D::Distance(P, Highway->PointsM[Index - 1] + AB * T));
+			}
+			return Best;
+		};
+		const double OffStart = DistanceToHighway(Bridge->StartM);
+		const double OffEnd = DistanceToHighway(Bridge->EndM);
+		const double OffMiddle = DistanceToHighway(Middle);
+		TestTrue(FString::Printf(TEXT("%s：橋が街道の線の上にある（ずれ %.2f・%.2f・%.2fm）"), *ConnectionId, OffStart, OffMiddle, OffEnd), OffStart < 0.5 && OffEnd < 0.5 && OffMiddle < 0.5);
 		// 橋面：両岸の地面の高い方以上、橋の下の水面の最大 + 3.0m 以上。
 		const double Ground = FMath::Max(Terrain.HeightM(Bridge->StartM.X, Bridge->StartM.Y), Terrain.HeightM(Bridge->EndM.X, Bridge->EndM.Y));
 		TestTrue(FString::Printf(TEXT("%s：橋面が両岸の地面以上"), *ConnectionId), Bridge->DeckHeightM >= Ground - 1.0e-9);
@@ -409,6 +413,214 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 		else
 		{
 			AddInfo(TEXT("W1 を読めなかったので、川の無い世界の確認を省いた"));
+		}
+	}
+	return true;
+}
+
+// 街道の経路探索（G6）：急な山を回り込む、経由点を通る、川は橋で渡る、通れなければ「作れなかった接続」、同じ入力から同じ経路。
+namespace
+{
+	FEvsWorldDoc RtMakeDoc()
+	{
+		FEvsWorldDoc Doc;
+		Doc.World.WorldId = TEXT("RTTEST");
+		Doc.World.Name = TEXT("経路の試験");
+		Doc.World.Seed = 4242;
+		Doc.World.SizeM = 4032;
+		Doc.World.NextSerial = 1;
+		return Doc;
+	}
+
+	FString RtAddTown(FEvsWorldDoc& Doc, double X, double Y, double Radius)
+	{
+		FEvsTownDef Town;
+		Town.Id = EvsWorldDocOps::IssueId(Doc, TEXT("TWN"));
+		Town.Name = Town.Id;
+		Town.Center = FVector2D(X, Y);
+		Town.RadiusM = Radius;
+		Doc.Towns.Add(Town);
+		return Town.Id;
+	}
+
+	FString RtAddConnection(FEvsWorldDoc& Doc, const FString& From, const FString& To, const TArray<FVector2D>& Waypoints = TArray<FVector2D>())
+	{
+		FEvsConnectionDef Connection;
+		Connection.Id = EvsWorldDocOps::IssueId(Doc, TEXT("CON"));
+		Connection.FromTown = From;
+		Connection.ToTown = To;
+		Connection.WidthM = 6.0;
+		Connection.Waypoints = Waypoints;
+		Doc.Roads.Connections.Add(Connection);
+		return Connection.Id;
+	}
+
+	void RtAddMountain(FEvsWorldDoc& Doc, double X, double Y, double Radius, double Peak)
+	{
+		FEvsMountainDef Mountain;
+		Mountain.Id = EvsWorldDocOps::IssueId(Doc, TEXT("MTN"));
+		Mountain.Center = FVector2D(X, Y);
+		Mountain.RadiusM = FVector2D(Radius, Radius);
+		Mountain.PeakHeightM = Peak;
+		Doc.Sketch.Mountains.Add(Mountain);
+	}
+
+	double RtLength(const TArray<FVector2D>& Points)
+	{
+		double Total = 0.0;
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			Total += FVector2D::Distance(Points[Index - 1], Points[Index]);
+		}
+		return Total;
+	}
+
+	double RtDistanceToSegment(const FVector2D& P, const FVector2D& A, const FVector2D& B)
+	{
+		const FVector2D AB = B - A;
+		const double LengthSq = AB.SizeSquared();
+		const double T = LengthSq > 0.0 ? FMath::Clamp(FVector2D::DotProduct(P - A, AB) / LengthSq, 0.0, 1.0) : 0.0;
+		return FVector2D::Distance(P, A + AB * T);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldGenRouteTest, "Evs.Core.WorldGen.Route", EvsWorldGenTestFlags)
+bool FEvsWorldGenRouteTest::RunTest(const FString& Parameters)
+{
+	// ---- 急な山：真上を通らず、回り込む。通れない勾配（20% 超）の所を通らない ----
+	{
+		FEvsWorldDoc Doc = RtMakeDoc();
+		const FString A = RtAddTown(Doc, 0.0, 0.0, 100.0);
+		const FString B = RtAddTown(Doc, 0.0, 800.0, 80.0);
+		const FString Connection = RtAddConnection(Doc, A, B);
+		RtAddMountain(Doc, 0.0, 400.0, 150.0, 600.0);	// 街道の真上。縁の近くまで急な斜面
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		const FEvsGenStrip* Highway = FindStrip(Plan.Highways, Connection);
+		if (TestNotNull(TEXT("急な山：街道が作られる"), Highway) && Highway->PointsM.Num() >= 2)
+		{
+			TestEqual(TEXT("急な山：作れなかった接続は無い"), Plan.Unrouted.Num(), 0);
+			const FEvsGenTerrain Terrain(Doc.MakeTerrainSampler(), Plan.Pads);
+			double WorstSlope = 0.0;
+			double MinDistanceToPeak = TNumericLimits<double>::Max();
+			for (const FVector2D& P : Highway->PointsM)
+			{
+				const double Gx = (Terrain.HeightM(P.X + 8.0, P.Y) - Terrain.HeightM(P.X - 8.0, P.Y)) / 16.0;
+				const double Gy = (Terrain.HeightM(P.X, P.Y + 8.0) - Terrain.HeightM(P.X, P.Y - 8.0)) / 16.0;
+				WorstSlope = FMath::Max(WorstSlope, FMath::Sqrt(Gx * Gx + Gy * Gy));
+				MinDistanceToPeak = FMath::Min(MinDistanceToPeak, FVector2D::Distance(P, FVector2D(0.0, 400.0)));
+			}
+			TestTrue(FString::Printf(TEXT("急な山：街道の勾配が通れない勾配（20%%）を超えない（最大 %.1f%%）"), WorstSlope * 100.0), WorstSlope <= 0.25);
+			TestTrue(FString::Printf(TEXT("急な山：山の中ほどを通らない（山の中心まで最短 %.0fm）"), MinDistanceToPeak), MinDistanceToPeak > 100.0);
+			TestTrue(TEXT("急な山：直線（620m）より遠回りになる"), RtLength(Highway->PointsM) > 640.0);
+			TestTrue(TEXT("急な山：始まりは出発の町の縁"), FMath::IsNearlyEqual(FVector2D::Distance(Highway->PointsM[0], FVector2D(0.0, 0.0)), 100.0, 1.0e-6));
+			TestTrue(TEXT("急な山：終わりは到着の町の縁"), FMath::IsNearlyEqual(FVector2D::Distance(Highway->PointsM.Last(), FVector2D(0.0, 800.0)), 80.0, 1.0e-6));
+			bool bSpacing = true;
+			for (int32 Index = 1; Index < Highway->PointsM.Num(); ++Index)
+			{
+				const double D = FVector2D::Distance(Highway->PointsM[Index - 1], Highway->PointsM[Index]);
+				bSpacing &= D > 1.0e-6 && D <= 4.0 + 1.0e-6;
+			}
+			TestTrue(TEXT("急な山：点の間隔が 4m 以下"), bSpacing);
+		}
+		TestEqual(TEXT("急な山：同じ入力から同じ計画"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)), EvsWorldGen::PlanHash(Plan));
+	}
+
+	// ---- 経由点：その点を通る ----
+	{
+		FEvsWorldDoc Doc = RtMakeDoc();
+		const FString A = RtAddTown(Doc, 0.0, 0.0, 100.0);
+		const FString B = RtAddTown(Doc, 0.0, 500.0, 80.0);
+		const FVector2D Waypoint(300.0, 250.0);
+		const FString Connection = RtAddConnection(Doc, A, B, { Waypoint });
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		const FEvsGenStrip* Highway = FindStrip(Plan.Highways, Connection);
+		if (TestNotNull(TEXT("経由点：街道が作られる"), Highway))
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (const FVector2D& P : Highway->PointsM)
+			{
+				Nearest = FMath::Min(Nearest, FVector2D::Distance(P, Waypoint));
+			}
+			TestTrue(FString::Printf(TEXT("経由点：街道が経由点を通る（最短 %.6fm）"), Nearest), Nearest < 1.0e-6);
+			// 門どうしを直接結ぶ距離（約 320m）より、経由点を通るぶん長い（経由点を通る折れ線は約 600m）。
+			TestTrue(TEXT("経由点：経由点を通るぶん遠回りになる"), RtLength(Highway->PointsM) > 500.0);
+		}
+	}
+
+	// ---- 川：橋で渡る。川の幅の中は橋の区間だけ ----
+	{
+		FEvsWorldDoc Doc = RtMakeDoc();
+		const FString A = RtAddTown(Doc, 0.0, 0.0, 100.0);
+		const FString B = RtAddTown(Doc, 0.0, 700.0, 80.0);
+		const FString Connection = RtAddConnection(Doc, A, B);
+		FEvsRiverDef River;
+		River.Id = EvsWorldDocOps::IssueId(Doc, TEXT("RIV"));
+		River.Name = River.Id;
+		River.WidthM = 20.0;
+		River.DepthM = 3.0;
+		River.Points = { FVector2D(-2100.0, 350.0), FVector2D(2100.0, 350.0) };
+		Doc.Sketch.Rivers.Add(River);
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		const FEvsGenStrip* Highway = FindStrip(Plan.Highways, Connection);
+		if (TestNotNull(TEXT("川：街道が作られる"), Highway) && TestEqual(TEXT("川：橋が 1 つ"), Plan.Bridges.Num(), 1))
+		{
+			const FEvsGenBridge& Bridge = Plan.Bridges[0];
+			TestEqual(TEXT("川：橋の接続"), Bridge.ConnectionId, Connection);
+			TestEqual(TEXT("川：橋の川"), Bridge.RiverId, River.Id);
+			TestTrue(FString::Printf(TEXT("川：橋の長さが 60m 以下（%.1fm）"), Bridge.LengthM), Bridge.LengthM <= EvsWorldGen::BridgeMaxLengthM);
+			const FVector2D BridgeDir = (Bridge.EndM - Bridge.StartM).GetSafeNormal();
+			TestTrue(TEXT("川：橋が川と 60〜120 度で交わる"), FMath::Abs(BridgeDir.X) <= 0.5 + 1.0e-6);	// 川は X 方向
+			// 川の幅（中心線から 10m）の中にある街道の点は、すべて橋の上にある。
+			bool bOnlyOnBridge = true;
+			for (const FVector2D& P : Highway->PointsM)
+			{
+				if (FMath::Abs(P.Y - 350.0) < River.WidthM * 0.5 - 0.01)
+				{
+					bOnlyOnBridge &= RtDistanceToSegment(P, Bridge.StartM, Bridge.EndM) < 0.01;
+				}
+			}
+			TestTrue(TEXT("川：川の幅の中の街道は、橋の区間だけ"), bOnlyOnBridge);
+			TestTrue(TEXT("川：橋面と水面の間隔が 3.0m 以上"), Bridge.DeckHeightM - Bridge.WaterMaxM >= EvsWorldGen::BridgeClearanceM - 1.0e-9);
+		}
+	}
+
+	// ---- 通れない：町 B の周りがすべて急な斜面なら、街道は作らず「作れなかった接続」に記録する ----
+	{
+		FEvsWorldDoc Doc = RtMakeDoc();
+		const FString A = RtAddTown(Doc, 0.0, 0.0, 100.0);
+		const FString B = RtAddTown(Doc, 0.0, 800.0, 80.0);
+		const FString Connection = RtAddConnection(Doc, A, B);
+		RtAddMountain(Doc, 0.0, 800.0, 500.0, 600.0);	// 町 B が高い山の頂にあり、周りはすべて急な斜面
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		TestEqual(TEXT("通れない：街道が作られない"), Plan.Highways.Num(), 0);
+		if (TestEqual(TEXT("通れない：作れなかった接続が 1 つ"), Plan.Unrouted.Num(), 1))
+		{
+			TestEqual(TEXT("通れない：接続の ID"), Plan.Unrouted[0].ConnectionId, Connection);
+			TestFalse(TEXT("通れない：理由が書いてある"), Plan.Unrouted[0].Reason.IsEmpty());
+			TestTrue(TEXT("通れない：途切れた場所が、出発の町より到着の町に近い"),
+				FVector2D::Distance(Plan.Unrouted[0].ClosestM, FVector2D(0.0, 800.0)) < FVector2D::Distance(FVector2D(0.0, 0.0), FVector2D(0.0, 800.0)));
+		}
+		TestEqual(TEXT("通れない：橋も作られない"), Plan.Bridges.Num(), 0);
+		TestEqual(TEXT("通れない：同じ入力から同じ計画"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)), EvsWorldGen::PlanHash(Plan));
+	}
+
+	// ---- 試験世界 T1：すべての接続に街道があり、接続の並び順で結果が変わらない ----
+	{
+		FEvsWorldDoc Doc;
+		if (TestTrue(TEXT("試験世界 T1 を読める"), LoadT1(*this, Doc)))
+		{
+			const double Start = FPlatformTime::Seconds();
+			const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+			AddInfo(FString::Printf(TEXT("T1 の計画を作る時間：%.2f 秒"), FPlatformTime::Seconds() - Start));
+			TestEqual(TEXT("T1：接続の数だけ街道がある"), Plan.Highways.Num(), Doc.Roads.Connections.Num());
+			TestEqual(TEXT("T1：作れなかった接続は無い"), Plan.Unrouted.Num(), 0);
+			TestEqual(TEXT("T1：橋は 2 つ"), Plan.Bridges.Num(), 2);
+			FEvsWorldDoc Reversed = Doc;
+			for (int32 Low = 0, High = Reversed.Roads.Connections.Num() - 1; Low < High; ++Low, --High)
+			{
+				Reversed.Roads.Connections.Swap(Low, High);
+			}
+			TestEqual(TEXT("T1：接続の並び順を変えても計画が同じ（接続どうしは独立に探索する）"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Reversed)), EvsWorldGen::PlanHash(Plan));
 		}
 	}
 	return true;

@@ -1,7 +1,9 @@
 #include "EvsMapImportEditor.h"
 #include "EvsCoreLog.h"
 #include "EvsMapImport.h"
+#include "EvsWorldCheck.h"
 #include "EvsWorldDoc.h"
+#include "EvsWorldGen.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -230,6 +232,7 @@ FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportReques
 	const double CellM = static_cast<double>(Request.SizeM) / Result.ImageWidth;
 	const double Half = Request.SizeM * 0.5;
 	TArray<FVector2D> TownCenters;
+	TMap<FString, FEvsMapImportSkippedLabel> TownLabels;	// 町ID → 元の札（検査で外すときに使う）
 	for (int32 Index = 0; Index < Labels.Num(); ++Index)
 	{
 		const FEvsMapLabel& Label = Labels[Index];
@@ -297,6 +300,45 @@ FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportReques
 		Town.BuildingQuota.Add(TEXT("Inn"), 1);
 		Doc.Towns.Add(Town);
 		TownCenters.Add(CenterWorld);
+		FEvsMapImportSkippedLabel& Info = TownLabels.Add(Town.Id);
+		Info.Number = Number;
+		Info.CenterPixel = Label.Center;
+		Info.CenterWorldM = CenterWorld;
+	}
+
+	// 4b. 検査（仕様書 04）で誤りの出る町は、町にしない（山の上の札など。札の対応表が無いと、洞窟や塔の印も町の候補になる）。
+	// 町を外すと、ほかの町の結果も変わることがあるので、誤りがなくなるまで繰り返す（DEC-123）。
+	for (int32 Round = 0; Round < 8 && Doc.Towns.Num() > 0; ++Round)
+	{
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
+		TMap<FString, FString> BadTowns;	// 町ID → 最初の誤りの文
+		for (const FEvsCheckIssue& Issue : Issues)
+		{
+			if (Issue.Severity != EEvsCheckSeverity::Error)
+			{
+				continue;
+			}
+			// 1 つの誤りで外す町は 1 つだけ（「近すぎる」の組なら先の町）。組の片方をもう外すなら、相手は残して次の回で確かめ直す。
+			TArray<FString> Ids = Issue.RelatedIds;
+			Ids.Insert(Issue.TargetId, 0);
+			Ids.RemoveAll([&TownLabels](const FString& Id) { return !TownLabels.Contains(Id); });
+			const bool bAlreadyHandled = Ids.ContainsByPredicate([&BadTowns](const FString& Id) { return BadTowns.Contains(Id); });
+			if (!bAlreadyHandled && Ids.Num() > 0)
+			{
+				BadTowns.Add(Ids[0], Issue.ToString());
+			}
+		}
+		if (BadTowns.Num() == 0)
+		{
+			break;
+		}
+		Doc.Towns.RemoveAll([&BadTowns](const FEvsTownDef& Town) { return BadTowns.Contains(Town.Id); });
+		for (const TPair<FString, FString>& Bad : BadTowns)
+		{
+			FEvsMapImportSkippedLabel Skipped = TownLabels.FindChecked(Bad.Key);
+			Skipped.Reason = TEXT("町にすると検査で誤りが出る：") + Bad.Value;
+			Result.Skipped.Add(Skipped);
+		}
 	}
 	Result.TownsCreated = Doc.Towns.Num();
 

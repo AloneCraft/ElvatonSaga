@@ -538,6 +538,761 @@ bool EvsWorldGen::CheckManualBuilding(const FEvsWorldDoc& Doc, const FString& Bu
 	return true;
 }
 
+// ---------------- 街道の経路探索（G6） ----------------
+
+namespace
+{
+	constexpr double EvsRouteCellM = 8.0;				// 費用格子の升目
+	constexpr double EvsRouteImpassableSlope = 0.20;	// 通れない勾配
+	constexpr double EvsRouteSlopeRef = 0.08;			// 費用の勾配の基準
+	constexpr double EvsRouteTownMarginM = 50.0;		// 他の町の半径に足す幅
+	constexpr double EvsRouteEdgeM = 16.0;				// 世界の端から通れない幅
+	constexpr double EvsRouteRiverMarginM = 4.0;		// 川の升目：中心線から widthM/2 + 4
+	constexpr double EvsRouteRiverCost = 400.0;			// 川の升目へ入る費用
+	constexpr double EvsRouteBridgeAtM = 24.0;			// bridgeAt の点から、川の升目を通れる距離
+	constexpr double EvsRouteRiverAngleCos = 0.5;		// 川との角度 60〜120 度 = |cos| が 0.5 以下
+	constexpr double EvsRouteSimplifyM = 6.0;			// 間引きの許容
+	constexpr double EvsRouteSampleM = 4.0;				// 仕上げの点の間隔
+	constexpr double EvsRouteCellReachM = 5.7;			// 升目の中心から角までの距離（半対角 5.66m の切り上げ）
+	constexpr double EvsRouteTownSlackM = 0.5;			// 他の町の円の外へ余分にとる幅（升目の間を結ぶ弦が円へ食い込む分）
+
+	bool EvsRoutePointInPolygon(const FVector2D& P, const TArray<FVector2D>& Poly)
+	{
+		bool bInside = false;
+		for (int32 I = 0, J = Poly.Num() - 1; I < Poly.Num(); J = I++)
+		{
+			const FVector2D& A = Poly[I];
+			const FVector2D& B = Poly[J];
+			if ((A.Y > P.Y) != (B.Y > P.Y) && P.X < (B.X - A.X) * (P.Y - A.Y) / (B.Y - A.Y) + A.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	double EvsRouteDistanceToPolygonEdges(const FVector2D& P, const TArray<FVector2D>& Poly)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (int32 I = 0; I < Poly.Num(); ++I)
+		{
+			Best = FMath::Min(Best, DistanceToSegment(P, Poly[I], Poly[(I + 1) % Poly.Num()]));
+		}
+		return Best;
+	}
+
+	// 2本の線分が内側で交わるか。
+	bool EvsRouteSegmentsCross(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
+	{
+		auto Cross = [](const FVector2D& U, const FVector2D& V) { return U.X * V.Y - U.Y * V.X; };
+		const double O1 = Cross(B - A, C - A);
+		const double O2 = Cross(B - A, D - A);
+		const double O3 = Cross(D - C, A - C);
+		const double O4 = Cross(D - C, B - C);
+		return ((O1 > 0.0 && O2 < 0.0) || (O1 < 0.0 && O2 > 0.0)) && ((O3 > 0.0 && O4 < 0.0) || (O3 < 0.0 && O4 > 0.0));
+	}
+
+	// 折れ線 Pts の Lo〜Hi を Douglas-Peucker で間引き、残す点を Keep に立てる（Lo と Hi は必ず残す）。
+	void EvsRouteSimplify(const TArray<FVector2D>& Pts, double Tolerance, TArray<bool>& Keep)
+	{
+		Keep.Init(false, Pts.Num());
+		if (Pts.Num() == 0)
+		{
+			return;
+		}
+		Keep[0] = true;
+		Keep[Pts.Num() - 1] = true;
+		TArray<TPair<int32, int32>> Stack;
+		Stack.Add({ 0, Pts.Num() - 1 });
+		while (Stack.Num() > 0)
+		{
+			const TPair<int32, int32> Range = Stack.Pop();
+			double Worst = -1.0;
+			int32 WorstIndex = -1;
+			for (int32 K = Range.Key + 1; K < Range.Value; ++K)
+			{
+				const double D = DistanceToSegment(Pts[K], Pts[Range.Key], Pts[Range.Value]);
+				if (D > Worst)
+				{
+					Worst = D;
+					WorstIndex = K;
+				}
+			}
+			if (WorstIndex >= 0 && Worst > Tolerance)
+			{
+				Keep[WorstIndex] = true;
+				Stack.Add({ Range.Key, WorstIndex });
+				Stack.Add({ WorstIndex, Range.Value });
+			}
+		}
+	}
+
+	// A から B までの線（まっすぐ、または P0・P3 を隣の点にした Catmull-Rom）を、ほぼ 4m 間隔の点にして Out へ足す。A は足さず、B は必ず足す。
+	void EvsRouteAppendSegment(TArray<FVector2D>& Out, const FVector2D& P0, const FVector2D& A, const FVector2D& B, const FVector2D& P3, bool bStraight)
+	{
+		const double Chord = FVector2D::Distance(A, B);
+		if (Chord < 1.0e-9)
+		{
+			return;
+		}
+		TArray<FVector2D> Dense;
+		Dense.Add(A);
+		if (bStraight)
+		{
+			Dense.Add(B);
+		}
+		else
+		{
+			const int32 Steps = FMath::Max(8, FMath::CeilToInt32(Chord / 2.0));
+			for (int32 Step = 1; Step <= Steps; ++Step)
+			{
+				Dense.Add(EvsRiverCatmullRom(P0, A, B, P3, static_cast<double>(Step) / Steps));
+			}
+		}
+		TArray<double> Cumulative;
+		Cumulative.Add(0.0);
+		for (int32 I = 1; I < Dense.Num(); ++I)
+		{
+			Cumulative.Add(Cumulative.Last() + FVector2D::Distance(Dense[I - 1], Dense[I]));
+		}
+		const double Total = Cumulative.Last();
+		const int32 Pieces = FMath::Max(1, FMath::CeilToInt32(Total / EvsRouteSampleM));
+		int32 Segment = 1;
+		for (int32 K = 1; K < Pieces; ++K)
+		{
+			const double Target = Total * static_cast<double>(K) / static_cast<double>(Pieces);
+			while (Segment < Dense.Num() - 1 && Cumulative[Segment] < Target)
+			{
+				++Segment;
+			}
+			const double Span = Cumulative[Segment] - Cumulative[Segment - 1];
+			const double T = Span > 0.0 ? FMath::Clamp((Target - Cumulative[Segment - 1]) / Span, 0.0, 1.0) : 0.0;
+			Out.Add(FMath::Lerp(Dense[Segment - 1], Dense[Segment], T));
+		}
+		Out.Add(B);
+	}
+
+	struct FEvsRouteNode
+	{
+		double F = 0.0;
+		double G = 0.0;
+		int32 Idx = 0;
+	};
+
+	// 費用格子。世界全体を 8m の升目にする。勾配は川を掘る前の高さ（基本地形 + 町のならし）から求める
+	// （川の升目は橋でだけ通り、橋の前後の道は G7 の街道の層が地面と無関係に作るので、川の掘り込みの斜面は見ない）。
+	class FEvsRouteGrid
+	{
+	public:
+		const FEvsWorldDoc& Doc;
+		FEvsGenTerrain Terrain;
+		double Half;
+		int32 N;
+		TArray<uint8> Blocked;		// 1：noRoad の保護範囲にかかる升目
+		TArray<int16> TownAt;		// 町の周り（radiusM + 50）に入る升目の、町の番号 + 1
+		TArray<int16> RiverAt;		// 川の升目の、計画の川の番号 + 1（川が無ければ空）
+		TArray<float> RiverDist;	// 川の中心線までの距離（RiverAt と対）
+		TArray<float> RiverDirX;
+		TArray<float> RiverDirY;
+		TArray<float> Slope;		// 勾配（まだ計算していなければ負）
+		TArray<double> GCost;
+		TArray<int32> Parent;
+		TArray<int32> Stamp;
+		int32 Generation = 0;
+		TArray<FEvsRouteNode> Heap;
+
+		FEvsRouteGrid(const FEvsWorldDoc& InDoc, const FEvsTerrainSampler& Base, const FEvsGenPlan& Plan)
+			: Doc(InDoc)
+			, Terrain(Base, Plan.Pads)
+			, Half(InDoc.World.SizeM * 0.5)
+			, N(FMath::Max(1, FMath::CeilToInt32(InDoc.World.SizeM / EvsRouteCellM)))
+		{
+			Blocked.SetNumZeroed(N * N);
+			TownAt.SetNumZeroed(N * N);
+			Slope.Init(-1.0f, N * N);
+			for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+			{
+				if (!Area.NoRoad || Area.Polygon.Num() < 3)
+				{
+					continue;
+				}
+				FVector2D Min = Area.Polygon[0];
+				FVector2D Max = Area.Polygon[0];
+				for (const FVector2D& P : Area.Polygon)
+				{
+					Min = FVector2D(FMath::Min(Min.X, P.X), FMath::Min(Min.Y, P.Y));
+					Max = FVector2D(FMath::Max(Max.X, P.X), FMath::Max(Max.Y, P.Y));
+				}
+				int32 I0, J0, I1, J1;
+				CellRange(Min, Max, EvsRouteCellReachM, I0, J0, I1, J1);
+				for (int32 J = J0; J <= J1; ++J)
+				{
+					for (int32 I = I0; I <= I1; ++I)
+					{
+						const FVector2D C = Center(I, J);
+						if (EvsRoutePointInPolygon(C, Area.Polygon) || EvsRouteDistanceToPolygonEdges(C, Area.Polygon) < EvsRouteCellReachM)
+						{
+							Blocked[J * N + I] = 1;
+						}
+					}
+				}
+			}
+			for (int32 TownIndex = 0; TownIndex < Doc.Towns.Num(); ++TownIndex)
+			{
+				const FEvsTownDef& Town = Doc.Towns[TownIndex];
+				const double Reach = Town.RadiusM + EvsRouteTownMarginM + EvsRouteTownSlackM;
+				int32 I0, J0, I1, J1;
+				CellRange(Town.Center, Town.Center, Reach, I0, J0, I1, J1);
+				for (int32 J = J0; J <= J1; ++J)
+				{
+					for (int32 I = I0; I <= I1; ++I)
+					{
+						if (TownAt[J * N + I] == 0 && FVector2D::Distance(Center(I, J), Town.Center) < Reach)
+						{
+							TownAt[J * N + I] = static_cast<int16>(TownIndex + 1);
+						}
+					}
+				}
+			}
+			if (Plan.Rivers.Num() > 0)
+			{
+				RiverAt.SetNumZeroed(N * N);
+				RiverDist.Init(TNumericLimits<float>::Max(), N * N);
+				RiverDirX.SetNumZeroed(N * N);
+				RiverDirY.SetNumZeroed(N * N);
+				for (int32 RiverIndex = 0; RiverIndex < Plan.Rivers.Num(); ++RiverIndex)
+				{
+					const FEvsGenRiver& River = Plan.Rivers[RiverIndex];
+					const double Reach = River.WidthM * 0.5 + EvsRouteRiverMarginM;
+					for (int32 Segment = 0; Segment + 1 < River.PointsM.Num(); ++Segment)
+					{
+						const FVector2D A = River.PointsM[Segment];
+						const FVector2D B = River.PointsM[Segment + 1];
+						const FVector2D Direction = (B - A).GetSafeNormal();
+						int32 I0, J0, I1, J1;
+						CellRange(FVector2D(FMath::Min(A.X, B.X), FMath::Min(A.Y, B.Y)), FVector2D(FMath::Max(A.X, B.X), FMath::Max(A.Y, B.Y)), Reach, I0, J0, I1, J1);
+						for (int32 J = J0; J <= J1; ++J)
+						{
+							for (int32 I = I0; I <= I1; ++I)
+							{
+								const double D = DistanceToSegment(Center(I, J), A, B);
+								const int32 Cell = J * N + I;
+								if (D <= Reach && D < RiverDist[Cell])
+								{
+									RiverDist[Cell] = static_cast<float>(D);
+									RiverAt[Cell] = static_cast<int16>(RiverIndex + 1);
+									RiverDirX[Cell] = static_cast<float>(Direction.X);
+									RiverDirY[Cell] = static_cast<float>(Direction.Y);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		FVector2D Center(int32 I, int32 J) const
+		{
+			return FVector2D(-Half + (I + 0.5) * EvsRouteCellM, -Half + (J + 0.5) * EvsRouteCellM);
+		}
+
+		int32 CellIndexOf(const FVector2D& P) const
+		{
+			const int32 I = FMath::Clamp(FMath::FloorToInt32((P.X + Half) / EvsRouteCellM), 0, N - 1);
+			const int32 J = FMath::Clamp(FMath::FloorToInt32((P.Y + Half) / EvsRouteCellM), 0, N - 1);
+			return J * N + I;
+		}
+
+		bool IsRiverCell(int32 Cell) const
+		{
+			return RiverAt.Num() > 0 && RiverAt[Cell] != 0;
+		}
+
+		// 地点の勾配（8m 前後の高さの差から。仕様 G6 の費用格子と同じ式）。
+		double SlopeAtPoint(const FVector2D& P) const
+		{
+			const double Gx = (Terrain.HeightM(P.X + EvsRouteCellM, P.Y) - Terrain.HeightM(P.X - EvsRouteCellM, P.Y)) / (2.0 * EvsRouteCellM);
+			const double Gy = (Terrain.HeightM(P.X, P.Y + EvsRouteCellM) - Terrain.HeightM(P.X, P.Y - EvsRouteCellM)) / (2.0 * EvsRouteCellM);
+			return FMath::Sqrt(Gx * Gx + Gy * Gy);
+		}
+
+		double SlopeOfCell(int32 I, int32 J)
+		{
+			float& Value = Slope[J * N + I];
+			if (Value < 0.0f)
+			{
+				Value = static_cast<float>(SlopeAtPoint(Center(I, J)));
+			}
+			return Value;
+		}
+
+		// 世界の端から 16m 以内（升目の中心で）。
+		bool NearWorldEdge(const FVector2D& P) const
+		{
+			return FMath::Abs(P.X) > Half - EvsRouteEdgeM || FMath::Abs(P.Y) > Half - EvsRouteEdgeM;
+		}
+
+		// 仕様 G6 の経路探索（A*）。StartIdx から GoalIdx までの升目の番号の列を返す。
+		// 同じ費用の候補は、升目の番号の小さい方を先に取り出す（結果が一意になる）。OutClosest は、目標へ最も近づいた升目。
+		bool Search(int32 StartIdx, int32 GoalIdx, const FEvsConnectionDef& Connection, int32 TownA, int32 TownB, TArray<int32>& OutCells, int32& OutClosest)
+		{
+			OutCells.Reset();
+			OutClosest = StartIdx;
+			if (GCost.Num() == 0)
+			{
+				GCost.SetNumUninitialized(N * N);
+				Parent.SetNumUninitialized(N * N);
+				Stamp.SetNumZeroed(N * N);
+			}
+			++Generation;
+			Heap.Reset();
+			const int32 GoalI = GoalIdx % N;
+			const int32 GoalJ = GoalIdx / N;
+			auto Heuristic = [GoalI, GoalJ](int32 I, int32 J)
+			{
+				return FMath::Sqrt(static_cast<double>((I - GoalI) * (I - GoalI) + (J - GoalJ) * (J - GoalJ))) * EvsRouteCellM;
+			};
+			// 目標の升目も、通れない升目なら着けない（経由点を通れない場所へ置いた接続は、経路が無い）。
+			if (IsBlockedCell(GoalIdx % N, GoalIdx / N, TownA, TownB))
+			{
+				OutClosest = StartIdx;
+				return false;
+			}
+			Stamp[StartIdx] = Generation;
+			GCost[StartIdx] = 0.0;
+			Parent[StartIdx] = -1;
+			HeapPush({ Heuristic(StartIdx % N, StartIdx / N), 0.0, StartIdx });
+			double BestH = TNumericLimits<double>::Max();
+			while (Heap.Num() > 0)
+			{
+				const FEvsRouteNode Node = HeapPop();
+				if (Stamp[Node.Idx] != Generation || Node.G > GCost[Node.Idx] + 1.0e-9)
+				{
+					continue;	// 古い候補
+				}
+				const int32 I = Node.Idx % N;
+				const int32 J = Node.Idx / N;
+				const double H = Heuristic(I, J);
+				if (H < BestH)
+				{
+					BestH = H;
+					OutClosest = Node.Idx;
+				}
+				if (Node.Idx == GoalIdx)
+				{
+					for (int32 Cell = GoalIdx; Cell >= 0; Cell = Parent[Cell])
+					{
+						OutCells.Add(Cell);
+					}
+					for (int32 Low = 0, High = OutCells.Num() - 1; Low < High; ++Low, --High)
+					{
+						Swap(OutCells[Low], OutCells[High]);
+					}
+					return true;
+				}
+				const double SlopeFrom = SlopeOfCell(I, J);
+				for (int32 DJ = -1; DJ <= 1; ++DJ)
+				{
+					for (int32 DI = -1; DI <= 1; ++DI)
+					{
+						const int32 NI = I + DI;
+						const int32 NJ = J + DJ;
+						if ((DI == 0 && DJ == 0) || NI < 0 || NJ < 0 || NI >= N || NJ >= N)
+						{
+							continue;
+						}
+						if (IsBlockedCell(NI, NJ, TownA, TownB))
+						{
+							continue;
+						}
+						const int32 NextIdx = NJ * N + NI;
+						const double MoveLength = (DI != 0 && DJ != 0) ? EvsRouteCellM * FMath::Sqrt(2.0) : EvsRouteCellM;
+						const double MoveX = DI * EvsRouteCellM / MoveLength;
+						const double MoveY = DJ * EvsRouteCellM / MoveLength;
+						// 川の升目：川と 60〜120 度で交わる移動だけを許す。bridgeAt があれば、その点から 24m 以内の升目だけ。
+						double Extra = 0.0;
+						if (RiverAt.Num() > 0)
+						{
+							if (RiverBlocksMove(Node.Idx, MoveX, MoveY, Connection) || RiverBlocksMove(NextIdx, MoveX, MoveY, Connection))
+							{
+								continue;
+							}
+							Extra = RiverAt[NextIdx] != 0 ? EvsRouteRiverCost : 0.0;
+						}
+						const double SlopeAverage = 0.5 * (SlopeFrom + SlopeOfCell(NI, NJ));
+						const double Ratio = SlopeAverage / EvsRouteSlopeRef;
+						const double NewG = Node.G + MoveLength * (1.0 + Ratio * Ratio) + Extra;
+						if (Stamp[NextIdx] == Generation && NewG >= GCost[NextIdx])
+						{
+							continue;
+						}
+						Stamp[NextIdx] = Generation;
+						GCost[NextIdx] = NewG;
+						Parent[NextIdx] = Node.Idx;
+						HeapPush({ NewG + Heuristic(NI, NJ), NewG, NextIdx });
+					}
+				}
+			}
+			return false;
+		}
+
+	private:
+		void CellRange(const FVector2D& Min, const FVector2D& Max, double Reach, int32& I0, int32& J0, int32& I1, int32& J1) const
+		{
+			I0 = FMath::Clamp(FMath::FloorToInt32((Min.X - Reach + Half) / EvsRouteCellM), 0, N - 1);
+			J0 = FMath::Clamp(FMath::FloorToInt32((Min.Y - Reach + Half) / EvsRouteCellM), 0, N - 1);
+			I1 = FMath::Clamp(FMath::FloorToInt32((Max.X + Reach + Half) / EvsRouteCellM), 0, N - 1);
+			J1 = FMath::Clamp(FMath::FloorToInt32((Max.Y + Reach + Half) / EvsRouteCellM), 0, N - 1);
+		}
+
+		// 通れない升目：世界の端、noRoad の保護範囲、他の町（接続の両端以外）の周り、勾配 20% 超。
+		bool IsBlockedCell(int32 I, int32 J, int32 TownA, int32 TownB)
+		{
+			const int32 Cell = J * N + I;
+			if (Blocked[Cell] != 0 || NearWorldEdge(Center(I, J)))
+			{
+				return true;
+			}
+			const int32 Town = TownAt[Cell] - 1;
+			if (Town >= 0 && Town != TownA && Town != TownB)
+			{
+				return true;
+			}
+			return SlopeOfCell(I, J) > EvsRouteImpassableSlope;
+		}
+
+		// 川の升目を、この向きの移動で通れないか。
+		bool RiverBlocksMove(int32 Cell, double MoveX, double MoveY, const FEvsConnectionDef& Connection) const
+		{
+			if (RiverAt[Cell] == 0)
+			{
+				return false;
+			}
+			if (Connection.HasBridgeAt && FVector2D::Distance(Center(Cell % N, Cell / N), Connection.BridgeAt) > EvsRouteBridgeAtM)
+			{
+				return true;
+			}
+			return FMath::Abs(MoveX * RiverDirX[Cell] + MoveY * RiverDirY[Cell]) > EvsRouteRiverAngleCos + 1.0e-9;
+		}
+
+		static bool NodeBefore(const FEvsRouteNode& A, const FEvsRouteNode& B)
+		{
+			return A.F < B.F || (A.F == B.F && A.Idx < B.Idx);
+		}
+
+		void HeapPush(const FEvsRouteNode& Node)
+		{
+			int32 Index = Heap.Add(Node);
+			while (Index > 0)
+			{
+				const int32 ParentIndex = (Index - 1) / 2;
+				if (!NodeBefore(Heap[Index], Heap[ParentIndex]))
+				{
+					break;
+				}
+				Swap(Heap[Index], Heap[ParentIndex]);
+				Index = ParentIndex;
+			}
+		}
+
+		FEvsRouteNode HeapPop()
+		{
+			const FEvsRouteNode Top = Heap[0];
+			const FEvsRouteNode Last = Heap.Pop();
+			if (Heap.Num() > 0)
+			{
+				Heap[0] = Last;
+				int32 Index = 0;
+				for (;;)
+				{
+					const int32 Left = Index * 2 + 1;
+					const int32 Right = Left + 1;
+					int32 Smallest = Index;
+					if (Left < Heap.Num() && NodeBefore(Heap[Left], Heap[Smallest]))
+					{
+						Smallest = Left;
+					}
+					if (Right < Heap.Num() && NodeBefore(Heap[Right], Heap[Smallest]))
+					{
+						Smallest = Right;
+					}
+					if (Smallest == Index)
+					{
+						break;
+					}
+					Swap(Heap[Index], Heap[Smallest]);
+					Index = Smallest;
+				}
+			}
+			return Top;
+		}
+	};
+
+	// 仕上げた線が、通れない所（世界の端・他の町・noRoad・通れない勾配）へ入っていないか。
+	// 川の升目（橋）の中は、勾配を見ない。
+	bool EvsRouteLineOk(FEvsRouteGrid& Grid, const FEvsTownDef& From, const FEvsTownDef& To, const TArray<FVector2D>& Line)
+	{
+		const FEvsWorldDoc& Doc = Grid.Doc;
+		for (const FVector2D& P : Line)
+		{
+			if (Grid.NearWorldEdge(P))
+			{
+				return false;
+			}
+			if (!Grid.IsRiverCell(Grid.CellIndexOf(P)) && Grid.SlopeAtPoint(P) > EvsRouteImpassableSlope + 1.0e-6)
+			{
+				return false;
+			}
+		}
+		for (const FEvsTownDef& Town : Doc.Towns)
+		{
+			if (Town.Id == From.Id || Town.Id == To.Id)
+			{
+				continue;
+			}
+			for (int32 I = 1; I < Line.Num(); ++I)
+			{
+				if (DistanceToSegment(Town.Center, Line[I - 1], Line[I]) < Town.RadiusM + EvsRouteTownMarginM)
+				{
+					return false;
+				}
+			}
+		}
+		for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+		{
+			if (!Area.NoRoad || Area.Polygon.Num() < 3)
+			{
+				continue;
+			}
+			for (int32 I = 0; I < Line.Num(); ++I)
+			{
+				if (EvsRoutePointInPolygon(Line[I], Area.Polygon))
+				{
+					return false;
+				}
+				for (int32 K = 0; I > 0 && K < Area.Polygon.Num(); ++K)
+				{
+					if (EvsRouteSegmentsCross(Line[I - 1], Line[I], Area.Polygon[K], Area.Polygon[(K + 1) % Area.Polygon.Num()]))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	struct FEvsRoutePoint
+	{
+		FVector2D P = FVector2D::ZeroVector;
+		bool bFixed = false;		// 動かさない点（門・経由点・橋の前後の点）
+		bool bRiver = false;		// 川の升目の点
+		bool bStraightNext = false;	// この点から次の点まで直線（橋）
+		bool bRemoved = false;
+	};
+
+	// 1つの接続の街道を作る。経路が無ければ false（OutFail に記録）。
+	bool EvsRouteConnection(FEvsRouteGrid& Grid, const FEvsConnectionDef& Connection, const FEvsTownDef& From, const FEvsTownDef& To,
+		const FVector2D& Start, const FVector2D& End, FEvsGenStrip& OutStrip, FEvsGenUnrouted& OutFail)
+	{
+		const FEvsWorldDoc& Doc = Grid.Doc;
+		const int32 TownA = static_cast<int32>(&From - Doc.Towns.GetData());
+		const int32 TownB = static_cast<int32>(&To - Doc.Towns.GetData());
+
+		// 門 → 経由点 → 相手の門。
+		TArray<int32> Targets;
+		Targets.Add(Grid.CellIndexOf(Start));
+		for (const FVector2D& Waypoint : Connection.Waypoints)
+		{
+			Targets.Add(Grid.CellIndexOf(Waypoint));
+		}
+		Targets.Add(Grid.CellIndexOf(End));
+
+		TArray<int32> Chain;
+		TMap<int32, FVector2D> Joints;	// 鎖の番号 → 経由点の位置
+		for (int32 Leg = 0; Leg + 1 < Targets.Num(); ++Leg)
+		{
+			TArray<int32> LegCells;
+			int32 Closest = Targets[Leg];
+			if (!Grid.Search(Targets[Leg], Targets[Leg + 1], Connection, TownA, TownB, LegCells, Closest))
+			{
+				OutFail = FEvsGenUnrouted();
+				OutFail.ConnectionId = Connection.Id;
+				OutFail.ClosestM = Grid.Center(Closest % Grid.N, Closest / Grid.N);
+				OutFail.Reason = FString::Printf(TEXT("通れる升目をたどって、%s へ着けません"),
+					Leg + 2 == Targets.Num() ? *FString::Printf(TEXT("町「%s」の門"), *To.Name) : *FString::Printf(TEXT("経由点 %d"), Leg + 1));
+				return false;
+			}
+			for (int32 K = (Leg == 0 ? 0 : 1); K < LegCells.Num(); ++K)
+			{
+				Chain.Add(LegCells[K]);
+			}
+			if (Leg + 2 < Targets.Num())
+			{
+				Joints.Add(Chain.Num() - 1, Connection.Waypoints[Leg]);
+			}
+		}
+
+		// 升目の列を点の列にする。門の両端は、升目の中心でなく門の位置そのもの。
+		TArray<FEvsRoutePoint> Pts;
+		if (Chain.Num() < 2)
+		{
+			Pts.AddDefaulted(2);
+			Pts[0].P = Start;
+			Pts[1].P = End;
+		}
+		else
+		{
+			for (const int32 Cell : Chain)
+			{
+				FEvsRoutePoint Point;
+				Point.P = Grid.Center(Cell % Grid.N, Cell / Grid.N);
+				Point.bRiver = Grid.IsRiverCell(Cell);
+				Pts.Add(Point);
+			}
+			for (const TPair<int32, FVector2D>& Joint : Joints)
+			{
+				if (Joint.Key > 0 && Joint.Key < Pts.Num() - 1)
+				{
+					Pts[Joint.Key].P = Joint.Value;
+					Pts[Joint.Key].bFixed = true;
+				}
+			}
+			Pts[0].P = Start;
+			Pts.Last().P = End;
+		}
+		Pts[0].bFixed = true;
+		Pts.Last().bFixed = true;
+		// 出発・到着の町の中へ入っている升目の点は、門の位置から外へ出るまで取り除く。
+		while (Pts.Num() > 2 && !Pts[1].bFixed && FVector2D::Distance(Pts[1].P, From.Center) < From.RadiusM)
+		{
+			Pts.RemoveAt(1);
+		}
+		while (Pts.Num() > 2 && !Pts[Pts.Num() - 2].bFixed && FVector2D::Distance(Pts[Pts.Num() - 2].P, To.Center) < To.RadiusM)
+		{
+			Pts.RemoveAt(Pts.Num() - 2);
+		}
+		TArray<FVector2D> Raw;
+		for (const FEvsRoutePoint& Point : Pts)
+		{
+			Raw.Add(Point.P);
+		}
+
+		// 橋：川の升目が続く区間は、その前後の升目の点を結ぶ直線にする（間引き・曲線化の対象にしない）。
+		for (int32 I = 0; I < Pts.Num();)
+		{
+			if (!Pts[I].bRiver)
+			{
+				++I;
+				continue;
+			}
+			int32 J = I;
+			bool bAnyFixed = false;
+			while (J < Pts.Num() && Pts[J].bRiver)
+			{
+				bAnyFixed |= Pts[J].bFixed;
+				++J;
+			}
+			if (!bAnyFixed && I >= 1 && J < Pts.Num())
+			{
+				Pts[I - 1].bFixed = true;
+				Pts[I - 1].bStraightNext = true;
+				Pts[J].bFixed = true;
+				for (int32 K = I; K < J; ++K)
+				{
+					Pts[K].bRemoved = true;
+				}
+			}
+			I = J;
+		}
+		TArray<FEvsRoutePoint> Work;
+		for (const FEvsRoutePoint& Point : Pts)
+		{
+			if (!Point.bRemoved)
+			{
+				Work.Add(Point);
+			}
+		}
+
+		// 動かさない点の間ごとに間引く（許容 6m）。
+		TArray<FVector2D> Keys;
+		TArray<bool> KeyStraight;	// 鍵の点 k から k+1 までが直線か
+		int32 PieceStart = 0;
+		for (int32 K = 1; K < Work.Num(); ++K)
+		{
+			if (!Work[K].bFixed)
+			{
+				continue;
+			}
+			if (Keys.Num() == 0)
+			{
+				Keys.Add(Work[PieceStart].P);
+			}
+			if (Work[PieceStart].bStraightNext)
+			{
+				Keys.Add(Work[K].P);
+				KeyStraight.Add(true);
+			}
+			else
+			{
+				TArray<FVector2D> Piece;
+				for (int32 M = PieceStart; M <= K; ++M)
+				{
+					Piece.Add(Work[M].P);
+				}
+				TArray<bool> Keep;
+				EvsRouteSimplify(Piece, EvsRouteSimplifyM, Keep);
+				for (int32 M = 1; M < Piece.Num(); ++M)
+				{
+					if (Keep[M])
+					{
+						Keys.Add(Piece[M]);
+						KeyStraight.Add(false);
+					}
+				}
+			}
+			PieceStart = K;
+		}
+
+		// なめらかにして、4m 間隔の点列にする（門・経由点・橋の前後の点は通る）。
+		TArray<FVector2D> Line;
+		if (Keys.Num() >= 2)
+		{
+			Line.Add(Keys[0]);
+			for (int32 K = 0; K + 1 < Keys.Num(); ++K)
+			{
+				const FVector2D P0 = K > 0 ? Keys[K - 1] : Keys[0] * 2.0 - Keys[1];
+				const FVector2D P3 = K + 2 < Keys.Num() ? Keys[K + 2] : Keys.Last() * 2.0 - Keys[Keys.Num() - 2];
+				EvsRouteAppendSegment(Line, P0, Keys[K], Keys[K + 1], P3, KeyStraight[K]);
+			}
+		}
+		// 仕上げた線が通れない所へ入ったら、升目の点を結んだ線に戻す（升目の列は、通れる升目だけを通っている）。
+		if (Line.Num() < 2 || !EvsRouteLineOk(Grid, From, To, Line))
+		{
+			Line.Reset();
+			Line.Add(Raw[0]);
+			for (int32 K = 0; K + 1 < Raw.Num(); ++K)
+			{
+				EvsRouteAppendSegment(Line, Raw[K], Raw[K], Raw[K + 1], Raw[K + 1], true);
+			}
+		}
+		OutStrip = FEvsGenStrip();
+		OutStrip.OwnerId = Connection.Id;
+		OutStrip.Kind = TEXT("Highway");
+		OutStrip.WidthM = Connection.WidthM;
+		OutStrip.PointsM = MoveTemp(Line);
+		if (OutStrip.PointsM.Num() < 2)
+		{
+			OutFail = FEvsGenUnrouted();
+			OutFail.ConnectionId = Connection.Id;
+			OutFail.ClosestM = Start;
+			OutFail.Reason = TEXT("門どうしが同じ場所で、線を作れません");
+			return false;
+		}
+		return true;
+	}
+}
+
 FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 {
 	FEvsGenPlan Plan;
@@ -704,13 +1459,15 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 		}
 	}
 
-	// 街道：町の縁から縁まで、経由点を通る折れ線。接続は ID の順。
+	// 街道（G6）：門 → 経由点 → 相手の門を、費用格子の A* で探す。接続は ID の順（結果は順序に依存しない）。
+	// 経路が無い接続は街道を作らず、Unrouted に記録する。
 	TArray<const FEvsConnectionDef*> Connections;
 	for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
 	{
 		Connections.Add(&Connection);
 	}
 	Connections.Sort([](const FEvsConnectionDef& A, const FEvsConnectionDef& B) { return A.Id < B.Id; });
+	TUniquePtr<FEvsRouteGrid> RouteGrid;	// 接続があるときだけ作る
 	for (const FEvsConnectionDef* Connection : Connections)
 	{
 		const FEvsTownDef* From = Doc.FindTown(Connection->FromTown);
@@ -724,14 +1481,20 @@ FEvsGenPlan EvsWorldGen::BuildPlan(const FEvsWorldDoc& Doc)
 		const FVector2D LastSource = Middle.Num() > 0 ? Middle.Last() : From->Center;
 		const FVector2D Start = From->Center + (FirstTarget - From->Center).GetSafeNormal() * From->RadiusM;
 		const FVector2D End = To->Center + (LastSource - To->Center).GetSafeNormal() * To->RadiusM;
+		if (!RouteGrid.IsValid())
+		{
+			RouteGrid = MakeUnique<FEvsRouteGrid>(Doc, BaseTerrain, Plan);
+		}
 		FEvsGenStrip Strip;
-		Strip.OwnerId = Connection->Id;
-		Strip.Kind = TEXT("Highway");
-		Strip.WidthM = Connection->WidthM;
-		Strip.PointsM.Add(Start);
-		Strip.PointsM.Append(Middle);
-		Strip.PointsM.Add(End);
-		Plan.Highways.Add(Strip);
+		FEvsGenUnrouted Failure;
+		if (EvsRouteConnection(*RouteGrid, *Connection, *From, *To, Start, End, Strip, Failure))
+		{
+			Plan.Highways.Add(MoveTemp(Strip));
+		}
+		else
+		{
+			Plan.Unrouted.Add(MoveTemp(Failure));
+		}
 	}
 
 	// 橋（G6）：街道が川の幅の範囲へ入る点と出る点の間を、橋台（両岸へ 4m）をつけた直線にする。
@@ -824,6 +1587,10 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	{
 		Text += FString::Printf(TEXT("G|%s|%s|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *Bridge.Id, *Bridge.ConnectionId, *Bridge.RiverId,
 			Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM));
+	}
+	for (const FEvsGenUnrouted& Unrouted : Plan.Unrouted)
+	{
+		Text += FString::Printf(TEXT("U|%s|%lld,%lld\n"),*Unrouted.ConnectionId, Mm(Unrouted.ClosestM.X), Mm(Unrouted.ClosestM.Y));
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{

@@ -114,6 +114,8 @@ bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>
 	Doc = MoveTemp(Loaded);
 	bOpen = true;
 	bDirty = false;
+	ClearUndo();
+	LastCheck = FEvsCheckReport();
 	OnDocChanged.Broadcast();
 	return true;
 }
@@ -139,6 +141,8 @@ void UEvsWorldEditorSubsystem::CloseWorld()
 	Doc = FEvsWorldDoc();
 	bOpen = false;
 	bDirty = false;
+	ClearUndo();
+	LastCheck = FEvsCheckReport();
 	OnDocChanged.Broadcast();
 }
 
@@ -148,6 +152,166 @@ void UEvsWorldEditorSubsystem::MarkChanged()
 	OnDocChanged.Broadcast();
 }
 
+void UEvsWorldEditorSubsystem::PushUndo(FEvsWorldDoc&& Before)
+{
+	UndoStack.Add(MoveTemp(Before));
+	if (UndoStack.Num() > MaxUndoDepth)
+	{
+		UndoStack.RemoveAt(0);
+	}
+	RedoStack.Reset();	// 新しい編集をしたら、やり直せる先は無くなる
+}
+
+void UEvsWorldEditorSubsystem::ClearUndo()
+{
+	UndoStack.Reset();
+	RedoStack.Reset();
+}
+
+bool UEvsWorldEditorSubsystem::Undo(FString& OutError)
+{
+	if (!bOpen)
+	{
+		OutError = TEXT("世界を開いていません");
+		return false;
+	}
+	if (UndoStack.Num() == 0)
+	{
+		OutError = TEXT("取り消せる操作がありません");
+		return false;
+	}
+	// nextSerial は戻さない。取り消した操作で発番した番号も欠番にする（実装仕様 04）。
+	const int32 Serial = Doc.World.NextSerial;
+	FEvsWorldDoc Previous = UndoStack.Pop();
+	RedoStack.Add(MoveTemp(Doc));
+	Doc = MoveTemp(Previous);
+	Doc.World.NextSerial = FMath::Max(Doc.World.NextSerial, Serial);
+	MarkChanged();
+	return true;
+}
+
+bool UEvsWorldEditorSubsystem::Redo(FString& OutError)
+{
+	if (!bOpen)
+	{
+		OutError = TEXT("世界を開いていません");
+		return false;
+	}
+	if (RedoStack.Num() == 0)
+	{
+		OutError = TEXT("やり直せる操作がありません");
+		return false;
+	}
+	const int32 Serial = Doc.World.NextSerial;
+	FEvsWorldDoc Next = RedoStack.Pop();
+	UndoStack.Add(MoveTemp(Doc));
+	Doc = MoveTemp(Next);
+	Doc.World.NextSerial = FMath::Max(Doc.World.NextSerial, Serial);
+	MarkChanged();
+	return true;
+}
+
+int32 FEvsCheckReport::CountErrors() const
+{
+	int32 Count = 0;
+	for (const FEvsCheckIssue& Issue : Issues)
+	{
+		Count += Issue.Severity == EEvsCheckSeverity::Error ? 1 : 0;
+	}
+	return Count;
+}
+
+int32 FEvsCheckReport::CountWarnings() const
+{
+	return Issues.Num() - CountErrors();
+}
+
+namespace EvsEditorSubsystemImpl
+{
+	// 文書の制約（CHK-01・02）→ 生成の計画に対する検査、の順。制約違反があれば計画の検査には進まず、誤りとして返す。未確認の一覧も添える。
+	FEvsCheckReport MakeCheckReport(const FEvsWorldDoc& Doc)
+	{
+		FEvsCheckReport Report;
+		Report.bRan = true;
+		Report.NotRun = EvsWorldCheck::ListNotRun();
+		TArray<FString> DocErrors;
+		if (!EvsWorldDocOps::Validate(Doc, DocErrors))
+		{
+			for (const FString& Message : DocErrors)
+			{
+				FEvsCheckIssue Issue;
+				Issue.CheckId = TEXT("CHK-01");
+				Issue.Severity = EEvsCheckSeverity::Error;
+				Issue.TargetId = Doc.World.WorldId;
+				Issue.Message = Message;
+				Report.Issues.Add(Issue);
+			}
+			return Report;
+		}
+		Report.Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
+		return Report;
+	}
+
+	FString IssueKey(const FEvsCheckIssue& Issue)
+	{
+		return Issue.CheckId + TEXT("|") + Issue.TargetId + TEXT("|") + FString::Join(Issue.RelatedIds, TEXT(","));
+	}
+}
+
+const FEvsCheckReport& UEvsWorldEditorSubsystem::RunCheck()
+{
+	LastCheck = bOpen ? EvsEditorSubsystemImpl::MakeCheckReport(Doc) : FEvsCheckReport();
+	LastCheck.bRan = true;
+	if (!bOpen)
+	{
+		LastCheck.NotRun = EvsWorldCheck::ListNotRun();
+	}
+	return LastCheck;
+}
+
+bool UEvsWorldEditorSubsystem::CommitEdit(FEvsWorldDoc&& Before, FString& OutError)
+{
+	FEvsCheckReport After = EvsEditorSubsystemImpl::MakeCheckReport(Doc);
+	if (After.HasError())
+	{
+		TSet<FString> Existing;
+		for (const FEvsCheckIssue& Issue : EvsEditorSubsystemImpl::MakeCheckReport(Before).Issues)
+		{
+			if (Issue.Severity == EEvsCheckSeverity::Error)
+			{
+				Existing.Add(EvsEditorSubsystemImpl::IssueKey(Issue));
+			}
+		}
+		TArray<FString> Shown;
+		int32 NewErrors = 0;
+		for (const FEvsCheckIssue& Issue : After.Issues)
+		{
+			if (Issue.Severity == EEvsCheckSeverity::Error && !Existing.Contains(EvsEditorSubsystemImpl::IssueKey(Issue)))
+			{
+				++NewErrors;
+				if (Shown.Num() < 3)
+				{
+					Shown.Add(Issue.ToString());
+				}
+			}
+		}
+		if (NewErrors > 0)
+		{
+			LastCheck = MoveTemp(After);	// 何が悪かったか分かるよう、断った編集の結果を検査の一覧に残す（文書は変わらない）
+			const int32 Serial = Doc.World.NextSerial;
+			Doc = MoveTemp(Before);
+			Doc.World.NextSerial = FMath::Max(Doc.World.NextSerial, Serial);	// 発番した番号は欠番にする
+			OutError = FString::Printf(TEXT("検査で誤りが出るため、この編集は断りました（文書は変えていません）：%s%s"), *FString::Join(Shown, TEXT(" / ")),
+				NewErrors > Shown.Num() ? *FString::Printf(TEXT(" ほか %d 件"), NewErrors - Shown.Num()) : TEXT(""));
+			return false;
+		}
+	}
+	LastCheck = MoveTemp(After);
+	PushUndo(MoveTemp(Before));
+	MarkChanged();
+	return true;
+}
+
 bool UEvsWorldEditorSubsystem::AddBuilding(const FString& TownId, EEvsBuildingType Type, const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError)
 {
 	if (!bOpen)
@@ -155,12 +319,12 @@ bool UEvsWorldEditorSubsystem::AddBuilding(const FString& TownId, EEvsBuildingTy
 		OutError = TEXT("世界を開いていません");
 		return false;
 	}
+	FEvsWorldDoc Before = Doc;
 	if (!EvsWorldEdit::AddBuilding(Doc, TownId, Type, LocalPos, LocalYawDeg, OutBuildingId, OutError))
 	{
 		return false;
 	}
-	MarkChanged();
-	return true;
+	return CommitEdit(MoveTemp(Before), OutError);
 }
 
 bool UEvsWorldEditorSubsystem::AddBuildingAtFreeSpot(const FString& TownId, EEvsBuildingType Type, FString& OutBuildingId, FString& OutError)
@@ -193,9 +357,9 @@ bool UEvsWorldEditorSubsystem::MoveBuilding(const FString& BuildingId, const FVe
 	{
 		return false;
 	}
+	FEvsWorldDoc Before = MoveTemp(Doc);
 	Doc = MoveTemp(Moved);
-	MarkChanged();
-	return true;
+	return CommitEdit(MoveTemp(Before), OutError);
 }
 
 bool UEvsWorldEditorSubsystem::RemoveBuilding(const FString& BuildingId, FString& OutError)
@@ -205,12 +369,12 @@ bool UEvsWorldEditorSubsystem::RemoveBuilding(const FString& BuildingId, FString
 		OutError = TEXT("世界を開いていません");
 		return false;
 	}
+	FEvsWorldDoc Before = Doc;
 	if (!EvsWorldEdit::RemoveBuilding(Doc, BuildingId, OutError))
 	{
 		return false;
 	}
-	MarkChanged();
-	return true;
+	return CommitEdit(MoveTemp(Before), OutError);
 }
 
 bool UEvsWorldEditorSubsystem::MoveTown(const FString& TownId, const FVector2D& NewCenter, FString& OutError)
@@ -220,12 +384,12 @@ bool UEvsWorldEditorSubsystem::MoveTown(const FString& TownId, const FVector2D& 
 		OutError = TEXT("世界を開いていません");
 		return false;
 	}
+	FEvsWorldDoc Before = Doc;
 	if (!EvsWorldEdit::MoveTown(Doc, TownId, NewCenter, OutError))
 	{
 		return false;
 	}
-	MarkChanged();
-	return true;
+	return CommitEdit(MoveTemp(Before), OutError);
 }
 
 int32 UEvsWorldEditorSubsystem::ClearGenerated()

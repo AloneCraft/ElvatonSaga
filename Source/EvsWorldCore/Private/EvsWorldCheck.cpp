@@ -368,7 +368,7 @@ namespace EvsWorldCheckImpl
 		const FEvsWorldDoc& Doc;
 		const FEvsGenPlan& Plan;
 		FEvsTerrainSampler Base;
-		FEvsGenTerrain Ground;				// 基本地形 ＋ 町のならし
+		FEvsGenTerrain RoadGround;			// 基本地形 ＋ 町のならし（川を掘る前。街道の勾配の評価に使う。経路探索の費用格子と同じ高さ）
 		TArray<TArray<FVector2D>> RiverLines;	// Doc.Sketch.Rivers と同じ並び
 		double Half;
 
@@ -376,7 +376,7 @@ namespace EvsWorldCheckImpl
 			: Doc(InDoc)
 			, Plan(InPlan)
 			, Base(InDoc.MakeTerrainSampler())
-			, Ground(Base, InPlan.Pads, InPlan.Rivers)
+			, RoadGround(Base, InPlan.Pads)
 			, Half(InDoc.World.SizeM * 0.5)
 		{
 			// 川の中心線は、生成の計画（G2）が作ったものを使う（同じ計算を 2 か所に持たない。DEC-122）。
@@ -757,8 +757,18 @@ namespace EvsWorldCheckImpl
 			const bool bFound = Plan.Highways.ContainsByPredicate([&Connection](const FEvsGenStrip& Strip) { return Strip.OwnerId == Connection.Id; });
 			if (!bFound)
 			{
-				AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Connection.Id, { From->Id, To->Id },
-					FString::Printf(TEXT("街道 %s（町「%s」と町「%s」）の経路が計画にありません"), *Connection.Id, *From->Name, *To->Name), &From->Center);
+				// 経路探索が見つけられなかった接続（計画の「作れなかった接続」）は、その理由と、探索が最も近づいた点を示す。
+				const FEvsGenUnrouted* Failure = Plan.Unrouted.FindByPredicate([&Connection](const FEvsGenUnrouted& U) { return U.ConnectionId == Connection.Id; });
+				if (Failure)
+				{
+					AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Connection.Id, { From->Id, To->Id },
+						FString::Printf(TEXT("街道 %s（町「%s」と町「%s」）の経路がありません。%s（探索が最も近づいた点を示します）"), *Connection.Id, *From->Name, *To->Name, *Failure->Reason), &Failure->ClosestM);
+				}
+				else
+				{
+					AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Connection.Id, { From->Id, To->Id },
+						FString::Printf(TEXT("街道 %s（町「%s」と町「%s」）の経路が計画にありません"), *Connection.Id, *From->Name, *To->Name), &From->Center);
+				}
 			}
 		}
 
@@ -810,7 +820,8 @@ namespace EvsWorldCheckImpl
 				}
 			}
 
-			// 高さ：町のならしと川を含む高さ（Ground）で、勾配を見る。
+			// 高さ：基本地形と町のならし（RoadGround）で、勾配を見る。川を掘る前の高さを使うのは、経路探索の費用格子と同じにするため
+			// （川の掘り込みの斜面の上は橋と取り付けの道が通り、地面の斜面を登らない）。
 			// 橋の区間は、橋が道を載せるので地面の勾配を見ない（仕様書 04 の CHK-07「川の升目は橋としてだけ通れる」）。
 			const TArray<FVector2D> Samples = Resample(Strip.PointsM, RoadSampleStepM);
 			const int32 Count = Samples.Num();
@@ -836,7 +847,7 @@ namespace EvsWorldCheckImpl
 			TArray<bool> Bridged;
 			for (const FVector2D& P : Samples)
 			{
-				Heights.Add(Ctx.Ground.HeightM(P.X, P.Y));
+				Heights.Add(Ctx.RoadGround.HeightM(P.X, P.Y));
 				Bridged.Add(OnBridge(P));
 			}
 			// 橋の区間の高さは、両端（橋の外）の高さの間をまっすぐつなぐ。
@@ -861,9 +872,10 @@ namespace EvsWorldCheckImpl
 				}
 				I = J;
 			}
-			// 街道の経路探索（G6）が未実装で、街道は仮の直線。勾配の指摘は、経路探索ができるまで「注意」で出す（DEC-122）。
-			const EEvsCheckSeverity SlopeSeverity = EEvsCheckSeverity::Warning;
-			const TCHAR* SlopeNote = TEXT("（街道の経路探索が未実装で、仮の直線の街道のため注意として出す）");
+			// 経路探索（G6）は通れない勾配を避けるので、勾配の指摘は誤りで出す。
+			// ただし街道の縦断の高さへの作用（G6 の縦断・G7 の街道の層）が未実装なので、地面の高さで評価している。
+			const EEvsCheckSeverity SlopeSeverity = EEvsCheckSeverity::Error;
+			const TCHAR* SlopeNote = TEXT("（街道の高さへの作用が未実装のため、地面の高さで評価しています）");
 
 			// 通れない升目：勾配 20% 超（8m の升目ごとに、前後 1 升目の高さの差から）。
 			int32 SteepCount = 0;
@@ -877,8 +889,8 @@ namespace EvsWorldCheckImpl
 				{
 					continue;
 				}
-				const double Gx = (Ctx.Ground.HeightM(P.X + RoadCellM, P.Y) - Ctx.Ground.HeightM(P.X - RoadCellM, P.Y)) / (2.0 * RoadCellM);
-				const double Gy = (Ctx.Ground.HeightM(P.X, P.Y + RoadCellM) - Ctx.Ground.HeightM(P.X, P.Y - RoadCellM)) / (2.0 * RoadCellM);
+				const double Gx = (Ctx.RoadGround.HeightM(P.X + RoadCellM, P.Y) - Ctx.RoadGround.HeightM(P.X - RoadCellM, P.Y)) / (2.0 * RoadCellM);
+				const double Gy = (Ctx.RoadGround.HeightM(P.X, P.Y + RoadCellM) - Ctx.RoadGround.HeightM(P.X, P.Y - RoadCellM)) / (2.0 * RoadCellM);
 				const double Slope = FMath::Sqrt(Gx * Gx + Gy * Gy);
 				if (Slope > RoadSlopeImpassable)
 				{
@@ -1081,7 +1093,7 @@ TArray<FEvsCheckNotRun> EvsWorldCheck::ListNotRun()
 	Add(TEXT("CHK-04"), TEXT("広場が計画に無いため、建物と広場の重なりは検査していません（数・底面どうし・街路・半径・保護範囲は検査しています）"));
 	Add(TEXT("CHK-05"), TEXT("建物の段（G5）が計画に無いため、段の内側の高さのばらつき（0.05m 以下）は検査していません（底面と川・街道・保護範囲の重なりは検査しています）"));
 	Add(TEXT("CHK-06"), TEXT("建物の段と支道が計画に無いため、扉から街路までの勾配（15% 以下）と、支道を含むつながりは検査していません（入口の前がふさがれていないこと・街路の幅・街路の縁までの距離は検査しています）"));
-	Add(TEXT("CHK-07"), TEXT("街道の経路探索（G6）が無く、街道は仮の直線です。勾配の指摘は誤りでなく注意で出しています。橋の区間は地面の勾配を見ません（経路があること・他の町・保護範囲・世界の端は誤りとして検査しています）"));
+	Add(TEXT("CHK-07"), TEXT("街道の高さへの作用（G6 の縦断・橋の前後 30m の取り付け、G7 の街道の層）が未実装のため、勾配（20% 超の升目・縦断 15%）は川を掘る前の地面の高さで評価しています。橋の区間は地面の勾配を見ません。経路があること・他の町・保護範囲・世界の端は検査しています"));
 	Add(TEXT("CHK-08"), TEXT("橋（G6）が計画に無いため、水面との間隔（3.0m 以上）と取り付け勾配（12% 以下）は検査していません。角度と長さは、街道が川を渡る所を仮の橋とみなして「注意」で出しています"));
 	Add(TEXT("CHK-09"), TEXT("歩行格子（G8）が無いため、必須の経路（広場どうし・建物から広場）は検査していません"));
 	Add(TEXT("CHK-10"), TEXT("増分の生成（汚れ範囲）が無いため、境界の連続は検査していません"));
