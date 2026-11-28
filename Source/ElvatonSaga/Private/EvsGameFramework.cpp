@@ -1,4 +1,5 @@
 #include "EvsGameFramework.h"
+#include "EvsPlayTest.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
 #include "EvsBattleSubsystem.h"
@@ -51,7 +52,6 @@ namespace
 		TEXT("1: ゲームの開始時に GameData/scenario_minimal.json の場面を組み立てる。0: 組み立てない（自動試験用）。"));
 
 	const FName PotionItemId(TEXT("potion"));
-	const FString SaveSlotName(TEXT("slot1"));
 
 	template <typename SubsystemType>
 	SubsystemType* GetGameSubsystem(const UObject* WorldContext)
@@ -694,7 +694,7 @@ void AEvsPlayerController::OnSave()
 		return;
 	}
 	FString Error;
-	if (Save->SaveToSlot(SaveSlotName, Hero->GetFeetLocation(), Error))
+	if (Save->SaveToSlot(AEvsGameMode::GetDefaultSaveSlot(), Hero->GetFeetLocation(), Error))
 	{
 		Notify(TEXT("保存しました"));
 	}
@@ -1315,7 +1315,8 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 
 const FString& AEvsGameMode::GetDefaultSaveSlot()
 {
-	return SaveSlotName;
+	// 遊びの試験（-EvsPlayTest）の間は、利用者の保存を上書きしないよう別の枠を使う。
+	return EvsPlayTest::SaveSlotName();
 }
 
 bool AEvsGameMode::LoadFromDefaultSlot(FString& OutMessage)
@@ -1328,7 +1329,7 @@ bool AEvsGameMode::LoadFromDefaultSlot(FString& OutMessage)
 	}
 	FString Error;
 	FVector Location;
-	if (!Save->LoadFromSlot(SaveSlotName, Location, Error))
+	if (!Save->LoadFromSlot(GetDefaultSaveSlot(), Location, Error))
 	{
 		OutMessage = FString::Printf(TEXT("読み込めませんでした：%s"), *Error);
 		return false;
@@ -1458,6 +1459,10 @@ void AEvsGameMode::StartPlay()
 	SpawnTalkers();
 	SetupTitleScreen();
 	SetupAutoShot();
+	if (EvsPlayTest::IsRequested())
+	{
+		EvsPlayTest::Start(this);
+	}
 }
 
 // 【検証用】起動の引数で、決まった時刻に画面を保存して終了する。遊びの機能ではない。

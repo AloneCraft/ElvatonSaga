@@ -1,0 +1,603 @@
+#include "EvsPlayTest.h"
+#include "EvsGameFramework.h"
+#include "EvsGameSubsystems.h"
+#include "EvsGameRules.h"
+#include "EvsBattleSubsystem.h"
+#include "EvsScreenFlowSubsystem.h"
+#include "EvsUnitSubsystem.h"
+#include "Containers/Ticker.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "HAL/PlatformFileManager.h"
+#include "InputCoreTypes.h"
+#include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+
+namespace
+{
+	// 1 つの段階。Begin で操作を始め、Update が true を返すか MinWaitSec が過ぎたら Check で確かめる。
+	// Update があるときは、TimeoutSec までに true を返さなければ「時間切れ」で不合格。
+	struct FPlayStep
+	{
+		FString Label;
+		TFunction<void()> Begin;
+		TFunction<bool(double Elapsed)> Update;
+		TFunction<bool(FString& Detail)> Check;
+		double MinWaitSec = 0.3;
+		double TimeoutSec = 10.0;
+	};
+
+	class FPlayTestRunner : public TSharedFromThis<FPlayTestRunner>
+	{
+	public:
+		explicit FPlayTestRunner(AEvsGameMode* InGameMode)
+			: GameMode(InGameMode), World(InGameMode->GetWorld())
+		{
+		}
+
+		void Run()
+		{
+			BuildSteps();
+			UE_LOG(LogEvsGame, Display, TEXT("遊びの試験：%d 段階を始めます（キーは作り物の入力として操作役へ渡す）"), Steps.Num());
+			RunStart = FPlatformTime::Seconds();
+			TSharedRef<FPlayTestRunner> Self = AsShared();
+			FTSTicker::GetCoreTicker().AddTicker(TEXT("EvsPlayTest"), 0.f, [Self](float) { return Self->Tick(); });
+		}
+
+	private:
+		// ---------------- 状態を読む ----------------
+
+		UWorld* GetWorld() const { return World.Get(); }
+		UGameInstance* GI() const { return GetWorld() ? GetWorld()->GetGameInstance() : nullptr; }
+		template <typename T> T* GameSub() const { return GI() ? GI()->GetSubsystem<T>() : nullptr; }
+		template <typename T> T* WorldSub() const { return GetWorld() ? GetWorld()->GetSubsystem<T>() : nullptr; }
+		APlayerController* PC() const { return GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr; }
+		AEvsPlayerCharacter* Hero() const { return PC() ? Cast<AEvsPlayerCharacter>(PC()->GetPawn()) : nullptr; }
+		const FEvsScenarioDef* Scenario() const
+		{
+			const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+			return Master && Master->IsLoaded() ? &Master->Get().Scenario : nullptr;
+		}
+		FVector2D HeroPos() const
+		{
+			const AEvsPlayerCharacter* H = Hero();
+			return H ? FVector2D(H->GetActorLocation()) : FVector2D::ZeroVector;
+		}
+		int32 ItemCount(FName Item) const
+		{
+			const UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>();
+			const int32* Count = Inv ? Inv->GetState().Items.Find(Item) : nullptr;
+			return Count ? *Count : 0;
+		}
+		int32 Gold() const
+		{
+			const UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>();
+			return Inv ? Inv->GetState().Gold : 0;
+		}
+		const FEvsPartyMember* Protagonist() const
+		{
+			const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>();
+			return Party ? Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.Protagonist; }) : nullptr;
+		}
+		int32 RosterCount() const
+		{
+			const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>();
+			return Party ? Party->GetRoster().Members.Num() : 0;
+		}
+		int32 TotalLevels() const
+		{
+			int32 Sum = 0;
+			if (const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>())
+			{
+				for (const FEvsPartyMember& M : Party->GetRoster().Members)
+				{
+					Sum += M.Level;
+				}
+			}
+			return Sum;
+		}
+		int32 QuestCount() const
+		{
+			const UEvsQuestSubsystem* Quest = GameSub<UEvsQuestSubsystem>();
+			const FEvsQuestProgress* P = Quest ? EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt")) : nullptr;
+			return P ? P->Count : -1;
+		}
+		bool HasFlag(FName Flag) const
+		{
+			const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+			return Progress && Progress->HasFlag(Flag);
+		}
+		FString RecentNotices(int32 Count = 3) const
+		{
+			TArray<FString> Out;
+			if (const UEvsNoticeSubsystem* Notice = GameSub<UEvsNoticeSubsystem>())
+			{
+				Notice->GetRecent(Count, Out);
+			}
+			return FString::Join(Out, TEXT(" ／ "));
+		}
+		EEvsScreen Screen() const
+		{
+			const UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
+			return Flow ? Flow->GetState().Screen : EEvsScreen::Playing;
+		}
+		EEvsMenuTab Tab() const
+		{
+			const UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
+			return Flow ? Flow->GetState().Tab : EEvsMenuTab::Party;
+		}
+		bool WorldPaused() const { return GetWorld() && UGameplayStatics::IsGamePaused(GetWorld()); }
+		float ArmLength() const
+		{
+			const USpringArmComponent* Arm = Hero() ? Hero()->FindComponentByClass<USpringArmComponent>() : nullptr;
+			return Arm ? Arm->TargetArmLength : -1.f;
+		}
+		double ControlYaw() const { return PC() ? PC()->GetControlRotation().Yaw : 0.0; }
+		static FVector2D M(const FVector2D& Meters) { return Meters * 100.0; }
+
+		// ---------------- 作り物のキー入力 ----------------
+
+		void SendKey(const FKey& Key, EInputEvent Event, float Amount = 1.f)
+		{
+			if (APlayerController* Controller = PC())
+			{
+				Controller->InputKey(FInputKeyEventArgs::CreateSimulated(Key, Event, Amount));
+			}
+		}
+		void Press(const FKey& Key)
+		{
+			if (!Held.Contains(Key))
+			{
+				Held.Add(Key);
+				SendKey(Key, IE_Pressed);
+			}
+		}
+		void Release(const FKey& Key)
+		{
+			if (Held.Remove(Key) > 0)
+			{
+				SendKey(Key, IE_Released, 0.f);
+			}
+		}
+		void ReleaseAll()
+		{
+			const TArray<FKey> Keys = Held.Array();
+			for (const FKey& Key : Keys)
+			{
+				Release(Key);
+			}
+		}
+		// 押して、2 フレーム後に離す（人がキーを1回たたくのと同じ）。
+		void Tap(const FKey& Key)
+		{
+			Press(Key);
+			PendingReleases.Add({ Key, 2 });
+			LastTapAt = FPlatformTime::Seconds();
+		}
+		// 続けてたたくとき用。前のキーを離してから 0.15 秒たっていれば、たたいて true。
+		// 離したのと同じフレームで押し直すと、入力の仕組みには押しっぱなしに見え、2 回目が数えられない。
+		bool TapAgain(const FKey& Key)
+		{
+			if (PendingReleases.Num() > 0 || FPlatformTime::Seconds() - LastTapAt < 0.15)
+			{
+				return false;
+			}
+			Tap(Key);
+			return true;
+		}
+		// 目標の位置へ、移動キー（W・A・S・D）を人のように押し分けて歩く。着いたら true。
+		bool WalkTowards(const FVector2D& TargetCm, double StopCm)
+		{
+			const FVector2D Delta = TargetCm - HeroPos();
+			if (Delta.Size() <= StopCm)
+			{
+				for (const FKey& Key : { EKeys::W, EKeys::A, EKeys::S, EKeys::D })
+				{
+					Release(Key);
+				}
+				return true;
+			}
+			const FVector2D Dir = Delta.GetSafeNormal();
+			const double YawRad = FMath::DegreesToRadians(ControlYaw());
+			const FVector2D Forward(FMath::Cos(YawRad), FMath::Sin(YawRad));
+			const FVector2D Right(-Forward.Y, Forward.X);
+			const double F = FVector2D::DotProduct(Dir, Forward);
+			const double R = FVector2D::DotProduct(Dir, Right);
+			auto Set = [this](const FKey& Key, bool bDown) { bDown ? Press(Key) : Release(Key); };
+			Set(EKeys::W, F > 0.38);
+			Set(EKeys::S, F < -0.38);
+			Set(EKeys::D, R > 0.38);
+			Set(EKeys::A, R < -0.38);
+			return false;
+		}
+		FPlayStep WalkStep(const FString& Label, TFunction<FVector2D()> TargetCm, double StopCm, double TimeoutSec)
+		{
+			FPlayStep Step;
+			Step.Label = Label;
+			Step.Update = [this, TargetCm, StopCm](double) { return WalkTowards(TargetCm(), StopCm); };
+			Step.Check = [this, TargetCm, StopCm](FString& Detail)
+			{
+				const double Dist = FVector2D::Distance(HeroPos(), TargetCm());
+				Detail = FString::Printf(TEXT("目標まで %.1fm"), Dist / 100.0);
+				return Dist <= StopCm + 50.0;
+			};
+			Step.MinWaitSec = 0.0;
+			Step.TimeoutSec = TimeoutSec;
+			return Step;
+		}
+
+		// ---------------- 段階 ----------------
+
+		void BuildSteps();
+
+		bool Tick()
+		{
+			if (!GetWorld() || !GameMode.IsValid())
+			{
+				Finish(TEXT("ワールドが無くなった"));
+				return false;
+			}
+			// 試験の作りの誤りなどで止まったままにならないよう、全体の時間で打ち切る。
+			if (FPlatformTime::Seconds() - RunStart > MaxRunSec)
+			{
+				Finish(FString::Printf(TEXT("全体の時間切れ（%.0f 秒）。%d 段階目「%s」で止まった"), MaxRunSec, Index + 1, Steps.IsValidIndex(Index) ? *Steps[Index].Label : TEXT("-")));
+				return false;
+			}
+			for (int32 I = PendingReleases.Num() - 1; I >= 0; --I)
+			{
+				if (--PendingReleases[I].Value <= 0)
+				{
+					Release(PendingReleases[I].Key);
+					PendingReleases.RemoveAt(I);
+				}
+			}
+			if (Index >= Steps.Num())
+			{
+				Finish(FString());
+				return false;
+			}
+			FPlayStep& Step = Steps[Index];
+			const double Now = FPlatformTime::Seconds();
+			if (!bStarted)
+			{
+				bStarted = true;
+				bUpdateFinished = false;
+				StepStart = Now;
+				if (Step.Begin)
+				{
+					Step.Begin();
+				}
+				return true;
+			}
+			const double Elapsed = Now - StepStart;
+			bool bReady = Elapsed >= Step.MinWaitSec;
+			if (Step.Update && !bUpdateFinished)
+			{
+				const bool bDone = Step.Update(Elapsed);
+				if (!bDone && Elapsed < Step.TimeoutSec)
+				{
+					return true;
+				}
+				bUpdateFinished = true;
+			}
+			if (Step.Update)
+			{
+				bReady = true;
+			}
+			if (!bReady || PendingReleases.Num() > 0)
+			{
+				return true;
+			}
+			FString Detail;
+			const bool bTimedOut = Step.Update && Elapsed >= Step.TimeoutSec;
+			bool bOk = Step.Check ? Step.Check(Detail) : true;
+			if (bTimedOut && !bOk)
+			{
+				Detail = FString::Printf(TEXT("時間切れ（%.0f 秒）。%s"), Step.TimeoutSec, *Detail);
+			}
+			ReleaseAll();
+			const FString Line = FString::Printf(TEXT("遊びの試験 %02d「%s」→ %s：%s ／ お知らせ：%s"),
+				Index + 1, *Step.Label, bOk ? TEXT("合格") : TEXT("不合格"), *Detail, *RecentNotices(2));
+			UE_LOG(LogEvsGame, Display, TEXT("%s"), *Line);
+			Lines.Add(Line);
+			Failed += bOk ? 0 : 1;
+			++Index;
+			bStarted = false;
+			bUpdateFinished = false;
+			return true;
+		}
+
+		void Finish(const FString& Abort)
+		{
+			if (!Abort.IsEmpty())
+			{
+				++Failed;
+				Lines.Add(TEXT("中断：") + Abort);
+			}
+			const FString Summary = FString::Printf(TEXT("遊びの試験の結果：%d 段階のうち 不合格 %d"), Steps.Num(), Failed);
+			UE_LOG(LogEvsGame, Display, TEXT("%s"), *Summary);
+			FString OutPath;
+			if (!FParse::Value(FCommandLine::Get(), TEXT("EvsPlayTestOut="), OutPath))
+			{
+				OutPath = FPaths::ProjectSavedDir() / TEXT("PlayTest") / TEXT("result.txt");
+			}
+			const FString Text = FString(Failed == 0 ? TEXT("PASS") : TEXT("FAIL")) + TEXT("\n") + Summary + TEXT("\n") + FString::Join(Lines, TEXT("\n")) + TEXT("\n");
+			FFileHelper::SaveStringToFile(Text, *OutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			FPlatformMisc::RequestExitWithStatus(false, Failed == 0 ? 0 : 1);
+		}
+
+		TWeakObjectPtr<AEvsGameMode> GameMode;
+		TWeakObjectPtr<UWorld> World;
+		TArray<FPlayStep> Steps;
+		TArray<FString> Lines;
+		TSet<FKey> Held;
+		TArray<TPair<FKey, int32>> PendingReleases;
+		int32 Index = 0;
+		int32 Failed = 0;
+		bool bStarted = false;
+		bool bUpdateFinished = false;	// Update が終わった（true を返した、または時間切れ）
+		double LastTapAt = 0.0;
+		double RunStart = 0.0;
+		static constexpr double MaxRunSec = 900.0;
+		double StepStart = 0.0;
+
+		// 段階をまたいで覚えておく値
+		FVector2D SavedPos = FVector2D::ZeroVector;
+		double SavedYaw = 0.0;
+		float SavedArm = 0.f;
+		int32 SavedCount = 0;
+		int32 SavedGold = 0;
+		int32 SavedKills = 0;
+		int32 SavedLevels = 0;
+		int32 SavedQuest = 0;
+		int32 SavedPotions = 0;
+	};
+
+	void FPlayTestRunner::BuildSteps()
+	{
+		const FEvsScenarioDef* Def = Scenario();
+		if (!Def)
+		{
+			return;
+		}
+		auto FindTalker = [Def](int32 I) { return Def->Talkers.IsValidIndex(I) ? Def->Talkers[I] : FEvsTalkerDef(); };
+		auto FindChest = [Def](FName Item) -> FEvsChestDef
+		{
+			const FEvsChestDef* Found = Def->Chests.FindByPredicate([Item](const FEvsChestDef& C) { return C.Item == Item; });
+			return Found ? *Found : FEvsChestDef();
+		};
+		auto FindService = [Def](EEvsServiceKind Kind) -> FEvsServiceDef
+		{
+			const FEvsServiceDef* Found = Def->Services.FindByPredicate([Kind](const FEvsServiceDef& S) { return S.Kind == Kind; });
+			return Found ? *Found : FEvsServiceDef();
+		};
+		const FEvsTalkerDef Talker = FindTalker(0);
+		const FEvsChestDef Sword = FindChest(TEXT("old_sword"));
+		const FEvsChestDef Armor = FindChest(TEXT("rough_armor"));
+		const FEvsServiceDef Shop = FindService(EEvsServiceKind::Shop);
+		const FEvsServiceDef Inn = FindService(EEvsServiceKind::Inn);
+		const FEvsServiceDef Recruiter = FindService(EEvsServiceKind::Recruiter);
+		const FEvsEnemyGroupDef Enemies = Def->EnemyGroups.Num() > 0 ? Def->EnemyGroups[0] : FEvsEnemyGroupDef();
+		const FName Potion(TEXT("potion"));
+
+		// 1. 題名
+		Steps.Add({ TEXT("題名画面が出て、ゲームが止まっている"), nullptr, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（0 題名）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Title && WorldPaused(); }, 2.0 });
+		Steps.Add({ TEXT("題名で W を押しても、主人公は動かない"),
+			[this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
+			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 1.0 });
+		Steps.Add({ TEXT("Enter で「はじめから」"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); }, 0.5 });
+
+		// 2. 歩く・カメラ
+		Steps.Add({ TEXT("W を押し続けると、カメラの前へ歩く"),
+			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); Press(EKeys::W); }, nullptr,
+			[this](FString& D)
+			{
+				const FVector2D Move = HeroPos() - SavedPos;
+				const double YawRad = FMath::DegreesToRadians(SavedYaw);
+				const double Along = FVector2D::DotProduct(Move, FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)));
+				D = FString::Printf(TEXT("動いた距離 %.0fcm、うち前へ %.0fcm"), Move.Size(), Along);
+				return Along > 300.0 && Along > Move.Size() * 0.9;
+			}, 1.5 });
+		Steps.Add({ TEXT("D を押し続けると、カメラの右へ歩く"),
+			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); Press(EKeys::D); }, nullptr,
+			[this](FString& D)
+			{
+				const FVector2D Move = HeroPos() - SavedPos;
+				const double YawRad = FMath::DegreesToRadians(SavedYaw);
+				const double Along = FVector2D::DotProduct(Move, FVector2D(-FMath::Sin(YawRad), FMath::Cos(YawRad)));
+				D = FString::Printf(TEXT("動いた距離 %.0fcm、うち右へ %.0fcm"), Move.Size(), Along);
+				return Along > 200.0 && Along > Move.Size() * 0.9;
+			}, 1.0 });
+		Steps.Add({ TEXT("マウスを右へ動かすと、カメラが右へ回る"),
+			[this]() { SavedYaw = ControlYaw(); },
+			[this](double Elapsed) { SendKey(EKeys::MouseX, IE_Axis, 4.f); return Elapsed > 0.5; },
+			[this](FString& D) { const double Turned = FRotator::NormalizeAxis(ControlYaw() - SavedYaw); D = FString::Printf(TEXT("回った角度 %.1f 度"), Turned); return Turned > 5.0; }, 0.0, 3.0 });
+		Steps.Add({ TEXT("ホイールを前へ回すと、カメラが寄る"),
+			[this]() { SavedArm = ArmLength(); SendKey(EKeys::MouseWheelAxis, IE_Axis, 1.f); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f → %.0f"), SavedArm, ArmLength()); return ArmLength() < SavedArm - 1.f; }, 0.3 });
+		Steps.Add({ TEXT("ホイールを後ろへ回すと、カメラが引く"),
+			[this]() { SavedArm = ArmLength(); SendKey(EKeys::MouseWheelAxis, IE_Axis, -1.f); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f → %.0f"), SavedArm, ArmLength()); return ArmLength() > SavedArm + 1.f; }, 0.3 });
+
+		// 3. 話す
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Talker.Name), [Talker]() { return M(Talker.Location); }, 150.0, 30.0));
+		Steps.Add({ TEXT("E で話す"), [this]() { Tap(EKeys::E); }, nullptr,
+			[this, Talker](FString& D)
+			{
+				FString Speaker, Line;
+				const bool bShown = GameMode.IsValid() && GameMode->GetCurrentDialogue(Speaker, Line);
+				const FName Flag = EvsDialogue::StoryFlagName(Talker.StoryFlag);
+				D = FString::Printf(TEXT("会話「%s：%s」・印 %s %d"), *Speaker, *Line, *Flag.ToString(), HasFlag(Flag));
+				return bShown && Speaker == Talker.Name && HasFlag(Flag);
+			} });
+
+		// 4. 宝箱
+		Steps.Add(WalkStep(TEXT("剣の宝箱まで歩く"), [Sword]() { return M(Sword.Location); }, 120.0, 30.0));
+		Steps.Add({ TEXT("E で宝箱を開ける"), [this, Sword]() { SavedCount = ItemCount(Sword.Item); Tap(EKeys::E); }, nullptr,
+			[this, Sword](FString& D)
+			{
+				const FName Flag(*FString::Printf(TEXT("chest.%s"), *Sword.Id.ToString()));
+				D = FString::Printf(TEXT("%s %d → %d・開けた印 %d"), *Sword.Item.ToString(), SavedCount, ItemCount(Sword.Item), HasFlag(Flag));
+				return ItemCount(Sword.Item) == SavedCount + Sword.Count && HasFlag(Flag);
+			} });
+		Steps.Add({ TEXT("同じ宝箱をもう一度調べても、増えない"), [this, Sword]() { SavedCount = ItemCount(Sword.Item); Tap(EKeys::E); }, nullptr,
+			[this, Sword](FString& D) { D = FString::Printf(TEXT("%s %d → %d"), *Sword.Item.ToString(), SavedCount, ItemCount(Sword.Item)); return ItemCount(Sword.Item) == SavedCount; } });
+		Steps.Add(WalkStep(TEXT("鎧の宝箱まで歩く"), [Armor]() { return M(Armor.Location); }, 120.0, 30.0));
+		Steps.Add({ TEXT("E で宝箱を開ける"), [this, Armor]() { SavedCount = ItemCount(Armor.Item); Tap(EKeys::E); }, nullptr,
+			[this, Armor](FString& D) { D = FString::Printf(TEXT("%s %d → %d"), *Armor.Item.ToString(), SavedCount, ItemCount(Armor.Item)); return ItemCount(Armor.Item) == SavedCount + Armor.Count; } });
+
+		// 5. メニューと装備
+		Steps.Add({ TEXT("Tab でメニューを開くと、ゲームが止まる"), [this]() { Tap(EKeys::Tab); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Menu && WorldPaused(); } });
+		Steps.Add({ TEXT("メニューの間は W を押しても動かない"), [this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
+			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 0.8 });
+		Steps.Add({ TEXT("→ を押して「装備」の項目へ移る"), nullptr,
+			[this](double Elapsed)
+			{
+				if (Tab() == EEvsMenuTab::Equipment)
+				{
+					return true;
+				}
+				if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::Right);
+				}
+				return false;
+			},
+			[this](FString& D) { D = FString::Printf(TEXT("項目 %d（2 装備）"), (int32)Tab()); return Tab() == EEvsMenuTab::Equipment; }, 0.0, 5.0 });
+		Steps.Add({ TEXT("Enter で装備を付ける"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this, Sword](FString& D)
+			{
+				const FEvsPartyMember* P = Protagonist();
+				D = FString::Printf(TEXT("主人公の武器 %s・防具 %s"), P ? *P->Weapon.ToString() : TEXT("-"), P ? *P->Armor.ToString() : TEXT("-"));
+				return P && P->Weapon == Sword.Item;
+			} });
+		Steps.Add({ TEXT("Esc でメニューを閉じると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
+
+		// 6. 号令と一時停止
+		// （店と雇い場は、品と人に値段があり、始めの所持金が 0 なので、戦闘でお金を得た後に回す）
+		Steps.Add({ TEXT("3 で号令「待機」"), [this]() { Tap(EKeys::Three); }, nullptr,
+			[this](FString& D) { const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>(); D = FString::Printf(TEXT("号令 %d（2 待機）"), U ? (int32)U->GetPartyOrder() : -1); return U && U->GetPartyOrder() == EEvsPartyOrder::Hold; } });
+		Steps.Add({ TEXT("1 で号令「追従」"), [this]() { Tap(EKeys::One); }, nullptr,
+			[this](FString& D) { const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>(); D = FString::Printf(TEXT("号令 %d（0 追従）"), U ? (int32)U->GetPartyOrder() : -1); return U && U->GetPartyOrder() == EEvsPartyOrder::Follow; } });
+		Steps.Add({ TEXT("P で一時停止すると、W を押しても動かない"), [this]() { Tap(EKeys::P); SavedPos = HeroPos(); },
+			[this](double Elapsed) { if (Elapsed > 0.2) { Press(EKeys::W); } return Elapsed > 1.0; },
+			[this](FString& D)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
+				D = FString::Printf(TEXT("止める要求 %d・ワールドが止まっている %d・動いた距離 %.0fcm"), B && B->IsPaused(), WorldPaused(), Moved);
+				return B && B->IsPaused() && WorldPaused() && Moved < 10.0;
+			}, 0.0, 3.0 });
+		Steps.Add({ TEXT("もう一度 P で再開する"), [this]() { Tap(EKeys::P); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("ワールドが止まっている %d"), WorldPaused()); return !WorldPaused(); } });
+
+		// 7. 戦闘とレベルアップ
+		Steps.Add({ TEXT("2 で号令「攻撃」"), [this]() { Tap(EKeys::Two); }, nullptr,
+			[this](FString& D) { const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>(); D = FString::Printf(TEXT("号令 %d（1 攻撃）"), U ? (int32)U->GetPartyOrder() : -1); return U && U->GetPartyOrder() == EEvsPartyOrder::Attack; } });
+		Steps.Add({ TEXT("敵の群れへ歩いて戦い、Space で攻撃する"),
+			[this]()
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				SavedKills = B ? B->GetTotalKills() : 0;
+				SavedGold = Gold();
+				SavedLevels = TotalLevels();
+				SavedQuest = QuestCount();
+			},
+			[this, Enemies](double Elapsed)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				WalkTowards(M(Enemies.Center), 300.0);
+				if (B && B->IsInBattle() && FPlatformTime::Seconds() - LastTapAt > 0.5)
+				{
+					TapAgain(EKeys::SpaceBar);
+				}
+				// 群れの数だけ倒し、戦闘が終わったら次へ
+				return B && B->GetTotalKills() >= SavedKills + Enemies.Count && !B->IsInBattle();
+			},
+			[this](FString& D)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				const int32 Kills = B ? B->GetTotalKills() - SavedKills : 0;
+				D = FString::Printf(TEXT("倒した数 %d・所持金 %d → %d・レベルの合計 %d → %d・クエスト %d → %d"), Kills, SavedGold, Gold(), SavedLevels, TotalLevels(), SavedQuest, QuestCount());
+				return Kills > 0 && Gold() > SavedGold && TotalLevels() > SavedLevels && QuestCount() > SavedQuest;
+			}, 0.0, 150.0 });
+
+		// 8. 店・雇い場（戦闘で得たお金で払う。品と人の値段は、店や雇い場ではなく、品と人のデータが持つ）
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで戻る"), *Shop.Name), [Shop]() { return M(Shop.Location); }, 150.0, 60.0));
+		Steps.Add({ TEXT("E で店を使い、薬を買う（所持金から値段を払う）"), [this, Potion]() { SavedCount = ItemCount(Potion); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
+			[this, Potion](FString& D) { D = FString::Printf(TEXT("薬 %d → %d・所持金 %d → %d"), SavedCount, ItemCount(Potion), SavedGold, Gold()); return ItemCount(Potion) > SavedCount && Gold() < SavedGold; } });
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [Recruiter]() { return M(Recruiter.Location); }, 150.0, 30.0));
+		Steps.Add({ TEXT("E で雇う（所持金から雇う値段を払う）"), [this]() { SavedCount = RosterCount(); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("名簿 %d → %d 人・所持金 %d → %d"), SavedCount, RosterCount(), SavedGold, Gold()); return RosterCount() == SavedCount + 1 && Gold() <= SavedGold; } });
+
+		// 9. 宿
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Inn.Name), [Inn]() { return M(Inn.Location); }, 150.0, 30.0));
+		Steps.Add({ TEXT("E で宿に泊まる（お金が足りれば払う）"), [this]() { SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
+			[this, Inn](FString& D)
+			{
+				D = FString::Printf(TEXT("所持金 %d → %d（値段 %d）"), SavedGold, Gold(), Inn.Price);
+				return SavedGold >= Inn.Price ? Gold() == SavedGold - Inn.Price : Gold() == SavedGold;
+			} });
+
+		// 10. 保存と読み込み
+		Steps.Add({ TEXT("F5 で保存する"),
+			[this, Potion]() { SavedPos = HeroPos(); SavedGold = Gold(); SavedPotions = ItemCount(Potion); Tap(EKeys::F5); }, nullptr,
+			[this](FString& D)
+			{
+				const FString Path = UEvsSaveSubsystem::GetSlotPath(EvsPlayTest::SaveSlotName());
+				D = FString::Printf(TEXT("保存の枠 %s・ファイル %d"), *EvsPlayTest::SaveSlotName(), FPaths::FileExists(Path));
+				return FPaths::FileExists(Path) && RecentNotices(1).Contains(TEXT("保存しました"));
+			} });
+		Steps.Add({ TEXT("保存の後に S で歩いて、保存した位置から離れる"),
+			[this]() { Press(EKeys::S); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("保存した位置から %.0fcm"), FVector2D::Distance(SavedPos, HeroPos())); return FVector2D::Distance(SavedPos, HeroPos()) > 100.0; }, 1.0 });
+		Steps.Add({ TEXT("F9 で読み込むと、保存したときに戻る"), [this]() { Tap(EKeys::F9); }, nullptr,
+			[this, Potion, Inn](FString& D)
+			{
+				const double Dist = FVector2D::Distance(SavedPos, HeroPos());
+				// 調べるための値：カメラの前（W の向き）が宿の箱の方を向いているか（前と宿の向きの内積。1 に近いほど宿の方）。
+				const double YawRad = FMath::DegreesToRadians(ControlYaw());
+				const FVector2D ToInn = (M(Inn.Location) - HeroPos()).GetSafeNormal();
+				const double FacingInn = FVector2D::DotProduct(FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)), ToInn);
+				D = FString::Printf(TEXT("保存した位置から %.0fcm・所持金 %d（保存時 %d）・薬 %d（保存時 %d）・位置 (%.0f, %.0f)cm・向き %.0f 度・宿への向きとの内積 %.2f"),
+					Dist, Gold(), SavedGold, ItemCount(Potion), SavedPotions, HeroPos().X, HeroPos().Y, ControlYaw(), FacingInn);
+				return Dist < 100.0 && Gold() == SavedGold && ItemCount(Potion) == SavedPotions;
+			}, 1.0 });
+		// 保存した位置は宿のそばで、来た道によってはカメラの前（W）が宿の箱を向く。読み込む前に歩けると分かっている向き（S）で確かめる。
+		Steps.Add({ TEXT("読み込んだ後も、読み込む前に歩けた向き（S）へ歩ける"), [this]() { SavedPos = HeroPos(); Press(EKeys::S); }, nullptr,
+			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved > 200.0; }, 1.0 });
+	}
+}
+
+bool EvsPlayTest::IsRequested()
+{
+	return FParse::Param(FCommandLine::Get(), TEXT("EvsPlayTest"));
+}
+
+const FString& EvsPlayTest::SaveSlotName()
+{
+	static const FString Normal(TEXT("slot1"));
+	static const FString PlayTest(TEXT("playtest"));
+	return IsRequested() ? PlayTest : Normal;
+}
+
+void EvsPlayTest::Start(AEvsGameMode* GameMode)
+{
+	if (!GameMode || !GameMode->GetWorld())
+	{
+		return;
+	}
+	// 前回の遊びの試験の保存を消してから始める（利用者の保存 slot1 には触らない）。
+	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(SaveSlotName()), false, true, true);
+	MakeShared<FPlayTestRunner>(GameMode)->Run();
+}
