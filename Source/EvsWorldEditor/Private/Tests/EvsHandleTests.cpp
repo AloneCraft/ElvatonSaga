@@ -199,6 +199,30 @@ bool FEvsHandleTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	// 5b. 詳細パネルで町の半径を変える（DEC-145）。値を変えて「変え終わった」の通知を出すと、文書の町の半径が変わる。
+	{
+		AEvsHandleActor* H = Subsystem->FindHandle(TownA.Id);
+		const double Before = Subsystem->GetDoc().FindTown(TownA.Id)->RadiusM;
+		H->TownRadiusM = Before + 20.0;
+		FProperty* Prop = FindFProperty<FProperty>(AEvsHandleActor::StaticClass(), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownRadiusM));
+		FPropertyChangedEvent Event(Prop, EPropertyChangeType::ValueSet);
+		H->PostEditChangeProperty(Event);
+		TestTrue(FString::Printf(TEXT("詳細パネルで町の半径を変えると、文書の半径が変わる：%s"), *LastMessage), bLastOk && FMath::IsNearlyEqual(Subsystem->GetDoc().FindTown(TownA.Id)->RadiusM, Before + 20.0, 0.01));
+		AEvsHandleActor* H2 = Subsystem->FindHandle(TownA.Id);
+		H2->TownRadiusM = 1000.0;	// 範囲の外（60〜400m）
+		FPropertyChangedEvent Bad(Prop, EPropertyChangeType::ValueSet);
+		H2->PostEditChangeProperty(Bad);
+		TestTrue(FString::Printf(TEXT("範囲の外の半径は断られ、取っ手の値も文書へ戻る：%s"), *LastMessage), !bLastOk && FMath::IsNearlyEqual(Subsystem->FindHandle(TownA.Id)->TownRadiusM, Before + 20.0, 0.01));
+		// 建物の数：家を 1 つ増やす
+		AEvsHandleActor* H3 = Subsystem->FindHandle(TownA.Id);
+		const int32 HousesBefore = Subsystem->GetDoc().FindTown(TownA.Id)->BuildingQuota.FindRef(TEXT("House"));
+		H3->TownBuildingQuota.FindOrAdd(TEXT("House")) = HousesBefore + 1;
+		FProperty* QuotaProp = FindFProperty<FProperty>(AEvsHandleActor::StaticClass(), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownBuildingQuota));
+		FPropertyChangedEvent QuotaEvent(QuotaProp, EPropertyChangeType::ValueSet);
+		H3->PostEditChangeProperty(QuotaEvent);
+		TestTrue(FString::Printf(TEXT("詳細パネルで家の数を増やすと、文書の数が変わる：%s"), *LastMessage), bLastOk && Subsystem->GetDoc().FindTown(TownA.Id)->BuildingQuota.FindRef(TEXT("House")) == HousesBefore + 1);
+	}
+
 	// 6. 建物の取っ手：手置きの建物を足し、取っ手で少し動かす（合格する方向が 1 つはある）。
 	{
 		FString NewId, Error;

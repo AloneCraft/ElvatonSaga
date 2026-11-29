@@ -1,4 +1,6 @@
 #include "EvsHandleActor.h"
+#include "EvsWorldEditorSubsystem.h"
+#include "Editor.h"
 #include "Components/SphereComponent.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneManagement.h"
@@ -161,3 +163,25 @@ void AEvsHandleActor::Setup(EEvsHandleKind InKind, const FString& InId, int32 In
 	Shape->MarkRenderStateDirty();
 	Shape->UpdateBounds();
 }
+
+#if WITH_EDITOR
+void AEvsHandleActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	if (Event.ChangeType == EPropertyChangeType::Interactive)
+	{
+		return;	// スライダーを動かしている途中は出さない（05「取っ手」）
+	}
+	const FName Name = Event.GetMemberPropertyName();
+	static const TSet<FName> Values = { GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownLayout), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownSeed), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownBuildingQuota),
+		GET_MEMBER_NAME_CHECKED(AEvsHandleActor, MountainRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, MountainPeakM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ForestRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ForestDensity) };
+	if (!Values.Contains(Name))
+	{
+		return;
+	}
+	if (UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr)
+	{
+		Subsystem->ApplyHandleProperties(*this);
+	}
+}
+#endif

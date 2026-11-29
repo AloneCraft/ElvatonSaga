@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/PrimitiveComponent.h"
+#include "EvsWorldDoc.h"
 #include "EvsHandleActor.generated.h"
 
 // 取っ手の種類（実装仕様 M1_レベルエディター/05「取っ手」）。
@@ -56,6 +57,20 @@ public:
 
 	// 文書の値に合わせて、位置・向き・見た目を決める。GroundZCm は地面の高さ。
 	void Setup(EEvsHandleKind InKind, const FString& InId, int32 InIndex, const FVector2D& PosM, double YawDeg, double GroundZCm, const FVector2D& ExtentM);
+
+	// 詳細パネルで変えられる値（実装仕様 05「取っ手」の表。DEC-145）。文書から合わせ直し、変えると編集を 1 つ出す（スライダーを動かしている途中は出さない）。
+	UPROPERTY(EditAnywhere, Category = "Evs|町", meta = (EditCondition = "Kind == EEvsHandleKind::Town", EditConditionHides, ClampMin = "60", ClampMax = "400")) double TownRadiusM = 80.0;
+	UPROPERTY(EditAnywhere, Category = "Evs|町", meta = (EditCondition = "Kind == EEvsHandleKind::Town", EditConditionHides)) EEvsTownLayout TownLayout = EEvsTownLayout::Organic;
+	UPROPERTY(EditAnywhere, Category = "Evs|町", meta = (EditCondition = "Kind == EEvsHandleKind::Town", EditConditionHides)) int64 TownSeed = 1;
+	UPROPERTY(EditAnywhere, Category = "Evs|町", meta = (EditCondition = "Kind == EEvsHandleKind::Town", EditConditionHides)) TMap<FString, int32> TownBuildingQuota;	// 種類の名前 → 数。消した種類は 0 とみなす
+	UPROPERTY(EditAnywhere, Category = "Evs|山地", meta = (EditCondition = "Kind == EEvsHandleKind::Mountain", EditConditionHides)) FVector2D MountainRadiusM = FVector2D(500.0, 500.0);
+	UPROPERTY(EditAnywhere, Category = "Evs|山地", meta = (EditCondition = "Kind == EEvsHandleKind::Mountain", EditConditionHides, ClampMin = "1")) double MountainPeakM = 300.0;
+	UPROPERTY(EditAnywhere, Category = "Evs|森", meta = (EditCondition = "Kind == EEvsHandleKind::Forest", EditConditionHides)) FVector2D ForestRadiusM = FVector2D(300.0, 300.0);
+	UPROPERTY(EditAnywhere, Category = "Evs|森", meta = (EditCondition = "Kind == EEvsHandleKind::Forest", EditConditionHides, ClampMin = "0", ClampMax = "1")) double ForestDensity = 0.6;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+#endif
 
 	virtual bool IsEditorOnly() const override { return true; }
 

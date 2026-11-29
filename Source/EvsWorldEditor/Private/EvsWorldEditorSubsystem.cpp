@@ -1186,6 +1186,24 @@ void UEvsWorldEditorSubsystem::SyncHandles()
 			Handle->SetFolderPath(TEXT("EVS/取っ手"));
 		}
 		Handle->Setup(Spec.Kind, Spec.Id, Spec.Index, Spec.PosM, Spec.YawDeg, GroundZCm(World, Spec.PosM, Doc.World.PlainBaseHeightM), Spec.ExtentM);
+		// 詳細パネルの値を文書に合わせる（DEC-145）。
+		if (const FEvsTownDef* Town = Spec.Kind == EEvsHandleKind::Town ? Doc.FindTown(Spec.Id) : nullptr)
+		{
+			Handle->TownRadiusM = Town->RadiusM;
+			Handle->TownLayout = Town->Layout;
+			Handle->TownSeed = Town->Seed;
+			Handle->TownBuildingQuota = Town->BuildingQuota;
+		}
+		if (const FEvsMountainDef* M = Spec.Kind == EEvsHandleKind::Mountain ? Doc.Sketch.Mountains.FindByPredicate([&Spec](const FEvsMountainDef& X) { return X.Id == Spec.Id; }) : nullptr)
+		{
+			Handle->MountainRadiusM = M->RadiusM;
+			Handle->MountainPeakM = M->PeakHeightM;
+		}
+		if (const FEvsForestDef* F = Spec.Kind == EEvsHandleKind::Forest ? Doc.Sketch.Forests.FindByPredicate([&Spec](const FEvsForestDef& X) { return X.Id == Spec.Id; }) : nullptr)
+		{
+			Handle->ForestRadiusM = F->RadiusM;
+			Handle->ForestDensity = F->Density;
+		}
 		Handles.Add(Handle);
 	}
 	TGuardValue<bool> Guard(bManagingHandles, true);
@@ -1364,6 +1382,78 @@ bool UEvsWorldEditorSubsystem::ProcessMovedHandles()
 	OnHandleEdit.Broadcast(Result.bOk, Result.bOk
 		? FString::Printf(TEXT("取っ手で %s を動かしました。反映しました（%.1f 秒%s）"), *FString::Join(Ids, TEXT("・")), Result.HeightSeconds + Result.MergeSeconds + Result.ActorSeconds, *Incremental)
 		: TEXT("取っ手で動かしましたが、反映できません：") + Result.Error);
+	return true;
+}
+
+bool UEvsWorldEditorSubsystem::ApplyHandleProperties(AEvsHandleActor& Handle)
+{
+	if (!bOpen)
+	{
+		return false;
+	}
+	FString Error;
+	const EEvsHandleKind Kind = Handle.Kind;
+	const FString Id = Handle.SemanticId;
+	const bool bOk = EditDoc([&](FEvsWorldDoc& D) -> bool
+	{
+		switch (Kind)
+		{
+		case EEvsHandleKind::Town:
+		{
+			EvsWorldEdit::FTownSettings Settings;
+			Settings.RadiusM = Handle.TownRadiusM;
+			Settings.Layout = Handle.TownLayout;
+			Settings.Seed = Handle.TownSeed;
+			Settings.BuildingQuota = Handle.TownBuildingQuota;
+			if (const FEvsTownDef* Old = D.FindTown(Id))
+			{
+				for (const TPair<FString, int32>& Pair : Old->BuildingQuota)
+				{
+					if (!Settings.BuildingQuota.Contains(Pair.Key))
+					{
+						Settings.BuildingQuota.Add(Pair.Key, 0);	// 詳細パネルで消した種類
+					}
+				}
+			}
+			return EvsWorldEdit::SetTown(D, Id, Settings, Error);
+		}
+		case EEvsHandleKind::Mountain:
+		{
+			FEvsMountainDef* M = D.Sketch.Mountains.FindByPredicate([&Id](const FEvsMountainDef& X) { return X.Id == Id; });
+			if (!M || Handle.MountainRadiusM.X <= 0.0 || Handle.MountainRadiusM.Y <= 0.0 || Handle.MountainPeakM <= 0.0)
+			{
+				Error = TEXT("山地の大きさと高さは正の値にしてください");
+				return false;
+			}
+			M->RadiusM = FVector2D(EvsWorldDocOps::QuantizeLength(Handle.MountainRadiusM.X), EvsWorldDocOps::QuantizeLength(Handle.MountainRadiusM.Y));
+			M->PeakHeightM = EvsWorldDocOps::QuantizeLength(Handle.MountainPeakM);
+			return true;
+		}
+		case EEvsHandleKind::Forest:
+		{
+			FEvsForestDef* F = D.Sketch.Forests.FindByPredicate([&Id](const FEvsForestDef& X) { return X.Id == Id; });
+			if (!F || Handle.ForestRadiusM.X <= 0.0 || Handle.ForestRadiusM.Y <= 0.0 || Handle.ForestDensity < 0.0 || Handle.ForestDensity > 1.0)
+			{
+				Error = TEXT("森の大きさは正、密度は 0〜1 にしてください");
+				return false;
+			}
+			F->RadiusM = FVector2D(EvsWorldDocOps::QuantizeLength(Handle.ForestRadiusM.X), EvsWorldDocOps::QuantizeLength(Handle.ForestRadiusM.Y));
+			F->Density = Handle.ForestDensity;
+			return true;
+		}
+		default:
+			Error = TEXT("この取っ手には、詳細パネルで変えられる値がありません");
+			return false;
+		}
+	}, Error);
+	if (!bOk)
+	{
+		SyncHandles();	// 取っ手の値を文書へ戻す
+		OnHandleEdit.Broadcast(false, TEXT("値を変えられません：") + Error);
+		return false;
+	}
+	const FEvsApplyResult Result = ApplyToLevel(true);
+	OnHandleEdit.Broadcast(Result.bOk, FString::Printf(TEXT("%s の値を変えました。%s"), *Id, Result.bOk ? TEXT("反映しました") : *(TEXT("反映できません：") + Result.Error)));
 	return true;
 }
 

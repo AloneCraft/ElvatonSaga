@@ -175,6 +175,9 @@ public:
 	bool ProcessMovedHandles();
 	// 消された取っ手（Delete キー）と複製された取っ手を処理する（ふつうは次のフレームに自動で呼ばれる。試験からも呼ぶ）。処理した物が無ければ false。
 	bool ProcessDeletedAndDuplicated();
+	// 取っ手の詳細パネルで変えた値（町の半径・形式・種、山地の大きさと高さ、森の大きさと密度）を、編集として当てる（DEC-145）。
+	// 検査の流れを通り、成立すれば反映する。断られたら取っ手の値を文書へ戻す。結果は OnHandleEdit で知らせる。
+	bool ApplyHandleProperties(AEvsHandleActor& Handle);
 	// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ。
 	void SelectHandle(const FString& SemanticId);
 	FEvsOnHandleEdit OnHandleEdit;
