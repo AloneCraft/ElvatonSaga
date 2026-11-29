@@ -182,6 +182,41 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 		Step(TEXT("全再生成する"));
 		TestEqual(TEXT("全再生成すると、反映済みの計画ハッシュが文書と一致する"), EvsWorldApplier::AppliedPlanHash(Reloaded), HashBefore);
 	}
+
+	// 6. 専用タブのボタンで、町を足し、街道でつなぎ、街道を消し、町を消す（04「編集操作の一覧」）。
+	{
+		const TArray<FString> TownsBefore = [&]() { TArray<FString> Ids; for (const FEvsTownDef& T : Subsystem->GetDoc().Towns) { Ids.Add(T.Id); } return Ids; }();
+		Panel->ClickAddTownAt(FVector2D(0.0, 900.0));
+		TestTrue(TEXT("ボタンで町を足すと、足した旨が出る"), Step(TEXT("町を足す")).Contains(TEXT("足しました")));
+		FString TownC;
+		for (const FEvsTownDef& T : Subsystem->GetDoc().Towns)
+		{
+			TownC = TownsBefore.Contains(T.Id) ? TownC : T.Id;
+		}
+		if (TestFalse(TEXT("町が 1 つ増える"), TownC.IsEmpty()))
+		{
+			TestEqual(TEXT("足した町が一覧で選ばれる"), Panel->GetSelectedId(), TownC);
+			Panel->SelectRow(TownA);
+			Panel->ClickMarkConnectFrom();
+			Panel->SelectRow(TownC);
+			Panel->ClickConnectTo();
+			TestTrue(TEXT("起点の町と選んだ町を街道でつなげる"), Step(TEXT("町 A と足した町をつなぐ")).Contains(TEXT("つなぎました")));
+			TestEqual(TEXT("街道が 2 本になる"), CountKind(Reloaded, TEXT("Highway")), 2);
+			const FEvsConnectionDef* NewRoad = Subsystem->GetDoc().Roads.Connections.FindByPredicate([&](const FEvsConnectionDef& C) { return C.ToTown == TownC || C.FromTown == TownC; });
+			if (TestNotNull(TEXT("足した接続がある"), NewRoad))
+			{
+				const FString RoadId = NewRoad->Id;
+				Panel->SelectRow(RoadId);
+				Panel->ClickRemove();
+				TestTrue(TEXT("選んだ街道を消せる"), Step(TEXT("街道を消す")).Contains(TEXT("消しました")) && !Subsystem->GetDoc().Roads.Connections.ContainsByPredicate([&](const FEvsConnectionDef& C) { return C.Id == RoadId; }));
+				TestEqual(TEXT("街道を消すと、ビューポートの街道も 1 本に戻る"), CountKind(Reloaded, TEXT("Highway")), 1);
+			}
+			Panel->SelectRow(TownC);
+			Panel->ClickRemove();
+			TestTrue(TEXT("選んだ町を消せる（無人の実行では確認の窓を出さない）"), Step(TEXT("町を消す")).Contains(TEXT("消しました")) && !Subsystem->GetDoc().FindTown(TownC));
+			TestEqual(TEXT("町を消すと、町が 2 つに戻る"), Subsystem->GetDoc().Towns.Num(), 2);
+		}
+	}
 	return true;
 }
 

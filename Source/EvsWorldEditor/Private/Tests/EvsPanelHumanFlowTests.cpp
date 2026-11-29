@@ -234,8 +234,13 @@ bool FEvsPanelHumanFlowTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("消した建物は意味データから消える"), Subsystem->GetDoc().FindBuilding(NewId));
 	TestEqual(TEXT("消すと、ビューポートの建物が1つ減る"), CountBuildings(World), BuildingsBeforeRemove - 1);
 	TestEqual(TEXT("消した後は、その建物の町が選ばれる（続けて操作できる）"), Panel->GetSelectedId(), TownId);	// 仮説 H4
+	// 町を選んで消すと、所属する建物などと一緒に消える（DEC-134。無人の実行では確認の窓を出さない）。取り消すと戻す（後の手順はこの町を使う）。
+	const int32 TownsBeforeRemove = Subsystem->GetDoc().Towns.Num();
 	Panel->ClickRemove();
-	TestTrue(TEXT("町を選んで消すと、消せない理由を出す"), Step(TEXT("町を選んで消す")).Contains(TEXT("消す建物")));
+	TestTrue(TEXT("町を選んで消すと、一緒に消えた物の数とともに消した旨が出る"), Step(TEXT("町を選んで消す")).Contains(TEXT("一緒に消えた物")));
+	TestTrue(TEXT("町を消すと、文書から町が消える"), !Subsystem->GetDoc().FindTown(TownId) && Subsystem->GetDoc().Towns.Num() == TownsBeforeRemove - 1);
+	Panel->ClickUndo();
+	TestTrue(TEXT("取り消すと、消した町が戻る"), Step(TEXT("町を消したのを取り消す")).Contains(TEXT("取り消しました")) && Subsystem->GetDoc().FindTown(TownId) != nullptr);
 
 	// 7. 町 C を、最初の町へ向けて動かし続ける。近づきすぎたところで理由つきで断られる。
 	//    （前の版は赤の矢印の向きへ 5m×40 回だったが、世界の範囲も町どうしの距離も満たしたままで、断られる前提が誤っていた。）

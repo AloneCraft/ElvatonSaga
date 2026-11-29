@@ -5,6 +5,9 @@
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldEdit.h"
 #include "Editor.h"
+#include "LevelEditorViewport.h"
+#include "Misc/App.h"
+#include "Misc/MessageDialog.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "Styling/CoreStyle.h"
@@ -224,7 +227,15 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("赤の矢印の逆（X−）へ"), -5.0, 0.0) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("緑の矢印の向き（Y+）へ"), 0.0, 5.0) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ MoveButton(TEXT("緑の矢印の逆（Y−）へ"), 0.0, -5.0) ]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Remove", "選んだ建物を消す"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRemoveSelected)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Remove", "選んだ物を消す"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRemoveSelected)) ]
+			]
+			// 町と街道の接続を足す（04「編集操作の一覧」）。町はビューポートのカメラの真下を中心に足す。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("AddTown", "町を足す（カメラの真下）"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnAddTownAtCamera)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectFrom", "選んだ町を街道の起点にする"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnMarkConnectFrom)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectTo", "起点の町と選んだ町を街道でつなぐ"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnConnectTo)) ]
 			]
 			// 取り消し・やり直し（Ctrl+Z・Ctrl+Y も同じ。このタブに入力の焦点があるとき）。押せるのは、戻せる操作があるときだけ。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -375,6 +386,9 @@ public:
 	FReply ClickAdd(EEvsBuildingType Type) { return OnAddBuilding(Type); }
 	FReply ClickMove(double DX, double DY) { return OnMoveSelected(DX, DY); }
 	FReply ClickRemove() { return OnRemoveSelected(); }
+	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
+	FReply ClickMarkConnectFrom() { return OnMarkConnectFrom(); }
+	FReply ClickConnectTo() { return OnConnectTo(); }
 	FReply ClickUndo() { return OnUndo(); }
 	// 「新しい世界」を押したことにする（試験用。いまのレベルの保存を聞く窓は出さない）。
 	FReply ClickNewWorld(const FString& WorldId, const FString& DisplayName, int32 Seed)
@@ -1027,16 +1041,60 @@ private:
 		return FReply::Handled();
 	}
 
+	// 選んだ物を消す。町なら、一緒に消える物の一覧を確かめてから消す（04「町を消すときは…確認の画面に出す」）。街道なら接続を消す。
 	FReply OnRemoveSelected()
 	{
 		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
 		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
-		if (!Subsystem || !Selected.IsValid() || Selected->bTown || Selected->bRoad)
+		if (!Subsystem || !Selected.IsValid())
 		{
-			SetStatus(TEXT("一覧で、消す建物を選んでください（町と街道はまだ消せません。自動で並べた建物は一覧に出ません）"));
+			SetStatus(TEXT("一覧で、消す町・建物・街道を選んでください（自動で並べた建物は一覧に出ません）"));
 			return FReply::Handled();
 		}
 		FString Error;
+		if (Selected->bTown)
+		{
+			// 写しの上で消して、一緒に消える物を調べる。
+			FEvsWorldDoc Probe = Subsystem->GetDoc();
+			TArray<FString> WillRemove;
+			if (!EvsWorldEdit::RemoveTown(Probe, Selected->Id, WillRemove, Error))
+			{
+				SetStatus(TEXT("消せません：") + Error);
+				return FReply::Handled();
+			}
+			if (!FApp::IsUnattended() && FMessageDialog::Open(EAppMsgType::YesNo,
+				FText::FromString(FString::Printf(TEXT("町 %s を消すと、次の %d 個も一緒に消えます。消しますか？\n\n%s"), *Selected->Id, WillRemove.Num() - 1, *FString::Join(WillRemove, TEXT("、"))))) != EAppReturnType::Yes)
+			{
+				SetStatus(TEXT("町を消すのをやめました"));
+				return FReply::Handled();
+			}
+			TArray<FString> Removed;
+			if (Subsystem->RemoveTown(Selected->Id, Removed, Error))
+			{
+				RefreshList();
+				ApplyAndReport(FString::Printf(TEXT("町 %s を消しました（一緒に消えた物 %d 個：%s。未保存）"), *Selected->Id, Removed.Num() - 1, *FString::Join(Removed, TEXT("、"))));
+			}
+			else
+			{
+				SetStatus(TEXT("消せません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		}
+		if (Selected->bRoad)
+		{
+			if (Subsystem->RemoveConnection(Selected->Id, Error))
+			{
+				RefreshList();
+				ApplyAndReport(FString::Printf(TEXT("街道の接続 %s を消しました（未保存）"), *Selected->Id));
+			}
+			else
+			{
+				SetStatus(TEXT("消せません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		}
 		const FString TownId = Selected->TownId;
 		if (Subsystem->RemoveBuilding(Selected->Id, Error))
 		{
@@ -1051,6 +1109,91 @@ private:
 		return FReply::Handled();
 	}
 
+	FReply OnAddTownAtCamera()
+	{
+		FVector2D Center = FVector2D::ZeroVector;
+		if (GCurrentLevelEditingViewportClient)
+		{
+			const FVector Camera = GCurrentLevelEditingViewportClient->GetViewLocation();
+			Center = FVector2D(Camera.X * 0.01, Camera.Y * 0.01);
+		}
+		return AddTownNear(Center);
+	}
+
+	// Near を中心に町を足す。置けなければ、近い順に 200m おきの場所を試す（最大 7×7）。
+	FReply AddTownNear(const FVector2D& Near)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		TArray<FVector2D> Candidates;
+		for (int32 Y = -3; Y <= 3; ++Y)
+		{
+			for (int32 X = -3; X <= 3; ++X)
+			{
+				Candidates.Add(Near + FVector2D(X * 200.0, Y * 200.0));
+			}
+		}
+		Candidates.Sort([&Near](const FVector2D& A, const FVector2D& B) { return FVector2D::DistSquared(A, Near) < FVector2D::DistSquared(B, Near); });
+		FString Error;
+		for (const FVector2D& Center : Candidates)
+		{
+			FString TownId;
+			if (Subsystem->AddTown(Center, 120.0, TownId, Error))
+			{
+				RefreshList();
+				SelectRow(TownId);
+				ApplyAndReport(FString::Printf(TEXT("町 %s を (%.0f, %.0f) に足しました（半径 120m。未保存）"), *TownId, Center.X, Center.Y));
+				return FReply::Handled();
+			}
+		}
+		SetStatus(TEXT("町を足せません（近くに置ける場所がありません）：") + Error);
+		RefreshCheckList();
+		return FReply::Handled();
+	}
+
+	FReply OnMarkConnectFrom()
+	{
+		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
+		if (!Selected.IsValid() || !Selected->bTown)
+		{
+			SetStatus(TEXT("一覧で、街道の起点にする町を選んでください"));
+			return FReply::Handled();
+		}
+		ConnectFromTown = Selected->Id;
+		SetStatus(FString::Printf(TEXT("町 %s を街道の起点にしました。つなぐ相手の町を選んで「起点の町と選んだ町を街道でつなぐ」を押してください"), *ConnectFromTown));
+		return FReply::Handled();
+	}
+
+	FReply OnConnectTo()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
+		if (!Subsystem || ConnectFromTown.IsEmpty() || !Selected.IsValid() || !Selected->bTown)
+		{
+			SetStatus(TEXT("先に「選んだ町を街道の起点にする」を押し、つなぐ相手の町を一覧で選んでください"));
+			return FReply::Handled();
+		}
+		FString ConnectionId, Error;
+		if (Subsystem->AddConnection(ConnectFromTown, Selected->Id, ConnectionId, Error))
+		{
+			const FString From = ConnectFromTown;
+			ConnectFromTown.Reset();
+			RefreshList();
+			ApplyAndReport(FString::Printf(TEXT("町 %s と %s を街道 %s でつなぎました（未保存）"), *From, *Selected->Id, *ConnectionId));
+		}
+		else
+		{
+			SetStatus(TEXT("つなげません：") + Error);
+			RefreshCheckList();
+		}
+		return FReply::Handled();
+	}
+
+	FString ConnectFromTown;
 	TArray<TSharedPtr<FEvsPanelItem>> Items;
 	TSharedPtr<SListView<TSharedPtr<FEvsPanelItem>>> ListView;
 	TSharedPtr<SEditableTextBox> WorldIdBox;
