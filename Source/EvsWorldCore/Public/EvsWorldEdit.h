@@ -58,6 +58,29 @@ namespace EvsWorldEdit
 	// 川の制御点を動かす。点は世界座標。端の点も動かせる（世界の外へ出す決まりは検査 CHK-12 が見る）。
 	EVSWORLDCORE_API bool MoveRiverPoint(FEvsWorldDoc& Doc, const FString& RiverId, int32 Index, const FVector2D& NewPos, FString& OutError);
 
+	// 町の向き（YawDeg）を変える。建物の町座標は変えない（町と一緒に回る）。角度は -180〜180 に正規化する。
+	EVSWORLDCORE_API bool RotateTown(FEvsWorldDoc& Doc, const FString& TownId, double NewYawDeg, FString& OutError);
+
+	// 山地・森の中心と向きを変える。中心は世界の範囲の内側に限る。
+	EVSWORLDCORE_API bool MoveMountain(FEvsWorldDoc& Doc, const FString& MountainId, const FVector2D& NewCenter, double NewYawDeg, FString& OutError);
+	EVSWORLDCORE_API bool MoveForest(FEvsWorldDoc& Doc, const FString& ForestId, const FVector2D& NewCenter, double NewYawDeg, FString& OutError);
+
+	// 街道の中継点（Waypoints[Index]）を動かす。点は世界座標で、世界の範囲の内側に限る。
+	// Index が -2 のときは橋の固定点（BridgeAt）。HasBridgeAt が真のときだけ動かせる。ほかの範囲外の添字は断る。
+	EVSWORLDCORE_API bool MoveWaypoint(FEvsWorldDoc& Doc, const FString& ConnectionId, int32 Index, const FVector2D& NewPos, FString& OutError);
+
+	// 保護範囲の頂点（Polygon[Index]、世界座標）を動かす。世界の範囲の外へ出る・多角形が自分と交わる（辺どうしが交差する）なら断る。
+	EVSWORLDCORE_API bool MoveProtectVertex(FEvsWorldDoc& Doc, const FString& AreaId, int32 Index, const FVector2D& NewPos, FString& OutError);
+
+	// ID を指定して消す。無ければ断る。ID は欠番にし、再利用しない。
+	EVSWORLDCORE_API bool RemoveMountain(FEvsWorldDoc& Doc, const FString& MountainId, FString& OutError);
+	EVSWORLDCORE_API bool RemoveForest(FEvsWorldDoc& Doc, const FString& ForestId, FString& OutError);
+	EVSWORLDCORE_API bool RemoveProtectArea(FEvsWorldDoc& Doc, const FString& AreaId, FString& OutError);
+
+	// 建物を複製する。同じ種類・同じ向きの建物を新しい ID で Manual として、町座標で OffsetLocal だけずらした位置へ足す
+	// （判定と建物の数の増やし方は AddBuilding と同じ）。新しい ID を OutNewId へ入れる。
+	EVSWORLDCORE_API bool DuplicateBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError);
+
 	// 町の中で、指定の種類の建物を置ける空き位置を、中心から外へ探す。見つかれば true。
 	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
 

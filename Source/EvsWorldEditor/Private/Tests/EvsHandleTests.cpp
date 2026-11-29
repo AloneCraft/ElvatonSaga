@@ -182,12 +182,11 @@ bool FEvsHandleTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("断られたとき、取っ手は元の位置へ戻る"), Back && FVector2D(Back->GetActorLocation().X, Back->GetActorLocation().Y).Equals(Target * 100.0, 1.0));
 	}
 
-	// 5. 町を回す・山地を動かす操作はまだ無いので、断って元へ戻す（暫定）。
+	// 5. 町を回す・山地を動かす（DEC-144）。
 	{
-		const FRotator Turned(0.0, 30.0, 0.0);
+		const FRotator Turned(0.0, TownA.YawDeg + 30.0, 0.0);
 		MoveAndRelease(Subsystem, Subsystem->FindHandle(TownA.Id), Subsystem->FindHandle(TownA.Id)->GetActorLocation(), &Turned);
-		TestTrue(FString::Printf(TEXT("町を回すと、まだ無い旨が出る：%s"), *LastMessage), !bLastOk && LastMessage.Contains(TEXT("まだありません")));
-		TestTrue(TEXT("回した町の取っ手は、元の向きへ戻る"), FMath::IsNearlyEqual(Subsystem->FindHandle(TownA.Id)->GetActorRotation().Yaw, TownA.YawDeg, 0.01));
+		TestTrue(FString::Printf(TEXT("町の取っ手を回すと、町の向きが変わる：%s"), *LastMessage), bLastOk && FMath::IsNearlyEqual(FMath::FindDeltaAngleDegrees(Subsystem->GetDoc().FindTown(TownA.Id)->YawDeg, TownA.YawDeg + 30.0), 0.0, 0.05));
 	}
 	if (Subsystem->GetDoc().Sketch.Mountains.Num() > 0)
 	{
@@ -196,8 +195,7 @@ bool FEvsHandleTest::RunTest(const FString& Parameters)
 		if (TestNotNull(TEXT("山地の取っ手がある"), MountainHandle))
 		{
 			MoveAndRelease(Subsystem, MountainHandle, MountainHandle->GetActorLocation() + FVector(3000.0, 0.0, 0.0));
-			TestTrue(FString::Printf(TEXT("山地を動かすと、まだ無い旨が出る：%s"), *LastMessage), !bLastOk && LastMessage.Contains(TEXT("まだありません")));
-			TestTrue(TEXT("山地の文書は変わらない"), Subsystem->GetDoc().Sketch.Mountains[0].Center.Equals(Mountain.Center, 0.01));
+			TestTrue(FString::Printf(TEXT("山地の取っ手を動かすと、山地が動く：%s"), *LastMessage), bLastOk && Subsystem->GetDoc().Sketch.Mountains[0].Center.Equals(Mountain.Center + FVector2D(30.0, 0.0), 0.05));
 		}
 	}
 
@@ -220,6 +218,43 @@ bool FEvsHandleTest::RunTest(const FString& Parameters)
 			}
 			TestTrue(FString::Printf(TEXT("建物の取っ手で建物を 2m 動かせる（最後の文：%s）"), *LastMessage), bMoved);
 			TestEqual(TEXT("取っ手で動かした建物は手置きのまま"), Subsystem->GetDoc().FindBuilding(NewId)->Placement, EEvsPlacement::Manual);
+		}
+	}
+
+	// 6b. 複製と Delete キー（DEC-144）：建物の取っ手を複製すると同じ種類の建物が足され、建物の取っ手を消すと建物が消える。
+	{
+		const FEvsTownDef* T = Subsystem->GetDoc().FindTown(TownA.Id);
+		const FEvsBuildingDef* Manual = T ? T->Buildings.FindByPredicate([](const FEvsBuildingDef& B) { return B.Placement == EEvsPlacement::Manual; }) : nullptr;
+		AEvsHandleActor* Source = Manual ? Subsystem->FindHandle(Manual->Id) : nullptr;
+		if (TestNotNull(TEXT("手置きの建物の取っ手がある"), Source))
+		{
+			const FString SourceId = Manual->Id;
+			const int32 CountBefore = T->Buildings.FilterByPredicate([](const FEvsBuildingDef& B) { return B.Placement != EEvsPlacement::Auto; }).Num();
+			bool bDuplicated = false;
+			for (int32 Dir = 0; Dir < 8 && !bDuplicated; ++Dir)
+			{
+				const double A = UE_DOUBLE_PI * 0.25 * Dir;
+				FActorSpawnParameters Params;
+				Params.ObjectFlags = RF_Transient;
+				AEvsHandleActor* Copy = World->SpawnActor<AEvsHandleActor>(Source->GetActorLocation() + FVector(FMath::Cos(A) * 1200.0, FMath::Sin(A) * 1200.0, 0.0), Source->GetActorRotation(), Params);
+				if (Copy)
+				{
+					Copy->Kind = EEvsHandleKind::Building;
+					Copy->SemanticId = SourceId;
+				}
+				Subsystem->ProcessDeletedAndDuplicated();
+				const FEvsTownDef* T2 = Subsystem->GetDoc().FindTown(TownA.Id);
+				bDuplicated = bLastOk && T2 && T2->Buildings.FilterByPredicate([](const FEvsBuildingDef& B) { return B.Placement != EEvsPlacement::Auto; }).Num() == CountBefore + 1;
+			}
+			TestTrue(FString::Printf(TEXT("建物の取っ手を複製すると、同じ種類の建物が足される：%s"), *LastMessage), bDuplicated);
+			// Delete キーの代わりに、取っ手を消す（無人の実行では確認の窓を出さない）。
+			AEvsHandleActor* ToDelete = Subsystem->FindHandle(SourceId);
+			if (TestNotNull(TEXT("消す建物の取っ手がある"), ToDelete))
+			{
+				World->EditorDestroyActor(ToDelete, false);
+				Subsystem->ProcessDeletedAndDuplicated();
+				TestTrue(FString::Printf(TEXT("建物の取っ手を消すと、建物が文書から消える：%s"), *LastMessage), bLastOk && Subsystem->GetDoc().FindBuilding(SourceId) == nullptr);
+			}
 		}
 	}
 

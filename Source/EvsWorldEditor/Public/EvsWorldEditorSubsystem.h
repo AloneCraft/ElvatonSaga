@@ -4,6 +4,7 @@
 #include "EditorSubsystem.h"
 #include "Commandlets/Commandlet.h"
 #include "Containers/Ticker.h"
+#include "EvsHandleActor.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldApplier.h"
 #include "EvsWorldCheck.h"
@@ -172,6 +173,8 @@ public:
 	AEvsHandleActor* FindHandle(const FString& SemanticId, int32 PointIndex = INDEX_NONE) const;
 	// 動いた取っ手をまとめて処理する（ふつうは次のフレームに自動で呼ばれる。試験からも呼ぶ）。動いた取っ手が無ければ false。
 	bool ProcessMovedHandles();
+	// 消された取っ手（Delete キー）と複製された取っ手を処理する（ふつうは次のフレームに自動で呼ばれる。試験からも呼ぶ）。処理した物が無ければ false。
+	bool ProcessDeletedAndDuplicated();
 	// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ。
 	void SelectHandle(const FString& SemanticId);
 	FEvsOnHandleEdit OnHandleEdit;
@@ -187,6 +190,24 @@ private:
 	void OnSelectionChanged(UObject* Object);
 	// 1 つの取っ手の動きを文書へ当てる。動いていなければ OutChanged を false にして true を返す。
 	bool ApplyHandleMove(AEvsHandleActor& Handle, bool& OutChanged, FString& OutError);
+	void OnActorDeleted(AActor* Actor);
+	void OnActorAdded(AActor* Actor);
+	void OnPostSaveWorld(UWorld* World, FObjectPostSaveContext Context);
+	void ScheduleHandleWork();
+	struct FDeletedHandle
+	{
+		EEvsHandleKind Kind;
+		FString Id;
+		int32 Index = INDEX_NONE;
+		bool operator==(const FDeletedHandle& O) const { return Kind == O.Kind && Id == O.Id && Index == O.Index; }
+	};
+	TArray<FDeletedHandle> DeletedHandles;
+	TArray<TWeakObjectPtr<AEvsHandleActor>> DuplicatedHandles;
+	FDelegateHandle ActorDeletedHandle;
+	FDelegateHandle ActorAddedHandle;
+	FDelegateHandle PostSaveHandle;
+	bool bManagingHandles = false;	// 取っ手を作る・消すのが自分のときは、編集にしない
+	bool bSavingWorld = false;
 	TArray<TWeakObjectPtr<AEvsHandleActor>> Handles;
 	TArray<TWeakObjectPtr<AEvsHandleActor>> MovedHandles;
 	FTSTicker::FDelegateHandle MovedTicker;

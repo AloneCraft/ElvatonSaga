@@ -139,6 +139,16 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ビューポートに街道が 1 本置かれる"), CountKind(World, TEXT("Highway")), 1);
 	TestTrue(TEXT("町の建物が置かれる"), CountKind(World, TEXT("Building")) > 0 && CountKind(World, TEXT("Building")) == Plan.Buildings.Num());
 
+	// 3b. UE のレベル保存（Ctrl+S）でも、意味データが一緒に保存される（DEC-144）。
+	{
+		TestTrue(TEXT("町と街道を足した後は、未保存の変更がある"), Subsystem->IsDirty());
+		TestTrue(TEXT("UE のレベル保存ができる"), UEditorLoadingAndSavingUtils::SaveMap(World, UEvsWorldEditorSubsystem::GetWorldLevelPath(WorldId)));
+		TestFalse(TEXT("レベルを保存すると、意味データも保存される（未保存の変更が無くなる）"), Subsystem->IsDirty());
+		FEvsWorldDoc OnDisk;
+		TArray<FString> LoadErrors;
+		TestTrue(TEXT("保存した意味データに、足した町が入っている"), EvsWorldDocIO::Load(WorldDir, OnDisk, LoadErrors) && OnDisk.FindTown(TownA) && OnDisk.FindTown(TownB));
+	}
+
 	// 4. 保存（意味データとレベルを一緒に）。開き直すと、町と街道が残り、反映済みの計画ハッシュが文書から求めたものと一致する。
 	const FDateTime MapTimeBefore = IFileManager::Get().GetTimeStamp(*MapFile);
 	Panel->ClickSave();

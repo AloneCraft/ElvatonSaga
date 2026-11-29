@@ -17,6 +17,10 @@
 #include "Misc/Parse.h"
 #include "HAL/IConsoleManager.h"
 #include "EvsHandleActor.h"
+#include "UObject/ObjectSaveContext.h"
+#include "Editor/EditorEngine.h"
+#include "Misc/App.h"
+#include "Misc/MessageDialog.h"
 #include "NavigationSystem.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
@@ -429,6 +433,7 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 		{
 			EvsWorldApplier::WriteGroundGrid(World, Doc);	// ゲームの人物が歩く面の高さ（DEC-143）
 		}
+		TGuardValue<bool> SavingGuard(bSavingWorld, true);
 		if (bOwnLevel && !UEditorLoadingAndSavingUtils::SaveMap(World, GetWorldLevelPath(Doc.World.WorldId)))
 		{
 			OutErrors.Add(TEXT("意味データは保存しましたが、レベルを保存できません"));
@@ -991,6 +996,12 @@ void UEvsWorldEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		EndMoveHandle = GEditor->OnEndObjectMovement().AddUObject(this, &UEvsWorldEditorSubsystem::OnObjectMoved);
 	}
 	SelectionHandle = USelection::SelectionChangedEvent.AddUObject(this, &UEvsWorldEditorSubsystem::OnSelectionChanged);
+	if (GEngine)
+	{
+		ActorDeletedHandle = GEngine->OnLevelActorDeleted().AddUObject(this, &UEvsWorldEditorSubsystem::OnActorDeleted);
+		ActorAddedHandle = GEngine->OnLevelActorAdded().AddUObject(this, &UEvsWorldEditorSubsystem::OnActorAdded);
+	}
+	PostSaveHandle = FEditorDelegates::PostSaveWorldWithContext.AddUObject(this, &UEvsWorldEditorSubsystem::OnPostSaveWorld);
 }
 
 void UEvsWorldEditorSubsystem::Deinitialize()
@@ -1000,6 +1011,12 @@ void UEvsWorldEditorSubsystem::Deinitialize()
 		GEditor->OnEndObjectMovement().Remove(EndMoveHandle);
 	}
 	USelection::SelectionChangedEvent.Remove(SelectionHandle);
+	if (GEngine)
+	{
+		GEngine->OnLevelActorDeleted().Remove(ActorDeletedHandle);
+		GEngine->OnLevelActorAdded().Remove(ActorAddedHandle);
+	}
+	FEditorDelegates::PostSaveWorldWithContext.Remove(PostSaveHandle);
 	if (MovedTicker.IsValid())
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(MovedTicker);
@@ -1159,6 +1176,7 @@ void UEvsWorldEditorSubsystem::SyncHandles()
 		{
 			FActorSpawnParameters Params;
 			Params.ObjectFlags = RF_Transient;
+			TGuardValue<bool> SpawnGuard(bManagingHandles, true);
 			Handle = World->SpawnActor<AEvsHandleActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 			if (!Handle)
 			{
@@ -1170,6 +1188,7 @@ void UEvsWorldEditorSubsystem::SyncHandles()
 		Handle->Setup(Spec.Kind, Spec.Id, Spec.Index, Spec.PosM, Spec.YawDeg, GroundZCm(World, Spec.PosM, Doc.World.PlainBaseHeightM), Spec.ExtentM);
 		Handles.Add(Handle);
 	}
+	TGuardValue<bool> Guard(bManagingHandles, true);
 	TArray<AEvsHandleActor*> ToDestroy;
 	Existing.GenerateValueArray(ToDestroy);
 	ReleaseHandlesFromSelection(ToDestroy);
@@ -1181,6 +1200,7 @@ void UEvsWorldEditorSubsystem::SyncHandles()
 
 void UEvsWorldEditorSubsystem::ClearHandles()
 {
+	TGuardValue<bool> Guard(bManagingHandles, true);
 	EvsEditorSubsystemImpl::ReleaseHandlesFromSelection(GetHandles());
 	for (const TWeakObjectPtr<AEvsHandleActor>& Weak : Handles)
 	{
@@ -1256,12 +1276,8 @@ bool UEvsWorldEditorSubsystem::ApplyHandleMove(AEvsHandleActor& Handle, bool& Ou
 	switch (Handle.Kind)
 	{
 	case EEvsHandleKind::Town:
-		if (bTurned)
-		{
-			OutError = FString::Printf(TEXT("町 %s を回す操作は、まだありません（暫定。動かすことはできます）"), *Handle.SemanticId);
-			return false;
-		}
-		return EvsWorldEdit::MoveTown(Doc, Handle.SemanticId, Pos, OutError);
+		return (!bMoved || EvsWorldEdit::MoveTown(Doc, Handle.SemanticId, Pos, OutError))
+			&& (!bTurned || EvsWorldEdit::RotateTown(Doc, Handle.SemanticId, Yaw, OutError));
 	case EEvsHandleKind::Building:
 	{
 		FEvsTownDef* Town = nullptr;
@@ -1276,8 +1292,16 @@ bool UEvsWorldEditorSubsystem::ApplyHandleMove(AEvsHandleActor& Handle, bool& Ou
 	}
 	case EEvsHandleKind::RiverPoint:
 		return EvsWorldEdit::MoveRiverPoint(Doc, Handle.SemanticId, Handle.PointIndex, Pos, OutError);
+	case EEvsHandleKind::Mountain:
+		return EvsWorldEdit::MoveMountain(Doc, Handle.SemanticId, Pos, Yaw, OutError);
+	case EEvsHandleKind::Forest:
+		return EvsWorldEdit::MoveForest(Doc, Handle.SemanticId, Pos, Yaw, OutError);
+	case EEvsHandleKind::Waypoint:
+		return EvsWorldEdit::MoveWaypoint(Doc, Handle.SemanticId, Handle.PointIndex, Pos, OutError);
+	case EEvsHandleKind::ProtectVertex:
+		return EvsWorldEdit::MoveProtectVertex(Doc, Handle.SemanticId, Handle.PointIndex, Pos, OutError);
 	default:
-		OutError = FString::Printf(TEXT("%s の取っ手（山地・森・街道の中継点・橋の固定点・保護範囲）を動かす操作は、まだありません（暫定）"), *Handle.SemanticId);
+		OutError = FString::Printf(TEXT("%s の取っ手の種類が分かりません"), *Handle.SemanticId);
 		return false;
 	}
 }
@@ -1421,3 +1445,162 @@ static FAutoConsoleCommand GEvsPlaceScenarioFieldCommand(
 			UE_LOG(LogEvsEditor, Error, TEXT("仮の場面を置けません：%s %s"), *Error, *FString::Join(Errors, TEXT(" / ")));
 		}
 	}));
+
+// ---- Delete キー・複製・Ctrl+S（実装仕様 05「取っ手」「保存と読み込み」、DEC-144） ----
+
+void UEvsWorldEditorSubsystem::OnActorDeleted(AActor* Actor)
+{
+	AEvsHandleActor* Handle = Cast<AEvsHandleActor>(Actor);
+	if (bManagingHandles || !Handle || !bOpen || !Handles.Contains(Handle))
+	{
+		return;
+	}
+	// 利用者が取っ手を消した（Delete キー）：要素を消す編集として、次のフレームでまとめて処理する。
+	DeletedHandles.AddUnique({ Handle->Kind, Handle->SemanticId, Handle->PointIndex });
+	ScheduleHandleWork();
+}
+
+void UEvsWorldEditorSubsystem::OnActorAdded(AActor* Actor)
+{
+	AEvsHandleActor* Handle = Cast<AEvsHandleActor>(Actor);
+	if (bManagingHandles || !Handle || !bOpen || Handles.Contains(Handle))
+	{
+		return;
+	}
+	// 利用者が取っ手を複製した（Ctrl+D、Alt を押しながらの移動）。複製の取っ手は消し、建物なら同じ種類の建物を足す。
+	DuplicatedHandles.Add(Handle);
+	ScheduleHandleWork();
+}
+
+void UEvsWorldEditorSubsystem::ScheduleHandleWork()
+{
+	if (!MovedTicker.IsValid())
+	{
+		MovedTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+		{
+			MovedTicker.Reset();
+			ProcessMovedHandles();
+			ProcessDeletedAndDuplicated();
+			return false;
+		}));
+	}
+}
+
+bool UEvsWorldEditorSubsystem::ProcessDeletedAndDuplicated()
+{
+	bool bAny = false;
+	// 複製：建物だけ受け付ける。
+	TArray<TWeakObjectPtr<AEvsHandleActor>> Dups = MoveTemp(DuplicatedHandles);
+	DuplicatedHandles.Reset();
+	for (const TWeakObjectPtr<AEvsHandleActor>& Weak : Dups)
+	{
+		AEvsHandleActor* Dup = Weak.Get();
+		if (!Dup)
+		{
+			continue;
+		}
+		bAny = true;
+		const EEvsHandleKind Kind = Dup->Kind;
+		const FString SourceId = Dup->SemanticId;
+		const FVector L = Dup->GetActorLocation();
+		{
+			TGuardValue<bool> Guard(bManagingHandles, true);
+			if (UWorld* World = Dup->GetWorld())
+			{
+				World->EditorDestroyActor(Dup, false);
+			}
+		}
+		FString Error;
+		FString NewId;
+		if (Kind != EEvsHandleKind::Building)
+		{
+			OnHandleEdit.Broadcast(false, FString::Printf(TEXT("%s の取っ手は複製できません（複製できるのは建物だけです）"), *SourceId));
+			continue;
+		}
+		FEvsTownDef* Town = nullptr;
+		if (!Doc.FindBuilding(SourceId, &Town) || !Town)
+		{
+			continue;
+		}
+		const FVector2D Local = EvsWorldDocOps::WorldToTown(*Town, FVector2D(L.X * 0.01, L.Y * 0.01));
+		const FVector2D Offset = Local - Doc.FindBuilding(SourceId)->LocalPos;
+		if (EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::DuplicateBuilding(D, SourceId, Offset, NewId, Error); }, Error))
+		{
+			const FEvsApplyResult Result = ApplyToLevel(true);
+			OnHandleEdit.Broadcast(Result.bOk, FString::Printf(TEXT("建物 %s を複製して %s を足しました。%s"), *SourceId, *NewId, Result.bOk ? TEXT("反映しました") : *(TEXT("反映できません：") + Result.Error)));
+		}
+		else
+		{
+			OnHandleEdit.Broadcast(false, TEXT("複製できません：") + Error);
+		}
+	}
+	// 消す：消える物の一覧を確かめてから（無人の実行では確かめない）。制約に反する削除は断る。
+	TArray<FDeletedHandle> Dels = MoveTemp(DeletedHandles);
+	DeletedHandles.Reset();
+	for (const FDeletedHandle& Del : Dels)
+	{
+		bAny = true;
+		FString Error;
+		TArray<FString> Removed;
+		auto Op = [&](FEvsWorldDoc& D) -> bool
+		{
+			switch (Del.Kind)
+			{
+			case EEvsHandleKind::Town: return EvsWorldEdit::RemoveTown(D, Del.Id, Removed, Error);
+			case EEvsHandleKind::Building: Removed = { Del.Id }; return EvsWorldEdit::RemoveBuilding(D, Del.Id, Error);
+			case EEvsHandleKind::Mountain: Removed = { Del.Id }; return EvsWorldEdit::RemoveMountain(D, Del.Id, Error);
+			case EEvsHandleKind::Forest: Removed = { Del.Id }; return EvsWorldEdit::RemoveForest(D, Del.Id, Error);
+			case EEvsHandleKind::ProtectVertex: Removed = { Del.Id }; return EvsWorldEdit::RemoveProtectArea(D, Del.Id, Error);
+			default:
+				Error = FString::Printf(TEXT("%s の取っ手（川の点・街道の中継点）は消せません（川は 2 点より少なくできないため、中継点は今は消す操作が無いため）"), *Del.Id);
+				return false;
+			}
+		};
+		FEvsWorldDoc Probe = Doc;
+		if (!Op(Probe))
+		{
+			OnHandleEdit.Broadcast(false, TEXT("消せません：") + Error);
+			continue;
+		}
+		if (!FApp::IsUnattended() && FMessageDialog::Open(EAppMsgType::YesNo, FText::FromString(FString::Printf(TEXT("次の %d 個を消します。よろしいですか？\n\n%s"), Removed.Num(), *FString::Join(Removed, TEXT("、"))))) != EAppReturnType::Yes)
+		{
+			OnHandleEdit.Broadcast(false, TEXT("消すのをやめました"));
+			continue;
+		}
+		Removed.Reset();
+		if (EditDoc(Op, Error))
+		{
+			const FEvsApplyResult Result = ApplyToLevel(true);
+			OnHandleEdit.Broadcast(Result.bOk, FString::Printf(TEXT("%s を消しました（一緒に消えた物 %d 個）。%s"), *Del.Id, FMath::Max(0, Removed.Num() - 1), Result.bOk ? TEXT("反映しました") : *(TEXT("反映できません：") + Result.Error)));
+		}
+		else
+		{
+			OnHandleEdit.Broadcast(false, TEXT("消せません：") + Error);
+		}
+	}
+	if (bAny)
+	{
+		SyncHandles();	// 断られた削除の取っ手を戻し、複製や削除の結果に合わせる
+	}
+	return bAny;
+}
+
+void UEvsWorldEditorSubsystem::OnPostSaveWorld(UWorld* World, FObjectPostSaveContext Context)
+{
+	// UE のレベル保存（Ctrl+S）で、その世界のレベルを保存したら、意味データも一緒に保存する（意味データだけ・レベルだけが新しくなる状態を作らない）。
+	if (!bOpen || !bDirty || bSavingWorld || !World || World->GetOutermost()->GetName() != GetWorldLevelPath(Doc.World.WorldId))
+	{
+		return;
+	}
+	TArray<FString> Errors;
+	if (EvsWorldDocIO::Save(GetWorldDirectory(Doc.World.WorldId), Doc, Errors))
+	{
+		bDirty = false;
+		OnDocChanged.Broadcast();
+		OnHandleEdit.Broadcast(true, TEXT("レベルの保存に合わせて、意味データも保存しました"));
+	}
+	else
+	{
+		OnHandleEdit.Broadcast(false, TEXT("レベルは保存しましたが、意味データを保存できません：") + FString::Join(Errors, TEXT(" / ")));
+	}
+}

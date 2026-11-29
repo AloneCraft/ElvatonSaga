@@ -591,3 +591,292 @@ bool EvsWorldEdit::MoveRiverPoint(FEvsWorldDoc& Doc, const FString& RiverId, int
 		return true;
 	});
 }
+
+// ---- 残りの編集操作（回す・山地・森・中継点・保護範囲・複製） ----
+namespace
+{
+	// 点が数値で、世界の範囲の内側か。
+	bool EvsEditCheckInWorld(const FEvsWorldDoc& Doc, const FVector2D& P, FString& OutError)
+	{
+		if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y))
+		{
+			OutError = TEXT("位置が数値ではありません");
+			return false;
+		}
+		const double Half = Doc.World.SizeM * 0.5;
+		if (FMath::Abs(P.X) > Half || FMath::Abs(P.Y) > Half)
+		{
+			OutError = TEXT("位置が世界の範囲の外です");
+			return false;
+		}
+		return true;
+	}
+
+	double EvsEditCross(const FVector2D& O, const FVector2D& A, const FVector2D& B)
+	{
+		return (A.X - O.X) * (B.Y - O.Y) - (A.Y - O.Y) * (B.X - O.X);
+	}
+
+	bool EvsEditInBox(const FVector2D& A, const FVector2D& B, const FVector2D& P)
+	{
+		return P.X >= FMath::Min(A.X, B.X) && P.X <= FMath::Max(A.X, B.X) && P.Y >= FMath::Min(A.Y, B.Y) && P.Y <= FMath::Max(A.Y, B.Y);
+	}
+
+	// 線分 AB と CD が（端で触れる場合も含めて）交わるか。
+	bool EvsEditSegmentsTouch(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
+	{
+		const double D1 = EvsEditCross(A, B, C);
+		const double D2 = EvsEditCross(A, B, D);
+		const double D3 = EvsEditCross(C, D, A);
+		const double D4 = EvsEditCross(C, D, B);
+		if (((D1 > 0.0 && D2 < 0.0) || (D1 < 0.0 && D2 > 0.0)) && ((D3 > 0.0 && D4 < 0.0) || (D3 < 0.0 && D4 > 0.0)))
+		{
+			return true;
+		}
+		return (D1 == 0.0 && EvsEditInBox(A, B, C)) || (D2 == 0.0 && EvsEditInBox(A, B, D))
+			|| (D3 == 0.0 && EvsEditInBox(C, D, A)) || (D4 == 0.0 && EvsEditInBox(C, D, B));
+	}
+
+	// 多角形が単純か。隣り合わない辺どうしが交わらず、隣り合う辺は共有する頂点でしか触れない。
+	bool EvsEditIsSimplePolygon(const TArray<FVector2D>& Poly)
+	{
+		const int32 N = Poly.Num();
+		for (int32 I = 0; I < N; ++I)
+		{
+			const FVector2D& A = Poly[I];
+			const FVector2D& B = Poly[(I + 1) % N];
+			for (int32 J = I + 1; J < N; ++J)
+			{
+				const FVector2D& C = Poly[J];
+				const FVector2D& D = Poly[(J + 1) % N];
+				const bool bAdjacent = (J == I + 1) || (I == 0 && J == N - 1);
+				if (bAdjacent)
+				{
+					// 共有する頂点から同じ向きへ伸びる（重なって折り返す）なら不可。
+					const FVector2D& Shared = (J == I + 1) ? B : A;
+					const FVector2D& OtherI = (J == I + 1) ? A : B;
+					const FVector2D& OtherJ = (J == I + 1) ? D : C;
+					if (EvsEditCross(Shared, OtherI, OtherJ) == 0.0 && FVector2D::DotProduct(OtherI - Shared, OtherJ - Shared) > 0.0)
+					{
+						return false;
+					}
+				}
+				else if (EvsEditSegmentsTouch(A, B, C, D))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	template <typename TArr>
+	bool EvsEditRemoveById(TArr& Arr, const FString& Id)
+	{
+		return Arr.RemoveAll([&Id](const typename TArr::ElementType& E) { return E.Id == Id; }) > 0;
+	}
+}
+
+bool EvsWorldEdit::RotateTown(FEvsWorldDoc& Doc, const FString& TownId, double NewYawDeg, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsTownDef* Town = Work.FindTown(TownId);
+		if (!Town)
+		{
+			OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+			return false;
+		}
+		if (!FMath::IsFinite(NewYawDeg))
+		{
+			OutError = TEXT("向きが数値ではありません");
+			return false;
+		}
+		Town->YawDeg = EvsWorldDocOps::QuantizeAngle(FMath::UnwindDegrees(NewYawDeg));
+		return true;
+	});
+}
+
+bool EvsWorldEdit::MoveMountain(FEvsWorldDoc& Doc, const FString& MountainId, const FVector2D& NewCenter, double NewYawDeg, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsMountainDef* Mountain = Work.Sketch.Mountains.FindByPredicate([&MountainId](const FEvsMountainDef& M) { return M.Id == MountainId; });
+		if (!Mountain)
+		{
+			OutError = FString::Printf(TEXT("山地 %s がありません"), *MountainId);
+			return false;
+		}
+		const FVector2D Center = EvsWorldDocOps::QuantizePoint(NewCenter);
+		if (!EvsEditCheckInWorld(Work, Center, OutError))
+		{
+			return false;
+		}
+		if (!FMath::IsFinite(NewYawDeg))
+		{
+			OutError = TEXT("向きが数値ではありません");
+			return false;
+		}
+		Mountain->Center = Center;
+		Mountain->YawDeg = EvsWorldDocOps::QuantizeAngle(FMath::UnwindDegrees(NewYawDeg));
+		return true;
+	});
+}
+
+bool EvsWorldEdit::MoveForest(FEvsWorldDoc& Doc, const FString& ForestId, const FVector2D& NewCenter, double NewYawDeg, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsForestDef* Forest = Work.Sketch.Forests.FindByPredicate([&ForestId](const FEvsForestDef& F) { return F.Id == ForestId; });
+		if (!Forest)
+		{
+			OutError = FString::Printf(TEXT("森 %s がありません"), *ForestId);
+			return false;
+		}
+		const FVector2D Center = EvsWorldDocOps::QuantizePoint(NewCenter);
+		if (!EvsEditCheckInWorld(Work, Center, OutError))
+		{
+			return false;
+		}
+		if (!FMath::IsFinite(NewYawDeg))
+		{
+			OutError = TEXT("向きが数値ではありません");
+			return false;
+		}
+		Forest->Center = Center;
+		Forest->YawDeg = EvsWorldDocOps::QuantizeAngle(FMath::UnwindDegrees(NewYawDeg));
+		return true;
+	});
+}
+
+bool EvsWorldEdit::MoveWaypoint(FEvsWorldDoc& Doc, const FString& ConnectionId, int32 Index, const FVector2D& NewPos, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsConnectionDef* Connection = Work.Roads.Connections.FindByPredicate([&ConnectionId](const FEvsConnectionDef& C) { return C.Id == ConnectionId; });
+		if (!Connection)
+		{
+			OutError = FString::Printf(TEXT("街道の接続 %s がありません"), *ConnectionId);
+			return false;
+		}
+		const bool bBridge = (Index == -2);
+		if (bBridge)
+		{
+			if (!Connection->HasBridgeAt)
+			{
+				OutError = FString::Printf(TEXT("接続 %s に橋の固定点はありません"), *ConnectionId);
+				return false;
+			}
+		}
+		else if (!Connection->Waypoints.IsValidIndex(Index))
+		{
+			OutError = FString::Printf(TEXT("接続 %s に %d 番目の中継点はありません"), *ConnectionId, Index);
+			return false;
+		}
+		const FVector2D P = EvsWorldDocOps::QuantizePoint(NewPos);
+		if (!EvsEditCheckInWorld(Work, P, OutError))
+		{
+			return false;
+		}
+		if (bBridge)
+		{
+			Connection->BridgeAt = P;
+		}
+		else
+		{
+			Connection->Waypoints[Index] = P;
+		}
+		return true;
+	});
+}
+
+bool EvsWorldEdit::MoveProtectVertex(FEvsWorldDoc& Doc, const FString& AreaId, int32 Index, const FVector2D& NewPos, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsProtectArea* Area = Work.Protect.Areas.FindByPredicate([&AreaId](const FEvsProtectArea& A) { return A.Id == AreaId; });
+		if (!Area)
+		{
+			OutError = FString::Printf(TEXT("保護範囲 %s がありません"), *AreaId);
+			return false;
+		}
+		if (!Area->Polygon.IsValidIndex(Index))
+		{
+			OutError = FString::Printf(TEXT("保護範囲 %s に %d 番目の頂点はありません"), *AreaId, Index);
+			return false;
+		}
+		const FVector2D P = EvsWorldDocOps::QuantizePoint(NewPos);
+		if (!EvsEditCheckInWorld(Work, P, OutError))
+		{
+			return false;
+		}
+		TArray<FVector2D> Poly = Area->Polygon;
+		Poly[Index] = P;
+		if (!EvsEditIsSimplePolygon(Poly))
+		{
+			OutError = FString::Printf(TEXT("保護範囲 %s の多角形が自分と交わります"), *AreaId);
+			return false;
+		}
+		Area->Polygon = MoveTemp(Poly);
+		return true;
+	});
+}
+
+bool EvsWorldEdit::RemoveMountain(FEvsWorldDoc& Doc, const FString& MountainId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (!EvsEditRemoveById(Work.Sketch.Mountains, MountainId))
+		{
+			OutError = FString::Printf(TEXT("山地 %s がありません"), *MountainId);
+			return false;
+		}
+		return true;
+	});
+}
+
+bool EvsWorldEdit::RemoveForest(FEvsWorldDoc& Doc, const FString& ForestId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (!EvsEditRemoveById(Work.Sketch.Forests, ForestId))
+		{
+			OutError = FString::Printf(TEXT("森 %s がありません"), *ForestId);
+			return false;
+		}
+		return true;
+	});
+}
+
+bool EvsWorldEdit::RemoveProtectArea(FEvsWorldDoc& Doc, const FString& AreaId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (!EvsEditRemoveById(Work.Protect.Areas, AreaId))
+		{
+			OutError = FString::Printf(TEXT("保護範囲 %s がありません"), *AreaId);
+			return false;
+		}
+		return true;
+	});
+}
+
+bool EvsWorldEdit::DuplicateBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsTownDef* Town = nullptr;
+		const FEvsBuildingDef* Source = Work.FindBuilding(BuildingId, &Town);
+		if (!Source || !Town)
+		{
+			OutError = FString::Printf(TEXT("建物 %s がありません"), *BuildingId);
+			return false;
+		}
+		if (!FMath::IsFinite(OffsetLocal.X) || !FMath::IsFinite(OffsetLocal.Y))
+		{
+			OutError = TEXT("ずらす量が数値ではありません");
+			return false;
+		}
+		return EvsWorldEditImpl::AddBuilding(Work, Town->Id, Source->Type, Source->LocalPos + OffsetLocal, Source->LocalYawDeg, OutNewId, OutError);
+	});
+}
