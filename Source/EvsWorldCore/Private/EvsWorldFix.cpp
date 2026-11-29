@@ -624,6 +624,33 @@ TArray<FEvsFixSuggestion> EvsWorldFix::Suggest(const FEvsWorldDoc& Doc, const TA
 		return !bAlready;
 	};
 
+	// 町の立地（CHK-03）が誤りの町の建物には、建物の候補を探さない（町を候補の位置へ動かせば建物も一緒に動く）。
+	// 町を川の上へ動かしたとき、建物ごとに最大 24 回の全体の検査が走り、候補を出すのに 9 分かかった（受入 S4。DEC-142）。
+	TSet<FString> MisplacedTowns;
+	for (const FEvsCheckIssue& Issue : Issues)
+	{
+		if (Issue.Severity == EEvsCheckSeverity::Error && Issue.CheckId == TEXT("CHK-03"))
+		{
+			MisplacedTowns.Add(Issue.TargetId);
+		}
+	}
+	auto TownOfBuilding = [&Doc](const FString& BuildingId)
+	{
+		FString TownId;
+		if (BuildingId.Split(TEXT("/"), &TownId, nullptr))
+		{
+			return TownId;	// 計画の自動の建物「町ID/AUTO-番号」
+		}
+		for (const FEvsTownDef& Town : Doc.Towns)
+		{
+			if (Town.Buildings.ContainsByPredicate([&BuildingId](const FEvsBuildingDef& B) { return B.Id == BuildingId; }))
+			{
+				return Town.Id;
+			}
+		}
+		return FString();
+	};
+
 	for (const FEvsCheckIssue& Issue : Issues)
 	{
 		if (Issue.Severity != EEvsCheckSeverity::Error)
@@ -653,7 +680,7 @@ TArray<FEvsFixSuggestion> EvsWorldFix::Suggest(const FEvsWorldDoc& Doc, const TA
 		}
 		else if (Issue.CheckId == TEXT("CHK-05") || Issue.CheckId == TEXT("CHK-06"))
 		{
-			if (First(TEXT("MoveBuilding"), Issue.TargetId))
+			if (!MisplacedTowns.Contains(TownOfBuilding(Issue.TargetId)) && First(TEXT("MoveBuilding"), Issue.TargetId))
 			{
 				EvsWorldFixImpl::SuggestBuilding(Ctx, Issue, Out);
 			}

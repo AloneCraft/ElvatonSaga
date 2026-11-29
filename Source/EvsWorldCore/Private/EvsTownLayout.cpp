@@ -1508,13 +1508,31 @@ static FEvsTownLayout EvsLayRun(const FEvsWorldDoc& Doc, const FEvsTownDef& Town
 	}
 
 	// 支道：自動の建物より先に作り、自動の建物が支道を避けるようにする【暫定】。
+	// 保存された配置を保つとき（bKeep）は、保存された自動の建物も避けて支道を探す。避けて引けないときだけ、自動の建物を押し出してよい
+	// （受入 S2：建物を 1 つ動かしたとき、新しい支道が別の自動の建物の上を通り、その建物が置き直された。DEC-142）。
 	{
+		FEvsLayCtx AccessCtx = Ctx;
+		if (bKeep)
+		{
+			for (const FEvsBuildingDef& B : Town.Buildings)
+			{
+				if (B.Placement != EEvsPlacement::Auto)
+				{
+					continue;
+				}
+				const FVector Size = EvsWorldDocOps::BuildingSizeM(B.Type);
+				if (AccessCtx.CanPlace(B.LocalPos, B.LocalYawDeg, Size.X, Size.Y, 0.0))
+				{
+					AccessCtx.Built.Add(EvsLayMakeRect(B.LocalPos, B.LocalYawDeg, Size.X, Size.Y, 0.0));
+				}
+			}
+		}
 		TArray<FEvsLayoutStreet> AccessStreets;
 		for (int32 I = 0; I < ManualRects.Num(); ++I)
 		{
 			bool bNeeded = false;
 			TArray<FVector2D> Pts;
-			if (EvsLayMakeAccess(Ctx, ManualRects[I], bNeeded, Pts))
+			if (EvsLayMakeAccess(AccessCtx, ManualRects[I], bNeeded, Pts) || EvsLayMakeAccess(Ctx, ManualRects[I], bNeeded, Pts))
 			{
 				if (bNeeded)
 				{

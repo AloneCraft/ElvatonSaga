@@ -18,6 +18,18 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// 町の建物のうち、最後の手置きの建物の ID（補完で置き直された自動の建物も一覧に入るため。DEC-142）。
+static FString EvsLastManualId(const FEvsTownDef& Town)
+{
+	FString Id;
+	for (const FEvsBuildingDef& B : Town.Buildings)
+	{
+		Id = B.Placement != EEvsPlacement::Auto ? B.Id : Id;
+	}
+	return Id;
+}
+
+
 namespace EvsPanelFlow
 {
 	const EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
@@ -175,7 +187,7 @@ bool FEvsPanelHumanFlowTest::RunTest(const FString& Parameters)
 	Panel->ClickAdd(EEvsBuildingType::House);
 	Step(TEXT("民家を足す"));
 	const FEvsTownDef* Town = Subsystem->GetDoc().FindTown(TownId);
-	const FString NewId = Town && Town->Buildings.Num() > 0 ? Town->Buildings.Last().Id : FString();
+	const FString NewId = Town ? EvsLastManualId(*Town) : FString();	// 補完で置き直された自動の建物も一覧に入るので、最後の手置きの建物（DEC-142）
 	TestEqual(TEXT("足すと、町の建物の数が1つ増える"), QuotaTotal(*Town), QuotaBefore + 1);
 	TestEqual(TEXT("足すと、ビューポートの建物が1つ増える"), CountBuildings(World), BuildingsAtOpen + 1);
 	TestNotNull(TEXT("足した建物がビューポートにある"), FindActor(World, NewId));
@@ -277,7 +289,7 @@ bool FEvsPanelHumanFlowTest::RunTest(const FString& Parameters)
 		const FEvsTownDef* T = Subsystem->GetDoc().FindTown(TownId);
 		if (T && T->Buildings.Num() > 0)
 		{
-			Added.AddUnique(T->Buildings.Last().Id);
+			Added.AddUnique(EvsLastManualId(*T));
 		}
 	}
 	TestEqual(TEXT("5 種類とも足せる"), Added.Num(), 5);

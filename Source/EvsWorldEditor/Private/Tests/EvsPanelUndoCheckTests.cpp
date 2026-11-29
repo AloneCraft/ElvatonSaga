@@ -18,6 +18,18 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+// 町の建物のうち、最後の手置きの建物の ID（補完で置き直された自動の建物も一覧に入るため。DEC-142）。
+static FString EvsLastManualIdU(const FEvsTownDef& Town)
+{
+	FString Id;
+	for (const FEvsBuildingDef& B : Town.Buildings)
+	{
+		Id = B.Placement != EEvsPlacement::Auto ? B.Id : Id;
+	}
+	return Id;
+}
+
+
 namespace EvsPanelUndoCheck
 {
 	const EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
@@ -149,7 +161,7 @@ bool FEvsPanelUndoCheckTest::RunTest(const FString& Parameters)
 	Panel->ClickAdd(EEvsBuildingType::House);
 	Step(TEXT("町 C に民家を足す"));
 	const FEvsTownDef* TownAfterAdd = Subsystem->GetDoc().FindTown(TownC);
-	const FString NewId = TownAfterAdd && TownAfterAdd->Buildings.Num() > 0 ? TownAfterAdd->Buildings.Last().Id : FString();
+	const FString NewId = TownAfterAdd ? EvsLastManualIdU(*TownAfterAdd) : FString();	// 最後の手置きの建物（DEC-142）
 	if (!TestFalse(TEXT("足せた"), NewId.IsEmpty()))
 	{
 		return false;

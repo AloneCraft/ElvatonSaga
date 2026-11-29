@@ -8,6 +8,7 @@
 #include "EvsWorldApplier.h"
 #include "EvsWorldCheck.h"
 #include "EvsWorldFix.h"
+#include "EvsWorldEdit.h"
 #include "EvsPassageCheck.h"
 #include "EvsWorldEditorSubsystem.generated.h"
 
@@ -104,6 +105,9 @@ public:
 	bool RemoveTown(const FString& TownId, TArray<FString>& OutRemovedIds, FString& OutError);
 	bool AddConnection(const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError);
 	bool RemoveConnection(const FString& ConnectionId, FString& OutError);
+	// 町の半径・建物の数・形式・種を変える、川の制御点を動かす（04「編集操作の一覧」）。検査の流れ（CommitEdit）を通る。
+	bool SetTown(const FString& TownId, const EvsWorldEdit::FTownSettings& Settings, FString& OutError);
+	bool MoveRiverPoint(const FString& RiverId, int32 Index, const FVector2D& NewPos, FString& OutError);
 
 	// 取り消し・やり直し。編集の前の文書の写しを積む（成立した編集 1 回が 1 単位）。実装仕様 M1_レベルエディター/05「取り消し」。
 	// 取り消し・やり直しのあとも、呼び出し側が反映し直す。nextSerial は戻さない（取り消した操作で発番した番号も欠番にする。実装仕様 04）。

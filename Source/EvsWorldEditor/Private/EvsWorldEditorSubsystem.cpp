@@ -7,6 +7,7 @@
 #include "EvsWorldApplier.h"
 #include "EvsMapImportEditor.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldComplete.h"
 #include "HAL/FileManager.h"
 #include "EvsWorldGen.h"
 #include "EvsWorldActors.h"
@@ -133,6 +134,10 @@ bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>
 		OutErrors.Add(FString::Printf(TEXT("フォルダー名（%s）と worldId（%s）が一致しません"), *WorldId, *Loaded.World.WorldId));
 		return false;
 	}
+	// 開いたときに一度だけ補完して持つ（DEC-142）。補完は門・自動の街路と建物に、文書の発番の番号から ID を付ける。
+	// 補完の前の形のまま持つと、断られた編集や取り消しで発番の番号だけ進んだとき、同じ文書から違う ID が付き、計画ハッシュが変わってしまう。
+	// 補完は 2 回目から何も変えない（受入 P5）ので、ここで固めれば以後の計画ハッシュは文書だけで決まる。
+	EvsWorldComplete::Complete(Loaded);
 	Doc = MoveTemp(Loaded);
 	bOpen = true;
 	bDirty = false;
@@ -403,6 +408,9 @@ const FEvsCheckReport& UEvsWorldEditorSubsystem::RunCheck()
 
 bool UEvsWorldEditorSubsystem::CommitEdit(FEvsWorldDoc&& Before, FString& OutError)
 {
+	// 編集の後の文書も補完して持つ（DEC-142）。編集の操作は補完した写しへ当てるが、操作の後には補完しないので、
+	// そのままだと橋の一覧などが古いまま残る（町を川の反対側へ動かすと、消えた橋が文書に残り、新しい橋が書かれなかった）。
+	EvsWorldComplete::Complete(Doc);
 	FEvsCheckReport After = EvsEditorSubsystemImpl::MakeCheckReport(Doc);
 	if (After.HasError())
 	{
@@ -638,6 +646,16 @@ bool UEvsWorldEditorSubsystem::RemoveTown(const FString& TownId, TArray<FString>
 bool UEvsWorldEditorSubsystem::AddConnection(const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError)
 {
 	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::AddConnection(D, FromTown, ToTown, OutConnectionId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::SetTown(const FString& TownId, const EvsWorldEdit::FTownSettings& Settings, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::SetTown(D, TownId, Settings, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::MoveRiverPoint(const FString& RiverId, int32 Index, const FVector2D& NewPos, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::MoveRiverPoint(D, RiverId, Index, NewPos, OutError); }, OutError);
 }
 
 bool UEvsWorldEditorSubsystem::RemoveConnection(const FString& ConnectionId, FString& OutError)
