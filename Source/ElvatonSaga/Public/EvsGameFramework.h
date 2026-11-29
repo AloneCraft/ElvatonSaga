@@ -96,6 +96,7 @@ protected:
 
 private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Avatar;	// マネキン（読めれば円柱の代わりに出す）
 	FEvsTalkerDef Def;
 };
 

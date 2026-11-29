@@ -171,13 +171,6 @@ namespace EvsRiskNav
 		}));
 	}
 
-	// 空のマップを作ったり開いたりした直後、まだナビメッシュがないうちに、エンジンが群衆の移動の管理（UCrowdManager）を作ろうとして出す警告。
-	// この作品の人物の移動は自作の Processor で行い、この管理は使わない（決定記録 DEC-071）。回数はちょうどの数で指定し、増減したら気づけるようにする。
-	void ExpectCrowdManagerWarning(FAutomationTestBase* Test, int32 Occurrences)
-	{
-		Test->AddExpectedMessage(TEXT("Unable to find RecastNavMesh instance while trying to create UCrowdManager instance"), ELogVerbosity::Warning,
-			EAutomationExpectedMessageFlags::Contains, Occurrences, false);
-	}
 
 	struct FV3State
 	{
@@ -225,7 +218,6 @@ bool FEvsRiskV3BuildingNavTest::RunTest(const FString& Parameters)
 	TSharedRef<double> WaitLoaded = MakeShared<double>(0.0);
 	S->MapFile = FPackageName::LongPackageNameToFilename(S->PackagePath, FPackageName::GetMapPackageExtension());
 	S->NarrowShape.DoorWidthM = 0.6;	// 人物の直径 0.8m より狭い（M1-08 P8 と同じ考え方の対照）
-	ExpectCrowdManagerWarning(this, 2);	// 新しいマップと、開き直したマップで1回ずつ
 
 	// 1. 新しい空のマップに、地面・建物2つ・ナビの範囲を置く。
 	UWorld* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
@@ -388,7 +380,6 @@ bool FEvsRiskV5LongPathTest::RunTest(const FString& Parameters)
 {
 	using namespace EvsRiskNav;
 
-	ExpectCrowdManagerWarning(this, 1);	// 新しいマップで1回
 	UWorld* NewWorld = UEditorLoadingAndSavingUtils::NewBlankMap(false);
 	if (!TestNotNull(TEXT("新しい空のマップを作れる"), NewWorld))
 	{

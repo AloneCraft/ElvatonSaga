@@ -1,0 +1,274 @@
+// 汚れ範囲（増分の反映のための影響範囲）の試験。ワールドに触れない。
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#include "EvsWorldDoc.h"
+#include "EvsWorldEdit.h"
+#include "EvsWorldComplete.h"
+#include "EvsWorldGen.h"
+#include "EvsWorldDirty.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	const EAutomationTestFlags EvsDirtyTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+
+	// 試験世界 T1 を読み、補完して計画を作る（変更前の文書と計画）。
+	bool EvsDirtyLoadBefore(FAutomationTestBase& Test, FEvsWorldDoc& OutDoc, FEvsGenPlan& OutPlan)
+	{
+		TArray<FString> Errors;
+		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("T1"));
+		if (!EvsWorldDocIO::Load(Dir, OutDoc, Errors))
+		{
+			for (const FString& Error : Errors)
+			{
+				Test.AddError(Error);
+			}
+			return false;
+		}
+		EvsWorldComplete::CompleteAndPlan(OutDoc, OutPlan);
+		return true;
+	}
+
+	// 点の周りの正方形（半幅 HalfM）の四隅と中心が、汚れ範囲に入るか。
+	bool EvsDirtyContainsAround(const FEvsDirtyArea& Dirty, const FVector2D& Center, double HalfM)
+	{
+		return EvsWorldDirty::Contains(Dirty, Center)
+			&& EvsWorldDirty::Contains(Dirty, Center + FVector2D(HalfM, HalfM))
+			&& EvsWorldDirty::Contains(Dirty, Center + FVector2D(HalfM, -HalfM))
+			&& EvsWorldDirty::Contains(Dirty, Center + FVector2D(-HalfM, HalfM))
+			&& EvsWorldDirty::Contains(Dirty, Center + FVector2D(-HalfM, -HalfM));
+	}
+
+	// どの矩形に重なるタイルも Tiles にあり、植生の ID も入っているか。
+	bool EvsDirtyTilesCoverRects(const FEvsDirtyArea& Dirty)
+	{
+		const double TileM = 256.0;
+		for (const FBox2D& Rect : Dirty.Rects)
+		{
+			const int32 X0 = FMath::FloorToInt(Rect.Min.X / TileM);
+			const int32 Y0 = FMath::FloorToInt(Rect.Min.Y / TileM);
+			const int32 X1 = FMath::Max(X0, FMath::FloorToInt((Rect.Max.X - 1e-6) / TileM));
+			const int32 Y1 = FMath::Max(Y0, FMath::FloorToInt((Rect.Max.Y - 1e-6) / TileM));
+			for (int32 X = X0; X <= X1; ++X)
+			{
+				for (int32 Y = Y0; Y <= Y1; ++Y)
+				{
+					if (!Dirty.Tiles.Contains(FIntPoint(X, Y)) || !Dirty.ActorIds.Contains(FString::Printf(TEXT("VEG_%d_%d"), X, Y)))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	bool EvsDirtyEqual(const FEvsDirtyArea& A, const FEvsDirtyArea& B)
+	{
+		if (A.bFull != B.bFull || A.Rects.Num() != B.Rects.Num() || A.Tiles.Num() != B.Tiles.Num()
+			|| A.ActorIds.Num() != B.ActorIds.Num() || A.AreaFraction != B.AreaFraction)
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Rects.Num(); ++Index)
+		{
+			if (A.Rects[Index].Min != B.Rects[Index].Min || A.Rects[Index].Max != B.Rects[Index].Max)
+			{
+				return false;
+			}
+		}
+		for (const FIntPoint& Tile : A.Tiles)
+		{
+			if (!B.Tiles.Contains(Tile))
+			{
+				return false;
+			}
+		}
+		for (const FString& Id : A.ActorIds)
+		{
+			if (!B.ActorIds.Contains(Id))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldDirtyBasicTest, "Evs.Core.WorldDirty.Basic", EvsDirtyTestFlags)
+bool FEvsWorldDirtyBasicTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Before;
+	FEvsGenPlan PlanBefore;
+	if (!TestTrue(TEXT("試験世界 T1 を読める"), EvsDirtyLoadBefore(*this, Before, PlanBefore)) || !TestTrue(TEXT("町が 3 つある"), Before.Towns.Num() >= 3))
+	{
+		return false;
+	}
+	const FString TownAId = Before.Towns[0].Id;
+	const FString TownCId = Before.Towns[2].Id;
+
+	// (a) 同じ文書どうし → 何も汚れない。
+	{
+		const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, Before, PlanBefore);
+		TestFalse(TEXT("(a) 同じなら全再生成にならない"), Dirty.bFull);
+		TestEqual(TEXT("(a) 同じなら矩形が無い"), Dirty.Rects.Num(), 0);
+		TestEqual(TEXT("(a) 同じならタイルが無い"), Dirty.Tiles.Num(), 0);
+		TestEqual(TEXT("(a) 同じなら ID が無い"), Dirty.ActorIds.Num(), 0);
+		TestEqual(TEXT("(a) 同じなら面積が 0"), Dirty.AreaFraction, 0.0);
+	}
+
+	// (b) 町 C を 30m 動かす。
+	{
+		FEvsWorldDoc After = Before;
+		FString Error;
+		const FVector2D OldCenter = Before.Towns[2].Center;
+		const FVector2D NewCenter = OldCenter + FVector2D(30.0, 0.0);
+		if (TestTrue(TEXT("(b) 町 C を動かせる"), EvsWorldEdit::MoveTown(After, TownCId, NewCenter, Error)))
+		{
+			FEvsGenPlan PlanAfter;
+			EvsWorldComplete::CompleteAndPlan(After, PlanAfter);
+			const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter);
+			TestFalse(TEXT("(b) 町 1 つの移動では全再生成にならない"), Dirty.bFull);
+			const double Half = Before.Towns[2].RadiusM + 59.0;	// 町の影響範囲（半径 + 60m）のすぐ内側
+			TestTrue(TEXT("(b) 動かす前の町 C の範囲が入る"), EvsDirtyContainsAround(Dirty, OldCenter, Half));
+			TestTrue(TEXT("(b) 動かした後の町 C の範囲が入る"), EvsDirtyContainsAround(Dirty, NewCenter, Half));
+
+			int32 CBuildings = 0;
+			int32 CStreets = 0;
+			for (const FEvsGenBuilding& Building : PlanAfter.Buildings)
+			{
+				if (Building.TownId == TownCId)
+				{
+					++CBuildings;
+					TestTrue(FString::Printf(TEXT("(b) 町 C の建物 %s の ID が入る"), *Building.Id), Dirty.ActorIds.Contains(Building.Id));
+				}
+				else if (Building.TownId == TownAId)
+				{
+					TestFalse(FString::Printf(TEXT("(b) 町 A の建物 %s は入らない"), *Building.Id), Dirty.ActorIds.Contains(Building.Id));
+				}
+			}
+			for (const FEvsGenStrip& Street : PlanAfter.Streets)
+			{
+				if (Street.OwnerId.StartsWith(TownCId + TEXT("/")))
+				{
+					++CStreets;
+					TestTrue(FString::Printf(TEXT("(b) 町 C の街路 %s の ID が入る"), *Street.OwnerId), Dirty.ActorIds.Contains(Street.OwnerId));
+				}
+				else if (Street.OwnerId.StartsWith(TownAId + TEXT("/")))
+				{
+					TestFalse(FString::Printf(TEXT("(b) 町 A の街路 %s は入らない"), *Street.OwnerId), Dirty.ActorIds.Contains(Street.OwnerId));
+				}
+			}
+			TestTrue(TEXT("(b) 町 C に建物がある"), CBuildings > 0);
+			TestTrue(TEXT("(b) 町 C に街路がある"), CStreets > 0);
+			TestTrue(TEXT("(g) (b) のタイルが矩形を覆う"), EvsDirtyTilesCoverRects(Dirty));
+			TestTrue(TEXT("(g) 2 回計算して一致する"), EvsDirtyEqual(Dirty, EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter)));
+		}
+	}
+
+	// (c) 手置きの建物を動かす。変更前の文書に手置きの建物を 1 つ足しておく。
+	{
+		FEvsWorldDoc BeforeB = Before;
+		FVector2D FreeLocal;
+		FString Error;
+		FString BuildingId;
+		if (TestTrue(TEXT("(c) 町 C に空き地がある"), EvsWorldEdit::FindFreeSpot(BeforeB, TownCId, EEvsBuildingType::House, FreeLocal))
+			&& TestTrue(TEXT("(c) 手置きの建物を足せる"), EvsWorldEdit::AddBuilding(BeforeB, TownCId, EEvsBuildingType::House, FreeLocal, 0.0, BuildingId, Error)))
+		{
+			FEvsGenPlan PlanBeforeB;
+			EvsWorldComplete::CompleteAndPlan(BeforeB, PlanBeforeB);
+
+			// 近くの空きへ動かす（重なりなどで断られたら、次の向きを試す）。
+			FEvsWorldDoc After;
+			bool bMoved = false;
+			const FVector2D Offsets[] = { FVector2D(0.0, 4.0), FVector2D(0.0, -4.0), FVector2D(4.0, 0.0), FVector2D(-4.0, 0.0), FVector2D(8.0, 8.0), FVector2D(-8.0, -8.0) };
+			for (const FVector2D& Offset : Offsets)
+			{
+				After = BeforeB;
+				if (EvsWorldEdit::MoveBuilding(After, BuildingId, FreeLocal + Offset, 0.0, Error))
+				{
+					bMoved = true;
+					break;
+				}
+			}
+			if (TestTrue(TEXT("(c) 建物を動かせる"), bMoved))
+			{
+				FEvsGenPlan PlanAfter;
+				EvsWorldComplete::CompleteAndPlan(After, PlanAfter);
+				const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(BeforeB, PlanBeforeB, After, PlanAfter);
+				TestFalse(TEXT("(c) 建物 1 つの移動では全再生成にならない"), Dirty.bFull);
+				TestTrue(TEXT("(c) 動かした建物の ID が入る"), Dirty.ActorIds.Contains(BuildingId));
+
+				const FEvsGenBuilding* OldBuilding = PlanBeforeB.Buildings.FindByPredicate([&BuildingId](const FEvsGenBuilding& B) { return B.Id == BuildingId; });
+				const FEvsGenBuilding* NewBuilding = PlanAfter.Buildings.FindByPredicate([&BuildingId](const FEvsGenBuilding& B) { return B.Id == BuildingId; });
+				if (TestNotNull(TEXT("(c) 変更前の計画に建物がある"), OldBuilding) && TestNotNull(TEXT("(c) 変更後の計画に建物がある"), NewBuilding))
+				{
+					// 底面（の短い方の半分）+ 12m のすぐ内側。
+					const double OldHalf = FMath::Min(OldBuilding->SizeM.X, OldBuilding->SizeM.Y) * 0.5 + 11.0;
+					const double NewHalf = FMath::Min(NewBuilding->SizeM.X, NewBuilding->SizeM.Y) * 0.5 + 11.0;
+					TestTrue(TEXT("(c) 動かす前の建物の範囲が入る"), EvsDirtyContainsAround(Dirty, OldBuilding->WorldPosM, OldHalf));
+					TestTrue(TEXT("(c) 動かした後の建物の範囲が入る"), EvsDirtyContainsAround(Dirty, NewBuilding->WorldPosM, NewHalf));
+				}
+				TestTrue(TEXT("(g) (c) のタイルが矩形を覆う"), EvsDirtyTilesCoverRects(Dirty));
+			}
+		}
+	}
+
+	// (d) 川の制御点を動かす。
+	{
+		FEvsWorldDoc After = Before;
+		FString Error;
+		if (TestTrue(TEXT("(d) T1 に川がある"), Before.Sketch.Rivers.Num() > 0 && Before.Sketch.Rivers[0].Points.Num() > 2))
+		{
+			const FEvsRiverDef& River = Before.Sketch.Rivers[0];
+			const FVector2D OldPoint = River.Points[2];
+			const FVector2D NewPoint = OldPoint + FVector2D(0.0, 50.0);
+			if (TestTrue(TEXT("(d) 川の点を動かせる"), EvsWorldEdit::MoveRiverPoint(After, River.Id, 2, NewPoint, Error)))
+			{
+				FEvsGenPlan PlanAfter;
+				EvsWorldComplete::CompleteAndPlan(After, PlanAfter);
+				const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter);
+				TestFalse(TEXT("(d) 川の点 1 つの移動では全再生成にならない"), Dirty.bFull);
+				TestTrue(TEXT("(d) 川の ID が入る"), Dirty.ActorIds.Contains(River.Id));
+				TestTrue(TEXT("(d) 動かす前の川の点が入る"), EvsWorldDirty::Contains(Dirty, OldPoint));
+				TestTrue(TEXT("(d) 動かした後の川の点が入る"), EvsWorldDirty::Contains(Dirty, NewPoint));
+				TestTrue(TEXT("(g) (d) のタイルが矩形を覆う"), EvsDirtyTilesCoverRects(Dirty));
+				TestTrue(TEXT("(g) (d) を 2 回計算して一致する"), EvsDirtyEqual(Dirty, EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter)));
+			}
+		}
+	}
+
+	// (e) 世界の種を変える → 全再生成。
+	{
+		FEvsWorldDoc After = Before;
+		After.World.Seed = Before.World.Seed + 1;
+		const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, After, PlanBefore);
+		TestTrue(TEXT("(e) 世界の種が変わると全再生成"), Dirty.bFull);
+		TestTrue(TEXT("(e) 全再生成なら、どの点も汚れ範囲に入る"), EvsWorldDirty::Contains(Dirty, FVector2D(123.0, -456.0)));
+	}
+
+	// (f) すべての町を遠くへ動かす → 面積が 60% を超えて全再生成。
+	{
+		FEvsWorldDoc After = Before;
+		FString Error;
+		const FVector2D Targets[] = { FVector2D(-1700.0, 1700.0), FVector2D(1700.0, -1700.0), FVector2D(1700.0, 1700.0) };
+		bool bAllMoved = true;
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			bAllMoved &= EvsWorldEdit::MoveTown(After, Before.Towns[Index].Id, Targets[Index], Error);
+		}
+		if (TestTrue(TEXT("(f) 町をすべて動かせる"), bAllMoved))
+		{
+			FEvsGenPlan PlanAfter;
+			EvsWorldComplete::CompleteAndPlan(After, PlanAfter);
+			const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter);
+			TestTrue(TEXT("(f) 面積が 60% を超える"), Dirty.AreaFraction > 0.6);
+			TestTrue(TEXT("(f) 全再生成になる"), Dirty.bFull);
+		}
+	}
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

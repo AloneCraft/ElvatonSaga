@@ -1,6 +1,9 @@
 // 遊びテスト（-EvsPlayTest）を別プロセスで起動し、結果ファイルを読んで合否を出す。
 // 画面（GPU）を使うので、名前を「EvsGpu.」で始め、Tools/test_gpu.bat で実行する。
 #include "Misc/AutomationTest.h"
+#include "UObject/GarbageCollection.h"
+#include "AssetCompilingManager.h"
+#include "ShaderCompiler.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -42,6 +45,16 @@ bool FEvsGamePlayTestLaunchTest::RunTest(const FString& Parameters)
 		AddError(FString::Printf(TEXT("UnrealEditor-Cmd.exe が見つからない：%s"), *Exe));
 		return false;
 	}
+
+	// 起動の前に、この（試験を流している）エディターの裏の仕事を終わらせ、前の試験の大きな世界をごみ集めで片付ける（前の試験は終わりに新しい空のマップへ移っている）。
+	// 全部の GPU の試験の終わりで流すと、前の試験のシェーダーの組み立てと、8km の Landscape の世界が残ったままになり、
+	// 子のゲームの起動が 10 分以上かかって時間切れになったことがあった（DEC-133）。
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	FAssetCompilingManager::Get().FinishAllCompilation();
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 
 	// 古い結果を消す。
 	IFileManager::Get().Delete(*OutFile, false, true, true);

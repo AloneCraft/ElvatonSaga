@@ -325,6 +325,8 @@ private:
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 
 	UPROPERTY() TObjectPtr<AEvsUnitVisualizer> Visualizer;
+	// マネキンの素材を世界ができたときに読んでおく（人物の処理の中で初めて読むと、そのフレームが数秒止まる。DEC-133）。
+	UPROPERTY() TArray<TObjectPtr<UObject>> PreloadedVisuals;
 };
 
 // 人物の処理は、このサブシステムを別スレッドからも使う。書く処理と読む処理の順序は Mass が決める。

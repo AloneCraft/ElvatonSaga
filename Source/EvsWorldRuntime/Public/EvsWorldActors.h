@@ -13,6 +13,9 @@ namespace UE::Geometry { class FDynamicMesh3; }
 
 // 仮素材の色つきマテリアルと、箱などの形を作る共通の道具。
 // 色つきの仮の見た目は、すべてここを通す（同じ処理をあちこちに書かない）。
+class USkeletalMesh;
+class UAnimSequence;
+
 namespace EvsVisual
 {
 	// エンジンの基本マテリアルに色を付けたものを作る。画面なしの実行では null を返すことがある。
@@ -23,6 +26,15 @@ namespace EvsVisual
 
 	// 動的メッシュへ形を入れ、衝突を「形そのまま」で有効にする。
 	EVSWORLDRUNTIME_API void CommitMesh(UDynamicMeshComponent* Component, UE::Geometry::FDynamicMesh3&& Mesh, const FLinearColor& Color);
+
+	// 人物の仮のモデル（DEC-131）：エンジンの三人称の雛形のマネキン（Content/Characters/Mannequins。Tools/setup_mannequin.bat で写す）。
+	// 【暫定】正式な人物のモデルが決まるまで使う（仕様書 16.02）。読めなければ null を返し、呼ぶ側は円柱に戻す（成功を装わない）。
+	// 足元が原点で、正面はモデルの +Y。キャラクターの向き（+X）に合わせるには -90 度回す。
+	EVSWORLDRUNTIME_API USkeletalMesh* LoadMannequin(bool bQuinn);
+	// 歩く・走る・止まるをまとめた雛形のアニメーション（ACharacter 向け）。
+	EVSWORLDRUNTIME_API UClass* LoadMannequinAnimClass();
+	// 1 本のアニメーション。Name は "Idle"・"Walk"・"Jog"。
+	EVSWORLDRUNTIME_API UAnimSequence* LoadMannequinAnim(const TCHAR* Name);
 }
 
 // レベルに1つ置く世界情報。どの世界か、地形の設定は何かを持つ。
@@ -35,6 +47,8 @@ public:
 	AEvsWorldInfo();
 
 	UPROPERTY(VisibleAnywhere, Category = "Evs") FString WorldId;
+	// 反映済みの計画ハッシュ（06「反映の順序」6）。開いたときに文書の計画と比べ、違えば「生成物が古い」と出す。
+	UPROPERTY(VisibleAnywhere, Category = "Evs") FString AppliedPlanHash;
 	UPROPERTY() FEvsTerrainSettings TerrainSettings;
 	UPROPERTY() TArray<FEvsMountainDef> Mountains;
 

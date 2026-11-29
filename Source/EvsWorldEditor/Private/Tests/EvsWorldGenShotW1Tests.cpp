@@ -1,7 +1,7 @@
 // 取り込んだ世界 W1（WorldData/W1。読むだけ）を試験の世界へ反映し、見た目を確かめる画像を 5 枚撮る。
 // 地面の色は仮の色付け（EvsTerrainPaint。見た目の確認のための仮で、正式な地表の材質ではない）。
 // Landscape の合成と画像の描画に GPU が要るので、名前を「EvsGpu.」で始め、Tools/test_gpu.bat で実行する（決定記録 DEC-076）。
-// 画像は Work/Screens/W1_<名前>.png へ書く（Work は git に入らない）。
+// 画像は Work/Screens/<世界>_<名前>.png へ書く（Work は git に入らない）。T1 も同じ撮り方で撮る（EvsGpu.Editor.WorldGen.ShotT1）。
 #include "Misc/AutomationTest.h"
 #include "AssetCompilingManager.h"
 #include "Components/LightComponent.h"
@@ -189,7 +189,7 @@ namespace EvsShotW1Test
 		FImageUtils::PNGCompressImageArray(ShotWidth, ShotHeight, TArrayView64<const FColor>(Pixels.GetData(), Pixels.Num()), Png);
 		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Screens"));
 		IFileManager::Get().MakeDirectory(*Dir, true);
-		OutPath = Dir / (TEXT("W1_") + View.Name + TEXT(".png"));
+		OutPath = Dir / (View.Name + TEXT(".png"));	// 名前に世界の ID を含める（W1_Top など）
 		return FFileHelper::SaveArrayToFile(Png, *OutPath);
 	}
 }
@@ -266,7 +266,7 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 	TArray<FShotView> Views;
 	{	// (a) 真上から全体（画像の上が北、右が東）。正射影は真っ黒に写ったので、高い所から画角 30 度で撮る。
 		FShotView View;
-		View.Name = TEXT("Top");
+		View.Name = TEXT("W1_Top");
 		View.FovDeg = 30.0f;
 		const double WidthM = SizeM * static_cast<double>(ShotWidth) / ShotHeight * 1.05;
 		View.LocationCm = FVector(0.0, 0.0, WidthM * 0.5 / FMath::Tan(FMath::DegreesToRadians(15.0)) * 100.0);
@@ -274,7 +274,7 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		Views.Add(View);
 	}
 	// (b) 南西の上空から斜めに全体。
-	Views.Add(ObliqueView(TEXT("SouthWest"), FVector(0.0, 0.0, 0.0), 9500.0, 40.0, 225.0, 70.0f));
+	Views.Add(ObliqueView(TEXT("W1_SouthWest"), FVector(0.0, 0.0, 0.0), 9500.0, 40.0, 225.0, 70.0f));
 
 	// (c) 北の山脈：画像の上 40% にある山・高い山の画素の重心を、南から斜めに。
 	{
@@ -300,7 +300,7 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		}
 		const FVector2D CenterM = PixelToWorldM(Mask, SizeM, SumCol / Count, SumRow / Count);
 		AddInfo(FString::Printf(TEXT("北の山脈の重心 (%.0f, %.0f)m、画素 %d"), CenterM.X, CenterM.Y, Count));
-		Views.Add(ObliqueView(TEXT("NorthRange"), TargetCm(CenterM, 0.0), 2800.0, 25.0, 180.0, 60.0f));
+		Views.Add(ObliqueView(TEXT("W1_NorthRange"), TargetCm(CenterM, 0.0), 2800.0, 25.0, 180.0, 60.0f));
 	}
 
 	// (d) いちばん大きな砂地。
@@ -317,7 +317,7 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 			AddWarning(TEXT("砂地の画素が無いので、世界の中心を撮る"));
 		}
 		AddInfo(FString::Printf(TEXT("最大の砂地の重心 画素 (%.0f, %.0f)・世界 (%.0f, %.0f)m、画素 %d"), CenterPx.X, CenterPx.Y, CenterM.X, CenterM.Y, Count));
-		Views.Add(ObliqueView(TEXT("Sand"), TargetCm(CenterM, 0.0), 1800.0, 30.0, 180.0, 60.0f));
+		Views.Add(ObliqueView(TEXT("W1_Sand"), TargetCm(CenterM, 0.0), 1800.0, 30.0, 180.0, 60.0f));
 	}
 
 	// (e) 町を 1 つ近くから（最初の町）。
@@ -328,7 +328,7 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 	{
 		const FEvsTownDef& Town = Doc.Towns[0];
 		AddInfo(FString::Printf(TEXT("撮る町 %s %s (%.0f, %.0f)m"), *Town.Id, *Town.Name, Town.Center.X, Town.Center.Y));
-		Views.Add(ObliqueView(TEXT("Town"), TargetCm(Town.Center, 5.0), 320.0, 30.0, 180.0, 60.0f));
+		Views.Add(ObliqueView(TEXT("W1_Town"), TargetCm(Town.Center, 5.0), 320.0, 30.0, 180.0, 60.0f));
 	}
 
 	// 5. 撮って、画像ができて、真っ黒・真っ白でないことを確かめる。
@@ -348,6 +348,76 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 	}
 
 	// 後片付け：保存せずに閉じる（画像は残す）。
+	EvsWorldApplier::ClearGeneratedActors(World);
+	UEditorLoadingAndSavingUtils::NewBlankMap(false);
+	return true;
+}
+
+// 試験世界 T1 の絵（町 3 つ・川・街道・橋・植生）。W1 と同じ光と撮り方。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldGenShotT1Test, "EvsGpu.Editor.WorldGen.ShotT1", EvsShotW1Test::TestFlags)
+bool FEvsWorldGenShotT1Test::RunTest(const FString& Parameters)
+{
+	using namespace EvsShotW1Test;
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("この試験は GPU が要る。-nullrhi ではなく -RenderOffscreen で実行する（Tools/test_gpu.bat）"));
+		return false;
+	}
+	UWorld* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
+	FEvsWorldDoc Doc;
+	TArray<FString> LoadErrors;
+	if (!TestNotNull(TEXT("新しい空のマップ"), World) || !TestTrue(TEXT("T1 を読み込める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("T1")), Doc, LoadErrors)))
+	{
+		return false;
+	}
+	const FEvsApplyResult Applied = EvsWorldApplier::Apply(World, Doc);
+	if (!TestTrue(FString::Printf(TEXT("反映できる（%s）"), *Applied.Error), Applied.bOk))
+	{
+		return false;
+	}
+	ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-40.0, 135.0, 0.0));
+	ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-30.0, -45.0, 0.0));
+	ASkyLight* Sky = World->SpawnActor<ASkyLight>(FVector(0.0, 0.0, 100000.0), FRotator::ZeroRotator);
+	if (!Sun || !Fill || !Sky)
+	{
+		return false;
+	}
+	Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sun->GetLightComponent()->SetIntensity(SunIntensity);
+	Fill->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Fill->GetLightComponent()->SetIntensity(FillIntensity);
+	Fill->GetLightComponent()->SetCastShadows(false);
+	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sky->GetLightComponent()->SetIntensity(SkyIntensity);
+	Sky->GetLightComponent()->RecaptureSky();
+
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsTerrainSampler BaseSampler = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(BaseSampler, Plan);
+	auto TargetCm = [&](const FVector2D& PointM, double LiftM) { return FVector(PointM.X * 100.0, PointM.Y * 100.0, (Terrain.HeightM(PointM.X, PointM.Y) + LiftM) * 100.0); };
+	TArray<FShotView> Views;
+	Views.Add(ObliqueView(TEXT("T1_Overview"), TargetCm(FVector2D(0.0, 0.0), 0.0), 3200.0, 45.0, 225.0, 70.0f));
+	for (int32 I = 0; I < Doc.Towns.Num(); ++I)
+	{
+		const FEvsTownDef& Town = Doc.Towns[I];
+		Views.Add(ObliqueView(FString::Printf(TEXT("T1_Town%d"), I + 1), TargetCm(Town.Center, 0.0), Town.RadiusM * 2.6, 40.0, 200.0, 60.0f));
+	}
+	for (int32 I = 0; I < Plan.Bridges.Num(); ++I)
+	{
+		const FEvsGenBridge& Bridge = Plan.Bridges[I];
+		const FVector2D Mid = (Bridge.StartM + Bridge.EndM) * 0.5;
+		Views.Add(ObliqueView(FString::Printf(TEXT("T1_Bridge%d"), I + 1), FVector(Mid.X * 100.0, Mid.Y * 100.0, Bridge.DeckHeightM * 100.0), 90.0, 25.0, 160.0, 60.0f));
+	}
+	for (const FShotView& View : Views)
+	{
+		FString Path;
+		FShotStats Stats;
+		if (TestTrue(FString::Printf(TEXT("%s：画像を撮って書ける"), *View.Name), CaptureShot(World, View, Path, Stats)))
+		{
+			TestTrue(FString::Printf(TEXT("%s：真っ黒でも真っ白でもない（平均 %.1f・ばらつき %.1f）"), *View.Name, Stats.Mean, Stats.StdDev), Stats.Mean > 3.0 && Stats.Mean < 252.0 && Stats.StdDev >= 2.0);
+			AddInfo(FString::Printf(TEXT("撮れた画像：%s"), *Path));
+		}
+	}
 	EvsWorldApplier::ClearGeneratedActors(World);
 	UEditorLoadingAndSavingUtils::NewBlankMap(false);
 	return true;

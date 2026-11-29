@@ -6,8 +6,13 @@
 #include "EvsUnitVisualizer.generated.h"
 
 class UInstancedStaticMeshComponent;
+class USkeletalMeshComponent;
+class USkeletalMesh;
+class UAnimSequence;
 
-// 【暫定】人物を、陣営ごとの色の円柱でまとめて描く（仲間＝青、敵＝赤）。
+// 【暫定】主人公に近い人物（陣営ごとに MaxBodiesPerTeam 人）を、マネキン（仲間＝Manny、敵＝Quinn）で描き、足元に陣営の色の円盤（仲間＝青、敵＝赤）を置く。
+// それより遠い人物は陣営の色の円柱で描く（距離での表示の切り替え。仕様書 16.08。DEC-132・133）。
+// 動いていれば歩く、止まっていれば立つアニメーション。マネキンを読めなければ、全員を陣営の色の円柱で描く。
 // 正式には、人物のモデルとアニメーション、距離に応じた表示の切り替えを使う（仕様書 16.02、16.08）。
 // 置き換える条件：人物のモデルが決まり、戦闘を作り込む段階に入るとき。
 UCLASS(NotPlaceable, Transient)
@@ -29,6 +34,21 @@ protected:
 private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> AllyMesh;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EnemyMesh;
+	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> AllyBodies;
+	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> EnemyBodies;
+	UPROPERTY() TObjectPtr<USkeletalMesh> AllyModel;
+	UPROPERTY() TObjectPtr<USkeletalMesh> EnemyModel;
+	UPROPERTY() TObjectPtr<UAnimSequence> IdleAnim;
+	UPROPERTY() TObjectPtr<UAnimSequence> WalkAnim;
 
+	// 前回の足元の位置と、いま流しているアニメーション（歩くなら true）。並びは SetInstances に渡した順。
+	TArray<FVector> AllyLast, EnemyLast;
+	TArray<bool> AllyWalking, EnemyWalking;
 	TArray<FTransform> Scratch;
+
+	// 近い人物の番号（FeetTransforms の添字）にマネキンを当てる。
+	void UpdateBodies(EEvsTeam Team, const TArray<FTransform>& FeetTransforms, const TArray<int32>& Nearest);
+
+public:
+	static constexpr int32 MaxBodiesPerTeam = 48;
 };

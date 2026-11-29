@@ -142,6 +142,7 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Open", "開く"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnOpen)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Save", "保存"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSave)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Apply", "生成して反映"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSync)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Regenerate", "全再生成"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRegenerate)) ]
 			]
 			// 地図画像から新しい世界を作る（ファイルを選ぶ → WorldData/<新しい世界ID> へ取り込む → 開いて反映）。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -296,6 +297,23 @@ public:
 	FReply ClickOpen() { return OnOpen(); }
 	FReply ClickSave() { return OnSave(); }
 	FReply ClickApply() { return OnSync(); }
+	FReply ClickRegenerate() { return OnRegenerate(); }
+
+	// 生成物をすべて消し、意味データだけから作り直す（06「全再生成」）。
+	FReply OnRegenerate()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return FReply::Handled();
+		}
+		const FEvsApplyResult Result = Subsystem->RegenerateAll();
+		SetStatus(Result.bOk
+			? FString::Printf(TEXT("全再生成しました：街路 %d・街道 %d・建物 %d（%.1f 秒）%s"), Result.Streets, Result.Highways, Result.Buildings,
+				Result.HeightSeconds + Result.MergeSeconds + Result.ActorSeconds, Result.PostIssues.Num() > 0 ? *FString::Printf(TEXT("。反映の不具合 %d 件"), Result.PostIssues.Num()) : TEXT(""))
+			: TEXT("全再生成できません：") + Result.Error);
+		return FReply::Handled();
+	}
 	FReply ClickAdd(EEvsBuildingType Type) { return OnAddBuilding(Type); }
 	FReply ClickMove(double DX, double DY) { return OnMoveSelected(DX, DY); }
 	FReply ClickRemove() { return OnRemoveSelected(); }
@@ -440,9 +458,18 @@ private:
 		}
 		FString Message = FString::Printf(TEXT("%s。反映しました：街路 %d・街道 %d・建物 %d（%.1f 秒）"), *Prefix, Result.Streets, Result.Highways, Result.Buildings,
 			Result.HeightSeconds + Result.MergeSeconds + Result.ActorSeconds);
+		if (Result.bIncremental)
+		{
+			Message += FString::Printf(TEXT("（増分：世界の %.1f%% を作り直し）"), Result.DirtyFraction * 100.0);
+		}
 		if (Result.Unplaced > 0)
 		{
 			Message += FString::Printf(TEXT("。町に置ききれなかった建物 %d 棟"), Result.Unplaced);
+		}
+		if (Result.PostIssues.Num() > 0)
+		{
+			// 反映の後の検査（CHK-U2・U3）の誤り：文書は合格しているので、反映の不具合。全再生成を促す（04「反映の後の検査」）。
+			Message += FString::Printf(TEXT("。反映の不具合 %d 件：%s（「全再生成」で直してください）"), Result.PostIssues.Num(), *Result.PostIssues[0].ToString());
 		}
 		SetStatus(Message + TEXT("。") + CheckSummary);
 	}

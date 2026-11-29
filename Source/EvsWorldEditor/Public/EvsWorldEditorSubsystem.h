@@ -87,9 +87,13 @@ public:
 	const FEvsCheckReport& RunCheck();
 	const FEvsCheckReport& GetLastCheck() const { return LastCheck; }
 
-	// 生成して、開いているレベルへ反映する（毎回すべて作り直す）。生成物はレベルと一緒に保存される。
+	// 生成して、開いているレベルへ反映する。生成物はレベルと一緒に保存される。
+	// 前に反映した文書があれば、変わった所（汚れ範囲）だけを作り直す（増分。DEC-130）。開いた直後と bWriteLandscape が false のときは全部を作り直す。
+	// 反映の後に CHK-U2・U3 を行い、結果を GetLastApply().PostIssues に入れる。
 	// bWriteLandscape が false なら、建物・街路・街道だけを置き直す（自動試験の短縮用）。
 	FEvsApplyResult ApplyToLevel(bool bWriteLandscape = true);
+	// 生成物をすべて消し、意味データだけから全部を作り直す（全再生成）。
+	FEvsApplyResult RegenerateAll();
 	// 生成物（建物・街路・街道）を消す。Landscape は残す。
 	int32 ClearGenerated();
 	const FEvsApplyResult& GetLastApply() const { return LastApply; }
@@ -112,6 +116,7 @@ private:
 	bool bDirty = false;
 	FEvsApplyResult LastApply;
 	FEvsCheckReport LastCheck;
+	TOptional<FEvsWorldDoc> AppliedDoc;	// 最後に反映した文書（増分の汚れ範囲を求める元）
 	TArray<FEvsWorldDoc> UndoStack;
 	TArray<FEvsWorldDoc> RedoStack;
 };

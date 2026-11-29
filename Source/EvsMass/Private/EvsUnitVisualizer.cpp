@@ -1,6 +1,12 @@
 #include "EvsUnitVisualizer.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "EvsWorldActors.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -10,6 +16,11 @@ namespace
 	// 円柱（直径 100cm・高さ 100cm、中心が原点）を、人の大きさ（直径 80cm・高さ 180cm）にする。
 	const FVector BodyScale(0.8, 0.8, 1.8);
 	const double BodyHalfHeightCm = 90.0;
+	// マネキンがあるときの、足元の陣営の円盤（直径 90cm・厚さ 4cm）。
+	const FVector DiscScale(0.9, 0.9, 0.04);
+	const double DiscHalfHeightCm = 2.0;
+	// これより速く動いていれば歩くアニメーション（1 回の更新で 2cm 以上）。
+	const double WalkThresholdCm = 2.0;
 }
 
 AEvsUnitVisualizer::AEvsUnitVisualizer()
@@ -41,6 +52,14 @@ void AEvsUnitVisualizer::BeginPlay()
 	}
 	AllyMesh->SetStaticMesh(Cylinder);
 	EnemyMesh->SetStaticMesh(Cylinder);
+	AllyModel = EvsVisual::LoadMannequin(false);
+	EnemyModel = EvsVisual::LoadMannequin(true);
+	IdleAnim = EvsVisual::LoadMannequinAnim(TEXT("Idle"));
+	WalkAnim = EvsVisual::LoadMannequinAnim(TEXT("Walk"));
+	if (!AllyModel || !EnemyModel)
+	{
+		UE_LOG(LogEvsMass, Warning, TEXT("マネキンの素材（/Game/Characters/Mannequins）を読めません。人物は陣営の色の円柱で描きます（Tools/setup_mannequin.bat で写せます）"));
+	}
 	if (UMaterialInstanceDynamic* Blue = EvsVisual::MakeColorMaterial(this, FLinearColor(0.10f, 0.35f, 0.95f)))
 	{
 		AllyMesh->SetMaterial(0, Blue);
@@ -58,11 +77,55 @@ void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FTransform>& F
 	{
 		return;
 	}
-	Scratch.Reset(FeetTransforms.Num());
-	for (const FTransform& Feet : FeetTransforms)
+	const bool bModels = AllyModel && EnemyModel;
+	// 主人公（いなければ原点）に近い順に MaxBodiesPerTeam 人を選ぶ。
+	TArray<int32> Nearest;
+	if (bModels)
 	{
-		FTransform Body(Feet.GetRotation(), Feet.GetLocation() + FVector(0.0, 0.0, BodyHalfHeightCm), BodyScale);
+		FVector Focus = FVector::ZeroVector;
+		if (const UWorld* World = GetWorld())
+		{
+			if (const APlayerController* PC = World->GetFirstPlayerController())
+			{
+				if (const APawn* Pawn = PC->GetPawn())
+				{
+					Focus = Pawn->GetActorLocation();
+				}
+			}
+		}
+		TArray<TPair<double, int32>> ByDistance;
+		ByDistance.Reserve(FeetTransforms.Num());
+		for (int32 I = 0; I < FeetTransforms.Num(); ++I)
+		{
+			ByDistance.Add({ FVector::DistSquared2D(FeetTransforms[I].GetLocation(), Focus), I });
+		}
+		const int32 Count = FMath::Min(MaxBodiesPerTeam, ByDistance.Num());
+		if (Count < ByDistance.Num())
+		{
+			ByDistance.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; });
+		}
+		for (int32 K = 0; K < Count; ++K)
+		{
+			Nearest.Add(ByDistance[K].Value);
+		}
+		Nearest.Sort();
+	}
+	Scratch.Reset(FeetTransforms.Num());
+	int32 NearCursor = 0;
+	for (int32 I = 0; I < FeetTransforms.Num(); ++I)
+	{
+		const FTransform& Feet = FeetTransforms[I];
+		const bool bHasBody = NearCursor < Nearest.Num() && Nearest[NearCursor] == I;
+		NearCursor += bHasBody ? 1 : 0;
+		// マネキンで描く人は足元の円盤、それ以外は人の大きさの円柱。
+		FTransform Body = bHasBody
+			? FTransform(Feet.GetRotation(), Feet.GetLocation() + FVector(0.0, 0.0, DiscHalfHeightCm), DiscScale)
+			: FTransform(Feet.GetRotation(), Feet.GetLocation() + FVector(0.0, 0.0, BodyHalfHeightCm), BodyScale);
 		Scratch.Add(Body);
+	}
+	if (bModels)
+	{
+		UpdateBodies(Team, FeetTransforms, Nearest);
 	}
 	if (Mesh->GetInstanceCount() != Scratch.Num())
 	{
@@ -82,4 +145,67 @@ int32 AEvsUnitVisualizer::GetInstanceCount(EEvsTeam Team) const
 {
 	const UInstancedStaticMeshComponent* Mesh = (Team == EEvsTeam::Ally) ? AllyMesh : EnemyMesh;
 	return Mesh ? Mesh->GetInstanceCount() : 0;
+}
+
+void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& FeetTransforms, const TArray<int32>& Nearest)
+{
+	const bool bAlly = Team == EEvsTeam::Ally;
+	TArray<TObjectPtr<USkeletalMeshComponent>>& Bodies = bAlly ? AllyBodies : EnemyBodies;
+	TArray<FVector>& Last = bAlly ? AllyLast : EnemyLast;
+	TArray<bool>& Walking = bAlly ? AllyWalking : EnemyWalking;
+	USkeletalMesh* Model = bAlly ? AllyModel : EnemyModel;
+	// 部品は最大 MaxBodiesPerTeam 個まで作って使い回す（毎フレーム作ったり消したりしない）。余った部品は隠す。
+	while (Bodies.Num() < Nearest.Num())
+	{
+		USkeletalMeshComponent* Body = NewObject<USkeletalMeshComponent>(this);
+		Body->SetupAttachment(GetRootComponent());
+		Body->SetSkeletalMesh(Model);
+		Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Body->SetCanEverAffectNavigation(false);
+		Body->SetMobility(EComponentMobility::Movable);
+		Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+		Body->bEnableUpdateRateOptimizations = true;	// 遠くの人物はアニメーションの更新を間引く
+		Body->RegisterComponent();
+		if (IdleAnim)
+		{
+			Body->PlayAnimation(IdleAnim, true);
+		}
+		Bodies.Add(Body);
+		Last.Add(FVector::ZeroVector);
+		Walking.Add(false);
+	}
+	for (int32 K = 0; K < Bodies.Num(); ++K)
+	{
+		USkeletalMeshComponent* Body = Bodies[K];
+		if (!Nearest.IsValidIndex(K))
+		{
+			if (Body->IsVisible())
+			{
+				Body->SetVisibility(false);
+			}
+			Last[K] = FVector::ZeroVector;
+			continue;
+		}
+		if (!Body->IsVisible())
+		{
+			Body->SetVisibility(true);
+		}
+		const FTransform& T = FeetTransforms[Nearest[K]];
+		const FVector Feet = T.GetLocation();
+		// モデルの正面は +Y なので、人物の向き（+X）へ合わせて -90 度回す。
+		const FRotator Facing = T.GetRotation().Rotator() + FRotator(0.0, -90.0, 0.0);
+		Body->SetWorldLocationAndRotation(Feet, Facing);
+		// 部品の受け持ちが別の人へ移ったとき（前の位置から大きく離れた）は、歩いたとはみなさない。
+		const double Moved = FVector::Dist2D(Feet, Last[K]);
+		const bool bWalk = !Last[K].IsZero() && Moved > WalkThresholdCm && Moved < 300.0;
+		if (bWalk != Walking[K])
+		{
+			if (UAnimSequence* Anim = bWalk ? WalkAnim : IdleAnim)
+			{
+				Body->PlayAnimation(Anim, true);
+			}
+			Walking[K] = bWalk;
+		}
+		Last[K] = Feet;
+	}
 }

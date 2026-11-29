@@ -3,6 +3,8 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "EvsWorldCli.h"
+#include "EvsWorldDirty.h"
+#include "EvsWorldApplier.h"
 #include "EvsMapImportEditor.h"
 #include "EvsWorldEdit.h"
 #include "HAL/FileManager.h"
@@ -107,6 +109,7 @@ bool UEvsWorldEditorSubsystem::ImportMapImageAsNewWorld(const FString& ImagePath
 
 bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>& OutErrors)
 {
+	AppliedDoc.Reset();	// 開き直したら、最初の反映は全部を作り直す
 	FEvsWorldDoc Loaded;
 	if (!EvsWorldDocIO::Load(GetWorldDirectory(WorldId), Loaded, OutErrors))
 	{
@@ -144,6 +147,7 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 
 void UEvsWorldEditorSubsystem::CloseWorld()
 {
+	AppliedDoc.Reset();
 	Doc = FEvsWorldDoc();
 	bOpen = false;
 	bDirty = false;
@@ -413,8 +417,47 @@ FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 		LastApply.Error = TEXT("世界を開いていません");
 		return LastApply;
 	}
-	LastApply = EvsWorldApplier::Apply(World, Doc, bWriteLandscape);
+	if (bWriteLandscape && AppliedDoc.IsSet() && EvsWorldApplier::FindLandscape(World))
+	{
+		// 増分：前に反映した文書との違いから汚れ範囲を求め、そこだけを作り直す。結果は全再生成と同じになる（04「影響範囲の計算」）。
+		const FEvsGenPlan Before = EvsWorldGen::BuildPlan(AppliedDoc.GetValue());
+		const FEvsGenPlan After = EvsWorldGen::BuildPlan(Doc);
+		const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(AppliedDoc.GetValue(), Before, Doc, After);
+		LastApply = EvsWorldApplier::ApplyIncremental(World, Doc, Dirty);
+		LastApply.bIncremental = !Dirty.bFull;
+		LastApply.DirtyFraction = Dirty.bFull ? 1.0 : Dirty.AreaFraction;
+		if (LastApply.bOk)
+		{
+			LastApply.PostIssues = EvsWorldApplier::CheckApplied(World, Doc, &Dirty);
+		}
+	}
+	else
+	{
+		LastApply = EvsWorldApplier::Apply(World, Doc, bWriteLandscape);
+		if (LastApply.bOk && bWriteLandscape)
+		{
+			LastApply.PostIssues = EvsWorldApplier::CheckApplied(World, Doc, nullptr);
+		}
+	}
+	for (const FEvsCheckIssue& Issue : LastApply.PostIssues)
+	{
+		UE_LOG(LogEvsEditor, Warning, TEXT("反映の不具合（全再生成で直ります）：%s"), *Issue.ToString());
+	}
+	if (LastApply.bOk && bWriteLandscape)
+	{
+		AppliedDoc = Doc;
+	}
+	else
+	{
+		AppliedDoc.Reset();	// 高さを書かなかった：次は全部を作り直す
+	}
 	return LastApply;
+}
+
+FEvsApplyResult UEvsWorldEditorSubsystem::RegenerateAll()
+{
+	AppliedDoc.Reset();
+	return ApplyToLevel(true);
 }
 
 // ---------------- UEvsWorldCommandlet ----------------

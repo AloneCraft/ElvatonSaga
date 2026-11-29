@@ -1,4 +1,7 @@
 #include "EvsGameFramework.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/SkeletalMesh.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EvsPlayTest.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
@@ -78,6 +81,9 @@ AEvsTalker::AEvsTalker()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	SetRootComponent(Mesh);
 	Mesh->SetMobility(EComponentMobility::Movable);
+	Avatar = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Avatar"));
+	Avatar->SetupAttachment(Mesh);
+	Avatar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 void AEvsTalker::BeginPlay()
@@ -91,6 +97,24 @@ void AEvsTalker::BeginPlay()
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, FLinearColor(0.20f, 0.80f, 0.85f)))
 	{
 		Mesh->SetMaterial(0, Material);
+	}
+	// 【暫定】町の人はマネキン（Quinn）が立ち止まっている姿。読めなければ水色の円柱のまま（DEC-131）。
+	if (USkeletalMesh* Quinn = EvsVisual::LoadMannequin(true))
+	{
+		Avatar->SetSkeletalMesh(Quinn);
+		// 円柱は中心が原点で、高さ 180cm に伸ばしてある。足元へ下げ、正面を +X へ向ける。拡大は打ち消す。
+		Avatar->SetAbsolute(false, false, true);
+		Avatar->SetWorldScale3D(FVector::OneVector);
+		Avatar->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -50.0), FRotator(0.0, -90.0, 0.0));
+		if (UAnimSequence* Idle = EvsVisual::LoadMannequinAnim(TEXT("Idle")))
+		{
+			Avatar->PlayAnimation(Idle, true);
+		}
+		Mesh->SetVisibility(false);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("マネキンの素材（/Game/Characters/Mannequins）を読めません。町の人は円柱のままです（Tools/setup_mannequin.bat で写せます）"));
 	}
 }
 
@@ -289,6 +313,24 @@ void AEvsPlayerCharacter::BeginPlay()
 	if (UMaterialInstanceDynamic* Gold = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 0.78f, 0.10f)))
 	{
 		Body->SetMaterial(0, Gold);
+	}
+	// 【暫定】主人公の体はマネキン（Manny）と、雛形の歩く・走るアニメーション。読めなければ金色の円柱のまま（DEC-131）。
+	if (USkeletalMesh* Manny = EvsVisual::LoadMannequin(false))
+	{
+		USkeletalMeshComponent* Avatar = GetMesh();
+		Avatar->SetSkeletalMesh(Manny);
+		Avatar->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.0, -90.0, 0.0));
+		Avatar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (UClass* AnimClass = EvsVisual::LoadMannequinAnimClass())
+		{
+			Avatar->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+			Avatar->SetAnimInstanceClass(AnimClass);
+		}
+		Body->SetVisibility(false);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("マネキンの素材（/Game/Characters/Mannequins）を読めません。主人公は金色の円柱のままです（Tools/setup_mannequin.bat で写せます）"));
 	}
 	if (AController* OwnerController = GetController())
 	{

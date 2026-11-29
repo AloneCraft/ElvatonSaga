@@ -1,4 +1,6 @@
 #include "EvsWorldActors.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/SkeletalMesh.h"
 #include "EvsGroundSubsystem.h"
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -311,4 +313,25 @@ void AEvsGeneratedActor::BuildVegetation(const TArray<FTransform>& Trees, const 
 	};
 	AddLayer(TEXT("Trees"), TEXT("/Engine/BasicShapes/Cone.Cone"), Trees, FLinearColor(0.10f, 0.30f, 0.10f), true);
 	AddLayer(TEXT("Shrubs"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), Shrubs, FLinearColor(0.20f, 0.40f, 0.12f), false);
+}
+
+USkeletalMesh* EvsVisual::LoadMannequin(bool bQuinn)
+{
+	return LoadObject<USkeletalMesh>(nullptr, bQuinn
+		? TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple")
+		: TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+}
+
+UClass* EvsVisual::LoadMannequinAnimClass()
+{
+	return LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"));
+}
+
+UAnimSequence* EvsVisual::LoadMannequinAnim(const TCHAR* Name)
+{
+	const FString N(Name);
+	const TCHAR* Path = N == TEXT("Walk") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.MF_Unarmed_Walk_Fwd")
+		: N == TEXT("Jog") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd")
+		: TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle");
+	return LoadObject<UAnimSequence>(nullptr, Path);
 }

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvsWorldDirty.h"
+#include "EvsWorldCheck.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
 
@@ -25,6 +27,9 @@ struct FEvsApplyResult
 	int32 Buildings = 0;
 	int32 Unplaced = 0;
 	int32 VegetationTiles = 0;
+	bool bIncremental = false;			// 増分で反映したか
+	double DirtyFraction = 1.0;			// 汚れ範囲の面積の割合（全部なら 1）
+	TArray<FEvsCheckIssue> PostIssues;	// 反映の後の検査（CHK-U2・U3）の誤り
 	int32 VegetationInstances = 0;
 	double HeightSeconds = 0.0;
 	double MergeSeconds = 0.0;
@@ -38,6 +43,25 @@ namespace EvsWorldApplier
 
 	// 計画を作ってレベルへ書く。bWriteLandscape が false なら、建物・街路・街道だけを置き直す（自動試験の短縮用）。
 	EVSWORLDEDITOR_API FEvsApplyResult Apply(UWorld* World, const FEvsWorldDoc& Doc, bool bWriteLandscape = true);
+
+	// 増分の反映（04「影響範囲の計算」、06「反映の順序」。DEC-130）。汚れ範囲の高さだけを書き、汚れ範囲の生成物だけを作り直す。
+	// Dirty.bFull か、Landscape がまだ無ければ、全部を作り直す（Apply と同じ）。結果の数は、この回に作った生成物の数。
+	EVSWORLDEDITOR_API FEvsApplyResult ApplyIncremental(UWorld* World, const FEvsWorldDoc& Doc, const FEvsDirtyArea& Dirty);
+
+	// 反映の後の検査（04「UE へ反映した後の検査」）。CHK-U2（生成物と計画が 1 対 1）と CHK-U3（Landscape の高さと生成コアの高さ）。
+	// CHK-U3 は Dirty の範囲（全部なら世界全体）の 32m 格子から最大 400 点。CHK-U1（ナビメッシュ）はまだ行わない（未確認）。
+	EVSWORLDEDITOR_API TArray<FEvsCheckIssue> CheckApplied(UWorld* World, const FEvsWorldDoc& Doc, const FEvsDirtyArea* Dirty = nullptr);
+
+	// ナビの範囲（06「ナビメッシュ」）：生成物の印を付けた ANavMeshBoundsVolume を置き直す。町ごとに 1 つ（中心から radiusM + 60、高さは基準面 ±60m）、
+	// 街道は 200m ごとに 1 つ（幅 60m、高さ ±40m）。反映のたびに全部を置き直す（数が少なく軽い）。置いた数を返す。
+	EVSWORLDEDITOR_API int32 UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc);
+
+	// CHK-U1：CHK-09 と同じ組（接続のある町の広場どうし、各建物の扉の内側の点から町の広場）について、ナビメッシュで経路が見つかる（部分経路は不合格）。
+	// ナビメッシュが組み立て済みであること（呼ぶ側が UNavigationSystemV1::Build を済ませる）。OutPairs に調べた組の数を入れる。
+	EVSWORLDEDITOR_API TArray<FEvsCheckIssue> CheckNavPaths(UWorld* World, const FEvsWorldDoc& Doc, int32& OutPairs);
+
+	// レベルに記録した「反映済みの計画ハッシュ」（無ければ空）。
+	EVSWORLDEDITOR_API FString AppliedPlanHash(UWorld* World);
 
 	// 生成物（建物・街路・街道）を消す。Landscape は残す。消した数を返す。
 	EVSWORLDEDITOR_API int32 ClearGeneratedActors(UWorld* World);

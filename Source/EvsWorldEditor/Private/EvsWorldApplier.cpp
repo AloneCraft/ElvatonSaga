@@ -1,4 +1,9 @@
 #include "EvsWorldApplier.h"
+#include "ActorFactories/ActorFactory.h"
+#include "Builders/CubeBuilder.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "EvsVegetation.h"
 #include "EvsWorldActors.h"
 #include "EvsTerrainPaint.h"
@@ -89,7 +94,7 @@ namespace
 			Info = *It;
 			break;
 		}
-		if (!Info && bHasMask)
+		if (!Info)	// 反映済みの計画ハッシュを記録するため、分類の無い世界にも置く
 		{
 			Info = World->SpawnActor<AEvsWorldInfo>();
 			if (Info)
@@ -267,8 +272,28 @@ int32 EvsWorldApplier::ClearGeneratedActors(UWorld* World)
 	return Count;
 }
 
+namespace
+{
+	// Dirty が null か全部なら全部を作り直す。そうでなければ汚れ範囲だけ。
+	FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWriteLandscape, const FEvsDirtyArea* Dirty);
+}
+
 FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, bool bWriteLandscape)
 {
+	return EvsApplyImpl(World, Doc, bWriteLandscape, nullptr);
+}
+
+FEvsApplyResult EvsWorldApplier::ApplyIncremental(UWorld* World, const FEvsWorldDoc& Doc, const FEvsDirtyArea& Dirty)
+{
+	const bool bPartial = !Dirty.bFull && World && EvsWorldApplier::FindLandscape(World) != nullptr;
+	return EvsApplyImpl(World, Doc, true, bPartial ? &Dirty : nullptr);
+}
+
+namespace
+{
+FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWriteLandscape, const FEvsDirtyArea* Dirty)
+{
+	using namespace EvsWorldApplier;
 	FEvsApplyResult Result;
 	if (!World)
 	{
@@ -333,35 +358,81 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 		const FGuid LayerGuid = Layer->EditLayer->GetGuid();
 
 		const double Start = FPlatformTime::Seconds();
-		TArray<uint16> Values;
-		Values.SetNumUninitialized(SizeVerts * SizeVerts);
-		ParallelFor(SizeVerts, [&](int32 Y)
+		// 書く範囲：全部なら Landscape 全体、増分なら汚れ範囲の矩形ごと（頂点の番号へ直し、1 頂点ぶん広げる）。
+		TArray<FIntRect> Regions;
+		if (Dirty)
 		{
-			for (int32 X = 0; X < SizeVerts; ++X)
+			for (const FBox2D& Rect : Dirty->Rects)
 			{
-				const double WorldXM = (Location.X + X * Scale.X) * 0.01;
-				const double WorldYM = (Location.Y + Y * Scale.Y) * 0.01;
-				Values[Y * SizeVerts + X] = HeightCmToValue(Terrain.HeightM(WorldXM, WorldYM) * 100.0, Location.Z, Scale.Z);
+				const int32 X0 = FMath::Clamp(FMath::FloorToInt32((Rect.Min.X * 100.0 - Location.X) / Scale.X) - 1, 0, SizeVerts - 1);
+				const int32 X1 = FMath::Clamp(FMath::CeilToInt32((Rect.Max.X * 100.0 - Location.X) / Scale.X) + 1, 0, SizeVerts - 1);
+				const int32 Y0 = FMath::Clamp(FMath::FloorToInt32((Rect.Min.Y * 100.0 - Location.Y) / Scale.Y) - 1, 0, SizeVerts - 1);
+				const int32 Y1 = FMath::Clamp(FMath::CeilToInt32((Rect.Max.Y * 100.0 - Location.Y) / Scale.Y) + 1, 0, SizeVerts - 1);
+				if (X1 > X0 && Y1 > Y0)
+				{
+					Regions.Add(FIntRect(X0, Y0, X1, Y1));
+				}
 			}
-		});
+		}
+		else
 		{
+			Regions.Add(FIntRect(0, 0, SizeVerts - 1, SizeVerts - 1));
+		}
+		for (const FIntRect& Region : Regions)
+		{
+			const int32 W = Region.Max.X - Region.Min.X + 1;
+			const int32 H = Region.Max.Y - Region.Min.Y + 1;
+			TArray<uint16> Values;
+			Values.SetNumUninitialized(W * H);
+			ParallelFor(H, [&](int32 J)
+			{
+				for (int32 I = 0; I < W; ++I)
+				{
+					const double WorldXM = (Location.X + (Region.Min.X + I) * Scale.X) * 0.01;
+					const double WorldYM = (Location.Y + (Region.Min.Y + J) * Scale.Y) * 0.01;
+					Values[J * W + I] = HeightCmToValue(Terrain.HeightM(WorldXM, WorldYM) * 100.0, Location.Z, Scale.Z);
+				}
+			});
 			FLandscapeEditDataInterface Edit(Info, LayerGuid);
-			Edit.SetHeightData(0, 0, SizeVerts - 1, SizeVerts - 1, Values.GetData(), 0, true);
+			Edit.SetHeightData(Region.Min.X, Region.Min.Y, Region.Max.X, Region.Max.Y, Values.GetData(), 0, true);
 			Edit.Flush();
 		}
 		Result.HeightSeconds = FPlatformTime::Seconds() - Start;
 		const double MergeStart = FPlatformTime::Seconds();
 		Landscape->ForceLayersFullUpdate();
 		Result.MergeSeconds = FPlatformTime::Seconds() - MergeStart;
-		// 地面の仮の色付け（見た目の確認のための仮）。分類のない世界（T1 など）は何も付けず、今までの見た目のまま。
-		EvsTerrainPaint::ApplyToLandscape(Landscape, Doc.TerrainMaskData.IsValid() ? Doc.TerrainMaskData.Get() : nullptr, static_cast<double>(Doc.World.SizeM));
+		// 地面の仮の色付け（見た目の確認のための仮）。分類のない世界（T1 など）は何も付けず、今までの見た目のまま。分類は編集で変わらないので、全部のときだけ。
+		if (!Dirty)
+		{
+			EvsTerrainPaint::ApplyToLandscape(Landscape, Doc.TerrainMaskData.IsValid() ? Doc.TerrainMaskData.Get() : nullptr, static_cast<double>(Doc.World.SizeM));
+		}
 	}
 
 	// 2・3. 街路・街道・建物を作り直す。
 	const double ActorStart = FPlatformTime::Seconds();
-	ClearGeneratedActors(World);
+	auto Want = [Dirty](const FString& Id) { return !Dirty || Dirty->ActorIds.Contains(Id); };
+	if (Dirty)
+	{
+		// 汚れ範囲の生成物だけを消す（消えた要素の分も含む）。
+		TArray<AEvsGeneratedActor*> ToDestroy;
+		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+		{
+			if (Dirty->ActorIds.Contains(It->SemanticId))
+			{
+				ToDestroy.Add(*It);
+			}
+		}
+		for (AEvsGeneratedActor* Actor : ToDestroy)
+		{
+			World->EditorDestroyActor(Actor, false);
+		}
+	}
+	else
+	{
+		ClearGeneratedActors(World);
+	}
 	// 分類のある世界だけ、海面の高さに大きな平らな板（青い単色）を置く。見た目の確認のための仮の水面。
-	if (Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0)
+	if (!Dirty && Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0)
 	{
 		if (AEvsGeneratedActor* Sea = SpawnGenerated(World, TEXT("SEA"), TEXT("Sea"), Result.PlanHash, FVector(0.0, 0.0, Doc.Terrain.SeaLevelM * 100.0 - 100.0), 0.0))
 		{
@@ -372,6 +443,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	for (const FEvsGenStrip& Strip : Plan.Streets)
 	{
+		if (!Want(Strip.OwnerId)) { continue; }
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Street"), Result.PlanHash, FVector::ZeroVector, 0.0))
 		{
 			BuildStrip(Actor, Strip, Terrain, FLinearColor(0.45f, 0.45f, 0.45f));
@@ -380,6 +452,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	for (const FEvsGenStrip& Strip : Plan.Highways)
 	{
+		if (!Want(Strip.OwnerId)) { continue; }
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Highway"), Result.PlanHash, FVector::ZeroVector, 0.0))
 		{
 			BuildStrip(Actor, Strip, Terrain, FLinearColor(0.55f, 0.42f, 0.28f), &Plan.Bridges);
@@ -388,6 +461,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
+		if (!Want(River.RiverId)) { continue; }
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("River"), Result.PlanHash, FVector::ZeroVector, 0.0))
 		{
 			BuildRiverWater(Actor, River, FLinearColor::FromSRGBColor(FColor(20, 70, 170)));
@@ -398,6 +472,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	// 橋：板（厚さ 0.3m）。上面が橋面の高さ。欄干は未実装（実装仕様の橋の規則にある、両側の高さ 1.0m の欄干）。
 	for (const FEvsGenBridge& Bridge : Plan.Bridges)
 	{
+		if (!Want(Bridge.Id)) { continue; }
 		const FVector2D Center = (Bridge.StartM + Bridge.EndM) * 0.5;
 		const FVector2D Dir = (Bridge.EndM - Bridge.StartM).GetSafeNormal();
 		const FVector LocationCm(Center.X * 100.0, Center.Y * 100.0, (Bridge.DeckHeightM - 0.3) * 100.0);
@@ -409,6 +484,7 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
+		if (!Want(Building.Id)) { continue; }
 		// 建物は段（G5）の上に置く。段の無い建物は、中心の地面の高さ。
 		const double BaseZ = Building.bHasPad ? Building.PadHeightM : Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y);
 		const FVector LocationCm(Building.WorldPosM.X * 100.0, Building.WorldPosM.Y * 100.0, BaseZ * 100.0);
@@ -420,7 +496,24 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	// 植生（G9）：256m のタイルごとに 1 つ。【暫定】見た目は基本形（BuildVegetation の注を参照）。
 	{
-		const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+		// 増分のときは、汚れ範囲のタイルだけを作る（升目だけで決まるので、周りと矛盾しない）。
+		FEvsVegetation Veg;
+		if (Dirty)
+		{
+			for (const FIntPoint& Tile : Dirty->Tiles)
+			{
+				TArray<FEvsVegInstance> List;
+				EvsVegetation::BuildTile(Doc, Plan, Terrain, Tile, List);
+				if (List.Num() > 0)
+				{
+					Veg.Tiles.Add(Tile, MoveTemp(List));
+				}
+			}
+		}
+		else
+		{
+			Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+		}
 		TArray<FIntPoint> TileKeys;
 		Veg.Tiles.GetKeys(TileKeys);
 		TileKeys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
@@ -461,7 +554,298 @@ FEvsApplyResult EvsWorldApplier::Apply(UWorld* World, const FEvsWorldDoc& Doc, b
 	}
 	Result.ActorSeconds = FPlatformTime::Seconds() - ActorStart;
 	Result.bOk = true;
-	UE_LOG(LogEvsEditor, Display, TEXT("反映：街路 %d・街道 %d・川 %d・橋 %d・建物 %d（置けなかった建物 %d）、計画 %s。高さ %.2f 秒・合成 %.2f 秒・生成物 %.2f 秒"),
-		Result.Streets, Result.Highways, Result.Rivers, Result.Bridges, Result.Buildings, Result.Unplaced, *Result.PlanHash, Result.HeightSeconds, Result.MergeSeconds, Result.ActorSeconds);
+	// 5. ナビの範囲を置き直す（06「ナビメッシュ」）。高さを書いたときだけ（生成物だけの短い反映では、地面が無いので置かない）。
+	if (bWriteLandscape)
+	{
+		EvsWorldApplier::UpdateNavBounds(World, Doc);
+	}
+	// 反映済みの計画ハッシュを記録する（06「反映の順序」6）。
+	for (TActorIterator<AEvsWorldInfo> It(World); It; ++It)
+	{
+		It->AppliedPlanHash = Result.PlanHash;
+		break;
+	}
+	UE_LOG(LogEvsEditor, Display, TEXT("反映%s：街路 %d・街道 %d・川 %d・橋 %d・建物 %d（置けなかった建物 %d）、計画 %s。高さ %.2f 秒・合成 %.2f 秒・生成物 %.2f 秒"),
+		Dirty ? TEXT("（増分）") : TEXT(""), Result.Streets, Result.Highways, Result.Rivers, Result.Bridges, Result.Buildings, Result.Unplaced, *Result.PlanHash, Result.HeightSeconds, Result.MergeSeconds, Result.ActorSeconds);
 	return Result;
+}
+}	// namespace
+
+FString EvsWorldApplier::AppliedPlanHash(UWorld* World)
+{
+	if (World)
+	{
+		for (TActorIterator<AEvsWorldInfo> It(World); It; ++It)
+		{
+			return It->AppliedPlanHash;
+		}
+	}
+	return FString();
+}
+
+TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWorldDoc& Doc, const FEvsDirtyArea* Dirty)
+{
+	TArray<FEvsCheckIssue> Out;
+	if (!World)
+	{
+		return Out;
+	}
+	auto Add = [&Out](const TCHAR* Check, const FString& Target, const FString& Message, const FVector2D* At)
+	{
+		FEvsCheckIssue Issue;
+		Issue.CheckId = Check;
+		Issue.Severity = EEvsCheckSeverity::Error;
+		Issue.TargetId = Target;
+		Issue.Message = Message;
+		if (At)
+		{
+			Issue.bHasLocation = true;
+			Issue.LocationM = *At;
+		}
+		Out.Add(Issue);
+	};
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsTerrainSampler BaseSampler = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(BaseSampler, Plan);
+
+	// CHK-U2：生成物と計画が 1 対 1。持ち主のいない生成物がない。
+	TMap<FString, int32> Expected;	// SemanticId → 数（1）
+	for (const FEvsGenStrip& S : Plan.Streets) { Expected.Add(S.OwnerId, 0); }
+	for (const FEvsGenStrip& S : Plan.Highways) { Expected.Add(S.OwnerId, 0); }
+	for (const FEvsGenRiver& R : Plan.Rivers) { Expected.Add(R.RiverId, 0); }
+	for (const FEvsGenBridge& B : Plan.Bridges) { Expected.Add(B.Id, 0); }
+	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
+	{
+		const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+		for (const TPair<FIntPoint, TArray<FEvsVegInstance>>& Pair : Veg.Tiles)
+		{
+			if (Pair.Value.Num() > 0)
+			{
+				Expected.Add(FString::Printf(TEXT("VEG_%d_%d"), Pair.Key.X, Pair.Key.Y), 0);
+			}
+		}
+	}
+	TArray<FString> Orphans;
+	for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+	{
+		if (It->SemanticId == TEXT("SEA"))
+		{
+			continue;	// 仮の水面（計画の要素ではない）
+		}
+		if (int32* Count = Expected.Find(It->SemanticId))
+		{
+			++*Count;
+		}
+		else
+		{
+			Orphans.Add(It->SemanticId);
+		}
+	}
+	Orphans.Sort();
+	for (const FString& Id : Orphans)
+	{
+		Add(TEXT("CHK-U2"), Id, FString::Printf(TEXT("生成物 %s に、計画の持ち主がいません"), *Id), nullptr);
+	}
+	TArray<FString> Keys;
+	Expected.GetKeys(Keys);
+	Keys.Sort();
+	for (const FString& Id : Keys)
+	{
+		const int32 Count = Expected.FindChecked(Id);
+		if (Count != 1)
+		{
+			Add(TEXT("CHK-U2"), Id, FString::Printf(TEXT("計画の要素 %s の生成物が %d 個あります（1 個のはず）"), *Id, Count), nullptr);
+		}
+	}
+
+	// CHK-U3：Landscape の高さと生成コアの高さの差が 0.05m 以下（32m 格子、最大 400 点）。
+	if (ALandscape* Landscape = FindLandscape(World))
+	{
+		TArray<FVector2D> Points;
+		// 標本は Landscape の頂点の上に取る（頂点の間は三角形で補間されるので、頂点で比べる）。世界の端から 16m 内側から 32m ごと。
+		const double Half = Doc.World.SizeM * 0.5;
+		auto Inside = [Dirty](const FVector2D& P) { return !Dirty || Dirty->bFull || EvsWorldDirty::Contains(*Dirty, P); };
+		for (double X = -Half + 16.0; X < Half; X += 32.0)
+		{
+			for (double Y = -Half + 16.0; Y < Half; Y += 32.0)
+			{
+				if (Inside(FVector2D(X, Y)))
+				{
+					Points.Add(FVector2D(X, Y));
+				}
+			}
+		}
+		const int32 Stride = FMath::Max(1, FMath::DivideAndRoundUp(Points.Num(), 400));
+		double Worst = 0.0;
+		FVector2D WorstAt = FVector2D::ZeroVector;
+		for (int32 I = 0; I < Points.Num(); I += Stride)
+		{
+			const FVector2D& P = Points[I];
+			const TOptional<float> Height = Landscape->GetHeightAtLocation(FVector(P.X * 100.0, P.Y * 100.0, 500000.0), EHeightfieldSource::Editor);
+			if (!Height.IsSet())
+			{
+				continue;
+			}
+			const double Diff = FMath::Abs(Height.GetValue() * 0.01 - Terrain.HeightM(P.X, P.Y));
+			if (Diff > Worst)
+			{
+				Worst = Diff;
+				WorstAt = P;
+			}
+		}
+		if (Worst > 0.05)
+		{
+			Add(TEXT("CHK-U3"), Doc.World.WorldId, FString::Printf(TEXT("Landscape の高さが生成コアの高さと %.3fm ずれています（上限 0.05m）"), Worst), &WorstAt);
+		}
+	}
+	return Out;
+}
+
+int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
+{
+	if (!World)
+	{
+		return 0;
+	}
+	TArray<ANavMeshBoundsVolume*> Old;
+	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+	{
+		if (It->Tags.Contains(GeneratedTag()))
+		{
+			Old.Add(*It);
+		}
+	}
+	for (ANavMeshBoundsVolume* Volume : Old)
+	{
+		World->EditorDestroyActor(Volume, false);
+	}
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	int32 Count = 0;
+	auto Spawn = [World, Nav, &Count](const FString& Label, const FVector& CenterCm, const FVector& SizeCm, double YawDeg)
+	{
+		ANavMeshBoundsVolume* Volume = World->SpawnActor<ANavMeshBoundsVolume>(CenterCm, FRotator(0.0, YawDeg, 0.0));
+		if (!Volume)
+		{
+			return;
+		}
+		UCubeBuilder* Builder = NewObject<UCubeBuilder>();
+		Builder->X = SizeCm.X;
+		Builder->Y = SizeCm.Y;
+		Builder->Z = SizeCm.Z;
+		UActorFactory::CreateBrushForVolumeActor(Volume, Builder);
+		Volume->Tags.AddUnique(GeneratedTag());
+		Volume->SetActorLabel(Label);
+		Volume->PostEditChange();
+		if (Nav)
+		{
+			Nav->OnNavigationBoundsUpdated(Volume);
+		}
+		++Count;
+	};
+	for (const FEvsGenTownPad& Pad : Plan.Pads)
+	{
+		const double Side = 2.0 * (Pad.RadiusM + 60.0);
+		Spawn(FString::Printf(TEXT("EVS_NavBounds_%s"), *Pad.TownId), FVector(Pad.CenterM.X * 100.0, Pad.CenterM.Y * 100.0, Pad.HeightM * 100.0), FVector(Side * 100.0, Side * 100.0, 120.0 * 100.0), 0.0);
+	}
+	for (const FEvsGenStrip& Road : Plan.Highways)
+	{
+		// 道のり 200m ごとに区切り、区間の両端を結ぶ向きの箱を置く（幅 60m、高さ ±40m）。
+		TArray<double> Along;
+		Along.Add(0.0);
+		for (int32 I = 1; I < Road.PointsM.Num(); ++I)
+		{
+			Along.Add(Along.Last() + FVector2D::Distance(Road.PointsM[I - 1], Road.PointsM[I]));
+		}
+		int32 Start = 0;
+		int32 Part = 0;
+		while (Start + 1 < Road.PointsM.Num())
+		{
+			int32 End = Start + 1;
+			while (End + 1 < Road.PointsM.Num() && Along[End] - Along[Start] < 200.0)
+			{
+				++End;
+			}
+			const FVector2D A = Road.PointsM[Start];
+			const FVector2D B = Road.PointsM[End];
+			const FVector2D Mid = (A + B) * 0.5;
+			const double Length = FVector2D::Distance(A, B) + 60.0;
+			const double MidHeight = Road.ProfileM.IsValidIndex((Start + End) / 2) ? Road.ProfileM[(Start + End) / 2] : 0.0;
+			const FVector2D D = (B - A).GetSafeNormal();
+			Spawn(FString::Printf(TEXT("EVS_NavBounds_%s_%d"), *Road.OwnerId, Part++), FVector(Mid.X * 100.0, Mid.Y * 100.0, MidHeight * 100.0), FVector(Length * 100.0, 60.0 * 100.0, 80.0 * 100.0), FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)));
+			Start = End;
+		}
+	}
+	return Count;
+}
+
+TArray<FEvsCheckIssue> EvsWorldApplier::CheckNavPaths(UWorld* World, const FEvsWorldDoc& Doc, int32& OutPairs)
+{
+	TArray<FEvsCheckIssue> Out;
+	OutPairs = 0;
+	if (!World)
+	{
+		return Out;
+	}
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, Plan);
+	auto Ground = [&Terrain](const FVector2D& P, double Lift) { return FVector(P.X * 100.0, P.Y * 100.0, (Terrain.HeightM(P.X, P.Y) + Lift) * 100.0); };
+	auto Plaza = [&Plan](const FString& TownId) -> TOptional<FVector2D>
+	{
+		const FEvsGenPlaza* P = Plan.Plazas.FindByPredicate([&TownId](const FEvsGenPlaza& X) { return X.TownId == TownId; });
+		return P ? TOptional<FVector2D>(P->CenterM) : TOptional<FVector2D>();
+	};
+	auto Try = [&](const FString& Target, const FString& What, const FVector& From, const FVector& To, const FVector2D& At)
+	{
+		++OutPairs;
+		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, From, To);
+		const bool bOk = Path && Path->IsValid() && Path->PathPoints.Num() >= 2 && !Path->IsPartial();
+		if (!bOk)
+		{
+			FEvsCheckIssue Issue;
+			Issue.CheckId = TEXT("CHK-U1");
+			Issue.Severity = EEvsCheckSeverity::Error;
+			Issue.TargetId = Target;
+			// 調べやすいよう、経路が止まった点（世界座標 m）も書く。
+			const FString EndText = (Path && Path->PathPoints.Num() > 0)
+				? FString::Printf(TEXT("。経路の終わり (%.1f, %.1f, %.1f)・始まり (%.1f, %.1f, %.1f)・目標 (%.1f, %.1f, %.1f)"),
+					Path->PathPoints.Last().X * 0.01, Path->PathPoints.Last().Y * 0.01, Path->PathPoints.Last().Z * 0.01, From.X * 0.01, From.Y * 0.01, From.Z * 0.01, To.X * 0.01, To.Y * 0.01, To.Z * 0.01)
+				: FString();
+			Issue.Message = FString::Printf(TEXT("%s へのナビメッシュの経路が%s%s"), *What, (Path && Path->IsPartial()) ? TEXT("途中で切れています（部分経路）") : TEXT("見つかりません"), *EndText);
+			Issue.bHasLocation = true;
+			Issue.LocationM = At;
+			Out.Add(Issue);
+		}
+	};
+	// ① 接続のある町の広場どうし（CHK-09 が誤りにしていない組だけを見る。ここでは計画に街道がある接続）。
+	for (const FEvsGenStrip& Road : Plan.Highways)
+	{
+		const FEvsConnectionDef* C = Doc.Roads.Connections.FindByPredicate([&Road](const FEvsConnectionDef& X) { return X.Id == Road.OwnerId; });
+		if (!C)
+		{
+			continue;
+		}
+		const TOptional<FVector2D> A = Plaza(C->FromTown);
+		const TOptional<FVector2D> B = Plaza(C->ToTown);
+		if (A.IsSet() && B.IsSet())
+		{
+			Try(C->Id, FString::Printf(TEXT("接続 %s（町の広場どうし）"), *C->Id), Ground(A.GetValue(), 1.0), Ground(B.GetValue(), 1.0), A.GetValue());
+		}
+	}
+	// ② 各建物の扉の内側の点（扉の中心から中へ 1.5m、床の高さ）から、その町の広場へ。
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		const TOptional<FVector2D> P = Plaza(Building.TownId);
+		if (!P.IsSet())
+		{
+			continue;
+		}
+		const double Yaw = FMath::DegreesToRadians(Building.WorldYawDeg);
+		const FVector2D F(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D Inside = Building.WorldPosM + F * (Building.SizeM.X * 0.5 - 1.5);
+		const double FloorZ = (Building.bHasPad ? Building.PadHeightM : Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y)) + EvsWorldGen::BuildingFloorRiseM;
+		Try(Building.Id, FString::Printf(TEXT("建物 %s（%s・向き %.0f 度）の屋内から町の広場"), *Building.Id, EvsWorldGen::BuildingTypeKey(Building.Type), Building.WorldYawDeg), FVector(Inside.X * 100.0, Inside.Y * 100.0, (FloorZ + 1.0) * 100.0), Ground(P.GetValue(), 1.0), Building.WorldPosM);
+	}
+	return Out;
 }

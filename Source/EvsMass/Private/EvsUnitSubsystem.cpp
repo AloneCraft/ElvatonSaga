@@ -1,5 +1,8 @@
 #include "EvsUnitSubsystem.h"
 #include "EvsUnitVisualizer.h"
+#include "EvsWorldActors.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/SkeletalMesh.h"
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityFragments.h"
@@ -122,6 +125,16 @@ void UEvsUnitSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Collection.InitializeDependency<UMassEntitySubsystem>();
 	Super::Initialize(Collection);
+	if (const UWorld* World = GetWorld(); World && World->IsGameWorld())
+	{
+		for (UObject* Asset : TArray<UObject*>{ EvsVisual::LoadMannequin(false), EvsVisual::LoadMannequin(true), EvsVisual::LoadMannequinAnim(TEXT("Idle")), EvsVisual::LoadMannequinAnim(TEXT("Walk")) })
+		{
+			if (Asset)
+			{
+				PreloadedVisuals.Add(Asset);
+			}
+		}
+	}
 }
 
 void UEvsUnitSubsystem::Deinitialize()
