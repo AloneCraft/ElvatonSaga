@@ -880,3 +880,54 @@ bool EvsWorldEdit::DuplicateBuilding(FEvsWorldDoc& Doc, const FString& BuildingI
 		return EvsWorldEditImpl::AddBuilding(Work, Town->Id, Source->Type, Source->LocalPos + OffsetLocal, Source->LocalYawDeg, OutNewId, OutError);
 	});
 }
+
+bool EvsWorldEdit::SetBuildingWorldFixed(FEvsWorldDoc& Doc, const FString& BuildingId, bool bWorldFixed, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsTownDef* Town = nullptr;
+		FEvsBuildingDef* Building = Work.FindBuilding(BuildingId, &Town);
+		if (!Building || !Town)
+		{
+			OutError = FString::Printf(TEXT("建物 %s がありません"), *BuildingId);
+			return false;
+		}
+		const bool bIsFixed = Building->Placement == EEvsPlacement::WorldFixed;
+		if (bIsFixed == bWorldFixed)
+		{
+			OutError = FString::Printf(TEXT("建物 %s は、もう%s"), *BuildingId, bWorldFixed ? TEXT("世界固定です") : TEXT("世界固定ではありません"));
+			return false;
+		}
+		if (bWorldFixed)
+		{
+			Building->WorldPos = EvsWorldDocOps::QuantizePoint(EvsWorldDocOps::TownToWorld(*Town, Building->LocalPos));
+			Building->WorldYawDeg = EvsWorldDocOps::QuantizeAngle(FMath::UnwindDegrees(Building->LocalYawDeg + Town->YawDeg));
+			Building->Placement = EEvsPlacement::WorldFixed;
+		}
+		else
+		{
+			Building->LocalPos = EvsWorldDocOps::QuantizePoint(EvsWorldDocOps::WorldToTown(*Town, Building->WorldPos));
+			Building->LocalYawDeg = EvsWorldDocOps::QuantizeAngle(FMath::UnwindDegrees(Building->WorldYawDeg - Town->YawDeg));
+			Building->WorldPos = FVector2D::ZeroVector;
+			Building->WorldYawDeg = 0.0;
+			Building->Placement = EEvsPlacement::Manual;
+		}
+		return true;
+	});
+}
+
+bool EvsWorldEdit::RelayoutTown(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsTownDef* Town = Work.FindTown(TownId);
+		if (!Town)
+		{
+			OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+			return false;
+		}
+		Town->Streets.Reset();
+		Town->Buildings.RemoveAll([](const FEvsBuildingDef& B) { return B.Placement == EEvsPlacement::Auto; });
+		return true;
+	});
+}

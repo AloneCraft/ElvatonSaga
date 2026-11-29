@@ -81,6 +81,14 @@ namespace EvsWorldEdit
 	// （判定と建物の数の増やし方は AddBuilding と同じ）。新しい ID を OutNewId へ入れる。
 	EVSWORLDCORE_API bool DuplicateBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError);
 
+	// 建物を世界固定にする・解除する（04「編集操作の一覧」）。位置と向きは変えない：固定するときは今の町座標から世界座標を、
+	// 解除するときは世界座標から町座標を求めて Manual にする。自動で並べた建物を固定すると、手置きの扱いになる（数は変えない）。
+	EVSWORLDCORE_API bool SetBuildingWorldFixed(FEvsWorldDoc& Doc, const FString& BuildingId, bool bWorldFixed, FString& OutError);
+
+	// 町を再レイアウトする（02「街路と区画の安定性」）。形式と種はそのままで、保存された街路と自動の建物を捨て、補完に作り直させる。
+	// 手置き・世界固定の建物は残す。
+	EVSWORLDCORE_API bool RelayoutTown(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError);
+
 	// 町の中で、指定の種類の建物を置ける空き位置を、中心から外へ探す。見つかれば true。
 	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
 

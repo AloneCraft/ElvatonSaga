@@ -24,12 +24,25 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "EvsWorldEditor"
 
 namespace EvsWorldPanelDetail
 {
+	// 一覧の右クリックのメニューの項目（実装仕様 05「一覧の右クリック」。DEC-146）。
+	enum class EEvsContextAction : uint8
+	{
+		AddBuilding,		// 町：民家を足す
+		AddTown,			// 町：近くに町を足す
+		Remove,				// 町・建物・街道を消す
+		Duplicate,			// 建物：複製する
+		Focus,				// ここへ視点を移す
+		Relayout,			// 町：再レイアウト
+		ToggleWorldFixed,	// 建物：世界固定にする／解除する
+	};
+
 	struct FEvsPanelItem
 	{
 		FString Id;
@@ -68,6 +81,7 @@ namespace EvsWorldPanelDetail
 using EvsWorldPanelDetail::FEvsPanelItem;
 using EvsWorldPanelDetail::FEvsPanelCheckRow;
 using EvsWorldPanelDetail::BuildingTypeName;
+using EvsWorldPanelDetail::EEvsContextAction;
 
 class SEvsWorldPanel : public SCompoundWidget
 {
@@ -266,6 +280,7 @@ public:
 				.ListItemsSource(&Items)
 				.SelectionMode(ESelectionMode::Single)
 				.OnGenerateRow(this, &SEvsWorldPanel::OnGenerateRow)
+				.OnContextMenuOpening(this, &SEvsWorldPanel::OnContextMenu)
 				.OnSelectionChanged_Lambda([this](TSharedPtr<FEvsPanelItem> Item, ESelectInfo::Type)
 				{
 					// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ（ビューポートから来た選択は送り返さない）。
@@ -387,6 +402,10 @@ public:
 	FReply ClickAdd(EEvsBuildingType Type) { return OnAddBuilding(Type); }
 	FReply ClickMove(double DX, double DY) { return OnMoveSelected(DX, DY); }
 	FReply ClickRemove() { return OnRemoveSelected(); }
+	// 右クリックのメニュー（試験の入口）。選んだ行に出す項目を返し、項目を選んだときと同じ処理をする。
+	TArray<EEvsContextAction> GetContextActions() const { return ContextActionsFor(GetSelected()); }
+	FReply ClickContext(EEvsContextAction Action) { return RunContextAction(Action); }
+	void ClearRowSelection() { if (ListView.IsValid()) { ListView->ClearSelection(); } }
 	FReply ClickPassage() { return OnPassage(); }
 	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
 	FReply ClickMarkConnectFrom() { return OnMarkConnectFrom(); }
@@ -859,6 +878,141 @@ private:
 			SetStatus(TEXT("やり直せません：") + (Subsystem ? Error : FString(TEXT("エディターの機能が見つかりません"))));
 		}
 		return FReply::Handled();
+	}
+
+	// 選んだ行に出す右クリックの項目。町：建物を足す・町を足す・消す・視点・再レイアウト。建物：複製・世界固定・消す・視点。街道：消す・視点。
+	TArray<EEvsContextAction> ContextActionsFor(const TSharedPtr<FEvsPanelItem>& Item) const
+	{
+		if (!Item.IsValid())
+		{
+			return {};
+		}
+		if (Item->bTown)
+		{
+			return { EEvsContextAction::AddBuilding, EEvsContextAction::AddTown, EEvsContextAction::Remove, EEvsContextAction::Focus, EEvsContextAction::Relayout };
+		}
+		if (Item->bRoad)
+		{
+			return { EEvsContextAction::Remove, EEvsContextAction::Focus };
+		}
+		return { EEvsContextAction::Duplicate, EEvsContextAction::ToggleWorldFixed, EEvsContextAction::Remove, EEvsContextAction::Focus };
+	}
+
+	FString ContextActionLabel(EEvsContextAction Action, const FEvsPanelItem& Item) const
+	{
+		switch (Action)
+		{
+		case EEvsContextAction::AddBuilding: return TEXT("この町に民家を足す");
+		case EEvsContextAction::AddTown: return TEXT("この町の近くに町を足す");
+		case EEvsContextAction::Remove: return Item.bTown ? TEXT("町を消す（建物・街道ごと）") : Item.bRoad ? TEXT("街道を消す") : TEXT("建物を消す");
+		case EEvsContextAction::Duplicate: return TEXT("建物を複製する");
+		case EEvsContextAction::Focus: return TEXT("ここへ視点を移す");
+		case EEvsContextAction::Relayout: return TEXT("町を再レイアウト（自動の街路と建物を作り直す）");
+		case EEvsContextAction::ToggleWorldFixed:
+		{
+			const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+			const FEvsBuildingDef* B = Subsystem ? Subsystem->GetDoc().FindBuilding(Item.Id) : nullptr;
+			return (B && B->Placement == EEvsPlacement::WorldFixed) ? TEXT("世界固定を解除する（町と一緒に動く）") : TEXT("世界固定にする（町を動かしても動かない）");
+		}
+		default: return TEXT("");
+		}
+	}
+
+	TSharedPtr<SWidget> OnContextMenu()
+	{
+		const TSharedPtr<FEvsPanelItem> Item = GetSelected();
+		const TArray<EEvsContextAction> Actions = ContextActionsFor(Item);
+		if (Actions.Num() == 0)
+		{
+			return nullptr;
+		}
+		FMenuBuilder Menu(true, nullptr);
+		for (const EEvsContextAction Action : Actions)
+		{
+			Menu.AddMenuEntry(FText::FromString(ContextActionLabel(Action, *Item)), FText::GetEmpty(), FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([this, Action]() { RunContextAction(Action); })));
+		}
+		return Menu.MakeWidget();
+	}
+
+	FReply RunContextAction(EEvsContextAction Action)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const TSharedPtr<FEvsPanelItem> Item = GetSelected();
+		if (!Subsystem || !Subsystem->IsOpen() || !Item.IsValid() || !ContextActionsFor(Item).Contains(Action))
+		{
+			SetStatus(TEXT("一覧で、町・建物・街道を選んでから右クリックしてください"));
+			return FReply::Handled();
+		}
+		FString Error;
+		switch (Action)
+		{
+		case EEvsContextAction::AddBuilding:
+			return OnAddBuilding(EEvsBuildingType::House);
+		case EEvsContextAction::AddTown:
+		{
+			const FEvsTownDef* Town = Subsystem->GetDoc().FindTown(Item->Id);
+			return Town ? AddTownNear(Town->Center + FVector2D(Town->RadiusM * 2.0 + 400.0, 0.0)) : FReply::Handled();
+		}
+		case EEvsContextAction::Remove:
+			return OnRemoveSelected();
+		case EEvsContextAction::Duplicate:
+		{
+			// 横・前後へ少しずつずらして、置ける所を探す（重なるなら次を試す）。
+			const FVector2D Offsets[] = { FVector2D(0.0, 20.0), FVector2D(0.0, -20.0), FVector2D(20.0, 0.0), FVector2D(-20.0, 0.0), FVector2D(0.0, 35.0), FVector2D(0.0, -35.0), FVector2D(35.0, 0.0), FVector2D(-35.0, 0.0) };
+			for (const FVector2D& Offset : Offsets)
+			{
+				FString NewId;
+				if (Subsystem->DuplicateBuilding(Item->Id, Offset, NewId, Error))
+				{
+					RefreshList();
+					SelectRow(NewId);
+					ApplyAndReport(FString::Printf(TEXT("建物 %s を複製して %s を足しました（未保存）"), *Item->Id, *NewId));
+					return FReply::Handled();
+				}
+			}
+			SetStatus(TEXT("複製できません（近くに空きがありません）：") + Error);
+			RefreshCheckList();
+			return FReply::Handled();
+		}
+		case EEvsContextAction::Focus:
+		{
+			FVector Center;
+			SetStatus(Subsystem->FocusViewportOn(Item->Id, Center)
+				? FString::Printf(TEXT("%s へ視点を移しました（%.0f, %.0f m）"), *Item->Id, Center.X / 100.0, Center.Y / 100.0)
+				: FString::Printf(TEXT("%s の位置が分かりません（取っ手がありません）"), *Item->Id));
+			return FReply::Handled();
+		}
+		case EEvsContextAction::Relayout:
+			if (Subsystem->RelayoutTown(Item->Id, Error))
+			{
+				ApplyAndReport(FString::Printf(TEXT("町 %s を再レイアウトしました（手で置いた建物は残します。未保存）"), *Item->Id));
+			}
+			else
+			{
+				SetStatus(TEXT("再レイアウトできません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		case EEvsContextAction::ToggleWorldFixed:
+		{
+			const FEvsBuildingDef* B = Subsystem->GetDoc().FindBuilding(Item->Id);
+			const bool bFix = !(B && B->Placement == EEvsPlacement::WorldFixed);
+			const FString Id = Item->Id;
+			if (Subsystem->SetBuildingWorldFixed(Id, bFix, Error))
+			{
+				ApplyAndReport(FString::Printf(TEXT("建物 %s を%s（未保存）"), *Id, bFix ? TEXT("世界固定にしました") : TEXT("世界固定から外しました")));
+			}
+			else
+			{
+				SetStatus(TEXT("変えられません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		}
+		default:
+			return FReply::Handled();
+		}
 	}
 
 	TSharedPtr<FEvsPanelItem> GetSelected() const

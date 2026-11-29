@@ -1385,6 +1385,59 @@ bool UEvsWorldEditorSubsystem::ProcessMovedHandles()
 	return true;
 }
 
+bool UEvsWorldEditorSubsystem::SetBuildingWorldFixed(const FString& BuildingId, bool bWorldFixed, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::SetBuildingWorldFixed(D, BuildingId, bWorldFixed, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::RelayoutTown(const FString& TownId, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::RelayoutTown(D, TownId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::DuplicateBuilding(const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::DuplicateBuilding(D, BuildingId, OffsetLocal, OutNewId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVector& OutCenterCm)
+{
+	if (!bOpen)
+	{
+		return false;
+	}
+	// 取っ手があれば、その位置（地面の高さつき）を使う。街道は両端の町の取っ手の間。
+	double ExtentCm = 3000.0;
+	if (const AEvsHandleActor* Handle = FindHandle(SemanticId))
+	{
+		OutCenterCm = Handle->GetActorLocation();
+		if (const FEvsTownDef* Town = Doc.FindTown(SemanticId))
+		{
+			ExtentCm = Town->RadiusM * 120.0;
+		}
+	}
+	else if (const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&SemanticId](const FEvsConnectionDef& C) { return C.Id == SemanticId; }))
+	{
+		const AEvsHandleActor* From = FindHandle(Connection->FromTown);
+		const AEvsHandleActor* To = FindHandle(Connection->ToTown);
+		if (!From || !To)
+		{
+			return false;
+		}
+		OutCenterCm = (From->GetActorLocation() + To->GetActorLocation()) * 0.5;
+		ExtentCm = FVector::Dist(From->GetActorLocation(), To->GetActorLocation()) * 0.6;
+	}
+	else
+	{
+		return false;
+	}
+	if (GEditor)
+	{
+		GEditor->MoveViewportCamerasToBox(FBox::BuildAABB(OutCenterCm, FVector(ExtentCm, ExtentCm, ExtentCm * 0.3)), true);
+	}
+	return true;
+}
+
 bool UEvsWorldEditorSubsystem::ApplyHandleProperties(AEvsHandleActor& Handle)
 {
 	if (!bOpen)

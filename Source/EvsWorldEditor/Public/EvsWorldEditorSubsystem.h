@@ -116,6 +116,12 @@ public:
 	// 町の半径・建物の数・形式・種を変える、川の制御点を動かす（04「編集操作の一覧」）。検査の流れ（CommitEdit）を通る。
 	bool SetTown(const FString& TownId, const EvsWorldEdit::FTownSettings& Settings, FString& OutError);
 	bool MoveRiverPoint(const FString& RiverId, int32 Index, const FVector2D& NewPos, FString& OutError);
+	// 一覧の右クリックのメニューの操作（DEC-146）：建物を世界固定にする・解除する、町を再レイアウトする、建物を複製する。検査の流れを通る。
+	bool SetBuildingWorldFixed(const FString& BuildingId, bool bWorldFixed, FString& OutError);
+	bool RelayoutTown(const FString& TownId, FString& OutError);
+	bool DuplicateBuilding(const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError);
+	// 要素（町・建物・街道）の位置へ、ビューポートの視点を移す。移した先の中心（cm）を返す。要素が無ければ false。
+	bool FocusViewportOn(const FString& SemanticId, FVector& OutCenterCm);
 
 	// 取り消し・やり直し。編集の前の文書の写しを積む（成立した編集 1 回が 1 単位）。実装仕様 M1_レベルエディター/05「取り消し」。
 	// 取り消し・やり直しのあとも、呼び出し側が反映し直す。nextSerial は戻さない（取り消した操作で発番した番号も欠番にする。実装仕様 04）。

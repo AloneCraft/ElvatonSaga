@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldComplete.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -305,6 +306,66 @@ bool FEvsWorldEditMoreOpsTest::RunTest(const FString& Parameters)
 			Error.Reset();
 			EvsMoreExpectRefused(*this, TEXT("(f) 無い建物"), EvsWorldEdit::DuplicateBuilding(Doc, TEXT("BLD-999999"), FVector2D(0.0, 30.0), Ignored, Error), Error, Doc, Before);
 		}
+	}
+	return true;
+}
+
+// 世界固定にする・解除する、町を再レイアウトする（一覧の右クリックのメニュー。DEC-146）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldEditFixAndRelayoutTest, "Evs.Core.WorldEdit.FixAndRelayout", EvsMoreTestFlags)
+bool FEvsWorldEditFixAndRelayoutTest::RunTest(const FString& Parameters)
+{
+	FEvsMoreFixture Fx;
+	if (!EvsMoreMakeFixture(*this, Fx))
+	{
+		return false;
+	}
+	FEvsWorldDoc& Doc = Fx.Doc;
+	FString Error;
+	const FEvsBuildingDef Source = *Doc.FindBuilding(Fx.Building);
+
+	// 世界固定にすると、世界座標が今の位置になる。町を動かしても世界の位置は変わらない。
+	TestTrue(TEXT("世界固定にできる"), EvsWorldEdit::SetBuildingWorldFixed(Doc, Fx.Building, true, Error));
+	const FEvsTownDef* Town = Doc.FindTown(Fx.TownA);
+	const FEvsBuildingDef* Fixed = Doc.FindBuilding(Fx.Building);
+	if (TestNotNull(TEXT("建物がある"), Fixed) && TestNotNull(TEXT("町がある"), Town))
+	{
+		TestTrue(TEXT("配置が世界固定"), Fixed->Placement == EEvsPlacement::WorldFixed);
+		TestTrue(TEXT("世界座標が今の位置"), FVector2D::Distance(Fixed->WorldPos, EvsWorldDocOps::TownToWorld(*Town, Source.LocalPos)) < 0.2);
+	}
+	EvsMoreValid(*this, TEXT("世界固定にした後"), Doc);
+	{
+		const FEvsWorldDoc Before = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("もう世界固定の建物を固定する"), EvsWorldEdit::SetBuildingWorldFixed(Doc, Fx.Building, true, Error), Error, Doc, Before);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("無い建物"), EvsWorldEdit::SetBuildingWorldFixed(Doc, TEXT("BLD-999999"), true, Error), Error, Doc, Before);
+	}
+	// 解除すると、町座標が元の位置に戻り、手置きになる。
+	TestTrue(TEXT("世界固定を解除できる"), EvsWorldEdit::SetBuildingWorldFixed(Doc, Fx.Building, false, Error));
+	const FEvsBuildingDef* Back = Doc.FindBuilding(Fx.Building);
+	if (TestNotNull(TEXT("解除した建物がある"), Back))
+	{
+		TestTrue(TEXT("配置が手置き"), Back->Placement == EEvsPlacement::Manual);
+		TestTrue(TEXT("町座標が元の位置"), FVector2D::Distance(Back->LocalPos, Source.LocalPos) < 0.2);
+		TestTrue(TEXT("向きが元の向き"), FMath::Abs(FMath::FindDeltaAngleDegrees(Back->LocalYawDeg, Source.LocalYawDeg)) < 0.2);
+	}
+
+	// 再レイアウト：補完すると自動の建物ができる。再レイアウトすると、手置きの建物だけが残る。
+	EvsWorldComplete::Complete(Doc);
+	const FEvsTownDef* Completed = Doc.FindTown(Fx.TownA);
+	TestTrue(TEXT("補完すると自動の建物がある"), Completed && Completed->Buildings.ContainsByPredicate([](const FEvsBuildingDef& B) { return B.Placement == EEvsPlacement::Auto; }));
+	TestTrue(TEXT("町を再レイアウトできる"), EvsWorldEdit::RelayoutTown(Doc, Fx.TownA, Error));
+	const FEvsTownDef* Relaid = Doc.FindTown(Fx.TownA);
+	if (TestNotNull(TEXT("再レイアウトした町がある"), Relaid))
+	{
+		TestTrue(TEXT("自動の建物と街路を捨てる"), Relaid->Streets.Num() == 0 && !Relaid->Buildings.ContainsByPredicate([](const FEvsBuildingDef& B) { return B.Placement == EEvsPlacement::Auto; }));
+		TestTrue(TEXT("手置きの建物は残る"), Relaid->Buildings.ContainsByPredicate([&Fx](const FEvsBuildingDef& B) { return B.Id == Fx.Building; }));
+	}
+	EvsMoreValid(*this, TEXT("再レイアウトした後"), Doc);
+	{
+		const FEvsWorldDoc Before = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("無い町の再レイアウト"), EvsWorldEdit::RelayoutTown(Doc, TEXT("TWN-999999"), Error), Error, Doc, Before);
 	}
 	return true;
 }

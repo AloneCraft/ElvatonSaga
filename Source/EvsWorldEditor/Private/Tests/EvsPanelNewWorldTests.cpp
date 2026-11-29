@@ -227,6 +227,39 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("町を消すと、町が 2 つに戻る"), Subsystem->GetDoc().Towns.Num(), 2);
 		}
 	}
+
+	// 7. 一覧の右クリックのメニュー（05「一覧の右クリック」。DEC-146）。
+	{
+		using EvsWorldPanelDetail::EEvsContextAction;
+		Panel->SelectRow(TownA);
+		TestTrue(TEXT("町の右クリックに、建物を足す・再レイアウト・視点が出る"), Panel->GetContextActions().Contains(EEvsContextAction::AddBuilding) && Panel->GetContextActions().Contains(EEvsContextAction::Relayout) && Panel->GetContextActions().Contains(EEvsContextAction::Focus));
+		Panel->ClickContext(EEvsContextAction::Focus);
+		TestTrue(TEXT("ここへ視点を移せる"), Step(TEXT("町へ視点を移す")).Contains(TEXT("視点を移しました")));
+		Panel->ClickContext(EEvsContextAction::AddBuilding);
+		TestTrue(TEXT("右クリックから民家を足せる"), Step(TEXT("民家を足す")).Contains(TEXT("足しました")));
+		const FString BuildingId = Panel->GetSelectedId();
+		const FEvsBuildingDef* Added = Subsystem->GetDoc().FindBuilding(BuildingId);
+		if (TestNotNull(TEXT("足した建物が選ばれる"), Added))
+		{
+			TestTrue(TEXT("建物の右クリックに、複製・世界固定が出る"), Panel->GetContextActions().Contains(EEvsContextAction::Duplicate) && Panel->GetContextActions().Contains(EEvsContextAction::ToggleWorldFixed));
+			Panel->ClickContext(EEvsContextAction::ToggleWorldFixed);
+			TestTrue(TEXT("右クリックで世界固定にできる"), Step(TEXT("世界固定にする")).Contains(TEXT("世界固定にしました")) && Subsystem->GetDoc().FindBuilding(BuildingId)->Placement == EEvsPlacement::WorldFixed);
+			Panel->SelectRow(BuildingId);
+			Panel->ClickContext(EEvsContextAction::ToggleWorldFixed);
+			TestTrue(TEXT("もう一度選ぶと世界固定を解除できる"), Step(TEXT("世界固定を解除する")).Contains(TEXT("外しました")) && Subsystem->GetDoc().FindBuilding(BuildingId)->Placement == EEvsPlacement::Manual);
+			Panel->SelectRow(BuildingId);
+			const int32 CountBefore = Subsystem->GetDoc().FindTown(TownA)->Buildings.Num();
+			Panel->ClickContext(EEvsContextAction::Duplicate);
+			TestTrue(TEXT("右クリックで建物を複製できる"), Step(TEXT("建物を複製する")).Contains(TEXT("複製して")) && Panel->GetSelectedId() != BuildingId);
+			TestTrue(TEXT("複製すると建物が増える"), Subsystem->GetDoc().FindTown(TownA)->Buildings.Num() > CountBefore);
+		}
+		Panel->SelectRow(TownA);
+		Panel->ClickContext(EEvsContextAction::Relayout);
+		TestTrue(TEXT("右クリックで町を再レイアウトできる"), Step(TEXT("町を再レイアウトする")).Contains(TEXT("再レイアウトしました")));
+		TestTrue(TEXT("再レイアウトしても、手で置いた建物は残る"), Subsystem->GetDoc().FindBuilding(BuildingId) != nullptr);
+		Panel->ClearRowSelection();
+		TestEqual(TEXT("何も選んでいなければ、右クリックの項目は出ない"), Panel->GetContextActions().Num(), 0);
+	}
 	return true;
 }
 
