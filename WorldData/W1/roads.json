@@ -1,4 +1,252 @@
 {
-  "connections": [],
+  "connections": [
+    {
+      "id": "CON-000384",
+      "fromTown": "TWN-000032",
+      "toTown": "TWN-000033",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000410",
+      "fromTown": "TWN-000032",
+      "toTown": "TWN-000035",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000428",
+      "fromTown": "TWN-000041",
+      "toTown": "TWN-000042",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000453",
+      "fromTown": "TWN-000018",
+      "toTown": "TWN-000019",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000475",
+      "fromTown": "TWN-000036",
+      "toTown": "TWN-000042",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000493",
+      "fromTown": "TWN-000019",
+      "toTown": "TWN-000020",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000513",
+      "fromTown": "TWN-000002",
+      "toTown": "TWN-000008",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000538",
+      "fromTown": "TWN-000008",
+      "toTown": "TWN-000015",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000556",
+      "fromTown": "TWN-000014",
+      "toTown": "TWN-000019",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000574",
+      "fromTown": "TWN-000024",
+      "toTown": "TWN-000026",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000599",
+      "fromTown": "TWN-000024",
+      "toTown": "TWN-000025",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000618",
+      "fromTown": "TWN-000015",
+      "toTown": "TWN-000018",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000630",
+      "fromTown": "TWN-000041",
+      "toTown": "TWN-000043",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000648",
+      "fromTown": "TWN-000026",
+      "toTown": "TWN-000037",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000705",
+      "fromTown": "TWN-000020",
+      "toTown": "TWN-000021",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000723",
+      "fromTown": "TWN-000014",
+      "toTown": "TWN-000015",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000735",
+      "fromTown": "TWN-000018",
+      "toTown": "TWN-000020",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000749",
+      "fromTown": "TWN-000033",
+      "toTown": "TWN-000035",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000763",
+      "fromTown": "TWN-000025",
+      "toTown": "TWN-000037",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    }
+  ],
   "bridges": []
 }

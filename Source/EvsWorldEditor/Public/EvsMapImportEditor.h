@@ -48,6 +48,9 @@ struct FEvsMapImportResult
 	int64 ArrangeSeed = 1;
 	double LandOverlap = 1.0;			// 元の画像の陸との重なり（0〜1）
 	double CoarseCorrelation = 1.0;		// 大まかな陸の並びの似かた（−1〜1）
+	int32 RoadsCreated = 0;				// 自動でつないだ街道の接続の数（DEC-141）
+	TArray<FString> RoadsDropped;		// 検査で誤りが出たので外した接続（ID：理由）
+	FString RoadReport;					// つなぎ方の要約（つながらなかった町など）
 
 	// 利用者に見せる要約。
 	FString MakeSummary() const;

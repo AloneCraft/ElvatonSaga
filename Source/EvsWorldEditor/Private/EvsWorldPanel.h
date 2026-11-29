@@ -467,10 +467,14 @@ private:
 				{
 					Total += Pair.Value;
 				}
-				TownItem->Label = FString::Printf(TEXT("町 %s（%s）半径 %.0fm・建物 %d 棟（うち手で置いた %d 棟。ほかは自動で並べる）"), *Town.Name, *Town.Id, Town.RadiusM, Total, Town.Buildings.Num());
+				TownItem->Label = FString::Printf(TEXT("町 %s（%s）半径 %.0fm・建物 %d 棟（うち手で置いた %d 棟。ほかは自動で並べる）"), *Town.Name, *Town.Id, Town.RadiusM, Total, Town.Buildings.FilterByPredicate([](const FEvsBuildingDef& B) { return B.Placement != EEvsPlacement::Auto; }).Num());
 				Items.Add(TownItem);
 				for (const FEvsBuildingDef& Building : Town.Buildings)
 				{
+					if (Building.Placement == EEvsPlacement::Auto)
+					{
+						continue;	// 自動で並べた建物は出さない（補完で文書に入ることがある。DEC-141）
+					}
 					TSharedPtr<FEvsPanelItem> Item = MakeShared<FEvsPanelItem>();
 					Item->Id = Building.Id;
 					Item->TownId = Town.Id;

@@ -1,4 +1,6 @@
 #include "EvsMapImportEditor.h"
+#include "EvsWorldAutoRoads.h"
+#include "EvsWorldEdit.h"
 #include "EvsCoreLog.h"
 #include "EvsMapImport.h"
 #include "EvsWorldCheck.h"
@@ -154,6 +156,46 @@ bool EvsMapImportEditor::IsProtectedOutputDir(const FString& OutputDir)
 	const FString Out = MieFullPath(OutputDir);
 	const FString Protected = MieFullPath(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("T1"));
 	return Out.Equals(Protected, ESearchCase::IgnoreCase) || Out.StartsWith(Protected + TEXT("/"), ESearchCase::IgnoreCase);
+}
+
+namespace EvsMapImportEditorImpl
+{
+	// 町どうしを自動でつなぎ（EvsWorldAutoRoads）、検査（仕様書 04）で誤りの出る接続を外す。誤りがなくなるまで繰り返す（最大 8 回）。
+	void ConnectRoads(FEvsWorldDoc& Doc, int32& OutCreated, TArray<FString>& OutDropped, FString& OutReport)
+	{
+		TArray<FString> Added;
+		EvsWorldAutoRoads::Connect(Doc, EvsWorldAutoRoads::FSettings(), Added, OutReport);
+		for (int32 Round = 0; Round < 8; ++Round)
+		{
+			TSet<FString> Bad;
+			for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc)))
+			{
+				if (Issue.Severity != EEvsCheckSeverity::Error)
+				{
+					continue;
+				}
+				for (const FString& Id : TArray<FString>{ Issue.TargetId })
+				{
+					if (Added.Contains(Id))
+					{
+						Bad.Add(Id);
+						OutDropped.Add(Id + TEXT("：") + Issue.ToString());
+					}
+				}
+			}
+			if (Bad.Num() == 0)
+			{
+				break;
+			}
+			for (const FString& Id : Bad)
+			{
+				FString Error;
+				EvsWorldEdit::RemoveConnection(Doc, Id, Error);
+				Added.Remove(Id);
+			}
+		}
+		OutCreated = Added.Num();
+	}
 }
 
 FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportRequest& Request)
@@ -372,6 +414,9 @@ FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportReques
 	}
 	Result.TownsCreated = Doc.Towns.Num();
 
+	// 4c. 町どうしを街道でつなぐ（DEC-141。利用者が「自動でつなぐ」を選んだ）。検査で誤りの出る接続は、町ではなく接続を外す。
+	EvsMapImportEditorImpl::ConnectRoads(Doc, Result.RoadsCreated, Result.RoadsDropped, Result.RoadReport);
+
 	// 5. 検査してから書く（Save が検査する）。
 	if (!EvsWorldDocIO::Save(MieFullPath(Request.OutputDir), Doc, Result.Errors))
 	{
@@ -508,4 +553,40 @@ static FAutoConsoleCommand GEvsArrangePreviewCommand(
 		UE_LOG(LogEvsCore, Log, TEXT("アレンジの下見を書きました: %s（混ぜ具合 %.2f、種 %lld、曲げる量 %.0fm、海岸のノイズ %.2f、ぼかす幅 %.0fm、海岸の波長 %.0fm）。元の陸との重なり %.3f、大まかな並びの似かた %.3f"),
 			*OutPath, Settings.Strength, Settings.Seed, Settings.WarpAmplitudeM, Settings.CoastNoise, Settings.BlurM, Settings.CoastWavelengthM,
 			Arranged.LandOverlap, EvsMapImport::CoarseLandCorrelation(Mask, Arranged.Mask));
+	}));
+
+// 使い方：Evs.AutoConnectRoads <worldId>
+// 既存の世界の町どうしを自動で街道でつなぎ（DEC-141）、検査で誤りの出る接続は外して保存する。T1 へは書かない。
+static FAutoConsoleCommand GEvsAutoConnectRoadsCommand(
+	TEXT("Evs.AutoConnectRoads"),
+	TEXT("既存の世界の町どうしを自動で街道でつなぐ。使い方: Evs.AutoConnectRoads <worldId>。WorldData/T1 へは書かない"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.Num() < 1 || Args[0] == TEXT("T1"))
+		{
+			UE_LOG(LogEvsCore, Error, TEXT("使い方: Evs.AutoConnectRoads <worldId>（T1 は正本なので書かない）"));
+			return;
+		}
+		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / Args[0]);
+		FEvsWorldDoc Doc;
+		TArray<FString> Errors;
+		if (!EvsWorldDocIO::Load(Dir, Doc, Errors))
+		{
+			UE_LOG(LogEvsCore, Error, TEXT("世界 %s を読めません：%s"), *Args[0], *FString::Join(Errors, TEXT(" / ")));
+			return;
+		}
+		int32 Created = 0;
+		TArray<FString> Dropped;
+		FString Report;
+		EvsMapImportEditorImpl::ConnectRoads(Doc, Created, Dropped, Report);
+		if (!EvsWorldDocIO::Save(Dir, Doc, Errors))
+		{
+			UE_LOG(LogEvsCore, Error, TEXT("世界 %s を保存できません：%s"), *Args[0], *FString::Join(Errors, TEXT(" / ")));
+			return;
+		}
+		UE_LOG(LogEvsCore, Display, TEXT("街道をつなぎました：世界 %s・接続 %d 本（外した %d 本）。%s"), *Args[0], Created, Dropped.Num(), *Report);
+		for (const FString& D : Dropped)
+		{
+			UE_LOG(LogEvsCore, Display, TEXT("外した接続：%s"), *D);
+		}
 	}));
