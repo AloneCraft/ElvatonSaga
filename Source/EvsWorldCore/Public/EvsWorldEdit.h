@@ -89,6 +89,20 @@ namespace EvsWorldEdit
 	// 手置き・世界固定の建物は残す。
 	EVSWORLDCORE_API bool RelayoutTown(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError);
 
+	// 保護範囲を足す（02「protect.json」）。多角形は世界座標の単純多角形（3〜32 点）。4 つの決まり（地形を守る・道／植生／建物を置かない）はすべて真で始める。
+	EVSWORLDCORE_API bool AddProtectArea(FEvsWorldDoc& Doc, const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError);
+	// 保護範囲の決まりを変える。入っている物だけ変える。
+	struct FProtectSettings
+	{
+		TOptional<bool> KeepTerrain;
+		TOptional<bool> NoRoad;
+		TOptional<bool> NoVegetation;
+		TOptional<bool> NoBuilding;
+	};
+	EVSWORLDCORE_API bool SetProtectArea(FEvsWorldDoc& Doc, const FString& AreaId, const FProtectSettings& Settings, FString& OutError);
+	// 川の幅（6〜60m）と深さ（1〜6m）を変える（02「sketch.json」）。入っている物だけ変える。
+	EVSWORLDCORE_API bool SetRiver(FEvsWorldDoc& Doc, const FString& RiverId, TOptional<double> WidthM, TOptional<double> DepthM, FString& OutError);
+
 	// 町の中で、指定の種類の建物を置ける空き位置を、中心から外へ探す。見つかれば true。
 	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
 

@@ -67,6 +67,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Evs|山地", meta = (EditCondition = "Kind == EEvsHandleKind::Mountain", EditConditionHides, ClampMin = "1")) double MountainPeakM = 300.0;
 	UPROPERTY(EditAnywhere, Category = "Evs|森", meta = (EditCondition = "Kind == EEvsHandleKind::Forest", EditConditionHides)) FVector2D ForestRadiusM = FVector2D(300.0, 300.0);
 	UPROPERTY(EditAnywhere, Category = "Evs|森", meta = (EditCondition = "Kind == EEvsHandleKind::Forest", EditConditionHides, ClampMin = "0", ClampMax = "1")) double ForestDensity = 0.6;
+	UPROPERTY(EditAnywhere, Category = "Evs|川", meta = (EditCondition = "Kind == EEvsHandleKind::RiverPoint", EditConditionHides, ClampMin = "6", ClampMax = "60")) double RiverWidthM = 20.0;
+	UPROPERTY(EditAnywhere, Category = "Evs|川", meta = (EditCondition = "Kind == EEvsHandleKind::RiverPoint", EditConditionHides, ClampMin = "1", ClampMax = "6")) double RiverDepthM = 3.0;
+	UPROPERTY(EditAnywhere, Category = "Evs|保護範囲", meta = (EditCondition = "Kind == EEvsHandleKind::ProtectVertex", EditConditionHides)) bool ProtectKeepTerrain = true;
+	UPROPERTY(EditAnywhere, Category = "Evs|保護範囲", meta = (EditCondition = "Kind == EEvsHandleKind::ProtectVertex", EditConditionHides)) bool ProtectNoRoad = true;
+	UPROPERTY(EditAnywhere, Category = "Evs|保護範囲", meta = (EditCondition = "Kind == EEvsHandleKind::ProtectVertex", EditConditionHides)) bool ProtectNoVegetation = true;
+	UPROPERTY(EditAnywhere, Category = "Evs|保護範囲", meta = (EditCondition = "Kind == EEvsHandleKind::ProtectVertex", EditConditionHides)) bool ProtectNoBuilding = true;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;

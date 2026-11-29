@@ -260,6 +260,13 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 		Panel->ClearRowSelection();
 		TestEqual(TEXT("何も選んでいなければ、右クリックの項目は出ない"), Panel->GetContextActions().Num(), 0);
 	}
+
+	// 8. 保護範囲を足すボタン（DEC-147）。
+	{
+		const int32 AreasBefore = Subsystem->GetDoc().Protect.Areas.Num();
+		Panel->ClickAddProtectAt(FVector2D(0.0, -900.0));
+		TestTrue(TEXT("ボタンで保護範囲を足せる"), Step(TEXT("保護範囲を足す")).Contains(TEXT("足しました")) && Subsystem->GetDoc().Protect.Areas.Num() == AreasBefore + 1);
+	}
 	return true;
 }
 

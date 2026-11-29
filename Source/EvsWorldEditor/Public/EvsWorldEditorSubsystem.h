@@ -122,6 +122,8 @@ public:
 	bool DuplicateBuilding(const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError);
 	// 要素（町・建物・街道）の位置へ、ビューポートの視点を移す。移した先の中心（cm）を返す。要素が無ければ false。
 	bool FocusViewportOn(const FString& SemanticId, FVector& OutCenterCm);
+	// 保護範囲を足す（DEC-147）。検査の流れを通る。
+	bool AddProtectArea(const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError);
 
 	// 取り消し・やり直し。編集の前の文書の写しを積む（成立した編集 1 回が 1 単位）。実装仕様 M1_レベルエディター/05「取り消し」。
 	// 取り消し・やり直しのあとも、呼び出し側が反映し直す。nextSerial は戻さない（取り消した操作で発番した番号も欠番にする。実装仕様 04）。

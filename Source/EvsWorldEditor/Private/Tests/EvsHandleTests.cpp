@@ -223,6 +223,22 @@ bool FEvsHandleTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("詳細パネルで家の数を増やすと、文書の数が変わる：%s"), *LastMessage), bLastOk && Subsystem->GetDoc().FindTown(TownA.Id)->BuildingQuota.FindRef(TEXT("House")) == HousesBefore + 1);
 	}
 
+	// 5c. 詳細パネルで川の幅を変える（DEC-147）。
+	if (Subsystem->GetDoc().Sketch.Rivers.Num() > 0)
+	{
+		const FString RiverId = Subsystem->GetDoc().Sketch.Rivers[0].Id;
+		const double WidthBefore = Subsystem->GetDoc().Sketch.Rivers[0].WidthM;
+		AEvsHandleActor* H = Subsystem->FindHandle(RiverId, 0);
+		if (TestNotNull(TEXT("川の点の取っ手がある"), H))
+		{
+			const double NewWidth = WidthBefore >= 50.0 ? WidthBefore - 4.0 : WidthBefore + 4.0;
+			H->RiverWidthM = NewWidth;
+			FPropertyChangedEvent Event(FindFProperty<FProperty>(AEvsHandleActor::StaticClass(), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, RiverWidthM)), EPropertyChangeType::ValueSet);
+			H->PostEditChangeProperty(Event);
+			TestTrue(FString::Printf(TEXT("詳細パネルで川の幅を変えると、文書の幅が変わる：%s"), *LastMessage), bLastOk && FMath::IsNearlyEqual(Subsystem->GetDoc().Sketch.Rivers[0].WidthM, NewWidth, 0.01));
+		}
+	}
+
 	// 6. 建物の取っ手：手置きの建物を足し、取っ手で少し動かす（合格する方向が 1 つはある）。
 	{
 		FString NewId, Error;

@@ -174,7 +174,9 @@ void AEvsHandleActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
 	}
 	const FName Name = Event.GetMemberPropertyName();
 	static const TSet<FName> Values = { GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownLayout), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownSeed), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, TownBuildingQuota),
-		GET_MEMBER_NAME_CHECKED(AEvsHandleActor, MountainRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, MountainPeakM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ForestRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ForestDensity) };
+		GET_MEMBER_NAME_CHECKED(AEvsHandleActor, MountainRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, MountainPeakM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ForestRadiusM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ForestDensity),
+		GET_MEMBER_NAME_CHECKED(AEvsHandleActor, RiverWidthM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, RiverDepthM), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ProtectKeepTerrain),
+		GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ProtectNoRoad), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ProtectNoVegetation), GET_MEMBER_NAME_CHECKED(AEvsHandleActor, ProtectNoBuilding) };
 	if (!Values.Contains(Name))
 	{
 		return;

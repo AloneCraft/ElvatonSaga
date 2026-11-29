@@ -1204,6 +1204,18 @@ void UEvsWorldEditorSubsystem::SyncHandles()
 			Handle->ForestRadiusM = F->RadiusM;
 			Handle->ForestDensity = F->Density;
 		}
+		if (const FEvsRiverDef* R = Spec.Kind == EEvsHandleKind::RiverPoint ? Doc.Sketch.Rivers.FindByPredicate([&Spec](const FEvsRiverDef& X) { return X.Id == Spec.Id; }) : nullptr)
+		{
+			Handle->RiverWidthM = R->WidthM;
+			Handle->RiverDepthM = R->DepthM;
+		}
+		if (const FEvsProtectArea* A = Spec.Kind == EEvsHandleKind::ProtectVertex ? Doc.Protect.Areas.FindByPredicate([&Spec](const FEvsProtectArea& X) { return X.Id == Spec.Id; }) : nullptr)
+		{
+			Handle->ProtectKeepTerrain = A->KeepTerrain;
+			Handle->ProtectNoRoad = A->NoRoad;
+			Handle->ProtectNoVegetation = A->NoVegetation;
+			Handle->ProtectNoBuilding = A->NoBuilding;
+		}
 		Handles.Add(Handle);
 	}
 	TGuardValue<bool> Guard(bManagingHandles, true);
@@ -1400,6 +1412,11 @@ bool UEvsWorldEditorSubsystem::DuplicateBuilding(const FString& BuildingId, cons
 	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::DuplicateBuilding(D, BuildingId, OffsetLocal, OutNewId, OutError); }, OutError);
 }
 
+bool UEvsWorldEditorSubsystem::AddProtectArea(const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::AddProtectArea(D, Polygon, OutAreaId, OutError); }, OutError);
+}
+
 bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVector& OutCenterCm)
 {
 	if (!bOpen)
@@ -1493,6 +1510,17 @@ bool UEvsWorldEditorSubsystem::ApplyHandleProperties(AEvsHandleActor& Handle)
 			F->RadiusM = FVector2D(EvsWorldDocOps::QuantizeLength(Handle.ForestRadiusM.X), EvsWorldDocOps::QuantizeLength(Handle.ForestRadiusM.Y));
 			F->Density = Handle.ForestDensity;
 			return true;
+		}
+		case EEvsHandleKind::RiverPoint:
+			return EvsWorldEdit::SetRiver(D, Id, Handle.RiverWidthM, Handle.RiverDepthM, Error);
+		case EEvsHandleKind::ProtectVertex:
+		{
+			EvsWorldEdit::FProtectSettings Settings;
+			Settings.KeepTerrain = Handle.ProtectKeepTerrain;
+			Settings.NoRoad = Handle.ProtectNoRoad;
+			Settings.NoVegetation = Handle.ProtectNoVegetation;
+			Settings.NoBuilding = Handle.ProtectNoBuilding;
+			return EvsWorldEdit::SetProtectArea(D, Id, Settings, Error);
 		}
 		default:
 			Error = TEXT("この取っ手には、詳細パネルで変えられる値がありません");

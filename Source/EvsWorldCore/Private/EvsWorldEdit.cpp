@@ -931,3 +931,87 @@ bool EvsWorldEdit::RelayoutTown(FEvsWorldDoc& Doc, const FString& TownId, FStrin
 		return true;
 	});
 }
+
+bool EvsWorldEdit::AddProtectArea(FEvsWorldDoc& Doc, const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (Polygon.Num() < 3 || Polygon.Num() > 32)
+		{
+			OutError = FString::Printf(TEXT("保護範囲の頂点は 3〜32 点です: %d"), Polygon.Num());
+			return false;
+		}
+		TArray<FVector2D> Poly;
+		for (const FVector2D& P : Polygon)
+		{
+			const FVector2D Q = EvsWorldDocOps::QuantizePoint(P);
+			if (!EvsEditCheckInWorld(Work, Q, OutError))
+			{
+				return false;
+			}
+			Poly.Add(Q);
+		}
+		if (!EvsEditIsSimplePolygon(Poly))
+		{
+			OutError = TEXT("保護範囲の多角形が自分と交わります");
+			return false;
+		}
+		FEvsProtectArea Area;
+		Area.Id = EvsWorldDocOps::IssueId(Work, TEXT("PRT"));
+		Area.Name = TEXT("保護範囲");
+		Area.Polygon = MoveTemp(Poly);
+		OutAreaId = Area.Id;
+		Work.Protect.Areas.Add(MoveTemp(Area));
+		return true;
+	});
+}
+
+bool EvsWorldEdit::SetProtectArea(FEvsWorldDoc& Doc, const FString& AreaId, const FProtectSettings& Settings, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsProtectArea* Area = Work.Protect.Areas.FindByPredicate([&AreaId](const FEvsProtectArea& A) { return A.Id == AreaId; });
+		if (!Area)
+		{
+			OutError = FString::Printf(TEXT("保護範囲 %s がありません"), *AreaId);
+			return false;
+		}
+		Area->KeepTerrain = Settings.KeepTerrain.Get(Area->KeepTerrain);
+		Area->NoRoad = Settings.NoRoad.Get(Area->NoRoad);
+		Area->NoVegetation = Settings.NoVegetation.Get(Area->NoVegetation);
+		Area->NoBuilding = Settings.NoBuilding.Get(Area->NoBuilding);
+		return true;
+	});
+}
+
+bool EvsWorldEdit::SetRiver(FEvsWorldDoc& Doc, const FString& RiverId, TOptional<double> WidthM, TOptional<double> DepthM, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsRiverDef* River = Work.Sketch.Rivers.FindByPredicate([&RiverId](const FEvsRiverDef& R) { return R.Id == RiverId; });
+		if (!River)
+		{
+			OutError = FString::Printf(TEXT("川 %s がありません"), *RiverId);
+			return false;
+		}
+		if (WidthM.IsSet() && (!FMath::IsFinite(WidthM.GetValue()) || WidthM.GetValue() < 6.0 || WidthM.GetValue() > 60.0))
+		{
+			OutError = FString::Printf(TEXT("川の幅は 6〜60m です: %.1f"), WidthM.GetValue());
+			return false;
+		}
+		if (DepthM.IsSet() && (!FMath::IsFinite(DepthM.GetValue()) || DepthM.GetValue() < 1.0 || DepthM.GetValue() > 6.0))
+		{
+			OutError = FString::Printf(TEXT("川の深さは 1〜6m です: %.1f"), DepthM.GetValue());
+			return false;
+		}
+		if (WidthM.IsSet())
+		{
+			River->WidthM = EvsWorldDocOps::QuantizeLength(WidthM.GetValue());
+		}
+		if (DepthM.IsSet())
+		{
+			River->DepthM = EvsWorldDocOps::QuantizeLength(DepthM.GetValue());
+		}
+		return true;
+	});
+}

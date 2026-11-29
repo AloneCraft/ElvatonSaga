@@ -251,6 +251,7 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("AddTown", "町を足す（カメラの真下）"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnAddTownAtCamera)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectFrom", "選んだ町を街道の起点にする"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnMarkConnectFrom)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectTo", "起点の町と選んだ町を街道でつなぐ"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnConnectTo)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("AddProtect", "保護範囲を足す（カメラの真下に 40m 四方）"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnAddProtectAtCamera)) ]
 			]
 			// 取り消し・やり直し（Ctrl+Z・Ctrl+Y も同じ。このタブに入力の焦点があるとき）。押せるのは、戻せる操作があるときだけ。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -408,6 +409,7 @@ public:
 	void ClearRowSelection() { if (ListView.IsValid()) { ListView->ClearSelection(); } }
 	FReply ClickPassage() { return OnPassage(); }
 	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
+	FReply ClickAddProtectAt(const FVector2D& CenterM) { return AddProtectNear(CenterM); }
 	FReply ClickMarkConnectFrom() { return OnMarkConnectFrom(); }
 	FReply ClickConnectTo() { return OnConnectTo(); }
 	FReply ClickUndo() { return OnUndo(); }
@@ -1303,6 +1305,52 @@ private:
 			Center = FVector2D(Camera.X * 0.01, Camera.Y * 0.01);
 		}
 		return AddTownNear(Center);
+	}
+
+	FReply OnAddProtectAtCamera()
+	{
+		FVector2D Center = FVector2D::ZeroVector;
+		if (GCurrentLevelEditingViewportClient)
+		{
+			const FVector Camera = GCurrentLevelEditingViewportClient->GetViewLocation();
+			Center = FVector2D(Camera.X * 0.01, Camera.Y * 0.01);
+		}
+		return AddProtectNear(Center);
+	}
+
+	// Near を中心に 40m 四方の保護範囲を足す（DEC-147）。町や街道と競合して断られたら、近い順に 100m おきの場所を試す（最大 5×5）。
+	// 頂点は取っ手で動かし、決まり（地形を守る・道／植生／建物を置かない）は頂点の取っ手の詳細パネルで変える。
+	FReply AddProtectNear(const FVector2D& Near)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		TArray<FVector2D> Candidates;
+		for (int32 Y = -2; Y <= 2; ++Y)
+		{
+			for (int32 X = -2; X <= 2; ++X)
+			{
+				Candidates.Add(Near + FVector2D(X * 100.0, Y * 100.0));
+			}
+		}
+		Candidates.Sort([&Near](const FVector2D& A, const FVector2D& B) { return FVector2D::DistSquared(A, Near) < FVector2D::DistSquared(B, Near); });
+		FString Error;
+		for (const FVector2D& C : Candidates)
+		{
+			const TArray<FVector2D> Square = { C + FVector2D(-20.0, -20.0), C + FVector2D(20.0, -20.0), C + FVector2D(20.0, 20.0), C + FVector2D(-20.0, 20.0) };
+			FString AreaId;
+			if (Subsystem->AddProtectArea(Square, AreaId, Error))
+			{
+				ApplyAndReport(FString::Printf(TEXT("保護範囲 %s を (%.0f, %.0f) に足しました（40m 四方。未保存）"), *AreaId, C.X, C.Y));
+				return FReply::Handled();
+			}
+		}
+		SetStatus(TEXT("保護範囲を足せません：") + Error);
+		RefreshCheckList();
+		return FReply::Handled();
 	}
 
 	// Near を中心に町を足す。置けなければ、近い順に 200m おきの場所を試す（最大 7×7）。

@@ -370,4 +370,59 @@ bool FEvsWorldEditFixAndRelayoutTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 保護範囲を足す・決まりを変える、川の幅と深さを変える（DEC-147）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldEditProtectRiverTest, "Evs.Core.WorldEdit.ProtectAndRiver", EvsMoreTestFlags)
+bool FEvsWorldEditProtectRiverTest::RunTest(const FString& Parameters)
+{
+	FEvsMoreFixture Fx;
+	if (!EvsMoreMakeFixture(*this, Fx))
+	{
+		return false;
+	}
+	FEvsWorldDoc& Doc = Fx.Doc;
+	FEvsRiverDef River;
+	River.Id = TEXT("RIV-000093");
+	River.Points = { FVector2D(0.0, -1800.0), FVector2D(0.0, 1800.0) };
+	Doc.Sketch.Rivers.Add(River);
+	FString Error, AreaId;
+
+	const int32 AreasBefore = Doc.Protect.Areas.Num();
+	TestTrue(TEXT("保護範囲を足せる"), EvsWorldEdit::AddProtectArea(Doc, { FVector2D(1200.0, 1200.0), FVector2D(1240.0, 1200.0), FVector2D(1240.0, 1240.0), FVector2D(1200.0, 1240.0) }, AreaId, Error));
+	TestEqual(TEXT("保護範囲が 1 つ増える"), Doc.Protect.Areas.Num(), AreasBefore + 1);
+	const FEvsProtectArea* Added = Doc.Protect.Areas.FindByPredicate([&AreaId](const FEvsProtectArea& A) { return A.Id == AreaId; });
+	TestTrue(TEXT("足した保護範囲は、4 つの決まりがすべて真"), Added && Added->KeepTerrain && Added->NoRoad && Added->NoVegetation && Added->NoBuilding);
+	EvsMoreValid(*this, TEXT("保護範囲を足した後"), Doc);
+	{
+		const FEvsWorldDoc Before = Doc;
+		FString Ignored;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("頂点が 2 つ"), EvsWorldEdit::AddProtectArea(Doc, { FVector2D(0.0, 0.0), FVector2D(10.0, 0.0) }, Ignored, Error), Error, Doc, Before);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("自分と交わる多角形"), EvsWorldEdit::AddProtectArea(Doc, { FVector2D(1300.0, 1300.0), FVector2D(1340.0, 1340.0), FVector2D(1340.0, 1300.0), FVector2D(1300.0, 1340.0) }, Ignored, Error), Error, Doc, Before);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("世界の外"), EvsWorldEdit::AddProtectArea(Doc, { FVector2D(5000.0, 0.0), FVector2D(5040.0, 0.0), FVector2D(5040.0, 40.0) }, Ignored, Error), Error, Doc, Before);
+	}
+	EvsWorldEdit::FProtectSettings Settings;
+	Settings.NoRoad = false;
+	TestTrue(TEXT("保護範囲の決まりを変えられる"), EvsWorldEdit::SetProtectArea(Doc, AreaId, Settings, Error));
+	Added = Doc.Protect.Areas.FindByPredicate([&AreaId](const FEvsProtectArea& A) { return A.Id == AreaId; });
+	TestTrue(TEXT("変えた決まりだけ変わる"), Added && !Added->NoRoad && Added->KeepTerrain && Added->NoBuilding);
+
+	TestTrue(TEXT("川の幅と深さを変えられる"), EvsWorldEdit::SetRiver(Doc, River.Id, 30.0, 4.0, Error));
+	const FEvsRiverDef* Changed = Doc.Sketch.Rivers.FindByPredicate([](const FEvsRiverDef& R) { return R.Id == TEXT("RIV-000093"); });
+	TestTrue(TEXT("川の幅と深さが変わる"), Changed && FMath::IsNearlyEqual(Changed->WidthM, 30.0) && FMath::IsNearlyEqual(Changed->DepthM, 4.0));
+	{
+		const FEvsWorldDoc Before = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("幅が 6m より狭い"), EvsWorldEdit::SetRiver(Doc, River.Id, 5.0, TOptional<double>(), Error), Error, Doc, Before);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("深さが 6m より深い"), EvsWorldEdit::SetRiver(Doc, River.Id, TOptional<double>(), 7.0, Error), Error, Doc, Before);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("無い川"), EvsWorldEdit::SetRiver(Doc, TEXT("RIV-999999"), 20.0, TOptional<double>(), Error), Error, Doc, Before);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("無い保護範囲"), EvsWorldEdit::SetProtectArea(Doc, TEXT("PRT-999999"), Settings, Error), Error, Doc, Before);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
