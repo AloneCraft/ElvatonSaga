@@ -239,6 +239,8 @@ namespace
 		}
 		float HeroWalkSpeed() const { return Hero() ? Hero()->GetCharacterMovement()->MaxWalkSpeed : -1.f; }
 		double ControlYaw() const { return PC() ? PC()->GetControlRotation().Yaw : 0.0; }
+		// ゲームの時間（一時停止で止まる）［秒］。
+		double GameSeconds() const { const AEvsGameMode* Mode = GameMode.Get(); return Mode && Mode->GetWorld() ? Mode->GetWorld()->GetTimeSeconds() : 0.0; }
 		// 場面の位置（m、基準の位置からのずれ）を世界の位置（cm）にする。世界のレベルでは基準の町の広場を足す（DEC-143）。
 		FVector2D M(const FVector2D& Meters) const
 		{
@@ -810,13 +812,15 @@ namespace
 					if (Elapsed >= 0.3)
 					{
 						DodgeTapped = true;
-						DodgeTapElapsed = Elapsed;
+						DodgeTapElapsed = GameSeconds();
 						SavedPos = HeroPos();
 						Tap(EKeys::LeftShift);
 					}
 					return false;
 				}
-				const double Since = Elapsed - DodgeTapElapsed;
+				// たたいてからの時間は、ゲームの時間で測る（回避の動きと無敵はゲームの時間で進む。マシンが混んで 1 フレームが長いと、
+				// 実際の時計では 0.6 秒たってもゲームが 0.3 秒しか進んでいないことがあり、配布物の試験で落ちた。DEC-143）。
+				const double Since = GameSeconds() - DodgeTapElapsed;
 				// 0.1 秒以内に、倍率 0（無敵）を見つける。
 				if (Since <= 0.1 && DodgeScaleSeen != 0.f)
 				{
