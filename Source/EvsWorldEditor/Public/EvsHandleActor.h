@@ -1,0 +1,64 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Components/PrimitiveComponent.h"
+#include "EvsHandleActor.generated.h"
+
+// 取っ手の種類（実装仕様 M1_レベルエディター/05「取っ手」）。
+UENUM()
+enum class EEvsHandleKind : uint8
+{
+	Town,			// 町：半径の円と中心の印
+	Building,		// 建物（手置き・世界固定）：底面の枠と正面の線
+	RiverPoint,		// 川の制御点
+	Mountain,		// 山地：楕円
+	Forest,			// 森：楕円
+	Waypoint,		// 街道の中継点・橋の固定点
+	ProtectVertex,	// 保護範囲の頂点
+};
+
+// 取っ手の輪郭を線で描く部品（選ぶための当たりは、取っ手の球が受け持つ）。
+UCLASS()
+class EVSWORLDEDITOR_API UEvsHandleShapeComponent : public UPrimitiveComponent
+{
+	GENERATED_BODY()
+
+public:
+	UEvsHandleShapeComponent();
+
+	EEvsHandleKind Kind = EEvsHandleKind::Town;
+	FVector2D ExtentCm = FVector2D(100.0, 100.0);	// 町：半径（X）、建物：底面の半分（奥行, 幅）、山地・森：長径と短径
+	FColor Color = FColor::White;
+
+	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+};
+
+// 意味データの要素ごとの取っ手。エディターだけの一時の部品で、レベルには保存しない（RF_Transient）。
+// アウトライナーでは「EVS/取っ手」フォルダーにまとめる。高さ（Z）と大きさは文書から決め、利用者が変えても無視する。
+// 動かして離すと、レベルエディターのサブシステムが編集操作を 1 つ発行し、検査に通れば反映する（DEC-135）。
+UCLASS(Transient, NotPlaceable)
+class EVSWORLDEDITOR_API AEvsHandleActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEvsHandleActor();
+
+	UPROPERTY(VisibleAnywhere, Category = "Evs") EEvsHandleKind Kind = EEvsHandleKind::Town;
+	UPROPERTY(VisibleAnywhere, Category = "Evs") FString SemanticId;
+	UPROPERTY(VisibleAnywhere, Category = "Evs") int32 PointIndex = INDEX_NONE;
+
+	// 文書の上の位置（世界座標 m）と向き。動かされたかどうかは、これと比べて決める。
+	FVector2D DocPosM = FVector2D::ZeroVector;
+	double DocYawDeg = 0.0;
+
+	// 文書の値に合わせて、位置・向き・見た目を決める。GroundZCm は地面の高さ。
+	void Setup(EEvsHandleKind InKind, const FString& InId, int32 InIndex, const FVector2D& PosM, double YawDeg, double GroundZCm, const FVector2D& ExtentM);
+
+	virtual bool IsEditorOnly() const override { return true; }
+
+	UPROPERTY() TObjectPtr<class USphereComponent> Grip;
+	UPROPERTY() TObjectPtr<UEvsHandleShapeComponent> Shape;
+};

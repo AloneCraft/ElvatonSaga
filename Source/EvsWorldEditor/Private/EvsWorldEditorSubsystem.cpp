@@ -14,6 +14,9 @@
 #include "Engine/World.h"
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
+#include "EvsHandleActor.h"
+#include "Engine/Selection.h"
+#include "EngineUtils.h"
 #include "Misc/PackageName.h"
 #include "FileHelpers.h"
 #include "Engine/DirectionalLight.h"
@@ -262,6 +265,7 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 void UEvsWorldEditorSubsystem::CloseWorld()
 {
 	ClearPending();
+	ClearHandles();
 	AppliedDoc.Reset();
 	Doc = FEvsWorldDoc();
 	bOpen = false;
@@ -684,6 +688,7 @@ FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 	if (LastApply.bOk && bWriteLandscape)
 	{
 		AppliedDoc = Doc;
+		SyncHandles();	// 地面の高さが決まった後に、取っ手を文書へ合わせる
 	}
 	else
 	{
@@ -736,4 +741,395 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	}
 	UE_LOG(LogEvsEditor, Display, TEXT("終了コード %d"), Result.ExitCode);
 	return Result.ExitCode;
+}
+
+// ---- 取っ手（実装仕様 05「取っ手」、DEC-135） ----
+
+void UEvsWorldEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	if (GEditor)
+	{
+		EndMoveHandle = GEditor->OnEndObjectMovement().AddUObject(this, &UEvsWorldEditorSubsystem::OnObjectMoved);
+	}
+	SelectionHandle = USelection::SelectionChangedEvent.AddUObject(this, &UEvsWorldEditorSubsystem::OnSelectionChanged);
+}
+
+void UEvsWorldEditorSubsystem::Deinitialize()
+{
+	if (GEditor)
+	{
+		GEditor->OnEndObjectMovement().Remove(EndMoveHandle);
+	}
+	USelection::SelectionChangedEvent.Remove(SelectionHandle);
+	if (MovedTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(MovedTicker);
+		MovedTicker.Reset();
+	}
+	Super::Deinitialize();
+}
+
+namespace EvsEditorSubsystemImpl
+{
+	struct FHandleSpec
+	{
+		EEvsHandleKind Kind = EEvsHandleKind::Town;
+		FString Id;
+		int32 Index = INDEX_NONE;
+		FVector2D PosM = FVector2D::ZeroVector;
+		double YawDeg = 0.0;
+		FVector2D ExtentM = FVector2D::ZeroVector;
+	};
+
+	FString HandleKey(EEvsHandleKind Kind, const FString& Id, int32 Index)
+	{
+		return FString::Printf(TEXT("%d|%s|%d"), static_cast<int32>(Kind), *Id, Index);
+	}
+
+	// 文書から、取っ手の一覧を作る。
+	TArray<FHandleSpec> MakeHandleSpecs(const FEvsWorldDoc& Doc)
+	{
+		TArray<FHandleSpec> Out;
+		auto Add = [&Out](EEvsHandleKind Kind, const FString& Id, int32 Index, const FVector2D& Pos, double Yaw, const FVector2D& Extent)
+		{
+			FHandleSpec Spec;
+			Spec.Kind = Kind;
+			Spec.Id = Id;
+			Spec.Index = Index;
+			Spec.PosM = Pos;
+			Spec.YawDeg = Yaw;
+			Spec.ExtentM = Extent;
+			Out.Add(Spec);
+		};
+		for (const FEvsTownDef& Town : Doc.Towns)
+		{
+			Add(EEvsHandleKind::Town, Town.Id, INDEX_NONE, Town.Center, Town.YawDeg, FVector2D(Town.RadiusM, Town.RadiusM));
+			for (const FEvsBuildingDef& B : Town.Buildings)
+			{
+				if (B.Placement == EEvsPlacement::Auto)
+				{
+					continue;	// 自動で並べた建物は文書に位置を持たない（計画が決める）
+				}
+				const FVector Size = EvsWorldDocOps::BuildingSizeM(B.Type);	// 幅（正面）, 奥行, 高さ
+				const bool bFixed = B.Placement == EEvsPlacement::WorldFixed;
+				const FVector2D Pos = bFixed ? B.WorldPos : EvsWorldDocOps::TownToWorld(Town, B.LocalPos);
+				const double Yaw = bFixed ? B.WorldYawDeg : Town.YawDeg + B.LocalYawDeg;
+				Add(EEvsHandleKind::Building, B.Id, INDEX_NONE, Pos, Yaw, FVector2D(Size.Y * 0.5, Size.X * 0.5));
+			}
+		}
+		for (const FEvsRiverDef& River : Doc.Sketch.Rivers)
+		{
+			for (int32 I = 0; I < River.Points.Num(); ++I)
+			{
+				Add(EEvsHandleKind::RiverPoint, River.Id, I, River.Points[I], 0.0, FVector2D::ZeroVector);
+			}
+		}
+		for (const FEvsMountainDef& M : Doc.Sketch.Mountains)
+		{
+			Add(EEvsHandleKind::Mountain, M.Id, INDEX_NONE, M.Center, M.YawDeg, M.RadiusM);
+		}
+		for (const FEvsForestDef& F : Doc.Sketch.Forests)
+		{
+			Add(EEvsHandleKind::Forest, F.Id, INDEX_NONE, F.Center, F.YawDeg, F.RadiusM);
+		}
+		for (const FEvsConnectionDef& C : Doc.Roads.Connections)
+		{
+			for (int32 I = 0; I < C.Waypoints.Num(); ++I)
+			{
+				Add(EEvsHandleKind::Waypoint, C.Id, I, C.Waypoints[I], 0.0, FVector2D::ZeroVector);
+			}
+			if (C.HasBridgeAt)
+			{
+				Add(EEvsHandleKind::Waypoint, C.Id, -2, C.BridgeAt, 0.0, FVector2D::ZeroVector);	// 橋の固定点（添字 -2）
+			}
+		}
+		for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+		{
+			for (int32 I = 0; I < Area.Polygon.Num(); ++I)
+			{
+				Add(EEvsHandleKind::ProtectVertex, Area.Id, I, Area.Polygon[I], 0.0, FVector2D::ZeroVector);
+			}
+		}
+		return Out;
+	}
+
+	// 取っ手を消す前に、選択から外す（選ばれたまま消さない）。
+	void ReleaseHandlesFromSelection(const TArray<AEvsHandleActor*>& ToDestroy)
+	{
+		if (!GEditor || ToDestroy.Num() == 0)
+		{
+			return;
+		}
+		bool bAny = false;
+		for (AEvsHandleActor* Handle : ToDestroy)
+		{
+			if (Handle && Handle->IsSelected())
+			{
+				GEditor->SelectActor(Handle, false, false);
+				bAny = true;
+			}
+		}
+		if (bAny)
+		{
+			GEditor->NoteSelectionChange();
+		}
+	}
+
+	// 真下の地面（Landscape・生成物。取っ手は当たりを持たない）の高さ［cm］。当たらなければ平地の基準の高さ。
+	double GroundZCm(UWorld* World, const FVector2D& PosM, double FallbackM)
+	{
+		FHitResult Hit;
+		const FVector Top(PosM.X * 100.0, PosM.Y * 100.0, 200000.0);
+		if (World && World->LineTraceSingleByChannel(Hit, Top, Top - FVector(0.0, 0.0, 400000.0), ECC_Visibility))
+		{
+			return Hit.ImpactPoint.Z;
+		}
+		return FallbackM * 100.0;
+	}
+}
+
+void UEvsWorldEditorSubsystem::SyncHandles()
+{
+	using namespace EvsEditorSubsystemImpl;
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World || !bOpen)
+	{
+		ClearHandles();
+		return;
+	}
+	TMap<FString, AEvsHandleActor*> Existing;
+	for (const TWeakObjectPtr<AEvsHandleActor>& Weak : Handles)
+	{
+		AEvsHandleActor* Handle = Weak.Get();
+		if (Handle && Handle->GetWorld() == World)
+		{
+			Existing.Add(HandleKey(Handle->Kind, Handle->SemanticId, Handle->PointIndex), Handle);
+		}
+	}
+	Handles.Reset();
+	for (const FHandleSpec& Spec : MakeHandleSpecs(Doc))
+	{
+		const FString Key = HandleKey(Spec.Kind, Spec.Id, Spec.Index);
+		AEvsHandleActor* Handle = nullptr;
+		if (AEvsHandleActor** Found = Existing.Find(Key))
+		{
+			Handle = *Found;
+			Existing.Remove(Key);
+		}
+		else
+		{
+			FActorSpawnParameters Params;
+			Params.ObjectFlags = RF_Transient;
+			Handle = World->SpawnActor<AEvsHandleActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+			if (!Handle)
+			{
+				continue;
+			}
+			Handle->SetActorLabel(Spec.Index == INDEX_NONE ? FString::Printf(TEXT("EVS_Handle_%s"), *Spec.Id) : FString::Printf(TEXT("EVS_Handle_%s_%d"), *Spec.Id, Spec.Index));
+			Handle->SetFolderPath(TEXT("EVS/取っ手"));
+		}
+		Handle->Setup(Spec.Kind, Spec.Id, Spec.Index, Spec.PosM, Spec.YawDeg, GroundZCm(World, Spec.PosM, Doc.World.PlainBaseHeightM), Spec.ExtentM);
+		Handles.Add(Handle);
+	}
+	TArray<AEvsHandleActor*> ToDestroy;
+	Existing.GenerateValueArray(ToDestroy);
+	ReleaseHandlesFromSelection(ToDestroy);
+	for (AEvsHandleActor* Left : ToDestroy)
+	{
+		World->EditorDestroyActor(Left, false);
+	}
+}
+
+void UEvsWorldEditorSubsystem::ClearHandles()
+{
+	EvsEditorSubsystemImpl::ReleaseHandlesFromSelection(GetHandles());
+	for (const TWeakObjectPtr<AEvsHandleActor>& Weak : Handles)
+	{
+		if (AEvsHandleActor* Handle = Weak.Get())
+		{
+			if (UWorld* World = Handle->GetWorld())
+			{
+				World->EditorDestroyActor(Handle, false);
+			}
+		}
+	}
+	Handles.Reset();
+	MovedHandles.Reset();
+}
+
+TArray<AEvsHandleActor*> UEvsWorldEditorSubsystem::GetHandles() const
+{
+	TArray<AEvsHandleActor*> Out;
+	for (const TWeakObjectPtr<AEvsHandleActor>& Weak : Handles)
+	{
+		if (AEvsHandleActor* Handle = Weak.Get())
+		{
+			Out.Add(Handle);
+		}
+	}
+	return Out;
+}
+
+AEvsHandleActor* UEvsWorldEditorSubsystem::FindHandle(const FString& SemanticId, int32 PointIndex) const
+{
+	for (AEvsHandleActor* Handle : GetHandles())
+	{
+		if (Handle->SemanticId == SemanticId && Handle->PointIndex == PointIndex)
+		{
+			return Handle;
+		}
+	}
+	return nullptr;
+}
+
+void UEvsWorldEditorSubsystem::OnObjectMoved(UObject& Object)
+{
+	AEvsHandleActor* Handle = Cast<AEvsHandleActor>(&Object);
+	if (!Handle || !Handles.Contains(Handle))
+	{
+		return;
+	}
+	MovedHandles.AddUnique(Handle);
+	// 複数の取っ手をまとめて動かしたときは、1 つの編集にまとめる（同じフレームの通知を集め、次のフレームで処理する）。
+	if (!MovedTicker.IsValid())
+	{
+		MovedTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+		{
+			MovedTicker.Reset();
+			ProcessMovedHandles();
+			return false;
+		}));
+	}
+}
+
+bool UEvsWorldEditorSubsystem::ApplyHandleMove(AEvsHandleActor& Handle, bool& OutChanged, FString& OutError)
+{
+	const FVector L = Handle.GetActorLocation();
+	const FVector2D Pos(L.X * 0.01, L.Y * 0.01);
+	const double Yaw = Handle.GetActorRotation().Yaw;
+	const bool bMoved = !Pos.Equals(Handle.DocPosM, 0.01);
+	const bool bTurned = FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Handle.DocYawDeg)) > 0.01;
+	OutChanged = bMoved || bTurned;	// 高さ（Z）と大きさの変化は無視する
+	if (!OutChanged)
+	{
+		return true;
+	}
+	switch (Handle.Kind)
+	{
+	case EEvsHandleKind::Town:
+		if (bTurned)
+		{
+			OutError = FString::Printf(TEXT("町 %s を回す操作は、まだありません（暫定。動かすことはできます）"), *Handle.SemanticId);
+			return false;
+		}
+		return EvsWorldEdit::MoveTown(Doc, Handle.SemanticId, Pos, OutError);
+	case EEvsHandleKind::Building:
+	{
+		FEvsTownDef* Town = nullptr;
+		if (!Doc.FindBuilding(Handle.SemanticId, &Town) || !Town)
+		{
+			OutError = FString::Printf(TEXT("建物 %s がありません"), *Handle.SemanticId);
+			return false;
+		}
+		const FVector2D Local = EvsWorldDocOps::WorldToTown(*Town, Pos);
+		return EvsWorldEdit::MoveBuilding(Doc, Handle.SemanticId, Local, Yaw - Town->YawDeg, OutError)
+			&& EvsWorldGen::CheckManualBuilding(Doc, Handle.SemanticId, OutError);
+	}
+	case EEvsHandleKind::RiverPoint:
+		return EvsWorldEdit::MoveRiverPoint(Doc, Handle.SemanticId, Handle.PointIndex, Pos, OutError);
+	default:
+		OutError = FString::Printf(TEXT("%s の取っ手（山地・森・街道の中継点・橋の固定点・保護範囲）を動かす操作は、まだありません（暫定）"), *Handle.SemanticId);
+		return false;
+	}
+}
+
+bool UEvsWorldEditorSubsystem::ProcessMovedHandles()
+{
+	TArray<AEvsHandleActor*> Moved;
+	for (const TWeakObjectPtr<AEvsHandleActor>& Weak : MovedHandles)
+	{
+		if (AEvsHandleActor* Handle = Weak.Get())
+		{
+			Moved.Add(Handle);
+		}
+	}
+	MovedHandles.Reset();
+	if (Moved.Num() == 0 || !bOpen)
+	{
+		return false;
+	}
+	FEvsWorldDoc Before = Doc;
+	FString Error;
+	bool bAny = false;
+	bool bOk = true;
+	TArray<FString> Ids;
+	for (AEvsHandleActor* Handle : Moved)
+	{
+		bool bChanged = false;
+		if (!ApplyHandleMove(*Handle, bChanged, Error))
+		{
+			bOk = false;
+			break;
+		}
+		bAny |= bChanged;
+		if (bChanged)
+		{
+			Ids.Add(Handle->SemanticId);
+		}
+	}
+	if (bOk && !bAny)
+	{
+		Doc = MoveTemp(Before);
+		SyncHandles();	// 高さや大きさだけ変えられた取っ手を戻す
+		return false;
+	}
+	if (!bOk)
+	{
+		Doc = MoveTemp(Before);
+		SyncHandles();	// 取っ手を操作の前の位置へ戻す
+		OnHandleEdit.Broadcast(false, TEXT("動かせません：") + Error);
+		return true;
+	}
+	if (!CommitEdit(MoveTemp(Before), Error))
+	{
+		SyncHandles();
+		OnHandleEdit.Broadcast(false, TEXT("動かせません：") + Error);
+		return true;
+	}
+	const FEvsApplyResult Result = ApplyToLevel(true);	// 成立すれば、反映の後に取っ手も合わせ直す
+	const FString Incremental = Result.bIncremental ? FString::Printf(TEXT("、増分：世界の %.1f%%"), Result.DirtyFraction * 100.0) : FString();
+	OnHandleEdit.Broadcast(Result.bOk, Result.bOk
+		? FString::Printf(TEXT("取っ手で %s を動かしました。反映しました（%.1f 秒%s）"), *FString::Join(Ids, TEXT("・")), Result.HeightSeconds + Result.MergeSeconds + Result.ActorSeconds, *Incremental)
+		: TEXT("取っ手で動かしましたが、反映できません：") + Result.Error);
+	return true;
+}
+
+void UEvsWorldEditorSubsystem::SelectHandle(const FString& SemanticId)
+{
+	AEvsHandleActor* Handle = FindHandle(SemanticId);
+	if (!GEditor || !Handle)
+	{
+		return;
+	}
+	TGuardValue<bool> Guard(bSelectingHandle, true);
+	GEditor->SelectNone(false, true);
+	GEditor->SelectActor(Handle, true, true);
+}
+
+void UEvsWorldEditorSubsystem::OnSelectionChanged(UObject* Object)
+{
+	if (bSelectingHandle || !GEditor)
+	{
+		return;
+	}
+	USelection* Selection = GEditor->GetSelectedActors();
+	if (Selection && Selection->Num() == 1)
+	{
+		const AEvsHandleActor* Handle = Selection->GetTop<AEvsHandleActor>();
+		if (Handle && Handles.Contains(Handle))
+		{
+			OnHandleSelected.Broadcast(Handle->SemanticId);
+		}
+	}
 }

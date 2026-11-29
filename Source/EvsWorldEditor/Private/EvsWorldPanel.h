@@ -77,6 +77,9 @@ public:
 		if (UEvsWorldEditorSubsystem* Subsystem = GetSubsystem())
 		{
 			ChangedHandle = Subsystem->OnDocChanged.AddSP(this, &SEvsWorldPanel::RefreshList);
+			// 取っ手で動かした結果を状態の文と検査の一覧に出す。ビューポートで取っ手を選んだら、一覧の行も選ぶ（22.01.02）。
+			HandleEditHandle = Subsystem->OnHandleEdit.AddSP(this, &SEvsWorldPanel::OnHandleEdited);
+			HandleSelectedHandle = Subsystem->OnHandleSelected.AddLambda([this](const FString& Id) { TGuardValue<bool> Guard(bSyncingSelection, true); SelectRow(Id); });
 		}
 
 		auto Button = [this](const FText& Label, FOnClicked OnClicked)
@@ -251,6 +254,15 @@ public:
 				.ListItemsSource(&Items)
 				.SelectionMode(ESelectionMode::Single)
 				.OnGenerateRow(this, &SEvsWorldPanel::OnGenerateRow)
+				.OnSelectionChanged_Lambda([this](TSharedPtr<FEvsPanelItem> Item, ESelectInfo::Type)
+				{
+					// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ（ビューポートから来た選択は送り返さない）。
+					UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+					if (!bSyncingSelection && Item.IsValid() && Subsystem)
+					{
+						Subsystem->SelectHandle(Item->Id);
+					}
+				})
 			]
 			// 検査結果：誤り・注意・未確認の数と、1 件ずつの文。行を選ぶと、対象を上の一覧で選ぶ。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -317,6 +329,8 @@ public:
 			if (UEvsWorldEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>())
 			{
 				Subsystem->OnDocChanged.Remove(ChangedHandle);
+				Subsystem->OnHandleEdit.Remove(HandleEditHandle);
+				Subsystem->OnHandleSelected.Remove(HandleSelectedHandle);
 			}
 		}
 	}
@@ -628,6 +642,13 @@ private:
 	}
 
 	FReply OnNewWorld() { return CreateNewWorld(true); }
+
+	void OnHandleEdited(bool bOk, const FString& Message)
+	{
+		RefreshList();
+		RefreshCheckList();
+		SetStatus(bOk ? Message + TEXT("。") + MakeCheckSummary(GetSubsystem()->GetLastCheck()) : Message);
+	}
 
 	FReply CreateNewWorld(bool bPromptSaveCurrent)
 	{
@@ -1031,6 +1052,9 @@ private:
 	bool bShowPending = false;
 	int32 PendingOutlineCount = 0;
 	FDelegateHandle ChangedHandle;
+	FDelegateHandle HandleEditHandle;
+	FDelegateHandle HandleSelectedHandle;
+	bool bSyncingSelection = false;
 };
 
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "EditorSubsystem.h"
 #include "Commandlets/Commandlet.h"
+#include "Containers/Ticker.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldApplier.h"
 #include "EvsWorldCheck.h"
@@ -12,8 +13,13 @@
 EVSWORLDEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsEditor, Log, All);
 
 class AEvsGeneratedActor;
+class AEvsHandleActor;
 
 DECLARE_MULTICAST_DELEGATE(FEvsOnWorldDocChanged);
+// 取っ手で編集したとき（成立したか、状態の文）。
+DECLARE_MULTICAST_DELEGATE_TwoParams(FEvsOnHandleEdit, bool, const FString&);
+// ビューポートで取っ手が選ばれたとき（要素の ID）。
+DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnHandleSelected, const FString&);
 
 // 保留案の輪郭（試した位置の町の円・建物の箱。世界座標 m、高さは地面）。実装仕様 04「不合格のときの動き」の 3。
 struct EVSWORLDEDITOR_API FEvsPendingOutline
@@ -45,7 +51,7 @@ struct EVSWORLDEDITOR_API FEvsCheckReport
 //   できること：開く・保存、建物を足す・動かす・消す、町を動かす、
 //               生成して反映（Landscape の高さ・町のならし・まっすぐな街路と街道・建物。EvsWorldGen と EvsWorldApplier）。
 //               検査（RunCheck。専用タブが反映の前に呼び、誤りがあれば反映しない）、取り消し・やり直し（文書の写しの積み）。
-//   未実装：取っ手による操作。
+//   取っ手：町・建物・川の制御点を動かせる。山地・森・中継点・保護範囲の取っ手は表示だけ（動かすと断る。DEC-135）。
 // 置き換える条件：実装計画の段階3 でレベルエディターを作り込むとき。
 UCLASS()
 class EVSWORLDEDITOR_API UEvsWorldEditorSubsystem : public UEditorSubsystem
@@ -136,9 +142,36 @@ public:
 	bool ApplyFix(int32 FixIndex, FString& OutError);
 	void ClearPending();
 
+	// 取っ手（実装仕様 05「取っ手」、DEC-135）。地形を書く反映（ApplyToLevel(true)）のあと、文書から作り直して位置を合わせる。
+	// 動かして離すと（GEditor の OnEndObjectMovement）、次のフレームにまとめて 1 つの編集操作にし、検査に通れば反映する。
+	// 通らなければ文書を変えず、取っ手を元の位置へ戻す。結果は OnHandleEdit で知らせる。
+	void SyncHandles();
+	void ClearHandles();
+	TArray<AEvsHandleActor*> GetHandles() const;
+	AEvsHandleActor* FindHandle(const FString& SemanticId, int32 PointIndex = INDEX_NONE) const;
+	// 動いた取っ手をまとめて処理する（ふつうは次のフレームに自動で呼ばれる。試験からも呼ぶ）。動いた取っ手が無ければ false。
+	bool ProcessMovedHandles();
+	// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ。
+	void SelectHandle(const FString& SemanticId);
+	FEvsOnHandleEdit OnHandleEdit;
+	FEvsOnHandleSelected OnHandleSelected;
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
 	FEvsOnWorldDocChanged OnDocChanged;
 
 private:
+	void OnObjectMoved(UObject& Object);
+	void OnSelectionChanged(UObject* Object);
+	// 1 つの取っ手の動きを文書へ当てる。動いていなければ OutChanged を false にして true を返す。
+	bool ApplyHandleMove(AEvsHandleActor& Handle, bool& OutChanged, FString& OutError);
+	TArray<TWeakObjectPtr<AEvsHandleActor>> Handles;
+	TArray<TWeakObjectPtr<AEvsHandleActor>> MovedHandles;
+	FTSTicker::FDelegateHandle MovedTicker;
+	FDelegateHandle EndMoveHandle;
+	FDelegateHandle SelectionHandle;
+	bool bSelectingHandle = false;
 	void MarkChanged();
 	// 編集が成立したとき、編集前の文書を取り消しの積みへ入れる（やり直しの積みは捨てる）。
 	void PushUndo(FEvsWorldDoc&& Before);
