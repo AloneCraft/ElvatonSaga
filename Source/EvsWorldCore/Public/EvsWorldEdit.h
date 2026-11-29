@@ -6,7 +6,7 @@
 // 意味データへの編集操作。画面の操作も、画面なしの実行入口も、ここを通す
 // （仕様書/実装仕様/M1_レベルエディター/04_自動整合と検査.md「編集操作の一覧」）。
 //
-// 【暫定】いま有るのは、建物を足す・動かす・消す、町を動かす、だけである（町の設定・川の点の操作はまだ）。
+// 【暫定】いま有るのは、建物・町・街道の接続の足す／動かす／消す、町の設定、川の制御点を動かす、である。
 // どの操作も、補完（EvsWorldComplete、DEC-128）した写しへ当て、成り立てば文書を置き換える。
 // ここで見るのは「町の半径の内側か」「手置きの建物どうしの底面が重ならないか」「世界の範囲か」だけで、
 // 地形・街路・入口・街道・川との整合は、呼び出し側（専用タブ）が検査（EvsWorldCheck）で確かめる。
@@ -28,6 +28,21 @@ namespace EvsWorldEdit
 
 	// 町を動かす。建物は町座標を保って一緒に動く。
 	EVSWORLDCORE_API bool MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError);
+
+	// 町を足す。半径は 60〜400m。置き場所の判定は MoveTown と同じ（世界の範囲の内側、ほかの町と半径の和 + 100m 以上）。
+	// 名前は ID と同じ、形式は Organic、建物の数は House 20・Shop 6・Inn 2・Temple 1・Hall 1。新しい町の ID を OutTownId へ入れる。
+	EVSWORLDCORE_API bool AddTown(FEvsWorldDoc& Doc, const FVector2D& Center, double RadiusM, FString& OutTownId, FString& OutError);
+
+	// 町を消す。所属する建物、その町につながる接続（とその橋）、相手の町の門のうち消える接続に属するものも一緒に消える。
+	// 消えた ID（町・建物・接続・橋・門）を OutRemovedIds へ入れる。ID は欠番にし、再利用しない。
+	EVSWORLDCORE_API bool RemoveTown(FEvsWorldDoc& Doc, const FString& TownId, TArray<FString>& OutRemovedIds, FString& OutError);
+
+	// 街道の接続を足す。同じ町どうし・町が無い・同じ組（向きを問わない）がすでにある、は断る。
+	// 両端の門は、次の補完（EvsTownLayout::CompleteGates）が接続から作るので、ここでは書かない。
+	EVSWORLDCORE_API bool AddConnection(FEvsWorldDoc& Doc, const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError);
+
+	// 街道の接続を消す。その接続に属する門と橋も消える。
+	EVSWORLDCORE_API bool RemoveConnection(FEvsWorldDoc& Doc, const FString& ConnectionId, FString& OutError);
 
 	// 町の設定を変える（町だけ広げる・形式を変える。03「規模の変更」）。変えない項目は空のまま渡す。
 	// 半径は 60〜400、建物の数の合計は 1〜120。形式か町の種を変えたら、その町の街路と自動の建物を作り直す（02「街路と区画の安定性」）。

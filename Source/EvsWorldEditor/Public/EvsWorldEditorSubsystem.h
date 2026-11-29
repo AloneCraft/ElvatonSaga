@@ -6,6 +6,7 @@
 #include "EvsWorldDoc.h"
 #include "EvsWorldApplier.h"
 #include "EvsWorldCheck.h"
+#include "EvsWorldFix.h"
 #include "EvsWorldEditorSubsystem.generated.h"
 
 EVSWORLDEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsEditor, Log, All);
@@ -13,6 +14,17 @@ EVSWORLDEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsEditor, Log, All);
 class AEvsGeneratedActor;
 
 DECLARE_MULTICAST_DELEGATE(FEvsOnWorldDocChanged);
+
+// 保留案の輪郭（試した位置の町の円・建物の箱。世界座標 m、高さは地面）。実装仕様 04「不合格のときの動き」の 3。
+struct EVSWORLDEDITOR_API FEvsPendingOutline
+{
+	bool bTown = false;
+	FString Id;
+	FVector CenterM = FVector::ZeroVector;
+	double RadiusM = 0.0;		// 町
+	FVector2D SizeM = FVector2D::ZeroVector;	// 建物（奥行, 幅）
+	double YawDeg = 0.0;		// 建物
+};
 
 // 検査の結果（誤り・注意の一覧と、未確認の一覧）。Issues が空でも、NotRun があれば「合格」とは読ませない（実装仕様 04）。
 struct EVSWORLDEDITOR_API FEvsCheckReport
@@ -33,7 +45,7 @@ struct EVSWORLDEDITOR_API FEvsCheckReport
 //   できること：開く・保存、建物を足す・動かす・消す、町を動かす、
 //               生成して反映（Landscape の高さ・町のならし・まっすぐな街路と街道・建物。EvsWorldGen と EvsWorldApplier）。
 //               検査（RunCheck。専用タブが反映の前に呼び、誤りがあれば反映しない）、取り消し・やり直し（文書の写しの積み）。
-//   未実装：川・橋・植生の生成、増分の反映、取っ手による操作、不合格のときの修正候補、町を足す・消す。
+//   未実装：取っ手による操作。
 // 置き換える条件：実装計画の段階3 でレベルエディターを作り込むとき。
 UCLASS()
 class EVSWORLDEDITOR_API UEvsWorldEditorSubsystem : public UEditorSubsystem
@@ -55,7 +67,16 @@ public:
 	// ArrangeStrength・ArrangeSeed はアレンジ（DEC-124）の混ぜ具合（0〜1。0 は画像のまま）と種。
 	bool ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors, double ArrangeStrength = 0.0, int64 ArrangeSeed = 1);
 
+	// 新しい世界を作る（実装仕様 05「新しい世界を作る」）：WorldData/<WorldId>/ に空の意味データ（町・川・山地なし）を書き、開く。
+	// 新しいレベルに光源（太陽・空の光・大気・霧）を置き、全再生成（Landscape と世界情報も置く）して、GetWorldLevelPath(WorldId) へ保存する。
+	// 世界ID が使えない・広さが 4032m 以外（M1 でレベルへ反映できる広さはこれだけ）・同じ名前のレベルがあるときは、何も書かずに断る。
+	// bPromptSaveCurrent が true なら、いまのレベルに保存していない変更があるとき、先に保存するかを利用者に聞く（取りやめたら断る）。
+	bool CreateNewWorld(const FString& WorldId, const FString& DisplayName, int32 SizeM, int64 Seed, bool bPromptSaveCurrent, FString& OutSummary, TArray<FString>& OutErrors);
+	// 世界のレベルの置き場（/Game/Evs/Maps/L_EvsWorld_<世界ID>）。
+	static FString GetWorldLevelPath(const FString& WorldId);
+
 	bool OpenWorld(const FString& WorldId, TArray<FString>& OutErrors);
+	// 意味データを保存する。開いているレベルがこの世界のレベル（GetWorldLevelPath）なら、レベルも一緒に保存する（実装仕様 05「保存と読み込み」）。
 	bool SaveWorld(TArray<FString>& OutErrors);
 	void CloseWorld();
 
@@ -71,6 +92,11 @@ public:
 	bool MoveBuilding(const FString& BuildingId, const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError);
 	bool RemoveBuilding(const FString& BuildingId, FString& OutError);
 	bool MoveTown(const FString& TownId, const FVector2D& NewCenter, FString& OutError);
+	// 町を足す・消す、街道の接続を足す・消す（実装仕様 04「編集操作の一覧」）。町を消すと、所属する建物・つながる接続・橋・門も消え、その ID を OutRemovedIds へ入れる。
+	bool AddTown(const FVector2D& Center, double RadiusM, FString& OutTownId, FString& OutError);
+	bool RemoveTown(const FString& TownId, TArray<FString>& OutRemovedIds, FString& OutError);
+	bool AddConnection(const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError);
+	bool RemoveConnection(const FString& ConnectionId, FString& OutError);
 
 	// 取り消し・やり直し。編集の前の文書の写しを積む（成立した編集 1 回が 1 単位）。実装仕様 M1_レベルエディター/05「取り消し」。
 	// 取り消し・やり直しのあとも、呼び出し側が反映し直す。nextSerial は戻さない（取り消した操作で発番した番号も欠番にする。実装仕様 04）。
@@ -98,6 +124,18 @@ public:
 	int32 ClearGenerated();
 	const FEvsApplyResult& GetLastApply() const { return LastApply; }
 
+	// 保留案と修正候補（実装仕様 04「不合格のときの動き」の 3・4、05「専用タブの構成」）。
+	// 編集が新しい誤りで断られたとき、断った文書を保留案として 1 つだけ覚え、新しい誤りから修正候補を作る。
+	// 次に編集が成立したとき・取り消し・やり直し・開き直し・閉じるときに捨てる。
+	bool HasPending() const { return Pending.IsSet(); }
+	const TArray<FEvsFixSuggestion>& GetFixes() const { return Fixes; }
+	// 保留案のうち、いまの文書と違う町と建物の輪郭（計画で比べる。位置か大きさが 1cm 以上違うもの、または新しいもの）。
+	TArray<FEvsPendingOutline> GetPendingOutlines() const;
+	// 修正候補を、保留案（利用者が試した変更）へ当て、新しい編集として同じ流れ（検査）を通す。候補を使っても検査は省略しない。
+	// 成立すれば保留案と候補は捨てる。断られたら、そのときの保留案と候補に置き換わる。
+	bool ApplyFix(int32 FixIndex, FString& OutError);
+	void ClearPending();
+
 	FEvsOnWorldDocChanged OnDocChanged;
 
 private:
@@ -107,6 +145,8 @@ private:
 	// 編集を当てた後の文書（Doc）を検査する。編集で新しく誤りが出るなら、Doc を編集前（Before）へ戻して断る（理由は先頭 3 件）。
 	// 発番した nextSerial は戻さない。通れば取り消しの積みへ入れて変更を知らせる。編集前から有る誤りは、新しい誤りとみなさない。
 	bool CommitEdit(FEvsWorldDoc&& Before, FString& OutError);
+	// 文書の写しに操作を当て、成り立てば CommitEdit へ渡す（成り立たなければ文書は変えない）。
+	bool EditDoc(TFunctionRef<bool(FEvsWorldDoc&)> Op, FString& OutError);
 	void ClearUndo();
 
 	static constexpr int32 MaxUndoDepth = 100;
@@ -119,6 +159,8 @@ private:
 	TOptional<FEvsWorldDoc> AppliedDoc;	// 最後に反映した文書（増分の汚れ範囲を求める元）
 	TArray<FEvsWorldDoc> UndoStack;
 	TArray<FEvsWorldDoc> RedoStack;
+	TOptional<FEvsWorldDoc> Pending;		// 断った編集の文書（保留案）
+	TArray<FEvsFixSuggestion> Fixes;	// 保留案の新しい誤りへの修正候補
 };
 
 // 画面なしの実行入口（実装仕様 M1_レベルエディター/05「コマンドレット」）。

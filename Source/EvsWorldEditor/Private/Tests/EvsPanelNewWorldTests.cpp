@@ -1,0 +1,164 @@
+// 「新しい世界」（実装仕様 M1_レベルエディター/05「新しい世界を作る」、受入 P7）を、レベルエディターの専用タブで人と同じ順番に操作する試験。
+// 順：断られる場合 → 新しい世界を作る（空の意味データ・新しいレベル・光源・Landscape・世界情報）→ 町を 2 つ足して街道でつなぐ
+//     → 保存（意味データとレベルを一緒に）→ 開き直すと、町と街道が残り、反映済みの計画ハッシュが文書と一致する（「生成物が古い」にならない）。
+// 作る世界は試験用の ID（TNEWWORLD）で、最後に世界のフォルダーとレベルのファイルを消す。正本の WorldData/T1 は書き換えない。
+// Landscape へ書くので、名前を「EvsGpu.」で始め、Tools/test_gpu.bat で実行する。
+#include "Misc/AutomationTest.h"
+#include "Editor.h"
+#include "EngineUtils.h"
+#include "FileHelpers.h"
+#include "HAL/FileManager.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "RHIGlobals.h"
+#include "Landscape.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "EvsWorldActors.h"
+#include "EvsWorldApplier.h"
+#include "EvsWorldEditorSubsystem.h"
+#include "EvsWorldGen.h"
+#include "EvsWorldPanel.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace EvsPanelNewWorld
+{
+	const EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
+
+	template <typename T>
+	int32 CountActors(UWorld* World)
+	{
+		int32 Count = 0;
+		for (TActorIterator<T> It(World); It; ++It)
+		{
+			++Count;
+		}
+		return Count;
+	}
+
+	int32 CountKind(UWorld* World, const TCHAR* Kind)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+		{
+			Count += It->Kind == FName(Kind) ? 1 : 0;
+		}
+		return Count;
+	}
+
+	FString LevelFile(const FString& WorldId)
+	{
+		return FPackageName::LongPackageNameToFilename(UEvsWorldEditorSubsystem::GetWorldLevelPath(WorldId), FPackageName::GetMapPackageExtension());
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPanelNewWorldTest, "EvsGpu.Editor.Panel.NewWorld", EvsPanelNewWorld::TestFlags)
+bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPanelNewWorld;
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("この試験は GPU が要る。-nullrhi ではなく -RenderOffscreen で実行する（Tools/test_gpu.bat）"));
+		return false;
+	}
+	const FString WorldId = TEXT("TNEWWORLD");
+	const FString WorldDir = UEvsWorldEditorSubsystem::GetWorldDirectory(WorldId);
+	const FString MapFile = LevelFile(WorldId);
+	UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("サブシステム"), Subsystem) || !UEditorLoadingAndSavingUtils::NewBlankMap(false))
+	{
+		return false;
+	}
+	Subsystem->CloseWorld();
+	// 前回の残りがあれば消す。どこで終わっても、試験で作った世界とレベルを消す。
+	auto CleanUp = [&]()
+	{
+		Subsystem->CloseWorld();
+		UEditorLoadingAndSavingUtils::NewBlankMap(false);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		IFileManager::Get().DeleteDirectory(*WorldDir, false, true);
+		IFileManager::Get().Delete(*MapFile, false, true, true);
+	};
+	CleanUp();
+	ON_SCOPE_EXIT { CleanUp(); };
+
+	TSharedRef<SEvsWorldPanel> Panel = SNew(SEvsWorldPanel);
+	int32 StepNo = 0;
+	auto Step = [&](const TCHAR* What)
+	{
+		const FString Status = Panel->GetStatusText();
+		UE_LOG(LogEvsEditor, Display, TEXT("操作 %02d「%s」→ 状態の文：%s"), ++StepNo, What, *Status);
+		TestFalse(FString::Printf(TEXT("操作 %02d「%s」：状態の文が出る"), StepNo, What), Status.IsEmpty());
+		return Status;
+	};
+
+	// 1. 断られる場合：正本の T1 の ID、英数字以外。何も書かない。
+	Panel->ClickNewWorld(TEXT("T1"), TEXT(""), 7);
+	TestTrue(TEXT("T1 の ID では作れない"), Step(TEXT("T1 で新しい世界")).Contains(TEXT("作れません")));
+	Panel->ClickNewWorld(TEXT("新しい"), TEXT(""), 7);
+	TestTrue(TEXT("英数字以外の ID では作れない"), Step(TEXT("日本語の ID で新しい世界")).Contains(TEXT("作れません")));
+	TestFalse(TEXT("断られたときは、レベルのファイルを作らない"), FPaths::FileExists(MapFile));
+
+	// 2. 新しい世界を作る。
+	Panel->ClickNewWorld(WorldId, TEXT("試験の新しい世界"), 4242);
+	const FString Created = Step(TEXT("新しい世界を作る"));
+	if (!TestTrue(TEXT("新しい世界を作れた旨が出る"), Created.Contains(TEXT("新しい世界")) && Created.Contains(TEXT("保存しました"))))
+	{
+		return false;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	TestTrue(TEXT("世界が開いている"), Subsystem->IsOpen() && Subsystem->GetDoc().World.WorldId == WorldId);
+	TestEqual(TEXT("表示名"), Subsystem->GetDoc().World.Name, FString(TEXT("試験の新しい世界")));
+	TestEqual(TEXT("種"), Subsystem->GetDoc().World.Seed, static_cast<int64>(4242));
+	TestEqual(TEXT("広さ"), Subsystem->GetDoc().World.SizeM, 4032);
+	TestTrue(TEXT("空の意味データ（町・川・山地なし）"), Subsystem->GetDoc().Towns.Num() == 0 && Subsystem->GetDoc().Sketch.Rivers.Num() == 0 && Subsystem->GetDoc().Sketch.Mountains.Num() == 0);
+	TestTrue(TEXT("WorldData/<世界ID>/world.json ができる"), FPaths::FileExists(WorldDir / TEXT("world.json")));
+	TestTrue(TEXT("レベルのファイル（L_EvsWorld_<世界ID>）ができる"), FPaths::FileExists(MapFile));
+	TestEqual(TEXT("開いているレベルが、その世界のレベル"), World ? World->GetOutermost()->GetName() : FString(), UEvsWorldEditorSubsystem::GetWorldLevelPath(WorldId));
+	TestEqual(TEXT("Landscape が 1 つある"), CountActors<ALandscape>(World), 1);
+	TestEqual(TEXT("世界情報が 1 つある"), CountActors<AEvsWorldInfo>(World), 1);
+	TestTrue(TEXT("光源（太陽・空の光・霧）がある"), CountActors<ADirectionalLight>(World) >= 1 && CountActors<ASkyLight>(World) >= 1 && CountActors<AExponentialHeightFog>(World) >= 1);
+	TestFalse(TEXT("空の世界の検査に誤りが無い"), Subsystem->GetLastCheck().HasError());
+	Panel->ClickNewWorld(WorldId, TEXT(""), 1);
+	TestTrue(TEXT("同じ ID ではもう作れない（上書きしない）"), Step(TEXT("同じ ID で新しい世界")).Contains(TEXT("作れません")));
+
+	// 3. 町を 2 つ足して街道でつなぎ、反映する。
+	FString TownA, TownB, Road, Error;
+	TestTrue(FString::Printf(TEXT("町 A を足せる（%s）"), *Error), Subsystem->AddTown(FVector2D(-600.0, 200.0), 120.0, TownA, Error));
+	TestTrue(FString::Printf(TEXT("町 B を足せる（%s）"), *Error), Subsystem->AddTown(FVector2D(600.0, -200.0), 120.0, TownB, Error));
+	TestTrue(FString::Printf(TEXT("町 A と B を街道でつなげる（%s）"), *Error), Subsystem->AddConnection(TownA, TownB, Road, Error));
+	Panel->ClickApply();
+	const FString Applied = Step(TEXT("町と街道を反映する"));
+	TestTrue(TEXT("反映した旨が出る"), Applied.Contains(TEXT("反映しました")));
+	TestFalse(TEXT("町と街道を足した世界の検査に誤りが無い"), Subsystem->GetLastCheck().HasError());
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Subsystem->GetDoc());
+	TestEqual(TEXT("街道が 1 本できる"), Plan.Highways.Num(), 1);
+	TestEqual(TEXT("ビューポートに街道が 1 本置かれる"), CountKind(World, TEXT("Highway")), 1);
+	TestTrue(TEXT("町の建物が置かれる"), CountKind(World, TEXT("Building")) > 0 && CountKind(World, TEXT("Building")) == Plan.Buildings.Num());
+
+	// 4. 保存（意味データとレベルを一緒に）。開き直すと、町と街道が残り、反映済みの計画ハッシュが文書から求めたものと一致する。
+	const FDateTime MapTimeBefore = IFileManager::Get().GetTimeStamp(*MapFile);
+	Panel->ClickSave();
+	TestTrue(TEXT("保存した旨が出る"), Step(TEXT("保存する")).Contains(TEXT("保存しました")));
+	TestTrue(TEXT("保存すると、レベルのファイルも書き直される"), IFileManager::Get().GetTimeStamp(*MapFile) >= MapTimeBefore && !Subsystem->IsDirty());
+	const FString HashBefore = EvsWorldGen::PlanHash(Plan);
+	Subsystem->CloseWorld();
+	UEditorLoadingAndSavingUtils::NewBlankMap(false);
+	UWorld* Reloaded = UEditorLoadingAndSavingUtils::LoadMap(UEvsWorldEditorSubsystem::GetWorldLevelPath(WorldId));
+	TArray<FString> Errors;
+	if (!TestNotNull(TEXT("保存したレベルを開ける"), Reloaded) || !TestTrue(TEXT("保存した世界を開ける"), Subsystem->OpenWorld(WorldId, Errors)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("開き直しても町が 2 つある"), Subsystem->GetDoc().Towns.Num(), 2);
+	TestEqual(TEXT("開き直しても接続が 1 つある"), Subsystem->GetDoc().Roads.Connections.Num(), 1);
+	TestEqual(TEXT("開き直した文書の計画ハッシュが、保存前と同じ"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Subsystem->GetDoc())), HashBefore);
+	TestEqual(TEXT("レベルの反映済みの計画ハッシュが、文書と一致する（「生成物が古い」にならない）"), EvsWorldApplier::AppliedPlanHash(Reloaded), HashBefore);
+	TestEqual(TEXT("開き直したレベルに、街道が 1 本残る"), CountKind(Reloaded, TEXT("Highway")), 1);
+	return true;
+}
+
+#endif

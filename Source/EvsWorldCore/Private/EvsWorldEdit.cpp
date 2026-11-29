@@ -92,6 +92,33 @@ namespace
 		}
 		return true;
 	}
+
+	// 町の置き場所（中心と半径）が成り立つか。世界の範囲の内側で、ほかの町から離れていること。
+	// ExcludeTownId の町は比べない（動かす町自身）。AddTown と MoveTown が共有する。
+	bool CheckTownSpot(const FEvsWorldDoc& Doc, const FString& ExcludeTownId, const FVector2D& Center, double RadiusM, FString& OutError)
+	{
+		if (!FMath::IsFinite(Center.X) || !FMath::IsFinite(Center.Y))
+		{
+			OutError = TEXT("位置が数値ではありません");
+			return false;
+		}
+		const double Half = Doc.World.SizeM * 0.5;
+		const double Reach = RadiusM + 100.0;
+		if (FMath::Abs(Center.X) + Reach > Half || FMath::Abs(Center.Y) + Reach > Half)
+		{
+			OutError = TEXT("町が世界の範囲からはみ出します");
+			return false;
+		}
+		for (const FEvsTownDef& Other : Doc.Towns)
+		{
+			if (Other.Id != ExcludeTownId && FVector2D::Distance(Other.Center, Center) < Other.RadiusM + RadiusM + 100.0)
+			{
+				OutError = FString::Printf(TEXT("町「%s」に近すぎます（半径の和 + 100m 以上離すこと）"), *Other.Name);
+				return false;
+			}
+		}
+		return true;
+	}
 }
 
 namespace EvsWorldEditImpl
@@ -100,6 +127,10 @@ namespace EvsWorldEditImpl
 	bool MoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, const FVector2D& NewLocalPos, double NewLocalYawDeg, FString& OutError);
 	bool RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, FString& OutError);
 	bool MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError);
+	bool AddTown(FEvsWorldDoc& Doc, const FVector2D& Center, double RadiusM, FString& OutTownId, FString& OutError);
+	bool RemoveTown(FEvsWorldDoc& Doc, const FString& TownId, TArray<FString>& OutRemovedIds, FString& OutError);
+	bool AddConnection(FEvsWorldDoc& Doc, const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError);
+	bool RemoveConnection(FEvsWorldDoc& Doc, const FString& ConnectionId, FString& OutError);
 }
 
 bool EvsWorldEditImpl::AddBuilding(FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type,
@@ -181,27 +212,144 @@ bool EvsWorldEditImpl::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const 
 		return false;
 	}
 	const FVector2D Center = EvsWorldDocOps::QuantizePoint(NewCenter);
-	if (!FMath::IsFinite(Center.X) || !FMath::IsFinite(Center.Y))
+	if (!CheckTownSpot(Doc, TownId, Center, Town->RadiusM, OutError))
 	{
-		OutError = TEXT("位置が数値ではありません");
 		return false;
 	}
-	const double Half = Doc.World.SizeM * 0.5;
-	const double Reach = Town->RadiusM + 100.0;
-	if (FMath::Abs(Center.X) + Reach > Half || FMath::Abs(Center.Y) + Reach > Half)
+	Town->Center = Center;
+	return true;
+}
+
+bool EvsWorldEditImpl::AddTown(FEvsWorldDoc& Doc, const FVector2D& CenterIn, double RadiusIn, FString& OutTownId, FString& OutError)
+{
+	if (!FMath::IsFinite(RadiusIn) || RadiusIn < 60.0 || RadiusIn > 400.0)
 	{
-		OutError = TEXT("町が世界の範囲からはみ出します");
+		OutError = FString::Printf(TEXT("町の半径は 60〜400m です: %.1f"), RadiusIn);
 		return false;
 	}
-	for (const FEvsTownDef& Other : Doc.Towns)
+	const double Radius = EvsWorldDocOps::QuantizeLength(RadiusIn);
+	const FVector2D Center = EvsWorldDocOps::QuantizePoint(CenterIn);
+	if (!CheckTownSpot(Doc, FString(), Center, Radius, OutError))
 	{
-		if (Other.Id != TownId && FVector2D::Distance(Other.Center, Center) < Other.RadiusM + Town->RadiusM + 100.0)
+		return false;
+	}
+	// 検査に通ってから発番する。
+	FEvsTownDef Town;
+	Town.Id = EvsWorldDocOps::IssueId(Doc, TEXT("TWN"));
+	Town.Name = Town.Id;
+	Town.Center = Center;
+	Town.RadiusM = Radius;
+	Town.Layout = EEvsTownLayout::Organic;
+	// 町ごとに街並みが変わるよう、世界の種と発番の番号から決める（同じ操作なら同じ結果になる）。
+	Town.Seed = Doc.World.Seed + (Doc.World.NextSerial - 1);
+	// 建物の数の既定は 02_意味データ.md の例にそろえる（合計 30）。
+	Town.BuildingQuota.Add(TEXT("House"), 20);
+	Town.BuildingQuota.Add(TEXT("Shop"), 6);
+	Town.BuildingQuota.Add(TEXT("Inn"), 2);
+	Town.BuildingQuota.Add(TEXT("Temple"), 1);
+	Town.BuildingQuota.Add(TEXT("Hall"), 1);
+	OutTownId = Town.Id;
+	Doc.Towns.Add(MoveTemp(Town));
+	return true;
+}
+
+bool EvsWorldEditImpl::RemoveTown(FEvsWorldDoc& Doc, const FString& TownId, TArray<FString>& OutRemovedIds, FString& OutError)
+{
+	const int32 Index = Doc.Towns.IndexOfByPredicate([&TownId](const FEvsTownDef& T) { return T.Id == TownId; });
+	if (Index == INDEX_NONE)
+	{
+		OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+		return false;
+	}
+	TArray<FString> Removed;
+	Removed.Add(TownId);
+	for (const FEvsBuildingDef& Building : Doc.Towns[Index].Buildings)
+	{
+		Removed.Add(Building.Id);
+	}
+	for (const FEvsGateDef& Gate : Doc.Towns[Index].Gates)
+	{
+		Removed.Add(Gate.Id);	// 消える町自身の門
+	}
+	// その町につながる接続、その接続に属する橋と門（両端の町のもの）。
+	TSet<FString> RemovedConnections;
+	for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
+	{
+		if (Connection.FromTown == TownId || Connection.ToTown == TownId)
 		{
-			OutError = FString::Printf(TEXT("町「%s」に近すぎます（半径の和 + 100m 以上離すこと）"), *Other.Name);
+			RemovedConnections.Add(Connection.Id);
+			Removed.Add(Connection.Id);
+		}
+	}
+	for (const FEvsBridgeDef& Bridge : Doc.Roads.Bridges)
+	{
+		if (RemovedConnections.Contains(Bridge.ConnectionId))
+		{
+			Removed.Add(Bridge.Id);
+		}
+	}
+	Doc.Towns.RemoveAt(Index);
+	Doc.Roads.Connections.RemoveAll([&RemovedConnections](const FEvsConnectionDef& C) { return RemovedConnections.Contains(C.Id); });
+	Doc.Roads.Bridges.RemoveAll([&RemovedConnections](const FEvsBridgeDef& B) { return RemovedConnections.Contains(B.ConnectionId); });
+	for (FEvsTownDef& Other : Doc.Towns)
+	{
+		for (const FEvsGateDef& Gate : Other.Gates)
+		{
+			if (RemovedConnections.Contains(Gate.ConnectionId))
+			{
+				Removed.Add(Gate.Id);
+			}
+		}
+		Other.Gates.RemoveAll([&RemovedConnections](const FEvsGateDef& G) { return RemovedConnections.Contains(G.ConnectionId); });
+	}
+	OutRemovedIds = MoveTemp(Removed);
+	return true;
+}
+
+bool EvsWorldEditImpl::AddConnection(FEvsWorldDoc& Doc, const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError)
+{
+	if (FromTown == ToTown)
+	{
+		OutError = TEXT("同じ町どうしは街道でつなげません");
+		return false;
+	}
+	if (!Doc.FindTown(FromTown) || !Doc.FindTown(ToTown))
+	{
+		OutError = FString::Printf(TEXT("町 %s がありません"), Doc.FindTown(FromTown) ? *ToTown : *FromTown);
+		return false;
+	}
+	for (const FEvsConnectionDef& Existing : Doc.Roads.Connections)
+	{
+		if ((Existing.FromTown == FromTown && Existing.ToTown == ToTown) || (Existing.FromTown == ToTown && Existing.ToTown == FromTown))
+		{
+			OutError = FString::Printf(TEXT("町 %s と %s は、接続 %s ですでにつながっています"), *FromTown, *ToTown, *Existing.Id);
 			return false;
 		}
 	}
-	Doc.FindTown(TownId)->Center = Center;
+	FEvsConnectionDef Connection;
+	Connection.Id = EvsWorldDocOps::IssueId(Doc, TEXT("CON"));
+	Connection.FromTown = FromTown;
+	Connection.ToTown = ToTown;
+	OutConnectionId = Connection.Id;
+	Doc.Roads.Connections.Add(MoveTemp(Connection));
+	// 両端の門は書かない。次の補完（EvsTownLayout::CompleteGates）が接続から作る。
+	return true;
+}
+
+bool EvsWorldEditImpl::RemoveConnection(FEvsWorldDoc& Doc, const FString& ConnectionId, FString& OutError)
+{
+	const int32 Index = Doc.Roads.Connections.IndexOfByPredicate([&ConnectionId](const FEvsConnectionDef& C) { return C.Id == ConnectionId; });
+	if (Index == INDEX_NONE)
+	{
+		OutError = FString::Printf(TEXT("街道の接続 %s がありません"), *ConnectionId);
+		return false;
+	}
+	Doc.Roads.Connections.RemoveAt(Index);
+	Doc.Roads.Bridges.RemoveAll([&ConnectionId](const FEvsBridgeDef& B) { return B.ConnectionId == ConnectionId; });
+	for (FEvsTownDef& Town : Doc.Towns)
+	{
+		Town.Gates.RemoveAll([&ConnectionId](const FEvsGateDef& G) { return G.ConnectionId == ConnectionId; });
+	}
 	return true;
 }
 
@@ -243,6 +391,26 @@ bool EvsWorldEdit::RemoveBuilding(FEvsWorldDoc& Doc, const FString& BuildingId, 
 bool EvsWorldEdit::MoveTown(FEvsWorldDoc& Doc, const FString& TownId, const FVector2D& NewCenter, FString& OutError)
 {
 	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::MoveTown(Work, TownId, NewCenter, OutError); });
+}
+
+bool EvsWorldEdit::AddTown(FEvsWorldDoc& Doc, const FVector2D& Center, double RadiusM, FString& OutTownId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::AddTown(Work, Center, RadiusM, OutTownId, OutError); });
+}
+
+bool EvsWorldEdit::RemoveTown(FEvsWorldDoc& Doc, const FString& TownId, TArray<FString>& OutRemovedIds, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::RemoveTown(Work, TownId, OutRemovedIds, OutError); });
+}
+
+bool EvsWorldEdit::AddConnection(FEvsWorldDoc& Doc, const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::AddConnection(Work, FromTown, ToTown, OutConnectionId, OutError); });
+}
+
+bool EvsWorldEdit::RemoveConnection(FEvsWorldDoc& Doc, const FString& ConnectionId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::RemoveConnection(Work, ConnectionId, OutError); });
 }
 
 bool EvsWorldEdit::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos)

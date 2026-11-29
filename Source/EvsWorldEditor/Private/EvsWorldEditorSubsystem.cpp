@@ -14,6 +14,14 @@
 #include "Engine/World.h"
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
+#include "Misc/PackageName.h"
+#include "FileHelpers.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 
 DEFINE_LOG_CATEGORY(LogEvsEditor);
 
@@ -109,6 +117,7 @@ bool UEvsWorldEditorSubsystem::ImportMapImageAsNewWorld(const FString& ImagePath
 
 bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>& OutErrors)
 {
+	ClearPending();
 	AppliedDoc.Reset();	// 開き直したら、最初の反映は全部を作り直す
 	FEvsWorldDoc Loaded;
 	if (!EvsWorldDocIO::Load(GetWorldDirectory(WorldId), Loaded, OutErrors))
@@ -129,6 +138,102 @@ bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>
 	return true;
 }
 
+FString UEvsWorldEditorSubsystem::GetWorldLevelPath(const FString& WorldId)
+{
+	return TEXT("/Game/Evs/Maps/L_EvsWorld_") + WorldId;
+}
+
+bool UEvsWorldEditorSubsystem::CreateNewWorld(const FString& WorldId, const FString& DisplayName, int32 SizeM, int64 Seed, bool bPromptSaveCurrent, FString& OutSummary, TArray<FString>& OutErrors)
+{
+	FString IdError;
+	if (!IsValidNewWorldId(WorldId, IdError))
+	{
+		OutErrors.Add(IdError);
+		return false;
+	}
+	if (SizeM != 4032)
+	{
+		OutErrors.Add(FString::Printf(TEXT("広さ %d m の世界は作れません。M1 でレベルへ反映できる広さは 4032m だけです（広い世界は「マップを広げる」で検査だけ行います）"), SizeM));
+		return false;
+	}
+	const FString LevelPath = GetWorldLevelPath(WorldId);
+	if (FPackageName::DoesPackageExist(LevelPath))
+	{
+		OutErrors.Add(FString::Printf(TEXT("同じ名前のレベル %s がすでにあります（上書きしません）"), *LevelPath));
+		return false;
+	}
+	if (bPromptSaveCurrent && !FEditorFileUtils::SaveDirtyPackages(true, true, false))
+	{
+		OutErrors.Add(TEXT("いまのレベルの保存を取りやめたので、新しい世界は作りませんでした"));
+		return false;
+	}
+
+	// 1. 空の意味データを書いて開く。
+	FEvsWorldDoc NewDoc;
+	NewDoc.World.WorldId = WorldId;
+	NewDoc.World.Name = DisplayName.IsEmpty() ? WorldId : DisplayName;
+	NewDoc.World.Seed = Seed;
+	NewDoc.World.SizeM = SizeM;
+	TArray<FString> Errors;
+	const FString Directory = GetWorldDirectory(WorldId);
+	if (!EvsWorldDocOps::Validate(NewDoc, Errors) || !EvsWorldDocIO::Save(Directory, NewDoc, Errors) || !OpenWorld(WorldId, Errors))
+	{
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		OutErrors.Append(Errors);
+		return false;
+	}
+
+	// 2. 新しいレベルに光源を置く（生成物の印は付けない。全再生成でも消さない）。
+	UWorld* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
+	if (!World)
+	{
+		OutErrors.Add(TEXT("新しいレベルを作れません"));
+		return false;
+	}
+	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0.0, 0.0, 50000.0), FRotator(-40.0, 135.0, 0.0)))
+	{
+		Sun->SetActorLabel(TEXT("EVS_Sun"));
+		Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+		if (UDirectionalLightComponent* Light = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
+		{
+			Light->SetAtmosphereSunLight(true);
+		}
+	}
+	if (ASkyLight* Sky = World->SpawnActor<ASkyLight>(FVector(0.0, 0.0, 60000.0), FRotator::ZeroRotator))
+	{
+		Sky->SetActorLabel(TEXT("EVS_SkyLight"));
+		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+		Sky->GetLightComponent()->bRealTimeCapture = true;
+	}
+	if (AActor* Atmosphere = World->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator))
+	{
+		USkyAtmosphereComponent* Component = NewObject<USkyAtmosphereComponent>(Atmosphere, TEXT("SkyAtmosphere"));
+		Atmosphere->SetRootComponent(Component);
+		Atmosphere->AddInstanceComponent(Component);
+		Component->RegisterComponent();
+		Atmosphere->SetActorLabel(TEXT("EVS_SkyAtmosphere"));
+	}
+	if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(FVector(0.0, 0.0, 2000.0), FRotator::ZeroRotator))
+	{
+		Fog->SetActorLabel(TEXT("EVS_Fog"));
+	}
+
+	// 3. 全再生成（Landscape・世界情報も置く）して、レベルを保存する。
+	const FEvsApplyResult Applied = RegenerateAll();
+	if (!Applied.bOk)
+	{
+		OutErrors.Add(TEXT("反映できません：") + Applied.Error);
+		return false;
+	}
+	if (!UEditorLoadingAndSavingUtils::SaveMap(World, LevelPath))
+	{
+		OutErrors.Add(FString::Printf(TEXT("レベル %s を保存できません"), *LevelPath));
+		return false;
+	}
+	OutSummary = FString::Printf(TEXT("新しい世界 %s（%s、%d m 四方、種 %lld）を作り、レベル %s に保存しました"), *WorldId, *NewDoc.World.Name, SizeM, Seed, *LevelPath);
+	return true;
+}
+
 bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 {
 	if (!bOpen)
@@ -140,6 +245,15 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 	{
 		return false;
 	}
+	// 開いているレベルがこの世界のレベルなら、一緒に保存する（意味データだけ・レベルだけが新しくなる状態を作らない）。
+	if (UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
+	{
+		if (World->GetOutermost()->GetName() == GetWorldLevelPath(Doc.World.WorldId) && !UEditorLoadingAndSavingUtils::SaveMap(World, GetWorldLevelPath(Doc.World.WorldId)))
+		{
+			OutErrors.Add(TEXT("意味データは保存しましたが、レベルを保存できません"));
+			return false;
+		}
+	}
 	bDirty = false;
 	OnDocChanged.Broadcast();
 	return true;
@@ -147,6 +261,7 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 
 void UEvsWorldEditorSubsystem::CloseWorld()
 {
+	ClearPending();
 	AppliedDoc.Reset();
 	Doc = FEvsWorldDoc();
 	bOpen = false;
@@ -180,6 +295,7 @@ void UEvsWorldEditorSubsystem::ClearUndo()
 
 bool UEvsWorldEditorSubsystem::Undo(FString& OutError)
 {
+	ClearPending();
 	if (!bOpen)
 	{
 		OutError = TEXT("世界を開いていません");
@@ -202,6 +318,7 @@ bool UEvsWorldEditorSubsystem::Undo(FString& OutError)
 
 bool UEvsWorldEditorSubsystem::Redo(FString& OutError)
 {
+	ClearPending();
 	if (!bOpen)
 	{
 		OutError = TEXT("世界を開いていません");
@@ -307,6 +424,17 @@ bool UEvsWorldEditorSubsystem::CommitEdit(FEvsWorldDoc&& Before, FString& OutErr
 		}
 		if (NewErrors > 0)
 		{
+			// 保留案と修正候補：新しい誤りだけから候補を作る（もともとある誤りの候補は出さない）。
+			TArray<FEvsCheckIssue> NewIssues;
+			for (const FEvsCheckIssue& Issue : After.Issues)
+			{
+				if (Issue.Severity == EEvsCheckSeverity::Error && !Existing.Contains(EvsEditorSubsystemImpl::IssueKey(Issue)))
+				{
+					NewIssues.Add(Issue);
+				}
+			}
+			Fixes = EvsWorldFix::Suggest(Doc, NewIssues);
+			Pending = Doc;
 			LastCheck = MoveTemp(After);	// 何が悪かったか分かるよう、断った編集の結果を検査の一覧に残す（文書は変わらない）
 			const int32 Serial = Doc.World.NextSerial;
 			Doc = MoveTemp(Before);
@@ -317,9 +445,83 @@ bool UEvsWorldEditorSubsystem::CommitEdit(FEvsWorldDoc&& Before, FString& OutErr
 		}
 	}
 	LastCheck = MoveTemp(After);
+	ClearPending();	// 次の編集で保留案を捨てる（実装仕様 04）
 	PushUndo(MoveTemp(Before));
 	MarkChanged();
 	return true;
+}
+
+void UEvsWorldEditorSubsystem::ClearPending()
+{
+	Pending.Reset();
+	Fixes.Reset();
+}
+
+bool UEvsWorldEditorSubsystem::ApplyFix(int32 FixIndex, FString& OutError)
+{
+	if (!bOpen || !Pending.IsSet() || !Fixes.IsValidIndex(FixIndex))
+	{
+		OutError = TEXT("使える修正候補がありません");
+		return false;
+	}
+	FEvsWorldDoc Candidate = Pending.GetValue();
+	if (!EvsWorldFix::Apply(Candidate, Fixes[FixIndex], OutError))
+	{
+		return false;
+	}
+	// 候補を当てた文書を、ふつうの編集と同じく検査する（断られたら、新しい保留案と候補に置き換わる）。
+	Candidate.World.NextSerial = FMath::Max(Candidate.World.NextSerial, Doc.World.NextSerial);
+	FEvsWorldDoc Before = MoveTemp(Doc);
+	Doc = MoveTemp(Candidate);
+	return CommitEdit(MoveTemp(Before), OutError);
+}
+
+TArray<FEvsPendingOutline> UEvsWorldEditorSubsystem::GetPendingOutlines() const
+{
+	TArray<FEvsPendingOutline> Out;
+	if (!bOpen || !Pending.IsSet())
+	{
+		return Out;
+	}
+	const FEvsWorldDoc& Tried = Pending.GetValue();
+	const FEvsGenPlan TriedPlan = EvsWorldGen::BuildPlan(Tried);
+	const FEvsGenPlan NowPlan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsTerrainSampler Base = Tried.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, TriedPlan);
+	for (const FEvsTownDef& Town : Tried.Towns)
+	{
+		const FEvsTownDef* Now = Doc.FindTown(Town.Id);
+		if (Now && FVector2D::Distance(Now->Center, Town.Center) < 0.01 && FMath::Abs(Now->RadiusM - Town.RadiusM) < 0.01)
+		{
+			continue;
+		}
+		FEvsPendingOutline Outline;
+		Outline.bTown = true;
+		Outline.Id = Town.Id;
+		Outline.CenterM = FVector(Town.Center.X, Town.Center.Y, Terrain.HeightM(Town.Center.X, Town.Center.Y));
+		Outline.RadiusM = Town.RadiusM;
+		Out.Add(Outline);
+	}
+	for (const FEvsGenBuilding& B : TriedPlan.Buildings)
+	{
+		const FEvsGenBuilding* Now = NowPlan.Buildings.FindByPredicate([&B](const FEvsGenBuilding& X) { return X.Id == B.Id; });
+		if (Now && FVector2D::Distance(Now->WorldPosM, B.WorldPosM) < 0.01 && FMath::Abs(FMath::FindDeltaAngleDegrees(Now->WorldYawDeg, B.WorldYawDeg)) < 0.01)
+		{
+			continue;
+		}
+		// 町ごと動いた建物は町の円で分かるので、箱は出さない。
+		if (Out.ContainsByPredicate([&B](const FEvsPendingOutline& O) { return O.bTown && O.Id == B.TownId; }))
+		{
+			continue;
+		}
+		FEvsPendingOutline Outline;
+		Outline.Id = B.Id;
+		Outline.CenterM = FVector(B.WorldPosM.X, B.WorldPosM.Y, Terrain.HeightM(B.WorldPosM.X, B.WorldPosM.Y));
+		Outline.SizeM = FVector2D(B.SizeM.X, B.SizeM.Y);
+		Outline.YawDeg = B.WorldYawDeg;
+		Out.Add(Outline);
+	}
+	return Out;
 }
 
 bool UEvsWorldEditorSubsystem::AddBuilding(const FString& TownId, EEvsBuildingType Type, const FVector2D& LocalPos, double LocalYawDeg, FString& OutBuildingId, FString& OutError)
@@ -400,6 +602,42 @@ bool UEvsWorldEditorSubsystem::MoveTown(const FString& TownId, const FVector2D& 
 		return false;
 	}
 	return CommitEdit(MoveTemp(Before), OutError);
+}
+
+bool UEvsWorldEditorSubsystem::EditDoc(TFunctionRef<bool(FEvsWorldDoc&)> Op, FString& OutError)
+{
+	if (!bOpen)
+	{
+		OutError = TEXT("世界を開いていません");
+		return false;
+	}
+	FEvsWorldDoc Before = Doc;
+	if (!Op(Doc))
+	{
+		Doc = MoveTemp(Before);
+		return false;
+	}
+	return CommitEdit(MoveTemp(Before), OutError);
+}
+
+bool UEvsWorldEditorSubsystem::AddTown(const FVector2D& Center, double RadiusM, FString& OutTownId, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::AddTown(D, Center, RadiusM, OutTownId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::RemoveTown(const FString& TownId, TArray<FString>& OutRemovedIds, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::RemoveTown(D, TownId, OutRemovedIds, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::AddConnection(const FString& FromTown, const FString& ToTown, FString& OutConnectionId, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::AddConnection(D, FromTown, ToTown, OutConnectionId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::RemoveConnection(const FString& ConnectionId, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::RemoveConnection(D, ConnectionId, OutError); }, OutError);
 }
 
 int32 UEvsWorldEditorSubsystem::ClearGenerated()

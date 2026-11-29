@@ -5,7 +5,7 @@
 namespace
 {
 	// 0〜1 に切ってからの 3t^2 - 2t^3。
-	FORCEINLINE double SmoothStep01(double T)
+	FORCEINLINE double EvsTerSmoothStep01(double T)
 	{
 		T = FMath::Clamp(T, 0.0, 1.0);
 		return T * T * (3.0 - 2.0 * T);
@@ -115,7 +115,7 @@ double FEvsTerrainSampler::BaseHeight(double X, double Y) const
 			const double LX = (DX * M.CosYaw + DY * M.SinYaw) * M.InvRadiusX;
 			const double LY = (-DX * M.SinYaw + DY * M.CosYaw) * M.InvRadiusY;
 			const double D = FMath::Sqrt(LX * LX + LY * LY);
-			const double S = SmoothStep01(1.0 - D);
+			const double S = EvsTerSmoothStep01(1.0 - D);
 			if (S > 0.0)
 			{
 				MountainSum += M.Peak * S * (0.65 + 0.35 * Ridge);

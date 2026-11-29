@@ -294,6 +294,48 @@ bool FEvsPanelUndoCheckTest::RunTest(const FString& Parameters)
 		return Before > 0 && Subsystem->GetUndoCount() == Before && Subsystem->CanUndo();
 	}());
 
+	// 9. 修正候補と保留案（04「不合格のときの動き」の 3・4、受入 P7「修正候補のボタンが動く。保留案の表示が動く」）。
+	//    町 C を断られる直前の位置へ戻し、もう一歩川へ寄せて断らせる。出た候補のボタンを押すと、合格して反映される。
+	{
+		FString MoveError;
+		TestTrue(FString::Printf(TEXT("町 C を断られる直前の位置へ動かせる（%s）"), *MoveError), Subsystem->MoveTown(TownC, CenterAfterMoves, MoveError));
+		TestFalse(TEXT("成立した編集のあとは、保留案が無い"), Subsystem->HasPending());
+		Panel->SelectRow(TownC);
+		Panel->ClickMove(Toward.X, Toward.Y);
+		Step(TEXT("町 C をもう一歩川へ寄せて断らせる"));
+		TestTrue(TEXT("断られると、保留案ができる"), Subsystem->HasPending());
+		TestTrue(TEXT("断られても、文書の町の位置は変わらない"), Subsystem->GetDoc().FindTown(TownC)->Center.Equals(CenterAfterMoves, 0.01));
+		const TArray<FString> FixTexts = Panel->GetFixButtonTexts();
+		int32 MoveFix = INDEX_NONE;
+		for (int32 I = 0; I < Subsystem->GetFixes().Num(); ++I)
+		{
+			if (Subsystem->GetFixes()[I].Kind == TEXT("MoveTown") && Subsystem->GetFixes()[I].TargetId == TownC)
+			{
+				MoveFix = I;
+				break;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("修正候補のボタン：%s"), *FString::Join(FixTexts, TEXT(" / "))));
+		if (TestTrue(TEXT("町 C を動かす修正候補（CHK-03）が、ボタンとして出る"), MoveFix != INDEX_NONE && FixTexts.IsValidIndex(MoveFix) && FixTexts[MoveFix].Contains(TEXT("CHK-03"))))
+		{
+			Panel->ClickTogglePending();
+			TestTrue(TEXT("「保留案を表示」で、試した位置の町の輪郭が 1 つ以上重なる"), Panel->IsShowingPending() && Panel->GetPendingOutlineCount() >= 1);
+			const TArray<FEvsPendingOutline> Outlines = Subsystem->GetPendingOutlines();
+			TestTrue(TEXT("保留案の輪郭に、試した位置の町 C がある"), Outlines.ContainsByPredicate([&](const FEvsPendingOutline& O) { return O.bTown && O.Id == TownC && FVector2D(O.CenterM.X, O.CenterM.Y).Equals(CenterAfterMoves + Toward * 10.0, 0.5); }));
+			const FVector2D FixPos = Subsystem->GetFixes()[MoveFix].Position;
+			const int32 UndoBeforeFix = Subsystem->GetUndoCount();
+			Panel->ClickFix(MoveFix);
+			const FString FixStatus = Step(TEXT("修正候補のボタンを押す"));
+			TestTrue(TEXT("候補を押すと、「修正候補」を当てて反映した旨が出る"), FixStatus.Contains(TEXT("修正候補")) && FixStatus.Contains(TEXT("反映しました")));
+			TestTrue(TEXT("候補を押すと、町 C が候補の位置へ動く"), Subsystem->GetDoc().FindTown(TownC)->Center.Equals(FixPos, 0.01));
+			TestFalse(TEXT("候補を当てた後は、誤りが無い"), Subsystem->GetLastCheck().HasError());
+			TestFalse(TEXT("候補が成立すると、保留案と候補は捨てる"), Subsystem->HasPending() || Panel->GetFixButtonTexts().Num() > 0);
+			TestEqual(TEXT("保留案が無くなると、重ねた輪郭も消える"), Panel->GetPendingOutlineCount(), 0);
+			TestEqual(TEXT("候補を当てた編集は、取り消しの積みに 1 つ入る"), Subsystem->GetUndoCount(), UndoBeforeFix + 1);
+			Panel->ClickTogglePending();
+		}
+	}
+
 	// 後片付け：写しの世界を消し、生成物を消して閉じる。正本の T1 は触っていない。
 	Subsystem->ClearGenerated();
 	Subsystem->CloseWorld();

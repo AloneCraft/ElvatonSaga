@@ -7,7 +7,7 @@ namespace
 {
 	constexpr int32 ClassCount = static_cast<int32>(EEvsTerrainClass::Count);
 
-	FORCEINLINE double SmoothStep01(double T)
+	FORCEINLINE double EvsMapSmoothStep01(double T)
 	{
 		T = FMath::Clamp(T, 0.0, 1.0);
 		return T * T * (3.0 - 2.0 * T);
@@ -255,7 +255,7 @@ FEvsArrangeResult EvsMapImport::Arrange(const FEvsTerrainMask& Source, double Wo
 	Shape.Height = H;
 	Shape.Classes = Out;
 	const TArray<float> SeaDist = DistanceField(Shape, [](C K) { return K == C::Sea; });
-	auto CoastFade = [&](int32 I, double FromM, double ToM) { return static_cast<float>(SmoothStep01((SeaDist[I] * CellM - FromM) / FMath::Max(1.0, ToM - FromM))); };
+	auto CoastFade = [&](int32 I, double FromM, double ToM) { return static_cast<float>(EvsMapSmoothStep01((SeaDist[I] * CellM - FromM) / FMath::Max(1.0, ToM - FromM))); };
 
 	// 4. 陸の中の分類を作り直す。元の割合を保ち、場所は「元の並び（ぼかして曲げた物）」と「新しいノイズ」を混ぜ具合で混ぜて決める。
 	auto Mix = [S](float Original, double Fresh) { return static_cast<float>((1.0 - S) * Original + S * Fresh); };
@@ -847,10 +847,10 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 		case C::Mountain:
 		case C::HighMountain:
 			// 山の分は、問い合わせのときに尾根の筋（0.65〜1 倍）を掛ける（G1 と同じ。頂上を平らにしない。DEC-118）。
-			Mountain = Settings.MountainPeakM * SmoothStep01(DistToNonMountain[Index] * CellM / Ramp);
+			Mountain = Settings.MountainPeakM * EvsMapSmoothStep01(DistToNonMountain[Index] * CellM / Ramp);
 			if (K == C::HighMountain)
 			{
-				High = Settings.HighExtraM * SmoothStep01(DistToNonHigh[Index] * CellM / Ramp);
+				High = Settings.HighExtraM * EvsMapSmoothStep01(DistToNonHigh[Index] * CellM / Ramp);
 			}
 			break;
 		default:
@@ -928,10 +928,10 @@ double FEvsMaskTerrain::HeightM(double InX, double InY) const
 	double SeaDist = Bilinear(SeaDistField, X, Y);
 	if (Settings.CoastNoiseM > 0.0 && SeaDist > 0.0)
 	{
-		const double Fade = SmoothStep01(SeaDist / Settings.CoastNoiseM);
+		const double Fade = EvsMapSmoothStep01(SeaDist / Settings.CoastNoiseM);
 		SeaDist = FMath::Max(0.0, SeaDist + Settings.CoastNoiseM * Fbm(X, Y, Settings.CoastNoiseWavelengthM, 2, 3000) * Fade);
 	}
-	const double CoastWeight = SmoothStep01(SeaDist / FMath::Max(1.0e-6, Settings.CoastWidthM));
+	const double CoastWeight = EvsMapSmoothStep01(SeaDist / FMath::Max(1.0e-6, Settings.CoastWidthM));
 
 	const double Land = Bilinear(LandField, X, Y);
 	double Result = SeaFloor + (Land - SeaFloor) * CoastWeight;
@@ -945,7 +945,7 @@ double FEvsMaskTerrain::HeightM(double InX, double InY) const
 		{
 			// 谷：|ノイズ| が 0 に近い筋を谷とし、山の高さを最大 ValleyDepthFraction だけ下げる。
 			// 山が高い所ほど深く刻む（山の高さの割合を掛ける）。掛ける数は 1 以下なので、刻んで高くなることはない。
-			const double Channel = 1.0 - SmoothStep01(FMath::Abs(NoiseSampler.NoiseValue(X, Y, Settings.ValleyWavelengthM, 4000)) / 0.6);
+			const double Channel = 1.0 - EvsMapSmoothStep01(FMath::Abs(NoiseSampler.NoiseValue(X, Y, Settings.ValleyWavelengthM, 4000)) / 0.6);
 			const double Share = FMath::Clamp(Mountain / Settings.MountainPeakM, 0.0, 1.0);
 			Factor *= 1.0 - FMath::Clamp(Settings.ValleyDepthFraction, 0.0, 1.0) * Channel * Share;
 		}

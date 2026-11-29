@@ -5,6 +5,8 @@
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldEdit.h"
 #include "Editor.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/World.h"
 #include "Styling/CoreStyle.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
@@ -158,6 +160,29 @@ public:
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("Import", "地図画像を取り込む"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnImport)) ]
 			]
+			// 新しい世界（05「新しい世界を作る」）：世界ID は上の「新しい世界ID」を使う。空の世界と、そのレベルを作る。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("NewWorldNameLabel", "表示名（空なら世界ID）"))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f)
+				[
+					SAssignNew(NewWorldNameBox, SEditableTextBox)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 6.f, 0.f)
+				[
+					SNew(STextBlock).Text(LOCTEXT("NewWorldSizeLabel", "広さ 4032m・種"))
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SAssignNew(NewWorldSeedBox, SSpinBox<int32>).MinValue(1).MaxValue(999999).Delta(1).MinDesiredWidth(80.f)
+					.Value(1 + static_cast<int32>(FDateTime::Now().GetTicks() % 999999))
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ Button(LOCTEXT("NewWorld", "新しい世界"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnNewWorld)) ]
+			]
 			// アレンジ（DEC-124）：取り込むときに、陸と島の並びと町の位置関係だけを残して作り直す。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
 			[
@@ -218,7 +243,7 @@ public:
 				SAssignNew(StatusText, STextBlock)
 				.ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
 				.AutoWrapText(true)
-				.Text(LOCTEXT("Initial", "動かすボタンの向きは、ビューポートの左下の軸の矢印（赤が X、緑が Y）と同じです。町は 50m、建物は 5m ずつ動きます。世界ID を入れるか「世界を選ぶ」で選び、「開く」を押してください（地図画像から新しい世界を作るときは「地図画像を取り込む」）。開くと検査してから、地形・街路・街道・建物を生成して反映します（数秒〜十数秒）。検査で誤りが出たときは反映しません。「取り消す」で戻せます。【形だけ】川・橋・植生の生成はまだありません。"))
+				.Text(LOCTEXT("Initial", "動かすボタンの向きは、ビューポートの左下の軸の矢印（赤が X、緑が Y）と同じです。町は 50m、建物は 5m ずつ動きます。世界ID を入れるか「世界を選ぶ」で選び、「開く」を押してください（地図画像から新しい世界を作るときは「地図画像を取り込む」）。開くと検査してから、地形・街路・街道・建物を生成して反映します（数秒〜十数秒）。検査で誤りが出たときは反映しません。「取り消す」で戻せます。検査で断られた編集は「保留案」として覚え、下の「修正候補」のボタンで直して当て直せます。"))
 			]
 			+ SVerticalBox::Slot().FillHeight(1.f).Padding(4.f)
 			[
@@ -240,6 +265,25 @@ public:
 				.SelectionMode(ESelectionMode::Single)
 				.OnGenerateRow(this, &SEvsWorldPanel::OnGenerateCheckRow)
 				.OnSelectionChanged_Lambda([this](TSharedPtr<FEvsPanelCheckRow> Row, ESelectInfo::Type) { SelectCheckTarget(Row); })
+			]
+			// 修正候補と保留案（実装仕様 04「不合格のときの動き」、05「専用タブの構成」）。断られた編集があるときだけ中身が出る。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
+				[
+					SAssignNew(FixSummaryText, STextBlock).Text(LOCTEXT("FixNone", "修正候補：なし"))
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton).Text_Lambda([this]() { return bShowPending ? LOCTEXT("HidePending", "保留案を隠す") : LOCTEXT("ShowPending", "保留案を表示"); })
+					.OnClicked(FOnClicked::CreateSP(this, &SEvsWorldPanel::OnTogglePending))
+					.IsEnabled_Lambda([]() { const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem(); return Subsystem && Subsystem->HasPending(); })
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SAssignNew(FixBox, SVerticalBox)
 			]
 		];
 		RefreshList();
@@ -318,6 +362,21 @@ public:
 	FReply ClickMove(double DX, double DY) { return OnMoveSelected(DX, DY); }
 	FReply ClickRemove() { return OnRemoveSelected(); }
 	FReply ClickUndo() { return OnUndo(); }
+	// 「新しい世界」を押したことにする（試験用。いまのレベルの保存を聞く窓は出さない）。
+	FReply ClickNewWorld(const FString& WorldId, const FString& DisplayName, int32 Seed)
+	{
+		NewWorldIdBox->SetText(FText::FromString(WorldId));
+		NewWorldNameBox->SetText(FText::FromString(DisplayName));
+		NewWorldSeedBox->SetValue(Seed);
+		return CreateNewWorld(false);
+	}
+	// 修正候補のボタン（上から Index 番目）を押したことにする。
+	FReply ClickFix(int32 Index) { return OnApplyFix(Index); }
+	FReply ClickTogglePending() { return OnTogglePending(); }
+	// 修正候補のボタンの文（上から順）。
+	TArray<FString> GetFixButtonTexts() const { return FixButtonTexts; }
+	bool IsShowingPending() const { return bShowPending; }
+	int32 GetPendingOutlineCount() const { return PendingOutlineCount; }
 	FReply ClickRedo() { return OnRedo(); }
 	// 検査結果の一覧（誤り → 注意 → 未確認）の文と、数の行。
 	TArray<FString> GetCheckRowTexts() const { TArray<FString> Texts; for (const TSharedPtr<FEvsPanelCheckRow>& Row : CheckRows) { Texts.Add(Row->Text); } return Texts; }
@@ -525,6 +584,138 @@ private:
 		if (CheckListView.IsValid())
 		{
 			CheckListView->RequestListRefresh();
+		}
+		RefreshFixes();
+	}
+
+	// 修正候補のボタンを作り直す。保留案が無くなったら、重ねた輪郭も消す。
+	void RefreshFixes()
+	{
+		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const bool bPending = Subsystem && Subsystem->HasPending();
+		FixButtonTexts.Reset();
+		if (FixBox.IsValid())
+		{
+			FixBox->ClearChildren();
+		}
+		if (bPending)
+		{
+			const TArray<FEvsFixSuggestion>& List = Subsystem->GetFixes();
+			for (int32 I = 0; I < List.Num(); ++I)
+			{
+				const FString Text = FString::Printf(TEXT("%s（%s %s）"), *List[I].Label, *List[I].CheckId, *List[I].TargetId);
+				FixButtonTexts.Add(Text);
+				if (FixBox.IsValid())
+				{
+					FixBox->AddSlot().AutoHeight().Padding(0.f, 2.f)
+					[
+						SNew(SButton).Text(FText::FromString(Text)).ToolTipText(FText::FromString(List[I].Description))
+						.OnClicked(FOnClicked::CreateSP(this, &SEvsWorldPanel::OnApplyFix, I))
+					];
+				}
+			}
+		}
+		if (FixSummaryText.IsValid())
+		{
+			FixSummaryText->SetText(FText::FromString(!bPending ? FString(TEXT("修正候補：なし"))
+				: FixButtonTexts.Num() > 0 ? FString::Printf(TEXT("修正候補 %d 件（押すと、断られた編集に当てて検査し直します）"), FixButtonTexts.Num())
+				: FString(TEXT("修正候補：見つかりませんでした（この誤りには候補を出さないか、近くに合格する位置がありません）"))));
+		}
+		if (bShowPending)
+		{
+			DrawPending(bPending);
+		}
+	}
+
+	FReply OnNewWorld() { return CreateNewWorld(true); }
+
+	FReply CreateNewWorld(bool bPromptSaveCurrent)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return FReply::Handled();
+		}
+		const FString WorldId = NewWorldIdBox->GetText().ToString().TrimStartAndEnd();
+		FString Summary;
+		TArray<FString> Errors;
+		SetStatus(TEXT("新しい世界を作っています…"));
+		if (Subsystem->CreateNewWorld(WorldId, NewWorldNameBox->GetText().ToString().TrimStartAndEnd(), 4032, NewWorldSeedBox->GetValue(), bPromptSaveCurrent, Summary, Errors))
+		{
+			WorldIdBox->SetText(FText::FromString(WorldId));
+			NewWorldIdBox->SetText(FText::FromString(UEvsWorldEditorSubsystem::SuggestNewWorldId()));
+			RefreshWorldOptions();
+			RefreshList();
+			Subsystem->RunCheck();
+			RefreshCheckList();
+			SetStatus(Summary + TEXT("。町はまだありません。") + MakeCheckSummary(Subsystem->GetLastCheck()));
+		}
+		else
+		{
+			SetStatus(TEXT("新しい世界を作れません：") + FString::Join(Errors, TEXT(" / ")));
+		}
+		return FReply::Handled();
+	}
+
+	FReply OnApplyFix(int32 Index)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return FReply::Handled();
+		}
+		const FString Label = Subsystem->GetFixes().IsValidIndex(Index) ? Subsystem->GetFixes()[Index].Label : FString();
+		FString Error;
+		if (Subsystem->ApplyFix(Index, Error))
+		{
+			RefreshList();
+			ApplyAndReport(FString::Printf(TEXT("修正候補「%s」を当てました"), *Label));
+		}
+		else
+		{
+			SetStatus(TEXT("修正候補を当てられません：") + Error);
+			RefreshCheckList();
+		}
+		return FReply::Handled();
+	}
+
+	FReply OnTogglePending()
+	{
+		bShowPending = !bShowPending;
+		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		DrawPending(bShowPending && Subsystem && Subsystem->HasPending());
+		return FReply::Handled();
+	}
+
+	// 保留案の輪郭（町の円・建物の箱）をビューポートに重ねる。
+	// 【暫定】仕様の「半透明で重ねる」の代わりに、橙色の線（消えない補助線）で描く。消すときはこのタブの補助線ごと消す。
+	void DrawPending(bool bDraw)
+	{
+		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		PendingOutlineCount = 0;
+		if (!World)
+		{
+			return;
+		}
+		FlushPersistentDebugLines(World);
+		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!bDraw || !Subsystem)
+		{
+			return;
+		}
+		const FColor Color(255, 140, 0);
+		for (const FEvsPendingOutline& O : Subsystem->GetPendingOutlines())
+		{
+			const FVector Center = O.CenterM * 100.0 + FVector(0.0, 0.0, 50.0);
+			if (O.bTown)
+			{
+				DrawDebugCircle(World, Center, O.RadiusM * 100.0, 96, Color, true, -1.f, 0, 60.f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+			}
+			else
+			{
+				DrawDebugBox(World, Center + FVector(0.0, 0.0, 250.0), FVector(O.SizeM.X * 50.0, O.SizeM.Y * 50.0, 300.0), FRotator(0.0, O.YawDeg, 0.0).Quaternion(), Color, true, -1.f, 0, 20.f);
+			}
+			++PendingOutlineCount;
 		}
 	}
 
@@ -824,6 +1015,8 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FEvsPanelItem>>> ListView;
 	TSharedPtr<SEditableTextBox> WorldIdBox;
 	TSharedPtr<SEditableTextBox> NewWorldIdBox;
+	TSharedPtr<SEditableTextBox> NewWorldNameBox;
+	TSharedPtr<SSpinBox<int32>> NewWorldSeedBox;
 	TSharedPtr<SSpinBox<double>> ArrangeStrengthBox;
 	TSharedPtr<SSpinBox<int32>> ArrangeSeedBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> WorldCombo;
@@ -832,6 +1025,11 @@ private:
 	TArray<TSharedPtr<FEvsPanelCheckRow>> CheckRows;
 	TSharedPtr<SListView<TSharedPtr<FEvsPanelCheckRow>>> CheckListView;
 	TSharedPtr<STextBlock> CheckSummaryText;
+	TSharedPtr<STextBlock> FixSummaryText;
+	TSharedPtr<SVerticalBox> FixBox;
+	TArray<FString> FixButtonTexts;
+	bool bShowPending = false;
+	int32 PendingOutlineCount = 0;
 	FDelegateHandle ChangedHandle;
 };
 
