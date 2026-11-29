@@ -153,6 +153,9 @@ public:
 	// 通行検査（実装仕様 07、DEC-139）：開いているレベルでナビメッシュを組み立て、人物を歩かせて結果を覚える。
 	// 【暫定】PIE は使わず、画面なしで一気に計算する（窓での見た目と PAS-4 の測定は手での確認）。反映の前の状態では行わない。
 	const FEvsPassageReport& RunPassageCheck(bool bShort);
+	// 通行検査を PIE で見せる（07「実行のしかた」の手動。DEC-148）。反映済みでなければ断る。エディターの世界のナビメッシュを組み立ててから PIE を始める。
+	// 終わったら（途中で止められたときも）報告を GetLastPassage へ入れ、OnDone を呼ぶ。
+	bool StartPassagePie(bool bShort, TFunction<void(const FEvsPassageReport&)> OnDone, FString& OutError);
 	const FEvsPassageReport& GetLastPassage() const { return LastPassage; }
 	// 生成物をすべて消し、意味データだけから全部を作り直す（全再生成）。
 	FEvsApplyResult RegenerateAll();

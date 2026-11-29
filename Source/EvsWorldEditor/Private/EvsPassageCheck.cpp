@@ -71,6 +71,21 @@ namespace EvsPassageImplEd
 		}
 		return L * 0.01;
 	}
+
+	// ナビメッシュで From → To を解き、Out へ足す（Out が空でなければ始点を重ねない）。部分経路は失敗。
+	bool Solve(UWorld* World, const FVector& From, const FVector& To, TArray<FVector>& Out)
+	{
+		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, From, To);
+		if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
+		{
+			return false;
+		}
+		for (int32 I = Out.Num() > 0 ? 1 : 0; I < Path->PathPoints.Num(); ++I)
+		{
+			Out.Add(Path->PathPoints[I]);
+		}
+		return true;
+	}
 }
 
 FString FEvsPassageReport::Summary() const
@@ -86,16 +101,58 @@ FString FEvsPassageReport::Summary() const
 		Arrived += P.bArrived ? 1 : 0;
 		LongestStill = FMath::Max(LongestStill, P.LongestStillSec);
 	}
-	return FString::Printf(TEXT("通行検査（%s・%d 人、%s → %s%s）：%s。着いた人 %d / %d（PAS-1 %s）・最長の停止 %.1f 秒（PAS-2 %s）・最後の到着 %.0f 秒／上限 %.0f 秒（PAS-3 %s）・Mass の誤り %d 件（PAS-5 %s）・経路の引き直し %d 回。PAS-4（60fps）は窓での測定が要るので未確認"),
+	return FString::Printf(TEXT("通行検査（%s・%d 人、%s → %s%s）：%s。着いた人 %d / %d（PAS-1 %s）・最長の停止 %.1f 秒（PAS-2 %s）・最後の到着 %.0f 秒／上限 %.0f 秒（PAS-3 %s）・Mass の誤り %d 件（PAS-5 %s）・経路の引き直し %d 回。%s"),
 		bShort ? TEXT("短い版") : TEXT("全行程"), Count, *TownB, bShort ? TEXT("橋の 100m 先") : *TownC, bShort ? TEXT("") : *FString::Printf(TEXT("（%s から出発）"), *TownA),
 		Passed() ? TEXT("合格") : TEXT("不合格"), Arrived, People.Num(), Pas1 ? TEXT("合格") : TEXT("不合格"), LongestStill, Pas2 ? TEXT("合格") : TEXT("不合格"),
-		EndSec, TimeLimitSec, Pas3 ? TEXT("合格") : TEXT("不合格"), MassErrors, Pas5 ? TEXT("合格") : TEXT("不合格"), Replans);
+		EndSec, TimeLimitSec, Pas3 ? TEXT("合格") : TEXT("不合格"), MassErrors, Pas5 ? TEXT("合格") : TEXT("不合格"), Replans,
+		bFrameMeasured ? *FString::Printf(TEXT("PIE のフレーム時間：平均 %.1fms・最悪 1%% %.1fms（PAS-4 の目安 %s。合否は基準機・1920×1080 で測ったときだけ）"), FrameMsAvg, FrameMsWorst1, Pas4 ? TEXT("内") : TEXT("外"))
+		               : TEXT("PAS-4（60fps）は PIE での測定が要るので未確認"));
 }
 
-FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, const FEvsPassageSettings& Settings)
+// 通行検査の途中の状態（Begin から Finish まで）。
+struct FEvsPassageRunState
+{
+	TWeakObjectPtr<UWorld> World;
+	TWeakObjectPtr<UEvsPathSubsystem> Paths;
+	FEvsPassageSettings Settings;
+	TArray<FVector> Starts;
+	TArray<FVector> Goals;
+	FVector BWaypoint = FVector::ZeroVector;
+	bool bHasB = false;
+	double Limit = 0.0;
+	TArray<TSet<int32>> Seen;
+	TMap<int32, TPair<float, FVector>> Progress;	// 人物 → (調べた時刻, そのときの位置)
+	TSet<int32> PassedB;	// 全行程で、町 B の広場（3m 以内）を通った人。引き直しでも、町 B を飛ばさない
+	int32 Replans = 0;
+	float LastCheckSec = 0.f;
+	TArray<double> StepMs;
+	TArray<double> FrameMs;
+	EvsPassageImplEd::FErrorCounter Errors;
+	bool bRunning = false;
+	FString AbortReason;
+};
+
+FEvsPassageRun::FEvsPassageRun() = default;
+
+FEvsPassageRun::~FEvsPassageRun()
+{
+	if (State.IsValid())
+	{
+		GLog->RemoveOutputDevice(&State->Errors);
+		if (UEvsPathSubsystem* Paths = State->Paths.Get())
+		{
+			Paths->Clear();
+		}
+	}
+}
+
+bool FEvsPassageRun::Begin(UWorld* World, const FEvsWorldDoc& Doc, const FEvsPassageSettings& Settings)
 {
 	using namespace EvsPassageImplEd;
-	FEvsPassageReport Report;
+	Report = FEvsPassageReport();
+	State = MakeUnique<FEvsPassageRunState>();
+	State->World = World;
+	State->Settings = Settings;
 	Report.WorldId = Doc.World.WorldId;
 	Report.bShort = Settings.bShort;
 	Report.Count = FMath::Clamp(Settings.Count, 10, 300);
@@ -104,7 +161,7 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 	if (!Nav || !Nav->GetDefaultNavDataInstance() || !Paths)
 	{
 		Report.Error = TEXT("ナビメッシュか、経路の預かり（UEvsPathSubsystem）がありません。反映してナビメッシュを組み立ててから実行してください");
-		return Report;
+		return false;
 	}
 	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	Report.PlanHash = EvsWorldGen::PlanHash(Plan);
@@ -182,7 +239,7 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 	if (Report.TownB.IsEmpty())
 	{
 		Report.Error = TEXT("街道が 2 本以上つながった町がありません（町 A → B → C の行程を作れません）");
-		return Report;
+		return false;
 	}
 
 	// 2. 出発の位置と、行き先（待機位置）。
@@ -210,7 +267,7 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 		if (!Road)
 		{
 			Report.Error = FString::Printf(TEXT("町 %s から出る街道に橋がありません（短い版の行程を作れません）"), *Report.TownB);
-			return Report;
+			return false;
 		}
 		const FVector2D BCenter = Plaza(Report.TownB).GetValue();
 		const bool bFromStart = FVector2D::Distance(Road->PointsM[0], BCenter) < FVector2D::Distance(Road->PointsM.Last(), BCenter);
@@ -314,25 +371,13 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 	if (Starts.Num() < N || Goals.Num() < N || Goals.Contains(FVector::ZeroVector))
 	{
 		Report.Error = FString::Printf(TEXT("出発（%d）か行き先（%d）の位置が、ナビメッシュの上に %d 人分とれません"), Starts.Num(), Goals.Num(), N);
-		return Report;
+		return false;
 	}
 	// 3. 経路を解いて預ける。部分経路しか無い人は、その時点で到達不能にする（07「経路」の 5）。
 	Paths->Clear();
-	FVector BWaypoint;
+	FVector BWaypoint = FVector::ZeroVector;
 	const bool bHasB = !Settings.bShort && OnNav(Plaza(Report.TownB).GetValue(), BWaypoint);
-	auto Solve = [&](const FVector& From, const FVector& To, TArray<FVector>& Out) -> bool
-	{
-		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(World, From, To);
-		if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
-		{
-			return false;
-		}
-		for (int32 I = Out.Num() > 0 ? 1 : 0; I < Path->PathPoints.Num(); ++I)
-		{
-			Out.Add(Path->PathPoints[I]);
-		}
-		return true;
-	};
+	auto Solve = [World](const FVector& From, const FVector& To, TArray<FVector>& Out) { return EvsPassageImplEd::Solve(World, From, To, Out); };
 	for (int32 I = 0; I < N; ++I)
 	{
 		FEvsPassagePerson Person;
@@ -353,96 +398,210 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 	}
 	Report.TimeLimitSec = 2.0 * (Report.LongestPathM / 4.5) + 30.0;
 
-	// 4. 歩かせる。制限時間は PAS-3 の上限 + 60 秒。
-	FErrorCounter Errors;
-	GLog->AddOutputDevice(&Errors);
-	TArray<double> StepMs;
-	const double Limit = Report.TimeLimitSec + 60.0;
-	TArray<TSet<int32>> Seen;
-	Seen.SetNum(Report.Points.Num());
-	int32 StepNo = 0;
-	int32 Replans = 0;
-	TMap<int32, TPair<float, FVector>> Progress;	// 人物 → (調べた時刻, そのときの位置)
-	TSet<int32> PassedB;	// 全行程で、町 B の広場（3m 以内）を通った人。引き直しでも、町 B を飛ばさない
-	while (Paths->NumWalkers() > 0 && Paths->GetTime() < Limit)
+	State->Paths = Paths;
+	State->Goals = Goals;
+	State->Starts = Starts;
+	State->BWaypoint = BWaypoint;
+	State->bHasB = bHasB;
+	State->Limit = Report.TimeLimitSec + 60.0;
+	State->Seen.SetNum(Report.Points.Num());
+	GLog->AddOutputDevice(&State->Errors);
+	State->bRunning = true;
+	return true;
+}
+
+bool FEvsPassageRun::IsRunning() const
+{
+	return State.IsValid() && State->bRunning;
+}
+
+TArray<FEvsWalkerState> FEvsPassageRun::GetWalkers() const
+{
+	return (State.IsValid() && State->Paths.IsValid()) ? State->Paths->GetWalkers() : TArray<FEvsWalkerState>();
+}
+
+FVector FEvsPassageRun::GetStartCenterCm() const
+{
+	FVector Sum = FVector::ZeroVector;
+	if (State.IsValid() && State->Starts.Num() > 0)
 	{
+		for (const FVector& P : State->Starts)
+		{
+			Sum += P;
+		}
+		Sum /= State->Starts.Num();
+	}
+	return Sum;
+}
+
+void FEvsPassageRun::AddFrameMs(double Ms)
+{
+	if (IsRunning())
+	{
+		State->FrameMs.Add(Ms);
+	}
+}
+
+bool FEvsPassageRun::Tick(float DtSec)
+{
+	if (!IsRunning())
+	{
+		return false;
+	}
+	UEvsPathSubsystem* Paths = State->Paths.Get();
+	if (!Paths)
+	{
+		Abort(TEXT("経路の預かりが無くなりました（世界が閉じられた）"));
+		return false;
+	}
+	// 1 歩は Settings.DtSec まで。長いフレームは分けて進める。
+	float Left = DtSec;
+	while (Left > 1e-4f && State->bRunning)
+	{
+		const float Dt = FMath::Min(Left, State->Settings.DtSec);
+		Left -= Dt;
 		const double T0 = FPlatformTime::Seconds();
-		Paths->Step(Settings.DtSec);
-		StepMs.Add((FPlatformTime::Seconds() - T0) * 1000.0);
-		if (++StepNo % 5 != 0)
+		Paths->Step(Dt);
+		State->StepMs.Add((FPlatformTime::Seconds() - T0) * 1000.0);
+		// 0.5 秒ごとに、進めない人の引き直しと、門・橋・扉の通過を見る（0.1 秒刻みなら 5 歩ごと）。
+		if (Paths->GetTime() - State->LastCheckSec >= 0.5f - 1e-3f)
+		{
+			State->LastCheckSec = Paths->GetTime();
+			Check();
+		}
+		if (Paths->NumWalkers() == 0 || Paths->GetTime() >= State->Limit)
+		{
+			State->bRunning = false;
+		}
+	}
+	return State->bRunning;
+}
+
+void FEvsPassageRun::Check()
+{
+	UEvsPathSubsystem* Paths = State->Paths.Get();
+	UWorld* World = State->World.Get();
+	const bool bHasB = State->bHasB;
+	const FVector BWaypoint = State->BWaypoint;
+	const TArray<FVector>& Goals = State->Goals;
+	auto Solve = [World](const FVector& From, const FVector& To, TArray<FVector>& Out) { return EvsPassageImplEd::Solve(World, From, To, Out); };
+	bool bAll = true;
+	const TArray<FEvsWalkerState> Now = Paths->GetWalkers();
+	// 進めなくなった人（4 秒で 1m 未満）の経路を、今の位置から行き先まで引き直す。押し合って扉から家へ押し込まれた人などが、
+	// 壁の向こうの経路点へまっすぐ向かい続けて出られなくなるのを防ぐ（DEC-139）。
+	for (const FEvsWalkerState& W : Now)
+	{
+		if (W.bArrived)
 		{
 			continue;
 		}
-		bool bAll = true;
-		const TArray<FEvsWalkerState> Now = Paths->GetWalkers();
-		// 進めなくなった人（4 秒で 1m 未満）の経路を、今の位置から行き先まで引き直す。押し合って扉から家へ押し込まれた人などが、
-		// 壁の向こうの経路点へまっすぐ向かい続けて出られなくなるのを防ぐ（DEC-139）。
-		for (const FEvsWalkerState& W : Now)
+		if (bHasB && FVector::Dist2D(W.Location, BWaypoint) < 300.0)
 		{
-			if (W.bArrived)
-			{
-				continue;
-			}
-			if (bHasB && FVector::Dist2D(W.Location, BWaypoint) < 300.0)
-			{
-				PassedB.Add(W.PersonId);
-			}
-			TPair<float, FVector>& Last = Progress.FindOrAdd(W.PersonId, TPair<float, FVector>(Paths->GetTime(), W.Location));
-			if (Paths->GetTime() - Last.Key < 4.f)
-			{
-				continue;
-			}
-			if (FVector::Dist2D(W.Location, Last.Value) < 100.0)
-			{
-				TArray<FVector> Again;
-				Again.Add(W.Location);
-				const bool bViaB = bHasB && !PassedB.Contains(W.PersonId);
-				const bool bSolved = bViaB ? (Solve(W.Location, BWaypoint, Again) && Solve(BWaypoint, Goals[W.PersonId], Again)) : Solve(W.Location, Goals[W.PersonId], Again);
-				if (bSolved && Paths->ReplacePath(W.PersonId, Resample(Again)))
-				{
-					++Replans;
-				}
-			}
-			Last = TPair<float, FVector>(Paths->GetTime(), W.Location);
+			State->PassedB.Add(W.PersonId);
 		}
-		for (const FEvsWalkerState& W : Now)
+		TPair<float, FVector>& Last = State->Progress.FindOrAdd(W.PersonId, TPair<float, FVector>(Paths->GetTime(), W.Location));
+		if (Paths->GetTime() - Last.Key < 4.f)
 		{
-			bAll &= W.bArrived;
-			for (int32 K = 0; K < Report.Points.Num(); ++K)
+			continue;
+		}
+		if (FVector::Dist2D(W.Location, Last.Value) < 100.0)
+		{
+			TArray<FVector> Again;
+			Again.Add(W.Location);
+			const bool bViaB = bHasB && !State->PassedB.Contains(W.PersonId);
+			const bool bSolved = bViaB ? (Solve(W.Location, BWaypoint, Again) && Solve(BWaypoint, Goals[W.PersonId], Again)) : Solve(W.Location, Goals[W.PersonId], Again);
+			if (bSolved && Paths->ReplacePath(W.PersonId, EvsPassageImplEd::Resample(Again)))
 			{
-				FEvsPassagePoint& Point = Report.Points[K];
-				if (!Seen[K].Contains(W.PersonId) && FVector2D::Distance(FVector2D(W.Location.X, W.Location.Y) * 0.01, Point.PosM) <= Point.RadiusM)
-				{
-					Seen[K].Add(W.PersonId);
-					Point.FirstSec = Point.FirstSec < 0.f ? Paths->GetTime() : Point.FirstSec;
-					Point.LastSec = Paths->GetTime();
-				}
+				++State->Replans;
 			}
 		}
-		if (bAll)
+		Last = TPair<float, FVector>(Paths->GetTime(), W.Location);
+	}
+	for (const FEvsWalkerState& W : Now)
+	{
+		bAll &= W.bArrived;
+		for (int32 K = 0; K < Report.Points.Num(); ++K)
 		{
-			break;
+			FEvsPassagePoint& Point = Report.Points[K];
+			if (!State->Seen[K].Contains(W.PersonId) && FVector2D::Distance(FVector2D(W.Location.X, W.Location.Y) * 0.01, Point.PosM) <= Point.RadiusM)
+			{
+				State->Seen[K].Add(W.PersonId);
+				Point.FirstSec = Point.FirstSec < 0.f ? Paths->GetTime() : Point.FirstSec;
+				Point.LastSec = Paths->GetTime();
+			}
 		}
 	}
-	GLog->RemoveOutputDevice(&Errors);
-	Report.EndSec = Paths->GetTime();
-	Report.Replans = Replans;
-	for (int32 K = 0; K < Report.Points.Num(); ++K)
+	if (bAll)
 	{
-		Report.Points[K].Passed = Seen[K].Num();
+		State->bRunning = false;
 	}
-	if (StepMs.Num() > 0)
+}
+
+const FEvsPassageReport& FEvsPassageRun::Abort(const FString& Why)
+{
+	if (State.IsValid())
 	{
+		State->bRunning = false;
+		State->AbortReason = Why;
+	}
+	return Finish();
+}
+
+namespace EvsPassageImplEd
+{
+	void Percentiles(const TArray<double>& Ms, double& OutAvg, double& OutWorst1, double& OutMax)
+	{
+		if (Ms.Num() == 0)
+		{
+			return;
+		}
 		double Sum = 0.0;
-		for (const double Ms : StepMs) { Sum += Ms; }
-		Report.StepMsAvg = Sum / StepMs.Num();
-		TArray<double> Sorted = StepMs;
+		for (const double V : Ms) { Sum += V; }
+		OutAvg = Sum / Ms.Num();
+		TArray<double> Sorted = Ms;
 		Sorted.Sort([](double A, double B) { return A > B; });
 		const int32 Worst = FMath::Max(1, Sorted.Num() / 100);
 		double WorstSum = 0.0;
 		for (int32 I = 0; I < Worst; ++I) { WorstSum += Sorted[I]; }
-		Report.StepMsWorst1 = WorstSum / Worst;
-		Report.StepMsMax = Sorted[0];
+		OutWorst1 = WorstSum / Worst;
+		OutMax = Sorted[0];
+	}
+}
+
+const FEvsPassageReport& FEvsPassageRun::Finish()
+{
+	using namespace EvsPassageImplEd;
+	if (!State.IsValid() || !State->Paths.IsValid())
+	{
+		if (State.IsValid())
+		{
+			GLog->RemoveOutputDevice(&State->Errors);
+		}
+		State.Reset();
+		if (Report.Error.IsEmpty())
+		{
+			Report.Error = TEXT("通行検査が始まっていません");
+		}
+		return Report;
+	}
+	State->bRunning = false;
+	UEvsPathSubsystem* Paths = State->Paths.Get();
+	const FEvsPassageSettings& Settings = State->Settings;
+	FErrorCounter& Errors = State->Errors;
+	GLog->RemoveOutputDevice(&Errors);
+	Report.EndSec = Paths->GetTime();
+	Report.Replans = State->Replans;
+	for (int32 K = 0; K < Report.Points.Num(); ++K)
+	{
+		Report.Points[K].Passed = State->Seen[K].Num();
+	}
+	Percentiles(State->StepMs, Report.StepMsAvg, Report.StepMsWorst1, Report.StepMsMax);
+	if (State->FrameMs.Num() > 0)
+	{
+		Report.bFrameMeasured = true;
+		Report.Frames = State->FrameMs.Num();
+		Percentiles(State->FrameMs, Report.FrameMsAvg, Report.FrameMsWorst1, Report.FrameMsMax);
+		Report.Pas4 = Report.FrameMsAvg <= 16.7 && Report.FrameMsWorst1 <= 33.3;
 	}
 
 	// 5. 判定（07「合格の条件」）。
@@ -476,8 +635,9 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 	}
 	Report.Pas3 = Report.Pas1 && LastArrival <= Report.TimeLimitSec;
 	Report.Pas5 = Errors.Count == 0;
-	Report.bRan = true;
-	auto Issue = [&Report](const TCHAR* Check, EEvsCheckSeverity Severity, const FString& Target, const FString& Message, const FVector2D& At)
+	Report.bRan = State->AbortReason.IsEmpty();
+	Report.Error = State->AbortReason;
+	auto Issue = [this](const TCHAR* Check, EEvsCheckSeverity Severity, const FString& Target, const FString& Message, const FVector2D& At)
 	{
 		FEvsCheckIssue I;
 		I.CheckId = Check;
@@ -571,16 +731,36 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 		}
 		Root->SetArrayField(TEXT("passages"), PointsJson);
 		const TSharedRef<FJsonObject> Frame = MakeShared<FJsonObject>();
-		Frame->SetStringField(TEXT("note"), TEXT("画面なしの 1 歩の処理時間（参考）。PAS-4 は窓での測定が要るので未確認"));
-		Frame->SetNumberField(TEXT("avgMs"), Report.StepMsAvg);
-		Frame->SetNumberField(TEXT("worst1PercentMs"), Report.StepMsWorst1);
-		Frame->SetNumberField(TEXT("maxMs"), Report.StepMsMax);
+			if (Report.bFrameMeasured)
+		{
+			Frame->SetStringField(TEXT("source"), TEXT("PIE"));
+			Frame->SetStringField(TEXT("note"), TEXT("PIE のフレーム時間。基準機（RTX 4060 Ti）・1920×1080 で測ったときだけ PAS-4 の合否に使う"));
+			Frame->SetNumberField(TEXT("frames"), Report.Frames);
+			Frame->SetNumberField(TEXT("avgMs"), Report.FrameMsAvg);
+			Frame->SetNumberField(TEXT("worst1PercentMs"), Report.FrameMsWorst1);
+			Frame->SetNumberField(TEXT("maxMs"), Report.FrameMsMax);
+		}
+		else
+		{
+			Frame->SetStringField(TEXT("source"), TEXT("headless"));
+			Frame->SetStringField(TEXT("note"), TEXT("画面なしの 1 歩の処理時間（参考）。PAS-4 は PIE での測定が要るので未確認"));
+			Frame->SetNumberField(TEXT("avgMs"), Report.StepMsAvg);
+			Frame->SetNumberField(TEXT("worst1PercentMs"), Report.StepMsWorst1);
+			Frame->SetNumberField(TEXT("maxMs"), Report.StepMsMax);
+		}
 		Root->SetObjectField(TEXT("frameTime"), Frame);
 		const TSharedRef<FJsonObject> Pas = MakeShared<FJsonObject>();
 		Pas->SetBoolField(TEXT("PAS-1"), Report.Pas1);
 		Pas->SetBoolField(TEXT("PAS-2"), Report.Pas2);
 		Pas->SetBoolField(TEXT("PAS-3"), Report.Pas3);
-		Pas->SetStringField(TEXT("PAS-4"), TEXT("未確認"));
+			if (Report.bFrameMeasured)
+		{
+			Pas->SetBoolField(TEXT("PAS-4"), Report.Pas4);
+		}
+		else
+		{
+			Pas->SetStringField(TEXT("PAS-4"), TEXT("未確認"));
+		}
 		Pas->SetBoolField(TEXT("PAS-5"), Report.Pas5);
 		Root->SetObjectField(TEXT("pas"), Pas);
 		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Passage"));
@@ -592,5 +772,19 @@ FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, c
 		FFileHelper::SaveStringToFile(Text, *Report.JsonPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
 	Paths->Clear();
+	State.Reset();
 	return Report;
+}
+
+FEvsPassageReport EvsPassageCheck::Run(UWorld* World, const FEvsWorldDoc& Doc, const FEvsPassageSettings& Settings)
+{
+	FEvsPassageRun RunState;
+	if (!RunState.Begin(World, Doc, Settings))
+	{
+		return RunState.Finish();
+	}
+	while (RunState.Tick(Settings.DtSec))
+	{
+	}
+	return RunState.Finish();
 }

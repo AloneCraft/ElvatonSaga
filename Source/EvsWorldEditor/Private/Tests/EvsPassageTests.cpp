@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Tests/AutomationCommon.h"
 #include "EvsPassageCheck.h"
+#include "EvsPassagePie.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldPanel.h"
 
@@ -194,6 +195,88 @@ bool FEvsPassagePanelTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("ボタンを押すと、通行検査の要約が状態の文に出る"), Status.Contains(TEXT("通行検査（全行程")));
 		TestTrue(TEXT("T1 の通行検査は合格する"), Status.Contains(TEXT("：合格")) && Subsystem->GetLastPassage().Passed());
 		TestTrue(TEXT("報告の JSON の場所が出る"), Status.Contains(TEXT("報告：")) && FPaths::FileExists(Subsystem->GetLastPassage().JsonPath));
+		Subsystem->ClearGenerated();
+		Subsystem->CloseWorld();
+		return true;
+	}));
+	return true;
+}
+
+// 通行検査を PIE で見せる（DEC-148）：専用タブのボタンで PIE を始め、人を円柱で描いて歩かせ、終わると PIE が止まる。
+// フレーム時間（PAS-4）が報告に入る。画面なしの実行で測った値なので、PAS-4 の合否は見ない（基準機での測定は手での確認 H-128）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPassagePieTest, "EvsGpu.Mass.Passage.Pie", EvsPassageTest::TestFlags)
+bool FEvsPassagePieTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("この試験は GPU が要る（Tools/test_gpu.bat）"));
+		return false;
+	}
+	UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("サブシステム"), Subsystem) || !UEditorLoadingAndSavingUtils::NewBlankMap(false))
+	{
+		return false;
+	}
+	Subsystem->CloseWorld();
+	TSharedRef<SEvsWorldPanel> Panel = SNew(SEvsWorldPanel);
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("T1 を開ける"), Subsystem->OpenWorld(TEXT("T1"), Errors)) || !TestTrue(TEXT("反映できる"), Subsystem->ApplyToLevel().bOk))
+	{
+		Subsystem->CloseWorld();
+		return false;
+	}
+	TSharedRef<double> Begin = MakeShared<double>(FPlatformTime::Seconds());
+	TSharedRef<int32> Phase = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Panel, Subsystem, Begin, Phase]() -> bool
+	{
+		if (*Phase == 0)
+		{
+			UWorld* W = GEditor->GetEditorWorldContext().World();
+			UNavigationSystemV1* Nav = W ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(W) : nullptr;
+			if (Nav && Nav->IsNavigationBuildingLocked(static_cast<uint8>(~ENavigationBuildLock::NoUpdateInEditor)) && FPlatformTime::Seconds() - *Begin < 60.0)
+			{
+				return false;
+			}
+			Panel->ClickPassagePie(true);
+			AddInfo(Panel->GetStatusText());
+			if (!TestTrue(TEXT("ボタンで PIE の通行検査を始められる"), EvsPassagePie::IsRunning()))
+			{
+				Subsystem->CloseWorld();
+				return true;
+			}
+			*Phase = 1;
+			*Begin = FPlatformTime::Seconds();
+			return false;
+		}
+		if (*Phase == 1)
+		{
+			if (EvsPassagePie::IsRunning() || GEditor->PlayWorld)
+			{
+				if (FPlatformTime::Seconds() - *Begin < 900.0)
+				{
+					return false;	// 歩き終わって PIE が止まるのを待つ
+				}
+				AddError(TEXT("PIE の通行検査が 900 秒で終わらない"));
+				EvsPassagePie::Stop();
+				*Phase = 2;
+				return false;
+			}
+			const FEvsPassageReport& Report = Subsystem->GetLastPassage();
+			AddInfo(FString::Printf(TEXT("PIE の通行検査にかかった実時間 %.1f 秒"), FPlatformTime::Seconds() - *Begin));
+			AddInfo(Report.Summary());
+			EvsPassageTest::VerifyCommon(*this, Report);
+			TestTrue(TEXT("フレーム時間が測られる（PAS-4 の材料）"), Report.bFrameMeasured && Report.Frames > 30 && Report.FrameMsAvg > 0.0);
+			TestEqual(TEXT("人が 100 人描かれる"), EvsPassagePie::GetMaxShownWalkers(), 100);
+			TestTrue(TEXT("視点を出発地点の上空へ置ける"), EvsPassagePie::WasViewPlaced());
+			TestTrue(TEXT("終わると、要約が状態の文に出る"), Panel->GetStatusText().Contains(TEXT("PIE のフレーム時間")));
+			TestTrue(TEXT("終わると PIE が止まる"), GEditor->PlayWorld == nullptr);
+			*Phase = 2;
+			return false;
+		}
+		if (GEditor->PlayWorld)
+		{
+			return false;	// PIE が閉じるのを待ってから片付ける
+		}
 		Subsystem->ClearGenerated();
 		Subsystem->CloseWorld();
 		return true;

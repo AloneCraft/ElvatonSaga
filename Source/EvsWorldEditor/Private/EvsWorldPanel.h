@@ -166,6 +166,7 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Apply", "生成して反映"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSync)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Regenerate", "全再生成"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRegenerate)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Passage", "通行検査"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnPassage)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("PassagePie", "通行検査を PIE で見る"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnPassagePie)) ]
 			]
 			// 地図画像から新しい世界を作る（ファイルを選ぶ → WorldData/<新しい世界ID> へ取り込む → 開いて反映）。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -408,6 +409,7 @@ public:
 	FReply ClickContext(EEvsContextAction Action) { return RunContextAction(Action); }
 	void ClearRowSelection() { if (ListView.IsValid()) { ListView->ClearSelection(); } }
 	FReply ClickPassage() { return OnPassage(); }
+	FReply ClickPassagePie(bool bShort) { return StartPassagePie(bShort); }
 	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
 	FReply ClickAddProtectAt(const FVector2D& CenterM) { return AddProtectNear(CenterM); }
 	FReply ClickMarkConnectFrom() { return OnMarkConnectFrom(); }
@@ -706,6 +708,36 @@ private:
 		const FEvsPassageReport& Report = Subsystem->RunPassageCheck(false);
 		RefreshCheckList();
 		SetStatus(Report.Summary() + (Report.JsonPath.IsEmpty() ? FString() : TEXT("。報告：") + Report.JsonPath));
+		return FReply::Handled();
+	}
+
+	FReply OnPassagePie() { return StartPassagePie(false); }
+
+	// 通行検査を PIE で見せる（DEC-148）。新しい窓で人が歩き、終わると PIE が止まって、要約が状態の文と検査の一覧に出る。
+	FReply StartPassagePie(bool bShort)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return FReply::Handled();
+		}
+		TWeakPtr<SEvsWorldPanel> Weak = StaticCastSharedRef<SEvsWorldPanel>(AsShared());
+		FString Error;
+		if (Subsystem->StartPassagePie(bShort, [Weak](const FEvsPassageReport& Report)
+		{
+			if (const TSharedPtr<SEvsWorldPanel> Self = Weak.Pin())
+			{
+				Self->RefreshCheckList();
+				Self->SetStatus(Report.Summary() + (Report.JsonPath.IsEmpty() ? FString() : TEXT("。報告：") + Report.JsonPath));
+			}
+		}, Error))
+		{
+			SetStatus(TEXT("通行検査を PIE で始めます。新しい窓で人が歩きます（終わると自動で止まります。視点は W・A・S・D とマウスで動かせます）"));
+		}
+		else
+		{
+			SetStatus(TEXT("通行検査を PIE で始められません：") + Error);
+		}
 		return FReply::Handled();
 	}
 

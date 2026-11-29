@@ -1,4 +1,5 @@
 #include "EvsWorldEditorSubsystem.h"
+#include "EvsPassagePie.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -914,6 +915,38 @@ const FEvsPassageReport& UEvsWorldEditorSubsystem::RunPassageCheck(bool bShort)
 	Settings.bShort = bShort;
 	LastPassage = EvsPassageCheck::Run(World, Doc, Settings);
 	return LastPassage;
+}
+
+bool UEvsWorldEditorSubsystem::StartPassagePie(bool bShort, TFunction<void(const FEvsPassageReport&)> OnDone, FString& OutError)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	FString Applied, Current;
+	if (!bOpen || !World || GetLevelState(Applied, Current) != ELevelState::UpToDate)
+	{
+		OutError = TEXT("レベルの生成物が意味データと合っていません。先に反映してください");
+		return false;
+	}
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!Nav || Nav->IsNavigationBuildingLocked(static_cast<uint8>(~ENavigationBuildLock::NoUpdateInEditor)))
+	{
+		OutError = TEXT("ナビメッシュを組み立てられません（マップを開いた直後の読み込み待ち）。少し待ってから押してください");
+		return false;
+	}
+	Nav->Build();	// PIE の世界は、この世界の写しから始まる
+	FEvsPassageSettings Settings;
+	Settings.bShort = bShort;
+	TWeakObjectPtr<UEvsWorldEditorSubsystem> Weak(this);
+	return EvsPassagePie::Start(Doc, Settings, [Weak, OnDone](const FEvsPassageReport& Report)
+	{
+		if (UEvsWorldEditorSubsystem* Self = Weak.Get())
+		{
+			Self->LastPassage = Report;
+		}
+		if (OnDone)
+		{
+			OnDone(Report);
+		}
+	}, OutError);
 }
 
 UEvsWorldEditorSubsystem::ELevelState UEvsWorldEditorSubsystem::GetLevelState(FString& OutAppliedHash, FString& OutDocHash) const
