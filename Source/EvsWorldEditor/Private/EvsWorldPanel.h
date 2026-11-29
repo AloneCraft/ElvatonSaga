@@ -842,6 +842,25 @@ private:
 		{
 			ListView->SetSelection(Items[0]);
 		}
+		// レベルに生成物があれば、意味データと比べる（04「版と競合」）。最新なら作り直さない。古ければ知らせるだけで、自動では作り直さない。
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		FString AppliedHash, DocHash;
+		const UEvsWorldEditorSubsystem::ELevelState State = Subsystem ? Subsystem->GetLevelState(AppliedHash, DocHash) : UEvsWorldEditorSubsystem::ELevelState::NoGenerated;
+		if (State == UEvsWorldEditorSubsystem::ELevelState::UpToDate && Subsystem->AdoptLevel())
+		{
+			Subsystem->RunCheck();
+			RefreshCheckList();
+			SetStatus(Prefix + TEXT("。レベルの生成物は意味データと一致しているので、作り直しませんでした。") + MakeCheckSummary(Subsystem->GetLastCheck()));
+			return;
+		}
+		if (State == UEvsWorldEditorSubsystem::ELevelState::Stale)
+		{
+			Subsystem->RunCheck();
+			RefreshCheckList();
+			SetStatus(FString::Printf(TEXT("%s。生成物が古い：レベルの生成物（計画 %s）が、意味データ（計画 %s）と合いません。「全再生成」で作り直してください（自動では作り直しません）。%s"),
+				*Prefix, *AppliedHash.Left(8), *DocHash.Left(8), *MakeCheckSummary(Subsystem->GetLastCheck())));
+			return;
+		}
 		ApplyAndReport(Prefix);
 	}
 

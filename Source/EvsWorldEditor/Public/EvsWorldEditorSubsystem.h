@@ -124,6 +124,11 @@ public:
 	// 反映の後に CHK-U2・U3 を行い、結果を GetLastApply().PostIssues に入れる。
 	// bWriteLandscape が false なら、建物・街路・街道だけを置き直す（自動試験の短縮用）。
 	FEvsApplyResult ApplyToLevel(bool bWriteLandscape = true);
+	// 開いているレベルの生成物の状態（実装仕様 04「版と競合」）。レベルの世界情報の「反映済みの計画ハッシュ」と、意味データから求めたハッシュを比べる。
+	enum class ELevelState : uint8 { NoGenerated, UpToDate, Stale };
+	ELevelState GetLevelState(FString& OutAppliedHash, FString& OutDocHash) const;
+	// レベルの生成物が最新（UpToDate）なら、作り直さずに「反映済み」として使う（増分の元にし、取っ手を置く）。最新でなければ何もせず false。
+	bool AdoptLevel();
 	// 生成物をすべて消し、意味データだけから全部を作り直す（全再生成）。
 	FEvsApplyResult RegenerateAll();
 	// 生成物（建物・街路・街道）を消す。Landscape は残す。

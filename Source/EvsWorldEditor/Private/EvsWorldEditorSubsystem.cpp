@@ -697,6 +697,30 @@ FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 	return LastApply;
 }
 
+UEvsWorldEditorSubsystem::ELevelState UEvsWorldEditorSubsystem::GetLevelState(FString& OutAppliedHash, FString& OutDocHash) const
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	OutAppliedHash = EvsWorldApplier::AppliedPlanHash(World);
+	OutDocHash = bOpen ? EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)) : FString();
+	if (OutAppliedHash.IsEmpty() || !EvsWorldApplier::FindLandscape(World))
+	{
+		return ELevelState::NoGenerated;
+	}
+	return OutAppliedHash == OutDocHash ? ELevelState::UpToDate : ELevelState::Stale;
+}
+
+bool UEvsWorldEditorSubsystem::AdoptLevel()
+{
+	FString Applied, Current;
+	if (!bOpen || GetLevelState(Applied, Current) != ELevelState::UpToDate)
+	{
+		return false;
+	}
+	AppliedDoc = Doc;
+	SyncHandles();
+	return true;
+}
+
 FEvsApplyResult UEvsWorldEditorSubsystem::RegenerateAll()
 {
 	AppliedDoc.Reset();

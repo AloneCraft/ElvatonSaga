@@ -158,6 +158,30 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("開き直した文書の計画ハッシュが、保存前と同じ"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Subsystem->GetDoc())), HashBefore);
 	TestEqual(TEXT("レベルの反映済みの計画ハッシュが、文書と一致する（「生成物が古い」にならない）"), EvsWorldApplier::AppliedPlanHash(Reloaded), HashBefore);
 	TestEqual(TEXT("開き直したレベルに、街道が 1 本残る"), CountKind(Reloaded, TEXT("Highway")), 1);
+
+	// 5. 専用タブの「開く」：生成物が最新なら作り直さない。古ければ「生成物が古い」と出し、自動では作り直さない（04「版と競合」、受入 P6）。
+	Panel->ClickOpen();
+	const FString OpenedFresh = Step(TEXT("最新のレベルで開く"));
+	TestTrue(TEXT("最新なら、作り直さなかった旨が出る（「生成物が古い」は出ない）"), OpenedFresh.Contains(TEXT("作り直しませんでした")) && !OpenedFresh.Contains(TEXT("生成物が古い")));
+	TestTrue(TEXT("最新のレベルを使うと、取っ手も置かれる"), Subsystem->GetHandles().Num() > 0);
+	AEvsWorldInfo* Info = nullptr;
+	for (TActorIterator<AEvsWorldInfo> It(Reloaded); It; ++It)
+	{
+		Info = *It;
+	}
+	if (TestNotNull(TEXT("世界情報がある"), Info))
+	{
+		Info->AppliedPlanHash = TEXT("0000000000000000");	// 別の計画で作られたレベルの代わり
+		const int32 BuildingsBefore = CountKind(Reloaded, TEXT("Building"));
+		Panel->ClickOpen();
+		const FString OpenedStale = Step(TEXT("古いレベルで開く"));
+		TestTrue(TEXT("古いときは「生成物が古い」と全再生成を促す旨が出る"), OpenedStale.Contains(TEXT("生成物が古い")) && OpenedStale.Contains(TEXT("全再生成")));
+		TestEqual(TEXT("古いときは自動では作り直さない（反映済みの計画ハッシュは変わらない）"), Info->AppliedPlanHash, FString(TEXT("0000000000000000")));
+		TestEqual(TEXT("古いときは生成物を触らない"), CountKind(Reloaded, TEXT("Building")), BuildingsBefore);
+		Panel->ClickRegenerate();
+		Step(TEXT("全再生成する"));
+		TestEqual(TEXT("全再生成すると、反映済みの計画ハッシュが文書と一致する"), EvsWorldApplier::AppliedPlanHash(Reloaded), HashBefore);
+	}
 	return true;
 }
 
