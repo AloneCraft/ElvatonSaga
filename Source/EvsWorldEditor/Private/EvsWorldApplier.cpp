@@ -2,6 +2,9 @@
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavModifierVolume.h"
+#include "HAL/IConsoleManager.h"
+#include "NavAreas/NavArea_Null.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "EvsVegetation.h"
@@ -221,6 +224,9 @@ FName EvsWorldApplier::GeneratedTag()
 {
 	return FName(TEXT("EvsGenerated"));
 }
+
+// 試験だけの調整：0 より大きければ、建物の扉の幅［m］をこの値にする（既定は FEvsBuildingShape の 1.6m）。意味データと計画は変えない。
+static TAutoConsoleVariable<float> CVarEvsDebugDoorWidthM(TEXT("Evs.Debug.DoorWidthM"), 0.f, TEXT("試験だけ：建物の扉の幅［m］を上書きする（0 で既定）"));
 
 namespace EvsApplyRegions
 {
@@ -501,7 +507,12 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		const FVector LocationCm(Building.WorldPosM.X * 100.0, Building.WorldPosM.Y * 100.0, BaseZ * 100.0);
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Building.Id, TEXT("Building"), Result.PlanHash, LocationCm, Building.WorldYawDeg))
 		{
-			Actor->BuildBuilding(Building.SizeM, FEvsBuildingShape(), BuildingColor(Building.Type));
+			FEvsBuildingShape Shape;
+			if (const float Door = CVarEvsDebugDoorWidthM.GetValueOnGameThread(); Door > 0.f)
+			{
+				Shape.DoorWidthM = Door;	// 試験だけの調整（通行検査が狭い扉を見つけられるかの確認。DEC-139）
+			}
+			Actor->BuildBuilding(Building.SizeM, Shape, BuildingColor(Building.Type));
 			++Result.Buildings;
 		}
 	}
@@ -779,7 +790,7 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 	{
 		return 0;
 	}
-	TArray<ANavMeshBoundsVolume*> Old;
+	TArray<AVolume*> Old;
 	for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
 	{
 		if (It->Tags.Contains(GeneratedTag()))
@@ -787,7 +798,14 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 			Old.Add(*It);
 		}
 	}
-	for (ANavMeshBoundsVolume* Volume : Old)
+	for (TActorIterator<ANavModifierVolume> It(World); It; ++It)
+	{
+		if (It->Tags.Contains(GeneratedTag()))
+		{
+			Old.Add(*It);
+		}
+	}
+	for (AVolume* Volume : Old)
 	{
 		World->EditorDestroyActor(Volume, false);
 	}
@@ -845,6 +863,57 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 			const double MidHeight = Road.ProfileM.IsValidIndex((Start + End) / 2) ? Road.ProfileM[(Start + End) / 2] : 0.0;
 			const FVector2D D = (B - A).GetSafeNormal();
 			Spawn(FString::Printf(TEXT("EVS_NavBounds_%s_%d"), *Road.OwnerId, Part++), FVector(Mid.X * 100.0, Mid.Y * 100.0, MidHeight * 100.0), FVector(Length * 100.0, 60.0 * 100.0, 80.0 * 100.0), FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)));
+			Start = End;
+		}
+	}
+	// 川：水面より下をナビメッシュから外す（人は川を歩いて渡らず、橋を通る。DEC-139）。中心線に沿って道のり 50m ごとに、区間の向きの箱を置く。
+	// 幅は川幅 + 2m、高さは区間の川底の 2m 下から水面 + 0.3m まで（橋面は水面より上なので外れない）。
+	const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, Plan);
+	for (const FEvsGenRiver& River : Plan.Rivers)
+	{
+		int32 Start = 0;
+		int32 Part = 0;
+		while (Start + 1 < River.PointsM.Num())
+		{
+			int32 End = Start + 1;
+			while (End + 1 < River.PointsM.Num() && River.DistM[End] - River.DistM[Start] < 50.0)
+			{
+				++End;
+			}
+			double Low = TNumericLimits<double>::Max();
+			double High = TNumericLimits<double>::Lowest();
+			for (int32 I = Start; I <= End; ++I)
+			{
+				Low = FMath::Min(Low, Terrain.HeightM(River.PointsM[I].X, River.PointsM[I].Y));
+				High = FMath::Max(High, River.SurfaceM[I]);
+			}
+			Low -= 2.0;
+			High += 0.3;
+			const FVector2D A = River.PointsM[Start];
+			const FVector2D B = River.PointsM[End];
+			const FVector2D Mid = (A + B) * 0.5;
+			const FVector2D D = (B - A).GetSafeNormal();
+			const double Length = FVector2D::Distance(A, B) + River.WidthM;	// 曲がりの外側を取りこぼさないよう、川幅ぶん長く
+			const FVector Center(Mid.X * 100.0, Mid.Y * 100.0, (Low + High) * 50.0);
+			ANavModifierVolume* Volume = World->SpawnActor<ANavModifierVolume>(Center, FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)), 0.0));
+			if (Volume)
+			{
+				UCubeBuilder* Builder = NewObject<UCubeBuilder>();
+				Builder->X = Length * 100.0;
+				Builder->Y = (River.WidthM + 2.0) * 100.0;
+				Builder->Z = FMath::Max(1.0, High - Low) * 100.0;
+				UActorFactory::CreateBrushForVolumeActor(Volume, Builder);
+				Volume->SetAreaClass(UNavArea_Null::StaticClass());
+				Volume->Tags.AddUnique(GeneratedTag());
+				Volume->SetActorLabel(FString::Printf(TEXT("EVS_NavNoWater_%s_%d"), *River.RiverId, Part++));
+				Volume->PostEditChange();
+				if (Nav)
+				{
+					Nav->UpdateActorInNavOctree(*Volume);
+				}
+				++Count;
+			}
 			Start = End;
 		}
 	}

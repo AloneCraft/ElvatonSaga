@@ -8,6 +8,7 @@
 #include "EvsWorldApplier.h"
 #include "EvsWorldCheck.h"
 #include "EvsWorldFix.h"
+#include "EvsPassageCheck.h"
 #include "EvsWorldEditorSubsystem.generated.h"
 
 EVSWORLDEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsEditor, Log, All);
@@ -129,6 +130,10 @@ public:
 	ELevelState GetLevelState(FString& OutAppliedHash, FString& OutDocHash) const;
 	// レベルの生成物が最新（UpToDate）なら、作り直さずに「反映済み」として使う（増分の元にし、取っ手を置く）。最新でなければ何もせず false。
 	bool AdoptLevel();
+	// 通行検査（実装仕様 07、DEC-139）：開いているレベルでナビメッシュを組み立て、人物を歩かせて結果を覚える。
+	// 【暫定】PIE は使わず、画面なしで一気に計算する（窓での見た目と PAS-4 の測定は手での確認）。反映の前の状態では行わない。
+	const FEvsPassageReport& RunPassageCheck(bool bShort);
+	const FEvsPassageReport& GetLastPassage() const { return LastPassage; }
 	// 生成物をすべて消し、意味データだけから全部を作り直す（全再生成）。
 	FEvsApplyResult RegenerateAll();
 	// 生成物（建物・街路・街道）を消す。Landscape は残す。
@@ -194,6 +199,7 @@ private:
 	bool bDirty = false;
 	FEvsApplyResult LastApply;
 	FEvsCheckReport LastCheck;
+	FEvsPassageReport LastPassage;
 	TOptional<FEvsWorldDoc> AppliedDoc;	// 最後に反映した文書（増分の汚れ範囲を求める元）
 	TArray<FEvsWorldDoc> UndoStack;
 	TArray<FEvsWorldDoc> RedoStack;

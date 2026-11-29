@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
 #include "EvsHandleActor.h"
+#include "NavigationSystem.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
 #include "Misc/PackageName.h"
@@ -695,6 +696,29 @@ FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 		AppliedDoc.Reset();	// 高さを書かなかった：次は全部を作り直す
 	}
 	return LastApply;
+}
+
+const FEvsPassageReport& UEvsWorldEditorSubsystem::RunPassageCheck(bool bShort)
+{
+	LastPassage = FEvsPassageReport();
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	FString Applied, Current;
+	if (!bOpen || !World || GetLevelState(Applied, Current) != ELevelState::UpToDate)
+	{
+		LastPassage.Error = TEXT("レベルの生成物が意味データと合っていません。先に反映してください");
+		return LastPassage;
+	}
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!Nav || Nav->IsNavigationBuildingLocked(static_cast<uint8>(~ENavigationBuildLock::NoUpdateInEditor)))
+	{
+		LastPassage.Error = TEXT("ナビメッシュを組み立てられません（マップを開いた直後の読み込み待ち）。少し待ってから押してください");
+		return LastPassage;
+	}
+	Nav->Build();
+	FEvsPassageSettings Settings;
+	Settings.bShort = bShort;
+	LastPassage = EvsPassageCheck::Run(World, Doc, Settings);
+	return LastPassage;
 }
 
 UEvsWorldEditorSubsystem::ELevelState UEvsWorldEditorSubsystem::GetLevelState(FString& OutAppliedHash, FString& OutDocHash) const

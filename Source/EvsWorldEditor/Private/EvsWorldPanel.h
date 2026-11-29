@@ -151,6 +151,7 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Save", "保存"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSave)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Apply", "生成して反映"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSync)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Regenerate", "全再生成"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRegenerate)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Passage", "通行検査"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnPassage)) ]
 			]
 			// 地図画像から新しい世界を作る（ファイルを選ぶ → WorldData/<新しい世界ID> へ取り込む → 開いて反映）。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -386,6 +387,7 @@ public:
 	FReply ClickAdd(EEvsBuildingType Type) { return OnAddBuilding(Type); }
 	FReply ClickMove(double DX, double DY) { return OnMoveSelected(DX, DY); }
 	FReply ClickRemove() { return OnRemoveSelected(); }
+	FReply ClickPassage() { return OnPassage(); }
 	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
 	FReply ClickMarkConnectFrom() { return OnMarkConnectFrom(); }
 	FReply ClickConnectTo() { return OnConnectTo(); }
@@ -598,6 +600,16 @@ private:
 				CheckRows.Add(Row);
 			}
 		}
+		if (Subsystem)
+		{
+			for (const FEvsCheckIssue& Issue : Subsystem->GetLastPassage().Issues)
+			{
+				TSharedPtr<FEvsPanelCheckRow> Row = MakeShared<FEvsPanelCheckRow>();
+				Row->Text = FString::Printf(TEXT("%s %s"), Issue.Severity == EEvsCheckSeverity::Error ? TEXT("✖ 誤り") : TEXT("▲ 注意"), *Issue.ToString());
+				Row->TargetId = Issue.TargetId;
+				CheckRows.Add(Row);
+			}
+		}
 		for (const FEvsCheckNotRun& NotRun : Report.NotRun)
 		{
 			TSharedPtr<FEvsPanelCheckRow> Row = MakeShared<FEvsPanelCheckRow>();
@@ -656,6 +668,21 @@ private:
 	}
 
 	FReply OnNewWorld() { return CreateNewWorld(true); }
+
+	// 通行検査（07）：100 人を町 A → B → C と歩かせる（画面なしで計算するので、十数秒〜1 分ほど待つ）。
+	FReply OnPassage()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return FReply::Handled();
+		}
+		SetStatus(TEXT("通行検査をしています…"));
+		const FEvsPassageReport& Report = Subsystem->RunPassageCheck(false);
+		RefreshCheckList();
+		SetStatus(Report.Summary() + (Report.JsonPath.IsEmpty() ? FString() : TEXT("。報告：") + Report.JsonPath));
+		return FReply::Handled();
+	}
 
 	void OnHandleEdited(bool bOk, const FString& Message)
 	{

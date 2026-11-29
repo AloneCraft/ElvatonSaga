@@ -7,6 +7,6 @@ public class EvsMass : ModuleRules
 	public EvsMass(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "MassCore", "MassEntity", "EvsWorldCore", "EvsWorldRuntime" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "MassCore", "MassEntity", "NavigationSystem", "EvsWorldCore", "EvsWorldRuntime" });
 	}
 }
