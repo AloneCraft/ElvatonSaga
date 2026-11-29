@@ -32,7 +32,7 @@
   ],
   "streets": [
     {
-      "id": "STR-000766",
+      "id": "STR-000787",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -52,27 +52,7 @@
       "gateId": "GAT-000601"
     },
     {
-      "id": "STR-000767",
-      "kind": "main",
-      "widthM": 8,
-      "points": [
-        {
-          "x": -4.6459999999999999,
-          "y": 13.207000000000001
-        },
-        {
-          "x": -18.468,
-          "y": 43.326999999999998
-        },
-        {
-          "x": -26.547000000000001,
-          "y": 75.466999999999999
-        }
-      ],
-      "gateId": "GAT-000669"
-    },
-    {
-      "id": "STR-000768",
+      "id": "STR-000788",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -90,28 +70,25 @@
         }
       ],
       "gateId": "GAT-000764"
+    },
+    {
+      "id": "STR-000789",
+      "kind": "sub",
+      "widthM": 5,
+      "points": [
+        {
+          "x": 4.0209999999999999,
+          "y": 13.41
+        },
+        {
+          "x": 19.529,
+          "y": 65.135000000000005
+        }
+      ],
+      "gateId": ""
     }
   ],
   "buildings": [
-    {
-      "id": "BLD-000231",
-      "name": "",
-      "type": "Inn",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": 15.871,
-        "y": 13.752000000000001
-      },
-      "localYawDeg": -139.09,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
     {
       "id": "BLD-000234",
       "name": "",
@@ -276,6 +253,25 @@
       },
       "localYawDeg": -145.63,
       "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000790",
+      "name": "",
+      "type": "Inn",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 25.652000000000001,
+        "y": -63.444000000000003
+      },
+      "localYawDeg": 34.369999999999997,
+      "streetId": "STR-000787",
       "worldPos":
       {
         "x": 0,

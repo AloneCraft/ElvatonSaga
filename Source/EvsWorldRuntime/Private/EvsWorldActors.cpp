@@ -27,10 +27,21 @@ void UEvsGroundSubsystem::ClearSampler()
 {
 	check(IsInGameThread());
 	Sampler.Reset();
+	Grid.Reset();
+}
+
+void UEvsGroundSubsystem::SetHeightGrid(TSharedPtr<const FEvsHeightGrid, ESPMode::ThreadSafe> InGrid)
+{
+	check(IsInGameThread());
+	Grid = (InGrid.IsValid() && InGrid->IsValid()) ? MoveTemp(InGrid) : nullptr;
 }
 
 double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 {
+	if (const FEvsHeightGrid* Heights = Grid.Get())
+	{
+		return Heights->Sample(XCm * 0.01, YCm * 0.01) * 100.0;
+	}
 	if (const FEvsTerrainSampler* Terrain = Sampler.Get())
 	{
 		return Terrain->BaseHeight(XCm * 0.01, YCm * 0.01) * 100.0;
@@ -188,6 +199,18 @@ void AEvsWorldInfo::RegisterWithGroundSubsystem()
 		}
 		// MaskTerrain が空なら、今までどおり楕円の山地で作る。
 		Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, Mountains, MaskTerrain));
+		// 高さの表があれば、そちらを優先する（最終の地面と橋の上面。DEC-143）。
+		if (GroundWidth > 1 && GroundHeight > 1 && GroundHeightsM.Num() == GroundWidth * GroundHeight)
+		{
+			TSharedRef<FEvsHeightGrid, ESPMode::ThreadSafe> Heights = MakeShared<FEvsHeightGrid, ESPMode::ThreadSafe>();
+			Heights->OriginXM = GroundOriginM.X;
+			Heights->OriginYM = GroundOriginM.Y;
+			Heights->CellM = GroundCellM;
+			Heights->Width = GroundWidth;
+			Heights->Height = GroundHeight;
+			Heights->HeightsM = GroundHeightsM;
+			Ground->SetHeightGrid(Heights);
+		}
 	}
 }
 

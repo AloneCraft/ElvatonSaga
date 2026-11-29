@@ -1,4 +1,5 @@
 #include "EvsPlayTest.h"
+#include "EvsGroundSubsystem.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
@@ -238,7 +239,12 @@ namespace
 		}
 		float HeroWalkSpeed() const { return Hero() ? Hero()->GetCharacterMovement()->MaxWalkSpeed : -1.f; }
 		double ControlYaw() const { return PC() ? PC()->GetControlRotation().Yaw : 0.0; }
-		static FVector2D M(const FVector2D& Meters) { return Meters * 100.0; }
+		// 場面の位置（m、基準の位置からのずれ）を世界の位置（cm）にする。世界のレベルでは基準の町の広場を足す（DEC-143）。
+		FVector2D M(const FVector2D& Meters) const
+		{
+			const AEvsGameMode* Mode = GameMode.Get();
+			return ((Mode ? Mode->GetScenarioOrigin() : FVector2D::ZeroVector) + Meters) * 100.0;
+		}
 
 		// ---------------- 作り物のキー入力 ----------------
 
@@ -581,7 +587,7 @@ namespace
 			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f → %.0f"), SavedArm, ArmLength()); return ArmLength() > SavedArm + 1.f; }, 0.3 });
 
 		// 3. 話す
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Talker.Name), [Talker]() { return M(Talker.Location); }, 150.0, 30.0));
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Talker.Name), [this, Talker]() { return M(Talker.Location); }, 150.0, 30.0));
 		Steps.Add({ TEXT("E で話す"), [this]() { Tap(EKeys::E); }, nullptr,
 			[this, Talker](FString& D)
 			{
@@ -593,7 +599,7 @@ namespace
 			} });
 
 		// 4. 宝箱
-		Steps.Add(WalkStep(TEXT("剣の宝箱まで歩く"), [Sword]() { return M(Sword.Location); }, 120.0, 30.0));
+		Steps.Add(WalkStep(TEXT("剣の宝箱まで歩く"), [this, Sword]() { return M(Sword.Location); }, 120.0, 30.0));
 		Steps.Add({ TEXT("E で宝箱を開ける"), [this, Sword]() { SavedCount = ItemCount(Sword.Item); Tap(EKeys::E); }, nullptr,
 			[this, Sword](FString& D)
 			{
@@ -603,7 +609,7 @@ namespace
 			} });
 		Steps.Add({ TEXT("同じ宝箱をもう一度調べても、増えない"), [this, Sword]() { SavedCount = ItemCount(Sword.Item); Tap(EKeys::E); }, nullptr,
 			[this, Sword](FString& D) { D = FString::Printf(TEXT("%s %d → %d"), *Sword.Item.ToString(), SavedCount, ItemCount(Sword.Item)); return ItemCount(Sword.Item) == SavedCount; } });
-		Steps.Add(WalkStep(TEXT("鎧の宝箱まで歩く"), [Armor]() { return M(Armor.Location); }, 120.0, 30.0));
+		Steps.Add(WalkStep(TEXT("鎧の宝箱まで歩く"), [this, Armor]() { return M(Armor.Location); }, 120.0, 30.0));
 		Steps.Add({ TEXT("E で宝箱を開ける"), [this, Armor]() { SavedCount = ItemCount(Armor.Item); Tap(EKeys::E); }, nullptr,
 			[this, Armor](FString& D) { D = FString::Printf(TEXT("%s %d → %d"), *Armor.Item.ToString(), SavedCount, ItemCount(Armor.Item)); return ItemCount(Armor.Item) == SavedCount + Armor.Count; } });
 
@@ -873,24 +879,62 @@ namespace
 				// 群れの数だけ倒し、戦闘が終わったら次へ
 				return B && B->GetTotalKills() >= SavedKills + Enemies.Count && !B->IsInBattle();
 			},
-			[this](FString& D)
+			[this, Enemies](FString& D)
 			{
 				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
 				const int32 Kills = B ? B->GetTotalKills() - SavedKills : 0;
 				D = FString::Printf(TEXT("倒した数 %d・所持金 %d → %d・レベルの合計 %d → %d・クエスト %d → %d"), Kills, SavedGold, Gold(), SavedLevels, TotalLevels(), SavedQuest, QuestCount());
+				// 調べるための値：主人公の位置と高さ、群れの中心までの距離、その場所の地面の高さ。
+				if (const AEvsPlayerCharacter* H = Hero())
+				{
+					const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+					const FVector L = H->GetActorLocation();
+					D += FString::Printf(TEXT("・主人公 (%.1f, %.1f, %.2f)m・地面 %.2fm・群れまで %.1fm"), L.X * 0.01, L.Y * 0.01, L.Z * 0.01,
+						G ? G->GetGroundZ(L.X, L.Y) * 0.01 : 0.0, FVector2D::Distance(FVector2D(L.X, L.Y), M(Enemies.Center)) * 0.01);
+				}
+				if (const AEvsPlayerCharacter* H = Hero())
+				{
+					// 調べる：群れの方向へ胸の高さで当たりを見る。地面の高さも 10m ごとに。
+					const FVector From = H->GetActorLocation() + FVector(0.0, 0.0, 50.0);
+					const FVector2D T2 = M(Enemies.Center);
+					const FVector To(T2.X, T2.Y, From.Z);
+					FHitResult Hit;
+					FCollisionQueryParams Q;
+					Q.AddIgnoredActor(H);
+					if (H->GetWorld()->LineTraceSingleByChannel(Hit, From, To, ECC_Pawn, Q))
+					{
+						D += FString::Printf(TEXT("・群れの方向に当たる物 %s（%.1fm 先）"), Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("?"), Hit.Distance * 0.01);
+					}
+					const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+					FString Profile;
+					for (int32 K = 0; K <= 10 && G; ++K)
+					{
+						const FVector P = FMath::Lerp(From, To, K / 10.0);
+						Profile += FString::Printf(TEXT("%.1f "), G->GetGroundZ(P.X, P.Y) * 0.01);
+					}
+					D += TEXT("・地面の高さの変化 ") + Profile;
+				}
+				if (const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>())
+				{
+					FVector Leader = FVector::ZeroVector, Ally = FVector::ZeroVector;
+					U->GetUnitLocation(U->GetLeaderUnitId(), Leader);
+					U->GetUnitLocation(2, Ally);
+					D += FString::Printf(TEXT("・人物の処理 %d フレーム・操舵 %.3fms・主人公の人物 (%.1f, %.1f, %.2f)m・人物 2 (%.1f, %.1f, %.2f)m"), U->Stats.Frames, U->Stats.GetAverageMs(EEvsProcessorId::Steering),
+						Leader.X * 0.01, Leader.Y * 0.01, Leader.Z * 0.01, Ally.X * 0.01, Ally.Y * 0.01, Ally.Z * 0.01);
+				}
 				return Kills > 0 && Gold() > SavedGold && TotalLevels() > SavedLevels && QuestCount() > SavedQuest;
 			}, 0.0, 150.0 });
 
 		// 8. 店・雇い場（戦闘で得たお金で払う。品と人の値段は、店や雇い場ではなく、品と人のデータが持つ）
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで戻る"), *Shop.Name), [Shop]() { return M(Shop.Location); }, 150.0, 60.0));
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで戻る"), *Shop.Name), [this, Shop]() { return M(Shop.Location); }, 150.0, 60.0));
 		Steps.Add({ TEXT("E で店を使い、薬を買う（所持金から値段を払う）"), [this, Potion]() { SavedCount = ItemCount(Potion); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
 			[this, Potion](FString& D) { D = FString::Printf(TEXT("薬 %d → %d・所持金 %d → %d"), SavedCount, ItemCount(Potion), SavedGold, Gold()); return ItemCount(Potion) > SavedCount && Gold() < SavedGold; } });
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [Recruiter]() { return M(Recruiter.Location); }, 150.0, 30.0));
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [this, Recruiter]() { return M(Recruiter.Location); }, 150.0, 30.0));
 		Steps.Add({ TEXT("E で雇う（所持金から雇う値段を払う）"), [this]() { SavedCount = RosterCount(); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("名簿 %d → %d 人・所持金 %d → %d"), SavedCount, RosterCount(), SavedGold, Gold()); return RosterCount() == SavedCount + 1 && Gold() <= SavedGold; } });
 
 		// 9. 宿
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Inn.Name), [Inn]() { return M(Inn.Location); }, 150.0, 30.0));
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Inn.Name), [this, Inn]() { return M(Inn.Location); }, 150.0, 30.0));
 		Steps.Add({ TEXT("E で宿に泊まる（お金が足りれば払う）"), [this]() { SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
 			[this, Inn](FString& D)
 			{

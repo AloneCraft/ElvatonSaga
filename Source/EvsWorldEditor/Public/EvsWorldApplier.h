@@ -64,6 +64,11 @@ namespace EvsWorldApplier
 
 	// レベルに記録した「反映済みの計画ハッシュ」（無ければ空）。
 	EVSWORLDEDITOR_API FString AppliedPlanHash(UWorld* World);
+	// 仮の場面を置く保護範囲の名前（DEC-143）。
+	inline const TCHAR* ScenarioFieldName() { return TEXT("仮の場面"); }
+	// 世界情報へ、歩く面の高さの表（4m 升目。最終の地面の高さと橋の上面）を書き、地面の高さのサブシステムへ登録し直す（DEC-143）。
+	// レベルを作るとき・保存するときに呼ぶ（増分の反映のたびには作らない）。書いた点の数を返す。
+	EVSWORLDEDITOR_API int32 WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc);
 
 	// 生成物（建物・街路・街道）を消す。Landscape は残す。消した数を返す。
 	EVSWORLDEDITOR_API int32 ClearGeneratedActors(UWorld* World);

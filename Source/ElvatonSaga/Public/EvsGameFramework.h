@@ -332,6 +332,7 @@ public:
 	static const FString& GetDefaultSaveSlot();
 
 	FVector GetStartLocation() const { return StartLocation; }
+	FVector2D GetScenarioOrigin() const { return ScenarioOrigin; }
 	bool IsSceneBuilt() const { return bSceneBuilt; }
 
 private:
@@ -360,6 +361,7 @@ private:
 	FString DialogueLine;
 	double DialogueShownAt = -1000.0;
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
+	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
 	bool bSceneBuilt = false;
 };

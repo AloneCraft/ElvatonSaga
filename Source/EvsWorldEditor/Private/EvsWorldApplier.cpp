@@ -94,7 +94,7 @@ namespace
 
 	// レベルの AEvsWorldInfo へ地形の設定と分類を渡す。分類のある世界では、無ければ作る。
 	// 分類の無い世界では、世界情報が既にあるときだけ分類を空にする（T1 のような世界は世界情報を新しく作らない）。
-	void ApplyWorldInfo(UWorld* World, const FEvsWorldDoc& Doc)
+	void ApplyWorldInfo(UWorld* World, const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
 	{
 		const bool bHasMask = Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0;
 		AEvsWorldInfo* Info = nullptr;
@@ -118,6 +118,79 @@ namespace
 		}
 		// 登録は SetTerrainMask が 1 回だけ行う（分類があると登録のたびに高さの表を作るため）。
 		Info->WorldId = Doc.World.WorldId;
+		// 町の目印（DEC-143）：広場・高さ・半径・街道でつながった組・宿の扉の外。
+		Info->Towns.Reset();
+		TMap<FString, int32> GroupOf;
+		{
+			TMap<FString, FString> Parent;
+			TFunction<FString(const FString&)> Root = [&Parent, &Root](const FString& X) -> FString { const FString* P = Parent.Find(X); return (!P || *P == X) ? X : Root(*P); };
+			for (const FEvsTownDef& Town : Doc.Towns) { Parent.Add(Town.Id, Town.Id); }
+			for (const FEvsGenStrip& Road : Plan.Highways)
+			{
+				if (const FEvsConnectionDef* C = Doc.Roads.Connections.FindByPredicate([&Road](const FEvsConnectionDef& X) { return X.Id == Road.OwnerId; }))
+				{
+					if (Parent.Contains(C->FromTown) && Parent.Contains(C->ToTown))
+					{
+						Parent[Root(C->FromTown)] = Root(C->ToTown);
+					}
+				}
+			}
+			TMap<FString, int32> RootIndex;
+			TArray<FString> Ids;
+			Parent.GetKeys(Ids);
+			Ids.Sort();
+			for (const FString& Id : Ids)
+			{
+				const FString R = Root(Id);
+				if (!RootIndex.Contains(R)) { RootIndex.Add(R, RootIndex.Num()); }
+				GroupOf.Add(Id, RootIndex[R]);
+			}
+		}
+		for (const FEvsTownDef& Town : Doc.Towns)
+		{
+			FEvsTownAnchor Anchor;
+			Anchor.TownId = Town.Id;
+			Anchor.Name = Town.Name;
+			const FEvsGenPlaza* Plaza = Plan.Plazas.FindByPredicate([&Town](const FEvsGenPlaza& P) { return P.TownId == Town.Id; });
+			Anchor.PlazaM = Plaza ? Plaza->CenterM : Town.Center;
+			Anchor.HeightM = Terrain.HeightM(Anchor.PlazaM.X, Anchor.PlazaM.Y);
+			Anchor.RadiusM = Town.RadiusM;
+			Anchor.Group = GroupOf.FindRef(Town.Id);
+			for (const FEvsGenBuilding& B : Plan.Buildings)
+			{
+				if (B.TownId == Town.Id && B.Type == EEvsBuildingType::Inn)
+				{
+					const double Yaw = FMath::DegreesToRadians(B.WorldYawDeg);
+					Anchor.InnDoorsM.Add(B.WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (B.SizeM.X * 0.5 + 1.5));
+				}
+			}
+			Info->Towns.Add(Anchor);
+		}
+		{
+			TMap<int32, int32> GroupSize;
+			for (const FEvsTownAnchor& A : Info->Towns) { GroupSize.FindOrAdd(A.Group)++; }
+			const FEvsTownAnchor* Best = nullptr;
+			for (const FEvsTownAnchor& A : Info->Towns)
+			{
+				const auto Key = [&GroupSize](const FEvsTownAnchor& T) { return TTuple<int32, double, int32>(GroupSize[T.Group], T.RadiusM, T.InnDoorsM.Num()); };
+				if (!Best || Key(*Best) < Key(A) || (!(Key(A) < Key(*Best)) && A.TownId < Best->TownId))
+				{
+					Best = &A;
+				}
+			}
+			Info->StartTownId = Best ? Best->TownId : FString();
+		}
+		Info->bHasScenarioField = false;
+		for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+		{
+			if (Area.Name == EvsWorldApplier::ScenarioFieldName() && Area.Polygon.Num() >= 3)
+			{
+				FVector2D Sum = FVector2D::ZeroVector;
+				for (const FVector2D& P : Area.Polygon) { Sum += P; }
+				Info->ScenarioFieldM = Sum / Area.Polygon.Num();
+				Info->bHasScenarioField = true;
+			}
+		}
 		Info->TerrainSettings = Doc.MakeTerrainSettings();
 		Info->Mountains = Doc.Sketch.Mountains;
 		if (bHasMask)
@@ -340,7 +413,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	const FEvsGenTerrain Terrain(BaseSampler, Plan);	// 最終の高さ：基本地形 → 川 → 町のならし → 街道（G7）
 
 	// 0. レベルの世界情報へ分類を渡す（ゲームの中の地面の高さに使う）。分類が無い世界では、あれば分類を空にする。
-	ApplyWorldInfo(World, Doc);
+	ApplyWorldInfo(World, Doc, Plan, Terrain);
 
 	// 1. 高さ。
 	if (bWriteLandscape)
@@ -598,6 +671,68 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	return Result;
 }
 }	// namespace
+
+int32 EvsWorldApplier::WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc)
+{
+	AEvsWorldInfo* Info = nullptr;
+	for (TActorIterator<AEvsWorldInfo> It(World); It; ++It)
+	{
+		Info = *It;
+		break;
+	}
+	if (!Info)
+	{
+		return 0;
+	}
+	const double Start = FPlatformTime::Seconds();
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, Plan);
+	const double Cell = 4.0;
+	const double Half = Doc.World.SizeM * 0.5;
+	const int32 N = FMath::FloorToInt32(Doc.World.SizeM / Cell) + 1;
+	Info->GroundOriginM = FVector2D(-Half, -Half);
+	Info->GroundCellM = Cell;
+	Info->GroundWidth = N;
+	Info->GroundHeight = N;
+	Info->GroundHeightsM.SetNumUninitialized(N * N);
+	ParallelFor(N, [&](int32 Y)
+	{
+		for (int32 X = 0; X < N; ++X)
+		{
+			Info->GroundHeightsM[Y * N + X] = static_cast<float>(Terrain.HeightM(-Half + X * Cell, -Half + Y * Cell));
+		}
+	});
+	// 橋の上は、橋面の高さ（人は橋の上を歩く）。
+	for (const FEvsGenBridge& Bridge : Plan.Bridges)
+	{
+		const FVector2D AB = Bridge.EndM - Bridge.StartM;
+		const double Len = AB.Size();
+		if (Len <= 0.0)
+		{
+			continue;
+		}
+		const FVector2D Dir = AB / Len;
+		const FVector2D Side(-Dir.Y, Dir.X);
+		const double HalfW = Bridge.WidthM * 0.5 + 0.5;
+		const FBox2D Box(TArray<FVector2D>{ Bridge.StartM + Side * HalfW, Bridge.StartM - Side * HalfW, Bridge.EndM + Side * HalfW, Bridge.EndM - Side * HalfW });
+		for (int32 Y = FMath::Max(0, FMath::FloorToInt32((Box.Min.Y + Half) / Cell)); Y <= FMath::Min(N - 1, FMath::CeilToInt32((Box.Max.Y + Half) / Cell)); ++Y)
+		{
+			for (int32 X = FMath::Max(0, FMath::FloorToInt32((Box.Min.X + Half) / Cell)); X <= FMath::Min(N - 1, FMath::CeilToInt32((Box.Max.X + Half) / Cell)); ++X)
+			{
+				const FVector2D P(-Half + X * Cell, -Half + Y * Cell);
+				const double T = FVector2D::DotProduct(P - Bridge.StartM, Dir);
+				if (T >= 0.0 && T <= Len && FMath::Abs(FVector2D::DotProduct(P - Bridge.StartM, Side)) <= HalfW)
+				{
+					Info->GroundHeightsM[Y * N + X] = static_cast<float>(Bridge.DeckHeightM);
+				}
+			}
+		}
+	}
+	Info->RegisterWithGroundSubsystem();
+	UE_LOG(LogEvsEditor, Display, TEXT("歩く面の高さの表を書きました：%d × %d 点（%.1fm 升目）、%.1f 秒"), N, N, Cell, FPlatformTime::Seconds() - Start);
+	return N * N;
+}
 
 FString EvsWorldApplier::AppliedPlanHash(UWorld* World)
 {

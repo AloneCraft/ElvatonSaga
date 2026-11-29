@@ -1,5 +1,7 @@
 {
   "name": "最小のゲーム",
+  "worldId": "W1",
+  "anchorTown": "",
   "terrainSeed": 20261127,
   "terrainSizeM": 800,
   "terrainCellM": 4,

@@ -37,6 +37,21 @@ namespace EvsVisual
 	EVSWORLDRUNTIME_API UAnimSequence* LoadMannequinAnim(const TCHAR* Name);
 }
 
+// 町の目印（反映のときに世界情報へ書く。ゲームは WorldData を読まずに、町の位置を知る。DEC-143）。
+USTRUCT()
+struct EVSWORLDRUNTIME_API FEvsTownAnchor
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString TownId;
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector2D PlazaM = FVector2D::ZeroVector;	// 広場の中心（世界座標 m）
+	UPROPERTY() double HeightM = 0.0;					// 広場の中心の最終の地面の高さ
+	UPROPERTY() double RadiusM = 0.0;
+	UPROPERTY() int32 Group = 0;						// 街道でつながった組の番号（同じ番号どうしは行き来できる）
+	UPROPERTY() TArray<FVector2D> InnDoorsM;			// 宿の扉の外（扉の中心から外へ 1.5m）
+};
+
 // レベルに1つ置く世界情報。どの世界か、地形の設定は何かを持つ。
 UCLASS()
 class EVSWORLDRUNTIME_API AEvsWorldInfo : public AInfo
@@ -51,6 +66,19 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Evs") FString AppliedPlanHash;
 	UPROPERTY() FEvsTerrainSettings TerrainSettings;
 	UPROPERTY() TArray<FEvsMountainDef> Mountains;
+	// 町の目印と、ゲームを始める町（街道でつながった組のうち町の数が最も多い組の、半径が最も大きい町。DEC-143）。
+	UPROPERTY(VisibleAnywhere, Category = "Evs") TArray<FEvsTownAnchor> Towns;
+	UPROPERTY(VisibleAnywhere, Category = "Evs") FString StartTownId;
+	// 仮の場面（出発点・仮の店・宿・村人・宝箱・敵）を置く開けた所の中心。文書の保護範囲「仮の場面」の中心（DEC-143）。
+	UPROPERTY(VisibleAnywhere, Category = "Evs") bool bHasScenarioField = false;
+	UPROPERTY(VisibleAnywhere, Category = "Evs") FVector2D ScenarioFieldM = FVector2D::ZeroVector;
+	// 歩く面の高さの表（4m 升目。最終の地面の高さと橋の上面。DEC-143）。レベルを作るとき・保存するときに書く。空なら基本地形を使う。
+	UPROPERTY() FVector2D GroundOriginM = FVector2D::ZeroVector;
+	UPROPERTY() double GroundCellM = 4.0;
+	UPROPERTY() int32 GroundWidth = 0;
+	UPROPERTY() int32 GroundHeight = 0;
+	UPROPERTY() TArray<float> GroundHeightsM;
+	const FEvsTownAnchor* FindTown(const FString& TownId) const { return Towns.FindByPredicate([&TownId](const FEvsTownAnchor& T) { return T.TownId == TownId; }); }
 
 	// 地形の分類（地図画像の取り込みの結果）。レベルに保存するので、配布物でも使える。
 	// MaskClasses が空なら分類は使わず、今までどおり Mountains の楕円で地形を作る。
@@ -74,6 +102,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+public:
 	void RegisterWithGroundSubsystem();
 };
 

@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "Misc/Paths.h"
 #include "Misc/Parse.h"
+#include "HAL/IConsoleManager.h"
 #include "EvsHandleActor.h"
 #include "NavigationSystem.h"
 #include "Engine/Selection.h"
@@ -192,7 +193,17 @@ bool UEvsWorldEditorSubsystem::CreateNewWorld(const FString& WorldId, const FStr
 		return false;
 	}
 
-	// 2. 新しいレベルに光源を置く（生成物の印は付けない。全再生成でも消さない）。
+	if (!BuildLevelForOpenWorld(LevelPath, OutErrors))
+	{
+		return false;
+	}
+	OutSummary = FString::Printf(TEXT("新しい世界 %s（%s、%d m 四方、種 %lld）を作り、レベル %s に保存しました"), *WorldId, *NewDoc.World.Name, SizeM, Seed, *LevelPath);
+	return true;
+}
+
+bool UEvsWorldEditorSubsystem::BuildLevelForOpenWorld(const FString& LevelPath, TArray<FString>& OutErrors)
+{
+	// 新しいレベルに光源を置く（生成物の印は付けない。全再生成でも消さない）。
 	UWorld* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
 	if (!World)
 	{
@@ -227,19 +238,175 @@ bool UEvsWorldEditorSubsystem::CreateNewWorld(const FString& WorldId, const FStr
 		Fog->SetActorLabel(TEXT("EVS_Fog"));
 	}
 
-	// 3. 全再生成（Landscape・世界情報も置く）して、レベルを保存する。
+	// 全再生成（Landscape・世界情報も置く）して、レベルを保存する。
 	const FEvsApplyResult Applied = RegenerateAll();
 	if (!Applied.bOk)
 	{
 		OutErrors.Add(TEXT("反映できません：") + Applied.Error);
 		return false;
 	}
+	EvsWorldApplier::WriteGroundGrid(World, Doc);	// ゲームの人物が歩く面の高さ（DEC-143）
 	if (!UEditorLoadingAndSavingUtils::SaveMap(World, LevelPath))
 	{
 		OutErrors.Add(FString::Printf(TEXT("レベル %s を保存できません"), *LevelPath));
 		return false;
 	}
-	OutSummary = FString::Printf(TEXT("新しい世界 %s（%s、%d m 四方、種 %lld）を作り、レベル %s に保存しました"), *WorldId, *NewDoc.World.Name, SizeM, Seed, *LevelPath);
+	return true;
+}
+
+bool UEvsWorldEditorSubsystem::PlaceScenarioField(FString& OutSummary, FString& OutError)
+{
+	if (!bOpen)
+	{
+		OutError = TEXT("世界を開いていません");
+		return false;
+	}
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, Plan);
+	// 始めの町（世界情報と同じ決め方）。
+	TMap<FString, FString> Parent;
+	TFunction<FString(const FString&)> Root = [&Parent, &Root](const FString& X) -> FString { const FString* P = Parent.Find(X); return (!P || *P == X) ? X : Root(*P); };
+	for (const FEvsTownDef& Town : Doc.Towns) { Parent.Add(Town.Id, Town.Id); }
+	for (const FEvsGenStrip& Road : Plan.Highways)
+	{
+		if (const FEvsConnectionDef* C = Doc.Roads.Connections.FindByPredicate([&Road](const FEvsConnectionDef& X) { return X.Id == Road.OwnerId; }))
+		{
+			if (Parent.Contains(C->FromTown) && Parent.Contains(C->ToTown)) { Parent[Root(C->FromTown)] = Root(C->ToTown); }
+		}
+	}
+	TMap<FString, int32> GroupSize;
+	for (const FEvsTownDef& Town : Doc.Towns) { GroupSize.FindOrAdd(Root(Town.Id))++; }
+	const FEvsTownDef* Start = nullptr;
+	for (const FEvsTownDef& Town : Doc.Towns)
+	{
+		if (!Start || GroupSize[Root(Town.Id)] > GroupSize[Root(Start->Id)] || (GroupSize[Root(Town.Id)] == GroupSize[Root(Start->Id)] && (Town.RadiusM > Start->RadiusM || (Town.RadiusM == Start->RadiusM && Town.Id < Start->Id))))
+		{
+			Start = &Town;
+		}
+	}
+	if (!Start)
+	{
+		OutError = TEXT("町がありません");
+		return false;
+	}
+	// 候補の方向：始めの町から出る街道の向き、そのあと 8 方位。
+	TArray<FVector2D> Dirs;
+	for (const FEvsGenStrip& Road : Plan.Highways)
+	{
+		if (Road.PointsM.Num() < 2) { continue; }
+		const bool bNearStart = FVector2D::Distance(Road.PointsM[0], Start->Center) < FVector2D::Distance(Road.PointsM.Last(), Start->Center);
+		const FVector2D Far = bNearStart ? Road.PointsM[FMath::Min(Road.PointsM.Num() - 1, Road.PointsM.Num() / 3)] : Road.PointsM[FMath::Max(0, Road.PointsM.Num() * 2 / 3)];
+		if (FVector2D::Distance(bNearStart ? Road.PointsM[0] : Road.PointsM.Last(), Start->Center) < Start->RadiusM + 80.0)
+		{
+			Dirs.Add((Far - Start->Center).GetSafeNormal());
+		}
+	}
+	const double HalfM = 200.0;	// 仮の場面が広がる範囲（約 360m × 300m）に余裕を足した 400m 四方
+	const double Sea = Doc.Terrain.SeaLevelM;
+	auto Clear = [&](const FVector2D& C, FString& Why) -> bool
+	{
+		const double WorldHalf = Doc.World.SizeM * 0.5 - 20.0;
+		if (FMath::Abs(C.X) + HalfM > WorldHalf || FMath::Abs(C.Y) + HalfM > WorldHalf) { Why = TEXT("世界の外"); return false; }
+		const FBox2D Box(C - FVector2D(HalfM, HalfM), C + FVector2D(HalfM, HalfM));
+		for (const FEvsTownDef& Town : Doc.Towns)
+		{
+			const FVector2D Q(FMath::Clamp(Town.Center.X, Box.Min.X, Box.Max.X), FMath::Clamp(Town.Center.Y, Box.Min.Y, Box.Max.Y));
+			if (FVector2D::Distance(Q, Town.Center) < Town.RadiusM + 20.0) { Why = TEXT("町にかかる"); return false; }
+		}
+		for (const FEvsGenRiver& River : Plan.Rivers)
+		{
+			for (const FVector2D& P : River.PointsM) { if (Box.ExpandBy(River.WidthM + 20.0).IsInside(P)) { Why = TEXT("川にかかる"); return false; } }
+		}
+		for (const FEvsGenBuilding& B : Plan.Buildings) { if (Box.ExpandBy(10.0).IsInside(B.WorldPosM)) { Why = TEXT("建物にかかる"); return false; } }
+		for (const FEvsGenStrip& Street : Plan.Streets) { for (const FVector2D& P : Street.PointsM) { if (Box.IsInside(P)) { Why = TEXT("街路にかかる"); return false; } } }
+		double Low = TNumericLimits<double>::Max(), High = TNumericLimits<double>::Lowest();
+		for (double Y = Box.Min.Y; Y <= Box.Max.Y + 1e-6; Y += 20.0)
+		{
+			for (double X = Box.Min.X; X <= Box.Max.X + 1e-6; X += 20.0)
+			{
+				const double H = Terrain.HeightM(X, Y);
+				Low = FMath::Min(Low, H);
+				High = FMath::Max(High, H);
+			}
+		}
+		if (Low < Sea + 1.5) { Why = TEXT("海にかかる"); return false; }
+		if (High - Low > 25.0) { Why = FString::Printf(TEXT("高さの差 %.0fm"), High - Low); return false; }
+		return true;
+	};
+	FVector2D Found = FVector2D::ZeroVector;
+	bool bFound = false;
+	TArray<FString> Tried;
+	// 始めの町、次に同じ組（街道で行き来できる）のほかの町（半径の大きい順）の周りを、街道の向き → 16 方位、町の端から 220〜700m で試す。
+	TArray<const FEvsTownDef*> Around;
+	Around.Add(Start);
+	for (const FEvsTownDef& Town : Doc.Towns)
+	{
+		if (&Town != Start && Root(Town.Id) == Root(Start->Id)) { Around.Add(&Town); }
+	}
+	Around.StableSort([Start](const FEvsTownDef& A, const FEvsTownDef& B) { return (&A == Start) != (&B == Start) ? &A == Start : A.RadiusM > B.RadiusM; });
+	for (int32 K = 0; K < 16; ++K) { Dirs.Add(FVector2D(FMath::Cos(K * UE_DOUBLE_PI / 8.0), FMath::Sin(K * UE_DOUBLE_PI / 8.0))); }
+	for (const FEvsTownDef* Town : Around)
+	{
+		for (const FVector2D& Dir : Dirs)
+		{
+			for (double Extra = 220.0; Extra <= 700.0 && !bFound; Extra += 60.0)
+			{
+				const FVector2D C = Town->Center + Dir * (Town->RadiusM + Extra);
+				FString Why;
+				if (Clear(C, Why)) { Found = C; bFound = true; Start = Town; }
+				else if (Tried.Num() < 12) { Tried.Add(Why); }
+			}
+			if (bFound) { break; }
+		}
+		if (bFound) { break; }
+	}
+	if (!bFound)
+	{
+		OutError = FString::Printf(TEXT("町 %s の近くに開けた所が見つかりません（%s）"), *Start->Id, *FString::Join(Tried, TEXT("・")));
+		return false;
+	}
+	const FVector2D Center = EvsWorldDocOps::QuantizePoint(Found);
+	const bool bOk = EditDoc([&](FEvsWorldDoc& D)
+	{
+		D.Protect.Areas.RemoveAll([](const FEvsProtectArea& A) { return A.Name == EvsWorldApplier::ScenarioFieldName(); });
+		FEvsProtectArea Area;
+		Area.Id = EvsWorldDocOps::IssueId(D, TEXT("PRT"));
+		Area.Name = EvsWorldApplier::ScenarioFieldName();
+		Area.Polygon = { Center + FVector2D(-HalfM, -HalfM), Center + FVector2D(HalfM, -HalfM), Center + FVector2D(HalfM, HalfM), Center + FVector2D(-HalfM, HalfM) };
+		Area.KeepTerrain = false;
+		Area.NoRoad = false;
+		Area.NoVegetation = true;
+		Area.NoBuilding = true;
+		D.Protect.Areas.Add(Area);
+		return true;
+	}, OutError);
+	if (bOk)
+	{
+		OutSummary = FString::Printf(TEXT("仮の場面を、町 %s（%s）の外 (%.0f, %.0f) に置きました（%.0fm 四方、植生なし・建物なし）"), *Start->Id, *Start->Name, Center.X, Center.Y, HalfM * 2.0);
+	}
+	return bOk;
+}
+
+bool UEvsWorldEditorSubsystem::BuildWorldLevel(const FString& WorldId, bool bOverwrite, FString& OutSummary, TArray<FString>& OutErrors)
+{
+	if (WorldId == TEXT("T1"))
+	{
+		// T1 は正本なので、そのレベルも作らない（試験は写しで行う）。
+		OutErrors.Add(TEXT("T1 のレベルは作りません（正本の世界）"));
+		return false;
+	}
+	const FString LevelPath = GetWorldLevelPath(WorldId);
+	if (FPackageName::DoesPackageExist(LevelPath) && !bOverwrite)
+	{
+		OutErrors.Add(FString::Printf(TEXT("レベル %s がすでにあります（作り直すときは上書きを指定してください）"), *LevelPath));
+		return false;
+	}
+	if (!OpenWorld(WorldId, OutErrors) || !BuildLevelForOpenWorld(LevelPath, OutErrors))
+	{
+		return false;
+	}
+	OutSummary = FString::Printf(TEXT("世界 %s のレベル %s を作りました（町 %d・計画 %s）"), *WorldId, *LevelPath, Doc.Towns.Num(), *LastApply.PlanHash.Left(8));
 	return true;
 }
 
@@ -257,7 +424,12 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 	// 開いているレベルがこの世界のレベルなら、一緒に保存する（意味データだけ・レベルだけが新しくなる状態を作らない）。
 	if (UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
 	{
-		if (World->GetOutermost()->GetName() == GetWorldLevelPath(Doc.World.WorldId) && !UEditorLoadingAndSavingUtils::SaveMap(World, GetWorldLevelPath(Doc.World.WorldId)))
+		const bool bOwnLevel = World->GetOutermost()->GetName() == GetWorldLevelPath(Doc.World.WorldId);
+		if (bOwnLevel)
+		{
+			EvsWorldApplier::WriteGroundGrid(World, Doc);	// ゲームの人物が歩く面の高さ（DEC-143）
+		}
+		if (bOwnLevel && !UEditorLoadingAndSavingUtils::SaveMap(World, GetWorldLevelPath(Doc.World.WorldId)))
 		{
 			OutErrors.Add(TEXT("意味データは保存しましたが、レベルを保存できません"));
 			return false;
@@ -1199,3 +1371,53 @@ void UEvsWorldEditorSubsystem::OnSelectionChanged(UObject* Object)
 		}
 	}
 }
+
+// 使い方：Evs.BuildWorldLevel <worldId> [overwrite]
+// 既にある世界のレベル（/Game/Evs/Maps/L_EvsWorld_<worldId>）を作る：光源を置き、全再生成して保存する（DEC-143）。T1 は作らない。
+static FAutoConsoleCommand GEvsBuildWorldLevelCommand(
+	TEXT("Evs.BuildWorldLevel"),
+	TEXT("既にある世界のレベルを作る。使い方: Evs.BuildWorldLevel <worldId> [overwrite]"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+		if (!Subsystem || Args.Num() < 1)
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("使い方: Evs.BuildWorldLevel <worldId> [overwrite]"));
+			return;
+		}
+		FString Summary;
+		TArray<FString> Errors;
+		if (Subsystem->BuildWorldLevel(Args[0], Args.Num() > 1 && Args[1] == TEXT("overwrite"), Summary, Errors))
+		{
+			UE_LOG(LogEvsEditor, Display, TEXT("レベルを作りました：%s"), *Summary);
+		}
+		else
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("レベルを作れません：%s"), *FString::Join(Errors, TEXT(" / ")));
+		}
+	}));
+
+// 使い方：Evs.PlaceScenarioField <worldId>
+// 仮の場面を置く開けた所を選び、保護範囲「仮の場面」として世界に足して保存する（DEC-143）。T1 には書かない。
+static FAutoConsoleCommand GEvsPlaceScenarioFieldCommand(
+	TEXT("Evs.PlaceScenarioField"),
+	TEXT("仮の場面を置く開けた所を選び、世界に保存する。使い方: Evs.PlaceScenarioField <worldId>"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+		TArray<FString> Errors;
+		if (!Subsystem || Args.Num() < 1 || Args[0] == TEXT("T1") || !Subsystem->OpenWorld(Args[0], Errors))
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("使い方: Evs.PlaceScenarioField <worldId>（T1 には書かない）%s"), *FString::Join(Errors, TEXT(" / ")));
+			return;
+		}
+		FString Summary, Error;
+		if (Subsystem->PlaceScenarioField(Summary, Error) && Subsystem->SaveWorld(Errors))
+		{
+			UE_LOG(LogEvsEditor, Display, TEXT("%s"), *Summary);
+		}
+		else
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("仮の場面を置けません：%s %s"), *Error, *FString::Join(Errors, TEXT(" / ")));
+		}
+	}));

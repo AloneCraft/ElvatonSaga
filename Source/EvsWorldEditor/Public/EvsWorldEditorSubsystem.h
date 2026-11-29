@@ -80,6 +80,13 @@ public:
 	// 世界ID が使えない・広さが 4032m 以外（M1 でレベルへ反映できる広さはこれだけ）・同じ名前のレベルがあるときは、何も書かずに断る。
 	// bPromptSaveCurrent が true なら、いまのレベルに保存していない変更があるとき、先に保存するかを利用者に聞く（取りやめたら断る）。
 	bool CreateNewWorld(const FString& WorldId, const FString& DisplayName, int32 SizeM, int64 Seed, bool bPromptSaveCurrent, FString& OutSummary, TArray<FString>& OutErrors);
+	// 仮の場面を置く開けた所を選び、保護範囲「仮の場面」（植生なし・建物なし。460m 四方）として文書に足す（DEC-143）。
+	// 始めの町（街道でつながった組のうち町の数が最も多い組の、半径が最も大きい町）から出る街道の方向で、町の端から 260m 先を候補にし、
+	// ほかの町・川・海・建物・街路が無く、高さの差が 25m 以内の所を選ぶ。同じ名前の範囲があれば置き換える。検査の流れを通る。
+	bool PlaceScenarioField(FString& OutSummary, FString& OutError);
+	// 既にある世界のレベルを作る（光源を置き、全再生成して GetWorldLevelPath へ保存する。DEC-143）。T1 は作らない。
+	// 同じ名前のレベルがあれば、bOverwrite が真のときだけ作り直す。
+	bool BuildWorldLevel(const FString& WorldId, bool bOverwrite, FString& OutSummary, TArray<FString>& OutErrors);
 	// 世界のレベルの置き場（/Game/Evs/Maps/L_EvsWorld_<世界ID>）。
 	static FString GetWorldLevelPath(const FString& WorldId);
 
@@ -194,6 +201,8 @@ private:
 	bool CommitEdit(FEvsWorldDoc&& Before, FString& OutError);
 	// 文書の写しに操作を当て、成り立てば CommitEdit へ渡す（成り立たなければ文書は変えない）。
 	bool EditDoc(TFunctionRef<bool(FEvsWorldDoc&)> Op, FString& OutError);
+	// 開いている世界のために、新しいレベルに光源を置き、全再生成して LevelPath へ保存する。
+	bool BuildLevelForOpenWorld(const FString& LevelPath, TArray<FString>& OutErrors);
 	void ClearUndo();
 
 	static constexpr int32 MaxUndoDepth = 100;

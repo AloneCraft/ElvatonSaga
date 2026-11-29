@@ -1254,8 +1254,39 @@ void AEvsGameMode::BuildScene()
 	}
 	const FEvsScenarioDef& Scenario = Master->Get().Scenario;
 
+	// 世界のレベル（W1 など）なら、地形と光はレベルのものを使う（DEC-143）。
+	AEvsWorldInfo* LevelInfo = nullptr;
+	for (TActorIterator<AEvsWorldInfo> It(World); It; ++It)
+	{
+		if (It->Towns.Num() > 0 && (Scenario.WorldId.IsEmpty() || It->WorldId == Scenario.WorldId))
+		{
+			LevelInfo = *It;
+			break;
+		}
+	}
+	if (!Scenario.WorldId.IsEmpty() && !LevelInfo)
+	{
+		// 自動の試験は空の試験の世界で場面を組み立てるので、代わりの地形は想定どおり（知らせだけ）。実際のゲームでは警告にする。
+		if (GIsAutomationTesting)
+		{
+			UE_LOG(LogEvsGame, Display, TEXT("場面の世界 %s のレベルが開いていません（自動の試験の世界）。コードで作る小さな地形で代えます"), *Scenario.WorldId);
+		}
+		else
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("場面の世界 %s のレベルが開いていません。コードで作る小さな地形で代えます"), *Scenario.WorldId);
+		}
+	}
+	ADirectionalLight* LevelSun = nullptr;
+	if (LevelInfo)
+	{
+		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		{
+			LevelSun = *It;
+			break;
+		}
+	}
 	// 光と空。
-	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-50.0, 35.0, 0.0)))
+	if (ADirectionalLight* Sun = LevelSun ? LevelSun : World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-50.0, 35.0, 0.0)))
 	{
 		Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 		if (UDirectionalLightComponent* SunLight = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
@@ -1269,32 +1300,65 @@ void AEvsGameMode::BuildScene()
 			Time->SetSun(Sun);
 		}
 	}
-	World->SpawnActor<ASkyAtmosphere>();
-	if (ASkyLight* Sky = World->SpawnActor<ASkyLight>())
+	if (!LevelInfo)
+	{
+		World->SpawnActor<ASkyAtmosphere>();
+	}
+	if (ASkyLight* Sky = LevelInfo ? nullptr : World->SpawnActor<ASkyLight>())
 	{
 		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 		Sky->GetLightComponent()->SetRealTimeCapture(true);
 	}
-	World->SpawnActor<AExponentialHeightFog>();
+	if (!LevelInfo)
+	{
+		World->SpawnActor<AExponentialHeightFog>();
+	}
 
-	// 地形。【暫定】計算で作るなだらかな地形を、動的メッシュで表示する。
+	// 地形。【暫定】計算で作るなだらかな地形を、動的メッシュで表示する（世界のレベルでは作らない）。
 	FEvsTerrainSettings Settings;
 	Settings.Seed = Scenario.TerrainSeed;
 	const TArray<FEvsMountainDef> NoMountains;
-	if (AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>())
-	{
-		Info->WorldId = TEXT("minimal");
-		Info->SetTerrain(Settings, NoMountains);
-	}
 	const FEvsTerrainSampler Sampler(Settings, NoMountains);
-	if (AEvsTerrainActor* Terrain = World->SpawnActor<AEvsTerrainActor>())
+	if (!LevelInfo)
 	{
-		Terrain->Build(Sampler, 0.0, 0.0, Scenario.TerrainSizeM, Scenario.TerrainCellM);
+		if (AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>())
+		{
+			Info->WorldId = TEXT("minimal");
+			Info->SetTerrain(Settings, NoMountains);
+		}
+		if (AEvsTerrainActor* Terrain = World->SpawnActor<AEvsTerrainActor>())
+		{
+			Terrain->Build(Sampler, 0.0, 0.0, Scenario.TerrainSizeM, Scenario.TerrainCellM);
+		}
 	}
 
-	// 主人公の出発点。
-	StartLocation = FVector(Scenario.PlayerStart.X * 100.0, Scenario.PlayerStart.Y * 100.0,
-		Sampler.BaseHeight(Scenario.PlayerStart.X, Scenario.PlayerStart.Y) * 100.0);
+	// 場面の位置の基準：世界のレベルなら基準の町の広場、そうでなければ原点。
+	ScenarioOrigin = FVector2D::ZeroVector;
+	if (LevelInfo)
+	{
+		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;
+		if (Scenario.AnchorTown.IsEmpty() && LevelInfo->bHasScenarioField)
+		{
+			// 仮の場面は、始めの町の外の開けた所にまとめて置く（利用者の決定。DEC-143）。
+			ScenarioOrigin = LevelInfo->ScenarioFieldM;
+			UE_LOG(LogEvsGame, Display, TEXT("世界 %s のレベルで始めます：仮の場面の中心 (%.0f, %.0f)"), *LevelInfo->WorldId, ScenarioOrigin.X, ScenarioOrigin.Y);
+		}
+		else if (const FEvsTownAnchor* Anchor = LevelInfo->FindTown(AnchorId))
+		{
+			ScenarioOrigin = Anchor->PlazaM;
+			UE_LOG(LogEvsGame, Display, TEXT("世界 %s のレベルで始めます：基準の町 %s（%s）の広場 (%.0f, %.0f)"), *LevelInfo->WorldId, *Anchor->TownId, *Anchor->Name, Anchor->PlazaM.X, Anchor->PlazaM.Y);
+		}
+		else
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("基準の町 %s が世界情報にありません。原点を基準にします"), *AnchorId);
+		}
+	}
+
+	// 主人公の出発点。高さは地面の高さのサブシステム（世界のレベルでは歩く面の高さの表）から。
+	const UEvsGroundSubsystem* StartGround = World->GetSubsystem<UEvsGroundSubsystem>();
+	const FVector2D StartM = ScenarioOrigin + Scenario.PlayerStart;
+	StartLocation = FVector(StartM.X * 100.0, StartM.Y * 100.0,
+		LevelInfo && StartGround && StartGround->HasTerrain() ? StartGround->GetGroundZ(StartM.X * 100.0, StartM.Y * 100.0) : Sampler.BaseHeight(StartM.X, StartM.Y) * 100.0);
 	PlayerStart = World->SpawnActor<APlayerStart>(StartLocation + FVector(0.0, 0.0, 120.0), FRotator::ZeroRotator);
 	bSceneBuilt = true;
 }
@@ -1355,7 +1419,7 @@ void AEvsGameMode::SpawnServices()
 	Services.Reset();
 	for (const FEvsServiceDef& Def : Master->Get().Scenario.Services)
 	{
-		FVector Location(Def.Location.X * 100.0, Def.Location.Y * 100.0, 0.0);
+		FVector Location((ScenarioOrigin.X + Def.Location.X) * 100.0, (ScenarioOrigin.Y + Def.Location.Y) * 100.0, 0.0);
 		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 110.0;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -1377,7 +1441,7 @@ void AEvsGameMode::SpawnTalkers()
 	}
 	for (const FEvsTalkerDef& Def : Master->Get().Scenario.Talkers)
 	{
-		FVector Location(Def.Location.X * 100.0, Def.Location.Y * 100.0, 0.0);
+		FVector Location((ScenarioOrigin.X + Def.Location.X) * 100.0, (ScenarioOrigin.Y + Def.Location.Y) * 100.0, 0.0);
 		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 90.0;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -1838,7 +1902,7 @@ void AEvsGameMode::SetupAutoShot()
 			const FEvsEnemyGroupDef& Group = Master->Get().Scenario.EnemyGroups[0];
 			for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
 			{
-				FVector Location((Group.Center.X - 22.0) * 100.0, Group.Center.Y * 100.0, 0.0);
+				FVector Location((ScenarioOrigin.X + Group.Center.X - 22.0) * 100.0, (ScenarioOrigin.Y + Group.Center.Y) * 100.0, 0.0);
 				Location.Z = (Ground ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0;
 				It->SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
 				if (AController* PlayerController = It->GetController())
@@ -2007,7 +2071,7 @@ void AEvsGameMode::SpawnEnemies()
 			FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, BehaviorIndex);
 			Params.Team = EEvsTeam::Enemy;
 			const FVector2D Offset = ScatterOffset(Index, Group.SpreadM * 100.f);
-			Params.Location = FVector(Group.Center.X * 100.0 + Offset.X, Group.Center.Y * 100.0 + Offset.Y, 0.0);
+			Params.Location = FVector((ScenarioOrigin.X + Group.Center.X) * 100.0 + Offset.X, (ScenarioOrigin.Y + Group.Center.Y) * 100.0 + Offset.Y, 0.0);
 			if (Ground && Ground->HasTerrain())
 			{
 				Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
@@ -2028,7 +2092,7 @@ void AEvsGameMode::SpawnChests()
 	}
 	for (const FEvsChestDef& Def : Master->Get().Scenario.Chests)
 	{
-		FVector Location(Def.Location.X * 100.0, Def.Location.Y * 100.0, 0.0);
+		FVector Location((ScenarioOrigin.X + Def.Location.X) * 100.0, (ScenarioOrigin.Y + Def.Location.Y) * 100.0, 0.0);
 		if (Ground && Ground->HasTerrain())
 		{
 			Location.Z = Ground->GetGroundZ(Location.X, Location.Y);

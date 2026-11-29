@@ -211,7 +211,12 @@ struct ELVATONSAGA_API FEvsScenarioDef
 	UPROPERTY() int64 TerrainSeed = 1;
 	UPROPERTY() float TerrainSizeM = 800.f;
 	UPROPERTY() float TerrainCellM = 4.f;
-	UPROPERTY() FVector2D PlayerStart = FVector2D::ZeroVector;	// m
+	UPROPERTY() FVector2D PlayerStart = FVector2D::ZeroVector;	// m（基準の位置からのずれ）
+	// 遊ぶ世界（DEC-143）。レベルにこの世界の世界情報があれば、地形はレベルのものを使い、場面の位置は基準の町の広場からのずれとして置く。
+	// 空なら、今までどおりコードで小さな地形を作り、原点を基準にする。
+	UPROPERTY() FString WorldId;
+	// 基準の町の ID。空なら、世界情報の「始めの町」。
+	UPROPERTY() FString AnchorTown;
 	UPROPERTY() TArray<FEvsEnemyGroupDef> EnemyGroups;
 	UPROPERTY() TArray<FEvsChestDef> Chests;
 	UPROPERTY() TArray<FEvsServiceDef> Services;
