@@ -57,6 +57,12 @@ namespace
 			return nullptr;
 		}
 		Landscape->SetActorScale3D(Scale);
+		// 地形の簡略化（LOD）を遠くまで遅らせる。道の帯は地面から 5cm 上に描くので、簡略化で頂点が間引かれると地面が道の上に出て、
+		// 道が点線に見えた（帯を 50cm 上げると消えたので、地面が隠していたと確かめた。帯には当たりがあるので上げる直し方は採らない）。
+		Landscape->LOD0DistributionSetting = 6.f;
+		Landscape->LODDistributionSetting = 6.f;
+		Landscape->ScalableLOD0DistributionSetting = 6.f;
+		Landscape->ScalableLODDistributionSetting = 6.f;
 		Landscape->Tags.AddUnique(EvsWorldApplier::GeneratedTag());
 		Landscape->SetActorLabel(TEXT("EVS_Landscape"));
 		TMap<FGuid, TArray<uint16>> HeightDataPerLayer;
