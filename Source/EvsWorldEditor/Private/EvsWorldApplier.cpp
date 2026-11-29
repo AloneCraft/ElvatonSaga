@@ -222,6 +222,27 @@ FName EvsWorldApplier::GeneratedTag()
 	return FName(TEXT("EvsGenerated"));
 }
 
+namespace EvsApplyRegions
+{
+	// 増分で Landscape に書く範囲：汚れ範囲の矩形を頂点の番号へ直し、1 頂点ぶん広げる（書く処理と CHK-10 で同じものを使う）。
+	TArray<FIntRect> DirtyVertexRegions(const FEvsDirtyArea& Dirty, const FVector& Location, const FVector& Scale, int32 SizeVerts)
+	{
+		TArray<FIntRect> Regions;
+		for (const FBox2D& Rect : Dirty.Rects)
+		{
+			const int32 X0 = FMath::Clamp(FMath::FloorToInt32((Rect.Min.X * 100.0 - Location.X) / Scale.X) - 1, 0, SizeVerts - 1);
+			const int32 X1 = FMath::Clamp(FMath::CeilToInt32((Rect.Max.X * 100.0 - Location.X) / Scale.X) + 1, 0, SizeVerts - 1);
+			const int32 Y0 = FMath::Clamp(FMath::FloorToInt32((Rect.Min.Y * 100.0 - Location.Y) / Scale.Y) - 1, 0, SizeVerts - 1);
+			const int32 Y1 = FMath::Clamp(FMath::CeilToInt32((Rect.Max.Y * 100.0 - Location.Y) / Scale.Y) + 1, 0, SizeVerts - 1);
+			if (X1 > X0 && Y1 > Y0)
+			{
+				Regions.Add(FIntRect(X0, Y0, X1, Y1));
+			}
+		}
+		return Regions;
+	}
+}
+
 FVector EvsWorldApplier::LandscapeLocationCm(const FEvsWorldDoc& Doc)
 {
 	const double Half = Doc.World.SizeM * 50.0;
@@ -362,17 +383,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		TArray<FIntRect> Regions;
 		if (Dirty)
 		{
-			for (const FBox2D& Rect : Dirty->Rects)
-			{
-				const int32 X0 = FMath::Clamp(FMath::FloorToInt32((Rect.Min.X * 100.0 - Location.X) / Scale.X) - 1, 0, SizeVerts - 1);
-				const int32 X1 = FMath::Clamp(FMath::CeilToInt32((Rect.Max.X * 100.0 - Location.X) / Scale.X) + 1, 0, SizeVerts - 1);
-				const int32 Y0 = FMath::Clamp(FMath::FloorToInt32((Rect.Min.Y * 100.0 - Location.Y) / Scale.Y) - 1, 0, SizeVerts - 1);
-				const int32 Y1 = FMath::Clamp(FMath::CeilToInt32((Rect.Max.Y * 100.0 - Location.Y) / Scale.Y) + 1, 0, SizeVerts - 1);
-				if (X1 > X0 && Y1 > Y0)
-				{
-					Regions.Add(FIntRect(X0, Y0, X1, Y1));
-				}
-			}
+			Regions = EvsApplyRegions::DirtyVertexRegions(*Dirty, Location, Scale, SizeVerts);
 		}
 		else
 		{
@@ -696,6 +707,67 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 		if (Worst > 0.05)
 		{
 			Add(TEXT("CHK-U3"), Doc.World.WorldId, FString::Printf(TEXT("Landscape の高さが生成コアの高さと %.3fm ずれています（上限 0.05m）"), Worst), &WorstAt);
+		}
+		// CHK-10：増分の境界の連続（04「検査の一覧」）。書き直した範囲の縁の頂点（内）と、そのすぐ外の残した頂点（外）を組にし、
+		// 高さの差が生成コアの高さの差と 0.02m 以内で合うかを見る。汚れ範囲が狭すぎて、外に古い高さが残ると誤りになる。
+		// 縁に沿って 32m ごと、全体で最大 400 組。外の頂点がほかの書き直した範囲に入るときは数えない。
+		const double Spacing = Doc.World.GridSpacingM;
+		const int32 Quads = Spacing > 0.0 ? FMath::RoundToInt32(Doc.World.SizeM / Spacing) : 0;
+		if (Dirty && !Dirty->bFull && Quads > 0)
+		{
+			const int32 SizeVerts = Quads + 1;
+			const FVector Location = LandscapeLocationCm(Doc);
+			const FVector Scale = LandscapeScale(Spacing);
+			const TArray<FIntRect> Regions = EvsApplyRegions::DirtyVertexRegions(*Dirty, Location, Scale, SizeVerts);
+			auto Written = [&Regions](const FIntPoint& V) { return Regions.ContainsByPredicate([&V](const FIntRect& R) { return V.X >= R.Min.X && V.X <= R.Max.X && V.Y >= R.Min.Y && V.Y <= R.Max.Y; }); };
+			const int32 Step = FMath::Max(1, FMath::RoundToInt32(32.0 / Spacing));
+			TArray<TPair<FIntPoint, FIntPoint>> Pairs;	// 内, 外
+			for (const FIntRect& R : Regions)
+			{
+				for (int32 Y = R.Min.Y; Y <= R.Max.Y; Y += Step)
+				{
+					Pairs.Add({ FIntPoint(R.Min.X, Y), FIntPoint(R.Min.X - 1, Y) });
+					Pairs.Add({ FIntPoint(R.Max.X, Y), FIntPoint(R.Max.X + 1, Y) });
+				}
+				for (int32 X = R.Min.X; X <= R.Max.X; X += Step)
+				{
+					Pairs.Add({ FIntPoint(X, R.Min.Y), FIntPoint(X, R.Min.Y - 1) });
+					Pairs.Add({ FIntPoint(X, R.Max.Y), FIntPoint(X, R.Max.Y + 1) });
+				}
+			}
+			Pairs.RemoveAll([&](const TPair<FIntPoint, FIntPoint>& P)
+			{
+				return P.Value.X < 0 || P.Value.Y < 0 || P.Value.X >= SizeVerts || P.Value.Y >= SizeVerts || Written(P.Value);
+			});
+			const int32 PairStride = FMath::Max(1, FMath::DivideAndRoundUp(Pairs.Num(), 400));
+			auto VertexM = [&](const FIntPoint& V) { return FVector2D((Location.X + V.X * Scale.X) * 0.01, (Location.Y + V.Y * Scale.Y) * 0.01); };
+			auto LandscapeM = [Landscape](const FVector2D& P) { return Landscape->GetHeightAtLocation(FVector(P.X * 100.0, P.Y * 100.0, 500000.0), EHeightfieldSource::Editor); };
+			double WorstSeam = 0.0;
+			FVector2D WorstSeamAt = FVector2D::ZeroVector;
+			int32 Checked = 0;
+			for (int32 I = 0; I < Pairs.Num(); I += PairStride)
+			{
+				const FVector2D In = VertexM(Pairs[I].Key);
+				const FVector2D OutP = VertexM(Pairs[I].Value);
+				const TOptional<float> HIn = LandscapeM(In);
+				const TOptional<float> HOut = LandscapeM(OutP);
+				if (!HIn.IsSet() || !HOut.IsSet())
+				{
+					continue;
+				}
+				++Checked;
+				const double Seam = FMath::Abs((HIn.GetValue() - HOut.GetValue()) * 0.01 - (Terrain.HeightM(In.X, In.Y) - Terrain.HeightM(OutP.X, OutP.Y)));
+				if (Seam > WorstSeam)
+				{
+					WorstSeam = Seam;
+					WorstSeamAt = OutP;
+				}
+			}
+			UE_LOG(LogEvsEditor, Verbose, TEXT("CHK-10：境界の %d 組を調べ、最大のずれ %.4fm"), Checked, WorstSeam);
+			if (WorstSeam > 0.02)
+			{
+				Add(TEXT("CHK-10"), Doc.World.WorldId, FString::Printf(TEXT("増分の境界で、書き直した所と残した所の高さが %.3fm ずれています（上限 0.02m）。汚れ範囲が狭すぎる見込み（全再生成で直ります）"), WorstSeam), &WorstSeamAt);
+			}
 		}
 	}
 	return Out;

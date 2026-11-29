@@ -49,7 +49,9 @@ namespace EvsWorldApplier
 	EVSWORLDEDITOR_API FEvsApplyResult ApplyIncremental(UWorld* World, const FEvsWorldDoc& Doc, const FEvsDirtyArea& Dirty);
 
 	// 反映の後の検査（04「UE へ反映した後の検査」）。CHK-U2（生成物と計画が 1 対 1）と CHK-U3（Landscape の高さと生成コアの高さ）。
-	// CHK-U3 は Dirty の範囲（全部なら世界全体）の 32m 格子から最大 400 点。CHK-U1（ナビメッシュ）はまだ行わない（未確認）。
+	// CHK-U3 は Dirty の範囲（全部なら世界全体）の 32m 格子から最大 400 点。
+	// 増分（Dirty が全部でない）なら CHK-10（書き直した範囲の縁と、すぐ外の残した頂点の高さの継ぎ目が 0.02m 以内。最大 400 組）も行う（DEC-138）。
+	// CHK-U1（ナビメッシュ）は組み立てに時間がかかるので、ここでは行わない（CheckNavPaths）。
 	EVSWORLDEDITOR_API TArray<FEvsCheckIssue> CheckApplied(UWorld* World, const FEvsWorldDoc& Doc, const FEvsDirtyArea* Dirty = nullptr);
 
 	// ナビの範囲（06「ナビメッシュ」）：生成物の印を付けた ANavMeshBoundsVolume を置き直す。町ごとに 1 つ（中心から radiusM + 60、高さは基準面 ±60m）、

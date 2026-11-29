@@ -11,6 +11,7 @@
 #include "EvsWorldApplier.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldGen.h"
+#include "EvsWorldDirty.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -134,6 +135,40 @@ bool FEvsIncrementalApplyTest::RunTest(const FString& Parameters)
 		Worst = FMath::Max(Worst, FMath::Abs(HeightsInc[I] - HeightsFull[I]));
 	}
 	TestTrue(FString::Printf(TEXT("Landscape の高さが同じ（最大の差 %.3fm、標本 %d 点）"), Worst, HeightsInc.Num()), HeightsInc.Num() > 100 && Worst <= 0.02);
+
+	// CHK-10（増分の境界の連続）が、汚れ範囲が狭すぎる反映を見つけられること。上の 10 回の増分では誤りが出ていない（反映の後の検査に含む）。
+	// 町を動かし、町を含む汚れ範囲の矩形を、動かした町の中心の線でわざと切って反映すると、切った線の外（町の段の半分）に古い高さが残り、
+	// 継ぎ目で高さが途切れるので CHK-10 が誤りになる。（矩形を中心の 4 分の 1 へ縮めたときは、古い高さが縁から離れた所に残り、継ぎ目は続いていた。）
+	{
+		const FEvsWorldDoc DocBefore = Subsystem->GetDoc();
+		const FString TownId = DocBefore.Towns[0].Id;
+		FString Error;
+		TestTrue(FString::Printf(TEXT("CHK-10 の対照：町を 60m 動かせる（%s）"), *Error), Subsystem->MoveTown(TownId, DocBefore.FindTown(TownId)->Center + FVector2D(60.0, 0.0), Error));
+		const FEvsWorldDoc& DocAfter = Subsystem->GetDoc();
+		FEvsDirtyArea Dirty = EvsWorldDirty::Compute(DocBefore, EvsWorldGen::BuildPlan(DocBefore), DocAfter, EvsWorldGen::BuildPlan(DocAfter));
+		TestFalse(TEXT("CHK-10 の対照：町を動かすと、増分の汚れ範囲になる"), Dirty.bFull || Dirty.Rects.Num() == 0);
+		const FVector2D Moved = DocAfter.FindTown(TownId)->Center;
+		int32 Cut = 0;
+		for (FBox2D& Rect : Dirty.Rects)
+		{
+			if (Rect.IsInside(Moved))
+			{
+				Rect.Max.X = Moved.X;
+				++Cut;
+			}
+		}
+		TestTrue(TEXT("CHK-10 の対照：動かした町を含む矩形を切った"), Cut > 0);
+		TestTrue(TEXT("CHK-10 の対照：縮めた汚れ範囲で反映できる"), EvsWorldApplier::ApplyIncremental(World, DocAfter, Dirty).bOk);
+		const TArray<FEvsCheckIssue> Narrow = EvsWorldApplier::CheckApplied(World, DocAfter, &Dirty);
+		const FEvsCheckIssue* Seam = Narrow.FindByPredicate([](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-10"); });
+		TestNotNull(TEXT("汚れ範囲が狭すぎると、CHK-10 が誤りを出す"), Seam);
+		if (Seam)
+		{
+			AddInfo(Seam->ToString());
+		}
+		const FEvsApplyResult Fixed = Subsystem->RegenerateAll();
+		TestFalse(TEXT("全再生成すると、CHK-10 の誤りは消える"), Fixed.PostIssues.ContainsByPredicate([](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-10"); }));
+	}
 	Subsystem->CloseWorld();
 	return true;
 }
