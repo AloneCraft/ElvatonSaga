@@ -9,24 +9,24 @@ namespace EvsWorldFixImpl
 	// ---------------- 定数 ----------------
 	constexpr double TownStepM = 16.0;				// 町の探索の刻み（仕様）
 	constexpr double TownMaxM = 400.0;				// 町の探索の最大（仕様）
-	constexpr int32 TownFullCheckCap = 6;			// 【暫定】町：全検査を回す候補の数の上限
+	constexpr int32 TownFullCheckCap = 6;			// 町：全検査を回す候補の数の上限（04。DEC-170）
 	constexpr double BuildingStepM = 1.0;			// 建物の探索の刻み（仕様）
 	constexpr double BuildingMaxM = 20.0;			// 建物の探索の最大（仕様）
-	constexpr int32 BuildingFullCheckCap = 24;		// 【暫定】建物：全検査を回す候補の数の上限
+	constexpr int32 BuildingFullCheckCap = 24;		// 建物：全検査を回す候補の数の上限（04。DEC-170）
 	constexpr double SiteMeanSlopeMax = 0.15;		// EvsWorldCheck.cpp の CHK-03 と同じ値
 	constexpr double SiteCutFillMaxM = 12.0;
 	constexpr double SiteRiverMarginM = 20.0;
 	constexpr double SiteTownGapM = 100.0;
 	constexpr double SiteBlendM = 40.0;
 	constexpr double SiteWorldMarginM = 100.0;
-	constexpr double BridgeSearchM = 300.0;			// 橋：現在の渡河点から両側へ探す道のり（仕様の細部は暫定）
+	constexpr double BridgeSearchM = 300.0;			// 橋：現在の渡河点から両側へ探す道のり（04。DEC-170）
 	constexpr double BridgeSampleStepM = 4.0;		// 橋：川の中心線の標本の間隔
 	constexpr double BridgeLengthMaxM = 60.0;
 	constexpr double BridgeAbutmentM = 8.0;			// 橋台（両岸へ 4m ずつ）
 	constexpr double BridgeAngleMinDeg = 60.0;
 	constexpr double BridgeMinMoveM = 8.0;			// 現在の渡河点とほぼ同じ点は候補にしない
 	constexpr double BridgeWorldEdgeM = 16.0;
-	constexpr int32 BridgeFullCheckCap = 4;			// 【暫定】橋：全検査を回す候補の数の上限（町・建物と同じく、待ち時間を抑えるため）
+	constexpr int32 BridgeFullCheckCap = 4;			// 橋：全検査を回す候補の数の上限（04。DEC-170）
 	constexpr double RadiusGrowth = 1.1;			// 区画不足：概算で足りなかったときに広げる割合
 	constexpr int32 RadiusRetry = 6;
 
