@@ -2092,7 +2092,8 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	{
 		UnitId = *Found;
 	}
-	if (UnitId == 0 || !Units->SetUnitCombatStats(UnitId, Params.MaxHp, Params.Attack, Params.Defense))
+	if (UnitId == 0 || !Units->SetUnitCombatStats(UnitId, Params.MaxHp, Params.Attack, Params.Defense)
+		|| !Units->SetUnitAttackModes(UnitId, Params.RangeCm, Params.MeleeAttack, Params.MeleeRangeCm))
 	{
 		return false;
 	}

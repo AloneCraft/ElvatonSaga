@@ -85,6 +85,9 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	float Attack = 10.f;
 	float Defense = 0.f;
 	float RangeCm = 150.f;		// 届く距離（体の端から端）
+	// 近くの攻撃（剣。DEC-174）：弓を持つ人が剣も持つと、相手が MeleeRangeCm 以内なら MeleeAttack で斬り、近づかれても下がらない。0 なら持たない。
+	float MeleeAttack = 0.f;
+	float MeleeRangeCm = 150.f;
 	float IntervalSec = 1.f;	// 攻撃の間隔
 	float SpeedCm = 450.f;		// 速さ
 	float RadiusCm = 40.f;		// 体の半径

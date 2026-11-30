@@ -51,6 +51,8 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() float AttackBonus = 0.f;
 	UPROPERTY() float DefenseBonus = 0.f;
 	UPROPERTY() float MaxHpBonus = 0.f;
+	// 弓：届く距離（m）。弓を付けると、遠くの攻撃はこの距離と弓の強さになる（DEC-174）。
+	UPROPERTY() float RangeM = 0.f;
 	// 鎧・兜：持てる職業。空なら誰でも（DEC-174。原作では鎧と兜は人ごとに違う）。
 	UPROPERTY() TArray<EEvsJob> Jobs;
 };

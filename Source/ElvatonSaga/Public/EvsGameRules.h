@@ -137,9 +137,13 @@ enum class EEvsEquipSlot : uint8
 
 struct FEvsEquipBonus
 {
-	float Attack = 0.f;
+	float Attack = 0.f;			// 弓のほかの物の攻撃（剣・杖を含む）
 	float Defense = 0.f;
 	float MaxHp = 0.f;
+	float WeaponAttack = 0.f;	// そのうち武器の欄（剣・杖）の分
+	bool bHasWeapon = false;	// 武器の欄に何か付いている
+	float BowAttack = 0.f;		// 弓の攻撃（DEC-174）
+	float BowRangeM = 0.f;		// 弓の届く距離（0 なら弓を持たない）
 };
 
 namespace EvsEquipment

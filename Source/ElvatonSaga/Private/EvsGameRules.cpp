@@ -289,6 +289,14 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.Attack = Type.Attack * Scale + Bonus.Attack;
 	Params.Defense = Type.Defense + Bonus.Defense;
 	Params.RangeCm = Type.RangeM * 100.f;
+	if (Bonus.BowRangeM > 0.f)
+	{
+		// 弓を持つ（DEC-174）：遠くの攻撃は弓の距離と強さ（剣・杖の分は入れない）。剣も持てば、近くは剣で斬る。
+		Params.RangeCm = Bonus.BowRangeM * 100.f;
+		Params.Attack = Type.Attack * Scale + (Bonus.Attack - Bonus.WeaponAttack) + Bonus.BowAttack;
+		Params.MeleeAttack = Bonus.bHasWeapon ? Type.Attack * Scale + Bonus.Attack : 0.f;
+		Params.MeleeRangeCm = FMath::Max(Type.RangeM, 1.5f) * 100.f;
+	}
 	Params.IntervalSec = Type.IntervalSec;
 	Params.SpeedCm = Type.SpeedM * 100.f;
 	Params.RadiusCm = Type.RadiusM * 100.f;
@@ -410,9 +418,20 @@ FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEv
 	{
 		if (const FEvsItemDef* Item = Id.IsNone() ? nullptr : FindItem(Items, Id))
 		{
-			Bonus.Attack += Item->AttackBonus;
 			Bonus.Defense += Item->DefenseBonus;
 			Bonus.MaxHp += Item->MaxHpBonus;
+			if (Id == Member.Bow)
+			{
+				Bonus.BowAttack += Item->AttackBonus;	// 弓の攻撃は遠くの攻撃だけに効く（DEC-174）
+				Bonus.BowRangeM = FMath::Max(Bonus.BowRangeM, Item->RangeM);
+				continue;
+			}
+			Bonus.Attack += Item->AttackBonus;
+			if (Id == Member.Weapon)
+			{
+				Bonus.WeaponAttack += Item->AttackBonus;
+				Bonus.bHasWeapon = true;
+			}
 		}
 	}
 	return Bonus;

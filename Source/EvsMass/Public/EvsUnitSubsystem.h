@@ -29,6 +29,8 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float Attack = 10.f;
 	float Defense = 0.f;
 	float RangeCm = 150.f;
+	float MeleeAttack = 0.f;		// 近くの攻撃（剣。DEC-174）。0 なら持たない
+	float MeleeRangeCm = 150.f;
 	float IntervalSec = 1.f;
 	float SpeedCm = 450.f;
 	float RadiusCm = 40.f;
@@ -249,6 +251,9 @@ public:
 	// 最大体力が増えたら、いまの体力も同じだけ増やす。減ったら、いまの体力を新しい最大に収める。
 	bool GetUnitCombatStats(int32 UnitId, float& OutMaxHp, float& OutAttack, float& OutDefense) const;
 	bool SetUnitCombatStats(int32 UnitId, float MaxHp, float Attack, float Defense);
+	// 届く距離と近くの攻撃を変える（弓と剣を付け替えたとき。DEC-174）。
+	bool SetUnitAttackModes(int32 UnitId, float RangeCm, float MeleeAttack, float MeleeRangeCm);
+	bool GetUnitAttackModes(int32 UnitId, float& OutRangeCm, float& OutMeleeAttack, float& OutMeleeRangeCm) const;
 	bool GetUnitLocation(int32 UnitId, FVector& OutLocation) const;
 	bool SetUnitLocation(int32 UnitId, const FVector& Location);
 	bool GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const;

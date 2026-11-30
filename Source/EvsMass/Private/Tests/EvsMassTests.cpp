@@ -578,6 +578,50 @@ bool FEvsMassRangedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 弓と剣（DEC-174）：剣も持つ射手は、近づかれても下がらず、剣の強さで斬る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassBowAndSwordTest, "Evs.Mass.Sim.BowAndSword", EvsMassTestFlags)
+bool FEvsMassBowAndSwordTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 AttackIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_attack_bs"), EEvsAction::AttackNearest), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_bs"), EEvsAction::HoldPosition), Errors);
+	FEvsUnitSpawnParams Archer = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), AttackIndex);
+	Archer.RangeCm = 1000.f;
+	Archer.Attack = 1.f;			// 弓は弱い
+	Archer.MeleeAttack = 60.f;		// 剣は強い
+	Archer.MeleeRangeCm = 150.f;
+	const int32 ArcherId = Units->SpawnUnit(Archer);
+	FEvsUnitSpawnParams Dummy = MakeTestUnit(EEvsTeam::Enemy, FVector(100.0, 0.0, 0.0), IdleIndex);
+	Dummy.MaxHp = 10000.f;
+	const int32 DummyId = Units->SpawnUnit(Dummy);
+	for (int32 Frame = 0; Frame < 60 * 2; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	float Hp = 0.f, MaxHp = 0.f;
+	Units->GetUnitHealth(DummyId, Hp, MaxHp);
+	FVector Now;
+	Units->GetUnitLocation(ArcherId, Now);
+	TestTrue(FString::Printf(TEXT("剣も持つ射手は、近づかれても下がらない（的まで %.0fcm）"), FVector::DistXY(Now, FVector(100.0, 0.0, 0.0))), FVector::DistXY(Now, FVector(100.0, 0.0, 0.0)) < 250.0);
+	TestTrue(FString::Printf(TEXT("近くでは剣の強さで斬る（減った体力 %.0f。弓なら 1 回 1 程度）"), MaxHp - Hp), MaxHp - Hp >= 40.f);
+	float Range = 0.f, Melee = 0.f, MeleeRange = 0.f;
+	TestTrue(TEXT("届く距離と近くの攻撃を読める"), Units->GetUnitAttackModes(ArcherId, Range, Melee, MeleeRange) && Range == 1000.f && Melee == 60.f);
+	TestTrue(TEXT("付け替えで剣を外すと、近くの攻撃が無くなる"), Units->SetUnitAttackModes(ArcherId, 1000.f, 0.f, 150.f) && Units->GetUnitAttackModes(ArcherId, Range, Melee, MeleeRange) && Melee == 0.f);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 // 魔法と状態異常（仕様書 07.04・07.13）：範囲に当たり、耐性で減り、毒は時間で被害を出して消え、鈍足は速さを落とす。
 // 受ける被害の倍率 0（回避の無敵）では、被害も状態異常も受けない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpellStatusTest, "Evs.Mass.Sim.SpellStatus", EvsMassTestFlags)

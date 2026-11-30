@@ -223,6 +223,8 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.Attack = Params.Attack;
 	Stat.Defense = Params.Defense;
 	Stat.RangeCm = Params.RangeCm;
+	Stat.MeleeAttack = FMath::Max(0.f, Params.MeleeAttack);
+	Stat.MeleeRangeCm = Params.MeleeRangeCm;
 	Stat.IntervalSec = FMath::Max(0.05f, Params.IntervalSec);
 	Stat.SpeedCm = Params.SpeedCm;
 	Stat.RadiusCm = Params.RadiusCm;
@@ -404,6 +406,36 @@ bool UEvsUnitSubsystem::SetUnitCombatStats(int32 UnitId, float MaxHp, float Atta
 	Health.Hp = Health.Hp > 0.f ? FMath::Clamp(Health.Hp + Gain, 0.f, MaxHp) : 0.f;
 	CombatStats.Attack = Attack;
 	CombatStats.Defense = Defense;
+	return true;
+}
+
+bool UEvsUnitSubsystem::SetUnitAttackModes(int32 UnitId, float RangeCm, float MeleeAttack, float MeleeRangeCm)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	FEvsCombatStatsFragment& Stat = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity);
+	Stat.RangeCm = RangeCm;
+	Stat.MeleeAttack = FMath::Max(0.f, MeleeAttack);
+	Stat.MeleeRangeCm = MeleeRangeCm;
+	return true;
+}
+
+bool UEvsUnitSubsystem::GetUnitAttackModes(int32 UnitId, float& OutRangeCm, float& OutMeleeAttack, float& OutMeleeRangeCm) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	const FEvsCombatStatsFragment& Stat = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity);
+	OutRangeCm = Stat.RangeCm;
+	OutMeleeAttack = Stat.MeleeAttack;
+	OutMeleeRangeCm = Stat.MeleeRangeCm;
 	return true;
 }
 

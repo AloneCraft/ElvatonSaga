@@ -21,6 +21,17 @@
       "maxHpBonus": 0
     },
     {
+      "id": "rough_bow",
+      "name": "仮の弓",
+      "kind": "Bow",
+      "healAmount": 0,
+      "price": 100,
+      "attackBonus": 3,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "rangeM": 12
+    },
+    {
       "id": "rough_helmet",
       "name": "仮の革の兜",
       "kind": "Helmet",

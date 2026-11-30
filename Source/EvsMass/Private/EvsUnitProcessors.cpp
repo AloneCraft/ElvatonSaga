@@ -492,8 +492,9 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				{
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
-				else if (Target.bHasTarget && Stat.RangeCm >= RangedMinRangeCm && Target.DistanceCm < Stat.RangeCm * 0.4f)
+				else if (Target.bHasTarget && Stat.RangeCm >= RangedMinRangeCm && Stat.MeleeAttack <= 0.f && Target.DistanceCm < Stat.RangeCm * 0.4f)
 				{
+					// 剣も持つ人（MeleeAttack > 0）は下がらず、近くは剣で戦う（DEC-174）。
 					// 遠距離の人は、相手に近づかれすぎたら下がる（仕様書 07.03）。
 					Desired = FVector2D(Location - Target.TargetLocation).GetSafeNormal() * Speed;
 				}
@@ -673,7 +674,8 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			AttackList[It].NextAttackTime = Now + Stat.IntervalSec;
 			FEvsDamageRequest Request;
 			Request.Target = Target.Target;
-			Request.Input.Attack = Stat.Attack;
+			// 弓と剣の両方を持つ人は、剣の届く所では剣で斬る（DEC-174）。
+			Request.Input.Attack = (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack;
 			Request.Input.Defense = Target.TargetDefense;
 			Request.AttackerUnitId = UnitList[It].UnitId;
 			Requests.Add(Request);

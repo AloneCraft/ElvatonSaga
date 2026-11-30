@@ -593,7 +593,23 @@ bool FEvsGameEquipJobsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("剣を付ける"), EvsEquipment::Equip(Commoner, Inv, Items[Sword], Error));
 	TestTrue(TEXT("弓も付ける"), EvsEquipment::Equip(Commoner, Inv, Items[Bow], Error));
 	TestTrue(TEXT("剣と弓が同時に付いている"), Commoner.Weapon == TEXT("sword") && Commoner.Bow == TEXT("bow"));
-	TestTrue(TEXT("能力は両方の分が足される"), FMath::IsNearlyEqual(EvsEquipment::Sum(Commoner, Items).Attack, 8.f));
+	const FEvsEquipBonus Both = EvsEquipment::Sum(Commoner, Items);
+	TestTrue(TEXT("剣の攻撃と弓の攻撃は分けて足す"), FMath::IsNearlyEqual(Both.Attack, 5.f) && FMath::IsNearlyEqual(Both.BowAttack, 3.f) && Both.bHasWeapon);
+	// 強さの計算（DEC-174）：弓を持つと、遠くは弓の距離と強さ、近くは剣。
+	Items[Bow].RangeM = 12.f;
+	FEvsUnitTypeDef Fighter;
+	Fighter.Attack = 10.f;
+	Fighter.RangeM = 1.5f;
+	const FEvsUnitSpawnParams BowSword = EvsGameplay::MakeSpawnParams(Fighter, 0, 1, INDEX_NONE, EvsEquipment::Sum(Commoner, Items));
+	TestTrue(FString::Printf(TEXT("弓と剣：遠く 12m は弓（%.0f）、近くは剣（%.0f）"), BowSword.Attack, BowSword.MeleeAttack),
+		FMath::IsNearlyEqual(BowSword.RangeCm, 1200.f) && FMath::IsNearlyEqual(BowSword.Attack, 13.f) && FMath::IsNearlyEqual(BowSword.MeleeAttack, 15.f));
+	EvsEquipment::Unequip(Commoner, Inv, EEvsEquipSlot::Weapon);
+	const FEvsUnitSpawnParams BowOnly = EvsGameplay::MakeSpawnParams(Fighter, 0, 1, INDEX_NONE, EvsEquipment::Sum(Commoner, Items));
+	TestTrue(TEXT("弓だけなら近くの攻撃は無い（近づかれると下がる）"), FMath::IsNearlyEqual(BowOnly.RangeCm, 1200.f) && BowOnly.MeleeAttack == 0.f);
+	EvsEquipment::Unequip(Commoner, Inv, EEvsEquipSlot::Bow);
+	EvsEquipment::Equip(Commoner, Inv, Items[Sword], Error);
+	const FEvsUnitSpawnParams SwordOnly = EvsGameplay::MakeSpawnParams(Fighter, 0, 1, INDEX_NONE, EvsEquipment::Sum(Commoner, Items));
+	TestTrue(TEXT("剣だけなら、いままでどおり近くで戦う"), FMath::IsNearlyEqual(SwordOnly.RangeCm, 150.f) && FMath::IsNearlyEqual(SwordOnly.Attack, 15.f) && SwordOnly.MeleeAttack == 0.f);
 	// 古い保存の装飾品は、持ち物へ戻す。
 	FEvsPartyRoster Roster;
 	FEvsPartyMember Old;
