@@ -469,6 +469,17 @@ void UEvsPartySubsystem::MoveSelection(int32 Direction)
 	SelectedPersonId = Rows[FMath::Clamp((At == INDEX_NONE ? 0 : At) + Direction, 0, Rows.Num() - 1)];
 }
 
+void UEvsPartySubsystem::CycleEquipSlot(int32 Direction)
+{
+	const int32 Count = static_cast<int32>(EEvsEquipSlot::Count);
+	EquipSlot = ((EquipSlot + Direction) % Count + Count) % Count;
+}
+
+void UEvsPartySubsystem::MoveItemCursor(int32 Direction, int32 ItemCount)
+{
+	ItemCursor = ItemCount > 0 ? FMath::Clamp(ItemCursor + Direction, 0, ItemCount - 1) : 0;
+}
+
 bool UEvsPartySubsystem::SelectPerson(int32 PersonId)
 {
 	if (!GetRows().Contains(PersonId))

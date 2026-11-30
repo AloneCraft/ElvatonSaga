@@ -647,6 +647,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	PartySquadAction = MakeAction(TEXT("IA_PartySquad"), EInputActionValueType::Boolean, true);
 	PartyRoleAction = MakeAction(TEXT("IA_PartyRole"), EInputActionValueType::Boolean, true);
 	PartyOrderTargetAction = MakeAction(TEXT("IA_PartyOrderTarget"), EInputActionValueType::Boolean, true);
+	EquipBestAction = MakeAction(TEXT("IA_EquipBest"), EInputActionValueType::Boolean, true);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Evs"));
 	auto MapAxis = [this](const UInputAction* Action, FKey Key, bool bSwizzle, bool bNegate)
@@ -704,6 +705,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(PartySquadAction, EKeys::G);
 	MappingContext->MapKey(PartyRoleAction, EKeys::R);
 	MappingContext->MapKey(PartyOrderTargetAction, EKeys::T);
+	MappingContext->MapKey(EquipBestAction, EKeys::B);
 }
 
 void AEvsPlayerController::SetupInputComponent()
@@ -753,6 +755,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(PartySquadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartySquad);
 	Input->BindAction(PartyRoleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyRole);
 	Input->BindAction(PartyOrderTargetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyOrderTarget);
+	Input->BindAction(EquipBestAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnEquipBest);
 }
 
 void AEvsPlayerController::BeginPlay()
@@ -931,6 +934,31 @@ void AEvsPlayerController::IssueOrderKey(EEvsPartyOrder Order)
 	Notify(Message);
 }
 
+bool AEvsPlayerController::IsMenuTabOpen(EEvsMenuTab Tab) const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	return Flow && Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == Tab;
+}
+
+int32 AEvsPlayerController::OwnedItemCount() const
+{
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	return Inventory && Master ? EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items).Num() : 0;
+}
+
+void AEvsPlayerController::OnEquipBest()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (GameMode && Party && IsMenuTabOpen(EEvsMenuTab::Equipment))
+	{
+		FString Message;
+		GameMode->EquipBest(Party->GetSelectedPersonId(), Message);
+		Notify(Message);
+	}
+}
+
 bool AEvsPlayerController::IsPartyTabOpen() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
@@ -1070,11 +1098,17 @@ void AEvsPlayerController::OnConfirm()
 		Notify(Message);
 		return;
 	}
-	// 【暫定】形だけの操作：メニューの「装備」で Enter を押すと、主人公に持ち物のいちばん強い装備を付ける。
-	if (GameMode && Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Equipment)
+	// 装備：選んだ人の選んだ欄を、次の候補へ付け替える。持ち物：選んだ品物を選んだ人に使う（DEC-173）。
+	if (GameMode && IsMenuTabOpen(EEvsMenuTab::Equipment))
 	{
 		FString Message;
-		GameMode->EquipBest(GameMode->GetProtagonistPersonId(), Message);
+		GameMode->CycleEquipForSelected(Message);
+		Notify(Message);
+	}
+	else if (GameMode && IsMenuTabOpen(EEvsMenuTab::Items))
+	{
+		FString Message;
+		GameMode->UseSelectedItemOnSelected(Message);
 		Notify(Message);
 	}
 }
@@ -1122,9 +1156,13 @@ void AEvsPlayerController::OnCursorUp()
 	{
 		Edit->MoveCursor(-1);
 	}
-	else if (Party && IsPartyTabOpen())
+	else if (Party && (IsPartyTabOpen() || IsMenuTabOpen(EEvsMenuTab::Equipment)))
 	{
 		Party->MoveSelection(-1);
+	}
+	else if (Party && IsMenuTabOpen(EEvsMenuTab::Items))
+	{
+		Party->MoveItemCursor(-1, OwnedItemCount());
 	}
 }
 
@@ -1136,27 +1174,41 @@ void AEvsPlayerController::OnCursorDown()
 	{
 		Edit->MoveCursor(1);
 	}
-	else if (Party && IsPartyTabOpen())
+	else if (Party && (IsPartyTabOpen() || IsMenuTabOpen(EEvsMenuTab::Equipment)))
 	{
 		Party->MoveSelection(1);
+	}
+	else if (Party && IsMenuTabOpen(EEvsMenuTab::Items))
+	{
+		Party->MoveItemCursor(1, OwnedItemCount());
 	}
 }
 
 void AEvsPlayerController::OnProgramPrev()
 {
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	if (Edit && IsBehaviorTabOpen())
 	{
 		Edit->CycleProgram(-1);
+	}
+	else if (Party && IsMenuTabOpen(EEvsMenuTab::Equipment))
+	{
+		Party->CycleEquipSlot(-1);
 	}
 }
 
 void AEvsPlayerController::OnProgramNext()
 {
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	if (Edit && IsBehaviorTabOpen())
 	{
 		Edit->CycleProgram(1);
+	}
+	else if (Party && IsMenuTabOpen(EEvsMenuTab::Equipment))
+	{
+		Party->CycleEquipSlot(1);
 	}
 }
 
@@ -1800,6 +1852,89 @@ bool AEvsGameMode::CycleSelectedRole(FString& OutMessage)
 	}
 	OutMessage = FString::Printf(TEXT("%s の役割を %s にしました（行動の型が変わります）"), Changed ? *Changed->Name : TEXT(""), *Next->Name);
 	return true;
+}
+
+bool AEvsGameMode::CycleEquipForSelected(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party || !Inventory || !Master)
+	{
+		OutMessage = TEXT("装備できません：仕組みがそろっていません");
+		return false;
+	}
+	const TArray<FEvsItemDef>& Defs = Master->Get().Items;
+	const EEvsEquipSlot Slot = static_cast<EEvsEquipSlot>(Party->GetEquipSlot());
+	const int32 PersonId = Party->GetSelectedPersonId();
+	// 写しの上で付け替え、成り立ってから書き戻す（DEC-088）。
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("装備できません：人を選んでください");
+		return false;
+	}
+	const FName Next = EvsEquipment::NextChoice(*Member, Items, Defs, Slot);
+	FString Error;
+	if (Next.IsNone())
+	{
+		if (!EvsEquipment::Unequip(*Member, Items, Slot))
+		{
+			OutMessage = FString::Printf(TEXT("%s の%sに付けられる物を持っていません"), *Member->Name, EvsEquipment::SlotName(Slot));
+			return false;
+		}
+		OutMessage = FString::Printf(TEXT("%s の%sを外しました"), *Member->Name, EvsEquipment::SlotName(Slot));
+	}
+	else
+	{
+		const FEvsItemDef* Def = Defs.FindByPredicate([Next](const FEvsItemDef& Item) { return Item.Id == Next; });
+		if (!Def || !EvsEquipment::Equip(*Member, Items, *Def, Error))
+		{
+			OutMessage = TEXT("装備できません：") + Error;
+			return false;
+		}
+		OutMessage = FString::Printf(TEXT("%s の%sに %s を付けました"), *Member->Name, EvsEquipment::SlotName(Slot), *Def->Name);
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	RefreshMemberStats(PersonId);
+	return true;
+}
+
+bool AEvsGameMode::UseSelectedItemOnSelected(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Inventory || !Master || !Battle || !Units)
+	{
+		OutMessage = TEXT("使えません：仕組みがそろっていません");
+		return false;
+	}
+	const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items);
+	if (!Owned.IsValidIndex(Party->GetItemCursor()))
+	{
+		OutMessage = TEXT("使えません：品物を持っていません");
+		return false;
+	}
+	const FEvsItemDef* Item = Owned[Party->GetItemCursor()];
+	const FEvsPartyMember* Target = EvsParty::Find(Party->GetRoster(), Party->GetSelectedPersonId());
+	if (!Target)
+	{
+		OutMessage = TEXT("使えません：仲間の管理で使う相手を選んでください");
+		return false;
+	}
+	const int32 UnitId = Target->Protagonist ? Units->GetLeaderUnitId() : FindCompanionUnitId(Target->PersonId);
+	if (UnitId == 0)
+	{
+		OutMessage = FString::Printf(TEXT("使えません：%s はいまワールドにいません（戦闘不能など）"), *Target->Name);
+		return false;
+	}
+	return Battle->UseHealItemOnUnit(Item->Id, UnitId, Target->Name, OutMessage);
 }
 
 void AEvsGameMode::SyncPartyOrders()

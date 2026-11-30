@@ -18,6 +18,7 @@ class UInputAction;
 class UInputMappingContext;
 class AEvsPlayerCharacter;
 class SEvsHudWidget;
+enum class EEvsMenuTab : uint8;	// EvsGameRules.h
 
 // ---------------- 調べられるもの（仕様書 11.05）----------------
 
@@ -226,6 +227,9 @@ private:
 	void OnProgramNext();
 	bool IsBehaviorTabOpen() const;
 	bool IsPartyTabOpen() const;
+	bool IsMenuTabOpen(EEvsMenuTab Tab) const;
+	void OnEquipBest();
+	int32 OwnedItemCount() const;
 	// 号令のキー：管理画面を開いていれば選んだ人（か組）へ、そうでなければ全体へ。
 	void IssueOrderKey(EEvsPartyOrder Order);
 	// 管理画面の操作（DEC-171）。メニューの「仲間」を開いている間だけ効く。
@@ -282,6 +286,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> PartySquadAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartyRoleAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartyOrderTargetAction;
+	UPROPERTY() TObjectPtr<UInputAction> EquipBestAction;
 };
 
 // ---------------- 画面表示（仕様書 14.02）----------------
@@ -340,6 +345,10 @@ public:
 	bool CycleSelectedRole(FString& OutMessage);
 	// 名簿の人ごとの号令を、ワールドの人物へ渡す。
 	void SyncPartyOrders();
+	// 装備の画面（DEC-173）：選んだ人の、選んだ欄を次の候補へ付け替える（最後の次は外す）。能力はすぐ反映する。
+	bool CycleEquipForSelected(FString& OutMessage);
+	// 持ち物の画面（DEC-173）：選んだ品物を、仲間の管理で選んだ人に使う。
+	bool UseSelectedItemOnSelected(FString& OutMessage);
 
 	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);

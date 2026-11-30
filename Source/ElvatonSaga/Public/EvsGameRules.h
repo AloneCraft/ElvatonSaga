@@ -132,6 +132,15 @@ namespace EvsEquipment
 	ELVATONSAGA_API FEvsEquipBonus Sum(const FEvsPartyMember& Member, const TArray<FEvsItemDef>& Items);
 	// 持ち物の中で、その欄に付けられる物のうち、能力の合計がいちばん大きい物（同じなら ID の小さい物）。無ければ null。
 	ELVATONSAGA_API const FEvsItemDef* FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot);
+	// 画面で付け替えるときの次の候補（DEC-173）：その欄に付けられる物を、いま付いている物と持ち物からマスターデータの順に並べ、
+	// いま付いている物の次を返す。最後の次は「外す」（NAME_None）。何も付いていなければ最初の物。候補が無ければ NAME_None。
+	ELVATONSAGA_API FName NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot);
+}
+
+namespace EvsInventoryView
+{
+	// 持っている品物（1 個以上）を、マスターデータの順に（DEC-173）。
+	ELVATONSAGA_API TArray<const FEvsItemDef*> Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items);
 }
 
 // 町の施設の決まり（仕様書 12.02・12.04・12.05）。【暫定】値段は仮の値。成り立たなければ何も変えずに理由を返す。

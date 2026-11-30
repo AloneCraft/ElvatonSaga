@@ -502,6 +502,43 @@ bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
 
 // ---------------- 装備（形だけ）----------------
 
+// 装備の付け替えの順と、持っている品物の一覧（DEC-173）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipChoiceTest, "Evs.Game.Rules.EquipChoice", EvsGameTestFlags)
+bool FEvsGameEquipChoiceTest::RunTest(const FString& Parameters)
+{
+	TArray<FEvsItemDef> Items;
+	auto Add = [&Items](const TCHAR* Id, EEvsItemKind Kind)
+	{
+		FEvsItemDef Item;
+		Item.Id = Id;
+		Item.Name = Id;
+		Item.Kind = Kind;
+		Items.Add(Item);
+	};
+	Add(TEXT("potion"), EEvsItemKind::Consumable);
+	Add(TEXT("sword_a"), EEvsItemKind::Weapon);
+	Add(TEXT("armor_a"), EEvsItemKind::Armor);
+	Add(TEXT("sword_b"), EEvsItemKind::Weapon);
+	Add(TEXT("sword_c"), EEvsItemKind::Weapon);
+	FEvsInventoryState Inv;
+	EvsInventory::Add(Inv, TEXT("sword_a"), 1);
+	EvsInventory::Add(Inv, TEXT("sword_c"), 2);
+	EvsInventory::Add(Inv, TEXT("potion"), 3);
+	FEvsPartyMember Member;
+	TestEqual(TEXT("何も付いていなければ、最初の候補"), EvsEquipment::NextChoice(Member, Inv, Items, EEvsEquipSlot::Weapon), FName(TEXT("sword_a")));
+	FString Error;
+	EvsEquipment::Equip(Member, Inv, Items[1], Error);
+	TestEqual(TEXT("付いている物の次（持っていない物は飛ばす）"), EvsEquipment::NextChoice(Member, Inv, Items, EEvsEquipSlot::Weapon), FName(TEXT("sword_c")));
+	EvsEquipment::Equip(Member, Inv, Items[4], Error);
+	TestEqual(TEXT("最後の次は「外す」"), EvsEquipment::NextChoice(Member, Inv, Items, EEvsEquipSlot::Weapon), FName(NAME_None));
+	TestEqual(TEXT("候補が無い欄は「外す」"), EvsEquipment::NextChoice(Member, Inv, Items, EEvsEquipSlot::Armor), FName(NAME_None));
+	TestTrue(TEXT("付け替えると、外した物は持ち物へ戻る"), EvsInventory::GetCount(Inv, TEXT("sword_a")) == 1 && EvsInventory::GetCount(Inv, TEXT("sword_c")) == 1);
+	const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Inv, Items);
+	TestTrue(TEXT("持っている品物はマスターデータの順"), Owned.Num() == 3 && Owned[0]->Id == TEXT("potion") && Owned[1]->Id == TEXT("sword_a") && Owned[2]->Id == TEXT("sword_c"));
+	TestEqual(TEXT("何も持っていなければ空"), EvsInventoryView::Owned(FEvsInventoryState(), Items).Num(), 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipmentRulesTest, "Evs.Game.Rules.Equipment", EvsGameTestFlags)
 bool FEvsGameEquipmentRulesTest::RunTest(const FString& Parameters)
 {
@@ -620,6 +657,33 @@ bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
 					TestEqual(TEXT("読み込むと装備が戻る"), EvsParty::Find(Party->GetRoster(), PersonId)->Weapon, FName(TEXT("old_sword")));
 					IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
 				}
+
+				// 画面の操作（DEC-173）：仲間を選び、武器の欄で Enter → 外す → もう一度で付く。
+				GameMode->RefreshMemberStats(PersonId);
+				Party->SelectPerson(PersonId);
+				while (Party->GetEquipSlot() != static_cast<int32>(EEvsEquipSlot::Weapon))
+				{
+					Party->CycleEquipSlot(1);
+				}
+				TestTrue(FString::Printf(TEXT("付けている剣の次は「外す」（%s）"), *Message), GameMode->CycleEquipForSelected(Message) && EvsParty::Find(Party->GetRoster(), PersonId)->Weapon.IsNone());
+				Units->GetUnitCombatStats(UnitId, MaxHp, Attack, Defense);
+				TestTrue(FString::Printf(TEXT("外すと攻撃が元に戻る（%.1f）"), Attack), FMath::IsNearlyEqual(Attack, AttackBefore));
+				TestTrue(TEXT("もう一度で剣が付く"), GameMode->CycleEquipForSelected(Message) && EvsParty::Find(Party->GetRoster(), PersonId)->Weapon == TEXT("old_sword"));
+				// 回復薬を仲間に使う（DEC-172・173）。
+				float Hp = 0.f;
+				Units->GetUnitHealth(UnitId, Hp, MaxHp);
+				Inventory->AddItem(TEXT("potion"), 2);
+				const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Inventory->GetState(), World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>()->Get().Items);
+				const int32 PotionAt = Owned.IndexOfByPredicate([](const FEvsItemDef* I) { return I->Id == TEXT("potion"); });
+				Party->MoveItemCursor(-100, Owned.Num());
+				Party->MoveItemCursor(PotionAt, Owned.Num());
+				TestFalse(FString::Printf(TEXT("満タンの仲間には使わない（%s）"), *Message), GameMode->UseSelectedItemOnSelected(Message));
+				TestEqual(TEXT("使えなければ減らない"), Inventory->GetCount(TEXT("potion")), 2);
+				Units->SetUnitHealth(UnitId, MaxHp * 0.2f);
+				TestTrue(FString::Printf(TEXT("傷ついた仲間に回復薬を使える（%s）"), *Message), GameMode->UseSelectedItemOnSelected(Message));
+				float HpAfter = 0.f;
+				Units->GetUnitHealth(UnitId, HpAfter, MaxHp);
+				TestTrue(FString::Printf(TEXT("仲間の体力が増え、回復薬が 1 つ減る（%.0f → %.0f）"), MaxHp * 0.2f, HpAfter), HpAfter > MaxHp * 0.2f + 1.f && Inventory->GetCount(TEXT("potion")) == 1);
 			}
 		}
 	}

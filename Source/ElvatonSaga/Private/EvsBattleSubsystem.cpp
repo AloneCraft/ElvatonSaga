@@ -199,6 +199,17 @@ bool UEvsBattleSubsystem::IsPaused() const
 
 bool UEvsBattleSubsystem::UsePotionOnLeader(FName ItemId, FString& OutMessage)
 {
+	UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units || Units->GetLeaderUnitId() == 0)
+	{
+		OutMessage = TEXT("主人公がいません");
+		return false;
+	}
+	return UseHealItemOnUnit(ItemId, Units->GetLeaderUnitId(), TEXT("主人公"), OutMessage);
+}
+
+bool UEvsBattleSubsystem::UseHealItemOnUnit(FName ItemId, int32 UnitId, const FString& TargetName, FString& OutMessage)
+{
 	UWorld* World = GetWorld();
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
@@ -222,9 +233,9 @@ bool UEvsBattleSubsystem::UsePotionOnLeader(FName ItemId, FString& OutMessage)
 	}
 	float Hp = 0.f;
 	float MaxHp = 0.f;
-	if (!Units->GetUnitHealth(Units->GetLeaderUnitId(), Hp, MaxHp))
+	if (!Units->GetUnitHealth(UnitId, Hp, MaxHp))
 	{
-		OutMessage = TEXT("主人公がいません");
+		OutMessage = FString::Printf(TEXT("%s はいまワールドにいません"), *TargetName);
 		return false;
 	}
 	if (Hp <= 0.f)
@@ -234,7 +245,7 @@ bool UEvsBattleSubsystem::UsePotionOnLeader(FName ItemId, FString& OutMessage)
 	}
 	if (Hp >= MaxHp)
 	{
-		OutMessage = TEXT("体力は満タンです");
+		OutMessage = FString::Printf(TEXT("%s の体力は満タンです"), *TargetName);
 		return false;
 	}
 	// 先に品物を減らし、減らせたときだけ回復する（品物が減らずに回復することを防ぐ）。
@@ -243,7 +254,7 @@ bool UEvsBattleSubsystem::UsePotionOnLeader(FName ItemId, FString& OutMessage)
 		OutMessage = FString::Printf(TEXT("%s を使えませんでした"), *Item->Name);
 		return false;
 	}
-	Units->SetUnitHealth(Units->GetLeaderUnitId(), FMath::Min(MaxHp, Hp + Item->HealAmount));
-	OutMessage = FString::Printf(TEXT("%s を使った"), *Item->Name);
+	Units->SetUnitHealth(UnitId, FMath::Min(MaxHp, Hp + Item->HealAmount));
+	OutMessage = FString::Printf(TEXT("%s に %s を使った"), *TargetName, *Item->Name);
 	return true;
 }

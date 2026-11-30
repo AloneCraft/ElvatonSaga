@@ -1232,3 +1232,36 @@ int32 EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp)
 	}
 	return 0;
 }
+
+FName EvsEquipment::NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot)
+{
+	const FName Current = GetEquipped(Member, Slot);
+	TArray<FName> Choices;
+	for (const FEvsItemDef& Item : Items)
+	{
+		EEvsEquipSlot ItemSlot;
+		if (SlotForKind(Item.Kind, ItemSlot) && ItemSlot == Slot && (Item.Id == Current || EvsInventory::GetCount(Inventory, Item.Id) > 0))
+		{
+			Choices.Add(Item.Id);
+		}
+	}
+	if (Current.IsNone())
+	{
+		return Choices.Num() > 0 ? Choices[0] : NAME_None;
+	}
+	const int32 At = Choices.Find(Current);
+	return At != INDEX_NONE && At + 1 < Choices.Num() ? Choices[At + 1] : NAME_None;
+}
+
+TArray<const FEvsItemDef*> EvsInventoryView::Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items)
+{
+	TArray<const FEvsItemDef*> Out;
+	for (const FEvsItemDef& Item : Items)
+	{
+		if (EvsInventory::GetCount(Inventory, Item.Id) > 0)
+		{
+			Out.Add(&Item);
+		}
+	}
+	return Out;
+}

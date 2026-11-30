@@ -120,6 +120,11 @@ public:
 	// 号令の相手：偽なら選んだ 1 人、真なら選んだ人の組。
 	bool IsOrderToSquad() const { return bOrderToSquad; }
 	void ToggleOrderTarget() { bOrderToSquad = !bOrderToSquad; }
+	// 装備の画面で選んでいる欄と、持ち物の画面で選んでいる品物の番号（持っている品物の並びの中。DEC-173）。
+	int32 GetEquipSlot() const { return EquipSlot; }
+	void CycleEquipSlot(int32 Direction);
+	int32 GetItemCursor() const { return ItemCursor; }
+	void MoveItemCursor(int32 Direction, int32 ItemCount);
 
 	FEvsOnChanged OnChanged;
 
@@ -129,6 +134,8 @@ private:
 	int32 Filter = 0;
 	int32 SelectedPersonId = 0;
 	bool bOrderToSquad = false;
+	int32 EquipSlot = 0;
+	int32 ItemCursor = 0;
 };
 
 // 持ち物と所持金（仕様書 10・12.01）。

@@ -35,6 +35,8 @@ public:
 
 	// 持ち物の回復薬を1つ使い、主人公を回復する。使えなければ理由を返す。
 	bool UsePotionOnLeader(FName ItemId, FString& OutMessage);
+	// 回復の品を、ワールドにいる人物（単位ID）に使う（主人公にも仲間にも。DEC-173）。TargetName は文に出す名前。
+	bool UseHealItemOnUnit(FName ItemId, int32 UnitId, const FString& TargetName, FString& OutMessage);
 
 	// 主人公が倒れたときに戻る場所（cm）。
 	void SetRespawnLocation(const FVector& Location) { RespawnLocation = Location; }

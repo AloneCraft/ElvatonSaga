@@ -81,7 +81,7 @@ namespace
 				{ TEXT("E で話す"), TEXT("talk") },
 				{ TEXT("E で宝箱を開ける"), TEXT("chest") },
 				{ TEXT("Tab でメニュー"), TEXT("menu") },
-				{ TEXT("Enter で装備を付ける"), TEXT("equip") },
+				{ TEXT("B でいちばん強い装備を付ける"), TEXT("equip") },
 				{ TEXT("N で行動のブロックを足す"), TEXT("behavior") },
 				{ TEXT("P で一時停止すると"), TEXT("pause") },
 				{ TEXT("E で店を使い"), TEXT("shop") },
@@ -724,7 +724,29 @@ namespace
 				return false;
 			},
 			[this](FString& D) { D = FString::Printf(TEXT("項目 %d（2 装備）"), (int32)Tab()); return Tab() == EEvsMenuTab::Equipment; }, 0.0, 5.0 });
-		Steps.Add({ TEXT("Enter で装備を付ける"), [this]() { Tap(EKeys::Enter); }, nullptr,
+		Steps.Add({ TEXT("↑ を押して主人公を選ぶ"), nullptr,
+			[this](double Elapsed)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* Hero = Protagonist();
+				if (P && Hero && P->GetSelectedPersonId() == Hero->PersonId)
+				{
+					return true;
+				}
+				if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::Up);
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* Hero = Protagonist();
+				D = FString::Printf(TEXT("選んだ人 %d（主人公 %d）"), P ? P->GetSelectedPersonId() : -1, Hero ? Hero->PersonId : -1);
+				return P && Hero && P->GetSelectedPersonId() == Hero->PersonId;
+			}, 0.0, 5.0 });
+		Steps.Add({ TEXT("B でいちばん強い装備を付ける"), [this]() { Tap(EKeys::B); }, nullptr,
 			[this, Sword](FString& D)
 			{
 				const FEvsPartyMember* P = Protagonist();

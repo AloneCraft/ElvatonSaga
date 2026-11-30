@@ -321,26 +321,25 @@ FText SEvsHudWidget::GetInventoryText() const
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	const UEvsInventorySubsystem* Inventory = GameInstance ? GameInstance->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
 	const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
-	if (!Inventory || !Master)
+	const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+	if (!Inventory || !Master || !Party)
 	{
 		return FText::GetEmpty();
 	}
-	FString Text = TEXT("持ち物");
-	// 表示の順を、マスターデータの並び順に固定する。
-	bool bAny = false;
-	for (const FEvsItemDef& Item : Master->Get().Items)
-	{
-		const int32 Count = Inventory->GetCount(Item.Id);
-		if (Count > 0)
-		{
-			Text += FString::Printf(TEXT("\n%s × %d"), *Item.Name, Count);
-			bAny = true;
-		}
-	}
-	if (!bAny)
+	// 持ち物の画面（DEC-173）。共有・容量なし（DEC-172）。表示の順はマスターデータの並び順。
+	const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items);
+	const FEvsPartyMember* Target = EvsParty::Find(Party->GetRoster(), Party->GetSelectedPersonId());
+	FString Text = FString::Printf(TEXT("持ち物（共有）　所持金 %d　使う相手：%s（「仲間」で選ぶ）"), Inventory->GetState().Gold, Target ? *Target->Name : TEXT("なし"));
+	if (Owned.Num() == 0)
 	{
 		Text += TEXT("\n（何も持っていない）");
 	}
+	const int32 Cursor = FMath::Clamp(Party->GetItemCursor(), 0, FMath::Max(0, Owned.Num() - 1));
+	for (int32 Index = 0; Index < Owned.Num(); ++Index)
+	{
+		Text += FString::Printf(TEXT("\n%s %s × %d"), Index == Cursor ? TEXT("▶") : TEXT("　"), *Owned[Index]->Name, Inventory->GetCount(Owned[Index]->Id));
+	}
+	Text += TEXT("\n↑↓：品物を選ぶ　Enter：選んだ相手に使う（回復の品）　Q：主人公に回復薬");
 	return FText::FromString(Text);
 }
 
@@ -454,30 +453,52 @@ FText SEvsHudWidget::GetEquipmentText() const
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
 	const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
-	if (!Party || !Master)
+	const UEvsInventorySubsystem* Inventory = GameInstance ? GameInstance->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
+	if (!Party || !Master || !Inventory)
 	{
 		return FText::GetEmpty();
 	}
+	// 装備の画面（DEC-173）。【暫定】見た目は文字だけの仮のもの。
 	const TArray<FEvsItemDef>& Items = Master->Get().Items;
 	auto ItemName = [&Items](FName Id) -> FString
 	{
 		const FEvsItemDef* Def = Id.IsNone() ? nullptr : Items.FindByPredicate([Id](const FEvsItemDef& Item) { return Item.Id == Id; });
 		return Def ? Def->Name : FString(TEXT("なし"));
 	};
-	FString Text = TEXT("装備（【仮】付け替えの画面はまだない。Enter：主人公に、持ち物のいちばん強い装備を付ける）");
+	const EEvsEquipSlot Slot = static_cast<EEvsEquipSlot>(Party->GetEquipSlot());
 	const FEvsPartyRoster& Roster = Party->GetRoster();
-	const int32 Shown = FMath::Min(Roster.Members.Num(), 10);
-	for (int32 Index = 0; Index < Shown; ++Index)
+	const TArray<int32> Rows = Party->GetRows();
+	const int32 Selected = Party->GetSelectedPersonId();
+	FString Text = FString::Printf(TEXT("装備　選んでいる欄 [ ]：%s　（並べ替えと絞り込みは「仲間」と同じ）"), EvsEquipment::SlotName(Slot));
+	if (const FEvsPartyMember* Member = EvsParty::Find(Roster, Selected))
 	{
-		const FEvsPartyMember& Member = Roster.Members[Index];
-		const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
-		Text += FString::Printf(TEXT("\n%s  武器 %s / 防具 %s / 装飾品 %s  （攻撃 +%.0f・防御 +%.0f・最大体力 +%.0f）"),
-			*Member.Name, *ItemName(Member.Weapon), *ItemName(Member.Armor), *ItemName(Member.Accessory), Bonus.Attack, Bonus.Defense, Bonus.MaxHp);
+		const FName Next = EvsEquipment::NextChoice(*Member, Inventory->GetState(), Items, Slot);
+		Text += FString::Printf(TEXT("\n%s の%s：%s → Enter で %s"), *Member->Name, EvsEquipment::SlotName(Slot), *ItemName(EvsEquipment::GetEquipped(*Member, Slot)),
+			Next.IsNone() ? TEXT("外す") : *ItemName(Next));
 	}
-	if (Roster.Members.Num() > Shown)
+	constexpr int32 Window = 10;
+	const int32 At = FMath::Max(0, Rows.Find(Selected));
+	const int32 First = FMath::Clamp(At - Window / 2, 0, FMath::Max(0, Rows.Num() - Window));
+	if (First > 0)
 	{
-		Text += FString::Printf(TEXT("\n……ほか %d 人"), Roster.Members.Num() - Shown);
+		Text += FString::Printf(TEXT("\n　　……上に %d 人"), First);
 	}
+	for (int32 Index = First; Index < FMath::Min(Rows.Num(), First + Window); ++Index)
+	{
+		const FEvsPartyMember* Member = EvsParty::Find(Roster, Rows[Index]);
+		if (!Member)
+		{
+			continue;
+		}
+		const FEvsEquipBonus Bonus = EvsEquipment::Sum(*Member, Items);
+		Text += FString::Printf(TEXT("\n%s %s  武器 %s / 防具 %s / 装飾品 %s  （攻撃 +%.0f・防御 +%.0f・最大体力 +%.0f）"), Member->PersonId == Selected ? TEXT("▶") : TEXT("　"),
+			*Member->Name, *ItemName(Member->Weapon), *ItemName(Member->Armor), *ItemName(Member->Accessory), Bonus.Attack, Bonus.Defense, Bonus.MaxHp);
+	}
+	if (First + Window < Rows.Num())
+	{
+		Text += FString::Printf(TEXT("\n　　……下に %d 人"), Rows.Num() - First - Window);
+	}
+	Text += TEXT("\n↑↓：人を選ぶ　[ ]：欄を選ぶ　Enter：次の物へ付け替える（最後は外す）　B：いちばん強い物をまとめて付ける");
 	return FText::FromString(Text);
 }
 
