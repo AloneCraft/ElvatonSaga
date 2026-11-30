@@ -168,11 +168,25 @@ bool FEvsGameSaveTest::RunTest(const FString& Parameters)
 	Progress.Count = 6;
 	Data.QuestLog.Quests.Add(Progress);
 	Data.Flags = { TEXT("chest.chest_a") };
+	Data.PartyOrder = EEvsPartyOrder::Hold;
 
 	FString Json;
 	TestTrue(TEXT("保存データを JSON にできる"), EvsSave::ToJson(Data, Json));
 	FEvsSaveData Loaded;
 	TestTrue(TEXT("JSON から読み戻せる"), EvsSave::FromJson(Json, Loaded, Error));
+	TestEqual(TEXT("号令が保存される（DEC-160）"), Loaded.PartyOrder, EEvsPartyOrder::Hold);
+	{
+		// 号令の欄が無い古い保存は、追従として読む（互換を壊さない）。
+		FString Old = Json;
+		const int32 At = Old.Find(TEXT("\"partyOrder\""));
+		if (TestTrue(TEXT("保存の文に号令の欄がある"), At != INDEX_NONE))
+		{
+			Old.ReplaceInline(TEXT("\"partyOrder\""), TEXT("\"unusedOldField\""));
+			FEvsSaveData OldLoaded;
+			TestTrue(TEXT("号令の欄が無い古い保存も読める"), EvsSave::FromJson(Old, OldLoaded, Error));
+			TestEqual(TEXT("号令の欄が無ければ追従"), OldLoaded.PartyOrder, EEvsPartyOrder::Follow);
+		}
+	}
 	TestTrue(TEXT("主人公の位置"), Loaded.PlayerLocation.Equals(Data.PlayerLocation, 0.001));
 	TestEqual(TEXT("人数"), Loaded.Roster.Members.Num(), 2);
 	if (Loaded.Roster.Members.Num() == 2)

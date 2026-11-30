@@ -385,6 +385,83 @@ namespace
 }
 
 // 遠距離攻撃（仕様書 07.03）：離れた所から当て、近づかれすぎたら下がる。
+// 号令「待機」で仲間がその場に止まり、「追従」に戻すと主人公の所へ集まる（仕様書 06.08。進捗管理の「待機は未検証」を埋める。DEC-160）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassOrderHoldTest, "Evs.Mass.Sim.OrderHold", EvsMassTestFlags)
+bool FEvsMassOrderHoldTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	// 仲間の行動：号令が待機なら、その場で待つ。そうでなければ主人公についていく（behaviors.json の仲間の作りと同じ形）。
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("test_order");
+	Program.Root = { 1 };
+	Program.Blocks = { MakeIf(1, EEvsCondition::OrderIs, static_cast<float>(EEvsPartyOrder::Hold), { 2 }, { 3 }), MakeAction(2, EEvsAction::HoldPosition), MakeAction(3, EEvsAction::FollowLeader) };
+	TArray<FString> Errors;
+	const int32 Index = Units->RegisterBehaviorProgram(Program, Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), Index != INDEX_NONE))
+	{
+		return false;
+	}
+	TArray<int32> Allies;
+	for (int32 I = 0; I < 6; ++I)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.Team = EEvsTeam::Ally;
+		Params.Location = FVector(I * 150.0, 0.0, 0.0);
+		Params.MaxHp = 100.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.BehaviorIndex = Index;
+		Allies.Add(Units->SpawnUnit(Params));
+	}
+	auto Locations = [&]()
+	{
+		TArray<FVector> Out;
+		for (const int32 Id : Allies)
+		{
+			FVector L = FVector::ZeroVector;
+			Units->GetUnitLocation(Id, L);
+			Out.Add(L);
+		}
+		return Out;
+	};
+	Units->SetLeaderLocation(FVector(4000.0, 0.0, 0.0));	// 主人公は 40m 先
+	Units->SetPartyOrder(EEvsPartyOrder::Hold);
+	const TArray<FVector> Before = Locations();
+	for (int32 Frame = 0; Frame < 60 * 5; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	const TArray<FVector> Held = Locations();
+	double MaxMoved = 0.0;
+	for (int32 I = 0; I < Allies.Num(); ++I)
+	{
+		MaxMoved = FMath::Max(MaxMoved, FVector::Dist2D(Before[I], Held[I]));
+	}
+	TestTrue(FString::Printf(TEXT("待機の間は、主人公が 40m 先にいても動かない（最大 %.0fcm。押し合いの分の 1m まで）"), MaxMoved), MaxMoved < 100.0);
+	Units->SetPartyOrder(EEvsPartyOrder::Follow);
+	for (int32 Frame = 0; Frame < 60 * 15; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	double MaxDist = 0.0;
+	for (const FVector& L : Locations())
+	{
+		MaxDist = FMath::Max(MaxDist, FVector::Dist2D(L, FVector(4000.0, 0.0, 0.0)));
+	}
+	TestTrue(FString::Printf(TEXT("追従に戻すと、主人公の 10m 以内へ集まる（最も遠い人 %.0fcm）"), MaxDist), MaxDist < 1000.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassRangedTest, "Evs.Mass.Sim.Ranged", EvsMassTestFlags)
 bool FEvsMassRangedTest::RunTest(const FString& Parameters)
 {

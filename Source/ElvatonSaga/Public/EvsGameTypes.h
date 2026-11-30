@@ -317,4 +317,6 @@ struct ELVATONSAGA_API FEvsSaveData
 	// ゲームの中の時刻（0〜24 時）と、何日目か（仕様書 04.11・04.12）。
 	UPROPERTY() double TimeOfDayHours = 8.0;
 	UPROPERTY() int32 DayIndex = 0;
+	// 仲間全体への号令（仕様書 06.01.03「編成内容の保持」・06.08。DEC-160）。古い保存に無ければ追従。
+	UPROPERTY() EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 };

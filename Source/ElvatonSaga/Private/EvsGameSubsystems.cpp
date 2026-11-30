@@ -1,4 +1,5 @@
 #include "EvsGameSubsystems.h"
+#include "EvsUnitSubsystem.h"
 #include "EvsGameRules.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
@@ -657,6 +658,10 @@ bool UEvsSaveSubsystem::SaveToSlot(const FString& Slot, const FVector& PlayerLoc
 	Data.Roster = GameInstance->GetSubsystem<UEvsPartySubsystem>()->GetRoster();
 	Data.Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>()->GetState();
 	Data.QuestLog = GameInstance->GetSubsystem<UEvsQuestSubsystem>()->GetLog();
+	if (const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
+	{
+		Data.PartyOrder = Units->GetPartyOrder();
+	}
 	UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
 	Progress->GetFlags(Data.Flags);
 	Data.Behaviors = GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>()->GetPrograms();
@@ -719,6 +724,10 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	Progress->PlayTimeSec = Data.PlayTimeSec;
 	Progress->TimeOfDayHours = FMath::Clamp(Data.TimeOfDayHours, 0.0, 23.999);
 	Progress->DayIndex = FMath::Max(0, Data.DayIndex);
+	if (UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
+	{
+		Units->SetPartyOrder(Data.PartyOrder);
+	}
 	OutPlayerLocation = Data.PlayerLocation;
 	return true;
 }
