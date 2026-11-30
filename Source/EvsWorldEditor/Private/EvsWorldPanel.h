@@ -24,6 +24,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STreeView.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Views/STableRow.h"
 
@@ -47,13 +48,21 @@ namespace EvsWorldPanelDetail
 		ToggleWorldFixed,	// 建物：世界固定にする／解除する
 	};
 
+	// 一覧（木の形。05「専用タブの構成」。DEC-167）の 1 行。見出し（世界・町・街道と橋・川…）と、要素の行がある。
 	struct FEvsPanelItem
 	{
-		FString Id;
-		FString TownId;
+		FString Id;			// 要素の ID（見出しは空）
+		FString TownId;		// 建物・門の町（町なら自分）
+		FString HandleId;	// 取っ手を選ぶ・視点を移すときの ID（門は町の取っ手を使う）
+		FString Key;		// 開いた・閉じたを覚えるための鍵（作り直しても同じ）
 		FString Label;
 		bool bTown = false;
 		bool bRoad = false;
+		bool bBuilding = false;
+		bool bGroup = false;	// 見出し
+		bool bOther = false;	// 門・川・山地・森・保護範囲（右クリックは「視点を移す」だけ。動かすのは取っ手か詳細パネル）
+		TWeakPtr<FEvsPanelItem> Parent;
+		TArray<TSharedPtr<FEvsPanelItem>> Children;
 	};
 
 	// 検査結果の一覧の 1 行。誤り・注意・未確認のどれか。
@@ -310,18 +319,24 @@ public:
 			]
 			+ SVerticalBox::Slot().FillHeight(1.f).Padding(4.f)
 			[
-				SAssignNew(ListView, SListView<TSharedPtr<FEvsPanelItem>>)
-				.ListItemsSource(&Items)
+				SAssignNew(ListView, STreeView<TSharedPtr<FEvsPanelItem>>)
+				.TreeItemsSource(&RootItems)
 				.SelectionMode(ESelectionMode::Single)
 				.OnGenerateRow(this, &SEvsWorldPanel::OnGenerateRow)
+				.OnGetChildren_Lambda([](TSharedPtr<FEvsPanelItem> Item, TArray<TSharedPtr<FEvsPanelItem>>& Out) { Out = Item->Children; })
+				.OnExpansionChanged_Lambda([this](TSharedPtr<FEvsPanelItem> Item, bool bExpanded)
+				{
+					// 閉じた見出しを覚え、一覧を作り直しても閉じたままにする。
+					if (bExpanded) { CollapsedKeys.Remove(Item->Key); } else { CollapsedKeys.Add(Item->Key); }
+				})
 				.OnContextMenuOpening(this, &SEvsWorldPanel::OnContextMenu)
 				.OnSelectionChanged_Lambda([this](TSharedPtr<FEvsPanelItem> Item, ESelectInfo::Type)
 				{
-					// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ（ビューポートから来た選択は送り返さない）。
+					// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ（ビューポートから来た選択は送り返さない）。見出しは取っ手を持たない。
 					UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
-					if (!bSyncingSelection && Item.IsValid() && Subsystem)
+					if (!bSyncingSelection && Item.IsValid() && !Item->bGroup && Subsystem)
 					{
-						Subsystem->SelectHandle(Item->Id);
+						Subsystem->SelectHandle(Item->HandleId);
 					}
 				})
 			]
@@ -414,14 +429,39 @@ public:
 			Subsystem->GetRevision(), Applied.IsEmpty() ? TEXT("なし") : *Applied.Left(8), EvsWorldApplier::AppliedRevision(World));
 	}
 	FString GetSelectedId() const { const TSharedPtr<FEvsPanelItem> Selected = GetSelected(); return Selected.IsValid() ? Selected->Id : FString(); }
-	TArray<FString> GetRowLabels() const { TArray<FString> Labels; for (const TSharedPtr<FEvsPanelItem>& Item : Items) { Labels.Add(Item->Label); } return Labels; }
+	// 町・手で置いた建物・街道の行の文（試験から数える）。
+	TArray<FString> GetRowLabels() const { TArray<FString> Labels; for (const TSharedPtr<FEvsPanelItem>& Item : Items) { if (Item->bTown || Item->bBuilding || Item->bRoad) { Labels.Add(Item->Label); } } return Labels; }
+	// 木のすべての行を、深さの数だけ「・」を前に付けて上から順に返す（試験から形を確かめる）。
+	TArray<FString> GetTreeLines() const
+	{
+		TArray<FString> Lines;
+		TFunction<void(const TSharedPtr<FEvsPanelItem>&, int32)> Walk = [&](const TSharedPtr<FEvsPanelItem>& Item, int32 Depth)
+		{
+			Lines.Add(FString::ChrN(Depth, TEXT('・')) + Item->Label);
+			for (const TSharedPtr<FEvsPanelItem>& Child : Item->Children)
+			{
+				Walk(Child, Depth + 1);
+			}
+		};
+		for (const TSharedPtr<FEvsPanelItem>& Root : RootItems)
+		{
+			Walk(Root, 0);
+		}
+		return Lines;
+	}
 	bool SelectRow(const FString& Id)
 	{
 		for (const TSharedPtr<FEvsPanelItem>& Item : Items)
 		{
 			if (Item->Id == Id)
 			{
+				// 閉じた見出しの中の行でも見えるよう、親を開いてから選ぶ。
+				for (TSharedPtr<FEvsPanelItem> Up = Item->Parent.Pin(); Up.IsValid(); Up = Up->Parent.Pin())
+				{
+					ListView->SetItemExpansion(Up, true);
+				}
 				ListView->SetSelection(Item);
+				ListView->RequestScrollIntoView(Item);
 				return true;
 			}
 		}
@@ -525,53 +565,137 @@ private:
 			SelectedId = ListView->GetSelectedItems()[0]->Id;
 		}
 		Items.Reset();
+		RootItems.Reset();
 		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
 		if (Subsystem && Subsystem->IsOpen())
 		{
-			for (const FEvsTownDef& Town : Subsystem->GetDoc().Towns)
+			const FEvsWorldDoc& Doc = Subsystem->GetDoc();
+			auto Group = [](const TSharedPtr<FEvsPanelItem>& Parent, const FString& Key, const FString& Label)
 			{
-				TSharedPtr<FEvsPanelItem> TownItem = MakeShared<FEvsPanelItem>();
-				TownItem->Id = Town.Id;
-				TownItem->TownId = Town.Id;
-				TownItem->bTown = true;
+				TSharedPtr<FEvsPanelItem> Item = MakeShared<FEvsPanelItem>();
+				Item->bGroup = true;
+				Item->Key = Key;
+				Item->Label = Label;
+				if (Parent.IsValid())
+				{
+					Item->Parent = Parent;
+					Parent->Children.Add(Item);
+				}
+				return Item;
+			};
+			// 要素の行は、木に入れると同時に、ID で探す平たい一覧（Items）にも入れる。
+			auto Leaf = [this](const TSharedPtr<FEvsPanelItem>& Parent, const FString& Id, const FString& Label)
+			{
+				TSharedPtr<FEvsPanelItem> Item = MakeShared<FEvsPanelItem>();
+				Item->Id = Id;
+				Item->HandleId = Id;
+				Item->Key = Id;
+				Item->Label = Label;
+				Item->Parent = Parent;
+				Parent->Children.Add(Item);
+				Items.Add(Item);
+				return Item;
+			};
+			TSharedPtr<FEvsPanelItem> WorldItem = Group(nullptr, TEXT("world"), FString::Printf(TEXT("世界 %s（%s）"), *Doc.World.WorldId, *Doc.World.Name));
+			RootItems.Add(WorldItem);
+			TSharedPtr<FEvsPanelItem> TownsGroup = Group(WorldItem, TEXT("towns"), FString::Printf(TEXT("町（%d）"), Doc.Towns.Num()));
+			for (const FEvsTownDef& Town : Doc.Towns)
+			{
 				int32 Total = 0;
 				for (const TPair<FString, int32>& Pair : Town.BuildingQuota)
 				{
 					Total += Pair.Value;
 				}
-				TownItem->Label = FString::Printf(TEXT("町 %s（%s）半径 %.0fm・建物 %d 棟（うち手で置いた %d 棟。ほかは自動で並べる）"), *Town.Name, *Town.Id, Town.RadiusM, Total, Town.Buildings.FilterByPredicate([](const FEvsBuildingDef& B) { return B.Placement != EEvsPlacement::Auto; }).Num());
-				Items.Add(TownItem);
-				for (const FEvsBuildingDef& Building : Town.Buildings)
+				TArray<const FEvsBuildingDef*> Manual;
+				for (const FEvsBuildingDef& B : Town.Buildings)
 				{
-					if (Building.Placement == EEvsPlacement::Auto)
+					if (B.Placement != EEvsPlacement::Auto)
 					{
-						continue;	// 自動で並べた建物は出さない（補完で文書に入ることがある。DEC-141）
+						Manual.Add(&B);
 					}
-					TSharedPtr<FEvsPanelItem> Item = MakeShared<FEvsPanelItem>();
-					Item->Id = Building.Id;
+				}
+				TSharedPtr<FEvsPanelItem> TownItem = Leaf(TownsGroup, Town.Id, FString::Printf(TEXT("町 %s（%s）半径 %.0fm・建物 %d 棟（うち手で置いた %d 棟。ほかは自動で並べる）"), *Town.Name, *Town.Id, Town.RadiusM, Total, Manual.Num()));
+				TownItem->TownId = Town.Id;
+				TownItem->bTown = true;
+				TSharedPtr<FEvsPanelItem> GatesGroup = Group(TownItem, Town.Id + TEXT("/gates"), FString::Printf(TEXT("門（%d）"), Town.Gates.Num()));
+				for (const FEvsGateDef& Gate : Town.Gates)
+				{
+					TSharedPtr<FEvsPanelItem> GateItem = Leaf(GatesGroup, Gate.Id, FString::Printf(TEXT("門 %s：街道 %s・方位 %.0f°%s"), *Gate.Id, *Gate.ConnectionId, Gate.AngleDeg, Gate.AngleFixed ? TEXT("（固定）") : TEXT("")));
+					GateItem->TownId = Town.Id;
+					GateItem->HandleId = Town.Id;	// 門は自分の取っ手を持たないので、町の取っ手を使う
+					GateItem->bOther = true;
+				}
+				// 自動で並べた建物は出さない（補完で文書に入ることがある。DEC-141）。
+				TSharedPtr<FEvsPanelItem> BuildingsGroup = Group(TownItem, Town.Id + TEXT("/buildings"), FString::Printf(TEXT("建物（手で置いた %d 棟）"), Manual.Num()));
+				for (const FEvsBuildingDef* Building : Manual)
+				{
+					TSharedPtr<FEvsPanelItem> Item = Leaf(BuildingsGroup, Building->Id, FString::Printf(TEXT("%s %s  町座標 (%.1f, %.1f)%s"), BuildingTypeName(Building->Type), *Building->Id, Building->LocalPos.X, Building->LocalPos.Y,
+						Building->Placement == EEvsPlacement::WorldFixed ? TEXT("・世界固定") : TEXT("")));
 					Item->TownId = Town.Id;
-					Item->Label = FString::Printf(TEXT("　　%s %s  町座標 (%.1f, %.1f)"), BuildingTypeName(Building.Type), *Building.Id, Building.LocalPos.X, Building.LocalPos.Y);
-					Items.Add(Item);
+					Item->bBuilding = true;
 				}
 			}
-			for (const FEvsConnectionDef& Connection : Subsystem->GetDoc().Roads.Connections)
+			TSharedPtr<FEvsPanelItem> RoadsGroup = Group(WorldItem, TEXT("roads"), FString::Printf(TEXT("街道と橋（%d）"), Doc.Roads.Connections.Num()));
+			for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
 			{
-				const FEvsTownDef* From = Subsystem->GetDoc().FindTown(Connection.FromTown);
-				const FEvsTownDef* To = Subsystem->GetDoc().FindTown(Connection.ToTown);
-				TSharedPtr<FEvsPanelItem> Item = MakeShared<FEvsPanelItem>();
-				Item->Id = Connection.Id;
+				const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
+				const FEvsTownDef* To = Doc.FindTown(Connection.ToTown);
+				FString Extra;
+				if (Connection.Waypoints.Num() > 0)
+				{
+					Extra += FString::Printf(TEXT("・中継点 %d"), Connection.Waypoints.Num());
+				}
+				if (Connection.HasBridgeAt)
+				{
+					Extra += FString::Printf(TEXT("・橋の位置を固定 (%.0f, %.0f)"), Connection.BridgeAt.X, Connection.BridgeAt.Y);
+				}
+				TSharedPtr<FEvsPanelItem> Item = Leaf(RoadsGroup, Connection.Id, FString::Printf(TEXT("街道 %s：%s → %s  幅 %.0fm%s"), *Connection.Id,
+					From ? *From->Name : *Connection.FromTown, To ? *To->Name : *Connection.ToTown, Connection.WidthM, *Extra));
 				Item->bRoad = true;
-				Item->Label = FString::Printf(TEXT("街道 %s：%s → %s  幅 %.0fm"), *Connection.Id,
-					From ? *From->Name : *Connection.FromTown, To ? *To->Name : *Connection.ToTown, Connection.WidthM);
-				Items.Add(Item);
+			}
+			TSharedPtr<FEvsPanelItem> RiversGroup = Group(WorldItem, TEXT("rivers"), FString::Printf(TEXT("川（%d）"), Doc.Sketch.Rivers.Num()));
+			for (const FEvsRiverDef& River : Doc.Sketch.Rivers)
+			{
+				Leaf(RiversGroup, River.Id, FString::Printf(TEXT("川 %s（%s）幅 %.0fm・制御点 %d"), *River.Name, *River.Id, River.WidthM, River.Points.Num()))->bOther = true;
+			}
+			TSharedPtr<FEvsPanelItem> MountainsGroup = Group(WorldItem, TEXT("mountains"), FString::Printf(TEXT("山地（%d）"), Doc.Sketch.Mountains.Num()));
+			for (const FEvsMountainDef& M : Doc.Sketch.Mountains)
+			{
+				Leaf(MountainsGroup, M.Id, FString::Printf(TEXT("山地 %s  中心 (%.0f, %.0f)・半径 %.0f×%.0fm"), *M.Id, M.Center.X, M.Center.Y, M.RadiusM.X, M.RadiusM.Y))->bOther = true;
+			}
+			TSharedPtr<FEvsPanelItem> ForestsGroup = Group(WorldItem, TEXT("forests"), FString::Printf(TEXT("森（%d）"), Doc.Sketch.Forests.Num()));
+			for (const FEvsForestDef& F : Doc.Sketch.Forests)
+			{
+				Leaf(ForestsGroup, F.Id, FString::Printf(TEXT("森 %s  中心 (%.0f, %.0f)・半径 %.0f×%.0fm・密度 %.2f"), *F.Id, F.Center.X, F.Center.Y, F.RadiusM.X, F.RadiusM.Y, F.Density))->bOther = true;
+			}
+			TSharedPtr<FEvsPanelItem> ProtectGroup = Group(WorldItem, TEXT("protect"), FString::Printf(TEXT("保護範囲（%d）"), Doc.Protect.Areas.Num()));
+			for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+			{
+				Leaf(ProtectGroup, Area.Id, FString::Printf(TEXT("保護範囲 %s（%s）頂点 %d"), *Area.Name, *Area.Id, Area.Polygon.Num()))->bOther = true;
 			}
 		}
 		if (ListView.IsValid())
 		{
-			ListView->RequestListRefresh();
+			ListView->RequestTreeRefresh();
+			// 閉じた見出し以外は開いておく。
+			TFunction<void(const TSharedPtr<FEvsPanelItem>&)> Expand = [&](const TSharedPtr<FEvsPanelItem>& Item)
+			{
+				if (Item->Children.Num() > 0)
+				{
+					ListView->SetItemExpansion(Item, !CollapsedKeys.Contains(Item->Key));
+					for (const TSharedPtr<FEvsPanelItem>& Child : Item->Children)
+					{
+						Expand(Child);
+					}
+				}
+			};
+			for (const TSharedPtr<FEvsPanelItem>& Root : RootItems)
+			{
+				Expand(Root);
+			}
 			for (const TSharedPtr<FEvsPanelItem>& Item : Items)
 			{
-				if (Item->Id == SelectedId)
+				if (!SelectedId.IsEmpty() && Item->Id == SelectedId)
 				{
 					ListView->SetSelection(Item);
 					break;
@@ -585,6 +709,7 @@ private:
 		return SNew(STableRow<TSharedPtr<FEvsPanelItem>>, Owner)
 			[
 				SNew(STextBlock).Text(FText::FromString(Item->Label))
+				.ColorAndOpacity(Item->bGroup ? FSlateColor(FLinearColor(0.7f, 0.8f, 1.f)) : FSlateColor::UseForeground())
 			];
 	}
 
@@ -1022,9 +1147,13 @@ private:
 	// 選んだ行に出す右クリックの項目。町：建物を足す・町を足す・消す・視点・再レイアウト。建物：複製・世界固定・消す・視点。街道：消す・視点。
 	TArray<EEvsContextAction> ContextActionsFor(const TSharedPtr<FEvsPanelItem>& Item) const
 	{
-		if (!Item.IsValid())
+		if (!Item.IsValid() || Item->bGroup)
 		{
 			return {};
+		}
+		if (Item->bOther)
+		{
+			return { EEvsContextAction::Focus };	// 門・川・山地・森・保護範囲：動かすのは取っ手か詳細パネル
 		}
 		if (Item->bTown)
 		{
@@ -1132,7 +1261,7 @@ private:
 		case EEvsContextAction::Focus:
 		{
 			FVector Center;
-			SetStatus(Subsystem->FocusViewportOn(Item->Id, Center)
+			SetStatus(Subsystem->FocusViewportOn(Item->HandleId, Center)
 				? FString::Printf(TEXT("%s へ視点を移しました（%.0f, %.0f m）"), *Item->Id, Center.X / 100.0, Center.Y / 100.0)
 				: FString::Printf(TEXT("%s の位置が分かりません（取っ手がありません）"), *Item->Id));
 			return FReply::Handled();
@@ -1375,7 +1504,7 @@ private:
 			SetStatus(TEXT("先に世界ID を入れて「開く」を押してください"));
 			return FReply::Handled();
 		}
-		if (!Subsystem || !Selected.IsValid())
+		if (!Subsystem || !Selected.IsValid() || Selected->TownId.IsEmpty())
 		{
 			SetStatus(TEXT("一覧で、建物を足す町（またはその町の建物）を選んでください"));
 			return FReply::Handled();
@@ -1399,9 +1528,14 @@ private:
 	{
 		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
 		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
-		if (!Subsystem || !Selected.IsValid())
+		if (!Subsystem || !Selected.IsValid() || Selected->bGroup)
 		{
 			SetStatus(TEXT("一覧で、動かす町か建物を選んでください"));
+			return FReply::Handled();
+		}
+		if (Selected->bOther)
+		{
+			SetStatus(FString::Printf(TEXT("%s はこのボタンでは動かせません（ビューポートの取っ手か、詳細パネルで変えてください）"), *Selected->Id));
 			return FReply::Handled();
 		}
 		FString Error;
@@ -1443,9 +1577,14 @@ private:
 	{
 		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
 		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
-		if (!Subsystem || !Selected.IsValid())
+		if (!Subsystem || !Selected.IsValid() || Selected->bGroup)
 		{
 			SetStatus(TEXT("一覧で、消す町・建物・街道を選んでください（自動で並べた建物は一覧に出ません）"));
+			return FReply::Handled();
+		}
+		if (Selected->bOther)
+		{
+			SetStatus(FString::Printf(TEXT("%s はこのボタンでは消せません（ビューポートで取っ手を選んで Delete キーで消してください）"), *Selected->Id));
 			return FReply::Handled();
 		}
 		FString Error;
@@ -1691,8 +1830,10 @@ private:
 	}
 
 	FString ConnectFromTown;
-	TArray<TSharedPtr<FEvsPanelItem>> Items;
-	TSharedPtr<SListView<TSharedPtr<FEvsPanelItem>>> ListView;
+	TArray<TSharedPtr<FEvsPanelItem>> Items;		// 要素の行（見出しを除く）。ID で探すため
+	TArray<TSharedPtr<FEvsPanelItem>> RootItems;	// 木の根（世界）
+	TSet<FString> CollapsedKeys;					// 閉じた見出し・行の鍵
+	TSharedPtr<STreeView<TSharedPtr<FEvsPanelItem>>> ListView;
 	TSharedPtr<SEditableTextBox> WorldIdBox;
 	TSharedPtr<SEditableTextBox> NewWorldIdBox;
 	TSharedPtr<SEditableTextBox> NewWorldNameBox;

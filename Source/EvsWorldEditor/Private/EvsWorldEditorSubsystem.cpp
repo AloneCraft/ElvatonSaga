@@ -1663,7 +1663,21 @@ bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVecto
 	}
 	else
 	{
-		return false;
+		// 川・保護範囲は点ごとの取っ手（番号つき）だけを持つ。全部の点を囲む範囲の真ん中へ移す（DEC-167）。
+		FBox Box(ForceInit);
+		for (const AEvsHandleActor* PointHandle : GetHandles())
+		{
+			if (PointHandle->SemanticId == SemanticId)
+			{
+				Box += PointHandle->GetActorLocation();
+			}
+		}
+		if (!Box.IsValid)
+		{
+			return false;
+		}
+		OutCenterCm = Box.GetCenter();
+		ExtentCm = FMath::Max(3000.0, Box.GetExtent().Size2D() * 1.2);
 	}
 	if (GEditor)
 	{
@@ -1771,6 +1785,10 @@ bool UEvsWorldEditorSubsystem::ApplyHandleProperties(AEvsHandleActor& Handle)
 void UEvsWorldEditorSubsystem::SelectHandle(const FString& SemanticId)
 {
 	AEvsHandleActor* Handle = FindHandle(SemanticId);
+	if (!Handle)
+	{
+		Handle = FindHandle(SemanticId, 0);	// 川・保護範囲は点ごとの取っ手だけ。最初の点を選ぶ（DEC-167）
+	}
 	if (!GEditor || !Handle)
 	{
 		return;

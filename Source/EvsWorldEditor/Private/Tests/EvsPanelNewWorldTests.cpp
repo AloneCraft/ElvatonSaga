@@ -310,6 +310,45 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 		Panel->ClickAddProtectAt(FVector2D(0.0, -900.0));
 		TestTrue(TEXT("ボタンで保護範囲を足せる"), Step(TEXT("保護範囲を足す")).Contains(TEXT("足しました")) && Subsystem->GetDoc().Protect.Areas.Num() == AreasBefore + 1);
 	}
+
+	// 11. 一覧は木の形（05「専用タブの構成」。DEC-167）：世界の下に町・街道と橋・川・山地・森・保護範囲、町の下に門と建物。
+	{
+		using EvsWorldPanelDetail::EEvsContextAction;
+		const FEvsWorldDoc& Doc = Subsystem->GetDoc();
+		const TArray<FString> Lines = Panel->GetTreeLines();
+		auto HasLine = [&Lines](const FString& Prefix) { return Lines.ContainsByPredicate([&Prefix](const FString& L) { return L.StartsWith(Prefix); }); };
+		TestTrue(TEXT("根は世界"), Lines.Num() > 0 && Lines[0].StartsWith(TEXT("世界 ") + Doc.World.WorldId));
+		TestTrue(TEXT("世界の下に 6 つの見出し"), HasLine(FString::Printf(TEXT("・町（%d）"), Doc.Towns.Num())) && HasLine(FString::Printf(TEXT("・街道と橋（%d）"), Doc.Roads.Connections.Num()))
+			&& HasLine(FString::Printf(TEXT("・川（%d）"), Doc.Sketch.Rivers.Num())) && HasLine(FString::Printf(TEXT("・山地（%d）"), Doc.Sketch.Mountains.Num()))
+			&& HasLine(FString::Printf(TEXT("・森（%d）"), Doc.Sketch.Forests.Num())) && HasLine(FString::Printf(TEXT("・保護範囲（%d）"), Doc.Protect.Areas.Num())));
+		TestTrue(TEXT("町は見出しの下（深さ 2）、その下に門と建物の見出し（深さ 3）"), Doc.Towns.Num() > 0 && HasLine(TEXT("・・町 ") + Doc.Towns[0].Name)
+			&& HasLine(FString::Printf(TEXT("・・・門（%d）"), Doc.Towns[0].Gates.Num())) && HasLine(TEXT("・・・建物（手で置いた ")));
+		const FString AreaId = Doc.Protect.Areas.Num() > 0 ? Doc.Protect.Areas.Last().Id : FString();
+		TestTrue(TEXT("保護範囲の行を選べる"), Panel->SelectRow(AreaId) && Panel->GetSelectedId() == AreaId);
+		TestTrue(TEXT("保護範囲の行の右クリックは「視点を移す」だけ"), Panel->GetContextActions() == TArray<EEvsContextAction>({ EEvsContextAction::Focus }));
+		Panel->ClickMove(1.0, 0.0);
+		TestTrue(TEXT("保護範囲はボタンで動かさず、理由を出す"), Step(TEXT("保護範囲を動かす")).Contains(TEXT("動かせません")));
+		Panel->ClickRemove();
+		TestTrue(TEXT("保護範囲はボタンで消さず、理由を出す"), Step(TEXT("保護範囲を消す")).Contains(TEXT("消せません")) && Subsystem->GetDoc().Protect.Areas.ContainsByPredicate([&AreaId](const FEvsProtectArea& A) { return A.Id == AreaId; }));
+		Panel->ClickContext(EEvsContextAction::Focus);
+		TestTrue(TEXT("保護範囲へ視点を移せる"), Step(TEXT("保護範囲へ視点")).Contains(TEXT("視点を移しました")));
+		if (Doc.Towns.Num() > 0 && Doc.Towns[0].Gates.Num() > 0)
+		{
+			const FString GateId = Doc.Towns[0].Gates[0].Id;
+			TestTrue(TEXT("門の行を選べる"), Panel->SelectRow(GateId));
+			Panel->ClickContext(EEvsContextAction::Focus);
+			TestTrue(TEXT("門の行から町へ視点を移せる"), Step(TEXT("門へ視点")).Contains(TEXT("視点を移しました")));
+		}
+		int32 ManualCount = 0;
+		for (const FEvsTownDef& T : Doc.Towns)
+		{
+			for (const FEvsBuildingDef& B : T.Buildings)
+			{
+				ManualCount += B.Placement != EEvsPlacement::Auto ? 1 : 0;
+			}
+		}
+		TestEqual(TEXT("町・建物・街道の行の数（見出し・門などは数えない）"), Panel->GetRowLabels().Num(), Doc.Towns.Num() + Doc.Roads.Connections.Num() + ManualCount);
+	}
 	return true;
 }
 
