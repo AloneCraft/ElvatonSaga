@@ -1,4 +1,5 @@
 #include "EvsWorldDoc.h"
+#include "EvsWorldGen.h"
 #include "EvsCoreLog.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
@@ -325,6 +326,27 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の建物の合計は 120 までです: %d"), *Town.Id, QuotaTotal));
 		}
+		// 制約 7：種類ごとの建物の数が buildingQuota より多いのは違反（少ないのは、生成が足すのでよい）。DEC-164。
+		{
+			TMap<EEvsBuildingType, int32> Counts;
+			for (const FEvsBuildingDef& Building : Town.Buildings)
+			{
+				Counts.FindOrAdd(Building.Type)++;
+			}
+			for (const TPair<EEvsBuildingType, int32>& Pair : Counts)
+			{
+				int32 Quota = 0;
+				for (const TPair<FString, int32>& Q : Town.BuildingQuota)
+				{
+					EEvsBuildingType Type;
+					Quota += (EvsWorldGen::ParseBuildingType(Q.Key, Type) && Type == Pair.Key) ? Q.Value : 0;
+				}
+				if (Pair.Value > Quota)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s の %s が %d 棟あり、buildingQuota（%d）より多いです"), *Town.Id, EvsWorldGen::BuildingTypeKey(Pair.Key), Pair.Value, Quota));
+				}
+			}
+		}
 
 		TSet<FString> StreetIds;
 		for (const FEvsGateDef& Gate : Town.Gates)
@@ -393,11 +415,26 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	}
 	for (const FEvsTownDef& Town : Doc.Towns)
 	{
+		TSet<FString> GateConnections;
 		for (const FEvsGateDef& Gate : Town.Gates)
 		{
 			if (!Gate.ConnectionId.IsEmpty() && !ConnectionIds.Contains(Gate.ConnectionId))
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s の connectionId が存在しません: %s"), *Gate.Id, *Gate.ConnectionId));
+				continue;
+			}
+			// 制約 3：門と接続は 1 対 1。同じ接続の門が 2 つ、または接続の端でない町の門は違反。
+			// 足りない門は補完が足すので、補完の前の文書では無くてもよい（DEC-164）。
+			bool bDup = false;
+			GateConnections.Add(Gate.ConnectionId, &bDup);
+			if (bDup)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s に、接続 %s の門が 2 つ以上あります"), *Town.Id, *Gate.ConnectionId));
+			}
+			const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&Gate](const FEvsConnectionDef& C) { return C.Id == Gate.ConnectionId; });
+			if (Connection && Connection->FromTown != Town.Id && Connection->ToTown != Town.Id)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s は接続 %s の端の町ではないのに、門 %s があります"), *Town.Id, *Gate.ConnectionId, *Gate.Id));
 			}
 		}
 	}
@@ -407,6 +444,39 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		if (Area.Polygon.Num() < 3 || Area.Polygon.Num() > 32)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の polygon は 3〜32 点です: %d"), *Area.Id, Area.Polygon.Num()));
+			continue;
+		}
+		// 制約 6 と CHK-02：世界の範囲に入っていて、自分と交わらない単純な多角形（DEC-164）。
+		for (const FVector2D& P : Area.Polygon)
+		{
+			CheckNumber(P.X, Area.Id, TEXT("polygon.x"));
+			CheckNumber(P.Y, Area.Id, TEXT("polygon.y"));
+			if (FMath::Abs(P.X) > Half || FMath::Abs(P.Y) > Half)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の頂点 (%.1f, %.1f) が世界の範囲の外です"), *Area.Id, P.X, P.Y));
+				break;
+			}
+		}
+		const int32 N = Area.Polygon.Num();
+		bool bCross = false;
+		for (int32 I = 0; I < N && !bCross; ++I)
+		{
+			const FVector2D A = Area.Polygon[I], B = Area.Polygon[(I + 1) % N];
+			for (int32 J = I + 2; J < N && !bCross; ++J)
+			{
+				if (I == 0 && J == N - 1)
+				{
+					continue;	// となり合う辺（最後と最初）
+				}
+				const FVector2D C = Area.Polygon[J], D = Area.Polygon[(J + 1) % N];
+				auto Cross = [](const FVector2D& U, const FVector2D& V) { return U.X * V.Y - U.Y * V.X; };
+				const double D1 = Cross(B - A, C - A), D2 = Cross(B - A, D - A), D3 = Cross(D - C, A - C), D4 = Cross(D - C, B - C);
+				bCross = ((D1 > 0) != (D2 > 0)) && ((D3 > 0) != (D4 > 0)) && D1 != 0 && D2 != 0 && D3 != 0 && D4 != 0;
+			}
+		}
+		if (bCross)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の polygon が自分と交わっています"), *Area.Id));
 		}
 	}
 

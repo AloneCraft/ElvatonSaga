@@ -33,6 +33,7 @@ namespace
 		Town.Center = FVector2D(100.0, 200.0);
 		Town.RadiusM = 80.0;
 		Town.BuildingQuota.Add(TEXT("House"), 2);
+		Town.BuildingQuota.Add(TEXT("Inn"), 1);	// 手で置いた宿の分（制約 7。DEC-164）
 		FEvsBuildingDef Building;
 		Building.Id = EvsWorldDocOps::IssueId(Doc, TEXT("BLD"));
 		Building.Type = EEvsBuildingType::Inn;
@@ -177,6 +178,59 @@ bool FEvsCoreDocValidateTest::RunTest(const FString& Parameters)
 		Doc.World.NextSerial = 1;
 		TArray<FString> Errors;
 		TestFalse(TEXT("使われた番号より小さい nextSerial を拒否する"), EvsWorldDocOps::Validate(Doc, Errors));
+	}
+	{
+		FEvsWorldDoc Doc = MakeSampleDoc();
+		Doc.Towns[0].BuildingQuota.Remove(TEXT("Inn"));
+		TArray<FString> Errors;
+		TestFalse(TEXT("制約 7：建物の数が割り当てより多いと拒否する"), EvsWorldDocOps::Validate(Doc, Errors));
+	}
+	{
+		FEvsWorldDoc Doc = MakeSampleDoc();
+		FEvsTownDef Other;
+		Other.Id = EvsWorldDocOps::IssueId(Doc, TEXT("TWN"));
+		Other.Name = TEXT("相手の町");
+		Other.Center = FVector2D(-600.0, 200.0);
+		Doc.Towns.Add(Other);
+		FEvsTownDef Third = Other;
+		Third.Id = EvsWorldDocOps::IssueId(Doc, TEXT("TWN"));
+		Third.Center = FVector2D(-600.0, -600.0);
+		Doc.Towns.Add(Third);
+		FEvsConnectionDef Connection;
+		Connection.Id = EvsWorldDocOps::IssueId(Doc, TEXT("CON"));
+		Connection.FromTown = Doc.Towns[0].Id;
+		Connection.ToTown = Other.Id;
+		Doc.Roads.Connections.Add(Connection);
+		{
+			TArray<FString> Errors;
+			TestTrue(FString::Printf(TEXT("制約 3：補完の前（門が無い）はよい：%s"), *FString::Join(Errors, TEXT(" / "))), EvsWorldDocOps::Validate(Doc, Errors));
+		}
+		FEvsGateDef Gate;
+		Gate.Id = EvsWorldDocOps::IssueId(Doc, TEXT("GAT"));
+		Gate.ConnectionId = Connection.Id;
+		FEvsWorldDoc Dup = Doc;
+		Dup.Towns[0].Gates.Add(Gate);
+		FEvsGateDef Gate2 = Gate;
+		Gate2.Id = EvsWorldDocOps::IssueId(Dup, TEXT("GAT"));
+		Dup.Towns[0].Gates.Add(Gate2);
+		TArray<FString> Errors;
+		TestFalse(TEXT("制約 3：同じ接続の門が 2 つあると拒否する"), EvsWorldDocOps::Validate(Dup, Errors));
+		FEvsWorldDoc Wrong = Doc;
+		Wrong.Towns[2].Gates.Add(Gate);
+		Errors.Reset();
+		TestFalse(TEXT("制約 3：接続の端でない町の門を拒否する"), EvsWorldDocOps::Validate(Wrong, Errors));
+	}
+	{
+		FEvsWorldDoc Doc = MakeSampleDoc();
+		FEvsProtectArea Area;
+		Area.Id = EvsWorldDocOps::IssueId(Doc, TEXT("PRT"));
+		Area.Polygon = { FVector2D(0, 0), FVector2D(50, 50), FVector2D(50, 0), FVector2D(0, 50) };	// 8 の字
+		Doc.Protect.Areas.Add(Area);
+		TArray<FString> Errors;
+		TestFalse(TEXT("CHK-02：自分と交わる保護範囲を拒否する"), EvsWorldDocOps::Validate(Doc, Errors));
+		Doc.Protect.Areas[0].Polygon = { FVector2D(1900, 0), FVector2D(2100, 0), FVector2D(2100, 50) };
+		Errors.Reset();
+		TestFalse(TEXT("制約 6：世界の外の保護範囲を拒否する"), EvsWorldDocOps::Validate(Doc, Errors));
 	}
 	{
 		FEvsWorldDoc Doc = MakeSampleDoc();
