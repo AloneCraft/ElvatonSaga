@@ -809,6 +809,15 @@ namespace EvsWorldCheckImpl
 			}
 		}
 
+		// なめらかな線にできず、8m 升目の折れ線を使った街道（通れる升目だけを通るので誤りではない）。DEC-158。
+		for (const FString& ConnectionId : Plan.RouteFallbacks)
+		{
+			const FEvsGenStrip* Strip = Plan.Highways.FindByPredicate([&ConnectionId](const FEvsGenStrip& S) { return S.OwnerId == ConnectionId; });
+			AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Warning, ConnectionId, {},
+				FString::Printf(TEXT("街道 %s は、なめらかにすると通れない所（急な坂・川・保護範囲・ほかの町）へ入るので、8m 升目の折れ線を使っています"), *ConnectionId),
+				Strip && Strip->PointsM.Num() > 0 ? &Strip->PointsM[Strip->PointsM.Num() / 2] : nullptr);
+		}
+
 		for (const FEvsGenStrip& Strip : Plan.Highways)
 		{
 			if (Strip.PointsM.Num() < 2)
@@ -922,6 +931,11 @@ namespace EvsWorldCheckImpl
 			for (int32 I = 0; I < Count; ++I)
 			{
 				if (Bridged[I])
+				{
+					continue;
+				}
+				// 門の前後 48m は、経路探索も勾配で止めない（縦断の取り付けが受け持つ。DEC-158）。
+				if (Strip.PointsM.Num() > 0 && (FVector2D::Distance(Samples[I], Strip.PointsM[0]) <= EvsWorldGen::RouteGateAttachM || FVector2D::Distance(Samples[I], Strip.PointsM.Last()) <= EvsWorldGen::RouteGateAttachM))
 				{
 					continue;
 				}

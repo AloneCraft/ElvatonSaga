@@ -4,6 +4,7 @@
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
 #include "EvsWorldCheck.h"
+#include "EvsWorldEdit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -290,6 +291,20 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		WcExpectOnly(*this, TEXT("CHK-06 つながる街路の幅が 2m 未満"), Doc, Plan, TEXT("CHK-06"));
 	}
 
+	// CHK-07 の注意：街道を升目の折れ線へ戻したら、その街道を注意として出す（DEC-158）。誤りにはしない。
+	{
+		FEvsWorldDoc Doc = WcMakeDoc();
+		const FString A = WcAddTown(Doc, -600.0, 0.0, 100.0);
+		const FString B = WcAddTown(Doc, 600.0, 0.0, 100.0);
+		FString ConId, Error;
+		EvsWorldEdit::AddConnection(Doc, A, B, ConId, Error);
+		FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		Plan.RouteFallbacks.Add(ConId);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+		TestTrue(TEXT("CHK-07 升目の折れ線へ戻した街道は、注意として出る"), Issues.ContainsByPredicate([&ConId](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-07") && I.Severity == EEvsCheckSeverity::Warning && I.TargetId == ConId; }));
+		TestFalse(TEXT("CHK-07 升目の折れ線へ戻しただけでは誤りにしない"), Issues.ContainsByPredicate([&ConId](const FEvsCheckIssue& I) { return I.Severity == EEvsCheckSeverity::Error && I.TargetId == ConId; }));
+	}
+
 	// CHK-06 の勾配の測り方（DEC-149）：平らなら 0、10m で 2m 上がる坂なら 20%、途中に 0.5m の段があれば、その 1m が 50%。
 	{
 		FVector2D At;
@@ -547,6 +562,33 @@ bool FEvsWorldCheckT1Test::RunTest(const FString& Parameters)
 		bSame = Issues[Index].ToString() == Again[Index].ToString();
 	}
 	TestTrue(TEXT("同じ入力から、同じ結果が出る"), bSame);
+	return true;
+}
+
+// ゲームで使う世界 W1 でも、検査の誤りが出ない（DEC-158：街道が端の町の中を通って自動の建物にかかっていたのを、この試験で守る）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldCheckW1Test, "Evs.Core.WorldCheck.W1", EvsWorldCheckTestFlags)
+bool FEvsWorldCheckW1Test::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("ゲームの世界 W1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), Doc, Errors)))
+	{
+		return false;
+	}
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	int32 Warnings = 0;
+	for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
+	{
+		if (Issue.Severity == EEvsCheckSeverity::Error)
+		{
+			AddError(FString::Printf(TEXT("W1 に誤りが出ました：%s"), *Issue.ToString()));
+		}
+		else
+		{
+			++Warnings;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("W1 の注意 %d 件"), Warnings));
 	return true;
 }
 

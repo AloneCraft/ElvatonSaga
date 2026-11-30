@@ -281,11 +281,11 @@ bool FEvsWorldRandomEditTest::RunTest(const FString& Parameters)
 		}
 		// 変わった生成物は、作り直す一覧に入る。
 		TArray<FString> Changed;
-		ChangedIds(PlanBefore.Streets, Plan.Streets, [](const FEvsGenStrip& X) { return X.OwnerId; }, SameStrip, Changed);
-		ChangedIds(PlanBefore.Highways, Plan.Highways, [](const FEvsGenStrip& X) { return X.OwnerId; }, SameStrip, Changed);
-		ChangedIds(PlanBefore.Buildings, Plan.Buildings, [](const FEvsGenBuilding& X) { return X.Id; }, SameBuilding, Changed);
-		ChangedIds(PlanBefore.Bridges, Plan.Bridges, [](const FEvsGenBridge& X) { return X.Id; }, SameBridge, Changed);
-		ChangedIds(PlanBefore.Rivers, Plan.Rivers, [](const FEvsGenRiver& X) { return X.RiverId; }, SameRiver, Changed);
+		EvsRandomEditTest::ChangedIds(PlanBefore.Streets, Plan.Streets, [](const FEvsGenStrip& X) { return X.OwnerId; }, EvsRandomEditTest::SameStrip, Changed);
+		EvsRandomEditTest::ChangedIds(PlanBefore.Highways, Plan.Highways, [](const FEvsGenStrip& X) { return X.OwnerId; }, EvsRandomEditTest::SameStrip, Changed);
+		EvsRandomEditTest::ChangedIds(PlanBefore.Buildings, Plan.Buildings, [](const FEvsGenBuilding& X) { return X.Id; }, EvsRandomEditTest::SameBuilding, Changed);
+		EvsRandomEditTest::ChangedIds(PlanBefore.Bridges, Plan.Bridges, [](const FEvsGenBridge& X) { return X.Id; }, EvsRandomEditTest::SameBridge, Changed);
+		EvsRandomEditTest::ChangedIds(PlanBefore.Rivers, Plan.Rivers, [](const FEvsGenRiver& X) { return X.RiverId; }, EvsRandomEditTest::SameRiver, Changed);
 		for (const FString& Id : Changed)
 		{
 			if (!Dirty.ActorIds.Contains(Id))

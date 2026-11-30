@@ -638,7 +638,7 @@ bool FEvsWorldGenProfileTest::RunTest(const FString& Parameters)
 	const FString A = RtAddTown(Doc, 0.0, 0.0, 100.0);
 	const FString B = RtAddTown(Doc, 0.0, 700.0, 80.0);
 	const FString Connection = RtAddConnection(Doc, A, B);
-	RtAddMountain(Doc, 0.0, 520.0, 250.0, 25.0);
+	RtAddMountain(Doc, 0.0, 450.0, 250.0, 25.0);	// 門（町 B の 0, 620）のすぐ外を急にしない（街道は門からだけ出入りする。DEC-158）
 	FEvsRiverDef River;
 	River.Id = EvsWorldDocOps::IssueId(Doc, TEXT("RIV"));
 	River.Name = River.Id;

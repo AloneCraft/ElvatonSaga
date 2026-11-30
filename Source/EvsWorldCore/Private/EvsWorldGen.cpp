@@ -824,6 +824,9 @@ namespace
 	constexpr double EvsRouteImpassableSlope = 0.20;	// 通れない勾配
 	constexpr double EvsRouteSlopeRef = 0.08;			// 費用の勾配の基準
 	constexpr double EvsRouteTownMarginM = 50.0;		// 他の町の半径に足す幅
+	constexpr double EvsRouteOwnTownMarginM = 4.0;		// 両端の町の半径に足す幅（門の近くの外は通れない。DEC-158）
+	constexpr double EvsRouteGateOpenM = 12.0;			// 両端の町の中でも通れる、門からの距離
+	constexpr double EvsRouteGateAttachM = EvsWorldGen::RouteGateAttachM;	// 門の前後で、地面の勾配では通れなくしない距離（DEC-158）
 	constexpr double EvsRouteEdgeM = 16.0;				// 世界の端から通れない幅
 	constexpr double EvsRouteRiverMarginM = 4.0;		// 川の升目：中心線から widthM/2 + 4
 	constexpr double EvsRouteRiverCost = 400.0;			// 川の升目へ入る費用
@@ -968,6 +971,8 @@ namespace
 		int32 N;
 		TArray<uint8> Blocked;		// 1：noRoad の保護範囲にかかる升目
 		TArray<int16> TownAt;		// 町の周り（radiusM + 50）に入る升目の、町の番号 + 1
+		FVector2D GateStart = FVector2D::ZeroVector;	// いま探している接続の両端の門（両端の町の中は、門の近くだけ通れる。DEC-158）
+		FVector2D GateEnd = FVector2D::ZeroVector;
 		TArray<int16> RiverAt;		// 川の升目の、計画の川の番号 + 1（川が無ければ空）
 		TArray<float> RiverDist;	// 川の中心線までの距離（RiverAt と対）
 		TArray<float> RiverDirX;
@@ -1223,7 +1228,7 @@ namespace
 			J1 = FMath::Clamp(FMath::FloorToInt32((Max.Y + Reach + Half) / EvsRouteCellM), 0, N - 1);
 		}
 
-		// 通れない升目：世界の端、noRoad の保護範囲、他の町（接続の両端以外）の周り、勾配 20% 超。
+		// 通れない升目：世界の端、noRoad の保護範囲、他の町（接続の両端以外）の周り、両端の町の内側、勾配 20% 超。
 		bool IsBlockedCell(int32 I, int32 J, int32 TownA, int32 TownB)
 		{
 			const int32 Cell = J * N + I;
@@ -1235,6 +1240,24 @@ namespace
 			if (Town >= 0 && Town != TownA && Town != TownB)
 			{
 				return true;
+			}
+			// 両端の町の円の内側（半径 + 4m まで）は、この接続の門から 12m 以内だけ通れる。街道は必ず門から外へ出る。
+			// これが無いと、街道が門から外へ出ずに自分の町の中や縁を通り、自動で並べた建物にかかった（W1 の CHK-05。DEC-158）。
+			const FVector2D P = Center(I, J);
+			for (const int32 End : { TownA, TownB })
+			{
+				if (Doc.Towns.IsValidIndex(End) && FVector2D::Distance(P, Doc.Towns[End].Center) < Doc.Towns[End].RadiusM + EvsRouteOwnTownMarginM
+					&& FVector2D::Distance(P, GateStart) > EvsRouteGateOpenM && FVector2D::Distance(P, GateEnd) > EvsRouteGateOpenM)
+				{
+					return true;
+				}
+			}
+			// 門から 48m（町のならしを元の地面へ戻す幅 40m + 升目 1 つ）は、地面の勾配では通れなくしない。
+			// 戻す所は作った地面で急になりやすく、町の中を通れなくした後、門から外へ出る道がこの帯でふさがった（DEC-158）。
+			// 街道の坂は、縦断（門の前後 30m を 12% 以下で取り付ける。DEC-125）と CHK-07（20m ごとに 15% 以下）が受け持つ。
+			if (FVector2D::Distance(P, GateStart) <= EvsRouteGateAttachM || FVector2D::Distance(P, GateEnd) <= EvsRouteGateAttachM)
+			{
+				return false;
 			}
 			return SlopeOfCell(I, J) > EvsRouteImpassableSlope;
 		}
@@ -1322,6 +1345,18 @@ namespace
 				return false;
 			}
 		}
+		// 両端の町の円の内側（半径 + 2m まで）へ、門から 12m より離れて入る線は通れない（DEC-158）。
+		for (const FEvsTownDef* End : { &From, &To })
+		{
+			for (const FVector2D& P : Line)
+			{
+				if (FVector2D::Distance(P, End->Center) < End->RadiusM + 2.0
+					&& FVector2D::Distance(P, Grid.GateStart) > EvsRouteGateOpenM && FVector2D::Distance(P, Grid.GateEnd) > EvsRouteGateOpenM)
+				{
+					return false;
+				}
+			}
+		}
 		for (const FEvsTownDef& Town : Doc.Towns)
 		{
 			if (Town.Id == From.Id || Town.Id == To.Id)
@@ -1371,14 +1406,17 @@ namespace
 
 	// 1つの接続の街道を作る。経路が無ければ false（OutFail に記録）。
 	bool EvsRouteConnection(FEvsRouteGrid& Grid, const FEvsConnectionDef& Connection, const FEvsTownDef& From, const FEvsTownDef& To,
-		const FVector2D& Start, const FVector2D& End, FEvsGenStrip& OutStrip, FEvsGenUnrouted& OutFail)
+		const FVector2D& Start, const FVector2D& End, FEvsGenStrip& OutStrip, FEvsGenUnrouted& OutFail, bool& bOutFallback)
 	{
+		bOutFallback = false;
 		const FEvsWorldDoc& Doc = Grid.Doc;
 		const int32 TownA = static_cast<int32>(&From - Doc.Towns.GetData());
 		const int32 TownB = static_cast<int32>(&To - Doc.Towns.GetData());
 
 		// 門 → 経由点 → 相手の門。
 		TArray<int32> Targets;
+		Grid.GateStart = Start;
+		Grid.GateEnd = End;
 		Targets.Add(Grid.CellIndexOf(Start));
 		for (const FVector2D& Waypoint : Connection.Waypoints)
 		{
@@ -1547,6 +1585,7 @@ namespace
 		// 仕上げた線が通れない所へ入ったら、升目の点を結んだ線に戻す（升目の列は、通れる升目だけを通っている）。
 		if (Line.Num() < 2 || !EvsRouteLineOk(Grid, From, To, Line))
 		{
+			bOutFallback = Raw.Num() >= 2;	// 理由を計画に残し、検査（CHK-07）が注意として出す（DEC-158）
 			Line.Reset();
 			Line.Add(Raw[0]);
 			for (int32 K = 0; K + 1 < Raw.Num(); ++K)
@@ -1930,8 +1969,13 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 		}
 		FEvsGenStrip Strip;
 		FEvsGenUnrouted Failure;
-		if (EvsRouteConnection(*RouteGrid, *Connection, *From, *To, Start, End, Strip, Failure))
+		bool bFallback = false;
+		if (EvsRouteConnection(*RouteGrid, *Connection, *From, *To, Start, End, Strip, Failure, bFallback))
 		{
+			if (bFallback)
+			{
+				Plan.RouteFallbacks.Add(Connection->Id);
+			}
 			Plan.Highways.Add(MoveTemp(Strip));
 		}
 		else

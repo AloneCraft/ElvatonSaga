@@ -119,6 +119,7 @@ struct FEvsGenPlan
 	TMap<FString, int32> Unplaced;
 	TMap<FString, double> SuggestedRadiusM;
 	TArray<FString> AccessFailures;		// 支道を作れなかった手置きの建物の ID（CHK-06）
+	TArray<FString> RouteFallbacks;		// なめらかにすると通れない所へ入るので、8m 升目の折れ線を使った街道（接続の ID。CHK-07 の注意。DEC-158）
 	// 高さと植生を決める入力（世界の設定・地形の分類・山地・森・保護範囲）を決まった順に書いた文。計画ハッシュに入れる（DEC-151）。
 	// 町や道に届かない山地・森・保護範囲の変更でも、計画ハッシュが変わるようにするため。
 	FString InputText;
@@ -182,6 +183,7 @@ namespace EvsWorldGen
 	// 建物の段（G5）。
 	inline constexpr double BuildingPadMarginM = 1.0;	// 底面の周りの水平な幅
 	inline constexpr double BuildingPadBlendM = 3.0;	// 段の外で町のならしへ戻す幅
+	inline constexpr double RouteGateAttachM = 48.0;	// 門の前後で、地面の勾配では通れなくしない距離（町のならしを戻す幅 40m + 升目 1 つ。経路探索と CHK-07 で同じ。DEC-158）
 	inline constexpr double EntranceOutsideM = 1.5;	// 扉の外側の基準点までの距離（段の高さを決める点。03 の G5）
 	inline constexpr double BuildingFloorRiseM = 0.15;	// 床は段の高さ + 0.15m
 	inline constexpr double MainStreetWidthM = 8.0;
