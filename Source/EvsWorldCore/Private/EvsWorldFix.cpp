@@ -26,6 +26,7 @@ namespace EvsWorldFixImpl
 	constexpr double BridgeAngleMinDeg = 60.0;
 	constexpr double BridgeMinMoveM = 8.0;			// 現在の渡河点とほぼ同じ点は候補にしない
 	constexpr double BridgeWorldEdgeM = 16.0;
+	constexpr int32 BridgeFullCheckCap = 4;			// 【暫定】橋：全検査を回す候補の数の上限（町・建物と同じく、待ち時間を抑えるため）
 	constexpr double RadiusGrowth = 1.1;			// 区画不足：概算で足りなかったときに広げる割合
 	constexpr int32 RadiusRetry = 6;
 
@@ -551,9 +552,8 @@ namespace EvsWorldFixImpl
 
 		const double Half = Doc.World.SizeM * 0.5 - BridgeWorldEdgeM;
 		const double CosMax = FMath::Cos(FMath::DegreesToRadians(BridgeAngleMinDeg));	// 川との角度 60〜120 度 ⇔ |cos| ≤ cos 60 度
-		bool bFound = false;
-		double Nearest = TNumericLimits<double>::Max();
-		FVector2D BestPoint = FVector2D::ZeroVector;
+		struct FBridgeCandidate { FVector2D Point; double Dist; };
+		TArray<FBridgeCandidate> Candidates;
 		for (double Offset = -BridgeSearchM; Offset <= BridgeSearchM + 1.0e-9; Offset += BridgeSampleStepM)
 		{
 			const double S = S0 + Offset;
@@ -587,26 +587,49 @@ namespace EvsWorldFixImpl
 			{
 				continue;
 			}
-			if (D < Nearest)
-			{
-				Nearest = D;
-				BestPoint = P;
-				bFound = true;
-			}
+			Candidates.Add({ P, D });
 		}
-		if (!bFound)
+		// 近い順に、その位置へ橋を固定して全検査を回し、この川の CHK-08 が消える最初の点を候補にする（04「条件を満たす最も近い渡河点」。DEC-169）。
+		Candidates.StableSort([](const FBridgeCandidate& L, const FBridgeCandidate& R) { return L.Dist < R.Dist; });
+		TArray<FVector2D> Tried;
+		for (const FBridgeCandidate& Candidate : Candidates)
 		{
+			const FVector2D Q = EvsWorldDocOps::QuantizePoint(Candidate.Point);
+			if (Tried.ContainsByPredicate([&Q](const FVector2D& T) { return FVector2D::Distance(T, Q) < BridgeMinMoveM; }))
+			{
+				continue;	// 試した点のすぐ近くは、ほぼ同じ結果になるので試さない
+			}
+			if (Tried.Num() >= BridgeFullCheckCap)
+			{
+				return;
+			}
+			Tried.Add(Q);
+			FEvsWorldDoc Work = Doc;
+			FString Error;
+			if (!EvsWorldEdit::SetBridgeAt(Work, Connection->Id, Q, Error))
+			{
+				continue;
+			}
+			const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Work, EvsWorldGen::BuildPlan(Work));
+			const bool bStillFails = Issues.ContainsByPredicate([&](const FEvsCheckIssue& I)
+			{
+				return I.Severity == EEvsCheckSeverity::Error && I.CheckId == TEXT("CHK-08") && I.TargetId == Connection->Id && I.RelatedIds.Contains(RiverDef->Id);
+			});
+			if (bStillFails)
+			{
+				continue;
+			}
+			FEvsFixSuggestion Fix;
+			Fix.CheckId = Issue.CheckId;
+			Fix.TargetId = Connection->Id;
+			Fix.Kind = TEXT("FixBridgeAt");
+			Fix.Position = Q;
+			Fix.Label = TEXT("橋の位置をここに固定する");
+			Fix.Description = FString::Printf(TEXT("街道 %s が川「%s」を渡る所を、いまの位置から %.0fm 離れた (%.1f, %.1f) に固定すると、橋の検査（CHK-08）に合格します"),
+				*Connection->Id, *RiverDef->Name, FVector2D::Distance(Q, Current), Q.X, Q.Y);
+			Out.Add(Fix);
 			return;
 		}
-		FEvsFixSuggestion Fix;
-		Fix.CheckId = Issue.CheckId;
-		Fix.TargetId = Connection->Id;
-		Fix.Kind = TEXT("FixBridgeAt");
-		Fix.Position = EvsWorldDocOps::QuantizePoint(BestPoint);
-		Fix.Label = TEXT("橋の位置をここに固定する");
-		Fix.Description = FString::Printf(TEXT("街道 %s が川「%s」を渡る所を、いまの位置から %.0fm 離れた (%.1f, %.1f) に固定します。ここなら川と 60〜120 度で交わり、橋の長さも 60m 以内になる見込みです（確かめるのは検査です）"),
-			*Connection->Id, *RiverDef->Name, Nearest, Fix.Position.X, Fix.Position.Y);
-		Out.Add(Fix);
 	}
 }
 

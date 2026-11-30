@@ -305,6 +305,12 @@ bool FEvsWorldFixBasicTest::RunTest(const FString& Parameters)
 			{
 				TestTrue(TEXT("橋：接続が渡河点を持つ"), Work.Roads.Connections[0].HasBridgeAt);
 				TestTrue(TEXT("橋：渡河点が候補になる"), FVector2D::Distance(Work.Roads.Connections[0].BridgeAt, Fix->Position) < 0.01);
+				// 候補は、固定すると本当に CHK-08（この川）に合格する位置だけ（DEC-169）。
+				const TArray<FEvsCheckIssue> After = EvsWorldCheck::Run(Work, EvsWorldGen::BuildPlan(Work));
+				TestFalse(TEXT("橋：候補へ固定すると、この川の CHK-08 の誤りが出ない"), After.ContainsByPredicate([&](const FEvsCheckIssue& I)
+				{
+					return I.Severity == EEvsCheckSeverity::Error && I.CheckId == TEXT("CHK-08") && I.TargetId == Connection.Id && I.RelatedIds.Contains(River.Id);
+				}));
 			}
 		}
 		TestTrue(TEXT("(f) 橋の候補は、同じ入力からいつも同じ"), EvsFixSameList(Fixes, EvsWorldFix::Suggest(Doc, { Issue })));
