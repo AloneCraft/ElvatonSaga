@@ -1139,6 +1139,51 @@ namespace EvsWorldCheckImpl
 		}
 	}
 
+	// 折れ線（幅 Width）が多角形にかかるか：線が多角形を横切るか、点が中にあるか、点が多角形の辺から幅の半分より近いか。
+	bool StripTouchesPolygon(const TArray<FVector2D>& Pts, double Width, const TArray<FVector2D>& Poly)
+	{
+		if (PolylineIntersectsPolygon(Pts, Poly))
+		{
+			return true;
+		}
+		for (const FVector2D& P : Pts)
+		{
+			if (CircleIntersectsPolygon(P, Width * 0.5, Poly))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// 地形を残す保護範囲を、川・街道が通る（範囲の中では川を掘れず、道もならせない）。自動で上書きせず誤りにする（02「protect.json」。DEC-162）。
+	void CheckKeepTerrainConflicts(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
+	{
+		for (const FEvsProtectArea& Area : Ctx.Doc.Protect.Areas)
+		{
+			if (!Area.KeepTerrain || Area.Polygon.Num() < 3)
+			{
+				continue;
+			}
+			for (const FEvsGenRiver& River : Ctx.Plan.Rivers)
+			{
+				if (StripTouchesPolygon(River.PointsM, River.WidthM, Area.Polygon))
+				{
+					AddIssue(Out, TEXT("CHK-12"), EEvsCheckSeverity::Error, River.RiverId, { Area.Id },
+						FString::Printf(TEXT("川 %s が、地形を残す保護範囲「%s」を通ります（範囲の中では川を掘れません）"), *River.RiverId, *Area.Name), &Area.Polygon[0]);
+				}
+			}
+			for (const FEvsGenStrip& Road : Ctx.Plan.Highways)
+			{
+				if (StripTouchesPolygon(Road.PointsM, Road.WidthM, Area.Polygon))
+				{
+					AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Road.OwnerId, { Area.Id },
+						FString::Printf(TEXT("街道 %s が、地形を残す保護範囲「%s」を通ります（範囲の中では道の高さをならせません）"), *Road.OwnerId, *Area.Name), &Area.Polygon[0]);
+				}
+			}
+		}
+	}
+
 	// ---------------- CHK-12 川の成立 ----------------
 	void CheckRivers(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
 	{
@@ -1393,6 +1438,7 @@ TArray<FEvsCheckIssue> EvsWorldCheck::Run(const FEvsWorldDoc& Doc, const FEvsGen
 	EvsWorldCheckImpl::CheckHighways(Ctx, Issues);
 	EvsWorldCheckImpl::CheckBridges(Ctx, Issues);
 	EvsWorldCheckImpl::CheckRivers(Ctx, Issues);
+	EvsWorldCheckImpl::CheckKeepTerrainConflicts(Ctx, Issues);
 	EvsWorldCheckImpl::CheckWalkPaths(Ctx, Issues);
 	return Issues;
 }

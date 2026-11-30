@@ -345,6 +345,13 @@ FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const FEvsGenPl
 		}
 	}
 	BuildPadGrid();
+	KeepAreas = Plan.KeepAreas;
+	for (const TArray<FVector2D>& Poly : KeepAreas)
+	{
+		FBox2D Box(ForceInit);
+		for (const FVector2D& P : Poly) { Box += P; }
+		KeepBounds.Add(Box.ExpandBy(EvsWorldGen::KeepTerrainBlendM));
+	}
 	Highways.RemoveAll([](const FEvsGenStrip& Strip) { return Strip.ProfileM.Num() != Strip.PointsM.Num() || Strip.PointsM.Num() < 2; });
 	Highways.Sort([](const FEvsGenStrip& A, const FEvsGenStrip& B) { return A.OwnerId < B.OwnerId; });
 	BuildHighwayGrid();
@@ -563,8 +570,52 @@ double FEvsGenTerrain::ApplyHighways(double X, double Y, double Height) const
 
 double FEvsGenTerrain::HeightM(double X, double Y) const
 {
-	const double Height = ApplyBuildingPads(X, Y, HeightBeforeBuildingPads(X, Y));
-	return ApplyHighways(X, Y, Height);
+	const double Height = ApplyHighways(X, Y, ApplyBuildingPads(X, Y, HeightBeforeBuildingPads(X, Y)));
+	if (KeepAreas.Num() == 0)
+	{
+		return Height;
+	}
+	const double W = KeepWeight(X, Y);
+	return W > 0.0 ? FMath::Lerp(Height, Base.BaseHeight(X, Y), W) : Height;
+}
+
+double FEvsGenTerrain::KeepWeight(double X, double Y) const
+{
+	const FVector2D P(X, Y);
+	double Best = 0.0;
+	for (int32 A = 0; A < KeepAreas.Num(); ++A)
+	{
+		if (!KeepBounds[A].IsInside(P))
+		{
+			continue;
+		}
+		const TArray<FVector2D>& Poly = KeepAreas[A];
+		const int32 N = Poly.Num();
+		bool bInside = false;
+		double Dist = TNumericLimits<double>::Max();
+		for (int32 I = 0, J = N - 1; I < N; J = I++)
+		{
+			const FVector2D& PA = Poly[I];
+			const FVector2D& PB = Poly[J];
+			if ((PA.Y > P.Y) != (PB.Y > P.Y) && P.X < (PB.X - PA.X) * (P.Y - PA.Y) / (PB.Y - PA.Y) + PA.X)
+			{
+				bInside = !bInside;
+			}
+			const FVector2D AB = PB - PA;
+			const double Len2 = AB.SizeSquared();
+			const double T = Len2 > 1e-12 ? FMath::Clamp(FVector2D::DotProduct(P - PA, AB) / Len2, 0.0, 1.0) : 0.0;
+			Dist = FMath::Min(Dist, FVector2D::Distance(P, PA + AB * T));
+		}
+		if (bInside)
+		{
+			return 1.0;
+		}
+		if (Dist < EvsWorldGen::KeepTerrainBlendM)
+		{
+			Best = FMath::Max(Best, 1.0 - SmoothStep01(Dist / EvsWorldGen::KeepTerrainBlendM));
+		}
+	}
+	return Best;
 }
 
 double FEvsGenTerrain::HeightBeforeBuildingPads(double X, double Y) const
@@ -2045,6 +2096,17 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 		}
 	}
 	Plan.InputText = EvsWorldGenInternal::DescribeTerrainInputs(Doc);
+	for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+	{
+		if (Area.KeepTerrain && Area.Polygon.Num() >= 3)
+		{
+			Plan.KeepAreas.Add(Area.Polygon);
+		}
+	}
+	if (Plan.KeepAreas.Num() > 0)
+	{
+		Plan.InputText += TEXT("G7KEEP|1\n");	// 地形を残す保護範囲を高さに当てる（DEC-162）。前の版の生成物を「古い」と分かるように
+	}
 	return Plan;
 }
 

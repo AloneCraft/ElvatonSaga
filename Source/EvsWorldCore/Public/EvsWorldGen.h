@@ -123,6 +123,8 @@ struct FEvsGenPlan
 	// 高さと植生を決める入力（世界の設定・地形の分類・山地・森・保護範囲）を決まった順に書いた文。計画ハッシュに入れる（DEC-151）。
 	// 町や道に届かない山地・森・保護範囲の変更でも、計画ハッシュが変わるようにするため。
 	FString InputText;
+	// 地形を残す保護範囲（keepTerrain）の多角形。最終の高さで、内側は基本地形のまま、外側 10m で戻す（03 の G7。DEC-162）。
+	TArray<TArray<FVector2D>> KeepAreas;
 };
 
 // 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 段 → 街道）。
@@ -160,7 +162,12 @@ private:
 	// 段を当てる前の高さ（基本地形・川・町のならし）。
 	double HeightBeforeBuildingPads(double X, double Y) const;
 
+	// 地形を残す保護範囲：基本地形のままにする重み（内側 1、外側 10m で 0 へ）。
+	double KeepWeight(double X, double Y) const;
+
 	FEvsTerrainSampler Base;
+	TArray<TArray<FVector2D>> KeepAreas;
+	TArray<FBox2D> KeepBounds;
 	TArray<FEvsGenTownPad> Pads;
 	TArray<FEvsGenRiver> Rivers;
 	TArray<FRiverGrid> RiverGrids;
@@ -183,6 +190,7 @@ namespace EvsWorldGen
 	// 建物の段（G5）。
 	inline constexpr double BuildingPadMarginM = 1.0;	// 底面の周りの水平な幅
 	inline constexpr double BuildingPadBlendM = 3.0;	// 段の外で町のならしへ戻す幅
+	inline constexpr double KeepTerrainBlendM = 10.0;	// 地形を残す保護範囲の外側で、通常の高さへ戻す幅（03 の G7）
 	inline constexpr double RouteGateAttachM = 48.0;	// 門の前後で、地面の勾配では通れなくしない距離（町のならしを戻す幅 40m + 升目 1 つ。経路探索と CHK-07 で同じ。DEC-158）
 	inline constexpr double EntranceOutsideM = 1.5;	// 扉の外側の基準点までの距離（段の高さを決める点。03 の G5）
 	inline constexpr double BuildingFloorRiseM = 0.15;	// 床は段の高さ + 0.15m

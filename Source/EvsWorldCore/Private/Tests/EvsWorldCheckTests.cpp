@@ -291,6 +291,42 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		WcExpectOnly(*this, TEXT("CHK-06 つながる街路の幅が 2m 未満"), Doc, Plan, TEXT("CHK-06"));
 	}
 
+	// 地形を残す保護範囲（DEC-162）：町のならしを戻す帯の中に置いた範囲は、最終の高さが基本地形のまま。川が範囲を通ると CHK-12 の誤り。
+	{
+		FEvsWorldDoc Doc = WcMakeDoc();
+		const FString A = WcAddTown(Doc, 0.0, 0.0, 100.0);
+		FEvsMountainDef Hill;
+		Hill.Id = EvsWorldDocOps::IssueId(Doc, TEXT("MTN"));
+		Hill.Center = FVector2D(250.0, 0.0);
+		Hill.RadiusM = FVector2D(300.0, 300.0);
+		Hill.PeakHeightM = 60.0;
+		Doc.Sketch.Mountains.Add(Hill);
+		FEvsProtectArea Area;
+		Area.Id = EvsWorldDocOps::IssueId(Doc, TEXT("PRT"));
+		Area.Name = TEXT("古い石垣");
+		Area.NoRoad = true;
+		Area.Polygon = { FVector2D(115.0, -10.0), FVector2D(135.0, -10.0), FVector2D(135.0, 10.0), FVector2D(115.0, 10.0) };	// 町の外、ならしを戻す帯（半径 + 40m）の中
+		Doc.Protect.Areas.Add(Area);
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+		const FEvsGenTerrain Final(Base, Plan);
+		TestTrue(TEXT("地形を残す範囲の中は、最終の高さが基本地形のまま"), FMath::IsNearlyEqual(Final.HeightM(125.0, 0.0), Base.BaseHeight(125.0, 0.0), 1e-6));
+		FEvsGenPlan NoKeep = Plan;
+		NoKeep.KeepAreas.Reset();
+		const FEvsGenTerrain Normal(Base, NoKeep);
+		TestTrue(TEXT("（範囲が無ければ、そこは町のならしで高さが変わる所）"), !FMath::IsNearlyEqual(Normal.HeightM(125.0, 0.0), Base.BaseHeight(125.0, 0.0), 1e-3));
+		TestTrue(TEXT("範囲から 10m より遠い所は、ふつうの高さ"), FMath::IsNearlyEqual(Final.HeightM(150.0, 0.0), Normal.HeightM(150.0, 0.0), 1e-6));
+
+		FEvsWorldDoc WithRiver = Doc;
+		FEvsRiverDef River;
+		River.Id = EvsWorldDocOps::IssueId(WithRiver, TEXT("RIV"));
+		River.WidthM = 12.0;
+		River.Points = { FVector2D(125.0, -1500.0), FVector2D(125.0, 1500.0) };
+		WithRiver.Sketch.Rivers.Add(River);
+		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(WithRiver, EvsWorldGen::BuildPlan(WithRiver));
+		TestTrue(TEXT("CHK-12 川が地形を残す保護範囲を通ると誤り"), Issues.ContainsByPredicate([&](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-12") && I.Severity == EEvsCheckSeverity::Error && I.RelatedIds.Contains(Area.Id); }));
+	}
+
 	// CHK-07 の注意：街道を升目の折れ線へ戻したら、その街道を注意として出す（DEC-158）。誤りにはしない。
 	{
 		FEvsWorldDoc Doc = WcMakeDoc();
