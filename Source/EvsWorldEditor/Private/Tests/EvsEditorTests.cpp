@@ -182,6 +182,14 @@ bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 	const FString TownId = Subsystem->GetDoc().Towns[0].Id;
 	{ const bool bAdded = Subsystem->AddBuildingAtFreeSpot(TownId, EEvsBuildingType::Inn, NewId, Error); TestTrue(FString::Printf(TEXT("空いている場所へ建物を足せる（理由：%s）"), *Error), bAdded); }
 	TestTrue(TEXT("足すと未保存の変更になる"), Subsystem->IsDirty());
+	// 取り消して開いたときの状態に戻ると、未保存の印が消える。やり直すと、また付く（DEC-155）。
+	{
+		FString UndoError;
+		TestTrue(TEXT("足したのを取り消せる"), Subsystem->Undo(UndoError));
+		TestFalse(TEXT("取り消して開いたときの状態に戻ると、未保存でなくなる"), Subsystem->IsDirty());
+		TestTrue(TEXT("やり直せる"), Subsystem->Redo(UndoError));
+		TestTrue(TEXT("やり直すと、また未保存になる"), Subsystem->IsDirty());
+	}
 	// 地形は書かず（GPU が要るため。地形まで含めた反映は EvsGpu.Editor.WorldGen.ApplyT1）、建物・街路・街道だけを置き直す。
 	const FEvsApplyResult Applied = Subsystem->ApplyToLevel(false);
 	TestTrue(TEXT("反映できる"), Applied.bOk);

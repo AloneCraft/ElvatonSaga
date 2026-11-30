@@ -147,6 +147,7 @@ bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>
 	Doc = MoveTemp(Loaded);
 	bOpen = true;
 	bDirty = false;
+	SavedDoc = Doc;
 	ClearUndo();
 	LastCheck = FEvsCheckReport();
 	OnDocChanged.Broadcast();
@@ -442,6 +443,7 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 		}
 	}
 	bDirty = false;
+	SavedDoc = Doc;
 	OnDocChanged.Broadcast();
 	return true;
 }
@@ -456,6 +458,7 @@ void UEvsWorldEditorSubsystem::CloseWorld()
 	Doc = FEvsWorldDoc();
 	bOpen = false;
 	bDirty = false;
+	SavedDoc.Reset();
 	ClearUndo();
 	LastCheck = FEvsCheckReport();
 	OnDocChanged.Broadcast();
@@ -463,8 +466,22 @@ void UEvsWorldEditorSubsystem::CloseWorld()
 
 void UEvsWorldEditorSubsystem::MarkChanged()
 {
-	bDirty = true;
+	bDirty = DiffersFromSaved();
 	OnDocChanged.Broadcast();
+}
+
+bool UEvsWorldEditorSubsystem::DiffersFromSaved() const
+{
+	if (!SavedDoc.IsSet())
+	{
+		return true;
+	}
+	// 発番の番号（nextSerial）は取り消しても戻さない（04）。保存していない番号はファイルに残らないので、比べない。
+	FEvsWorldDoc A = Doc;
+	FEvsWorldDoc B = SavedDoc.GetValue();
+	A.World.NextSerial = 0;
+	B.World.NextSerial = 0;
+	return !FEvsWorldDoc::StaticStruct()->CompareScriptStruct(&A, &B, PPF_None);
 }
 
 void UEvsWorldEditorSubsystem::PushUndo(FEvsWorldDoc&& Before)
@@ -1950,6 +1967,7 @@ void UEvsWorldEditorSubsystem::OnPostSaveWorld(UWorld* World, FObjectPostSaveCon
 	if (EvsWorldDocIO::Save(GetWorldDirectory(Doc.World.WorldId), Doc, Errors))
 	{
 		bDirty = false;
+		SavedDoc = Doc;
 		OnDocChanged.Broadcast();
 		OnHandleEdit.Broadcast(true, TEXT("レベルの保存に合わせて、意味データも保存しました"));
 	}

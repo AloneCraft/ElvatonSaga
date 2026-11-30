@@ -282,6 +282,8 @@ private:
 	bool TickNavCheck(float DeltaSec);
 	TOptional<FVector> LastFocusCm;
 	TOptional<FEvsWorldDoc> AppliedDoc;	// 最後に反映した文書（増分の汚れ範囲を求める元）
+	TOptional<FEvsWorldDoc> SavedDoc;	// 開いた・保存したときの文書。未保存の印は、これと違うときだけ立てる（DEC-155）
+	bool DiffersFromSaved() const;
 	TArray<FEvsWorldDoc> UndoStack;
 	TArray<FEvsWorldDoc> RedoStack;
 	TOptional<FEvsWorldDoc> Pending;		// 断った編集の文書（保留案）
