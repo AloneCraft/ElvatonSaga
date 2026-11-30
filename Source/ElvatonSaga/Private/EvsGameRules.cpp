@@ -498,8 +498,42 @@ bool EvsServices::Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, c
 	{
 		return false;
 	}
+	Next.Members.Last().bMercenary = true;	// 雇った人は傭兵（DEC-174）
 	EvsInventory::SpendGold(Inventory, Person.HireCost);
 	Roster = MoveTemp(Next);
+	return true;
+}
+
+bool EvsServices::ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError)
+{
+	OutRevived = 0;
+	if (PricePerPerson < 0)
+	{
+		OutError = TEXT("値段が正しくありません");
+		return false;
+	}
+	if (!Roster.Members.ContainsByPredicate([](const FEvsPartyMember& M) { return !M.Protagonist && M.State == EEvsMemberState::Down; }))
+	{
+		OutError = TEXT("戦闘不能の仲間はいません");
+		return false;
+	}
+	if (Inventory.Gold < PricePerPerson)
+	{
+		OutError = FString::Printf(TEXT("お金が足りません（1 人 %d）"), PricePerPerson);
+		return false;
+	}
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		if (!Member.Protagonist && Member.State == EEvsMemberState::Down && Inventory.Gold >= PricePerPerson)
+		{
+			if (PricePerPerson > 0)
+			{
+				EvsInventory::SpendGold(Inventory, PricePerPerson);
+			}
+			Member.State = EEvsMemberState::Active;
+			++OutRevived;
+		}
+	}
 	return true;
 }
 

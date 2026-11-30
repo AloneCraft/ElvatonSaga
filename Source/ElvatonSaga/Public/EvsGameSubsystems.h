@@ -104,8 +104,8 @@ public:
 	// 経験値を配る（主人公だけ。DEC-172）。主人公のレベルが上がった回数を返す。
 	int32 AwardExp(int32 Exp);
 	bool SetMemberState(int32 PersonId, EEvsMemberState State);
-	// 戦闘不能の全員を同行中へ戻す。戻した人数を返す。
-	int32 ReviveAll();
+	// 戦闘で倒れた（DEC-174）：傭兵なら名簿から外し（雇い直せる）、ほかの人は戦闘不能にする。外したら true。
+	bool MarkFallen(int32 PersonId, bool& bOutRemoved);
 
 	// ---- 管理画面の一覧の状態（仕様書 14.04、DEC-171）。選択は人物ID で持ち、並べ替え・絞り込みの後も同じ人を選ぶ ----
 	EEvsPartySort GetSort() const { return Sort; }

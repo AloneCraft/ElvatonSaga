@@ -112,8 +112,15 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	{
 		if (Party && Death.PersonId > 0)
 		{
-			Party->SetMemberState(Death.PersonId, EEvsMemberState::Down);
-			if (const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), Death.PersonId))
+			const FEvsPartyMember* Before = EvsParty::Find(Party->GetRoster(), Death.PersonId);
+			const FString FallenName = Before ? Before->Name : FString();
+			bool bRemoved = false;
+			Party->MarkFallen(Death.PersonId, bRemoved);
+			if (bRemoved && Notice)
+			{
+				Notice->Post(FString::Printf(TEXT("傭兵 %s が倒れた（雇い場で雇い直せる）"), *FallenName));
+			}
+			else if (const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), Death.PersonId))
 			{
 				if (Notice)
 				{

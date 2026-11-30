@@ -788,7 +788,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
 	if (TestNotNull(TEXT("進行役"), GameMode))
 	{
-		TestEqual(TEXT("場面の定義どおり、施設が3つある"), GameMode->GetServiceCount(), 3);
+		TestEqual(TEXT("場面の定義どおり、施設が4つある（店・宿・雇い場・マジックギルド）"), GameMode->GetServiceCount(), 4);
 		const int32 PotionsBefore = Inventory->GetCount(TEXT("potion"));
 		FString Message;
 		TestFalse(TEXT("お金がなければ店で買えない"), GameMode->UseService(TEXT("shop_a"), Message));
@@ -808,9 +808,18 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		float Hp = 0.f;
 		float MaxHp = 0.f;
 		TestTrue(TEXT("泊まると体力が最大に戻る"), Units->GetUnitHealth(HurtUnit, Hp, MaxHp) && Hp == MaxHp);
-		const FEvsPartyMember* Revived = EvsParty::Find(Party->GetRoster(), DownedId);
-		TestTrue(TEXT("泊まると戦闘不能の仲間が戻る"), Revived && Revived->State == EEvsMemberState::Active);
+		const FEvsPartyMember* NotRevived = EvsParty::Find(Party->GetRoster(), DownedId);
+		TestTrue(TEXT("泊まっても戦闘不能の仲間は戻らない（DEC-174）"), NotRevived && NotRevived->State == EEvsMemberState::Down);
 		TestEqual(TEXT("お金が 20 減る"), Inventory->GetState().Gold, 150);
+
+		// マジックギルド（DEC-174）：1 人 50 で生き返らせる。
+		Inventory->AddGold(50);
+		TestTrue(FString::Printf(TEXT("ギルドで生き返らせられる（%s）"), *Message), GameMode->UseService(TEXT("guild_a"), Message));
+		const FEvsPartyMember* Revived = EvsParty::Find(Party->GetRoster(), DownedId);
+		TestTrue(TEXT("ギルドで戦闘不能の仲間が戻り、ワールドへ出る"), Revived && Revived->State == EEvsMemberState::Active && GameMode->FindCompanionUnitId(DownedId) != 0);
+		TestEqual(TEXT("お金が 50 減る"), Inventory->GetState().Gold, 150);
+		TestFalse(TEXT("戦闘不能の仲間がいなければ使えない"), GameMode->UseService(TEXT("guild_a"), Message));
+		TestEqual(TEXT("使えなければお金は減らない"), Inventory->GetState().Gold, 150);
 
 		// 雇い場：2人雇うと、3人目はいない。
 		const int32 RosterBefore = Party->GetRoster().Members.Num();
@@ -823,6 +832,22 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("お金が 50 × 2 減る"), Inventory->GetState().Gold, 50);
 		TestTrue(TEXT("始めから仲間でない人は、雇うまで名簿にいない（試験の前提の確認）"), AlliesBefore <= AlliesBeforeHire);
 		TestFalse(TEXT("ない施設は使えない"), GameMode->UseService(TEXT("no_such"), Message));
+
+		// 傭兵（DEC-174）：雇った人は傭兵。倒れると名簿から外れ、雇い直せる。
+		const FEvsPartyMember* Merc = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.bMercenary; });
+		if (TestNotNull(TEXT("雇った人は傭兵"), Merc))
+		{
+			const int32 MercId = Merc->PersonId;
+			bool bRemoved = false;
+			TestTrue(TEXT("傭兵が倒れると名簿から外れる"), Party->MarkFallen(MercId, bRemoved) && bRemoved && !EvsParty::Find(Party->GetRoster(), MercId));
+			TestTrue(FString::Printf(TEXT("同じ人を雇い直せる（%s）"), *Message), GameMode->UseService(TEXT("recruit_a"), Message) && EvsParty::Find(Party->GetRoster(), MercId));
+			const FEvsPartyMember* Story = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return !M.Protagonist && !M.bMercenary; });
+			if (TestNotNull(TEXT("物語の仲間がいる"), Story))
+			{
+				const int32 StoryId = Story->PersonId;
+				TestTrue(TEXT("物語の仲間は倒れても名簿に残り、戦闘不能になる"), Party->MarkFallen(StoryId, bRemoved) && !bRemoved && EvsParty::Find(Party->GetRoster(), StoryId)->State == EEvsMemberState::Down);
+			}
+		}
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;

@@ -136,6 +136,18 @@
         22,
         23
       ]
+    },
+    {
+      "id": "guild_a",
+      "name": "マジックギルド",
+      "kind": "Guild",
+      "location": {
+        "x": -25,
+        "y": 0
+      },
+      "items": [],
+      "price": 50,
+      "people": []
     }
   ],
   "talkers": [

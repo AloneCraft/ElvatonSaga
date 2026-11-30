@@ -158,6 +158,9 @@ namespace EvsServices
 	ELVATONSAGA_API bool PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError);
 	// 雇う。名簿にいる人・主人公は雇えない。お金が足りなければ false。
 	ELVATONSAGA_API bool Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, FString& OutError);
+	// マジックギルド（DEC-174）：戦闘不能の仲間を名簿の順に、払える人数だけ生き返らせる（1 人 PricePerPerson）。
+	// 戦闘不能の人がいない・1 人分も払えないときは、何も変えずに理由を返す。
+	ELVATONSAGA_API bool ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError);
 }
 
 // 会話と物語の進み具合（仕様書 03・14.10）。【暫定】形だけ。

@@ -171,8 +171,9 @@ UENUM()
 enum class EEvsServiceKind : uint8
 {
 	Shop,		// 店：並びの先頭から、お金の足りる物を1つ買う
-	Inn,		// 宿：お金を払うと、全員が全回復し、戦闘不能の仲間も戻る
-	Recruiter,	// 雇い場：まだ仲間でない人を1人雇う
+	Inn,		// 宿：お金を払うと、全員が全回復する（戦闘不能の仲間は戻らない。DEC-174）
+	Recruiter,	// 雇い場：まだ仲間でない人を1人、傭兵として雇う
+	Guild,		// マジックギルド：1 人あたりの値段を払い、戦闘不能の仲間を生き返らせる（原作どおり。DEC-174）
 };
 
 USTRUCT()
@@ -185,7 +186,7 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() EEvsServiceKind Kind = EEvsServiceKind::Shop;
 	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
 	UPROPERTY() TArray<FName> Items;	// 店：売る物の並び
-	UPROPERTY() int32 Price = 0;		// 宿：泊まる値段
+	UPROPERTY() int32 Price = 0;		// 宿：泊まる値段。ギルド：1 人を生き返らせる値段
 	UPROPERTY() TArray<int32> People;	// 雇い場：雇える人の並び（人物ID）
 };
 
@@ -268,6 +269,8 @@ struct ELVATONSAGA_API FEvsPartyMember
 	// この人だけの号令（仕様書 06.08、DEC-171）。bHasOrder が偽なら全体の号令に従う。古い保存に無ければ全体に従う。
 	UPROPERTY() bool bHasOrder = false;
 	UPROPERTY() EEvsPartyOrder Order = EEvsPartyOrder::Follow;
+	// 傭兵（雇い場で雇った人。DEC-174）。倒れると名簿から外れ、雇い直す。古い保存に無ければ傭兵でない。
+	UPROPERTY() bool bMercenary = false;
 };
 
 // 管理画面の一覧（仕様書 14.04、DEC-161・171）。選択は人物ID で持つ。

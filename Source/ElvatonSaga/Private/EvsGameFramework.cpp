@@ -169,6 +169,10 @@ void AEvsServicePoint::BeginPlay()
 	{
 		Color = FLinearColor(0.50f, 0.25f, 0.70f);
 	}
+	else if (Def.Kind == EEvsServiceKind::Guild)
+	{
+		Color = FLinearColor(0.20f, 0.55f, 0.85f);
+	}
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -177,7 +181,7 @@ void AEvsServicePoint::BeginPlay()
 
 FString AEvsServicePoint::GetLabel() const
 {
-	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : (Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場") : TEXT("店"));
+	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場") : Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる") : TEXT("店");
 	return FString::Printf(TEXT("%s（%s・E で使う）"), *Def.Name, Kind);
 }
 
@@ -1697,10 +1701,28 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 			return false;
 		}
 		Inventory->SetState(Items);
-		const int32 Revived = Party->ReviveAll();
-		SpawnMissingCompanions();
 		HealAllAllies();
-		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。全員が回復した（戦闘不能から戻った仲間 %d 人）"), *Def->Name, Def->Price, Revived);
+		// 原作どおり、宿では戦闘不能の仲間は戻らない（マジックギルドで生き返らせる。DEC-174）。
+		const int32 Down = EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down);
+		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。全員が回復した%s"), *Def->Name, Def->Price,
+			Down > 0 ? *FString::Printf(TEXT("（戦闘不能の仲間 %d 人はマジックギルドで生き返らせる）"), Down) : TEXT(""));
+		return true;
+	}
+	case EEvsServiceKind::Guild:
+	{
+		FEvsPartyRoster Roster = Party->GetRoster();
+		int32 Revived = 0;
+		if (!EvsServices::ReviveAtGuild(Roster, Items, Def->Price, Revived, Error))
+		{
+			OutMessage = Def->Name + TEXT("：") + Error;
+			return false;
+		}
+		Party->SetRoster(Roster);
+		Inventory->SetState(Items);
+		SpawnMissingCompanions();
+		const int32 Left = EvsParty::CountByState(Roster, EEvsMemberState::Down);
+		OutMessage = FString::Printf(TEXT("%s：%d 人を生き返らせた（%d 払った）%s"), *Def->Name, Revived, Revived * Def->Price,
+			Left > 0 ? *FString::Printf(TEXT("。お金が足りず %d 人は戦闘不能のまま"), Left) : TEXT(""));
 		return true;
 	}
 	case EEvsServiceKind::Recruiter:
@@ -2478,16 +2500,13 @@ void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
 	{
 		return;
 	}
-	// 【暫定】戦闘が終わったら、戦闘不能の仲間を同行中へ戻し、主人公の近くへ出し直す。
-	// 正式な復帰の条件（宿屋・回復など）は未確定（仕様書 06.10）。
-	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
-	if (Party && Party->ReviveAll() > 0)
+	// 戦闘不能の仲間は、戦闘が終わっても戻らない。マジックギルドで生き返らせる（原作どおり。DEC-174）。
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const int32 Down = Party ? EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down) : 0;
+	UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this);
+	if (Down > 0 && Notice)
 	{
-		const int32 Spawned = SpawnMissingCompanions();
-		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
-		{
-			Notice->Post(FString::Printf(TEXT("戦闘不能の仲間 %d 人が復帰した"), Spawned));
-		}
+		Notice->Post(FString::Printf(TEXT("戦闘不能の仲間が %d 人いる（マジックギルドで生き返らせる）"), Down));
 	}
 }
 

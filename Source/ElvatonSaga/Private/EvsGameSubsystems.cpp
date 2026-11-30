@@ -500,6 +500,24 @@ int32 UEvsPartySubsystem::AwardExp(int32 Exp)
 	return LeveledUp;
 }
 
+bool UEvsPartySubsystem::MarkFallen(int32 PersonId, bool& bOutRemoved)
+{
+	bOutRemoved = false;
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		return false;
+	}
+	if (Member->bMercenary)
+	{
+		FString Error;
+		bOutRemoved = EvsParty::RemoveMember(Roster, PersonId, Error);
+		OnChanged.Broadcast();
+		return bOutRemoved;
+	}
+	return SetMemberState(PersonId, EEvsMemberState::Down);
+}
+
 bool UEvsPartySubsystem::SetMemberState(int32 PersonId, EEvsMemberState State)
 {
 	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
@@ -513,24 +531,6 @@ bool UEvsPartySubsystem::SetMemberState(int32 PersonId, EEvsMemberState State)
 		OnChanged.Broadcast();
 	}
 	return true;
-}
-
-int32 UEvsPartySubsystem::ReviveAll()
-{
-	int32 Revived = 0;
-	for (FEvsPartyMember& Member : Roster.Members)
-	{
-		if (Member.State == EEvsMemberState::Down)
-		{
-			Member.State = EEvsMemberState::Active;
-			++Revived;
-		}
-	}
-	if (Revived > 0)
-	{
-		OnChanged.Broadcast();
-	}
-	return Revived;
 }
 
 // ---------------- UEvsInventorySubsystem ----------------
