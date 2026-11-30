@@ -27,7 +27,7 @@
 		{
 			"Name": "EvsWorldEditor",
 			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit"
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

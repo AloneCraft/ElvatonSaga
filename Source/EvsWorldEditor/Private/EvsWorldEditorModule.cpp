@@ -1,4 +1,5 @@
 #include "Modules/ModuleManager.h"
+#include "Misc/CoreDelegates.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldPanel.h"
 #include "EvsWorldEdit.h"
@@ -29,8 +30,22 @@ class FEvsWorldEditorModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		// 読み込みは Default の時期（画面なしの入口 UEvsWorldCommandlet を、コマンドレットを探す前に見つけられるように。DEC-157）。
+		// タブの登録は、エンジンの起動が終わってから行う（前は PostEngineInit の時期に読み込んで、すぐ登録していた）。
+		if (GEngine && GEngine->IsInitialized())
+		{
+			RegisterTab();
+		}
+		else
+		{
+			PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FEvsWorldEditorModule::RegisterTab);
+		}
+	}
+
+	void RegisterTab()
+	{
 		// 画面なしの実行（コマンドレット・自動試験）では、タブを登録しない。
-		if (IsRunningCommandlet() || !FSlateApplication::IsInitialized())
+		if (bTabRegistered || IsRunningCommandlet() || !FSlateApplication::IsInitialized())
 		{
 			return;
 		}
@@ -50,6 +65,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 		if (bTabRegistered && FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(EvsWorldTabName);
@@ -58,6 +74,7 @@ public:
 
 private:
 	bool bTabRegistered = false;
+	FDelegateHandle PostEngineInitHandle;
 };
 
 #undef LOCTEXT_NAMESPACE
