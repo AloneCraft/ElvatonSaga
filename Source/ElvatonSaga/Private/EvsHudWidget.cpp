@@ -404,20 +404,46 @@ FText SEvsHudWidget::GetPartyText() const
 	{
 		return FText::GetEmpty();
 	}
+	// 管理画面（仕様書 14.04、DEC-161・171）。【暫定】見た目は文字だけの仮のもの。
+	const UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	const EEvsPartyOrder Global = Units ? Units->GetPartyOrder() : EEvsPartyOrder::Follow;
 	const FEvsPartyRoster& Roster = Party->GetRoster();
-	FString Text = FString::Printf(TEXT("名簿（%d 人。主人公を含む）"), Roster.Members.Num());
-	// 多いときは先頭の 12 人だけ出す。【暫定】並べ替えと送りは、パーティーを作り込むときに作る。
-	const int32 Shown = FMath::Min(Roster.Members.Num(), 12);
-	for (int32 Index = 0; Index < Shown; ++Index)
+	const TArray<int32> Rows = Party->GetRows();
+	const int32 Selected = Party->GetSelectedPersonId();
+	FString Text = FString::Printf(TEXT("仲間の管理　表示 %d 人／名簿 %d 人（同行 %d・戦闘不能 %d）　全体の号令：%s"), Rows.Num(), Roster.Members.Num(),
+		EvsParty::CountByState(Roster, EEvsMemberState::Active), EvsParty::CountByState(Roster, EEvsMemberState::Down), EvsParty::OrderName(Global));
+	Text += FString::Printf(TEXT("\n並べ替え [Z]：%s　絞り込み [X]：%s　号令の相手 [T]：%s"), EvsPartyView::SortName(Party->GetSort()), *EvsPartyView::FilterName(Party->GetFilter()),
+		Party->IsOrderToSquad() ? TEXT("選んだ人の組") : TEXT("選んだ 1 人"));
+	// 選んだ人を中心に 12 行を見せる（送り）。
+	constexpr int32 Window = 12;
+	const int32 At = FMath::Max(0, Rows.Find(Selected));
+	const int32 First = FMath::Clamp(At - Window / 2, 0, FMath::Max(0, Rows.Num() - Window));
+	if (First > 0)
 	{
-		const FEvsPartyMember& Member = Roster.Members[Index];
-		const TCHAR* State = Member.State == EEvsMemberState::Down ? TEXT("  戦闘不能") : TEXT("");
-		Text += FString::Printf(TEXT("\n%s  Lv %d  %s%s"), *Member.Name, Member.Level, *Member.Role, State);
+		Text += FString::Printf(TEXT("\n　　……上に %d 人"), First);
 	}
-	if (Roster.Members.Num() > Shown)
+	for (int32 Index = First; Index < FMath::Min(Rows.Num(), First + Window); ++Index)
 	{
-		Text += FString::Printf(TEXT("\n……ほか %d 人"), Roster.Members.Num() - Shown);
+		const FEvsPartyMember* Member = EvsParty::Find(Roster, Rows[Index]);
+		if (!Member)
+		{
+			continue;
+		}
+		const TCHAR* Mark = Member->PersonId == Selected ? TEXT("▶") : TEXT("　");
+		const TCHAR* State = Member->State == EEvsMemberState::Down ? TEXT("　戦闘不能") : TEXT("");
+		if (Member->Protagonist)
+		{
+			Text += FString::Printf(TEXT("\n%s %s  Lv %d  主人公%s"), Mark, *Member->Name, Member->Level, State);
+			continue;
+		}
+		Text += FString::Printf(TEXT("\n%s %s  Lv %d  %d 組  %s  号令：%s%s%s"), Mark, *Member->Name, Member->Level, Member->Squad, *Member->Role,
+			EvsParty::OrderName(EvsParty::EffectiveOrder(*Member, Global)), Member->bHasOrder ? TEXT("（個別）") : TEXT(""), State);
 	}
+	if (First + Window < Rows.Num())
+	{
+		Text += FString::Printf(TEXT("\n　　……下に %d 人"), Rows.Num() - First - Window);
+	}
+	Text += TEXT("\n↑↓：選ぶ　1・2・3：号令（追従・攻撃・待機）　G：組を変える　R：役割（行動の型）を変える");
 	return FText::FromString(Text);
 }
 

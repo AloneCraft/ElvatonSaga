@@ -641,6 +641,12 @@ void AEvsPlayerController::EnsureInputObjects()
 	BehaviorMoveUpAction = MakeAction(TEXT("IA_BehaviorMoveUp"), EInputActionValueType::Boolean, true);
 	BehaviorMoveDownAction = MakeAction(TEXT("IA_BehaviorMoveDown"), EInputActionValueType::Boolean, true);
 	BehaviorCycleConditionAction = MakeAction(TEXT("IA_BehaviorCycleCondition"), EInputActionValueType::Boolean, true);
+	// 管理画面（DEC-171）。メニューを開いている（止まっている）間に使う。
+	PartySortAction = MakeAction(TEXT("IA_PartySort"), EInputActionValueType::Boolean, true);
+	PartyFilterAction = MakeAction(TEXT("IA_PartyFilter"), EInputActionValueType::Boolean, true);
+	PartySquadAction = MakeAction(TEXT("IA_PartySquad"), EInputActionValueType::Boolean, true);
+	PartyRoleAction = MakeAction(TEXT("IA_PartyRole"), EInputActionValueType::Boolean, true);
+	PartyOrderTargetAction = MakeAction(TEXT("IA_PartyOrderTarget"), EInputActionValueType::Boolean, true);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Evs"));
 	auto MapAxis = [this](const UInputAction* Action, FKey Key, bool bSwizzle, bool bNegate)
@@ -693,6 +699,11 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(BehaviorMoveUpAction, EKeys::PageUp);
 	MappingContext->MapKey(BehaviorMoveDownAction, EKeys::PageDown);
 	MappingContext->MapKey(BehaviorCycleConditionAction, EKeys::V);
+	MappingContext->MapKey(PartySortAction, EKeys::Z);
+	MappingContext->MapKey(PartyFilterAction, EKeys::X);
+	MappingContext->MapKey(PartySquadAction, EKeys::G);
+	MappingContext->MapKey(PartyRoleAction, EKeys::R);
+	MappingContext->MapKey(PartyOrderTargetAction, EKeys::T);
 }
 
 void AEvsPlayerController::SetupInputComponent()
@@ -737,6 +748,11 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(BehaviorMoveUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveUp);
 	Input->BindAction(BehaviorMoveDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveDown);
 	Input->BindAction(BehaviorCycleConditionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorCycleCondition);
+	Input->BindAction(PartySortAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartySort);
+	Input->BindAction(PartyFilterAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyFilter);
+	Input->BindAction(PartySquadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartySquad);
+	Input->BindAction(PartyRoleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyRole);
+	Input->BindAction(PartyOrderTargetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyOrderTarget);
 }
 
 void AEvsPlayerController::BeginPlay()
@@ -879,40 +895,97 @@ void AEvsPlayerController::OnPause()
 
 void AEvsPlayerController::OnOrderFollow()
 {
-	if (!CanUseGameplayInput())
-	{
-		return;
-	}
-	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
-	{
-		Units->SetPartyOrder(EEvsPartyOrder::Follow);
-		Notify(TEXT("号令：追従"));
-	}
+	IssueOrderKey(EEvsPartyOrder::Follow);
 }
 
 void AEvsPlayerController::OnOrderAttack()
 {
-	if (!CanUseGameplayInput())
-	{
-		return;
-	}
-	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
-	{
-		Units->SetPartyOrder(EEvsPartyOrder::Attack);
-		Notify(TEXT("号令：攻撃"));
-	}
+	IssueOrderKey(EEvsPartyOrder::Attack);
 }
 
 void AEvsPlayerController::OnOrderHold()
 {
-	if (!CanUseGameplayInput())
+	IssueOrderKey(EEvsPartyOrder::Hold);
+}
+
+void AEvsPlayerController::IssueOrderKey(EEvsPartyOrder Order)
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (!GameMode)
 	{
 		return;
 	}
-	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	FString Message;
+	if (IsPartyTabOpen())
 	{
-		Units->SetPartyOrder(EEvsPartyOrder::Hold);
-		Notify(TEXT("号令：待機"));
+		GameMode->IssueOrderFromPartyScreen(Order, Message);
+	}
+	else if (CanUseGameplayInput())
+	{
+		GameMode->IssueOrderAll(Order, Message);
+	}
+	else
+	{
+		return;
+	}
+	Notify(Message);
+}
+
+bool AEvsPlayerController::IsPartyTabOpen() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	return Flow && Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Party;
+}
+
+void AEvsPlayerController::OnPartySort()
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Party && IsPartyTabOpen())
+	{
+		Party->CycleSort();
+		Notify(FString::Printf(TEXT("並べ替え：%s"), EvsPartyView::SortName(Party->GetSort())));
+	}
+}
+
+void AEvsPlayerController::OnPartyFilter()
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Party && IsPartyTabOpen())
+	{
+		Party->CycleFilter();
+		Notify(FString::Printf(TEXT("絞り込み：%s"), *EvsPartyView::FilterName(Party->GetFilter())));
+	}
+}
+
+void AEvsPlayerController::OnPartySquad()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	FString Message;
+	if (GameMode && IsPartyTabOpen())
+	{
+		GameMode->CycleSelectedSquad(Message);
+		Notify(Message);
+	}
+}
+
+void AEvsPlayerController::OnPartyRole()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	FString Message;
+	if (GameMode && IsPartyTabOpen())
+	{
+		GameMode->CycleSelectedRole(Message);
+		Notify(Message);
+	}
+}
+
+void AEvsPlayerController::OnPartyOrderTarget()
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Party && IsPartyTabOpen())
+	{
+		Party->ToggleOrderTarget();
+		Notify(Party->IsOrderToSquad() ? TEXT("号令の相手：選んだ人の組") : TEXT("号令の相手：選んだ 1 人"));
 	}
 }
 
@@ -1044,18 +1117,28 @@ bool AEvsPlayerController::IsBehaviorTabOpen() const
 void AEvsPlayerController::OnCursorUp()
 {
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	if (Edit && IsBehaviorTabOpen())
 	{
 		Edit->MoveCursor(-1);
+	}
+	else if (Party && IsPartyTabOpen())
+	{
+		Party->MoveSelection(-1);
 	}
 }
 
 void AEvsPlayerController::OnCursorDown()
 {
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	if (Edit && IsBehaviorTabOpen())
 	{
 		Edit->MoveCursor(1);
+	}
+	else if (Party && IsPartyTabOpen())
+	{
+		Party->MoveSelection(1);
 	}
 }
 
@@ -1597,6 +1680,138 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	}
 }
 
+bool AEvsGameMode::IssueOrderAll(EEvsPartyOrder Order, FString& OutMessage)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Units || !Party)
+	{
+		OutMessage = TEXT("号令を出せません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	EEvsPartyOrder Global = Units->GetPartyOrder();
+	EvsParty::OrderAll(Roster, Global, Order);
+	Party->SetRoster(Roster);
+	Units->SetPartyOrder(Global);
+	SyncPartyOrders();
+	OutMessage = FString::Printf(TEXT("号令（全体）：%s"), EvsParty::OrderName(Order));
+	return true;
+}
+
+bool AEvsGameMode::IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		OutMessage = TEXT("号令を出せません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, Party->GetSelectedPersonId());
+	if (!Member || Member->Protagonist)
+	{
+		OutMessage = TEXT("号令を出せません：仲間を選んでください（主人公には出せません）");
+		return false;
+	}
+	FString Error;
+	if (Party->IsOrderToSquad())
+	{
+		const int32 Squad = Member->Squad;
+		const int32 Count = EvsParty::OrderSquad(Roster, Squad, Order);
+		OutMessage = FString::Printf(TEXT("号令（%d 組・%d 人）：%s"), Squad, Count, EvsParty::OrderName(Order));
+	}
+	else
+	{
+		const FString Name = Member->Name;
+		if (!EvsParty::OrderPerson(Roster, Member->PersonId, Order, Error))
+		{
+			OutMessage = TEXT("号令を出せません：") + Error;
+			return false;
+		}
+		OutMessage = FString::Printf(TEXT("号令（%s）：%s"), *Name, EvsParty::OrderName(Order));
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	return true;
+}
+
+bool AEvsGameMode::CycleSelectedSquad(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const int32 PersonId = Party->GetSelectedPersonId();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	FString Error;
+	const int32 Next = Member ? Member->Squad % EvsParty::SquadCount + 1 : 1;
+	if (!Member || !EvsParty::SetSquad(Roster, PersonId, Next, Error))
+	{
+		OutMessage = TEXT("組を変えられません：") + (Member ? Error : FString(TEXT("仲間を選んでください")));
+		return false;
+	}
+	const FString Name = Member->Name;
+	Party->SetRoster(Roster);
+	Party->SelectPerson(PersonId);	// 組で絞り込んでいると一覧から外れることがある。そのときは一覧の先頭を選ぶ
+	OutMessage = FString::Printf(TEXT("%s を %d 組へ移しました"), *Name, Next);
+	return true;
+}
+
+bool AEvsGameMode::CycleSelectedRole(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Master)
+	{
+		return false;
+	}
+	const TArray<FEvsUnitTypeDef>& Types = Master->Get().UnitTypes;
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const int32 PersonId = Party->GetSelectedPersonId();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	const TArray<const FEvsUnitTypeDef*> Roles = EvsParty::RoleTypes(Types);
+	if (!Member || Roles.Num() == 0)
+	{
+		OutMessage = TEXT("役割を変えられません：仲間を選んでください");
+		return false;
+	}
+	const FName Current = EvsParty::RoleOf(*Member, Types);
+	const int32 At = Roles.IndexOfByPredicate([Current](const FEvsUnitTypeDef* T) { return T->Id == Current; });
+	const FEvsUnitTypeDef* Next = Roles[(At == INDEX_NONE ? 0 : At + 1) % Roles.Num()];
+	FString Error;
+	if (!EvsParty::SetRole(Roster, PersonId, Next->Id, Types, Error))
+	{
+		OutMessage = TEXT("役割を変えられません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	// 動いていれば、行動プログラムをすぐ付け替える。
+	const FEvsPartyMember* Changed = EvsParty::Find(Party->GetRoster(), PersonId);
+	const FEvsUnitTypeDef* OwnType = Changed ? Master->Get().FindUnitType(Changed->UnitType) : nullptr;
+	const int32 UnitId = FindCompanionUnitId(PersonId);
+	if (Units && UnitId != 0 && OwnType && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Changed, *OwnType))))
+	{
+		OutMessage = FString::Printf(TEXT("%s の役割を %s にしましたが、動いている人物へ反映できませんでした"), *Changed->Name, *Next->Name);
+		return false;
+	}
+	OutMessage = FString::Printf(TEXT("%s の役割を %s にしました（行動の型が変わります）"), Changed ? *Changed->Name : TEXT(""), *Next->Name);
+	return true;
+}
+
+void AEvsGameMode::SyncPartyOrders()
+{
+	UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Units && Party)
+	{
+		Units->SetPersonOrders(EvsParty::PersonOrders(Party->GetRoster()));
+	}
+}
+
 bool AEvsGameMode::ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError)
 {
 	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
@@ -2044,6 +2259,7 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			++Spawned;
 		}
 	}
+	SyncPartyOrders();	// 組・1 人への号令を、出した人物にも効かせる（DEC-171）
 	return Spawned;
 }
 

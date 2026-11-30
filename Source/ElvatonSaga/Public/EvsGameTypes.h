@@ -261,6 +261,22 @@ struct ELVATONSAGA_API FEvsPartyMember
 	UPROPERTY() FName Accessory;
 	// この人だけの行動プログラムの名前。空なら役割（人物の種類）のプログラムを使う（決定記録 DEC-106・111）。
 	UPROPERTY() FString BehaviorOverride;
+	// 部隊（仕様書 06.07、DEC-171）：1〜4 の組。古い保存に無ければ 1 組。
+	UPROPERTY() int32 Squad = 1;
+	// この人だけの号令（仕様書 06.08、DEC-171）。bHasOrder が偽なら全体の号令に従う。古い保存に無ければ全体に従う。
+	UPROPERTY() bool bHasOrder = false;
+	UPROPERTY() EEvsPartyOrder Order = EEvsPartyOrder::Follow;
+};
+
+// 管理画面の一覧（仕様書 14.04、DEC-161・171）。選択は人物ID で持つ。
+enum class EEvsPartySort : uint8
+{
+	Roster,	// 名簿の順
+	Name,
+	Level,	// 高い順
+	Squad,
+	Role,
+	Count
 };
 
 USTRUCT()

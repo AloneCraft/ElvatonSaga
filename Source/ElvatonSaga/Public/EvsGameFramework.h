@@ -225,6 +225,15 @@ private:
 	void OnProgramPrev();
 	void OnProgramNext();
 	bool IsBehaviorTabOpen() const;
+	bool IsPartyTabOpen() const;
+	// 号令のキー：管理画面を開いていれば選んだ人（か組）へ、そうでなければ全体へ。
+	void IssueOrderKey(EEvsPartyOrder Order);
+	// 管理画面の操作（DEC-171）。メニューの「仲間」を開いている間だけ効く。
+	void OnPartySort();
+	void OnPartyFilter();
+	void OnPartySquad();
+	void OnPartyRole();
+	void OnPartyOrderTarget();
 	// 行動の編集（決定記録 DEC-110）。メニューの「行動」の項目を開いている間だけ効く。
 	void OnBehaviorAddAction();
 	void OnBehaviorAddIf();
@@ -268,6 +277,11 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveUpAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveDownAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorCycleConditionAction;
+	UPROPERTY() TObjectPtr<UInputAction> PartySortAction;
+	UPROPERTY() TObjectPtr<UInputAction> PartyFilterAction;
+	UPROPERTY() TObjectPtr<UInputAction> PartySquadAction;
+	UPROPERTY() TObjectPtr<UInputAction> PartyRoleAction;
+	UPROPERTY() TObjectPtr<UInputAction> PartyOrderTargetAction;
 };
 
 // ---------------- 画面表示（仕様書 14.02）----------------
@@ -314,6 +328,18 @@ public:
 	// 話す（仕様書 14.10）。次の台詞を返し、初めてなら物語の進み具合の印を立てる。
 	bool Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine);
 	int32 GetTalkerCount() const { return Talkers.Num(); }
+
+	// ---- パーティーの管理（仕様書 06.07・06.08・14.04、DEC-161・171）。結果の文を OutMessage へ入れる ----
+	// 全体へ号令（1・2・3 キー）。全員の個別の号令を消す。
+	bool IssueOrderAll(EEvsPartyOrder Order, FString& OutMessage);
+	// 管理画面で選んだ 1 人、または選んだ人の組へ号令。
+	bool IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutMessage);
+	// 選んだ人の組を次へ（1→2→3→4→1）。
+	bool CycleSelectedSquad(FString& OutMessage);
+	// 選んだ人の役割（行動の型）を次へ。動いていれば行動プログラムをすぐ付け替える。
+	bool CycleSelectedRole(FString& OutMessage);
+	// 名簿の人ごとの号令を、ワールドの人物へ渡す。
+	void SyncPartyOrders();
 
 	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);

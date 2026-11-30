@@ -431,6 +431,18 @@ bool UEvsUnitSubsystem::SetUnitLocation(int32 UnitId, const FVector& Location)
 	return true;
 }
 
+bool UEvsUnitSubsystem::SetUnitProgram(int32 UnitId, int32 ProgramIndex)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity) || !Programs.IsValidIndex(ProgramIndex))
+	{
+		return false;
+	}
+	EntityManager->GetFragmentDataChecked<FEvsBehaviorFragment>(Record->Entity).ProgramIndex = ProgramIndex;
+	return true;
+}
+
 bool UEvsUnitSubsystem::GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

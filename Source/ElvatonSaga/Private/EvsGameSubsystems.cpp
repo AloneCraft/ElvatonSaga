@@ -433,6 +433,52 @@ void UEvsPartySubsystem::SetRoster(const FEvsPartyRoster& InRoster)
 	OnChanged.Broadcast();
 }
 
+TArray<int32> UEvsPartySubsystem::GetRows() const
+{
+	return EvsPartyView::Rows(Roster, Sort, Filter);
+}
+
+int32 UEvsPartySubsystem::GetSelectedPersonId() const
+{
+	return EvsPartyView::KeepSelection(GetRows(), SelectedPersonId);
+}
+
+void UEvsPartySubsystem::CycleSort()
+{
+	SelectedPersonId = GetSelectedPersonId();
+	Sort = static_cast<EEvsPartySort>((static_cast<int32>(Sort) + 1) % static_cast<int32>(EEvsPartySort::Count));
+	SelectedPersonId = GetSelectedPersonId();
+}
+
+void UEvsPartySubsystem::CycleFilter()
+{
+	SelectedPersonId = GetSelectedPersonId();
+	Filter = (Filter + 1) % EvsPartyView::FilterCount;
+	SelectedPersonId = GetSelectedPersonId();
+}
+
+void UEvsPartySubsystem::MoveSelection(int32 Direction)
+{
+	const TArray<int32> Rows = GetRows();
+	if (Rows.Num() == 0)
+	{
+		SelectedPersonId = 0;
+		return;
+	}
+	const int32 At = Rows.Find(GetSelectedPersonId());
+	SelectedPersonId = Rows[FMath::Clamp((At == INDEX_NONE ? 0 : At) + Direction, 0, Rows.Num() - 1)];
+}
+
+bool UEvsPartySubsystem::SelectPerson(int32 PersonId)
+{
+	if (!GetRows().Contains(PersonId))
+	{
+		return false;
+	}
+	SelectedPersonId = PersonId;
+	return true;
+}
+
 int32 UEvsPartySubsystem::AwardExp(int32 Exp)
 {
 	int32 LeveledUp = 0;
@@ -727,6 +773,7 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	if (UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
 	{
 		Units->SetPartyOrder(Data.PartyOrder);
+		Units->SetPersonOrders(EvsParty::PersonOrders(Data.Roster));	// 組・1 人への号令（DEC-171）
 	}
 	OutPlayerLocation = Data.PlayerLocation;
 	return true;

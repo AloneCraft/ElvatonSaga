@@ -107,10 +107,28 @@ public:
 	// 戦闘不能の全員を同行中へ戻す。戻した人数を返す。
 	int32 ReviveAll();
 
+	// ---- 管理画面の一覧の状態（仕様書 14.04、DEC-171）。選択は人物ID で持ち、並べ替え・絞り込みの後も同じ人を選ぶ ----
+	EEvsPartySort GetSort() const { return Sort; }
+	int32 GetFilter() const { return Filter; }
+	TArray<int32> GetRows() const;
+	// 選んでいる人。一覧に無ければ一覧の先頭、一覧が空なら 0。
+	int32 GetSelectedPersonId() const;
+	void CycleSort();
+	void CycleFilter();
+	void MoveSelection(int32 Direction);
+	bool SelectPerson(int32 PersonId);
+	// 号令の相手：偽なら選んだ 1 人、真なら選んだ人の組。
+	bool IsOrderToSquad() const { return bOrderToSquad; }
+	void ToggleOrderTarget() { bOrderToSquad = !bOrderToSquad; }
+
 	FEvsOnChanged OnChanged;
 
 private:
 	FEvsPartyRoster Roster;
+	EEvsPartySort Sort = EEvsPartySort::Roster;
+	int32 Filter = 0;
+	int32 SelectedPersonId = 0;
+	bool bOrderToSquad = false;
 };
 
 // 持ち物と所持金（仕様書 10・12.01）。

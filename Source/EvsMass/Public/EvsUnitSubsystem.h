@@ -263,6 +263,12 @@ public:
 	FVector GetLeaderLocation() const { return LeaderLocation; }
 	void SetPartyOrder(EEvsPartyOrder Order) { PartyOrder = Order; }
 	EEvsPartyOrder GetPartyOrder() const { return PartyOrder; }
+	// 人ごとの号令の上書き（人物ID → 号令。仕様書 06.08、DEC-171）。表に無い人は全体の号令に従う。
+	void SetPersonOrders(const TMap<int32, EEvsPartyOrder>& InOrders) { PersonOrders = InOrders; }
+	const TMap<int32, EEvsPartyOrder>& GetPersonOrders() const { return PersonOrders; }
+	EEvsPartyOrder GetOrderFor(int32 PersonId) const { const EEvsPartyOrder* Found = PersonOrders.Find(PersonId); return Found ? *Found : PartyOrder; }
+	// 動いている人物の行動プログラムを付け替える（役割を変えたとき）。人物かプログラムが無ければ false。
+	bool SetUnitProgram(int32 UnitId, int32 ProgramIndex);
 
 	// ---- 行動プログラム ----
 	// 検査して登録し、番号を返す。不正なら INDEX_NONE を返し、理由を OutErrors へ入れる。
@@ -323,6 +329,7 @@ private:
 	float LeaderFeetOffsetCm = 0.f;
 	FVector LeaderLocation = FVector::ZeroVector;
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
+	TMap<int32, EEvsPartyOrder> PersonOrders;
 
 	UPROPERTY() TObjectPtr<AEvsUnitVisualizer> Visualizer;
 	// マネキンの素材を世界ができたときに読んでおく（人物の処理の中で初めて読むと、そのフレームが数秒止まる。DEC-133）。

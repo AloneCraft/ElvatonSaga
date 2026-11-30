@@ -356,6 +356,7 @@ void UEvsBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager
 {
 	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
 }
@@ -370,10 +371,12 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Behavior);
 	const TArray<FEvsCompiledProgram>& Programs = Units->GetPrograms();
 	const EEvsPartyOrder Order = Units->GetPartyOrder();
+	const TMap<int32, EEvsPartyOrder>& PersonOrders = Units->GetPersonOrders();	// 人ごとの上書き（DEC-171）
 
-	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
+		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
 		const TArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetMutableFragmentView<FEvsBehaviorFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
@@ -391,7 +394,8 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			Input.EnemyDistanceCm = Perception.EnemyDistanceCm;
 			Input.SelfHpPct = Perception.SelfHpPct;
 			Input.WeakestAllyHpPct = Perception.WeakestAllyHpPct;
-			Input.Order = Order;
+			const EEvsPartyOrder* Own = PersonOrders.Num() > 0 && UnitList[It].PersonId != 0 ? PersonOrders.Find(UnitList[It].PersonId) : nullptr;
+			Input.Order = Own ? *Own : Order;
 			const FEvsBehaviorResult Result = EvsBehavior::Evaluate(Programs[Behavior.ProgramIndex], Input);
 			Behavior.Action = Result.Action;
 			Behavior.BlockId = Result.BlockId;

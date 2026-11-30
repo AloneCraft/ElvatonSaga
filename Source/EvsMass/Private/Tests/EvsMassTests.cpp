@@ -462,6 +462,71 @@ bool FEvsMassOrderHoldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 人ごとの号令（仕様書 06.08、DEC-171）：全体は追従のまま、1 人だけ「待機」を上書きすると、その人だけがその場に残る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassPersonOrderTest, "Evs.Mass.Sim.PersonOrder", EvsMassTestFlags)
+bool FEvsMassPersonOrderTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("test_person_order");
+	Program.Root = { 1 };
+	Program.Blocks = { MakeIf(1, EEvsCondition::OrderIs, static_cast<float>(EEvsPartyOrder::Hold), { 2 }, { 3 }), MakeAction(2, EEvsAction::HoldPosition), MakeAction(3, EEvsAction::FollowLeader) };
+	TArray<FString> Errors;
+	const int32 Index = Units->RegisterBehaviorProgram(Program, Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), Index != INDEX_NONE))
+	{
+		return false;
+	}
+	TArray<int32> Allies;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.PersonId = 100 + I;
+		Params.Team = EEvsTeam::Ally;
+		Params.Location = FVector(I * 150.0, 0.0, 0.0);
+		Params.MaxHp = 100.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.BehaviorIndex = Index;
+		Allies.Add(Units->SpawnUnit(Params));
+	}
+	FVector HeldStart = FVector::ZeroVector;
+	Units->GetUnitLocation(Allies[0], HeldStart);
+	Units->SetLeaderLocation(FVector(4000.0, 0.0, 0.0));
+	Units->SetPartyOrder(EEvsPartyOrder::Follow);
+	Units->SetPersonOrders({ { 100, EEvsPartyOrder::Hold } });
+	TestEqual(TEXT("上書きした人の号令は待機"), Units->GetOrderFor(100), EEvsPartyOrder::Hold);
+	TestEqual(TEXT("上書きの無い人は全体の号令"), Units->GetOrderFor(101), EEvsPartyOrder::Follow);
+	for (int32 Frame = 0; Frame < 60 * 15; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	FVector Held = FVector::ZeroVector;
+	Units->GetUnitLocation(Allies[0], Held);
+	TestTrue(FString::Printf(TEXT("待機を上書きした人は動かない（%.0fcm）"), FVector::Dist2D(Held, HeldStart)), FVector::Dist2D(Held, HeldStart) < 100.0);
+	double MaxDist = 0.0;
+	for (int32 I = 1; I < Allies.Num(); ++I)
+	{
+		FVector L = FVector::ZeroVector;
+		Units->GetUnitLocation(Allies[I], L);
+		MaxDist = FMath::Max(MaxDist, FVector::Dist2D(L, FVector(4000.0, 0.0, 0.0)));
+	}
+	TestTrue(FString::Printf(TEXT("ほかの人は全体の号令（追従）で主人公の 10m 以内へ集まる（最も遠い人 %.0fcm）"), MaxDist), MaxDist < 1000.0);
+	TestFalse(TEXT("無いプログラムには付け替えない"), Units->SetUnitProgram(Allies[1], 999));
+	TestTrue(TEXT("ある人物のプログラムは付け替えられる"), Units->SetUnitProgram(Allies[1], Index));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassRangedTest, "Evs.Mass.Sim.Ranged", EvsMassTestFlags)
 bool FEvsMassRangedTest::RunTest(const FString& Parameters)
 {

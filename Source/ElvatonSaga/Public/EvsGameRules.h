@@ -44,6 +44,39 @@ namespace EvsParty
 	ELVATONSAGA_API FString BehaviorNameFor(const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type);
 	// 個別のプログラムの名前（person_<人物ID>）。
 	ELVATONSAGA_API FString PersonalProgramName(int32 PersonId);
+
+	// ---- 部隊・号令・役割（仕様書 06.06〜06.08、DEC-161・171）。主人公は組・号令・役割の対象にしない ----
+	inline constexpr int32 SquadCount = 4;
+	ELVATONSAGA_API bool SetSquad(FEvsPartyRoster& Roster, int32 PersonId, int32 Squad, FString& OutError);
+	// 全体へ号令：全体の号令を変え、全員の個別の号令を消す（新しく出した号令が勝つ）。
+	ELVATONSAGA_API void OrderAll(FEvsPartyRoster& Roster, EEvsPartyOrder& InOutGlobal, EEvsPartyOrder Order);
+	// 組へ号令：その組の全員（主人公を除く）の個別の号令にする。対象の人数を返す。
+	ELVATONSAGA_API int32 OrderSquad(FEvsPartyRoster& Roster, int32 Squad, EEvsPartyOrder Order);
+	ELVATONSAGA_API bool OrderPerson(FEvsPartyRoster& Roster, int32 PersonId, EEvsPartyOrder Order, FString& OutError);
+	ELVATONSAGA_API EEvsPartyOrder EffectiveOrder(const FEvsPartyMember& Member, EEvsPartyOrder Global);
+	// 個別の号令を持つ人の表（Mass へ渡す）。
+	ELVATONSAGA_API TMap<int32, EEvsPartyOrder> PersonOrders(const FEvsPartyRoster& Roster);
+	ELVATONSAGA_API const TCHAR* OrderName(EEvsPartyOrder Order);
+	// 選べる役割：味方で、行動プログラムを持つ種類（主人公の種類は除く）。マスターデータの並び順。
+	ELVATONSAGA_API TArray<const FEvsUnitTypeDef*> RoleTypes(const TArray<FEvsUnitTypeDef>& Types);
+	// いまの役割の種類。個別のプログラム（行動の編集で作ったもの）を使っていれば NAME_None。
+	ELVATONSAGA_API FName RoleOf(const FEvsPartyMember& Member, const TArray<FEvsUnitTypeDef>& Types);
+	// 役割（行動の型）を変える：その種類の行動プログラムを使うようにし、表示の役割の名前も変える。
+	// 自分の種類へ戻すときは上書きを消す。個別のプログラムを使っていた人は、役割のプログラムへ戻る（個別のプログラムは消さない）。
+	ELVATONSAGA_API bool SetRole(FEvsPartyRoster& Roster, int32 PersonId, FName RoleType, const TArray<FEvsUnitTypeDef>& Types, FString& OutError);
+}
+
+namespace EvsPartyView
+{
+	// 絞り込み：0 = 全員、1〜4 = その組、5 = 戦闘不能。
+	inline constexpr int32 FilterCount = 6;
+	ELVATONSAGA_API const TCHAR* SortName(EEvsPartySort Sort);
+	ELVATONSAGA_API FString FilterName(int32 Filter);
+	ELVATONSAGA_API bool Passes(const FEvsPartyMember& Member, int32 Filter);
+	// 絞り込んで並べた人物ID の一覧。並びが同じ人は名簿の順（安定）。
+	ELVATONSAGA_API TArray<int32> Rows(const FEvsPartyRoster& Roster, EEvsPartySort Sort, int32 Filter);
+	// 選んでいる人が一覧に無ければ先頭、一覧が空なら 0 を返す。
+	ELVATONSAGA_API int32 KeepSelection(const TArray<int32>& Rows, int32 SelectedPersonId);
 }
 
 namespace EvsQuest

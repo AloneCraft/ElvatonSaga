@@ -504,6 +504,8 @@ namespace
 		int32 SavedPotions = 0;
 		// 行動ブロックの編集の段階の値
 		int32 SavedLineCount = 0;
+		int32 SavedPersonId = 0;	// 管理画面で選んだ仲間（DEC-171）
+		FName SavedRole;
 		TArray<FEvsBehaviorProgram> SavedPrograms;
 		int32 SavedBlockId = -1;
 		EEvsCondition SavedCondition = EEvsCondition::Always;
@@ -620,6 +622,94 @@ namespace
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Menu && WorldPaused(); } });
 		Steps.Add({ TEXT("メニューの間は W を押しても動かない"), [this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
 			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 0.8 });
+		// パーティーの管理（仕様書 06.07・06.08・14.04、DEC-171）。メニューは「仲間」の項目で開く。
+		Steps.Add({ TEXT("仲間の管理：↓ で仲間を 1 人選ぶ"), [this]() { Tap(EKeys::Down); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* M = P ? EvsParty::Find(P->GetRoster(), P->GetSelectedPersonId()) : nullptr;
+				SavedPersonId = M ? M->PersonId : 0;
+				D = FString::Printf(TEXT("項目 %d（0 仲間）・選んだ人 %s"), (int32)Tab(), M ? *M->Name : TEXT("-"));
+				return Tab() == EEvsMenuTab::Party && M && !M->Protagonist;
+			} });
+		Steps.Add({ TEXT("G で選んだ仲間を 2 組へ移す"), [this]() { Tap(EKeys::G); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* M = P ? EvsParty::Find(P->GetRoster(), SavedPersonId) : nullptr;
+				D = FString::Printf(TEXT("組 %d（2 のはず）"), M ? M->Squad : -1);
+				return M && M->Squad == 2;
+			} });
+		Steps.Add({ TEXT("R で役割（行動の型）を変える"),
+			[this]()
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				const FEvsPartyMember* M = P ? EvsParty::Find(P->GetRoster(), SavedPersonId) : nullptr;
+				SavedRole = M && Master ? EvsParty::RoleOf(*M, Master->Get().UnitTypes) : NAME_None;
+				Tap(EKeys::R);
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				const FEvsPartyMember* M = P ? EvsParty::Find(P->GetRoster(), SavedPersonId) : nullptr;
+				const FName Now = M && Master ? EvsParty::RoleOf(*M, Master->Get().UnitTypes) : NAME_None;
+				D = FString::Printf(TEXT("役割 %s → %s（表示 %s）"), *SavedRole.ToString(), *Now.ToString(), M ? *M->Role : TEXT("-"));
+				return !SavedRole.IsNone() && !Now.IsNone() && Now != SavedRole;
+			} });
+		Steps.Add({ TEXT("3 で選んだ仲間だけに「待機」（全体の号令は変わらない）"), [this]() { Tap(EKeys::Three); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				D = FString::Printf(TEXT("選んだ人の号令 %d（2 待機）・全体 %d（0 追従）"), U ? (int32)U->GetOrderFor(SavedPersonId) : -1, U ? (int32)U->GetPartyOrder() : -1);
+				return U && U->GetOrderFor(SavedPersonId) == EEvsPartyOrder::Hold && U->GetPartyOrder() == EEvsPartyOrder::Follow;
+			} });
+		Steps.Add({ TEXT("T で号令の相手を「選んだ人の組」にする"), [this]() { Tap(EKeys::T); }, nullptr,
+			[this](FString& D) { const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>(); D = FString::Printf(TEXT("組へ %d"), P && P->IsOrderToSquad()); return P && P->IsOrderToSquad(); } });
+		Steps.Add({ TEXT("2 で 2 組へ「攻撃」（ほかの組は全体の号令のまま）"), [this]() { Tap(EKeys::Two); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				int32 Others = 0;
+				int32 OthersFollow = 0;
+				for (const FEvsPartyMember& M : P ? P->GetRoster().Members : TArray<FEvsPartyMember>())
+				{
+					if (!M.Protagonist && M.Squad != 2)
+					{
+						++Others;
+						OthersFollow += U && U->GetOrderFor(M.PersonId) == EEvsPartyOrder::Follow ? 1 : 0;
+					}
+				}
+				D = FString::Printf(TEXT("選んだ人の号令 %d（1 攻撃）・ほかの組 %d 人のうち追従 %d 人"), U ? (int32)U->GetOrderFor(SavedPersonId) : -1, Others, OthersFollow);
+				return U && U->GetOrderFor(SavedPersonId) == EEvsPartyOrder::Attack && OthersFollow == Others;
+			} });
+		Steps.Add({ TEXT("T で相手を 1 人に戻し、R を押して元の役割へ戻す"), [this]() { Tap(EKeys::T); },
+			[this](double Elapsed)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				const FEvsPartyMember* M = P ? EvsParty::Find(P->GetRoster(), SavedPersonId) : nullptr;
+				if (M && Master && EvsParty::RoleOf(*M, Master->Get().UnitTypes) == SavedRole)
+				{
+					return true;
+				}
+				if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::R);
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				const FEvsPartyMember* M = P ? EvsParty::Find(P->GetRoster(), SavedPersonId) : nullptr;
+				const FName Now = M && Master ? EvsParty::RoleOf(*M, Master->Get().UnitTypes) : NAME_None;
+				D = FString::Printf(TEXT("相手が組 %d（0 のはず）・役割 %s（元 %s）"), P && P->IsOrderToSquad(), *Now.ToString(), *SavedRole.ToString());
+				return P && !P->IsOrderToSquad() && Now == SavedRole;
+			}, 0.0, 5.0 });
 		Steps.Add({ TEXT("→ を押して「装備」の項目へ移る"), nullptr,
 			[this](double Elapsed)
 			{

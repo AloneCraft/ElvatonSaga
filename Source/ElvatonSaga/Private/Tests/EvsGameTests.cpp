@@ -187,6 +187,29 @@ bool FEvsGameSaveTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("号令の欄が無ければ追従"), OldLoaded.PartyOrder, EEvsPartyOrder::Follow);
 		}
 	}
+	{
+		// 組と個別の号令が保存される（DEC-171）。欄が無い古い保存は 1 組・全体に従う。
+		FEvsSaveData Squads = Data;
+		Squads.Roster.Members[1].Squad = 3;
+		Squads.Roster.Members[1].bHasOrder = true;
+		Squads.Roster.Members[1].Order = EEvsPartyOrder::Attack;
+		FString SquadJson;
+		FEvsSaveData SquadLoaded;
+		TestTrue(TEXT("組つきの保存を JSON にできる"), EvsSave::ToJson(Squads, SquadJson));
+		TestTrue(TEXT("組つきの保存を読み戻せる"), EvsSave::FromJson(SquadJson, SquadLoaded, Error));
+		TestTrue(TEXT("組と個別の号令が保存される（DEC-171）"), SquadLoaded.Roster.Members.Num() == 2 && SquadLoaded.Roster.Members[1].Squad == 3
+			&& SquadLoaded.Roster.Members[1].bHasOrder && SquadLoaded.Roster.Members[1].Order == EEvsPartyOrder::Attack);
+		FString Old = SquadJson;
+		const bool bHasKeys = Old.Contains(TEXT("\"squad\"")) && Old.Contains(TEXT("\"bHasOrder\""));
+		if (TestTrue(TEXT("保存の文に組と個別の号令の欄がある"), bHasKeys))
+		{
+			Old.ReplaceInline(TEXT("\"squad\""), TEXT("\"unusedOldSquad\""));
+			Old.ReplaceInline(TEXT("\"bHasOrder\""), TEXT("\"unusedOldHasOrder\""));
+			FEvsSaveData OldLoaded;
+			TestTrue(TEXT("組の欄が無い古い保存も読める"), EvsSave::FromJson(Old, OldLoaded, Error));
+			TestTrue(TEXT("欄が無ければ 1 組・全体の号令に従う"), OldLoaded.Roster.Members.Num() == 2 && OldLoaded.Roster.Members[1].Squad == 1 && !OldLoaded.Roster.Members[1].bHasOrder);
+		}
+	}
 	TestTrue(TEXT("主人公の位置"), Loaded.PlayerLocation.Equals(Data.PlayerLocation, 0.001));
 	TestEqual(TEXT("人数"), Loaded.Roster.Members.Num(), 2);
 	if (Loaded.Roster.Members.Num() == 2)
@@ -838,6 +861,105 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 }
 
 // 役割ごとのプログラムと、一人だけの上書き（DEC-106・111）。保存を重ねても役割のプログラムは残る。
+// パーティーの管理（仕様書 06.06〜06.08・14.04、DEC-161・171）：組・号令（全体・組・1 人）・役割（行動の型）・一覧の並べ替えと絞り込み。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePartyManageTest, "Evs.Game.Rules.PartyManage", EvsGameTestFlags)
+bool FEvsGamePartyManageTest::RunTest(const FString& Parameters)
+{
+	FEvsPartyRoster Roster;
+	FString Error;
+	EvsParty::AddMember(Roster, MakePerson(1, TEXT("主人公"), true), Error);
+	for (int32 Id = 2; Id <= 101; ++Id)	// 仲間 100 人
+	{
+		FEvsPersonDef Person = MakePerson(Id, *FString::Printf(TEXT("仲間%03d"), Id), false);
+		Person.UnitType = TEXT("ally_fighter");
+		EvsParty::AddMember(Roster, Person, Error);
+		Roster.Members.Last().Level = 1 + Id % 7;
+	}
+	TestTrue(TEXT("最初は全員 1 組・全体の号令に従う"), !Roster.Members.ContainsByPredicate([](const FEvsPartyMember& M) { return M.Squad != 1 || M.bHasOrder; }));
+
+	// 組
+	TestTrue(TEXT("組を変えられる"), EvsParty::SetSquad(Roster, 2, 3, Error) && EvsParty::Find(Roster, 2)->Squad == 3);
+	TestFalse(TEXT("組は 1〜4 だけ（0）"), EvsParty::SetSquad(Roster, 2, 0, Error));
+	TestFalse(TEXT("組は 1〜4 だけ（5）"), EvsParty::SetSquad(Roster, 2, 5, Error));
+	TestFalse(TEXT("主人公の組は変えない"), EvsParty::SetSquad(Roster, 1, 2, Error));
+	TestFalse(TEXT("名簿にいない人の組は変えない"), EvsParty::SetSquad(Roster, 999, 2, Error));
+	for (int32 Id = 3; Id <= 11; ++Id)
+	{
+		EvsParty::SetSquad(Roster, Id, 2, Error);	// 3〜11 は 2 組
+	}
+
+	// 号令：新しく出したものが勝つ
+	EEvsPartyOrder Global = EEvsPartyOrder::Follow;
+	TestEqual(TEXT("2 組へ号令を出すと、2 組の 9 人だけが対象"), EvsParty::OrderSquad(Roster, 2, EEvsPartyOrder::Hold), 9);
+	TestEqual(TEXT("2 組の人は待機"), EvsParty::EffectiveOrder(*EvsParty::Find(Roster, 5), Global), EEvsPartyOrder::Hold);
+	TestEqual(TEXT("ほかの組の人は全体の号令（追従）のまま"), EvsParty::EffectiveOrder(*EvsParty::Find(Roster, 20), Global), EEvsPartyOrder::Follow);
+	TestEqual(TEXT("3 組の人（2 組へ出した号令は届かない）"), EvsParty::EffectiveOrder(*EvsParty::Find(Roster, 2), Global), EEvsPartyOrder::Follow);
+	TestTrue(TEXT("1 人へ号令を出せる"), EvsParty::OrderPerson(Roster, 5, EEvsPartyOrder::Attack, Error));
+	TestEqual(TEXT("1 人への号令は、組への号令を上書きする"), EvsParty::EffectiveOrder(*EvsParty::Find(Roster, 5), Global), EEvsPartyOrder::Attack);
+	TestEqual(TEXT("同じ組のほかの人は待機のまま"), EvsParty::EffectiveOrder(*EvsParty::Find(Roster, 6), Global), EEvsPartyOrder::Hold);
+	TestFalse(TEXT("主人公には号令を出さない"), EvsParty::OrderPerson(Roster, 1, EEvsPartyOrder::Hold, Error));
+	TestEqual(TEXT("個別の号令の表は 9 人分"), EvsParty::PersonOrders(Roster).Num(), 9);
+	EvsParty::OrderAll(Roster, Global, EEvsPartyOrder::Attack);
+	TestEqual(TEXT("全体への号令で全体の号令が変わる"), Global, EEvsPartyOrder::Attack);
+	TestEqual(TEXT("全体への号令は、個別の号令をすべて消す"), EvsParty::PersonOrders(Roster).Num(), 0);
+	TestEqual(TEXT("全体への号令の後は、全員がその号令"), EvsParty::EffectiveOrder(*EvsParty::Find(Roster, 5), Global), EEvsPartyOrder::Attack);
+	TestEqual(TEXT("組への号令の後に組を移っても、その人の号令は残る（上書きするまで続く）"),
+		(EvsParty::OrderSquad(Roster, 2, EEvsPartyOrder::Hold), EvsParty::SetSquad(Roster, 3, 4, Error), EvsParty::EffectiveOrder(*EvsParty::Find(Roster, 3), Global)), EEvsPartyOrder::Hold);
+
+	// 役割（行動の型）
+	TArray<FEvsUnitTypeDef> Types;
+	auto AddType = [&Types](const TCHAR* Id, const TCHAR* Name, EEvsTeam Team, const TCHAR* Behavior)
+	{
+		FEvsUnitTypeDef Type;
+		Type.Id = Id;
+		Type.Name = Name;
+		Type.Team = Team;
+		Type.Behavior = Behavior;
+		Types.Add(Type);
+	};
+	AddType(TEXT("hero"), TEXT("主人公"), EEvsTeam::Ally, TEXT(""));
+	AddType(TEXT("ally_fighter"), TEXT("前衛"), EEvsTeam::Ally, TEXT("companion_fighter"));
+	AddType(TEXT("ally_guard"), TEXT("盾役"), EEvsTeam::Ally, TEXT("companion_guard"));
+	AddType(TEXT("enemy_grunt"), TEXT("魔物"), EEvsTeam::Enemy, TEXT("enemy_default"));
+	TestEqual(TEXT("選べる役割は、行動プログラムを持つ味方の種類だけ"), EvsParty::RoleTypes(Types).Num(), 2);
+	TestEqual(TEXT("最初の役割は自分の種類"), EvsParty::RoleOf(*EvsParty::Find(Roster, 7), Types), FName(TEXT("ally_fighter")));
+	TestTrue(TEXT("役割を盾役に変えられる"), EvsParty::SetRole(Roster, 7, TEXT("ally_guard"), Types, Error));
+	const FEvsPartyMember* Guard = EvsParty::Find(Roster, 7);
+	TestTrue(TEXT("盾役の行動プログラムを使い、表示の役割も盾役"), Guard->BehaviorOverride == TEXT("companion_guard") && Guard->Role == TEXT("盾役")
+		&& EvsParty::BehaviorNameFor(*Guard, Types[1]) == TEXT("companion_guard") && EvsParty::RoleOf(*Guard, Types) == FName(TEXT("ally_guard")));
+	TestTrue(TEXT("自分の種類へ戻すと上書きが消える"), EvsParty::SetRole(Roster, 7, TEXT("ally_fighter"), Types, Error) && EvsParty::Find(Roster, 7)->BehaviorOverride.IsEmpty());
+	TestFalse(TEXT("敵の種類は役割に選べない"), EvsParty::SetRole(Roster, 7, TEXT("enemy_grunt"), Types, Error));
+	TestFalse(TEXT("主人公の種類は役割に選べない"), EvsParty::SetRole(Roster, 7, TEXT("hero"), Types, Error));
+	TestFalse(TEXT("主人公の役割は変えない"), EvsParty::SetRole(Roster, 1, TEXT("ally_guard"), Types, Error));
+	EvsParty::Find(Roster, 8)->BehaviorOverride = EvsParty::PersonalProgramName(8);
+	TestEqual(TEXT("個別のプログラムを使う人の役割は「無し」"), EvsParty::RoleOf(*EvsParty::Find(Roster, 8), Types), FName(NAME_None));
+
+	// 一覧（管理画面）
+	TestEqual(TEXT("全員を出すと 101 人"), EvsPartyView::Rows(Roster, EEvsPartySort::Roster, 0).Num(), 101);
+	int32 Total = 0;
+	for (int32 Filter = 1; Filter <= EvsParty::SquadCount; ++Filter)
+	{
+		Total += EvsPartyView::Rows(Roster, EEvsPartySort::Roster, Filter).Num();
+	}
+	TestEqual(TEXT("組ごとに絞り込んだ人数の合計は、主人公を除く 100 人"), Total, 100);
+	TestEqual(TEXT("2 組の人数"), EvsPartyView::Rows(Roster, EEvsPartySort::Roster, 2).Num(), 8);
+	EvsParty::Find(Roster, 50)->State = EEvsMemberState::Down;
+	TestEqual(TEXT("戦闘不能で絞り込む"), EvsPartyView::Rows(Roster, EEvsPartySort::Roster, EvsParty::SquadCount + 1), TArray<int32>({ 50 }));
+	const TArray<int32> ByLevel = EvsPartyView::Rows(Roster, EEvsPartySort::Level, 0);
+	bool bDescending = true;
+	for (int32 I = 1; I < ByLevel.Num(); ++I)
+	{
+		bDescending &= EvsParty::Find(Roster, ByLevel[I - 1])->Level >= EvsParty::Find(Roster, ByLevel[I])->Level;
+	}
+	TestTrue(TEXT("レベルで並べると高い順"), bDescending && ByLevel.Num() == 101);
+	const TArray<int32> BySquad = EvsPartyView::Rows(Roster, EEvsPartySort::Squad, 0);
+	TestTrue(TEXT("組で並べると主人公が先頭、そのあと 1 組から"), BySquad.Num() == 101 && BySquad[0] == 1 && EvsParty::Find(Roster, BySquad[1])->Squad == 1 && EvsParty::Find(Roster, BySquad.Last())->Squad == 4);
+	TestEqual(TEXT("選んだ人が一覧にいれば、その人のまま"), EvsPartyView::KeepSelection(ByLevel, 50), 50);
+	TestEqual(TEXT("選んだ人が一覧にいなければ先頭"), EvsPartyView::KeepSelection(EvsPartyView::Rows(Roster, EEvsPartySort::Roster, 2), 50), EvsPartyView::Rows(Roster, EEvsPartySort::Roster, 2)[0]);
+	TestEqual(TEXT("一覧が空なら 0"), EvsPartyView::KeepSelection(TArray<int32>(), 50), 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorRolesTest, "Evs.Game.Rules.BehaviorRoles", EvsGameTestFlags)
 bool FEvsGameBehaviorRolesTest::RunTest(const FString& Parameters)
 {
