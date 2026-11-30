@@ -309,6 +309,8 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.SpellRadiusCm = Type.SpellRadiusM * 100.f;
 	Params.SpellRangeCm = Type.SpellRangeM * 100.f;
 	Params.SpellCooldownSec = Type.SpellCooldownSec;
+	Params.MaxMp = Type.MaxMp;
+	Params.SpellMpCost = Type.SpellMpCost;
 	Params.SpellElement = Type.SpellElement;
 	Params.SpellStatus = Type.SpellStatus;
 	Params.SpellStatusSec = Type.SpellStatusSec;

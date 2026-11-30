@@ -59,6 +59,8 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float SpellRadiusCm = 300.f;
 	float SpellRangeCm = 1500.f;
 	float SpellCooldownSec = 6.f;
+	float MaxMp = 0.f;			// MP（DEC-177）。0 なら MP を使わない
+	float SpellMpCost = 0.f;
 	EEvsElement SpellElement = EEvsElement::None;
 	EEvsStatusKind SpellStatus = EEvsStatusKind::None;
 	float SpellStatusSec = 0.f;
@@ -292,6 +294,12 @@ public:
 	EEvsPartyOrder GetOrderFor(int32 PersonId) const { const EEvsPartyOrder* Found = PersonOrders.Find(PersonId); return Found ? *Found : PartyOrder; }
 	// 動いている人物の行動プログラムを付け替える（役割を変えたとき）。人物かプログラムが無ければ false。
 	bool SetUnitProgram(int32 UnitId, int32 ProgramIndex);
+	// MP（DEC-177）。MP を持たない人（MaxMp 0）や、いない単位は false。
+	bool GetUnitMp(int32 UnitId, float& OutMp, float& OutMaxMp) const;
+	bool SetUnitMp(int32 UnitId, float Mp);
+	// 「まほう」のコマンド（原作の「魔法を使え／なにもつかわない」。DEC-177）：偽なら味方は魔法を唱えない。
+	void SetAllySpellsAllowed(bool bAllowed) { bAllySpellsAllowed = bAllowed; }
+	bool AreAllySpellsAllowed() const { return bAllySpellsAllowed; }
 	// 単位の人物ID（名簿の人。敵や、もういない単位は 0）。倒した人に経験値を配るときに使う（DEC-174）。
 	int32 GetUnitPersonId(int32 UnitId) const;
 	// 単位の種類の番号（マスターデータの並び順）。単位が無ければ INDEX_NONE。
@@ -364,6 +372,7 @@ private:
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 	TMap<int32, EEvsPartyOrder> PersonOrders;
 	TMap<int32, FEvsTypeVisual> TypeVisuals;
+	bool bAllySpellsAllowed = true;
 
 	UPROPERTY() TObjectPtr<AEvsUnitVisualizer> Visualizer;
 	// マネキンの素材を世界ができたときに読んでおく（人物の処理の中で初めて読むと、そのフレームが数秒止まる。DEC-133）。

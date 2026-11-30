@@ -447,7 +447,17 @@ FText SEvsHudWidget::GetPartyText() const
 			Text += FString::Printf(TEXT("\n%s %s  Lv %d  主人公%s"), Mark, *Member->Name, Member->Level, State);
 			continue;
 		}
-		Text += FString::Printf(TEXT("\n%s %s%s  Lv %d  %d 組  %s  号令：%s%s%s"), Mark, *Member->Name, Member->bMercenary ? *FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(Member->Rank)) : TEXT(""), Member->Level, Member->Squad, *Member->Role,
+		FString MpText;
+		if (const AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>())
+		{
+			float Mp = 0.f, MaxMp = 0.f;
+			const int32 UnitId = GameMode->FindCompanionUnitId(Member->PersonId);
+			if (Units && UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp))
+			{
+				MpText = FString::Printf(TEXT("  MP %.0f/%.0f"), Mp, MaxMp);	// DEC-177
+			}
+		}
+		Text += FString::Printf(TEXT("\n%s %s%s%s  Lv %d  %d 組  %s  号令：%s%s%s"), Mark, *Member->Name, *MpText, Member->bMercenary ? *FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(Member->Rank)) : TEXT(""), Member->Level, Member->Squad, *Member->Role,
 			EvsParty::OrderName(EvsParty::EffectiveOrder(*Member, Global)), Member->bHasOrder ? TEXT("（個別）") : TEXT(""), State);
 	}
 	if (First + Window < Rows.Num())

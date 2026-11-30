@@ -857,6 +857,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBattleCommandLoopTest, "Evs.Game.Loop.B
 bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 {
 	TestEqual(TEXT("コマンドは 6 つ（にげるは無い）"), static_cast<int32>(EEvsBattleCommand::Count), 6);
+	{
+		// 魔導師の強さの計算に MP が渡る（DEC-177）。
+		FEvsUnitTypeDef MageType;
+		MageType.MaxMp = 40.f;
+		MageType.SpellMpCost = 8.f;
+		const FEvsUnitSpawnParams P = EvsGameplay::MakeSpawnParams(MageType, 0, 1, INDEX_NONE);
+		TestTrue(TEXT("MP と 1 回の MP が人物に渡る"), P.MaxMp == 40.f && P.SpellMpCost == 8.f);
+	}
 	FEvsBattleTalkFile Talk;
 	Talk.Common = { TEXT("ぬるぬる"), TEXT("ズルズル") };
 	TestTrue(TEXT("台詞は意味のない言葉の表から選ぶ"), EvsBattleCommand::PickTalkLine(Talk, 0.f) == TEXT("ぬるぬる") && EvsBattleCommand::PickTalkLine(Talk, 0.99f) == TEXT("ズルズル"));
@@ -936,8 +944,24 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("くすりで傷ついた仲間が回復する（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Medicine, Message)
 				&& Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp > MaxHp * 0.3f + 1.f && Inventory->GetCount(TEXT("potion")) == 0);
 		}
+		// まほう（DEC-177）：魔導師が MP を持ち、クコの水で戻り、「まほう」で唱える・唱えないを切り替える。
+		{
+			const FEvsPartyMember* MageMember = GameInstance->GetSubsystem<UEvsPartySubsystem>()->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.UnitType == TEXT("ally_mage"); });
+			const int32 MageUnit = MageMember ? GameMode->FindCompanionUnitId(MageMember->PersonId) : 0;
+			float Mp = 0.f, MaxMp = 0.f;
+			if (TestTrue(TEXT("魔導師がワールドにいて MP を持つ"), MageUnit != 0 && Units->GetUnitMp(MageUnit, Mp, MaxMp) && MaxMp > 0.f))
+			{
+				Units->SetUnitMp(MageUnit, 0.f);
+				Inventory->AddItem(TEXT("kuko_water"), 1);
+				TestTrue(FString::Printf(TEXT("クコの水で MP が戻る（%s）"), *Message), GameMode->UseHealItemOnParty(TEXT("kuko_water"), Message) && Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp > 0.f);
+				TestEqual(TEXT("クコの水は 1 つ減る"), Inventory->GetCount(TEXT("kuko_water")), 0);
+			}
+			TestTrue(TEXT("始めは魔法を使え"), Units->AreAllySpellsAllowed());
+			TestTrue(FString::Printf(TEXT("まほうで「なにもつかわない」へ（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && !Units->AreAllySpellsAllowed());
+			TestTrue(TEXT("もう一度で「魔法を使え」へ戻る"), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && Units->AreAllySpellsAllowed());
+		}
 		// まだ無いものは、理由を出して失敗する（成功を装わない）。
-		for (const EEvsBattleCommand Stub : { EEvsBattleCommand::Ball, EEvsBattleCommand::Magic, EEvsBattleCommand::Treasure, EEvsBattleCommand::Mercenary })
+		for (const EEvsBattleCommand Stub : { EEvsBattleCommand::Ball, EEvsBattleCommand::Treasure, EEvsBattleCommand::Mercenary })
 		{
 			Message.Reset();
 			TestTrue(FString::Printf(TEXT("%s は理由を出して失敗する（%s）"), EvsBattleCommand::Name(Stub), *Message), !GameMode->ExecuteBattleCommand(Stub, Message) && !Message.IsEmpty());
@@ -956,9 +980,24 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 		}
 		TestFalse(TEXT("敵の気づく距離の外へ出て 3 秒たつと、戦闘が終わる（逃げた）"), Battle->IsInBattle());
 		// ゲームオーバー（DEC-176）：題名へ戻り、ゲームを止める。はじめからで解ける。
+		// その「はじめから」は、状態をすべて最初に戻す（DEC-179）。
+		UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
+		UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
+		const int32 InitialRoster = Party->GetRoster().Members.Num();
+		Inventory->AddGold(777);
+		Inventory->AddItem(TEXT("potion"), 3);
+		Progress->SetFlag(TEXT("test.flag"));
+		Progress->DayIndex = 5;
+		GameMode->UseService(TEXT("recruit_a"), Message);
+		Units->SetPartyOrder(EEvsPartyOrder::Hold);
 		Flow->EnterGameOver();
 		TestTrue(TEXT("ゲームオーバーで題名画面へ戻る"), Flow->IsGameOver() && Flow->GetState().Screen == EEvsScreen::Title);
 		TestTrue(TEXT("はじめからで遊ぶ画面へ戻り、ゲームオーバーが解ける"), Flow->StartNewGame() && !Flow->IsGameOver() && Flow->GetState().Screen == EEvsScreen::Playing);
+		TestTrue(TEXT("はじめからで所持金と持ち物が最初に戻る"), Inventory->GetState().Gold == 0 && Inventory->GetCount(TEXT("potion")) == 0);
+		TestTrue(TEXT("進行の印と日付が最初に戻る"), !Progress->HasFlag(TEXT("test.flag")) && Progress->DayIndex == 0);
+		TestEqual(TEXT("名簿が最初に戻る（雇った傭兵はいない）"), Party->GetRoster().Members.Num(), InitialRoster);
+		TestEqual(TEXT("号令が追従に戻る"), Units->GetPartyOrder(), EEvsPartyOrder::Follow);
+		TestTrue(TEXT("仲間がワールドへ出し直される"), Party->GetRoster().Members.ContainsByPredicate([GameMode](const FEvsPartyMember& M) { return !M.Protagonist && GameMode->FindCompanionUnitId(M.PersonId) != 0; }));
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;

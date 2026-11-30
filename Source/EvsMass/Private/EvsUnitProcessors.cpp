@@ -446,7 +446,8 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	const double Now = Context.GetWorld()->GetTimeSeconds();
 
-	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, Ground, bHasTerrain, DeltaTime, Now](FMassExecutionContext& ChunkContext)
+	const bool bAllySpells = Units->AreAllySpellsAllowed();
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, Ground, bHasTerrain, DeltaTime, Now, bAllySpells](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FEvsMoveFragment> MoveList = ChunkContext.GetMutableFragmentView<FEvsMoveFragment>();
@@ -473,7 +474,8 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			if (Action == EEvsAction::CastSpell)
 			{
 				// 魔法が使えるなら、魔法の届く距離まで近づく。待ち時間の間は、近い敵を攻撃する動きになる。
-				const bool bSpellReady = Spell.Power > 0.f && Now >= AttackStateList[It].NextSpellTime;
+				const bool bSpellReady = Spell.Power > 0.f && Now >= AttackStateList[It].NextSpellTime && (Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost)
+					&& (UnitList[It].Team != EEvsTeam::Ally || bAllySpells);
 				Action = bSpellReady ? EEvsAction::CastSpell : EEvsAction::AttackNearest;
 			}
 
@@ -595,7 +597,7 @@ void UEvsAttackProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&
 	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -612,7 +614,8 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	TArray<FEvsHealRequest>& Heals = Units->HealRequests;
 	const double Now = Context.GetWorld()->GetTimeSeconds();
 
-	EntityQuery.ForEachEntityChunk(Context, [Units, &Requests, &Heals, Now](FMassExecutionContext& ChunkContext)
+	const bool bAllySpells = Units->AreAllySpellsAllowed();
+	EntityQuery.ForEachEntityChunk(Context, [Units, &Requests, &Heals, Now, bAllySpells](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsTargetFragment> TargetList = ChunkContext.GetFragmentView<FEvsTargetFragment>();
 		const TArrayView<FEvsAttackStateFragment> AttackList = ChunkContext.GetMutableFragmentView<FEvsAttackStateFragment>();
@@ -620,20 +623,26 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
 		const TConstArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetFragmentView<FEvsBehaviorFragment>();
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
-		const TConstArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetFragmentView<FEvsSpellFragment>();
+		const TArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetMutableFragmentView<FEvsSpellFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			const FEvsTargetFragment& Target = TargetList[It];
 			const FEvsCombatStatsFragment& Stat = StatList[It];
 			if (BehaviorList[It].Action == EEvsAction::CastSpell)
 			{
-				const FEvsSpellFragment& Spell = SpellList[It];
-				if (Spell.Power > 0.f && Now >= AttackList[It].NextSpellTime)
+				FEvsSpellFragment& Spell = SpellList[It];
+				const bool bCanPay = Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost;	// MP（DEC-177）
+				const bool bAllowed = UnitList[It].Team != EEvsTeam::Ally || bAllySpells;	// 「まほう」のコマンド
+				if (Spell.Power > 0.f && Now >= AttackList[It].NextSpellTime && bCanPay && bAllowed)
 				{
 					if (Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm)
 					{
 						// 相手の足元を中心に、範囲の魔法を出す（仕様書 07.04）。
 						AttackList[It].NextSpellTime = Now + Spell.CooldownSec;
+						if (Spell.MaxMp > 0.f)
+						{
+							Spell.Mp -= Spell.MpCost;
+						}
 						FEvsAreaAttack Area;
 						Area.Center = Target.TargetLocation;
 						Area.RadiusCm = Spell.RadiusCm;

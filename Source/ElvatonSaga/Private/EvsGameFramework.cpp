@@ -1718,6 +1718,12 @@ void AEvsGameMode::HealAllAllies()
 		{
 			Units->SetUnitHealth(UnitId, MaxHp);
 		}
+		float Mp = 0.f;
+		float MaxMp = 0.f;
+		if (UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp))
+		{
+			Units->SetUnitMp(UnitId, MaxMp);	// 宿では MP も回復する（原作どおり。DEC-177）
+		}
 	}
 }
 
@@ -2017,7 +2023,7 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		{
 			if (Item->Kind == EEvsItemKind::Consumable && Item->HealAmount > 0.f)
 			{
-				return UseHealItemOnParty(Item->Id, OutMessage);
+				return UseHealItemOnParty(Item->Id, OutMessage);	// 体力の品を先に（MP の品は持ち物の画面から）
 			}
 		}
 		OutMessage = TEXT("くすり：回復の品を持っていない");
@@ -2054,8 +2060,10 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		OutMessage = TEXT("たま：たまを持っていない（たまの品はまだ無い）");
 		return false;
 	case EEvsBattleCommand::Magic:
-		OutMessage = TEXT("まほう：魔法はまだ作っていない（魔法を使える魔導師もまだいない）");
-		return false;
+		// 原作の「魔法を使え／なにもつかわない」の切り替え（DEC-177）。
+		Units->SetAllySpellsAllowed(!Units->AreAllySpellsAllowed());
+		OutMessage = Units->AreAllySpellsAllowed() ? TEXT("まほう：魔法を使え（魔導師が MP を使って唱える）") : TEXT("まほう：なにもつかわない（魔法を唱えさせない）");
+		return true;
 	case EEvsBattleCommand::Treasure:
 		OutMessage = TEXT("たから：たからを持っていない（たからの品はまだ無い）");
 		return false;
@@ -2701,6 +2709,46 @@ void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
 	if (Down > 0 && Notice)
 	{
 		Notice->Post(FString::Printf(TEXT("戦闘不能の仲間が %d 人いる（マジックギルドで生き返らせる）"), Down));
+	}
+}
+
+void AEvsGameMode::ResetForNewGame()
+{
+	if (UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this))
+	{
+		Party->ResetToInitial();
+	}
+	if (UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this))
+	{
+		Inventory->SetState(FEvsInventoryState());
+	}
+	if (UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this))
+	{
+		Quests->ResetToInitial();
+	}
+	if (UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this))
+	{
+		Progress->SetFlags({});
+		Progress->PlayTimeSec = 0.0;
+		Progress->TimeOfDayHours = 8.0;
+		Progress->DayIndex = 0;
+	}
+	if (UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this))
+	{
+		Edit->ResetToMaster();
+	}
+	RegisterBehaviors();	// 編集で変えたプログラムを、マスターデータのものへ戻して登録し直す
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		Units->SetPartyOrder(EEvsPartyOrder::Follow);
+		Units->SetPersonOrders({});
+		Units->SetAllySpellsAllowed(true);
+	}
+	RebuildUnitsFromState();
+	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+	{
+		Battle->CloseCommand();
+		Battle->RespawnLeader();
 	}
 }
 

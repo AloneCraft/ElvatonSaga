@@ -115,6 +115,10 @@ struct EVSMASS_API FEvsSpellFragment : public FMassFragment
 	EEvsStatusKind Status = EEvsStatusKind::None;	// 当てた相手に付ける状態異常
 	float StatusSec = 0.f;
 	float StatusMagnitude = 0.f;
+	// MP（原作どおり。DEC-177）：MaxMp が 0 の人は MP を使わない（敵など、待ち時間だけ）。0 より大きい人は MpCost 以上ないと唱えられない。
+	float MaxMp = 0.f;
+	float Mp = 0.f;
+	float MpCost = 0.f;
 };
 
 // かかっている状態異常（仕様書 07.13）。同時に 4 つまで。

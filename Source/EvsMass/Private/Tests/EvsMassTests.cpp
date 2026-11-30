@@ -580,6 +580,58 @@ bool FEvsMassRangedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// MP（DEC-177）：MP が足りる間だけ唱え、唱えるたびに減る。「なにもつかわない」の間は味方は唱えない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpellMpTest, "Evs.Mass.Sim.SpellMp", EvsMassTestFlags)
+bool FEvsMassSpellMpTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 CastIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_cast_mp"), EEvsAction::CastSpell), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_mp"), EEvsAction::HoldPosition), Errors);
+	FEvsUnitSpawnParams Mage = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), CastIndex);
+	Mage.SpellPower = 1.f;
+	Mage.SpellRangeCm = 1500.f;
+	Mage.SpellCooldownSec = 0.5f;
+	Mage.MaxMp = 10.f;
+	Mage.SpellMpCost = 4.f;
+	const int32 MageId = Units->SpawnUnit(Mage);
+	FEvsUnitSpawnParams Dummy = MakeTestUnit(EEvsTeam::Enemy, FVector(800.0, 0.0, 0.0), IdleIndex);
+	Dummy.MaxHp = 100000.f;
+	Units->SpawnUnit(Dummy);
+	float Mp = 0.f, MaxMp = 0.f;
+	TestTrue(TEXT("始めは MP が満タン"), Units->GetUnitMp(MageId, Mp, MaxMp) && Mp == 10.f && MaxMp == 10.f);
+	const int32 CastsBefore = Units->SpellCastCount;
+	for (int32 Frame = 0; Frame < 60 * 4; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	Units->GetUnitMp(MageId, Mp, MaxMp);
+	TestEqual(TEXT("MP 10・1 回 4 なら 2 回だけ唱える"), Units->SpellCastCount - CastsBefore, 2);
+	TestEqual(TEXT("残りの MP は 2"), Mp, 2.f);
+	TestTrue(TEXT("MP を戻せる（クコの水・宿）"), Units->SetUnitMp(MageId, 100.f) && Units->GetUnitMp(MageId, Mp, MaxMp) && Mp == 10.f);
+	Units->SetAllySpellsAllowed(false);
+	const int32 CastsHeld = Units->SpellCastCount;
+	for (int32 Frame = 0; Frame < 60 * 2; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestEqual(TEXT("「なにもつかわない」の間は唱えない"), Units->SpellCastCount, CastsHeld);
+	Units->SetAllySpellsAllowed(true);
+	float EnemyMp = 0.f, EnemyMax = 0.f;
+	TestFalse(TEXT("MP を持たない人は MP を読めない"), Units->GetUnitMp(MageId + 1, EnemyMp, EnemyMax));
+	return true;
+}
+
 // 種類ごとの仮の見た目（DEC-178）：見た目を決めた種類は、その種類の束で描く。決めていない種類は、いまどおり陣営の束。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassTypeVisualTest, "Evs.Mass.Sim.TypeVisual", EvsMassTestFlags)
 bool FEvsMassTypeVisualTest::RunTest(const FString& Parameters)

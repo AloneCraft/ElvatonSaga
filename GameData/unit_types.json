@@ -82,7 +82,31 @@
       "goldReward": 0,
       "behavior": "companion_support",
       "healPower": 30,
-      "healCooldownSec": 3.0
+      "healCooldownSec": 3.0,
+      "maxMp": 30
+    },
+    {
+      "id": "ally_mage",
+      "name": "魔導師",
+      "team": "Ally",
+      "job": "Mage",
+      "maxHp": 70,
+      "attack": 6,
+      "defense": 0,
+      "rangeM": 1.4,
+      "intervalSec": 1.3,
+      "speedM": 4.5,
+      "radiusM": 0.4,
+      "aggroM": 30,
+      "spellPower": 1.6,
+      "spellRadiusM": 1.0,
+      "spellRangeM": 14.0,
+      "spellCooldownSec": 3.0,
+      "spellElement": "Fire",
+      "maxMp": 40,
+      "spellMpCost": 8,
+      "spellName": "フレア",
+      "behavior": "companion_mage"
     },
     {
       "id": "enemy_grunt",

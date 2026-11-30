@@ -255,7 +255,7 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 	const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
 	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
 	const FEvsItemDef* Item = Master ? Master->Get().FindItem(ItemId) : nullptr;
-	if (!Item || Item->Kind != EEvsItemKind::Consumable || Item->HealAmount <= 0.f)
+	if (!Item || Item->Kind != EEvsItemKind::Consumable || (Item->HealAmount <= 0.f && Item->MpRestore <= 0.f))
 	{
 		OutMessage = TEXT("回復に使える品物ではありません");
 		return false;
@@ -270,7 +270,12 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 	{
 		float Hp = 0.f;
 		float MaxHp = 0.f;
-		if (Units->GetUnitHealth(UnitId, Hp, MaxHp) && Hp > 0.f && Hp < MaxHp)
+		float Mp = 0.f;
+		float MaxMp = 0.f;
+		const bool bAlive = Units->GetUnitHealth(UnitId, Hp, MaxHp) && Hp > 0.f;
+		const bool bNeedsHp = Item->HealAmount > 0.f && Hp < MaxHp;
+		const bool bNeedsMp = Item->MpRestore > 0.f && Units->GetUnitMp(UnitId, Mp, MaxMp) && Mp < MaxMp;	// クコの水は MP を持つ人だけ
+		if (bAlive && (bNeedsHp || bNeedsMp))
 		{
 			Needs.Add(UnitId);
 		}
@@ -291,7 +296,16 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 		float Hp = 0.f;
 		float MaxHp = 0.f;
 		Units->GetUnitHealth(UnitId, Hp, MaxHp);
-		Units->SetUnitHealth(UnitId, FMath::Min(MaxHp, Hp + Item->HealAmount));
+		if (Item->HealAmount > 0.f)
+		{
+			Units->SetUnitHealth(UnitId, FMath::Min(MaxHp, Hp + Item->HealAmount));
+		}
+		float Mp = 0.f;
+		float MaxMp = 0.f;
+		if (Item->MpRestore > 0.f && Units->GetUnitMp(UnitId, Mp, MaxMp))
+		{
+			Units->SetUnitMp(UnitId, Mp + Item->MpRestore);
+		}
 	}
 	OutMessage = FString::Printf(TEXT("%s を使った（%d 人が回復）"), *Item->Name, Needs.Num());
 	return true;

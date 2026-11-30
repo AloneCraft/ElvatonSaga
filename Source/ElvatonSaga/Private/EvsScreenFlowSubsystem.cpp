@@ -26,12 +26,12 @@ bool UEvsScreenFlowSubsystem::StartNewGame()
 	}
 	if (bGameOver)
 	{
-		// 【暫定】ゲームオーバーの後の「はじめから」は、主人公を全回復して出発点へ戻すだけ。
-		// 名簿や持ち物を最初に戻す処理は、段階3 の 6 番目（題名画面）で作る（進捗管理のスタブ一覧）。
+		// ゲームオーバーの後の「はじめから」は、状態をすべて最初に戻す（DEC-179）。
+		// ゲームの最初の「はじめから」は、もともと最初の状態なので何もしない。
 		bGameOver = false;
-		if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+		if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
 		{
-			Battle->RespawnLeader();
+			GameMode->ResetForNewGame();
 		}
 	}
 	ReleaseGame();

@@ -11,6 +11,17 @@
       "maxHpBonus": 0
     },
     {
+      "id": "kuko_water",
+      "name": "クコの水",
+      "kind": "Consumable",
+      "healAmount": 0,
+      "mpRestore": 30,
+      "price": 60,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
       "id": "old_sword",
       "name": "古びた剣",
       "kind": "Weapon",

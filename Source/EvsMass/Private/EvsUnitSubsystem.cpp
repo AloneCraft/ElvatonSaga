@@ -243,6 +243,9 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Spell.Status = Params.SpellStatus;
 	Spell.StatusSec = FMath::Max(0.f, Params.SpellStatusSec);
 	Spell.StatusMagnitude = FMath::Max(0.f, Params.SpellStatusMagnitude);
+	Spell.MaxMp = FMath::Max(0.f, Params.MaxMp);
+	Spell.Mp = Spell.MaxMp;
+	Spell.MpCost = FMath::Max(0.f, Params.SpellMpCost);
 
 	// 探す時刻を人ごとにずらし、同じフレームに探索が集中しないようにする。
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -489,6 +492,37 @@ int32 UEvsUnitSubsystem::GetUnitPersonId(int32 UnitId) const
 		return 0;
 	}
 	return EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Record->Entity).PersonId;
+}
+
+bool UEvsUnitSubsystem::GetUnitMp(int32 UnitId, float& OutMp, float& OutMaxMp) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	const FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Record->Entity);
+	OutMp = Spell.Mp;
+	OutMaxMp = Spell.MaxMp;
+	return Spell.MaxMp > 0.f;
+}
+
+bool UEvsUnitSubsystem::SetUnitMp(int32 UnitId, float Mp)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Record->Entity);
+	if (Spell.MaxMp <= 0.f)
+	{
+		return false;
+	}
+	Spell.Mp = FMath::Clamp(Mp, 0.f, Spell.MaxMp);
+	return true;
 }
 
 int32 UEvsUnitSubsystem::GetUnitTypeIndex(int32 UnitId) const

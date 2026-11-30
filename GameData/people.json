@@ -206,6 +206,15 @@
       "protagonist": false,
       "initiallyJoined": false,
       "hireCost": 50
+    },
+    {
+      "personId": 24,
+      "name": "仮の魔導師",
+      "unitType": "ally_mage",
+      "role": "仮：魔導師",
+      "protagonist": false,
+      "initiallyJoined": true,
+      "hireCost": 0
     }
   ]
 }

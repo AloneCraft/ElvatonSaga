@@ -46,6 +46,7 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() FString Name;
 	UPROPERTY() EEvsItemKind Kind = EEvsItemKind::Consumable;
 	UPROPERTY() float HealAmount = 0.f;	// 消耗品：使うと回復する体力
+	UPROPERTY() float MpRestore = 0.f;	// 消耗品：使うと回復する MP（クコの水。DEC-177）
 	UPROPERTY() int32 Price = 0;
 	// 装備品：付けると足される能力（仕様書 10.08）。【暫定】値はすべて仮。
 	UPROPERTY() float AttackBonus = 0.f;
@@ -113,6 +114,9 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() EEvsStatusKind SpellStatus = EEvsStatusKind::None;
 	UPROPERTY() float SpellStatusSec = 0.f;
 	UPROPERTY() float SpellStatusMagnitude = 0.f;
+	UPROPERTY() float MaxMp = 0.f;			// MP（魔導師と神官。DEC-177）。【暫定】値は仮
+	UPROPERTY() float SpellMpCost = 0.f;
+	UPROPERTY() FString SpellName;			// 魔法の名前（原作の名前。例：フレア）
 	UPROPERTY() FString Behavior;	// 行動プログラムの名前
 	UPROPERTY() EEvsJob Job = EEvsJob::Commoner;	// 職業（DEC-174）。持てる装備を分ける
 	// 原作の図鑑から取り込んだ値（DEC-178。Tools/import_monsters.py）。戦闘で使う HP は maxHp（原作の値を仮に縮めた値）。
