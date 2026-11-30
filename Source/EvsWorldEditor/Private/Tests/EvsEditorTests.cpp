@@ -185,7 +185,9 @@ bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 	// 取り消して開いたときの状態に戻ると、未保存の印が消える。やり直すと、また付く（DEC-155）。
 	{
 		FString UndoError;
+		const int32 RevBefore = Subsystem->GetRevision();
 		TestTrue(TEXT("足したのを取り消せる"), Subsystem->Undo(UndoError));
+		TestEqual(TEXT("取り消すと文書の revision が 1 進む（DEC-166）"), Subsystem->GetRevision(), RevBefore + 1);
 		TestFalse(TEXT("取り消して開いたときの状態に戻ると、未保存でなくなる"), Subsystem->IsDirty());
 		TestTrue(TEXT("やり直せる"), Subsystem->Redo(UndoError));
 		TestTrue(TEXT("やり直すと、また未保存になる"), Subsystem->IsDirty());

@@ -147,6 +147,7 @@ bool UEvsWorldEditorSubsystem::OpenWorld(const FString& WorldId, TArray<FString>
 	Doc = MoveTemp(Loaded);
 	bOpen = true;
 	bDirty = false;
+	Revision = 0;
 	SavedDoc = Doc;
 	ClearUndo();
 	LastCheck = FEvsCheckReport();
@@ -466,6 +467,7 @@ void UEvsWorldEditorSubsystem::CloseWorld()
 
 void UEvsWorldEditorSubsystem::MarkChanged()
 {
+	++Revision;
 	bDirty = DiffersFromSaved();
 	OnDocChanged.Broadcast();
 }
@@ -869,6 +871,7 @@ int32 UEvsWorldEditorSubsystem::ClearGenerated()
 FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 {
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	const int32 RevisionAtStart = Revision;	// 04「版と競合」：計算の間に文書が進んだら、その結果を捨てる
 	if (!bOpen)
 	{
 		LastApply = FEvsApplyResult();
@@ -900,6 +903,18 @@ FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 	for (const FEvsCheckIssue& Issue : LastApply.PostIssues)
 	{
 		UE_LOG(LogEvsEditor, Warning, TEXT("反映の不具合（全再生成で直ります）：%s"), *Issue.ToString());
+	}
+	if (LastApply.bOk && Revision != RevisionAtStart)
+	{
+		// 反映は今は一気に行うので起きないが、決まりとして守る。
+		LastApply.bOk = false;
+		LastApply.Error = FString::Printf(TEXT("反映の間に文書が進みました（revision %d → %d）。この反映を捨てます。もう一度反映してください"), RevisionAtStart, Revision);
+		AppliedDoc.Reset();
+		return LastApply;
+	}
+	if (LastApply.bOk)
+	{
+		EvsWorldApplier::SetAppliedRevision(World, Revision);
 	}
 	if (LastApply.bOk && bWriteLandscape)
 	{

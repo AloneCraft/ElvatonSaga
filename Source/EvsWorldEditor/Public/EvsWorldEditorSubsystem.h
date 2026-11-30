@@ -109,6 +109,8 @@ public:
 
 	bool IsOpen() const { return bOpen; }
 	bool IsDirty() const { return bDirty; }
+	// 文書の revision（04「版と競合」）：成り立った編集・取り消し・やり直しのたびに +1。開き直すと 0。保存しない（DEC-166）。
+	int32 GetRevision() const { return Revision; }
 	const FEvsWorldDoc& GetDoc() const { return Doc; }
 
 	// 編集操作。成立しなければ文書を変えず、理由を返す。編集で検査の誤りが新しく出るときも断る（実装仕様 04・05）。
@@ -286,6 +288,7 @@ private:
 	bool TickNavCheck(float DeltaSec);
 	TOptional<FVector> LastFocusCm;
 	TOptional<FEvsWorldDoc> AppliedDoc;	// 最後に反映した文書（増分の汚れ範囲を求める元）
+	int32 Revision = 0;
 	TOptional<FEvsWorldDoc> SavedDoc;	// 開いた・保存したときの文書。未保存の印は、これと違うときだけ立てる（DEC-155）
 	bool DiffersFromSaved() const;
 	TArray<FEvsWorldDoc> UndoStack;

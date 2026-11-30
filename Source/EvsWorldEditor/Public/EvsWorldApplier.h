@@ -65,6 +65,9 @@ namespace EvsWorldApplier
 
 	// レベルに記録した「反映済みの計画ハッシュ」（無ければ空）。
 	EVSWORLDEDITOR_API FString AppliedPlanHash(UWorld* World);
+	// 反映したときの文書の revision を、レベルの世界情報に書く・読む（DEC-166）。
+	EVSWORLDEDITOR_API void SetAppliedRevision(UWorld* World, int32 Revision);
+	EVSWORLDEDITOR_API int32 AppliedRevision(UWorld* World);
 	// 仮の場面を置く保護範囲の名前（DEC-143）。
 	inline const TCHAR* ScenarioFieldName() { return TEXT("仮の場面"); }
 	// 世界情報へ、歩く面の高さの表（4m 升目。最終の地面の高さと橋の上面）を書き、地面の高さのサブシステムへ登録し直す（DEC-143）。

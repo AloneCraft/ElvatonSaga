@@ -828,6 +828,29 @@ int32 EvsWorldApplier::WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc)
 	return N * N;
 }
 
+void EvsWorldApplier::SetAppliedRevision(UWorld* World, int32 Revision)
+{
+	if (World)
+	{
+		for (TActorIterator<AEvsWorldInfo> It(World); It; ++It)
+		{
+			It->AppliedRevision = Revision;
+		}
+	}
+}
+
+int32 EvsWorldApplier::AppliedRevision(UWorld* World)
+{
+	if (World)
+	{
+		for (TActorIterator<AEvsWorldInfo> It(World); It; ++It)
+		{
+			return It->AppliedRevision;
+		}
+	}
+	return 0;
+}
+
 FString EvsWorldApplier::AppliedPlanHash(UWorld* World)
 {
 	if (World)

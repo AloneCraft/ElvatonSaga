@@ -296,6 +296,11 @@ public:
 					.IsEnabled_Lambda([]() { const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem(); return Subsystem && Subsystem->CanRedo(); })
 				]
 			]
+			// 状態の 1 行（05「専用タブの構成」の最下段）：文書 revision・反映済みの計画ハッシュ・未保存か（DEC-166）。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f, 2.f)
+			[
+				SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(GetStateLine()); })
+			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
 			[
 				SAssignNew(StatusText, STextBlock)
@@ -395,6 +400,19 @@ public:
 	// ---- 試験から、人と同じ操作をするための入口（Evs.Editor.Panel.*）----
 	void SetWorldIdText(const FString& WorldId) { WorldIdBox->SetText(FText::FromString(WorldId)); }
 	FString GetStatusText() const { return StatusText.IsValid() ? StatusText->GetText().ToString() : FString(); }
+	// 状態の 1 行（試験からも読む）。
+	FString GetStateLine() const
+	{
+		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			return TEXT("状態：世界を開いていません");
+		}
+		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		const FString Applied = EvsWorldApplier::AppliedPlanHash(World);
+		return FString::Printf(TEXT("状態：世界 %s%s　文書 revision %d　反映済みの計画 %s（revision %d）"), *Subsystem->GetDoc().World.WorldId, Subsystem->IsDirty() ? TEXT("（未保存 *）") : TEXT(""),
+			Subsystem->GetRevision(), Applied.IsEmpty() ? TEXT("なし") : *Applied.Left(8), EvsWorldApplier::AppliedRevision(World));
+	}
 	FString GetSelectedId() const { const TSharedPtr<FEvsPanelItem> Selected = GetSelected(); return Selected.IsValid() ? Selected->Id : FString(); }
 	TArray<FString> GetRowLabels() const { TArray<FString> Labels; for (const TSharedPtr<FEvsPanelItem>& Item : Items) { Labels.Add(Item->Label); } return Labels; }
 	bool SelectRow(const FString& Id)

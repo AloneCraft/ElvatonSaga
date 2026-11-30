@@ -266,10 +266,14 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 		using EvsWorldPanelDetail::EEvsContextAction;
 		Panel->ClickCheckOnly();
 		TestTrue(TEXT("検査だけ実行できる"), Step(TEXT("検査だけ実行")).Contains(TEXT("検査だけ実行しました")));
+		const int32 RevBefore = Subsystem->GetRevision();
+		TestTrue(FString::Printf(TEXT("状態の 1 行に文書 revision が出る（%s）"), *Panel->GetStateLine()), Panel->GetStateLine().Contains(FString::Printf(TEXT("文書 revision %d"), RevBefore)));
 		Panel->SelectRow(TownA);
 		TestTrue(TEXT("町の右クリックに「門を付け直す」が出る"), Panel->GetContextActions().Contains(EEvsContextAction::ResetGates));
 		Panel->ClickContext(EEvsContextAction::ResetGates);
 		TestTrue(TEXT("門を付け直せる"), Step(TEXT("門を付け直す")).Contains(TEXT("門を付け直しました")));
+		TestEqual(TEXT("編集が成り立つと、文書 revision が 1 進む（DEC-166）"), Subsystem->GetRevision(), RevBefore + 1);
+		TestTrue(TEXT("未保存の変更があると、状態の 1 行に * が出る"), Panel->GetStateLine().Contains(TEXT("未保存 *")));
 		const int64 OldSeed = Subsystem->GetDoc().World.Seed;
 		const int32 NewSeed = static_cast<int32>(OldSeed % 900000) + 11;
 		Panel->ClickSetWorldSeed(NewSeed);

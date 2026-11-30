@@ -53,6 +53,12 @@ public:
 		{
 			return SNew(SDockTab)
 				.TabRole(ETabRole::NomadTab)
+				// 未保存の変更があれば題名に * を付ける（05「保存と読み込み」。DEC-166）。
+				.Label_Lambda([]()
+				{
+					const UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+					return FText::FromString(Subsystem && Subsystem->IsDirty() ? TEXT("EVS ワールド *") : TEXT("EVS ワールド"));
+				})
 				[
 					SNew(SEvsWorldPanel)
 				];

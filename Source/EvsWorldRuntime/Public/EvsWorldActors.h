@@ -66,6 +66,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Evs") FString WorldId;
 	// 反映済みの計画ハッシュ（06「反映の順序」6）。開いたときに文書の計画と比べ、違えば「生成物が古い」と出す。
 	UPROPERTY(VisibleAnywhere, Category = "Evs") FString AppliedPlanHash;
+	// 反映したときの文書の revision（04「版と競合」。実行中だけの値で、エディターを開き直すと 0 から数え直す。DEC-166）。
+	UPROPERTY(VisibleAnywhere, Category = "Evs") int32 AppliedRevision = 0;
 	UPROPERTY() FEvsTerrainSettings TerrainSettings;
 	UPROPERTY() TArray<FEvsMountainDef> Mountains;
 	// 町の目印と、ゲームを始める町（街道でつながった組のうち町の数が最も多い組の、半径が最も大きい町。DEC-143）。
