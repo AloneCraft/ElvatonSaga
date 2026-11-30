@@ -12,7 +12,7 @@ namespace EvsHandleDraw
 	{
 	public:
 		explicit FShapeProxy(const UEvsHandleShapeComponent* Component)
-			: FPrimitiveSceneProxy(Component), Kind(Component->Kind), Extent(Component->ExtentCm), Color(Component->Color)
+			: FPrimitiveSceneProxy(Component), Kind(Component->Kind), Extent(Component->ExtentCm), Color(Component->Color), GateAnglesDeg(Component->GateAnglesDeg)
 		{
 		}
 
@@ -42,6 +42,16 @@ namespace EvsHandleDraw
 					DrawCircle(PDI, O, X, Y, Line, Extent.X, 96, SDPG_Foreground, 40.f);
 					PDI->DrawLine(O - X * 300.0, O + X * 300.0, Line, SDPG_Foreground, 40.f);
 					PDI->DrawLine(O - Y * 300.0, O + Y * 300.0, Line, SDPG_Foreground, 40.f);
+					// 門の印：円の縁から外へ 8m の方向線と、縁に門の幅（6m）の横棒。
+					for (const double AngleDeg : GateAnglesDeg)
+					{
+						const double Rad = FMath::DegreesToRadians(AngleDeg);
+						const FVector Dir = X * FMath::Cos(Rad) + Y * FMath::Sin(Rad);
+						const FVector Side = X * -FMath::Sin(Rad) + Y * FMath::Cos(Rad);
+						const FVector Edge = O + Dir * Extent.X;
+						PDI->DrawLine(Edge, Edge + Dir * 800.0, Line, SDPG_Foreground, 40.f);
+						PDI->DrawLine(Edge - Side * 300.0, Edge + Side * 300.0, Line, SDPG_Foreground, 60.f);
+					}
 					break;
 				case EEvsHandleKind::Building:
 				{
@@ -69,7 +79,13 @@ namespace EvsHandleDraw
 					}
 					break;
 				}
-				default:	// 点の取っ手：ひし形
+				case EEvsHandleKind::RiverPoint:	// 川の制御点：球
+					DrawWireSphere(PDI, O, Line, 250.0, 12, SDPG_Foreground, 20.f);
+					break;
+				case EEvsHandleKind::ProtectVertex:	// 保護範囲の頂点：小さな立方体
+					DrawWireBox(PDI, FBox(O - FVector(150.0), O + FVector(150.0)), Line, SDPG_Foreground, 20.f);
+					break;
+				default:	// 街道の中継点・橋の固定点：ひし形
 					PDI->DrawLine(O + X * 250.0, O + Y * 250.0, Line, SDPG_Foreground, 20.f);
 					PDI->DrawLine(O + Y * 250.0, O - X * 250.0, Line, SDPG_Foreground, 20.f);
 					PDI->DrawLine(O - X * 250.0, O - Y * 250.0, Line, SDPG_Foreground, 20.f);
@@ -94,6 +110,7 @@ namespace EvsHandleDraw
 		EEvsHandleKind Kind;
 		FVector2D Extent;
 		FColor Color;
+		TArray<double> GateAnglesDeg;
 	};
 
 	FColor KindColor(EEvsHandleKind Kind)
@@ -128,7 +145,8 @@ FPrimitiveSceneProxy* UEvsHandleShapeComponent::CreateSceneProxy()
 FBoxSphereBounds UEvsHandleShapeComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 	const double R = FMath::Max3(ExtentCm.X, ExtentCm.Y, 300.0) * 1.5;
-	return FBoxSphereBounds(FBox(FVector(-R, -R, -100.0), FVector(R, R, 100.0))).TransformBy(LocalToWorld);
+	const double RR = R + (GateAnglesDeg.Num() > 0 ? 800.0 : 0.0);
+	return FBoxSphereBounds(FBox(FVector(-RR, -RR, -100.0), FVector(RR, RR, 100.0))).TransformBy(LocalToWorld);
 }
 
 AEvsHandleActor::AEvsHandleActor()
@@ -162,6 +180,18 @@ void AEvsHandleActor::Setup(EEvsHandleKind InKind, const FString& InId, int32 In
 	Shape->Color = EvsHandleDraw::KindColor(Kind);
 	Shape->MarkRenderStateDirty();
 	Shape->UpdateBounds();
+}
+
+void AEvsHandleActor::SetGateAngles(const TArray<double>& AnglesDeg)
+{
+	Shape->GateAnglesDeg = AnglesDeg;
+	Shape->MarkRenderStateDirty();
+	Shape->UpdateBounds();
+}
+
+const TArray<double>& AEvsHandleActor::GetGateAngles() const
+{
+	return Shape->GateAnglesDeg;
 }
 
 #if WITH_EDITOR

@@ -31,6 +31,7 @@ public:
 	EEvsHandleKind Kind = EEvsHandleKind::Town;
 	FVector2D ExtentCm = FVector2D(100.0, 100.0);	// 町：半径（X）、建物：底面の半分（奥行, 幅）、山地・森：長径と短径
 	FColor Color = FColor::White;
+	TArray<double> GateAnglesDeg;	// 町：門の方向（町座標の度。+X から +Y へ）。円の外へ門の印を描く（05「取っ手」）
 
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
@@ -57,6 +58,9 @@ public:
 
 	// 文書の値に合わせて、位置・向き・見た目を決める。GroundZCm は地面の高さ。
 	void Setup(EEvsHandleKind InKind, const FString& InId, int32 InIndex, const FVector2D& PosM, double YawDeg, double GroundZCm, const FVector2D& ExtentM);
+	// 町の取っ手に門の印を付ける（DEC-168）。
+	void SetGateAngles(const TArray<double>& AnglesDeg);
+	const TArray<double>& GetGateAngles() const;
 
 	// 詳細パネルで変えられる値（実装仕様 05「取っ手」の表。DEC-145）。文書から合わせ直し、変えると編集を 1 つ出す（スライダーを動かしている途中は出さない）。
 	UPROPERTY(EditAnywhere, Category = "Evs|町", meta = (EditCondition = "Kind == EEvsHandleKind::Town", EditConditionHides, ClampMin = "60", ClampMax = "400")) double TownRadiusM = 80.0;

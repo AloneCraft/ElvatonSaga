@@ -1335,6 +1335,12 @@ void UEvsWorldEditorSubsystem::SyncHandles()
 		// 詳細パネルの値を文書に合わせる（DEC-145）。
 		if (const FEvsTownDef* Town = Spec.Kind == EEvsHandleKind::Town ? Doc.FindTown(Spec.Id) : nullptr)
 		{
+			TArray<double> GateAngles;
+			for (const FEvsGateDef& Gate : Town->Gates)
+			{
+				GateAngles.Add(Gate.AngleDeg);
+			}
+			Handle->SetGateAngles(GateAngles);
 			Handle->TownRadiusM = Town->RadiusM;
 			Handle->TownLayout = Town->Layout;
 			Handle->TownSeed = Town->Seed;

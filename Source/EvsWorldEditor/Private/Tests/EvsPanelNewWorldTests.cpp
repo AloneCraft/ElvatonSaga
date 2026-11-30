@@ -339,6 +339,12 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 			Panel->ClickContext(EEvsContextAction::Focus);
 			TestTrue(TEXT("門の行から町へ視点を移せる"), Step(TEXT("門へ視点")).Contains(TEXT("視点を移しました")));
 		}
+		// 町の取っ手は、文書の門の数だけ門の印を持つ（05「取っ手」。DEC-168）。
+		for (const FEvsTownDef& T : Doc.Towns)
+		{
+			const AEvsHandleActor* TownHandle = Subsystem->FindHandle(T.Id);
+			TestTrue(FString::Printf(TEXT("町 %s の取っ手に門の印が %d 個"), *T.Id, T.Gates.Num()), TownHandle && TownHandle->GetGateAngles().Num() == T.Gates.Num());
+		}
 		int32 ManualCount = 0;
 		for (const FEvsTownDef& T : Doc.Towns)
 		{

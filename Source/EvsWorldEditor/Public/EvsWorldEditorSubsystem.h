@@ -63,7 +63,6 @@ struct EVSWORLDEDITOR_API FEvsCheckReport
 //
 // 開く・保存・新しい世界、04 の編集操作（取り消し・やり直しつき）、検査（誤りが新しく出る編集は断る）、修正候補と保留案、
 // 生成と反映（全部・増分）、取っ手（町・建物・川の点・山地・森・中継点・橋の固定点・保護範囲の頂点）、通行検査、マップを広げる。
-// 【暫定】残りの足りない所（進捗管理のスタブ一覧）：町の取っ手の門の印、川の点・保護範囲の頂点の取っ手の形（いまはどれも同じ形）。
 UCLASS()
 class EVSWORLDEDITOR_API UEvsWorldEditorSubsystem : public UEditorSubsystem
 {
