@@ -220,6 +220,9 @@ namespace EvsWorldGen
 	// 部分ハッシュ（受入 P4・S2・S3・S12・S14 で「変わらない」を確かめるため）。キーは「town:町ID」「highway:接続ID」「river:川ID」。
 	// 町はならし・街路（支道を含む）・建物、街道は帯と縦断と橋と作れなかった記録、川は中心線と水面を含む。
 	EVSWORLDCORE_API TMap<FString, FString> PlanHashParts(const FEvsGenPlan& Plan);
+	// 四角い範囲（世界座標 m）の部分ハッシュ（03「計画ハッシュ」の「矩形」。DEC-159）。範囲にかかる町のならし・街路・街道・橋・川・建物・広場と、
+	// 範囲の中の最終の地面の高さ（16m おき、mm に丸める）を入れる。受入シナリオで「この範囲は変わっていない」を確かめるのに使う。
+	EVSWORLDCORE_API FString PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FBox2D& RectM);
 	// 種類の名前（"House" など）から種類へ。知らない名前なら false。
 	EVSWORLDCORE_API bool ParseBuildingType(const FString& Name, EEvsBuildingType& OutType);
 	EVSWORLDCORE_API const TCHAR* BuildingTypeKey(EEvsBuildingType Type);

@@ -185,6 +185,15 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		EvsCliHashes(Plan, R.Report);
 		if (Op == TEXT("hash"))
 		{
+			// rect=x0,y0,x1,y1 で、四角い範囲の部分ハッシュも出す（DEC-159）。
+			TArray<FString> Parts;
+			if (Args.FindRef(TEXT("rect")).ParseIntoArray(Parts, TEXT(",")) == 4)
+			{
+				const FBox2D Rect(FVector2D(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1])), FVector2D(FCString::Atod(*Parts[2]), FCString::Atod(*Parts[3])));
+				const FString RectHash = EvsWorldGen::PlanHashInRect(Doc, Plan, Rect);
+				R.Report->SetStringField(TEXT("rectHash"), RectHash);
+				R.Messages.Add(FString::Printf(TEXT("範囲 (%s) の部分ハッシュ：%s"), *Args.FindRef(TEXT("rect")), *RectHash));
+			}
 			R.ExitCode = 0;
 			R.Messages.Add(FString::Printf(TEXT("世界 %s の計画ハッシュ：%s"), *WorldId, *EvsWorldGen::PlanHash(Plan)));
 			return R;

@@ -2142,6 +2142,88 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	return FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length()));
 }
 
+FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FBox2D& RectM)
+{
+	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };
+	auto Touches = [&RectM](const FBox2D& Box) { return RectM.Intersect(Box); };
+	auto BoxOf = [](const TArray<FVector2D>& Points, double Pad)
+	{
+		FBox2D Box(ForceInit);
+		for (const FVector2D& P : Points) { Box += P; }
+		return Box.ExpandBy(Pad);
+	};
+	FString Text = FString::Printf(TEXT("RECT|%lld,%lld|%lld,%lld\n"), Mm(RectM.Min.X), Mm(RectM.Min.Y), Mm(RectM.Max.X), Mm(RectM.Max.Y));
+	for (const FEvsGenTownPad& Pad : Plan.Pads)
+	{
+		if (Touches(FBox2D(Pad.CenterM, Pad.CenterM).ExpandBy(Pad.RadiusM + PadBlendM)))
+		{
+			Text += FString::Printf(TEXT("P|%s|%lld|%lld|%lld|%lld|%lld|%lld\n"), *Pad.TownId, Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM), Mm(Pad.SlopeX * 1000.0), Mm(Pad.SlopeY * 1000.0));
+		}
+	}
+	auto AddStrips = [&](const TArray<FEvsGenStrip>& Strips)
+	{
+		for (const FEvsGenStrip& Strip : Strips)
+		{
+			if (Strip.PointsM.Num() == 0 || !Touches(BoxOf(Strip.PointsM, Strip.WidthM)))
+			{
+				continue;
+			}
+			Text += FString::Printf(TEXT("S|%s|%s|%lld"), *Strip.OwnerId, *Strip.Kind, Mm(Strip.WidthM));
+			for (const FVector2D& Point : Strip.PointsM) { Text += FString::Printf(TEXT("|%lld,%lld"), Mm(Point.X), Mm(Point.Y)); }
+			for (const double Height : Strip.ProfileM) { Text += FString::Printf(TEXT("|h%lld"), Mm(Height)); }
+			Text += TEXT("\n");
+		}
+	};
+	AddStrips(Plan.Streets);
+	AddStrips(Plan.Highways);
+	for (const FEvsGenBridge& Bridge : Plan.Bridges)
+	{
+		if (Touches(BoxOf({ Bridge.StartM, Bridge.EndM }, Bridge.WidthM)))
+		{
+			Text += FString::Printf(TEXT("G|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *Bridge.Id, Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM));
+		}
+	}
+	for (const FEvsGenRiver& River : Plan.Rivers)
+	{
+		if (River.PointsM.Num() == 0 || !Touches(BoxOf(River.PointsM, River.WidthM)))
+		{
+			continue;
+		}
+		Text += FString::Printf(TEXT("R|%s|%lld|%lld"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM));
+		for (int32 I = 0; I < River.PointsM.Num(); ++I) { Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[I].X), Mm(River.PointsM[I].Y), Mm(River.SurfaceM[I])); }
+		Text += TEXT("\n");
+	}
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		if (Touches(FBox2D(Building.WorldPosM, Building.WorldPosM).ExpandBy(FMath::Max(Building.SizeM.X, Building.SizeM.Y))))
+		{
+			Text += FString::Printf(TEXT("B|%s|%d|%lld|%lld|%lld|%lld\n"), *Building.Id, static_cast<int32>(Building.Type), Mm(Building.WorldPosM.X), Mm(Building.WorldPosM.Y), Mm(Building.WorldYawDeg), Mm(Building.PadHeightM));
+		}
+	}
+	for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+	{
+		if (Touches(FBox2D(Plaza.CenterM, Plaza.CenterM).ExpandBy(Plaza.bCircle ? Plaza.RadiusM : Plaza.HalfSizeM.Size())))
+		{
+			Text += FString::Printf(TEXT("Z|%s|%lld,%lld\n"), *Plaza.TownId, Mm(Plaza.CenterM.X), Mm(Plaza.CenterM.Y));
+		}
+	}
+	// 範囲の中の最終の地面の高さ（16m おき）。
+	{
+		const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+		const FEvsGenTerrain Final(Base, Plan);
+		const double Step = 16.0;
+		for (double Y = FMath::CeilToDouble(RectM.Min.Y / Step) * Step; Y <= RectM.Max.Y; Y += Step)
+		{
+			for (double X = FMath::CeilToDouble(RectM.Min.X / Step) * Step; X <= RectM.Max.X; X += Step)
+			{
+				Text += FString::Printf(TEXT("%lld,"), Mm(Final.HeightM(X, Y)));
+			}
+		}
+	}
+	const FTCHARToUTF8 Utf8(*Text);
+	return FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length()));
+}
+
 TMap<FString, FString> EvsWorldGen::PlanHashParts(const FEvsGenPlan& Plan)
 {
 	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };

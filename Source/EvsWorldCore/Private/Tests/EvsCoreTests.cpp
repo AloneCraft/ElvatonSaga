@@ -195,4 +195,18 @@ bool FEvsCoreDocValidateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 生成コア（EvsWorldCore）は Engine に頼らない（受入 P1。生成コアを画面なしでも、エンジンの版が変わっても同じに動かすため。DEC-159）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCoreNoEngineTest, "Evs.Core.Module.NoEngineDependency", EvsCoreTestFlags)
+bool FEvsCoreNoEngineTest::RunTest(const FString& Parameters)
+{
+	FString Text;
+	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Source") / TEXT("EvsWorldCore") / TEXT("EvsWorldCore.Build.cs"));
+	if (!TestTrue(TEXT("EvsWorldCore.Build.cs を読める"), FFileHelper::LoadFileToString(Text, *Path)))
+	{
+		return false;
+	}
+	TestFalse(TEXT("EvsWorldCore の依存に Engine が無い"), Text.Contains(TEXT("\"Engine\"")));
+	return true;
+}
+
 #endif

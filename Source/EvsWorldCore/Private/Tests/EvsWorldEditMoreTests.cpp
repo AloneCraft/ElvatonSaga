@@ -506,4 +506,38 @@ bool FEvsWorldEditGatesSeedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 四角い範囲の部分ハッシュ（DEC-159）：範囲の外の山を動かしても変わらず、範囲の中に建物を足すと変わる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPlanHashRectTest, "Evs.Core.WorldGen.PlanHashRect", EvsMoreTestFlags)
+bool FEvsPlanHashRectTest::RunTest(const FString& Parameters)
+{
+	FEvsMoreFixture Fx;
+	if (!EvsMoreMakeFixture(*this, Fx))
+	{
+		return false;
+	}
+	FEvsWorldDoc& Doc = Fx.Doc;
+	EvsWorldComplete::Complete(Doc);
+	const FEvsTownDef* Town = Doc.FindTown(Fx.TownA);	// (-800, 0)・半径 100。山は (0, -1000)
+	const FBox2D Rect = FBox2D(Town->Center, Town->Center).ExpandBy(Town->RadiusM + 20.0);
+	const FString Base = EvsWorldGen::PlanHashInRect(Doc, EvsWorldGen::BuildPlan(Doc), Rect);
+	TestEqual(TEXT("同じ文書なら、範囲の部分ハッシュは同じ"), EvsWorldGen::PlanHashInRect(Doc, EvsWorldGen::BuildPlan(Doc), Rect), Base);
+	{
+		FEvsWorldDoc Far = Doc;
+		Far.Sketch.Mountains[0].Center += FVector2D(200.0, -300.0);	// 町 A から遠ざける向き
+		TestEqual(TEXT("範囲の外の山を動かしても、範囲の部分ハッシュは変わらない"), EvsWorldGen::PlanHashInRect(Far, EvsWorldGen::BuildPlan(Far), Rect), Base);
+		TestNotEqual(TEXT("（全体の計画ハッシュは変わる）"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Far)), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)));
+	}
+	{
+		FEvsWorldDoc Near = Doc;
+		FString NewId, Error;
+		FVector2D Spot;
+		const bool bFree = EvsWorldEdit::FindFreeSpot(Near, Fx.TownA, EEvsBuildingType::House, Spot);
+		if (TestTrue(TEXT("町 A に空き地がある"), bFree) && TestTrue(TEXT("町 A に建物を足せる"), EvsWorldEdit::AddBuilding(Near, Fx.TownA, EEvsBuildingType::House, Spot, 0.0, NewId, Error)))
+		{
+			TestNotEqual(TEXT("範囲の中に建物を足すと、範囲の部分ハッシュが変わる"), EvsWorldGen::PlanHashInRect(Near, EvsWorldGen::BuildPlan(Near), Rect), Base);
+		}
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
