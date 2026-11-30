@@ -1461,3 +1461,27 @@ int32 EvsEquipment::MigrateLegacyAccessory(FEvsPartyRoster& Roster, FEvsInventor
 	}
 	return Moved;
 }
+
+const TCHAR* EvsBattleCommand::Name(EEvsBattleCommand Command)
+{
+	switch (Command)
+	{
+	case EEvsBattleCommand::Medicine: return TEXT("くすり");
+	case EEvsBattleCommand::Ball: return TEXT("たま");
+	case EEvsBattleCommand::Magic: return TEXT("まほう");
+	case EEvsBattleCommand::Treasure: return TEXT("たから");
+	case EEvsBattleCommand::Talk: return TEXT("はなす");
+	case EEvsBattleCommand::Mercenary: return TEXT("ようへい");
+	default: return TEXT("");
+	}
+}
+
+FString EvsBattleCommand::PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll)
+{
+	if (Talk.Common.Num() == 0)
+	{
+		return FString();
+	}
+	const int32 Index = FMath::Clamp(FMath::FloorToInt(Roll * Talk.Common.Num()), 0, Talk.Common.Num() - 1);
+	return Talk.Common[Index];
+}

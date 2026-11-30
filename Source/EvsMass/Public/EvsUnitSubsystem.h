@@ -276,6 +276,8 @@ public:
 	bool SetUnitProgram(int32 UnitId, int32 ProgramIndex);
 	// 単位の人物ID（名簿の人。敵や、もういない単位は 0）。倒した人に経験値を配るときに使う（DEC-174）。
 	int32 GetUnitPersonId(int32 UnitId) const;
+	// 単位の種類の番号（マスターデータの並び順）。単位が無ければ INDEX_NONE。
+	int32 GetUnitTypeIndex(int32 UnitId) const;
 
 	// ---- 行動プログラム ----
 	// 検査して登録し、番号を返す。不正なら INDEX_NONE を返し、理由を OutErrors へ入れる。

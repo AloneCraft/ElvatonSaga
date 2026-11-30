@@ -26,6 +26,14 @@ public:
 	// 戦闘中かどうか。主人公の近く（BattleRadiusCm 以内）に敵がいれば戦闘中。
 	// 敵がいなくなって LeaveDelaySec たつと探索中へ戻る。
 	bool IsInBattle() const { return bInBattle; }
+	// 戦闘のコマンド（DEC-175・176）：C で開閉する。開いている間も時間は進み、主人公だけが止まる。
+	// 主人公を全回復して出発点へ戻す（ゲームオーバーの後の「はじめから」で使う）。
+	void RespawnLeader();
+	bool IsCommandOpen() const { return bCommandOpen; }
+	void ToggleCommand() { bCommandOpen = !bCommandOpen; }
+	void CloseCommand() { bCommandOpen = false; }
+	int32 GetCommandCursor() const { return CommandCursor; }
+	void MoveCommandCursor(int32 Direction);
 	int32 GetNearbyEnemyCount() const { return NearbyEnemies; }
 	int32 GetTotalKills() const { return TotalKills; }
 
@@ -50,7 +58,6 @@ public:
 
 private:
 	void HandleUnitDied(const FEvsUnitDeath& Death);
-	void RespawnLeader();
 
 	FDelegateHandle DiedHandle;
 	bool bInBattle = false;
@@ -58,5 +65,7 @@ private:
 	int32 TotalKills = 0;
 	double LastEnemySeenTime = -1000.0;
 	double LeaderDownTime = -1.0;
+	bool bCommandOpen = false;
+	int32 CommandCursor = 0;
 	FVector RespawnLocation = FVector::ZeroVector;
 };

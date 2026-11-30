@@ -174,6 +174,25 @@ namespace EvsEquipment
 	ELVATONSAGA_API FName NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job = EEvsJob::Commoner);
 }
 
+// 戦闘のコマンド（DEC-175・176。原作の「くすり・たま・まほう・たから・はなす・ようへい」。にげるは移動で逃げるので無い）。
+enum class EEvsBattleCommand : uint8
+{
+	Medicine,
+	Ball,
+	Magic,
+	Treasure,
+	Talk,
+	Mercenary,
+	Count
+};
+
+namespace EvsBattleCommand
+{
+	ELVATONSAGA_API const TCHAR* Name(EEvsBattleCommand Command);
+	// 話しかけたときの台詞：意味のない言葉の表から Roll（0〜1）で 1 つ選ぶ。表が空なら空。
+	ELVATONSAGA_API FString PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll);
+}
+
 namespace EvsInventoryView
 {
 	// 持っている品物（1 個以上）を、マスターデータの順に（DEC-173）。

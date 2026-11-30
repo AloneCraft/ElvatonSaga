@@ -57,6 +57,23 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() TArray<EEvsJob> Jobs;
 };
 
+// 戦闘の「はなす」の台詞（DEC-176。GameData/battle_talk.json）。
+USTRUCT()
+struct ELVATONSAGA_API FEvsTalkSpecial
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Speaker;	// 決まった敵の名前（その敵ができたら結び付ける）
+	UPROPERTY() FString Line;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsBattleTalkFile
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FString> Common;				// 誰に話しても出る意味のない言葉
+	UPROPERTY() TArray<FEvsTalkSpecial> Special;	// 決まった敵の意味のある台詞（いまはどの敵にも出さない）
+};
+
 USTRUCT()
 struct ELVATONSAGA_API FEvsItemFile
 {

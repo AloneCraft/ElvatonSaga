@@ -107,6 +107,19 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				.Text(this, &SEvsHudWidget::GetDialogueText)
 			]
 		]
+		// 戦闘のコマンド（DEC-175・176）：左下に、原作の並びで出す。開いている間も時間は進む。
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 160.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.85f))
+			.Padding(12.f)
+			.Visibility(this, &SEvsHudWidget::GetBattleCommandVisibility)
+			[
+				SNew(STextBlock).Font(HudFont(18)).ColorAndOpacity(FLinearColor::White)
+				.Text(this, &SEvsHudWidget::GetBattleCommandText)
+			]
+		]
 		// 題名画面：画面全体を暗くして、中央に題名と操作を出す。
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
@@ -371,8 +384,8 @@ FText SEvsHudWidget::GetTitleText() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
 	const bool bCanContinue = Flow && Flow->CanContinue();
-	return FText::FromString(FString::Printf(TEXT("Enter：はじめから\nC：つづきから%s"),
-		bCanContinue ? TEXT("") : TEXT("（保存がありません）")));
+	return FText::FromString(FString::Printf(TEXT("%sEnter：はじめから\nC：つづきから%s"), Flow && Flow->IsGameOver() ? TEXT("ゲームオーバー\n\n") : TEXT(""),
+		bCanContinue ? TEXT("（最後に保存した所から）") : TEXT("（保存がありません）")));
 }
 
 FText SEvsHudWidget::GetMenuTabsText() const
@@ -619,6 +632,31 @@ void SEvsHudWidget::RefreshBehaviorBox()
 	}
 }
 
+
+FText SEvsHudWidget::GetBattleCommandText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const UEvsBattleSubsystem* Battle = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	if (!Battle)
+	{
+		return FText::GetEmpty();
+	}
+	FString Text;
+	for (int32 Index = 0; Index < static_cast<int32>(EEvsBattleCommand::Count); ++Index)
+	{
+		Text += FString::Printf(TEXT("%s%s\n"), Index == Battle->GetCommandCursor() ? TEXT("▶") : TEXT("　"), EvsBattleCommand::Name(static_cast<EEvsBattleCommand>(Index)));
+	}
+	Text += TEXT("（↑↓・Enter。C で閉じる。主人公だけ止まる）");
+	return FText::FromString(Text);
+}
+
+EVisibility SEvsHudWidget::GetBattleCommandVisibility() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const UEvsBattleSubsystem* Battle = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	return (Battle && Battle->IsCommandOpen() && (!Flow || Flow->GetState().Screen == EEvsScreen::Playing)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
 
 FText SEvsHudWidget::GetDialogueText() const
 {

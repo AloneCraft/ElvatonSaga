@@ -12,11 +12,27 @@ void UEvsScreenFlowSubsystem::EnterTitle()
 	HoldGame();
 }
 
+void UEvsScreenFlowSubsystem::EnterGameOver()
+{
+	bGameOver = true;
+	EnterTitle();
+}
+
 bool UEvsScreenFlowSubsystem::StartNewGame()
 {
 	if (!EvsScreenFlow::StartNew(State))
 	{
 		return false;
+	}
+	if (bGameOver)
+	{
+		// 【暫定】ゲームオーバーの後の「はじめから」は、主人公を全回復して出発点へ戻すだけ。
+		// 名簿や持ち物を最初に戻す処理は、段階3 の 6 番目（題名画面）で作る（進捗管理のスタブ一覧）。
+		bGameOver = false;
+		if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+		{
+			Battle->RespawnLeader();
+		}
 	}
 	ReleaseGame();
 	return true;
@@ -42,6 +58,7 @@ bool UEvsScreenFlowSubsystem::ContinueGame(FString& OutMessage)
 		return false;
 	}
 	EvsScreenFlow::Continue(State, true);
+	bGameOver = false;	// 読み込むと主人公と人物を出し直す
 	ReleaseGame();
 	return true;
 }

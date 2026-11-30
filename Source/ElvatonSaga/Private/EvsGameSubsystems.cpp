@@ -38,7 +38,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	FEvsQuestFile QuestFile;
 	FEvsBehaviorFile BehaviorFile;
 	FEvsScenarioDef ScenarioDef;
+	FEvsBattleTalkFile TalkFile;
 	ReadJsonFile(Directory / TEXT("items.json"), ItemFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("battle_talk.json"), TalkFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("unit_types.json"), TypeFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("people.json"), PeopleFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("quests.json"), QuestFile, OutErrors);
@@ -55,6 +57,11 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Quests = MoveTemp(QuestFile.Quests);
 	Behaviors = MoveTemp(BehaviorFile.Programs);
 	Scenario = MoveTemp(ScenarioDef);
+	BattleTalk = MoveTemp(TalkFile);
+	if (BattleTalk.Common.Num() == 0)
+	{
+		OutErrors.Add(TEXT("battle_talk.json: 誰に話しても出る台詞（common）が 1 つもありません"));
+	}
 
 	// 参照の整合を確かめる。足りないものを黙って補わない。
 	TSet<FName> ItemIds;

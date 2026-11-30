@@ -24,6 +24,9 @@ public:
 	void EnterTitle();
 
 	bool StartNewGame();
+	// ゲームオーバー（DEC-176）：題名画面へ戻り、ゲームを止める。題名に「ゲームオーバー」と出す。
+	void EnterGameOver();
+	bool IsGameOver() const { return bGameOver; }
 	// 保存があれば読み込んで遊ぶ画面へ移る。読めなければ題名のまま、理由を返す。
 	bool ContinueGame(FString& OutMessage);
 	bool CanContinue() const;
@@ -46,5 +49,6 @@ private:
 	// 何も呼ばれていないワールド（自動試験など）では、遊ぶ画面から始める。
 	FEvsScreenFlowState State = { EEvsScreen::Playing, EEvsMenuTab::Party };
 	bool bHolding = false;
+	bool bGameOver = false;
 	bool bWasPausedBeforeHold = false;
 };

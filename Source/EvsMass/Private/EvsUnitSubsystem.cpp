@@ -474,6 +474,17 @@ int32 UEvsUnitSubsystem::GetUnitPersonId(int32 UnitId) const
 	return EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Record->Entity).PersonId;
 }
 
+int32 UEvsUnitSubsystem::GetUnitTypeIndex(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return INDEX_NONE;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Record->Entity).TypeIndex;
+}
+
 bool UEvsUnitSubsystem::SetUnitProgram(int32 UnitId, int32 ProgramIndex)
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

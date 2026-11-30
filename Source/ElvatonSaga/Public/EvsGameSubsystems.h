@@ -21,6 +21,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	TArray<FEvsQuestDef> Quests;
 	TArray<FEvsBehaviorProgram> Behaviors;
 	FEvsScenarioDef Scenario;
+	FEvsBattleTalkFile BattleTalk;
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
 	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);

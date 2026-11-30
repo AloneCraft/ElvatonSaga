@@ -2,6 +2,7 @@
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
 #include "EvsGameFramework.h"
+#include "EvsScreenFlowSubsystem.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
@@ -78,8 +79,20 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 
 	if (LeaderDownTime >= 0.0 && Now - LeaderDownTime >= RespawnDelaySec)
 	{
-		RespawnLeader();
+		// 主人公が死ぬとゲームオーバー：題名画面へ戻り、「つづきから」で最後に保存した所から始める（DEC-175・176）。
+		LeaderDownTime = -1.0;
+		bCommandOpen = false;
+		if (UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>())
+		{
+			Flow->EnterGameOver();
+		}
 	}
+}
+
+void UEvsBattleSubsystem::MoveCommandCursor(int32 Direction)
+{
+	const int32 Count = static_cast<int32>(EEvsBattleCommand::Count);
+	CommandCursor = ((CommandCursor + Direction) % Count + Count) % Count;
 }
 
 void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
@@ -96,14 +109,13 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 
 	if (Death.bActorDriven)
 	{
-		// 【暫定】主人公が倒れたら、少し待って出発点で全回復して戻す。
-		// 正式な扱い（全滅の条件、やり直しの位置）は未確定（仕様書 07.01・18.03）。
+		// 主人公が倒れたら、少し待ってゲームオーバー（DEC-175・176）。
 		if (LeaderDownTime < 0.0)
 		{
 			LeaderDownTime = World->GetTimeSeconds();
 			if (Notice)
 			{
-				Notice->Post(TEXT("主人公が倒れた。まもなく出発点へ戻ります"));
+				Notice->Post(TEXT("主人公が倒れた"));
 			}
 		}
 		return;

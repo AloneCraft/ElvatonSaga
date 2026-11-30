@@ -19,6 +19,7 @@ class UInputMappingContext;
 class AEvsPlayerCharacter;
 class SEvsHudWidget;
 enum class EEvsMenuTab : uint8;	// EvsGameRules.h
+enum class EEvsBattleCommand : uint8;	// EvsGameRules.h
 
 // ---------------- 調べられるもの（仕様書 11.05）----------------
 
@@ -228,6 +229,8 @@ private:
 	bool IsBehaviorTabOpen() const;
 	bool IsPartyTabOpen() const;
 	bool IsMenuTabOpen(EEvsMenuTab Tab) const;
+	// 題名かメニューを出しているか（遊んでいる画面でない）。
+	bool IsMenuOpen() const;
 	void OnEquipBest();
 	int32 OwnedItemCount() const;
 	// 号令のキー：管理画面を開いていれば選んだ人（か組）へ、そうでなければ全体へ。
@@ -347,6 +350,8 @@ public:
 	void SyncPartyOrders();
 	// 装備の画面（DEC-173）：選んだ人の、選んだ欄を次の候補へ付け替える（最後の次は外す）。能力はすぐ反映する。
 	bool CycleEquipForSelected(FString& OutMessage);
+	// 戦闘のコマンドを実行する（DEC-175・176）。結果の文を OutMessage へ入れる。できなければ理由を入れて false。
+	bool ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutMessage);
 	// 回復の品を 1 つ使い、主人公とワールドにいる仲間の全員を回復する（DEC-174）。
 	bool UseHealItemOnParty(FName ItemId, FString& OutMessage);
 	// 持ち物の画面：選んだ品物を使う（回復の品は全員に効く。DEC-173・174）。

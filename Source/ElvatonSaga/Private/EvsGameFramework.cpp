@@ -938,6 +938,12 @@ void AEvsPlayerController::IssueOrderKey(EEvsPartyOrder Order)
 	Notify(Message);
 }
 
+bool AEvsPlayerController::IsMenuOpen() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	return Flow && Flow->GetState().Screen != EEvsScreen::Playing;
+}
+
 bool AEvsPlayerController::IsMenuTabOpen(EEvsMenuTab Tab) const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
@@ -1072,7 +1078,9 @@ void AEvsPlayerController::OnToggleInventory()
 bool AEvsPlayerController::CanUseGameplayInput() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
-	return !Flow || Flow->AllowsGameplayInput();
+	// 戦闘のコマンドを開いている間は、主人公だけが止まる（世界は動き続ける。DEC-175）。
+	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	return (!Flow || Flow->AllowsGameplayInput()) && !(Battle && Battle->IsCommandOpen());
 }
 
 void AEvsPlayerController::OnConfirm()
@@ -1085,6 +1093,19 @@ void AEvsPlayerController::OnConfirm()
 	if (Flow->StartNewGame())
 	{
 		Notify(TEXT("はじめから始めます"));
+		return;
+	}
+	// 戦闘のコマンド：選んでいるものを実行して閉じる（DEC-176）。
+	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsCommandOpen() && Flow->GetState().Screen == EEvsScreen::Playing)
+	{
+		AEvsGameMode* CommandMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+		FString Message;
+		if (CommandMode)
+		{
+			CommandMode->ExecuteBattleCommand(static_cast<EEvsBattleCommand>(Battle->GetCommandCursor()), Message);
+		}
+		Battle->CloseCommand();
+		Notify(Message);
 		return;
 	}
 	// 【暫定】形だけの操作：メニューの「行動」で Enter を押すと、選んだブロックを1段変え、すぐ反映する。
@@ -1120,6 +1141,15 @@ void AEvsPlayerController::OnConfirm()
 void AEvsPlayerController::OnContinue()
 {
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (Flow && Flow->GetState().Screen == EEvsScreen::Playing)
+	{
+		// 遊んでいる間の C は、戦闘のコマンドを開閉する（DEC-176）。
+		if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+		{
+			Battle->ToggleCommand();
+		}
+		return;
+	}
 	if (!Flow || Flow->GetState().Screen != EEvsScreen::Title)
 	{
 		return;
@@ -1142,6 +1172,10 @@ void AEvsPlayerController::OnMenu()
 	}
 	else
 	{
+		if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+		{
+			Battle->CloseCommand();
+		}
 		Flow->OpenMenu(EEvsMenuTab::Party);
 	}
 }
@@ -1156,7 +1190,12 @@ void AEvsPlayerController::OnCursorUp()
 {
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
-	if (Edit && IsBehaviorTabOpen())
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
+	{
+		Battle->MoveCommandCursor(-1);
+	}
+	else if (Edit && IsBehaviorTabOpen())
 	{
 		Edit->MoveCursor(-1);
 	}
@@ -1174,7 +1213,12 @@ void AEvsPlayerController::OnCursorDown()
 {
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
-	if (Edit && IsBehaviorTabOpen())
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
+	{
+		Battle->MoveCommandCursor(1);
+	}
+	else if (Edit && IsBehaviorTabOpen())
 	{
 		Edit->MoveCursor(1);
 	}
@@ -1935,6 +1979,76 @@ bool AEvsGameMode::CycleEquipForSelected(FString& OutMessage)
 	Inventory->SetState(Items);
 	RefreshMemberStats(PersonId);
 	return true;
+}
+
+bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutMessage)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	if (!Units || !Master || !Inventory)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	switch (Command)
+	{
+	case EEvsBattleCommand::Medicine:
+	{
+		// 持っている回復の品のうち、マスターデータの順で最初の物を全員に使う（DEC-174）。
+		for (const FEvsItemDef* Item : EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items))
+		{
+			if (Item->Kind == EEvsItemKind::Consumable && Item->HealAmount > 0.f)
+			{
+				return UseHealItemOnParty(Item->Id, OutMessage);
+			}
+		}
+		OutMessage = TEXT("くすり：回復の品を持っていない");
+		return false;
+	}
+	case EEvsBattleCommand::Talk:
+	{
+		// 10m 以内のいちばん近い敵に話しかける（DEC-176）。
+		const FVector Center = Units->GetLeaderLocation();
+		int32 Nearest = 0;
+		double Best = TNumericLimits<double>::Max();
+		Units->SpatialHash.ForEachInRadius(Center, 1000.f, [&](const FEvsSpatialEntry& Entry, double)
+		{
+			const double D = FVector::DistSquared(Entry.Location, Center);
+			if (Entry.Team == EEvsTeam::Enemy && D < Best)
+			{
+				Best = D;
+				Nearest = Entry.UnitId;
+			}
+		});
+		if (Nearest == 0)
+		{
+			OutMessage = TEXT("はなす：話せる相手が近くにいない");
+			return false;
+		}
+		const int32 TypeIndex = Units->GetUnitTypeIndex(Nearest);
+		const FString Speaker = Master->Get().UnitTypes.IsValidIndex(TypeIndex) ? Master->Get().UnitTypes[TypeIndex].Name : FString(TEXT("敵"));
+		const FString Line = EvsBattleCommand::PickTalkLine(Master->Get().BattleTalk, FMath::FRand());
+		OutMessage = FString::Printf(TEXT("%s「%s」"), *Speaker, *Line);
+		return !Line.IsEmpty();
+	}
+	// 【暫定】まだ品物・仲間・仕組みが無いので、その理由をそのまま出す（成功を装わない。進捗管理のスタブ一覧）。
+	case EEvsBattleCommand::Ball:
+		OutMessage = TEXT("たま：たまを持っていない（たまの品はまだ無い）");
+		return false;
+	case EEvsBattleCommand::Magic:
+		OutMessage = TEXT("まほう：魔法はまだ作っていない（魔法を使える魔導師もまだいない）");
+		return false;
+	case EEvsBattleCommand::Treasure:
+		OutMessage = TEXT("たから：たからを持っていない（たからの品はまだ無い）");
+		return false;
+	case EEvsBattleCommand::Mercenary:
+		OutMessage = TEXT("ようへい：傭兵への指示はまだ作っていない（「仲間」の画面の号令を使う）");
+		return false;
+	default:
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
 }
 
 bool AEvsGameMode::UseHealItemOnParty(FName ItemId, FString& OutMessage)

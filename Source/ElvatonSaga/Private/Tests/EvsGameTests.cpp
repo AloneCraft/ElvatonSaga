@@ -852,6 +852,102 @@ bool FEvsGameServicesRulesTest::RunTest(const FString& Parameters)
 }
 
 // 試験用のワールドで、場面に置いた店・宿・雇い場を使う。
+// 戦闘のコマンド・逃げる・ゲームオーバー（DEC-175・176）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBattleCommandLoopTest, "Evs.Game.Loop.BattleCommand", EvsGameTestFlags)
+bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("コマンドは 6 つ（にげるは無い）"), static_cast<int32>(EEvsBattleCommand::Count), 6);
+	FEvsBattleTalkFile Talk;
+	Talk.Common = { TEXT("ぬるぬる"), TEXT("ズルズル") };
+	TestTrue(TEXT("台詞は意味のない言葉の表から選ぶ"), EvsBattleCommand::PickTalkLine(Talk, 0.f) == TEXT("ぬるぬる") && EvsBattleCommand::PickTalkLine(Talk, 0.99f) == TEXT("ズルズル"));
+	TestTrue(TEXT("表が空なら台詞は無い"), EvsBattleCommand::PickTalkLine(FEvsBattleTalkFile(), 0.5f).IsEmpty());
+
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UGameInstance* GameInstance = World->GetGameInstance();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>();
+	UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
+	const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("戦闘"), Battle) && TestNotNull(TEXT("画面の流れ"), Flow))
+	{
+		TestTrue(TEXT("台詞のデータを読める（意味のない言葉が 17 個以上）"), Master->Get().BattleTalk.Common.Num() >= 17);
+		// コマンドの開閉と選択。
+		TestFalse(TEXT("最初は閉じている"), Battle->IsCommandOpen());
+		Battle->ToggleCommand();
+		TestTrue(TEXT("開ける"), Battle->IsCommandOpen());
+		Battle->MoveCommandCursor(-1);
+		TestEqual(TEXT("↑ で一番下（ようへい）へ回る"), Battle->GetCommandCursor(), static_cast<int32>(EEvsBattleCommand::Mercenary));
+		Battle->ToggleCommand();
+		TestFalse(TEXT("閉じられる"), Battle->IsCommandOpen());
+
+		FString Message;
+		// はなす：近くに敵がいなければ話せない。敵を主人公の 3m 先に出すと、台詞が出る。
+		// 主人公を、場面の敵から遠い所へ移してから試す（試験の世界には主人公のアクターがいない）。
+		const FVector Leader = Units->GetLeaderLocation() + FVector(0.0, -8000.0, 0.0);
+		Units->SetLeaderLocation(Leader);
+		TestFalse(FString::Printf(TEXT("近くに敵がいなければ話せない（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Talk, Message));
+		int32 EnemyType = INDEX_NONE;
+		Master->Get().FindUnitType(TEXT("enemy_grunt"), &EnemyType);
+		FEvsUnitSpawnParams Enemy;
+		Enemy.Team = EEvsTeam::Enemy;
+		Enemy.TypeIndex = EnemyType;
+		Enemy.Location = Leader + FVector(300.0, 0.0, 0.0);
+		Enemy.MaxHp = 100000.f;
+		Units->SpawnUnit(Enemy);
+		Wrapper.TickTestWorld(1.f / 60.f);	// 升目の表へ入れる
+		TestTrue(FString::Printf(TEXT("近くの敵に話しかけると、意味のない言葉が出る（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Talk, Message)
+			&& Master->Get().BattleTalk.Common.ContainsByPredicate([&Message](const FString& L) { return Message.Contains(L); }));
+		// くすり：持っていなければ使えない。傷ついた仲間がいれば全員に効く。
+		Inventory->RemoveItem(TEXT("potion"), Inventory->GetCount(TEXT("potion")));
+		TestFalse(FString::Printf(TEXT("回復の品が無ければ、くすりは使えない（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Medicine, Message));
+		Inventory->AddItem(TEXT("potion"), 1);
+		const FEvsPartyMember* Companion = GameInstance->GetSubsystem<UEvsPartySubsystem>()->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return !M.Protagonist; });
+		const int32 CompanionUnit = Companion ? GameMode->FindCompanionUnitId(Companion->PersonId) : 0;
+		float Hp = 0.f, MaxHp = 0.f;
+		if (TestTrue(TEXT("仲間がワールドにいる"), CompanionUnit != 0 && Units->GetUnitHealth(CompanionUnit, Hp, MaxHp)))
+		{
+			Units->SetUnitHealth(CompanionUnit, MaxHp * 0.3f);
+			TestTrue(FString::Printf(TEXT("くすりで傷ついた仲間が回復する（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Medicine, Message)
+				&& Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp > MaxHp * 0.3f + 1.f && Inventory->GetCount(TEXT("potion")) == 0);
+		}
+		// まだ無いものは、理由を出して失敗する（成功を装わない）。
+		for (const EEvsBattleCommand Stub : { EEvsBattleCommand::Ball, EEvsBattleCommand::Magic, EEvsBattleCommand::Treasure, EEvsBattleCommand::Mercenary })
+		{
+			Message.Reset();
+			TestTrue(FString::Printf(TEXT("%s は理由を出して失敗する（%s）"), EvsBattleCommand::Name(Stub), *Message), !GameMode->ExecuteBattleCommand(Stub, Message) && !Message.IsEmpty());
+		}
+		// 逃げる（DEC-176）：近くに敵がいれば戦闘中。主人公が 60m 離れて 3 秒たつと、戦闘が終わる。
+		for (int32 Frame = 0; Frame < 10; ++Frame)
+		{
+			Wrapper.TickTestWorld(1.f / 60.f);
+		}
+		TestTrue(TEXT("近くに敵がいると戦闘中"), Battle->IsInBattle());
+		Units->SetLeaderLocation(Leader + FVector(-6000.0, 0.0, 0.0));
+		for (int32 Frame = 0; Frame < 60 * 4; ++Frame)
+		{
+			Units->SetLeaderLocation(Leader + FVector(-6000.0, 0.0, 0.0));
+			Wrapper.TickTestWorld(1.f / 60.f);
+		}
+		TestFalse(TEXT("敵の気づく距離の外へ出て 3 秒たつと、戦闘が終わる（逃げた）"), Battle->IsInBattle());
+		// ゲームオーバー（DEC-176）：題名へ戻り、ゲームを止める。はじめからで解ける。
+		Flow->EnterGameOver();
+		TestTrue(TEXT("ゲームオーバーで題名画面へ戻る"), Flow->IsGameOver() && Flow->GetState().Screen == EEvsScreen::Title);
+		TestTrue(TEXT("はじめからで遊ぶ画面へ戻り、ゲームオーバーが解ける"), Flow->StartNewGame() && !Flow->IsGameOver() && Flow->GetState().Screen == EEvsScreen::Playing);
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameServicesLoopTest, "Evs.Game.Loop.Services", EvsGameTestFlags)
 bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 {

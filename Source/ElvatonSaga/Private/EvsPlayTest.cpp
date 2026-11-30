@@ -867,6 +867,36 @@ namespace
 		Steps.Add({ TEXT("Esc でメニューを閉じると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
 
+		// 戦闘のコマンド（DEC-175・176）：C で開くと主人公だけ止まり、はなすは近くに敵がいなければ話せない。
+		Steps.Add({ TEXT("C で戦闘のコマンドを開くと、W を押しても主人公は動かない（ゲームは止まらない）"), [this]() { Tap(EKeys::C); SavedPos = HeroPos(); }, [this](double Elapsed) { if (Elapsed > 0.2) { Press(EKeys::W); } return Elapsed > 1.0; },
+			[this](FString& D)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
+				D = FString::Printf(TEXT("開いている %d・止まっている %d・動いた距離 %.0fcm"), B && B->IsCommandOpen(), WorldPaused(), Moved);
+				return B && B->IsCommandOpen() && !WorldPaused() && Moved < 10.0;
+			}, 0.0, 3.0 });
+		Steps.Add({ TEXT("↓ で「はなす」を選び Enter：近くに敵がいなければ話せない"), nullptr,
+			[this](double Elapsed)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				if (B && B->GetCommandCursor() == static_cast<int32>(EEvsBattleCommand::Talk))
+				{
+					return TapAgain(EKeys::Enter);	// 前のキーから間を空けて押せたときだけ済み
+				}
+				if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::Down);
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				D = FString::Printf(TEXT("開いている %d（閉じるはず）・お知らせ %s"), B && B->IsCommandOpen(), *RecentNotices());
+				return B && !B->IsCommandOpen() && RecentNotices().Contains(TEXT("話せる相手が近くにいない"));
+			}, 0.5, 5.0 });
+
 		// 6. 号令と一時停止
 		// （店と雇い場は、品と人に値段があり、始めの所持金が 0 なので、戦闘でお金を得た後に回す）
 		Steps.Add({ TEXT("3 で号令「待機」"), [this]() { Tap(EKeys::Three); }, nullptr,
