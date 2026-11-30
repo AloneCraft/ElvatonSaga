@@ -52,4 +52,7 @@ namespace EvsWorldCheck
 
 	// 今の計画では検査できない項目と理由。結果に「未確認」として添える。Run の結果が空でも、これを合格と読ませない。
 	EVSWORLDCORE_API TArray<FEvsCheckNotRun> ListNotRun();
+	// From から To までを StepM おきにたどり、隣り合う 2 点の高さの差 ÷ 水平距離の最大（勾配。0.15 が 15%）を返す。最大の所の始点を OutAtM へ。
+	// CHK-06 の「扉から街路まで勾配 15% 以下」に使う（DEC-149）。
+	EVSWORLDCORE_API double MaxSlopeAlong(TFunctionRef<double(double, double)> HeightM, const FVector2D& From, const FVector2D& To, double StepM, FVector2D& OutAtM);
 }

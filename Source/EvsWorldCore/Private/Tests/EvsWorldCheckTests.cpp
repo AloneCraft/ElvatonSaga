@@ -290,6 +290,15 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		WcExpectOnly(*this, TEXT("CHK-06 つながる街路の幅が 2m 未満"), Doc, Plan, TEXT("CHK-06"));
 	}
 
+	// CHK-06 の勾配の測り方（DEC-149）：平らなら 0、10m で 2m 上がる坂なら 20%、途中に 0.5m の段があれば、その 1m が 50%。
+	{
+		FVector2D At;
+		TestTrue(TEXT("CHK-06 平らな地面の勾配は 0"), FMath::IsNearlyZero(EvsWorldCheck::MaxSlopeAlong([](double, double) { return 5.0; }, FVector2D(0, 0), FVector2D(10, 0), 1.0, At)));
+		TestTrue(TEXT("CHK-06 10m で 2m 上がる坂は 20%"), FMath::IsNearlyEqual(EvsWorldCheck::MaxSlopeAlong([](double X, double) { return X * 0.2; }, FVector2D(0, 0), FVector2D(10, 0), 1.0, At), 0.2, 1e-6));
+		const double Step = EvsWorldCheck::MaxSlopeAlong([](double X, double) { return X >= 4.5 ? 0.5 : 0.0; }, FVector2D(0, 0), FVector2D(10, 0), 1.0, At);
+		TestTrue(TEXT("CHK-06 0.5m の段は、その 1m で 50%"), FMath::IsNearlyEqual(Step, 0.5, 1e-6) && FMath::IsNearlyEqual(At.X, 4.0, 1e-6));
+	}
+
 	// ---- CHK-07 街道 ----
 	{
 		FEvsWorldDoc Doc = WcMakeDoc();
@@ -502,6 +511,7 @@ bool FEvsWorldCheckRulesTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(FString::Printf(TEXT("%s は未確認の一覧に載る"), Id), NotRun.ContainsByPredicate([Id](const FEvsCheckNotRun& Item) { return Item.CheckId == Id && !Item.Reason.IsEmpty(); }));
 		}
+		TestFalse(TEXT("CHK-06 は勾配も検査するので、未確認の一覧に載らない（DEC-149）"), NotRun.ContainsByPredicate([](const FEvsCheckNotRun& Item) { return Item.CheckId == TEXT("CHK-06"); }));
 	}
 	return true;
 }

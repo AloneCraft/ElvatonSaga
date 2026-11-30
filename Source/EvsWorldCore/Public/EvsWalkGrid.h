@@ -43,6 +43,7 @@ struct EVSWORLDCORE_API FEvsWalkGrid
 	TArray<FRoom> Rooms;
 	TMap<FString, int32> RoomIndex;	// 建物の ID → Rooms の番号
 	TArray<FString> UnlinkedBridgeIds;	// 両端のどちらかが歩ける升目へ寄せられず、辺を作れなかった橋
+	TMap<FString, FVector2D> PlazaCenters;	// 町の ID → 計画の広場（G4）の中心。CHK-09 の「広場」の点に使う
 	int32 CoveredCellCount = 0;
 	int32 WalkableCellCount = 0;
 

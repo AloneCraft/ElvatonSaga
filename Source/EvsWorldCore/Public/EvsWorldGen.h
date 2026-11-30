@@ -153,6 +153,8 @@ private:
 	double ApplyHighways(double X, double Y, double Height) const;
 	void BuildPadGrid();
 	double ApplyBuildingPads(double X, double Y, double Height) const;
+	// 段を当てる前の高さ（基本地形・川・町のならし）。
+	double HeightBeforeBuildingPads(double X, double Y) const;
 
 	FEvsTerrainSampler Base;
 	TArray<FEvsGenTownPad> Pads;
@@ -177,6 +179,7 @@ namespace EvsWorldGen
 	// 建物の段（G5）。
 	inline constexpr double BuildingPadMarginM = 1.0;	// 底面の周りの水平な幅
 	inline constexpr double BuildingPadBlendM = 3.0;	// 段の外で町のならしへ戻す幅
+	inline constexpr double EntranceOutsideM = 1.5;	// 扉の外側の基準点までの距離（段の高さを決める点。03 の G5）
 	inline constexpr double BuildingFloorRiseM = 0.15;	// 床は段の高さ + 0.15m
 	inline constexpr double MainStreetWidthM = 8.0;
 	inline constexpr double SubStreetWidthM = 5.0;

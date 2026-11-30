@@ -19,6 +19,7 @@ namespace EvsWorldCheckImpl
 	constexpr double SiteWorldMarginM = 100.0;		// 世界の端までの余裕
 	constexpr double DoorOutsideM = 1.5;			// 入口の外側の基準点までの距離
 	constexpr double AccessNearM = 4.0;				// 支道が要らない距離（街路の縁から）
+	constexpr double EntranceSlopeMax = 0.15;		// 扉から街路までの勾配の上限（CHK-06）
 	constexpr double AccessWidthMinM = 2.0;			// 入口から街路までに必要な幅
 	constexpr double RoadSlopeImpassable = 0.20;	// 通れない勾配
 	constexpr double RoadProfileSlopeMax = 0.15;	// 縦断勾配の上限
@@ -66,6 +67,31 @@ namespace EvsWorldCheckImpl
 		for (int32 I = 1; I < Pts.Num(); ++I)
 		{
 			Best = FMath::Min(Best, DistPointToSegment(P, Pts[I - 1], Pts[I]));
+		}
+		return Best;
+	}
+
+	// 折れ線の上で P にいちばん近い点。
+	FVector2D ClosestOnPolyline(const FVector2D& P, const TArray<FVector2D>& Pts)
+	{
+		if (Pts.Num() == 1)
+		{
+			return Pts[0];
+		}
+		FVector2D Best = Pts.Num() > 0 ? Pts[0] : P;
+		double BestD = TNumericLimits<double>::Max();
+		for (int32 I = 1; I < Pts.Num(); ++I)
+		{
+			const FVector2D AB = Pts[I] - Pts[I - 1];
+			const double Len2 = AB.SizeSquared();
+			const double T = Len2 > 1e-12 ? FMath::Clamp(FVector2D::DotProduct(P - Pts[I - 1], AB) / Len2, 0.0, 1.0) : 0.0;
+			const FVector2D Q = Pts[I - 1] + AB * T;
+			const double D = FVector2D::DistSquared(P, Q);
+			if (D < BestD)
+			{
+				BestD = D;
+				Best = Q;
+			}
 		}
 		return Best;
 	}
@@ -1169,6 +1195,76 @@ namespace EvsWorldCheckImpl
 	// ---------------- CHK-05 段の平らさ（G5） ----------------
 	// 段のある建物ごとに、底面の中を 2m 間隔で最終の高さを見て、ばらつきが 0.05m 以下か。
 	// 前の検査がもう誤りにした建物（重なり・入口がふさがれたなど）は、原因の方で直すので重ねて出さない。
+	// CHK-06 の勾配：扉の外側の基準点から、同じ町のいちばん近い街路の中心線（広場の方が近ければ広場の縁）まで、
+	// 最終の地面（川・ならし・段・街道を当てた後）を 1m おきにたどり、勾配が 15% を超えたら誤り（DEC-149）。
+	void CheckEntranceSlopes(const FContext& Ctx, const FEvsGenTerrain& Final, TArray<FEvsCheckIssue>& Out)
+	{
+		const FEvsGenPlan& Plan = Ctx.Plan;
+		for (const FEvsGenBuilding& Building : Plan.Buildings)
+		{
+			const bool bAlreadyError = Out.ContainsByPredicate([&Building](const FEvsCheckIssue& I) { return I.Severity == EEvsCheckSeverity::Error && (I.TargetId == Building.Id || I.RelatedIds.Contains(Building.Id)); });
+			if (bAlreadyError)
+			{
+				continue;
+			}
+			const FObb Box = MakeObb(Building);
+			const FVector2D Door = Box.Center + Box.Axis * (Box.HalfU + DoorOutsideM);
+			FVector2D Target = Door;
+			double Best = TNumericLimits<double>::Max();
+			for (const FEvsGenStrip& Street : Plan.Streets)
+			{
+				if (IsTownStrip(Street, Building.TownId) && Street.PointsM.Num() > 0)
+				{
+					const FVector2D Q = ClosestOnPolyline(Door, Street.PointsM);
+					const double D = FVector2D::Distance(Door, Q);
+					if (D < Best)
+					{
+						Best = D;
+						Target = Q;
+					}
+				}
+			}
+			for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+			{
+				if (Plaza.TownId != Building.TownId)
+				{
+					continue;
+				}
+				FVector2D Q;
+				if (Plaza.bCircle)
+				{
+					const FVector2D Dir = (Door - Plaza.CenterM).GetSafeNormal();
+					Q = FVector2D::Distance(Door, Plaza.CenterM) <= Plaza.RadiusM ? Door : Plaza.CenterM + Dir * Plaza.RadiusM;
+				}
+				else
+				{
+					const double Yaw = FMath::DegreesToRadians(Plaza.YawDeg);
+					const FVector2D U(FMath::Cos(Yaw), FMath::Sin(Yaw));
+					const FVector2D V(-U.Y, U.X);
+					const FVector2D D = Door - Plaza.CenterM;
+					Q = Plaza.CenterM + U * FMath::Clamp(FVector2D::DotProduct(D, U), -Plaza.HalfSizeM.X, Plaza.HalfSizeM.X) + V * FMath::Clamp(FVector2D::DotProduct(D, V), -Plaza.HalfSizeM.Y, Plaza.HalfSizeM.Y);
+				}
+				const double Dist = FVector2D::Distance(Door, Q);
+				if (Dist < Best)
+				{
+					Best = Dist;
+					Target = Q;
+				}
+			}
+			if (Best < 0.5 || Best == TNumericLimits<double>::Max())
+			{
+				continue;	// つながる先がすぐそこ（または無い。無いことは CheckEntrances が見る）
+			}
+			FVector2D At;
+			const double Slope = EvsWorldCheck::MaxSlopeAlong([&Final](double X, double Y) { return Final.HeightM(X, Y); }, Door, Target, 1.0, At);
+			if (Slope > EntranceSlopeMax + 1e-6)
+			{
+				AddIssue(Out, TEXT("CHK-06"), EEvsCheckSeverity::Error, Building.Id, { Building.TownId },
+					FString::Printf(TEXT("%s %s の入口から街路までの地面の勾配が最大 %.0f%% で、15%% を超えています"), *BuildingLabel(Ctx, Building), *Building.Id, Slope * 100.0), &At);
+			}
+		}
+	}
+
 	void CheckBuildingPads(const FContext& Ctx, const FEvsGenTerrain& Final, TArray<FEvsCheckIssue>& Out)
 	{
 		for (const FEvsGenBuilding& Building : Ctx.Plan.Buildings)
@@ -1211,7 +1307,7 @@ namespace EvsWorldCheckImpl
 	}
 
 	// ---------------- CHK-09 必須の経路（歩行格子 G8） ----------------
-	// 広場（G4）の中心は町の中心なので、町の中心（近くの歩ける升目へ寄せる）を広場の点として使う。
+	// 広場の点は、計画の広場（G4）の中心を近くの歩ける升目へ寄せたもの（歩行格子が覚えている）。
 	void CheckWalkPaths(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
 	{
 		const FEvsWorldDoc& Doc = Ctx.Doc;
@@ -1222,6 +1318,7 @@ namespace EvsWorldCheckImpl
 		// 段（CHK-05 の残り）も最終の高さで見るので、ここでまとめて作る。
 		const FEvsGenTerrain Final(Ctx.Base, Ctx.Plan);	// 最終の高さ（川・町のならし・段・街道）
 		CheckBuildingPads(Ctx, Final, Out);
+		CheckEntranceSlopes(Ctx, Final, Out);
 		// CHK-11 植生の干渉：植生（G9）を作り、立たない条件の範囲に 1 本も無いかを、結果の側から確かめ直す。
 		{
 			const double VegStart = FPlatformTime::Seconds();
@@ -1291,6 +1388,34 @@ bool EvsWorldCheck::HasError(const TArray<FEvsCheckIssue>& Issues)
 	return Issues.ContainsByPredicate([](const FEvsCheckIssue& Issue) { return Issue.Severity == EEvsCheckSeverity::Error; });
 }
 
+double EvsWorldCheck::MaxSlopeAlong(TFunctionRef<double(double, double)> HeightM, const FVector2D& From, const FVector2D& To, double StepM, FVector2D& OutAtM)
+{
+	OutAtM = From;
+	const double Length = FVector2D::Distance(From, To);
+	if (Length < 1e-6 || StepM <= 0.0)
+	{
+		return 0.0;
+	}
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / StepM));
+	double Max = 0.0;
+	FVector2D Prev = From;
+	double PrevH = HeightM(From.X, From.Y);
+	for (int32 I = 1; I <= Steps; ++I)
+	{
+		const FVector2D P = FMath::Lerp(From, To, static_cast<double>(I) / Steps);
+		const double H = HeightM(P.X, P.Y);
+		const double Slope = FMath::Abs(H - PrevH) / FMath::Max(FVector2D::Distance(Prev, P), 1e-6);
+		if (Slope > Max)
+		{
+			Max = Slope;
+			OutAtM = Prev;
+		}
+		Prev = P;
+		PrevH = H;
+	}
+	return Max;
+}
+
 TArray<FEvsCheckNotRun> EvsWorldCheck::ListNotRun()
 {
 	TArray<FEvsCheckNotRun> List;
@@ -1301,7 +1426,6 @@ TArray<FEvsCheckNotRun> EvsWorldCheck::ListNotRun()
 		Item.Reason = Reason;
 		List.Add(Item);
 	};
-	Add(TEXT("CHK-06"), TEXT("扉から街路までの地面の勾配（15% 以下）は、段（G5）と町の基準面（傾き 4% 以下）から満たされるとみなし、検査していません（入口の前がふさがれていないこと・街路・支道・広場の縁までの距離・支道を作れたか・街路の幅は検査しています）"));
 	Add(TEXT("CHK-10"), TEXT("増分の境界の連続は、UE へ反映した後の検査（CHK-U2・U3 と一緒）で確かめます。生成コアだけでは判定しません"));
 	return List;
 }

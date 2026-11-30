@@ -563,6 +563,12 @@ double FEvsGenTerrain::ApplyHighways(double X, double Y, double Height) const
 
 double FEvsGenTerrain::HeightM(double X, double Y) const
 {
+	const double Height = ApplyBuildingPads(X, Y, HeightBeforeBuildingPads(X, Y));
+	return ApplyHighways(X, Y, Height);
+}
+
+double FEvsGenTerrain::HeightBeforeBuildingPads(double X, double Y) const
+{
 	double Height = Base.BaseHeight(X, Y);
 	for (int32 RiverIndex = 0; RiverIndex < Rivers.Num(); ++RiverIndex)
 	{
@@ -579,8 +585,7 @@ double FEvsGenTerrain::HeightM(double X, double Y) const
 		const double Weight = 1.0 - SmoothStep01((Distance - Flat) / EvsWorldGen::PadBlendM);
 		Height = FMath::Lerp(Height, Pad.PlaneHeightAt(FVector2D(X, Y)), Weight);
 	}
-	Height = ApplyBuildingPads(X, Y, Height);
-	return ApplyHighways(X, Y, Height);
+	return Height;
 }
 
 // ---------------- EvsWorldGen ----------------
@@ -1880,14 +1885,17 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 		}
 	}
 
-	// 建物の段（G5）：底面の中心での町の基準面の高さ。
+	// 建物の段（G5）：扉の外側の基準点（正面から 1.5m）での町の基準面の高さ。扉から街路までの勾配は町の基準面の傾き（4% 以下）だけになり、
+	// 高さの差は建物の裏側の戻しで吸収する（底面の中心の高さにすると、上り側を向いた扉の前が 22% になった。DEC-149）。
 	for (FEvsGenBuilding& Building : Plan.Buildings)
 	{
 		const FEvsGenTownPad* Pad = Plan.Pads.FindByPredicate([&Building](const FEvsGenTownPad& P) { return P.TownId == Building.TownId; });
 		if (Pad)
 		{
 			Building.bHasPad = true;
-			Building.PadHeightM = Pad->PlaneHeightAt(Building.WorldPosM);
+			const double DoorYaw = FMath::DegreesToRadians(Building.WorldYawDeg);
+			const FVector2D DoorOut = Building.WorldPosM + FVector2D(FMath::Cos(DoorYaw), FMath::Sin(DoorYaw)) * (Building.SizeM.X * 0.5 + EvsWorldGen::EntranceOutsideM);
+			Building.PadHeightM = Pad->PlaneHeightAt(DoorOut);
 		}
 	}
 

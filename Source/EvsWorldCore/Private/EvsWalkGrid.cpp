@@ -236,7 +236,9 @@ namespace
 	int32 EvsWalkPlazaComponent(const FEvsWalkGrid& Grid, const FEvsTownDef* Town)
 	{
 		FVector2D Center;
-		if (Town == nullptr || !Grid.FindNearestWalkable(Town->Center, EvsWalkGrid::PlazaSnapCells, Center))
+		// 広場の点は計画の広場の中心（無ければ町の中心）を、近くの歩ける升目へ寄せたもの。
+		const FVector2D* Plaza = Town ? Grid.PlazaCenters.Find(Town->Id) : nullptr;
+		if (Town == nullptr || !Grid.FindNearestWalkable(Plaza ? *Plaza : Town->Center, EvsWalkGrid::PlazaSnapCells, Center))
 		{
 			return -1;
 		}
@@ -329,6 +331,10 @@ FEvsWalkGrid EvsWalkGrid::BuildWalkGridWithHeight(const FEvsWorldDoc& Doc, const
 {
 	FEvsWalkGrid Grid;
 	FEvsWalkBuilder B(Grid);
+	for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+	{
+		Grid.PlazaCenters.Add(Plaza.TownId, Plaza.CenterM);
+	}
 
 	// 1. 作る範囲：町の円（半径 + 60m）と、街道の中心線から 30m 以内。
 	for (const FEvsTownDef& Town : Doc.Towns)
