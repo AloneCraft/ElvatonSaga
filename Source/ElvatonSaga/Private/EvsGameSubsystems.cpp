@@ -490,14 +490,14 @@ bool UEvsPartySubsystem::SelectPerson(int32 PersonId)
 	return true;
 }
 
-int32 UEvsPartySubsystem::AwardExp(int32 Exp)
+EvsGrowth::FExpResult UEvsPartySubsystem::AwardExp(int32 Exp, int32 KillerPersonId)
 {
-	const int32 LeveledUp = EvsGrowth::AwardExp(Roster, Exp);	// 主人公だけ（DEC-172）
+	const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Exp, KillerPersonId);
 	if (Exp > 0)
 	{
 		OnChanged.Broadcast();
 	}
-	return LeveledUp;
+	return Result;
 }
 
 bool UEvsPartySubsystem::MarkFallen(int32 PersonId, bool& bOutRemoved)

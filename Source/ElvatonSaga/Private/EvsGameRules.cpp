@@ -279,9 +279,9 @@ bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutE
 
 // ---------------- 人物の生成 ----------------
 
-FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus)
+FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus, float ScaleIn)
 {
-	const float Scale = EvsGrowth::StatScale(Level);
+	const float Scale = ScaleIn >= 0.f ? ScaleIn : EvsGrowth::StatScale(Level);
 	FEvsUnitSpawnParams Params;
 	Params.TypeIndex = TypeIndex;
 	Params.Team = Type.Team;
@@ -1280,16 +1280,75 @@ int32 EvsPartyView::KeepSelection(const TArray<int32>& Rows, int32 SelectedPerso
 	return Rows.Num() > 0 ? Rows[0] : 0;
 }
 
-int32 EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp)
+EvsGrowth::FExpResult EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId)
 {
+	FExpResult Result;
+	if (KillerPersonId > 0)
+	{
+		FEvsPartyMember* Killer = EvsParty::Find(Roster, KillerPersonId);
+		if (Killer && Killer->bMercenary && Killer->State == EEvsMemberState::Active)
+		{
+			Result.MercenaryPersonId = KillerPersonId;
+			Result.RankUps = AddRankExp(*Killer, Exp);
+			return Result;
+		}
+	}
 	for (FEvsPartyMember& Member : Roster.Members)
 	{
 		if (Member.Protagonist && Member.State == EEvsMemberState::Active)
 		{
-			return AddExp(Member, Exp);
+			Result.HeroLevelUps = AddExp(Member, Exp);
+			break;
 		}
 	}
-	return 0;
+	return Result;
+}
+
+int32 EvsGrowth::RankExpToNext(int32 Rank)
+{
+	return 50 * Rank * Rank;	// 【暫定】仮の値
+}
+
+int32 EvsGrowth::AddRankExp(FEvsPartyMember& Member, int32 Exp)
+{
+	if (Exp <= 0 || Member.Rank >= MaxRank)
+	{
+		return 0;
+	}
+	int32 Ups = 0;
+	int64 Pool = static_cast<int64>(Member.RankExp) + Exp;
+	while (Member.Rank < MaxRank && Pool >= RankExpToNext(Member.Rank))
+	{
+		Pool -= RankExpToNext(Member.Rank);
+		++Member.Rank;
+		++Ups;
+	}
+	Member.RankExp = Member.Rank >= MaxRank ? 0 : static_cast<int32>(Pool);
+	return Ups;
+}
+
+float EvsGrowth::RankScale(int32 Rank)
+{
+	return 1.f + 0.15f * (FMath::Clamp(Rank, 1, MaxRank) - 1);	// 【暫定】仮の値
+}
+
+FString EvsGrowth::RankName(int32 Rank)
+{
+	const int32 R = FMath::Clamp(Rank, 1, MaxRank);
+	if (R == 1)
+	{
+		return TEXT("兵士");
+	}
+	if (R == MaxRank)
+	{
+		return TEXT("ゴッドハンド");
+	}
+	return FString::Printf(TEXT("【仮】階級%d"), R);
+}
+
+float EvsGrowth::MemberScale(const FEvsPartyMember& Member)
+{
+	return Member.bMercenary ? RankScale(Member.Rank) : StatScale(Member.Level);
 }
 
 FName EvsEquipment::NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job)

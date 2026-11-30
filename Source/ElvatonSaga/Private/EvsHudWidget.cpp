@@ -434,7 +434,7 @@ FText SEvsHudWidget::GetPartyText() const
 			Text += FString::Printf(TEXT("\n%s %s  Lv %d  主人公%s"), Mark, *Member->Name, Member->Level, State);
 			continue;
 		}
-		Text += FString::Printf(TEXT("\n%s %s%s  Lv %d  %d 組  %s  号令：%s%s%s"), Mark, *Member->Name, Member->bMercenary ? TEXT("（傭兵）") : TEXT(""), Member->Level, Member->Squad, *Member->Role,
+		Text += FString::Printf(TEXT("\n%s %s%s  Lv %d  %d 組  %s  号令：%s%s%s"), Mark, *Member->Name, Member->bMercenary ? *FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(Member->Rank)) : TEXT(""), Member->Level, Member->Squad, *Member->Role,
 			EvsParty::OrderName(EvsParty::EffectiveOrder(*Member, Global)), Member->bHasOrder ? TEXT("（個別）") : TEXT(""), State);
 	}
 	if (First + Window < Rows.Num())

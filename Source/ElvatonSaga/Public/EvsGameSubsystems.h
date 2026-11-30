@@ -4,6 +4,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "EvsGameTypes.h"
 #include "EvsBehavior.h"
+#include "EvsGameRules.h"
 #include "EvsGameSubsystems.generated.h"
 
 // ゲームを通して1つずつある仕組み（レベルをまたいで残る）。
@@ -101,8 +102,8 @@ public:
 	// 最初の名簿（マスターデータの people）へ戻す。
 	void ResetToInitial();
 
-	// 経験値を配る（主人公だけ。DEC-172）。主人公のレベルが上がった回数を返す。
-	int32 AwardExp(int32 Exp);
+	// 経験値を配る（DEC-172・174）：倒したのが傭兵ならその傭兵、ほかは主人公。
+	EvsGrowth::FExpResult AwardExp(int32 Exp, int32 KillerPersonId = 0);
 	bool SetMemberState(int32 PersonId, EEvsMemberState State);
 	// 戦闘で倒れた（DEC-174）：傭兵なら名簿から外し（雇い直せる）、ほかの人は戦闘不能にする。外したら true。
 	bool MarkFallen(int32 PersonId, bool& bOutRemoved);

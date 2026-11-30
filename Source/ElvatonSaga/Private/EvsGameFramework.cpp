@@ -2077,7 +2077,7 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	{
 		return false;
 	}
-	const FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member->Level, INDEX_NONE, EvsEquipment::Sum(*Member, Master->Get().Items));
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member->Level, INDEX_NONE, EvsEquipment::Sum(*Member, Master->Get().Items), EvsGrowth::MemberScale(*Member));
 	int32 UnitId = 0;
 	AEvsPlayerCharacter* Hero = nullptr;
 	if (Member->Protagonist)
@@ -2428,7 +2428,7 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			continue;
 		}
 		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member.Level, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)),
-			EvsEquipment::Sum(Member, Master->Get().Items));
+			EvsEquipment::Sum(Member, Master->Get().Items), EvsGrowth::MemberScale(Member));	// 傭兵は階級の倍率（DEC-174）
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;
 		const FVector2D Offset = ScatterOffset(Slot, 400.f);

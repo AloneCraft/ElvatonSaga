@@ -32,8 +32,25 @@ namespace EvsGrowth
 	ELVATONSAGA_API int32 AddExp(FEvsPartyMember& Member, int32 Exp);
 	// 【暫定】レベルによる能力の倍率 = 1 + 0.08 ×（レベル − 1）。体力と攻撃にだけ掛ける。
 	ELVATONSAGA_API float StatScale(int32 Level);
-	// 経験値を配る（DEC-172）：同行中の主人公だけがもらう。仲間は能力が固定で育たない。主人公のレベルが上がった回数を返す。
-	ELVATONSAGA_API int32 AwardExp(FEvsPartyRoster& Roster, int32 Exp);
+	// 経験値を配る（DEC-172・174）：敵を倒したのが同行中の傭兵（KillerPersonId）なら、その傭兵の階級の経験値になる。
+	// それ以外は同行中の主人公がもらう。物語の仲間は育たない。
+	struct FExpResult
+	{
+		int32 HeroLevelUps = 0;
+		int32 RankUps = 0;
+		int32 MercenaryPersonId = 0;	// 経験値をもらった傭兵（0 なら主人公）
+	};
+	ELVATONSAGA_API FExpResult AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId = 0);
+	// 傭兵の階級（DEC-174）。【暫定】次の階級までの経験値と強さの倍率は仮の値。
+	inline constexpr int32 MaxRank = 10;
+	ELVATONSAGA_API int32 RankExpToNext(int32 Rank);
+	// 階級の経験値を足す。上がった段の数を返す。最上の階級では貯めない。
+	ELVATONSAGA_API int32 AddRankExp(FEvsPartyMember& Member, int32 Exp);
+	ELVATONSAGA_API float RankScale(int32 Rank);
+	// 階級の名前。説明書に出る 1「兵士」と 10「ゴッドハンド」のほかは【仮】。
+	ELVATONSAGA_API FString RankName(int32 Rank);
+	// 人の強さの倍率：傭兵は階級、ほかはレベル。
+	ELVATONSAGA_API float MemberScale(const FEvsPartyMember& Member);
 }
 
 namespace EvsParty
@@ -251,7 +268,8 @@ namespace EvsWorldTime
 namespace EvsGameplay
 {
 	// 単位の種類とレベル（と装備）から、人物を生成するときの指定を作る。装備の分は、レベルの倍率を掛けた後に足す。
-	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus = FEvsEquipBonus());
+	// Scale が負なら StatScale(Level) を使う（傭兵は階級の倍率を渡す。DEC-174）。
+	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus = FEvsEquipBonus(), float Scale = -1.f);
 }
 
 // 画面の移り方（仕様書 14.01 題名画面・14.03 メニュー）。【暫定】形だけ：題名 → 遊ぶ → メニュー。

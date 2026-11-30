@@ -1066,14 +1066,34 @@ bool FEvsGameGrowthHeroOnlyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("レベルの無い人物は 1"), EvsParty::Find(Roster, 2)->Level, 1);
 	TestEqual(TEXT("定義のレベルで加わる"), EvsParty::Find(Roster, 3)->Level, 30);
 	TestEqual(TEXT("上限を超えるレベルは上限に収める"), EvsParty::Find(Roster, 4)->Level, EvsGrowth::MaxLevel);
-	const int32 Ups = EvsGrowth::AwardExp(Roster, EvsGrowth::ExpToNextLevel(1) + EvsGrowth::ExpToNextLevel(2));
+	const int32 Ups = EvsGrowth::AwardExp(Roster, EvsGrowth::ExpToNextLevel(1) + EvsGrowth::ExpToNextLevel(2)).HeroLevelUps;
 	TestEqual(TEXT("主人公は 2 つ上がる"), Ups, 2);
 	TestEqual(TEXT("主人公のレベル"), EvsParty::FindProtagonist(Roster)->Level, 3);
 	TestTrue(TEXT("仲間はレベルも経験値も変わらない"), EvsParty::Find(Roster, 2)->Level == 1 && EvsParty::Find(Roster, 2)->Exp == 0 && EvsParty::Find(Roster, 3)->Level == 30 && EvsParty::Find(Roster, 3)->Exp == 0);
 	EvsParty::Find(Roster, 1)->State = EEvsMemberState::Down;
-	TestEqual(TEXT("主人公が倒れている間はもらわない"), EvsGrowth::AwardExp(Roster, 100000), 0);
+	TestEqual(TEXT("主人公が倒れている間はもらわない"), EvsGrowth::AwardExp(Roster, 100000).HeroLevelUps, 0);
 	FEvsPartyRoster Empty;
-	TestEqual(TEXT("主人公がいなければ誰ももらわない"), EvsGrowth::AwardExp(Empty, 100000), 0);
+	TestEqual(TEXT("主人公がいなければ誰ももらわない"), EvsGrowth::AwardExp(Empty, 100000).HeroLevelUps, 0);
+
+	// 傭兵（DEC-174）：倒したのが傭兵なら、その傭兵の階級の経験値になり、主人公はもらわない。
+	EvsParty::Find(Roster, 1)->State = EEvsMemberState::Active;
+	FEvsPersonDef MercDef = MakePerson(9, TEXT("傭兵"), false);
+	EvsParty::AddMember(Roster, MercDef, Error);
+	EvsParty::Find(Roster, 9)->bMercenary = true;
+	const int32 HeroExpBefore = EvsParty::Find(Roster, 1)->Exp;
+	const EvsGrowth::FExpResult ByMerc = EvsGrowth::AwardExp(Roster, EvsGrowth::RankExpToNext(1), 9);
+	TestTrue(TEXT("傭兵が倒すと、傭兵の階級が 1 つ上がる"), ByMerc.MercenaryPersonId == 9 && ByMerc.RankUps == 1 && EvsParty::Find(Roster, 9)->Rank == 2);
+	TestTrue(TEXT("そのとき主人公はもらわない"), ByMerc.HeroLevelUps == 0 && EvsParty::Find(Roster, 1)->Exp == HeroExpBefore);
+	const EvsGrowth::FExpResult ByStory = EvsGrowth::AwardExp(Roster, 10, 2);
+	TestTrue(TEXT("物語の仲間が倒すと、主人公がもらう"), ByStory.MercenaryPersonId == 0 && EvsParty::Find(Roster, 1)->Exp == HeroExpBefore + 10);
+	TestEqual(TEXT("物語の仲間は育たない"), EvsParty::Find(Roster, 2)->Level, 1);
+	EvsGrowth::AwardExp(Roster, 100000000, 9);
+	TestTrue(TEXT("階級は 10 で止まり、貯めない"), EvsParty::Find(Roster, 9)->Rank == EvsGrowth::MaxRank && EvsParty::Find(Roster, 9)->RankExp == 0);
+	TestTrue(TEXT("階級の名前（1 は兵士、10 はゴッドハンド）"), EvsGrowth::RankName(1) == TEXT("兵士") && EvsGrowth::RankName(10) == TEXT("ゴッドハンド"));
+	TestTrue(TEXT("傭兵の強さは階級の倍率、ほかはレベルの倍率"), FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 9)), EvsGrowth::RankScale(10))
+		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 3)), EvsGrowth::StatScale(30)));
+	EvsParty::Find(Roster, 9)->State = EEvsMemberState::Down;
+	TestEqual(TEXT("倒れている傭兵が倒した扱いなら、主人公がもらう"), EvsGrowth::AwardExp(Roster, 5, 9).MercenaryPersonId, 0);
 	return true;
 }
 

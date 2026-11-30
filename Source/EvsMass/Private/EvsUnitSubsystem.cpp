@@ -431,6 +431,17 @@ bool UEvsUnitSubsystem::SetUnitLocation(int32 UnitId, const FVector& Location)
 	return true;
 }
 
+int32 UEvsUnitSubsystem::GetUnitPersonId(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 0;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Record->Entity).PersonId;
+}
+
 bool UEvsUnitSubsystem::SetUnitProgram(int32 UnitId, int32 ProgramIndex)
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

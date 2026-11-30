@@ -1,6 +1,7 @@
 #include "EvsBattleSubsystem.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
+#include "EvsGameFramework.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
@@ -141,10 +142,24 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	}
 	if (Party)
 	{
-		const int32 LeveledUp = Party->AwardExp(Type->ExpReward);
-		if (LeveledUp > 0 && Notice)
+		UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+		const int32 KillerPersonId = Units ? Units->GetUnitPersonId(Death.KillerUnitId) : 0;
+		const EvsGrowth::FExpResult Exp = Party->AwardExp(Type->ExpReward, KillerPersonId);
+		if (Exp.HeroLevelUps > 0 && Notice)
 		{
 			Notice->Post(TEXT("主人公のレベルが上がった"));
+		}
+		if (Exp.RankUps > 0)
+		{
+			const FEvsPartyMember* Merc = EvsParty::Find(Party->GetRoster(), Exp.MercenaryPersonId);
+			if (Merc && Notice)
+			{
+				Notice->Post(FString::Printf(TEXT("傭兵 %s の階級が %s に上がった"), *Merc->Name, *EvsGrowth::RankName(Merc->Rank)));
+			}
+			if (AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr)
+			{
+				GameMode->RefreshMemberStats(Exp.MercenaryPersonId);	// 強さをすぐ反映する
+			}
 		}
 	}
 	if (UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>())

@@ -291,6 +291,9 @@ struct ELVATONSAGA_API FEvsPartyMember
 	UPROPERTY() EEvsPartyOrder Order = EEvsPartyOrder::Follow;
 	// 傭兵（雇い場で雇った人。DEC-174）。倒れると名簿から外れ、雇い直す。古い保存に無ければ傭兵でない。
 	UPROPERTY() bool bMercenary = false;
+	// 傭兵の階級（1〜10）と、いまの階級になってからの経験値（原作どおり、戦うと上がる。DEC-174）。
+	UPROPERTY() int32 Rank = 1;
+	UPROPERTY() int32 RankExp = 0;
 };
 
 // 管理画面の一覧（仕様書 14.04、DEC-161・171）。選択は人物ID で持つ。
