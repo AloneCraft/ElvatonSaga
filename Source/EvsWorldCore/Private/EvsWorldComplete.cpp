@@ -1,4 +1,5 @@
 #include "EvsWorldComplete.h"
+#include "EvsCoreLog.h"
 #include "EvsTownLayout.h"
 #include "EvsWorldGenInternal.h"
 
@@ -59,84 +60,104 @@ bool EvsWorldComplete::CompleteAndPlan(FEvsWorldDoc& Doc, FEvsGenPlan& OutPlan)
 	TMap<FString, FEvsTownLayout> Layouts;
 	for (const int32 TownIndex : Order)
 	{
-		const TArray<FEvsLayoutGate> Gates = EvsTownLayout::ResolveGates(Doc, Doc.Towns[TownIndex]);
-		bool bRebuilt = false;
-		FEvsTownLayout Layout = EvsTownLayout::LayoutKeep(Doc, Doc.Towns[TownIndex], Gates, bRebuilt);
+		// 町の配置は、変えた町だけ、その結果でもう一度確かめ、変わらなくなるまで回す（最大 3 回。DEC-156）。
+		// 支道は、そのときの自動の建物をよけて引く（DEC-142）。1 回目は、あとで捨てる古い自動の建物もよけて支道を引き、その支道をよけて新しい建物を置く。
+		// 2 回目は、よける物の組が変わるので支道の道筋が変わり、新しい建物にかかって置き直されることがあった（補完が冪等でない。受入 P5、無作為な編集の試験で見つけた）。
+		// 変えなかった町は 1 回目で抜けるので、手間は増えない。
+		constexpr int32 MaxPasses = 3;
+		FEvsTownLayout LastLayout;
+		for (int32 Pass = 0; Pass < MaxPasses; ++Pass)
+		{
+			const TArray<FEvsLayoutGate> Gates = EvsTownLayout::ResolveGates(Doc, Doc.Towns[TownIndex]);
+			bool bRebuilt = false;
+			FEvsTownLayout Layout = EvsTownLayout::LayoutKeep(Doc, Doc.Towns[TownIndex], Gates, bRebuilt);
 
-		// 街路（支道は手置きの建物の位置から毎回決まるので保存しない）。
-		TArray<FEvsStreetDef> Streets;
-		TMap<FString, FString> KeyToId;
-		for (const FEvsLayoutStreet& Street : Layout.Streets)
-		{
-			if (Street.Kind == TEXT("access"))
+			// 街路（支道は手置きの建物の位置から毎回決まるので保存しない）。
+			TArray<FEvsStreetDef> Streets;
+			TMap<FString, FString> KeyToId;
+			for (const FEvsLayoutStreet& Street : Layout.Streets)
 			{
-				continue;
+				if (Street.Kind == TEXT("access"))
+				{
+					continue;
+				}
+				FEvsStreetDef Def;
+				Def.Id = Street.DocId.IsEmpty() ? EvsWorldDocOps::IssueId(Doc, TEXT("STR")) : Street.DocId;
+				Def.Kind = Street.Kind;
+				Def.WidthM = Street.WidthM;
+				for (const FVector2D& P : Street.PointsLocal)
+				{
+					Def.Points.Add(EvsWorldDocOps::QuantizePoint(P));
+				}
+				if (const FEvsGateDef* Gate = Doc.Towns[TownIndex].Gates.FindByPredicate([&Street](const FEvsGateDef& G) { return !Street.ConnectionId.IsEmpty() && G.ConnectionId == Street.ConnectionId; }))
+				{
+					Def.GateId = Gate->Id;
+				}
+				KeyToId.Add(Street.Key, Def.Id);
+				Streets.Add(MoveTemp(Def));
 			}
-			FEvsStreetDef Def;
-			Def.Id = Street.DocId.IsEmpty() ? EvsWorldDocOps::IssueId(Doc, TEXT("STR")) : Street.DocId;
-			Def.Kind = Street.Kind;
-			Def.WidthM = Street.WidthM;
-			for (const FVector2D& P : Street.PointsLocal)
-			{
-				Def.Points.Add(EvsWorldDocOps::QuantizePoint(P));
-			}
-			if (const FEvsGateDef* Gate = Doc.Towns[TownIndex].Gates.FindByPredicate([&Street](const FEvsGateDef& G) { return !Street.ConnectionId.IsEmpty() && G.ConnectionId == Street.ConnectionId; }))
-			{
-				Def.GateId = Gate->Id;
-			}
-			KeyToId.Add(Street.Key, Def.Id);
-			Streets.Add(MoveTemp(Def));
-		}
 
-		// 建物：手置き・世界固定はそのまま。自動は配置の結果で置き換える（残したものは ID と位置を保つ）。
-		TArray<FEvsBuildingDef> Buildings;
-		for (const FEvsBuildingDef& B : Doc.Towns[TownIndex].Buildings)
-		{
-			if (B.Placement != EEvsPlacement::Auto)
+			// 建物：手置き・世界固定はそのまま。自動は配置の結果で置き換える（残したものは ID と位置を保つ）。
+			TArray<FEvsBuildingDef> Buildings;
+			for (const FEvsBuildingDef& B : Doc.Towns[TownIndex].Buildings)
 			{
-				Buildings.Add(B);
+				if (B.Placement != EEvsPlacement::Auto)
+				{
+					Buildings.Add(B);
+				}
 			}
-		}
-		for (const FEvsLayoutBuilding& Placed : Layout.Buildings)
-		{
-			if (Placed.bManual)
+			for (const FEvsLayoutBuilding& Placed : Layout.Buildings)
 			{
-				continue;
+				if (Placed.bManual)
+				{
+					continue;
+				}
+				FEvsBuildingDef Def;
+				const FEvsBuildingDef* Old = Placed.DocId.IsEmpty() ? nullptr
+					: Doc.Towns[TownIndex].Buildings.FindByPredicate([&Placed](const FEvsBuildingDef& B) { return B.Id == Placed.DocId; });
+				if (Old)
+				{
+					Def = *Old;
+				}
+				else
+				{
+					Def.Id = EvsWorldDocOps::IssueId(Doc, TEXT("BLD"));
+					Def.Type = Placed.Type;
+					Def.Placement = EEvsPlacement::Auto;
+					Def.LocalPos = EvsWorldDocOps::QuantizePoint(Placed.LocalPos);
+					Def.LocalYawDeg = EvsWorldDocOps::QuantizeAngle(Placed.LocalYawDeg);
+				}
+				// 面する街路の ID。広場に面する建物（配置の「PLAZA」）など、保存した街路に当たらなければ空にする。
+				const FString* StreetId = KeyToId.Find(Placed.StreetKey);
+				const bool bStoredStreet = Streets.ContainsByPredicate([&Placed](const FEvsStreetDef& S) { return S.Id == Placed.StreetKey; });
+				Def.StreetId = StreetId ? *StreetId : (bStoredStreet ? Placed.StreetKey : FString());
+				Buildings.Add(MoveTemp(Def));
 			}
-			FEvsBuildingDef Def;
-			const FEvsBuildingDef* Old = Placed.DocId.IsEmpty() ? nullptr
-				: Doc.Towns[TownIndex].Buildings.FindByPredicate([&Placed](const FEvsBuildingDef& B) { return B.Id == Placed.DocId; });
-			if (Old)
-			{
-				Def = *Old;
-			}
-			else
-			{
-				Def.Id = EvsWorldDocOps::IssueId(Doc, TEXT("BLD"));
-				Def.Type = Placed.Type;
-				Def.Placement = EEvsPlacement::Auto;
-				Def.LocalPos = EvsWorldDocOps::QuantizePoint(Placed.LocalPos);
-				Def.LocalYawDeg = EvsWorldDocOps::QuantizeAngle(Placed.LocalYawDeg);
-			}
-			// 面する街路の ID。広場に面する建物（配置の「PLAZA」）など、保存した街路に当たらなければ空にする。
-			const FString* StreetId = KeyToId.Find(Placed.StreetKey);
-			const bool bStoredStreet = Streets.ContainsByPredicate([&Placed](const FEvsStreetDef& S) { return S.Id == Placed.StreetKey; });
-			Def.StreetId = StreetId ? *StreetId : (bStoredStreet ? Placed.StreetKey : FString());
-			Buildings.Add(MoveTemp(Def));
-		}
 
-		FEvsTownDef& Town = Doc.Towns[TownIndex];
-		if (!EvsCmpSameStreets(Town.Streets, Streets))
-		{
-			Town.Streets = MoveTemp(Streets);
-			bChanged = true;
+			FEvsTownDef& Town = Doc.Towns[TownIndex];
+			bool bTownChanged = false;
+			if (!EvsCmpSameStreets(Town.Streets, Streets))
+			{
+				Town.Streets = MoveTemp(Streets);
+				bTownChanged = true;
+			}
+			if (!EvsCmpSameBuildings(Town.Buildings, Buildings))
+			{
+				Town.Buildings = MoveTemp(Buildings);
+				bTownChanged = true;
+			}
+			LastLayout = MoveTemp(Layout);
+			bChanged |= bTownChanged;
+			if (!bTownChanged)
+			{
+				break;	// 落ち着いた
+			}
+			if (Pass == MaxPasses - 1)
+			{
+				UE_LOG(LogEvsCore, Display, TEXT("補完：町 %s の配置が %d 回で落ち着きませんでした（最後の結果を使います）"), *Town.Id, MaxPasses);
+			}
 		}
-		if (!EvsCmpSameBuildings(Town.Buildings, Buildings))
-		{
-			Town.Buildings = MoveTemp(Buildings);
-			bChanged = true;
-		}
-		Layouts.Add(Town.Id, MoveTemp(Layout));
+		Layouts.Add(Doc.Towns[TownIndex].Id, MoveTemp(LastLayout));
 	}
 
 	// 3. 計画（補完した文書から）。
