@@ -842,6 +842,13 @@ private:
 			return FReply::Handled();
 		}
 		const FString Label = Subsystem->GetFixes().IsValidIndex(Index) ? Subsystem->GetFixes()[Index].Label : FString();
+		// 「この保護を外す」は確認の窓を挟む（04「不合格のときの動き」の表。無人の実行では出さない）。
+		if (Subsystem->GetFixes().IsValidIndex(Index) && Subsystem->GetFixes()[Index].Kind == TEXT("ClearProtect") && !FApp::IsUnattended()
+			&& FMessageDialog::Open(EAppMsgType::YesNo, FText::FromString(Subsystem->GetFixes()[Index].Description + TEXT("\n\nよろしいですか？"))) != EAppReturnType::Yes)
+		{
+			SetStatus(TEXT("保護を外すのをやめました"));
+			return FReply::Handled();
+		}
 		FString Error;
 		if (Subsystem->ApplyFix(Index, Error))
 		{

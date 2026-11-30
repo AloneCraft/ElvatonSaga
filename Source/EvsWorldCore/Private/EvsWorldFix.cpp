@@ -695,6 +695,39 @@ TArray<FEvsFixSuggestion> EvsWorldFix::Suggest(const FEvsWorldDoc& Doc, const TA
 		// CHK-07 ほか：候補を出さない。
 	}
 
+	// 保護範囲との競合（04「不合格のときの動き」の表）：関係する ID の保護範囲ごとに、競合した決まりだけを外す候補（DEC-154）。
+	for (const FEvsCheckIssue& Issue : Issues)
+	{
+		if (Issue.Severity != EEvsCheckSeverity::Error || !Issue.Message.Contains(TEXT("保護範囲")))
+		{
+			continue;
+		}
+		const TCHAR* Flag = Issue.Message.Contains(TEXT("地形を残す")) ? TEXT("KeepTerrain")
+			: Issue.Message.Contains(TEXT("建物を置けない")) ? TEXT("NoBuilding")
+			: Issue.Message.Contains(TEXT("道を通せない")) ? TEXT("NoRoad") : nullptr;
+		if (!Flag)
+		{
+			continue;
+		}
+		for (const FString& Related : Issue.RelatedIds)
+		{
+			const FEvsProtectArea* Area = Doc.Protect.Areas.FindByPredicate([&Related](const FEvsProtectArea& A) { return A.Id == Related; });
+			if (!Area || !First(TEXT("ClearProtect"), Related + TEXT("|") + Flag))
+			{
+				continue;
+			}
+			FEvsFixSuggestion Fix;
+			Fix.CheckId = Issue.CheckId;
+			Fix.TargetId = Area->Id;
+			Fix.Kind = TEXT("ClearProtect");
+			Fix.ProtectFlag = Flag;
+			const TCHAR* FlagName = FCString::Strcmp(Flag, TEXT("KeepTerrain")) == 0 ? TEXT("地形を残す") : FCString::Strcmp(Flag, TEXT("NoBuilding")) == 0 ? TEXT("建物を置かない") : TEXT("道を通さない");
+			Fix.Label = FString::Printf(TEXT("この保護を外す（「%s」の「%s」）"), *Area->Name, FlagName);
+			Fix.Description = FString::Printf(TEXT("保護範囲 %s の「%s」の決まりだけを外します（範囲は残します）。%s と競合しています"), *Area->Id, FlagName, *Issue.TargetId);
+			Out.Add(Fix);
+		}
+	}
+
 	// 一覧がそろってから、説明の文を作る。
 	for (FEvsFixSuggestion& Fix : Out)
 	{
@@ -708,6 +741,19 @@ TArray<FEvsFixSuggestion> EvsWorldFix::Suggest(const FEvsWorldDoc& Doc, const TA
 
 bool EvsWorldFix::Apply(FEvsWorldDoc& Doc, const FEvsFixSuggestion& Fix, FString& OutError)
 {
+	if (Fix.Kind == TEXT("ClearProtect"))
+	{
+		EvsWorldEdit::FProtectSettings Settings;
+		if (Fix.ProtectFlag == TEXT("KeepTerrain")) { Settings.KeepTerrain = false; }
+		else if (Fix.ProtectFlag == TEXT("NoBuilding")) { Settings.NoBuilding = false; }
+		else if (Fix.ProtectFlag == TEXT("NoRoad")) { Settings.NoRoad = false; }
+		else
+		{
+			OutError = FString::Printf(TEXT("外す決まりが分かりません: %s"), *Fix.ProtectFlag);
+			return false;
+		}
+		return EvsWorldEdit::SetProtectArea(Doc, Fix.TargetId, Settings, OutError);
+	}
 	if (Fix.Kind == TEXT("MoveTown"))
 	{
 		return EvsWorldEdit::MoveTown(Doc, Fix.TargetId, Fix.Position, OutError);

@@ -12,6 +12,7 @@
 //   CHK-04（固定建物が範囲外）  ：該当する建物の一覧（MakeManual。町に追従させる）。
 //   CHK-05・CHK-06（建物）      ：試した位置から 1m 刻みで最大 20m まで探し、合格する最も近い位置（MoveBuilding）。
 //   CHK-08（橋）                ：同じ川で、長さと角度の条件を満たす最も近い渡河点（FixBridgeAt）。
+//   保護範囲との競合            ：競合する保護範囲の、競合した決まりだけを外す（ClearProtect。DEC-154）。範囲そのものは消さない。
 //   CHK-07 ほか                 ：候補を出さない。
 //
 // 見つからなければ候補を出さない（成功を装わない）。候補を使っても検査は省略しない（呼び出し側が編集として当て、検査し直す）。
@@ -25,7 +26,8 @@ struct EVSWORLDCORE_API FEvsFixSuggestion
 {
 	FString CheckId;			// "CHK-03" など
 	FString TargetId;			// 町・建物・接続の ID（MakeManual は町の ID）
-	FString Kind;				// "MoveTown" / "MoveBuilding" / "SetRadius" / "MakeManual" / "FixBridgeAt"
+	FString Kind;				// "MoveTown" / "MoveBuilding" / "SetRadius" / "MakeManual" / "FixBridgeAt" / "ClearProtect"
+	FString ProtectFlag;		// ClearProtect のとき：外す決まり（"KeepTerrain" / "NoBuilding" / "NoRoad"）。TargetId は保護範囲の ID
 	FVector2D Position = FVector2D::ZeroVector;	// 候補の位置（町：世界座標の中心、建物：町座標、橋：世界座標の渡河点）
 	double YawDeg = 0.0;		// 建物の向き（町座標）
 	double RadiusM = 0.0;		// SetRadius のとき

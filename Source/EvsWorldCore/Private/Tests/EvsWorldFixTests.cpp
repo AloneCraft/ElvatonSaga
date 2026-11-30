@@ -334,4 +334,36 @@ bool FEvsWorldFixBasicTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 保護範囲との競合（DEC-154）：町のならす範囲が「地形を残す」保護範囲にかかると、その決まりだけを外す候補が出る。当てると競合が消え、範囲は残る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldFixClearProtectTest, "Evs.Core.WorldFix.ClearProtect", EvsFixTestFlags)
+bool FEvsWorldFixClearProtectTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc = EvsFixMakeDoc();
+	const FString Town = EvsFixAddTown(Doc, 0.0, 0.0, 100.0);
+	FEvsProtectArea Area;
+	Area.Id = EvsWorldDocOps::IssueId(Doc, TEXT("PRT"));
+	Area.Name = TEXT("庭園");
+	Area.Polygon = { FVector2D(110.0, -20.0), FVector2D(150.0, -20.0), FVector2D(150.0, 20.0), FVector2D(110.0, 20.0) };	// 半径 + 40m の内側
+	Doc.Protect.Areas.Add(Area);
+	const TArray<FEvsCheckIssue> Issues = EvsFixRun(Doc);
+	if (!TestTrue(FString::Printf(TEXT("準備：町が保護範囲と競合する誤りがある。実際の結果：%s"), *EvsFixDescribe(Issues)), EvsFixHasError(Issues, { TEXT("CHK-03") }, Area.Id)))
+	{
+		return false;
+	}
+	const TArray<FEvsFixSuggestion> Fixes = EvsWorldFix::Suggest(Doc, Issues);
+	const FEvsFixSuggestion* Fix = EvsFixFind(Fixes, TEXT("ClearProtect"), Area.Id);
+	if (!TestNotNull(TEXT("「この保護を外す」の候補が出る"), Fix))
+	{
+		return false;
+	}
+	TestEqual(TEXT("外すのは「地形を残す」"), Fix->ProtectFlag, FString(TEXT("KeepTerrain")));
+	TestTrue(TEXT("ボタンの文に「この保護を外す」と範囲の名前が入る"), Fix->Label.Contains(TEXT("この保護を外す")) && Fix->Label.Contains(TEXT("庭園")));
+	FString Error;
+	TestTrue(TEXT("候補を当てられる"), EvsWorldFix::Apply(Doc, *Fix, Error));
+	const FEvsProtectArea* After = Doc.Protect.Areas.FindByPredicate([&Area](const FEvsProtectArea& A) { return A.Id == Area.Id; });
+	TestTrue(TEXT("範囲は残り、「地形を残す」だけが外れる"), After && !After->KeepTerrain && After->NoBuilding && After->NoRoad);
+	TestFalse(TEXT("当てると、保護範囲との競合が消える"), EvsFixHasError(EvsFixRun(Doc), { TEXT("CHK-03") }, Area.Id));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
