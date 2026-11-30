@@ -53,7 +53,12 @@ double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 
 UMaterialInstanceDynamic* EvsVisual::MakeColorMaterial(UObject* Outer, const FLinearColor& Color)
 {
-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	// 仮の単色のマテリアル（06 の M_EvsFlat。Tools/make_materials.py で作る）。無ければエンジンの基本形のマテリアルに戻す。
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Evs/Materials/M_EvsFlat.M_EvsFlat"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Base)
+	{
+		Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	}
 	if (!Base)
 	{
 		return nullptr;
@@ -102,7 +107,37 @@ void EvsVisual::AppendBox(FDynamicMesh3& Mesh, const FVector3d& Min, const FVect
 	AppendQuad(Mesh, P100, P110, P111, P101, FVector3d(1, 0, 0));
 }
 
-void EvsVisual::CommitMesh(UDynamicMeshComponent* Component, FDynamicMesh3&& Mesh, const FLinearColor& Color)
+void EvsVisual::CommitWater(UDynamicMeshComponent* Component, FDynamicMesh3&& Mesh, const FLinearColor& Color, float Opacity)
+{
+	if (!Component)
+	{
+		return;
+	}
+	Mesh.EnableVertexNormals(FVector3f::UnitZ());
+	UE::Geometry::FMeshNormals::QuickComputeVertexNormals(Mesh);
+	Component->SetMesh(MoveTemp(Mesh));
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetCanEverAffectNavigation(false);
+	Component->CastShadow = false;
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Evs/Materials/M_EvsWater.M_EvsWater"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (Base)
+	{
+		if (UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Base, Component))
+		{
+			Material->SetVectorParameterValue(TEXT("Color"), Color);
+			Material->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+			Component->SetMaterial(0, Material);
+		}
+	}
+	else if (UMaterialInstanceDynamic* Material = MakeColorMaterial(Component, Color))
+	{
+		Component->SetMaterial(0, Material);	// 【暫定】半透明のマテリアルが無いときは不透明の単色（成功を装わず記録に出す）
+		UE_LOG(LogTemp, Warning, TEXT("M_EvsWater がありません。水面を不透明の単色で描きます（Tools/make_materials.py で作ってください）"));
+	}
+	Component->NotifyMeshUpdated();
+}
+
+void EvsVisual::CommitMesh(UDynamicMeshComponent* Component, FDynamicMesh3&& Mesh, const FLinearColor& Color, const FLinearColor* SecondColor)
 {
 	if (!Component)
 	{
@@ -116,6 +151,13 @@ void EvsVisual::CommitMesh(UDynamicMeshComponent* Component, FDynamicMesh3&& Mes
 	if (UMaterialInstanceDynamic* Material = MakeColorMaterial(Component, Color))
 	{
 		Component->SetMaterial(0, Material);
+	}
+	if (SecondColor)
+	{
+		if (UMaterialInstanceDynamic* Material = MakeColorMaterial(Component, *SecondColor))
+		{
+			Component->SetMaterial(1, Material);
+		}
 	}
 	Component->NotifyMeshUpdated();
 }
@@ -330,9 +372,18 @@ void AEvsGeneratedActor::BuildBuilding(const FVector& SizeM, const FEvsBuildingS
 	{
 		EvsVisual::AppendBox(Mesh, FVector3d(HX - Wall, -DoorHalf, DoorTop), FVector3d(HX, DoorHalf, RoofBottom));
 	}
-	// 平らな屋根。
+	// 平らな屋根（濃い灰。マテリアルの番号 1。06「形の作り方」）。
+	const int32 RoofFirst = Mesh.MaxTriangleID();
 	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, RoofBottom), FVector3d(HX, HY, Top));
-	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+	Mesh.EnableAttributes();
+	Mesh.Attributes()->EnableMaterialID();
+	UE::Geometry::FDynamicMeshMaterialAttribute* MaterialIds = Mesh.Attributes()->GetMaterialID();
+	for (const int32 Tri : Mesh.TriangleIndicesItr())
+	{
+		MaterialIds->SetValue(Tri, Tri >= RoofFirst ? 1 : 0);
+	}
+	const FLinearColor RoofColor(0.18f, 0.18f, 0.20f);
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color, &RoofColor);
 }
 
 void AEvsGeneratedActor::BuildVegetation(const TArray<FTransform>& Trees, const TArray<FTransform>& Shrubs)

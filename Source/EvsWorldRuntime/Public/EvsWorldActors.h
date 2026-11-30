@@ -24,8 +24,10 @@ namespace EvsVisual
 	// 軸に沿った箱を足す。単位は cm。
 	EVSWORLDRUNTIME_API void AppendBox(UE::Geometry::FDynamicMesh3& Mesh, const FVector3d& Min, const FVector3d& Max);
 
-	// 動的メッシュへ形を入れ、衝突を「形そのまま」で有効にする。
-	EVSWORLDRUNTIME_API void CommitMesh(UDynamicMeshComponent* Component, UE::Geometry::FDynamicMesh3&& Mesh, const FLinearColor& Color);
+	// 動的メッシュへ形を入れ、衝突を「形そのまま」で有効にする。マテリアルの番号 1 の三角形があれば、そこは SecondColor で塗る（建物の屋根など）。
+	EVSWORLDRUNTIME_API void CommitMesh(UDynamicMeshComponent* Component, UE::Geometry::FDynamicMesh3&& Mesh, const FLinearColor& Color, const FLinearColor* SecondColor = nullptr);
+	// 水面：半透明（/Game/Evs/Materials/M_EvsWater）で、当たりを持たない（06「形の作り方」の川の水面。DEC-163）。
+	EVSWORLDRUNTIME_API void CommitWater(UDynamicMeshComponent* Component, UE::Geometry::FDynamicMesh3&& Mesh, const FLinearColor& Color, float Opacity = 0.55f);
 
 	// 人物の仮のモデル（DEC-131）：エンジンの三人称の雛形のマネキン（Content/Characters/Mannequins。Tools/setup_mannequin.bat で写す）。
 	// 【暫定】正式な人物のモデルが決まるまで使う（仕様書 16.02）。読めなければ null を返し、呼ぶ側は円柱に戻す（成功を装わない）。
@@ -154,6 +156,10 @@ public:
 
 	// 中の詰まった箱を作る（地面の板など）。底面の中心がアクターの位置。SizeM は (X, Y, 高さ)。
 	void BuildSolidBox(const FVector& SizeM, const FLinearColor& Color);
+#if WITH_EDITOR
+	// 生成物はビューポートで選べない（意味データから作る物で、直接さわらない。06「生成物アクター」。DEC-163）。
+	virtual bool IsSelectable() const override { return false; }
+#endif
 	// 橋（06「形の作り方」。DEC-151）：部品の原点は橋面の上の中央、+X が長さの向き。橋面の板（厚さ 0.5m）、両側の欄干（高さ 1.0m・厚さ 0.3m）、
 	// 両端の橋台（長さ 4m。地面まで）、橋脚（幅 1m。PiersCm の各点 (X, 下端の Z)）。StartGroundCm・EndGroundCm は両端の地面の高さ（橋面からの差、cm）。
 	void BuildBridge(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color);

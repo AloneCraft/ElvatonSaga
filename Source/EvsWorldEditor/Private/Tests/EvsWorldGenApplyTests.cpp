@@ -117,7 +117,7 @@ bool FEvsWorldGenApplyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("街道が計画の数だけ置かれる"), CountKind(World, TEXT("Highway")), Plan.Highways.Num());
 	TestEqual(TEXT("建物の数は、試験世界の3つの町の種類ごとの数の合計（30 + 20 + 10 棟）"), Plan.Buildings.Num(), 60);
 	// 川（中央の川 1本）の水面と、街道が川を渡る橋（A–B と B–C の 2 つ）。街路・街道・建物の数は川を足す前と同じ（川は街路・街道・建物の数に影響しない）。
-	TestEqual(TEXT("川の水面が計画の数だけ置かれる"), CountKind(World, TEXT("River")), Plan.Rivers.Num());
+	TestEqual(TEXT("川の水面が計画の数だけ置かれる"), CountKind(World, TEXT("RiverSurface")), Plan.Rivers.Num());
 	TestEqual(TEXT("橋が計画の数だけ置かれる"), CountKind(World, TEXT("Bridge")), Plan.Bridges.Num());
 	TestEqual(TEXT("試験世界の川は 1 本"), Plan.Rivers.Num(), 1);
 	TestEqual(TEXT("試験世界の橋は 2 つ（A–B と B–C）"), Plan.Bridges.Num(), 2);

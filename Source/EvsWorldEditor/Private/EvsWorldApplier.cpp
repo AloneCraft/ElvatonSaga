@@ -363,7 +363,7 @@ namespace
 			PrevLeft = Left;
 			PrevRight = Right;
 		}
-		EvsVisual::CommitMesh(Actor->MeshComponent, MoveTemp(Mesh), Color);
+		EvsVisual::CommitWater(Actor->MeshComponent, MoveTemp(Mesh), Color);	// 半透明・当たりなし（DEC-163）
 	}
 }
 
@@ -626,7 +626,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
 		if (!Want(River.RiverId)) { continue; }
-		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("River"), Result.PlanHash, FVector::ZeroVector, 0.0))
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("RiverSurface"), Result.PlanHash, FVector::ZeroVector, 0.0))
 		{
 			BuildRiverWater(Actor, River, FLinearColor::FromSRGBColor(FColor(20, 70, 170)));
 			Actor->SetActorEnableCollision(false);
@@ -735,7 +735,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 				}
 			}
 			const FString TileId = FString::Printf(TEXT("VEG_%d_%d"), Key.X, Key.Y);
-			if (AEvsGeneratedActor* Actor = SpawnGenerated(World, TileId, TEXT("Vegetation"), Result.PlanHash, FVector::ZeroVector, 0.0))
+			if (AEvsGeneratedActor* Actor = SpawnGenerated(World, TileId, TEXT("VegetationTile"), Result.PlanHash, FVector::ZeroVector, 0.0))
 			{
 				Actor->BuildVegetation(Trees, Shrubs);
 				++Result.VegetationTiles;

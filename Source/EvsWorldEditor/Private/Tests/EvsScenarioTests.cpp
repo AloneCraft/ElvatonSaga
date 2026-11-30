@@ -107,7 +107,7 @@ namespace EvsScnTest
 		int32 Count = 0;
 		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
 		{
-			if (It->Kind != FName(TEXT("Vegetation")))
+			if (It->Kind != FName(TEXT("VegetationTile")))
 			{
 				continue;
 			}
