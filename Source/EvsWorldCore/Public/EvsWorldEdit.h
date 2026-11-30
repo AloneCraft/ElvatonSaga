@@ -89,6 +89,12 @@ namespace EvsWorldEdit
 	// 手置き・世界固定の建物は残す。
 	EVSWORLDCORE_API bool RelayoutTown(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError);
 
+	// 町の門を付け直す（03 の G4「門」。DEC-152）：門（固定の門も）と、保存された街路・自動の建物を捨て、補完に作り直させる。
+	// 新しい門は相手の町への方位に向く。手置き・世界固定の建物は残す。
+	EVSWORLDCORE_API bool ResetGates(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError);
+	// 世界の種を変える（04「編集操作の一覧」。全再生成）。今と同じ値や 0 以下は断る。
+	EVSWORLDCORE_API bool SetWorldSeed(FEvsWorldDoc& Doc, int64 NewSeed, FString& OutError);
+
 	// 保護範囲を足す（02「protect.json」）。多角形は世界座標の単純多角形（3〜32 点）。4 つの決まり（地形を守る・道／植生／建物を置かない）はすべて真で始める。
 	EVSWORLDCORE_API bool AddProtectArea(FEvsWorldDoc& Doc, const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError);
 	// 保護範囲の決まりを変える。入っている物だけ変える。

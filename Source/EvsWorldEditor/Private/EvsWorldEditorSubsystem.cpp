@@ -1531,6 +1531,62 @@ bool UEvsWorldEditorSubsystem::AddProtectArea(const TArray<FVector2D>& Polygon, 
 	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::AddProtectArea(D, Polygon, OutAreaId, OutError); }, OutError);
 }
 
+bool UEvsWorldEditorSubsystem::ResetGates(const FString& TownId, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::ResetGates(D, TownId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::SetWorldSeed(int64 NewSeed, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::SetWorldSeed(D, NewSeed, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::ExpandToNewWorld(const FString& Mode, int32 SizeM, FString& OutWorldId, FString& OutSummary, FString& OutError)
+{
+	if (!bOpen)
+	{
+		OutError = TEXT("世界を開いていません");
+		return false;
+	}
+	if (bDirty)
+	{
+		OutError = TEXT("未保存の変更があります。先に保存してください（保存した世界を広げます）");
+		return false;
+	}
+	const FString Base = Doc.World.WorldId + (Mode == TEXT("border") ? FString::Printf(TEXT("_b%d"), SizeM) : FString::Printf(TEXT("_s%d"), SizeM));
+	OutWorldId = Base;
+	for (int32 N = 2; FPaths::DirectoryExists(GetWorldDirectory(OutWorldId)); ++N)
+	{
+		OutWorldId = FString::Printf(TEXT("%s_%d"), *Base, N);	// 前に作った世界は上書きしない
+	}
+	TMap<FString, FString> Args;
+	Args.Add(TEXT("world"), Doc.World.WorldId);
+	Args.Add(TEXT("op"), TEXT("expand"));
+	Args.Add(TEXT("mode"), Mode);
+	Args.Add(TEXT("size"), FString::FromInt(SizeM));
+	Args.Add(TEXT("out"), OutWorldId);
+	const FEvsCliResult Result = EvsWorldCli::Run(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData")), Args);
+	if (Result.ExitCode == 2)
+	{
+		OutError = FString::Join(Result.Messages, TEXT(" / "));
+		return false;
+	}
+	FString ReportPath;
+	if (Result.Report.IsValid())
+	{
+		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Reports"));
+		IFileManager::Get().MakeDirectory(*Dir, true);
+		ReportPath = Dir / FString::Printf(TEXT("expand_%s.json"), *OutWorldId);
+		FString Text;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
+		FJsonSerializer::Serialize(Result.Report.ToSharedRef(), Writer);
+		FFileHelper::SaveStringToFile(Text, *ReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	}
+	OutSummary = FString::Printf(TEXT("%s。生成コアの検査のみ（レベルへは反映しません）。%s。報告：%s"), *FString::Join(Result.Messages, TEXT(" / ")),
+		Result.ExitCode == 0 ? TEXT("検査に合格") : TEXT("検査に誤りがあります"), *ReportPath);
+	return true;
+}
+
 bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVector& OutCenterCm)
 {
 	if (!bOpen)

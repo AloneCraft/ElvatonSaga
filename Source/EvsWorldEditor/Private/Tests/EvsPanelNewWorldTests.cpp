@@ -261,6 +261,30 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("何も選んでいなければ、右クリックの項目は出ない"), Panel->GetContextActions().Num(), 0);
 	}
 
+	// 9. 検査だけ実行・門を付け直す・世界の種を変える・マップを広げる（DEC-152）。
+	{
+		using EvsWorldPanelDetail::EEvsContextAction;
+		Panel->ClickCheckOnly();
+		TestTrue(TEXT("検査だけ実行できる"), Step(TEXT("検査だけ実行")).Contains(TEXT("検査だけ実行しました")));
+		Panel->SelectRow(TownA);
+		TestTrue(TEXT("町の右クリックに「門を付け直す」が出る"), Panel->GetContextActions().Contains(EEvsContextAction::ResetGates));
+		Panel->ClickContext(EEvsContextAction::ResetGates);
+		TestTrue(TEXT("門を付け直せる"), Step(TEXT("門を付け直す")).Contains(TEXT("門を付け直しました")));
+		const int64 OldSeed = Subsystem->GetDoc().World.Seed;
+		const int32 NewSeed = static_cast<int32>(OldSeed % 900000) + 11;
+		Panel->ClickSetWorldSeed(NewSeed);
+		TestTrue(TEXT("世界の種を変えられる"), Step(TEXT("世界の種を変える")).Contains(TEXT("世界の種を")) && Subsystem->GetDoc().World.Seed == NewSeed);
+		Panel->ClickExpand(0);
+		TestTrue(TEXT("未保存のときは、マップを広げるのを断る"), Step(TEXT("未保存で広げる")).Contains(TEXT("先に保存")));
+		Panel->ClickSave();
+		Panel->ClickExpand(0);
+		const FString Expanded = Step(TEXT("マップを広げる"));
+		TestTrue(TEXT("マップを広げると、別名の世界として保存し、レベルへは反映しない旨が出る"), Expanded.Contains(TEXT("8064")) && Expanded.Contains(TEXT("レベルへは反映しません")));
+		const FString NewDir = UEvsWorldEditorSubsystem::GetWorldDirectory(WorldId + TEXT("_b8064"));
+		TestTrue(TEXT("広げた世界のフォルダーができる"), FPaths::DirectoryExists(NewDir));
+		IFileManager::Get().DeleteDirectory(*NewDir, false, true);	// 試験で作った世界を片付ける
+	}
+
 	// 8. 保護範囲を足すボタン（DEC-147）。
 	{
 		const int32 AreasBefore = Subsystem->GetDoc().Protect.Areas.Num();

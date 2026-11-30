@@ -133,6 +133,12 @@ public:
 	bool DuplicateBuilding(const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError);
 	// 要素（町・建物・街道）の位置へ、ビューポートの視点を移す。移した先の中心（cm）を返す。要素が無ければ false。
 	bool FocusViewportOn(const FString& SemanticId, FVector& OutCenterCm);
+	// 町の門を付け直す・世界の種を変える（DEC-152）。検査の流れを通る。
+	bool ResetGates(const FString& TownId, FString& OutError);
+	bool SetWorldSeed(int64 NewSeed, FString& OutError);
+	// マップを広げる（05「マップを広げる」。DEC-152）：保存した世界を、Mode（border か spacing）で SizeM へ広げ、別名の世界として保存して検査する。
+	// レベルへは反映しない（M1 で反映できるのは 4032m だけ）。未保存の変更があるときは断る。OutWorldId は保存した世界 ID、OutSummary は結果の文。
+	bool ExpandToNewWorld(const FString& Mode, int32 SizeM, FString& OutWorldId, FString& OutSummary, FString& OutError);
 	// 世界座標の点（m）へ視点を移す（検査の行を選んだとき。DEC-150）。高さは地面に合わせる。移した先の中心（cm）を返す。
 	FVector FocusViewportOnPoint(const FVector2D& PointM, double ExtentM = 30.0);
 	// 最後に視点を移した先（cm）。試験で確かめるため。

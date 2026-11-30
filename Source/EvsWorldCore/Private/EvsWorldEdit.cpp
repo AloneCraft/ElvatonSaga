@@ -1015,3 +1015,44 @@ bool EvsWorldEdit::SetRiver(FEvsWorldDoc& Doc, const FString& RiverId, TOptional
 		return true;
 	});
 }
+
+bool EvsWorldEdit::ResetGates(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsTownDef* Town = Work.FindTown(TownId);
+		if (!Town)
+		{
+			OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+			return false;
+		}
+		if (Town->Gates.Num() == 0)
+		{
+			OutError = FString::Printf(TEXT("町 %s には門がありません（街道がつながっていません）"), *TownId);
+			return false;
+		}
+		Town->Gates.Reset();
+		Town->Streets.Reset();
+		Town->Buildings.RemoveAll([](const FEvsBuildingDef& B) { return B.Placement == EEvsPlacement::Auto; });
+		return true;
+	});
+}
+
+bool EvsWorldEdit::SetWorldSeed(FEvsWorldDoc& Doc, int64 NewSeed, FString& OutError)
+{
+	if (NewSeed <= 0)
+	{
+		OutError = FString::Printf(TEXT("世界の種は 1 以上です: %lld"), NewSeed);
+		return false;
+	}
+	if (NewSeed == Doc.World.Seed)
+	{
+		OutError = FString::Printf(TEXT("世界の種は、もう %lld です"), NewSeed);
+		return false;
+	}
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		Work.World.Seed = NewSeed;
+		return true;
+	});
+}

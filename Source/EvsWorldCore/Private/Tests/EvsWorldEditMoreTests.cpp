@@ -452,4 +452,58 @@ bool FEvsPlanHashInputsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 門を付け直す・世界の種を変える（DEC-152）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldEditGatesSeedTest, "Evs.Core.WorldEdit.GatesAndSeed", EvsMoreTestFlags)
+bool FEvsWorldEditGatesSeedTest::RunTest(const FString& Parameters)
+{
+	FEvsMoreFixture Fx;
+	if (!EvsMoreMakeFixture(*this, Fx))
+	{
+		return false;
+	}
+	FEvsWorldDoc& Doc = Fx.Doc;
+	EvsWorldComplete::Complete(Doc);
+	FEvsTownDef* Town = Doc.FindTown(Fx.TownA);
+	if (!TestTrue(TEXT("町 A に門がある"), Town && Town->Gates.Num() == 1))
+	{
+		return false;
+	}
+	// 門を、方位から 40 度ずらして固定する（補完しても動かない）。
+	Town->Gates[0].AngleDeg = 40.0;
+	Town->Gates[0].AngleFixed = true;
+	EvsWorldComplete::Complete(Doc);
+	TestTrue(TEXT("固定の門は、補完しても動かない"), FMath::IsNearlyEqual(Doc.FindTown(Fx.TownA)->Gates[0].AngleDeg, 40.0, 0.01));
+	FString Error;
+	TestTrue(TEXT("門を付け直せる"), EvsWorldEdit::ResetGates(Doc, Fx.TownA, Error));
+	EvsWorldComplete::Complete(Doc);
+	const FEvsTownDef* After = Doc.FindTown(Fx.TownA);
+	if (TestTrue(TEXT("付け直した後も門がある"), After && After->Gates.Num() == 1))
+	{
+		// 町 A (-800, 0) から町 B (800, 0) への方位は 0 度（町は回していない）。
+		TestTrue(FString::Printf(TEXT("門が相手の町への方位に向く（%.1f 度）"), After->Gates[0].AngleDeg), FMath::Abs(FMath::FindDeltaAngleDegrees(After->Gates[0].AngleDeg, 0.0)) < 1.0);
+		TestFalse(TEXT("付け直した門は固定ではない"), After->Gates[0].AngleFixed);
+		TestTrue(TEXT("手置きの建物は残る"), After->Buildings.ContainsByPredicate([&Fx](const FEvsBuildingDef& B) { return B.Id == Fx.Building; }));
+	}
+	EvsMoreValid(*this, TEXT("門を付け直した後"), Doc);
+	{
+		const FEvsWorldDoc Before = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("無い町の門"), EvsWorldEdit::ResetGates(Doc, TEXT("TWN-999999"), Error), Error, Doc, Before);
+	}
+
+	const int64 OldSeed = Doc.World.Seed;
+	const FString OldHash = EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc));
+	TestTrue(TEXT("世界の種を変えられる"), EvsWorldEdit::SetWorldSeed(Doc, OldSeed + 7, Error));
+	TestEqual(TEXT("世界の種が変わる"), Doc.World.Seed, OldSeed + 7);
+	TestNotEqual(TEXT("世界の種を変えると、計画ハッシュが変わる"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)), OldHash);
+	{
+		const FEvsWorldDoc Before = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("同じ種"), EvsWorldEdit::SetWorldSeed(Doc, Doc.World.Seed, Error), Error, Doc, Before);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("0 の種"), EvsWorldEdit::SetWorldSeed(Doc, 0, Error), Error, Doc, Before);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -40,6 +40,7 @@ namespace EvsWorldPanelDetail
 		Duplicate,			// 建物：複製する
 		Focus,				// ここへ視点を移す
 		Relayout,			// 町：再レイアウト
+		ResetGates,			// 町：門を付け直す
 		ToggleWorldFixed,	// 建物：世界固定にする／解除する
 	};
 
@@ -168,6 +169,7 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Save", "保存"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSave)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Apply", "生成して反映"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSync)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Regenerate", "全再生成"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRegenerate)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("CheckOnly", "検査だけ実行"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnCheckOnly)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Passage", "通行検査"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnPassage)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("PassagePie", "通行検査を PIE で見る"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnPassagePie)) ]
 			]
@@ -256,6 +258,25 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectFrom", "選んだ町を街道の起点にする"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnMarkConnectFrom)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectTo", "起点の町と選んだ町を街道でつなぐ"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnConnectTo)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("AddProtect", "保護範囲を足す（カメラの真下に 40m 四方）"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnAddProtectAtCamera)) ]
+			]
+			// 世界の種を変える・マップを広げる（04「編集操作の一覧」、05「マップを広げる」。DEC-152）。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)[ SNew(STextBlock).Text(LOCTEXT("WorldSeedLabel", "世界の種")) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ SAssignNew(WorldSeedBox, SSpinBox<int32>).MinValue(1).MaxValue(999999).Delta(1).MinDesiredWidth(80.f).Value(1) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("SetWorldSeed", "世界の種を変える（全再生成）"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSetWorldSeed)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(12.f, 0.f, 4.f, 0.f)
+				[
+					SAssignNew(ExpandCombo, SComboBox<TSharedPtr<FString>>)
+					.OptionsSource(&ExpandOptions)
+					.OnGenerateWidget_Lambda([](TSharedPtr<FString> Option) { return SNew(STextBlock).Text(FText::FromString(*Option)); })
+					.OnSelectionChanged_Lambda([this](TSharedPtr<FString> Option, ESelectInfo::Type) { ExpandChoice = FMath::Max(0, ExpandOptions.IndexOfByKey(Option)); })
+					[
+						SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(ExpandOptions.IsValidIndex(ExpandChoice) ? *ExpandOptions[ExpandChoice] : FString()); })
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Expand", "マップを広げる"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnExpand)) ]
 			]
 			// 取り消し・やり直し（Ctrl+Z・Ctrl+Y も同じ。このタブに入力の焦点があるとき）。押せるのは、戻せる操作があるときだけ。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -416,6 +437,9 @@ public:
 	FReply ClickPassagePie(bool bShort) { return StartPassagePie(bShort); }
 	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
 	FReply ClickAddProtectAt(const FVector2D& CenterM) { return AddProtectNear(CenterM); }
+	FReply ClickCheckOnly() { return OnCheckOnly(); }
+	FReply ClickSetWorldSeed(int32 Seed) { WorldSeedBox->SetValue(Seed); return OnSetWorldSeed(); }
+	FReply ClickExpand(int32 Choice) { ExpandChoice = Choice; return OnExpand(); }
 	FReply ClickMarkConnectFrom() { return OnMarkConnectFrom(); }
 	FReply ClickConnectTo() { return OnConnectTo(); }
 	FReply ClickUndo() { return OnUndo(); }
@@ -976,7 +1000,7 @@ private:
 		}
 		if (Item->bTown)
 		{
-			return { EEvsContextAction::AddBuilding, EEvsContextAction::AddTown, EEvsContextAction::Remove, EEvsContextAction::Focus, EEvsContextAction::Relayout };
+			return { EEvsContextAction::AddBuilding, EEvsContextAction::AddTown, EEvsContextAction::Remove, EEvsContextAction::Focus, EEvsContextAction::Relayout, EEvsContextAction::ResetGates };
 		}
 		if (Item->bRoad)
 		{
@@ -995,6 +1019,7 @@ private:
 		case EEvsContextAction::Duplicate: return TEXT("建物を複製する");
 		case EEvsContextAction::Focus: return TEXT("ここへ視点を移す");
 		case EEvsContextAction::Relayout: return TEXT("町を再レイアウト（自動の街路と建物を作り直す）");
+		case EEvsContextAction::ResetGates: return TEXT("門を付け直す（相手の町への方位へ）");
 		case EEvsContextAction::ToggleWorldFixed:
 		{
 			const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
@@ -1078,6 +1103,17 @@ private:
 			else
 			{
 				SetStatus(TEXT("再レイアウトできません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		case EEvsContextAction::ResetGates:
+			if (Subsystem->ResetGates(Item->Id, Error))
+			{
+				ApplyAndReport(FString::Printf(TEXT("町 %s の門を付け直しました（未保存）"), *Item->Id));
+			}
+			else
+			{
+				SetStatus(TEXT("門を付け直せません：") + Error);
 				RefreshCheckList();
 			}
 			return FReply::Handled();
@@ -1392,6 +1428,60 @@ private:
 		return AddTownNear(Center);
 	}
 
+	// 検査だけ実行（05 の上の並び）：反映せずに検査し、一覧を更新する。
+	FReply OnCheckOnly()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		const FEvsCheckReport& Report = Subsystem->RunCheck();
+		RefreshCheckList();
+		SetStatus(TEXT("検査だけ実行しました（反映はしていません）。") + MakeCheckSummary(Report));
+		return FReply::Handled();
+	}
+
+	FReply OnSetWorldSeed()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		FString Error;
+		const int64 Seed = WorldSeedBox->GetValue();
+		if (Subsystem->SetWorldSeed(Seed, Error))
+		{
+			ApplyAndReport(FString::Printf(TEXT("世界の種を %lld に変えました（全部を作り直します。未保存）"), Seed));
+		}
+		else
+		{
+			SetStatus(TEXT("世界の種を変えられません：") + Error);
+			RefreshCheckList();
+		}
+		return FReply::Handled();
+	}
+
+	FReply OnExpand()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		static const TCHAR* Modes[] = { TEXT("border"), TEXT("border"), TEXT("spacing"), TEXT("spacing") };
+		const int32 Size = Subsystem->GetDoc().World.SizeM;
+		const int32 Sizes[] = { 8064, 16128, Size * 2, Size * 4 };
+		const int32 Choice = FMath::Clamp(ExpandChoice, 0, 3);
+		FString NewId, Summary, Error;
+		SetStatus(Subsystem->ExpandToNewWorld(Modes[Choice], Sizes[Choice], NewId, Summary, Error) ? Summary : TEXT("マップを広げられません：") + Error);
+		return FReply::Handled();
+	}
+
 	FReply OnAddProtectAtCamera()
 	{
 		FVector2D Center = FVector2D::ZeroVector;
@@ -1518,6 +1608,11 @@ private:
 	TSharedPtr<SEditableTextBox> NewWorldIdBox;
 	TSharedPtr<SEditableTextBox> NewWorldNameBox;
 	TSharedPtr<SSpinBox<int32>> NewWorldSeedBox;
+	TSharedPtr<SSpinBox<int32>> WorldSeedBox;
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> ExpandCombo;
+	TArray<TSharedPtr<FString>> ExpandOptions = { MakeShared<FString>(TEXT("外周を足して 8064m")), MakeShared<FString>(TEXT("外周を足して 16128m")),
+		MakeShared<FString>(TEXT("間隔を 2 倍に広げる")), MakeShared<FString>(TEXT("間隔を 4 倍に広げる")) };
+	int32 ExpandChoice = 0;
 	TSharedPtr<SSpinBox<double>> ArrangeStrengthBox;
 	TSharedPtr<SSpinBox<int32>> ArrangeSeedBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> WorldCombo;
