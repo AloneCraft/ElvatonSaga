@@ -90,9 +90,7 @@ namespace EvsWorldPanelDetail
 	}
 }
 
-// 【暫定】レベルエディターの専用タブ（実装仕様 M1_レベルエディター/05）。
-// いまあるのは、開く・保存・建物を足す・5m ずつ動かす・消す・一覧、検査結果の一覧（誤りがあれば反映しない）、取り消し・やり直し、だけである。
-// 正式には、ビューポートの取っ手で動かし、修正候補を表示する。
+// レベルエディターの専用タブ（実装仕様 M1_レベルエディター/05）。上から：ボタンの列、一覧（木の形）、検査結果、修正候補と保留案、状態の 1 行。
 using EvsWorldPanelDetail::FEvsPanelItem;
 using EvsWorldPanelDetail::FEvsPanelCheckRow;
 using EvsWorldPanelDetail::BuildingTypeName;
