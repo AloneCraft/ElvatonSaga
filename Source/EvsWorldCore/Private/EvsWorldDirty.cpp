@@ -449,6 +449,78 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 	Result.Rects = MoveTemp(Dirty.Rects);
 	Result.ActorIds = MoveTemp(Dirty.Ids);
 
+	// 地面の高さだけが変わった所の生成物も作り直す（DEC-153）。街路・広場・街道・建物・橋は描くときに最終の地面の高さを使うので、
+	// 要素そのものが変わっていなくても、下の地面が変われば古い高さが残る（町の近くに山を足して、町のならしの高さが変わったときなど）。
+	// 汚れ範囲に重なる生成物について、変更の前と後の最終の地面の高さを、その上の点で比べ、違えば作り直す（範囲に重なるだけでは足さない）。
+	if (!Result.bFull && Result.Rects.Num() > 0)
+	{
+		const FEvsTerrainSampler SamplerBefore = Before.MakeTerrainSampler();
+		const FEvsTerrainSampler SamplerAfter = After.MakeTerrainSampler();
+		const FEvsGenTerrain GroundBefore(SamplerBefore, PlanBefore);
+		const FEvsGenTerrain GroundAfter(SamplerAfter, PlanAfter);
+		auto Overlaps = [&Result](const FBox2D& Box)
+		{
+			return Result.Rects.ContainsByPredicate([&Box](const FBox2D& R) { return R.Intersect(Box); });
+		};
+		auto Differs = [&](const FVector2D& P)
+		{
+			return FMath::Abs(GroundBefore.HeightM(P.X, P.Y) - GroundAfter.HeightM(P.X, P.Y)) > 1e-3;
+		};
+		auto LineDiffers = [&](const TArray<FVector2D>& Points)
+		{
+			for (int32 I = 0; I < Points.Num(); ++I)
+			{
+				if (Differs(Points[I]))
+				{
+					return true;
+				}
+				if (I + 1 < Points.Num())
+				{
+					const double Len = FVector2D::Distance(Points[I], Points[I + 1]);
+					const int32 Steps = FMath::CeilToInt32(Len / 4.0);
+					for (int32 K = 1; K < Steps; ++K)
+					{
+						if (Differs(FMath::Lerp(Points[I], Points[I + 1], static_cast<double>(K) / Steps)))
+						{
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		};
+		for (const FEvsGenStrip& Item : PlanAfter.Streets)
+		{
+			if (!Result.ActorIds.Contains(Item.OwnerId) && Overlaps(EvsDirtyRectStrip(Item)) && LineDiffers(Item.PointsM)) { Result.ActorIds.Add(Item.OwnerId); }
+		}
+		for (const FEvsGenStrip& Item : PlanAfter.Highways)
+		{
+			if (!Result.ActorIds.Contains(Item.OwnerId) && Overlaps(EvsDirtyRectStrip(Item)) && LineDiffers(Item.PointsM)) { Result.ActorIds.Add(Item.OwnerId); }
+		}
+		for (const FEvsGenPlaza& Item : PlanAfter.Plazas)
+		{
+			const FString Id = Item.TownId + TEXT("/plaza");
+			const double R = Item.bCircle ? Item.RadiusM : Item.HalfSizeM.Size();
+			bool bDiff = Differs(Item.CenterM);
+			for (int32 K = 0; K < 8 && !bDiff; ++K)
+			{
+				const double T = 2.0 * UE_DOUBLE_PI * K / 8.0;
+				bDiff = Differs(Item.CenterM + FVector2D(FMath::Cos(T), FMath::Sin(T)) * R);
+			}
+			if (!Result.ActorIds.Contains(Id) && Overlaps(EvsDirtyRectPlaza(Item)) && bDiff) { Result.ActorIds.Add(Id); }
+		}
+		for (const FEvsGenBuilding& Item : PlanAfter.Buildings)
+		{
+			// 段のある建物は段の高さ（計画の値で比べ済み）に置くので、段の無い建物だけ中心の地面を比べる。
+			if (!Item.bHasPad && !Result.ActorIds.Contains(Item.Id) && Overlaps(EvsDirtyRectBuilding(Item)) && Differs(Item.WorldPosM)) { Result.ActorIds.Add(Item.Id); }
+		}
+		for (const FEvsGenBridge& Item : PlanAfter.Bridges)
+		{
+			// 橋台と橋脚は地面まで伸ばすので、両端と中央を比べる。
+			if (!Result.ActorIds.Contains(Item.Id) && Overlaps(EvsDirtyRectBridge(Item)) && LineDiffers({ Item.StartM, (Item.StartM + Item.EndM) * 0.5, Item.EndM })) { Result.ActorIds.Add(Item.Id); }
+		}
+	}
+
 	// 世界の 60% を超えたら全再生成（範囲と ID は参考として残す）。
 	if (Result.AreaFraction > EvsWorldDirty::FullRegenFraction)
 	{

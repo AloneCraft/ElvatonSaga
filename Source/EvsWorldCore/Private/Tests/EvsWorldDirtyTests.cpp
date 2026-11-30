@@ -271,4 +271,53 @@ bool FEvsWorldDirtyBasicTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 地面の高さだけが変わった所の生成物も作り直す（DEC-153）：町の近くに山を足して町のならしの高さが変わると、
+// 点の並びが同じ街路・広場も、その上の高さで描き直す必要がある（描くときに最終の地面の高さに沿わせるため）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldDirtyGroundOnlyTest, "Evs.Core.WorldDirty.GroundOnly", EvsDirtyTestFlags)
+bool FEvsWorldDirtyGroundOnlyTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Before;
+	FEvsGenPlan PlanBefore;
+	if (!EvsDirtyLoadBefore(*this, Before, PlanBefore) || Before.Towns.Num() == 0)
+	{
+		return false;
+	}
+	const FEvsTownDef& Town = Before.Towns[0];
+	FEvsWorldDoc After = Before;
+	FEvsMountainDef Hill;
+	Hill.Id = TEXT("MTN-099990");
+	Hill.Center = Town.Center + FVector2D(Town.RadiusM + 120.0, 0.0);
+	Hill.RadiusM = FVector2D(260.0, 260.0);
+	Hill.PeakHeightM = 120.0;
+	After.Sketch.Mountains.Add(Hill);
+	FEvsGenPlan PlanAfter;
+	EvsWorldComplete::CompleteAndPlan(After, PlanAfter);
+	const FEvsGenTownPad* PadB = PlanBefore.Pads.FindByPredicate([&Town](const FEvsGenTownPad& P) { return P.TownId == Town.Id; });
+	const FEvsGenTownPad* PadA = PlanAfter.Pads.FindByPredicate([&Town](const FEvsGenTownPad& P) { return P.TownId == Town.Id; });
+	if (!TestTrue(TEXT("準備：町のならしの高さか傾きが変わる"), PadB && PadA && (!FMath::IsNearlyEqual(PadB->HeightM, PadA->HeightM, 1e-3) || !FMath::IsNearlyEqual(PadB->SlopeX, PadA->SlopeX, 1e-6) || !FMath::IsNearlyEqual(PadB->SlopeY, PadA->SlopeY, 1e-6))))
+	{
+		return false;
+	}
+	const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter);
+	int32 SameStreets = 0;
+	int32 Rebuilt = 0;
+	for (const FEvsGenStrip& Street : PlanAfter.Streets)
+	{
+		if (!Street.OwnerId.StartsWith(Town.Id + TEXT("/")))
+		{
+			continue;
+		}
+		const FEvsGenStrip* Old = PlanBefore.Streets.FindByPredicate([&Street](const FEvsGenStrip& S) { return S.OwnerId == Street.OwnerId; });
+		if (Old && Old->PointsM == Street.PointsM)
+		{
+			++SameStreets;
+			Rebuilt += Dirty.ActorIds.Contains(Street.OwnerId) ? 1 : 0;
+		}
+	}
+	TestTrue(TEXT("準備：点の並びが同じ街路がある"), SameStreets > 0);
+	TestEqual(TEXT("点の並びが同じでも、地面の変わった町の街路は作り直す"), Rebuilt, SameStreets);
+	TestTrue(TEXT("地面の変わった町の広場も作り直す"), Dirty.ActorIds.Contains(Town.Id + TEXT("/plaza")));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
