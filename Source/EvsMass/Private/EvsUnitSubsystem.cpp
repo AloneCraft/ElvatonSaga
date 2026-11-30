@@ -583,6 +583,12 @@ void UEvsUnitSubsystem::NotifyUnitRemoved(int32 UnitId)
 
 void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms)
 {
+	static const TMap<int32, TArray<FTransform>> NoTyped;
+	UpdateVisuals(AllyTransforms, EnemyTransforms, NoTyped);
+}
+
+void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms, const TMap<int32, TArray<FTransform>>& TypedTransforms)
+{
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -590,7 +596,7 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 	}
 	if (!Visualizer)
 	{
-		if (AllyTransforms.Num() == 0 && EnemyTransforms.Num() == 0)
+		if (AllyTransforms.Num() == 0 && EnemyTransforms.Num() == 0 && TypedTransforms.Num() == 0)
 		{
 			return;
 		}
@@ -602,6 +608,7 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 	{
 		Visualizer->SetInstances(EEvsTeam::Ally, AllyTransforms);
 		Visualizer->SetInstances(EEvsTeam::Enemy, EnemyTransforms);
+		Visualizer->SetTypedInstances(TypedTransforms, TypeVisuals);
 	}
 }
 

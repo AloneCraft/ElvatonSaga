@@ -1564,6 +1564,23 @@ void AEvsGameMode::RegisterBehaviors()
 	{
 		return;
 	}
+	// 種類ごとの仮の見た目（DEC-178）。
+	const TArray<FEvsUnitTypeDef>& Types = Master->Get().UnitTypes;
+	for (int32 Index = 0; Index < Types.Num(); ++Index)
+	{
+		static const TCHAR* Names[] = { TEXT("Cube"), TEXT("Sphere"), TEXT("Cylinder"), TEXT("Cone") };
+		for (int32 Shape = 0; Shape < UE_ARRAY_COUNT(Names); ++Shape)
+		{
+			if (Types[Index].VisualShape == Names[Shape])
+			{
+				FEvsTypeVisual Visual;
+				Visual.Shape = static_cast<EEvsShape>(Shape);
+				Visual.Color = Types[Index].VisualColor;
+				Visual.Scale = FMath::Max(0.2f, Types[Index].VisualScale);
+				Units->SetTypeVisual(Index, Visual);
+			}
+		}
+	}
 	// 編集中のプログラム（始めは GameData/behaviors.json の写し、読み込んだ後は保存した内容）を登録する。
 	const UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	for (const FEvsBehaviorProgram& Program : Edit ? Edit->GetPrograms() : Master->Get().Behaviors)

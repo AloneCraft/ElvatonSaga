@@ -14,6 +14,22 @@
 struct FMassEntityManager;
 class AEvsUnitVisualizer;
 
+// 種類ごとの仮の見た目（DEC-178）。あとで正式なモデル（Meshy）に差し替えるまで、見分けがつくだけの形にする。
+enum class EEvsShape : uint8
+{
+	Cube,
+	Sphere,
+	Cylinder,
+	Cone,
+};
+
+struct FEvsTypeVisual
+{
+	EEvsShape Shape = EEvsShape::Cylinder;
+	FLinearColor Color = FLinearColor::White;
+	float Scale = 1.f;	// 1 なら高さ 1m の形
+};
+
 // 人物を1人生成するときの指定。
 USTRUCT()
 struct EVSMASS_API FEvsUnitSpawnParams
@@ -311,6 +327,12 @@ public:
 	TArray<FEvsUnitDeath> PendingDeaths;
 	FEvsFrameStats Stats;
 	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms);
+	// 見た目が決めてある種類の人物（種類の番号 → 足元の位置）も一緒に描く（DEC-178）。
+	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms, const TMap<int32, TArray<FTransform>>& TypedTransforms);
+	// 種類の見た目を決める。決めた種類の人物は、陣営の円柱やマネキンでなく、この形・色・大きさで描く。
+	void SetTypeVisual(int32 TypeIndex, const FEvsTypeVisual& Visual) { TypeVisuals.Add(TypeIndex, Visual); }
+	bool HasTypeVisual(int32 TypeIndex) const { return TypeVisuals.Contains(TypeIndex); }
+	const TMap<int32, FEvsTypeVisual>& GetTypeVisuals() const { return TypeVisuals; }
 	// 人物の仮の表示を出すかどうか（処理時間の切り分け用。コンソール変数 evs.Units.ShowVisuals）。
 	static bool ShouldShowVisuals();
 	void NotifyUnitRemoved(int32 UnitId);
@@ -341,6 +363,7 @@ private:
 	FVector LeaderLocation = FVector::ZeroVector;
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 	TMap<int32, EEvsPartyOrder> PersonOrders;
+	TMap<int32, FEvsTypeVisual> TypeVisuals;
 
 	UPROPERTY() TObjectPtr<AEvsUnitVisualizer> Visualizer;
 	// マネキンの素材を世界ができたときに読んでおく（人物の処理の中で初めて読むと、そのフレームが数秒止まる。DEC-133）。

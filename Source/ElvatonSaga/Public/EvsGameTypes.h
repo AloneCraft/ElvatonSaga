@@ -115,6 +115,16 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float SpellStatusMagnitude = 0.f;
 	UPROPERTY() FString Behavior;	// 行動プログラムの名前
 	UPROPERTY() EEvsJob Job = EEvsJob::Commoner;	// 職業（DEC-174）。持てる装備を分ける
+	// 原作の図鑑から取り込んだ値（DEC-178。Tools/import_monsters.py）。戦闘で使う HP は maxHp（原作の値を仮に縮めた値）。
+	UPROPERTY() int32 OriginalHp = 0;
+	UPROPERTY() int32 OriginalExp = 0;
+	UPROPERTY() FString DropItem;		// お宝の品（名前。品物のデータに無い物もある）
+	UPROPERTY() int32 PoisonLevel = 0;	// 毒の強さ（0 なら毒なし）
+	UPROPERTY() int32 BookNo = 0;		// 図鑑の番号
+	// 仮の見た目（DEC-178）。VisualShape が空なら、陣営の円柱やマネキンで描く。Cube・Sphere・Cylinder・Cone。
+	UPROPERTY() FString VisualShape;
+	UPROPERTY() FLinearColor VisualColor = FLinearColor::White;
+	UPROPERTY() float VisualScale = 1.f;
 };
 
 USTRUCT()

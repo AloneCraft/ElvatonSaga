@@ -1,4 +1,5 @@
 #include "EvsUnitVisualizer.h"
+#include "EvsUnitSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -68,6 +69,63 @@ void AEvsUnitVisualizer::BeginPlay()
 	{
 		EnemyMesh->SetMaterial(0, Red);
 	}
+}
+
+void AEvsUnitVisualizer::SetTypedInstances(const TMap<int32, TArray<FTransform>>& FeetByType, const TMap<int32, FEvsTypeVisual>& Visuals)
+{
+	// この呼び出しに無い種類は消す。
+	for (TPair<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Pair : TypeMeshes)
+	{
+		if (Pair.Value && !FeetByType.Contains(Pair.Key) && Pair.Value->GetInstanceCount() > 0)
+		{
+			Pair.Value->ClearInstances();
+		}
+	}
+	for (const TPair<int32, TArray<FTransform>>& Pair : FeetByType)
+	{
+		const FEvsTypeVisual* Visual = Visuals.Find(Pair.Key);
+		if (!Visual)
+		{
+			continue;
+		}
+		TObjectPtr<UInstancedStaticMeshComponent>& Mesh = TypeMeshes.FindOrAdd(Pair.Key);
+		if (!Mesh)
+		{
+			static const TCHAR* Paths[] = { TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), TEXT("/Engine/BasicShapes/Cone.Cone") };
+			Mesh = NewObject<UInstancedStaticMeshComponent>(this);
+			Mesh->SetupAttachment(GetRootComponent());
+			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Mesh->SetCanEverAffectNavigation(false);
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Paths[static_cast<int32>(Visual->Shape)]));
+			if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Visual->Color))
+			{
+				Mesh->SetMaterial(0, Material);
+			}
+			Mesh->RegisterComponent();
+		}
+		// 基本の形は 1m の大きさで中心が原点。足元に底を合わせる。
+		Scratch.Reset(Pair.Value.Num());
+		for (const FTransform& Feet : Pair.Value)
+		{
+			Scratch.Add(FTransform(Feet.GetRotation(), Feet.GetLocation() + FVector(0.0, 0.0, 50.0 * Visual->Scale), FVector(Visual->Scale)));
+		}
+		if (Mesh->GetInstanceCount() != Scratch.Num())
+		{
+			Mesh->ClearInstances();
+			Mesh->AddInstances(Scratch, false, true);
+		}
+		else if (Scratch.Num() > 0)
+		{
+			Mesh->BatchUpdateInstancesTransforms(0, Scratch, true, true, false);
+		}
+	}
+}
+
+int32 AEvsUnitVisualizer::GetTypedInstanceCount(int32 TypeIndex) const
+{
+	const TObjectPtr<UInstancedStaticMeshComponent>* Mesh = TypeMeshes.Find(TypeIndex);
+	return (Mesh && *Mesh) ? (*Mesh)->GetInstanceCount() : 0;
 }
 
 void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FTransform>& FeetTransforms)

@@ -58,6 +58,13 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Behaviors = MoveTemp(BehaviorFile.Programs);
 	Scenario = MoveTemp(ScenarioDef);
 	BattleTalk = MoveTemp(TalkFile);
+	for (const FEvsUnitTypeDef& Type : UnitTypes)
+	{
+		if (!Type.VisualShape.IsEmpty() && Type.VisualShape != TEXT("Cube") && Type.VisualShape != TEXT("Sphere") && Type.VisualShape != TEXT("Cylinder") && Type.VisualShape != TEXT("Cone"))
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の見た目の形「%s」は Cube・Sphere・Cylinder・Cone のどれかにしてください"), *Type.Id.ToString(), *Type.VisualShape));
+		}
+	}
 	if (BattleTalk.Common.Num() == 0)
 	{
 		OutErrors.Add(TEXT("battle_talk.json: 誰に話しても出る台詞（common）が 1 つもありません"));

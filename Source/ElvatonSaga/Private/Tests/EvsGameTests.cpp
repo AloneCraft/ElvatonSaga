@@ -881,6 +881,22 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("戦闘"), Battle) && TestNotNull(TEXT("画面の流れ"), Flow))
 	{
 		TestTrue(TEXT("台詞のデータを読める（意味のない言葉が 17 個以上）"), Master->Get().BattleTalk.Common.Num() >= 17);
+		// 原作の図鑑の敵（DEC-178）：84 種が読め、原作の値と仮の見た目を持ち、見た目が Mass に渡っている。
+		int32 Book = 0, WithVisual = 0;
+		const FEvsUnitTypeDef* Lady = nullptr;
+		for (int32 Index = 0; Index < Master->Get().UnitTypes.Num(); ++Index)
+		{
+			const FEvsUnitTypeDef& T = Master->Get().UnitTypes[Index];
+			if (T.BookNo > 0)
+			{
+				++Book;
+				WithVisual += Units->HasTypeVisual(Index) ? 1 : 0;
+				Lady = T.Name == TEXT("デスレディ") ? &T : Lady;
+			}
+		}
+		TestEqual(TEXT("図鑑の敵は 84 種"), Book, 84);
+		TestEqual(TEXT("図鑑の敵はすべて見た目が決まっている"), WithVisual, 84);
+		TestTrue(TEXT("デスレディは原作の HP 2100・EXP 129 を持ち、戦闘の HP は仮に縮めた値"), Lady && Lady->OriginalHp == 2100 && Lady->OriginalExp == 129 && Lady->ExpReward == 129 && Lady->MaxHp < 2100.f);
 		// コマンドの開閉と選択。
 		TestFalse(TEXT("最初は閉じている"), Battle->IsCommandOpen());
 		Battle->ToggleCommand();

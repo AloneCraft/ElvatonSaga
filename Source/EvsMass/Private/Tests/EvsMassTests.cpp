@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "EvsBehavior.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsUnitVisualizer.h"
+#include "EngineUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -575,6 +577,61 @@ bool FEvsMassRangedTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("近づかれすぎた射手は下がる"), FVector::DistXY(ArcherNow, FVector(200.0, 0.0, 0.0)) > 400.0);
 	AddInfo(FString::Printf(TEXT("下がった後の的までの距離 %.0fcm"), FVector::DistXY(ArcherNow, FVector(200.0, 0.0, 0.0))));
 	Units->DespawnAllUnits();
+	return true;
+}
+
+// 種類ごとの仮の見た目（DEC-178）：見た目を決めた種類は、その種類の束で描く。決めていない種類は、いまどおり陣営の束。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassTypeVisualTest, "Evs.Mass.Sim.TypeVisual", EvsMassTestFlags)
+bool FEvsMassTypeVisualTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	// 種類の番号は、ゲームのデータ（図鑑の敵にも見た目がある）と重ならない値にする。
+	TArray<FString> Errors;
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_tv"), EEvsAction::HoldPosition), Errors);
+	FEvsTypeVisual Visual;
+	Visual.Shape = EEvsShape::Cone;
+	Visual.Color = FLinearColor(0.2f, 0.8f, 0.3f);
+	Visual.Scale = 1.5f;
+	Units->SetTypeVisual(9000, Visual);
+	TestTrue(TEXT("見た目を決めた種類が分かる"), Units->HasTypeVisual(9000) && !Units->HasTypeVisual(9001));
+	for (int32 I = 0; I < 3; ++I)
+	{
+		FEvsUnitSpawnParams Typed = MakeTestUnit(EEvsTeam::Enemy, FVector(I * 300.0, 2000.0, 0.0), IdleIndex);
+		Typed.TypeIndex = 9000;
+		Units->SpawnUnit(Typed);
+	}
+	FEvsUnitSpawnParams Plain = MakeTestUnit(EEvsTeam::Enemy, FVector(0.0, -2000.0, 0.0), IdleIndex);
+	Plain.TypeIndex = 9001;
+	Units->SpawnUnit(Plain);
+	for (int32 Frame = 0; Frame < 5; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	const AEvsUnitVisualizer* Visualizer = nullptr;
+	for (TActorIterator<AEvsUnitVisualizer> It(TestWorld.Wrapper.GetTestWorld()); It; ++It)
+	{
+		Visualizer = *It;
+	}
+	if (!UEvsUnitSubsystem::ShouldShowVisuals())
+	{
+		AddInfo(TEXT("この起動では見た目を作らない（画面なし）。束の数は確かめない"));
+		return true;
+	}
+	if (TestNotNull(TEXT("見た目の部品がある"), Visualizer))
+	{
+		TestEqual(TEXT("見た目を決めた種類は、その種類の束で 3 体"), Visualizer->GetTypedInstanceCount(9000), 3);
+		TestEqual(TEXT("決めていない種類は、陣営の束で 1 体"), Visualizer->GetInstanceCount(EEvsTeam::Enemy), 1);
+	}
 	return true;
 }
 

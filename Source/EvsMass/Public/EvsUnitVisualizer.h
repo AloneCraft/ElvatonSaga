@@ -27,6 +27,9 @@ public:
 	void SetInstances(EEvsTeam Team, const TArray<FTransform>& FeetTransforms);
 
 	int32 GetInstanceCount(EEvsTeam Team) const;
+	// 見た目が決めてある種類の人物を、種類ごとの形・色・大きさで描く（DEC-178）。この呼び出しに無い種類は消す。
+	void SetTypedInstances(const TMap<int32, TArray<FTransform>>& FeetByType, const TMap<int32, struct FEvsTypeVisual>& Visuals);
+	int32 GetTypedInstanceCount(int32 TypeIndex) const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -34,6 +37,7 @@ protected:
 private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> AllyMesh;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EnemyMesh;
+	UPROPERTY() TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>> TypeMeshes;
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> AllyBodies;
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> EnemyBodies;
 	UPROPERTY() TObjectPtr<USkeletalMesh> AllyModel;

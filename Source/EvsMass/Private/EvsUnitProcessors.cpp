@@ -953,13 +953,14 @@ void UEvsVisualSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::VisualSync);
 	AllyTransforms.Reset();
 	EnemyTransforms.Reset();
+	TypedTransforms.Reset();
 	if (!UEvsUnitSubsystem::ShouldShowVisuals())
 	{
 		Units->UpdateVisuals(AllyTransforms, EnemyTransforms);
 		return;
 	}
 
-	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [this, Units](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
@@ -970,10 +971,15 @@ void UEvsVisualSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 			{
 				continue;	// このフレームに倒れた人物は描かない
 			}
+			if (Units->HasTypeVisual(UnitList[It].TypeIndex))
+			{
+				TypedTransforms.FindOrAdd(UnitList[It].TypeIndex).Add(Transforms[It].GetTransform());
+				continue;
+			}
 			(UnitList[It].Team == EEvsTeam::Ally ? AllyTransforms : EnemyTransforms).Add(Transforms[It].GetTransform());
 		}
 	});
-	Units->UpdateVisuals(AllyTransforms, EnemyTransforms);
+	Units->UpdateVisuals(AllyTransforms, EnemyTransforms, TypedTransforms);
 }
 
 // ---------------- 被害の計算 ----------------

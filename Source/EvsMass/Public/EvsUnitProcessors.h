@@ -126,4 +126,5 @@ protected:
 
 	TArray<FTransform> AllyTransforms;
 	TArray<FTransform> EnemyTransforms;
+	TMap<int32, TArray<FTransform>> TypedTransforms;	// 見た目が決めてある種類（DEC-178）
 };
