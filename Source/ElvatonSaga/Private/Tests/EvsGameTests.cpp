@@ -46,6 +46,11 @@ bool FEvsGameInventoryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("減らせる"), EvsInventory::Remove(State, TEXT("potion"), 3));
 	TestEqual(TEXT("0 個になった品物は一覧から消える"), State.Items.Num(), 0);
 	TestFalse(TEXT("持っていない品物は減らせない"), EvsInventory::Remove(State, TEXT("potion"), 1));
+	TestTrue(TEXT("99 個までは足せる"), EvsInventory::Add(State, TEXT("potion"), 99));
+	TestFalse(TEXT("99 個を超えては足せない（DEC-174）"), EvsInventory::Add(State, TEXT("potion"), 1));
+	TestEqual(TEXT("超えるときは一部も足さない"), EvsInventory::GetCount(State, TEXT("potion")), 99);
+	TestFalse(TEXT("一度に 100 個は足せない"), EvsInventory::Add(State, TEXT("other"), 100));
+	EvsInventory::Remove(State, TEXT("potion"), 99);
 
 	TestTrue(TEXT("お金を足せる"), EvsInventory::AddGold(State, 100));
 	TestFalse(TEXT("足りないお金は払えない"), EvsInventory::SpendGold(State, 101));
@@ -677,13 +682,38 @@ bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
 				const int32 PotionAt = Owned.IndexOfByPredicate([](const FEvsItemDef* I) { return I->Id == TEXT("potion"); });
 				Party->MoveItemCursor(-100, Owned.Num());
 				Party->MoveItemCursor(PotionAt, Owned.Num());
-				TestFalse(FString::Printf(TEXT("満タンの仲間には使わない（%s）"), *Message), GameMode->UseSelectedItemOnSelected(Message));
+				// 全員を満タンにしてから（ほかの仲間が戦いで傷ついていることがある）。
+				for (const FEvsPartyMember& M : Party->GetRoster().Members)
+				{
+					const int32 Other = M.Protagonist ? Units->GetLeaderUnitId() : GameMode->FindCompanionUnitId(M.PersonId);
+					float H = 0.f, MH = 0.f;
+					if (Other != 0 && Units->GetUnitHealth(Other, H, MH))
+					{
+						Units->SetUnitHealth(Other, MH);
+					}
+				}
+				TestFalse(FString::Printf(TEXT("全員が満タンなら使わない（%s）"), *Message), GameMode->UseSelectedItem(Message));
 				TestEqual(TEXT("使えなければ減らない"), Inventory->GetCount(TEXT("potion")), 2);
 				Units->SetUnitHealth(UnitId, MaxHp * 0.2f);
-				TestTrue(FString::Printf(TEXT("傷ついた仲間に回復薬を使える（%s）"), *Message), GameMode->UseSelectedItemOnSelected(Message));
+				TestTrue(FString::Printf(TEXT("傷ついた仲間がいれば使える（%s）"), *Message), GameMode->UseSelectedItem(Message));
 				float HpAfter = 0.f;
 				Units->GetUnitHealth(UnitId, HpAfter, MaxHp);
 				TestTrue(FString::Printf(TEXT("仲間の体力が増え、回復薬が 1 つ減る（%.0f → %.0f）"), MaxHp * 0.2f, HpAfter), HpAfter > MaxHp * 0.2f + 1.f && Inventory->GetCount(TEXT("potion")) == 1);
+				// 全員に効く（DEC-174）：2 人が傷ついていれば、1 つで 2 人とも回復する。
+				const FEvsPartyMember* Second = Party->GetRoster().Members.FindByPredicate([PersonId](const FEvsPartyMember& M) { return !M.Protagonist && M.PersonId != PersonId; });
+				const int32 SecondUnit = Second ? GameMode->FindCompanionUnitId(Second->PersonId) : 0;
+				if (TestTrue(TEXT("ほかの仲間もワールドにいる"), SecondUnit != 0))
+				{
+					float SecondMax = 0.f, SecondHp = 0.f;
+					Units->GetUnitHealth(SecondUnit, SecondHp, SecondMax);
+					Units->SetUnitHealth(UnitId, MaxHp * 0.2f);
+					Units->SetUnitHealth(SecondUnit, SecondMax * 0.2f);
+					TestTrue(FString::Printf(TEXT("1 つで傷ついた 2 人とも回復する（%s）"), *Message), GameMode->UseHealItemOnParty(TEXT("potion"), Message));
+					float A = 0.f, B = 0.f;
+					Units->GetUnitHealth(UnitId, A, MaxHp);
+					Units->GetUnitHealth(SecondUnit, B, SecondMax);
+					TestTrue(TEXT("2 人とも体力が増え、品物は 1 つだけ減る"), A > MaxHp * 0.2f + 1.f && B > SecondMax * 0.2f + 1.f && Inventory->GetCount(TEXT("potion")) == 0);
+				}
 			}
 		}
 	}

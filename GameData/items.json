@@ -2,7 +2,7 @@
   "items": [
     {
       "id": "potion",
-      "name": "回復薬",
+      "name": "がんやく",
       "kind": "Consumable",
       "healAmount": 80,
       "price": 30,

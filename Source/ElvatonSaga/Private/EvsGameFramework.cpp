@@ -260,7 +260,7 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 	// 品物を渡せたときだけ「開けた」と記録する（渡せずに開いてしまうことを防ぐ）。
 	if (!Inventory->AddItem(Def.Item, Def.Count))
 	{
-		OutMessage = TEXT("宝箱の中身を受け取れなかった");
+		OutMessage = TEXT("持ち物がいっぱいで、宝箱の中身を受け取れなかった（同じ品は 99 個まで）");
 		return false;
 	}
 	Progress->SetFlag(GetFlagName());
@@ -1108,7 +1108,7 @@ void AEvsPlayerController::OnConfirm()
 	else if (GameMode && IsMenuTabOpen(EEvsMenuTab::Items))
 	{
 		FString Message;
-		GameMode->UseSelectedItemOnSelected(Message);
+		GameMode->UseSelectedItem(Message);
 		Notify(Message);
 	}
 }
@@ -1325,10 +1325,11 @@ void AEvsPlayerController::OnUsePotion()
 	{
 		return;
 	}
-	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
+	if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
 	{
+		// がんやくは同行中の全員に効く（DEC-174）。
 		FString Message;
-		Battle->UsePotionOnLeader(PotionItemId, Message);
+		GameMode->UseHealItemOnParty(PotionItemId, Message);
 		Notify(Message);
 	}
 }
@@ -1903,14 +1904,33 @@ bool AEvsGameMode::CycleEquipForSelected(FString& OutMessage)
 	return true;
 }
 
-bool AEvsGameMode::UseSelectedItemOnSelected(FString& OutMessage)
+bool AEvsGameMode::UseHealItemOnParty(FName ItemId, FString& OutMessage)
 {
-	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Battle || !Units)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	TArray<int32> UnitIds;
+	if (Units->GetLeaderUnitId() != 0)
+	{
+		UnitIds.Add(Units->GetLeaderUnitId());
+	}
+	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
+	{
+		UnitIds.Add(Pair.Value);
+	}
+	return Battle->UseHealItemOnUnits(ItemId, UnitIds, OutMessage);
+}
+
+bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
+{
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
-	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
-	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
-	if (!Party || !Inventory || !Master || !Battle || !Units)
+	if (!Party || !Inventory || !Master)
 	{
 		OutMessage = TEXT("使えません：仕組みがそろっていません");
 		return false;
@@ -1921,20 +1941,7 @@ bool AEvsGameMode::UseSelectedItemOnSelected(FString& OutMessage)
 		OutMessage = TEXT("使えません：品物を持っていません");
 		return false;
 	}
-	const FEvsItemDef* Item = Owned[Party->GetItemCursor()];
-	const FEvsPartyMember* Target = EvsParty::Find(Party->GetRoster(), Party->GetSelectedPersonId());
-	if (!Target)
-	{
-		OutMessage = TEXT("使えません：仲間の管理で使う相手を選んでください");
-		return false;
-	}
-	const int32 UnitId = Target->Protagonist ? Units->GetLeaderUnitId() : FindCompanionUnitId(Target->PersonId);
-	if (UnitId == 0)
-	{
-		OutMessage = FString::Printf(TEXT("使えません：%s はいまワールドにいません（戦闘不能など）"), *Target->Name);
-		return false;
-	}
-	return Battle->UseHealItemOnUnit(Item->Id, UnitId, Target->Name, OutMessage);
+	return UseHealItemOnParty(Owned[Party->GetItemCursor()]->Id, OutMessage);
 }
 
 void AEvsGameMode::SyncPartyOrders()

@@ -17,10 +17,17 @@ bool EvsInventory::Add(FEvsInventoryState& State, FName ItemId, int32 Count)
 	{
 		return false;
 	}
-	int32& Current = State.Items.FindOrAdd(ItemId);
-	// 桁あふれで個数が負へ回り込まないようにする。
-	Current = static_cast<int32>(FMath::Min<int64>(static_cast<int64>(Current) + Count, MAX_int32));
+	if (!HasRoom(State, ItemId, Count))
+	{
+		return false;
+	}
+	State.Items.FindOrAdd(ItemId) += Count;
 	return true;
+}
+
+bool EvsInventory::HasRoom(const FEvsInventoryState& State, FName ItemId, int32 Count)
+{
+	return Count >= 0 && static_cast<int64>(GetCount(State, ItemId)) + Count <= MaxStack;
 }
 
 bool EvsInventory::Remove(FEvsInventoryState& State, FName ItemId, int32 Count)
@@ -358,12 +365,18 @@ bool EvsEquipment::Equip(FEvsPartyMember& Member, FEvsInventoryState& Inventory,
 		OutError = FString::Printf(TEXT("%s は装備できません"), *Item.Name);
 		return false;
 	}
+	FName& Equipped = SlotRef(Member, Slot);
+	// 外す物を持ち物へ戻せない（99 個ある）なら、何も変えない。
+	if (!Equipped.IsNone() && Equipped != Item.Id && !EvsInventory::HasRoom(Inventory, Equipped, 1))
+	{
+		OutError = TEXT("外す物の置き場がありません（同じ品は 99 個まで）");
+		return false;
+	}
 	if (!EvsInventory::Remove(Inventory, Item.Id, 1))
 	{
 		OutError = FString::Printf(TEXT("%s を持っていません"), *Item.Name);
 		return false;
 	}
-	FName& Equipped = SlotRef(Member, Slot);
 	if (!Equipped.IsNone())
 	{
 		EvsInventory::Add(Inventory, Equipped, 1);
@@ -375,11 +388,10 @@ bool EvsEquipment::Equip(FEvsPartyMember& Member, FEvsInventoryState& Inventory,
 bool EvsEquipment::Unequip(FEvsPartyMember& Member, FEvsInventoryState& Inventory, EEvsEquipSlot Slot)
 {
 	FName& Equipped = SlotRef(Member, Slot);
-	if (Equipped.IsNone())
+	if (Equipped.IsNone() || !EvsInventory::Add(Inventory, Equipped, 1))
 	{
-		return false;
+		return false;	// 付いていない、または持ち物に戻せない（99 個ある）
 	}
-	EvsInventory::Add(Inventory, Equipped, 1);
 	Equipped = NAME_None;
 	return true;
 }
@@ -432,6 +444,11 @@ bool EvsServices::Buy(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FS
 	if (Inventory.Gold < Item.Price)
 	{
 		OutError = FString::Printf(TEXT("お金が足りません（%s は %d）"), *Item.Name, Item.Price);
+		return false;
+	}
+	if (!EvsInventory::HasRoom(Inventory, Item.Id, 1))
+	{
+		OutError = FString::Printf(TEXT("%s はこれ以上持てません（同じ品は %d 個まで）"), *Item.Name, EvsInventory::MaxStack);
 		return false;
 	}
 	EvsInventory::SpendGold(Inventory, Item.Price);

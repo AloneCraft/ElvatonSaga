@@ -347,8 +347,10 @@ public:
 	void SyncPartyOrders();
 	// 装備の画面（DEC-173）：選んだ人の、選んだ欄を次の候補へ付け替える（最後の次は外す）。能力はすぐ反映する。
 	bool CycleEquipForSelected(FString& OutMessage);
-	// 持ち物の画面（DEC-173）：選んだ品物を、仲間の管理で選んだ人に使う。
-	bool UseSelectedItemOnSelected(FString& OutMessage);
+	// 回復の品を 1 つ使い、主人公とワールドにいる仲間の全員を回復する（DEC-174）。
+	bool UseHealItemOnParty(FName ItemId, FString& OutMessage);
+	// 持ち物の画面：選んだ品物を使う（回復の品は全員に効く。DEC-173・174）。
+	bool UseSelectedItem(FString& OutMessage);
 
 	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);

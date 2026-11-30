@@ -328,8 +328,7 @@ FText SEvsHudWidget::GetInventoryText() const
 	}
 	// 持ち物の画面（DEC-173）。共有・容量なし（DEC-172）。表示の順はマスターデータの並び順。
 	const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items);
-	const FEvsPartyMember* Target = EvsParty::Find(Party->GetRoster(), Party->GetSelectedPersonId());
-	FString Text = FString::Printf(TEXT("持ち物（共有）　所持金 %d　使う相手：%s（「仲間」で選ぶ）"), Inventory->GetState().Gold, Target ? *Target->Name : TEXT("なし"));
+	FString Text = FString::Printf(TEXT("持ち物（共有・同じ品は %d 個まで）　所持金 %d"), EvsInventory::MaxStack, Inventory->GetState().Gold);
 	if (Owned.Num() == 0)
 	{
 		Text += TEXT("\n（何も持っていない）");
@@ -339,7 +338,7 @@ FText SEvsHudWidget::GetInventoryText() const
 	{
 		Text += FString::Printf(TEXT("\n%s %s × %d"), Index == Cursor ? TEXT("▶") : TEXT("　"), *Owned[Index]->Name, Inventory->GetCount(Owned[Index]->Id));
 	}
-	Text += TEXT("\n↑↓：品物を選ぶ　Enter：選んだ相手に使う（回復の品）　Q：主人公に回復薬");
+	Text += TEXT("\n↑↓：品物を選ぶ　Enter：使う（回復の品は同行中の全員に効く）　Q：がんやくを使う");
 	return FText::FromString(Text);
 }
 

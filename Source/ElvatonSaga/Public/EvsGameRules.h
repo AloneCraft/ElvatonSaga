@@ -10,8 +10,12 @@
 namespace EvsInventory
 {
 	ELVATONSAGA_API int32 GetCount(const FEvsInventoryState& State, FName ItemId);
-	// 個数は 1 以上。0 以下を渡すと何もせず false を返す。
+	// 同じ品は 99 個まで（原作どおり。DEC-174）。
+	inline constexpr int32 MaxStack = 99;
+	// 個数は 1 以上。0 以下を渡す・99 個を超えるときは、何もせず false を返す（一部だけ足すことはしない）。
 	ELVATONSAGA_API bool Add(FEvsInventoryState& State, FName ItemId, int32 Count);
+	// Count 個を足しても 99 個を超えないか。
+	ELVATONSAGA_API bool HasRoom(const FEvsInventoryState& State, FName ItemId, int32 Count);
 	// 足りなければ何も変えずに false を返す（負の個数を作らない）。
 	ELVATONSAGA_API bool Remove(FEvsInventoryState& State, FName ItemId, int32 Count);
 	ELVATONSAGA_API bool AddGold(FEvsInventoryState& State, int32 Amount);

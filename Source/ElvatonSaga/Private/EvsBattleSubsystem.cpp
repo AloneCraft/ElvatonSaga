@@ -205,10 +205,10 @@ bool UEvsBattleSubsystem::UsePotionOnLeader(FName ItemId, FString& OutMessage)
 		OutMessage = TEXT("主人公がいません");
 		return false;
 	}
-	return UseHealItemOnUnit(ItemId, Units->GetLeaderUnitId(), TEXT("主人公"), OutMessage);
+	return UseHealItemOnUnits(ItemId, { Units->GetLeaderUnitId() }, OutMessage);
 }
 
-bool UEvsBattleSubsystem::UseHealItemOnUnit(FName ItemId, int32 UnitId, const FString& TargetName, FString& OutMessage)
+bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& UnitIds, FString& OutMessage)
 {
 	UWorld* World = GetWorld();
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
@@ -231,21 +231,19 @@ bool UEvsBattleSubsystem::UseHealItemOnUnit(FName ItemId, int32 UnitId, const FS
 		OutMessage = FString::Printf(TEXT("%s を持っていません"), *Item->Name);
 		return false;
 	}
-	float Hp = 0.f;
-	float MaxHp = 0.f;
-	if (!Units->GetUnitHealth(UnitId, Hp, MaxHp))
+	TArray<int32> Needs;
+	for (const int32 UnitId : UnitIds)
 	{
-		OutMessage = FString::Printf(TEXT("%s はいまワールドにいません"), *TargetName);
-		return false;
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		if (Units->GetUnitHealth(UnitId, Hp, MaxHp) && Hp > 0.f && Hp < MaxHp)
+		{
+			Needs.Add(UnitId);
+		}
 	}
-	if (Hp <= 0.f)
+	if (Needs.Num() == 0)
 	{
-		OutMessage = TEXT("倒れている間は使えません");
-		return false;
-	}
-	if (Hp >= MaxHp)
-	{
-		OutMessage = FString::Printf(TEXT("%s の体力は満タンです"), *TargetName);
+		OutMessage = TEXT("回復が要る人がいません（倒れている人には効きません）");
 		return false;
 	}
 	// 先に品物を減らし、減らせたときだけ回復する（品物が減らずに回復することを防ぐ）。
@@ -254,7 +252,13 @@ bool UEvsBattleSubsystem::UseHealItemOnUnit(FName ItemId, int32 UnitId, const FS
 		OutMessage = FString::Printf(TEXT("%s を使えませんでした"), *Item->Name);
 		return false;
 	}
-	Units->SetUnitHealth(UnitId, FMath::Min(MaxHp, Hp + Item->HealAmount));
-	OutMessage = FString::Printf(TEXT("%s に %s を使った"), *TargetName, *Item->Name);
+	for (const int32 UnitId : Needs)
+	{
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		Units->GetUnitHealth(UnitId, Hp, MaxHp);
+		Units->SetUnitHealth(UnitId, FMath::Min(MaxHp, Hp + Item->HealAmount));
+	}
+	OutMessage = FString::Printf(TEXT("%s を使った（%d 人が回復）"), *Item->Name, Needs.Num());
 	return true;
 }
