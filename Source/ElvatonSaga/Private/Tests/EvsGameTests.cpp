@@ -862,6 +862,35 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 
 // 役割ごとのプログラムと、一人だけの上書き（DEC-106・111）。保存を重ねても役割のプログラムは残る。
 // パーティーの管理（仕様書 06.06〜06.08・14.04、DEC-161・171）：組・号令（全体・組・1 人）・役割（行動の型）・一覧の並べ替えと絞り込み。
+// 経験値は主人公だけ、仲間は定義のレベルのまま（DEC-172）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameGrowthHeroOnlyTest, "Evs.Game.Rules.GrowthHeroOnly", EvsGameTestFlags)
+bool FEvsGameGrowthHeroOnlyTest::RunTest(const FString& Parameters)
+{
+	FEvsPartyRoster Roster;
+	FString Error;
+	EvsParty::AddMember(Roster, MakePerson(1, TEXT("主人公"), true), Error);
+	FEvsPersonDef Early = MakePerson(2, TEXT("序盤の仲間"), false);
+	FEvsPersonDef Late = MakePerson(3, TEXT("後の仲間"), false);
+	Late.Level = 30;
+	FEvsPersonDef Wrong = MakePerson(4, TEXT("範囲外"), false);
+	Wrong.Level = 500;
+	EvsParty::AddMember(Roster, Early, Error);
+	EvsParty::AddMember(Roster, Late, Error);
+	EvsParty::AddMember(Roster, Wrong, Error);
+	TestEqual(TEXT("レベルの無い人物は 1"), EvsParty::Find(Roster, 2)->Level, 1);
+	TestEqual(TEXT("定義のレベルで加わる"), EvsParty::Find(Roster, 3)->Level, 30);
+	TestEqual(TEXT("上限を超えるレベルは上限に収める"), EvsParty::Find(Roster, 4)->Level, EvsGrowth::MaxLevel);
+	const int32 Ups = EvsGrowth::AwardExp(Roster, EvsGrowth::ExpToNextLevel(1) + EvsGrowth::ExpToNextLevel(2));
+	TestEqual(TEXT("主人公は 2 つ上がる"), Ups, 2);
+	TestEqual(TEXT("主人公のレベル"), EvsParty::FindProtagonist(Roster)->Level, 3);
+	TestTrue(TEXT("仲間はレベルも経験値も変わらない"), EvsParty::Find(Roster, 2)->Level == 1 && EvsParty::Find(Roster, 2)->Exp == 0 && EvsParty::Find(Roster, 3)->Level == 30 && EvsParty::Find(Roster, 3)->Exp == 0);
+	EvsParty::Find(Roster, 1)->State = EEvsMemberState::Down;
+	TestEqual(TEXT("主人公が倒れている間はもらわない"), EvsGrowth::AwardExp(Roster, 100000), 0);
+	FEvsPartyRoster Empty;
+	TestEqual(TEXT("主人公がいなければ誰ももらわない"), EvsGrowth::AwardExp(Empty, 100000), 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePartyManageTest, "Evs.Game.Rules.PartyManage", EvsGameTestFlags)
 bool FEvsGamePartyManageTest::RunTest(const FString& Parameters)
 {

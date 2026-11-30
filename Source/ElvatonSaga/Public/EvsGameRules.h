@@ -28,6 +28,8 @@ namespace EvsGrowth
 	ELVATONSAGA_API int32 AddExp(FEvsPartyMember& Member, int32 Exp);
 	// 【暫定】レベルによる能力の倍率 = 1 + 0.08 ×（レベル − 1）。体力と攻撃にだけ掛ける。
 	ELVATONSAGA_API float StatScale(int32 Level);
+	// 経験値を配る（DEC-172）：同行中の主人公だけがもらう。仲間は能力が固定で育たない。主人公のレベルが上がった回数を返す。
+	ELVATONSAGA_API int32 AwardExp(FEvsPartyRoster& Roster, int32 Exp);
 }
 
 namespace EvsParty

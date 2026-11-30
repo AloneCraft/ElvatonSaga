@@ -101,7 +101,7 @@ public:
 	// 最初の名簿（マスターデータの people）へ戻す。
 	void ResetToInitial();
 
-	// 同行中の全員に経験値を配る。レベルが上がった人数を返す。
+	// 経験値を配る（主人公だけ。DEC-172）。主人公のレベルが上がった回数を返す。
 	int32 AwardExp(int32 Exp);
 	bool SetMemberState(int32 PersonId, EEvsMemberState State);
 	// 戦闘不能の全員を同行中へ戻す。戻した人数を返す。

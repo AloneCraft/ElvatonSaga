@@ -481,14 +481,7 @@ bool UEvsPartySubsystem::SelectPerson(int32 PersonId)
 
 int32 UEvsPartySubsystem::AwardExp(int32 Exp)
 {
-	int32 LeveledUp = 0;
-	for (FEvsPartyMember& Member : Roster.Members)
-	{
-		if (Member.State == EEvsMemberState::Active && EvsGrowth::AddExp(Member, Exp) > 0)
-		{
-			++LeveledUp;
-		}
-	}
+	const int32 LeveledUp = EvsGrowth::AwardExp(Roster, Exp);	// 主人公だけ（DEC-172）
 	if (Exp > 0)
 	{
 		OnChanged.Broadcast();

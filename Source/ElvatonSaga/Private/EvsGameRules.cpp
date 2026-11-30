@@ -134,6 +134,7 @@ bool EvsParty::AddMember(FEvsPartyRoster& Roster, const FEvsPersonDef& Person, F
 	Member.UnitType = Person.UnitType;
 	Member.Role = Person.Role;
 	Member.Protagonist = Person.Protagonist;
+	Member.Level = FMath::Clamp(Person.Level, 1, EvsGrowth::MaxLevel);
 	Roster.Members.Add(Member);
 	return true;
 }
@@ -1218,4 +1219,16 @@ int32 EvsPartyView::KeepSelection(const TArray<int32>& Rows, int32 SelectedPerso
 		return SelectedPersonId;
 	}
 	return Rows.Num() > 0 ? Rows[0] : 0;
+}
+
+int32 EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp)
+{
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Member.Protagonist && Member.State == EEvsMemberState::Active)
+		{
+			return AddExp(Member, Exp);
+		}
+	}
+	return 0;
 }

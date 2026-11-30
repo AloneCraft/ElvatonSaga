@@ -137,7 +137,7 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 		const int32 LeveledUp = Party->AwardExp(Type->ExpReward);
 		if (LeveledUp > 0 && Notice)
 		{
-			Notice->Post(FString::Printf(TEXT("%d 人のレベルが上がった"), LeveledUp));
+			Notice->Post(TEXT("主人公のレベルが上がった"));
 		}
 	}
 	if (UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>())
