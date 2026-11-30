@@ -315,10 +315,13 @@ bool EvsEquipment::SlotForKind(EEvsItemKind Kind, EEvsEquipSlot& OutSlot)
 {
 	switch (Kind)
 	{
-	case EEvsItemKind::Weapon: OutSlot = EEvsEquipSlot::Weapon; return true;
+	case EEvsItemKind::Weapon:
+	case EEvsItemKind::Staff: OutSlot = EEvsEquipSlot::Weapon; return true;
+	case EEvsItemKind::Bow: OutSlot = EEvsEquipSlot::Bow; return true;
+	case EEvsItemKind::Shield: OutSlot = EEvsEquipSlot::Shield; return true;
 	case EEvsItemKind::Armor: OutSlot = EEvsEquipSlot::Armor; return true;
-	case EEvsItemKind::Accessory: OutSlot = EEvsEquipSlot::Accessory; return true;
-	default: return false;
+	case EEvsItemKind::Helmet: OutSlot = EEvsEquipSlot::Helmet; return true;
+	default: return false;	// 消耗品・貴重品・装飾品（欄が無い）
 	}
 }
 
@@ -328,8 +331,10 @@ namespace
 	{
 		switch (Slot)
 		{
+		case EEvsEquipSlot::Bow: return Member.Bow;
+		case EEvsEquipSlot::Shield: return Member.Shield;
 		case EEvsEquipSlot::Armor: return Member.Armor;
-		case EEvsEquipSlot::Accessory: return Member.Accessory;
+		case EEvsEquipSlot::Helmet: return Member.Helmet;
 		case EEvsEquipSlot::Weapon:
 		default: return Member.Weapon;
 		}
@@ -351,8 +356,10 @@ const TCHAR* EvsEquipment::SlotName(EEvsEquipSlot Slot)
 	switch (Slot)
 	{
 	case EEvsEquipSlot::Weapon: return TEXT("武器");
-	case EEvsEquipSlot::Armor: return TEXT("防具");
-	case EEvsEquipSlot::Accessory: return TEXT("装飾品");
+	case EEvsEquipSlot::Bow: return TEXT("弓");
+	case EEvsEquipSlot::Shield: return TEXT("盾");
+	case EEvsEquipSlot::Armor: return TEXT("鎧");
+	case EEvsEquipSlot::Helmet: return TEXT("兜");
 	default: return TEXT("");
 	}
 }
@@ -399,7 +406,7 @@ bool EvsEquipment::Unequip(FEvsPartyMember& Member, FEvsInventoryState& Inventor
 FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEvsItemDef>& Items)
 {
 	FEvsEquipBonus Bonus;
-	for (const FName Id : { Member.Weapon, Member.Armor, Member.Accessory })
+	for (const FName Id : { Member.Weapon, Member.Bow, Member.Shield, Member.Armor, Member.Helmet })
 	{
 		if (const FEvsItemDef* Item = Id.IsNone() ? nullptr : FindItem(Items, Id))
 		{
@@ -411,14 +418,15 @@ FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEv
 	return Bonus;
 }
 
-const FEvsItemDef* EvsEquipment::FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot)
+const FEvsItemDef* EvsEquipment::FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job)
 {
 	const FEvsItemDef* Best = nullptr;
 	float BestScore = -1.f;
 	for (const FEvsItemDef& Item : Items)
 	{
 		EEvsEquipSlot ItemSlot;
-		if (!SlotForKind(Item.Kind, ItemSlot) || ItemSlot != Slot || EvsInventory::GetCount(Inventory, Item.Id) <= 0)
+		FString Ignored;
+		if (!SlotForKind(Item.Kind, ItemSlot) || ItemSlot != Slot || EvsInventory::GetCount(Inventory, Item.Id) <= 0 || !CanEquip(Job, Item, Ignored))
 		{
 			continue;
 		}
@@ -1284,14 +1292,15 @@ int32 EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp)
 	return 0;
 }
 
-FName EvsEquipment::NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot)
+FName EvsEquipment::NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job)
 {
 	const FName Current = GetEquipped(Member, Slot);
 	TArray<FName> Choices;
 	for (const FEvsItemDef& Item : Items)
 	{
 		EEvsEquipSlot ItemSlot;
-		if (SlotForKind(Item.Kind, ItemSlot) && ItemSlot == Slot && (Item.Id == Current || EvsInventory::GetCount(Inventory, Item.Id) > 0))
+		FString Ignored;
+		if (SlotForKind(Item.Kind, ItemSlot) && ItemSlot == Slot && (Item.Id == Current || (EvsInventory::GetCount(Inventory, Item.Id) > 0 && CanEquip(Job, Item, Ignored))))
 		{
 			Choices.Add(Item.Id);
 		}
@@ -1315,4 +1324,62 @@ TArray<const FEvsItemDef*> EvsInventoryView::Owned(const FEvsInventoryState& Inv
 		}
 	}
 	return Out;
+}
+
+bool EvsEquipment::CanEquip(EEvsJob Job, const FEvsItemDef& Item, FString& OutError)
+{
+	bool bOk = true;
+	switch (Item.Kind)
+	{
+	case EEvsItemKind::Weapon: bOk = Job == EEvsJob::Hero || Job == EEvsJob::Commoner; break;
+	case EEvsItemKind::Staff: bOk = Job == EEvsJob::Priest || Job == EEvsJob::Mage; break;
+	case EEvsItemKind::Bow: bOk = Job == EEvsJob::Commoner; break;
+	case EEvsItemKind::Shield: bOk = true; break;
+	case EEvsItemKind::Armor:
+	case EEvsItemKind::Helmet: bOk = Item.Jobs.Num() == 0 || Item.Jobs.Contains(Job); break;
+	default:
+		OutError = FString::Printf(TEXT("%s は装備できません"), *Item.Name);
+		return false;
+	}
+	if (!bOk)
+	{
+		OutError = FString::Printf(TEXT("%s は %s には持てません"), *Item.Name, JobName(Job));
+	}
+	return bOk;
+}
+
+bool EvsEquipment::SlotUsable(EEvsJob Job, EEvsEquipSlot Slot)
+{
+	return Slot != EEvsEquipSlot::Bow || Job == EEvsJob::Commoner;
+}
+
+const TCHAR* EvsEquipment::JobName(EEvsJob Job)
+{
+	switch (Job)
+	{
+	case EEvsJob::Hero: return TEXT("主人公");
+	case EEvsJob::Priest: return TEXT("神官");
+	case EEvsJob::Mage: return TEXT("魔導師");
+	default: return TEXT("一般の仲間");
+	}
+}
+
+EEvsJob EvsEquipment::JobOf(const FEvsPartyMember& Member, const TArray<FEvsUnitTypeDef>& Types)
+{
+	const FEvsUnitTypeDef* Type = Types.FindByPredicate([&Member](const FEvsUnitTypeDef& T) { return T.Id == Member.UnitType; });
+	return Type ? Type->Job : EEvsJob::Commoner;
+}
+
+int32 EvsEquipment::MigrateLegacyAccessory(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory)
+{
+	int32 Moved = 0;
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		if (!Member.Accessory.IsNone() && EvsInventory::Add(Inventory, Member.Accessory, 1))
+		{
+			Member.Accessory = NAME_None;
+			++Moved;
+		}
+	}
+	return Moved;
 }

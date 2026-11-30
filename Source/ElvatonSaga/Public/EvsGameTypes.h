@@ -17,10 +17,24 @@ UENUM()
 enum class EEvsItemKind : uint8
 {
 	Consumable,	// 消耗品
-	Weapon,		// 武器
-	Armor,		// 防具
-	Accessory,	// 装飾品
+	Weapon,		// 剣（武器の欄。主人公と一般の仲間。DEC-174）
+	Armor,		// 鎧
+	Accessory,	// 装飾品（DEC-174 で欄をなくした。古いデータの読み込みのためだけに残す）
 	KeyItem,	// 貴重品
+	Staff,		// 杖（武器の欄。神官と魔導師）
+	Bow,		// 弓（弓の欄。一般の仲間。剣と同時に持てる）
+	Shield,		// 盾（誰でも）
+	Helmet,		// 兜
+};
+
+// 職業（DEC-174）。持てる装備を分ける。原作の主人公・一般の人・神官・魔導師。
+UENUM()
+enum class EEvsJob : uint8
+{
+	Commoner,	// 一般の仲間（剣と弓）
+	Hero,		// 主人公（剣）
+	Priest,		// 神官（杖）
+	Mage,		// 魔導師（杖）
 };
 
 USTRUCT()
@@ -37,6 +51,8 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() float AttackBonus = 0.f;
 	UPROPERTY() float DefenseBonus = 0.f;
 	UPROPERTY() float MaxHpBonus = 0.f;
+	// 鎧・兜：持てる職業。空なら誰でも（DEC-174。原作では鎧と兜は人ごとに違う）。
+	UPROPERTY() TArray<EEvsJob> Jobs;
 };
 
 USTRUCT()
@@ -79,6 +95,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float SpellStatusSec = 0.f;
 	UPROPERTY() float SpellStatusMagnitude = 0.f;
 	UPROPERTY() FString Behavior;	// 行動プログラムの名前
+	UPROPERTY() EEvsJob Job = EEvsJob::Commoner;	// 職業（DEC-174）。持てる装備を分ける
 };
 
 USTRUCT()
@@ -261,7 +278,10 @@ struct ELVATONSAGA_API FEvsPartyMember
 	// 装備の欄（仕様書 10.08）。空は NAME_None。【暫定】欄は武器・防具・装飾品の3つ。
 	UPROPERTY() FName Weapon;
 	UPROPERTY() FName Armor;
-	UPROPERTY() FName Accessory;
+	UPROPERTY() FName Accessory;	// 古い保存の装飾品の欄（DEC-174 で欄をなくした。読み込むと持ち物へ戻す）
+	UPROPERTY() FName Bow;
+	UPROPERTY() FName Shield;
+	UPROPERTY() FName Helmet;
 	// この人だけの行動プログラムの名前。空なら役割（人物の種類）のプログラムを使う（決定記録 DEC-106・111）。
 	UPROPERTY() FString BehaviorOverride;
 	// 部隊（仕様書 06.07、DEC-171）：1〜4 の組。古い保存に無ければ 1 組。

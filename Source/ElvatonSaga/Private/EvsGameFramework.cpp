@@ -1899,7 +1899,18 @@ bool AEvsGameMode::CycleEquipForSelected(FString& OutMessage)
 		OutMessage = TEXT("装備できません：人を選んでください");
 		return false;
 	}
-	const FName Next = EvsEquipment::NextChoice(*Member, Items, Defs, Slot);
+	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("戦闘中は装備を付け替えられません");	// 原作どおり（DEC-174）
+		return false;
+	}
+	const EEvsJob Job = EvsEquipment::JobOf(*Member, Master->Get().UnitTypes);
+	if (!EvsEquipment::SlotUsable(Job, Slot))
+	{
+		OutMessage = FString::Printf(TEXT("%s（%s）は%sを持てません"), *Member->Name, EvsEquipment::JobName(Job), EvsEquipment::SlotName(Slot));
+		return false;
+	}
+	const FName Next = EvsEquipment::NextChoice(*Member, Items, Defs, Slot, Job);
 	FString Error;
 	if (Next.IsNone())
 	{
@@ -2020,11 +2031,21 @@ bool AEvsGameMode::EquipBest(int32 PersonId, FString& OutMessage)
 		const FEvsItemDef* Def = Id.IsNone() ? nullptr : Defs.FindByPredicate([Id](const FEvsItemDef& Item) { return Item.Id == Id; });
 		return Def ? Def->AttackBonus + Def->DefenseBonus + Def->MaxHpBonus : -1.f;
 	};
+	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("戦闘中は装備を付け替えられません");	// 原作どおり（DEC-174）
+		return false;
+	}
+	const EEvsJob Job = EvsEquipment::JobOf(*Member, Master->Get().UnitTypes);
 	TArray<FString> Changed;
 	for (int32 Index = 0; Index < static_cast<int32>(EEvsEquipSlot::Count); ++Index)
 	{
 		const EEvsEquipSlot Slot = static_cast<EEvsEquipSlot>(Index);
-		const FEvsItemDef* Best = EvsEquipment::FindBest(Items, Defs, Slot);
+		if (!EvsEquipment::SlotUsable(Job, Slot))
+		{
+			continue;
+		}
+		const FEvsItemDef* Best = EvsEquipment::FindBest(Items, Defs, Slot, Job);
 		FString Error;
 		if (Best && Score(Best->Id) > Score(EvsEquipment::GetEquipped(*Member, Slot)) && EvsEquipment::Equip(*Member, Items, *Best, Error))
 		{

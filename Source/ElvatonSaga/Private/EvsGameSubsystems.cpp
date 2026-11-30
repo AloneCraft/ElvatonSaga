@@ -765,6 +765,7 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 		return false;
 	}
 	UGameInstance* GameInstance = GetGameInstance();
+	EvsEquipment::MigrateLegacyAccessory(Data.Roster, Data.Inventory);	// 装飾品の欄は無くなった（DEC-174）
 	GameInstance->GetSubsystem<UEvsPartySubsystem>()->SetRoster(Data.Roster);
 	GameInstance->GetSubsystem<UEvsInventorySubsystem>()->SetState(Data.Inventory);
 	GameInstance->GetSubsystem<UEvsQuestSubsystem>()->SetLog(Data.QuestLog);

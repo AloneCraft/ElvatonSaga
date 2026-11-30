@@ -3,6 +3,7 @@
     {
       "id": "hero",
       "name": "主人公",
+      "job": "Hero",
       "team": "Ally",
       "maxHp": 300,
       "attack": 28,
@@ -67,6 +68,7 @@
     {
       "id": "ally_healer",
       "name": "支援役",
+      "job": "Priest",
       "team": "Ally",
       "maxHp": 90,
       "attack": 5,

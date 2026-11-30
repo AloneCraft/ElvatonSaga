@@ -107,11 +107,14 @@ namespace EvsSave
 }
 
 // 装備（仕様書 10.08・10.09）。【暫定】形だけ：欄は3つ、効果は能力の足し算だけ。
+// 欄（DEC-174）：武器（剣か杖）・弓・盾・鎧・兜。弓の欄は一般の仲間だけ。
 enum class EEvsEquipSlot : uint8
 {
 	Weapon,
+	Bow,
+	Shield,
 	Armor,
-	Accessory,
+	Helmet,
 	Count
 };
 
@@ -135,10 +138,19 @@ namespace EvsEquipment
 	// 付いている物の能力を足し合わせる。マスターデータにない物は数えない。
 	ELVATONSAGA_API FEvsEquipBonus Sum(const FEvsPartyMember& Member, const TArray<FEvsItemDef>& Items);
 	// 持ち物の中で、その欄に付けられる物のうち、能力の合計がいちばん大きい物（同じなら ID の小さい物）。無ければ null。
-	ELVATONSAGA_API const FEvsItemDef* FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot);
+	ELVATONSAGA_API const FEvsItemDef* FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job = EEvsJob::Commoner);
+	// 職業で持てるか（DEC-174）：剣は主人公と一般、杖は神官と魔導師、弓は一般、盾は誰でも、鎧と兜は品の Jobs（空なら誰でも）。
+	ELVATONSAGA_API bool CanEquip(EEvsJob Job, const FEvsItemDef& Item, FString& OutError);
+	// その職業が使える欄か（弓の欄は一般の仲間だけ）。
+	ELVATONSAGA_API bool SlotUsable(EEvsJob Job, EEvsEquipSlot Slot);
+	ELVATONSAGA_API const TCHAR* JobName(EEvsJob Job);
+	// 人の職業（人物の種類から）。種類が見つからなければ一般。
+	ELVATONSAGA_API EEvsJob JobOf(const FEvsPartyMember& Member, const TArray<FEvsUnitTypeDef>& Types);
+	// 古い保存の装飾品の欄を空にし、品を持ち物へ戻す（DEC-174）。戻せなかった（99 個ある）品は消さずに欄に残す。戻した数を返す。
+	ELVATONSAGA_API int32 MigrateLegacyAccessory(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory);
 	// 画面で付け替えるときの次の候補（DEC-173）：その欄に付けられる物を、いま付いている物と持ち物からマスターデータの順に並べ、
 	// いま付いている物の次を返す。最後の次は「外す」（NAME_None）。何も付いていなければ最初の物。候補が無ければ NAME_None。
-	ELVATONSAGA_API FName NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot);
+	ELVATONSAGA_API FName NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job = EEvsJob::Commoner);
 }
 
 namespace EvsInventoryView

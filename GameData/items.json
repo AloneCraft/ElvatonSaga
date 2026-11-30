@@ -21,9 +21,9 @@
       "maxHpBonus": 0
     },
     {
-      "id": "charm",
-      "name": "お守り",
-      "kind": "Accessory",
+      "id": "rough_helmet",
+      "name": "仮の革の兜",
+      "kind": "Helmet",
       "healAmount": 0,
       "price": 200,
       "attackBonus": 0,

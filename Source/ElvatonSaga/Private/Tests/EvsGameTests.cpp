@@ -544,6 +544,73 @@ bool FEvsGameEquipChoiceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 装備の欄と職業（DEC-174）：武器（剣・杖）・弓・盾・鎧・兜。剣は主人公と一般、杖は神官と魔導師、弓は一般。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipJobsTest, "Evs.Game.Rules.EquipJobs", EvsGameTestFlags)
+bool FEvsGameEquipJobsTest::RunTest(const FString& Parameters)
+{
+	TArray<FEvsItemDef> Items;
+	auto Add = [&Items](const TCHAR* Id, EEvsItemKind Kind, float Attack)
+	{
+		FEvsItemDef Item;
+		Item.Id = Id;
+		Item.Name = Id;
+		Item.Kind = Kind;
+		Item.AttackBonus = Attack;
+		Items.Add(Item);
+		return Items.Num() - 1;
+	};
+	const int32 Sword = Add(TEXT("sword"), EEvsItemKind::Weapon, 5.f);
+	const int32 Staff = Add(TEXT("staff"), EEvsItemKind::Staff, 9.f);
+	const int32 Bow = Add(TEXT("bow"), EEvsItemKind::Bow, 3.f);
+	const int32 Shield = Add(TEXT("shield"), EEvsItemKind::Shield, 0.f);
+	const int32 Robe = Add(TEXT("robe"), EEvsItemKind::Armor, 0.f);
+	Items[Robe].Jobs = { EEvsJob::Priest, EEvsJob::Mage };
+	const int32 Charm = Add(TEXT("charm"), EEvsItemKind::Accessory, 0.f);
+	FString Error;
+	struct FCase { EEvsJob Job; int32 Item; bool bOk; };
+	const FCase Cases[] = {
+		{ EEvsJob::Hero, Sword, true }, { EEvsJob::Commoner, Sword, true }, { EEvsJob::Priest, Sword, false }, { EEvsJob::Mage, Sword, false },
+		{ EEvsJob::Priest, Staff, true }, { EEvsJob::Mage, Staff, true }, { EEvsJob::Hero, Staff, false }, { EEvsJob::Commoner, Staff, false },
+		{ EEvsJob::Commoner, Bow, true }, { EEvsJob::Hero, Bow, false }, { EEvsJob::Priest, Bow, false },
+		{ EEvsJob::Hero, Shield, true }, { EEvsJob::Mage, Shield, true },
+		{ EEvsJob::Priest, Robe, true }, { EEvsJob::Hero, Robe, false },
+		{ EEvsJob::Commoner, Charm, false },
+	};
+	for (const FCase& C : Cases)
+	{
+		TestEqual(FString::Printf(TEXT("%s は %s を%s"), EvsEquipment::JobName(C.Job), *Items[C.Item].Name, C.bOk ? TEXT("持てる") : TEXT("持てない")), EvsEquipment::CanEquip(C.Job, Items[C.Item], Error), C.bOk);
+	}
+	TestTrue(TEXT("弓の欄は一般の仲間だけ"), EvsEquipment::SlotUsable(EEvsJob::Commoner, EEvsEquipSlot::Bow) && !EvsEquipment::SlotUsable(EEvsJob::Hero, EEvsEquipSlot::Bow) && !EvsEquipment::SlotUsable(EEvsJob::Priest, EEvsEquipSlot::Bow));
+	FEvsInventoryState Inv;
+	EvsInventory::Add(Inv, TEXT("sword"), 1);
+	EvsInventory::Add(Inv, TEXT("staff"), 1);
+	EvsInventory::Add(Inv, TEXT("bow"), 1);
+	TestEqual(TEXT("一般の仲間の武器の欄では、杖（強い）ではなく剣を選ぶ"), EvsEquipment::FindBest(Inv, Items, EEvsEquipSlot::Weapon, EEvsJob::Commoner), (const FEvsItemDef*)&Items[Sword]);
+	TestEqual(TEXT("神官の武器の欄では杖を選ぶ"), EvsEquipment::FindBest(Inv, Items, EEvsEquipSlot::Weapon, EEvsJob::Priest), (const FEvsItemDef*)&Items[Staff]);
+	TestEqual(TEXT("付け替えの候補も職業で分ける"), EvsEquipment::NextChoice(FEvsPartyMember(), Inv, Items, EEvsEquipSlot::Weapon, EEvsJob::Priest), FName(TEXT("staff")));
+	// 一般の仲間は、剣と弓を同時に付けられる。
+	FEvsPartyMember Commoner;
+	TestTrue(TEXT("剣を付ける"), EvsEquipment::Equip(Commoner, Inv, Items[Sword], Error));
+	TestTrue(TEXT("弓も付ける"), EvsEquipment::Equip(Commoner, Inv, Items[Bow], Error));
+	TestTrue(TEXT("剣と弓が同時に付いている"), Commoner.Weapon == TEXT("sword") && Commoner.Bow == TEXT("bow"));
+	TestTrue(TEXT("能力は両方の分が足される"), FMath::IsNearlyEqual(EvsEquipment::Sum(Commoner, Items).Attack, 8.f));
+	// 古い保存の装飾品は、持ち物へ戻す。
+	FEvsPartyRoster Roster;
+	FEvsPartyMember Old;
+	Old.PersonId = 5;
+	Old.Accessory = TEXT("charm");
+	Roster.Members.Add(Old);
+	FEvsInventoryState OldInv;
+	TestEqual(TEXT("装飾品を 1 つ持ち物へ戻す"), EvsEquipment::MigrateLegacyAccessory(Roster, OldInv), 1);
+	TestTrue(TEXT("欄は空になり、持ち物に入る"), Roster.Members[0].Accessory.IsNone() && EvsInventory::GetCount(OldInv, TEXT("charm")) == 1);
+	FEvsInventoryState Full;
+	EvsInventory::Add(Full, TEXT("charm"), EvsInventory::MaxStack);
+	Roster.Members[0].Accessory = TEXT("charm");
+	TestEqual(TEXT("持ち物が 99 個なら戻さない"), EvsEquipment::MigrateLegacyAccessory(Roster, Full), 0);
+	TestEqual(TEXT("戻せない品は消さずに欄に残す"), Roster.Members[0].Accessory, FName(TEXT("charm")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipmentRulesTest, "Evs.Game.Rules.Equipment", EvsGameTestFlags)
 bool FEvsGameEquipmentRulesTest::RunTest(const FString& Parameters)
 {
@@ -593,7 +660,7 @@ bool FEvsGameEquipmentRulesTest::RunTest(const FString& Parameters)
 
 	const FEvsItemDef* Best = EvsEquipment::FindBest(Inventory, Items, EEvsEquipSlot::Weapon);
 	TestTrue(TEXT("持ち物のいちばん強い武器を選ぶ"), Best && Best->Id == FName(TEXT("sword_b")));
-	TestNull(TEXT("持っていない種類の欄では選ばない"), EvsEquipment::FindBest(Inventory, Items, EEvsEquipSlot::Accessory));
+	TestNull(TEXT("持っていない種類の欄では選ばない"), EvsEquipment::FindBest(Inventory, Items, EEvsEquipSlot::Helmet));
 
 	// 装備の分は、レベルの倍率を掛けた後に足す。
 	FEvsUnitTypeDef Type;

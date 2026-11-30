@@ -471,9 +471,17 @@ FText SEvsHudWidget::GetEquipmentText() const
 	FString Text = FString::Printf(TEXT("装備　選んでいる欄 [ ]：%s　（並べ替えと絞り込みは「仲間」と同じ）"), EvsEquipment::SlotName(Slot));
 	if (const FEvsPartyMember* Member = EvsParty::Find(Roster, Selected))
 	{
-		const FName Next = EvsEquipment::NextChoice(*Member, Inventory->GetState(), Items, Slot);
-		Text += FString::Printf(TEXT("\n%s の%s：%s → Enter で %s"), *Member->Name, EvsEquipment::SlotName(Slot), *ItemName(EvsEquipment::GetEquipped(*Member, Slot)),
-			Next.IsNone() ? TEXT("外す") : *ItemName(Next));
+		const EEvsJob Job = EvsEquipment::JobOf(*Member, Master->Get().UnitTypes);
+		if (!EvsEquipment::SlotUsable(Job, Slot))
+		{
+			Text += FString::Printf(TEXT("\n%s（%s）は%sを持てません"), *Member->Name, EvsEquipment::JobName(Job), EvsEquipment::SlotName(Slot));
+		}
+		else
+		{
+			const FName Next = EvsEquipment::NextChoice(*Member, Inventory->GetState(), Items, Slot, Job);
+			Text += FString::Printf(TEXT("\n%s（%s）の%s：%s → Enter で %s"), *Member->Name, EvsEquipment::JobName(Job), EvsEquipment::SlotName(Slot), *ItemName(EvsEquipment::GetEquipped(*Member, Slot)),
+				Next.IsNone() ? TEXT("外す") : *ItemName(Next));
+		}
 	}
 	constexpr int32 Window = 10;
 	const int32 At = FMath::Max(0, Rows.Find(Selected));
@@ -490,14 +498,16 @@ FText SEvsHudWidget::GetEquipmentText() const
 			continue;
 		}
 		const FEvsEquipBonus Bonus = EvsEquipment::Sum(*Member, Items);
-		Text += FString::Printf(TEXT("\n%s %s  武器 %s / 防具 %s / 装飾品 %s  （攻撃 +%.0f・防御 +%.0f・最大体力 +%.0f）"), Member->PersonId == Selected ? TEXT("▶") : TEXT("　"),
-			*Member->Name, *ItemName(Member->Weapon), *ItemName(Member->Armor), *ItemName(Member->Accessory), Bonus.Attack, Bonus.Defense, Bonus.MaxHp);
+		const bool bBow = EvsEquipment::SlotUsable(EvsEquipment::JobOf(*Member, Master->Get().UnitTypes), EEvsEquipSlot::Bow);
+		Text += FString::Printf(TEXT("\n%s %s  武器 %s%s / 盾 %s / 鎧 %s / 兜 %s  （攻撃 +%.0f・防御 +%.0f・最大体力 +%.0f）"), Member->PersonId == Selected ? TEXT("▶") : TEXT("　"),
+			*Member->Name, *ItemName(Member->Weapon), bBow ? *FString::Printf(TEXT(" / 弓 %s"), *ItemName(Member->Bow)) : TEXT(""),
+			*ItemName(Member->Shield), *ItemName(Member->Armor), *ItemName(Member->Helmet), Bonus.Attack, Bonus.Defense, Bonus.MaxHp);
 	}
 	if (First + Window < Rows.Num())
 	{
 		Text += FString::Printf(TEXT("\n　　……下に %d 人"), Rows.Num() - First - Window);
 	}
-	Text += TEXT("\n↑↓：人を選ぶ　[ ]：欄を選ぶ　Enter：次の物へ付け替える（最後は外す）　B：いちばん強い物をまとめて付ける");
+	Text += TEXT("\n↑↓：人を選ぶ　[ ]：欄を選ぶ　Enter：次の物へ付け替える（最後は外す）　B：いちばん強い物をまとめて付ける　（戦闘中は付け替えられない）");
 	return FText::FromString(Text);
 }
 
