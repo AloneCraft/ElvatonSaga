@@ -448,6 +448,8 @@ bool UEvsWorldEditorSubsystem::SaveWorld(TArray<FString>& OutErrors)
 
 void UEvsWorldEditorSubsystem::CloseWorld()
 {
+	CancelNavCheck();
+	NavCheck = FEvsNavCheckState();
 	ClearPending();
 	ClearHandles();
 	AppliedDoc.Reset();
@@ -886,12 +888,90 @@ FEvsApplyResult UEvsWorldEditorSubsystem::ApplyToLevel(bool bWriteLandscape)
 	{
 		AppliedDoc = Doc;
 		SyncHandles();	// 地面の高さが決まった後に、取っ手を文書へ合わせる
+		StartNavCheck(World);	// ナビの組み立てを待ってから CHK-U1（06「反映の順序」7）
 	}
 	else
 	{
 		AppliedDoc.Reset();	// 高さを書かなかった：次は全部を作り直す
 	}
 	return LastApply;
+}
+
+void UEvsWorldEditorSubsystem::StartNavCheck(UWorld* World)
+{
+	CancelNavCheck();
+	NavCheck = FEvsNavCheckState();
+	if (!World)
+	{
+		return;
+	}
+	NavCheck.bPending = true;
+	NavCheckWorld = World;
+	NavCheckBegin = FPlatformTime::Seconds();
+	NavDirtySince = -1.0;
+	NavCheckTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UEvsWorldEditorSubsystem::TickNavCheck), 0.25f);
+}
+
+void UEvsWorldEditorSubsystem::CancelNavCheck()
+{
+	if (NavCheckTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(NavCheckTicker);
+		NavCheckTicker.Reset();
+	}
+	NavCheck.bPending = false;
+}
+
+bool UEvsWorldEditorSubsystem::TickNavCheck(float DeltaSec)
+{
+	UWorld* World = NavCheckWorld.Get();
+	if (!bOpen || !World || !NavCheck.bPending)
+	{
+		NavCheckTicker.Reset();
+		NavCheck.bPending = false;
+		return false;
+	}
+	const double Now = FPlatformTime::Seconds();
+	const double Waited = Now - NavCheckBegin;
+	auto Finish = [this, Waited]()
+	{
+		NavCheck.bPending = false;
+		NavCheck.bDone = true;
+		NavCheck.WaitedSeconds = Waited;
+		NavCheckTicker.Reset();
+		for (const FEvsCheckIssue& Issue : NavCheck.Issues)
+		{
+			UE_LOG(LogEvsEditor, Warning, TEXT("反映の不具合（全再生成で直ります）：%s"), *Issue.ToString());
+		}
+		UE_LOG(LogEvsEditor, Display, TEXT("CHK-U1：%s（%d 組・待ち %.1f 秒）"), NavCheck.bTimedOut ? TEXT("未確認（ナビの組み立てが 300 秒で終わらない）") : NavCheck.Issues.Num() == 0 ? TEXT("合格") : TEXT("不合格"), NavCheck.Pairs, Waited);
+		OnNavCheckDone.Broadcast();
+	};
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (Waited > 300.0 || !Nav)
+	{
+		NavCheck.bTimedOut = true;
+		Finish();
+		return false;
+	}
+	if (Nav->IsNavigationBuildingLocked(static_cast<uint8>(~ENavigationBuildLock::NoUpdateInEditor)) || Nav->IsNavigationBuildInProgress())
+	{
+		NavDirtySince = -1.0;
+		return true;	// 読み込み待ちの鍵か、組み立ての途中
+	}
+	if (Nav->IsNavigationDirty() || !Nav->GetDefaultNavDataInstance())
+	{
+		// 自動で組み立て直されないとき（エディターの自動更新が切れているなど）は、3 秒待ってから組み立てる。
+		NavDirtySince = NavDirtySince < 0.0 ? Now : NavDirtySince;
+		if (Now - NavDirtySince > 3.0)
+		{
+			Nav->Build();
+			NavDirtySince = -1.0;
+		}
+		return true;
+	}
+	NavCheck.Issues = EvsWorldApplier::CheckNavPaths(World, Doc, NavCheck.Pairs);
+	Finish();
+	return false;
 }
 
 const FEvsPassageReport& UEvsWorldEditorSubsystem::RunPassageCheck(bool bShort)
@@ -1039,6 +1119,7 @@ void UEvsWorldEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UEvsWorldEditorSubsystem::Deinitialize()
 {
+	CancelNavCheck();
 	if (GEditor)
 	{
 		GEditor->OnEndObjectMovement().Remove(EndMoveHandle);

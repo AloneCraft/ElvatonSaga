@@ -420,7 +420,7 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 	EvsDirtyDiff(PlanBefore.Plazas, PlanAfter.Plazas,
 		[](const FEvsGenPlaza& Item) { return Item.TownId; },
 		[](const FEvsGenPlaza& Item) { return EvsDirtyRectPlaza(Item); },
-		NoId, Dirty);
+		[](const FEvsGenPlaza& Item) { return Item.TownId + TEXT("/plaza"); }, Dirty);	// 広場の生成物（DEC-151）
 
 	// 文書の粗い配置図の要素（山・森・保護区）は文書の値で比べる。
 	EvsDirtyDiff(Before.Sketch.Mountains, After.Sketch.Mountains,

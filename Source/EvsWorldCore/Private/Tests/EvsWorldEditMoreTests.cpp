@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldGen.h"
 #include "EvsWorldComplete.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -422,6 +423,32 @@ bool FEvsWorldEditProtectRiverTest::RunTest(const FString& Parameters)
 		Error.Reset();
 		EvsMoreExpectRefused(*this, TEXT("無い保護範囲"), EvsWorldEdit::SetProtectArea(Doc, TEXT("PRT-999999"), Settings, Error), Error, Doc, Before);
 	}
+	return true;
+}
+
+// 計画ハッシュは、町や道に届かない山地・森・保護範囲の変更でも変わる（「生成物が古い」を見落とさない。DEC-151）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPlanHashInputsTest, "Evs.Core.WorldGen.PlanHashInputs", EvsMoreTestFlags)
+bool FEvsPlanHashInputsTest::RunTest(const FString& Parameters)
+{
+	FEvsMoreFixture Fx;
+	if (!EvsMoreMakeFixture(*this, Fx))
+	{
+		return false;
+	}
+	FEvsWorldDoc& Doc = Fx.Doc;
+	EvsWorldComplete::Complete(Doc);
+	const FString Base = EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc));
+	TestEqual(TEXT("同じ文書なら、計画ハッシュは同じ"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)), Base);
+	auto Changed = [&](const TCHAR* What, TFunctionRef<void(FEvsWorldDoc&)> Edit)
+	{
+		FEvsWorldDoc Copy = Doc;
+		Edit(Copy);
+		TestNotEqual(FString::Printf(TEXT("%s を変えると、計画ハッシュが変わる"), What), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Copy)), Base);
+	};
+	Changed(TEXT("町から遠い山地の高さ"), [](FEvsWorldDoc& D) { D.Sketch.Mountains[0].PeakHeightM += 50.0; });
+	Changed(TEXT("森の密度"), [](FEvsWorldDoc& D) { D.Sketch.Forests[0].Density = 0.3; });
+	Changed(TEXT("保護範囲の決まり"), [](FEvsWorldDoc& D) { D.Protect.Areas[0].NoVegetation = false; });
+	Changed(TEXT("世界の種"), [](FEvsWorldDoc& D) { D.World.Seed += 1; });
 	return true;
 }
 

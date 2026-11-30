@@ -98,6 +98,7 @@ public:
 			ChangedHandle = Subsystem->OnDocChanged.AddSP(this, &SEvsWorldPanel::RefreshList);
 			// 取っ手で動かした結果を状態の文と検査の一覧に出す。ビューポートで取っ手を選んだら、一覧の行も選ぶ（22.01.02）。
 			HandleEditHandle = Subsystem->OnHandleEdit.AddSP(this, &SEvsWorldPanel::OnHandleEdited);
+			NavCheckHandle = Subsystem->OnNavCheckDone.AddSP(this, &SEvsWorldPanel::OnNavCheckDone);
 			HandleSelectedHandle = Subsystem->OnHandleSelected.AddLambda([this](const FString& Id) { TGuardValue<bool> Guard(bSyncingSelection, true); SelectRow(Id); });
 		}
 
@@ -361,6 +362,7 @@ public:
 			{
 				Subsystem->OnDocChanged.Remove(ChangedHandle);
 				Subsystem->OnHandleEdit.Remove(HandleEditHandle);
+				Subsystem->OnNavCheckDone.Remove(NavCheckHandle);
 				Subsystem->OnHandleSelected.Remove(HandleSelectedHandle);
 			}
 		}
@@ -633,6 +635,16 @@ private:
 		}
 		if (Subsystem)
 		{
+			for (const FEvsCheckIssue& Issue : Subsystem->GetNavCheck().Issues)
+			{
+				TSharedPtr<FEvsPanelCheckRow> Row = MakeShared<FEvsPanelCheckRow>();
+				Row->Text = TEXT("✖ 反映の不具合 ") + Issue.ToString();
+				Row->TargetId = Issue.TargetId;
+				Row->RelatedIds = Issue.RelatedIds;
+				Row->bHasLocation = Issue.bHasLocation;
+				Row->LocationM = Issue.LocationM;
+				CheckRows.Add(Row);
+			}
 			for (const FEvsCheckIssue& Issue : Subsystem->GetLastPassage().Issues)
 			{
 				TSharedPtr<FEvsPanelCheckRow> Row = MakeShared<FEvsPanelCheckRow>();
@@ -745,6 +757,22 @@ private:
 			SetStatus(TEXT("通行検査を PIE で始められません：") + Error);
 		}
 		return FReply::Handled();
+	}
+
+	// 反映の後の CHK-U1 が終わったら、結果を状態の文の後ろに足し、検査の一覧に出す（DEC-151）。
+	void OnNavCheckDone()
+	{
+		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem)
+		{
+			return;
+		}
+		const FEvsNavCheckState& Nav = Subsystem->GetNavCheck();
+		RefreshCheckList();
+		const FString Line = Nav.bTimedOut ? TEXT("CHK-U1（ナビメッシュの経路）：ナビの組み立てが 300 秒で終わらないので未確認")
+			: Nav.Issues.Num() == 0 ? FString::Printf(TEXT("CHK-U1（ナビメッシュの経路）：%d 組すべて合格"), Nav.Pairs)
+			: FString::Printf(TEXT("CHK-U1（ナビメッシュの経路）：反映の不具合 %d 件：%s（「全再生成」で直してください）"), Nav.Issues.Num(), *Nav.Issues[0].ToString());
+		SetStatus(GetStatusText() + TEXT("\n") + Line);
 	}
 
 	void OnHandleEdited(bool bOk, const FString& Message)
@@ -1505,6 +1533,7 @@ private:
 	int32 PendingOutlineCount = 0;
 	FDelegateHandle ChangedHandle;
 	FDelegateHandle HandleEditHandle;
+	FDelegateHandle NavCheckHandle;
 	FDelegateHandle HandleSelectedHandle;
 	bool bSyncingSelection = false;
 };

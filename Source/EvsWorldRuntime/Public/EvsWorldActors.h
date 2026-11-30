@@ -154,6 +154,9 @@ public:
 
 	// 中の詰まった箱を作る（地面の板など）。底面の中心がアクターの位置。SizeM は (X, Y, 高さ)。
 	void BuildSolidBox(const FVector& SizeM, const FLinearColor& Color);
+	// 橋（06「形の作り方」。DEC-151）：部品の原点は橋面の上の中央、+X が長さの向き。橋面の板（厚さ 0.5m）、両側の欄干（高さ 1.0m・厚さ 0.3m）、
+	// 両端の橋台（長さ 4m。地面まで）、橋脚（幅 1m。PiersCm の各点 (X, 下端の Z)）。StartGroundCm・EndGroundCm は両端の地面の高さ（橋面からの差、cm）。
+	void BuildBridge(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color);
 
 	// 建物の仮の箱（03_生成規則.md G5）：壁4面、床、平らな屋根、正面の中央に扉の開口。屋内は1部屋。
 	// 底面の中心がアクターの位置。SizeM は (奥行, 幅, 高さ)。正面（扉の面）はローカルの +X 側。

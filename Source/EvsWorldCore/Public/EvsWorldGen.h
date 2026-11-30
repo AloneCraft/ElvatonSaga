@@ -119,6 +119,9 @@ struct FEvsGenPlan
 	TMap<FString, int32> Unplaced;
 	TMap<FString, double> SuggestedRadiusM;
 	TArray<FString> AccessFailures;		// 支道を作れなかった手置きの建物の ID（CHK-06）
+	// 高さと植生を決める入力（世界の設定・地形の分類・山地・森・保護範囲）を決まった順に書いた文。計画ハッシュに入れる（DEC-151）。
+	// 町や道に届かない山地・森・保護範囲の変更でも、計画ハッシュが変わるようにするため。
+	FString InputText;
 };
 
 // 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 段 → 街道）。

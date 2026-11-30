@@ -268,6 +268,74 @@ namespace
 		EvsVisual::CommitMesh(Actor->MeshComponent, MoveTemp(Mesh), Color);
 	}
 
+	// 広場：中心から 2m おきの輪（円）か、2m おきの格子（四角）。頂点は地面の高さ + 5cm。
+	void BuildPlaza(AEvsGeneratedActor* Actor, const FEvsGenPlaza& Plaza, const FEvsGenTerrain& Terrain, const FLinearColor& Color)
+	{
+		UE::Geometry::FDynamicMesh3 Mesh;
+		auto Vertex = [&](const FVector2D& P) { return Mesh.AppendVertex(FVector3d(P.X * 100.0, P.Y * 100.0, Terrain.HeightM(P.X, P.Y) * 100.0 + 5.0)); };
+		const double Yaw = FMath::DegreesToRadians(Plaza.YawDeg);
+		const FVector2D U(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D V(-U.Y, U.X);
+		if (Plaza.bCircle)
+		{
+			const int32 Rings = FMath::Max(1, FMath::CeilToInt32(Plaza.RadiusM / 2.0));
+			const int32 Seg = 48;
+			const int32 Center = Vertex(Plaza.CenterM);
+			TArray<int32> Prev;
+			for (int32 R = 1; R <= Rings; ++R)
+			{
+				TArray<int32> Ring;
+				for (int32 K = 0; K < Seg; ++K)
+				{
+					const double T = 2.0 * UE_DOUBLE_PI * K / Seg;
+					Ring.Add(Vertex(Plaza.CenterM + (U * FMath::Cos(T) + V * FMath::Sin(T)) * (Plaza.RadiusM * R / Rings)));
+				}
+				for (int32 K = 0; K < Seg; ++K)
+				{
+					const int32 N = (K + 1) % Seg;
+					if (Prev.Num() == 0)
+					{
+						Mesh.AppendTriangle(Center, Ring[N], Ring[K]);
+					}
+					else
+					{
+						Mesh.AppendTriangle(Prev[K], Ring[N], Ring[K]);
+						Mesh.AppendTriangle(Prev[K], Prev[N], Ring[N]);
+					}
+				}
+				Prev = MoveTemp(Ring);
+			}
+		}
+		else
+		{
+			const int32 NX = FMath::Max(1, FMath::CeilToInt32(Plaza.HalfSizeM.X));
+			const int32 NY = FMath::Max(1, FMath::CeilToInt32(Plaza.HalfSizeM.Y));
+			TArray<int32> Grid;
+			for (int32 Y = 0; Y <= NY; ++Y)
+			{
+				for (int32 X = 0; X <= NX; ++X)
+				{
+					const double FX = -Plaza.HalfSizeM.X + 2.0 * Plaza.HalfSizeM.X * X / NX;
+					const double FY = -Plaza.HalfSizeM.Y + 2.0 * Plaza.HalfSizeM.Y * Y / NY;
+					Grid.Add(Vertex(Plaza.CenterM + U * FX + V * FY));
+				}
+			}
+			for (int32 Y = 0; Y < NY; ++Y)
+			{
+				for (int32 X = 0; X < NX; ++X)
+				{
+					const int32 A = Grid[Y * (NX + 1) + X];
+					const int32 B = Grid[Y * (NX + 1) + X + 1];
+					const int32 C = Grid[(Y + 1) * (NX + 1) + X];
+					const int32 D = Grid[(Y + 1) * (NX + 1) + X + 1];
+					Mesh.AppendTriangle(A, C, B);
+					Mesh.AppendTriangle(B, C, D);
+				}
+			}
+		}
+		EvsVisual::CommitMesh(Actor->MeshComponent, MoveTemp(Mesh), Color);
+	}
+
 	// 川の水面（G2 6）：中心線に沿った幅 widthM の帯。高さは各点の水面 W(s)。見た目の確認のための仮の青い単色。
 	void BuildRiverWater(AEvsGeneratedActor* Actor, const FEvsGenRiver& River, const FLinearColor& Color)
 	{
@@ -565,17 +633,43 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			++Result.Rivers;
 		}
 	}
-	// 橋：板（厚さ 0.3m）。上面が橋面の高さ。欄干は未実装（実装仕様の橋の規則にある、両側の高さ 1.0m の欄干）。
+	// 橋（06「形の作り方」）：橋面の板（厚さ 0.5m。上面が橋面の高さ）・両側の欄干（高さ 1.0m・厚さ 0.3m）・両端の橋台（4m）・
+	// 中央から 20m ごとの橋脚（川底まで）。DEC-151。
 	for (const FEvsGenBridge& Bridge : Plan.Bridges)
 	{
 		if (!Want(Bridge.Id)) { continue; }
 		const FVector2D Center = (Bridge.StartM + Bridge.EndM) * 0.5;
 		const FVector2D Dir = (Bridge.EndM - Bridge.StartM).GetSafeNormal();
-		const FVector LocationCm(Center.X * 100.0, Center.Y * 100.0, (Bridge.DeckHeightM - 0.3) * 100.0);
+		const FVector LocationCm(Center.X * 100.0, Center.Y * 100.0, Bridge.DeckHeightM * 100.0);
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Bridge.Id, TEXT("Bridge"), Result.PlanHash, LocationCm, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X))))
 		{
-			Actor->BuildSolidBox(FVector(Bridge.LengthM, Bridge.WidthM, 0.3), FLinearColor(0.40f, 0.30f, 0.20f));
+			auto GroundCm = [&](const FVector2D& P) { return (Terrain.HeightM(P.X, P.Y) - Bridge.DeckHeightM) * 100.0; };
+			TArray<FVector2D> Piers;
+			const double Inner = Bridge.LengthM * 0.5 - 4.0;	// 橋台の内側
+			for (double X = 0.0; X < Inner; X += 20.0)
+			{
+				for (const double Side : { 1.0, -1.0 })
+				{
+					if (X == 0.0 && Side < 0.0)
+					{
+						continue;
+					}
+					Piers.Add(FVector2D(Side * X * 100.0, GroundCm(Center + Dir * (Side * X))));
+				}
+			}
+			Actor->BuildBridge(Bridge.LengthM, Bridge.WidthM, GroundCm(Bridge.StartM), GroundCm(Bridge.EndM), Piers, FLinearColor(0.40f, 0.30f, 0.20f));
 			++Result.Bridges;
+		}
+	}
+	// 広場（G4。06「種類」の Plaza）：地面に沿った円か四角を、街路と同じく地面から 5cm 上に描く。ID は「町の ID/plaza」。DEC-151。
+	for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+	{
+		const FString Id = Plaza.TownId + TEXT("/plaza");
+		if (!Want(Id)) { continue; }
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Id, TEXT("Plaza"), Result.PlanHash, FVector::ZeroVector, 0.0))
+		{
+			BuildPlaza(Actor, Plaza, Terrain, FLinearColor(0.50f, 0.48f, 0.44f));
+			++Result.Plazas;
 		}
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
@@ -777,6 +871,7 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 	for (const FEvsGenStrip& S : Plan.Highways) { Expected.Add(S.OwnerId, 0); }
 	for (const FEvsGenRiver& R : Plan.Rivers) { Expected.Add(R.RiverId, 0); }
 	for (const FEvsGenBridge& B : Plan.Bridges) { Expected.Add(B.Id, 0); }
+	for (const FEvsGenPlaza& P : Plan.Plazas) { Expected.Add(P.TownId + TEXT("/plaza"), 0); }
 	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
 	{
 		const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);

@@ -274,6 +274,36 @@ void AEvsGeneratedActor::BuildSolidBox(const FVector& SizeM, const FLinearColor&
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
 }
 
+void AEvsGeneratedActor::BuildBridge(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color)
+{
+	const double HX = LengthM * 50.0;
+	const double HY = WidthM * 50.0;
+	const double Deck = 50.0;		// 橋面の板の厚さ
+	const double Rail = 30.0;		// 欄干の厚さ
+	const double RailH = 100.0;		// 欄干の高さ
+	const double Abut = FMath::Min(400.0, HX);	// 橋台の長さ
+	FDynamicMesh3 Mesh;
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, -Deck), FVector3d(HX, HY, 0.0));
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, 0.0), FVector3d(HX, -HY + Rail, RailH));
+	EvsVisual::AppendBox(Mesh, FVector3d(-HX, HY - Rail, 0.0), FVector3d(HX, HY, RailH));
+	if (StartGroundCm < -Deck - 1.0)
+	{
+		EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, StartGroundCm), FVector3d(-HX + Abut, HY, -Deck));
+	}
+	if (EndGroundCm < -Deck - 1.0)
+	{
+		EvsVisual::AppendBox(Mesh, FVector3d(HX - Abut, -HY, EndGroundCm), FVector3d(HX, HY, -Deck));
+	}
+	for (const FVector2D& Pier : PiersCm)
+	{
+		if (Pier.Y < -Deck - 1.0)
+		{
+			EvsVisual::AppendBox(Mesh, FVector3d(Pier.X - 50.0, -HY + 50.0, Pier.Y), FVector3d(Pier.X + 50.0, HY - 50.0, -Deck));
+		}
+	}
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+}
+
 void AEvsGeneratedActor::BuildBuilding(const FVector& SizeM, const FEvsBuildingShape& Shape, const FLinearColor& Color)
 {
 	// cm に直す。X は奥行、Y は幅、正面は +X。

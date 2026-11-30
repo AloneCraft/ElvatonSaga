@@ -19,6 +19,17 @@ class AEvsGeneratedActor;
 class AEvsHandleActor;
 
 DECLARE_MULTICAST_DELEGATE(FEvsOnWorldDocChanged);
+
+// 反映の後の CHK-U1（ナビメッシュの経路）の状態（06「更新」。DEC-151）。
+struct FEvsNavCheckState
+{
+	bool bPending = false;		// ナビの組み立てを待っている
+	bool bDone = false;			// 最後の反映のあとに実行し終えた
+	bool bTimedOut = false;		// 300 秒待っても組み立てが終わらず、未確認にした
+	int32 Pairs = 0;			// 確かめた組の数
+	double WaitedSeconds = 0.0;
+	TArray<FEvsCheckIssue> Issues;
+};
 // 取っ手で編集したとき（成立したか、状態の文）。
 DECLARE_MULTICAST_DELEGATE_TwoParams(FEvsOnHandleEdit, bool, const FString&);
 // ビューポートで取っ手が選ばれたとき（要素の ID）。
@@ -196,6 +207,9 @@ public:
 	// 一覧で選んだ要素の取っ手を、ビューポートでも選ぶ。
 	void SelectHandle(const FString& SemanticId);
 	FEvsOnHandleEdit OnHandleEdit;
+	// 反映の後の CHK-U1 が終わった（または未確認になった）とき。
+	FEvsOnWorldDocChanged OnNavCheckDone;
+	const FEvsNavCheckState& GetNavCheck() const { return NavCheck; }
 	FEvsOnHandleSelected OnHandleSelected;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -252,6 +266,14 @@ private:
 	FEvsApplyResult LastApply;
 	FEvsCheckReport LastCheck;
 	FEvsPassageReport LastPassage;
+	FEvsNavCheckState NavCheck;
+	FTSTicker::FDelegateHandle NavCheckTicker;
+	TWeakObjectPtr<UWorld> NavCheckWorld;
+	double NavCheckBegin = 0.0;
+	double NavDirtySince = -1.0;
+	void StartNavCheck(UWorld* World);
+	void CancelNavCheck();
+	bool TickNavCheck(float DeltaSec);
 	TOptional<FVector> LastFocusCm;
 	TOptional<FEvsWorldDoc> AppliedDoc;	// 最後に反映した文書（増分の汚れ範囲を求める元）
 	TArray<FEvsWorldDoc> UndoStack;

@@ -24,6 +24,7 @@ struct FEvsApplyResult
 	int32 Highways = 0;
 	int32 Rivers = 0;
 	int32 Bridges = 0;
+	int32 Plazas = 0;
 	int32 Buildings = 0;
 	int32 Unplaced = 0;
 	int32 VegetationTiles = 0;

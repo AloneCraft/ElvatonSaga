@@ -2000,7 +2000,47 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 			EvsRouteProfile(Highway, Plan, Doc, RoadGround);
 		}
 	}
+	Plan.InputText = EvsWorldGenInternal::DescribeTerrainInputs(Doc);
 	return Plan;
+}
+
+FString EvsWorldGenInternal::DescribeTerrainInputs(const FEvsWorldDoc& Doc)
+{
+	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };
+	FString Text = FString::Printf(TEXT("W|%lld|%d|%lld|%lld|%d\n"), Doc.World.Seed, Doc.World.SizeM, Mm(Doc.World.GridSpacingM), Mm(Doc.World.PlainBaseHeightM), Doc.World.GeneratorVersion);
+	uint64 MaskHash = 0;
+	if (Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Classes.Num() > 0)
+	{
+		MaskHash = CityHash64(reinterpret_cast<const char*>(Doc.TerrainMaskData->Classes.GetData()), Doc.TerrainMaskData->Classes.Num());
+		Text += FString::Printf(TEXT("T|%s|%lld|%dx%d|%016llx\n"), *Doc.Terrain.TerrainMask, Mm(Doc.Terrain.SeaLevelM), Doc.TerrainMaskData->Width, Doc.TerrainMaskData->Height, MaskHash);
+	}
+	TArray<const FEvsMountainDef*> Mountains;
+	for (const FEvsMountainDef& M : Doc.Sketch.Mountains) { Mountains.Add(&M); }
+	Mountains.Sort([](const FEvsMountainDef& A, const FEvsMountainDef& B) { return A.Id < B.Id; });
+	for (const FEvsMountainDef* M : Mountains)
+	{
+		Text += FString::Printf(TEXT("M|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *M->Id, Mm(M->Center.X), Mm(M->Center.Y), Mm(M->RadiusM.X), Mm(M->RadiusM.Y), Mm(M->YawDeg), Mm(M->PeakHeightM));
+	}
+	TArray<const FEvsForestDef*> Forests;
+	for (const FEvsForestDef& F : Doc.Sketch.Forests) { Forests.Add(&F); }
+	Forests.Sort([](const FEvsForestDef& A, const FEvsForestDef& B) { return A.Id < B.Id; });
+	for (const FEvsForestDef* F : Forests)
+	{
+		Text += FString::Printf(TEXT("F|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *F->Id, Mm(F->Center.X), Mm(F->Center.Y), Mm(F->RadiusM.X), Mm(F->RadiusM.Y), Mm(F->YawDeg), Mm(F->Density));
+	}
+	TArray<const FEvsProtectArea*> Areas;
+	for (const FEvsProtectArea& A : Doc.Protect.Areas) { Areas.Add(&A); }
+	Areas.Sort([](const FEvsProtectArea& A, const FEvsProtectArea& B) { return A.Id < B.Id; });
+	for (const FEvsProtectArea* A : Areas)
+	{
+		Text += FString::Printf(TEXT("A|%s|%d%d%d%d"), *A->Id, A->KeepTerrain ? 1 : 0, A->NoRoad ? 1 : 0, A->NoVegetation ? 1 : 0, A->NoBuilding ? 1 : 0);
+		for (const FVector2D& P : A->Polygon)
+		{
+			Text += FString::Printf(TEXT("|%lld,%lld"), Mm(P.X), Mm(P.Y));
+		}
+		Text += TEXT("\n");
+	}
+	return Text;
 }
 
 FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
@@ -2053,6 +2093,7 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 		Text += FString::Printf(TEXT("B|%s|%d|%lld|%lld|%lld\n"), *Building.Id, static_cast<int32>(Building.Type),
 			Mm(Building.WorldPosM.X), Mm(Building.WorldPosM.Y), Mm(Building.WorldYawDeg));
 	}
+	Text += Plan.InputText;	// 高さと植生を決める入力（DEC-151）
 	const FTCHARToUTF8 Utf8(*Text);
 	return FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length()));
 }

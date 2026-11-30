@@ -129,4 +129,46 @@ bool FEvsNavPathsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 専用タブの反映の後に、ナビの組み立てを待って CHK-U1 が自動で走る（06「反映の順序」7。DEC-151）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsNavCheckAutoTest, "EvsGpu.Editor.WorldGen.NavCheckAuto", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEvsNavCheckAutoTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("この試験は GPU が要る（Tools/test_gpu.bat）"));
+		return false;
+	}
+	UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("サブシステム"), Subsystem) || !UEditorLoadingAndSavingUtils::NewBlankMap(false))
+	{
+		return false;
+	}
+	Subsystem->CloseWorld();
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("T1 を開ける"), Subsystem->OpenWorld(TEXT("T1"), Errors)) || !TestTrue(TEXT("反映できる"), Subsystem->ApplyToLevel().bOk))
+	{
+		Subsystem->CloseWorld();
+		return false;
+	}
+	TestTrue(TEXT("反映の後、CHK-U1 がナビの組み立てを待つ"), Subsystem->GetNavCheck().bPending);
+	TSharedRef<double> Begin = MakeShared<double>(FPlatformTime::Seconds());
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Subsystem, Begin]() -> bool
+	{
+		const FEvsNavCheckState& Nav = Subsystem->GetNavCheck();
+		if (Nav.bPending && FPlatformTime::Seconds() - *Begin < 400.0)
+		{
+			return false;
+		}
+		AddInfo(FString::Printf(TEXT("CHK-U1：%d 組・待ち %.1f 秒・未確認 %d・不具合 %d"), Nav.Pairs, Nav.WaitedSeconds, Nav.bTimedOut ? 1 : 0, Nav.Issues.Num()));
+		TestTrue(TEXT("CHK-U1 が自動で走り終える"), Nav.bDone && !Nav.bPending);
+		TestFalse(TEXT("300 秒以内に組み立てが終わる"), Nav.bTimedOut);
+		TestTrue(TEXT("確かめた組がある"), Nav.Pairs > 0);
+		TestEqual(TEXT("T1 では CHK-U1 の不具合が無い"), Nav.Issues.Num(), 0);
+		Subsystem->ClearGenerated();
+		Subsystem->CloseWorld();
+		return true;
+	}));
+	return true;
+}
+
 #endif
