@@ -122,6 +122,10 @@ public:
 	bool DuplicateBuilding(const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError);
 	// 要素（町・建物・街道）の位置へ、ビューポートの視点を移す。移した先の中心（cm）を返す。要素が無ければ false。
 	bool FocusViewportOn(const FString& SemanticId, FVector& OutCenterCm);
+	// 世界座標の点（m）へ視点を移す（検査の行を選んだとき。DEC-150）。高さは地面に合わせる。移した先の中心（cm）を返す。
+	FVector FocusViewportOnPoint(const FVector2D& PointM, double ExtentM = 30.0);
+	// 最後に視点を移した先（cm）。試験で確かめるため。
+	const TOptional<FVector>& GetLastFocusCm() const { return LastFocusCm; }
 	// 保護範囲を足す（DEC-147）。検査の流れを通る。
 	bool AddProtectArea(const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError);
 
@@ -248,6 +252,7 @@ private:
 	FEvsApplyResult LastApply;
 	FEvsCheckReport LastCheck;
 	FEvsPassageReport LastPassage;
+	TOptional<FVector> LastFocusCm;
 	TOptional<FEvsWorldDoc> AppliedDoc;	// 最後に反映した文書（増分の汚れ範囲を求める元）
 	TArray<FEvsWorldDoc> UndoStack;
 	TArray<FEvsWorldDoc> RedoStack;

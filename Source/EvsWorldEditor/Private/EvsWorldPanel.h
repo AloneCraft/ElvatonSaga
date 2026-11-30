@@ -59,6 +59,8 @@ namespace EvsWorldPanelDetail
 		FString TargetId;
 		TArray<FString> RelatedIds;
 		bool bNotRun = false;
+		bool bHasLocation = false;
+		FVector2D LocationM = FVector2D::ZeroVector;
 	};
 
 	inline const TCHAR* BuildingTypeName(EEvsBuildingType Type)
@@ -624,6 +626,8 @@ private:
 				Row->Text = FString::Printf(TEXT("%s %s"), Severity == EEvsCheckSeverity::Error ? TEXT("✖ 誤り") : TEXT("▲ 注意"), *Issue.ToString());
 				Row->TargetId = Issue.TargetId;
 				Row->RelatedIds = Issue.RelatedIds;
+				Row->bHasLocation = Issue.bHasLocation;
+				Row->LocationM = Issue.LocationM;
 				CheckRows.Add(Row);
 			}
 		}
@@ -634,6 +638,8 @@ private:
 				TSharedPtr<FEvsPanelCheckRow> Row = MakeShared<FEvsPanelCheckRow>();
 				Row->Text = FString::Printf(TEXT("%s %s"), Issue.Severity == EEvsCheckSeverity::Error ? TEXT("✖ 誤り") : TEXT("▲ 注意"), *Issue.ToString());
 				Row->TargetId = Issue.TargetId;
+				Row->bHasLocation = Issue.bHasLocation;
+				Row->LocationM = Issue.LocationM;
 				CheckRows.Add(Row);
 			}
 		}
@@ -806,8 +812,8 @@ private:
 		return FReply::Handled();
 	}
 
-	// 保留案の輪郭（町の円・建物の箱）をビューポートに重ねる。
-	// 【暫定】仕様の「半透明で重ねる」の代わりに、橙色の線（消えない補助線）で描く。消すときはこのタブの補助線ごと消す。
+	// 保留案（町の円・建物の箱）を、半透明の橙色の面と輪郭の線で、ビューポートに重ねる（05「修正候補と保留案」。DEC-150）。
+	// 消えない補助の描画として描き、消すときはこのタブの補助の描画ごと消す。
 	void DrawPending(bool bDraw)
 	{
 		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
@@ -823,16 +829,35 @@ private:
 			return;
 		}
 		const FColor Color(255, 140, 0);
+		const FColor Fill(255, 140, 0, 80);	// 半透明の面
 		for (const FEvsPendingOutline& O : Subsystem->GetPendingOutlines())
 		{
 			const FVector Center = O.CenterM * 100.0 + FVector(0.0, 0.0, 50.0);
 			if (O.bTown)
 			{
 				DrawDebugCircle(World, Center, O.RadiusM * 100.0, 96, Color, true, -1.f, 0, 60.f, FVector(1, 0, 0), FVector(0, 1, 0), false);
+				// 円盤：中心から 64 枚の三角形
+				TArray<FVector> Verts;
+				TArray<int32> Indices;
+				Verts.Add(Center);
+				for (int32 K = 0; K <= 64; ++K)
+				{
+					const double T = 2.0 * UE_DOUBLE_PI * K / 64.0;
+					Verts.Add(Center + FVector(FMath::Cos(T), FMath::Sin(T), 0.0) * (O.RadiusM * 100.0));
+					if (K > 0)
+					{
+						Indices.Append({ 0, K, K + 1 });
+					}
+				}
+				DrawDebugMesh(World, Verts, Indices, Fill, true, -1.f, 0);
 			}
 			else
 			{
-				DrawDebugBox(World, Center + FVector(0.0, 0.0, 250.0), FVector(O.SizeM.X * 50.0, O.SizeM.Y * 50.0, 300.0), FRotator(0.0, O.YawDeg, 0.0).Quaternion(), Color, true, -1.f, 0, 20.f);
+				const FVector BoxCenter = Center + FVector(0.0, 0.0, 250.0);
+				const FVector Extent(O.SizeM.X * 50.0, O.SizeM.Y * 50.0, 300.0);
+				const FQuat Rot = FRotator(0.0, O.YawDeg, 0.0).Quaternion();
+				DrawDebugBox(World, BoxCenter, Extent, Rot, Color, true, -1.f, 0, 20.f);
+				DrawDebugSolidBox(World, FBox(-Extent, Extent), Fill, FTransform(Rot, BoxCenter), true, -1.f, 0);
 			}
 			++PendingOutlineCount;
 		}
@@ -847,25 +872,25 @@ private:
 	}
 
 	// 検査結果の行を選んだとき、対象（町・建物・街道）を上の一覧で選ぶ。対象が一覧に無ければ、関係する ID を順に試す。
-	// 【暫定】ビューポートの視点を位置へ寄せることは、まだしない。
+	// 行に位置があれば、ビューポートの視点をその位置へ移す（通行検査の止まった場所なども。07「出力」、DEC-150）。
 	bool SelectCheckTarget(const TSharedPtr<FEvsPanelCheckRow>& Row)
 	{
 		if (!Row.IsValid() || Row->bNotRun)
 		{
 			return false;
 		}
-		if (SelectRow(Row->TargetId))
+		bool bSelected = SelectRow(Row->TargetId);
+		for (int32 I = 0; !bSelected && I < Row->RelatedIds.Num(); ++I)
 		{
+			bSelected = SelectRow(Row->RelatedIds[I]);
+		}
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (Row->bHasLocation && Subsystem && Subsystem->IsOpen())
+		{
+			Subsystem->FocusViewportOnPoint(Row->LocationM);
 			return true;
 		}
-		for (const FString& Related : Row->RelatedIds)
-		{
-			if (SelectRow(Related))
-			{
-				return true;
-			}
-		}
-		return false;
+		return bSelected;
 	}
 
 	// 取り消し・やり直しのあと、選んでいた行が無くなっていたら、その町を選ぶ。そのうえで検査して反映し直す。

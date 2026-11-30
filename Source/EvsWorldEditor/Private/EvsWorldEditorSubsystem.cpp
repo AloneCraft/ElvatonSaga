@@ -1485,7 +1485,20 @@ bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVecto
 	{
 		GEditor->MoveViewportCamerasToBox(FBox::BuildAABB(OutCenterCm, FVector(ExtentCm, ExtentCm, ExtentCm * 0.3)), true);
 	}
+	LastFocusCm = OutCenterCm;
 	return true;
+}
+
+FVector UEvsWorldEditorSubsystem::FocusViewportOnPoint(const FVector2D& PointM, double ExtentM)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	const FVector Center(PointM.X * 100.0, PointM.Y * 100.0, World ? EvsEditorSubsystemImpl::GroundZCm(World, PointM, Doc.World.PlainBaseHeightM) : 0.0);
+	if (GEditor)
+	{
+		GEditor->MoveViewportCamerasToBox(FBox::BuildAABB(Center, FVector(ExtentM * 100.0, ExtentM * 100.0, ExtentM * 30.0)), true);
+	}
+	LastFocusCm = Center;
+	return Center;
 }
 
 bool UEvsWorldEditorSubsystem::ApplyHandleProperties(AEvsHandleActor& Handle)

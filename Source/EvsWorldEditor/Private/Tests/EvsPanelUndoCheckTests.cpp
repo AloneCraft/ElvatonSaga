@@ -267,6 +267,7 @@ bool FEvsPanelUndoCheckTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("町 C の誤りの行を選べる"), ErrorRowIndex != INDEX_NONE && Panel->ClickCheckRow(ErrorRowIndex));
+	TestTrue(TEXT("位置のある誤りの行を選ぶと、視点がその位置へ移る（DEC-150）"), Subsystem->GetLastFocusCm().IsSet());
 	TestEqual(TEXT("誤りの行を選ぶと、対象の町が選ばれる"), Panel->GetSelectedId(), TownC);
 	TestFalse(TEXT("未確認の行を選んでも、選択は変わらない"), Panel->ClickCheckRow(ErrorRows.Num() - 1));
 
