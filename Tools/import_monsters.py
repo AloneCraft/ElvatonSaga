@@ -6,7 +6,7 @@
 import email, glob, html, json, re, struct, sys, zlib
 from email import policy
 
-HP_SCALE = 0.15  # 【暫定】戦闘で使う HP ＝ 原作の HP × この値（強さの方針は利用者に聞く。DEC-178）
+HP_SCALE = 1.0  # 戦闘で使う HP ＝ 原作の HP（原作は細かい攻撃を何度も当てて倒す。利用者の決定。DEC-178）
 SHAPES = ['Cube', 'Sphere', 'Cylinder', 'Cone']
 
 

@@ -896,7 +896,7 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("図鑑の敵は 84 種"), Book, 84);
 		TestEqual(TEXT("図鑑の敵はすべて見た目が決まっている"), WithVisual, 84);
-		TestTrue(TEXT("デスレディは原作の HP 2100・EXP 129 を持ち、戦闘の HP は仮に縮めた値"), Lady && Lady->OriginalHp == 2100 && Lady->OriginalExp == 129 && Lady->ExpReward == 129 && Lady->MaxHp < 2100.f);
+		TestTrue(TEXT("デスレディは原作の HP 2100・EXP 129 で、戦闘の HP も原作のまま"), Lady && Lady->OriginalHp == 2100 && Lady->OriginalExp == 129 && Lady->ExpReward == 129 && Lady->MaxHp == 2100.f);
 		// コマンドの開閉と選択。
 		TestFalse(TEXT("最初は閉じている"), Battle->IsCommandOpen());
 		Battle->ToggleCommand();
