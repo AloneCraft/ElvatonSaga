@@ -212,6 +212,11 @@ namespace EvsServices
 	ELVATONSAGA_API bool Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, FString& OutError);
 	// マジックギルド（DEC-174）：戦闘不能の仲間を名簿の順に、払える人数だけ生き返らせる（1 人 PricePerPerson）。
 	// 戦闘不能の人がいない・1 人分も払えないときは、何も変えずに理由を返す。
+	// 傭兵の維持費（DEC-177）：1 人の 1 日分。【暫定】10＋5×(階級−1) の仮の値。
+	ELVATONSAGA_API int32 UpkeepFor(int32 Rank);
+	// 1 日分の維持費を払う。払えなければ、階級の高い傭兵から（同じなら名簿の後ろから）去らせ、残りの全員分を払う。
+	// 去った人の人物ID と名前を返す。払った額を OutPaid へ。
+	ELVATONSAGA_API TArray<TPair<int32, FString>> PayUpkeep(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32& OutPaid);
 	ELVATONSAGA_API bool ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError);
 }
 

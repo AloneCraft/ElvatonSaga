@@ -234,6 +234,8 @@ public:
 	// 単位ID を返す。失敗したら 0。
 	int32 SpawnUnit(const FEvsUnitSpawnParams& Params);
 	void DespawnAllUnits();
+	// 1 人だけ消す（傭兵が去るとき。DEC-177）。主人公・人物の処理の最中・無い単位なら false。
+	bool DespawnUnit(int32 UnitId);
 
 	// ---- 問い合わせ（ゲームスレッド）----
 	int32 GetAliveCount(EEvsTeam Team) const;

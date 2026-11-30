@@ -1012,6 +1012,27 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("始めから仲間でない人は、雇うまで名簿にいない（試験の前提の確認）"), AlliesBefore <= AlliesBeforeHire);
 		TestFalse(TEXT("ない施設は使えない"), GameMode->UseService(TEXT("no_such"), Message));
 
+		// 維持費（DEC-177）：お金が 0 なら、雇った傭兵は去り、ワールドからも消える。
+		{
+			const int32 AlliesBeforeUpkeep = Units->GetAliveCount(EEvsTeam::Ally);
+			const int32 MercCount = Party->GetRoster().Members.FilterByPredicate([](const FEvsPartyMember& M) { return M.bMercenary; }).Num();
+			const int32 GoldBefore = Inventory->GetState().Gold;
+			FEvsInventoryState Empty = Inventory->GetState();
+			Empty.Gold = 0;
+			Inventory->SetState(Empty);
+			TestEqual(TEXT("お金が無ければ傭兵は全員去る"), GameMode->PayMercenaryUpkeep(), MercCount);
+			TestEqual(TEXT("去った傭兵はワールドからも消える"), Units->GetAliveCount(EEvsTeam::Ally), AlliesBeforeUpkeep - MercCount);
+			Empty.Gold = GoldBefore;
+			Inventory->SetState(Empty);
+			for (int32 I = 0; I < MercCount; ++I)
+			{
+				GameMode->UseService(TEXT("recruit_a"), Message);	// 雇い直して、下の試験を続ける
+			}
+			Empty = Inventory->GetState();
+			Empty.Gold = GoldBefore;	// 雇い直した分のお金を戻し、下の試験の前提をそろえる
+			Inventory->SetState(Empty);
+		}
+
 		// 傭兵（DEC-174）：雇った人は傭兵。倒れると名簿から外れ、雇い直せる。
 		const FEvsPartyMember* Merc = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.bMercenary; });
 		if (TestNotNull(TEXT("雇った人は傭兵"), Merc))
@@ -1206,6 +1227,29 @@ bool FEvsGameGrowthHeroOnlyTest::RunTest(const FString& Parameters)
 		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 3)), EvsGrowth::StatScale(30)));
 	EvsParty::Find(Roster, 9)->State = EEvsMemberState::Down;
 	TestEqual(TEXT("倒れている傭兵が倒した扱いなら、主人公がもらう"), EvsGrowth::AwardExp(Roster, 5, 9).MercenaryPersonId, 0);
+
+	// 傭兵の維持費（DEC-177）。
+	FEvsPartyRoster Pay;
+	EvsParty::AddMember(Pay, MakePerson(1, TEXT("主人公"), true), Error);
+	for (int32 Id = 2; Id <= 4; ++Id)
+	{
+		EvsParty::AddMember(Pay, MakePerson(Id, *FString::Printf(TEXT("傭兵%d"), Id), false), Error);
+		Pay.Members.Last().bMercenary = true;
+		Pay.Members.Last().Rank = Id - 1;	// 階級 1・2・3
+	}
+	EvsParty::AddMember(Pay, MakePerson(5, TEXT("物語の仲間"), false), Error);
+	const int32 All = EvsServices::UpkeepFor(1) + EvsServices::UpkeepFor(2) + EvsServices::UpkeepFor(3);
+	FEvsInventoryState Purse;
+	EvsInventory::AddGold(Purse, All);
+	int32 Paid = 0;
+	TestEqual(TEXT("払えれば誰も去らない"), EvsServices::PayUpkeep(Pay, Purse, Paid).Num(), 0);
+	TestTrue(TEXT("傭兵 3 人分を払い、物語の仲間の分は払わない"), Paid == All && Purse.Gold == 0 && Pay.Members.Num() == 5);
+	EvsInventory::AddGold(Purse, EvsServices::UpkeepFor(1) + EvsServices::UpkeepFor(2));
+	const TArray<TPair<int32, FString>> Gone = EvsServices::PayUpkeep(Pay, Purse, Paid);
+	TestTrue(TEXT("足りなければ、階級の高い傭兵から去る"), Gone.Num() == 1 && Gone[0].Key == 4 && !EvsParty::Find(Pay, 4));
+	TestTrue(TEXT("残りの全員分を払う"), Paid == EvsServices::UpkeepFor(1) + EvsServices::UpkeepFor(2) && Purse.Gold == 0);
+	TestEqual(TEXT("お金が 0 なら傭兵は全員去り、物語の仲間は残る"), EvsServices::PayUpkeep(Pay, Purse, Paid).Num(), 2);
+	TestTrue(TEXT("物語の仲間と主人公は残る"), Pay.Members.Num() == 2 && EvsParty::Find(Pay, 5) && Paid == 0);
 	return true;
 }
 

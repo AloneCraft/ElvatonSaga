@@ -1485,3 +1485,45 @@ FString EvsBattleCommand::PickTalkLine(const FEvsBattleTalkFile& Talk, float Rol
 	const int32 Index = FMath::Clamp(FMath::FloorToInt(Roll * Talk.Common.Num()), 0, Talk.Common.Num() - 1);
 	return Talk.Common[Index];
 }
+
+int32 EvsServices::UpkeepFor(int32 Rank)
+{
+	return 10 + 5 * (FMath::Clamp(Rank, 1, EvsGrowth::MaxRank) - 1);	// 【暫定】仮の値
+}
+
+TArray<TPair<int32, FString>> EvsServices::PayUpkeep(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32& OutPaid)
+{
+	TArray<TPair<int32, FString>> Dismissed;
+	auto Total = [&Roster]()
+	{
+		int64 Sum = 0;
+		for (const FEvsPartyMember& M : Roster.Members)
+		{
+			Sum += M.bMercenary ? UpkeepFor(M.Rank) : 0;
+		}
+		return Sum;
+	};
+	while (Total() > Inventory.Gold)
+	{
+		int32 Pick = INDEX_NONE;
+		for (int32 I = 0; I < Roster.Members.Num(); ++I)
+		{
+			if (Roster.Members[I].bMercenary && (Pick == INDEX_NONE || Roster.Members[I].Rank >= Roster.Members[Pick].Rank))
+			{
+				Pick = I;
+			}
+		}
+		if (Pick == INDEX_NONE)
+		{
+			break;
+		}
+		Dismissed.Add({ Roster.Members[Pick].PersonId, Roster.Members[Pick].Name });
+		Roster.Members.RemoveAt(Pick);
+	}
+	OutPaid = static_cast<int32>(Total());
+	if (OutPaid > 0)
+	{
+		EvsInventory::SpendGold(Inventory, OutPaid);
+	}
+	return Dismissed;
+}

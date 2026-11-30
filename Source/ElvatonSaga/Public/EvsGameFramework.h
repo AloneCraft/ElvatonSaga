@@ -348,6 +348,8 @@ public:
 	bool CycleSelectedRole(FString& OutMessage);
 	// 名簿の人ごとの号令を、ワールドの人物へ渡す。
 	void SyncPartyOrders();
+	// 傭兵の 1 日分の維持費を払う（DEC-177）。払えずに去った傭兵は、ワールドからも消す。去った人数を返す。
+	int32 PayMercenaryUpkeep();
 	// 装備の画面（DEC-173）：選んだ人の、選んだ欄を次の候補へ付け替える（最後の次は外す）。能力はすぐ反映する。
 	bool CycleEquipForSelected(FString& OutMessage);
 	// 戦闘のコマンドを実行する（DEC-175・176）。結果の文を OutMessage へ入れる。できなければ理由を入れて false。

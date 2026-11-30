@@ -1,5 +1,6 @@
 #include "EvsWorldTimeSubsystem.h"
 #include "EvsGameSubsystems.h"
+#include "EvsGameFramework.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -25,7 +26,16 @@ void UEvsWorldTimeSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
+	const int32 DayBefore = Progress->DayIndex;
 	EvsWorldTime::Advance(Progress->TimeOfDayHours, Progress->DayIndex, DeltaTime);
+	// 日付が変わったら、傭兵の維持費を払う（DEC-177）。
+	if (AEvsGameMode* GameMode = Progress->DayIndex > DayBefore ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr)
+	{
+		for (int32 Day = DayBefore; Day < Progress->DayIndex; ++Day)
+		{
+			GameMode->PayMercenaryUpkeep();
+		}
+	}
 	UpdateSun();
 }
 

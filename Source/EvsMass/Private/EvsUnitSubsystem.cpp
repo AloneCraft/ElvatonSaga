@@ -287,6 +287,23 @@ void UEvsUnitSubsystem::DespawnAllUnits()
 	UpdateVisuals({}, {});
 }
 
+bool UEvsUnitSubsystem::DespawnUnit(int32 UnitId)
+{
+	check(IsInGameThread());
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || UnitId == LeaderUnitId || !EntityManager || EntityManager->IsProcessing())
+	{
+		return false;
+	}
+	if (EntityManager->IsEntityValid(Record->Entity))
+	{
+		EntityManager->DestroyEntity(Record->Entity);
+	}
+	NotifyUnitRemoved(UnitId);	// 人数の数と単位の表を直す（見た目と近くの表は毎フレーム作り直す）
+	return true;
+}
+
 int32 UEvsUnitSubsystem::GetAliveCount(EEvsTeam Team) const
 {
 	return AliveCount[static_cast<int32>(Team)];

@@ -2091,6 +2091,47 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 	return UseHealItemOnParty(Owned[Party->GetItemCursor()]->Id, OutMessage);
 }
 
+int32 AEvsGameMode::PayMercenaryUpkeep()
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Inventory)
+	{
+		return 0;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	int32 Paid = 0;
+	const TArray<TPair<int32, FString>> Dismissed = EvsServices::PayUpkeep(Roster, Items, Paid);
+	if (Paid == 0 && Dismissed.Num() == 0)
+	{
+		return 0;	// 傭兵がいない
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	TArray<FString> Names;
+	for (const TPair<int32, FString>& Gone : Dismissed)
+	{
+		if (const int32* UnitId = CompanionUnitByPerson.Find(Gone.Key))
+		{
+			if (Units)
+			{
+				Units->DespawnUnit(*UnitId);
+			}
+			CompanionUnitByPerson.Remove(Gone.Key);
+		}
+		Names.Add(Gone.Value);
+	}
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		Notice->Post(Dismissed.Num() > 0
+			? FString::Printf(TEXT("傭兵の維持費 %d を払った。お金が足りず %s が去った"), Paid, *FString::Join(Names, TEXT("・")))
+			: FString::Printf(TEXT("傭兵の維持費 %d を払った"), Paid));
+	}
+	return Dismissed.Num();
+}
+
 void AEvsGameMode::SyncPartyOrders()
 {
 	UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
