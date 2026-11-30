@@ -199,4 +199,38 @@ bool FEvsWorldCliTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// edit は 04 の操作一覧のすべての操作名を受け付ける（05「編集操作の JSON」。DEC-165）。対象が無くて断られてもよいが、「知らない操作」にはならない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldCliAllOpsTest, "Evs.Core.WorldCli.AllOps", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FEvsWorldCliAllOpsTest::RunTest(const FString& Parameters)
+{
+	if (!TestTrue(TEXT("T1 を一時の場所へ写せる"), EvsCliTestCopyT1(*this)))
+	{
+		return false;
+	}
+	const TCHAR* Names[] = { TEXT("moveTown"), TEXT("rotateTown"), TEXT("addTown"), TEXT("removeTown"), TEXT("setTown"), TEXT("relayoutTown"), TEXT("resetGates"),
+		TEXT("addBuilding"), TEXT("moveBuilding"), TEXT("removeBuilding"), TEXT("duplicateBuilding"), TEXT("setBuildingWorldFixed"),
+		TEXT("addConnection"), TEXT("removeConnection"), TEXT("moveWaypoint"), TEXT("addWaypoint"), TEXT("removeWaypoint"), TEXT("setBridgeAt"),
+		TEXT("moveRiverPoint"), TEXT("setRiver"), TEXT("moveMountain"), TEXT("moveForest"), TEXT("removeMountain"), TEXT("removeForest"),
+		TEXT("addProtectArea"), TEXT("setProtectArea"), TEXT("moveProtectVertex"), TEXT("removeProtectArea"), TEXT("setWorldSeed") };
+	FString Json = TEXT("{ \"ops\": [");
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
+	{
+		Json += FString::Printf(TEXT("%s{ \"op\": \"%s\", \"id\": \"NONE-000000\" }"), I > 0 ? TEXT(",") : TEXT(""), Names[I]);
+	}
+	Json += TEXT("] }");
+	const FEvsCliResult R = EvsCliTestEdit(Json);
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Names); ++I)
+	{
+		const TSharedPtr<FJsonObject> Step = EvsCliTestStep(R, I);
+		FString Refused;
+		if (Step.IsValid())
+		{
+			Step->TryGetStringField(TEXT("refused"), Refused);
+		}
+		TestTrue(FString::Printf(TEXT("%s を受け付ける（%s）"), Names[I], *Refused), Step.IsValid() && !Refused.Contains(TEXT("知らない操作")));
+	}
+	IFileManager::Get().DeleteDirectory(*EvsCliTestRoot(), false, true);
+	return true;
+}
+
 #endif

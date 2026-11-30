@@ -68,6 +68,11 @@ namespace EvsWorldEdit
 	// 街道の中継点（Waypoints[Index]）を動かす。点は世界座標で、世界の範囲の内側に限る。
 	// Index が -2 のときは橋の固定点（BridgeAt）。HasBridgeAt が真のときだけ動かせる。ほかの範囲外の添字は断る。
 	EVSWORLDCORE_API bool MoveWaypoint(FEvsWorldDoc& Doc, const FString& ConnectionId, int32 Index, const FVector2D& NewPos, FString& OutError);
+	// 街道の中継点を Index の位置へ足す・消す（04「街道の中継点・橋の位置を固定する」。DEC-165）。中継点は 8 点まで。点は世界の範囲の内側。
+	EVSWORLDCORE_API bool AddWaypoint(FEvsWorldDoc& Doc, const FString& ConnectionId, int32 Index, const FVector2D& Pos, FString& OutError);
+	EVSWORLDCORE_API bool RemoveWaypoint(FEvsWorldDoc& Doc, const FString& ConnectionId, int32 Index, FString& OutError);
+	// 橋の位置を固定する（Pos を渡す）・固定を外す（渡さない）。
+	EVSWORLDCORE_API bool SetBridgeAt(FEvsWorldDoc& Doc, const FString& ConnectionId, TOptional<FVector2D> Pos, FString& OutError);
 
 	// 保護範囲の頂点（Polygon[Index]、世界座標）を動かす。世界の範囲の外へ出る・多角形が自分と交わる（辺どうしが交差する）なら断る。
 	EVSWORLDCORE_API bool MoveProtectVertex(FEvsWorldDoc& Doc, const FString& AreaId, int32 Index, const FVector2D& NewPos, FString& OutError);

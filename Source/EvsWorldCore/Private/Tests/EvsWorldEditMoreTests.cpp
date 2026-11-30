@@ -540,4 +540,52 @@ bool FEvsPlanHashRectTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 中継点を足す・消す、橋の位置を固定する・外す（DEC-165）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldEditWaypointsTest, "Evs.Core.WorldEdit.Waypoints", EvsMoreTestFlags)
+bool FEvsWorldEditWaypointsTest::RunTest(const FString& Parameters)
+{
+	FEvsMoreFixture Fx;
+	if (!EvsMoreMakeFixture(*this, Fx))
+	{
+		return false;
+	}
+	FEvsWorldDoc& Doc = Fx.Doc;
+	FString Error;
+	auto Con = [&]() { return Doc.Roads.Connections.FindByPredicate([&Fx](const FEvsConnectionDef& C) { return C.Id == Fx.Connection; }); };
+	const int32 Before = Con()->Waypoints.Num();	// 準備で 2 点
+	TestTrue(TEXT("中継点を真ん中へ足せる"), EvsWorldEdit::AddWaypoint(Doc, Fx.Connection, 1, FVector2D(0.0, 50.0), Error));
+	TestTrue(TEXT("中継点が 1 つ増え、足した位置に入る"), Con()->Waypoints.Num() == Before + 1 && Con()->Waypoints[1] == FVector2D(0.0, 50.0));
+	TestTrue(TEXT("中継点を消せる"), EvsWorldEdit::RemoveWaypoint(Doc, Fx.Connection, 1, Error));
+	TestEqual(TEXT("中継点が元の数に戻る"), Con()->Waypoints.Num(), Before);
+	{
+		const FEvsWorldDoc Saved = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("範囲の外の位置へ足す"), EvsWorldEdit::AddWaypoint(Doc, Fx.Connection, 9, FVector2D(0.0, 0.0), Error), Error, Doc, Saved);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("世界の外へ足す"), EvsWorldEdit::AddWaypoint(Doc, Fx.Connection, 0, FVector2D(9000.0, 0.0), Error), Error, Doc, Saved);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("無い中継点を消す"), EvsWorldEdit::RemoveWaypoint(Doc, Fx.Connection, 7, Error), Error, Doc, Saved);
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("無い接続"), EvsWorldEdit::AddWaypoint(Doc, TEXT("CON-999999"), 0, FVector2D(0.0, 0.0), Error), Error, Doc, Saved);
+	}
+	for (int32 I = Con()->Waypoints.Num(); I < 8; ++I)
+	{
+		EvsWorldEdit::AddWaypoint(Doc, Fx.Connection, I, FVector2D(-300.0 + I * 60.0, 120.0), Error);
+	}
+	{
+		const FEvsWorldDoc Saved = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("9 点目の中継点"), EvsWorldEdit::AddWaypoint(Doc, Fx.Connection, 0, FVector2D(0.0, 0.0), Error), Error, Doc, Saved);
+	}
+	TestTrue(TEXT("橋の固定を外せる"), EvsWorldEdit::SetBridgeAt(Doc, Fx.Connection, TOptional<FVector2D>(), Error) && !Con()->HasBridgeAt);
+	{
+		const FEvsWorldDoc Saved = Doc;
+		Error.Reset();
+		EvsMoreExpectRefused(*this, TEXT("固定していない橋を外す"), EvsWorldEdit::SetBridgeAt(Doc, Fx.Connection, TOptional<FVector2D>(), Error), Error, Doc, Saved);
+	}
+	TestTrue(TEXT("橋の位置を固定できる"), EvsWorldEdit::SetBridgeAt(Doc, Fx.Connection, FVector2D(10.0, 0.0), Error) && Con()->HasBridgeAt && Con()->BridgeAt == FVector2D(10.0, 0.0));
+	EvsMoreValid(*this, TEXT("中継点と橋の操作の後"), Doc);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

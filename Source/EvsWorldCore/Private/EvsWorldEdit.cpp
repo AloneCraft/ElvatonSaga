@@ -1056,3 +1056,95 @@ bool EvsWorldEdit::SetWorldSeed(FEvsWorldDoc& Doc, int64 NewSeed, FString& OutEr
 		return true;
 	});
 }
+
+namespace
+{
+	FEvsConnectionDef* EvsEditFindConnection(FEvsWorldDoc& Doc, const FString& ConnectionId, FString& OutError)
+	{
+		FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&ConnectionId](const FEvsConnectionDef& C) { return C.Id == ConnectionId; });
+		if (!Connection)
+		{
+			OutError = FString::Printf(TEXT("街道の接続 %s がありません"), *ConnectionId);
+		}
+		return Connection;
+	}
+}
+
+bool EvsWorldEdit::AddWaypoint(FEvsWorldDoc& Doc, const FString& ConnectionId, int32 Index, const FVector2D& Pos, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsConnectionDef* Connection = EvsEditFindConnection(Work, ConnectionId, OutError);
+		if (!Connection)
+		{
+			return false;
+		}
+		if (Connection->Waypoints.Num() >= 8)
+		{
+			OutError = FString::Printf(TEXT("接続 %s の中継点は 8 点までです"), *ConnectionId);
+			return false;
+		}
+		if (Index < 0 || Index > Connection->Waypoints.Num())
+		{
+			OutError = FString::Printf(TEXT("接続 %s の中継点を足す位置 %d が範囲の外です（0〜%d）"), *ConnectionId, Index, Connection->Waypoints.Num());
+			return false;
+		}
+		const FVector2D P = EvsWorldDocOps::QuantizePoint(Pos);
+		if (!EvsEditCheckInWorld(Work, P, OutError))
+		{
+			return false;
+		}
+		Connection->Waypoints.Insert(P, Index);
+		return true;
+	});
+}
+
+bool EvsWorldEdit::RemoveWaypoint(FEvsWorldDoc& Doc, const FString& ConnectionId, int32 Index, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsConnectionDef* Connection = EvsEditFindConnection(Work, ConnectionId, OutError);
+		if (!Connection)
+		{
+			return false;
+		}
+		if (!Connection->Waypoints.IsValidIndex(Index))
+		{
+			OutError = FString::Printf(TEXT("接続 %s に %d 番目の中継点はありません"), *ConnectionId, Index);
+			return false;
+		}
+		Connection->Waypoints.RemoveAt(Index);
+		return true;
+	});
+}
+
+bool EvsWorldEdit::SetBridgeAt(FEvsWorldDoc& Doc, const FString& ConnectionId, TOptional<FVector2D> Pos, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsConnectionDef* Connection = EvsEditFindConnection(Work, ConnectionId, OutError);
+		if (!Connection)
+		{
+			return false;
+		}
+		if (!Pos.IsSet())
+		{
+			if (!Connection->HasBridgeAt)
+			{
+				OutError = FString::Printf(TEXT("接続 %s の橋の位置は固定されていません"), *ConnectionId);
+				return false;
+			}
+			Connection->HasBridgeAt = false;
+			Connection->BridgeAt = FVector2D::ZeroVector;
+			return true;
+		}
+		const FVector2D P = EvsWorldDocOps::QuantizePoint(Pos.GetValue());
+		if (!EvsEditCheckInWorld(Work, P, OutError))
+		{
+			return false;
+		}
+		Connection->HasBridgeAt = true;
+		Connection->BridgeAt = P;
+		return true;
+	});
+}

@@ -136,6 +136,10 @@ public:
 	// 町の門を付け直す・世界の種を変える（DEC-152）。検査の流れを通る。
 	bool ResetGates(const FString& TownId, FString& OutError);
 	bool SetWorldSeed(int64 NewSeed, FString& OutError);
+	// 街道の中継点を足す・消す、橋の位置の固定を外す（DEC-165）。検査の流れを通る。
+	bool AddWaypoint(const FString& ConnectionId, int32 Index, const FVector2D& Pos, FString& OutError);
+	bool RemoveWaypoint(const FString& ConnectionId, int32 Index, FString& OutError);
+	bool ClearBridgeAt(const FString& ConnectionId, FString& OutError);
 	// マップを広げる（05「マップを広げる」。DEC-152）：保存した世界を、Mode（border か spacing）で SizeM へ広げ、別名の世界として保存して検査する。
 	// レベルへは反映しない（M1 で反映できるのは 4032m だけ）。未保存の変更があるときは断る。OutWorldId は保存した世界 ID、OutSummary は結果の文。
 	bool ExpandToNewWorld(const FString& Mode, int32 SizeM, FString& OutWorldId, FString& OutSummary, FString& OutError);

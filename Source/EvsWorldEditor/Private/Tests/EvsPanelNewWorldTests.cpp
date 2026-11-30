@@ -285,6 +285,21 @@ bool FEvsPanelNewWorldTest::RunTest(const FString& Parameters)
 		IFileManager::Get().DeleteDirectory(*NewDir, false, true);	// 試験で作った世界を片付ける
 	}
 
+	// 10. 街道の右クリック：中継点を足す・消す（DEC-165）。
+	{
+		using EvsWorldPanelDetail::EEvsContextAction;
+		Panel->SelectRow(Road);
+		TestTrue(TEXT("街道の右クリックに「中継点を足す」が出る"), Panel->GetContextActions().Contains(EEvsContextAction::AddWaypoint));
+		Panel->ClickContext(EEvsContextAction::AddWaypoint);
+		const FEvsConnectionDef* C = Subsystem->GetDoc().Roads.Connections.FindByPredicate([&Road](const FEvsConnectionDef& X) { return X.Id == Road; });
+		TestTrue(TEXT("右クリックで中継点を足せる"), Step(TEXT("中継点を足す")).Contains(TEXT("中継点を足しました")) && C && C->Waypoints.Num() == 1);
+		Panel->SelectRow(Road);
+		TestTrue(TEXT("中継点があると「最後の中継点を消す」が出る"), Panel->GetContextActions().Contains(EEvsContextAction::RemoveWaypoint));
+		Panel->ClickContext(EEvsContextAction::RemoveWaypoint);
+		C = Subsystem->GetDoc().Roads.Connections.FindByPredicate([&Road](const FEvsConnectionDef& X) { return X.Id == Road; });
+		TestTrue(TEXT("右クリックで中継点を消せる"), Step(TEXT("中継点を消す")).Contains(TEXT("消しました")) && C && C->Waypoints.Num() == 0);
+	}
+
 	// 8. 保護範囲を足すボタン（DEC-147）。
 	{
 		const int32 AreasBefore = Subsystem->GetDoc().Protect.Areas.Num();

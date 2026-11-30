@@ -1553,6 +1553,21 @@ bool UEvsWorldEditorSubsystem::ResetGates(const FString& TownId, FString& OutErr
 	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::ResetGates(D, TownId, OutError); }, OutError);
 }
 
+bool UEvsWorldEditorSubsystem::AddWaypoint(const FString& ConnectionId, int32 Index, const FVector2D& Pos, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::AddWaypoint(D, ConnectionId, Index, Pos, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::RemoveWaypoint(const FString& ConnectionId, int32 Index, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::RemoveWaypoint(D, ConnectionId, Index, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::ClearBridgeAt(const FString& ConnectionId, FString& OutError)
+{
+	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::SetBridgeAt(D, ConnectionId, TOptional<FVector2D>(), OutError); }, OutError);
+}
+
 bool UEvsWorldEditorSubsystem::SetWorldSeed(int64 NewSeed, FString& OutError)
 {
 	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::SetWorldSeed(D, NewSeed, OutError); }, OutError);

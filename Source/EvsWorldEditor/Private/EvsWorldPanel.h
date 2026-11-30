@@ -41,6 +41,9 @@ namespace EvsWorldPanelDetail
 		Focus,				// ここへ視点を移す
 		Relayout,			// 町：再レイアウト
 		ResetGates,			// 町：門を付け直す
+		AddWaypoint,		// 街道：中継点を足す（街道の中ほど）
+		RemoveWaypoint,		// 街道：最後の中継点を消す
+		ClearBridgeAt,		// 街道：橋の固定を外す
 		ToggleWorldFixed,	// 建物：世界固定にする／解除する
 	};
 
@@ -1011,7 +1014,18 @@ private:
 		}
 		if (Item->bRoad)
 		{
-			return { EEvsContextAction::Remove, EEvsContextAction::Focus };
+			TArray<EEvsContextAction> Road = { EEvsContextAction::Remove, EEvsContextAction::Focus, EEvsContextAction::AddWaypoint };
+			const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+			const FEvsConnectionDef* Connection = Subsystem ? Subsystem->GetDoc().Roads.Connections.FindByPredicate([&Item](const FEvsConnectionDef& C) { return C.Id == Item->Id; }) : nullptr;
+			if (Connection && Connection->Waypoints.Num() > 0)
+			{
+				Road.Add(EEvsContextAction::RemoveWaypoint);
+			}
+			if (Connection && Connection->HasBridgeAt)
+			{
+				Road.Add(EEvsContextAction::ClearBridgeAt);
+			}
+			return Road;
 		}
 		return { EEvsContextAction::Duplicate, EEvsContextAction::ToggleWorldFixed, EEvsContextAction::Remove, EEvsContextAction::Focus };
 	}
@@ -1027,6 +1041,9 @@ private:
 		case EEvsContextAction::Focus: return TEXT("ここへ視点を移す");
 		case EEvsContextAction::Relayout: return TEXT("町を再レイアウト（自動の街路と建物を作り直す）");
 		case EEvsContextAction::ResetGates: return TEXT("門を付け直す（相手の町への方位へ）");
+		case EEvsContextAction::AddWaypoint: return TEXT("中継点を足す（街道の中ほど。取っ手で動かせる）");
+		case EEvsContextAction::RemoveWaypoint: return TEXT("最後の中継点を消す");
+		case EEvsContextAction::ClearBridgeAt: return TEXT("橋の位置の固定を外す");
 		case EEvsContextAction::ToggleWorldFixed:
 		{
 			const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
@@ -1110,6 +1127,53 @@ private:
 			else
 			{
 				SetStatus(TEXT("再レイアウトできません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		case EEvsContextAction::AddWaypoint:
+		{
+			// 街道の中ほど（計画の中心線の真ん中の点）に、最後の中継点として足す。
+			const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Subsystem->GetDoc());
+			const FEvsGenStrip* Road = Plan.Highways.FindByPredicate([&Item](const FEvsGenStrip& S) { return S.OwnerId == Item->Id; });
+			const FEvsConnectionDef* Connection = Subsystem->GetDoc().Roads.Connections.FindByPredicate([&Item](const FEvsConnectionDef& C) { return C.Id == Item->Id; });
+			if (!Road || Road->PointsM.Num() == 0 || !Connection)
+			{
+				SetStatus(TEXT("中継点を足せません：街道の線がありません"));
+				return FReply::Handled();
+			}
+			if (Subsystem->AddWaypoint(Item->Id, Connection->Waypoints.Num(), Road->PointsM[Road->PointsM.Num() / 2], Error))
+			{
+				ApplyAndReport(FString::Printf(TEXT("街道 %s に中継点を足しました（未保存）"), *Item->Id));
+			}
+			else
+			{
+				SetStatus(TEXT("中継点を足せません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		}
+		case EEvsContextAction::RemoveWaypoint:
+		{
+			const FEvsConnectionDef* Connection = Subsystem->GetDoc().Roads.Connections.FindByPredicate([&Item](const FEvsConnectionDef& C) { return C.Id == Item->Id; });
+			if (Connection && Subsystem->RemoveWaypoint(Item->Id, Connection->Waypoints.Num() - 1, Error))
+			{
+				ApplyAndReport(FString::Printf(TEXT("街道 %s の最後の中継点を消しました（未保存）"), *Item->Id));
+			}
+			else
+			{
+				SetStatus(TEXT("中継点を消せません：") + Error);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		}
+		case EEvsContextAction::ClearBridgeAt:
+			if (Subsystem->ClearBridgeAt(Item->Id, Error))
+			{
+				ApplyAndReport(FString::Printf(TEXT("街道 %s の橋の位置の固定を外しました（未保存）"), *Item->Id));
+			}
+			else
+			{
+				SetStatus(TEXT("固定を外せません：") + Error);
 				RefreshCheckList();
 			}
 			return FReply::Handled();

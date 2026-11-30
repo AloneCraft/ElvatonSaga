@@ -135,6 +135,98 @@ namespace
 			if (!EvsCliVec(Op, TEXT("pos"), Pos) || !Op->TryGetNumberField(TEXT("index"), Index)) { OutError = TEXT("index か pos がありません"); return false; }
 			return EvsWorldEdit::MoveRiverPoint(Doc, Id, static_cast<int32>(Index), Pos, OutError);
 		}
+		// 04 の操作一覧の残り（DEC-165）。
+		auto Num = [&Op](const TCHAR* Name, double Default) { double V = Default; Op->TryGetNumberField(Name, V); return V; };
+		auto Str = [&Op](const TCHAR* Name) { FString V; Op->TryGetStringField(Name, V); return V; };
+		auto Bool = [&Op](const TCHAR* Name, bool Default) { bool V = Default; Op->TryGetBoolField(Name, V); return V; };
+		FString Ignored;
+		if (Kind == TEXT("rotateTown")) { return EvsWorldEdit::RotateTown(Doc, Id, Num(TEXT("yawDeg"), 0.0), OutError); }
+		if (Kind == TEXT("addTown"))
+		{
+			FVector2D Center;
+			if (!EvsCliVec(Op, TEXT("center"), Center)) { OutError = TEXT("center がありません"); return false; }
+			return EvsWorldEdit::AddTown(Doc, Center, Num(TEXT("radiusM"), 120.0), Ignored, OutError);
+		}
+		if (Kind == TEXT("removeTown")) { TArray<FString> Removed; return EvsWorldEdit::RemoveTown(Doc, Id, Removed, OutError); }
+		if (Kind == TEXT("relayoutTown")) { return EvsWorldEdit::RelayoutTown(Doc, Id, OutError); }
+		if (Kind == TEXT("resetGates")) { return EvsWorldEdit::ResetGates(Doc, Id, OutError); }
+		if (Kind == TEXT("addBuilding"))
+		{
+			EEvsBuildingType Type;
+			FVector2D Pos;
+			if (!EvsWorldGen::ParseBuildingType(Str(TEXT("type")), Type)) { OutError = TEXT("type（House・Shop・Inn・Temple・Hall）がありません"); return false; }
+			if (!EvsCliVec(Op, TEXT("localPos"), Pos)) { OutError = TEXT("localPos がありません"); return false; }
+			return EvsWorldEdit::AddBuilding(Doc, Id, Type, Pos, Num(TEXT("localYawDeg"), 0.0), Ignored, OutError);
+		}
+		if (Kind == TEXT("removeBuilding")) { return EvsWorldEdit::RemoveBuilding(Doc, Id, OutError); }
+		if (Kind == TEXT("duplicateBuilding"))
+		{
+			FVector2D Offset;
+			if (!EvsCliVec(Op, TEXT("offset"), Offset)) { OutError = TEXT("offset がありません"); return false; }
+			return EvsWorldEdit::DuplicateBuilding(Doc, Id, Offset, Ignored, OutError);
+		}
+		if (Kind == TEXT("setBuildingWorldFixed")) { return EvsWorldEdit::SetBuildingWorldFixed(Doc, Id, Bool(TEXT("worldFixed"), true), OutError); }
+		if (Kind == TEXT("addConnection")) { return EvsWorldEdit::AddConnection(Doc, Str(TEXT("from")), Str(TEXT("to")), Ignored, OutError); }
+		if (Kind == TEXT("removeConnection")) { return EvsWorldEdit::RemoveConnection(Doc, Id, OutError); }
+		if (Kind == TEXT("moveWaypoint") || Kind == TEXT("addWaypoint"))
+		{
+			FVector2D Pos;
+			if (!EvsCliVec(Op, TEXT("pos"), Pos)) { OutError = TEXT("pos がありません"); return false; }
+			const int32 Index = static_cast<int32>(Num(TEXT("index"), 0.0));
+			return Kind == TEXT("moveWaypoint") ? EvsWorldEdit::MoveWaypoint(Doc, Id, Index, Pos, OutError) : EvsWorldEdit::AddWaypoint(Doc, Id, Index, Pos, OutError);
+		}
+		if (Kind == TEXT("removeWaypoint")) { return EvsWorldEdit::RemoveWaypoint(Doc, Id, static_cast<int32>(Num(TEXT("index"), 0.0)), OutError); }
+		if (Kind == TEXT("setBridgeAt"))
+		{
+			FVector2D Pos;
+			return EvsWorldEdit::SetBridgeAt(Doc, Id, EvsCliVec(Op, TEXT("pos"), Pos) ? TOptional<FVector2D>(Pos) : TOptional<FVector2D>(), OutError);
+		}
+		if (Kind == TEXT("setRiver"))
+		{
+			double W = 0.0, D = 0.0;
+			return EvsWorldEdit::SetRiver(Doc, Id, Op->TryGetNumberField(TEXT("widthM"), W) ? TOptional<double>(W) : TOptional<double>(),
+				Op->TryGetNumberField(TEXT("depthM"), D) ? TOptional<double>(D) : TOptional<double>(), OutError);
+		}
+		if (Kind == TEXT("moveMountain") || Kind == TEXT("moveForest"))
+		{
+			FVector2D Center;
+			if (!EvsCliVec(Op, TEXT("center"), Center)) { OutError = TEXT("center がありません"); return false; }
+			return Kind == TEXT("moveMountain") ? EvsWorldEdit::MoveMountain(Doc, Id, Center, Num(TEXT("yawDeg"), 0.0), OutError) : EvsWorldEdit::MoveForest(Doc, Id, Center, Num(TEXT("yawDeg"), 0.0), OutError);
+		}
+		if (Kind == TEXT("removeMountain")) { return EvsWorldEdit::RemoveMountain(Doc, Id, OutError); }
+		if (Kind == TEXT("removeForest")) { return EvsWorldEdit::RemoveForest(Doc, Id, OutError); }
+		if (Kind == TEXT("addProtectArea"))
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Points = nullptr;
+			TArray<FVector2D> Poly;
+			if (Op->TryGetArrayField(TEXT("polygon"), Points))
+			{
+				for (const TSharedPtr<FJsonValue>& V : *Points)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& XY = V->AsArray();
+					if (XY.Num() == 2) { Poly.Add(FVector2D(XY[0]->AsNumber(), XY[1]->AsNumber())); }
+				}
+			}
+			return EvsWorldEdit::AddProtectArea(Doc, Poly, Ignored, OutError);
+		}
+		if (Kind == TEXT("setProtectArea"))
+		{
+			EvsWorldEdit::FProtectSettings Settings;
+			bool B = false;
+			if (Op->TryGetBoolField(TEXT("keepTerrain"), B)) { Settings.KeepTerrain = B; }
+			if (Op->TryGetBoolField(TEXT("noRoad"), B)) { Settings.NoRoad = B; }
+			if (Op->TryGetBoolField(TEXT("noVegetation"), B)) { Settings.NoVegetation = B; }
+			if (Op->TryGetBoolField(TEXT("noBuilding"), B)) { Settings.NoBuilding = B; }
+			return EvsWorldEdit::SetProtectArea(Doc, Id, Settings, OutError);
+		}
+		if (Kind == TEXT("moveProtectVertex"))
+		{
+			FVector2D Pos;
+			if (!EvsCliVec(Op, TEXT("pos"), Pos)) { OutError = TEXT("pos がありません"); return false; }
+			return EvsWorldEdit::MoveProtectVertex(Doc, Id, static_cast<int32>(Num(TEXT("index"), 0.0)), Pos, OutError);
+		}
+		if (Kind == TEXT("removeProtectArea")) { return EvsWorldEdit::RemoveProtectArea(Doc, Id, OutError); }
+		if (Kind == TEXT("setWorldSeed")) { return EvsWorldEdit::SetWorldSeed(Doc, static_cast<int64>(Num(TEXT("seed"), 0.0)), OutError); }
 		OutError = FString::Printf(TEXT("知らない操作です: %s"), *Kind);
 		return false;
 	}
