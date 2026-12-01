@@ -551,7 +551,13 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("先頭から ↑ で末尾へ回る"), EvsScreenFlow::MoveShopCursor(Shop, -1, 3) && Shop.ShopCursor == 2);
 		TestTrue(TEXT("末尾から ↓ で先頭へ回る"), EvsScreenFlow::MoveShopCursor(Shop, 1, 3) && Shop.ShopCursor == 0);
 		TestFalse(TEXT("品が無ければ動かない"), EvsScreenFlow::MoveShopCursor(Shop, 1, 0));
+		TestTrue(TEXT("←→ で「うる」へ切り替わり、行は先頭へ戻る（DEC-184）"), EvsScreenFlow::ToggleShopSelling(Shop) && Shop.bShopSelling && Shop.ShopCursor == 0);
+		Shop.ShopCursor = 5;
+		EvsScreenFlow::ClampShopCursor(Shop, 2);
+		TestEqual(TEXT("並びが短くなると、選んでいる行を並びの中へ収める"), Shop.ShopCursor, 1);
 		TestTrue(TEXT("出ると遊ぶ画面へ戻る"), EvsScreenFlow::CloseShop(Shop) && Shop.Screen == EEvsScreen::Playing && Shop.ShopId.IsNone());
+		TestFalse(TEXT("出ると「かう」に戻る"), Shop.bShopSelling);
+		TestFalse(TEXT("店の外では「うる」に切り替わらない"), EvsScreenFlow::ToggleShopSelling(Shop));
 		TestFalse(TEXT("開いていない店の一覧は閉じられない"), EvsScreenFlow::CloseShop(Shop));
 	}
 
@@ -940,6 +946,22 @@ bool FEvsGameServicesRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("買える"), EvsServices::Buy(Inventory, Potion, Error));
 	TestTrue(TEXT("買うとお金が減り、品物が増える"), Inventory.Gold == 20 && EvsInventory::GetCount(Inventory, TEXT("potion")) == 1);
 
+	// 売る（DEC-184）：売値は買値の半分（切り捨て）。持っていない物と、売値 0 の物は売れない。
+	FEvsItemDef Cheap;
+	Cheap.Id = TEXT("cheap");
+	Cheap.Name = TEXT("安い品");
+	Cheap.Price = 1;
+	TestEqual(TEXT("売値は買値の半分"), EvsServices::SellPrice(Potion), 15);
+	TestEqual(TEXT("端数は切り捨て"), EvsServices::SellPrice(Cheap), 0);
+	TestFalse(TEXT("持っていない物は売れない"), EvsServices::Sell(Inventory, Armor, Error));
+	EvsInventory::Add(Inventory, TEXT("cheap"), 1);
+	TestFalse(TEXT("売値 0 の物は売れない"), EvsServices::Sell(Inventory, Cheap, Error));
+	TestTrue(TEXT("売れる"), EvsServices::Sell(Inventory, Potion, Error));
+	TestTrue(TEXT("売ると品物が減り、お金が増える"), Inventory.Gold == 35 && EvsInventory::GetCount(Inventory, TEXT("potion")) == 0);
+	TestFalse(TEXT("無くなった物はもう売れない"), EvsServices::Sell(Inventory, Potion, Error));
+	EvsInventory::Add(Inventory, TEXT("potion"), 1);
+	EvsInventory::SpendGold(Inventory, 15);
+
 	TestFalse(TEXT("お金が足りなければ泊まれない"), EvsServices::PayInn(Inventory, 30, Error));
 	TestTrue(TEXT("泊まれる"), EvsServices::PayInn(Inventory, 20, Error) && Inventory.Gold == 0);
 
@@ -1146,9 +1168,22 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("回復薬が1つ増え、お金が 30 減る"), Inventory->GetCount(TEXT("potion")) == PotionsBefore + 1 && Inventory->GetState().Gold == 170);
 		ShopFlow->MoveShopCursor(1, ShopItems.Num());
 		TestTrue(FString::Printf(TEXT("↓ で選んだクコの水を買える（%s）"), *Message), GameMode->BuyAtShopCursor(Message) && Inventory->GetCount(TEXT("kuko_water")) == 1 && Inventory->GetState().Gold == 110);
+		// 売る（DEC-184）：「うる」に切り替えると、持ち物のうち売れる物が並ぶ。がんやくを選んで 1 つ売る。
+		TestTrue(TEXT("「うる」に切り替えられる"), ShopFlow->ToggleShopSelling() && ShopFlow->GetState().bShopSelling);
+		const TArray<const FEvsItemDef*> Sellable = GameMode->GetSellableItems();
+		const int32 PotionRow = Sellable.IndexOfByPredicate([](const FEvsItemDef* Item) { return Item->Id == TEXT("potion"); });
+		TestTrue(TEXT("売れる物の並びに、持っているがんやくがある"), PotionRow != INDEX_NONE && GameMode->GetShopListCount() == Sellable.Num());
+		for (int32 Step = 0; Step < PotionRow; ++Step)
+		{
+			ShopFlow->MoveShopCursor(1, GameMode->GetShopListCount());
+		}
+		const int32 PotionsBeforeSell = Inventory->GetCount(TEXT("potion"));
+		TestTrue(FString::Printf(TEXT("Enter でがんやくを売れる（%s）"), *Message), GameMode->ConfirmAtShopCursor(Message));
+		TestTrue(TEXT("がんやくが 1 つ減り、お金が半値の 15 増える"), Inventory->GetCount(TEXT("potion")) == PotionsBeforeSell - 1 && Inventory->GetState().Gold == 125);
 		TestTrue(TEXT("店の一覧を出ると遊ぶ画面へ戻り、止める要求も解ける"), ShopFlow->CloseShop() && ShopFlow->GetState().Screen == EEvsScreen::Playing && !ShopFlow->IsHoldingGame());
 		TestFalse(TEXT("一覧が閉じていれば買えない"), GameMode->BuyAtShopCursor(Message));
-		Inventory->AddGold(60);	// 後ろの宿と雇い場の確かめは、元の所持金 170 を前提にしている
+		TestFalse(TEXT("一覧が閉じていれば売れない"), GameMode->ConfirmAtShopCursor(Message));
+		Inventory->AddGold(45);	// 後ろの宿と雇い場の確かめは、元の所持金 170 を前提にしている
 
 		// 宿：仲間を1人戦闘不能にし、別の仲間の体力を減らしてから泊まる。
 		const FEvsPartyMember* Downed = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& Member) { return !Member.Protagonist; });

@@ -503,6 +503,8 @@ namespace
 		double SavedYaw = 0.0;
 		float SavedArm = 0.f;
 		int32 SavedCount = 0;
+		FName SoldItem;		// 店で売った品（DEC-184）
+		int32 SoldPrice = 0;
 		int32 SavedGold = 0;
 		int32 SavedKills = 0;
 		int32 SavedLevels = 0;
@@ -1100,6 +1102,29 @@ namespace
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（3 店）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Shop && WorldPaused(); } });
 		Steps.Add({ TEXT("Enter で先頭の薬を買う（所持金から値段を払う）"), [this, Potion]() { SavedCount = ItemCount(Potion); SavedGold = Gold(); Tap(EKeys::Enter); }, nullptr,
 			[this, Potion](FString& D) { D = FString::Printf(TEXT("薬 %d → %d・所持金 %d → %d"), SavedCount, ItemCount(Potion), SavedGold, Gold()); return ItemCount(Potion) > SavedCount && Gold() < SavedGold; } });
+		Steps.Add({ TEXT("→ で「うる」に切り替える（DEC-184）"), [this]() { Tap(EKeys::Right); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+				D = FString::Printf(TEXT("画面 %d（3 店）・うる %d"), (int32)Screen(), F && F->GetState().bShopSelling);
+				return Screen() == EEvsScreen::Shop && F && F->GetState().bShopSelling;
+			} });
+		Steps.Add({ TEXT("Enter で先頭の品を売る（買値の半分）"),
+			[this]()
+			{
+				SavedGold = Gold();
+				const AEvsGameMode* Mode = GameMode.Get();
+				const TArray<const FEvsItemDef*> Sellable = Mode ? Mode->GetSellableItems() : TArray<const FEvsItemDef*>();
+				SoldItem = Sellable.Num() > 0 ? Sellable[0]->Id : NAME_None;
+				SoldPrice = Sellable.Num() > 0 ? EvsServices::SellPrice(*Sellable[0]) : -1;
+				SavedCount = ItemCount(SoldItem);
+				Tap(EKeys::Enter);
+			}, nullptr,
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("売った品 %s %d → %d・所持金 %d → %d（売値 %d）"), *SoldItem.ToString(), SavedCount, ItemCount(SoldItem), SavedGold, Gold(), SoldPrice);
+				return !SoldItem.IsNone() && ItemCount(SoldItem) == SavedCount - 1 && Gold() == SavedGold + SoldPrice;
+			} });
 		Steps.Add({ TEXT("Esc で店を出ると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [this, Recruiter]() { return M(Recruiter.Location); }, 150.0, 30.0));

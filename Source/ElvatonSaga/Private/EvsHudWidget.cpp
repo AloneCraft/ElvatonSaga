@@ -718,15 +718,24 @@ FText SEvsHudWidget::GetShopText() const
 	{
 		return FText::GetEmpty();
 	}
-	const TArray<const FEvsItemDef*> Items = GameMode->GetShopItems(Flow->GetState().ShopId);
-	FString Text = FString::Printf(TEXT("なにを かいますか？\n　しょじきん　%d G\n\n"), Inventory->GetState().Gold);
+	// 「かう」と「うる」（DEC-184）。上に、どちらを選んでいるかを ◆ で出す。
+	const bool bSelling = Flow->GetState().bShopSelling;
+	const TArray<const FEvsItemDef*> Items = bSelling ? GameMode->GetSellableItems() : GameMode->GetShopItems(Flow->GetState().ShopId);
+	FString Text = FString::Printf(TEXT("%sかう　%sうる\n%s\n　しょじきん　%d G\n\n"), bSelling ? TEXT("　") : TEXT("◆"), bSelling ? TEXT("◆") : TEXT("　"),
+		bSelling ? TEXT("なにを うりますか？") : TEXT("なにを かいますか？"), Inventory->GetState().Gold);
 	for (int32 Index = 0; Index < Items.Num(); ++Index)
 	{
 		const int32 Owned = Inventory->GetCount(Items[Index]->Id);
-		Text += FString::Printf(TEXT("%s%s　%d G%s\n"), Index == Flow->GetState().ShopCursor ? TEXT("◆") : TEXT("　"), *Items[Index]->Name, Items[Index]->Price,
+		const int32 Price = bSelling ? EvsServices::SellPrice(*Items[Index]) : Items[Index]->Price;
+		Text += FString::Printf(TEXT("%s%s　%d G%s\n"), Index == Flow->GetState().ShopCursor ? TEXT("◆") : TEXT("　"), *Items[Index]->Name, Price,
 			Owned > 0 ? *FString::Printf(TEXT("（もっている %d）"), Owned) : TEXT(""));
 	}
-	Text += TEXT("\n↑↓ えらぶ / Enter かう / Tab・Esc でる（店の間はゲームが止まる）");
+	if (Items.Num() == 0)
+	{
+		Text += bSelling ? TEXT("　売れる物を持っていない\n") : TEXT("　売っている物がない\n");
+	}
+	Text += bSelling ? TEXT("\n←→ かう・うる / ↑↓ えらぶ / Enter うる（買値の半分） / Tab・Esc でる")
+		: TEXT("\n←→ かう・うる / ↑↓ えらぶ / Enter かう / Tab・Esc でる（店の間はゲームが止まる）");
 	return FText::FromString(Text);
 }
 

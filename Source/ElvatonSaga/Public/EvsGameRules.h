@@ -214,6 +214,10 @@ namespace EvsServices
 {
 	// 1つ買う。お金が足りなければ false。
 	ELVATONSAGA_API bool Buy(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError);
+	// 売値（DEC-184）：買値の半分（端数は切り捨て）。
+	ELVATONSAGA_API int32 SellPrice(const FEvsItemDef& Item);
+	// 1つ売る。持っていない・売値が 0 なら false。付けている装備は持ち物に入っていないので、売れない。
+	ELVATONSAGA_API bool Sell(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError);
 	// 宿に泊まる（お金を払う）。回復そのものは呼び出し側が行う。
 	ELVATONSAGA_API bool PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError);
 	// 雇う。名簿にいる人・主人公は雇えない。お金が足りなければ false。
@@ -337,6 +341,7 @@ struct FEvsScreenFlowState
 	FName ShopId;		// 開いている店（店の一覧のときだけ意味がある）
 	int32 ShopCursor = 0;	// 店の一覧で選んでいる品の番号
 	FName OfferQuestId;	// 受けるかを聞いているクエスト（依頼の画面のときだけ意味がある）
+	bool bShopSelling = false;	// 店の一覧が「うる」のとき true（←→ で切り替える。DEC-184）
 };
 
 namespace EvsScreenFlow
@@ -354,6 +359,10 @@ namespace EvsScreenFlow
 	// 店の一覧（DEC-181）：遊んでいるときだけ開ける。開くと先頭の品を選ぶ。
 	ELVATONSAGA_API bool OpenShop(FEvsScreenFlowState& State, FName ShopId);
 	ELVATONSAGA_API bool CloseShop(FEvsScreenFlowState& State);
+	// 店の一覧の「かう」と「うる」を切り替える。選んでいる行は先頭へ戻す。
+	ELVATONSAGA_API bool ToggleShopSelling(FEvsScreenFlowState& State);
+	// 並びが短くなったとき（最後の 1 つを売ったなど）、選んでいる行を並びの中へ収める。
+	ELVATONSAGA_API void ClampShopCursor(FEvsScreenFlowState& State, int32 ItemCount);
 	// 遊んでいるときだけ、依頼を受けるかを聞く画面を開ける。閉じると遊びへ戻る。
 	ELVATONSAGA_API bool OpenQuestOffer(FEvsScreenFlowState& State, FName QuestId);
 	ELVATONSAGA_API bool CloseQuestOffer(FEvsScreenFlowState& State);

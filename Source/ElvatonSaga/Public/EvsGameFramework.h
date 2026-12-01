@@ -350,6 +350,14 @@ public:
 	bool BuyFromShop(FName ServiceId, int32 Index, FString& OutMessage);
 	// 開いている店の一覧で、選んでいる品を 1 つ買う（Enter）。
 	bool BuyAtShopCursor(FString& OutMessage);
+	// 売れる品（持ち物のうち売値が 1 以上の物。品物の定義の並び順。DEC-184）。
+	TArray<const FEvsItemDef*> GetSellableItems() const;
+	// 店で、売れる品の並びの Index 番目を 1 つ売る。
+	bool SellAtShop(FName ServiceId, int32 Index, FString& OutMessage);
+	// 開いている店の一覧で Enter：「かう」なら買い、「うる」なら売る。
+	bool ConfirmAtShopCursor(FString& OutMessage);
+	// 開いている店の一覧の行の数（「かう」なら品ぞろえ、「うる」なら売れる品）。
+	int32 GetShopListCount() const;
 	int32 GetServiceCount() const { return Services.Num(); }
 
 	// 話す（仕様書 14.10）。次の台詞を返し、初めてなら物語の進み具合の印を立てる。

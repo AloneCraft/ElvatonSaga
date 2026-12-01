@@ -1178,7 +1178,7 @@ void AEvsPlayerController::OnConfirm()
 		if (AEvsGameMode* ShopMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
 		{
 			FString Message;
-			ShopMode->BuyAtShopCursor(Message);
+			ShopMode->ConfirmAtShopCursor(Message);
 			Notify(Message);
 		}
 		return;
@@ -1297,7 +1297,7 @@ void AEvsPlayerController::OnCursorUp()
 	const AEvsGameMode* ShopMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
 	if (ShopFlow && ShopMode && ShopFlow->GetState().Screen == EEvsScreen::Shop)
 	{
-		ShopFlow->MoveShopCursor(-1, ShopMode->GetShopItems(ShopFlow->GetState().ShopId).Num());
+		ShopFlow->MoveShopCursor(-1, ShopMode->GetShopListCount());
 	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
@@ -1326,7 +1326,7 @@ void AEvsPlayerController::OnCursorDown()
 	const AEvsGameMode* ShopMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
 	if (ShopFlow && ShopMode && ShopFlow->GetState().Screen == EEvsScreen::Shop)
 	{
-		ShopFlow->MoveShopCursor(1, ShopMode->GetShopItems(ShopFlow->GetState().ShopId).Num());
+		ShopFlow->MoveShopCursor(1, ShopMode->GetShopListCount());
 	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
@@ -1469,7 +1469,11 @@ void AEvsPlayerController::OnTabNext()
 {
 	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
 	{
-		Flow->CycleTab(1);
+		// 店の一覧では ←→ で「かう」と「うる」を切り替える（DEC-184）。
+		if (!Flow->ToggleShopSelling())
+		{
+			Flow->CycleTab(1);
+		}
 	}
 }
 
@@ -1477,7 +1481,10 @@ void AEvsPlayerController::OnTabPrev()
 {
 	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
 	{
-		Flow->CycleTab(-1);
+		if (!Flow->ToggleShopSelling())
+		{
+			Flow->CycleTab(-1);
+		}
 	}
 }
 
@@ -2986,6 +2993,72 @@ bool AEvsGameMode::BuyAtShopCursor(FString& OutMessage)
 		return false;
 	}
 	return BuyFromShop(Flow->GetState().ShopId, Flow->GetState().ShopCursor, OutMessage);
+}
+
+TArray<const FEvsItemDef*> AEvsGameMode::GetSellableItems() const
+{
+	TArray<const FEvsItemDef*> Result;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	if (!Master || !Inventory)
+	{
+		return Result;
+	}
+	for (const FEvsItemDef& Item : Master->Get().Items)
+	{
+		if (Inventory->GetCount(Item.Id) > 0 && EvsServices::SellPrice(Item) > 0)
+		{
+			Result.Add(&Item);
+		}
+	}
+	return Result;
+}
+
+bool AEvsGameMode::SellAtShop(FName ServiceId, int32 Index, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	const TArray<const FEvsItemDef*> Items = GetSellableItems();
+	if (!Def || Def->Kind != EEvsServiceKind::Shop || !Inventory || !Items.IsValidIndex(Index))
+	{
+		OutMessage = TEXT("いまは売れません");
+		return false;
+	}
+	FEvsInventoryState State = Inventory->GetState();
+	FString Error;
+	if (!EvsServices::Sell(State, *Items[Index], Error))
+	{
+		OutMessage = Def->Name + TEXT("：") + Error;
+		return false;
+	}
+	Inventory->SetState(State);
+	OutMessage = FString::Printf(TEXT("%s：%s を %d で売った（所持金 %d）"), *Def->Name, *Items[Index]->Name, EvsServices::SellPrice(*Items[Index]), State.Gold);
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
+	{
+		Flow->ClampShopCursor(GetSellableItems().Num());
+	}
+	return true;
+}
+
+bool AEvsGameMode::ConfirmAtShopCursor(FString& OutMessage)
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Shop)
+	{
+		return false;
+	}
+	return Flow->GetState().bShopSelling ? SellAtShop(Flow->GetState().ShopId, Flow->GetState().ShopCursor, OutMessage) : BuyAtShopCursor(OutMessage);
+}
+
+int32 AEvsGameMode::GetShopListCount() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Shop)
+	{
+		return 0;
+	}
+	return Flow->GetState().bShopSelling ? GetSellableItems().Num() : GetShopItems(Flow->GetState().ShopId).Num();
 }
 
 void AEvsGameMode::ResetForNewGame()

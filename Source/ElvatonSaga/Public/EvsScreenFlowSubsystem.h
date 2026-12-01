@@ -43,6 +43,8 @@ public:
 	bool OpenQuestOffer(FName QuestId);
 	bool CloseQuestOffer();
 	bool MoveShopCursor(int32 Direction, int32 ItemCount) { return EvsScreenFlow::MoveShopCursor(State, Direction, ItemCount); }
+	bool ToggleShopSelling() { return EvsScreenFlow::ToggleShopSelling(State); }
+	void ClampShopCursor(int32 ItemCount) { EvsScreenFlow::ClampShopCursor(State, ItemCount); }
 
 	const FEvsScreenFlowState& GetState() const { return State; }
 	bool AllowsGameplayInput() const { return EvsScreenFlow::AllowsGameplayInput(State); }

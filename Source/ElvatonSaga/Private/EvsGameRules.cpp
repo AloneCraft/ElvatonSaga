@@ -605,6 +605,37 @@ bool EvsServices::Buy(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FS
 	return true;
 }
 
+int32 EvsServices::SellPrice(const FEvsItemDef& Item)
+{
+	return FMath::Max(0, Item.Price) / 2;
+}
+
+bool EvsServices::Sell(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError)
+{
+	const int32* Owned = Inventory.Items.Find(Item.Id);
+	if (!Owned || *Owned <= 0)
+	{
+		OutError = FString::Printf(TEXT("%s を持っていません"), *Item.Name);
+		return false;
+	}
+	const int32 Price = SellPrice(Item);
+	if (Price <= 0)
+	{
+		OutError = FString::Printf(TEXT("%s は売れません"), *Item.Name);
+		return false;
+	}
+	if (*Owned <= 1)
+	{
+		Inventory.Items.Remove(Item.Id);
+	}
+	else
+	{
+		Inventory.Items[Item.Id] = *Owned - 1;
+	}
+	Inventory.Gold += Price;
+	return true;
+}
+
 bool EvsServices::PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError)
 {
 	if (Price < 0 || Inventory.Gold < Price)
@@ -1177,6 +1208,7 @@ bool EvsScreenFlow::OpenShop(FEvsScreenFlowState& State, FName ShopId)
 	State.Screen = EEvsScreen::Shop;
 	State.ShopId = ShopId;
 	State.ShopCursor = 0;
+	State.bShopSelling = false;
 	return true;
 }
 
@@ -1189,7 +1221,24 @@ bool EvsScreenFlow::CloseShop(FEvsScreenFlowState& State)
 	State.Screen = EEvsScreen::Playing;
 	State.ShopId = NAME_None;
 	State.ShopCursor = 0;
+	State.bShopSelling = false;
 	return true;
+}
+
+bool EvsScreenFlow::ToggleShopSelling(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Shop)
+	{
+		return false;
+	}
+	State.bShopSelling = !State.bShopSelling;
+	State.ShopCursor = 0;
+	return true;
+}
+
+void EvsScreenFlow::ClampShopCursor(FEvsScreenFlowState& State, int32 ItemCount)
+{
+	State.ShopCursor = FMath::Clamp(State.ShopCursor, 0, FMath::Max(0, ItemCount - 1));
 }
 
 bool EvsScreenFlow::OpenQuestOffer(FEvsScreenFlowState& State, FName QuestId)
