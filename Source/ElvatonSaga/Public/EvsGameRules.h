@@ -106,6 +106,8 @@ namespace EvsQuest
 {
 	ELVATONSAGA_API FEvsQuestProgress* Find(FEvsQuestLog& Log, FName QuestId);
 	ELVATONSAGA_API const FEvsQuestProgress* Find(const FEvsQuestLog& Log, FName QuestId);
+	// 報酬を受け取ったときに立てる進行の印の名前（「quest.」＋クエストの ID。会話の状況に使う。DEC-185）。
+	ELVATONSAGA_API FName DoneFlagName(FName QuestId);
 	// 依頼として出せるか：まだ受けておらず、前提のクエストの報酬を受け取っている（DEC-183）。
 	ELVATONSAGA_API bool IsOffered(const FEvsQuestLog& Log, const FEvsQuestDef& Def);
 	// 未発生のクエストを進行中にする。既に受けていれば false。
@@ -241,6 +243,9 @@ namespace EvsDialogue
 	ELVATONSAGA_API FName StoryFlagName(FName StoryFlag);
 	// 物語の進み具合 = 立っている「story.」の印の数。
 	ELVATONSAGA_API int32 CountStoryFlags(const TArray<FName>& Flags);
+	// いまの状況で使う台詞の並び（DEC-185）。印の立っている状況のうち並びの後ろのもの。どれも立っていなければ、ふだんの台詞。
+	// 使う状況の番号（ふだんは -1）を OutVariant へ入れる。
+	ELVATONSAGA_API const TArray<FString>& SelectLines(const FEvsTalkerDef& Talker, TFunctionRef<bool(FName)> HasFlag, int32& OutVariant);
 }
 
 // 行動ブロックの編集（仕様書 14.07）。【暫定】形だけ：入れ子の一覧で見て、選んだブロックを1段ずつ変える。

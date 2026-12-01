@@ -437,6 +437,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
 	TMap<FName, int32> TalkerLineIndex;	// 話せる人 → いま出している台詞の番号
+	TMap<FName, int32> TalkerVariant;	// 話せる人 → 前に話したときの状況の番号（変われば台詞の先頭から出す）
 	FTimerHandle QuestGoalTimer;
 	FString DialogueSpeaker;
 	FString DialogueLine;

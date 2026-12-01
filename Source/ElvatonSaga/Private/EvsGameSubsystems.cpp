@@ -624,6 +624,7 @@ void UEvsQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Collection.InitializeDependency<UEvsPartySubsystem>();
 	Collection.InitializeDependency<UEvsInventorySubsystem>();
 	Collection.InitializeDependency<UEvsNoticeSubsystem>();
+	Collection.InitializeDependency<UEvsProgressSubsystem>();
 	Super::Initialize(Collection);
 	ResetToInitial();
 }
@@ -876,6 +877,11 @@ void UEvsQuestSubsystem::GrantReward(const FEvsQuestDef& Def)
 	if (UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>())
 	{
 		Party->AwardExp(Def.RewardExp);
+	}
+	// 町の人の台詞を、クエストを終えた後のものへ変えられるように印を立てる（DEC-185）。
+	if (UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>())
+	{
+		Progress->SetFlag(EvsQuest::DoneFlagName(Def.Id));
 	}
 	if (UEvsNoticeSubsystem* Notice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>())
 	{

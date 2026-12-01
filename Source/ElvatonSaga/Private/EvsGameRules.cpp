@@ -190,6 +190,11 @@ const FEvsQuestProgress* EvsQuest::Find(const FEvsQuestLog& Log, FName QuestId)
 	return Log.Quests.FindByPredicate([QuestId](const FEvsQuestProgress& Progress) { return Progress.Id == QuestId; });
 }
 
+FName EvsQuest::DoneFlagName(FName QuestId)
+{
+	return QuestId.IsNone() ? NAME_None : FName(*(TEXT("quest.") + QuestId.ToString()));
+}
+
 bool EvsQuest::IsOffered(const FEvsQuestLog& Log, const FEvsQuestDef& Def)
 {
 	if (Def.Id.IsNone())
@@ -714,6 +719,21 @@ int32 EvsDialogue::NextLineIndex(int32 Current, int32 LineCount)
 	}
 	// まだ話していないとき、最後の台詞の次は、先頭へ戻る。
 	return (Current < 0 || Current + 1 >= LineCount) ? 0 : Current + 1;
+}
+
+const TArray<FString>& EvsDialogue::SelectLines(const FEvsTalkerDef& Talker, TFunctionRef<bool(FName)> HasFlag, int32& OutVariant)
+{
+	for (int32 Index = Talker.Variants.Num() - 1; Index >= 0; --Index)
+	{
+		const FEvsTalkVariant& Variant = Talker.Variants[Index];
+		if (!Variant.RequiresFlag.IsNone() && Variant.Lines.Num() > 0 && HasFlag(Variant.RequiresFlag))
+		{
+			OutVariant = Index;
+			return Variant.Lines;
+		}
+	}
+	OutVariant = -1;
+	return Talker.Lines;
 }
 
 FName EvsDialogue::StoryFlagName(FName StoryFlag)

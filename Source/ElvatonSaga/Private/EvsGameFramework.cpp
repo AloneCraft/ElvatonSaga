@@ -1802,10 +1802,19 @@ bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 		}
 		// 進行中のクエストの依頼人は、ふだんの台詞を出す（進み具合はメニューの「クエスト」で見る）。
 	}
+	// 状況で変わる台詞（DEC-185）：状況が変わったら、その台詞の先頭から出す。
+	int32 Variant = -1;
+	const TArray<FString>& Lines = EvsDialogue::SelectLines(*Def, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, Variant);
 	int32& Index = TalkerLineIndex.FindOrAdd(TalkerId, -1);
+	int32& LastVariant = TalkerVariant.FindOrAdd(TalkerId, -1);
+	if (LastVariant != Variant)
+	{
+		LastVariant = Variant;
+		Index = -1;
+	}
 	if (QuestLine.IsEmpty())
 	{
-		Index = EvsDialogue::NextLineIndex(Index, Def->Lines.Num());
+		Index = EvsDialogue::NextLineIndex(Index, Lines.Num());
 		if (Index < 0)
 		{
 			return false;
@@ -1821,7 +1830,7 @@ bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 		}
 	}
 	OutSpeaker = Def->Name;
-	OutLine = QuestLine.IsEmpty() ? Def->Lines[Index] : QuestLine;
+	OutLine = QuestLine.IsEmpty() ? Lines[Index] : QuestLine;
 	DialogueSpeaker = OutSpeaker;
 	DialogueLine = OutLine;
 	DialogueShownAt = FPlatformTime::Seconds();
@@ -3108,6 +3117,7 @@ void AEvsGameMode::ResetForNewGame()
 		}
 	}
 	TalkerLineIndex.Reset();
+	TalkerVariant.Reset();
 }
 
 void AEvsGameMode::RebuildUnitsFromState()

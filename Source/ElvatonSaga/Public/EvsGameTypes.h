@@ -253,6 +253,16 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() TArray<int32> People;	// 雇い場：雇える人の並び（人物ID）
 };
 
+// 状況で変わる台詞（仕様書 03.05。DEC-185）。RequiresFlag の印が立っていれば、ふだんの台詞の代わりにこれを出す。
+USTRUCT()
+struct ELVATONSAGA_API FEvsTalkVariant
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName RequiresFlag;	// 進行の印の名前そのまま（例「quest.q_first_hunt」「story.met_villager」）
+	UPROPERTY() TArray<FString> Lines;
+};
+
 // 話せる人（仕様書 03 物語・14.10 会話）。【暫定】形だけ：調べるたびに次の台詞を出す。台詞はすべて仮。
 USTRUCT()
 struct ELVATONSAGA_API FEvsTalkerDef
@@ -265,6 +275,8 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	UPROPERTY() TArray<FString> Lines;
 	// 初めて話したときに立てる、物語の進み具合の印（「story.」を付けて進行の印に入れる）。
 	UPROPERTY() FName StoryFlag;
+	// 状況で変わる台詞。印の立っているもののうち、並びの後ろのものを使う（後ろほど物語が進んだ状況）。
+	UPROPERTY() TArray<FEvsTalkVariant> Variants;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。
