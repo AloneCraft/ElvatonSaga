@@ -2457,7 +2457,6 @@ void AEvsGameMode::SetupAutoShot()
 	FTimerHandle MoveHandle;
 	FTimerHandle MeasureStartHandle;
 	FTimerHandle SecondShotHandle;
-	FTimerHandle ExitHandle;
 
 	Timers.SetTimer(FirstShotHandle, FTimerDelegate::CreateWeakLambda(this, [Dir, Prefix]()
 	{
@@ -2528,10 +2527,18 @@ void AEvsGameMode::SetupAutoShot()
 		FScreenshotRequest::RequestScreenshot(Dir / (Prefix + TEXT("_2.png")), true, false);
 	}), 20.f, false);
 
-	Timers.SetTimer(ExitHandle, FTimerDelegate::CreateWeakLambda(this, []()
+	// 終了だけは、ゲームの時間ではなく実時間で数える。途中で主人公が倒れてゲームオーバーになると
+	// ゲームが一時停止し、ゲームの時間のタイマーが止まって、いつまでも終わらなくなるため（DEC-180）。
+	const double ExitAt = FPlatformTime::Seconds() + 24.0;
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([ExitAt](float)
 	{
+		if (FPlatformTime::Seconds() < ExitAt)
+		{
+			return true;
+		}
 		FPlatformMisc::RequestExit(false);
-	}), 24.f, false);
+		return false;
+	}));
 }
 
 // 【検証用】味方と敵を、主人公の前へ向かい合わせに出す（速さの目安を測るため）。名簿には載らない。
