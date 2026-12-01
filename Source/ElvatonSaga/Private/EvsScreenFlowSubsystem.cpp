@@ -234,6 +234,30 @@ bool UEvsScreenFlowSubsystem::CloseShop()
 	return true;
 }
 
+bool UEvsScreenFlowSubsystem::OpenGuildMenu(FName GuildId)
+{
+	if (!EvsScreenFlow::OpenGuildMenu(State, GuildId))
+	{
+		return false;
+	}
+	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	{
+		Battle->CloseCommand();
+	}
+	HoldGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::CloseGuildMenu()
+{
+	if (!EvsScreenFlow::CloseGuildMenu(State))
+	{
+		return false;
+	}
+	ReleaseGame();
+	return true;
+}
+
 bool UEvsScreenFlowSubsystem::OpenQuestOffer(FName QuestId)
 {
 	if (!EvsScreenFlow::OpenQuestOffer(State, QuestId))

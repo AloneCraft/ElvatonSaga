@@ -34,6 +34,8 @@ public:
 	void CloseCommand() { bCommandOpen = false; }
 	int32 GetCommandCursor() const { return CommandCursor; }
 	void MoveCommandCursor(int32 Direction);
+	// マウスで行を直接選ぶ（DEC-191）。
+	void SetCommandCursor(int32 Index);
 	int32 GetNearbyEnemyCount() const { return NearbyEnemies; }
 	int32 GetTotalKills() const { return TotalKills; }
 

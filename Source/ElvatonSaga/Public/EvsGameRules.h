@@ -159,10 +159,14 @@ namespace EvsSettings
 	ELVATONSAGA_API void Clamp(FEvsSettings& Settings);
 	// 値の行（0〜5）を ←→ で 1 段変える。変わったら true。
 	ELVATONSAGA_API bool Step(FEvsSettings& Settings, int32 Row, int32 Direction);
+	// マウスのクリック用（DEC-191）：1 段上げ、いちばん上の次は最小へ戻る。値の行でなければ false。
+	ELVATONSAGA_API bool Cycle(FEvsSettings& Settings, int32 Row);
 	ELVATONSAGA_API float TextScale(const FEvsSettings& Settings);
 	ELVATONSAGA_API FString ValueText(const FEvsSettings& Settings, int32 Row);
 	// いまのキー（変えていなければ既定）。
 	ELVATONSAGA_API FName KeyFor(const FEvsSettings& Settings, int32 Index);
+	// キーの見せる名前（スペース・左Shift・1 など。知らないキーは UE の表示名）。
+	ELVATONSAGA_API FString KeyDisplayName(FName Key);
 	// 変えられないキー（移動・メニューの操作など）か。
 	ELVATONSAGA_API bool IsReservedKey(FName Key);
 	// キーを割り当てる。変えられないキーと、ほかの操作が使っているキーは断る。
@@ -382,6 +386,7 @@ enum class EEvsScreen : uint8
 	QuestOffer,	// 依頼を受けるかを聞く（Enter うける・Esc ことわる。DEC-183）。ゲームは止まっている
 	SaveSlots,	// 記録の枠を選ぶ（保管所・ギルドで記録する／題名の「つづきから」で選ぶ。DEC-186）。ゲームは止まっている
 	NameEntry,	// 「はじめから」で主人公の名前を入れる（DEC-187）。ゲームは止まっている
+	GuildMenu,	// マジックギルドの「なにを しますか？」（いきかえらせる・きろくする。DEC-190）。ゲームは止まっている
 };
 
 enum class EEvsMenuTab : uint8
@@ -402,7 +407,9 @@ struct FEvsScreenFlowState
 	FName ShopId;		// 開いている店（店の一覧のときだけ意味がある）
 	int32 ShopCursor = 0;	// 店の一覧で選んでいる品の番号
 	FName OfferQuestId;	// 受けるかを聞いているクエスト（依頼の画面のときだけ意味がある）
-	int32 SettingsCursor = -1;	// メニューの「設定」で選んでいる行（-1 は項目の並びの行。←→ で項目を移る）
+	int32 SettingsCursor = -1;
+	FName GuildId;			// 開いているギルド（ギルドの選択のときだけ意味がある）
+	int32 GuildCursor = 0;	// 0 いきかえらせる・1 きろくする	// メニューの「設定」で選んでいる行（-1 は項目の並びの行。←→ で項目を移る）
 	bool bShopSelling = false;	// 店の一覧が「うる」のとき true（←→ で切り替える。DEC-184）
 	bool bSlotsLoad = false;	// 枠の画面が「つづきから」（読み込む）のとき true。記録するときは false
 	int32 SlotCursor = 0;		// 枠の画面で選んでいる枠（記録は 0〜2、読み込みは 0〜3）
@@ -436,6 +443,12 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API bool CloseSaveSlots(FEvsScreenFlowState& State);
 	// 枠の画面で ↑↓。端で反対の端へ回る（記録は 3 枠、読み込みは自動を入れて 4 枠）。
 	ELVATONSAGA_API bool MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction);
+	// マジックギルドの選択（DEC-190）：遊んでいるときだけ開ける。↑↓ で 2 つを回る。閉じると遊びへ戻る。
+	inline constexpr int32 GuildReviveRow = 0;
+	inline constexpr int32 GuildSaveRow = 1;
+	ELVATONSAGA_API bool OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId);
+	ELVATONSAGA_API bool CloseGuildMenu(FEvsScreenFlowState& State);
+	ELVATONSAGA_API bool MoveGuildCursor(FEvsScreenFlowState& State, int32 Direction);
 	// メニューの「設定」の行を ↑↓ で選ぶ。-1（項目の並び）〜最後の行を回る（DEC-188）。
 	ELVATONSAGA_API bool MoveSettingsCursor(FEvsScreenFlowState& State, int32 Direction);
 	// メニューから題名へ戻る（設定の項目で Enter。DEC-186）。

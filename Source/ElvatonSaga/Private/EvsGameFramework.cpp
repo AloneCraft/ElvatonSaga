@@ -850,7 +850,7 @@ bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			if (EvsSettings::Bind(Changed, CaptureKeyIndex, Params.Key.GetFName(), Error))
 			{
 				Settings->Set(Changed);
-				Notify(FString::Printf(TEXT("%s を %s にしました"), EvsSettings::KeyLabel(CaptureKeyIndex), *Params.Key.GetFName().ToString()));
+				Notify(FString::Printf(TEXT("%s を %s にしました"), EvsSettings::KeyLabel(CaptureKeyIndex), *EvsSettings::KeyDisplayName(Params.Key.GetFName())));
 			}
 			else
 			{
@@ -860,6 +860,213 @@ bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		return true;
 	}
 	return Super::InputKey(Params);
+}
+
+void AEvsPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	// 遊び以外の画面と戦闘のコマンドの間は、マウスの矢印を出してクリックで選べるようにする（DEC-191）。
+	// 名前の画面は、文字の欄へ入力を向けるので別に扱う（DEC-187）。
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	if (!Flow || Flow->GetState().Screen == EEvsScreen::NameEntry)
+	{
+		return;
+	}
+	const bool bWant = Flow->GetState().Screen != EEvsScreen::Playing || (Battle && Battle->IsCommandOpen());
+	if (bWant == bMouseUi)
+	{
+		return;
+	}
+	bMouseUi = bWant;
+	SetShowMouseCursor(bWant);
+	// 矢印を出した時点の位置を覚える（動くまで「乗った」で選びを変えない）。
+	float MouseX = 0.f, MouseY = 0.f;
+	LastHoverMouse = GetMousePosition(MouseX, MouseY) ? FVector2D(MouseX, MouseY) : FVector2D::ZeroVector;
+	if (bWant)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		SetInputMode(Mode);
+	}
+	else
+	{
+		SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void AEvsPlayerController::HoverChoice(int32 Row)
+{
+	// マウスが実際に動いたときだけ選びを変える（画面を開いたとき矢印がたまたま行の上にあっても、選びは変わらない。DEC-191）。
+	float MouseX = 0.f, MouseY = 0.f;
+	if (GetMousePosition(MouseX, MouseY))
+	{
+		const FVector2D Now(MouseX, MouseY);
+		const bool bMoved = !Now.Equals(LastHoverMouse, 1.0);
+		LastHoverMouse = Now;
+		if (!bMoved)
+		{
+			return;
+		}
+	}
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	const AEvsGameMode* Mode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (!Flow)
+	{
+		return;
+	}
+	switch (Flow->GetState().Screen)
+	{
+	case EEvsScreen::Shop:
+		if (Row >= 1 && Mode)
+		{
+			Flow->SetShopCursor(Row - 1, Mode->GetShopListCount());
+		}
+		break;
+	case EEvsScreen::SaveSlots: Flow->SetSlotCursor(Row); break;
+	case EEvsScreen::GuildMenu: Flow->SetGuildCursor(Row); break;
+	case EEvsScreen::Menu: Flow->SetSettingsCursor(Row); break;
+	case EEvsScreen::Playing:
+		if (Battle && Battle->IsCommandOpen())
+		{
+			Battle->SetCommandCursor(Row);
+		}
+		break;
+	default: break;
+	}
+}
+
+void AEvsPlayerController::ClickChoice(int32 Row)
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	AEvsGameMode* Mode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (!Flow)
+	{
+		return;
+	}
+	FString Message;
+	switch (Flow->GetState().Screen)
+	{
+	case EEvsScreen::Title:
+		if (Row == 0 && Flow->BeginNameEntry())
+		{
+			FocusNameEntry();
+		}
+		else if (Row == 1)
+		{
+			Flow->ContinueGame(Message);
+			Notify(Message);
+		}
+		return;
+	case EEvsScreen::QuestOffer:
+		if (Mode && (Row == 0 ? Mode->AcceptQuestOffer(Message) : Mode->DeclineQuestOffer(Message)))
+		{
+			Notify(Message);
+		}
+		return;
+	case EEvsScreen::GuildMenu:
+		Flow->SetGuildCursor(Row);
+		if (Mode)
+		{
+			Mode->ConfirmGuildMenu(Message);
+			Notify(Message);
+		}
+		return;
+	case EEvsScreen::SaveSlots:
+		Flow->SetSlotCursor(Row);
+		if (Mode)
+		{
+			Mode->ConfirmSaveSlot(Message);
+			Notify(Message);
+		}
+		return;
+	case EEvsScreen::Shop:
+		if (Row == 0)
+		{
+			Flow->ToggleShopSelling();
+		}
+		else if (Mode)
+		{
+			Flow->SetShopCursor(Row - 1, Mode->GetShopListCount());
+			Mode->ConfirmAtShopCursor(Message);
+			Notify(Message);
+		}
+		return;
+	case EEvsScreen::Menu:
+		if (Flow->GetState().Tab == EEvsMenuTab::Settings && Row >= 0)
+		{
+			Flow->SetSettingsCursor(Row);
+			// 値の行は、クリックのたびに 1 段上げ、いちばん上の次は最小へ戻る。ほかの行は Enter と同じ。
+			UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
+			if (Settings && Row < EvsSettings::ValueRowCount)
+			{
+				FEvsSettings Changed = Settings->Get();
+				if (EvsSettings::Cycle(Changed, Row))
+				{
+					Settings->Set(Changed);
+				}
+			}
+			else
+			{
+				ConfirmSettingsRow();
+			}
+		}
+		return;
+	case EEvsScreen::Playing:
+		if (Battle && Battle->IsCommandOpen())
+		{
+			Battle->SetCommandCursor(Row);
+			if (Mode)
+			{
+				Mode->ExecuteBattleCommand(static_cast<EEvsBattleCommand>(Battle->GetCommandCursor()), Message);
+			}
+			Battle->CloseCommand();
+			Notify(Message);
+		}
+		return;
+	default:
+		return;
+	}
+}
+
+void AEvsPlayerController::BackFromScreen()
+{
+	// 右クリック（DEC-191）：Esc と同じく、開いている画面を閉じる・戻る。戦闘のコマンドは閉じる。題名では何もしない。
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (!Flow)
+	{
+		return;
+	}
+	if (bCapturingKey)
+	{
+		bCapturingKey = false;
+		Notify(TEXT("キーの割り当てをやめました"));
+		return;
+	}
+	if (Flow->GetState().Screen == EEvsScreen::Playing)
+	{
+		if (Battle && Battle->IsCommandOpen())
+		{
+			Battle->CloseCommand();
+		}
+		return;
+	}
+	if (Flow->GetState().Screen != EEvsScreen::Title)
+	{
+		OnMenu();
+	}
+}
+
+void AEvsPlayerController::SelectMenuTab(int32 Index)
+{
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
+	{
+		Flow->SelectTab(static_cast<EEvsMenuTab>(FMath::Clamp(Index, 0, static_cast<int32>(EEvsMenuTab::Count) - 1)));
+	}
 }
 
 void AEvsPlayerController::ConfirmSettingsRow()
@@ -1000,6 +1207,10 @@ void AEvsPlayerController::OnLook(const FInputActionValue& Value)
 	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
+		if (bMouseUi)
+		{
+			return;	// マウスで画面を選んでいる間はカメラを回さない（DEC-191）
+		}
 		// カメラの速さと上下の向き（設定。DEC-188）。
 		FVector2D Look = Value.Get<FVector2D>();
 		if (const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
@@ -1038,6 +1249,12 @@ void AEvsPlayerController::OnAttack()
 
 void AEvsPlayerController::OnGuardStart()
 {
+	// マウスで画面を選んでいる間の右クリックは「戻る」（DEC-191）。
+	if (bMouseUi)
+	{
+		BackFromScreen();
+		return;
+	}
 	// 構えの入力は一時停止の間も届くので、止まっている間は始めない。
 	if (!CanUseGameplayInput() || (GetWorld() && GetWorld()->IsPaused()))
 	{
@@ -1304,6 +1521,17 @@ void AEvsPlayerController::OnConfirm()
 		ConfirmNameEntry();
 		return;
 	}
+	// マジックギルドの選択：いきかえらせる・きろくする（DEC-190）。
+	if (Flow->GetState().Screen == EEvsScreen::GuildMenu)
+	{
+		if (AEvsGameMode* GuildMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+		{
+			FString Message;
+			GuildMode->ConfirmGuildMenu(Message);
+			Notify(Message);
+		}
+		return;
+	}
 	// 記録の枠の画面：選んだ枠へ記録する／選んだ枠から始める（DEC-186）。
 	if (Flow->GetState().Screen == EEvsScreen::SaveSlots)
 	{
@@ -1426,6 +1654,10 @@ void AEvsPlayerController::OnMenu()
 	{
 		Flow->CloseSaveSlots();	// 記録の枠の画面を閉じる（DEC-186）
 	}
+	else if (Flow->GetState().Screen == EEvsScreen::GuildMenu)
+	{
+		Flow->CloseGuildMenu();	// ギルドを出る（DEC-190）
+	}
 	else if (Flow->GetState().Screen == EEvsScreen::NameEntry)
 	{
 		CancelNameEntry();	// 名前を入れずに題名へ戻る（DEC-187）
@@ -1476,6 +1708,10 @@ void AEvsPlayerController::OnCursorUp()
 	{
 		ShopFlow->MoveSlotCursor(-1);
 	}
+	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::GuildMenu)
+	{
+		ShopFlow->MoveGuildCursor(-1);
+	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
 		Battle->MoveCommandCursor(-1);
@@ -1513,6 +1749,10 @@ void AEvsPlayerController::OnCursorDown()
 	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::SaveSlots)
 	{
 		ShopFlow->MoveSlotCursor(1);
+	}
+	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::GuildMenu)
+	{
+		ShopFlow->MoveGuildCursor(1);
 	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
@@ -2248,30 +2488,14 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	}
 	case EEvsServiceKind::Guild:
 	{
-		FEvsPartyRoster Roster = Party->GetRoster();
-		int32 Revived = 0;
-		// 原作どおり、ギルドでも記録できる（DEC-186）。生き返らせる人がいなくても、記録の画面は開く。
+		// マジックギルド（DEC-190）：まず「なにを しますか？」（いきかえらせる・きろくする）を出す。勝手に生き返らせない。
 		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-		if (!EvsServices::ReviveAtGuild(Roster, Items, Def->Price, Revived, Error))
+		if (!Flow || !Flow->OpenGuildMenu(Def->Id))
 		{
-			OutMessage = Def->Name + TEXT("：") + Error;
-			if (Flow && Flow->OpenSaveSlots(false))
-			{
-				OutMessage += TEXT("。どこに きろくしますか？");
-				return true;
-			}
+			OutMessage = Def->Name + TEXT("：いまは使えません");
 			return false;
 		}
-		Party->SetRoster(Roster);
-		Inventory->SetState(Items);
-		SpawnMissingCompanions();
-		const int32 Left = EvsParty::CountByState(Roster, EEvsMemberState::Down);
-		OutMessage = FString::Printf(TEXT("%s：%d 人を生き返らせた（%d 払った）%s"), *Def->Name, Revived, Revived * Def->Price,
-			Left > 0 ? *FString::Printf(TEXT("。お金が足りず %d 人は戦闘不能のまま"), Left) : TEXT(""));
-		if (Flow && Flow->OpenSaveSlots(false))
-		{
-			OutMessage += TEXT("。どこに きろくしますか？");
-		}
+		OutMessage = Def->Name + TEXT("：なにを しますか？");
 		return true;
 	}
 	case EEvsServiceKind::Recruiter:
@@ -2844,6 +3068,58 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 	TalkerVariant.Reset();
 	OutMessage = Index == EvsSave::AutoSlotIndex ? FString(TEXT("自動の記録から始めます")) : FString::Printf(TEXT("%d の記録から始めます"), Index + 1);
 	return true;
+}
+
+bool AEvsGameMode::ReviveAtGuild(FName GuildId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([GuildId](const FEvsServiceDef& Service) { return Service.Id == GuildId; }) : nullptr;
+	if (!Def || Def->Kind != EEvsServiceKind::Guild || !Inventory || !Party)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	int32 Revived = 0;
+	FString Error;
+	if (!EvsServices::ReviveAtGuild(Roster, Items, Def->Price, Revived, Error))
+	{
+		OutMessage = Def->Name + TEXT("：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	SpawnMissingCompanions();
+	const int32 Left = EvsParty::CountByState(Roster, EEvsMemberState::Down);
+	OutMessage = FString::Printf(TEXT("%s：%d 人を生き返らせた（%d 払った）%s"), *Def->Name, Revived, Revived * Def->Price,
+		Left > 0 ? *FString::Printf(TEXT("。お金が足りず %d 人は戦闘不能のまま"), Left) : TEXT(""));
+	return true;
+}
+
+bool AEvsGameMode::ConfirmGuildMenu(FString& OutMessage)
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::GuildMenu)
+	{
+		return false;
+	}
+	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildSaveRow)
+	{
+		// きろくする：ギルドの選択を閉じて、記録の枠の画面へ（閉じると遊びへ戻る）。
+		Flow->CloseGuildMenu();
+		if (!Flow->OpenSaveSlots(false))
+		{
+			OutMessage = TEXT("いまは記録できません");
+			return false;
+		}
+		OutMessage = TEXT("どこに きろくしますか？");
+		return true;
+	}
+	// いきかえらせる：生き返らせても、続けて記録できるよう、ギルドの選択は開いたままにする。
+	return ReviveAtGuild(Flow->GetState().GuildId, OutMessage);
 }
 
 bool AEvsGameMode::ConfirmSaveSlot(FString& OutMessage)

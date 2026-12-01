@@ -225,6 +225,16 @@ private:
 	void OnOrderHold();
 	void OnToggleInventory();
 public:
+	// マウスでの操作（DEC-191）。行の番号の決まり：題名 0 はじめから・1 つづきから／依頼 0 うける・1 ことわる／
+	// ギルド 0 いきかえらせる・1 きろくする／記録の枠 枠の番号／店 0 かう・うるの切り替え・1 から品／
+	// 戦闘のコマンド コマンドの番号／設定 設定の行の番号。乗せると選び、左クリックで決め、右クリックで戻る。
+	void HoverChoice(int32 Row);
+	void ClickChoice(int32 Row);
+	void BackFromScreen();
+	void SelectMenuTab(int32 Index);
+	// いまマウスの矢印を出しているか（遊び以外の画面と、戦闘のコマンドの間）。
+	bool IsMouseUiActive() const { return bMouseUi; }
+	virtual void PlayerTick(float DeltaTime) override;
 	// キーの割り当て（DEC-188）：設定で Enter を押した後、次に押されたキーを割り当てる。
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	bool IsCapturingKey() const { return bCapturingKey; }
@@ -277,6 +287,8 @@ private:
 	UPROPERTY() TMap<FName, TObjectPtr<UInputAction>> RebindableActions;
 	TMap<FName, FKey> AppliedKeys;
 	bool bCapturingKey = false;
+	bool bMouseUi = false;
+	FVector2D LastHoverMouse = FVector2D::ZeroVector;	// 最後に「乗った」を見たときのマウスの位置
 	int32 CaptureKeyIndex = INDEX_NONE;
 	void ConfirmSettingsRow();
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
@@ -433,6 +445,10 @@ public:
 	bool AutoSave(const TCHAR* Reason);
 	// 枠の画面で Enter：記録なら選んだ枠へ記録し、読み込みなら選んだ枠から始める。
 	bool ConfirmSaveSlot(FString& OutMessage);
+	// マジックギルドの選択で Enter（DEC-190）：いきかえらせる・きろくする（記録の枠の画面へ移る）。
+	bool ConfirmGuildMenu(FString& OutMessage);
+	// ギルドで、戦闘不能の仲間を名簿の順に、払える人数だけ生き返らせる（DEC-174）。
+	bool ReviveAtGuild(FName GuildId, FString& OutMessage);
 
 	FVector GetStartLocation() const { return StartLocation; }
 	FVector2D GetScenarioOrigin() const { return ScenarioOrigin; }

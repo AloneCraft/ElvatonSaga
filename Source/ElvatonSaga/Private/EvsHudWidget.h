@@ -33,14 +33,19 @@ private:
 	FText GetNoticeText() const;
 	FText GetInventoryText() const;
 	// 題名画面とメニュー（仕様書 14.01・14.03）。【暫定】文字だけの形。
-	FText GetTitleText() const;
-	FText GetMenuTabsText() const;
+	// マウスで選べる行（DEC-191）。どの枠に出すか、見出し・行・選んでいる行・下の案内を作る。
+	enum class EChoiceBox : uint8 { None, Main, Title, Battle, Settings };
+	EChoiceBox BuildChoiceModel(FString& OutHeader, TArray<FString>& OutRows, int32& OutSelected, FString& OutFooter) const;
+	FText GetChoiceHeader(EChoiceBox Box) const;
+	FText GetChoiceFooter(EChoiceBox Box) const;
+	void RefreshChoiceRows();
+	TSharedRef<class SWidget> MakeChoiceRow(int32 Index, const FString& Text);
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	FText GetMenuBodyText() const;
 	FText GetPartyText() const;
 	FText GetEquipmentText() const;
 	FText GetDialogueText() const;
-	FText GetBattleCommandText() const;
-	FText GetShopText() const;
+
 	EVisibility GetShopVisibility() const;
 	EVisibility GetBattleCommandVisibility() const;
 	// 「行動」の項目：行ごとに色付きの枠を縦に並べる（仕様書 14.07）。
@@ -53,7 +58,8 @@ private:
 	EVisibility GetPlayingHudVisibility() const;
 	EVisibility GetNameEntryVisibility() const;
 	float GetTextScale() const;
-	FText GetSettingsText() const;
+	// メニューの項目の並び（クリックで移る。DEC-191）。
+	TSharedRef<class SWidget> MakeTabs();
 	FText GetHelpText() const;
 	void OnNameChanged(const FText& Text);
 	void OnNameCommitted(const FText& Text, ETextCommit::Type CommitType);
@@ -63,6 +69,13 @@ private:
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
 	TSharedPtr<SVerticalBox> BehaviorBox;
 	TSharedPtr<class SEditableTextBox> NameBox;
+	TSharedPtr<SVerticalBox> MainRows;
+	TSharedPtr<SVerticalBox> TitleRows;
+	TSharedPtr<SVerticalBox> BattleRows;
+	TSharedPtr<SVerticalBox> SettingsRows;
+	FString ChoiceKey;		// 最後に作った行の内容（違えば作り直す）
+	int32 ChoiceSelected = -1;	// いま選んでいる行（行の◆と色が毎回読む）
+	float SmoothedFps = 0.f;	// 状態の欄に出す fps（なめらかにした値）
 	// 最後に作った並びの内容（プログラムの番号・名前・選んだ行・各行の ID と深さと文）。違えば作り直す。
 	FString BehaviorKey;
 };

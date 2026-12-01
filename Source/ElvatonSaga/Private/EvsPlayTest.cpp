@@ -88,7 +88,8 @@ namespace
 				{ TEXT("E で店を使い"), TEXT("shop") },
 				{ TEXT("E で宿に泊まる"), TEXT("inn") },
 				{ TEXT("記録から始める"), TEXT("load") },
-				{ TEXT("Enter のあと K を押すと"), TEXT("settings") },
+				{ TEXT("E でギルドを使うと"), TEXT("guild") },
+				{ TEXT("「回復薬」のキーの行を選ぶ"), TEXT("settings") },
 			};
 			for (const auto& Row : Table)
 			{
@@ -558,6 +559,7 @@ namespace
 		const FEvsServiceDef Inn = FindService(EEvsServiceKind::Inn);
 		const FEvsServiceDef Recruiter = FindService(EEvsServiceKind::Recruiter);
 		const FEvsServiceDef Vault = FindService(EEvsServiceKind::SoulVault);
+		const FEvsServiceDef Guild = FindService(EEvsServiceKind::Guild);
 		const FEvsEnemyGroupDef Enemies = Def->EnemyGroups.Num() > 0 ? Def->EnemyGroups[0] : FEvsEnemyGroupDef();
 		const FName Potion(TEXT("potion"));
 
@@ -1169,6 +1171,35 @@ namespace
 				D = FString::Printf(TEXT("自動の枠 %s・ファイル %d"), *UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex), FPaths::FileExists(Path));
 				return FPaths::FileExists(Path);
 			} });
+		// マジックギルド（DEC-190）：「なにを しますか？」が出て、「きろくする」で記録の枠の画面へ移る。
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Guild.Name), [this, Guild]() { return M(Guild.Location); }, 150.0, 30.0));
+		Steps.Add({ TEXT("E でギルドを使うと「なにを しますか？」が出て、ゲームが止まる"), [this]() { Tap(EKeys::E); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（7 ギルド）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::GuildMenu && WorldPaused(); } });
+		Steps.Add({ TEXT("↓ で「きろくする」を選ぶ"), [this]() { Tap(EKeys::Down); }, nullptr,
+			[this](FString& D) { const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>(); D = FString::Printf(TEXT("選んでいる %d（1 きろくする）"), F ? F->GetState().GuildCursor : -1); return F && F->GetState().GuildCursor == EvsScreenFlow::GuildSaveRow; } });
+		Steps.Add({ TEXT("Enter で記録の枠の画面へ移る"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D) { const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>(); D = FString::Printf(TEXT("画面 %d（5 枠）・読み込み %d"), (int32)Screen(), F && F->GetState().bSlotsLoad); return Screen() == EEvsScreen::SaveSlots && F && !F->GetState().bSlotsLoad; } });
+		Steps.Add({ TEXT("Esc で記録せずに閉じると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
+		// マウスでの操作（DEC-191）：矢印が出て、「きろくする」の行のクリックで枠の画面へ、右クリックで戻る。
+		// 本物のマウスは動かせないので、行のクリックと右クリックの入口を直に呼ぶ（行の見た目とクリックの当たりは手での確認 H-165）。
+		auto EvsPC = [this]() { return Cast<AEvsPlayerController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr); };
+		Steps.Add({ TEXT("もう一度 E でギルドを使うと、マウスの矢印が出る"), [this]() { Tap(EKeys::E); }, nullptr,
+			[this, EvsPC](FString& D)
+			{
+				const AEvsPlayerController* PC = EvsPC();
+				D = FString::Printf(TEXT("画面 %d（7 ギルド）・矢印 %d"), (int32)Screen(), PC && PC->ShouldShowMouseCursor());
+				return Screen() == EEvsScreen::GuildMenu && PC && PC->IsMouseUiActive() && PC->ShouldShowMouseCursor();
+			} });
+		Steps.Add({ TEXT("「きろくする」の行をクリックすると、枠の画面へ移る"), [EvsPC]() { if (AEvsPlayerController* PC = EvsPC()) { PC->ClickChoice(EvsScreenFlow::GuildSaveRow); } }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（5 枠）"), (int32)Screen()); return Screen() == EEvsScreen::SaveSlots; } });
+		Steps.Add({ TEXT("右クリックで閉じると、遊びへ戻り、矢印が消える"), [EvsPC]() { if (AEvsPlayerController* PC = EvsPC()) { PC->BackFromScreen(); } }, nullptr,
+			[this, EvsPC](FString& D)
+			{
+				const AEvsPlayerController* PC = EvsPC();
+				D = FString::Printf(TEXT("画面 %d・止まっている %d・矢印 %d"), (int32)Screen(), WorldPaused(), PC && PC->ShouldShowMouseCursor());
+				return Screen() == EEvsScreen::Playing && !WorldPaused() && PC && !PC->ShouldShowMouseCursor();
+			}, 0.5 });
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Vault.Name), [this, Vault]() { return M(Vault.Location); }, 150.0, 30.0));
 		Steps.Add({ TEXT("E で保管所を使うと、記録の枠の画面が開き、ゲームが止まる"),
 			[this, Potion]() { SavedPos = HeroPos(); SavedGold = Gold(); SavedPotions = ItemCount(Potion); Tap(EKeys::E); }, nullptr,

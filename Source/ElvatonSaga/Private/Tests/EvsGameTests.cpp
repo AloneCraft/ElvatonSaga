@@ -557,6 +557,12 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("枠の名前"), EvsSave::SlotBaseName(0) + EvsSave::SlotBaseName(2) + EvsSave::SlotBaseName(3), FString(TEXT("slot1slot3auto")));
 		TestTrue(TEXT("範囲の外の枠には名前が無い"), EvsSave::SlotBaseName(4).IsEmpty() && EvsSave::SlotBaseName(-1).IsEmpty());
 		Slots.Screen = EEvsScreen::Playing;
+		// マジックギルドの選択（DEC-190）：遊んでいるときだけ開け、↑↓ で 2 つを入れ替え、閉じると遊びへ戻る。
+		TestTrue(TEXT("ギルドの選択を開ける"), EvsScreenFlow::OpenGuildMenu(Slots, TEXT("guild_a")) && Slots.Screen == EEvsScreen::GuildMenu && Slots.GuildCursor == EvsScreenFlow::GuildReviveRow);
+		TestFalse(TEXT("ギルドの選択では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(Slots));
+		TestTrue(TEXT("↓ で「きろくする」"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildSaveRow);
+		TestTrue(TEXT("↓ でまた「いきかえらせる」"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildReviveRow);
+		TestTrue(TEXT("閉じると遊びへ戻る"), EvsScreenFlow::CloseGuildMenu(Slots) && Slots.Screen == EEvsScreen::Playing && Slots.GuildId.IsNone());
 		TestFalse(TEXT("遊んでいる間は題名へ戻れない（メニューの設定から戻る）"), EvsScreenFlow::ReturnToTitle(Slots));
 		Slots.Screen = EEvsScreen::Menu;
 		TestTrue(TEXT("メニューから題名へ戻れる"), EvsScreenFlow::ReturnToTitle(Slots) && Slots.Screen == EEvsScreen::Title);
@@ -643,10 +649,20 @@ bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("とても大きいより上は無い"), EvsSettings::Step(Settings, 3, 1));
 	TestTrue(TEXT("上下を反対にできる"), EvsSettings::Step(Settings, 5, 1) && Settings.bInvertY);
 	TestFalse(TEXT("値の行でない行は ←→ で変わらない"), EvsSettings::Step(Settings, EvsSettings::ResetRow(), 1));
+	// クリックで回す（DEC-191）：1 段上がり、いちばん上の次は最小へ戻る。
+	FEvsSettings Clicked;
+	TestTrue(TEXT("クリックで 1 段上がる"), EvsSettings::Cycle(Clicked, 1) && Clicked.MusicVolume == 90);
+	EvsSettings::Cycle(Clicked, 1);
+	TestTrue(TEXT("いちばん上の次は最小へ戻る"), EvsSettings::Cycle(Clicked, 1) && Clicked.MusicVolume == 0);
+	TestTrue(TEXT("文字の大きさも回る"), EvsSettings::Cycle(Clicked, 3) && EvsSettings::Cycle(Clicked, 3) && EvsSettings::Cycle(Clicked, 3) && Clicked.TextSize == 0);
+	TestFalse(TEXT("値の行でなければ回らない"), EvsSettings::Cycle(Clicked, EvsSettings::TitleRow()));
 
 	FString Error;
 	const int32 Potion = 3;
 	TestEqual(TEXT("回復薬の既定は Q"), EvsSettings::KeyFor(Settings, Potion), FName(TEXT("Q")));
+	TestEqual(TEXT("見せる名前：スペース"), EvsSettings::KeyDisplayName(TEXT("SpaceBar")), FString(TEXT("スペース")));
+	TestEqual(TEXT("見せる名前：数字の 1"), EvsSettings::KeyDisplayName(TEXT("One")), FString(TEXT("1")));
+	TestEqual(TEXT("見せる名前：文字のキーはそのまま"), EvsSettings::KeyDisplayName(TEXT("K")), FString(TEXT("K")));
 	TestFalse(TEXT("移動のキー（W）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("W"), Error));
 	TestFalse(TEXT("ほかの操作が使っているキー（E）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("E"), Error));
 	TestTrue(TEXT("空いているキー（K）は割り当てられる"), EvsSettings::Bind(Settings, Potion, TEXT("K"), Error) && EvsSettings::KeyFor(Settings, Potion) == FName(TEXT("K")));
@@ -1329,18 +1345,26 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("自動試験の枠の名前には「autotest_」が付く（利用者の記録を上書きしない）"), UEvsSaveSubsystem::SlotName(0).StartsWith(TEXT("autotest_")));
 		TestTrue(TEXT("泊まると、自動の枠に記録される（DEC-186）"), Save && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)));
 
-		// マジックギルド（DEC-174）：1 人 50 で生き返らせる。
+		// マジックギルド（DEC-174・DEC-190）：まず「なにを しますか？」が出る。いきかえらせる（1 人 50）と、きろくする。
 		Inventory->AddGold(50);
-		TestTrue(FString::Printf(TEXT("ギルドで生き返らせられる（%s）"), *Message), GameMode->UseService(TEXT("guild_a"), Message));
+		UEvsScreenFlowSubsystem* SlotsFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+		TestTrue(FString::Printf(TEXT("ギルドを使うと選択が出て、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("guild_a"), Message)
+			&& SlotsFlow->GetState().Screen == EEvsScreen::GuildMenu && SlotsFlow->IsHoldingGame());
+		TestTrue(TEXT("選択を出しただけでは、生き返らせない"), EvsParty::Find(Party->GetRoster(), DownedId)->State == EEvsMemberState::Down && Inventory->GetState().Gold == 200);
+		TestTrue(FString::Printf(TEXT("「いきかえらせる」で生き返らせる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
 		const FEvsPartyMember* Revived = EvsParty::Find(Party->GetRoster(), DownedId);
 		TestTrue(TEXT("ギルドで戦闘不能の仲間が戻り、ワールドへ出る"), Revived && Revived->State == EEvsMemberState::Active && GameMode->FindCompanionUnitId(DownedId) != 0);
 		TestEqual(TEXT("お金が 50 減る"), Inventory->GetState().Gold, 150);
-		UEvsScreenFlowSubsystem* SlotsFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
-		TestTrue(TEXT("ギルドでは、続けて記録の枠の画面が開く（DEC-186）"), SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && !SlotsFlow->GetState().bSlotsLoad);
-		SlotsFlow->CloseSaveSlots();
-		TestTrue(FString::Printf(TEXT("戦闘不能の仲間がいなくても、ギルドで記録はできる（%s）"), *Message), GameMode->UseService(TEXT("guild_a"), Message) && SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots);
-		SlotsFlow->CloseSaveSlots();
+		TestTrue(TEXT("生き返らせた後も、選択は開いたまま"), SlotsFlow->GetState().Screen == EEvsScreen::GuildMenu);
+		TestFalse(FString::Printf(TEXT("戦闘不能の仲間がいなければ、生き返らせない（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
 		TestEqual(TEXT("生き返らせなければお金は減らない"), Inventory->GetState().Gold, 150);
+		SlotsFlow->MoveGuildCursor(1);
+		TestTrue(FString::Printf(TEXT("「きろくする」で記録の枠の画面へ移る（%s）"), *Message), GameMode->ConfirmGuildMenu(Message)
+			&& SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && !SlotsFlow->GetState().bSlotsLoad);
+		SlotsFlow->CloseSaveSlots();
+		TestTrue(TEXT("記録の枠の画面を閉じると、遊びへ戻る"), SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
+		GameMode->UseService(TEXT("guild_a"), Message);
+		TestTrue(TEXT("Esc（閉じる）でギルドを出ると遊びへ戻る"), SlotsFlow->CloseGuildMenu() && SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
 
 		// たましいのほかんじょ（DEC-186）：枠を選んで記録する。題名へ戻り、つづきからその枠を選ぶと、記録したときに戻る。
 		TestTrue(FString::Printf(TEXT("保管所を使うと記録の枠の画面が開き、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("vault_a"), Message)

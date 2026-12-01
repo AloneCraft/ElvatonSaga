@@ -1,6 +1,7 @@
 #include "EvsGameRules.h"
 #include "Algo/StableSort.h"
 #include "JsonObjectConverter.h"
+#include "InputCoreTypes.h"
 
 DEFINE_LOG_CATEGORY(LogEvsGame);
 
@@ -433,6 +434,24 @@ FName EvsSettings::KeyId(int32 Index) { return Index >= 0 && Index < KeyCount() 
 const TCHAR* EvsSettings::KeyLabel(int32 Index) { return Index >= 0 && Index < KeyCount() ? GKeyRows[Index].Label : TEXT(""); }
 FName EvsSettings::KeyDefault(int32 Index) { return Index >= 0 && Index < KeyCount() ? FName(GKeyRows[Index].Default) : NAME_None; }
 
+FString EvsSettings::KeyDisplayName(FName Key)
+{
+	static const TMap<FName, const TCHAR*> Names = {
+		{ TEXT("SpaceBar"), TEXT("スペース") }, { TEXT("LeftShift"), TEXT("左Shift") }, { TEXT("RightShift"), TEXT("右Shift") },
+		{ TEXT("LeftControl"), TEXT("左Ctrl") }, { TEXT("RightControl"), TEXT("右Ctrl") }, { TEXT("LeftAlt"), TEXT("左Alt") }, { TEXT("RightAlt"), TEXT("右Alt") },
+		{ TEXT("Zero"), TEXT("0") }, { TEXT("One"), TEXT("1") }, { TEXT("Two"), TEXT("2") }, { TEXT("Three"), TEXT("3") }, { TEXT("Four"), TEXT("4") },
+		{ TEXT("Five"), TEXT("5") }, { TEXT("Six"), TEXT("6") }, { TEXT("Seven"), TEXT("7") }, { TEXT("Eight"), TEXT("8") }, { TEXT("Nine"), TEXT("9") },
+		{ TEXT("MiddleMouseButton"), TEXT("ホイールのクリック") }, { TEXT("ThumbMouseButton"), TEXT("マウスの横ボタン 1") }, { TEXT("ThumbMouseButton2"), TEXT("マウスの横ボタン 2") },
+		{ TEXT("BackSpace"), TEXT("BackSpace") }, { TEXT("CapsLock"), TEXT("CapsLock") },
+	};
+	if (const TCHAR* const* Found = Names.Find(Key))
+	{
+		return *Found;
+	}
+	const FKey AsKey(Key);
+	return AsKey.IsValid() ? AsKey.GetDisplayName().ToString() : Key.ToString();
+}
+
 bool EvsSettings::IsReservedKey(FName Key)
 {
 	for (const TCHAR* Reserved : GReservedKeys)
@@ -497,6 +516,23 @@ bool EvsSettings::Step(FEvsSettings& Settings, int32 Row, int32 Direction)
 		|| Settings.TextSize != Before.TextSize || Settings.CameraSpeed != Before.CameraSpeed || Settings.bInvertY != Before.bInvertY;
 }
 
+bool EvsSettings::Cycle(FEvsSettings& Settings, int32 Row)
+{
+	if (Row < 0 || Row >= ValueRowCount)
+	{
+		return false;
+	}
+	if (Step(Settings, Row, 1))
+	{
+		return true;
+	}
+	// いちばん上だったので、最小へ戻す（反転の行は Step で必ず変わるので、ここへは来ない）。
+	while (Step(Settings, Row, -1))
+	{
+	}
+	return true;
+}
+
 float EvsSettings::TextScale(const FEvsSettings& Settings)
 {
 	return Settings.TextSize >= 2 ? 1.5f : Settings.TextSize == 1 ? 1.25f : 1.f;
@@ -517,7 +553,7 @@ FString EvsSettings::ValueText(const FEvsSettings& Settings, int32 Row)
 	if (Row >= FirstKeyRow() && Row < ResetRow())
 	{
 		const int32 Index = Row - FirstKeyRow();
-		return FString::Printf(TEXT("%s　%s"), KeyLabel(Index), *KeyFor(Settings, Index).ToString());
+		return FString::Printf(TEXT("%s　%s"), KeyLabel(Index), *KeyDisplayName(KeyFor(Settings, Index)));
 	}
 	return Row == ResetRow() ? FString(TEXT("既定に戻す")) : Row == TitleRow() ? FString(TEXT("題名へ戻る（記録していない進み具合は失われる）")) : FString();
 }
@@ -530,14 +566,14 @@ bool EvsSettings::Bind(FEvsSettings& Settings, int32 Index, FName Key, FString& 
 	}
 	if (IsReservedKey(Key))
 	{
-		OutError = FString::Printf(TEXT("%s は変えられないキーです（移動やメニューで使う）"), *Key.ToString());
+		OutError = FString::Printf(TEXT("%s は変えられないキーです（移動やメニューで使う）"), *KeyDisplayName(Key));
 		return false;
 	}
 	for (int32 Other = 0; Other < KeyCount(); ++Other)
 	{
 		if (Other != Index && KeyFor(Settings, Other) == Key)
 		{
-			OutError = FString::Printf(TEXT("%s は「%s」で使っています"), *Key.ToString(), KeyLabel(Other));
+			OutError = FString::Printf(TEXT("%s は「%s」で使っています"), *KeyDisplayName(Key), KeyLabel(Other));
 			return false;
 		}
 	}
@@ -1539,6 +1575,40 @@ bool EvsScreenFlow::MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction)
 	}
 	const int32 Count = State.bSlotsLoad ? EvsSave::SlotCount : EvsSave::ManualSlotCount;
 	State.SlotCursor = ((State.SlotCursor + (Direction > 0 ? 1 : -1)) % Count + Count) % Count;
+	return true;
+}
+
+bool EvsScreenFlow::OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId)
+{
+	if (State.Screen != EEvsScreen::Playing || GuildId.IsNone())
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::GuildMenu;
+	State.GuildId = GuildId;
+	State.GuildCursor = GuildReviveRow;
+	return true;
+}
+
+bool EvsScreenFlow::CloseGuildMenu(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::GuildMenu)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Playing;
+	State.GuildId = NAME_None;
+	State.GuildCursor = GuildReviveRow;
+	return true;
+}
+
+bool EvsScreenFlow::MoveGuildCursor(FEvsScreenFlowState& State, int32 Direction)
+{
+	if (State.Screen != EEvsScreen::GuildMenu || Direction == 0)
+	{
+		return false;
+	}
+	State.GuildCursor = State.GuildCursor == GuildReviveRow ? GuildSaveRow : GuildReviveRow;	// 2 つなので、どちらへ押しても入れ替わる
 	return true;
 }
 

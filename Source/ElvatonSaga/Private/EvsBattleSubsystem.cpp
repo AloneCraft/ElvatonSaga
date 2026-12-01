@@ -89,6 +89,14 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 	}
 }
 
+void UEvsBattleSubsystem::SetCommandCursor(int32 Index)
+{
+	if (Index >= 0 && Index < static_cast<int32>(EEvsBattleCommand::Count))
+	{
+		CommandCursor = Index;
+	}
+}
+
 void UEvsBattleSubsystem::MoveCommandCursor(int32 Direction)
 {
 	const int32 Count = static_cast<int32>(EEvsBattleCommand::Count);

@@ -44,6 +44,13 @@ public:
 	bool OpenSaveSlots(bool bLoad);
 	bool CloseSaveSlots();
 	bool MoveSlotCursor(int32 Direction) { return EvsScreenFlow::MoveSlotCursor(State, Direction); }
+	// マウスで行を直接選ぶ（DEC-191）。範囲の外は何もしない。
+	void SetShopCursor(int32 Index, int32 Count) { if (State.Screen == EEvsScreen::Shop && Index >= 0 && Index < Count) { State.ShopCursor = Index; } }
+	void SetSlotCursor(int32 Index) { if (State.Screen == EEvsScreen::SaveSlots && Index >= 0 && Index < (State.bSlotsLoad ? EvsSave::SlotCount : EvsSave::ManualSlotCount)) { State.SlotCursor = Index; } }
+	void SetGuildCursor(int32 Index) { if (State.Screen == EEvsScreen::GuildMenu && (Index == EvsScreenFlow::GuildReviveRow || Index == EvsScreenFlow::GuildSaveRow)) { State.GuildCursor = Index; } }
+	void SetSettingsCursor(int32 Index) { if (State.Screen == EEvsScreen::Menu && State.Tab == EEvsMenuTab::Settings && Index >= -1 && Index < EvsSettings::RowCount()) { State.SettingsCursor = Index; } }
+	// メニューの項目を直接選ぶ（項目の並びのクリック）。
+	void SelectTab(EEvsMenuTab Tab) { if (State.Screen == EEvsScreen::Menu && Tab < EEvsMenuTab::Count && State.Tab != Tab) { State.Tab = Tab; State.SettingsCursor = -1; } }
 	// メニューの「設定」の行を ↑↓ で選ぶ（DEC-188）。
 	bool MoveSettingsCursor(int32 Direction) { return EvsScreenFlow::MoveSettingsCursor(State, Direction); }
 	// 枠の画面（読み込み）で選んだ枠から始める。読めなければ何も変えずに false。
@@ -57,6 +64,10 @@ public:
 	const FString& GetPendingName() const { return PendingName; }
 	// 入れた名前で遊び始める。名前が長すぎれば何も変えずに false と理由。空なら、いまの主人公の名前のまま。
 	bool FinishNameEntry(FString& OutMessage);
+	// マジックギルドの選択（DEC-190）。開いている間はゲームを止める。
+	bool OpenGuildMenu(FName GuildId);
+	bool CloseGuildMenu();
+	bool MoveGuildCursor(int32 Direction) { return EvsScreenFlow::MoveGuildCursor(State, Direction); }
 	bool OpenQuestOffer(FName QuestId);
 	bool CloseQuestOffer();
 	bool MoveShopCursor(int32 Direction, int32 ItemCount) { return EvsScreenFlow::MoveShopCursor(State, Direction, ItemCount); }
