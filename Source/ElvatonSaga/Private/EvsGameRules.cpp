@@ -397,6 +397,178 @@ bool EvsQuest::ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def)
 
 // ---------------- 保存 ----------------
 
+namespace
+{
+	struct FEvsKeyRow
+	{
+		const TCHAR* Id;
+		const TCHAR* Label;
+		const TCHAR* Default;
+	};
+	const FEvsKeyRow GKeyRows[] = {
+		{ TEXT("attack"), TEXT("攻撃（キーボード）"), TEXT("SpaceBar") },
+		{ TEXT("dodge"), TEXT("回避"), TEXT("LeftShift") },
+		{ TEXT("interact"), TEXT("調べる・話す"), TEXT("E") },
+		{ TEXT("potion"), TEXT("回復薬"), TEXT("Q") },
+		{ TEXT("pause"), TEXT("一時停止"), TEXT("P") },
+		{ TEXT("order_follow"), TEXT("号令：追従"), TEXT("One") },
+		{ TEXT("order_attack"), TEXT("号令：攻撃"), TEXT("Two") },
+		{ TEXT("order_hold"), TEXT("号令：待機"), TEXT("Three") },
+		{ TEXT("command"), TEXT("戦闘のコマンド"), TEXT("C") },
+		{ TEXT("inventory"), TEXT("持ち物"), TEXT("I") },
+	};
+	// 変えられないキー：移動・マウス・メニューの操作と、メニューの中だけで使う編集のキー。
+	const TCHAR* GReservedKeys[] = {
+		TEXT("W"), TEXT("A"), TEXT("S"), TEXT("D"), TEXT("Tab"), TEXT("Escape"), TEXT("Enter"),
+		TEXT("Up"), TEXT("Down"), TEXT("Left"), TEXT("Right"), TEXT("LeftMouseButton"), TEXT("RightMouseButton"),
+		TEXT("MouseX"), TEXT("MouseY"), TEXT("Mouse2D"), TEXT("MouseWheelAxis"), TEXT("MouseScrollUp"), TEXT("MouseScrollDown"),
+		TEXT("LeftBracket"), TEXT("RightBracket"), TEXT("N"), TEXT("F"), TEXT("Delete"), TEXT("PageUp"), TEXT("PageDown"),
+		TEXT("V"), TEXT("Z"), TEXT("X"), TEXT("G"), TEXT("R"), TEXT("T"), TEXT("B"),
+		TEXT("F1"), TEXT("F2"), TEXT("F3"), TEXT("F4"), TEXT("F5"), TEXT("F6"), TEXT("F7"), TEXT("F8"), TEXT("F9"), TEXT("F10"), TEXT("F11"), TEXT("F12"),
+	};
+}
+
+int32 EvsSettings::KeyCount() { return UE_ARRAY_COUNT(GKeyRows); }
+FName EvsSettings::KeyId(int32 Index) { return Index >= 0 && Index < KeyCount() ? FName(GKeyRows[Index].Id) : NAME_None; }
+const TCHAR* EvsSettings::KeyLabel(int32 Index) { return Index >= 0 && Index < KeyCount() ? GKeyRows[Index].Label : TEXT(""); }
+FName EvsSettings::KeyDefault(int32 Index) { return Index >= 0 && Index < KeyCount() ? FName(GKeyRows[Index].Default) : NAME_None; }
+
+bool EvsSettings::IsReservedKey(FName Key)
+{
+	for (const TCHAR* Reserved : GReservedKeys)
+	{
+		if (Key == FName(Reserved))
+		{
+			return true;
+		}
+	}
+	return Key.IsNone();
+}
+
+FName EvsSettings::KeyFor(const FEvsSettings& Settings, int32 Index)
+{
+	const FName* Found = Settings.Keys.Find(KeyId(Index));
+	return Found && !Found->IsNone() ? *Found : KeyDefault(Index);
+}
+
+void EvsSettings::Clamp(FEvsSettings& Settings)
+{
+	auto Snap = [](int32 Value, int32 Min, int32 Max) { return FMath::Clamp((Value + 5) / 10 * 10, Min, Max); };
+	Settings.MasterVolume = Snap(Settings.MasterVolume, 0, 100);
+	Settings.MusicVolume = Snap(Settings.MusicVolume, 0, 100);
+	Settings.SfxVolume = Snap(Settings.SfxVolume, 0, 100);
+	Settings.TextSize = FMath::Clamp(Settings.TextSize, 0, 2);
+	Settings.CameraSpeed = Snap(Settings.CameraSpeed, 50, 200);
+	// 知らない操作・変えられないキー・重なったキーは捨てる（既定に戻る）。
+	TMap<FName, FName> Kept;
+	TSet<FName> Used;
+	for (int32 Index = 0; Index < KeyCount(); ++Index)
+	{
+		const FName* Key = Settings.Keys.Find(KeyId(Index));
+		if (Key && !IsReservedKey(*Key) && !Used.Contains(*Key))
+		{
+			Kept.Add(KeyId(Index), *Key);
+		}
+		Used.Add(Kept.Contains(KeyId(Index)) ? Kept[KeyId(Index)] : KeyDefault(Index));
+	}
+	Settings.Keys = Kept;
+}
+
+bool EvsSettings::Step(FEvsSettings& Settings, int32 Row, int32 Direction)
+{
+	if (Direction == 0)
+	{
+		return false;
+	}
+	const int32 Sign = Direction > 0 ? 1 : -1;
+	const FEvsSettings Before = Settings;
+	switch (Row)
+	{
+	case 0: Settings.MasterVolume += 10 * Sign; break;
+	case 1: Settings.MusicVolume += 10 * Sign; break;
+	case 2: Settings.SfxVolume += 10 * Sign; break;
+	case 3: Settings.TextSize += Sign; break;
+	case 4: Settings.CameraSpeed += 10 * Sign; break;
+	case 5: Settings.bInvertY = !Settings.bInvertY; break;
+	default: return false;
+	}
+	Clamp(Settings);
+	return Settings.MasterVolume != Before.MasterVolume || Settings.MusicVolume != Before.MusicVolume || Settings.SfxVolume != Before.SfxVolume
+		|| Settings.TextSize != Before.TextSize || Settings.CameraSpeed != Before.CameraSpeed || Settings.bInvertY != Before.bInvertY;
+}
+
+float EvsSettings::TextScale(const FEvsSettings& Settings)
+{
+	return Settings.TextSize >= 2 ? 1.5f : Settings.TextSize == 1 ? 1.25f : 1.f;
+}
+
+FString EvsSettings::ValueText(const FEvsSettings& Settings, int32 Row)
+{
+	switch (Row)
+	{
+	case 0: return FString::Printf(TEXT("全体の音量　%d"), Settings.MasterVolume);
+	case 1: return FString::Printf(TEXT("曲の音量　%d"), Settings.MusicVolume);
+	case 2: return FString::Printf(TEXT("効果音の音量　%d"), Settings.SfxVolume);
+	case 3: return FString::Printf(TEXT("文字の大きさ　%s"), Settings.TextSize >= 2 ? TEXT("とても大きい") : Settings.TextSize == 1 ? TEXT("大きい") : TEXT("ふつう"));
+	case 4: return FString::Printf(TEXT("カメラの速さ　%d%%"), Settings.CameraSpeed);
+	case 5: return FString::Printf(TEXT("マウスの上下　%s"), Settings.bInvertY ? TEXT("反対") : TEXT("ふつう"));
+	default: break;
+	}
+	if (Row >= FirstKeyRow() && Row < ResetRow())
+	{
+		const int32 Index = Row - FirstKeyRow();
+		return FString::Printf(TEXT("%s　%s"), KeyLabel(Index), *KeyFor(Settings, Index).ToString());
+	}
+	return Row == ResetRow() ? FString(TEXT("既定に戻す")) : Row == TitleRow() ? FString(TEXT("題名へ戻る（記録していない進み具合は失われる）")) : FString();
+}
+
+bool EvsSettings::Bind(FEvsSettings& Settings, int32 Index, FName Key, FString& OutError)
+{
+	if (Index < 0 || Index >= KeyCount())
+	{
+		return false;
+	}
+	if (IsReservedKey(Key))
+	{
+		OutError = FString::Printf(TEXT("%s は変えられないキーです（移動やメニューで使う）"), *Key.ToString());
+		return false;
+	}
+	for (int32 Other = 0; Other < KeyCount(); ++Other)
+	{
+		if (Other != Index && KeyFor(Settings, Other) == Key)
+		{
+			OutError = FString::Printf(TEXT("%s は「%s」で使っています"), *Key.ToString(), KeyLabel(Other));
+			return false;
+		}
+	}
+	if (Key == KeyDefault(Index))
+	{
+		Settings.Keys.Remove(KeyId(Index));
+	}
+	else
+	{
+		Settings.Keys.Add(KeyId(Index), Key);
+	}
+	return true;
+}
+
+bool EvsSettings::ToJson(const FEvsSettings& Settings, FString& OutJson)
+{
+	return FJsonObjectConverter::UStructToJsonObjectString(Settings, OutJson, 0, 0, 0, nullptr, true);
+}
+
+bool EvsSettings::FromJson(const FString& Json, FEvsSettings& OutSettings)
+{
+	FEvsSettings Parsed;
+	if (!FJsonObjectConverter::JsonObjectStringToUStruct(Json, &Parsed, 0, 0))
+	{
+		return false;
+	}
+	Clamp(Parsed);
+	OutSettings = Parsed;
+	return true;
+}
+
 FString EvsSave::SlotBaseName(int32 Index)
 {
 	if (Index >= 0 && Index < ManualSlotCount)
@@ -1288,6 +1460,7 @@ bool EvsScreenFlow::CycleTab(FEvsScreenFlowState& State, int32 Direction)
 	const int32 Count = static_cast<int32>(EEvsMenuTab::Count);
 	const int32 Next = ((static_cast<int32>(State.Tab) + (Direction > 0 ? 1 : -1)) % Count + Count) % Count;
 	State.Tab = static_cast<EEvsMenuTab>(Next);
+	State.SettingsCursor = -1;	// 設定の行は、項目の並びの行から始める
 	return true;
 }
 
@@ -1366,6 +1539,19 @@ bool EvsScreenFlow::MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction)
 	}
 	const int32 Count = State.bSlotsLoad ? EvsSave::SlotCount : EvsSave::ManualSlotCount;
 	State.SlotCursor = ((State.SlotCursor + (Direction > 0 ? 1 : -1)) % Count + Count) % Count;
+	return true;
+}
+
+bool EvsScreenFlow::MoveSettingsCursor(FEvsScreenFlowState& State, int32 Direction)
+{
+	if (State.Screen != EEvsScreen::Menu || State.Tab != EEvsMenuTab::Settings || Direction == 0)
+	{
+		return false;
+	}
+	// -1（項目の並び）から最後の行までを回る。
+	const int32 Count = EvsSettings::RowCount() + 1;
+	const int32 Shifted = State.SettingsCursor + 1;
+	State.SettingsCursor = ((Shifted + (Direction > 0 ? 1 : -1)) % Count + Count) % Count - 1;
 	return true;
 }
 

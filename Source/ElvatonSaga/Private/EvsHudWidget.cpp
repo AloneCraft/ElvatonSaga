@@ -16,6 +16,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
 #include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -58,6 +59,9 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
+		// 文字の大きさ（設定。DEC-188）：画面の表示をまとめて大きくする。
+		SNew(SDPIScaler).DPIScale(this, &SEvsHudWidget::GetTextScale)
+		[
 		SNew(SOverlay)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(16.f)
 		[
@@ -233,6 +237,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 					]
 				]
 			]
+		]
 		]
 	];
 }
@@ -441,6 +446,48 @@ EVisibility SEvsHudWidget::GetPlayingHudVisibility() const
 	const bool bTitleLike = Flow && (Flow->GetState().Screen == EEvsScreen::Title || Flow->GetState().Screen == EEvsScreen::NameEntry
 		|| (Flow->GetState().Screen == EEvsScreen::SaveSlots && Flow->GetState().bSlotsLoad));
 	return bTitleLike ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+}
+
+float SEvsHudWidget::GetTextScale() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
+	const UEvsSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+	return Settings ? EvsSettings::TextScale(Settings->Get()) : 1.f;
+}
+
+FText SEvsHudWidget::GetSettingsText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
+	const UEvsSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	if (!Settings || !Flow)
+	{
+		return FText::GetEmpty();
+	}
+	const int32 Cursor = Flow->GetState().SettingsCursor;
+	const AEvsPlayerController* Controller = GetEvsController();
+	FString Text;
+	for (int32 Row = 0; Row < EvsSettings::RowCount(); ++Row)
+	{
+		if (Row == EvsSettings::FirstKeyRow() || Row == EvsSettings::ResetRow())
+		{
+			Text += TEXT("\n");
+		}
+		Text += FString::Printf(TEXT("%s%s\n"), Row == Cursor ? TEXT("◆") : TEXT("　"), *EvsSettings::ValueText(Settings->Get(), Row));
+	}
+	if (Controller && Controller->IsCapturingKey())
+	{
+		Text += TEXT("\n割り当てるキーを押してください（Esc でやめる）");
+	}
+	else
+	{
+		Text += Cursor < 0 ? TEXT("\n↓ で設定の行へ（←→ は項目を移る）")
+			: TEXT("\n↑↓ えらぶ / ←→ 変える / Enter 決める（キーの行は、押したキーを割り当てる）");
+	}
+	Text += TEXT("\n【暫定】音はまだ鳴らないので、音量は値を覚えるだけ。記録は「たましいのほかんじょ」とマジックギルドで（DEC-186）");
+	return FText::FromString(Text);
 }
 
 EVisibility SEvsHudWidget::GetNameEntryVisibility() const
@@ -935,7 +982,7 @@ FText SEvsHudWidget::GetMenuBodyText() const
 	case EEvsMenuTab::Equipment: return GetEquipmentText();
 	// 「行動」の項目は、本文の文字ではなく、ブロックの並び（BehaviorBox）で出す。
 	case EEvsMenuTab::Behavior: return FText::GetEmpty();
-	case EEvsMenuTab::Settings: return FText::FromString(TEXT("Enter：題名へ戻る（記録していない進み具合は失われる）\n\n記録は「たましいのほかんじょ」とマジックギルドでできる。宿に泊まった後とクエストを報告した後は、自動の枠に記録する（DEC-186）"));
+	case EEvsMenuTab::Settings: return GetSettingsText();
 	default: return FText::GetEmpty();
 	}
 }

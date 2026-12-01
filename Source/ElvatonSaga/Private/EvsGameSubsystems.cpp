@@ -237,6 +237,37 @@ void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 }
 
+// ---------------- UEvsSettingsSubsystem ----------------
+
+FString UEvsSettingsSubsystem::GetSettingsPath()
+{
+	return FPaths::ProjectSavedDir() / (UEvsSaveSubsystem::GetSlotPrefix() + TEXT("EvsSettings.json"));
+}
+
+void UEvsSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	FString Json;
+	if (FFileHelper::LoadFileToString(Json, *GetSettingsPath()) && !EvsSettings::FromJson(Json, Settings))
+	{
+		// 壊れた設定は使わず既定で始める（ファイルは、次に変えたときに書き直す）。
+		UE_LOG(LogEvsGame, Warning, TEXT("設定のファイルを読めなかったので、既定の設定で始めます: %s"), *GetSettingsPath());
+		Settings = FEvsSettings();
+	}
+}
+
+void UEvsSettingsSubsystem::Set(const FEvsSettings& InSettings)
+{
+	Settings = InSettings;
+	EvsSettings::Clamp(Settings);
+	FString Json;
+	if (EvsSettings::ToJson(Settings, Json) && !FFileHelper::SaveStringToFile(Json, *GetSettingsPath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("設定のファイルを書けませんでした: %s"), *GetSettingsPath());
+	}
+	OnChanged.Broadcast();
+}
+
 // ---------------- UEvsNoticeSubsystem ----------------
 
 void UEvsNoticeSubsystem::Post(const FString& Message)

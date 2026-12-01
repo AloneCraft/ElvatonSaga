@@ -778,6 +778,125 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(PartyRoleAction, EKeys::R);
 	MappingContext->MapKey(PartyOrderTargetAction, EKeys::T);
 	MappingContext->MapKey(EquipBestAction, EKeys::B);
+
+	// 設定で変えられる操作（DEC-188）。上で既定のキーを割り当てたので、それを「いまのキー」として覚える。
+	const TPair<const TCHAR*, UInputAction*> Rebindable[] = {
+		{ TEXT("attack"), AttackAction }, { TEXT("dodge"), DodgeAction }, { TEXT("interact"), InteractAction },
+		{ TEXT("potion"), PotionAction }, { TEXT("pause"), PauseAction }, { TEXT("order_follow"), OrderFollowAction },
+		{ TEXT("order_attack"), OrderAttackAction }, { TEXT("order_hold"), OrderHoldAction }, { TEXT("command"), ContinueAction },
+		{ TEXT("inventory"), InventoryAction },
+	};
+	for (const auto& Row : Rebindable)
+	{
+		RebindableActions.Add(FName(Row.Key), Row.Value);
+	}
+	for (int32 Index = 0; Index < EvsSettings::KeyCount(); ++Index)
+	{
+		AppliedKeys.Add(EvsSettings::KeyId(Index), FKey(EvsSettings::KeyDefault(Index)));
+	}
+}
+
+void AEvsPlayerController::ApplyKeySettings()
+{
+	const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
+	if (!Settings || !MappingContext)
+	{
+		return;
+	}
+	bool bChanged = false;
+	for (int32 Index = 0; Index < EvsSettings::KeyCount(); ++Index)
+	{
+		const FName Id = EvsSettings::KeyId(Index);
+		const FKey NewKey(EvsSettings::KeyFor(Settings->Get(), Index));
+		FKey* Applied = AppliedKeys.Find(Id);
+		const TObjectPtr<UInputAction>* Action = RebindableActions.Find(Id);
+		if (!Applied || !Action || !NewKey.IsValid() || *Applied == NewKey)
+		{
+			continue;
+		}
+		MappingContext->UnmapKey(*Action, *Applied);
+		MappingContext->MapKey(*Action, NewKey);
+		*Applied = NewKey;
+		bChanged = true;
+	}
+	if (bChanged)
+	{
+		if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				InputSubsystem->RequestRebuildControlMappings();
+			}
+		}
+	}
+}
+
+bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// キーの割り当ての待ち（DEC-188）：次に押されたキーを、選んだ操作へ割り当てる。Esc でやめる。
+	if (bCapturingKey && Params.Event == IE_Pressed && !Params.Key.IsAnalog())
+	{
+		bCapturingKey = false;
+		if (Params.Key == EKeys::Escape)
+		{
+			Notify(TEXT("キーの割り当てをやめました"));
+			return true;
+		}
+		UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
+		if (Settings)
+		{
+			FEvsSettings Changed = Settings->Get();
+			FString Error;
+			if (EvsSettings::Bind(Changed, CaptureKeyIndex, Params.Key.GetFName(), Error))
+			{
+				Settings->Set(Changed);
+				Notify(FString::Printf(TEXT("%s を %s にしました"), EvsSettings::KeyLabel(CaptureKeyIndex), *Params.Key.GetFName().ToString()));
+			}
+			else
+			{
+				Notify(Error);
+			}
+		}
+		return true;
+	}
+	return Super::InputKey(Params);
+}
+
+void AEvsPlayerController::ConfirmSettingsRow()
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
+	if (!Flow || !Settings)
+	{
+		return;
+	}
+	const int32 Row = Flow->GetState().SettingsCursor;
+	if (Row == EvsSettings::TitleRow())
+	{
+		if (Flow->ReturnToTitle())
+		{
+			Notify(TEXT("題名へ戻りました"));
+		}
+	}
+	else if (Row == EvsSettings::ResetRow())
+	{
+		Settings->ResetToDefaults();
+		Notify(TEXT("設定を既定に戻しました"));
+	}
+	else if (Row >= EvsSettings::FirstKeyRow() && Row < EvsSettings::ResetRow())
+	{
+		bCapturingKey = true;
+		CaptureKeyIndex = Row - EvsSettings::FirstKeyRow();
+		Notify(FString::Printf(TEXT("%s に割り当てるキーを押してください（Esc でやめる）"), EvsSettings::KeyLabel(CaptureKeyIndex)));
+	}
+	else if (Row >= 0)
+	{
+		FEvsSettings Changed = Settings->Get();
+		if (EvsSettings::Step(Changed, Row, 1))
+		{
+			Settings->Set(Changed);
+		}
+	}
 }
 
 void AEvsPlayerController::SetupInputComponent()
@@ -839,6 +958,12 @@ void AEvsPlayerController::BeginPlay()
 			InputSubsystem->AddMappingContext(MappingContext, 0);
 		}
 	}
+	// 設定のキーを反映し、設定が変わるたびに反映し直す（DEC-188）。
+	if (UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
+	{
+		Settings->OnChanged.AddUObject(this, &AEvsPlayerController::ApplyKeySettings);
+	}
+	ApplyKeySettings();
 	SetInputMode(FInputModeGameOnly());
 }
 
@@ -875,7 +1000,15 @@ void AEvsPlayerController::OnLook(const FInputActionValue& Value)
 	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
-		Hero->LookInput(Value.Get<FVector2D>());
+		// カメラの速さと上下の向き（設定。DEC-188）。
+		FVector2D Look = Value.Get<FVector2D>();
+		if (const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
+		{
+			const double Speed = Settings->Get().CameraSpeed / 100.0;
+			Look.X *= Speed;
+			Look.Y *= Speed * (Settings->Get().bInvertY ? -1.0 : 1.0);
+		}
+		Hero->LookInput(Look);
 	}
 }
 
@@ -1182,13 +1315,10 @@ void AEvsPlayerController::OnConfirm()
 		}
 		return;
 	}
-	// メニューの「設定」で Enter：題名へ戻る（DEC-186）。
+	// メニューの「設定」で Enter：選んだ行を使う（値を変える・キーを割り当てる・既定に戻す・題名へ戻る。DEC-186・DEC-188）。
 	if (Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Settings)
 	{
-		if (Flow->ReturnToTitle())
-		{
-			Notify(TEXT("題名へ戻りました"));
-		}
+		ConfirmSettingsRow();
 		return;
 	}
 	// 依頼の画面：受ける（DEC-183）。
@@ -1328,6 +1458,11 @@ bool AEvsPlayerController::IsBehaviorTabOpen() const
 
 void AEvsPlayerController::OnCursorUp()
 {
+	// メニューの「設定」：行を選ぶ（DEC-188）。
+	if (UEvsScreenFlowSubsystem* SettingsFlow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>(); SettingsFlow && SettingsFlow->MoveSettingsCursor(-1))
+	{
+		return;
+	}
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
@@ -1361,6 +1496,11 @@ void AEvsPlayerController::OnCursorUp()
 
 void AEvsPlayerController::OnCursorDown()
 {
+	// メニューの「設定」：行を選ぶ（DEC-188）。
+	if (UEvsScreenFlowSubsystem* SettingsFlow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>(); SettingsFlow && SettingsFlow->MoveSettingsCursor(1))
+	{
+		return;
+	}
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
@@ -1515,6 +1655,19 @@ void AEvsPlayerController::OnTabNext()
 {
 	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
 	{
+		// 設定の行を選んでいれば、→ で値を変える（DEC-188）。
+		if (Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Settings && Flow->GetState().SettingsCursor >= 0)
+		{
+			if (UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
+			{
+				FEvsSettings Changed = Settings->Get();
+				if (EvsSettings::Step(Changed, Flow->GetState().SettingsCursor, 1))
+				{
+					Settings->Set(Changed);
+				}
+			}
+			return;
+		}
 		// 店の一覧では ←→ で「かう」と「うる」を切り替える（DEC-184）。
 		if (!Flow->ToggleShopSelling())
 		{
@@ -1527,6 +1680,18 @@ void AEvsPlayerController::OnTabPrev()
 {
 	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
 	{
+		if (Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Settings && Flow->GetState().SettingsCursor >= 0)
+		{
+			if (UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
+			{
+				FEvsSettings Changed = Settings->Get();
+				if (EvsSettings::Step(Changed, Flow->GetState().SettingsCursor, -1))
+				{
+					Settings->Set(Changed);
+				}
+			}
+			return;
+		}
 		if (!Flow->ToggleShopSelling())
 		{
 			Flow->CycleTab(-1);

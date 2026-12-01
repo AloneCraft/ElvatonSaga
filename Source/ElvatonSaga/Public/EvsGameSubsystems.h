@@ -70,6 +70,25 @@ private:
 	TArray<FNotice> Notices;
 };
 
+// 設定（仕様書 18.04・14.12。DEC-188）。記録の枠とは別のファイル（Saved/EvsSettings.json）に、変えるたびに書く。
+// 遊びの試験・自動試験は、記録の枠と同じく名前の前に playtest_・autotest_ を付け、利用者の設定を上書きしない。
+UCLASS()
+class ELVATONSAGA_API UEvsSettingsSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	static FString GetSettingsPath();
+	const FEvsSettings& Get() const { return Settings; }
+	// 範囲に収めてから入れ、ファイルへ書く。
+	void Set(const FEvsSettings& InSettings);
+	void ResetToDefaults() { Set(FEvsSettings()); }
+	FEvsOnChanged OnChanged;
+
+private:
+	FEvsSettings Settings;
+};
+
 // 進行の印（開けた宝箱など。仕様書 18.06）。
 UCLASS()
 class ELVATONSAGA_API UEvsProgressSubsystem : public UGameInstanceSubsystem

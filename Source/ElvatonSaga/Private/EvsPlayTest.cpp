@@ -88,6 +88,7 @@ namespace
 				{ TEXT("E で店を使い"), TEXT("shop") },
 				{ TEXT("E で宿に泊まる"), TEXT("inn") },
 				{ TEXT("記録から始める"), TEXT("load") },
+				{ TEXT("Enter のあと K を押すと"), TEXT("settings") },
 			};
 			for (const auto& Row : Table)
 			{
@@ -1194,6 +1195,50 @@ namespace
 				D = FString::Printf(TEXT("画面 %d・項目 %d（%d 設定）"), (int32)Screen(), F ? (int32)F->GetState().Tab : -1, (int32)EEvsMenuTab::Settings);
 				return F && F->GetState().Screen == EEvsScreen::Menu && F->GetState().Tab == EEvsMenuTab::Settings;
 			}, 0.3, 5.0 });
+		// 設定（DEC-188）：カメラの速さを変え、回復薬のキーを K に変え、既定に戻してから、一番下の「題名へ戻る」を選ぶ。
+		auto CursorStep = [this](const FString& Label, TFunction<int32()> Target)
+		{
+			return FPlayStep{ Label, nullptr,
+				[this, Target](double Elapsed)
+				{
+					const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+					if (F && F->GetState().SettingsCursor != Target())
+					{
+						TapAgain(EKeys::Down);
+					}
+					return F && F->GetState().SettingsCursor == Target();
+				},
+				[this, Target](FString& D)
+				{
+					const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+					D = FString::Printf(TEXT("選んでいる行 %d（%d のはず）"), F ? F->GetState().SettingsCursor : -9, Target());
+					return F && F->GetState().SettingsCursor == Target();
+				}, 0.3, 8.0 };
+		};
+		auto SettingsNow = [this]() { const UEvsSettingsSubsystem* S = GameSub<UEvsSettingsSubsystem>(); return S ? S->Get() : FEvsSettings(); };
+		Steps.Add(CursorStep(TEXT("↓ で「カメラの速さ」の行を選ぶ"), []() { return 4; }));
+		Steps.Add({ TEXT("→ でカメラを速くする（100% → 110%）"), [this]() { Tap(EKeys::Right); }, nullptr,
+			[SettingsNow](FString& D) { D = FString::Printf(TEXT("カメラの速さ %d%%"), SettingsNow().CameraSpeed); return SettingsNow().CameraSpeed == 110; } });
+		Steps.Add(CursorStep(TEXT("↓ で「回復薬」のキーの行を選ぶ"), []() { return EvsSettings::FirstKeyRow() + 3; }));
+		Steps.Add({ TEXT("Enter のあと K を押すと、回復薬が K になる"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this, SettingsNow](FString& D)
+			{
+				const AEvsPlayerController* PC = Cast<AEvsPlayerController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+				if (PC && PC->IsCapturingKey())
+				{
+					TapAgain(EKeys::K);
+				}
+				D = FString::Printf(TEXT("回復薬のキー %s・待ち %d"), *EvsSettings::KeyFor(SettingsNow(), 3).ToString(), PC && PC->IsCapturingKey());
+				return EvsSettings::KeyFor(SettingsNow(), 3) == FName(TEXT("K"));
+			}, 0.6 });
+		Steps.Add(CursorStep(TEXT("↓ で「既定に戻す」の行を選ぶ"), []() { return EvsSettings::ResetRow(); }));
+		Steps.Add({ TEXT("Enter で既定に戻す（カメラ 100%・回復薬 Q）"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[SettingsNow](FString& D)
+			{
+				D = FString::Printf(TEXT("カメラの速さ %d%%・回復薬のキー %s"), SettingsNow().CameraSpeed, *EvsSettings::KeyFor(SettingsNow(), 3).ToString());
+				return SettingsNow().CameraSpeed == 100 && EvsSettings::KeyFor(SettingsNow(), 3) == FName(TEXT("Q"));
+			} });
+		Steps.Add(CursorStep(TEXT("↓ で「題名へ戻る」の行を選ぶ"), []() { return EvsSettings::TitleRow(); }));
 		Steps.Add({ TEXT("Enter で題名へ戻る"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（0 題名）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Title && WorldPaused(); } });
 		Steps.Add({ TEXT("C で「つづきから」の枠の一覧を開く"), [this]() { Tap(EKeys::C); }, nullptr,
@@ -1245,6 +1290,8 @@ void EvsPlayTest::Start(AEvsGameMode* GameMode)
 	{
 		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(Index)), false, true, true);
 	}
+	// 前回の遊びの試験の設定（「playtest_」の付いたファイル）を消す。
+	IFileManager::Get().Delete(*UEvsSettingsSubsystem::GetSettingsPath(), false, true, true);
 	// 前回の画像を消す（今回の様子だけを残す）。
 	IFileManager::Get().DeleteDirectory(*ShotDir(), false, true);
 	MakeShared<FPlayTestRunner>(GameMode)->Run();

@@ -44,6 +44,8 @@ public:
 	bool OpenSaveSlots(bool bLoad);
 	bool CloseSaveSlots();
 	bool MoveSlotCursor(int32 Direction) { return EvsScreenFlow::MoveSlotCursor(State, Direction); }
+	// メニューの「設定」の行を ↑↓ で選ぶ（DEC-188）。
+	bool MoveSettingsCursor(int32 Direction) { return EvsScreenFlow::MoveSettingsCursor(State, Direction); }
 	// 枠の画面（読み込み）で選んだ枠から始める。読めなければ何も変えずに false。
 	bool ContinueFromSlot(int32 Index, FString& OutMessage);
 	// メニューから題名へ戻る。この後の「はじめから」は状態を最初に戻す。

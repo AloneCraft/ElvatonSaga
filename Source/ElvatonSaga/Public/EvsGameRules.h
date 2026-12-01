@@ -142,6 +142,36 @@ struct FEvsSaveSummary
 	int32 HeroLevel = 0;
 };
 
+// 設定（DEC-188）。行の並び：音量 3 つ・文字の大きさ・カメラの速さ・上下の向き・キーの行・既定に戻す・題名へ戻る。
+namespace EvsSettings
+{
+	inline constexpr int32 ValueRowCount = 6;
+	// 変えられるキーの数と、それぞれの ID・名前・既定のキー。移動・マウス・メニューの操作のキーは変えられない。
+	ELVATONSAGA_API int32 KeyCount();
+	ELVATONSAGA_API FName KeyId(int32 Index);
+	ELVATONSAGA_API const TCHAR* KeyLabel(int32 Index);
+	ELVATONSAGA_API FName KeyDefault(int32 Index);
+	inline int32 FirstKeyRow() { return ValueRowCount; }
+	inline int32 ResetRow() { return ValueRowCount + KeyCount(); }
+	inline int32 TitleRow() { return ResetRow() + 1; }
+	inline int32 RowCount() { return TitleRow() + 1; }
+	// 値を範囲に収める。キーは知らない操作と、使えないキーを捨てる。
+	ELVATONSAGA_API void Clamp(FEvsSettings& Settings);
+	// 値の行（0〜5）を ←→ で 1 段変える。変わったら true。
+	ELVATONSAGA_API bool Step(FEvsSettings& Settings, int32 Row, int32 Direction);
+	ELVATONSAGA_API float TextScale(const FEvsSettings& Settings);
+	ELVATONSAGA_API FString ValueText(const FEvsSettings& Settings, int32 Row);
+	// いまのキー（変えていなければ既定）。
+	ELVATONSAGA_API FName KeyFor(const FEvsSettings& Settings, int32 Index);
+	// 変えられないキー（移動・メニューの操作など）か。
+	ELVATONSAGA_API bool IsReservedKey(FName Key);
+	// キーを割り当てる。変えられないキーと、ほかの操作が使っているキーは断る。
+	ELVATONSAGA_API bool Bind(FEvsSettings& Settings, int32 Index, FName Key, FString& OutError);
+	ELVATONSAGA_API bool ToJson(const FEvsSettings& Settings, FString& OutJson);
+	// 読めなければ false（呼び出し側は既定のままにする）。
+	ELVATONSAGA_API bool FromJson(const FString& Json, FEvsSettings& OutSettings);
+}
+
 namespace EvsSave
 {
 	inline constexpr int32 CurrentFormatVersion = 1;
@@ -372,6 +402,7 @@ struct FEvsScreenFlowState
 	FName ShopId;		// 開いている店（店の一覧のときだけ意味がある）
 	int32 ShopCursor = 0;	// 店の一覧で選んでいる品の番号
 	FName OfferQuestId;	// 受けるかを聞いているクエスト（依頼の画面のときだけ意味がある）
+	int32 SettingsCursor = -1;	// メニューの「設定」で選んでいる行（-1 は項目の並びの行。←→ で項目を移る）
 	bool bShopSelling = false;	// 店の一覧が「うる」のとき true（←→ で切り替える。DEC-184）
 	bool bSlotsLoad = false;	// 枠の画面が「つづきから」（読み込む）のとき true。記録するときは false
 	int32 SlotCursor = 0;		// 枠の画面で選んでいる枠（記録は 0〜2、読み込みは 0〜3）
@@ -405,6 +436,8 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API bool CloseSaveSlots(FEvsScreenFlowState& State);
 	// 枠の画面で ↑↓。端で反対の端へ回る（記録は 3 枠、読み込みは自動を入れて 4 枠）。
 	ELVATONSAGA_API bool MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction);
+	// メニューの「設定」の行を ↑↓ で選ぶ。-1（項目の並び）〜最後の行を回る（DEC-188）。
+	ELVATONSAGA_API bool MoveSettingsCursor(FEvsScreenFlowState& State, int32 Direction);
 	// メニューから題名へ戻る（設定の項目で Enter。DEC-186）。
 	ELVATONSAGA_API bool ReturnToTitle(FEvsScreenFlowState& State);
 	// 遊んでいるときだけ、依頼を受けるかを聞く画面を開ける。閉じると遊びへ戻る。

@@ -401,6 +401,23 @@ struct ELVATONSAGA_API FEvsQuestLog
 	UPROPERTY() TArray<FEvsQuestProgress> Quests;
 };
 
+// 設定（仕様書 18.04・14.12。DEC-188）。記録の枠とは別に Saved/EvsSettings.json へ置く。
+USTRUCT()
+struct ELVATONSAGA_API FEvsSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Version = 1;
+	UPROPERTY() int32 MasterVolume = 100;	// 0〜100（10 刻み）。【暫定】音はまだ鳴らないので、値を覚えるだけ
+	UPROPERTY() int32 MusicVolume = 80;
+	UPROPERTY() int32 SfxVolume = 80;
+	UPROPERTY() int32 TextSize = 0;			// 0 ふつう・1 大きい・2 とても大きい
+	UPROPERTY() int32 CameraSpeed = 100;	// 50〜200（%、10 刻み）
+	UPROPERTY() bool bInvertY = false;		// マウスの上下を反対にする
+	// 変えたキー（操作の ID → キーの名前）。無い操作は既定のキー。
+	UPROPERTY() TMap<FName, FName> Keys;
+};
+
 // 保存データ（Saved/SaveGames/<枠>.json）。
 USTRUCT()
 struct ELVATONSAGA_API FEvsSaveData

@@ -225,6 +225,11 @@ private:
 	void OnOrderHold();
 	void OnToggleInventory();
 public:
+	// キーの割り当て（DEC-188）：設定で Enter を押した後、次に押されたキーを割り当てる。
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	bool IsCapturingKey() const { return bCapturingKey; }
+	// 設定のキーを、入力の割り当て（MappingContext）へ反映する。
+	void ApplyKeySettings();
 	// 名前の画面（DEC-187）：文字の欄へ入力を向ける・決める・やめる。文字の欄の Enter と Esc からも呼ぶ。
 	void FocusNameEntry();
 	void ConfirmNameEntry();
@@ -268,6 +273,12 @@ private:
 	bool CanUseGameplayInput() const;
 
 	UPROPERTY() TObjectPtr<UInputMappingContext> MappingContext;
+	// 設定で変えられる操作（ID → 入力の操作）と、いま割り当てているキー（DEC-188）。
+	UPROPERTY() TMap<FName, TObjectPtr<UInputAction>> RebindableActions;
+	TMap<FName, FKey> AppliedKeys;
+	bool bCapturingKey = false;
+	int32 CaptureKeyIndex = INDEX_NONE;
+	void ConfirmSettingsRow();
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY() TObjectPtr<UInputAction> LookAction;
 	UPROPERTY() TObjectPtr<UInputAction> ZoomAction;

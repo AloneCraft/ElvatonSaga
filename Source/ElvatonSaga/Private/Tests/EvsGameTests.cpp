@@ -2,6 +2,7 @@
 #include "Tests/AutomationCommon.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -624,6 +625,64 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 // 題名とメニューの間はゲームを止める要求を出し、閉じると取り下げる。
 // エンジンの一時停止は手元の操作役がいないと効かないので、ここでは要求の出し入れだけを確かめる。
 // 実際に止まること、利用者が止めていた場合に止めたままになることは、Tools/shotscreens.bat のログで確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameSettingsRulesTest, "Evs.Game.Rules.Settings", EvsGameTestFlags)
+bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
+{
+	// 設定（DEC-188）：値の範囲、文字の大きさ、キーの割り当ての決まり、JSON の読み書き、行の選び方。
+	FEvsSettings Settings;
+	TestEqual(TEXT("既定の全体の音量は 100"), Settings.MasterVolume, 100);
+	TestFalse(TEXT("100 より上へは上がらない"), EvsSettings::Step(Settings, 0, 1));
+	TestTrue(TEXT("10 下がる"), EvsSettings::Step(Settings, 0, -1) && Settings.MasterVolume == 90);
+	for (int32 Index = 0; Index < 20; ++Index)
+	{
+		EvsSettings::Step(Settings, 4, -1);
+	}
+	TestEqual(TEXT("カメラの速さは 50% より下がらない"), Settings.CameraSpeed, 50);
+	TestTrue(TEXT("文字を大きくする"), EvsSettings::Step(Settings, 3, 1) && EvsSettings::Step(Settings, 3, 1));
+	TestEqual(TEXT("とても大きいは 1.5 倍"), EvsSettings::TextScale(Settings), 1.5f);
+	TestFalse(TEXT("とても大きいより上は無い"), EvsSettings::Step(Settings, 3, 1));
+	TestTrue(TEXT("上下を反対にできる"), EvsSettings::Step(Settings, 5, 1) && Settings.bInvertY);
+	TestFalse(TEXT("値の行でない行は ←→ で変わらない"), EvsSettings::Step(Settings, EvsSettings::ResetRow(), 1));
+
+	FString Error;
+	const int32 Potion = 3;
+	TestEqual(TEXT("回復薬の既定は Q"), EvsSettings::KeyFor(Settings, Potion), FName(TEXT("Q")));
+	TestFalse(TEXT("移動のキー（W）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("W"), Error));
+	TestFalse(TEXT("ほかの操作が使っているキー（E）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("E"), Error));
+	TestTrue(TEXT("空いているキー（K）は割り当てられる"), EvsSettings::Bind(Settings, Potion, TEXT("K"), Error) && EvsSettings::KeyFor(Settings, Potion) == FName(TEXT("K")));
+	TestTrue(TEXT("元の Q は空いたので、ほかの操作に使える"), EvsSettings::Bind(Settings, 4, TEXT("Q"), Error));
+	TestFalse(TEXT("K はいま回復薬が使っている"), EvsSettings::Bind(Settings, 4, TEXT("K"), Error));
+	TestTrue(TEXT("既定のキーへ戻すと、変えた記録から消える"), EvsSettings::Bind(Settings, 4, TEXT("P"), Error) && !Settings.Keys.Contains(EvsSettings::KeyId(4)));
+
+	FString Json;
+	FEvsSettings Loaded;
+	TestTrue(TEXT("JSON にできる"), EvsSettings::ToJson(Settings, Json));
+	TestTrue(TEXT("JSON から戻せる"), EvsSettings::FromJson(Json, Loaded) && Loaded.CameraSpeed == 50 && Loaded.bInvertY && EvsSettings::KeyFor(Loaded, Potion) == FName(TEXT("K")));
+	// 壊れた JSON を読ませると、エンジンが「読めない」と記録する（予定どおり）。
+	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	TestFalse(TEXT("壊れた JSON は読まない"), EvsSettings::FromJson(TEXT("{ broken"), Loaded));
+	FEvsSettings Odd;
+	Odd.CameraSpeed = 999;
+	Odd.Keys.Add(EvsSettings::KeyId(0), TEXT("W"));
+	Odd.Keys.Add(TEXT("no_such"), TEXT("K"));
+	EvsSettings::Clamp(Odd);
+	TestTrue(TEXT("範囲の外の値は収め、使えないキーと知らない操作は捨てる"), Odd.CameraSpeed == 200 && Odd.Keys.Num() == 0);
+
+	// 行の選び方：-1（項目の並び）から最後の行まで回る。
+	FEvsScreenFlowState Flow;
+	Flow.Screen = EEvsScreen::Menu;
+	Flow.Tab = EEvsMenuTab::Party;
+	TestFalse(TEXT("設定の項目でなければ行を選べない"), EvsScreenFlow::MoveSettingsCursor(Flow, 1));
+	Flow.Tab = EEvsMenuTab::Settings;
+	TestTrue(TEXT("↓ で最初の行へ"), EvsScreenFlow::MoveSettingsCursor(Flow, 1) && Flow.SettingsCursor == 0);
+	EvsScreenFlow::MoveSettingsCursor(Flow, -1);
+	EvsScreenFlow::MoveSettingsCursor(Flow, -1);
+	TestEqual(TEXT("項目の並びの行から ↑ で一番下（題名へ戻る）へ"), Flow.SettingsCursor, EvsSettings::TitleRow());
+	EvsScreenFlow::CycleTab(Flow, 1);
+	TestEqual(TEXT("項目を移ると、行は項目の並びに戻る"), Flow.SettingsCursor, -1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameScreenFlowHoldTest, "Evs.Game.Flow.HoldAndRelease", EvsGameTestFlags)
 bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
 {
@@ -667,6 +726,22 @@ bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("メニューを閉じると要求を取り下げる"), Flow->IsHoldingGame());
 		Flow->CloseMenu();
 		TestFalse(TEXT("閉じたメニューをもう一度閉じても、要求の状態は変わらない"), Flow->IsHoldingGame());
+
+		// 設定はファイルへ書かれる（自動試験は「autotest_」の付いたファイル。利用者の設定を上書きしない。DEC-188）。
+		UEvsSettingsSubsystem* Settings = World->GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>();
+		if (TestNotNull(TEXT("設定のサブシステム"), Settings))
+		{
+			TestTrue(TEXT("設定のファイルの名前に「autotest_」が付く"), FPaths::GetCleanFilename(UEvsSettingsSubsystem::GetSettingsPath()).StartsWith(TEXT("autotest_")));
+			FEvsSettings Changed = Settings->Get();
+			Changed.CameraSpeed = 130;
+			Settings->Set(Changed);
+			FString Json;
+			FEvsSettings Read;
+			TestTrue(TEXT("変えた設定がファイルに残る"), FFileHelper::LoadFileToString(Json, *UEvsSettingsSubsystem::GetSettingsPath()) && EvsSettings::FromJson(Json, Read) && Read.CameraSpeed == 130);
+			Settings->ResetToDefaults();
+			TestEqual(TEXT("既定に戻せる"), Settings->Get().CameraSpeed, 100);
+			IFileManager::Get().Delete(*UEvsSettingsSubsystem::GetSettingsPath(), false, true, true);
+		}
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;
