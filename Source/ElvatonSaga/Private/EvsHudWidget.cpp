@@ -120,6 +120,22 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				.Text(this, &SEvsHudWidget::GetBattleCommandText)
 			]
 		]
+		// 店の一覧（DEC-181）：原作の店と同じく、所持金と、品・値段の並びを出す。開いている間はゲームが止まる。
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(16.f, 16.f, 80.f, 16.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.88f))
+			.Padding(18.f)
+			.Visibility(this, &SEvsHudWidget::GetShopVisibility)
+			[
+				SNew(SBox).MinDesiredWidth(420.f)
+				[
+					SNew(STextBlock).Font(HudFont(18)).ColorAndOpacity(FLinearColor::White)
+					.Text(this, &SEvsHudWidget::GetShopText)
+				]
+			]
+		]
 		// 題名画面：画面全体を暗くして、中央に題名と操作を出す。
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
@@ -658,6 +674,35 @@ FText SEvsHudWidget::GetBattleCommandText() const
 	}
 	Text += TEXT("（↑↓・Enter。C で閉じる。主人公だけ止まる）");
 	return FText::FromString(Text);
+}
+
+FText SEvsHudWidget::GetShopText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	const UEvsInventorySubsystem* Inventory = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
+	if (!GameMode || !Flow || !Inventory || Flow->GetState().Screen != EEvsScreen::Shop)
+	{
+		return FText::GetEmpty();
+	}
+	const TArray<const FEvsItemDef*> Items = GameMode->GetShopItems(Flow->GetState().ShopId);
+	FString Text = FString::Printf(TEXT("なにを かいますか？\n　しょじきん　%d G\n\n"), Inventory->GetState().Gold);
+	for (int32 Index = 0; Index < Items.Num(); ++Index)
+	{
+		const int32 Owned = Inventory->GetCount(Items[Index]->Id);
+		Text += FString::Printf(TEXT("%s%s　%d G%s\n"), Index == Flow->GetState().ShopCursor ? TEXT("◆") : TEXT("　"), *Items[Index]->Name, Items[Index]->Price,
+			Owned > 0 ? *FString::Printf(TEXT("（もっている %d）"), Owned) : TEXT(""));
+	}
+	Text += TEXT("\n↑↓ えらぶ / Enter かう / Tab・Esc でる（店の間はゲームが止まる）");
+	return FText::FromString(Text);
+}
+
+EVisibility SEvsHudWidget::GetShopVisibility() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	return (Flow && Flow->GetState().Screen == EEvsScreen::Shop) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 }
 
 EVisibility SEvsHudWidget::GetBattleCommandVisibility() const

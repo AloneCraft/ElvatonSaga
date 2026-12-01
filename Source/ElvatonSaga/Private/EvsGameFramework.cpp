@@ -155,6 +155,23 @@ void AEvsServicePoint::Setup(const FEvsServiceDef& InDef)
 void AEvsServicePoint::BeginPlay()
 {
 	Super::BeginPlay();
+	// 店は、対面の露店の仮の模型（灰色のグレイボックス。Tools/make_stall.py で作る。DEC-181）。
+	// 原点は地面の中央、+X が客の側。模型が無ければ、ほかの施設と同じ箱に戻す。
+	if (Def.Kind == EEvsServiceKind::Shop)
+	{
+		if (UStaticMesh* Stall = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Evs/Meshes/SM_EvsStall.SM_EvsStall"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			Mesh->SetStaticMesh(Stall);
+			Mesh->SetWorldScale3D(FVector(1.0));
+			// 地面の高さへ下ろす（箱は中心が原点なので浮かせて置いていたが、露店は底が原点）。
+			SetActorLocation(GetActorLocation() - FVector(0.0, 0.0, 110.0));
+			if (UMaterialInstanceDynamic* Gray = EvsVisual::MakeColorMaterial(this, FLinearColor(0.55f, 0.55f, 0.55f)))
+			{
+				Mesh->SetMaterial(0, Gray);
+			}
+			return;
+		}
+	}
 	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		Mesh->SetStaticMesh(Cube);
@@ -1095,6 +1112,17 @@ void AEvsPlayerController::OnConfirm()
 		Notify(TEXT("はじめから始めます"));
 		return;
 	}
+	// 店の一覧：選んでいる品を 1 つ買う（DEC-181）。
+	if (Flow->GetState().Screen == EEvsScreen::Shop)
+	{
+		if (AEvsGameMode* ShopMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+		{
+			FString Message;
+			ShopMode->BuyAtShopCursor(Message);
+			Notify(Message);
+		}
+		return;
+	}
 	// 戦闘のコマンド：選んでいるものを実行して閉じる（DEC-176）。
 	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsCommandOpen() && Flow->GetState().Screen == EEvsScreen::Playing)
 	{
@@ -1170,6 +1198,10 @@ void AEvsPlayerController::OnMenu()
 	{
 		Flow->CloseMenu();
 	}
+	else if (Flow->GetState().Screen == EEvsScreen::Shop)
+	{
+		Flow->CloseShop();	// 店の一覧を出る（DEC-181）
+	}
 	else
 	{
 		if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
@@ -1191,7 +1223,13 @@ void AEvsPlayerController::OnCursorUp()
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
-	if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
+	UEvsScreenFlowSubsystem* ShopFlow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const AEvsGameMode* ShopMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (ShopFlow && ShopMode && ShopFlow->GetState().Screen == EEvsScreen::Shop)
+	{
+		ShopFlow->MoveShopCursor(-1, ShopMode->GetShopItems(ShopFlow->GetState().ShopId).Num());
+	}
+	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
 		Battle->MoveCommandCursor(-1);
 	}
@@ -1214,7 +1252,13 @@ void AEvsPlayerController::OnCursorDown()
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
-	if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
+	UEvsScreenFlowSubsystem* ShopFlow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const AEvsGameMode* ShopMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (ShopFlow && ShopMode && ShopFlow->GetState().Screen == EEvsScreen::Shop)
+	{
+		ShopFlow->MoveShopCursor(1, ShopMode->GetShopItems(ShopFlow->GetState().ShopId).Num());
+	}
+	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
 		Battle->MoveCommandCursor(1);
 	}
@@ -1745,19 +1789,14 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	{
 	case EEvsServiceKind::Shop:
 	{
-		const FEvsItemDef* Item = EvsServices::FirstAffordable(Items, Def->Items, Master->Get().Items);
-		if (!Item)
+		// 原作の店と同じく、品と値段の一覧を開く（DEC-181）。買うのは一覧で選んで Enter。
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (GetShopItems(Def->Id).Num() == 0 || !Flow || !Flow->OpenShop(Def->Id))
 		{
-			OutMessage = FString::Printf(TEXT("%s：お金が足りません（所持金 %d）"), *Def->Name, Items.Gold);
+			OutMessage = Def->Name + TEXT("：いまは売る物がありません");
 			return false;
 		}
-		if (!EvsServices::Buy(Items, *Item, Error))
-		{
-			OutMessage = Def->Name + TEXT("：") + Error;
-			return false;
-		}
-		Inventory->SetState(Items);
-		OutMessage = FString::Printf(TEXT("%s：%s を %d で買った（残り %d）"), *Def->Name, *Item->Name, Item->Price, Items.Gold);
+		OutMessage = Def->Name + TEXT("：なにを かいますか？");
 		return true;
 	}
 	case EEvsServiceKind::Inn:
@@ -2717,6 +2756,59 @@ void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
 	{
 		Notice->Post(FString::Printf(TEXT("戦闘不能の仲間が %d 人いる（マジックギルドで生き返らせる）"), Down));
 	}
+}
+
+TArray<const FEvsItemDef*> AEvsGameMode::GetShopItems(FName ServiceId) const
+{
+	TArray<const FEvsItemDef*> Result;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	if (!Def || Def->Kind != EEvsServiceKind::Shop)
+	{
+		return Result;
+	}
+	for (const FName ItemId : Def->Items)
+	{
+		if (const FEvsItemDef* Item = Master->Get().Items.FindByPredicate([ItemId](const FEvsItemDef& D) { return D.Id == ItemId; }))
+		{
+			Result.Add(Item);
+		}
+	}
+	return Result;
+}
+
+bool AEvsGameMode::BuyFromShop(FName ServiceId, int32 Index, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	const TArray<const FEvsItemDef*> Items = GetShopItems(ServiceId);
+	if (!Def || !Inventory || !Items.IsValidIndex(Index))
+	{
+		OutMessage = TEXT("いまは買えません");
+		return false;
+	}
+	FEvsInventoryState State = Inventory->GetState();
+	FString Error;
+	if (!EvsServices::Buy(State, *Items[Index], Error))
+	{
+		OutMessage = Def->Name + TEXT("：") + Error;
+		return false;
+	}
+	Inventory->SetState(State);
+	OutMessage = FString::Printf(TEXT("%s：%s を %d で買った（残り %d）"), *Def->Name, *Items[Index]->Name, Items[Index]->Price, State.Gold);
+	return true;
+}
+
+bool AEvsGameMode::BuyAtShopCursor(FString& OutMessage)
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Shop)
+	{
+		OutMessage = TEXT("店の一覧が開いていません");
+		return false;
+	}
+	return BuyFromShop(Flow->GetState().ShopId, Flow->GetState().ShopCursor, OutMessage);
 }
 
 void AEvsGameMode::ResetForNewGame()

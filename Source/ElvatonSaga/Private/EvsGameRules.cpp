@@ -485,19 +485,6 @@ bool EvsServices::Buy(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FS
 	return true;
 }
 
-const FEvsItemDef* EvsServices::FirstAffordable(const FEvsInventoryState& Inventory, const TArray<FName>& ItemIds, const TArray<FEvsItemDef>& Items)
-{
-	for (const FName Id : ItemIds)
-	{
-		const FEvsItemDef* Item = Items.FindByPredicate([Id](const FEvsItemDef& Def) { return Def.Id == Id; });
-		if (Item && Item->Price >= 0 && Inventory.Gold >= Item->Price)
-		{
-			return Item;
-		}
-	}
-	return nullptr;
-}
-
 bool EvsServices::PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError)
 {
 	if (Price < 0 || Inventory.Gold < Price)
@@ -1058,6 +1045,40 @@ bool EvsScreenFlow::CycleTab(FEvsScreenFlowState& State, int32 Direction)
 	const int32 Count = static_cast<int32>(EEvsMenuTab::Count);
 	const int32 Next = ((static_cast<int32>(State.Tab) + (Direction > 0 ? 1 : -1)) % Count + Count) % Count;
 	State.Tab = static_cast<EEvsMenuTab>(Next);
+	return true;
+}
+
+bool EvsScreenFlow::OpenShop(FEvsScreenFlowState& State, FName ShopId)
+{
+	if (State.Screen != EEvsScreen::Playing || ShopId.IsNone())
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Shop;
+	State.ShopId = ShopId;
+	State.ShopCursor = 0;
+	return true;
+}
+
+bool EvsScreenFlow::CloseShop(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Shop)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Playing;
+	State.ShopId = NAME_None;
+	State.ShopCursor = 0;
+	return true;
+}
+
+bool EvsScreenFlow::MoveShopCursor(FEvsScreenFlowState& State, int32 Direction, int32 ItemCount)
+{
+	if (State.Screen != EEvsScreen::Shop || Direction == 0 || ItemCount <= 0)
+	{
+		return false;
+	}
+	State.ShopCursor = ((State.ShopCursor + (Direction > 0 ? 1 : -1)) % ItemCount + ItemCount) % ItemCount;
 	return true;
 }
 

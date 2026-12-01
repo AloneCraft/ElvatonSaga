@@ -204,8 +204,6 @@ namespace EvsServices
 {
 	// 1つ買う。お金が足りなければ false。
 	ELVATONSAGA_API bool Buy(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError);
-	// 並びの先頭から、お金の足りる最初の物。無ければ null。
-	ELVATONSAGA_API const FEvsItemDef* FirstAffordable(const FEvsInventoryState& Inventory, const TArray<FName>& ItemIds, const TArray<FEvsItemDef>& Items);
 	// 宿に泊まる（お金を払う）。回復そのものは呼び出し側が行う。
 	ELVATONSAGA_API bool PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError);
 	// 雇う。名簿にいる人・主人公は雇えない。お金が足りなければ false。
@@ -307,6 +305,7 @@ enum class EEvsScreen : uint8
 	Title,		// 題名画面。ゲームは止まっている
 	Playing,	// 遊んでいる
 	Menu,		// メニュー。ゲームは止まっている
+	Shop,		// 店の一覧（「なにを かいますか？」。DEC-181）。ゲームは止まっている
 };
 
 enum class EEvsMenuTab : uint8
@@ -324,6 +323,8 @@ struct FEvsScreenFlowState
 {
 	EEvsScreen Screen = EEvsScreen::Title;
 	EEvsMenuTab Tab = EEvsMenuTab::Party;
+	FName ShopId;		// 開いている店（店の一覧のときだけ意味がある）
+	int32 ShopCursor = 0;	// 店の一覧で選んでいる品の番号
 };
 
 namespace EvsScreenFlow
@@ -338,6 +339,11 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API bool CloseMenu(FEvsScreenFlowState& State);
 	// メニューの項目を左右へ動かす。端では反対の端へ回る。メニューのときだけ動く。
 	ELVATONSAGA_API bool CycleTab(FEvsScreenFlowState& State, int32 Direction);
+	// 店の一覧（DEC-181）：遊んでいるときだけ開ける。開くと先頭の品を選ぶ。
+	ELVATONSAGA_API bool OpenShop(FEvsScreenFlowState& State, FName ShopId);
+	ELVATONSAGA_API bool CloseShop(FEvsScreenFlowState& State);
+	// 選んでいる品を上下へ動かす。端では反対の端へ回る。店の一覧のときだけ動く。
+	ELVATONSAGA_API bool MoveShopCursor(FEvsScreenFlowState& State, int32 Direction, int32 ItemCount);
 	// 移動・攻撃などの遊びの入力を受けてよいか。
 	ELVATONSAGA_API bool AllowsGameplayInput(const FEvsScreenFlowState& State);
 	ELVATONSAGA_API const TCHAR* TabName(EEvsMenuTab Tab);

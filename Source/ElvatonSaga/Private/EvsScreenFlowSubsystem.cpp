@@ -100,6 +100,30 @@ void UEvsScreenFlowSubsystem::ToggleMenu(EEvsMenuTab Tab)
 	OpenMenu(Tab);
 }
 
+bool UEvsScreenFlowSubsystem::OpenShop(FName ShopId)
+{
+	if (!EvsScreenFlow::OpenShop(State, ShopId))
+	{
+		return false;
+	}
+	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	{
+		Battle->CloseCommand();
+	}
+	HoldGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::CloseShop()
+{
+	if (!EvsScreenFlow::CloseShop(State))
+	{
+		return false;
+	}
+	ReleaseGame();
+	return true;
+}
+
 bool UEvsScreenFlowSubsystem::CycleTab(int32 Direction)
 {
 	return EvsScreenFlow::CycleTab(State, Direction);

@@ -1072,9 +1072,14 @@ namespace
 			}, 0.0, 150.0 });
 
 		// 8. 店・雇い場（戦闘で得たお金で払う。品と人の値段は、店や雇い場ではなく、品と人のデータが持つ）
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで戻る"), *Shop.Name), [this, Shop]() { return M(Shop.Location); }, 150.0, 60.0));
-		Steps.Add({ TEXT("E で店を使い、薬を買う（所持金から値段を払う）"), [this, Potion]() { SavedCount = ItemCount(Potion); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
+		// 店は露店の模型で当たりがあり、中心まで近づけないので、調べられる距離（3m）の内の 2.2m で止まる（DEC-181）。
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで戻る"), *Shop.Name), [this, Shop]() { return M(Shop.Location); }, 220.0, 60.0));
+		Steps.Add({ TEXT("E で店を使い、品と値段の一覧を開く（ゲームが止まる。DEC-181）"), [this]() { Tap(EKeys::E); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（3 店）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Shop && WorldPaused(); } });
+		Steps.Add({ TEXT("Enter で先頭の薬を買う（所持金から値段を払う）"), [this, Potion]() { SavedCount = ItemCount(Potion); SavedGold = Gold(); Tap(EKeys::Enter); }, nullptr,
 			[this, Potion](FString& D) { D = FString::Printf(TEXT("薬 %d → %d・所持金 %d → %d"), SavedCount, ItemCount(Potion), SavedGold, Gold()); return ItemCount(Potion) > SavedCount && Gold() < SavedGold; } });
+		Steps.Add({ TEXT("Esc で店を出ると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [this, Recruiter]() { return M(Recruiter.Location); }, 150.0, 30.0));
 		Steps.Add({ TEXT("E で雇う（所持金から雇う値段を払う）"), [this]() { SavedCount = RosterCount(); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("名簿 %d → %d 人・所持金 %d → %d"), SavedCount, RosterCount(), SavedGold, Gold()); return RosterCount() == SavedCount + 1 && Gold() <= SavedGold; } });

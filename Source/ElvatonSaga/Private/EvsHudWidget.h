@@ -37,6 +37,8 @@ private:
 	FText GetEquipmentText() const;
 	FText GetDialogueText() const;
 	FText GetBattleCommandText() const;
+	FText GetShopText() const;
+	EVisibility GetShopVisibility() const;
 	EVisibility GetBattleCommandVisibility() const;
 	// 「行動」の項目：行ごとに色付きの枠を縦に並べる（仕様書 14.07）。
 	void RefreshBehaviorBox();

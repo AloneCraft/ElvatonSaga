@@ -44,6 +44,13 @@
 			"Enabled": true
 		},
 		{
+			"Name": "GeometryScripting",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
 			"Name": "MCPClientToolset",
 			"Enabled": true,
 			"TargetAllowList": [

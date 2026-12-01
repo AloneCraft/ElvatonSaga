@@ -441,6 +441,19 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("メニューを開ける"), EvsScreenFlow::OpenMenu(State, EEvsMenuTab::Quests) && State.Screen == EEvsScreen::Menu && State.Tab == EEvsMenuTab::Quests);
 	TestFalse(TEXT("メニューでは遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(State));
 	TestFalse(TEXT("メニューを二重には開けない"), EvsScreenFlow::OpenMenu(State, EEvsMenuTab::Party));
+	{
+		// 店の一覧（DEC-181）：遊んでいるときだけ開け、選ぶ品は端で反対の端へ回る。
+		FEvsScreenFlowState Shop;
+		Shop.Screen = EEvsScreen::Playing;
+		TestFalse(TEXT("メニューの間は店の一覧を開けない"), EvsScreenFlow::OpenShop(State, TEXT("shop_a")));
+		TestTrue(TEXT("遊んでいる間は店の一覧を開ける"), EvsScreenFlow::OpenShop(Shop, TEXT("shop_a")) && Shop.Screen == EEvsScreen::Shop && Shop.ShopCursor == 0);
+		TestFalse(TEXT("店の一覧では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(Shop));
+		TestTrue(TEXT("先頭から ↑ で末尾へ回る"), EvsScreenFlow::MoveShopCursor(Shop, -1, 3) && Shop.ShopCursor == 2);
+		TestTrue(TEXT("末尾から ↓ で先頭へ回る"), EvsScreenFlow::MoveShopCursor(Shop, 1, 3) && Shop.ShopCursor == 0);
+		TestFalse(TEXT("品が無ければ動かない"), EvsScreenFlow::MoveShopCursor(Shop, 1, 0));
+		TestTrue(TEXT("出ると遊ぶ画面へ戻る"), EvsScreenFlow::CloseShop(Shop) && Shop.Screen == EEvsScreen::Playing && Shop.ShopId.IsNone());
+		TestFalse(TEXT("開いていない店の一覧は閉じられない"), EvsScreenFlow::CloseShop(Shop));
+	}
 
 	// 項目を一周させると元へ戻る。逆向きも同じ。端では反対の端へ回る。
 	const int32 Count = static_cast<int32>(EEvsMenuTab::Count);
@@ -809,7 +822,6 @@ bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameServicesRulesTest, "Evs.Game.Rules.Services", EvsGameTestFlags)
 bool FEvsGameServicesRulesTest::RunTest(const FString& Parameters)
 {
-	TArray<FEvsItemDef> Items;
 	FEvsItemDef Potion;
 	Potion.Id = TEXT("potion");
 	Potion.Name = TEXT("回復薬");
@@ -818,16 +830,13 @@ bool FEvsGameServicesRulesTest::RunTest(const FString& Parameters)
 	Armor.Id = TEXT("armor");
 	Armor.Name = TEXT("鎧");
 	Armor.Price = 80;
-	Items = { Armor, Potion };
 
 	FEvsInventoryState Inventory;
 	FString Error;
-	TestNull(TEXT("お金がなければ、買える物はない"), EvsServices::FirstAffordable(Inventory, { TEXT("armor"), TEXT("potion") }, Items));
 	TestFalse(TEXT("お金が足りなければ買えない"), EvsServices::Buy(Inventory, Potion, Error));
 	TestEqual(TEXT("買えなかったときは何も増えない"), EvsInventory::GetCount(Inventory, TEXT("potion")), 0);
 	EvsInventory::AddGold(Inventory, 50);
-	const FEvsItemDef* First = EvsServices::FirstAffordable(Inventory, { TEXT("armor"), TEXT("potion") }, Items);
-	TestTrue(TEXT("並びの先頭から、お金の足りる物を選ぶ（鎧 80 は買えず、回復薬 30）"), First && First->Id == FName(TEXT("potion")));
+	TestFalse(TEXT("お金が足りなければ、高い鎧は買えない"), EvsServices::Buy(Inventory, Armor, Error));
 	TestTrue(TEXT("買える"), EvsServices::Buy(Inventory, Potion, Error));
 	TestTrue(TEXT("買うとお金が減り、品物が増える"), Inventory.Gold == 20 && EvsInventory::GetCount(Inventory, TEXT("potion")) == 1);
 
@@ -1025,10 +1034,21 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("場面の定義どおり、施設が4つある（店・宿・雇い場・マジックギルド）"), GameMode->GetServiceCount(), 4);
 		const int32 PotionsBefore = Inventory->GetCount(TEXT("potion"));
 		FString Message;
-		TestFalse(TEXT("お金がなければ店で買えない"), GameMode->UseService(TEXT("shop_a"), Message));
+		// 店（DEC-181）：使うと一覧が開き、ゲームを止める。選んだ品を 1 つずつ買う。Tab・Esc で出る。
+		UEvsScreenFlowSubsystem* ShopFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+		const TArray<const FEvsItemDef*> ShopItems = GameMode->GetShopItems(TEXT("shop_a"));
+		TestTrue(TEXT("店の品は定義の並びのまま（がんやく・クコの水・仮の鎧）"), ShopItems.Num() == 3 && ShopItems[0]->Id == TEXT("potion") && ShopItems[1]->Id == TEXT("kuko_water"));
+		TestTrue(FString::Printf(TEXT("店を使うと一覧が開く（%s）"), *Message), GameMode->UseService(TEXT("shop_a"), Message) && ShopFlow->GetState().Screen == EEvsScreen::Shop && ShopFlow->IsHoldingGame());
+		TestFalse(TEXT("店の一覧の間は遊びの入力を受けない"), ShopFlow->AllowsGameplayInput());
+		TestFalse(TEXT("お金がなければ買えない"), GameMode->BuyAtShopCursor(Message));
 		Inventory->AddGold(200);
-		TestTrue(FString::Printf(TEXT("店で買える（%s）"), *Message), GameMode->UseService(TEXT("shop_a"), Message));
+		TestTrue(FString::Printf(TEXT("先頭のがんやくを買える（%s）"), *Message), GameMode->BuyAtShopCursor(Message));
 		TestTrue(TEXT("回復薬が1つ増え、お金が 30 減る"), Inventory->GetCount(TEXT("potion")) == PotionsBefore + 1 && Inventory->GetState().Gold == 170);
+		ShopFlow->MoveShopCursor(1, ShopItems.Num());
+		TestTrue(FString::Printf(TEXT("↓ で選んだクコの水を買える（%s）"), *Message), GameMode->BuyAtShopCursor(Message) && Inventory->GetCount(TEXT("kuko_water")) == 1 && Inventory->GetState().Gold == 110);
+		TestTrue(TEXT("店の一覧を出ると遊ぶ画面へ戻り、止める要求も解ける"), ShopFlow->CloseShop() && ShopFlow->GetState().Screen == EEvsScreen::Playing && !ShopFlow->IsHoldingGame());
+		TestFalse(TEXT("一覧が閉じていれば買えない"), GameMode->BuyAtShopCursor(Message));
+		Inventory->AddGold(60);	// 後ろの宿と雇い場の確かめは、元の所持金 170 を前提にしている
 
 		// 宿：仲間を1人戦闘不能にし、別の仲間の体力を減らしてから泊まる。
 		const FEvsPartyMember* Downed = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& Member) { return !Member.Protagonist; });

@@ -332,8 +332,14 @@ public:
 	// 持ち物の中から、その人の欄ごとにいちばん強い装備を付け、能力をすぐ反映する（仕様書 10.08）。
 	// 【暫定】形だけの操作：付ける物を選ぶ画面はない。付け替えた物があれば true。
 	bool EquipBest(int32 PersonId, FString& OutMessage);
-	// 町の施設を使う（店で買う・宿に泊まる・雇う）。使えたら true。結果の文を OutMessage へ入れる。
+	// 町の施設を使う（店の一覧を開く・宿に泊まる・雇う）。使えたら true。結果の文を OutMessage へ入れる。
 	bool UseService(FName ServiceId, FString& OutMessage);
+	// 店で売っている品（店の定義の並びのまま。品物の定義が無いものは除く。DEC-181）。
+	TArray<const FEvsItemDef*> GetShopItems(FName ServiceId) const;
+	// 店で、並びの Index 番目の品を 1 つ買う。お金が足りない・持ち切れないときは買わずに理由を返す。
+	bool BuyFromShop(FName ServiceId, int32 Index, FString& OutMessage);
+	// 開いている店の一覧で、選んでいる品を 1 つ買う（Enter）。
+	bool BuyAtShopCursor(FString& OutMessage);
 	int32 GetServiceCount() const { return Services.Num(); }
 
 	// 話す（仕様書 14.10）。次の台詞を返し、初めてなら物語の進み具合の印を立てる。

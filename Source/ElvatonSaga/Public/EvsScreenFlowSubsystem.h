@@ -36,10 +36,14 @@ public:
 	// メニューが開いていて同じ項目なら閉じる。違う項目なら切り替える。閉じていれば開く。
 	void ToggleMenu(EEvsMenuTab Tab);
 	bool CycleTab(int32 Direction);
+	// 店の一覧（DEC-181）。開いている間はゲームを止める（メニューと同じ）。
+	bool OpenShop(FName ShopId);
+	bool CloseShop();
+	bool MoveShopCursor(int32 Direction, int32 ItemCount) { return EvsScreenFlow::MoveShopCursor(State, Direction, ItemCount); }
 
 	const FEvsScreenFlowState& GetState() const { return State; }
 	bool AllowsGameplayInput() const { return EvsScreenFlow::AllowsGameplayInput(State); }
-	// 題名・メニューのためにゲームを止める要求を出しているか。
+	// 題名・メニュー・店の一覧のためにゲームを止める要求を出しているか。
 	bool IsHoldingGame() const { return bHolding; }
 
 private:
