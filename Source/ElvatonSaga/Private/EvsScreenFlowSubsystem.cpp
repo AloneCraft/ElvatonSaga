@@ -124,6 +124,30 @@ bool UEvsScreenFlowSubsystem::CloseShop()
 	return true;
 }
 
+bool UEvsScreenFlowSubsystem::OpenQuestOffer(FName QuestId)
+{
+	if (!EvsScreenFlow::OpenQuestOffer(State, QuestId))
+	{
+		return false;
+	}
+	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	{
+		Battle->CloseCommand();
+	}
+	HoldGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::CloseQuestOffer()
+{
+	if (!EvsScreenFlow::CloseQuestOffer(State))
+	{
+		return false;
+	}
+	ReleaseGame();
+	return true;
+}
+
 bool UEvsScreenFlowSubsystem::CycleTab(int32 Direction)
 {
 	return EvsScreenFlow::CycleTab(State, Direction);

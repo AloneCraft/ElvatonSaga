@@ -5,13 +5,66 @@
       "title": "魔物退治",
       "description": "近くに現れたアイレスワームを10体倒す。",
       "kind": "KillCount",
+      "giver": "talker_a",
       "targetUnitType": "mon_001",
       "targetCount": 10,
       "rewardGold": 100,
       "rewardItem": "potion",
       "rewardItemCount": 2,
       "rewardExp": 60,
-      "autoAccept": true
+      "autoAccept": false
+    },
+    {
+      "id": "q_message",
+      "title": "【仮】ことづて",
+      "description": "【仮】仮の旅人に話しかけてくる。",
+      "kind": "Talk",
+      "giver": "talker_a",
+      "requiresQuest": "q_first_hunt",
+      "targetTalker": "talker_b",
+      "rewardGold": 30,
+      "rewardExp": 10
+    },
+    {
+      "id": "q_gather",
+      "title": "【仮】薬あつめ",
+      "description": "【仮】がんやくを2つ持ってくる（報告のときに渡す）。",
+      "kind": "Collect",
+      "giver": "talker_b",
+      "targetItem": "potion",
+      "targetCount": 2,
+      "rewardGold": 80,
+      "rewardExp": 10
+    },
+    {
+      "id": "q_scout",
+      "title": "【仮】見まわり",
+      "description": "【仮】出発点の北45mの印まで行ってくる。",
+      "kind": "Reach",
+      "giver": "talker_b",
+      "requiresQuest": "q_gather",
+      "targetLocation": {
+        "x": 0,
+        "y": 45
+      },
+      "targetRadiusM": 6,
+      "rewardGold": 40,
+      "rewardExp": 10
+    },
+    {
+      "id": "q_escort",
+      "title": "【仮】迷子の道案内",
+      "description": "【仮】仮の迷子を、仮の村人のところまで連れていく。",
+      "kind": "Escort",
+      "giver": "talker_c",
+      "targetTalker": "talker_c",
+      "targetLocation": {
+        "x": -8,
+        "y": 14
+      },
+      "targetRadiusM": 6,
+      "rewardGold": 120,
+      "rewardExp": 20
     }
   ]
 }

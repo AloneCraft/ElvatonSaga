@@ -178,6 +178,18 @@
         "【仮】宿で休むと全員が回復します。"
       ],
       "storyFlag": "met_traveler"
+    },
+    {
+      "id": "talker_c",
+      "name": "仮の迷子",
+      "location": {
+        "x": 40,
+        "y": -40
+      },
+      "lines": [
+        "【仮】道が分からなくなりました。"
+      ],
+      "storyFlag": "met_lost_child"
     }
   ]
 }

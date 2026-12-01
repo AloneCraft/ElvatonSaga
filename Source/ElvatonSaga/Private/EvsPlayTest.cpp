@@ -159,6 +159,12 @@ namespace
 			}
 			return Sum;
 		}
+		EEvsQuestState QuestState() const
+		{
+			const UEvsQuestSubsystem* Quest = GameSub<UEvsQuestSubsystem>();
+			const FEvsQuestProgress* P = Quest ? EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt")) : nullptr;
+			return P ? P->State : EEvsQuestState::Inactive;
+		}
 		int32 QuestCount() const
 		{
 			const UEvsQuestSubsystem* Quest = GameSub<UEvsQuestSubsystem>();
@@ -598,8 +604,14 @@ namespace
 				FString Speaker, Line;
 				const bool bShown = GameMode.IsValid() && GameMode->GetCurrentDialogue(Speaker, Line);
 				const FName Flag = EvsDialogue::StoryFlagName(Talker.StoryFlag);
-				D = FString::Printf(TEXT("会話「%s：%s」・印 %s %d"), *Speaker, *Line, *Flag.ToString(), HasFlag(Flag));
-				return bShown && Speaker == Talker.Name && HasFlag(Flag);
+				D = FString::Printf(TEXT("会話「%s：%s」・印 %s %d・画面 %d（4 依頼）"), *Speaker, *Line, *Flag.ToString(), HasFlag(Flag), (int32)Screen());
+				return bShown && Speaker == Talker.Name && HasFlag(Flag) && Screen() == EEvsScreen::QuestOffer && WorldPaused();
+			} });
+		Steps.Add({ TEXT("Enter で依頼を受ける（DEC-183）"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("クエストの状態 %d（1 進行中）・画面 %d・止まっている %d"), (int32)QuestState(), (int32)Screen(), WorldPaused());
+				return QuestState() == EEvsQuestState::Active && Screen() == EEvsScreen::Playing && !WorldPaused();
 			} });
 
 		// 4. 宝箱
@@ -1068,8 +1080,18 @@ namespace
 					D += FString::Printf(TEXT("・人物の処理 %d フレーム・操舵 %.3fms・主人公の人物 (%.1f, %.1f, %.2f)m・人物 2 (%.1f, %.1f, %.2f)m"), U->Stats.Frames, U->Stats.GetAverageMs(EEvsProcessorId::Steering),
 						Leader.X * 0.01, Leader.Y * 0.01, Leader.Z * 0.01, Ally.X * 0.01, Ally.Y * 0.01, Ally.Z * 0.01);
 				}
-				return Kills > 0 && Gold() > SavedGold && TotalLevels() > SavedLevels && QuestCount() > SavedQuest;
+				// レベルは、倒した分の経験値では上がらないことがある。上がることは、報告の段で確かめる。
+				return Kills > 0 && Gold() > SavedGold && QuestCount() > SavedQuest && QuestState() == EEvsQuestState::Completed;
 			}, 0.0, 150.0 });
+
+		// 7b. 依頼人へ報告して、報酬を受け取る（DEC-183）
+		Steps.Add(WalkStep(FString::Printf(TEXT("依頼人「%s」まで戻る"), *Talker.Name), [this, Talker]() { return M(Talker.Location); }, 150.0, 60.0));
+		Steps.Add({ TEXT("E で報告すると、報酬を受け取り、主人公のレベルが上がる"), [this]() { SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("クエストの状態 %d（3 受け取った）・所持金 %d → %d・レベルの合計 %d → %d"), (int32)QuestState(), SavedGold, Gold(), SavedLevels, TotalLevels());
+				return QuestState() == EEvsQuestState::Rewarded && Gold() > SavedGold && TotalLevels() > SavedLevels;
+			} });
 
 		// 8. 店・雇い場（戦闘で得たお金で払う。品と人の値段は、店や雇い場ではなく、品と人のデータが持つ）
 		// 店は露店の模型で当たりがあり、中心まで近づけないので、調べられる距離（3m）の内の 2.2m で止まる（DEC-181）。

@@ -106,12 +106,22 @@ namespace EvsQuest
 {
 	ELVATONSAGA_API FEvsQuestProgress* Find(FEvsQuestLog& Log, FName QuestId);
 	ELVATONSAGA_API const FEvsQuestProgress* Find(const FEvsQuestLog& Log, FName QuestId);
+	// 依頼として出せるか：まだ受けておらず、前提のクエストの報酬を受け取っている（DEC-183）。
+	ELVATONSAGA_API bool IsOffered(const FEvsQuestLog& Log, const FEvsQuestDef& Def);
 	// 未発生のクエストを進行中にする。既に受けていれば false。
 	ELVATONSAGA_API bool Accept(FEvsQuestLog& Log, const FEvsQuestDef& Def);
-	// 敵を倒したことを知らせる。進行中で対象の種類なら数を進め、目標に届いたら達成にする。状態が変われば true。
+	// 敵を倒したことを知らせる。進行中で対象の種類なら数を進め、目標に届いたら報告待ちにする。状態が変われば true。
 	ELVATONSAGA_API bool NotifyKill(FEvsQuestLog& Log, const FEvsQuestDef& Def, FName KilledUnitType);
-	// 達成のクエストを「報酬を受け取った」にする。受け取れるのは一度だけ。
+	// 人に話しかけたことを知らせる。「話す」の相手なら報告待ちにする。
+	ELVATONSAGA_API bool NotifyTalk(FEvsQuestLog& Log, const FEvsQuestDef& Def, FName TalkerId);
+	// たどり着く：主人公の位置（m。場面の中心から）。護衛：連れている人の位置。円の中なら報告待ちにする。
+	ELVATONSAGA_API bool NotifyLocation(FEvsQuestLog& Log, const FEvsQuestDef& Def, const FVector2D& LocationM);
+	// 集める：いま持っている数で進み具合を決める。目標の数を持てば報告待ち、減れば進行中へ戻す。状態か数が変われば true。
+	ELVATONSAGA_API bool UpdateCollect(FEvsQuestLog& Log, const FEvsQuestDef& Def, int32 OwnedCount);
+	// 報告待ちのクエストを「報酬を受け取った」にする。受け取れるのは一度だけ。
 	ELVATONSAGA_API bool ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def);
+	// クエストの定義を確かめる：知らない前提、前提の輪（どれも受けられなくなる）、目標の抜け。問題があれば理由を足して false。
+	ELVATONSAGA_API bool Validate(const TArray<FEvsQuestDef>& Defs, TArray<FString>& OutErrors);
 }
 
 namespace EvsSave
@@ -306,6 +316,7 @@ enum class EEvsScreen : uint8
 	Playing,	// 遊んでいる
 	Menu,		// メニュー。ゲームは止まっている
 	Shop,		// 店の一覧（「なにを かいますか？」。DEC-181）。ゲームは止まっている
+	QuestOffer,	// 依頼を受けるかを聞く（Enter うける・Esc ことわる。DEC-183）。ゲームは止まっている
 };
 
 enum class EEvsMenuTab : uint8
@@ -325,6 +336,7 @@ struct FEvsScreenFlowState
 	EEvsMenuTab Tab = EEvsMenuTab::Party;
 	FName ShopId;		// 開いている店（店の一覧のときだけ意味がある）
 	int32 ShopCursor = 0;	// 店の一覧で選んでいる品の番号
+	FName OfferQuestId;	// 受けるかを聞いているクエスト（依頼の画面のときだけ意味がある）
 };
 
 namespace EvsScreenFlow
@@ -342,6 +354,9 @@ namespace EvsScreenFlow
 	// 店の一覧（DEC-181）：遊んでいるときだけ開ける。開くと先頭の品を選ぶ。
 	ELVATONSAGA_API bool OpenShop(FEvsScreenFlowState& State, FName ShopId);
 	ELVATONSAGA_API bool CloseShop(FEvsScreenFlowState& State);
+	// 遊んでいるときだけ、依頼を受けるかを聞く画面を開ける。閉じると遊びへ戻る。
+	ELVATONSAGA_API bool OpenQuestOffer(FEvsScreenFlowState& State, FName QuestId);
+	ELVATONSAGA_API bool CloseQuestOffer(FEvsScreenFlowState& State);
 	// 選んでいる品を上下へ動かす。端では反対の端へ回る。店の一覧のときだけ動く。
 	ELVATONSAGA_API bool MoveShopCursor(FEvsScreenFlowState& State, int32 Direction, int32 ItemCount);
 	// 移動・攻撃などの遊びの入力を受けてよいか。

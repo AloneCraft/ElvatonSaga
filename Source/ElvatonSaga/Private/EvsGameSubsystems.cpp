@@ -222,6 +222,16 @@ void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		UE_LOG(LogEvsGame, Log, TEXT("マスターデータを読みました：品物 %d、単位の種類 %d、人物 %d、クエスト %d、行動プログラム %d"),
 			Data.Items.Num(), Data.UnitTypes.Num(), Data.People.Num(), Data.Quests.Num(), Data.Behaviors.Num());
+		// クエストのつながり（前提の抜けや輪）と目標の抜けを確かめる（13.07）。
+		TArray<FString> QuestErrors;
+		if (!EvsQuest::Validate(Data.Quests, QuestErrors))
+		{
+			for (const FString& Error : QuestErrors)
+			{
+				UE_LOG(LogEvsGame, Error, TEXT("マスターデータ: %s"), *Error);
+			}
+			LoadErrors.Append(QuestErrors);
+		}
 	}
 }
 
@@ -667,15 +677,188 @@ void UEvsQuestSubsystem::NotifyKill(FName KilledUnitType)
 			continue;
 		}
 		bChanged = true;
-		// 報酬は「受け取った」に変えられたときだけ渡す（二重に渡さない）。
-		if (EvsQuest::ClaimReward(Log, Def))
+		const FEvsQuestProgress* Progress = EvsQuest::Find(Log, Def.Id);
+		if (Progress && Progress->State == EEvsQuestState::Completed)
 		{
-			GrantReward(Def);
+			PostGoalReached(Def);
 		}
 	}
 	if (bChanged)
 	{
 		OnChanged.Broadcast();
+	}
+}
+
+void UEvsQuestSubsystem::NotifyTalk(FName TalkerId)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	bool bChanged = false;
+	for (const FEvsQuestDef& Def : Master->Get().Quests)
+	{
+		if (EvsQuest::NotifyTalk(Log, Def, TalkerId))
+		{
+			bChanged = true;
+			PostGoalReached(Def);
+		}
+	}
+	if (bChanged)
+	{
+		OnChanged.Broadcast();
+	}
+}
+
+void UEvsQuestSubsystem::UpdateGoals(const FVector2D& HeroM, TFunctionRef<bool(FName, FVector2D&)> TalkerLocationM)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	const UEvsInventorySubsystem* Inventory = GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	bool bChanged = false;
+	for (const FEvsQuestDef& Def : Master->Get().Quests)
+	{
+		const FEvsQuestProgress* Before = EvsQuest::Find(Log, Def.Id);
+		if (!Before || (Before->State != EEvsQuestState::Active && Before->State != EEvsQuestState::Completed))
+		{
+			continue;
+		}
+		const EEvsQuestState OldState = Before->State;
+		bool bThis = false;
+		switch (Def.Kind)
+		{
+		case EEvsQuestKind::Collect:
+			bThis = Inventory && EvsQuest::UpdateCollect(Log, Def, Inventory->GetCount(Def.TargetItem));
+			break;
+		case EEvsQuestKind::Reach:
+			bThis = EvsQuest::NotifyLocation(Log, Def, HeroM);
+			break;
+		case EEvsQuestKind::Escort:
+		{
+			FVector2D EscortM;
+			bThis = TalkerLocationM(Def.TargetTalker, EscortM) && EvsQuest::NotifyLocation(Log, Def, EscortM);
+			break;
+		}
+		default:
+			break;
+		}
+		if (!bThis)
+		{
+			continue;
+		}
+		bChanged = true;
+		const FEvsQuestProgress* After = EvsQuest::Find(Log, Def.Id);
+		if (After && After->State == EEvsQuestState::Completed && OldState != EEvsQuestState::Completed)
+		{
+			PostGoalReached(Def);
+		}
+	}
+	if (bChanged)
+	{
+		OnChanged.Broadcast();
+	}
+}
+
+const FEvsQuestDef* UEvsQuestSubsystem::FindFor(FName GiverId, EEvsQuestState State) const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master || GiverId.IsNone())
+	{
+		return nullptr;
+	}
+	for (const FEvsQuestDef& Def : Master->Get().Quests)
+	{
+		if (Def.Giver != GiverId)
+		{
+			continue;
+		}
+		if (State == EEvsQuestState::Inactive)
+		{
+			if (EvsQuest::IsOffered(Log, Def))
+			{
+				return &Def;
+			}
+			continue;
+		}
+		const FEvsQuestProgress* Progress = EvsQuest::Find(Log, Def.Id);
+		if (Progress && Progress->State == State)
+		{
+			return &Def;
+		}
+	}
+	return nullptr;
+}
+
+const FEvsQuestDef* UEvsQuestSubsystem::FindOfferFor(FName GiverId) const { return FindFor(GiverId, EEvsQuestState::Inactive); }
+const FEvsQuestDef* UEvsQuestSubsystem::FindReportFor(FName GiverId) const { return FindFor(GiverId, EEvsQuestState::Completed); }
+const FEvsQuestDef* UEvsQuestSubsystem::FindActiveFor(FName GiverId) const { return FindFor(GiverId, EEvsQuestState::Active); }
+
+bool UEvsQuestSubsystem::Report(FName QuestId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsInventorySubsystem* Inventory = GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+	const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
+	const FEvsQuestProgress* Progress = Def ? EvsQuest::Find(Log, QuestId) : nullptr;
+	if (!Def || !Progress || Progress->State != EEvsQuestState::Completed)
+	{
+		OutMessage = TEXT("報告できるクエストがありません");
+		return false;
+	}
+	// 集める：渡す品物がそろっているかを、報告のときにもう一度確かめる（持ち物が減っていれば進行中へ戻す）。
+	if (Def->Kind == EEvsQuestKind::Collect)
+	{
+		const int32 Need = FMath::Max(1, Def->TargetCount);
+		if (!Inventory || Inventory->GetCount(Def->TargetItem) < Need)
+		{
+			EvsQuest::UpdateCollect(Log, *Def, Inventory ? Inventory->GetCount(Def->TargetItem) : 0);
+			OnChanged.Broadcast();
+			OutMessage = FString::Printf(TEXT("%s：品物が足りません"), *Def->Title);
+			return false;
+		}
+		Inventory->RemoveItem(Def->TargetItem, Need);
+	}
+	// 報酬は「受け取った」に変えられたときだけ渡す（二重に渡さない）。
+	if (!EvsQuest::ClaimReward(Log, *Def))
+	{
+		OutMessage = TEXT("報告できるクエストがありません");
+		return false;
+	}
+	GrantReward(*Def);
+	OnChanged.Broadcast();
+	OutMessage = FString::Printf(TEXT("クエスト報告：%s（報酬 %d ゴールド）"), *Def->Title, Def->RewardGold);
+	return true;
+}
+
+bool UEvsQuestSubsystem::IsEscorting(FName TalkerId) const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master || TalkerId.IsNone())
+	{
+		return false;
+	}
+	for (const FEvsQuestDef& Def : Master->Get().Quests)
+	{
+		const FEvsQuestProgress* Progress = Def.Kind == EEvsQuestKind::Escort && Def.TargetTalker == TalkerId ? EvsQuest::Find(Log, Def.Id) : nullptr;
+		if (Progress && Progress->State == EEvsQuestState::Active)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UEvsQuestSubsystem::PostGoalReached(const FEvsQuestDef& Def)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	const FEvsTalkerDef* Giver = Master ? Master->Get().Scenario.Talkers.FindByPredicate([&Def](const FEvsTalkerDef& T) { return T.Id == Def.Giver; }) : nullptr;
+	if (UEvsNoticeSubsystem* Notice = GetGameInstance()->GetSubsystem<UEvsNoticeSubsystem>())
+	{
+		Notice->Post(Giver ? FString::Printf(TEXT("クエスト「%s」の目標を果たした（%s へ報告する）"), *Def.Title, *Giver->Name)
+			: FString::Printf(TEXT("クエスト「%s」の目標を果たした"), *Def.Title));
 	}
 }
 

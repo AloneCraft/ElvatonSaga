@@ -92,11 +92,21 @@ public:
 	void Setup(const FEvsTalkerDef& InDef) { Def = InDef; }
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
 	virtual FString GetLabel() const override;
+	virtual void Tick(float DeltaSeconds) override;
+	FName GetTalkerId() const { return Def.Id; }
+	// 護衛のクエストで連れている間は、主人公の後ろについて歩く（DEC-183）。
+	void SetFollowing(bool bInFollowing);
+	bool IsFollowing() const { return bFollowing; }
+	// 置かれた場所へ戻す（はじめからのとき）。
+	void ResetToHome();
 
 protected:
 	virtual void BeginPlay() override;
 
 private:
+	bool bFollowing = false;
+	FVector HomeLocation = FVector::ZeroVector;
+
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
 	UPROPERTY() TObjectPtr<USkeletalMeshComponent> Avatar;	// マネキン（読めれば円柱の代わりに出す）
 	FEvsTalkerDef Def;
@@ -343,7 +353,16 @@ public:
 	int32 GetServiceCount() const { return Services.Num(); }
 
 	// 話す（仕様書 14.10）。次の台詞を返し、初めてなら物語の進み具合の印を立てる。
+	// 依頼人なら、報告待ちのクエストの報酬を渡すか、依頼を受けるかを聞く画面を開く（DEC-183）。
 	bool Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine);
+	// 依頼の画面で、受ける（Enter）・断る（Esc）。断っても、また話せば受けられる。
+	bool AcceptQuestOffer(FString& OutMessage);
+	bool DeclineQuestOffer(FString& OutMessage);
+	// 場所・持ち物・護衛のクエストの目標を確かめる（0.25 秒ごと）。護衛の人を、主人公について歩かせる。
+	void UpdateQuestGoals();
+	// 話せる人の位置（m。場面の中心から）。
+	bool GetTalkerLocationM(FName TalkerId, FVector2D& OutLocationM) const;
+	AEvsTalker* FindTalker(FName TalkerId) const;
 	int32 GetTalkerCount() const { return Talkers.Num(); }
 
 	// ---- パーティーの管理（仕様書 06.07・06.08・14.04、DEC-161・171）。結果の文を OutMessage へ入れる ----
@@ -410,6 +429,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
 	TMap<FName, int32> TalkerLineIndex;	// 話せる人 → いま出している台詞の番号
+	FTimerHandle QuestGoalTimer;
 	FString DialogueSpeaker;
 	FString DialogueLine;
 	double DialogueShownAt = -1000.0;

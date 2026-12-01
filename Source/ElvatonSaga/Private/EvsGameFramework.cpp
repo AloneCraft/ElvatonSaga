@@ -77,7 +77,9 @@ namespace
 
 AEvsTalker::AEvsTalker()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// 護衛で連れている間だけ動く（ふだんは止めておく）。
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	SetRootComponent(Mesh);
 	Mesh->SetMobility(EComponentMobility::Movable);
@@ -89,6 +91,7 @@ AEvsTalker::AEvsTalker()
 void AEvsTalker::BeginPlay()
 {
 	Super::BeginPlay();
+	HomeLocation = GetActorLocation();
 	if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
 	{
 		Mesh->SetStaticMesh(Cylinder);
@@ -116,6 +119,52 @@ void AEvsTalker::BeginPlay()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("マネキンの素材（/Game/Characters/Mannequins）を読めません。町の人は円柱のままです（Tools/setup_mannequin.bat で写せます）"));
 	}
+}
+
+void AEvsTalker::SetFollowing(bool bInFollowing)
+{
+	if (bFollowing == bInFollowing)
+	{
+		return;
+	}
+	bFollowing = bInFollowing;
+	SetActorTickEnabled(bFollowing);
+}
+
+void AEvsTalker::ResetToHome()
+{
+	SetFollowing(false);
+	if (!HomeLocation.IsZero())
+	{
+		SetActorLocation(HomeLocation);
+	}
+}
+
+void AEvsTalker::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!bFollowing || !Units)
+	{
+		return;
+	}
+	// 主人公の 2.5m 後ろまで、秒速 7m で歩く。40m より離れたら（読み込みの後など）すぐ後ろへ移す。
+	const FVector Leader = Units->GetLeaderLocation();
+	FVector Here = GetActorLocation();
+	FVector2D ToLeader(Leader.X - Here.X, Leader.Y - Here.Y);
+	const double Distance = ToLeader.Size();
+	const double KeepCm = 250.0;
+	if (Distance <= KeepCm + 1.0)
+	{
+		return;
+	}
+	const FVector2D Dir = ToLeader / Distance;
+	const double Step = Distance > 4000.0 ? Distance - KeepCm : FMath::Min(700.0 * DeltaSeconds, Distance - KeepCm);
+	Here.X += Dir.X * Step;
+	Here.Y += Dir.Y * Step;
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	Here.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Here.X, Here.Y) : 0.0) + 90.0;
+	SetActorLocationAndRotation(Here, FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)), 0.0));
 }
 
 FString AEvsTalker::GetLabel() const
@@ -1112,6 +1161,17 @@ void AEvsPlayerController::OnConfirm()
 		Notify(TEXT("はじめから始めます"));
 		return;
 	}
+	// 依頼の画面：受ける（DEC-183）。
+	if (Flow->GetState().Screen == EEvsScreen::QuestOffer)
+	{
+		if (AEvsGameMode* QuestMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+		{
+			FString Message;
+			QuestMode->AcceptQuestOffer(Message);
+			Notify(Message);
+		}
+		return;
+	}
 	// 店の一覧：選んでいる品を 1 つ買う（DEC-181）。
 	if (Flow->GetState().Screen == EEvsScreen::Shop)
 	{
@@ -1201,6 +1261,16 @@ void AEvsPlayerController::OnMenu()
 	else if (Flow->GetState().Screen == EEvsScreen::Shop)
 	{
 		Flow->CloseShop();	// 店の一覧を出る（DEC-181）
+	}
+	else if (Flow->GetState().Screen == EEvsScreen::QuestOffer)
+	{
+		// 依頼を断る（DEC-183）。
+		if (AEvsGameMode* QuestMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+		{
+			FString Message;
+			QuestMode->DeclineQuestOffer(Message);
+			Notify(Message);
+		}
 	}
 	else
 	{
@@ -1707,11 +1777,32 @@ bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 	{
 		return false;
 	}
-	int32& Index = TalkerLineIndex.FindOrAdd(TalkerId, -1);
-	Index = EvsDialogue::NextLineIndex(Index, Def->Lines.Num());
-	if (Index < 0)
+	// クエスト（DEC-183）：話す目標を進め、依頼人なら報告か依頼を先に出す。どれも無ければ、ふだんの台詞。
+	FString QuestLine;
+	if (UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this))
 	{
-		return false;
+		Quests->NotifyTalk(TalkerId);
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (const FEvsQuestDef* ReportDef = Quests->FindReportFor(TalkerId))
+		{
+			FString Message;
+			const bool bReported = Quests->Report(ReportDef->Id, Message);
+			QuestLine = bReported ? FString::Printf(TEXT("【仮】ありがとう。お礼です。（%s）"), *Message) : FString::Printf(TEXT("【仮】%s"), *Message);
+		}
+		else if (const FEvsQuestDef* Offer = Quests->FindOfferFor(TalkerId); Offer && Flow && Flow->OpenQuestOffer(Offer->Id))
+		{
+			QuestLine = FString::Printf(TEXT("【依頼】%s：%s"), *Offer->Title, *Offer->Description);
+		}
+		// 進行中のクエストの依頼人は、ふだんの台詞を出す（進み具合はメニューの「クエスト」で見る）。
+	}
+	int32& Index = TalkerLineIndex.FindOrAdd(TalkerId, -1);
+	if (QuestLine.IsEmpty())
+	{
+		Index = EvsDialogue::NextLineIndex(Index, Def->Lines.Num());
+		if (Index < 0)
+		{
+			return false;
+		}
 	}
 	const FName Flag = EvsDialogue::StoryFlagName(Def->StoryFlag);
 	if (!Flag.IsNone() && !Progress->HasFlag(Flag))
@@ -1723,11 +1814,96 @@ bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 		}
 	}
 	OutSpeaker = Def->Name;
-	OutLine = Def->Lines[Index];
+	OutLine = QuestLine.IsEmpty() ? Def->Lines[Index] : QuestLine;
 	DialogueSpeaker = OutSpeaker;
 	DialogueLine = OutLine;
 	DialogueShownAt = FPlatformTime::Seconds();
 	return true;
+}
+
+bool AEvsGameMode::AcceptQuestOffer(FString& OutMessage)
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::QuestOffer)
+	{
+		return false;
+	}
+	const FName QuestId = Flow->GetState().OfferQuestId;
+	Flow->CloseQuestOffer();
+	const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
+	if (!Def || !Quests || !Quests->Accept(QuestId))
+	{
+		OutMessage = TEXT("依頼を受けられませんでした");
+		return false;
+	}
+	OutMessage = FString::Printf(TEXT("クエストを受けた：%s"), *Def->Title);
+	UpdateQuestGoals();	// 集める品物を、もう持っているかもしれない
+	return true;
+}
+
+bool AEvsGameMode::DeclineQuestOffer(FString& OutMessage)
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || !Flow->CloseQuestOffer())
+	{
+		return false;
+	}
+	OutMessage = TEXT("依頼を断った（また話せば受けられる）");
+	return true;
+}
+
+AEvsTalker* AEvsGameMode::FindTalker(FName TalkerId) const
+{
+	for (AEvsTalker* Talker : Talkers)
+	{
+		if (Talker && Talker->GetTalkerId() == TalkerId)
+		{
+			return Talker;
+		}
+	}
+	return nullptr;
+}
+
+bool AEvsGameMode::GetTalkerLocationM(FName TalkerId, FVector2D& OutLocationM) const
+{
+	const AEvsTalker* Talker = FindTalker(TalkerId);
+	if (!Talker)
+	{
+		return false;
+	}
+	const FVector L = Talker->GetActorLocation();
+	OutLocationM = FVector2D(L.X * 0.01 - ScenarioOrigin.X, L.Y * 0.01 - ScenarioOrigin.Y);
+	return true;
+}
+
+void AEvsGameMode::UpdateQuestGoals()
+{
+	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Quests || !Units)
+	{
+		return;
+	}
+	for (AEvsTalker* Talker : Talkers)
+	{
+		if (Talker)
+		{
+			Talker->SetFollowing(Quests->IsEscorting(Talker->GetTalkerId()));
+		}
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	const FVector2D HeroM(Leader.X * 0.01 - ScenarioOrigin.X, Leader.Y * 0.01 - ScenarioOrigin.Y);
+	Quests->UpdateGoals(HeroM, [this](FName TalkerId, FVector2D& OutM) { return GetTalkerLocationM(TalkerId, OutM); });
+	// 果たした護衛の人は、ついて歩くのをやめる。
+	for (AEvsTalker* Talker : Talkers)
+	{
+		if (Talker && Talker->IsFollowing() && !Quests->IsEscorting(Talker->GetTalkerId()))
+		{
+			Talker->SetFollowing(false);
+		}
+	}
 }
 
 bool AEvsGameMode::GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const
@@ -2467,6 +2643,7 @@ void AEvsGameMode::StartPlay()
 	SpawnChests();
 	SpawnServices();
 	SpawnTalkers();
+	GetWorldTimerManager().SetTimer(QuestGoalTimer, this, &AEvsGameMode::UpdateQuestGoals, 0.25f, true);
 	SetupTitleScreen();
 	SetupAutoShot();
 	if (EvsPlayTest::IsRequested())
@@ -2849,6 +3026,15 @@ void AEvsGameMode::ResetForNewGame()
 		Battle->CloseCommand();
 		Battle->RespawnLeader();
 	}
+	// 護衛で連れていた人も、置かれた場所へ戻す。
+	for (AEvsTalker* Talker : Talkers)
+	{
+		if (Talker)
+		{
+			Talker->ResetToHome();
+		}
+	}
+	TalkerLineIndex.Reset();
 }
 
 void AEvsGameMode::RebuildUnitsFromState()

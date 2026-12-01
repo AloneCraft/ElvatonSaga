@@ -315,9 +315,18 @@ FText SEvsHudWidget::GetQuestText() const
 		{
 			Text += TEXT("\n");
 		}
+		// 数で進むもの（倒す・集める）は数を、ほかは「進行中」を出す。報告待ちは依頼人の名前を添える（DEC-183）。
+		const FEvsTalkerDef* Giver = Master->Get().Scenario.Talkers.FindByPredicate([Def](const FEvsTalkerDef& T) { return T.Id == Def->Giver; });
+		const bool bCounted = Def->Kind == EEvsQuestKind::KillCount || Def->Kind == EEvsQuestKind::Collect;
 		if (Progress.State == EEvsQuestState::Active)
 		{
-			Text += FString::Printf(TEXT("クエスト：%s  %d / %d"), *Def->Title, Progress.Count, Def->TargetCount);
+			Text += bCounted ? FString::Printf(TEXT("クエスト：%s  %d / %d"), *Def->Title, Progress.Count, Def->TargetCount)
+				: FString::Printf(TEXT("クエスト：%s  進行中"), *Def->Title);
+		}
+		else if (Progress.State == EEvsQuestState::Completed)
+		{
+			Text += Giver ? FString::Printf(TEXT("クエスト：%s  報告待ち（%s へ）"), *Def->Title, *Giver->Name)
+				: FString::Printf(TEXT("クエスト：%s  報告待ち"), *Def->Title);
 		}
 		else
 		{
@@ -683,6 +692,28 @@ FText SEvsHudWidget::GetShopText() const
 	const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
 	const UEvsInventorySubsystem* Inventory = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
+	// 依頼の画面（DEC-183）：店と同じ枠に、依頼の中身と報酬を出す。
+	if (Flow && Flow->GetState().Screen == EEvsScreen::QuestOffer)
+	{
+		UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+		const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+		const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(Flow->GetState().OfferQuestId) : nullptr;
+		if (!Def)
+		{
+			return FText::GetEmpty();
+		}
+		FString Text = FString::Printf(TEXT("【依頼】%s\n%s\n\n報酬：%d G"), *Def->Title, *Def->Description, Def->RewardGold);
+		if (const FEvsItemDef* RewardItem = Def->RewardItem.IsNone() ? nullptr : Master->Get().FindItem(Def->RewardItem))
+		{
+			Text += FString::Printf(TEXT("・%s ×%d"), *RewardItem->Name, Def->RewardItemCount);
+		}
+		if (Def->RewardExp > 0)
+		{
+			Text += FString::Printf(TEXT("・経験値 %d"), Def->RewardExp);
+		}
+		Text += TEXT("\n\nうけますか？\nEnter うける / Esc ことわる（この間はゲームが止まる）");
+		return FText::FromString(Text);
+	}
 	if (!GameMode || !Flow || !Inventory || Flow->GetState().Screen != EEvsScreen::Shop)
 	{
 		return FText::GetEmpty();
@@ -702,7 +733,7 @@ FText SEvsHudWidget::GetShopText() const
 EVisibility SEvsHudWidget::GetShopVisibility() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
-	return (Flow && Flow->GetState().Screen == EEvsScreen::Shop) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+	return (Flow && (Flow->GetState().Screen == EEvsScreen::Shop || Flow->GetState().Screen == EEvsScreen::QuestOffer)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 }
 
 EVisibility SEvsHudWidget::GetBattleCommandVisibility() const

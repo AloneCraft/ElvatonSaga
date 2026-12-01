@@ -39,6 +39,9 @@ public:
 	// 店の一覧（DEC-181）。開いている間はゲームを止める（メニューと同じ）。
 	bool OpenShop(FName ShopId);
 	bool CloseShop();
+	// 依頼を受けるかを聞く画面（DEC-183）。開いている間はゲームを止める。
+	bool OpenQuestOffer(FName QuestId);
+	bool CloseQuestOffer();
 	bool MoveShopCursor(int32 Direction, int32 ItemCount) { return EvsScreenFlow::MoveShopCursor(State, Direction, ItemCount); }
 
 	const FEvsScreenFlowState& GetState() const { return State; }

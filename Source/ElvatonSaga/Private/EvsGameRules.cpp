@@ -190,6 +190,25 @@ const FEvsQuestProgress* EvsQuest::Find(const FEvsQuestLog& Log, FName QuestId)
 	return Log.Quests.FindByPredicate([QuestId](const FEvsQuestProgress& Progress) { return Progress.Id == QuestId; });
 }
 
+bool EvsQuest::IsOffered(const FEvsQuestLog& Log, const FEvsQuestDef& Def)
+{
+	if (Def.Id.IsNone())
+	{
+		return false;
+	}
+	const FEvsQuestProgress* Progress = Find(Log, Def.Id);
+	if (Progress && Progress->State != EEvsQuestState::Inactive)
+	{
+		return false;
+	}
+	if (Def.RequiresQuest.IsNone())
+	{
+		return true;
+	}
+	const FEvsQuestProgress* Required = Find(Log, Def.RequiresQuest);
+	return Required && Required->State == EEvsQuestState::Rewarded;
+}
+
 bool EvsQuest::Accept(FEvsQuestLog& Log, const FEvsQuestDef& Def)
 {
 	if (Def.Id.IsNone())
@@ -229,6 +248,107 @@ bool EvsQuest::NotifyKill(FEvsQuestLog& Log, const FEvsQuestDef& Def, FName Kill
 		Progress->State = EEvsQuestState::Completed;
 	}
 	return true;
+}
+
+bool EvsQuest::NotifyTalk(FEvsQuestLog& Log, const FEvsQuestDef& Def, FName TalkerId)
+{
+	FEvsQuestProgress* Progress = Find(Log, Def.Id);
+	if (!Progress || Progress->State != EEvsQuestState::Active || Def.Kind != EEvsQuestKind::Talk || TalkerId.IsNone() || Def.TargetTalker != TalkerId)
+	{
+		return false;
+	}
+	Progress->Count = 1;
+	Progress->State = EEvsQuestState::Completed;
+	return true;
+}
+
+bool EvsQuest::NotifyLocation(FEvsQuestLog& Log, const FEvsQuestDef& Def, const FVector2D& LocationM)
+{
+	FEvsQuestProgress* Progress = Find(Log, Def.Id);
+	if (!Progress || Progress->State != EEvsQuestState::Active || (Def.Kind != EEvsQuestKind::Reach && Def.Kind != EEvsQuestKind::Escort))
+	{
+		return false;
+	}
+	if (FVector2D::Distance(LocationM, Def.TargetLocation) > FMath::Max(0.5f, Def.TargetRadiusM))
+	{
+		return false;
+	}
+	Progress->Count = 1;
+	Progress->State = EEvsQuestState::Completed;
+	return true;
+}
+
+bool EvsQuest::UpdateCollect(FEvsQuestLog& Log, const FEvsQuestDef& Def, int32 OwnedCount)
+{
+	FEvsQuestProgress* Progress = Find(Log, Def.Id);
+	if (!Progress || Def.Kind != EEvsQuestKind::Collect
+		|| (Progress->State != EEvsQuestState::Active && Progress->State != EEvsQuestState::Completed))
+	{
+		return false;
+	}
+	const int32 Target = FMath::Max(1, Def.TargetCount);
+	const int32 NewCount = FMath::Clamp(OwnedCount, 0, Target);
+	const EEvsQuestState NewState = NewCount >= Target ? EEvsQuestState::Completed : EEvsQuestState::Active;
+	if (NewCount == Progress->Count && NewState == Progress->State)
+	{
+		return false;
+	}
+	Progress->Count = NewCount;
+	Progress->State = NewState;
+	return true;
+}
+
+bool EvsQuest::Validate(const TArray<FEvsQuestDef>& Defs, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	TMap<FName, const FEvsQuestDef*> ById;
+	for (const FEvsQuestDef& Def : Defs)
+	{
+		if (ById.Contains(Def.Id))
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s が二つある"), *Def.Id.ToString()));
+		}
+		ById.Add(Def.Id, &Def);
+	}
+	for (const FEvsQuestDef& Def : Defs)
+	{
+		const FString Id = Def.Id.ToString();
+		if (!Def.RequiresQuest.IsNone() && !ById.Contains(Def.RequiresQuest))
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の前提 %s が無い"), *Id, *Def.RequiresQuest.ToString()));
+		}
+		switch (Def.Kind)
+		{
+		case EEvsQuestKind::Collect:
+			if (Def.TargetItem.IsNone()) { OutErrors.Add(FString::Printf(TEXT("クエスト %s（集める）に品物が無い"), *Id)); }
+			break;
+		case EEvsQuestKind::Talk:
+		case EEvsQuestKind::Escort:
+			if (Def.TargetTalker.IsNone()) { OutErrors.Add(FString::Printf(TEXT("クエスト %s に相手の人が無い"), *Id)); }
+			break;
+		default:
+			break;
+		}
+		// 前提をたどって自分へ戻れば輪になっている（どれも受けられない）。
+		TSet<FName> Seen;
+		FName Cursor = Def.RequiresQuest;
+		while (!Cursor.IsNone())
+		{
+			if (Cursor == Def.Id)
+			{
+				OutErrors.Add(FString::Printf(TEXT("クエスト %s の前提が輪になっている（受けられない）"), *Id));
+				break;
+			}
+			if (Seen.Contains(Cursor))
+			{
+				break;
+			}
+			Seen.Add(Cursor);
+			const FEvsQuestDef* const* Next = ById.Find(Cursor);
+			Cursor = Next ? (*Next)->RequiresQuest : NAME_None;
+		}
+	}
+	return OutErrors.Num() == Before;
 }
 
 bool EvsQuest::ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def)
@@ -1069,6 +1189,28 @@ bool EvsScreenFlow::CloseShop(FEvsScreenFlowState& State)
 	State.Screen = EEvsScreen::Playing;
 	State.ShopId = NAME_None;
 	State.ShopCursor = 0;
+	return true;
+}
+
+bool EvsScreenFlow::OpenQuestOffer(FEvsScreenFlowState& State, FName QuestId)
+{
+	if (State.Screen != EEvsScreen::Playing || QuestId.IsNone())
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::QuestOffer;
+	State.OfferQuestId = QuestId;
+	return true;
+}
+
+bool EvsScreenFlow::CloseQuestOffer(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::QuestOffer)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Playing;
+	State.OfferQuestId = NAME_None;
 	return true;
 }
 

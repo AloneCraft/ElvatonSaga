@@ -175,14 +175,28 @@ public:
 	void ResetToInitial();
 
 	bool Accept(FName QuestId);
-	// 敵を倒したことを知らせる。達成したクエストは、その場で報酬を渡す。
-	// 【暫定】報酬の受け取り操作（依頼人へ報告するなど）はまだなく、達成と同時に渡す。
+	// 敵を倒したことを知らせる。目標に届いたクエストは報告待ちになる（報酬は依頼人へ報告して受け取る。DEC-183）。
 	void NotifyKill(FName KilledUnitType);
+	// 人に話しかけたことを知らせる（「話す」の目標）。
+	void NotifyTalk(FName TalkerId);
+	// 場所と持ち物の目標を確かめる。HeroM は主人公の位置（m。場面の中心から）。
+	// TalkerLocationM は、話せる人の位置（m。場面の中心から）を返す関数（護衛の目標に使う）。
+	void UpdateGoals(const FVector2D& HeroM, TFunctionRef<bool(FName, FVector2D&)> TalkerLocationM);
+	// 依頼人ごとの問い合わせ：いま出せる依頼・報告待ち・進行中のクエスト（並びの先頭）。無ければ nullptr。
+	const FEvsQuestDef* FindOfferFor(FName GiverId) const;
+	const FEvsQuestDef* FindReportFor(FName GiverId) const;
+	const FEvsQuestDef* FindActiveFor(FName GiverId) const;
+	// 報告待ちのクエストを報告して、報酬を受け取る。集めるクエストは、ここで品物を渡す。
+	bool Report(FName QuestId, FString& OutMessage);
+	// 進行中の護衛のクエストで、連れている人か。
+	bool IsEscorting(FName TalkerId) const;
 
 	FEvsOnChanged OnChanged;
 
 private:
 	void GrantReward(const FEvsQuestDef& Def);
+	void PostGoalReached(const FEvsQuestDef& Def);
+	const FEvsQuestDef* FindFor(FName GiverId, EEvsQuestState State) const;
 
 	FEvsQuestLog Log;
 };

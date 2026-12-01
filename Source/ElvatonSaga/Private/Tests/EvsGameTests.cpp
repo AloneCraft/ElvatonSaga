@@ -149,6 +149,78 @@ bool FEvsGameQuestTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("数は目標で止まる"), EvsQuest::Find(Log, Def.Id)->Count, 3);
 	TestTrue(TEXT("報酬を受け取れる"), EvsQuest::ClaimReward(Log, Def));
 	TestFalse(TEXT("報酬は一度しか受け取れない"), EvsQuest::ClaimReward(Log, Def));
+
+	// 前提（13.07・DEC-183）：前提の報酬を受け取るまで、依頼は出ない。
+	FEvsQuestDef Next;
+	Next.Id = TEXT("next");
+	Next.Kind = EEvsQuestKind::Talk;
+	Next.TargetTalker = TEXT("t1");
+	Next.RequiresQuest = TEXT("first");
+	FEvsQuestDef First;
+	First.Id = TEXT("first");
+	First.Kind = EEvsQuestKind::Reach;
+	First.TargetLocation = FVector2D(10.0, 0.0);
+	First.TargetRadiusM = 2.f;
+	FEvsQuestLog Chain;
+	TestTrue(TEXT("前提の無い依頼は出る"), EvsQuest::IsOffered(Chain, First));
+	TestFalse(TEXT("前提を済ませるまで、次の依頼は出ない"), EvsQuest::IsOffered(Chain, Next));
+	EvsQuest::Accept(Chain, First);
+	TestFalse(TEXT("受けた依頼は、もう出ない"), EvsQuest::IsOffered(Chain, First));
+	TestFalse(TEXT("たどり着く：円の外では進まない"), EvsQuest::NotifyLocation(Chain, First, FVector2D(5.0, 0.0)));
+	TestTrue(TEXT("たどり着く：円の中で報告待ちになる"), EvsQuest::NotifyLocation(Chain, First, FVector2D(9.0, 1.0)));
+	TestEqual(TEXT("報告待ち"), EvsQuest::Find(Chain, First.Id)->State, EEvsQuestState::Completed);
+	TestFalse(TEXT("報告の前は、まだ次の依頼は出ない"), EvsQuest::IsOffered(Chain, Next));
+	EvsQuest::ClaimReward(Chain, First);
+	TestTrue(TEXT("前提の報酬を受け取ると、次の依頼が出る"), EvsQuest::IsOffered(Chain, Next));
+	EvsQuest::Accept(Chain, Next);
+	TestFalse(TEXT("話す：相手でない人では進まない"), EvsQuest::NotifyTalk(Chain, Next, TEXT("t2")));
+	TestTrue(TEXT("話す：相手に話すと報告待ちになる"), EvsQuest::NotifyTalk(Chain, Next, TEXT("t1")));
+
+	// 集める：持っている数で進み、減れば進行中へ戻る。
+	FEvsQuestDef Gather;
+	Gather.Id = TEXT("gather");
+	Gather.Kind = EEvsQuestKind::Collect;
+	Gather.TargetItem = TEXT("potion");
+	Gather.TargetCount = 2;
+	FEvsQuestLog GatherLog;
+	TestFalse(TEXT("集める：受ける前は進まない"), EvsQuest::UpdateCollect(GatherLog, Gather, 5));
+	EvsQuest::Accept(GatherLog, Gather);
+	TestTrue(TEXT("集める：1 個で数が進む"), EvsQuest::UpdateCollect(GatherLog, Gather, 1));
+	TestEqual(TEXT("集める：まだ進行中"), EvsQuest::Find(GatherLog, Gather.Id)->State, EEvsQuestState::Active);
+	TestTrue(TEXT("集める：目標の数で報告待ち"), EvsQuest::UpdateCollect(GatherLog, Gather, 3));
+	TestEqual(TEXT("集める：数は目標で止まる"), EvsQuest::Find(GatherLog, Gather.Id)->Count, 2);
+	TestFalse(TEXT("集める：変わらなければ何もしない"), EvsQuest::UpdateCollect(GatherLog, Gather, 4));
+	TestTrue(TEXT("集める：減ると進行中へ戻る"), EvsQuest::UpdateCollect(GatherLog, Gather, 1));
+	TestEqual(TEXT("集める：進行中"), EvsQuest::Find(GatherLog, Gather.Id)->State, EEvsQuestState::Active);
+
+	// 定義の検査：知らない前提、前提の輪、目標の抜け。
+	TArray<FString> Errors;
+	TestTrue(TEXT("正しい定義は通る"), EvsQuest::Validate({ First, Next, Gather }, Errors) && Errors.Num() == 0);
+	FEvsQuestDef LoopA = First;
+	LoopA.Id = TEXT("loop_a");
+	LoopA.RequiresQuest = TEXT("loop_b");
+	FEvsQuestDef LoopB = First;
+	LoopB.Id = TEXT("loop_b");
+	LoopB.RequiresQuest = TEXT("loop_a");
+	FEvsQuestDef Missing = First;
+	Missing.Id = TEXT("missing");
+	Missing.RequiresQuest = TEXT("no_such");
+	FEvsQuestDef NoItem = Gather;
+	NoItem.Id = TEXT("no_item");
+	NoItem.TargetItem = NAME_None;
+	Errors.Reset();
+	TestFalse(TEXT("おかしな定義は通らない"), EvsQuest::Validate({ LoopA, LoopB, Missing, NoItem }, Errors));
+	TestEqual(TEXT("輪 2 つ・知らない前提・品物の抜けを見つける"), Errors.Num(), 4);
+
+	// 依頼の画面：遊んでいるときだけ開け、閉じると遊びへ戻る。
+	FEvsScreenFlowState Flow;
+	Flow.Screen = EEvsScreen::Menu;
+	TestFalse(TEXT("メニューの間は依頼の画面を開けない"), EvsScreenFlow::OpenQuestOffer(Flow, TEXT("q")));
+	Flow.Screen = EEvsScreen::Playing;
+	TestFalse(TEXT("クエストが無ければ開けない"), EvsScreenFlow::OpenQuestOffer(Flow, NAME_None));
+	TestTrue(TEXT("依頼の画面を開ける"), EvsScreenFlow::OpenQuestOffer(Flow, TEXT("q")) && Flow.Screen == EEvsScreen::QuestOffer && Flow.OfferQuestId == TEXT("q"));
+	TestFalse(TEXT("依頼の画面では遊びの操作は効かない"), EvsScreenFlow::AllowsGameplayInput(Flow));
+	TestTrue(TEXT("閉じると遊びへ戻る"), EvsScreenFlow::CloseQuestOffer(Flow) && Flow.Screen == EEvsScreen::Playing && Flow.OfferQuestId.IsNone());
 	return true;
 }
 
@@ -330,8 +402,20 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("同じ仲間を二重には出さない"), GameMode->SpawnMissingCompanions(), 0);
 
 		const FEvsQuestProgress* QuestProgress = EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt"));
-		TestTrue(TEXT("最初のクエストが進行中で始まる"), QuestProgress && QuestProgress->State == EEvsQuestState::Active);
+		TestTrue(TEXT("最初のクエストは、受ける前で始まる（DEC-183）"), !QuestProgress || QuestProgress->State == EEvsQuestState::Inactive);
 		TestEqual(TEXT("所持金は 0 から始まる"), Inventory->GetState().Gold, 0);
+		// 依頼人（仮の村人）に話すと、依頼を受けるかを聞かれる。受けると進行中になる。
+		{
+			UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+			FString Speaker, Line, Message;
+			TestTrue(TEXT("依頼人と話せる"), GameMode->Talk(TEXT("talker_a"), Speaker, Line));
+			TestTrue(FString::Printf(TEXT("依頼の言葉が出る（%s）"), *Line), Line.StartsWith(TEXT("【依頼】")));
+			TestTrue(TEXT("依頼の画面が開き、ゲームが止まる"), Flow && Flow->GetState().Screen == EEvsScreen::QuestOffer && Flow->GetState().OfferQuestId == TEXT("q_first_hunt"));
+			TestTrue(TEXT("受けられる"), GameMode->AcceptQuestOffer(Message));
+			TestTrue(TEXT("受けると遊びへ戻る"), Flow && Flow->GetState().Screen == EEvsScreen::Playing);
+			QuestProgress = EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt"));
+			TestTrue(TEXT("受けたクエストは進行中"), QuestProgress && QuestProgress->State == EEvsQuestState::Active);
+		}
 
 		// 号令が「追従」のとき：主人公（の位置）へ集まる。敵は遠いので戦闘にならない。
 		for (int32 Frame = 0; Frame < 120; ++Frame)
@@ -365,11 +449,26 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 		const FEvsUnitTypeDef* FirstType = Master->Get().FindUnitType(Group.UnitType);
 		const FEvsQuestDef* QuestDef = Master->Get().FindQuest(TEXT("q_first_hunt"));
 		QuestProgress = EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt"));
-		TestTrue(TEXT("クエストが達成され、報酬を受け取っている"), QuestProgress && QuestProgress->State == EEvsQuestState::Rewarded);
+		TestTrue(TEXT("目標を果たすと報告待ちになる（報酬はまだ。DEC-183）"), QuestProgress && QuestProgress->State == EEvsQuestState::Completed);
 		if (FirstType && QuestDef)
 		{
-			TestEqual(TEXT("所持金 ＝ 倒した数 × 敵のお金 ＋ クエストの報酬"), Inventory->GetState().Gold, Battle->GetTotalKills() * FirstType->GoldReward + QuestDef->RewardGold);
-			TestEqual(TEXT("クエストの報酬の品物が入っている"), Inventory->GetCount(QuestDef->RewardItem), QuestDef->RewardItemCount);
+			const int32 KillGold = Battle->GetTotalKills() * FirstType->GoldReward;
+			TestEqual(TEXT("報告の前の所持金 ＝ 倒した数 × 敵のお金"), Inventory->GetState().Gold, KillGold);
+			const int32 ItemsBefore = Inventory->GetCount(QuestDef->RewardItem);
+			FString Speaker, Line;
+			TestTrue(TEXT("依頼人に話すと報告できる"), GameMode->Talk(TEXT("talker_a"), Speaker, Line));
+			QuestProgress = EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt"));
+			TestTrue(TEXT("報告すると報酬を受け取った状態になる"), QuestProgress && QuestProgress->State == EEvsQuestState::Rewarded);
+			TestEqual(TEXT("所持金 ＝ 倒した数 × 敵のお金 ＋ クエストの報酬"), Inventory->GetState().Gold, KillGold + QuestDef->RewardGold);
+			TestEqual(TEXT("クエストの報酬の品物が入っている"), Inventory->GetCount(QuestDef->RewardItem), ItemsBefore + QuestDef->RewardItemCount);
+			FString Again;
+			GameMode->Talk(TEXT("talker_a"), Speaker, Again);
+			TestEqual(TEXT("報酬は二度もらえない"), Inventory->GetState().Gold, KillGold + QuestDef->RewardGold);
+			if (UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>(); Flow && Flow->GetState().Screen == EEvsScreen::QuestOffer)
+			{
+				FString Declined;
+				GameMode->DeclineQuestOffer(Declined);	// 次の依頼（ことづて）は、ここでは断っておく
+			}
 		}
 		const FEvsPartyMember* Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
 		TestTrue(TEXT("主人公に経験値が入り、レベルが上がっている"), Protagonist && Protagonist->Level > 1);
@@ -1160,7 +1259,7 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 	UEvsProgressSubsystem* Progress = World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
 	if (TestNotNull(TEXT("進行役"), GameMode))
 	{
-		TestEqual(TEXT("場面の定義どおり、話せる人が2人いる"), GameMode->GetTalkerCount(), 2);
+		TestEqual(TEXT("場面の定義どおり、話せる人が3人いる"), GameMode->GetTalkerCount(), 3);
 		auto StoryCount = [Progress]()
 		{
 			TArray<FName> Flags;
@@ -1173,12 +1272,21 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 		FString Second;
 		FString Third;
 		FString Fourth;
-		TestTrue(TEXT("話せる"), GameMode->Talk(TEXT("talker_a"), Speaker, First));
-		TestTrue(TEXT("台詞は仮であることを示す"), First.StartsWith(TEXT("【仮】")));
+		FString Offer;
+		FString Message;
+		UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+		TestTrue(TEXT("話せる"), GameMode->Talk(TEXT("talker_a"), Speaker, Offer));
+		TestTrue(TEXT("依頼人の最初の言葉は依頼（DEC-183）"), Offer.StartsWith(TEXT("【依頼】")));
 		TestEqual(TEXT("初めて話すと、物語が1つ進む"), StoryCount(), 1);
 		FString CurrentSpeaker;
 		FString CurrentLine;
-		TestTrue(TEXT("話した直後は、画面に会話が出る"), GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentLine == First && CurrentSpeaker == Speaker);
+		TestTrue(TEXT("話した直後は、画面に会話が出る"), GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentLine == Offer && CurrentSpeaker == Speaker);
+		TestTrue(TEXT("断れる"), GameMode->DeclineQuestOffer(Message) && Flow->GetState().Screen == EEvsScreen::Playing);
+		TestTrue(TEXT("断っても、また話せば依頼が出る"), GameMode->Talk(TEXT("talker_a"), Speaker, Offer) && Flow->GetState().Screen == EEvsScreen::QuestOffer);
+		TestTrue(TEXT("受けられる"), GameMode->AcceptQuestOffer(Message));
+		// 受けた後は、ふだんの台詞が順に出る。
+		GameMode->Talk(TEXT("talker_a"), Speaker, First);
+		TestTrue(TEXT("台詞は仮であることを示す"), First.StartsWith(TEXT("【仮】")));
 		GameMode->Talk(TEXT("talker_a"), Speaker, Second);
 		GameMode->Talk(TEXT("talker_a"), Speaker, Third);
 		GameMode->Talk(TEXT("talker_a"), Speaker, Fourth);
@@ -1187,8 +1295,125 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("同じ人と何度話しても、物語は1つしか進まない"), StoryCount(), 1);
 		TestTrue(TEXT("別の人と話せる"), GameMode->Talk(TEXT("talker_b"), Speaker, First));
 		TestEqual(TEXT("別の人と初めて話すと、物語がもう1つ進む"), StoryCount(), 2);
+		GameMode->DeclineQuestOffer(Message);	// 仮の旅人も依頼人なので、依頼の画面を閉じておく
 		TestFalse(TEXT("いない人とは話せない"), GameMode->Talk(TEXT("no_such"), Speaker, First));
 	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameQuestLoopTest, "Evs.Game.Loop.Quest", EvsGameTestFlags)
+bool FEvsGameQuestLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UGameInstance* GameInstance = World->GetGameInstance();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
+	UEvsQuestSubsystem* Quest = GameInstance->GetSubsystem<UEvsQuestSubsystem>();
+	if (!TestNotNull(TEXT("進行役"), GameMode) || !Units || !Flow || !Master || !Inventory || !Quest)
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	TestEqual(TEXT("クエストの定義に誤りが無い（前提の抜け・輪・目標の抜け）"), Master->GetLoadErrors().Num(), 0);
+	auto State = [Quest](const TCHAR* Id)
+	{
+		const FEvsQuestProgress* P = EvsQuest::Find(Quest->GetLog(), FName(Id));
+		return P ? P->State : EEvsQuestState::Inactive;
+	};
+	FString Speaker, Line, Message;
+	auto TalkAndAccept = [&](const TCHAR* TalkerId, const TCHAR* QuestId)
+	{
+		const bool bOffered = GameMode->Talk(FName(TalkerId), Speaker, Line) && Flow->GetState().Screen == EEvsScreen::QuestOffer && Flow->GetState().OfferQuestId == FName(QuestId);
+		return bOffered && GameMode->AcceptQuestOffer(Message) && State(QuestId) == EEvsQuestState::Active;
+	};
+	const FVector2D Origin = GameMode->GetScenarioOrigin();
+	auto MoveLeaderToM = [&](const FVector2D& M)
+	{
+		Units->SetLeaderLocation(FVector((Origin.X + M.X) * 100.0, (Origin.Y + M.Y) * 100.0, 0.0));
+	};
+
+	// 集める：断ってもまた出る。持てば報告待ち、減れば戻る。報告で品物を渡し、報酬を受け取る。
+	TestTrue(TEXT("仮の旅人が「薬あつめ」を頼む"), GameMode->Talk(TEXT("talker_b"), Speaker, Line) && Flow->GetState().OfferQuestId == TEXT("q_gather"));
+	TestTrue(TEXT("断れる"), GameMode->DeclineQuestOffer(Message));
+	TestEqual(TEXT("断ると受けていない"), State(TEXT("q_gather")), EEvsQuestState::Inactive);
+	TestTrue(TEXT("また話せば受けられる"), TalkAndAccept(TEXT("talker_b"), TEXT("q_gather")));
+	Inventory->RemoveItem(TEXT("potion"), Inventory->GetCount(TEXT("potion")));
+	Inventory->AddItem(TEXT("potion"), 2);
+	GameMode->UpdateQuestGoals();
+	TestEqual(TEXT("2 つ持つと報告待ち"), State(TEXT("q_gather")), EEvsQuestState::Completed);
+	Inventory->RemoveItem(TEXT("potion"), 1);
+	GameMode->UpdateQuestGoals();
+	TestEqual(TEXT("減ると進行中へ戻る"), State(TEXT("q_gather")), EEvsQuestState::Active);
+	Inventory->AddItem(TEXT("potion"), 1);
+	GameMode->UpdateQuestGoals();
+	const int32 GoldBefore = Inventory->GetState().Gold;
+	TestTrue(TEXT("依頼人に話して報告する"), GameMode->Talk(TEXT("talker_b"), Speaker, Line) && State(TEXT("q_gather")) == EEvsQuestState::Rewarded);
+	TestEqual(TEXT("報告で品物を渡す"), Inventory->GetCount(TEXT("potion")), 0);
+	TestEqual(TEXT("報酬のお金が入る"), Inventory->GetState().Gold, GoldBefore + Master->Get().FindQuest(TEXT("q_gather"))->RewardGold);
+
+	// たどり着く：前提（薬あつめ）を済ませたので、次の依頼が出る。
+	TestTrue(TEXT("前提を済ませると「見まわり」が出る"), TalkAndAccept(TEXT("talker_b"), TEXT("q_scout")));
+	GameMode->UpdateQuestGoals();
+	TestEqual(TEXT("離れている間は進行中"), State(TEXT("q_scout")), EEvsQuestState::Active);
+	MoveLeaderToM(Master->Get().FindQuest(TEXT("q_scout"))->TargetLocation + FVector2D(2.0, 0.0));
+	GameMode->UpdateQuestGoals();
+	TestEqual(TEXT("印の円に入ると報告待ち"), State(TEXT("q_scout")), EEvsQuestState::Completed);
+	TestTrue(TEXT("報告できる"), GameMode->Talk(TEXT("talker_b"), Speaker, Line) && State(TEXT("q_scout")) == EEvsQuestState::Rewarded);
+
+	// 話す：前提（魔物退治）が済むまで、仮の村人は「ことづて」を頼まない。
+	TestTrue(TEXT("始めは「魔物退治」を頼む"), GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Flow->GetState().OfferQuestId == TEXT("q_first_hunt"));
+	GameMode->AcceptQuestOffer(Message);
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		Quest->NotifyKill(TEXT("mon_001"));
+	}
+	TestTrue(TEXT("魔物退治を報告する"), GameMode->Talk(TEXT("talker_a"), Speaker, Line) && State(TEXT("q_first_hunt")) == EEvsQuestState::Rewarded);
+	TestTrue(TEXT("次に「ことづて」を頼む"), TalkAndAccept(TEXT("talker_a"), TEXT("q_message")));
+	GameMode->Talk(TEXT("talker_b"), Speaker, Line);
+	TestEqual(TEXT("相手（仮の旅人）に話すと報告待ち"), State(TEXT("q_message")), EEvsQuestState::Completed);
+	TestTrue(TEXT("報告できる"), GameMode->Talk(TEXT("talker_a"), Speaker, Line) && State(TEXT("q_message")) == EEvsQuestState::Rewarded);
+
+	// 護衛：連れている間は主人公について歩き、行き先の円に入ると報告待ち。失敗は無い。
+	AEvsTalker* Lost = GameMode->FindTalker(TEXT("talker_c"));
+	TestNotNull(TEXT("仮の迷子がいる"), Lost);
+	MoveLeaderToM(FVector2D(40.0, -36.0));
+	TestTrue(TEXT("仮の迷子が「迷子の道案内」を頼む"), TalkAndAccept(TEXT("talker_c"), TEXT("q_escort")));
+	GameMode->UpdateQuestGoals();
+	TestTrue(TEXT("受けると、ついて歩く"), Lost && Lost->IsFollowing());
+	const FVector2D Goal = Master->Get().FindQuest(TEXT("q_escort"))->TargetLocation;
+	MoveLeaderToM(Goal);
+	for (int32 Frame = 0; Frame < 60 * 12 && State(TEXT("q_escort")) == EEvsQuestState::Active; ++Frame)
+	{
+		Wrapper.TickTestWorld(1.f / 60.f);
+		if (Frame % 15 == 0)
+		{
+			GameMode->UpdateQuestGoals();
+		}
+	}
+	FVector2D LostM;
+	GameMode->GetTalkerLocationM(TEXT("talker_c"), LostM);
+	AddInfo(FString::Printf(TEXT("仮の迷子の位置 (%.1f, %.1f)m・行き先 (%.1f, %.1f)m"), LostM.X, LostM.Y, Goal.X, Goal.Y));
+	TestEqual(TEXT("連れて行き先に着くと報告待ち"), State(TEXT("q_escort")), EEvsQuestState::Completed);
+	TestTrue(TEXT("着いたら、ついて歩くのをやめる"), Lost && !Lost->IsFollowing());
+	TestTrue(TEXT("報告できる"), GameMode->Talk(TEXT("talker_c"), Speaker, Line) && State(TEXT("q_escort")) == EEvsQuestState::Rewarded);
+
+	// はじめから：連れていた人は元の場所へ戻り、クエストは受ける前に戻る。
+	GameMode->ResetForNewGame();
+	GameMode->GetTalkerLocationM(TEXT("talker_c"), LostM);
+	TestTrue(TEXT("はじめからで、仮の迷子は元の場所へ戻る"), LostM.Equals(FVector2D(40.0, -40.0), 0.5));
+	TestEqual(TEXT("はじめからで、クエストは受ける前に戻る"), State(TEXT("q_escort")), EEvsQuestState::Inactive);
 	Wrapper.DestroyTestWorld(true);
 	return true;
 }

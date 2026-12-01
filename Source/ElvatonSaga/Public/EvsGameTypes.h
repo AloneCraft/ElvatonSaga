@@ -167,6 +167,10 @@ UENUM()
 enum class EEvsQuestKind : uint8
 {
 	KillCount,	// 指定の種類の敵を指定の数だけ倒す
+	Collect,	// 品物を指定の数だけ持つ（報告のときに渡す）
+	Reach,		// 決めた場所の円の中へ入る
+	Talk,		// 決めた人に話しかける
+	Escort,		// 決めた人を連れて、決めた場所の円の中へ入る（失敗はない。DEC-183）
 };
 
 USTRUCT()
@@ -184,7 +188,16 @@ struct ELVATONSAGA_API FEvsQuestDef
 	UPROPERTY() FName RewardItem;
 	UPROPERTY() int32 RewardItemCount = 0;
 	UPROPERTY() int32 RewardExp = 0;
+	// 依頼人を置かないクエストだけが使う（いまは使っていない）。依頼人がいるクエストは、依頼人に話して受ける（DEC-183）。
 	UPROPERTY() bool AutoAccept = false;
+	// 依頼人（話せる人の ID）。話すと受けるかを聞き、目標を果たした後に話すと報酬を渡す。
+	UPROPERTY() FName Giver;
+	// 前提のクエスト。これの報酬を受け取るまで、依頼は出ない（13.07）。
+	UPROPERTY() FName RequiresQuest;
+	UPROPERTY() FName TargetItem;					// 集める：品物
+	UPROPERTY() FName TargetTalker;					// 話す：相手。護衛：連れて行く人
+	UPROPERTY() FVector2D TargetLocation = FVector2D::ZeroVector;	// たどり着く・護衛：場所（m。場面の中心から）
+	UPROPERTY() float TargetRadiusM = 5.f;
 };
 
 USTRUCT()
@@ -353,7 +366,7 @@ enum class EEvsQuestState : uint8
 {
 	Inactive,	// 未発生
 	Active,		// 進行中
-	Completed,	// 達成（報酬の受け取り前）
+	Completed,	// 目標を果たした（依頼人への報告待ち。DEC-183）
 	Rewarded,	// 報酬を受け取った
 };
 
