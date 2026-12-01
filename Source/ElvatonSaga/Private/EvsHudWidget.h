@@ -54,6 +54,7 @@ private:
 	EVisibility GetNameEntryVisibility() const;
 	float GetTextScale() const;
 	FText GetSettingsText() const;
+	FText GetHelpText() const;
 	void OnNameChanged(const FText& Text);
 	void OnNameCommitted(const FText& Text, ETextCommit::Type CommitType);
 	class AEvsPlayerController* GetEvsController() const;

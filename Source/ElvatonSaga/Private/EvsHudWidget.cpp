@@ -95,7 +95,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 				[
 					SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
-					.Text(FText::FromString(TEXT("WASD 移動 / マウス 視点 / ホイール 寄り引き / 左クリック・スペース 攻撃 / 右クリック 防御 / 左Shift 回避 / E 調べる / Q 回復薬\n1 追従 / 2 攻撃 / 3 待機 / P 一時停止 / Tab・Esc メニュー / I 持ち物（記録は保管所・ギルドで）")))
+					.Text(this, &SEvsHudWidget::GetHelpText)
 				])
 			]
 		]
@@ -454,6 +454,19 @@ float SEvsHudWidget::GetTextScale() const
 	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
 	const UEvsSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
 	return Settings ? EvsSettings::TextScale(Settings->Get()) : 1.f;
+}
+
+FText SEvsHudWidget::GetHelpText() const
+{
+	// 操作の案内（DEC-188）：変えられるキーは、設定のいまのキーで出す。
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
+	const UEvsSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
+	auto Key = [&Current](int32 Index) { return EvsSettings::KeyFor(Current, Index).ToString(); };
+	return FText::FromString(FString::Printf(
+		TEXT("WASD 移動 / マウス 視点 / ホイール 寄り引き / 左クリック・%s 攻撃 / 右クリック 防御 / %s 回避 / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
+		*Key(0), *Key(1), *Key(2), *Key(3), *Key(5), *Key(6), *Key(7), *Key(4), *Key(8), *Key(9)));
 }
 
 FText SEvsHudWidget::GetSettingsText() const

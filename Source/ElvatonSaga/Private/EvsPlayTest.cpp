@@ -526,6 +526,8 @@ namespace
 		float GuardHeldSpeed = -1.f;
 		bool DodgeTapped = false;
 		double DodgeTapElapsed = 0.0;
+		uint64 DodgeTapFrame = 0;
+		double DodgeTapReal = 0.0;
 		float DodgeScaleSeen = -1.f;
 		double DodgeMoved = -1.0;
 		float DodgeScaleAfter = -1.f;
@@ -981,6 +983,8 @@ namespace
 					{
 						DodgeTapped = true;
 						DodgeTapElapsed = GameSeconds();
+						DodgeTapFrame = GFrameCounter;
+						DodgeTapReal = FPlatformTime::Seconds();
 						SavedPos = HeroPos();
 						Tap(EKeys::LeftShift);
 					}
@@ -1011,8 +1015,13 @@ namespace
 			{
 				D = FString::Printf(TEXT("0.1 秒以内の倍率 %.2f（期待 0）・0.3 秒後までに進んだ距離 %.0fcm（期待 300 以上）・0.6 秒後の倍率 %.2f（期待 1）"),
 					DodgeScaleSeen, DodgeMoved, DodgeScaleAfter);
+				// 調べるための値（U14）：たたいてからのフレームの数と、実際の時計・ゲームの時計の進み。
+				D += FString::Printf(TEXT("・たたいてから %llu フレーム・実際 %.2f 秒・ゲーム %.2f 秒"),
+					(unsigned long long)(GFrameCounter - DodgeTapFrame), FPlatformTime::Seconds() - DodgeTapReal, GameSeconds() - DodgeTapElapsed);
 				return DodgeScaleSeen == 0.f && DodgeMoved >= 300.0 && FMath::IsNearlyEqual(DodgeScaleAfter, 1.f, 0.01f);
-			}, 0.0, 4.0 });
+			// 時間切れは実際の時計で 10 秒（回避そのものはゲームの時計で測る。機械が重くフレームが長いと、
+			// ゲームの時計の進みに 1 フレームあたりの上限がかかり、実際の 4 秒ではゲームの 0.6 秒に届かないことがあった。U14）。
+			}, 0.0, 10.0 });
 
 		// 7. 戦闘とレベルアップ
 		Steps.Add({ TEXT("2 で号令「攻撃」"), [this]() { Tap(EKeys::Two); }, nullptr,
