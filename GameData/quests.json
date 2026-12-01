@@ -3,9 +3,9 @@
     {
       "id": "q_first_hunt",
       "title": "魔物退治",
-      "description": "近くに現れた魔物を10体倒す。",
+      "description": "近くに現れたアイレスワームを10体倒す。",
       "kind": "KillCount",
-      "targetUnitType": "enemy_grunt",
+      "targetUnitType": "mon_001",
       "targetCount": 10,
       "rewardGold": 100,
       "rewardItem": "potion",

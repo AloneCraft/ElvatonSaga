@@ -11,7 +11,7 @@
   },
   "enemyGroups": [
     {
-      "unitType": "enemy_grunt",
+      "unitType": "mon_001",
       "count": 12,
       "center": {
         "x": 120,
@@ -20,7 +20,7 @@
       "spreadM": 12
     },
     {
-      "unitType": "enemy_grunt",
+      "unitType": "mon_003",
       "count": 10,
       "center": {
         "x": -60,
@@ -29,7 +29,7 @@
       "spreadM": 10
     },
     {
-      "unitType": "enemy_grunt",
+      "unitType": "mon_005",
       "count": 8,
       "center": {
         "x": -200,
@@ -38,7 +38,7 @@
       "spreadM": 10
     },
     {
-      "unitType": "enemy_brute",
+      "unitType": "mon_009",
       "count": 3,
       "center": {
         "x": -200,
@@ -47,7 +47,7 @@
       "spreadM": 6
     },
     {
-      "unitType": "enemy_caster",
+      "unitType": "mon_004",
       "count": 2,
       "center": {
         "x": -60,

@@ -116,7 +116,7 @@ def main():
             'name': m['name'],
             'team': 'Enemy',
             'maxHp': round(hp * HP_SCALE),
-            'attack': round(6 + hp / 150),       # 【暫定】原作の資料に無い。HP から仮に決める
+            'attack': round(3 + hp / 300),       # 【暫定】原作の資料に無い。HP から仮に決める（DEC-182 で 6＋HP/150 から下げた）
             'defense': round(hp / 600),          # 【暫定】同上
             'rangeM': 1.4,
             'intervalSec': 1.3,

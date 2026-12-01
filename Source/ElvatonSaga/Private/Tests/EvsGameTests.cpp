@@ -361,13 +361,14 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("敵の数が、倒した数だけ減っている"), Units->GetAliveCount(EEvsTeam::Enemy), ExpectedEnemies - Battle->GetTotalKills());
 
 		// 倒した結果が、ほかの仕組みへ届いている。
-		const FEvsUnitTypeDef* Grunt = Master->Get().FindUnitType(TEXT("enemy_grunt"));
+		// 最初の群れの種類（いまは図鑑の敵。DEC-182）のお金で数える。
+		const FEvsUnitTypeDef* FirstType = Master->Get().FindUnitType(Group.UnitType);
 		const FEvsQuestDef* QuestDef = Master->Get().FindQuest(TEXT("q_first_hunt"));
 		QuestProgress = EvsQuest::Find(Quest->GetLog(), TEXT("q_first_hunt"));
 		TestTrue(TEXT("クエストが達成され、報酬を受け取っている"), QuestProgress && QuestProgress->State == EEvsQuestState::Rewarded);
-		if (Grunt && QuestDef)
+		if (FirstType && QuestDef)
 		{
-			TestEqual(TEXT("所持金 ＝ 倒した数 × 敵のお金 ＋ クエストの報酬"), Inventory->GetState().Gold, Battle->GetTotalKills() * Grunt->GoldReward + QuestDef->RewardGold);
+			TestEqual(TEXT("所持金 ＝ 倒した数 × 敵のお金 ＋ クエストの報酬"), Inventory->GetState().Gold, Battle->GetTotalKills() * FirstType->GoldReward + QuestDef->RewardGold);
 			TestEqual(TEXT("クエストの報酬の品物が入っている"), Inventory->GetCount(QuestDef->RewardItem), QuestDef->RewardItemCount);
 		}
 		const FEvsPartyMember* Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
