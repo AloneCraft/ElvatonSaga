@@ -178,6 +178,34 @@ const FEvsPartyMember* EvsParty::FindProtagonist(const FEvsPartyRoster& Roster)
 	return Roster.Members.FindByPredicate([](const FEvsPartyMember& Member) { return Member.Protagonist; });
 }
 
+bool EvsParty::NormalizeHeroName(const FString& In, const FString& Fallback, FString& OutName, FString& OutError)
+{
+	const FString Trimmed = In.TrimStartAndEnd();
+	if (Trimmed.IsEmpty())
+	{
+		OutName = Fallback;
+		return true;
+	}
+	if (Trimmed.Len() > MaxHeroNameLength)
+	{
+		OutError = FString::Printf(TEXT("名前は %d 文字までです"), MaxHeroNameLength);
+		return false;
+	}
+	OutName = Trimmed;
+	return true;
+}
+
+bool EvsParty::SetProtagonistName(FEvsPartyRoster& Roster, const FString& Name)
+{
+	FEvsPartyMember* Hero = Roster.Members.FindByPredicate([](const FEvsPartyMember& Member) { return Member.Protagonist; });
+	if (!Hero || Name.IsEmpty())
+	{
+		return false;
+	}
+	Hero->Name = Name;
+	return true;
+}
+
 // ---------------- クエスト ----------------
 
 FEvsQuestProgress* EvsQuest::Find(FEvsQuestLog& Log, FName QuestId)
@@ -368,6 +396,30 @@ bool EvsQuest::ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def)
 }
 
 // ---------------- 保存 ----------------
+
+FString EvsSave::SlotBaseName(int32 Index)
+{
+	if (Index >= 0 && Index < ManualSlotCount)
+	{
+		return FString::Printf(TEXT("slot%d"), Index + 1);
+	}
+	return Index == AutoSlotIndex ? FString(TEXT("auto")) : FString();
+}
+
+FEvsSaveSummary EvsSave::Summarize(const FEvsSaveData& Data)
+{
+	FEvsSaveSummary Summary;
+	Summary.bExists = true;
+	Summary.bReadable = true;
+	Summary.SavedAt = Data.SavedAt;
+	Summary.PlayTimeSec = Data.PlayTimeSec;
+	if (const FEvsPartyMember* Hero = Data.Roster.Members.FindByPredicate([](const FEvsPartyMember& M) { return M.Protagonist; }))
+	{
+		Summary.HeroName = Hero->Name;
+		Summary.HeroLevel = Hero->Level;
+	}
+	return Summary;
+}
 
 bool EvsSave::ToJson(const FEvsSaveData& Data, FString& OutJson)
 {
@@ -1161,9 +1213,29 @@ const TCHAR* EvsWorldTime::WeatherName(EEvsWeather Weather)
 
 // ---------------- EvsScreenFlow ----------------
 
-bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)
+bool EvsScreenFlow::BeginNameEntry(FEvsScreenFlowState& State)
 {
 	if (State.Screen != EEvsScreen::Title)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::NameEntry;
+	return true;
+}
+
+bool EvsScreenFlow::CancelNameEntry(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::NameEntry)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Title;
+	return true;
+}
+
+bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Title && State.Screen != EEvsScreen::NameEntry)
 	{
 		return false;
 	}
@@ -1259,6 +1331,53 @@ bool EvsScreenFlow::ToggleShopSelling(FEvsScreenFlowState& State)
 void EvsScreenFlow::ClampShopCursor(FEvsScreenFlowState& State, int32 ItemCount)
 {
 	State.ShopCursor = FMath::Clamp(State.ShopCursor, 0, FMath::Max(0, ItemCount - 1));
+}
+
+bool EvsScreenFlow::OpenSaveSlots(FEvsScreenFlowState& State, bool bLoad)
+{
+	const EEvsScreen Need = bLoad ? EEvsScreen::Title : EEvsScreen::Playing;
+	if (State.Screen != Need)
+	{
+		return false;
+	}
+	State.SlotsReturnScreen = State.Screen;
+	State.Screen = EEvsScreen::SaveSlots;
+	State.bSlotsLoad = bLoad;
+	State.SlotCursor = 0;
+	return true;
+}
+
+bool EvsScreenFlow::CloseSaveSlots(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::SaveSlots)
+	{
+		return false;
+	}
+	State.Screen = State.SlotsReturnScreen;
+	State.SlotCursor = 0;
+	return true;
+}
+
+bool EvsScreenFlow::MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction)
+{
+	if (State.Screen != EEvsScreen::SaveSlots || Direction == 0)
+	{
+		return false;
+	}
+	const int32 Count = State.bSlotsLoad ? EvsSave::SlotCount : EvsSave::ManualSlotCount;
+	State.SlotCursor = ((State.SlotCursor + (Direction > 0 ? 1 : -1)) % Count + Count) % Count;
+	return true;
+}
+
+bool EvsScreenFlow::ReturnToTitle(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Menu)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Title;
+	State.Tab = EEvsMenuTab::Party;
+	return true;
 }
 
 bool EvsScreenFlow::OpenQuestOffer(FEvsScreenFlowState& State, FName QuestId)

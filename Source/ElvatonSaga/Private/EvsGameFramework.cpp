@@ -239,6 +239,10 @@ void AEvsServicePoint::BeginPlay()
 	{
 		Color = FLinearColor(0.20f, 0.55f, 0.85f);
 	}
+	else if (Def.Kind == EEvsServiceKind::SoulVault)
+	{
+		Color = FLinearColor(0.85f, 0.85f, 0.95f);
+	}
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -247,7 +251,8 @@ void AEvsServicePoint::BeginPlay()
 
 FString AEvsServicePoint::GetLabel() const
 {
-	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場") : Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる") : TEXT("店");
+	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場")
+		: Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる・記録する") : Def.Kind == EEvsServiceKind::SoulVault ? TEXT("記録する") : TEXT("店");
 	return FString::Printf(TEXT("%s（%s・E で使う）"), *Def.Name, Kind);
 }
 
@@ -690,8 +695,6 @@ void AEvsPlayerController::EnsureInputObjects()
 	OrderFollowAction = MakeAction(TEXT("IA_OrderFollow"), EInputActionValueType::Boolean, true);
 	OrderAttackAction = MakeAction(TEXT("IA_OrderAttack"), EInputActionValueType::Boolean, true);
 	OrderHoldAction = MakeAction(TEXT("IA_OrderHold"), EInputActionValueType::Boolean, true);
-	SaveAction = MakeAction(TEXT("IA_Save"), EInputActionValueType::Boolean, true);
-	LoadAction = MakeAction(TEXT("IA_Load"), EInputActionValueType::Boolean, true);
 	InventoryAction = MakeAction(TEXT("IA_Inventory"), EInputActionValueType::Boolean, true);
 	PotionAction = MakeAction(TEXT("IA_Potion"), EInputActionValueType::Boolean, false);
 	// 題名とメニューの操作。ゲームを止めている間に使うので、止まっていても受ける。
@@ -750,8 +753,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(OrderFollowAction, EKeys::One);
 	MappingContext->MapKey(OrderAttackAction, EKeys::Two);
 	MappingContext->MapKey(OrderHoldAction, EKeys::Three);
-	MappingContext->MapKey(SaveAction, EKeys::F5);
-	MappingContext->MapKey(LoadAction, EKeys::F9);
+	// F5・F9 の保存と読み込みはやめた。記録は保管所とギルドで、読み込みは題名の「つづきから」で行う（DEC-186）。
 	MappingContext->MapKey(InventoryAction, EKeys::I);
 	MappingContext->MapKey(PotionAction, EKeys::Q);
 	MappingContext->MapKey(ConfirmAction, EKeys::Enter);
@@ -801,8 +803,6 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(OrderFollowAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderFollow);
 	Input->BindAction(OrderAttackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderAttack);
 	Input->BindAction(OrderHoldAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderHold);
-	Input->BindAction(SaveAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnSave);
-	Input->BindAction(LoadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnLoad);
 	Input->BindAction(InventoryAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnToggleInventory);
 	Input->BindAction(PotionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnUsePotion);
 	Input->BindAction(ConfirmAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnConfirm);
@@ -1093,41 +1093,42 @@ void AEvsPlayerController::OnPartyOrderTarget()
 	}
 }
 
-void AEvsPlayerController::OnSave()
+void AEvsPlayerController::FocusNameEntry()
 {
-	if (!CanUseGameplayInput())
+	AEvsHUD* Hud = Cast<AEvsHUD>(GetHUD());
+	const TSharedPtr<SWidget> Box = Hud ? Hud->GetNameEntryWidget() : nullptr;
+	if (!Box.IsValid())
 	{
-		return;
+		return;	// 画面のない実行。名前の欄が無くても Enter で始められる
 	}
-	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
-	AEvsPlayerCharacter* Hero = GetEvsCharacter();
-	if (!Save || !Hero)
-	{
-		return;
-	}
-	FString Error;
-	if (Save->SaveToSlot(AEvsGameMode::GetDefaultSaveSlot(), Hero->GetFeetLocation(), Error))
-	{
-		Notify(TEXT("保存しました"));
-	}
-	else
-	{
-		Notify(FString::Printf(TEXT("保存できませんでした：%s"), *Error));
-	}
+	Hud->ClearNameEntry();
+	// 日本語の入力（IME）を受けるため、名前の画面の間は入力を文字の欄だけへ向ける。
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(Box);
+	SetInputMode(Mode);
 }
 
-void AEvsPlayerController::OnLoad()
+void AEvsPlayerController::ConfirmNameEntry()
 {
-	if (!CanUseGameplayInput())
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::NameEntry)
 	{
 		return;
 	}
-	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
 	FString Message;
-	if (GameMode)
+	if (Flow->FinishNameEntry(Message))
 	{
-		GameMode->LoadFromDefaultSlot(Message);
-		Notify(Message);
+		SetInputMode(FInputModeGameOnly());
+	}
+	Notify(Message);
+}
+
+void AEvsPlayerController::CancelNameEntry()
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (Flow && Flow->CancelNameEntry())
+	{
+		SetInputMode(FInputModeGameOnly());
 	}
 }
 
@@ -1156,9 +1157,38 @@ void AEvsPlayerController::OnConfirm()
 	{
 		return;
 	}
-	if (Flow->StartNewGame())
+	// 題名で Enter：名前を入れる画面へ。名前の画面で Enter：その名前で始める（DEC-187）。
+	if (Flow->GetState().Screen == EEvsScreen::Title)
 	{
-		Notify(TEXT("はじめから始めます"));
+		if (Flow->BeginNameEntry())
+		{
+			FocusNameEntry();
+		}
+		return;
+	}
+	if (Flow->GetState().Screen == EEvsScreen::NameEntry)
+	{
+		ConfirmNameEntry();
+		return;
+	}
+	// 記録の枠の画面：選んだ枠へ記録する／選んだ枠から始める（DEC-186）。
+	if (Flow->GetState().Screen == EEvsScreen::SaveSlots)
+	{
+		if (AEvsGameMode* SaveMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+		{
+			FString Message;
+			SaveMode->ConfirmSaveSlot(Message);
+			Notify(Message);
+		}
+		return;
+	}
+	// メニューの「設定」で Enter：題名へ戻る（DEC-186）。
+	if (Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Settings)
+	{
+		if (Flow->ReturnToTitle())
+		{
+			Notify(TEXT("題名へ戻りました"));
+		}
 		return;
 	}
 	// 依頼の画面：受ける（DEC-183）。
@@ -1262,6 +1292,14 @@ void AEvsPlayerController::OnMenu()
 	{
 		Flow->CloseShop();	// 店の一覧を出る（DEC-181）
 	}
+	else if (Flow->GetState().Screen == EEvsScreen::SaveSlots)
+	{
+		Flow->CloseSaveSlots();	// 記録の枠の画面を閉じる（DEC-186）
+	}
+	else if (Flow->GetState().Screen == EEvsScreen::NameEntry)
+	{
+		CancelNameEntry();	// 名前を入れずに題名へ戻る（DEC-187）
+	}
 	else if (Flow->GetState().Screen == EEvsScreen::QuestOffer)
 	{
 		// 依頼を断る（DEC-183）。
@@ -1299,6 +1337,10 @@ void AEvsPlayerController::OnCursorUp()
 	{
 		ShopFlow->MoveShopCursor(-1, ShopMode->GetShopListCount());
 	}
+	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::SaveSlots)
+	{
+		ShopFlow->MoveSlotCursor(-1);
+	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
 		Battle->MoveCommandCursor(-1);
@@ -1327,6 +1369,10 @@ void AEvsPlayerController::OnCursorDown()
 	if (ShopFlow && ShopMode && ShopFlow->GetState().Screen == EEvsScreen::Shop)
 	{
 		ShopFlow->MoveShopCursor(1, ShopMode->GetShopListCount());
+	}
+	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::SaveSlots)
+	{
+		ShopFlow->MoveSlotCursor(1);
 	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
@@ -1504,6 +1550,19 @@ void AEvsPlayerController::OnUsePotion()
 }
 
 // ================= AEvsHUD =================
+
+TSharedPtr<SWidget> AEvsHUD::GetNameEntryWidget() const
+{
+	return Widget.IsValid() ? StaticCastSharedPtr<SWidget>(Widget->GetNameBox()) : nullptr;
+}
+
+void AEvsHUD::ClearNameEntry()
+{
+	if (Widget.IsValid())
+	{
+		Widget->ClearNameBox();
+	}
+}
 
 void AEvsHUD::BeginPlay()
 {
@@ -1794,6 +1853,10 @@ bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 		{
 			FString Message;
 			const bool bReported = Quests->Report(ReportDef->Id, Message);
+			if (bReported)
+			{
+				AutoSave(TEXT("クエストを報告した"));
+			}
 			QuestLine = bReported ? FString::Printf(TEXT("【仮】ありがとう。お礼です。（%s）"), *Message) : FString::Printf(TEXT("【仮】%s"), *Message);
 		}
 		else if (const FEvsQuestDef* Offer = Quests->FindOfferFor(TalkerId); Offer && Flow && Flow->OpenQuestOffer(Offer->Id))
@@ -2004,15 +2067,34 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		const int32 Down = EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down);
 		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。全員が回復した%s"), *Def->Name, Def->Price,
 			Down > 0 ? *FString::Printf(TEXT("（戦闘不能の仲間 %d 人はマジックギルドで生き返らせる）"), Down) : TEXT(""));
+		AutoSave(TEXT("宿に泊まった"));
+		return true;
+	}
+	case EEvsServiceKind::SoulVault:
+	{
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (!Flow || !Flow->OpenSaveSlots(false))
+		{
+			OutMessage = Def->Name + TEXT("：いまは記録できません");
+			return false;
+		}
+		OutMessage = Def->Name + TEXT("：どこに きろくしますか？");
 		return true;
 	}
 	case EEvsServiceKind::Guild:
 	{
 		FEvsPartyRoster Roster = Party->GetRoster();
 		int32 Revived = 0;
+		// 原作どおり、ギルドでも記録できる（DEC-186）。生き返らせる人がいなくても、記録の画面は開く。
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
 		if (!EvsServices::ReviveAtGuild(Roster, Items, Def->Price, Revived, Error))
 		{
 			OutMessage = Def->Name + TEXT("：") + Error;
+			if (Flow && Flow->OpenSaveSlots(false))
+			{
+				OutMessage += TEXT("。どこに きろくしますか？");
+				return true;
+			}
 			return false;
 		}
 		Party->SetRoster(Roster);
@@ -2021,6 +2103,10 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		const int32 Left = EvsParty::CountByState(Roster, EEvsMemberState::Down);
 		OutMessage = FString::Printf(TEXT("%s：%d 人を生き返らせた（%d 払った）%s"), *Def->Name, Revived, Revived * Def->Price,
 			Left > 0 ? *FString::Printf(TEXT("。お金が足りず %d 人は戦闘不能のまま"), Left) : TEXT(""));
+		if (Flow && Flow->OpenSaveSlots(false))
+		{
+			OutMessage += TEXT("。どこに きろくしますか？");
+		}
 		return true;
 	}
 	case EEvsServiceKind::Recruiter:
@@ -2515,23 +2601,58 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	return true;
 }
 
-const FString& AEvsGameMode::GetDefaultSaveSlot()
-{
-	// 遊びの試験（-EvsPlayTest）の間は、利用者の保存を上書きしないよう別の枠を使う。
-	return EvsPlayTest::SaveSlotName();
-}
-
-bool AEvsGameMode::LoadFromDefaultSlot(FString& OutMessage)
+bool AEvsGameMode::SaveToSlotIndex(int32 Index, FString& OutMessage)
 {
 	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
-	if (!Save)
+	const FString Slot = UEvsSaveSubsystem::SlotName(Index);
+	if (!Save || Slot.IsEmpty())
 	{
-		OutMessage = TEXT("読み込めませんでした：保存の仕組みがありません");
+		OutMessage = TEXT("記録できませんでした：枠がありません");
+		return false;
+	}
+	// 主人公の足元。主人公のアクターがいない（自動試験）なら、主人公の人物の位置。
+	FVector Location = FVector::ZeroVector;
+	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		Location = Units->GetLeaderLocation();
+	}
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		Location = It->GetFeetLocation();
+	}
+	FString Error;
+	if (!Save->SaveToSlot(Slot, Location, Error))
+	{
+		OutMessage = FString::Printf(TEXT("記録できませんでした：%s"), *Error);
+		return false;
+	}
+	OutMessage = Index == EvsSave::AutoSlotIndex ? FString(TEXT("自動で記録しました")) : FString::Printf(TEXT("%d に記録しました"), Index + 1);
+	return true;
+}
+
+bool AEvsGameMode::AutoSave(const TCHAR* Reason)
+{
+	FString Message;
+	const bool bSaved = SaveToSlotIndex(EvsSave::AutoSlotIndex, Message);
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		Notice->Post(FString::Printf(TEXT("%s（%s）"), *Message, Reason));
+	}
+	return bSaved;
+}
+
+bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
+{
+	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
+	const FString Slot = UEvsSaveSubsystem::SlotName(Index);
+	if (!Save || Slot.IsEmpty())
+	{
+		OutMessage = TEXT("読み込めませんでした：枠がありません");
 		return false;
 	}
 	FString Error;
 	FVector Location;
-	if (!Save->LoadFromSlot(GetDefaultSaveSlot(), Location, Error))
+	if (!Save->LoadFromSlot(Slot, Location, Error))
 	{
 		OutMessage = FString::Printf(TEXT("読み込めませんでした：%s"), *Error);
 		return false;
@@ -2540,10 +2661,44 @@ bool AEvsGameMode::LoadFromDefaultSlot(FString& OutMessage)
 	{
 		It->SetActorLocation(Location + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
 	}
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>(); Units && !Units->GetLeaderActor())
+	{
+		Units->SetLeaderLocation(Location);	// 主人公のアクターのいない自動試験
+	}
 	RegisterBehaviors();	// 保存した行動プログラムを登録し直す
 	RebuildUnitsFromState();
-	OutMessage = TEXT("読み込みました");
+	// 護衛で連れていた人は、置かれた場所へ戻す（連れている間なら、次の確かめで主人公の後ろへ移る）。
+	for (AEvsTalker* Talker : Talkers)
+	{
+		if (Talker)
+		{
+			Talker->ResetToHome();
+		}
+	}
+	TalkerLineIndex.Reset();
+	TalkerVariant.Reset();
+	OutMessage = Index == EvsSave::AutoSlotIndex ? FString(TEXT("自動の記録から始めます")) : FString::Printf(TEXT("%d の記録から始めます"), Index + 1);
 	return true;
+}
+
+bool AEvsGameMode::ConfirmSaveSlot(FString& OutMessage)
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::SaveSlots)
+	{
+		return false;
+	}
+	const int32 Index = Flow->GetState().SlotCursor;
+	if (Flow->GetState().bSlotsLoad)
+	{
+		return Flow->ContinueFromSlot(Index, OutMessage);
+	}
+	const bool bSaved = SaveToSlotIndex(Index, OutMessage);
+	if (bSaved)
+	{
+		Flow->CloseSaveSlots();
+	}
+	return bSaved;
 }
 
 void AEvsGameMode::SetupTitleScreen()

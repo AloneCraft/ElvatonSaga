@@ -14,5 +14,5 @@ namespace EvsPlayTest
 	// 題名画面を出した後に呼ぶ。
 	void Start(AEvsGameMode* GameMode);
 	// 保存の枠の名前。遊びの試験の間は、利用者の保存を上書きしないよう別の枠を使う。
-	const FString& SaveSlotName();
+	// 遊びの試験の記録の枠は「playtest_」の付いた名前（UEvsSaveSubsystem::SlotName。DEC-186）。
 }

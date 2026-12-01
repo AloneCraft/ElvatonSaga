@@ -63,6 +63,11 @@ namespace EvsParty
 	ELVATONSAGA_API bool RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API int32 CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State);
 	ELVATONSAGA_API const FEvsPartyMember* FindProtagonist(const FEvsPartyRoster& Roster);
+	// 主人公の名前（原作どおり 5 文字まで。DEC-187）。前後の空白を除き、空なら Fallback。長すぎれば false と理由。
+	inline constexpr int32 MaxHeroNameLength = 5;
+	ELVATONSAGA_API bool NormalizeHeroName(const FString& In, const FString& Fallback, FString& OutName, FString& OutError);
+	// 名簿の主人公の名前を変える。主人公がいなければ false。
+	ELVATONSAGA_API bool SetProtagonistName(FEvsPartyRoster& Roster, const FString& Name);
 	// この人が使う行動プログラムの名前。個別の上書きがあればそれ、なければ役割（人物の種類）のもの。
 	ELVATONSAGA_API FString BehaviorNameFor(const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type);
 	// 個別のプログラムの名前（person_<人物ID>）。
@@ -126,9 +131,28 @@ namespace EvsQuest
 	ELVATONSAGA_API bool Validate(const TArray<FEvsQuestDef>& Defs, TArray<FString>& OutErrors);
 }
 
+// 保存の枠の中身の要約（題名の「つづきから」と、記録の画面で並べる。DEC-186）。
+struct FEvsSaveSummary
+{
+	bool bExists = false;		// ファイルがある
+	bool bReadable = false;		// 読める（壊れていない・新しすぎない）
+	FString SavedAt;			// 保存した日時（ISO 8601）
+	double PlayTimeSec = 0.0;
+	FString HeroName;
+	int32 HeroLevel = 0;
+};
+
 namespace EvsSave
 {
 	inline constexpr int32 CurrentFormatVersion = 1;
+	// 枠（DEC-186）：手で記録する枠が 3 つ（0〜2）と、自動の枠が 1 つ（3）。
+	inline constexpr int32 ManualSlotCount = 3;
+	inline constexpr int32 AutoSlotIndex = 3;
+	inline constexpr int32 SlotCount = 4;
+	// 枠の番号からファイルの名前の元（slot1〜slot3・auto）。範囲の外は空。
+	ELVATONSAGA_API FString SlotBaseName(int32 Index);
+	// 要約を作る（名簿の主人公の名前とレベル、日時、遊んだ時間）。
+	ELVATONSAGA_API FEvsSaveSummary Summarize(const FEvsSaveData& Data);
 
 	ELVATONSAGA_API bool ToJson(const FEvsSaveData& Data, FString& OutJson);
 	// 新しすぎる版・壊れた内容は読み込まず、理由を返す。
@@ -326,6 +350,8 @@ enum class EEvsScreen : uint8
 	Menu,		// メニュー。ゲームは止まっている
 	Shop,		// 店の一覧（「なにを かいますか？」。DEC-181）。ゲームは止まっている
 	QuestOffer,	// 依頼を受けるかを聞く（Enter うける・Esc ことわる。DEC-183）。ゲームは止まっている
+	SaveSlots,	// 記録の枠を選ぶ（保管所・ギルドで記録する／題名の「つづきから」で選ぶ。DEC-186）。ゲームは止まっている
+	NameEntry,	// 「はじめから」で主人公の名前を入れる（DEC-187）。ゲームは止まっている
 };
 
 enum class EEvsMenuTab : uint8
@@ -347,11 +373,17 @@ struct FEvsScreenFlowState
 	int32 ShopCursor = 0;	// 店の一覧で選んでいる品の番号
 	FName OfferQuestId;	// 受けるかを聞いているクエスト（依頼の画面のときだけ意味がある）
 	bool bShopSelling = false;	// 店の一覧が「うる」のとき true（←→ で切り替える。DEC-184）
+	bool bSlotsLoad = false;	// 枠の画面が「つづきから」（読み込む）のとき true。記録するときは false
+	int32 SlotCursor = 0;		// 枠の画面で選んでいる枠（記録は 0〜2、読み込みは 0〜3）
+	EEvsScreen SlotsReturnScreen = EEvsScreen::Playing;	// 枠の画面を閉じたときに戻る画面
 };
 
 namespace EvsScreenFlow
 {
-	// 題名から「はじめから」。題名のときだけ移れる。
+	// 題名から「はじめから」を選ぶと、名前を入れる画面へ（DEC-187）。戻ると題名へ。
+	ELVATONSAGA_API bool BeginNameEntry(FEvsScreenFlowState& State);
+	ELVATONSAGA_API bool CancelNameEntry(FEvsScreenFlowState& State);
+	// 遊び始める。題名か、名前を入れる画面のときだけ移れる。
 	ELVATONSAGA_API bool StartNew(FEvsScreenFlowState& State);
 	// 題名から「つづきから」。保存があるときだけ移れる（読み込みそのものは呼び出し側が行う）。
 	ELVATONSAGA_API bool CanContinue(const FEvsScreenFlowState& State, bool bSaveExists);
@@ -368,6 +400,13 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API bool ToggleShopSelling(FEvsScreenFlowState& State);
 	// 並びが短くなったとき（最後の 1 つを売ったなど）、選んでいる行を並びの中へ収める。
 	ELVATONSAGA_API void ClampShopCursor(FEvsScreenFlowState& State, int32 ItemCount);
+	// 枠の画面（DEC-186）：記録は遊んでいるときだけ、読み込みは題名のときだけ開ける。閉じると元の画面へ戻る。
+	ELVATONSAGA_API bool OpenSaveSlots(FEvsScreenFlowState& State, bool bLoad);
+	ELVATONSAGA_API bool CloseSaveSlots(FEvsScreenFlowState& State);
+	// 枠の画面で ↑↓。端で反対の端へ回る（記録は 3 枠、読み込みは自動を入れて 4 枠）。
+	ELVATONSAGA_API bool MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction);
+	// メニューから題名へ戻る（設定の項目で Enter。DEC-186）。
+	ELVATONSAGA_API bool ReturnToTitle(FEvsScreenFlowState& State);
 	// 遊んでいるときだけ、依頼を受けるかを聞く画面を開ける。閉じると遊びへ戻る。
 	ELVATONSAGA_API bool OpenQuestOffer(FEvsScreenFlowState& State, FName QuestId);
 	ELVATONSAGA_API bool CloseQuestOffer(FEvsScreenFlowState& State);

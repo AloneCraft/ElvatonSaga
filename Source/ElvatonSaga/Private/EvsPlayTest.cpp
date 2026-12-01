@@ -77,7 +77,8 @@ namespace
 		{
 			const TCHAR* Table[][2] = {
 				{ TEXT("題名画面が出て"), TEXT("title") },
-				{ TEXT("Enter で「はじめから」"), TEXT("start") },
+				{ TEXT("名前を入れる画面"), TEXT("name") },
+				{ TEXT("名前を入れずに Enter"), TEXT("start") },
 				{ TEXT("E で話す"), TEXT("talk") },
 				{ TEXT("E で宝箱を開ける"), TEXT("chest") },
 				{ TEXT("Tab でメニュー"), TEXT("menu") },
@@ -86,7 +87,7 @@ namespace
 				{ TEXT("P で一時停止すると"), TEXT("pause") },
 				{ TEXT("E で店を使い"), TEXT("shop") },
 				{ TEXT("E で宿に泊まる"), TEXT("inn") },
-				{ TEXT("F9 で読み込む"), TEXT("load") },
+				{ TEXT("記録から始める"), TEXT("load") },
 			};
 			for (const auto& Row : Table)
 			{
@@ -504,6 +505,7 @@ namespace
 		float SavedArm = 0.f;
 		int32 SavedCount = 0;
 		FName SoldItem;		// 店で売った品（DEC-184）
+		double WalkedBeforeLoad = 0.0;	// 記録の後、読み込む前に S で 1 秒歩けた距離（cm）
 		int32 SoldPrice = 0;
 		int32 SavedGold = 0;
 		int32 SavedKills = 0;
@@ -552,6 +554,7 @@ namespace
 		const FEvsServiceDef Shop = FindService(EEvsServiceKind::Shop);
 		const FEvsServiceDef Inn = FindService(EEvsServiceKind::Inn);
 		const FEvsServiceDef Recruiter = FindService(EEvsServiceKind::Recruiter);
+		const FEvsServiceDef Vault = FindService(EEvsServiceKind::SoulVault);
 		const FEvsEnemyGroupDef Enemies = Def->EnemyGroups.Num() > 0 ? Def->EnemyGroups[0] : FEvsEnemyGroupDef();
 		const FName Potion(TEXT("potion"));
 
@@ -561,8 +564,16 @@ namespace
 		Steps.Add({ TEXT("題名で W を押しても、主人公は動かない"),
 			[this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
 			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 1.0 });
-		Steps.Add({ TEXT("Enter で「はじめから」"), [this]() { Tap(EKeys::Enter); }, nullptr,
-			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); }, 0.5 });
+		Steps.Add({ TEXT("Enter で「はじめから」を選ぶと、名前を入れる画面になる（DEC-187）"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（6 名前）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::NameEntry && WorldPaused(); }, 0.5 });
+		Steps.Add({ TEXT("名前を入れずに Enter で始めると、主人公の名前のまま"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* Hero = Party ? EvsParty::FindProtagonist(Party->GetRoster()) : nullptr;
+				D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d・名前 %s"), (int32)Screen(), WorldPaused(), Hero ? *Hero->Name : TEXT("?"));
+				return Screen() == EEvsScreen::Playing && !WorldPaused() && Hero && Hero->Name == TEXT("主人公");
+			}, 0.5 });
 
 		// 2. 歩く・カメラ
 		Steps.Add({ TEXT("W を押し続けると、カメラの前へ歩く"),
@@ -1140,19 +1151,59 @@ namespace
 				return SavedGold >= Inn.Price ? Gold() == SavedGold - Inn.Price : Gold() == SavedGold;
 			} });
 
-		// 10. 保存と読み込み
-		Steps.Add({ TEXT("F5 で保存する"),
-			[this, Potion]() { SavedPos = HeroPos(); SavedGold = Gold(); SavedPotions = ItemCount(Potion); Tap(EKeys::F5); }, nullptr,
+		// 10. 記録と読み込み（DEC-186）：宿の後は自動の枠に記録される。保管所で 1 に記録し、歩いた後、題名へ戻って「つづきから」で 1 を選ぶ。
+		Steps.Add({ TEXT("宿に泊まると、自動の枠に記録される"), nullptr, nullptr,
 			[this](FString& D)
 			{
-				const FString Path = UEvsSaveSubsystem::GetSlotPath(EvsPlayTest::SaveSlotName());
-				D = FString::Printf(TEXT("保存の枠 %s・ファイル %d・表示はライトありのまま %d（表示の種類 %d）"), *EvsPlayTest::SaveSlotName(), FPaths::FileExists(Path), ViewIsLit(), ViewMode());
-				return FPaths::FileExists(Path) && RecentNotices(1).Contains(TEXT("保存しました")) && ViewIsLit();
+				const FString Path = UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex));
+				D = FString::Printf(TEXT("自動の枠 %s・ファイル %d"), *UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex), FPaths::FileExists(Path));
+				return FPaths::FileExists(Path);
 			} });
-		Steps.Add({ TEXT("保存の後に S で歩いて、保存した位置から離れる"),
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Vault.Name), [this, Vault]() { return M(Vault.Location); }, 150.0, 30.0));
+		Steps.Add({ TEXT("E で保管所を使うと、記録の枠の画面が開き、ゲームが止まる"),
+			[this, Potion]() { SavedPos = HeroPos(); SavedGold = Gold(); SavedPotions = ItemCount(Potion); Tap(EKeys::E); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+				D = FString::Printf(TEXT("画面 %d（5 枠）・読み込み %d・止まっている %d"), (int32)Screen(), F && F->GetState().bSlotsLoad, WorldPaused());
+				return Screen() == EEvsScreen::SaveSlots && F && !F->GetState().bSlotsLoad && WorldPaused();
+			} });
+		Steps.Add({ TEXT("Enter で 1 に記録する"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D)
+			{
+				const FString Path = UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(0));
+				D = FString::Printf(TEXT("枠 %s・ファイル %d・画面 %d・表示はライトありのまま %d（表示の種類 %d）"), *UEvsSaveSubsystem::SlotName(0), FPaths::FileExists(Path), (int32)Screen(), ViewIsLit(), ViewMode());
+				return FPaths::FileExists(Path) && Screen() == EEvsScreen::Playing && !WorldPaused() && ViewIsLit();
+			} });
+		Steps.Add({ TEXT("記録の後に S で歩いて、記録した位置から離れる"),
 			[this]() { Press(EKeys::S); }, nullptr,
-			[this](FString& D) { D = FString::Printf(TEXT("保存した位置から %.0fcm"), FVector2D::Distance(SavedPos, HeroPos())); return FVector2D::Distance(SavedPos, HeroPos()) > 100.0; }, 1.0 });
-		Steps.Add({ TEXT("F9 で読み込むと、保存したときに戻る"), [this]() { Tap(EKeys::F9); }, nullptr,
+			[this](FString& D) { WalkedBeforeLoad = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("記録した位置から %.0fcm"), WalkedBeforeLoad); return WalkedBeforeLoad > 100.0; }, 1.0 });
+		Steps.Add({ TEXT("Tab でメニューを開き、← で「設定」へ移る"), [this]() { Release(EKeys::S); Tap(EKeys::Tab); },
+			[this](double Elapsed)
+			{
+				const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+				if (F && F->GetState().Screen == EEvsScreen::Menu && F->GetState().Tab != EEvsMenuTab::Settings)
+				{
+					TapAgain(EKeys::Left);
+				}
+				return F && F->GetState().Screen == EEvsScreen::Menu && F->GetState().Tab == EEvsMenuTab::Settings;
+			},
+			[this](FString& D)
+			{
+				const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+				D = FString::Printf(TEXT("画面 %d・項目 %d（%d 設定）"), (int32)Screen(), F ? (int32)F->GetState().Tab : -1, (int32)EEvsMenuTab::Settings);
+				return F && F->GetState().Screen == EEvsScreen::Menu && F->GetState().Tab == EEvsMenuTab::Settings;
+			}, 0.3, 5.0 });
+		Steps.Add({ TEXT("Enter で題名へ戻る"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（0 題名）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Title && WorldPaused(); } });
+		Steps.Add({ TEXT("C で「つづきから」の枠の一覧を開く"), [this]() { Tap(EKeys::C); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+				D = FString::Printf(TEXT("画面 %d（5 枠）・読み込み %d"), (int32)Screen(), F && F->GetState().bSlotsLoad);
+				return Screen() == EEvsScreen::SaveSlots && F && F->GetState().bSlotsLoad;
+			} });
+		Steps.Add({ TEXT("Enter で 1 の記録から始めると、記録したときに戻る"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[this, Potion, Inn](FString& D)
 			{
 				const double Dist = FVector2D::Distance(SavedPos, HeroPos());
@@ -1160,14 +1211,20 @@ namespace
 				const double YawRad = FMath::DegreesToRadians(ControlYaw());
 				const FVector2D ToInn = (M(Inn.Location) - HeroPos()).GetSafeNormal();
 				const double FacingInn = FVector2D::DotProduct(FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)), ToInn);
-				D = FString::Printf(TEXT("保存した位置から %.0fcm・所持金 %d（保存時 %d）・薬 %d（保存時 %d）・位置 (%.0f, %.0f)cm・向き %.0f 度・宿への向きとの内積 %.2f"),
+				D = FString::Printf(TEXT("記録した位置から %.0fcm・所持金 %d（記録時 %d）・薬 %d（記録時 %d）・位置 (%.0f, %.0f)cm・向き %.0f 度・宿への向きとの内積 %.2f"),
 					Dist, Gold(), SavedGold, ItemCount(Potion), SavedPotions, HeroPos().X, HeroPos().Y, ControlYaw(), FacingInn);
-				D += FString::Printf(TEXT("・表示はライトありのまま %d"), ViewIsLit());
-				return Dist < 100.0 && Gold() == SavedGold && ItemCount(Potion) == SavedPotions && ViewIsLit();
+				D += FString::Printf(TEXT("・表示はライトありのまま %d・画面 %d・止まっている %d"), ViewIsLit(), (int32)Screen(), WorldPaused());
+				return Dist < 100.0 && Gold() == SavedGold && ItemCount(Potion) == SavedPotions && ViewIsLit() && Screen() == EEvsScreen::Playing && !WorldPaused();
 			}, 1.0 });
-		// 保存した位置は宿のそばで、来た道によってはカメラの前（W）が宿の箱を向く。読み込む前に歩けると分かっている向き（S）で確かめる。
-		Steps.Add({ TEXT("読み込んだ後も、読み込む前に歩けた向き（S）へ歩ける"), [this]() { SavedPos = HeroPos(); Press(EKeys::S); }, nullptr,
-			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved > 200.0; }, 1.0 });
+		// 記録した位置は保管所の箱のそばで、S の向きは箱に少し引っかかることがある（読み込む前も 113cm だった）。
+		// 確かめたいのは「読み込んだ後も、読み込む前と同じように歩ける」こと。読み込む前に同じ場所から同じ向きへ歩けた距離と比べる。
+		Steps.Add({ TEXT("読み込んだ後も、読み込む前に歩けた向き（S）へ同じように歩ける"), [this]() { SavedPos = HeroPos(); Press(EKeys::S); }, nullptr,
+			[this](FString& D)
+			{
+				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
+				D = FString::Printf(TEXT("動いた距離 %.0fcm（読み込む前は %.0fcm）"), Moved, WalkedBeforeLoad);
+				return Moved > 100.0 && Moved >= WalkedBeforeLoad * 0.7;
+			}, 1.0 });
 	}
 }
 
@@ -1176,12 +1233,6 @@ bool EvsPlayTest::IsRequested()
 	return FParse::Param(FCommandLine::Get(), TEXT("EvsPlayTest"));
 }
 
-const FString& EvsPlayTest::SaveSlotName()
-{
-	static const FString Normal(TEXT("slot1"));
-	static const FString PlayTest(TEXT("playtest"));
-	return IsRequested() ? PlayTest : Normal;
-}
 
 void EvsPlayTest::Start(AEvsGameMode* GameMode)
 {
@@ -1189,8 +1240,11 @@ void EvsPlayTest::Start(AEvsGameMode* GameMode)
 	{
 		return;
 	}
-	// 前回の遊びの試験の保存を消してから始める（利用者の保存 slot1 には触らない）。
-	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(SaveSlotName()), false, true, true);
+	// 前回の遊びの試験の記録を消してから始める（「playtest_」の付いた枠だけ。利用者の記録には触らない）。
+	for (int32 Index = 0; Index < EvsSave::SlotCount; ++Index)
+	{
+		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(Index)), false, true, true);
+	}
 	// 前回の画像を消す（今回の様子だけを残す）。
 	IFileManager::Get().DeleteDirectory(*ShotDir(), false, true);
 	MakeShared<FPlayTestRunner>(GameMode)->Run();

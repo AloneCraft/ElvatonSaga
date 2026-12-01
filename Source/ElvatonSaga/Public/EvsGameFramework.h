@@ -223,9 +223,13 @@ private:
 	void OnOrderFollow();
 	void OnOrderAttack();
 	void OnOrderHold();
-	void OnSave();
-	void OnLoad();
 	void OnToggleInventory();
+public:
+	// 名前の画面（DEC-187）：文字の欄へ入力を向ける・決める・やめる。文字の欄の Enter と Esc からも呼ぶ。
+	void FocusNameEntry();
+	void ConfirmNameEntry();
+	void CancelNameEntry();
+private:
 	void OnUsePotion();
 	void OnConfirm();
 	void OnContinue();
@@ -275,8 +279,6 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderAttackAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderHoldAction;
-	UPROPERTY() TObjectPtr<UInputAction> SaveAction;
-	UPROPERTY() TObjectPtr<UInputAction> LoadAction;
 	UPROPERTY() TObjectPtr<UInputAction> InventoryAction;
 	UPROPERTY() TObjectPtr<UInputAction> PotionAction;
 	UPROPERTY() TObjectPtr<UInputAction> ConfirmAction;
@@ -311,6 +313,11 @@ class ELVATONSAGA_API AEvsHUD : public AHUD
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+public:
+	// 名前の画面の文字の欄（入力を向けるため）。画面のない実行では無い。
+	TSharedPtr<class SWidget> GetNameEntryWidget() const;
+	void ClearNameEntry();
 
 private:
 	TSharedPtr<SEvsHudWidget> Widget;
@@ -408,8 +415,13 @@ public:
 	int32 FindCompanionUnitId(int32 PersonId) const { const int32* Found = CompanionUnitByPerson.Find(PersonId); return Found ? *Found : 0; }
 
 	// 保存の枠（いまは1つだけ）から読み込み、主人公と人物を出し直す。読めなければ何も変えずに理由を返す。
-	bool LoadFromDefaultSlot(FString& OutMessage);
-	static const FString& GetDefaultSaveSlot();
+	// 枠の番号（0〜2 は手で記録する枠、3 は自動の枠。DEC-186）へ記録する・から読み込む。
+	bool SaveToSlotIndex(int32 Index, FString& OutMessage);
+	bool LoadFromSlotIndex(int32 Index, FString& OutMessage);
+	// 自動の枠へ記録する（宿に泊まった後・クエストを報告した後）。
+	bool AutoSave(const TCHAR* Reason);
+	// 枠の画面で Enter：記録なら選んだ枠へ記録し、読み込みなら選んだ枠から始める。
+	bool ConfirmSaveSlot(FString& OutMessage);
 
 	FVector GetStartLocation() const { return StartLocation; }
 	FVector2D GetScenarioOrigin() const { return ScenarioOrigin; }

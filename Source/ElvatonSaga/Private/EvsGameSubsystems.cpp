@@ -4,6 +4,8 @@
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "HAL/FileManager.h"
 #include "Engine/GameInstance.h"
 
@@ -343,7 +345,7 @@ bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, 
 		return false;
 	}
 	OutChanged = Program;
-	OutMessage = FString::Printf(TEXT("%s：%s（F5 で保存すると残る）"), *Program.Name, *OutMessage);
+	OutMessage = FString::Printf(TEXT("%s：%s（記録すると残る）"), *Program.Name, *OutMessage);
 	return true;
 }
 
@@ -372,7 +374,7 @@ bool UEvsBehaviorEditSubsystem::FinishEdit(bool bChanged, int32 FocusBlockId, FE
 		return false;
 	}
 	OutChanged = Program;
-	OutMessage = FString::Printf(TEXT("%s：%s（F5 で保存すると残る）"), *Program.Name, *OutMessage);
+	OutMessage = FString::Printf(TEXT("%s：%s（記録すると残る）"), *Program.Name, *OutMessage);
 	return true;
 }
 
@@ -894,6 +896,51 @@ void UEvsQuestSubsystem::GrantReward(const FEvsQuestDef& Def)
 FString UEvsSaveSubsystem::GetSlotPath(const FString& Slot)
 {
 	return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (Slot + TEXT(".json"));
+}
+
+FString UEvsSaveSubsystem::GetSlotPrefix()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("EvsPlayTest")))
+	{
+		return TEXT("playtest_");
+	}
+	return GIsAutomationTesting ? TEXT("autotest_") : TEXT("");
+}
+
+FString UEvsSaveSubsystem::SlotName(int32 Index)
+{
+	const FString Base = EvsSave::SlotBaseName(Index);
+	return Base.IsEmpty() ? Base : GetSlotPrefix() + Base;
+}
+
+FEvsSaveSummary UEvsSaveSubsystem::ReadSummary(const FString& Slot) const
+{
+	FEvsSaveSummary Summary;
+	FString Json;
+	if (Slot.IsEmpty() || !FFileHelper::LoadFileToString(Json, *GetSlotPath(Slot)))
+	{
+		return Summary;
+	}
+	FEvsSaveData Data;
+	FString Error;
+	if (!EvsSave::FromJson(Json, Data, Error))
+	{
+		Summary.bExists = true;	// あるが読めない（壊れている・新しすぎる）。消さずに残す
+		return Summary;
+	}
+	return EvsSave::Summarize(Data);
+}
+
+bool UEvsSaveSubsystem::AnySlotExists() const
+{
+	for (int32 Index = 0; Index < EvsSave::SlotCount; ++Index)
+	{
+		if (DoesSlotExist(SlotName(Index)))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UEvsSaveSubsystem::DoesSlotExist(const FString& Slot) const

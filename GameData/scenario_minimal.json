@@ -149,6 +149,18 @@
       "items": [],
       "price": 50,
       "people": []
+    },
+    {
+      "id": "vault_a",
+      "name": "たましいのほかんじょ",
+      "kind": "SoulVault",
+      "location": {
+        "x": -25,
+        "y": 10
+      },
+      "items": [],
+      "price": 0,
+      "people": []
     }
   ],
   "talkers": [

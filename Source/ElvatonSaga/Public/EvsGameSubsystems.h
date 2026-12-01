@@ -208,6 +208,13 @@ class ELVATONSAGA_API UEvsSaveSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 public:
 	static FString GetSlotPath(const FString& Slot);
+	// 枠の番号からファイルの名前（DEC-186）。遊びの試験は「playtest_」、自動試験は「autotest_」を前に付け、利用者の記録を上書きしない。
+	static FString SlotName(int32 Index);
+	static FString GetSlotPrefix();
+	// 枠の要約。無い・読めない枠も、そうと分かる要約を返す。
+	FEvsSaveSummary ReadSummary(const FString& Slot) const;
+	// どれかの枠（自動を含む）に記録がある。
+	bool AnySlotExists() const;
 
 	// いまの状態を集めて書く。一時ファイルへ書いてから置き換える。
 	bool SaveToSlot(const FString& Slot, const FVector& PlayerLocation, FString& OutError);

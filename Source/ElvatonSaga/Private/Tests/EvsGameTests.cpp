@@ -538,6 +538,45 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("開いていないメニューは閉じられない"), EvsScreenFlow::CloseMenu(State));
 	TestFalse(TEXT("遊んでいる間は項目を動かせない"), EvsScreenFlow::CycleTab(State, 1));
 
+	{
+		// 記録の枠の画面（DEC-186）：記録は遊んでいるとき 3 枠、読み込みは題名のとき自動を入れて 4 枠。閉じると元の画面へ。
+		FEvsScreenFlowState Slots = State;
+		TestFalse(TEXT("遊んでいる間に読み込みの枠の画面は開けない"), EvsScreenFlow::OpenSaveSlots(Slots, true));
+		TestTrue(TEXT("遊んでいる間は記録の枠の画面を開ける"), EvsScreenFlow::OpenSaveSlots(Slots, false) && Slots.Screen == EEvsScreen::SaveSlots && !Slots.bSlotsLoad);
+		TestFalse(TEXT("枠の画面では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(Slots));
+		EvsScreenFlow::MoveSlotCursor(Slots, -1);
+		TestEqual(TEXT("記録は 3 枠：↑ で 3 へ回る"), Slots.SlotCursor, 2);
+		TestTrue(TEXT("閉じると遊ぶ画面へ戻る"), EvsScreenFlow::CloseSaveSlots(Slots) && Slots.Screen == EEvsScreen::Playing);
+		Slots.Screen = EEvsScreen::Title;
+		TestFalse(TEXT("題名で記録の枠の画面は開けない"), EvsScreenFlow::OpenSaveSlots(Slots, false));
+		TestTrue(TEXT("題名では読み込みの枠の画面を開ける"), EvsScreenFlow::OpenSaveSlots(Slots, true) && Slots.bSlotsLoad);
+		EvsScreenFlow::MoveSlotCursor(Slots, -1);
+		TestEqual(TEXT("読み込みは 4 枠：↑ で自動へ回る"), Slots.SlotCursor, EvsSave::AutoSlotIndex);
+		TestTrue(TEXT("閉じると題名へ戻る"), EvsScreenFlow::CloseSaveSlots(Slots) && Slots.Screen == EEvsScreen::Title);
+		TestEqual(TEXT("枠の名前"), EvsSave::SlotBaseName(0) + EvsSave::SlotBaseName(2) + EvsSave::SlotBaseName(3), FString(TEXT("slot1slot3auto")));
+		TestTrue(TEXT("範囲の外の枠には名前が無い"), EvsSave::SlotBaseName(4).IsEmpty() && EvsSave::SlotBaseName(-1).IsEmpty());
+		Slots.Screen = EEvsScreen::Playing;
+		TestFalse(TEXT("遊んでいる間は題名へ戻れない（メニューの設定から戻る）"), EvsScreenFlow::ReturnToTitle(Slots));
+		Slots.Screen = EEvsScreen::Menu;
+		TestTrue(TEXT("メニューから題名へ戻れる"), EvsScreenFlow::ReturnToTitle(Slots) && Slots.Screen == EEvsScreen::Title);
+		// 名前の画面（DEC-187）：題名から入り、戻ると題名、決めると遊ぶ画面へ。
+		TestTrue(TEXT("題名から名前の画面へ"), EvsScreenFlow::BeginNameEntry(Slots) && Slots.Screen == EEvsScreen::NameEntry);
+		TestFalse(TEXT("名前の画面では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(Slots));
+		TestTrue(TEXT("やめると題名へ戻る"), EvsScreenFlow::CancelNameEntry(Slots) && Slots.Screen == EEvsScreen::Title);
+		EvsScreenFlow::BeginNameEntry(Slots);
+		TestTrue(TEXT("名前の画面から遊び始められる"), EvsScreenFlow::StartNew(Slots) && Slots.Screen == EEvsScreen::Playing);
+		TestFalse(TEXT("遊んでいる間は名前の画面へ入れない"), EvsScreenFlow::BeginNameEntry(Slots));
+		FString Name, NameError;
+		TestTrue(TEXT("空の名前は、元の名前のまま"), EvsParty::NormalizeHeroName(TEXT("  "), TEXT("主人公"), Name, NameError) && Name == TEXT("主人公"));
+		TestTrue(TEXT("前後の空白は除く"), EvsParty::NormalizeHeroName(TEXT(" たろう "), TEXT("主人公"), Name, NameError) && Name == TEXT("たろう"));
+		TestTrue(TEXT("5 文字までは入る"), EvsParty::NormalizeHeroName(TEXT("あいうえお"), TEXT("主人公"), Name, NameError) && Name == TEXT("あいうえお"));
+		TestFalse(TEXT("6 文字は入らない"), EvsParty::NormalizeHeroName(TEXT("あいうえおか"), TEXT("主人公"), Name, NameError));
+		FEvsPartyRoster NameRoster;
+		FString AddError;
+		TestFalse(TEXT("主人公がいなければ名前を付けられない"), EvsParty::SetProtagonistName(NameRoster, TEXT("たろう")));
+		EvsParty::AddMember(NameRoster, MakePerson(1, TEXT("主人公"), true), AddError);
+		TestTrue(TEXT("主人公に名前を付けられる"), EvsParty::SetProtagonistName(NameRoster, TEXT("たろう")) && EvsParty::FindProtagonist(NameRoster)->Name == TEXT("たろう"));
+	}
 	TestTrue(TEXT("メニューを開ける"), EvsScreenFlow::OpenMenu(State, EEvsMenuTab::Quests) && State.Screen == EEvsScreen::Menu && State.Tab == EEvsMenuTab::Quests);
 	TestFalse(TEXT("メニューでは遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(State));
 	TestFalse(TEXT("メニューを二重には開けない"), EvsScreenFlow::OpenMenu(State, EEvsMenuTab::Party));
@@ -607,7 +646,16 @@ bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
 		Flow->EnterTitle();
 		TestTrue(TEXT("題名の間は止める要求を出す"), Flow->IsHoldingGame());
 		TestFalse(TEXT("題名の間は遊びの入力を受けない"), Flow->AllowsGameplayInput());
-		TestTrue(TEXT("「はじめから」で遊ぶ画面へ"), Flow->StartNewGame());
+		// 名前を入れて始める（DEC-187）。
+		UEvsPartySubsystem* NameParty = World->GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
+		TestTrue(TEXT("「はじめから」で名前の画面へ"), Flow->BeginNameEntry() && Flow->GetState().Screen == EEvsScreen::NameEntry && Flow->IsHoldingGame());
+		FString NameMessage;
+		Flow->SetPendingName(TEXT("あいうえおか"));
+		TestFalse(FString::Printf(TEXT("6 文字の名前では始められない（%s）"), *NameMessage), Flow->FinishNameEntry(NameMessage) || Flow->GetState().Screen != EEvsScreen::NameEntry);
+		Flow->SetPendingName(TEXT("たろう"));
+		TestTrue(FString::Printf(TEXT("名前を入れて始められる（%s）"), *NameMessage), Flow->FinishNameEntry(NameMessage) && Flow->GetState().Screen == EEvsScreen::Playing);
+		const FEvsPartyMember* NamedHero = NameParty ? EvsParty::FindProtagonist(NameParty->GetRoster()) : nullptr;
+		TestTrue(TEXT("主人公の名前が、入れた名前になる"), NamedHero && NamedHero->Name == TEXT("たろう"));
 		TestFalse(TEXT("遊び始めると要求を取り下げる"), Flow->IsHoldingGame());
 
 		TestTrue(TEXT("メニューを開ける"), Flow->OpenMenu(EEvsMenuTab::Party));
@@ -1153,7 +1201,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
 	if (TestNotNull(TEXT("進行役"), GameMode))
 	{
-		TestEqual(TEXT("場面の定義どおり、施設が4つある（店・宿・雇い場・マジックギルド）"), GameMode->GetServiceCount(), 4);
+		TestEqual(TEXT("場面の定義どおり、施設が5つある（店・宿・雇い場・マジックギルド・たましいのほかんじょ）"), GameMode->GetServiceCount(), 5);
 		const int32 PotionsBefore = Inventory->GetCount(TEXT("potion"));
 		FString Message;
 		// 店（DEC-181）：使うと一覧が開き、ゲームを止める。選んだ品を 1 つずつ買う。Tab・Esc で出る。
@@ -1193,6 +1241,8 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		Party->SetMemberState(DownedId, EEvsMemberState::Down);
 		Units->SetUnitHealth(HurtUnit, 1.f);
 		const int32 AlliesBefore = Units->GetAliveCount(EEvsTeam::Ally);
+		// 前の試験が残した自動の記録を消してから泊まる（泊まった後に記録が作られることを確かめるため）。
+		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)), false, true, true);
 		TestTrue(FString::Printf(TEXT("宿に泊まれる（%s）"), *Message), GameMode->UseService(TEXT("inn_a"), Message));
 		float Hp = 0.f;
 		float MaxHp = 0.f;
@@ -1200,6 +1250,9 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		const FEvsPartyMember* NotRevived = EvsParty::Find(Party->GetRoster(), DownedId);
 		TestTrue(TEXT("泊まっても戦闘不能の仲間は戻らない（DEC-174）"), NotRevived && NotRevived->State == EEvsMemberState::Down);
 		TestEqual(TEXT("お金が 20 減る"), Inventory->GetState().Gold, 150);
+		UEvsSaveSubsystem* Save = World->GetGameInstance()->GetSubsystem<UEvsSaveSubsystem>();
+		TestTrue(TEXT("自動試験の枠の名前には「autotest_」が付く（利用者の記録を上書きしない）"), UEvsSaveSubsystem::SlotName(0).StartsWith(TEXT("autotest_")));
+		TestTrue(TEXT("泊まると、自動の枠に記録される（DEC-186）"), Save && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)));
 
 		// マジックギルド（DEC-174）：1 人 50 で生き返らせる。
 		Inventory->AddGold(50);
@@ -1207,8 +1260,32 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		const FEvsPartyMember* Revived = EvsParty::Find(Party->GetRoster(), DownedId);
 		TestTrue(TEXT("ギルドで戦闘不能の仲間が戻り、ワールドへ出る"), Revived && Revived->State == EEvsMemberState::Active && GameMode->FindCompanionUnitId(DownedId) != 0);
 		TestEqual(TEXT("お金が 50 減る"), Inventory->GetState().Gold, 150);
-		TestFalse(TEXT("戦闘不能の仲間がいなければ使えない"), GameMode->UseService(TEXT("guild_a"), Message));
-		TestEqual(TEXT("使えなければお金は減らない"), Inventory->GetState().Gold, 150);
+		UEvsScreenFlowSubsystem* SlotsFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+		TestTrue(TEXT("ギルドでは、続けて記録の枠の画面が開く（DEC-186）"), SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && !SlotsFlow->GetState().bSlotsLoad);
+		SlotsFlow->CloseSaveSlots();
+		TestTrue(FString::Printf(TEXT("戦闘不能の仲間がいなくても、ギルドで記録はできる（%s）"), *Message), GameMode->UseService(TEXT("guild_a"), Message) && SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots);
+		SlotsFlow->CloseSaveSlots();
+		TestEqual(TEXT("生き返らせなければお金は減らない"), Inventory->GetState().Gold, 150);
+
+		// たましいのほかんじょ（DEC-186）：枠を選んで記録する。題名へ戻り、つづきからその枠を選ぶと、記録したときに戻る。
+		TestTrue(FString::Printf(TEXT("保管所を使うと記録の枠の画面が開き、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("vault_a"), Message)
+			&& SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && SlotsFlow->IsHoldingGame());
+		SlotsFlow->MoveSlotCursor(1);
+		TestTrue(FString::Printf(TEXT("↓ で 2 を選び、記録できる（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(1)));
+		TestTrue(TEXT("記録すると遊ぶ画面へ戻り、止める要求も解ける"), SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
+		const FEvsSaveSummary Summary = Save->ReadSummary(UEvsSaveSubsystem::SlotName(1));
+		TestTrue(TEXT("記録の要約に、主人公の名前とレベルと日時がある"), Summary.bReadable && Summary.HeroLevel >= 1 && !Summary.HeroName.IsEmpty() && !Summary.SavedAt.IsEmpty());
+		TestFalse(TEXT("無い枠の要約は「無い」"), Save->ReadSummary(UEvsSaveSubsystem::SlotName(2)).bExists);
+		Inventory->AddGold(7);	// 記録の後に変える（読み込むと戻る）
+		SlotsFlow->OpenMenu(EEvsMenuTab::Settings);
+		TestTrue(TEXT("メニューから題名へ戻れる"), SlotsFlow->ReturnToTitle() && SlotsFlow->GetState().Screen == EEvsScreen::Title && SlotsFlow->IsHoldingGame());
+		TestTrue(FString::Printf(TEXT("題名の「つづきから」で枠の一覧が開く（%s）"), *Message), SlotsFlow->ContinueGame(Message) && SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && SlotsFlow->GetState().bSlotsLoad);
+		SlotsFlow->MoveSlotCursor(1);
+		SlotsFlow->MoveSlotCursor(1);
+		TestFalse(FString::Printf(TEXT("記録の無い 3 は選べず、枠の画面のまま（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) || SlotsFlow->GetState().Screen != EEvsScreen::SaveSlots);
+		SlotsFlow->MoveSlotCursor(-1);
+		TestTrue(FString::Printf(TEXT("2 を選ぶと、その記録から始まる（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) && SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
+		TestEqual(TEXT("所持金が記録したときに戻る"), Inventory->GetState().Gold, 150);
 
 		// 雇い場：2人雇うと、3人目はいない。
 		const int32 RosterBefore = Party->GetRoster().Members.Num();
@@ -1258,6 +1335,11 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("物語の仲間は倒れても名簿に残り、戦闘不能になる"), Party->MarkFallen(StoryId, bRemoved) && !bRemoved && EvsParty::Find(Party->GetRoster(), StoryId)->State == EEvsMemberState::Down);
 			}
 		}
+	}
+	// 試験で作った記録（「autotest_」の付いた枠）を消す。
+	for (int32 Index = 0; Index < EvsSave::SlotCount; ++Index)
+	{
+		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(Index)), false, true, true);
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;
