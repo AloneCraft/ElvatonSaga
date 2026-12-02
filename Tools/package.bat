@@ -1,12 +1,12 @@
 @echo off
 rem Package the game for Win64 (Development). Does not use the screen.
-rem Arg1 = output folder (default: D:\CodexTemp\ElvatonSaga\Package). Log: Work\Logs\package_latest.log (UTF-8)
+rem Arg1 = output folder (default: Work\Package in the project. Work is not in git). Log: Work\Logs\package_latest.log (UTF-8)
 rem Parallel compile jobs: EVS_BUILD_JOBS (default 5). Shared machine rule: all AI chats together use at most 16 logical CPUs.
 rem The progress is shown in the window and also written to the log. When started by double-click, the window waits for a key at the end
 rem (set EVS_NO_PAUSE=1 to skip). Saved as CP932 + CRLF so the Japanese messages show in cmd.
 setlocal
 set OUT=%~1
-if "%OUT%"=="" set OUT=D:\CodexTemp\ElvatonSaga\Package
+if "%OUT%"=="" set OUT=%~dp0..\Work\Package
 if "%EVS_BUILD_JOBS%"=="" set EVS_BUILD_JOBS=5
 set LOG=%~dp0..\Work\Logs\package_latest.log
 echo 配布物を書き出します。数分から十数分かかります。下に進み具合が流れます。
