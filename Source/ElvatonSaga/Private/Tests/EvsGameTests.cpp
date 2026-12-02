@@ -658,7 +658,7 @@ bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("値の行でなければ回らない"), EvsSettings::Cycle(Clicked, EvsSettings::TitleRow()));
 
 	FString Error;
-	const int32 Potion = 3;
+	const int32 Potion = 1;
 	TestEqual(TEXT("回復薬の既定は Q"), EvsSettings::KeyFor(Settings, Potion), FName(TEXT("Q")));
 	TestEqual(TEXT("見せる名前：スペース"), EvsSettings::KeyDisplayName(TEXT("SpaceBar")), FString(TEXT("スペース")));
 	TestEqual(TEXT("見せる名前：数字の 1"), EvsSettings::KeyDisplayName(TEXT("One")), FString(TEXT("1")));
@@ -666,9 +666,17 @@ bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("移動のキー（W）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("W"), Error));
 	TestFalse(TEXT("ほかの操作が使っているキー（E）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("E"), Error));
 	TestTrue(TEXT("空いているキー（K）は割り当てられる"), EvsSettings::Bind(Settings, Potion, TEXT("K"), Error) && EvsSettings::KeyFor(Settings, Potion) == FName(TEXT("K")));
-	TestTrue(TEXT("元の Q は空いたので、ほかの操作に使える"), EvsSettings::Bind(Settings, 4, TEXT("Q"), Error));
-	TestFalse(TEXT("K はいま回復薬が使っている"), EvsSettings::Bind(Settings, 4, TEXT("K"), Error));
-	TestTrue(TEXT("既定のキーへ戻すと、変えた記録から消える"), EvsSettings::Bind(Settings, 4, TEXT("P"), Error) && !Settings.Keys.Contains(EvsSettings::KeyId(4)));
+	const int32 Pause = 2;
+	TestEqual(TEXT("一時停止の既定は P"), EvsSettings::KeyFor(Settings, Pause), FName(TEXT("P")));
+	TestTrue(TEXT("元の Q は空いたので、ほかの操作に使える"), EvsSettings::Bind(Settings, Pause, TEXT("Q"), Error));
+	TestFalse(TEXT("K はいま回復薬が使っている"), EvsSettings::Bind(Settings, Pause, TEXT("K"), Error));
+	TestTrue(TEXT("既定のキーへ戻すと、変えた記録から消える"), EvsSettings::Bind(Settings, Pause, TEXT("P"), Error) && !Settings.Keys.Contains(EvsSettings::KeyId(Pause)));
+	// 攻撃・回避のキーは無くなった（DEC-201）。前の版の設定に残っていても捨てる。
+	FEvsSettings OldSave;
+	OldSave.Keys.Add(TEXT("attack"), TEXT("K"));
+	OldSave.Keys.Add(TEXT("dodge"), TEXT("L"));
+	EvsSettings::Clamp(OldSave);
+	TestTrue(TEXT("前の版の攻撃・回避のキーは捨てる"), OldSave.Keys.Num() == 0);
 
 	FString Json;
 	FEvsSettings Loaded;
@@ -2270,3 +2278,38 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 }
 
 #endif
+
+// 主人公の体当たり（DEC-201）：敵へ向かって歩いて触れたときだけ攻撃する。攻撃の動きは前と同じものを続けない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBumpTest, "Evs.Game.Rules.Bump", EvsGameTestFlags)
+bool FEvsGameBumpTest::RunTest(const FString& Parameters)
+{
+	const FVector2D Hero(0.0, 0.0);
+	const FVector2D Enemy(100.0, 0.0);
+	TestTrue(TEXT("敵へ向かって歩いて、触れる距離にいれば体当たり"), EvsBump::IsBumping(Hero, FVector2D(1.0, 0.0), Enemy));
+	TestTrue(TEXT("斜め 45 度でも向かっている"), EvsBump::IsBumping(Hero, FVector2D(1.0, 1.0), Enemy));
+	TestFalse(TEXT("横（90 度）へ歩いているときは体当たりにならない"), EvsBump::IsBumping(Hero, FVector2D(0.0, 1.0), Enemy));
+	TestFalse(TEXT("離れる向きでは体当たりにならない"), EvsBump::IsBumping(Hero, FVector2D(-1.0, 0.0), Enemy));
+	TestFalse(TEXT("止まっていると体当たりにならない"), EvsBump::IsBumping(Hero, FVector2D::ZeroVector, Enemy));
+	TestFalse(TEXT("触れる距離より遠いと体当たりにならない"), EvsBump::IsBumping(Hero, FVector2D(1.0, 0.0), FVector2D(EvsBump::ReachCm + 1.0, 0.0)));
+	TestTrue(TEXT("重なっていれば、どちらへ歩いていても体当たり"), EvsBump::IsBumping(Hero, FVector2D(-1.0, 0.0), FVector2D(0.5, 0.0)));
+
+	TestEqual(TEXT("動きが 1 本なら、いつも 0"), EvsBump::PickVariant(0, 7, 1), 0);
+	TArray<int32> Seen;
+	Seen.SetNumZeroed(4);
+	int32 Previous = INDEX_NONE;
+	bool bRepeated = false;
+	for (uint32 Roll = 0; Roll < 40; ++Roll)
+	{
+		const int32 Pick = EvsBump::PickVariant(Previous, Roll * 2654435761u, 4);
+		if (!TestTrue(TEXT("番号は 0〜3"), Pick >= 0 && Pick < 4))
+		{
+			return false;
+		}
+		bRepeated |= Pick == Previous;
+		++Seen[Pick];
+		Previous = Pick;
+	}
+	TestFalse(TEXT("前と同じ動きを続けない"), bRepeated);
+	TestTrue(TEXT("4 本とも出る"), Seen[0] > 0 && Seen[1] > 0 && Seen[2] > 0 && Seen[3] > 0);
+	return true;
+}

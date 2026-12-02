@@ -473,3 +473,19 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API bool AllowsGameplayInput(const FEvsScreenFlowState& State);
 	ELVATONSAGA_API const TCHAR* TabName(EEvsMenuTab Tab);
 }
+
+// ---------------- 主人公の体当たり（DEC-201） ----------------
+// 原作どおり、主人公の攻撃は体当たりだけ。敵へ向かって歩いて触れると、自動で攻撃の動きが出る。ボタンの攻撃・防御・回避は無い。
+namespace EvsBump
+{
+	// 触れたとみなす距離（主人公の中心から敵の中心まで、水平）。【仮】
+	inline constexpr float ReachCm = 130.f;
+	// 歩く向きと敵の向きのずれが、この角度の余弦以上なら「向かっている」（60 度以内）。
+	inline constexpr float FacingCos = 0.5f;
+	// 1 回の体当たりで被害を与える範囲（触れた敵の足元が中心）。【仮】
+	inline constexpr float HitRadiusCm = 70.f;
+	// 敵へ向かって歩いていて、触れる距離にいるか。MoveDir は歩く向き（長さは問わない。0 なら歩いていない）。
+	ELVATONSAGA_API bool IsBumping(const FVector2D& HeroPos, const FVector2D& MoveDir, const FVector2D& EnemyPos);
+	// 攻撃の動きの番号を選ぶ（0〜Count-1）。前と同じ番号は続けない。Roll は乱数。
+	ELVATONSAGA_API int32 PickVariant(int32 Previous, uint32 Roll, int32 Count);
+}

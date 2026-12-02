@@ -290,6 +290,8 @@ public:
 	bool SetUnitAttackModes(int32 UnitId, float RangeCm, float MeleeAttack, float MeleeRangeCm);
 	bool GetUnitAttackModes(int32 UnitId, float& OutRangeCm, float& OutMeleeAttack, float& OutMeleeRangeCm) const;
 	bool GetUnitLocation(int32 UnitId, FVector& OutLocation) const;
+	// Location から水平に RadiusCm 以内で、いちばん近い Team の生きている人物を探す（主人公の体当たり。DEC-201）。
+	bool FindNearestUnit(const FVector& Location, float RadiusCm, EEvsTeam Team, int32& OutUnitId, FVector& OutLocation) const;
 	bool SetUnitLocation(int32 UnitId, const FVector& Location);
 	bool GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const;
 

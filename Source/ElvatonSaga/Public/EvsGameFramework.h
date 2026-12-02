@@ -124,8 +124,11 @@ public:
 	void MoveInput(const FVector2D& Value);
 	void LookInput(const FVector2D& Value);
 	void ZoomInput(float Value);
-	// 目の前の範囲へ近接攻撃する。出せたら true（間隔が空いていない・倒れている間は false）。
-	bool Attack();
+	// 体当たり（DEC-201）：敵へ向かって歩いて触れていれば、その敵へ攻撃し、攻撃の動きを流す。出せたら true
+	// （触れていない・間隔が空いていない・倒れている・止まっている間は false）。毎フレーム呼ぶ。
+	bool TryBumpAttack();
+	// 体当たりで攻撃した回数（試験で確かめる）。
+	int32 GetBumpAttackCount() const { return BumpAttackCount; }
 	// 近くの調べられるものを調べる。
 	bool Interact(FString& OutMessage);
 
@@ -138,26 +141,9 @@ public:
 	bool IsDown() const;
 	FVector GetFeetLocation() const;
 
-	// ---- 防御と回避（仕様書 07.05・07.06。値は仮：決定記録 DEC-104 の実装）----
-	// 構えを始める・やめる。構えの間は、受ける被害が半分になり、歩く速さが半分になり、攻撃できない。
-	void SetGuarding(bool bGuard);
-	bool IsGuarding() const { return bGuarding; }
-	// 回避する。出せたら true（待ち時間の間・倒れている間は false）。
-	bool Dodge();
-	// 回避の無敵の間か。
-	bool IsDodgeInvulnerable() const;
-
+	// 体当たりの間隔（仮の値）。
 	static constexpr float AttackIntervalSec = 0.45f;
-	static constexpr float AttackReachCm = 130.f;
-	static constexpr float AttackRadiusCm = 200.f;
 	static constexpr float InteractRadiusCm = 300.f;
-	// 防御と回避（仮の値）
-	static constexpr float GuardDamageScale = 0.5f;
-	static constexpr float GuardSpeedScale = 0.5f;
-	static constexpr float DodgeDistanceCm = 400.f;
-	static constexpr float DodgeMoveSec = 0.25f;
-	static constexpr float DodgeInvulnerableSec = 0.35f;
-	static constexpr float DodgeCooldownSec = 1.f;
 	static constexpr float BaseWalkSpeedCm = 600.f;
 
 protected:
@@ -165,9 +151,6 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
-	// 構えと回避の状態から、受ける被害の倍率と歩く速さを決めて反映する（毎フレーム）。
-	void UpdateDefense();
-	void EndDodgeMove();
 
 	UPROPERTY() TObjectPtr<USpringArmComponent> CameraArm;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
@@ -176,24 +159,19 @@ private:
 	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequence>> LocomotionAnims;
 	FName PlayingLocomotion;
 	void UpdateLocomotionAnim();
+	// 体当たりの攻撃の動き（DEC-201）。毎回、前と違う 1 本を流す。流している間は、歩きの動きに戻さない。
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> AttackAnims;
+	int32 LastAttackAnim = INDEX_NONE;
+	double AttackAnimUntil = -1.0;
+	int32 BumpAttackCount = 0;
 
 	int32 UnitId = 0;
 	float AttackPower = 10.f;
 	double NextAttackTime = 0.0;
 
-	// 防御と回避。時刻はワールドの時間（一時停止の間は進まない）。
-	bool bGuarding = false;
-	double DodgeInvulnerableUntil = -1.0;
-	double DodgeMoveUntil = -1.0;
-	double NextDodgeTime = 0.0;
-	FVector DodgeDirection = FVector::ForwardVector;
-	bool bDodgeMoving = false;
-	float SavedMaxAcceleration = 0.f;
-	// 直近の移動入力（回避の向きに使う）
+	// 直近の移動入力（体当たりの向きに使う）。時刻はワールドの時間。
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	double LastMoveInputTime = -100.0;
-	// 単位へ最後に反映した倍率。反映できていないときは負。
-	float AppliedDamageScale = -1.f;
 };
 
 // ---------------- 入力（仕様書 15.01・15.02）----------------
@@ -218,10 +196,8 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	void OnLook(const FInputActionValue& Value);
 	void OnZoom(const FInputActionValue& Value);
-	void OnAttack();
-	void OnGuardStart();
-	void OnGuardEnd();
-	void OnDodge();
+	// 右クリック：マウスで画面を選んでいる間は「戻る」（DEC-191）。遊びの中では何もしない（防御は無い。DEC-201）。
+	void OnBack();
 	void OnInteract();
 	void OnPause();
 	void OnOrderFollow();
@@ -306,9 +282,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY() TObjectPtr<UInputAction> LookAction;
 	UPROPERTY() TObjectPtr<UInputAction> ZoomAction;
-	UPROPERTY() TObjectPtr<UInputAction> AttackAction;
-	UPROPERTY() TObjectPtr<UInputAction> GuardAction;
-	UPROPERTY() TObjectPtr<UInputAction> DodgeAction;
+	UPROPERTY() TObjectPtr<UInputAction> BackAction;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> PauseAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;

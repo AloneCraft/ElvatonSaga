@@ -349,9 +349,8 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 
 AEvsPlayerCharacter::AEvsPlayerCharacter()
 {
-	// 防御と回避の状態の更新に使う。一時停止の間も回し、倍率を無敵のまま残さない。
+	// 体当たりと体の動きの更新に使う。
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bTickEvenWhenPaused = true;
 	GetCapsuleComponent()->InitCapsuleSize(40.f, 90.f);
 
 	bUseControllerRotationYaw = false;
@@ -405,6 +404,13 @@ void AEvsPlayerCharacter::BeginPlay()
 				LocomotionAnims.Add(FName(Name), Anim);
 			}
 		}
+		for (const TCHAR* Name : { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack3"), TEXT("AttackCharged") })
+		{
+			if (UAnimSequence* Anim = EvsVisual::LoadMannequinAnim(Name))
+			{
+				AttackAnims.Add(Anim);
+			}
+		}
 		UpdateLocomotionAnim();
 		Body->SetVisibility(false);
 	}
@@ -444,7 +450,6 @@ void AEvsPlayerCharacter::RegisterUnit()
 	Params.Location = GetFeetLocation();
 	Params.bActorDriven = true;
 	UnitId = Units->SpawnUnit(Params);
-	AppliedDamageScale = -1.f;
 	AttackPower = Params.Attack;
 	Units->SetLeaderActor(this, UnitId, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 }
@@ -492,23 +497,46 @@ void AEvsPlayerCharacter::ZoomInput(float Value)
 	CameraArm->TargetArmLength = FMath::Clamp(CameraArm->TargetArmLength - Value * 150.f, 400.f, 4000.f);
 }
 
-bool AEvsPlayerCharacter::Attack()
+bool AEvsPlayerCharacter::TryBumpAttack()
 {
 	UWorld* World = GetWorld();
 	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
-	// 構えの間は攻撃できない。
-	if (!Units || UnitId == 0 || IsDown() || bGuarding)
+	if (!Units || UnitId == 0 || !Controller || World->IsPaused() || IsDown())
 	{
 		return false;
 	}
 	const double Now = World->GetTimeSeconds();
-	if (Now < NextAttackTime)
+	// 歩いていなければ体当たりにならない。移動の入力は毎フレーム届くので、直近 0.1 秒の入力を「いま歩いている」とみなす。
+	if (Now < NextAttackTime || (Now - LastMoveInputTime) > 0.1 || LastMoveInput.IsNearlyZero())
+	{
+		return false;
+	}
+	const FRotator YawRotation(0.0, Controller->GetControlRotation().Yaw, 0.0);
+	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	const FVector Move = Forward * LastMoveInput.Y + Right * LastMoveInput.X;
+	const FVector Feet = GetFeetLocation();
+	int32 EnemyId = 0;
+	FVector EnemyAt = FVector::ZeroVector;
+	if (!Units->FindNearestUnit(Feet, EvsBump::ReachCm, EEvsTeam::Enemy, EnemyId, EnemyAt)
+		|| !EvsBump::IsBumping(FVector2D(Feet), FVector2D(Move), FVector2D(EnemyAt)))
 	{
 		return false;
 	}
 	NextAttackTime = Now + AttackIntervalSec;
-	const FVector Center = GetFeetLocation() + GetActorForwardVector() * AttackReachCm;
-	Units->QueueAreaAttack(Center, AttackRadiusCm, EEvsTeam::Ally, AttackPower, UnitId);
+	Units->QueueAreaAttack(EnemyAt, EvsBump::HitRadiusCm, EEvsTeam::Ally, AttackPower, UnitId);
+	++BumpAttackCount;
+	// 攻撃の動き：前と違う 1 本を流す（必殺技は無く、いろいろな攻撃が出る。DEC-201）。
+	if (AttackAnims.Num() > 0)
+	{
+		LastAttackAnim = EvsBump::PickVariant(LastAttackAnim, FMath::Rand(), AttackAnims.Num());
+		if (UAnimSequence* Anim = AttackAnims[LastAttackAnim])
+		{
+			GetMesh()->PlayAnimation(Anim, false);
+			AttackAnimUntil = Now + Anim->GetPlayLength();
+			PlayingLocomotion = NAME_None;
+		}
+	}
 	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
 	{
 		Audio->RequestCue(TEXT("PlayerAttack"));
@@ -516,82 +544,20 @@ bool AEvsPlayerCharacter::Attack()
 	return true;
 }
 
-void AEvsPlayerCharacter::SetGuarding(bool bGuard)
-{
-	if (bGuard && IsDown())
-	{
-		return;
-	}
-	bGuarding = bGuard;
-	UpdateDefense();
-}
-
-bool AEvsPlayerCharacter::IsDodgeInvulnerable() const
-{
-	const UWorld* World = GetWorld();
-	return World && World->GetTimeSeconds() < DodgeInvulnerableUntil;
-}
-
-bool AEvsPlayerCharacter::Dodge()
-{
-	UWorld* World = GetWorld();
-	if (!World || UnitId == 0 || !Controller || IsDown())
-	{
-		return false;
-	}
-	const double Now = World->GetTimeSeconds();
-	if (Now < NextDodgeTime)
-	{
-		return false;
-	}
-	// 向きは、いま入力している移動の向き。入力がなければカメラの前（水平）。
-	const FRotator YawRotation(0.0, Controller->GetControlRotation().Yaw, 0.0);
-	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
-	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
-	// 移動の入力は毎フレーム届くので、直近 0.1 秒の入力を「いま入力している」とみなす。
-	const bool bHasInput = (Now - LastMoveInputTime) <= 0.1 && !LastMoveInput.IsNearlyZero();
-	FVector Direction = bHasInput ? (Forward * LastMoveInput.Y + Right * LastMoveInput.X) : Forward;
-	Direction.Z = 0.0;
-	DodgeDirection = Direction.GetSafeNormal();
-	if (DodgeDirection.IsNearlyZero())
-	{
-		DodgeDirection = Forward;
-	}
-	NextDodgeTime = Now + DodgeCooldownSec;
-	DodgeInvulnerableUntil = Now + DodgeInvulnerableSec;
-	DodgeMoveUntil = Now + DodgeMoveSec;
-	if (!bDodgeMoving)
-	{
-		SavedMaxAcceleration = GetCharacterMovement()->MaxAcceleration;
-		bDodgeMoving = true;
-	}
-	UpdateDefense();
-	return true;
-}
-
-void AEvsPlayerCharacter::EndDodgeMove()
-{
-	if (!bDodgeMoving)
-	{
-		return;
-	}
-	bDodgeMoving = false;
-	DodgeMoveUntil = -1.0;
-	GetCharacterMovement()->MaxAcceleration = SavedMaxAcceleration;
-}
-
 void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	UpdateDefense();
-	if (!GetWorld()->IsPaused())
-	{
-		UpdateLocomotionAnim();
-	}
+	TryBumpAttack();
+	UpdateLocomotionAnim();
 }
 
 void AEvsPlayerCharacter::UpdateLocomotionAnim()
 {
+	// 攻撃の動きを流している間は、歩きの動きに戻さない（流し終わったら、速さに合う 1 本へ戻す）。
+	if (GetWorld()->GetTimeSeconds() < AttackAnimUntil)
+	{
+		return;
+	}
 	const FName Wanted(EvsVisual::PickLocomotionAnim(GetVelocity().Size2D()));
 	if (Wanted == PlayingLocomotion)
 	{
@@ -603,58 +569,6 @@ void AEvsPlayerCharacter::UpdateLocomotionAnim()
 		GetMesh()->PlayAnimation(*Anim, true);
 		PlayingLocomotion = Wanted;
 	}
-}
-
-void AEvsPlayerCharacter::UpdateDefense()
-{
-	UWorld* World = GetWorld();
-	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
-	if (!World || !Units || UnitId == 0)
-	{
-		return;
-	}
-	// 倒れたら、構えも回避も打ち切る（戻ったときに倍率 1・元の速さから始める）。
-	if (IsDown())
-	{
-		bGuarding = false;
-		DodgeInvulnerableUntil = -1.0;
-		EndDodgeMove();
-	}
-	const double Now = World->GetTimeSeconds();
-	// 倍率：回避の無敵の間は 0、そうでなければ構え中 0.5、通常 1。
-	// ワールドの時間は一時停止の間は進まないので、回避の途中で止めても、再開後に残りの時間だけ続く。
-	// 止まっている間は無敵を残さず、構えだけの倍率にする（再開すると、この関数が 0 へ戻す）。
-	const bool bInvulnerable = !World->IsPaused() && Now < DodgeInvulnerableUntil;
-	const float Scale = bInvulnerable ? 0.f : (bGuarding ? GuardDamageScale : 1.f);
-	if (Scale != AppliedDamageScale && Units->SetUnitDamageTakenScale(UnitId, Scale))
-	{
-		AppliedDamageScale = Scale;
-	}
-	if (World->IsPaused())
-	{
-		return;
-	}
-
-	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	if (bDodgeMoving)
-	{
-		if (Now >= DodgeMoveUntil)
-		{
-			EndDodgeMove();
-		}
-		else
-		{
-			// 決まった時間で決まった距離を進む速さ。加速を待たず、すぐその速さにする。
-			const float Speed = DodgeDistanceCm / DodgeMoveSec;
-			Movement->MaxAcceleration = 100000.f;
-			Movement->MaxWalkSpeed = Speed;
-			Movement->Velocity.X = DodgeDirection.X * Speed;
-			Movement->Velocity.Y = DodgeDirection.Y * Speed;
-			AddMovementInput(DodgeDirection, 1.f);
-			return;
-		}
-	}
-	Movement->MaxWalkSpeed = BaseWalkSpeedCm * (bGuarding ? GuardSpeedScale : 1.f);
 }
 
 bool AEvsPlayerCharacter::Interact(FString& OutMessage)
@@ -709,10 +623,8 @@ void AEvsPlayerController::EnsureInputObjects()
 	MoveAction = MakeAction(TEXT("IA_Move"), EInputActionValueType::Axis2D, false);
 	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D, true);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D, true);
-	AttackAction = MakeAction(TEXT("IA_Attack"), EInputActionValueType::Boolean, false);
-	// 構えは、一時停止の間に指を離しても解けるよう、止まっていても受ける（始める側は止まっている間は無視する）。
-	GuardAction = MakeAction(TEXT("IA_Guard"), EInputActionValueType::Boolean, true);
-	DodgeAction = MakeAction(TEXT("IA_Dodge"), EInputActionValueType::Boolean, false);
+	// 右クリックの「戻る」は、メニューの間（ゲームが止まっている）にも受ける。
+	BackAction = MakeAction(TEXT("IA_Back"), EInputActionValueType::Boolean, true);
 	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean, false);
 	PauseAction = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean, true);
 	// 号令・持ち物の表示は、一時停止の間も出せる（決定記録 DEC-037）。
@@ -768,10 +680,8 @@ void AEvsPlayerController::EnsureInputObjects()
 	MapAxis(MoveAction, EKeys::A, false, true);
 	MappingContext->MapKey(LookAction, EKeys::Mouse2D);
 	MappingContext->MapKey(ZoomAction, EKeys::MouseWheelAxis);
-	MappingContext->MapKey(AttackAction, EKeys::LeftMouseButton);
-	MappingContext->MapKey(AttackAction, EKeys::SpaceBar);
-	MappingContext->MapKey(GuardAction, EKeys::RightMouseButton);
-	MappingContext->MapKey(DodgeAction, EKeys::LeftShift);
+	// 攻撃・防御・回避のボタンは無い。主人公は体当たりで戦う（DEC-201）。
+	MappingContext->MapKey(BackAction, EKeys::RightMouseButton);
 	MappingContext->MapKey(InteractAction, EKeys::E);
 	MappingContext->MapKey(PauseAction, EKeys::P);
 	MappingContext->MapKey(OrderFollowAction, EKeys::One);
@@ -805,7 +715,7 @@ void AEvsPlayerController::EnsureInputObjects()
 
 	// 設定で変えられる操作（DEC-188）。上で既定のキーを割り当てたので、それを「いまのキー」として覚える。
 	const TPair<const TCHAR*, UInputAction*> Rebindable[] = {
-		{ TEXT("attack"), AttackAction }, { TEXT("dodge"), DodgeAction }, { TEXT("interact"), InteractAction },
+		{ TEXT("interact"), InteractAction },
 		{ TEXT("potion"), PotionAction }, { TEXT("pause"), PauseAction }, { TEXT("order_follow"), OrderFollowAction },
 		{ TEXT("order_attack"), OrderAttackAction }, { TEXT("order_hold"), OrderHoldAction }, { TEXT("command"), ContinueAction },
 		{ TEXT("inventory"), InventoryAction },
@@ -1224,11 +1134,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnMove);
 	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnLook);
 	Input->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnZoom);
-	Input->BindAction(AttackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnAttack);
-	Input->BindAction(GuardAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnGuardStart);
-	Input->BindAction(GuardAction, ETriggerEvent::Completed, this, &AEvsPlayerController::OnGuardEnd);
-	Input->BindAction(GuardAction, ETriggerEvent::Canceled, this, &AEvsPlayerController::OnGuardEnd);
-	Input->BindAction(DodgeAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnDodge);
+	Input->BindAction(BackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBack);
 	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnInteract);
 	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPause);
 	Input->BindAction(OrderFollowAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderFollow);
@@ -1340,55 +1246,12 @@ void AEvsPlayerController::OnZoom(const FInputActionValue& Value)
 	}
 }
 
-void AEvsPlayerController::OnAttack()
-{
-	if (!CanUseGameplayInput())
-	{
-		return;
-	}
-	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
-	{
-		Hero->Attack();
-	}
-}
-
-void AEvsPlayerController::OnGuardStart()
+void AEvsPlayerController::OnBack()
 {
 	// マウスで画面を選んでいる間の右クリックは「戻る」（DEC-191）。
 	if (bMouseUi)
 	{
 		BackFromScreen();
-		return;
-	}
-	// 構えの入力は一時停止の間も届くので、止まっている間は始めない。
-	if (!CanUseGameplayInput() || (GetWorld() && GetWorld()->IsPaused()))
-	{
-		return;
-	}
-	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
-	{
-		Hero->SetGuarding(true);
-	}
-}
-
-void AEvsPlayerController::OnGuardEnd()
-{
-	// 離すのは、題名・メニュー・一時停止の間でも受ける（構えたまま残さない）。
-	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
-	{
-		Hero->SetGuarding(false);
-	}
-}
-
-void AEvsPlayerController::OnDodge()
-{
-	if (!CanUseGameplayInput())
-	{
-		return;
-	}
-	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
-	{
-		Hero->Dodge();
 	}
 }
 

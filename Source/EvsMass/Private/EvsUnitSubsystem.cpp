@@ -472,6 +472,37 @@ bool UEvsUnitSubsystem::GetUnitLocation(int32 UnitId, FVector& OutLocation) cons
 	return true;
 }
 
+bool UEvsUnitSubsystem::FindNearestUnit(const FVector& Location, float RadiusCm, EEvsTeam Team, int32& OutUnitId, FVector& OutLocation) const
+{
+	OutUnitId = 0;
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!EntityManager)
+	{
+		return false;
+	}
+	double BestSq = FMath::Square<double>(RadiusCm);
+	for (const TPair<int32, FUnitRecord>& Pair : Units)
+	{
+		if (Pair.Value.Team != Team || !EntityManager->IsEntityValid(Pair.Value.Entity))
+		{
+			continue;
+		}
+		if (EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Pair.Value.Entity).Hp <= 0.f)
+		{
+			continue;
+		}
+		const FVector At = EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation();
+		const double DistSq = FVector::DistSquared2D(At, Location);
+		if (DistSq <= BestSq)
+		{
+			BestSq = DistSq;
+			OutUnitId = Pair.Key;
+			OutLocation = At;
+		}
+	}
+	return OutUnitId != 0;
+}
+
 bool UEvsUnitSubsystem::SetUnitLocation(int32 UnitId, const FVector& Location)
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

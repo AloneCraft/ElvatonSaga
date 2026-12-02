@@ -13,8 +13,8 @@
     "root": 1,
     "level_1": 22,
     "level_2": 211,
-    "level_3": 636,
-    "markdown_total": 870
+    "level_3": 637,
+    "markdown_total": 871
   },
   "decisions": [
     {
@@ -710,8 +710,8 @@
         "DEC-048"
       ],
       "path": "エルヴァトンサーガ仕様.md",
-      "sha256": "9c5567261b5394ccf1cad195ed2c0a115b5d80659d46138c6c63fe3351b16c47",
-      "size_bytes": 41573
+      "sha256": "701132713c6585dae6080834bcb162b0fc837ee29492111c223532f58ad14f24",
+      "size_bytes": 41889
     },
     {
       "spec_id": "EVS-SPEC-000002",
@@ -884,7 +884,7 @@
       "parent_id": "EVS-SPEC-000002",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -892,7 +892,8 @@
       "child_ids": [
         "EVS-SPEC-000008",
         "EVS-SPEC-000009",
-        "EVS-SPEC-000010"
+        "EVS-SPEC-000010",
+        "EVS-SPEC-000871"
       ],
       "related_ids": [
         "EVS-SPEC-000090",
@@ -902,8 +903,8 @@
       ],
       "decision_ids": [],
       "path": "01_基本理念/02_プレイヤー体験/概要.md",
-      "sha256": "caf8fe320b2a2fd8e6feb595d75510fbd91a0ad66d134d3a4e30a7729146b667",
-      "size_bytes": 6759
+      "sha256": "266b4f943778f8cd746b884fbd7a3b46c8218436193b5150dab484d95f1fc12c",
+      "size_bytes": 7580
     },
     {
       "spec_id": "EVS-SPEC-000008",
@@ -929,8 +930,8 @@
       ],
       "decision_ids": [],
       "path": "01_基本理念/02_プレイヤー体験/01_探索で得られる体験.md",
-      "sha256": "0802f89b7294c81ccf3972e756dd929367e6dd0f460b7e4d6d4e29c479a8cc07",
-      "size_bytes": 5310
+      "sha256": "e1db92f23d23f711343be9b9bd730f3aba6a1e8bac13da6337216edd3758526a",
+      "size_bytes": 5520
     },
     {
       "spec_id": "EVS-SPEC-000009",
@@ -985,6 +986,35 @@
       "path": "01_基本理念/02_プレイヤー体験/03_戦闘で判断する体験.md",
       "sha256": "22aa40ac16c8d29bd4d5c5df5bb28d7cb87e276d3cb86e96f49de4f25f82cdc4",
       "size_bytes": 5487
+    },
+    {
+      "spec_id": "EVS-SPEC-000871",
+      "display_id": "01.02.04",
+      "title": "世界に没入する体験",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000007",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-03",
+      "structure_status": "承認済み",
+      "content_status": "一部確定（DEC-205・206・207）・原則は設計案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [
+        "EVS-SPEC-000008",
+        "EVS-SPEC-000107",
+        "EVS-SPEC-000419",
+        "EVS-SPEC-000870"
+      ],
+      "decision_ids": [
+        "DEC-205",
+        "DEC-206",
+        "DEC-207"
+      ],
+      "path": "01_基本理念/02_プレイヤー体験/04_世界に没入する体験.md",
+      "sha256": "c322688eac8f84117834d7cdaf12aff49530a0361c44904e25008f635d462f94",
+      "size_bytes": 13117
     },
     {
       "spec_id": "EVS-SPEC-000011",
@@ -2928,8 +2958,8 @@
       ],
       "decision_ids": [],
       "path": "03_ストーリー/05_会話/02_会話の分岐.md",
-      "sha256": "50836edc4ade086ef85bc7bab8c3db30ecedf1c41c6cb6a929b1361d416f6606",
-      "size_bytes": 4067
+      "sha256": "f324dc8a828ed7a768b565123bbb69b332f92fb097ef7124eb9a290204ba40c0",
+      "size_bytes": 4336
     },
     {
       "spec_id": "EVS-SPEC-000080",
@@ -2955,8 +2985,8 @@
       ],
       "decision_ids": [],
       "path": "03_ストーリー/05_会話/03_状況による台詞差分.md",
-      "sha256": "19f9c9eefe4824373dc7f41d84f2629fef4b58ee64ab23789494be281430f147",
-      "size_bytes": 4073
+      "sha256": "d4a196a97258a8d690622a99b3f11e49ea3414b54028548c6cbe5465ec004032",
+      "size_bytes": 4735
     },
     {
       "spec_id": "EVS-SPEC-000081",
@@ -3767,8 +3797,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/05_道路・交通網/01_拠点を結ぶ経路.md",
-      "sha256": "18bb1c0ddce6d90553abc1f52fd3448652c401de6f4b46d8c21f832b3f1c52c6",
-      "size_bytes": 5142
+      "sha256": "1f8c112e5e7a97095f5858153a34132412eb4a3f387143c15bff9e56a37b116b",
+      "size_bytes": 6802
     },
     {
       "spec_id": "EVS-SPEC-000108",
@@ -6487,8 +6517,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/04_隊列/01_配置枠と並び順.md",
-      "sha256": "71602d2548848ac64e428e142d4ed903a2fe420746e49750468d515076fa435f",
-      "size_bytes": 4442
+      "sha256": "8f4be0917ce0dc8f86796610222f1cbbe5017c4d0f7457a4ab56d20a16d0bd77",
+      "size_bytes": 4725
     },
     {
       "spec_id": "EVS-SPEC-000202",
@@ -6630,8 +6660,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/05_自動追従/02_遅れと分断への対処.md",
-      "sha256": "3dd1d2c44c22880f6474abf68a8973812f716a56f6cb7ae00b63419800b7076f",
-      "size_bytes": 4843
+      "sha256": "2a49f4957f0d5c8a29bcf3efc4cdbadb28d0466bf4ac1223c5d57e09caf66a88",
+      "size_bytes": 5038
     },
     {
       "spec_id": "EVS-SPEC-000207",
@@ -6688,8 +6718,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/06_役割分担/概要.md",
-      "sha256": "c13de4ac25d4f6c2f112922a0b854f72775c6e9dc7da812c6d32f6ebd8817fd1",
-      "size_bytes": 5905
+      "sha256": "b63d5edd5d2c4c6d0f0b18b58382c37b7a8ab9cc45498352d69915b22efd7686",
+      "size_bytes": 6115
     },
     {
       "spec_id": "EVS-SPEC-000209",
@@ -6800,8 +6830,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/07_部隊編成/概要.md",
-      "sha256": "57d3c0a392ad9fe028a25bdfc8fd2ae2dd2cb233e4bb3b6481151f85d31a7478",
-      "size_bytes": 5575
+      "sha256": "a94b141720371a73a7c5c6838f4aadd8434e0a45da5c9fcec7c2aa2057031152",
+      "size_bytes": 5834
     },
     {
       "spec_id": "EVS-SPEC-000213",
@@ -6910,8 +6940,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/08_仲間への指示/概要.md",
-      "sha256": "3a1db78bbde44af12109e7a7562dbe3f88252b524243cbf8946ea7b181991933",
-      "size_bytes": 5214
+      "sha256": "2b9217f1b91c82f41d036386582e8ec9ce34582a8d32ca3d4f7b08b447008fe5",
+      "size_bytes": 5804
     },
     {
       "spec_id": "EVS-SPEC-000217",
@@ -7130,8 +7160,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/10_戦闘不能者の管理/概要.md",
-      "sha256": "cf0ebcd40b5c92997a0127a2eaf13279e7a97db7f96b74beb01a7aca1a5ecf1d",
-      "size_bytes": 5930
+      "sha256": "214d4a2464d8365ed49750d2a30fc14cf563d93404271d835072eda637cbd8c4",
+      "size_bytes": 6223
     },
     {
       "spec_id": "EVS-SPEC-000225",
@@ -7283,8 +7313,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/概要.md",
-      "sha256": "78ba67a76556d900b6beadd363bbdade52916326973c36692774eeec1b222bdc",
-      "size_bytes": 16639
+      "sha256": "303b93cb111cf16a3db7e274418ef4bbd23930439a7d558fcf6b6e7593274b58",
+      "size_bytes": 17036
     },
     {
       "spec_id": "EVS-SPEC-000229",
@@ -7431,8 +7461,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/02_近接攻撃/概要.md",
-      "sha256": "4347e0379de72b560ac42d177dc37b54eddc57844f4400ec17b2d70479023493",
-      "size_bytes": 5339
+      "sha256": "1f4201e8df31a7541d07c4866fd0878f9623be09e48dd97341ff149ad25280e4",
+      "size_bytes": 6835
     },
     {
       "spec_id": "EVS-SPEC-000234",
@@ -7595,8 +7625,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/03_遠距離攻撃/02_弾道と遮蔽.md",
-      "sha256": "b670443589f570b0bd960a446d74308a7f44a5a6e54b30fe6ba9190bf3acbfa7",
-      "size_bytes": 4066
+      "sha256": "2159a8c9308e16f16c83a4867f55e8eded4ce03f28ddb0bc372bf85a40e8c06d",
+      "size_bytes": 4042
     },
     {
       "spec_id": "EVS-SPEC-000240",
@@ -7622,8 +7652,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/03_遠距離攻撃/03_着弾と命中判定.md",
-      "sha256": "2b0456b90f3c832c6b7162a3ff191f314fcbc2671427b0813bda5a1df624ed5c",
-      "size_bytes": 4117
+      "sha256": "e571665d7a6d3404d8f2e593d06058207684d79f9a9f1524834fc58a5f55bf13",
+      "size_bytes": 4105
     },
     {
       "spec_id": "EVS-SPEC-000241",
@@ -7651,8 +7681,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/04_魔法攻撃/概要.md",
-      "sha256": "015ac96d63462146a5a73c2be879acf9b0910dd70920220729ab062fdaf67d82",
-      "size_bytes": 5261
+      "sha256": "e8349d276985a8b0f881be09e85687a371d93ebaf7bf03ac5fc893f021cef599",
+      "size_bytes": 5673
     },
     {
       "spec_id": "EVS-SPEC-000242",
@@ -7760,8 +7790,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/05_防御/概要.md",
-      "sha256": "a91990db3f5898589ae8922927365caecea974b478ef4f2ee7dd04d6c5fae1ef",
-      "size_bytes": 5095
+      "sha256": "9d137cdb02d53f106639db57b6cdd398ba34ba7d807474089fa9369b1fc039c3",
+      "size_bytes": 5288
     },
     {
       "spec_id": "EVS-SPEC-000246",
@@ -7867,8 +7897,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/06_回避/概要.md",
-      "sha256": "9e953f011f3413ab495c31fbfc50fe3b31f5c14b90261c9e30a9c3e5c1114297",
-      "size_bytes": 5222
+      "sha256": "e298ca832ab9712474aff65bfd4fc960f3363e5fe46194d38e31ff707ad4b1b2",
+      "size_bytes": 5415
     },
     {
       "spec_id": "EVS-SPEC-000250",
@@ -9262,8 +9292,8 @@
       ],
       "decision_ids": [],
       "path": "08_行動AI/02_行動選択/01_行動候補の生成.md",
-      "sha256": "df72fc7b9851be5fe9f2e3909654a8a63ffe4a9550fe89bc8863c8bbce8da7ba",
-      "size_bytes": 4845
+      "sha256": "c26c3d8fc7e384c76dca49ee61957d611b9f908c84daf03f2ff6cdf9029146b9",
+      "size_bytes": 5031
     },
     {
       "spec_id": "EVS-SPEC-000300",
@@ -9794,8 +9824,8 @@
       ],
       "decision_ids": [],
       "path": "08_行動AI/07_経路探索/01_経路要求と移動条件.md",
-      "sha256": "4c6c4d879b4f8da380979175b40076a8114cea8ee5ad2c1b8216afa8ac07f6a0",
-      "size_bytes": 4144
+      "sha256": "9bfa487ad0fffc5a583c55034744598444f3848b08ff73a8234576dd1aaf539c",
+      "size_bytes": 4199
     },
     {
       "spec_id": "EVS-SPEC-000320",
@@ -9904,8 +9934,8 @@
       ],
       "decision_ids": [],
       "path": "08_行動AI/08_条件分岐/01_条件式.md",
-      "sha256": "52cb8d698aaa97ffed4818a26a33a0d31f177a028e03c2bb3b7d846229dbc5ca",
-      "size_bytes": 4898
+      "sha256": "a1c887dac3cdbc17804973887c926bdb36ed0f7327348a8d32b6f3be854178da",
+      "size_bytes": 5177
     },
     {
       "spec_id": "EVS-SPEC-000324",
@@ -10458,8 +10488,8 @@
       ],
       "decision_ids": [],
       "path": "09_成長/概要.md",
-      "sha256": "c06e341472adabbc94fd4aa9aa943fd7cfa6d158aa7872737fe3007bcd15c8bf",
-      "size_bytes": 9340
+      "sha256": "99d65d1b88c51ef22199c0469a40c44cbdbee7762dd6cdb5427005a734a60ba2",
+      "size_bytes": 9772
     },
     {
       "spec_id": "EVS-SPEC-000344",
@@ -11248,8 +11278,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/概要.md",
-      "sha256": "05346a73271f07e125960cef466bb736111f645c3fd2abe53399a5001af75a82",
-      "size_bytes": 9900
+      "sha256": "9fb5f325f49c9afe2e1fd69aa8c6e944dfbaafc2e3468338386d9bf6146061bb",
+      "size_bytes": 10589
     },
     {
       "spec_id": "EVS-SPEC-000373",
@@ -12515,10 +12545,12 @@
         "EVS-SPEC-000422",
         "EVS-SPEC-000579"
       ],
-      "decision_ids": [],
+      "decision_ids": [
+        "DEC-206"
+      ],
       "path": "11_探索/02_特殊移動/01_採用する移動手段.md",
-      "sha256": "7079f4c0a87d6b2b4189a7d013f99a3ca82cdcb5a84b9fb5c006f401f76b06af",
-      "size_bytes": 3966
+      "sha256": "65727c6579c375c27cf1a0a10f3a069ec7693b075c09a2a272f433cb712d65a8",
+      "size_bytes": 5841
     },
     {
       "spec_id": "EVS-SPEC-000420",
@@ -13592,8 +13624,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/02_店舗/概要.md",
-      "sha256": "d68f8b3a4d3d027cc8ec2dc80671109c5fb6b0088517b62ba2d6cb6c2a491b2f",
-      "size_bytes": 5419
+      "sha256": "56bc8c0761d6d313cc7eea093eb875f7a3335ff0b7b2df5396c3ff673bcbd239",
+      "size_bytes": 5854
     },
     {
       "spec_id": "EVS-SPEC-000460",
@@ -13750,8 +13782,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/03_売買/02_取引の成立条件.md",
-      "sha256": "c55dd3881f7361fd134b56533a6938ad29801b79cc9f1d29a1f34400a773dc9f",
-      "size_bytes": 3891
+      "sha256": "b5ddc9bab557411858208b95a6c1df8effd75c6e691d34edfa8f08c2b2b38218",
+      "size_bytes": 4394
     },
     {
       "spec_id": "EVS-SPEC-000466",
@@ -13856,8 +13888,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/04_宿屋/02_滞在による効果.md",
-      "sha256": "c90680d882d34958a5f3b55c0ad7e229117f7ac1fb86c70d809d51d4a7da220f",
-      "size_bytes": 4527
+      "sha256": "7bf3affd1e8305108bb26ed9130fbb9a8cee3782f8c0715fc2e08fd6b79fd3b0",
+      "size_bytes": 4809
     },
     {
       "spec_id": "EVS-SPEC-000470",
@@ -13936,8 +13968,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/05_傭兵雇用/01_雇用契約の条件.md",
-      "sha256": "7c4ccafc00b15690d05bb118b0572f302eb3e1aa80414f63e40367d0ab6b52da",
-      "size_bytes": 3884
+      "sha256": "833af6ba15015f8bba4371178e4b40d712e6213eb3e9c0c95e7ebc14bf9437c1",
+      "size_bytes": 4275
     },
     {
       "spec_id": "EVS-SPEC-000473",
@@ -13962,8 +13994,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/05_傭兵雇用/02_費用と支払い.md",
-      "sha256": "61adf47f7d38ba60d736e63c267b4442a6709561edbb35e112d3c86b9d6fef2d",
-      "size_bytes": 4001
+      "sha256": "f75dcfca8209b05ff6031f49359b618991e56ce9009b4cfa782ab64d5336aa51",
+      "size_bytes": 4506
     },
     {
       "spec_id": "EVS-SPEC-000474",
@@ -14238,8 +14270,8 @@
       ],
       "decision_ids": [],
       "path": "13_クエスト/概要.md",
-      "sha256": "2d55bdbb941dd1c3e366f1923d08557aa6a71ebf2a9688829f4f2ab734ebc53a",
-      "size_bytes": 8786
+      "sha256": "3c6a8d930cd438e24d0feb5e0e6c257048dd4644e03897716df9c101a4433768",
+      "size_bytes": 9593
     },
     {
       "spec_id": "EVS-SPEC-000484",
@@ -14424,8 +14456,8 @@
       ],
       "decision_ids": [],
       "path": "13_クエスト/02_受注/02_同時受注の制約.md",
-      "sha256": "21d8d3dcefe8d06a79b5501d2f14f8bfda5380b95ebaa770d6c057ca54f0f519",
-      "size_bytes": 3967
+      "sha256": "95d274af492f39408cc21268e616847a41696b0329a161e81b1a7daad3d5cf1d",
+      "size_bytes": 4180
     },
     {
       "spec_id": "EVS-SPEC-000491",
@@ -14450,8 +14482,8 @@
       ],
       "decision_ids": [],
       "path": "13_クエスト/02_受注/03_辞退と再受注.md",
-      "sha256": "68cbd86234fe0a04a9aab955096b21155a07ed6eab0eb47ddf3ab75e41bfe96d",
-      "size_bytes": 3891
+      "sha256": "726d33ada7b44c3c772a717210bf61653e9aef958950986899dc5e8cffcfcaa6",
+      "size_bytes": 4149
     },
     {
       "spec_id": "EVS-SPEC-000492",
@@ -14504,8 +14536,8 @@
       ],
       "decision_ids": [],
       "path": "13_クエスト/03_達成条件/01_目標の定義.md",
-      "sha256": "4bf3c38c4a8e49768e19a79ff98534f8a1c2c0c387002d2194904bf939a26da5",
-      "size_bytes": 4702
+      "sha256": "cdecef250195d56e2a16f640666ed9f9c210589c8f86994ff22982fff7e11ff9",
+      "size_bytes": 5089
     },
     {
       "spec_id": "EVS-SPEC-000494",
@@ -14742,8 +14774,8 @@
       ],
       "decision_ids": [],
       "path": "13_クエスト/05_成功・失敗/02_失敗の確定条件.md",
-      "sha256": "39372d65e893f7930ff2a1d26bad052ad33097c61477dcb5ef855a20585d5d3f",
-      "size_bytes": 3930
+      "sha256": "066ae591f2987d07d20ec89e49ee73b675f0e5e864ddb758faa28db93214d73b",
+      "size_bytes": 4125
     },
     {
       "spec_id": "EVS-SPEC-000503",
@@ -14848,8 +14880,8 @@
       ],
       "decision_ids": [],
       "path": "13_クエスト/06_報酬/02_付与条件と時期.md",
-      "sha256": "22b3ce8a0f28b386c0732c83521dd70a320d60e403bf1a9da81db36637191ae9",
-      "size_bytes": 3969
+      "sha256": "544b21ef1bb37b6121d698d58054cb1076f1d358d5a3c86f7c00a14cee7721d6",
+      "size_bytes": 4350
     },
     {
       "spec_id": "EVS-SPEC-000507",
@@ -15098,8 +15130,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/01_タイトル画面/01_開始・再開の導線.md",
-      "sha256": "b0cfdb934554fe07ede396325ce77e2dcd93b68a7f151ba08b953d1840403446",
-      "size_bytes": 3975
+      "sha256": "2412fbbdf83688f5c859c1003d2eb014561b5c8a6c050f24d0cb9e180517508a",
+      "size_bytes": 4571
     },
     {
       "spec_id": "EVS-SPEC-000515",
@@ -15390,8 +15422,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/04_パーティー管理画面/概要.md",
-      "sha256": "7549b4e79edfb88be828671857a5137baa2caac45f8f97091d44f9c11efec9ef",
-      "size_bytes": 7431
+      "sha256": "6f1498d802a0a1935aedd3b38220b3e7ed80e3214a6de65690470eb53cd18392",
+      "size_bytes": 7838
     },
     {
       "spec_id": "EVS-SPEC-000526",
@@ -15817,8 +15849,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/08_ワールドマップ画面/概要.md",
-      "sha256": "a16fb0c0ba529f39a95239a0498c1b14f828fa7fff5ef5c94c7b9c8a822bf9b3",
-      "size_bytes": 6223
+      "sha256": "c1844678099e5d49cf3b0db1894fa127756ebd3d8c941290090c10f2fbabf03f",
+      "size_bytes": 6366
     },
     {
       "spec_id": "EVS-SPEC-000542",
@@ -15843,8 +15875,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/08_ワールドマップ画面/01_地形と現在地の表示.md",
-      "sha256": "67bafdafe6adecf2f6b47f1e149c90ed340729b7487bee2bf65ba79a36f1b743",
-      "size_bytes": 4528
+      "sha256": "7040ae58e619087b6f4fdfc6509bdbb99ea3de782f3b5033d7bbb328701f7ea4",
+      "size_bytes": 4644
     },
     {
       "spec_id": "EVS-SPEC-000543",
@@ -15895,8 +15927,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/08_ワールドマップ画面/03_発見地点と探索状況.md",
-      "sha256": "fdc0a854a94e441b6e9cc2cad9bcc00321f878db89cca790f9b51ba9907a5993",
-      "size_bytes": 4522
+      "sha256": "32af2a373377696dc51f3ae02da45b874f11f95c59d53ef27188d01205660e15",
+      "size_bytes": 4816
     },
     {
       "spec_id": "EVS-SPEC-000870",
@@ -15908,7 +15940,7 @@
       "revision": "1.0",
       "updated_at": "2026-12-02",
       "structure_status": "承認済み",
-      "content_status": "一部確定（DEC-195・200）",
+      "content_status": "一部確定（DEC-195・200・205）",
       "implementation_status": "未実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
@@ -15919,11 +15951,12 @@
       ],
       "decision_ids": [
         "DEC-195",
-        "DEC-200"
+        "DEC-200",
+        "DEC-205"
       ],
       "path": "14_UI・UX/08_ワールドマップ画面/04_紙の地図.md",
-      "sha256": "d308aac7811bef84b72e843060aa54edbaa198b94653a684c39fae299bce4348",
-      "size_bytes": 5274
+      "sha256": "51030769bbf4d8d1000c660bfa72678509bc9f49059c5063c742f4f0efc3709f",
+      "size_bytes": 10264
     },
     {
       "spec_id": "EVS-SPEC-000545",
@@ -16108,8 +16141,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/10_会話画面/02_進行・選択肢の操作.md",
-      "sha256": "3bb5a81669e560fa3151b95d8a979e4094b6e42228c4f0ca1c6fb26a5e01772b",
-      "size_bytes": 4011
+      "sha256": "3028d03e9ced7d72729fa077a000e3b40bafa5e22d156a6753dbcf5e4b28daf7",
+      "size_bytes": 4400
     },
     {
       "spec_id": "EVS-SPEC-000552",
@@ -16214,8 +16247,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/11_クエスト画面/02_目標・進捗の表示.md",
-      "sha256": "2ae29d081f579f330be2cce80b5b9d4b4039ecb8e52672b55977a0500a8d592b",
-      "size_bytes": 3948
+      "sha256": "258f39ba6184d8ca15608e4cd39989387137610a8049bc127ec2fbcb661fe3f6",
+      "size_bytes": 4080
     },
     {
       "spec_id": "EVS-SPEC-000556",
@@ -16294,8 +16327,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/12_設定画面/01_設定項目の分類.md",
-      "sha256": "14fd8e3dd1b397114fd9747acc48e1b2d9b8a58dbd593fa1cb997e32f93cd58e",
-      "size_bytes": 4022
+      "sha256": "5e9371e0ac2456952cbf27cbcf644b2db8dbc72a5f18a8af1d6989c361e41d61",
+      "size_bytes": 4412
     },
     {
       "spec_id": "EVS-SPEC-000559",
@@ -16320,8 +16353,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/12_設定画面/02_変更・適用・取消の操作.md",
-      "sha256": "193a36937430aad19d220cb473fb0b07263e6372c6bcf6f58f5fa89bcfd343f8",
-      "size_bytes": 4067
+      "sha256": "f7fa3dd85f55b9574fd3cc0ba87dd01b2fcba4609680592e6c437c2fdc497726",
+      "size_bytes": 4546
     },
     {
       "spec_id": "EVS-SPEC-000560",
@@ -16346,8 +16379,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/12_設定画面/03_現在値と初期値の表示.md",
-      "sha256": "9126fd9f586596166ad1c83ab3b603ae2f8a6863c7822d6036bec00329981f15",
-      "size_bytes": 4052
+      "sha256": "9a7b39ac769d8d5416a452bffa4325ba5e9de9cfcd84adebf5ddf7d5ffd886df",
+      "size_bytes": 4262
     },
     {
       "spec_id": "EVS-SPEC-000561",
@@ -18184,8 +18217,8 @@
       ],
       "decision_ids": [],
       "path": "16_映像表現/08_アニメーション/02_戦闘・支援動作.md",
-      "sha256": "e95982fafe8cee41f65ca6f885c7039c958c858922ce3a30999d81cc92c1a8d5",
-      "size_bytes": 4569
+      "sha256": "00dacb70a07f2ab31ce2bd8464d4e64dcd96a218cae75b2b2fda08a443b3994f",
+      "size_bytes": 4843
     },
     {
       "spec_id": "EVS-SPEC-000627",
@@ -19270,8 +19303,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/概要.md",
-      "sha256": "5c88fdef91ec9bb299fe9437d5754373cfbf822202353ad05a6c0cdbe4bcab31",
-      "size_bytes": 9092
+      "sha256": "a8f0cbe81600b06e63a48d1d70c9c819e06feb0b2e1fad98fb65467910803932",
+      "size_bytes": 9881
     },
     {
       "spec_id": "EVS-SPEC-000666",
@@ -19646,8 +19679,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/04_ゲーム設定/01_設定項目と保存範囲.md",
-      "sha256": "32eea04620f39c39a1f9692fcc5f5e750c7d7c6bf2e9e0e2cc3451eeb2a5bd44",
-      "size_bytes": 4141
+      "sha256": "7f2678748d8be82b0a710f274c03e72b29389dd1ed2b5d4f8f4ef0ea51f89579",
+      "size_bytes": 4441
     },
     {
       "spec_id": "EVS-SPEC-000680",
@@ -19672,8 +19705,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/04_ゲーム設定/02_変更の適用時期.md",
-      "sha256": "766cb9e2fc1a20514b98cd930d048969fc94d3c37ba0450a19de0c206c28a8d1",
-      "size_bytes": 4114
+      "sha256": "d589a7344e19765f618176e20566303035e3c4fe8098b60d1b69c43267e594a2",
+      "size_bytes": 4342
     },
     {
       "spec_id": "EVS-SPEC-000681",
@@ -19698,8 +19731,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/04_ゲーム設定/03_初期値と設定の復元.md",
-      "sha256": "e60e6907fa57195da28d99da125107d5137f23f8dbd72b40c15e3c3452466225",
-      "size_bytes": 4084
+      "sha256": "5859cc032c37cca14af7156c468192918328b403d559e6b0cf0cfa1c394e4fb6",
+      "size_bytes": 4498
     },
     {
       "spec_id": "EVS-SPEC-000682",

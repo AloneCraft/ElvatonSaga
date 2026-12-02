@@ -430,6 +430,10 @@ UAnimSequence* EvsVisual::LoadMannequinAnim(const TCHAR* Name)
 {
 	const FString N(Name);
 	const TCHAR* Path = N == TEXT("Walk") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.MF_Unarmed_Walk_Fwd")
+		: N == TEXT("Attack1") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01")
+		: N == TEXT("Attack2") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02.MM_Attack_02")
+		: N == TEXT("Attack3") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03.MM_Attack_03")
+		: N == TEXT("AttackCharged") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack.MM_ChargedAttack")
 		: N == TEXT("Jog") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd")
 		: TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle");
 	return LoadObject<UAnimSequence>(nullptr, Path);

@@ -567,8 +567,8 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("WASD 移動 / マウス 視点 / ホイール 寄り引き / 左クリック・%s 攻撃 / 右クリック 防御 / %s 回避 / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
-		*Key(0), *Key(1), *Key(2), *Key(3), *Key(5), *Key(6), *Key(7), *Key(4), *Key(8), *Key(9)));
+		TEXT("WASD 移動（敵へ向かって歩くと体当たりで攻撃）/ マウス 視点 / ホイール 寄り引き / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
+		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 
 TSharedRef<SWidget> SEvsHudWidget::MakeTabs()

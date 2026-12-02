@@ -239,14 +239,8 @@ namespace
 		// 画面の表示の種類。エンジンの開発用のキー（F5 でシェーダーの重さの表示など）が動くと、ライトありから変わる。
 		int32 ViewMode() const { UGameViewportClient* V = GetWorld() ? GetWorld()->GetGameViewport() : nullptr; return V ? V->ViewModeIndex : -1; }
 		bool ViewIsLit() const { return ViewMode() == VMI_Lit; }
-		// 主人公の受ける被害の倍率（読めなければ -1）と、歩く最大の速さ（読めなければ -1）。
-		float HeroDamageScale() const
-		{
-			const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
-			float Scale = -1.f;
-			return (U && U->GetUnitDamageTakenScale(U->GetLeaderUnitId(), Scale)) ? Scale : -1.f;
-		}
-		float HeroWalkSpeed() const { return Hero() ? Hero()->GetCharacterMovement()->MaxWalkSpeed : -1.f; }
+		// 主人公が体当たりで攻撃した回数（読めなければ 0）。
+		int32 HeroBumps() const { return Hero() ? Hero()->GetBumpAttackCount() : 0; }
 		double ControlYaw() const { return PC() ? PC()->GetControlRotation().Yaw : 0.0; }
 		// ゲームの時間（一時停止で止まる）［秒］。
 		double GameSeconds() const { const AEvsGameMode* Mode = GameMode.Get(); return Mode && Mode->GetWorld() ? Mode->GetWorld()->GetTimeSeconds() : 0.0; }
@@ -522,16 +516,8 @@ namespace
 		int32 SavedBlockId = -1;
 		EEvsCondition SavedCondition = EEvsCondition::Always;
 		float SavedParam = 0.f;
-		// 防御と回避の段階の値
-		float GuardHeldScale = -1.f;
-		float GuardHeldSpeed = -1.f;
-		bool DodgeTapped = false;
-		double DodgeTapElapsed = 0.0;
-		uint64 DodgeTapFrame = 0;
-		double DodgeTapReal = 0.0;
-		float DodgeScaleSeen = -1.f;
-		double DodgeMoved = -1.0;
-		float DodgeScaleAfter = -1.f;
+		// 体当たりの回数（戦闘の段階の始め）
+		int32 SavedBumps = 0;
 	};
 
 	void FPlayTestRunner::BuildSteps()
@@ -976,94 +962,15 @@ namespace
 		Steps.Add({ TEXT("もう一度 P で再開する"), [this]() { Tap(EKeys::P); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("ワールドが止まっている %d"), WorldPaused()); return !WorldPaused(); } });
 
-		// 6.5 防御と回避（値は仮：決定記録 DEC-104。主人公の受ける被害の倍率は、単位の部品から読む）
-		Steps.Add({ TEXT("右クリックを押している間、受ける被害が半分になり、歩みが遅くなる"),
-			[this]() { GuardHeldScale = -1.f; GuardHeldSpeed = -1.f; Press(EKeys::RightMouseButton); },
-			[this](double Elapsed)
-			{
-				if (Elapsed >= 0.3 && GuardHeldScale < 0.f)
-				{
-					GuardHeldScale = HeroDamageScale();
-					GuardHeldSpeed = HeroWalkSpeed();
-					Release(EKeys::RightMouseButton);
-				}
-				return Elapsed >= 0.7;
-			},
-			[this](FString& D)
-			{
-				const float After = HeroDamageScale();
-				const float AfterSpeed = HeroWalkSpeed();
-				D = FString::Printf(TEXT("押している間：倍率 %.2f（期待 0.5）・歩く速さ %.0fcm/s（期待 300）／離した後：倍率 %.2f（期待 1）・歩く速さ %.0fcm/s（期待 600）"),
-					GuardHeldScale, GuardHeldSpeed, After, AfterSpeed);
-				return FMath::IsNearlyEqual(GuardHeldScale, 0.5f, 0.01f) && FMath::IsNearlyEqual(GuardHeldSpeed, 300.f, 1.f)
-					&& FMath::IsNearlyEqual(After, 1.f, 0.01f) && FMath::IsNearlyEqual(AfterSpeed, 600.f, 1.f);
-			}, 0.0, 3.0 });
-		Steps.Add({ TEXT("左 Shift で回避すると、前へ跳び、短い間だけ無敵になる"),
-			[this]()
-			{
-				DodgeTapped = false;
-				DodgeScaleSeen = -1.f;
-				DodgeMoved = -1.0;
-				DodgeScaleAfter = -1.f;
-				Press(EKeys::W);
-			},
-			[this](double Elapsed)
-			{
-				// W を 0.3 秒押して歩き出してから、左 Shift をたたく。進んだ距離は、たたいた所から測る。
-				if (!DodgeTapped)
-				{
-					if (Elapsed >= 0.3)
-					{
-						DodgeTapped = true;
-						DodgeTapElapsed = GameSeconds();
-						DodgeTapFrame = GFrameCounter;
-						DodgeTapReal = FPlatformTime::Seconds();
-						SavedPos = HeroPos();
-						Tap(EKeys::LeftShift);
-					}
-					return false;
-				}
-				// たたいてからの時間は、ゲームの時間で測る（回避の動きと無敵はゲームの時間で進む。マシンが混んで 1 フレームが長いと、
-				// 実際の時計では 0.6 秒たってもゲームが 0.3 秒しか進んでいないことがあり、配布物の試験で落ちた。DEC-143）。
-				const double Since = GameSeconds() - DodgeTapElapsed;
-				// 0.1 秒以内に、倍率 0（無敵）を見つける。
-				if (Since <= 0.1 && DodgeScaleSeen != 0.f)
-				{
-					DodgeScaleSeen = HeroDamageScale();
-				}
-				// 回避の動き（0.25 秒）が終わった後の 0.3 秒の時点で、進んだ距離を測る。
-				// 歩くだけなら 0.3 秒で約 180cm なので、300cm 以上なら跳んだ分が入っている。
-				if (Since >= 0.3 && DodgeMoved < 0.0)
-				{
-					DodgeMoved = FVector2D::Distance(SavedPos, HeroPos());
-				}
-				if (Since >= 0.6)
-				{
-					DodgeScaleAfter = HeroDamageScale();
-					return true;
-				}
-				return false;
-			},
-			[this](FString& D)
-			{
-				D = FString::Printf(TEXT("0.1 秒以内の倍率 %.2f（期待 0）・0.3 秒後までに進んだ距離 %.0fcm（期待 300 以上）・0.6 秒後の倍率 %.2f（期待 1）"),
-					DodgeScaleSeen, DodgeMoved, DodgeScaleAfter);
-				// 調べるための値（U14）：たたいてからのフレームの数と、実際の時計・ゲームの時計の進み。
-				D += FString::Printf(TEXT("・たたいてから %llu フレーム・実際 %.2f 秒・ゲーム %.2f 秒"),
-					(unsigned long long)(GFrameCounter - DodgeTapFrame), FPlatformTime::Seconds() - DodgeTapReal, GameSeconds() - DodgeTapElapsed);
-				return DodgeScaleSeen == 0.f && DodgeMoved >= 300.0 && FMath::IsNearlyEqual(DodgeScaleAfter, 1.f, 0.01f);
-			// 時間切れは実際の時計で 10 秒（回避そのものはゲームの時計で測る。機械が重くフレームが長いと、
-			// ゲームの時計の進みに 1 フレームあたりの上限がかかり、実際の 4 秒ではゲームの 0.6 秒に届かないことがあった。U14）。
-			}, 0.0, 10.0 });
-
 		// 7. 戦闘とレベルアップ
 		Steps.Add({ TEXT("2 で号令「攻撃」"), [this]() { Tap(EKeys::Two); }, nullptr,
 			[this](FString& D) { const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>(); D = FString::Printf(TEXT("号令 %d（1 攻撃）"), U ? (int32)U->GetPartyOrder() : -1); return U && U->GetPartyOrder() == EEvsPartyOrder::Attack; } });
-		Steps.Add({ TEXT("敵の群れへ歩いて戦い、Space で攻撃する"),
+		Steps.Add({ TEXT("敵の群れへ歩いて、体当たりで戦う（DEC-201）"),
 			[this]()
 			{
 				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
 				SavedKills = B ? B->GetTotalKills() : 0;
+				SavedBumps = HeroBumps();
 				ResetWalk();
 				SavedGold = Gold();
 				SavedLevels = TotalLevels();
@@ -1072,7 +979,18 @@ namespace
 			[this, Enemies](double Elapsed)
 			{
 				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
-				WalkTowards(M(Enemies.Center), 300.0);
+				// 戦闘に入るまでは群れの手前まで歩く。入ったら、いちばん近い敵へ向かって歩き続ける（触れると体当たりの攻撃が出る）。
+				FVector2D Target = M(Enemies.Center);
+				double StopCm = 300.0;
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				int32 EnemyId = 0;
+				FVector EnemyAt = FVector::ZeroVector;
+				if (B && B->IsInBattle() && U && Hero() && U->FindNearestUnit(Hero()->GetFeetLocation(), 5000.f, EEvsTeam::Enemy, EnemyId, EnemyAt))
+				{
+					Target = FVector2D(EnemyAt);
+					StopCm = 0.0;
+				}
+				WalkTowards(Target, StopCm);
 				// 戦闘に入って 3 秒たったら、戦いの最中の画像を 1 枚撮る。
 				if (B && B->IsInBattle())
 				{
@@ -1086,10 +1004,6 @@ namespace
 						Shot(TEXT("battle"));
 					}
 				}
-				if (B && B->IsInBattle() && FPlatformTime::Seconds() - LastTapAt > 0.5)
-				{
-					TapAgain(EKeys::SpaceBar);
-				}
 				// 群れの数だけ倒し、戦闘が終わったら次へ
 				return B && B->GetTotalKills() >= SavedKills + Enemies.Count && !B->IsInBattle();
 			},
@@ -1097,7 +1011,7 @@ namespace
 			{
 				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
 				const int32 Kills = B ? B->GetTotalKills() - SavedKills : 0;
-				D = FString::Printf(TEXT("倒した数 %d・所持金 %d → %d・レベルの合計 %d → %d・クエスト %d → %d"), Kills, SavedGold, Gold(), SavedLevels, TotalLevels(), SavedQuest, QuestCount());
+				D = FString::Printf(TEXT("倒した数 %d・体当たり %d 回・所持金 %d → %d・レベルの合計 %d → %d・クエスト %d → %d"), Kills, HeroBumps() - SavedBumps, SavedGold, Gold(), SavedLevels, TotalLevels(), SavedQuest, QuestCount());
 				// 調べるための値：主人公の位置と高さ、群れの中心までの距離、その場所の地面の高さ。
 				if (const AEvsPlayerCharacter* H = Hero())
 				{
@@ -1137,7 +1051,7 @@ namespace
 						Leader.X * 0.01, Leader.Y * 0.01, Leader.Z * 0.01, Ally.X * 0.01, Ally.Y * 0.01, Ally.Z * 0.01);
 				}
 				// レベルは、倒した分の経験値では上がらないことがある。上がることは、報告の段で確かめる。
-				return Kills > 0 && Gold() > SavedGold && QuestCount() > SavedQuest && QuestState() == EEvsQuestState::Completed;
+				return Kills > 0 && HeroBumps() > SavedBumps && Gold() > SavedGold && QuestCount() > SavedQuest && QuestState() == EEvsQuestState::Completed;
 			}, 0.0, 150.0 });
 
 		// 7b. 依頼人へ報告して、報酬を受け取る（DEC-183）
@@ -1290,7 +1204,7 @@ namespace
 		Steps.Add(CursorStep(TEXT("↓ で「カメラの速さ」の行を選ぶ"), []() { return 4; }));
 		Steps.Add({ TEXT("→ でカメラを速くする（100% → 110%）"), [this]() { Tap(EKeys::Right); }, nullptr,
 			[SettingsNow](FString& D) { D = FString::Printf(TEXT("カメラの速さ %d%%"), SettingsNow().CameraSpeed); return SettingsNow().CameraSpeed == 110; } });
-		Steps.Add(CursorStep(TEXT("↓ で「回復薬」のキーの行を選ぶ"), []() { return EvsSettings::FirstKeyRow() + 3; }));
+		Steps.Add(CursorStep(TEXT("↓ で「回復薬」のキーの行を選ぶ"), []() { return EvsSettings::FirstKeyRow() + 1; }));
 		Steps.Add({ TEXT("Enter のあと K を押すと、回復薬が K になる"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[this, SettingsNow](FString& D)
 			{
@@ -1299,15 +1213,15 @@ namespace
 				{
 					TapAgain(EKeys::K);
 				}
-				D = FString::Printf(TEXT("回復薬のキー %s・待ち %d"), *EvsSettings::KeyFor(SettingsNow(), 3).ToString(), PC && PC->IsCapturingKey());
-				return EvsSettings::KeyFor(SettingsNow(), 3) == FName(TEXT("K"));
+				D = FString::Printf(TEXT("回復薬のキー %s・待ち %d"), *EvsSettings::KeyFor(SettingsNow(), 1).ToString(), PC && PC->IsCapturingKey());
+				return EvsSettings::KeyFor(SettingsNow(), 1) == FName(TEXT("K"));
 			}, 0.6 });
 		Steps.Add(CursorStep(TEXT("↓ で「既定に戻す」の行を選ぶ"), []() { return EvsSettings::ResetRow(); }));
 		Steps.Add({ TEXT("Enter で既定に戻す（カメラ 100%・回復薬 Q）"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[SettingsNow](FString& D)
 			{
-				D = FString::Printf(TEXT("カメラの速さ %d%%・回復薬のキー %s"), SettingsNow().CameraSpeed, *EvsSettings::KeyFor(SettingsNow(), 3).ToString());
-				return SettingsNow().CameraSpeed == 100 && EvsSettings::KeyFor(SettingsNow(), 3) == FName(TEXT("Q"));
+				D = FString::Printf(TEXT("カメラの速さ %d%%・回復薬のキー %s"), SettingsNow().CameraSpeed, *EvsSettings::KeyFor(SettingsNow(), 1).ToString());
+				return SettingsNow().CameraSpeed == 100 && EvsSettings::KeyFor(SettingsNow(), 1) == FName(TEXT("Q"));
 			} });
 		Steps.Add(CursorStep(TEXT("↓ で「題名へ戻る」の行を選ぶ"), []() { return EvsSettings::TitleRow(); }));
 		Steps.Add({ TEXT("Enter で題名へ戻る"), [this]() { Tap(EKeys::Enter); }, nullptr,

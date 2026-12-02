@@ -407,8 +407,6 @@ namespace
 		const TCHAR* Default;
 	};
 	const FEvsKeyRow GKeyRows[] = {
-		{ TEXT("attack"), TEXT("攻撃（キーボード）"), TEXT("SpaceBar") },
-		{ TEXT("dodge"), TEXT("回避"), TEXT("LeftShift") },
 		{ TEXT("interact"), TEXT("調べる・話す"), TEXT("E") },
 		{ TEXT("potion"), TEXT("回復薬"), TEXT("Q") },
 		{ TEXT("pause"), TEXT("一時停止"), TEXT("P") },
@@ -2187,4 +2185,36 @@ TArray<TPair<int32, FString>> EvsServices::PayUpkeep(FEvsPartyRoster& Roster, FE
 		EvsInventory::SpendGold(Inventory, OutPaid);
 	}
 	return Dismissed;
+}
+
+// ---------------- 主人公の体当たり（DEC-201） ----------------
+
+bool EvsBump::IsBumping(const FVector2D& HeroPos, const FVector2D& MoveDir, const FVector2D& EnemyPos)
+{
+	const FVector2D ToEnemy = EnemyPos - HeroPos;
+	if (MoveDir.IsNearlyZero() || ToEnemy.SizeSquared() > FMath::Square(ReachCm))
+	{
+		return false;
+	}
+	// 重なっている（中心がほぼ同じ）ときは、どちらへ歩いていても触れている。
+	if (ToEnemy.SizeSquared() < 1.0)
+	{
+		return true;
+	}
+	return FVector2D::DotProduct(MoveDir.GetSafeNormal(), ToEnemy.GetSafeNormal()) >= FacingCos;
+}
+
+int32 EvsBump::PickVariant(int32 Previous, uint32 Roll, int32 Count)
+{
+	if (Count <= 1)
+	{
+		return 0;
+	}
+	if (Previous < 0 || Previous >= Count)
+	{
+		return static_cast<int32>(Roll % static_cast<uint32>(Count));
+	}
+	// 前の番号を除いた Count-1 個から選ぶ。
+	const int32 Pick = static_cast<int32>(Roll % static_cast<uint32>(Count - 1));
+	return Pick >= Previous ? Pick + 1 : Pick;
 }
