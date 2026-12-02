@@ -88,7 +88,6 @@ namespace
 	// 届く距離がこれ以上の人を「遠距離」とみなし、近づかれすぎたら下がる（仮の値）。
 	const float RangedMinRangeCm = 500.f;
 	const double AllyCheckRadiusCm = 2000.0;
-	const double FormationSpacingCm = 180.0;
 	const double GoldenAngleRad = 2.39996322972865332;
 
 	UEvsUnitSubsystem* GetUnits(FMassExecutionContext& Context)
@@ -132,6 +131,7 @@ void UEvsActorSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	}
 	const FVector Feet = Leader->GetActorLocation() - FVector(0.0, 0.0, Units->GetLeaderFeetOffsetCm());
 	Units->SetLeaderLocation(Feet);
+	Units->SetLeaderForward(FVector2D(Leader->GetActorForwardVector()));
 	const int32 LeaderUnitId = Units->GetLeaderUnitId();
 
 	EntityQuery.ForEachEntityChunk(Context, [&Feet, LeaderUnitId](FMassExecutionContext& ChunkContext)
@@ -441,13 +441,14 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Steering);
 	const FEvsSpatialHash& Hash = Units->SpatialHash;
 	const FVector LeaderLocation = Units->GetLeaderLocation();
+	const FVector2D LeaderForward = Units->GetLeaderForward();
 	const UEvsGroundSubsystem* Ground = Context.GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
 	const bool bHasTerrain = Ground && Ground->HasTerrain();
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
 	const double Now = Context.GetWorld()->GetTimeSeconds();
 
 	const bool bAllySpells = Units->AreAllySpellsAllowed();
-	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, Ground, bHasTerrain, DeltaTime, Now, bAllySpells](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, &LeaderForward, Ground, bHasTerrain, DeltaTime, Now, bAllySpells](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FEvsMoveFragment> MoveList = ChunkContext.GetMutableFragmentView<FEvsMoveFragment>();
@@ -513,10 +514,8 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			}
 			case EEvsAction::FollowLeader:
 			{
-				// 主人公を中心に、らせん状の並び位置へ向かう。
-				const double Radius = FormationSpacingCm * FMath::Sqrt(static_cast<double>(Unit.FormationSlot) + 1.0);
-				const double Angle = Unit.FormationSlot * GoldenAngleRad;
-				const FVector2D Slot(LeaderLocation.X + Radius * FMath::Cos(Angle), LeaderLocation.Y + Radius * FMath::Sin(Angle));
+				// 主人公の斜め後ろの並び位置（V の字。DEC-193）へ向かう。
+				const FVector2D Slot = FVector2D(LeaderLocation) + EvsFormation::SlotOffset(Unit.FormationSlot, LeaderForward);
 				const FVector2D ToSlot = Slot - FVector2D(Location);
 				const double Dist = ToSlot.Size();
 				if (Dist > 60.0)

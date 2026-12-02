@@ -286,6 +286,9 @@ public:
 	float GetLeaderFeetOffsetCm() const { return LeaderFeetOffsetCm; }
 	void SetLeaderLocation(const FVector& Location) { LeaderLocation = Location; }
 	FVector GetLeaderLocation() const { return LeaderLocation; }
+	// 主人公の正面（水平・長さ 1）。仲間の並び（DEC-193）の向きに使う。
+	void SetLeaderForward(const FVector2D& Forward) { if (!Forward.IsNearlyZero()) { LeaderForward = Forward.GetSafeNormal(); } }
+	FVector2D GetLeaderForward() const { return LeaderForward; }
 	void SetPartyOrder(EEvsPartyOrder Order) { PartyOrder = Order; }
 	EEvsPartyOrder GetPartyOrder() const { return PartyOrder; }
 	// 人ごとの号令の上書き（人物ID → 号令。仕様書 06.08、DEC-171）。表に無い人は全体の号令に従う。
@@ -369,6 +372,7 @@ private:
 	int32 LeaderUnitId = 0;
 	float LeaderFeetOffsetCm = 0.f;
 	FVector LeaderLocation = FVector::ZeroVector;
+	FVector2D LeaderForward = FVector2D(1.0, 0.0);
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 	TMap<int32, EEvsPartyOrder> PersonOrders;
 	TMap<int32, FEvsTypeVisual> TypeVisuals;

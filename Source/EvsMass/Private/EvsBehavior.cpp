@@ -211,3 +211,23 @@ FEvsBehaviorResult EvsBehavior::Evaluate(const FEvsCompiledProgram& Program, con
 	}
 	return Result;
 }
+
+FVector2D EvsFormation::SlotOffset(int32 Slot, const FVector2D& Forward)
+{
+	const FVector2D F = Forward.IsNearlyZero() ? FVector2D(1.0, 0.0) : Forward.GetSafeNormal();
+	const FVector2D Right(-F.Y, F.X);
+	Slot = FMath::Max(Slot, 0);
+	if (Slot < VRows * 2)
+	{
+		const double Row = Slot / 2 + 1;
+		const double Side = (Slot % 2 == 0) ? -1.0 : 1.0;
+		return -F * (SpacingCm * Row) + Right * (SpacingCm * SpreadPerRow * Row * Side);
+	}
+	// V に入りきらない人（多数の仲間）は、V の最後の列より後ろに、横 BlockWidth 人ずつの列で並ぶ。何人いても主人公より前へ出ない。
+	const int32 BlockWidth = VRows * 2 + 1;
+	const double Gap = SpacingCm * 0.67;
+	const int32 Extra = Slot - VRows * 2;
+	const double Back = SpacingCm * (VRows + 1) + Gap * (Extra / BlockWidth);
+	const double Side = Gap * (Extra % BlockWidth - (BlockWidth - 1) / 2);
+	return -F * Back + Right * Side;
+}

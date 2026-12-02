@@ -8,6 +8,7 @@
 #include "EvsBehavior.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsUnitVisualizer.h"
+#include "EvsWorldActors.h"
 #include "EngineUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -461,6 +462,67 @@ bool FEvsMassOrderHoldTest::RunTest(const FString& Parameters)
 		MaxDist = FMath::Max(MaxDist, FVector::Dist2D(L, FVector(4000.0, 0.0, 0.0)));
 	}
 	TestTrue(FString::Printf(TEXT("追従に戻すと、主人公の 10m 以内へ集まる（最も遠い人 %.0fcm）"), MaxDist), MaxDist < 1000.0);
+	// 並びは V の字（DEC-193）：主人公の正面は既定の +X。全員が主人公より後ろにいて、左右の両側に分かれる。
+	int32 Behind = 0;
+	int32 Left = 0;
+	int32 Right = 0;
+	for (const FVector& L : Locations())
+	{
+		Behind += (L.X < 4000.0 - 100.0) ? 1 : 0;
+		Left += (L.Y < -100.0) ? 1 : 0;
+		Right += (L.Y > 100.0) ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("全員が主人公の後ろにいて、左右に分かれる（後ろ %d 人・左 %d 人・右 %d 人／%d 人）"), Behind, Left, Right, Allies.Num()),
+		Behind == Allies.Num() && Left >= 2 && Right >= 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassFormationSlotsTest, "Evs.Mass.Formation.Slots", EvsMassTestFlags)
+bool FEvsMassFormationSlotsTest::RunTest(const FString& Parameters)
+{
+	// 正面が +X のとき：+Y が右。
+	const FVector2D Forward(1.0, 0.0);
+	const FVector2D A = EvsFormation::SlotOffset(0, Forward);
+	const FVector2D B = EvsFormation::SlotOffset(1, Forward);
+	const FVector2D C = EvsFormation::SlotOffset(2, Forward);
+	TestTrue(TEXT("0 番は左の斜め後ろ"), A.X < 0.0 && A.Y < 0.0);
+	TestTrue(TEXT("1 番は右の斜め後ろ（0 番と左右が逆で、同じ列）"), B.X < 0.0 && B.Y > 0.0 && FMath::IsNearlyEqual(A.X, B.X) && FMath::IsNearlyEqual(A.Y, -B.Y));
+	TestTrue(TEXT("2 番は 0 番より後ろで、より外へ広がる"), C.X < A.X && C.Y < A.Y);
+	bool bWidening = true;
+	for (int32 Slot = 2; Slot < EvsFormation::VRows * 2; ++Slot)
+	{
+		const FVector2D Now = EvsFormation::SlotOffset(Slot, Forward);
+		const FVector2D Front = EvsFormation::SlotOffset(Slot - 2, Forward);
+		bWidening &= Now.X < Front.X && FMath::Abs(Now.Y) > FMath::Abs(Front.Y);
+	}
+	TestTrue(TEXT("V の中では、後ろの列ほど後ろで、横へ広がる"), bWidening);
+	// 主人公が向きを変えると、並びもいっしょに回る（正面が +Y なら、0 番は -Y 側の後ろ・+X 側）。
+	const FVector2D Turned = EvsFormation::SlotOffset(0, FVector2D(0.0, 1.0));
+	TestTrue(FString::Printf(TEXT("正面を +Y に向けると並びも回る（0 番 %.0f, %.0f）"), Turned.X, Turned.Y), Turned.Y < 0.0 && Turned.X > 0.0);
+	TestTrue(TEXT("正面の長さが 0 なら +X とみなす"), EvsFormation::SlotOffset(0, FVector2D::ZeroVector).Equals(A));
+	// V に入りきらない人は、V の後ろに固まる（主人公より前へ出ない）。
+	bool bAllBehind = true;
+	for (int32 Slot = 0; Slot < 200; ++Slot)
+	{
+		bAllBehind &= EvsFormation::SlotOffset(Slot, Forward).X < 0.0;
+	}
+	TestTrue(TEXT("200 人まで、全員が主人公より後ろ"), bAllBehind);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassLocomotionPickTest, "Evs.Mass.Visual.LocomotionPick", EvsMassTestFlags)
+bool FEvsMassLocomotionPickTest::RunTest(const FString& Parameters)
+{
+	// 主人公の体のアニメーション（DEC-192）：止まる → 待機、構えの速さ（300cm/秒）→ 歩き、ふだんの速さ（600cm/秒）→ 走り。
+	TestEqual(TEXT("止まっていれば待機"), FString(EvsVisual::PickLocomotionAnim(0.f)), FString(TEXT("Idle")));
+	TestEqual(TEXT("構えの速さは歩き"), FString(EvsVisual::PickLocomotionAnim(300.f)), FString(TEXT("Walk")));
+	TestEqual(TEXT("ふだんの速さは走り"), FString(EvsVisual::PickLocomotionAnim(600.f)), FString(TEXT("Jog")));
+	TestEqual(TEXT("境目：歩き始め"), FString(EvsVisual::PickLocomotionAnim(EvsVisual::IdleBelowCm)), FString(TEXT("Walk")));
+	TestEqual(TEXT("境目：走り始め"), FString(EvsVisual::PickLocomotionAnim(EvsVisual::JogFromCm)), FString(TEXT("Jog")));
+	for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Jog") })
+	{
+		TestNotNull(FString::Printf(TEXT("アニメーション %s を読める"), Name), EvsVisual::LoadMannequinAnim(Name));
+	}
 	return true;
 }
 

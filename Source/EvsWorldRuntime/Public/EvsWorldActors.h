@@ -29,14 +29,17 @@ namespace EvsVisual
 	// 水面：半透明（/Game/Evs/Materials/M_EvsWater）で、当たりを持たない（06「形の作り方」の川の水面。DEC-163）。
 	EVSWORLDRUNTIME_API void CommitWater(UDynamicMeshComponent* Component, UE::Geometry::FDynamicMesh3&& Mesh, const FLinearColor& Color, float Opacity = 0.55f);
 
-	// 人物の仮のモデル（DEC-131）：エンジンの三人称の雛形のマネキン（Content/Characters/Mannequins。Tools/setup_mannequin.bat で写す）。
+	// 人物の仮のモデル（DEC-132）：エンジンの三人称の雛形のマネキン（Content/Characters/Mannequins。Tools/setup_mannequin.bat で写す）。
 	// 【暫定】正式な人物のモデルが決まるまで使う（仕様書 16.02）。読めなければ null を返し、呼ぶ側は円柱に戻す（成功を装わない）。
 	// 足元が原点で、正面はモデルの +Y。キャラクターの向き（+X）に合わせるには -90 度回す。
 	EVSWORLDRUNTIME_API USkeletalMesh* LoadMannequin(bool bQuinn);
-	// 歩く・走る・止まるをまとめた雛形のアニメーション（ACharacter 向け）。
-	EVSWORLDRUNTIME_API UClass* LoadMannequinAnimClass();
 	// 1 本のアニメーション。Name は "Idle"・"Walk"・"Jog"。
 	EVSWORLDRUNTIME_API UAnimSequence* LoadMannequinAnim(const TCHAR* Name);
+	// 水平の速さ（cm/秒）から、流す 1 本のアニメーションの名前を選ぶ（DEC-192）："Idle"・"Walk"・"Jog"。
+	// 止まっている（IdleBelowCm 未満）→ Idle、構えの速さくらいまで（JogFromCm 未満）→ Walk、それより速い → Jog。
+	inline constexpr float IdleBelowCm = 20.f;
+	inline constexpr float JogFromCm = 450.f;
+	EVSWORLDRUNTIME_API const TCHAR* PickLocomotionAnim(float SpeedCmPerSec);
 }
 
 // 町の目印（反映のときに世界情報へ書く。ゲームは WorldData を読まずに、町の位置を知る。DEC-143）。

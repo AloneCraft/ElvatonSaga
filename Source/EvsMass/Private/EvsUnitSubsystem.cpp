@@ -127,7 +127,7 @@ void UEvsUnitSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	if (const UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
-		for (UObject* Asset : TArray<UObject*>{ EvsVisual::LoadMannequin(false), EvsVisual::LoadMannequin(true), EvsVisual::LoadMannequinAnim(TEXT("Idle")), EvsVisual::LoadMannequinAnim(TEXT("Walk")) })
+		for (UObject* Asset : TArray<UObject*>{ EvsVisual::LoadMannequin(false), EvsVisual::LoadMannequin(true), EvsVisual::LoadMannequinAnim(TEXT("Idle")), EvsVisual::LoadMannequinAnim(TEXT("Walk")), EvsVisual::LoadMannequinAnim(TEXT("Jog")) })
 		{
 			if (Asset)
 			{
@@ -570,6 +570,7 @@ void UEvsUnitSubsystem::SetLeaderActor(AActor* Actor, int32 InLeaderUnitId, floa
 	if (Actor)
 	{
 		LeaderLocation = Actor->GetActorLocation() - FVector(0.0, 0.0, FeetOffsetCm);
+		SetLeaderForward(FVector2D(Actor->GetActorForwardVector()));
 	}
 }
 

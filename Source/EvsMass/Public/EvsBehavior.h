@@ -111,3 +111,14 @@ namespace EvsBehavior
 	// 条件の評価だけを行い、攻撃や移動は起こさない。
 	EVSMASS_API FEvsBehaviorResult Evaluate(const FEvsCompiledProgram& Program, const FEvsBehaviorInput& Input);
 }
+
+// 追従の並び（仕様書 06.04、DEC-193）：原作のように、主人公の斜め後ろへ左右交互に並び、後ろほど左右へ広がる（V の字）。
+// 並び番号 0 は左の 1 列目、1 は右の 1 列目、2 は左の 2 列目…。VRows 列を超えた人は、V の後ろに横に並ぶ列を作る。
+namespace EvsFormation
+{
+	inline constexpr double SpacingCm = 180.0;	// 1 列ごとに後ろへ下がる距離
+	inline constexpr double SpreadPerRow = 0.75;	// 1 列ごとに横へ開く割合（SpacingCm に掛ける）
+	inline constexpr int32 VRows = 6;
+	// 主人公から見た並び位置のずれ（ワールドの XY）。Forward は主人公の正面（長さ 0 なら +X とみなす）。
+	EVSMASS_API FVector2D SlotOffset(int32 Slot, const FVector2D& Forward);
+}

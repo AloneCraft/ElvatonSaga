@@ -172,6 +172,10 @@ private:
 	UPROPERTY() TObjectPtr<USpringArmComponent> CameraArm;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
+	// 主人公の体のアニメーション（DEC-192）：待機・歩き・走りの 3 本を、速さで切り替える。読めなければ空（円柱のまま）。
+	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequence>> LocomotionAnims;
+	FName PlayingLocomotion;
+	void UpdateLocomotionAnim();
 
 	int32 UnitId = 0;
 	float AttackPower = 10.f;

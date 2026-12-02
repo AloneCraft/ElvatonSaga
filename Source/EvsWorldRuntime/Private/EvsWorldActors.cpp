@@ -426,11 +426,6 @@ USkeletalMesh* EvsVisual::LoadMannequin(bool bQuinn)
 		: TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
 }
 
-UClass* EvsVisual::LoadMannequinAnimClass()
-{
-	return LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"));
-}
-
 UAnimSequence* EvsVisual::LoadMannequinAnim(const TCHAR* Name)
 {
 	const FString N(Name);
@@ -438,4 +433,9 @@ UAnimSequence* EvsVisual::LoadMannequinAnim(const TCHAR* Name)
 		: N == TEXT("Jog") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd")
 		: TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle");
 	return LoadObject<UAnimSequence>(nullptr, Path);
+}
+
+const TCHAR* EvsVisual::PickLocomotionAnim(float SpeedCmPerSec)
+{
+	return SpeedCmPerSec < IdleBelowCm ? TEXT("Idle") : SpeedCmPerSec < JogFromCm ? TEXT("Walk") : TEXT("Jog");
 }

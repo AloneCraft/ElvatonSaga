@@ -389,18 +389,23 @@ void AEvsPlayerCharacter::BeginPlay()
 	{
 		Body->SetMaterial(0, Gold);
 	}
-	// 【暫定】主人公の体はマネキン（Manny）と、雛形の歩く・走るアニメーション。読めなければ金色の円柱のまま（DEC-131）。
+	// 【暫定】主人公の体はマネキン（Manny）と、待機・歩き・走りの 3 本のアニメーション。読めなければ金色の円柱のまま（DEC-132・192）。
 	if (USkeletalMesh* Manny = EvsVisual::LoadMannequin(false))
 	{
 		USkeletalMeshComponent* Avatar = GetMesh();
 		Avatar->SetSkeletalMesh(Manny);
 		Avatar->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.0, -90.0, 0.0));
 		Avatar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		if (UClass* AnimClass = EvsVisual::LoadMannequinAnimClass())
+		// 雛形の ABP_Unarmed は使わない。歩きと走りの切り替えでエンジンの確かめ（ensure）が失敗し、
+		// 記録の書き出しでゲームが約 1 分止まったため（DEC-192）。主人公は進む向きへ体を回すので、横歩きの動きは要らない。
+		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Jog") })
 		{
-			Avatar->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-			Avatar->SetAnimInstanceClass(AnimClass);
+			if (UAnimSequence* Anim = EvsVisual::LoadMannequinAnim(Name))
+			{
+				LocomotionAnims.Add(FName(Name), Anim);
+			}
 		}
+		UpdateLocomotionAnim();
 		Body->SetVisibility(false);
 	}
 	else
@@ -579,6 +584,25 @@ void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateDefense();
+	if (!GetWorld()->IsPaused())
+	{
+		UpdateLocomotionAnim();
+	}
+}
+
+void AEvsPlayerCharacter::UpdateLocomotionAnim()
+{
+	const FName Wanted(EvsVisual::PickLocomotionAnim(GetVelocity().Size2D()));
+	if (Wanted == PlayingLocomotion)
+	{
+		return;
+	}
+	const TObjectPtr<UAnimSequence>* Anim = LocomotionAnims.Find(Wanted);
+	if (Anim && *Anim)
+	{
+		GetMesh()->PlayAnimation(*Anim, true);
+		PlayingLocomotion = Wanted;
+	}
 }
 
 void AEvsPlayerCharacter::UpdateDefense()
