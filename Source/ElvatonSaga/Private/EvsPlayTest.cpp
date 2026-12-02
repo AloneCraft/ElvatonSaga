@@ -653,6 +653,37 @@ namespace
 		Steps.Add({ TEXT("メニューの間は W を押しても動かない"), [this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
 			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 0.8 });
 		// パーティーの管理（仕様書 06.07・06.08・14.04、DEC-171）。メニューは「仲間」の項目で開く。
+		// マウス（DEC-191）：一覧の行のクリックでその人を選び、「号令の相手」のボタンで相手が切り替わる（2 回で元に戻す）。
+		Steps.Add({ TEXT("マウス：仲間の一覧の 3 人目の行をクリックすると、その人を選ぶ"),
+			[this]()
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const TArray<int32> Rows = P ? P->GetRows() : TArray<int32>();
+				SavedPersonId = Rows.Num() > 2 ? Rows[2] : 0;
+				if (AEvsPlayerController* PC = Cast<AEvsPlayerController>(GetWorld()->GetFirstPlayerController()))
+				{
+					PC->ClickMenuRow(SavedPersonId);
+				}
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				D = FString::Printf(TEXT("選んだ人 %d（%d のはず）"), P ? P->GetSelectedPersonId() : -1, SavedPersonId);
+				return P && SavedPersonId != 0 && P->GetSelectedPersonId() == SavedPersonId;
+			} });
+		Steps.Add({ TEXT("マウス：「号令の相手」のボタンで、相手が「組」に切り替わる"),
+			[this]() { if (AEvsPlayerController* PC = Cast<AEvsPlayerController>(GetWorld()->GetFirstPlayerController())) { PC->RunMenuAction(TEXT("target")); } }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const bool bSquad = P && P->IsOrderToSquad();
+				if (AEvsPlayerController* PC = Cast<AEvsPlayerController>(GetWorld()->GetFirstPlayerController()))
+				{
+					PC->RunMenuAction(TEXT("target"));	// 元に戻す（後ろの段は「選んだ 1 人」を前提にしている）
+				}
+				D = FString::Printf(TEXT("押した後 %d（1 組）・戻した後 %d（0 1 人）"), bSquad, P && P->IsOrderToSquad());
+				return bSquad && P && !P->IsOrderToSquad();
+			} });
 		Steps.Add({ TEXT("仲間の管理：↓ で仲間を 1 人選ぶ"), [this]() { Tap(EKeys::Down); }, nullptr,
 			[this](FString& D)
 			{

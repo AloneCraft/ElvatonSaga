@@ -146,6 +146,8 @@ public:
 	void CycleEquipSlot(int32 Direction);
 	int32 GetItemCursor() const { return ItemCursor; }
 	void MoveItemCursor(int32 Direction, int32 ItemCount);
+	// マウスで品物の行を直接選ぶ（DEC-191）。範囲の外は何もしない。
+	void SetItemCursor(int32 Index, int32 ItemCount) { if (Index >= 0 && Index < ItemCount) { ItemCursor = Index; } }
 
 	FEvsOnChanged OnChanged;
 

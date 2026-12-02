@@ -31,19 +31,23 @@ private:
 	FText GetStatusText() const;
 	FText GetQuestText() const;
 	FText GetNoticeText() const;
-	FText GetInventoryText() const;
+
 	// 題名画面とメニュー（仕様書 14.01・14.03）。【暫定】文字だけの形。
 	// マウスで選べる行（DEC-191）。どの枠に出すか、見出し・行・選んでいる行・下の案内を作る。
-	enum class EChoiceBox : uint8 { None, Main, Title, Battle, Settings };
-	EChoiceBox BuildChoiceModel(FString& OutHeader, TArray<FString>& OutRows, int32& OutSelected, FString& OutFooter) const;
+	enum class EChoiceBox : uint8 { None, Main, Title, Battle, Settings, MenuList };
+	// OutIds：MenuList のときの行ごとの番号（人物の ID か品物の番号）。
+	EChoiceBox BuildChoiceModel(FString& OutHeader, TArray<FString>& OutRows, int32& OutSelected, FString& OutFooter, TArray<int32>* OutIds = nullptr) const;
+	// メニューの仲間・持ち物・装備の一覧（DEC-191）。
+	void BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows, TArray<int32>& OutIds, int32& OutSelected, FString& OutFooter) const;
+	void BuildItemsModel(FString& OutHeader, TArray<FString>& OutRows, TArray<int32>& OutIds, int32& OutSelected, FString& OutFooter) const;
+	void BuildEquipmentModel(FString& OutHeader, TArray<FString>& OutRows, TArray<int32>& OutIds, int32& OutSelected, FString& OutFooter) const;
 	FText GetChoiceHeader(EChoiceBox Box) const;
 	FText GetChoiceFooter(EChoiceBox Box) const;
 	void RefreshChoiceRows();
-	TSharedRef<class SWidget> MakeChoiceRow(int32 Index, const FString& Text);
+	TSharedRef<class SWidget> MakeChoiceRow(int32 Index, const FString& Text, EChoiceBox Box, int32 Id);
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	FText GetMenuBodyText() const;
-	FText GetPartyText() const;
-	FText GetEquipmentText() const;
+
 	FText GetDialogueText() const;
 
 	EVisibility GetShopVisibility() const;
@@ -73,6 +77,8 @@ private:
 	TSharedPtr<SVerticalBox> TitleRows;
 	TSharedPtr<SVerticalBox> BattleRows;
 	TSharedPtr<SVerticalBox> SettingsRows;
+	TSharedPtr<SVerticalBox> MenuListRows;
+	TSharedPtr<class SHorizontalBox> MenuActions;
 	FString ChoiceKey;		// 最後に作った行の内容（違えば作り直す）
 	int32 ChoiceSelected = -1;	// いま選んでいる行（行の◆と色が毎回読む）
 	float SmoothedFps = 0.f;	// 状態の欄に出す fps（なめらかにした値）

@@ -232,6 +232,12 @@ public:
 	void ClickChoice(int32 Row);
 	void BackFromScreen();
 	void SelectMenuTab(int32 Index);
+	// メニューの仲間・持ち物・装備の一覧（DEC-191）。Id は人物の ID（仲間・装備）か、持っている品物の並びの番号（持ち物）。
+	// 乗せると選び、クリックでも選ぶ（持ち物はクリックで使う）。
+	void HoverMenuRow(int32 Id);
+	void ClickMenuRow(int32 Id);
+	// 一覧の下のボタン：order_follow・order_attack・order_hold・squad・role・sort・filter・target・use・potion・slot_prev・slot_next・equip_next・equip_best。
+	void RunMenuAction(FName Action);
 	// いまマウスの矢印を出しているか（遊び以外の画面と、戦闘のコマンドの間）。
 	bool IsMouseUiActive() const { return bMouseUi; }
 	virtual void PlayerTick(float DeltaTime) override;
@@ -289,6 +295,8 @@ private:
 	bool bCapturingKey = false;
 	bool bMouseUi = false;
 	FVector2D LastHoverMouse = FVector2D::ZeroVector;	// 最後に「乗った」を見たときのマウスの位置
+	// マウスが前に「乗った」を見たときから動いたか（動いていなければ、選びを変えない）。
+	bool MouseMovedSinceLastHover();
 	int32 CaptureKeyIndex = INDEX_NONE;
 	void ConfirmSettingsRow();
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;

@@ -896,19 +896,100 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 	}
 }
 
-void AEvsPlayerController::HoverChoice(int32 Row)
+bool AEvsPlayerController::MouseMovedSinceLastHover()
 {
 	// マウスが実際に動いたときだけ選びを変える（画面を開いたとき矢印がたまたま行の上にあっても、選びは変わらない。DEC-191）。
 	float MouseX = 0.f, MouseY = 0.f;
-	if (GetMousePosition(MouseX, MouseY))
+	if (!GetMousePosition(MouseX, MouseY))
 	{
-		const FVector2D Now(MouseX, MouseY);
-		const bool bMoved = !Now.Equals(LastHoverMouse, 1.0);
-		LastHoverMouse = Now;
-		if (!bMoved)
-		{
-			return;
-		}
+		return true;	// 位置が取れない（作り物の入力の試験）ときは、動いたとみなす
+	}
+	const FVector2D Now(MouseX, MouseY);
+	const bool bMoved = !Now.Equals(LastHoverMouse, 1.0);
+	LastHoverMouse = Now;
+	return bMoved;
+}
+
+void AEvsPlayerController::HoverMenuRow(int32 Id)
+{
+	if (!MouseMovedSinceLastHover())
+	{
+		return;
+	}
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party)
+	{
+		return;
+	}
+	if (IsPartyTabOpen() || IsMenuTabOpen(EEvsMenuTab::Equipment))
+	{
+		Party->SelectPerson(Id);
+	}
+	else if (IsMenuTabOpen(EEvsMenuTab::Items) && Inventory && Master)
+	{
+		Party->SetItemCursor(Id, EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items).Num());
+	}
+}
+
+void AEvsPlayerController::ClickMenuRow(int32 Id)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (!Party)
+	{
+		return;
+	}
+	if (IsPartyTabOpen() || IsMenuTabOpen(EEvsMenuTab::Equipment))
+	{
+		Party->SelectPerson(Id);	// 仲間・装備は選ぶだけ（操作は下のボタンかキー）
+	}
+	else if (IsMenuTabOpen(EEvsMenuTab::Items) && Inventory && Master && GameMode)
+	{
+		// 持ち物はクリックで使う（Enter と同じ）。
+		Party->SetItemCursor(Id, EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items).Num());
+		FString Message;
+		GameMode->UseSelectedItem(Message);
+		Notify(Message);
+	}
+}
+
+void AEvsPlayerController::RunMenuAction(FName Action)
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	FString Message;
+	if (Action == TEXT("order_follow")) { OnOrderFollow(); }
+	else if (Action == TEXT("order_attack")) { OnOrderAttack(); }
+	else if (Action == TEXT("order_hold")) { OnOrderHold(); }
+	else if (Action == TEXT("squad")) { OnPartySquad(); }
+	else if (Action == TEXT("role")) { OnPartyRole(); }
+	else if (Action == TEXT("sort")) { OnPartySort(); }
+	else if (Action == TEXT("filter")) { OnPartyFilter(); }
+	else if (Action == TEXT("target")) { OnPartyOrderTarget(); }
+	else if (Action == TEXT("potion")) { OnUsePotion(); }
+	else if (Action == TEXT("slot_prev")) { OnProgramPrev(); }
+	else if (Action == TEXT("slot_next")) { OnProgramNext(); }
+	else if (Action == TEXT("equip_best")) { OnEquipBest(); }
+	else if (Action == TEXT("use") && GameMode && IsMenuTabOpen(EEvsMenuTab::Items))
+	{
+		GameMode->UseSelectedItem(Message);
+		Notify(Message);
+	}
+	else if (Action == TEXT("equip_next") && GameMode && IsMenuTabOpen(EEvsMenuTab::Equipment))
+	{
+		GameMode->CycleEquipForSelected(Message);
+		Notify(Message);
+	}
+}
+
+void AEvsPlayerController::HoverChoice(int32 Row)
+{
+	if (!MouseMovedSinceLastHover())
+	{
+		return;
 	}
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
 	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
