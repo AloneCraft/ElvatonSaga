@@ -286,6 +286,7 @@ void UEvsUnitSubsystem::DespawnAllUnits()
 	DamageRequests.Reset();
 	HealRequests.Reset();
 	AreaAttacks.Reset();
+	Projectiles.Reset();
 	PendingDeaths.Reset();
 	UpdateVisuals({}, {});
 }
@@ -644,6 +645,7 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 		Visualizer->SetInstances(EEvsTeam::Ally, AllyTransforms);
 		Visualizer->SetInstances(EEvsTeam::Enemy, EnemyTransforms);
 		Visualizer->SetTypedInstances(TypedTransforms, TypeVisuals);
+		Visualizer->SetProjectiles(Projectiles);
 	}
 }
 

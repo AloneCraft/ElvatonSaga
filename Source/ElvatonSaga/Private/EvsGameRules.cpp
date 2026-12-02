@@ -1013,11 +1013,27 @@ int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 
 // ---------------- EvsBehaviorEdit ----------------
 
+FEvsBehaviorEditTypes EvsBehaviorEdit::MakeTypes(const TArray<FEvsUnitTypeDef>& UnitTypes)
+{
+	FEvsBehaviorEditTypes Types;
+	for (const FEvsUnitTypeDef& Type : UnitTypes)
+	{
+		Types.Names.Add(Type.Id, Type.Name);
+		if (Type.Team == EEvsTeam::Enemy)
+		{
+			Types.EnemyTypes.Add(Type.Id);
+		}
+	}
+	return Types;
+}
+
 const TCHAR* EvsBehaviorEdit::ActionName(EEvsAction Action)
 {
 	switch (Action)
 	{
 	case EEvsAction::AttackNearest: return TEXT("近い敵を攻撃する");
+	case EEvsAction::AttackWeakest: return TEXT("いちばん弱った敵を攻撃する");
+	case EEvsAction::Retreat: return TEXT("下がる（敵から離れる）");
 	case EEvsAction::FollowLeader: return TEXT("主人公に付いていく");
 	case EEvsAction::HoldPosition: return TEXT("その場で待つ");
 	case EEvsAction::HealWeakestAlly: return TEXT("弱った味方を回復する");
@@ -1027,10 +1043,17 @@ const TCHAR* EvsBehaviorEdit::ActionName(EEvsAction Action)
 	}
 }
 
-FString EvsBehaviorEdit::ConditionText(const FEvsBehaviorBlock& Block)
+FString EvsBehaviorEdit::ConditionText(const FEvsBehaviorBlock& Block, const FEvsBehaviorEditTypes* Types)
 {
 	switch (Block.Condition)
 	{
+	case EEvsCondition::SelfMpBelow: return FString::Printf(TEXT("自分の MP が %.0f%% 未満"), Block.Param);
+	case EEvsCondition::EnemiesAtLeast: return FString::Printf(TEXT("10m 以内の敵が %d 人以上"), FMath::RoundToInt32(Block.Param));
+	case EEvsCondition::NearestEnemyTypeIs:
+	{
+		const FString* Name = Types ? Types->Names.Find(Block.EnemyType) : nullptr;
+		return FString::Printf(TEXT("いちばん近い敵が「%s」"), Name ? **Name : (Block.EnemyType.IsNone() ? TEXT("（未設定）") : *Block.EnemyType.ToString()));
+	}
 	case EEvsCondition::EnemyWithin: return FString::Printf(TEXT("敵が %.0fm 以内にいる"), Block.Param);
 	case EEvsCondition::SelfHpBelow: return FString::Printf(TEXT("自分の体力が %.0f%% 未満"), Block.Param);
 	case EEvsCondition::AllyHpBelow: return FString::Printf(TEXT("近くの味方の体力が %.0f%% 未満"), Block.Param);
@@ -1046,7 +1069,7 @@ FString EvsBehaviorEdit::ConditionText(const FEvsBehaviorBlock& Block)
 
 namespace
 {
-	void FlattenInto(const FEvsBehaviorProgram& Program, const TArray<int32>& Ids, int32 Depth, TArray<FEvsBlockLine>& Out, TSet<int32>& Visited)
+	void FlattenInto(const FEvsBehaviorProgram& Program, const TArray<int32>& Ids, int32 Depth, TArray<FEvsBlockLine>& Out, TSet<int32>& Visited, const FEvsBehaviorEditTypes* Types)
 	{
 		for (const int32 Id : Ids)
 		{
@@ -1058,12 +1081,12 @@ namespace
 			Visited.Add(Id);
 			if (Block->Kind == EEvsBlockKind::If)
 			{
-				Out.Add({ Id, Depth, FString::Printf(TEXT("もし %s なら"), *EvsBehaviorEdit::ConditionText(*Block)) });
-				FlattenInto(Program, Block->Then, Depth + 1, Out, Visited);
+				Out.Add({ Id, Depth, FString::Printf(TEXT("もし %s なら"), *EvsBehaviorEdit::ConditionText(*Block, Types)) });
+				FlattenInto(Program, Block->Then, Depth + 1, Out, Visited, Types);
 				if (Block->Else.Num() > 0)
 				{
 					Out.Add({ -1, Depth, TEXT("そうでなければ") });
-					FlattenInto(Program, Block->Else, Depth + 1, Out, Visited);
+					FlattenInto(Program, Block->Else, Depth + 1, Out, Visited, Types);
 				}
 			}
 			else
@@ -1074,15 +1097,15 @@ namespace
 	}
 }
 
-TArray<FEvsBlockLine> EvsBehaviorEdit::Flatten(const FEvsBehaviorProgram& Program)
+TArray<FEvsBlockLine> EvsBehaviorEdit::Flatten(const FEvsBehaviorProgram& Program, const FEvsBehaviorEditTypes* Types)
 {
 	TArray<FEvsBlockLine> Lines;
 	TSet<int32> Visited;
-	FlattenInto(Program, Program.Root, 0, Lines, Visited);
+	FlattenInto(Program, Program.Root, 0, Lines, Visited, Types);
 	return Lines;
 }
 
-bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription)
+bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types)
 {
 	FEvsBehaviorBlock* Block = Program.Blocks.FindByPredicate([BlockId](const FEvsBehaviorBlock& B) { return B.Id == BlockId; });
 	if (!Block)
@@ -1093,7 +1116,7 @@ bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, F
 	const FEvsBehaviorBlock Before = *Block;
 	if (Block->Kind == EEvsBlockKind::Action)
 	{
-		static const EEvsAction Order[] = { EEvsAction::AttackNearest, EEvsAction::FollowLeader, EEvsAction::HoldPosition, EEvsAction::HealWeakestAlly, EEvsAction::CastSpell };
+		static const EEvsAction Order[] = { EEvsAction::AttackNearest, EEvsAction::AttackWeakest, EEvsAction::FollowLeader, EEvsAction::HoldPosition, EEvsAction::HealWeakestAlly, EEvsAction::CastSpell, EEvsAction::Retreat };
 		int32 Index = 0;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Order); ++I)
 		{
@@ -1111,16 +1134,35 @@ bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, F
 		}
 		OutDescription = FString::Printf(TEXT("行動を「%s」→「%s」に変えた"), ActionName(Before.Action), ActionName(Block->Action));
 	}
-	else if (Block->Condition == EEvsCondition::EnemyWithin || Block->Condition == EEvsCondition::SelfHpBelow || Block->Condition == EEvsCondition::AllyHpBelow)
+	else if (Block->Condition == EEvsCondition::EnemyWithin || Block->Condition == EEvsCondition::SelfHpBelow || Block->Condition == EEvsCondition::AllyHpBelow
+		|| Block->Condition == EEvsCondition::SelfMpBelow)
 	{
 		Block->Param = Block->Param + 10.f > 100.f ? 10.f : FMath::RoundToFloat((Block->Param + 10.f) / 10.f) * 10.f;
-		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before), *ConditionText(*Block));
+		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before, Types), *ConditionText(*Block, Types));
+	}
+	else if (Block->Condition == EEvsCondition::EnemiesAtLeast)
+	{
+		// 敵の数は 1 → 2 → … → 10 → 1 と回す。
+		Block->Param = static_cast<float>(FMath::RoundToInt32(Block->Param) % 10 + 1);
+		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before, Types), *ConditionText(*Block, Types));
+	}
+	else if (Block->Condition == EEvsCondition::NearestEnemyTypeIs)
+	{
+		if (!Types || Types->EnemyTypes.Num() == 0)
+		{
+			OutDescription = TEXT("敵の種類の一覧が無いので、変えられません");
+			return false;
+		}
+		// 敵の種類を、マスターデータの並び順で次へ回す。
+		const int32 Index = Types->EnemyTypes.IndexOfByKey(Block->EnemyType);
+		Block->EnemyType = Types->EnemyTypes[(Index + 1) % Types->EnemyTypes.Num()];
+		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before, Types), *ConditionText(*Block, Types));
 	}
 	else if (Block->Condition == EEvsCondition::OrderIs)
 	{
 		// 号令は 追従 → 攻撃 → 待機 → 追従 と回す。
 		Block->Param = static_cast<float>((FMath::RoundToInt32(Block->Param) + 1) % 3);
-		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before), *ConditionText(*Block));
+		OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *ConditionText(Before, Types), *ConditionText(*Block, Types));
 	}
 	else
 	{
@@ -1193,6 +1235,8 @@ namespace
 		case EEvsCondition::SelfHpBelow: return 50.f;
 		case EEvsCondition::AllyHpBelow: return 50.f;
 		case EEvsCondition::OrderIs: return static_cast<float>(EEvsPartyOrder::Follow);
+		case EEvsCondition::SelfMpBelow: return 30.f;
+		case EEvsCondition::EnemiesAtLeast: return 3.f;
 		default: return 0.f;
 		}
 	}
@@ -1288,7 +1332,7 @@ bool EvsBehaviorEdit::MoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, int
 	return KeepIfValid(Program, Before, OutDescription);
 }
 
-bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription)
+bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types)
 {
 	FEvsBehaviorBlock* Block = Program.Blocks.FindByPredicate([BlockId](const FEvsBehaviorBlock& B) { return B.Id == BlockId; });
 	if (!Block || Block->Kind != EEvsBlockKind::If)
@@ -1297,16 +1341,24 @@ bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId
 		return false;
 	}
 	const FEvsBehaviorProgram Before = Program;
-	static const EEvsCondition Order[] = { EEvsCondition::EnemyWithin, EEvsCondition::SelfHpBelow, EEvsCondition::AllyHpBelow, EEvsCondition::OrderIs };
+	static const EEvsCondition Order[] = { EEvsCondition::EnemyWithin, EEvsCondition::SelfHpBelow, EEvsCondition::AllyHpBelow, EEvsCondition::OrderIs,
+		EEvsCondition::SelfMpBelow, EEvsCondition::EnemiesAtLeast, EEvsCondition::NearestEnemyTypeIs };
+	const bool bCanPickType = Types && Types->EnemyTypes.Num() > 0;
 	int32 Index = INDEX_NONE;
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Order); ++I)
 	{
 		Index = Order[I] == Block->Condition ? I : Index;
 	}
-	const FString OldText = ConditionText(*Block);
-	Block->Condition = Order[(Index + 1) % UE_ARRAY_COUNT(Order)];
+	const FString OldText = ConditionText(*Block, Types);
+	EEvsCondition Next = Order[(Index + 1) % UE_ARRAY_COUNT(Order)];
+	if (Next == EEvsCondition::NearestEnemyTypeIs && !bCanPickType)
+	{
+		Next = Order[0];	// 敵の種類の一覧が無ければ、敵の種類の条件は飛ばす
+	}
+	Block->Condition = Next;
 	Block->Param = DefaultParam(Block->Condition);
-	OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *OldText, *ConditionText(*Block));
+	Block->EnemyType = Next == EEvsCondition::NearestEnemyTypeIs ? Types->EnemyTypes[0] : NAME_None;
+	OutDescription = FString::Printf(TEXT("条件を「%s」→「%s」に変えた"), *OldText, *ConditionText(*Block, Types));
 	return KeepIfValid(Program, Before, OutDescription);
 }
 

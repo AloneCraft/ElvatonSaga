@@ -9,6 +9,8 @@ bool EvsBehavior::IsActionSupported(EEvsAction Action)
 	case EEvsAction::HoldPosition:
 	case EEvsAction::HealWeakestAlly:	// 回復（仕様書 07.07、決定記録 DEC-003）
 	case EEvsAction::CastSpell:			// 魔法（仕様書 07.04、決定記録 DEC-104）
+	case EEvsAction::AttackWeakest:		// いちばん弱った敵を攻撃（DEC-196）
+	case EEvsAction::Retreat:			// 下がる（DEC-196）
 		return true;
 	case EEvsAction::None:
 	default:
@@ -90,6 +92,9 @@ namespace
 		case EEvsCondition::SelfHpBelow: return Input.SelfHpPct < Block.Param;
 		case EEvsCondition::AllyHpBelow: return Input.WeakestAllyHpPct < Block.Param;
 		case EEvsCondition::OrderIs: return static_cast<int32>(Input.Order) == FMath::RoundToInt32(Block.Param);
+		case EEvsCondition::SelfMpBelow: return Input.SelfMpPct >= 0.f && Input.SelfMpPct < Block.Param;
+		case EEvsCondition::EnemiesAtLeast: return Input.EnemiesNear >= FMath::RoundToInt32(Block.Param);
+		case EEvsCondition::NearestEnemyTypeIs: return !Block.EnemyType.IsNone() && Input.NearestEnemyType == Block.EnemyType;
 		default: return false;
 		}
 	}
@@ -144,6 +149,10 @@ bool EvsBehavior::Compile(const FEvsBehaviorProgram& Program, FEvsCompiledProgra
 		{
 			OutErrors.Add(FString::Printf(TEXT("「%s」: IF ブロック %d の中身が空です"), *Program.Name, Block.Id));
 		}
+		if (Block.Kind == EEvsBlockKind::If && Block.Condition == EEvsCondition::NearestEnemyTypeIs && Block.EnemyType.IsNone())
+		{
+			OutErrors.Add(FString::Printf(TEXT("「%s」: IF ブロック %d の敵の種類が未設定です"), *Program.Name, Block.Id));
+		}
 		if (Block.Kind == EEvsBlockKind::Action && Block.Action == EEvsAction::None)
 		{
 			OutErrors.Add(FString::Printf(TEXT("「%s」: 行動ブロック %d の行動が未設定です"), *Program.Name, Block.Id));
@@ -169,6 +178,7 @@ bool EvsBehavior::Compile(const FEvsBehaviorProgram& Program, FEvsCompiledProgra
 		Out.Condition = Block.Condition;
 		Out.Param = Block.Param;
 		Out.Action = Block.Action;
+		Out.EnemyType = Block.EnemyType;
 		TArray<int32> ThenIndices;
 		TArray<int32> ElseIndices;
 		ResolveList(Ctx, Block.Then, ThenIndices, TEXT("成立時の続き"), Block.Id);

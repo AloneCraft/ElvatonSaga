@@ -13,8 +13,8 @@
     "root": 1,
     "level_1": 22,
     "level_2": 211,
-    "level_3": 635,
-    "markdown_total": 869
+    "level_3": 636,
+    "markdown_total": 870
   },
   "decisions": [
     {
@@ -15807,7 +15807,8 @@
       "child_ids": [
         "EVS-SPEC-000542",
         "EVS-SPEC-000543",
-        "EVS-SPEC-000544"
+        "EVS-SPEC-000544",
+        "EVS-SPEC-000870"
       ],
       "related_ids": [
         "EVS-SPEC-000090",
@@ -15816,8 +15817,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/08_ワールドマップ画面/概要.md",
-      "sha256": "41000b95a5d84b6729edb9d63c1671c7e9b85a5d22dd310f58781ab39915c6a4",
-      "size_bytes": 5712
+      "sha256": "a16fb0c0ba529f39a95239a0498c1b14f828fa7fff5ef5c94c7b9c8a822bf9b3",
+      "size_bytes": 6223
     },
     {
       "spec_id": "EVS-SPEC-000542",
@@ -15896,6 +15897,33 @@
       "path": "14_UI・UX/08_ワールドマップ画面/03_発見地点と探索状況.md",
       "sha256": "fdc0a854a94e441b6e9cc2cad9bcc00321f878db89cca790f9b51ba9907a5993",
       "size_bytes": 4522
+    },
+    {
+      "spec_id": "EVS-SPEC-000870",
+      "display_id": "14.08.04",
+      "title": "紙の地図",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000541",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-02",
+      "structure_status": "承認済み",
+      "content_status": "一部確定（DEC-195・200）",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [
+        "EVS-SPEC-000542",
+        "EVS-SPEC-000543",
+        "EVS-SPEC-000544"
+      ],
+      "decision_ids": [
+        "DEC-195",
+        "DEC-200"
+      ],
+      "path": "14_UI・UX/08_ワールドマップ画面/04_紙の地図.md",
+      "sha256": "d308aac7811bef84b72e843060aa54edbaa198b94653a684c39fae299bce4348",
+      "size_bytes": 5274
     },
     {
       "spec_id": "EVS-SPEC-000545",

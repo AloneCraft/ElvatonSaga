@@ -254,6 +254,8 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	const TArray<FEvsBehaviorProgram>& GetPrograms() const { return Programs; }
+	// 編集で使う種類の名前（マスターデータから作る。DEC-196）。
+	FEvsBehaviorEditTypes GetEditTypes() const;
 	// 読み込みのとき。空ならマスターデータへ戻す。
 	void SetPrograms(const TArray<FEvsBehaviorProgram>& InPrograms);
 	void ResetToMaster();

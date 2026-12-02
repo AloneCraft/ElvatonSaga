@@ -40,6 +40,10 @@ AEvsUnitVisualizer::AEvsUnitVisualizer()
 	};
 	AllyMesh = MakeMesh(TEXT("AllyMesh"));
 	EnemyMesh = MakeMesh(TEXT("EnemyMesh"));
+	ArrowMesh = MakeMesh(TEXT("ArrowMesh"));
+	OrbMesh = MakeMesh(TEXT("OrbMesh"));
+	ArrowMesh->SetCastShadow(false);
+	OrbMesh->SetCastShadow(false);
 }
 
 void AEvsUnitVisualizer::BeginPlay()
@@ -53,6 +57,19 @@ void AEvsUnitVisualizer::BeginPlay()
 	}
 	AllyMesh->SetStaticMesh(Cylinder);
 	EnemyMesh->SetStaticMesh(Cylinder);
+	ArrowMesh->SetStaticMesh(Cylinder);
+	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+	{
+		OrbMesh->SetStaticMesh(Sphere);
+	}
+	if (UMaterialInstanceDynamic* Wood = EvsVisual::MakeColorMaterial(this, FLinearColor(0.85f, 0.75f, 0.45f)))
+	{
+		ArrowMesh->SetMaterial(0, Wood);
+	}
+	if (UMaterialInstanceDynamic* Fire = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 0.45f, 0.05f)))
+	{
+		OrbMesh->SetMaterial(0, Fire);
+	}
 	AllyModel = EvsVisual::LoadMannequin(false);
 	EnemyModel = EvsVisual::LoadMannequin(true);
 	IdleAnim = EvsVisual::LoadMannequinAnim(TEXT("Idle"));
@@ -197,6 +214,51 @@ void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FTransform>& F
 	{
 		Mesh->BatchUpdateInstancesTransforms(0, Scratch, true, true, false);
 	}
+}
+
+void AEvsUnitVisualizer::SetProjectiles(const TArray<FEvsProjectile>& Projectiles)
+{
+	TArray<FTransform> Arrows;
+	TArray<FTransform> Orbs;
+	for (const FEvsProjectile& Shot : Projectiles)
+	{
+		if (Shot.bArea)
+		{
+			Orbs.Add(FTransform(FQuat::Identity, Shot.Location, FVector(0.45)));
+		}
+		else
+		{
+			// 円柱（高さ 100cm、縦が Z）を、進む向きへ倒して細長くする（長さ 80cm・太さ 5cm）。
+			const FQuat Facing = FRotationMatrix::MakeFromZ(Shot.Direction.GetSafeNormal()).ToQuat();
+			Arrows.Add(FTransform(Facing, Shot.Location, FVector(0.05, 0.05, 0.8)));
+		}
+	}
+	auto Apply = [](UInstancedStaticMeshComponent* Mesh, const TArray<FTransform>& Transforms)
+	{
+		if (!Mesh || !Mesh->GetStaticMesh())
+		{
+			return;
+		}
+		if (Mesh->GetInstanceCount() != Transforms.Num())
+		{
+			Mesh->ClearInstances();
+			if (Transforms.Num() > 0)
+			{
+				Mesh->AddInstances(Transforms, false, true);
+			}
+		}
+		else if (Transforms.Num() > 0)
+		{
+			Mesh->BatchUpdateInstancesTransforms(0, Transforms, true, true, false);
+		}
+	};
+	Apply(ArrowMesh, Arrows);
+	Apply(OrbMesh, Orbs);
+}
+
+int32 AEvsUnitVisualizer::GetProjectileInstanceCount() const
+{
+	return (ArrowMesh ? ArrowMesh->GetInstanceCount() : 0) + (OrbMesh ? OrbMesh->GetInstanceCount() : 0);
 }
 
 int32 AEvsUnitVisualizer::GetInstanceCount(EEvsTeam Team) const

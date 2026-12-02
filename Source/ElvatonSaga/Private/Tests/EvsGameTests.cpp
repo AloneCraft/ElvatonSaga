@@ -1709,7 +1709,9 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("100 の次は 10"), Program.Blocks[0].Param, 10.f);
 
 	TestTrue(TEXT("行動を変えられる"), EvsBehaviorEdit::ChangeBlock(Program, 2, Message));
-	TestEqual(TEXT("攻撃の次は付いていく"), Program.Blocks[1].Action, EEvsAction::FollowLeader);
+	TestEqual(TEXT("攻撃の次は、いちばん弱った敵を攻撃（DEC-196）"), Program.Blocks[1].Action, EEvsAction::AttackWeakest);
+	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
+	TestEqual(TEXT("弱った敵の次は付いていく"), Program.Blocks[1].Action, EEvsAction::FollowLeader);
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
 	TestEqual(TEXT("付いていくの次は待つ"), Program.Blocks[1].Action, EEvsAction::HoldPosition);
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
@@ -1717,7 +1719,9 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
 	TestEqual(TEXT("回復の次は魔法"), Program.Blocks[1].Action, EEvsAction::CastSpell);
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
-	TestEqual(TEXT("魔法の次は攻撃へ戻る"), Program.Blocks[1].Action, EEvsAction::AttackNearest);
+	TestEqual(TEXT("魔法の次は下がる（DEC-196）"), Program.Blocks[1].Action, EEvsAction::Retreat);
+	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
+	TestEqual(TEXT("下がるの次は攻撃へ戻る"), Program.Blocks[1].Action, EEvsAction::AttackNearest);
 
 	FEvsBehaviorBlock Order;
 	Order.Id = 4;
@@ -1962,6 +1966,65 @@ bool FEvsGameBehaviorRolesTest::RunTest(const FString& Parameters)
 }
 
 // 行動ブロックを足す・消す・並べ替える・条件の種類を変える（仕様書 08.09・14.07）。
+// 行動ブロックの条件を足した（DEC-196）：MP・敵の数・敵の種類。敵の種類は、マスターデータの名前で出し、敵の種類だけを回す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditTypesTest, "Evs.Game.Rules.BehaviorEditTypes", EvsGameTestFlags)
+bool FEvsGameBehaviorEditTypesTest::RunTest(const FString& Parameters)
+{
+	TArray<FEvsUnitTypeDef> UnitTypes;
+	auto AddType = [&UnitTypes](const TCHAR* Id, const TCHAR* Name, EEvsTeam Team)
+	{
+		FEvsUnitTypeDef Type;
+		Type.Id = Id;
+		Type.Name = Name;
+		Type.Team = Team;
+		UnitTypes.Add(Type);
+	};
+	AddType(TEXT("hero"), TEXT("主人公"), EEvsTeam::Ally);
+	AddType(TEXT("worm"), TEXT("アイレスワーム"), EEvsTeam::Enemy);
+	AddType(TEXT("bat"), TEXT("こうもり"), EEvsTeam::Enemy);
+	const FEvsBehaviorEditTypes Types = EvsBehaviorEdit::MakeTypes(UnitTypes);
+	TestTrue(TEXT("敵の種類だけを、並び順に集める"), Types.EnemyTypes.Num() == 2 && Types.EnemyTypes[0] == FName(TEXT("worm")) && Types.EnemyTypes[1] == FName(TEXT("bat")));
+
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("types");
+	Program.Root = { 1 };
+	FEvsBehaviorBlock If;
+	If.Id = 1;
+	If.Kind = EEvsBlockKind::If;
+	If.Condition = EEvsCondition::OrderIs;
+	If.Then = { 2 };
+	FEvsBehaviorBlock Act;
+	Act.Id = 2;
+	Act.Action = EEvsAction::HoldPosition;
+	Program.Blocks = { If, Act };
+	FString Message;
+	auto Cond = [&Program]() { return Program.Blocks[0].Condition; };
+
+	TestTrue(TEXT("号令 → 自分の MP（初期値 30%）"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::SelfMpBelow && Program.Blocks[0].Param == 30.f);
+	TestTrue(TEXT("MP の条件は言葉で出る"), EvsBehaviorEdit::ConditionText(Program.Blocks[0]).Contains(TEXT("MP が 30%")));
+	TestTrue(TEXT("MP の数値も 10 ずつ変わる"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].Param == 40.f);
+	TestTrue(TEXT("自分の MP → 敵の数（初期値 3 人）"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::EnemiesAtLeast && Program.Blocks[0].Param == 3.f);
+	Program.Blocks[0].Param = 10.f;
+	TestTrue(TEXT("敵の数は 10 の次が 1"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].Param == 1.f);
+	TestTrue(TEXT("敵の数 → 敵の種類（最初の敵）"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::NearestEnemyTypeIs && Program.Blocks[0].EnemyType == FName(TEXT("worm")));
+	TestTrue(TEXT("敵の種類は名前で出る"), EvsBehaviorEdit::ConditionText(Program.Blocks[0], &Types).Contains(TEXT("アイレスワーム")));
+	TestTrue(TEXT("敵の種類を次の敵へ回せる"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].EnemyType == FName(TEXT("bat")));
+	TestTrue(TEXT("最後の敵の次は最初の敵（味方の種類は選ばない）"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].EnemyType == FName(TEXT("worm")));
+	TestFalse(TEXT("種類の一覧が無いと、敵の種類は変えられない"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message));
+	TestTrue(TEXT("敵の種類 → 敵が近い（種類の ID は消える）"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::EnemyWithin && Program.Blocks[0].EnemyType.IsNone());
+
+	// 種類の一覧が無いときは、敵の種類の条件を飛ばす（未設定のまま成り立たない条件を作らない）。
+	Program.Blocks[0].Condition = EEvsCondition::EnemiesAtLeast;
+	TestTrue(TEXT("一覧が無ければ、敵の数 → 敵が近い"), EvsBehaviorEdit::CycleCondition(Program, 1, Message) && Cond() == EEvsCondition::EnemyWithin);
+
+	FEvsBehaviorBlock Untyped;
+	Untyped.Kind = EEvsBlockKind::If;
+	Untyped.Condition = EEvsCondition::NearestEnemyTypeIs;
+	TestTrue(TEXT("種類が未設定なら、そう出る"), EvsBehaviorEdit::ConditionText(Untyped).Contains(TEXT("未設定")));
+	TestEqual(TEXT("下がるの名前"), FString(EvsBehaviorEdit::ActionName(EEvsAction::Retreat)), FString(TEXT("下がる（敵から離れる）")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditOpsTest, "Evs.Game.Rules.BehaviorEditOps", EvsGameTestFlags)
 bool FEvsGameBehaviorEditOpsTest::RunTest(const FString& Parameters)
 {

@@ -1155,7 +1155,8 @@ void SEvsHudWidget::RefreshBehaviorBox()
 	const UEvsBehaviorEditSubsystem* Edit = GameInstance ? GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>() : nullptr;
 	const bool bValid = Edit && Edit->GetPrograms().IsValidIndex(Edit->GetSelectedProgram());
 	const FEvsBehaviorProgram* Program = bValid ? &Edit->GetPrograms()[Edit->GetSelectedProgram()] : nullptr;
-	const TArray<FEvsBlockLine> Lines = Program ? EvsBehaviorEdit::Flatten(*Program) : TArray<FEvsBlockLine>();
+	const FEvsBehaviorEditTypes Types = Edit ? Edit->GetEditTypes() : FEvsBehaviorEditTypes();
+	const TArray<FEvsBlockLine> Lines = Program ? EvsBehaviorEdit::Flatten(*Program, &Types) : TArray<FEvsBlockLine>();
 
 	// 作り直すかどうかは、見た目に出る値だけから決める（毎フレーム全部は作り直さない）。
 	FString Key = bValid ? FString::Printf(TEXT("%d/%d|%d|%s"), Edit->GetSelectedProgram(), Edit->GetPrograms().Num(), Edit->GetSelectedLine(), *Program->Name) : FString(TEXT("-"));

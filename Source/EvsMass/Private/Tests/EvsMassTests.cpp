@@ -477,6 +477,129 @@ bool FEvsMassOrderHoldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 足した条件（DEC-196）：MP・敵の数・敵の種類。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassBehaviorNewConditionsTest, "Evs.Mass.Behavior.NewConditions", EvsMassTestFlags)
+bool FEvsMassBehaviorNewConditionsTest::RunTest(const FString& Parameters)
+{
+	auto CompileOne = [this](EEvsCondition Condition, float Param, FName EnemyType, FEvsCompiledProgram& Out)
+	{
+		FEvsBehaviorProgram Program;
+		Program.Name = TEXT("new_conditions");
+		Program.Root = { 1, 3 };
+		FEvsBehaviorBlock If = MakeIf(1, Condition, Param, { 2 }, {});
+		If.EnemyType = EnemyType;
+		Program.Blocks = { If, MakeAction(2, EEvsAction::Retreat), MakeAction(3, EEvsAction::AttackWeakest) };
+		TArray<FString> Errors;
+		return EvsBehavior::Compile(Program, Out, Errors);
+	};
+	FEvsCompiledProgram Mp;
+	FEvsCompiledProgram Count;
+	FEvsCompiledProgram Type;
+	FEvsCompiledProgram Untyped;
+	TestTrue(TEXT("MP・敵の数・敵の種類の条件を作れる"), CompileOne(EEvsCondition::SelfMpBelow, 30.f, NAME_None, Mp)
+		&& CompileOne(EEvsCondition::EnemiesAtLeast, 3.f, NAME_None, Count) && CompileOne(EEvsCondition::NearestEnemyTypeIs, 0.f, TEXT("worm"), Type));
+	TestFalse(TEXT("敵の種類が未設定の条件は拒否する"), CompileOne(EEvsCondition::NearestEnemyTypeIs, 0.f, NAME_None, Untyped));
+
+	FEvsBehaviorInput Input;
+	Input.SelfMpPct = -1.f;
+	TestEqual(TEXT("MP を持たない人では、MP の条件は成り立たない（いちばん弱った敵を攻撃へ進む）"), EvsBehavior::Evaluate(Mp, Input).Action, EEvsAction::AttackWeakest);
+	Input.SelfMpPct = 20.f;
+	TestEqual(TEXT("MP 20% は 30% 未満 → 下がる"), EvsBehavior::Evaluate(Mp, Input).Action, EEvsAction::Retreat);
+	Input.SelfMpPct = 30.f;
+	TestEqual(TEXT("MP 30% は 30% 未満ではない"), EvsBehavior::Evaluate(Mp, Input).Action, EEvsAction::AttackWeakest);
+
+	Input.EnemiesNear = 2;
+	TestEqual(TEXT("敵 2 人は 3 人以上ではない"), EvsBehavior::Evaluate(Count, Input).Action, EEvsAction::AttackWeakest);
+	Input.EnemiesNear = 3;
+	TestEqual(TEXT("敵 3 人は 3 人以上"), EvsBehavior::Evaluate(Count, Input).Action, EEvsAction::Retreat);
+
+	Input.NearestEnemyType = TEXT("bat");
+	TestEqual(TEXT("近い敵が別の種類なら成り立たない"), EvsBehavior::Evaluate(Type, Input).Action, EEvsAction::AttackWeakest);
+	Input.NearestEnemyType = TEXT("worm");
+	TestEqual(TEXT("近い敵が同じ種類なら成り立つ"), EvsBehavior::Evaluate(Type, Input).Action, EEvsAction::Retreat);
+	Input.NearestEnemyType = NAME_None;
+	TestEqual(TEXT("敵がいなければ成り立たない"), EvsBehavior::Evaluate(Type, Input).Action, EEvsAction::AttackWeakest);
+	return true;
+}
+
+// 足した行動（DEC-196）：「下がる」は近い敵から離れる。「いちばん弱った敵を攻撃」は、近い敵より弱った敵を先に攻める。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSimRetreatWeakestTest, "Evs.Mass.Sim.RetreatWeakest", EvsMassTestFlags)
+bool FEvsMassSimRetreatWeakestTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	auto Register = [Units](const TCHAR* Name, EEvsAction Action)
+	{
+		FEvsBehaviorProgram Program;
+		Program.Name = Name;
+		Program.Root = { 1 };
+		Program.Blocks = { MakeAction(1, Action) };
+		TArray<FString> Errors;
+		return Units->RegisterBehaviorProgram(Program, Errors);
+	};
+	const int32 RetreatIndex = Register(TEXT("test_retreat"), EEvsAction::Retreat);
+	const int32 WeakestIndex = Register(TEXT("test_weakest"), EEvsAction::AttackWeakest);
+	const int32 IdleIndex = Register(TEXT("test_idle"), EEvsAction::HoldPosition);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), RetreatIndex != INDEX_NONE && WeakestIndex != INDEX_NONE && IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	auto Spawn = [Units](EEvsTeam Team, const FVector& Location, int32 Behavior, float Attack)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.Team = Team;
+		Params.Location = Location;
+		Params.MaxHp = 100.f;
+		Params.Attack = Attack;
+		Params.RangeCm = 150.f;
+		Params.IntervalSec = 0.5f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.AggroCm = 3000.f;
+		Params.BehaviorIndex = Behavior;
+		return Units->SpawnUnit(Params);
+	};
+	// 下がる人：敵から 5m の所に置く。
+	const int32 Runner = Spawn(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), RetreatIndex, 0.f);
+	const int32 Chaser = Spawn(EEvsTeam::Enemy, FVector(500.0, 0.0, 0.0), IdleIndex, 0.f);
+	// 弱った敵を狙う人：近い敵（満たん、3m）と、遠い敵（体力 30、8m）。
+	const int32 Striker = Spawn(EEvsTeam::Ally, FVector(0.0, 5000.0, 0.0), WeakestIndex, 20.f);
+	const int32 NearFull = Spawn(EEvsTeam::Enemy, FVector(300.0, 5000.0, 0.0), IdleIndex, 0.f);
+	const int32 FarHurt = Spawn(EEvsTeam::Enemy, FVector(-800.0, 5000.0, 0.0), IdleIndex, 0.f);
+	Units->SetUnitHealth(FarHurt, 30.f);
+
+	// 3 秒：弱った敵（7m 先）へ着いて 2 回で倒すには足り、そのあと近い敵（11m 先）へ着くには足りない。
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	FVector RunnerAt;
+	FVector ChaserAt;
+	Units->GetUnitLocation(Runner, RunnerAt);
+	Units->GetUnitLocation(Chaser, ChaserAt);
+	const double Gap = FVector::Dist2D(RunnerAt, ChaserAt);
+	TestTrue(FString::Printf(TEXT("下がる人は敵から離れる（5m → %.0fcm）"), Gap), Gap > 1000.0);
+	TestTrue(FString::Printf(TEXT("下がる向きは敵と反対（x %.0f）"), RunnerAt.X), RunnerAt.X < -300.0);
+
+	float NearHp = 0.f;
+	float FarHp = 0.f;
+	float MaxHp = 0.f;
+	Units->GetUnitHealth(NearFull, NearHp, MaxHp);
+	const bool bFarGone = !Units->GetUnitHealth(FarHurt, FarHp, MaxHp) || FarHp <= 0.f;
+	TestTrue(FString::Printf(TEXT("遠くの弱った敵を先に攻め、近くの満たんの敵には手を出していない（近い敵 %.0f・弱った敵 %s）"), NearHp, bFarGone ? TEXT("倒れた") : *FString::Printf(TEXT("%.0f"), FarHp)),
+		bFarGone && NearHp >= 100.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassFormationSlotsTest, "Evs.Mass.Formation.Slots", EvsMassTestFlags)
 bool FEvsMassFormationSlotsTest::RunTest(const FString& Parameters)
 {
@@ -638,6 +761,82 @@ bool FEvsMassRangedTest::RunTest(const FString& Parameters)
 	Units->GetUnitLocation(ArcherId2, ArcherNow);
 	TestTrue(TEXT("近づかれすぎた射手は下がる"), FVector::DistXY(ArcherNow, FVector(200.0, 0.0, 0.0)) > 400.0);
 	AddInfo(FString::Printf(TEXT("下がった後の的までの距離 %.0fcm"), FVector::DistXY(ArcherNow, FVector(200.0, 0.0, 0.0))));
+	Units->DespawnAllUnits();
+	return true;
+}
+
+// 弾（DEC-197）：矢は撃つと飛び、着いてから当たる。相手が先に倒れたら、矢は当たらずに消える。弾は見た目にも出る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassProjectileTest, "Evs.Mass.Sim.Projectile", EvsMassTestFlags)
+bool FEvsMassProjectileTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 AttackIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_attack_only"), EEvsAction::AttackNearest), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_only"), EEvsAction::HoldPosition), Errors);
+	// 届く距離 10m の射手と、9m 先の動かない的。矢は 30m/秒なので、着くまで約 0.3 秒。
+	FEvsUnitSpawnParams Archer = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), AttackIndex);
+	Archer.RangeCm = 1000.f;
+	Archer.IntervalSec = 5.f;
+	Units->SpawnUnit(Archer);
+	const int32 FarId = Units->SpawnUnit(MakeTestUnit(EEvsTeam::Enemy, FVector(900.0, 0.0, 0.0), IdleIndex));
+	int32 FiredFrame = -1;
+	int32 HitFrame = -1;
+	bool bHpWhileFlying = true;
+	int32 MaxVisible = 0;
+	for (int32 Frame = 0; Frame < 60 * 2 && HitFrame < 0; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		Units->GetUnitHealth(FarId, Hp, MaxHp);
+		if (FiredFrame < 0 && Units->Projectiles.Num() > 0)
+		{
+			FiredFrame = Frame;
+		}
+		if (FiredFrame >= 0 && Units->Projectiles.Num() > 0)
+		{
+			bHpWhileFlying &= Hp >= MaxHp;
+		}
+		if (Hp < MaxHp)
+		{
+			HitFrame = Frame;
+		}
+		for (TActorIterator<AEvsUnitVisualizer> It(TestWorld.Wrapper.GetTestWorld()); It; ++It)
+		{
+			MaxVisible = FMath::Max(MaxVisible, It->GetProjectileInstanceCount());
+		}
+	}
+	TestTrue(FString::Printf(TEXT("撃つと矢が飛ぶ（%d フレーム目）"), FiredFrame), FiredFrame >= 0);
+	TestTrue(TEXT("飛んでいる間は、まだ当たらない"), bHpWhileFlying);
+	TestTrue(FString::Printf(TEXT("着いてから当たる（撃って %d フレーム後。0.3 秒前後）"), HitFrame - FiredFrame), HitFrame - FiredFrame >= 10 && HitFrame - FiredFrame <= 30);
+	TestTrue(TEXT("当たった矢は消える"), Units->Projectiles.Num() == 0);
+	TestTrue(FString::Printf(TEXT("飛んでいる矢が見た目に出る（最大 %d 本）"), MaxVisible), MaxVisible >= 1);
+	Units->DespawnAllUnits();
+
+	// 撃った直後に的が倒れたら、矢は当たらずに消える。
+	Units->SpawnUnit(Archer);
+	const int32 Gone = Units->SpawnUnit(MakeTestUnit(EEvsTeam::Enemy, FVector(900.0, 0.0, 0.0), IdleIndex));
+	for (int32 Frame = 0; Frame < 60 && Units->Projectiles.Num() == 0; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("矢が飛んでいる"), Units->Projectiles.Num() == 1);
+	Units->DespawnUnit(Gone);
+	for (int32 Frame = 0; Frame < 30; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("相手が消えたら、矢も消える（ほかの誰にも当たらない）"), Units->Projectiles.Num() == 0 && Units->DamageRequests.Num() == 0);
 	Units->DespawnAllUnits();
 	return true;
 }
@@ -847,6 +1046,11 @@ bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
 		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 		++Frame;
 	}
+	// 魔法の玉が飛んで着くまで進める（12m を 20m/秒で約 0.6 秒。DEC-197）。
+	for (int32 Wait = 0; Wait < 60 * 2 && Units->Projectiles.Num() > 0; ++Wait)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
 	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 	TestEqual(TEXT("魔法を 1 回使った"), Units->SpellCastCount, 1);
 	float Hp = 0.f;
@@ -891,6 +1095,10 @@ bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
 	{
 		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 		++Frame;
+	}
+	for (int32 Wait = 0; Wait < 60 * 2 && Units->Projectiles.Num() > 0; ++Wait)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 	}
 	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);

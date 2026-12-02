@@ -23,6 +23,10 @@ enum class EEvsCondition : uint8
 	SelfHpBelow,	// 自分の体力が Param［%］未満
 	AllyHpBelow,	// 近くの味方の体力が Param［%］未満
 	OrderIs,		// 号令が Param（EEvsPartyOrder の値）
+	// DEC-196 で足した（保存の値を変えないよう、後ろへ足す）。
+	SelfMpBelow,		// 自分の MP が Param［%］未満（MP を持たない人では成り立たない）
+	EnemiesAtLeast,		// 10m 以内の敵が Param 人以上
+	NearestEnemyTypeIs,	// いちばん近い敵の種類が EnemyType
 };
 
 USTRUCT()
@@ -35,6 +39,7 @@ struct EVSMASS_API FEvsBehaviorBlock
 	UPROPERTY() EEvsCondition Condition = EEvsCondition::Always;
 	UPROPERTY() float Param = 0.f;
 	UPROPERTY() EEvsAction Action = EEvsAction::None;
+	UPROPERTY() FName EnemyType;	// 「いちばん近い敵の種類が」の種類の ID（GameData の unit_types の id）
 	UPROPERTY() TArray<int32> Then;	// 成立時に続くブロックの ID
 	UPROPERTY() TArray<int32> Else;	// 不成立時に続くブロックの ID
 };
@@ -66,6 +71,9 @@ struct FEvsBehaviorInput
 	float SelfHpPct = 100.f;
 	float WeakestAllyHpPct = 100.f;
 	EEvsPartyOrder Order = EEvsPartyOrder::Follow;
+	float SelfMpPct = -1.f;		// MP を持たない人は -1
+	int32 EnemiesNear = 0;		// 10m 以内の敵の数
+	FName NearestEnemyType;		// いちばん近い敵の種類の ID（いなければ空）
 };
 
 // 評価の結果。行動が成立したことではなく、「この行動を選んだ」ことを表す。
@@ -86,6 +94,7 @@ struct FEvsCompiledProgram
 		EEvsCondition Condition = EEvsCondition::Always;
 		float Param = 0.f;
 		EEvsAction Action = EEvsAction::None;
+		FName EnemyType;
 		int32 ThenStart = 0, ThenNum = 0, ElseStart = 0, ElseNum = 0;	// Links の範囲
 	};
 
@@ -99,6 +108,8 @@ namespace EvsBehavior
 {
 	// 入れ子の深さの上限。超えるプログラムは Compile で拒否する。
 	inline constexpr int32 MaxDepth = 8;
+	// 「10m 以内の敵が〇人以上」の 10m（DEC-196）。
+	inline constexpr float EnemiesNearRadiusCm = 1000.f;
 
 	// いま実行できる行動かどうか。未実装の行動は false。
 	EVSMASS_API bool IsActionSupported(EEvsAction Action);

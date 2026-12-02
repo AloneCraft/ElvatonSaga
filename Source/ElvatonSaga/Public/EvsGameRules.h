@@ -314,15 +314,25 @@ struct FEvsBlockLine
 	FString Text;
 };
 
+// 編集で使う種類の名前（DEC-196）：「いちばん近い敵の種類が」の条件の表示と、選べる敵の種類。マスターデータから作る。
+struct FEvsBehaviorEditTypes
+{
+	TMap<FName, FString> Names;		// 種類の ID → 表示名
+	TArray<FName> EnemyTypes;		// 敵の種類の ID（マスターデータの並び順）
+};
+
 namespace EvsBehaviorEdit
 {
+	ELVATONSAGA_API FEvsBehaviorEditTypes MakeTypes(const TArray<FEvsUnitTypeDef>& UnitTypes);
 	ELVATONSAGA_API const TCHAR* ActionName(EEvsAction Action);
-	ELVATONSAGA_API FString ConditionText(const FEvsBehaviorBlock& Block);
+	// Types が無いと、敵の種類は ID のまま出す。
+	ELVATONSAGA_API FString ConditionText(const FEvsBehaviorBlock& Block, const FEvsBehaviorEditTypes* Types = nullptr);
 	// 上から評価する順に、入れ子の深さつきで並べる。
-	ELVATONSAGA_API TArray<FEvsBlockLine> Flatten(const FEvsBehaviorProgram& Program);
-	// 選んだブロックを1段変える。行動のブロックは、実装済みの行動の次の種類へ。条件のブロックは、数値を 10 ずつ（100 の次は 10）。
-	// 変えられないブロック（「常に」「号令が」の条件）なら何も変えずに false。変えた後のプログラムが成り立たなければ元に戻して false。
-	ELVATONSAGA_API bool ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+	ELVATONSAGA_API TArray<FEvsBlockLine> Flatten(const FEvsBehaviorProgram& Program, const FEvsBehaviorEditTypes* Types = nullptr);
+	// 選んだブロックを1段変える。行動のブロックは、実装済みの行動の次の種類へ。
+	// 条件のブロックは、体力・MP・距離は 10 ずつ（100 の次は 10）、敵の数は 1 ずつ（10 の次は 1）、号令は 追従 → 攻撃 → 待機、敵の種類は次の敵の種類（Types が要る）。
+	// 変えられないブロック（「常に」の条件、Types の無い敵の種類）なら何も変えずに false。変えた後のプログラムが成り立たなければ元に戻して false。
+	ELVATONSAGA_API bool ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types = nullptr);
 
 	// ブロックを足す・消す・並べ替える・条件の種類を変える（仕様書 08.09・14.07）。
 	// どれも、変えた後のプログラムが成り立たなければ（Compile で拒否されれば）元に戻して false を返す。
@@ -333,8 +343,9 @@ namespace EvsBehaviorEdit
 	ELVATONSAGA_API bool RemoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
 	// 同じ並びの中で、1つ上（Direction < 0）か下（> 0）へ動かす。
 	ELVATONSAGA_API bool MoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, int32 Direction, FString& OutDescription);
-	// 「もし〜なら」の条件の種類を次へ変える（敵が近い → 自分の体力 → 味方の体力 → 号令 → 敵が近い）。数値は種類ごとの初期値にする。
-	ELVATONSAGA_API bool CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+	// 「もし〜なら」の条件の種類を次へ変える（敵が近い → 自分の体力 → 味方の体力 → 号令 → 自分の MP → 敵の数 → 敵の種類 → 敵が近い）。
+	// 数値は種類ごとの初期値にする。敵の種類は Types の最初の敵（Types が無ければ飛ばす）。
+	ELVATONSAGA_API bool CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types = nullptr);
 
 	// この人だけのプログラムを作る（DEC-106）：いま使っているプログラムを写して person_<人物ID> の名前で加え、上書きの欄に入れる。
 	// 既に個別のものがあれば、作り直さずにそれを返す。OutName に、この人が使うプログラムの名前を入れる。

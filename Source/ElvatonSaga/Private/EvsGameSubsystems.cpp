@@ -357,6 +357,12 @@ void UEvsBehaviorEditSubsystem::MoveCursor(int32 Direction)
 	SelectedLine = Count > 0 ? FMath::Clamp(SelectedLine + Direction, 0, Count - 1) : 0;
 }
 
+FEvsBehaviorEditTypes UEvsBehaviorEditSubsystem::GetEditTypes() const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	return Master ? EvsBehaviorEdit::MakeTypes(Master->Get().UnitTypes) : FEvsBehaviorEditTypes();
+}
+
 bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
 {
 	if (!Programs.IsValidIndex(SelectedProgram))
@@ -371,7 +377,8 @@ bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, 
 		OutMessage = TEXT("この行は変えられません");
 		return false;
 	}
-	if (!EvsBehaviorEdit::ChangeBlock(Program, Lines[SelectedLine].BlockId, OutMessage))
+	const FEvsBehaviorEditTypes Types = GetEditTypes();
+	if (!EvsBehaviorEdit::ChangeBlock(Program, Lines[SelectedLine].BlockId, OutMessage, &Types))
 	{
 		return false;
 	}
@@ -452,7 +459,8 @@ bool UEvsBehaviorEditSubsystem::CycleSelectedCondition(FEvsBehaviorProgram& OutC
 		return false;
 	}
 	const int32 Id = SelectedBlockId();
-	const bool bChanged = EvsBehaviorEdit::CycleCondition(Programs[SelectedProgram], Id, OutMessage);
+	const FEvsBehaviorEditTypes Types = GetEditTypes();
+	const bool bChanged = EvsBehaviorEdit::CycleCondition(Programs[SelectedProgram], Id, OutMessage, &Types);
 	return FinishEdit(bChanged, Id, OutChanged, OutMessage);
 }
 

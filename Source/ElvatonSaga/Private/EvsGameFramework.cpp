@@ -2271,6 +2271,13 @@ void AEvsGameMode::RegisterBehaviors()
 			}
 		}
 	}
+	// 行動ブロックの「いちばん近い敵の種類が」のため、種類の番号 → ID を渡す（DEC-196）。
+	TArray<FName> TypeIds;
+	for (const FEvsUnitTypeDef& Type : Types)
+	{
+		TypeIds.Add(Type.Id);
+	}
+	Units->SetTypeIds(TypeIds);
 	// 編集中のプログラム（始めは GameData/behaviors.json の写し、読み込んだ後は保存した内容）を登録する。
 	const UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	for (const FEvsBehaviorProgram& Program : Edit ? Edit->GetPrograms() : Master->Get().Behaviors)

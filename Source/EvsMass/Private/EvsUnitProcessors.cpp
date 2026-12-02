@@ -199,6 +199,7 @@ void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			Entry.Defense = StatList[It].Defense;
 			Entry.HpPct = HealthList[It].Hp / HealthList[It].MaxHp * 100.f;
 			Entry.UnitId = UnitList[It].UnitId;
+			Entry.TypeIndex = UnitList[It].TypeIndex;
 			Entry.Team = UnitList[It].Team;
 			Hash.Add(Entry);
 		}
@@ -224,6 +225,8 @@ void UEvsTargetingProcessor::ConfigureQueries(const TSharedRef<FMassEntityManage
 	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsTargetFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
 }
 
@@ -246,6 +249,8 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
 		const TArrayView<FEvsTargetFragment> TargetList = ChunkContext.GetMutableFragmentView<FEvsTargetFragment>();
 		const TArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetMutableFragmentView<FEvsPerceptionFragment>();
+		const TConstArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetFragmentView<FEvsBehaviorFragment>();
+		const TConstArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetFragmentView<FEvsSpellFragment>();
 
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
@@ -260,6 +265,8 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				Target.NextSearchTime = Now + TargetSearchIntervalSec;
 				const FEvsSpatialEntry* Best = nullptr;
 				double BestDistSq = TNumericLimits<double>::Max();
+				const FEvsSpatialEntry* WeakestEnemy = nullptr;
+				int32 EnemiesNear = 0;
 				float WeakestAlly = 100.f;
 				const FEvsSpatialEntry* WeakEntry = nullptr;
 				const double SearchRadius = FMath::Max<double>(Stat.AggroCm, AllyCheckRadiusCm);
@@ -278,6 +285,13 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 							Best = &Entry;
 							BestDistSq = DistSq;
 						}
+						// いちばん弱った敵（体力の割合がいちばん低い。同じなら単位ID の小さい方。DEC-196）。
+						if (DistSq <= FMath::Square<double>(Stat.AggroCm) &&
+							(!WeakestEnemy || Entry.HpPct < WeakestEnemy->HpPct || (Entry.HpPct == WeakestEnemy->HpPct && Entry.UnitId < WeakestEnemy->UnitId)))
+						{
+							WeakestEnemy = &Entry;
+						}
+						EnemiesNear += DistSq <= FMath::Square<double>(EvsBehavior::EnemiesNearRadiusCm) ? 1 : 0;
 					}
 					else if (DistSq <= FMath::Square(AllyCheckRadiusCm))
 					{
@@ -296,10 +310,15 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				{
 					Perception.WeakestAlly = WeakEntry->Entity;
 				}
-				Target.bHasTarget = Best != nullptr;
-				if (Best)
+				Perception.EnemiesNear = EnemiesNear;
+				Perception.NearestEnemy = Best ? Best->Entity : FMassEntityHandle();
+				Perception.NearestEnemyTypeIndex = Best ? Best->TypeIndex : INDEX_NONE;
+				// 「いちばん弱った敵を攻撃」を選んでいる人は、弱った敵を狙う。それ以外は近い敵（DEC-196）。
+				const FEvsSpatialEntry* Chosen = (BehaviorList[It].Action == EEvsAction::AttackWeakest && WeakestEnemy) ? WeakestEnemy : Best;
+				Target.bHasTarget = Chosen != nullptr;
+				if (Chosen)
 				{
-					Target.Target = Best->Entity;
+					Target.Target = Chosen->Entity;
 				}
 			}
 
@@ -334,9 +353,23 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				}
 			}
 
-			Perception.bHasEnemy = Target.bHasTarget;
-			Perception.EnemyDistanceCm = Target.bHasTarget ? Target.DistanceCm : 0.f;
+			// いちばん近い敵の位置と距離も、毎フレーム追い直す（消えたら、次の探す時まで「いない」）。
+			const FEvsSpatialEntry* Nearest = Perception.NearestEnemy.IsSet() ? Hash.Find(Perception.NearestEnemy) : nullptr;
+			if (!Nearest)
+			{
+				if (Perception.NearestEnemy.IsSet())
+				{
+					Target.NextSearchTime = Now;	// 近い敵が消えたので、次のフレームで探し直す
+				}
+				Perception.NearestEnemy = FMassEntityHandle();
+				Perception.NearestEnemyTypeIndex = INDEX_NONE;
+			}
+			Perception.bHasEnemy = Nearest != nullptr;
+			Perception.NearestEnemyLocation = Nearest ? Nearest->Location : FVector::ZeroVector;
+			Perception.EnemyDistanceCm = Nearest ? FMath::Max(0.f, static_cast<float>(FVector::DistXY(Nearest->Location, Location)) - Nearest->RadiusCm - Stat.RadiusCm) : 0.f;
 			Perception.SelfHpPct = HealthList[It].Hp / HealthList[It].MaxHp * 100.f;
+			const FEvsSpellFragment& Spell = SpellList[It];
+			Perception.SelfMpPct = Spell.MaxMp > 0.f ? Spell.Mp / Spell.MaxMp * 100.f : -1.f;
 		}
 	});
 }
@@ -372,8 +405,9 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const TArray<FEvsCompiledProgram>& Programs = Units->GetPrograms();
 	const EEvsPartyOrder Order = Units->GetPartyOrder();
 	const TMap<int32, EEvsPartyOrder>& PersonOrders = Units->GetPersonOrders();	// 人ごとの上書き（DEC-171）
+	const TArray<FName>& TypeIds = Units->GetTypeIds();
 
-	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders, &TypeIds](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
@@ -394,6 +428,9 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			Input.EnemyDistanceCm = Perception.EnemyDistanceCm;
 			Input.SelfHpPct = Perception.SelfHpPct;
 			Input.WeakestAllyHpPct = Perception.WeakestAllyHpPct;
+			Input.SelfMpPct = Perception.SelfMpPct;
+			Input.EnemiesNear = Perception.EnemiesNear;
+			Input.NearestEnemyType = TypeIds.IsValidIndex(Perception.NearestEnemyTypeIndex) ? TypeIds[Perception.NearestEnemyTypeIndex] : NAME_None;
 			const EEvsPartyOrder* Own = PersonOrders.Num() > 0 && UnitList[It].PersonId != 0 ? PersonOrders.Find(UnitList[It].PersonId) : nullptr;
 			Input.Order = Own ? *Own : Order;
 			const FEvsBehaviorResult Result = EvsBehavior::Evaluate(Programs[Behavior.ProgramIndex], Input);
@@ -490,7 +527,18 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
 				break;
+			case EEvsAction::Retreat:
+			{
+				// いちばん近い敵から、まっすぐ離れる（道は探さない。DEC-196・198）。
+				const FEvsPerceptionFragment& Perception = PerceptionList[It];
+				if (Perception.bHasEnemy)
+				{
+					Desired = FVector2D(Location - Perception.NearestEnemyLocation).GetSafeNormal() * Speed;
+				}
+				break;
+			}
 			case EEvsAction::AttackNearest:
+			case EEvsAction::AttackWeakest:
 				if (Target.bHasTarget && Target.DistanceCm > Stat.RangeCm * 0.8f)
 				{
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
@@ -590,6 +638,7 @@ UEvsAttackProcessor::UEvsAttackProcessor()
 
 void UEvsAttackProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsTargetFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsAttackStateFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
@@ -623,9 +672,11 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		const TConstArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetFragmentView<FEvsBehaviorFragment>();
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
 		const TArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetMutableFragmentView<FEvsSpellFragment>();
+		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			const FEvsTargetFragment& Target = TargetList[It];
+			const FVector Muzzle = Transforms[It].GetTransform().GetLocation() + FVector(0.0, 0.0, UEvsUnitSubsystem::ProjectileHeightCm);
 			const FEvsCombatStatsFragment& Stat = StatList[It];
 			if (BehaviorList[It].Action == EEvsAction::CastSpell)
 			{
@@ -653,7 +704,14 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						Area.Status = Spell.Status;
 						Area.StatusSec = Spell.StatusSec;
 						Area.StatusMagnitude = Spell.StatusMagnitude;
-						Units->AreaAttacks.Add(Area);
+						// 魔法の玉を、狙った所（いまの相手の足元）へ飛ばす。着いた所で範囲の被害（DEC-197）。
+						FEvsProjectile Orb;
+						Orb.Location = Muzzle;
+						Orb.AimPoint = Target.TargetLocation;
+						Orb.SpeedCm = UEvsUnitSubsystem::SpellSpeedCm;
+						Orb.bArea = true;
+						Orb.Area = Area;
+						Units->Projectiles.Add(Orb);
 						++Units->SpellCastCount;
 					}
 					continue;
@@ -674,7 +732,8 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				}
 				continue;
 			}
-			const bool bAttacks = BehaviorList[It].Action == EEvsAction::AttackNearest || BehaviorList[It].Action == EEvsAction::CastSpell;
+			const EEvsAction Action = BehaviorList[It].Action;
+			const bool bAttacks = Action == EEvsAction::AttackNearest || Action == EEvsAction::AttackWeakest || Action == EEvsAction::CastSpell;
 			if (!bAttacks || !Target.bHasTarget || Target.DistanceCm > Stat.RangeCm || Now < AttackList[It].NextAttackTime)
 			{
 				continue;
@@ -683,10 +742,23 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			FEvsDamageRequest Request;
 			Request.Target = Target.Target;
 			// 弓と剣の両方を持つ人は、剣の届く所では剣で斬る（DEC-174）。
+			const bool bMelee = Stat.RangeCm < RangedMinRangeCm || (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm);
 			Request.Input.Attack = (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack;
 			Request.Input.Defense = Target.TargetDefense;
 			Request.AttackerUnitId = UnitList[It].UnitId;
-			Requests.Add(Request);
+			if (bMelee)
+			{
+				Requests.Add(Request);
+				continue;
+			}
+			// 遠距離（届く距離 5m 以上）は矢を飛ばす。被害は撃った時の能力で決め、着いたら与える（DEC-197）。
+			FEvsProjectile Arrow;
+			Arrow.Location = Muzzle;
+			Arrow.Target = Target.Target;
+			Arrow.AimPoint = Target.TargetLocation;
+			Arrow.SpeedCm = UEvsUnitSubsystem::ArrowSpeedCm;
+			Arrow.Hit = Request;
+			Units->Projectiles.Add(Arrow);
 		}
 	});
 }
@@ -721,6 +793,43 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		return;
 	}
 	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Damage);
+
+	// 飛んでいる弾を進める（DEC-197）。着いた弾は、このフレームの被害の要求・範囲の攻撃に入れる。
+	const float StepSec = Context.GetDeltaTimeSeconds();
+	for (int32 Index = Units->Projectiles.Num() - 1; Index >= 0; --Index)
+	{
+		FEvsProjectile& Shot = Units->Projectiles[Index];
+		if (!Shot.bArea)
+		{
+			const FEvsSpatialEntry* Entry = Units->SpatialHash.Find(Shot.Target);
+			if (!Entry)
+			{
+				Units->Projectiles.RemoveAtSwap(Index);	// 相手が先に倒れた・消えた：矢は消える
+				continue;
+			}
+			Shot.AimPoint = Entry->Location;	// 相手を追いかける
+		}
+		const FVector Aim = Shot.AimPoint + FVector(0.0, 0.0, Shot.bArea ? 0.0 : UEvsUnitSubsystem::ProjectileHeightCm);
+		const FVector ToAim = Aim - Shot.Location;
+		const double Dist = ToAim.Size();
+		const double Step = Shot.SpeedCm * StepSec;
+		if (Dist <= Step + 1.0)
+		{
+			if (Shot.bArea)
+			{
+				Shot.Area.Center = Shot.AimPoint;
+				Units->AreaAttacks.Add(Shot.Area);
+			}
+			else
+			{
+				Units->DamageRequests.Add(Shot.Hit);
+			}
+			Units->Projectiles.RemoveAtSwap(Index);
+			continue;
+		}
+		Shot.Direction = ToAim / Dist;
+		Shot.Location += Shot.Direction * Step;
+	}
 
 	// 範囲への攻撃を、範囲内の相手陣営ひとりずつへの要求に直す。
 	for (const FEvsAreaAttack& Area : Units->AreaAttacks)

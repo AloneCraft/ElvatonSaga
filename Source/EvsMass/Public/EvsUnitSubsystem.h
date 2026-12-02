@@ -126,7 +126,22 @@ struct FEvsSpatialEntry
 	float Defense = 0.f;
 	float HpPct = 100.f;
 	int32 UnitId = 0;
+	int32 TypeIndex = 0;
 	EEvsTeam Team = EEvsTeam::Ally;
+};
+
+// 飛んでいる弾（DEC-197）。矢は相手を追いかけ、着いたときに相手が残っていれば Hit を与える。
+// 魔法の玉は撃った時の相手の位置（AimPoint）へまっすぐ飛び、着いた所で Area の範囲の被害を与える。壁・味方には遮られない。
+struct FEvsProjectile
+{
+	FVector Location = FVector::ZeroVector;
+	FVector Direction = FVector::ForwardVector;	// 見た目の向き（最後に進んだ向き）
+	FVector AimPoint = FVector::ZeroVector;
+	FMassEntityHandle Target;
+	float SpeedCm = 3000.f;
+	bool bArea = false;
+	FEvsDamageRequest Hit;
+	FEvsAreaAttack Area;
 };
 
 // 5m 升目の表。毎フレーム作り直す。作っている間は1つの処理だけが書き、ほかは読むだけ。
@@ -335,6 +350,12 @@ public:
 	// 被害のゆらぎの乱数。被害の処理はゲームの流れの上で動くので、種を決めれば結果は毎回同じになる。
 	FRandomStream DamageRandom = FRandomStream(20261128);
 	TArray<FEvsAreaAttack> AreaAttacks;
+	// 飛んでいる弾（DEC-197）。攻撃の処理が足し、被害の処理が進めて着いたら当てる。
+	TArray<FEvsProjectile> Projectiles;
+	// 弾の速さ（仮の値。DEC-197）と、撃つ高さ・狙う高さ（足元から）。
+	static constexpr float ArrowSpeedCm = 3000.f;
+	static constexpr float SpellSpeedCm = 2000.f;
+	static constexpr float ProjectileHeightCm = 120.f;
 	TArray<FEvsUnitDeath> PendingDeaths;
 	FEvsFrameStats Stats;
 	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms);
@@ -342,6 +363,9 @@ public:
 	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms, const TMap<int32, TArray<FTransform>>& TypedTransforms);
 	// 種類の見た目を決める。決めた種類の人物は、陣営の円柱やマネキンでなく、この形・色・大きさで描く。
 	void SetTypeVisual(int32 TypeIndex, const FEvsTypeVisual& Visual) { TypeVisuals.Add(TypeIndex, Visual); }
+	// 種類の番号 → 種類の ID（GameData の並び順）。行動ブロックの「いちばん近い敵の種類が」に使う（DEC-196）。
+	void SetTypeIds(const TArray<FName>& Ids) { TypeIds = Ids; }
+	const TArray<FName>& GetTypeIds() const { return TypeIds; }
 	bool HasTypeVisual(int32 TypeIndex) const { return TypeVisuals.Contains(TypeIndex); }
 	const TMap<int32, FEvsTypeVisual>& GetTypeVisuals() const { return TypeVisuals; }
 	// 人物の仮の表示を出すかどうか（処理時間の切り分け用。コンソール変数 evs.Units.ShowVisuals）。
@@ -373,6 +397,7 @@ private:
 	float LeaderFeetOffsetCm = 0.f;
 	FVector LeaderLocation = FVector::ZeroVector;
 	FVector2D LeaderForward = FVector2D(1.0, 0.0);
+	TArray<FName> TypeIds;
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 	TMap<int32, EEvsPartyOrder> PersonOrders;
 	TMap<int32, FEvsTypeVisual> TypeVisuals;

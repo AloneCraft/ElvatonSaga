@@ -34,6 +34,9 @@ enum class EEvsAction : uint8
 	HoldPosition,		// その場で待機
 	HealWeakestAlly,	// 弱った味方を回復
 	CastSpell,			// 魔法を使う（待ち時間の間は、近い敵を攻撃する）
+	// DEC-196 で足した（保存の値を変えないよう、後ろへ足す）。
+	AttackWeakest,		// いちばん弱った敵を攻撃（気づく距離の中で、体力の割合がいちばん低い敵）
+	Retreat,			// 下がる（いちばん近い敵から離れる）
 };
 
 // 属性（仕様書 07.04。名前は仮。決定記録 DEC-104）。
@@ -179,6 +182,12 @@ struct EVSMASS_API FEvsPerceptionFragment : public FMassFragment
 	FVector WeakestAllyLocation = FVector::ZeroVector;
 	float WeakestAllyDistanceCm = 0.f;	// 体の端から端までの距離
 	bool bHasWeakAlly = false;
+	// いちばん近い敵（狙う相手とは別。「いちばん弱った敵を攻撃」の間も、敵が近いか・下がる向きはこちらで決める。DEC-196）。
+	FMassEntityHandle NearestEnemy;
+	FVector NearestEnemyLocation = FVector::ZeroVector;
+	int32 NearestEnemyTypeIndex = INDEX_NONE;
+	int32 EnemiesNear = 0;		// 10m 以内の敵の数（探すときに数える）
+	float SelfMpPct = -1.f;		// 自分の MP の割合。MP を持たない人は -1
 };
 
 USTRUCT()

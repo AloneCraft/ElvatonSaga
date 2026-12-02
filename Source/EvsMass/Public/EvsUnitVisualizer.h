@@ -29,6 +29,9 @@ public:
 	int32 GetInstanceCount(EEvsTeam Team) const;
 	// 見た目が決めてある種類の人物を、種類ごとの形・色・大きさで描く（DEC-178）。この呼び出しに無い種類は消す。
 	void SetTypedInstances(const TMap<int32, TArray<FTransform>>& FeetByType, const TMap<int32, struct FEvsTypeVisual>& Visuals);
+	// 飛んでいる弾を描く（DEC-197）：矢は細い棒、魔法の玉は橙の玉。【仮】形は正式な見た目が決まるまで。
+	void SetProjectiles(const TArray<struct FEvsProjectile>& Projectiles);
+	int32 GetProjectileInstanceCount() const;
 	int32 GetTypedInstanceCount(int32 TypeIndex) const;
 
 protected:
@@ -37,6 +40,8 @@ protected:
 private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> AllyMesh;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EnemyMesh;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ArrowMesh;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> OrbMesh;
 	UPROPERTY() TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>> TypeMeshes;
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> AllyBodies;
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> EnemyBodies;
