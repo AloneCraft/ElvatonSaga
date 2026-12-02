@@ -165,6 +165,7 @@ void UEvsSpatialHashProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsStatusFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -186,6 +187,7 @@ void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
 		const TConstArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetFragmentView<FEvsHealthFragment>();
 		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
+		const TConstArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetFragmentView<FEvsStatusFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			if (HealthList[It].Hp <= 0.f)
@@ -201,6 +203,14 @@ void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			Entry.UnitId = UnitList[It].UnitId;
 			Entry.TypeIndex = UnitList[It].TypeIndex;
 			Entry.Team = UnitList[It].Team;
+			for (const FEvsStatusEffect& Effect : StatusList[It].Effects)
+			{
+				if (Effect.RemainingSec > 0.f)
+				{
+					Entry.bAfflicted |= EvsSupport::IsHarmful(Effect.Kind);
+					Entry.bBuffed |= Effect.Kind == EEvsStatusKind::AttackUp;
+				}
+			}
 			Hash.Add(Entry);
 		}
 	});
@@ -269,6 +279,10 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				int32 EnemiesNear = 0;
 				float WeakestAlly = 100.f;
 				const FEvsSpatialEntry* WeakEntry = nullptr;
+				const FEvsSpatialEntry* Afflicted = nullptr;
+				double AfflictedDistSq = TNumericLimits<double>::Max();
+				// 強化のかかっていない自分も数える（自分も強める相手に入る）。
+				int32 Unbuffed = (Hash.Find(ChunkContext.GetEntity(It)) && !Hash.Find(ChunkContext.GetEntity(It))->bBuffed) ? 1 : 0;
 				const double SearchRadius = FMath::Max<double>(Stat.AggroCm, AllyCheckRadiusCm);
 				Hash.ForEachInRadius(Location, SearchRadius, [&](const FEvsSpatialEntry& Entry, double DistSq)
 				{
@@ -302,8 +316,21 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 						{
 							WeakEntry = &Entry;
 						}
+						// 状態異常にかかった、いちばん近い味方（同じ距離なら単位ID の小さい方。DEC-202）。
+						if (Entry.bAfflicted && (DistSq < AfflictedDistSq || (DistSq == AfflictedDistSq && Afflicted && Entry.UnitId < Afflicted->UnitId)))
+						{
+							Afflicted = &Entry;
+							AfflictedDistSq = DistSq;
+						}
+						Unbuffed += (!Entry.bBuffed && DistSq <= FMath::Square<double>(EvsSupport::BuffRadiusCm)) ? 1 : 0;
 					}
 				});
+				Perception.bHasAfflictedAlly = Afflicted != nullptr;
+				if (Afflicted)
+				{
+					Perception.AfflictedAlly = Afflicted->Entity;
+				}
+				Perception.UnbuffedAlliesNear = Unbuffed;
 				Perception.WeakestAllyHpPct = WeakestAlly;
 				Perception.bHasWeakAlly = WeakEntry != nullptr;
 				if (WeakEntry)
@@ -350,6 +377,21 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				else
 				{
 					Perception.bHasWeakAlly = false;
+				}
+			}
+
+			// 治療する相手の位置も、毎フレーム追い直す。治った・消えた相手は外す。
+			if (Perception.bHasAfflictedAlly)
+			{
+				const FEvsSpatialEntry* Ally = Hash.Find(Perception.AfflictedAlly);
+				if (Ally && Ally->bAfflicted)
+				{
+					Perception.AfflictedAllyLocation = Ally->Location;
+					Perception.AfflictedAllyDistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Ally->Location, Location)) - Ally->RadiusCm - Stat.RadiusCm);
+				}
+				else
+				{
+					Perception.bHasAfflictedAlly = false;
 				}
 			}
 
@@ -430,6 +472,7 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			Input.WeakestAllyHpPct = Perception.WeakestAllyHpPct;
 			Input.SelfMpPct = Perception.SelfMpPct;
 			Input.EnemiesNear = Perception.EnemiesNear;
+			Input.bAllyAfflicted = Perception.bHasAfflictedAlly;
 			Input.NearestEnemyType = TypeIds.IsValidIndex(Perception.NearestEnemyTypeIndex) ? TypeIds[Perception.NearestEnemyTypeIndex] : NAME_None;
 			const EEvsPartyOrder* Own = PersonOrders.Num() > 0 && UnitList[It].PersonId != 0 ? PersonOrders.Find(UnitList[It].PersonId) : nullptr;
 			Input.Order = Own ? *Own : Order;
@@ -516,6 +559,12 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 					&& (UnitList[It].Team != EEvsTeam::Ally || bAllySpells);
 				Action = bSpellReady ? EEvsAction::CastSpell : EEvsAction::AttackNearest;
 			}
+			else if (Action == EEvsAction::BuffAllies)
+			{
+				// 強める相手がいて待ち時間が明けていれば、その場で強める。そうでなければ近い敵を攻撃する（DEC-202）。
+				const bool bBuffReady = Stat.HealPower > 0.f && PerceptionList[It].UnbuffedAlliesNear > 0 && Now >= AttackStateList[It].NextHealTime;
+				Action = bBuffReady ? EEvsAction::HoldPosition : EEvsAction::AttackNearest;
+			}
 
 			// 行動から、向かう先と、止まる距離を決める。
 			FVector2D Desired = FVector2D::ZeroVector;
@@ -557,6 +606,16 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				if (Perception.bHasWeakAlly && Perception.WeakestAllyDistanceCm > Stat.RangeCm * 0.8f)
 				{
 					Desired = FVector2D(Perception.WeakestAllyLocation - Location).GetSafeNormal() * Speed;
+				}
+				break;
+			}
+			case EEvsAction::CureAlly:
+			{
+				// 状態異常にかかった味方の届く距離まで近づく（DEC-202）。
+				const FEvsPerceptionFragment& Perception = PerceptionList[It];
+				if (Perception.bHasAfflictedAlly && Perception.AfflictedAllyDistanceCm > Stat.RangeCm * 0.8f)
+				{
+					Desired = FVector2D(Perception.AfflictedAllyLocation - Location).GetSafeNormal() * Speed;
 				}
 				break;
 			}
@@ -646,6 +705,7 @@ void UEvsAttackProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&
 	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsStatusFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -663,7 +723,10 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	const double Now = Context.GetWorld()->GetTimeSeconds();
 
 	const bool bAllySpells = Units->AreAllySpellsAllowed();
-	EntityQuery.ForEachEntityChunk(Context, [Units, &Requests, &Heals, Now, bAllySpells](FMassExecutionContext& ChunkContext)
+	// 同じフレームで、2 人の支援役が同じ人を治す・強めることを避ける（支援の重複を避ける。DEC-202）。
+	TSet<FMassEntityHandle> CuredThisFrame;
+	TSet<FMassEntityHandle> BuffedThisFrame;
+	EntityQuery.ForEachEntityChunk(Context, [Units, &Requests, &Heals, Now, bAllySpells, &CuredThisFrame, &BuffedThisFrame](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsTargetFragment> TargetList = ChunkContext.GetFragmentView<FEvsTargetFragment>();
 		const TArrayView<FEvsAttackStateFragment> AttackList = ChunkContext.GetMutableFragmentView<FEvsAttackStateFragment>();
@@ -673,9 +736,11 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
 		const TArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetMutableFragmentView<FEvsSpellFragment>();
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetFragmentView<FEvsStatusFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			const FEvsTargetFragment& Target = TargetList[It];
+			const float AttackScale = StatusList[It].AttackScale;	// 強化（DEC-202）
 			const FVector Muzzle = Transforms[It].GetTransform().GetLocation() + FVector(0.0, 0.0, UEvsUnitSubsystem::ProjectileHeightCm);
 			const FEvsCombatStatsFragment& Stat = StatList[It];
 			if (BehaviorList[It].Action == EEvsAction::CastSpell)
@@ -696,7 +761,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						FEvsAreaAttack Area;
 						Area.Center = Target.TargetLocation;
 						Area.RadiusCm = Spell.RadiusCm;
-						Area.Attack = Stat.Attack;
+						Area.Attack = Stat.Attack * AttackScale;
 						Area.AttackerUnitId = UnitList[It].UnitId;
 						Area.AttackerTeam = UnitList[It].Team;
 						Area.PowerScale = Spell.Power;
@@ -732,8 +797,52 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				}
 				continue;
 			}
+			if (BehaviorList[It].Action == EEvsAction::CureAlly)
+			{
+				// 状態異常にかかった味方へ届けば、悪い状態異常を消す。待ち時間は回復と同じ（DEC-202）。
+				const FEvsPerceptionFragment& Perception = PerceptionList[It];
+				if (Stat.HealPower > 0.f && Perception.bHasAfflictedAlly && Perception.AfflictedAllyDistanceCm <= Stat.RangeCm
+					&& Now >= AttackList[It].NextHealTime && !CuredThisFrame.Contains(Perception.AfflictedAlly))
+				{
+					AttackList[It].NextHealTime = Now + Stat.HealCooldownSec;
+					CuredThisFrame.Add(Perception.AfflictedAlly);
+					FEvsSupportRequest Cure;
+					Cure.Target = Perception.AfflictedAlly;
+					Cure.bCure = true;
+					Cure.SupporterUnitId = UnitList[It].UnitId;
+					Units->SupportRequests.Add(Cure);
+				}
+				continue;
+			}
+			bool bBuffing = false;
+			if (BehaviorList[It].Action == EEvsAction::BuffAllies && Stat.HealPower > 0.f && PerceptionList[It].UnbuffedAlliesNear > 0 && Now >= AttackList[It].NextHealTime)
+			{
+				// 範囲の中の、強化のかかっていない味方（自分を含む）を強める。ほかの支援役が同じフレームで強めた人は除く（DEC-202）。
+				const FVector Center = Transforms[It].GetTransform().GetLocation();
+				const EEvsTeam Team = UnitList[It].Team;
+				const int32 SupporterId = UnitList[It].UnitId;
+				Units->SpatialHash.ForEachInRadius(Center, EvsSupport::BuffRadiusCm, [&](const FEvsSpatialEntry& Entry, double)
+				{
+					if (Entry.Team != Team || Entry.bBuffed || BuffedThisFrame.Contains(Entry.Entity))
+					{
+						return;
+					}
+					BuffedThisFrame.Add(Entry.Entity);
+					FEvsSupportRequest Buff;
+					Buff.Target = Entry.Entity;
+					Buff.SupporterUnitId = SupporterId;
+					Units->SupportRequests.Add(Buff);
+					bBuffing = true;
+				});
+				if (bBuffing)
+				{
+					AttackList[It].NextHealTime = Now + Stat.HealCooldownSec;
+					continue;
+				}
+			}
 			const EEvsAction Action = BehaviorList[It].Action;
-			const bool bAttacks = Action == EEvsAction::AttackNearest || Action == EEvsAction::AttackWeakest || Action == EEvsAction::CastSpell;
+			// 強化を選んでいても、強める相手がいない・待ち時間の間は、近い敵を攻撃する。
+			const bool bAttacks = Action == EEvsAction::AttackNearest || Action == EEvsAction::AttackWeakest || Action == EEvsAction::CastSpell || Action == EEvsAction::BuffAllies;
 			if (!bAttacks || !Target.bHasTarget || Target.DistanceCm > Stat.RangeCm || Now < AttackList[It].NextAttackTime)
 			{
 				continue;
@@ -743,7 +852,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Request.Target = Target.Target;
 			// 弓と剣の両方を持つ人は、剣の届く所では剣で斬る（DEC-174）。
 			const bool bMelee = Stat.RangeCm < RangedMinRangeCm || (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm);
-			Request.Input.Attack = (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack;
+			Request.Input.Attack = ((Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack) * AttackScale;
 			Request.Input.Defense = Target.TargetDefense;
 			Request.AttackerUnitId = UnitList[It].UnitId;
 			if (bMelee)
@@ -860,10 +969,16 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	}
 	Units->AreaAttacks.Reset();
 
-	if (Units->DamageRequests.Num() == 0 && Units->HealRequests.Num() == 0)
+	if (Units->DamageRequests.Num() == 0 && Units->HealRequests.Num() == 0 && Units->SupportRequests.Num() == 0)
 	{
 		return;
 	}
+	TMap<FMassEntityHandle, uint8> SupportByEntity;	// 1 = 治療、2 = 強化（両方なら 3）
+	for (const FEvsSupportRequest& Support : Units->SupportRequests)
+	{
+		SupportByEntity.FindOrAdd(Support.Target) |= Support.bCure ? 1 : 2;
+	}
+	Units->SupportRequests.Reset();
 	TMap<FMassEntityHandle, float> HealByEntity;
 	for (const FEvsHealRequest& Heal : Units->HealRequests)
 	{
@@ -879,7 +994,7 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		RequestsByEntity.FindOrAdd(Units->DamageRequests[Index].Target).Add(Index);
 	}
 
-	EntityQuery.ForEachEntityChunk(Context, [Units, &RequestsByEntity, &HealByEntity](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [Units, &RequestsByEntity, &HealByEntity, &SupportByEntity](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
 		const TArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetMutableFragmentView<FEvsStatusFragment>();
@@ -892,10 +1007,27 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			const FMassEntityHandle Entity = ChunkContext.GetEntity(It);
 			const TArray<int32>* RequestIndices = RequestsByEntity.Find(Entity);
 			const float* Heal = HealByEntity.Find(Entity);
+			const uint8* Support = SupportByEntity.Find(Entity);
 			FEvsHealthFragment& Health = HealthList[It];
-			if ((!RequestIndices && !Heal) || Health.Hp <= 0.f)
+			if ((!RequestIndices && !Heal && !Support) || Health.Hp <= 0.f)
 			{
 				continue;
+			}
+			if (Support && (*Support & 1))
+			{
+				// 治療：悪い状態異常（毒・鈍足）を消す。歩く速さは次の状態異常の処理で戻る。
+				for (FEvsStatusEffect& Effect : StatusList[It].Effects)
+				{
+					if (EvsSupport::IsHarmful(Effect.Kind))
+					{
+						Effect = FEvsStatusEffect();
+					}
+				}
+				++Units->CureCount;
+			}
+			if (Support && (*Support & 2) && ApplyStatus(StatusList[It], EEvsStatusKind::AttackUp, EvsSupport::BuffSec, EvsSupport::BuffMagnitude, 0))
+			{
+				++Units->BuffCount;
 			}
 			if (Heal)
 			{
@@ -994,6 +1126,7 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		{
 			FEvsStatusFragment& Status = StatusList[It];
 			float SpeedScale = 1.f;
+			float AttackScale = 1.f;
 			for (FEvsStatusEffect& Effect : Status.Effects)
 			{
 				if (Effect.Kind == EEvsStatusKind::None)
@@ -1026,6 +1159,9 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				case EEvsStatusKind::Slow:
 					SpeedScale *= FMath::Clamp(1.f - Effect.Magnitude, MinSpeedScale, 1.f);
 					break;
+				case EEvsStatusKind::AttackUp:
+					AttackScale *= 1.f + FMath::Max(0.f, Effect.Magnitude);
+					break;
 				default:
 					break;
 				}
@@ -1035,6 +1171,7 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				}
 			}
 			Status.SpeedScale = FMath::Max(MinSpeedScale, SpeedScale);
+			Status.AttackScale = AttackScale;
 		}
 	});
 }

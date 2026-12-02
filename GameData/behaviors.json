@@ -355,6 +355,7 @@
       "name": "companion_support",
       "root": [
         1,
+        9,
         4
       ],
       "blocks": [
@@ -418,7 +419,7 @@
           "kind": "Action",
           "condition": "Always",
           "param": 0,
-          "action": "AttackNearest",
+          "action": "BuffAllies",
           "then": [],
           "else": []
         },
@@ -428,6 +429,26 @@
           "condition": "Always",
           "param": 0,
           "action": "FollowLeader",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 9,
+          "kind": "If",
+          "condition": "AllyHasStatus",
+          "param": 0,
+          "action": "None",
+          "then": [
+            10
+          ],
+          "else": []
+        },
+        {
+          "id": 10,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "CureAlly",
           "then": [],
           "else": []
         }

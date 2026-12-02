@@ -104,6 +104,14 @@ struct FEvsHealRequest
 	int32 HealerUnitId = 0;
 };
 
+// 支援の要求（DEC-202）。被害の処理が、回復と同じところで当てる。倒れた人には当てない。
+struct FEvsSupportRequest
+{
+	FMassEntityHandle Target;
+	bool bCure = false;		// true なら治療（悪い状態異常を消す）、false なら強化
+	int32 SupporterUnitId = 0;
+};
+
 struct FEvsAreaAttack
 {
 	FVector Center = FVector::ZeroVector;
@@ -128,6 +136,8 @@ struct FEvsSpatialEntry
 	int32 UnitId = 0;
 	int32 TypeIndex = 0;
 	EEvsTeam Team = EEvsTeam::Ally;
+	bool bAfflicted = false;	// 悪い状態異常（毒・鈍足）にかかっている
+	bool bBuffed = false;		// 強化がかかっている
 };
 
 // 飛んでいる弾（DEC-197）。矢は相手を追いかけ、着いたときに相手が残っていれば Hit を与える。
@@ -282,6 +292,10 @@ public:
 	bool GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const;
 	// 鈍足などで決まる、歩く速さの倍率。
 	float GetUnitSpeedScale(int32 UnitId) const;
+	// 強化などで決まる、攻撃の倍率（DEC-202）。単位が無ければ 1。
+	float GetUnitAttackScale(int32 UnitId) const;
+	// 状態異常を付ける（試験と、ゲームの決まりごとから。人物の処理の最中には使わない）。付けたら true。
+	bool AddUnitStatus(int32 UnitId, EEvsStatusKind Kind, float Sec, float Magnitude);
 	// 能力（最大体力・攻撃・防御）を読む・変える。装備を付け替えたときに使う。
 	// 最大体力が増えたら、いまの体力も同じだけ増やす。減ったら、いまの体力を新しい最大に収める。
 	bool GetUnitCombatStats(int32 UnitId, float& OutMaxHp, float& OutAttack, float& OutDefense) const;
@@ -343,6 +357,10 @@ public:
 	uint64 SpatialHashFrame = 0;
 	TArray<FEvsDamageRequest> DamageRequests;
 	TArray<FEvsHealRequest> HealRequests;
+	TArray<FEvsSupportRequest> SupportRequests;
+	// 治療した回数と、強化をかけた人数の合計（試験と、画面の知らせのため。DEC-202）。
+	int32 CureCount = 0;
+	int32 BuffCount = 0;
 	// 回復した量と回数の合計（試験と、画面の知らせのため）。
 	float TotalHealed = 0.f;
 	int32 HealCount = 0;

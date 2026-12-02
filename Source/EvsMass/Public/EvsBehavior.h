@@ -27,6 +27,7 @@ enum class EEvsCondition : uint8
 	SelfMpBelow,		// 自分の MP が Param［%］未満（MP を持たない人では成り立たない）
 	EnemiesAtLeast,		// 10m 以内の敵が Param 人以上
 	NearestEnemyTypeIs,	// いちばん近い敵の種類が EnemyType
+	AllyHasStatus,		// 近くの味方が状態異常（毒・鈍足）にかかっている（DEC-202）
 };
 
 USTRUCT()
@@ -74,6 +75,7 @@ struct FEvsBehaviorInput
 	float SelfMpPct = -1.f;		// MP を持たない人は -1
 	int32 EnemiesNear = 0;		// 10m 以内の敵の数
 	FName NearestEnemyType;		// いちばん近い敵の種類の ID（いなければ空）
+	bool bAllyAfflicted = false;	// 近くの味方が状態異常にかかっている
 };
 
 // 評価の結果。行動が成立したことではなく、「この行動を選んだ」ことを表す。

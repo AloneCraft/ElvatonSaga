@@ -37,6 +37,9 @@ enum class EEvsAction : uint8
 	// DEC-196 で足した（保存の値を変えないよう、後ろへ足す）。
 	AttackWeakest,		// いちばん弱った敵を攻撃（気づく距離の中で、体力の割合がいちばん低い敵）
 	Retreat,			// 下がる（いちばん近い敵から離れる）
+	// DEC-202 で足した（保存の値を変えないよう、後ろへ足す）。
+	CureAlly,			// 状態異常にかかった味方を治す（毒・鈍足を消す）
+	BuffAllies,			// 近くの味方を強める（攻撃が一時的に上がる。強める相手がいない・待ち時間の間は、近い敵を攻撃する）
 };
 
 // 属性（仕様書 07.04。名前は仮。決定記録 DEC-104）。
@@ -55,7 +58,18 @@ enum class EEvsStatusKind : uint8
 	None,
 	Poison,	// 毒：毎秒、強さの分だけ被害を受ける（防御は効かない）
 	Slow,	// 鈍足：歩く速さが (1 − 強さ) 倍になる
+	AttackUp,	// 強化（良い効果。DEC-202）：攻撃が (1 + 強さ) 倍になる
 };
+
+// 支援の治療と強化（仕様書 07.08、決定記録 DEC-202）。値は仮。原作の魔法の表（DEC-199）が届いたら合わせる。
+namespace EvsSupport
+{
+	inline constexpr float BuffMagnitude = 0.3f;	// 攻撃を 1.3 倍にする
+	inline constexpr float BuffSec = 15.f;			// 強化の続く時間
+	inline constexpr float BuffRadiusCm = 800.f;	// 強める範囲（支援役の中心から、相手の中心まで）
+	// 治療で消す、悪い状態異常か。
+	inline bool IsHarmful(EEvsStatusKind Kind) { return Kind == EEvsStatusKind::Poison || Kind == EEvsStatusKind::Slow; }
+}
 
 // ---- 人物の Fragment（仕様書/実装仕様/全体骨格.md「人物の Fragment」）----
 
@@ -142,6 +156,7 @@ struct EVSMASS_API FEvsStatusFragment : public FMassFragment
 	static constexpr int32 MaxEffects = 4;
 	FEvsStatusEffect Effects[MaxEffects];
 	float SpeedScale = 1.f;		// 鈍足などで決まる、歩く速さの倍率
+	float AttackScale = 1.f;	// 強化などで決まる、攻撃の倍率（DEC-202）
 };
 
 USTRUCT()
@@ -188,6 +203,12 @@ struct EVSMASS_API FEvsPerceptionFragment : public FMassFragment
 	int32 NearestEnemyTypeIndex = INDEX_NONE;
 	int32 EnemiesNear = 0;		// 10m 以内の敵の数（探すときに数える）
 	float SelfMpPct = -1.f;		// 自分の MP の割合。MP を持たない人は -1
+	// 状態異常（毒・鈍足）にかかった、いちばん近い味方（治療の行動が向かう先。DEC-202）。
+	FMassEntityHandle AfflictedAlly;
+	FVector AfflictedAllyLocation = FVector::ZeroVector;
+	float AfflictedAllyDistanceCm = 0.f;	// 体の端から端までの距離
+	bool bHasAfflictedAlly = false;
+	int32 UnbuffedAlliesNear = 0;	// 強める範囲にいる、強化のかかっていない味方の数（自分を含む）
 };
 
 USTRUCT()

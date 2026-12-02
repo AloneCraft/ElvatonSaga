@@ -1036,6 +1036,8 @@ const TCHAR* EvsBehaviorEdit::ActionName(EEvsAction Action)
 	case EEvsAction::HoldPosition: return TEXT("その場で待つ");
 	case EEvsAction::HealWeakestAlly: return TEXT("弱った味方を回復する");
 	case EEvsAction::CastSpell: return TEXT("魔法を使う");
+	case EEvsAction::CureAlly: return TEXT("状態異常の味方を治す");
+	case EEvsAction::BuffAllies: return TEXT("近くの味方を強める");
 	case EEvsAction::None:
 	default: return TEXT("何もしない");
 	}
@@ -1047,6 +1049,7 @@ FString EvsBehaviorEdit::ConditionText(const FEvsBehaviorBlock& Block, const FEv
 	{
 	case EEvsCondition::SelfMpBelow: return FString::Printf(TEXT("自分の MP が %.0f%% 未満"), Block.Param);
 	case EEvsCondition::EnemiesAtLeast: return FString::Printf(TEXT("10m 以内の敵が %d 人以上"), FMath::RoundToInt32(Block.Param));
+	case EEvsCondition::AllyHasStatus: return TEXT("近くの味方が状態異常にかかっている");
 	case EEvsCondition::NearestEnemyTypeIs:
 	{
 		const FString* Name = Types ? Types->Names.Find(Block.EnemyType) : nullptr;
@@ -1114,7 +1117,7 @@ bool EvsBehaviorEdit::ChangeBlock(FEvsBehaviorProgram& Program, int32 BlockId, F
 	const FEvsBehaviorBlock Before = *Block;
 	if (Block->Kind == EEvsBlockKind::Action)
 	{
-		static const EEvsAction Order[] = { EEvsAction::AttackNearest, EEvsAction::AttackWeakest, EEvsAction::FollowLeader, EEvsAction::HoldPosition, EEvsAction::HealWeakestAlly, EEvsAction::CastSpell, EEvsAction::Retreat };
+		static const EEvsAction Order[] = { EEvsAction::AttackNearest, EEvsAction::AttackWeakest, EEvsAction::FollowLeader, EEvsAction::HoldPosition, EEvsAction::HealWeakestAlly, EEvsAction::CureAlly, EEvsAction::BuffAllies, EEvsAction::CastSpell, EEvsAction::Retreat };
 		int32 Index = 0;
 		for (int32 I = 0; I < UE_ARRAY_COUNT(Order); ++I)
 		{
@@ -1340,7 +1343,7 @@ bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId
 	}
 	const FEvsBehaviorProgram Before = Program;
 	static const EEvsCondition Order[] = { EEvsCondition::EnemyWithin, EEvsCondition::SelfHpBelow, EEvsCondition::AllyHpBelow, EEvsCondition::OrderIs,
-		EEvsCondition::SelfMpBelow, EEvsCondition::EnemiesAtLeast, EEvsCondition::NearestEnemyTypeIs };
+		EEvsCondition::SelfMpBelow, EEvsCondition::EnemiesAtLeast, EEvsCondition::NearestEnemyTypeIs, EEvsCondition::AllyHasStatus };
 	const bool bCanPickType = Types && Types->EnemyTypes.Num() > 0;
 	int32 Index = INDEX_NONE;
 	for (int32 I = 0; I < UE_ARRAY_COUNT(Order); ++I)
@@ -1351,7 +1354,7 @@ bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId
 	EEvsCondition Next = Order[(Index + 1) % UE_ARRAY_COUNT(Order)];
 	if (Next == EEvsCondition::NearestEnemyTypeIs && !bCanPickType)
 	{
-		Next = Order[0];	// 敵の種類の一覧が無ければ、敵の種類の条件は飛ばす
+		Next = Order[(Index + 2) % UE_ARRAY_COUNT(Order)];	// 敵の種類の一覧が無ければ、敵の種類の条件は飛ばす
 	}
 	Block->Condition = Next;
 	Block->Param = DefaultParam(Block->Condition);

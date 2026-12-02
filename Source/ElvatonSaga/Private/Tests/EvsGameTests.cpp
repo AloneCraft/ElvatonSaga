@@ -1725,7 +1725,13 @@ bool FEvsGameBehaviorEditRulesTest::RunTest(const FString& Parameters)
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
 	TestEqual(TEXT("待つの次は回復（実装済み）"), Program.Blocks[1].Action, EEvsAction::HealWeakestAlly);
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
-	TestEqual(TEXT("回復の次は魔法"), Program.Blocks[1].Action, EEvsAction::CastSpell);
+	TestEqual(TEXT("回復の次は治療（DEC-202）"), Program.Blocks[1].Action, EEvsAction::CureAlly);
+	TestTrue(TEXT("治療は言葉で出る"), Message.Contains(TEXT("状態異常の味方を治す")));
+	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
+	TestEqual(TEXT("治療の次は強化（DEC-202）"), Program.Blocks[1].Action, EEvsAction::BuffAllies);
+	TestTrue(TEXT("強化は言葉で出る"), Message.Contains(TEXT("近くの味方を強める")));
+	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
+	TestEqual(TEXT("強化の次は魔法"), Program.Blocks[1].Action, EEvsAction::CastSpell);
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
 	TestEqual(TEXT("魔法の次は下がる（DEC-196）"), Program.Blocks[1].Action, EEvsAction::Retreat);
 	EvsBehaviorEdit::ChangeBlock(Program, 2, Message);
@@ -2019,11 +2025,14 @@ bool FEvsGameBehaviorEditTypesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("敵の種類を次の敵へ回せる"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].EnemyType == FName(TEXT("bat")));
 	TestTrue(TEXT("最後の敵の次は最初の敵（味方の種類は選ばない）"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].EnemyType == FName(TEXT("worm")));
 	TestFalse(TEXT("種類の一覧が無いと、敵の種類は変えられない"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message));
-	TestTrue(TEXT("敵の種類 → 敵が近い（種類の ID は消える）"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::EnemyWithin && Program.Blocks[0].EnemyType.IsNone());
+	TestTrue(TEXT("敵の種類 → 味方の状態異常（種類の ID は消える。DEC-202）"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::AllyHasStatus && Program.Blocks[0].EnemyType.IsNone());
+	TestTrue(TEXT("味方の状態異常の条件は言葉で出る"), EvsBehaviorEdit::ConditionText(Program.Blocks[0]).Contains(TEXT("状態異常")));
+	TestFalse(TEXT("味方の状態異常の条件には、変える数値が無い"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types));
+	TestTrue(TEXT("味方の状態異常 → 敵が近い"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::EnemyWithin);
 
 	// 種類の一覧が無いときは、敵の種類の条件を飛ばす（未設定のまま成り立たない条件を作らない）。
 	Program.Blocks[0].Condition = EEvsCondition::EnemiesAtLeast;
-	TestTrue(TEXT("一覧が無ければ、敵の数 → 敵が近い"), EvsBehaviorEdit::CycleCondition(Program, 1, Message) && Cond() == EEvsCondition::EnemyWithin);
+	TestTrue(TEXT("一覧が無ければ、敵の数 → 味方の状態異常"), EvsBehaviorEdit::CycleCondition(Program, 1, Message) && Cond() == EEvsCondition::AllyHasStatus);
 
 	FEvsBehaviorBlock Untyped;
 	Untyped.Kind = EEvsBlockKind::If;

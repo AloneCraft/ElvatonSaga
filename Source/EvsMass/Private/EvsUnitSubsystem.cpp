@@ -382,6 +382,52 @@ float UEvsUnitSubsystem::GetUnitSpeedScale(int32 UnitId) const
 	return EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity).SpeedScale;
 }
 
+float UEvsUnitSubsystem::GetUnitAttackScale(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 1.f;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity).AttackScale;
+}
+
+bool UEvsUnitSubsystem::AddUnitStatus(int32 UnitId, EEvsStatusKind Kind, float Sec, float Magnitude)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity) || Kind == EEvsStatusKind::None || Sec <= 0.f)
+	{
+		return false;
+	}
+	FEvsStatusFragment& Status = EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity);
+	FEvsStatusEffect* Slot = nullptr;
+	for (FEvsStatusEffect& Effect : Status.Effects)
+	{
+		if (Effect.Kind == Kind && Effect.RemainingSec > 0.f)
+		{
+			Effect.RemainingSec = FMath::Max(Effect.RemainingSec, Sec);
+			Effect.Magnitude = FMath::Max(Effect.Magnitude, Magnitude);
+			return true;
+		}
+		if (!Slot && (Effect.Kind == EEvsStatusKind::None || Effect.RemainingSec <= 0.f))
+		{
+			Slot = &Effect;
+		}
+	}
+	if (!Slot)
+	{
+		return false;	// 空きが無い（試験の入口なので、入れ替えはしない）
+	}
+	Slot->Kind = Kind;
+	Slot->RemainingSec = Sec;
+	Slot->Magnitude = Magnitude;
+	Slot->TickTimer = 0.f;
+	Slot->SourceUnitId = 0;
+	return true;
+}
+
 bool UEvsUnitSubsystem::SetUnitHealth(int32 UnitId, float Hp)
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

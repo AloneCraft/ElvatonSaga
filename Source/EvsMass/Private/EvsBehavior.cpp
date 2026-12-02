@@ -11,6 +11,8 @@ bool EvsBehavior::IsActionSupported(EEvsAction Action)
 	case EEvsAction::CastSpell:			// 魔法（仕様書 07.04、決定記録 DEC-104）
 	case EEvsAction::AttackWeakest:		// いちばん弱った敵を攻撃（DEC-196）
 	case EEvsAction::Retreat:			// 下がる（DEC-196）
+	case EEvsAction::CureAlly:			// 治療（DEC-202）
+	case EEvsAction::BuffAllies:		// 強化（DEC-202）
 		return true;
 	case EEvsAction::None:
 	default:
@@ -95,6 +97,7 @@ namespace
 		case EEvsCondition::SelfMpBelow: return Input.SelfMpPct >= 0.f && Input.SelfMpPct < Block.Param;
 		case EEvsCondition::EnemiesAtLeast: return Input.EnemiesNear >= FMath::RoundToInt32(Block.Param);
 		case EEvsCondition::NearestEnemyTypeIs: return !Block.EnemyType.IsNone() && Input.NearestEnemyType == Block.EnemyType;
+		case EEvsCondition::AllyHasStatus: return Input.bAllyAfflicted;
 		default: return false;
 		}
 	}

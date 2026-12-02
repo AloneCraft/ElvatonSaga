@@ -397,6 +397,7 @@ void AEvsPlayerCharacter::BeginPlay()
 		Avatar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		// 雛形の ABP_Unarmed は使わない。歩きと走りの切り替えでエンジンの確かめ（ensure）が失敗し、
 		// 記録の書き出しでゲームが約 1 分止まったため（DEC-192）。主人公は進む向きへ体を回すので、横歩きの動きは要らない。
+		// ただし、この作りでも同じ ensure がまれに出る（進捗管理の U16。どの部品の動きかは未特定）。
 		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Jog") })
 		{
 			if (UAnimSequence* Anim = EvsVisual::LoadMannequinAnim(Name))
@@ -524,7 +525,8 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 		return false;
 	}
 	NextAttackTime = Now + AttackIntervalSec;
-	Units->QueueAreaAttack(EnemyAt, EvsBump::HitRadiusCm, EEvsTeam::Ally, AttackPower, UnitId);
+	// 支援役の強化（DEC-202）がかかっていれば、攻撃が上がる。
+	Units->QueueAreaAttack(EnemyAt, EvsBump::HitRadiusCm, EEvsTeam::Ally, AttackPower * Units->GetUnitAttackScale(UnitId), UnitId);
 	++BumpAttackCount;
 	// 攻撃の動き：前と違う 1 本を流す（必殺技は無く、いろいろな攻撃が出る。DEC-201）。
 	if (AttackAnims.Num() > 0)

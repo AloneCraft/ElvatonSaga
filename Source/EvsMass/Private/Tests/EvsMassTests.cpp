@@ -359,6 +359,132 @@ bool FEvsMassHealTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 支援の治療と強化（仕様書 07.08、決定記録 DEC-202）：状態異常の味方へ近づいて毒と鈍足を消し、近くの味方を強める。
+// 2 人の支援役が同じ人を同じ時に治さない・強めない。強化は攻撃を上げ、続く時間で切れる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSupportTest, "Evs.Mass.Sim.SupportCureBuff", EvsMassTestFlags)
+bool FEvsMassSupportTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	// 支援役：味方が状態異常なら治す。そうでなければ待つ。
+	FEvsBehaviorProgram CureProgram;
+	CureProgram.Name = TEXT("test_cure");
+	CureProgram.Root = { 1, 3 };
+	CureProgram.Blocks = { MakeIf(1, EEvsCondition::AllyHasStatus, 0.f, { 2 }, {}), MakeAction(2, EEvsAction::CureAlly), MakeAction(3, EEvsAction::HoldPosition) };
+	FEvsBehaviorProgram BuffProgram;
+	BuffProgram.Name = TEXT("test_buff");
+	BuffProgram.Root = { 1 };
+	BuffProgram.Blocks = { MakeAction(1, EEvsAction::BuffAllies) };
+	FEvsBehaviorProgram Idle;
+	Idle.Name = TEXT("test_idle");
+	Idle.Root = { 1 };
+	Idle.Blocks = { MakeAction(1, EEvsAction::HoldPosition) };
+	TArray<FString> Errors;
+	const int32 CureIndex = Units->RegisterBehaviorProgram(CureProgram, Errors);
+	const int32 BuffIndex = Units->RegisterBehaviorProgram(BuffProgram, Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(Idle, Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), CureIndex != INDEX_NONE && BuffIndex != INDEX_NONE && IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	auto Spawn = [Units](const FVector& Location, int32 Behavior, float HealPower)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.Team = EEvsTeam::Ally;
+		Params.Location = Location;
+		Params.MaxHp = 100.f;
+		Params.Attack = 10.f;
+		Params.RangeCm = 300.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.AggroCm = 2000.f;
+		Params.HealPower = HealPower;
+		Params.HealCooldownSec = 1.f;
+		Params.BehaviorIndex = Behavior;
+		return Units->SpawnUnit(Params);
+	};
+
+	// ---- 治療 ----
+	// 支援役 2 人の 12m 先に、毒と鈍足にかかった人を 1 人置く。
+	const int32 CurerA = Spawn(FVector(0.0, 0.0, 0.0), CureIndex, 20.f);
+	Spawn(FVector(0.0, 200.0, 0.0), CureIndex, 20.f);
+	const int32 Sick = Spawn(FVector(1200.0, 0.0, 0.0), IdleIndex, 0.f);
+	TestTrue(TEXT("毒を付けられる"), Units->AddUnitStatus(Sick, EEvsStatusKind::Poison, 60.f, 1.f));
+	TestTrue(TEXT("鈍足を付けられる"), Units->AddUnitStatus(Sick, EEvsStatusKind::Slow, 60.f, 0.5f));
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	float Remaining = 0.f;
+	TestTrue(TEXT("鈍足で歩く速さが落ちている"), Units->GetUnitSpeedScale(Sick) < 0.99f);
+	EEvsAction Action = EEvsAction::None;
+	int32 BlockId = -1;
+	// 人物の処理が回り始めるまで数フレームかかるので、選ぶまで少し待つ（探す間隔 0.5 秒の内）。
+	bool bChoseCure = false;
+	for (int32 Frame = 0; Frame < 30 && !bChoseCure; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		bChoseCure = Units->GetUnitAction(CurerA, Action, BlockId) && Action == EEvsAction::CureAlly;
+	}
+	TestTrue(TEXT("支援役は「治す」を選ぶ"), bChoseCure);
+	int32 CuredFrame = -1;
+	for (int32 Frame = 0; Frame < 60 * 8 && CuredFrame < 0; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		CuredFrame = Units->CureCount > 0 ? Frame : -1;
+	}
+	TestTrue(TEXT("治療が起きた"), CuredFrame >= 0);
+	TestEqual(TEXT("2 人の支援役が同じ人を重ねて治さない（1 回だけ）"), Units->CureCount, 1);
+	TestFalse(TEXT("毒が消えた"), Units->GetUnitStatus(Sick, EEvsStatusKind::Poison, Remaining));
+	TestFalse(TEXT("鈍足が消えた"), Units->GetUnitStatus(Sick, EEvsStatusKind::Slow, Remaining));
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestEqual(TEXT("歩く速さが戻った"), Units->GetUnitSpeedScale(Sick), 1.f);
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("治った後は、支援役は待つに戻る"), Units->GetUnitAction(CurerA, Action, BlockId) && Action == EEvsAction::HoldPosition);
+	TestEqual(TEXT("治った人を治し続けない"), Units->CureCount, 1);
+	AddInfo(FString::Printf(TEXT("治療は %d フレーム目"), CuredFrame));
+	Units->DespawnAllUnits();
+
+	// ---- 強化 ----
+	// 支援役 2 人の近く（8m 以内）に 3 人、遠く（20m）に 1 人。
+	const int32 BufferA = Spawn(FVector(0.0, 0.0, 0.0), BuffIndex, 20.f);
+	const int32 BufferB = Spawn(FVector(0.0, 200.0, 0.0), BuffIndex, 20.f);
+	const TArray<int32> Near = { Spawn(FVector(300.0, 0.0, 0.0), IdleIndex, 0.f), Spawn(FVector(-300.0, 0.0, 0.0), IdleIndex, 0.f), Spawn(FVector(0.0, 500.0, 0.0), IdleIndex, 0.f) };
+	const int32 Far = Spawn(FVector(2000.0, 0.0, 0.0), IdleIndex, 0.f);
+	for (int32 Frame = 0; Frame < 60 * 2; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	bool bAllNearBuffed = Units->GetUnitStatus(BufferA, EEvsStatusKind::AttackUp, Remaining) && Units->GetUnitStatus(BufferB, EEvsStatusKind::AttackUp, Remaining);
+	for (const int32 Id : Near)
+	{
+		bAllNearBuffed &= Units->GetUnitStatus(Id, EEvsStatusKind::AttackUp, Remaining);
+	}
+	TestTrue(TEXT("近くの味方（支援役自身を含む）がみな強められた"), bAllNearBuffed);
+	TestFalse(TEXT("範囲の外の味方は強められない"), Units->GetUnitStatus(Far, EEvsStatusKind::AttackUp, Remaining));
+	TestEqual(TEXT("強化は 1 人に 1 回ずつ（2 人の支援役が重ねない）"), Units->BuffCount, 5);
+	TestTrue(TEXT("強化で攻撃の倍率が上がる"), FMath::IsNearlyEqual(Units->GetUnitAttackScale(Near[0]), 1.f + EvsSupport::BuffMagnitude));
+	TestEqual(TEXT("範囲の外の人の攻撃の倍率は 1"), Units->GetUnitAttackScale(Far), 1.f);
+	// 強化の続く時間を過ぎると切れる。切れたら、また強める。
+	for (int32 Frame = 0; Frame < FMath::CeilToInt32(EvsSupport::BuffSec * 60.f) + 30; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("切れた後に、また強めた"), Units->BuffCount >= 10);
+	AddInfo(FString::Printf(TEXT("強化した延べ人数 %d"), Units->BuffCount));
+	Units->DespawnAllUnits();
+	return true;
+}
+
 namespace
 {
 	FEvsBehaviorProgram MakeSingleAction(const TCHAR* Name, EEvsAction Action)

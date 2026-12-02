@@ -354,6 +354,27 @@ namespace
 			Set(EKeys::A, R < -0.38);
 			return false;
 		}
+		// キーを押し続ける段は、実時間ではなく、ゲームの中の時間で GameSec たつまで待つ。
+		// 1 フレームで進める量には上限があるので、起動直後などに長い 1 フレームが挟まると、
+		// 実時間で測ると歩いた量が足りなくなる（2026-12-02 に 1 フレーム約 25 秒の止まりで落ちた）。
+		void BeginHold()
+		{
+			HoldGameStart = GetWorld()->GetTimeSeconds();
+			HoldLastReal = FPlatformTime::Seconds();
+			HoldLongestFrame = 0.0;
+		}
+		bool UpdateHold(double GameSec)
+		{
+			const double Now = FPlatformTime::Seconds();
+			HoldLongestFrame = FMath::Max(HoldLongestFrame, Now - HoldLastReal);
+			HoldLastReal = Now;
+			return GetWorld()->GetTimeSeconds() - HoldGameStart >= GameSec;
+		}
+		FString HoldText() const
+		{
+			return FString::Printf(TEXT("ゲームの中の時間 %.1f 秒・いちばん長い 1 フレーム %.2f 秒"), GetWorld()->GetTimeSeconds() - HoldGameStart, HoldLongestFrame);
+		}
+
 		FPlayStep WalkStep(const FString& Label, TFunction<FVector2D()> TargetCm, double StopCm, double TimeoutSec)
 		{
 			FPlayStep Step;
@@ -498,6 +519,10 @@ namespace
 		// 段階をまたいで覚えておく値
 		FVector2D SavedPos = FVector2D::ZeroVector;
 		double SavedYaw = 0.0;
+		// 押し続ける段で使う。ゲームの中の時間で測り、いちばん長かった 1 フレーム（実時間）も記録する。
+		double HoldGameStart = 0.0;
+		double HoldLastReal = 0.0;
+		double HoldLongestFrame = 0.0;
 		float SavedArm = 0.f;
 		int32 SavedCount = 0;
 		FName SoldItem;		// 店で売った品（DEC-184）
@@ -568,25 +593,27 @@ namespace
 
 		// 2. 歩く・カメラ
 		Steps.Add({ TEXT("W を押し続けると、カメラの前へ歩く"),
-			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); Press(EKeys::W); }, nullptr,
+			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); BeginHold(); Press(EKeys::W); },
+			[this](double) { return UpdateHold(1.5); },
 			[this](FString& D)
 			{
 				const FVector2D Move = HeroPos() - SavedPos;
 				const double YawRad = FMath::DegreesToRadians(SavedYaw);
 				const double Along = FVector2D::DotProduct(Move, FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)));
-				D = FString::Printf(TEXT("動いた距離 %.0fcm、うち前へ %.0fcm"), Move.Size(), Along);
+				D = FString::Printf(TEXT("動いた距離 %.0fcm、うち前へ %.0fcm・%s"), Move.Size(), Along, *HoldText());
 				return Along > 300.0 && Along > Move.Size() * 0.9;
-			}, 1.5 });
+			}, 0.0, 120.0 });
 		Steps.Add({ TEXT("D を押し続けると、カメラの右へ歩く"),
-			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); Press(EKeys::D); }, nullptr,
+			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); BeginHold(); Press(EKeys::D); },
+			[this](double) { return UpdateHold(1.0); },
 			[this](FString& D)
 			{
 				const FVector2D Move = HeroPos() - SavedPos;
 				const double YawRad = FMath::DegreesToRadians(SavedYaw);
 				const double Along = FVector2D::DotProduct(Move, FVector2D(-FMath::Sin(YawRad), FMath::Cos(YawRad)));
-				D = FString::Printf(TEXT("動いた距離 %.0fcm、うち右へ %.0fcm"), Move.Size(), Along);
+				D = FString::Printf(TEXT("動いた距離 %.0fcm、うち右へ %.0fcm・%s"), Move.Size(), Along, *HoldText());
 				return Along > 200.0 && Along > Move.Size() * 0.9;
-			}, 1.0 });
+			}, 0.0, 120.0 });
 		Steps.Add({ TEXT("マウスを右へ動かすと、カメラが右へ回る"),
 			[this]() { SavedYaw = ControlYaw(); AxisFrames = 0; },
 			// マウスの入力は「1 フレームで動いた量」なので、時間で送ると回る角度がフレームの速さで変わる。
@@ -867,7 +894,7 @@ namespace
 				D = FString::Printf(TEXT("ブロック %d の条件の種類 %d → %d、数値 %.0f → %.0f"), SavedBlockId, (int32)SavedCondition, B ? (int32)B->Condition : -1, SavedParam, B ? B->Param : -1.f);
 				return B && B->Kind == EEvsBlockKind::If && B->Condition != SavedCondition;
 			} });
-		// 後の段階（戦闘など）で、仲間の行動を変えたままにしないよう、種類が一巡して元に戻るまで V を押す（種類は 4 つで一巡）。
+		// 後の段階（戦闘など）で、仲間の行動を変えたままにしないよう、種類が一巡して元に戻るまで V を押す（種類は 8 つで一巡）。
 		Steps.Add({ TEXT("V を続けて押すと、条件の種類が一巡して元に戻る"), nullptr,
 			[this](double Elapsed)
 			{
