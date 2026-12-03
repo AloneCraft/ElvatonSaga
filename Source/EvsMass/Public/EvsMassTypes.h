@@ -141,7 +141,7 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	float Agility = 0.f;
 };
 
-// 1 つの魔法（DEC-213）。人は 4 つまで持てる。
+// 1 つの魔法（DEC-213）。人は 8 つまで持てる（戦いの魔法は 7 つ。DEC-218）。
 struct FEvsSpellSlot
 {
 	FName Id;					// 魔法の ID（GameData の spells.json の id。前の書き方の 1 つだけの魔法は空）
@@ -163,7 +163,7 @@ struct EVSMASS_API FEvsSpellFragment : public FMassFragment
 {
 	GENERATED_BODY()
 
-	static constexpr int32 MaxSlots = 4;
+	static constexpr int32 MaxSlots = 8;
 	FEvsSpellSlot Slots[MaxSlots];
 	int32 SlotCount = 0;
 	int32 ActiveSlot = INDEX_NONE;	// いま選んでいる魔法（INDEX_NONE なら唱えない）

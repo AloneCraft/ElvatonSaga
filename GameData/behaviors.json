@@ -471,8 +471,7 @@
           "param": 0,
           "action": "CastSpell",
           "then": [],
-          "else": [],
-          "spell": "stop"
+          "else": []
         }
       ]
     },

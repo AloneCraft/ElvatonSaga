@@ -179,8 +179,7 @@
       "maxMp": 100,
       "agility": 60,
       "spells": [
-        "flare",
-        "stop"
+        "flare"
       ]
     },
     {
@@ -224,8 +223,7 @@
       "maxMp": 50,
       "agility": 65,
       "spells": [
-        "flare",
-        "stop"
+        "flare"
       ]
     },
     {
@@ -335,7 +333,8 @@
         "flare",
         "zan",
         "meta_flare",
-        "meta_zan"
+        "meta_zan",
+        "stop"
       ]
     },
     {

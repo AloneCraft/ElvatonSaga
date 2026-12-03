@@ -380,16 +380,23 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
 			&& Zena->Attack == 110.f && Zena->Defense == 145.f && Zena->Agility == 110.f && Zena->Character);
 		// 魔法（DEC-213）：ゼナはフレア・ザン・メタフレア・メタザン、神官はフレアとストップ。
-		TestEqual(TEXT("魔法の定義は 5 つ（フレア・ザン・メタフレア・メタザン・ストップ）"), Data.Spells.Num(), 5);
-		TestTrue(TEXT("ゼナは 4 つの魔法を持つ"), Zena && Zena->Spells.Num() == 4);
+		TestEqual(TEXT("魔法の定義は 7 つ（フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ。DEC-218）"), Data.Spells.Num(), 7);
+		const FEvsSpellDef* Flare = Data.FindSpell(TEXT("flare"));
+		const FEvsSpellDef* Zan = Data.FindSpell(TEXT("zan"));
+		const FEvsSpellDef* Thunder = Data.FindSpell(TEXT("thunder"));
+		TestTrue(TEXT("威力はフレア 1・ザン 2・サンダー 3、MP は 0・5・80（原作の資料。DEC-218）"), Flare && Zan && Thunder
+			&& Flare->Power == 1.f && Zan->Power == 2.f && Thunder->Power == 3.f && Flare->MpCost == 0.f && Zan->MpCost == 5.f && Thunder->MpCost == 80.f);
+		const FEvsSpellDef* StopDef = Data.FindSpell(TEXT("stop"));
+		TestTrue(TEXT("ストップは 400 MP（原作の資料）"), StopDef && StopDef->MpCost == 400.f && StopDef->Status == EEvsStatusKind::Stop);
+		TestTrue(TEXT("ゼナは 4 つの魔法と、試しにストップを持つ（巻物の仕組みができるまで。DEC-218）"), Zena && Zena->Spells.Num() == 5 && Zena->Spells.Contains(FName(TEXT("stop"))));
 		const FEvsUnitTypeDef* Karon = Data.FindUnitType(TEXT("comp_karon"));
-		TestTrue(TEXT("神官カロンはフレアとストップを持つ"), Karon && Karon->Spells.Contains(FName(TEXT("flare"))) && Karon->Spells.Contains(FName(TEXT("stop"))));
+		TestTrue(TEXT("神官カロンはフレアだけを持つ（ストップは巻物で覚える。DEC-218）"), Karon && Karon->Spells.Num() == 1 && Karon->Spells.Contains(FName(TEXT("flare"))));
 		if (Zena)
 		{
 			FEvsPartyMember ZenaMember;
 			ZenaMember.UnitType = Zena->Id;
 			const FEvsUnitSpawnParams ZenaParams = EvsGameplay::MakeMemberSpawnParams(*Zena, 0, ZenaMember, INDEX_NONE, Data.Items, Data.Spells);
-			TestTrue(TEXT("人物を出すとき、4 つの魔法の枠になる（メタザンは範囲が広い）"), ZenaParams.Spells.Num() == 4 && ZenaParams.Spells[3].Id == TEXT("meta_zan") && ZenaParams.Spells[3].RadiusCm > ZenaParams.Spells[0].RadiusCm);
+			TestTrue(TEXT("人物を出すとき、5 つの魔法の枠になる（メタザンは範囲が広い）"), ZenaParams.Spells.Num() == 5 && ZenaParams.Spells[3].Id == TEXT("meta_zan") && ZenaParams.Spells[3].RadiusCm > ZenaParams.Spells[0].RadiusCm);
 		}
 		const FEvsPersonDef* FirstMerc = Data.People.FindByPredicate([](const FEvsPersonDef& P) { return P.PersonId == 12; });
 		TestTrue(TEXT("傭兵は原作の名前で、雇うと 100（兵士）"), FirstMerc && FirstMerc->Name == TEXT("ユラト") && !FirstMerc->InitiallyJoined && FirstMerc->HireCost == 100);

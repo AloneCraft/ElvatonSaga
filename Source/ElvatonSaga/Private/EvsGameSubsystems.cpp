@@ -75,9 +75,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	}
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
 	{
-		if (Type.Spells.Num() > 4)
+		if (Type.Spells.Num() > FEvsSpellFragment::MaxSlots)
 		{
-			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の魔法は 4 つまでです"), *Type.Id.ToString()));
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の魔法は %d つまでです"), *Type.Id.ToString(), FEvsSpellFragment::MaxSlots));
 		}
 		for (const FName SpellId : Type.Spells)
 		{

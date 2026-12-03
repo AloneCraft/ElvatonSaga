@@ -125,7 +125,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float Agility = 0.f;	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある
 	// 決まった人物の種類（原作の仲間・傭兵。DEC-213）。役割の候補には出さず、同じ行動プログラムの役割の型を、その人の役割とみなす。
 	UPROPERTY() bool Character = false;
-	// 持っている魔法（spells.json の id。4 つまで。DEC-213）。空なら、上の spell* の欄の 1 つの魔法（前の書き方）。
+	// 持っている魔法（spells.json の id。8 つまで。DEC-213・218）。空なら、上の spell* の欄の 1 つの魔法（前の書き方）。
 	UPROPERTY() TArray<FName> Spells;
 	UPROPERTY() float RangeM = 1.5f;
 	UPROPERTY() float IntervalSec = 1.f;

@@ -6386,8 +6386,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/概要.md",
-      "sha256": "448c3f2eef2d465cc3a72b9f251c0f490c644fed20939111bfdb43a7bc8ea4a7",
-      "size_bytes": 17335
+      "sha256": "38679e06c3ade8804ad6d1aaf36b7adbb89ac1536983c4b18d686d49ea576b7f",
+      "size_bytes": 17429
     },
     {
       "spec_id": "EVS-SPEC-000188",
@@ -8018,7 +8018,7 @@
       "parent_id": "EVS-SPEC-000228",
       "depth": 2,
       "revision": "1.3",
-      "updated_at": "2026-12-03",
+      "updated_at": "2026-12-04",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "一部実装",
@@ -8036,8 +8036,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/04_魔法攻撃/概要.md",
-      "sha256": "858389ed9690e368438fadea1e77096a1eb4ad280bc3c4866a2d6e2475898f8d",
-      "size_bytes": 7623
+      "sha256": "5d87e5b69a836a4d18a83bfa3026fe59c5215c5d367c374471be969a7e3e054a",
+      "size_bytes": 9647
     },
     {
       "spec_id": "EVS-SPEC-000242",
@@ -8500,8 +8500,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/08_支援/概要.md",
-      "sha256": "234e0462b81e5908960c5bf40d9ba820d53104dd6a0d16c53f7a9b5c891795ad",
-      "size_bytes": 8210
+      "sha256": "23931c9e4030d0ee82f3c1f2abbd99ea8e69a4849912209f34c8519641214f43",
+      "size_bytes": 8220
     },
     {
       "spec_id": "EVS-SPEC-000258",
@@ -8600,7 +8600,7 @@
       "parent_id": "EVS-SPEC-000228",
       "depth": 2,
       "revision": "1.3",
-      "updated_at": "2026-12-03",
+      "updated_at": "2026-12-04",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "一部実装",
@@ -8618,8 +8618,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/09_妨害/概要.md",
-      "sha256": "5efb324bd886b793a945ff93ea1ad21ea709f42cfac973fede6cadc971e1408c",
-      "size_bytes": 6545
+      "sha256": "55f229ae0f863aace22453dc413c407696760f5051e4ecad693d3bed1a2c2e1f",
+      "size_bytes": 6660
     },
     {
       "spec_id": "EVS-SPEC-000262",
