@@ -28,7 +28,7 @@ enum class EEvsPartyOrder : uint8
 UENUM()
 enum class EEvsAction : uint8
 {
-	None,				// 何も選ばれなかった（その場で待機として扱う）
+	None,				// 何も選ばれなかった（その場で待機として扱う。仲間は主人公に付いていく。DEC-205）
 	AttackNearest,		// 近い敵を攻撃
 	FollowLeader,		// 主人公に追従
 	HoldPosition,		// その場で待機

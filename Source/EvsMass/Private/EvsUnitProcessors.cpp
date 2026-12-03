@@ -448,8 +448,9 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const EEvsPartyOrder Order = Units->GetPartyOrder();
 	const TMap<int32, EEvsPartyOrder>& PersonOrders = Units->GetPersonOrders();	// 人ごとの上書き（DEC-171）
 	const TArray<FName>& TypeIds = Units->GetTypeIds();
+	const int32 LeaderUnitId = Units->GetLeaderUnitId();
 
-	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders, &TypeIds](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders, &TypeIds, LeaderUnitId](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
@@ -479,6 +480,12 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			const FEvsBehaviorResult Result = EvsBehavior::Evaluate(Programs[Behavior.ProgramIndex], Input);
 			Behavior.Action = Result.Action;
 			Behavior.BlockId = Result.BlockId;
+			if (Result.Action == EEvsAction::None)
+			{
+				// 何も選ばれなかった（DEC-205）。ブロックは選ばれていないので、BlockId は -1 のまま。
+				const FEvsUnitFragment& Unit = UnitList[It];
+				Behavior.Action = EvsBehavior::FallbackAction(Unit.Team, Unit.PersonId, Unit.UnitId == LeaderUnitId);
+			}
 		}
 	});
 }

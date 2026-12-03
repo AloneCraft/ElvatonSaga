@@ -359,6 +359,76 @@ bool FEvsMassHealTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 何も選ばれなかったときの既定（DEC-205）：仲間は主人公に付いていき、敵はその場で待つ。主人公自身は付いていかない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassFallbackTest, "Evs.Mass.Sim.FallbackFollow", EvsMassTestFlags)
+bool FEvsMassFallbackTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("仲間は付いていく"), EvsBehavior::FallbackAction(EEvsTeam::Ally, 5, false), EEvsAction::FollowLeader);
+	TestEqual(TEXT("主人公自身は付いていかない"), EvsBehavior::FallbackAction(EEvsTeam::Ally, 1, true), EEvsAction::None);
+	TestEqual(TEXT("名簿にいない味方は待つ"), EvsBehavior::FallbackAction(EEvsTeam::Ally, 0, false), EEvsAction::None);
+	TestEqual(TEXT("敵は待つ"), EvsBehavior::FallbackAction(EEvsTeam::Enemy, 0, false), EEvsAction::None);
+
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	// 敵がいなければ何もしないプログラム（どの条件も当てはまらない）。
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("test_nothing");
+	Program.Root = { 1 };
+	Program.Blocks = { MakeIf(1, EEvsCondition::EnemyWithin, 5.f, { 2 }, {}), MakeAction(2, EEvsAction::AttackNearest) };
+	TArray<FString> Errors;
+	const int32 Index = Units->RegisterBehaviorProgram(Program, Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), Index != INDEX_NONE))
+	{
+		return false;
+	}
+	auto Spawn = [Units, Index](const FVector& Location, EEvsTeam Team, int32 PersonId)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.Team = Team;
+		Params.PersonId = PersonId;
+		Params.Location = Location;
+		Params.MaxHp = 100.f;
+		Params.Attack = 10.f;
+		Params.RangeCm = 200.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.AggroCm = 300.f;
+		Params.BehaviorIndex = Index;
+		return Units->SpawnUnit(Params);
+	};
+	const FVector LeaderAt(0.0, 0.0, 0.0);
+	Units->SetLeaderLocation(LeaderAt);
+	Units->SetLeaderForward(FVector2D(1.0, 0.0));
+	const int32 Companion = Spawn(FVector(2000.0, 0.0, 0.0), EEvsTeam::Ally, 7);
+	const int32 Enemy = Spawn(FVector(-4000.0, 3000.0, 0.0), EEvsTeam::Enemy, 0);
+	const FVector EnemyStart(-4000.0, 3000.0, 0.0);
+	for (int32 Frame = 0; Frame < 60 * 6; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	EEvsAction Action = EEvsAction::None;
+	int32 BlockId = 0;
+	TestTrue(TEXT("仲間の行動は「付いていく」"), Units->GetUnitAction(Companion, Action, BlockId) && Action == EEvsAction::FollowLeader);
+	TestEqual(TEXT("ブロックは選ばれていない"), BlockId, -1);
+	FVector At = FVector::ZeroVector;
+	TestTrue(TEXT("仲間の位置が読める"), Units->GetUnitLocation(Companion, At));
+	TestTrue(TEXT("仲間は主人公の近くまで来た（20m → 5m 以内）"), FVector::Dist2D(At, LeaderAt) < 500.0);
+	TestTrue(TEXT("敵の行動は何も無い（待つ）"), Units->GetUnitAction(Enemy, Action, BlockId) && Action == EEvsAction::None);
+	FVector EnemyAt = FVector::ZeroVector;
+	TestTrue(TEXT("敵は動かない"), Units->GetUnitLocation(Enemy, EnemyAt) && FVector::Dist2D(EnemyAt, EnemyStart) < 10.0);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 // 支援の治療と強化（仕様書 07.08、決定記録 DEC-202）：状態異常の味方へ近づいて毒と鈍足を消し、近くの味方を強める。
 // 2 人の支援役が同じ人を同じ時に治さない・強めない。強化は攻撃を上げ、続く時間で切れる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSupportTest, "Evs.Mass.Sim.SupportCureBuff", EvsMassTestFlags)

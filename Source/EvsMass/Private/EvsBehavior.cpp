@@ -225,6 +225,11 @@ FEvsBehaviorResult EvsBehavior::Evaluate(const FEvsCompiledProgram& Program, con
 	return Result;
 }
 
+EEvsAction EvsBehavior::FallbackAction(EEvsTeam Team, int32 PersonId, bool bIsLeader)
+{
+	return Team == EEvsTeam::Ally && PersonId != 0 && !bIsLeader ? EEvsAction::FollowLeader : EEvsAction::None;
+}
+
 FVector2D EvsFormation::SlotOffset(int32 Slot, const FVector2D& Forward)
 {
 	const FVector2D F = Forward.IsNearlyZero() ? FVector2D(1.0, 0.0) : Forward.GetSafeNormal();
