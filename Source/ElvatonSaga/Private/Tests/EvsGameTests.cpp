@@ -69,15 +69,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameGrowthTest, "Evs.Game.Rules.Growth", Ev
 bool FEvsGameGrowthTest::RunTest(const FString& Parameters)
 {
 	FEvsPartyMember Member;
-	TestEqual(TEXT("レベル1→2 に必要な経験値"), EvsGrowth::ExpToNextLevel(1), 30);
+	TestEqual(TEXT("最大レベルは 200（原作どおり。DEC-213）"), EvsGrowth::MaxLevel, 200);
+	TestEqual(TEXT("レベルは 0 から始まる"), Member.Level, 0);
+	TestEqual(TEXT("レベル 0→1 に必要な経験値（仮）"), EvsGrowth::ExpToNextLevel(0), 30);
 	TestEqual(TEXT("足りなければレベルは上がらない"), EvsGrowth::AddExp(Member, 29), 0);
-	TestEqual(TEXT("レベル"), Member.Level, 1);
+	TestEqual(TEXT("レベル"), Member.Level, 0);
 	TestEqual(TEXT("ちょうど届くと1つ上がる"), EvsGrowth::AddExp(Member, 1), 1);
-	TestEqual(TEXT("レベル"), Member.Level, 2);
+	TestEqual(TEXT("レベル"), Member.Level, 1);
 	TestEqual(TEXT("余りは 0"), Member.Exp, 0);
-	// レベル2→3 は 120、3→4 は 270。合わせて 390 でちょうどレベル4。
+	// レベル1→2 は 120、2→3 は 270。合わせて 390 でちょうどレベル3。
 	TestEqual(TEXT("まとめて入ると複数上がる"), EvsGrowth::AddExp(Member, 390), 2);
-	TestEqual(TEXT("レベル"), Member.Level, 4);
+	TestEqual(TEXT("レベル"), Member.Level, 3);
 	TestEqual(TEXT("0 以下の経験値は無視する"), EvsGrowth::AddExp(Member, -5), 0);
 
 	Member.Level = EvsGrowth::MaxLevel;
@@ -89,8 +91,31 @@ bool FEvsGameGrowthTest::RunTest(const FString& Parameters)
 	FEvsPartyMember Fresh;
 	EvsGrowth::AddExp(Fresh, MAX_int32);
 	TestTrue(TEXT("とても大きな経験値でも最大レベルで止まる"), Fresh.Level == EvsGrowth::MaxLevel);
-	TestTrue(TEXT("レベルが上がると能力の倍率が上がる"), EvsGrowth::StatScale(10) > EvsGrowth::StatScale(1));
-	TestEqual(TEXT("レベル1の倍率は 1"), EvsGrowth::StatScale(1), 1.f);
+	TestEqual(TEXT("レベル 0 の倍率は 1"), EvsGrowth::HeroScale(0), 1.f);
+	TestEqual(TEXT("レベル 200 の倍率は 5"), EvsGrowth::HeroScale(200), 5.f);
+	TestEqual(TEXT("レベル 100 の倍率は 3（まっすぐ増える）"), EvsGrowth::HeroScale(100), 3.f);
+	// 主人公の能力（原作。DEC-213）：レベル 0 で体力 800・強さ 47・守り 47、200 で 4000・235・235。
+	FEvsUnitTypeDef HeroType;
+	HeroType.MaxHp = 800.f;
+	HeroType.Attack = 47.f;
+	HeroType.Defense = 47.f;
+	const FEvsUnitSpawnParams Lv0 = EvsGameplay::MakeSpawnParams(HeroType, 0, 0, INDEX_NONE, FEvsEquipBonus(), EvsGrowth::HeroScale(0));
+	const FEvsUnitSpawnParams Lv200 = EvsGameplay::MakeSpawnParams(HeroType, 0, 200, INDEX_NONE, FEvsEquipBonus(), EvsGrowth::HeroScale(200));
+	TestTrue(TEXT("レベル 0 の主人公は体力 800・強さ 47・守り 47"), Lv0.MaxHp == 800.f && Lv0.Attack == 47.f && Lv0.Defense == 47.f);
+	TestTrue(FString::Printf(TEXT("レベル 200 の主人公は体力 4000・強さ 235・守り 235（%.0f・%.0f・%.0f）"), Lv200.MaxHp, Lv200.Attack, Lv200.Defense),
+		FMath::IsNearlyEqual(Lv200.MaxHp, 4000.f) && FMath::IsNearlyEqual(Lv200.Attack, 235.f) && FMath::IsNearlyEqual(Lv200.Defense, 235.f));
+	// 傭兵の階級（原作の表）。
+	TestTrue(TEXT("階級の体力は兵士 700、ゴッドハンド 1800"), EvsGrowth::RankMaxHp(1) == 700.f && EvsGrowth::RankMaxHp(10) == 1800.f && EvsGrowth::RankMaxHp(5) == 950.f);
+	TestTrue(TEXT("階級の名前は原作の 10 段"), EvsGrowth::RankName(2) == TEXT("剣士") && EvsGrowth::RankName(5) == TEXT("闘士") && EvsGrowth::RankName(9) == TEXT("聖騎士"));
+	FEvsPartyMember Merc;
+	Merc.bMercenary = true;
+	Merc.Rank = 3;
+	FEvsUnitTypeDef MercType;
+	MercType.MaxHp = 500.f;
+	MercType.Attack = 20.f;
+	const FEvsUnitSpawnParams MercParams = EvsGameplay::MakeMemberSpawnParams(MercType, 0, Merc, INDEX_NONE, TArray<FEvsItemDef>());
+	TestTrue(FString::Printf(TEXT("傭兵の体力は階級の表の値（戦士 850。%.0f）"), MercParams.MaxHp), MercParams.MaxHp == 850.f);
+	TestTrue(TEXT("傭兵の強さは階級の倍率（850 ÷ 700）"), FMath::IsNearlyEqual(MercParams.Attack, 20.f * 850.f / 700.f));
 	return true;
 }
 
@@ -472,7 +497,7 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 			}
 		}
 		const FEvsPartyMember* Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
-		TestTrue(TEXT("主人公に経験値が入り、レベルが上がっている"), Protagonist && Protagonist->Level > 1);
+		TestTrue(TEXT("主人公に経験値が入り、レベルが上がっている（0 から始まる。DEC-213）"), Protagonist && Protagonist->Level > 0);
 		TestTrue(TEXT("音の要求が出ている"), Audio->GetRequestCount() > 0);
 		TestFalse(TEXT("音のスタブは「鳴った」と返さない"), Audio->RequestCue(TEXT("Test")));
 
@@ -944,7 +969,7 @@ bool FEvsGameEquipmentRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("持ち物のいちばん強い武器を選ぶ"), Best && Best->Id == FName(TEXT("sword_b")));
 	TestNull(TEXT("持っていない種類の欄では選ばない"), EvsEquipment::FindBest(Inventory, Items, EEvsEquipSlot::Helmet));
 
-	// 装備の分は、レベルの倍率を掛けた後に足す。
+	// 装備の分は、倍率を掛けた後に足す。倍率を渡さなければ掛けない（敵・物語の仲間）。
 	FEvsUnitTypeDef Type;
 	Type.MaxHp = 100.f;
 	Type.Attack = 10.f;
@@ -953,9 +978,11 @@ bool FEvsGameEquipmentRulesTest::RunTest(const FString& Parameters)
 	Extra.Attack = 5.f;
 	Extra.Defense = 2.f;
 	Extra.MaxHp = 20.f;
-	const FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(Type, 0, 3, INDEX_NONE, Extra);
-	TestTrue(TEXT("人物の能力に装備の分が足される"), FMath::IsNearlyEqual(Params.Attack, 10.f * EvsGrowth::StatScale(3) + 5.f)
-		&& FMath::IsNearlyEqual(Params.Defense, 3.f) && FMath::IsNearlyEqual(Params.MaxHp, 100.f * EvsGrowth::StatScale(3) + 20.f));
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(Type, 0, 3, INDEX_NONE, Extra, 2.f);
+	TestTrue(TEXT("人物の能力に、倍率の後で装備の分が足される"), FMath::IsNearlyEqual(Params.Attack, 25.f)
+		&& FMath::IsNearlyEqual(Params.Defense, 4.f) && FMath::IsNearlyEqual(Params.MaxHp, 220.f));
+	const FEvsUnitSpawnParams Plain = EvsGameplay::MakeSpawnParams(Type, 0, 3, INDEX_NONE, Extra);
+	TestTrue(TEXT("倍率を渡さなければ掛けない"), FMath::IsNearlyEqual(Plain.Attack, 15.f) && FMath::IsNearlyEqual(Plain.Defense, 3.f) && FMath::IsNearlyEqual(Plain.MaxHp, 120.f));
 	return true;
 }
 
@@ -1429,7 +1456,8 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("↓ で 2 を選び、記録できる（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(1)));
 		TestTrue(TEXT("記録すると遊ぶ画面へ戻り、止める要求も解ける"), SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
 		const FEvsSaveSummary Summary = Save->ReadSummary(UEvsSaveSubsystem::SlotName(1));
-		TestTrue(TEXT("記録の要約に、主人公の名前とレベルと日時がある"), Summary.bReadable && Summary.HeroLevel >= 1 && !Summary.HeroName.IsEmpty() && !Summary.SavedAt.IsEmpty());
+		const FEvsPartyMember* SummaryHero = EvsParty::FindProtagonist(Party->GetRoster());
+		TestTrue(TEXT("記録の要約に、主人公の名前とレベル（名簿と同じ）と日時がある"), Summary.bReadable && SummaryHero && Summary.HeroLevel == SummaryHero->Level && !Summary.HeroName.IsEmpty() && !Summary.SavedAt.IsEmpty());
 		TestFalse(TEXT("無い枠の要約は「無い」"), Save->ReadSummary(UEvsSaveSubsystem::SlotName(2)).bExists);
 		Inventory->AddGold(7);	// 記録の後に変える（読み込むと戻る）
 		SlotsFlow->OpenMenu(EEvsMenuTab::Settings);
@@ -1817,13 +1845,13 @@ bool FEvsGameGrowthHeroOnlyTest::RunTest(const FString& Parameters)
 	EvsParty::AddMember(Roster, Early, Error);
 	EvsParty::AddMember(Roster, Late, Error);
 	EvsParty::AddMember(Roster, Wrong, Error);
-	TestEqual(TEXT("レベルの無い人物は 1"), EvsParty::Find(Roster, 2)->Level, 1);
+	TestEqual(TEXT("レベルの無い人物は 0"), EvsParty::Find(Roster, 2)->Level, 0);
 	TestEqual(TEXT("定義のレベルで加わる"), EvsParty::Find(Roster, 3)->Level, 30);
 	TestEqual(TEXT("上限を超えるレベルは上限に収める"), EvsParty::Find(Roster, 4)->Level, EvsGrowth::MaxLevel);
-	const int32 Ups = EvsGrowth::AwardExp(Roster, EvsGrowth::ExpToNextLevel(1) + EvsGrowth::ExpToNextLevel(2)).HeroLevelUps;
+	const int32 Ups = EvsGrowth::AwardExp(Roster, EvsGrowth::ExpToNextLevel(0) + EvsGrowth::ExpToNextLevel(1)).HeroLevelUps;
 	TestEqual(TEXT("主人公は 2 つ上がる"), Ups, 2);
-	TestEqual(TEXT("主人公のレベル"), EvsParty::FindProtagonist(Roster)->Level, 3);
-	TestTrue(TEXT("仲間はレベルも経験値も変わらない"), EvsParty::Find(Roster, 2)->Level == 1 && EvsParty::Find(Roster, 2)->Exp == 0 && EvsParty::Find(Roster, 3)->Level == 30 && EvsParty::Find(Roster, 3)->Exp == 0);
+	TestEqual(TEXT("主人公のレベル"), EvsParty::FindProtagonist(Roster)->Level, 2);
+	TestTrue(TEXT("仲間はレベルも経験値も変わらない"), EvsParty::Find(Roster, 2)->Level == 0 && EvsParty::Find(Roster, 2)->Exp == 0 && EvsParty::Find(Roster, 3)->Level == 30 && EvsParty::Find(Roster, 3)->Exp == 0);
 	EvsParty::Find(Roster, 1)->State = EEvsMemberState::Down;
 	TestEqual(TEXT("主人公が倒れている間はもらわない"), EvsGrowth::AwardExp(Roster, 100000).HeroLevelUps, 0);
 	FEvsPartyRoster Empty;
@@ -1840,12 +1868,13 @@ bool FEvsGameGrowthHeroOnlyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("そのとき主人公はもらわない"), ByMerc.HeroLevelUps == 0 && EvsParty::Find(Roster, 1)->Exp == HeroExpBefore);
 	const EvsGrowth::FExpResult ByStory = EvsGrowth::AwardExp(Roster, 10, 2);
 	TestTrue(TEXT("物語の仲間が倒すと、主人公がもらう"), ByStory.MercenaryPersonId == 0 && EvsParty::Find(Roster, 1)->Exp == HeroExpBefore + 10);
-	TestEqual(TEXT("物語の仲間は育たない"), EvsParty::Find(Roster, 2)->Level, 1);
+	TestEqual(TEXT("物語の仲間は育たない"), EvsParty::Find(Roster, 2)->Level, 0);
 	EvsGrowth::AwardExp(Roster, 100000000, 9);
 	TestTrue(TEXT("階級は 10 で止まり、貯めない"), EvsParty::Find(Roster, 9)->Rank == EvsGrowth::MaxRank && EvsParty::Find(Roster, 9)->RankExp == 0);
 	TestTrue(TEXT("階級の名前（1 は兵士、10 はゴッドハンド）"), EvsGrowth::RankName(1) == TEXT("兵士") && EvsGrowth::RankName(10) == TEXT("ゴッドハンド"));
-	TestTrue(TEXT("傭兵の強さは階級の倍率、ほかはレベルの倍率"), FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 9)), EvsGrowth::RankScale(10))
-		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 3)), EvsGrowth::StatScale(30)));
+	TestTrue(TEXT("傭兵の強さは階級の倍率、主人公はレベルの倍率、物語の仲間は 1（育たない）"), FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 9)), EvsGrowth::RankScale(10))
+		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 1)), EvsGrowth::HeroScale(EvsParty::Find(Roster, 1)->Level))
+		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 3)), 1.f));
 	EvsParty::Find(Roster, 9)->State = EEvsMemberState::Down;
 	TestEqual(TEXT("倒れている傭兵が倒した扱いなら、主人公がもらう"), EvsGrowth::AwardExp(Roster, 5, 9).MercenaryPersonId, 0);
 

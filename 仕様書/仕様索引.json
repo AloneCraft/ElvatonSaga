@@ -10459,7 +10459,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000344",
@@ -10488,8 +10488,8 @@
       ],
       "decision_ids": [],
       "path": "09_成長/概要.md",
-      "sha256": "34162a41de7282be5b062b4737493a38135207d396cf5d70278e479e9092adf8",
-      "size_bytes": 11256
+      "sha256": "e3e1e1b9969df50827a7784b70077ce9a0a9294c7dd942df717175131a6a6db6",
+      "size_bytes": 11429
     },
     {
       "spec_id": "EVS-SPEC-000344",

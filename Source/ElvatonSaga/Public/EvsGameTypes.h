@@ -149,8 +149,8 @@ struct ELVATONSAGA_API FEvsPersonDef
 	UPROPERTY() FName UnitType;
 	UPROPERTY() FString Role;
 	UPROPERTY() bool Protagonist = false;
-	// レベル（DEC-172）。仲間はこのレベルのまま育たない（経験値は主人公だけ）。後から加わる仲間ほど高くして強くする。無ければ 1。
-	UPROPERTY() int32 Level = 1;
+	// レベル（DEC-172・213）。主人公は 0 から始まる。物語の仲間は育たず、能力は種類の値（原作の表）で固定なので、レベルは強さに効かない。無ければ 0。
+	UPROPERTY() int32 Level = 0;
 	// 始めから仲間か。false の人は、雇い場で雇うと仲間になる（仕様書 12.05）。
 	UPROPERTY() bool InitiallyJoined = true;
 	// 雇うときの値段。【暫定】仮の値。
@@ -331,7 +331,7 @@ struct ELVATONSAGA_API FEvsPartyMember
 	UPROPERTY() FString Name;
 	UPROPERTY() FName UnitType;
 	UPROPERTY() FString Role;
-	UPROPERTY() int32 Level = 1;
+	UPROPERTY() int32 Level = 0;	// 主人公のレベル（0〜200。DEC-213）
 	UPROPERTY() int32 Exp = 0;	// いまのレベルになってからの経験値
 	UPROPERTY() EEvsMemberState State = EEvsMemberState::Active;
 	UPROPERTY() bool Protagonist = false;

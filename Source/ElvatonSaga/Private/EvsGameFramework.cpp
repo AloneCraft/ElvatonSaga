@@ -444,8 +444,7 @@ void AEvsPlayerCharacter::RegisterUnit()
 		UE_LOG(LogEvsGame, Error, TEXT("主人公の単位の種類がマスターデータにありません。主人公を人物として登録できません"));
 		return;
 	}
-	FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Protagonist->Level, INDEX_NONE,
-		EvsEquipment::Sum(*Protagonist, Master->Get().Items));
+	FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Protagonist, INDEX_NONE, Master->Get().Items);
 	Params.PersonId = Protagonist->PersonId;
 	Params.Team = EEvsTeam::Ally;
 	Params.Location = GetFeetLocation();
@@ -2944,7 +2943,7 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	{
 		return false;
 	}
-	const FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member->Level, INDEX_NONE, EvsEquipment::Sum(*Member, Master->Get().Items), EvsGrowth::MemberScale(*Member));
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Member, INDEX_NONE, Master->Get().Items);
 	int32 UnitId = 0;
 	AEvsPlayerCharacter* Hero = nullptr;
 	if (Member->Protagonist)
@@ -3424,8 +3423,7 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			UE_LOG(LogEvsGame, Error, TEXT("%s の単位の種類「%s」がありません。ワールドへ出せません"), *Member.Name, *Member.UnitType.ToString());
 			continue;
 		}
-		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, Member.Level, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)),
-			EvsEquipment::Sum(Member, Master->Get().Items), EvsGrowth::MemberScale(Member));	// 傭兵は階級の倍率（DEC-174）
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)), Master->Get().Items);
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;
 		const FVector2D Offset = ScatterOffset(Slot, 400.f);

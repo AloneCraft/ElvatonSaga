@@ -74,8 +74,8 @@ bool EvsInventory::SpendGold(FEvsInventoryState& State, int32 Amount)
 
 int32 EvsGrowth::ExpToNextLevel(int32 Level)
 {
-	const int64 Clamped = FMath::Clamp(Level, 1, MaxLevel);
-	return static_cast<int32>(30 * Clamped * Clamped);
+	const int64 Next = FMath::Clamp(Level, 0, MaxLevel) + 1;
+	return static_cast<int32>(30 * Next * Next);
 }
 
 int32 EvsGrowth::AddExp(FEvsPartyMember& Member, int32 Exp)
@@ -84,7 +84,7 @@ int32 EvsGrowth::AddExp(FEvsPartyMember& Member, int32 Exp)
 	{
 		return 0;
 	}
-	Member.Level = FMath::Clamp(Member.Level, 1, MaxLevel);
+	Member.Level = FMath::Clamp(Member.Level, 0, MaxLevel);
 	if (Member.Level >= MaxLevel)
 	{
 		Member.Exp = 0;
@@ -102,9 +102,9 @@ int32 EvsGrowth::AddExp(FEvsPartyMember& Member, int32 Exp)
 	return Gained;
 }
 
-float EvsGrowth::StatScale(int32 Level)
+float EvsGrowth::HeroScale(int32 Level)
 {
-	return 1.f + 0.08f * (FMath::Clamp(Level, 1, MaxLevel) - 1);
+	return 1.f + static_cast<float>(FMath::Clamp(Level, 0, MaxLevel)) / 50.f;
 }
 
 // ---------------- 名簿 ----------------
@@ -142,7 +142,7 @@ bool EvsParty::AddMember(FEvsPartyRoster& Roster, const FEvsPersonDef& Person, F
 	Member.UnitType = Person.UnitType;
 	Member.Role = Person.Role;
 	Member.Protagonist = Person.Protagonist;
-	Member.Level = FMath::Clamp(Person.Level, 1, EvsGrowth::MaxLevel);
+	Member.Level = FMath::Clamp(Person.Level, 0, EvsGrowth::MaxLevel);
 	Roster.Members.Add(Member);
 	return true;
 }
@@ -664,13 +664,13 @@ bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutE
 
 FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus, float ScaleIn)
 {
-	const float Scale = ScaleIn >= 0.f ? ScaleIn : EvsGrowth::StatScale(Level);
+	const float Scale = ScaleIn >= 0.f ? ScaleIn : 1.f;
 	FEvsUnitSpawnParams Params;
 	Params.TypeIndex = TypeIndex;
 	Params.Team = Type.Team;
 	Params.MaxHp = Type.MaxHp * Scale + Bonus.MaxHp;
 	Params.Attack = Type.Attack * Scale + Bonus.Attack;
-	Params.Defense = Type.Defense + Bonus.Defense;
+	Params.Defense = Type.Defense * Scale + Bonus.Defense;
 	Params.RangeCm = Type.RangeM * 100.f;
 	if (Bonus.BowRangeM > 0.f)
 	{
@@ -2009,28 +2009,47 @@ int32 EvsGrowth::AddRankExp(FEvsPartyMember& Member, int32 Exp)
 	return Ups;
 }
 
+namespace
+{
+	// 傭兵の階級ごとの体力と名前（原作の表。DEC-213）。
+	constexpr float RankHpTable[EvsGrowth::MaxRank] = { 700.f, 800.f, 850.f, 900.f, 950.f, 1000.f, 1100.f, 1200.f, 1500.f, 1800.f };
+	const TCHAR* const RankNameTable[EvsGrowth::MaxRank] = { TEXT("兵士"), TEXT("剣士"), TEXT("戦士"), TEXT("重戦士"), TEXT("闘士"),
+		TEXT("重闘士"), TEXT("騎士"), TEXT("重騎士"), TEXT("聖騎士"), TEXT("ゴッドハンド") };
+}
+
+float EvsGrowth::RankMaxHp(int32 Rank)
+{
+	return RankHpTable[FMath::Clamp(Rank, 1, MaxRank) - 1];
+}
+
 float EvsGrowth::RankScale(int32 Rank)
 {
-	return 1.f + 0.15f * (FMath::Clamp(Rank, 1, MaxRank) - 1);	// 【暫定】仮の値
+	return RankMaxHp(Rank) / RankHpTable[0];
 }
 
 FString EvsGrowth::RankName(int32 Rank)
 {
-	const int32 R = FMath::Clamp(Rank, 1, MaxRank);
-	if (R == 1)
-	{
-		return TEXT("兵士");
-	}
-	if (R == MaxRank)
-	{
-		return TEXT("ゴッドハンド");
-	}
-	return FString::Printf(TEXT("【仮】階級%d"), R);
+	return RankNameTable[FMath::Clamp(Rank, 1, MaxRank) - 1];
 }
 
 float EvsGrowth::MemberScale(const FEvsPartyMember& Member)
 {
-	return Member.bMercenary ? RankScale(Member.Rank) : StatScale(Member.Level);
+	if (Member.bMercenary)
+	{
+		return RankScale(Member.Rank);
+	}
+	return Member.Protagonist ? HeroScale(Member.Level) : 1.f;
+}
+
+FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items)
+{
+	const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
+	FEvsUnitSpawnParams Params = MakeSpawnParams(Type, TypeIndex, Member.Level, BehaviorIndex, Bonus, EvsGrowth::MemberScale(Member));
+	if (Member.bMercenary)
+	{
+		Params.MaxHp = EvsGrowth::RankMaxHp(Member.Rank) + Bonus.MaxHp;
+	}
+	return Params;
 }
 
 FName EvsEquipment::NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job)
