@@ -6,12 +6,13 @@ project: ELVATON SAGA（エルヴァトンサーガ）
 parent_id: EVS-SPEC-000838
 depth: 3
 revision: '1.3'
-updated_at: '2026-11-27'
+updated_at: '2026-12-03'
 structure_status: 追記依頼を反映
 content_status: 設計案・採否未定（M1対象外）
 implementation_status: 未確認
 verification_status: ゲーム実装未検証
-child_ids: []
+child_ids:
+- EVS-SPEC-001487
 related_ids:
 - EVS-SPEC-000839
 - EVS-SPEC-000840
@@ -77,9 +78,7 @@ WFCなど隣接制約を使う方式は、街区や部屋の候補配置に利�
 
 ## 受入条件案
 
-採用する案と必要な前提を確定した後に確認する。チェック欄は未実施を表す。
-
-- [ ] 局所的には接続するが出口へ届かない配置を全体検査で不成立と判定する。固定部材との矛盾では原因と対象範囲を示し、未採用のWFC機能を必須要件として扱わない。
+具体場面と受入条件案は、下位仕様 [22.09.03.01 満たせない配置制約](03_WFCなどの配置制約/01_満たせない配置制約.md) に記載する。
 
 ## 関連仕様
 

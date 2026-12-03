@@ -6,12 +6,13 @@ project: ELVATON SAGA（エルヴァトンサーガ）
 parent_id: EVS-SPEC-000854
 depth: 3
 revision: '1.3'
-updated_at: '2026-11-27'
+updated_at: '2026-12-03'
 structure_status: 追記依頼を反映
 content_status: 設計案・採否未定（M1対象外）
 implementation_status: 未確認
 verification_status: ゲーム実装未検証
-child_ids: []
+child_ids:
+- EVS-SPEC-001497
 related_ids:
 - EVS-SPEC-000856
 - EVS-SPEC-000857
@@ -66,9 +67,7 @@ NPCや敵の配置を、絶対座標だけでなく所属施設、部屋、待�
 
 ## 受入条件案
 
-採用する案と必要な前提を確定した後に確認する。チェック欄は未実施を表す。
-
-- [ ] 店舗移動後に同じ店主配置が新しい店舗内へ追従し、入口や業務地点へ到達できる。担当部屋を削除した場合は別店舗へ無通知に割り当て直されない。
+具体場面と受入条件案は、下位仕様 [22.13.01.01 人物と施設の参照](01_NPCと敵の配置/01_人物と施設の参照.md) に記載する。
 
 ## 関連仕様
 

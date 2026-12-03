@@ -6,12 +6,13 @@ project: ELVATON SAGA（エルヴァトンサーガ）
 parent_id: EVS-SPEC-000752
 depth: 3
 revision: '1.2'
-updated_at: '2026-11-27'
+updated_at: '2026-12-03'
 structure_status: 承認済み
 content_status: 設計案・採否未定
 implementation_status: 未確認
 verification_status: ゲーム実装未検証
-child_ids: []
+child_ids:
+- EVS-SPEC-001424
 related_ids:
 - EVS-SPEC-000753
 - EVS-SPEC-000754
@@ -54,10 +55,7 @@ GPU負荷の評価条件と基準を扱う。描画実装と詳細な計測方�
 
 ## 受入条件案
 
-採用する案と必要な前提を確定した後に確認する。チェック欄は未実施を表す。
-
-- [ ] 遅延したGPU結果を元の描画へ結び付け、誤ったフレームの原因として扱わない。
-- [ ] 採用基準に対する合否と、GPU以外の待機が支配する条件を分けて報告できる。
+具体場面と受入条件案は、下位仕様 [20.03.03.01 GPU時間と使用率の対応](03_GPU時間・使用率の検証/01_GPU時間と使用率の対応.md) に記載する。
 
 ## 関連仕様
 

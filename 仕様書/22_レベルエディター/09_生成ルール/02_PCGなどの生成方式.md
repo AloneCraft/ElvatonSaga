@@ -6,12 +6,13 @@ project: ELVATON SAGA（エルヴァトンサーガ）
 parent_id: EVS-SPEC-000838
 depth: 3
 revision: '1.3'
-updated_at: '2026-11-27'
+updated_at: '2026-12-03'
 structure_status: 追記依頼を反映
 content_status: M1範囲を確定・他は設計案
 implementation_status: 未確認
 verification_status: ゲーム実装未検証
-child_ids: []
+child_ids:
+- EVS-SPEC-001486
 related_ids:
 - EVS-SPEC-000839
 - EVS-SPEC-000841
@@ -82,9 +83,7 @@ decision_ids:
 
 ## 受入条件案
 
-採用する案と必要な前提を確定した後に確認する。チェック欄は未実施を表す。
-
-- [ ] 候補方式で建物移動の代表例を比較し、入口と道路を維持できるか、できない場合に失敗を返せるかを記録する。未検証の方式は採用済みと表示されない。
+具体場面と受入条件案は、下位仕様 [22.09.02.01 生成方式を替えた比較](02_PCGなどの生成方式/01_生成方式を替えた比較.md) に記載する。
 
 ## 関連仕様
 

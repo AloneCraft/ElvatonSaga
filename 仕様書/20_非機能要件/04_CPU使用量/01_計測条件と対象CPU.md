@@ -6,12 +6,13 @@ project: ELVATON SAGA（エルヴァトンサーガ）
 parent_id: EVS-SPEC-000756
 depth: 3
 revision: '1.2'
-updated_at: '2026-11-27'
+updated_at: '2026-12-03'
 structure_status: 承認済み
 content_status: 設計案・採否未定
 implementation_status: 未確認
 verification_status: ゲーム実装未検証
-child_ids: []
+child_ids:
+- EVS-SPEC-001425
 related_ids:
 - EVS-SPEC-000758
 - EVS-SPEC-000759
@@ -56,10 +57,7 @@ CPU側の達成水準と検証条件を扱う。処理分割と並列化の実�
 
 ## 受入条件案
 
-採用する案と必要な前提を確定した後に確認する。チェック欄は未実施を表す。
-
-- [ ] 記録から使用機材と並列設定を再現でき、開発用機能の有効状態を判別できる。
-- [ ] 同じ入力と人物条件で実行し、処理数の差が比較結果に混入していない。
+具体場面と受入条件案は、下位仕様 [20.04.01.01 対象CPUと並列度](01_計測条件と対象CPU/01_対象CPUと並列度.md) に記載する。
 
 ## 関連仕様
 
