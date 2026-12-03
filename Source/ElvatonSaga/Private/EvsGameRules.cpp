@@ -102,9 +102,15 @@ int32 EvsGrowth::AddExp(FEvsPartyMember& Member, int32 Exp)
 	return Gained;
 }
 
-float EvsGrowth::HeroScale(int32 Level)
+EvsGrowth::FHeroGrowth EvsGrowth::HeroGrowth(int32 Level)
 {
-	return 1.f + static_cast<float>(FMath::Clamp(Level, 0, MaxLevel)) / 50.f;
+	const int32 L = FMath::Clamp(Level, 0, MaxLevel);
+	FHeroGrowth Out;
+	Out.MaxHp = 16.f * L;
+	Out.Attack = static_cast<float>((L + 1) / 2);	// 切り上げ
+	Out.Defense = static_cast<float>(L / 2);		// 切り捨て
+	Out.Agility = static_cast<float>(L);
+	return Out;
 }
 
 // ---------------- 名簿 ----------------
@@ -2012,7 +2018,7 @@ float EvsGrowth::MemberScale(const FEvsPartyMember& Member)
 	{
 		return RankScale(Member.Rank);
 	}
-	return Member.Protagonist ? HeroScale(Member.Level) : 1.f;
+	return 1.f;
 }
 
 void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs)
@@ -2047,6 +2053,15 @@ FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Ty
 	if (Member.bMercenary)
 	{
 		Params.MaxHp = EvsGrowth::RankMaxHp(Member.Rank) + Bonus.MaxHp;
+	}
+	if (Member.Protagonist)
+	{
+		const EvsGrowth::FHeroGrowth Growth = EvsGrowth::HeroGrowth(Member.Level);
+		Params.MaxHp += Growth.MaxHp;
+		Params.Attack += Growth.Attack;
+		Params.MeleeAttack += Params.MeleeAttack > 0.f ? Growth.Attack : 0.f;
+		Params.Defense += Growth.Defense;
+		Params.Agility += Growth.Agility;
 	}
 	return Params;
 }

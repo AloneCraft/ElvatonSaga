@@ -6386,8 +6386,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/概要.md",
-      "sha256": "f23c8e93bbf8a120bfb3a6ae955a2329c21f559791f47666a0729f98efaf6b3a",
-      "size_bytes": 17311
+      "sha256": "448c3f2eef2d465cc3a72b9f251c0f490c644fed20939111bfdb43a7bc8ea4a7",
+      "size_bytes": 17335
     },
     {
       "spec_id": "EVS-SPEC-000188",
@@ -10967,7 +10967,7 @@
       "parent_id": "EVS-SPEC-000001",
       "depth": 1,
       "revision": "1.3",
-      "updated_at": "2026-12-03",
+      "updated_at": "2026-12-04",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "一部実装",
@@ -10999,8 +10999,8 @@
       ],
       "decision_ids": [],
       "path": "09_成長/概要.md",
-      "sha256": "e3e1e1b9969df50827a7784b70077ce9a0a9294c7dd942df717175131a6a6db6",
-      "size_bytes": 11429
+      "sha256": "0327242be3bf1417dd069513622d30bca0f60538c694fa5d8d65183b3ee67365",
+      "size_bytes": 11709
     },
     {
       "spec_id": "EVS-SPEC-000344",

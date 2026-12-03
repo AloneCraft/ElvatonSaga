@@ -31,9 +31,17 @@ namespace EvsGrowth
 	ELVATONSAGA_API int32 ExpToNextLevel(int32 Level);
 	// 経験値を足し、上がったレベルの数を返す。最大レベルでは経験値をためない。
 	ELVATONSAGA_API int32 AddExp(FEvsPartyMember& Member, int32 Exp);
-	// 主人公の能力の倍率（DEC-213）= 1 + レベル ÷ 50。体力・強さ・守りに掛ける。レベル 0 で 1、200 で 5
-	// （体力は 800 → 4000、強さ・守りは 47 → 235）。
-	ELVATONSAGA_API float HeroScale(int32 Level);
+	// 主人公がレベルで増やす能力（原作の成長式。DEC-217。出どころは Neoseeker の FAQ のレベルアップの表）：
+	// 体力 +16 × レベル、強さ + レベル ÷ 2（切り上げ）、守り + レベル ÷ 2（切り捨て）、速さ + レベル。
+	// レベル 0 の値（800・47・47・55）は主人公の種類の値。レベル 200 で 4000・147・147・255。
+	struct FHeroGrowth
+	{
+		float MaxHp = 0.f;
+		float Attack = 0.f;
+		float Defense = 0.f;
+		float Agility = 0.f;
+	};
+	ELVATONSAGA_API FHeroGrowth HeroGrowth(int32 Level);
 	// 経験値を配る（DEC-172・174）：敵を倒したのが同行中の傭兵（KillerPersonId）なら、その傭兵の階級の経験値になる。
 	// それ以外は同行中の主人公がもらう。物語の仲間は育たない。
 	struct FExpResult
@@ -54,7 +62,7 @@ namespace EvsGrowth
 	ELVATONSAGA_API float RankScale(int32 Rank);
 	// 階級の名前（原作の 10 段：兵士・剣士・戦士・重戦士・闘士・重闘士・騎士・重騎士・聖騎士・ゴッドハンド）。
 	ELVATONSAGA_API FString RankName(int32 Rank);
-	// 人の強さの倍率：主人公はレベル、傭兵は階級。物語の仲間は 1（育たない。原作の表の値で固定。DEC-213）。
+	// 人の強さの倍率：傭兵は階級。主人公と物語の仲間は 1（主人公はレベルの分を足す。DEC-217。物語の仲間は育たない。DEC-213）。
 	ELVATONSAGA_API float MemberScale(const FEvsPartyMember& Member);
 }
 
@@ -388,7 +396,7 @@ namespace EvsGameplay
 	// Scale が負なら 1（倍率を掛けない。敵と物語の仲間）。Level はいまは使わない（呼び出しの互換のため残す）。
 	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus = FEvsEquipBonus(), float Scale = -1.f);
 	// 名簿の人（主人公・物語の仲間・傭兵）を生成するときの指定。倍率は MemberScale、装備は持ち物の定義から足す。
-	// 傭兵の体力は、階級の体力（RankMaxHp）に装備の分を足した値にする（DEC-213）。
+	// 傭兵の体力は、階級の体力（RankMaxHp）に装備の分を足した値にする（DEC-213）。主人公はレベルの分（HeroGrowth）を足す（DEC-217）。
 	// 持っている魔法（Type.Spells）は SpellDefs から写す（DEC-213）。
 	ELVATONSAGA_API FEvsUnitSpawnParams MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs);
 	// 種類の持つ魔法（Type.Spells）を、定義から人物の魔法の枠へ写す（DEC-213）。定義に無い魔法は飛ばす。

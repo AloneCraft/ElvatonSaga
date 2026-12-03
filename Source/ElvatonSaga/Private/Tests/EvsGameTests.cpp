@@ -91,19 +91,28 @@ bool FEvsGameGrowthTest::RunTest(const FString& Parameters)
 	FEvsPartyMember Fresh;
 	EvsGrowth::AddExp(Fresh, MAX_int32);
 	TestTrue(TEXT("とても大きな経験値でも最大レベルで止まる"), Fresh.Level == EvsGrowth::MaxLevel);
-	TestEqual(TEXT("レベル 0 の倍率は 1"), EvsGrowth::HeroScale(0), 1.f);
-	TestEqual(TEXT("レベル 200 の倍率は 5"), EvsGrowth::HeroScale(200), 5.f);
-	TestEqual(TEXT("レベル 100 の倍率は 3（まっすぐ増える）"), EvsGrowth::HeroScale(100), 3.f);
-	// 主人公の能力（原作。DEC-213）：レベル 0 で体力 800・強さ 47・守り 47、200 で 4000・235・235。
+	// 主人公の能力（原作の成長式。DEC-217）：体力 800 + 16L、強さ 47 + L/2（切り上げ）、守り 47 + L/2（切り捨て）、速さ 55 + L。
 	FEvsUnitTypeDef HeroType;
 	HeroType.MaxHp = 800.f;
 	HeroType.Attack = 47.f;
 	HeroType.Defense = 47.f;
-	const FEvsUnitSpawnParams Lv0 = EvsGameplay::MakeSpawnParams(HeroType, 0, 0, INDEX_NONE, FEvsEquipBonus(), EvsGrowth::HeroScale(0));
-	const FEvsUnitSpawnParams Lv200 = EvsGameplay::MakeSpawnParams(HeroType, 0, 200, INDEX_NONE, FEvsEquipBonus(), EvsGrowth::HeroScale(200));
-	TestTrue(TEXT("レベル 0 の主人公は体力 800・強さ 47・守り 47"), Lv0.MaxHp == 800.f && Lv0.Attack == 47.f && Lv0.Defense == 47.f);
-	TestTrue(FString::Printf(TEXT("レベル 200 の主人公は体力 4000・強さ 235・守り 235（%.0f・%.0f・%.0f）"), Lv200.MaxHp, Lv200.Attack, Lv200.Defense),
-		FMath::IsNearlyEqual(Lv200.MaxHp, 4000.f) && FMath::IsNearlyEqual(Lv200.Attack, 235.f) && FMath::IsNearlyEqual(Lv200.Defense, 235.f));
+	HeroType.Agility = 55.f;
+	auto HeroAt = [&HeroType](int32 Level)
+	{
+		FEvsPartyMember Hero;
+		Hero.Protagonist = true;
+		Hero.Level = Level;
+		return EvsGameplay::MakeMemberSpawnParams(HeroType, 0, Hero, INDEX_NONE, TArray<FEvsItemDef>(), TArray<FEvsSpellDef>());
+	};
+	const FEvsUnitSpawnParams Lv0 = HeroAt(0);
+	const FEvsUnitSpawnParams Lv1 = HeroAt(1);
+	const FEvsUnitSpawnParams Lv2 = HeroAt(2);
+	const FEvsUnitSpawnParams Lv200 = HeroAt(200);
+	TestTrue(TEXT("レベル 0 の主人公は体力 800・強さ 47・守り 47・速さ 55"), Lv0.MaxHp == 800.f && Lv0.Attack == 47.f && Lv0.Defense == 47.f && Lv0.Agility == 55.f);
+	TestTrue(TEXT("レベル 1 は体力 816・強さ 48・守り 47・速さ 56（奇数のレベルで強さが上がる）"), Lv1.MaxHp == 816.f && Lv1.Attack == 48.f && Lv1.Defense == 47.f && Lv1.Agility == 56.f);
+	TestTrue(TEXT("レベル 2 は体力 832・強さ 48・守り 48・速さ 57（偶数のレベルで守りが上がる）"), Lv2.MaxHp == 832.f && Lv2.Attack == 48.f && Lv2.Defense == 48.f && Lv2.Agility == 57.f);
+	TestTrue(FString::Printf(TEXT("レベル 200 は体力 4000・強さ 147・守り 147・速さ 255（%.0f・%.0f・%.0f・%.0f）"), Lv200.MaxHp, Lv200.Attack, Lv200.Defense, Lv200.Agility),
+		Lv200.MaxHp == 4000.f && Lv200.Attack == 147.f && Lv200.Defense == 147.f && Lv200.Agility == 255.f);
 	// 傭兵の階級（原作の表）。
 	TestTrue(TEXT("階級の体力は兵士 700、ゴッドハンド 1800"), EvsGrowth::RankMaxHp(1) == 700.f && EvsGrowth::RankMaxHp(10) == 1800.f && EvsGrowth::RankMaxHp(5) == 950.f);
 	TestTrue(TEXT("階級の名前は原作の 10 段"), EvsGrowth::RankName(2) == TEXT("剣士") && EvsGrowth::RankName(5) == TEXT("闘士") && EvsGrowth::RankName(9) == TEXT("聖騎士"));
@@ -1890,8 +1899,8 @@ bool FEvsGameGrowthHeroOnlyTest::RunTest(const FString& Parameters)
 	EvsGrowth::AwardExp(Roster, 100000000, 9);
 	TestTrue(TEXT("階級は 10 で止まり、貯めない"), EvsParty::Find(Roster, 9)->Rank == EvsGrowth::MaxRank && EvsParty::Find(Roster, 9)->RankExp == 0);
 	TestTrue(TEXT("階級の名前（1 は兵士、10 はゴッドハンド）"), EvsGrowth::RankName(1) == TEXT("兵士") && EvsGrowth::RankName(10) == TEXT("ゴッドハンド"));
-	TestTrue(TEXT("傭兵の強さは階級の倍率、主人公はレベルの倍率、物語の仲間は 1（育たない）"), FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 9)), EvsGrowth::RankScale(10))
-		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 1)), EvsGrowth::HeroScale(EvsParty::Find(Roster, 1)->Level))
+	TestTrue(TEXT("傭兵の強さは階級の倍率、主人公と物語の仲間は 1（主人公はレベルの分を足す。DEC-217）"), FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 9)), EvsGrowth::RankScale(10))
+		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 1)), 1.f)
 		&& FMath::IsNearlyEqual(EvsGrowth::MemberScale(*EvsParty::Find(Roster, 3)), 1.f));
 	EvsParty::Find(Roster, 9)->State = EEvsMemberState::Down;
 	TestEqual(TEXT("倒れている傭兵が倒した扱いなら、主人公がもらう"), EvsGrowth::AwardExp(Roster, 5, 9).MercenaryPersonId, 0);
