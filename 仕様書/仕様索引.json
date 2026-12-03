@@ -3983,8 +3983,8 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000089",
       "depth": 2,
-      "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "revision": "1.3",
+      "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "一部確定・設計案あり",
       "implementation_status": "未確認",
@@ -4004,8 +4004,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/07_城・要塞/概要.md",
-      "sha256": "579900bf636e0f7cd8cd6d73a1abef01ca0c9e200e7528746b57cf92906b47f3",
-      "size_bytes": 6029
+      "sha256": "bf74c69d0ebfe3ea4eac3dad229fd439547b3f75d1b9e47dd06fbfe4cbf4b96c",
+      "size_bytes": 6668
     },
     {
       "spec_id": "EVS-SPEC-000115",
