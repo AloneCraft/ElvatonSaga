@@ -263,7 +263,7 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 	const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
 	UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>();
 	const FEvsItemDef* Item = Master ? Master->Get().FindItem(ItemId) : nullptr;
-	if (!Item || Item->Kind != EEvsItemKind::Consumable || (Item->HealAmount <= 0.f && Item->MpRestore <= 0.f))
+	if (!Item || Item->Kind != EEvsItemKind::Consumable || (Item->HealAmount <= 0.f && Item->MpRestore <= 0.f && Item->CurePoison <= 0))
 	{
 		OutMessage = TEXT("回復に使える品物ではありません");
 		return false;
@@ -283,7 +283,8 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 		const bool bAlive = Units->GetUnitHealth(UnitId, Hp, MaxHp) && Hp > 0.f;
 		const bool bNeedsHp = Item->HealAmount > 0.f && Hp < MaxHp;
 		const bool bNeedsMp = Item->MpRestore > 0.f && Units->GetUnitMp(UnitId, Mp, MaxMp) && Mp < MaxMp;	// クコの水は MP を持つ人だけ
-		if (bAlive && (bNeedsHp || bNeedsMp))
+		const bool bNeedsCure = Item->CurePoison > 0 && Units->GetUnitPoisonLevel(UnitId) > 0;	// どくけし は毒の人だけ（DEC-209）
+		if (bAlive && (bNeedsHp || bNeedsMp || bNeedsCure))
 		{
 			Needs.Add(UnitId);
 		}
@@ -313,6 +314,11 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 		if (Item->MpRestore > 0.f && Units->GetUnitMp(UnitId, Mp, MaxMp))
 		{
 			Units->SetUnitMp(UnitId, Mp + Item->MpRestore);
+		}
+		if (Item->CurePoison > 0)
+		{
+			// 原作どおり、軽い毒は 1 回で治り、重い毒は何回か使う（1 回で重さを CurePoison 段下げる）。
+			Units->CureUnitPoison(UnitId, Item->CurePoison);
 		}
 	}
 	OutMessage = FString::Printf(TEXT("%s を使った（%d 人が回復）"), *Item->Name, Needs.Num());

@@ -233,6 +233,7 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.HealCooldownSec = FMath::Max(0.1f, Params.HealCooldownSec);
 	Stat.ResistFire = FMath::Max(0.f, Params.ResistFire);
 	Stat.ResistIce = FMath::Max(0.f, Params.ResistIce);
+	Stat.HitPoisonLevel = FMath::Max(0, Params.HitPoisonLevel);
 
 	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Entity);
 	Spell.Power = FMath::Max(0.f, Params.SpellPower);
@@ -382,6 +383,28 @@ float UEvsUnitSubsystem::GetUnitSpeedScale(int32 UnitId) const
 	return EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity).SpeedScale;
 }
 
+int32 UEvsUnitSubsystem::GetUnitPoisonLevel(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 0;
+	}
+	return EvsPoison::Level(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
+}
+
+int32 UEvsUnitSubsystem::CureUnitPoison(int32 UnitId, int32 Levels)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity) || Levels <= 0)
+	{
+		return 0;
+	}
+	return EvsPoison::Cure(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity), Levels);
+}
+
 float UEvsUnitSubsystem::GetUnitAttackScale(int32 UnitId) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
@@ -402,6 +425,7 @@ bool UEvsUnitSubsystem::AddUnitStatus(int32 UnitId, EEvsStatusKind Kind, float S
 		return false;
 	}
 	FEvsStatusFragment& Status = EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity);
+	Sec = EvsPoison::StartSec(Kind, Sec);
 	FEvsStatusEffect* Slot = nullptr;
 	for (FEvsStatusEffect& Effect : Status.Effects)
 	{

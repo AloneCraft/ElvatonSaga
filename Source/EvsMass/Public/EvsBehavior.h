@@ -124,9 +124,9 @@ namespace EvsBehavior
 	// 条件の評価だけを行い、攻撃や移動は起こさない。
 	EVSMASS_API FEvsBehaviorResult Evaluate(const FEvsCompiledProgram& Program, const FEvsBehaviorInput& Input);
 
-	// プログラムを評価して、行動が何も選ばれなかったときの行動（DEC-205）。
+	// プログラムを評価して、行動が何も選ばれなかったときの行動（DEC-208）。
 	// 仲間（味方で、名簿の人物で、主人公ではない人）は主人公に付いていく。敵などは、その場で待つ（None のまま）。
-	// 緊急時にプログラムの順番より先に動く決まりは入れない（DEC-205）。
+	// 緊急時にプログラムの順番より先に動く決まりは入れない（DEC-208）。
 	EVSMASS_API EEvsAction FallbackAction(EEvsTeam Team, int32 PersonId, bool bIsLeader);
 }
 

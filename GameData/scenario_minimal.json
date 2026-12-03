@@ -106,7 +106,8 @@
       "items": [
         "potion",
         "kuko_water",
-        "rough_armor"
+        "rough_armor",
+        "antidote"
       ],
       "price": 0,
       "people": []

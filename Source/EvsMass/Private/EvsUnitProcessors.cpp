@@ -30,19 +30,15 @@ namespace
 	const FName NameDamage(TEXT("EvsDamageProcessor"));
 	const FName NameStatus(TEXT("EvsStatusProcessor"));
 
-	// 毒が被害を出す間隔（仮の値）。
-	constexpr float PoisonTickSec = 1.f;
-	// 鈍足で落ちる速さの下限（仮の値）。
-	constexpr float MinSpeedScale = 0.2f;
-
 	// 状態異常を付ける。同じ種類があれば、残り時間と強さの大きい方を取る（重複方式：延長・強い方。仮）。
-	// 空きがなければ、残り時間のいちばん短いものと入れ替える。
+	// 毒は時間で消えず、強さは重さ（DEC-209）。空きがなければ、残り時間のいちばん短いものと入れ替える。
 	bool ApplyStatus(FEvsStatusFragment& Status, EEvsStatusKind Kind, float Sec, float Magnitude, int32 SourceUnitId)
 	{
 		if (Kind == EEvsStatusKind::None || Sec <= 0.f)
 		{
 			return false;
 		}
+		Sec = EvsPoison::StartSec(Kind, Sec);
 		FEvsStatusEffect* Slot = nullptr;
 		for (FEvsStatusEffect& Effect : Status.Effects)
 		{
@@ -482,7 +478,7 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			Behavior.BlockId = Result.BlockId;
 			if (Result.Action == EEvsAction::None)
 			{
-				// 何も選ばれなかった（DEC-205）。ブロックは選ばれていないので、BlockId は -1 のまま。
+				// 何も選ばれなかった（DEC-208）。ブロックは選ばれていないので、BlockId は -1 のまま。
 				const FEvsUnitFragment& Unit = UnitList[It];
 				Behavior.Action = EvsBehavior::FallbackAction(Unit.Team, Unit.PersonId, Unit.UnitId == LeaderUnitId);
 			}
@@ -862,6 +858,13 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Request.Input.Attack = ((Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack) * AttackScale;
 			Request.Input.Defense = Target.TargetDefense;
 			Request.AttackerUnitId = UnitList[It].UnitId;
+			if (Stat.HitPoisonLevel > 0)
+			{
+				// 原作の図鑑で毒を持つ敵は、当たると毒にする（DEC-209）。被害が通ったときだけ付く。
+				Request.Status = EEvsStatusKind::Poison;
+				Request.StatusSec = EvsPoison::PersistentSec;
+				Request.StatusMagnitude = static_cast<float>(Stat.HitPoisonLevel);
+			}
 			if (bMelee)
 			{
 				Requests.Add(Request);
@@ -1022,14 +1025,8 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			}
 			if (Support && (*Support & 1))
 			{
-				// 治療：悪い状態異常（毒・鈍足）を消す。歩く速さは次の状態異常の処理で戻る。
-				for (FEvsStatusEffect& Effect : StatusList[It].Effects)
-				{
-					if (EvsSupport::IsHarmful(Effect.Kind))
-					{
-						Effect = FEvsStatusEffect();
-					}
-				}
+				// 治療：毒の重さを 1 段下げる（原作の「重い毒は何回か塗る」。DEC-209）。0 になったら消える。
+				EvsPoison::Cure(StatusList[It], 1);
 				++Units->CureCount;
 			}
 			if (Support && (*Support & 2) && ApplyStatus(StatusList[It], EEvsStatusKind::AttackUp, EvsSupport::BuffSec, EvsSupport::BuffMagnitude, 0))
@@ -1113,6 +1110,7 @@ void UEvsStatusProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&
 {
 	EntityQuery.AddRequirement<FEvsStatusFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -1129,9 +1127,16 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	EntityQuery.ForEachEntityChunk(Context, [Units, DeltaTime](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetMutableFragmentView<FEvsStatusFragment>();
+		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			FEvsStatusFragment& Status = StatusList[It];
+			// このフレームに歩いた距離（毒の被害に使う）。大きな移し替えは歩いたとみなさない。
+			const FVector Location = Transforms[It].GetTransform().GetLocation();
+			float MovedCm = Status.bHasLastLocation ? static_cast<float>(FVector::Dist2D(Location, Status.LastLocation)) : 0.f;
+			MovedCm = MovedCm > EvsPoison::TeleportCm ? 0.f : MovedCm;
+			Status.LastLocation = Location;
+			Status.bHasLastLocation = true;
 			float SpeedScale = 1.f;
 			float AttackScale = 1.f;
 			for (FEvsStatusEffect& Effect : Status.Effects)
@@ -1145,26 +1150,26 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 					Effect.Kind = EEvsStatusKind::None;
 					continue;
 				}
-				const float Step = FMath::Min(DeltaTime, Effect.RemainingSec);
-				Effect.RemainingSec -= DeltaTime;
+				if (!EvsPoison::IsPersistent(Effect.Kind))
+				{
+					Effect.RemainingSec -= DeltaTime;
+				}
 				switch (Effect.Kind)
 				{
 				case EEvsStatusKind::Poison:
-					// 毒は、間隔ごとに強さの分の被害を出す。防御は効かない（仮の決まり）。
-					Effect.TickTimer += Step;
-					while (Effect.TickTimer >= PoisonTickSec)
+					// 毒は、歩いた距離が StepCm たまるごとに「重さ × DamagePerLevel」の被害を出す。防御は効かない（DEC-209）。
+					// 止まっている間は減らない（原作の「歩くたびに体力が減る」）。TickTimer に歩いた距離（cm）をためる。
+					Effect.TickTimer += MovedCm;
+					while (Effect.TickTimer >= EvsPoison::StepCm)
 					{
-						Effect.TickTimer -= PoisonTickSec;
+						Effect.TickTimer -= EvsPoison::StepCm;
 						FEvsDamageRequest Request;
 						Request.Target = ChunkContext.GetEntity(It);
-						Request.Input.Attack = Effect.Magnitude;
+						Request.Input.Attack = FMath::Max(1.f, FMath::RoundToFloat(Effect.Magnitude)) * EvsPoison::DamagePerLevel;
 						Request.Input.Defense = 0.f;
 						Request.AttackerUnitId = Effect.SourceUnitId;
 						Units->DamageRequests.Add(Request);
 					}
-					break;
-				case EEvsStatusKind::Slow:
-					SpeedScale *= FMath::Clamp(1.f - Effect.Magnitude, MinSpeedScale, 1.f);
 					break;
 				case EEvsStatusKind::AttackUp:
 					AttackScale *= 1.f + FMath::Max(0.f, Effect.Magnitude);
@@ -1177,7 +1182,7 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 					Effect.Kind = EEvsStatusKind::None;
 				}
 			}
-			Status.SpeedScale = FMath::Max(MinSpeedScale, SpeedScale);
+			Status.SpeedScale = SpeedScale;
 			Status.AttackScale = AttackScale;
 		}
 	});

@@ -2405,6 +2405,10 @@ void AEvsGameMode::HealAllAllies()
 		{
 			Units->SetUnitMp(UnitId, MaxMp);	// 宿では MP も回復する（原作どおり。DEC-177）
 		}
+		if (UnitId != 0)
+		{
+			Units->CureUnitPoison(UnitId, TNumericLimits<int32>::Max());	// 宿では毒もすべて治る（DEC-209）
+		}
 	}
 }
 

@@ -28,7 +28,7 @@ enum class EEvsPartyOrder : uint8
 UENUM()
 enum class EEvsAction : uint8
 {
-	None,				// 何も選ばれなかった（その場で待機として扱う。仲間は主人公に付いていく。DEC-205）
+	None,				// 何も選ばれなかった（その場で待機として扱う。仲間は主人公に付いていく。DEC-208）
 	AttackNearest,		// 近い敵を攻撃
 	FollowLeader,		// 主人公に追従
 	HoldPosition,		// その場で待機
@@ -56,8 +56,7 @@ UENUM()
 enum class EEvsStatusKind : uint8
 {
 	None,
-	Poison,	// 毒：毎秒、強さの分だけ被害を受ける（防御は効かない）
-	Slow,	// 鈍足：歩く速さが (1 − 強さ) 倍になる
+	Poison,	// 毒（原作どおり。DEC-209）：時間では消えない。強さは毒の重さ（レベル）。歩いた距離に応じて被害を受ける
 	AttackUp,	// 強化（良い効果。DEC-202）：攻撃が (1 + 強さ) 倍になる
 };
 
@@ -68,7 +67,20 @@ namespace EvsSupport
 	inline constexpr float BuffSec = 15.f;			// 強化の続く時間
 	inline constexpr float BuffRadiusCm = 800.f;	// 強める範囲（支援役の中心から、相手の中心まで）
 	// 治療で消す、悪い状態異常か。
-	inline bool IsHarmful(EEvsStatusKind Kind) { return Kind == EEvsStatusKind::Poison || Kind == EEvsStatusKind::Slow; }
+	inline bool IsHarmful(EEvsStatusKind Kind) { return Kind == EEvsStatusKind::Poison; }
+}
+
+// 毒（仕様書 07.13、決定記録 DEC-209）。原作どおり、時間では消えず、戦闘の後も残り、歩くたびに体力が減る。
+// 治療（支援役）・どくけし で重さが 1 段ずつ下がり、宿ですべて治る。【仮】数値は原作の値が分かるまでの仮。
+namespace EvsPoison
+{
+	inline constexpr float PersistentSec = 1.0e9f;	// 時間で消えないことを表す残り時間
+	inline constexpr float StepCm = 300.f;			// 【仮】この距離を歩くごとに 1 回被害を受ける
+	inline constexpr float DamagePerLevel = 1.f;	// 【仮】1 回の被害は「重さ × これ」（ゆらぎがあり、最低 1）
+	inline constexpr float TeleportCm = 500.f;		// 1 フレームでこれより大きく動いたら、移し替え（読み込みなど）とみなして数えない
+	inline bool IsPersistent(EEvsStatusKind Kind) { return Kind == EEvsStatusKind::Poison; }
+	// 付けるときの残り時間。毒は時間で消えない。
+	inline float StartSec(EEvsStatusKind Kind, float Sec) { return IsPersistent(Kind) ? PersistentSec : Sec; }
 }
 
 // ---- 人物の Fragment（仕様書/実装仕様/全体骨格.md「人物の Fragment」）----
@@ -116,6 +128,8 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	// 属性ごとの受ける被害の倍率（耐性。1 なら普通、0.5 なら半分）。
 	float ResistFire = 1.f;
 	float ResistIce = 1.f;
+	// 攻撃（近接・矢）が当たると付ける毒の重さ。0 なら付けない（原作の図鑑の敵。DEC-209）。
+	int32 HitPoisonLevel = 0;
 };
 
 // 魔法（仕様書 07.04）。Power が 0 の人は魔法を使えない。資源は持たず、待ち時間だけ（DEC-105）。
@@ -155,9 +169,53 @@ struct EVSMASS_API FEvsStatusFragment : public FMassFragment
 
 	static constexpr int32 MaxEffects = 4;
 	FEvsStatusEffect Effects[MaxEffects];
-	float SpeedScale = 1.f;		// 鈍足などで決まる、歩く速さの倍率
+	float SpeedScale = 1.f;		// 状態異常で決まる、歩く速さの倍率（いまは変える状態異常が無いので 1）
+	// 毒の被害を歩いた距離で数えるための、前のフレームの位置（DEC-209）。
+	FVector LastLocation = FVector::ZeroVector;
+	bool bHasLastLocation = false;
 	float AttackScale = 1.f;	// 強化などで決まる、攻撃の倍率（DEC-202）
 };
+
+namespace EvsPoison
+{
+	// 毒の重さ（0 なら毒なし）。
+	inline int32 Level(const FEvsStatusFragment& Status)
+	{
+		int32 Result = 0;
+		for (const FEvsStatusEffect& Effect : Status.Effects)
+		{
+			if (Effect.Kind == EEvsStatusKind::Poison && Effect.RemainingSec > 0.f)
+			{
+				Result = FMath::Max(Result, FMath::Max(1, FMath::RoundToInt(Effect.Magnitude)));
+			}
+		}
+		return Result;
+	}
+	// 毒の重さを Levels だけ下げ、0 になったら消す。下げた段の数を返す。
+	inline int32 Cure(FEvsStatusFragment& Status, int32 Levels)
+	{
+		int32 Cured = 0;
+		for (FEvsStatusEffect& Effect : Status.Effects)
+		{
+			if (Effect.Kind != EEvsStatusKind::Poison || Effect.RemainingSec <= 0.f)
+			{
+				continue;
+			}
+			const int32 Current = FMath::Max(1, FMath::RoundToInt(Effect.Magnitude));
+			const int32 Down = FMath::Clamp(Levels, 0, Current);
+			Cured += Down;
+			if (Current - Down <= 0)
+			{
+				Effect = FEvsStatusEffect();
+			}
+			else
+			{
+				Effect.Magnitude = static_cast<float>(Current - Down);
+			}
+		}
+		return Cured;
+	}
+}
 
 USTRUCT()
 struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment

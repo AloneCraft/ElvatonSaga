@@ -359,7 +359,7 @@ bool FEvsMassHealTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 何も選ばれなかったときの既定（DEC-205）：仲間は主人公に付いていき、敵はその場で待つ。主人公自身は付いていかない。
+// 何も選ばれなかったときの既定（DEC-208）：仲間は主人公に付いていき、敵はその場で待つ。主人公自身は付いていかない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassFallbackTest, "Evs.Mass.Sim.FallbackFollow", EvsMassTestFlags)
 bool FEvsMassFallbackTest::RunTest(const FString& Parameters)
 {
@@ -484,15 +484,13 @@ bool FEvsMassSupportTest::RunTest(const FString& Parameters)
 	};
 
 	// ---- 治療 ----
-	// 支援役 2 人の 12m 先に、毒と鈍足にかかった人を 1 人置く。
+	// 支援役 2 人の 12m 先に、毒（重さ 1）にかかった人を 1 人置く。
 	const int32 CurerA = Spawn(FVector(0.0, 0.0, 0.0), CureIndex, 20.f);
 	Spawn(FVector(0.0, 200.0, 0.0), CureIndex, 20.f);
 	const int32 Sick = Spawn(FVector(1200.0, 0.0, 0.0), IdleIndex, 0.f);
 	TestTrue(TEXT("毒を付けられる"), Units->AddUnitStatus(Sick, EEvsStatusKind::Poison, 60.f, 1.f));
-	TestTrue(TEXT("鈍足を付けられる"), Units->AddUnitStatus(Sick, EEvsStatusKind::Slow, 60.f, 0.5f));
 	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 	float Remaining = 0.f;
-	TestTrue(TEXT("鈍足で歩く速さが落ちている"), Units->GetUnitSpeedScale(Sick) < 0.99f);
 	EEvsAction Action = EEvsAction::None;
 	int32 BlockId = -1;
 	// 人物の処理が回り始めるまで数フレームかかるので、選ぶまで少し待つ（探す間隔 0.5 秒の内）。
@@ -511,10 +509,7 @@ bool FEvsMassSupportTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("治療が起きた"), CuredFrame >= 0);
 	TestEqual(TEXT("2 人の支援役が同じ人を重ねて治さない（1 回だけ）"), Units->CureCount, 1);
-	TestFalse(TEXT("毒が消えた"), Units->GetUnitStatus(Sick, EEvsStatusKind::Poison, Remaining));
-	TestFalse(TEXT("鈍足が消えた"), Units->GetUnitStatus(Sick, EEvsStatusKind::Slow, Remaining));
-	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
-	TestEqual(TEXT("歩く速さが戻った"), Units->GetUnitSpeedScale(Sick), 1.f);
+	TestFalse(TEXT("毒（重さ 1）は 1 回の治療で消えた"), Units->GetUnitStatus(Sick, EEvsStatusKind::Poison, Remaining));
 	for (int32 Frame = 0; Frame < 60; ++Frame)
 	{
 		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
@@ -1188,7 +1183,7 @@ bool FEvsMassBowAndSwordTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 魔法と状態異常（仕様書 07.04・07.13）：範囲に当たり、耐性で減り、毒は時間で被害を出して消え、鈍足は速さを落とす。
+// 魔法と状態異常（仕様書 07.04・07.13）：範囲に当たり、耐性で減り、毒になる。毒は時間では消えず、止まっていれば体力は減らない（DEC-209）。
 // 受ける被害の倍率 0（回避の無敵）では、被害も状態異常も受けない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpellStatusTest, "Evs.Mass.Sim.SpellStatus", EvsMassTestFlags)
 bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
@@ -1209,7 +1204,7 @@ bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
 	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_only2"), EEvsAction::HoldPosition), Errors);
 	TestTrue(TEXT("行動プログラムを登録できる"), CastIndex != INDEX_NONE && IdleIndex != INDEX_NONE);
 
-	// 術者（火・毒 4 秒・毎秒 5）と、12m 先に固まった 3 人（普通・火に強い・無敵）。
+	// 術者（火・毒の重さ 2）と、12m 先に固まった 3 人（普通・火に強い・無敵）。
 	FEvsUnitSpawnParams Caster = MakeTestUnit(EEvsTeam::Enemy, FVector(0.0, 0.0, 0.0), CastIndex);
 	Caster.Attack = 40.f;
 	Caster.SpellPower = 1.f;
@@ -1218,8 +1213,8 @@ bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
 	Caster.SpellCooldownSec = 30.f;
 	Caster.SpellElement = EEvsElement::Fire;
 	Caster.SpellStatus = EEvsStatusKind::Poison;
-	Caster.SpellStatusSec = 4.f;
-	Caster.SpellStatusMagnitude = 5.f;
+	Caster.SpellStatusSec = 4.f;	// 毒は時間で消えないので、この値は使われない
+	Caster.SpellStatusMagnitude = 2.f;
 	// 待ち時間の間は近い敵を攻撃しに行くので、試験では動かないようにする（毒の被害だけを数えるため）。
 	Caster.SpeedCm = 0.f;
 	Units->SpawnUnit(Caster);
@@ -1265,7 +1260,7 @@ bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("当たった人は毒になる"), Units->GetUnitStatus(NormalId, EEvsStatusKind::Poison, Remaining) && Remaining > 3.5f);
 	TestFalse(TEXT("無敵の人は毒にならない"), Units->GetUnitStatus(GuardId, EEvsStatusKind::Poison, Remaining));
 
-	// 毒は 4 秒の間に 1 秒ごと（3〜4 回。境目の丸めで変わる）、毎回 4〜6 の被害（防御 0、ゆらぎ）を出し、消える。
+	// 毒は時間では消えず、止まっている間は体力が減らない（原作どおり、歩くたびに減る。DEC-209）。
 	Units->GetUnitHealth(NormalId, Hp, MaxHp);
 	const float AfterHit = Hp;
 	for (int32 I = 0; I < 60 * 5; ++I)
@@ -1273,38 +1268,104 @@ bool FEvsMassSpellStatusTest::RunTest(const FString& Parameters)
 		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 	}
 	Units->GetUnitHealth(NormalId, Hp, MaxHp);
-	const float PoisonDamage = AfterHit - Hp;
-	TestTrue(FString::Printf(TEXT("毒の被害は 3〜4 回分の 12〜24（%.0f）"), PoisonDamage), PoisonDamage >= 12.f && PoisonDamage <= 24.f);
-	TestFalse(TEXT("時間がたつと毒は消える"), Units->GetUnitStatus(NormalId, EEvsStatusKind::Poison, Remaining));
+	TestEqual(TEXT("止まっている間は、毒で体力が減らない"), Hp, AfterHit);
+	TestEqual(TEXT("5 秒たっても毒は消えず、重さは 2"), Units->GetUnitPoisonLevel(NormalId), 2);
 	TestEqual(TEXT("待ち時間の間は、二度目の魔法を使わない"), Units->SpellCastCount, 1);
 	Units->DespawnAllUnits();
+	return true;
+}
 
-	// 鈍足（氷）は速さを (1 − 強さ) 倍にし、時間で戻る。
-	Caster.SpellElement = EEvsElement::Ice;
-	Caster.SpellStatus = EEvsStatusKind::Slow;
-	Caster.SpellStatusSec = 2.f;
-	Caster.SpellStatusMagnitude = 0.5f;
-	Units->SpawnUnit(Caster);
-	const int32 SlowId = Units->SpawnUnit(Normal);
-	Frame = 0;
-	while (Frame < 60 * 3 && Units->SpellCastCount < 2)
+// 毒（原作どおり。仕様書 07.13、決定記録 DEC-209）：歩くたびに体力が減り、時間では消えず、治すと 1 段ずつ軽くなる。
+// 原作の図鑑で毒を持つ敵の攻撃が当たると毒になる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassPoisonWalkTest, "Evs.Mass.Sim.PoisonWalk", EvsMassTestFlags)
+bool FEvsMassPoisonWalkTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
 	{
-		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
-		++Frame;
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
 	}
-	for (int32 Wait = 0; Wait < 60 * 2 && Units->Projectiles.Num() > 0; ++Wait)
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
 	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_poison"), EEvsAction::HoldPosition), Errors);
+	const int32 AttackIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_attack_poison"), EEvsAction::AttackNearest), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), IdleIndex != INDEX_NONE && AttackIndex != INDEX_NONE))
+	{
+		return false;
+	}
+
+	// 歩く人は自分では動かない（速さ 0）。位置を少しずつ動かして、歩いたことにする。
+	FEvsUnitSpawnParams Walker = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), IdleIndex);
+	Walker.SpeedCm = 0.f;
+	Walker.MaxHp = 1000.f;
+	const int32 WalkerId = Units->SpawnUnit(Walker);
+	TestTrue(TEXT("毒（重さ 2）を付けられる"), Units->AddUnitStatus(WalkerId, EEvsStatusKind::Poison, 1.f, 2.f));
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestEqual(TEXT("毒の重さは 2"), Units->GetUnitPoisonLevel(WalkerId), 2);
+	// 30m を 1 フレームに 1m ずつ歩く。3m ごとに 1 回、重さ 2 の被害（ゆらぎで 2）→ 10 回で約 20。
+	for (int32 Step = 1; Step <= 30; ++Step)
+	{
+		Units->SetUnitLocation(WalkerId, FVector(Step * 100.0, 0.0, 0.0));
 		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 	}
 	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	Units->GetUnitHealth(WalkerId, Hp, MaxHp);
+	TestTrue(FString::Printf(TEXT("30m 歩くと、毒の被害は 10 回分の約 20（%.0f）"), MaxHp - Hp), MaxHp - Hp >= 18.f && MaxHp - Hp <= 22.f);
+	// 移し替え（読み込みなど）は歩いたとみなさない。
+	const float BeforeJump = Hp;
+	Units->SetUnitLocation(WalkerId, FVector(50000.0, 0.0, 0.0));
 	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
-	TestTrue(TEXT("鈍足になる"), Units->GetUnitStatus(SlowId, EEvsStatusKind::Slow, Remaining));
-	TestEqual(TEXT("鈍足の間、速さは半分"), Units->GetUnitSpeedScale(SlowId), 0.5f);
-	for (int32 I = 0; I < 60 * 3; ++I)
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	Units->GetUnitHealth(WalkerId, Hp, MaxHp);
+	TestEqual(TEXT("大きく移し替えても、毒の被害は出ない"), Hp, BeforeJump);
+	// 止まっていれば、長い時間がたっても減らず、毒も消えない。
+	for (int32 Frame = 0; Frame < 60 * 10; ++Frame)
 	{
 		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
 	}
-	TestEqual(TEXT("鈍足が切れると速さは戻る"), Units->GetUnitSpeedScale(SlowId), 1.f);
+	Units->GetUnitHealth(WalkerId, Hp, MaxHp);
+	TestEqual(TEXT("止まっていれば、10 秒たっても体力は減らない"), Hp, BeforeJump);
+	TestEqual(TEXT("10 秒たっても毒は消えない"), Units->GetUnitPoisonLevel(WalkerId), 2);
+	// 治すと 1 段ずつ軽くなる（原作の「重い毒は何回か塗る」）。
+	TestEqual(TEXT("1 段治す"), Units->CureUnitPoison(WalkerId, 1), 1);
+	TestEqual(TEXT("重さは 1 になる"), Units->GetUnitPoisonLevel(WalkerId), 1);
+	TestEqual(TEXT("全部治す（残りは 1 段）"), Units->CureUnitPoison(WalkerId, 100), 1);
+	TestEqual(TEXT("毒が消えた"), Units->GetUnitPoisonLevel(WalkerId), 0);
+	TestEqual(TEXT("毒の無い人は治せない"), Units->CureUnitPoison(WalkerId, 1), 0);
+	Units->DespawnAllUnits();
+
+	// 毒を持つ敵（重さ 3）の近接攻撃が当たると毒になる。毒を持たない敵の攻撃では毒にならない。
+	FEvsUnitSpawnParams Venom = MakeTestUnit(EEvsTeam::Enemy, FVector(0.0, 0.0, 0.0), AttackIndex);
+	Venom.SpeedCm = 0.f;
+	Venom.HitPoisonLevel = 3;
+	Units->SpawnUnit(Venom);
+	FEvsUnitSpawnParams Plain = Venom;
+	Plain.Location = FVector(0.0, 3000.0, 0.0);
+	Plain.HitPoisonLevel = 0;
+	Units->SpawnUnit(Plain);
+	FEvsUnitSpawnParams Victim = MakeTestUnit(EEvsTeam::Ally, FVector(150.0, 0.0, 0.0), IdleIndex);
+	Victim.SpeedCm = 0.f;
+	Victim.MaxHp = 1000.f;
+	const int32 BittenId = Units->SpawnUnit(Victim);
+	Victim.Location = FVector(150.0, 3000.0, 0.0);
+	const int32 HitId = Units->SpawnUnit(Victim);
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	Units->GetUnitHealth(BittenId, Hp, MaxHp);
+	TestTrue(TEXT("毒を持つ敵の攻撃が当たった"), Hp < MaxHp);
+	TestEqual(TEXT("毒を持つ敵の攻撃で、重さ 3 の毒になる"), Units->GetUnitPoisonLevel(BittenId), 3);
+	Units->GetUnitHealth(HitId, Hp, MaxHp);
+	TestTrue(TEXT("毒を持たない敵の攻撃も当たった"), Hp < MaxHp);
+	TestEqual(TEXT("毒を持たない敵の攻撃では毒にならない"), Units->GetUnitPoisonLevel(HitId), 0);
 	Units->DespawnAllUnits();
 	return true;
 }

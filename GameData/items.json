@@ -22,6 +22,17 @@
       "maxHpBonus": 0
     },
     {
+      "id": "antidote",
+      "name": "どくけし",
+      "kind": "Consumable",
+      "healAmount": 0,
+      "curePoison": 1,
+      "price": 20,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
       "id": "old_sword",
       "name": "古びた剣",
       "kind": "Weapon",

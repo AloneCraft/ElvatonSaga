@@ -1234,6 +1234,16 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 				TestTrue(FString::Printf(TEXT("クコの水で MP が戻る（%s）"), *Message), GameMode->UseHealItemOnParty(TEXT("kuko_water"), Message) && Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp > 0.f);
 				TestEqual(TEXT("クコの水は 1 つ減る"), Inventory->GetCount(TEXT("kuko_water")), 0);
 			}
+			// どくけし（DEC-209）：毒の人だけに効き、1 回で重さを 1 段下げる。毒の人がいなければ使えない。
+			if (MageUnit != 0)
+			{
+				Inventory->AddItem(TEXT("antidote"), 2);
+				TestFalse(FString::Printf(TEXT("毒の人がいなければ、どくけしは使えない（%s）"), *Message), GameMode->UseHealItemOnParty(TEXT("antidote"), Message));
+				TestTrue(TEXT("魔導師を重さ 2 の毒にできる"), Units->AddUnitStatus(MageUnit, EEvsStatusKind::Poison, 1.f, 2.f));
+				TestTrue(FString::Printf(TEXT("どくけしで毒が 1 段軽くなる（%s）"), *Message), GameMode->UseHealItemOnParty(TEXT("antidote"), Message) && Units->GetUnitPoisonLevel(MageUnit) == 1);
+				TestTrue(TEXT("もう一度使うと毒が消える"), GameMode->UseHealItemOnParty(TEXT("antidote"), Message) && Units->GetUnitPoisonLevel(MageUnit) == 0);
+				TestEqual(TEXT("どくけしは使った数だけ減る"), Inventory->GetCount(TEXT("antidote")), 0);
+			}
 			TestTrue(TEXT("始めは魔法を使え"), Units->AreAllySpellsAllowed());
 			TestTrue(FString::Printf(TEXT("まほうで「なにもつかわない」へ（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && !Units->AreAllySpellsAllowed());
 			TestTrue(TEXT("もう一度で「魔法を使え」へ戻る"), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && Units->AreAllySpellsAllowed());
@@ -1306,7 +1316,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		// 店（DEC-181）：使うと一覧が開き、ゲームを止める。選んだ品を 1 つずつ買う。Tab・Esc で出る。
 		UEvsScreenFlowSubsystem* ShopFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
 		const TArray<const FEvsItemDef*> ShopItems = GameMode->GetShopItems(TEXT("shop_a"));
-		TestTrue(TEXT("店の品は定義の並びのまま（がんやく・クコの水・仮の鎧）"), ShopItems.Num() == 3 && ShopItems[0]->Id == TEXT("potion") && ShopItems[1]->Id == TEXT("kuko_water"));
+		TestTrue(TEXT("店の品は定義の並びのまま（がんやく・クコの水・仮の鎧・どくけし）"), ShopItems.Num() == 4 && ShopItems[0]->Id == TEXT("potion") && ShopItems[1]->Id == TEXT("kuko_water") && ShopItems[3]->Id == TEXT("antidote"));
 		TestTrue(FString::Printf(TEXT("店を使うと一覧が開く（%s）"), *Message), GameMode->UseService(TEXT("shop_a"), Message) && ShopFlow->GetState().Screen == EEvsScreen::Shop && ShopFlow->IsHoldingGame());
 		TestFalse(TEXT("店の一覧の間は遊びの入力を受けない"), ShopFlow->AllowsGameplayInput());
 		TestFalse(TEXT("お金がなければ買えない"), GameMode->BuyAtShopCursor(Message));
@@ -1339,6 +1349,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		const int32 HurtUnit = Hurt ? GameMode->FindCompanionUnitId(Hurt->PersonId) : 0;
 		Party->SetMemberState(DownedId, EEvsMemberState::Down);
 		Units->SetUnitHealth(HurtUnit, 1.f);
+		Units->AddUnitStatus(HurtUnit, EEvsStatusKind::Poison, 1.f, 3.f);
 		const int32 AlliesBefore = Units->GetAliveCount(EEvsTeam::Ally);
 		// 前の試験が残した自動の記録を消してから泊まる（泊まった後に記録が作られることを確かめるため）。
 		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)), false, true, true);
@@ -1346,6 +1357,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		float Hp = 0.f;
 		float MaxHp = 0.f;
 		TestTrue(TEXT("泊まると体力が最大に戻る"), Units->GetUnitHealth(HurtUnit, Hp, MaxHp) && Hp == MaxHp);
+		TestEqual(TEXT("泊まると重い毒（重さ 3）もすべて治る（DEC-209）"), Units->GetUnitPoisonLevel(HurtUnit), 0);
 		const FEvsPartyMember* NotRevived = EvsParty::Find(Party->GetRoster(), DownedId);
 		TestTrue(TEXT("泊まっても戦闘不能の仲間は戻らない（DEC-174）"), NotRevived && NotRevived->State == EEvsMemberState::Down);
 		TestEqual(TEXT("お金が 20 減る"), Inventory->GetState().Gold, 150);

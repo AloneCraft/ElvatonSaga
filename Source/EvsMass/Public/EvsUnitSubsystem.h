@@ -65,6 +65,7 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	EEvsStatusKind SpellStatus = EEvsStatusKind::None;
 	float SpellStatusSec = 0.f;
 	float SpellStatusMagnitude = 0.f;
+	int32 HitPoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（DEC-209）
 	int32 BehaviorIndex = 0;
 	bool bActorDriven = false;	// 位置をアクターが決める（主人公）
 };
@@ -290,8 +291,12 @@ public:
 	bool GetUnitDamageTakenScale(int32 UnitId, float& OutScale) const;
 	// かかっている状態異常の残り時間。かかっていなければ false。
 	bool GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const;
-	// 鈍足などで決まる、歩く速さの倍率。
+	// 状態異常で決まる、歩く速さの倍率。
 	float GetUnitSpeedScale(int32 UnitId) const;
+	// 毒の重さ（0 なら毒なし。単位が無くても 0。DEC-209）。
+	int32 GetUnitPoisonLevel(int32 UnitId) const;
+	// 毒の重さを Levels だけ下げる（どくけし は 1、宿は全部）。下げた段の数を返す。
+	int32 CureUnitPoison(int32 UnitId, int32 Levels);
 	// 強化などで決まる、攻撃の倍率（DEC-202）。単位が無ければ 1。
 	float GetUnitAttackScale(int32 UnitId) const;
 	// 状態異常を付ける（試験と、ゲームの決まりごとから。人物の処理の最中には使わない）。付けたら true。

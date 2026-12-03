@@ -161,8 +161,8 @@
       "spellCooldownSec": 6.0,
       "spellElement": "Fire",
       "spellStatus": "Poison",
-      "spellStatusSec": 4.0,
-      "spellStatusMagnitude": 3.0,
+      "spellStatusSec": 1.0,
+      "spellStatusMagnitude": 1.0,
       "behavior": "enemy_caster"
     },
     {
