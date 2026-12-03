@@ -551,14 +551,14 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			const FEvsUnitFragment& Unit = UnitList[It];
 			const FEvsCombatStatsFragment& Stat = StatList[It];
 			const FEvsTargetFragment& Target = TargetList[It];
-			// 鈍足などで速さが落ちる（仕様書 07.13）。
+			// 状態異常で速さが変わる（ストップの間は 0。仕様書 07.13）。
 			const float Speed = Stat.SpeedCm * StatusList[It].SpeedScale;
 			const FEvsSpellFragment& Spell = SpellList[It];
 			EEvsAction Action = BehaviorList[It].Action;
 			if (Action == EEvsAction::CastSpell)
 			{
 				// 魔法が使えるなら、魔法の届く距離まで近づく。待ち時間の間は、近い敵を攻撃する動きになる。
-				const bool bSpellReady = Spell.Power > 0.f && Now >= AttackStateList[It].NextSpellTime && (Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost)
+				const bool bSpellReady = EvsSpell::HasSpell(Spell.Power, Spell.Status) && Now >= AttackStateList[It].NextSpellTime && (Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost)
 					&& (UnitList[It].Team != EEvsTeam::Ally || bAllySpells);
 				Action = bSpellReady ? EEvsAction::CastSpell : EEvsAction::AttackNearest;
 			}
@@ -742,6 +742,10 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		const TConstArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetFragmentView<FEvsStatusFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
+			if (StatusList[It].bStopped)
+			{
+				continue;	// ストップの間は、攻撃・魔法・回復・支援をしない（DEC-209）
+			}
 			const FEvsTargetFragment& Target = TargetList[It];
 			const float AttackScale = StatusList[It].AttackScale;	// 強化（DEC-202）
 			const FVector Muzzle = Transforms[It].GetTransform().GetLocation() + FVector(0.0, 0.0, UEvsUnitSubsystem::ProjectileHeightCm);
@@ -751,7 +755,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				FEvsSpellFragment& Spell = SpellList[It];
 				const bool bCanPay = Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost;	// MP（DEC-177）
 				const bool bAllowed = UnitList[It].Team != EEvsTeam::Ally || bAllySpells;	// 「まほう」のコマンド
-				if (Spell.Power > 0.f && Now >= AttackList[It].NextSpellTime && bCanPay && bAllowed)
+				if (EvsSpell::HasSpell(Spell.Power, Spell.Status) && Now >= AttackList[It].NextSpellTime && bCanPay && bAllowed)
 				{
 					if (Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm)
 					{
@@ -1057,7 +1061,9 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				Damage += One;
 				LastAttackerUnitId = Request.AttackerUnitId;
 				// 被害が通ったときだけ、状態異常を付ける（回避の無敵や完全な耐性では付かない）。
-				if (One > 0.f && ApplyStatus(StatusList[It], Request.Status, Request.StatusSec, Request.StatusMagnitude, Request.AttackerUnitId))
+				// 被害の無い魔法（ストップ）は、無敵でなければ付く（DEC-209）。
+				const bool bStatusOnly = Request.Input.PowerScale <= 0.f && Input.TakenScale > 0.f;
+				if ((One > 0.f || bStatusOnly) && ApplyStatus(StatusList[It], Request.Status, Request.StatusSec, Request.StatusMagnitude, Request.AttackerUnitId))
 				{
 					++Units->StatusAppliedCount;
 				}
@@ -1139,6 +1145,7 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Status.bHasLastLocation = true;
 			float SpeedScale = 1.f;
 			float AttackScale = 1.f;
+			bool bStopped = false;
 			for (FEvsStatusEffect& Effect : Status.Effects)
 			{
 				if (Effect.Kind == EEvsStatusKind::None)
@@ -1174,6 +1181,11 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				case EEvsStatusKind::AttackUp:
 					AttackScale *= 1.f + FMath::Max(0.f, Effect.Magnitude);
 					break;
+				case EEvsStatusKind::Stop:
+					// 残り時間が今のフレームで尽きても、このフレームまでは止まる。
+					SpeedScale = 0.f;
+					bStopped = true;
+					break;
 				default:
 					break;
 				}
@@ -1183,6 +1195,7 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				}
 			}
 			Status.SpeedScale = SpeedScale;
+			Status.bStopped = bStopped;
 			Status.AttackScale = AttackScale;
 		}
 	});

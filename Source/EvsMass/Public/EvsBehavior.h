@@ -27,7 +27,7 @@ enum class EEvsCondition : uint8
 	SelfMpBelow,		// 自分の MP が Param［%］未満（MP を持たない人では成り立たない）
 	EnemiesAtLeast,		// 10m 以内の敵が Param 人以上
 	NearestEnemyTypeIs,	// いちばん近い敵の種類が EnemyType
-	AllyHasStatus,		// 近くの味方が状態異常（毒・鈍足）にかかっている（DEC-202）
+	AllyHasStatus,		// 近くの味方が毒にかかっている（DEC-202・DEC-209）
 };
 
 USTRUCT()

@@ -356,6 +356,7 @@
       "root": [
         1,
         9,
+        11,
         4
       ],
       "blocks": [
@@ -449,6 +450,26 @@
           "condition": "Always",
           "param": 0,
           "action": "CureAlly",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 11,
+          "kind": "If",
+          "condition": "EnemiesAtLeast",
+          "param": 3,
+          "action": "None",
+          "then": [
+            12
+          ],
+          "else": []
+        },
+        {
+          "id": 12,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "CastSpell",
           "then": [],
           "else": []
         }

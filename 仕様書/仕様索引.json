@@ -8117,8 +8117,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/08_支援/概要.md",
-      "sha256": "9303b40685ecf45a96dfc8eeb6910c02e285732e60f9346939dc816e37ca0be3",
-      "size_bytes": 8086
+      "sha256": "234e0462b81e5908960c5bf40d9ba820d53104dd6a0d16c53f7a9b5c891795ad",
+      "size_bytes": 8210
     },
     {
       "spec_id": "EVS-SPEC-000258",
@@ -8210,11 +8210,11 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000228",
       "depth": 2,
-      "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "revision": "1.3",
+      "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000262",
@@ -8229,8 +8229,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/09_妨害/概要.md",
-      "sha256": "3062bcc6e7f3fe02c6d70f25d5939ce8192b9efe62c6f918f3a6537448b1dca8",
-      "size_bytes": 5309
+      "sha256": "5efb324bd886b793a945ff93ea1ad21ea709f42cfac973fede6cadc971e1408c",
+      "size_bytes": 6545
     },
     {
       "spec_id": "EVS-SPEC-000262",
@@ -8669,8 +8669,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/13_状態異常/概要.md",
-      "sha256": "165870b2511b13abef830f3b4fb73d5f8156a2829d555d0499aa25ac1e529f57",
-      "size_bytes": 6578
+      "sha256": "60b3270ba74668f561cc995dda6eb144d62e48526507214b0249bf498b1ba935",
+      "size_bytes": 6672
     },
     {
       "spec_id": "EVS-SPEC-000278",

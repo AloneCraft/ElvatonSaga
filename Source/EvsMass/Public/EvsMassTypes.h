@@ -58,7 +58,14 @@ enum class EEvsStatusKind : uint8
 	None,
 	Poison,	// 毒（原作どおり。DEC-209）：時間では消えない。強さは毒の重さ（レベル）。歩いた距離に応じて被害を受ける
 	AttackUp,	// 強化（良い効果。DEC-202）：攻撃が (1 + 強さ) 倍になる
+	Stop,		// ストップ（かなしばり。原作の魔法。DEC-209）：時間が過ぎるまで動けず、攻撃・魔法・回復もできない。攻撃を受けても解けない
 };
+
+// 魔法を唱えられる人か。威力のある魔法か、状態異常を付ける魔法（ストップなど、被害の無いもの）を持つ人。
+namespace EvsSpell
+{
+	inline bool HasSpell(float Power, EEvsStatusKind Status) { return Power > 0.f || Status != EEvsStatusKind::None; }
+}
 
 // 支援の治療と強化（仕様書 07.08、決定記録 DEC-202）。値は仮。原作の魔法の表（DEC-199）が届いたら合わせる。
 namespace EvsSupport
@@ -169,7 +176,8 @@ struct EVSMASS_API FEvsStatusFragment : public FMassFragment
 
 	static constexpr int32 MaxEffects = 4;
 	FEvsStatusEffect Effects[MaxEffects];
-	float SpeedScale = 1.f;		// 状態異常で決まる、歩く速さの倍率（いまは変える状態異常が無いので 1）
+	float SpeedScale = 1.f;		// 状態異常で決まる、歩く速さの倍率（ストップの間は 0）
+	bool bStopped = false;		// ストップで動けない（攻撃・魔法・回復もしない。DEC-209）
 	// 毒の被害を歩いた距離で数えるための、前のフレームの位置（DEC-209）。
 	FVector LastLocation = FVector::ZeroVector;
 	bool bHasLastLocation = false;

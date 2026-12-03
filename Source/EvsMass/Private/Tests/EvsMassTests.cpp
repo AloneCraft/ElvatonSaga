@@ -1370,6 +1370,103 @@ bool FEvsMassPoisonWalkTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ストップ（原作の魔法「かなしばり」。仕様書 07.09、決定記録 DEC-209）：被害の無い魔法で、当たった敵は決めた時間、
+// 動けず攻撃もしない。攻撃を受けても解けない。無敵の敵には効かない。時間が過ぎると元に戻る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassStopSpellTest, "Evs.Mass.Sim.StopSpell", EvsMassTestFlags)
+bool FEvsMassStopSpellTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 CastIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_cast_stop"), EEvsAction::CastSpell), Errors);
+	const int32 AttackIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_attack_stop"), EEvsAction::AttackNearest), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_stop"), EEvsAction::HoldPosition), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), CastIndex != INDEX_NONE && AttackIndex != INDEX_NONE && IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	// 神官（被害の無いストップだけを持つ。動かない）。
+	FEvsUnitSpawnParams Priest = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), CastIndex);
+	Priest.SpeedCm = 0.f;
+	Priest.SpellPower = 0.f;
+	Priest.SpellRadiusCm = 300.f;
+	Priest.SpellRangeCm = 1500.f;
+	Priest.SpellCooldownSec = 30.f;
+	Priest.SpellStatus = EEvsStatusKind::Stop;
+	Priest.SpellStatusSec = 5.f;
+	Units->SpawnUnit(Priest);
+	// 10m 先の敵は、隣の仲間（戦士）を殴る。戦士も敵を殴り返す。無敵の敵は待つだけ。
+	FEvsUnitSpawnParams Brute = MakeTestUnit(EEvsTeam::Enemy, FVector(1000.0, 0.0, 0.0), AttackIndex);
+	Brute.MaxHp = 1000.f;
+	const int32 BruteId = Units->SpawnUnit(Brute);
+	FEvsUnitSpawnParams Guard = MakeTestUnit(EEvsTeam::Enemy, FVector(1000.0, -150.0, 0.0), IdleIndex);
+	const int32 GuardId = Units->SpawnUnit(Guard);
+	Units->SetUnitDamageTakenScale(GuardId, 0.f);
+	FEvsUnitSpawnParams Fighter = MakeTestUnit(EEvsTeam::Ally, FVector(1000.0, 120.0, 0.0), AttackIndex);
+	Fighter.SpeedCm = 0.f;
+	Fighter.MaxHp = 1000.f;
+	const int32 FighterId = Units->SpawnUnit(Fighter);
+
+	for (int32 Frame = 0; Frame < 60 * 3 && Units->SpellCastCount == 0; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	for (int32 Wait = 0; Wait < 60 * 2 && Units->Projectiles.Num() > 0; ++Wait)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestEqual(TEXT("神官はストップを 1 回唱えた（威力 0 でも唱えられる）"), Units->SpellCastCount, 1);
+	float Remaining = 0.f;
+	TestTrue(TEXT("当たった敵はストップにかかる"), Units->GetUnitStatus(BruteId, EEvsStatusKind::Stop, Remaining));
+	TestEqual(TEXT("ストップの間、歩く速さは 0"), Units->GetUnitSpeedScale(BruteId), 0.f);
+	TestFalse(TEXT("無敵の敵はストップにかからない"), Units->GetUnitStatus(GuardId, EEvsStatusKind::Stop, Remaining));
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	Units->GetUnitHealth(BruteId, Hp, MaxHp);
+	const float BruteHpAtStop = Hp;
+	Units->GetUnitHealth(FighterId, Hp, MaxHp);
+	const float FighterHpAtStop = Hp;
+	FVector StopAt = FVector::ZeroVector;
+	Units->GetUnitLocation(BruteId, StopAt);
+
+	// 3 秒たっても、止まった敵は動かず、殴らない。殴られても解けない。
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	FVector Now = FVector::ZeroVector;
+	Units->GetUnitLocation(BruteId, Now);
+	TestTrue(FString::Printf(TEXT("止まった敵は動かない（%.0fcm）"), FVector::Dist2D(Now, StopAt)), FVector::Dist2D(Now, StopAt) < 30.0);
+	Units->GetUnitHealth(FighterId, Hp, MaxHp);
+	TestEqual(TEXT("止まった敵は殴らない（戦士の体力が減らない）"), Hp, FighterHpAtStop);
+	Units->GetUnitHealth(BruteId, Hp, MaxHp);
+	TestTrue(FString::Printf(TEXT("止まった敵は殴られる（%.0f → %.0f）"), BruteHpAtStop, Hp), Hp < BruteHpAtStop);
+	TestTrue(TEXT("殴られてもストップは解けない"), Units->GetUnitStatus(BruteId, EEvsStatusKind::Stop, Remaining));
+
+	// 5 秒が過ぎると解け、また殴り始める。
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestFalse(TEXT("時間が過ぎるとストップは解ける"), Units->GetUnitStatus(BruteId, EEvsStatusKind::Stop, Remaining));
+	TestEqual(TEXT("解けると歩く速さが戻る"), Units->GetUnitSpeedScale(BruteId), 1.f);
+	Units->GetUnitHealth(FighterId, Hp, MaxHp);
+	TestTrue(TEXT("解けると、また殴る（戦士の体力が減る）"), Hp < FighterHpAtStop);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSmallBattleTest, "Evs.Mass.Sim.SmallBattle", EvsMassTestFlags)
 bool FEvsMassSmallBattleTest::RunTest(const FString& Parameters)
 {

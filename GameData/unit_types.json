@@ -83,6 +83,14 @@
       "behavior": "companion_support",
       "healPower": 30,
       "healCooldownSec": 3.0,
+      "spellPower": 0.0,
+      "spellRadiusM": 3.0,
+      "spellRangeM": 12.0,
+      "spellCooldownSec": 10.0,
+      "spellStatus": "Stop",
+      "spellStatusSec": 5.0,
+      "spellMpCost": 6,
+      "spellName": "ストップ",
       "maxMp": 30
     },
     {
