@@ -2052,10 +2052,35 @@ float EvsGrowth::MemberScale(const FEvsPartyMember& Member)
 	return Member.Protagonist ? HeroScale(Member.Level) : 1.f;
 }
 
-FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items)
+void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs)
+{
+	for (const FName Id : Type.Spells)
+	{
+		const FEvsSpellDef* Def = SpellDefs.FindByPredicate([Id](const FEvsSpellDef& D) { return D.Id == Id; });
+		if (!Def)
+		{
+			continue;
+		}
+		FEvsSpellSlot Slot;
+		Slot.Id = Def->Id;
+		Slot.Power = Def->Power;
+		Slot.RadiusCm = Def->RadiusM * 100.f;
+		Slot.RangeCm = Def->RangeM * 100.f;
+		Slot.CooldownSec = Def->CooldownSec;
+		Slot.Element = Def->Element;
+		Slot.Status = Def->Status;
+		Slot.StatusSec = Def->StatusSec;
+		Slot.StatusMagnitude = Def->StatusMagnitude;
+		Slot.MpCost = Def->MpCost;
+		Params.Spells.Add(Slot);
+	}
+}
+
+FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs)
 {
 	const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
 	FEvsUnitSpawnParams Params = MakeSpawnParams(Type, TypeIndex, Member.Level, BehaviorIndex, Bonus, EvsGrowth::MemberScale(Member));
+	AddSpells(Params, Type, SpellDefs);
 	if (Member.bMercenary)
 	{
 		Params.MaxHp = EvsGrowth::RankMaxHp(Member.Rank) + Bonus.MaxHp;

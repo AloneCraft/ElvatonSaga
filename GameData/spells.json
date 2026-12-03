@@ -1,0 +1,69 @@
+{
+  "spells": [
+    {
+      "id": "flare",
+      "name": "フレア",
+      "power": 1.6,
+      "radiusM": 1.0,
+      "rangeM": 14.0,
+      "cooldownSec": 3.0,
+      "element": "Fire",
+      "status": "None",
+      "statusSec": 0.0,
+      "statusMagnitude": 0.0,
+      "mpCost": 8
+    },
+    {
+      "id": "zan",
+      "name": "ザン",
+      "power": 2.4,
+      "radiusM": 1.0,
+      "rangeM": 14.0,
+      "cooldownSec": 4.0,
+      "element": "Fire",
+      "status": "None",
+      "statusSec": 0.0,
+      "statusMagnitude": 0.0,
+      "mpCost": 16
+    },
+    {
+      "id": "meta_flare",
+      "name": "メタフレア",
+      "power": 1.2,
+      "radiusM": 6.0,
+      "rangeM": 16.0,
+      "cooldownSec": 6.0,
+      "element": "Fire",
+      "status": "None",
+      "statusSec": 0.0,
+      "statusMagnitude": 0.0,
+      "mpCost": 30
+    },
+    {
+      "id": "meta_zan",
+      "name": "メタザン",
+      "power": 1.8,
+      "radiusM": 6.0,
+      "rangeM": 16.0,
+      "cooldownSec": 8.0,
+      "element": "Fire",
+      "status": "None",
+      "statusSec": 0.0,
+      "statusMagnitude": 0.0,
+      "mpCost": 50
+    },
+    {
+      "id": "stop",
+      "name": "ストップ",
+      "power": 0.0,
+      "radiusM": 3.0,
+      "rangeM": 12.0,
+      "cooldownSec": 10.0,
+      "element": "None",
+      "status": "Stop",
+      "statusSec": 5.0,
+      "statusMagnitude": 0.0,
+      "mpCost": 6
+    }
+  ]
+}

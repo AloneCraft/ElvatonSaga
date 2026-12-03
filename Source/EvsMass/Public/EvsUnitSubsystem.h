@@ -67,6 +67,8 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float SpellStatusMagnitude = 0.f;
 	int32 HitPoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（DEC-209）
 	float Agility = 0.f;		// 速さ（すばやさ。DEC-213）
+	// 持っている魔法（4 つまで。DEC-213）。空で、上の Spell* の欄に魔法があれば、それを 1 つの魔法として持つ（前の書き方）。
+	TArray<FEvsSpellSlot> Spells;
 	int32 BehaviorIndex = 0;
 	bool bActorDriven = false;	// 位置をアクターが決める（主人公）
 };

@@ -113,7 +113,7 @@ bool FEvsGameGrowthTest::RunTest(const FString& Parameters)
 	FEvsUnitTypeDef MercType;
 	MercType.MaxHp = 500.f;
 	MercType.Attack = 20.f;
-	const FEvsUnitSpawnParams MercParams = EvsGameplay::MakeMemberSpawnParams(MercType, 0, Merc, INDEX_NONE, TArray<FEvsItemDef>());
+	const FEvsUnitSpawnParams MercParams = EvsGameplay::MakeMemberSpawnParams(MercType, 0, Merc, INDEX_NONE, TArray<FEvsItemDef>(), TArray<FEvsSpellDef>());
 	TestTrue(FString::Printf(TEXT("傭兵の体力は階級の表の値（戦士 850。%.0f）"), MercParams.MaxHp), MercParams.MaxHp == 850.f);
 	TestTrue(TEXT("傭兵の強さは階級の倍率（850 ÷ 700）"), FMath::IsNearlyEqual(MercParams.Attack, 20.f * 850.f / 700.f));
 	return true;
@@ -370,6 +370,18 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		const FEvsUnitTypeDef* Zena = Data.FindUnitType(TEXT("comp_zena"));
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
 			&& Zena->Attack == 110.f && Zena->Defense == 145.f && Zena->Agility == 110.f && Zena->Character);
+		// 魔法（DEC-213）：ゼナはフレア・ザン・メタフレア・メタザン、神官はフレアとストップ。
+		TestEqual(TEXT("魔法の定義は 5 つ（フレア・ザン・メタフレア・メタザン・ストップ）"), Data.Spells.Num(), 5);
+		TestTrue(TEXT("ゼナは 4 つの魔法を持つ"), Zena && Zena->Spells.Num() == 4);
+		const FEvsUnitTypeDef* Karon = Data.FindUnitType(TEXT("comp_karon"));
+		TestTrue(TEXT("神官カロンはフレアとストップを持つ"), Karon && Karon->Spells.Contains(FName(TEXT("flare"))) && Karon->Spells.Contains(FName(TEXT("stop"))));
+		if (Zena)
+		{
+			FEvsPartyMember ZenaMember;
+			ZenaMember.UnitType = Zena->Id;
+			const FEvsUnitSpawnParams ZenaParams = EvsGameplay::MakeMemberSpawnParams(*Zena, 0, ZenaMember, INDEX_NONE, Data.Items, Data.Spells);
+			TestTrue(TEXT("人物を出すとき、4 つの魔法の枠になる（メタザンは範囲が広い）"), ZenaParams.Spells.Num() == 4 && ZenaParams.Spells[3].Id == TEXT("meta_zan") && ZenaParams.Spells[3].RadiusCm > ZenaParams.Spells[0].RadiusCm);
+		}
 		const FEvsPersonDef* FirstMerc = Data.People.FindByPredicate([](const FEvsPersonDef& P) { return P.PersonId == 12; });
 		TestTrue(TEXT("傭兵は原作の名前で、雇うと 100（兵士）"), FirstMerc && FirstMerc->Name == TEXT("ユラト") && !FirstMerc->InitiallyJoined && FirstMerc->HireCost == 100);
 	}

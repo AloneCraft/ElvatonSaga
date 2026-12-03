@@ -141,11 +141,32 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	float Agility = 0.f;
 };
 
-// 魔法（仕様書 07.04）。Power が 0 の人は魔法を使えない。資源は持たず、待ち時間だけ（DEC-105）。
+// 1 つの魔法（DEC-213）。人は 4 つまで持てる。
+struct FEvsSpellSlot
+{
+	FName Id;					// 魔法の ID（GameData の spells.json の id。前の書き方の 1 つだけの魔法は空）
+	float Power = 0.f;			// 威力の倍率（攻撃にかける。0 なら被害の無い魔法）
+	float RadiusCm = 300.f;
+	float RangeCm = 1500.f;
+	float CooldownSec = 6.f;
+	EEvsElement Element = EEvsElement::None;
+	EEvsStatusKind Status = EEvsStatusKind::None;
+	float StatusSec = 0.f;
+	float StatusMagnitude = 0.f;
+	float MpCost = 0.f;
+	double NextTime = 0.0;		// 次に唱えられる時刻（魔法ごと）
+};
+
+// 魔法（仕様書 07.04）。持っている魔法は Slots。下の Power などの欄は、いま選んでいる魔法（ActiveSlot）の写し。
 USTRUCT()
 struct EVSMASS_API FEvsSpellFragment : public FMassFragment
 {
 	GENERATED_BODY()
+
+	static constexpr int32 MaxSlots = 4;
+	FEvsSpellSlot Slots[MaxSlots];
+	int32 SlotCount = 0;
+	int32 ActiveSlot = INDEX_NONE;	// いま選んでいる魔法（INDEX_NONE なら唱えない）
 
 	float Power = 0.f;			// 威力の倍率（攻撃にかける）
 	float RadiusCm = 300.f;		// 当たる範囲の半径
@@ -160,6 +181,81 @@ struct EVSMASS_API FEvsSpellFragment : public FMassFragment
 	float Mp = 0.f;
 	float MpCost = 0.f;
 };
+
+namespace EvsSpell
+{
+	// Slot の魔法を選び、その値を上の欄へ写す。INDEX_NONE なら唱えない（威力 0・状態異常なし）。
+	inline void Activate(FEvsSpellFragment& S, int32 Slot)
+	{
+		if (Slot < 0 || Slot >= S.SlotCount)
+		{
+			S.ActiveSlot = INDEX_NONE;
+			S.Power = 0.f;
+			S.Status = EEvsStatusKind::None;
+			return;
+		}
+		const FEvsSpellSlot& In = S.Slots[Slot];
+		S.ActiveSlot = Slot;
+		S.Power = In.Power;
+		S.RadiusCm = In.RadiusCm;
+		S.RangeCm = In.RangeCm;
+		S.CooldownSec = In.CooldownSec;
+		S.Element = In.Element;
+		S.Status = In.Status;
+		S.StatusSec = In.StatusSec;
+		S.StatusMagnitude = In.StatusMagnitude;
+		S.MpCost = In.MpCost;
+	}
+	// 選んでいる魔法の待ち時間が明けているか。
+	inline bool IsActiveReady(const FEvsSpellFragment& S, double Now)
+	{
+		return S.ActiveSlot >= 0 && S.ActiveSlot < S.SlotCount && Now >= S.Slots[S.ActiveSlot].NextTime;
+	}
+	// 唱える魔法を選ぶ（DEC-213）。Wanted（行動ブロックで選んだ魔法）があればそれ（持っていなければ INDEX_NONE）。
+	// 空なら自動：被害を出す魔法のうち MP が足りるものから、待ち時間の明けたものを先に、得点の高いものを選ぶ。
+	// 得点は威力。近くに敵が 3 人以上いれば、範囲の広さ（m）も掛ける。被害の無い魔法（ストップ）は自動では選ばない。
+	// ただし被害を出す魔法を 1 つも持たない人は、最初の魔法を選ぶ（前の書き方で状態異常だけの魔法を持つ人のため）。
+	inline int32 ChooseSlot(const FEvsSpellFragment& S, FName Wanted, int32 EnemiesNear, double Now)
+	{
+		if (!Wanted.IsNone())
+		{
+			for (int32 I = 0; I < S.SlotCount; ++I)
+			{
+				if (S.Slots[I].Id == Wanted)
+				{
+					return I;
+				}
+			}
+			return INDEX_NONE;
+		}
+		int32 Best = INDEX_NONE;
+		bool bBestReady = false;
+		float BestScore = -1.f;
+		bool bAnyDamage = false;
+		for (int32 I = 0; I < S.SlotCount; ++I)
+		{
+			const FEvsSpellSlot& Slot = S.Slots[I];
+			if (Slot.Power <= 0.f)
+			{
+				continue;
+			}
+			bAnyDamage = true;
+			if (S.MaxMp > 0.f && S.Mp < Slot.MpCost)
+			{
+				continue;
+			}
+			const bool bReady = Now >= Slot.NextTime;
+			const float Score = Slot.Power * (EnemiesNear >= 3 ? FMath::Max(1.f, Slot.RadiusCm / 100.f) : 1.f);
+			if (Best == INDEX_NONE || (bReady && !bBestReady) || (bReady == bBestReady && Score > BestScore))
+			{
+				Best = I;
+				bBestReady = bReady;
+				BestScore = Score;
+			}
+		}
+		return (!bAnyDamage && S.SlotCount > 0) ? 0 : Best;
+	}
+}
 
 // かかっている状態異常（仕様書 07.13）。同時に 4 つまで。
 struct FEvsStatusEffect
@@ -233,8 +329,7 @@ struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
 	GENERATED_BODY()
 
 	double NextAttackTime = 0.0;
-	double NextHealTime = 0.0;
-	double NextSpellTime = 0.0;
+	double NextHealTime = 0.0;	// 魔法の待ち時間は魔法ごと（FEvsSpellSlot::NextTime。DEC-213）
 };
 
 USTRUCT()
@@ -287,6 +382,7 @@ struct EVSMASS_API FEvsBehaviorFragment : public FMassFragment
 	int32 ProgramIndex = 0;
 	int32 BlockId = -1;		// 選んだブロックの ID（編集画面に「いま動いているブロック」を出すため）
 	EEvsAction Action = EEvsAction::None;
+	FName Spell;			// 「魔法を使う」で選んだ魔法（空なら自動。DEC-213）
 };
 
 USTRUCT()

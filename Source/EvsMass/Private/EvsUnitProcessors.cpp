@@ -427,6 +427,7 @@ void UEvsBehaviorProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager
 {
 	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
@@ -446,11 +447,13 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const TArray<FName>& TypeIds = Units->GetTypeIds();
 	const int32 LeaderUnitId = Units->GetLeaderUnitId();
 
-	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders, &TypeIds, LeaderUnitId](FMassExecutionContext& ChunkContext)
+	const double Now = Context.GetWorld()->GetTimeSeconds();
+	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders, &TypeIds, LeaderUnitId, Now](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
 		const TArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetMutableFragmentView<FEvsBehaviorFragment>();
+		const TArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetMutableFragmentView<FEvsSpellFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			FEvsBehaviorFragment& Behavior = BehaviorList[It];
@@ -476,6 +479,13 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			const FEvsBehaviorResult Result = EvsBehavior::Evaluate(Programs[Behavior.ProgramIndex], Input);
 			Behavior.Action = Result.Action;
 			Behavior.BlockId = Result.BlockId;
+			Behavior.Spell = Result.Spell;
+			// 唱える魔法を選ぶ（ブロックで選んだ魔法か、自動。DEC-213）。
+			FEvsSpellFragment& Spell = SpellList[It];
+			if (Spell.SlotCount > 0)
+			{
+				EvsSpell::Activate(Spell, EvsSpell::ChooseSlot(Spell, Result.Spell, Perception.EnemiesNear, Now));
+			}
 			if (Result.Action == EEvsAction::None)
 			{
 				// 何も選ばれなかった（DEC-208）。ブロックは選ばれていないので、BlockId は -1 のまま。
@@ -558,7 +568,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			if (Action == EEvsAction::CastSpell)
 			{
 				// 魔法が使えるなら、魔法の届く距離まで近づく。待ち時間の間は、近い敵を攻撃する動きになる。
-				const bool bSpellReady = EvsSpell::HasSpell(Spell.Power, Spell.Status) && Now >= AttackStateList[It].NextSpellTime && (Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost)
+				const bool bSpellReady = EvsSpell::HasSpell(Spell.Power, Spell.Status) && EvsSpell::IsActiveReady(Spell, Now) && (Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost)
 					&& (UnitList[It].Team != EEvsTeam::Ally || bAllySpells);
 				Action = bSpellReady ? EEvsAction::CastSpell : EEvsAction::AttackNearest;
 			}
@@ -755,12 +765,12 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				FEvsSpellFragment& Spell = SpellList[It];
 				const bool bCanPay = Spell.MaxMp <= 0.f || Spell.Mp >= Spell.MpCost;	// MP（DEC-177）
 				const bool bAllowed = UnitList[It].Team != EEvsTeam::Ally || bAllySpells;	// 「まほう」のコマンド
-				if (EvsSpell::HasSpell(Spell.Power, Spell.Status) && Now >= AttackList[It].NextSpellTime && bCanPay && bAllowed)
+				if (EvsSpell::HasSpell(Spell.Power, Spell.Status) && EvsSpell::IsActiveReady(Spell, Now) && bCanPay && bAllowed)
 				{
 					if (Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm)
 					{
 						// 相手の足元を中心に、範囲の魔法を出す（仕様書 07.04）。
-						AttackList[It].NextSpellTime = Now + Spell.CooldownSec;
+						Spell.Slots[Spell.ActiveSlot].NextTime = Now + Spell.CooldownSec;
 						if (Spell.MaxMp > 0.f)
 						{
 							Spell.Mp -= Spell.MpCost;

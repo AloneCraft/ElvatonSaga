@@ -41,6 +41,7 @@ struct EVSMASS_API FEvsBehaviorBlock
 	UPROPERTY() float Param = 0.f;
 	UPROPERTY() EEvsAction Action = EEvsAction::None;
 	UPROPERTY() FName EnemyType;	// 「いちばん近い敵の種類が」の種類の ID（GameData の unit_types の id）
+	UPROPERTY() FName Spell;		// 「魔法を使う」で唱える魔法の ID（GameData の spells の id）。空なら自動（DEC-213）
 	UPROPERTY() TArray<int32> Then;	// 成立時に続くブロックの ID
 	UPROPERTY() TArray<int32> Else;	// 不成立時に続くブロックの ID
 };
@@ -83,6 +84,7 @@ struct FEvsBehaviorResult
 {
 	EEvsAction Action = EEvsAction::None;
 	int32 BlockId = -1;				// 選んだブロックの ID
+	FName Spell;					// 選んだブロックの魔法（DEC-213）
 	int32 SkippedUnsupported = 0;	// 未実装のため飛ばした行動ブロックの数
 };
 
@@ -97,6 +99,7 @@ struct FEvsCompiledProgram
 		float Param = 0.f;
 		EEvsAction Action = EEvsAction::None;
 		FName EnemyType;
+		FName Spell;
 		int32 ThenStart = 0, ThenNum = 0, ElseStart = 0, ElseNum = 0;	// Links の範囲
 	};
 

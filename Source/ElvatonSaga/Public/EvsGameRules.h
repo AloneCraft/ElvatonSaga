@@ -392,7 +392,10 @@ namespace EvsGameplay
 	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus = FEvsEquipBonus(), float Scale = -1.f);
 	// 名簿の人（主人公・物語の仲間・傭兵）を生成するときの指定。倍率は MemberScale、装備は持ち物の定義から足す。
 	// 傭兵の体力は、階級の体力（RankMaxHp）に装備の分を足した値にする（DEC-213）。
-	ELVATONSAGA_API FEvsUnitSpawnParams MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items);
+	// 持っている魔法（Type.Spells）は SpellDefs から写す（DEC-213）。
+	ELVATONSAGA_API FEvsUnitSpawnParams MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs);
+	// 種類の持つ魔法（Type.Spells）を、定義から人物の魔法の枠へ写す（DEC-213）。定義に無い魔法は飛ばす。
+	ELVATONSAGA_API void AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs);
 }
 
 // 画面の移り方（仕様書 14.01 題名画面・14.03 メニュー）。【暫定】形だけ：題名 → 遊ぶ → メニュー。

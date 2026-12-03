@@ -131,16 +131,12 @@
       "speedM": 4.5,
       "radiusM": 0.4,
       "aggroM": 30,
-      "spellPower": 1.6,
-      "spellRadiusM": 1.0,
-      "spellRangeM": 14.0,
-      "spellCooldownSec": 3.0,
-      "spellElement": "Fire",
       "maxMp": 40,
-      "spellMpCost": 8,
-      "spellName": "フレア",
       "behavior": "companion_mage",
-      "agility": 60
+      "agility": 60,
+      "spells": [
+        "flare"
+      ]
     },
     {
       "id": "comp_jino",
@@ -180,16 +176,12 @@
       "behavior": "companion_support",
       "healPower": 30,
       "healCooldownSec": 3.0,
-      "spellPower": 0.0,
-      "spellRadiusM": 3.0,
-      "spellRangeM": 12.0,
-      "spellCooldownSec": 10.0,
-      "spellStatus": "Stop",
-      "spellStatusSec": 5.0,
-      "spellMpCost": 6,
-      "spellName": "ストップ",
       "maxMp": 100,
-      "agility": 60
+      "agility": 60,
+      "spells": [
+        "flare",
+        "stop"
+      ]
     },
     {
       "id": "comp_ru",
@@ -229,16 +221,12 @@
       "behavior": "companion_support",
       "healPower": 30,
       "healCooldownSec": 3.0,
-      "spellPower": 0.0,
-      "spellRadiusM": 3.0,
-      "spellRangeM": 12.0,
-      "spellCooldownSec": 10.0,
-      "spellStatus": "Stop",
-      "spellStatusSec": 5.0,
-      "spellMpCost": 6,
-      "spellName": "ストップ",
       "maxMp": 50,
-      "agility": 65
+      "agility": 65,
+      "spells": [
+        "flare",
+        "stop"
+      ]
     },
     {
       "id": "comp_zen",
@@ -254,16 +242,13 @@
       "speedM": 4.5,
       "radiusM": 0.4,
       "aggroM": 30,
-      "spellPower": 1.6,
-      "spellRadiusM": 1.0,
-      "spellRangeM": 14.0,
-      "spellCooldownSec": 3.0,
-      "spellElement": "Fire",
       "maxMp": 600,
-      "spellMpCost": 8,
-      "spellName": "フレア",
       "behavior": "companion_mage",
-      "agility": 75
+      "agility": 75,
+      "spells": [
+        "flare",
+        "zan"
+      ]
     },
     {
       "id": "comp_moggu",
@@ -279,16 +264,13 @@
       "speedM": 4.5,
       "radiusM": 0.4,
       "aggroM": 30,
-      "spellPower": 1.6,
-      "spellRadiusM": 1.0,
-      "spellRangeM": 14.0,
-      "spellCooldownSec": 3.0,
-      "spellElement": "Fire",
       "maxMp": 750,
-      "spellMpCost": 8,
-      "spellName": "フレア",
       "behavior": "companion_mage",
-      "agility": 85
+      "agility": 85,
+      "spells": [
+        "flare",
+        "zan"
+      ]
     },
     {
       "id": "comp_teruna",
@@ -304,16 +286,14 @@
       "speedM": 4.5,
       "radiusM": 0.4,
       "aggroM": 30,
-      "spellPower": 1.6,
-      "spellRadiusM": 1.0,
-      "spellRangeM": 14.0,
-      "spellCooldownSec": 3.0,
-      "spellElement": "Fire",
       "maxMp": 1500,
-      "spellMpCost": 8,
-      "spellName": "フレア",
       "behavior": "companion_mage",
-      "agility": 95
+      "agility": 95,
+      "spells": [
+        "flare",
+        "zan",
+        "meta_flare"
+      ]
     },
     {
       "id": "comp_runa",
@@ -348,16 +328,15 @@
       "speedM": 4.5,
       "radiusM": 0.4,
       "aggroM": 30,
-      "spellPower": 1.6,
-      "spellRadiusM": 1.0,
-      "spellRangeM": 14.0,
-      "spellCooldownSec": 3.0,
-      "spellElement": "Fire",
       "maxMp": 4000,
-      "spellMpCost": 8,
-      "spellName": "フレア",
       "behavior": "companion_mage",
-      "agility": 110
+      "agility": 110,
+      "spells": [
+        "flare",
+        "zan",
+        "meta_flare",
+        "meta_zan"
+      ]
     },
     {
       "id": "merc_soldier",

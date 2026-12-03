@@ -117,6 +117,7 @@ namespace
 				{
 					Result.Action = Block.Action;
 					Result.BlockId = Block.Id;
+					Result.Spell = Block.Spell;
 					return true;
 				}
 				// 未実装の行動は「実行できない」として、次の候補へ進む。成功したことにはしない。
@@ -182,6 +183,7 @@ bool EvsBehavior::Compile(const FEvsBehaviorProgram& Program, FEvsCompiledProgra
 		Out.Param = Block.Param;
 		Out.Action = Block.Action;
 		Out.EnemyType = Block.EnemyType;
+		Out.Spell = Block.Spell;
 		TArray<int32> ThenIndices;
 		TArray<int32> ElseIndices;
 		ResolveList(Ctx, Block.Then, ThenIndices, TEXT("成立時の続き"), Block.Id);

@@ -85,6 +85,32 @@ struct ELVATONSAGA_API FEvsItemFile
 };
 
 // 単位の種類（仲間の役割ごと、敵の種類ごとの能力）。長さは m。
+// 魔法の定義（GameData/spells.json。DEC-213）。【仮】値は原作の魔法の表（DEC-199）が届くまでの仮。
+USTRUCT()
+struct ELVATONSAGA_API FEvsSpellDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;		// 原作の名前（例：フレア）
+	UPROPERTY() float Power = 0.f;	// 威力の倍率（攻撃にかける。0 なら被害の無い魔法）
+	UPROPERTY() float RadiusM = 1.f;
+	UPROPERTY() float RangeM = 14.f;
+	UPROPERTY() float CooldownSec = 3.f;
+	UPROPERTY() EEvsElement Element = EEvsElement::None;
+	UPROPERTY() EEvsStatusKind Status = EEvsStatusKind::None;
+	UPROPERTY() float StatusSec = 0.f;
+	UPROPERTY() float StatusMagnitude = 0.f;
+	UPROPERTY() float MpCost = 0.f;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsSpellFile
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FEvsSpellDef> Spells;
+};
+
 USTRUCT()
 struct ELVATONSAGA_API FEvsUnitTypeDef
 {
@@ -99,6 +125,8 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float Agility = 0.f;	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある
 	// 決まった人物の種類（原作の仲間・傭兵。DEC-213）。役割の候補には出さず、同じ行動プログラムの役割の型を、その人の役割とみなす。
 	UPROPERTY() bool Character = false;
+	// 持っている魔法（spells.json の id。4 つまで。DEC-213）。空なら、上の spell* の欄の 1 つの魔法（前の書き方）。
+	UPROPERTY() TArray<FName> Spells;
 	UPROPERTY() float RangeM = 1.5f;
 	UPROPERTY() float IntervalSec = 1.f;
 	UPROPERTY() float SpeedM = 4.5f;

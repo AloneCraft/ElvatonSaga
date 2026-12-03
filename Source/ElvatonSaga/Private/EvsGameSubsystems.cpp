@@ -41,7 +41,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	FEvsBehaviorFile BehaviorFile;
 	FEvsScenarioDef ScenarioDef;
 	FEvsBattleTalkFile TalkFile;
+	FEvsSpellFile SpellFile;
 	ReadJsonFile(Directory / TEXT("items.json"), ItemFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("spells.json"), SpellFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("battle_talk.json"), TalkFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("unit_types.json"), TypeFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("people.json"), PeopleFile, OutErrors);
@@ -60,6 +62,41 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Behaviors = MoveTemp(BehaviorFile.Programs);
 	Scenario = MoveTemp(ScenarioDef);
 	BattleTalk = MoveTemp(TalkFile);
+	Spells = MoveTemp(SpellFile.Spells);
+	TSet<FName> SpellIds;
+	for (const FEvsSpellDef& Spell : Spells)
+	{
+		bool bAlready = false;
+		SpellIds.Add(Spell.Id, &bAlready);
+		if (Spell.Id.IsNone() || bAlready || (Spell.Power <= 0.f && Spell.Status == EEvsStatusKind::None))
+		{
+			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の ID が空か重複しているか、威力も状態異常もありません"), *Spell.Id.ToString()));
+		}
+	}
+	for (const FEvsUnitTypeDef& Type : UnitTypes)
+	{
+		if (Type.Spells.Num() > 4)
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の魔法は 4 つまでです"), *Type.Id.ToString()));
+		}
+		for (const FName SpellId : Type.Spells)
+		{
+			if (!SpellIds.Contains(SpellId))
+			{
+				OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の魔法「%s」が spells.json にありません"), *Type.Id.ToString(), *SpellId.ToString()));
+			}
+		}
+	}
+	for (const FEvsBehaviorProgram& Program : Behaviors)
+	{
+		for (const FEvsBehaviorBlock& Block : Program.Blocks)
+		{
+			if (!Block.Spell.IsNone() && !SpellIds.Contains(Block.Spell))
+			{
+				OutErrors.Add(FString::Printf(TEXT("behaviors.json: %s の魔法「%s」が spells.json にありません"), *Program.Name, *Block.Spell.ToString()));
+			}
+		}
+	}
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
 	{
 		if (!Type.VisualShape.IsEmpty() && Type.VisualShape != TEXT("Cube") && Type.VisualShape != TEXT("Sphere") && Type.VisualShape != TEXT("Cylinder") && Type.VisualShape != TEXT("Cone"))
@@ -202,6 +239,11 @@ const FEvsUnitTypeDef* FEvsMasterData::FindUnitType(FName Id, int32* OutIndex) c
 const FEvsQuestDef* FEvsMasterData::FindQuest(FName Id) const
 {
 	return Quests.FindByPredicate([Id](const FEvsQuestDef& Quest) { return Quest.Id == Id; });
+}
+
+const FEvsSpellDef* FEvsMasterData::FindSpell(FName Id) const
+{
+	return Spells.FindByPredicate([Id](const FEvsSpellDef& Spell) { return Spell.Id == Id; });
 }
 
 // ---------------- UEvsMasterDataSubsystem ----------------

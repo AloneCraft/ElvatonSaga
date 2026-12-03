@@ -237,17 +237,46 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.Agility = FMath::Max(0.f, Params.Agility);
 
 	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Entity);
-	Spell.Power = FMath::Max(0.f, Params.SpellPower);
-	Spell.RadiusCm = FMath::Max(50.f, Params.SpellRadiusCm);
-	Spell.RangeCm = FMath::Max(100.f, Params.SpellRangeCm);
-	Spell.CooldownSec = FMath::Max(0.5f, Params.SpellCooldownSec);
-	Spell.Element = Params.SpellElement;
-	Spell.Status = Params.SpellStatus;
-	Spell.StatusSec = FMath::Max(0.f, Params.SpellStatusSec);
-	Spell.StatusMagnitude = FMath::Max(0.f, Params.SpellStatusMagnitude);
 	Spell.MaxMp = FMath::Max(0.f, Params.MaxMp);
 	Spell.Mp = Spell.MaxMp;
-	Spell.MpCost = FMath::Max(0.f, Params.SpellMpCost);
+	Spell.SlotCount = 0;
+	auto AddSlot = [&Spell](const FEvsSpellSlot& In)
+	{
+		if (Spell.SlotCount >= FEvsSpellFragment::MaxSlots)
+		{
+			return;
+		}
+		FEvsSpellSlot& Slot = Spell.Slots[Spell.SlotCount++];
+		Slot = In;
+		Slot.Power = FMath::Max(0.f, In.Power);
+		Slot.RadiusCm = FMath::Max(50.f, In.RadiusCm);
+		Slot.RangeCm = FMath::Max(100.f, In.RangeCm);
+		Slot.CooldownSec = FMath::Max(0.5f, In.CooldownSec);
+		Slot.StatusSec = FMath::Max(0.f, In.StatusSec);
+		Slot.StatusMagnitude = FMath::Max(0.f, In.StatusMagnitude);
+		Slot.MpCost = FMath::Max(0.f, In.MpCost);
+		Slot.NextTime = 0.0;
+	};
+	for (const FEvsSpellSlot& In : Params.Spells)
+	{
+		AddSlot(In);
+	}
+	if (Spell.SlotCount == 0 && EvsSpell::HasSpell(Params.SpellPower, Params.SpellStatus))
+	{
+		// 前の書き方（魔法 1 つ）。
+		FEvsSpellSlot Legacy;
+		Legacy.Power = Params.SpellPower;
+		Legacy.RadiusCm = Params.SpellRadiusCm;
+		Legacy.RangeCm = Params.SpellRangeCm;
+		Legacy.CooldownSec = Params.SpellCooldownSec;
+		Legacy.Element = Params.SpellElement;
+		Legacy.Status = Params.SpellStatus;
+		Legacy.StatusSec = Params.SpellStatusSec;
+		Legacy.StatusMagnitude = Params.SpellStatusMagnitude;
+		Legacy.MpCost = Params.SpellMpCost;
+		AddSlot(Legacy);
+	}
+	EvsSpell::Activate(Spell, Spell.SlotCount > 0 ? 0 : INDEX_NONE);
 
 	// 探す時刻を人ごとにずらし、同じフレームに探索が集中しないようにする。
 	const double Now = GetWorld()->GetTimeSeconds();

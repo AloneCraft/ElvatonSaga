@@ -1566,6 +1566,101 @@ bool FEvsMassEvadeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 複数の魔法（DEC-213）：ブロックで選んだ魔法を唱え、選ばなければ自動（固まった敵には範囲の広い魔法、
+// そうでなければ威力の強い魔法。MP が足りて待ち時間の明けたものを先に。ストップは自動では選ばない）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpellChoiceTest, "Evs.Mass.Sim.SpellChoice", EvsMassTestFlags)
+bool FEvsMassSpellChoiceTest::RunTest(const FString& Parameters)
+{
+	FEvsSpellFragment S;
+	auto Slot = [](const TCHAR* Id, float Power, float RadiusCm, float MpCost, EEvsStatusKind Status = EEvsStatusKind::None)
+	{
+		FEvsSpellSlot Out;
+		Out.Id = Id;
+		Out.Power = Power;
+		Out.RadiusCm = RadiusCm;
+		Out.MpCost = MpCost;
+		Out.Status = Status;
+		Out.StatusSec = Status != EEvsStatusKind::None ? 5.f : 0.f;
+		return Out;
+	};
+	S.Slots[0] = Slot(TEXT("flare"), 1.6f, 100.f, 8.f);
+	S.Slots[1] = Slot(TEXT("meta_flare"), 1.2f, 600.f, 30.f);
+	S.Slots[2] = Slot(TEXT("stop"), 0.f, 300.f, 6.f, EEvsStatusKind::Stop);
+	S.SlotCount = 3;
+	S.MaxMp = 100.f;
+	S.Mp = 100.f;
+	TestEqual(TEXT("敵が少なければ、威力の強い単発（フレア）"), EvsSpell::ChooseSlot(S, NAME_None, 1, 0.0), 0);
+	TestEqual(TEXT("敵が 3 人以上固まっていれば、範囲の広い魔法（メタフレア）"), EvsSpell::ChooseSlot(S, NAME_None, 3, 0.0), 1);
+	TestEqual(TEXT("ブロックで選んだ魔法（ストップ）"), EvsSpell::ChooseSlot(S, TEXT("stop"), 5, 0.0), 2);
+	TestEqual(TEXT("持っていない魔法を選ぶと、唱えない"), EvsSpell::ChooseSlot(S, TEXT("zan"), 1, 0.0), INDEX_NONE);
+	S.Mp = 10.f;
+	TestEqual(TEXT("MP が足りなければ、足りる魔法（フレア）"), EvsSpell::ChooseSlot(S, NAME_None, 3, 0.0), 0);
+	S.Mp = 100.f;
+	S.Slots[0].NextTime = 10.0;
+	TestEqual(TEXT("強い魔法が待ち時間なら、明けている魔法を先に"), EvsSpell::ChooseSlot(S, NAME_None, 1, 1.0), 1);
+	S.Mp = 0.f;
+	TestEqual(TEXT("どれも MP が足りなければ、唱えない"), EvsSpell::ChooseSlot(S, NAME_None, 1, 0.0), INDEX_NONE);
+	FEvsSpellFragment StopOnly;
+	StopOnly.Slots[0] = Slot(TEXT("stop"), 0.f, 300.f, 6.f, EEvsStatusKind::Stop);
+	StopOnly.SlotCount = 1;
+	TestEqual(TEXT("被害を出す魔法を持たない人は、最初の魔法"), EvsSpell::ChooseSlot(StopOnly, NAME_None, 1, 0.0), 0);
+	EvsSpell::Activate(S, 1);
+	TestTrue(TEXT("選んだ魔法の値が写る"), S.ActiveSlot == 1 && S.Power == 1.2f && S.RadiusCm == 600.f && S.MpCost == 30.f);
+	EvsSpell::Activate(S, INDEX_NONE);
+	TestTrue(TEXT("選ばなければ唱えない"), !EvsSpell::HasSpell(S.Power, S.Status));
+
+	// ワールドで：神官（フレアとストップ）に、ブロックでストップを選ばせると、ストップを唱える（被害は出ない）。
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	FEvsBehaviorProgram StopProgram = MakeSingleAction(TEXT("test_cast_stop_choice"), EEvsAction::CastSpell);
+	StopProgram.Blocks[0].Spell = TEXT("stop");
+	TArray<FString> Errors;
+	const int32 StopIndex = Units->RegisterBehaviorProgram(StopProgram, Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_choice"), EEvsAction::HoldPosition), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), StopIndex != INDEX_NONE && IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	FEvsUnitSpawnParams Priest = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), StopIndex);
+	Priest.SpeedCm = 0.f;
+	Priest.MaxMp = 100.f;
+	FEvsSpellSlot Flare = Slot(TEXT("flare"), 1.6f, 100.f, 8.f);
+	Flare.RangeCm = 1500.f;
+	Flare.CooldownSec = 3.f;
+	FEvsSpellSlot Stop = Slot(TEXT("stop"), 0.f, 300.f, 6.f, EEvsStatusKind::Stop);
+	Stop.RangeCm = 1500.f;
+	Stop.CooldownSec = 30.f;
+	Priest.Spells = { Flare, Stop };
+	const int32 PriestId = Units->SpawnUnit(Priest);
+	FEvsUnitSpawnParams Foe = MakeTestUnit(EEvsTeam::Enemy, FVector(1000.0, 0.0, 0.0), IdleIndex);
+	Foe.MaxHp = 1000.f;
+	const int32 FoeId = Units->SpawnUnit(Foe);
+	for (int32 Frame = 0; Frame < 60 * 3 && Units->SpellCastCount == 0; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	for (int32 Wait = 0; Wait < 60 * 2 && Units->Projectiles.Num() > 0; ++Wait)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	float Remaining = 0.f, Hp = 0.f, MaxHp = 0.f, Mp = 0.f, MaxMp = 0.f;
+	TestTrue(TEXT("選んだストップを唱えて、敵が止まる"), Units->GetUnitStatus(FoeId, EEvsStatusKind::Stop, Remaining));
+	TestTrue(TEXT("フレアは唱えていない（被害が無い）"), Units->GetUnitHealth(FoeId, Hp, MaxHp) && Hp == MaxHp);
+	TestTrue(FString::Printf(TEXT("ストップの MP（6）だけ減る（%.0f）"), Mp), Units->GetUnitMp(PriestId, Mp, MaxMp) && Mp == 94.f);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSmallBattleTest, "Evs.Mass.Sim.SmallBattle", EvsMassTestFlags)
 bool FEvsMassSmallBattleTest::RunTest(const FString& Parameters)
 {

@@ -22,6 +22,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	TArray<FEvsBehaviorProgram> Behaviors;
 	FEvsScenarioDef Scenario;
 	FEvsBattleTalkFile BattleTalk;
+	TArray<FEvsSpellDef> Spells;	// 魔法の定義（DEC-213）
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
 	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);
@@ -29,6 +30,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	const FEvsItemDef* FindItem(FName Id) const;
 	const FEvsUnitTypeDef* FindUnitType(FName Id, int32* OutIndex = nullptr) const;
 	const FEvsQuestDef* FindQuest(FName Id) const;
+	const FEvsSpellDef* FindSpell(FName Id) const;
 };
 
 // マスターデータ（仕様書 18.05）。起動時に GameData/ を読む。
