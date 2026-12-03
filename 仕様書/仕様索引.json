@@ -4149,7 +4149,7 @@
       "parent_id": "EVS-SPEC-000089",
       "depth": 2,
       "revision": "1.3",
-      "updated_at": "2026-12-03",
+      "updated_at": "2026-12-04",
       "structure_status": "承認済み",
       "content_status": "一部確定・設計案あり",
       "implementation_status": "未確認",
@@ -4169,8 +4169,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/07_城・要塞/概要.md",
-      "sha256": "bf74c69d0ebfe3ea4eac3dad229fd439547b3f75d1b9e47dd06fbfe4cbf4b96c",
-      "size_bytes": 6668
+      "sha256": "176e995534d8bc5f2a605b0f7fd30fdb83160f01ec46bd5ab9a5f5717994484c",
+      "size_bytes": 7021
     },
     {
       "spec_id": "EVS-SPEC-000115",
