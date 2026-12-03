@@ -165,9 +165,19 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 		UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
 		const int32 KillerPersonId = Units ? Units->GetUnitPersonId(Death.KillerUnitId) : 0;
 		const EvsGrowth::FExpResult Exp = Party->AwardExp(Type->ExpReward, KillerPersonId);
-		if (Exp.HeroLevelUps > 0 && Notice)
+		if (Exp.HeroLevelUps > 0)
 		{
-			Notice->Post(TEXT("主人公のレベルが上がった"));
+			if (Notice)
+			{
+				Notice->Post(TEXT("主人公のレベルが上がった"));
+			}
+			// 強さをすぐ反映する（以前は傭兵の階級が上がったときだけ反映し、主人公は装備を替えるまで強くならなかった）。
+			const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Party->GetRoster());
+			AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+			if (Hero && GameMode)
+			{
+				GameMode->RefreshMemberStats(Hero->PersonId);
+			}
 		}
 		if (Exp.RankUps > 0)
 		{

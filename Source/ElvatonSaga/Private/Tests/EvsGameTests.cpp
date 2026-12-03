@@ -1286,6 +1286,42 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("名簿が最初に戻る（雇った傭兵はいない）"), Party->GetRoster().Members.Num(), InitialRoster);
 		TestEqual(TEXT("号令が追従に戻る"), Units->GetPartyOrder(), EEvsPartyOrder::Follow);
 		TestTrue(TEXT("仲間がワールドへ出し直される"), Party->GetRoster().Members.ContainsByPredicate([GameMode](const FEvsPartyMember& M) { return !M.Protagonist && GameMode->FindCompanionUnitId(M.PersonId) != 0; }));
+		// 主人公がレベルアップしたら、戦いの能力（最大体力・攻撃）がすぐ上がる。
+		// 以前は、傭兵の階級が上がったときしか能力を更新せず、主人公は装備を替えるまで強くならなかった（2026-12-03 に見つけた不具合）。
+		{
+			UEvsPartySubsystem* HeroParty = GameInstance->GetSubsystem<UEvsPartySubsystem>();
+			// 試験のワールドには主人公のアクターがいないので、ここで出す（始まるときに人物として登録される）。試験の終わりまで残す。
+			AEvsPlayerCharacter* HeroActor = World->SpawnActor<AEvsPlayerCharacter>(AEvsPlayerCharacter::StaticClass(), Leader + FVector(0.0, 0.0, 200.0), FRotator::ZeroRotator);
+			const int32 HeroUnit = HeroActor ? HeroActor->GetUnitId() : 0;
+			int32 ExpEnemyType = INDEX_NONE;
+			for (int32 Index = 0; Index < Master->Get().UnitTypes.Num() && ExpEnemyType == INDEX_NONE; ++Index)
+			{
+				const FEvsUnitTypeDef& T = Master->Get().UnitTypes[Index];
+				ExpEnemyType = (T.Team == EEvsTeam::Enemy && T.ExpReward > 0) ? Index : INDEX_NONE;
+			}
+			auto FindHero = [HeroParty]() { return HeroParty->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.Protagonist; }); };
+			float MaxHpBefore = 0.f, AttackBefore = 0.f, DefenseBefore = 0.f;
+			const bool bHasParty = TestNotNull(TEXT("仲間の名簿がある"), HeroParty) && TestNotNull(TEXT("名簿に主人公がいる"), FindHero());
+			const bool bHasHeroUnit = TestTrue(TEXT("主人公の人物がワールドにいる"), HeroUnit != 0 && Units->GetUnitCombatStats(HeroUnit, MaxHpBefore, AttackBefore, DefenseBefore));
+			if (TestTrue(TEXT("経験値をくれる敵の種類がある"), ExpEnemyType != INDEX_NONE) && bHasParty && bHasHeroUnit)
+			{
+				const int32 LevelBefore = FindHero()->Level;
+				// レベルアップの直前まで経験値を足す（ここでは上がらない）。
+				HeroParty->AwardExp(FMath::Max(0, EvsGrowth::ExpToNextLevel(LevelBefore) - FindHero()->Exp - 1), 0);
+				// 主人公が敵を倒した知らせを送る。
+				FEvsUnitDeath Death;
+				Death.UnitId = 987654;
+				Death.TypeIndex = ExpEnemyType;
+				Death.KillerUnitId = HeroUnit;
+				Death.Team = EEvsTeam::Enemy;
+				Units->OnUnitDied.Broadcast(Death);
+				float MaxHpAfter = 0.f, AttackAfter = 0.f, DefenseAfter = 0.f;
+				Units->GetUnitCombatStats(HeroUnit, MaxHpAfter, AttackAfter, DefenseAfter);
+				TestEqual(TEXT("敵を倒して主人公のレベルが 1 上がる"), FindHero()->Level, LevelBefore + 1);
+				TestTrue(FString::Printf(TEXT("レベルアップで主人公の攻撃がすぐ上がる（%.1f → %.1f）"), AttackBefore, AttackAfter), AttackAfter > AttackBefore);
+				TestTrue(FString::Printf(TEXT("レベルアップで主人公の最大体力がすぐ上がる（%.0f → %.0f）"), MaxHpBefore, MaxHpAfter), MaxHpAfter > MaxHpBefore);
+			}
+		}
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;
