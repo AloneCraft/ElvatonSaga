@@ -1,5 +1,6 @@
 #include "EvsUnitVisualizer.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsCombatMath.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -74,6 +75,7 @@ void AEvsUnitVisualizer::BeginPlay()
 	EnemyModel = EvsVisual::LoadMannequin(true);
 	IdleAnim = EvsVisual::LoadMannequinAnim(TEXT("Idle"));
 	WalkAnim = EvsVisual::LoadMannequinAnim(TEXT("Walk"));
+	DodgeAnim = EvsVisual::LoadMannequinAnim(TEXT("Dodge"));
 	if (!AllyModel || !EnemyModel)
 	{
 		UE_LOG(LogEvsMass, Warning, TEXT("マネキンの素材（/Game/Characters/Mannequins）を読めません。人物は陣営の色の円柱で描きます（Tools/setup_mannequin.bat で写せます）"));
@@ -273,6 +275,8 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 	TArray<TObjectPtr<USkeletalMeshComponent>>& Bodies = bAlly ? AllyBodies : EnemyBodies;
 	TArray<FVector>& Last = bAlly ? AllyLast : EnemyLast;
 	TArray<bool>& Walking = bAlly ? AllyWalking : EnemyWalking;
+	TArray<double>& DodgeUntil = bAlly ? AllyDodgeUntil : EnemyDodgeUntil;
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	USkeletalMesh* Model = bAlly ? AllyModel : EnemyModel;
 	// 部品は最大 MaxBodiesPerTeam 個まで作って使い回す（毎フレーム作ったり消したりしない）。余った部品は隠す。
 	while (Bodies.Num() < Nearest.Num())
@@ -293,6 +297,7 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 		Bodies.Add(Body);
 		Last.Add(FVector::ZeroVector);
 		Walking.Add(false);
+		DodgeUntil.Add(-1.0);
 	}
 	for (int32 K = 0; K < Bodies.Num(); ++K)
 	{
@@ -318,6 +323,23 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 		// 部品の受け持ちが別の人へ移ったとき（前の位置から大きく離れた）は、歩いたとはみなさない。
 		const double Moved = FVector::Dist2D(Feet, Last[K]);
 		const bool bWalk = !Last[K].IsZero() && Moved > WalkThresholdCm && Moved < 300.0;
+		// 攻撃をよけた人（DEC-213）は、よける動きを少しの間流す。その間は歩き・待機に戻さない。
+		const bool bDodging = DodgeAnim && DodgeLocations.ContainsByPredicate([&Feet](const FVector& D) { return FVector::DistSquared2D(D, Feet) < 25.0; });
+		if (bDodging && Now >= DodgeUntil[K])
+		{
+			Body->PlayAnimation(DodgeAnim, false);
+			DodgeUntil[K] = Now + EvsCombat::DodgeShowSec;
+		}
+		if (Now < DodgeUntil[K])
+		{
+			Last[K] = Feet;
+			continue;
+		}
+		if (DodgeUntil[K] >= 0.0)
+		{
+			DodgeUntil[K] = -1.0;
+			Walking[K] = !bWalk;	// 流し終えたら、いまの速さに合う動きへ戻す
+		}
 		if (bWalk != Walking[K])
 		{
 			if (UAnimSequence* Anim = bWalk ? WalkAnim : IdleAnim)

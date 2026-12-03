@@ -137,6 +137,8 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	float ResistIce = 1.f;
 	// 攻撃（近接・矢）が当たると付ける毒の重さ。0 なら付けない（原作の図鑑の敵。DEC-209）。
 	int32 HitPoisonLevel = 0;
+	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある（EvsCombat::EvadeChance）。
+	float Agility = 0.f;
 };
 
 // 魔法（仕様書 07.04）。Power が 0 の人は魔法を使えない。資源は持たず、待ち時間だけ（DEC-105）。

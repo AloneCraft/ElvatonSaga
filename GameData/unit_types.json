@@ -8,6 +8,7 @@
       "maxHp": 800,
       "attack": 47,
       "defense": 47,
+      "agility": 55,
       "rangeM": 1.6,
       "intervalSec": 0.45,
       "speedM": 6.0,

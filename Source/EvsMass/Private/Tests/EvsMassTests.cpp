@@ -1467,6 +1467,105 @@ bool FEvsMassStopSpellTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 速さで攻撃が外れる（原作。仕様書 07.06、決定記録 DEC-213）：受ける人が速いと近接・矢・体当たりが外れることがあり、
+// よけている間を知らせる。遅い人・同じ速さの人は外れない。魔法と毒は外れない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassEvadeTest, "Evs.Mass.Sim.Evade", EvsMassTestFlags)
+bool FEvsMassEvadeTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("速さ 55 の人は、速さ 0 の攻撃を 13.75% 外す"), FMath::IsNearlyEqual(EvsCombat::EvadeChance(55.f, 0.f), 0.1375f));
+	TestEqual(TEXT("攻撃する人のほうが速ければ外れない"), EvsCombat::EvadeChance(0.f, 55.f), 0.f);
+	TestEqual(TEXT("同じ速さなら外れない"), EvsCombat::EvadeChance(60.f, 60.f), 0.f);
+	TestEqual(TEXT("外れる確率は 35% まで"), EvsCombat::EvadeChance(1000.f, 0.f), EvsCombat::MaxEvadeChance);
+
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 AttackIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_attack_evade"), EEvsAction::AttackNearest), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_evade"), EEvsAction::HoldPosition), Errors);
+	const int32 CastIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_cast_evade"), EEvsAction::CastSpell), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), AttackIndex != INDEX_NONE && IdleIndex != INDEX_NONE && CastIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	auto Make = [&](EEvsTeam Team, const FVector& At, int32 Behavior, float Agility)
+	{
+		FEvsUnitSpawnParams P = MakeTestUnit(Team, At, Behavior);
+		P.SpeedCm = 0.f;
+		P.MaxHp = 100000.f;
+		P.IntervalSec = 0.2f;
+		P.Agility = Agility;
+		return Units->SpawnUnit(P);
+	};
+	// 速い人（速さ 1000 → 35%）と、遅い人（速さ 0 → 0%）を、それぞれ速さ 0 の敵に殴らせる。
+	Make(EEvsTeam::Enemy, FVector(0.0, 0.0, 0.0), AttackIndex, 0.f);
+	const int32 Fast = Make(EEvsTeam::Ally, FVector(150.0, 0.0, 0.0), IdleIndex, 1000.f);
+	Make(EEvsTeam::Enemy, FVector(0.0, 3000.0, 0.0), AttackIndex, 0.f);
+	const int32 Slow = Make(EEvsTeam::Ally, FVector(150.0, 3000.0, 0.0), IdleIndex, 0.f);
+	TestEqual(TEXT("速さを読める"), Units->GetUnitAgility(Fast), 1000.f);
+	bool bSawDodging = false;
+	for (int32 Frame = 0; Frame < 60 * 20; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		bSawDodging |= Units->IsUnitDodging(Fast);
+		TestFalse(TEXT("遅い人はよけない"), Units->IsUnitDodging(Slow));
+	}
+	float Hp = 0.f, MaxHp = 0.f;
+	Units->GetUnitHealth(Fast, Hp, MaxHp);
+	const float FastTaken = MaxHp - Hp;
+	Units->GetUnitHealth(Slow, Hp, MaxHp);
+	const float SlowTaken = MaxHp - Hp;
+	// 0.2 秒ごとに 20 秒で約 100 回。速い人は 35% ほどをよける。
+	TestTrue(FString::Printf(TEXT("速い人は 100 回ほどのうち 15〜55 回よける（%d 回）"), Units->DodgeCount), Units->DodgeCount >= 15 && Units->DodgeCount <= 55);
+	TestTrue(TEXT("よけている間を知らせる"), bSawDodging);
+	TestTrue(FString::Printf(TEXT("速い人の受けた被害は、遅い人より少ない（%.0f < %.0f）"), FastTaken, SlowTaken), FastTaken > 0.f && FastTaken < SlowTaken);
+	Units->DespawnAllUnits();
+
+	// 魔法は速さで外れない。
+	const int32 DodgesBeforeSpell = Units->DodgeCount;
+	FEvsUnitSpawnParams Caster = MakeTestUnit(EEvsTeam::Enemy, FVector(0.0, 0.0, 0.0), CastIndex);
+	Caster.SpeedCm = 0.f;
+	Caster.SpellPower = 1.f;
+	Caster.SpellRadiusCm = 200.f;
+	Caster.SpellRangeCm = 1500.f;
+	Caster.SpellCooldownSec = 0.5f;
+	Units->SpawnUnit(Caster);
+	const int32 Target = Make(EEvsTeam::Ally, FVector(1000.0, 0.0, 0.0), IdleIndex, 1000.f);
+	for (int32 Frame = 0; Frame < 60 * 5; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	Units->GetUnitHealth(Target, Hp, MaxHp);
+	TestTrue(FString::Printf(TEXT("魔法が何度も当たった（%d 回唱え、被害 %.0f）"), Units->SpellCastCount, MaxHp - Hp), Units->SpellCastCount >= 5 && MaxHp - Hp > 0.f);
+	TestEqual(TEXT("魔法は速さで外れない"), Units->DodgeCount, DodgesBeforeSpell);
+	Units->DespawnAllUnits();
+
+	// 主人公の体当たり（範囲の攻撃）は、速い相手に外れることがある。
+	const int32 Bumper = Make(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), IdleIndex, 0.f);
+	const int32 Quick = Make(EEvsTeam::Enemy, FVector(100.0, 0.0, 0.0), IdleIndex, 1000.f);
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	const int32 DodgesBeforeBump = Units->DodgeCount;
+	for (int32 Frame = 0; Frame < 100; ++Frame)
+	{
+		Units->QueueAreaAttack(FVector(100.0, 0.0, 0.0), 80.f, EEvsTeam::Ally, 10.f, Bumper);
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	const int32 BumpDodges = Units->DodgeCount - DodgesBeforeBump;
+	TestTrue(FString::Printf(TEXT("体当たり 100 回のうち 15〜55 回は外れる（%d 回）"), BumpDodges), BumpDodges >= 15 && BumpDodges <= 55);
+	Units->GetUnitHealth(Quick, Hp, MaxHp);
+	TestTrue(TEXT("外れなかった体当たりは当たる"), Hp < MaxHp);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSmallBattleTest, "Evs.Mass.Sim.SmallBattle", EvsMassTestFlags)
 bool FEvsMassSmallBattleTest::RunTest(const FString& Parameters)
 {

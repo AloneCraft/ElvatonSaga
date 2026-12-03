@@ -862,6 +862,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Request.Input.Attack = ((Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack) * AttackScale;
 			Request.Input.Defense = Target.TargetDefense;
 			Request.AttackerUnitId = UnitList[It].UnitId;
+			Request.AttackerAgility = Stat.Agility;	// 近接と矢は、受ける人の速さで外れることがある（DEC-213）
 			if (Stat.HitPoisonLevel > 0)
 			{
 				// 原作の図鑑で毒を持つ敵は、当たると毒にする（DEC-209）。被害が通ったときだけ付く。
@@ -978,6 +979,7 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Request.Status = Area.Status;
 			Request.StatusSec = Area.StatusSec;
 			Request.StatusMagnitude = Area.StatusMagnitude;
+			Request.AttackerAgility = Area.AttackerAgility;
 			Units->DamageRequests.Add(Request);
 		});
 	}
@@ -1008,7 +1010,8 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		RequestsByEntity.FindOrAdd(Units->DamageRequests[Index].Target).Add(Index);
 	}
 
-	EntityQuery.ForEachEntityChunk(Context, [Units, &RequestsByEntity, &HealByEntity, &SupportByEntity](FMassExecutionContext& ChunkContext)
+	const double Now = Context.GetWorld()->GetTimeSeconds();
+	EntityQuery.ForEachEntityChunk(Context, [Units, Now, &RequestsByEntity, &HealByEntity, &SupportByEntity](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
 		const TArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetMutableFragmentView<FEvsStatusFragment>();
@@ -1055,6 +1058,16 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			for (const int32 Index : *RequestIndices)
 			{
 				const FEvsDamageRequest& Request = Units->DamageRequests[Index];
+				// 速さで外れる（DEC-213）：近接・矢・体当たりだけ。外れたら被害も状態異常も無く、よける動きを見せる。
+				if (Request.AttackerAgility >= 0.f)
+				{
+					const float Chance = EvsCombat::EvadeChance(Stat.Agility, Request.AttackerAgility);
+					if (Chance > 0.f && Units->EvadeRandom.GetFraction() < Chance)
+					{
+						Units->NoteDodge(UnitList[It].UnitId, Now);
+						continue;
+					}
+				}
 				EvsCombat::FDamageInput Input = Request.Input;
 				Input.TakenScale *= Stat.DamageTakenScale * ResistFor(Stat, Request.Element);
 				const float One = EvsCombat::ComputeDamage(Input, Units->DamageRandom.GetFraction());

@@ -7882,7 +7882,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000250",
@@ -7897,8 +7897,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/06_回避/概要.md",
-      "sha256": "ecc135f3c4728576e147f5cdfdf4f38ae229f2af7c72b2da03ccea077981c193",
-      "size_bytes": 5838
+      "sha256": "7c3d8682b4dd600b00adba84d9688b6d27142229d122c1a79ab8781ad091288d",
+      "size_bytes": 6570
     },
     {
       "spec_id": "EVS-SPEC-000250",

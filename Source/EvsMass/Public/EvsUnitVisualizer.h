@@ -27,6 +27,8 @@ public:
 	void SetInstances(EEvsTeam Team, const TArray<FTransform>& FeetTransforms);
 
 	int32 GetInstanceCount(EEvsTeam Team) const;
+	// よけている人の足元（DEC-213）。SetInstances の前に渡す。同じ位置の部品が、よける動きを少しの間流す。
+	void SetDodgeLocations(const TArray<FVector>& Locations) { DodgeLocations = Locations; }
 	// 見た目が決めてある種類の人物を、種類ごとの形・色・大きさで描く（DEC-178）。この呼び出しに無い種類は消す。
 	void SetTypedInstances(const TMap<int32, TArray<FTransform>>& FeetByType, const TMap<int32, struct FEvsTypeVisual>& Visuals);
 	// 飛んでいる弾を描く（DEC-197）：矢は細い棒、魔法の玉は橙の玉。【仮】形は正式な見た目が決まるまで。
@@ -49,10 +51,13 @@ private:
 	UPROPERTY() TObjectPtr<USkeletalMesh> EnemyModel;
 	UPROPERTY() TObjectPtr<UAnimSequence> IdleAnim;
 	UPROPERTY() TObjectPtr<UAnimSequence> WalkAnim;
+	UPROPERTY() TObjectPtr<UAnimSequence> DodgeAnim;	// よける動き（DEC-213）
+	TArray<FVector> DodgeLocations;
 
 	// 前回の足元の位置と、いま流しているアニメーション（歩くなら true）。並びは SetInstances に渡した順。
 	TArray<FVector> AllyLast, EnemyLast;
 	TArray<bool> AllyWalking, EnemyWalking;
+	TArray<double> AllyDodgeUntil, EnemyDodgeUntil;	// 部品ごとの、よける動きを流し終える時刻（負なら流していない）
 	TArray<FTransform> Scratch;
 
 	// 近い人物の番号（FeetTransforms の添字）にマネキンを当てる。

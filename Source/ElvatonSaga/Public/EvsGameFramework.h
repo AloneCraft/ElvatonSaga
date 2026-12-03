@@ -163,6 +163,10 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> AttackAnims;
 	int32 LastAttackAnim = INDEX_NONE;
 	double AttackAnimUntil = -1.0;
+	// 敵の攻撃をよけたときの動き（DEC-213）。
+	UPROPERTY() TObjectPtr<UAnimSequence> DodgeAnim;
+	double DodgeAnimUntil = -1.0;
+	void UpdateDodgeAnim();
 	int32 BumpAttackCount = 0;
 
 	int32 UnitId = 0;

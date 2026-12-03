@@ -47,7 +47,8 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() EEvsItemKind Kind = EEvsItemKind::Consumable;
 	UPROPERTY() float HealAmount = 0.f;	// 消耗品：使うと回復する体力
 	UPROPERTY() float MpRestore = 0.f;	// 消耗品：使うと回復する MP（クコの水。DEC-177）
-	UPROPERTY() int32 CurePoison = 0;	// 消耗品：使うと全員の毒の重さをこの段だけ下げる（どくけし。DEC-209）
+	UPROPERTY() int32 CurePoison = 0;
+	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）	// 消耗品：使うと全員の毒の重さをこの段だけ下げる（どくけし。DEC-209）
 	UPROPERTY() int32 Price = 0;
 	// 装備品：付けると足される能力（仕様書 10.08）。【暫定】値はすべて仮。
 	UPROPERTY() float AttackBonus = 0.f;
@@ -95,6 +96,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float MaxHp = 100.f;
 	UPROPERTY() float Attack = 10.f;
 	UPROPERTY() float Defense = 0.f;
+	UPROPERTY() float Agility = 0.f;	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある
 	UPROPERTY() float RangeM = 1.5f;
 	UPROPERTY() float IntervalSec = 1.f;
 	UPROPERTY() float SpeedM = 4.5f;

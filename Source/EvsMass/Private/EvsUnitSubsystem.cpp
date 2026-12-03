@@ -234,6 +234,7 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.ResistFire = FMath::Max(0.f, Params.ResistFire);
 	Stat.ResistIce = FMath::Max(0.f, Params.ResistIce);
 	Stat.HitPoisonLevel = FMath::Max(0, Params.HitPoisonLevel);
+	Stat.Agility = FMath::Max(0.f, Params.Agility);
 
 	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Entity);
 	Spell.Power = FMath::Max(0.f, Params.SpellPower);
@@ -706,7 +707,45 @@ void UEvsUnitSubsystem::QueueAreaAttack(const FVector& Center, float RadiusCm, E
 	Area.Attack = Attack;
 	Area.AttackerTeam = AttackerTeam;
 	Area.AttackerUnitId = AttackerUnitId;
+	// ゲームの決まりごとからの範囲の攻撃は、主人公の体当たり（DEC-201）。体の攻撃なので、速さで外れることがある（DEC-213）。
+	Area.AttackerAgility = GetUnitAgility(AttackerUnitId);
 	AreaAttacks.Add(Area);
+}
+
+bool UEvsUnitSubsystem::SetUnitAgility(int32 UnitId, float Agility)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).Agility = FMath::Max(0.f, Agility);
+	return true;
+}
+
+float UEvsUnitSubsystem::GetUnitAgility(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 0.f;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).Agility;
+}
+
+bool UEvsUnitSubsystem::IsUnitDodging(int32 UnitId) const
+{
+	const double* Until = DodgeUntilByUnit.Find(UnitId);
+	const UWorld* World = GetWorld();
+	return Until && World && World->GetTimeSeconds() < *Until;
+}
+
+void UEvsUnitSubsystem::NoteDodge(int32 UnitId, double Now)
+{
+	DodgeUntilByUnit.Add(UnitId, Now + EvsCombat::DodgeShowSec);
+	++DodgeCount;
 }
 
 void UEvsUnitSubsystem::NotifyUnitRemoved(int32 UnitId)
@@ -743,6 +782,21 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 	}
 	if (Visualizer)
 	{
+		// よけている人の今の足元を渡す（同じ位置の部品が、よける動きを流す。DEC-213）。終わった記録は捨てる。
+		TArray<FVector> DodgeLocations;
+		const double Now = World->GetTimeSeconds();
+		FMassEntityManager* EntityManager = GetEntityManager();
+		for (auto It = DodgeUntilByUnit.CreateIterator(); It; ++It)
+		{
+			const FUnitRecord* Record = Units.Find(It.Key());
+			if (Now >= It.Value() || !Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+			DodgeLocations.Add(EntityManager->GetFragmentDataChecked<FTransformFragment>(Record->Entity).GetTransform().GetLocation());
+		}
+		Visualizer->SetDodgeLocations(DodgeLocations);
 		Visualizer->SetInstances(EEvsTeam::Ally, AllyTransforms);
 		Visualizer->SetInstances(EEvsTeam::Enemy, EnemyTransforms);
 		Visualizer->SetTypedInstances(TypedTransforms, TypeVisuals);

@@ -671,6 +671,7 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.MaxHp = Type.MaxHp * Scale + Bonus.MaxHp;
 	Params.Attack = Type.Attack * Scale + Bonus.Attack;
 	Params.Defense = Type.Defense * Scale + Bonus.Defense;
+	Params.Agility = Type.Agility * Scale + Bonus.Agility;
 	Params.RangeCm = Type.RangeM * 100.f;
 	if (Bonus.BowRangeM > 0.f)
 	{
@@ -806,6 +807,7 @@ FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEv
 		{
 			Bonus.Defense += Item->DefenseBonus;
 			Bonus.MaxHp += Item->MaxHpBonus;
+			Bonus.Agility += Item->AgilityBonus;
 			if (Id == Member.Bow)
 			{
 				Bonus.BowAttack += Item->AttackBonus;	// 弓の攻撃は遠くの攻撃だけに効く（DEC-174）

@@ -66,6 +66,7 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float SpellStatusSec = 0.f;
 	float SpellStatusMagnitude = 0.f;
 	int32 HitPoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（DEC-209）
+	float Agility = 0.f;		// 速さ（すばやさ。DEC-213）
 	int32 BehaviorIndex = 0;
 	bool bActorDriven = false;	// 位置をアクターが決める（主人公）
 };
@@ -90,6 +91,8 @@ struct FEvsDamageRequest
 	FMassEntityHandle Target;
 	EvsCombat::FDamageInput Input;
 	int32 AttackerUnitId = 0;
+	// 攻撃する人の速さ。0 以上なら、受ける人の速さで外れることがある（近接・矢・体当たり）。負なら外れない（毒・魔法。DEC-213）。
+	float AttackerAgility = -1.f;
 	EEvsElement Element = EEvsElement::None;
 	// 当たったときに付ける状態異常（被害が 0 なら付けない）。
 	EEvsStatusKind Status = EEvsStatusKind::None;
@@ -125,6 +128,7 @@ struct FEvsAreaAttack
 	EEvsStatusKind Status = EEvsStatusKind::None;
 	float StatusSec = 0.f;
 	float StatusMagnitude = 0.f;
+	float AttackerAgility = -1.f;	// FEvsDamageRequest と同じ（主人公の体当たりは 0 以上、魔法は負）
 };
 
 struct FEvsSpatialEntry
@@ -299,6 +303,11 @@ public:
 	int32 CureUnitPoison(int32 UnitId, int32 Levels);
 	// 強化などで決まる、攻撃の倍率（DEC-202）。単位が無ければ 1。
 	float GetUnitAttackScale(int32 UnitId) const;
+	// 速さ（すばやさ。DEC-213）を読む・変える。装備や成長で変わったときに使う。
+	bool SetUnitAgility(int32 UnitId, float Agility);
+	float GetUnitAgility(int32 UnitId) const;
+	// 攻撃をよけている最中か（よけてから EvsCombat::DodgeShowSec の間。よける動きを見せるのに使う）。
+	bool IsUnitDodging(int32 UnitId) const;
 	// 状態異常を付ける（試験と、ゲームの決まりごとから。人物の処理の最中には使わない）。付けたら true。
 	bool AddUnitStatus(int32 UnitId, EEvsStatusKind Kind, float Sec, float Magnitude);
 	// 能力（最大体力・攻撃・防御）を読む・変える。装備を付け替えたときに使う。
@@ -374,6 +383,12 @@ public:
 	int32 StatusAppliedCount = 0;
 	// 被害のゆらぎの乱数。被害の処理はゲームの流れの上で動くので、種を決めれば結果は毎回同じになる。
 	FRandomStream DamageRandom = FRandomStream(20261128);
+	// 速さで外れるかを決める乱数（被害のゆらぎとは分け、ほかの結果の並びを変えない。DEC-213）。
+	FRandomStream EvadeRandom = FRandomStream(20261203);
+	// よけた回数の合計と、よけている人（人物の番号 → よける動きを見せ終える時刻）。
+	int32 DodgeCount = 0;
+	TMap<int32, double> DodgeUntilByUnit;
+	void NoteDodge(int32 UnitId, double Now);
 	TArray<FEvsAreaAttack> AreaAttacks;
 	// 飛んでいる弾（DEC-197）。攻撃の処理が足し、被害の処理が進めて着いたら当てる。
 	TArray<FEvsProjectile> Projectiles;

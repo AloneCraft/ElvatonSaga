@@ -435,6 +435,8 @@ UAnimSequence* EvsVisual::LoadMannequinAnim(const TCHAR* Name)
 		: N == TEXT("Attack3") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03.MM_Attack_03")
 		: N == TEXT("AttackCharged") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack.MM_ChargedAttack")
 		: N == TEXT("Jog") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd")
+		// よける動き（DEC-213）。【仮】後ろへ下がる走りの動きで代える（よけ専用の素材が無いため）。
+		: N == TEXT("Dodge") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd.MF_Unarmed_Jog_Bwd")
 		: TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle");
 	return LoadObject<UAnimSequence>(nullptr, Path);
 }

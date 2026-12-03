@@ -23,6 +23,17 @@ namespace EvsCombat
 		float TakenScale = 1.f;
 	};
 
+	// 速さで攻撃が外れる確率（原作の「すばやさが高いと、敵の攻撃を受けないことがある」。DEC-213）。
+	// 【仮】（受ける人の速さ − 攻撃する人の速さ）÷ EvadeDivisor を、0〜MaxEvadeChance に収める。
+	constexpr float EvadeDivisor = 400.f;
+	constexpr float MaxEvadeChance = 0.35f;
+	inline float EvadeChance(float DefenderAgility, float AttackerAgility)
+	{
+		return FMath::Clamp((DefenderAgility - AttackerAgility) / EvadeDivisor, 0.f, MaxEvadeChance);
+	}
+	// よけた動きを見せる時間（秒）。【仮】
+	constexpr float DodgeShowSec = 0.5f;
+
 	// Roll は 0〜1 の一様な乱数。VarianceMin〜VarianceMax のゆらぎに引き伸ばす。
 	// 攻撃・威力・受ける側の倍率のどれかが 0 以下なら 0 を返す（当たっても被害がない）。
 	EVSMASS_API float ComputeDamage(const FDamageInput& In, float Roll);

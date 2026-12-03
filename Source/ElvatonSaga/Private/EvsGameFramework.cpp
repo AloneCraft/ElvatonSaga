@@ -412,6 +412,7 @@ void AEvsPlayerCharacter::BeginPlay()
 				AttackAnims.Add(Anim);
 			}
 		}
+		DodgeAnim = EvsVisual::LoadMannequinAnim(TEXT("Dodge"));
 		UpdateLocomotionAnim();
 		Body->SetVisibility(false);
 	}
@@ -549,7 +550,23 @@ void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TryBumpAttack();
+	UpdateDodgeAnim();
 	UpdateLocomotionAnim();
+}
+
+void AEvsPlayerCharacter::UpdateDodgeAnim()
+{
+	// 敵の攻撃が速さで外れた（DEC-213）：よける動きを少しの間流す。流している間は、歩きの動きに戻さない。
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!DodgeAnim || UnitId == 0 || !Units || Now < DodgeAnimUntil || !Units->IsUnitDodging(UnitId))
+	{
+		return;
+	}
+	GetMesh()->PlayAnimation(DodgeAnim, false);
+	DodgeAnimUntil = Now + EvsCombat::DodgeShowSec;
+	AttackAnimUntil = FMath::Max(AttackAnimUntil, DodgeAnimUntil);
+	PlayingLocomotion = NAME_None;
 }
 
 void AEvsPlayerCharacter::UpdateLocomotionAnim()
@@ -2959,7 +2976,8 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 		UnitId = *Found;
 	}
 	if (UnitId == 0 || !Units->SetUnitCombatStats(UnitId, Params.MaxHp, Params.Attack, Params.Defense)
-		|| !Units->SetUnitAttackModes(UnitId, Params.RangeCm, Params.MeleeAttack, Params.MeleeRangeCm))
+		|| !Units->SetUnitAttackModes(UnitId, Params.RangeCm, Params.MeleeAttack, Params.MeleeRangeCm)
+		|| !Units->SetUnitAgility(UnitId, Params.Agility))
 	{
 		return false;
 	}
