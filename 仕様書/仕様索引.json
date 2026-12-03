@@ -15872,7 +15872,7 @@
       "parent_id": "EVS-SPEC-000513",
       "depth": 3,
       "revision": "1.2",
-      "updated_at": "2026-12-03",
+      "updated_at": "2026-12-04",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -15889,8 +15889,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/01_タイトル画面/01_開始・再開の導線.md",
-      "sha256": "3448d1fa533faacd1ac1ebde4679d918d7775e43024cc394b92fe3c1868ed688",
-      "size_bytes": 4504
+      "sha256": "d256e26891b021d196180c9d9acffca486a2b21a1d32e921e6c4435788b6aaf4",
+      "size_bytes": 4667
     },
     {
       "spec_id": "EVS-SPEC-000515",

@@ -15,7 +15,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Input/SButton.h"
 #include "EngineUtils.h"
@@ -196,63 +195,6 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.85f))
 					.Text_Lambda([this]() { return GetChoiceFooter(EChoiceBox::Title); })
-				]
-			]
-		]
-		// 名前の画面（DEC-187）：題名の上に、主人公の名前を入れる欄を出す。原作どおり 5 文字まで。
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
-		[
-			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.9f))
-			.Padding(24.f)
-			.Visibility(this, &SEvsHudWidget::GetNameEntryVisibility)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 12.f)
-				[
-					SNew(STextBlock).Font(HudFont(20)).ColorAndOpacity(FLinearColor::White)
-					.Text(FText::FromString(FString::Printf(TEXT("なまえを いれてください（%d もじまで）"), EvsParty::MaxHeroNameLength)))
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-				[
-					SNew(SBox).WidthOverride(360.f)
-					[
-						SAssignNew(NameBox, SEditableTextBox)
-						.Font(HudFont(24))
-						.HintText(FText::FromString(TEXT("入れなければ 主人公")))
-						.RevertTextOnEscape(false)
-						.OnTextChanged(this, &SEvsHudWidget::OnNameChanged)
-						.OnTextCommitted(this, &SEvsHudWidget::OnNameCommitted)
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 12.f, 0.f, 0.f)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
-					[
-						SNew(SButton)
-						.OnClicked_Lambda([this]()
-						{
-							if (NameBox.IsValid())
-							{
-								OnNameChanged(NameBox->GetText());
-							}
-							if (AEvsPlayerController* PC = GetEvsController())
-							{
-								PC->ConfirmNameEntry();
-							}
-							return FReply::Handled();
-						})
-						[
-							SNew(STextBlock).Font(HudFont(16)).Text(FText::FromString(TEXT("きめる")))
-						]
-					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-					[
-						SNew(STextBlock).Font(HudFont(16)).ColorAndOpacity(FLinearColor(0.85f, 0.85f, 0.9f))
-						.Text(FText::FromString(TEXT("Enter きめる / Esc もどる")))
-					]
 				]
 			]
 		]
@@ -532,7 +474,7 @@ const UEvsScreenFlowSubsystem* SEvsHudWidget::GetFlow() const
 EVisibility SEvsHudWidget::GetTitleVisibility() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
-	return (Flow && (Flow->GetState().Screen == EEvsScreen::Title || Flow->GetState().Screen == EEvsScreen::NameEntry)) ? EVisibility::Visible : EVisibility::Collapsed;
+	return (Flow && (Flow->GetState().Screen == EEvsScreen::Title)) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SEvsHudWidget::GetMenuVisibility() const
@@ -545,7 +487,7 @@ EVisibility SEvsHudWidget::GetPlayingHudVisibility() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
 	// 題名と、題名から開いた「つづきから」の枠の画面では、遊ぶ画面の表示を隠す。
-	const bool bTitleLike = Flow && (Flow->GetState().Screen == EEvsScreen::Title || Flow->GetState().Screen == EEvsScreen::NameEntry
+	const bool bTitleLike = Flow && (Flow->GetState().Screen == EEvsScreen::Title
 		|| (Flow->GetState().Screen == EEvsScreen::SaveSlots && Flow->GetState().bSlotsLoad));
 	return bTitleLike ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
 }
@@ -628,7 +570,7 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 	{
 		const bool bCanContinue = Flow->CanContinue();
 		OutHeader = Flow->IsGameOver() ? TEXT("ゲームオーバー") : TEXT("");
-		OutRows = { TEXT("はじめから（名前を入れる）"), bCanContinue ? TEXT("つづきから（記録を選ぶ）") : TEXT("つづきから（記録がありません）") };
+		OutRows = { TEXT("はじめから"), bCanContinue ? TEXT("つづきから（記録を選ぶ）") : TEXT("つづきから（記録がありません）") };
 		OutFooter = TEXT("クリックで選ぶ / Enter はじめから / C つづきから");
 		return EChoiceBox::Title;
 	}
@@ -923,63 +865,10 @@ FReply SEvsHudWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 	return FReply::Unhandled();
 }
 
-EVisibility SEvsHudWidget::GetNameEntryVisibility() const
-{
-	const UEvsScreenFlowSubsystem* Flow = GetFlow();
-	return (Flow && Flow->GetState().Screen == EEvsScreen::NameEntry) ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
 AEvsPlayerController* SEvsHudWidget::GetEvsController() const
 {
 	const AEvsHUD* Hud = OwnerHud.Get();
 	return Hud ? Cast<AEvsPlayerController>(Hud->GetOwningPlayerController()) : nullptr;
-}
-
-void SEvsHudWidget::ClearNameBox()
-{
-	if (NameBox.IsValid())
-	{
-		NameBox->SetText(FText::GetEmpty());
-	}
-}
-
-void SEvsHudWidget::OnNameChanged(const FText& Text)
-{
-	// 5 文字を超えた分は入れない（日本語の変換中の文字も数える）。
-	FString Name = Text.ToString();
-	if (Name.Len() > EvsParty::MaxHeroNameLength)
-	{
-		Name.LeftInline(EvsParty::MaxHeroNameLength);
-		NameBox->SetText(FText::FromString(Name));
-	}
-	const AEvsHUD* Hud = OwnerHud.Get();
-	if (UEvsScreenFlowSubsystem* Flow = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr)
-	{
-		Flow->SetPendingName(Name);
-	}
-}
-
-void SEvsHudWidget::OnNameCommitted(const FText& Text, ETextCommit::Type CommitType)
-{
-	AEvsPlayerController* Controller = GetEvsController();
-	const UEvsScreenFlowSubsystem* Flow = GetFlow();
-	if (!Controller || !Flow || Flow->GetState().Screen != EEvsScreen::NameEntry)
-	{
-		return;
-	}
-	if (CommitType == ETextCommit::OnEnter)
-	{
-		OnNameChanged(Text);
-		Controller->ConfirmNameEntry();
-	}
-	else if (CommitType == ETextCommit::OnCleared)
-	{
-		Controller->CancelNameEntry();	// Esc
-	}
-	else
-	{
-		Controller->FocusNameEntry();	// ほかへ入力が移ったら、欄へ戻す（文字は消える）
-	}
 }
 
 void SEvsHudWidget::BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows, TArray<int32>& OutIds, int32& OutSelected, FString& OutFooter) const

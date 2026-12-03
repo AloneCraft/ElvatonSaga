@@ -68,10 +68,7 @@ namespace EvsParty
 	ELVATONSAGA_API bool RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API int32 CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State);
 	ELVATONSAGA_API const FEvsPartyMember* FindProtagonist(const FEvsPartyRoster& Roster);
-	// 主人公の名前（原作どおり 5 文字まで。DEC-187）。前後の空白を除き、空なら Fallback。長すぎれば false と理由。
-	inline constexpr int32 MaxHeroNameLength = 5;
-	ELVATONSAGA_API bool NormalizeHeroName(const FString& In, const FString& Fallback, FString& OutName, FString& OutError);
-	// 名簿の主人公の名前を変える。主人公がいなければ false。
+	// 名簿の主人公の名前を変える。主人公がいなければ false。本編では名を伏せ、第 4 章の終わりで明かすときに使う（DEC-216）。
 	ELVATONSAGA_API bool SetProtagonistName(FEvsPartyRoster& Roster, const FString& Name);
 	// この人が使う行動プログラムの名前。個別の上書きがあればそれ、なければ役割（人物の種類）のもの。
 	ELVATONSAGA_API FString BehaviorNameFor(const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type);
@@ -408,7 +405,6 @@ enum class EEvsScreen : uint8
 	Shop,		// 店の一覧（「なにを かいますか？」。DEC-181）。ゲームは止まっている
 	QuestOffer,	// 依頼を受けるかを聞く（Enter うける・Esc ことわる。DEC-183）。ゲームは止まっている
 	SaveSlots,	// 記録の枠を選ぶ（保管所・ギルドで記録する／題名の「つづきから」で選ぶ。DEC-186）。ゲームは止まっている
-	NameEntry,	// 「はじめから」で主人公の名前を入れる（DEC-187）。ゲームは止まっている
 	GuildMenu,	// マジックギルドの「なにを しますか？」（いきかえらせる・きろくする。DEC-190）。ゲームは止まっている
 };
 
@@ -441,10 +437,7 @@ struct FEvsScreenFlowState
 
 namespace EvsScreenFlow
 {
-	// 題名から「はじめから」を選ぶと、名前を入れる画面へ（DEC-187）。戻ると題名へ。
-	ELVATONSAGA_API bool BeginNameEntry(FEvsScreenFlowState& State);
-	ELVATONSAGA_API bool CancelNameEntry(FEvsScreenFlowState& State);
-	// 遊び始める。題名か、名前を入れる画面のときだけ移れる。
+	// 遊び始める。題名のときだけ移れる（名前の画面は無い。主人公の名は伏せる。DEC-216）。
 	ELVATONSAGA_API bool StartNew(FEvsScreenFlowState& State);
 	// 題名から「つづきから」。保存があるときだけ移れる（読み込みそのものは呼び出し側が行う）。
 	ELVATONSAGA_API bool CanContinue(const FEvsScreenFlowState& State, bool bSaveExists);

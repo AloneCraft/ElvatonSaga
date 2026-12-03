@@ -610,18 +610,9 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("遊んでいる間は題名へ戻れない（メニューの設定から戻る）"), EvsScreenFlow::ReturnToTitle(Slots));
 		Slots.Screen = EEvsScreen::Menu;
 		TestTrue(TEXT("メニューから題名へ戻れる"), EvsScreenFlow::ReturnToTitle(Slots) && Slots.Screen == EEvsScreen::Title);
-		// 名前の画面（DEC-187）：題名から入り、戻ると題名、決めると遊ぶ画面へ。
-		TestTrue(TEXT("題名から名前の画面へ"), EvsScreenFlow::BeginNameEntry(Slots) && Slots.Screen == EEvsScreen::NameEntry);
-		TestFalse(TEXT("名前の画面では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(Slots));
-		TestTrue(TEXT("やめると題名へ戻る"), EvsScreenFlow::CancelNameEntry(Slots) && Slots.Screen == EEvsScreen::Title);
-		EvsScreenFlow::BeginNameEntry(Slots);
-		TestTrue(TEXT("名前の画面から遊び始められる"), EvsScreenFlow::StartNew(Slots) && Slots.Screen == EEvsScreen::Playing);
-		TestFalse(TEXT("遊んでいる間は名前の画面へ入れない"), EvsScreenFlow::BeginNameEntry(Slots));
-		FString Name, NameError;
-		TestTrue(TEXT("空の名前は、元の名前のまま"), EvsParty::NormalizeHeroName(TEXT("  "), TEXT("主人公"), Name, NameError) && Name == TEXT("主人公"));
-		TestTrue(TEXT("前後の空白は除く"), EvsParty::NormalizeHeroName(TEXT(" たろう "), TEXT("主人公"), Name, NameError) && Name == TEXT("たろう"));
-		TestTrue(TEXT("5 文字までは入る"), EvsParty::NormalizeHeroName(TEXT("あいうえお"), TEXT("主人公"), Name, NameError) && Name == TEXT("あいうえお"));
-		TestFalse(TEXT("6 文字は入らない"), EvsParty::NormalizeHeroName(TEXT("あいうえおか"), TEXT("主人公"), Name, NameError));
+		// 名前の画面は無い（DEC-216）：題名から、そのまま遊び始められる。
+		TestTrue(TEXT("題名から遊び始められる"), EvsScreenFlow::StartNew(Slots) && Slots.Screen == EEvsScreen::Playing);
+		TestFalse(TEXT("遊んでいる間は、はじめからで始め直せない"), EvsScreenFlow::StartNew(Slots));
 		FEvsPartyRoster NameRoster;
 		FString AddError;
 		TestFalse(TEXT("主人公がいなければ名前を付けられない"), EvsParty::SetProtagonistName(NameRoster, TEXT("たろう")));
@@ -773,16 +764,11 @@ bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
 		Flow->EnterTitle();
 		TestTrue(TEXT("題名の間は止める要求を出す"), Flow->IsHoldingGame());
 		TestFalse(TEXT("題名の間は遊びの入力を受けない"), Flow->AllowsGameplayInput());
-		// 名前を入れて始める（DEC-187）。
+		// 「はじめから」：名前の画面を通らず、すぐ遊び始める。主人公の名前はマスターデータのまま（DEC-216）。
 		UEvsPartySubsystem* NameParty = World->GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
-		TestTrue(TEXT("「はじめから」で名前の画面へ"), Flow->BeginNameEntry() && Flow->GetState().Screen == EEvsScreen::NameEntry && Flow->IsHoldingGame());
-		FString NameMessage;
-		Flow->SetPendingName(TEXT("あいうえおか"));
-		TestFalse(FString::Printf(TEXT("6 文字の名前では始められない（%s）"), *NameMessage), Flow->FinishNameEntry(NameMessage) || Flow->GetState().Screen != EEvsScreen::NameEntry);
-		Flow->SetPendingName(TEXT("たろう"));
-		TestTrue(FString::Printf(TEXT("名前を入れて始められる（%s）"), *NameMessage), Flow->FinishNameEntry(NameMessage) && Flow->GetState().Screen == EEvsScreen::Playing);
+		TestTrue(TEXT("題名から、名前の画面を通らず遊び始められる"), Flow->StartNewGame() && Flow->GetState().Screen == EEvsScreen::Playing);
 		const FEvsPartyMember* NamedHero = NameParty ? EvsParty::FindProtagonist(NameParty->GetRoster()) : nullptr;
-		TestTrue(TEXT("主人公の名前が、入れた名前になる"), NamedHero && NamedHero->Name == TEXT("たろう"));
+		TestTrue(TEXT("主人公の名前は伏せたまま、マスターデータの名前"), NamedHero && NamedHero->Name == TEXT("主人公"));
 		TestFalse(TEXT("遊び始めると要求を取り下げる"), Flow->IsHoldingGame());
 
 		TestTrue(TEXT("メニューを開ける"), Flow->OpenMenu(EEvsMenuTab::Party));

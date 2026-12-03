@@ -77,8 +77,7 @@ namespace
 		{
 			const TCHAR* Table[][2] = {
 				{ TEXT("題名画面が出て"), TEXT("title") },
-				{ TEXT("名前を入れる画面"), TEXT("name") },
-				{ TEXT("名前を入れずに Enter"), TEXT("start") },
+				{ TEXT("Enter で「はじめから」"), TEXT("start") },
 				{ TEXT("E で話す"), TEXT("talk") },
 				{ TEXT("E で宝箱を開ける"), TEXT("chest") },
 				{ TEXT("Tab でメニュー"), TEXT("menu") },
@@ -580,9 +579,7 @@ namespace
 		Steps.Add({ TEXT("題名で W を押しても、主人公は動かない"),
 			[this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
 			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 1.0 });
-		Steps.Add({ TEXT("Enter で「はじめから」を選ぶと、名前を入れる画面になる（DEC-187）"), [this]() { Tap(EKeys::Enter); }, nullptr,
-			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（6 名前）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::NameEntry && WorldPaused(); }, 0.5 });
-		Steps.Add({ TEXT("名前を入れずに Enter で始めると、主人公の名前のまま"), [this]() { Tap(EKeys::Enter); }, nullptr,
+		Steps.Add({ TEXT("Enter で「はじめから」を選ぶと、名前の画面を通らず遊び始める（主人公の名前は伏せたまま「主人公」。DEC-216）"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[this](FString& D)
 			{
 				const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>();
@@ -1146,7 +1143,7 @@ namespace
 		// マジックギルド（DEC-190）：「なにを しますか？」が出て、「きろくする」で記録の枠の画面へ移る。
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Guild.Name), [this, Guild]() { return M(Guild.Location); }, 150.0, 30.0));
 		Steps.Add({ TEXT("E でギルドを使うと「なにを しますか？」が出て、ゲームが止まる"), [this]() { Tap(EKeys::E); }, nullptr,
-			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（7 ギルド）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::GuildMenu && WorldPaused(); } });
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（6 ギルド）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::GuildMenu && WorldPaused(); } });
 		Steps.Add({ TEXT("↓ で「きろくする」を選ぶ"), [this]() { Tap(EKeys::Down); }, nullptr,
 			[this](FString& D) { const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>(); D = FString::Printf(TEXT("選んでいる %d（1 きろくする）"), F ? F->GetState().GuildCursor : -1); return F && F->GetState().GuildCursor == EvsScreenFlow::GuildSaveRow; } });
 		Steps.Add({ TEXT("Enter で記録の枠の画面へ移る"), [this]() { Tap(EKeys::Enter); }, nullptr,
@@ -1160,7 +1157,7 @@ namespace
 			[this, EvsPC](FString& D)
 			{
 				const AEvsPlayerController* PC = EvsPC();
-				D = FString::Printf(TEXT("画面 %d（7 ギルド）・矢印 %d"), (int32)Screen(), PC && PC->ShouldShowMouseCursor());
+				D = FString::Printf(TEXT("画面 %d（6 ギルド）・矢印 %d"), (int32)Screen(), PC && PC->ShouldShowMouseCursor());
 				return Screen() == EEvsScreen::GuildMenu && PC && PC->IsMouseUiActive() && PC->ShouldShowMouseCursor();
 			} });
 		Steps.Add({ TEXT("「きろくする」の行をクリックすると、枠の画面へ移る"), [EvsPC]() { if (AEvsPlayerController* PC = EvsPC()) { PC->ClickChoice(EvsScreenFlow::GuildSaveRow); } }, nullptr,

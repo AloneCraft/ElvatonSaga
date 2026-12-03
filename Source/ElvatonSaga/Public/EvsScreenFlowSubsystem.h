@@ -57,13 +57,6 @@ public:
 	bool ContinueFromSlot(int32 Index, FString& OutMessage);
 	// メニューから題名へ戻る。この後の「はじめから」は状態を最初に戻す。
 	bool ReturnToTitle();
-	// 「はじめから」の名前入れ（DEC-187）。題名で選ぶと名前の画面へ。決めると遊び始め、主人公の名前を変える。
-	bool BeginNameEntry();
-	bool CancelNameEntry();
-	void SetPendingName(const FString& InName) { PendingName = InName; }
-	const FString& GetPendingName() const { return PendingName; }
-	// 入れた名前で遊び始める。名前が長すぎれば何も変えずに false と理由。空なら、いまの主人公の名前のまま。
-	bool FinishNameEntry(FString& OutMessage);
 	// マジックギルドの選択（DEC-190）。開いている間はゲームを止める。
 	bool OpenGuildMenu(FName GuildId);
 	bool CloseGuildMenu();
@@ -88,6 +81,5 @@ private:
 	bool bHolding = false;
 	bool bGameOver = false;
 	bool bReturnedToTitle = false;	// メニューから題名へ戻った（次の「はじめから」で状態を最初に戻す）
-	FString PendingName;			// 名前の画面で入れている名前
 	bool bWasPausedBeforeHold = false;
 };

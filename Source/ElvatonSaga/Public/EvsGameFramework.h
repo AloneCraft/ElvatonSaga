@@ -230,10 +230,8 @@ public:
 	bool IsCapturingKey() const { return bCapturingKey; }
 	// 設定のキーを、入力の割り当て（MappingContext）へ反映する。
 	void ApplyKeySettings();
-	// 名前の画面（DEC-187）：文字の欄へ入力を向ける・決める・やめる。文字の欄の Enter と Esc からも呼ぶ。
-	void FocusNameEntry();
-	void ConfirmNameEntry();
-	void CancelNameEntry();
+	// 題名の「はじめから」：名前の画面を通らず、すぐ遊び始める（DEC-216）。
+	void StartNewFromTitle();
 private:
 	void OnUsePotion();
 	void OnConfirm();
@@ -326,11 +324,6 @@ class ELVATONSAGA_API AEvsHUD : public AHUD
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-
-public:
-	// 名前の画面の文字の欄（入力を向けるため）。画面のない実行では無い。
-	TSharedPtr<class SWidget> GetNameEntryWidget() const;
-	void ClearNameEntry();
 
 private:
 	TSharedPtr<SEvsHudWidget> Widget;

@@ -108,60 +108,6 @@ bool UEvsScreenFlowSubsystem::ContinueFromSlot(int32 Index, FString& OutMessage)
 	return true;
 }
 
-bool UEvsScreenFlowSubsystem::BeginNameEntry()
-{
-	if (!EvsScreenFlow::BeginNameEntry(State))
-	{
-		return false;
-	}
-	PendingName.Reset();
-	HoldGame();
-	return true;
-}
-
-bool UEvsScreenFlowSubsystem::CancelNameEntry()
-{
-	if (!EvsScreenFlow::CancelNameEntry(State))
-	{
-		return false;
-	}
-	PendingName.Reset();
-	return true;	// 題名のままゲームは止めておく
-}
-
-bool UEvsScreenFlowSubsystem::FinishNameEntry(FString& OutMessage)
-{
-	if (State.Screen != EEvsScreen::NameEntry)
-	{
-		return false;
-	}
-	FString Name;
-	FString Error;
-	if (!EvsParty::NormalizeHeroName(PendingName, FString(), Name, Error))
-	{
-		OutMessage = Error;
-		return false;
-	}
-	if (!StartNewGame())
-	{
-		return false;
-	}
-	// 状態を最初に戻した後で名前を付ける（戻すと名前もマスターデータのものに戻るため）。
-	UEvsPartySubsystem* Party = GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<UEvsPartySubsystem>() : nullptr;
-	if (Party && !Name.IsEmpty())
-	{
-		FEvsPartyRoster Roster = Party->GetRoster();
-		if (EvsParty::SetProtagonistName(Roster, Name))
-		{
-			Party->SetRoster(Roster);
-		}
-	}
-	const FEvsPartyMember* Hero = Party ? EvsParty::FindProtagonist(Party->GetRoster()) : nullptr;
-	OutMessage = FString::Printf(TEXT("はじめから始めます（%s）"), Hero ? *Hero->Name : TEXT("主人公"));
-	PendingName.Reset();
-	return true;
-}
-
 bool UEvsScreenFlowSubsystem::ReturnToTitle()
 {
 	if (!EvsScreenFlow::ReturnToTitle(State))

@@ -179,23 +179,6 @@ const FEvsPartyMember* EvsParty::FindProtagonist(const FEvsPartyRoster& Roster)
 	return Roster.Members.FindByPredicate([](const FEvsPartyMember& Member) { return Member.Protagonist; });
 }
 
-bool EvsParty::NormalizeHeroName(const FString& In, const FString& Fallback, FString& OutName, FString& OutError)
-{
-	const FString Trimmed = In.TrimStartAndEnd();
-	if (Trimmed.IsEmpty())
-	{
-		OutName = Fallback;
-		return true;
-	}
-	if (Trimmed.Len() > MaxHeroNameLength)
-	{
-		OutError = FString::Printf(TEXT("名前は %d 文字までです"), MaxHeroNameLength);
-		return false;
-	}
-	OutName = Trimmed;
-	return true;
-}
-
 bool EvsParty::SetProtagonistName(FEvsPartyRoster& Roster, const FString& Name)
 {
 	FEvsPartyMember* Hero = Roster.Members.FindByPredicate([](const FEvsPartyMember& Member) { return Member.Protagonist; });
@@ -1477,29 +1460,9 @@ const TCHAR* EvsWorldTime::WeatherName(EEvsWeather Weather)
 
 // ---------------- EvsScreenFlow ----------------
 
-bool EvsScreenFlow::BeginNameEntry(FEvsScreenFlowState& State)
-{
-	if (State.Screen != EEvsScreen::Title)
-	{
-		return false;
-	}
-	State.Screen = EEvsScreen::NameEntry;
-	return true;
-}
-
-bool EvsScreenFlow::CancelNameEntry(FEvsScreenFlowState& State)
-{
-	if (State.Screen != EEvsScreen::NameEntry)
-	{
-		return false;
-	}
-	State.Screen = EEvsScreen::Title;
-	return true;
-}
-
 bool EvsScreenFlow::StartNew(FEvsScreenFlowState& State)
 {
-	if (State.Screen != EEvsScreen::Title && State.Screen != EEvsScreen::NameEntry)
+	if (State.Screen != EEvsScreen::Title)
 	{
 		return false;
 	}

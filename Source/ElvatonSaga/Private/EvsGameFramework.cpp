@@ -818,10 +818,9 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	// 遊び以外の画面と戦闘のコマンドの間は、マウスの矢印を出してクリックで選べるようにする（DEC-191）。
-	// 名前の画面は、文字の欄へ入力を向けるので別に扱う（DEC-187）。
 	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
 	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
-	if (!Flow || Flow->GetState().Screen == EEvsScreen::NameEntry)
+	if (!Flow)
 	{
 		return;
 	}
@@ -984,9 +983,9 @@ void AEvsPlayerController::ClickChoice(int32 Row)
 	switch (Flow->GetState().Screen)
 	{
 	case EEvsScreen::Title:
-		if (Row == 0 && Flow->BeginNameEntry())
+		if (Row == 0)
 		{
-			FocusNameEntry();
+			StartNewFromTitle();
 		}
 		else if (Row == 1)
 		{
@@ -1429,42 +1428,14 @@ void AEvsPlayerController::OnPartyOrderTarget()
 	}
 }
 
-void AEvsPlayerController::FocusNameEntry()
-{
-	AEvsHUD* Hud = Cast<AEvsHUD>(GetHUD());
-	const TSharedPtr<SWidget> Box = Hud ? Hud->GetNameEntryWidget() : nullptr;
-	if (!Box.IsValid())
-	{
-		return;	// 画面のない実行。名前の欄が無くても Enter で始められる
-	}
-	Hud->ClearNameEntry();
-	// 日本語の入力（IME）を受けるため、名前の画面の間は入力を文字の欄だけへ向ける。
-	FInputModeUIOnly Mode;
-	Mode.SetWidgetToFocus(Box);
-	SetInputMode(Mode);
-}
-
-void AEvsPlayerController::ConfirmNameEntry()
+void AEvsPlayerController::StartNewFromTitle()
 {
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-	if (!Flow || Flow->GetState().Screen != EEvsScreen::NameEntry)
+	if (Flow && Flow->StartNewGame())
 	{
-		return;
-	}
-	FString Message;
-	if (Flow->FinishNameEntry(Message))
-	{
+		// 名前の画面は無い。主人公の名は伏せたまま、すぐ遊び始める（DEC-216）。
 		SetInputMode(FInputModeGameOnly());
-	}
-	Notify(Message);
-}
-
-void AEvsPlayerController::CancelNameEntry()
-{
-	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-	if (Flow && Flow->CancelNameEntry())
-	{
-		SetInputMode(FInputModeGameOnly());
+		Notify(TEXT("はじめから始めます"));
 	}
 }
 
@@ -1493,18 +1464,10 @@ void AEvsPlayerController::OnConfirm()
 	{
 		return;
 	}
-	// 題名で Enter：名前を入れる画面へ。名前の画面で Enter：その名前で始める（DEC-187）。
+	// 題名で Enter：名前の画面を通らず、すぐ「はじめから」で遊び始める（DEC-216）。
 	if (Flow->GetState().Screen == EEvsScreen::Title)
 	{
-		if (Flow->BeginNameEntry())
-		{
-			FocusNameEntry();
-		}
-		return;
-	}
-	if (Flow->GetState().Screen == EEvsScreen::NameEntry)
-	{
-		ConfirmNameEntry();
+		StartNewFromTitle();
 		return;
 	}
 	// マジックギルドの選択：いきかえらせる・きろくする（DEC-190）。
@@ -1643,10 +1606,6 @@ void AEvsPlayerController::OnMenu()
 	else if (Flow->GetState().Screen == EEvsScreen::GuildMenu)
 	{
 		Flow->CloseGuildMenu();	// ギルドを出る（DEC-190）
-	}
-	else if (Flow->GetState().Screen == EEvsScreen::NameEntry)
-	{
-		CancelNameEntry();	// 名前を入れずに題名へ戻る（DEC-187）
 	}
 	else if (Flow->GetState().Screen == EEvsScreen::QuestOffer)
 	{
@@ -1941,19 +1900,6 @@ void AEvsPlayerController::OnUsePotion()
 }
 
 // ================= AEvsHUD =================
-
-TSharedPtr<SWidget> AEvsHUD::GetNameEntryWidget() const
-{
-	return Widget.IsValid() ? StaticCastSharedPtr<SWidget>(Widget->GetNameBox()) : nullptr;
-}
-
-void AEvsHUD::ClearNameEntry()
-{
-	if (Widget.IsValid())
-	{
-		Widget->ClearNameBox();
-	}
-}
 
 void AEvsHUD::BeginPlay()
 {

@@ -17,9 +17,6 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	// 名前の画面の文字の欄（DEC-187）。
-	TSharedPtr<class SEditableTextBox> GetNameBox() const { return NameBox; }
-	void ClearNameBox();
 	// 調べられる物の頭上に名前を描く（利用者が、箱が何かを見分けられるように）。
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
@@ -60,19 +57,15 @@ private:
 	EVisibility GetTitleVisibility() const;
 	EVisibility GetMenuVisibility() const;
 	EVisibility GetPlayingHudVisibility() const;
-	EVisibility GetNameEntryVisibility() const;
 	float GetTextScale() const;
 	// メニューの項目の並び（クリックで移る。DEC-191）。
 	TSharedRef<class SWidget> MakeTabs();
 	FText GetHelpText() const;
-	void OnNameChanged(const FText& Text);
-	void OnNameCommitted(const FText& Text, ETextCommit::Type CommitType);
 	class AEvsPlayerController* GetEvsController() const;
 	const class UEvsScreenFlowSubsystem* GetFlow() const;
 
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
 	TSharedPtr<SVerticalBox> BehaviorBox;
-	TSharedPtr<class SEditableTextBox> NameBox;
 	TSharedPtr<SVerticalBox> MainRows;
 	TSharedPtr<SVerticalBox> TitleRows;
 	TSharedPtr<SVerticalBox> BattleRows;
