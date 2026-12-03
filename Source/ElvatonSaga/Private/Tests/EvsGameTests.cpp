@@ -365,7 +365,14 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("GameData を読める"), bLoaded);
 	TestTrue(TEXT("品物がある"), Data.Items.Num() > 0);
 	TestTrue(TEXT("単位の種類がある"), Data.UnitTypes.Num() > 0);
-	TestTrue(TEXT("人物が 9 人以上いる（主人公と8名）"), Data.People.Num() >= 9);
+	TestEqual(TEXT("人物は 41 人（主人公・原作の仲間 10 人・原作の名前の傭兵 30 人。DEC-213）"), Data.People.Num(), 41);
+	{
+		const FEvsUnitTypeDef* Zena = Data.FindUnitType(TEXT("comp_zena"));
+		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
+			&& Zena->Attack == 110.f && Zena->Defense == 145.f && Zena->Agility == 110.f && Zena->Character);
+		const FEvsPersonDef* FirstMerc = Data.People.FindByPredicate([](const FEvsPersonDef& P) { return P.PersonId == 12; });
+		TestTrue(TEXT("傭兵は原作の名前で、雇うと 100（兵士）"), FirstMerc && FirstMerc->Name == TEXT("ユラト") && !FirstMerc->InitiallyJoined && FirstMerc->HireCost == 100);
+	}
 	TestTrue(TEXT("クエストがある"), Data.Quests.Num() > 0);
 	TestTrue(TEXT("行動プログラムがある"), Data.Behaviors.Num() >= 2);
 	TestNotNull(TEXT("回復薬がある"), Data.FindItem(TEXT("potion")));
@@ -1007,8 +1014,13 @@ bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
 	UEvsSaveSubsystem* Save = GameInstance->GetSubsystem<UEvsSaveSubsystem>();
 	if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("人物のサブシステム"), Units))
 	{
-		// 主人公でない、最初の仲間。
-		const FEvsPartyMember* Companion = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& Member) { return !Member.Protagonist; });
+		// 主人公でない、剣を持てる（一般の職業の）最初の仲間（DEC-213 で、先頭の仲間は魔導師のワンユイになった）。
+		const UEvsMasterDataSubsystem* EquipMaster = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+		const FEvsPartyMember* Companion = Party->GetRoster().Members.FindByPredicate([EquipMaster](const FEvsPartyMember& Member)
+		{
+			const FEvsUnitTypeDef* T = EquipMaster ? EquipMaster->Get().FindUnitType(Member.UnitType) : nullptr;
+			return !Member.Protagonist && T && T->Job == EEvsJob::Commoner;
+		});
 		if (TestNotNull(TEXT("仲間がいる"), Companion))
 		{
 			const int32 PersonId = Companion->PersonId;
@@ -1251,7 +1263,11 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 		}
 		// まほう（DEC-177）：魔導師が MP を持ち、クコの水で戻り、「まほう」で唱える・唱えないを切り替える。
 		{
-			const FEvsPartyMember* MageMember = GameInstance->GetSubsystem<UEvsPartySubsystem>()->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.UnitType == TEXT("ally_mage"); });
+			const FEvsPartyMember* MageMember = GameInstance->GetSubsystem<UEvsPartySubsystem>()->GetRoster().Members.FindByPredicate([Master](const FEvsPartyMember& M)
+			{
+				const FEvsUnitTypeDef* T = Master->Get().FindUnitType(M.UnitType);
+				return T && T->Job == EEvsJob::Mage;
+			});
 			const int32 MageUnit = MageMember ? GameMode->FindCompanionUnitId(MageMember->PersonId) : 0;
 			float Mp = 0.f, MaxMp = 0.f;
 			if (TestTrue(TEXT("魔導師がワールドにいて MP を持つ"), MageUnit != 0 && Units->GetUnitMp(MageUnit, Mp, MaxMp) && MaxMp > 0.f))
@@ -1470,15 +1486,19 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("2 を選ぶと、その記録から始まる（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) && SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
 		TestEqual(TEXT("所持金が記録したときに戻る"), Inventory->GetState().Gold, 150);
 
-		// 雇い場：2人雇うと、3人目はいない。
+		// 雇い場（DEC-213）：原作の名前の傭兵を、並びの順に 1 人ずつ雇う。1 人 100（兵士）。お金が足りなければ雇えない。
 		const int32 RosterBefore = Party->GetRoster().Members.Num();
 		const int32 AlliesBeforeHire = Units->GetAliveCount(EEvsTeam::Ally);
+		Inventory->AddGold(50);	// 150 → 200（2 人分）
 		TestTrue(FString::Printf(TEXT("1人目を雇える（%s）"), *Message), GameMode->UseService(TEXT("recruit_a"), Message));
 		TestTrue(FString::Printf(TEXT("2人目を雇える（%s）"), *Message), GameMode->UseService(TEXT("recruit_a"), Message));
-		TestFalse(TEXT("3人目はいない"), GameMode->UseService(TEXT("recruit_a"), Message));
+		TestFalse(TEXT("お金が足りなければ 3人目は雇えない"), GameMode->UseService(TEXT("recruit_a"), Message));
 		TestEqual(TEXT("名簿が2人増える"), Party->GetRoster().Members.Num(), RosterBefore + 2);
 		TestEqual(TEXT("ワールドの仲間も2人増える"), Units->GetAliveCount(EEvsTeam::Ally), AlliesBeforeHire + 2);
-		TestEqual(TEXT("お金が 50 × 2 減る"), Inventory->GetState().Gold, 50);
+		TestEqual(TEXT("お金が 100 × 2 減る"), Inventory->GetState().Gold, 0);
+		const FEvsPartyMember* FirstHired = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.bMercenary; });
+		TestTrue(TEXT("最初に雇えるのは原作の傭兵ユラト"), FirstHired && FirstHired->Name == TEXT("ユラト"));
+		Inventory->AddGold(1000);	// 下の雇い直しのため
 		TestTrue(TEXT("始めから仲間でない人は、雇うまで名簿にいない（試験の前提の確認）"), AlliesBefore <= AlliesBeforeHire);
 		TestFalse(TEXT("ない施設は使えない"), GameMode->UseService(TEXT("no_such"), Message));
 
@@ -1972,6 +1992,25 @@ bool FEvsGamePartyManageTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("敵の種類は役割に選べない"), EvsParty::SetRole(Roster, 7, TEXT("enemy_grunt"), Types, Error));
 	TestFalse(TEXT("主人公の種類は役割に選べない"), EvsParty::SetRole(Roster, 7, TEXT("hero"), Types, Error));
 	TestFalse(TEXT("主人公の役割は変えない"), EvsParty::SetRole(Roster, 1, TEXT("ally_guard"), Types, Error));
+	// 決まった人物の種類（原作の仲間。DEC-213）は役割の候補に出ず、同じ行動プログラムの役割の型を役割とみなす。
+	{
+		TArray<FEvsUnitTypeDef> WithChar = Types;
+		FEvsUnitTypeDef Jino;
+		Jino.Id = TEXT("comp_jino");
+		Jino.Name = TEXT("ジノー");
+		Jino.Team = EEvsTeam::Ally;
+		Jino.Behavior = TEXT("companion_fighter");
+		Jino.Character = true;
+		WithChar.Add(Jino);
+		TestEqual(TEXT("決まった人物の種類は、役割の候補に出ない"), EvsParty::RoleTypes(WithChar).Num(), 2);
+		FEvsPartyRoster CharRoster;
+		FEvsPersonDef JinoPerson = MakePerson(2, TEXT("ジノー"), false);
+		JinoPerson.UnitType = TEXT("comp_jino");
+		EvsParty::AddMember(CharRoster, JinoPerson, Error);
+		TestEqual(TEXT("決まった人物の最初の役割は、同じ行動プログラムの型（前衛）"), EvsParty::RoleOf(*EvsParty::Find(CharRoster, 2), WithChar), FName(TEXT("ally_fighter")));
+		TestTrue(TEXT("盾役に変えられる"), EvsParty::SetRole(CharRoster, 2, TEXT("ally_guard"), WithChar, Error) && EvsParty::Find(CharRoster, 2)->BehaviorOverride == TEXT("companion_guard"));
+		TestTrue(TEXT("前衛へ戻すと上書きが消える（元に戻る）"), EvsParty::SetRole(CharRoster, 2, TEXT("ally_fighter"), WithChar, Error) && EvsParty::Find(CharRoster, 2)->BehaviorOverride.IsEmpty());
+	}
 	EvsParty::Find(Roster, 8)->BehaviorOverride = EvsParty::PersonalProgramName(8);
 	TestEqual(TEXT("個別のプログラムを使う人の役割は「無し」"), EvsParty::RoleOf(*EvsParty::Find(Roster, 8), Types), FName(NAME_None));
 

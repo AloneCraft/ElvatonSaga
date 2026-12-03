@@ -1849,7 +1849,7 @@ TArray<const FEvsUnitTypeDef*> EvsParty::RoleTypes(const TArray<FEvsUnitTypeDef>
 	TArray<const FEvsUnitTypeDef*> Out;
 	for (const FEvsUnitTypeDef& Type : Types)
 	{
-		if (Type.Team == EEvsTeam::Ally && !Type.Behavior.IsEmpty())
+		if (Type.Team == EEvsTeam::Ally && !Type.Behavior.IsEmpty() && !Type.Character)
 		{
 			Out.Add(&Type);
 		}
@@ -1859,13 +1859,19 @@ TArray<const FEvsUnitTypeDef*> EvsParty::RoleTypes(const TArray<FEvsUnitTypeDef>
 
 FName EvsParty::RoleOf(const FEvsPartyMember& Member, const TArray<FEvsUnitTypeDef>& Types)
 {
-	if (Member.BehaviorOverride.IsEmpty())
+	FString Behavior = Member.BehaviorOverride;
+	if (Behavior.IsEmpty())
 	{
-		return Member.UnitType;
+		const FEvsUnitTypeDef* Own = Types.FindByPredicate([&Member](const FEvsUnitTypeDef& T) { return T.Id == Member.UnitType; });
+		if (!Own || !Own->Character)
+		{
+			return Member.UnitType;
+		}
+		Behavior = Own->Behavior;	// 決まった人物は、同じ行動プログラムの役割の型を役割とみなす（DEC-213）
 	}
 	for (const FEvsUnitTypeDef* Type : RoleTypes(Types))
 	{
-		if (Type->Behavior == Member.BehaviorOverride)
+		if (Type->Behavior == Behavior)
 		{
 			return Type->Id;
 		}
@@ -1887,7 +1893,10 @@ bool EvsParty::SetRole(FEvsPartyRoster& Roster, int32 PersonId, FName RoleType, 
 		OutError = FString::Printf(TEXT("役割「%s」は選べません"), *RoleType.ToString());
 		return false;
 	}
-	Member->BehaviorOverride = RoleType == Member->UnitType ? FString() : (*Found)->Behavior;
+	// 自分の種類と同じ行動プログラムの役割を選んだら、上書きを消して元に戻す（決まった人物も同じ。DEC-213）。
+	const FEvsUnitTypeDef* Own = Types.FindByPredicate([Member](const FEvsUnitTypeDef& T) { return T.Id == Member->UnitType; });
+	const bool bOwn = RoleType == Member->UnitType || (Own && Own->Behavior == (*Found)->Behavior);
+	Member->BehaviorOverride = bOwn ? FString() : (*Found)->Behavior;
 	Member->Role = (*Found)->Name;
 	return true;
 }

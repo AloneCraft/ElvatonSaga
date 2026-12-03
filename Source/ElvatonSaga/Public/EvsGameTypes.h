@@ -97,6 +97,8 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float Attack = 10.f;
 	UPROPERTY() float Defense = 0.f;
 	UPROPERTY() float Agility = 0.f;	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある
+	// 決まった人物の種類（原作の仲間・傭兵。DEC-213）。役割の候補には出さず、同じ行動プログラムの役割の型を、その人の役割とみなす。
+	UPROPERTY() bool Character = false;
 	UPROPERTY() float RangeM = 1.5f;
 	UPROPERTY() float IntervalSec = 1.f;
 	UPROPERTY() float SpeedM = 4.5f;

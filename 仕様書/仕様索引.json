@@ -6071,7 +6071,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "一部確定・設計案あり",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000188",
@@ -6113,8 +6113,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/概要.md",
-      "sha256": "e70717a6ae8ad958c2f3948a26f4c628688dbf41d7de225330647f08d992a2cf",
-      "size_bytes": 15450
+      "sha256": "14b0bde00bc0ea89fd50f9c8b39fb8321840833b33a8f152ccea60a6677a6e3c",
+      "size_bytes": 17376
     },
     {
       "spec_id": "EVS-SPEC-000188",

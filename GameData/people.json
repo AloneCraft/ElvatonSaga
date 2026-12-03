@@ -11,210 +11,363 @@
     },
     {
       "personId": 2,
-      "name": "カルド",
-      "unitType": "ally_fighter",
-      "role": "仮：前衛",
+      "name": "ワンユイ",
+      "unitType": "comp_wanyui",
+      "role": "魔導師",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 3,
-      "name": "ロヴァン",
-      "unitType": "ally_guard",
-      "role": "仮：盾役",
+      "name": "ジノー",
+      "unitType": "comp_jino",
+      "role": "商人",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 4,
-      "name": "テオ",
-      "unitType": "ally_scout",
-      "role": "仮：斥候",
+      "name": "カロン",
+      "unitType": "comp_karon",
+      "role": "神官",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 5,
-      "name": "ネリス",
-      "unitType": "ally_healer",
-      "role": "仮：支援役",
+      "name": "ルー",
+      "unitType": "comp_ru",
+      "role": "旅人",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 6,
-      "name": "ネヴラ",
-      "unitType": "ally_fighter",
-      "role": "仮：前衛",
+      "name": "イザム",
+      "unitType": "comp_izamu",
+      "role": "神官",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 7,
-      "name": "ヴェスカ",
-      "unitType": "ally_scout",
-      "role": "仮：斥候",
+      "name": "ゼン",
+      "unitType": "comp_zen",
+      "role": "魔導師",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 8,
-      "name": "リッケ",
-      "unitType": "ally_healer",
-      "role": "仮：支援役",
+      "name": "モッグ",
+      "unitType": "comp_moggu",
+      "role": "魔導師",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 9,
-      "name": "レオルト",
-      "unitType": "ally_guard",
-      "role": "仮：盾役",
+      "name": "テルナ",
+      "unitType": "comp_teruna",
+      "role": "魔導師",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 10,
-      "name": "傭兵1",
-      "unitType": "ally_fighter",
-      "role": "仮：傭兵",
+      "name": "ルーナ",
+      "unitType": "comp_runa",
+      "role": "巫女",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 11,
-      "name": "傭兵2",
-      "unitType": "ally_guard",
-      "role": "仮：傭兵",
+      "name": "ゼナ",
+      "unitType": "comp_zena",
+      "role": "大魔導師",
       "protagonist": false,
       "initiallyJoined": true,
       "hireCost": 0
     },
     {
       "personId": 12,
-      "name": "傭兵3",
-      "unitType": "ally_scout",
-      "role": "仮：傭兵",
+      "name": "ユラト",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 13,
-      "name": "傭兵4",
-      "unitType": "ally_fighter",
-      "role": "仮：傭兵",
+      "name": "デルトン",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 14,
-      "name": "傭兵5",
-      "unitType": "ally_guard",
-      "role": "仮：傭兵",
+      "name": "ルトナ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 15,
-      "name": "傭兵6",
-      "unitType": "ally_scout",
-      "role": "仮：傭兵",
+      "name": "カシム",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 16,
-      "name": "傭兵7",
-      "unitType": "ally_fighter",
-      "role": "仮：傭兵",
+      "name": "アルゴル",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 17,
-      "name": "傭兵8",
-      "unitType": "ally_guard",
-      "role": "仮：傭兵",
+      "name": "シッド",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 18,
-      "name": "傭兵9",
-      "unitType": "ally_scout",
-      "role": "仮：傭兵",
+      "name": "ルード",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 19,
-      "name": "傭兵10",
-      "unitType": "ally_fighter",
-      "role": "仮：傭兵",
+      "name": "キース",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 20,
-      "name": "傭兵11",
-      "unitType": "ally_guard",
-      "role": "仮：傭兵",
+      "name": "ムムス",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 21,
-      "name": "傭兵12",
-      "unitType": "ally_scout",
-      "role": "仮：傭兵",
+      "name": "イルダ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
     },
     {
       "personId": 22,
-      "name": "仮の傭兵A",
-      "unitType": "ally_fighter",
-      "role": "仮：雇える傭兵",
+      "name": "ダッジ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
       "initiallyJoined": false,
-      "hireCost": 50
+      "hireCost": 100
     },
     {
       "personId": 23,
-      "name": "仮の傭兵B",
-      "unitType": "ally_fighter",
-      "role": "仮：雇える傭兵",
+      "name": "ディック",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
       "initiallyJoined": false,
-      "hireCost": 50
+      "hireCost": 100
     },
     {
       "personId": 24,
-      "name": "仮の魔導師",
-      "unitType": "ally_mage",
-      "role": "仮：魔導師",
+      "name": "ホームズ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 25,
+      "name": "ロダス",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 26,
+      "name": "バンド",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 27,
+      "name": "モルダ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 28,
+      "name": "アルド",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 29,
+      "name": "ハノン",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 30,
+      "name": "カナー",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 31,
+      "name": "アンス",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 32,
+      "name": "インディ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 33,
+      "name": "デュラ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 34,
+      "name": "プルト",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 35,
+      "name": "ゾンダ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 36,
+      "name": "ドロワ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 37,
+      "name": "マルコ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 38,
+      "name": "ゾーナ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 39,
+      "name": "シーザ",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 40,
+      "name": "マック",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
+    },
+    {
+      "personId": 41,
+      "name": "ブダン",
+      "unitType": "merc_soldier",
+      "role": "傭兵",
+      "protagonist": false,
+      "initiallyJoined": false,
+      "hireCost": 100
     }
   ]
 }
