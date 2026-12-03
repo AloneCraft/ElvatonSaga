@@ -994,7 +994,7 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000007",
       "depth": 3,
-      "revision": "1.0",
+      "revision": "1.1",
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "一部確定（DEC-205・206・207）・原則は設計案",
@@ -1013,8 +1013,8 @@
         "DEC-207"
       ],
       "path": "01_基本理念/02_プレイヤー体験/04_世界に没入する体験.md",
-      "sha256": "c322688eac8f84117834d7cdaf12aff49530a0361c44904e25008f635d462f94",
-      "size_bytes": 13117
+      "sha256": "a3b4c9d69dd19a39d822c834e5e3e295e6f18d4c508dc68527562b249ae6df65",
+      "size_bytes": 13283
     },
     {
       "spec_id": "EVS-SPEC-000011",
@@ -3779,8 +3779,8 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000106",
       "depth": 3,
-      "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "revision": "1.3",
+      "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -3797,8 +3797,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/05_道路・交通網/01_拠点を結ぶ経路.md",
-      "sha256": "1f8c112e5e7a97095f5858153a34132412eb4a3f387143c15bff9e56a37b116b",
-      "size_bytes": 6802
+      "sha256": "07db8b47a761a2a01b5075c65ac958e2eea7d5e7d36f2d2035330337d2a29e99",
+      "size_bytes": 6860
     },
     {
       "spec_id": "EVS-SPEC-000108",
@@ -12531,8 +12531,8 @@
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000418",
       "depth": 3,
-      "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "revision": "1.3",
+      "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -12549,8 +12549,8 @@
         "DEC-206"
       ],
       "path": "11_探索/02_特殊移動/01_採用する移動手段.md",
-      "sha256": "65727c6579c375c27cf1a0a10f3a069ec7693b075c09a2a272f433cb712d65a8",
-      "size_bytes": 5841
+      "sha256": "f13236a68cc5bc2851d6dc8f694fc63dce38b9de6d3d783310cb6c6cea988769",
+      "size_bytes": 7104
     },
     {
       "spec_id": "EVS-SPEC-000420",
