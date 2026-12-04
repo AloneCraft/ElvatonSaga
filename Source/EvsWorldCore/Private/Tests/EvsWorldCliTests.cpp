@@ -134,6 +134,15 @@ bool FEvsWorldCliTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("S14：反映される（%s）"), *FString::Join(R.Messages, TEXT(" / "))), Step->GetBoolField(TEXT("applied")));
 			TestEqual(TEXT("S14：町 A は変わらない"), EvsCliTestPart(Step, TEXT("town:") + TownA), PartA);
 			TestEqual(TEXT("S14：町 B は変わらない"), EvsCliTestPart(Step, TEXT("town:") + TownB), PartB);
+			// 増分の生成：30m だけ動かしたときの汚れ範囲は、世界の一部（全再生成にならない）で、作り直す生成物を含む。
+			const TSharedPtr<FJsonObject>* Dirty = nullptr;
+			if (TestTrue(TEXT("S14：汚れ範囲（dirty）が報告に出る"), Step->TryGetObjectField(TEXT("dirty"), Dirty)))
+			{
+				TestFalse(TEXT("S14：汚れ範囲は世界の一部（全再生成にならない）"), (*Dirty)->GetBoolField(TEXT("full")));
+				const double Fraction = (*Dirty)->GetNumberField(TEXT("areaFraction"));
+				TestTrue(FString::Printf(TEXT("S14：汚れ範囲は世界の 0〜60%%（%.1f%%）"), Fraction * 100.0), Fraction > 0.0 && Fraction < 0.6);
+				TestTrue(TEXT("S14：作り直す生成物がある"), (*Dirty)->GetNumberField(TEXT("actors")) > 0.0);
+			}
 		}
 	}
 	// edit の save は、正本の名前 T1 へは保存しない。
