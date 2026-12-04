@@ -1807,6 +1807,135 @@ bool FEvsMassEvadeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// デスアイの即死（説明書の伝承 0 章の (2)）：目が光って 2 秒後に、その時の正面 10m の相手が即死する。
+// 前ぶれの間に正面から外れれば当たらない。防ぐ確率 = 速さ ÷ 400（上限 0.6）。無敵の相手には効かない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassDeathGazeTest, "Evs.Mass.Sim.DeathGaze", EvsMassTestFlags)
+bool FEvsMassDeathGazeTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("速さ 0 は防げない"), EvsCombat::Gaze::ResistChance(0.f), 0.f);
+	TestTrue(TEXT("速さ 100 は 25% 防ぐ"), FMath::IsNearlyEqual(EvsCombat::Gaze::ResistChance(100.f), 0.25f));
+	TestTrue(TEXT("速さ 240 は 60% 防ぐ"), FMath::IsNearlyEqual(EvsCombat::Gaze::ResistChance(240.f), 0.6f));
+	TestTrue(TEXT("防ぐ確率は 60% まで"), FMath::IsNearlyEqual(EvsCombat::Gaze::ResistChance(1000.f), 0.6f));
+
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_gaze"), EEvsAction::HoldPosition), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+
+	struct FOutcome
+	{
+		bool bCharged = false;		// 目が光った
+		bool bAliveMidway = false;	// 光って 1 秒後は生きている
+		bool bAliveAtEnd = false;	// 光って 2 秒余り後に生きている
+		int32 GazerId = 0;
+		bool bMarkSeen = false;		// 前ぶれの間、頭上に白い印が出た
+		bool bMarkGone = false;		// 撃ったあと、印が消えた
+	};
+	// 目の持ち主（原点）と、正面（+X）に Victim を置き、前ぶれの間に VictimAfter へ動かす（動かさないなら同じ位置）。
+	auto Run = [&](const FVector& VictimAt, const FVector& VictimAfter, float Agility, float Roll, bool bInvulnerable)
+	{
+		Units->DespawnAllUnits();
+		Units->GazeRollOverride = Roll;
+		Units->GazeStartCount = 0;
+		Units->GazeKillCount = 0;
+		Units->GazeResistCount = 0;
+		FOutcome Out;
+		FEvsUnitSpawnParams Eye = MakeTestUnit(EEvsTeam::Enemy, FVector::ZeroVector, IdleIndex);
+		Eye.SpeedCm = 0.f;
+		Eye.bDeathGaze = true;
+		Out.GazerId = Units->SpawnUnit(Eye);
+		FEvsUnitSpawnParams V = MakeTestUnit(EEvsTeam::Ally, VictimAt, IdleIndex);
+		V.SpeedCm = 0.f;
+		V.MaxHp = 100000.f;
+		V.Agility = Agility;
+		const int32 VictimId = Units->SpawnUnit(V);
+		if (bInvulnerable)
+		{
+			Units->SetUnitDamageTakenScale(VictimId, 0.f);
+		}
+		for (int32 Frame = 0; Frame < 60 && !Units->IsUnitGazeCharging(Out.GazerId); ++Frame)
+		{
+			TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		}
+		Out.bCharged = Units->IsUnitGazeCharging(Out.GazerId);
+		TArray<FEvsStatusMark> Marks;
+		Units->CollectStatusMarks(Marks);
+		Out.bMarkSeen = Marks.ContainsByPredicate([](const FEvsStatusMark& M) { return M.Kind == EEvsStatusKind::DeathGaze; });
+		Units->SetUnitLocation(VictimId, VictimAfter);
+		auto IsAlive = [&]()
+		{
+			float Hp = 0.f, MaxHp = 0.f;
+			return Units->GetUnitHealth(VictimId, Hp, MaxHp) && Hp > 0.f;
+		};
+		for (int32 Frame = 0; Frame < 60; ++Frame)
+		{
+			TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		}
+		Out.bAliveMidway = IsAlive();
+		for (int32 Frame = 0; Frame < 70; ++Frame)
+		{
+			TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		}
+		Out.bAliveAtEnd = IsAlive();
+		Units->CollectStatusMarks(Marks);
+		Out.bMarkGone = !Marks.ContainsByPredicate([](const FEvsStatusMark& M) { return M.Kind == EEvsStatusKind::DeathGaze; });
+		return Out;
+	};
+
+	// 正面 5m の相手：目が光り、1 秒後はまだ生きていて、2 秒余り後に即死する。
+	const FVector Front(500.0, 0.0, 0.0);
+	FOutcome Hit = Run(Front, Front, 0.f, -1.f, false);
+	TestTrue(TEXT("正面 10m 以内に相手がいると、目が光る"), Hit.bCharged);
+	TestTrue(TEXT("目が光っている間、頭上に白い印が出る"), Hit.bMarkSeen);
+	TestTrue(TEXT("前ぶれの 1 秒後は、まだ生きている"), Hit.bAliveMidway);
+	TestFalse(TEXT("前ぶれから 2 秒余り後に、正面の相手が倒れる"), Hit.bAliveAtEnd);
+	TestEqual(TEXT("即死が 1 回"), Units->GazeKillCount, 1);
+	TestTrue(TEXT("撃ったあとは、印が消える"), Hit.bMarkGone);
+
+	// 前ぶれの間に横へ動いた相手は、当たらない。
+	FOutcome Dodged = Run(Front, FVector(0.0, 900.0, 0.0), 0.f, -1.f, false);
+	TestTrue(TEXT("横へ動く前に、目が光った"), Dodged.bCharged);
+	TestTrue(TEXT("前ぶれの間に正面から外れた相手は、倒れない"), Dodged.bAliveAtEnd);
+	TestEqual(TEXT("外れたので、即死は 0 回"), Units->GazeKillCount, 0);
+
+	// 正面でも 10m より遠い相手には、目が光らない。
+	FOutcome Far = Run(FVector(1200.0, 0.0, 0.0), FVector(1200.0, 0.0, 0.0), 0.f, -1.f, false);
+	TestFalse(TEXT("10m より遠い相手には、目が光らない"), Far.bCharged);
+	TestEqual(TEXT("遠い相手には前ぶれが起きない"), Units->GazeStartCount, 0);
+	TestTrue(TEXT("遠い相手は倒れない"), Far.bAliveAtEnd);
+
+	// 速さ 240（防ぐ確率 0.6）：乱数 0.5 は防ぎ、乱数 0.7 は防げない。
+	FOutcome Resisted = Run(Front, Front, 240.f, 0.5f, false);
+	TestTrue(TEXT("速さ 240 で乱数 0.5 なら、防ぐ（倒れない）"), Resisted.bAliveAtEnd);
+	TestEqual(TEXT("防いだ数が 1"), Units->GazeResistCount, 1);
+	TestEqual(TEXT("防いだので、即死は 0 回"), Units->GazeKillCount, 0);
+	FOutcome NotResisted = Run(Front, Front, 240.f, 0.7f, false);
+	TestFalse(TEXT("速さ 240 でも乱数 0.7 なら防げず、倒れる"), NotResisted.bAliveAtEnd);
+
+	// 無敵（受ける被害の倍率 0）の相手には効かない。
+	FOutcome Invulnerable = Run(Front, Front, 0.f, -1.f, true);
+	TestTrue(TEXT("無敵の相手にも、目は光る"), Invulnerable.bCharged);
+	TestTrue(TEXT("無敵の相手は、倒れない"), Invulnerable.bAliveAtEnd);
+	TestEqual(TEXT("無敵の相手には、即死を試さない扱い（即死 0・防いだ 0）"), Units->GazeKillCount + Units->GazeResistCount, 0);
+
+	Units->GazeRollOverride = -1.f;
+	Units->DespawnAllUnits();
+	return true;
+}
+
 // 複数の魔法（DEC-213）：ブロックで選んだ魔法を唱え、選ばなければ自動（固まった敵には範囲の広い魔法、
 // そうでなければ威力の強い魔法。MP が足りて待ち時間の明けたものを先に。ストップは自動では選ばない）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpellChoiceTest, "Evs.Mass.Sim.SpellChoice", EvsMassTestFlags)

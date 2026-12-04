@@ -235,6 +235,7 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.ResistIce = FMath::Max(0.f, Params.ResistIce);
 	Stat.HitPoisonLevel = FMath::Max(0, Params.HitPoisonLevel);
 	Stat.Agility = FMath::Max(0.f, Params.Agility);
+	Stat.bDeathGaze = Params.bDeathGaze;
 
 	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Entity);
 	Spell.MaxMp = FMath::Max(0.f, Params.MaxMp);
@@ -435,6 +436,17 @@ FString UEvsUnitSubsystem::GetUnitStatusText(int32 UnitId) const
 	return EvsStatusMark::Names(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
 }
 
+bool UEvsUnitSubsystem::IsUnitGazeCharging(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsAttackStateFragment>(Record->Entity).GazeFireTime > 0.0;
+}
+
 void UEvsUnitSubsystem::CollectStatusMarks(TArray<FEvsStatusMark>& OutMarks) const
 {
 	OutMarks.Reset();
@@ -450,8 +462,13 @@ void UEvsUnitSubsystem::CollectStatusMarks(TArray<FEvsStatusMark>& OutMarks) con
 			continue;
 		}
 		// 状態を先に見て、かかっていない人（ほとんど）は、位置などを読まずに飛ばす。
-		const EEvsStatusKind Kind = EvsStatusMark::Pick(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Pair.Value.Entity));
-		if (Kind == EEvsStatusKind::None || EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Pair.Value.Entity).Hp <= 0.f)
+		EEvsStatusKind Kind = EvsStatusMark::Pick(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Pair.Value.Entity));
+		// デスアイの目が光っている間は、白い印を優先する（避けられる合図）。
+		if (EntityManager->GetFragmentDataChecked<FEvsAttackStateFragment>(Pair.Value.Entity).GazeFireTime > 0.0)
+		{
+			Kind = EEvsStatusKind::DeathGaze;
+		}
+		if (Kind == EEvsStatusKind::None ||EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Pair.Value.Entity).Hp <= 0.f)
 		{
 			continue;
 		}

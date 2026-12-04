@@ -694,6 +694,7 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.SpellStatusSec = Type.SpellStatusSec;
 	Params.SpellStatusMagnitude = Type.SpellStatusMagnitude;
 	Params.HitPoisonLevel = Type.PoisonLevel;	// 原作の図鑑で毒を持つ敵は、攻撃が当たると毒にする（DEC-209）
+	Params.bDeathGaze = Type.DeathGaze;	// デスアイの即死の目
 	Params.BehaviorIndex = BehaviorIndex;
 	return Params;
 }

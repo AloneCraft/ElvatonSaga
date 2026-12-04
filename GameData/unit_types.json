@@ -2600,7 +2600,8 @@
         "b": 0.294,
         "a": 1.0
       },
-      "visualScale": 1.44
+      "visualScale": 1.44,
+      "deathGaze": true
     },
     {
       "id": "mon_074",

@@ -756,12 +756,51 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		{
 			if (StatusList[It].bStopped)
 			{
+				AttackList[It].GazeFireTime = 0.0;	// 目が光っている最中に止められたら、前ぶれは消える
 				continue;	// ストップの間は、攻撃・魔法・回復・支援をしない（DEC-209）
 			}
 			const FEvsTargetFragment& Target = TargetList[It];
 			const float AttackScale = StatusList[It].AttackScale;	// 強化（DEC-202）
 			const FVector Muzzle = Transforms[It].GetTransform().GetLocation() + FVector(0.0, 0.0, UEvsUnitSubsystem::ProjectileHeightCm);
 			const FEvsCombatStatsFragment& Stat = StatList[It];
+			if (Stat.bDeathGaze)
+			{
+				// デスアイの即死：前ぶれ（目が光る）→ WarnSec 秒後に、その時の正面にいる相手へ即死を試す。
+				FEvsAttackStateFragment& Gaze = AttackList[It];
+				const FVector Eye = Transforms[It].GetTransform().GetLocation();
+				if (Gaze.GazeFireTime > 0.0)
+				{
+					if (Now >= Gaze.GazeFireTime)
+					{
+						Gaze.GazeFireTime = 0.0;
+						const EEvsTeam Own = UnitList[It].Team;
+						const int32 OwnId = UnitList[It].UnitId;
+						const FVector2D Dir = Gaze.GazeDir;
+						Units->SpatialHash.ForEachInRadius(Eye, EvsCombat::Gaze::RangeCm, [&](const FEvsSpatialEntry& Entry, double)
+						{
+							if (Entry.Team != Own && EvsCombat::Gaze::IsInFront(FVector2D(Eye), Dir, FVector2D(Entry.Location)))
+							{
+								FEvsDamageRequest Kill;
+								Kill.Target = Entry.Entity;
+								Kill.AttackerUnitId = OwnId;
+								Kill.bInstantKill = true;
+								Requests.Add(Kill);
+							}
+						});
+					}
+				}
+				else if (Target.bHasTarget && Now >= Gaze.GazeNextTime && FVector::Dist2D(Eye, Target.TargetLocation) <= EvsCombat::Gaze::RangeCm)
+				{
+					const FVector2D To = FVector2D(Target.TargetLocation - Eye);
+					if (To.SizeSquared() > 1.0)
+					{
+						Gaze.GazeDir = To.GetSafeNormal();
+						Gaze.GazeFireTime = Now + EvsCombat::Gaze::WarnSec;
+						Gaze.GazeNextTime = Gaze.GazeFireTime + EvsCombat::Gaze::CooldownSec;
+						++Units->GazeStartCount;
+					}
+				}
+			}
 			if (BehaviorList[It].Action == EEvsAction::CastSpell)
 			{
 				FEvsSpellFragment& Spell = SpellList[It];
@@ -1096,6 +1135,24 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						Units->NoteDodge(UnitList[It].UnitId, Now);
 						continue;
 					}
+				}
+				if (Request.bInstantKill)
+				{
+					// デスアイの即死：無敵（倍率 0）には効かない。速さで防げる（防ぐ確率 = 速さ ÷ 400、上限 0.6）。防げなければ体力を 0 にする。
+					if (Stat.DamageTakenScale <= 0.f)
+					{
+						continue;
+					}
+					const float Roll = Units->GazeRollOverride >= 0.f ? Units->GazeRollOverride : Units->GazeRandom.GetFraction();
+					if (Roll < EvsCombat::Gaze::ResistChance(Stat.Agility))
+					{
+						++Units->GazeResistCount;
+						continue;
+					}
+					Damage += FMath::Max(1.f, Health.Hp);
+					LastAttackerUnitId = Request.AttackerUnitId;
+					++Units->GazeKillCount;
+					continue;
 				}
 				EvsCombat::FDamageInput Input = Request.Input;
 				Input.TakenScale *= (Request.bPierceInvulnerable ? 1.f : Stat.DamageTakenScale) * ResistFor(Stat, Request.Element);
