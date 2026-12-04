@@ -1467,6 +1467,80 @@ bool FEvsMassStopSpellTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// すでに止まっている敵への、ストップの重ねがけ（仕様書 07.09）：範囲の敵がすでに全員止まっていれば唱えず、解けたら唱える。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassStopAlreadyStoppedTest, "Evs.Mass.Sim.StopAlreadyStopped", EvsMassTestFlags)
+bool FEvsMassStopAlreadyStoppedTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 CastIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_cast_stop2"), EEvsAction::CastSpell), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_stop2"), EEvsAction::HoldPosition), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), CastIndex != INDEX_NONE && IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	auto MakeStopCaster = [&](const FVector& At)
+	{
+		FEvsUnitSpawnParams Priest = MakeTestUnit(EEvsTeam::Ally, At, CastIndex);
+		Priest.SpeedCm = 0.f;
+		Priest.MaxHp = 100000.f;
+		Priest.SpellPower = 0.f;
+		Priest.SpellRadiusCm = 300.f;
+		Priest.SpellRangeCm = 1500.f;
+		Priest.SpellCooldownSec = 30.f;
+		Priest.SpellStatus = EEvsStatusKind::Stop;
+		Priest.SpellStatusSec = 5.f;
+		return Priest;
+	};
+	// 動かない敵（動かないので、止まったかどうかは状態だけで見る）。
+	FEvsUnitSpawnParams Brute = MakeTestUnit(EEvsTeam::Enemy, FVector(1000.0, 0.0, 0.0), IdleIndex);
+	Brute.MaxHp = 100000.f;
+	const int32 BruteId = Units->SpawnUnit(Brute);
+	Units->SpawnUnit(MakeStopCaster(FVector(0.0, 0.0, 0.0)));
+
+	for (int32 Frame = 0; Frame < 60 * 3 && Units->SpellCastCount == 0; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	for (int32 Wait = 0; Wait < 60 * 2 && Units->Projectiles.Num() > 0; ++Wait)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	float Remaining = 0.f;
+	TestEqual(TEXT("1 人目がストップを 1 回唱えた"), Units->SpellCastCount, 1);
+	TestTrue(TEXT("敵が止まった"), Units->GetUnitStatus(BruteId, EEvsStatusKind::Stop, Remaining));
+
+	// 2 人目（まだ唱えていない）が来ても、敵は全員止まっているので、唱えない。
+	Units->SpawnUnit(MakeStopCaster(FVector(0.0, 100.0, 0.0)));
+	for (int32 Frame = 0; Frame < 60 * 2; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestTrue(TEXT("まだ止まっている"), Units->GetUnitStatus(BruteId, EEvsStatusKind::Stop, Remaining));
+	TestEqual(TEXT("すでに全員止まっている間は、2 人目は唱えない"), Units->SpellCastCount, 1);
+
+	// 解けたら、2 人目が唱える。
+	for (int32 Frame = 0; Frame < 60 * 6 && Units->SpellCastCount < 2; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	TestEqual(TEXT("ストップが解けたら、2 人目が唱える"), Units->SpellCastCount, 2);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 // 頭上の状態の印（決定記録 DEC-226）：毒は紫、ストップは灰、攻撃が上がるは赤。治る・時間が過ぎると消える。
 // 印の数は、状態にかかっている人の数と合う。複数の状態があれば優先の 1 つだけ（ストップ > 毒 > 攻撃が上がる）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassStatusMarkTest, "Evs.Mass.Sim.StatusMark", EvsMassTestFlags)

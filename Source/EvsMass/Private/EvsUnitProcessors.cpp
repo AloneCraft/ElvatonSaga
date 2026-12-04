@@ -199,10 +199,12 @@ void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			Entry.UnitId = UnitList[It].UnitId;
 			Entry.TypeIndex = UnitList[It].TypeIndex;
 			Entry.Team = UnitList[It].Team;
+			Entry.bStopped = StatusList[It].bStopped;
 			for (const FEvsStatusEffect& Effect : StatusList[It].Effects)
 			{
 				if (Effect.RemainingSec > 0.f)
 				{
+					Entry.bStopped |= Effect.Kind == EEvsStatusKind::Stop;
 					Entry.bAfflicted |= EvsSupport::IsHarmful(Effect.Kind);
 					Entry.bBuffed |= Effect.Kind == EEvsStatusKind::AttackUp;
 				}
@@ -767,7 +769,24 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				const bool bAllowed = UnitList[It].Team != EEvsTeam::Ally || bAllySpells;	// 「まほう」のコマンド
 				if (EvsSpell::HasSpell(Spell.Power, Spell.Status) && EvsSpell::IsActiveReady(Spell, Now) && bCanPay && bAllowed)
 				{
-					if (Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm)
+					// 被害の無いストップは、狙う所の範囲の敵がすでに全員止まっていれば唱えない（MP と待ち時間を使わない）。
+					bool bAllAlreadyStopped = false;
+					if (Spell.Power <= 0.f && Spell.Status == EEvsStatusKind::Stop && Target.bHasTarget)
+					{
+						int32 InRange = 0;
+						int32 NotStopped = 0;
+						const EEvsTeam Caster = UnitList[It].Team;
+						Units->SpatialHash.ForEachInRadius(Target.TargetLocation, Spell.RadiusCm, [&](const FEvsSpatialEntry& Entry, double)
+						{
+							if (Entry.Team != Caster)
+							{
+								++InRange;
+								NotStopped += Entry.bStopped ? 0 : 1;
+							}
+						});
+						bAllAlreadyStopped = InRange > 0 && NotStopped == 0;
+					}
+					if (!bAllAlreadyStopped && Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm)
 					{
 						// 相手の足元を中心に、範囲の魔法を出す（仕様書 07.04）。
 						Spell.Slots[Spell.ActiveSlot].NextTime = Now + Spell.CooldownSec;
