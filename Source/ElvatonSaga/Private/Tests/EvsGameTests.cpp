@@ -2548,6 +2548,10 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 	for (TActorIterator<AEvsServicePoint> It(World); It; ++It)
 	{
 		TestTrue(TEXT("施設の名前に、使い方（E で使う）が出る"), It->GetLabel().Contains(TEXT("E で使う")));
+		if (It->GetLabel().Contains(TEXT("雇い場")))
+		{
+			TestTrue(TEXT("雇い場の案内に、1 日の維持費が出る（DEC-177）"), It->GetLabel().Contains(FString::Printf(TEXT("いじひ 1 日 %d"), EvsServices::UpkeepFor(1))));
+		}
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;

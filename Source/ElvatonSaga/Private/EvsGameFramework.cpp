@@ -253,6 +253,11 @@ FString AEvsServicePoint::GetLabel() const
 {
 	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場")
 		: Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる・記録する") : Def.Kind == EEvsServiceKind::SoulVault ? TEXT("記録する") : TEXT("店");
+	if (Def.Kind == EEvsServiceKind::Recruiter)
+	{
+		// 雇う前に維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
+		return FString::Printf(TEXT("%s（%s・E で使う・いじひ 1 日 %d から）"), *Def.Name, Kind, EvsServices::UpkeepFor(1));
+	}
 	return FString::Printf(TEXT("%s（%s・E で使う）"), *Def.Name, Kind);
 }
 
