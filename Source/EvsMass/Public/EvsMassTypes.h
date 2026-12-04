@@ -453,6 +453,29 @@ struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
 	FVector2D GazeDir = FVector2D(1.0, 0.0);	// 前ぶれを始めたときの、狙う相手への向き（水平・長さ 1）
 };
 
+// 敵ごとの性質（仕様書 05.07.04。計算は EvsMonsterTraits.h）。ふつうの人物は既定の値のままで、何も変わらない。
+USTRUCT()
+struct EVSMASS_API FEvsTraitFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FVector Home = FVector::ZeroVector;		// 持ち場（生まれた場所）
+	float LeashCm = 0.f;					// 持ち場から追う距離の上限（0 なら制限なし。ガールデン）
+	float AggroKeepScale = 1.f;				// 一度気づいた相手を見失う距離の倍率（アイスナイト）
+	float StillAggroScale = 1.f;			// 止まっている相手に気づく距離の倍率（ビッグマウス）
+	float HiddenRevealCm = 0.f;				// 0 より大きければ、相手がこの距離まで近づくまで隠れている（サンドマン・サンドワーム）
+	bool bRevealed = true;					// 隠れていない（または現れた）。false の間は見えず、動かず、狙われず、攻撃もしない
+	bool bStationary = false;				// 動かない（トリフィド）。届く距離に来た者だけを攻撃する
+	float DefenseEffectScale = 1.f;			// この人の攻撃が、相手の守りをどれだけ効かせるか（アイアンフィスト 0.5）
+	float BackDamageScale = 1.f;			// 後ろから攻撃されたときに受ける被害の倍率（ロックマン）
+	bool bSonic = false;					// 離れた所へ届く音の攻撃（弾を飛ばさず、その場で届く。ボーンヘッド）
+	float SpellStartCm = 0.f;				// 魔法を唱え始める距離（0 なら制限なし。フレイア）
+	// 動いている者かを知るための、前のフレームの位置（SpatialHash の処理が書く）。
+	FVector LastLocation = FVector::ZeroVector;
+	bool bHasLastLocation = false;
+	double MovingUntil = 0.0;
+};
+
 USTRUCT()
 struct EVSMASS_API FEvsTargetFragment : public FMassFragment
 {

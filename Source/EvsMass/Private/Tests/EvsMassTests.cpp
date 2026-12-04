@@ -6,6 +6,7 @@
 #include "Misc/Paths.h"
 #include "Engine/World.h"
 #include "EvsBehavior.h"
+#include "EvsMonsterTraits.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsUnitVisualizer.h"
 #include "EvsWorldActors.h"
@@ -2273,6 +2274,410 @@ bool FEvsRiskMassCombatTest::RunTest(const FString& Parameters)
 		WithVisuals.Frames, WithVisuals.AllyAlive, WithVisuals.EnemyAlive, WithVisuals.ProcessorAvgMs, WithVisuals.ProcessorMaxMs, WithVisuals.ProcessorMaxFrame, WithVisuals.SteadyMaxMs, WithVisuals.WallMsPerFrame));
 	AddInfo(FString::Printf(TEXT("V1 表示なし: 人物の処理 平均 %.3f ms / 最大 %.3f ms（%d フレーム目）。ワールド全体 %.3f ms/フレーム。空のワールド %.3f ms/フレーム"),
 		NoVisuals.ProcessorAvgMs, NoVisuals.ProcessorMaxMs, NoVisuals.ProcessorMaxFrame, NoVisuals.WallMsPerFrame, EmptyWorldMsPerFrame));
+	return true;
+}
+
+
+// ---------------- 説明書にある敵の性質（仕様書 05.07.04）----------------
+
+// 性質の計算（純粋な関数）。気づく距離・見失う距離・持ち場・現れる距離・守りの効き・後ろからの判定・唱え始める距離・群れの数。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassMonsterTraitMathTest, "Evs.Mass.Sim.MonsterTraitMath", EvsMassTestFlags)
+bool FEvsMassMonsterTraitMathTest::RunTest(const FString& Parameters)
+{
+	// 気づく距離：止まっている相手には、倍率を掛けた距離でしか気づかない（倍率 1 なら変わらない）。
+	TestTrue(TEXT("動いている相手には、ふつうの距離で気づく"), FMath::IsNearlyEqual(EvsTrait::NoticeCm(3500.f, 0.5f, true), 3500.f));
+	TestTrue(TEXT("止まっている相手には、半分の距離でしか気づかない"), FMath::IsNearlyEqual(EvsTrait::NoticeCm(3500.f, 0.5f, false), 1750.f));
+	TestTrue(TEXT("倍率 1 なら、止まっていても変わらない"), FMath::IsNearlyEqual(EvsTrait::NoticeCm(3500.f, 1.f, false), 3500.f));
+	// 見失う距離：1 以下の倍率は気づく距離のまま。
+	TestTrue(TEXT("見失う距離は気づく距離の 1.5 倍"), FMath::IsNearlyEqual(EvsTrait::KeepCm(6000.f, 1.5f), 9000.f));
+	TestTrue(TEXT("倍率 1 未満でも、気づく距離より短くならない"), FMath::IsNearlyEqual(EvsTrait::KeepCm(6000.f, 0.5f), 6000.f));
+	// 持ち場。
+	const FVector2D Home(100.0, 200.0);
+	TestTrue(TEXT("持ち場から 20m 以内なら追える"), EvsTrait::WithinLeash(2000.f, Home, Home + FVector2D(1900.0, 0.0)));
+	TestFalse(TEXT("持ち場から 20m より遠い相手は追えない"), EvsTrait::WithinLeash(2000.f, Home, Home + FVector2D(0.0, 2100.0)));
+	TestTrue(TEXT("上限が 0 なら、どこまでも追える"), EvsTrait::WithinLeash(0.f, Home, Home + FVector2D(99999.0, 0.0)));
+	// 現れる距離。
+	TestTrue(TEXT("5m 以内に近づくと現れる"), EvsTrait::ShouldReveal(500.f, 499.0));
+	TestFalse(TEXT("5m より遠いと現れない"), EvsTrait::ShouldReveal(500.f, 501.0));
+	TestFalse(TEXT("隠れない敵（0）は「現れる」の対象にならない"), EvsTrait::ShouldReveal(0.f, 0.0));
+	// 守りの効き。
+	TestTrue(TEXT("守りの半分だけ効かせる"), FMath::IsNearlyEqual(EvsTrait::EffectiveDefense(100.f, 0.5f), 50.f));
+	TestTrue(TEXT("倍率 1 なら守りのまま"), FMath::IsNearlyEqual(EvsTrait::EffectiveDefense(100.f, 1.f), 100.f));
+	// 後ろからの攻撃：正面が +X のとき、-X 側（後ろ）と、横・前を分ける。
+	const FVector2D Victim(0.0, 0.0);
+	const FVector2D Front(1.0, 0.0);
+	TestTrue(TEXT("真後ろからの攻撃は後ろからと数える"), EvsTrait::IsBehind(Victim, Front, FVector2D(-300.0, 0.0)));
+	TestTrue(TEXT("後ろ斜め 45 度も後ろからと数える"), EvsTrait::IsBehind(Victim, Front, FVector2D(-300.0, 300.0)));
+	TestFalse(TEXT("真横からは後ろからと数えない"), EvsTrait::IsBehind(Victim, Front, FVector2D(0.0, 300.0)));
+	TestFalse(TEXT("正面からは後ろからと数えない"), EvsTrait::IsBehind(Victim, Front, FVector2D(300.0, 0.0)));
+	TestFalse(TEXT("同じ位置（向きが決まらない）は後ろからと数えない"), EvsTrait::IsBehind(Victim, Front, Victim));
+	// 唱え始める距離。
+	TestTrue(TEXT("6m 以内なら唱え始められる"), EvsTrait::CanCast(600.f, 600.f));
+	TestFalse(TEXT("6m より遠いと唱え始められない"), EvsTrait::CanCast(600.f, 700.f));
+	TestTrue(TEXT("距離の指定が無ければ、いつでも唱えられる"), EvsTrait::CanCast(0.f, 99999.f));
+	TestTrue(TEXT("唱え始める距離があれば、その手前まで寄る"), EvsTrait::CastApproachCm(1400.f, 600.f) < 600.f);
+	TestTrue(TEXT("唱え始める距離が無ければ、届く距離の 8 割まで寄る"), FMath::IsNearlyEqual(EvsTrait::CastApproachCm(1400.f, 0.f), 1120.f));
+	// 群れの数：8〜12 体。場面の数が範囲内ならそのまま、外なら種から決める（同じ種なら同じ数）。
+	TestEqual(TEXT("群れでない敵は、場面に書いた数のまま"), EvsTrait::PackCount(0, 0, 3, 77), 3);
+	TestEqual(TEXT("場面の数が 8〜12 の中ならそのまま"), EvsTrait::PackCount(8, 12, 10, 77), 10);
+	TSet<int32> Seen;
+	bool bAllInRange = true;
+	bool bStable = true;
+	for (int32 Seed = -50; Seed <= 50; ++Seed)
+	{
+		const int32 Count = EvsTrait::PackCount(8, 12, 3, Seed);
+		bAllInRange &= Count >= 8 && Count <= 12;
+		bStable &= Count == EvsTrait::PackCount(8, 12, 3, Seed);
+		Seen.Add(Count);
+	}
+	TestTrue(TEXT("群れの数はどの種でも 8〜12 に入る"), bAllInRange);
+	TestTrue(TEXT("同じ種なら、何度求めても同じ数になる"), bStable);
+	TestTrue(TEXT("種が変わると、群れの数もばらける（3 通り以上）"), Seen.Num() >= 3);
+	return true;
+}
+
+// 敵の性質が、動きとして効いている：隠れて待つ・動かない・動いている者だけを狙う・持ち場から離れない・長く追う・
+// 守りを半分だけ効かせる・後ろからの攻撃で被害が増える・音の攻撃・魔法を唱え始める距離。
+// 各場面で、性質を付けた敵と付けない敵（対照）を並べて、違いが性質から来ていることを確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassMonsterTraitsTest, "Evs.Mass.Sim.MonsterTraits", EvsMassTestFlags)
+bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 HoldIdx = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("trait_hold"), EEvsAction::HoldPosition), Errors);
+	// 敵の既定の動き（100m 以内に敵がいれば攻撃、いなければ待つ）と、魔法を唱える版。
+	FEvsBehaviorProgram ChaseProgram;
+	ChaseProgram.Name = TEXT("trait_chase");
+	ChaseProgram.Root = { 1 };
+	ChaseProgram.Blocks = { MakeIf(1, EEvsCondition::EnemyWithin, 100.f, { 2 }, { 3 }), MakeAction(2, EEvsAction::AttackNearest), MakeAction(3, EEvsAction::HoldPosition) };
+	const int32 ChaseIdx = Units->RegisterBehaviorProgram(ChaseProgram, Errors);
+	FEvsBehaviorProgram CastProgram = ChaseProgram;
+	CastProgram.Name = TEXT("trait_cast");
+	CastProgram.Blocks[1] = MakeAction(2, EEvsAction::CastSpell);
+	const int32 CastIdx = Units->RegisterBehaviorProgram(CastProgram, Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), HoldIdx != INDEX_NONE && ChaseIdx != INDEX_NONE && CastIdx != INDEX_NONE))
+	{
+		return false;
+	}
+
+	auto Tick = [&](int32 Frames)
+	{
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		}
+	};
+	auto PosOf = [&](int32 UnitId)
+	{
+		FVector At = FVector::ZeroVector;
+		Units->GetUnitLocation(UnitId, At);
+		return At;
+	};
+	auto HpOf = [&](int32 UnitId)
+	{
+		float Hp = 0.f, MaxHp = 0.f;
+		Units->GetUnitHealth(UnitId, Hp, MaxHp);
+		return Hp;
+	};
+	auto MakeEnemy = [&](const FVector& At, int32 Program)
+	{
+		FEvsUnitSpawnParams P = MakeTestUnit(EEvsTeam::Enemy, At, Program);
+		P.MaxHp = 100000.f;
+		return P;
+	};
+	auto MakeAlly = [&](const FVector& At)
+	{
+		FEvsUnitSpawnParams P = MakeTestUnit(EEvsTeam::Ally, At, HoldIdx);
+		P.MaxHp = 100000.f;
+		P.SpeedCm = 0.f;
+		return P;
+	};
+
+	// ---- 隠れて待つ（サンドマン 5m・サンドワーム 2m）----
+	{
+		Units->DespawnAllUnits();
+		FEvsUnitSpawnParams Sand = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+		Sand.HiddenRevealCm = 500.f;
+		const int32 SandId = Units->SpawnUnit(Sand);
+		const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(1500.0, 0.0, 0.0)));
+		Tick(60);
+		TestFalse(TEXT("サンドマンは、15m 先の相手には現れない"), Units->IsUnitRevealed(SandId));
+		TestTrue(TEXT("隠れている間は動かない（相手が見えていても追わない）"), PosOf(SandId).Equals(FVector::ZeroVector, 1.0));
+		int32 FoundId = 0;
+		FVector FoundAt = FVector::ZeroVector;
+		TestFalse(TEXT("隠れている間は、主人公の体当たりの相手に探されない"), Units->FindNearestUnit(FVector::ZeroVector, 300.f, EEvsTeam::Enemy, FoundId, FoundAt));
+		Units->QueueAreaAttack(FVector::ZeroVector, 200.f, EEvsTeam::Ally, 500.f, AllyId);
+		Tick(2);
+		TestEqual(TEXT("隠れている間は、範囲の攻撃も当たらない"), HpOf(SandId), 100000.f);
+		Units->SetUnitLocation(AllyId, FVector(400.0, 0.0, 0.0));
+		Tick(3);
+		TestTrue(TEXT("5m 以内に近づくと現れる"), Units->IsUnitRevealed(SandId));
+		Tick(60);
+		TestTrue(TEXT("現れたあとは、相手へ向かって動く"), PosOf(SandId).X > 50.0);
+		TestTrue(TEXT("現れたあとは、探される・攻撃も当たる"), Units->FindNearestUnit(PosOf(SandId), 300.f, EEvsTeam::Enemy, FoundId, FoundAt) && FoundId == SandId);
+	}
+	{
+		// サンドワーム：2m まで近づくまで本体が出ない。
+		Units->DespawnAllUnits();
+		FEvsUnitSpawnParams Worm = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+		Worm.HiddenRevealCm = 200.f;
+		const int32 WormId = Units->SpawnUnit(Worm);
+		const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(400.0, 0.0, 0.0)));
+		Tick(40);
+		TestFalse(TEXT("サンドワームは、4m 先の相手には出てこない（5m 以内でも 2m までは出ない）"), Units->IsUnitRevealed(WormId));
+		Units->SetUnitLocation(AllyId, FVector(150.0, 0.0, 0.0));
+		Tick(3);
+		TestTrue(TEXT("2m 以内に近づくと、本体が出る"), Units->IsUnitRevealed(WormId));
+	}
+
+	// ---- 動かない（トリフィド）----
+	{
+		auto Run = [&](bool bStationary, FVector& OutAt, float& OutAllyHp)
+		{
+			Units->DespawnAllUnits();
+			FEvsUnitSpawnParams Plant = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+			Plant.bStationary = bStationary;
+			const int32 PlantId = Units->SpawnUnit(Plant);
+			const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(1000.0, 0.0, 0.0)));
+			Tick(120);
+			OutAt = PosOf(PlantId);
+			const bool bFarHurt = HpOf(AllyId) < 100000.f;
+			Units->SetUnitLocation(AllyId, FVector(100.0, 0.0, 0.0));	// 届く距離まで来た者
+			Tick(120);
+			OutAllyHp = HpOf(AllyId);
+			return bFarHurt;
+		};
+		FVector At = FVector::ZeroVector;
+		float AllyHp = 0.f;
+		Run(false, At, AllyHp);
+		TestTrue(TEXT("対照：ふつうの敵は、遠くの相手へ歩いていく"), At.X > 300.0);
+		const bool bFarHurt = Run(true, At, AllyHp);
+		TestTrue(TEXT("動かない敵は、遠くの相手へ歩いていかない"), At.Equals(FVector::ZeroVector, 1.0));
+		TestFalse(TEXT("動かない敵は、遠くの相手を攻撃できない"), bFarHurt);
+		TestTrue(TEXT("動かない敵は、近くへ来た者だけを攻撃する"), AllyHp < 100000.f);
+	}
+
+	// ---- 動いている者だけを狙う（ビッグマウス：止まっている相手に気づく距離が半分）----
+	{
+		auto Run = [&](float StillScale, bool bAllyMoves)
+		{
+			Units->DespawnAllUnits();
+			FEvsUnitSpawnParams Mouse = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+			Mouse.StillAggroScale = StillScale;	// 気づく距離は 30m、止まっている相手には 15m
+			const int32 MouseId = Units->SpawnUnit(Mouse);
+			const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(2000.0, 0.0, 0.0)));	// 20m 先
+			for (int32 Frame = 0; Frame < 90; ++Frame)
+			{
+				if (bAllyMoves)
+				{
+					Units->SetUnitLocation(AllyId, FVector(2000.0 + (Frame % 2) * 20.0, 0.0, 0.0));	// 小刻みに動く（毎秒 12m 相当）
+				}
+				Tick(1);
+			}
+			return PosOf(MouseId).X;
+		};
+		TestTrue(TEXT("対照：ふつうの敵は、止まっている 20m 先の相手にも気づいて歩く"), Run(1.f, false) > 100.f);
+		TestTrue(TEXT("ビッグマウスは、止まっている 20m 先の相手に気づかない"), Run(0.5f, false) < 20.f);
+		TestTrue(TEXT("ビッグマウスは、動いている 20m 先の相手には気づいて歩く"), Run(0.5f, true) > 100.f);
+	}
+
+	// ---- 持ち場から離れない（ガールデン：追う距離の上限 20m）----
+	{
+		auto Run = [&](float LeashCm, float& OutMaxX, float& OutReturnX)
+		{
+			Units->DespawnAllUnits();
+			FEvsUnitSpawnParams Guard = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+			Guard.AggroCm = 6000.f;
+			Guard.LeashCm = LeashCm;
+			const int32 GuardId = Units->SpawnUnit(Guard);
+			const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(3000.0, 0.0, 0.0)));	// 持ち場から 30m：上限の外
+			OutMaxX = 0.f;
+			for (int32 Frame = 0; Frame < 120; ++Frame)
+			{
+				Tick(1);
+				OutMaxX = FMath::Max(OutMaxX, static_cast<float>(PosOf(GuardId).X));
+			}
+			// 上限の内（15m）へ来た相手は追う。そのあと上限の外（50m）へ出たら、追うのをやめて持ち場へ戻る。
+			Units->SetUnitLocation(AllyId, FVector(1500.0, 0.0, 0.0));
+			Tick(240);
+			const float InsideX = static_cast<float>(PosOf(GuardId).X);
+			Units->SetUnitLocation(AllyId, FVector(5000.0, 0.0, 0.0));
+			Tick(600);
+			OutReturnX = static_cast<float>(PosOf(GuardId).X);
+			return InsideX;
+		};
+		float MaxX = 0.f, ReturnX = 0.f;
+		Run(0.f, MaxX, ReturnX);
+		TestTrue(TEXT("対照：上限の無い敵は、30m 先の相手を追う"), MaxX > 300.f);
+		const float InsideX = Run(2000.f, MaxX, ReturnX);
+		TestTrue(TEXT("ガールデンは、持ち場から 30m 先の相手を追わない"), MaxX < 20.f);
+		TestTrue(TEXT("ガールデンは、持ち場から 15m の相手は追う"), InsideX > 900.f);
+		TestTrue(TEXT("相手が上限の外へ出たら、追うのをやめて持ち場へ戻る"), ReturnX < 400.f);
+	}
+
+	// ---- 一度気づくと長く追う（アイスナイト：気づく距離 60m）----
+	{
+		auto Run = [&](float KeepScale)
+		{
+			Units->DespawnAllUnits();
+			FEvsUnitSpawnParams Knight = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+			Knight.AggroCm = 3000.f;
+			Knight.AggroKeepScale = KeepScale;
+			const int32 KnightId = Units->SpawnUnit(Knight);
+			const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(2500.0, 0.0, 0.0)));	// 気づく距離（30m）の内
+			Tick(40);
+			Units->SetUnitLocation(AllyId, FVector(3800.0, 0.0, 0.0));	// 気づく距離の外へ逃げる（見失う距離 45m の内）
+			Tick(150);
+			return PosOf(KnightId).X;
+		};
+		const double ControlX = Run(1.f);
+		const double KeepX = Run(1.5f);
+		TestTrue(FString::Printf(TEXT("気づく距離の外へ逃げた相手を、長く追う（長く追う敵 X=%.0f、ふつうの敵 X=%.0f）"), KeepX, ControlX), KeepX > ControlX + 300.0);
+	}
+
+	// ---- 守りを半分だけ効かせる（アイアンフィスト）----
+	{
+		auto DamageWith = [&](float DefenseScale)
+		{
+			Units->DespawnAllUnits();
+			Units->DamageRandom = FRandomStream(11);
+			FEvsUnitSpawnParams Fist = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+			Fist.Attack = 100.f;
+			Fist.IntervalSec = 1000.f;	// 最初の 1 発だけ当たる
+			Fist.DefenseEffectScale = DefenseScale;
+			Units->SpawnUnit(Fist);
+			FEvsUnitSpawnParams Target = MakeAlly(FVector(100.0, 0.0, 0.0));
+			Target.Defense = 100.f;
+			const int32 TargetId = Units->SpawnUnit(Target);
+			Tick(120);
+			return 100000.f - HpOf(TargetId);
+		};
+		const float Plain = DamageWith(1.f);
+		const float Pierce = DamageWith(0.5f);
+		TestTrue(FString::Printf(TEXT("守り 100 の相手に、ふつうの攻撃は当たる（被害 %.0f）"), Plain), Plain > 0.f);
+		// 被害 = 攻撃 × 100 ÷ (100 + 守り)。守りが 100 なら 50、50 なら 66.7（ゆらぎは同じ）。
+		TestTrue(FString::Printf(TEXT("アイアンフィストは、守りの半分しか効かず、被害が約 1.33 倍になる（%.0f → %.0f）"), Plain, Pierce), Plain > 0.f && Pierce / Plain > 1.28f && Pierce / Plain < 1.38f);
+	}
+
+	// ---- 後ろからの攻撃で被害が増える（ロックマン）----
+	{
+		auto DamageFrom = [&](bool bDecoyInFront, float BackScale)
+		{
+			Units->DespawnAllUnits();
+			FEvsUnitSpawnParams Rock = MakeEnemy(FVector::ZeroVector, HoldIdx);
+			Rock.MaxHp = 1000000.f;
+			Rock.BackDamageScale = BackScale;
+			const int32 RockId = Units->SpawnUnit(Rock);
+			const int32 AttackerId = Units->SpawnUnit(MakeAlly(FVector(-300.0, 0.0, 0.0)));
+			if (bDecoyInFront)
+			{
+				Units->SpawnUnit(MakeAlly(FVector(200.0, 0.0, 0.0)));	// ロックマンが狙う（向く）相手。攻撃する人は、その反対側
+			}
+			Tick(40);	// 狙う相手が決まる
+			Units->DamageRandom = FRandomStream(5);
+			Units->QueueAreaAttack(FVector::ZeroVector, 100.f, EEvsTeam::Ally, 1000.f, AttackerId);
+			Tick(1);
+			float Hp = 0.f, MaxHp = 0.f;
+			Units->GetUnitHealth(RockId, Hp, MaxHp);
+			return MaxHp - Hp;
+		};
+		const float Front = DamageFrom(false, 1.5f);	// 狙う相手が攻撃した人だけ：向き合っている
+		const float Back = DamageFrom(true, 1.5f);		// 別の相手を向いていて、攻撃した人は背中側
+		const float BackPlain = DamageFrom(true, 1.f);	// 対照：ふつうの敵は、背中側からでも変わらない
+		TestTrue(FString::Printf(TEXT("向き合った攻撃は、ふつうの被害（%.0f）"), Front), Front > 0.f && FMath::IsNearlyEqual(Front, BackPlain, 1.f));
+		TestTrue(FString::Printf(TEXT("ロックマンは、背中側からの攻撃で被害が 1.5 倍になる（%.0f → %.0f）"), Front, Back), Front > 0.f && Back / Front > 1.45f && Back / Front < 1.55f);
+	}
+
+	// ---- 離れた所へ届く音の攻撃（ボーンヘッド 8m）----
+	{
+		auto Run = [&](bool bSonic, bool& bSawProjectile, float& OutX)
+		{
+			Units->DespawnAllUnits();
+			FEvsUnitSpawnParams Skull = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+			Skull.RangeCm = 800.f;
+			Skull.bSonic = bSonic;
+			const int32 SkullId = Units->SpawnUnit(Skull);
+			const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(300.0, 0.0, 0.0)));	// 3m：弓の敵なら下がる近さ
+			bSawProjectile = false;
+			bool bHurt = false;
+			for (int32 Frame = 0; Frame < 150; ++Frame)
+			{
+				Tick(1);
+				bSawProjectile |= Units->Projectiles.Num() > 0;
+				bHurt |= HpOf(AllyId) < 100000.f;
+			}
+			OutX = static_cast<float>(PosOf(SkullId).X);
+			return bHurt;
+		};
+		bool bArrow = false;
+		float X = 0.f;
+		Run(false, bArrow, X);
+		TestTrue(TEXT("対照：届く距離 8m のふつうの敵は、弾（矢）を飛ばし、近づかれたら下がる"), bArrow && X < -50.f);
+		const bool bHurt = Run(true, bArrow, X);
+		TestTrue(TEXT("ボーンヘッドの音の攻撃は、その場で相手に届く"), bHurt);
+		TestFalse(TEXT("音の攻撃は、弾を飛ばさない"), bArrow);
+		TestTrue(TEXT("音の攻撃の敵は、近づかれても下がらない"), FMath::Abs(X) < 50.f);
+		// 8m 先でも届く。
+		Units->DespawnAllUnits();
+		FEvsUnitSpawnParams Skull = MakeEnemy(FVector::ZeroVector, ChaseIdx);
+		Skull.RangeCm = 800.f;
+		Skull.bSonic = true;
+		Units->SpawnUnit(Skull);
+		const int32 FarAlly = Units->SpawnUnit(MakeAlly(FVector(750.0, 0.0, 0.0)));	// 体の端から端まで約 6.7m
+		Tick(120);
+		TestTrue(TEXT("音の攻撃は、6.7m 先の相手にも届く"), HpOf(FarAlly) < 100000.f);
+	}
+
+	// ---- 魔法を唱え始める距離（フレイア 6m）と、魔法を唱える敵（ロック）----
+	{
+		auto FirstCastGapCm = [&](float StartCm, int32& OutCasts)
+		{
+			Units->DespawnAllUnits();
+			Units->SpellCastCount = 0;
+			FEvsUnitSpawnParams Mage = MakeEnemy(FVector::ZeroVector, CastIdx);
+			FEvsSpellSlot Flare;
+			Flare.Id = TEXT("flare");
+			Flare.Power = 1.f;
+			Flare.RadiusCm = 100.f;
+			Flare.RangeCm = 1400.f;
+			Flare.CooldownSec = 3.f;
+			Flare.Element = EEvsElement::Fire;
+			Mage.Spells.Add(Flare);
+			Mage.SpellStartCm = StartCm;
+			const int32 MageId = Units->SpawnUnit(Mage);
+			const int32 AllyId = Units->SpawnUnit(MakeAlly(FVector(1200.0, 0.0, 0.0)));
+			float Gap = -1.f;
+			for (int32 Frame = 0; Frame < 900 && Units->SpellCastCount == 0; ++Frame)
+			{
+				Tick(1);
+			}
+			OutCasts = Units->SpellCastCount;
+			if (OutCasts > 0)
+			{
+				Gap = static_cast<float>(PosOf(AllyId).X - PosOf(MageId).X) - 80.f;	// 体の端から端まで
+			}
+			return Gap;
+		};
+		int32 Casts = 0;
+		const float ControlGap = FirstCastGapCm(0.f, Casts);
+		TestTrue(TEXT("ロック：魔法を持つ敵は、フレアを唱える"), Casts > 0);
+		TestTrue(FString::Printf(TEXT("対照：距離の指定が無い敵は、遠くから唱える（%.0f cm）"), ControlGap), ControlGap > 800.f);
+		const float Gap = FirstCastGapCm(600.f, Casts);
+		TestTrue(TEXT("フレイア：近づいてから、魔法を唱える"), Casts > 0);
+		TestTrue(FString::Printf(TEXT("フレイアは、6m まで近づくまで唱えない（最初に唱えた距離 %.0f cm）"), Gap), Gap > 0.f && Gap <= 620.f);
+	}
+
+	Units->DespawnAllUnits();
 	return true;
 }
 

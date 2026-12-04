@@ -11,6 +11,7 @@
 #include "EvsGameFramework.h"
 #include "EvsBattleSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsMonsterTraits.h"
 #include "EvsGroundSubsystem.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsWorldTimeSubsystem.h"
@@ -2836,6 +2837,163 @@ bool FEvsGamePoisonSaveTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("毒の欄が無い古い保存も読める"), EvsSave::FromJson(Old, OldLoaded, Error));
 		TestTrue(TEXT("欄が無ければ毒なし"), OldLoaded.Roster.Members.Num() == 3 && OldLoaded.Roster.Members[0].PoisonLevel == 0 && OldLoaded.Roster.Members[2].PoisonLevel == 0);
 	}
+	return true;
+}
+
+
+// 説明書にある敵の性質（仕様書 05.07.04、説明書の伝承 0 章の (13)）：データの値と、生成の指定への写し。
+// 動きとして効いているかは Evs.Mass.Sim.MonsterTraits で確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameMonsterTraitsDataTest, "Evs.Game.Data.MonsterTraits", EvsGameTestFlags)
+bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestTrue(TEXT("GameData を読める"), bLoaded))
+	{
+		return false;
+	}
+	auto Find = [&](const TCHAR* Id, const TCHAR* Name) -> const FEvsUnitTypeDef*
+	{
+		const FEvsUnitTypeDef* Type = Data.FindUnitType(Id);
+		TestTrue(*FString::Printf(TEXT("%s は「%s」"), Id, Name), Type && Type->Name == Name);
+		return Type;
+	};
+	auto Params = [&](const FEvsUnitTypeDef& Type) { return EvsGameplay::MakeSpawnParams(Type, 0, 1, INDEX_NONE); };
+	// 同じ種類の、倍率を外した指定との比。倍率が生成の指定へ写っていることを見る。
+	auto SpeedRatio = [&](const FEvsUnitTypeDef& Type)
+	{
+		FEvsUnitTypeDef Plain = Type;
+		Plain.WalkSpeedScale = 1.f;
+		return Params(Type).SpeedCm / Params(Plain).SpeedCm;
+	};
+	auto IntervalRatio = [&](const FEvsUnitTypeDef& Type)
+	{
+		FEvsUnitTypeDef Plain = Type;
+		Plain.IntervalScale = 1.f;
+		return Params(Type).IntervalSec / Params(Plain).IntervalSec;
+	};
+	auto AttackRatio = [&](const FEvsUnitTypeDef& Type)
+	{
+		FEvsUnitTypeDef Plain = Type;
+		Plain.DealtDamageScale = 1.f;
+		return Params(Type).Attack / Params(Plain).Attack;
+	};
+
+	// 1. 歩く速さ・攻撃の間隔・与える被害の倍率。
+	const FEvsUnitTypeDef* Raddock = Find(TEXT("mon_002"), TEXT("ラドック"));
+	const FEvsUnitTypeDef* Mortaro = Find(TEXT("mon_033"), TEXT("モルタロ"));
+	const FEvsUnitTypeDef* Cyclops = Find(TEXT("mon_051"), TEXT("サイクロプス"));
+	if (Raddock && Mortaro && Cyclops)
+	{
+		TestTrue(TEXT("ラドックは足が速い（歩く速さ 1.4 倍）"), FMath::IsNearlyEqual(SpeedRatio(*Raddock), 1.4f, 0.001f) && Params(*Raddock).SpeedCm > Raddock->SpeedM * 100.f);
+		TestTrue(TEXT("モルタロは歩くのが遅く（0.7 倍）、攻撃の間隔は短い（0.8 倍）"),
+			FMath::IsNearlyEqual(SpeedRatio(*Mortaro), 0.7f, 0.001f) && FMath::IsNearlyEqual(IntervalRatio(*Mortaro), 0.8f, 0.001f));
+		TestTrue(TEXT("サイクロプスは間隔が長く（2 倍）、重い一撃（被害 1.8 倍）"),
+			FMath::IsNearlyEqual(IntervalRatio(*Cyclops), 2.f, 0.001f) && FMath::IsNearlyEqual(AttackRatio(*Cyclops), 1.8f, 0.001f));
+	}
+
+	// 2. 気づく距離・追う距離の上限。
+	if (const FEvsUnitTypeDef* Knight = Find(TEXT("mon_026"), TEXT("アイスナイト")))
+	{
+		TestTrue(TEXT("アイスナイトは 60m で気づき、気づいたあとは気づく距離より長く追う"), Knight->AggroM == 60.f && Knight->AggroKeepScale > 1.f
+			&& Params(*Knight).AggroCm == 6000.f && Params(*Knight).AggroKeepScale == Knight->AggroKeepScale);
+		TestTrue(TEXT("気づく距離 60m の敵は、100m 以内で動く行動プログラム（enemy_chaser）を使う（enemy_default は 40m）"),
+			Knight->Behavior == TEXT("enemy_chaser") && Data.Behaviors.ContainsByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("enemy_chaser"); }));
+	}
+	if (const FEvsUnitTypeDef* Guard = Find(TEXT("mon_083"), TEXT("ガールデン")))
+	{
+		TestTrue(TEXT("ガールデンは持ち場から 20m までしか追わない"), Guard->LeashM == 20.f && Params(*Guard).LeashCm == 2000.f);
+	}
+
+	// 3. 隠れて待つ・動かない。
+	const FEvsUnitTypeDef* Sandman = Find(TEXT("mon_046"), TEXT("サンドマン"));
+	const FEvsUnitTypeDef* Sandworm = Find(TEXT("mon_r013"), TEXT("サンドワーム"));
+	if (Sandman && Sandworm)
+	{
+		TestTrue(TEXT("サンドマンは 5m、サンドワームは 2m まで近づくまで隠れている"),
+			Params(*Sandman).HiddenRevealCm == 500.f && Params(*Sandworm).HiddenRevealCm == 200.f);
+	}
+	if (const FEvsUnitTypeDef* Trifid = Find(TEXT("mon_010"), TEXT("トリフィド")))
+	{
+		TestTrue(TEXT("トリフィドは動かない"), Trifid->Stationary && Params(*Trifid).bStationary);
+	}
+
+	// 4. 動いている者だけを狙う。
+	if (const FEvsUnitTypeDef* Mouse = Find(TEXT("mon_030"), TEXT("ビッグマウス")))
+	{
+		TestTrue(TEXT("ビッグマウスは、止まっている相手に気づく距離が半分"), Params(*Mouse).StillAggroScale == 0.5f);
+	}
+
+	// 5. 守りを半分だけ効かせる・後ろからの攻撃。
+	if (const FEvsUnitTypeDef* Fist = Find(TEXT("mon_081"), TEXT("アイアンフィスト")))
+	{
+		TestTrue(TEXT("アイアンフィストの攻撃は、守りを半分だけ効かせる"), Params(*Fist).DefenseEffectScale == 0.5f);
+	}
+	if (const FEvsUnitTypeDef* Rockman = Find(TEXT("mon_049"), TEXT("ロックマン")))
+	{
+		TestTrue(TEXT("ロックマンは、後ろから攻撃されると被害が 1.5 倍"), Params(*Rockman).BackDamageScale == 1.5f);
+	}
+
+	// 6. 離れた所へ届く音の攻撃。
+	if (const FEvsUnitTypeDef* Skull = Find(TEXT("mon_077"), TEXT("ボーンヘッド")))
+	{
+		const FEvsUnitSpawnParams P = Params(*Skull);
+		TestTrue(TEXT("ボーンヘッドは、8m まで届く音の攻撃（弾を飛ばさない）"), P.bSonic && P.RangeCm == 800.f);
+	}
+
+	// 7. 群れ。
+	if (const FEvsUnitTypeDef* Pack = Find(TEXT("mon_036"), TEXT("イルガルーン")))
+	{
+		TestTrue(TEXT("イルガルーンは 8〜12 体の群れで出す"), Pack->PackMin == 8 && Pack->PackMax == 12);
+		bool bAllInRange = true;
+		for (int32 Seed = 0; Seed < 40; ++Seed)
+		{
+			const int32 Count = EvsTrait::PackCount(Pack->PackMin, Pack->PackMax, 3, Seed);
+			bAllInRange &= Count >= 8 && Count <= 12;
+		}
+		TestTrue(TEXT("場面に 3 体と書いてあっても、群れの数（8〜12）で出す"), bAllInRange);
+	}
+
+	// 8. 敵の魔法（説明書の伝承 4 の N：DEC-182 の「図鑑の敵は魔法を唱えない」をロックとフレイアの 2 種だけ変える）。
+	const FEvsUnitTypeDef* Rock = Find(TEXT("mon_012"), TEXT("ロック"));
+	const FEvsUnitTypeDef* Freya = Find(TEXT("mon_028"), TEXT("フレイア"));
+	if (Rock && Freya)
+	{
+		FEvsUnitSpawnParams RockParams = Params(*Rock);
+		EvsGameplay::AddSpells(RockParams, *Rock, Data.Spells);
+		TestTrue(TEXT("ロックはフレアを唱える（魔法の枠にフレアがある）"), RockParams.Spells.Num() == 1 && RockParams.Spells[0].Id == FName(TEXT("flare")) && RockParams.Spells[0].Power > 0.f);
+		TestTrue(TEXT("魔法を唱える敵は、魔法を唱える行動プログラム（enemy_caster）を使う"), Rock->Behavior == TEXT("enemy_caster") && Freya->Behavior == TEXT("enemy_caster"));
+		TestTrue(TEXT("フレイアは 6m まで近づくと唱え始める"), Freya->Spells.Num() == 1 && Freya->SpellStartM == 6.f && Params(*Freya).SpellStartCm == 600.f);
+	}
+
+	// 不変条件：性質を持つのは説明書に書かれた 15 種だけで、魔法を持つ敵はロックとフレイアだけ。ほかの敵・味方は既定の値のまま。
+	const TSet<FName> Listed = { TEXT("mon_002"), TEXT("mon_033"), TEXT("mon_051"), TEXT("mon_026"), TEXT("mon_083"), TEXT("mon_046"), TEXT("mon_r013"), TEXT("mon_010"),
+		TEXT("mon_030"), TEXT("mon_081"), TEXT("mon_049"), TEXT("mon_077"), TEXT("mon_036"), TEXT("mon_012"), TEXT("mon_028") };
+	int32 Strays = 0;
+	int32 SpellCasters = 0;
+	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
+	{
+		const bool bPlain = Type.WalkSpeedScale == 1.f && Type.IntervalScale == 1.f && Type.DealtDamageScale == 1.f && Type.AggroKeepScale == 1.f && Type.LeashM == 0.f
+			&& Type.HiddenRevealM == 0.f && !Type.Stationary && Type.StillAggroScale == 1.f && Type.DefenseEffectScale == 1.f && Type.BackDamageScale == 1.f
+			&& Type.SoundRangeM == 0.f && Type.PackMax == 0 && Type.SpellStartM == 0.f;
+		if (!bPlain && !Listed.Contains(Type.Id))
+		{
+			++Strays;
+			AddError(FString::Printf(TEXT("%s に、説明書に無い敵の性質が付いている"), *Type.Id.ToString()));
+		}
+		if (Type.Team == EEvsTeam::Enemy && Type.Id.ToString().StartsWith(TEXT("mon_")) && Type.Spells.Num() > 0)
+		{
+			++SpellCasters;
+			TestTrue(*FString::Printf(TEXT("%s が魔法を持つのは、ロックとフレイアだけ"), *Type.Id.ToString()), Type.Id == FName(TEXT("mon_012")) || Type.Id == FName(TEXT("mon_028")));
+		}
+	}
+	TestEqual(TEXT("説明書に無い敵に性質は付いていない"), Strays, 0);
+	TestEqual(TEXT("魔法を唱える図鑑の敵は 2 種（ロック・フレイア）"), SpellCasters, 2);
 	return true;
 }
 

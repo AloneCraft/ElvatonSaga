@@ -470,7 +470,8 @@
         "b": 0.61,
         "a": 1.0
       },
-      "visualScale": 0.84
+      "visualScale": 0.84,
+      "walkSpeedScale": 1.4
     },
     {
       "id": "mon_003",
@@ -710,7 +711,8 @@
         "b": 0.044,
         "a": 1.0
       },
-      "visualScale": 0.91
+      "visualScale": 0.91,
+      "stationary": true
     },
     {
       "id": "mon_011",
@@ -757,7 +759,7 @@
       "aggroM": 35,
       "expReward": 4,
       "goldReward": 120,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 800,
       "originalExp": 4,
       "dropItem": "アダンの実",
@@ -770,7 +772,10 @@
         "b": 0.089,
         "a": 1.0
       },
-      "visualScale": 0.95
+      "visualScale": 0.95,
+      "spells": [
+        "flare"
+      ]
     },
     {
       "id": "mon_013",
@@ -1174,10 +1179,10 @@
       "intervalSec": 1.3,
       "speedM": 3.8,
       "radiusM": 0.42,
-      "aggroM": 35,
+      "aggroM": 60,
       "expReward": 6,
       "goldReward": 165,
-      "behavior": "enemy_default",
+      "behavior": "enemy_chaser",
       "originalHp": 1100,
       "originalExp": 6,
       "dropItem": "鉄の兜",
@@ -1190,7 +1195,8 @@
         "b": 0.901,
         "a": 1.0
       },
-      "visualScale": 1.05
+      "visualScale": 1.05,
+      "aggroKeepScale": 1.5
     },
     {
       "id": "mon_027",
@@ -1237,7 +1243,7 @@
       "aggroM": 35,
       "expReward": 8,
       "goldReward": 230,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 1000,
       "originalExp": 8,
       "dropItem": "",
@@ -1250,7 +1256,11 @@
         "b": 0.898,
         "a": 1.0
       },
-      "visualScale": 1.02
+      "visualScale": 1.02,
+      "spells": [
+        "flare"
+      ],
+      "spellStartM": 6
     },
     {
       "id": "mon_029",
@@ -1310,7 +1320,8 @@
         "b": 0.198,
         "a": 1.0
       },
-      "visualScale": 1.31
+      "visualScale": 1.31,
+      "stillAggroScale": 0.5
     },
     {
       "id": "mon_031",
@@ -1401,7 +1412,9 @@
         "b": 0.156,
         "a": 1.0
       },
-      "visualScale": 1.24
+      "visualScale": 1.24,
+      "walkSpeedScale": 0.7,
+      "intervalScale": 0.8
     },
     {
       "id": "mon_034",
@@ -1491,7 +1504,9 @@
         "b": 0.183,
         "a": 1.0
       },
-      "visualScale": 1.16
+      "visualScale": 1.16,
+      "packMin": 8,
+      "packMax": 12
     },
     {
       "id": "mon_037",
@@ -1791,7 +1806,8 @@
         "b": 0.089,
         "a": 1.0
       },
-      "visualScale": 1.38
+      "visualScale": 1.38,
+      "hiddenRevealM": 5
     },
     {
       "id": "mon_047",
@@ -1881,7 +1897,8 @@
         "b": 0.081,
         "a": 1.0
       },
-      "visualScale": 1.56
+      "visualScale": 1.56,
+      "backDamageScale": 1.5
     },
     {
       "id": "mon_050",
@@ -1941,7 +1958,9 @@
         "b": 0.432,
         "a": 1.0
       },
-      "visualScale": 1.42
+      "visualScale": 1.42,
+      "intervalScale": 2.0,
+      "dealtDamageScale": 1.8
     },
     {
       "id": "mon_052",
@@ -2724,7 +2743,8 @@
         "a": 1.0
       },
       "visualScale": 1.45,
-      "evil": true
+      "evil": true,
+      "soundRangeM": 8
     },
     {
       "id": "mon_078",
@@ -2844,7 +2864,8 @@
         "b": 0.72,
         "a": 1.0
       },
-      "visualScale": 1.49
+      "visualScale": 1.49,
+      "defenseEffectScale": 0.5
     },
     {
       "id": "mon_082",
@@ -2905,7 +2926,8 @@
         "a": 1.0
       },
       "visualScale": 1.53,
-      "evil": true
+      "evil": true,
+      "leashM": 20
     },
     {
       "id": "mon_084",
@@ -2995,7 +3017,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.05
+      "visualScale": 1.05,
+      "hiddenRevealM": 2
     },
     {
       "id": "mon_r015",

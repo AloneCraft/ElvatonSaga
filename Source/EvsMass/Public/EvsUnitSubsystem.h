@@ -68,6 +68,16 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	int32 HitPoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（DEC-209）
 	float Agility = 0.f;		// 速さ（すばやさ。DEC-213）
 	bool bDeathGaze = false;	// デスアイの即死の目を持つ（EvsCombat::Gaze）
+	// 説明書にある敵の性質（仕様書 05.07.04。FEvsTraitFragment の写し。既定はふつうの人物）
+	float LeashCm = 0.f;
+	float AggroKeepScale = 1.f;
+	float StillAggroScale = 1.f;
+	float HiddenRevealCm = 0.f;
+	bool bStationary = false;
+	float DefenseEffectScale = 1.f;
+	float BackDamageScale = 1.f;
+	bool bSonic = false;
+	float SpellStartCm = 0.f;
 	// 持っている魔法（8 つまで。DEC-213・218）。空で、上の Spell* の欄に魔法があれば、それを 1 つの魔法として持つ（前の書き方）。
 	TArray<FEvsSpellSlot> Spells;
 	int32 BehaviorIndex = 0;
@@ -102,6 +112,9 @@ struct FEvsDamageRequest
 	bool bPierceInvulnerable = false;
 	// true なら即死の試し（デスアイ）。防ぐ確率（速さ）を引いて防げなければ体力を 0 にする。受ける側の倍率が 0 の無敵には効かない。
 	bool bInstantKill = false;
+	// 攻撃した人の位置（近接・矢・体当たり・投げたたま。魔法は無し）。「後ろからの攻撃」（ロックマン）の判定に使う。
+	bool bHasAttackerLocation = false;
+	FVector AttackerLocation = FVector::ZeroVector;
 	EEvsElement Element = EEvsElement::None;
 	// 当たったときに付ける状態異常（被害が 0 なら付けない）。
 	EEvsStatusKind Status = EEvsStatusKind::None;
@@ -138,6 +151,8 @@ struct FEvsAreaAttack
 	float StatusSec = 0.f;
 	float StatusMagnitude = 0.f;
 	float AttackerAgility = -1.f;	// FEvsDamageRequest と同じ（主人公の体当たりは 0 以上、魔法は負）
+	bool bHasOrigin = false;		// 攻撃した人の位置があるか（体当たり。魔法は無し）
+	FVector Origin = FVector::ZeroVector;
 };
 
 struct FEvsSpatialEntry
@@ -153,6 +168,7 @@ struct FEvsSpatialEntry
 	bool bAfflicted = false;	// 悪い状態異常（毒・鈍足）にかかっている
 	bool bBuffed = false;		// 強化がかかっている
 	bool bStopped = false;		// ストップで止まっている（すでに止まっている敵へ、ストップを重ねて唱えないため）
+	bool bMoving = false;		// 動いている（止まっている相手に気づきにくい敵のため。EvsTrait::MovingSpeedCm）
 };
 
 // 飛んでいる弾（DEC-197）。矢は相手を追いかけ、着いたときに相手が残っていれば Hit を与える。
@@ -338,6 +354,8 @@ public:
 	bool FindNearestUnit(const FVector& Location, float RadiusCm, EEvsTeam Team, int32& OutUnitId, FVector& OutLocation) const;
 	bool SetUnitLocation(int32 UnitId, const FVector& Location);
 	bool GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const;
+	// 隠れていない（または現れた）か。サンドマン・サンドワームは、相手が近づくまで false（仕様書 05.07.04）。単位が無ければ false。
+	bool IsUnitRevealed(int32 UnitId) const;
 
 	// ---- 主人公と号令 ----
 	// 主人公のアクターと、その足元までの高さ。位置は毎フレーム Entity へ写される。

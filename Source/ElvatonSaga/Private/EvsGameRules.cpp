@@ -700,6 +700,24 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.SpellStatusMagnitude = Type.SpellStatusMagnitude;
 	Params.HitPoisonLevel = Type.PoisonLevel;	// 原作の図鑑で毒を持つ敵は、攻撃が当たると毒にする（DEC-209）
 	Params.bDeathGaze = Type.DeathGaze;	// デスアイの即死の目
+	// 説明書にある敵の性質（仕様書 05.07.04）。ふつうの人物は倍率 1 なので変わらない。
+	Params.SpeedCm *= Type.WalkSpeedScale;
+	Params.IntervalSec *= Type.IntervalScale;
+	Params.Attack *= Type.DealtDamageScale;
+	Params.MeleeAttack *= Type.DealtDamageScale;
+	if (Type.SoundRangeM > 0.f)
+	{
+		Params.RangeCm = FMath::Max(Params.RangeCm, Type.SoundRangeM * 100.f);	// 離れた所へ届く音の攻撃
+		Params.bSonic = true;
+	}
+	Params.LeashCm = Type.LeashM * 100.f;
+	Params.AggroKeepScale = Type.AggroKeepScale;
+	Params.StillAggroScale = Type.StillAggroScale;
+	Params.HiddenRevealCm = Type.HiddenRevealM * 100.f;
+	Params.bStationary = Type.Stationary;
+	Params.DefenseEffectScale = Type.DefenseEffectScale;
+	Params.BackDamageScale = Type.BackDamageScale;
+	Params.SpellStartCm = Type.SpellStartM * 100.f;
 	Params.BehaviorIndex = BehaviorIndex;
 	return Params;
 }

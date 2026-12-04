@@ -167,6 +167,21 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float DamageTakenScale = 1.f;	// 受ける被害の倍率（0 なら無敵。ラゴンの影。DEC-230）。けむりだまだけは通る
 	UPROPERTY() bool DeathGaze = false;	// 即死の目（デスアイ。目が光って 2 秒後に、正面 10m の相手が即死する。説明書の伝承 0 章の (2)）
 	UPROPERTY() bool Evil = false;		// 邪悪の印（魔のものとゾーンの手下のボス。ボアのたねが強く効く。DEC-229・230）
+	// 説明書にある敵の性質（仕様書 05.07.04、説明書の伝承 0 章の (13)。値は【仮】。既定の値はふつうの人物）。
+	UPROPERTY() float WalkSpeedScale = 1.f;		// 歩く速さの倍率（ラドック 1.4・モルタロ 0.7）
+	UPROPERTY() float IntervalScale = 1.f;		// 攻撃の間隔の倍率（モルタロ 0.8・サイクロプス 2）
+	UPROPERTY() float DealtDamageScale = 1.f;	// 与える被害の倍率（サイクロプス 1.8）。攻撃の強さに掛ける
+	UPROPERTY() float AggroKeepScale = 1.f;		// 一度気づいた相手を見失う距離の倍率（アイスナイト 1.5。気づく距離は aggroM）
+	UPROPERTY() float LeashM = 0.f;				// 持ち場から追う距離の上限（0 なら制限なし。ガールデン 20m）
+	UPROPERTY() float HiddenRevealM = 0.f;		// 相手がこの距離まで近づくまで隠れて待つ（サンドマン 5m・サンドワーム 2m）
+	UPROPERTY() bool Stationary = false;		// 動かず、届く距離に来た者だけを攻撃する（トリフィド）
+	UPROPERTY() float StillAggroScale = 1.f;	// 止まっている相手に気づく距離の倍率（ビッグマウス 0.5）
+	UPROPERTY() float DefenseEffectScale = 1.f;	// 相手の守りを効かせる割合（アイアンフィスト 0.5）
+	UPROPERTY() float BackDamageScale = 1.f;	// 後ろから攻撃されたときに受ける被害の倍率（ロックマン 1.5）
+	UPROPERTY() float SoundRangeM = 0.f;		// 離れた所へ届く音の攻撃の距離（0 なら無し。ボーンヘッド 8m）
+	UPROPERTY() int32 PackMin = 0;				// 群れで出す数の下限（イルガルーン 8）
+	UPROPERTY() int32 PackMax = 0;				// 群れで出す数の上限（0 なら群れでない。イルガルーン 12）
+	UPROPERTY() float SpellStartM = 0.f;		// 魔法を唱え始める距離（0 なら制限なし。フレイア 6m）
 	UPROPERTY() int32 BookNo = 0;		// 図鑑の番号
 	// 仮の見た目（DEC-178）。VisualShape が空なら、陣営の円柱やマネキンで描く。Cube・Sphere・Cylinder・Cone。
 	UPROPERTY() FString VisualShape;
