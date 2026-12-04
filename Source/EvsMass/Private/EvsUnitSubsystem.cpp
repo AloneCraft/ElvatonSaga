@@ -741,6 +741,31 @@ void UEvsUnitSubsystem::QueueAreaAttack(const FVector& Center, float RadiusCm, E
 	AreaAttacks.Add(Area);
 }
 
+bool UEvsUnitSubsystem::QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId)
+{
+	check(IsInGameThread());
+	const FUnitRecord* Record = Units.Find(TargetUnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity)
+		|| EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Record->Entity).Hp <= 0.f)
+	{
+		return false;
+	}
+	// 矢と同じ弾の仕組みで飛ばす（相手を追いかけ、着いたら被害の要求になる）。
+	FEvsProjectile Ball;
+	Ball.Location = From + FVector(0.0, 0.0, ProjectileHeightCm);
+	Ball.Target = Record->Entity;
+	Ball.AimPoint = EntityManager->GetFragmentDataChecked<FTransformFragment>(Record->Entity).GetTransform().GetLocation();
+	Ball.SpeedCm = SpeedCm;
+	Ball.Hit.Target = Record->Entity;
+	Ball.Hit.Input.Attack = Damage;
+	Ball.Hit.AttackerUnitId = AttackerUnitId;
+	Ball.Hit.AttackerAgility = -1.f;	// 必ず当たる
+	Ball.Hit.bFixedDamage = true;
+	Projectiles.Add(Ball);
+	return true;
+}
+
 bool UEvsUnitSubsystem::SetUnitAgility(int32 UnitId, float Agility)
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

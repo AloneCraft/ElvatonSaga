@@ -30,12 +30,22 @@ public:
 	// 主人公を全回復して出発点へ戻す（ゲームオーバーの後の「はじめから」で使う）。
 	void RespawnLeader();
 	bool IsCommandOpen() const { return bCommandOpen; }
-	void ToggleCommand() { bCommandOpen = !bCommandOpen; }
-	void CloseCommand() { bCommandOpen = false; }
+	void ToggleCommand() { bCommandOpen = !bCommandOpen; bBallListOpen = false; }
+	void CloseCommand() { bCommandOpen = false; bBallListOpen = false; }
 	int32 GetCommandCursor() const { return CommandCursor; }
 	void MoveCommandCursor(int32 Direction);
 	// マウスで行を直接選ぶ（DEC-191）。
 	void SetCommandCursor(int32 Index);
+	// たまの選び（DEC-223）：コマンドの「たま」を決めると、持っているたまの一覧に切り替わる（↑↓ で選び、決めると投げる種類になる）。
+	// 選んだ種類は覚えておき、A・左クリックで投げるのはその種類。空なら、持っているうちの最初の種類（EvsBall::ResolveSelected）。
+	bool IsBallListOpen() const { return bBallListOpen; }
+	void OpenBallList(int32 OwnedCount, int32 CurrentIndex);
+	void CloseBallList() { bBallListOpen = false; }
+	int32 GetBallCursor() const { return BallCursor; }
+	void SetBallCursor(int32 Index, int32 OwnedCount);
+	void MoveBallCursor(int32 Direction, int32 OwnedCount);
+	FName GetSelectedBall() const { return SelectedBall; }
+	void SetSelectedBall(FName ItemId) { SelectedBall = ItemId; }
 	int32 GetNearbyEnemyCount() const { return NearbyEnemies; }
 	int32 GetTotalKills() const { return TotalKills; }
 
@@ -69,5 +79,8 @@ private:
 	double LeaderDownTime = -1.0;
 	bool bCommandOpen = false;
 	int32 CommandCursor = 0;
+	bool bBallListOpen = false;
+	int32 BallCursor = 0;
+	FName SelectedBall;
 	FVector RespawnLocation = FVector::ZeroVector;
 };

@@ -95,6 +95,8 @@ struct FEvsDamageRequest
 	int32 AttackerUnitId = 0;
 	// 攻撃する人の速さ。0 以上なら、受ける人の速さで外れることがある（近接・矢・体当たり）。負なら外れない（毒・魔法。DEC-213）。
 	float AttackerAgility = -1.f;
+	// true なら、Input.Attack をそのまま被害にする（守り・ゆらぎを使わない。たま。DEC-223）。受ける側の倍率（0 なら無敵）だけは掛かり、最低 1。
+	bool bFixedDamage = false;
 	EEvsElement Element = EEvsElement::None;
 	// 当たったときに付ける状態異常（被害が 0 なら付けない）。
 	EEvsStatusKind Status = EEvsStatusKind::None;
@@ -364,6 +366,9 @@ public:
 	// ---- 攻撃の要求 ----
 	// 範囲への攻撃（主人公の近接攻撃）。次の「被害の反映」で、範囲内の相手陣営へ当たる。
 	void QueueAreaAttack(const FVector& Center, float RadiusCm, EEvsTeam AttackerTeam, float Attack, int32 AttackerUnitId);
+	// たまを投げる（DEC-223）：From から TargetUnitId の敵へ飛ぶ弾を足す。Damage は決まった被害そのもので、必ず当たる（速さで外れない）。
+	// 着いたときに相手が残っていなければ、弾は消える。単位が無い・倒れているときは false。
+	bool QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId);
 
 	// 倒れたことの知らせ。フレームの終わりにゲームスレッドで配る。
 	FEvsOnUnitDied OnUnitDied;

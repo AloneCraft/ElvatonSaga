@@ -119,6 +119,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: ID が空か重複しています: %s"), *Item.Id.ToString()));
 		}
+		if (Item.Kind == EEvsItemKind::Ball && Item.BallDamage <= 0.f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("items.json: たま %s の被害（ballDamage）が 0 以下です"), *Item.Id.ToString()));
+		}
 	}
 	TSet<FString> BehaviorNames;
 	for (const FEvsBehaviorProgram& Program : Behaviors)

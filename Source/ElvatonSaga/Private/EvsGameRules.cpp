@@ -2193,6 +2193,65 @@ int32 EvsEquipment::MigrateLegacyAccessory(FEvsPartyRoster& Roster, FEvsInventor
 	return Moved;
 }
 
+// ---------------- EvsBall ----------------
+
+int32 EvsBall::PickTarget(const FVector& Origin, const FVector2D& Forward, const TArray<FCandidate>& Candidates)
+{
+	if (Forward.IsNearlyZero())
+	{
+		return 0;
+	}
+	const FVector2D Facing = Forward.GetSafeNormal();
+	const double MinCos = FMath::Cos(FMath::DegreesToRadians(static_cast<double>(HalfAngleDeg)));
+	int32 BestId = 0;
+	double BestDistSq = FMath::Square(static_cast<double>(RangeCm));
+	for (const FCandidate& Candidate : Candidates)
+	{
+		const FVector2D To(Candidate.Location.X - Origin.X, Candidate.Location.Y - Origin.Y);
+		const double DistSq = To.SizeSquared();
+		if (Candidate.UnitId == 0 || DistSq > BestDistSq)
+		{
+			continue;
+		}
+		// 真下・真上にいるほど近い相手は、向きが決まらないので前とみなす。
+		if (DistSq > 1.0 && FVector2D::DotProduct(Facing, To / FMath::Sqrt(DistSq)) < MinCos - 1e-6)
+		{
+			continue;
+		}
+		BestDistSq = DistSq;
+		BestId = Candidate.UnitId;
+	}
+	return BestId;
+}
+
+float EvsBall::Damage(const FEvsItemDef& Ball, float TargetDefense)
+{
+	const float Raw = Ball.BallIgnoresDefense ? Ball.BallDamage : Ball.BallDamage - FMath::Max(0.f, TargetDefense) * 0.5f;
+	return FMath::Max(1.f, FMath::RoundToFloat(Raw));
+}
+
+TArray<const FEvsItemDef*> EvsBall::Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items)
+{
+	TArray<const FEvsItemDef*> Result;
+	for (const FEvsItemDef* Item : EvsInventoryView::Owned(Inventory, Items))
+	{
+		if (Item->Kind == EEvsItemKind::Ball)
+		{
+			Result.Add(Item);
+		}
+	}
+	return Result;
+}
+
+FName EvsBall::ResolveSelected(FName Selected, const TArray<const FEvsItemDef*>& OwnedBalls)
+{
+	if (OwnedBalls.ContainsByPredicate([Selected](const FEvsItemDef* Item) { return Item->Id == Selected; }))
+	{
+		return Selected;
+	}
+	return OwnedBalls.Num() > 0 ? OwnedBalls[0]->Id : FName();
+}
+
 const TCHAR* EvsBattleCommand::Name(EEvsBattleCommand Command)
 {
 	switch (Command)

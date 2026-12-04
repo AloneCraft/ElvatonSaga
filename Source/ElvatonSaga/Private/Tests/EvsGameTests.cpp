@@ -1389,7 +1389,7 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("まほうで「なにもつかわない」へ（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && !Units->AreAllySpellsAllowed());
 			TestTrue(TEXT("もう一度で「魔法を使え」へ戻る"), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && Units->AreAllySpellsAllowed());
 		}
-		// まだ無いものは、理由を出して失敗する（成功を装わない）。
+		// まだ無いもの（と、持っていないたま）は、理由を出して失敗する（成功を装わない）。
 		for (const EEvsBattleCommand Stub : { EEvsBattleCommand::Ball, EEvsBattleCommand::Treasure, EEvsBattleCommand::Mercenary })
 		{
 			Message.Reset();
@@ -2577,5 +2577,84 @@ bool FEvsGameBumpTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("前と同じ動きを続けない"), bRepeated);
 	TestTrue(TEXT("4 本とも出る"), Seen[0] > 0 && Seen[1] > 0 && Seen[2] > 0 && Seen[3] > 0);
+	return true;
+}
+
+// たま（DEC-223）：品物の値、ねらいの選び方、被害の決まり、投げる種類の選び方。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBallRulesTest, "Evs.Game.Rules.Ball", EvsGameTestFlags)
+bool FEvsGameBallRulesTest::RunTest(const FString& Parameters)
+{
+	// 品物データ：たま 4 品の値。
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestTrue(TEXT("GameData を読める"), bLoaded))
+	{
+		return false;
+	}
+	const FEvsItemDef* Adan = Data.FindItem(TEXT("ball_adan"));
+	const FEvsItemDef* Sureto = Data.FindItem(TEXT("ball_sureto"));
+	const FEvsItemDef* Boa = Data.FindItem(TEXT("ball_boa"));
+	const FEvsItemDef* Smoke = Data.FindItem(TEXT("ball_kemuri"));
+	if (!TestTrue(TEXT("たまが 4 品ある"), Adan && Sureto && Boa && Smoke))
+	{
+		return false;
+	}
+	TestTrue(TEXT("アダンのみ：値段 3・被害 20"), Adan->Kind == EEvsItemKind::Ball && Adan->Name == TEXT("アダンのみ") && Adan->Price == 3 && Adan->BallDamage == 20.f && !Adan->BallIgnoresDefense);
+	TestTrue(TEXT("スレトのつめ：値段 27・被害 40（アダンの 2 倍）"), Sureto->Kind == EEvsItemKind::Ball && Sureto->Name == TEXT("スレトのつめ") && Sureto->Price == 27 && Sureto->BallDamage == 40.f && !Sureto->BallIgnoresDefense);
+	TestTrue(TEXT("ボアのたね：値段 200・被害 30"), Boa->Kind == EEvsItemKind::Ball && Boa->Name == TEXT("ボアのたね") && Boa->Price == 200 && Boa->BallDamage == 30.f && !Boa->BallIgnoresDefense);
+	TestTrue(TEXT("けむりだま：値段 3000・被害 200・守りを引かない"), Smoke->Kind == EEvsItemKind::Ball && Smoke->Name == TEXT("けむりだま") && Smoke->Price == 3000 && Smoke->BallDamage == 200.f && Smoke->BallIgnoresDefense);
+
+	// 被害：たまの被害 − 守り ÷ 2（最低 1）。けむりだまは守りを引かない。
+	TestEqual(TEXT("守り 0 ならたまの被害そのまま"), EvsBall::Damage(*Adan, 0.f), 20.f);
+	TestEqual(TEXT("守り 10 なら 5 引く"), EvsBall::Damage(*Adan, 10.f), 15.f);
+	TestEqual(TEXT("守りが高くても最低 1"), EvsBall::Damage(*Adan, 1000.f), 1.f);
+	TestEqual(TEXT("けむりだまは守りを引かない"), EvsBall::Damage(*Smoke, 1000.f), 200.f);
+
+	// ねらい：前（左右 60 度以内）で 20m 以内のいちばん近い敵。
+	const FVector Origin(1000.0, 1000.0, 0.0);
+	const FVector2D East(1.0, 0.0);
+	auto At = [&Origin](double ForwardCm, double SideCm) { return Origin + FVector(ForwardCm, SideCm, 50.0); };	// 東向きの前・横（高さは見ない）
+	TArray<EvsBall::FCandidate> Enemies;
+	TestEqual(TEXT("敵がいなければ選ばない"), EvsBall::PickTarget(Origin, East, Enemies), 0);
+	Enemies.Add({ 1, At(-500.0, 0.0) });
+	TestEqual(TEXT("後ろの敵は選ばない"), EvsBall::PickTarget(Origin, East, Enemies), 0);
+	Enemies.Add({ 2, At(EvsBall::RangeCm + 100.0, 0.0) });
+	TestEqual(TEXT("20m より遠い敵は選ばない"), EvsBall::PickTarget(Origin, East, Enemies), 0);
+	Enemies.Add({ 3, At(0.0, 800.0) });
+	TestEqual(TEXT("真横（90 度）の敵は選ばない"), EvsBall::PickTarget(Origin, East, Enemies), 0);
+	Enemies.Add({ 4, At(1500.0, 0.0) });
+	TestEqual(TEXT("前の敵を選ぶ"), EvsBall::PickTarget(Origin, East, Enemies), 4);
+	Enemies.Add({ 5, At(800.0, 100.0) });
+	TestEqual(TEXT("前の敵が何人かいれば、いちばん近い敵"), EvsBall::PickTarget(Origin, East, Enemies), 5);
+	Enemies.Add({ 6, At(300.0, 300.0 * FMath::Tan(FMath::DegreesToRadians(59.0))) });
+	TestEqual(TEXT("59 度の敵は前（もっと近ければ選ぶ）"), EvsBall::PickTarget(Origin, East, Enemies), 6);
+	Enemies.Add({ 7, At(300.0, 300.0 * FMath::Tan(FMath::DegreesToRadians(61.0))) });
+	TestEqual(TEXT("61 度の敵は前に入らない（59 度の敵のほうが近い）"), EvsBall::PickTarget(Origin, East, Enemies), 6);
+	TArray<EvsBall::FCandidate> Side;
+	Side.Add({ 8, At(300.0, 300.0 * FMath::Tan(FMath::DegreesToRadians(61.0))) });
+	TestEqual(TEXT("61 度の敵だけなら選ばない"), EvsBall::PickTarget(Origin, East, Side), 0);
+	TArray<EvsBall::FCandidate> Beside;
+	Beside.Add({ 3, At(0.0, 800.0) });
+	TestEqual(TEXT("向いている向きが北なら、真横だった敵が前になる"), EvsBall::PickTarget(Origin, FVector2D(0.0, 1.0), Beside), 3);
+	TestEqual(TEXT("向きが無ければ選ばない"), EvsBall::PickTarget(Origin, FVector2D::ZeroVector, Enemies), 0);
+
+	// 持っているたまと、投げる種類。
+	FEvsInventoryState Inventory;
+	TestTrue(TEXT("たまを持っていなければ一覧は空"), EvsBall::Owned(Inventory, Data.Items).Num() == 0);
+	TestTrue(TEXT("持っていなければ、選びも空"), EvsBall::ResolveSelected(FName(), EvsBall::Owned(Inventory, Data.Items)).IsNone());
+	EvsInventory::Add(Inventory, TEXT("potion"), 2);
+	EvsInventory::Add(Inventory, TEXT("ball_kemuri"), 1);
+	EvsInventory::Add(Inventory, TEXT("ball_adan"), 10);
+	const TArray<const FEvsItemDef*> Owned = EvsBall::Owned(Inventory, Data.Items);
+	TestTrue(TEXT("たまだけが、マスターデータの順に並ぶ（アダンのみ → けむりだま）"), Owned.Num() == 2 && Owned[0]->Id == TEXT("ball_adan") && Owned[1]->Id == TEXT("ball_kemuri"));
+	TestTrue(TEXT("始めは持っているうちの最初の種類"), EvsBall::ResolveSelected(FName(), Owned) == FName(TEXT("ball_adan")));
+	TestTrue(TEXT("選んだ種類を持っていればそれ"), EvsBall::ResolveSelected(TEXT("ball_kemuri"), Owned) == FName(TEXT("ball_kemuri")));
+	TestTrue(TEXT("選んだ種類を持っていなければ最初の種類"), EvsBall::ResolveSelected(TEXT("ball_boa"), Owned) == FName(TEXT("ball_adan")));
+
 	return true;
 }

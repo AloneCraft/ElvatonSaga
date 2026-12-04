@@ -462,6 +462,51 @@
         "Priest",
         "Mage"
       ]
+    },
+    {
+      "id": "ball_adan",
+      "name": "アダンのみ",
+      "kind": "Ball",
+      "healAmount": 0,
+      "price": 3,
+      "ballDamage": 20,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "ball_sureto",
+      "name": "スレトのつめ",
+      "kind": "Ball",
+      "healAmount": 0,
+      "price": 27,
+      "ballDamage": 40,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "ball_boa",
+      "name": "ボアのたね",
+      "kind": "Ball",
+      "healAmount": 0,
+      "price": 200,
+      "ballDamage": 30,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "ball_kemuri",
+      "name": "けむりだま",
+      "kind": "Ball",
+      "healAmount": 0,
+      "price": 3000,
+      "ballDamage": 200,
+      "ballIgnoresDefense": true,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
     }
   ]
 }

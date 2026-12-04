@@ -684,6 +684,8 @@ void AEvsPlayerController::EnsureInputObjects()
 	PartyOrderTargetAction = MakeAction(TEXT("IA_PartyOrderTarget"), EInputActionValueType::Boolean, true);
 	EquipBestAction = MakeAction(TEXT("IA_EquipBest"), EInputActionValueType::Boolean, true);
 	// コントローラー（DEC-222）。止まっている間のメニューでも使うので、止まっていても受ける。
+	// 左クリックのたま：止まっている間は働かない（遊んでいる間だけ。画面の中のクリックは画面の側が受ける）。
+	ThrowBallAction = MakeAction(TEXT("IA_ThrowBall"), EInputActionValueType::Boolean, false);
 	PadAAction = MakeAction(TEXT("IA_PadA"), EInputActionValueType::Boolean, true);
 	PadBAction = MakeAction(TEXT("IA_PadB"), EInputActionValueType::Boolean, true);
 	PadUpAction = MakeAction(TEXT("IA_PadUp"), EInputActionValueType::Boolean, true);
@@ -782,6 +784,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(ContinueAction, EKeys::Gamepad_FaceButton_Top);	// Y：戦闘のコマンド（C）
 	MappingContext->MapKey(PauseAction, EKeys::Gamepad_Special_Right);	// スタート：一時停止（P）
 	MappingContext->MapKey(PadAAction, EKeys::Gamepad_FaceButton_Bottom);
+	MappingContext->MapKey(ThrowBallAction, EKeys::LeftMouseButton);
 	MappingContext->MapKey(PadBAction, EKeys::Gamepad_FaceButton_Right);
 	MappingContext->MapKey(PadUpAction, EKeys::Gamepad_DPad_Up);
 	MappingContext->MapKey(PadDownAction, EKeys::Gamepad_DPad_Down);
@@ -1022,7 +1025,11 @@ void AEvsPlayerController::HoverChoice(int32 Row)
 	case EEvsScreen::GuildMenu: Flow->SetGuildCursor(Row); break;
 	case EEvsScreen::Menu: Flow->SetSettingsCursor(Row); break;
 	case EEvsScreen::Playing:
-		if (Battle && Battle->IsCommandOpen())
+		if (Battle && Battle->IsBallListOpen())
+		{
+			Battle->SetBallCursor(Row, Mode ? Mode->GetOwnedBalls().Num() : 0);
+		}
+		else if (Battle && Battle->IsCommandOpen())
 		{
 			Battle->SetCommandCursor(Row);
 		}
@@ -1111,12 +1118,22 @@ void AEvsPlayerController::ClickChoice(int32 Row)
 	case EEvsScreen::Playing:
 		if (Battle && Battle->IsCommandOpen())
 		{
-			Battle->SetCommandCursor(Row);
+			if (Battle->IsBallListOpen())
+			{
+				Battle->SetBallCursor(Row, Mode ? Mode->GetOwnedBalls().Num() : 0);
+			}
+			else
+			{
+				Battle->SetCommandCursor(Row);
+			}
 			if (Mode)
 			{
-				Mode->ExecuteBattleCommand(static_cast<EEvsBattleCommand>(Battle->GetCommandCursor()), Message);
+				Mode->ConfirmBattleCommand(Message);
 			}
-			Battle->CloseCommand();
+			else
+			{
+				Battle->CloseCommand();
+			}
 			Notify(Message);
 		}
 		return;
@@ -1142,7 +1159,11 @@ void AEvsPlayerController::BackFromScreen()
 	}
 	if (Flow->GetState().Screen == EEvsScreen::Playing)
 	{
-		if (Battle && Battle->IsCommandOpen())
+		if (Battle && Battle->IsBallListOpen())
+		{
+			Battle->CloseBallList();	// たまの一覧からコマンドの一覧へ戻る
+		}
+		else if (Battle && Battle->IsCommandOpen())
 		{
 			Battle->CloseCommand();
 		}
@@ -1241,6 +1262,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(PartyRoleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyRole);
 	Input->BindAction(PartyOrderTargetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyOrderTarget);
 	Input->BindAction(EquipBestAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnEquipBest);
+	Input->BindAction(ThrowBallAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnThrowBall);
 	Input->BindAction(PadAAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadA);
 	Input->BindAction(PadBAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadB);
 	using EDir = EvsPadInput::EPadDir;
@@ -1385,7 +1407,21 @@ void AEvsPlayerController::OnPadDir(uint8 Dir, bool bFromStick)
 
 void AEvsPlayerController::OnThrowBall()
 {
-	// 【次の作業】たまを投げる。いまは何もしない。
+	// 遊んでいる間だけ（画面や戦闘のコマンドの窓の中のクリックは、画面の側の働き）。一時停止の間は投げない。
+	if (!IsFreePlay())
+	{
+		return;
+	}
+	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsPaused())
+	{
+		return;
+	}
+	if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+	{
+		FString Message;
+		GameMode->ThrowBall(Message);
+		Notify(Message);
+	}
 }
 
 void AEvsPlayerController::OnRightClick()
@@ -1649,9 +1685,12 @@ void AEvsPlayerController::OnConfirm()
 		FString Message;
 		if (CommandMode)
 		{
-			CommandMode->ExecuteBattleCommand(static_cast<EEvsBattleCommand>(Battle->GetCommandCursor()), Message);
+			CommandMode->ConfirmBattleCommand(Message);
 		}
-		Battle->CloseCommand();
+		else
+		{
+			Battle->CloseCommand();
+		}
 		Notify(Message);
 		return;
 	}
@@ -1779,6 +1818,10 @@ void AEvsPlayerController::OnCursorUp()
 	{
 		ShopFlow->MoveGuildCursor(-1);
 	}
+	else if (Battle && Battle->IsBallListOpen() && !IsMenuOpen())
+	{
+		Battle->MoveBallCursor(-1, ShopMode ? ShopMode->GetOwnedBalls().Num() : 0);
+	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
 		Battle->MoveCommandCursor(-1);
@@ -1820,6 +1863,10 @@ void AEvsPlayerController::OnCursorDown()
 	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::GuildMenu)
 	{
 		ShopFlow->MoveGuildCursor(1);
+	}
+	else if (Battle && Battle->IsBallListOpen() && !IsMenuOpen())
+	{
+		Battle->MoveBallCursor(1, ShopMode ? ShopMode->GetOwnedBalls().Num() : 0);
 	}
 	else if (Battle && Battle->IsCommandOpen() && !IsMenuOpen())
 	{
@@ -2826,10 +2873,22 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		OutMessage = FString::Printf(TEXT("%s「%s」"), *Speaker, *Line);
 		return !Line.IsEmpty();
 	}
-	// 【暫定】まだ品物・仲間・仕組みが無いので、その理由をそのまま出す（成功を装わない。進捗管理のスタブ一覧）。
 	case EEvsBattleCommand::Ball:
-		OutMessage = TEXT("たま：たまを持っていない（たまの品はまだ無い）");
-		return false;
+	{
+		// 持っているたまの一覧へ切り替える（↑↓ で選んで決める。DEC-223）。
+		UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+		const TArray<const FEvsItemDef*> Balls = GetOwnedBalls();
+		if (!Battle || Balls.Num() == 0)
+		{
+			OutMessage = TEXT("たま：たまを持っていない");
+			return false;
+		}
+		const FName Current = EvsBall::ResolveSelected(Battle->GetSelectedBall(), Balls);
+		Battle->OpenBallList(Balls.Num(), Balls.IndexOfByPredicate([Current](const FEvsItemDef* Item) { return Item->Id == Current; }));
+		OutMessage = TEXT("たま：投げるたまを えらんでください");
+		return true;
+	}
+	// 【暫定】まだ品物・仲間・仕組みが無いので、その理由をそのまま出す（成功を装わない。進捗管理のスタブ一覧）。
 	case EEvsBattleCommand::Magic:
 		// 原作の「魔法を使え／なにもつかわない」の切り替え（DEC-177）。
 		Units->SetAllySpellsAllowed(!Units->AreAllySpellsAllowed());
@@ -2845,6 +2904,114 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		OutMessage = TEXT("いまは使えません");
 		return false;
 	}
+}
+
+void AEvsGameMode::ConfirmBattleCommand(FString& OutMessage)
+{
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (!Battle)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return;
+	}
+	if (Battle->IsBallListOpen())
+	{
+		// たまの一覧：選んだ種類を、投げる種類にして閉じる。
+		const TArray<const FEvsItemDef*> Balls = GetOwnedBalls();
+		if (Balls.IsValidIndex(Battle->GetBallCursor()))
+		{
+			Battle->SetSelectedBall(Balls[Battle->GetBallCursor()]->Id);
+			OutMessage = FString::Printf(TEXT("投げるたま：%s"), *Balls[Battle->GetBallCursor()]->Name);
+		}
+		else
+		{
+			OutMessage = TEXT("たま：たまを持っていない");
+		}
+		Battle->CloseCommand();
+		return;
+	}
+	ExecuteBattleCommand(static_cast<EEvsBattleCommand>(Battle->GetCommandCursor()), OutMessage);
+	if (!Battle->IsBallListOpen())
+	{
+		Battle->CloseCommand();
+	}
+}
+
+TArray<const FEvsItemDef*> AEvsGameMode::GetOwnedBalls() const
+{
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	return Inventory && Master ? EvsBall::Owned(Inventory->GetState(), Master->Get().Items) : TArray<const FEvsItemDef*>();
+}
+
+bool AEvsGameMode::ThrowBall(FString& OutMessage)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Units || !Battle || !Inventory || !Master)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	const TArray<const FEvsItemDef*> Balls = GetOwnedBalls();
+	const FName Chosen = Battle->GetSelectedBall();
+	// 選んでいる種類が手元に無いとき（売ったなど）は投げない。使い切ったときは、下で選びを空に戻す（次は最初の種類）。
+	if (!Chosen.IsNone() && !Balls.ContainsByPredicate([Chosen](const FEvsItemDef* Item) { return Item->Id == Chosen; }))
+	{
+		const FEvsItemDef* Missing = Master->Get().FindItem(Chosen);
+		OutMessage = FString::Printf(TEXT("%s を もっていない"), Missing ? *Missing->Name : *Chosen.ToString());
+		return false;
+	}
+	const FName Id = EvsBall::ResolveSelected(Chosen, Balls);
+	const FEvsItemDef* Ball = Id.IsNone() ? nullptr : Master->Get().FindItem(Id);
+	if (!Ball)
+	{
+		OutMessage = TEXT("たまを もっていない");
+		return false;
+	}
+	float LeaderHp = 0.f;
+	float LeaderMaxHp = 0.f;
+	if (Units->GetLeaderUnitId() == 0 || !Units->GetUnitHealth(Units->GetLeaderUnitId(), LeaderHp, LeaderMaxHp) || LeaderHp <= 0.f)
+	{
+		OutMessage = TEXT("いまは投げられない");
+		return false;
+	}
+	// 前（向きから左右 60 度以内）の 20m 以内で、いちばん近い敵（DEC-223）。
+	const FVector Origin = Units->GetLeaderLocation();
+	TArray<EvsBall::FCandidate> Candidates;
+	TMap<int32, float> DefenseById;
+	Units->SpatialHash.ForEachInRadius(Origin, EvsBall::RangeCm, [&](const FEvsSpatialEntry& Entry, double)
+	{
+		if (Entry.Team == EEvsTeam::Enemy)
+		{
+			Candidates.Add({ Entry.UnitId, Entry.Location });
+			DefenseById.Add(Entry.UnitId, Entry.Defense);
+		}
+	});
+	// 向きは主人公のアクターの向き（人物の表は毎フレーム写すので、向けた直後は古いことがある）。アクターのいない自動試験は人物の表の向き。
+	const AActor* LeaderActor = Units->GetLeaderActor();
+	const FVector2D Facing = LeaderActor ? FVector2D(LeaderActor->GetActorForwardVector()) : Units->GetLeaderForward();
+	const int32 TargetId = EvsBall::PickTarget(Origin, Facing, Candidates);
+	if (TargetId == 0)
+	{
+		OutMessage = TEXT("たまを投げる相手がいない");
+		return false;
+	}
+	const float Damage = EvsBall::Damage(*Ball, DefenseById.FindRef(TargetId));
+	if (!Units->QueueThrownBall(Origin, TargetId, Damage, EvsBall::SpeedCm, Units->GetLeaderUnitId()) || !Inventory->RemoveItem(Ball->Id, 1))
+	{
+		OutMessage = TEXT("たまを投げる相手がいない");
+		return false;
+	}
+	const int32 Left = Inventory->GetCount(Ball->Id);
+	if (Left <= 0)
+	{
+		Battle->SetSelectedBall(FName());	// 使い切った。次は持っているうちの最初の種類
+	}
+	OutMessage = FString::Printf(TEXT("%s を投げた（残り %d）"), *Ball->Name, Left);
+	return true;
 }
 
 bool AEvsGameMode::UseHealItemOnParty(FName ItemId, FString& OutMessage)

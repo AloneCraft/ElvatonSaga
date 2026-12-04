@@ -274,6 +274,31 @@ namespace EvsBattleCommand
 	ELVATONSAGA_API FString PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll);
 }
 
+// たま（原作の戦闘のコマンド。DEC-223）。【仮】前の範囲・届く距離・被害の式は仮の値。
+namespace EvsBall
+{
+	// 主人公の前（向きから左右にこの角度以内）で、この距離（cm）までの敵をねらう。
+	constexpr float HalfAngleDeg = 60.f;
+	constexpr float RangeCm = 2000.f;
+	// 飛んでいく速さ（cm/秒）。必ず当たる（速さによる回避はしない）。
+	constexpr float SpeedCm = 2500.f;
+
+	struct FCandidate
+	{
+		int32 UnitId = 0;
+		FVector Location = FVector::ZeroVector;
+	};
+	// 起点（主人公の足元）と向き（水平）から、前にいるいちばん近い敵の単位ID を選ぶ。いなければ 0。
+	// 後ろの敵・遠い敵・向きが無いときは選ばない。距離と角度の境目はふくむ。
+	ELVATONSAGA_API int32 PickTarget(const FVector& Origin, const FVector2D& Forward, const TArray<FCandidate>& Candidates);
+	// 当たったときの被害：たまの被害 − 敵の守り ÷ 2（最低 1）。守りを引かないたま（けむりだま）は、たまの被害そのまま。
+	ELVATONSAGA_API float Damage(const FEvsItemDef& Ball, float TargetDefense);
+	// 持っているたま（1 個以上）を、マスターデータの順に。
+	ELVATONSAGA_API TArray<const FEvsItemDef*> Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items);
+	// 投げるたまの種類：選んでいる種類を持っていればそれ、持っていなければ持っているうちの最初の種類。たまが無ければ空。
+	ELVATONSAGA_API FName ResolveSelected(FName Selected, const TArray<const FEvsItemDef*>& OwnedBalls);
+}
+
 namespace EvsInventoryView
 {
 	// 持っている品物（1 個以上）を、マスターデータの順に（DEC-173）。
@@ -500,7 +525,7 @@ namespace EvsPadInput
 	{
 		None,
 		Confirm,	// 決める（Enter）
-		ThrowBall,	// たまを投げる（次の作業で作る。いまは何もしない）
+		ThrowBall,	// たまを投げる（A・左クリック。DEC-223）
 		OpenMenu,	// メニューを開く（Tab）
 		Back,		// 戻る・閉じる（右クリック・Esc）
 		CursorUp, CursorDown, TabPrev, TabNext,	// 選ぶ（↑ ↓ ← →）

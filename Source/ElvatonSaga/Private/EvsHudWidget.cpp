@@ -365,14 +365,25 @@ FText SEvsHudWidget::GetStatusText() const
 		TimeText = FString::Printf(TEXT("%d 日目 %02d:%02d   天候：%s（【仮】印だけ）"), Time->GetDay() + 1,
 			FMath::FloorToInt32(Hours), FMath::FloorToInt32(FMath::Frac(Hours) * 60.0), EvsWorldTime::WeatherName(Time->GetWeather()));
 	}
+	// 投げるたま（DEC-223）：選んでいる種類と数。選んでいなければ、持っているうちの最初の種類。持っていなければ「なし」。
+	FString BallText = TEXT("なし");
+	if (const UEvsMasterDataSubsystem* BallMaster = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>())
+	{
+		const TArray<const FEvsItemDef*> Balls = EvsBall::Owned(Inventory->GetState(), BallMaster->Get().Items);
+		const FName Chosen = Battle->GetSelectedBall().IsNone() ? EvsBall::ResolveSelected(FName(), Balls) : Battle->GetSelectedBall();
+		if (const FEvsItemDef* Ball = Chosen.IsNone() ? nullptr : BallMaster->Get().FindItem(Chosen))
+		{
+			BallText = FString::Printf(TEXT("%s ×%d"), *Ball->Name, Inventory->GetCount(Ball->Id));
+		}
+	}
 	const TCHAR* State = Battle->IsPaused() ? TEXT("一時停止") : (Battle->IsInBattle() ? TEXT("戦闘中") : TEXT("探索中"));
 	const FString Text = FString::Printf(
-		TEXT("%s  Lv %d   体力 %d / %d   %.0f fps\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d\n状態：%s   号令：%s   所持金 %d\n%s"),
+		TEXT("%s  Lv %d   体力 %d / %d   %.0f fps\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d\n状態：%s   号令：%s   所持金 %d   たま：%s\n%s"),
 		Protagonist ? *Protagonist->Name : TEXT("主人公"),
 		Protagonist ? Protagonist->Level : 1,
 		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), SmoothedFps,
 		Companions, Down, Battle->GetNearbyEnemyCount(),
-		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *TimeText);
+		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *BallText, *TimeText);
 	return FText::FromString(Text);
 }
 
@@ -509,7 +520,7 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("WASD 移動（敵へ向かって歩くと体当たりで攻撃）/ マウス 視点 / ホイール 寄り引き / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
+		TEXT("WASD 移動（敵へ向かって歩くと体当たりで攻撃）/ マウス 視点 / ホイール 寄り引き / 左クリック・A たまを投げる / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
 		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 
@@ -709,6 +720,20 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		if (!Battle || !Battle->IsCommandOpen())
 		{
 			return EChoiceBox::None;
+		}
+		if (Battle->IsBallListOpen())
+		{
+			// たまの一覧（DEC-223）：持っている種類だけ。決めると、A・左クリックで投げる種類になる。
+			const AEvsGameMode* BallMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+			const UEvsInventorySubsystem* BallInventory = GameInstance ? GameInstance->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
+			const TArray<const FEvsItemDef*> Balls = BallMode ? BallMode->GetOwnedBalls() : TArray<const FEvsItemDef*>();
+			for (const FEvsItemDef* Ball : Balls)
+			{
+				OutRows.Add(FString::Printf(TEXT("%s ×%d"), *Ball->Name, BallInventory ? BallInventory->GetCount(Ball->Id) : 0));
+			}
+			OutSelected = Battle->GetBallCursor();
+			OutFooter = TEXT("たま：投げる種類を えらぶ（A・左クリックで投げる）\nクリック・Enter きめる / ↑↓ えらぶ / 右クリック もどる");
+			return EChoiceBox::Battle;
 		}
 		for (int32 Index = 0; Index < static_cast<int32>(EEvsBattleCommand::Count); ++Index)
 		{

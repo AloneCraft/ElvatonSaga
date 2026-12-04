@@ -103,6 +103,28 @@ void UEvsBattleSubsystem::MoveCommandCursor(int32 Direction)
 	CommandCursor = ((CommandCursor + Direction) % Count + Count) % Count;
 }
 
+void UEvsBattleSubsystem::OpenBallList(int32 OwnedCount, int32 CurrentIndex)
+{
+	bBallListOpen = OwnedCount > 0;
+	BallCursor = OwnedCount > 0 ? FMath::Clamp(CurrentIndex, 0, OwnedCount - 1) : 0;
+}
+
+void UEvsBattleSubsystem::SetBallCursor(int32 Index, int32 OwnedCount)
+{
+	if (Index >= 0 && Index < OwnedCount)
+	{
+		BallCursor = Index;
+	}
+}
+
+void UEvsBattleSubsystem::MoveBallCursor(int32 Direction, int32 OwnedCount)
+{
+	if (OwnedCount > 0)
+	{
+		BallCursor = ((BallCursor + Direction) % OwnedCount + OwnedCount) % OwnedCount;
+	}
+}
+
 void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 {
 	UWorld* World = GetWorld();

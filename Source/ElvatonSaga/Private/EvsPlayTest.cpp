@@ -250,6 +250,29 @@ namespace
 			return ((Mode ? Mode->GetScenarioOrigin() : FVector2D::ZeroVector) + Meters) * 100.0;
 		}
 
+		// ---------------- たまの段階の補助（DEC-223）----------------
+
+		// 試験用に出した敵の体力（いなければ -1）と位置。
+		float BallEnemyHp() const
+		{
+			const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+			float Hp = 0.f, MaxHp = 0.f;
+			return U && BallEnemyId != 0 && U->GetUnitHealth(BallEnemyId, Hp, MaxHp) ? Hp : -1.f;
+		}
+		// 主人公を、試験用の敵の方（bAway なら反対の向き）へ向ける。止まっている間は向きが変わらないので、段の始めに 1 回呼べばよい。
+		void FaceBallEnemy(bool bAway)
+		{
+			const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+			AEvsPlayerCharacter* H = Hero();
+			FVector At = FVector::ZeroVector;
+			if (U && H && U->GetUnitLocation(BallEnemyId, At))
+			{
+				FVector2D To = FVector2D(At) - HeroPos();
+				To = bAway ? -To : To;
+				H->SetActorRotation(FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), 0.0));
+			}
+		}
+
 		// ---------------- 作り物のキー入力 ----------------
 
 		void SendKey(const FKey& Key, EInputEvent Event, float Amount = 1.f)
@@ -524,6 +547,10 @@ namespace
 		double HoldLongestFrame = 0.0;
 		float SavedArm = 0.f;
 		int32 SavedCount = 0;
+		// たまの段階（DEC-223）：試験用に出した敵の単位ID と、投げる前の体力・個数。
+		int32 BallEnemyId = 0;
+		float BallEnemyHpBefore = 0.f;
+		int32 BallCountBefore = 0;
 		FName SoldItem;		// 店で売った品（DEC-184）
 		double WalkedBeforeLoad = 0.0;	// 記録の後、読み込む前に S で 1 秒歩けた距離（cm）
 		int32 SoldPrice = 0;
@@ -1131,6 +1158,179 @@ namespace
 				D = FString::Printf(TEXT("クエストの状態 %d（3 受け取った）・所持金 %d → %d・レベルの合計 %d → %d"), (int32)QuestState(), SavedGold, Gold(), SavedLevels, TotalLevels());
 				return QuestState() == EEvsQuestState::Rewarded && Gold() > SavedGold && TotalLevels() > SavedLevels;
 			} });
+
+		// 7c. たま（DEC-223）：試験用の敵を主人公の前 10m に出し、A・左クリックで投げる。敵は倒れない体力にして、他の段の数（倒した数・お金・クエスト）を変えない。
+		Steps.Add({ TEXT("たま：持ち物にアダンのみ 5 個・スレトのつめ 1 個を足し、主人公の前 10m に試験用の敵を出す"),
+			[this]()
+			{
+				UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				AEvsPlayerCharacter* H = Hero();
+				if (!Inv || !Master || !U || !H)
+				{
+					return;
+				}
+				Inv->AddItem(TEXT("ball_adan"), 5);
+				Inv->AddItem(TEXT("ball_sureto"), 1);
+				if (UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>())
+				{
+					B->SetSelectedBall(FName());
+				}
+				int32 EnemyType = INDEX_NONE;
+				Master->Get().FindUnitType(TEXT("enemy_grunt"), &EnemyType);
+				H->SetActorRotation(FRotator(0.0, 0.0, 0.0));
+				FEvsUnitSpawnParams Spawn;
+				Spawn.Team = EEvsTeam::Enemy;
+				Spawn.TypeIndex = EnemyType;
+				Spawn.Location = H->GetFeetLocation() + FVector(1000.0, 0.0, 0.0);
+				Spawn.MaxHp = 100000.f;
+				BallEnemyId = U->SpawnUnit(Spawn);
+			}, nullptr,
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("試験用の敵の体力 %.0f・アダン %d・スレト %d"), BallEnemyHp(), ItemCount(TEXT("ball_adan")), ItemCount(TEXT("ball_sureto")));
+				return BallEnemyHp() > 0.f && ItemCount(TEXT("ball_adan")) == 5 && ItemCount(TEXT("ball_sureto")) == 1;
+			}, 0.5, 3.0 });
+		Steps.Add({ TEXT("たま：敵の方を向いて A（コントローラー）を押すと、アダンのみが 1 減り、たまが飛んで敵の体力が減る"),
+			[this]()
+			{
+				FaceBallEnemy(false);
+				BallCountBefore = ItemCount(TEXT("ball_adan"));
+				BallEnemyHpBefore = BallEnemyHp();
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+			},
+			[this](double) { return BallEnemyHp() < BallEnemyHpBefore; },
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("アダン %d → %d・敵の体力 %.0f → %.0f・お知らせ %s"), BallCountBefore, ItemCount(TEXT("ball_adan")), BallEnemyHpBefore, BallEnemyHp(), *RecentNotices(2));
+				return ItemCount(TEXT("ball_adan")) == BallCountBefore - 1 && BallEnemyHp() <= BallEnemyHpBefore - 20.f + 0.01f && RecentNotices(2).Contains(TEXT("アダンのみ を投げた"));
+			}, 0.3, 4.0 });
+		Steps.Add({ TEXT("たま：左クリックでも投げられる（アダンのみが 1 減り、敵の体力が減る）"),
+			[this]()
+			{
+				FaceBallEnemy(false);
+				BallCountBefore = ItemCount(TEXT("ball_adan"));
+				BallEnemyHpBefore = BallEnemyHp();
+				Tap(EKeys::LeftMouseButton);
+			},
+			[this](double) { return BallEnemyHp() < BallEnemyHpBefore; },
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("アダン %d → %d・敵の体力 %.0f → %.0f"), BallCountBefore, ItemCount(TEXT("ball_adan")), BallEnemyHpBefore, BallEnemyHp());
+				return ItemCount(TEXT("ball_adan")) == BallCountBefore - 1 && BallEnemyHp() <= BallEnemyHpBefore - 20.f + 0.01f;
+			}, 0.3, 4.0 });
+		Steps.Add({ TEXT("たま：敵と反対の向き（後ろ）で A を押しても、投げない（アダンは減らず、お知らせ「たまを投げる相手がいない」）"),
+			[this]()
+			{
+				FaceBallEnemy(true);
+				BallCountBefore = ItemCount(TEXT("ball_adan"));
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+			}, nullptr,
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("アダン %d → %d・お知らせ %s"), BallCountBefore, ItemCount(TEXT("ball_adan")), *RecentNotices(2));
+				return ItemCount(TEXT("ball_adan")) == BallCountBefore && RecentNotices(2).Contains(TEXT("たまを投げる相手がいない"));
+			}, 0.4, 3.0 });
+		Steps.Add({ TEXT("たま：C でコマンドを開き、「たま」を選んで Enter すると、持っているたまの一覧に切り替わる"),
+			[this]() { FaceBallEnemy(false); Tap(EKeys::C); },
+			[this](double Elapsed)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				if (!B)
+				{
+					return false;
+				}
+				if (B->IsBallListOpen())
+				{
+					return true;
+				}
+				if (!B->IsCommandOpen())
+				{
+					return false;	// C が効くのを待つ
+				}
+				if (B->GetCommandCursor() == static_cast<int32>(EEvsBattleCommand::Ball))
+				{
+					TapAgain(EKeys::Enter);
+				}
+				else if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::Down);
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				D = FString::Printf(TEXT("窓 %d・たまの一覧 %d・選び %d（0 アダンのみ）"), B && B->IsCommandOpen(), B && B->IsBallListOpen(), B ? B->GetBallCursor() : -1);
+				return B && B->IsCommandOpen() && B->IsBallListOpen() && B->GetBallCursor() == 0;
+			}, 0.3, 6.0 });
+		Steps.Add({ TEXT("たま：↓ で 2 つ目（スレトのつめ）を選び Enter すると、投げる種類になり、窓が閉じる"), nullptr,
+			[this](double Elapsed)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				if (!B)
+				{
+					return false;
+				}
+				if (!B->IsBallListOpen())
+				{
+					return true;
+				}
+				if (B->GetBallCursor() == 1)
+				{
+					TapAgain(EKeys::Enter);
+				}
+				else if (Elapsed > 0.1)
+				{
+					TapAgain(EKeys::Down);
+				}
+				return false;
+			},
+			[this](FString& D)
+			{
+				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
+				D = FString::Printf(TEXT("選んだたま %s・窓 %d・お知らせ %s"), B ? *B->GetSelectedBall().ToString() : TEXT("?"), B && B->IsCommandOpen(), *RecentNotices(2));
+				return B && B->GetSelectedBall() == FName(TEXT("ball_sureto")) && !B->IsCommandOpen() && !B->IsBallListOpen();
+			}, 0.3, 6.0 });
+		Steps.Add({ TEXT("たま：A を押すと、選んだスレトのつめが 1 つ飛ぶ（被害 40）"),
+			[this]()
+			{
+				FaceBallEnemy(false);
+				BallCountBefore = ItemCount(TEXT("ball_sureto"));
+				BallEnemyHpBefore = BallEnemyHp();
+				Tap(EKeys::Gamepad_FaceButton_Bottom);
+			},
+			[this](double) { return BallEnemyHp() < BallEnemyHpBefore; },
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("スレト %d → %d・敵の体力 %.0f → %.0f・お知らせ %s"), BallCountBefore, ItemCount(TEXT("ball_sureto")), BallEnemyHpBefore, BallEnemyHp(), *RecentNotices(2));
+				return ItemCount(TEXT("ball_sureto")) == BallCountBefore - 1 && BallEnemyHp() <= BallEnemyHpBefore - 40.f + 0.01f;
+			}, 0.3, 4.0 });
+		Steps.Add({ TEXT("たま：後片付け（試験用の敵とたまを片付け、選びを元へ戻す）"),
+			[this]()
+			{
+				if (UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>())
+				{
+					U->DespawnUnit(BallEnemyId);
+				}
+				if (UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>())
+				{
+					for (const TCHAR* Id : { TEXT("ball_adan"), TEXT("ball_sureto") })
+					{
+						Inv->RemoveItem(Id, ItemCount(Id));
+					}
+				}
+				if (UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>())
+				{
+					B->SetSelectedBall(FName());
+				}
+			}, nullptr,
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("試験用の敵の体力 %.0f（-1 は片付いた）・アダン %d・スレト %d"), BallEnemyHp(), ItemCount(TEXT("ball_adan")), ItemCount(TEXT("ball_sureto")));
+				return BallEnemyHp() < 0.f && ItemCount(TEXT("ball_adan")) == 0 && ItemCount(TEXT("ball_sureto")) == 0;
+			}, 0.3, 3.0 });
 
 		// 8. 店・雇い場（戦闘で得たお金で払う。品と人の値段は、店や雇い場ではなく、品と人のデータが持つ）
 		// 店は露店の模型で当たりがあり、中心まで近づけないので、調べられる距離（3m）の内の 2.2m で止まる（DEC-181）。

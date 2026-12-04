@@ -1080,7 +1080,10 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				}
 				EvsCombat::FDamageInput Input = Request.Input;
 				Input.TakenScale *= Stat.DamageTakenScale * ResistFor(Stat, Request.Element);
-				const float One = EvsCombat::ComputeDamage(Input, Units->DamageRandom.GetFraction());
+				// 固定の被害（たま）：ゆらぎを使わず、被害の値そのまま（受ける側の倍率が 0 なら無し。最低 1）。
+				const float One = Request.bFixedDamage
+					? (Input.TakenScale > 0.f ? FMath::Max(1.f, FMath::RoundToFloat(Input.Attack * Input.TakenScale)) : 0.f)
+					: EvsCombat::ComputeDamage(Input, Units->DamageRandom.GetFraction());
 				Damage += One;
 				LastAttackerUnitId = Request.AttackerUnitId;
 				// 被害が通ったときだけ、状態異常を付ける（回避の無敵や完全な耐性では付かない）。

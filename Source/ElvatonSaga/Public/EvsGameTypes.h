@@ -25,6 +25,7 @@ enum class EEvsItemKind : uint8
 	Bow,		// 弓（弓の欄。一般の仲間。剣と同時に持てる）
 	Shield,		// 盾（誰でも）
 	Helmet,		// 兜
+	Ball,		// たま（戦闘のコマンドの「たま」で敵へ投げる消耗品。DEC-223）
 };
 
 // 職業（DEC-174）。持てる装備を分ける。原作の主人公・一般の人・神官・魔導師。
@@ -48,6 +49,8 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() float HealAmount = 0.f;	// 消耗品：使うと回復する体力
 	UPROPERTY() float MpRestore = 0.f;	// 消耗品：使うと回復する MP（クコの水。DEC-177）
 	UPROPERTY() int32 CurePoison = 0;	// 消耗品：使うと全員の毒の重さをこの段だけ下げる（どくけし。DEC-209）
+	UPROPERTY() float BallDamage = 0.f;	// たま：投げて当たったときの被害の元（【仮】。DEC-223）
+	UPROPERTY() bool BallIgnoresDefense = false;	// たま：敵の守りを引かない（けむりだま。【仮】）
 	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）
 	UPROPERTY() int32 Price = 0;
 	// 装備品：付けると足される能力（仕様書 10.08）。原作の品は原作の値（DEC-220）。仮の品（古びた剣など）は仮。

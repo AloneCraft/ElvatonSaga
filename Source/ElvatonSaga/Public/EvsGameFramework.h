@@ -214,7 +214,7 @@ private:
 	// 右クリック：遊んでいる間はメニューを開く。画面を選んでいる間と戦闘のコマンドの窓は「戻る」（DEC-191）。
 	void OnRightClick();
 	void RunPadAct(uint8 Act);
-	// A（遊んでいる間）：たまを投げる。たまの仕組みは次の作業で作るので、いまは何もしない。
+	// A・左クリック（遊んでいる間）：選んでいる種類のたまを 1 個投げる（DEC-223）。
 	void OnThrowBall();
 	// 画面が遊びで、戦闘のコマンドの窓も開いていないか。
 	bool IsFreePlay() const;
@@ -325,6 +325,8 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> PartyOrderTargetAction;
 	UPROPERTY() TObjectPtr<UInputAction> EquipBestAction;
 	// コントローラー（DEC-222）。A・B・十字キー・左スティックの上下左右。キーボードの動作とは別にして、振り分けで二重に働かないようにする。
+	// 左クリック：遊んでいる間だけ、たまを投げる（画面を選んでいる間は、画面の側が受ける。DEC-223）。
+	UPROPERTY() TObjectPtr<UInputAction> ThrowBallAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadAAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadBAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadUpAction;
@@ -425,6 +427,14 @@ public:
 	bool CycleEquipForSelected(FString& OutMessage);
 	// 戦闘のコマンドを実行する（DEC-175・176）。結果の文を OutMessage へ入れる。できなければ理由を入れて false。
 	bool ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutMessage);
+	// 戦闘のコマンドの窓で「決める」（クリック・Enter・A）：たまの一覧が開いていれば、選んだ種類を投げる種類にして窓を閉じる。
+	// そうでなければ選んでいるコマンドを実行し、「たま」で持っていれば一覧へ切り替える（窓は開いたまま）。それ以外は窓を閉じる。
+	void ConfirmBattleCommand(FString& OutMessage);
+	// 持っているたま（マスターデータの順）。
+	TArray<const FEvsItemDef*> GetOwnedBalls() const;
+	// たまを 1 個投げる（A・左クリック。DEC-223）：選んでいる種類を、主人公の前（左右 60 度以内）の 20m 以内にいる、いちばん近い敵へ。
+	// 必ず当たる。敵がいない・たまを持っていないときは投げず（たまも減らず）、理由を OutMessage へ入れて false。
+	bool ThrowBall(FString& OutMessage);
 	// 回復の品を 1 つ使い、主人公とワールドにいる仲間の全員を回復する（DEC-174）。
 	bool UseHealItemOnParty(FName ItemId, FString& OutMessage);
 	// 持ち物の画面：選んだ品物を使う（回復の品は全員に効く。DEC-173・174）。
