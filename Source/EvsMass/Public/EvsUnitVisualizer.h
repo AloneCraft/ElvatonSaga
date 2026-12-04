@@ -35,6 +35,9 @@ public:
 	void SetProjectiles(const TArray<struct FEvsProjectile>& Projectiles);
 	int32 GetProjectileInstanceCount() const;
 	int32 GetTypedInstanceCount(int32 TypeIndex) const;
+	// 頭上の状態の印を描く（DEC-226）：色ごとの小さな球を 1 つの ISM にまとめる。この呼び出しに無い色は消す。
+	void SetStatusMarks(const TArray<FEvsStatusMark>& Marks);
+	int32 GetStatusMarkInstanceCount() const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -45,6 +48,8 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ArrowMesh;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> OrbMesh;
 	UPROPERTY() TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>> TypeMeshes;
+	UPROPERTY() TMap<EEvsStatusKind, TObjectPtr<UInstancedStaticMeshComponent>> StatusMeshes;	// 状態ごとの印（DEC-226）
+	static constexpr double StatusMarkScale = 0.2;	// 印の大きさ（直径 20cm の球）
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> AllyBodies;
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> EnemyBodies;
 	UPROPERTY() TObjectPtr<USkeletalMesh> AllyModel;

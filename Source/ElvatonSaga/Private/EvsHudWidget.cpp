@@ -366,11 +366,14 @@ FText SEvsHudWidget::GetStatusText() const
 			FMath::FloorToInt32(Hours), FMath::FloorToInt32(FMath::Frac(Hours) * 60.0), EvsWorldTime::WeatherName(Time->GetWeather()));
 	}
 	const TCHAR* State = Battle->IsPaused() ? TEXT("一時停止") : (Battle->IsInBattle() ? TEXT("戦闘中") : TEXT("探索中"));
+	// 状態にかかっていれば、体力の横に名前を出す（DEC-226）。
+	const FString LeaderStatus = Units->GetUnitStatusText(Units->GetLeaderUnitId());
+	const FString StatusSuffix = LeaderStatus.IsEmpty() ? FString() : FString::Printf(TEXT("（%s）"), *LeaderStatus);
 	const FString Text = FString::Printf(
-		TEXT("%s  Lv %d   体力 %d / %d   %.0f fps\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d\n状態：%s   号令：%s   所持金 %d\n%s"),
+		TEXT("%s  Lv %d   体力 %d / %d%s   %.0f fps\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d\n状態：%s   号令：%s   所持金 %d\n%s"),
 		Protagonist ? *Protagonist->Name : TEXT("主人公"),
 		Protagonist ? Protagonist->Level : 1,
-		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), SmoothedFps,
+		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), *StatusSuffix, SmoothedFps,
 		Companions, Down, Battle->GetNearbyEnemyCount(),
 		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *TimeText);
 	return FText::FromString(Text);
@@ -925,6 +928,11 @@ void SEvsHudWidget::BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows
 			if (Units && UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp))
 			{
 				MpText = FString::Printf(TEXT("  MP %.0f/%.0f"), Mp, MaxMp);	// DEC-177
+			}
+			const FString Names = (Units && UnitId != 0) ? Units->GetUnitStatusText(UnitId) : FString();
+			if (!Names.IsEmpty())
+			{
+				MpText += FString::Printf(TEXT("（%s）"), *Names);	// 状態の名前（DEC-226）
 			}
 		}
 		OutRows.Add(FString::Printf(TEXT("%s%s%s  Lv %d  %d 組  %s  号令：%s%s%s"), *Member->Name, *MpText, Member->bMercenary ? *FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(Member->Rank)) : TEXT(""), Member->Level, Member->Squad, *Member->Role,

@@ -1467,6 +1467,124 @@ bool FEvsMassStopSpellTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 頭上の状態の印（決定記録 DEC-226）：毒は紫、ストップは灰、攻撃が上がるは赤。治る・時間が過ぎると消える。
+// 印の数は、状態にかかっている人の数と合う。複数の状態があれば優先の 1 つだけ（ストップ > 毒 > 攻撃が上がる）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassStatusMarkTest, "Evs.Mass.Sim.StatusMark", EvsMassTestFlags)
+bool FEvsMassStatusMarkTest::RunTest(const FString& Parameters)
+{
+	// 純粋な関数：状態から、印の種類と色を決める。
+	{
+		FEvsStatusFragment None;
+		TestEqual(TEXT("状態が無ければ印は無い"), EvsStatusMark::Pick(None), EEvsStatusKind::None);
+		FEvsStatusFragment Poison;
+		Poison.Effects[0].Kind = EEvsStatusKind::Poison;
+		Poison.Effects[0].RemainingSec = EvsPoison::PersistentSec;
+		TestEqual(TEXT("毒の印"), EvsStatusMark::Pick(Poison), EEvsStatusKind::Poison);
+		FEvsStatusFragment Buff;
+		Buff.Effects[0].Kind = EEvsStatusKind::AttackUp;
+		Buff.Effects[0].RemainingSec = 5.f;
+		TestEqual(TEXT("攻撃が上がるの印"), EvsStatusMark::Pick(Buff), EEvsStatusKind::AttackUp);
+		Buff.Effects[1] = Poison.Effects[0];
+		TestEqual(TEXT("毒と攻撃が上がるなら、毒を出す"), EvsStatusMark::Pick(Buff), EEvsStatusKind::Poison);
+		Buff.Effects[2].Kind = EEvsStatusKind::Stop;
+		Buff.Effects[2].RemainingSec = 3.f;
+		TestEqual(TEXT("ストップがあれば、ストップを出す"), EvsStatusMark::Pick(Buff), EEvsStatusKind::Stop);
+		TestEqual(TEXT("名前は優先の順につなぐ"), EvsStatusMark::Names(Buff), FString(TEXT("ストップ・どく・こうげきアップ")));
+		Buff.Effects[2].RemainingSec = 0.f;
+		TestEqual(TEXT("残り時間が尽きた状態は数えない"), EvsStatusMark::Pick(Buff), EEvsStatusKind::Poison);
+		TestTrue(TEXT("毒は紫（青が赤・緑より強い）"), EvsStatusMark::ColorOf(EEvsStatusKind::Poison).B > EvsStatusMark::ColorOf(EEvsStatusKind::Poison).R);
+		const FLinearColor Gray = EvsStatusMark::ColorOf(EEvsStatusKind::Stop);
+		TestTrue(TEXT("ストップは灰（赤・緑・青がほぼ同じ）"), FMath::Abs(Gray.R - Gray.G) < 0.1f && FMath::Abs(Gray.G - Gray.B) < 0.1f);
+		const FLinearColor Red = EvsStatusMark::ColorOf(EEvsStatusKind::AttackUp);
+		TestTrue(TEXT("攻撃が上がるは赤"), Red.R > 0.8f && Red.G < 0.3f && Red.B < 0.3f);
+	}
+
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_mark"), EEvsAction::HoldPosition), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	// 離れた 4 人（味方 2・敵 2）。誰も動かない。
+	TArray<int32> Ids;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FEvsUnitSpawnParams Params = MakeTestUnit(I < 2 ? EEvsTeam::Ally : EEvsTeam::Enemy, FVector(I * 20000.0, 0.0, 0.0), IdleIndex);
+		Params.SpeedCm = 0.f;
+		Params.MaxHp = 1000.f;
+		Ids.Add(Units->SpawnUnit(Params));
+	}
+	TArray<FEvsStatusMark> Marks;
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	Units->CollectStatusMarks(Marks);
+	TestEqual(TEXT("状態が無ければ、印は 0 個"), Marks.Num(), 0);
+
+	// 毒・ストップ・攻撃が上がる・毒とストップの両方。
+	Units->AddUnitStatus(Ids[0], EEvsStatusKind::Poison, 1.f, 1.f);
+	Units->AddUnitStatus(Ids[1], EEvsStatusKind::Stop, 2.f, 0.f);
+	Units->AddUnitStatus(Ids[2], EEvsStatusKind::AttackUp, 30.f, 0.3f);
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	Units->CollectStatusMarks(Marks);
+	TestEqual(TEXT("状態にかかっている 3 人に印が 3 個"), Marks.Num(), 3);
+	int32 Poisons = 0, Stops = 0, Buffs = 0;
+	for (const FEvsStatusMark& Mark : Marks)
+	{
+		Poisons += Mark.Kind == EEvsStatusKind::Poison;
+		Stops += Mark.Kind == EEvsStatusKind::Stop;
+		Buffs += Mark.Kind == EEvsStatusKind::AttackUp;
+		TestTrue(TEXT("印は頭より上（足元から 180cm より高い）"), Mark.Location.Z > EvsStatusMark::DefaultHeightCm);
+	}
+	TestTrue(TEXT("毒・ストップ・攻撃が上がるが 1 個ずつ"), Poisons == 1 && Stops == 1 && Buffs == 1);
+	TestEqual(TEXT("画面に出す名前（毒）"), Units->GetUnitStatusText(Ids[0]), FString(TEXT("どく")));
+	TestEqual(TEXT("画面に出す名前（ストップ）"), Units->GetUnitStatusText(Ids[1]), FString(TEXT("ストップ")));
+	TestEqual(TEXT("状態の無い人の名前は空"), Units->GetUnitStatusText(Ids[3]), FString());
+	Units->AddUnitStatus(Ids[0], EEvsStatusKind::Stop, 2.f, 0.f);
+	Units->CollectStatusMarks(Marks);
+	TestEqual(TEXT("1 人に毒とストップがあっても、印は 1 人に 1 個"), Marks.Num(), 3);
+
+	// 見た目の部品に渡った数（画面なしでも作れる場合だけ調べる）。
+	const AEvsUnitVisualizer* Visualizer = nullptr;
+	for (TActorIterator<AEvsUnitVisualizer> It(TestWorld.Wrapper.GetTestWorld()); It; ++It)
+	{
+		Visualizer = *It;
+	}
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	if (Visualizer && UEvsUnitSubsystem::ShouldShowVisuals())
+	{
+		TestEqual(TEXT("見た目の部品の印の数が、状態の人数と合う"), Visualizer->GetStatusMarkInstanceCount(), 3);
+	}
+
+	// ストップは 2 秒で消える。毒は治すと消える。攻撃が上がるは残る。
+	for (int32 Frame = 0; Frame < 60 * 3; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	Units->CollectStatusMarks(Marks);
+	TestEqual(TEXT("ストップが切れても、毒のある人と攻撃が上がる人に印が残る（2 個）"), Marks.Num(), 2);
+	TestEqual(TEXT("毒の人は、毒の名前が残る"), Units->GetUnitStatusText(Ids[0]), FString(TEXT("どく")));
+	Units->CureUnitPoison(Ids[0], 100);
+	Units->CollectStatusMarks(Marks);
+	TestEqual(TEXT("毒を治すと、その人の印は消える（1 個）"), Marks.Num(), 1);
+	TestTrue(TEXT("残る印は攻撃が上がる（赤）"), Marks.Num() == 1 && Marks[0].Kind == EEvsStatusKind::AttackUp);
+
+	// 人物がいなくなれば印も無い。
+	Units->DespawnAllUnits();
+	Units->CollectStatusMarks(Marks);
+	TestEqual(TEXT("全員を片づけると、印は 0 個"), Marks.Num(), 0);
+	return true;
+}
+
 // 速さで攻撃が外れる（原作。仕様書 07.06、決定記録 DEC-213）：受ける人が速いと近接・矢・体当たりが外れることがあり、
 // よけている間を知らせる。遅い人・同じ速さの人は外れない。魔法と毒は外れない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassEvadeTest, "Evs.Mass.Sim.Evade", EvsMassTestFlags)

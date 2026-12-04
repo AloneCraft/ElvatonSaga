@@ -282,6 +282,77 @@ struct EVSMASS_API FEvsStatusFragment : public FMassFragment
 	float AttackScale = 1.f;	// 強化などで決まる、攻撃の倍率（DEC-202）
 };
 
+// 頭上の状態の印（DEC-226）：状態にかかっている人物の頭上に、状態ごとの色の小さな印を出す。
+// 複数の状態があるときは、優先の 1 つだけ出す（ストップ > 毒 > 攻撃が上がる。【仮】優先の並び）。
+struct FEvsStatusMark
+{
+	FVector Location = FVector::ZeroVector;	// 印を置く位置（人物の頭上）
+	EEvsStatusKind Kind = EEvsStatusKind::None;
+};
+
+namespace EvsStatusMark
+{
+	inline constexpr float AboveHeadCm = 40.f;			// 【仮】人物の高さの上、これだけ離して置く
+	inline constexpr float DefaultHeightCm = 180.f;		// 見た目の形が決まっていない人物の高さ
+	// いまかかっている状態（残り時間が尽きたものは数えない）。
+	inline void Scan(const FEvsStatusFragment& Status, bool& bStop, bool& bPoison, bool& bAttackUp)
+	{
+		bStop = Status.bStopped;
+		bPoison = false;
+		bAttackUp = false;
+		for (const FEvsStatusEffect& Effect : Status.Effects)
+		{
+			if (Effect.RemainingSec <= 0.f)
+			{
+				continue;
+			}
+			bPoison |= Effect.Kind == EEvsStatusKind::Poison;
+			bAttackUp |= Effect.Kind == EEvsStatusKind::AttackUp;
+			bStop |= Effect.Kind == EEvsStatusKind::Stop;
+		}
+	}
+	// 印を出す状態（なければ None）。ストップ > 毒 > 攻撃が上がる。
+	inline EEvsStatusKind Pick(const FEvsStatusFragment& Status)
+	{
+		bool bStop, bPoison, bAttackUp;
+		Scan(Status, bStop, bPoison, bAttackUp);
+		return bStop ? EEvsStatusKind::Stop : (bPoison ? EEvsStatusKind::Poison : (bAttackUp ? EEvsStatusKind::AttackUp : EEvsStatusKind::None));
+	}
+	// 印の色。毒＝紫、ストップ＝灰、攻撃が上がる＝赤（利用者の決定）。None は黒（出さない）。
+	inline FLinearColor ColorOf(EEvsStatusKind Kind)
+	{
+		switch (Kind)
+		{
+		case EEvsStatusKind::Poison: return FLinearColor(0.55f, 0.10f, 0.85f);
+		case EEvsStatusKind::Stop: return FLinearColor(0.55f, 0.55f, 0.58f);
+		case EEvsStatusKind::AttackUp: return FLinearColor(0.95f, 0.10f, 0.08f);
+		default: return FLinearColor::Black;
+		}
+	}
+	// 画面の表示用の状態の名前（原作の呼び方）。
+	inline const TCHAR* NameOf(EEvsStatusKind Kind)
+	{
+		switch (Kind)
+		{
+		case EEvsStatusKind::Poison: return TEXT("どく");
+		case EEvsStatusKind::Stop: return TEXT("ストップ");
+		case EEvsStatusKind::AttackUp: return TEXT("こうげきアップ");
+		default: return TEXT("");
+		}
+	}
+	// かかっている状態の名前を、優先の順に「・」でつなぐ（なければ空）。
+	inline FString Names(const FEvsStatusFragment& Status)
+	{
+		bool bStop, bPoison, bAttackUp;
+		Scan(Status, bStop, bPoison, bAttackUp);
+		TArray<FString> Parts;
+		if (bStop) { Parts.Add(NameOf(EEvsStatusKind::Stop)); }
+		if (bPoison) { Parts.Add(NameOf(EEvsStatusKind::Poison)); }
+		if (bAttackUp) { Parts.Add(NameOf(EEvsStatusKind::AttackUp)); }
+		return FString::Join(Parts, TEXT("・"));
+	}
+}
+
 namespace EvsPoison
 {
 	// 毒の重さ（0 なら毒なし）。

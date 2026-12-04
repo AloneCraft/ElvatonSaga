@@ -301,6 +301,10 @@ public:
 	float GetUnitSpeedScale(int32 UnitId) const;
 	// 毒の重さ（0 なら毒なし。単位が無くても 0。DEC-209）。
 	int32 GetUnitPoisonLevel(int32 UnitId) const;
+	// かかっている状態の名前（「どく」「ストップ」「こうげきアップ」を「・」でつなぐ。なければ空。HUD 用。DEC-226）。
+	FString GetUnitStatusText(int32 UnitId) const;
+	// 頭上の状態の印の一覧（状態にかかっている生きた人物ぜんいん。主人公も含む。DEC-226）。
+	void CollectStatusMarks(TArray<FEvsStatusMark>& OutMarks) const;
 	// 毒の重さを Levels だけ下げる（どくけし は 1、宿は全部）。下げた段の数を返す。
 	int32 CureUnitPoison(int32 UnitId, int32 Levels);
 	// 強化などで決まる、攻撃の倍率（DEC-202）。単位が無ければ 1。

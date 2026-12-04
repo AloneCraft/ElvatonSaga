@@ -263,6 +263,66 @@ int32 AEvsUnitVisualizer::GetProjectileInstanceCount() const
 	return (ArrowMesh ? ArrowMesh->GetInstanceCount() : 0) + (OrbMesh ? OrbMesh->GetInstanceCount() : 0);
 }
 
+void AEvsUnitVisualizer::SetStatusMarks(const TArray<FEvsStatusMark>& Marks)
+{
+	// 色ごとに 1 つの ISM（球）。1 回の描画で全員分の印を出す。使わない色の ISM は空にする。
+	TMap<EEvsStatusKind, TArray<FTransform>> ByKind;
+	for (const FEvsStatusMark& Mark : Marks)
+	{
+		ByKind.FindOrAdd(Mark.Kind).Add(FTransform(FQuat::Identity, Mark.Location, FVector(StatusMarkScale)));
+	}
+	for (TPair<EEvsStatusKind, TArray<FTransform>>& Pair : ByKind)
+	{
+		TObjectPtr<UInstancedStaticMeshComponent>& Mesh = StatusMeshes.FindOrAdd(Pair.Key);
+		if (!Mesh)
+		{
+			UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+			if (!Sphere)
+			{
+				continue;
+			}
+			Mesh = NewObject<UInstancedStaticMeshComponent>(this);
+			Mesh->SetupAttachment(GetRootComponent());
+			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Mesh->SetCanEverAffectNavigation(false);
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetCastShadow(false);
+			Mesh->SetStaticMesh(Sphere);
+			if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, EvsStatusMark::ColorOf(Pair.Key)))
+			{
+				Mesh->SetMaterial(0, Material);
+			}
+			Mesh->RegisterComponent();
+		}
+		if (Mesh->GetInstanceCount() != Pair.Value.Num())
+		{
+			Mesh->ClearInstances();
+			Mesh->AddInstances(Pair.Value, false, true);
+		}
+		else
+		{
+			Mesh->BatchUpdateInstancesTransforms(0, Pair.Value, true, true, false);
+		}
+	}
+	for (TPair<EEvsStatusKind, TObjectPtr<UInstancedStaticMeshComponent>>& Pair : StatusMeshes)
+	{
+		if (Pair.Value && !ByKind.Contains(Pair.Key) && Pair.Value->GetInstanceCount() > 0)
+		{
+			Pair.Value->ClearInstances();
+		}
+	}
+}
+
+int32 AEvsUnitVisualizer::GetStatusMarkInstanceCount() const
+{
+	int32 Count = 0;
+	for (const TPair<EEvsStatusKind, TObjectPtr<UInstancedStaticMeshComponent>>& Pair : StatusMeshes)
+	{
+		Count += Pair.Value ? Pair.Value->GetInstanceCount() : 0;
+	}
+	return Count;
+}
+
 int32 AEvsUnitVisualizer::GetInstanceCount(EEvsTeam Team) const
 {
 	const UInstancedStaticMeshComponent* Mesh = (Team == EEvsTeam::Ally) ? AllyMesh : EnemyMesh;
