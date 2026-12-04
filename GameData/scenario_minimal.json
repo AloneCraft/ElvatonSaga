@@ -105,9 +105,15 @@
       },
       "items": [
         "potion",
-        "kuko_water",
-        "rough_armor",
-        "antidote"
+        "antidote",
+        "eq_tanken",
+        "eq_leather_knife",
+        "eq_ki_yumi",
+        "eq_nuno_fuku",
+        "eq_kawa_yoroi",
+        "eq_kawa_kabuto",
+        "eq_setomono_tate",
+        "eq_ki_tate"
       ],
       "price": 0,
       "people": []
@@ -121,7 +127,7 @@
         "y": 0
       },
       "items": [],
-      "price": 20,
+      "price": 50,
       "people": []
     },
     {

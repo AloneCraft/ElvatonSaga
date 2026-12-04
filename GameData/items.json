@@ -4,8 +4,8 @@
       "id": "potion",
       "name": "がんやく",
       "kind": "Consumable",
-      "healAmount": 80,
-      "price": 30,
+      "healAmount": 500,
+      "price": 73,
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0
@@ -15,8 +15,8 @@
       "name": "クコの水",
       "kind": "Consumable",
       "healAmount": 0,
-      "mpRestore": 30,
-      "price": 60,
+      "mpRestore": 9999,
+      "price": 18000,
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0
@@ -27,7 +27,7 @@
       "kind": "Consumable",
       "healAmount": 0,
       "curePoison": 1,
-      "price": 20,
+      "price": 165,
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0

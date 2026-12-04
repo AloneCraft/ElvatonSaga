@@ -1332,7 +1332,7 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 			{
 				Units->SetUnitMp(MageUnit, 0.f);
 				Inventory->AddItem(TEXT("kuko_water"), 1);
-				TestTrue(FString::Printf(TEXT("クコの水で MP が戻る（%s）"), *Message), GameMode->UseHealItemOnParty(TEXT("kuko_water"), Message) && Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp > 0.f);
+				TestTrue(FString::Printf(TEXT("クコの水で MP が満たんまで戻る（DEC-221。%s）"), *Message), GameMode->UseHealItemOnParty(TEXT("kuko_water"), Message) && Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MaxMp);
 				TestEqual(TEXT("クコの水は 1 つ減る"), Inventory->GetCount(TEXT("kuko_water")), 0);
 			}
 			// どくけし（DEC-209）：毒の人だけに効き、1 回で重さを 1 段下げる。毒の人がいなければ使えない。
@@ -1453,15 +1453,16 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		// 店（DEC-181）：使うと一覧が開き、ゲームを止める。選んだ品を 1 つずつ買う。Tab・Esc で出る。
 		UEvsScreenFlowSubsystem* ShopFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
 		const TArray<const FEvsItemDef*> ShopItems = GameMode->GetShopItems(TEXT("shop_a"));
-		TestTrue(TEXT("店の品は定義の並びのまま（がんやく・クコの水・仮の鎧・どくけし）"), ShopItems.Num() == 4 && ShopItems[0]->Id == TEXT("potion") && ShopItems[1]->Id == TEXT("kuko_water") && ShopItems[3]->Id == TEXT("antidote"));
+		TestTrue(TEXT("店の品は定義の並びのまま（がんやく・どくけし、そのあと武器・防具 8 品。DEC-221）"), ShopItems.Num() == 10 && ShopItems[0]->Id == TEXT("potion") && ShopItems[1]->Id == TEXT("antidote") && ShopItems[2]->Id == TEXT("eq_tanken") && ShopItems[9]->Id == TEXT("eq_ki_tate"));
+		TestTrue(TEXT("原作の値段：がんやく 73・どくけし 165（DEC-221）"), ShopItems[0]->Price == 73 && ShopItems[1]->Price == 165);
 		TestTrue(FString::Printf(TEXT("店を使うと一覧が開く（%s）"), *Message), GameMode->UseService(TEXT("shop_a"), Message) && ShopFlow->GetState().Screen == EEvsScreen::Shop && ShopFlow->IsHoldingGame());
 		TestFalse(TEXT("店の一覧の間は遊びの入力を受けない"), ShopFlow->AllowsGameplayInput());
 		TestFalse(TEXT("お金がなければ買えない"), GameMode->BuyAtShopCursor(Message));
-		Inventory->AddGold(200);
+		Inventory->AddGold(300);
 		TestTrue(FString::Printf(TEXT("先頭のがんやくを買える（%s）"), *Message), GameMode->BuyAtShopCursor(Message));
-		TestTrue(TEXT("回復薬が1つ増え、お金が 30 減る"), Inventory->GetCount(TEXT("potion")) == PotionsBefore + 1 && Inventory->GetState().Gold == 170);
+		TestTrue(TEXT("回復薬が1つ増え、お金が 73 減る"), Inventory->GetCount(TEXT("potion")) == PotionsBefore + 1 && Inventory->GetState().Gold == 227);
 		ShopFlow->MoveShopCursor(1, ShopItems.Num());
-		TestTrue(FString::Printf(TEXT("↓ で選んだクコの水を買える（%s）"), *Message), GameMode->BuyAtShopCursor(Message) && Inventory->GetCount(TEXT("kuko_water")) == 1 && Inventory->GetState().Gold == 110);
+		TestTrue(FString::Printf(TEXT("↓ で選んだどくけしを買える（%s）"), *Message), GameMode->BuyAtShopCursor(Message) && Inventory->GetCount(TEXT("antidote")) == 1 && Inventory->GetState().Gold == 62);
 		// 売る（DEC-184）：「うる」に切り替えると、持ち物のうち売れる物が並ぶ。がんやくを選んで 1 つ売る。
 		TestTrue(TEXT("「うる」に切り替えられる"), ShopFlow->ToggleShopSelling() && ShopFlow->GetState().bShopSelling);
 		const TArray<const FEvsItemDef*> Sellable = GameMode->GetSellableItems();
@@ -1473,11 +1474,11 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		}
 		const int32 PotionsBeforeSell = Inventory->GetCount(TEXT("potion"));
 		TestTrue(FString::Printf(TEXT("Enter でがんやくを売れる（%s）"), *Message), GameMode->ConfirmAtShopCursor(Message));
-		TestTrue(TEXT("がんやくが 1 つ減り、お金が半値の 15 増える"), Inventory->GetCount(TEXT("potion")) == PotionsBeforeSell - 1 && Inventory->GetState().Gold == 125);
+		TestTrue(TEXT("がんやくが 1 つ減り、お金が半値の 36 増える"), Inventory->GetCount(TEXT("potion")) == PotionsBeforeSell - 1 && Inventory->GetState().Gold == 98);
 		TestTrue(TEXT("店の一覧を出ると遊ぶ画面へ戻り、止める要求も解ける"), ShopFlow->CloseShop() && ShopFlow->GetState().Screen == EEvsScreen::Playing && !ShopFlow->IsHoldingGame());
 		TestFalse(TEXT("一覧が閉じていれば買えない"), GameMode->BuyAtShopCursor(Message));
 		TestFalse(TEXT("一覧が閉じていれば売れない"), GameMode->ConfirmAtShopCursor(Message));
-		Inventory->AddGold(45);	// 後ろの宿と雇い場の確かめは、元の所持金 170 を前提にしている
+		Inventory->AddGold(72);	// 後ろの宿の確かめは、所持金 170 を前提にしている
 
 		// 宿：仲間を1人戦闘不能にし、別の仲間の体力を減らしてから泊まる。
 		const FEvsPartyMember* Downed = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& Member) { return !Member.Protagonist; });
@@ -1497,13 +1498,13 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("泊まると重い毒（重さ 3）もすべて治る（DEC-209）"), Units->GetUnitPoisonLevel(HurtUnit), 0);
 		const FEvsPartyMember* NotRevived = EvsParty::Find(Party->GetRoster(), DownedId);
 		TestTrue(TEXT("泊まっても戦闘不能の仲間は戻らない（DEC-174）"), NotRevived && NotRevived->State == EEvsMemberState::Down);
-		TestEqual(TEXT("お金が 20 減る"), Inventory->GetState().Gold, 150);
+		TestEqual(TEXT("お金が 50 減る（原作の宿代。DEC-221）"), Inventory->GetState().Gold, 120);
 		UEvsSaveSubsystem* Save = World->GetGameInstance()->GetSubsystem<UEvsSaveSubsystem>();
 		TestTrue(TEXT("自動試験の枠の名前には「autotest_」が付く（利用者の記録を上書きしない）"), UEvsSaveSubsystem::SlotName(0).StartsWith(TEXT("autotest_")));
 		TestTrue(TEXT("泊まると、自動の枠に記録される（DEC-186）"), Save && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)));
 
 		// マジックギルド（DEC-174・DEC-190）：まず「なにを しますか？」が出る。いきかえらせる（1 人 50）と、きろくする。
-		Inventory->AddGold(50);
+		Inventory->AddGold(80);	// 後ろの確かめは、所持金 200 を前提にしている
 		UEvsScreenFlowSubsystem* SlotsFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
 		TestTrue(FString::Printf(TEXT("ギルドを使うと選択が出て、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("guild_a"), Message)
 			&& SlotsFlow->GetState().Screen == EEvsScreen::GuildMenu && SlotsFlow->IsHoldingGame());
