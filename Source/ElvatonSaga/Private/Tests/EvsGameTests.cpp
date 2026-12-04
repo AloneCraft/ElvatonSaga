@@ -34,6 +34,46 @@ namespace
 
 // ---------------- 決まりごと（ワールドなし）----------------
 
+// コントローラーとマウスの振り分け（DEC-222）：同じボタンが、遊んでいる間と画面とで働きを変える。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePadInputTest, "Evs.Game.Rules.PadInput", EvsGameTestFlags)
+bool FEvsGamePadInputTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPadInput;
+	auto Eq = [this](const TCHAR* What, EPadAct Actual, EPadAct Expected) { TestTrue(What, Actual == Expected); };
+	// A：遊んでいる間はたまを投げる（まだ何も起きない）。画面では決める。
+	Eq(TEXT("遊んでいる間の A はたまを投げる"), ResolveA(true), EPadAct::ThrowBall);
+	Eq(TEXT("画面の A は決める"), ResolveA(false), EPadAct::Confirm);
+	// B と右クリック：遊んでいる間はメニューを開く。画面と戦闘のコマンドの窓では戻る。
+	Eq(TEXT("遊んでいる間の B はメニューを開く"), ResolveB(true), EPadAct::OpenMenu);
+	Eq(TEXT("画面の B は戻る"), ResolveB(false), EPadAct::Back);
+	Eq(TEXT("遊んでいる間の右クリックはメニューを開く"), ResolveRightClick(true), EPadAct::OpenMenu);
+	Eq(TEXT("画面の右クリックは戻る"), ResolveRightClick(false), EPadAct::Back);
+	// 十字キー：遊んでいる間は左・上・右が号令。下は何もしない。
+	Eq(TEXT("十字キーの左は追従"), ResolveDir(EPadDir::Left, false, true, false), EPadAct::OrderFollow);
+	Eq(TEXT("十字キーの上は攻撃"), ResolveDir(EPadDir::Up, false, true, false), EPadAct::OrderAttack);
+	Eq(TEXT("十字キーの右は待機"), ResolveDir(EPadDir::Right, false, true, false), EPadAct::OrderHold);
+	Eq(TEXT("十字キーの下は何もしない"), ResolveDir(EPadDir::Down, false, true, false), EPadAct::None);
+	// 左スティックの上下左右：遊んでいる間は何もしない（歩くのに使う）。
+	for (const EPadDir Dir : { EPadDir::Up, EPadDir::Down, EPadDir::Left, EPadDir::Right })
+	{
+		Eq(TEXT("遊んでいる間のスティックの上下左右は何もしない"), ResolveDir(Dir, true, true, false), EPadAct::None);
+	}
+	// 画面：十字キーとスティックで選ぶ。上下は選ぶ、左右は項目を移す。
+	for (const bool bStick : { false, true })
+	{
+		Eq(TEXT("画面の上は上へ選ぶ"), ResolveDir(EPadDir::Up, bStick, false, false), EPadAct::CursorUp);
+		Eq(TEXT("画面の下は下へ選ぶ"), ResolveDir(EPadDir::Down, bStick, false, false), EPadAct::CursorDown);
+		Eq(TEXT("画面の左は前の項目"), ResolveDir(EPadDir::Left, bStick, false, false), EPadAct::TabPrev);
+		Eq(TEXT("画面の右は次の項目"), ResolveDir(EPadDir::Right, bStick, false, false), EPadAct::TabNext);
+		// 戦闘のコマンドの窓：上下で選ぶ。左右は何もしない。号令にはならない。
+		Eq(TEXT("窓の上は上へ選ぶ"), ResolveDir(EPadDir::Up, bStick, false, true), EPadAct::CursorUp);
+		Eq(TEXT("窓の下は下へ選ぶ"), ResolveDir(EPadDir::Down, bStick, false, true), EPadAct::CursorDown);
+		Eq(TEXT("窓の左右は何もしない"), ResolveDir(EPadDir::Left, bStick, false, true), EPadAct::None);
+		Eq(TEXT("窓の右は何もしない"), ResolveDir(EPadDir::Right, bStick, false, true), EPadAct::None);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameInventoryTest, "Evs.Game.Rules.Inventory", EvsGameTestFlags)
 bool FEvsGameInventoryTest::RunTest(const FString& Parameters)
 {

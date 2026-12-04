@@ -620,6 +620,14 @@ bool AEvsPlayerCharacter::Interact(FString& OutMessage)
 
 // ================= AEvsPlayerController =================
 
+namespace
+{
+	// 右スティックでカメラを回す速さ（スティックを端まで倒したときの 1 秒あたりの量。設定の「カメラの速さ」がさらに掛かる）。【仮】
+	constexpr double PadLookDegreesPerSecond = 40.0;
+	// LB・RB で寄り引きする速さ（押している間の 1 秒あたり。ホイール 1 目盛りが 1。ZoomInput が 1 あたり 150cm 動かす）。【仮】
+	constexpr double PadZoomNotchesPerSecond = 5.0;
+}
+
 AEvsPlayerController::AEvsPlayerController()
 {
 	bShowMouseCursor = false;
@@ -675,6 +683,17 @@ void AEvsPlayerController::EnsureInputObjects()
 	PartyRoleAction = MakeAction(TEXT("IA_PartyRole"), EInputActionValueType::Boolean, true);
 	PartyOrderTargetAction = MakeAction(TEXT("IA_PartyOrderTarget"), EInputActionValueType::Boolean, true);
 	EquipBestAction = MakeAction(TEXT("IA_EquipBest"), EInputActionValueType::Boolean, true);
+	// コントローラー（DEC-222）。止まっている間のメニューでも使うので、止まっていても受ける。
+	PadAAction = MakeAction(TEXT("IA_PadA"), EInputActionValueType::Boolean, true);
+	PadBAction = MakeAction(TEXT("IA_PadB"), EInputActionValueType::Boolean, true);
+	PadUpAction = MakeAction(TEXT("IA_PadUp"), EInputActionValueType::Boolean, true);
+	PadDownAction = MakeAction(TEXT("IA_PadDown"), EInputActionValueType::Boolean, true);
+	PadLeftAction = MakeAction(TEXT("IA_PadLeft"), EInputActionValueType::Boolean, true);
+	PadRightAction = MakeAction(TEXT("IA_PadRight"), EInputActionValueType::Boolean, true);
+	PadStickUpAction = MakeAction(TEXT("IA_PadStickUp"), EInputActionValueType::Boolean, true);
+	PadStickDownAction = MakeAction(TEXT("IA_PadStickDown"), EInputActionValueType::Boolean, true);
+	PadStickLeftAction = MakeAction(TEXT("IA_PadStickLeft"), EInputActionValueType::Boolean, true);
+	PadStickRightAction = MakeAction(TEXT("IA_PadStickRight"), EInputActionValueType::Boolean, true);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Evs"));
 	auto MapAxis = [this](const UInputAction* Action, FKey Key, bool bSwizzle, bool bNegate)
@@ -730,6 +749,48 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(PartyRoleAction, EKeys::R);
 	MappingContext->MapKey(PartyOrderTargetAction, EKeys::T);
 	MappingContext->MapKey(EquipBestAction, EKeys::B);
+
+	// コントローラー（DEC-222）。割り当ては設定の画面では変えられない（キーボードの分だけ変えられる）ので、ここで固定で入れる。
+	// 歩く：左スティック（WASD と同じ X が右・Y が前。中心の遊びを除く）。
+	{
+		FEnhancedActionKeyMapping& Stick = MappingContext->MapKey(MoveAction, EKeys::Gamepad_Left2D);
+		Stick.Modifiers.Add(NewObject<UInputModifierDeadZone>(MappingContext));
+	}
+	// カメラ：右スティック。マウスは「動いた量」、スティックは「倒した量」なので、1 秒あたりの回る量にそろえる（フレームの数に左右されない）。
+	{
+		FEnhancedActionKeyMapping& Stick = MappingContext->MapKey(LookAction, EKeys::Gamepad_Right2D);
+		Stick.Modifiers.Add(NewObject<UInputModifierDeadZone>(MappingContext));
+		Stick.Modifiers.Add(NewObject<UInputModifierScaleByDeltaTime>(MappingContext));
+		UInputModifierScalar* Speed = NewObject<UInputModifierScalar>(MappingContext);
+		Speed->Scalar = FVector(PadLookDegreesPerSecond, PadLookDegreesPerSecond, 1.0);
+		Stick.Modifiers.Add(Speed);
+	}
+	// カメラの寄り引き：RB で寄る、LB で引く（マウスホイールの前・後ろと同じ向き）。押している間、1 秒あたりの量で動く。
+	for (const TPair<FKey, bool>& Shoulder : { TPair<FKey, bool>(EKeys::Gamepad_RightShoulder, false), TPair<FKey, bool>(EKeys::Gamepad_LeftShoulder, true) })
+	{
+		FEnhancedActionKeyMapping& Mapping = MappingContext->MapKey(ZoomAction, Shoulder.Key);
+		Mapping.Modifiers.Add(NewObject<UInputModifierScaleByDeltaTime>(MappingContext));
+		UInputModifierScalar* Speed = NewObject<UInputModifierScalar>(MappingContext);
+		Speed->Scalar = FVector(PadZoomNotchesPerSecond, 1.0, 1.0);
+		Mapping.Modifiers.Add(Speed);
+		if (Shoulder.Value)
+		{
+			Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(MappingContext));
+		}
+	}
+	MappingContext->MapKey(InteractAction, EKeys::Gamepad_FaceButton_Left);	// X：調べる・話す（E）
+	MappingContext->MapKey(ContinueAction, EKeys::Gamepad_FaceButton_Top);	// Y：戦闘のコマンド（C）
+	MappingContext->MapKey(PauseAction, EKeys::Gamepad_Special_Right);	// スタート：一時停止（P）
+	MappingContext->MapKey(PadAAction, EKeys::Gamepad_FaceButton_Bottom);
+	MappingContext->MapKey(PadBAction, EKeys::Gamepad_FaceButton_Right);
+	MappingContext->MapKey(PadUpAction, EKeys::Gamepad_DPad_Up);
+	MappingContext->MapKey(PadDownAction, EKeys::Gamepad_DPad_Down);
+	MappingContext->MapKey(PadLeftAction, EKeys::Gamepad_DPad_Left);
+	MappingContext->MapKey(PadRightAction, EKeys::Gamepad_DPad_Right);
+	MappingContext->MapKey(PadStickUpAction, EKeys::Gamepad_LeftStick_Up);
+	MappingContext->MapKey(PadStickDownAction, EKeys::Gamepad_LeftStick_Down);
+	MappingContext->MapKey(PadStickLeftAction, EKeys::Gamepad_LeftStick_Left);
+	MappingContext->MapKey(PadStickRightAction, EKeys::Gamepad_LeftStick_Right);
 
 	// 設定で変えられる操作（DEC-188）。上で既定のキーを割り当てたので、それを「いまのキー」として覚える。
 	const TPair<const TCHAR*, UInputAction*> Rebindable[] = {
@@ -789,7 +850,7 @@ bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	if (bCapturingKey && Params.Event == IE_Pressed && !Params.Key.IsAnalog())
 	{
 		bCapturingKey = false;
-		if (Params.Key == EKeys::Escape)
+		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right)	// コントローラーの B でもやめる
 		{
 			Notify(TEXT("キーの割り当てをやめました"));
 			return true;
@@ -1151,7 +1212,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnMove);
 	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnLook);
 	Input->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnZoom);
-	Input->BindAction(BackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBack);
+	Input->BindAction(BackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnRightClick);
 	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnInteract);
 	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPause);
 	Input->BindAction(OrderFollowAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderFollow);
@@ -1180,6 +1241,17 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(PartyRoleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyRole);
 	Input->BindAction(PartyOrderTargetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyOrderTarget);
 	Input->BindAction(EquipBestAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnEquipBest);
+	Input->BindAction(PadAAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadA);
+	Input->BindAction(PadBAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadB);
+	using EDir = EvsPadInput::EPadDir;
+	Input->BindAction(PadUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Up), false);
+	Input->BindAction(PadDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Down), false);
+	Input->BindAction(PadLeftAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Left), false);
+	Input->BindAction(PadRightAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Right), false);
+	Input->BindAction(PadStickUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Up), true);
+	Input->BindAction(PadStickDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Down), true);
+	Input->BindAction(PadStickLeftAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Left), true);
+	Input->BindAction(PadStickRightAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Right), true);
 }
 
 void AEvsPlayerController::BeginPlay()
@@ -1263,13 +1335,63 @@ void AEvsPlayerController::OnZoom(const FInputActionValue& Value)
 	}
 }
 
-void AEvsPlayerController::OnBack()
+bool AEvsPlayerController::IsFreePlay() const
 {
-	// マウスで画面を選んでいる間の右クリックは「戻る」（DEC-191）。
-	if (bMouseUi)
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	return Flow && Flow->GetState().Screen == EEvsScreen::Playing && !IsCommandWindowOpen();
+}
+
+bool AEvsPlayerController::IsCommandWindowOpen() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	return Flow && Flow->GetState().Screen == EEvsScreen::Playing && Battle && Battle->IsCommandOpen();
+}
+
+void AEvsPlayerController::RunPadAct(uint8 Act)
+{
+	using EAct = EvsPadInput::EPadAct;
+	switch (static_cast<EAct>(Act))
 	{
-		BackFromScreen();
+	case EAct::Confirm: OnConfirm(); break;
+	case EAct::ThrowBall: OnThrowBall(); break;
+	case EAct::OpenMenu: OnMenu(); break;
+	case EAct::Back: BackFromScreen(); break;
+	case EAct::CursorUp: OnCursorUp(); break;
+	case EAct::CursorDown: OnCursorDown(); break;
+	case EAct::TabPrev: OnTabPrev(); break;
+	case EAct::TabNext: OnTabNext(); break;
+	case EAct::OrderFollow: OnOrderFollow(); break;
+	case EAct::OrderAttack: OnOrderAttack(); break;
+	case EAct::OrderHold: OnOrderHold(); break;
+	default: break;
 	}
+}
+
+void AEvsPlayerController::OnPadA()
+{
+	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveA(IsFreePlay())));
+}
+
+void AEvsPlayerController::OnPadB()
+{
+	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveB(IsFreePlay())));
+}
+
+void AEvsPlayerController::OnPadDir(uint8 Dir, bool bFromStick)
+{
+	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveDir(static_cast<EvsPadInput::EPadDir>(Dir), bFromStick, IsFreePlay(), IsCommandWindowOpen())));
+}
+
+void AEvsPlayerController::OnThrowBall()
+{
+	// 【次の作業】たまを投げる。いまは何もしない。
+}
+
+void AEvsPlayerController::OnRightClick()
+{
+	// 遊んでいる間はメニューを開く。画面を開いている間と戦闘のコマンドの窓は、いままでどおり「戻る」（DEC-191・DEC-222）。
+	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveRightClick(IsFreePlay())));
 }
 
 void AEvsPlayerController::OnInteract()

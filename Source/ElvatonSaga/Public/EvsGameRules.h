@@ -490,6 +490,55 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API const TCHAR* TabName(EEvsMenuTab Tab);
 }
 
+// ---------------- コントローラーとマウスの振り分け（DEC-222） ----------------
+// 同じボタンでも、遊んでいる間と、メニューや選ぶ画面で働きが違う。どの働きにするかをここで決める（画面の状態だけで決まる）。
+// bFree は「画面が遊びで、戦闘のコマンドの窓も開いていない」とき true。窓が開いている間は、メニューと同じく選ぶ・決める・戻るに使う。
+namespace EvsPadInput
+{
+	enum class EPadDir : uint8 { Up, Down, Left, Right };
+	enum class EPadAct : uint8
+	{
+		None,
+		Confirm,	// 決める（Enter）
+		ThrowBall,	// たまを投げる（次の作業で作る。いまは何もしない）
+		OpenMenu,	// メニューを開く（Tab）
+		Back,		// 戻る・閉じる（右クリック・Esc）
+		CursorUp, CursorDown, TabPrev, TabNext,	// 選ぶ（↑ ↓ ← →）
+		OrderFollow, OrderAttack, OrderHold,	// 号令（1・2・3）
+	};
+	inline EPadAct ResolveA(bool bFree) { return bFree ? EPadAct::ThrowBall : EPadAct::Confirm; }
+	inline EPadAct ResolveB(bool bFree) { return bFree ? EPadAct::OpenMenu : EPadAct::Back; }
+	// 遊んでいる間の右クリックは B と同じ（メニューを開く）。画面では戻る・閉じる。
+	inline EPadAct ResolveRightClick(bool bFree) { return ResolveB(bFree); }
+	// 十字キー：遊んでいる間は左・上・右が号令（追従・攻撃・待機）。下は何もしない。
+	// 左スティックの上下左右（bFromStick）：遊んでいる間は何もしない（スティックは歩くのに使う）。
+	// 戦闘のコマンドの窓が開いている間は、上下だけで選ぶ（窓は左右に動かさない）。
+	inline EPadAct ResolveDir(EPadDir Dir, bool bFromStick, bool bFree, bool bCommandOpen)
+	{
+		if (bFree)
+		{
+			if (bFromStick)
+			{
+				return EPadAct::None;
+			}
+			switch (Dir)
+			{
+			case EPadDir::Left: return EPadAct::OrderFollow;
+			case EPadDir::Up: return EPadAct::OrderAttack;
+			case EPadDir::Right: return EPadAct::OrderHold;
+			default: return EPadAct::None;
+			}
+		}
+		switch (Dir)
+		{
+		case EPadDir::Up: return EPadAct::CursorUp;
+		case EPadDir::Down: return EPadAct::CursorDown;
+		case EPadDir::Left: return bCommandOpen ? EPadAct::None : EPadAct::TabPrev;
+		default: return bCommandOpen ? EPadAct::None : EPadAct::TabNext;
+		}
+	}
+}
+
 // ---------------- 主人公の体当たり（DEC-201） ----------------
 // 原作どおり、主人公の攻撃は体当たりだけ。敵へ向かって歩いて触れると、自動で攻撃の動きが出る。ボタンの攻撃・防御・回避は無い。
 namespace EvsBump

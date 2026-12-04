@@ -200,14 +200,25 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	void OnLook(const FInputActionValue& Value);
 	void OnZoom(const FInputActionValue& Value);
-	// 右クリック：マウスで画面を選んでいる間は「戻る」（DEC-191）。遊びの中では何もしない（防御は無い。DEC-201）。
-	void OnBack();
 	void OnInteract();
 	void OnPause();
 	void OnOrderFollow();
 	void OnOrderAttack();
 	void OnOrderHold();
 	void OnToggleInventory();
+	// コントローラーと右クリックの入力（DEC-222）。同じボタンが画面で働きを変えるので、
+	// 画面の状態から EvsPadInput（EvsGameRules.h）で働きを決め、キーボードと同じ On〜 の処理へ振り分ける。
+	void OnPadA();
+	void OnPadB();
+	void OnPadDir(uint8 Dir, bool bFromStick);
+	// 右クリック：遊んでいる間はメニューを開く。画面を選んでいる間と戦闘のコマンドの窓は「戻る」（DEC-191）。
+	void OnRightClick();
+	void RunPadAct(uint8 Act);
+	// A（遊んでいる間）：たまを投げる。たまの仕組みは次の作業で作るので、いまは何もしない。
+	void OnThrowBall();
+	// 画面が遊びで、戦闘のコマンドの窓も開いていないか。
+	bool IsFreePlay() const;
+	bool IsCommandWindowOpen() const;
 public:
 	// マウスでの操作（DEC-191）。行の番号の決まり：題名 0 はじめから・1 つづきから／依頼 0 うける・1 ことわる／
 	// ギルド 0 いきかえらせる・1 きろくする／記録の枠 枠の番号／店 0 かう・うるの切り替え・1 から品／
@@ -313,6 +324,17 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> PartyRoleAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartyOrderTargetAction;
 	UPROPERTY() TObjectPtr<UInputAction> EquipBestAction;
+	// コントローラー（DEC-222）。A・B・十字キー・左スティックの上下左右。キーボードの動作とは別にして、振り分けで二重に働かないようにする。
+	UPROPERTY() TObjectPtr<UInputAction> PadAAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadBAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadUpAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadDownAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadLeftAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadRightAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadStickUpAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadStickDownAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadStickLeftAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadStickRightAction;
 };
 
 // ---------------- 画面表示（仕様書 14.02）----------------

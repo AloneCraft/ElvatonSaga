@@ -17638,10 +17638,10 @@
       "parent_id": "EVS-SPEC-000566",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-04",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000576",
@@ -17655,8 +17655,8 @@
       ],
       "decision_ids": [],
       "path": "15_操作/03_ゲームパッド/概要.md",
-      "sha256": "d58a74498aa0dfa739b5b23e82125ce9c11e8021b5ea5e91cbab51a3d4db34fa",
-      "size_bytes": 5241
+      "sha256": "278f2cad1740e6e9f337b7c7e2adeefd16909898d84c59cbdbc36f1857e19108",
+      "size_bytes": 6264
     },
     {
       "spec_id": "EVS-SPEC-000576",

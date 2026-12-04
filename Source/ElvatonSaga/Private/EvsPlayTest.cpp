@@ -535,6 +535,7 @@ namespace
 		// 行動ブロックの編集の段階の値
 		int32 SavedLineCount = 0;
 		int32 SavedPersonId = 0;	// 管理画面で選んだ仲間（DEC-171）
+		int32 PadSavedPerson = 0;	// コントローラーの十字キーの段で、押す前に選んでいた仲間（DEC-222）
 		FName SavedRole;
 		TArray<FEvsBehaviorProgram> SavedPrograms;
 		int32 SavedBlockId = -1;
@@ -942,6 +943,45 @@ namespace
 			} });
 		Steps.Add({ TEXT("Esc でメニューを閉じると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
+
+		// コントローラーと右クリック（DEC-222）：遊んでいる間の B・右クリックでメニューが開き、メニューでは十字キーで選び、B・右クリックで閉じる。
+		// 十字キーの上で号令が変わる。キーボードの段と同じ入力の仕組みを通る（作り物のキー入力でコントローラーのキーも送れる）。
+		Steps.Add({ TEXT("コントローラー：遊んでいる間に B でメニューが開き、ゲームが止まる"), [this]() { Tap(EKeys::Gamepad_FaceButton_Right); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Menu && WorldPaused(); } });
+		Steps.Add({ TEXT("コントローラー：メニューで十字キーの下を押すと、選ぶ人が変わる"),
+			[this]()
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				PadSavedPerson = P ? P->GetSelectedPersonId() : 0;
+				Tap(EKeys::Gamepad_DPad_Down);
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const int32 Now = P ? P->GetSelectedPersonId() : -1;
+				D = FString::Printf(TEXT("選んだ人 %d（押す前は %d）"), Now, PadSavedPerson);
+				return Screen() == EEvsScreen::Menu && Now != PadSavedPerson;
+			} });
+		Steps.Add({ TEXT("コントローラー：十字キーの上を押すと、選ぶ人が元へ戻る（後片付け）"), [this]() { Tap(EKeys::Gamepad_DPad_Up); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const int32 Now = P ? P->GetSelectedPersonId() : -1;
+				D = FString::Printf(TEXT("選んだ人 %d（元は %d）"), Now, PadSavedPerson);
+				return Screen() == EEvsScreen::Menu && Now == PadSavedPerson;
+			} });
+		Steps.Add({ TEXT("コントローラー：B でメニューが閉じ、ゲームが動き出す"), nullptr,
+			[this](double) { return TapAgain(EKeys::Gamepad_FaceButton_Right); },
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊び）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); }, 0.5, 5.0 });
+		Steps.Add({ TEXT("マウス：遊んでいる間の右クリックでメニューが開く"), [this]() { Tap(EKeys::RightMouseButton); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Menu && WorldPaused(); } });
+		Steps.Add({ TEXT("マウス：メニューの右クリックは、いままでどおり閉じる"), nullptr,
+			[this](double) { return TapAgain(EKeys::RightMouseButton); },
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊び）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); }, 0.5, 5.0 });
+		Steps.Add({ TEXT("コントローラー：十字キーの上で号令「攻撃」（メニューの選びとは二重にならない）"), [this]() { Tap(EKeys::Gamepad_DPad_Up); }, nullptr,
+			[this](FString& D) { const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>(); D = FString::Printf(TEXT("号令 %d（1 攻撃）・画面 %d（1 遊び）"), U ? (int32)U->GetPartyOrder() : -1, (int32)Screen()); return U && U->GetPartyOrder() == EEvsPartyOrder::Attack && Screen() == EEvsScreen::Playing; } });
+		Steps.Add({ TEXT("コントローラー：十字キーの左で号令「追従」へ戻す（後片付け）"), [this]() { Tap(EKeys::Gamepad_DPad_Left); }, nullptr,
+			[this](FString& D) { const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>(); D = FString::Printf(TEXT("号令 %d（0 追従）"), U ? (int32)U->GetPartyOrder() : -1); return U && U->GetPartyOrder() == EEvsPartyOrder::Follow; } });
 
 		// 戦闘のコマンド（DEC-175・176）：C で開くと主人公だけ止まり、はなすは近くに敵がいなければ話せない。
 		Steps.Add({ TEXT("C で戦闘のコマンドを開くと、W を押しても主人公は動かない（ゲームは止まらない）"), [this]() { Tap(EKeys::C); SavedPos = HeroPos(); }, [this](double Elapsed) { if (Elapsed > 0.2) { Press(EKeys::W); } return Elapsed > 1.0; },
