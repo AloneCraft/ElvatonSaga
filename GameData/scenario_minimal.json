@@ -290,6 +290,15 @@
       },
       "item": "key_mamorifuda",
       "count": 1
+    },
+    {
+      "id": "chest_j",
+      "location": {
+        "x": 30,
+        "y": -10
+      },
+      "item": "scroll_typhoon",
+      "count": 1
     }
   ],
   "services": [

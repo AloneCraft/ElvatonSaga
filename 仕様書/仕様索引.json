@@ -39452,7 +39452,7 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "一部確定・設計案あり",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001514"
@@ -39470,8 +39470,8 @@
         "DEC-210"
       ],
       "path": "02_世界設定/08_魔法体系/04_ノバンが神の教えで作った魔法.md",
-      "sha256": "8ad0c20ff234a00e72d9bad327fdcf95b8ee737b0d0cb88b1d4dfac1ed11b801",
-      "size_bytes": 4704
+      "sha256": "73adb91d8b24d4588f72d195250759a8c5d8a47773f0b7146b6429ff6eef1990",
+      "size_bytes": 5018
     },
     {
       "spec_id": "EVS-SPEC-001514",
@@ -39522,8 +39522,8 @@
         "DEC-182"
       ],
       "path": "07_戦闘/04_魔法攻撃/04_説明書による魔法の属性と効き方.md",
-      "sha256": "98f68346189c858f3e0804ddd0ad3baf060f4030a2df62063b4f002bfd14dcc9",
-      "size_bytes": 4871
+      "sha256": "b08c9a055b5dacf1f68bfed224336258c76cfe59cf228712a7449fd4df6f5697",
+      "size_bytes": 4986
     },
     {
       "spec_id": "EVS-SPEC-001516",
@@ -40022,7 +40022,7 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "一部確定・設計案あり",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001536"
@@ -40040,8 +40040,8 @@
         "DEC-214"
       ],
       "path": "11_探索/02_特殊移動/04_場所の種類と帰還の品・魔法.md",
-      "sha256": "79ea804659e146e7cc51da44e871dd5fd39eb20532c6e439a6d67fce197d2b22",
-      "size_bytes": 4326
+      "sha256": "9934c5d05b7c9fa1a141a3dd4acc085279a4e0fa3b5e3cb6aef29f148ba545df",
+      "size_bytes": 4796
     },
     {
       "spec_id": "EVS-SPEC-001536",
@@ -40054,14 +40054,14 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "具体場面・受入条件案",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
       "related_ids": [],
       "decision_ids": [],
       "path": "11_探索/02_特殊移動/04_場所の種類と帰還の品・魔法/01_ダンジョンの中で笛を吹く.md",
-      "sha256": "46cb82036443f7e3b1beba3bbb4b7883812c14ea173df26a1e8a3df0f26a1cbc",
-      "size_bytes": 1384
+      "sha256": "9f6cc7f87208798c79e0a78d39ed72ec4c4d6e4353718d961c4394701e12471e",
+      "size_bytes": 1387
     },
     {
       "spec_id": "EVS-SPEC-001537",
@@ -40177,7 +40177,7 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "一部確定・設計案あり",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001542"
@@ -40193,8 +40193,8 @@
         "DEC-229"
       ],
       "path": "04_ワールド/03_海洋・河川・湖/04_いずみと命の泉.md",
-      "sha256": "21fba86adf0c0a02bf4d4f8738e19f406d35ee825abc5dbfb4270f88dd171a68",
-      "size_bytes": 4118
+      "sha256": "c0c8da62d4743709798ea5fcb432a754363dbfb73cb67594b0f03373fd5e3ac9",
+      "size_bytes": 4485
     },
     {
       "spec_id": "EVS-SPEC-001542",
@@ -40207,14 +40207,14 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "具体場面・受入条件案",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
       "related_ids": [],
       "decision_ids": [],
       "path": "04_ワールド/03_海洋・河川・湖/04_いずみと命の泉/01_泉で全快し毒は残る.md",
-      "sha256": "2191bc4380a29a64ca015b47c8227a38be923a9227077478bb7a5ca40bb47c25",
-      "size_bytes": 1196
+      "sha256": "9ac33202e4bc6e0d368793feefe51b4b20ee21a9f9c7f9d5101f9ed038fcf2fa",
+      "size_bytes": 1199
     },
     {
       "spec_id": "EVS-SPEC-001543",
@@ -40227,7 +40227,7 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "一部確定・設計案あり",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001544"
@@ -40245,8 +40245,8 @@
         "DEC-221"
       ],
       "path": "12_経済/02_店舗/04_品ごとに売る店と、占い所・酒場.md",
-      "sha256": "22d85f31fd8a04dd8d45224b25a4f2354b87f54c1aa3cd58e07f092cbdfdbe7d",
-      "size_bytes": 4308
+      "sha256": "ccf435bfdd75bc112db5af2b66c3e1d3b617cc82c93110e7d7c44e5a9a0c8d0a",
+      "size_bytes": 4551
     },
     {
       "spec_id": "EVS-SPEC-001544",
