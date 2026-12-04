@@ -185,6 +185,11 @@ int32 EvsParty::CountByState(const FEvsPartyRoster& Roster, EEvsMemberState Stat
 	return Count;
 }
 
+bool EvsParty::RecoversAfterBattle(const FEvsPartyMember& Member)
+{
+	return Member.bMercenary && !Member.Protagonist && Member.State == EEvsMemberState::Active;
+}
+
 const FEvsPartyMember* EvsParty::FindProtagonist(const FEvsPartyRoster& Roster)
 {
 	return Roster.Members.FindByPredicate([](const FEvsPartyMember& Member) { return Member.Protagonist; });

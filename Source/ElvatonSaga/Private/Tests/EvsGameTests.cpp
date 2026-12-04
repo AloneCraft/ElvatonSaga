@@ -212,6 +212,26 @@ bool FEvsGamePartyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 傭兵の治療（決定記録 DEC-229 の (10)）：戦闘の後に体力が戻り毒が消えるのは、同行中の傭兵だけ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameMercenaryRecoverTest, "Evs.Game.Rules.MercenaryRecover", EvsGameTestFlags)
+bool FEvsGameMercenaryRecoverTest::RunTest(const FString& Parameters)
+{
+	FEvsPartyMember Merc;
+	Merc.bMercenary = true;
+	Merc.State = EEvsMemberState::Active;
+	TestTrue(TEXT("同行中の傭兵は戦闘の後に戻る"), EvsParty::RecoversAfterBattle(Merc));
+	FEvsPartyMember Story;
+	Story.State = EEvsMemberState::Active;
+	TestFalse(TEXT("物語の仲間は戻らない"), EvsParty::RecoversAfterBattle(Story));
+	FEvsPartyMember Hero;
+	Hero.Protagonist = true;
+	Hero.State = EEvsMemberState::Active;
+	TestFalse(TEXT("主人公は戻らない"), EvsParty::RecoversAfterBattle(Hero));
+	Merc.State = EEvsMemberState::Down;
+	TestFalse(TEXT("倒れた傭兵は自分では戻らない（生き返らせる必要がある）"), EvsParty::RecoversAfterBattle(Merc));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameQuestTest, "Evs.Game.Rules.Quest", EvsGameTestFlags)
 bool FEvsGameQuestTest::RunTest(const FString& Parameters)
 {

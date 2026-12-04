@@ -39,6 +39,10 @@ namespace
 			return false;
 		}
 		Sec = EvsPoison::StartSec(Kind, Sec);
+		if (Kind == EEvsStatusKind::Poison)
+		{
+			Status.bPoisonEasedFromThree = false;	// どくけし以外で毒の重さが変わる（DEC-228）
+		}
 		FEvsStatusEffect* Slot = nullptr;
 		for (FEvsStatusEffect& Effect : Status.Effects)
 		{

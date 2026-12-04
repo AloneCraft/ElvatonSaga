@@ -280,6 +280,9 @@ struct EVSMASS_API FEvsStatusFragment : public FMassFragment
 	FVector LastLocation = FVector::ZeroVector;
 	bool bHasLastLocation = false;
 	float AttackScale = 1.f;	// 強化などで決まる、攻撃の倍率（DEC-202）
+	// どくけしでミニサコ（重さ 3）からレクトコ（重さ 2）に軽くなった印（DEC-228）。重さが 2 のときだけ意味を持つ。
+	// どくけし以外の理由で毒の重さが変わったら外れる（毒を付けるとき・どくけしを使うとき）。
+	bool bPoisonEasedFromThree = false;
 };
 
 // 頭上の状態の印（DEC-226）：状態にかかっている人物の頭上に、状態ごとの色の小さな印を出す。
@@ -391,6 +394,44 @@ namespace EvsPoison
 			}
 		}
 		return Cured;
+	}
+	// 毒の名前（DEC-228）。重さ 1〜7 の順に、ドヌイ・レクト・ミニサコ・ファナン・ソルバ・ランバ・シーサン。範囲外は空。
+	inline const TCHAR* NameOf(int32 Level)
+	{
+		static const TCHAR* const Names[] = { TEXT("ドヌイ"), TEXT("レクト"), TEXT("ミニサコ"), TEXT("ファナン"), TEXT("ソルバ"), TEXT("ランバ"), TEXT("シーサン") };
+		return (Level >= 1 && Level <= 7) ? Names[Level - 1] : TEXT("");
+	}
+	// 画面に出す毒の名前。ミニサコから軽くなって重さ 2 のときだけ「レクトコ」（原作の表示の癖）。
+	inline FString DisplayName(int32 Level, bool bEasedFromThree)
+	{
+		return (Level == 2 && bEasedFromThree) ? FString(TEXT("レクトコ")) : FString(NameOf(Level));
+	}
+	// どくけしで重さを Levels だけ下げる。3 から 2 になったときだけ「レクトコ」の印を付け、そうでなければ外す。下げた段の数を返す。
+	inline int32 CureByAntidote(FEvsStatusFragment& Status, int32 Levels)
+	{
+		const int32 Before = Level(Status);
+		const int32 Cured = Cure(Status, Levels);
+		Status.bPoisonEasedFromThree = (Before == 3 && Level(Status) == 2);
+		return Cured;
+	}
+}
+
+// 状態の名前（DEC-228 以後）。毒は「どく（ドヌイ）」のように重さの名前を付ける。ほかは EvsStatusMark::Names と同じ。
+namespace EvsStatusMark
+{
+	inline FString NamesWithPoisonName(const FEvsStatusFragment& Status)
+	{
+		bool bStop, bPoison, bAttackUp;
+		Scan(Status, bStop, bPoison, bAttackUp);
+		TArray<FString> Parts;
+		if (bStop) { Parts.Add(NameOf(EEvsStatusKind::Stop)); }
+		if (bPoison)
+		{
+			const FString PoisonName = EvsPoison::DisplayName(EvsPoison::Level(Status), Status.bPoisonEasedFromThree);
+			Parts.Add(PoisonName.IsEmpty() ? FString(NameOf(EEvsStatusKind::Poison)) : FString::Printf(TEXT("%s（%s）"), NameOf(EEvsStatusKind::Poison), *PoisonName));
+		}
+		if (bAttackUp) { Parts.Add(NameOf(EEvsStatusKind::AttackUp)); }
+		return FString::Join(Parts, TEXT("・"));
 	}
 }
 

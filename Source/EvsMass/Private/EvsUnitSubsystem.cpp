@@ -424,6 +424,18 @@ int32 UEvsUnitSubsystem::GetUnitPoisonLevel(int32 UnitId) const
 	return EvsPoison::Level(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
 }
 
+FString UEvsUnitSubsystem::GetUnitPoisonName(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return FString();
+	}
+	const FEvsStatusFragment& Status = EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity);
+	return EvsPoison::DisplayName(EvsPoison::Level(Status), Status.bPoisonEasedFromThree);
+}
+
 FString UEvsUnitSubsystem::GetUnitStatusText(int32 UnitId) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
@@ -432,7 +444,7 @@ FString UEvsUnitSubsystem::GetUnitStatusText(int32 UnitId) const
 	{
 		return FString();
 	}
-	return EvsStatusMark::Names(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
+	return EvsStatusMark::NamesWithPoisonName(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
 }
 
 void UEvsUnitSubsystem::CollectStatusMarks(TArray<FEvsStatusMark>& OutMarks) const
@@ -475,7 +487,7 @@ int32 UEvsUnitSubsystem::CureUnitPoison(int32 UnitId, int32 Levels)
 	{
 		return 0;
 	}
-	return EvsPoison::Cure(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity), Levels);
+	return EvsPoison::CureByAntidote(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity), Levels);
 }
 
 float UEvsUnitSubsystem::GetUnitAttackScale(int32 UnitId) const
@@ -499,6 +511,10 @@ bool UEvsUnitSubsystem::AddUnitStatus(int32 UnitId, EEvsStatusKind Kind, float S
 	}
 	FEvsStatusFragment& Status = EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity);
 	Sec = EvsPoison::StartSec(Kind, Sec);
+	if (Kind == EEvsStatusKind::Poison)
+	{
+		Status.bPoisonEasedFromThree = false;	// どくけし以外で毒の重さが変わる（DEC-228）
+	}
 	FEvsStatusEffect* Slot = nullptr;
 	for (FEvsStatusEffect& Effect : Status.Effects)
 	{

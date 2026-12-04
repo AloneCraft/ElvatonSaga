@@ -306,6 +306,8 @@ public:
 	float GetUnitSpeedScale(int32 UnitId) const;
 	// 毒の重さ（0 なら毒なし。単位が無くても 0。DEC-209）。
 	int32 GetUnitPoisonLevel(int32 UnitId) const;
+	// 毒の名前（ドヌイ・レクト・ミニサコ…。どくけしでミニサコから軽くなったときだけレクトコ。毒が無ければ空。DEC-228）。
+	FString GetUnitPoisonName(int32 UnitId) const;
 	// かかっている状態の名前（「どく」「ストップ」「こうげきアップ」を「・」でつなぐ。なければ空。HUD 用。DEC-226）。
 	FString GetUnitStatusText(int32 UnitId) const;
 	// 頭上の状態の印の一覧（状態にかかっている生きた人物ぜんいん。主人公も含む。DEC-226）。
