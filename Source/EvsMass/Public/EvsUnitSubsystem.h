@@ -67,6 +67,7 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float SpellStatusMagnitude = 0.f;
 	int32 HitPoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（DEC-209）
 	float Agility = 0.f;		// 速さ（すばやさ。DEC-213）
+	bool bDeathGaze = false;	// デスアイの即死の目を持つ（EvsCombat::Gaze）
 	// 持っている魔法（8 つまで。DEC-213・218）。空で、上の Spell* の欄に魔法があれば、それを 1 つの魔法として持つ（前の書き方）。
 	TArray<FEvsSpellSlot> Spells;
 	int32 BehaviorIndex = 0;
@@ -99,6 +100,8 @@ struct FEvsDamageRequest
 	bool bFixedDamage = false;
 	// true なら、受ける側の「受ける被害の倍率」（0 の無敵）を無視する（守りを引かないたま。けむりだま）。属性の耐性は掛かる。
 	bool bPierceInvulnerable = false;
+	// true なら即死の試し（デスアイ）。防ぐ確率（速さ）を引いて防げなければ体力を 0 にする。受ける側の倍率が 0 の無敵には効かない。
+	bool bInstantKill = false;
 	EEvsElement Element = EEvsElement::None;
 	// 当たったときに付ける状態異常（被害が 0 なら付けない）。
 	EEvsStatusKind Status = EEvsStatusKind::None;
@@ -403,6 +406,14 @@ public:
 	// 速さで外れるかを決める乱数（被害のゆらぎとは分け、ほかの結果の並びを変えない。DEC-213）。
 	FRandomStream EvadeRandom = FRandomStream(20261203);
 	// よけた回数の合計と、よけている人（人物の番号 → よける動きを見せ終える時刻）。
+	// デスアイの即死：防ぐかを決める乱数（試験では GazeRollOverride に 0〜1 を入れると、その値で決まる。負なら乱数）と、数。
+	FRandomStream GazeRandom = FRandomStream(20261204);
+	float GazeRollOverride = -1.f;
+	int32 GazeStartCount = 0;	// 前ぶれ（目が光った）の回数
+	int32 GazeKillCount = 0;	// 即死した人の数
+	int32 GazeResistCount = 0;	// 速さで防いだ数
+	// いま前ぶれ（目が光っている）の最中か（頭上の印・試験用）。
+	bool IsUnitGazeCharging(int32 UnitId) const;
 	int32 DodgeCount = 0;
 	TMap<int32, double> DodgeUntilByUnit;
 	void NoteDodge(int32 UnitId, double Now);

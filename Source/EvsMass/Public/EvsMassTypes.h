@@ -59,6 +59,8 @@ enum class EEvsStatusKind : uint8
 	Poison,	// 毒（原作どおり。DEC-209）：時間では消えない。強さは毒の重さ（レベル）。歩いた距離に応じて被害を受ける
 	AttackUp,	// 強化（良い効果。DEC-202）：攻撃が (1 + 強さ) 倍になる
 	Stop,		// ストップ（かなしばり。原作の魔法。DEC-209）：時間が過ぎるまで動けず、攻撃・魔法・回復もできない。攻撃を受けても解けない
+	// 表示専用（かかる状態ではない）：デスアイの目が光っている前ぶれの印（頭上の白い印）。
+	DeathGaze,
 };
 
 // 魔法を唱えられる人か。威力のある魔法か、状態異常を付ける魔法（ストップなど、被害の無いもの）を持つ人。
@@ -139,6 +141,8 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	int32 HitPoisonLevel = 0;
 	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある（EvsCombat::EvadeChance）。
 	float Agility = 0.f;
+	// デスアイの即死の目を持つ（目が光って 2 秒後に、正面 10m の相手が即死する。EvsCombat::Gaze）。
+	bool bDeathGaze = false;
 };
 
 // 1 つの魔法（DEC-213）。人は 8 つまで持てる（戦いの魔法は 7 つ。DEC-218）。
@@ -329,6 +333,7 @@ namespace EvsStatusMark
 		case EEvsStatusKind::Poison: return FLinearColor(0.55f, 0.10f, 0.85f);
 		case EEvsStatusKind::Stop: return FLinearColor(0.55f, 0.55f, 0.58f);
 		case EEvsStatusKind::AttackUp: return FLinearColor(0.95f, 0.10f, 0.08f);
+		case EEvsStatusKind::DeathGaze: return FLinearColor::White;	// 目が光る前ぶれ
 		default: return FLinearColor::Black;
 		}
 	}
@@ -442,6 +447,10 @@ struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
 
 	double NextAttackTime = 0.0;
 	double NextHealTime = 0.0;	// 魔法の待ち時間は魔法ごと（FEvsSpellSlot::NextTime。DEC-213）
+	// デスアイの即死（bDeathGaze の敵だけ使う）。GazeFireTime が 0 より大きい間が「前ぶれ」で、その時刻に GazeDir の正面を撃つ。
+	double GazeNextTime = 0.0;	// 次に前ぶれを始められる時刻
+	double GazeFireTime = 0.0;	// 前ぶれの終わる（即死を試す）時刻。0 なら前ぶれ中でない
+	FVector2D GazeDir = FVector2D(1.0, 0.0);	// 前ぶれを始めたときの、狙う相手への向き（水平・長さ 1）
 };
 
 USTRUCT()

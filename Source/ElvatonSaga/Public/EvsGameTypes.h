@@ -164,6 +164,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() FString DropItem;		// お宝の品（名前。品物のデータに無い物もある）
 	UPROPERTY() int32 PoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（0 なら毒なし。DEC-209）
 	UPROPERTY() float DamageTakenScale = 1.f;	// 受ける被害の倍率（0 なら無敵。ラゴンの影。DEC-230）。けむりだまだけは通る
+	UPROPERTY() bool DeathGaze = false;	// 即死の目（デスアイ。目が光って 2 秒後に、正面 10m の相手が即死する。説明書の伝承 0 章の (2)）
 	UPROPERTY() int32 BookNo = 0;		// 図鑑の番号
 	// 仮の見た目（DEC-178）。VisualShape が空なら、陣営の円柱やマネキンで描く。Cube・Sphere・Cylinder・Cone。
 	UPROPERTY() FString VisualShape;
