@@ -939,6 +939,10 @@ void AEvsPlayerController::HoverMenuRow(int32 Id)
 	{
 		Party->SelectPerson(Id);
 	}
+	else if (IsScrollTargeting())
+	{
+		Party->SelectPerson(Id);	// 巻物を覚えさせる人を選ぶ（行の ID は人物ID。DEC-224）
+	}
 	else if (IsMenuTabOpen(EEvsMenuTab::Items) && Inventory && Master)
 	{
 		Party->SetItemCursor(Id, EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items).Num());
@@ -961,8 +965,15 @@ void AEvsPlayerController::ClickMenuRow(int32 Id)
 	}
 	else if (IsMenuTabOpen(EEvsMenuTab::Items) && Inventory && Master && GameMode)
 	{
-		// 持ち物はクリックで使う（Enter と同じ）。
-		Party->SetItemCursor(Id, EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items).Num());
+		// 持ち物はクリックで使う（Enter と同じ）。巻物の人選びの間は、行は人なので人を選ぶ（DEC-224）。
+		if (IsScrollTargeting())
+		{
+			Party->SelectPerson(Id);
+		}
+		else
+		{
+			Party->SetItemCursor(Id, EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items).Num());
+		}
 		FString Message;
 		GameMode->UseSelectedItem(Message);
 		Notify(Message);
@@ -1159,6 +1170,7 @@ void AEvsPlayerController::SelectMenuTab(int32 Index)
 	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
 	{
 		Flow->SelectTab(static_cast<EEvsMenuTab>(FMath::Clamp(Index, 0, static_cast<int32>(EEvsMenuTab::Count) - 1)));
+		EndScrollTarget();
 	}
 }
 
@@ -1480,6 +1492,20 @@ int32 AEvsPlayerController::OwnedItemCount() const
 	return Inventory && Master ? EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items).Num() : 0;
 }
 
+void AEvsPlayerController::EndScrollTarget()
+{
+	if (UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this))
+	{
+		Party->EndScrollTarget();
+	}
+}
+
+bool AEvsPlayerController::IsScrollTargeting() const
+{
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	return Party && !Party->GetScrollTarget().IsNone() && IsMenuTabOpen(EEvsMenuTab::Items);
+}
+
 void AEvsPlayerController::OnEquipBest()
 {
 	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
@@ -1568,6 +1594,7 @@ void AEvsPlayerController::OnToggleInventory()
 	if (Flow && Flow->GetState().Screen != EEvsScreen::Title)
 	{
 		Flow->ToggleMenu(EEvsMenuTab::Items);
+		EndScrollTarget();
 	}
 }
 
@@ -1715,6 +1742,15 @@ void AEvsPlayerController::OnMenu()
 	}
 	if (Flow->GetState().Screen == EEvsScreen::Menu)
 	{
+		// 巻物で覚えさせる人を選んでいる間は、閉じずに選びをやめる（DEC-224）。
+		const UEvsPartySubsystem* ScrollParty = GetGameSubsystem<UEvsPartySubsystem>(this);
+		if (ScrollParty && !ScrollParty->GetScrollTarget().IsNone() && IsMenuTabOpen(EEvsMenuTab::Items))
+		{
+			EndScrollTarget();
+			Notify(TEXT("まきものを使うのをやめました"));
+			return;
+		}
+		EndScrollTarget();
 		Flow->CloseMenu();
 	}
 	else if (Flow->GetState().Screen == EEvsScreen::Shop)
@@ -1791,6 +1827,10 @@ void AEvsPlayerController::OnCursorUp()
 	{
 		Party->MoveSelection(-1);
 	}
+	else if (Party && IsScrollTargeting())
+	{
+		Party->MoveSelection(-1);	// 巻物を覚えさせる人を選ぶ（DEC-224）
+	}
 	else if (Party && IsMenuTabOpen(EEvsMenuTab::Items))
 	{
 		Party->MoveItemCursor(-1, OwnedItemCount());
@@ -1830,6 +1870,10 @@ void AEvsPlayerController::OnCursorDown()
 		Edit->MoveCursor(1);
 	}
 	else if (Party && (IsPartyTabOpen() || IsMenuTabOpen(EEvsMenuTab::Equipment)))
+	{
+		Party->MoveSelection(1);
+	}
+	else if (Party && IsScrollTargeting())
 	{
 		Party->MoveSelection(1);
 	}
@@ -1979,6 +2023,7 @@ void AEvsPlayerController::OnTabNext()
 		if (!Flow->ToggleShopSelling())
 		{
 			Flow->CycleTab(1);
+			EndScrollTarget();
 		}
 	}
 }
@@ -2002,6 +2047,7 @@ void AEvsPlayerController::OnTabPrev()
 		if (!Flow->ToggleShopSelling())
 		{
 			Flow->CycleTab(-1);
+			EndScrollTarget();
 		}
 	}
 }
@@ -2884,7 +2930,53 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 		OutMessage = TEXT("使えません：品物を持っていません");
 		return false;
 	}
-	return UseHealItemOnParty(Owned[Party->GetItemCursor()]->Id, OutMessage);
+	// 巻物：覚えさせる人を選ぶ画面へ移る。人を選んだあとの Enter・クリックで、その人に覚えさせる（DEC-224）。
+	UEvsPartySubsystem* MutableParty = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (const FEvsItemDef* Scroll = Master->Get().FindItem(MutableParty ? MutableParty->GetScrollTarget() : NAME_None))
+	{
+		const bool bLearned = LearnScroll(Scroll->Id, MutableParty->GetSelectedPersonId(), OutMessage);
+		if (bLearned)
+		{
+			MutableParty->EndScrollTarget();
+		}
+		return bLearned;
+	}
+	const FEvsItemDef* Selected = Owned[Party->GetItemCursor()];
+	if (EvsScroll::IsScroll(*Selected) && MutableParty)
+	{
+		MutableParty->BeginScrollTarget(Selected->Id);
+		OutMessage = FString::Printf(TEXT("%s：だれに おぼえさせますか？"), *Selected->Name);
+		return true;
+	}
+	return UseHealItemOnParty(Selected->Id, OutMessage);
+}
+
+bool AEvsGameMode::LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsItemDef* Item = Master ? Master->Get().FindItem(ItemId) : nullptr;
+	if (!Party || !Inventory || !Item)
+	{
+		OutMessage = TEXT("使えません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("覚えさせる人がいません");
+		return false;
+	}
+	if (!EvsScroll::Learn(*Member, Items, Master->Get().UnitTypes, Master->Get().Spells, *Item, OutMessage))
+	{
+		return false;	// 断ったときは名簿も持ち物も書き換えない
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	return true;
 }
 
 int32 AEvsGameMode::PayMercenaryUpkeep()

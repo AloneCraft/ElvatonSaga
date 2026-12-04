@@ -448,6 +448,44 @@ void SEvsHudWidget::BuildItemsModel(FString& OutHeader, TArray<FString>& OutRows
 	{
 		return;
 	}
+	// 巻物を使うとき、覚えさせる人を選ぶ（DEC-224）。行は人（行の ID は人物ID）。覚えられない人にも行は出し、決めたときに理由を出して断る。
+	if (const FEvsItemDef* Scroll = Master->Get().FindItem(Party->GetScrollTarget()))
+	{
+		const FEvsPartyRoster& Roster = Party->GetRoster();
+		const TArray<int32> PersonRows = Party->GetRows();
+		const int32 SelectedPerson = Party->GetSelectedPersonId();
+		const FEvsSpellDef* ScrollSpell = Master->Get().FindSpell(Scroll->LearnSpell);
+		OutHeader = FString::Printf(TEXT("%s：だれに おぼえさせますか？（「%s」を覚える）"), *Scroll->Name, ScrollSpell ? *ScrollSpell->Name : *Scroll->LearnSpell.ToString());
+		constexpr int32 Window = 12;
+		const int32 At = FMath::Max(0, PersonRows.Find(SelectedPerson));
+		const int32 First = FMath::Clamp(At - Window / 2, 0, FMath::Max(0, PersonRows.Num() - Window));
+		for (int32 Index = First; Index < FMath::Min(PersonRows.Num(), First + Window); ++Index)
+		{
+			const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonRows[Index]);
+			if (!Member)
+			{
+				continue;
+			}
+			if (Member->PersonId == SelectedPerson)
+			{
+				OutSelected = OutRows.Num();
+			}
+			const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Member->UnitType);
+			FString Names;
+			for (const FName SpellId : EvsScroll::SpellsOf(*Member, Type))
+			{
+				const FEvsSpellDef* Def = Master->Get().FindSpell(SpellId);
+				Names += (Names.IsEmpty() ? TEXT("") : TEXT("・")) + (Def ? Def->Name : SpellId.ToString());
+			}
+			FString Reason;
+			const bool bCan = EvsScroll::CanLearn(*Member, Master->Get().UnitTypes, *Scroll, Reason);
+			OutIds.Add(Member->PersonId);
+			OutRows.Add(FString::Printf(TEXT("%s（%s）　魔法：%s%s"), *Member->Name, EvsEquipment::JobName(Type ? Type->Job : EEvsJob::Commoner),
+				Names.IsEmpty() ? TEXT("なし") : *Names, bCan ? TEXT("") : TEXT("　覚えられない")));
+		}
+		OutFooter = TEXT("行に乗せる・↑↓：人を選ぶ　クリック・Enter：覚えさせる　右クリック・Esc：やめる");
+		return;
+	}
 	// 持ち物の画面（DEC-173）。共有・容量なし（DEC-172）。表示の順はマスターデータの並び順。
 	const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Inventory->GetState(), Master->Get().Items);
 	OutHeader = FString::Printf(TEXT("持ち物（共有・同じ品は %d 個まで）　所持金 %d"), EvsInventory::MaxStack, Inventory->GetState().Gold);

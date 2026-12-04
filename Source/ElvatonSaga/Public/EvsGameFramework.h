@@ -227,7 +227,7 @@ public:
 	void ClickChoice(int32 Row);
 	void BackFromScreen();
 	void SelectMenuTab(int32 Index);
-	// メニューの仲間・持ち物・装備の一覧（DEC-191）。Id は人物の ID（仲間・装備）か、持っている品物の並びの番号（持ち物）。
+	// メニューの仲間・持ち物・装備の一覧（DEC-191）。Id は人物の ID（仲間・装備）か、持っている品物の並びの番号（持ち物。巻物で覚えさせる人を選んでいる間は人物の ID。DEC-224）。
 	// 乗せると選び、クリックでも選ぶ（持ち物はクリックで使う）。
 	void HoverMenuRow(int32 Id);
 	void ClickMenuRow(int32 Id);
@@ -261,6 +261,10 @@ private:
 	bool IsMenuOpen() const;
 	void OnEquipBest();
 	int32 OwnedItemCount() const;
+	// 巻物で覚えさせる人を選んでいる状態を終える（DEC-224。画面を移るとき・閉じるとき・やめるとき）。
+	void EndScrollTarget();
+	// いま、覚えさせる人を選んでいるか（持ち物の画面で、巻物を選んだあと）。
+	bool IsScrollTargeting() const;
 	// 号令のキー：管理画面を開いていれば選んだ人（か組）へ、そうでなければ全体へ。
 	void IssueOrderKey(EEvsPartyOrder Order);
 	// 管理画面の操作（DEC-171）。メニューの「仲間」を開いている間だけ効く。
@@ -429,6 +433,9 @@ public:
 	bool UseHealItemOnParty(FName ItemId, FString& OutMessage);
 	// 持ち物の画面：選んだ品物を使う（回復の品は全員に効く。DEC-173・174）。
 	bool UseSelectedItem(FString& OutMessage);
+	// 巻物を、選んだ 1 人に使って魔法を覚えさせる（DEC-224）。覚えられなければ理由を入れて false（巻物は減らない）。
+	// 覚えた魔法は名簿に残り、次に出撃・再出現したときから魔法の枠に入る。
+	bool LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage);
 
 	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);

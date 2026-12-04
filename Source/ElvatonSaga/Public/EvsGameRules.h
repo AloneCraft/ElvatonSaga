@@ -404,6 +404,8 @@ namespace EvsGameplay
 	ELVATONSAGA_API FEvsUnitSpawnParams MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs);
 	// 種類の持つ魔法（Type.Spells）を、定義から人物の魔法の枠へ写す（DEC-213）。定義に無い魔法は飛ばす。
 	ELVATONSAGA_API void AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs);
+	// 魔法の ID の並びから写す版（名簿の人は、種類の魔法に巻物で覚えた魔法を足した並びで写す。DEC-224）。
+	ELVATONSAGA_API void AddSpells(FEvsUnitSpawnParams& Params, const TArray<FName>& SpellIds, const TArray<FEvsSpellDef>& SpellDefs);
 }
 
 // 画面の移り方（仕様書 14.01 題名画面・14.03 メニュー）。【暫定】形だけ：題名 → 遊ぶ → メニュー。
@@ -553,4 +555,20 @@ namespace EvsBump
 	ELVATONSAGA_API bool IsBumping(const FVector2D& HeroPos, const FVector2D& MoveDir, const FVector2D& EnemyPos);
 	// 攻撃の動きの番号を選ぶ（0〜Count-1）。前と同じ番号は続けない。Roll は乱数。
 	ELVATONSAGA_API int32 PickVariant(int32 Previous, uint32 Roll, int32 Count);
+}
+
+// 巻物で魔法を覚える（DEC-224）。覚えられる職業は、巻物の品物の Jobs で決める（空なら誰でも）。
+// 成り立たなければ何も変えずに理由を返す（巻物も減らさない）。
+namespace EvsScroll
+{
+	// 1 人が持てる魔法の数（魔法の枠の数と同じ。DEC-218）。
+	inline constexpr int32 MaxSpells = 8;
+	// 巻物か（覚える魔法が決まっている品物）。
+	ELVATONSAGA_API bool IsScroll(const FEvsItemDef& Item);
+	// その人がいま持っている魔法：種類の魔法（Type の Spells）のあとに、覚えた魔法を足す。重複は 1 つにする。Type が無ければ覚えた魔法だけ。
+	ELVATONSAGA_API TArray<FName> SpellsOf(const FEvsPartyMember& Member, const FEvsUnitTypeDef* Type);
+	// 覚えられるか。職業が違う・もう持っている・魔法が 8 つで満杯のときは false と理由。
+	ELVATONSAGA_API bool CanLearn(const FEvsPartyMember& Member, const TArray<FEvsUnitTypeDef>& Types, const FEvsItemDef& Item, FString& OutError);
+	// 覚えさせる。成功したら、覚えた魔法を足して巻物を 1 つ減らす。失敗したら何も変えない。
+	ELVATONSAGA_API bool Learn(FEvsPartyMember& Member, FEvsInventoryState& Inventory, const TArray<FEvsUnitTypeDef>& Types, const TArray<FEvsSpellDef>& Spells, const FEvsItemDef& Item, FString& OutMessage);
 }
