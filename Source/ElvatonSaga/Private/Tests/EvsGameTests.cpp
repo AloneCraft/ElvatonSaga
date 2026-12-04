@@ -551,6 +551,44 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 町ができるまでの仮置き（利用者の決定 2026-12-05）：たま 3 種は仮の道具屋、けむりだまと巻物 3 種とまもりふだは仮の宝箱。
+// 町ができたら、決まりどおりの売り場（説明書の伝承 0 章の (5)）へ移す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameProvisionalStockTest, "Evs.Game.Data.ProvisionalStock", EvsGameTestFlags)
+bool FEvsGameProvisionalStockTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors));
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	const FEvsServiceDef* Shop = Data.Scenario.Services.FindByPredicate([](const FEvsServiceDef& S) { return S.Kind == EEvsServiceKind::Shop; });
+	if (TestNotNull(TEXT("仮の道具屋がある"), Shop))
+	{
+		for (const TCHAR* Ball : { TEXT("ball_adan"), TEXT("ball_sureto"), TEXT("ball_boa") })
+		{
+			TestTrue(*FString::Printf(TEXT("仮の道具屋に %s がある"), Ball), Shop->Items.Contains(FName(Ball)));
+		}
+	}
+	for (const FEvsServiceDef& Service : Data.Scenario.Services)
+	{
+		TestFalse(*FString::Printf(TEXT("けむりだまは店（%s）で売らない（DEC-229 の (5)）"), *Service.Id.ToString()), Service.Items.Contains(FName(TEXT("ball_kemuri"))));
+	}
+	for (const TCHAR* ChestItem : { TEXT("ball_kemuri"), TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder"), TEXT("key_mamorifuda") })
+	{
+		TestTrue(*FString::Printf(TEXT("仮の宝箱に %s がある"), ChestItem), Data.Scenario.Chests.ContainsByPredicate([ChestItem](const FEvsChestDef& C) { return C.Item == FName(ChestItem) && C.Count >= 1; }));
+	}
+	TSet<FName> ChestIds;
+	for (const FEvsChestDef& Chest : Data.Scenario.Chests)
+	{
+		bool bAlready = false;
+		ChestIds.Add(Chest.Id, &bAlready);
+		TestFalse(*FString::Printf(TEXT("宝箱の ID %s が重ならない"), *Chest.Id.ToString()), bAlready);
+	}
+	return true;
+}
+
 // 行動プログラムの名前が重なったデータは読み込みで断る。人物の側は名前で置き換え、編集画面の側は並びのまま持つので、
 // 重なると両者の数がずれる（2026-12-05、enemy_caster を 2 回書いて Evs.Game.Loop.BehaviorEdit が落ちた）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorNameUniqueTest, "Evs.Game.Data.BehaviorNameUnique", EvsGameTestFlags)
@@ -1609,7 +1647,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		// 店（DEC-181）：使うと一覧が開き、ゲームを止める。選んだ品を 1 つずつ買う。Tab・Esc で出る。
 		UEvsScreenFlowSubsystem* ShopFlow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
 		const TArray<const FEvsItemDef*> ShopItems = GameMode->GetShopItems(TEXT("shop_a"));
-		TestTrue(TEXT("店の品は定義の並びのまま（がんやく・どくけし、そのあと武器・防具 8 品。DEC-221）"), ShopItems.Num() == 10 && ShopItems[0]->Id == TEXT("potion") && ShopItems[1]->Id == TEXT("antidote") && ShopItems[2]->Id == TEXT("eq_tanken") && ShopItems[9]->Id == TEXT("eq_ki_tate"));
+		TestTrue(TEXT("店の品は定義の並びのまま（がんやく・どくけし、そのあと武器・防具 8 品、最後にたま 3 種。DEC-221・仮置き）"), ShopItems.Num() == 13 && ShopItems[0]->Id == TEXT("potion") && ShopItems[1]->Id == TEXT("antidote") && ShopItems[2]->Id == TEXT("eq_tanken") && ShopItems[9]->Id == TEXT("eq_ki_tate"));
 		TestTrue(TEXT("原作の値段：がんやく 73・どくけし 165（DEC-221）"), ShopItems[0]->Price == 73 && ShopItems[1]->Price == 165);
 		TestTrue(FString::Printf(TEXT("店を使うと一覧が開く（%s）"), *Message), GameMode->UseService(TEXT("shop_a"), Message) && ShopFlow->GetState().Screen == EEvsScreen::Shop && ShopFlow->IsHoldingGame());
 		TestFalse(TEXT("店の一覧の間は遊びの入力を受けない"), ShopFlow->AllowsGameplayInput());

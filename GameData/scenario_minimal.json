@@ -245,6 +245,51 @@
       },
       "item": "rough_armor",
       "count": 1
+    },
+    {
+      "id": "chest_e",
+      "location": {
+        "x": 24,
+        "y": -33
+      },
+      "item": "ball_kemuri",
+      "count": 1
+    },
+    {
+      "id": "chest_f",
+      "location": {
+        "x": 36,
+        "y": -33
+      },
+      "item": "scroll_stop",
+      "count": 1
+    },
+    {
+      "id": "chest_g",
+      "location": {
+        "x": 24,
+        "y": -17
+      },
+      "item": "scroll_thunder",
+      "count": 1
+    },
+    {
+      "id": "chest_h",
+      "location": {
+        "x": 36,
+        "y": -17
+      },
+      "item": "scroll_meta_thunder",
+      "count": 1
+    },
+    {
+      "id": "chest_i",
+      "location": {
+        "x": 30,
+        "y": -40
+      },
+      "item": "key_mamorifuda",
+      "count": 1
     }
   ],
   "services": [
@@ -266,7 +311,10 @@
         "eq_kawa_yoroi",
         "eq_kawa_kabuto",
         "eq_setomono_tate",
-        "eq_ki_tate"
+        "eq_ki_tate",
+        "ball_adan",
+        "ball_sureto",
+        "ball_boa"
       ],
       "price": 0,
       "people": []
