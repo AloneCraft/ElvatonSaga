@@ -424,6 +424,49 @@ int32 UEvsUnitSubsystem::GetUnitPoisonLevel(int32 UnitId) const
 	return EvsPoison::Level(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
 }
 
+FString UEvsUnitSubsystem::GetUnitStatusText(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return FString();
+	}
+	return EvsStatusMark::Names(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
+}
+
+void UEvsUnitSubsystem::CollectStatusMarks(TArray<FEvsStatusMark>& OutMarks) const
+{
+	OutMarks.Reset();
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!EntityManager)
+	{
+		return;
+	}
+	for (const TPair<int32, FUnitRecord>& Pair : Units)
+	{
+		if (!EntityManager->IsEntityValid(Pair.Value.Entity))
+		{
+			continue;
+		}
+		// 状態を先に見て、かかっていない人（ほとんど）は、位置などを読まずに飛ばす。
+		const EEvsStatusKind Kind = EvsStatusMark::Pick(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Pair.Value.Entity));
+		if (Kind == EEvsStatusKind::None || EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Pair.Value.Entity).Hp <= 0.f)
+		{
+			continue;
+		}
+		float HeightCm = EvsStatusMark::DefaultHeightCm;
+		if (const FEvsTypeVisual* Visual = TypeVisuals.Find(EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Pair.Value.Entity).TypeIndex))
+		{
+			HeightCm = 100.f * Visual->Scale;	// 種類の形は、高さ 1m の形を Scale 倍する
+		}
+		FEvsStatusMark& Mark = OutMarks.AddDefaulted_GetRef();
+		Mark.Kind = Kind;
+		Mark.Location = EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation()
+			+ FVector(0.0, 0.0, HeightCm + EvsStatusMark::AboveHeadCm);
+	}
+}
+
 int32 UEvsUnitSubsystem::CureUnitPoison(int32 UnitId, int32 Levels)
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
@@ -824,9 +867,15 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 	{
 		return;
 	}
+	// 頭上の状態の印（DEC-226）。人物の描き方（円柱・マネキン・主人公のアクター）とは別に、記録のある全員から集める。
+	TArray<FEvsStatusMark> StatusMarks;
+	if (ShouldShowVisuals())
+	{
+		CollectStatusMarks(StatusMarks);
+	}
 	if (!Visualizer)
 	{
-		if (AllyTransforms.Num() == 0 && EnemyTransforms.Num() == 0 && TypedTransforms.Num() == 0)
+		if (AllyTransforms.Num() == 0 && EnemyTransforms.Num() == 0 && TypedTransforms.Num() == 0 && StatusMarks.Num() == 0)
 		{
 			return;
 		}
@@ -855,6 +904,7 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 		Visualizer->SetInstances(EEvsTeam::Enemy, EnemyTransforms);
 		Visualizer->SetTypedInstances(TypedTransforms, TypeVisuals);
 		Visualizer->SetProjectiles(Projectiles);
+		Visualizer->SetStatusMarks(StatusMarks);
 	}
 }
 
