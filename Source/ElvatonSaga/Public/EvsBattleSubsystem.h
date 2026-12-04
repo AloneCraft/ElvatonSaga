@@ -3,9 +3,22 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsMonsterTraits.h"
 #include "EvsBattleSubsystem.generated.h"
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnBattleStateChanged, bool /*bInBattle*/);
+
+namespace EvsBattle
+{
+	// 敵 1 人が「戦闘を成り立たせている」距離（主人公との水平の距離。仕様書 07.01、DEC-176 ③）。
+	// その敵の気づく距離（AggroCm）まで近づくと戦闘が始まる。すでに戦闘中なら、追っている間の見失う距離
+	// （気づく距離 × KeepScale。アイスナイト 1.5 倍）まで保つ。どの敵の距離の外へも出たら、逃げたことになる。
+	// 【仮】敵が実際に主人公を追っているかは見ず、戦闘中なら見失う距離を使う。
+	inline float EnemyHoldRadiusCm(float AggroCm, float KeepScale, bool bAlreadyInBattle)
+	{
+		return bAlreadyInBattle ? EvsTrait::KeepCm(AggroCm, KeepScale) : AggroCm;
+	}
+}
 
 // 戦闘の進行（仕様書 07.01）と、戦闘の結果をほかの仕組みへつなぐ役（仕様書 12.06 戦闘報酬）。
 // 探索と同じ空間で戦うので、画面は切り替えない（決定記録 DEC-022）。
@@ -23,8 +36,9 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
-	// 戦闘中かどうか。主人公の近く（BattleRadiusCm 以内）に敵がいれば戦闘中。
-	// 敵がいなくなって LeaveDelaySec たつと探索中へ戻る。
+	// 戦闘中かどうか。主人公が、近くの敵のどれかの「気づく距離」（戦闘中は見失う距離。EvsBattle::EnemyHoldRadiusCm）の
+	// 内側にいれば戦闘中。隠れている敵（サンドマン・サンドワーム）は人物の表に入らないので数えない（現れたら数える）。
+	// どの敵の距離の外へも出て LeaveDelaySec たつと探索中へ戻る。
 	bool IsInBattle() const { return bInBattle; }
 	// 戦闘のコマンド（DEC-175・176）：C で開閉する。開いている間も時間は進み、主人公だけが止まる。
 	// 主人公を全回復して出発点へ戻す（ゲームオーバーの後の「はじめから」で使う）。
@@ -64,7 +78,8 @@ public:
 
 	FEvsOnBattleStateChanged OnBattleStateChanged;
 
-	static constexpr float BattleRadiusCm = 4000.f;
+	// 敵の種類がマスターデータに無いときに使う、気づく距離（cm）。ふつうは使わない。
+	static constexpr float FallbackAggroCm = 4000.f;
 	static constexpr float LeaveDelaySec = 3.f;
 	static constexpr float RespawnDelaySec = 3.f;
 

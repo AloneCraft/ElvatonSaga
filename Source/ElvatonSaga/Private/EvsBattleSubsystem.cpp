@@ -54,10 +54,42 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 	}
 
 	// 主人公の近くにいる敵を数える。人物の処理が終わった後なので、升目の表を読んでよい。
-	NearbyEnemies = 0;
-	Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), BattleRadiusCm, [this](const FEvsSpatialEntry& Entry, double)
+	// 敵ごとに、その敵の気づく距離（戦闘中は見失う距離）の内側にいるかを見る（DEC-176 ③）。
+	// 隠れている敵は表に入らないので、ここでは数えない。
+	const UEvsMasterDataSubsystem* Master = nullptr;
+	if (UGameInstance* GameInstance = World->GetGameInstance())
 	{
-		NearbyEnemies += (Entry.Team == EEvsTeam::Enemy) ? 1 : 0;
+		Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+	}
+	const TArray<FEvsUnitTypeDef>* Types = Master ? &Master->Get().UnitTypes : nullptr;
+	auto HoldRadiusOf = [this, Types](int32 TypeIndex)
+	{
+		if (Types && Types->IsValidIndex(TypeIndex))
+		{
+			const FEvsUnitTypeDef& Type = (*Types)[TypeIndex];
+			return EvsBattle::EnemyHoldRadiusCm(Type.AggroM * 100.f, Type.AggroKeepScale, bInBattle);
+		}
+		return EvsBattle::EnemyHoldRadiusCm(FallbackAggroCm, 1.f, bInBattle);
+	};
+	// 表を引く半径は、敵の種類のうち最も遠い距離にそろえる（その外には、どの敵の距離も届かない）。
+	float SearchRadiusCm = FallbackAggroCm;
+	if (Types)
+	{
+		for (const FEvsUnitTypeDef& Type : *Types)
+		{
+			if (Type.Team == EEvsTeam::Enemy)
+			{
+				SearchRadiusCm = FMath::Max(SearchRadiusCm, EvsBattle::EnemyHoldRadiusCm(Type.AggroM * 100.f, Type.AggroKeepScale, true));
+			}
+		}
+	}
+	NearbyEnemies = 0;
+	Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), SearchRadiusCm, [this, &HoldRadiusOf](const FEvsSpatialEntry& Entry, double DistSq)
+	{
+		if (Entry.Team == EEvsTeam::Enemy && DistSq <= FMath::Square<double>(HoldRadiusOf(Entry.TypeIndex)))
+		{
+			++NearbyEnemies;
+		}
 	});
 	if (NearbyEnemies > 0)
 	{
