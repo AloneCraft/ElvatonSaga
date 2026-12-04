@@ -2465,6 +2465,23 @@ int32 EvsBump::PickVariant(int32 Previous, uint32 Roll, int32 Count)
 	return Pick >= Previous ? Pick + 1 : Pick;
 }
 
+// ---------------- EvsSpring ----------------
+
+int32 EvsSpring::Apply(TArray<FVitals>& Party)
+{
+	int32 Healed = 0;
+	for (FVitals& Member : Party)
+	{
+		// 戦闘不能（体力 0 以下）は戻らない。MP と毒には触れない。
+		if (Member.Hp > 0.f && Member.Hp < Member.MaxHp)
+		{
+			Member.Hp = Member.MaxHp;
+			++Healed;
+		}
+	}
+	return Healed;
+}
+
 // ---------------- EvsScroll ----------------
 
 bool EvsScroll::IsScroll(const FEvsItemDef& Item)

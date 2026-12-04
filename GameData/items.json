@@ -817,6 +817,17 @@
       ]
     },
     {
+      "id": "scroll_typhoon",
+      "name": "なぞのまきもの",
+      "kind": "Consumable",
+      "price": 0,
+      "learnSpell": "typhoon",
+      "jobs": [
+        "Mage",
+        "Priest"
+      ]
+    },
+    {
       "id": "tool_inori_no_wa",
       "name": "いのりのわ",
       "kind": "Consumable",

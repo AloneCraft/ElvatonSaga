@@ -493,6 +493,8 @@ private:
 	void SpawnTalkers();
 	// 主人公と、ワールドにいる仲間全員の体力を最大にする。
 	void HealAllAllies();
+	// いずみ（DEC-229 の (11)）：同行中の全員の体力だけを全快する。MP と毒は変えない。全快した人数を返す。
+	int32 HealAlliesAtSpring();
 	void HandleBattleStateChanged(bool bInBattle);
 	void SetupAutoShot();
 	// 窓のある実行なら題名画面を出す（自動試験・検証用の起動では出さない）。
