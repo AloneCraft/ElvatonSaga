@@ -291,6 +291,7 @@ private:
 	TMap<FName, FKey> AppliedKeys;
 	bool bCapturingKey = false;
 	bool bMouseUi = false;
+	int32 SeenGazeCount = 0;	// お知らせを出した、デスアイの前ぶれの回数（増えたら「目が光った」と出す）
 	FVector2D LastHoverMouse = FVector2D::ZeroVector;	// 最後に「乗った」を見たときのマウスの位置
 	// マウスが前に「乗った」を見たときから動いたか（動いていなければ、選びを変えない）。
 	bool MouseMovedSinceLastHover();

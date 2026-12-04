@@ -886,6 +886,15 @@ bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 void AEvsPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	// デスアイの目が光ったら知らせる（前ぶれの 2 秒の間に、正面から外れれば避けられる。説明書の伝承 0 章の (2)）。
+	if (const UEvsUnitSubsystem* GazeUnits = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
+	{
+		if (GazeUnits->GazeStartCount > SeenGazeCount)
+		{
+			Notify(TEXT("デスアイの目が光った！　正面から離れろ"));
+		}
+		SeenGazeCount = GazeUnits->GazeStartCount;
+	}
 	// 遊び以外の画面と戦闘のコマンドの間は、マウスの矢印を出してクリックで選べるようにする（DEC-191）。
 	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
 	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
