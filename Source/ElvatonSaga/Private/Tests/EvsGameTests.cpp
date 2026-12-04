@@ -482,6 +482,13 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		const FEvsSpellDef* Thunder = Data.FindSpell(TEXT("thunder"));
 		TestTrue(TEXT("威力はフレア 1・ザン 2・サンダー 3、MP は 0・5・80（原作の資料。DEC-218）"), Flare && Zan && Thunder
 			&& Flare->Power == 1.f && Zan->Power == 2.f && Thunder->Power == 3.f && Flare->MpCost == 0.f && Zan->MpCost == 5.f && Thunder->MpCost == 80.f);
+			// 属性（DEC-229 の (8)）：フレアとメタフレアは水（海）。ザンは炎のまま。サンダーの雷の属性は今回は作らない（属性なしのまま）。
+			const FEvsSpellDef* MetaFlare = Data.FindSpell(TEXT("meta_flare"));
+			const FEvsSpellDef* MetaZan = Data.FindSpell(TEXT("meta_zan"));
+			const FEvsSpellDef* MetaThunder = Data.FindSpell(TEXT("meta_thunder"));
+			TestTrue(TEXT("フレアとメタフレアは水の属性"), Flare->Element == EEvsElement::Water && MetaFlare && MetaFlare->Element == EEvsElement::Water);
+			TestTrue(TEXT("ザンとメタザンは炎のまま"), Zan->Element == EEvsElement::Fire && MetaZan && MetaZan->Element == EEvsElement::Fire);
+			TestTrue(TEXT("サンダーとメタサンダーは属性なしのまま"), Thunder->Element == EEvsElement::None && MetaThunder && MetaThunder->Element == EEvsElement::None);
 		const FEvsSpellDef* StopDef = Data.FindSpell(TEXT("stop"));
 		TestTrue(TEXT("ストップは 400 MP（原作の資料）"), StopDef && StopDef->MpCost == 400.f && StopDef->Status == EEvsStatusKind::Stop);
 		TestTrue(TEXT("ゼナは 4 つの魔法を持つ（ストップは巻物で覚える。DEC-218・224）"), Zena && Zena->Spells.Num() == 4 && !Zena->Spells.Contains(FName(TEXT("stop"))));
@@ -1453,7 +1460,7 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("まほうで「なにもつかわない」へ（%s）"), *Message), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && !Units->AreAllySpellsAllowed());
 			TestTrue(TEXT("もう一度で「魔法を使え」へ戻る"), GameMode->ExecuteBattleCommand(EEvsBattleCommand::Magic, Message) && Units->AreAllySpellsAllowed());
 		}
-		// まだ無いもの（と、持っていないたま）は、理由を出して失敗する（成功を装わない）。
+		// まだ無いもの（と、持っていないたま・まもりふだ）は、理由を出して失敗する（成功を装わない）。
 		for (const EEvsBattleCommand Stub : { EEvsBattleCommand::Ball, EEvsBattleCommand::Treasure, EEvsBattleCommand::Mercenary })
 		{
 			Message.Reset();
@@ -3121,5 +3128,80 @@ bool FEvsGameBallRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("選んだ種類を持っていればそれ"), EvsBall::ResolveSelected(TEXT("ball_kemuri"), Owned) == FName(TEXT("ball_kemuri")));
 	TestTrue(TEXT("選んだ種類を持っていなければ最初の種類"), EvsBall::ResolveSelected(TEXT("ball_boa"), Owned) == FName(TEXT("ball_adan")));
 
+	return true;
+}
+
+// まもりふだの大技（DEC-229 の (14)）：品物の値、使えるかの判定、被害、範囲の選び方、持っている札の集め方。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameCharmRulesTest, "Evs.Game.Rules.Charm", EvsGameTestFlags)
+bool FEvsGameCharmRulesTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestTrue(TEXT("GameData を読める"), bLoaded))
+	{
+		return false;
+	}
+	const FEvsItemDef* Charm = Data.FindItem(TEXT("key_mamorifuda"));
+	if (!TestNotNull(TEXT("まもりふだの品がある"), Charm))
+	{
+		return false;
+	}
+	TestTrue(TEXT("まもりふだ：たからの品で、売れない（値段 0）"), Charm->Kind == EEvsItemKind::KeyItem && Charm->Name == TEXT("まもりふだ") && Charm->Price == 0);
+	TestTrue(TEXT("【仮】大技は周り 8m に被害 500"), Charm->CharmDamage == 500.f && Charm->CharmRadiusM == 8.f && EvsCharm::IsCharm(*Charm));
+	int32 Others = 0;
+	for (const FEvsItemDef& Item : Data.Items)
+	{
+		Others += (Item.Id != Charm->Id && EvsCharm::IsCharm(Item)) ? 1 : 0;
+	}
+	TestEqual(TEXT("大技を持つ品はまもりふだだけ（戦いで使えるたからはこれだけ）"), Others, 0);
+
+	// 被害：守りを引かない固定の値。最低 1。
+	TestEqual(TEXT("被害は品物の欄の値そのまま"), EvsCharm::Damage(*Charm), 500.f);
+	FEvsItemDef Weak;
+	Weak.CharmDamage = 0.2f;
+	Weak.CharmRadiusM = 1.f;
+	TestEqual(TEXT("被害が小さくても最低 1"), EvsCharm::Damage(Weak), 1.f);
+	TestFalse(TEXT("被害が 0 の品は大技ではない"), EvsCharm::IsCharm(FEvsItemDef()));
+
+	// 使えるか：札が無い・主人公が倒れている・大技を持たない品は使えず、理由が出る。
+	FString Error;
+	TestTrue(TEXT("札が 1 枚あり主人公が無事なら使える"), EvsCharm::CanUse(*Charm, 1, true, Error));
+	Error.Reset();
+	TestTrue(TEXT("札が 0 枚なら使えず、理由が出る"), !EvsCharm::CanUse(*Charm, 0, true, Error) && !Error.IsEmpty());
+	Error.Reset();
+	TestTrue(TEXT("主人公が倒れていれば使えず、理由が出る"), !EvsCharm::CanUse(*Charm, 3, false, Error) && !Error.IsEmpty());
+	Error.Reset();
+	const FEvsItemDef* Potion = Data.FindItem(TEXT("potion"));
+	TestTrue(TEXT("大技を持たない品は使えず、理由が出る"), Potion && !EvsCharm::CanUse(*Potion, 5, true, Error) && !Error.IsEmpty());
+
+	// 範囲：周り（水平の距離）が半径以内の敵すべて。境目はふくむ。高さは見ない。近い順。
+	const FVector Origin(1000.0, 1000.0, 0.0);
+	TArray<EvsBall::FCandidate> Enemies;
+	TestEqual(TEXT("敵がいなければ誰も選ばない"), EvsCharm::PickTargets(Origin, 8.f, Enemies).Num(), 0);
+	Enemies.Add({ 1, Origin + FVector(800.0, 0.0, 0.0) });		// ちょうど 8m（ふくむ）
+	Enemies.Add({ 2, Origin + FVector(801.0, 0.0, 0.0) });		// 8m を少し超える
+	Enemies.Add({ 3, Origin + FVector(-300.0, 0.0, 5000.0) });	// 真後ろ 3m で、高さは大きく違う（水平で見るので入る）
+	Enemies.Add({ 4, Origin + FVector(0.0, 500.0, 0.0) });		// 5m（向きは関係ない）
+	Enemies.Add({ 5, Origin + FVector(0.0, -2000.0, 0.0) });	// 20m
+	Enemies.Add({ 0, Origin });									// ID 0 は選ばない
+	const TArray<int32> Hit = EvsCharm::PickTargets(Origin, 8.f, Enemies);
+	TestTrue(TEXT("8m 以内の敵すべてを、近い順に選ぶ（3m → 5m → 8m ちょうど）"), Hit == TArray<int32>({ 3, 4, 1 }));
+	TestEqual(TEXT("半径 0 なら誰も選ばない"), EvsCharm::PickTargets(Origin, 0.f, Enemies).Num(), 0);
+	TestEqual(TEXT("半径を広げれば、遠い敵も入る（25m で 5 人。ID 0 は入らない）"), EvsCharm::PickTargets(Origin, 25.f, Enemies).Num(), 5);
+
+	// 持っている札：数が 1 以上のときだけ一覧に出る。
+	FEvsInventoryState Inventory;
+	TestEqual(TEXT("札を持っていなければ一覧は空"), EvsCharm::Owned(Inventory, Data.Items).Num(), 0);
+	EvsInventory::Add(Inventory, TEXT("potion"), 2);
+	TestEqual(TEXT("ほかの品だけなら一覧は空"), EvsCharm::Owned(Inventory, Data.Items).Num(), 0);
+	EvsInventory::Add(Inventory, Charm->Id, 1);
+	const TArray<const FEvsItemDef*> Owned = EvsCharm::Owned(Inventory, Data.Items);
+	TestTrue(TEXT("札を 1 枚持てば一覧に出る"), Owned.Num() == 1 && Owned[0]->Id == Charm->Id);
+	TestTrue(TEXT("使うと札が 1 枚減って 0 になる（持ち物の決まりの減らし方）"), EvsInventory::Remove(Inventory, Charm->Id, 1) && EvsCharm::Owned(Inventory, Data.Items).Num() == 0);
 	return true;
 }

@@ -304,6 +304,25 @@ namespace EvsBall
 	ELVATONSAGA_API FName ResolveSelected(FName Selected, const TArray<const FEvsItemDef*>& OwnedBalls);
 }
 
+// まもりふだの大技（DEC-229 の (14)）。戦闘のコマンド「たから」で使う、1 回きりの大技。
+// 主人公の周りの敵すべてに、守りを引かない固定の被害を与え、札を 1 枚減らす。ふだんの攻撃は体当たりのまま（DEC-201）。
+// 被害と半径は品物の欄（charmDamage・charmRadiusM）が持つ【仮】。札をくれる神官は作らない（人物と町は利用者が決める）。
+namespace EvsCharm
+{
+	// 飛ばす速さ（cm/秒）。範囲の攻撃なので、ほぼ即座に着くようにする。
+	constexpr float SpeedCm = 100000.f;
+	// 大技を持つ品か。
+	ELVATONSAGA_API bool IsCharm(const FEvsItemDef& Item);
+	// 持っているまもりふだ（1 枚以上）を、マスターデータの順に。
+	ELVATONSAGA_API TArray<const FEvsItemDef*> Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items);
+	// 使えるか。使えないときは理由を OutError へ（札が無い・主人公が倒れている・大技を持たない品）。
+	ELVATONSAGA_API bool CanUse(const FEvsItemDef& Item, int32 CountOwned, bool bHeroAlive, FString& OutError);
+	// 被害（守りは引かない。最低 1）。
+	ELVATONSAGA_API float Damage(const FEvsItemDef& Item);
+	// 起点（主人公の足元）から、水平の距離が半径（m）以内の敵の単位ID を、近い順（同じなら ID 順）に集める。境目はふくむ。高さは見ない。
+	ELVATONSAGA_API TArray<int32> PickTargets(const FVector& Origin, float RadiusM, const TArray<EvsBall::FCandidate>& Candidates);
+}
+
 namespace EvsInventoryView
 {
 	// 持っている品物（1 個以上）を、マスターデータの順に（DEC-173）。

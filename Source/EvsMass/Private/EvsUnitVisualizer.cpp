@@ -44,8 +44,10 @@ AEvsUnitVisualizer::AEvsUnitVisualizer()
 	EnemyMesh = MakeMesh(TEXT("EnemyMesh"));
 	ArrowMesh = MakeMesh(TEXT("ArrowMesh"));
 	OrbMesh = MakeMesh(TEXT("OrbMesh"));
+	WaterOrbMesh = MakeMesh(TEXT("WaterOrbMesh"));
 	ArrowMesh->SetCastShadow(false);
 	OrbMesh->SetCastShadow(false);
+	WaterOrbMesh->SetCastShadow(false);
 }
 
 void AEvsUnitVisualizer::BeginPlay()
@@ -63,6 +65,7 @@ void AEvsUnitVisualizer::BeginPlay()
 	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
 	{
 		OrbMesh->SetStaticMesh(Sphere);
+		WaterOrbMesh->SetStaticMesh(Sphere);
 	}
 	if (UMaterialInstanceDynamic* Wood = EvsVisual::MakeColorMaterial(this, FLinearColor(0.85f, 0.75f, 0.45f)))
 	{
@@ -71,6 +74,11 @@ void AEvsUnitVisualizer::BeginPlay()
 	if (UMaterialInstanceDynamic* Fire = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 0.45f, 0.05f)))
 	{
 		OrbMesh->SetMaterial(0, Fire);
+	}
+	// 水の属性（フレア・メタフレア。DEC-229 の (8)）の玉は青い光。
+	if (UMaterialInstanceDynamic* Water = EvsVisual::MakeColorMaterial(this, FLinearColor(0.10f, 0.45f, 1.0f)))
+	{
+		WaterOrbMesh->SetMaterial(0, Water);
 	}
 	AllyModel = EvsVisual::LoadMannequin(false);
 	EnemyModel = EvsVisual::LoadMannequin(true);
@@ -223,11 +231,13 @@ void AEvsUnitVisualizer::SetProjectiles(const TArray<FEvsProjectile>& Projectile
 {
 	TArray<FTransform> Arrows;
 	TArray<FTransform> Orbs;
+	TArray<FTransform> WaterOrbs;
 	for (const FEvsProjectile& Shot : Projectiles)
 	{
 		if (Shot.bArea)
 		{
-			Orbs.Add(FTransform(FQuat::Identity, Shot.Location, FVector(0.45)));
+			// 玉の色は属性で決める（水は青、それ以外は橙）。
+			(Shot.Area.Element == EEvsElement::Water ? WaterOrbs : Orbs).Add(FTransform(FQuat::Identity, Shot.Location, FVector(0.45)));
 		}
 		else
 		{
@@ -257,11 +267,12 @@ void AEvsUnitVisualizer::SetProjectiles(const TArray<FEvsProjectile>& Projectile
 	};
 	Apply(ArrowMesh, Arrows);
 	Apply(OrbMesh, Orbs);
+	Apply(WaterOrbMesh, WaterOrbs);
 }
 
 int32 AEvsUnitVisualizer::GetProjectileInstanceCount() const
 {
-	return (ArrowMesh ? ArrowMesh->GetInstanceCount() : 0) + (OrbMesh ? OrbMesh->GetInstanceCount() : 0);
+	return (ArrowMesh ? ArrowMesh->GetInstanceCount() : 0) + (OrbMesh ? OrbMesh->GetInstanceCount() : 0) + (WaterOrbMesh ? WaterOrbMesh->GetInstanceCount() : 0);
 }
 
 void AEvsUnitVisualizer::SetStatusMarks(const TArray<FEvsStatusMark>& Marks)

@@ -443,6 +443,9 @@ public:
 	// たまを 1 個投げる（A・左クリック。DEC-223）：選んでいる種類を、主人公の前（左右 60 度以内）の 20m 以内にいる、いちばん近い敵へ。
 	// 必ず当たる。敵がいない・たまを持っていないときは投げず（たまも減らず）、理由を OutMessage へ入れて false。
 	bool ThrowBall(FString& OutMessage);
+	// まもりふだの大技（戦闘のコマンド「たから」。DEC-229 の (14)）：主人公の周りの敵すべてに、守りを引かない固定の被害を与え、札を 1 枚減らす。
+	// 札が無い・主人公が倒れている・周りに敵がいないときは使わず（札も減らず）、理由を OutMessage へ入れて false。
+	bool UseMamorifuda(FString& OutMessage);
 	// 回復の品を 1 つ使い、主人公とワールドにいる仲間の全員を回復する（DEC-174）。
 	bool UseHealItemOnParty(FName ItemId, FString& OutMessage);
 	// 持ち物の画面：選んだ品物を使う（回復の品は全員に効く。DEC-173・174）。

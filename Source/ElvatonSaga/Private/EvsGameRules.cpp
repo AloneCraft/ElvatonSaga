@@ -2284,6 +2284,79 @@ FName EvsBall::ResolveSelected(FName Selected, const TArray<const FEvsItemDef*>&
 	return OwnedBalls.Num() > 0 ? OwnedBalls[0]->Id : FName();
 }
 
+// ---------------- EvsCharm ----------------
+
+bool EvsCharm::IsCharm(const FEvsItemDef& Item)
+{
+	return Item.CharmDamage > 0.f && Item.CharmRadiusM > 0.f;
+}
+
+TArray<const FEvsItemDef*> EvsCharm::Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items)
+{
+	TArray<const FEvsItemDef*> Result;
+	for (const FEvsItemDef* Item : EvsInventoryView::Owned(Inventory, Items))
+	{
+		if (IsCharm(*Item))
+		{
+			Result.Add(Item);
+		}
+	}
+	return Result;
+}
+
+bool EvsCharm::CanUse(const FEvsItemDef& Item, int32 CountOwned, bool bHeroAlive, FString& OutError)
+{
+	if (!IsCharm(Item))
+	{
+		OutError = FString::Printf(TEXT("%s は戦いでは使えない"), *Item.Name);
+		return false;
+	}
+	if (CountOwned <= 0)
+	{
+		OutError = FString::Printf(TEXT("%s が 1 枚もない（札をくれる神官に会うと出してもらえる）"), *Item.Name);
+		return false;
+	}
+	if (!bHeroAlive)
+	{
+		OutError = TEXT("主人公が倒れているので使えない");
+		return false;
+	}
+	return true;
+}
+
+float EvsCharm::Damage(const FEvsItemDef& Item)
+{
+	return FMath::Max(1.f, FMath::RoundToFloat(Item.CharmDamage));
+}
+
+TArray<int32> EvsCharm::PickTargets(const FVector& Origin, float RadiusM, const TArray<EvsBall::FCandidate>& Candidates)
+{
+	const double RadiusCm = static_cast<double>(RadiusM) * 100.0;
+	TArray<TPair<double, int32>> Hits;
+	if (RadiusCm <= 0.0)
+	{
+		return TArray<int32>();
+	}
+	for (const EvsBall::FCandidate& Candidate : Candidates)
+	{
+		const double DistSq = FVector2D::DistSquared(FVector2D(Candidate.Location.X, Candidate.Location.Y), FVector2D(Origin.X, Origin.Y));
+		if (Candidate.UnitId != 0 && DistSq <= RadiusCm * RadiusCm)
+		{
+			Hits.Emplace(DistSq, Candidate.UnitId);
+		}
+	}
+	Hits.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B)
+	{
+		return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value);
+	});
+	TArray<int32> Result;
+	for (const TPair<double, int32>& Hit : Hits)
+	{
+		Result.Add(Hit.Value);
+	}
+	return Result;
+}
+
 const TCHAR* EvsBattleCommand::Name(EEvsBattleCommand Command)
 {
 	switch (Command)
