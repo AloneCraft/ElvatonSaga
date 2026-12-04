@@ -1669,7 +1669,7 @@ bool FEvsMassStatusMarkTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("印は頭より上（足元から 180cm より高い）"), Mark.Location.Z > EvsStatusMark::DefaultHeightCm);
 	}
 	TestTrue(TEXT("毒・ストップ・攻撃が上がるが 1 個ずつ"), Poisons == 1 && Stops == 1 && Buffs == 1);
-	TestEqual(TEXT("画面に出す名前（毒）"), Units->GetUnitStatusText(Ids[0]), FString(TEXT("どく")));
+	TestEqual(TEXT("画面に出す名前（毒。重さ 1 はドヌイ）"), Units->GetUnitStatusText(Ids[0]), FString(TEXT("どく（ドヌイ）")));
 	TestEqual(TEXT("画面に出す名前（ストップ）"), Units->GetUnitStatusText(Ids[1]), FString(TEXT("ストップ")));
 	TestEqual(TEXT("状態の無い人の名前は空"), Units->GetUnitStatusText(Ids[3]), FString());
 	Units->AddUnitStatus(Ids[0], EEvsStatusKind::Stop, 2.f, 0.f);
@@ -1695,7 +1695,7 @@ bool FEvsMassStatusMarkTest::RunTest(const FString& Parameters)
 	}
 	Units->CollectStatusMarks(Marks);
 	TestEqual(TEXT("ストップが切れても、毒のある人と攻撃が上がる人に印が残る（2 個）"), Marks.Num(), 2);
-	TestEqual(TEXT("毒の人は、毒の名前が残る"), Units->GetUnitStatusText(Ids[0]), FString(TEXT("どく")));
+	TestEqual(TEXT("毒の人は、毒の名前が残る"), Units->GetUnitStatusText(Ids[0]), FString(TEXT("どく（ドヌイ）")));
 	Units->CureUnitPoison(Ids[0], 100);
 	Units->CollectStatusMarks(Marks);
 	TestEqual(TEXT("毒を治すと、その人の印は消える（1 個）"), Marks.Num(), 1);
@@ -1705,6 +1705,40 @@ bool FEvsMassStatusMarkTest::RunTest(const FString& Parameters)
 	Units->DespawnAllUnits();
 	Units->CollectStatusMarks(Marks);
 	TestEqual(TEXT("全員を片づけると、印は 0 個"), Marks.Num(), 0);
+	return true;
+}
+
+// 毒の 7 段の名前（決定記録 DEC-228）：重さ 1〜7 の名前、範囲外は空、ミニサコからどくけしで軽くなったときだけレクトコ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassPoisonNameTest, "Evs.Mass.Sim.PoisonName", EvsMassTestFlags)
+bool FEvsMassPoisonNameTest::RunTest(const FString& Parameters)
+{
+	const TCHAR* Expected[] = { TEXT("ドヌイ"), TEXT("レクト"), TEXT("ミニサコ"), TEXT("ファナン"), TEXT("ソルバ"), TEXT("ランバ"), TEXT("シーサン") };
+	for (int32 Level = 1; Level <= 7; ++Level)
+	{
+		TestEqual(FString::Printf(TEXT("重さ %d の名前"), Level), FString(EvsPoison::NameOf(Level)), FString(Expected[Level - 1]));
+	}
+	TestTrue(TEXT("範囲外（0・8・負）は空"), FCString::Strlen(EvsPoison::NameOf(0)) == 0 && FCString::Strlen(EvsPoison::NameOf(8)) == 0 && FCString::Strlen(EvsPoison::NameOf(-1)) == 0);
+	TestEqual(TEXT("印があっても、重さ 2 以外は普通の名前"), EvsPoison::DisplayName(3, true), FString(TEXT("ミニサコ")));
+	TestEqual(TEXT("重さ 2 で印が無ければレクト"), EvsPoison::DisplayName(2, false), FString(TEXT("レクト")));
+	TestEqual(TEXT("重さ 2 で印があればレクトコ"), EvsPoison::DisplayName(2, true), FString(TEXT("レクトコ")));
+
+	// どくけしで 3 から 2 になったときだけレクトコ。4 から 3、2 から 1 では付かない。ほかの理由で変わったら外れる。
+	FEvsStatusFragment Status;
+	Status.Effects[0].Kind = EEvsStatusKind::Poison;
+	Status.Effects[0].RemainingSec = EvsPoison::PersistentSec;
+	Status.Effects[0].Magnitude = 3.f;
+	EvsPoison::CureByAntidote(Status, 1);
+	TestTrue(TEXT("ミニサコから 1 段軽くなるとレクトコ"), EvsPoison::Level(Status) == 2 && EvsPoison::DisplayName(EvsPoison::Level(Status), Status.bPoisonEasedFromThree) == TEXT("レクトコ"));
+	TestEqual(TEXT("状態の名前も、どく（レクトコ）"), EvsStatusMark::NamesWithPoisonName(Status), FString(TEXT("どく（レクトコ）")));
+	EvsPoison::CureByAntidote(Status, 1);
+	TestTrue(TEXT("もう 1 段軽くなればドヌイ（印は外れる）"), EvsPoison::Level(Status) == 1 && !Status.bPoisonEasedFromThree && EvsStatusMark::NamesWithPoisonName(Status) == TEXT("どく（ドヌイ）"));
+	Status.Effects[0].Magnitude = 4.f;
+	Status.bPoisonEasedFromThree = false;
+	EvsPoison::CureByAntidote(Status, 1);
+	TestEqual(TEXT("ファナンから軽くなったらミニサコ"), EvsStatusMark::NamesWithPoisonName(Status), FString(TEXT("どく（ミニサコ）")));
+	Status.Effects[0].Magnitude = 3.f;
+	EvsPoison::CureByAntidote(Status, 2);
+	TestTrue(TEXT("ミニサコから 2 段軽くなればドヌイで、レクトコではない"), EvsPoison::Level(Status) == 1 && !Status.bPoisonEasedFromThree);
 	return true;
 }
 

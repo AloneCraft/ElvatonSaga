@@ -3865,11 +3865,33 @@ void AEvsGameMode::HandleUnitDied(const FEvsUnitDeath& Death)
 	}
 }
 
+static int32 FindMemberUnitId(const AEvsGameMode& Mode, UWorld* World, const FEvsPartyMember& Member);	// 定義は下
+
 void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
 {
 	if (bInBattle)
 	{
 		return;
+	}
+	// 傭兵だけ、戦闘の後に自分で体力が最大まで戻り、毒が消える（原作どおり。DEC-229）。物語の仲間と主人公はそのまま。
+	{
+		UWorld* World = GetWorld();
+		UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+		const UEvsPartySubsystem* RosterParty = GetGameSubsystem<UEvsPartySubsystem>(this);
+		if (Units && RosterParty)
+		{
+			for (const FEvsPartyMember& Member : RosterParty->GetRoster().Members)
+			{
+				const int32 UnitId = EvsParty::RecoversAfterBattle(Member) ? FindMemberUnitId(*this, World, Member) : 0;
+				float Hp = 0.f;
+				float MaxHp = 0.f;
+				if (UnitId != 0 && Units->GetUnitHealth(UnitId, Hp, MaxHp) && Hp > 0.f)
+				{
+					Units->SetUnitHealth(UnitId, MaxHp);
+					Units->CureUnitPoison(UnitId, TNumericLimits<int32>::Max());
+				}
+			}
+		}
 	}
 	// 戦闘不能の仲間は、戦闘が終わっても戻らない。マジックギルドで生き返らせる（原作どおり。DEC-174）。
 	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);

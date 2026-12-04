@@ -75,6 +75,8 @@ namespace EvsParty
 	// 主人公は外せない。
 	ELVATONSAGA_API bool RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API int32 CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State);
+	// 戦闘の後、自分で体力が戻り毒が消える人か（傭兵で、同行中の人だけ。物語の仲間と主人公は戻らない。DEC-229）。
+	ELVATONSAGA_API bool RecoversAfterBattle(const FEvsPartyMember& Member);
 	ELVATONSAGA_API const FEvsPartyMember* FindProtagonist(const FEvsPartyRoster& Roster);
 	// 名簿の主人公の名前を変える。主人公がいなければ false。本編では名を伏せ、第 4 章の終わりで明かすときに使う（DEC-216）。
 	ELVATONSAGA_API bool SetProtagonistName(FEvsPartyRoster& Roster, const FString& Name);

@@ -332,6 +332,7 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 		OutMessage = FString::Printf(TEXT("%s を使えませんでした"), *Item->Name);
 		return false;
 	}
+	TArray<FString> PoisonEased;	// どくけしで軽くなった毒のお知らせ（DEC-228）
 	for (const int32 UnitId : Needs)
 	{
 		float Hp = 0.f;
@@ -350,9 +351,19 @@ bool UEvsBattleSubsystem::UseHealItemOnUnits(FName ItemId, const TArray<int32>& 
 		if (Item->CurePoison > 0)
 		{
 			// 原作どおり、軽い毒は 1 回で治り、重い毒は何回か使う（1 回で重さを CurePoison 段下げる）。
+			const FString BeforeName = Units->GetUnitPoisonName(UnitId);
 			Units->CureUnitPoison(UnitId, Item->CurePoison);
+			const FString AfterName = Units->GetUnitPoisonName(UnitId);
+			if (!BeforeName.IsEmpty() && !AfterName.IsEmpty() && BeforeName != AfterName)
+			{
+				PoisonEased.AddUnique(FString::Printf(TEXT("%sが %sに なった"), *BeforeName, *AfterName));
+			}
 		}
 	}
 	OutMessage = FString::Printf(TEXT("%s を使った（%d 人が回復）"), *Item->Name, Needs.Num());
+	if (PoisonEased.Num() > 0)
+	{
+		OutMessage += FString::Printf(TEXT("　%s"), *FString::Join(PoisonEased, TEXT("、")));
+	}
 	return true;
 }
