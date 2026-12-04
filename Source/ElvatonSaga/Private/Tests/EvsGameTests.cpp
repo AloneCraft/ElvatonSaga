@@ -2438,6 +2438,54 @@ bool FEvsGameBehaviorEditLoopTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 試験用のワールドで、仲間（主人公を含む）の毒が、記録して読み込むと戻る（DEC-209）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePoisonSaveLoopTest, "Evs.Game.Loop.PoisonSave", EvsGameTestFlags)
+bool FEvsGamePoisonSaveLoopTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsPartySubsystem* Party = World->GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
+	if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("人物の仕組み"), Units) && TestNotNull(TEXT("名簿"), Party))
+	{
+		const FEvsPartyMember* Companion = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& Member) { return !Member.Protagonist && Member.State == EEvsMemberState::Active; });
+		const FEvsPartyMember* Other = Companion ? Party->GetRoster().Members.FindByPredicate([Companion](const FEvsPartyMember& Member) { return !Member.Protagonist && Member.PersonId != Companion->PersonId && Member.State == EEvsMemberState::Active; }) : nullptr;
+		if (TestTrue(TEXT("仲間が 2 人以上いる"), Companion && Other))
+		{
+			const int32 CompanionId = Companion->PersonId;
+			const int32 OtherId = Other->PersonId;
+			const int32 CompanionUnit = GameMode->FindCompanionUnitId(CompanionId);
+			const int32 OtherUnit = GameMode->FindCompanionUnitId(OtherId);
+			TestTrue(TEXT("仲間がワールドにいる"), CompanionUnit != 0 && OtherUnit != 0);
+			TestTrue(TEXT("仲間を重さ 2 の毒にできる"), Units->AddUnitStatus(CompanionUnit, EEvsStatusKind::Poison, 1.f, 2.f));
+			FString Message;
+			TestTrue(FString::Printf(TEXT("記録できる（%s）"), *Message), GameMode->SaveToSlotIndex(0, Message));
+			TestEqual(TEXT("記録の前に、毒の重さが名簿へ写る"), EvsParty::Find(Party->GetRoster(), CompanionId)->PoisonLevel, 2);
+			TestEqual(TEXT("毒の無い人は 0 のまま"), EvsParty::Find(Party->GetRoster(), OtherId)->PoisonLevel, 0);
+
+			// 宿で治した後に読み込むと、記録のときの毒へ戻る。
+			Units->CureUnitPoison(CompanionUnit, TNumericLimits<int32>::Max());
+			TestEqual(TEXT("治すと毒が消える"), Units->GetUnitPoisonLevel(CompanionUnit), 0);
+			TestTrue(FString::Printf(TEXT("読み込める（%s）"), *Message), GameMode->LoadFromSlotIndex(0, Message));
+			const int32 LoadedCompanionUnit = GameMode->FindCompanionUnitId(CompanionId);
+			const int32 LoadedOtherUnit = GameMode->FindCompanionUnitId(OtherId);
+			TestEqual(TEXT("読み込むと、毒の仲間は重さ 2 の毒で出る"), Units->GetUnitPoisonLevel(LoadedCompanionUnit), 2);
+			TestEqual(TEXT("毒の無い仲間は毒なしのまま"), Units->GetUnitPoisonLevel(LoadedOtherUnit), 0);
+			IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(0)), false, true, true);
+		}
+	}
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 // ---------------- 昼夜と天候（形だけ）----------------
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameWorldTimeRulesTest, "Evs.Game.Rules.WorldTime", EvsGameTestFlags)
@@ -2701,6 +2749,40 @@ bool FEvsGameScrollRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ストップの枠はストップの効き目を持つ"), Learned.Spells.Num() == 2 && Learned.Spells[1].Status == EEvsStatusKind::Stop);
 	const FEvsUnitSpawnParams NotLearned = EvsGameplay::MakeMemberSpawnParams(Types[0], 0, Priest2, INDEX_NONE, TArray<FEvsItemDef>(), Spells);
 	TestEqual(TEXT("覚えていない人は、種類の魔法だけ"), NotLearned.Spells.Num(), 1);
+	return true;
+}
+
+// 毒の重さの保存（DEC-209）：書いて読み直すと同じ。欄が無い古い保存は毒なし。毒の無い人は 0 のまま。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePoisonSaveTest, "Evs.Game.Rules.PoisonSave", EvsGameTestFlags)
+bool FEvsGamePoisonSaveTest::RunTest(const FString& Parameters)
+{
+	FEvsSaveData Data;
+	Data.FormatVersion = EvsSave::CurrentFormatVersion;
+	FEvsPartyMember Hero;
+	Hero.PersonId = 1;
+	Hero.Protagonist = true;
+	Hero.PoisonLevel = 3;
+	FEvsPartyMember Clean;
+	Clean.PersonId = 2;
+	FEvsPartyMember Light;
+	Light.PersonId = 3;
+	Light.PoisonLevel = 1;
+	Data.Roster.Members = { Hero, Clean, Light };
+	FString Json;
+	FString Error;
+	TestTrue(TEXT("保存の文を作れる"), EvsSave::ToJson(Data, Json));
+	FEvsSaveData Loaded;
+	TestTrue(TEXT("読み戻せる"), EvsSave::FromJson(Json, Loaded, Error));
+	TestTrue(TEXT("毒の重さが同じに戻る（3・0・1）"), Loaded.Roster.Members.Num() == 3 && Loaded.Roster.Members[0].PoisonLevel == 3
+		&& Loaded.Roster.Members[1].PoisonLevel == 0 && Loaded.Roster.Members[2].PoisonLevel == 1);
+	FString Old = Json;
+	if (TestTrue(TEXT("保存の文に毒の欄がある"), Old.Contains(TEXT("\"poisonLevel\""))))
+	{
+		Old.ReplaceInline(TEXT("\"poisonLevel\""), TEXT("\"unusedOldField\""));
+		FEvsSaveData OldLoaded;
+		TestTrue(TEXT("毒の欄が無い古い保存も読める"), EvsSave::FromJson(Old, OldLoaded, Error));
+		TestTrue(TEXT("欄が無ければ毒なし"), OldLoaded.Roster.Members.Num() == 3 && OldLoaded.Roster.Members[0].PoisonLevel == 0 && OldLoaded.Roster.Members[2].PoisonLevel == 0);
+	}
 	return true;
 }
 

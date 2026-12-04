@@ -401,6 +401,9 @@ struct ELVATONSAGA_API FEvsPartyMember
 	// まきもので覚えた魔法（spells.json の id。覚えた順。DEC-224）。種類の魔法（unit_types の spells）に足して魔法の枠を作る。
 	// 古い保存に無ければ空。
 	UPROPERTY() TArray<FName> LearnedSpells;
+	// 毒の重さ（0 なら毒なし。DEC-209）。戦闘の後も残るので、記録するときに書き、読み込んで人物を出したときに戻す。
+	// 古い保存に無ければ 0（毒なし）。敵の毒は保存しない。
+	UPROPERTY() int32 PoisonLevel = 0;
 };
 
 // 管理画面の一覧（仕様書 14.04、DEC-161・171）。選択は人物ID で持つ。

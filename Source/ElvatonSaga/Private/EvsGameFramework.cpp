@@ -3339,6 +3339,7 @@ bool AEvsGameMode::SaveToSlotIndex(int32 Index, FString& OutMessage)
 	{
 		Location = It->GetFeetLocation();
 	}
+	SyncPoisonToRoster();	// 仲間の毒の重さを、記録の前に名簿へ写す（DEC-209）
 	FString Error;
 	if (!Save->SaveToSlot(Slot, Location, Error))
 	{
@@ -4045,6 +4046,80 @@ void AEvsGameMode::ResetForNewGame()
 	TalkerVariant.Reset();
 }
 
+// 仲間ごとの、ワールドの単位ID。主人公は操作する人物の単位、仲間は出した単位。いなければ 0。
+static int32 FindMemberUnitId(const AEvsGameMode& Mode, UWorld* World, const FEvsPartyMember& Member)
+{
+	if (Member.Protagonist)
+	{
+		int32 UnitId = 0;
+		for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
+		{
+			UnitId = It->GetUnitId();
+		}
+		return UnitId;
+	}
+	return Mode.FindCompanionUnitId(Member.PersonId);
+}
+
+void AEvsGameMode::SyncPoisonToRoster()
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Units || !Party)
+	{
+		return;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	bool bChanged = false;
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		// ワールドにいない人（離脱中など）は、名簿に残っている値のまま。倒れた人は、毒も抜ける。
+		int32 Level = Member.PoisonLevel;
+		const int32 UnitId = FindMemberUnitId(*this, World, Member);
+		if (UnitId != 0)
+		{
+			Level = Units->GetUnitPoisonLevel(UnitId);
+		}
+		else if (Member.State == EEvsMemberState::Down)
+		{
+			Level = 0;
+		}
+		if (Level != Member.PoisonLevel)
+		{
+			Member.PoisonLevel = Level;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		Party->SetRoster(Roster);
+	}
+}
+
+void AEvsGameMode::ApplyPoisonFromRoster()
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Units || !Party)
+	{
+		return;
+	}
+	for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+	{
+		if (Member.PoisonLevel <= 0)
+		{
+			continue;
+		}
+		const int32 UnitId = FindMemberUnitId(*this, World, Member);
+		if (UnitId != 0)
+		{
+			Units->AddUnitStatus(UnitId, EEvsStatusKind::Poison, 1.f, static_cast<float>(Member.PoisonLevel));	// 毒は時間で消えない形で付く
+		}
+	}
+}
+
 void AEvsGameMode::RebuildUnitsFromState()
 {
 	UWorld* World = GetWorld();
@@ -4064,6 +4139,7 @@ void AEvsGameMode::RebuildUnitsFromState()
 		Units->SetLeaderLocation(StartLocation);
 	}
 	SpawnMissingCompanions();
+	ApplyPoisonFromRoster();	// 読み込みで、毒の人は毒のまま出る（DEC-209）
 	// 【暫定】敵は、倒した数に関係なく最初の配置で出し直す（敵の状態は保存していない）。
 	SpawnEnemies();
 	for (AEvsChest* Chest : Chests)
