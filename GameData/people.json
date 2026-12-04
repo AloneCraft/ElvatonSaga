@@ -7,7 +7,10 @@
       "role": "主人公（名前は未定）",
       "protagonist": true,
       "initiallyJoined": true,
-      "hireCost": 0
+      "hireCost": 0,
+      "weapon": "eq_tanken",
+      "armor": "eq_nuno_fuku",
+      "shield": "eq_setomono_tate"
     },
     {
       "personId": 2,

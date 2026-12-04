@@ -47,16 +47,16 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() EEvsItemKind Kind = EEvsItemKind::Consumable;
 	UPROPERTY() float HealAmount = 0.f;	// 消耗品：使うと回復する体力
 	UPROPERTY() float MpRestore = 0.f;	// 消耗品：使うと回復する MP（クコの水。DEC-177）
-	UPROPERTY() int32 CurePoison = 0;
-	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）	// 消耗品：使うと全員の毒の重さをこの段だけ下げる（どくけし。DEC-209）
+	UPROPERTY() int32 CurePoison = 0;	// 消耗品：使うと全員の毒の重さをこの段だけ下げる（どくけし。DEC-209）
+	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）
 	UPROPERTY() int32 Price = 0;
-	// 装備品：付けると足される能力（仕様書 10.08）。【暫定】値はすべて仮。
+	// 装備品：付けると足される能力（仕様書 10.08）。原作の品は原作の値（DEC-220）。仮の品（古びた剣など）は仮。
 	UPROPERTY() float AttackBonus = 0.f;
 	UPROPERTY() float DefenseBonus = 0.f;
 	UPROPERTY() float MaxHpBonus = 0.f;
 	// 弓：届く距離（m）。弓を付けると、遠くの攻撃はこの距離と弓の強さになる（DEC-174）。
 	UPROPERTY() float RangeM = 0.f;
-	// 鎧・兜：持てる職業。空なら誰でも（DEC-174。原作では鎧と兜は人ごとに違う）。
+	// 鎧・兜・盾：持てる職業。空なら誰でも（DEC-174。原作では鎧と兜は人ごとに違う）。
 	UPROPERTY() TArray<EEvsJob> Jobs;
 };
 
@@ -187,6 +187,12 @@ struct ELVATONSAGA_API FEvsPersonDef
 	UPROPERTY() bool InitiallyJoined = true;
 	// 雇うときの値段。【暫定】仮の値。
 	UPROPERTY() int32 HireCost = 0;
+	// 初期装備（DEC-220）。名簿に加えたとき、この品を付けた状態にする。空なら何も付けない。
+	UPROPERTY() FName Weapon;
+	UPROPERTY() FName Bow;
+	UPROPERTY() FName Shield;
+	UPROPERTY() FName Armor;
+	UPROPERTY() FName Helmet;
 };
 
 USTRUCT()

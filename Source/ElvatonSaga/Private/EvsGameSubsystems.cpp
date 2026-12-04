@@ -160,6 +160,27 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 			OutErrors.Add(FString::Printf(TEXT("people.json: %s の単位の種類「%s」がありません"), *Person.Name, *Person.UnitType.ToString()));
 		}
 		Protagonists += Person.Protagonist ? 1 : 0;
+		// 初期装備：品があり、その欄に付けられる種類か（DEC-220）
+		const TPair<FName, EEvsEquipSlot> Starts[] = {
+			{ Person.Weapon, EEvsEquipSlot::Weapon }, { Person.Bow, EEvsEquipSlot::Bow }, { Person.Shield, EEvsEquipSlot::Shield },
+			{ Person.Armor, EEvsEquipSlot::Armor }, { Person.Helmet, EEvsEquipSlot::Helmet } };
+		for (const TPair<FName, EEvsEquipSlot>& Start : Starts)
+		{
+			if (Start.Key.IsNone())
+			{
+				continue;
+			}
+			const FEvsItemDef* StartItem = Items.FindByPredicate([&Start](const FEvsItemDef& Item) { return Item.Id == Start.Key; });
+			EEvsEquipSlot ItemSlot = EEvsEquipSlot::Weapon;
+			if (!StartItem)
+			{
+				OutErrors.Add(FString::Printf(TEXT("people.json: %s の初期装備「%s」が items.json にありません"), *Person.Name, *Start.Key.ToString()));
+			}
+			else if (!EvsEquipment::SlotForKind(StartItem->Kind, ItemSlot) || ItemSlot != Start.Value)
+			{
+				OutErrors.Add(FString::Printf(TEXT("people.json: %s の初期装備「%s」は、その欄に付けられない種類です"), *Person.Name, *Start.Key.ToString()));
+			}
+		}
 	}
 	if (Protagonists != 1)
 	{

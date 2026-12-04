@@ -11794,10 +11794,10 @@
       "parent_id": "EVS-SPEC-000001",
       "depth": 1,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-04",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000373",
@@ -11831,8 +11831,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/概要.md",
-      "sha256": "9fb5f325f49c9afe2e1fd69aa8c6e944dfbaafc2e3468338386d9bf6146061bb",
-      "size_bytes": 10589
+      "sha256": "855e56a5c966ac90758e918659c6ec541b2152fdabc293dc7aabd2d1869e065d",
+      "size_bytes": 11882
     },
     {
       "spec_id": "EVS-SPEC-000373",

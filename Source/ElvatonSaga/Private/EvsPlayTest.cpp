@@ -584,8 +584,11 @@ namespace
 			{
 				const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>();
 				const FEvsPartyMember* Hero = Party ? EvsParty::FindProtagonist(Party->GetRoster()) : nullptr;
-				D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d・名前 %s"), (int32)Screen(), WorldPaused(), Hero ? *Hero->Name : TEXT("?"));
-				return Screen() == EEvsScreen::Playing && !WorldPaused() && Hero && Hero->Name == TEXT("主人公");
+				D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d・名前 %s・装備 %s/%s/%s"), (int32)Screen(), WorldPaused(), Hero ? *Hero->Name : TEXT("?"),
+					Hero ? *Hero->Weapon.ToString() : TEXT("?"), Hero ? *Hero->Armor.ToString() : TEXT("?"), Hero ? *Hero->Shield.ToString() : TEXT("?"));
+				// 主人公は原作の初期装備（たんけん・ぬののふく・せともののたて。DEC-220）を付けて始まる。
+				return Screen() == EEvsScreen::Playing && !WorldPaused() && Hero && Hero->Name == TEXT("主人公")
+					&& Hero->Weapon == FName(TEXT("eq_tanken")) && Hero->Armor == FName(TEXT("eq_nuno_fuku")) && Hero->Shield == FName(TEXT("eq_setomono_tate"));
 			}, 0.5 });
 
 		// 2. 歩く・カメラ
@@ -818,11 +821,13 @@ namespace
 				return P && Hero && P->GetSelectedPersonId() == Hero->PersonId;
 			}, 0.0, 5.0 });
 		Steps.Add({ TEXT("B でいちばん強い装備を付ける"), [this]() { Tap(EKeys::B); }, nullptr,
-			[this, Sword](FString& D)
+			[this, Sword, Armor](FString& D)
 			{
 				const FEvsPartyMember* P = Protagonist();
 				D = FString::Printf(TEXT("主人公の武器 %s・防具 %s"), P ? *P->Weapon.ToString() : TEXT("-"), P ? *P->Armor.ToString() : TEXT("-"));
-				return P && P->Weapon == Sword.Item;
+				// 主人公は始めから たんけん（強さ +4）・ぬののふく（守り +2）を付けている（DEC-220）。強さは「強さ＋守り＋最大体力」で比べる。
+				// 古びた剣（+5）と、仮の革鎧（守り +2・最大体力 +10）は強いので、どちらも付け替わる。
+				return P && P->Weapon == Sword.Item && P->Armor == Armor.Item;
 			} });
 		// 行動ブロックの編集（決定記録 DEC-110）。メニューは開いたまま、「行動」の項目へ移って操作する。
 		// 「装備」から → を 2 回で「行動」（装備 → クエスト → 行動）。閉じるのは次の Esc が、どの項目からでも行う。

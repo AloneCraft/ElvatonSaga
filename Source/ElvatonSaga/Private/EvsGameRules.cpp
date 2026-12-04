@@ -149,6 +149,11 @@ bool EvsParty::AddMember(FEvsPartyRoster& Roster, const FEvsPersonDef& Person, F
 	Member.Role = Person.Role;
 	Member.Protagonist = Person.Protagonist;
 	Member.Level = FMath::Clamp(Person.Level, 0, EvsGrowth::MaxLevel);
+	Member.Weapon = Person.Weapon;	// 初期装備（DEC-220）
+	Member.Bow = Person.Bow;
+	Member.Shield = Person.Shield;
+	Member.Armor = Person.Armor;
+	Member.Helmet = Person.Helmet;
 	Roster.Members.Add(Member);
 	return true;
 }
@@ -2138,7 +2143,7 @@ bool EvsEquipment::CanEquip(EEvsJob Job, const FEvsItemDef& Item, FString& OutEr
 	case EEvsItemKind::Weapon: bOk = Job == EEvsJob::Hero || Job == EEvsJob::Commoner; break;
 	case EEvsItemKind::Staff: bOk = Job == EEvsJob::Priest || Job == EEvsJob::Mage; break;
 	case EEvsItemKind::Bow: bOk = Job == EEvsJob::Commoner; break;
-	case EEvsItemKind::Shield: bOk = true; break;
+	case EEvsItemKind::Shield:
 	case EEvsItemKind::Armor:
 	case EEvsItemKind::Helmet: bOk = Item.Jobs.Num() == 0 || Item.Jobs.Contains(Job); break;
 	default:

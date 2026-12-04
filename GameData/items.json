@@ -72,6 +72,396 @@
       "attackBonus": 0,
       "defenseBonus": 2,
       "maxHpBonus": 10
+    },
+    {
+      "id": "eq_tanken",
+      "name": "たんけん",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 100,
+      "attackBonus": 4,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_leather_knife",
+      "name": "レザーナイフ",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 230,
+      "attackBonus": 13,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_tetsu_tsurugi",
+      "name": "てつのつるぎ",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 1350,
+      "attackBonus": 38,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_hagane_tsurugi",
+      "name": "はがねのつるぎ",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 3600,
+      "attackBonus": 40,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_sword",
+      "name": "スウォード",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 9400,
+      "attackBonus": 52,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_saara_tsurugi",
+      "name": "サーラのつるぎ",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 34000,
+      "attackBonus": 64,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_glass_tsue",
+      "name": "ガラスのつえ",
+      "kind": "Staff",
+      "healAmount": 0,
+      "price": 600,
+      "attackBonus": 28,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_suisho_tsue",
+      "name": "すいしょうのつえ",
+      "kind": "Staff",
+      "healAmount": 0,
+      "price": 2200,
+      "attackBonus": 40,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_ruby_tsue",
+      "name": "ルビーのつえ",
+      "kind": "Staff",
+      "healAmount": 0,
+      "price": 21000,
+      "attackBonus": 64,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_ki_yumi",
+      "name": "きのゆみ",
+      "kind": "Bow",
+      "healAmount": 0,
+      "price": 270,
+      "attackBonus": 10,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "rangeM": 12
+    },
+    {
+      "id": "eq_tetsu_yumi",
+      "name": "てつのゆみ",
+      "kind": "Bow",
+      "healAmount": 0,
+      "price": 1600,
+      "attackBonus": 30,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "rangeM": 12
+    },
+    {
+      "id": "eq_hagane_yumi",
+      "name": "はがねのゆみ",
+      "kind": "Bow",
+      "healAmount": 0,
+      "price": 3600,
+      "attackBonus": 40,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "rangeM": 12
+    },
+    {
+      "id": "eq_nuno_fuku",
+      "name": "ぬののふく",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 100,
+      "attackBonus": 0,
+      "defenseBonus": 2,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero"
+      ]
+    },
+    {
+      "id": "eq_kawa_yoroi",
+      "name": "かわのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 270,
+      "attackBonus": 0,
+      "defenseBonus": 4,
+      "maxHpBonus": 0,
+      "jobs": []
+    },
+    {
+      "id": "eq_tetsu_yoroi",
+      "name": "てつのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 1900,
+      "attackBonus": 0,
+      "defenseBonus": 8,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_hagane_yoroi",
+      "name": "はがねのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 5000,
+      "attackBonus": 0,
+      "defenseBonus": 12,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_saara_yoroi",
+      "name": "サーラのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 40000,
+      "attackBonus": 0,
+      "defenseBonus": 24,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_madou_manto",
+      "name": "まどうのマント",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 1150,
+      "attackBonus": 0,
+      "defenseBonus": 12,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
+    },
+    {
+      "id": "eq_seinaru_manto",
+      "name": "せいなるマント",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 5000,
+      "attackBonus": 0,
+      "defenseBonus": 20,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
+    },
+    {
+      "id": "eq_mahou_manto",
+      "name": "まほうのマント",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 55000,
+      "attackBonus": 0,
+      "defenseBonus": 30,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
+    },
+    {
+      "id": "eq_kawa_kabuto",
+      "name": "かわのかぶと",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 200,
+      "attackBonus": 0,
+      "defenseBonus": 4,
+      "maxHpBonus": 0,
+      "jobs": []
+    },
+    {
+      "id": "eq_tetsu_kabuto",
+      "name": "てつのかぶと",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 1150,
+      "attackBonus": 0,
+      "defenseBonus": 8,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_hagane_kabuto",
+      "name": "はがねのかぶと",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 3000,
+      "attackBonus": 0,
+      "defenseBonus": 12,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_saara_kabuto",
+      "name": "サーラのかぶと",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 30000,
+      "attackBonus": 0,
+      "defenseBonus": 24,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_madou_boushi",
+      "name": "まどうのぼうし",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 970,
+      "attackBonus": 0,
+      "defenseBonus": 12,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
+    },
+    {
+      "id": "eq_mahou_fuudo",
+      "name": "まほうのフード",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 34000,
+      "attackBonus": 0,
+      "defenseBonus": 30,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
+    },
+    {
+      "id": "eq_setomono_tate",
+      "name": "せともののたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 73,
+      "attackBonus": 0,
+      "defenseBonus": 2,
+      "maxHpBonus": 0,
+      "jobs": []
+    },
+    {
+      "id": "eq_ki_tate",
+      "name": "きのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 165,
+      "attackBonus": 0,
+      "defenseBonus": 4,
+      "maxHpBonus": 0,
+      "jobs": []
+    },
+    {
+      "id": "eq_tetsu_tate",
+      "name": "てつのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 970,
+      "attackBonus": 0,
+      "defenseBonus": 8,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_hagane_tate",
+      "name": "はがねのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 2600,
+      "attackBonus": 0,
+      "defenseBonus": 12,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_saara_tate",
+      "name": "サーラのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 25000,
+      "attackBonus": 0,
+      "defenseBonus": 24,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_mahou_tate",
+      "name": "まほうのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 25000,
+      "attackBonus": 0,
+      "defenseBonus": 30,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
     }
   ]
 }

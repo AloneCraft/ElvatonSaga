@@ -138,6 +138,18 @@ bool FEvsGamePartyTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("同じ人物を二重に加えられない"), EvsParty::AddMember(Roster, MakePerson(2, TEXT("仲間A"), false), Error));
 	TestFalse(TEXT("主人公を2人にできない"), EvsParty::AddMember(Roster, MakePerson(3, TEXT("別の主人公"), true), Error));
 	TestFalse(TEXT("人物ID が 0 の人物は加えられない"), EvsParty::AddMember(Roster, MakePerson(0, TEXT("不正"), false), Error));
+	{
+		// 初期装備（DEC-220）：人物の定義に書いた品を、名簿に加えたとき付けている。
+		FEvsPersonDef Armed = MakePerson(9, TEXT("装備つき"), false);
+		Armed.Weapon = TEXT("eq_tanken");
+		Armed.Armor = TEXT("eq_nuno_fuku");
+		Armed.Shield = TEXT("eq_setomono_tate");
+		FEvsPartyRoster ArmedRoster;
+		TestTrue(TEXT("初期装備のある人を加えられる"), EvsParty::AddMember(ArmedRoster, Armed, Error));
+		const FEvsPartyMember& ArmedMember = ArmedRoster.Members[0];
+		TestTrue(TEXT("初期装備を付けて名簿に入る"), ArmedMember.Weapon == FName(TEXT("eq_tanken")) && ArmedMember.Armor == FName(TEXT("eq_nuno_fuku")) && ArmedMember.Shield == FName(TEXT("eq_setomono_tate")));
+		TestTrue(TEXT("書かなかった欄（弓・兜）は空のまま"), ArmedMember.Bow.IsNone() && ArmedMember.Helmet.IsNone());
+	}
 	TestEqual(TEXT("人数"), Roster.Members.Num(), 2);
 
 	// 100 人を加えても、欠けたり重複したりしない（決定記録 DEC-001）。
@@ -401,6 +413,25 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		const FEvsPersonDef* FirstMerc = Data.People.FindByPredicate([](const FEvsPersonDef& P) { return P.PersonId == 12; });
 		TestTrue(TEXT("傭兵は原作の名前で、雇うと 100（兵士）"), FirstMerc && FirstMerc->Name == TEXT("ユラト") && !FirstMerc->InitiallyJoined && FirstMerc->HireCost == 100);
 	}
+	{
+		// 原作の武器・防具（DEC-220）。値は FLAT FLOOD（名前と値段）と Neoseeker（強さ・守り・持てる職業）。
+		int32 OriginalCount = 0;
+		for (const FEvsItemDef& Item : Data.Items)
+		{
+			OriginalCount += Item.Id.ToString().StartsWith(TEXT("eq_")) ? 1 : 0;
+		}
+		TestEqual(TEXT("原作の武器・防具は 32 品（剣 6・杖 3・弓 3・鎧 8・兜 6・盾 6。DEC-220）"), OriginalCount, 32);
+		const FEvsItemDef* IronSword = Data.FindItem(TEXT("eq_tetsu_tsurugi"));
+		TestTrue(TEXT("てつのつるぎは強さ +38・1350"), IronSword && IronSword->Kind == EEvsItemKind::Weapon && IronSword->AttackBonus == 38.f && IronSword->Price == 1350);
+		const FEvsItemDef* MagicShield = Data.FindItem(TEXT("eq_mahou_tate"));
+		TestTrue(TEXT("まほうのたては守り +30 で、神官・魔導師だけ"), MagicShield && MagicShield->Kind == EEvsItemKind::Shield && MagicShield->DefenseBonus == 30.f
+			&& MagicShield->Jobs.Num() == 2 && MagicShield->Jobs.Contains(EEvsJob::Priest) && MagicShield->Jobs.Contains(EEvsJob::Mage));
+		const FEvsPersonDef* HeroDef = Data.People.FindByPredicate([](const FEvsPersonDef& P) { return P.Protagonist; });
+		TestTrue(TEXT("主人公の初期装備は、たんけん・ぬののふく・せともののたて（弓と兜は無し）"), HeroDef && HeroDef->Weapon == FName(TEXT("eq_tanken")) && HeroDef->Armor == FName(TEXT("eq_nuno_fuku"))
+			&& HeroDef->Shield == FName(TEXT("eq_setomono_tate")) && HeroDef->Bow.IsNone() && HeroDef->Helmet.IsNone());
+		const bool bOthersEmpty = !Data.People.ContainsByPredicate([](const FEvsPersonDef& P) { return !P.Protagonist && (!P.Weapon.IsNone() || !P.Armor.IsNone() || !P.Shield.IsNone() || !P.Bow.IsNone() || !P.Helmet.IsNone()); });
+		TestTrue(TEXT("主人公以外は何も付けていない（原作どおり）"), bOthersEmpty);
+	}
 	TestTrue(TEXT("クエストがある"), Data.Quests.Num() > 0);
 	TestTrue(TEXT("行動プログラムがある"), Data.Behaviors.Num() >= 2);
 	TestNotNull(TEXT("回復薬がある"), Data.FindItem(TEXT("potion")));
@@ -453,6 +484,12 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 		for (const FEvsEnemyGroupDef& Group : Scenario.EnemyGroups)
 		{
 			ExpectedEnemies += Group.Count;
+		}
+		// 主人公は初期装備（原作：たんけん・ぬののふく・せともののたて。DEC-220）を付けて始まる。
+		{
+			const FEvsPartyMember* StartHero = EvsParty::FindProtagonist(Party->GetRoster());
+			TestTrue(FString::Printf(TEXT("主人公は初期装備を付けて始まる（武器 %s・鎧 %s・盾 %s）"), StartHero ? *StartHero->Weapon.ToString() : TEXT("?"), StartHero ? *StartHero->Armor.ToString() : TEXT("?"), StartHero ? *StartHero->Shield.ToString() : TEXT("?")),
+				StartHero && StartHero->Weapon == FName(TEXT("eq_tanken")) && StartHero->Armor == FName(TEXT("eq_nuno_fuku")) && StartHero->Shield == FName(TEXT("eq_setomono_tate")));
 		}
 		const int32 ExpectedCompanions = Party->GetRoster().Members.Num() - 1;
 
@@ -877,6 +914,11 @@ bool FEvsGameEquipJobsTest::RunTest(const FString& Parameters)
 	const int32 Shield = Add(TEXT("shield"), EEvsItemKind::Shield, 0.f);
 	const int32 Robe = Add(TEXT("robe"), EEvsItemKind::Armor, 0.f);
 	Items[Robe].Jobs = { EEvsJob::Priest, EEvsJob::Mage };
+	// 盾にも持てる職業がある（DEC-220）：てつのたては主人公と一般の人、まほうのたては神官と魔導師。
+	const int32 IronShield = Add(TEXT("iron_shield"), EEvsItemKind::Shield, 0.f);
+	Items[IronShield].Jobs = { EEvsJob::Hero, EEvsJob::Commoner };
+	const int32 MagicShield = Add(TEXT("magic_shield"), EEvsItemKind::Shield, 0.f);
+	Items[MagicShield].Jobs = { EEvsJob::Priest, EEvsJob::Mage };
 	const int32 Charm = Add(TEXT("charm"), EEvsItemKind::Accessory, 0.f);
 	FString Error;
 	struct FCase { EEvsJob Job; int32 Item; bool bOk; };
@@ -885,6 +927,8 @@ bool FEvsGameEquipJobsTest::RunTest(const FString& Parameters)
 		{ EEvsJob::Priest, Staff, true }, { EEvsJob::Mage, Staff, true }, { EEvsJob::Hero, Staff, false }, { EEvsJob::Commoner, Staff, false },
 		{ EEvsJob::Commoner, Bow, true }, { EEvsJob::Hero, Bow, false }, { EEvsJob::Priest, Bow, false },
 		{ EEvsJob::Hero, Shield, true }, { EEvsJob::Mage, Shield, true },
+		{ EEvsJob::Hero, IronShield, true }, { EEvsJob::Commoner, IronShield, true }, { EEvsJob::Mage, IronShield, false }, { EEvsJob::Priest, IronShield, false },
+		{ EEvsJob::Priest, MagicShield, true }, { EEvsJob::Mage, MagicShield, true }, { EEvsJob::Hero, MagicShield, false }, { EEvsJob::Commoner, MagicShield, false },
 		{ EEvsJob::Priest, Robe, true }, { EEvsJob::Hero, Robe, false },
 		{ EEvsJob::Commoner, Charm, false },
 	};
