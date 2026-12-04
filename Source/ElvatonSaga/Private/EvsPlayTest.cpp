@@ -968,6 +968,115 @@ namespace
 				D = FString::Printf(TEXT("条件の種類 %d・数値 %.0f（元は %d・%.0f）"), B ? (int32)B->Condition : -1, B ? B->Param : -1.f, (int32)SavedCondition, SavedParam);
 				return B && B->Condition == SavedCondition && B->Param == SavedParam;
 			} });
+		// 巻物で魔法を覚える（DEC-224）。メニューの「持ち物」で、ストップのまきものを使い、覚えさせる人を選ぶ。
+		// 試験のため、巻物を 1 つ持ち物へ足す（置き場所は未定なので、いまの遊びでは手に入らない）。覚えさせたあとは、名簿を元へ戻す（後片付け）。
+		Steps.Add({ TEXT("メニューの「持ち物」の項目へ移り、ストップのまきものを選ぶ"),
+			[this]()
+			{
+				if (UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>())
+				{
+					Inv->AddItem(TEXT("scroll_stop"), 1);
+				}
+				if (AEvsPlayerController* PC = Cast<AEvsPlayerController>(GetWorld()->GetFirstPlayerController()))
+				{
+					PC->SelectMenuTab(static_cast<int32>(EEvsMenuTab::Items));
+				}
+				const UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				if (Inv && Master && P)
+				{
+					const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Inv->GetState(), Master->Get().Items);
+					const int32 At = Owned.IndexOfByPredicate([](const FEvsItemDef* Item) { return Item->Id == TEXT("scroll_stop"); });
+					P->SetItemCursor(At, Owned.Num());
+				}
+				SavedPersonId = 0;
+				if (const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>())
+				{
+					for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+					{
+						if (SavedPersonId == 0 && Master && EvsEquipment::JobOf(Member, Master->Get().UnitTypes) == EEvsJob::Priest)
+						{
+							SavedPersonId = Member.PersonId;	// 神官の仲間（ストップを覚えられる人）
+						}
+					}
+				}
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				const TArray<const FEvsItemDef*> Owned = Inv && Master ? EvsInventoryView::Owned(Inv->GetState(), Master->Get().Items) : TArray<const FEvsItemDef*>();
+				const bool bOnScroll = P && Owned.IsValidIndex(P->GetItemCursor()) && Owned[P->GetItemCursor()]->Id == TEXT("scroll_stop");
+				D = FString::Printf(TEXT("項目 %d（1 持ち物）・巻物を選んでいる %d・神官の人物ID %d"), (int32)Tab(), bOnScroll, SavedPersonId);
+				return Tab() == EEvsMenuTab::Items && bOnScroll && SavedPersonId != 0;
+			} });
+		Steps.Add({ TEXT("Enter でまきものを使うと、覚えさせる人を選ぶ画面になる（巻物はまだ減らない）"), [this]() { Tap(EKeys::Enter); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				D = FString::Printf(TEXT("選ぶ巻物 %s・巻物の数 %d（1 のはず）"), P ? *P->GetScrollTarget().ToString() : TEXT("-"), ItemCount(TEXT("scroll_stop")));
+				return P && P->GetScrollTarget() == FName(TEXT("scroll_stop")) && ItemCount(TEXT("scroll_stop")) == 1;
+			} });
+		Steps.Add({ TEXT("主人公を選んで Enter：職業が違うので断られ、巻物は減らない"),
+			[this]()
+			{
+				UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* Hero = Protagonist();
+				if (P && Hero)
+				{
+					P->SelectPerson(Hero->PersonId);
+				}
+				Tap(EKeys::Enter);
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* Hero = Protagonist();
+				D = FString::Printf(TEXT("巻物の数 %d（1 のはず）・主人公の覚えた魔法 %d・選びが続いている %d"), ItemCount(TEXT("scroll_stop")), Hero ? Hero->LearnedSpells.Num() : -1, P && !P->GetScrollTarget().IsNone());
+				return ItemCount(TEXT("scroll_stop")) == 1 && Hero && Hero->LearnedSpells.Num() == 0 && P && !P->GetScrollTarget().IsNone();
+			} });
+		Steps.Add({ TEXT("神官を選んで Enter：ストップを覚え、巻物が減る"),
+			[this]()
+			{
+				if (UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>())
+				{
+					P->SelectPerson(SavedPersonId);
+				}
+				Tap(EKeys::Enter);
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				const FEvsPartyMember* Member = P ? EvsParty::Find(P->GetRoster(), SavedPersonId) : nullptr;
+				const FEvsUnitTypeDef* Type = Member && Master ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
+				const bool bHasStop = Member && EvsScroll::SpellsOf(*Member, Type).Contains(FName(TEXT("stop")));
+				D = FString::Printf(TEXT("魔法にストップがある %d・巻物の数 %d（0 のはず）・選びが終わった %d"), bHasStop, ItemCount(TEXT("scroll_stop")), P && P->GetScrollTarget().IsNone());
+				return bHasStop && ItemCount(TEXT("scroll_stop")) == 0 && P && P->GetScrollTarget().IsNone();
+			} });
+		Steps.Add({ TEXT("覚えさせた記録を元へ戻す（後片付け）"),
+			[this]()
+			{
+				UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				if (P)
+				{
+					FEvsPartyRoster Roster = P->GetRoster();
+					if (FEvsPartyMember* Member = EvsParty::Find(Roster, SavedPersonId))
+					{
+						Member->LearnedSpells.Reset();
+					}
+					P->SetRoster(Roster);
+				}
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const FEvsPartyMember* Member = P ? EvsParty::Find(P->GetRoster(), SavedPersonId) : nullptr;
+				D = FString::Printf(TEXT("覚えた魔法 %d（0 のはず）"), Member ? Member->LearnedSpells.Num() : -1);
+				return Member && Member->LearnedSpells.Num() == 0;
+			} });
 		Steps.Add({ TEXT("Esc でメニューを閉じると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
 

@@ -151,9 +151,16 @@ public:
 	// マウスで品物の行を直接選ぶ（DEC-191）。範囲の外は何もしない。
 	void SetItemCursor(int32 Index, int32 ItemCount) { if (Index >= 0 && Index < ItemCount) { ItemCursor = Index; } }
 
+	// 巻物を使うとき、覚えさせる人を選んでいる間の巻物（DEC-224）。None なら選んでいない。選んでいる間、持ち物の画面は人の一覧になり、
+	// ↑↓・行に乗せる・クリックで人を選び、Enter・クリックで覚えさせ、Esc・右クリックでやめる。
+	FName GetScrollTarget() const { return ScrollTarget; }
+	void BeginScrollTarget(FName ItemId) { ScrollTarget = ItemId; }
+	void EndScrollTarget() { ScrollTarget = NAME_None; }
+
 	FEvsOnChanged OnChanged;
 
 private:
+	FName ScrollTarget;
 	FEvsPartyRoster Roster;
 	EEvsPartySort Sort = EEvsPartySort::Roster;
 	int32 Filter = 0;

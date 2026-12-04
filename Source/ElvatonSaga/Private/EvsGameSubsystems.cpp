@@ -123,6 +123,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: たま %s の被害（ballDamage）が 0 以下です"), *Item.Id.ToString()));
 		}
+		if (!Item.LearnSpell.IsNone() && !SpellIds.Contains(Item.LearnSpell))
+		{
+			OutErrors.Add(FString::Printf(TEXT("items.json: %s の覚える魔法「%s」が spells.json にありません"), *Item.Id.ToString(), *Item.LearnSpell.ToString()));
+		}
 	}
 	TSet<FString> BehaviorNames;
 	for (const FEvsBehaviorProgram& Program : Behaviors)

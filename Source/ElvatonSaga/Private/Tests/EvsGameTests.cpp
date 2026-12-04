@@ -440,7 +440,17 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 			&& Flare->Power == 1.f && Zan->Power == 2.f && Thunder->Power == 3.f && Flare->MpCost == 0.f && Zan->MpCost == 5.f && Thunder->MpCost == 80.f);
 		const FEvsSpellDef* StopDef = Data.FindSpell(TEXT("stop"));
 		TestTrue(TEXT("ストップは 400 MP（原作の資料）"), StopDef && StopDef->MpCost == 400.f && StopDef->Status == EEvsStatusKind::Stop);
-		TestTrue(TEXT("ゼナは 4 つの魔法と、試しにストップを持つ（巻物の仕組みができるまで。DEC-218）"), Zena && Zena->Spells.Num() == 5 && Zena->Spells.Contains(FName(TEXT("stop"))));
+		TestTrue(TEXT("ゼナは 4 つの魔法を持つ（ストップは巻物で覚える。DEC-218・224）"), Zena && Zena->Spells.Num() == 4 && !Zena->Spells.Contains(FName(TEXT("stop"))));
+		// 巻物の品物（DEC-224）：覚える魔法が spells.json にあり、値段 0（売れない）。
+		for (const TCHAR* ScrollId : { TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder") })
+		{
+			const FEvsItemDef* Scroll = Data.FindItem(ScrollId);
+			TestTrue(FString::Printf(TEXT("%s は覚える魔法を持つ巻物で、売れない"), ScrollId), Scroll && EvsScroll::IsScroll(*Scroll) && Data.FindSpell(Scroll->LearnSpell) && Scroll->Price == 0 && Scroll->Jobs.Num() > 0);
+		}
+		const FEvsItemDef* StopScroll = Data.FindItem(TEXT("scroll_stop"));
+		TestTrue(TEXT("ストップの巻物は神官だけ（魔導師・主人公は不可）"), StopScroll && StopScroll->LearnSpell == FName(TEXT("stop")) && StopScroll->Jobs.Num() == 1 && StopScroll->Jobs[0] == EEvsJob::Priest);
+		const FEvsItemDef* ThunderScroll = Data.FindItem(TEXT("scroll_thunder"));
+		TestTrue(TEXT("サンダーの巻物は魔導師と神官"), ThunderScroll && ThunderScroll->Jobs.Num() == 2 && ThunderScroll->Jobs.Contains(EEvsJob::Mage) && ThunderScroll->Jobs.Contains(EEvsJob::Priest));
 		const FEvsUnitTypeDef* Karon = Data.FindUnitType(TEXT("comp_karon"));
 		TestTrue(TEXT("神官カロンはフレアだけを持つ（ストップは巻物で覚える。DEC-218）"), Karon && Karon->Spells.Num() == 1 && Karon->Spells.Contains(FName(TEXT("flare"))));
 		if (Zena)
@@ -448,7 +458,7 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 			FEvsPartyMember ZenaMember;
 			ZenaMember.UnitType = Zena->Id;
 			const FEvsUnitSpawnParams ZenaParams = EvsGameplay::MakeMemberSpawnParams(*Zena, 0, ZenaMember, INDEX_NONE, Data.Items, Data.Spells);
-			TestTrue(TEXT("人物を出すとき、5 つの魔法の枠になる（メタザンは範囲が広い）"), ZenaParams.Spells.Num() == 5 && ZenaParams.Spells[3].Id == TEXT("meta_zan") && ZenaParams.Spells[3].RadiusCm > ZenaParams.Spells[0].RadiusCm);
+			TestTrue(TEXT("人物を出すとき、4 つの魔法の枠になる（メタザンは範囲が広い）"), ZenaParams.Spells.Num() == 4 && ZenaParams.Spells[3].Id == TEXT("meta_zan") && ZenaParams.Spells[3].RadiusCm > ZenaParams.Spells[0].RadiusCm);
 		}
 		const FEvsPersonDef* FirstMerc = Data.People.FindByPredicate([](const FEvsPersonDef& P) { return P.PersonId == 12; });
 		TestTrue(TEXT("傭兵は原作の名前で、雇うと 100（兵士）"), FirstMerc && FirstMerc->Name == TEXT("ユラト") && !FirstMerc->InitiallyJoined && FirstMerc->HireCost == 100);
@@ -2540,6 +2550,153 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("施設の名前に、使い方（E で使う）が出る"), It->GetLabel().Contains(TEXT("E で使う")));
 	}
 	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// 巻物で魔法を覚える（DEC-224）：覚えられる条件と断る理由、巻物の増減、保存、魔法の枠。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameScrollRulesTest, "Evs.Game.Rules.Scroll", EvsGameTestFlags)
+bool FEvsGameScrollRulesTest::RunTest(const FString& Parameters)
+{
+	auto MakeType = [](const TCHAR* Id, EEvsJob Job, TArray<FName> Spells)
+	{
+		FEvsUnitTypeDef Type;
+		Type.Id = Id;
+		Type.Name = Id;
+		Type.Team = EEvsTeam::Ally;
+		Type.Job = Job;
+		Type.Spells = Spells;
+		return Type;
+	};
+	TArray<FEvsUnitTypeDef> Types;
+	Types.Add(MakeType(TEXT("priest"), EEvsJob::Priest, { TEXT("flare") }));
+	Types.Add(MakeType(TEXT("mage"), EEvsJob::Mage, { TEXT("flare"), TEXT("zan") }));
+	Types.Add(MakeType(TEXT("hero"), EEvsJob::Hero, {}));
+	Types.Add(MakeType(TEXT("full_mage"), EEvsJob::Mage, { TEXT("s1"), TEXT("s2"), TEXT("s3"), TEXT("s4"), TEXT("s5"), TEXT("s6"), TEXT("s7"), TEXT("s8") }));
+	Types.Add(MakeType(TEXT("mage7"), EEvsJob::Mage, { TEXT("s1"), TEXT("s2"), TEXT("s3"), TEXT("s4"), TEXT("s5"), TEXT("s6"), TEXT("s7") }));
+
+	TArray<FEvsSpellDef> Spells;
+	auto AddSpell = [&Spells](const TCHAR* Id, const TCHAR* Name, EEvsStatusKind Status)
+	{
+		FEvsSpellDef Def;
+		Def.Id = Id;
+		Def.Name = Name;
+		Def.Power = Status == EEvsStatusKind::None ? 1.f : 0.f;
+		Def.Status = Status;
+		Def.StatusSec = Status == EEvsStatusKind::None ? 0.f : 5.f;
+		Spells.Add(Def);
+	};
+	AddSpell(TEXT("flare"), TEXT("フレア"), EEvsStatusKind::None);
+	AddSpell(TEXT("stop"), TEXT("ストップ"), EEvsStatusKind::Stop);
+	AddSpell(TEXT("thunder"), TEXT("サンダー"), EEvsStatusKind::None);
+
+	FEvsItemDef StopScroll;
+	StopScroll.Id = TEXT("scroll_stop");
+	StopScroll.Name = TEXT("ストップのまきもの");
+	StopScroll.LearnSpell = TEXT("stop");
+	StopScroll.Jobs = { EEvsJob::Priest };
+	FEvsItemDef ThunderScroll;
+	ThunderScroll.Id = TEXT("scroll_thunder");
+	ThunderScroll.Name = TEXT("サンダーのまきもの");
+	ThunderScroll.LearnSpell = TEXT("thunder");
+	ThunderScroll.Jobs = { EEvsJob::Mage, EEvsJob::Priest };
+	FEvsItemDef Potion;
+	Potion.Id = TEXT("potion");
+	Potion.Name = TEXT("がんやく");
+	TestFalse(TEXT("がんやくは巻物ではない"), EvsScroll::IsScroll(Potion));
+	TestTrue(TEXT("覚える魔法を持つ品は巻物"), EvsScroll::IsScroll(StopScroll));
+
+	auto MakeMember = [](int32 Id, const TCHAR* Name, const TCHAR* Type)
+	{
+		FEvsPartyMember Member;
+		Member.PersonId = Id;
+		Member.Name = Name;
+		Member.UnitType = Type;
+		return Member;
+	};
+	FEvsPartyMember Priest = MakeMember(2, TEXT("神官"), TEXT("priest"));
+	FEvsPartyMember Mage = MakeMember(3, TEXT("魔導師"), TEXT("mage"));
+	FEvsPartyMember Hero = MakeMember(1, TEXT("主人公"), TEXT("hero"));
+	FString Error;
+
+	// 職業：ストップは神官だけ。サンダーは魔導師と神官。
+	TestTrue(TEXT("神官はストップを覚えられる"), EvsScroll::CanLearn(Priest, Types, StopScroll, Error));
+	Error.Reset();
+	TestFalse(TEXT("魔導師はストップを覚えられない"), EvsScroll::CanLearn(Mage, Types, StopScroll, Error));
+	TestTrue(TEXT("断る理由に、人の名前と職業が出る"), Error.Contains(TEXT("魔導師")));
+	Error.Reset();
+	TestFalse(TEXT("主人公はストップを覚えられない"), EvsScroll::CanLearn(Hero, Types, StopScroll, Error));
+	TestTrue(TEXT("魔導師はサンダーを覚えられる"), EvsScroll::CanLearn(Mage, Types, ThunderScroll, Error));
+	TestTrue(TEXT("神官もサンダーを覚えられる"), EvsScroll::CanLearn(Priest, Types, ThunderScroll, Error));
+	Error.Reset();
+	TestFalse(TEXT("種類が分からない人には覚えさせない"), EvsScroll::CanLearn(MakeMember(9, TEXT("だれか"), TEXT("nothing")), Types, StopScroll, Error) || Error.IsEmpty());
+	Error.Reset();
+	TestFalse(TEXT("巻物でない品は覚える品ではない"), EvsScroll::CanLearn(Priest, Types, Potion, Error));
+
+	// 覚えると、魔法が増え、巻物が 1 つ減る。
+	FEvsInventoryState Inventory;
+	EvsInventory::Add(Inventory, StopScroll.Id, 2);
+	FString Message;
+	TestTrue(TEXT("神官が覚える"), EvsScroll::Learn(Priest, Inventory, Types, Spells, StopScroll, Message));
+	TestTrue(TEXT("覚えた魔法の名前がお知らせに出る"), Message.Contains(TEXT("ストップ")));
+	TestTrue(TEXT("覚えた魔法が記録に残る"), Priest.LearnedSpells.Num() == 1 && Priest.LearnedSpells[0] == FName(TEXT("stop")));
+	TestEqual(TEXT("巻物が 1 つ減る"), EvsInventory::GetCount(Inventory, StopScroll.Id), 1);
+	TestTrue(TEXT("魔法の並びは、種類の魔法のあとに覚えた魔法"), EvsScroll::SpellsOf(Priest, &Types[0]) == TArray<FName>({ TEXT("flare"), TEXT("stop") }));
+
+	// 断ったら、巻物も記録も変わらない。
+	Message.Reset();
+	TestFalse(TEXT("もう覚えていると断る"), EvsScroll::Learn(Priest, Inventory, Types, Spells, StopScroll, Message));
+	TestTrue(TEXT("理由が出る"), !Message.IsEmpty());
+	TestEqual(TEXT("断ると巻物は減らない"), EvsInventory::GetCount(Inventory, StopScroll.Id), 1);
+	TestEqual(TEXT("断ると覚えた魔法は増えない"), Priest.LearnedSpells.Num(), 1);
+	Message.Reset();
+	TestFalse(TEXT("職業が違うと断る"), EvsScroll::Learn(Mage, Inventory, Types, Spells, StopScroll, Message));
+	TestEqual(TEXT("職業違いで断っても巻物は減らない"), EvsInventory::GetCount(Inventory, StopScroll.Id), 1);
+	TestEqual(TEXT("職業違いで断ると覚えない"), Mage.LearnedSpells.Num(), 0);
+	FEvsInventoryState Empty;
+	FEvsPartyMember Priest2 = MakeMember(4, TEXT("神官2"), TEXT("priest"));
+	Message.Reset();
+	TestFalse(TEXT("巻物を持っていなければ覚えられない"), EvsScroll::Learn(Priest2, Empty, Types, Spells, StopScroll, Message));
+	TestEqual(TEXT("持っていなければ覚えない"), Priest2.LearnedSpells.Num(), 0);
+
+	// 魔法は 8 つまで。
+	FEvsPartyMember Full = MakeMember(5, TEXT("満杯"), TEXT("full_mage"));
+	EvsInventory::Add(Inventory, ThunderScroll.Id, 3);
+	Message.Reset();
+	TestFalse(TEXT("魔法が 8 つで満杯なら断る"), EvsScroll::Learn(Full, Inventory, Types, Spells, ThunderScroll, Message));
+	TestTrue(TEXT("満杯の理由に 8 が出る"), Message.Contains(TEXT("8")));
+	TestEqual(TEXT("満杯で断っても巻物は減らない"), EvsInventory::GetCount(Inventory, ThunderScroll.Id), 3);
+	FEvsPartyMember Seven = MakeMember(6, TEXT("7つ"), TEXT("mage7"));
+	TestTrue(TEXT("7 つなら 8 つ目を覚えられる"), EvsScroll::Learn(Seven, Inventory, Types, Spells, ThunderScroll, Message));
+	TestEqual(TEXT("8 つになる"), EvsScroll::SpellsOf(Seven, &Types[4]).Num(), EvsScroll::MaxSpells);
+	TestFalse(TEXT("8 つになったら、次は断る"), EvsScroll::Learn(Seven, Inventory, Types, Spells, ThunderScroll, Message));
+	TestEqual(TEXT("巻物は覚えた分だけ減る"), EvsInventory::GetCount(Inventory, ThunderScroll.Id), 2);
+
+	// 保存：覚えた魔法が残る。欄が無い古い保存は空で読める。
+	FEvsSaveData Data;
+	Data.FormatVersion = EvsSave::CurrentFormatVersion;
+	Hero.Protagonist = true;
+	Data.Roster.Members.Add(Hero);
+	Data.Roster.Members.Add(Priest);
+	FString Json;
+	TestTrue(TEXT("保存の文を作れる"), EvsSave::ToJson(Data, Json));
+	FEvsSaveData Loaded;
+	TestTrue(TEXT("読み戻せる"), EvsSave::FromJson(Json, Loaded, Error));
+	TestTrue(TEXT("覚えた魔法が保存される"), Loaded.Roster.Members.Num() == 2 && Loaded.Roster.Members[1].LearnedSpells.Num() == 1 && Loaded.Roster.Members[1].LearnedSpells[0] == FName(TEXT("stop")));
+	FString Old = Json;
+	if (TestTrue(TEXT("保存の文に覚えた魔法の欄がある"), Old.Contains(TEXT("\"learnedSpells\""))))
+	{
+		Old.ReplaceInline(TEXT("\"learnedSpells\""), TEXT("\"unusedOldField\""));
+		FEvsSaveData OldLoaded;
+		TestTrue(TEXT("覚えた魔法の欄が無い古い保存も読める"), EvsSave::FromJson(Old, OldLoaded, Error));
+		TestTrue(TEXT("欄が無ければ空"), OldLoaded.Roster.Members.Num() == 2 && OldLoaded.Roster.Members[1].LearnedSpells.Num() == 0);
+	}
+
+	// 出撃：種類の魔法に覚えた魔法が足され、魔法の枠になる。
+	const FEvsUnitSpawnParams Learned = EvsGameplay::MakeMemberSpawnParams(Types[0], 0, Priest, INDEX_NONE, TArray<FEvsItemDef>(), Spells);
+	TestTrue(TEXT("出撃の魔法の枠は、フレアとストップ"), Learned.Spells.Num() == 2 && Learned.Spells[0].Id == FName(TEXT("flare")) && Learned.Spells[1].Id == FName(TEXT("stop")));
+	TestTrue(TEXT("ストップの枠はストップの効き目を持つ"), Learned.Spells.Num() == 2 && Learned.Spells[1].Status == EEvsStatusKind::Stop);
+	const FEvsUnitSpawnParams NotLearned = EvsGameplay::MakeMemberSpawnParams(Types[0], 0, Priest2, INDEX_NONE, TArray<FEvsItemDef>(), Spells);
+	TestEqual(TEXT("覚えていない人は、種類の魔法だけ"), NotLearned.Spells.Num(), 1);
 	return true;
 }
 

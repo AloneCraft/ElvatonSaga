@@ -2058,7 +2058,12 @@ float EvsGrowth::MemberScale(const FEvsPartyMember& Member)
 
 void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs)
 {
-	for (const FName Id : Type.Spells)
+	AddSpells(Params, Type.Spells, SpellDefs);
+}
+
+void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const TArray<FName>& SpellIds, const TArray<FEvsSpellDef>& SpellDefs)
+{
+	for (const FName Id : SpellIds)
 	{
 		const FEvsSpellDef* Def = SpellDefs.FindByPredicate([Id](const FEvsSpellDef& D) { return D.Id == Id; });
 		if (!Def)
@@ -2084,7 +2089,7 @@ FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Ty
 {
 	const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
 	FEvsUnitSpawnParams Params = MakeSpawnParams(Type, TypeIndex, Member.Level, BehaviorIndex, Bonus, EvsGrowth::MemberScale(Member));
-	AddSpells(Params, Type, SpellDefs);
+	AddSpells(Params, EvsScroll::SpellsOf(Member, &Type), SpellDefs);	// 種類の魔法に、巻物で覚えた魔法を足す（DEC-224）
 	if (Member.bMercenary)
 	{
 		Params.MaxHp = EvsGrowth::RankMaxHp(Member.Rank) + Bonus.MaxHp;
@@ -2348,4 +2353,78 @@ int32 EvsBump::PickVariant(int32 Previous, uint32 Roll, int32 Count)
 	// 前の番号を除いた Count-1 個から選ぶ。
 	const int32 Pick = static_cast<int32>(Roll % static_cast<uint32>(Count - 1));
 	return Pick >= Previous ? Pick + 1 : Pick;
+}
+
+// ---------------- EvsScroll ----------------
+
+bool EvsScroll::IsScroll(const FEvsItemDef& Item)
+{
+	return !Item.LearnSpell.IsNone();
+}
+
+TArray<FName> EvsScroll::SpellsOf(const FEvsPartyMember& Member, const FEvsUnitTypeDef* Type)
+{
+	TArray<FName> Out;
+	if (Type)
+	{
+		for (const FName Id : Type->Spells)
+		{
+			Out.AddUnique(Id);
+		}
+	}
+	for (const FName Id : Member.LearnedSpells)
+	{
+		Out.AddUnique(Id);
+	}
+	return Out;
+}
+
+bool EvsScroll::CanLearn(const FEvsPartyMember& Member, const TArray<FEvsUnitTypeDef>& Types, const FEvsItemDef& Item, FString& OutError)
+{
+	if (!IsScroll(Item))
+	{
+		OutError = FString::Printf(TEXT("%s は魔法を覚える品物ではありません"), *Item.Name);
+		return false;
+	}
+	const FEvsUnitTypeDef* Type = Types.FindByPredicate([&Member](const FEvsUnitTypeDef& T) { return T.Id == Member.UnitType; });
+	if (!Type)
+	{
+		OutError = FString::Printf(TEXT("%s の種類が分かりません"), *Member.Name);
+		return false;
+	}
+	if (Item.Jobs.Num() > 0 && !Item.Jobs.Contains(Type->Job))
+	{
+		OutError = FString::Printf(TEXT("%s（%s）は、%s では魔法を覚えられません"), *Member.Name, EvsEquipment::JobName(Type->Job), *Item.Name);
+		return false;
+	}
+	const TArray<FName> Have = SpellsOf(Member, Type);
+	if (Have.Contains(Item.LearnSpell))
+	{
+		OutError = FString::Printf(TEXT("%s は、もうその魔法を覚えています"), *Member.Name);
+		return false;
+	}
+	if (Have.Num() >= MaxSpells)
+	{
+		OutError = FString::Printf(TEXT("%s は、もう魔法を %d つ覚えていて、これ以上は覚えられません"), *Member.Name, MaxSpells);
+		return false;
+	}
+	return true;
+}
+
+bool EvsScroll::Learn(FEvsPartyMember& Member, FEvsInventoryState& Inventory, const TArray<FEvsUnitTypeDef>& Types, const TArray<FEvsSpellDef>& Spells, const FEvsItemDef& Item, FString& OutMessage)
+{
+	if (!CanLearn(Member, Types, Item, OutMessage))
+	{
+		return false;
+	}
+	// 先に巻物を減らせるか確かめる（減らせないのに覚えることを防ぐ）。
+	if (!EvsInventory::Remove(Inventory, Item.Id, 1))
+	{
+		OutMessage = FString::Printf(TEXT("%s を持っていません"), *Item.Name);
+		return false;
+	}
+	Member.LearnedSpells.Add(Item.LearnSpell);
+	const FEvsSpellDef* Def = Spells.FindByPredicate([&Item](const FEvsSpellDef& S) { return S.Id == Item.LearnSpell; });
+	OutMessage = FString::Printf(TEXT("%s は「%s」を覚えた"), *Member.Name, Def ? *Def->Name : *Item.LearnSpell.ToString());
+	return true;
 }

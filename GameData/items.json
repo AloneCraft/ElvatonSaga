@@ -507,6 +507,38 @@
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0
+    },
+    {
+      "id": "scroll_stop",
+      "name": "ストップのまきもの",
+      "kind": "Consumable",
+      "price": 0,
+      "learnSpell": "stop",
+      "jobs": [
+        "Priest"
+      ]
+    },
+    {
+      "id": "scroll_thunder",
+      "name": "サンダーのまきもの",
+      "kind": "Consumable",
+      "price": 0,
+      "learnSpell": "thunder",
+      "jobs": [
+        "Mage",
+        "Priest"
+      ]
+    },
+    {
+      "id": "scroll_meta_thunder",
+      "name": "メタサンダーのまきもの",
+      "kind": "Consumable",
+      "price": 0,
+      "learnSpell": "meta_thunder",
+      "jobs": [
+        "Mage",
+        "Priest"
+      ]
     }
   ]
 }

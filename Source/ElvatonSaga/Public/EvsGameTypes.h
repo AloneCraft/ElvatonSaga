@@ -61,6 +61,9 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() float RangeM = 0.f;
 	// 鎧・兜・盾：持てる職業。空なら誰でも（DEC-174。原作では鎧と兜は人ごとに違う）。
 	UPROPERTY() TArray<EEvsJob> Jobs;
+	// まきもの（消耗品）：使うと覚える魔法（spells.json の id。DEC-224）。空なら、まきものではない。
+	// 覚えられる職業は Jobs で決める（空なら誰でも）。
+	UPROPERTY() FName LearnSpell;
 };
 
 // 戦闘の「はなす」の台詞（DEC-176。GameData/battle_talk.json）。
@@ -395,6 +398,9 @@ struct ELVATONSAGA_API FEvsPartyMember
 	// 傭兵の階級（1〜10）と、いまの階級になってからの経験値（原作どおり、戦うと上がる。DEC-174）。
 	UPROPERTY() int32 Rank = 1;
 	UPROPERTY() int32 RankExp = 0;
+	// まきもので覚えた魔法（spells.json の id。覚えた順。DEC-224）。種類の魔法（unit_types の spells）に足して魔法の枠を作る。
+	// 古い保存に無ければ空。
+	UPROPERTY() TArray<FName> LearnedSpells;
 };
 
 // 管理画面の一覧（仕様書 14.04、DEC-161・171）。選択は人物ID で持つ。
