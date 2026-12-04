@@ -2946,8 +2946,8 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		OutMessage = Units->AreAllySpellsAllowed() ? TEXT("まほう：魔法を使え（魔導師が MP を使って唱える）") : TEXT("まほう：なにもつかわない（魔法を唱えさせない）");
 		return true;
 	case EEvsBattleCommand::Treasure:
-		OutMessage = TEXT("たから：たからを持っていない（たからの品はまだ無い）");
-		return false;
+		// 戦いで使えるたからはまもりふだだけ（原作どおり。DEC-229 の (14)）。
+		return UseMamorifuda(OutMessage);
 	case EEvsBattleCommand::Mercenary:
 		OutMessage = TEXT("ようへい：傭兵への指示はまだ作っていない（「仲間」の画面の号令を使う）");
 		return false;
@@ -3067,6 +3067,73 @@ bool AEvsGameMode::ThrowBall(FString& OutMessage)
 		Battle->SetSelectedBall(FName());	// 使い切った。次は持っているうちの最初の種類
 	}
 	OutMessage = FString::Printf(TEXT("%s を投げた（残り %d）"), *Ball->Name, Left);
+	return true;
+}
+
+bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Units || !Inventory || !Master)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	// 持っている札のうち、マスターデータの順で最初の物。1 枚も無ければ、大技を持つ品の最初の物で理由を出す。
+	const TArray<const FEvsItemDef*> Owned = EvsCharm::Owned(Inventory->GetState(), Master->Get().Items);
+	const FEvsItemDef* Charm = Owned.Num() > 0 ? Owned[0] : nullptr;
+	if (!Charm)
+	{
+		for (const FEvsItemDef& Item : Master->Get().Items)
+		{
+			if (EvsCharm::IsCharm(Item))
+			{
+				Charm = &Item;
+				break;
+			}
+		}
+	}
+	if (!Charm)
+	{
+		OutMessage = TEXT("たから：戦いで使えるたからが無い");
+		return false;
+	}
+	float LeaderHp = 0.f;
+	float LeaderMaxHp = 0.f;
+	const bool bHeroAlive = Units->GetLeaderUnitId() != 0 && Units->GetUnitHealth(Units->GetLeaderUnitId(), LeaderHp, LeaderMaxHp) && LeaderHp > 0.f;
+	FString Error;
+	if (!EvsCharm::CanUse(*Charm, Inventory->GetCount(Charm->Id), bHeroAlive, Error))
+	{
+		OutMessage = FString::Printf(TEXT("たから：%s"), *Error);
+		return false;
+	}
+	// 周り（水平）の敵すべて。
+	const FVector Origin = Units->GetLeaderLocation();
+	TArray<EvsBall::FCandidate> Candidates;
+	Units->SpatialHash.ForEachInRadius(Origin, static_cast<double>(Charm->CharmRadiusM) * 100.0, [&](const FEvsSpatialEntry& Entry, double)
+	{
+		if (Entry.Team == EEvsTeam::Enemy)
+		{
+			Candidates.Add({ Entry.UnitId, Entry.Location });
+		}
+	});
+	const float Damage = EvsCharm::Damage(*Charm);
+	int32 Hit = 0;
+	for (const int32 TargetId : EvsCharm::PickTargets(Origin, Charm->CharmRadiusM, Candidates))
+	{
+		// たまと同じ弾の仕組みで、固定の被害（守りを引かない）を必ず当てる。ほぼ即座に着く。
+		if (Units->QueueThrownBall(Origin, TargetId, Damage, EvsCharm::SpeedCm, Units->GetLeaderUnitId()))
+		{
+			++Hit;
+		}
+	}
+	if (Hit == 0 || !Inventory->RemoveItem(Charm->Id, 1))
+	{
+		OutMessage = FString::Printf(TEXT("たから：%s の大技が届く所（%.0fm）に敵がいない"), *Charm->Name, Charm->CharmRadiusM);
+		return false;
+	}
+	OutMessage = FString::Printf(TEXT("%s の大技！ 周りの敵 %d 体に %.0f の被害（残り %d 枚）"), *Charm->Name, Hit, Damage, Inventory->GetCount(Charm->Id));
 	return true;
 }
 

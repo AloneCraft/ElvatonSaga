@@ -123,6 +123,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: たま %s の被害（ballDamage）が 0 以下です"), *Item.Id.ToString()));
 		}
+		if (Item.CharmDamage < 0.f || Item.CharmRadiusM < 0.f || (Item.CharmDamage > 0.f && Item.CharmRadiusM <= 0.f))
+		{
+			OutErrors.Add(FString::Printf(TEXT("items.json: %s の大技の被害（charmDamage）と半径（charmRadiusM）が正しくありません（被害があるなら半径も 0 より大きく）"), *Item.Id.ToString()));
+		}
 		if (!Item.LearnSpell.IsNone() && !SpellIds.Contains(Item.LearnSpell))
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: %s の覚える魔法「%s」が spells.json にありません"), *Item.Id.ToString(), *Item.LearnSpell.ToString()));

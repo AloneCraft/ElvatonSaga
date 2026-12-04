@@ -892,6 +892,8 @@
       "kind": "KeyItem",
       "healAmount": 0,
       "price": 0,
+      "charmDamage": 500,
+      "charmRadiusM": 8,
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0
