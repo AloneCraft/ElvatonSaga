@@ -477,7 +477,21 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
 			&& Zena->Attack == 110.f && Zena->Defense == 145.f && Zena->Agility == 110.f && Zena->Character);
 		// 魔法（DEC-213）：ゼナはフレア・ザン・メタフレア・メタザン、神官はフレアとストップ。
-		TestEqual(TEXT("魔法の定義は 7 つ（フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ。DEC-218）"), Data.Spells.Num(), 7);
+		TestEqual(TEXT("魔法の定義は 8 つ（フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ・タイフーン。DEC-218・229）"), Data.Spells.Num(), 8);
+		{
+			// タイフーン（DEC-229 の (12)）：敵 1 人にいちばん強い魔法（威力【仮】5）。メタサンダーは大勢向けのまま。
+			const FEvsSpellDef* Typhoon = Data.FindSpell(TEXT("typhoon"));
+			const FEvsSpellDef* Thunder1 = Data.FindSpell(TEXT("thunder"));
+			const FEvsSpellDef* MetaThunder1 = Data.FindSpell(TEXT("meta_thunder"));
+			TestTrue(TEXT("タイフーンは威力 5・敵 1 人向け（サンダーと同じ小さな範囲）・MP はサンダーより多い・状態異常なし"), Typhoon && Thunder1
+				&& Typhoon->Power == 5.f && Typhoon->RadiusM == Thunder1->RadiusM && Typhoon->MpCost > Thunder1->MpCost && Typhoon->Status == EEvsStatusKind::None);
+			TestTrue(TEXT("威力は魔法の中でいちばん強い"), Typhoon && !Data.Spells.ContainsByPredicate([Typhoon](const FEvsSpellDef& S) { return S.Power > Typhoon->Power; }));
+			TestTrue(TEXT("メタサンダーは大勢向けのまま（威力 3・広い範囲）"), MetaThunder1 && MetaThunder1->Power == 3.f && MetaThunder1->RadiusM > Typhoon->RadiusM);
+			const FEvsItemDef* TyphoonScroll = Data.FindItem(TEXT("scroll_typhoon"));
+			const FEvsItemDef* ThunderScroll1 = Data.FindItem(TEXT("scroll_thunder"));
+			TestTrue(TEXT("タイフーンの巻物はタイフーンを覚えさせる巻物で、覚えられる職はサンダーの巻物と同じ"), TyphoonScroll && ThunderScroll1 && EvsScroll::IsScroll(*TyphoonScroll)
+				&& TyphoonScroll->LearnSpell == FName(TEXT("typhoon")) && TyphoonScroll->Jobs == ThunderScroll1->Jobs);
+		}
 		const FEvsSpellDef* Flare = Data.FindSpell(TEXT("flare"));
 		const FEvsSpellDef* Zan = Data.FindSpell(TEXT("zan"));
 		const FEvsSpellDef* Thunder = Data.FindSpell(TEXT("thunder"));
@@ -494,7 +508,7 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("ストップは 400 MP（原作の資料）"), StopDef && StopDef->MpCost == 400.f && StopDef->Status == EEvsStatusKind::Stop);
 		TestTrue(TEXT("ゼナは 4 つの魔法を持つ（ストップは巻物で覚える。DEC-218・224）"), Zena && Zena->Spells.Num() == 4 && !Zena->Spells.Contains(FName(TEXT("stop"))));
 		// 巻物の品物（DEC-224）：覚える魔法が spells.json にあり、値段 0（売れない）。
-		for (const TCHAR* ScrollId : { TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder") })
+		for (const TCHAR* ScrollId : { TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder"), TEXT("scroll_typhoon") })
 		{
 			const FEvsItemDef* Scroll = Data.FindItem(ScrollId);
 			TestTrue(FString::Printf(TEXT("%s は覚える魔法を持つ巻物で、売れない"), ScrollId), Scroll && EvsScroll::IsScroll(*Scroll) && Data.FindSpell(Scroll->LearnSpell) && Scroll->Price == 0 && Scroll->Jobs.Num() > 0);
@@ -1318,6 +1332,43 @@ bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
 }
 
 // ---------------- 店・宿・雇用（形だけ）----------------
+
+// いずみ（DEC-229 の (11)）：同行中の全員の体力が全快し、毒と MP は戻らない。戦闘不能の人は戻らない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameSpringRulesTest, "Evs.Game.Rules.Spring", EvsGameTestFlags)
+bool FEvsGameSpringRulesTest::RunTest(const FString& Parameters)
+{
+	auto Make = [](float Hp, float MaxHp, float Mp, float MaxMp, int32 Poison)
+	{
+		EvsSpring::FVitals V;
+		V.Hp = Hp;
+		V.MaxHp = MaxHp;
+		V.Mp = Mp;
+		V.MaxMp = MaxMp;
+		V.PoisonLevel = Poison;
+		return V;
+	};
+	TArray<EvsSpring::FVitals> Party;
+	Party.Add(Make(10.f, 100.f, 5.f, 50.f, 2));	// 傷つき・MP 減り・毒
+	Party.Add(Make(100.f, 100.f, 0.f, 30.f, 0));	// すでに全快
+	Party.Add(Make(1.f, 80.f, 30.f, 30.f, 1));		// 瀕死・毒
+	Party.Add(Make(0.f, 60.f, 7.f, 40.f, 0));		// 戦闘不能
+	const TArray<EvsSpring::FVitals> Before = Party;
+
+	TestEqual(TEXT("体力が戻った人数は、傷ついていた生きている人の数"), EvsSpring::Apply(Party), 2);
+	TestEqual(TEXT("傷ついた人の体力が全快する"), Party[0].Hp, 100.f);
+	TestEqual(TEXT("瀕死の人も全快する"), Party[2].Hp, 80.f);
+	TestEqual(TEXT("すでに全快の人は変わらない"), Party[1].Hp, 100.f);
+	TestEqual(TEXT("戦闘不能の人は生き返らない"), Party[3].Hp, 0.f);
+	for (int32 Index = 0; Index < Party.Num(); ++Index)
+	{
+		TestTrue(*FString::Printf(TEXT("%d 人目：MP・毒・最大値は変わらない"), Index),
+			Party[Index].Mp == Before[Index].Mp && Party[Index].MaxMp == Before[Index].MaxMp && Party[Index].PoisonLevel == Before[Index].PoisonLevel && Party[Index].MaxHp == Before[Index].MaxHp);
+	}
+	TestEqual(TEXT("もう一度触れても、戻る人はいない（再実行しても同じ）"), EvsSpring::Apply(Party), 0);
+	TArray<EvsSpring::FVitals> Empty;
+	TestEqual(TEXT("同行者がいなくても壊れない"), EvsSpring::Apply(Empty), 0);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameServicesRulesTest, "Evs.Game.Rules.Services", EvsGameTestFlags)
 bool FEvsGameServicesRulesTest::RunTest(const FString& Parameters)

@@ -40,6 +40,19 @@
       "mpCost": 80
     },
     {
+      "id": "typhoon",
+      "name": "タイフーン",
+      "power": 5.0,
+      "radiusM": 1.0,
+      "rangeM": 14.0,
+      "cooldownSec": 6.0,
+      "element": "None",
+      "status": "None",
+      "statusSec": 0.0,
+      "statusMagnitude": 0.0,
+      "mpCost": 200
+    },
+    {
       "id": "meta_flare",
       "name": "メタフレア",
       "power": 1.0,

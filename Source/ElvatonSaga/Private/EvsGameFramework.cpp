@@ -244,6 +244,10 @@ void AEvsServicePoint::BeginPlay()
 	{
 		Color = FLinearColor(0.85f, 0.85f, 0.95f);
 	}
+	else if (Def.Kind == EEvsServiceKind::Spring)
+	{
+		Color = FLinearColor(0.25f, 0.65f, 0.95f);
+	}
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -253,7 +257,8 @@ void AEvsServicePoint::BeginPlay()
 FString AEvsServicePoint::GetLabel() const
 {
 	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場")
-		: Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる・記録する") : Def.Kind == EEvsServiceKind::SoulVault ? TEXT("記録する") : TEXT("店");
+		: Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる・記録する") : Def.Kind == EEvsServiceKind::SoulVault ? TEXT("記録する")
+		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : TEXT("店");
 	if (Def.Kind == EEvsServiceKind::Recruiter)
 	{
 		// 雇う前に維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
@@ -2604,6 +2609,39 @@ void AEvsGameMode::HealAllAllies()
 	}
 }
 
+int32 AEvsGameMode::HealAlliesAtSpring()
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Units)
+	{
+		return 0;
+	}
+	TArray<int32> UnitIds;
+	CompanionUnitByPerson.GenerateValueArray(UnitIds);
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		UnitIds.Add(It->GetUnitId());
+	}
+	// 体力だけを写して、純粋な決まりで全快させ、体力だけを書き戻す（MP と毒は触らない）。
+	TArray<int32> Ids;
+	TArray<EvsSpring::FVitals> Party;
+	for (const int32 UnitId : UnitIds)
+	{
+		EvsSpring::FVitals Vitals;
+		if (UnitId != 0 && Units->GetUnitHealth(UnitId, Vitals.Hp, Vitals.MaxHp))
+		{
+			Ids.Add(UnitId);
+			Party.Add(Vitals);
+		}
+	}
+	const int32 Healed = EvsSpring::Apply(Party);
+	for (int32 Index = 0; Index < Ids.Num(); ++Index)
+	{
+		Units->SetUnitHealth(Ids[Index], Party[Index].Hp);
+	}
+	return Healed;
+}
+
 bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 {
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
@@ -2647,6 +2685,14 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 			Down > 0 ? *FString::Printf(TEXT("（戦闘不能の仲間 %d 人はマジックギルドで生き返らせる）"), Down) : TEXT(""));
 		AutoSave(TEXT("宿に泊まった"));
 		return true;
+	}
+	case EEvsServiceKind::Spring:
+	{
+		// いずみ（DEC-229 の (11)）：お金は要らない。体力だけが全快し、毒と MP は戻らない。
+		const int32 Healed = HealAlliesAtSpring();
+		OutMessage = Healed > 0 ? FString::Printf(TEXT("%s：同行している %d 人の体力が全快した（毒と MP は戻らない）"), *Def->Name, Healed)
+			: FString::Printf(TEXT("%s：体力を戻す人はいない"), *Def->Name);
+		return Healed > 0;
 	}
 	case EEvsServiceKind::SoulVault:
 	{

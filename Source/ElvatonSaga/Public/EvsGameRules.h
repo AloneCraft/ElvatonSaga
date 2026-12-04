@@ -352,6 +352,23 @@ namespace EvsServices
 	ELVATONSAGA_API bool ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError);
 }
 
+// いずみ（DEC-229 の (11)）：触れると同行中の全員の体力が全快する。毒と MP は戻らない（宿とは違う）。
+// 戦闘不能の人は生き返らない（宿と同じ。マジックギルドで生き返らせる。DEC-174）。
+namespace EvsSpring
+{
+	// 泉の効き目を決めるための、1 人分の体力・MP・毒の写し。
+	struct FVitals
+	{
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		float Mp = 0.f;
+		float MaxMp = 0.f;
+		int32 PoisonLevel = 0;
+	};
+	// 全員へ泉の効き目を当てる。体力が 0 より大きい人の体力を最大まで戻し、MP と毒は変えない。体力が全快した人数を返す。
+	ELVATONSAGA_API int32 Apply(TArray<FVitals>& Party);
+}
+
 // 会話と物語の進み具合（仕様書 03・14.10）。【暫定】形だけ。
 namespace EvsDialogue
 {
