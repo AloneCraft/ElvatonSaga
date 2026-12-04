@@ -469,7 +469,7 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 			TestTrue(*FString::Printf(TEXT("%s に邪悪の印は無い"), Id), Plain && !Plain->Evil);
 		}
 	}
-	TestEqual(TEXT("人物は 41 人（主人公・原作の仲間 10 人・原作の名前の傭兵 30 人。DEC-213）"), Data.People.Num(), 41);
+	TestEqual(TEXT("人物は 43 人（主人公・原作の仲間 10 人・原作の名前の傭兵 32 人。DEC-213。バコタとタッカは原作の ROM の名前の一覧から足した）"), Data.People.Num(), 43);
 	{
 		const FEvsUnitTypeDef* Zena = Data.FindUnitType(TEXT("comp_zena"));
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
