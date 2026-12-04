@@ -296,7 +296,8 @@ namespace EvsBall
 	// 後ろの敵・遠い敵・向きが無いときは選ばない。距離と角度の境目はふくむ。
 	ELVATONSAGA_API int32 PickTarget(const FVector& Origin, const FVector2D& Forward, const TArray<FCandidate>& Candidates);
 	// 当たったときの被害：たまの被害 − 敵の守り ÷ 2（最低 1）。守りを引かないたま（けむりだま）は、たまの被害そのまま。
-	ELVATONSAGA_API float Damage(const FEvsItemDef& Ball, float TargetDefense);
+	// 邪悪の印のある敵（bTargetEvil）には、その被害にたまの「邪悪への倍率」を掛ける（ボアのたね 3 倍。DEC-229）。アダンのみなど倍率 1 のたまは変わらない。
+	ELVATONSAGA_API float Damage(const FEvsItemDef& Ball, float TargetDefense, bool bTargetEvil = false);
 	// 持っているたま（1 個以上）を、マスターデータの順に。
 	ELVATONSAGA_API TArray<const FEvsItemDef*> Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items);
 	// 投げるたまの種類：選んでいる種類を持っていればそれ、持っていなければ持っているうちの最初の種類。たまが無ければ空。

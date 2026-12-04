@@ -3033,12 +3033,17 @@ bool AEvsGameMode::ThrowBall(FString& OutMessage)
 	const FVector Origin = Units->GetLeaderLocation();
 	TArray<EvsBall::FCandidate> Candidates;
 	TMap<int32, float> DefenseById;
+	TSet<int32> EvilIds;	// 邪悪の印のある敵（種類の番号はマスターデータの並び順。DEC-229）
 	Units->SpatialHash.ForEachInRadius(Origin, EvsBall::RangeCm, [&](const FEvsSpatialEntry& Entry, double)
 	{
 		if (Entry.Team == EEvsTeam::Enemy)
 		{
 			Candidates.Add({ Entry.UnitId, Entry.Location });
 			DefenseById.Add(Entry.UnitId, Entry.Defense);
+			if (Master->Get().UnitTypes.IsValidIndex(Entry.TypeIndex) && Master->Get().UnitTypes[Entry.TypeIndex].Evil)
+			{
+				EvilIds.Add(Entry.UnitId);
+			}
 		}
 	});
 	// 向きは主人公のアクターの向き（人物の表は毎フレーム写すので、向けた直後は古いことがある）。アクターのいない自動試験は人物の表の向き。
@@ -3050,7 +3055,7 @@ bool AEvsGameMode::ThrowBall(FString& OutMessage)
 		OutMessage = TEXT("たまを投げる相手がいない");
 		return false;
 	}
-	const float Damage = EvsBall::Damage(*Ball, DefenseById.FindRef(TargetId));
+	const float Damage = EvsBall::Damage(*Ball, DefenseById.FindRef(TargetId), EvilIds.Contains(TargetId));
 	if (!Units->QueueThrownBall(Origin, TargetId, Damage, EvsBall::SpeedCm, Units->GetLeaderUnitId(), Ball->BallIgnoresDefense) || !Inventory->RemoveItem(Ball->Id, 1))
 	{
 		OutMessage = TEXT("たまを投げる相手がいない");

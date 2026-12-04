@@ -51,6 +51,7 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() int32 CurePoison = 0;	// 消耗品：使うと全員の毒の重さをこの段だけ下げる（どくけし。DEC-209）
 	UPROPERTY() float BallDamage = 0.f;	// たま：投げて当たったときの被害の元（【仮】。DEC-223）
 	UPROPERTY() bool BallIgnoresDefense = false;	// たま：敵の守りを引かない（けむりだま。【仮】）
+	UPROPERTY() float EvilMultiplier = 1.f;	// たま：邪悪の印のある敵への被害の倍率（ボアのたね 3。1 ならふつう。DEC-229）
 	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）
 	UPROPERTY() int32 Price = 0;
 	// 装備品：付けると足される能力（仕様書 10.08）。原作の品は原作の値（DEC-220）。仮の品（古びた剣など）は仮。
@@ -165,6 +166,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() int32 PoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（0 なら毒なし。DEC-209）
 	UPROPERTY() float DamageTakenScale = 1.f;	// 受ける被害の倍率（0 なら無敵。ラゴンの影。DEC-230）。けむりだまだけは通る
 	UPROPERTY() bool DeathGaze = false;	// 即死の目（デスアイ。目が光って 2 秒後に、正面 10m の相手が即死する。説明書の伝承 0 章の (2)）
+	UPROPERTY() bool Evil = false;		// 邪悪の印（魔のものとゾーンの手下のボス。ボアのたねが強く効く。DEC-229・230）
 	UPROPERTY() int32 BookNo = 0;		// 図鑑の番号
 	// 仮の見た目（DEC-178）。VisualShape が空なら、陣営の円柱やマネキンで描く。Cube・Sphere・Cylinder・Cone。
 	UPROPERTY() FString VisualShape;

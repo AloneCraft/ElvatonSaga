@@ -446,6 +446,29 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("GameData を読める"), bLoaded);
 	TestTrue(TEXT("品物がある"), Data.Items.Num() > 0);
 	TestTrue(TEXT("単位の種類がある"), Data.UnitTypes.Num() > 0);
+	{
+		// 邪悪の印（DEC-229・230）：ゾーンの手下のボスと魔のものに付け、ラゴンの影・ふつうの獣や味方には付けない。
+		for (const TCHAR* Id : { TEXT("mon_r044"), TEXT("mon_r102"), TEXT("mon_r100"), TEXT("mon_r092"), TEXT("mon_r094"), TEXT("mon_r096"), TEXT("mon_r099"), TEXT("mon_r095"), TEXT("mon_r101") })
+		{
+			const FEvsUnitTypeDef* Boss = Data.FindUnitType(Id);
+			TestTrue(*FString::Printf(TEXT("ゾーンの手下のボス %s に邪悪の印がある"), Id), Boss && Boss->Evil);
+		}
+		for (const TCHAR* Id : { TEXT("mon_031"), TEXT("mon_076"), TEXT("mon_077"), TEXT("mon_083"), TEXT("mon_r093") })
+		{
+			const FEvsUnitTypeDef* Fiend = Data.FindUnitType(Id);
+			TestTrue(*FString::Printf(TEXT("魔のもの %s に邪悪の印がある"), Id), Fiend && Fiend->Evil);
+		}
+		for (const TCHAR* Id : { TEXT("mon_r015"), TEXT("mon_r016") })
+		{
+			const FEvsUnitTypeDef* Shadow = Data.FindUnitType(Id);
+			TestTrue(*FString::Printf(TEXT("ラゴンの影 %s に邪悪の印は無い（ラゴン本人ではない）"), Id), Shadow && !Shadow->Evil);
+		}
+		for (const TCHAR* Id : { TEXT("mon_001"), TEXT("mon_002"), TEXT("hero"), TEXT("ally_fighter"), TEXT("enemy_grunt") })
+		{
+			const FEvsUnitTypeDef* Plain = Data.FindUnitType(Id);
+			TestTrue(*FString::Printf(TEXT("%s に邪悪の印は無い"), Id), Plain && !Plain->Evil);
+		}
+	}
 	TestEqual(TEXT("人物は 41 人（主人公・原作の仲間 10 人・原作の名前の傭兵 30 人。DEC-213）"), Data.People.Num(), 41);
 	{
 		const FEvsUnitTypeDef* Zena = Data.FindUnitType(TEXT("comp_zena"));
@@ -2887,6 +2910,17 @@ bool FEvsGameBallRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("守り 10 なら 5 引く"), EvsBall::Damage(*Adan, 10.f), 15.f);
 	TestEqual(TEXT("守りが高くても最低 1"), EvsBall::Damage(*Adan, 1000.f), 1.f);
 	TestEqual(TEXT("けむりだまは守りを引かない"), EvsBall::Damage(*Smoke, 1000.f), 200.f);
+
+	// 邪悪の印（DEC-229）：ボアのたねは邪悪な敵に 3 倍。守りの引き方は同じ式のあとに掛ける。ふつうの敵・アダンのみは倍にならない。
+	TestEqual(TEXT("ボアのたねの倍率は 3"), Boa->EvilMultiplier, 3.f);
+	TestEqual(TEXT("アダンのみの倍率は 1（邪悪でも倍にならない）"), Adan->EvilMultiplier, 1.f);
+	TestEqual(TEXT("邪悪な敵（守り 0）にボアのたね 30 → 90"), EvsBall::Damage(*Boa, 0.f, true), 90.f);
+	TestEqual(TEXT("ふつうの敵（守り 0）にボアのたねは 30"), EvsBall::Damage(*Boa, 0.f, false), 30.f);
+	TestEqual(TEXT("印の引数を省くとふつうの敵と同じ"), EvsBall::Damage(*Boa, 0.f), 30.f);
+	TestEqual(TEXT("邪悪な敵（守り 10）：(30 − 5) × 3 = 75"), EvsBall::Damage(*Boa, 10.f, true), 75.f);
+	TestEqual(TEXT("邪悪な敵の守りが高くても最低 1 の 3 倍 = 3"), EvsBall::Damage(*Boa, 1000.f, true), 3.f);
+	TestEqual(TEXT("アダンのみは邪悪な敵にも 20 のまま"), EvsBall::Damage(*Adan, 0.f, true), 20.f);
+	TestEqual(TEXT("けむりだまも邪悪な敵に 200 のまま"), EvsBall::Damage(*Smoke, 1000.f, true), 200.f);
 
 	// ねらい：前（左右 60 度以内）で 20m 以内のいちばん近い敵。
 	const FVector Origin(1000.0, 1000.0, 0.0);
