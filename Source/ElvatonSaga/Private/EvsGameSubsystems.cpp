@@ -417,15 +417,30 @@ void UEvsBehaviorEditSubsystem::ResetToMaster()
 
 void UEvsBehaviorEditSubsystem::SetPrograms(const TArray<FEvsBehaviorProgram>& InPrograms)
 {
+	LoadErrors.Reset();
+	bHasUndo = false;
 	if (InPrograms.Num() == 0)
 	{
 		ResetToMaster();
 		return;
 	}
 	// マスターデータへ保存の中身を重ねる（古い保存を読んでも、新しく足した役割のプログラムは残る）。
+	// 成り立たない保存のプログラムは使わず、理由を残す（読み込み後の再評価。仕様書 08.09.03）。
 	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
-	Programs = EvsBehaviorEdit::MergePrograms(Master ? Master->Get().Behaviors : TArray<FEvsBehaviorProgram>(), InPrograms);
-	SelectedProgram = FMath::Clamp(SelectedProgram, 0, Programs.Num() - 1);
+	Programs = EvsBehaviorEdit::MergeValidPrograms(Master ? Master->Get().Behaviors : TArray<FEvsBehaviorProgram>(), InPrograms, LoadErrors);
+	for (const FString& Error : LoadErrors)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("行動プログラムの読み込み: %s"), *Error);
+	}
+	SelectedProgram = FMath::Clamp(SelectedProgram, 0, FMath::Max(0, Programs.Num() - 1));
+	SelectedLine = 0;
+}
+
+void UEvsBehaviorEditSubsystem::RestorePrograms(const TArray<FEvsBehaviorProgram>& InPrograms)
+{
+	Programs = InPrograms;
+	bHasUndo = false;
+	SelectedProgram = FMath::Clamp(SelectedProgram, 0, FMath::Max(0, Programs.Num() - 1));
 	SelectedLine = 0;
 }
 
@@ -455,28 +470,46 @@ FEvsBehaviorEditTypes UEvsBehaviorEditSubsystem::GetEditTypes() const
 	return Master ? EvsBehaviorEdit::MakeTypes(Master->Get().UnitTypes, &Master->Get().Spells) : FEvsBehaviorEditTypes();
 }
 
-bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+bool UEvsBehaviorEditSubsystem::ResolveOwner(const FEvsBehaviorProgram& Program, bool bIncludeFollowed, const FEvsPartyMember*& OutMember, const FEvsUnitTypeDef*& OutType) const
 {
-	if (!Programs.IsValidIndex(SelectedProgram))
-	{
-		OutMessage = TEXT("行動プログラムがありません");
-		return false;
-	}
-	FEvsBehaviorProgram& Program = Programs[SelectedProgram];
-	const TArray<FEvsBlockLine> Lines = EvsBehaviorEdit::Flatten(Program);
-	if (!Lines.IsValidIndex(SelectedLine) || Lines[SelectedLine].BlockId < 0)
-	{
-		OutMessage = TEXT("この行は変えられません");
-		return false;
-	}
-	const FEvsBehaviorEditTypes Types = GetEditTypes();
-	if (!EvsBehaviorEdit::ChangeBlock(Program, Lines[SelectedLine].BlockId, OutMessage, &Types))
+	OutMember = nullptr;
+	OutType = nullptr;
+	const UEvsPartySubsystem* Party = GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Party || !Master)
 	{
 		return false;
 	}
-	OutChanged = Program;
-	OutMessage = FString::Printf(TEXT("%s：%s（記録すると残る）"), *Program.Name, *OutMessage);
+	int32 PersonId = -1;
+	if (!EvsBehaviorEdit::PersonIdOfProgram(Program.Name, PersonId))
+	{
+		if (!bIncludeFollowed || FollowedPersonId < 0 || ProgramNameOfPerson(FollowedPersonId) != Program.Name)
+		{
+			return false;
+		}
+		PersonId = FollowedPersonId;
+	}
+	const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
+	const FEvsUnitTypeDef* Type = Member ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
+	if (!Member || !Type)
+	{
+		return false;
+	}
+	OutMember = Member;
+	OutType = Type;
 	return true;
+}
+
+FEvsBehaviorEditTypes UEvsBehaviorEditSubsystem::MakeEditTypesFor(const FEvsPartyMember* Member, const FEvsUnitTypeDef* Type) const
+{
+	FEvsBehaviorEditTypes Types = GetEditTypes();
+	if (Member && Type)
+	{
+		// 唱える魔法は、その人が持っている魔法だけから選ぶ。
+		const TArray<FName> Own = EvsScroll::SpellsOf(*Member, Type);
+		Types.Spells.RemoveAll([&Own](const FName& Id) { return !Own.Contains(Id); });
+	}
+	return Types;
 }
 
 int32 UEvsBehaviorEditSubsystem::SelectedBlockId() const
@@ -508,52 +541,271 @@ bool UEvsBehaviorEditSubsystem::FinishEdit(bool bChanged, int32 FocusBlockId, FE
 	return true;
 }
 
-bool UEvsBehaviorEditSubsystem::AddAfterSelected(EEvsBlockKind Kind, FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+bool UEvsBehaviorEditSubsystem::RunEdit(FEditOp Op, FEvsBehaviorProgram& OutChanged, FString& OutMessage)
 {
 	if (!Programs.IsValidIndex(SelectedProgram))
 	{
 		OutMessage = TEXT("行動プログラムがありません");
 		return false;
 	}
-	int32 NewId = -1;
-	const bool bChanged = EvsBehaviorEdit::AddBlockAfter(Programs[SelectedProgram], SelectedBlockId(), Kind, NewId, OutMessage);
-	return FinishEdit(bChanged, NewId, OutChanged, OutMessage);
+	FEvsBehaviorProgram& Program = Programs[SelectedProgram];
+	const FEvsBehaviorProgram Before = Program;
+	const FEvsPartyMember* Member = nullptr;
+	const FEvsUnitTypeDef* Type = nullptr;
+	ResolveOwner(Program, false, Member, Type);	// 断るのは、この人だけのプログラムだけ（共有のプログラムは、使う人ごとに能力が違う）
+	const FEvsBehaviorEditTypes Types = MakeEditTypesFor(Member, Type);
+	int32 Focus = SelectedBlockId();
+	bool bChanged = Op(Program, OutMessage, Focus, Types, Member, Type);
+	if (bChanged && Member && Type && !EvsBehaviorEdit::KeepIfUsable(Program, Before, *Member, *Type, OutMessage))
+	{
+		bChanged = false;
+	}
+	if (bChanged)
+	{
+		UndoProgram = Before;
+		bHasUndo = true;
+	}
+	return FinishEdit(bChanged, Focus, OutChanged, OutMessage);
+}
+
+bool UEvsBehaviorEditSubsystem::RevertLastEdit()
+{
+	if (!bHasUndo)
+	{
+		return false;
+	}
+	bHasUndo = false;
+	FEvsBehaviorProgram* Current = Programs.FindByPredicate([this](const FEvsBehaviorProgram& P) { return P.Name == UndoProgram.Name; });
+	if (!Current)
+	{
+		return false;
+	}
+	*Current = UndoProgram;
+	const int32 Lines = EvsBehaviorEdit::Flatten(*Current).Num();
+	SelectedLine = FMath::Clamp(SelectedLine, 0, FMath::Max(0, Lines - 1));
+	return true;
+}
+
+bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	return RunEdit([](FEvsBehaviorProgram& Program, FString& Message, int32& Focus, const FEvsBehaviorEditTypes& Types, const FEvsPartyMember* Member, const FEvsUnitTypeDef* Type)
+	{
+		if (Focus < 0)
+		{
+			Message = TEXT("この行は変えられません");
+			return false;
+		}
+		// この人だけのプログラムでは、その人が使えない行動は飛ばして次へ回す。
+		return (Member && Type) ? EvsBehaviorEdit::ChangeBlockFor(Program, Focus, Message, &Types, *Member, *Type) : EvsBehaviorEdit::ChangeBlock(Program, Focus, Message, &Types);
+	}, OutChanged, OutMessage);
+}
+
+bool UEvsBehaviorEditSubsystem::AddAfterSelected(EEvsBlockKind Kind, FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	return RunEdit([Kind](FEvsBehaviorProgram& Program, FString& Message, int32& Focus, const FEvsBehaviorEditTypes&, const FEvsPartyMember*, const FEvsUnitTypeDef*)
+	{
+		int32 NewId = -1;
+		const bool bChanged = EvsBehaviorEdit::AddBlockAfter(Program, Focus, Kind, NewId, Message);
+		Focus = NewId;
+		return bChanged;
+	}, OutChanged, OutMessage);
 }
 
 bool UEvsBehaviorEditSubsystem::RemoveSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
 {
-	if (!Programs.IsValidIndex(SelectedProgram))
+	return RunEdit([](FEvsBehaviorProgram& Program, FString& Message, int32& Focus, const FEvsBehaviorEditTypes&, const FEvsPartyMember*, const FEvsUnitTypeDef*)
 	{
-		OutMessage = TEXT("行動プログラムがありません");
-		return false;
-	}
-	const bool bChanged = EvsBehaviorEdit::RemoveBlock(Programs[SelectedProgram], SelectedBlockId(), OutMessage);
-	return FinishEdit(bChanged, -1, OutChanged, OutMessage);
+		const bool bChanged = EvsBehaviorEdit::RemoveBlock(Program, Focus, Message);
+		Focus = -1;
+		return bChanged;
+	}, OutChanged, OutMessage);
 }
 
 bool UEvsBehaviorEditSubsystem::MoveSelected(int32 Direction, FEvsBehaviorProgram& OutChanged, FString& OutMessage)
 {
-	if (!Programs.IsValidIndex(SelectedProgram))
+	return RunEdit([Direction](FEvsBehaviorProgram& Program, FString& Message, int32& Focus, const FEvsBehaviorEditTypes&, const FEvsPartyMember*, const FEvsUnitTypeDef*)
 	{
-		OutMessage = TEXT("行動プログラムがありません");
-		return false;
-	}
-	const int32 Id = SelectedBlockId();
-	const bool bChanged = EvsBehaviorEdit::MoveBlock(Programs[SelectedProgram], Id, Direction, OutMessage);
-	return FinishEdit(bChanged, Id, OutChanged, OutMessage);
+		return EvsBehaviorEdit::MoveBlock(Program, Focus, Direction, Message);
+	}, OutChanged, OutMessage);
 }
 
 bool UEvsBehaviorEditSubsystem::CycleSelectedCondition(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
 {
-	if (!Programs.IsValidIndex(SelectedProgram))
+	return RunEdit([](FEvsBehaviorProgram& Program, FString& Message, int32& Focus, const FEvsBehaviorEditTypes& Types, const FEvsPartyMember*, const FEvsUnitTypeDef*)
 	{
-		OutMessage = TEXT("行動プログラムがありません");
+		return EvsBehaviorEdit::CycleCondition(Program, Focus, Message, &Types);
+	}, OutChanged, OutMessage);
+}
+
+bool UEvsBehaviorEditSubsystem::IndentSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	return RunEdit([](FEvsBehaviorProgram& Program, FString& Message, int32& Focus, const FEvsBehaviorEditTypes&, const FEvsPartyMember*, const FEvsUnitTypeDef*)
+	{
+		if (Focus < 0)
+		{
+			Message = TEXT("中へ入れるブロックを選んでください（「そうでなければ」の行は動かせません）");
+			return false;
+		}
+		return EvsBehaviorEdit::IndentBlock(Program, Focus, Message);
+	}, OutChanged, OutMessage);
+}
+
+bool UEvsBehaviorEditSubsystem::OutdentSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)
+{
+	return RunEdit([](FEvsBehaviorProgram& Program, FString& Message, int32& Focus, const FEvsBehaviorEditTypes&, const FEvsPartyMember*, const FEvsUnitTypeDef*)
+	{
+		if (Focus < 0)
+		{
+			Message = TEXT("外へ出すブロックを選んでください（「そうでなければ」の行は動かせません）");
+			return false;
+		}
+		return EvsBehaviorEdit::OutdentBlock(Program, Focus, Message);
+	}, OutChanged, OutMessage);
+}
+
+FString UEvsBehaviorEditSubsystem::ProgramNameOfPerson(int32 PersonId) const
+{
+	const UEvsPartySubsystem* Party = GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	const FEvsPartyMember* Member = Party ? EvsParty::Find(Party->GetRoster(), PersonId) : nullptr;
+	const FEvsUnitTypeDef* Type = (Member && Master) ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
+	if (!Member || !Type || Member->Protagonist)
+	{
+		return FString();
+	}
+	return EvsParty::BehaviorNameFor(*Member, *Type);
+}
+
+bool UEvsBehaviorEditSubsystem::SelectProgramNamed(const FString& Name)
+{
+	const int32 Index = Programs.IndexOfByPredicate([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+	if (Index == INDEX_NONE)
+	{
 		return false;
 	}
-	const int32 Id = SelectedBlockId();
-	const FEvsBehaviorEditTypes Types = GetEditTypes();
-	const bool bChanged = EvsBehaviorEdit::CycleCondition(Programs[SelectedProgram], Id, OutMessage, &Types);
-	return FinishEdit(bChanged, Id, OutChanged, OutMessage);
+	if (Index != SelectedProgram)
+	{
+		SelectedProgram = Index;
+		SelectedLine = 0;
+	}
+	return true;
+}
+
+bool UEvsBehaviorEditSubsystem::FollowPerson(int32 PersonId)
+{
+	const FString Name = ProgramNameOfPerson(PersonId);
+	FollowedPersonId = PersonId;
+	FollowedProgram = Name;
+	return !Name.IsEmpty() && SelectProgramNamed(Name);
+}
+
+bool UEvsBehaviorEditSubsystem::MakePersonalProgram(FEvsPartyRoster& InOutRoster, int32 PersonId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	FEvsPartyMember* Member = EvsParty::Find(InOutRoster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("この人だけのプログラムを作れません：その人は名簿にいません");
+		return false;
+	}
+	if (Member->Protagonist)
+	{
+		OutMessage = TEXT("この人だけのプログラムを作れません：主人公は行動プログラムでは動きません（仲間を選んでください）");
+		return false;
+	}
+	const FEvsUnitTypeDef* Type = Master ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
+	if (!Type)
+	{
+		OutMessage = FString::Printf(TEXT("この人だけのプログラムを作れません：%s の種類が分かりません"), *Member->Name);
+		return false;
+	}
+	const FString PersonalName = EvsParty::PersonalProgramName(PersonId);
+	const bool bAlready = Member->BehaviorOverride == PersonalName && Programs.ContainsByPredicate([&PersonalName](const FEvsBehaviorProgram& P) { return P.Name == PersonalName; });
+	const FString BaseName = EvsParty::BehaviorNameFor(*Member, *Type);
+	FString Name;
+	FString Error;
+	if (!EvsBehaviorEdit::MakePersonalProgram(Programs, *Member, *Type, Name, Error))
+	{
+		OutMessage = TEXT("この人だけのプログラムを作れません：") + Error;
+		return false;
+	}
+	bHasUndo = false;
+	SelectProgramNamed(Name);
+	FollowedPersonId = PersonId;
+	FollowedProgram = Name;
+	if (bAlready)
+	{
+		OutMessage = FString::Printf(TEXT("%s は、もうこの人だけのプログラム「%s」を使っています"), *Member->Name, *Name);
+		return true;
+	}
+	OutMessage = FString::Printf(TEXT("%s だけのプログラム「%s」を作りました（元は「%s」の写し。記録すると残る）"), *Member->Name, *Name, *BaseName);
+	const FEvsBehaviorProgram* Made = Programs.FindByPredicate([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+	if (Made)
+	{
+		TArray<FString> Texts;
+		for (const EvsBehaviorEdit::FEvsBlockIssue& Issue : EvsBehaviorEdit::FindUnusableBlocks(*Made, *Member, *Type))
+		{
+			Texts.Add(Issue.Text);
+		}
+		if (Texts.Num() > 0)
+		{
+			OutMessage += TEXT("　使えない行動があります：") + FString::Join(Texts, TEXT(" / "));
+		}
+	}
+	return true;
+}
+
+bool UEvsBehaviorEditSubsystem::ClearPersonalProgram(FEvsPartyRoster& InOutRoster, int32 PersonId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	FEvsPartyMember* Member = EvsParty::Find(InOutRoster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("この人だけのプログラムをやめられません：その人は名簿にいません");
+		return false;
+	}
+	if (Member->BehaviorOverride != EvsParty::PersonalProgramName(PersonId))
+	{
+		OutMessage = FString::Printf(TEXT("%s は、この人だけのプログラムを使っていません"), *Member->Name);
+		return false;
+	}
+	FString Error;
+	if (!EvsBehaviorEdit::ClearPersonalProgram(Programs, *Member, Error))
+	{
+		OutMessage = Error;
+		return false;
+	}
+	bHasUndo = false;
+	const FEvsUnitTypeDef* Type = Master ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
+	const FString RoleName = Type ? EvsParty::BehaviorNameFor(*Member, *Type) : FString();
+	FollowedPersonId = PersonId;
+	FollowedProgram = RoleName;
+	if (!SelectProgramNamed(RoleName))
+	{
+		SelectedProgram = FMath::Clamp(SelectedProgram, 0, FMath::Max(0, Programs.Num() - 1));
+		SelectedLine = 0;
+	}
+	OutMessage = FString::Printf(TEXT("%s は、この人だけのプログラムをやめて、役割のプログラム「%s」へ戻りました"), *Member->Name, *RoleName);
+	return true;
+}
+
+TArray<FString> UEvsBehaviorEditSubsystem::DescribeViewedIssues() const
+{
+	TArray<FString> Out;
+	if (!Programs.IsValidIndex(SelectedProgram))
+	{
+		return Out;
+	}
+	const FEvsPartyMember* Member = nullptr;
+	const FEvsUnitTypeDef* Type = nullptr;
+	if (ResolveOwner(Programs[SelectedProgram], true, Member, Type))
+	{
+		for (const EvsBehaviorEdit::FEvsBlockIssue& Issue : EvsBehaviorEdit::FindUnusableBlocks(Programs[SelectedProgram], *Member, *Type))
+		{
+			Out.Add(Issue.Text);
+		}
+	}
+	return Out;
 }
 
 void UEvsPartySubsystem::Initialize(FSubsystemCollectionBase& Collection)

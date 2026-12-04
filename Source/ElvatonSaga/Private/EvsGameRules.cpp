@@ -1456,7 +1456,11 @@ bool EvsBehaviorEdit::ClearPersonalProgram(TArray<FEvsBehaviorProgram>& Programs
 		return false;
 	}
 	const FString Name = Member.BehaviorOverride;
-	Programs.RemoveAll([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+	// 一覧から消すのは、この人だけのプログラム（person_<人物ID>）に限る。役割で選んだ共有のプログラム（companion_* など）は、ほかの人も使うので消さない。
+	if (Name == EvsParty::PersonalProgramName(Member.PersonId))
+	{
+		Programs.RemoveAll([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+	}
 	Member.BehaviorOverride.Reset();
 	return true;
 }
@@ -1477,6 +1481,223 @@ TArray<FEvsBehaviorProgram> EvsBehaviorEdit::MergePrograms(const TArray<FEvsBeha
 		}
 	}
 	return Result;
+}
+
+TArray<FEvsBehaviorProgram> EvsBehaviorEdit::MergeValidPrograms(const TArray<FEvsBehaviorProgram>& Master, const TArray<FEvsBehaviorProgram>& Saved, TArray<FString>& OutErrors)
+{
+	TArray<FEvsBehaviorProgram> Usable;
+	for (const FEvsBehaviorProgram& Program : Saved)
+	{
+		FEvsCompiledProgram Compiled;
+		TArray<FString> Errors;
+		if (EvsBehavior::Compile(Program, Compiled, Errors))
+		{
+			Usable.Add(Program);
+		}
+		else
+		{
+			OutErrors.Add(FString::Printf(TEXT("保存の行動プログラム「%s」は成り立たないので使いません：%s"), *Program.Name, *FString::Join(Errors, TEXT(" / "))));
+		}
+	}
+	return MergePrograms(Master, Usable);
+}
+
+FString EvsBehaviorEdit::PlaceText(const FEvsBehaviorProgram& Program, int32 BlockId)
+{
+	if (Program.Root.Contains(BlockId))
+	{
+		return TEXT("最上位");
+	}
+	for (const FEvsBehaviorBlock& Block : Program.Blocks)
+	{
+		if (Block.Then.Contains(BlockId))
+		{
+			return FString::Printf(TEXT("ブロック %d の「なら」の中"), Block.Id);
+		}
+		if (Block.Else.Contains(BlockId))
+		{
+			return FString::Printf(TEXT("ブロック %d の「そうでなければ」の中"), Block.Id);
+		}
+	}
+	return TEXT("どこにもつながっていない");
+}
+
+bool EvsBehaviorEdit::IndentBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription)
+{
+	TArray<int32>* List = FindParentList(Program, BlockId);
+	if (!List)
+	{
+		OutDescription = TEXT("中へ入れるブロックを選んでください");
+		return false;
+	}
+	const int32 At = List->IndexOfByKey(BlockId);
+	if (At <= 0)
+	{
+		OutDescription = FString::Printf(TEXT("ブロック %d はいちばん上なので、中へ入れられません（すぐ上に「もし」がありません）"), BlockId);
+		return false;
+	}
+	const int32 AboveId = (*List)[At - 1];
+	FEvsBehaviorBlock* Above = Program.Blocks.FindByPredicate([AboveId](const FEvsBehaviorBlock& B) { return B.Id == AboveId; });
+	if (!Above || Above->Kind != EEvsBlockKind::If)
+	{
+		OutDescription = FString::Printf(TEXT("すぐ上のブロック %d は「もし」ではないので、ブロック %d を中へ入れられません"), AboveId, BlockId);
+		return false;
+	}
+	const FEvsBehaviorProgram Before = Program;
+	List->RemoveAt(At);
+	Above->Then.Add(BlockId);
+	OutDescription = FString::Printf(TEXT("ブロック %d を、ブロック %d の「なら」の中へ入れた"), BlockId, AboveId);
+	return KeepIfValid(Program, Before, OutDescription);
+}
+
+bool EvsBehaviorEdit::OutdentBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription)
+{
+	if (Program.Root.Contains(BlockId))
+	{
+		OutDescription = FString::Printf(TEXT("ブロック %d はもう一番外側です"), BlockId);
+		return false;
+	}
+	FEvsBehaviorBlock* Parent = Program.Blocks.FindByPredicate([BlockId](const FEvsBehaviorBlock& B) { return B.Then.Contains(BlockId) || B.Else.Contains(BlockId); });
+	if (!Parent)
+	{
+		OutDescription = TEXT("外へ出すブロックを選んでください");
+		return false;
+	}
+	const int32 ParentId = Parent->Id;
+	TArray<int32>* Outer = FindParentList(Program, ParentId);
+	if (!Outer)
+	{
+		OutDescription = FString::Printf(TEXT("ブロック %d の外がどこにもつながっていないので、出せません"), BlockId);
+		return false;
+	}
+	const FEvsBehaviorProgram Before = Program;
+	const int32 Insert = Outer->IndexOfByKey(ParentId) + 1;
+	Parent->Then.Remove(BlockId);
+	Parent->Else.Remove(BlockId);
+	Outer->Insert(BlockId, Insert);
+	OutDescription = FString::Printf(TEXT("ブロック %d を、ブロック %d の外（すぐ後ろ）へ出した"), BlockId, ParentId);
+	return KeepIfValid(Program, Before, OutDescription);
+}
+
+bool EvsBehaviorEdit::PersonIdOfProgram(const FString& ProgramName, int32& OutPersonId)
+{
+	const FString Prefix = TEXT("person_");
+	if (!ProgramName.StartsWith(Prefix) || ProgramName.Len() == Prefix.Len())
+	{
+		return false;
+	}
+	const FString Digits = ProgramName.Mid(Prefix.Len());
+	for (const TCHAR Ch : Digits)
+	{
+		if (Ch < TEXT('0') || Ch > TEXT('9'))
+		{
+			return false;
+		}
+	}
+	OutPersonId = FCString::Atoi(*Digits);
+	return true;
+}
+
+TArray<EvsBehaviorEdit::FEvsBlockIssue> EvsBehaviorEdit::FindUnusableBlocks(const FEvsBehaviorProgram& Program, const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type)
+{
+	TArray<FEvsBlockIssue> Issues;
+	const bool bCanHeal = Type.HealPower > 0.f;
+	const TArray<FName> Spells = EvsScroll::SpellsOf(Member, &Type);
+	const bool bHasSpell = Spells.Num() > 0 || Type.SpellPower > 0.f;
+	for (const FEvsBehaviorBlock& Block : Program.Blocks)
+	{
+		if (Block.Kind != EEvsBlockKind::Action)
+		{
+			continue;
+		}
+		FString Reason;
+		switch (Block.Action)
+		{
+		case EEvsAction::HealWeakestAlly:
+		case EEvsAction::CureAlly:
+		case EEvsAction::BuffAllies:
+			if (!bCanHeal)
+			{
+				Reason = TEXT("回復の力を持っていません");
+			}
+			break;
+		case EEvsAction::CastSpell:
+			if (!bHasSpell)
+			{
+				Reason = TEXT("魔法を持っていません");
+			}
+			else if (!Block.Spell.IsNone() && Spells.Num() > 0 && !Spells.Contains(Block.Spell))
+			{
+				Reason = FString::Printf(TEXT("魔法「%s」を覚えていません"), *Block.Spell.ToString());
+			}
+			break;
+		default:
+			break;
+		}
+		if (!Reason.IsEmpty())
+		{
+			Issues.Add({ Block.Id, Block.Action, FString::Printf(TEXT("ブロック %d「%s」（%s）：%sは%s"), Block.Id, ActionName(Block.Action), *PlaceText(Program, Block.Id), *Member.Name, *Reason) });
+		}
+	}
+	return Issues;
+}
+
+namespace
+{
+	// Before になかった「使えない行動」の文を挙げる（同じブロックで同じ行動のものはもとからあったとみなす）。
+	TArray<FString> NewUnusableTexts(const FEvsBehaviorProgram& Program, const FEvsBehaviorProgram& Before, const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type)
+	{
+		const TArray<EvsBehaviorEdit::FEvsBlockIssue> Old = EvsBehaviorEdit::FindUnusableBlocks(Before, Member, Type);
+		TArray<FString> Out;
+		for (const EvsBehaviorEdit::FEvsBlockIssue& Issue : EvsBehaviorEdit::FindUnusableBlocks(Program, Member, Type))
+		{
+			const bool bExisting = Old.ContainsByPredicate([&Issue](const EvsBehaviorEdit::FEvsBlockIssue& O) { return O.BlockId == Issue.BlockId && O.Action == Issue.Action; });
+			if (!bExisting)
+			{
+				Out.Add(Issue.Text);
+			}
+		}
+		return Out;
+	}
+}
+
+bool EvsBehaviorEdit::KeepIfUsable(FEvsBehaviorProgram& Program, const FEvsBehaviorProgram& Before, const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type, FString& OutDescription)
+{
+	const TArray<FString> Added = NewUnusableTexts(Program, Before, Member, Type);
+	if (Added.Num() == 0)
+	{
+		return true;
+	}
+	Program = Before;
+	OutDescription = TEXT("この人には使えない行動なので、変えませんでした：") + FString::Join(Added, TEXT(" / "));
+	return false;
+}
+
+bool EvsBehaviorEdit::ChangeBlockFor(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types, const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type)
+{
+	const FEvsBehaviorProgram Original = Program;
+	FString Skipped;
+	for (int32 Attempt = 0; Attempt < 16; ++Attempt)
+	{
+		FString Description;
+		if (!ChangeBlock(Program, BlockId, Description, Types))
+		{
+			Program = Original;
+			OutDescription = Description;
+			return false;
+		}
+		const TArray<FString> Added = NewUnusableTexts(Program, Original, Member, Type);
+		if (Added.Num() == 0)
+		{
+			OutDescription = Description + Skipped;
+			return true;
+		}
+		// 使えない行動に回った。理由を覚えて、さらに次へ回す。
+		Skipped += FString::Printf(TEXT("（飛ばした：%s）"), *FString::Join(Added, TEXT(" / ")));
+	}
+	Program = Original;
+	OutDescription = TEXT("この人が使える行動がほかにないので、変えませんでした") + Skipped;
+	return false;
 }
 
 // ---------------- EvsWorldTime ----------------

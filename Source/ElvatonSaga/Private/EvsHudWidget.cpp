@@ -1118,8 +1118,25 @@ void SEvsHudWidget::RefreshBehaviorBox()
 	const FEvsBehaviorEditTypes Types = Edit ? Edit->GetEditTypes() : FEvsBehaviorEditTypes();
 	const TArray<FEvsBlockLine> Lines = Program ? EvsBehaviorEdit::Flatten(*Program, &Types) : TArray<FEvsBlockLine>();
 
+	// 「仲間」の欄で選んだ人（引き継いだ人）と、その人が使っているプログラム。この人だけのものか、役割のものかも出す。
+	const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+	const FEvsPartyMember* Target = (Edit && Party && Edit->GetFollowedPerson() >= 0) ? EvsParty::Find(Party->GetRoster(), Edit->GetFollowedPerson()) : nullptr;
+	FString TargetText;
+	if (Target)
+	{
+		const FString Used = Edit->ProgramNameOfPerson(Target->PersonId);
+		TargetText = Used.IsEmpty()
+			? FString::Printf(TEXT("対象：%s（行動プログラムでは動きません。「仲間」の欄で仲間を選んでください）"), *Target->Name)
+			: FString::Printf(TEXT("対象：%s（使っているもの：%s・%s）"), *Target->Name, *Used, Target->BehaviorOverride == EvsParty::PersonalProgramName(Target->PersonId) ? TEXT("この人だけ") : TEXT("役割のもの"));
+	}
+	const TArray<FString> Issues = Edit ? Edit->DescribeViewedIssues() : TArray<FString>();
+
 	// 作り直すかどうかは、見た目に出る値だけから決める（毎フレーム全部は作り直さない）。
-	FString Key = bValid ? FString::Printf(TEXT("%d/%d|%d|%s"), Edit->GetSelectedProgram(), Edit->GetPrograms().Num(), Edit->GetSelectedLine(), *Program->Name) : FString(TEXT("-"));
+	FString Key = bValid ? FString::Printf(TEXT("%d/%d|%d|%s|%s"), Edit->GetSelectedProgram(), Edit->GetPrograms().Num(), Edit->GetSelectedLine(), *Program->Name, *TargetText) : FString(TEXT("-"));
+	for (const FString& Issue : Issues)
+	{
+		Key += TEXT("|!") + Issue;
+	}
 	for (const FEvsBlockLine& Line : Lines)
 	{
 		Key += FString::Printf(TEXT("|%d:%d:%s"), Line.BlockId, Line.Depth, *Line.Text);
@@ -1145,10 +1162,18 @@ void SEvsHudWidget::RefreshBehaviorBox()
 		SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(FLinearColor::White)
 		.Text(FText::FromString(FString::Printf(TEXT("行動プログラム：%s（%d / %d）"), *Program->Name, Edit->GetSelectedProgram() + 1, Edit->GetPrograms().Num())))
 	];
+	if (!TargetText.IsEmpty())
+	{
+		BehaviorBox->AddSlot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+		[
+			SNew(STextBlock).Font(HudFont(13)).ColorAndOpacity(FLinearColor(0.85f, 0.95f, 0.85f)).WrapTextAt(700.f)
+			.Text(FText::FromString(TargetText))
+		];
+	}
 	BehaviorBox->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 8.f)
 	[
 		SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f)).WrapTextAt(700.f)
-		.Text(FText::FromString(TEXT("[ ] プログラムを切り替え ／ ↑↓ 選ぶ ／ Enter 変える ／ N 行動を足す ／ F もしを足す ／ Delete 消す ／ PageUp・PageDown 上下へ ／ V 条件の種類・唱える魔法（記録すると残る）")))
+		.Text(FText::FromString(TEXT("[ ] プログラムを切り替え ／ ↑↓ 選ぶ ／ Enter 変える ／ N 行動を足す ／ F もしを足す ／ Delete 消す ／ PageUp・PageDown 上下へ ／ Home 上の「もし」の中へ入れる ／ End 「もし」の外へ出す ／ V 条件の種類・唱える魔法 ／ Insert この人だけのプログラムを作る ／ Backspace やめる（記録すると残る。「仲間」の欄で選んだ人が対象）")))
 	];
 	// 種類の区別は色だけに頼らない：文頭の「もし」「そうでなければ」と、選んだ行の「▶」でも分かる。
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
@@ -1190,6 +1215,15 @@ void SEvsHudWidget::RefreshBehaviorBox()
 					.Text(FText::FromString(Text))
 				]
 			]
+		];
+	}
+	// この人が使えない行動のブロック（番号・つながっている場所つき）。色だけに頼らず、文でも出す。
+	for (const FString& Issue : Issues)
+	{
+		BehaviorBox->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+		[
+			SNew(STextBlock).Font(HudFont(12)).ColorAndOpacity(FLinearColor(1.f, 0.55f, 0.5f)).WrapTextAt(700.f)
+			.Text(FText::FromString(TEXT("使えない行動：") + Issue))
 		];
 	}
 }

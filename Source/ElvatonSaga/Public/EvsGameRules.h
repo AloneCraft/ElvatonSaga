@@ -432,9 +432,36 @@ namespace EvsBehaviorEdit
 	ELVATONSAGA_API bool MakePersonalProgram(TArray<FEvsBehaviorProgram>& Programs, FEvsPartyMember& Member, const FEvsUnitTypeDef& Type, FString& OutName, FString& OutError);
 	// この人の個別のプログラムをやめ、役割のプログラムへ戻す（個別のプログラムは一覧から消す）。
 	ELVATONSAGA_API bool ClearPersonalProgram(TArray<FEvsBehaviorProgram>& Programs, FEvsPartyMember& Member, FString& OutError);
+
+	// ---- 入れ子の移動（仕様書 14.07.02・DEC-110）。どちらも、変えた後のプログラムが成り立たなければ元に戻して false（理由にブロックの番号が出る）----
+	// すぐ上のブロックが「もし〜なら」なら、その「なら」の中の最後へ入れる。すぐ上が無い・「もし」でないときは断る。
+	ELVATONSAGA_API bool IndentBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+	// 入っている「もし」の外へ出し、その「もし」のすぐ後ろへ置く。いちばん外側なら断る。中身が空になる「もし」ができるなら断る。
+	ELVATONSAGA_API bool OutdentBlock(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription);
+	// ブロックがどこにつながっているか（「最上位」「ブロック 2 の「なら」の中」など）。
+	ELVATONSAGA_API FString PlaceText(const FEvsBehaviorProgram& Program, int32 BlockId);
+
+	// ---- 人ごとの能力（仕様書 08.09.01）。その人が使えない行動のブロックを、番号・つながっている場所つきで挙げる ----
+	// 回復・治療・強化は回復の力（HealPower）が要る。魔法は、種類の魔法か覚えた魔法が要り、唱える魔法を決めているときはそれを覚えている必要がある。
+	struct FEvsBlockIssue
+	{
+		int32 BlockId = -1;
+		EEvsAction Action = EEvsAction::None;
+		FString Text;
+	};
+	ELVATONSAGA_API TArray<FEvsBlockIssue> FindUnusableBlocks(const FEvsBehaviorProgram& Program, const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type);
+	// 変えた後に、Before にはなかった「使えない行動」が増えていれば、Before へ戻して false（理由に番号が出る）。もとからあったものは咎めない（直せるように）。
+	ELVATONSAGA_API bool KeepIfUsable(FEvsBehaviorProgram& Program, const FEvsBehaviorProgram& Before, const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type, FString& OutDescription);
+	// ChangeBlock の、人ごとの能力つき。行動を次へ回すとき、その人が使えない行動は飛ばし、飛ばしたブロックを理由に添える。どれにもできなければ元のまま false。
+	ELVATONSAGA_API bool ChangeBlockFor(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types, const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type);
+	// 「person_<人物ID>」の名前なら、その人物ID を返す。
+	ELVATONSAGA_API bool PersonIdOfProgram(const FString& ProgramName, int32& OutPersonId);
 	// 読み込んだ保存のプログラムを、マスターデータのプログラムへ重ねる。同じ名前は保存の中身で置き換え、保存にしかないもの（個別のもの）は後ろへ足す。
 	// マスターデータにだけあるもの（新しく足した役割など）は残る（古い保存を読んでも人物が動かなくならないように）。
 	ELVATONSAGA_API TArray<FEvsBehaviorProgram> MergePrograms(const TArray<FEvsBehaviorProgram>& Master, const TArray<FEvsBehaviorProgram>& Saved);
+	// MergePrograms の、不正な保存を除く版（読み込み後の再評価。仕様書 08.09.03）。保存のプログラムのうち Compile を通らないものは使わず
+	// （同じ名前のマスターのものがあれば、それが残る）、理由（ブロックの番号つき）を OutErrors へ足す。
+	ELVATONSAGA_API TArray<FEvsBehaviorProgram> MergeValidPrograms(const TArray<FEvsBehaviorProgram>& Master, const TArray<FEvsBehaviorProgram>& Saved, TArray<FString>& OutErrors);
 }
 
 // 昼夜と天候（仕様書 04.11・04.12）。【暫定】形だけ：太陽が動き、天候は印だけ（雨などの見た目はない）。

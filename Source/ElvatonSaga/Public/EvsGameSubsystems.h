@@ -254,7 +254,10 @@ public:
 };
 
 // 行動プログラムの編集（仕様書 14.07）。始めは GameData/behaviors.json の写し。保存の対象。
-// 【暫定】形だけ：メニューの「行動」の項目から、選んだブロックを1段ずつ変える。並べ替え・足す・消すはまだない。
+// 色付きの一覧で、選んだブロックを足す・消す・上下へ動かす・「もし」の中へ入れる／外へ出す・1段変える。
+// メニューは世界を止めるので、戦闘中でも編集は止まった間に行う（DEC-037・175）。
+// どの操作も、成り立たなければ元のまま断る（理由にブロックの番号が出る。DEC-110）。
+// 「仲間」の欄で選んだ人を引き継ぎ（FollowPerson）、その人だけのプログラムを作る・やめる（DEC-106・111）。
 UCLASS()
 class ELVATONSAGA_API UEvsBehaviorEditSubsystem : public UGameInstanceSubsystem
 {
@@ -265,9 +268,13 @@ public:
 	const TArray<FEvsBehaviorProgram>& GetPrograms() const { return Programs; }
 	// 編集で使う種類の名前（マスターデータから作る。DEC-196）。
 	FEvsBehaviorEditTypes GetEditTypes() const;
-	// 読み込みのとき。空ならマスターデータへ戻す。
+	// 読み込みのとき。空ならマスターデータへ戻す。成り立たない保存のプログラムは使わず、理由を GetLoadErrors に残す（仕様書 08.09.03）。
 	void SetPrograms(const TArray<FEvsBehaviorProgram>& InPrograms);
 	void ResetToMaster();
+	// いまの編集を丸ごと入れ替える（反映に失敗したときの巻き戻し用）。選びは範囲に収める。
+	void RestorePrograms(const TArray<FEvsBehaviorProgram>& InPrograms);
+	// 直近の読み込みで使わなかった保存のプログラムの理由（ブロックの番号つき）。読み込むたびに作り直す。
+	const TArray<FString>& GetLoadErrors() const { return LoadErrors; }
 
 	int32 GetSelectedProgram() const { return SelectedProgram; }
 	int32 GetSelectedLine() const { return SelectedLine; }
@@ -280,16 +287,51 @@ public:
 	bool RemoveSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
 	bool MoveSelected(int32 Direction, FEvsBehaviorProgram& OutChanged, FString& OutMessage);
 	bool CycleSelectedCondition(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	// 選んでいるブロックを、すぐ上の「もし」の中へ入れる／入っている「もし」の外へ出す（14.07.02）。
+	bool IndentSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	bool OutdentSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	// 直近の編集（成功したもの）を取り消し、その編集の前の中身へ戻す。動いている人物へ反映できなかったときに使う。戻せたら true。
+	bool RevertLastEdit();
+
+	// ---- 「仲間」の欄で選んだ人の引き継ぎと、この人だけのプログラム（仕様書 08.09・14.07、DEC-106・111）----
+	// その人が使っているプログラムの名前（名簿の上書き、なければ種類の行動）。主人公・名簿にいない人・プログラムの無い人は空。
+	FString ProgramNameOfPerson(int32 PersonId) const;
+	// その人が使っているプログラムを選ぶ。選べたら true。選べなくても、引き継いだ人（GetFollowedPerson）は覚える。
+	bool FollowPerson(int32 PersonId);
+	int32 GetFollowedPerson() const { return FollowedPersonId; }
+	const FString& GetFollowedProgram() const { return FollowedProgram; }
+	// メニューの「行動」を離れたとき。次に開いたとき、選んでいる人のプログラムを選び直す。
+	void ForgetFollowed() { FollowedPersonId = -1; FollowedProgram.Reset(); }
+	// その人だけのプログラムを作る・やめる。名簿の上書きの欄も書き換えるので、名簿の写しを渡し、成功したら呼ぶ側が名簿へ書き戻す。
+	// 作ったプログラムに、その人が使えない行動のブロックがあっても作る（直せるように）。理由には、そのブロックの番号を添える。
+	bool MakePersonalProgram(FEvsPartyRoster& InOutRoster, int32 PersonId, FString& OutMessage);
+	bool ClearPersonalProgram(FEvsPartyRoster& InOutRoster, int32 PersonId, FString& OutMessage);
+	// 選んでいるプログラムの、その人が使えない行動のブロック（番号・場所つきの文）。この人だけのプログラム、または引き継いだ人がいま使っているプログラムのとき。
+	TArray<FString> DescribeViewedIssues() const;
+	// 選んでいるプログラムの名前を指して選ぶ。あれば true。
+	bool SelectProgramNamed(const FString& Name);
 
 private:
 	// 選んでいる行のブロックの ID（「そうでなければ」の行や、行が無ければ -1）。
 	int32 SelectedBlockId() const;
 	// 編集した後に、選ぶ行をそのブロックへ合わせ、メッセージを整える。
 	bool FinishEdit(bool bChanged, int32 FocusBlockId, FEvsBehaviorProgram& OutChanged, FString& OutMessage);
+	// プログラムの持ち主：この人だけのプログラム（person_<ID>）はその人。bIncludeFollowed なら、引き継いだ人がいま使っているプログラムもその人。
+	bool ResolveOwner(const FEvsBehaviorProgram& Program, bool bIncludeFollowed, const FEvsPartyMember*& OutMember, const FEvsUnitTypeDef*& OutType) const;
+	// 持ち主がいれば、選べる魔法をその人の魔法に絞った種類の一覧。
+	FEvsBehaviorEditTypes MakeEditTypesFor(const FEvsPartyMember* Member, const FEvsUnitTypeDef* Type) const;
+	// 選んでいるプログラムへ編集を 1 つ行う。持ち主のいるプログラムでは、使えない行動が増える編集は断って元へ戻す。成功したら取り消し用の写しを残す。
+	using FEditOp = TFunctionRef<bool(FEvsBehaviorProgram&, FString&, int32&, const FEvsBehaviorEditTypes&, const FEvsPartyMember*, const FEvsUnitTypeDef*)>;
+	bool RunEdit(FEditOp Op, FEvsBehaviorProgram& OutChanged, FString& OutMessage);
 
 	TArray<FEvsBehaviorProgram> Programs;
 	int32 SelectedProgram = 0;
 	int32 SelectedLine = 0;
+	int32 FollowedPersonId = -1;
+	FString FollowedProgram;
+	TArray<FString> LoadErrors;
+	FEvsBehaviorProgram UndoProgram;
+	bool bHasUndo = false;
 };
 
 // 【スタブ】音（仕様書 17）。鳴らす要求を受けるが、まだ鳴らない。
