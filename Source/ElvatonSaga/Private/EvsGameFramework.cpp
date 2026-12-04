@@ -10,6 +10,7 @@
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsWorldTimeSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsMonsterTraits.h"
 #include "EvsWorldActors.h"
 #include "EvsGroundSubsystem.h"
 
@@ -3827,10 +3828,14 @@ void AEvsGameMode::SpawnEnemies()
 			continue;
 		}
 		const int32 BehaviorIndex = FindBehaviorIndex(Type->Behavior);
-		for (int32 Index = 0; Index < Group.Count; ++Index)
+		// 群れで出す敵（イルガルーン：8〜12 体）は、場面に書いた数が群れの範囲に入らなければ、群れの数にする（仕様書 05.07.04）。
+		const int32 PackSeed = FMath::RoundToInt(Group.Center.X * 7.f + Group.Center.Y * 13.f);
+		const int32 GroupCount = EvsTrait::PackCount(Type->PackMin, Type->PackMax, Group.Count, PackSeed);
+		for (int32 Index = 0; Index < GroupCount; ++Index)
 		{
 			FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, BehaviorIndex);
 			Params.Team = EEvsTeam::Enemy;
+			EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);	// ロック・フレイアは魔法を唱える（DEC-182 の変更。説明書の伝承 4 の N）
 			const FVector2D Offset = ScatterOffset(Index, Group.SpreadM * 100.f);
 			Params.Location = FVector((ScenarioOrigin.X + Group.Center.X) * 100.0 + Offset.X, (ScenarioOrigin.Y + Group.Center.Y) * 100.0 + Offset.Y, 0.0);
 			if (Ground && Ground->HasTerrain())

@@ -1,5 +1,6 @@
 #include "EvsUnitProcessors.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsMonsterTraits.h"
 #include "EvsGroundSubsystem.h"
 #include "MassExecutionContext.h"
 #include "MassEntityManager.h"
@@ -166,6 +167,7 @@ void UEvsSpatialHashProcessor::ConfigureQueries(const TSharedRef<FMassEntityMana
 	EntityQuery.AddRequirement<FEvsHealthFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsStatusFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTraitFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -180,23 +182,41 @@ void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 	FEvsSpatialHash& Hash = Units->SpatialHash;
 	Hash.Reset();
 	Units->SpatialHashFrame = GFrameCounter;
+	const double Now = Context.GetWorld()->GetTimeSeconds();
+	const float DeltaTime = Context.GetDeltaTimeSeconds();
 
-	EntityQuery.ForEachEntityChunk(Context, [&Hash](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, Now, DeltaTime](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
 		const TConstArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetFragmentView<FEvsHealthFragment>();
 		const TConstArrayView<FEvsCombatStatsFragment> StatList = ChunkContext.GetFragmentView<FEvsCombatStatsFragment>();
 		const TConstArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetFragmentView<FEvsStatusFragment>();
+		const TArrayView<FEvsTraitFragment> TraitList = ChunkContext.GetMutableFragmentView<FEvsTraitFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
+			// 動いているかを、位置の変わり方で決める（止まっている相手に気づきにくい敵のため。仕様書 05.07.04）。
+			FEvsTraitFragment& Trait = TraitList[It];
+			const FVector Here = Transforms[It].GetTransform().GetLocation();
+			if (Trait.bHasLastLocation && DeltaTime > 0.f
+				&& FVector::Dist2D(Here, Trait.LastLocation) / DeltaTime > EvsTrait::MovingSpeedCm)
+			{
+				Trait.MovingUntil = Now + EvsTrait::MovingHoldSec;
+			}
+			Trait.LastLocation = Here;
+			Trait.bHasLastLocation = true;
 			if (HealthList[It].Hp <= 0.f)
 			{
 				continue;	// 倒れている（主人公の復帰待ち）人物は、探す対象にしない
 			}
+			if (!Trait.bRevealed)
+			{
+				continue;	// 隠れている（サンドマン・サンドワーム）人物は、見えず、狙われず、攻撃も受けない
+			}
 			FEvsSpatialEntry Entry;
 			Entry.Entity = ChunkContext.GetEntity(It);
-			Entry.Location = Transforms[It].GetTransform().GetLocation();
+			Entry.Location = Here;
+			Entry.bMoving = Now < Trait.MovingUntil;
 			Entry.RadiusCm = StatList[It].RadiusCm;
 			Entry.Defense = StatList[It].Defense;
 			Entry.HpPct = HealthList[It].Hp / HealthList[It].MaxHp * 100.f;
@@ -239,6 +259,7 @@ void UEvsTargetingProcessor::ConfigureQueries(const TSharedRef<FMassEntityManage
 	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FEvsBehaviorFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTraitFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
 }
 
@@ -263,6 +284,7 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 		const TArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetMutableFragmentView<FEvsPerceptionFragment>();
 		const TConstArrayView<FEvsBehaviorFragment> BehaviorList = ChunkContext.GetFragmentView<FEvsBehaviorFragment>();
 		const TConstArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetFragmentView<FEvsSpellFragment>();
+		const TArrayView<FEvsTraitFragment> TraitList = ChunkContext.GetMutableFragmentView<FEvsTraitFragment>();
 
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
@@ -271,6 +293,28 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			const FEvsCombatStatsFragment& Stat = StatList[It];
 			FEvsTargetFragment& Target = TargetList[It];
 			FEvsPerceptionFragment& Perception = PerceptionList[It];
+			FEvsTraitFragment& Trait = TraitList[It];
+			const FVector2D Home2D(Trait.Home);
+
+			if (!Trait.bRevealed)
+			{
+				// 隠れている（サンドマン・サンドワーム）：相手が近づくまで何も探さない。近づいたら現れ、すぐ探し始める。
+				bool bNear = false;
+				Hash.ForEachInRadius(Location, Trait.HiddenRevealCm, [&](const FEvsSpatialEntry& Entry, double DistSq)
+				{
+					bNear |= Entry.Team != Unit.Team && EvsTrait::ShouldReveal(Trait.HiddenRevealCm, FMath::Sqrt(DistSq));
+				});
+				if (!bNear)
+				{
+					Target.bHasTarget = false;
+					Perception.bHasEnemy = false;
+					Perception.NearestEnemy = FMassEntityHandle();
+					Perception.NearestEnemyTypeIndex = INDEX_NONE;
+					continue;
+				}
+				Trait.bRevealed = true;
+				Target.NextSearchTime = Now;
+			}
 
 			if (Now >= Target.NextSearchTime)
 			{
@@ -294,15 +338,18 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 					}
 					if (Entry.Team != Unit.Team)
 					{
+						// 気づく距離：止まっている相手には近くでしか気づかない敵（ビッグマウス）がいる。持ち場から離れない敵（ガールデン）は、持ち場の外の相手を狙わない。
+						const bool bNoticed = DistSq <= FMath::Square<double>(EvsTrait::NoticeCm(Stat.AggroCm, Trait.StillAggroScale, Entry.bMoving))
+							&& EvsTrait::WithinLeash(Trait.LeashCm, Home2D, FVector2D(Entry.Location));
 						// 同じ距離なら単位ID の小さい方を選び、結果を一意にする。
-						if (DistSq <= FMath::Square<double>(Stat.AggroCm) &&
+						if (bNoticed &&
 							(DistSq < BestDistSq || (DistSq == BestDistSq && Best && Entry.UnitId < Best->UnitId)))
 						{
 							Best = &Entry;
 							BestDistSq = DistSq;
 						}
 						// いちばん弱った敵（体力の割合がいちばん低い。同じなら単位ID の小さい方。DEC-196）。
-						if (DistSq <= FMath::Square<double>(Stat.AggroCm) &&
+						if (bNoticed &&
 							(!WeakestEnemy || Entry.HpPct < WeakestEnemy->HpPct || (Entry.HpPct == WeakestEnemy->HpPct && Entry.UnitId < WeakestEnemy->UnitId)))
 						{
 							WeakestEnemy = &Entry;
@@ -327,6 +374,17 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 						Unbuffed += (!Entry.bBuffed && DistSq <= FMath::Square<double>(EvsSupport::BuffRadiusCm)) ? 1 : 0;
 					}
 				});
+				// 一度気づいた相手は、気づく距離より遠くまで追う（アイスナイト。見失う距離は気づく距離の AggroKeepScale 倍）。
+				if (!Best && Trait.AggroKeepScale > 1.f && Target.bHasTarget)
+				{
+					const FEvsSpatialEntry* Prev = Hash.Find(Target.Target);
+					if (Prev && Prev->Team != Unit.Team
+						&& FVector::DistSquaredXY(Prev->Location, Location) <= FMath::Square<double>(EvsTrait::KeepCm(Stat.AggroCm, Trait.AggroKeepScale))
+						&& EvsTrait::WithinLeash(Trait.LeashCm, Home2D, FVector2D(Prev->Location)))
+					{
+						Best = Prev;
+					}
+				}
 				Perception.bHasAfflictedAlly = Afflicted != nullptr;
 				if (Afflicted)
 				{
@@ -354,7 +412,14 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			// 探さないフレームも、狙っている相手の位置は追い直す。
 			if (Target.bHasTarget)
 			{
-				if (const FEvsSpatialEntry* Entry = Hash.Find(Target.Target))
+				const FEvsSpatialEntry* Entry = Hash.Find(Target.Target);
+				if (Entry && !EvsTrait::WithinLeash(Trait.LeashCm, Home2D, FVector2D(Entry->Location)))
+				{
+					// 持ち場から離れた相手は追わない（ガールデン）。次のフレームで探し直し、持ち場へ戻る。
+					Target.bHasTarget = false;
+					Target.NextSearchTime = Now;
+				}
+				else if (Entry)
 				{
 					Target.TargetLocation = Entry->Location;
 					Target.TargetDefense = Entry->Defense;
@@ -525,6 +590,7 @@ void UEvsSteeringProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager
 	EntityQuery.AddRequirement<FEvsStatusFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsAttackStateFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTraitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddSubsystemRequirement<UEvsGroundSubsystem>(EMassFragmentAccess::ReadOnly);
@@ -559,6 +625,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 		const TConstArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetFragmentView<FEvsStatusFragment>();
 		const TConstArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetFragmentView<FEvsSpellFragment>();
 		const TConstArrayView<FEvsAttackStateFragment> AttackStateList = ChunkContext.GetFragmentView<FEvsAttackStateFragment>();
+		const TConstArrayView<FEvsTraitFragment> TraitList = ChunkContext.GetFragmentView<FEvsTraitFragment>();
 
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
@@ -567,6 +634,13 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			const FEvsUnitFragment& Unit = UnitList[It];
 			const FEvsCombatStatsFragment& Stat = StatList[It];
 			const FEvsTargetFragment& Target = TargetList[It];
+			const FEvsTraitFragment& Trait = TraitList[It];
+			if (Trait.bStationary || !Trait.bRevealed)
+			{
+				// 動かない敵（トリフィド）と、まだ隠れている敵（サンドマン・サンドワーム）は、その場から動かない。
+				MoveList[It].Velocity = FVector::ZeroVector;
+				continue;
+			}
 			// 状態異常で速さが変わる（ストップの間は 0。仕様書 07.13）。
 			const float Speed = Stat.SpeedCm * StatusList[It].SpeedScale;
 			const FEvsSpellFragment& Spell = SpellList[It];
@@ -590,7 +664,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			switch (Action)
 			{
 			case EEvsAction::CastSpell:
-				if (Target.bHasTarget && Target.DistanceCm > Spell.RangeCm * 0.8f)
+				if (Target.bHasTarget && Target.DistanceCm > EvsTrait::CastApproachCm(Spell.RangeCm, Trait.SpellStartCm))
 				{
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
@@ -611,7 +685,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				{
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
-				else if (Target.bHasTarget && Stat.RangeCm >= RangedMinRangeCm && Stat.MeleeAttack <= 0.f && Target.DistanceCm < Stat.RangeCm * 0.4f)
+				else if (Target.bHasTarget && Stat.RangeCm >= RangedMinRangeCm && Stat.MeleeAttack <= 0.f && Target.DistanceCm < Stat.RangeCm * 0.4f && !Trait.bSonic)
 				{
 					// 剣も持つ人（MeleeAttack > 0）は下がらず、近くは剣で戦う（DEC-174）。
 					// 遠距離の人は、相手に近づかれすぎたら下がる（仕様書 07.03）。
@@ -654,6 +728,16 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			case EEvsAction::None:
 			default:
 				break;
+			}
+
+			// 持ち場から離れない敵（ガールデン）は、狙う相手がいなければ持ち場へ戻る。
+			if (Trait.LeashCm > 0.f && !Target.bHasTarget)
+			{
+				const FVector2D ToHome = FVector2D(Trait.Home - Location);
+				if (ToHome.Size() > 100.0)
+				{
+					Desired = ToHome.GetSafeNormal() * Speed;
+				}
 			}
 
 			// 近い人から離れる。
@@ -725,6 +809,7 @@ void UEvsAttackProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&
 	EntityQuery.AddRequirement<FEvsPerceptionFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsSpellFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FEvsStatusFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTraitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -756,12 +841,18 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		const TArrayView<FEvsSpellFragment> SpellList = ChunkContext.GetMutableFragmentView<FEvsSpellFragment>();
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetFragmentView<FEvsStatusFragment>();
+		const TConstArrayView<FEvsTraitFragment> TraitList = ChunkContext.GetFragmentView<FEvsTraitFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			if (StatusList[It].bStopped)
 			{
 				AttackList[It].GazeFireTime = 0.0;	// 目が光っている最中に止められたら、前ぶれは消える
 				continue;	// ストップの間は、攻撃・魔法・回復・支援をしない（DEC-209）
+			}
+			const FEvsTraitFragment& Trait = TraitList[It];
+			if (!Trait.bRevealed)
+			{
+				continue;	// まだ隠れている（サンドマン・サンドワーム）間は、攻撃しない
 			}
 			const FEvsTargetFragment& Target = TargetList[It];
 			const float AttackScale = StatusList[It].AttackScale;	// 強化（DEC-202）
@@ -829,7 +920,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						});
 						bAllAlreadyStopped = InRange > 0 && NotStopped == 0;
 					}
-					if (!bAllAlreadyStopped && Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm)
+					if (!bAllAlreadyStopped && Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm && EvsTrait::CanCast(Trait.SpellStartCm, Target.DistanceCm))	// 唱え始める距離がある敵（フレイア：6m）は、そこまで近づかないと唱えない
 					{
 						// 相手の足元を中心に、範囲の魔法を出す（仕様書 07.04）。
 						Spell.Slots[Spell.ActiveSlot].NextTime = Now + Spell.CooldownSec;
@@ -930,9 +1021,13 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			FEvsDamageRequest Request;
 			Request.Target = Target.Target;
 			// 弓と剣の両方を持つ人は、剣の届く所では剣で斬る（DEC-174）。
-			const bool bMelee = Stat.RangeCm < RangedMinRangeCm || (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm);
+			// 離れた所へ届く音の攻撃（ボーンヘッド）は、弾を飛ばさず、その場で届く。
+			const bool bMelee = Stat.RangeCm < RangedMinRangeCm || (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) || Trait.bSonic;
 			Request.Input.Attack = ((Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack) * AttackScale;
-			Request.Input.Defense = Target.TargetDefense;
+			// 相手の守りを一部しか効かせない攻撃（アイアンフィスト：守りの半分）。
+			Request.Input.Defense = EvsTrait::EffectiveDefense(Target.TargetDefense, Trait.DefenseEffectScale);
+			Request.bHasAttackerLocation = true;
+			Request.AttackerLocation = Transforms[It].GetTransform().GetLocation();
 			Request.AttackerUnitId = UnitList[It].UnitId;
 			Request.AttackerAgility = Stat.Agility;	// 近接と矢は、受ける人の速さで外れることがある（DEC-213）
 			if (Stat.HitPoisonLevel > 0)
@@ -978,6 +1073,8 @@ void UEvsDamageProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsCombatStatsFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsStatusFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FEvsTraitFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTargetFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
 
@@ -1052,6 +1149,8 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Request.StatusSec = Area.StatusSec;
 			Request.StatusMagnitude = Area.StatusMagnitude;
 			Request.AttackerAgility = Area.AttackerAgility;
+			Request.bHasAttackerLocation = Area.bHasOrigin;
+			Request.AttackerLocation = Area.Origin;
 			Units->DamageRequests.Add(Request);
 		});
 	}
@@ -1090,6 +1189,8 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 		const TArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetMutableFragmentView<FEvsHealthFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
+		const TConstArrayView<FEvsTraitFragment> TraitList = ChunkContext.GetFragmentView<FEvsTraitFragment>();
+		const TConstArrayView<FEvsTargetFragment> TargetList = ChunkContext.GetFragmentView<FEvsTargetFragment>();
 		const bool bActorDriven = ChunkContext.DoesArchetypeHaveTag<FEvsActorDrivenTag>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
@@ -1160,6 +1261,20 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				}
 				EvsCombat::FDamageInput Input = Request.Input;
 				Input.TakenScale *= (Request.bPierceInvulnerable ? 1.f : Stat.DamageTakenScale) * ResistFor(Stat, Request.Element);
+				// 後ろからの攻撃は被害が増える（ロックマン）。正面は、狙っている相手の向き（無ければ体の向き）。
+				if (Request.bHasAttackerLocation && TraitList[It].BackDamageScale != 1.f)
+				{
+					const FVector Self = Transforms[It].GetTransform().GetLocation();
+					FVector2D Facing(Transforms[It].GetTransform().GetRotation().GetForwardVector());
+					if (TargetList[It].bHasTarget && FVector2D(TargetList[It].TargetLocation - Self).SizeSquared() > 1.0)
+					{
+						Facing = FVector2D(TargetList[It].TargetLocation - Self);
+					}
+					if (EvsTrait::IsBehind(FVector2D(Self), Facing.GetSafeNormal(), FVector2D(Request.AttackerLocation)))
+					{
+						Input.TakenScale *= TraitList[It].BackDamageScale;
+					}
+				}
 				// 固定の被害（たま）：ゆらぎを使わず、被害の値そのまま（受ける側の倍率が 0 なら無し。最低 1）。
 				const float One = Request.bFixedDamage
 					? (Input.TakenScale > 0.f ? FMath::Max(1.f, FMath::RoundToFloat(Input.Attack * Input.TakenScale)) : 0.f)
@@ -1324,6 +1439,7 @@ void UEvsVisualSyncProcessor::ConfigureQueries(const TSharedRef<FMassEntityManag
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsUnitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FEvsHealthFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEvsTraitFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddTagRequirement<FEvsActorDrivenTag>(EMassFragmentPresence::None);
 	EntityQuery.AddSubsystemRequirement<UEvsUnitSubsystem>(EMassFragmentAccess::ReadWrite);
 }
@@ -1350,11 +1466,16 @@ void UEvsVisualSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
 		const TConstArrayView<FEvsHealthFragment> HealthList = ChunkContext.GetFragmentView<FEvsHealthFragment>();
+		const TConstArrayView<FEvsTraitFragment> TraitList = ChunkContext.GetFragmentView<FEvsTraitFragment>();
 		for (FMassExecutionContext::FEntityIterator It = ChunkContext.CreateEntityIterator(); It; ++It)
 		{
 			if (HealthList[It].Hp <= 0.f)
 			{
 				continue;	// このフレームに倒れた人物は描かない
+			}
+			if (!TraitList[It].bRevealed)
+			{
+				continue;	// まだ隠れている人物（サンドマン・サンドワーム）は描かない
 			}
 			if (Units->HasTypeVisual(UnitList[It].TypeIndex))
 			{

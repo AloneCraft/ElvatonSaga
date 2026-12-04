@@ -179,6 +179,7 @@ void UEvsUnitSubsystem::EnsureArchetypes(FMassEntityManager& EntityManager)
 		FEvsMoveFragment::StaticStruct(),
 		FEvsSpellFragment::StaticStruct(),
 		FEvsStatusFragment::StaticStruct(),
+		FEvsTraitFragment::StaticStruct(),
 	};
 	UnitArchetype = EntityManager.CreateArchetype(MakeArrayView(Common));
 
@@ -236,6 +237,20 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.HitPoisonLevel = FMath::Max(0, Params.HitPoisonLevel);
 	Stat.Agility = FMath::Max(0.f, Params.Agility);
 	Stat.bDeathGaze = Params.bDeathGaze;
+
+	// 説明書にある敵の性質（仕様書 05.07.04）。持ち場は生まれた場所。
+	FEvsTraitFragment& Trait = EntityManager->GetFragmentDataChecked<FEvsTraitFragment>(Entity);
+	Trait.Home = Params.Location;
+	Trait.LeashCm = FMath::Max(0.f, Params.LeashCm);
+	Trait.AggroKeepScale = FMath::Max(1.f, Params.AggroKeepScale);
+	Trait.StillAggroScale = FMath::Clamp(Params.StillAggroScale, 0.f, 1.f);
+	Trait.HiddenRevealCm = FMath::Max(0.f, Params.HiddenRevealCm);
+	Trait.bRevealed = Trait.HiddenRevealCm <= 0.f;
+	Trait.bStationary = Params.bStationary;
+	Trait.DefenseEffectScale = FMath::Clamp(Params.DefenseEffectScale, 0.f, 1.f);
+	Trait.BackDamageScale = FMath::Max(0.f, Params.BackDamageScale);
+	Trait.bSonic = Params.bSonic;
+	Trait.SpellStartCm = FMath::Max(0.f, Params.SpellStartCm);
 
 	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Entity);
 	Spell.MaxMp = FMath::Max(0.f, Params.MaxMp);
@@ -663,9 +678,10 @@ bool UEvsUnitSubsystem::FindNearestUnit(const FVector& Location, float RadiusCm,
 		{
 			continue;
 		}
-		if (EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Pair.Value.Entity).Hp <= 0.f)
+		if (EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Pair.Value.Entity).Hp <= 0.f
+			|| !EntityManager->GetFragmentDataChecked<FEvsTraitFragment>(Pair.Value.Entity).bRevealed)
 		{
-			continue;
+			continue;	// 倒れている・まだ隠れている（サンドマンなど）人物は探さない
 		}
 		const FVector At = EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation();
 		const double DistSq = FVector::DistSquared2D(At, Location);
@@ -814,7 +830,20 @@ void UEvsUnitSubsystem::QueueAreaAttack(const FVector& Center, float RadiusCm, E
 	Area.AttackerUnitId = AttackerUnitId;
 	// ゲームの決まりごとからの範囲の攻撃は、主人公の体当たり（DEC-201）。体の攻撃なので、速さで外れることがある（DEC-213）。
 	Area.AttackerAgility = GetUnitAgility(AttackerUnitId);
+	// 攻撃した人の位置（後ろからの攻撃の判定。仕様書 05.07.04）。
+	Area.bHasOrigin = GetUnitLocation(AttackerUnitId, Area.Origin);
 	AreaAttacks.Add(Area);
+}
+
+bool UEvsUnitSubsystem::IsUnitRevealed(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsTraitFragment>(Record->Entity).bRevealed;
 }
 
 bool UEvsUnitSubsystem::QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId, bool bPierceInvulnerable)
@@ -839,6 +868,8 @@ bool UEvsUnitSubsystem::QueueThrownBall(const FVector& From, int32 TargetUnitId,
 	Ball.Hit.AttackerAgility = -1.f;	// 必ず当たる
 	Ball.Hit.bFixedDamage = true;
 	Ball.Hit.bPierceInvulnerable = bPierceInvulnerable;
+	Ball.Hit.bHasAttackerLocation = true;
+	Ball.Hit.AttackerLocation = From;
 	Projectiles.Add(Ball);
 	return true;
 }

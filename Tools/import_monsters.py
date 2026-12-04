@@ -36,6 +36,40 @@ EVIL_NAME = {'ピクセル', 'デスマスク', 'ボーンヘッド', 'ガール
              'ザルマ', 'アイラ', 'アグーラ', 'エルダ', 'アラナス', 'デルラン', 'カロンの姿をしたもの'}
 
 
+# 説明書にある敵の性質（仕様書 05.07.04、説明書の伝承 0 章の (13)）。表示名 → 足す欄。値はすべて【仮】。
+# 欄の意味は Source/ElvatonSaga/Public/EvsGameTypes.h の FEvsUnitTypeDef を見る。
+# behavior の enemy_chaser は敵が 100m 以内なら動くプログラム（気づく距離 60m の敵が、40m を超えても動けるように）、
+# enemy_caster は敵が 40m 以内なら魔法を唱える（待ち時間の間は近い敵を攻撃する）プログラム（behaviors.json）。
+MONSTER_TRAITS = {
+    'ラドック': {'walkSpeedScale': 1.4},
+    'モルタロ': {'walkSpeedScale': 0.7, 'intervalScale': 0.8},
+    'サイクロプス': {'intervalScale': 2.0, 'dealtDamageScale': 1.8},
+    'アイスナイト': {'aggroM': 60, 'aggroKeepScale': 1.5, 'behavior': 'enemy_chaser'},
+    'ガールデン': {'leashM': 20},
+    'サンドマン': {'hiddenRevealM': 5},
+    'サンドワーム': {'hiddenRevealM': 2},
+    'トリフィド': {'stationary': True},
+    'ビッグマウス': {'stillAggroScale': 0.5},
+    'アイアンフィスト': {'defenseEffectScale': 0.5},
+    'ロックマン': {'backDamageScale': 1.5},
+    'ボーンヘッド': {'soundRangeM': 8},
+    'イルガルーン': {'packMin': 8, 'packMax': 12},
+    'ロック': {'spells': ['flare'], 'behavior': 'enemy_caster'},
+    'フレイア': {'spells': ['flare'], 'spellStartM': 6, 'behavior': 'enemy_caster'},
+}
+
+
+def apply_traits(data):
+    names = set()
+    for t in data['types']:
+        if t['id'].startswith('mon_') and t['name'] in MONSTER_TRAITS:
+            t.update(MONSTER_TRAITS[t['name']])
+            names.add(t['name'])
+    missing = set(MONSTER_TRAITS) - names
+    if missing:
+        sys.exit('敵の性質を付けられない敵（名前が見つからない）：%s' % '・'.join(sorted(missing)))
+
+
 SHAPES = ['Cube', 'Sphere', 'Cylinder', 'Cone']
 
 
@@ -204,6 +238,7 @@ def main():
     for t in data['types']:
         if t['id'].startswith('mon_') and re.sub(r'（\d+）$', '', t['name']) in EVIL_NAME:
             t['evil'] = True  # 邪悪の印（DEC-229・230）
+    apply_traits(data)  # 説明書にある敵の性質（仕様書 05.07.04）
     open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print('取り込んだ敵の種類', len(monsters), '色を読めた', sum(1 for m in monsters if m['color']), '図鑑に無い敵', len(extra))
 
