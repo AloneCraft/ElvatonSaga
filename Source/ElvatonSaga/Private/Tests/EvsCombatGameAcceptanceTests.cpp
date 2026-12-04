@@ -1,0 +1,93 @@
+// 戦闘の受入の試験のうち、ゲーム側のデータと決まりごと（GameData の値）で確かめるもの。仕様書 07.12.04.01「ボアのたねとラゴンの影」。
+// 処理を通した被害（影への剣・魔法・体当たり・たま）は Source/EvsMass の Evs.Mass.Combat.Acceptance.Invulnerable が確かめる。
+// 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には CbGame の頭を付ける。
+#include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
+#include "EvsGameRules.h"
+#include "EvsGameSubsystems.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	const EAutomationTestFlags EvsCombatGameAcceptFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+}
+
+// 12.04.01：邪悪の印のある敵（いま 16 種）にはボアのたねが 3 倍（守りを引いたあとに掛ける）。デスマスクはその 1 つ。
+// ほかのたまは邪悪の印で変わらない。受ける被害の倍率が 0 の敵（ラゴンの影）は 2 種だけで、守りを引かないたまはけむりだまだけ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatGameAcceptEvilTest, "Evs.Game.Combat.Acceptance.EvilAndShadow", EvsCombatGameAcceptFlags)
+bool FEvsCombatGameAcceptEvilTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestTrue(TEXT("GameData を読める"), bLoaded))
+	{
+		return false;
+	}
+	const FEvsItemDef* Adan = Data.FindItem(TEXT("ball_adan"));
+	const FEvsItemDef* Boa = Data.FindItem(TEXT("ball_boa"));
+	const FEvsItemDef* Smoke = Data.FindItem(TEXT("ball_kemuri"));
+	const FEvsUnitTypeDef* DeathMask = Data.FindUnitType(TEXT("mon_031"));
+	if (!TestTrue(TEXT("アダンのみ・ボアのたね・けむりだま・デスマスクがある"), Adan && Boa && Smoke && DeathMask))
+	{
+		return false;
+	}
+
+	// 邪悪の印の数と、デスマスク（ふつうの敵と同じ守りでの 3 倍）。
+	int32 EvilCount = 0;
+	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
+	{
+		EvilCount += Type.Evil ? 1 : 0;
+	}
+	TestEqual(TEXT("邪悪の印のある種類は 16"), EvilCount, 16);
+	TestTrue(TEXT("デスマスクに邪悪の印がある"), DeathMask->Evil);
+	const float DeathMaskBoa = EvsBall::Damage(*Boa, DeathMask->Defense, true);
+	const float PlainBoa = EvsBall::Damage(*Boa, DeathMask->Defense, false);
+	TestEqual(TEXT("ボアのたねの被害は、デスマスクにはふつうの敵（同じ守り）の 3 倍"), DeathMaskBoa, PlainBoa * 3.f);
+
+	// 全種類について：邪悪の印のある敵だけボアのたねが 3 倍、アダンのみは変わらず、けむりだまはいつも 200。
+	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
+	{
+		const float PlainBoaDamage = EvsBall::Damage(*Boa, Type.Defense, false);
+		TestEqual(*FString::Printf(TEXT("%s へのボアのたね（邪悪の印 %s）"), *Type.Id.ToString(), Type.Evil ? TEXT("あり") : TEXT("なし")),
+			EvsBall::Damage(*Boa, Type.Defense, Type.Evil), Type.Evil ? PlainBoaDamage * 3.f : PlainBoaDamage);
+		TestEqual(*FString::Printf(TEXT("%s へのアダンのみは邪悪の印で変わらない"), *Type.Id.ToString()),
+			EvsBall::Damage(*Adan, Type.Defense, Type.Evil), EvsBall::Damage(*Adan, Type.Defense, false));
+		TestEqual(*FString::Printf(TEXT("%s へのけむりだまは守りも邪悪の印も関わらず 200"), *Type.Id.ToString()),
+			EvsBall::Damage(*Smoke, Type.Defense, Type.Evil), 200.f);
+	}
+
+	// ラゴンの影：受ける被害の倍率が 1 でない種類は mon_r015・mon_r016 だけで、どちらも 0（無敵）。邪悪の印は無い。
+	TArray<FName> Shadows;
+	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
+	{
+		if (Type.DamageTakenScale != 1.f)
+		{
+			Shadows.Add(Type.Id);
+			TestEqual(*FString::Printf(TEXT("%s の受ける被害の倍率は 0（無敵）"), *Type.Id.ToString()), Type.DamageTakenScale, 0.f);
+			TestTrue(*FString::Printf(TEXT("%s は敵で、邪悪の印は無い"), *Type.Id.ToString()), Type.Team == EEvsTeam::Enemy && !Type.Evil);
+		}
+	}
+	TestEqual(TEXT("受ける被害の倍率が 1 でない種類は 2 種"), Shadows.Num(), 2);
+	TestTrue(TEXT("それは mon_r015 と mon_r016（ラゴンの影）"), Shadows.Contains(FName(TEXT("mon_r015"))) && Shadows.Contains(FName(TEXT("mon_r016"))));
+
+	// 無敵を通るのは、守りを引かないたま（けむりだま）だけ。ゲームの側は BallIgnoresDefense をそのまま通す（AEvsGameMode::ThrowBall）。
+	int32 IgnoringBalls = 0;
+	for (const FEvsItemDef& Item : Data.Items)
+	{
+		if (Item.Kind == EEvsItemKind::Ball && Item.BallIgnoresDefense)
+		{
+			++IgnoringBalls;
+			TestTrue(TEXT("守りを引かないたまはけむりだま"), Item.Id == FName(TEXT("ball_kemuri")));
+		}
+	}
+	TestEqual(TEXT("守りを引かないたまは 1 種だけ"), IgnoringBalls, 1);
+	return true;
+}
+
+#endif
