@@ -1003,7 +1003,7 @@ int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 
 // ---------------- EvsBehaviorEdit ----------------
 
-FEvsBehaviorEditTypes EvsBehaviorEdit::MakeTypes(const TArray<FEvsUnitTypeDef>& UnitTypes)
+FEvsBehaviorEditTypes EvsBehaviorEdit::MakeTypes(const TArray<FEvsUnitTypeDef>& UnitTypes, const TArray<FEvsSpellDef>* SpellDefs)
 {
 	FEvsBehaviorEditTypes Types;
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
@@ -1012,6 +1012,14 @@ FEvsBehaviorEditTypes EvsBehaviorEdit::MakeTypes(const TArray<FEvsUnitTypeDef>& 
 		if (Type.Team == EEvsTeam::Enemy)
 		{
 			Types.EnemyTypes.Add(Type.Id);
+		}
+	}
+	if (SpellDefs)
+	{
+		for (const FEvsSpellDef& Spell : *SpellDefs)
+		{
+			Types.Spells.Add(Spell.Id);
+			Types.SpellNames.Add(Spell.Id, Spell.Name);
 		}
 	}
 	return Types;
@@ -1081,6 +1089,13 @@ namespace
 					Out.Add({ -1, Depth, TEXT("そうでなければ") });
 					FlattenInto(Program, Block->Else, Depth + 1, Out, Visited, Types);
 				}
+			}
+			else if (Block->Action == EEvsAction::CastSpell)
+			{
+				// 唱える魔法を添える（DEC-213）。選んでいなければ自動。
+				const FString* SpellName = (Types && !Block->Spell.IsNone()) ? Types->SpellNames.Find(Block->Spell) : nullptr;
+				const FString Which = Block->Spell.IsNone() ? FString(TEXT("自動")) : (SpellName ? *SpellName : Block->Spell.ToString());
+				Out.Add({ Id, Depth, FString::Printf(TEXT("%s（%s）"), EvsBehaviorEdit::ActionName(Block->Action), *Which) });
 			}
 			else
 			{
@@ -1328,9 +1343,24 @@ bool EvsBehaviorEdit::MoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, int
 bool EvsBehaviorEdit::CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types)
 {
 	FEvsBehaviorBlock* Block = Program.Blocks.FindByPredicate([BlockId](const FEvsBehaviorBlock& B) { return B.Id == BlockId; });
+	if (Block && Block->Kind == EEvsBlockKind::Action && Block->Action == EEvsAction::CastSpell)
+	{
+		// 唱える魔法を次へ（自動 → 魔法の並び → 自動。DEC-213）。
+		if (!Types || Types->Spells.Num() == 0)
+		{
+			OutDescription = TEXT("魔法の一覧がありません");
+			return false;
+		}
+		const int32 At = Block->Spell.IsNone() ? INDEX_NONE : Types->Spells.IndexOfByKey(Block->Spell);
+		const int32 Next = At + 1;
+		Block->Spell = Next < Types->Spells.Num() ? Types->Spells[Next] : NAME_None;
+		const FString* Name = Block->Spell.IsNone() ? nullptr : Types->SpellNames.Find(Block->Spell);
+		OutDescription = FString::Printf(TEXT("唱える魔法を %s にしました"), Block->Spell.IsNone() ? TEXT("自動") : (Name ? **Name : *Block->Spell.ToString()));
+		return true;
+	}
 	if (!Block || Block->Kind != EEvsBlockKind::If)
 	{
-		OutDescription = TEXT("条件のブロック（もし〜なら）を選んでください");
+		OutDescription = TEXT("条件のブロック（もし〜なら）か、「魔法を使う」のブロックを選んでください");
 		return false;
 	}
 	const FEvsBehaviorProgram Before = Program;

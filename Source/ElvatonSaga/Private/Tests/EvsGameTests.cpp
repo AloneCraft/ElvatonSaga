@@ -2172,6 +2172,48 @@ bool FEvsGameBehaviorEditTypesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 行動の編集で、「魔法を使う」のブロックの唱える魔法を選ぶ（DEC-213）：V で 自動 → 魔法の並び → 自動 と回り、一覧に名前が出る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditSpellTest, "Evs.Game.Rules.BehaviorEditSpell", EvsGameTestFlags)
+bool FEvsGameBehaviorEditSpellTest::RunTest(const FString& Parameters)
+{
+	TArray<FEvsSpellDef> SpellDefs;
+	FEvsSpellDef Flare;
+	Flare.Id = TEXT("flare");
+	Flare.Name = TEXT("フレア");
+	Flare.Power = 1.f;
+	FEvsSpellDef Stop;
+	Stop.Id = TEXT("stop");
+	Stop.Name = TEXT("ストップ");
+	Stop.Status = EEvsStatusKind::Stop;
+	SpellDefs = { Flare, Stop };
+	const FEvsBehaviorEditTypes Types = EvsBehaviorEdit::MakeTypes(TArray<FEvsUnitTypeDef>(), &SpellDefs);
+	TestTrue(TEXT("魔法を並び順に集める"), Types.Spells.Num() == 2 && Types.Spells[1] == FName(TEXT("stop")) && Types.SpellNames[FName(TEXT("flare"))] == TEXT("フレア"));
+
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("spell_edit");
+	Program.Root = { 1 };
+	FEvsBehaviorBlock Cast;
+	Cast.Id = 1;
+	Cast.Kind = EEvsBlockKind::Action;
+	Cast.Action = EEvsAction::CastSpell;
+	Program.Blocks = { Cast };
+	FString Description;
+	TestTrue(TEXT("一覧では「魔法を使う（自動）」"), EvsBehaviorEdit::Flatten(Program, &Types)[0].Text == TEXT("魔法を使う（自動）"));
+	TestTrue(FString::Printf(TEXT("V でフレアを選ぶ（%s）"), *Description), EvsBehaviorEdit::CycleCondition(Program, 1, Description, &Types) && Program.Blocks[0].Spell == FName(TEXT("flare")));
+	TestTrue(TEXT("もう一度でストップ。一覧に名前が出る"), EvsBehaviorEdit::CycleCondition(Program, 1, Description, &Types) && Program.Blocks[0].Spell == FName(TEXT("stop"))
+		&& EvsBehaviorEdit::Flatten(Program, &Types)[0].Text == TEXT("魔法を使う（ストップ）"));
+	TestTrue(TEXT("最後の次は自動へ戻る"), EvsBehaviorEdit::CycleCondition(Program, 1, Description, &Types) && Program.Blocks[0].Spell.IsNone());
+	TestFalse(TEXT("魔法の一覧が無ければ変えられない"), EvsBehaviorEdit::CycleCondition(Program, 1, Description, nullptr));
+	FEvsBehaviorBlock Attack;
+	Attack.Id = 2;
+	Attack.Kind = EEvsBlockKind::Action;
+	Attack.Action = EEvsAction::AttackNearest;
+	Program.Root = { 1, 2 };
+	Program.Blocks.Add(Attack);
+	TestFalse(TEXT("ほかの行動のブロックでは変えない"), EvsBehaviorEdit::CycleCondition(Program, 2, Description, &Types));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorEditOpsTest, "Evs.Game.Rules.BehaviorEditOps", EvsGameTestFlags)
 bool FEvsGameBehaviorEditOpsTest::RunTest(const FString& Parameters)
 {

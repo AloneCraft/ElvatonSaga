@@ -402,7 +402,7 @@ void UEvsBehaviorEditSubsystem::MoveCursor(int32 Direction)
 FEvsBehaviorEditTypes UEvsBehaviorEditSubsystem::GetEditTypes() const
 {
 	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
-	return Master ? EvsBehaviorEdit::MakeTypes(Master->Get().UnitTypes) : FEvsBehaviorEditTypes();
+	return Master ? EvsBehaviorEdit::MakeTypes(Master->Get().UnitTypes, &Master->Get().Spells) : FEvsBehaviorEditTypes();
 }
 
 bool UEvsBehaviorEditSubsystem::ChangeSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage)

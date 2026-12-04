@@ -1077,7 +1077,7 @@ void SEvsHudWidget::RefreshBehaviorBox()
 	BehaviorBox->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 8.f)
 	[
 		SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f)).WrapTextAt(700.f)
-		.Text(FText::FromString(TEXT("[ ] プログラムを切り替え ／ ↑↓ 選ぶ ／ Enter 変える ／ N 行動を足す ／ F もしを足す ／ Delete 消す ／ PageUp・PageDown 上下へ ／ V 条件の種類（記録すると残る）")))
+		.Text(FText::FromString(TEXT("[ ] プログラムを切り替え ／ ↑↓ 選ぶ ／ Enter 変える ／ N 行動を足す ／ F もしを足す ／ Delete 消す ／ PageUp・PageDown 上下へ ／ V 条件の種類・唱える魔法（記録すると残る）")))
 	];
 	// 種類の区別は色だけに頼らない：文頭の「もし」「そうでなければ」と、選んだ行の「▶」でも分かる。
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)

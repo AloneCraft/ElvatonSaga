@@ -330,11 +330,13 @@ struct FEvsBehaviorEditTypes
 {
 	TMap<FName, FString> Names;		// 種類の ID → 表示名
 	TArray<FName> EnemyTypes;		// 敵の種類の ID（マスターデータの並び順）
+	TArray<FName> Spells;			// 魔法の ID（spells.json の並び順。DEC-213）
+	TMap<FName, FString> SpellNames;	// 魔法の ID → 名前（例：フレア）
 };
 
 namespace EvsBehaviorEdit
 {
-	ELVATONSAGA_API FEvsBehaviorEditTypes MakeTypes(const TArray<FEvsUnitTypeDef>& UnitTypes);
+	ELVATONSAGA_API FEvsBehaviorEditTypes MakeTypes(const TArray<FEvsUnitTypeDef>& UnitTypes, const TArray<FEvsSpellDef>* SpellDefs = nullptr);
 	ELVATONSAGA_API const TCHAR* ActionName(EEvsAction Action);
 	// Types が無いと、敵の種類は ID のまま出す。
 	ELVATONSAGA_API FString ConditionText(const FEvsBehaviorBlock& Block, const FEvsBehaviorEditTypes* Types = nullptr);
@@ -356,6 +358,7 @@ namespace EvsBehaviorEdit
 	ELVATONSAGA_API bool MoveBlock(FEvsBehaviorProgram& Program, int32 BlockId, int32 Direction, FString& OutDescription);
 	// 「もし〜なら」の条件の種類を次へ変える（敵が近い → 自分の体力 → 味方の体力 → 号令 → 自分の MP → 敵の数 → 敵の種類 → 敵が近い）。
 	// 数値は種類ごとの初期値にする。敵の種類は Types の最初の敵（Types が無ければ飛ばす）。
+	// 「魔法を使う」のブロックなら、唱える魔法を次へ変える（自動 → Types の魔法の並び → 自動。DEC-213）。
 	ELVATONSAGA_API bool CycleCondition(FEvsBehaviorProgram& Program, int32 BlockId, FString& OutDescription, const FEvsBehaviorEditTypes* Types = nullptr);
 
 	// この人だけのプログラムを作る（DEC-106）：いま使っているプログラムを写して person_<人物ID> の名前で加え、上書きの欄に入れる。
