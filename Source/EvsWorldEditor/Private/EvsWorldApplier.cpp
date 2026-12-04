@@ -574,17 +574,36 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 
 	// 2・3. 街路・街道・建物を作り直す。
 	const double ActorStart = FPlatformTime::Seconds();
-	auto Want = [Dirty](const FString& Id) { return !Dirty || Dirty->ActorIds.Contains(Id); };
+	// 生成物ごとの入力ハッシュ（計画の値と、形が沿う地面の高さ。06「生成物アクター」）。増分では、同じハッシュの生成物は作り直さない。
+	const TMap<FString, FString> InputHashes = EvsWorldGen::ActorInputHashes(Plan, Terrain);
+	const float DoorOverrideM = CVarEvsDebugDoorWidthM.GetValueOnGameThread();
+	auto InputHashOf = [&InputHashes](const FString& Id, const FString& Suffix = FString())
+	{
+		const FString* Found = InputHashes.Find(Id);
+		return Found ? *Found + Suffix : FString();
+	};
+	const FString BuildingHashSuffix = DoorOverrideM > 0.f ? FString::Printf(TEXT("|door%g"), DoorOverrideM) : FString();	// 試験だけの扉の幅の上書きも、形を決める入力
+	TSet<FString> Reused;	// 汚れ範囲に入っていたが、入力ハッシュが同じなので残した生成物
+	auto Want = [Dirty, &Reused](const FString& Id) { return !Dirty || (Dirty->ActorIds.Contains(Id) && !Reused.Contains(Id)); };
 	if (Dirty)
 	{
-		// 汚れ範囲の生成物だけを消す（消えた要素の分も含む）。
+		// 汚れ範囲の生成物のうち、入力ハッシュが変わったものだけを消す（消えた要素の分も含む）。
+		// 植生のタイルなど、ハッシュを持たない生成物は、汚れ範囲に入っていれば毎回作り直す。
 		TArray<AEvsGeneratedActor*> ToDestroy;
 		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
 		{
-			if (Dirty->ActorIds.Contains(It->SemanticId))
+			if (!Dirty->ActorIds.Contains(It->SemanticId))
 			{
-				ToDestroy.Add(*It);
+				continue;
 			}
+			const FString* NewHash = InputHashes.Find(It->SemanticId);
+			const bool bBuilding = Plan.Buildings.ContainsByPredicate([&It](const FEvsGenBuilding& B) { return B.Id == It->SemanticId; });
+			if (NewHash && !It->InputHash.IsEmpty() && It->InputHash == *NewHash + (bBuilding ? BuildingHashSuffix : FString()) && !Reused.Contains(It->SemanticId))
+			{
+				Reused.Add(It->SemanticId);
+				continue;
+			}
+			ToDestroy.Add(*It);
 		}
 		for (AEvsGeneratedActor* Actor : ToDestroy)
 		{
@@ -608,7 +627,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	for (const FEvsGenStrip& Strip : Plan.Streets)
 	{
 		if (!Want(Strip.OwnerId)) { continue; }
-		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Street"), Result.PlanHash, FVector::ZeroVector, 0.0))
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Street"), InputHashOf(Strip.OwnerId), FVector::ZeroVector, 0.0))
 		{
 			BuildStrip(Actor, Strip, Terrain, FLinearColor(0.45f, 0.45f, 0.45f));
 			++Result.Streets;
@@ -617,7 +636,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	for (const FEvsGenStrip& Strip : Plan.Highways)
 	{
 		if (!Want(Strip.OwnerId)) { continue; }
-		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Highway"), Result.PlanHash, FVector::ZeroVector, 0.0))
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Strip.OwnerId, TEXT("Highway"), InputHashOf(Strip.OwnerId), FVector::ZeroVector, 0.0))
 		{
 			BuildStrip(Actor, Strip, Terrain, FLinearColor(0.55f, 0.42f, 0.28f), &Plan.Bridges);
 			++Result.Highways;
@@ -626,7 +645,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
 		if (!Want(River.RiverId)) { continue; }
-		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("RiverSurface"), Result.PlanHash, FVector::ZeroVector, 0.0))
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("RiverSurface"), InputHashOf(River.RiverId), FVector::ZeroVector, 0.0))
 		{
 			BuildRiverWater(Actor, River, FLinearColor::FromSRGBColor(FColor(20, 70, 170)));
 			Actor->SetActorEnableCollision(false);
@@ -641,7 +660,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		const FVector2D Center = (Bridge.StartM + Bridge.EndM) * 0.5;
 		const FVector2D Dir = (Bridge.EndM - Bridge.StartM).GetSafeNormal();
 		const FVector LocationCm(Center.X * 100.0, Center.Y * 100.0, Bridge.DeckHeightM * 100.0);
-		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Bridge.Id, TEXT("Bridge"), Result.PlanHash, LocationCm, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X))))
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Bridge.Id, TEXT("Bridge"), InputHashOf(Bridge.Id), LocationCm, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X))))
 		{
 			auto GroundCm = [&](const FVector2D& P) { return (Terrain.HeightM(P.X, P.Y) - Bridge.DeckHeightM) * 100.0; };
 			TArray<FVector2D> Piers;
@@ -666,7 +685,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	{
 		const FString Id = Plaza.TownId + TEXT("/plaza");
 		if (!Want(Id)) { continue; }
-		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Id, TEXT("Plaza"), Result.PlanHash, FVector::ZeroVector, 0.0))
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Id, TEXT("Plaza"), InputHashOf(Id), FVector::ZeroVector, 0.0))
 		{
 			BuildPlaza(Actor, Plaza, Terrain, FLinearColor(0.50f, 0.48f, 0.44f));
 			++Result.Plazas;
@@ -678,7 +697,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		// 建物は段（G5）の上に置く。段の無い建物は、中心の地面の高さ。
 		const double BaseZ = Building.bHasPad ? Building.PadHeightM : Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y);
 		const FVector LocationCm(Building.WorldPosM.X * 100.0, Building.WorldPosM.Y * 100.0, BaseZ * 100.0);
-		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Building.Id, TEXT("Building"), Result.PlanHash, LocationCm, Building.WorldYawDeg))
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Building.Id, TEXT("Building"), InputHashOf(Building.Id, BuildingHashSuffix), LocationCm, Building.WorldYawDeg))
 		{
 			FEvsBuildingShape Shape;
 			if (const float Door = CVarEvsDebugDoorWidthM.GetValueOnGameThread(); Door > 0.f)

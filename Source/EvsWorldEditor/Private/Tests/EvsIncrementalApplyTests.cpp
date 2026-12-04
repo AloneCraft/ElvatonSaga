@@ -32,6 +32,22 @@ namespace EvsIncrementalApplyTest
 		return Out;
 	}
 
+	// 生成物の入力ハッシュの一覧（植生のタイルと海は除く。増分で作り直さず残した生成物も、全再生成と同じハッシュを持つはず）。
+	TArray<FString> ListInputHashes(UWorld* World)
+	{
+		TArray<FString> Out;
+		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+		{
+			if (It->SemanticId.StartsWith(TEXT("VEG_")) || It->SemanticId == TEXT("SEA"))
+			{
+				continue;
+			}
+			Out.Add(FString::Printf(TEXT("%s|%s"), *It->SemanticId, *It->InputHash));
+		}
+		Out.Sort();
+		return Out;
+	}
+
 	// 世界の 32m 格子のうち最大 400 点の Landscape の高さ［m］。
 	TArray<double> SampleHeights(ALandscape* Landscape, int32 SizeM)
 	{
@@ -111,10 +127,12 @@ bool FEvsIncrementalApplyTest::RunTest(const FString& Parameters)
 
 	// 増分で反映した状態と、全再生成した状態を比べる。
 	const TArray<FString> ActorsInc = ListActors(World);
+	const TArray<FString> HashesInc = ListInputHashes(World);
 	const TArray<double> HeightsInc = SampleHeights(EvsWorldApplier::FindLandscape(World), Subsystem->GetDoc().World.SizeM);
 	const FEvsApplyResult Full = Subsystem->RegenerateAll();
 	TestTrue(TEXT("全再生成できる"), Full.bOk && !Full.bIncremental);
 	const TArray<FString> ActorsFull = ListActors(World);
+	const TArray<FString> HashesFull = ListInputHashes(World);
 	const TArray<double> HeightsFull = SampleHeights(EvsWorldApplier::FindLandscape(World), Subsystem->GetDoc().World.SizeM);
 	TestEqual(TEXT("生成物の数が同じ"), ActorsInc.Num(), ActorsFull.Num());
 	int32 DiffActors = 0;
@@ -129,6 +147,8 @@ bool FEvsIncrementalApplyTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("生成物の一覧（ID・種類・位置）が同じ"), DiffActors, 0);
+	TestTrue(FString::Printf(TEXT("生成物の入力ハッシュが、増分と全再生成で同じ（%d 個）"), HashesInc.Num()), HashesInc.Num() > 0 && HashesInc == HashesFull);
+	TestFalse(TEXT("入力ハッシュが空の生成物が無い"), HashesFull.ContainsByPredicate([](const FString& Line) { return Line.EndsWith(TEXT("|")); }));
 	double Worst = 0.0;
 	for (int32 I = 0; I < FMath::Min(HeightsInc.Num(), HeightsFull.Num()); ++I)
 	{

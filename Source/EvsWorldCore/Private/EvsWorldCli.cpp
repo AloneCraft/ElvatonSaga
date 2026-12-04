@@ -1,6 +1,7 @@
 #include "EvsWorldCli.h"
 #include "EvsWorldCheck.h"
 #include "EvsWorldComplete.h"
+#include "EvsWorldDirty.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
 #include "EvsWorldGen.h"
@@ -314,6 +315,12 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		}
 		FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 		TArray<FEvsCheckIssue> Current = EvsWorldCheck::Run(Doc, Plan);
+		// 増分の生成：各段の編集で、前の状態から変わった範囲（汚れ範囲。専用タブの増分の反映と同じ計算）を報告に出す。
+		// 計画はいつも文書の全体から作る（増分は反映が作り直す範囲を絞る最適化で、計画の結果は変えない。DEC-130）。
+		// 比べる元は補完した文書と、その計画（補完の前の文書から作った計画は、自動の建物の ID が仮の名前になる）。
+		FEvsWorldDoc AppliedDoc = Doc;
+		EvsWorldComplete::Complete(AppliedDoc);
+		FEvsGenPlan AppliedPlan = EvsWorldGen::BuildPlan(AppliedDoc);
 		TArray<TSharedPtr<FJsonValue>> Steps;
 		int32 Refused = 0;
 		for (int32 Index = 0; Index < Ops->Num(); ++Index)
@@ -347,6 +354,15 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 				}
 				else
 				{
+					const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(AppliedDoc, AppliedPlan, Work, WorkPlan);
+					TSharedPtr<FJsonObject> DirtyJson = MakeShared<FJsonObject>();
+					DirtyJson->SetBoolField(TEXT("full"), Dirty.bFull);
+					DirtyJson->SetNumberField(TEXT("areaFraction"), Dirty.bFull ? 1.0 : Dirty.AreaFraction);
+					DirtyJson->SetNumberField(TEXT("actors"), Dirty.ActorIds.Num());
+					DirtyJson->SetNumberField(TEXT("tiles"), Dirty.Tiles.Num());
+					Step->SetObjectField(TEXT("dirty"), DirtyJson);
+					AppliedDoc = Work;
+					AppliedPlan = WorkPlan;
 					Doc = MoveTemp(Work);
 					Plan = WorkPlan;
 					Current = After;

@@ -219,6 +219,12 @@ namespace EvsWorldGen
 	// 部分ハッシュ（受入 P4・S2・S3・S12・S14 で「変わらない」を確かめるため）。キーは「town:町ID」「highway:接続ID」「river:川ID」。
 	// 町はならし・街路（支道を含む）・建物、街道は帯と縦断と橋と作れなかった記録、川は中心線と水面を含む。
 	EVSWORLDCORE_API TMap<FString, FString> PlanHashParts(const FEvsGenPlan& Plan);
+	// 生成物ごとの入力ハッシュ（06「生成物アクター」の InputHash。増分の反映で「変わった生成物だけ作り直す」ために使う）。
+	// キーは生成物アクターの SemanticId（街路・街道は OwnerId、川は川 ID、橋は橋 ID、広場は「町ID/plaza」、建物は建物 ID。植生のタイルは含まない）。
+	// 値は、その生成物の形を決める計画の値（座標は mm に丸める）と、形が地面に沿う所の最終の地面の高さ（Terrain）から求める。
+	// 地面の高さは、反映が頂点を置く点と同じ点（街路・街道は 4m おきの中心線の左右、広場は 2m おきの輪か格子、橋は両端と橋脚の位置）で測る。
+	// 地面が変われば、計画の値が同じでもハッシュが変わるので、同じハッシュなら作り直さなくても見た目は同じ。
+	EVSWORLDCORE_API TMap<FString, FString> ActorInputHashes(const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain);
 	// 四角い範囲（世界座標 m）の部分ハッシュ（03「計画ハッシュ」の「矩形」。DEC-159）。範囲にかかる町のならし・街路・街道・橋・川・建物・広場と、
 	// 範囲の中の最終の地面の高さ（16m おき、mm に丸める）を入れる。受入シナリオで「この範囲は変わっていない」を確かめるのに使う。
 	EVSWORLDCORE_API FString PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FBox2D& RectM);

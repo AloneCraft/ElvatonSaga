@@ -1127,7 +1127,9 @@ FVector2D EvsTownLayout::GateWorldPos(const FEvsTownDef& Town, double GateAngleD
 // - 追加の放射路：同じ方向のまま、長さを新しい R×0.85 へ。
 // - 環状路：保存のものはそのまま。保存に無く R ≥ 110 になったときだけ、いま作った環状路（ID なし）を使う。
 // - 広場の半径：保存の主街路（無ければ放射路）の最初の点までの距離を使い、半径が広がっても広場は大きくしない。
-// 保存の街路が新しい円の外へ出るとき（半径が縮んだ）、門や放射路の数・方向が合わないときは false（呼び出し側が町の街路を作り直す）。
+// 半径が縮んだとき（DEC-129 の【暫定】を置き換え）：主街路は円の外へ出た点を切って新しい円周へつなぎ、放射路は R×0.85 へ縮める。
+// 環状路が円の外へ出るなら捨て（R ≥ 110 なら、いま作った環状路を ID なしで使う）。始点（広場の縁）まで円の外へ出る縮め方と、
+// 門や放射路の数・方向が合わないときは false（呼び出し側が町の街路を作り直す）。
 // 成功したとき Out.Streets の点と DocId、Out.Plaza.RadiusM を書き換える。
 static bool EvsLayTryGrowOrganic(const FEvsTownDef& Town, FEvsTownLayout& Out)
 {
@@ -1135,6 +1137,7 @@ static bool EvsLayTryGrowOrganic(const FEvsTownDef& Town, FEvsTownLayout& Out)
 	TArray<const FEvsStreetDef*> Mains;
 	TArray<const FEvsStreetDef*> Radials;
 	const FEvsStreetDef* Ring = nullptr;
+	bool bRingOut = false;
 	for (const FEvsStreetDef& S : Town.Streets)
 	{
 		if (S.Kind == TEXT("access"))
@@ -1145,27 +1148,40 @@ static bool EvsLayTryGrowOrganic(const FEvsTownDef& Town, FEvsTownLayout& Out)
 		{
 			return false;
 		}
+		bool bOutside = false;	// 半径が縮んで、街路の点が円の外へ出ているか
 		for (const FVector2D& P : S.Points)
 		{
-			if (P.Size() > R + 0.01)
-			{
-				return false;	// 半径が縮んで街路が外へ出る
-			}
+			bOutside |= P.Size() > R + 0.01;
 		}
 		if (S.Kind == TEXT("main"))
 		{
+			if (S.Points[0].Size() > R + 0.01)
+			{
+				return false;	// 始点（広場の縁）まで円の外へ出る縮め方は切り詰められない
+			}
 			Mains.Add(&S);
 		}
 		else if (S.Kind == TEXT("sub") && S.Points.Num() >= 3 && S.Points[0].Equals(S.Points.Last(), 0.01))
 		{
-			if (Ring)
+			if (Ring || bRingOut)
 			{
 				return false;
 			}
-			Ring = &S;
+			if (bOutside)
+			{
+				bRingOut = true;	// 環状路が円の外へ出る：切り詰められないので捨て、いま作った環状路（あれば）を使う
+			}
+			else
+			{
+				Ring = &S;
+			}
 		}
 		else if (S.Kind == TEXT("sub") && S.Points.Num() == 2)
 		{
+			if (S.Points[0].Size() > R + 0.01)
+			{
+				return false;
+			}
 			Radials.Add(&S);
 		}
 		else
@@ -1223,7 +1239,19 @@ static bool EvsLayTryGrowOrganic(const FEvsTownDef& Town, FEvsTownLayout& Out)
 			TArray<FVector2D> P = M.Points;
 			const FVector2D D = EvsLayDir(Gate->AngleDeg);
 			const FVector2D NewEnd = D * R;
-			const FVector2D LastSeg = P.Last() - P[P.Num() - 2];
+			// 半径が縮んだとき：円の外へ出た点を切り、新しい円周へつなぐ（古い形は円の中のぶんだけ残す）。
+			// 切ったあとの最後の点が新しい円周の 1m 以内なら、短い区間を作らないようにその点を捨てる。
+			bool bTrimmed = false;
+			while (P.Num() > 1 && P.Last().Size() > R + 0.01)
+			{
+				P.Pop();
+				bTrimmed = true;
+			}
+			if (bTrimmed && P.Num() > 1 && FVector2D::Distance(P.Last(), NewEnd) < 1.0)
+			{
+				P.Pop();
+			}
+			const FVector2D LastSeg = P.Num() >= 2 ? P.Last() - P[P.Num() - 2] : FVector2D::ZeroVector;
 			const bool bRadialTail = P.Num() >= 3 && LastSeg.Size() > 1e-6 && FMath::Abs(FVector2D::CrossProduct(LastSeg.GetSafeNormal(), D)) < 1e-3 && FVector2D::DotProduct(LastSeg, D) > 0.0;
 			if (bRadialTail)
 			{
@@ -1292,7 +1320,8 @@ static bool EvsLayTryGrowOrganic(const FEvsTownDef& Town, FEvsTownLayout& Out)
 // 町だけ広げる（grid）【暫定】：保存の街路がすべて、いま作った街路の中に同じ線として残っていれば、その ID を引き継ぐ。
 // 街路の線の位置は半径に依らない（街区の寸法で決まる）ので、半径が広がると、既存の線は同じ位置のまま延び、街区の線が足される。
 // 線の同一性：向き（X 一定か Y 一定か）・一定の座標（0.01m 以内）・種類・幅。主街路は十字の4本を、延びる側の符号で区別する。
-// 保存の線がいま作った街路に無いとき（半径が縮んだ）は false。
+// 保存の線がいま作った街路に無いとき：半径が縮んでいれば（保存の点が円の外へ出ている）、街区が円に入らなくなった線として捨てる。
+// 縮んでいなければ false。残った線が 1 本も無いときも false。
 static bool EvsLayTryGrowGrid(const FEvsTownDef& Town, FEvsTownLayout& Out)
 {
 	TArray<bool> Used;
@@ -1300,6 +1329,19 @@ static bool EvsLayTryGrowGrid(const FEvsTownDef& Town, FEvsTownLayout& Out)
 	TArray<FString> Ids;
 	Ids.Init(FString(), Out.Streets.Num());
 	int32 StoredCount = 0;
+	int32 MatchedCount = 0;
+	// 半径が縮んだか（保存の街路の点が、いまの円の外へ出ている）。縮んだときだけ、いま作った街路に無い線（街区が円に入らなくなった線）を捨てる。
+	bool bShrunk = false;
+	for (const FEvsStreetDef& S : Town.Streets)
+	{
+		if (S.Kind != TEXT("access"))
+		{
+			for (const FVector2D& P : S.Points)
+			{
+				bShrunk |= P.Size() > Town.RadiusM + 0.01;
+			}
+		}
+	}
 	for (const FEvsStreetDef& S : Town.Streets)
 	{
 		if (S.Kind == TEXT("access"))
@@ -1341,12 +1383,17 @@ static bool EvsLayTryGrowGrid(const FEvsTownDef& Town, FEvsTownLayout& Out)
 		}
 		if (Found == INDEX_NONE)
 		{
+			if (bShrunk)
+			{
+				continue;	// 半径が縮んで街区が円に入らなくなった線：捨てる（ID は消える）
+			}
 			return false;
 		}
 		Used[Found] = true;
 		Ids[Found] = S.Id;
+		++MatchedCount;
 	}
-	if (StoredCount == 0)
+	if (StoredCount == 0 || MatchedCount == 0)
 	{
 		return false;
 	}

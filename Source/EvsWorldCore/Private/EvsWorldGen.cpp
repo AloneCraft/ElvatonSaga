@@ -2286,6 +2286,152 @@ FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& 
 	return FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length()));
 }
 
+TMap<FString, FString> EvsWorldGen::ActorInputHashes(const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
+{
+	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };
+	auto Finish = [](const FString& Text)
+	{
+		const FTCHARToUTF8 Utf8(*Text);
+		return FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length()));
+	};
+	auto Ground = [&Terrain, &Mm](const FVector2D& P) { return FString::Printf(TEXT("|g%lld"), Mm(Terrain.HeightM(P.X, P.Y))); };
+	// 帯：計画の値と、反映（BuildStrip）が頂点を置く点（中心線を 4m おきに区切った点の左右）の地面の高さ。
+	auto StripText = [&Mm, &Ground](const FEvsGenStrip& Strip)
+	{
+		FString T = FString::Printf(TEXT("S|%s|%s|%lld"), *Strip.OwnerId, *Strip.Kind, Mm(Strip.WidthM));
+		for (const FVector2D& Point : Strip.PointsM)
+		{
+			T += FString::Printf(TEXT("|%lld,%lld"), Mm(Point.X), Mm(Point.Y));
+		}
+		for (const double Height : Strip.ProfileM)
+		{
+			T += FString::Printf(TEXT("|h%lld"), Mm(Height));
+		}
+		T += TEXT("\nG");
+		const double Half = Strip.WidthM * 0.5;
+		for (int32 Segment = 1; Segment < Strip.PointsM.Num(); ++Segment)
+		{
+			const FVector2D A = Strip.PointsM[Segment - 1];
+			const FVector2D B = Strip.PointsM[Segment];
+			const double Length = FVector2D::Distance(A, B);
+			if (Length < 0.01)
+			{
+				continue;
+			}
+			const FVector2D Dir = (B - A) / Length;
+			const FVector2D Side(-Dir.Y, Dir.X);
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / 4.0));
+			for (int32 Step = 0; Step <= Steps; ++Step)
+			{
+				const FVector2D P = A + Dir * (Length * Step / Steps);
+				T += Ground(P + Side * Half);
+				T += Ground(P - Side * Half);
+			}
+		}
+		return T + TEXT("\n");
+	};
+	auto BridgeText = [&Mm](const FEvsGenBridge& Bridge)
+	{
+		return FString::Printf(TEXT("G|%s|%s|%lld,%lld|%lld,%lld|%lld|%lld|%lld\n"), *Bridge.Id, *Bridge.RiverId,
+			Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM), Mm(Bridge.LengthM));
+	};
+
+	TMap<FString, FString> Result;
+	for (const FEvsGenStrip& Strip : Plan.Streets)
+	{
+		Result.Add(Strip.OwnerId, Finish(StripText(Strip)));
+	}
+	for (const FEvsGenStrip& Strip : Plan.Highways)
+	{
+		FString T = StripText(Strip);
+		for (const FEvsGenBridge& Bridge : Plan.Bridges)
+		{
+			if (Bridge.ConnectionId == Strip.OwnerId)
+			{
+				T += BridgeText(Bridge);	// 街道の帯は、橋の上では橋面の高さに沿う
+			}
+		}
+		Result.Add(Strip.OwnerId, Finish(T));
+	}
+	for (const FEvsGenRiver& River : Plan.Rivers)
+	{
+		FString T = FString::Printf(TEXT("R|%lld|%lld|%d"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num());
+		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
+		{
+			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
+		}
+		Result.Add(River.RiverId, Finish(T));	// 水面は川の値だけで決まる（地面の高さは使わない）
+	}
+	for (const FEvsGenBridge& Bridge : Plan.Bridges)
+	{
+		// 橋：両端と橋脚（中央から 20m おき）の下の地面の高さ。
+		FString T = BridgeText(Bridge) + TEXT("G");
+		const FVector2D Center = (Bridge.StartM + Bridge.EndM) * 0.5;
+		const FVector2D Dir = (Bridge.EndM - Bridge.StartM).GetSafeNormal();
+		T += Ground(Bridge.StartM);
+		T += Ground(Bridge.EndM);
+		const double Inner = Bridge.LengthM * 0.5 - EvsWorldGen::BridgeAbutmentM;
+		for (double X = 0.0; X < Inner; X += 20.0)
+		{
+			for (const double Side : { 1.0, -1.0 })
+			{
+				if (X == 0.0 && Side < 0.0)
+				{
+					continue;
+				}
+				T += Ground(Center + Dir * (Side * X));
+			}
+		}
+		Result.Add(Bridge.Id, Finish(T));
+	}
+	for (const FEvsGenPlaza& Plaza : Plan.Plazas)
+	{
+		// 広場：円は中心から 2m おきの輪（48 点）、四角は 2m おきの格子。
+		FString T = FString::Printf(TEXT("Z|%s|%d|%lld,%lld|%lld|%lld,%lld|%lld\nG"), *Plaza.TownId, Plaza.bCircle ? 1 : 0, Mm(Plaza.CenterM.X), Mm(Plaza.CenterM.Y),
+			Mm(Plaza.RadiusM), Mm(Plaza.HalfSizeM.X), Mm(Plaza.HalfSizeM.Y), Mm(Plaza.YawDeg));
+		const double Yaw = FMath::DegreesToRadians(Plaza.YawDeg);
+		const FVector2D U(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D V(-U.Y, U.X);
+		if (Plaza.bCircle)
+		{
+			const int32 Rings = FMath::Max(1, FMath::CeilToInt32(Plaza.RadiusM / 2.0));
+			T += Ground(Plaza.CenterM);
+			for (int32 R = 1; R <= Rings; ++R)
+			{
+				for (int32 K = 0; K < 48; ++K)
+				{
+					const double Angle = 2.0 * UE_DOUBLE_PI * K / 48;
+					T += Ground(Plaza.CenterM + (U * FMath::Cos(Angle) + V * FMath::Sin(Angle)) * (Plaza.RadiusM * R / Rings));
+				}
+			}
+		}
+		else
+		{
+			const int32 NX = FMath::Max(1, FMath::CeilToInt32(Plaza.HalfSizeM.X));
+			const int32 NY = FMath::Max(1, FMath::CeilToInt32(Plaza.HalfSizeM.Y));
+			for (int32 Y = 0; Y <= NY; ++Y)
+			{
+				for (int32 X = 0; X <= NX; ++X)
+				{
+					const double FX = -Plaza.HalfSizeM.X + 2.0 * Plaza.HalfSizeM.X * X / NX;
+					const double FY = -Plaza.HalfSizeM.Y + 2.0 * Plaza.HalfSizeM.Y * Y / NY;
+					T += Ground(Plaza.CenterM + U * FX + V * FY);
+				}
+			}
+		}
+		Result.Add(Plaza.TownId + TEXT("/plaza"), Finish(T));
+	}
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		// 建物：段の上に置く（段が無ければ中心の地面の高さ）。形は種類と寸法で決まる。
+		const double BaseZ = Building.bHasPad ? Building.PadHeightM : Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y);
+		FString T = FString::Printf(TEXT("B|%s|%d|%lld,%lld|%lld|%lld,%lld,%lld|%lld"), *Building.Id, static_cast<int32>(Building.Type), Mm(Building.WorldPosM.X), Mm(Building.WorldPosM.Y),
+			Mm(Building.WorldYawDeg), Mm(Building.SizeM.X), Mm(Building.SizeM.Y), Mm(Building.SizeM.Z), Mm(BaseZ));
+		Result.Add(Building.Id, Finish(T));
+	}
+	return Result;
+}
+
 TMap<FString, FString> EvsWorldGen::PlanHashParts(const FEvsGenPlan& Plan)
 {
 	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };

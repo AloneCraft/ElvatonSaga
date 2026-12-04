@@ -169,4 +169,69 @@ bool FEvsWorldCompleteBasicTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 町の半径を小さくしたとき：街路は作り直さず、円の外へ出たぶんだけ切る。保存の街路の ID は残り、補完はもう一度かけても変わらない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldCompleteShrinkTest, "Evs.Core.WorldComplete.Shrink", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FEvsWorldCompleteShrinkTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	if (!EvsCmpLoadT1(*this, Doc))
+	{
+		return false;
+	}
+	EvsWorldComplete::Complete(Doc);
+	const FString TownId = Doc.Towns[0].Id;
+	const FEvsTownDef Before = *Doc.FindTown(TownId);
+	TestTrue(TEXT("縮める前の町に街路がある"), Before.Streets.Num() > 0);
+
+	// 縮め幅を小さい方から試し、編集が受け入れた最初の幅で確かめる（受け入れない幅は、ほかの検査に触れたもの）。
+	FEvsWorldDoc Shrunk = Doc;
+	double NewRadius = 0.0;
+	for (const double Delta : { 10.0, 20.0, 30.0 })
+	{
+		FEvsWorldDoc Try = Doc;
+		EvsWorldEdit::FTownSettings Settings;
+		Settings.RadiusM = Before.RadiusM - Delta;
+		FString Error;
+		if (EvsWorldEdit::SetTown(Try, TownId, Settings, Error))
+		{
+			Shrunk = Try;
+			NewRadius = Settings.RadiusM.GetValue();
+			break;
+		}
+		AddInfo(FString::Printf(TEXT("半径を %.0fm 縮める編集は断られた：%s"), Delta, *Error));
+	}
+	if (!TestTrue(TEXT("半径を縮める編集が受け入れられる"), NewRadius > 0.0))
+	{
+		return true;
+	}
+	const FEvsTownDef& After = *Shrunk.FindTown(TownId);
+	AddInfo(FString::Printf(TEXT("町 %s の半径 %.1f → %.1f（街路 %d → %d）"), *TownId, Before.RadiusM, After.RadiusM, Before.Streets.Num(), After.Streets.Num()));
+
+	// 円の外へ出た街路は無い。主街路の最後の点は新しい円周の上（門の位置）。
+	for (const FEvsStreetDef& S : After.Streets)
+	{
+		for (const FVector2D& P : S.Points)
+		{
+			TestTrue(FString::Printf(TEXT("街路 %s の点が新しい円の内側にある"), *S.Id), P.Size() <= After.RadiusM + 0.02);
+		}
+		if (After.Layout == EEvsTownLayout::Organic && S.Kind == TEXT("main") && S.Points.Num() >= 2)
+		{
+			TestEqual(FString::Printf(TEXT("主街路 %s の最後の点が新しい円周の上"), *S.Id), S.Points.Last().Size(), After.RadiusM, 0.02);
+		}
+	}
+	// 主街路は同じ ID のまま残る（作り直さない）。広場中心型だけ確かめる（碁盤の目型は、縮めても円の外へ出た点が無ければ作り直しになりうる）。
+	for (const FEvsStreetDef& S : Before.Streets)
+	{
+		if (Before.Layout == EEvsTownLayout::Organic && S.Kind == TEXT("main"))
+		{
+			TestTrue(FString::Printf(TEXT("主街路 %s が同じ ID で残る"), *S.Id), After.Streets.ContainsByPredicate([&S](const FEvsStreetDef& N) { return N.Id == S.Id; }));
+		}
+	}
+	// 補完はもう一度かけても変わらない。計画ハッシュは、補完した文書から決まる。
+	FEvsWorldDoc Again = Shrunk;
+	TestFalse(TEXT("縮めて補完した文書をもう一度補完しても変わらない（冪等）"), EvsWorldComplete::Complete(Again));
+	TestEqual(TEXT("冪等：計画ハッシュが同じ"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Again)), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Shrunk)));
+	return true;
+}
+
 #endif

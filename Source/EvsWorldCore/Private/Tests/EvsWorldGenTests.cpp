@@ -5,6 +5,7 @@
 #include "EvsWorldEdit.h"
 #include "EvsWorldGen.h"
 #include "EvsWorldCheck.h"
+#include "EvsWorldComplete.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -758,6 +759,94 @@ bool FEvsWorldGenProfileTest::RunTest(const FString& Parameters)
 	const bool bProfileError = Issues.ContainsByPredicate([](const FEvsCheckIssue& I) { return I.CheckId == TEXT("CHK-07") && I.Severity == EEvsCheckSeverity::Error; });
 	TestFalse(TEXT("CHK-07 の誤りが出ない"), bProfileError);
 	TestEqual(TEXT("同じ入力から同じ計画（縦断を含む）"), EvsWorldGen::PlanHash(EvsWorldGen::BuildPlan(Doc)), EvsWorldGen::PlanHash(Plan));
+	return true;
+}
+
+// 生成物ごとの入力ハッシュ（増分の反映で「変わった生成物だけ作り直す」ための値）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldGenActorHashTest, "Evs.Core.WorldGen.ActorInputHash", EvsWorldGenTestFlags)
+bool FEvsWorldGenActorHashTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	if (!TestTrue(TEXT("試験世界 T1 を読める"), LoadT1(*this, Doc)) || !TestTrue(TEXT("町が 2 つ以上ある"), Doc.Towns.Num() >= 2))
+	{
+		return false;
+	}
+	EvsWorldComplete::Complete(Doc);
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsGenTerrain Terrain(Doc.MakeTerrainSampler(), Plan);
+	const TMap<FString, FString> Hashes = EvsWorldGen::ActorInputHashes(Plan, Terrain);
+
+	// 反映が作る生成物（植生を除く）のすべてに、ハッシュがある。
+	int32 Missing = 0;
+	auto Need = [&](const FString& Id) { Missing += Hashes.Contains(Id) ? 0 : 1; };
+	for (const FEvsGenStrip& S : Plan.Streets) { Need(S.OwnerId); }
+	for (const FEvsGenStrip& S : Plan.Highways) { Need(S.OwnerId); }
+	for (const FEvsGenRiver& R : Plan.Rivers) { Need(R.RiverId); }
+	for (const FEvsGenBridge& B : Plan.Bridges) { Need(B.Id); }
+	for (const FEvsGenPlaza& Z : Plan.Plazas) { Need(Z.TownId + TEXT("/plaza")); }
+	for (const FEvsGenBuilding& B : Plan.Buildings) { Need(B.Id); }
+	TestEqual(TEXT("すべての生成物にハッシュがある"), Missing, 0);
+	TestTrue(FString::Printf(TEXT("ハッシュの数が多い（%d 個）"), Hashes.Num()), Hashes.Num() > 10);
+
+	// 同じ入力からは同じハッシュ。
+	const FEvsGenPlan Plan2 = EvsWorldGen::BuildPlan(Doc);
+	const FEvsGenTerrain Terrain2(Doc.MakeTerrainSampler(), Plan2);
+	const TMap<FString, FString> Again = EvsWorldGen::ActorInputHashes(Plan2, Terrain2);
+	bool bSame = Again.Num() == Hashes.Num();
+	for (const TPair<FString, FString>& Pair : Hashes)
+	{
+		const FString* Other = Again.Find(Pair.Key);
+		bSame &= Other && *Other == Pair.Value;
+	}
+	TestTrue(TEXT("同じ文書から 2 回求めたハッシュが一致する"), bSame);
+
+	// 町 0 を 12m 動かす：町 0 の生成物は変わり、遠い町 1 の生成物は同じハッシュのまま（作り直さなくてよい）。
+	const FString MovedId = Doc.Towns[0].Id;
+	const FString OtherId = Doc.Towns[1].Id;
+	FEvsWorldDoc Edited = Doc;
+	bool bMoved = false;
+	FString Error;
+	for (const FVector2D& Delta : { FVector2D(12.0, 0.0), FVector2D(-12.0, 0.0), FVector2D(0.0, 12.0), FVector2D(0.0, -12.0) })
+	{
+		FEvsWorldDoc Try = Doc;
+		if (EvsWorldEdit::MoveTown(Try, MovedId, Doc.Towns[0].Center + Delta, Error))
+		{
+			Edited = Try;
+			bMoved = true;
+			break;
+		}
+	}
+	if (!TestTrue(FString::Printf(TEXT("町を 12m 動かせる（%s）"), *Error), bMoved))
+	{
+		return true;
+	}
+	const FEvsGenPlan PlanAfter = EvsWorldGen::BuildPlan(Edited);
+	const FEvsGenTerrain TerrainAfter(Edited.MakeTerrainSampler(), PlanAfter);
+	const TMap<FString, FString> After = EvsWorldGen::ActorInputHashes(PlanAfter, TerrainAfter);
+	// 町ごとの生成物の ID（街路・広場は「町ID/…」、建物は計画の持ち主の町）。
+	auto OwnedBy = [&Plan](const FString& Id, const FString& TownId)
+	{
+		const FEvsGenBuilding* Building = Plan.Buildings.FindByPredicate([&Id](const FEvsGenBuilding& B) { return B.Id == Id; });
+		return Building ? Building->TownId == TownId : (Id == TownId || Id.StartsWith(TownId + TEXT("/")));
+	};
+	int32 OtherSame = 0, OtherDiff = 0, MovedChanged = 0, MovedTotal = 0;
+	for (const TPair<FString, FString>& Pair : Hashes)
+	{
+		const FString* New = After.Find(Pair.Key);
+		if (OwnedBy(Pair.Key, OtherId))
+		{
+			(New && *New == Pair.Value ? OtherSame : OtherDiff)++;
+		}
+		else if (OwnedBy(Pair.Key, MovedId))
+		{
+			++MovedTotal;
+			MovedChanged += (!New || *New != Pair.Value) ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("遠い町：同じ %d・違う %d。動かした町：変わった %d / %d"), OtherSame, OtherDiff, MovedChanged, MovedTotal));
+	TestTrue(TEXT("遠い町の生成物がある"), OtherSame + OtherDiff > 0);
+	TestEqual(TEXT("遠い町の生成物はハッシュが変わらない"), OtherDiff, 0);
+	TestTrue(TEXT("動かした町の生成物が変わる（世界固定の建物など、動かないものは除く）"), MovedTotal > 0 && MovedChanged * 2 >= MovedTotal);
 	return true;
 }
 
