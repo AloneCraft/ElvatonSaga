@@ -767,6 +767,7 @@
       "healAmount": 0,
       "price": 200,
       "ballDamage": 30,
+      "evilMultiplier": 3,
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0

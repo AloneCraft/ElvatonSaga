@@ -29,6 +29,11 @@ HOMAGE_NAME = {'ザイラス': 'ザルマ', 'アイーダ': 'アイラ', 'アゴ
                'デラン': 'デルラン', 'カロン': 'カロンの姿をしたもの', 'ラゴン': 'ラゴンの影'}
 INVULNERABLE_NAME = {'ラゴン'}
 
+# 邪悪の印を付ける敵（表示名。（1）（2）の番号は除く）。魔のもの（悪魔・死霊・骨・作られた魔物）と、ゾーンの手下のボス（DEC-229・230）。
+# ボアのたねはこの印のある敵に 3 倍。ラゴンの影は本人ではないので付けない。迷う敵（デスマスター・デスナイト・ノスフェラトゥなど）も付けない。
+EVIL_NAME = {'ピクセル', 'デスマスク', 'ボーンヘッド', 'ガールデン', 'スケルトン',
+             'ザルマ', 'アイラ', 'アグーラ', 'エルダ', 'アラナス', 'デルラン', 'カロンの姿をしたもの'}
+
 
 SHAPES = ['Cube', 'Sphere', 'Cylinder', 'Cone']
 
@@ -191,6 +196,9 @@ def main():
             entry['damageTakenScale'] = 0  # 影は攻撃が効かない（けむりだまだけ通る。DEC-230）
             entry['visualColor'] = {'r': 0.07, 'g': 0.05, 'b': 0.06, 'a': 1.0}  # 黒を基調にした外套の影（DEC-230。仮の見た目の色）
         data['types'].append(entry)
+    for t in data['types']:
+        if t['id'].startswith('mon_') and re.sub(r'（\d+）$', '', t['name']) in EVIL_NAME:
+            t['evil'] = True  # 邪悪の印（DEC-229・230）
     open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print('取り込んだ敵の種類', len(monsters), '色を読めた', sum(1 for m in monsters if m['color']), '図鑑に無い敵', len(extra))
 

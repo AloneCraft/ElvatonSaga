@@ -2231,10 +2231,11 @@ int32 EvsBall::PickTarget(const FVector& Origin, const FVector2D& Forward, const
 	return BestId;
 }
 
-float EvsBall::Damage(const FEvsItemDef& Ball, float TargetDefense)
+float EvsBall::Damage(const FEvsItemDef& Ball, float TargetDefense, bool bTargetEvil)
 {
 	const float Raw = Ball.BallIgnoresDefense ? Ball.BallDamage : Ball.BallDamage - FMath::Max(0.f, TargetDefense) * 0.5f;
-	return FMath::Max(1.f, FMath::RoundToFloat(Raw));
+	const float Base = FMath::Max(1.f, FMath::RoundToFloat(Raw));
+	return bTargetEvil ? FMath::RoundToFloat(Base * FMath::Max(1.f, Ball.EvilMultiplier)) : Base;
 }
 
 TArray<const FEvsItemDef*> EvsBall::Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items)

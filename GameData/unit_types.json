@@ -1340,7 +1340,8 @@
         "b": 0.12,
         "a": 1.0
       },
-      "visualScale": 0.95
+      "visualScale": 0.95,
+      "evil": true
     },
     {
       "id": "mon_032",
@@ -2690,7 +2691,8 @@
         "b": 0.771,
         "a": 1.0
       },
-      "visualScale": 1.6
+      "visualScale": 1.6,
+      "evil": true
     },
     {
       "id": "mon_077",
@@ -2720,7 +2722,8 @@
         "b": 0.757,
         "a": 1.0
       },
-      "visualScale": 1.45
+      "visualScale": 1.45,
+      "evil": true
     },
     {
       "id": "mon_078",
@@ -2900,7 +2903,8 @@
         "b": 0.037,
         "a": 1.0
       },
-      "visualScale": 1.53
+      "visualScale": 1.53,
+      "evil": true
     },
     {
       "id": "mon_084",
@@ -3082,7 +3086,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.25
+      "visualScale": 1.25,
+      "evil": true
     },
     {
       "id": "mon_r065",
@@ -3142,7 +3147,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.49
+      "visualScale": 1.49,
+      "evil": true
     },
     {
       "id": "mon_r093",
@@ -3172,7 +3178,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.45
+      "visualScale": 1.45,
+      "evil": true
     },
     {
       "id": "mon_r094",
@@ -3202,7 +3209,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.51
+      "visualScale": 1.51,
+      "evil": true
     },
     {
       "id": "mon_r095",
@@ -3232,7 +3240,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.45
+      "visualScale": 1.45,
+      "evil": true
     },
     {
       "id": "mon_r096",
@@ -3262,7 +3271,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.45
+      "visualScale": 1.45,
+      "evil": true
     },
     {
       "id": "mon_r097",
@@ -3292,7 +3302,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.49
+      "visualScale": 1.49,
+      "evil": true
     },
     {
       "id": "mon_r098",
@@ -3322,7 +3333,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.51
+      "visualScale": 1.51,
+      "evil": true
     },
     {
       "id": "mon_r099",
@@ -3352,7 +3364,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.53
+      "visualScale": 1.53,
+      "evil": true
     },
     {
       "id": "mon_r100",
@@ -3382,7 +3395,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.56
+      "visualScale": 1.56,
+      "evil": true
     },
     {
       "id": "mon_r101",
@@ -3412,7 +3426,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.51
+      "visualScale": 1.51,
+      "evil": true
     },
     {
       "id": "mon_r102",
@@ -3442,7 +3457,8 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.36
+      "visualScale": 1.36,
+      "evil": true
     }
   ]
 }
