@@ -464,15 +464,19 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("傭兵は原作の名前で、雇うと 100（兵士）"), FirstMerc && FirstMerc->Name == TEXT("ユラト") && !FirstMerc->InitiallyJoined && FirstMerc->HireCost == 100);
 	}
 	{
-		// 原作の武器・防具（DEC-220）。値は FLAT FLOOD（名前と値段）と Neoseeker（強さ・守り・持てる職業）。
+		// 原作の武器・防具（DEC-220）。強さ・守り・持てる職業・値段は原作の ROM の値（DEC-227。GameData/original/rom_items.json）。
 		int32 OriginalCount = 0;
 		for (const FEvsItemDef& Item : Data.Items)
 		{
 			OriginalCount += Item.Id.ToString().StartsWith(TEXT("eq_")) ? 1 : 0;
 		}
-		TestEqual(TEXT("原作の武器・防具は 32 品（剣 6・杖 3・弓 3・鎧 8・兜 6・盾 6。DEC-220）"), OriginalCount, 32);
+		TestEqual(TEXT("原作の武器・防具は 49 品（剣 10・杖 4・弓 4・鎧とマント 13・兜と帽子 8・盾 10。原作の ROM の全部。DEC-227）"), OriginalCount, 49);
+		const FEvsItemDef* LeonSword = Data.FindItem(TEXT("eq_leon_tsurugi"));
+		FString JobError;
+		TestTrue(TEXT("レオンのつるぎは強さ +76 で、主人公だけが持てる（一般の仲間は持てない）"), LeonSword && LeonSword->Kind == EEvsItemKind::Weapon && LeonSword->AttackBonus == 76.f
+			&& EvsEquipment::CanEquip(EEvsJob::Hero, *LeonSword, JobError) && !EvsEquipment::CanEquip(EEvsJob::Commoner, *LeonSword, JobError));
 		const FEvsItemDef* IronSword = Data.FindItem(TEXT("eq_tetsu_tsurugi"));
-		TestTrue(TEXT("てつのつるぎは強さ +38・1350"), IronSword && IronSword->Kind == EEvsItemKind::Weapon && IronSword->AttackBonus == 38.f && IronSword->Price == 1350);
+		TestTrue(TEXT("てつのつるぎは強さ +28・1350（原作の ROM の値。DEC-227）"), IronSword && IronSword->Kind == EEvsItemKind::Weapon && IronSword->AttackBonus == 28.f && IronSword->Price == 1350);
 		const FEvsItemDef* MagicShield = Data.FindItem(TEXT("eq_mahou_tate"));
 		TestTrue(TEXT("まほうのたては守り +30 で、神官・魔導師だけ"), MagicShield && MagicShield->Kind == EEvsItemKind::Shield && MagicShield->DefenseBonus == 30.f
 			&& MagicShield->Jobs.Num() == 2 && MagicShield->Jobs.Contains(EEvsJob::Priest) && MagicShield->Jobs.Contains(EEvsJob::Mage));
@@ -1294,6 +1298,12 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 	Talk.Common = { TEXT("ぬるぬる"), TEXT("ズルズル") };
 	TestTrue(TEXT("台詞は意味のない言葉の表から選ぶ"), EvsBattleCommand::PickTalkLine(Talk, 0.f) == TEXT("ぬるぬる") && EvsBattleCommand::PickTalkLine(Talk, 0.99f) == TEXT("ズルズル"));
 	TestTrue(TEXT("表が空なら台詞は無い"), EvsBattleCommand::PickTalkLine(FEvsBattleTalkFile(), 0.5f).IsEmpty());
+	// 名前が合う敵には決まった台詞、合わなければふつうの台詞（DEC-230）。
+	Talk.Special = { FEvsTalkSpecial{ TEXT("アイラ"), TEXT("わたしはアイラ　わたしに　かてるものか！") }, FEvsTalkSpecial{ TEXT("親の仇"), TEXT("住民への挑発（結び付けない）") } };
+	TestEqual(TEXT("名前が合えば、決まった台詞"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("アイラ")), FString(TEXT("わたしはアイラ　わたしに　かてるものか！")));
+	TestEqual(TEXT("名前が合わなければ、ふつうの台詞"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("ザルマ")), FString(TEXT("ぬるぬる")));
+	TestEqual(TEXT("名前を渡さなければ、ふつうの台詞"), EvsBattleCommand::PickTalkLine(Talk, 0.99f), FString(TEXT("ズルズル")));
+	TestEqual(TEXT("役名「親の仇」は、どの敵の名前とも一致しない"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("デルラン（1）")), FString(TEXT("ぬるぬる")));
 
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||

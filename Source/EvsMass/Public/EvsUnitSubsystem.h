@@ -97,6 +97,8 @@ struct FEvsDamageRequest
 	float AttackerAgility = -1.f;
 	// true なら、Input.Attack をそのまま被害にする（守り・ゆらぎを使わない。たま。DEC-223）。受ける側の倍率（0 なら無敵）だけは掛かり、最低 1。
 	bool bFixedDamage = false;
+	// true なら、受ける側の「受ける被害の倍率」（0 の無敵）を無視する（守りを引かないたま。けむりだま）。属性の耐性は掛かる。
+	bool bPierceInvulnerable = false;
 	EEvsElement Element = EEvsElement::None;
 	// 当たったときに付ける状態異常（被害が 0 なら付けない）。
 	EEvsStatusKind Status = EEvsStatusKind::None;
@@ -373,7 +375,8 @@ public:
 	void QueueAreaAttack(const FVector& Center, float RadiusCm, EEvsTeam AttackerTeam, float Attack, int32 AttackerUnitId);
 	// たまを投げる（DEC-223）：From から TargetUnitId の敵へ飛ぶ弾を足す。Damage は決まった被害そのもので、必ず当たる（速さで外れない）。
 	// 着いたときに相手が残っていなければ、弾は消える。単位が無い・倒れているときは false。
-	bool QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId);
+	// bPierceInvulnerable が true のたま（けむりだま）は、被害の倍率 0 の無敵の敵にも被害を与える。
+	bool QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId, bool bPierceInvulnerable = false);
 
 	// 倒れたことの知らせ。フレームの終わりにゲームスレッドで配る。
 	FEvsOnUnitDied OnUnitDied;

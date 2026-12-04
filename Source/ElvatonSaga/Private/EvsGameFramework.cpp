@@ -2920,7 +2920,7 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		}
 		const int32 TypeIndex = Units->GetUnitTypeIndex(Nearest);
 		const FString Speaker = Master->Get().UnitTypes.IsValidIndex(TypeIndex) ? Master->Get().UnitTypes[TypeIndex].Name : FString(TEXT("敵"));
-		const FString Line = EvsBattleCommand::PickTalkLine(Master->Get().BattleTalk, FMath::FRand());
+		const FString Line = EvsBattleCommand::PickTalkLine(Master->Get().BattleTalk, FMath::FRand(), Speaker);
 		OutMessage = FString::Printf(TEXT("%s「%s」"), *Speaker, *Line);
 		return !Line.IsEmpty();
 	}
@@ -3051,7 +3051,7 @@ bool AEvsGameMode::ThrowBall(FString& OutMessage)
 		return false;
 	}
 	const float Damage = EvsBall::Damage(*Ball, DefenseById.FindRef(TargetId));
-	if (!Units->QueueThrownBall(Origin, TargetId, Damage, EvsBall::SpeedCm, Units->GetLeaderUnitId()) || !Inventory->RemoveItem(Ball->Id, 1))
+	if (!Units->QueueThrownBall(Origin, TargetId, Damage, EvsBall::SpeedCm, Units->GetLeaderUnitId(), Ball->BallIgnoresDefense) || !Inventory->RemoveItem(Ball->Id, 1))
 	{
 		OutMessage = TEXT("たまを投げる相手がいない");
 		return false;
@@ -3823,7 +3823,11 @@ void AEvsGameMode::SpawnEnemies()
 			{
 				Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
 			}
-			Units->SpawnUnit(Params);
+			const int32 SpawnedId = Units->SpawnUnit(Params);
+			if (Type->DamageTakenScale != 1.f)
+			{
+				Units->SetUnitDamageTakenScale(SpawnedId, Type->DamageTakenScale);	// 無敵の敵（DEC-230）
+			}
 		}
 	}
 }

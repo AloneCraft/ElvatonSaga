@@ -1098,7 +1098,7 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 					}
 				}
 				EvsCombat::FDamageInput Input = Request.Input;
-				Input.TakenScale *= Stat.DamageTakenScale * ResistFor(Stat, Request.Element);
+				Input.TakenScale *= (Request.bPierceInvulnerable ? 1.f : Stat.DamageTakenScale) * ResistFor(Stat, Request.Element);
 				// 固定の被害（たま）：ゆらぎを使わず、被害の値そのまま（受ける側の倍率が 0 なら無し。最低 1）。
 				const float One = Request.bFixedDamage
 					? (Input.TakenScale > 0.f ? FMath::Max(1.f, FMath::RoundToFloat(Input.Attack * Input.TakenScale)) : 0.f)

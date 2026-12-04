@@ -1032,6 +1032,55 @@ bool FEvsMassProjectileTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// たま（DEC-223・230）：被害の倍率 0 の無敵の敵に、ふつうのたま（アダンのみ）は 0、守りを引かないたま（けむりだま）は被害が通る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassBallInvulnerableTest, "Evs.Mass.Sim.BallInvulnerable", EvsMassTestFlags)
+bool FEvsMassBallInvulnerableTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_only"), EEvsAction::HoldPosition), Errors);
+	FEvsUnitSpawnParams Guard = MakeTestUnit(EEvsTeam::Enemy, FVector(1000.0, 0.0, 0.0), IdleIndex);
+	Guard.MaxHp = 1000.f;
+	const int32 GuardId = Units->SpawnUnit(Guard);
+	Units->SetUnitDamageTakenScale(GuardId, 0.f);
+	FEvsUnitSpawnParams Normal = Guard;
+	Normal.Location = FVector(1000.0, 400.0, 0.0);
+	const int32 NormalId = Units->SpawnUnit(Normal);
+	auto Throw = [&](int32 TargetId, float Damage, bool bPierce)
+	{
+		TestTrue(TEXT("たまを投げられる"), Units->QueueThrownBall(FVector::ZeroVector, TargetId, Damage, 2500.f, 0, bPierce));
+		for (int32 Frame = 0; Frame < 60 * 2; ++Frame)
+		{
+			TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		}
+	};
+	auto Lost = [&](int32 UnitId)
+	{
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		Units->GetUnitHealth(UnitId, Hp, MaxHp);
+		return MaxHp - Hp;
+	};
+	Throw(GuardId, 20.f, false);
+	TestEqual(TEXT("無敵の敵に、ふつうのたま（被害 20）は 0"), Lost(GuardId), 0.f);
+	Throw(GuardId, 200.f, true);
+	TestEqual(TEXT("無敵の敵にも、けむりだま（被害 200）は 200"), Lost(GuardId), 200.f);
+	Throw(NormalId, 20.f, false);
+	TestEqual(TEXT("ふつうの敵には、ふつうのたまは 20（これまでどおり）"), Lost(NormalId), 20.f);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 // MP（DEC-177）：MP が足りる間だけ唱え、唱えるたびに減る。「なにもつかわない」の間は味方は唱えない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSpellMpTest, "Evs.Mass.Sim.SpellMp", EvsMassTestFlags)
 bool FEvsMassSpellMpTest::RunTest(const FString& Parameters)

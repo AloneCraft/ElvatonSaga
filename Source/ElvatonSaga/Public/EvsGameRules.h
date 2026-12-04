@@ -241,7 +241,8 @@ namespace EvsEquipment
 	ELVATONSAGA_API FEvsEquipBonus Sum(const FEvsPartyMember& Member, const TArray<FEvsItemDef>& Items);
 	// 持ち物の中で、その欄に付けられる物のうち、能力の合計がいちばん大きい物（同じなら ID の小さい物）。無ければ null。
 	ELVATONSAGA_API const FEvsItemDef* FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job = EEvsJob::Commoner);
-	// 職業で持てるか（DEC-174）：剣は主人公と一般、杖は神官と魔導師、弓は一般、盾は誰でも、鎧と兜は品の Jobs（空なら誰でも）。
+	// 職業で持てるか（DEC-174）：剣は主人公と一般、杖は神官と魔導師、弓は一般。そのうえで、どの品も Jobs に従う（空なら制限なし。
+	// 伝説の剣は主人公だけ。DEC-227）。盾・鎧・兜は Jobs だけで決める。
 	ELVATONSAGA_API bool CanEquip(EEvsJob Job, const FEvsItemDef& Item, FString& OutError);
 	// その職業が使える欄か（弓の欄は一般の仲間だけ）。
 	ELVATONSAGA_API bool SlotUsable(EEvsJob Job, EEvsEquipSlot Slot);
@@ -270,8 +271,9 @@ enum class EEvsBattleCommand : uint8
 namespace EvsBattleCommand
 {
 	ELVATONSAGA_API const TCHAR* Name(EEvsBattleCommand Command);
-	// 話しかけたときの台詞：意味のない言葉の表から Roll（0〜1）で 1 つ選ぶ。表が空なら空。
-	ELVATONSAGA_API FString PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll);
+	// 話しかけたときの台詞。話す相手の名前（SpeakerName）が Special の speaker と同じなら、その決まった台詞（DEC-230）。
+	// 合う名前が無ければ、意味のない言葉の表から Roll（0〜1）で 1 つ選ぶ。表が空なら空。
+	ELVATONSAGA_API FString PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll, const FString& SpeakerName = FString());
 }
 
 // たま（原作の戦闘のコマンド。DEC-223）。【仮】前の範囲・届く距離・被害の式は仮の値。

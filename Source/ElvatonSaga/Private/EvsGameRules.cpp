@@ -2155,6 +2155,8 @@ bool EvsEquipment::CanEquip(EEvsJob Job, const FEvsItemDef& Item, FString& OutEr
 		OutError = FString::Printf(TEXT("%s は装備できません"), *Item.Name);
 		return false;
 	}
+	// 武器も、品に持てる職業が書いてあれば、それに従う（伝説の武具は主人公だけ。DEC-227）
+	bOk = bOk && (Item.Jobs.Num() == 0 || Item.Jobs.Contains(Job));
 	if (!bOk)
 	{
 		OutError = FString::Printf(TEXT("%s は %s には持てません"), *Item.Name, JobName(Job));
@@ -2271,8 +2273,18 @@ const TCHAR* EvsBattleCommand::Name(EEvsBattleCommand Command)
 	}
 }
 
-FString EvsBattleCommand::PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll)
+FString EvsBattleCommand::PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll, const FString& SpeakerName)
 {
+	if (!SpeakerName.IsEmpty())
+	{
+		for (const FEvsTalkSpecial& Special : Talk.Special)
+		{
+			if (Special.Speaker == SpeakerName && !Special.Line.IsEmpty())
+			{
+				return Special.Line;
+			}
+		}
+	}
 	if (Talk.Common.Num() == 0)
 	{
 		return FString();

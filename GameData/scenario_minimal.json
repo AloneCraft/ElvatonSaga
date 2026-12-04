@@ -54,6 +54,159 @@
         "y": 180
       },
       "spreadM": 8
+    },
+    {
+      "unitType": "mon_r013",
+      "count": 3,
+      "center": {
+        "x": 300,
+        "y": -250
+      },
+      "spreadM": 8
+    },
+    {
+      "unitType": "mon_r065",
+      "count": 3,
+      "center": {
+        "x": 320,
+        "y": -280
+      },
+      "spreadM": 8
+    },
+    {
+      "unitType": "mon_r093",
+      "count": 2,
+      "center": {
+        "x": 280,
+        "y": -290
+      },
+      "spreadM": 8
+    },
+    {
+      "unitType": "mon_r010",
+      "count": 1,
+      "center": {
+        "x": 330,
+        "y": -240
+      },
+      "spreadM": 8
+    },
+    {
+      "unitType": "mon_r044",
+      "count": 1,
+      "center": {
+        "x": 240,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r102",
+      "count": 1,
+      "center": {
+        "x": 260,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r100",
+      "count": 1,
+      "center": {
+        "x": 280,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r092",
+      "count": 1,
+      "center": {
+        "x": 300,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r094",
+      "count": 1,
+      "center": {
+        "x": 320,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r015",
+      "count": 1,
+      "center": {
+        "x": -330,
+        "y": 280
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r016",
+      "count": 1,
+      "center": {
+        "x": -310,
+        "y": 280
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r096",
+      "count": 1,
+      "center": {
+        "x": -290,
+        "y": 280
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r097",
+      "count": 1,
+      "center": {
+        "x": -270,
+        "y": 280
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r098",
+      "count": 1,
+      "center": {
+        "x": -330,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r099",
+      "count": 1,
+      "center": {
+        "x": -310,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r095",
+      "count": 1,
+      "center": {
+        "x": -290,
+        "y": 300
+      },
+      "spreadM": 1
+    },
+    {
+      "unitType": "mon_r101",
+      "count": 1,
+      "center": {
+        "x": -270,
+        "y": 300
+      },
+      "spreadM": 1
     }
   ],
   "chests": [

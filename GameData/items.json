@@ -81,7 +81,11 @@
       "price": 100,
       "attackBonus": 4,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
     },
     {
       "id": "eq_leather_knife",
@@ -89,9 +93,13 @@
       "kind": "Weapon",
       "healAmount": 0,
       "price": 230,
-      "attackBonus": 13,
+      "attackBonus": 16,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
     },
     {
       "id": "eq_tetsu_tsurugi",
@@ -99,9 +107,13 @@
       "kind": "Weapon",
       "healAmount": 0,
       "price": 1350,
-      "attackBonus": 38,
+      "attackBonus": 28,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
     },
     {
       "id": "eq_hagane_tsurugi",
@@ -111,7 +123,11 @@
       "price": 3600,
       "attackBonus": 40,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
     },
     {
       "id": "eq_sword",
@@ -121,7 +137,11 @@
       "price": 9400,
       "attackBonus": 52,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
     },
     {
       "id": "eq_saara_tsurugi",
@@ -131,7 +151,11 @@
       "price": 34000,
       "attackBonus": 64,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
     },
     {
       "id": "eq_glass_tsue",
@@ -141,7 +165,11 @@
       "price": 600,
       "attackBonus": 28,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
     },
     {
       "id": "eq_suisho_tsue",
@@ -151,7 +179,11 @@
       "price": 2200,
       "attackBonus": 40,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
     },
     {
       "id": "eq_ruby_tsue",
@@ -161,7 +193,11 @@
       "price": 21000,
       "attackBonus": 64,
       "defenseBonus": 0,
-      "maxHpBonus": 0
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
     },
     {
       "id": "eq_ki_yumi",
@@ -169,10 +205,13 @@
       "kind": "Bow",
       "healAmount": 0,
       "price": 270,
-      "attackBonus": 10,
+      "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0,
-      "rangeM": 12
+      "rangeM": 12,
+      "jobs": [
+        "Commoner"
+      ]
     },
     {
       "id": "eq_tetsu_yumi",
@@ -180,10 +219,13 @@
       "kind": "Bow",
       "healAmount": 0,
       "price": 1600,
-      "attackBonus": 30,
+      "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0,
-      "rangeM": 12
+      "rangeM": 12,
+      "jobs": [
+        "Commoner"
+      ]
     },
     {
       "id": "eq_hagane_yumi",
@@ -191,10 +233,13 @@
       "kind": "Bow",
       "healAmount": 0,
       "price": 3600,
-      "attackBonus": 40,
+      "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0,
-      "rangeM": 12
+      "rangeM": 12,
+      "jobs": [
+        "Commoner"
+      ]
     },
     {
       "id": "eq_nuno_fuku",
@@ -205,9 +250,7 @@
       "attackBonus": 0,
       "defenseBonus": 2,
       "maxHpBonus": 0,
-      "jobs": [
-        "Hero"
-      ]
+      "jobs": []
     },
     {
       "id": "eq_kawa_yoroi",
@@ -464,6 +507,238 @@
       ]
     },
     {
+      "id": "eq_katana",
+      "name": "かたな",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 5800,
+      "attackBonus": 41,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_leon_tsurugi",
+      "name": "レオンのつるぎ",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 76,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero"
+      ]
+    },
+    {
+      "id": "eq_hikari_tsurugi",
+      "name": "ひかりのつるぎ",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 108,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero"
+      ]
+    },
+    {
+      "id": "eq_gura_tsurugi",
+      "name": "グラのつるぎ",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 88,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_ikazuchi_tsue",
+      "name": "いかずちのつえ",
+      "kind": "Staff",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 88,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Priest",
+        "Mage"
+      ]
+    },
+    {
+      "id": "eq_gura_yumi",
+      "name": "グラのゆみ",
+      "kind": "Bow",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Commoner"
+      ],
+      "rangeM": 12
+    },
+    {
+      "id": "eq_silver_mail",
+      "name": "シルバーメイル",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 65000,
+      "attackBonus": 0,
+      "defenseBonus": 25,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_yuusha_yoroi",
+      "name": "ゆうしゃのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 16,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_leon_yoroi",
+      "name": "レオンのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 28,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero"
+      ]
+    },
+    {
+      "id": "eq_hikari_yoroi",
+      "name": "ひかりのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 38,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero"
+      ]
+    },
+    {
+      "id": "eq_gura_yoroi",
+      "name": "グラのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 32,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_yuusha_kabuto",
+      "name": "ゆうしゃのかぶと",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 16,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_gura_kabuto",
+      "name": "グラのかぶと",
+      "kind": "Helmet",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 34,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_yuusha_tate",
+      "name": "ゆうしゃのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 16,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_leon_tate",
+      "name": "レオンのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 28,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero"
+      ]
+    },
+    {
+      "id": "eq_hikari_tate",
+      "name": "ひかりのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 36,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero"
+      ]
+    },
+    {
+      "id": "eq_gura_tate",
+      "name": "グラのたて",
+      "kind": "Shield",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 32,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
       "id": "ball_adan",
       "name": "アダンのみ",
       "kind": "Ball",
@@ -539,6 +814,306 @@
         "Mage",
         "Priest"
       ]
+    },
+    {
+      "id": "tool_inori_no_wa",
+      "name": "いのりのわ",
+      "kind": "Consumable",
+      "healAmount": 0,
+      "price": 230,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "tool_kaze_no_fue",
+      "name": "かぜのふえ",
+      "kind": "Consumable",
+      "healAmount": 0,
+      "price": 230,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "tool_kagi",
+      "name": "カギ",
+      "kind": "Consumable",
+      "healAmount": 0,
+      "price": 140,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_oukan",
+      "name": "おうかん",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_fune_no_shinju",
+      "name": "ふねのしんじゅ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_seinaru_fune",
+      "name": "せいなるふね",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_karon_no_tsue",
+      "name": "カロンのつえ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_mamorifuda",
+      "name": "まもりふだ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_rora_no_hi",
+      "name": "ローラのひ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_ougon_no_kagi",
+      "name": "おうごんのカギ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_sabitsuita_kagi",
+      "name": "さびついたカギ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_pendant",
+      "name": "ペンダント",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_majo_no_shirushi",
+      "name": "まじょのしるし",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_fuuin_no_sho",
+      "name": "ふういんのしょ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_ice_doll",
+      "name": "アイスドール",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_salamander_no_kawa",
+      "name": "サラマンダのかわ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_mahou_no_kutsu",
+      "name": "まほうのくつ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_jumon_no_sho",
+      "name": "じゅもんのしょ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_midori_no_tama",
+      "name": "みどりのたま",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_aka_no_tama",
+      "name": "あかのたま",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_ao_no_tama",
+      "name": "あおのたま",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_megamizou",
+      "name": "めがみぞう",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_niji_no_tane",
+      "name": "にじのたね",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_yuusha_no_shirushi",
+      "name": "ゆうしゃのしるし",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_hikari_no_shirushi",
+      "name": "ひかりのしるし",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_ankoku_no_sho",
+      "name": "あんこくのしょ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_suishou_dama",
+      "name": "すいしょうだま",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_iitsutae_1",
+      "name": "いいつたえのしょ Ⅰ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_iitsutae_2",
+      "name": "いいつたえのしょ Ⅱ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_iitsutae_3",
+      "name": "いいつたえのしょ Ⅲ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
     }
   ]
 }

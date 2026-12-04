@@ -1,6 +1,7 @@
 # 原作のモンスター図鑑（利用者が保存したページ。G:\UE\5.8\ミネルバトンサーガ\ の .mhtml）から、
 # 敵の種類を GameData/unit_types.json へ取り込む（DEC-178）。
-# 取り込むのは事実のデータ（名前・HP・EXP・お宝・毒の強さ）と、画像の平均の色だけ。説明文や画像そのものは写さない。
+# 図鑑から取り込むのは、名前・HP・お宝（お金と落とす品）と、画像の平均の色だけ。説明文や画像そのものは写さない。
+# 経験値・強さ・守り・速さ・毒の重さは、原作の ROM から取り出した GameData/original/rom_units.json を使う。
 # 使い方：python -I Tools/import_monsters.py <mhtml のあるフォルダー>
 # 何度流しても同じ結果になる（mon_ で始まる種類だけを作り直す）。
 import email, glob, html, json, re, struct, sys, zlib
@@ -9,18 +10,26 @@ from email import policy
 HP_SCALE = 1.0  # 戦闘で使う HP ＝ 原作の HP（原作は細かい攻撃を何度も当てて倒す。利用者の決定。DEC-178）
 
 
-# 【仮】敵の攻撃・守り・速さ（DEC-219）。原作の値の資料が無いので、原作の体力と経験値から決める。
-# 序盤の敵（体力 400・経験値 1）はレベル 0 の主人公（守り 51 ほど）に 1 回 30 ほどの被害を出す。資料が見つかれば入れ替える。
-def enemy_attack(hp, exp):
-    return round(30 + hp * 0.04 + exp * 1.5)
+# 敵の強さ・守り・速さ・経験値・毒の重さは、原作の ROM から取り出した値（GameData/original/rom_units.json。
+# Tools/extract_original_rom.py が作る）を使う。DEC-219 の仮の式は使わない。図鑑と ROM が違うときは ROM を正とする。
+# 図鑑と ROM で名前の書き方が違う敵は、ここで結び付ける（左が図鑑、右が ROM）。
+ROM_NAME = {'ビッグマウス': 'ビックマウス', 'ノスフェラトゥ': 'ノスフェラトウ', 'ガグラム': 'カグラム',
+            'ファイアアーマン': 'フィアアーマン', 'アッピルダ': 'アッピルッダ'}
 
 
-def enemy_defense(hp, exp):
-    return round(hp * 0.01 + exp * 0.5)
+def load_rom_units():
+    path = 'GameData/original/rom_units.json'
+    units = json.load(open(path, encoding='utf-8'))['units']
+    return {u['name']: u for u in units if not u['companion']}
 
 
-def enemy_agility(hp, exp):
-    return min(150, round(20 + exp * 0.5))
+# 原作の物語の敵は、響きを残してもじった名前の「ゾーンの手下」にする（オマージュ。DEC-230）。左が ROM の名前、右が表示名。
+# ラゴンは「封じられる王子」として戦わない。ここに出るのは封印から漏れた影（無敵。受ける被害の倍率 0）。
+HOMAGE_NAME = {'ザイラス': 'ザルマ', 'アイーダ': 'アイラ', 'アゴーラ': 'アグーラ', 'エッダ': 'エルダ', 'アラヌス': 'アラナス',
+               'デラン': 'デルラン', 'カロン': 'カロンの姿をしたもの', 'ラゴン': 'ラゴンの影'}
+INVULNERABLE_NAME = {'ラゴン'}
+
+
 SHAPES = ['Cube', 'Sphere', 'Cylinder', 'Cone']
 
 
@@ -115,24 +124,29 @@ def main():
     path = 'GameData/unit_types.json'
     data = json.load(open(path, encoding='utf-8'))
     data['types'] = [t for t in data['types'] if not t['id'].startswith('mon_')]
+    rom = load_rom_units()
     hps = [int(m['HP']) for m in monsters]
     lo, hi = min(hps), max(hps)
     for n, m in enumerate(monsters, start=1):
+        u = rom.get(ROM_NAME.get(m['name'], m['name']))
+        if u is None:
+            sys.exit('原作の ROM の表に無い敵：%s（ROM_NAME で結び付ける）' % m['name'])
         hp = int(m['HP'])
-        exp = int(m['EXP']) if m['EXP'].isdigit() else 0
+        if hp != u['hp']:
+            sys.exit('図鑑と ROM で体力が違う：%s 図鑑 %d・ROM %d' % (m['name'], hp, u['hp']))
+        exp = u['exp']  # 図鑑と違う敵がある（グリュフォン・トリフィドG・ゴア）。ROM を正とする
         treasure = m.get('お宝', '')
-        gold = re.match(r'(\d+)', treasure)
+        gold = re.match(r'(\d+)', treasure)  # お金は ROM の表に無いので図鑑の値
         drop = treasure.split('／')[1] if '／' in treasure else (treasure.split('・')[1] if '・' in treasure else '')
-        poison = re.search(r'Lv(\d+)', m.get('毒Lv', ''))
         size = 0.8 + 0.8 * (hp - lo) / max(1, hi - lo)
         data['types'].append({
             'id': 'mon_%03d' % n,
             'name': m['name'],
             'team': 'Enemy',
             'maxHp': round(hp * HP_SCALE),
-            'attack': enemy_attack(hp, exp),     # 【暫定】原作の資料に無い（DEC-219）
-            'defense': enemy_defense(hp, exp),   # 【暫定】同上
-            'agility': enemy_agility(hp, exp),   # 【暫定】同上
+            'attack': u['strength'],
+            'defense': u['defense'],
+            'agility': u['agility'],
             'rangeM': 1.4,
             'intervalSec': 1.3,
             'speedM': 3.8,
@@ -144,14 +158,41 @@ def main():
             'originalHp': hp,
             'originalExp': exp,
             'dropItem': drop,
-            'poisonLevel': int(poison.group(1)) if poison else 0,
+            'poisonLevel': u['poisonLevel'],  # 図鑑と違う敵がある（ウルブィ・ズダルード・デスレディ）。ROM を正とする
             'bookNo': n,
             'visualShape': SHAPES[(n - 1) % len(SHAPES)],
             'visualColor': {'r': (m['color'] or [0.6, 0.6, 0.6])[0], 'g': (m['color'] or [0.6, 0.6, 0.6])[1], 'b': (m['color'] or [0.6, 0.6, 0.6])[2], 'a': 1.0},
             'visualScale': round(size, 2),
         })
+    # 図鑑に無い敵（原作の ROM の能力の表にだけある。ボスや物語の敵を含む）を、mon_r<行> として足す。
+    # 図鑑の番号は 0。お金は ROM に無いので、図鑑の「経験値ごとのお金」の段階（同じ経験値なら同じお金）を当てはめる【仮】。
+    # 体力 0 の行（戦う相手ではない）は除く。同じ名前が複数あるときは（2）（3）…を付ける。見た目の色は仮の灰色。
+    in_book = {ROM_NAME.get(m['name'], m['name']) for m in monsters}
+    steps = sorted({(t['originalExp'], t['goldReward']) for t in data['types'] if t['id'].startswith('mon_')})
+    extra = [u for u in json.load(open('GameData/original/rom_units.json', encoding='utf-8'))['units']
+             if not u['companion'] and u['name'] not in in_book and u['hp'] > 0]
+    seen = {}
+    for k, u in enumerate(extra):
+        seen[u['name']] = seen.get(u['name'], 0) + 1
+        dup = sum(1 for x in extra if x['name'] == u['name']) > 1
+        name = HOMAGE_NAME.get(u['name'], u['name']) + ('（%d）' % seen[u['name']] if dup else '')
+        gold = max([g for e, g in steps if e <= u['exp']], default=0) if u['exp'] > 0 else 0
+        size = min(1.8, 0.8 + 0.8 * (u['hp'] - lo) / max(1, hi - lo))
+        entry = {
+            'id': 'mon_r%03d' % u['row'], 'name': name, 'team': 'Enemy',
+            'maxHp': u['hp'], 'attack': u['strength'], 'defense': u['defense'], 'agility': u['agility'],
+            'rangeM': 1.4, 'intervalSec': 1.3, 'speedM': 3.8, 'radiusM': round(0.4 * size, 2), 'aggroM': 35,
+            'expReward': u['exp'], 'goldReward': gold, 'behavior': 'enemy_default',
+            'originalHp': u['hp'], 'originalExp': u['exp'], 'dropItem': '', 'poisonLevel': u['poisonLevel'],
+            'bookNo': 0, 'visualShape': SHAPES[k % len(SHAPES)],
+            'visualColor': {'r': 0.55, 'g': 0.5, 'b': 0.6, 'a': 1.0}, 'visualScale': round(size, 2),
+        }
+        if u['name'] in INVULNERABLE_NAME:
+            entry['damageTakenScale'] = 0  # 影は攻撃が効かない（けむりだまだけ通る。DEC-230）
+            entry['visualColor'] = {'r': 0.07, 'g': 0.05, 'b': 0.06, 'a': 1.0}  # 黒を基調にした外套の影（DEC-230。仮の見た目の色）
+        data['types'].append(entry)
     open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
-    print('取り込んだ敵の種類', len(monsters), '色を読めた', sum(1 for m in monsters if m['color']))
+    print('取り込んだ敵の種類', len(monsters), '色を読めた', sum(1 for m in monsters if m['color']), '図鑑に無い敵', len(extra))
 
 
 if __name__ == '__main__':

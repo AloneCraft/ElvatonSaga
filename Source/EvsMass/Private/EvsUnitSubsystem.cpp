@@ -784,7 +784,7 @@ void UEvsUnitSubsystem::QueueAreaAttack(const FVector& Center, float RadiusCm, E
 	AreaAttacks.Add(Area);
 }
 
-bool UEvsUnitSubsystem::QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId)
+bool UEvsUnitSubsystem::QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId, bool bPierceInvulnerable)
 {
 	check(IsInGameThread());
 	const FUnitRecord* Record = Units.Find(TargetUnitId);
@@ -805,6 +805,7 @@ bool UEvsUnitSubsystem::QueueThrownBall(const FVector& From, int32 TargetUnitId,
 	Ball.Hit.AttackerUnitId = AttackerUnitId;
 	Ball.Hit.AttackerAgility = -1.f;	// 必ず当たる
 	Ball.Hit.bFixedDamage = true;
+	Ball.Hit.bPierceInvulnerable = bPierceInvulnerable;
 	Projectiles.Add(Ball);
 	return true;
 }
