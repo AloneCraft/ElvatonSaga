@@ -4,7 +4,7 @@
     "japanese": "エルヴァトンサーガ"
   },
   "revision": "1.5",
-  "updated_at": "2026-12-03",
+  "updated_at": "2026-12-05",
   "root_spec_id": "EVS-SPEC-000001",
   "root_path": "エルヴァトンサーガ仕様.md",
   "id_policy": "spec_idは初版で割り当てた永続ID。移動・改題・表示番号変更でも維持し、廃止IDを再利用しない。",
@@ -13,9 +13,9 @@
     "root": 1,
     "level_1": 22,
     "level_2": 211,
-    "level_3": 637,
-    "level_4": 637,
-    "markdown_total": 1508
+    "level_3": 657,
+    "level_4": 657,
+    "markdown_total": 1548
   },
   "decisions": [
     {
@@ -1791,7 +1791,7 @@
       "parent_id": "EVS-SPEC-000027",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -1799,7 +1799,8 @@
       "child_ids": [
         "EVS-SPEC-000037",
         "EVS-SPEC-000038",
-        "EVS-SPEC-000039"
+        "EVS-SPEC-000039",
+        "EVS-SPEC-001509"
       ],
       "related_ids": [
         "EVS-SPEC-000028",
@@ -1809,8 +1810,8 @@
       ],
       "decision_ids": [],
       "path": "02_世界設定/03_歴史/概要.md",
-      "sha256": "94bc81c8bae01361ab86b0d5ff4e1b70fc4f58f485180d53ba112c5f0f24fd4f",
-      "size_bytes": 5836
+      "sha256": "cd1bef384f9e1d99edfa292339edeae3bd7e03518a39aa7f301709133573bcf4",
+      "size_bytes": 6538
     },
     {
       "spec_id": "EVS-SPEC-000037",
@@ -2023,7 +2024,7 @@
       "parent_id": "EVS-SPEC-000027",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -2031,7 +2032,8 @@
       "child_ids": [
         "EVS-SPEC-000045",
         "EVS-SPEC-000046",
-        "EVS-SPEC-000047"
+        "EVS-SPEC-000047",
+        "EVS-SPEC-001511"
       ],
       "related_ids": [
         "EVS-SPEC-000036",
@@ -2041,8 +2043,8 @@
       ],
       "decision_ids": [],
       "path": "02_世界設定/05_宗教・神話/概要.md",
-      "sha256": "2cc8437029afaedbdc2cc44a2d11a737b20f249f4e35fc7dde3a2fc998eda1eb",
-      "size_bytes": 5524
+      "sha256": "61b764e204edf3ee1b5d0f6e7d1d4f12134ac9e2a3be448ead050405d6edeb85",
+      "size_bytes": 6144
     },
     {
       "spec_id": "EVS-SPEC-000045",
@@ -2371,7 +2373,7 @@
       "parent_id": "EVS-SPEC-000027",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -2379,7 +2381,8 @@
       "child_ids": [
         "EVS-SPEC-000057",
         "EVS-SPEC-000058",
-        "EVS-SPEC-000059"
+        "EVS-SPEC-000059",
+        "EVS-SPEC-001513"
       ],
       "related_ids": [
         "EVS-SPEC-000241",
@@ -2389,8 +2392,8 @@
       ],
       "decision_ids": [],
       "path": "02_世界設定/08_魔法体系/概要.md",
-      "sha256": "549922c1627a020ac658c4e980ed957f20e548da6c72c9b423467b9352d479f5",
-      "size_bytes": 5231
+      "sha256": "1722ac5231bf5cdbbdc307802cc137639c12211fdb54102bcaadd556f513a7dd",
+      "size_bytes": 5891
     },
     {
       "spec_id": "EVS-SPEC-000057",
@@ -2881,7 +2884,7 @@
       "parent_id": "EVS-SPEC-000060",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -2889,7 +2892,8 @@
       "child_ids": [
         "EVS-SPEC-000074",
         "EVS-SPEC-000075",
-        "EVS-SPEC-000076"
+        "EVS-SPEC-000076",
+        "EVS-SPEC-001547"
       ],
       "related_ids": [
         "EVS-SPEC-000061",
@@ -2899,8 +2903,8 @@
       ],
       "decision_ids": [],
       "path": "03_ストーリー/04_イベント/概要.md",
-      "sha256": "896df7adf8ab0da46b91f3d52c6f58bc518faa3fa6a293aad05fa303e3662d9e",
-      "size_bytes": 5765
+      "sha256": "b2b7615b139146497071935c4f1fa5fd1d40ff05f24fb186caf597fe8a8a8dc1",
+      "size_bytes": 6467
     },
     {
       "spec_id": "EVS-SPEC-000074",
@@ -2997,7 +3001,7 @@
       "parent_id": "EVS-SPEC-000060",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -3005,7 +3009,8 @@
       "child_ids": [
         "EVS-SPEC-000078",
         "EVS-SPEC-000079",
-        "EVS-SPEC-000080"
+        "EVS-SPEC-000080",
+        "EVS-SPEC-001545"
       ],
       "related_ids": [
         "EVS-SPEC-000175",
@@ -3015,8 +3020,8 @@
       ],
       "decision_ids": [],
       "path": "03_ストーリー/05_会話/概要.md",
-      "sha256": "14c64d813519989c8a9f189f173bd04aee24b37c28e99417ab1bb3285f35f426",
-      "size_bytes": 5191
+      "sha256": "1c06a8bd49b6e3f78f46dd0e12e06d7f9397a842685392cf187a80d630f35f8b",
+      "size_bytes": 5770
     },
     {
       "spec_id": "EVS-SPEC-000078",
@@ -3543,7 +3548,7 @@
       "parent_id": "EVS-SPEC-000089",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -3551,7 +3556,8 @@
       "child_ids": [
         "EVS-SPEC-000095",
         "EVS-SPEC-000096",
-        "EVS-SPEC-000097"
+        "EVS-SPEC-000097",
+        "EVS-SPEC-001539"
       ],
       "related_ids": [
         "EVS-SPEC-000090",
@@ -3562,8 +3568,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/02_地形/概要.md",
-      "sha256": "41c75a31b043e8d495bce2fc405bfdc7a593403c01482620e3a026b513de3d25",
-      "size_bytes": 5694
+      "sha256": "e9a4bbb2a0062a1c7e8b6552750e12c5b06ebe06ca7409ba5008009d3bdaa047",
+      "size_bytes": 6384
     },
     {
       "spec_id": "EVS-SPEC-000095",
@@ -3663,7 +3669,7 @@
       "parent_id": "EVS-SPEC-000089",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -3671,7 +3677,8 @@
       "child_ids": [
         "EVS-SPEC-000099",
         "EVS-SPEC-000100",
-        "EVS-SPEC-000101"
+        "EVS-SPEC-000101",
+        "EVS-SPEC-001541"
       ],
       "related_ids": [
         "EVS-SPEC-000090",
@@ -3682,8 +3689,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/03_海洋・河川・湖/概要.md",
-      "sha256": "2e4c8eca694c0566239197689ed6332fb4dace048bf81efc5aa2502222577286",
-      "size_bytes": 5630
+      "sha256": "0afbf94fe614acfb4e006fed9298d132aafa776b9f38ca83830a2d15bccaebf6",
+      "size_bytes": 6133
     },
     {
       "spec_id": "EVS-SPEC-000099",
@@ -5297,7 +5304,7 @@
       "parent_id": "EVS-SPEC-000142",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -5305,7 +5312,8 @@
       "child_ids": [
         "EVS-SPEC-000152",
         "EVS-SPEC-000153",
-        "EVS-SPEC-000154"
+        "EVS-SPEC-000154",
+        "EVS-SPEC-001529"
       ],
       "related_ids": [
         "EVS-SPEC-000471",
@@ -5315,8 +5323,8 @@
       ],
       "decision_ids": [],
       "path": "05_キャラクター/03_傭兵/概要.md",
-      "sha256": "31da8a0639bd6bb8f2fbc70099baf8adbad6cef6b349fff9993a309591995af7",
-      "size_bytes": 5101
+      "sha256": "b358ea3ee82d783bb34fabec15efcd3732cbe27c3c8a67924a52be073fc1338d",
+      "size_bytes": 5681
     },
     {
       "spec_id": "EVS-SPEC-000152",
@@ -5529,7 +5537,7 @@
       "parent_id": "EVS-SPEC-000142",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -5537,7 +5545,8 @@
       "child_ids": [
         "EVS-SPEC-000160",
         "EVS-SPEC-000161",
-        "EVS-SPEC-000162"
+        "EVS-SPEC-000162",
+        "EVS-SPEC-001527"
       ],
       "related_ids": [
         "EVS-SPEC-000052",
@@ -5547,8 +5556,8 @@
       ],
       "decision_ids": [],
       "path": "05_キャラクター/05_一般NPC/概要.md",
-      "sha256": "5fe1a7c2335f7180c8ecaa4fc41287a10a95c0272a3e5935ed78f99bb229369f",
-      "size_bytes": 5572
+      "sha256": "beb0fe8886d7171ed2c8ac94e9e301ec7738ec508daeefcb3635a4229504236a",
+      "size_bytes": 6235
     },
     {
       "spec_id": "EVS-SPEC-000160",
@@ -5645,7 +5654,7 @@
       "parent_id": "EVS-SPEC-000142",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -5653,7 +5662,8 @@
       "child_ids": [
         "EVS-SPEC-000164",
         "EVS-SPEC-000165",
-        "EVS-SPEC-000166"
+        "EVS-SPEC-000166",
+        "EVS-SPEC-001525"
       ],
       "related_ids": [
         "EVS-SPEC-000040",
@@ -5663,8 +5673,8 @@
       ],
       "decision_ids": [],
       "path": "05_キャラクター/06_敵対人物/概要.md",
-      "sha256": "7c12c29b1c8c27d8eda595d04c6efd8b46cc35511ed07098e276d9c1542580a8",
-      "size_bytes": 5601
+      "sha256": "7697d188ddd5bd58f691167c78e135ca62b074a11d950359700f3f63d5d253a5",
+      "size_bytes": 6333
     },
     {
       "spec_id": "EVS-SPEC-000164",
@@ -5761,7 +5771,7 @@
       "parent_id": "EVS-SPEC-000142",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -5769,7 +5779,8 @@
       "child_ids": [
         "EVS-SPEC-000168",
         "EVS-SPEC-000169",
-        "EVS-SPEC-000170"
+        "EVS-SPEC-000170",
+        "EVS-SPEC-001523"
       ],
       "related_ids": [
         "EVS-SPEC-000048",
@@ -5779,8 +5790,8 @@
       ],
       "decision_ids": [],
       "path": "05_キャラクター/07_モンスター/概要.md",
-      "sha256": "beee72d8a8cec99f6101d0f1f9dffa79b5649f24ecd5a5e355a264be9cbbd7c9",
-      "size_bytes": 5083
+      "sha256": "fb88b4457dc3ec7172cbd77a19ba68de798c15651400c7c3c38d71f600880173",
+      "size_bytes": 5638
     },
     {
       "spec_id": "EVS-SPEC-000168",
@@ -8018,7 +8029,7 @@
       "parent_id": "EVS-SPEC-000228",
       "depth": 2,
       "revision": "1.3",
-      "updated_at": "2026-12-04",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "一部実装",
@@ -8026,7 +8037,8 @@
       "child_ids": [
         "EVS-SPEC-000242",
         "EVS-SPEC-000243",
-        "EVS-SPEC-000244"
+        "EVS-SPEC-000244",
+        "EVS-SPEC-001515"
       ],
       "related_ids": [
         "EVS-SPEC-000056",
@@ -8036,8 +8048,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/04_魔法攻撃/概要.md",
-      "sha256": "60a69c4be0642767732ccb2ba4e287032f55f07549fdb9b298e387b91c4d7d80",
-      "size_bytes": 9907
+      "sha256": "9b274b73e038619a5ddd1826be01e50fd5b6b96fc11fbe7cf85b0cc4552c3ef7",
+      "size_bytes": 10540
     },
     {
       "spec_id": "EVS-SPEC-000242",
@@ -8948,7 +8960,7 @@
       "parent_id": "EVS-SPEC-000228",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -8956,7 +8968,8 @@
       "child_ids": [
         "EVS-SPEC-000274",
         "EVS-SPEC-000275",
-        "EVS-SPEC-000276"
+        "EVS-SPEC-000276",
+        "EVS-SPEC-001517"
       ],
       "related_ids": [
         "EVS-SPEC-000171",
@@ -8966,8 +8979,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/12_ダメージ計算/概要.md",
-      "sha256": "2b7f757915b4b9c37c71530739b755e6309423abf88cc8928c223246b50663a7",
-      "size_bytes": 5331
+      "sha256": "4c29c0f68a915203475cc767454bde7509410d4ef584ab6ae96085401f4e3de9",
+      "size_bytes": 5997
     },
     {
       "spec_id": "EVS-SPEC-000274",
@@ -9064,7 +9077,7 @@
       "parent_id": "EVS-SPEC-000228",
       "depth": 2,
       "revision": "1.3",
-      "updated_at": "2026-12-03",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "一部実装",
@@ -9072,7 +9085,9 @@
       "child_ids": [
         "EVS-SPEC-000278",
         "EVS-SPEC-000279",
-        "EVS-SPEC-000280"
+        "EVS-SPEC-000280",
+        "EVS-SPEC-001519",
+        "EVS-SPEC-001521"
       ],
       "related_ids": [
         "EVS-SPEC-000261",
@@ -9082,8 +9097,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/13_状態異常/概要.md",
-      "sha256": "cd896d4440dbc073b9fbc021350da1258253ab537528c0e70986005279d2d1e4",
-      "size_bytes": 8171
+      "sha256": "4a2af055a57611481dd776cfdf0cb4f14eb7ee744e2916db763eabc722af24dc",
+      "size_bytes": 9223
     },
     {
       "spec_id": "EVS-SPEC-000278",
@@ -12178,7 +12193,7 @@
       "parent_id": "EVS-SPEC-000372",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -12186,7 +12201,8 @@
       "child_ids": [
         "EVS-SPEC-000386",
         "EVS-SPEC-000387",
-        "EVS-SPEC-000388"
+        "EVS-SPEC-000388",
+        "EVS-SPEC-001531"
       ],
       "related_ids": [
         "EVS-SPEC-000253",
@@ -12195,8 +12211,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/04_消耗品/概要.md",
-      "sha256": "d793a7da157cff1afeedf2cab7c5a0bb3f0fc3b7cfa69730982f46e8e1d3aeb8",
-      "size_bytes": 5039
+      "sha256": "1404dc18969ed392be952798363917591b5368e3c9885096da02c8a022983585",
+      "size_bytes": 5660
     },
     {
       "spec_id": "EVS-SPEC-000386",
@@ -12290,7 +12306,7 @@
       "parent_id": "EVS-SPEC-000372",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -12298,7 +12314,8 @@
       "child_ids": [
         "EVS-SPEC-000390",
         "EVS-SPEC-000391",
-        "EVS-SPEC-000392"
+        "EVS-SPEC-000392",
+        "EVS-SPEC-001533"
       ],
       "related_ids": [
         "EVS-SPEC-000393",
@@ -12307,8 +12324,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/05_貴重品/概要.md",
-      "sha256": "c0ea236c7ab719e092b77319b95ec88ccc70f08836e84c177fb5482b8e85b032",
-      "size_bytes": 5066
+      "sha256": "a39c300754cb6c5608c1454d330ab485537f266489388d5c7eb4eb0c18478a55",
+      "size_bytes": 5699
     },
     {
       "spec_id": "EVS-SPEC-000390",
@@ -13123,7 +13140,7 @@
       "parent_id": "EVS-SPEC-000413",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -13131,7 +13148,8 @@
       "child_ids": [
         "EVS-SPEC-000419",
         "EVS-SPEC-000420",
-        "EVS-SPEC-000421"
+        "EVS-SPEC-000421",
+        "EVS-SPEC-001535"
       ],
       "related_ids": [
         "EVS-SPEC-000098",
@@ -13140,8 +13158,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/02_特殊移動/概要.md",
-      "sha256": "01eb427749ba14375e02a122f4a1b71a0082ba6dff10b52f0b5594e61efd916f",
-      "size_bytes": 5064
+      "sha256": "faaab6a20e57236c50fbc1180ea411c190b1f5baa5302e1be36b44e32e75bf72",
+      "size_bytes": 5679
     },
     {
       "spec_id": "EVS-SPEC-000419",
@@ -13797,7 +13815,7 @@
       "parent_id": "EVS-SPEC-000413",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -13805,7 +13823,8 @@
       "child_ids": [
         "EVS-SPEC-000443",
         "EVS-SPEC-000444",
-        "EVS-SPEC-000445"
+        "EVS-SPEC-000445",
+        "EVS-SPEC-001537"
       ],
       "related_ids": [
         "EVS-SPEC-000430",
@@ -13814,8 +13833,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/08_仕掛け/概要.md",
-      "sha256": "435c082c315dc7a3d805695cb66343719bf3c5d88fa6f2bf1d58ff583691fff7",
-      "size_bytes": 5205
+      "sha256": "c274e3947fde83336882c14d00a3e4fad0b61124cc2e5d04616770b9acd1f6cf",
+      "size_bytes": 5674
     },
     {
       "spec_id": "EVS-SPEC-000443",
@@ -14286,7 +14305,7 @@
       "parent_id": "EVS-SPEC-000454",
       "depth": 2,
       "revision": "1.2",
-      "updated_at": "2026-11-27",
+      "updated_at": "2026-12-05",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
       "implementation_status": "未確認",
@@ -14294,7 +14313,8 @@
       "child_ids": [
         "EVS-SPEC-000460",
         "EVS-SPEC-000461",
-        "EVS-SPEC-000462"
+        "EVS-SPEC-000462",
+        "EVS-SPEC-001543"
       ],
       "related_ids": [
         "EVS-SPEC-000110",
@@ -14303,8 +14323,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/02_店舗/概要.md",
-      "sha256": "56bc8c0761d6d313cc7eea093eb875f7a3335ff0b7b2df5396c3ff673bcbd239",
-      "size_bytes": 5854
+      "sha256": "81811f620070567fdcb841016642b38edc297fbe19656f8998f80e2c2829b7c1",
+      "size_bytes": 6431
     },
     {
       "spec_id": "EVS-SPEC-000460",
@@ -39317,6 +39337,1039 @@
       "path": "22_レベルエディター/16_編集データ管理/03_保存・復元・生成履歴/01_再生成前への復元.md",
       "sha256": "78a5c4e5b68de318bacb650e035d0879b846ecd72942d283f3e3323d5cb1b68e",
       "size_bytes": 1379
+    },
+    {
+      "spec_id": "EVS-SPEC-001509",
+      "display_id": "02.03.04",
+      "title": "説明書の時代と本編の時代",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000036",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001510"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000037",
+        "EVS-SPEC-000038",
+        "EVS-SPEC-000039",
+        "EVS-SPEC-000044",
+        "EVS-SPEC-000163"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-230"
+      ],
+      "path": "02_世界設定/03_歴史/04_説明書の時代と本編の時代.md",
+      "sha256": "416978a35a353f1252e81284e9a54d7892860c2993004767cbbe70c5ed0976ab",
+      "size_bytes": 4968
+    },
+    {
+      "spec_id": "EVS-SPEC-001510",
+      "display_id": "02.03.04.01",
+      "title": "後の時代の本と本編の品",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001509",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "02_世界設定/03_歴史/04_説明書の時代と本編の時代/01_後の時代の本と本編の品.md",
+      "sha256": "b464d6194669dd2e5b126104b19d19356ec4c72da806e493913f18c4a6c415f3",
+      "size_bytes": 1566
+    },
+    {
+      "spec_id": "EVS-SPEC-001511",
+      "display_id": "02.05.04",
+      "title": "説明書の神々と司るもの",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000044",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001512"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000045",
+        "EVS-SPEC-000046",
+        "EVS-SPEC-000047",
+        "EVS-SPEC-000155",
+        "EVS-SPEC-000056",
+        "EVS-SPEC-000118"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-215"
+      ],
+      "path": "02_世界設定/05_宗教・神話/04_説明書の神々と司るもの.md",
+      "sha256": "f288eaceb3dc84cd6303e71c2888541c64611d260944f9752f9f9566e4616203",
+      "size_bytes": 4801
+    },
+    {
+      "spec_id": "EVS-SPEC-001512",
+      "display_id": "02.05.04.01",
+      "title": "魔法と品から神をたどる",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001511",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "02_世界設定/05_宗教・神話/04_説明書の神々と司るもの/01_魔法と品から神をたどる.md",
+      "sha256": "5af16acded21c24894690db6eced6d6e4b65097aedd7dd382eb82323e18e82c3",
+      "size_bytes": 1479
+    },
+    {
+      "spec_id": "EVS-SPEC-001513",
+      "display_id": "02.08.04",
+      "title": "ノバンが神の教えで作った魔法",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000056",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001514"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000057",
+        "EVS-SPEC-000058",
+        "EVS-SPEC-000059",
+        "EVS-SPEC-000241",
+        "EVS-SPEC-000360"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-224",
+        "DEC-210"
+      ],
+      "path": "02_世界設定/08_魔法体系/04_ノバンが神の教えで作った魔法.md",
+      "sha256": "8ad0c20ff234a00e72d9bad327fdcf95b8ee737b0d0cb88b1d4dfac1ed11b801",
+      "size_bytes": 4704
+    },
+    {
+      "spec_id": "EVS-SPEC-001514",
+      "display_id": "02.08.04.01",
+      "title": "神殿で新しい魔法を覚える",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001513",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "02_世界設定/08_魔法体系/04_ノバンが神の教えで作った魔法/01_神殿で新しい魔法を覚える.md",
+      "sha256": "8b114f503c832a82633bada55c27e209876204aa07aa5a612fe803a7555da1d8",
+      "size_bytes": 1524
+    },
+    {
+      "spec_id": "EVS-SPEC-001515",
+      "display_id": "07.04.04",
+      "title": "説明書による魔法の属性と効き方",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000241",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001516"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000242",
+        "EVS-SPEC-000243",
+        "EVS-SPEC-000244",
+        "EVS-SPEC-000056",
+        "EVS-SPEC-000273"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-218",
+        "DEC-182"
+      ],
+      "path": "07_戦闘/04_魔法攻撃/04_説明書による魔法の属性と効き方.md",
+      "sha256": "5eb49b5390a2c09e45389e6de0a605363d70c6f6dd623ea01f7c0a163561f69a",
+      "size_bytes": 4516
+    },
+    {
+      "spec_id": "EVS-SPEC-001516",
+      "display_id": "07.04.04.01",
+      "title": "フレアの水の属性",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001515",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "07_戦闘/04_魔法攻撃/04_説明書による魔法の属性と効き方/01_フレアの水の属性.md",
+      "sha256": "104068b1b0a2c5b1d5b1cfb3d3d4fa811b016c6c4fd4ca58f21e93bf781a6fe7",
+      "size_bytes": 1410
+    },
+    {
+      "spec_id": "EVS-SPEC-001517",
+      "display_id": "07.12.04",
+      "title": "邪悪の印と攻撃の効かない敵",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000273",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001518"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000274",
+        "EVS-SPEC-000275",
+        "EVS-SPEC-000276",
+        "EVS-SPEC-000167",
+        "EVS-SPEC-000385"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-230",
+        "DEC-223"
+      ],
+      "path": "07_戦闘/12_ダメージ計算/04_邪悪の印と攻撃の効かない敵.md",
+      "sha256": "882e1affb9acc4c517b698917996fa0baf2e168e8d8bd296ef246e6224485cbc",
+      "size_bytes": 4812
+    },
+    {
+      "spec_id": "EVS-SPEC-001518",
+      "display_id": "07.12.04.01",
+      "title": "ボアのたねとラゴンの影",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001517",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "07_戦闘/12_ダメージ計算/04_邪悪の印と攻撃の効かない敵/01_ボアのたねとラゴンの影.md",
+      "sha256": "0600b9f135992fd9365f9e51cd3b30b5346b29205d2b23101cb5895577ce59f8",
+      "size_bytes": 1444
+    },
+    {
+      "spec_id": "EVS-SPEC-001519",
+      "display_id": "07.13.04",
+      "title": "毒の 7 段の名前",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000277",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001520"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000278",
+        "EVS-SPEC-000279",
+        "EVS-SPEC-000280",
+        "EVS-SPEC-000385",
+        "EVS-SPEC-000545"
+      ],
+      "decision_ids": [
+        "DEC-228",
+        "DEC-227"
+      ],
+      "path": "07_戦闘/13_状態異常/04_毒の7段の名前.md",
+      "sha256": "a58d4816c1206a9e6aeff7ec737b591a0f7b1361144b26d5833869147ca9b395",
+      "size_bytes": 4541
+    },
+    {
+      "spec_id": "EVS-SPEC-001520",
+      "display_id": "07.13.04.01",
+      "title": "どくけしで軽くなる名前",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001519",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "07_戦闘/13_状態異常/04_毒の7段の名前/01_どくけしで軽くなる名前.md",
+      "sha256": "720df502c1a26bcd82f7fb9639dde9773fa9e3da7b83ea041f7ea6707a56a433",
+      "size_bytes": 1324
+    },
+    {
+      "spec_id": "EVS-SPEC-001521",
+      "display_id": "07.13.05",
+      "title": "デスアイの即死の目",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000277",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001522"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000278",
+        "EVS-SPEC-000279",
+        "EVS-SPEC-000280",
+        "EVS-SPEC-000167",
+        "EVS-SPEC-000545"
+      ],
+      "decision_ids": [
+        "DEC-229"
+      ],
+      "path": "07_戦闘/13_状態異常/05_デスアイの即死の目.md",
+      "sha256": "8e31a20375f39034b1c9d1ec414caf48ccee4a70a247a54baff563bf7a6f5cf5",
+      "size_bytes": 4330
+    },
+    {
+      "spec_id": "EVS-SPEC-001522",
+      "display_id": "07.13.05.01",
+      "title": "目が光ってから逃げる",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001521",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "07_戦闘/13_状態異常/05_デスアイの即死の目/01_目が光ってから逃げる.md",
+      "sha256": "28d1defd048781a84a4037c909b25018e2e740021d710a92f04420786c6ac9d5",
+      "size_bytes": 1428
+    },
+    {
+      "spec_id": "EVS-SPEC-001523",
+      "display_id": "05.07.04",
+      "title": "説明書にある敵の性質",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000167",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001524"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000168",
+        "EVS-SPEC-000169",
+        "EVS-SPEC-000170",
+        "EVS-SPEC-000273",
+        "EVS-SPEC-000277",
+        "EVS-SPEC-000285"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-227"
+      ],
+      "path": "05_キャラクター/07_モンスター/04_説明書にある敵の性質.md",
+      "sha256": "5202088e58ddca6ef4cbff0ed0f92333645d6fbd1f36ca1eeaf1d127fd802bb4",
+      "size_bytes": 5163
+    },
+    {
+      "spec_id": "EVS-SPEC-001524",
+      "display_id": "05.07.04.01",
+      "title": "砂漠の待ち伏せ",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001523",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "05_キャラクター/07_モンスター/04_説明書にある敵の性質/01_砂漠の待ち伏せ.md",
+      "sha256": "096cbaaa015cd58845d2be73a7c81b4342c03a52c23b067270947cd4cb58d867",
+      "size_bytes": 1382
+    },
+    {
+      "spec_id": "EVS-SPEC-001525",
+      "display_id": "05.06.04",
+      "title": "ゾーンの手下（原作の物語の敵のオマージュ）",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000163",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001526"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000164",
+        "EVS-SPEC-000165",
+        "EVS-SPEC-000166",
+        "EVS-SPEC-000273",
+        "EVS-SPEC-000289"
+      ],
+      "decision_ids": [
+        "DEC-230"
+      ],
+      "path": "05_キャラクター/06_敵対人物/04_ゾーンの手下（原作の物語の敵のオマージュ）.md",
+      "sha256": "4b791e7d0b4757c679f05e85ccc657fe17e69f1a77c122e0243f020967eeefba",
+      "size_bytes": 4882
+    },
+    {
+      "spec_id": "EVS-SPEC-001526",
+      "display_id": "05.06.04.01",
+      "title": "ラゴンの影との出会い",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001525",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "05_キャラクター/06_敵対人物/04_ゾーンの手下（原作の物語の敵のオマージュ）/01_ラゴンの影との出会い.md",
+      "sha256": "cc4420167b3cd6fe349fe06e17b2e385672fb526d62d9e05c9d386b4411126f5",
+      "size_bytes": 1481
+    },
+    {
+      "spec_id": "EVS-SPEC-001527",
+      "display_id": "05.05.04",
+      "title": "説明書の人物（品の作り手と語り手）",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000159",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001528"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000160",
+        "EVS-SPEC-000161",
+        "EVS-SPEC-000162",
+        "EVS-SPEC-000077",
+        "EVS-SPEC-000389"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-213"
+      ],
+      "path": "05_キャラクター/05_一般NPC/04_説明書の人物（品の作り手と語り手）.md",
+      "sha256": "a8ed4f74a3f4719b681a8406052f150f95ad2c8268b59abf6079dc9ca833c5ff",
+      "size_bytes": 4361
+    },
+    {
+      "spec_id": "EVS-SPEC-001528",
+      "display_id": "05.05.04.01",
+      "title": "工房のバルシーザ",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001527",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "05_キャラクター/05_一般NPC/04_説明書の人物（品の作り手と語り手）/01_工房のバルシーザ.md",
+      "sha256": "3ea8249eafbbce191f3b4392be91720f8d2e18bd179321b21f9cb4aaad6f7117",
+      "size_bytes": 1468
+    },
+    {
+      "spec_id": "EVS-SPEC-001529",
+      "display_id": "05.03.04",
+      "title": "傭兵の階級と戦いの後の治療",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000151",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001530"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000152",
+        "EVS-SPEC-000153",
+        "EVS-SPEC-000154",
+        "EVS-SPEC-000471",
+        "EVS-SPEC-000229"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-174",
+        "DEC-175",
+        "DEC-177"
+      ],
+      "path": "05_キャラクター/03_傭兵/04_傭兵の階級と戦いの後の治療.md",
+      "sha256": "893fc89fdc4017ce18c3fb502089f60dc24ef76bc7d54d6a6d30219207def8de",
+      "size_bytes": 4474
+    },
+    {
+      "spec_id": "EVS-SPEC-001530",
+      "display_id": "05.03.04.01",
+      "title": "戦いの後に傭兵だけ治る",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001529",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "05_キャラクター/03_傭兵/04_傭兵の階級と戦いの後の治療/01_戦いの後に傭兵だけ治る.md",
+      "sha256": "01573f982aba72b77528fb54120e36c7b1afb6c8c976123e3f4c5de7171ad89d",
+      "size_bytes": 1315
+    },
+    {
+      "spec_id": "EVS-SPEC-001531",
+      "display_id": "10.04.04",
+      "title": "品の由来と効き目（説明書の伝承）",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000385",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001532"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000386",
+        "EVS-SPEC-000387",
+        "EVS-SPEC-000388",
+        "EVS-SPEC-000273",
+        "EVS-SPEC-000418",
+        "EVS-SPEC-000459"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-223",
+        "DEC-206",
+        "DEC-214"
+      ],
+      "path": "10_装備・アイテム/04_消耗品/04_品の由来と効き目（説明書の伝承）.md",
+      "sha256": "d81ae32137063cee2a93d7da3c14634657a5dc16beed92067fb541fcb1eced2c",
+      "size_bytes": 5556
+    },
+    {
+      "spec_id": "EVS-SPEC-001532",
+      "display_id": "10.04.04.01",
+      "title": "けむりだまだけが通る",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001531",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "一部実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "10_装備・アイテム/04_消耗品/04_品の由来と効き目（説明書の伝承）/01_けむりだまだけが通る.md",
+      "sha256": "a528cfb03e07e9e7cb2f4a2c21dfc203d99812f29bd6933f53e6d047eda64803",
+      "size_bytes": 1402
+    },
+    {
+      "spec_id": "EVS-SPEC-001533",
+      "display_id": "10.05.04",
+      "title": "たからの品（船・札・書・像・カギ・巻物）",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000389",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001534"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000390",
+        "EVS-SPEC-000391",
+        "EVS-SPEC-000392",
+        "EVS-SPEC-000442",
+        "EVS-SPEC-000159"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-201",
+        "DEC-224",
+        "DEC-227"
+      ],
+      "path": "10_装備・アイテム/05_貴重品/04_たからの品（船・札・書・像・カギ・巻物）.md",
+      "sha256": "e5e4886ed09d6e46557e0705168234418e1d204df70f3a5d0fcf9c6a9b0271d9",
+      "size_bytes": 4640
+    },
+    {
+      "spec_id": "EVS-SPEC-001534",
+      "display_id": "10.05.04.01",
+      "title": "まもりふだの大技",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001533",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "10_装備・アイテム/05_貴重品/04_たからの品（船・札・書・像・カギ・巻物）/01_まもりふだの大技.md",
+      "sha256": "45eec1bec87d4e43b299fd0cb88bf9cf0c47b8fafa4baecfd86f3b64c66ad2bd",
+      "size_bytes": 1465
+    },
+    {
+      "spec_id": "EVS-SPEC-001535",
+      "display_id": "11.02.04",
+      "title": "場所の種類と帰還の品・魔法",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000418",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001536"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000419",
+        "EVS-SPEC-000420",
+        "EVS-SPEC-000421",
+        "EVS-SPEC-000385",
+        "EVS-SPEC-000122"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-211",
+        "DEC-214"
+      ],
+      "path": "11_探索/02_特殊移動/04_場所の種類と帰還の品・魔法.md",
+      "sha256": "79ea804659e146e7cc51da44e871dd5fd39eb20532c6e439a6d67fce197d2b22",
+      "size_bytes": 4326
+    },
+    {
+      "spec_id": "EVS-SPEC-001536",
+      "display_id": "11.02.04.01",
+      "title": "ダンジョンの中で笛を吹く",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001535",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "11_探索/02_特殊移動/04_場所の種類と帰還の品・魔法/01_ダンジョンの中で笛を吹く.md",
+      "sha256": "46cb82036443f7e3b1beba3bbb4b7883812c14ea173df26a1e8a3df0f26a1cbc",
+      "size_bytes": 1384
+    },
+    {
+      "spec_id": "EVS-SPEC-001537",
+      "display_id": "11.08.04",
+      "title": "扉の種類と氷の橋",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000442",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001538"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000443",
+        "EVS-SPEC-000444",
+        "EVS-SPEC-000445",
+        "EVS-SPEC-000389",
+        "EVS-SPEC-000438"
+      ],
+      "decision_ids": [
+        "DEC-229"
+      ],
+      "path": "11_探索/08_仕掛け/04_扉の種類と氷の橋.md",
+      "sha256": "6cc006f1ab9033e20dfe56355d7bc2b4813b6a042e4b457f8db83b13b77bb938",
+      "size_bytes": 3956
+    },
+    {
+      "spec_id": "EVS-SPEC-001538",
+      "display_id": "11.08.04.01",
+      "title": "カギで開かない石の扉",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001537",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "11_探索/08_仕掛け/04_扉の種類と氷の橋/01_カギで開かない石の扉.md",
+      "sha256": "044e72a59779d5ceb5ca8dbbf790d94a8f2c0a08fa5a80054ea1fc7fca21e705",
+      "size_bytes": 1270
+    },
+    {
+      "spec_id": "EVS-SPEC-001539",
+      "display_id": "04.02.04",
+      "title": "説明書の地形（溶岩・流砂・霧の海ほか）",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000094",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001540"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000095",
+        "EVS-SPEC-000096",
+        "EVS-SPEC-000097",
+        "EVS-SPEC-000422",
+        "EVS-SPEC-000098"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-065",
+        "DEC-066",
+        "DEC-211"
+      ],
+      "path": "04_ワールド/02_地形/04_説明書の地形（溶岩・流砂・霧の海ほか）.md",
+      "sha256": "12cd998b05e6e48aa0cdd7422d3b4aa3d2c7d45a5d7f98ebfa7d922cfd3a1380",
+      "size_bytes": 4605
+    },
+    {
+      "spec_id": "EVS-SPEC-001540",
+      "display_id": "04.02.04.01",
+      "title": "流砂に運ばれる",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001539",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "04_ワールド/02_地形/04_説明書の地形（溶岩・流砂・霧の海ほか）/01_流砂に運ばれる.md",
+      "sha256": "0d2bc0f75c6dbe44b6033446646aa479a577009bb4dad2eee67b3e305f0e078c",
+      "size_bytes": 1330
+    },
+    {
+      "spec_id": "EVS-SPEC-001541",
+      "display_id": "04.03.04",
+      "title": "いずみと命の泉",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000098",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001542"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000099",
+        "EVS-SPEC-000100",
+        "EVS-SPEC-000101",
+        "EVS-SPEC-000122",
+        "EVS-SPEC-000253"
+      ],
+      "decision_ids": [
+        "DEC-229"
+      ],
+      "path": "04_ワールド/03_海洋・河川・湖/04_いずみと命の泉.md",
+      "sha256": "21fba86adf0c0a02bf4d4f8738e19f406d35ee825abc5dbfb4270f88dd171a68",
+      "size_bytes": 4118
+    },
+    {
+      "spec_id": "EVS-SPEC-001542",
+      "display_id": "04.03.04.01",
+      "title": "泉で全快し毒は残る",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001541",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "04_ワールド/03_海洋・河川・湖/04_いずみと命の泉/01_泉で全快し毒は残る.md",
+      "sha256": "2191bc4380a29a64ca015b47c8227a38be923a9227077478bb7a5ca40bb47c25",
+      "size_bytes": 1196
+    },
+    {
+      "spec_id": "EVS-SPEC-001543",
+      "display_id": "12.02.04",
+      "title": "品ごとに売る店と、占い所・酒場",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000459",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001544"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000460",
+        "EVS-SPEC-000461",
+        "EVS-SPEC-000462",
+        "EVS-SPEC-000385",
+        "EVS-SPEC-000110"
+      ],
+      "decision_ids": [
+        "DEC-229",
+        "DEC-184",
+        "DEC-221"
+      ],
+      "path": "12_経済/02_店舗/04_品ごとに売る店と、占い所・酒場.md",
+      "sha256": "22d85f31fd8a04dd8d45224b25a4f2354b87f54c1aa3cd58e07f092cbdfdbe7d",
+      "size_bytes": 4308
+    },
+    {
+      "spec_id": "EVS-SPEC-001544",
+      "display_id": "12.02.04.01",
+      "title": "ボアのたねは南の町だけ",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001543",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "12_経済/02_店舗/04_品ごとに売る店と、占い所・酒場/01_ボアのたねは南の町だけ.md",
+      "sha256": "144257aa07edffd39653d0c0685f9861941fcd8b221e899e9532b3a9ec9b573b",
+      "size_bytes": 1306
+    },
+    {
+      "spec_id": "EVS-SPEC-001545",
+      "display_id": "03.05.04",
+      "title": "噂の広がりと、敵と話す",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000077",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001546"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000078",
+        "EVS-SPEC-000079",
+        "EVS-SPEC-000080",
+        "EVS-SPEC-000159",
+        "EVS-SPEC-000073"
+      ],
+      "decision_ids": [
+        "DEC-185",
+        "DEC-175",
+        "DEC-176"
+      ],
+      "path": "03_ストーリー/05_会話/04_噂の広がりと、敵と話す.md",
+      "sha256": "b7112625047f336bdde9737fb08e1ec374396f4a79cfaa7ce13efedebf0b8464",
+      "size_bytes": 4063
+    },
+    {
+      "spec_id": "EVS-SPEC-001546",
+      "display_id": "03.05.04.01",
+      "title": "遠い町に噂が届くまで",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001545",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "03_ストーリー/05_会話/04_噂の広がりと、敵と話す/01_遠い町に噂が届くまで.md",
+      "sha256": "548214e50266a0da5b3d9c53dc452ef9c791dac4e8b7f2298ed92f19fedd224a",
+      "size_bytes": 1345
+    },
+    {
+      "spec_id": "EVS-SPEC-001547",
+      "display_id": "03.04.04",
+      "title": "記号になったものを本来の姿で作る場面",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-000073",
+      "depth": 3,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "一部確定・設計案あり",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [
+        "EVS-SPEC-001548"
+      ],
+      "related_ids": [
+        "EVS-SPEC-000074",
+        "EVS-SPEC-000075",
+        "EVS-SPEC-000076",
+        "EVS-SPEC-000098",
+        "EVS-SPEC-000122",
+        "EVS-SPEC-000442"
+      ],
+      "decision_ids": [
+        "DEC-229"
+      ],
+      "path": "03_ストーリー/04_イベント/04_記号になったものを本来の姿で作る場面.md",
+      "sha256": "2dec3ca0166287f8e4f85aabf89206c69a3a83fee7dfecea47b3230cbf08263b",
+      "size_bytes": 4815
+    },
+    {
+      "spec_id": "EVS-SPEC-001548",
+      "display_id": "03.04.04.01",
+      "title": "命の泉を汲みに行く",
+      "project": "ELVATON SAGA（エルヴァトンサーガ）",
+      "parent_id": "EVS-SPEC-001547",
+      "depth": 4,
+      "revision": "1.0",
+      "updated_at": "2026-12-05",
+      "structure_status": "利用者の指示で追加（説明書の伝承）",
+      "content_status": "具体場面・受入条件案",
+      "implementation_status": "未実装",
+      "verification_status": "ゲーム実装未検証",
+      "child_ids": [],
+      "related_ids": [],
+      "decision_ids": [],
+      "path": "03_ストーリー/04_イベント/04_記号になったものを本来の姿で作る場面/01_命の泉を汲みに行く.md",
+      "sha256": "54834dfb8209c6e8aba12aa59258c74ff2e643b6de536510b00f5a6b9b8790d3",
+      "size_bytes": 1457
     }
   ],
   "visuals": {
