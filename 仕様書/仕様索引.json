@@ -9082,8 +9082,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/13_状態異常/概要.md",
-      "sha256": "60b3270ba74668f561cc995dda6eb144d62e48526507214b0249bf498b1ba935",
-      "size_bytes": 6672
+      "sha256": "cd896d4440dbc073b9fbc021350da1258253ab537528c0e70986005279d2d1e4",
+      "size_bytes": 8171
     },
     {
       "spec_id": "EVS-SPEC-000278",
@@ -20288,8 +20288,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/概要.md",
-      "sha256": "a8f0cbe81600b06e63a48d1d70c9c819e06feb0b2e1fad98fb65467910803932",
-      "size_bytes": 9881
+      "sha256": "5184f62e1b1c2c2b4a49f4e434159935c3ccc02fd69ab35a1c284b39fd1632e3",
+      "size_bytes": 10004
     },
     {
       "spec_id": "EVS-SPEC-000666",
