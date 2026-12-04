@@ -3301,3 +3301,78 @@ bool FEvsGameCharmRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("使うと札が 1 枚減って 0 になる（持ち物の決まりの減らし方）"), EvsInventory::Remove(Inventory, Charm->Id, 1) && EvsCharm::Owned(Inventory, Data.Items).Num() == 0);
 	return true;
 }
+
+// 場所の種類と、帰還の品・魔法（DEC-229 の (4)。仕様書 11.02.04）：種類の決め方、使える所、断るとき品が減らないこと。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameTravelPlaceTest, "Evs.Game.Rules.TravelPlace", EvsGameTestFlags)
+bool FEvsGameTravelPlaceTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTravel;
+	// 町の円：境目をふくむ。半径 0 は町にならない。
+	TArray<FTownCircle> Towns;
+	Towns.Add({ FVector2D(100.0, 100.0), 50.0 });
+	Towns.Add({ FVector2D(1000.0, 0.0), 0.0 });
+	TestTrue(TEXT("円の中は町"), IsInsideTown(FVector2D(120.0, 100.0), Towns));
+	TestTrue(TEXT("円の縁はふくむ"), IsInsideTown(FVector2D(150.0, 100.0), Towns));
+	TestFalse(TEXT("円の外は町ではない"), IsInsideTown(FVector2D(150.1, 100.0), Towns));
+	TestFalse(TEXT("半径 0 の円は町にならない"), IsInsideTown(FVector2D(1000.0, 0.0), Towns));
+	TestFalse(TEXT("町が無ければ町ではない"), IsInsideTown(FVector2D::ZeroVector, TArray<FTownCircle>()));
+
+	// 種類の決め方：重なったときは 海 → ダンジョン → 町 → 地上。
+	FPlaceFacts Facts;
+	TestTrue(TEXT("何も無ければ地上"), KindAt(Facts) == EEvsPlaceKind::Overworld);
+	Facts.bInsideTown = true;
+	TestTrue(TEXT("町の中は町"), KindAt(Facts) == EEvsPlaceKind::Town);
+	Facts.bInDungeon = true;
+	TestTrue(TEXT("町の中のダンジョンはダンジョン"), KindAt(Facts) == EEvsPlaceKind::Dungeon);
+	Facts.bOnSea = true;
+	TestTrue(TEXT("海の上は海"), KindAt(Facts) == EEvsPlaceKind::Sea);
+
+	// 使える所：笛・フライは地上と町だけ。輪・ステップはダンジョンの中だけ。
+	const EEvsPlaceKind Kinds[] = { EEvsPlaceKind::Overworld, EEvsPlaceKind::Dungeon, EEvsPlaceKind::Sea, EEvsPlaceKind::Town };
+	for (const EEvsPlaceKind Kind : Kinds)
+	{
+		FString KindError;
+		const bool bGroundOrTown = Kind == EEvsPlaceKind::Overworld || Kind == EEvsPlaceKind::Town;
+		TestEqual(FString::Printf(TEXT("笛は地上と町だけ（%s）"), KindName(Kind)), CanUse(EEvsTravelTool::WindFlute, Kind, KindError), bGroundOrTown);
+		TestEqual(FString::Printf(TEXT("フライは地上と町だけ（%s）"), KindName(Kind)), CanUse(EEvsTravelTool::Fly, Kind, KindError), bGroundOrTown);
+		TestEqual(FString::Printf(TEXT("輪はダンジョンの中だけ（%s）"), KindName(Kind)), CanUse(EEvsTravelTool::PrayerRing, Kind, KindError), Kind == EEvsPlaceKind::Dungeon);
+		TestEqual(FString::Printf(TEXT("ステップはダンジョンの中だけ（%s）"), KindName(Kind)), CanUse(EEvsTravelTool::Step, Kind, KindError), Kind == EEvsPlaceKind::Dungeon);
+	}
+	FString Error;
+	TestFalse(TEXT("帰還の品でないものは使えない"), CanUse(EEvsTravelTool::None, EEvsPlaceKind::Overworld, Error));
+
+	// 品を使う：断るときは品が減らず、理由が出る。成功すると 1 つ減る（使い捨て）。
+	TestTrue(TEXT("笛の品 ID を見分ける"), ToolOfItem(TEXT("tool_kaze_no_fue")) == EEvsTravelTool::WindFlute);
+	TestTrue(TEXT("輪の品 ID を見分ける"), ToolOfItem(TEXT("tool_inori_no_wa")) == EEvsTravelTool::PrayerRing);
+	TestTrue(TEXT("ほかの品は None"), ToolOfItem(TEXT("potion")) == EEvsTravelTool::None);
+
+	FEvsInventoryState Inventory;
+	EvsInventory::Add(Inventory, TEXT("tool_kaze_no_fue"), 1);
+	EvsInventory::Add(Inventory, TEXT("tool_inori_no_wa"), 1);
+	FString Message;
+	bool bUsed = TryUseItem(Inventory, TEXT("tool_kaze_no_fue"), EEvsPlaceKind::Dungeon, true, Message);
+	TestFalse(TEXT("洞窟の中では笛を吹けない"), bUsed);
+	TestEqual(TEXT("断りの理由は「笛が湿っている」"), Message, FString(TEXT("笛が湿っている")));
+	TestEqual(TEXT("断られた笛は減らない"), EvsInventory::GetCount(Inventory, TEXT("tool_kaze_no_fue")), 1);
+	TestFalse(TEXT("海の上でも笛は断られる"), TryUseItem(Inventory, TEXT("tool_kaze_no_fue"), EEvsPlaceKind::Sea, false, Message));
+
+	Message.Reset();
+	bUsed = TryUseItem(Inventory, TEXT("tool_inori_no_wa"), EEvsPlaceKind::Overworld, true, Message);
+	TestFalse(TEXT("地上では輪を使えない"), bUsed);
+	TestFalse(TEXT("断りの理由が出る"), Message.IsEmpty());
+	TestEqual(TEXT("断られた輪は減らない"), EvsInventory::GetCount(Inventory, TEXT("tool_inori_no_wa")), 1);
+	Message.Reset();
+	bUsed = TryUseItem(Inventory, TEXT("tool_inori_no_wa"), EEvsPlaceKind::Dungeon, false, Message);
+	TestFalse(TEXT("入口を覚えていないと輪は使えない"), bUsed);
+	TestFalse(TEXT("入口が無いときも理由が出る"), Message.IsEmpty());
+	TestEqual(TEXT("入口が無くて断られた輪は減らない"), EvsInventory::GetCount(Inventory, TEXT("tool_inori_no_wa")), 1);
+	TestFalse(TEXT("ほかの品は使えない"), TryUseItem(Inventory, TEXT("potion"), EEvsPlaceKind::Town, true, Message));
+
+	TestTrue(TEXT("ダンジョンの中で輪を使える"), TryUseItem(Inventory, TEXT("tool_inori_no_wa"), EEvsPlaceKind::Dungeon, true, Message));
+	TestEqual(TEXT("輪は 1 つ減る"), EvsInventory::GetCount(Inventory, TEXT("tool_inori_no_wa")), 0);
+	TestFalse(TEXT("輪が無ければ使えない"), TryUseItem(Inventory, TEXT("tool_inori_no_wa"), EEvsPlaceKind::Dungeon, true, Message));
+	TestTrue(TEXT("町で笛を吹ける"), TryUseItem(Inventory, TEXT("tool_kaze_no_fue"), EEvsPlaceKind::Town, false, Message));
+	TestEqual(TEXT("笛は使い捨て（1 回で砕ける）"), EvsInventory::GetCount(Inventory, TEXT("tool_kaze_no_fue")), 0);
+	TestFalse(TEXT("砕けた笛はもう吹けない"), TryUseItem(Inventory, TEXT("tool_kaze_no_fue"), EEvsPlaceKind::Overworld, false, Message));
+	return true;
+}

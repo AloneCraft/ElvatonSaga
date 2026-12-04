@@ -2555,3 +2555,110 @@ bool EvsScroll::Learn(FEvsPartyMember& Member, FEvsInventoryState& Inventory, co
 	OutMessage = FString::Printf(TEXT("%s は「%s」を覚えた"), *Member.Name, Def ? *Def->Name : *Item.LearnSpell.ToString());
 	return true;
 }
+
+// ---------------- EvsTravel（場所の種類と、帰還の品・魔法。DEC-229 の (4)） ----------------
+
+bool EvsTravel::IsInsideTown(const FVector2D& PosM, const TArray<FTownCircle>& Towns)
+{
+	for (const FTownCircle& Town : Towns)
+	{
+		if (Town.RadiusM > 0.0 && FVector2D::DistSquared(PosM, Town.Center) <= FMath::Square(Town.RadiusM))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+EEvsPlaceKind EvsTravel::KindAt(const FPlaceFacts& Facts)
+{
+	if (Facts.bOnSea)
+	{
+		return EEvsPlaceKind::Sea;
+	}
+	if (Facts.bInDungeon)
+	{
+		return EEvsPlaceKind::Dungeon;
+	}
+	return Facts.bInsideTown ? EEvsPlaceKind::Town : EEvsPlaceKind::Overworld;
+}
+
+const TCHAR* EvsTravel::KindName(EEvsPlaceKind Kind)
+{
+	switch (Kind)
+	{
+	case EEvsPlaceKind::Overworld: return TEXT("地上");
+	case EEvsPlaceKind::Dungeon: return TEXT("ダンジョン");
+	case EEvsPlaceKind::Sea: return TEXT("海の上");
+	case EEvsPlaceKind::Town: return TEXT("町");
+	}
+	return TEXT("");
+}
+
+EEvsTravelTool EvsTravel::ToolOfItem(FName ItemId)
+{
+	if (ItemId == FName(TEXT("tool_kaze_no_fue")))
+	{
+		return EEvsTravelTool::WindFlute;
+	}
+	if (ItemId == FName(TEXT("tool_inori_no_wa")))
+	{
+		return EEvsTravelTool::PrayerRing;
+	}
+	return EEvsTravelTool::None;
+}
+
+bool EvsTravel::CanUse(EEvsTravelTool Tool, EEvsPlaceKind Kind, FString& OutError)
+{
+	const bool bGroundOrTown = Kind == EEvsPlaceKind::Overworld || Kind == EEvsPlaceKind::Town;
+	switch (Tool)
+	{
+	case EEvsTravelTool::WindFlute:
+		if (!bGroundOrTown)
+		{
+			OutError = TEXT("笛が湿っている");	// 説明書の「水に弱い」。地上と町以外では吹けない
+			return false;
+		}
+		return true;
+	case EEvsTravelTool::Fly:
+		if (!bGroundOrTown)
+		{
+			OutError = FString::Printf(TEXT("%sでは フライを 使えない"), KindName(Kind));
+			return false;
+		}
+		return true;
+	case EEvsTravelTool::PrayerRing:
+	case EEvsTravelTool::Step:
+		if (Kind != EEvsPlaceKind::Dungeon)
+		{
+			OutError = FString::Printf(TEXT("%sでは %sを 使えない（ダンジョンの中だけ）"), KindName(Kind), Tool == EEvsTravelTool::PrayerRing ? TEXT("いのりのわ") : TEXT("ステップ"));
+			return false;
+		}
+		return true;
+	case EEvsTravelTool::None:
+		break;
+	}
+	OutError = TEXT("帰還の品でも魔法でもありません");
+	return false;
+}
+
+bool EvsTravel::TryUseItem(FEvsInventoryState& Inventory, FName ItemId, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutMessage)
+{
+	const EEvsTravelTool Tool = ToolOfItem(ItemId);
+	if (!CanUse(Tool, Kind, OutMessage))
+	{
+		return false;
+	}
+	if (Tool == EEvsTravelTool::PrayerRing && !bHasDungeonEntrance)
+	{
+		OutMessage = TEXT("入ってきた入口が分からないので、いのりのわを 使えない");
+		return false;
+	}
+	if (EvsInventory::GetCount(Inventory, ItemId) <= 0 || !EvsInventory::Remove(Inventory, ItemId, 1))
+	{
+		OutMessage = TEXT("その品物を 持っていない");
+		return false;
+	}
+	OutMessage = Tool == EEvsTravelTool::WindFlute ? TEXT("かぜのふえを 吹いた（笛は砕けた）") : TEXT("いのりのわを 使った（入った入口の外へ出る）");
+	return true;
+}

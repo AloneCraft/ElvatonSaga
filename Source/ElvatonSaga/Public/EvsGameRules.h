@@ -638,3 +638,59 @@ namespace EvsScroll
 	// 覚えさせる。成功したら、覚えた魔法を足して巻物を 1 つ減らす。失敗したら何も変えない。
 	ELVATONSAGA_API bool Learn(FEvsPartyMember& Member, FEvsInventoryState& Inventory, const TArray<FEvsUnitTypeDef>& Types, const TArray<FEvsSpellDef>& Spells, const FEvsItemDef& Item, FString& OutMessage);
 }
+
+// ---------------- 場所の種類と、帰還の品・魔法（DEC-229 の (4)。仕様書 11.02.04） ----------------
+// 場所に種類を持たせ、かぜのふえ・フライは地上と町だけ、いのりのわ・ステップはダンジョンの中だけで使えるようにする。
+// 使えない所では断り、品は減らさない（笛は「笛が湿っている」）。
+// いまは、ダンジョン・海・町の範囲をゲームの側が知らない（場所の中身は利用者が決める）。
+// このため、種類の元になる事実（FPlaceFacts）は呼び出し側が渡す形にした。実際の場面につなぐのは、場所の範囲ができてから。
+enum class EEvsPlaceKind : uint8
+{
+	Overworld,	// 地上
+	Dungeon,	// ダンジョン（塔・洞窟・ほこら・地下）
+	Sea,		// 海の上
+	Town,		// 町
+};
+
+enum class EEvsTravelTool : uint8
+{
+	None,		// 帰還の品・魔法ではない
+	WindFlute,	// かぜのふえ（品。使い捨て）
+	PrayerRing,	// いのりのわ（品。使い捨て）
+	Fly,		// フライ（魔法）
+	Step,		// ステップ（魔法）
+};
+
+namespace EvsTravel
+{
+	// 町の範囲（円）。中心と半径は世界のデータの町（FEvsTownDef の Center・RadiusM）と同じ単位（m）。
+	struct FTownCircle
+	{
+		FVector2D Center = FVector2D::ZeroVector;
+		double RadiusM = 0.0;
+	};
+
+	// いま主人公のいる場所について、観測できた事実。
+	struct FPlaceFacts
+	{
+		bool bInsideTown = false;	// 町の範囲の中（建物の中をふくむ）
+		bool bInDungeon = false;	// ダンジョンの中（塔・洞窟・ほこら・地下）
+		bool bOnSea = false;		// 海の上（船の上）
+	};
+
+	// 点が町の円の中にあるか。境目はふくむ。半径 0 以下の円は町にならない。
+	ELVATONSAGA_API bool IsInsideTown(const FVector2D& PosM, const TArray<FTownCircle>& Towns);
+	// 事実から場所の種類を決める。重なったときは 海 → ダンジョン → 町 → 地上 の順に採る
+	// （船の上は海、町の中のほこらや地下はダンジョンの中として扱う）。
+	ELVATONSAGA_API EEvsPlaceKind KindAt(const FPlaceFacts& Facts);
+	ELVATONSAGA_API const TCHAR* KindName(EEvsPlaceKind Kind);
+
+	// 品の ID から道具の種類（tool_kaze_no_fue → 笛、tool_inori_no_wa → 輪。それ以外は None）。
+	ELVATONSAGA_API EEvsTravelTool ToolOfItem(FName ItemId);
+	// その場所の種類で使えるか。使えないときは理由を OutError へ（笛は「笛が湿っている」）。
+	ELVATONSAGA_API bool CanUse(EEvsTravelTool Tool, EEvsPlaceKind Kind, FString& OutError);
+	// 品を使う。使えない場所・持っていない・入口の記録が無い（輪）ときは、何も変えず（品を減らさず）理由を返す。
+	// 成功したら品を 1 つ減らす（笛も輪も使い捨て）。移動そのものは呼び出し側が行う。
+	// bHasDungeonEntrance：入ったダンジョンの入口を覚えているか（輪はその外へ出るので必要）。
+	ELVATONSAGA_API bool TryUseItem(FEvsInventoryState& Inventory, FName ItemId, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutMessage);
+}
