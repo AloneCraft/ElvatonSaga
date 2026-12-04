@@ -30,6 +30,26 @@ namespace
 		return true;
 	}
 
+	// 入力ハッシュ（EvsWorldGen::ActorInputHashes）が変更の前と後で違う生成物のうち、作り直す一覧に入っていない ID の数。
+	// 反映は「ハッシュが同じなら残す」ので、ハッシュの変わった生成物が一覧から漏れると、増分の後に古い形とハッシュが残る（増分＝全再生成の不変条件）。
+	int32 EvsDirtyMissedHashChanges(FAutomationTestBase& Test, const FEvsWorldDoc& Before, const FEvsGenPlan& PlanBefore, const FEvsWorldDoc& After, const FEvsGenPlan& PlanAfter, const FEvsDirtyArea& Dirty)
+	{
+		const FEvsTerrainSampler SamplerBefore = Before.MakeTerrainSampler();
+		const FEvsTerrainSampler SamplerAfter = After.MakeTerrainSampler();
+		const TMap<FString, FString> HashesBefore = EvsWorldGen::ActorInputHashes(PlanBefore, FEvsGenTerrain(SamplerBefore, PlanBefore));
+		const TMap<FString, FString> HashesAfter = EvsWorldGen::ActorInputHashes(PlanAfter, FEvsGenTerrain(SamplerAfter, PlanAfter));
+		int32 Missed = 0;
+		for (const TPair<FString, FString>& Pair : HashesAfter)
+		{
+			const FString* Old = HashesBefore.Find(Pair.Key);
+			if ((!Old || *Old != Pair.Value) && !Dirty.ActorIds.Contains(Pair.Key) && Missed++ < 3)
+			{
+				Test.AddInfo(FString::Printf(TEXT("入力ハッシュが変わったのに作り直さない生成物：%s"), *Pair.Key));
+			}
+		}
+		return Missed;
+	}
+
 	// 点の周りの正方形（半幅 HalfM）の四隅と中心が、汚れ範囲に入るか。
 	bool EvsDirtyContainsAround(const FEvsDirtyArea& Dirty, const FVector2D& Center, double HalfM)
 	{
@@ -162,6 +182,7 @@ bool FEvsWorldDirtyBasicTest::RunTest(const FString& Parameters)
 			}
 			TestTrue(TEXT("(b) 町 C に建物がある"), CBuildings > 0);
 			TestTrue(TEXT("(b) 町 C に街路がある"), CStreets > 0);
+			TestEqual(TEXT("(b) 入力ハッシュが変わった生成物は、すべて作り直す一覧に入る"), EvsDirtyMissedHashChanges(*this, Before, PlanBefore, After, PlanAfter, Dirty), 0);
 			TestTrue(TEXT("(g) (b) のタイルが矩形を覆う"), EvsDirtyTilesCoverRects(Dirty));
 			TestTrue(TEXT("(g) 2 回計算して一致する"), EvsDirtyEqual(Dirty, EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter)));
 		}
@@ -323,6 +344,7 @@ bool FEvsWorldDirtyGroundOnlyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("準備：点の並びが同じ街路がある"), SameStreets > 0);
 	TestEqual(TEXT("点の並びが同じでも、地面の変わった町の街路は作り直す"), Rebuilt, SameStreets);
 	TestTrue(TEXT("地面の変わった町の広場も作り直す"), Dirty.ActorIds.Contains(Town.Id + TEXT("/plaza")));
+	TestEqual(TEXT("入力ハッシュが変わった生成物は、すべて作り直す一覧に入る"), EvsDirtyMissedHashChanges(*this, Before, PlanBefore, After, PlanAfter, Dirty), 0);
 	return true;
 }
 

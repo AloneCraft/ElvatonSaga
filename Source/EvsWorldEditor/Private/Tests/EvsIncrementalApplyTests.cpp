@@ -147,7 +147,15 @@ bool FEvsIncrementalApplyTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("生成物の一覧（ID・種類・位置）が同じ"), DiffActors, 0);
-	TestTrue(FString::Printf(TEXT("生成物の入力ハッシュが、増分と全再生成で同じ（%d 個）"), HashesInc.Num()), HashesInc.Num() > 0 && HashesInc == HashesFull);
+	int32 DiffHashes = 0;
+	for (const FString& Line : HashesInc)
+	{
+		if (!HashesFull.Contains(Line) && DiffHashes++ < 5)
+		{
+			AddInfo(FString::Printf(TEXT("増分だけの入力ハッシュ：%s"), *Line));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("生成物の入力ハッシュが、増分と全再生成で同じ（%d 個、違い %d）"), HashesInc.Num(), DiffHashes), HashesInc.Num() > 0 && HashesInc == HashesFull);
 	TestFalse(TEXT("入力ハッシュが空の生成物が無い"), HashesFull.ContainsByPredicate([](const FString& Line) { return Line.EndsWith(TEXT("|")); }));
 	double Worst = 0.0;
 	for (int32 I = 0; I < FMath::Min(HeightsInc.Num(), HeightsFull.Num()); ++I)
