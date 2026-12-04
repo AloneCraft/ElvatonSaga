@@ -147,6 +147,7 @@ struct FEvsSpatialEntry
 	EEvsTeam Team = EEvsTeam::Ally;
 	bool bAfflicted = false;	// 悪い状態異常（毒・鈍足）にかかっている
 	bool bBuffed = false;		// 強化がかかっている
+	bool bStopped = false;		// ストップで止まっている（すでに止まっている敵へ、ストップを重ねて唱えないため）
 };
 
 // 飛んでいる弾（DEC-197）。矢は相手を追いかけ、着いたときに相手が残っていれば Hit を与える。
