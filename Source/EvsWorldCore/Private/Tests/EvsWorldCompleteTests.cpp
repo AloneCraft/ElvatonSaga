@@ -204,6 +204,8 @@ bool FEvsWorldCompleteShrinkTest::RunTest(const FString& Parameters)
 	{
 		return true;
 	}
+	// 編集（SetTown）は半径などを書き換えるだけで、街路の切り詰めは次の補完が行う（DEC-128：編集は補完した写しへ当てるだけ）。
+	EvsWorldComplete::Complete(Shrunk);
 	const FEvsTownDef& After = *Shrunk.FindTown(TownId);
 	AddInfo(FString::Printf(TEXT("町 %s の半径 %.1f → %.1f（街路 %d → %d）"), *TownId, Before.RadiusM, After.RadiusM, Before.Streets.Num(), After.Streets.Num()));
 
