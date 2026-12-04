@@ -376,6 +376,9 @@ public:
 	int32 SpawnMissingCompanions();
 	// 読み込みの後など、ワールドの人物と宝箱を、いまの状態に合わせて出し直す。
 	void RebuildUnitsFromState();
+	// 仲間（主人公を含む）の、いまの毒の重さを名簿へ写す（記録の前）／名簿の毒の重さを人物へ戻す（人物を出し直した後）。DEC-209
+	void SyncPoisonToRoster();
+	void ApplyPoisonFromRoster();
 	// 新しく始める（ゲームオーバーの後の「はじめから」）：名簿・持ち物・クエスト・進行・時刻・行動プログラム・号令を最初に戻し、
 	// ワールドの人物を出し直して、主人公を出発点で全回復する（DEC-179）。
 	void ResetForNewGame();
