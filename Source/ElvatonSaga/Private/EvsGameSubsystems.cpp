@@ -135,7 +135,13 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TSet<FString> BehaviorNames;
 	for (const FEvsBehaviorProgram& Program : Behaviors)
 	{
-		BehaviorNames.Add(Program.Name);
+		bool bAlready = false;
+		BehaviorNames.Add(Program.Name, &bAlready);
+		if (Program.Name.IsEmpty() || bAlready)
+		{
+			// 名前が重なると、人物の側（名前で置き換える）と編集画面の側（並びのまま）で数がずれる。
+			OutErrors.Add(FString::Printf(TEXT("behaviors.json: 行動プログラムの名前「%s」が空か重複しています"), *Program.Name));
+		}
 		FEvsCompiledProgram Compiled;
 		EvsBehavior::Compile(Program, Compiled, OutErrors);
 	}

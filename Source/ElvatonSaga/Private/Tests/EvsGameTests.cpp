@@ -3,6 +3,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
+#include "JsonObjectConverter.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -547,6 +548,50 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 	TArray<FString> MissingErrors;
 	TestFalse(TEXT("存在しないフォルダーは読み込みに失敗する"), Missing.LoadFrom(FPaths::ProjectSavedDir() / TEXT("EvsTests") / TEXT("NoSuchDir"), MissingErrors));
 	TestTrue(TEXT("失敗の理由が返る"), MissingErrors.Num() > 0);
+	return true;
+}
+
+// 行動プログラムの名前が重なったデータは読み込みで断る。人物の側は名前で置き換え、編集画面の側は並びのまま持つので、
+// 重なると両者の数がずれる（2026-12-05、enemy_caster を 2 回書いて Evs.Game.Loop.BehaviorEdit が落ちた）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBehaviorNameUniqueTest, "Evs.Game.Data.BehaviorNameUnique", EvsGameTestFlags)
+bool FEvsGameBehaviorNameUniqueTest::RunTest(const FString& Parameters)
+{
+	const FString Source = UEvsMasterDataSubsystem::GetGameDataDirectory();
+	const FString Copy = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("BehaviorNameUnique");
+	IFileManager& Files = IFileManager::Get();
+	Files.DeleteDirectory(*Copy, false, true);
+	TArray<FString> Names;
+	Files.FindFiles(Names, *(Source / TEXT("*.json")), true, false);
+	for (const FString& Name : Names)
+	{
+		Files.Copy(*(Copy / Name), *(Source / Name));
+	}
+	FEvsMasterData Good;
+	TArray<FString> Errors;
+	TestTrue(TEXT("写した GameData はそのまま読める（名前の重なりが無い）"), Good.LoadFrom(Copy, Errors) && Errors.Num() == 0);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+
+	FString Text;
+	FEvsBehaviorFile File;
+	if (TestTrue(TEXT("behaviors.json を読める"), FFileHelper::LoadFileToString(Text, *(Copy / TEXT("behaviors.json"))) &&
+		FJsonObjectConverter::JsonObjectStringToUStruct(Text, &File, 0, 0) && File.Programs.Num() > 0))
+	{
+		const FEvsBehaviorProgram Duplicate = File.Programs[0];	// 同じ配列の要素を直接 Add すると、広げたときに元が動く
+		File.Programs.Add(Duplicate);
+		FString Out;
+		FJsonObjectConverter::UStructToJsonObjectString(File, Out);
+		FFileHelper::SaveStringToFile(Out, *(Copy / TEXT("behaviors.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FEvsMasterData Bad;
+		TArray<FString> BadErrors;
+		const bool bLoaded = Bad.LoadFrom(Copy, BadErrors);
+		TestFalse(TEXT("名前が重なった行動プログラムは断る"), bLoaded);
+		TestTrue(TEXT("理由に名前の重なりが出る"), BadErrors.ContainsByPredicate([&](const FString& E)
+			{ return E.Contains(TEXT("重複")) && E.Contains(File.Programs[0].Name); }));
+	}
+	Files.DeleteDirectory(*Copy, false, true);
 	return true;
 }
 

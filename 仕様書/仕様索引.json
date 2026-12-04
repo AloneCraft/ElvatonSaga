@@ -39504,7 +39504,7 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "一部確定・設計案あり",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001516"
@@ -39522,8 +39522,8 @@
         "DEC-182"
       ],
       "path": "07_戦闘/04_魔法攻撃/04_説明書による魔法の属性と効き方.md",
-      "sha256": "5eb49b5390a2c09e45389e6de0a605363d70c6f6dd623ea01f7c0a163561f69a",
-      "size_bytes": 4516
+      "sha256": "98f68346189c858f3e0804ddd0ad3baf060f4030a2df62063b4f002bfd14dcc9",
+      "size_bytes": 4871
     },
     {
       "spec_id": "EVS-SPEC-001516",
@@ -39536,14 +39536,14 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "具体場面・受入条件案",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
       "related_ids": [],
       "decision_ids": [],
       "path": "07_戦闘/04_魔法攻撃/04_説明書による魔法の属性と効き方/01_フレアの水の属性.md",
-      "sha256": "104068b1b0a2c5b1d5b1cfb3d3d4fa811b016c6c4fd4ca58f21e93bf781a6fe7",
-      "size_bytes": 1410
+      "sha256": "a9102cb0c3bd5ec2d34de8b00b93b09db8f1ee5c361aa2b216dede44d7d18a5f",
+      "size_bytes": 1413
     },
     {
       "spec_id": "EVS-SPEC-001517",
@@ -39727,8 +39727,8 @@
         "DEC-227"
       ],
       "path": "05_キャラクター/07_モンスター/04_説明書にある敵の性質.md",
-      "sha256": "5202088e58ddca6ef4cbff0ed0f92333645d6fbd1f36ca1eeaf1d127fd802bb4",
-      "size_bytes": 5163
+      "sha256": "4cc153f64e0e9edf8a366a5cc35a0c95d5a4c077c962f49bbec9a9fd45f8f2c3",
+      "size_bytes": 5634
     },
     {
       "spec_id": "EVS-SPEC-001524",
@@ -39969,7 +39969,7 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "一部確定・設計案あり",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001534"
@@ -39988,8 +39988,8 @@
         "DEC-227"
       ],
       "path": "10_装備・アイテム/05_貴重品/04_たからの品（船・札・書・像・カギ・巻物）.md",
-      "sha256": "e5e4886ed09d6e46557e0705168234418e1d204df70f3a5d0fcf9c6a9b0271d9",
-      "size_bytes": 4640
+      "sha256": "bdcddb5b86dc982cc09d6ae77176db9ebd066ddbc31e96bc7315800987b36534",
+      "size_bytes": 4934
     },
     {
       "spec_id": "EVS-SPEC-001534",
@@ -40002,14 +40002,14 @@
       "updated_at": "2026-12-05",
       "structure_status": "利用者の指示で追加（説明書の伝承）",
       "content_status": "具体場面・受入条件案",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [],
       "related_ids": [],
       "decision_ids": [],
       "path": "10_装備・アイテム/05_貴重品/04_たからの品（船・札・書・像・カギ・巻物）/01_まもりふだの大技.md",
-      "sha256": "45eec1bec87d4e43b299fd0cb88bf9cf0c47b8fafa4baecfd86f3b64c66ad2bd",
-      "size_bytes": 1465
+      "sha256": "2bdb0df05a7293818667594a8b383f2a6980a3c611d9dc87eafa9c2948136668",
+      "size_bytes": 1468
     },
     {
       "spec_id": "EVS-SPEC-001535",
