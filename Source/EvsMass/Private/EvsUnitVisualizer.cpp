@@ -9,6 +9,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Components/SceneComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -276,8 +277,50 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 	TArray<FVector>& Last = bAlly ? AllyLast : EnemyLast;
 	TArray<bool>& Walking = bAlly ? AllyWalking : EnemyWalking;
 	TArray<double>& DodgeUntil = bAlly ? AllyDodgeUntil : EnemyDodgeUntil;
+	TArray<FPlayNote>& Notes = bAlly ? AllyNotes : EnemyNotes;
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	USkeletalMesh* Model = bAlly ? AllyModel : EnemyModel;
+	// 診断（進捗管理 U16。歩きの動きの根の動きの取り出しで、前の位置が長さを超える確かめの失敗）：
+	// 動きを替えた直後は再生位置が 0 のはず。替えた次の更新で 0.25 秒を超えていれば、別の動きの位置が持ち越されたとみて記録する。
+	auto PlayLogged = [](USkeletalMeshComponent* Body, UAnimSequence* Anim, bool bLoop, FPlayNote& Note)
+	{
+		const UAnimSingleNodeInstance* Before = Body->GetSingleNodeInstance();
+		Note.PreviousAssetName = (Before && Before->GetAnimationAsset()) ? Before->GetAnimationAsset()->GetFName() : NAME_None;
+		Note.bParallelAtCall = Body->IsRunningParallelEvaluation();
+		Body->PlayAnimation(Anim, bLoop);
+		Note.bPending = true;
+		Note.AssetName = Anim->GetFName();
+		Note.Frame = GFrameCounter;
+		if (const UAnimSingleNodeInstance* After = Body->GetSingleNodeInstance())
+		{
+			const float Time = After->GetCurrentTime();
+			if (Time > 0.001f)
+			{
+				UE_LOG(LogEvsMass, Display, TEXT("【診断 U16】動きを替えた直後の再生位置が 0 でない：%s → %s・位置 %.2f 秒・並行評価中 %d"),
+					*Note.PreviousAssetName.ToString(), *Note.AssetName.ToString(), Time, Note.bParallelAtCall ? 1 : 0);
+			}
+		}
+	};
+	auto CheckPlayed = [](USkeletalMeshComponent* Body, FPlayNote& Note, double Now)
+	{
+		if (!Note.bPending)
+		{
+			return;
+		}
+		Note.bPending = false;
+		const UAnimSingleNodeInstance* Single = Body->GetSingleNodeInstance();
+		const UAnimSequence* Seq = Single ? Cast<UAnimSequence>(Single->GetAnimationAsset()) : nullptr;
+		if (!Seq)
+		{
+			return;
+		}
+		const float Time = Single->GetCurrentTime();
+		if (Time > 0.25f)
+		{
+			UE_LOG(LogEvsMass, Display, TEXT("【診断 U16】替えて %llu フレーム後の再生位置が大きい：%s → %s・位置 %.2f 秒（長さ %.2f 秒）・替えたとき並行評価中 %d・世界の時刻 %.2f"),
+				GFrameCounter - Note.Frame, *Note.PreviousAssetName.ToString(), *Note.AssetName.ToString(), Time, Seq->GetPlayLength(), Note.bParallelAtCall ? 1 : 0, Now);
+		}
+	};
 	// 部品は最大 MaxBodiesPerTeam 個まで作って使い回す（毎フレーム作ったり消したりしない）。余った部品は隠す。
 	while (Bodies.Num() < Nearest.Num())
 	{
@@ -298,10 +341,12 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 		Last.Add(FVector::ZeroVector);
 		Walking.Add(false);
 		DodgeUntil.Add(-1.0);
+		Notes.AddDefaulted();
 	}
 	for (int32 K = 0; K < Bodies.Num(); ++K)
 	{
 		USkeletalMeshComponent* Body = Bodies[K];
+		CheckPlayed(Body, Notes[K], Now);
 		if (!Nearest.IsValidIndex(K))
 		{
 			if (Body->IsVisible())
@@ -327,7 +372,7 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 		const bool bDodging = DodgeAnim && DodgeLocations.ContainsByPredicate([&Feet](const FVector& D) { return FVector::DistSquared2D(D, Feet) < 25.0; });
 		if (bDodging && Now >= DodgeUntil[K])
 		{
-			Body->PlayAnimation(DodgeAnim, false);
+			PlayLogged(Body, DodgeAnim, false, Notes[K]);
 			DodgeUntil[K] = Now + EvsCombat::DodgeShowSec;
 		}
 		if (Now < DodgeUntil[K])
@@ -344,7 +389,7 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 		{
 			if (UAnimSequence* Anim = bWalk ? WalkAnim : IdleAnim)
 			{
-				Body->PlayAnimation(Anim, true);
+				PlayLogged(Body, Anim, true, Notes[K]);
 			}
 			Walking[K] = bWalk;
 		}

@@ -91,6 +91,18 @@ namespace EvsPassageTest
 			return;
 		}
 		Test.TestTrue(TEXT("PAS-1：全員が自分の目的地に着く"), Report.Pas1);
+		if (!Report.Pas2)
+		{
+			// 落ちたときだけ、15 秒を超えて止まった人の位置・周り・壁までの距離・目的地を残す（進捗管理 U17）。判定の基準は変えない。
+			for (const FString& Detail : Report.StopDetails)
+			{
+				Test.AddInfo(Detail);
+			}
+			for (const FEvsPassageStop& Stop : Report.Stops)
+			{
+				Test.AddInfo(FString::Printf(TEXT("PAS-2 の記録：5 秒を超えて止まった場所 (%.1f, %.1f)m・%d 人・最長 %.1f 秒"), Stop.PosM.X, Stop.PosM.Y, Stop.People, Stop.LongestSec));
+			}
+		}
 		Test.TestTrue(TEXT("PAS-2：誰も 15 秒を超えて止まらない"), Report.Pas2);
 		Test.TestTrue(TEXT("PAS-3：最後の人が上限の時間までに着く"), Report.Pas3);
 		Test.TestTrue(TEXT("PAS-5：Mass の誤り・警告が出ない"), Report.Pas5);

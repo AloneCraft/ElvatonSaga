@@ -4,6 +4,7 @@
 #include "EvsWorldEditorSubsystem.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
+#include "NavMesh/RecastNavMesh.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -125,6 +126,8 @@ struct FEvsPassageRunState
 	TSet<int32> PassedB;	// 全行程で、町 B の広場（3m 以内）を通った人。引き直しでも、町 B を飛ばさない
 	int32 Replans = 0;
 	float LastCheckSec = 0.f;
+	TSet<int32> StopSnapped;	// 15 秒を超えた停止の記録を取った人物（U17）
+	TArray<FString> StopNotes;
 	TArray<double> StepMs;
 	TArray<double> FrameMs;
 	EvsPassageImplEd::FErrorCounter Errors;
@@ -517,6 +520,59 @@ void FEvsPassageRun::Check()
 		}
 		Last = TPair<float, FVector>(Paths->GetTime(), W.Location);
 	}
+	// 15 秒を超えて止まった人が出たら、その瞬間の周りの様子を残す（PAS-2 がまれに落ちる原因を絞る材料。判定の基準は変えない。進捗管理 U17）。
+	for (const FEvsWalkerState& W : Now)
+	{
+		if (W.bArrived || W.LongestStillSec <= 15.f || State->StopSnapped.Contains(W.PersonId))
+		{
+			continue;
+		}
+		State->StopSnapped.Add(W.PersonId);
+		int32 Near = 0, NearArrived = 0, NearStill = 0, StillAll = 0;
+		TArray<FString> NearList;
+		for (const FEvsWalkerState& O : Now)
+		{
+			const bool bStill = !O.bArrived && O.Velocity.Size2D() < 20.0;
+			StillAll += bStill ? 1 : 0;
+			if (O.PersonId == W.PersonId)
+			{
+				continue;
+			}
+			const double D = FVector::Dist2D(O.Location, W.Location) * 0.01;
+			if (D <= 3.0)
+			{
+				++Near;
+				NearArrived += O.bArrived ? 1 : 0;
+				NearStill += bStill ? 1 : 0;
+				if (NearList.Num() < 8)
+				{
+					NearList.Add(FString::Printf(TEXT("%d(%.1fm%s)"), O.PersonId, D, O.bArrived ? TEXT("・着") : (bStill ? TEXT("・止") : TEXT(""))));
+				}
+			}
+		}
+		FString WallText = TEXT("不明");
+		FString PointText = TEXT("経路なし");
+		const UNavigationSystemV1* NavSystem = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+		if (const ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(NavSystem ? NavSystem->GetDefaultNavDataInstance() : nullptr))
+		{
+			FVector WallPoint = FVector::ZeroVector;
+			const double WallCm = NavMesh->FindDistanceToWall(W.Location, nullptr, 1000.0, &WallPoint);
+			WallText = FString::Printf(TEXT("%.2fm（壁の点 %.1f, %.1f）"), WallCm * 0.01, WallPoint.X * 0.01, WallPoint.Y * 0.01);
+		}
+		if (Paths->NumPaths() > W.PathIndex && W.PathIndex >= 0 && Paths->GetPath(W.PathIndex).IsValidIndex(W.NextPoint))
+		{
+			const TArray<FVector>& Path = Paths->GetPath(W.PathIndex);
+			const FVector& Next = Path[W.NextPoint];
+			PointText = FString::Printf(TEXT("次の点 %d/%d = (%.1f, %.1f)・そこまで %.2fm"), W.NextPoint, Path.Num(), Next.X * 0.01, Next.Y * 0.01, FVector::Dist2D(Next, W.Location) * 0.01);
+		}
+		const FEvsPassagePerson* Person = Report.People.IsValidIndex(W.PersonId) ? &Report.People[W.PersonId] : nullptr;
+		State->StopNotes.Add(FString::Printf(TEXT("PAS-2 の記録：人物 %d・世界の時刻 %.1f 秒・15 秒に達した位置 (%.1f, %.1f)m・止まっていた時間 %.1f 秒・行き先 %s（%s）・行き先まで %.1fm・経路の長さ %.0fm・%s・速さ %.2fm/s・"
+			"3m 以内の人 %d 人（着いた人 %d・止まっている人 %d。%s）・全体で止まっている人 %d 人・いちばん近い壁（ナビメッシュの縁。建物の外壁を含む）まで %s・引き直し %d 回・ナビの面が見つからなかった回数 %d"),
+			W.PersonId, Paths->GetTime(), W.Location.X * 0.01, W.Location.Y * 0.01, W.LongestStillSec, Person ? *Person->Destination : TEXT("?"),
+			Goals.IsValidIndex(W.PersonId) ? *FString::Printf(TEXT("%.1f, %.1f"), Goals[W.PersonId].X * 0.01, Goals[W.PersonId].Y * 0.01) : TEXT("?"),
+			Goals.IsValidIndex(W.PersonId) ? FVector::Dist2D(Goals[W.PersonId], W.Location) * 0.01 : -1.0, Person ? Person->PathLengthM : -1.0, *PointText, W.Velocity.Size2D() * 0.01,
+			Near, NearArrived, NearStill, *FString::Join(NearList, TEXT(" ")), StillAll, *WallText, State->Replans, W.SnapMisses));
+	}
 	for (const FEvsWalkerState& W : Now)
 	{
 		bAll &= W.bArrived;
@@ -626,6 +682,7 @@ const FEvsPassageReport& FEvsPassageRun::Finish()
 	StopCells.GenerateValueArray(Report.Stops);
 	Report.Stops.Sort([](const FEvsPassageStop& A, const FEvsPassageStop& B) { return A.LongestSec > B.LongestSec; });
 	Report.MassErrors = Errors.Count;
+	Report.StopDetails = State->StopNotes;
 	Report.Pas1 = !Report.People.ContainsByPredicate([](const FEvsPassagePerson& P) { return !P.bArrived; });
 	Report.Pas2 = !Report.People.ContainsByPredicate([](const FEvsPassagePerson& P) { return P.LongestStillSec > 15.f; });
 	float LastArrival = 0.f;

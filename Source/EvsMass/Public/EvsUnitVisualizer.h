@@ -58,6 +58,16 @@ private:
 	TArray<FVector> AllyLast, EnemyLast;
 	TArray<bool> AllyWalking, EnemyWalking;
 	TArray<double> AllyDodgeUntil, EnemyDodgeUntil;	// 部品ごとの、よける動きを流し終える時刻（負なら流していない）
+	// 診断（進捗管理 U16）：PlayAnimation の直後に、再生位置が 0 に戻っているかを次の更新で確かめるための印。
+	struct FPlayNote
+	{
+		bool bPending = false;
+		FName AssetName;
+		FName PreviousAssetName;
+		bool bParallelAtCall = false;
+		uint64 Frame = 0;
+	};
+	TArray<FPlayNote> AllyNotes, EnemyNotes;
 	TArray<FTransform> Scratch;
 
 	// 近い人物の番号（FeetTransforms の添字）にマネキンを当てる。
