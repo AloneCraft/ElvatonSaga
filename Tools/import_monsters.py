@@ -7,6 +7,20 @@ import email, glob, html, json, re, struct, sys, zlib
 from email import policy
 
 HP_SCALE = 1.0  # 戦闘で使う HP ＝ 原作の HP（原作は細かい攻撃を何度も当てて倒す。利用者の決定。DEC-178）
+
+
+# 【仮】敵の攻撃・守り・速さ（DEC-219）。原作の値の資料が無いので、原作の体力と経験値から決める。
+# 序盤の敵（体力 400・経験値 1）はレベル 0 の主人公（守り 51 ほど）に 1 回 30 ほどの被害を出す。資料が見つかれば入れ替える。
+def enemy_attack(hp, exp):
+    return round(30 + hp * 0.04 + exp * 1.5)
+
+
+def enemy_defense(hp, exp):
+    return round(hp * 0.01 + exp * 0.5)
+
+
+def enemy_agility(hp, exp):
+    return min(150, round(20 + exp * 0.5))
 SHAPES = ['Cube', 'Sphere', 'Cylinder', 'Cone']
 
 
@@ -116,8 +130,9 @@ def main():
             'name': m['name'],
             'team': 'Enemy',
             'maxHp': round(hp * HP_SCALE),
-            'attack': round(3 + hp / 300),       # 【暫定】原作の資料に無い。HP から仮に決める（DEC-182 で 6＋HP/150 から下げた）
-            'defense': round(hp / 600),          # 【暫定】同上
+            'attack': enemy_attack(hp, exp),     # 【暫定】原作の資料に無い（DEC-219）
+            'defense': enemy_defense(hp, exp),   # 【暫定】同上
+            'agility': enemy_agility(hp, exp),   # 【暫定】同上
             'rangeM': 1.4,
             'intervalSec': 1.3,
             'speedM': 3.8,
