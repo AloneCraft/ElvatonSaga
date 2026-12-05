@@ -2070,6 +2070,23 @@ bool EvsParty::OrderPerson(FEvsPartyRoster& Roster, int32 PersonId, EEvsPartyOrd
 	return true;
 }
 
+bool EvsParty::ClearOrder(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError)
+{
+	FEvsPartyMember* Member = nullptr;
+	if (!EvsPartyEditable(Roster, PersonId, Member, OutError))
+	{
+		return false;
+	}
+	if (!Member->bHasOrder)
+	{
+		OutError = TEXT("その人に個別の号令はありません（全体の号令に従っています）");
+		return false;
+	}
+	Member->bHasOrder = false;
+	Member->Order = EEvsPartyOrder::Follow;
+	return true;
+}
+
 EEvsPartyOrder EvsParty::EffectiveOrder(const FEvsPartyMember& Member, EEvsPartyOrder Global)
 {
 	return Member.bHasOrder ? Member.Order : Global;

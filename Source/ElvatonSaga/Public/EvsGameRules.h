@@ -93,6 +93,8 @@ namespace EvsParty
 	// 組へ号令：その組の全員（主人公を除く）の個別の号令にする。対象の人数を返す。
 	ELVATONSAGA_API int32 OrderSquad(FEvsPartyRoster& Roster, int32 Squad, EEvsPartyOrder Order);
 	ELVATONSAGA_API bool OrderPerson(FEvsPartyRoster& Roster, int32 PersonId, EEvsPartyOrder Order, FString& OutError);
+	// 1 人だけの個別の号令を消し、全体の号令に戻す（06.08.03）。主人公・名簿にいない人・個別の号令が無い人は、理由を返して何も変えない。
+	ELVATONSAGA_API bool ClearOrder(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API EEvsPartyOrder EffectiveOrder(const FEvsPartyMember& Member, EEvsPartyOrder Global);
 	// 個別の号令を持つ人の表（Mass へ渡す）。
 	ELVATONSAGA_API TMap<int32, EEvsPartyOrder> PersonOrders(const FEvsPartyRoster& Roster);

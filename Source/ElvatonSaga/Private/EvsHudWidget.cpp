@@ -875,7 +875,7 @@ void SEvsHudWidget::RefreshChoiceRows()
 		case EEvsMenuTab::Party:
 			Actions = { { TEXT("追従"), TEXT("order_follow") }, { TEXT("攻撃"), TEXT("order_attack") }, { TEXT("待機"), TEXT("order_hold") },
 				{ TEXT("組を変える"), TEXT("squad") }, { TEXT("役割を変える"), TEXT("role") }, { TEXT("並べ替え"), TEXT("sort") },
-				{ TEXT("絞り込み"), TEXT("filter") }, { TEXT("号令の相手"), TEXT("target") } };
+				{ TEXT("絞り込み"), TEXT("filter") }, { TEXT("号令の相手"), TEXT("target") }, { TEXT("個別の号令を取り消す"), TEXT("clear_order") } };
 			break;
 		case EEvsMenuTab::Items:
 			Actions = { { TEXT("使う"), TEXT("use") }, { TEXT("がんやくを使う"), TEXT("potion") } };
@@ -1005,7 +1005,7 @@ void SEvsHudWidget::BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows
 	{
 		OutFooter = FString::Printf(TEXT("　　……下に %d 人\n"), Rows.Num() - First - Window);
 	}
-	OutFooter += TEXT("行に乗せる・クリック：選ぶ　下のボタン、またはキー（↑↓・1・2・3・G・R・Z・X・T）で操作");
+	OutFooter += TEXT("行に乗せる・クリック：選ぶ　下のボタン、またはキー（↑↓・1・2・3・G・R・Z・X・T・U）で操作");
 }
 
 void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& OutRows, TArray<int32>& OutIds, int32& OutSelected, FString& OutFooter) const

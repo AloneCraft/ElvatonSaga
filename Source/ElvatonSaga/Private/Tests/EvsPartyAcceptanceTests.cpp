@@ -472,6 +472,26 @@ bool FEvsPartyAcceptOrdersTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("(06.07.02) 組への号令の後に一人が離れると、その後の号令は残りの 9 人にだけ届き、離れた人は号令の表にいない"),
 		(EvsParty::OrderSquad(Roster, 1, EEvsPartyOrder::Attack) * 100 + (EvsParty::PersonOrders(Roster).Contains(7) ? 1 : 0)), 900);
 
+	// ---- 06.08.03：1 人だけの個別の号令を取り消し、全体の号令へ戻す ----
+	{
+		FEvsPartyRoster Team = MakeRoster(4);
+		EEvsPartyOrder TeamGlobal = EEvsPartyOrder::Follow;
+		EvsParty::OrderSquad(Team, 1, EEvsPartyOrder::Hold);	// 全員が個別の待機
+		TestTrue(TEXT("(06.08.03) 個別の号令を取り消せる"), EvsParty::ClearOrder(Team, 3, Error));
+		TestEqual(TEXT("(06.08.03) 取り消した人は全体の号令（追従）に従う"), EvsParty::EffectiveOrder(*EvsParty::Find(Team, 3), TeamGlobal), EEvsPartyOrder::Follow);
+		TestEqual(TEXT("(06.08.03) ほかの人の個別の待機は残る"), EvsParty::EffectiveOrder(*EvsParty::Find(Team, 4), TeamGlobal), EEvsPartyOrder::Hold);
+		TestFalse(TEXT("(06.08.03) 取り消した人は、個別の号令の表にいない"), EvsParty::PersonOrders(Team).Contains(3));
+		const FString Before = Fingerprint(Team);
+		TestFalse(TEXT("(06.08.03) 個別の号令が無い人への取り消しは断る"), EvsParty::ClearOrder(Team, 3, Error));
+		const FString NoOrder = Error;
+		TestFalse(TEXT("(06.08.03) 主人公への取り消しは断る"), EvsParty::ClearOrder(Team, 1, Error));
+		const FString Hero = Error;
+		TestFalse(TEXT("(06.08.03) 名簿にいない人への取り消しは断る"), EvsParty::ClearOrder(Team, 99, Error));
+		TestTrue(TEXT("(06.08.03) 断る理由は、個別の号令なし・主人公・名簿にいないで、それぞれ別の文"), !NoOrder.IsEmpty() && !Hero.IsEmpty() && !Error.IsEmpty() && NoOrder != Hero && Hero != Error && NoOrder != Error);
+		TestEqual(TEXT("(06.08.03) 断られた取り消しのあとも、名簿は元のまま"), Fingerprint(Team), Before);
+		TestTrue(TEXT("(06.08.03) 取り消したあとに、同じ人へ改めて号令を出せる"), EvsParty::OrderPerson(Team, 3, EEvsPartyOrder::Attack, Error) && EvsParty::EffectiveOrder(*EvsParty::Find(Team, 3), TeamGlobal) == EEvsPartyOrder::Attack);
+	}
+
 	// ---- 06.06.02・14.04.03：役割の変更。断られた変更は理由が別々で、名簿は元のまま ----
 	{
 		FEvsPartyRoster Team = MakeRoster(4);
@@ -1010,6 +1030,170 @@ bool FEvsPartyAcceptScreenLoopTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("(14.04.03) 主人公を選んで組を移そうとすると断られ、理由が出る"), Rig.GameMode->CycleSelectedSquad(Message) || Message.IsEmpty());
 	TestFalse(TEXT("(14.04.03) 主人公を選んで号令を出そうとすると断られ、理由が出る"), Rig.GameMode->IssueOrderFromPartyScreen(EEvsPartyOrder::Hold, Message) || Message.IsEmpty());
 	TestEqual(TEXT("(14.04.03) 断られた編集のあとも、名簿は元のまま"), Fingerprint(Rig.Party->GetRoster()), Fingerprint(BeforeHero));
+	Rig.Close(*this);
+	return true;
+}
+
+// ---------------- 06.04.01・06.08.03：並び番号の空きの再利用と、個別の号令の取り消し（ワールドあり）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyAcceptSlotsLoopTest, "Evs.Game.Party.Acceptance.SlotsLoop", EvsPartyAcceptance::Flags)
+bool FEvsPartyAcceptSlotsLoopTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	FString Message;
+	int32 GruntIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Grunt = Rig.Master->Get().FindUnitType(TEXT("enemy_grunt"), &GruntIndex);
+	if (!TestNotNull(TEXT("敵の種類 enemy_grunt がある"), Grunt))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	Rig.GatherCompanions();
+	Rig.Tick(1.f);
+	// 同行している全員の並び番号（人物 ID → 番号）。
+	auto Slots = [&Rig]()
+	{
+		TMap<int32, int32> Out;
+		for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
+		{
+			const int32 UnitId = Member.Protagonist ? 0 : Rig.GameMode->FindCompanionUnitId(Member.PersonId);
+			if (UnitId != 0)
+			{
+				Out.Add(Member.PersonId, Rig.Units->GetUnitFormationSlot(UnitId));
+			}
+		}
+		return Out;
+	};
+	// 番号が重ならず、0 から隙間なく並ぶ（V の字に穴がない）。
+	auto IsPacked = [](const TMap<int32, int32>& Map)
+	{
+		TSet<int32> Used;
+		for (const TPair<int32, int32>& Pair : Map)
+		{
+			Used.Add(Pair.Value);
+		}
+		if (Used.Num() != Map.Num())
+		{
+			return false;
+		}
+		for (int32 Slot = 0; Slot < Map.Num(); ++Slot)
+		{
+			if (!Used.Contains(Slot))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	auto Fell = [&Rig, GruntIndex](int32 PersonId)
+	{
+		FEvsUnitSpawnParams EnemyParams;
+		EnemyParams.Team = EEvsTeam::Enemy;
+		EnemyParams.TypeIndex = GruntIndex;
+		EnemyParams.Location = Rig.Leader + FVector(12000.0, 0.0, 0.0);
+		EnemyParams.MaxHp = 1000000.f;
+		EnemyParams.Attack = 0.f;
+		EnemyParams.SpeedCm = 0.f;
+		const int32 EnemyId = Rig.Units->SpawnUnit(EnemyParams);
+		FVector At = FVector::ZeroVector;
+		if (EnemyId != 0 && Rig.Locate(PersonId, At))
+		{
+			Rig.Units->QueueAreaAttack(At, 30.f, EEvsTeam::Enemy, 1000000.f, EnemyId);
+		}
+		Rig.Tick(0.5f);
+		Rig.Units->DespawnUnit(EnemyId);
+		Rig.Tick(4.f);
+	};
+	const TMap<int32, int32> Start = Slots();
+	TestTrue(TEXT("(06.04.01) 最初の仲間 10 人の並び番号は重ならず、0 から隙間なく並ぶ"), Start.Num() == 10 && IsPacked(Start));
+
+	// 前列の人（番号が 0 のほう）が倒れて生き返ると、同じ前の枠へ入る。
+	int32 FrontId = 0;
+	for (const TPair<int32, int32>& Pair : Start)
+	{
+		if (Pair.Value == 0)
+		{
+			FrontId = Pair.Key;
+		}
+	}
+	Fell(FrontId);
+	TestEqual(TEXT("(06.04.01) 前列の人が倒れると、その人は並びから外れる"), Rig.GameMode->FindCompanionUnitId(FrontId), 0);
+	TestEqual(TEXT("(06.04.01) 残りの 9 人の並び番号は変わらない（詰め直さない）"), Slots().Num(), 9);
+	bool bOthersSame = true;
+	for (const TPair<int32, int32>& Pair : Slots())
+	{
+		bOthersSame &= Start.FindRef(Pair.Key) == Pair.Value;
+	}
+	TestTrue(TEXT("(06.04.01) 倒れた人の枠を埋めるために、ほかの人が動かされない"), bOthersSame);
+	Rig.Inventory->AddGold(1000);
+	TestTrue(FString::Printf(TEXT("ギルドで生き返らせられる（%s）"), *Message), Rig.GameMode->ReviveAtGuild(TEXT("guild_a"), Message));
+	{
+		const TMap<int32, int32> After = Slots();
+		TestEqual(TEXT("(06.04.01) 生き返った前列の人は、同じ前の枠（番号 0）へ戻る"), After.FindRef(FrontId), 0);
+		TestTrue(TEXT("(06.04.01) 戻ったあとも、番号は重ならず隙間がない"), After.Num() == 10 && IsPacked(After));
+	}
+
+	// 空きがあるあいだに新しく加わった人は、後ろへ付かず空きの枠（いちばん若い空き番号）へ入る。
+	int32 SecondId = 0;
+	for (const TPair<int32, int32>& Pair : Start)
+	{
+		if (Pair.Value == 1)
+		{
+			SecondId = Pair.Key;
+		}
+	}
+	Fell(SecondId);
+	TestEqual(TEXT("(06.04.01) 二人目（番号 1）が倒れた"), Rig.GameMode->FindCompanionUnitId(SecondId), 0);
+	Rig.Inventory->AddGold(1000);
+	TestTrue(FString::Printf(TEXT("雇い場で傭兵を雇える（%s）"), *Message), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
+	const FEvsPartyMember* Hired = Rig.Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return M.bMercenary; });
+	if (TestNotNull(TEXT("雇った傭兵が名簿にいる"), Hired))
+	{
+		const TMap<int32, int32> Now = Slots();
+		TestEqual(TEXT("(06.04.01) 新しく加わった傭兵は、空いていた番号 1 の枠へ入る"), Now.FindRef(Hired->PersonId), 1);
+	}
+	Rig.Inventory->AddGold(1000);
+	TestTrue(FString::Printf(TEXT("倒れていた二人目も生き返らせられる（%s）"), *Message), Rig.GameMode->ReviveAtGuild(TEXT("guild_a"), Message));
+	{
+		const TMap<int32, int32> End = Slots();
+		TestTrue(TEXT("(06.04.01) 全員がそろったあとは、空きの枠が埋まっていて、番号は重ならず隙間がない（11 人）"), End.Num() == 11 && IsPacked(End));
+		TestEqual(TEXT("(06.04.01) 空きが無いときに生き返った人は、いちばん後ろの新しい番号（10）へ入る"), End.FindRef(SecondId), 10);
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyAcceptClearOrderLoopTest, "Evs.Game.Party.Acceptance.ClearOrderLoop", EvsPartyAcceptance::Flags)
+bool FEvsPartyAcceptClearOrderLoopTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	FString Message;
+	TestTrue(TEXT("全体へ待機を出せる"), Rig.GameMode->IssueOrderAll(EEvsPartyOrder::Hold, Message));
+	Rig.Party->SelectPerson(3);
+	if (Rig.Party->IsOrderToSquad())
+	{
+		Rig.Party->ToggleOrderTarget();
+	}
+	TestTrue(TEXT("選んだ 1 人へ追従を出せる"), Rig.GameMode->IssueOrderFromPartyScreen(EEvsPartyOrder::Follow, Message) && Rig.Units->GetOrderFor(3) == EEvsPartyOrder::Follow);
+	TestTrue(FString::Printf(TEXT("(06.08.03) 選んだ人の個別の号令を取り消せる（%s）"), *Message), Rig.GameMode->ClearOrderFromPartyScreen(Message));
+	TestTrue(TEXT("(06.08.03) 取り消した人は、人物の側でも全体の号令（待機）に従う。個別の号令の表は空"),
+		Rig.Units->GetOrderFor(3) == EEvsPartyOrder::Hold && Rig.Units->GetPersonOrders().Num() == 0 && !EvsParty::Find(Rig.Party->GetRoster(), 3)->bHasOrder);
+	TestTrue(TEXT("(06.08.03) 結果の文に人の名前が出る"), Message.Contains(EvsParty::Find(Rig.Party->GetRoster(), 3)->Name));
+	const FString Before = Fingerprint(Rig.Party->GetRoster());
+	TestFalse(TEXT("(06.08.03) 個別の号令が無い人には理由を出して何もしない"), Rig.GameMode->ClearOrderFromPartyScreen(Message) || Message.IsEmpty());
+	Rig.Party->SelectPerson(Rig.GameMode->GetProtagonistPersonId());
+	TestFalse(TEXT("(06.08.03) 主人公には理由を出して何もしない"), Rig.GameMode->ClearOrderFromPartyScreen(Message) || Message.IsEmpty());
+	TestEqual(TEXT("(06.08.03) 断られたあとも名簿は元のまま"), Fingerprint(Rig.Party->GetRoster()), Before);
 	Rig.Close(*this);
 	return true;
 }
