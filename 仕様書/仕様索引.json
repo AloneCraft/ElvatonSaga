@@ -15635,7 +15635,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001241"
@@ -15649,8 +15649,8 @@
       ],
       "decision_ids": [],
       "path": "13_クエスト/06_報酬/02_付与条件と時期.md",
-      "sha256": "e5d3b1ab69b0b0e515cdbc2bb992025e861df552d1c828119a081af77a18ad90",
-      "size_bytes": 4274
+      "sha256": "b32d33271a24ecda80f3d905f225e0c3287238cae47786235bff1c591b1b9f1c",
+      "size_bytes": 4772
     },
     {
       "spec_id": "EVS-SPEC-000507",
