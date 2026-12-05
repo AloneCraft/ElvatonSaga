@@ -3216,8 +3216,8 @@ bool FEvsGameBallRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("邪悪な敵（守り 0）にボアのたね 30 → 90"), EvsBall::Damage(*Boa, 0.f, true), 90.f);
 	TestEqual(TEXT("ふつうの敵（守り 0）にボアのたねは 30"), EvsBall::Damage(*Boa, 0.f, false), 30.f);
 	TestEqual(TEXT("印の引数を省くとふつうの敵と同じ"), EvsBall::Damage(*Boa, 0.f), 30.f);
-	TestEqual(TEXT("邪悪な敵（守り 10）：(30 − 5) × 3 = 75"), EvsBall::Damage(*Boa, 10.f, true), 75.f);
-	TestEqual(TEXT("邪悪な敵の守りが高くても最低 1 の 3 倍 = 3"), EvsBall::Damage(*Boa, 1000.f, true), 3.f);
+	TestEqual(TEXT("邪悪な敵（守り 10）：30 × 3 − 5 = 85（3 倍してから守りを引く。DEC-236）"), EvsBall::Damage(*Boa, 10.f, true), 85.f);
+	TestEqual(TEXT("邪悪な敵の守りがとても高ければ最低 1"), EvsBall::Damage(*Boa, 1000.f, true), 1.f);
 	TestEqual(TEXT("アダンのみは邪悪な敵にも 20 のまま"), EvsBall::Damage(*Adan, 0.f, true), 20.f);
 	TestEqual(TEXT("けむりだまも邪悪な敵に 200 のまま"), EvsBall::Damage(*Smoke, 1000.f, true), 200.f);
 

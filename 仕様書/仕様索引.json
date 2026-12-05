@@ -39574,8 +39574,8 @@
         "DEC-223"
       ],
       "path": "07_戦闘/12_ダメージ計算/04_邪悪の印と攻撃の効かない敵.md",
-      "sha256": "882e1affb9acc4c517b698917996fa0baf2e168e8d8bd296ef246e6224485cbc",
-      "size_bytes": 4812
+      "sha256": "778c5f8885d4860665a1e65f6e88fd2f4e07a39052baccec583de5698e063145",
+      "size_bytes": 5138
     },
     {
       "spec_id": "EVS-SPEC-001518",
@@ -39625,8 +39625,8 @@
         "DEC-227"
       ],
       "path": "07_戦闘/13_状態異常/04_毒の7段の名前.md",
-      "sha256": "a58d4816c1206a9e6aeff7ec737b591a0f7b1361144b26d5833869147ca9b395",
-      "size_bytes": 4541
+      "sha256": "9a1120785b9cfb440f7165dfbc19223e2461bf6c42a4d21808c4a82c5927cdb2",
+      "size_bytes": 4726
     },
     {
       "spec_id": "EVS-SPEC-001520",
@@ -39675,8 +39675,8 @@
         "DEC-229"
       ],
       "path": "07_戦闘/13_状態異常/05_デスアイの即死の目.md",
-      "sha256": "8e31a20375f39034b1c9d1ec414caf48ccee4a70a247a54baff563bf7a6f5cf5",
-      "size_bytes": 4330
+      "sha256": "b909ab6f2f30c9a007b377be4aaabea934fc1c651d4cc570bef19da0e87fea42",
+      "size_bytes": 4785
     },
     {
       "spec_id": "EVS-SPEC-001522",
@@ -39727,8 +39727,8 @@
         "DEC-227"
       ],
       "path": "05_キャラクター/07_モンスター/04_説明書にある敵の性質.md",
-      "sha256": "4cc153f64e0e9edf8a366a5cc35a0c95d5a4c077c962f49bbec9a9fd45f8f2c3",
-      "size_bytes": 5634
+      "sha256": "55a3b0999a0b19270e33f3421fcd289c179be0eb6ae6083be418492c4ada2aab",
+      "size_bytes": 5816
     },
     {
       "spec_id": "EVS-SPEC-001524",
@@ -39777,8 +39777,8 @@
         "DEC-230"
       ],
       "path": "05_キャラクター/06_敵対人物/04_ゾーンの手下（原作の物語の敵のオマージュ）.md",
-      "sha256": "4b791e7d0b4757c679f05e85ccc657fe17e69f1a77c122e0243f020967eeefba",
-      "size_bytes": 4882
+      "sha256": "929502f50af68ec60709d9b2c3dc989a71fa0ea187b6ef40fd0f5c09ce7133c8",
+      "size_bytes": 5071
     },
     {
       "spec_id": "EVS-SPEC-001526",

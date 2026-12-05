@@ -2488,9 +2488,10 @@ int32 EvsBall::PickTarget(const FVector& Origin, const FVector2D& Forward, const
 
 float EvsBall::Damage(const FEvsItemDef& Ball, float TargetDefense, bool bTargetEvil)
 {
-	const float Raw = Ball.BallIgnoresDefense ? Ball.BallDamage : Ball.BallDamage - FMath::Max(0.f, TargetDefense) * 0.5f;
-	const float Base = FMath::Max(1.f, FMath::RoundToFloat(Raw));
-	return bTargetEvil ? FMath::RoundToFloat(Base * FMath::Max(1.f, Ball.EvilMultiplier)) : Base;
+	// 邪悪の倍率は、守りを引く前の威力に掛ける（利用者の決定 2026-12-05。DEC-236）。守りの高い邪悪な敵にも効くように。
+	const float Power = Ball.BallDamage * (bTargetEvil ? FMath::Max(1.f, Ball.EvilMultiplier) : 1.f);
+	const float Raw = Ball.BallIgnoresDefense ? Power : Power - FMath::Max(0.f, TargetDefense) * 0.5f;
+	return FMath::Max(1.f, FMath::RoundToFloat(Raw));
 }
 
 TArray<const FEvsItemDef*> EvsBall::Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items)
