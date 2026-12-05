@@ -740,8 +740,52 @@ bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutE
 		OutError = TEXT("保存データに主人公がいません");
 		return false;
 	}
+	if (const int32 Clamped = ClampValues(Data); Clamped > 0)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("保存データのありえない値を %d 件、範囲へ収めて読みました（お金・品の数・クエストの数・レベル・経験値など）"), Clamped);
+	}
 	OutData = MoveTemp(Data);
 	return true;
+}
+
+int32 EvsSave::ClampValues(FEvsSaveData& Data)
+{
+	int32 Fixed = 0;
+	auto Fix = [&Fixed](auto& Value, auto Low, auto High)
+	{
+		const auto Clamped = FMath::Clamp(Value, Low, High);
+		if (Clamped != Value)
+		{
+			Value = Clamped;
+			++Fixed;
+		}
+	};
+	Fix(Data.Inventory.Gold, 0, TNumericLimits<int32>::Max());
+	for (auto It = Data.Inventory.Items.CreateIterator(); It; ++It)
+	{
+		if (It->Value <= 0)
+		{
+			It.RemoveCurrent();
+			++Fixed;
+			continue;
+		}
+		Fix(It->Value, 1, EvsInventory::MaxStack);
+	}
+	for (FEvsQuestProgress& Quest : Data.QuestLog.Quests)
+	{
+		Fix(Quest.Count, 0, TNumericLimits<int32>::Max());
+	}
+	for (FEvsPartyMember& Member : Data.Roster.Members)
+	{
+		Fix(Member.Level, 0, EvsGrowth::MaxLevel);
+		Fix(Member.Exp, 0, EvsGrowth::MaxExp);
+		Fix(Member.RankExp, 0, TNumericLimits<int32>::Max());
+		Fix(Member.Rank, 1, EvsGrowth::MaxRank);
+		Fix(Member.PoisonLevel, 0, TNumericLimits<int32>::Max());
+	}
+	Fix(Data.PlayTimeSec, 0.0, TNumericLimits<double>::Max());
+	Fix(Data.DayIndex, 0, TNumericLimits<int32>::Max());
+	return Fixed;
 }
 
 // ---------------- 人物の生成 ----------------
