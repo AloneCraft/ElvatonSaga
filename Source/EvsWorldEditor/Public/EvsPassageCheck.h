@@ -78,7 +78,7 @@ struct FEvsPassageReport
 	int32 Replans = 0;		// 進めなくなって経路を引き直した回数
 	FString JsonPath;
 	TArray<FEvsCheckIssue> Issues;	// 不合格の PAS と、5 秒を超えた停止（注意）。専用タブの検査の一覧に出す
-	// PAS-2（15 秒を超えて止まった人）が出たとき、その人が 15 秒に達した瞬間の位置・周りの人数・壁までの距離・目的地（U17 の原因を絞る記録）。出なければ空
+	// PAS-2（15 秒を超えて止まった人）が出たとき、その人が 15 秒に達した瞬間の位置・周りの人数・壁までの距離・目的地（PAS-2 が落ちた原因を絞る記録。U17 の調べで足した）。出なければ空
 	TArray<FString> StopDetails;
 
 	bool Passed() const { return bRan && Pas1 && Pas2 && Pas3 && Pas5; }

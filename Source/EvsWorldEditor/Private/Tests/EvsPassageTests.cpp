@@ -94,7 +94,7 @@ namespace EvsPassageTest
 		Test.TestTrue(TEXT("PAS-1：全員が自分の目的地に着く"), Report.Pas1);
 		if (!Report.Pas2)
 		{
-			// 落ちたときだけ、15 秒を超えて止まった人の位置・周り・壁までの距離・目的地を残す（進捗管理 U17）。判定の基準は変えない。
+			// 落ちたときだけ、15 秒を超えて止まった人の位置・周り・壁までの距離・目的地を残す（U17 の調べで足した）。判定の基準は変えない。
 			for (const FString& Detail : Report.StopDetails)
 			{
 				Test.AddInfo(Detail);

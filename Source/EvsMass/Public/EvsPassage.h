@@ -75,7 +75,7 @@ struct FEvsWalkerSettings
 	float AccelCm = 800.f;
 	float ReachCm = 100.f;		// 経路点に着いたとみなす水平距離
 	float FinalReachCm = 50.f;	// 最後の点
-	float CornerSideCm = 10.f;	// 45 度より急な角は、次の区間の線からこれより内側にいる間は飛ばさない（U17）
+	float CornerSideCm = 10.f;	// 45 度より急な角は、次の区間の線からこれより内側にいる間は飛ばさない（U17。DEC-241）
 	float StillSpeedCm = 20.f;	// これより遅いと止まっているとみなす
 };
 

@@ -527,7 +527,7 @@ void FEvsPassageRun::Check()
 		}
 		Last = TPair<float, FVector>(Paths->GetTime(), W.Location);
 	}
-	// 15 秒を超えて止まった人が出たら、その瞬間の周りの様子を残す（PAS-2 がまれに落ちる原因を絞る材料。判定の基準は変えない。進捗管理 U17）。
+	// 15 秒を超えて止まった人が出たら、その瞬間の周りの様子を残す（PAS-2 が落ちた原因を絞る材料。U17 の調べで足した。判定の基準は変えない）。
 	for (const FEvsWalkerState& W : Now)
 	{
 		if (W.bArrived || W.LongestStillSec <= 15.f || State->StopSnapped.Contains(W.PersonId))
