@@ -6,6 +6,10 @@
 #include "FileHelpers.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "RHIGlobals.h"
@@ -111,6 +115,59 @@ namespace EvsPassageTest
 		Test.TestTrue(TEXT("報告に橋の通過が入っている"), Report.Points.ContainsByPredicate([](const FEvsPassagePoint& P) { return P.Kind == TEXT("Bridge") && P.Passed > 0; }));
 		Test.TestTrue(TEXT("報告に門の通過が入っている"), Report.Points.ContainsByPredicate([](const FEvsPassagePoint& P) { return P.Kind == TEXT("Gate") && P.Passed > 0; }));
 	}
+
+	// 08「報告の JSON が出力され、橋・門・扉の通過時間が入っている」：書き出した JSON を読み直し、橋・門・扉のそれぞれに、
+	// 通った人数と最初・最後の時刻と幅が入り、検査の結果と同じ値であることを確かめる。人が通った点は 0 ≦ 最初 ≦ 最後 ≦ 終わりの時刻で幅が最後 − 最初、
+	// 誰も通らなかった点は時刻と幅が −1。種類ごとに、人が通った点が 1 か所以上ある。
+	void VerifyPassageTimesInJson(FAutomationTestBase& Test, const FEvsPassageReport& Report)
+	{
+		FString Text;
+		TSharedPtr<FJsonObject> Root;
+		if (!Test.TestTrue(TEXT("報告の JSON を読める"), FFileHelper::LoadFileToString(Text, *Report.JsonPath) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid()))
+		{
+			return;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Passages = nullptr;
+		if (!Test.TestTrue(TEXT("報告の JSON に通過の一覧（passages）がある"), Root->TryGetArrayField(TEXT("passages"), Passages) && Passages && Passages->Num() == Report.Points.Num()))
+		{
+			return;
+		}
+		for (const TCHAR* Kind : { TEXT("Bridge"), TEXT("Gate"), TEXT("Door") })
+		{
+			int32 Found = 0;
+			for (int32 K = 0; K < Passages->Num(); ++K)
+			{
+				const TSharedPtr<FJsonObject> O = (*Passages)[K]->AsObject();
+				FString JsonKind;
+				if (!O.IsValid() || !O->TryGetStringField(TEXT("kind"), JsonKind) || JsonKind != Kind)
+				{
+					continue;
+				}
+				const FEvsPassagePoint& P = Report.Points[K];
+				double Passed = -1.0, First = -1.0, Last = -1.0, Span = -2.0;
+				const bool bFields = O->TryGetNumberField(TEXT("passed"), Passed) && O->TryGetNumberField(TEXT("firstSec"), First) && O->TryGetNumberField(TEXT("lastSec"), Last) && O->TryGetNumberField(TEXT("spanSec"), Span);
+				const FString What = FString::Printf(TEXT("%s %s"), Kind, *P.Id);
+				if (!Test.TestTrue(FString::Printf(TEXT("%s：通った人数・最初と最後の時刻・幅が JSON にある"), *What), bFields))
+				{
+					continue;
+				}
+				Test.AddInfo(FString::Printf(TEXT("%s：%.0f 人・%.1f〜%.1f 秒（幅 %.1f 秒）"), *What, Passed, First, Last, Span));
+				if (Passed > 0.0)
+				{
+					++Found;
+					Test.TestTrue(FString::Printf(TEXT("%s：0 ≦ 最初 %.1f ≦ 最後 %.1f ≦ 終わり %.1f 秒"), *What, First, Last, Report.EndSec), First >= 0.0 && First <= Last && Last <= Report.EndSec + 0.01);
+					Test.TestTrue(FString::Printf(TEXT("%s：幅 %.1f 秒が最後 − 最初"), *What, Span), FMath::IsNearlyEqual(Span, Last - First, 0.01));
+				}
+				else
+				{
+					// 誰も通らなかった点（街道の端を通らず野を横切って町を出る人ばかりのとき）は、時刻と幅を −1 と書く。
+					Test.TestTrue(FString::Printf(TEXT("%s：誰も通らなかった点は、最初・最後・幅が −1"), *What), First == -1.0 && Last == -1.0 && Span == -1.0);
+				}
+				Test.TestTrue(FString::Printf(TEXT("%s：JSON の値が検査の結果と同じ"), *What), FMath::RoundToInt32(Passed) == P.Passed && FMath::IsNearlyEqual(First, static_cast<double>(P.FirstSec), 0.01) && FMath::IsNearlyEqual(Last, static_cast<double>(P.LastSec), 0.01));
+			}
+			Test.TestTrue(FString::Printf(TEXT("報告の JSON に、人が通った %s がある（通過時刻が入る）"), Kind), Found > 0);
+		}
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPassageShortTest, "EvsGpu.Mass.Passage.Short", EvsPassageTest::TestFlags)
@@ -166,6 +223,7 @@ bool FEvsPassageT1Test::RunTest(const FString& Parameters)
 		Test.TestEqual(TEXT("100 人で歩く"), Report.People.Num(), 100);
 		Test.TestEqual(TEXT("先頭の 10 人は宿の屋内へ行く"), Report.People.FilterByPredicate([](const FEvsPassagePerson& P) { return P.Destination == TEXT("Indoor"); }).Num(), 10);
 		Test.TestTrue(TEXT("報告に宿の扉の通過が入っている（10 人）"), Report.Points.ContainsByPredicate([](const FEvsPassagePoint& P) { return P.Kind == TEXT("Door") && P.Passed >= 10; }));
+		EvsPassageTest::VerifyPassageTimesInJson(Test, Report);
 	});
 }
 
