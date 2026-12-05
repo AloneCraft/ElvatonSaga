@@ -299,6 +299,15 @@
       },
       "item": "scroll_typhoon",
       "count": 1
+    },
+    {
+      "id": "chest_k",
+      "location": {
+        "x": 42,
+        "y": -25
+      },
+      "item": "eq_seinaru_manto",
+      "count": 1
     }
   ],
   "services": [

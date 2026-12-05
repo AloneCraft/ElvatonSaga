@@ -600,7 +600,7 @@ bool FEvsGameProvisionalStockTest::RunTest(const FString& Parameters)
 	{
 		TestFalse(*FString::Printf(TEXT("けむりだまは店（%s）で売らない（DEC-229 の (5)）"), *Service.Id.ToString()), Service.Items.Contains(FName(TEXT("ball_kemuri"))));
 	}
-	for (const TCHAR* ChestItem : { TEXT("ball_kemuri"), TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder"), TEXT("scroll_typhoon"), TEXT("key_mamorifuda") })
+	for (const TCHAR* ChestItem : { TEXT("ball_kemuri"), TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder"), TEXT("scroll_typhoon"), TEXT("key_mamorifuda"), TEXT("eq_seinaru_manto") })
 	{
 		TestTrue(*FString::Printf(TEXT("仮の宝箱に %s がある"), ChestItem), Data.Scenario.Chests.ContainsByPredicate([ChestItem](const FEvsChestDef& C) { return C.Item == FName(ChestItem) && C.Count >= 1; }));
 	}

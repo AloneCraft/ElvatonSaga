@@ -68,6 +68,7 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	int32 HitPoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（DEC-209）
 	float Agility = 0.f;		// 速さ（すばやさ。DEC-213）
 	bool bDeathGaze = false;	// デスアイの即死の目を持つ（EvsCombat::Gaze）
+	bool bGazeProof = false;	// デスアイの即死を必ず防ぐ（せいなるマント。無敵と同じく、乱数を引かずに防ぐ）
 	// 説明書にある敵の性質（仕様書 05.07.04。FEvsTraitFragment の写し。既定はふつうの人物）
 	float LeashCm = 0.f;
 	float AggroKeepScale = 1.f;
@@ -339,6 +340,9 @@ public:
 	// 速さ（すばやさ。DEC-213）を読む・変える。装備や成長で変わったときに使う。
 	bool SetUnitAgility(int32 UnitId, float Agility);
 	float GetUnitAgility(int32 UnitId) const;
+	// 即死よけ（せいなるマント）を読む・変える。装備を付け替えたときに使う。
+	bool SetUnitGazeProof(int32 UnitId, bool bGazeProof);
+	bool GetUnitGazeProof(int32 UnitId) const;
 	// 攻撃をよけている最中か（よけてから EvsCombat::DodgeShowSec の間。よける動きを見せるのに使う）。
 	bool IsUnitDodging(int32 UnitId) const;
 	// 状態異常を付ける（試験と、ゲームの決まりごとから。人物の処理の最中には使わない）。付けたら true。
@@ -435,6 +439,7 @@ public:
 	int32 GazeStartCount = 0;	// 前ぶれ（目が光った）の回数
 	int32 GazeKillCount = 0;	// 即死した人の数
 	int32 GazeResistCount = 0;	// 速さで防いだ数
+	int32 GazeProofCount = 0;	// 即死よけ（せいなるマント）で必ず防いだ数
 	// いま前ぶれ（目が光っている）の最中か（頭上の印・試験用）。
 	bool IsUnitGazeCharging(int32 UnitId) const;
 	int32 DodgeCount = 0;

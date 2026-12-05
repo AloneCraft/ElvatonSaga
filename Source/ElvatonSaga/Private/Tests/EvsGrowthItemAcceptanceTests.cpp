@@ -1773,4 +1773,84 @@ bool FEvsGiEquipInBattleAcceptTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// せいなるマントの即死よけ（利用者の決定 2026-12-06）：デスアイの即死の目を、確率ではなく必ず防ぐ。付けられるのは神官と魔導師だけ。
+// 仮置きとして、仮の宝箱 chest_k に 1 つ入っている（決定記録 DEC-231 と同じ扱い）。まもりふだは攻撃の品のまま。
+// 即死そのものを防ぐ動きは Evs.Mass.Sim.DeathEyeShot（Mass 側）で確かめる。ここはデータと、人物の値への渡りを確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiGazeProofAcceptTest, "Evs.Game.Item.Acceptance.GazeProof", EvsGiAcceptFlags)
+bool FEvsGiGazeProofAcceptTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	// (1) データ：せいなるマントだけが即死よけを持ち、防具の欄だけに書かれている。
+	const FName MantoId(TEXT("eq_seinaru_manto"));
+	for (const FEvsItemDef& Item : Data.Items)
+	{
+		TestEqual(*FString::Printf(TEXT("品 %s：即死よけを持つのは、せいなるマントだけ"), *Item.Id.ToString()), Item.GazeProof, Item.Id == MantoId);
+		TestTrue(*FString::Printf(TEXT("品 %s：即死よけは防具の欄だけに付く"), *Item.Id.ToString()), !Item.GazeProof || Item.Kind == EEvsItemKind::Armor);
+	}
+	const FEvsItemDef* Manto = Data.FindItem(MantoId);
+	if (!TestNotNull(TEXT("せいなるマントがある"), Manto))
+	{
+		return false;
+	}
+	TestTrue(TEXT("せいなるマントは防具で、守りの補正はこれまでのまま（20）"), Manto->Kind == EEvsItemKind::Armor && FMath::IsNearlyEqual(Manto->DefenseBonus, 20.f));
+	const FEvsItemDef* Charm = Data.FindItem(TEXT("key_mamorifuda"));
+	TestTrue(TEXT("まもりふだは攻撃の品のままで、即死よけは持たない"), Charm && !Charm->GazeProof && Charm->CharmDamage > 0.f);
+
+	// (2) 職業：神官と魔導師は付けられ、主人公と一般は付けられない。
+	FString Reason;
+	TestTrue(TEXT("神官は付けられる"), EvsEquipment::CanEquip(EEvsJob::Priest, *Manto, Reason));
+	TestTrue(TEXT("魔導師は付けられる"), EvsEquipment::CanEquip(EEvsJob::Mage, *Manto, Reason));
+	TestFalse(TEXT("主人公は付けられない"), EvsEquipment::CanEquip(EEvsJob::Hero, *Manto, Reason));
+	TestFalse(TEXT("一般の仲間は付けられない"), EvsEquipment::CanEquip(EEvsJob::Commoner, *Manto, Reason));
+
+	// (3) 付けると人物の値に即死よけが付き、外すと消える（生成の指定。付け替えのときの写し直しも、同じ指定を使う）。
+	int32 KaronIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* KaronType = Data.FindUnitType(TEXT("comp_karon"), &KaronIndex);
+	if (TestNotNull(TEXT("神官の種類 comp_karon がある"), KaronType))
+	{
+		TestTrue(TEXT("comp_karon は神官で、せいなるマントを付けられる"), KaronType->Job == EEvsJob::Priest && EvsEquipment::CanEquip(KaronType->Job, *Manto, Reason));
+		FEvsPartyMember Karon;
+		Karon.PersonId = 3;
+		Karon.UnitType = TEXT("comp_karon");
+		Karon.Level = 1;
+		const FEvsUnitSpawnParams Bare = EvsGameplay::MakeMemberSpawnParams(*KaronType, KaronIndex, Karon, INDEX_NONE, Data.Items, Data.Spells, Data.Growth);
+		TestFalse(TEXT("何も付けていない神官は、即死よけを持たない"), Bare.bGazeProof);
+		TestFalse(TEXT("何も付けていないときの装備の合計にも、即死よけは無い"), EvsEquipment::Sum(Karon, Data.Items).bGazeProof);
+
+		Karon.Armor = MantoId;
+		const FEvsUnitSpawnParams Worn = EvsGameplay::MakeMemberSpawnParams(*KaronType, KaronIndex, Karon, INDEX_NONE, Data.Items, Data.Spells, Data.Growth);
+		TestTrue(TEXT("せいなるマントを付けると、人物の値に即死よけが付く"), Worn.bGazeProof);
+		TestTrue(TEXT("装備の合計にも即死よけが出る"), EvsEquipment::Sum(Karon, Data.Items).bGazeProof);
+		TestTrue(TEXT("守りは、素の値にマントの 20 を足した値"), FMath::IsNearlyEqual(Worn.Defense, Bare.Defense + 20.f));
+		TestEqual(TEXT("即死よけのほかの能力（体力）は変わらない"), Worn.MaxHp, Bare.MaxHp);
+
+		// 別の守りの品（まほうのマント）に替えると消える。外しても消える。
+		Karon.Armor = TEXT("eq_mahou_manto");
+		TestFalse(TEXT("ほかのマントに替えると、即死よけは消える"), EvsGameplay::MakeMemberSpawnParams(*KaronType, KaronIndex, Karon, INDEX_NONE, Data.Items, Data.Spells, Data.Growth).bGazeProof);
+		Karon.Armor = NAME_None;
+		TestFalse(TEXT("外すと、即死よけは消える"), EvsGameplay::MakeMemberSpawnParams(*KaronType, KaronIndex, Karon, INDEX_NONE, Data.Items, Data.Spells, Data.Growth).bGazeProof);
+		Karon.Armor = MantoId;
+		TestTrue(TEXT("付け直すと、また付く"), EvsGameplay::MakeMemberSpawnParams(*KaronType, KaronIndex, Karon, INDEX_NONE, Data.Items, Data.Spells, Data.Growth).bGazeProof);
+		// 知らない品の ID を付けていても、即死よけは付かない（マスターデータに無い物は数えない）。
+		Karon.Armor = TEXT("no_such_armor");
+		TestFalse(TEXT("マスターデータに無い品は、即死よけを付けない"), EvsEquipment::Sum(Karon, Data.Items).bGazeProof);
+	}
+
+	// (4) 仮置き：仮の宝箱 chest_k に、せいなるマントが 1 つ入っている。ほかの宝箱の中身（chest_a〜chest_j）は変えていない。
+	const FEvsChestDef* Chest = Data.Scenario.Chests.FindByPredicate([](const FEvsChestDef& C) { return C.Id == FName(TEXT("chest_k")); });
+	if (TestNotNull(TEXT("仮の宝箱 chest_k がある"), Chest))
+	{
+		TestTrue(TEXT("chest_k には、せいなるマントが 1 つ入っている"), Chest->Item == MantoId && Chest->Count == 1);
+		for (const FEvsChestDef& Other : Data.Scenario.Chests)
+		{
+			TestTrue(*FString::Printf(TEXT("宝箱 %s は、chest_k と別の場所にある（1m 以上離れている）"), *Other.Id.ToString()), Other.Id == Chest->Id || FVector2D::Distance(Other.Location, Chest->Location) >= 1.f);
+		}
+	}
+	return true;
+}
+
 #endif

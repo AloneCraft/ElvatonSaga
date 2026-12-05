@@ -247,6 +247,7 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.HitPoisonLevel = FMath::Max(0, Params.HitPoisonLevel);
 	Stat.Agility = FMath::Max(0.f, Params.Agility);
 	Stat.bDeathGaze = Params.bDeathGaze;
+	Stat.bGazeProof = Params.bGazeProof;
 
 	// 説明書にある敵の性質（仕様書 05.07.04）。持ち場は生まれた場所。
 	FEvsTraitFragment& Trait = EntityManager->GetFragmentDataChecked<FEvsTraitFragment>(Entity);
@@ -929,6 +930,29 @@ float UEvsUnitSubsystem::GetUnitAgility(int32 UnitId) const
 		return 0.f;
 	}
 	return EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).Agility;
+}
+
+bool UEvsUnitSubsystem::SetUnitGazeProof(int32 UnitId, bool bGazeProof)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).bGazeProof = bGazeProof;
+	return true;
+}
+
+bool UEvsUnitSubsystem::GetUnitGazeProof(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).bGazeProof;
 }
 
 bool UEvsUnitSubsystem::IsUnitDodging(int32 UnitId) const

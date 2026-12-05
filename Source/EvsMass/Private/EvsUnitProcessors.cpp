@@ -1253,6 +1253,12 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 					{
 						continue;
 					}
+					// 即死よけ（せいなるマント）：乱数を引かずに必ず防ぐ（無敵の次、速さの乱数の前）。
+					if (Stat.bGazeProof)
+					{
+						++Units->GazeProofCount;
+						continue;
+					}
 					const float Roll = Units->GazeRollOverride >= 0.f ? Units->GazeRollOverride : Units->GazeRandom.GetFraction();
 					if (Roll < EvsCombat::Gaze::ResistChance(Stat.Agility))
 					{

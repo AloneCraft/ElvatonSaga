@@ -55,6 +55,7 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() float CharmDamage = 0.f;	// まもりふだ：戦闘のコマンド「たから」で使う大技の被害（【仮】。守りを引かない固定の被害。0 なら大技を持たない。DEC-229 の (14)）
 	UPROPERTY() float CharmRadiusM = 0.f;	// まもりふだ：大技が届く、主人公の周りの半径（m。【仮】）
 	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）
+	UPROPERTY() bool GazeProof = false;	// 防具：付けている人にデスアイの即死の目が効かない（せいなるマント。確率ではなく必ず防ぐ。分裂した目の弾は防がない）
 	UPROPERTY() int32 Price = 0;
 	// 装備品：付けると足される能力（仕様書 10.08）。原作の品は原作の値（DEC-220）。仮の品（古びた剣など）は仮。
 	UPROPERTY() float AttackBonus = 0.f;

@@ -3675,7 +3675,8 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	}
 	if (UnitId == 0 || !Units->SetUnitCombatStats(UnitId, Params.MaxHp, Params.Attack, Params.Defense)
 		|| !Units->SetUnitAttackModes(UnitId, Params.RangeCm, Params.MeleeAttack, Params.MeleeRangeCm)
-		|| !Units->SetUnitAgility(UnitId, Params.Agility))
+		|| !Units->SetUnitAgility(UnitId, Params.Agility)
+		|| !Units->SetUnitGazeProof(UnitId, Params.bGazeProof))
 	{
 		return false;
 	}

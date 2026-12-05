@@ -145,6 +145,8 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	float Agility = 0.f;
 	// デスアイの即死の目を持つ（目が光って 2 秒後に、正面 10m の相手が即死する。EvsCombat::Gaze）。
 	bool bDeathGaze = false;
+	// デスアイの即死を必ず防ぐ（せいなるマント）。無敵（DamageTakenScale 0）と同じ位置で効かなくする。分裂した目の弾（ふつうの被害）は防がない。
+	bool bGazeProof = false;
 };
 
 // 1 つの魔法（DEC-213）。人は 8 つまで持てる（戦いの魔法は 7 つ。DEC-218）。

@@ -253,6 +253,7 @@ struct FEvsEquipBonus
 	float Defense = 0.f;
 	float MaxHp = 0.f;
 	float Agility = 0.f;		// 速さ（DEC-213）
+	bool bGazeProof = false;	// デスアイの即死を必ず防ぐ品を付けている（せいなるマント）
 	float WeaponAttack = 0.f;	// そのうち武器の欄（剣・杖）の分
 	bool bHasWeapon = false;	// 武器の欄に何か付いている
 	float BowAttack = 0.f;		// 弓の攻撃（DEC-174）

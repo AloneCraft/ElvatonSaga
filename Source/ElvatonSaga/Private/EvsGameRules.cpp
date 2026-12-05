@@ -829,6 +829,7 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.SpellStatusMagnitude = Type.SpellStatusMagnitude;
 	Params.HitPoisonLevel = Type.PoisonLevel;	// 原作の図鑑で毒を持つ敵は、攻撃が当たると毒にする（DEC-209）
 	Params.bDeathGaze = Type.DeathGaze;	// デスアイの即死の目
+	Params.bGazeProof = Bonus.bGazeProof;	// 即死の目を必ず防ぐ防具（せいなるマント）
 	// 説明書にある敵の性質（仕様書 05.07.04）。ふつうの人物は倍率 1 なので変わらない。
 	Params.SpeedCm *= Type.WalkSpeedScale;
 	Params.IntervalSec *= Type.IntervalScale;
@@ -965,6 +966,7 @@ FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEv
 			Bonus.Defense += Item->DefenseBonus;
 			Bonus.MaxHp += Item->MaxHpBonus;
 			Bonus.Agility += Item->AgilityBonus;
+			Bonus.bGazeProof = Bonus.bGazeProof || Item->GazeProof;
 			if (Id == Member.Bow)
 			{
 				Bonus.BowAttack += Item->AttackBonus;	// 弓の攻撃は遠くの攻撃だけに効く（DEC-174）

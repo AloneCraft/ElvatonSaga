@@ -328,6 +328,7 @@
       "attackBonus": 0,
       "defenseBonus": 20,
       "maxHpBonus": 0,
+      "gazeProof": true,
       "jobs": [
         "Priest",
         "Mage"

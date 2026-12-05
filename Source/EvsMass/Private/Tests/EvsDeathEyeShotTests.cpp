@@ -223,6 +223,82 @@ bool FEvsMassDeathEyeShotTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("即死が 1 回"), Units->GazeKillCount, 1);
 	}
 
+	// (4) 即死よけ（せいなるマント。利用者の決定 2026-12-06）：乱数が防げない値（0.99）でも、必ず防ぐ。持たない人は同じ条件で倒れる。
+	// 分裂した目の弾（ふつうの被害）は、即死よけを持っていても受ける。
+	{
+		Reset(0.99f);
+		Units->GazeProofCount = 0;
+		const int32 EyeId = Units->SpawnUnit(DeEye(FVector::ZeroVector, AttackIdx));
+		FEvsUnitSpawnParams ProofParams = DeVictim(FVector(600.0, 0.0, 0.0), 0.f, AttackIdx);
+		ProofParams.bGazeProof = true;
+		const int32 ProofId = Units->SpawnUnit(ProofParams);
+		TestTrue(TEXT("生まれたときの指定が、人物の戦闘の値へ渡る"), Units->GetUnitGazeProof(ProofId));
+		int32 Frame = 0;
+		while (!Units->IsUnitGazeCharging(EyeId) && Frame++ < 120)
+		{
+			TestWorld.Tick(1);
+		}
+		TestTrue(TEXT("即死よけの相手にも、目が光る"), Units->IsUnitGazeCharging(EyeId));
+		for (int32 Warn = 0; Warn < 60 * 3 && Units->IsUnitGazeCharging(EyeId); ++Warn)	// 前ぶれは 2 秒（WarnSec）。3 秒ぶん待つ
+		{
+			TestWorld.Tick(1);
+		}
+		TestFalse(TEXT("3 秒のうちに前ぶれが終わった（光り終えた）"), Units->IsUnitGazeCharging(EyeId));
+		TestTrue(TEXT("乱数 0.99（速さでは防げない値）でも、即死よけの人は倒れない"), DeHp(*Units, ProofId) > 0.f);
+		TestEqual(TEXT("即死よけで防いだ数が 1"), Units->GazeProofCount, 1);
+		TestEqual(TEXT("即死は 0 回"), Units->GazeKillCount, 0);
+		TestEqual(TEXT("速さの乱数で防いだ数には入れない"), Units->GazeResistCount, 0);
+		// 目の弾は防がない：このあとの弾で、体力が減る。
+		bool bShotSeen = false;
+		for (int32 Later = 0; Later < 90; ++Later)
+		{
+			TestWorld.Tick(1);
+			bShotSeen |= DeEyeShotInFlight(*Units);
+		}
+		TestTrue(TEXT("前ぶれのあと、目の弾が飛んだ"), bShotSeen);
+		TestTrue(TEXT("目の弾（ふつうの被害）は即死よけでも受ける"), DeHp(*Units, ProofId) < 100000.f);
+		TestTrue(TEXT("目の弾では倒れない"), DeHp(*Units, ProofId) > 0.f);
+
+		// 対照：同じ条件で即死よけを持たない人は、倒れる。
+		Reset(0.99f);
+		Units->GazeProofCount = 0;
+		const int32 EyeId2 = Units->SpawnUnit(DeEye(FVector::ZeroVector, AttackIdx));
+		const int32 PlainId = Units->SpawnUnit(DeVictim(FVector(600.0, 0.0, 0.0), 0.f, AttackIdx));
+		TestFalse(TEXT("持たない人は、即死よけが付かない"), Units->GetUnitGazeProof(PlainId));
+		Frame = 0;
+		while (!Units->IsUnitGazeCharging(EyeId2) && Frame++ < 120)
+		{
+			TestWorld.Tick(1);
+		}
+		for (int32 Warn = 0; Warn < 60 * 3 && Units->IsUnitGazeCharging(EyeId2); ++Warn)
+		{
+			TestWorld.Tick(1);
+		}
+		TestFalse(TEXT("対照でも、3 秒のうちに光り終えた"), Units->IsUnitGazeCharging(EyeId2));
+		TestEqual(TEXT("即死よけを持たない人は、倒れる"), DeHp(*Units, PlainId), 0.f);
+		TestEqual(TEXT("即死が 1 回"), Units->GazeKillCount, 1);
+		TestEqual(TEXT("即死よけで防いだ数は 0"), Units->GazeProofCount, 0);
+
+		// 付け外し：外すと次から効く、付けると防ぐ（装備を付け替えたとき）。
+		Reset(0.99f);
+		const int32 EyeId3 = Units->SpawnUnit(DeEye(FVector::ZeroVector, AttackIdx));
+		const int32 SwapId = Units->SpawnUnit(DeVictim(FVector(600.0, 0.0, 0.0), 0.f, AttackIdx));
+		TestTrue(TEXT("あとから即死よけを付けられる"), Units->SetUnitGazeProof(SwapId, true) && Units->GetUnitGazeProof(SwapId));
+		TestTrue(TEXT("あとから即死よけを外せる"), Units->SetUnitGazeProof(SwapId, false) && !Units->GetUnitGazeProof(SwapId));
+		TestFalse(TEXT("無い人物には付け外しできない"), Units->SetUnitGazeProof(987654, true));
+		Frame = 0;
+		while (!Units->IsUnitGazeCharging(EyeId3) && Frame++ < 120)
+		{
+			TestWorld.Tick(1);
+		}
+		Units->SetUnitGazeProof(SwapId, true);	// 前ぶれの途中で付けても、撃つ時に効く
+		for (int32 Warn = 0; Warn < 60 * 3 && Units->IsUnitGazeCharging(EyeId3); ++Warn)
+		{
+			TestWorld.Tick(1);
+		}
+		TestTrue(TEXT("前ぶれの途中で付けると、倒れない"), DeHp(*Units, SwapId) > 0.f);
+	}
+
 	Units->DespawnAllUnits();
 	Units->GazeRollOverride = -1.f;
 	return true;
