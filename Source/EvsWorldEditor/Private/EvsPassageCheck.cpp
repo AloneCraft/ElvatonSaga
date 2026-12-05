@@ -126,6 +126,7 @@ struct FEvsPassageRunState
 	TSet<int32> PassedB;	// 全行程で、町 B の広場（3m 以内）を通った人。引き直しでも、町 B を飛ばさない
 	int32 Replans = 0;
 	float LastCheckSec = 0.f;
+	TMap<int32, FIntPoint> ReplanTries;	// 人物 → (引き直しを試した回数, 経路が求められず失敗した回数)。U17 の材料
 	TSet<int32> StopSnapped;	// 15 秒を超えた停止の記録を取った人物（U17）
 	TArray<FString> StopNotes;
 	TArray<double> StepMs;
@@ -513,9 +514,15 @@ void FEvsPassageRun::Check()
 			Again.Add(W.Location);
 			const bool bViaB = bHasB && !State->PassedB.Contains(W.PersonId);
 			const bool bSolved = bViaB ? (Solve(W.Location, BWaypoint, Again) && Solve(BWaypoint, Goals[W.PersonId], Again)) : Solve(W.Location, Goals[W.PersonId], Again);
+			FIntPoint& Tries = State->ReplanTries.FindOrAdd(W.PersonId, FIntPoint::ZeroValue);
+			++Tries.X;
 			if (bSolved && Paths->ReplacePath(W.PersonId, EvsPassageImplEd::Resample(Again)))
 			{
 				++State->Replans;
+			}
+			else
+			{
+				++Tries.Y;
 			}
 		}
 		Last = TPair<float, FVector>(Paths->GetTime(), W.Location);
@@ -567,11 +574,11 @@ void FEvsPassageRun::Check()
 		}
 		const FEvsPassagePerson* Person = Report.People.IsValidIndex(W.PersonId) ? &Report.People[W.PersonId] : nullptr;
 		State->StopNotes.Add(FString::Printf(TEXT("PAS-2 の記録：人物 %d・世界の時刻 %.1f 秒・15 秒に達した位置 (%.1f, %.1f)m・止まっていた時間 %.1f 秒・行き先 %s（%s）・行き先まで %.1fm・経路の長さ %.0fm・%s・速さ %.2fm/s・"
-			"3m 以内の人 %d 人（着いた人 %d・止まっている人 %d。%s）・全体で止まっている人 %d 人・いちばん近い壁（ナビメッシュの縁。建物の外壁を含む）まで %s・引き直し %d 回・ナビの面が見つからなかった回数 %d"),
+			"3m 以内の人 %d 人（着いた人 %d・止まっている人 %d。%s）・全体で止まっている人 %d 人・いちばん近い壁（ナビメッシュの縁。建物の外壁を含む）まで %s・引き直し %d 回（この人 %d 回・うち経路が求められず失敗 %d 回）・ナビの面が見つからなかった回数 %d"),
 			W.PersonId, Paths->GetTime(), W.Location.X * 0.01, W.Location.Y * 0.01, W.LongestStillSec, Person ? *Person->Destination : TEXT("?"),
 			Goals.IsValidIndex(W.PersonId) ? *FString::Printf(TEXT("%.1f, %.1f"), Goals[W.PersonId].X * 0.01, Goals[W.PersonId].Y * 0.01) : TEXT("?"),
 			Goals.IsValidIndex(W.PersonId) ? FVector::Dist2D(Goals[W.PersonId], W.Location) * 0.01 : -1.0, Person ? Person->PathLengthM : -1.0, *PointText, W.Velocity.Size2D() * 0.01,
-			Near, NearArrived, NearStill, *FString::Join(NearList, TEXT(" ")), StillAll, *WallText, State->Replans, W.SnapMisses));
+			Near, NearArrived, NearStill, *FString::Join(NearList, TEXT(" ")), StillAll, *WallText, State->Replans, State->ReplanTries.FindRef(W.PersonId).X, State->ReplanTries.FindRef(W.PersonId).Y, W.SnapMisses));
 	}
 	for (const FEvsWalkerState& W : Now)
 	{
