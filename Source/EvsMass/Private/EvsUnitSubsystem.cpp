@@ -772,6 +772,17 @@ bool UEvsUnitSubsystem::SetUnitProgram(int32 UnitId, int32 ProgramIndex)
 	return true;
 }
 
+int32 UEvsUnitSubsystem::GetUnitProgram(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return INDEX_NONE;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsBehaviorFragment>(Record->Entity).ProgramIndex;
+}
+
 bool UEvsUnitSubsystem::GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

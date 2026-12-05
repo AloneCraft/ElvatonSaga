@@ -650,6 +650,11 @@ bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutE
 		OutError = FString::Printf(TEXT("保存データの版（%d）が、この版が対応する %d より新しいため読めません"), Data.FormatVersion, CurrentFormatVersion);
 		return false;
 	}
+	// 直せる食い違い（組が 1〜4 の外・同じ人物ID の二重・主人公の個別の号令）は直して読む。直さないと、組に入らない人（組への号令が届かない）が出る。
+	if (const int32 Repaired = EvsParty::Repair(Data.Roster); Repaired > 0)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("保存データの名簿の食い違いを %d 件直して読みました（組の範囲・二重の人物・主人公の号令）"), Repaired);
+	}
 	if (!EvsParty::FindProtagonist(Data.Roster))
 	{
 		OutError = TEXT("保存データに主人公がいません");
@@ -2148,6 +2153,79 @@ bool EvsParty::SetRole(FEvsPartyRoster& Roster, int32 PersonId, FName RoleType, 
 	Member->BehaviorOverride = bOwn ? FString() : (*Found)->Behavior;
 	Member->Role = (*Found)->Name;
 	return true;
+}
+
+bool EvsParty::Validate(const FEvsPartyRoster& Roster, const TArray<FEvsUnitTypeDef>& Types, TArray<FString>& OutIssues)
+{
+	OutIssues.Reset();
+	TSet<int32> Seen;
+	int32 ProtagonistCount = 0;
+	for (const FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Member.PersonId <= 0)
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物ID %d は正しくありません（%s）"), Member.PersonId, *Member.Name));
+		}
+		bool bAlready = false;
+		Seen.Add(Member.PersonId, &bAlready);
+		if (bAlready)
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物 %d（%s）が名簿に二人います"), Member.PersonId, *Member.Name));
+		}
+		if (Member.Protagonist)
+		{
+			++ProtagonistCount;
+			if (Member.bHasOrder)
+			{
+				OutIssues.Add(FString::Printf(TEXT("主人公 %d に個別の号令が付いています"), Member.PersonId));
+			}
+		}
+		if (Member.Squad < 1 || Member.Squad > SquadCount)
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物 %d（%s）の組 %d は 1〜%d の外です"), Member.PersonId, *Member.Name, Member.Squad, SquadCount));
+		}
+		if (Types.Num() > 0 && !Types.ContainsByPredicate([&Member](const FEvsUnitTypeDef& Type) { return Type.Id == Member.UnitType; }))
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物 %d（%s）の種類「%s」がありません"), Member.PersonId, *Member.Name, *Member.UnitType.ToString()));
+		}
+	}
+	if (ProtagonistCount != 1)
+	{
+		OutIssues.Add(FString::Printf(TEXT("主人公は一人のはずですが %d 人います"), ProtagonistCount));
+	}
+	return OutIssues.Num() == 0;
+}
+
+int32 EvsParty::Repair(FEvsPartyRoster& Roster)
+{
+	int32 Fixed = 0;
+	TSet<int32> Seen;
+	for (int32 Index = 0; Index < Roster.Members.Num();)
+	{
+		bool bAlready = false;
+		Seen.Add(Roster.Members[Index].PersonId, &bAlready);
+		if (bAlready)
+		{
+			Roster.Members.RemoveAt(Index);
+			++Fixed;
+			continue;
+		}
+		++Index;
+	}
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Member.Squad < 1 || Member.Squad > SquadCount)
+		{
+			Member.Squad = 1;
+			++Fixed;
+		}
+		if (Member.Protagonist && Member.bHasOrder)
+		{
+			Member.bHasOrder = false;
+			++Fixed;
+		}
+	}
+	return Fixed;
 }
 
 const TCHAR* EvsPartyView::SortName(EEvsPartySort Sort)

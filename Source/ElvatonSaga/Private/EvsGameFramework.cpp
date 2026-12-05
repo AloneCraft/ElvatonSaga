@@ -3398,6 +3398,7 @@ int32 AEvsGameMode::PayMercenaryUpkeep()
 		}
 		Names.Add(Gone.Value);
 	}
+	SyncPartyOrders();	// 去った傭兵への号令を、人物の側の表からも消す（仕様書 06.03.03）
 	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
 	{
 		Notice->Post(Dismissed.Num() > 0
@@ -4157,6 +4158,8 @@ void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
 	{
 		return;
 	}
+	// 戦闘で名簿から外れた傭兵（雇い直せる）への号令を、人物の側の表からも消す（仕様書 06.03.03）。
+	SyncPartyOrders();
 	// 傭兵だけ、戦闘の後に自分で体力が最大まで戻り、毒が消える（原作どおり。DEC-229）。物語の仲間と主人公はそのまま。
 	{
 		UWorld* World = GetWorld();

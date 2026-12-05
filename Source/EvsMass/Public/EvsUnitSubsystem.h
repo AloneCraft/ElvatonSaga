@@ -376,6 +376,8 @@ public:
 	EEvsPartyOrder GetOrderFor(int32 PersonId) const { const EEvsPartyOrder* Found = PersonOrders.Find(PersonId); return Found ? *Found : PartyOrder; }
 	// 動いている人物の行動プログラムを付け替える（役割を変えたとき）。人物かプログラムが無ければ false。
 	bool SetUnitProgram(int32 UnitId, int32 ProgramIndex);
+	// いま使っている行動プログラムの番号（RegisterBehaviorProgram が返した番号）。単位が無ければ INDEX_NONE。役割の表示と実際に動くものの一致を確かめるのに使う。
+	int32 GetUnitProgram(int32 UnitId) const;
 	// MP（DEC-177）。MP を持たない人（MaxMp 0）や、いない単位は false。
 	bool GetUnitMp(int32 UnitId, float& OutMp, float& OutMaxMp) const;
 	bool SetUnitMp(int32 UnitId, float Mp);
