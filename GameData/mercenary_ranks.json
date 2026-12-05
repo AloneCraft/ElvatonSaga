@@ -1,0 +1,115 @@
+{
+ "expCap": 4000,
+ "ranks": [
+  {
+   "rank": 1,
+   "name": "兵士",
+   "hirePrice": 100,
+   "hireStartExp": 5,
+   "minExp": 0,
+   "hp": 700,
+   "strength": 50,
+   "defense": 50,
+   "agility": 50
+  },
+  {
+   "rank": 2,
+   "name": "剣士",
+   "hirePrice": 200,
+   "hireStartExp": 15,
+   "minExp": 15,
+   "hp": 800,
+   "strength": 53,
+   "defense": 50,
+   "agility": 55
+  },
+  {
+   "rank": 3,
+   "name": "戦士",
+   "hirePrice": 400,
+   "hireStartExp": 60,
+   "minExp": 60,
+   "hp": 850,
+   "strength": 60,
+   "defense": 60,
+   "agility": 60
+  },
+  {
+   "rank": 4,
+   "name": "重戦士",
+   "hirePrice": 800,
+   "hireStartExp": 140,
+   "minExp": 140,
+   "hp": 900,
+   "strength": 65,
+   "defense": 65,
+   "agility": 70
+  },
+  {
+   "rank": 5,
+   "name": "闘士",
+   "hirePrice": 1600,
+   "hireStartExp": 300,
+   "minExp": 300,
+   "hp": 950,
+   "strength": 75,
+   "defense": 75,
+   "agility": 80
+  },
+  {
+   "rank": 6,
+   "name": "重闘士",
+   "hirePrice": 0,
+   "hireStartExp": 0,
+   "minExp": 600,
+   "hp": 1000,
+   "strength": 85,
+   "defense": 85,
+   "agility": 90
+  },
+  {
+   "rank": 7,
+   "name": "騎士",
+   "hirePrice": 0,
+   "hireStartExp": 0,
+   "minExp": 1000,
+   "hp": 1100,
+   "strength": 95,
+   "defense": 95,
+   "agility": 105
+  },
+  {
+   "rank": 8,
+   "name": "重騎士",
+   "hirePrice": 0,
+   "hireStartExp": 0,
+   "minExp": 1600,
+   "hp": 1200,
+   "strength": 105,
+   "defense": 105,
+   "agility": 120
+  },
+  {
+   "rank": 9,
+   "name": "聖騎士",
+   "hirePrice": 0,
+   "hireStartExp": 0,
+   "minExp": 2500,
+   "hp": 1500,
+   "strength": 110,
+   "defense": 110,
+   "agility": 130
+  },
+  {
+   "rank": 10,
+   "name": "ゴッドハンド",
+   "hirePrice": 0,
+   "hireStartExp": 0,
+   "minExp": 4000,
+   "hp": 1800,
+   "strength": 135,
+   "defense": 130,
+   "agility": 150
+  }
+ ]
+}

@@ -32,6 +32,7 @@ DEATH_GAZE_NAME = {'デスアイ'}  # 即死の目を持つ敵（図鑑の名前
 
 # 邪悪の印を付ける敵（表示名。（1）（2）の番号は除く）。魔のもの（悪魔・死霊・骨・作られた魔物）と、ゾーンの手下のボス（DEC-229・230）。
 # ボアのたねはこの印のある敵に 3 倍。ラゴンの影は本人ではないので付けない。迷う敵（デスマスター・デスナイト・ノスフェラトゥなど）も付けない。
+HOMAGE_POISON = {'ザイラス': 6}  # ザルマ（原作のザイラス）は巨大な毒の爪で王を倒した。ROM の毒は 0 だが、説明書に合わせてランバ（6）
 EVIL_NAME = {'ピクセル', 'デスマスク', 'ボーンヘッド', 'ガールデン', 'スケルトン',
              'ザルマ', 'アイラ', 'アグーラ', 'エルダ', 'アラナス', 'デルラン', 'カロンの姿をしたもの'}
 
@@ -53,6 +54,8 @@ MONSTER_TRAITS = {
     'アイアンフィスト': {'defenseEffectScale': 0.5},
     'ロックマン': {'backDamageScale': 1.5},
     'ボーンヘッド': {'soundRangeM': 8},
+    # デスアイの分裂した目の弾（利用者の決定 2026-12-05。即死の目は残す）。9m まで届き、攻撃力は体当たりの半分【仮】。間隔は体当たりと同じ。
+    'デスアイ': {'eyeShotRangeM': 9, 'eyeShotDamageScale': 0.5},
     'イルガルーン': {'packMin': 8, 'packMax': 12},
     'ロック': {'spells': ['flare'], 'behavior': 'enemy_caster'},
     'フレイア': {'spells': ['flare'], 'spellStartM': 6, 'behavior': 'enemy_caster'},
@@ -231,6 +234,8 @@ def main():
             'bookNo': 0, 'visualShape': SHAPES[k % len(SHAPES)],
             'visualColor': {'r': 0.55, 'g': 0.5, 'b': 0.6, 'a': 1.0}, 'visualScale': round(size, 2),
         }
+        if u['name'] in HOMAGE_POISON:
+            entry['poisonLevel'] = HOMAGE_POISON[u['name']]  # 毒の爪（説明書。利用者の決定 2026-12-05。DEC-236）
         if u['name'] in INVULNERABLE_NAME:
             entry['damageTakenScale'] = 0  # 影は攻撃が効かない（けむりだまだけ通る。DEC-230）
             entry['visualColor'] = {'r': 0.07, 'g': 0.05, 'b': 0.06, 'a': 1.0}  # 黒を基調にした外套の影（DEC-230。仮の見た目の色）

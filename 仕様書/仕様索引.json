@@ -6747,7 +6747,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001016"
@@ -6763,8 +6763,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/03_加入・離脱/03_離脱時の所属処理.md",
-      "sha256": "cff51e4191bc4e54f05589867d29eabc85baf01ed2ceeec513cd40fec5e5ee73",
-      "size_bytes": 4594
+      "sha256": "4609e21c5ce60f16af873c4c38764a58c09d5dd2109a584b5e0571ee633d6477",
+      "size_bytes": 4973
     },
     {
       "spec_id": "EVS-SPEC-000200",
@@ -6806,7 +6806,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001017"
@@ -6821,8 +6821,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/04_隊列/01_配置枠と並び順.md",
-      "sha256": "4c800175057ef09b2b19ce44b09d2099dd9a024a3dffe541f8901be70ce48335",
-      "size_bytes": 4658
+      "sha256": "dc7420ef1dbac6c3ebe2c3524e2c33b01dfc4436f92e32d49f8597286e3e9e81",
+      "size_bytes": 4959
     },
     {
       "spec_id": "EVS-SPEC-000202",
@@ -7338,7 +7338,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001031"
@@ -7353,8 +7353,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/08_仲間への指示/03_指示の更新と解除.md",
-      "sha256": "681e353df81777c3d1474cd9c8f805e82a3b5b8b50d5a2fbd31b781694d4fca7",
-      "size_bytes": 3948
+      "sha256": "d1460a5a55bc996cb801ab87b540574af42377fc8b0021990c1956655adc9c4c",
+      "size_bytes": 4338
     },
     {
       "spec_id": "EVS-SPEC-000220",
@@ -11364,7 +11364,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "未実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000357",
@@ -11378,8 +11378,8 @@
       ],
       "decision_ids": [],
       "path": "09_成長/04_技の習得/概要.md",
-      "sha256": "a87e259b8c58f4f2839909ae01b80351fa6fe9c64da488cfbbbc1fb05696edc7",
-      "size_bytes": 4957
+      "sha256": "52cd20fbd7f70c184a8d1d5aa1c65712073d0bd1b827f665c08f2f12a59e1246",
+      "size_bytes": 5168
     },
     {
       "spec_id": "EVS-SPEC-000357",
@@ -11588,7 +11588,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "未実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000365",
@@ -11602,8 +11602,8 @@
       ],
       "decision_ids": [],
       "path": "09_成長/06_熟練度/概要.md",
-      "sha256": "49e1d9fe6e4e6255cdc2d4544bde0860aa22245da5323db14e4603991f62cd51",
-      "size_bytes": 5057
+      "sha256": "e11b074fb6235f2ffbeec4f4366891d31b0efe99bc6532decb2e971733d079e5",
+      "size_bytes": 5246
     },
     {
       "spec_id": "EVS-SPEC-000365",
@@ -39574,8 +39574,8 @@
         "DEC-223"
       ],
       "path": "07_戦闘/12_ダメージ計算/04_邪悪の印と攻撃の効かない敵.md",
-      "sha256": "882e1affb9acc4c517b698917996fa0baf2e168e8d8bd296ef246e6224485cbc",
-      "size_bytes": 4812
+      "sha256": "778c5f8885d4860665a1e65f6e88fd2f4e07a39052baccec583de5698e063145",
+      "size_bytes": 5138
     },
     {
       "spec_id": "EVS-SPEC-001518",
@@ -39625,8 +39625,8 @@
         "DEC-227"
       ],
       "path": "07_戦闘/13_状態異常/04_毒の7段の名前.md",
-      "sha256": "a58d4816c1206a9e6aeff7ec737b591a0f7b1361144b26d5833869147ca9b395",
-      "size_bytes": 4541
+      "sha256": "9a1120785b9cfb440f7165dfbc19223e2461bf6c42a4d21808c4a82c5927cdb2",
+      "size_bytes": 4726
     },
     {
       "spec_id": "EVS-SPEC-001520",
@@ -39675,8 +39675,8 @@
         "DEC-229"
       ],
       "path": "07_戦闘/13_状態異常/05_デスアイの即死の目.md",
-      "sha256": "8e31a20375f39034b1c9d1ec414caf48ccee4a70a247a54baff563bf7a6f5cf5",
-      "size_bytes": 4330
+      "sha256": "b909ab6f2f30c9a007b377be4aaabea934fc1c651d4cc570bef19da0e87fea42",
+      "size_bytes": 4785
     },
     {
       "spec_id": "EVS-SPEC-001522",
@@ -39727,8 +39727,8 @@
         "DEC-227"
       ],
       "path": "05_キャラクター/07_モンスター/04_説明書にある敵の性質.md",
-      "sha256": "4cc153f64e0e9edf8a366a5cc35a0c95d5a4c077c962f49bbec9a9fd45f8f2c3",
-      "size_bytes": 5634
+      "sha256": "55a3b0999a0b19270e33f3421fcd289c179be0eb6ae6083be418492c4ada2aab",
+      "size_bytes": 5816
     },
     {
       "spec_id": "EVS-SPEC-001524",
@@ -39777,8 +39777,8 @@
         "DEC-230"
       ],
       "path": "05_キャラクター/06_敵対人物/04_ゾーンの手下（原作の物語の敵のオマージュ）.md",
-      "sha256": "4b791e7d0b4757c679f05e85ccc657fe17e69f1a77c122e0243f020967eeefba",
-      "size_bytes": 4882
+      "sha256": "929502f50af68ec60709d9b2c3dc989a71fa0ea187b6ef40fd0f5c09ce7133c8",
+      "size_bytes": 5071
     },
     {
       "spec_id": "EVS-SPEC-001526",

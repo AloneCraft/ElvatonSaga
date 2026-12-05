@@ -261,7 +261,14 @@ FString AEvsServicePoint::GetLabel() const
 		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : TEXT("店");
 	if (Def.Kind == EEvsServiceKind::Recruiter)
 	{
-		// 雇う前に維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
+		// 雇う前に、選んでいる値段の段と維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
+		const UEvsPartySubsystem* TierParty = GetGameSubsystem<UEvsPartySubsystem>(this);
+		const UEvsMasterDataSubsystem* TierMaster = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+		const FEvsMercRankDef* Tier = (TierParty && TierMaster) ? EvsGrowth::RankDef(TierMaster->Get().Growth, TierParty->GetRecruitTier()) : nullptr;
+		if (Tier)
+		{
+			return FString::Printf(TEXT("%s（%s・E で雇う・←→ で段を選ぶ：%s %d・いじひ 1 日 %d から）"), *Def.Name, Kind, *Tier->Name, Tier->HirePrice, EvsServices::UpkeepFor(Tier->Rank));
+		}
 		return FString::Printf(TEXT("%s（%s・E で使う・いじひ 1 日 %d から）"), *Def.Name, Kind, EvsServices::UpkeepFor(1));
 	}
 	return FString::Printf(TEXT("%s（%s・E で使う）"), *Def.Name, Kind);
@@ -456,7 +463,7 @@ void AEvsPlayerCharacter::RegisterUnit()
 		UE_LOG(LogEvsGame, Error, TEXT("主人公の単位の種類がマスターデータにありません。主人公を人物として登録できません"));
 		return;
 	}
-	FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Protagonist, INDEX_NONE, Master->Get().Items, Master->Get().Spells);
+	FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Protagonist, INDEX_NONE, Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
 	Params.PersonId = Protagonist->PersonId;
 	Params.Team = EEvsTeam::Ally;
 	Params.Location = GetFeetLocation();
@@ -697,6 +704,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	PartySquadAction = MakeAction(TEXT("IA_PartySquad"), EInputActionValueType::Boolean, true);
 	PartyRoleAction = MakeAction(TEXT("IA_PartyRole"), EInputActionValueType::Boolean, true);
 	PartyOrderTargetAction = MakeAction(TEXT("IA_PartyOrderTarget"), EInputActionValueType::Boolean, true);
+	PartyClearOrderAction = MakeAction(TEXT("IA_PartyClearOrder"), EInputActionValueType::Boolean, true);
 	EquipBestAction = MakeAction(TEXT("IA_EquipBest"), EInputActionValueType::Boolean, true);
 	// コントローラー（DEC-222）。止まっている間のメニューでも使うので、止まっていても受ける。
 	// 左クリックのたま：止まっている間は働かない（遊んでいる間だけ。画面の中のクリックは画面の側が受ける）。
@@ -770,6 +778,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(PartySquadAction, EKeys::G);
 	MappingContext->MapKey(PartyRoleAction, EKeys::R);
 	MappingContext->MapKey(PartyOrderTargetAction, EKeys::T);
+	MappingContext->MapKey(PartyClearOrderAction, EKeys::U);	// 【仮】個別の号令の取り消し
 	MappingContext->MapKey(EquipBestAction, EKeys::B);
 
 	// コントローラー（DEC-222）。割り当ては設定の画面では変えられない（キーボードの分だけ変えられる）ので、ここで固定で入れる。
@@ -1025,6 +1034,7 @@ void AEvsPlayerController::RunMenuAction(FName Action)
 	else if (Action == TEXT("sort")) { OnPartySort(); }
 	else if (Action == TEXT("filter")) { OnPartyFilter(); }
 	else if (Action == TEXT("target")) { OnPartyOrderTarget(); }
+	else if (Action == TEXT("clear_order")) { OnPartyClearOrder(); }
 	else if (Action == TEXT("potion")) { OnUsePotion(); }
 	else if (Action == TEXT("slot_prev")) { OnProgramPrev(); }
 	else if (Action == TEXT("slot_next")) { OnProgramNext(); }
@@ -1307,6 +1317,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(PartySquadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartySquad);
 	Input->BindAction(PartyRoleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyRole);
 	Input->BindAction(PartyOrderTargetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyOrderTarget);
+	Input->BindAction(PartyClearOrderAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyClearOrder);
 	Input->BindAction(EquipBestAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnEquipBest);
 	Input->BindAction(ThrowBallAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnThrowBall);
 	Input->BindAction(PadAAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadA);
@@ -1643,6 +1654,17 @@ void AEvsPlayerController::OnPartyOrderTarget()
 	{
 		Party->ToggleOrderTarget();
 		Notify(Party->IsOrderToSquad() ? TEXT("号令の相手：選んだ人の組") : TEXT("号令の相手：選んだ 1 人"));
+	}
+}
+
+void AEvsPlayerController::OnPartyClearOrder()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	FString Message;
+	if (GameMode && IsPartyTabOpen())
+	{
+		GameMode->ClearOrderFromPartyScreen(Message);
+		Notify(Message);
 	}
 }
 
@@ -2173,6 +2195,12 @@ void AEvsPlayerController::OnTabNext()
 			}
 			return;
 		}
+		// 遊んでいる間の ←→：雇い場で雇うときの値段の段を選ぶ（原作どおり。【仮】キー）。
+		if (Flow->GetState().Screen == EEvsScreen::Playing && !IsCommandWindowOpen())
+		{
+			CycleRecruitTierByKey(1);
+			return;
+		}
 		// 店の一覧では ←→ で「かう」と「うる」を切り替える（DEC-184）。
 		if (!Flow->ToggleShopSelling())
 		{
@@ -2198,11 +2226,31 @@ void AEvsPlayerController::OnTabPrev()
 			}
 			return;
 		}
+		if (Flow->GetState().Screen == EEvsScreen::Playing && !IsCommandWindowOpen())
+		{
+			CycleRecruitTierByKey(-1);
+			return;
+		}
 		if (!Flow->ToggleShopSelling())
 		{
 			Flow->CycleTab(-1);
 			EndScrollTarget();
 		}
+	}
+}
+
+void AEvsPlayerController::CycleRecruitTierByKey(int32 Direction)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party || !Master)
+	{
+		return;
+	}
+	Party->CycleRecruitTier(Direction, EvsGrowth::HireRanks(Master->Get().Growth));
+	if (const FEvsMercRankDef* Tier = EvsGrowth::RankDef(Master->Get().Growth, Party->GetRecruitTier()))
+	{
+		Notify(FString::Printf(TEXT("雇うときの値段の段：%s（%d）"), *Tier->Name, Tier->HirePrice));
 	}
 }
 
@@ -2814,7 +2862,10 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 			{
 				continue;
 			}
-			if (!EvsServices::Hire(Roster, Items, *Person, Error))
+			// 値段の段は、遊んでいる間に ←→ で選んでおく（原作どおり、雇うときに段を選ぶ）。
+			const int32 Tier = Party->GetRecruitTier();
+			const FEvsMercRankDef* TierDef = EvsGrowth::RankDef(Master->Get().Growth, Tier);
+			if (!EvsServices::Hire(Roster, Items, *Person, Master->Get().Growth, Tier, Error))
 			{
 				OutMessage = Def->Name + TEXT("：") + Error;
 				return false;
@@ -2822,7 +2873,7 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 			Party->SetRoster(Roster);
 			Inventory->SetState(Items);
 			SpawnMissingCompanions();
-			OutMessage = FString::Printf(TEXT("%s：%s を %d で雇った"), *Def->Name, *Person->Name, Person->HireCost);
+			OutMessage = FString::Printf(TEXT("%s：%s を %s の段（%d）で雇った"), *Def->Name, *Person->Name, TierDef ? *TierDef->Name : TEXT(""), TierDef ? TierDef->HirePrice : 0);
 			return true;
 		}
 		OutMessage = FString::Printf(TEXT("%s：いま雇える人はいません"), *Def->Name);
@@ -2887,6 +2938,35 @@ bool AEvsGameMode::IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutM
 	}
 	Party->SetRoster(Roster);
 	SyncPartyOrders();
+	return true;
+}
+
+bool AEvsGameMode::ClearOrderFromPartyScreen(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		OutMessage = TEXT("号令を取り消せません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, Party->GetSelectedPersonId());
+	if (!Member)
+	{
+		OutMessage = TEXT("号令を取り消せません：仲間を選んでください");
+		return false;
+	}
+	const FString Name = Member->Name;
+	FString Error;
+	if (!EvsParty::ClearOrder(Roster, Member->PersonId, Error))
+	{
+		OutMessage = TEXT("号令を取り消せません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	OutMessage = FString::Printf(TEXT("%s の個別の号令を取り消しました（全体の号令：%s に従います）"), *Name, EvsParty::OrderName(Units ? Units->GetPartyOrder() : EEvsPartyOrder::Follow));
 	return true;
 }
 
@@ -3398,6 +3478,7 @@ int32 AEvsGameMode::PayMercenaryUpkeep()
 		}
 		Names.Add(Gone.Value);
 	}
+	SyncPartyOrders();	// 去った傭兵への号令を、人物の側の表からも消す（仕様書 06.03.03）
 	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
 	{
 		Notice->Post(Dismissed.Num() > 0
@@ -3572,7 +3653,7 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	{
 		return false;
 	}
-	const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Member, INDEX_NONE, Master->Get().Items, Master->Get().Spells);
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Member, INDEX_NONE, Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
 	int32 UnitId = 0;
 	AEvsPlayerCharacter* Hero = nullptr;
 	if (Member->Protagonist)
@@ -4054,7 +4135,7 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			UE_LOG(LogEvsGame, Error, TEXT("%s の単位の種類「%s」がありません。ワールドへ出せません"), *Member.Name, *Member.UnitType.ToString());
 			continue;
 		}
-		FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)), Master->Get().Items, Master->Get().Spells);
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)), Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;
 		const FVector2D Offset = ScatterOffset(Slot, 400.f);
@@ -4157,6 +4238,8 @@ void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
 	{
 		return;
 	}
+	// 戦闘で名簿から外れた傭兵（雇い直せる）への号令を、人物の側の表からも消す（仕様書 06.03.03）。
+	SyncPartyOrders();
 	// 傭兵だけ、戦闘の後に自分で体力が最大まで戻り、毒が消える（原作どおり。DEC-229）。物語の仲間と主人公はそのまま。
 	{
 		UWorld* World = GetWorld();

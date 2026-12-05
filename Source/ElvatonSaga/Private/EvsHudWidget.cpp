@@ -861,7 +861,7 @@ void SEvsHudWidget::RefreshChoiceRows()
 		case EEvsMenuTab::Party:
 			Actions = { { TEXT("追従"), TEXT("order_follow") }, { TEXT("攻撃"), TEXT("order_attack") }, { TEXT("待機"), TEXT("order_hold") },
 				{ TEXT("組を変える"), TEXT("squad") }, { TEXT("役割を変える"), TEXT("role") }, { TEXT("並べ替え"), TEXT("sort") },
-				{ TEXT("絞り込み"), TEXT("filter") }, { TEXT("号令の相手"), TEXT("target") } };
+				{ TEXT("絞り込み"), TEXT("filter") }, { TEXT("号令の相手"), TEXT("target") }, { TEXT("個別の号令を取り消す"), TEXT("clear_order") } };
 			break;
 		case EEvsMenuTab::Items:
 			Actions = { { TEXT("使う"), TEXT("use") }, { TEXT("がんやくを使う"), TEXT("potion") } };
@@ -984,14 +984,17 @@ void SEvsHudWidget::BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows
 				MpText += FString::Printf(TEXT("（%s）"), *Names);	// 状態の名前（DEC-226）
 			}
 		}
-		OutRows.Add(FString::Printf(TEXT("%s%s%s  Lv %d  %d 組  %s  号令：%s%s%s"), *Member->Name, *MpText, Member->bMercenary ? *FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(Member->Rank)) : TEXT(""), Member->Level, Member->Squad, *Member->Role,
+		const UGameInstance* RankGameInstance = World->GetGameInstance();
+		const UEvsMasterDataSubsystem* RankMaster = RankGameInstance ? RankGameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+		const FString RankText = (Member->bMercenary && RankMaster) ? FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(RankMaster->Get().Growth, Member->Rank)) : FString();
+		OutRows.Add(FString::Printf(TEXT("%s%s%s  Lv %d  %d 組  %s  号令：%s%s%s"), *Member->Name, *MpText, *RankText, Member->Level, Member->Squad, *Member->Role,
 			EvsParty::OrderName(EvsParty::EffectiveOrder(*Member, Global)), Member->bHasOrder ? TEXT("（個別）") : TEXT(""), State));
 	}
 	if (First + Window < Rows.Num())
 	{
 		OutFooter = FString::Printf(TEXT("　　……下に %d 人\n"), Rows.Num() - First - Window);
 	}
-	OutFooter += TEXT("行に乗せる・クリック：選ぶ　下のボタン、またはキー（↑↓・1・2・3・G・R・Z・X・T）で操作");
+	OutFooter += TEXT("行に乗せる・クリック：選ぶ　下のボタン、またはキー（↑↓・1・2・3・G・R・Z・X・T・U）で操作");
 }
 
 void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& OutRows, TArray<int32>& OutIds, int32& OutSelected, FString& OutFooter) const

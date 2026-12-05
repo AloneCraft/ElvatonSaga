@@ -250,6 +250,8 @@ private:
 	void OnMenu();
 	void OnTabNext();
 	void OnTabPrev();
+	// 遊んでいる間の ←→：雇い場で雇うときの値段の段（階級 1〜5）を次・前へ回し、選んだ段をお知らせへ出す。
+	void CycleRecruitTierByKey(int32 Direction);
 	void OnCursorUp();
 	void OnCursorDown();
 	void OnProgramPrev();
@@ -273,6 +275,7 @@ private:
 	void OnPartySquad();
 	void OnPartyRole();
 	void OnPartyOrderTarget();
+	void OnPartyClearOrder();
 	// 行動の編集（決定記録 DEC-110）。メニューの「行動」の項目を開いている間だけ効く。
 	void OnBehaviorAddAction();
 	void OnBehaviorAddIf();
@@ -339,6 +342,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> PartySquadAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartyRoleAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartyOrderTargetAction;
+	UPROPERTY() TObjectPtr<UInputAction> PartyClearOrderAction;
 	UPROPERTY() TObjectPtr<UInputAction> EquipBestAction;
 	// コントローラー（DEC-222）。A・B・十字キー・左スティックの上下左右。キーボードの動作とは別にして、振り分けで二重に働かないようにする。
 	// 左クリック：遊んでいる間だけ、たまを投げる（画面を選んでいる間は、画面の側が受ける。DEC-223）。
@@ -434,6 +438,8 @@ public:
 	bool IssueOrderAll(EEvsPartyOrder Order, FString& OutMessage);
 	// 管理画面で選んだ 1 人、または選んだ人の組へ号令。
 	bool IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutMessage);
+	// 管理画面で選んだ 1 人の個別の号令を消し、全体の号令に戻す。主人公・個別の号令が無い人は、理由を入れて false（何も変えない）。
+	bool ClearOrderFromPartyScreen(FString& OutMessage);
 	// 選んだ人の組を次へ（1→2→3→4→1）。
 	bool CycleSelectedSquad(FString& OutMessage);
 	// 選んだ人の役割（行動の型）を次へ。動いていれば行動プログラムをすぐ付け替える。

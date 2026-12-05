@@ -72,33 +72,35 @@ bool EvsInventory::SpendGold(FEvsInventoryState& State, int32 Amount)
 
 // ---------------- 成長 ----------------
 
-int32 EvsGrowth::ExpToNextLevel(int32 Level)
+int32 EvsGrowth::LevelMinExp(const FEvsGrowthTable& Table, int32 Level)
 {
-	const int64 Next = FMath::Clamp(Level, 0, MaxLevel) + 1;
-	return static_cast<int32>(30 * Next * Next);
+	const int32 Clamped = FMath::Clamp(Level, 0, MaxLevel);
+	return (Clamped == 0 || !Table.HeroLevelFirstExp.IsValidIndex(Clamped - 1)) ? 0 : Table.HeroLevelFirstExp[Clamped - 1];
 }
 
-int32 EvsGrowth::AddExp(FEvsPartyMember& Member, int32 Exp)
+int32 EvsGrowth::LevelForExp(const FEvsGrowthTable& Table, int32 Exp)
+{
+	int32 Level = 0;
+	while (Level < MaxLevel && Table.HeroLevelFirstExp.IsValidIndex(Level) && Table.HeroLevelFirstExp[Level] <= Exp)
+	{
+		++Level;
+	}
+	return Level;
+}
+
+int32 EvsGrowth::AddExp(FEvsPartyMember& Member, int32 Exp, const FEvsGrowthTable& Table)
 {
 	if (Exp <= 0)
 	{
 		return 0;
 	}
 	Member.Level = FMath::Clamp(Member.Level, 0, MaxLevel);
-	if (Member.Level >= MaxLevel)
-	{
-		Member.Exp = 0;
-		return 0;
-	}
-	int64 Pool = static_cast<int64>(Member.Exp) + Exp;
-	int32 Gained = 0;
-	while (Member.Level < MaxLevel && Pool >= ExpToNextLevel(Member.Level))
-	{
-		Pool -= ExpToNextLevel(Member.Level);
-		++Member.Level;
-		++Gained;
-	}
-	Member.Exp = Member.Level >= MaxLevel ? 0 : static_cast<int32>(Pool);
+	const int64 Floor = FMath::Max<int64>(Member.Exp, LevelMinExp(Table, Member.Level));
+	const int32 Total = static_cast<int32>(FMath::Min<int64>(Floor + Exp, MaxExp));
+	const int32 NewLevel = FMath::Max(Member.Level, LevelForExp(Table, Total));
+	const int32 Gained = NewLevel - Member.Level;
+	Member.Level = NewLevel;
+	Member.Exp = Total;
 	return Gained;
 }
 
@@ -728,6 +730,11 @@ bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutE
 		OutError = FString::Printf(TEXT("保存データの版（%d）が、この版が対応する %d より新しいため読めません"), Data.FormatVersion, CurrentFormatVersion);
 		return false;
 	}
+	// 直せる食い違い（組が 1〜4 の外・同じ人物ID の二重・主人公の個別の号令）は直して読む。直さないと、組に入らない人（組への号令が届かない）が出る。
+	if (const int32 Repaired = EvsParty::Repair(Data.Roster); Repaired > 0)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("保存データの名簿の食い違いを %d 件直して読みました（組の範囲・二重の人物・主人公の号令）"), Repaired);
+	}
 	if (!EvsParty::FindProtagonist(Data.Roster))
 	{
 		OutError = TEXT("保存データに主人公がいません");
@@ -787,6 +794,16 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	{
 		Params.RangeCm = FMath::Max(Params.RangeCm, Type.SoundRangeM * 100.f);	// 離れた所へ届く音の攻撃
 		Params.bSonic = true;
+	}
+	if (Type.EyeShotRangeM > 0.f)
+	{
+		// 分裂した目の弾（デスアイ）：遠くへは弾（矢と同じ仕組み・攻撃力は倍率を掛ける）、近くは体当たり（もとの攻撃力）。
+		// 剣も持つ扱い（MeleeAttack > 0）にして、近づかれても下がらないようにする。
+		const float BodyAttack = Params.MeleeAttack > 0.f ? Params.MeleeAttack : Params.Attack;
+		Params.MeleeAttack = BodyAttack;
+		Params.MeleeRangeCm = FMath::Max(Params.MeleeRangeCm, FMath::Max(Type.RangeM, 1.5f) * 100.f);
+		Params.Attack = BodyAttack * Type.EyeShotDamageScale;
+		Params.RangeCm = FMath::Max(Params.RangeCm, Type.EyeShotRangeM * 100.f);
 	}
 	Params.LeashCm = Type.LeashM * 100.f;
 	Params.AggroKeepScale = Type.AggroKeepScale;
@@ -1009,16 +1026,22 @@ bool EvsServices::PayInn(FEvsInventoryState& Inventory, int32 Price, FString& Ou
 	return true;
 }
 
-bool EvsServices::Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, FString& OutError)
+bool EvsServices::Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, const FEvsGrowthTable& Table, int32 TierRank, FString& OutError)
 {
 	if (Person.Protagonist || EvsParty::Find(Roster, Person.PersonId))
 	{
 		OutError = FString::Printf(TEXT("%s はもう仲間です"), *Person.Name);
 		return false;
 	}
-	if (Person.HireCost < 0 || Inventory.Gold < Person.HireCost)
+	const FEvsMercRankDef* Tier = Table.MercRanks.FindByPredicate([TierRank](const FEvsMercRankDef& Def) { return Def.Rank == TierRank; });
+	if (!Tier || Tier->HirePrice <= 0)
 	{
-		OutError = FString::Printf(TEXT("お金が足りません（%s を雇うには %d）"), *Person.Name, Person.HireCost);
+		OutError = FString::Printf(TEXT("階級 %d は雇えません"), TierRank);
+		return false;
+	}
+	if (Inventory.Gold < Tier->HirePrice)
+	{
+		OutError = FString::Printf(TEXT("お金が足りません（%s の段で雇うには %d）"), *Tier->Name, Tier->HirePrice);
 		return false;
 	}
 	// 名簿へ加えられることを先に確かめてから、お金を払う。
@@ -1027,8 +1050,10 @@ bool EvsServices::Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, c
 	{
 		return false;
 	}
-	Next.Members.Last().bMercenary = true;	// 雇った人は傭兵（DEC-174）
-	EvsInventory::SpendGold(Inventory, Person.HireCost);
+	Next.Members.Last().bMercenary = true;	// 雇った人は傭兵（DEC-174）。選んだ段の階級と始めの経験値から始まる（原作どおり）
+	Next.Members.Last().Rank = Tier->Rank;
+	Next.Members.Last().RankExp = Tier->HireStartExp;
+	EvsInventory::SpendGold(Inventory, Tier->HirePrice);
 	Roster = MoveTemp(Next);
 	return true;
 }
@@ -2296,6 +2321,23 @@ bool EvsParty::OrderPerson(FEvsPartyRoster& Roster, int32 PersonId, EEvsPartyOrd
 	return true;
 }
 
+bool EvsParty::ClearOrder(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError)
+{
+	FEvsPartyMember* Member = nullptr;
+	if (!EvsPartyEditable(Roster, PersonId, Member, OutError))
+	{
+		return false;
+	}
+	if (!Member->bHasOrder)
+	{
+		OutError = TEXT("その人に個別の号令はありません（全体の号令に従っています）");
+		return false;
+	}
+	Member->bHasOrder = false;
+	Member->Order = EEvsPartyOrder::Follow;
+	return true;
+}
+
 EEvsPartyOrder EvsParty::EffectiveOrder(const FEvsPartyMember& Member, EEvsPartyOrder Global)
 {
 	return Member.bHasOrder ? Member.Order : Global;
@@ -2381,6 +2423,79 @@ bool EvsParty::SetRole(FEvsPartyRoster& Roster, int32 PersonId, FName RoleType, 
 	return true;
 }
 
+bool EvsParty::Validate(const FEvsPartyRoster& Roster, const TArray<FEvsUnitTypeDef>& Types, TArray<FString>& OutIssues)
+{
+	OutIssues.Reset();
+	TSet<int32> Seen;
+	int32 ProtagonistCount = 0;
+	for (const FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Member.PersonId <= 0)
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物ID %d は正しくありません（%s）"), Member.PersonId, *Member.Name));
+		}
+		bool bAlready = false;
+		Seen.Add(Member.PersonId, &bAlready);
+		if (bAlready)
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物 %d（%s）が名簿に二人います"), Member.PersonId, *Member.Name));
+		}
+		if (Member.Protagonist)
+		{
+			++ProtagonistCount;
+			if (Member.bHasOrder)
+			{
+				OutIssues.Add(FString::Printf(TEXT("主人公 %d に個別の号令が付いています"), Member.PersonId));
+			}
+		}
+		if (Member.Squad < 1 || Member.Squad > SquadCount)
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物 %d（%s）の組 %d は 1〜%d の外です"), Member.PersonId, *Member.Name, Member.Squad, SquadCount));
+		}
+		if (Types.Num() > 0 && !Types.ContainsByPredicate([&Member](const FEvsUnitTypeDef& Type) { return Type.Id == Member.UnitType; }))
+		{
+			OutIssues.Add(FString::Printf(TEXT("人物 %d（%s）の種類「%s」がありません"), Member.PersonId, *Member.Name, *Member.UnitType.ToString()));
+		}
+	}
+	if (ProtagonistCount != 1)
+	{
+		OutIssues.Add(FString::Printf(TEXT("主人公は一人のはずですが %d 人います"), ProtagonistCount));
+	}
+	return OutIssues.Num() == 0;
+}
+
+int32 EvsParty::Repair(FEvsPartyRoster& Roster)
+{
+	int32 Fixed = 0;
+	TSet<int32> Seen;
+	for (int32 Index = 0; Index < Roster.Members.Num();)
+	{
+		bool bAlready = false;
+		Seen.Add(Roster.Members[Index].PersonId, &bAlready);
+		if (bAlready)
+		{
+			Roster.Members.RemoveAt(Index);
+			++Fixed;
+			continue;
+		}
+		++Index;
+	}
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Member.Squad < 1 || Member.Squad > SquadCount)
+		{
+			Member.Squad = 1;
+			++Fixed;
+		}
+		if (Member.Protagonist && Member.bHasOrder)
+		{
+			Member.bHasOrder = false;
+			++Fixed;
+		}
+	}
+	return Fixed;
+}
+
 const TCHAR* EvsPartyView::SortName(EEvsPartySort Sort)
 {
 	switch (Sort)
@@ -2453,7 +2568,7 @@ int32 EvsPartyView::KeepSelection(const TArray<int32>& Rows, int32 SelectedPerso
 	return Rows.Num() > 0 ? Rows[0] : 0;
 }
 
-EvsGrowth::FExpResult EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId)
+EvsGrowth::FExpResult EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId, const FEvsGrowthTable& Table)
 {
 	FExpResult Result;
 	if (KillerPersonId > 0)
@@ -2462,7 +2577,7 @@ EvsGrowth::FExpResult EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp, in
 		if (Killer && Killer->bMercenary && Killer->State == EEvsMemberState::Active)
 		{
 			Result.MercenaryPersonId = KillerPersonId;
-			Result.RankUps = AddRankExp(*Killer, Exp);
+			Result.RankUps = AddRankExp(*Killer, Exp, Table);
 			return Result;
 		}
 	}
@@ -2470,66 +2585,69 @@ EvsGrowth::FExpResult EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp, in
 	{
 		if (Member.Protagonist && Member.State == EEvsMemberState::Active)
 		{
-			Result.HeroLevelUps = AddExp(Member, Exp);
+			Result.HeroLevelUps = AddExp(Member, Exp, Table);
 			break;
 		}
 	}
 	return Result;
 }
 
-int32 EvsGrowth::RankExpToNext(int32 Rank)
+const FEvsMercRankDef* EvsGrowth::RankDef(const FEvsGrowthTable& Table, int32 Rank)
 {
-	return 50 * Rank * Rank;	// 【暫定】仮の値
+	if (Table.MercRanks.Num() == 0)
+	{
+		return nullptr;
+	}
+	return &Table.MercRanks[FMath::Clamp(Rank, 1, Table.MercRanks.Num()) - 1];
 }
 
-int32 EvsGrowth::AddRankExp(FEvsPartyMember& Member, int32 Exp)
+int32 EvsGrowth::RankForExp(const FEvsGrowthTable& Table, int32 Exp)
 {
-	if (Exp <= 0 || Member.Rank >= MaxRank)
+	int32 Rank = 1;
+	for (const FEvsMercRankDef& Def : Table.MercRanks)
+	{
+		if (Def.MinExp <= Exp)
+		{
+			Rank = Def.Rank;
+		}
+	}
+	return Rank;
+}
+
+int32 EvsGrowth::AddRankExp(FEvsPartyMember& Member, int32 Exp, const FEvsGrowthTable& Table)
+{
+	const FEvsMercRankDef* Current = RankDef(Table, Member.Rank);
+	if (Exp <= 0 || !Current)
 	{
 		return 0;
 	}
-	int32 Ups = 0;
-	int64 Pool = static_cast<int64>(Member.RankExp) + Exp;
-	while (Member.Rank < MaxRank && Pool >= RankExpToNext(Member.Rank))
-	{
-		Pool -= RankExpToNext(Member.Rank);
-		++Member.Rank;
-		++Ups;
-	}
-	Member.RankExp = Member.Rank >= MaxRank ? 0 : static_cast<int32>(Pool);
+	Member.Rank = Current->Rank;
+	const int64 Floor = FMath::Max<int64>(Member.RankExp, Current->MinExp);
+	const int32 Total = static_cast<int32>(FMath::Min<int64>(Floor + Exp, Table.MercExpCap));
+	const int32 NewRank = FMath::Max(Member.Rank, RankForExp(Table, Total));
+	const int32 Ups = NewRank - Member.Rank;
+	Member.Rank = NewRank;
+	Member.RankExp = Total;
 	return Ups;
 }
 
-namespace
+FString EvsGrowth::RankName(const FEvsGrowthTable& Table, int32 Rank)
 {
-	// 傭兵の階級ごとの体力と名前（原作の表。DEC-213）。
-	constexpr float RankHpTable[EvsGrowth::MaxRank] = { 700.f, 800.f, 850.f, 900.f, 950.f, 1000.f, 1100.f, 1200.f, 1500.f, 1800.f };
-	const TCHAR* const RankNameTable[EvsGrowth::MaxRank] = { TEXT("兵士"), TEXT("剣士"), TEXT("戦士"), TEXT("重戦士"), TEXT("闘士"),
-		TEXT("重闘士"), TEXT("騎士"), TEXT("重騎士"), TEXT("聖騎士"), TEXT("ゴッドハンド") };
+	const FEvsMercRankDef* Def = RankDef(Table, Rank);
+	return Def ? Def->Name : FString();
 }
 
-float EvsGrowth::RankMaxHp(int32 Rank)
+TArray<int32> EvsGrowth::HireRanks(const FEvsGrowthTable& Table)
 {
-	return RankHpTable[FMath::Clamp(Rank, 1, MaxRank) - 1];
-}
-
-float EvsGrowth::RankScale(int32 Rank)
-{
-	return RankMaxHp(Rank) / RankHpTable[0];
-}
-
-FString EvsGrowth::RankName(int32 Rank)
-{
-	return RankNameTable[FMath::Clamp(Rank, 1, MaxRank) - 1];
-}
-
-float EvsGrowth::MemberScale(const FEvsPartyMember& Member)
-{
-	if (Member.bMercenary)
+	TArray<int32> Ranks;
+	for (const FEvsMercRankDef& Def : Table.MercRanks)
 	{
-		return RankScale(Member.Rank);
+		if (Def.HirePrice > 0)
+		{
+			Ranks.Add(Def.Rank);
+		}
 	}
-	return 1.f;
+	return Ranks;
 }
 
 void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs)
@@ -2561,15 +2679,22 @@ void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const TArray<FName>& Sp
 	}
 }
 
-FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs)
+FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs, const FEvsGrowthTable& Growth)
 {
 	const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
-	FEvsUnitSpawnParams Params = MakeSpawnParams(Type, TypeIndex, Member.Level, BehaviorIndex, Bonus, EvsGrowth::MemberScale(Member));
-	AddSpells(Params, EvsScroll::SpellsOf(Member, &Type), SpellDefs);	// 種類の魔法に、巻物で覚えた魔法を足す（DEC-224）
-	if (Member.bMercenary)
+	// 傭兵の体力・強さ・守り・速さは、階級の表の値（原作）。種類の値の代わりに使い、装備の分を足す。
+	FEvsUnitTypeDef Adjusted;
+	const FEvsMercRankDef* Rank = Member.bMercenary ? EvsGrowth::RankDef(Growth, Member.Rank) : nullptr;
+	if (Rank)
 	{
-		Params.MaxHp = EvsGrowth::RankMaxHp(Member.Rank) + Bonus.MaxHp;
+		Adjusted = Type;
+		Adjusted.MaxHp = Rank->Hp;
+		Adjusted.Attack = Rank->Strength;
+		Adjusted.Defense = Rank->Defense;
+		Adjusted.Agility = Rank->Agility;
 	}
+	FEvsUnitSpawnParams Params = MakeSpawnParams(Rank ? Adjusted : Type, TypeIndex, Member.Level, BehaviorIndex, Bonus, 1.f);
+	AddSpells(Params, EvsScroll::SpellsOf(Member, &Type), SpellDefs);	// 種類の魔法に、巻物で覚えた魔法を足す（DEC-224）
 	if (Member.Protagonist)
 	{
 		const EvsGrowth::FHeroGrowth Growth = EvsGrowth::HeroGrowth(Member.Level);
@@ -2709,9 +2834,10 @@ int32 EvsBall::PickTarget(const FVector& Origin, const FVector2D& Forward, const
 
 float EvsBall::Damage(const FEvsItemDef& Ball, float TargetDefense, bool bTargetEvil)
 {
-	const float Raw = Ball.BallIgnoresDefense ? Ball.BallDamage : Ball.BallDamage - FMath::Max(0.f, TargetDefense) * 0.5f;
-	const float Base = FMath::Max(1.f, FMath::RoundToFloat(Raw));
-	return bTargetEvil ? FMath::RoundToFloat(Base * FMath::Max(1.f, Ball.EvilMultiplier)) : Base;
+	// 邪悪の倍率は、守りを引く前の威力に掛ける（利用者の決定 2026-12-05。DEC-236）。守りの高い邪悪な敵にも効くように。
+	const float Power = Ball.BallDamage * (bTargetEvil ? FMath::Max(1.f, Ball.EvilMultiplier) : 1.f);
+	const float Raw = Ball.BallIgnoresDefense ? Power : Power - FMath::Max(0.f, TargetDefense) * 0.5f;
+	return FMath::Max(1.f, FMath::RoundToFloat(Raw));
 }
 
 TArray<const FEvsItemDef*> EvsBall::Owned(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items)

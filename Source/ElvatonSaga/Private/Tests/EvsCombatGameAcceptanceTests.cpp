@@ -48,14 +48,16 @@ bool FEvsCombatGameAcceptEvilTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("デスマスクに邪悪の印がある"), DeathMask->Evil);
 	const float DeathMaskBoa = EvsBall::Damage(*Boa, DeathMask->Defense, true);
 	const float PlainBoa = EvsBall::Damage(*Boa, DeathMask->Defense, false);
-	TestEqual(TEXT("ボアのたねの被害は、デスマスクにはふつうの敵（同じ守り）の 3 倍"), DeathMaskBoa, PlainBoa * 3.f);
+	// 3 倍してから守りを引く（DEC-236）：デスマスク（守り 76）には 30 × 3 − 38 = 52、ふつうの敵なら最低 1。
+	TestEqual(TEXT("ボアのたねの被害は、デスマスクには 威力 × 3 − 守り ÷ 2"), DeathMaskBoa, FMath::Max(1.f, FMath::RoundToFloat(Boa->BallDamage * 3.f - DeathMask->Defense * 0.5f)));
+	TestTrue(TEXT("デスマスクには、同じ守りのふつうの敵より大きく効く"), DeathMaskBoa > PlainBoa * 3.f);
 
 	// 全種類について：邪悪の印のある敵だけボアのたねが 3 倍、アダンのみは変わらず、けむりだまはいつも 200。
 	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
 	{
 		const float PlainBoaDamage = EvsBall::Damage(*Boa, Type.Defense, false);
 		TestEqual(*FString::Printf(TEXT("%s へのボアのたね（邪悪の印 %s）"), *Type.Id.ToString(), Type.Evil ? TEXT("あり") : TEXT("なし")),
-			EvsBall::Damage(*Boa, Type.Defense, Type.Evil), Type.Evil ? PlainBoaDamage * 3.f : PlainBoaDamage);
+			EvsBall::Damage(*Boa, Type.Defense, Type.Evil), Type.Evil ? FMath::Max(1.f, FMath::RoundToFloat(Boa->BallDamage * 3.f - FMath::Max(0.f, Type.Defense) * 0.5f)) : PlainBoaDamage);
 		TestEqual(*FString::Printf(TEXT("%s へのアダンのみは邪悪の印で変わらない"), *Type.Id.ToString()),
 			EvsBall::Damage(*Adan, Type.Defense, Type.Evil), EvsBall::Damage(*Adan, Type.Defense, false));
 		TestEqual(*FString::Printf(TEXT("%s へのけむりだまは守りも邪悪の印も関わらず 200"), *Type.Id.ToString()),

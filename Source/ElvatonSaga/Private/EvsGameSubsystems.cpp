@@ -1,6 +1,8 @@
 #include "EvsGameSubsystems.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsGameRules.h"
+#include "EvsGameFramework.h"
+#include "Engine/World.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -42,6 +44,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	FEvsScenarioDef ScenarioDef;
 	FEvsBattleTalkFile TalkFile;
 	FEvsSpellFile SpellFile;
+	FEvsHeroLevelFile HeroLevelFile;
+	FEvsMercRankFile MercRankFile;
+	ReadJsonFile(Directory / TEXT("hero_level.json"), HeroLevelFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("mercenary_ranks.json"), MercRankFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("items.json"), ItemFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("spells.json"), SpellFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("battle_talk.json"), TalkFile, OutErrors);
@@ -63,6 +69,41 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Scenario = MoveTemp(ScenarioDef);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);
+	Growth.HeroLevelFirstExp = MoveTemp(HeroLevelFile.LevelFirstExp);
+	Growth.MercExpCap = MercRankFile.ExpCap;
+	Growth.MercRanks = MoveTemp(MercRankFile.Ranks);
+	// 成長の表の検査：足りないものを黙って補わない。
+	if (Growth.HeroLevelFirstExp.Num() != EvsGrowth::MaxLevel)
+	{
+		OutErrors.Add(FString::Printf(TEXT("hero_level.json: levelFirstExp は %d 個（レベル 1〜%d）にしてください（いまは %d 個）"), EvsGrowth::MaxLevel, EvsGrowth::MaxLevel, Growth.HeroLevelFirstExp.Num()));
+	}
+	for (int32 Index = 0; Index < Growth.HeroLevelFirstExp.Num(); ++Index)
+	{
+		if (Growth.HeroLevelFirstExp[Index] <= (Index == 0 ? 0 : Growth.HeroLevelFirstExp[Index - 1]) || Growth.HeroLevelFirstExp[Index] > EvsGrowth::MaxExp)
+		{
+			OutErrors.Add(FString::Printf(TEXT("hero_level.json: levelFirstExp[%d] は、前より大きく %d 以下の値にしてください"), Index, EvsGrowth::MaxExp));
+			break;
+		}
+	}
+	if (Growth.MercRanks.Num() != EvsGrowth::MaxRank)
+	{
+		OutErrors.Add(FString::Printf(TEXT("mercenary_ranks.json: ranks は %d 個にしてください（いまは %d 個）"), EvsGrowth::MaxRank, Growth.MercRanks.Num()));
+	}
+	for (int32 Index = 0; Index < Growth.MercRanks.Num(); ++Index)
+	{
+		const FEvsMercRankDef& Rank = Growth.MercRanks[Index];
+		const bool bBadOrder = Rank.Rank != Index + 1 || (Index == 0 ? Rank.MinExp != 0 : Rank.MinExp <= Growth.MercRanks[Index - 1].MinExp);
+		const bool bBadHire = Rank.HirePrice < 0 || (Rank.HirePrice > 0 && (Rank.HireStartExp < Rank.MinExp || (Index + 1 < Growth.MercRanks.Num() && Rank.HireStartExp >= Growth.MercRanks[Index + 1].MinExp)));
+		if (bBadOrder || bBadHire || Rank.Hp <= 0.f || Rank.Name.IsEmpty())
+		{
+			OutErrors.Add(FString::Printf(TEXT("mercenary_ranks.json: 階級 %d の値が正しくありません（階級は 1 から順に、経験値の下限は増える一方、雇える階級の始めの経験値はその階級の内）"), Index + 1));
+			break;
+		}
+	}
+	if (Growth.MercRanks.Num() > 0 && Growth.MercExpCap < Growth.MercRanks.Last().MinExp)
+	{
+		OutErrors.Add(TEXT("mercenary_ranks.json: expCap は、最上の階級の下限以上にしてください"));
+	}
 	TSet<FName> SpellIds;
 	for (const FEvsSpellDef& Spell : Spells)
 	{
@@ -165,7 +206,8 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		// 説明書にある敵の性質（仕様書 05.07.04）の値の検査。
 		if (Type.WalkSpeedScale <= 0.f || Type.IntervalScale <= 0.f || Type.DealtDamageScale <= 0.f || Type.AggroKeepScale < 1.f
 			|| Type.StillAggroScale < 0.f || Type.StillAggroScale > 1.f || Type.DefenseEffectScale < 0.f || Type.DefenseEffectScale > 1.f
-			|| Type.BackDamageScale < 0.f || Type.LeashM < 0.f || Type.HiddenRevealM < 0.f || Type.SoundRangeM < 0.f || Type.SpellStartM < 0.f)
+			|| Type.BackDamageScale < 0.f || Type.LeashM < 0.f || Type.HiddenRevealM < 0.f || Type.SoundRangeM < 0.f || Type.SpellStartM < 0.f
+			|| Type.EyeShotRangeM < 0.f || Type.EyeShotDamageScale <= 0.f)
 		{
 			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の敵の性質の値が正しくありません（倍率は 0 より大きく、見失う距離の倍率は 1 以上、止まっている相手に気づく倍率・守りを効かせる割合は 0〜1）"), *Type.Id.ToString()));
 		}
@@ -908,9 +950,25 @@ bool UEvsPartySubsystem::SelectPerson(int32 PersonId)
 	return true;
 }
 
+void UEvsPartySubsystem::CycleRecruitTier(int32 Direction, const TArray<int32>& HireRanks)
+{
+	if (HireRanks.Num() == 0)
+	{
+		return;
+	}
+	const int32 At = HireRanks.IndexOfByKey(RecruitTier);
+	const int32 Next = ((At == INDEX_NONE ? 0 : At) + (Direction >= 0 ? 1 : -1) + HireRanks.Num()) % HireRanks.Num();	// 端では反対の端へ回る
+	RecruitTier = HireRanks[Next];
+}
+
 EvsGrowth::FExpResult UEvsPartySubsystem::AwardExp(int32 Exp, int32 KillerPersonId)
 {
-	const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Exp, KillerPersonId);
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master)
+	{
+		return EvsGrowth::FExpResult();	// 表が無ければ配らない（成長の表はマスターデータ）
+	}
+	const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Exp, KillerPersonId, Master->Get().Growth);
 	if (Exp > 0)
 	{
 		OnChanged.Broadcast();
@@ -1203,6 +1261,18 @@ bool UEvsQuestSubsystem::Report(FName QuestId, FString& OutMessage)
 		OutMessage = TEXT("報告できるクエストがありません");
 		return false;
 	}
+	// 報酬の品が持ち物に入らないとき（同じ品は 99 個まで）は、報告を受けない。受けると、品だけが消えてクエストが済みになる（仕様書 10.10.02）。
+	// 集めるクエストの渡す品と報酬の品が同じなら、渡した後の数で数える。
+	if (Inventory && !Def->RewardItem.IsNone() && Def->RewardItemCount > 0)
+	{
+		const int32 Handover = (Def->Kind == EEvsQuestKind::Collect && Def->TargetItem == Def->RewardItem) ? FMath::Max(1, Def->TargetCount) : 0;
+		const int32 Held = FMath::Max(0, Inventory->GetCount(Def->RewardItem) - Handover);
+		if (!EvsInventory::HasRoom(Inventory->GetState(), Def->RewardItem, Def->RewardItemCount) && Held + Def->RewardItemCount > EvsInventory::MaxStack)
+		{
+			OutMessage = FString::Printf(TEXT("%s：持ち物がいっぱいで、報酬の品を受け取れません（同じ品は %d 個まで）"), *Def->Title, EvsInventory::MaxStack);
+			return false;
+		}
+	}
 	// 集める：渡す品物がそろっているかを、報告のときにもう一度確かめる（持ち物が減っていれば進行中へ戻す）。
 	if (Def->Kind == EEvsQuestKind::Collect)
 	{
@@ -1280,7 +1350,22 @@ void UEvsQuestSubsystem::GrantReward(const FEvsQuestDef& Def)
 	}
 	if (UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>())
 	{
-		Party->AwardExp(Def.RewardExp);
+		const EvsGrowth::FExpResult Exp = Party->AwardExp(Def.RewardExp);
+		if (Exp.HeroLevelUps > 0)
+		{
+			// 敵を倒したときと同じく、上がった強さをすぐ反映する（DEC-213。クエストの経験値では反映されていなかった）。
+			if (UEvsNoticeSubsystem* LevelNotice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>())
+			{
+				LevelNotice->Post(TEXT("主人公のレベルが上がった"));
+			}
+			const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Party->GetRoster());
+			const UWorld* World = GameInstance->GetWorld();
+			AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+			if (Hero && GameMode)
+			{
+				GameMode->RefreshMemberStats(Hero->PersonId);
+			}
+		}
 	}
 	// 町の人の台詞を、クエストを終えた後のものへ変えられるように印を立てる（DEC-185）。
 	if (UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>())
