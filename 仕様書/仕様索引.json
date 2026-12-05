@@ -14533,7 +14533,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000468",
@@ -14547,8 +14547,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/04_宿屋/概要.md",
-      "sha256": "dcd2109695aa75e8f079d12da6dc354a13f1e70b77cc56feaf9f70afcb88b049",
-      "size_bytes": 5669
+      "sha256": "3b858cd499d768dcf236da07cb71580505b31f28a1108ab9ed747e8dd53f23f8",
+      "size_bytes": 5892
     },
     {
       "spec_id": "EVS-SPEC-000468",
@@ -14561,7 +14561,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001213"
@@ -14575,8 +14575,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/04_宿屋/01_利用条件と宿泊料.md",
-      "sha256": "5d040e086f1b7bb5f60c557895045a7a6350d5311e67cef5398393b82ba8ca54",
-      "size_bytes": 4475
+      "sha256": "28deeea49de5b881afb52b1b659e07200ebeeb2b9f4892af74437319f0d6884d",
+      "size_bytes": 4592
     },
     {
       "spec_id": "EVS-SPEC-000469",
@@ -14617,7 +14617,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001215"
@@ -14631,8 +14631,8 @@
       ],
       "decision_ids": [],
       "path": "12_経済/04_宿屋/03_同行者・時間経過の扱い.md",
-      "sha256": "a678587a08990c35a7b5b92d21b70ad4d35cd060ee3801b0a75878f00c21220f",
-      "size_bytes": 4460
+      "sha256": "bcd16953011f9b8a7054636db7555727a2b53517852a39495435a28a39b59091",
+      "size_bytes": 4845
     },
     {
       "spec_id": "EVS-SPEC-000471",
@@ -20406,7 +20406,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001361"
@@ -20420,8 +20420,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/01_セーブ/03_保存失敗・破損への対処.md",
-      "sha256": "ee71a620eae06552fe6aa065b0fdc012761ba1b51521db51af0cfcc7480e6417",
-      "size_bytes": 4072
+      "sha256": "9a0f0ec4e090627be5fa24d81bf71c17f6101c8142d38a6680d955ec4b0280d8",
+      "size_bytes": 4500
     },
     {
       "spec_id": "EVS-SPEC-000670",
@@ -20521,7 +20521,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001364"
@@ -20536,8 +20536,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/02_ロード/03_読み込み失敗時の扱い.md",
-      "sha256": "1091c520aeb161765b72c307c6d581d7ea7e891721caf0a774320963dd28cc52",
-      "size_bytes": 4114
+      "sha256": "aa5008bbc6a7c144bef989afe2b9c7dce266c00d3e9fdaba84c3779f772bf3e7",
+      "size_bytes": 4433
     },
     {
       "spec_id": "EVS-SPEC-000674",
@@ -20985,7 +20985,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001376"
@@ -21000,8 +21000,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/06_ゲーム進行データ/03_進行データの整合性.md",
-      "sha256": "9e2384014bdd08bb2e0fd805150d8151f39c6d5a4df5c8ffeddb22066d79434e",
-      "size_bytes": 4130
+      "sha256": "306daa8fd8244f4be3626469ed4475d7d771ff0f4f87ef9ed29965e806810fef",
+      "size_bytes": 4579
     },
     {
       "spec_id": "EVS-SPEC-000690",
@@ -21101,7 +21101,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001379"
@@ -21116,8 +21116,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/07_バージョン間互換性/03_非対応データの扱い.md",
-      "sha256": "0b90951b5e09b8b454cd8985dce3ed4b895093e095b2cb895bbc92ddf9eb003b",
-      "size_bytes": 4164
+      "sha256": "36230303806a52f4a8a4093a4e17e675d61ff1d4ed29c0cb85ce8a48fab96055",
+      "size_bytes": 4445
     },
     {
       "spec_id": "EVS-SPEC-000694",
@@ -39675,8 +39675,8 @@
         "DEC-229"
       ],
       "path": "07_戦闘/13_状態異常/05_デスアイの即死の目.md",
-      "sha256": "b909ab6f2f30c9a007b377be4aaabea934fc1c651d4cc570bef19da0e87fea42",
-      "size_bytes": 4785
+      "sha256": "031cbbb83bcf4e4c8a819be2529ff15a3d7de4a58ff1b1aedbdf1a64cd0917da",
+      "size_bytes": 5139
     },
     {
       "spec_id": "EVS-SPEC-001522",

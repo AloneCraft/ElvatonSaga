@@ -277,6 +277,11 @@ namespace
 			D.TimeOfDayHours = Progress->TimeOfDayHours;
 			D.DayIndex = Progress->DayIndex;
 			D.PartyOrder = Units->GetPartyOrder();
+			// 行動プログラム（編集画面で作ったものを含む）も記録に入る（EvsGameSubsystems の記録の作り）。
+			if (const UEvsBehaviorEditSubsystem* Behaviors = Party->GetGameInstance()->GetSubsystem<UEvsBehaviorEditSubsystem>())
+			{
+				D.Behaviors = Behaviors->GetPrograms();
+			}
 			return D;
 		}
 
@@ -828,6 +833,8 @@ bool FEvsSvsWorldRoundTripTest::RunTest(const FString& Parameters)
 	FString OddJson;
 	EvsSave::ToJson(Odd, OddJson);
 	TestTrue(TEXT("範囲の外の値の記録を置ける"), SvsWrite(SvsPath(1), OddJson));
+	// 負の日は、読み込みで範囲へ収めて警告を 1 回出す（保存のありえない値は範囲へ収めて読む。利用者の決定 2026-12-06）。
+	AddExpectedMessage(TEXT("保存データのありえない値を 1 件、範囲へ収めて読みました"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	TestTrue(FString::Printf(TEXT("範囲の外の時刻と日の記録も読める（%s）"), *Message), Rig.GameMode->LoadFromSlotIndex(1, Message));
 	TestTrue(TEXT("時刻は 0 以上 24 未満に収まる"), Rig.Progress->TimeOfDayHours >= 0.0 && Rig.Progress->TimeOfDayHours < 24.0);
 	TestTrue(TEXT("日は 0 以上に収まる"), Rig.Progress->DayIndex >= 0);
