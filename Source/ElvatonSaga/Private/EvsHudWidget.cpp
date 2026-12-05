@@ -998,7 +998,10 @@ void SEvsHudWidget::BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows
 				MpText += FString::Printf(TEXT("（%s）"), *Names);	// 状態の名前（DEC-226）
 			}
 		}
-		OutRows.Add(FString::Printf(TEXT("%s%s%s  Lv %d  %d 組  %s  号令：%s%s%s"), *Member->Name, *MpText, Member->bMercenary ? *FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(Member->Rank)) : TEXT(""), Member->Level, Member->Squad, *Member->Role,
+		const UGameInstance* RankGameInstance = World->GetGameInstance();
+		const UEvsMasterDataSubsystem* RankMaster = RankGameInstance ? RankGameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+		const FString RankText = (Member->bMercenary && RankMaster) ? FString::Printf(TEXT("（傭兵・%s）"), *EvsGrowth::RankName(RankMaster->Get().Growth, Member->Rank)) : FString();
+		OutRows.Add(FString::Printf(TEXT("%s%s%s  Lv %d  %d 組  %s  号令：%s%s%s"), *Member->Name, *MpText, *RankText, Member->Level, Member->Squad, *Member->Role,
 			EvsParty::OrderName(EvsParty::EffectiveOrder(*Member, Global)), Member->bHasOrder ? TEXT("（個別）") : TEXT(""), State));
 	}
 	if (First + Window < Rows.Num())

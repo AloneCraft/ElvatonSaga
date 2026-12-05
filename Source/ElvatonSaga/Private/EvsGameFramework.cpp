@@ -261,7 +261,14 @@ FString AEvsServicePoint::GetLabel() const
 		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : TEXT("店");
 	if (Def.Kind == EEvsServiceKind::Recruiter)
 	{
-		// 雇う前に維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
+		// 雇う前に、選んでいる値段の段と維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
+		const UEvsPartySubsystem* TierParty = GetGameSubsystem<UEvsPartySubsystem>(this);
+		const UEvsMasterDataSubsystem* TierMaster = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+		const FEvsMercRankDef* Tier = (TierParty && TierMaster) ? EvsGrowth::RankDef(TierMaster->Get().Growth, TierParty->GetRecruitTier()) : nullptr;
+		if (Tier)
+		{
+			return FString::Printf(TEXT("%s（%s・E で雇う・←→ で段を選ぶ：%s %d・いじひ 1 日 %d から）"), *Def.Name, Kind, *Tier->Name, Tier->HirePrice, EvsServices::UpkeepFor(Tier->Rank));
+		}
 		return FString::Printf(TEXT("%s（%s・E で使う・いじひ 1 日 %d から）"), *Def.Name, Kind, EvsServices::UpkeepFor(1));
 	}
 	return FString::Printf(TEXT("%s（%s・E で使う）"), *Def.Name, Kind);
@@ -456,7 +463,7 @@ void AEvsPlayerCharacter::RegisterUnit()
 		UE_LOG(LogEvsGame, Error, TEXT("主人公の単位の種類がマスターデータにありません。主人公を人物として登録できません"));
 		return;
 	}
-	FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Protagonist, INDEX_NONE, Master->Get().Items, Master->Get().Spells);
+	FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Protagonist, INDEX_NONE, Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
 	Params.PersonId = Protagonist->PersonId;
 	Params.Team = EEvsTeam::Ally;
 	Params.Location = GetFeetLocation();
@@ -2173,6 +2180,12 @@ void AEvsPlayerController::OnTabNext()
 			}
 			return;
 		}
+		// 遊んでいる間の ←→：雇い場で雇うときの値段の段を選ぶ（原作どおり。【仮】キー）。
+		if (Flow->GetState().Screen == EEvsScreen::Playing && !IsCommandWindowOpen())
+		{
+			CycleRecruitTierByKey(1);
+			return;
+		}
 		// 店の一覧では ←→ で「かう」と「うる」を切り替える（DEC-184）。
 		if (!Flow->ToggleShopSelling())
 		{
@@ -2198,11 +2211,31 @@ void AEvsPlayerController::OnTabPrev()
 			}
 			return;
 		}
+		if (Flow->GetState().Screen == EEvsScreen::Playing && !IsCommandWindowOpen())
+		{
+			CycleRecruitTierByKey(-1);
+			return;
+		}
 		if (!Flow->ToggleShopSelling())
 		{
 			Flow->CycleTab(-1);
 			EndScrollTarget();
 		}
+	}
+}
+
+void AEvsPlayerController::CycleRecruitTierByKey(int32 Direction)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party || !Master)
+	{
+		return;
+	}
+	Party->CycleRecruitTier(Direction, EvsGrowth::HireRanks(Master->Get().Growth));
+	if (const FEvsMercRankDef* Tier = EvsGrowth::RankDef(Master->Get().Growth, Party->GetRecruitTier()))
+	{
+		Notify(FString::Printf(TEXT("雇うときの値段の段：%s（%d）"), *Tier->Name, Tier->HirePrice));
 	}
 }
 
@@ -2814,7 +2847,10 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 			{
 				continue;
 			}
-			if (!EvsServices::Hire(Roster, Items, *Person, Error))
+			// 値段の段は、遊んでいる間に ←→ で選んでおく（原作どおり、雇うときに段を選ぶ）。
+			const int32 Tier = Party->GetRecruitTier();
+			const FEvsMercRankDef* TierDef = EvsGrowth::RankDef(Master->Get().Growth, Tier);
+			if (!EvsServices::Hire(Roster, Items, *Person, Master->Get().Growth, Tier, Error))
 			{
 				OutMessage = Def->Name + TEXT("：") + Error;
 				return false;
@@ -2822,7 +2858,7 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 			Party->SetRoster(Roster);
 			Inventory->SetState(Items);
 			SpawnMissingCompanions();
-			OutMessage = FString::Printf(TEXT("%s：%s を %d で雇った"), *Def->Name, *Person->Name, Person->HireCost);
+			OutMessage = FString::Printf(TEXT("%s：%s を %s の段（%d）で雇った"), *Def->Name, *Person->Name, TierDef ? *TierDef->Name : TEXT(""), TierDef ? TierDef->HirePrice : 0);
 			return true;
 		}
 		OutMessage = FString::Printf(TEXT("%s：いま雇える人はいません"), *Def->Name);
@@ -3572,7 +3608,7 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	{
 		return false;
 	}
-	const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Member, INDEX_NONE, Master->Get().Items, Master->Get().Spells);
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Member, INDEX_NONE, Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
 	int32 UnitId = 0;
 	AEvsPlayerCharacter* Hero = nullptr;
 	if (Member->Protagonist)
@@ -4054,7 +4090,7 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			UE_LOG(LogEvsGame, Error, TEXT("%s の単位の種類「%s」がありません。ワールドへ出せません"), *Member.Name, *Member.UnitType.ToString());
 			continue;
 		}
-		FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)), Master->Get().Items, Master->Get().Spells);
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)), Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;
 		const FVector2D Offset = ScatterOffset(Slot, 400.f);

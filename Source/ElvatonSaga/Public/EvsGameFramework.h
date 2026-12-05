@@ -250,6 +250,8 @@ private:
 	void OnMenu();
 	void OnTabNext();
 	void OnTabPrev();
+	// 遊んでいる間の ←→：雇い場で雇うときの値段の段（階級 1〜5）を次・前へ回し、選んだ段をお知らせへ出す。
+	void CycleRecruitTierByKey(int32 Direction);
 	void OnCursorUp();
 	void OnCursorDown();
 	void OnProgramPrev();
