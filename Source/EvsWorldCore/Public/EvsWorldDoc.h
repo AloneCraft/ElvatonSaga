@@ -253,9 +253,10 @@ namespace EvsWorldDocOps
 	// 新しい ID を発番する。番号は全種類共通で、二度と使わない。
 	EVSWORLDCORE_API FString IssueId(FEvsWorldDoc& Doc, const TCHAR* Prefix);
 
-	// 文書全体の制約を確かめる（02_意味データ.md「文書全体の制約」の 1・2・4・5・6）。
+	// 文書全体の制約を確かめる（02_意味データ.md「文書全体の制約」の 1〜7）。
 	// 違反を OutErrors へ足し、違反がなければ true を返す。
-	// 制約 3（門と接続の対応）と 7（建物の数）は「補完」が未実装のため、まだ確かめない。
+	// 制約 3（門と接続の 1 対 1）は重複と端でない町の門を、制約 7（建物の数）は種類ごとの上限超えを違反にする。
+	// 足りない門や建物は補完が足すので違反にしない（DEC-164）。
 	EVSWORLDCORE_API bool Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutErrors);
 
 	// 町座標 → 世界座標。

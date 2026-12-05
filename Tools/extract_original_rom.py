@@ -89,6 +89,75 @@ def entity_name(text, b9, y):
     return text.at(b9[0xE5B + y] | b9[0xF91 + y] << 8, name=True)
 
 
+def hero_level(thr, exp):
+    """主人公の経験値（24 ビット）からレベルを求める（区画 9 の命令 $9D0D を写した式）。
+    上の桁が $1000 に収まるまで右へずらし（ずらした回数 y）、表の値以上の数 x を数えて、レベル = x + 16*y（1 バイトで、256 以上は 0 から数え直す）。"""
+    m, y = exp, 0
+    while m >> 16 or (m & 0xFFFF) >= 0x1000:
+        m >>= 1
+        y += 1
+    x = sum(1 for t in thr if m >= t)
+    return (x + 16 * y) & 255
+
+
+def extract_growth_and_mercenaries(rom, text, source):
+    b9, b14, b15 = rom.bank(9), rom.bank(14), rom.bank(15)
+    # --- 主人公のレベル（区画 9。表の下位 $9D52・上位 $9DAC に 90 個。命令 $9D0D。能力の式は区画 14 の命令 $D461）
+    thr = [b9[0x1D52 + i] | b9[0x1DAC + i] << 8 for i in range(90)]
+    first, hi_bound = [], 10_900_000  # 24 ビットの上限の手前（レベルが 255 を超えて 0 に戻る前）まで、レベルは経験値に対して増え続ける
+    for lv in range(1, 256):
+        lo, hi = 0, hi_bound
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if hero_level(thr, mid) >= lv:
+                hi = mid
+            else:
+                lo = mid + 1
+        first.append(lo)
+    hero = {
+        'source': source,
+        'note': '主人公（レオン）のレベル。経験値は 24 ビット（命令 $D215 で足すだけで、上限は見つからなかった）。'
+                'レベルは表（thresholds、90 個）と「上の桁をずらす」規則で決まり、ずらした表の値は大きくなる。'
+                'levelFirstExp[i] は、レベル i+1 になる最小の経験値（命令 $9D0D を写した式で数えた。レベル 0 は経験値 0〜7）。'
+                '経験値 999,999 でレベル 200、レベル 255 を超えると 0 から数え直す。'
+                '能力は命令 $D461 の式：体力 = 800 + 16×レベル、強さ = 47 + (レベル+1)÷2、守り = 47 + レベル÷2、速さ = 55 + レベル（武器・防具の値は別に足す）',
+        'levelRule': {'shiftUntilBelow': 4096, 'levelFormula': 'count(thresholds <= shifted) + 16 * shiftCount', 'levelWrap': 256},
+        'thresholds': thr,
+        'levelFirstExp': first,
+        'levelAtExp999999': hero_level(thr, 999999),
+        'stats': {'hpBase': b14[0x147B] | b14[0x1481] << 8, 'hpPerLevel': 16, 'strengthBase': 47, 'defenseBase': 47, 'agilityBase': 55},
+    }
+    json.dump(hero, open(os.path.join(OUT_DIR, 'rom_hero_level.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, indent=1)
+
+    # --- 傭兵（階級は 1〜10。雇えるのは 1〜5）
+    ranks = text.list_from(0x8C6D, 10)
+    exp_tbl = [b15[0x76A + k] | b15[0x774 + k] << 8 for k in range(10)]  # 命令 $E758（階級を求める）・$E72E（雇う）
+    price = [b14[0x090 + k] | b14[0x095 + k] << 8 for k in range(5)]  # 命令 $C06A（雇う値段。店の文字と一致）
+    cap = b14[0x124E] | b14[0x1253] << 8
+    stats = [{'hp': b15[0x77D + r] | b15[0x787 + r] << 8, 'strength': b15[0x791 + r], 'defense': b15[0x79B + r], 'agility': b15[0x7A5 + r]}
+             for r in range(1, 11)]  # 命令 $B499（戦いの始めの体力）・$B3F7（強さ・守り・速さ）。階級 r の行は表の r 番目
+    mercs = []
+    for r in range(1, 11):
+        mercs.append({
+            'rank': r, 'name': ranks[r - 1],
+            'hirePrice': price[r - 1] if r <= 5 else None,
+            'hireStartExp': exp_tbl[r - 1] if r <= 5 else None,
+            'minExp': 0 if r == 1 else exp_tbl[r - 1],
+            **stats[r - 1],
+        })
+    json.dump({
+        'source': source,
+        'note': '傭兵の階級 1〜10。雇えるのは 1〜5（雇い場の値段と文字「へいし100G…とうし1600G」が一致）。'
+                '雇った傭兵の経験値の始めは hireStartExp（階級 1 は 5）。階級は経験値で決まり、minExp 以上で上がる（命令 $E758）。'
+                '経験値は戦うたびに敵の経験値の分だけ足され（命令 $D215）、expCap で止まる。'
+                '傭兵の名前は個別の初めの階級を持たず、雇った順に names を 1〜30 番目まで順に当てる（31 番目からは 1 番目へ戻る。命令 $E72E の $5E）。'
+                'names の 31・32 番目は使われない。stats は戦いのときの体力・強さ・守り・速さ（階級ごとに決まった値）',
+        'expCap': cap,
+        'ranks': mercs,
+        'names': text.list_from(0x85F8, 32),
+    }, open(os.path.join(OUT_DIR, 'rom_mercenaries.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, indent=1)
+
+
 def main():
     rom = Rom(sys.argv[1])
     text = Text(rom)
@@ -143,7 +212,8 @@ def main():
         'entities': [entity_name(text, b9, y) for y in range(185)],
     }
     json.dump(names, open(os.path.join(OUT_DIR, 'rom_names.json'), 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, indent=1)
-    print('書いた：rom_units.json（%d 行）・rom_items.json（%d 品）・rom_names.json' % (len(units), len(items)))
+    extract_growth_and_mercenaries(rom, text, source)
+    print('書いた：rom_hero_level.json・rom_mercenaries.json、rom_units.json（%d 行）・rom_items.json（%d 品）・rom_names.json' % (len(units), len(items)))
 
 
 if __name__ == '__main__':
