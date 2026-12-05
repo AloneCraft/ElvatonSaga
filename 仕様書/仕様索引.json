@@ -7703,7 +7703,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "方針を確定・詳細は設計案",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001038"
@@ -7724,8 +7724,8 @@
         "DEC-037"
       ],
       "path": "07_戦闘/01_戦闘開始・終了/01_戦闘へ移行する条件.md",
-      "sha256": "14efa629fa2215300cffe22529c89699712c29a0dfc9d98d664f83be416391ea",
-      "size_bytes": 6459
+      "sha256": "2d29bfbde2f4081ee4839d162d9ba223ada37d2d0dc93f205694c8ef1c3aee36",
+      "size_bytes": 7211
     },
     {
       "spec_id": "EVS-SPEC-000231",
@@ -8062,7 +8062,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001047"
@@ -8077,8 +8077,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/04_魔法攻撃/01_詠唱と発動条件.md",
-      "sha256": "48629c2fdfff0d338b1555145b604449c2cb11c750e998177b71c759c0c109fd",
-      "size_bytes": 4056
+      "sha256": "7f835e7aeecb6ed4472f442274c110fe11d9799916e08a0d58b68e810bed1b80",
+      "size_bytes": 4503
     },
     {
       "spec_id": "EVS-SPEC-000243",
@@ -8091,7 +8091,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001048"
@@ -8106,8 +8106,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/04_魔法攻撃/02_魔法の作用範囲.md",
-      "sha256": "2e4902ef67be5185a64953a48024525faabc21e36b666b8f2978b447e7940dd3",
-      "size_bytes": 4019
+      "sha256": "661d681658c0ed71e2cced2def683f5f2d17dbc47d502241b34bcbea697c7027",
+      "size_bytes": 4488
     },
     {
       "spec_id": "EVS-SPEC-000244",
@@ -8120,7 +8120,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001049"
@@ -8135,8 +8135,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/04_魔法攻撃/03_属性と効果判定.md",
-      "sha256": "61c4eddf013a1804dc848ae46931652b56cc3ed79eaa073518772426b86a9e40",
-      "size_bytes": 4067
+      "sha256": "ae24ad2e54319d3d9e7a395a1621665746842b8b4ed7849f38dcef8643587f5a",
+      "size_bytes": 4319
     },
     {
       "spec_id": "EVS-SPEC-000245",
@@ -8294,7 +8294,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001053"
@@ -8309,8 +8309,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/06_回避/01_回避の成立条件.md",
-      "sha256": "d6ad824da886974f3e373f891333a018f8d4d81f7a96050845f05594ce1bc87b",
-      "size_bytes": 3998
+      "sha256": "f564b64ffa34a0d8803174d47cc9c50d9e4f7a0ecc327ad406c92e7c3d489bc7",
+      "size_bytes": 4434
     },
     {
       "spec_id": "EVS-SPEC-000251",
@@ -8586,7 +8586,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001061"
@@ -8601,8 +8601,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/08_支援/03_効果の持続と重複.md",
-      "sha256": "dff30b0c46f324938a2e602808a10bc2f04dff9e8fcf5da4f508f6e369d3c1d7",
-      "size_bytes": 4706
+      "sha256": "7ca841f287f59a3b6cabf05ca15116dfdd3aae0f1bc32d00087829f2760a17f3",
+      "size_bytes": 5107
     },
     {
       "spec_id": "EVS-SPEC-000261",
@@ -8702,7 +8702,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001064"
@@ -8717,8 +8717,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/09_妨害/03_抵抗と解除.md",
-      "sha256": "7d91d1e30b25041db66374e9f9a608370262389684ddc683bed0708fc4486255",
-      "size_bytes": 4025
+      "sha256": "ebb378ce4b73ade20453502b38132ddd9eae624d5437031fb97abe2e8c8507c4",
+      "size_bytes": 4479
     },
     {
       "spec_id": "EVS-SPEC-000265",
@@ -9022,7 +9022,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001072"
@@ -9037,8 +9037,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/12_ダメージ計算/02_補正と計算順序.md",
-      "sha256": "75989b6dfb38b1e32f835c1bd02a2006aafa93bad759f23934631f04d3b29117",
-      "size_bytes": 4044
+      "sha256": "6646f2b5fa97fe7b84eafafd57f3993d03338ac5552bc4ccda2a6ea068374e89",
+      "size_bytes": 4575
     },
     {
       "spec_id": "EVS-SPEC-000276",
@@ -9654,7 +9654,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001087"
@@ -9668,8 +9668,8 @@
       ],
       "decision_ids": [],
       "path": "08_行動AI/01_状況認識/02_認識範囲と更新.md",
-      "sha256": "292df9219b0e1c0cd28ab80c090de2af73f5f53bf7d6442545ea9d296c3f9702",
-      "size_bytes": 3942
+      "sha256": "cb2c65c3a6ce94d5094d06eddc20535b7d3a18171f60e440423c56b916f2a468",
+      "size_bytes": 4366
     },
     {
       "spec_id": "EVS-SPEC-000297",
@@ -10299,7 +10299,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001104"
@@ -10314,8 +10314,8 @@
       ],
       "decision_ids": [],
       "path": "08_行動AI/07_経路探索/01_経路要求と移動条件.md",
-      "sha256": "8521d935f7422f54b4e686f5308b14328ee029af7e739d997f4269c3151f7ab5",
-      "size_bytes": 4144
+      "sha256": "abf0201543a66f1551b874447f93349f7c00188d996b0717c8a87b2ee7555eff",
+      "size_bytes": 4525
     },
     {
       "spec_id": "EVS-SPEC-000320",
@@ -10562,7 +10562,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001111"
@@ -10577,8 +10577,8 @@
       ],
       "decision_ids": [],
       "path": "08_行動AI/09_プレイヤーによるカスタマイズ/01_変更可能な行動設定.md",
-      "sha256": "3c00c9defa1e356511bf6ace9f6ef50381040c7340068378cc211aabcea0e5ef",
-      "size_bytes": 5042
+      "sha256": "9360733eba5e6a02386294515e08fd99ddd6717a7929bd641c5a8cb03e6fcdee",
+      "size_bytes": 5665
     },
     {
       "spec_id": "EVS-SPEC-000329",
@@ -16597,7 +16597,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001265"
@@ -16611,8 +16611,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/07_行動AI編集画面/02_ネスト構造の表示.md",
-      "sha256": "59387014d34622a2aea9f9baf2b17ae50e5f57c85191feb9b9e2cd136c0257e1",
-      "size_bytes": 5905
+      "sha256": "7fb02c80f228f1ed16330534e664f6be49b8e729cb8168e20a2647e154b380a2",
+      "size_bytes": 6348
     },
     {
       "spec_id": "EVS-SPEC-000540",
@@ -16625,7 +16625,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001266"
@@ -16639,8 +16639,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/07_行動AI編集画面/03_不正設定と適用結果の表示.md",
-      "sha256": "df37df5d14701541ea1db06b04202db557db69ad1169cb2585c1706f0cafa782",
-      "size_bytes": 5839
+      "sha256": "09a28b94e94e7ced63e479df81dd268ccbb0fd933f703ef4f698197c651edbf6",
+      "size_bytes": 6192
     },
     {
       "spec_id": "EVS-SPEC-000541",

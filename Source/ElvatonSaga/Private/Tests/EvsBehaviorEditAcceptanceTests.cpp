@@ -684,6 +684,8 @@ bool FEvsBehaviorEditAcceptanceLoopTest::RunTest(const FString& Parameters)
 		{
 			const FEvsBehaviorProgram MasterGuard = *Master->Get().Behaviors.FindByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("companion_guard"); });
 			Guard->Blocks[0].Then.Add(999);	// 存在しないブロック 999 を指す
+			// 成り立たない保存を使わないときの警告は、この試験が狙って出すもの（1 回）。
+			AddExpectedMessage(TEXT("は成り立たないので使いません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 			Edit->SetPrograms(Saved);
 			TestEqual(TEXT("(再評価) 使わなかった保存は 1 つ"), Edit->GetLoadErrors().Num(), 1);
 			TestTrue(TEXT("(再評価) 理由に、悪いブロック（1）と指す先（999）が出る"), Edit->GetLoadErrors().Num() == 1 && Mentions(Edit->GetLoadErrors()[0], { TEXT("ブロック 1"), TEXT("ブロック 999") }));

@@ -543,7 +543,7 @@ bool FEvsCombatAcceptEvadeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("速い相手はよけた"), Dodges > 0);
 	// 外れた分だけ当たりが減る：3 組とも約 20 ÷ 0.2 = 90〜100 回ほど攻撃し、当たった数 = 失った体力（1 回 1）。
 	const float FastTotal = FastLost + static_cast<float>(Dodges);
-	TestTrue(FString::Printf(TEXT("速い相手への攻撃は約 100 回のうち 15〜55% が外れた（当たり %.0f・外れ %d）"), FastLost, Dodges),
+	TestTrue(FString::Printf(TEXT("速い相手への攻撃は約 100 回のうち 15〜55%% が外れた（当たり %.0f・外れ %d）"), FastLost, Dodges),
 		FastTotal >= 70.f && FastTotal <= 105.f && Dodges >= FastTotal * 0.15f && Dodges <= FastTotal * 0.55f);
 	TestTrue(FString::Printf(TEXT("遅い相手・同じ速さの相手は、ほぼ全部当たる（%.0f・%.0f）"), SlowLost, EqualLost), SlowLost >= 70.f && EqualLost >= 70.f);
 	// 外れたら被害も毒も無い：毒を付ける攻撃が通った回数（被害が出た回数）と、付けた毒の数が一致する。
@@ -764,7 +764,9 @@ bool FEvsCombatAcceptSupportTest::RunTest(const FString& Parameters)
 			bEnded = !CbHasStatus(*Units, Out, EEvsStatusKind::AttackUp) && !CbHasStatus(*Units, Edge, EEvsStatusKind::AttackUp);
 		}
 		TestTrue(TEXT("残る支援役がいなければ、強化は時間（15 秒）で終わる"), bEnded);
-		TestEqual(TEXT("終わったら攻撃の倍率は 1"), Units->GetUnitAttackScale(Out), 1.f);
+		// 時間が尽きたフレームまでは効き目を数え、印はそのフレームの終わりに消える（ストップと同じ）。倍率は次のフレームで 1 に戻る。
+		TestWorld.Tick(1);
+		TestEqual(TEXT("終わった次のフレームで、攻撃の倍率は 1"), Units->GetUnitAttackScale(Out), 1.f);
 	}
 
 	// (3) 治療と強化の区別：治療は毒を 1 回に 1 段だけ軽くし、強化は付けない。毒は治療では「レクトコ」にならない（どくけしだけ）。
