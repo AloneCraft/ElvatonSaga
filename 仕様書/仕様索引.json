@@ -11364,7 +11364,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "未実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000357",
@@ -11378,8 +11378,8 @@
       ],
       "decision_ids": [],
       "path": "09_成長/04_技の習得/概要.md",
-      "sha256": "a87e259b8c58f4f2839909ae01b80351fa6fe9c64da488cfbbbc1fb05696edc7",
-      "size_bytes": 4957
+      "sha256": "52cd20fbd7f70c184a8d1d5aa1c65712073d0bd1b827f665c08f2f12a59e1246",
+      "size_bytes": 5168
     },
     {
       "spec_id": "EVS-SPEC-000357",
@@ -11588,7 +11588,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "未実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000365",
@@ -11602,8 +11602,8 @@
       ],
       "decision_ids": [],
       "path": "09_成長/06_熟練度/概要.md",
-      "sha256": "49e1d9fe6e4e6255cdc2d4544bde0860aa22245da5323db14e4603991f62cd51",
-      "size_bytes": 5057
+      "sha256": "e11b074fb6235f2ffbeec4f4366891d31b0efe99bc6532decb2e971733d079e5",
+      "size_bytes": 5246
     },
     {
       "spec_id": "EVS-SPEC-000365",
