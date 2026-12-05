@@ -1,0 +1,1290 @@
+// クエスト（13）・会話（03.05・14.10）・店（12.02〜12.05）の受入の試験。
+// 各節の「受入条件案」のうち、いまの実装（DEC-174・177・181・183・184・185・221・231）で外から確かめられるものを確かめる。
+// 確かめるのは外から見える結果だけ：進み具合の状態と数、お金と持ち物、画面の遷移、話者と台詞、保存と読み込みの往復、データの検査の結果。
+// 採っていない案（失敗・時限・繰り返し・排他の依頼・件数の上限・店の在庫と補充・営業時間・日付変更・噂・選択肢の分岐など）は、ここでは確かめない。
+// 物語・台詞・店の品・値段の中身は利用者がまだ決めていない（進捗管理の U1）ので、仮の値を決めてしまわないよう、中身の数値は確かめない（数える・形を確かめるだけ）。
+// 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Qts の頭を付ける。
+#include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "JsonObjectConverter.h"
+#include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "EvsGameRules.h"
+#include "EvsGameSubsystems.h"
+#include "EvsGameFramework.h"
+#include "EvsScreenFlowSubsystem.h"
+#include "EvsUnitSubsystem.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	const EAutomationTestFlags QtsFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+
+	FEvsPersonDef QtsPerson(int32 Id, const TCHAR* Name, bool bProtagonist, bool bInitiallyJoined = true, int32 HireCost = 0)
+	{
+		FEvsPersonDef Person;
+		Person.PersonId = Id;
+		Person.Name = Name;
+		Person.UnitType = TEXT("hero");
+		Person.Protagonist = bProtagonist;
+		Person.InitiallyJoined = bInitiallyJoined;
+		Person.HireCost = HireCost;
+		return Person;
+	}
+
+	// 倒す目標のクエスト（Type が空ならどの敵でも数える）。
+	FEvsQuestDef QtsKill(const TCHAR* Id, const TCHAR* Type, int32 Count, const TCHAR* Requires = TEXT(""))
+	{
+		FEvsQuestDef Def;
+		Def.Id = Id;
+		Def.Title = Id;
+		Def.Kind = EEvsQuestKind::KillCount;
+		Def.TargetUnitType = Type;
+		Def.TargetCount = Count;
+		Def.RequiresQuest = Requires;
+		Def.Giver = TEXT("g");
+		return Def;
+	}
+
+	bool QtsHasError(const TArray<FString>& Errors, const TCHAR* Part)
+	{
+		return Errors.ContainsByPredicate([Part](const FString& Error) { return Error.Contains(Part); });
+	}
+
+	int32 QtsEntries(const FEvsQuestLog& Log, FName Id)
+	{
+		int32 Count = 0;
+		for (const FEvsQuestProgress& Progress : Log.Quests)
+		{
+			Count += Progress.Id == Id ? 1 : 0;
+		}
+		return Count;
+	}
+
+	int32 QtsOwned(const FEvsInventoryState& Inventory, const TCHAR* Id)
+	{
+		return EvsInventory::GetCount(Inventory, FName(Id));
+	}
+
+	// 試験で作った記録の枠（「autotest_」の付いたもの）を消す。利用者の記録は触らない。
+	void QtsDeleteTestSlots()
+	{
+		for (int32 Index = 0; Index < EvsSave::SlotCount; ++Index)
+		{
+			IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(Index)), false, true, true);
+		}
+	}
+
+	// 試験用のゲーム世界と、よく使う仕組み。
+	struct FQtsRig
+	{
+		FTestWorldWrapper Wrapper;
+		UWorld* World = nullptr;
+		UGameInstance* GameInstance = nullptr;
+		AEvsGameMode* GameMode = nullptr;
+		UEvsScreenFlowSubsystem* Flow = nullptr;
+		UEvsMasterDataSubsystem* Master = nullptr;
+		UEvsInventorySubsystem* Inventory = nullptr;
+		UEvsQuestSubsystem* Quest = nullptr;
+		UEvsPartySubsystem* Party = nullptr;
+		UEvsProgressSubsystem* Progress = nullptr;
+		UEvsUnitSubsystem* Units = nullptr;
+
+		bool Open(FAutomationTestBase& Test)
+		{
+			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+			{
+				Wrapper.ForwardErrorMessages(&Test);
+				Wrapper.DestroyTestWorld(true);
+				return false;
+			}
+			World = Wrapper.GetTestWorld();
+			GameInstance = World->GetGameInstance();
+			GameMode = World->GetAuthGameMode<AEvsGameMode>();
+			Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+			Units = World->GetSubsystem<UEvsUnitSubsystem>();
+			Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+			Inventory = GameInstance ? GameInstance->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
+			Quest = GameInstance ? GameInstance->GetSubsystem<UEvsQuestSubsystem>() : nullptr;
+			Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+			Progress = GameInstance ? GameInstance->GetSubsystem<UEvsProgressSubsystem>() : nullptr;
+			const bool bReady = Test.TestNotNull(TEXT("進行役"), GameMode) && Test.TestNotNull(TEXT("画面の流れ"), Flow) && Test.TestNotNull(TEXT("人物の表"), Units)
+				&& Test.TestNotNull(TEXT("マスターデータ"), Master) && Test.TestNotNull(TEXT("持ち物"), Inventory) && Test.TestNotNull(TEXT("クエスト"), Quest)
+				&& Test.TestNotNull(TEXT("名簿"), Party) && Test.TestNotNull(TEXT("進行"), Progress);
+			if (!bReady)
+			{
+				Close(Test);
+				return false;
+			}
+			QtsDeleteTestSlots();
+			return true;
+		}
+
+		void Close(FAutomationTestBase& Test)
+		{
+			QtsDeleteTestSlots();
+			Wrapper.ForwardErrorMessages(&Test);
+			Wrapper.DestroyTestWorld(true);
+		}
+
+		EEvsQuestState State(const TCHAR* Id) const
+		{
+			const FEvsQuestProgress* P = EvsQuest::Find(Quest->GetLog(), FName(Id));
+			return P ? P->State : EEvsQuestState::Inactive;
+		}
+
+		int32 Count(const TCHAR* Id) const
+		{
+			const FEvsQuestProgress* P = EvsQuest::Find(Quest->GetLog(), FName(Id));
+			return P ? P->Count : 0;
+		}
+
+		int32 Gold() const { return Inventory->GetState().Gold; }
+
+		// お金と、品物を 1 種類だけ（無ければ空の持ち物）にそろえる。
+		void SetInventory(int32 Money, FName ItemId = NAME_None, int32 Num = 0)
+		{
+			FEvsInventoryState Next;
+			Next.Gold = Money;
+			if (!ItemId.IsNone() && Num > 0)
+			{
+				Next.Items.Add(ItemId, Num);
+			}
+			Inventory->SetState(Next);
+		}
+
+		// 話して依頼の画面が出て、それが QuestId なら受ける（受けた時点で目標を満たしていれば、報告待ちになっていてもよい）。
+		bool TalkAndAccept(const TCHAR* TalkerId, const TCHAR* QuestId)
+		{
+			FString Speaker, Line, Message;
+			const bool bOffered = GameMode->Talk(FName(TalkerId), Speaker, Line) && Flow->GetState().Screen == EEvsScreen::QuestOffer && Flow->GetState().OfferQuestId == FName(QuestId);
+			return bOffered && GameMode->AcceptQuestOffer(Message) && State(QuestId) != EEvsQuestState::Inactive;
+		}
+
+		// 依頼の画面が開いていれば断って閉じる。
+		void DeclineIfOffered()
+		{
+			FString Message;
+			if (Flow->GetState().Screen == EEvsScreen::QuestOffer)
+			{
+				GameMode->DeclineQuestOffer(Message);
+			}
+		}
+
+		void KillMany(const TCHAR* Type, int32 Times)
+		{
+			for (int32 Index = 0; Index < Times; ++Index)
+			{
+				Quest->NotifyKill(FName(Type));
+			}
+		}
+	};
+}
+
+// ================= クエスト =================
+
+// 13.02.01.01・13.02.03・13.03・13.04・13.05・13.07：状態の遷移と数え方、前提と輪の検査（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsQuestRulesTest, "Evs.Game.Quest.Acceptance.Rules", QtsFlags)
+bool FEvsQtsQuestRulesTest::RunTest(const FString& Parameters)
+{
+	// 受ける前の通知は数えず、記録も作らない。受けた後の分だけを数える（DEC-183）。
+	const FEvsQuestDef Hunt = QtsKill(TEXT("hunt"), TEXT("mon_a"), 3);
+	FEvsQuestLog Log;
+	TestFalse(TEXT("受ける前の撃破は数えない"), EvsQuest::NotifyKill(Log, Hunt, TEXT("mon_a")));
+	TestFalse(TEXT("受ける前の持ち物の更新は進めない"), EvsQuest::UpdateCollect(Log, Hunt, 5));
+	TestFalse(TEXT("受ける前の報酬は受け取れない"), EvsQuest::ClaimReward(Log, Hunt));
+	TestEqual(TEXT("受ける前は、進み具合の記録も作らない"), Log.Quests.Num(), 0);
+	TestTrue(TEXT("受けられる"), EvsQuest::Accept(Log, Hunt));
+	TestEqual(TEXT("受けた時点の数は 0（受ける前の分は残らない）"), EvsQuest::Find(Log, Hunt.Id)->Count, 0);
+	TestFalse(TEXT("受注要求の再送では二重に受けない"), EvsQuest::Accept(Log, Hunt));
+	TestEqual(TEXT("進み具合の記録は 1 件のまま"), QtsEntries(Log, Hunt.Id), 1);
+	TestFalse(TEXT("進行中の依頼は、もう出せない"), EvsQuest::IsOffered(Log, Hunt));
+
+	// 状態の遷移：進行中の報酬は受け取れない。報告待ちは受け直せない。報酬を受け取った後は何も動かない。
+	TestFalse(TEXT("進行中は報酬を受け取れない"), EvsQuest::ClaimReward(Log, Hunt));
+	TestEqual(TEXT("受け取れなかったとき、状態は進行中のまま"), EvsQuest::Find(Log, Hunt.Id)->State, EEvsQuestState::Active);
+	EvsQuest::NotifyKill(Log, Hunt, TEXT("mon_a"));
+	EvsQuest::NotifyKill(Log, Hunt, TEXT("mon_a"));
+	EvsQuest::NotifyKill(Log, Hunt, TEXT("mon_a"));
+	TestEqual(TEXT("目標に届くと報告待ち"), EvsQuest::Find(Log, Hunt.Id)->State, EEvsQuestState::Completed);
+	TestFalse(TEXT("報告待ちは受け直せない"), EvsQuest::Accept(Log, Hunt));
+	TestEqual(TEXT("受け直そうとしても、状態は報告待ちのまま"), EvsQuest::Find(Log, Hunt.Id)->State, EEvsQuestState::Completed);
+	TestFalse(TEXT("報告待ちの後に撃破が届いても数は増えない"), EvsQuest::NotifyKill(Log, Hunt, TEXT("mon_a")));
+	TestEqual(TEXT("数は目標で止まる"), EvsQuest::Find(Log, Hunt.Id)->Count, 3);
+	TestFalse(TEXT("報告待ちの間も、依頼としては出ない"), EvsQuest::IsOffered(Log, Hunt));
+	TestTrue(TEXT("報酬を受け取れる"), EvsQuest::ClaimReward(Log, Hunt));
+	TestFalse(TEXT("報告の連打でも二度は受け取れない"), EvsQuest::ClaimReward(Log, Hunt));
+	TestFalse(TEXT("受け取った後は受け直せない（繰り返しは無い）"), EvsQuest::Accept(Log, Hunt));
+	TestFalse(TEXT("受け取った後は撃破で動かない"), EvsQuest::NotifyKill(Log, Hunt, TEXT("mon_a")));
+	TestEqual(TEXT("受け取った後の状態"), EvsQuest::Find(Log, Hunt.Id)->State, EEvsQuestState::Rewarded);
+	TestFalse(TEXT("受け取った後は、依頼としても出ない"), EvsQuest::IsOffered(Log, Hunt));
+
+	// 同じ対象を指す依頼は、それぞれが自分の数で進む。種類を決めていない依頼はどの敵でも数える。別の種類の依頼は動かない。
+	const FEvsQuestDef HuntB = QtsKill(TEXT("hunt_b"), TEXT("mon_a"), 2);
+	const FEvsQuestDef Any = QtsKill(TEXT("hunt_any"), TEXT(""), 1);
+	const FEvsQuestDef Other = QtsKill(TEXT("hunt_other"), TEXT("mon_z"), 1);
+	const TArray<FEvsQuestDef> Group = { Hunt, HuntB, Any, Other };
+	FEvsQuestLog Shared;
+	for (const FEvsQuestDef& Def : Group)
+	{
+		EvsQuest::Accept(Shared, Def);
+	}
+	auto Kill = [&](const TCHAR* Type) { for (const FEvsQuestDef& Def : Group) { EvsQuest::NotifyKill(Shared, Def, FName(Type)); } };
+	Kill(TEXT("mon_a"));
+	TestTrue(TEXT("1 回の撃破で、同じ種類を指す 2 つの依頼がそれぞれ 1 進む"), EvsQuest::Find(Shared, Hunt.Id)->Count == 1 && EvsQuest::Find(Shared, HuntB.Id)->Count == 1);
+	TestEqual(TEXT("種類を決めていない依頼は、どの敵でも数えて報告待ちになる"), EvsQuest::Find(Shared, Any.Id)->State, EEvsQuestState::Completed);
+	TestEqual(TEXT("別の種類の依頼は動かない"), EvsQuest::Find(Shared, Other.Id)->Count, 0);
+	Kill(TEXT("mon_a"));
+	TestEqual(TEXT("目標の少ない依頼が先に報告待ちになる（もう一方は進行中のまま）"), EvsQuest::Find(Shared, HuntB.Id)->State, EEvsQuestState::Completed);
+	TestEqual(TEXT("もう一方は進行中のまま 2 / 3"), EvsQuest::Find(Shared, Hunt.Id)->Count, 2);
+	TestEqual(TEXT("報告待ちの数は再送で増えない"), EvsQuest::Find(Shared, Any.Id)->Count, 1);
+
+	// 集める：受けた後に、持っている数で進む（受ける前から持っている分も数える。DEC-183）。
+	FEvsQuestDef Gather;
+	Gather.Id = TEXT("gather");
+	Gather.Kind = EEvsQuestKind::Collect;
+	Gather.TargetItem = TEXT("potion");
+	Gather.TargetCount = 2;
+	FEvsQuestLog GatherLog;
+	EvsQuest::Accept(GatherLog, Gather);
+	TestTrue(TEXT("受けた時点で 5 個持っていれば、すぐ報告待ち"), EvsQuest::UpdateCollect(GatherLog, Gather, 5) && EvsQuest::Find(GatherLog, Gather.Id)->State == EEvsQuestState::Completed);
+	TestEqual(TEXT("数は目標で止まる"), EvsQuest::Find(GatherLog, Gather.Id)->Count, 2);
+	TestTrue(TEXT("0 個に減ると進行中へ戻り、数も 0"), EvsQuest::UpdateCollect(GatherLog, Gather, 0) && EvsQuest::Find(GatherLog, Gather.Id)->State == EEvsQuestState::Active && EvsQuest::Find(GatherLog, Gather.Id)->Count == 0);
+	EvsQuest::UpdateCollect(GatherLog, Gather, 2);
+	EvsQuest::ClaimReward(GatherLog, Gather);
+	TestFalse(TEXT("報酬を受け取った後は、持ち物が減っても進行中へ戻らない"), EvsQuest::UpdateCollect(GatherLog, Gather, 0));
+	TestEqual(TEXT("受け取った後の状態は変わらない"), EvsQuest::Find(GatherLog, Gather.Id)->State, EEvsQuestState::Rewarded);
+
+	// たどり着く・護衛：円の縁（距離＝半径）は中。半径は 0.5m を下回らない。
+	FEvsQuestDef Reach;
+	Reach.Id = TEXT("reach");
+	Reach.Kind = EEvsQuestKind::Reach;
+	Reach.TargetLocation = FVector2D(0.0, 45.0);
+	Reach.TargetRadiusM = 6.f;
+	FEvsQuestLog ReachLog;
+	EvsQuest::Accept(ReachLog, Reach);
+	TestFalse(TEXT("半径の外（6.01m）では進まない"), EvsQuest::NotifyLocation(ReachLog, Reach, FVector2D(0.0, 51.01)));
+	TestTrue(TEXT("半径のちょうど縁（6m）は中"), EvsQuest::NotifyLocation(ReachLog, Reach, FVector2D(0.0, 51.0)));
+	FEvsQuestDef Tiny = Reach;
+	Tiny.Id = TEXT("tiny");
+	Tiny.TargetRadiusM = 0.f;
+	EvsQuest::Accept(ReachLog, Tiny);
+	TestFalse(TEXT("半径 0 でも、0.5m の外では進まない"), EvsQuest::NotifyLocation(ReachLog, Tiny, FVector2D(0.0, 45.6)));
+	TestTrue(TEXT("半径 0 でも、0.5m の内では進む"), EvsQuest::NotifyLocation(ReachLog, Tiny, FVector2D(0.0, 45.4)));
+	FEvsQuestDef Talk;
+	Talk.Id = TEXT("talk");
+	Talk.Kind = EEvsQuestKind::Talk;
+	Talk.TargetTalker = TEXT("t1");
+	FEvsQuestLog TalkLog;
+	EvsQuest::Accept(TalkLog, Talk);
+	TestFalse(TEXT("話す：相手が空の通知では進まない"), EvsQuest::NotifyTalk(TalkLog, Talk, NAME_None));
+	TestFalse(TEXT("話す：別の人では進まない"), EvsQuest::NotifyTalk(TalkLog, Talk, TEXT("t2")));
+	TestTrue(TEXT("話す：相手で報告待ち"), EvsQuest::NotifyTalk(TalkLog, Talk, TEXT("t1")));
+	TestFalse(TEXT("話す：報告待ちの後に同じ相手へ話しても、何も変わらない"), EvsQuest::NotifyTalk(TalkLog, Talk, TEXT("t1")));
+
+	// 13.07 前提：候補 3 件（前提は一つずつ）。前提の報酬を受け取るまで、次は出ない（進行中・報告待ちでも出ない）。
+	const FEvsQuestDef A = QtsKill(TEXT("a"), TEXT("m"), 1);
+	const FEvsQuestDef B = QtsKill(TEXT("b"), TEXT("m"), 1, TEXT("a"));
+	const FEvsQuestDef C = QtsKill(TEXT("c"), TEXT("m"), 1, TEXT("b"));
+	const TArray<FEvsQuestDef> Chain = { A, B, C };
+	auto OfferedIds = [&Chain](const FEvsQuestLog& L)
+	{
+		FString Ids;
+		for (const FEvsQuestDef& Def : Chain)
+		{
+			Ids += EvsQuest::IsOffered(L, Def) ? Def.Id.ToString() : FString();
+		}
+		return Ids;
+	};
+	FEvsQuestLog ChainLog;
+	TestEqual(TEXT("始めは前提の無い a だけが出る"), OfferedIds(ChainLog), FString(TEXT("a")));
+	EvsQuest::Accept(ChainLog, A);
+	TestEqual(TEXT("a を進行中にすると、何も出ない"), OfferedIds(ChainLog), FString());
+	EvsQuest::NotifyKill(ChainLog, A, TEXT("m"));
+	TestEqual(TEXT("a が報告待ちでも、b は出ない"), OfferedIds(ChainLog), FString());
+	EvsQuest::ClaimReward(ChainLog, A);
+	TestEqual(TEXT("a の報酬を受け取ると b が出る（c はまだ）"), OfferedIds(ChainLog), FString(TEXT("b")));
+	EvsQuest::Accept(ChainLog, B);
+	EvsQuest::NotifyKill(ChainLog, B, TEXT("m"));
+	EvsQuest::ClaimReward(ChainLog, B);
+	TestEqual(TEXT("b の報酬を受け取ると c が出る"), OfferedIds(ChainLog), FString(TEXT("c")));
+	TestFalse(TEXT("報酬を受け取った b は、もう出ない"), EvsQuest::IsOffered(ChainLog, B));
+
+	// 循環の検査：3 件の輪・自分自身が前提、は、輪の中のすべての依頼 ID を理由に出す。分かれて合流する正常な形は通る。
+	TArray<FString> Errors;
+	const TArray<FEvsQuestDef> Ring = { QtsKill(TEXT("r1"), TEXT("m"), 1, TEXT("r3")), QtsKill(TEXT("r2"), TEXT("m"), 1, TEXT("r1")), QtsKill(TEXT("r3"), TEXT("m"), 1, TEXT("r2")) };
+	TestFalse(TEXT("3 件の輪は通らない"), EvsQuest::Validate(Ring, Errors));
+	TestTrue(TEXT("輪の中の依頼 ID（r1・r2・r3）がすべて理由に出る"), QtsHasError(Errors, TEXT("r1")) && QtsHasError(Errors, TEXT("r2")) && QtsHasError(Errors, TEXT("r3")));
+	Errors.Reset();
+	const bool bSelfOk = EvsQuest::Validate({ QtsKill(TEXT("self"), TEXT("m"), 1, TEXT("self")) }, Errors);
+	TestFalse(TEXT("自分自身が前提のクエストは通らない"), bSelfOk);
+	TestTrue(TEXT("理由に自分の ID が出る"), QtsHasError(Errors, TEXT("self")));
+	Errors.Reset();
+	TestTrue(TEXT("一つの前提から分かれる 2 件と、そこへ合流する 1 件は通る"),
+		EvsQuest::Validate({ QtsKill(TEXT("p"), TEXT("m"), 1), QtsKill(TEXT("d1"), TEXT("m"), 1, TEXT("p")), QtsKill(TEXT("d2"), TEXT("m"), 1, TEXT("p")), QtsKill(TEXT("j"), TEXT("m"), 1, TEXT("d1")) }, Errors) && Errors.Num() == 0);
+	return true;
+}
+
+// 13.06.02・12.07.01・13.01.01・13.01.02：報酬が持ち物へ入るか、参照の検査の表、一覧の 1 行（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsQuestRewardRulesTest, "Evs.Game.Quest.Acceptance.RewardAndLinks", QtsFlags)
+bool FEvsQtsQuestRewardRulesTest::RunTest(const FString& Parameters)
+{
+	// 報酬の品物が入るか（同じ品は 99 個まで。DEC-174）：入らないときは報告させず、報酬を失わない。
+	FEvsQuestDef Def = QtsKill(TEXT("q"), TEXT("m"), 1);
+	FEvsInventoryState Inventory;
+	TestTrue(TEXT("報酬の品物が無ければ、いつも入る"), EvsQuest::RewardFits(Inventory, Def));
+	Def.RewardItem = TEXT("potion");
+	Def.RewardItemCount = 2;
+	Inventory.Items.Add(TEXT("potion"), 97);
+	TestTrue(TEXT("97 個＋2 個は、ちょうど 99 個で入る"), EvsQuest::RewardFits(Inventory, Def));
+	Inventory.Items[TEXT("potion")] = 98;
+	TestFalse(TEXT("98 個＋2 個は、99 個を超えるので入らない"), EvsQuest::RewardFits(Inventory, Def));
+	Def.RewardItemCount = 0;
+	TestTrue(TEXT("数が 0 なら、渡すものが無いので入る"), EvsQuest::RewardFits(Inventory, Def));
+	// 集める品物と報酬の品物が同じなら、渡した後の数で数える。
+	FEvsQuestDef Gather;
+	Gather.Id = TEXT("gather");
+	Gather.Kind = EEvsQuestKind::Collect;
+	Gather.TargetItem = TEXT("potion");
+	Gather.TargetCount = 2;
+	Gather.RewardItem = TEXT("potion");
+	Gather.RewardItemCount = 2;
+	Inventory.Items[TEXT("potion")] = 99;
+	TestTrue(TEXT("集める 2 個を渡した後の 97 個＋2 個は入る"), EvsQuest::RewardFits(Inventory, Gather));
+	Gather.RewardItemCount = 3;
+	TestFalse(TEXT("集める 2 個を渡した後の 97 個＋3 個は入らない"), EvsQuest::RewardFits(Inventory, Gather));
+	Gather.RewardItem = TEXT("antidote");
+	Gather.RewardItemCount = 1;
+	TestTrue(TEXT("集める品物と別の報酬は、その品物の数で数える"), EvsQuest::RewardFits(Inventory, Gather));
+
+	// 参照の検査（定義の表）。
+	const TSet<FName> Talkers = { TEXT("g"), TEXT("t") };
+	const TSet<FName> Items = { TEXT("potion") };
+	auto Check = [&](const FEvsQuestDef& Quest, const TCHAR* Expect, const TCHAR* What)
+	{
+		TArray<FString> Errors;
+		const bool bOk = EvsQuest::ValidateLinks({ Quest }, Talkers, Items, Errors);
+		if (Expect)
+		{
+			TestFalse(What, bOk);
+			TestTrue(*FString::Printf(TEXT("%s（理由に「%s」）"), What, Expect), QtsHasError(Errors, Expect));
+		}
+		else
+		{
+			TestTrue(What, bOk && Errors.Num() == 0);
+		}
+	};
+	FEvsQuestDef Base = QtsKill(TEXT("base"), TEXT("m"), 1);
+	Base.RewardGold = 10;
+	Check(Base, nullptr, TEXT("正しい定義は通る"));
+	FEvsQuestDef NoGiver = Base;
+	NoGiver.Giver = NAME_None;
+	Check(NoGiver, TEXT("依頼人が無い"), TEXT("依頼人も自動の受注も無いクエストは出せない"));
+	NoGiver.AutoAccept = true;
+	Check(NoGiver, nullptr, TEXT("自動の受注なら依頼人が無くてよい"));
+	FEvsQuestDef BadGiver = Base;
+	BadGiver.Giver = TEXT("x");
+	Check(BadGiver, TEXT("依頼人「x」"), TEXT("依頼人が話せる人にいない"));
+	FEvsQuestDef BadTalk = Base;
+	BadTalk.Kind = EEvsQuestKind::Talk;
+	BadTalk.TargetTalker = TEXT("x");
+	Check(BadTalk, TEXT("相手「x」"), TEXT("話す相手が話せる人にいない"));
+	BadTalk.TargetTalker = TEXT("t");
+	Check(BadTalk, nullptr, TEXT("話す相手が話せる人にいれば通る"));
+	FEvsQuestDef BadRadius = Base;
+	BadRadius.Kind = EEvsQuestKind::Escort;
+	BadRadius.TargetTalker = TEXT("t");
+	BadRadius.TargetRadiusM = 0.f;
+	Check(BadRadius, TEXT("半径が 0 以下"), TEXT("護衛の場所の半径が 0 以下"));
+	FEvsQuestDef BadCollect = Base;
+	BadCollect.Kind = EEvsQuestKind::Collect;
+	BadCollect.TargetItem = TEXT("nope");
+	Check(BadCollect, TEXT("品物にない"), TEXT("集める品物が品物にない"));
+	FEvsQuestDef Negative = Base;
+	Negative.RewardGold = -1;
+	Check(Negative, TEXT("報酬の数が負"), TEXT("報酬のお金が負"));
+	FEvsQuestDef HalfItem = Base;
+	HalfItem.RewardItem = TEXT("potion");
+	HalfItem.RewardItemCount = 0;
+	Check(HalfItem, TEXT("片方だけ"), TEXT("報酬の品物があるのに数が 0（渡らない）"));
+	FEvsQuestDef HalfCount = Base;
+	HalfCount.RewardItemCount = 3;
+	Check(HalfCount, TEXT("片方だけ"), TEXT("報酬の数があるのに品物が無い（渡らない）"));
+	FEvsQuestDef TooMany = Base;
+	TooMany.RewardItem = TEXT("potion");
+	TooMany.RewardItemCount = 100;
+	Check(TooMany, TEXT("持てる上限"), TEXT("報酬の品物の数が 99 を超える（渡せない）"));
+	TooMany.RewardItemCount = 99;
+	Check(TooMany, nullptr, TEXT("報酬の品物の数がちょうど 99 なら通る"));
+
+	// 一覧の 1 行（HUD とメニューの「クエスト」。14.11）：判定の結果と同じ状態・数を出す。
+	FEvsQuestDef Hunt = QtsKill(TEXT("hunt"), TEXT("m"), 10);
+	Hunt.Title = TEXT("魔物退治");
+	FEvsQuestProgress Progress;
+	Progress.Id = Hunt.Id;
+	TestTrue(TEXT("未発生は一覧に出さない（空の文）"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")).IsEmpty());
+	Progress.State = EEvsQuestState::Active;
+	Progress.Count = 3;
+	TestEqual(TEXT("倒す：進行中は数を出す"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  3 / 10")));
+	FEvsQuestDef Reach = Hunt;
+	Reach.Kind = EEvsQuestKind::Reach;
+	TestEqual(TEXT("たどり着く：進行中は「進行中」"), EvsQuest::ProgressLine(Reach, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  進行中")));
+	Progress.State = EEvsQuestState::Completed;
+	TestEqual(TEXT("報告待ちは依頼人の名前を添える"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  報告待ち（依頼人 へ）")));
+	TestEqual(TEXT("依頼人の名前が分からなければ添えない"), EvsQuest::ProgressLine(Hunt, Progress, FString()), FString(TEXT("クエスト：魔物退治  報告待ち")));
+	Progress.State = EEvsQuestState::Rewarded;
+	TestEqual(TEXT("報酬を受け取ったら達成"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  達成")));
+	return true;
+}
+
+// 13.04.03・18：進行の途中で保存して読み直す。どの状態も、数も、報酬を受け取った事実も保たれ、二重には受け取れない（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsQuestSaveTest, "Evs.Game.Quest.Acceptance.SaveRoundTrip", QtsFlags)
+bool FEvsQtsQuestSaveTest::RunTest(const FString& Parameters)
+{
+	const FEvsQuestDef Done = QtsKill(TEXT("q_done"), TEXT("m"), 2);
+	const FEvsQuestDef Wait = QtsKill(TEXT("q_wait"), TEXT("m"), 2);
+	const FEvsQuestDef Going = QtsKill(TEXT("q_going"), TEXT("m"), 3);
+	const FEvsQuestDef Fresh = QtsKill(TEXT("q_fresh"), TEXT("m"), 1);
+	FEvsSaveData Data;
+	Data.FormatVersion = EvsSave::CurrentFormatVersion;
+	FString Error;
+	EvsParty::AddMember(Data.Roster, QtsPerson(1, TEXT("主人公"), true), Error);
+	auto Add = [&Data](const FEvsQuestDef& Def, EEvsQuestState State, int32 Count)
+	{
+		FEvsQuestProgress P;
+		P.Id = Def.Id;
+		P.State = State;
+		P.Count = Count;
+		Data.QuestLog.Quests.Add(P);
+	};
+	Add(Done, EEvsQuestState::Rewarded, 2);
+	Add(Wait, EEvsQuestState::Completed, 2);
+	Add(Going, EEvsQuestState::Active, 2);
+	Data.Flags = { EvsQuest::DoneFlagName(Done.Id), TEXT("story.met") };
+
+	FString Json;
+	FEvsSaveData Loaded;
+	TestTrue(TEXT("保存データを JSON にできる"), EvsSave::ToJson(Data, Json));
+	if (!TestTrue(TEXT("読み戻せる"), EvsSave::FromJson(Json, Loaded, Error)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("クエストの件数が保たれる"), Loaded.QuestLog.Quests.Num(), 3);
+	auto Same = [&](const FEvsQuestDef& Def, EEvsQuestState State, int32 Count)
+	{
+		const FEvsQuestProgress* P = EvsQuest::Find(Loaded.QuestLog, Def.Id);
+		return P && P->State == State && P->Count == Count;
+	};
+	TestTrue(TEXT("報酬を受け取った依頼がそのまま"), Same(Done, EEvsQuestState::Rewarded, 2));
+	TestTrue(TEXT("報告待ちの依頼がそのまま"), Same(Wait, EEvsQuestState::Completed, 2));
+	TestTrue(TEXT("進行中の依頼が、数ごとそのまま"), Same(Going, EEvsQuestState::Active, 2));
+	TestTrue(TEXT("報酬を受け取った印と物語の印が保たれる"), Loaded.Flags.Contains(EvsQuest::DoneFlagName(Done.Id)) && Loaded.Flags.Contains(FName(TEXT("story.met"))));
+
+	// 読み直した後の働き：二重に受け取れない・数は続きから進む・まだ受けていない依頼は受けられる。
+	TestFalse(TEXT("読み直した後、受け取り済みの報酬をもう一度は受け取れない"), EvsQuest::ClaimReward(Loaded.QuestLog, Done));
+	TestTrue(TEXT("読み直した後、報告待ちの報酬を受け取れる"), EvsQuest::ClaimReward(Loaded.QuestLog, Wait));
+	TestFalse(TEXT("受け取りの連打で、二度は受け取れない"), EvsQuest::ClaimReward(Loaded.QuestLog, Wait));
+	TestFalse(TEXT("読み直した進行中の依頼を、受け直して数を戻すことはできない"), EvsQuest::Accept(Loaded.QuestLog, Going));
+	TestTrue(TEXT("数は 2 の続きから進み、3 で報告待ち"), EvsQuest::NotifyKill(Loaded.QuestLog, Going, TEXT("m")) && Same(Going, EEvsQuestState::Completed, 3));
+	TestTrue(TEXT("記録の無い依頼は受けられる"), EvsQuest::Accept(Loaded.QuestLog, Fresh) && QtsEntries(Loaded.QuestLog, Fresh.Id) == 1);
+	return true;
+}
+
+// 13.01・13.06.01・13.07・12.07.01：実際の GameData のクエストの整合と、壊したデータを断ること。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsQuestDataTest, "Evs.Game.Quest.Acceptance.Data", QtsFlags)
+bool FEvsQtsQuestDataTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestTrue(TEXT("GameData を誤りなく読める"), bLoaded && Errors.Num() == 0))
+	{
+		return false;
+	}
+	TSet<FName> Talkers;
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		Talkers.Add(Talker.Id);
+	}
+	// すべての依頼が、前提をたどれば出せる（出せない依頼が無い）。
+	TSet<FName> Reachable;
+	for (int32 Round = 0; Round <= Data.Quests.Num(); ++Round)
+	{
+		for (const FEvsQuestDef& Def : Data.Quests)
+		{
+			if (Def.RequiresQuest.IsNone() || Reachable.Contains(Def.RequiresQuest))
+			{
+				Reachable.Add(Def.Id);
+			}
+		}
+	}
+	TestEqual(TEXT("すべての依頼が、前提をたどって出せる"), Reachable.Num(), Data.Quests.Num());
+	int32 TotalGold = 0;
+	for (const FEvsQuestDef& Def : Data.Quests)
+	{
+		TestTrue(*FString::Printf(TEXT("%s の依頼人は話せる人にいる"), *Def.Id.ToString()), Def.AutoAccept || Talkers.Contains(Def.Giver));
+		FEvsInventoryState Empty;
+		TestTrue(*FString::Printf(TEXT("%s の報酬の品物は、空の持ち物へ入る"), *Def.Id.ToString()), EvsQuest::RewardFits(Empty, Def));
+		TotalGold += Def.RewardGold;
+	}
+	// 利用者が報酬を決めるときの材料（確かめではなく、記録）：報酬のお金の合計と、店の一番安い品の値段。
+	AddInfo(FString::Printf(TEXT("クエスト %d 件の報酬のお金の合計は %d（仮の値）"), Data.Quests.Num(), TotalGold));
+
+	// 壊したデータを断る：GameData の写しの quests.json を書き換えて読む。
+	const FString Source = UEvsMasterDataSubsystem::GetGameDataDirectory();
+	const FString Copy = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("QtsQuestData");
+	IFileManager& Files = IFileManager::Get();
+	auto Tamper = [&](TFunctionRef<void(FEvsQuestFile&)> Edit, const TCHAR* Expect)
+	{
+		Files.DeleteDirectory(*Copy, false, true);
+		TArray<FString> Names;
+		Files.FindFiles(Names, *(Source / TEXT("*.json")), true, false);
+		for (const FString& Name : Names)
+		{
+			Files.Copy(*(Copy / Name), *(Source / Name));
+		}
+		FString Text;
+		FEvsQuestFile File;
+		if (!TestTrue(TEXT("quests.json を読める"), FFileHelper::LoadFileToString(Text, *(Copy / TEXT("quests.json"))) &&
+			FJsonObjectConverter::JsonObjectStringToUStruct(Text, &File, 0, 0) && File.Quests.Num() > 0))
+		{
+			return;
+		}
+		Edit(File);
+		FString Out;
+		FJsonObjectConverter::UStructToJsonObjectString(File, Out);
+		FFileHelper::SaveStringToFile(Out, *(Copy / TEXT("quests.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FEvsMasterData Bad;
+		TArray<FString> BadErrors;
+		TestFalse(*FString::Printf(TEXT("壊したデータ（%s）は読み込みで断る"), Expect), Bad.LoadFrom(Copy, BadErrors));
+		TestTrue(*FString::Printf(TEXT("理由に「%s」が出る"), Expect), QtsHasError(BadErrors, Expect));
+	};
+	Tamper([](FEvsQuestFile& File) { File.Quests[0].Giver = TEXT("no_such_talker"); }, TEXT("no_such_talker"));
+	Tamper([](FEvsQuestFile& File) { File.Quests[0].RewardItem = TEXT("potion"); File.Quests[0].RewardItemCount = 100; }, TEXT("持てる上限"));
+	Tamper([](FEvsQuestFile& File) { File.Quests[0].RewardGold = -5; }, TEXT("報酬の数が負"));
+	Files.DeleteDirectory(*Copy, false, true);
+	return true;
+}
+
+// 13.02・13.04・13.05・13.06・14.11：話す→受ける・断る→目標→報告、のゲームの流れ（ワールドあり）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsQuestLoopTest, "Evs.Game.Quest.Acceptance.Loop", QtsFlags)
+bool FEvsQtsQuestLoopTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const FEvsQuestDef* Hunt = Rig.Master->Get().FindQuest(TEXT("q_first_hunt"));
+	const FEvsQuestDef* Gather = Rig.Master->Get().FindQuest(TEXT("q_gather"));
+	if (!TestTrue(TEXT("仮のクエスト（魔物退治・薬あつめ）がある"), Hunt && Gather && Hunt->Giver == TEXT("talker_a") && Gather->Giver == TEXT("talker_b")))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	FString Speaker, Line, Message;
+
+	// 13.02.03：断っても何も変わらない（記録も作らず、お金も持ち物も同じ）。また話せば出る。受注の再送では二重に受けない。
+	Rig.SetInventory(500, TEXT("potion"), 1);
+	TestTrue(TEXT("依頼人に話すと依頼の画面が出て、ゲームを止める"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Rig.Flow->GetState().Screen == EEvsScreen::QuestOffer && Rig.Flow->IsHoldingGame());
+	TestTrue(TEXT("断れて、遊びへ戻る"), Rig.GameMode->DeclineQuestOffer(Message) && Rig.Flow->GetState().Screen == EEvsScreen::Playing && !Rig.Flow->IsHoldingGame());
+	TestEqual(TEXT("断っても、進み具合の記録は作られない"), QtsEntries(Rig.Quest->GetLog(), Hunt->Id), 0);
+	TestTrue(TEXT("断っても、お金と持ち物は変わらない"), Rig.Gold() == 500 && Rig.Inventory->GetCount(TEXT("potion")) == 1);
+	TestFalse(TEXT("画面が閉じた後の「断る」は何もしない"), Rig.GameMode->DeclineQuestOffer(Message));
+	TestFalse(TEXT("画面が閉じた後の「受ける」は受けられない（受注要求の再送）"), Rig.GameMode->AcceptQuestOffer(Message));
+	TestEqual(TEXT("再送でも、記録は作られない"), QtsEntries(Rig.Quest->GetLog(), Hunt->Id), 0);
+	// 受ける前の撃破は数えない（13.03.01）。
+	Rig.KillMany(TEXT("mon_001"), 3);
+	TestEqual(TEXT("受ける前の撃破は、受けた後に残らない"), Rig.Count(TEXT("q_first_hunt")), 0);
+	TestTrue(TEXT("断った後にまた話すと、また受けられる"), Rig.TalkAndAccept(TEXT("talker_a"), TEXT("q_first_hunt")));
+	TestFalse(TEXT("受けた後の「受ける」の再送で二重に受けない"), Rig.GameMode->AcceptQuestOffer(Message));
+	TestEqual(TEXT("記録は 1 件のまま"), QtsEntries(Rig.Quest->GetLog(), Hunt->Id), 1);
+	TestEqual(TEXT("受けた時点の数は 0"), Rig.Count(TEXT("q_first_hunt")), 0);
+	Rig.KillMany(TEXT("mon_no_such_type"), 4);
+	TestEqual(TEXT("対象でない敵は数えない"), Rig.Count(TEXT("q_first_hunt")), 0);
+	Rig.KillMany(TEXT("mon_001"), 9);
+	TestEqual(TEXT("9 体倒した時点では進行中で、数は 9"), Rig.State(TEXT("q_first_hunt")) == EEvsQuestState::Active ? Rig.Count(TEXT("q_first_hunt")) : -1, 9);
+	// 一覧の 1 行（14.11）：状態と数が、判定の結果と同じ。
+	{
+		const FEvsQuestProgress* P = EvsQuest::Find(Rig.Quest->GetLog(), Hunt->Id);
+		TestEqual(TEXT("一覧の行は進行中の数を出す"), P ? EvsQuest::ProgressLine(*Hunt, *P, TEXT("仮の村人")) : FString(), FString::Printf(TEXT("クエスト：%s  9 / %d"), *Hunt->Title, Hunt->TargetCount));
+	}
+	Rig.KillMany(TEXT("mon_001"), 1);
+	TestEqual(TEXT("10 体で報告待ち"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
+	Rig.KillMany(TEXT("mon_001"), 5);
+	TestEqual(TEXT("報告待ちの間に撃破が届いても、数は目標で止まる"), Rig.Count(TEXT("q_first_hunt")), Hunt->TargetCount);
+
+	// 13.06.02：報酬の品物が持ち物へ入らないとき、報告は受け付けず、報酬は失われない。入れるようにしてから話すと、一度だけ受け取れる。
+	Rig.SetInventory(500, TEXT("potion"), EvsInventory::MaxStack);
+	TestTrue(TEXT("持ち物がいっぱいでも話せる"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line));
+	TestEqual(TEXT("入らない間は、報告待ちのまま（報酬は失われない）"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
+	TestTrue(TEXT("お金も品物も変わらず、終えた印も立たない"), Rig.Gold() == 500 && Rig.Inventory->GetCount(TEXT("potion")) == EvsInventory::MaxStack && !Rig.Progress->HasFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt"))));
+	TestTrue(TEXT("理由が言葉で出る（仮の台詞）"), Line.StartsWith(TEXT("【仮】")) && Line.Contains(TEXT("持てません")));
+	TestTrue(TEXT("画面は遊びのまま"), Rig.Flow->GetState().Screen == EEvsScreen::Playing);
+	TestFalse(TEXT("直接の報告も同じく断られる"), Rig.Quest->Report(TEXT("q_first_hunt"), Message));
+	TestEqual(TEXT("断られても、報告待ちのまま"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
+	Rig.SetInventory(500, TEXT("potion"), EvsInventory::MaxStack - Hunt->RewardItemCount);
+	TestTrue(TEXT("ちょうど入る数にして話すと報酬を受け取れる"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Rig.State(TEXT("q_first_hunt")) == EEvsQuestState::Rewarded);
+	TestEqual(TEXT("報酬のお金が入る"), Rig.Gold(), 500 + Hunt->RewardGold);
+	TestEqual(TEXT("報酬の品物が入って、ちょうど 99 個"), Rig.Inventory->GetCount(TEXT("potion")), EvsInventory::MaxStack);
+	TestTrue(TEXT("終えた印が立つ（DEC-185）"), Rig.Progress->HasFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt"))));
+	// 報告の連打：二度目は報酬が増えない（次の依頼が出るだけ）。
+	const int32 GoldAfter = Rig.Gold();
+	Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line);
+	Rig.DeclineIfOffered();
+	TestEqual(TEXT("報告の後にまた話しても、お金は増えない"), Rig.Gold(), GoldAfter);
+	TestEqual(TEXT("品物も増えない"), Rig.Inventory->GetCount(TEXT("potion")), EvsInventory::MaxStack);
+	TestFalse(TEXT("直接の報告を重ねても受け付けない"), Rig.Quest->Report(TEXT("q_first_hunt"), Message));
+	TestEqual(TEXT("お金は増えないまま"), Rig.Gold(), GoldAfter);
+
+	// 13.03.03：集める依頼。受ける前から持っている分も数える。報告の前に品物を失えば、報告できず進行中へ戻る。
+	Rig.SetInventory(0, TEXT("potion"), Gather->TargetCount);
+	TestTrue(TEXT("品物を持ったまま「薬あつめ」を受けると、すぐ報告待ち"), Rig.TalkAndAccept(TEXT("talker_b"), TEXT("q_gather")) && Rig.State(TEXT("q_gather")) == EEvsQuestState::Completed);
+	Rig.Inventory->RemoveItem(TEXT("potion"), 1);
+	TestTrue(TEXT("報告の前に 1 つ失った状態で依頼人に話す"), Rig.GameMode->Talk(TEXT("talker_b"), Speaker, Line));
+	TestEqual(TEXT("報告できず、進行中へ戻る"), Rig.State(TEXT("q_gather")), EEvsQuestState::Active);
+	TestTrue(TEXT("お金は増えず、残りの品物も渡されない"), Rig.Gold() == 0 && Rig.Inventory->GetCount(TEXT("potion")) == Gather->TargetCount - 1);
+	TestFalse(TEXT("終えた印は立たない"), Rig.Progress->HasFlag(EvsQuest::DoneFlagName(TEXT("q_gather"))));
+	Rig.Inventory->AddItem(TEXT("potion"), 1);
+	Rig.GameMode->UpdateQuestGoals();
+	TestTrue(TEXT("取り戻して報告すると、品物を渡して報酬を受け取る"), Rig.GameMode->Talk(TEXT("talker_b"), Speaker, Line) && Rig.State(TEXT("q_gather")) == EEvsQuestState::Rewarded);
+	TestEqual(TEXT("渡した品物が持ち物から減る"), Rig.Inventory->GetCount(TEXT("potion")), 0);
+	TestEqual(TEXT("報酬のお金が入る"), Rig.Gold(), Gather->RewardGold);
+	Rig.DeclineIfOffered();
+
+	// 13.04.03：途中で保存して読み直す。進行中の数・報告待ち・報酬を受け取った事実が戻り、二重に受け取れない。
+	Rig.GameMode->ResetForNewGame();
+	TestEqual(TEXT("はじめからで、受け取った印も消える"), Rig.Progress->HasFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt"))) ? 1 : 0, 0);
+	TestTrue(TEXT("はじめからの後に受け直せる"), Rig.TalkAndAccept(TEXT("talker_a"), TEXT("q_first_hunt")));
+	Rig.KillMany(TEXT("mon_001"), 4);
+	TestTrue(FString::Printf(TEXT("進行中（4 / 10）で記録できる（%s）"), *Message), Rig.GameMode->SaveToSlotIndex(0, Message));
+	Rig.KillMany(TEXT("mon_001"), 6);
+	TestEqual(TEXT("記録の後に進めて、報告待ちにする"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
+	TestTrue(FString::Printf(TEXT("読み込める（%s）"), *Message), Rig.GameMode->LoadFromSlotIndex(0, Message));
+	TestTrue(TEXT("読み込むと、記録したときの進行中の 4 に戻る"), Rig.State(TEXT("q_first_hunt")) == EEvsQuestState::Active && Rig.Count(TEXT("q_first_hunt")) == 4);
+	TestEqual(TEXT("記録は 1 件のまま（二重にならない）"), QtsEntries(Rig.Quest->GetLog(), Hunt->Id), 1);
+	Rig.KillMany(TEXT("mon_001"), 6);
+	TestEqual(TEXT("読み込んだ後、続きから進んで報告待ちになる"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
+	Rig.SetInventory(0);
+	TestTrue(TEXT("報告して報酬を受け取る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Rig.State(TEXT("q_first_hunt")) == EEvsQuestState::Rewarded);
+	Rig.DeclineIfOffered();
+	const int32 GoldRewarded = Rig.Gold();
+	TestTrue(FString::Printf(TEXT("報酬を受け取った後で記録できる（%s）"), *Message), Rig.GameMode->SaveToSlotIndex(1, Message));
+	Rig.GameMode->ResetForNewGame();
+	TestEqual(TEXT("はじめからで、依頼は受ける前に戻る"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Inactive);
+	TestTrue(FString::Printf(TEXT("読み込める（%s）"), *Message), Rig.GameMode->LoadFromSlotIndex(1, Message));
+	TestEqual(TEXT("報酬を受け取った事実が戻る"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Rewarded);
+	TestTrue(TEXT("終えた印も戻る"), Rig.Progress->HasFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt"))));
+	TestEqual(TEXT("お金が記録のときに戻る"), Rig.Gold(), GoldRewarded);
+	TestFalse(TEXT("読み込んだ後、同じ報酬をもう一度は受け取れない"), Rig.Quest->Report(TEXT("q_first_hunt"), Message));
+	Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line);
+	Rig.DeclineIfOffered();
+	TestEqual(TEXT("読み込んだ後に依頼人へ話しても、お金は増えない"), Rig.Gold(), GoldRewarded);
+
+	Rig.Close(*this);
+	return true;
+}
+
+// ================= 会話 =================
+
+// 03.05.01・03.05.03・14.10：台詞の選び方の決まり（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkRulesTest, "Evs.Game.Talk.Acceptance.Rules", QtsFlags)
+bool FEvsQtsTalkRulesTest::RunTest(const FString& Parameters)
+{
+	// 台詞を順に出し、最後の次は先頭へ戻る（台詞が 1 つなら、いつも同じ）。
+	TestEqual(TEXT("台詞が 1 つなら、次もその台詞"), EvsDialogue::NextLineIndex(0, 1), 0);
+	TestEqual(TEXT("台詞が無ければ -1"), EvsDialogue::NextLineIndex(5, 0), -1);
+	TestEqual(TEXT("台詞の数より大きい番号からは、先頭へ戻る"), EvsDialogue::NextLineIndex(7, 3), 0);
+
+	// 状況の台詞：同じ印の集まりなら、印を立てた順に関わらず同じ台詞が選ばれる（一意に定まる）。
+	FEvsTalkerDef Talker;
+	Talker.Lines = { TEXT("ふだん") };
+	FEvsTalkVariant First;
+	First.RequiresFlag = TEXT("quest.a");
+	First.Lines = { TEXT("A の後") };
+	FEvsTalkVariant Second;
+	Second.RequiresFlag = TEXT("story.b");
+	Second.Lines = { TEXT("B の後") };
+	Talker.Variants = { First, Second };
+	auto Pick = [&Talker](const TArray<FName>& Order, int32& OutVariant)
+	{
+		TSet<FName> Flags;
+		for (const FName Flag : Order)
+		{
+			Flags.Add(Flag);
+		}
+		return EvsDialogue::SelectLines(Talker, [&Flags](FName Flag) { return Flags.Contains(Flag); }, OutVariant)[0];
+	};
+	int32 VariantAB = -9;
+	int32 VariantBA = -9;
+	TestEqual(TEXT("両方の印が立てば、並びの後ろ（B の後）"), Pick({ TEXT("quest.a"), TEXT("story.b") }, VariantAB), FString(TEXT("B の後")));
+	TestEqual(TEXT("印を立てた順が逆でも、同じ台詞"), Pick({ TEXT("story.b"), TEXT("quest.a") }, VariantBA), FString(TEXT("B の後")));
+	TestEqual(TEXT("選ばれた状況の番号も同じ"), VariantAB, VariantBA);
+	int32 VariantOnly = -9;
+	TestEqual(TEXT("後ろの状況の印だけが立っても、その台詞"), Pick({ TEXT("story.b") }, VariantOnly), FString(TEXT("B の後")));
+	TestEqual(TEXT("無関係の印だけなら、ふだんの台詞（番号 -1）"), Pick({ TEXT("chest.x"), TEXT("quest.zzz") }, VariantOnly), FString(TEXT("ふだん")));
+	TestEqual(TEXT("ふだんの番号は -1"), VariantOnly, -1);
+	FEvsTalkerDef Plain;
+	Plain.Lines = { TEXT("だけ") };
+	int32 PlainVariant = -9;
+	TestEqual(TEXT("状況の台詞を持たない人は、いつもふだんの台詞"), EvsDialogue::SelectLines(Plain, [](FName) { return true; }, PlainVariant)[0], FString(TEXT("だけ")));
+
+	// 物語の進み具合：「story.」で始まる印だけを数える。
+	TestEqual(TEXT("「story.」で始まる印だけを数える"), EvsDialogue::CountStoryFlags({ TEXT("story.a"), TEXT("xstory.b"), TEXT("quest.story.c"), TEXT("story"), TEXT("story.d") }), 2);
+	TestEqual(TEXT("印が無ければ 0"), EvsDialogue::CountStoryFlags({}), 0);
+	TestEqual(TEXT("終えた印の名前は「quest.」＋クエスト ID"), EvsQuest::DoneFlagName(TEXT("q9")), FName(TEXT("quest.q9")));
+	TestTrue(TEXT("クエスト ID が空なら印も無い"), EvsQuest::DoneFlagName(NAME_None).IsNone());
+
+	// 定義の検査の表。
+	auto Make = [](const TCHAR* Id, const TCHAR* Name)
+	{
+		FEvsTalkerDef T;
+		T.Id = Id;
+		T.Name = Name;
+		T.Lines = { TEXT("台詞") };
+		return T;
+	};
+	const TArray<FEvsQuestDef> Quests = { QtsKill(TEXT("q1"), TEXT("m"), 1) };
+	auto Check = [&](const TArray<FEvsTalkerDef>& Talkers, const TCHAR* Expect, const TCHAR* What)
+	{
+		TArray<FString> Errors;
+		const bool bOk = EvsDialogue::Validate(Talkers, Quests, Errors);
+		if (Expect)
+		{
+			TestFalse(What, bOk);
+			TestTrue(*FString::Printf(TEXT("%s（理由に「%s」）"), What, Expect), QtsHasError(Errors, Expect));
+		}
+		else
+		{
+			TestTrue(What, bOk && Errors.Num() == 0);
+		}
+	};
+	Check({ Make(TEXT("a"), TEXT("甲")), Make(TEXT("b"), TEXT("甲")) }, nullptr, TEXT("同名の話者でも、ID が違えば通る（表示は人ごとに定義どおり）"));
+	Check({ Make(TEXT("a"), TEXT("甲")), Make(TEXT("a"), TEXT("乙")) }, TEXT("重複"), TEXT("ID の重なり"));
+	Check({ Make(TEXT("a"), TEXT("")) }, TEXT("話者"), TEXT("名前（話者）が空"));
+	FEvsTalkerDef BlankLine = Make(TEXT("a"), TEXT("甲"));
+	BlankLine.Lines.Add(TEXT("  "));
+	Check({ BlankLine }, TEXT("空の台詞"), TEXT("空白だけの台詞"));
+	FEvsTalkerDef TwiceStory1 = Make(TEXT("a"), TEXT("甲"));
+	TwiceStory1.StoryFlag = TEXT("met");
+	FEvsTalkerDef TwiceStory2 = Make(TEXT("b"), TEXT("乙"));
+	TwiceStory2.StoryFlag = TEXT("met");
+	Check({ TwiceStory1, TwiceStory2 }, TEXT("二人以上"), TEXT("物語の印を二人が持つ"));
+	FEvsTalkerDef GoodVariant = Make(TEXT("a"), TEXT("甲"));
+	FEvsTalkVariant ForQuest;
+	ForQuest.RequiresFlag = TEXT("quest.q1");
+	ForQuest.Lines = { TEXT("後") };
+	GoodVariant.Variants = { ForQuest };
+	Check({ GoodVariant }, nullptr, TEXT("あるクエストを終えた状況の台詞は通る"));
+	FEvsTalkerDef BadQuestVariant = GoodVariant;
+	BadQuestVariant.Variants[0].RequiresFlag = TEXT("quest.no_such");
+	Check({ BadQuestVariant }, TEXT("クエストが無い"), TEXT("知らないクエストの終えた印を待つ状況の台詞（立たない）"));
+	FEvsTalkerDef NoFlagVariant = GoodVariant;
+	NoFlagVariant.Variants[0].RequiresFlag = NAME_None;
+	Check({ NoFlagVariant }, TEXT("印の名前が無い"), TEXT("印の名前が無い状況の台詞"));
+	FEvsTalkerDef StoryVariant = GoodVariant;
+	StoryVariant.Variants[0].RequiresFlag = TEXT("story.met");
+	Check({ StoryVariant }, TEXT("立てる人がいない"), TEXT("誰も立てない物語の印を待つ状況の台詞"));
+	FEvsTalkerDef Setter = Make(TEXT("b"), TEXT("乙"));
+	Setter.StoryFlag = TEXT("met");
+	Check({ StoryVariant, Setter }, nullptr, TEXT("誰かが立てる物語の印なら通る"));
+	return true;
+}
+
+// 03.05・14.10：実際の GameData の話せる人の整合（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkDataTest, "Evs.Game.Talk.Acceptance.Data", QtsFlags)
+bool FEvsQtsTalkDataTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestTrue(TEXT("GameData を誤りなく読める"), bLoaded && Errors.Num() == 0))
+	{
+		return false;
+	}
+	Errors.Reset();
+	TestTrue(TEXT("話せる人の定義に誤りが無い"), EvsDialogue::Validate(Data.Scenario.Talkers, Data.Quests, Errors) && Errors.Num() == 0);
+	TestTrue(TEXT("話せる人がいる"), Data.Scenario.Talkers.Num() > 0);
+	// 依頼人がいるクエストには、その依頼人がいる（依頼を出せる）。依頼人の名前は台詞の話者として出る。
+	for (const FEvsQuestDef& Def : Data.Quests)
+	{
+		if (Def.Giver.IsNone())
+		{
+			continue;
+		}
+		const FEvsTalkerDef* Giver = Data.Scenario.Talkers.FindByPredicate([&Def](const FEvsTalkerDef& T) { return T.Id == Def.Giver; });
+		TestTrue(*FString::Printf(TEXT("%s の依頼人が話せる人にいて、話者の名前がある"), *Def.Id.ToString()), Giver && !Giver->Name.IsEmpty());
+	}
+	// 状況の台詞はすべて、立つ可能性のある印（クエストを終えた印）を待つ。
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		TestTrue(*FString::Printf(TEXT("%s にふだんの台詞がある"), *Talker.Id.ToString()), Talker.Lines.Num() > 0);
+		for (const FEvsTalkVariant& Variant : Talker.Variants)
+		{
+			TestTrue(*FString::Printf(TEXT("%s の状況の台詞に台詞がある"), *Talker.Id.ToString()), Variant.Lines.Num() > 0);
+		}
+	}
+	return true;
+}
+
+// 03.05.01・03.05.03・14.10.01：話す→話者と台詞、依頼と状況の台詞の順、はじめからで戻ること（ワールドあり）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkLoopTest, "Evs.Game.Talk.Acceptance.Loop", QtsFlags)
+bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const TArray<FEvsTalkerDef>& Talkers = Rig.Master->Get().Scenario.Talkers;
+	const FEvsTalkerDef* VillagerDef = Talkers.FindByPredicate([](const FEvsTalkerDef& T) { return T.Id == TEXT("talker_a"); });
+	if (!TestTrue(TEXT("仮の村人に、ふだんの台詞と、状況の台詞がある"), VillagerDef && VillagerDef->Lines.Num() >= 2 && VillagerDef->Variants.Num() > 0 && VillagerDef->Variants[0].Lines.Num() > 0))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	FString Speaker, Line, Message;
+
+	// 話者：人ごとに、定義した名前が出る。ほかの人の名前が残らない。話せない相手は偽を返し、会話の表示も変えない。
+	TestEqual(TEXT("場面の話せる人の数と同じだけ、ゲームにいる"), Rig.GameMode->GetTalkerCount(), Talkers.Num());
+	for (const FEvsTalkerDef& Def : Talkers)
+	{
+		FString CurrentSpeaker, CurrentLine;
+		TestTrue(*FString::Printf(TEXT("%s に話せる"), *Def.Id.ToString()), Rig.GameMode->Talk(Def.Id, Speaker, Line));
+		TestEqual(*FString::Printf(TEXT("%s の話者は定義の名前"), *Def.Id.ToString()), Speaker, Def.Name);
+		TestTrue(*FString::Printf(TEXT("%s の会話が画面の表示と同じ（話者も本文も）"), *Def.Id.ToString()), Rig.GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentSpeaker == Def.Name && CurrentLine == Line);
+		Rig.DeclineIfOffered();
+	}
+	{
+		FString CurrentSpeaker, CurrentLine;
+		TestFalse(TEXT("いない人とは話せない"), Rig.GameMode->Talk(TEXT("no_such"), Speaker, Line));
+		TestTrue(TEXT("話せなかったとき、会話の表示は前のまま"), Rig.GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentSpeaker == Talkers.Last().Name);
+	}
+	Rig.GameMode->ResetForNewGame();
+	TestEqual(TEXT("はじめからで、物語の進み具合は 0 に戻る"), EvsDialogue::CountStoryFlags([&]() { TArray<FName> F; Rig.Progress->GetFlags(F); return F; }()), 0);
+
+	// 依頼や報告を出した会話では、ふだんの台詞の番号を進めない。受けた後の最初の会話が、ふだんの台詞の先頭。
+	TestTrue(TEXT("依頼が出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")));
+	Rig.DeclineIfOffered();
+	TestTrue(TEXT("断ってまた話すと、また依頼が出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")));
+	Message.Reset();
+	TestTrue(TEXT("受ける"), Rig.GameMode->AcceptQuestOffer(Message));
+	TestTrue(TEXT("受けた後の最初の会話は、ふだんの台詞の先頭"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[0]);
+	TestTrue(TEXT("次の会話は、ふだんの台詞の 2 つ目"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[1]);
+
+	// 依頼が出せるうちは、状況の台詞の印が立っていても、依頼が先（DEC-185 ⑤）。受けた後に、状況の台詞が先頭から出る。
+	Rig.GameMode->ResetForNewGame();
+	Rig.Progress->SetFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt")));
+	TestTrue(TEXT("状況の印が立っていても、依頼が先に出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")) && Rig.Flow->GetState().Screen == EEvsScreen::QuestOffer);
+	Rig.GameMode->AcceptQuestOffer(Message);
+	TestTrue(TEXT("受けた後は、状況の台詞が先頭から出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Variants[0].Lines[0]);
+	if (VillagerDef->Variants[0].Lines.Num() > 1)
+	{
+		TestTrue(TEXT("続けて話すと、状況の台詞の次"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Variants[0].Lines[1]);
+	}
+
+	// 物語の進み具合：初めて話した人ごとに 1 つだけ進む。同じ人と何度話しても増えない。はじめからで戻る。
+	Rig.GameMode->ResetForNewGame();
+	int32 Expected = 0;
+	for (const FEvsTalkerDef& Def : Talkers)
+	{
+		Expected += Def.StoryFlag.IsNone() ? 0 : 1;
+	}
+	for (int32 Round = 0; Round < 2; ++Round)
+	{
+		for (const FEvsTalkerDef& Def : Talkers)
+		{
+			Rig.GameMode->Talk(Def.Id, Speaker, Line);
+			Rig.DeclineIfOffered();
+		}
+	}
+	TArray<FName> Flags;
+	Rig.Progress->GetFlags(Flags);
+	TestEqual(TEXT("全員と 2 回ずつ話しても、物語の進み具合は印を持つ人の数"), EvsDialogue::CountStoryFlags(Flags), Expected);
+	Rig.GameMode->ResetForNewGame();
+	TestTrue(TEXT("はじめからで、最初の台詞から出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")));
+	Rig.DeclineIfOffered();
+	Rig.Close(*this);
+	return true;
+}
+
+// ================= 店・宿・雇い場 =================
+
+// 12.02〜12.05：買う・売る・泊まる・雇う・生き返らせるの決まりの境界（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsShopRulesTest, "Evs.Game.Shop.Acceptance.Rules", QtsFlags)
+bool FEvsQtsShopRulesTest::RunTest(const FString& Parameters)
+{
+	FEvsItemDef Potion;
+	Potion.Id = TEXT("potion");
+	Potion.Name = TEXT("がんやく");
+	Potion.Price = 73;
+	FString Error;
+
+	// 12.03.02：お金の境界。ちょうどなら買え、1 足りなければ何も変えない。
+	FEvsInventoryState Wallet;
+	Wallet.Gold = 72;
+	TestFalse(TEXT("1 足りなければ買えない"), EvsServices::Buy(Wallet, Potion, Error));
+	TestTrue(TEXT("買えなかったとき、お金も持ち物も同じ"), Wallet.Gold == 72 && QtsOwned(Wallet, TEXT("potion")) == 0 && Wallet.Items.Num() == 0);
+	TestTrue(TEXT("理由にお金の不足が出る"), Error.Contains(TEXT("お金が足りません")));
+	Wallet.Gold = 73;
+	TestTrue(TEXT("ちょうどなら買える"), EvsServices::Buy(Wallet, Potion, Error));
+	TestTrue(TEXT("お金は 0 になり、品物が 1 つ入る"), Wallet.Gold == 0 && QtsOwned(Wallet, TEXT("potion")) == 1);
+	// 同じ品は 99 個まで（DEC-174）：超えるときは、買わず、お金も減らさない。
+	FEvsInventoryState Full;
+	Full.Gold = 1000;
+	Full.Items.Add(TEXT("potion"), 98);
+	TestTrue(TEXT("98 個から 1 つ買えて、99 個になる"), EvsServices::Buy(Full, Potion, Error) && QtsOwned(Full, TEXT("potion")) == 99);
+	const int32 GoldAtCap = Full.Gold;
+	TestFalse(TEXT("99 個持っていれば、もう買えない"), EvsServices::Buy(Full, Potion, Error));
+	TestTrue(TEXT("買えなかったとき、お金も個数も同じ"), Full.Gold == GoldAtCap && QtsOwned(Full, TEXT("potion")) == 99);
+	TestTrue(TEXT("理由に 99 個の上限が出る"), Error.Contains(TEXT("99")));
+	FEvsItemDef Broken = Potion;
+	Broken.Price = -1;
+	TestFalse(TEXT("値段が負の品は買えない"), EvsServices::Buy(Full, Broken, Error));
+
+	// 12.03.01：売値は買値の半分（端数は切り捨て。DEC-184）。値段が 1 以下の品は売れない。
+	auto Priced = [](int32 Price) { FEvsItemDef Item; Item.Id = TEXT("x"); Item.Name = TEXT("x"); Item.Price = Price; return Item; };
+	TestEqual(TEXT("73 の品の売値は 36（端数を切り捨てる）"), EvsServices::SellPrice(Priced(73)), 36);
+	TestEqual(TEXT("165 の品の売値は 82"), EvsServices::SellPrice(Priced(165)), 82);
+	TestEqual(TEXT("3 の品の売値は 1"), EvsServices::SellPrice(Priced(3)), 1);
+	TestEqual(TEXT("1 の品の売値は 0"), EvsServices::SellPrice(Priced(1)), 0);
+	TestEqual(TEXT("値段が 0 や負なら売値は 0（負の売値にならない）"), EvsServices::SellPrice(Priced(0)) + EvsServices::SellPrice(Priced(-9)), 0);
+	// 12.03.03：買ってすぐ売り戻すと、必ず損をする（お金を増やす往復が無い）。売ると 0 個の印も残らない。
+	FEvsInventoryState Loop;
+	Loop.Gold = 100;
+	EvsServices::Buy(Loop, Potion, Error);
+	EvsServices::Sell(Loop, Potion, Error);
+	TestEqual(TEXT("買って売り戻すと、お金は 100 − 73 + 36 = 63"), Loop.Gold, 63);
+	TestEqual(TEXT("売り切ると、持ち物の項目そのものが消える（0 個の項目が残らない）"), Loop.Items.Num(), 0);
+	Loop.Items.Add(TEXT("potion"), 3);
+	TestTrue(TEXT("3 個から 1 つ売ると 2 個"), EvsServices::Sell(Loop, Potion, Error) && QtsOwned(Loop, TEXT("potion")) == 2);
+
+	// 12.04.01：宿代の境界。ちょうどなら払え、1 足りなければ何も変えない。0 円なら払わず成り立つ。負の値段は断る。
+	FEvsInventoryState Inn;
+	Inn.Gold = 49;
+	TestFalse(TEXT("宿代が 1 足りなければ泊まれない"), EvsServices::PayInn(Inn, 50, Error));
+	TestEqual(TEXT("泊まれなかったとき、お金は変わらない"), Inn.Gold, 49);
+	Inn.Gold = 50;
+	TestTrue(TEXT("ちょうどなら泊まれる"), EvsServices::PayInn(Inn, 50, Error) && Inn.Gold == 0);
+	Inn.Gold = 7;
+	TestTrue(TEXT("0 円の宿は払わずに成り立つ"), EvsServices::PayInn(Inn, 0, Error) && Inn.Gold == 7);
+	TestFalse(TEXT("負の宿代は断る"), EvsServices::PayInn(Inn, -1, Error));
+	TestEqual(TEXT("断ったとき、お金は変わらない"), Inn.Gold, 7);
+
+	// 12.05：雇う。ちょうどなら雇え、1 足りなければ名簿もお金も変えない。同じ人は二度雇えない。雇った人は傭兵。
+	FEvsPartyRoster Roster;
+	EvsParty::AddMember(Roster, QtsPerson(1, TEXT("主人公"), true), Error);
+	const FEvsPersonDef Merc = QtsPerson(12, TEXT("傭兵"), false, false, 100);
+	FEvsInventoryState Hire;
+	Hire.Gold = 99;
+	TestFalse(TEXT("1 足りなければ雇えない"), EvsServices::Hire(Roster, Hire, Merc, Error));
+	TestTrue(TEXT("雇えなかったとき、名簿もお金も同じ"), Roster.Members.Num() == 1 && Hire.Gold == 99);
+	Hire.Gold = 100;
+	TestTrue(TEXT("ちょうどなら雇える"), EvsServices::Hire(Roster, Hire, Merc, Error) && Roster.Members.Num() == 2 && Hire.Gold == 0);
+	TestTrue(TEXT("雇った人は傭兵として名簿に入る"), EvsParty::Find(Roster, 12) && EvsParty::Find(Roster, 12)->bMercenary);
+	Hire.Gold = 500;
+	TestFalse(TEXT("同じ人は二度雇えない"), EvsServices::Hire(Roster, Hire, Merc, Error));
+	TestTrue(TEXT("二度目は、名簿もお金も変わらない"), Roster.Members.Num() == 2 && Hire.Gold == 500);
+	// 雇う人数の上限は無い（払える維持費が上限。DEC-175・177）：名簿の人数で断られることは無い。
+	for (int32 Id = 13; Id < 13 + 20; ++Id)
+	{
+		Hire.Gold = 100;
+		FEvsPersonDef More = QtsPerson(Id, TEXT("傭兵"), false, false, 100);
+		TestTrue(*FString::Printf(TEXT("%d 人目の傭兵も雇える（人数の上限は無い）"), Id - 11), EvsServices::Hire(Roster, Hire, More, Error));
+	}
+
+	// 12.04.03・DEC-174：マジックギルドは、払える人数だけ、名簿の順に生き返らせる。1 人も払えなければ何も変えない。
+	FEvsPartyRoster Fallen;
+	EvsParty::AddMember(Fallen, QtsPerson(1, TEXT("主人公"), true), Error);
+	for (int32 Id = 2; Id <= 4; ++Id)
+	{
+		EvsParty::AddMember(Fallen, QtsPerson(Id, TEXT("仲間"), false), Error);
+		EvsParty::Find(Fallen, Id)->State = EEvsMemberState::Down;
+	}
+	FEvsInventoryState Guild;
+	Guild.Gold = 120;
+	int32 Revived = -1;
+	TestTrue(TEXT("120 で、1 人 50 なら 2 人生き返らせる"), EvsServices::ReviveAtGuild(Fallen, Guild, 50, Revived, Error) && Revived == 2);
+	TestTrue(TEXT("名簿の順に 2 人が戻り、3 人目は戦闘不能のまま"), EvsParty::Find(Fallen, 2)->State == EEvsMemberState::Active && EvsParty::Find(Fallen, 3)->State == EEvsMemberState::Active && EvsParty::Find(Fallen, 4)->State == EEvsMemberState::Down);
+	TestEqual(TEXT("お金は 2 人分の 100 だけ減る"), Guild.Gold, 20);
+	TestFalse(TEXT("残りの 20 では 1 人も払えず、断る"), EvsServices::ReviveAtGuild(Fallen, Guild, 50, Revived, Error));
+	TestTrue(TEXT("断ったとき、お金も状態も同じ"), Guild.Gold == 20 && EvsParty::Find(Fallen, 4)->State == EEvsMemberState::Down && Revived == 0);
+	Guild.Gold = 50;
+	TestTrue(TEXT("ちょうど 1 人分なら生き返らせられる"), EvsServices::ReviveAtGuild(Fallen, Guild, 50, Revived, Error) && Revived == 1 && Guild.Gold == 0);
+	TestFalse(TEXT("戦闘不能の仲間がいなければ断る"), EvsServices::ReviveAtGuild(Fallen, Guild, 50, Revived, Error));
+	TestFalse(TEXT("値段が負なら断る"), EvsServices::ReviveAtGuild(Fallen, Guild, -1, Revived, Error));
+
+	// 定義の検査の表。
+	TArray<FEvsItemDef> Items;
+	Items.Add(Potion);
+	FEvsItemDef Free = Potion;
+	Free.Id = TEXT("free");
+	Free.Price = 0;
+	Items.Add(Free);
+	TArray<FEvsPersonDef> People = { QtsPerson(1, TEXT("主人公"), true), QtsPerson(2, TEXT("仲間"), false, true), QtsPerson(12, TEXT("傭兵"), false, false, 100), QtsPerson(13, TEXT("傭兵"), false, false, -5) };
+	auto Check = [&](const FEvsServiceDef& Service, const TCHAR* Expect, const TCHAR* What)
+	{
+		TArray<FString> Errors;
+		const bool bOk = EvsServices::ValidateStock({ Service }, Items, People, Errors);
+		if (Expect)
+		{
+			TestFalse(What, bOk);
+			TestTrue(*FString::Printf(TEXT("%s（理由に「%s」）"), What, Expect), QtsHasError(Errors, Expect));
+		}
+		else
+		{
+			TestTrue(What, bOk && Errors.Num() == 0);
+		}
+	};
+	FEvsServiceDef Shop;
+	Shop.Id = TEXT("s");
+	Shop.Kind = EEvsServiceKind::Shop;
+	Shop.Items = { TEXT("potion") };
+	Check(Shop, nullptr, TEXT("正しい店は通る"));
+	FEvsServiceDef Empty = Shop;
+	Empty.Items.Reset();
+	Check(Empty, TEXT("売る品が 1 つも無い"), TEXT("品の無い店"));
+	FEvsServiceDef Dup = Shop;
+	Dup.Items = { TEXT("potion"), TEXT("potion") };
+	Check(Dup, TEXT("二度ある"), TEXT("同じ品が二度ある店"));
+	FEvsServiceDef FreeShop = Shop;
+	FreeShop.Items = { TEXT("free") };
+	Check(FreeShop, TEXT("ただで買える"), TEXT("値段が 0 の品を売る店"));
+	FEvsServiceDef BadInn;
+	BadInn.Id = TEXT("i");
+	BadInn.Kind = EEvsServiceKind::Inn;
+	BadInn.Price = -1;
+	Check(BadInn, TEXT("値段が負"), TEXT("宿代が負"));
+	BadInn.Price = 0;
+	Check(BadInn, nullptr, TEXT("宿代が 0 の宿は通る"));
+	FEvsServiceDef NoId = Shop;
+	NoId.Id = NAME_None;
+	Check(NoId, TEXT("空か重複"), TEXT("ID の無い施設"));
+	FEvsServiceDef Recruit;
+	Recruit.Id = TEXT("r");
+	Recruit.Kind = EEvsServiceKind::Recruiter;
+	Recruit.People = { 12 };
+	Check(Recruit, nullptr, TEXT("正しい雇い場は通る"));
+	FEvsServiceDef NoPeople = Recruit;
+	NoPeople.People.Reset();
+	Check(NoPeople, TEXT("1 人もいない"), TEXT("雇える人のいない雇い場"));
+	FEvsServiceDef DupPeople = Recruit;
+	DupPeople.People = { 12, 12 };
+	Check(DupPeople, TEXT("二度いる"), TEXT("同じ人が二度いる雇い場"));
+	FEvsServiceDef Joined = Recruit;
+	Joined.People = { 2 };
+	Check(Joined, TEXT("雇えない"), TEXT("始めから仲間の人を雇う雇い場"));
+	Joined.People = { 1 };
+	Check(Joined, TEXT("雇えない"), TEXT("主人公を雇う雇い場"));
+	FEvsServiceDef NegativeCost = Recruit;
+	NegativeCost.People = { 13 };
+	Check(NegativeCost, TEXT("雇う値段が負"), TEXT("雇う値段が負の人"));
+	// 重複した施設 ID は、並べて検査したときに見つかる。
+	TArray<FString> DupErrors;
+	TestFalse(TEXT("施設の ID が重なると通らない"), EvsServices::ValidateStock({ Shop, Shop }, Items, People, DupErrors));
+	TestTrue(TEXT("理由に重複が出る"), QtsHasError(DupErrors, TEXT("重複")));
+	return true;
+}
+
+// 12.02・12.03・12.05：実際の GameData の店・宿・雇い場の整合（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsShopDataTest, "Evs.Game.Shop.Acceptance.Data", QtsFlags)
+bool FEvsQtsShopDataTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	const bool bLoaded = Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	for (const FString& Error : Errors)
+	{
+		AddError(Error);
+	}
+	if (!TestTrue(TEXT("GameData を誤りなく読める"), bLoaded && Errors.Num() == 0))
+	{
+		return false;
+	}
+	Errors.Reset();
+	TestTrue(TEXT("施設の定義に誤りが無い"), EvsServices::ValidateStock(Data.Scenario.Services, Data.Items, Data.People, Errors) && Errors.Num() == 0);
+	int32 ShopCount = 0;
+	int32 CheapestShopPrice = MAX_int32;
+	for (const FEvsServiceDef& Service : Data.Scenario.Services)
+	{
+		if (Service.Kind != EEvsServiceKind::Shop)
+		{
+			continue;
+		}
+		++ShopCount;
+		for (const FName ItemId : Service.Items)
+		{
+			const FEvsItemDef* Item = Data.FindItem(ItemId);
+			if (!TestNotNull(*FString::Printf(TEXT("店 %s の品「%s」が品物にある"), *Service.Id.ToString(), *ItemId.ToString()), Item))
+			{
+				continue;
+			}
+			CheapestShopPrice = FMath::Min(CheapestShopPrice, Item->Price);
+			// 買って売り戻すと必ず損をする（お金を増やす往復が無い）。
+			TestTrue(*FString::Printf(TEXT("%s を買って売り戻すと、お金が減る（買値 %d・売値 %d）"), *Item->Name, Item->Price, EvsServices::SellPrice(*Item)), Item->Price > EvsServices::SellPrice(*Item));
+			// けむりだまは、どの店にも並ばない（DEC-231。仮の宝箱に置く）。
+			TestTrue(*FString::Printf(TEXT("店 %s にけむりだまは並ばない"), *Service.Id.ToString()), ItemId != FName(TEXT("ball_kemuri")));
+		}
+	}
+	TestTrue(TEXT("店がある"), ShopCount > 0);
+	// 全品について：売値は買値の半分以下で、負でない。
+	for (const FEvsItemDef& Item : Data.Items)
+	{
+		const int32 Sell = EvsServices::SellPrice(Item);
+		TestTrue(*FString::Printf(TEXT("%s の売値は 0 以上で、買値の半分以下"), *Item.Id.ToString()), Sell >= 0 && Sell * 2 <= FMath::Max(0, Item.Price));
+	}
+	// 傭兵：雇い場の人は雇う値段を払って雇う（0 円で雇える人がいないかの記録。決めるのは利用者）。
+	int32 FreeHires = 0;
+	for (const FEvsServiceDef& Service : Data.Scenario.Services)
+	{
+		for (const int32 PersonId : Service.People)
+		{
+			const FEvsPersonDef* Person = Data.People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+			FreeHires += (Person && Person->HireCost == 0) ? 1 : 0;
+		}
+	}
+	AddInfo(FString::Printf(TEXT("店 %d 軒・いちばん安い品 %d・0 円で雇える傭兵 %d 人（値段は仮。利用者が決める）"), ShopCount, CheapestShopPrice, FreeHires));
+	return true;
+}
+
+// 12.02〜12.05・18：店の一覧から買う・売る・泊まる・雇う、のゲームの流れ（ワールドあり）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsShopLoopTest, "Evs.Game.Shop.Acceptance.Loop", QtsFlags)
+bool FEvsQtsShopLoopTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	FString Message;
+	const TArray<const FEvsItemDef*> Stock = Rig.GameMode->GetShopItems(TEXT("shop_a"));
+	if (!TestTrue(TEXT("仮の店に品がある"), Stock.Num() > 0))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	const FEvsItemDef& First = *Stock[0];
+
+	// 12.03.02・12.03.03：連打しても、払える数だけ買える。お金が負にならない。買っても品ぞろえは減らない（店に在庫は無い）。
+	Rig.SetInventory(First.Price * 3 + 10);
+	int32 Bought = 0;
+	for (int32 Press = 0; Press < 5; ++Press)
+	{
+		Bought += Rig.GameMode->BuyFromShop(TEXT("shop_a"), 0, Message) ? 1 : 0;
+	}
+	TestEqual(TEXT("5 回押しても、3 つ分のお金で買えるのは 3 つ"), Bought, 3);
+	TestEqual(TEXT("お金は 3 つ分だけ減り、残りは 10"), Rig.Gold(), 10);
+	TestEqual(TEXT("持ち物は 3 つ増える"), Rig.Inventory->GetCount(First.Id), 3);
+	TestTrue(TEXT("買っても、店の品ぞろえも値段も変わらない"), Rig.GameMode->GetShopItems(TEXT("shop_a")).Num() == Stock.Num() && Rig.GameMode->GetShopItems(TEXT("shop_a"))[0]->Price == First.Price);
+	// 範囲の外の行・知らない店では、何も起きない。
+	TestFalse(TEXT("行の番号が負なら買えない"), Rig.GameMode->BuyFromShop(TEXT("shop_a"), -1, Message));
+	TestFalse(TEXT("行の番号が品の数以上なら買えない"), Rig.GameMode->BuyFromShop(TEXT("shop_a"), Stock.Num(), Message));
+	TestFalse(TEXT("知らない店では買えない"), Rig.GameMode->BuyFromShop(TEXT("no_such"), 0, Message));
+	TestTrue(TEXT("何も起きなかった（お金も個数も同じ）"), Rig.Gold() == 10 && Rig.Inventory->GetCount(First.Id) == 3);
+
+	// 12.03.02：同じ品は 99 個まで。99 個持っていれば買えず、お金も減らない。98 個なら買える。
+	Rig.SetInventory(First.Price * 2, First.Id, EvsInventory::MaxStack);
+	TestFalse(TEXT("99 個持っていると買えない"), Rig.GameMode->BuyFromShop(TEXT("shop_a"), 0, Message));
+	TestTrue(TEXT("お金も個数も同じ"), Rig.Gold() == First.Price * 2 && Rig.Inventory->GetCount(First.Id) == EvsInventory::MaxStack);
+	TestTrue(TEXT("理由に 99 個の上限が出る"), Message.Contains(TEXT("99")));
+	Rig.SetInventory(First.Price * 2, First.Id, EvsInventory::MaxStack - 1);
+	TestTrue(TEXT("98 個なら買える"), Rig.GameMode->BuyFromShop(TEXT("shop_a"), 0, Message) && Rig.Inventory->GetCount(First.Id) == EvsInventory::MaxStack);
+
+	// 12.03.03：店の一覧を開いて何も買わずに出ても、何も払わない。
+	Rig.SetInventory(1000);
+	TestTrue(FString::Printf(TEXT("店を使うと一覧が開く（%s）"), *Message), Rig.GameMode->UseService(TEXT("shop_a"), Message) && Rig.Flow->GetState().Screen == EEvsScreen::Shop);
+	TestTrue(TEXT("何も買わずに出られる"), Rig.Flow->CloseShop() && Rig.Flow->GetState().Screen == EEvsScreen::Playing);
+	TestEqual(TEXT("お金は減らない"), Rig.Gold(), 1000);
+	// 付けている装備は持ち物に入っていないので、売れない（DEC-184 ③）。売れる物は持ち物にある売値のある品だけ。
+	{
+		const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Rig.Party->GetRoster());
+		const bool bEquipped = Hero && !Hero->Weapon.IsNone();
+		TestTrue(TEXT("主人公は武器を付けている（試験の前提）"), bEquipped);
+		TestEqual(TEXT("持ち物が空なら、売れる物は無い（付けている装備は含まれない）"), Rig.GameMode->GetSellableItems().Num(), 0);
+		Rig.SetInventory(0, First.Id, 1);
+		const TArray<const FEvsItemDef*> Sellable = Rig.GameMode->GetSellableItems();
+		TestTrue(TEXT("持ち物にある品だけが売れる物に並ぶ"), Sellable.Num() == 1 && Sellable[0]->Id == First.Id);
+		TestTrue(TEXT("売れて、半値が入り、品が持ち物から消える"), Rig.GameMode->SellAtShop(TEXT("shop_a"), 0, Message) && Rig.Gold() == EvsServices::SellPrice(First) && Rig.Inventory->GetCount(First.Id) == 0);
+		TestFalse(TEXT("売り切った品は、もう売れない"), Rig.GameMode->SellAtShop(TEXT("shop_a"), 0, Message));
+	}
+
+	// 12.04.01・12.04.02：宿代が 1 足りなければ泊まれず、体力もお金も変わらない。ちょうどなら泊まれて、全員の体力が戻る。
+	const FEvsServiceDef* InnDef = Rig.Master->Get().Scenario.Services.FindByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("inn_a"); });
+	const FEvsPartyMember* Companion = Rig.Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return !M.Protagonist && M.State == EEvsMemberState::Active; });
+	const int32 CompanionUnit = Companion ? Rig.GameMode->FindCompanionUnitId(Companion->PersonId) : 0;
+	if (TestTrue(TEXT("宿と、ワールドにいる仲間がいる（試験の前提）"), InnDef && CompanionUnit != 0))
+	{
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		Rig.Units->SetUnitHealth(CompanionUnit, 1.f);
+		Rig.SetInventory(InnDef->Price - 1);
+		TestFalse(TEXT("宿代が 1 足りなければ泊まれない"), Rig.GameMode->UseService(TEXT("inn_a"), Message));
+		TestTrue(TEXT("お金も体力も変わらない"), Rig.Gold() == InnDef->Price - 1 && Rig.Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp == 1.f);
+		Rig.SetInventory(InnDef->Price);
+		TestTrue(FString::Printf(TEXT("宿代がちょうどなら泊まれる（%s）"), *Message), Rig.GameMode->UseService(TEXT("inn_a"), Message));
+		TestEqual(TEXT("宿代が引かれる"), Rig.Gold(), 0);
+		TestTrue(TEXT("体力が最大へ戻る"), Rig.Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp == MaxHp);
+	}
+
+	// 12.05：雇い場。雇う値段が 1 足りなければ雇えず、名簿もお金も変わらない。ちょうどなら雇えて、名簿とワールドに入る。
+	const FEvsServiceDef* RecruitDef = Rig.Master->Get().Scenario.Services.FindByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("recruit_a"); });
+	const FEvsPersonDef* FirstHire = nullptr;
+	if (RecruitDef)
+	{
+		for (const int32 PersonId : RecruitDef->People)
+		{
+			const FEvsPersonDef* Person = Rig.Master->Get().People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+			if (Person && !EvsParty::Find(Rig.Party->GetRoster(), PersonId))
+			{
+				FirstHire = Person;
+				break;
+			}
+		}
+	}
+	if (TestNotNull(TEXT("雇える人がいる（試験の前提）"), FirstHire))
+	{
+		const int32 Cost = FirstHire->HireCost;
+		const int32 RosterBefore = Rig.Party->GetRoster().Members.Num();
+		const int32 AlliesBefore = Rig.Units->GetAliveCount(EEvsTeam::Ally);
+		if (Cost > 0)
+		{
+			Rig.SetInventory(Cost - 1);
+			TestFalse(TEXT("雇う値段が 1 足りなければ雇えない"), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
+			TestTrue(TEXT("名簿もお金も同じ"), Rig.Party->GetRoster().Members.Num() == RosterBefore && Rig.Gold() == Cost - 1);
+		}
+		Rig.SetInventory(Cost);
+		TestTrue(FString::Printf(TEXT("ちょうどなら雇える（%s）"), *Message), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
+		const FEvsPartyMember* Hired = EvsParty::Find(Rig.Party->GetRoster(), FirstHire->PersonId);
+		TestTrue(TEXT("並びの先頭の人が、傭兵として名簿に入る"), Hired && Hired->bMercenary && Rig.Party->GetRoster().Members.Num() == RosterBefore + 1);
+		TestEqual(TEXT("ワールドにも 1 人増える"), Rig.Units->GetAliveCount(EEvsTeam::Ally), AlliesBefore + 1);
+		TestEqual(TEXT("お金が雇う値段だけ減る"), Rig.Gold(), 0);
+	}
+
+	// 18：買った結果が、保存して読み直しても同じ（二重にならず、消えない）。
+	Rig.SetInventory(First.Price * 5, First.Id, 1);
+	TestTrue(TEXT("買える"), Rig.GameMode->BuyFromShop(TEXT("shop_a"), 0, Message));
+	const int32 GoldAfterBuy = Rig.Gold();
+	TestTrue(FString::Printf(TEXT("記録できる（%s）"), *Message), Rig.GameMode->SaveToSlotIndex(0, Message));
+	Rig.SetInventory(0);
+	TestTrue(FString::Printf(TEXT("読み込める（%s）"), *Message), Rig.GameMode->LoadFromSlotIndex(0, Message));
+	TestTrue(TEXT("お金と個数が、買った直後のまま戻る"), Rig.Gold() == GoldAfterBuy && Rig.Inventory->GetCount(First.Id) == 2);
+	TestTrue(TEXT("読み込んだ後も、続けて買える"), Rig.GameMode->BuyFromShop(TEXT("shop_a"), 0, Message) && Rig.Inventory->GetCount(First.Id) == 3 && Rig.Gold() == GoldAfterBuy - First.Price);
+
+	Rig.Close(*this);
+	return true;
+}
+
+#endif

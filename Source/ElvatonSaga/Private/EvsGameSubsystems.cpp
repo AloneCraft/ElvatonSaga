@@ -268,6 +268,15 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 			}
 		}
 	}
+	// クエスト・会話・店の定義の整合（13・03.05・12。参照の抜け、渡せない報酬、ただで買える品など）。
+	TSet<FName> TalkerIds;
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		TalkerIds.Add(Talker.Id);
+	}
+	EvsQuest::ValidateLinks(Quests, TalkerIds, ItemIds, OutErrors);
+	EvsDialogue::Validate(Scenario.Talkers, Quests, OutErrors);
+	EvsServices::ValidateStock(Scenario.Services, Items, People, OutErrors);
 	return OutErrors.Num() == ErrorsBefore;
 }
 
@@ -1205,7 +1214,17 @@ bool UEvsQuestSubsystem::Report(FName QuestId, FString& OutMessage)
 			OutMessage = FString::Printf(TEXT("%s：品物が足りません"), *Def->Title);
 			return false;
 		}
-		Inventory->RemoveItem(Def->TargetItem, Need);
+	}
+	// 報酬の品物を持ち物へ入れられないときは、報告させない（同じ品は 99 個まで。DEC-174）。報酬を失わないよう、報告待ちのまま残す。
+	if (Inventory && !EvsQuest::RewardFits(Inventory->GetState(), *Def))
+	{
+		const FEvsItemDef* RewardItem = Master->Get().FindItem(Def->RewardItem);
+		OutMessage = FString::Printf(TEXT("%s：報酬の %s がこれ以上持てません（持ち物を減らして、また話してください）"), *Def->Title, RewardItem ? *RewardItem->Name : *Def->RewardItem.ToString());
+		return false;
+	}
+	if (Def->Kind == EEvsQuestKind::Collect)
+	{
+		Inventory->RemoveItem(Def->TargetItem, Def->TargetCount > 0 ? Def->TargetCount : 1);
 	}
 	// 報酬は「受け取った」に変えられたときだけ渡す（二重に渡さない）。
 	if (!EvsQuest::ClaimReward(Log, *Def))

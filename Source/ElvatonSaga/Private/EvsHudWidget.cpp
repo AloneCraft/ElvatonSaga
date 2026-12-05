@@ -413,23 +413,9 @@ FText SEvsHudWidget::GetQuestText() const
 		{
 			Text += TEXT("\n");
 		}
-		// 数で進むもの（倒す・集める）は数を、ほかは「進行中」を出す。報告待ちは依頼人の名前を添える（DEC-183）。
+		// 数で進むもの（倒す・集める）は数を、ほかは「進行中」を出す。報告待ちは依頼人の名前を添える（DEC-183。文は EvsQuest::ProgressLine）。
 		const FEvsTalkerDef* Giver = Master->Get().Scenario.Talkers.FindByPredicate([Def](const FEvsTalkerDef& T) { return T.Id == Def->Giver; });
-		const bool bCounted = Def->Kind == EEvsQuestKind::KillCount || Def->Kind == EEvsQuestKind::Collect;
-		if (Progress.State == EEvsQuestState::Active)
-		{
-			Text += bCounted ? FString::Printf(TEXT("クエスト：%s  %d / %d"), *Def->Title, Progress.Count, Def->TargetCount)
-				: FString::Printf(TEXT("クエスト：%s  進行中"), *Def->Title);
-		}
-		else if (Progress.State == EEvsQuestState::Completed)
-		{
-			Text += Giver ? FString::Printf(TEXT("クエスト：%s  報告待ち（%s へ）"), *Def->Title, *Giver->Name)
-				: FString::Printf(TEXT("クエスト：%s  報告待ち"), *Def->Title);
-		}
-		else
-		{
-			Text += FString::Printf(TEXT("クエスト：%s  達成"), *Def->Title);
-		}
+		Text += EvsQuest::ProgressLine(*Def, Progress, Giver ? Giver->Name : FString());
 	}
 	return FText::FromString(Text);
 }

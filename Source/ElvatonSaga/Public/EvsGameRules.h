@@ -141,6 +141,16 @@ namespace EvsQuest
 	ELVATONSAGA_API bool ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def);
 	// クエストの定義を確かめる：知らない前提、前提の輪（どれも受けられなくなる）、目標の抜け。問題があれば理由を足して false。
 	ELVATONSAGA_API bool Validate(const TArray<FEvsQuestDef>& Defs, TArray<FString>& OutErrors);
+	// 参照と報酬の検査（13.01・13.06・12.07。DEC-183）：依頼人（Giver）と話す・護衛の相手が話せる人にいる、集める品物が品物にある、
+	// 依頼人も自動の受注も無いクエスト（出せない）、場所の半径が 0 以下、報酬の数が負、報酬の品物と数の片方だけ（渡らない）、
+	// 報酬の品物の数が持てる上限（99）を超える（渡せない）。問題があれば理由を足して false。報酬の品物が品物にあるかは、読み込みの側が見る。
+	ELVATONSAGA_API bool ValidateLinks(const TArray<FEvsQuestDef>& Defs, const TSet<FName>& TalkerIds, const TSet<FName>& ItemIds, TArray<FString>& OutErrors);
+	// 報告したあとで、報酬の品物を持ち物へ入れられるか（同じ品は 99 個まで。DEC-174）。集める品物を渡した後の数で数える。
+	// 入れられないときは報告させず、クエストは報告待ちのまま残す（報酬を失わない）。報酬の品物が無ければ常に true。
+	ELVATONSAGA_API bool RewardFits(const FEvsInventoryState& Inventory, const FEvsQuestDef& Def);
+	// クエストの進み具合の 1 行（HUD とメニューの「クエスト」。14.11）。倒す・集めるは数、ほかは「進行中」。
+	// 報告待ちは依頼人の名前を添える（GiverName が空なら添えない）。未発生は空の文字。
+	ELVATONSAGA_API FString ProgressLine(const FEvsQuestDef& Def, const FEvsQuestProgress& Progress, const FString& GiverName);
 }
 
 // 保存の枠の中身の要約（題名の「つづきから」と、記録の画面で並べる。DEC-186）。
@@ -350,6 +360,10 @@ namespace EvsServices
 	// 去った人の人物ID と名前を返す。払った額を OutPaid へ。
 	ELVATONSAGA_API TArray<TPair<int32, FString>> PayUpkeep(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32& OutPaid);
 	ELVATONSAGA_API bool ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError);
+	// 施設の定義の検査（12.02・12.05）：施設の ID が空か重なる、店に品が無い・同じ品が二度ある・値段が 0 以下の品（ただで買える）がある、
+	// 宿とギルドの値段が負、雇い場に人がいない・同じ人が二度いる・主人公か始めから仲間の人（雇えない）・雇う値段が負の人がいる。
+	// 品物と人物が定義にあるかは、読み込みの側が見る（ここでは、見つからない品・人は数えない）。問題があれば理由を足して false。
+	ELVATONSAGA_API bool ValidateStock(const TArray<FEvsServiceDef>& Services, const TArray<FEvsItemDef>& Items, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors);
 }
 
 // いずみ（DEC-229 の (11)）：触れると同行中の全員の体力が全快する。毒と MP は戻らない（宿とは違う）。
@@ -381,6 +395,10 @@ namespace EvsDialogue
 	// いまの状況で使う台詞の並び（DEC-185）。印の立っている状況のうち並びの後ろのもの。どれも立っていなければ、ふだんの台詞。
 	// 使う状況の番号（ふだんは -1）を OutVariant へ入れる。
 	ELVATONSAGA_API const TArray<FString>& SelectLines(const FEvsTalkerDef& Talker, TFunctionRef<bool(FName)> HasFlag, int32& OutVariant);
+	// 話せる人の定義の検査（03.05・14.10）：ID が空か重なる、名前（話者）が空、空の台詞の行がある、物語の印が二人で重なる、
+	// 状況の台詞の印の名前が空・知らないクエスト（「quest.」＋ID）・誰の物語の印でもない（「story.」＋印）。
+	// ふだんの台詞が 1 つも無い人は、読み込みの側が見る。問題があれば理由を足して false。
+	ELVATONSAGA_API bool Validate(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsQuestDef>& Quests, TArray<FString>& OutErrors);
 }
 
 // 行動ブロックの編集（仕様書 14.07）。【暫定】形だけ：入れ子の一覧で見て、選んだブロックを1段ずつ変える。

@@ -395,6 +395,84 @@ bool EvsQuest::ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def)
 	return true;
 }
 
+bool EvsQuest::ValidateLinks(const TArray<FEvsQuestDef>& Defs, const TSet<FName>& TalkerIds, const TSet<FName>& ItemIds, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	for (const FEvsQuestDef& Def : Defs)
+	{
+		const FString Id = Def.Id.ToString();
+		if (Def.Giver.IsNone())
+		{
+			if (!Def.AutoAccept)
+			{
+				OutErrors.Add(FString::Printf(TEXT("クエスト %s に依頼人が無い（自動の受注でもないので、出せない）"), *Id));
+			}
+		}
+		else if (!TalkerIds.Contains(Def.Giver))
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の依頼人「%s」が話せる人にいない"), *Id, *Def.Giver.ToString()));
+		}
+		if ((Def.Kind == EEvsQuestKind::Talk || Def.Kind == EEvsQuestKind::Escort) && !Def.TargetTalker.IsNone() && !TalkerIds.Contains(Def.TargetTalker))
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の相手「%s」が話せる人にいない"), *Id, *Def.TargetTalker.ToString()));
+		}
+		if (Def.Kind == EEvsQuestKind::Collect && !Def.TargetItem.IsNone() && !ItemIds.Contains(Def.TargetItem))
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の集める品物「%s」が品物にない"), *Id, *Def.TargetItem.ToString()));
+		}
+		if ((Def.Kind == EEvsQuestKind::Reach || Def.Kind == EEvsQuestKind::Escort) && Def.TargetRadiusM <= 0.f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の場所の半径が 0 以下"), *Id));
+		}
+		if (Def.RewardGold < 0 || Def.RewardExp < 0 || Def.RewardItemCount < 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の報酬の数が負"), *Id));
+		}
+		if (Def.RewardItem.IsNone() != (Def.RewardItemCount <= 0))
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の報酬は、品物と数の片方だけで、品物が渡らない"), *Id));
+		}
+		if (Def.RewardItemCount > EvsInventory::MaxStack)
+		{
+			OutErrors.Add(FString::Printf(TEXT("クエスト %s の報酬の品物の数 %d が、持てる上限 %d を超える（渡せない）"), *Id, Def.RewardItemCount, EvsInventory::MaxStack));
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
+bool EvsQuest::RewardFits(const FEvsInventoryState& Inventory, const FEvsQuestDef& Def)
+{
+	if (Def.RewardItem.IsNone() || Def.RewardItemCount <= 0)
+	{
+		return true;
+	}
+	int64 Owned = EvsInventory::GetCount(Inventory, Def.RewardItem);
+	// 集める品物は、報告のときに渡すので、その分を引いた数で数える。
+	if (Def.Kind == EEvsQuestKind::Collect && Def.TargetItem == Def.RewardItem)
+	{
+		Owned -= FMath::Max(1, Def.TargetCount);
+	}
+	return Owned + Def.RewardItemCount <= EvsInventory::MaxStack;
+}
+
+FString EvsQuest::ProgressLine(const FEvsQuestDef& Def, const FEvsQuestProgress& Progress, const FString& GiverName)
+{
+	switch (Progress.State)
+	{
+	case EEvsQuestState::Active:
+		return (Def.Kind == EEvsQuestKind::KillCount || Def.Kind == EEvsQuestKind::Collect)
+			? FString::Printf(TEXT("クエスト：%s  %d / %d"), *Def.Title, Progress.Count, Def.TargetCount)
+			: FString::Printf(TEXT("クエスト：%s  進行中"), *Def.Title);
+	case EEvsQuestState::Completed:
+		return GiverName.IsEmpty() ? FString::Printf(TEXT("クエスト：%s  報告待ち"), *Def.Title)
+			: FString::Printf(TEXT("クエスト：%s  報告待ち（%s へ）"), *Def.Title, *GiverName);
+	case EEvsQuestState::Rewarded:
+		return FString::Printf(TEXT("クエスト：%s  達成"), *Def.Title);
+	default:
+		return FString();
+	}
+}
+
 // ---------------- 保存 ----------------
 
 namespace
@@ -988,6 +1066,85 @@ bool EvsServices::ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inv
 	return true;
 }
 
+bool EvsServices::ValidateStock(const TArray<FEvsServiceDef>& Services, const TArray<FEvsItemDef>& Items, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	TSet<FName> ServiceIds;
+	for (const FEvsServiceDef& Service : Services)
+	{
+		const FString Id = Service.Id.ToString();
+		bool bAlready = false;
+		ServiceIds.Add(Service.Id, &bAlready);
+		if (Service.Id.IsNone() || bAlready)
+		{
+			OutErrors.Add(FString::Printf(TEXT("施設の ID が空か重複している: %s"), *Id));
+		}
+		switch (Service.Kind)
+		{
+		case EEvsServiceKind::Shop:
+		{
+			if (Service.Items.Num() == 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("店 %s に売る品が 1 つも無い"), *Id));
+			}
+			TSet<FName> Seen;
+			for (const FName ItemId : Service.Items)
+			{
+				bool bTwice = false;
+				Seen.Add(ItemId, &bTwice);
+				if (bTwice)
+				{
+					OutErrors.Add(FString::Printf(TEXT("店 %s に同じ品「%s」が二度ある"), *Id, *ItemId.ToString()));
+				}
+				const FEvsItemDef* Item = Items.FindByPredicate([ItemId](const FEvsItemDef& D) { return D.Id == ItemId; });
+				if (Item && Item->Price <= 0)
+				{
+					OutErrors.Add(FString::Printf(TEXT("店 %s の品「%s」の値段が 0 以下（ただで買える）"), *Id, *ItemId.ToString()));
+				}
+			}
+			break;
+		}
+		case EEvsServiceKind::Inn:
+		case EEvsServiceKind::Guild:
+			if (Service.Price < 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("施設 %s の値段が負"), *Id));
+			}
+			break;
+		case EEvsServiceKind::Recruiter:
+		{
+			if (Service.People.Num() == 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("雇い場 %s に雇える人が 1 人もいない"), *Id));
+			}
+			TSet<int32> Seen;
+			for (const int32 PersonId : Service.People)
+			{
+				bool bTwice = false;
+				Seen.Add(PersonId, &bTwice);
+				if (bTwice)
+				{
+					OutErrors.Add(FString::Printf(TEXT("雇い場 %s に同じ人 %d が二度いる"), *Id, PersonId));
+				}
+				const FEvsPersonDef* Person = People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+				if (Person && (Person->Protagonist || Person->InitiallyJoined))
+				{
+					OutErrors.Add(FString::Printf(TEXT("雇い場 %s の人 %d は主人公か始めから仲間で、雇えない"), *Id, PersonId));
+				}
+				if (Person && Person->HireCost < 0)
+				{
+					OutErrors.Add(FString::Printf(TEXT("雇い場 %s の人 %d の雇う値段が負"), *Id, PersonId));
+				}
+			}
+			break;
+		}
+		default:
+			break;
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
 // ---------------- EvsDialogue ----------------
 
 int32 EvsDialogue::NextLineIndex(int32 Current, int32 LineCount)
@@ -1028,6 +1185,80 @@ int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 		Count += Flag.ToString().StartsWith(TEXT("story.")) ? 1 : 0;
 	}
 	return Count;
+}
+
+bool EvsDialogue::Validate(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsQuestDef>& Quests, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	TSet<FName> TalkerIds;
+	TSet<FName> StoryFlags;
+	for (const FEvsTalkerDef& Talker : Talkers)
+	{
+		if (!Talker.StoryFlag.IsNone())
+		{
+			StoryFlags.Add(StoryFlagName(Talker.StoryFlag));
+		}
+	}
+	TSet<FName> UsedStory;
+	for (const FEvsTalkerDef& Talker : Talkers)
+	{
+		const FString Id = Talker.Id.ToString();
+		bool bAlready = false;
+		TalkerIds.Add(Talker.Id, &bAlready);
+		if (Talker.Id.IsNone() || bAlready)
+		{
+			OutErrors.Add(FString::Printf(TEXT("話せる人の ID が空か重複している: %s"), *Id));
+		}
+		if (Talker.Name.IsEmpty())
+		{
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の名前（話者）が空"), *Id));
+		}
+		if (!Talker.StoryFlag.IsNone())
+		{
+			bool bTwice = false;
+			UsedStory.Add(Talker.StoryFlag, &bTwice);
+			if (bTwice)
+			{
+				OutErrors.Add(FString::Printf(TEXT("物語の印「%s」を二人以上が持つ（%s ほか）"), *Talker.StoryFlag.ToString(), *Id));
+			}
+		}
+		TArray<const TArray<FString>*> LineSets;
+		LineSets.Add(&Talker.Lines);
+		for (const FEvsTalkVariant& Variant : Talker.Variants)
+		{
+			LineSets.Add(&Variant.Lines);
+			if (Variant.RequiresFlag.IsNone())
+			{
+				OutErrors.Add(FString::Printf(TEXT("話せる人 %s の状況の台詞に、印の名前が無い"), *Id));
+				continue;
+			}
+			const FString Flag = Variant.RequiresFlag.ToString();
+			if (Flag.StartsWith(TEXT("quest.")))
+			{
+				const FString QuestId = Flag.RightChop(6);
+				if (!Quests.ContainsByPredicate([&QuestId](const FEvsQuestDef& Q) { return Q.Id.ToString() == QuestId; }))
+				{
+					OutErrors.Add(FString::Printf(TEXT("話せる人 %s の状況の台詞の印「%s」のクエストが無い（立たない）"), *Id, *Flag));
+				}
+			}
+			else if (Flag.StartsWith(TEXT("story.")) && !StoryFlags.Contains(Variant.RequiresFlag))
+			{
+				OutErrors.Add(FString::Printf(TEXT("話せる人 %s の状況の台詞の印「%s」を立てる人がいない（立たない）"), *Id, *Flag));
+			}
+		}
+		for (const TArray<FString>* Lines : LineSets)
+		{
+			for (const FString& Line : *Lines)
+			{
+				if (Line.TrimStartAndEnd().IsEmpty())
+				{
+					OutErrors.Add(FString::Printf(TEXT("話せる人 %s に空の台詞がある"), *Id));
+					break;
+				}
+			}
+		}
+	}
+	return OutErrors.Num() == Before;
 }
 
 // ---------------- EvsBehaviorEdit ----------------
