@@ -23,6 +23,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	FEvsScenarioDef Scenario;
 	FEvsBattleTalkFile BattleTalk;
 	TArray<FEvsSpellDef> Spells;	// 魔法の定義（DEC-213）
+	FEvsGrowthTable Growth;			// 主人公の必要経験値と傭兵の階級の表（hero_level.json・mercenary_ranks.json。原作の値）
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
 	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);
@@ -157,9 +158,14 @@ public:
 	void BeginScrollTarget(FName ItemId) { ScrollTarget = ItemId; }
 	void EndScrollTarget() { ScrollTarget = NAME_None; }
 
+	// 雇い場で雇うときの値段の段（階級 1〜5。原作どおり、雇うときに段を選ぶ）。遊んでいる間に ←→ で変える【仮】。保存はしない。
+	int32 GetRecruitTier() const { return RecruitTier; }
+	void CycleRecruitTier(int32 Direction, const TArray<int32>& HireRanks);
+
 	FEvsOnChanged OnChanged;
 
 private:
+	int32 RecruitTier = 1;
 	FName ScrollTarget;
 	FEvsPartyRoster Roster;
 	EEvsPartySort Sort = EEvsPartySort::Roster;

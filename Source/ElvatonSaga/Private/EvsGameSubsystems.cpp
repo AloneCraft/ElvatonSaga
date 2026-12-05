@@ -44,6 +44,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	FEvsScenarioDef ScenarioDef;
 	FEvsBattleTalkFile TalkFile;
 	FEvsSpellFile SpellFile;
+	FEvsHeroLevelFile HeroLevelFile;
+	FEvsMercRankFile MercRankFile;
+	ReadJsonFile(Directory / TEXT("hero_level.json"), HeroLevelFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("mercenary_ranks.json"), MercRankFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("items.json"), ItemFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("spells.json"), SpellFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("battle_talk.json"), TalkFile, OutErrors);
@@ -65,6 +69,41 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Scenario = MoveTemp(ScenarioDef);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);
+	Growth.HeroLevelFirstExp = MoveTemp(HeroLevelFile.LevelFirstExp);
+	Growth.MercExpCap = MercRankFile.ExpCap;
+	Growth.MercRanks = MoveTemp(MercRankFile.Ranks);
+	// 成長の表の検査：足りないものを黙って補わない。
+	if (Growth.HeroLevelFirstExp.Num() != EvsGrowth::MaxLevel)
+	{
+		OutErrors.Add(FString::Printf(TEXT("hero_level.json: levelFirstExp は %d 個（レベル 1〜%d）にしてください（いまは %d 個）"), EvsGrowth::MaxLevel, EvsGrowth::MaxLevel, Growth.HeroLevelFirstExp.Num()));
+	}
+	for (int32 Index = 0; Index < Growth.HeroLevelFirstExp.Num(); ++Index)
+	{
+		if (Growth.HeroLevelFirstExp[Index] <= (Index == 0 ? 0 : Growth.HeroLevelFirstExp[Index - 1]) || Growth.HeroLevelFirstExp[Index] > EvsGrowth::MaxExp)
+		{
+			OutErrors.Add(FString::Printf(TEXT("hero_level.json: levelFirstExp[%d] は、前より大きく %d 以下の値にしてください"), Index, EvsGrowth::MaxExp));
+			break;
+		}
+	}
+	if (Growth.MercRanks.Num() != EvsGrowth::MaxRank)
+	{
+		OutErrors.Add(FString::Printf(TEXT("mercenary_ranks.json: ranks は %d 個にしてください（いまは %d 個）"), EvsGrowth::MaxRank, Growth.MercRanks.Num()));
+	}
+	for (int32 Index = 0; Index < Growth.MercRanks.Num(); ++Index)
+	{
+		const FEvsMercRankDef& Rank = Growth.MercRanks[Index];
+		const bool bBadOrder = Rank.Rank != Index + 1 || (Index == 0 ? Rank.MinExp != 0 : Rank.MinExp <= Growth.MercRanks[Index - 1].MinExp);
+		const bool bBadHire = Rank.HirePrice < 0 || (Rank.HirePrice > 0 && (Rank.HireStartExp < Rank.MinExp || (Index + 1 < Growth.MercRanks.Num() && Rank.HireStartExp >= Growth.MercRanks[Index + 1].MinExp)));
+		if (bBadOrder || bBadHire || Rank.Hp <= 0.f || Rank.Name.IsEmpty())
+		{
+			OutErrors.Add(FString::Printf(TEXT("mercenary_ranks.json: 階級 %d の値が正しくありません（階級は 1 から順に、経験値の下限は増える一方、雇える階級の始めの経験値はその階級の内）"), Index + 1));
+			break;
+		}
+	}
+	if (Growth.MercRanks.Num() > 0 && Growth.MercExpCap < Growth.MercRanks.Last().MinExp)
+	{
+		OutErrors.Add(TEXT("mercenary_ranks.json: expCap は、最上の階級の下限以上にしてください"));
+	}
 	TSet<FName> SpellIds;
 	for (const FEvsSpellDef& Spell : Spells)
 	{
@@ -902,9 +941,25 @@ bool UEvsPartySubsystem::SelectPerson(int32 PersonId)
 	return true;
 }
 
+void UEvsPartySubsystem::CycleRecruitTier(int32 Direction, const TArray<int32>& HireRanks)
+{
+	if (HireRanks.Num() == 0)
+	{
+		return;
+	}
+	const int32 At = HireRanks.IndexOfByKey(RecruitTier);
+	const int32 Next = ((At == INDEX_NONE ? 0 : At) + (Direction >= 0 ? 1 : -1) + HireRanks.Num()) % HireRanks.Num();	// 端では反対の端へ回る
+	RecruitTier = HireRanks[Next];
+}
+
 EvsGrowth::FExpResult UEvsPartySubsystem::AwardExp(int32 Exp, int32 KillerPersonId)
 {
-	const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Exp, KillerPersonId);
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master)
+	{
+		return EvsGrowth::FExpResult();	// 表が無ければ配らない（成長の表はマスターデータ）
+	}
+	const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Exp, KillerPersonId, Master->Get().Growth);
 	if (Exp > 0)
 	{
 		OnChanged.Broadcast();

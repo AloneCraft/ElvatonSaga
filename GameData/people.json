@@ -7,7 +7,6 @@
       "role": "主人公（名前は未定）",
       "protagonist": true,
       "initiallyJoined": true,
-      "hireCost": 0,
       "weapon": "eq_tanken",
       "armor": "eq_nuno_fuku",
       "shield": "eq_setomono_tate"
@@ -18,8 +17,7 @@
       "unitType": "comp_wanyui",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 3,
@@ -27,8 +25,7 @@
       "unitType": "comp_jino",
       "role": "商人",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 4,
@@ -36,8 +33,7 @@
       "unitType": "comp_karon",
       "role": "神官",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 5,
@@ -45,8 +41,7 @@
       "unitType": "comp_ru",
       "role": "旅人",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 6,
@@ -54,8 +49,7 @@
       "unitType": "comp_izamu",
       "role": "神官",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 7,
@@ -63,8 +57,7 @@
       "unitType": "comp_zen",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 8,
@@ -72,8 +65,7 @@
       "unitType": "comp_moggu",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 9,
@@ -81,8 +73,7 @@
       "unitType": "comp_teruna",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 10,
@@ -90,8 +81,7 @@
       "unitType": "comp_runa",
       "role": "巫女",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 11,
@@ -99,8 +89,7 @@
       "unitType": "comp_zena",
       "role": "大魔導師",
       "protagonist": false,
-      "initiallyJoined": true,
-      "hireCost": 0
+      "initiallyJoined": true
     },
     {
       "personId": 12,
@@ -108,8 +97,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 13,
@@ -117,8 +105,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 14,
@@ -126,8 +113,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 15,
@@ -135,8 +121,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 16,
@@ -144,8 +129,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 17,
@@ -153,8 +137,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 18,
@@ -162,8 +145,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 19,
@@ -171,8 +153,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 20,
@@ -180,8 +161,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 21,
@@ -189,8 +169,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 22,
@@ -198,8 +177,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 23,
@@ -207,8 +185,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 24,
@@ -216,8 +193,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 25,
@@ -225,8 +201,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 26,
@@ -234,8 +209,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 27,
@@ -243,8 +217,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 28,
@@ -252,8 +225,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 29,
@@ -261,8 +233,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 30,
@@ -270,8 +241,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 31,
@@ -279,8 +249,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 32,
@@ -288,8 +257,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 33,
@@ -297,8 +265,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 34,
@@ -306,8 +273,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 35,
@@ -315,8 +281,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 36,
@@ -324,8 +289,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 37,
@@ -333,8 +297,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 38,
@@ -342,8 +305,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 39,
@@ -351,8 +313,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 40,
@@ -360,8 +321,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 41,
@@ -369,8 +329,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 42,
@@ -378,8 +337,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     },
     {
       "personId": 43,
@@ -387,8 +345,7 @@
       "unitType": "merc_soldier",
       "role": "傭兵",
       "protagonist": false,
-      "initiallyJoined": false,
-      "hireCost": 100
+      "initiallyJoined": false
     }
   ]
 }

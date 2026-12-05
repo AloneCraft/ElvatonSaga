@@ -27,10 +27,17 @@ namespace EvsGrowth
 	// 主人公のレベルは 0 から始まり、最大 200（原作どおり。DEC-213）。
 	inline constexpr int32 MaxLevel = 200;
 
-	// 【暫定】次のレベルまでに必要な経験値 = 30 ×（レベル + 1）²。原作の表が分かれば合わせる。
-	ELVATONSAGA_API int32 ExpToNextLevel(int32 Level);
-	// 経験値を足し、上がったレベルの数を返す。最大レベルでは経験値をためない。
-	ELVATONSAGA_API int32 AddExp(FEvsPartyMember& Member, int32 Exp);
+	// 経験値の上限（累計。原作どおり。経験値 999,999 でレベル 200）。
+	inline constexpr int32 MaxExp = 999999;
+
+	// 必要な経験値は原作の表（GameData/hero_level.json。FEvsGrowthTable::HeroLevelFirstExp）。コードに数は書かない。
+	// そのレベルになる最小の累計経験値（レベル 0 は 0。範囲外のレベルは 0〜200 へ収める）。
+	ELVATONSAGA_API int32 LevelMinExp(const FEvsGrowthTable& Table, int32 Level);
+	// 累計経験値から決まるレベル（表の最小経験値を超えた数）。0〜200。
+	ELVATONSAGA_API int32 LevelForExp(const FEvsGrowthTable& Table, int32 Exp);
+	// 経験値を足し、上がったレベルの数を返す。Member.Exp は累計の経験値（上限 MaxExp）で、レベルは累計から決まる。
+	// 古い保存（いまのレベルになってからの経験値を持つ）は、レベルの最小経験値より小さければ、その最小経験値から数える。
+	ELVATONSAGA_API int32 AddExp(FEvsPartyMember& Member, int32 Exp, const FEvsGrowthTable& Table);
 	// 主人公がレベルで増やす能力（原作の成長式。DEC-217。出どころは Neoseeker の FAQ のレベルアップの表）：
 	// 体力 +16 × レベル、強さ + レベル ÷ 2（切り上げ）、守り + レベル ÷ 2（切り捨て）、速さ + レベル。
 	// レベル 0 の値（800・47・47・55）は主人公の種類の値。レベル 200 で 4000・147・147・255。
@@ -50,20 +57,20 @@ namespace EvsGrowth
 		int32 RankUps = 0;
 		int32 MercenaryPersonId = 0;	// 経験値をもらった傭兵（0 なら主人公）
 	};
-	ELVATONSAGA_API FExpResult AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId = 0);
-	// 傭兵の階級（DEC-174）。【暫定】次の階級までの経験値は仮の値。
+	ELVATONSAGA_API FExpResult AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId, const FEvsGrowthTable& Table);
+	// 傭兵の階級（DEC-174。表は原作の値。GameData/mercenary_ranks.json）。階級は経験値（RankExp は累計）で決まり、下限以上で上がる。
 	inline constexpr int32 MaxRank = 10;
-	ELVATONSAGA_API int32 RankExpToNext(int32 Rank);
-	// 階級の経験値を足す。上がった段の数を返す。最上の階級では貯めない。
-	ELVATONSAGA_API int32 AddRankExp(FEvsPartyMember& Member, int32 Exp);
-	// 階級ごとの体力（原作の表。DEC-213）：兵士 700 〜 ゴッドハンド 1800。
-	ELVATONSAGA_API float RankMaxHp(int32 Rank);
-	// 傭兵の強さの倍率 = 階級の体力 ÷ 兵士の体力（700）。【仮】強さ・守りにも同じ倍率を掛ける（原作の値が分かれば合わせる）。
-	ELVATONSAGA_API float RankScale(int32 Rank);
-	// 階級の名前（原作の 10 段：兵士・剣士・戦士・重戦士・闘士・重闘士・騎士・重騎士・聖騎士・ゴッドハンド）。
-	ELVATONSAGA_API FString RankName(int32 Rank);
-	// 人の強さの倍率：傭兵は階級。主人公と物語の仲間は 1（主人公はレベルの分を足す。DEC-217。物語の仲間は育たない。DEC-213）。
-	ELVATONSAGA_API float MemberScale(const FEvsPartyMember& Member);
+	// 階級の定義（範囲外の階級は 1〜10 へ収める）。表が空なら null。
+	ELVATONSAGA_API const FEvsMercRankDef* RankDef(const FEvsGrowthTable& Table, int32 Rank);
+	// 累計の経験値から決まる階級（下限を超えたいちばん上の階級）。
+	ELVATONSAGA_API int32 RankForExp(const FEvsGrowthTable& Table, int32 Exp);
+	// 階級の経験値を足す。上がった段の数を返す。経験値は上限（ExpCap。4000）で止まる。
+	// 古い保存（階級の始めからの経験値を持つ）は、階級の下限より小さければ、その下限から数える。
+	ELVATONSAGA_API int32 AddRankExp(FEvsPartyMember& Member, int32 Exp, const FEvsGrowthTable& Table);
+	// 階級の名前（兵士・剣士・戦士・重戦士・闘士・重闘士・騎士・重騎士・聖騎士・ゴッドハンド）。
+	ELVATONSAGA_API FString RankName(const FEvsGrowthTable& Table, int32 Rank);
+	// 雇える階級（値段のある階級。原作では 1〜5）の並び。
+	ELVATONSAGA_API TArray<int32> HireRanks(const FEvsGrowthTable& Table);
 }
 
 namespace EvsParty
@@ -350,8 +357,9 @@ namespace EvsServices
 	ELVATONSAGA_API bool Sell(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError);
 	// 宿に泊まる（お金を払う）。回復そのものは呼び出し側が行う。
 	ELVATONSAGA_API bool PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError);
-	// 雇う。名簿にいる人・主人公は雇えない。お金が足りなければ false。
-	ELVATONSAGA_API bool Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, FString& OutError);
+	// 雇う（原作どおり、値段の段を選ぶ）。TierRank は雇える階級（1〜5）で、その段の値段を払い、その階級・始めの経験値（5・15・60・140・300）から始まる。
+	// 名簿にいる人・主人公・雇えない階級は雇えない。お金が足りなければ false（何も変えない）。
+	ELVATONSAGA_API bool Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, const FEvsGrowthTable& Table, int32 TierRank, FString& OutError);
 	// マジックギルド（DEC-174）：戦闘不能の仲間を名簿の順に、払える人数だけ生き返らせる（1 人 PricePerPerson）。
 	// 戦闘不能の人がいない・1 人分も払えないときは、何も変えずに理由を返す。
 	// 傭兵の維持費（DEC-177）：1 人の 1 日分。【暫定】10＋5×(階級−1) の仮の値。
@@ -501,10 +509,10 @@ namespace EvsGameplay
 	// 単位の種類（と装備）から、人物を生成するときの指定を作る。体力・強さ・守り・回復の量に Scale を掛け、装備の分はその後に足す。
 	// Scale が負なら 1（倍率を掛けない。敵と物語の仲間）。Level はいまは使わない（呼び出しの互換のため残す）。
 	ELVATONSAGA_API FEvsUnitSpawnParams MakeSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, int32 Level, int32 BehaviorIndex, const FEvsEquipBonus& Bonus = FEvsEquipBonus(), float Scale = -1.f);
-	// 名簿の人（主人公・物語の仲間・傭兵）を生成するときの指定。倍率は MemberScale、装備は持ち物の定義から足す。
-	// 傭兵の体力は、階級の体力（RankMaxHp）に装備の分を足した値にする（DEC-213）。主人公はレベルの分（HeroGrowth）を足す（DEC-217）。
+	// 名簿の人（主人公・物語の仲間・傭兵）を生成するときの指定。傭兵は階級の表の値、装備は持ち物の定義から足す。
+	// 傭兵の体力・強さ・守り・速さは、階級の表の値（原作）に装備の分を足した値にする。主人公はレベルの分（HeroGrowth）を足す（DEC-217）。
 	// 持っている魔法（Type.Spells）は SpellDefs から写す（DEC-213）。
-	ELVATONSAGA_API FEvsUnitSpawnParams MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs);
+	ELVATONSAGA_API FEvsUnitSpawnParams MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs, const FEvsGrowthTable& Growth);
 	// 種類の持つ魔法（Type.Spells）を、定義から人物の魔法の枠へ写す（DEC-213）。定義に無い魔法は飛ばす。
 	ELVATONSAGA_API void AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs);
 	// 魔法の ID の並びから写す版（名簿の人は、種類の魔法に巻物で覚えた魔法を足した並びで写す。DEC-224）。

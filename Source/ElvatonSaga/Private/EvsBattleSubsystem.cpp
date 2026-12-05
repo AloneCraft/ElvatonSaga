@@ -238,7 +238,7 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 			const FEvsPartyMember* Merc = EvsParty::Find(Party->GetRoster(), Exp.MercenaryPersonId);
 			if (Merc && Notice)
 			{
-				Notice->Post(FString::Printf(TEXT("傭兵 %s の階級が %s に上がった"), *Merc->Name, *EvsGrowth::RankName(Merc->Rank)));
+				Notice->Post(FString::Printf(TEXT("傭兵 %s の階級が %s に上がった"), *Merc->Name, Master ? *EvsGrowth::RankName(Master->Get().Growth, Merc->Rank) : TEXT("")));
 			}
 			if (AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr)
 			{

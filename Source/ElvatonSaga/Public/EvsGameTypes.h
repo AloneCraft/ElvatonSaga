@@ -214,8 +214,7 @@ struct ELVATONSAGA_API FEvsPersonDef
 	UPROPERTY() int32 Level = 0;
 	// 始めから仲間か。false の人は、雇い場で雇うと仲間になる（仕様書 12.05）。
 	UPROPERTY() bool InitiallyJoined = true;
-	// 雇うときの値段。【暫定】仮の値。
-	UPROPERTY() int32 HireCost = 0;
+	// 傭兵の値段は人ごとには持たない。雇うときに値段の段（FEvsMercRankDef の HirePrice）を選ぶ（原作どおり）。
 	// 初期装備（DEC-220）。名簿に加えたとき、この品を付けた状態にする。空なら何も付けない。
 	UPROPERTY() FName Weapon;
 	UPROPERTY() FName Bow;
@@ -229,6 +228,49 @@ struct ELVATONSAGA_API FEvsPeopleFile
 {
 	GENERATED_BODY()
 	UPROPERTY() TArray<FEvsPersonDef> People;
+};
+
+// 傭兵の階級の表（GameData/mercenary_ranks.json。原作の ROM の値。GameData/original/rom_mercenaries.json の写し）。
+// 階級は経験値で決まり、MinExp 以上で上がる。雇えるのは HirePrice が 1 以上の階級（1〜5）で、雇うとその階級・HireStartExp から始まる。
+// 体力・強さ・守り・速さは階級ごとに決まった値で、倍率ではない。
+USTRUCT()
+struct ELVATONSAGA_API FEvsMercRankDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Rank = 1;
+	UPROPERTY() FString Name;
+	UPROPERTY() int32 HirePrice = 0;		// 0 なら雇えない階級
+	UPROPERTY() int32 HireStartExp = 0;	// 雇ったときの始めの経験値
+	UPROPERTY() int32 MinExp = 0;		// この階級になる最小の経験値
+	UPROPERTY() float Hp = 0.f;
+	UPROPERTY() float Strength = 0.f;
+	UPROPERTY() float Defense = 0.f;
+	UPROPERTY() float Agility = 0.f;
+};
+
+USTRUCT()
+struct ELVATONSAGA_API FEvsMercRankFile
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 ExpCap = 0;	// 傭兵の経験値の上限
+	UPROPERTY() TArray<FEvsMercRankDef> Ranks;
+};
+
+// 主人公の必要経験値の表（GameData/hero_level.json。原作の ROM の値）。LevelFirstExp[i] は、レベル i + 1 になる最小の累計経験値（レベル 0 は 0〜）。
+USTRUCT()
+struct ELVATONSAGA_API FEvsHeroLevelFile
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<int32> LevelFirstExp;
+};
+
+// 成長の表（マスターデータから読む。成長の決まり EvsGrowth は、この表を渡されて計算する。コードに数は書かない）。
+struct FEvsGrowthTable
+{
+	TArray<int32> HeroLevelFirstExp;	// 200 個（レベル 1〜200 になる最小の累計経験値）
+	int32 MercExpCap = 0;
+	TArray<FEvsMercRankDef> MercRanks;	// 階級 1〜10
 };
 
 UENUM()

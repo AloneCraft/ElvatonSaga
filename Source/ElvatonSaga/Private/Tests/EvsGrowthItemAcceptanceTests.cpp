@@ -252,125 +252,162 @@ namespace
 
 // ================= 09 成長 =================
 
-// 09.02 レベル：必要経験値の表に逆転・到達不能が無い／閾値の直前・一致・直後／一度の加算で複数上がる／上限での加算／保存して読み込んでも同じ。
+// 09.02 レベル：必要経験値は原作の表（GameData/hero_level.json。経験値は累計で持ち、レベルは累計から決まる）。
+// 表の中身・閾値の直前／一致／直後・一度の加算で複数上がる・上限（累計 999,999 でレベル 200）・古い保存の読み方・保存して読み込んでも同じ。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiExpLevelAcceptTest, "Evs.Game.Growth.Acceptance.ExpAndLevel", EvsGiAcceptFlags)
 bool FEvsGiExpLevelAcceptTest::RunTest(const FString& Parameters)
 {
-	// 09.02.01.01：表のどの区間も正で、レベルが上がるほど増える一方（逆転も、0 や負による到達不能も無い）。
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
 	{
-		bool bAscending = true;
-		int32 Previous = 0;
-		int32 BadLevel = -1;
-		for (int32 Level = 0; Level < EvsGrowth::MaxLevel; ++Level)
+		return false;
+	}
+	const FEvsGrowthTable& Table = Data.Growth;
+
+	// 09.02.01.01：表は原作の値（先頭 8・16・24・33・42・51・61・71、レベル 200 は 999936）で、200 個、増える一方、上限 999999 以内。
+	TestEqual(TEXT("表はレベル 1〜200 の 200 個"), Table.HeroLevelFirstExp.Num(), EvsGrowth::MaxLevel);
+	{
+		const int32 Head[] = { 8, 16, 24, 33, 42, 51, 61, 71 };
+		bool bHead = Table.HeroLevelFirstExp.Num() >= 8;
+		for (int32 Index = 0; Index < 8 && bHead; ++Index)
 		{
-			const int32 Need = EvsGrowth::ExpToNextLevel(Level);
-			if (Need <= Previous)
+			bHead = Table.HeroLevelFirstExp[Index] == Head[Index];
+		}
+		TestTrue(TEXT("先頭の 8 個は原作の値（8・16・24・33・42・51・61・71）"), bHead);
+		TestEqual(TEXT("レベル 200 になる最小の累計経験値は 999936（原作の値）"), EvsGrowth::LevelMinExp(Table, EvsGrowth::MaxLevel), 999936);
+		bool bAscending = true;
+		int32 BadLevel = -1;
+		for (int32 Level = 1; Level <= EvsGrowth::MaxLevel; ++Level)
+		{
+			const bool bOk = EvsGrowth::LevelMinExp(Table, Level) > EvsGrowth::LevelMinExp(Table, Level - 1) && EvsGrowth::LevelMinExp(Table, Level) <= EvsGrowth::MaxExp;
+			if (!bOk && bAscending)
 			{
 				bAscending = false;
 				BadLevel = Level;
-				break;
 			}
-			Previous = Need;
 		}
-		TestTrue(FString::Printf(TEXT("レベル 0〜199 の必要経験値はどれも正で、増える一方（崩れたのはレベル %d）"), BadLevel), bAscending);
+		TestTrue(FString::Printf(TEXT("どのレベルの下限も、前のレベルより大きく 999999 以下（逆転・到達不能が無い。崩れたのはレベル %d）"), BadLevel), bAscending);
+	}
+	// 累計から決まるレベル：0〜7 はレベル 0、8 でレベル 1、999935 でレベル 199、999999 でレベル 200。
+	TestTrue(TEXT("累計 0・7 はレベル 0、8 はレベル 1"), EvsGrowth::LevelForExp(Table, 0) == 0 && EvsGrowth::LevelForExp(Table, 7) == 0 && EvsGrowth::LevelForExp(Table, 8) == 1);
+	TestTrue(TEXT("累計 999935 はレベル 199、999936 と 999999 はレベル 200（経験値 999,999 でレベル 200）"),
+		EvsGrowth::LevelForExp(Table, 999935) == 199 && EvsGrowth::LevelForExp(Table, 999936) == 200 && EvsGrowth::LevelForExp(Table, EvsGrowth::MaxExp) == 200);
+	{
+		bool bRoundTrip = true;
+		for (int32 Level = 0; Level <= EvsGrowth::MaxLevel; ++Level)
+		{
+			bRoundTrip = bRoundTrip && EvsGrowth::LevelForExp(Table, EvsGrowth::LevelMinExp(Table, Level)) == Level
+				&& (Level == 0 || EvsGrowth::LevelForExp(Table, EvsGrowth::LevelMinExp(Table, Level) - 1) == Level - 1);
+		}
+		TestTrue(TEXT("全レベルで「下限ちょうどはそのレベル、1 手前は 1 つ下」（表の区間に隙間も重なりも無い）"), bRoundTrip);
 	}
 
-	// 閾値の直前・一致・直後（始まりのレベルは 0・1・50・198・199）。最後のレベル 200 になるときは、余りを持たない。
+	// 閾値の直前・一致・直後（始まりのレベルは 0・1・50・198・199）。
 	for (const int32 Start : { 0, 1, 50, 198, 199 })
 	{
-		const int32 Need = EvsGrowth::ExpToNextLevel(Start);
-		const bool bReachesMax = Start + 1 >= EvsGrowth::MaxLevel;
+		const int32 Floor = EvsGrowth::LevelMinExp(Table, Start);
+		const int32 Next = EvsGrowth::LevelMinExp(Table, Start + 1);
 		FEvsPartyMember Before;
 		Before.Level = Start;
-		TestEqual(*FString::Printf(TEXT("レベル %d：閾値の 1 手前では上がらない"), Start), EvsGrowth::AddExp(Before, Need - 1), 0);
-		TestTrue(*FString::Printf(TEXT("レベル %d：1 手前はレベルも残りもそのまま（残り %d）"), Start, Before.Exp), Before.Level == Start && Before.Exp == Need - 1);
+		Before.Exp = Floor;
+		TestEqual(*FString::Printf(TEXT("レベル %d：閾値の 1 手前までは上がらない"), Start), EvsGrowth::AddExp(Before, Next - Floor - 1, Table), 0);
+		TestTrue(*FString::Printf(TEXT("レベル %d：1 手前はレベルそのまま・累計 %d"), Start, Before.Exp), Before.Level == Start && Before.Exp == Next - 1);
 		FEvsPartyMember Exact;
 		Exact.Level = Start;
-		TestEqual(*FString::Printf(TEXT("レベル %d：閾値ちょうどで 1 つ上がる"), Start), EvsGrowth::AddExp(Exact, Need), 1);
-		TestTrue(*FString::Printf(TEXT("レベル %d：ちょうどなら余りは 0"), Start), Exact.Level == Start + 1 && Exact.Exp == 0);
+		Exact.Exp = Floor;
+		TestEqual(*FString::Printf(TEXT("レベル %d：閾値ちょうどで 1 つ上がる"), Start), EvsGrowth::AddExp(Exact, Next - Floor, Table), 1);
+		TestTrue(*FString::Printf(TEXT("レベル %d：ちょうどなら累計は閾値"), Start), Exact.Level == Start + 1 && Exact.Exp == Next);
 		FEvsPartyMember After;
 		After.Level = Start;
-		TestEqual(*FString::Printf(TEXT("レベル %d：閾値の 1 つ後で 1 つ上がる"), Start), EvsGrowth::AddExp(After, Need + 1), 1);
-		TestTrue(*FString::Printf(TEXT("レベル %d：1 つ後なら余りは 1（最後のレベルへ着くときは 0）"), Start), After.Level == Start + 1 && After.Exp == (bReachesMax ? 0 : 1));
+		After.Exp = Floor;
+		TestEqual(*FString::Printf(TEXT("レベル %d：閾値の 1 つ後で 1 つ上がる"), Start), EvsGrowth::AddExp(After, Next - Floor + 1, Table), 1);
+		TestTrue(*FString::Printf(TEXT("レベル %d：1 つ後なら累計は閾値 + 1"), Start), After.Level == Start + 1 && After.Exp == Next + 1);
 	}
 
-	// 09.02.02.01：一度に複数上がる。返す数は上がった数、残りは持ち越し。小分けに足しても同じ結果（足し方で変わらない）。
+	// 09.02.02.01：一度に複数上がる。返す数は上がった数。小分けに足しても同じ結果（足し方で変わらない）。
 	{
-		const int32 Cost = EvsGrowth::ExpToNextLevel(0) + EvsGrowth::ExpToNextLevel(1) + EvsGrowth::ExpToNextLevel(2);
+		const int32 Cost = EvsGrowth::LevelMinExp(Table, 3) + 5;	// レベル 3 の下限とその余り 5
 		FEvsPartyMember Once;
-		TestEqual(TEXT("3 つ分とその余り 5 を一度に足すと、3 つ上がる"), EvsGrowth::AddExp(Once, Cost + 5), 3);
-		TestTrue(TEXT("レベル 3・残り 5"), Once.Level == 3 && Once.Exp == 5);
+		TestEqual(TEXT("3 つ分とその余り 5 を一度に足すと、3 つ上がる"), EvsGrowth::AddExp(Once, Cost, Table), 3);
+		TestTrue(TEXT("レベル 3・累計は足した分"), Once.Level == 3 && Once.Exp == Cost);
 		FEvsPartyMember Pieces;
 		int32 TotalUps = 0;
-		for (int32 Index = 0; Index < Cost + 5; ++Index)
+		for (int32 Index = 0; Index < Cost; ++Index)
 		{
-			TotalUps += EvsGrowth::AddExp(Pieces, 1);
+			TotalUps += EvsGrowth::AddExp(Pieces, 1, Table);
 		}
-		TestTrue(TEXT("1 ずつ足しても同じレベルと残りで、上がった数の合計も同じ"), Pieces.Level == Once.Level && Pieces.Exp == Once.Exp && TotalUps == 3);
+		TestTrue(TEXT("1 ずつ足しても同じレベルと累計で、上がった数の合計も同じ"), Pieces.Level == Once.Level && Pieces.Exp == Once.Exp && TotalUps == 3);
 		FEvsPartyMember Chunks;
-		EvsGrowth::AddExp(Chunks, 100);
-		EvsGrowth::AddExp(Chunks, 200);
-		EvsGrowth::AddExp(Chunks, Cost + 5 - 300);
+		EvsGrowth::AddExp(Chunks, 10, Table);
+		EvsGrowth::AddExp(Chunks, 11, Table);
+		EvsGrowth::AddExp(Chunks, Cost - 21, Table);
 		TestTrue(TEXT("3 回に分けても同じ"), Chunks.Level == Once.Level && Chunks.Exp == Once.Exp);
 	}
 
-	// 09.02.03.01：上限の直前から超える量を足す。レベルは 200 で止まり、超えた分はためず、あとの加算は何も起こさない。
+	// 09.02.03.01：上限。累計は 999999 で止まり、レベルは 200 で止まる。超えた分はためず、あとの加算で上がることも通知も無い。
 	{
-		const int32 Need = EvsGrowth::ExpToNextLevel(EvsGrowth::MaxLevel - 1);
 		FEvsPartyMember Top;
 		Top.Level = EvsGrowth::MaxLevel - 1;
-		Top.Exp = Need - 1;
-		TestEqual(TEXT("レベル 199 の閾値の 1 手前で 1 足すと、最後のレベルへ 1 つ上がる"), EvsGrowth::AddExp(Top, 1), 1);
-		TestTrue(TEXT("レベル 200・残り 0"), Top.Level == EvsGrowth::MaxLevel && Top.Exp == 0);
-		TestEqual(TEXT("最大レベルでの加算は上がらない（通知は出ない）"), EvsGrowth::AddExp(Top, 1000000), 0);
-		TestTrue(TEXT("最大レベルのまま、経験値もためない"), Top.Level == EvsGrowth::MaxLevel && Top.Exp == 0);
+		Top.Exp = EvsGrowth::LevelMinExp(Table, EvsGrowth::MaxLevel) - 1;
+		TestEqual(TEXT("レベル 199 の閾値の 1 手前で 1 足すと、最後のレベルへ 1 つ上がる"), EvsGrowth::AddExp(Top, 1, Table), 1);
+		TestTrue(TEXT("レベル 200・累計 999936"), Top.Level == EvsGrowth::MaxLevel && Top.Exp == 999936);
+		TestEqual(TEXT("最大レベルでの加算は上がらない（通知は出ない）"), EvsGrowth::AddExp(Top, 1000000, Table), 0);
+		TestTrue(TEXT("最大レベルのまま、累計は上限 999999 で止まる"), Top.Level == EvsGrowth::MaxLevel && Top.Exp == EvsGrowth::MaxExp);
+		TestEqual(TEXT("上限のあとの加算も何も起こさない"), EvsGrowth::AddExp(Top, 1, Table), 0);
+		TestTrue(TEXT("累計は 999999 のまま"), Top.Exp == EvsGrowth::MaxExp);
 		FEvsPartyMember Over;
 		Over.Level = EvsGrowth::MaxLevel - 1;
-		TestEqual(TEXT("上限を大きく超える量でも、上がるのは 1 つだけ"), EvsGrowth::AddExp(Over, Need + 999999), 1);
-		TestTrue(TEXT("超えた分は捨てる（能力の加算が繰り返されない）"), Over.Level == EvsGrowth::MaxLevel && Over.Exp == 0);
+		Over.Exp = EvsGrowth::LevelMinExp(Table, EvsGrowth::MaxLevel - 1);
+		TestEqual(TEXT("上限を大きく超える量でも、上がるのは 1 つだけ"), EvsGrowth::AddExp(Over, 2000000, Table), 1);
+		TestTrue(TEXT("超えた分は捨てる（累計 999999・レベル 200）"), Over.Level == EvsGrowth::MaxLevel && Over.Exp == EvsGrowth::MaxExp);
 		FEvsPartyMember Odd;
 		Odd.Level = 500;
-		TestEqual(TEXT("範囲外のレベルは 200 へ収める（上がらない）"), EvsGrowth::AddExp(Odd, 100), 0);
+		TestEqual(TEXT("範囲外のレベルは 200 へ収める（上がらない）"), EvsGrowth::AddExp(Odd, 100, Table), 0);
 		TestEqual(TEXT("収めたレベルは 200"), Odd.Level, EvsGrowth::MaxLevel);
 		FEvsPartyMember Negative;
 		Negative.Level = -3;
-		TestEqual(TEXT("負のレベルは 0 へ収めて数える"), EvsGrowth::AddExp(Negative, EvsGrowth::ExpToNextLevel(0)), 1);
+		TestEqual(TEXT("負のレベルは 0 へ収めて数える"), EvsGrowth::AddExp(Negative, 8, Table), 1);
 		TestEqual(TEXT("収めた結果はレベル 1"), Negative.Level, 1);
+	}
+
+	// 古い保存（いまのレベルになってからの経験値を持っていた）：レベルの下限より小さい経験値は、その下限から数える（レベルは下がらない）。
+	{
+		FEvsPartyMember Old;
+		Old.Level = 5;
+		Old.Exp = 3;
+		EvsGrowth::AddExp(Old, 1, Table);
+		TestTrue(TEXT("レベル 5・累計 3 の古い保存に 1 足すと、レベル 5 の下限（42）から数えて 43"), Old.Level == 5 && Old.Exp == EvsGrowth::LevelMinExp(Table, 5) + 1);
 	}
 
 	// 09.02.02.01：保存して読み込んでも、レベル・経験値・階級・覚えた魔法・能力が同じ（成長結果は保存される。能力はレベルから決まる）。
 	{
-		FEvsMasterData Data;
-		if (!GiLoadMaster(*this, Data))
-		{
-			return false;
-		}
 		int32 HeroIndex = INDEX_NONE;
 		const FEvsUnitTypeDef* HeroType = Data.FindUnitType(TEXT("hero"), &HeroIndex);
 		if (!TestNotNull(TEXT("主人公の種類がある"), HeroType))
 		{
 			return false;
 		}
+		const int32 SavedExp = EvsGrowth::LevelMinExp(Table, 150) + 77;
 		FEvsSaveData Save;
 		Save.FormatVersion = EvsSave::CurrentFormatVersion;
 		Save.Roster = GiMakeRoster();
 		Save.Roster.Members[0].Level = 150;
-		Save.Roster.Members[0].Exp = 777;
+		Save.Roster.Members[0].Exp = SavedExp;
 		Save.Roster.Members[3].Rank = 4;
-		Save.Roster.Members[3].RankExp = 33;
+		Save.Roster.Members[3].RankExp = 150;
 		Save.Roster.Members[2].LearnedSpells = { TEXT("stop") };
-		const FEvsUnitSpawnParams Before = EvsGameplay::MakeMemberSpawnParams(*HeroType, HeroIndex, Save.Roster.Members[0], INDEX_NONE, Data.Items, Data.Spells);
+		const FEvsUnitSpawnParams Before = EvsGameplay::MakeMemberSpawnParams(*HeroType, HeroIndex, Save.Roster.Members[0], INDEX_NONE, Data.Items, Data.Spells, Table);
 		FString Json;
 		FString Error;
 		FEvsSaveData Loaded;
 		if (TestTrue(TEXT("保存の文を作れる"), EvsSave::ToJson(Save, Json)) && TestTrue(TEXT("読み戻せる"), EvsSave::FromJson(Json, Loaded, Error)) && TestEqual(TEXT("人数"), Loaded.Roster.Members.Num(), 5))
 		{
-			TestTrue(TEXT("主人公のレベルと経験値が同じ"), Loaded.Roster.Members[0].Level == 150 && Loaded.Roster.Members[0].Exp == 777);
-			TestTrue(TEXT("傭兵の階級と経験値が同じ"), Loaded.Roster.Members[3].Rank == 4 && Loaded.Roster.Members[3].RankExp == 33);
+			TestTrue(TEXT("主人公のレベルと累計の経験値が同じ"), Loaded.Roster.Members[0].Level == 150 && Loaded.Roster.Members[0].Exp == SavedExp);
+			TestTrue(TEXT("傭兵の階級と経験値が同じ"), Loaded.Roster.Members[3].Rank == 4 && Loaded.Roster.Members[3].RankExp == 150);
 			TestTrue(TEXT("覚えた魔法が同じ"), Loaded.Roster.Members[2].LearnedSpells == TArray<FName>({ TEXT("stop") }));
-			const FEvsUnitSpawnParams After = EvsGameplay::MakeMemberSpawnParams(*HeroType, HeroIndex, Loaded.Roster.Members[0], INDEX_NONE, Data.Items, Data.Spells);
+			const FEvsUnitSpawnParams After = EvsGameplay::MakeMemberSpawnParams(*HeroType, HeroIndex, Loaded.Roster.Members[0], INDEX_NONE, Data.Items, Data.Spells, Table);
 			TestTrue(TEXT("読み込んだ後の主人公の能力は、保存の前と同じ"), GiSameStats(Before, After));
-			TestTrue(TEXT("読み込んだ後の経験値の表の先も同じ（次のレベルまでの量が変わらない）"), EvsGrowth::ExpToNextLevel(Loaded.Roster.Members[0].Level) == EvsGrowth::ExpToNextLevel(150));
+			TestTrue(TEXT("読み込んだ後の累計の経験値から決まるレベルも同じ"), EvsGrowth::LevelForExp(Table, Loaded.Roster.Members[0].Exp) == 150);
 		}
 	}
 	return true;
@@ -381,7 +418,13 @@ bool FEvsGiExpLevelAcceptTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiExpShareAcceptTest, "Evs.Game.Growth.Acceptance.ExpShare", EvsGiAcceptFlags)
 bool FEvsGiExpShareAcceptTest::RunTest(const FString& Parameters)
 {
-	constexpr int32 Reward = 12;	// 一体分の経験値（enemy_grunt と同じ）
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	const FEvsGrowthTable& Table = Data.Growth;
+	constexpr int32 Reward = 5;	// 一体分の経験値（主人公はレベル 0 のまま 5、傭兵は兵士のまま 5 になる小ささ）
 	auto SnapAll = [](const FEvsPartyRoster& Roster)
 	{
 		TArray<FGiSnap> Snaps;
@@ -409,16 +452,16 @@ bool FEvsGiExpShareAcceptTest::RunTest(const FString& Parameters)
 	{
 		FEvsPartyRoster Roster = GiMakeRoster();
 		const TArray<FGiSnap> Before = SnapAll(Roster);
-		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, 0);
-		TestTrue(TEXT("主人公が倒すと、主人公の経験値が増える（レベル 0、必要 30 なので 12）"), Roster.Members[0].Level == 0 && Roster.Members[0].Exp == Reward && Result.MercenaryPersonId == 0);
+		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, 0, Table);
+		TestTrue(TEXT("主人公が倒すと、主人公の経験値が増える（累計 5。レベル 1 は累計 8 から）"), Roster.Members[0].Level == 0 && Roster.Members[0].Exp == Reward && Result.MercenaryPersonId == 0);
 		TestTrue(TEXT("物語の仲間・支援役・傭兵 2 人は何ももらわない"), OthersUnchanged(Roster, Before, { 0 }));
 	}
 	// 傭兵が倒した → その傭兵だけ。主人公への経験値はその分減る（もらわない）。
 	{
 		FEvsPartyRoster Roster = GiMakeRoster();
 		const TArray<FGiSnap> Before = SnapAll(Roster);
-		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, 12);
-		TestTrue(TEXT("傭兵 A が倒すと、傭兵 A の階級の経験値が増える（必要 50 なので 12）"), Result.MercenaryPersonId == 12 && Roster.Members[3].Rank == 1 && Roster.Members[3].RankExp == Reward);
+		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, 12, Table);
+		TestTrue(TEXT("傭兵 A が倒すと、傭兵 A の階級の経験値が増える（累計 5。階級 2 は 15 から）"), Result.MercenaryPersonId == 12 && Roster.Members[3].Rank == 1 && Roster.Members[3].RankExp == Reward);
 		TestTrue(TEXT("主人公・物語の仲間・支援役・傭兵 B は変わらない（主人公の分はその分減る）"), OthersUnchanged(Roster, Before, { 3 }));
 	}
 	// 物語の仲間・支援役・名簿にいない人が倒した → 傭兵ではないので、同行中の主人公がもらう（物語の仲間は育たない）。
@@ -426,7 +469,7 @@ bool FEvsGiExpShareAcceptTest::RunTest(const FString& Parameters)
 	{
 		FEvsPartyRoster Roster = GiMakeRoster();
 		const TArray<FGiSnap> Before = SnapAll(Roster);
-		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, Killer);
+		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, Killer, Table);
 		TestTrue(*FString::Printf(TEXT("人物 %d（傭兵でない）が倒すと、主人公がもらう"), Killer), Result.MercenaryPersonId == 0 && Roster.Members[0].Exp == Reward);
 		TestTrue(*FString::Printf(TEXT("人物 %d が倒しても、物語の仲間・支援役・傭兵は育たない"), Killer), OthersUnchanged(Roster, Before, { 0 }));
 	}
@@ -435,7 +478,7 @@ bool FEvsGiExpShareAcceptTest::RunTest(const FString& Parameters)
 		FEvsPartyRoster Roster = GiMakeRoster();
 		Roster.Members[4].State = EEvsMemberState::Down;
 		const TArray<FGiSnap> Before = SnapAll(Roster);
-		EvsGrowth::AwardExp(Roster, Reward, 13);
+		EvsGrowth::AwardExp(Roster, Reward, 13, Table);
 		TestTrue(TEXT("倒れている傭兵 B の分は、主人公へ回る"), Roster.Members[0].Exp == Reward && OthersUnchanged(Roster, Before, { 0 }));
 	}
 	// 主人公が倒れている間は、主人公の経験値は増えない（もらい手がいなければ誰も変わらない）。
@@ -443,26 +486,28 @@ bool FEvsGiExpShareAcceptTest::RunTest(const FString& Parameters)
 		FEvsPartyRoster Roster = GiMakeRoster();
 		Roster.Members[0].State = EEvsMemberState::Down;
 		const TArray<FGiSnap> Before = SnapAll(Roster);
-		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, 2);
+		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, Reward, 2, Table);
 		TestTrue(TEXT("主人公が倒れている間は、誰も経験値をもらわない"), Result.HeroLevelUps == 0 && Result.RankUps == 0 && OthersUnchanged(Roster, Before, {}));
 	}
 	// 0 や負の経験値は何も起こさない。
 	{
 		FEvsPartyRoster Roster = GiMakeRoster();
 		const TArray<FGiSnap> Before = SnapAll(Roster);
-		EvsGrowth::AwardExp(Roster, 0, 0);
-		EvsGrowth::AwardExp(Roster, -5, 12);
+		EvsGrowth::AwardExp(Roster, 0, 0, Table);
+		EvsGrowth::AwardExp(Roster, -5, 12, Table);
 		TestTrue(TEXT("経験値 0・負では、誰も変わらない"), OthersUnchanged(Roster, Before, {}));
 	}
-	// 09.01.03.01：傭兵の階級。一度の加算で複数段上がる／最上の階級では貯めない。
+	// 09.01.03.01：傭兵の階級は経験値の下限で決まる（累計）。一度の加算で複数段上がる／最上の階級では上限（4000）で止まる。
 	{
 		FEvsPartyRoster Roster = GiMakeRoster();
-		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, 60, 12);
-		TestTrue(TEXT("傭兵 A に経験値 60（兵士の必要 50）→ 1 段上がり、残り 10"), Result.RankUps == 1 && Roster.Members[3].Rank == 2 && Roster.Members[3].RankExp == 10);
-		EvsGrowth::AwardExp(Roster, 100000000, 12);
-		TestTrue(TEXT("とても大きな経験値でも、最上の階級（ゴッドハンド）で止まり、余りをためない"), Roster.Members[3].Rank == EvsGrowth::MaxRank && Roster.Members[3].RankExp == 0);
-		const EvsGrowth::FExpResult Extra = EvsGrowth::AwardExp(Roster, 100, 12);
-		TestTrue(TEXT("最上の階級への加算は何も起こさない"), Extra.RankUps == 0 && Roster.Members[3].Rank == EvsGrowth::MaxRank && Roster.Members[3].RankExp == 0);
+		const EvsGrowth::FExpResult Result = EvsGrowth::AwardExp(Roster, 15, 12, Table);
+		TestTrue(TEXT("傭兵 A に経験値 15（剣士の下限）→ 1 段上がって階級 2"), Result.RankUps == 1 && Roster.Members[3].Rank == 2 && Roster.Members[3].RankExp == 15);
+		const EvsGrowth::FExpResult Jump = EvsGrowth::AwardExp(Roster, 585, 12, Table);
+		TestTrue(TEXT("累計 600（重闘士の下限）まで一度に足すと、階級 2 から 4 つ上がって階級 6"), Jump.RankUps == 4 && Roster.Members[3].Rank == 6 && Roster.Members[3].RankExp == 600);
+		EvsGrowth::AwardExp(Roster, 100000000, 12, Table);
+		TestTrue(TEXT("とても大きな経験値でも、最上の階級（ゴッドハンド）・累計 4000（上限）で止まる"), Roster.Members[3].Rank == EvsGrowth::MaxRank && Roster.Members[3].RankExp == Table.MercExpCap && Table.MercExpCap == 4000);
+		const EvsGrowth::FExpResult Extra = EvsGrowth::AwardExp(Roster, 100, 12, Table);
+		TestTrue(TEXT("最上の階級への加算は何も起こさない"), Extra.RankUps == 0 && Roster.Members[3].Rank == EvsGrowth::MaxRank && Roster.Members[3].RankExp == 4000);
 	}
 	return true;
 }
@@ -506,7 +551,7 @@ bool FEvsGiKillExpAcceptTest::RunTest(const FString& Parameters)
 			const int32 EnemyOne = Rig.SpawnEnemy(GruntIndex, FVector(2000.0, 0.0, 0.0), 100.f);
 			Rig.Tick(0.5f);
 			Rig.KillEnemy(EnemyOne, Plain, 1);
-			EvsGrowth::AddExp(HeroExpected, Reward);
+			EvsGrowth::AddExp(HeroExpected, Reward, Rig.Master->Get().Growth);
 			const FEvsPartyMember* Hero = EvsParty::Find(Rig.Party->GetRoster(), HeroId);
 			TestTrue(TEXT("主人公の経験値が敵 1 人分だけ増える"), Hero && Hero->Level == HeroExpected.Level && Hero->Exp == HeroExpected.Exp);
 			TestTrue(TEXT("傭兵 A は何ももらわない"), EvsParty::Find(Rig.Party->GetRoster(), 12)->RankExp == 0 && EvsParty::Find(Rig.Party->GetRoster(), 12)->Rank == 1);
@@ -570,7 +615,7 @@ bool FEvsGiAbilityAcceptTest::RunTest(const FString& Parameters)
 	};
 	auto ParamsOf = [&Data](const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member)
 	{
-		return EvsGameplay::MakeMemberSpawnParams(Type, TypeIndex, Member, INDEX_NONE, Data.Items, Data.Spells);
+		return EvsGameplay::MakeMemberSpawnParams(Type, TypeIndex, Member, INDEX_NONE, Data.Items, Data.Spells, Data.Growth);
 	};
 
 	// 09.03.02.01：レベル 0〜200 の全部で、能力が原作の成長式どおり（体力 800 + 16L、強さ 47 + L/2 切り上げ、守り 47 + L/2 切り捨て、速さ 55 + L）。
@@ -676,8 +721,9 @@ bool FEvsGiAbilityAcceptTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("装備で変わるのは守りだけ（まほうのマント +30）"), FMath::IsNearlyEqual(RobedP.Defense, ZenaType->Defense + 30.f) && FMath::IsNearlyEqual(RobedP.Attack, ZenaType->Attack) && FMath::IsNearlyEqual(RobedP.MaxHp, ZenaType->MaxHp));
 	}
 
-	// 09.07.01.01：傭兵は階級で決まる。体力は階級の表、強さ・守り・速さは階級の倍率（レベルは効かない）。装備の分は倍率を掛けたあとに足す。
+	// 09.07.01.01：傭兵は階級で決まる。体力・強さ・守り・速さは階級の表の値（原作。倍率ではない）で、レベルは効かない。装備の分はそのまま足す。
 	{
+		const FEvsGrowthTable& Table = Data.Growth;
 		bool bRankOk = true;
 		for (int32 Rank = 1; Rank <= EvsGrowth::MaxRank; ++Rank)
 		{
@@ -689,11 +735,16 @@ bool FEvsGiAbilityAcceptTest::RunTest(const FString& Parameters)
 			FEvsPartyMember MercHighLevel = Merc;
 			MercHighLevel.Level = 200;
 			const FEvsUnitSpawnParams P = ParamsOf(*MercType, MercIndex, Merc);
-			const float Scale = EvsGrowth::RankMaxHp(Rank) / EvsGrowth::RankMaxHp(1);
-			bRankOk = bRankOk && FMath::IsNearlyEqual(P.MaxHp, EvsGrowth::RankMaxHp(Rank)) && FMath::IsNearlyEqual(P.Attack, MercType->Attack * Scale, 0.01f)
-				&& FMath::IsNearlyEqual(P.Defense, MercType->Defense * Scale, 0.01f) && GiSameStats(P, ParamsOf(*MercType, MercIndex, MercHighLevel));
+			const FEvsMercRankDef* Def = EvsGrowth::RankDef(Table, Rank);
+			bRankOk = bRankOk && Def && FMath::IsNearlyEqual(P.MaxHp, Def->Hp) && FMath::IsNearlyEqual(P.Attack, Def->Strength) && FMath::IsNearlyEqual(P.Defense, Def->Defense)
+				&& FMath::IsNearlyEqual(P.Agility, Def->Agility) && GiSameStats(P, ParamsOf(*MercType, MercIndex, MercHighLevel));
 		}
-		TestTrue(TEXT("傭兵の能力は、10 の階級のどれでも「体力は階級の表・強さ守りは階級の倍率」で、レベルでは変わらない"), bRankOk);
+		TestTrue(TEXT("傭兵の能力は、10 の階級のどれでも階級の表の値で、レベルでは変わらない"), bRankOk);
+		const FEvsMercRankDef* Soldier = EvsGrowth::RankDef(Table, 1);
+		const FEvsMercRankDef* Elite = EvsGrowth::RankDef(Table, 5);
+		TestTrue(TEXT("原作の表：兵士は 700・50・50・50、闘士は 950・75・75・80"), Soldier && Elite
+			&& Soldier->Hp == 700.f && Soldier->Strength == 50.f && Soldier->Defense == 50.f && Soldier->Agility == 50.f
+			&& Elite->Hp == 950.f && Elite->Strength == 75.f && Elite->Defense == 75.f && Elite->Agility == 80.f);
 		FEvsPartyMember Knight;
 		Knight.bMercenary = true;
 		Knight.UnitType = MercType->Id;
@@ -701,46 +752,155 @@ bool FEvsGiAbilityAcceptTest::RunTest(const FString& Parameters)
 		const FEvsUnitSpawnParams Plain = ParamsOf(*MercType, MercIndex, Knight);
 		Knight.Weapon = TEXT("eq_tetsu_tsurugi");
 		const FEvsUnitSpawnParams Armed = ParamsOf(*MercType, MercIndex, Knight);
-		TestTrue(TEXT("傭兵の装備の分は、階級の倍率を掛けずにそのまま足される（強さ +28）"), FMath::IsNearlyEqual(Armed.Attack - Plain.Attack, 28.f, 0.01f));
+		TestTrue(TEXT("傭兵の装備の分は、そのまま足される（強さ +28）"), FMath::IsNearlyEqual(Armed.Attack - Plain.Attack, 28.f, 0.01f));
 	}
 	return true;
 }
 
-// 09.07 傭兵の階級の表：原作の値（DEC-213）が 10 段そろい、増える一方で、必要経験値にも逆転が無い。
+// 09.07 傭兵の階級の表（GameData/mercenary_ranks.json。原作の値）：10 段そろい、体力・下限は増える一方。雇える段は 5 つ（兵士 100・剣士 200・戦士 400・重戦士 800・闘士 1600）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiRankAcceptTest, "Evs.Game.Growth.Acceptance.Rank", EvsGiAcceptFlags)
 bool FEvsGiRankAcceptTest::RunTest(const FString& Parameters)
 {
-	const float Table[EvsGrowth::MaxRank] = { 700.f, 800.f, 850.f, 900.f, 950.f, 1000.f, 1100.f, 1200.f, 1500.f, 1800.f };
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	const FEvsGrowthTable& Table = Data.Growth;
+	struct FRow { float Hp; float Str; float Def; float Agi; int32 MinExp; int32 Price; int32 Start; };
+	const FRow Rows[EvsGrowth::MaxRank] = {
+		{ 700.f, 50.f, 50.f, 50.f, 0, 100, 5 }, { 800.f, 53.f, 50.f, 55.f, 15, 200, 15 }, { 850.f, 60.f, 60.f, 60.f, 60, 400, 60 },
+		{ 900.f, 65.f, 65.f, 70.f, 140, 800, 140 }, { 950.f, 75.f, 75.f, 80.f, 300, 1600, 300 }, { 1000.f, 85.f, 85.f, 90.f, 600, 0, 0 },
+		{ 1100.f, 95.f, 95.f, 105.f, 1000, 0, 0 }, { 1200.f, 105.f, 105.f, 120.f, 1600, 0, 0 }, { 1500.f, 110.f, 110.f, 130.f, 2500, 0, 0 },
+		{ 1800.f, 135.f, 130.f, 150.f, 4000, 0, 0 } };
+	TestEqual(TEXT("階級は 10 段"), Table.MercRanks.Num(), EvsGrowth::MaxRank);
+	TestEqual(TEXT("経験値の上限は 4000"), Table.MercExpCap, 4000);
 	bool bAscendingHp = true;
 	bool bAscendingExp = true;
 	bool bAscendingUpkeep = true;
 	TSet<FString> Names;
 	for (int32 Rank = 1; Rank <= EvsGrowth::MaxRank; ++Rank)
 	{
-		TestEqual(*FString::Printf(TEXT("階級 %d の体力は原作の表の値"), Rank), EvsGrowth::RankMaxHp(Rank), Table[Rank - 1]);
-		Names.Add(EvsGrowth::RankName(Rank));
+		const FEvsMercRankDef* Def = EvsGrowth::RankDef(Table, Rank);
+		const FRow& Row = Rows[Rank - 1];
+		if (!TestNotNull(*FString::Printf(TEXT("階級 %d の定義がある"), Rank), Def))
+		{
+			continue;
+		}
+		TestTrue(*FString::Printf(TEXT("階級 %d は原作の表の値（体力 %.0f・強さ %.0f・守り %.0f・速さ %.0f・下限 %d・値段 %d・始めの経験値 %d）"), Rank, Row.Hp, Row.Str, Row.Def, Row.Agi, Row.MinExp, Row.Price, Row.Start),
+			Def->Hp == Row.Hp && Def->Strength == Row.Str && Def->Defense == Row.Def && Def->Agility == Row.Agi && Def->MinExp == Row.MinExp && Def->HirePrice == Row.Price && Def->HireStartExp == Row.Start);
+		Names.Add(EvsGrowth::RankName(Table, Rank));
 		if (Rank > 1)
 		{
-			bAscendingHp = bAscendingHp && EvsGrowth::RankMaxHp(Rank) > EvsGrowth::RankMaxHp(Rank - 1);
-			bAscendingExp = bAscendingExp && EvsGrowth::RankExpToNext(Rank) > EvsGrowth::RankExpToNext(Rank - 1);
+			const FEvsMercRankDef* Prev = EvsGrowth::RankDef(Table, Rank - 1);
+			bAscendingHp = bAscendingHp && Def->Hp > Prev->Hp;
+			bAscendingExp = bAscendingExp && Def->MinExp > Prev->MinExp;
 			bAscendingUpkeep = bAscendingUpkeep && EvsServices::UpkeepFor(Rank) >= EvsServices::UpkeepFor(Rank - 1);
 		}
-		// 閾値の直前・一致：階級の経験値。
+		// 下限の直前・一致：階級の経験値（累計）。
 		FEvsPartyMember Before;
 		Before.bMercenary = true;
 		Before.Rank = Rank;
-		const int32 Need = EvsGrowth::RankExpToNext(Rank);
+		Before.RankExp = Def->MinExp;
 		const bool bTop = Rank >= EvsGrowth::MaxRank;
-		TestEqual(*FString::Printf(TEXT("階級 %d：閾値の 1 手前では上がらない"), Rank), EvsGrowth::AddRankExp(Before, Need - 1), 0);
-		FEvsPartyMember Exact = Before;
-		Exact.RankExp = 0;
-		TestEqual(*FString::Printf(TEXT("階級 %d：閾値ちょうどで%s"), Rank, bTop ? TEXT("も、最上なので上がらない") : TEXT(" 1 段上がる")), EvsGrowth::AddRankExp(Exact, Need), bTop ? 0 : 1);
+		if (!bTop)
+		{
+			const int32 Next = EvsGrowth::RankDef(Table, Rank + 1)->MinExp;
+			TestEqual(*FString::Printf(TEXT("階級 %d：次の下限の 1 手前までは上がらない"), Rank), EvsGrowth::AddRankExp(Before, Next - Def->MinExp - 1, Table), 0);
+			TestEqual(*FString::Printf(TEXT("階級 %d：次の下限ちょうどで 1 段上がる"), Rank), EvsGrowth::AddRankExp(Before, 1, Table), 1);
+			TestTrue(*FString::Printf(TEXT("階級 %d：上がった階級と累計"), Rank), Before.Rank == Rank + 1 && Before.RankExp == Next);
+		}
+		else
+		{
+			TestEqual(TEXT("最上の階級では上がらず、累計は上限で止まる"), EvsGrowth::AddRankExp(Before, 100000, Table), 0);
+			TestTrue(TEXT("最上の階級・累計 4000"), Before.Rank == Rank && Before.RankExp == Table.MercExpCap);
+		}
 	}
 	TestTrue(TEXT("階級の体力は増える一方"), bAscendingHp);
-	TestTrue(TEXT("階級の必要経験値は増える一方"), bAscendingExp);
+	TestTrue(TEXT("階級の経験値の下限は増える一方"), bAscendingExp);
 	TestTrue(TEXT("傭兵の維持費は階級が上がっても減らない"), bAscendingUpkeep);
 	TestEqual(TEXT("階級の名前は 10 個ともちがう"), Names.Num(), EvsGrowth::MaxRank);
-	TestTrue(TEXT("範囲外の階級は、兵士・ゴッドハンドへ収めて求める"), EvsGrowth::RankMaxHp(0) == 700.f && EvsGrowth::RankMaxHp(99) == 1800.f);
+	TestTrue(TEXT("名前は兵士・剣士・戦士・重戦士・闘士・重闘士・騎士・重騎士・聖騎士・ゴッドハンド"), EvsGrowth::RankName(Table, 1) == TEXT("兵士") && EvsGrowth::RankName(Table, 4) == TEXT("重戦士") && EvsGrowth::RankName(Table, 10) == TEXT("ゴッドハンド"));
+	TestTrue(TEXT("範囲外の階級は、兵士・ゴッドハンドへ収めて求める"), EvsGrowth::RankDef(Table, 0)->Hp == 700.f && EvsGrowth::RankDef(Table, 99)->Hp == 1800.f);
+	TestTrue(TEXT("雇える段は階級 1〜5 の 5 つ"), EvsGrowth::HireRanks(Table) == TArray<int32>({ 1, 2, 3, 4, 5 }));
+	TestEqual(TEXT("累計 14 は階級 1、15 は階級 2、4000 は階級 10"), EvsGrowth::RankForExp(Table, 14) * 100 + EvsGrowth::RankForExp(Table, 15) * 10 + (EvsGrowth::RankForExp(Table, 4000) == 10 ? 1 : 0), 100 + 20 + 1);
+
+	// 雇うときの段の選び（原作どおり）：段ごとに値段と始めの階級・経験値が決まる。足りないお金・雇えない段では何も変わらない。
+	for (const int32 Tier : { 1, 2, 3, 4, 5 })
+	{
+		FEvsPartyRoster Roster = GiMakeRoster();
+		FEvsInventoryState Bag;
+		const FEvsMercRankDef* Def = EvsGrowth::RankDef(Table, Tier);
+		Bag.Gold = Def->HirePrice - 1;
+		FEvsPersonDef Person;
+		Person.PersonId = 30 + Tier;
+		Person.Name = TEXT("新しい傭兵");
+		Person.UnitType = TEXT("merc_soldier");
+		FString Error;
+		const FEvsInventoryState PoorBefore = Bag;
+		const int32 CountBefore = Roster.Members.Num();
+		TestFalse(*FString::Printf(TEXT("段 %d：お金が 1 足りないと雇えない"), Tier), EvsServices::Hire(Roster, Bag, Person, Table, Tier, Error));
+		TestTrue(*FString::Printf(TEXT("段 %d：雇えなかったとき、名簿もお金も変わらない"), Tier), Roster.Members.Num() == CountBefore && GiSameInventory(Bag, PoorBefore));
+		Bag.Gold = Def->HirePrice;
+		TestTrue(*FString::Printf(TEXT("段 %d：ちょうどのお金で雇える"), Tier), EvsServices::Hire(Roster, Bag, Person, Table, Tier, Error));
+		const FEvsPartyMember* Hired = EvsParty::Find(Roster, Person.PersonId);
+		TestTrue(*FString::Printf(TEXT("段 %d：その階級・始めの経験値で名簿に入り、お金は値段の分だけ減る"), Tier), Hired && Hired->bMercenary && Hired->Rank == Tier && Hired->RankExp == Def->HireStartExp && Bag.Gold == 0);
+		TestEqual(*FString::Printf(TEXT("段 %d：雇った直後の階級は、始めの経験値から決まる階級と同じ"), Tier), Hired ? EvsGrowth::RankForExp(Table, Hired->RankExp) : 0, Tier);
+	}
+	{
+		FEvsPartyRoster Roster = GiMakeRoster();
+		FEvsInventoryState Bag;
+		Bag.Gold = 100000;
+		FEvsPersonDef Person;
+		Person.PersonId = 50;
+		Person.Name = TEXT("新しい傭兵");
+		Person.UnitType = TEXT("merc_soldier");
+		FString Error;
+		const FEvsInventoryState Before = Bag;
+		TestFalse(TEXT("雇えない階級（重闘士）の段は選べない"), EvsServices::Hire(Roster, Bag, Person, Table, 6, Error));
+		TestFalse(TEXT("存在しない段は選べない"), EvsServices::Hire(Roster, Bag, Person, Table, 0, Error) || EvsServices::Hire(Roster, Bag, Person, Table, 11, Error));
+		TestTrue(TEXT("選べなかったとき、名簿もお金も変わらない"), Roster.Members.Num() == 5 && GiSameInventory(Bag, Before));
+	}
+	return true;
+}
+
+// 雇い場の段の選び（【仮】遊んでいる間の ←→）：段は雇える 5 つの間を回り、雇うときに選んでいる段の値段を払う。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiMercHireTierAcceptTest, "Evs.Game.Growth.Acceptance.MercHireTier", EvsGiAcceptFlags)
+bool FEvsGiMercHireTierAcceptTest::RunTest(const FString& Parameters)
+{
+	FGiRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const FEvsGrowthTable& Table = Rig.Master->Get().Growth;
+	const TArray<int32> Ranks = EvsGrowth::HireRanks(Table);
+	TestEqual(TEXT("始めに選んでいる段は階級 1（兵士）"), Rig.Party->GetRecruitTier(), 1);
+	Rig.Party->CycleRecruitTier(1, Ranks);
+	TestEqual(TEXT("→ で階級 2（剣士）"), Rig.Party->GetRecruitTier(), 2);
+	Rig.Party->CycleRecruitTier(-1, Ranks);
+	Rig.Party->CycleRecruitTier(-1, Ranks);
+	TestEqual(TEXT("← で端から反対の端（階級 5。闘士）へ回る"), Rig.Party->GetRecruitTier(), 5);
+	Rig.Party->CycleRecruitTier(1, Ranks);
+	TestEqual(TEXT("→ で階級 1 へ戻る"), Rig.Party->GetRecruitTier(), 1);
+	Rig.Party->CycleRecruitTier(1, TArray<int32>());
+	TestEqual(TEXT("雇える段の表が空なら、選びは変わらない"), Rig.Party->GetRecruitTier(), 1);
+
+	// 雇い場で、選んでいる段（戦士 400）で雇う。お金が 399 では雇えず、400 で雇え、階級 3・始めの経験値 60 から始まる。
+	Rig.Party->CycleRecruitTier(1, Ranks);
+	Rig.Party->CycleRecruitTier(1, Ranks);
+	TestEqual(TEXT("階級 3（戦士）を選ぶ"), Rig.Party->GetRecruitTier(), 3);
+	Rig.Inventory->SetState(FEvsInventoryState());
+	Rig.Inventory->AddGold(399);
+	FString Message;
+	const int32 RosterBefore = Rig.Party->GetRoster().Members.Num();
+	TestFalse(TEXT("戦士の段（400）はお金 399 では雇えない"), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
+	TestTrue(TEXT("雇えなかったとき、名簿もお金も変わらない"), Rig.Party->GetRoster().Members.Num() == RosterBefore && Rig.Inventory->GetState().Gold == 399);
+	Rig.Inventory->AddGold(1);
+	TestTrue(FString::Printf(TEXT("お金 400 で戦士の段で雇える（%s）"), *Message), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
+	const FEvsPartyMember* Hired = Rig.Party->GetRoster().Members.Num() > RosterBefore ? &Rig.Party->GetRoster().Members.Last() : nullptr;
+	TestTrue(TEXT("階級 3・始めの経験値 60 の傭兵が名簿に入り、お金は 400 減る"), Hired && Hired->bMercenary && Hired->Rank == 3 && Hired->RankExp == 60 && Rig.Inventory->GetState().Gold == 0);
+	Rig.Close(*this);
 	return true;
 }
 
@@ -869,7 +1029,7 @@ bool FEvsGiSpellLearnAcceptTest::RunTest(const FString& Parameters)
 			// 解禁後：魔法の枠に、MP の消費量つきで入る。使えるかは MP しだい（習得の記録は MP で変わらない）。
 			FEvsUnitTypeDef KaronNoMp = *KaronType;
 			KaronNoMp.MaxMp = 0.f;
-			const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(KaronNoMp, 0, Karon, INDEX_NONE, Data.Items, Data.Spells);
+			const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(KaronNoMp, 0, Karon, INDEX_NONE, Data.Items, Data.Spells, Data.Growth);
 			const FEvsSpellSlot* StopSlot = Params.Spells.FindByPredicate([](const FEvsSpellSlot& Slot) { return Slot.Id == FName(TEXT("stop")); });
 			TestTrue(TEXT("覚えたストップが魔法の枠にあり、MP の消費量は魔法の定義のまま"), StopSlot && FMath::IsNearlyEqual(StopSlot->MpCost, Data.FindSpell(TEXT("stop"))->MpCost) && Params.MaxMp == 0.f);
 			TestTrue(TEXT("人物を出しても、習得の記録は変わらない"), Karon.LearnedSpells == TArray<FName>({ TEXT("stop") }));
@@ -1489,7 +1649,7 @@ bool FEvsGiQuestRewardAcceptTest::RunTest(const FString& Parameters)
 		// 空きができたら報告できる。報酬は 1 回だけ。クエストの経験値でレベルが上がると、知らせが出る。
 		Rig.Inventory->RemoveItem(TEXT("potion"), 9);
 		TestTrue(TEXT("空きができたら報告できる"), Quests->Report(Hunt->Id, Message));
-		EvsGrowth::AddExp(HeroExpected, Hunt->RewardExp);
+		EvsGrowth::AddExp(HeroExpected, Hunt->RewardExp, Rig.Master->Get().Growth);
 		const FEvsPartyMember* HeroPaid = EvsParty::FindProtagonist(Rig.Party->GetRoster());
 		TestTrue(TEXT("報酬のがんやく 2 つとお金が入り、経験値の分だけ主人公が育つ"), Rig.Inventory->GetCount(TEXT("potion")) == 92 && Rig.Inventory->GetState().Gold == BagBefore.Gold + Hunt->RewardGold
 			&& HeroPaid && HeroPaid->Level == HeroExpected.Level && HeroPaid->Exp == HeroExpected.Exp);
