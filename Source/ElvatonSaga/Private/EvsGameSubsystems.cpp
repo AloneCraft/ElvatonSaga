@@ -1261,18 +1261,6 @@ bool UEvsQuestSubsystem::Report(FName QuestId, FString& OutMessage)
 		OutMessage = TEXT("報告できるクエストがありません");
 		return false;
 	}
-	// 報酬の品が持ち物に入らないとき（同じ品は 99 個まで）は、報告を受けない。受けると、品だけが消えてクエストが済みになる（仕様書 10.10.02）。
-	// 集めるクエストの渡す品と報酬の品が同じなら、渡した後の数で数える。
-	if (Inventory && !Def->RewardItem.IsNone() && Def->RewardItemCount > 0)
-	{
-		const int32 Handover = (Def->Kind == EEvsQuestKind::Collect && Def->TargetItem == Def->RewardItem) ? FMath::Max(1, Def->TargetCount) : 0;
-		const int32 Held = FMath::Max(0, Inventory->GetCount(Def->RewardItem) - Handover);
-		if (!EvsInventory::HasRoom(Inventory->GetState(), Def->RewardItem, Def->RewardItemCount) && Held + Def->RewardItemCount > EvsInventory::MaxStack)
-		{
-			OutMessage = FString::Printf(TEXT("%s：持ち物がいっぱいで、報酬の品を受け取れません（同じ品は %d 個まで）"), *Def->Title, EvsInventory::MaxStack);
-			return false;
-		}
-	}
 	// 集める：渡す品物がそろっているかを、報告のときにもう一度確かめる（持ち物が減っていれば進行中へ戻す）。
 	if (Def->Kind == EEvsQuestKind::Collect)
 	{
@@ -1285,11 +1273,11 @@ bool UEvsQuestSubsystem::Report(FName QuestId, FString& OutMessage)
 			return false;
 		}
 	}
-	// 報酬の品物を持ち物へ入れられないときは、報告させない（同じ品は 99 個まで。DEC-174）。報酬を失わないよう、報告待ちのまま残す。
+	// 報酬の品が持ち物に入らないとき（同じ品は 99 個まで。DEC-174）は、報告を受けない。受けると、品だけが消えてクエストが済みになる（仕様書 10.10.02）。
+	// 報酬を失わないよう、報告待ちのまま残す。集める品と報酬の品が同じなら、渡した後の数で数える（EvsQuest::RewardFits）。
 	if (Inventory && !EvsQuest::RewardFits(Inventory->GetState(), *Def))
 	{
-		const FEvsItemDef* RewardItem = Master->Get().FindItem(Def->RewardItem);
-		OutMessage = FString::Printf(TEXT("%s：報酬の %s がこれ以上持てません（持ち物を減らして、また話してください）"), *Def->Title, RewardItem ? *RewardItem->Name : *Def->RewardItem.ToString());
+		OutMessage = FString::Printf(TEXT("%s：持ち物がいっぱいで、報酬の品を受け取れません（同じ品は %d 個まで）"), *Def->Title, EvsInventory::MaxStack);
 		return false;
 	}
 	if (Def->Kind == EEvsQuestKind::Collect)

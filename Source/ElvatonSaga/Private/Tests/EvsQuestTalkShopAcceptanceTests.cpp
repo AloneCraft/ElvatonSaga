@@ -24,7 +24,7 @@ namespace
 {
 	const EAutomationTestFlags QtsFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
 
-	FEvsPersonDef QtsPerson(int32 Id, const TCHAR* Name, bool bProtagonist, bool bInitiallyJoined = true, int32 HireCost = 0)
+	FEvsPersonDef QtsPerson(int32 Id, const TCHAR* Name, bool bProtagonist, bool bInitiallyJoined = true)
 	{
 		FEvsPersonDef Person;
 		Person.PersonId = Id;
@@ -32,7 +32,6 @@ namespace
 		Person.UnitType = TEXT("hero");
 		Person.Protagonist = bProtagonist;
 		Person.InitiallyJoined = bInitiallyJoined;
-		Person.HireCost = HireCost;
 		return Person;
 	}
 
@@ -628,7 +627,7 @@ bool FEvsQtsQuestLoopTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("持ち物がいっぱいでも話せる"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line));
 	TestEqual(TEXT("入らない間は、報告待ちのまま（報酬は失われない）"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
 	TestTrue(TEXT("お金も品物も変わらず、終えた印も立たない"), Rig.Gold() == 500 && Rig.Inventory->GetCount(TEXT("potion")) == EvsInventory::MaxStack && !Rig.Progress->HasFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt"))));
-	TestTrue(TEXT("理由が言葉で出る（仮の台詞）"), Line.StartsWith(TEXT("【仮】")) && Line.Contains(TEXT("持てません")));
+	TestTrue(TEXT("理由が言葉で出る（仮の台詞）"), Line.StartsWith(TEXT("【仮】")) && Line.Contains(TEXT("受け取れません")));
 	TestTrue(TEXT("画面は遊びのまま"), Rig.Flow->GetState().Screen == EEvsScreen::Playing);
 	TestFalse(TEXT("直接の報告も同じく断られる"), Rig.Quest->Report(TEXT("q_first_hunt"), Message));
 	TestEqual(TEXT("断られても、報告待ちのまま"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
@@ -984,26 +983,51 @@ bool FEvsQtsShopRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("負の宿代は断る"), EvsServices::PayInn(Inn, -1, Error));
 	TestEqual(TEXT("断ったとき、お金は変わらない"), Inn.Gold, 7);
 
-	// 12.05：雇う。ちょうどなら雇え、1 足りなければ名簿もお金も変えない。同じ人は二度雇えない。雇った人は傭兵。
+	// 12.05：雇う（DEC-239）。値段は人ごとではなく、選んだ値段の段で決まる。ちょうどなら雇え、1 足りなければ名簿もお金も変えない。
+	// 同じ人は二度雇えない。雇った人は傭兵で、選んだ段の階級から始まる。段の表は試験用の仮の表（本物の値は mercenary_ranks.json）。
+	FEvsGrowthTable Table;
+	FEvsMercRankDef Soldier;
+	Soldier.Rank = 1;
+	Soldier.Name = TEXT("兵士");
+	Soldier.HirePrice = 100;
+	Soldier.HireStartExp = 5;
+	FEvsMercRankDef Swordsman;
+	Swordsman.Rank = 2;
+	Swordsman.Name = TEXT("剣士");
+	Swordsman.HirePrice = 200;
+	Swordsman.HireStartExp = 15;
+	FEvsMercRankDef Unhirable;
+	Unhirable.Rank = 6;
+	Unhirable.Name = TEXT("雇えない段");
+	Unhirable.HirePrice = 0;
+	Table.MercRanks = { Soldier, Swordsman, Unhirable };
 	FEvsPartyRoster Roster;
 	EvsParty::AddMember(Roster, QtsPerson(1, TEXT("主人公"), true), Error);
-	const FEvsPersonDef Merc = QtsPerson(12, TEXT("傭兵"), false, false, 100);
+	const FEvsPersonDef Merc = QtsPerson(12, TEXT("傭兵"), false, false);
 	FEvsInventoryState Hire;
 	Hire.Gold = 99;
-	TestFalse(TEXT("1 足りなければ雇えない"), EvsServices::Hire(Roster, Hire, Merc, Error));
+	TestFalse(TEXT("1 足りなければ雇えない"), EvsServices::Hire(Roster, Hire, Merc, Table, 1, Error));
 	TestTrue(TEXT("雇えなかったとき、名簿もお金も同じ"), Roster.Members.Num() == 1 && Hire.Gold == 99);
-	Hire.Gold = 100;
-	TestTrue(TEXT("ちょうどなら雇える"), EvsServices::Hire(Roster, Hire, Merc, Error) && Roster.Members.Num() == 2 && Hire.Gold == 0);
-	TestTrue(TEXT("雇った人は傭兵として名簿に入る"), EvsParty::Find(Roster, 12) && EvsParty::Find(Roster, 12)->bMercenary);
 	Hire.Gold = 500;
-	TestFalse(TEXT("同じ人は二度雇えない"), EvsServices::Hire(Roster, Hire, Merc, Error));
+	TestFalse(TEXT("表に無い段では雇えない"), EvsServices::Hire(Roster, Hire, Merc, Table, 99, Error));
+	TestFalse(TEXT("値段の無い段では雇えない"), EvsServices::Hire(Roster, Hire, Merc, Table, 6, Error));
+	TestTrue(TEXT("断ったとき、名簿もお金も同じ"), Roster.Members.Num() == 1 && Hire.Gold == 500);
+	Hire.Gold = 100;
+	TestTrue(TEXT("兵士の段の値段ちょうどなら雇える"), EvsServices::Hire(Roster, Hire, Merc, Table, 1, Error) && Roster.Members.Num() == 2 && Hire.Gold == 0);
+	TestTrue(TEXT("雇った人は傭兵で、兵士の階級・始めの経験値から始まる"), EvsParty::Find(Roster, 12) && EvsParty::Find(Roster, 12)->bMercenary
+		&& EvsParty::Find(Roster, 12)->Rank == 1 && EvsParty::Find(Roster, 12)->RankExp == 5);
+	Hire.Gold = 500;
+	TestFalse(TEXT("同じ人は二度雇えない"), EvsServices::Hire(Roster, Hire, Merc, Table, 1, Error));
 	TestTrue(TEXT("二度目は、名簿もお金も変わらない"), Roster.Members.Num() == 2 && Hire.Gold == 500);
+	const FEvsPersonDef Elite = QtsPerson(13, TEXT("傭兵"), false, false);
+	TestTrue(TEXT("剣士の段（200）で雇うと、剣士の階級から始まる"), EvsServices::Hire(Roster, Hire, Elite, Table, 2, Error) && Hire.Gold == 300
+		&& EvsParty::Find(Roster, 13)->Rank == 2 && EvsParty::Find(Roster, 13)->RankExp == 15);
 	// 雇う人数の上限は無い（払える維持費が上限。DEC-175・177）：名簿の人数で断られることは無い。
-	for (int32 Id = 13; Id < 13 + 20; ++Id)
+	for (int32 Id = 14; Id < 14 + 20; ++Id)
 	{
 		Hire.Gold = 100;
-		FEvsPersonDef More = QtsPerson(Id, TEXT("傭兵"), false, false, 100);
-		TestTrue(*FString::Printf(TEXT("%d 人目の傭兵も雇える（人数の上限は無い）"), Id - 11), EvsServices::Hire(Roster, Hire, More, Error));
+		FEvsPersonDef More = QtsPerson(Id, TEXT("傭兵"), false, false);
+		TestTrue(*FString::Printf(TEXT("%d 人目の傭兵も雇える（人数の上限は無い）"), Id - 11), EvsServices::Hire(Roster, Hire, More, Table, 1, Error));
 	}
 
 	// 12.04.03・DEC-174：マジックギルドは、払える人数だけ、名簿の順に生き返らせる。1 人も払えなければ何も変えない。
@@ -1034,7 +1058,7 @@ bool FEvsQtsShopRulesTest::RunTest(const FString& Parameters)
 	Free.Id = TEXT("free");
 	Free.Price = 0;
 	Items.Add(Free);
-	TArray<FEvsPersonDef> People = { QtsPerson(1, TEXT("主人公"), true), QtsPerson(2, TEXT("仲間"), false, true), QtsPerson(12, TEXT("傭兵"), false, false, 100), QtsPerson(13, TEXT("傭兵"), false, false, -5) };
+	TArray<FEvsPersonDef> People = { QtsPerson(1, TEXT("主人公"), true), QtsPerson(2, TEXT("仲間"), false, true), QtsPerson(12, TEXT("傭兵"), false, false), QtsPerson(13, TEXT("傭兵"), false, false) };
 	auto Check = [&](const FEvsServiceDef& Service, const TCHAR* Expect, const TCHAR* What)
 	{
 		TArray<FString> Errors;
@@ -1089,9 +1113,6 @@ bool FEvsQtsShopRulesTest::RunTest(const FString& Parameters)
 	Check(Joined, TEXT("雇えない"), TEXT("始めから仲間の人を雇う雇い場"));
 	Joined.People = { 1 };
 	Check(Joined, TEXT("雇えない"), TEXT("主人公を雇う雇い場"));
-	FEvsServiceDef NegativeCost = Recruit;
-	NegativeCost.People = { 13 };
-	Check(NegativeCost, TEXT("雇う値段が負"), TEXT("雇う値段が負の人"));
 	// 重複した施設 ID は、並べて検査したときに見つかる。
 	TArray<FString> DupErrors;
 	TestFalse(TEXT("施設の ID が重なると通らない"), EvsServices::ValidateStock({ Shop, Shop }, Items, People, DupErrors));
@@ -1146,17 +1167,17 @@ bool FEvsQtsShopDataTest::RunTest(const FString& Parameters)
 		const int32 Sell = EvsServices::SellPrice(Item);
 		TestTrue(*FString::Printf(TEXT("%s の売値は 0 以上で、買値の半分以下"), *Item.Id.ToString()), Sell >= 0 && Sell * 2 <= FMath::Max(0, Item.Price));
 	}
-	// 傭兵：雇い場の人は雇う値段を払って雇う（0 円で雇える人がいないかの記録。決めるのは利用者）。
-	int32 FreeHires = 0;
-	for (const FEvsServiceDef& Service : Data.Scenario.Services)
+	// 傭兵（DEC-239）：雇う値段は人ごとではなく、値段の段（mercenary_ranks.json）。雇える段が 1 つ以上ある。値段の並びは利用者が決める材料として記録する。
+	const TArray<int32> HireRanks = EvsGrowth::HireRanks(Data.Growth);
+	TestTrue(TEXT("雇える段がある"), HireRanks.Num() > 0);
+	FString Prices;
+	for (const int32 Rank : HireRanks)
 	{
-		for (const int32 PersonId : Service.People)
-		{
-			const FEvsPersonDef* Person = Data.People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
-			FreeHires += (Person && Person->HireCost == 0) ? 1 : 0;
-		}
+		const FEvsMercRankDef* Def = EvsGrowth::RankDef(Data.Growth, Rank);
+		TestTrue(*FString::Printf(TEXT("段 %d の値段は 0 より大きい"), Rank), Def && Def->HirePrice > 0);
+		Prices += Def ? FString::Printf(TEXT("%s %d "), *Def->Name, Def->HirePrice) : FString();
 	}
-	AddInfo(FString::Printf(TEXT("店 %d 軒・いちばん安い品 %d・0 円で雇える傭兵 %d 人（値段は仮。利用者が決める）"), ShopCount, CheapestShopPrice, FreeHires));
+	AddInfo(FString::Printf(TEXT("店 %d 軒・いちばん安い品 %d・雇う段の値段：%s"), ShopCount, CheapestShopPrice, *Prices));
 	return true;
 }
 
@@ -1256,19 +1277,23 @@ bool FEvsQtsShopLoopTest::RunTest(const FString& Parameters)
 	}
 	if (TestNotNull(TEXT("雇える人がいる（試験の前提）"), FirstHire))
 	{
-		const int32 Cost = FirstHire->HireCost;
+		// 値段は選んでいる段で決まる（DEC-239。始めは兵士の段）。
+		const int32 Tier = Rig.Party->GetRecruitTier();
+		const FEvsMercRankDef* TierDef = EvsGrowth::RankDef(Rig.Master->Get().Growth, Tier);
+		TestNotNull(TEXT("選んでいる段が表にある"), TierDef);
+		const int32 Cost = TierDef ? TierDef->HirePrice : 0;
 		const int32 RosterBefore = Rig.Party->GetRoster().Members.Num();
 		const int32 AlliesBefore = Rig.Units->GetAliveCount(EEvsTeam::Ally);
 		if (Cost > 0)
 		{
 			Rig.SetInventory(Cost - 1);
-			TestFalse(TEXT("雇う値段が 1 足りなければ雇えない"), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
+			TestFalse(TEXT("段の値段が 1 足りなければ雇えない"), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
 			TestTrue(TEXT("名簿もお金も同じ"), Rig.Party->GetRoster().Members.Num() == RosterBefore && Rig.Gold() == Cost - 1);
 		}
 		Rig.SetInventory(Cost);
 		TestTrue(FString::Printf(TEXT("ちょうどなら雇える（%s）"), *Message), Rig.GameMode->UseService(TEXT("recruit_a"), Message));
 		const FEvsPartyMember* Hired = EvsParty::Find(Rig.Party->GetRoster(), FirstHire->PersonId);
-		TestTrue(TEXT("並びの先頭の人が、傭兵として名簿に入る"), Hired && Hired->bMercenary && Rig.Party->GetRoster().Members.Num() == RosterBefore + 1);
+		TestTrue(TEXT("並びの先頭の人が、選んだ段の階級の傭兵として名簿に入る"), Hired && Hired->bMercenary && Hired->Rank == Tier && Rig.Party->GetRoster().Members.Num() == RosterBefore + 1);
 		TestEqual(TEXT("ワールドにも 1 人増える"), Rig.Units->GetAliveCount(EEvsTeam::Ally), AlliesBefore + 1);
 		TestEqual(TEXT("お金が雇う値段だけ減る"), Rig.Gold(), 0);
 	}

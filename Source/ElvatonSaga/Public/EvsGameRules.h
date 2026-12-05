@@ -379,7 +379,7 @@ namespace EvsServices
 	ELVATONSAGA_API TArray<TPair<int32, FString>> PayUpkeep(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32& OutPaid);
 	ELVATONSAGA_API bool ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError);
 	// 施設の定義の検査（12.02・12.05）：施設の ID が空か重なる、店に品が無い・同じ品が二度ある・値段が 0 以下の品（ただで買える）がある、
-	// 宿とギルドの値段が負、雇い場に人がいない・同じ人が二度いる・主人公か始めから仲間の人（雇えない）・雇う値段が負の人がいる。
+	// 宿とギルドの値段が負、雇い場に人がいない・同じ人が二度いる・主人公か始めから仲間の人（雇えない）がいる。雇う値段は人ごとではなく段ごと（mercenary_ranks.json。DEC-239）なので、ここでは見ない。
 	// 品物と人物が定義にあるかは、読み込みの側が見る（ここでは、見つからない品・人は数えない）。問題があれば理由を足して false。
 	ELVATONSAGA_API bool ValidateStock(const TArray<FEvsServiceDef>& Services, const TArray<FEvsItemDef>& Items, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors);
 }

@@ -1156,10 +1156,6 @@ bool EvsServices::ValidateStock(const TArray<FEvsServiceDef>& Services, const TA
 				{
 					OutErrors.Add(FString::Printf(TEXT("雇い場 %s の人 %d は主人公か始めから仲間で、雇えない"), *Id, PersonId));
 				}
-				if (Person && Person->HireCost < 0)
-				{
-					OutErrors.Add(FString::Printf(TEXT("雇い場 %s の人 %d の雇う値段が負"), *Id, PersonId));
-				}
 			}
 			break;
 		}
