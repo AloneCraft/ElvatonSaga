@@ -6747,7 +6747,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001016"
@@ -6763,8 +6763,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/03_加入・離脱/03_離脱時の所属処理.md",
-      "sha256": "cff51e4191bc4e54f05589867d29eabc85baf01ed2ceeec513cd40fec5e5ee73",
-      "size_bytes": 4594
+      "sha256": "4609e21c5ce60f16af873c4c38764a58c09d5dd2109a584b5e0571ee633d6477",
+      "size_bytes": 4973
     },
     {
       "spec_id": "EVS-SPEC-000200",
@@ -6806,7 +6806,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001017"
@@ -6821,8 +6821,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/04_隊列/01_配置枠と並び順.md",
-      "sha256": "4c800175057ef09b2b19ce44b09d2099dd9a024a3dffe541f8901be70ce48335",
-      "size_bytes": 4658
+      "sha256": "dc7420ef1dbac6c3ebe2c3524e2c33b01dfc4436f92e32d49f8597286e3e9e81",
+      "size_bytes": 4959
     },
     {
       "spec_id": "EVS-SPEC-000202",
@@ -7338,7 +7338,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001031"
@@ -7353,8 +7353,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/08_仲間への指示/03_指示の更新と解除.md",
-      "sha256": "681e353df81777c3d1474cd9c8f805e82a3b5b8b50d5a2fbd31b781694d4fca7",
-      "size_bytes": 3948
+      "sha256": "d1460a5a55bc996cb801ab87b540574af42377fc8b0021990c1956655adc9c4c",
+      "size_bytes": 4338
     },
     {
       "spec_id": "EVS-SPEC-000220",
