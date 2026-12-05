@@ -2693,12 +2693,12 @@ FEvsUnitSpawnParams EvsGameplay::MakeMemberSpawnParams(const FEvsUnitTypeDef& Ty
 	AddSpells(Params, EvsScroll::SpellsOf(Member, &Type), SpellDefs);	// 種類の魔法に、巻物で覚えた魔法を足す（DEC-224）
 	if (Member.Protagonist)
 	{
-		const EvsGrowth::FHeroGrowth Growth = EvsGrowth::HeroGrowth(Member.Level);
-		Params.MaxHp += Growth.MaxHp;
-		Params.Attack += Growth.Attack;
-		Params.MeleeAttack += Params.MeleeAttack > 0.f ? Growth.Attack : 0.f;
-		Params.Defense += Growth.Defense;
-		Params.Agility += Growth.Agility;
+		const EvsGrowth::FHeroGrowth HeroUp = EvsGrowth::HeroGrowth(Member.Level);
+		Params.MaxHp += HeroUp.MaxHp;
+		Params.Attack += HeroUp.Attack;
+		Params.MeleeAttack += Params.MeleeAttack > 0.f ? HeroUp.Attack : 0.f;
+		Params.Defense += HeroUp.Defense;
+		Params.Agility += HeroUp.Agility;
 	}
 	return Params;
 }

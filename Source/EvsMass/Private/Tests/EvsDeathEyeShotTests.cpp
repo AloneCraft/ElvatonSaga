@@ -182,11 +182,13 @@ bool FEvsMassDeathEyeShotTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("6m の相手に、目が光った"), Units->IsUnitGazeCharging(EyeId));
 		bool bShotDuringWarn = false;
-		for (int32 Warn = 0; Warn < 100 && Units->IsUnitGazeCharging(EyeId); ++Warn)
+		for (int32 Warn = 0; Warn < 60 * 3 && Units->IsUnitGazeCharging(EyeId); ++Warn)	// 前ぶれは 2 秒（WarnSec）。3 秒まで待つ
 		{
 			TestWorld.Tick(1);
-			bShotDuringWarn |= DeEyeShotInFlight(*Units);
+			// 光り終えたコマでは、即死の判定のすぐあとに弾を撃ってよい（前ぶれのあと）。まだ光っている間だけ数える。
+			bShotDuringWarn |= Units->IsUnitGazeCharging(EyeId) && DeEyeShotInFlight(*Units);
 		}
+		TestFalse(TEXT("3 秒のうちに前ぶれが終わった"), Units->IsUnitGazeCharging(EyeId));
 		TestFalse(TEXT("前ぶれの間は、目の弾を飛ばさない"), bShotDuringWarn);
 		TestEqual(TEXT("前ぶれの間は、体力が減らない"), DeHp(*Units, VictimId), 100000.f);
 

@@ -283,6 +283,8 @@ bool FEvsPartyAcceptRosterTest::RunTest(const FString& Parameters)
 		FString Json;
 		FEvsSaveData Loaded;
 		EvsSave::ToJson(Data, Json);
+		// 直したことは警告で 1 回知らせる（組の範囲外 1 件・二重 1 件。DEC-238 の (2)）。
+		AddExpectedMessage(TEXT("保存データの名簿の食い違いを 2 件直して読みました"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 		TestTrue(TEXT("(06.03.02.01) 組が範囲外・二重の名簿を含む保存も読める"), EvsSave::FromJson(Json, Loaded, Error));
 		TestEqual(TEXT("(06.03.02.01) 二人目は外れ、人数は元のまま"), Loaded.Roster.Members.Num(), Mixed.Members.Num());
 		const FEvsPartyMember* Four = EvsParty::Find(Loaded.Roster, 4);

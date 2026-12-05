@@ -1676,6 +1676,8 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 				const int32 LevelBefore = FindHero()->Level;
 				// レベルアップの直前まで経験値を足す（ここでは上がらない）。
 				HeroParty->AwardExp(FMath::Max(0, EvsGrowth::LevelMinExp(Master->Get().Growth, LevelBefore + 1) - FindHero()->Exp - 1), 0);
+				// 倒したあとのレベルは、原作の表（累計の経験値）で決まる。低いレベルでは 1 体で 2 つ以上上がることもある（DEC-239）。
+				const int32 LevelExpected = EvsGrowth::LevelForExp(Master->Get().Growth, FindHero()->Exp + Master->Get().UnitTypes[ExpEnemyType].ExpReward);
 				// 主人公が敵を倒した知らせを送る。
 				FEvsUnitDeath Death;
 				Death.UnitId = 987654;
@@ -1685,7 +1687,8 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 				Units->OnUnitDied.Broadcast(Death);
 				float MaxHpAfter = 0.f, AttackAfter = 0.f, DefenseAfter = 0.f;
 				Units->GetUnitCombatStats(HeroUnit, MaxHpAfter, AttackAfter, DefenseAfter);
-				TestEqual(TEXT("敵を倒して主人公のレベルが 1 上がる"), FindHero()->Level, LevelBefore + 1);
+				TestTrue(TEXT("敵を倒して主人公のレベルが上がる"), LevelExpected > LevelBefore);
+				TestEqual(TEXT("上がったレベルは、経験値の表どおり"), FindHero()->Level, LevelExpected);
 				TestTrue(FString::Printf(TEXT("レベルアップで主人公の攻撃がすぐ上がる（%.1f → %.1f）"), AttackBefore, AttackAfter), AttackAfter > AttackBefore);
 				TestTrue(FString::Printf(TEXT("レベルアップで主人公の最大体力がすぐ上がる（%.0f → %.0f）"), MaxHpBefore, MaxHpAfter), MaxHpAfter > MaxHpBefore);
 			}
@@ -2816,7 +2819,8 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 	}
 	for (TActorIterator<AEvsServicePoint> It(World); It; ++It)
 	{
-		TestTrue(TEXT("施設の名前に、使い方（E で使う）が出る"), It->GetLabel().Contains(TEXT("E で使う")));
+		// 使い方：ふだんは「E で使う」。雇い場は段を選んで雇うので「E で雇う」（DEC-239）。
+		TestTrue(*FString::Printf(TEXT("施設の名前に、使い方（E で使う・E で雇う）が出る：%s"), *It->GetLabel()), It->GetLabel().Contains(TEXT("E で使う")) || It->GetLabel().Contains(TEXT("E で雇う")));
 		if (It->GetLabel().Contains(TEXT("雇い場")))
 		{
 			TestTrue(TEXT("雇い場の案内に、1 日の維持費が出る（DEC-177）"), It->GetLabel().Contains(FString::Printf(TEXT("いじひ 1 日 %d"), EvsServices::UpkeepFor(1))));

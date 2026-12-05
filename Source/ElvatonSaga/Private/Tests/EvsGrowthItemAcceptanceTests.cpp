@@ -1531,6 +1531,8 @@ bool FEvsGiChestAcceptTest::RunTest(const FString& Parameters)
 		if (TestNotNull(TEXT("壊れた宝箱を置ける"), BrokenChest))
 		{
 			BrokenChest->Setup(Broken);
+			// 知らない品を受け取ろうとした誤りは、記録に 1 回出る（データの誤りを見つけるため。出てよい）。
+			AddExpectedMessage(TEXT("マスターデータに無い品物は受け取れません: no_such_item"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
 			TestFalse(TEXT("実在しない品の宝箱は開けられない"), BrokenChest->Interact(nullptr, Message));
 			TestFalse(TEXT("開けられなかった宝箱の印は立たない"), Rig.Progress->HasFlag(BrokenChest->GetFlagName()));
 		}
