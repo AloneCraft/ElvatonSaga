@@ -1498,6 +1498,13 @@ float EvsCombat::ComputeDamage(const FDamageInput& In, float Roll)
 	}
 	const float Defense = FMath::Max(0.f, In.Defense);
 	const float Variance = FMath::Lerp(VarianceMin, VarianceMax, FMath::Clamp(Roll, 0.f, 1.f));
-	const float Raw = In.Attack * DefenseScale / (DefenseScale + Defense) * In.PowerScale * In.TakenScale * Variance;
+	float Raw = In.Attack * DefenseScale / (DefenseScale + Defense) * In.PowerScale * In.TakenScale * Variance;
+	// 四捨五入の整数化は 10 億あまりを超えると桁あふれして負になり、「最低 1」に化ける。
+	// 演算上の上限として、その手前で止める（ゲーム設計上の被害の最大値ではない。Evs.Mass.Combat.Acceptance.DamageTable）。
+	constexpr float MaxRawDamage = 1.0e9f;
+	if (Raw > MaxRawDamage)
+	{
+		Raw = MaxRawDamage;
+	}
 	return FMath::Max(1.f, static_cast<float>(FMath::RoundToInt(Raw)));
 }
