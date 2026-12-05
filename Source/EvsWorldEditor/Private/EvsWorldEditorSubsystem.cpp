@@ -4,6 +4,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "EvsWorldCli.h"
+#include "EvsPaperMapBake.h"
 #include "EvsWorldDirty.h"
 #include "EvsWorldApplier.h"
 #include "EvsMapImportEditor.h"
@@ -1097,7 +1098,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 {
 	// 中身は生成コアの EvsWorldCli（試験からも呼べる）。ここは引数を読んで、報告をファイルと記録へ出すだけ。
 	TMap<FString, FString> Args;
-	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out") })
+	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png") })
 	{
 		FString Value;
 		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
@@ -1110,6 +1111,28 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 		Args.Add(TEXT("save"), TEXT("1"));
 	}
 	const FString WorldsRoot = FPaths::ProjectDir() / TEXT("WorldData");
+	if (Args.FindRef(TEXT("op")) == TEXT("papermap"))
+	{
+		// 紙の地図を焼く（14.08.04）。生成コアの Run はアセットを作れないので、エディター側の同じ処理（Evs.BakePaperMap と共通）を呼ぶ。
+		// 例：-run=EvsWorld -world=W1 -op=papermap -size=2048 -png=<書き出し先> [-activate]
+		FEvsPaperMapBakeOptions Options;
+		Options.WorldId = Args.FindRef(TEXT("world"));
+		if (FCString::Atoi(*Args.FindRef(TEXT("size"))) > 0)
+		{
+			Options.ImageSize = FCString::Atoi(*Args.FindRef(TEXT("size")));
+		}
+		Options.PngDir = Args.FindRef(TEXT("png"));
+		Options.bActivate = FParse::Param(*Params, TEXT("activate"));
+		const FEvsPaperMapBakeResult Baked = EvsPaperMapBake::BakeWorld(FPaths::ConvertRelativePathToFull(WorldsRoot), Options);
+		if (!Baked.bOk)
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("紙の地図を焼けませんでした：%s"), *Baked.Error);
+			return 2;
+		}
+		UE_LOG(LogEvsEditor, Display, TEXT("紙の地図を焼きました：版 %d・%d 画素・アセット %s・PNG %s・ゲームで使う版にした %s"),
+			Baked.Version, Baked.ImageSize, *Baked.PackageName, *Baked.PngPath, Baked.bActivated ? TEXT("はい") : TEXT("いいえ"));
+		return 0;
+	}
 	const FEvsCliResult Result = EvsWorldCli::Run(WorldsRoot, Args);
 	for (const FString& Message : Result.Messages)
 	{

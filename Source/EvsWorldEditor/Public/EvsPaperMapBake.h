@@ -1,0 +1,53 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EvsPaperMap.h"
+
+struct FEvsWorldDoc;
+
+// 紙の地図を焼く（エディター側。仕様書 14.08.04・決定記録 DEC-195・200）。
+// 絵そのものの計算は生成コアの EvsPaperMap（純粋）。ここは、その画素を「アセット」と「印刷用の PNG」にして残す。
+// 焼いた版は新しい版として足す（T_PaperMap_<世界ID>_v001・v002…）。前の版は上書きも削除もしない。
+// WorldData の正本は読むだけ（書き換えない）。
+struct FEvsPaperMapBakeOptions
+{
+	FString WorldId;			// アセット名と PNG の名前に使う
+	int32 ImageSize = 2048;		// 正方形の一辺［画素］。印刷用は 4096 以上が目安（仕様書 14.08.04）
+	FString PngDir;				// PNG の書き出し先。空なら <プロジェクト>/Saved/PaperMap
+	bool bWritePng = true;
+	bool bWriteAsset = true;	// 偽なら PNG だけ（アセットを作らない。試験用）
+	bool bActivate = false;		// 真なら、焼いた版をゲームで使う版にする。偽でも、使う版がまだ無ければ使う版にする
+};
+
+struct FEvsPaperMapBakeResult
+{
+	bool bOk = false;
+	FString Error;
+	int32 Version = 0;			// 焼いた版の番号（1 から）
+	FString PackageName;		// 例 /Game/Evs/Maps/PaperMap/T_PaperMap_W1_v003（アセットを作ったときだけ）
+	FString PngPath;			// 書き出した PNG（書いたときだけ）
+	bool bActivated = false;	// ゲームで使う版にしたか
+	int32 ImageSize = 0;
+};
+
+namespace EvsPaperMapBake
+{
+	// アセットを置く場所と名前。
+	EVSWORLDEDITOR_API FString PackageFolder();
+	EVSWORLDEDITOR_API FString AssetNameFor(const FString& WorldId, int32 Version);
+
+	// 世界 ID に使える文字（英数字・_・-）だけか。アセット名・ファイル名にそのまま使うので、それ以外は断る。
+	EVSWORLDEDITOR_API bool IsValidWorldId(const FString& WorldId);
+
+	// 画素を PNG へ書く。一時ファイルへ書いてから置き換える。
+	EVSWORLDEDITOR_API bool WritePng(const FEvsPaperMapImage& Image, const FString& Path, FString& OutError);
+
+	// 次の版の番号。アセットか PNG が既にある番号は飛ばす（前の版を消さない）。
+	EVSWORLDEDITOR_API int32 NextVersion(const FString& WorldId, bool bCheckAsset, const FString& PngDir);
+
+	// 焼く：Doc から絵を作り、PNG とアセットを残す。画面なしでも動く（コマンドレット op=papermap と同じ処理）。
+	EVSWORLDEDITOR_API FEvsPaperMapBakeResult Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapBakeOptions& Options);
+
+	// 世界のフォルダー（WorldData/<世界ID>）から読んで焼く。読めなければ失敗を返す。
+	EVSWORLDEDITOR_API FEvsPaperMapBakeResult BakeWorld(const FString& WorldsRoot, const FEvsPaperMapBakeOptions& Options);
+}

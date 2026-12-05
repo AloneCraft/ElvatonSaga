@@ -63,6 +63,10 @@ private:
 	FText GetHelpText() const;
 	class AEvsPlayerController* GetEvsController() const;
 	const class UEvsScreenFlowSubsystem* GetFlow() const;
+	// 紙の地図（DEC-195）。焼いた版を読めているときだけ絵を出す。主人公の位置や目的地は重ねない（DEC-205）。
+	class UEvsPaperMapSubsystem* GetPaperMap() const;
+	bool IsPaperMapShown() const;
+	const struct FSlateBrush* GetPaperMapBrush() const;
 
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
 	TSharedPtr<SVerticalBox> BehaviorBox;

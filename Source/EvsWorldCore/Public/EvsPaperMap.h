@@ -1,0 +1,87 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+struct FEvsWorldDoc;
+
+// 紙の地図（仕様書 14.08.04・決定記録 DEC-195・200）。純粋な計算だけ（エンジンの絵の部品・ファイルに依存しない）。
+// 世界の高さ・水・森・川・街道・町の円から、紙に描いた風の画像（画素の並び）を作る。
+// 画像をアセットへ焼くこと・PNG へ書き出すことは、エディター側（EvsWorldEditor の EvsPaperMapBake）が行う。
+// 色・線・紙の質感の細部は【仮】（細かい決まりは未確定。14.08.04「未確定事項」）。町名・羅針盤などの飾りは、この段では描かない。
+
+// 川・街道の折れ線（世界座標［m］。+X が北、+Y が東）。
+struct FEvsPaperMapLine
+{
+	TArray<FVector2D> Points;
+	double WidthM = 6.0;
+};
+
+// 町の円（世界座標［m］）。
+struct FEvsPaperMapTown
+{
+	FVector2D Center = FVector2D::ZeroVector;
+	double RadiusM = 80.0;
+};
+
+// 絵にする元のデータ。世界の文書（FEvsWorldDoc）から MakeInput で作る。試験は直接組み立てられる。
+struct EVSWORLDCORE_API FEvsPaperMapInput
+{
+	double WorldSizeM = 4032.0;
+	double SeaLevelM = 0.0;			// これより低い所は水
+	int32 GridN = 0;				// 高さの格子の一辺。0 なら高さのデータなし（白い紙に枠だけ）
+	TArray<float> Heights;			// GridN x GridN。行 0 が北の端、列 0 が西の端。値は高さ［m］
+	TArray<uint8> Forest;			// 同じ大きさ。0 以外が森。空なら森なし
+	TArray<FEvsPaperMapLine> Rivers;
+	TArray<FEvsPaperMapLine> Roads;
+	TArray<FEvsPaperMapTown> Towns;
+
+	bool HasGrid() const { return GridN > 0 && Heights.Num() == GridN * GridN; }
+};
+
+// 絵の設定。色はすべて【仮】。
+struct EVSWORLDCORE_API FEvsPaperMapSettings
+{
+	int32 ImageSize = 2048;				// 正方形の一辺［画素］。64〜16384 に収める
+	double MarginFraction = 0.05;		// 縁の余白（一辺に対する割合）
+	double ContourIntervalM = 50.0;		// 等高線の間隔［m］。0 以下で等高線なし
+
+	FColor Paper = FColor(236, 222, 190);		// 紙の色（陸の地）
+	FColor PaperMargin = FColor(224, 207, 170);	// 縁の余白
+	FColor Water = FColor(168, 196, 206);		// 水（浅い所）
+	FColor WaterDeep = FColor(120, 160, 180);	// 水（深い所）
+	FColor Forest = FColor(118, 148, 92);		// 森
+	FColor Mountain = FColor(176, 140, 98);		// 山（高い所の色づけ）
+	FColor Ink = FColor(74, 56, 40);			// 輪郭・等高線・枠のインク
+	FColor River = FColor(70, 110, 160);		// 川
+	FColor Road = FColor(150, 70, 50);			// 街道
+	FColor TownFill = FColor(196, 70, 58);		// 町の円の中
+};
+
+// 描いた画像。BGRA の画素。行 0 が上（北）。
+struct EVSWORLDCORE_API FEvsPaperMapImage
+{
+	int32 Width = 0;
+	int32 Height = 0;
+	TArray<FColor> Pixels;
+};
+
+namespace EvsPaperMap
+{
+	// 設定を範囲に収めた一辺（画素）。
+	EVSWORLDCORE_API int32 ClampedImageSize(const FEvsPaperMapSettings& Settings);
+
+	// 世界座標［m］から、画像の画素の座標（小数。画素の中心が +0.5）。地図の外へも延長する。
+	EVSWORLDCORE_API FVector2D WorldToPixel(const FEvsPaperMapSettings& Settings, double WorldSizeM, const FVector2D& WorldPoint);
+
+	// 世界の文書から元のデータを作る。GridN は高さの格子の一辺（8〜4096 に収める）。
+	// 地形は MakeTerrainSampler（分類があればその高さ、なければ山地の楕円）。森は分類の「森」か、意味データの森の楕円。
+	// 川は rivers、街道は「町の中心 → 経由点 → 町の中心」、町は円。作りかけの文書（町・川が無い、地形の分類が無い）でも作れる。
+	EVSWORLDCORE_API FEvsPaperMapInput MakeInput(const FEvsWorldDoc& Doc, int32 GridN);
+
+	// 描く。同じ入力・同じ設定なら、いつも同じ画素になる（乱数・時刻を使わない）。
+	// 高さのデータが無いとき（HasGrid が偽）は、紙と枠だけ描く。
+	EVSWORLDCORE_API FEvsPaperMapImage Render(const FEvsPaperMapInput& Input, const FEvsPaperMapSettings& Settings);
+
+	// MakeInput と Render をつなぐ。格子の大きさは絵の地図の部分の画素数に合わせる（上限 2048）。
+	EVSWORLDCORE_API FEvsPaperMapImage Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapSettings& Settings);
+}
