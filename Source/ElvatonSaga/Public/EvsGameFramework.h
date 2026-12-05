@@ -280,6 +280,13 @@ private:
 	void OnBehaviorMoveUp();
 	void OnBehaviorMoveDown();
 	void OnBehaviorCycleCondition();
+	// 入れ子の移動（Home：すぐ上の「もし」の中へ入れる、End：入っている「もし」の外へ出す）と、この人だけのプログラム（Insert：作る、Backspace：やめる）。キーは【仮】。
+	void OnBehaviorIndent();
+	void OnBehaviorOutdent();
+	void OnBehaviorMakePersonal();
+	void OnBehaviorClearPersonal();
+	// メニューの「行動」を開いている間、「仲間」の欄で選んだ人（とその人が使うプログラム）を引き継ぐ。毎フレーム呼ぶ。
+	void SyncBehaviorTarget();
 	// 編集の結果を、変えられていれば動いている人物へすぐ反映し、結果の文（変えられなければ理由の文）をお知らせへ出す。
 	void ReportBehaviorEdit(bool bChanged, const FEvsBehaviorProgram& Changed, const FString& Message);
 	// 題名とメニューの間は、移動・攻撃などの遊びの入力を受けない。
@@ -323,6 +330,10 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveUpAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveDownAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorCycleConditionAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorIndentAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorOutdentAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorMakePersonalAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorClearPersonalAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartySortAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartyFilterAction;
 	UPROPERTY() TObjectPtr<UInputAction> PartySquadAction;
@@ -454,8 +465,12 @@ public:
 	// 覚えた魔法は名簿に残り、次に出撃・再出現したときから魔法の枠に入る。
 	bool LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage);
 
-	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。
+	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。成り立たなければ何も変えず（動いている人物は元のプログラムのまま）、理由（ブロックの番号つき）を返す。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);
+	// 「行動」の欄が引き継いでいる人（「仲間」の欄で選んだ人）に、その人だけのプログラムを作る・やめる（DEC-106・111）。
+	// 名簿・編集中のプログラム・動いている人物の 3 つを一緒に変える。反映できなければ全部元のまま。
+	bool MakePersonalBehaviorForSelected(FString& OutMessage);
+	bool ClearPersonalBehaviorForSelected(FString& OutMessage);
 	// いま画面の下に出す会話（話してから DialogueShowSec の間だけ）。出すものがなければ false。
 	bool GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const;
 	static constexpr double DialogueShowSec = 6.0;

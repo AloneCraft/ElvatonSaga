@@ -687,6 +687,10 @@ void AEvsPlayerController::EnsureInputObjects()
 	BehaviorMoveUpAction = MakeAction(TEXT("IA_BehaviorMoveUp"), EInputActionValueType::Boolean, true);
 	BehaviorMoveDownAction = MakeAction(TEXT("IA_BehaviorMoveDown"), EInputActionValueType::Boolean, true);
 	BehaviorCycleConditionAction = MakeAction(TEXT("IA_BehaviorCycleCondition"), EInputActionValueType::Boolean, true);
+	BehaviorIndentAction = MakeAction(TEXT("IA_BehaviorIndent"), EInputActionValueType::Boolean, true);
+	BehaviorOutdentAction = MakeAction(TEXT("IA_BehaviorOutdent"), EInputActionValueType::Boolean, true);
+	BehaviorMakePersonalAction = MakeAction(TEXT("IA_BehaviorMakePersonal"), EInputActionValueType::Boolean, true);
+	BehaviorClearPersonalAction = MakeAction(TEXT("IA_BehaviorClearPersonal"), EInputActionValueType::Boolean, true);
 	// 管理画面（DEC-171）。メニューを開いている（止まっている）間に使う。
 	PartySortAction = MakeAction(TEXT("IA_PartySort"), EInputActionValueType::Boolean, true);
 	PartyFilterAction = MakeAction(TEXT("IA_PartyFilter"), EInputActionValueType::Boolean, true);
@@ -756,6 +760,11 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(BehaviorMoveUpAction, EKeys::PageUp);
 	MappingContext->MapKey(BehaviorMoveDownAction, EKeys::PageDown);
 	MappingContext->MapKey(BehaviorCycleConditionAction, EKeys::V);
+	// 入れ子の移動とこの人だけのプログラム（【仮】。メニューの「行動」でだけ効く。ほかの割り当てとぶつからないキーを選んだ）。
+	MappingContext->MapKey(BehaviorIndentAction, EKeys::Home);
+	MappingContext->MapKey(BehaviorOutdentAction, EKeys::End);
+	MappingContext->MapKey(BehaviorMakePersonalAction, EKeys::Insert);
+	MappingContext->MapKey(BehaviorClearPersonalAction, EKeys::BackSpace);
 	MappingContext->MapKey(PartySortAction, EKeys::Z);
 	MappingContext->MapKey(PartyFilterAction, EKeys::X);
 	MappingContext->MapKey(PartySquadAction, EKeys::G);
@@ -892,6 +901,7 @@ bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 void AEvsPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	SyncBehaviorTarget();
 	// デスアイの目が光ったら知らせる（前ぶれの 2 秒の間に、正面から外れれば避けられる。説明書の伝承 0 章の (2)）。
 	if (const UEvsUnitSubsystem* GazeUnits = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
 	{
@@ -1288,6 +1298,10 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(BehaviorMoveUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveUp);
 	Input->BindAction(BehaviorMoveDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveDown);
 	Input->BindAction(BehaviorCycleConditionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorCycleCondition);
+	Input->BindAction(BehaviorIndentAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorIndent);
+	Input->BindAction(BehaviorOutdentAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorOutdent);
+	Input->BindAction(BehaviorMakePersonalAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMakePersonal);
+	Input->BindAction(BehaviorClearPersonalAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorClearPersonal);
 	Input->BindAction(PartySortAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartySort);
 	Input->BindAction(PartyFilterAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyFilter);
 	Input->BindAction(PartySquadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartySquad);
@@ -1751,7 +1765,8 @@ void AEvsPlayerController::OnConfirm()
 		FString Error;
 		if (Edit->ChangeSelected(Changed, Message) && !GameMode->ApplyBehaviorProgram(Changed, Error))
 		{
-			Message = TEXT("変えましたが、反映できませんでした：") + Error;
+			Edit->RevertLastEdit();	// 動いている人物は元のプログラムのまま。編集中の中身も元へ戻す
+			Message = TEXT("反映できなかったので、元に戻しました：") + Error;
 		}
 		Notify(Message);
 		return;
@@ -1987,7 +2002,12 @@ void AEvsPlayerController::ReportBehaviorEdit(bool bChanged, const FEvsBehaviorP
 		FString Error;
 		if (GameMode && !GameMode->ApplyBehaviorProgram(Changed, Error))
 		{
-			Text = TEXT("変えましたが、反映できませんでした：") + Error;
+			// 動いている人物は元のプログラムのまま。編集中の中身も元へ戻す（見えている一覧と、動いているものを食い違わせない）。
+			if (UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this))
+			{
+				Edit->RevertLastEdit();
+			}
+			Text = TEXT("反映できなかったので、元に戻しました：") + Error;
 		}
 	}
 	else if (Text.IsEmpty())
@@ -2066,6 +2086,73 @@ void AEvsPlayerController::OnBehaviorCycleCondition()
 		FString Message;
 		const bool bChanged = Edit->CycleSelectedCondition(Changed, Message);
 		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorIndent()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->IndentSelected(Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorOutdent()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	if (Edit && IsBehaviorTabOpen())
+	{
+		FEvsBehaviorProgram Changed;
+		FString Message;
+		const bool bChanged = Edit->OutdentSelected(Changed, Message);
+		ReportBehaviorEdit(bChanged, Changed, Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorMakePersonal()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (GameMode && IsBehaviorTabOpen())
+	{
+		FString Message;
+		GameMode->MakePersonalBehaviorForSelected(Message);
+		Notify(Message);
+	}
+}
+
+void AEvsPlayerController::OnBehaviorClearPersonal()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (GameMode && IsBehaviorTabOpen())
+	{
+		FString Message;
+		GameMode->ClearPersonalBehaviorForSelected(Message);
+		Notify(Message);
+	}
+}
+
+void AEvsPlayerController::SyncBehaviorTarget()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Edit || !Party)
+	{
+		return;
+	}
+	if (!IsBehaviorTabOpen())
+	{
+		Edit->ForgetFollowed();	// 次に開いたとき、そのときの選びを引き継ぎ直す
+		return;
+	}
+	// 人か、その人が使うプログラムが変わったときだけ選び直す（[ ] で手で切り替えた選びは、そのまま残る）。
+	const int32 PersonId = Party->GetSelectedPersonId();
+	if (PersonId != Edit->GetFollowedPerson() || Edit->ProgramNameOfPerson(PersonId) != Edit->GetFollowedProgram())
+	{
+		Edit->FollowPerson(PersonId);
 	}
 }
 
@@ -3338,6 +3425,71 @@ bool AEvsGameMode::ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FStr
 	{
 		OutError = FString::Join(Errors, TEXT(" / "));
 		return false;
+	}
+	return true;
+}
+
+bool AEvsGameMode::MakePersonalBehaviorForSelected(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Edit || !Master)
+	{
+		OutMessage = TEXT("この人だけのプログラムを作れません：仕組みがそろっていません");
+		return false;
+	}
+	const int32 PersonId = Party->GetSelectedPersonId();
+	const TArray<FEvsBehaviorProgram> SavedPrograms = Edit->GetPrograms();
+	FEvsPartyRoster Roster = Party->GetRoster();
+	if (!Edit->MakePersonalProgram(Roster, PersonId, OutMessage))
+	{
+		return false;
+	}
+	// 動いている人物へ反映する。反映できなければ、編集中の中身も名簿も元のまま。
+	const FEvsBehaviorProgram* Made = Edit->GetPrograms().FindByPredicate([PersonId](const FEvsBehaviorProgram& P) { return P.Name == EvsParty::PersonalProgramName(PersonId); });
+	FString Error;
+	if (!Made || !ApplyBehaviorProgram(*Made, Error))
+	{
+		Edit->RestorePrograms(SavedPrograms);
+		OutMessage = TEXT("この人だけのプログラムを作れませんでした（反映できないので、元のままです）：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
+	const int32 UnitId = FindCompanionUnitId(PersonId);
+	if (Units && Member && UnitId != 0 && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(Member->BehaviorOverride)))
+	{
+		OutMessage += TEXT("　（動いている人物へは、まだ反映できていません）");
+	}
+	return true;
+}
+
+bool AEvsGameMode::ClearPersonalBehaviorForSelected(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Edit || !Master)
+	{
+		OutMessage = TEXT("この人だけのプログラムをやめられません：仕組みがそろっていません");
+		return false;
+	}
+	const int32 PersonId = Party->GetSelectedPersonId();
+	FEvsPartyRoster Roster = Party->GetRoster();
+	if (!Edit->ClearPersonalProgram(Roster, PersonId, OutMessage))
+	{
+		return false;
+	}
+	Party->SetRoster(Roster);
+	const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
+	const FEvsUnitTypeDef* Type = Member ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
+	const int32 UnitId = FindCompanionUnitId(PersonId);
+	if (Units && Member && Type && UnitId != 0 && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Member, *Type))))
+	{
+		OutMessage += TEXT("　（動いている人物へは、まだ反映できていません）");
 	}
 	return true;
 }
