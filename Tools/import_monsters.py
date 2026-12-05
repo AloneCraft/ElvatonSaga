@@ -53,6 +53,8 @@ MONSTER_TRAITS = {
     'アイアンフィスト': {'defenseEffectScale': 0.5},
     'ロックマン': {'backDamageScale': 1.5},
     'ボーンヘッド': {'soundRangeM': 8},
+    # デスアイの分裂した目の弾（利用者の決定 2026-12-05。即死の目は残す）。9m まで届き、攻撃力は体当たりの半分【仮】。間隔は体当たりと同じ。
+    'デスアイ': {'eyeShotRangeM': 9, 'eyeShotDamageScale': 0.5},
     'イルガルーン': {'packMin': 8, 'packMax': 12},
     'ロック': {'spells': ['flare'], 'behavior': 'enemy_caster'},
     'フレイア': {'spells': ['flare'], 'spellStartM': 6, 'behavior': 'enemy_caster'},

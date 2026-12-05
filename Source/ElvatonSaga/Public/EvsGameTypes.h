@@ -181,6 +181,8 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float DefenseEffectScale = 1.f;	// 相手の守りを効かせる割合（アイアンフィスト 0.5）
 	UPROPERTY() float BackDamageScale = 1.f;	// 後ろから攻撃されたときに受ける被害の倍率（ロックマン 1.5）
 	UPROPERTY() float SoundRangeM = 0.f;		// 離れた所へ届く音の攻撃の距離（0 なら無し。ボーンヘッド 8m）
+	UPROPERTY() float EyeShotRangeM = 0.f;		// 分裂した目の弾が届く距離（0 なら無し。デスアイ 9m【仮】。遠距離＝矢と同じ仕組みで飛ぶ）
+	UPROPERTY() float EyeShotDamageScale = 1.f;	// 目の弾の攻撃力の倍率（体当たりの攻撃力に掛ける。デスアイ 0.5【仮】）
 	UPROPERTY() int32 PackMin = 0;				// 群れで出す数の下限（イルガルーン 8）
 	UPROPERTY() int32 PackMax = 0;				// 群れで出す数の上限（0 なら群れでない。イルガルーン 12）
 	UPROPERTY() float SpellStartM = 0.f;		// 魔法を唱え始める距離（0 なら制限なし。フレイア 6m）

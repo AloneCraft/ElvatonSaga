@@ -45,6 +45,8 @@ AEvsUnitVisualizer::AEvsUnitVisualizer()
 	ArrowMesh = MakeMesh(TEXT("ArrowMesh"));
 	OrbMesh = MakeMesh(TEXT("OrbMesh"));
 	WaterOrbMesh = MakeMesh(TEXT("WaterOrbMesh"));
+	EyeShotMesh = MakeMesh(TEXT("EyeShotMesh"));
+	EyeShotMesh->SetCastShadow(false);
 	ArrowMesh->SetCastShadow(false);
 	OrbMesh->SetCastShadow(false);
 	WaterOrbMesh->SetCastShadow(false);
@@ -66,6 +68,11 @@ void AEvsUnitVisualizer::BeginPlay()
 	{
 		OrbMesh->SetStaticMesh(Sphere);
 		WaterOrbMesh->SetStaticMesh(Sphere);
+		EyeShotMesh->SetStaticMesh(Sphere);
+	}
+	if (UMaterialInstanceDynamic* EyeWhite = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 1.0f, 0.95f)))
+	{
+		EyeShotMesh->SetMaterial(0, EyeWhite);
 	}
 	if (UMaterialInstanceDynamic* Wood = EvsVisual::MakeColorMaterial(this, FLinearColor(0.85f, 0.75f, 0.45f)))
 	{
@@ -232,12 +239,17 @@ void AEvsUnitVisualizer::SetProjectiles(const TArray<FEvsProjectile>& Projectile
 	TArray<FTransform> Arrows;
 	TArray<FTransform> Orbs;
 	TArray<FTransform> WaterOrbs;
+	TArray<FTransform> EyeShots;
 	for (const FEvsProjectile& Shot : Projectiles)
 	{
 		if (Shot.bArea)
 		{
 			// 玉の色は属性で決める（水は青、それ以外は橙）。
 			(Shot.Area.Element == EEvsElement::Water ? WaterOrbs : Orbs).Add(FTransform(FQuat::Identity, Shot.Location, FVector(0.45)));
+		}
+		else if (Shot.bEyeShot)
+		{
+			EyeShots.Add(FTransform(FQuat::Identity, Shot.Location, FVector(0.3)));	// 直径 30cm の白い玉
 		}
 		else
 		{
@@ -268,11 +280,12 @@ void AEvsUnitVisualizer::SetProjectiles(const TArray<FEvsProjectile>& Projectile
 	Apply(ArrowMesh, Arrows);
 	Apply(OrbMesh, Orbs);
 	Apply(WaterOrbMesh, WaterOrbs);
+	Apply(EyeShotMesh, EyeShots);
 }
 
 int32 AEvsUnitVisualizer::GetProjectileInstanceCount() const
 {
-	return (ArrowMesh ? ArrowMesh->GetInstanceCount() : 0) + (OrbMesh ? OrbMesh->GetInstanceCount() : 0) + (WaterOrbMesh ? WaterOrbMesh->GetInstanceCount() : 0);
+	return (ArrowMesh ? ArrowMesh->GetInstanceCount() : 0) + (OrbMesh ? OrbMesh->GetInstanceCount() : 0) + (WaterOrbMesh ? WaterOrbMesh->GetInstanceCount() : 0) + (EyeShotMesh ? EyeShotMesh->GetInstanceCount() : 0);
 }
 
 void AEvsUnitVisualizer::SetStatusMarks(const TArray<FEvsStatusMark>& Marks)

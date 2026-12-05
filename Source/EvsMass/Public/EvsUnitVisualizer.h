@@ -48,6 +48,7 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> ArrowMesh;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> OrbMesh;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> WaterOrbMesh;	// 水の属性の魔法の玉（青。DEC-229 の (8)）
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> EyeShotMesh;	// デスアイの分裂した目の弾（白い小さな玉【仮】）
 	UPROPERTY() TMap<int32, TObjectPtr<UInstancedStaticMeshComponent>> TypeMeshes;
 	UPROPERTY() TMap<EEvsStatusKind, TObjectPtr<UInstancedStaticMeshComponent>> StatusMeshes;	// 状態ごとの印（DEC-226）
 	static constexpr double StatusMarkScale = 0.2;	// 印の大きさ（直径 20cm の球）
