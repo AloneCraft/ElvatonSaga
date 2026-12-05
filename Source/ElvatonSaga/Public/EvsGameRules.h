@@ -230,6 +230,9 @@ namespace EvsSave
 	ELVATONSAGA_API bool ToJson(const FEvsSaveData& Data, FString& OutJson);
 	// 新しすぎる版・壊れた内容は読み込まず、理由を返す。
 	ELVATONSAGA_API bool FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutError);
+	// 手で書き換えた保存などの、ありえない値を範囲へ収める（利用者の決定 2026-12-06）。直した数を返す。
+	// お金・クエストの数・経験値・毒の重さ・遊んだ時間の負は 0、品の個数は 1〜99（0 以下は品を消す）、主人公のレベルは 0〜200、経験値は上限まで、日は 0 以上。
+	ELVATONSAGA_API int32 ClampValues(FEvsSaveData& Data);
 }
 
 // 装備（仕様書 10.08・10.09）。【暫定】形だけ：欄は3つ、効果は能力の足し算だけ。

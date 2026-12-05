@@ -474,6 +474,47 @@ bool FEvsSvsBoundaryTest::RunTest(const FString& Parameters)
 
 // 18.01.03・18.02.03・18.07.03：版の番号が無い・古すぎ・新しすぎる・壊れた・途中で切れた・主人公のいない記録は断り、理由を返し、出力先を変えない。
 // 知らない項目が増えていても読める（ワールドなし）。
+// 手で書き換えた保存のありえない値は、断らずに範囲へ収めて読み、直したことを警告で 1 回知らせる（利用者の決定 2026-12-06）。正しい保存は 1 つも変えない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSvsClampTest, "Evs.Game.Save.Acceptance.ClampValues", SvsFlags)
+bool FEvsSvsClampTest::RunTest(const FString& Parameters)
+{
+	FEvsSaveData Good = SvsFullData();
+	TestEqual(TEXT("正しい保存では、直す値は 0 件"), EvsSave::ClampValues(Good), 0);
+	TestEqual(TEXT("正しい保存は 1 つも変わらない"), SvsCanon(Good), SvsCanon(SvsFullData()));
+
+	FEvsSaveData Bad = SvsFullData();
+	Bad.Inventory.Gold = -50;
+	Bad.Inventory.Items.Add(TEXT("potion"), 150);	// 99 個を超える
+	Bad.Inventory.Items.Add(TEXT("ghost"), 0);		// 0 個の品
+	Bad.Inventory.Items.Add(TEXT("minus"), -3);		// 負の品
+	Bad.QuestLog.Quests[0].Count = -4;
+	Bad.Roster.Members[0].Level = 999;
+	Bad.Roster.Members[0].Exp = -1;
+	Bad.Roster.Members[1].Rank = 0;
+	Bad.Roster.Members[1].PoisonLevel = -2;
+	Bad.PlayTimeSec = -10.0;
+	Bad.DayIndex = -5;
+	FString Json;
+	FString Error;
+	FEvsSaveData Loaded;
+	TestTrue(TEXT("ありえない値を含む保存を JSON にできる"), EvsSave::ToJson(Bad, Json));
+	AddExpectedMessage(TEXT("保存データのありえない値を 11 件、範囲へ収めて読みました"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	TestTrue(FString::Printf(TEXT("断らずに読める（%s）"), *Error), EvsSave::FromJson(Json, Loaded, Error));
+	TestEqual(TEXT("負のお金は 0"), Loaded.Inventory.Gold, 0);
+	TestEqual(TEXT("99 個を超える品は 99 個"), EvsInventory::GetCount(Loaded.Inventory, TEXT("potion")), EvsInventory::MaxStack);
+	TestFalse(TEXT("0 個・負の品は持ち物から消える"), Loaded.Inventory.Items.Contains(TEXT("ghost")) || Loaded.Inventory.Items.Contains(TEXT("minus")));
+	TestEqual(TEXT("ほかの品は元のまま"), EvsInventory::GetCount(Loaded.Inventory, TEXT("scroll")), 1);
+	TestEqual(TEXT("負のクエストの数は 0"), Loaded.QuestLog.Quests[0].Count, 0);
+	TestEqual(TEXT("レベルは 200 まで"), Loaded.Roster.Members[0].Level, EvsGrowth::MaxLevel);
+	TestEqual(TEXT("負の経験値は 0"), Loaded.Roster.Members[0].Exp, 0);
+	TestEqual(TEXT("階級は 1 から"), Loaded.Roster.Members[1].Rank, 1);
+	TestEqual(TEXT("負の毒の重さは 0"), Loaded.Roster.Members[1].PoisonLevel, 0);
+	TestEqual(TEXT("負の遊んだ時間は 0"), Loaded.PlayTimeSec, 0.0);
+	TestEqual(TEXT("負の日は 0"), Loaded.DayIndex, 0);
+	TestEqual(TEXT("直したあとは、もう直す値が無い"), EvsSave::ClampValues(Loaded), 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSvsRejectTest, "Evs.Game.Save.Acceptance.Rejects", SvsFlags)
 bool FEvsSvsRejectTest::RunTest(const FString& Parameters)
 {
