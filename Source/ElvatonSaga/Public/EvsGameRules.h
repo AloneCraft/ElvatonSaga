@@ -134,6 +134,11 @@ namespace EvsPartyView
 	ELVATONSAGA_API TArray<int32> Rows(const FEvsPartyRoster& Roster, EEvsPartySort Sort, int32 Filter);
 	// 選んでいる人が一覧に無ければ先頭、一覧が空なら 0 を返す。
 	ELVATONSAGA_API int32 KeepSelection(const TArray<int32>& Rows, int32 SelectedPersonId);
+	// 選んでいた人が一覧から消えたら（名簿から外れた・絞り込みで見えない・状態が変わった）、先頭の人へ移し、bOutLost を真にする（利用者の決定 2026-12-06：
+	// 知らせてから先頭へ移す。仕様書 14.03.02.01「別の人へ黙って置き換えない」）。まだ誰も選んでいない（0）ときは知らせない。
+	ELVATONSAGA_API int32 SettleSelection(const TArray<int32>& Rows, int32 SelectedPersonId, bool& bOutLost);
+	// 選んでいた人が一覧から消えたときのお知らせの文。
+	ELVATONSAGA_API FString LostSelectionNotice(const FString& Name);
 }
 
 namespace EvsQuest
@@ -626,6 +631,10 @@ namespace EvsScreenFlow
 	// 移動・攻撃などの遊びの入力を受けてよいか。
 	ELVATONSAGA_API bool AllowsGameplayInput(const FEvsScreenFlowState& State);
 	ELVATONSAGA_API const TCHAR* TabName(EEvsMenuTab Tab);
+	// 題名画面の右下に出す版の文（利用者の決定 2026-12-06。仕様書 14.01.02）。版は設定ファイルの ProjectVersion。空なら何も出さない。
+	ELVATONSAGA_API FString VersionText(const FString& ProjectVersion);
+	// 設定ファイル（Config/DefaultGame.ini の GeneralProjectSettings）の版。
+	ELVATONSAGA_API FString ProjectVersion();
 }
 
 // ---------------- コントローラーとマウスの振り分け（DEC-222） ----------------

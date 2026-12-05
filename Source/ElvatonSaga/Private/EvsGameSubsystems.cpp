@@ -869,6 +869,7 @@ void UEvsPartySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UEvsPartySubsystem::ResetToInitial()
 {
 	Roster = FEvsPartyRoster();
+	SelectedPersonId = 0;	// はじめから：前の選びは持ち越さない
 	if (const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>())
 	{
 		for (const FEvsPersonDef& Person : Master->Get().People)
@@ -889,8 +890,29 @@ void UEvsPartySubsystem::ResetToInitial()
 
 void UEvsPartySubsystem::SetRoster(const FEvsPartyRoster& InRoster)
 {
+	const FString Before = SelectedName();
 	Roster = InRoster;
+	SettleSelection(Before);
 	OnChanged.Broadcast();
+}
+
+FString UEvsPartySubsystem::SelectedName() const
+{
+	const FEvsPartyMember* Member = SelectedPersonId != 0 ? EvsParty::Find(Roster, SelectedPersonId) : nullptr;
+	return Member ? Member->Name : FString();
+}
+
+void UEvsPartySubsystem::SettleSelection(const FString& NameBefore)
+{
+	bool bLost = false;
+	SelectedPersonId = EvsPartyView::SettleSelection(GetRows(), SelectedPersonId, bLost);
+	if (bLost)
+	{
+		if (UEvsNoticeSubsystem* Notice = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsNoticeSubsystem>() : nullptr)
+		{
+			Notice->Post(EvsPartyView::LostSelectionNotice(NameBefore));
+		}
+	}
 }
 
 TArray<int32> UEvsPartySubsystem::GetRows() const
@@ -913,8 +935,9 @@ void UEvsPartySubsystem::CycleSort()
 void UEvsPartySubsystem::CycleFilter()
 {
 	SelectedPersonId = GetSelectedPersonId();
+	const FString Before = SelectedName();
 	Filter = (Filter + 1) % EvsPartyView::FilterCount;
-	SelectedPersonId = GetSelectedPersonId();
+	SettleSelection(Before);
 }
 
 void UEvsPartySubsystem::MoveSelection(int32 Direction)
@@ -987,7 +1010,9 @@ bool UEvsPartySubsystem::MarkFallen(int32 PersonId, bool& bOutRemoved)
 	if (Member->bMercenary)
 	{
 		FString Error;
+		const FString Before = SelectedName();
 		bOutRemoved = EvsParty::RemoveMember(Roster, PersonId, Error);
+		SettleSelection(Before);
 		OnChanged.Broadcast();
 		return bOutRemoved;
 	}
@@ -1003,7 +1028,9 @@ bool UEvsPartySubsystem::SetMemberState(int32 PersonId, EEvsMemberState State)
 	}
 	if (Member->State != State)
 	{
+		const FString Before = SelectedName();
 		Member->State = State;
+		SettleSelection(Before);	// 絞り込みによっては、状態が変わると一覧から消える
 		OnChanged.Broadcast();
 	}
 	return true;
@@ -1491,6 +1518,7 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	}
 	UGameInstance* GameInstance = GetGameInstance();
 	EvsEquipment::MigrateLegacyAccessory(Data.Roster, Data.Inventory);	// 装飾品の欄は無くなった（DEC-174）
+	GameInstance->GetSubsystem<UEvsPartySubsystem>()->ClearSelection();	// 前の遊びの選びは、読み込んだ名簿で探さない
 	GameInstance->GetSubsystem<UEvsPartySubsystem>()->SetRoster(Data.Roster);
 	GameInstance->GetSubsystem<UEvsInventorySubsystem>()->SetState(Data.Inventory);
 	GameInstance->GetSubsystem<UEvsQuestSubsystem>()->SetLog(Data.QuestLog);

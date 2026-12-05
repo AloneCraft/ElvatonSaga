@@ -141,6 +141,8 @@ public:
 	void CycleFilter();
 	void MoveSelection(int32 Direction);
 	bool SelectPerson(int32 PersonId);
+	// 選びを空にする（読み込み・はじめから。前の遊びで選んでいた人を、新しい名簿で探して知らせないため）。
+	void ClearSelection() { SelectedPersonId = 0; }
 	// 号令の相手：偽なら選んだ 1 人、真なら選んだ人の組。
 	bool IsOrderToSquad() const { return bOrderToSquad; }
 	void ToggleOrderTarget() { bOrderToSquad = !bOrderToSquad; }
@@ -165,6 +167,10 @@ public:
 	FEvsOnChanged OnChanged;
 
 private:
+	// 選んでいる人の名前（名簿に無ければ空）。
+	FString SelectedName() const;
+	// 名簿・絞り込み・状態が変わった後に呼ぶ。選んでいた人が一覧から消えたら、お知らせを出して先頭の人へ移す（14.03.02.01）。
+	void SettleSelection(const FString& NameBefore);
 	int32 RecruitTier = 1;
 	FName ScrollTarget;
 	FEvsPartyRoster Roster;

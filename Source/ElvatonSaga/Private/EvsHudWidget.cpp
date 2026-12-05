@@ -198,6 +198,13 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				]
 			]
 		]
+		// 題名画面の右下に、版を小さく出す（利用者の決定 2026-12-06。版は設定ファイルの ProjectVersion）。
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 24.f, 16.f)
+		[
+			SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.75f))
+			.Visibility(this, &SEvsHudWidget::GetTitleVisibility)
+			.Text(FText::FromString(EvsScreenFlow::VersionText(EvsScreenFlow::ProjectVersion())))
+		]
 		// メニュー：中央に、項目の並びと、選んだ項目の中身を出す。
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[

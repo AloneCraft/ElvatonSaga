@@ -1,4 +1,5 @@
 #include "EvsGameRules.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Algo/StableSort.h"
 #include "JsonObjectConverter.h"
 #include "InputCoreTypes.h"
@@ -2284,6 +2285,18 @@ bool EvsScreenFlow::AllowsGameplayInput(const FEvsScreenFlowState& State)
 	return State.Screen == EEvsScreen::Playing;
 }
 
+FString EvsScreenFlow::ProjectVersion()
+{
+	FString Version;
+	GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version, GGameIni);
+	return Version;
+}
+
+FString EvsScreenFlow::VersionText(const FString& ProjectVersion)
+{
+	return ProjectVersion.IsEmpty() ? FString() : FString::Printf(TEXT("版 %s"), *ProjectVersion);
+}
+
 const TCHAR* EvsScreenFlow::TabName(EEvsMenuTab Tab)
 {
 	switch (Tab)
@@ -2616,6 +2629,17 @@ int32 EvsPartyView::KeepSelection(const TArray<int32>& Rows, int32 SelectedPerso
 		return SelectedPersonId;
 	}
 	return Rows.Num() > 0 ? Rows[0] : 0;
+}
+
+int32 EvsPartyView::SettleSelection(const TArray<int32>& Rows, int32 SelectedPersonId, bool& bOutLost)
+{
+	bOutLost = SelectedPersonId != 0 && !Rows.Contains(SelectedPersonId);
+	return KeepSelection(Rows, SelectedPersonId);
+}
+
+FString EvsPartyView::LostSelectionNotice(const FString& Name)
+{
+	return FString::Printf(TEXT("%s は 一覧に いません"), Name.IsEmpty() ? TEXT("選んでいた人") : *Name);
 }
 
 EvsGrowth::FExpResult EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId, const FEvsGrowthTable& Table)
