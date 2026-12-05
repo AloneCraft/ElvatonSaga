@@ -1,6 +1,8 @@
 #include "EvsGameSubsystems.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsGameRules.h"
+#include "EvsGameFramework.h"
+#include "Engine/World.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -1195,6 +1197,18 @@ bool UEvsQuestSubsystem::Report(FName QuestId, FString& OutMessage)
 		OutMessage = TEXT("報告できるクエストがありません");
 		return false;
 	}
+	// 報酬の品が持ち物に入らないとき（同じ品は 99 個まで）は、報告を受けない。受けると、品だけが消えてクエストが済みになる（仕様書 10.10.02）。
+	// 集めるクエストの渡す品と報酬の品が同じなら、渡した後の数で数える。
+	if (Inventory && !Def->RewardItem.IsNone() && Def->RewardItemCount > 0)
+	{
+		const int32 Handover = (Def->Kind == EEvsQuestKind::Collect && Def->TargetItem == Def->RewardItem) ? FMath::Max(1, Def->TargetCount) : 0;
+		const int32 Held = FMath::Max(0, Inventory->GetCount(Def->RewardItem) - Handover);
+		if (!EvsInventory::HasRoom(Inventory->GetState(), Def->RewardItem, Def->RewardItemCount) && Held + Def->RewardItemCount > EvsInventory::MaxStack)
+		{
+			OutMessage = FString::Printf(TEXT("%s：持ち物がいっぱいで、報酬の品を受け取れません（同じ品は %d 個まで）"), *Def->Title, EvsInventory::MaxStack);
+			return false;
+		}
+	}
 	// 集める：渡す品物がそろっているかを、報告のときにもう一度確かめる（持ち物が減っていれば進行中へ戻す）。
 	if (Def->Kind == EEvsQuestKind::Collect)
 	{
@@ -1262,7 +1276,22 @@ void UEvsQuestSubsystem::GrantReward(const FEvsQuestDef& Def)
 	}
 	if (UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>())
 	{
-		Party->AwardExp(Def.RewardExp);
+		const EvsGrowth::FExpResult Exp = Party->AwardExp(Def.RewardExp);
+		if (Exp.HeroLevelUps > 0)
+		{
+			// 敵を倒したときと同じく、上がった強さをすぐ反映する（DEC-213。クエストの経験値では反映されていなかった）。
+			if (UEvsNoticeSubsystem* LevelNotice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>())
+			{
+				LevelNotice->Post(TEXT("主人公のレベルが上がった"));
+			}
+			const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Party->GetRoster());
+			const UWorld* World = GameInstance->GetWorld();
+			AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+			if (Hero && GameMode)
+			{
+				GameMode->RefreshMemberStats(Hero->PersonId);
+			}
+		}
 	}
 	// 町の人の台詞を、クエストを終えた後のものへ変えられるように印を立てる（DEC-185）。
 	if (UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>())
