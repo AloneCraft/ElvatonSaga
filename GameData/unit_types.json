@@ -2621,7 +2621,9 @@
         "a": 1.0
       },
       "visualScale": 1.44,
-      "deathGaze": true
+      "deathGaze": true,
+      "eyeShotRangeM": 9,
+      "eyeShotDamageScale": 0.5
     },
     {
       "id": "mon_074",

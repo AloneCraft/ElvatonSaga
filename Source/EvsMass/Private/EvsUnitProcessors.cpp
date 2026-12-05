@@ -1017,6 +1017,10 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			{
 				continue;
 			}
+			if (Stat.bDeathGaze && AttackList[It].GazeFireTime > 0.0)
+			{
+				continue;	// 目が光っている前ぶれの間は、弾も体当たりも出さない（正面から離れる間を、前ぶれの知らせだけにする）
+			}
 			AttackList[It].NextAttackTime = Now + Stat.IntervalSec;
 			FEvsDamageRequest Request;
 			Request.Target = Target.Target;
@@ -1048,6 +1052,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Arrow.Target = Target.Target;
 			Arrow.AimPoint = Target.TargetLocation;
 			Arrow.SpeedCm = UEvsUnitSubsystem::ArrowSpeedCm;
+			Arrow.bEyeShot = Stat.bDeathGaze;	// デスアイの遠距離の攻撃は、分裂した目の弾（白い玉）
 			Arrow.Hit = Request;
 			Units->Projectiles.Add(Arrow);
 		}

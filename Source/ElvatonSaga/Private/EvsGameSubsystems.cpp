@@ -165,7 +165,8 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		// 説明書にある敵の性質（仕様書 05.07.04）の値の検査。
 		if (Type.WalkSpeedScale <= 0.f || Type.IntervalScale <= 0.f || Type.DealtDamageScale <= 0.f || Type.AggroKeepScale < 1.f
 			|| Type.StillAggroScale < 0.f || Type.StillAggroScale > 1.f || Type.DefenseEffectScale < 0.f || Type.DefenseEffectScale > 1.f
-			|| Type.BackDamageScale < 0.f || Type.LeashM < 0.f || Type.HiddenRevealM < 0.f || Type.SoundRangeM < 0.f || Type.SpellStartM < 0.f)
+			|| Type.BackDamageScale < 0.f || Type.LeashM < 0.f || Type.HiddenRevealM < 0.f || Type.SoundRangeM < 0.f || Type.SpellStartM < 0.f
+			|| Type.EyeShotRangeM < 0.f || Type.EyeShotDamageScale <= 0.f)
 		{
 			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の敵の性質の値が正しくありません（倍率は 0 より大きく、見失う距離の倍率は 1 以上、止まっている相手に気づく倍率・守りを効かせる割合は 0〜1）"), *Type.Id.ToString()));
 		}

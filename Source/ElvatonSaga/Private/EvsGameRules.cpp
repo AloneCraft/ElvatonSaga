@@ -710,6 +710,16 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 		Params.RangeCm = FMath::Max(Params.RangeCm, Type.SoundRangeM * 100.f);	// 離れた所へ届く音の攻撃
 		Params.bSonic = true;
 	}
+	if (Type.EyeShotRangeM > 0.f)
+	{
+		// 分裂した目の弾（デスアイ）：遠くへは弾（矢と同じ仕組み・攻撃力は倍率を掛ける）、近くは体当たり（もとの攻撃力）。
+		// 剣も持つ扱い（MeleeAttack > 0）にして、近づかれても下がらないようにする。
+		const float BodyAttack = Params.MeleeAttack > 0.f ? Params.MeleeAttack : Params.Attack;
+		Params.MeleeAttack = BodyAttack;
+		Params.MeleeRangeCm = FMath::Max(Params.MeleeRangeCm, FMath::Max(Type.RangeM, 1.5f) * 100.f);
+		Params.Attack = BodyAttack * Type.EyeShotDamageScale;
+		Params.RangeCm = FMath::Max(Params.RangeCm, Type.EyeShotRangeM * 100.f);
+	}
 	Params.LeashCm = Type.LeashM * 100.f;
 	Params.AggroKeepScale = Type.AggroKeepScale;
 	Params.StillAggroScale = Type.StillAggroScale;

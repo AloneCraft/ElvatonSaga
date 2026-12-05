@@ -181,6 +181,7 @@ struct FEvsProjectile
 	FMassEntityHandle Target;
 	float SpeedCm = 3000.f;
 	bool bArea = false;
+	bool bEyeShot = false;	// デスアイの分裂した目の弾（見た目だけ白い玉にする。動きと被害は矢と同じ）
 	FEvsDamageRequest Hit;
 	FEvsAreaAttack Area;
 };
