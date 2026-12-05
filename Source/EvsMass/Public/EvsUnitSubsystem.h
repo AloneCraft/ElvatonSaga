@@ -377,6 +377,10 @@ public:
 	EEvsPartyOrder GetOrderFor(int32 PersonId) const { const EEvsPartyOrder* Found = PersonOrders.Find(PersonId); return Found ? *Found : PartyOrder; }
 	// 動いている人物の行動プログラムを付け替える（役割を変えたとき）。人物かプログラムが無ければ false。
 	bool SetUnitProgram(int32 UnitId, int32 ProgramIndex);
+	// いま使っている行動プログラムの番号（RegisterBehaviorProgram が返した番号）。単位が無ければ INDEX_NONE。役割の表示と実際に動くものの一致を確かめるのに使う。
+	int32 GetUnitProgram(int32 UnitId) const;
+	// 追従の並び番号（DEC-193 と、空き番号を再び使う新しい決まり）。主人公・敵・単位が無ければ INDEX_NONE。
+	int32 GetUnitFormationSlot(int32 UnitId) const;
 	// MP（DEC-177）。MP を持たない人（MaxMp 0）や、いない単位は false。
 	bool GetUnitMp(int32 UnitId, float& OutMp, float& OutMaxMp) const;
 	bool SetUnitMp(int32 UnitId, float Mp);
@@ -464,6 +468,8 @@ private:
 	{
 		FMassEntityHandle Entity;
 		EEvsTeam Team = EEvsTeam::Enemy;
+		int32 FormationSlot = -1;
+		bool bFormationSlotted = false;	// 追従の並び番号を持つ（主人公ではない味方）
 	};
 
 	FMassEntityManager* GetEntityManager() const;
@@ -471,7 +477,7 @@ private:
 
 	TMap<int32, FUnitRecord> Units;
 	int32 NextUnitId = 1;
-	int32 NextAllySlot = 0;
+	TSet<int32> UsedAllySlots;	// 使われている追従の並び番号（単位が消えると空く）
 	int32 AliveCount[2] = { 0, 0 };
 
 	FMassArchetypeHandle UnitArchetype;

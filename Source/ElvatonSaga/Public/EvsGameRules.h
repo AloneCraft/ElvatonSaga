@@ -93,6 +93,8 @@ namespace EvsParty
 	// 組へ号令：その組の全員（主人公を除く）の個別の号令にする。対象の人数を返す。
 	ELVATONSAGA_API int32 OrderSquad(FEvsPartyRoster& Roster, int32 Squad, EEvsPartyOrder Order);
 	ELVATONSAGA_API bool OrderPerson(FEvsPartyRoster& Roster, int32 PersonId, EEvsPartyOrder Order, FString& OutError);
+	// 1 人だけの個別の号令を消し、全体の号令に戻す（06.08.03）。主人公・名簿にいない人・個別の号令が無い人は、理由を返して何も変えない。
+	ELVATONSAGA_API bool ClearOrder(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API EEvsPartyOrder EffectiveOrder(const FEvsPartyMember& Member, EEvsPartyOrder Global);
 	// 個別の号令を持つ人の表（Mass へ渡す）。
 	ELVATONSAGA_API TMap<int32, EEvsPartyOrder> PersonOrders(const FEvsPartyRoster& Roster);
@@ -101,6 +103,14 @@ namespace EvsParty
 	ELVATONSAGA_API TArray<const FEvsUnitTypeDef*> RoleTypes(const TArray<FEvsUnitTypeDef>& Types);
 	// いまの役割の種類。個別のプログラム（行動の編集で作ったもの）を使っていれば NAME_None。
 	ELVATONSAGA_API FName RoleOf(const FEvsPartyMember& Member, const TArray<FEvsUnitTypeDef>& Types);
+
+	// 名簿が成り立っているかを調べる（仕様書 06.01.01・06.07.01。DEC-171）。直さず、理由だけを返す。
+	// 見つけるもの：人物ID が 0 以下・同じ人物ID が二人いる・主人公が一人でない・組が 1〜SquadCount の外・主人公に個別の号令が付いている・
+	// 人物の種類が Types に無い（Types が空なら種類は調べない）。問題が無ければ true。
+	ELVATONSAGA_API bool Validate(const FEvsPartyRoster& Roster, const TArray<FEvsUnitTypeDef>& Types, TArray<FString>& OutIssues);
+	// 読み込んだ名簿の、直せる食い違いを直す：同じ人物ID の二人目以降を外す・組が範囲の外なら 1 組へ・主人公の個別の号令を消す。
+	// 直した数を返す（無ければ 0）。主人公が一人でない・種類が無い、などは直さない（Validate が報告する）。
+	ELVATONSAGA_API int32 Repair(FEvsPartyRoster& Roster);
 	// 役割（行動の型）を変える：その種類の行動プログラムを使うようにし、表示の役割の名前も変える。
 	// 自分の種類へ戻すときは上書きを消す。個別のプログラムを使っていた人は、役割のプログラムへ戻る（個別のプログラムは消さない）。
 	ELVATONSAGA_API bool SetRole(FEvsPartyRoster& Roster, int32 PersonId, FName RoleType, const TArray<FEvsUnitTypeDef>& Types, FString& OutError);

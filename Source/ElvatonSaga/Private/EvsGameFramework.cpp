@@ -697,6 +697,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	PartySquadAction = MakeAction(TEXT("IA_PartySquad"), EInputActionValueType::Boolean, true);
 	PartyRoleAction = MakeAction(TEXT("IA_PartyRole"), EInputActionValueType::Boolean, true);
 	PartyOrderTargetAction = MakeAction(TEXT("IA_PartyOrderTarget"), EInputActionValueType::Boolean, true);
+	PartyClearOrderAction = MakeAction(TEXT("IA_PartyClearOrder"), EInputActionValueType::Boolean, true);
 	EquipBestAction = MakeAction(TEXT("IA_EquipBest"), EInputActionValueType::Boolean, true);
 	// コントローラー（DEC-222）。止まっている間のメニューでも使うので、止まっていても受ける。
 	// 左クリックのたま：止まっている間は働かない（遊んでいる間だけ。画面の中のクリックは画面の側が受ける）。
@@ -770,6 +771,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(PartySquadAction, EKeys::G);
 	MappingContext->MapKey(PartyRoleAction, EKeys::R);
 	MappingContext->MapKey(PartyOrderTargetAction, EKeys::T);
+	MappingContext->MapKey(PartyClearOrderAction, EKeys::U);	// 【仮】個別の号令の取り消し
 	MappingContext->MapKey(EquipBestAction, EKeys::B);
 
 	// コントローラー（DEC-222）。割り当ては設定の画面では変えられない（キーボードの分だけ変えられる）ので、ここで固定で入れる。
@@ -1025,6 +1027,7 @@ void AEvsPlayerController::RunMenuAction(FName Action)
 	else if (Action == TEXT("sort")) { OnPartySort(); }
 	else if (Action == TEXT("filter")) { OnPartyFilter(); }
 	else if (Action == TEXT("target")) { OnPartyOrderTarget(); }
+	else if (Action == TEXT("clear_order")) { OnPartyClearOrder(); }
 	else if (Action == TEXT("potion")) { OnUsePotion(); }
 	else if (Action == TEXT("slot_prev")) { OnProgramPrev(); }
 	else if (Action == TEXT("slot_next")) { OnProgramNext(); }
@@ -1307,6 +1310,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(PartySquadAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartySquad);
 	Input->BindAction(PartyRoleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyRole);
 	Input->BindAction(PartyOrderTargetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyOrderTarget);
+	Input->BindAction(PartyClearOrderAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyClearOrder);
 	Input->BindAction(EquipBestAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnEquipBest);
 	Input->BindAction(ThrowBallAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnThrowBall);
 	Input->BindAction(PadAAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadA);
@@ -1643,6 +1647,17 @@ void AEvsPlayerController::OnPartyOrderTarget()
 	{
 		Party->ToggleOrderTarget();
 		Notify(Party->IsOrderToSquad() ? TEXT("号令の相手：選んだ人の組") : TEXT("号令の相手：選んだ 1 人"));
+	}
+}
+
+void AEvsPlayerController::OnPartyClearOrder()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	FString Message;
+	if (GameMode && IsPartyTabOpen())
+	{
+		GameMode->ClearOrderFromPartyScreen(Message);
+		Notify(Message);
 	}
 }
 
@@ -2890,6 +2905,35 @@ bool AEvsGameMode::IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutM
 	return true;
 }
 
+bool AEvsGameMode::ClearOrderFromPartyScreen(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		OutMessage = TEXT("号令を取り消せません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, Party->GetSelectedPersonId());
+	if (!Member)
+	{
+		OutMessage = TEXT("号令を取り消せません：仲間を選んでください");
+		return false;
+	}
+	const FString Name = Member->Name;
+	FString Error;
+	if (!EvsParty::ClearOrder(Roster, Member->PersonId, Error))
+	{
+		OutMessage = TEXT("号令を取り消せません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	OutMessage = FString::Printf(TEXT("%s の個別の号令を取り消しました（全体の号令：%s に従います）"), *Name, EvsParty::OrderName(Units ? Units->GetPartyOrder() : EEvsPartyOrder::Follow));
+	return true;
+}
+
 bool AEvsGameMode::CycleSelectedSquad(FString& OutMessage)
 {
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
@@ -3398,6 +3442,7 @@ int32 AEvsGameMode::PayMercenaryUpkeep()
 		}
 		Names.Add(Gone.Value);
 	}
+	SyncPartyOrders();	// 去った傭兵への号令を、人物の側の表からも消す（仕様書 06.03.03）
 	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
 	{
 		Notice->Post(Dismissed.Num() > 0
@@ -4157,6 +4202,8 @@ void AEvsGameMode::HandleBattleStateChanged(bool bInBattle)
 	{
 		return;
 	}
+	// 戦闘で名簿から外れた傭兵（雇い直せる）への号令を、人物の側の表からも消す（仕様書 06.03.03）。
+	SyncPartyOrders();
 	// 傭兵だけ、戦闘の後に自分で体力が最大まで戻り、毒が消える（原作どおり。DEC-229）。物語の仲間と主人公はそのまま。
 	{
 		UWorld* World = GetWorld();

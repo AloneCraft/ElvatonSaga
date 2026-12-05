@@ -214,7 +214,17 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Unit.PersonId = Params.PersonId;
 	Unit.TypeIndex = Params.TypeIndex;
 	Unit.Team = Params.Team;
-	Unit.FormationSlot = (Params.Team == EEvsTeam::Ally && !Params.bActorDriven) ? NextAllySlot++ : 0;
+	// 並び番号は、生きている味方が使っていない、いちばん若い番号（倒れた・去った人の番号は空きとして再び使う）。
+	const bool bSlotted = Params.Team == EEvsTeam::Ally && !Params.bActorDriven;
+	Unit.FormationSlot = 0;
+	if (bSlotted)
+	{
+		while (UsedAllySlots.Contains(Unit.FormationSlot))
+		{
+			++Unit.FormationSlot;
+		}
+		UsedAllySlots.Add(Unit.FormationSlot);
+	}
 
 	FEvsHealthFragment& Health = EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Entity);
 	Health.MaxHp = FMath::Max(1.f, Params.MaxHp);
@@ -303,6 +313,8 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	FUnitRecord Record;
 	Record.Entity = Entity;
 	Record.Team = Params.Team;
+	Record.bFormationSlotted = bSlotted;
+	Record.FormationSlot = Unit.FormationSlot;
 	Units.Add(UnitId, Record);
 	++AliveCount[static_cast<int32>(Params.Team)];
 	return UnitId;
@@ -325,8 +337,8 @@ void UEvsUnitSubsystem::DespawnAllUnits()
 		EntityManager->BatchDestroyEntities(Entities);
 	}
 	Units.Reset();
+	UsedAllySlots.Reset();
 	AliveCount[0] = AliveCount[1] = 0;
-	NextAllySlot = 0;
 	LeaderUnitId = 0;
 	LeaderActor.Reset();
 	SpatialHash.Reset();
@@ -772,6 +784,28 @@ bool UEvsUnitSubsystem::SetUnitProgram(int32 UnitId, int32 ProgramIndex)
 	return true;
 }
 
+int32 UEvsUnitSubsystem::GetUnitFormationSlot(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !Record->bFormationSlotted || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return INDEX_NONE;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Record->Entity).FormationSlot;
+}
+
+int32 UEvsUnitSubsystem::GetUnitProgram(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return INDEX_NONE;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsBehaviorFragment>(Record->Entity).ProgramIndex;
+}
+
 bool UEvsUnitSubsystem::GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
@@ -915,6 +949,10 @@ void UEvsUnitSubsystem::NotifyUnitRemoved(int32 UnitId)
 	FUnitRecord Record;
 	if (Units.RemoveAndCopyValue(UnitId, Record))
 	{
+		if (Record.bFormationSlotted && Record.FormationSlot >= 0)
+		{
+			UsedAllySlots.Remove(Record.FormationSlot);
+		}
 		--AliveCount[static_cast<int32>(Record.Team)];
 	}
 }
