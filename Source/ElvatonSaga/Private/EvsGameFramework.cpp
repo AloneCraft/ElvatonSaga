@@ -2405,6 +2405,20 @@ void AEvsGameMode::BuildScene()
 
 	// 場面の位置の基準：世界のレベルなら基準の町の広場、そうでなければ原点。
 	ScenarioOrigin = FVector2D::ZeroVector;
+	// 笛・フライの行き先と、町に入った記録に使う町の円（世界のレベルの町の目印。コードで作る小さな地形には町が無い）。
+	TravelTowns.Reset();
+	if (LevelInfo)
+	{
+		for (const FEvsTownAnchor& Anchor : LevelInfo->Towns)
+		{
+			EvsTravel::FTownSite Site;
+			Site.Id = FName(*Anchor.TownId);
+			Site.Name = Anchor.Name;
+			Site.Center = Anchor.PlazaM;
+			Site.RadiusM = Anchor.RadiusM;
+			TravelTowns.Add(Site);
+		}
+	}
 	if (LevelInfo)
 	{
 		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;
@@ -2673,6 +2687,7 @@ bool AEvsGameMode::GetTalkerLocationM(FName TalkerId, FVector2D& OutLocationM) c
 
 void AEvsGameMode::UpdateQuestGoals()
 {
+	UpdateTownVisit();	// 町の円に入ったら記録する（笛・フライの行き先）
 	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	if (!Quests || !Units)
@@ -3420,7 +3435,187 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 		OutMessage = FString::Printf(TEXT("%s：だれに おぼえさせますか？"), *Selected->Name);
 		return true;
 	}
+	// 笛・輪：場所の種類で使えるかを確かめ、使えれば飛ぶ（DEC-229 の (4)）。
+	if (EvsTravel::ToolOfItem(Selected->Id) != EEvsTravelTool::None)
+	{
+		return UseTravelItem(Selected->Id, OutMessage);
+	}
 	return UseHealItemOnParty(Selected->Id, OutMessage);
+}
+
+FName AEvsGameMode::GetCurrentTownId() const
+{
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units)
+	{
+		return NAME_None;
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	const int32 Index = EvsTravel::FindTownAt(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), TravelTowns);
+	return TravelTowns.IsValidIndex(Index) ? TravelTowns[Index].Id : NAME_None;
+}
+
+EEvsPlaceKind AEvsGameMode::GetCurrentPlaceKind() const
+{
+	EvsTravel::FPlaceFacts Facts;
+	Facts.bInsideTown = !GetCurrentTownId().IsNone();
+	// ダンジョンと海は、まだ世界に無いので偽のまま（場所の範囲ができたら、ここへつなぐ）。
+	return EvsTravel::KindAt(Facts);
+}
+
+void AEvsGameMode::UpdateTownVisit()
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const FName TownId = GetCurrentTownId();
+	if (!Progress || TownId.IsNone())
+	{
+		return;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	const TArray<FName> Before = Flags;
+	const bool bFirst = EvsTravel::RecordVisit(Flags, TownId);
+	if (Flags != Before)
+	{
+		Progress->SetFlags(Flags);
+	}
+	if (bFirst)
+	{
+		const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
+		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		{
+			Notice->Post(FString::Printf(TEXT("「%s」に 着いた（行ったことのある町になった）"), Town && !Town->Name.IsEmpty() ? *Town->Name : *TownId.ToString()));
+		}
+	}
+}
+
+bool AEvsGameMode::MovePartyToTown(FName TownId)
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
+	if (!Units || !Town)
+	{
+		return false;
+	}
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	const FVector OldLeader = Units->GetLeaderLocation();
+	FVector Dest(Town->Center.X * 100.0, Town->Center.Y * 100.0, OldLeader.Z);
+	if (Ground && Ground->HasTerrain())
+	{
+		Dest.Z = Ground->GetGroundZ(Dest.X, Dest.Y);
+	}
+	// 主人公（足元の位置 Dest へ）。主人公のアクターのいない自動試験では、位置の記録だけを移す。
+	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
+	{
+		It->SetActorLocation(Dest + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	Units->SetLeaderLocation(Dest);
+	// 同行中の仲間も一緒に。主人公の周りへ円に並べ、高さは主人公との差を保つ。
+	int32 Index = 0;
+	const int32 Count = CompanionUnitByPerson.Num();
+	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
+	{
+		FVector Old;
+		if (!Units->GetUnitLocation(Pair.Value, Old))
+		{
+			continue;
+		}
+		const double Angle = 2.0 * UE_DOUBLE_PI * static_cast<double>(Index++) / static_cast<double>(FMath::Max(Count, 1));
+		Units->SetUnitLocation(Pair.Value, FVector(Dest.X + FMath::Cos(Angle) * 300.0, Dest.Y + FMath::Sin(Angle) * 300.0, Dest.Z + (Old.Z - OldLeader.Z)));
+	}
+	UpdateTownVisit();	// 着いた町を、すぐ「最後に入った町」にする
+	return true;
+}
+
+bool AEvsGameMode::UseTravelItem(FName ItemId, FString& OutMessage)
+{
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const EEvsTravelTool Tool = EvsTravel::ToolOfItem(ItemId);
+	if (!Inventory || !Progress || Tool == EEvsTravelTool::None)
+	{
+		OutMessage = TEXT("使えません");
+		return false;
+	}
+	// 持ち物の写しで確かめる：断ったときは、持ち物を書き換えない（品が減らない）。
+	FEvsInventoryState Items = Inventory->GetState();
+	if (!EvsTravel::TryUseItem(Items, ItemId, GetCurrentPlaceKind(), false, OutMessage))
+	{
+		return false;
+	}
+	if (Tool != EEvsTravelTool::WindFlute)
+	{
+		// いのりのわは、ダンジョンの中だけ。ダンジョンと入口の外へ出る移動がまだ無いので、使えた扱いにしない。
+		OutMessage = TEXT("いのりのわ：入口の外へ出る移動は、ダンジョンができてから（品は減らない）");
+		return false;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	const FName Destination = EvsTravel::PickDestination(Flags, GetCurrentTownId());
+	if (Destination.IsNone())
+	{
+		OutMessage = TEXT("かぜのふえ：飛んでいく町が まだ無い（行ったことのある別の町が要る。笛は減らない）");
+		return false;
+	}
+	if (!MovePartyToTown(Destination))
+	{
+		OutMessage = TEXT("かぜのふえ：その町の場所が分からない（笛は減らない）");
+		return false;
+	}
+	Inventory->SetState(Items);
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Destination](const EvsTravel::FTownSite& T) { return T.Id == Destination; });
+	OutMessage = FString::Printf(TEXT("%s。「%s」へ 飛んだ"), *OutMessage, Town && !Town->Name.IsEmpty() ? *Town->Name : *Destination.ToString());
+	return true;
+}
+
+bool AEvsGameMode::CastFly(int32 CasterPersonId, FString& OutMessage)
+{
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Party || !Master || !Progress || !Units)
+	{
+		OutMessage = TEXT("使えません");
+		return false;
+	}
+	const FEvsSpellDef* Spell = Master->Get().Spells.FindByPredicate([](const FEvsSpellDef& S) { return S.Travel == FName(TEXT("Fly")); });
+	const FEvsPartyMember* Caster = EvsParty::Find(Party->GetRoster(), CasterPersonId);
+	if (!Spell || !Caster)
+	{
+		OutMessage = TEXT("フライ：唱える人かフライの定義が ありません");
+		return false;
+	}
+	const int32 UnitId = Caster->Protagonist ? Units->GetLeaderUnitId() : FindCompanionUnitId(CasterPersonId);
+	float Mp = 0.f;
+	float MaxMp = 0.f;
+	if (UnitId == 0 || !Units->GetUnitMp(UnitId, Mp, MaxMp))
+	{
+		OutMessage = FString::Printf(TEXT("フライ：%s は いま ワールドにいない"), *Caster->Name);
+		return false;
+	}
+	if (!EvsTravel::CanCastFly(*Caster, Master->Get().FindUnitType(Caster->UnitType), *Spell, Mp, GetCurrentPlaceKind(), OutMessage))
+	{
+		return false;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	const FName Destination = EvsTravel::PickDestination(Flags, GetCurrentTownId());
+	if (Destination.IsNone())
+	{
+		OutMessage = TEXT("フライ：飛んでいく町が まだ無い（行ったことのある別の町が要る。MP は減らない）");
+		return false;
+	}
+	if (!MovePartyToTown(Destination))
+	{
+		OutMessage = TEXT("フライ：その町の場所が分からない（MP は減らない）");
+		return false;
+	}
+	Units->SetUnitMp(UnitId, Mp - Spell->MpCost);
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Destination](const EvsTravel::FTownSite& T) { return T.Id == Destination; });
+	OutMessage = FString::Printf(TEXT("%s は フライを 唱えた。「%s」へ 飛んだ"), *Caster->Name, Town && !Town->Name.IsEmpty() ? *Town->Name : *Destination.ToString());
+	return true;
 }
 
 bool AEvsGameMode::LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage)

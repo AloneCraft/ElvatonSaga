@@ -8,6 +8,7 @@
 #include "UObject/Interface.h"
 #include "InputActionValue.h"
 #include "EvsGameTypes.h"
+#include "EvsGameRules.h"
 #include "EvsGameFramework.generated.h"
 
 class APlayerStart;
@@ -471,6 +472,23 @@ public:
 	// 覚えた魔法は名簿に残り、次に出撃・再出現したときから魔法の枠に入る。
 	bool LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage);
 
+	// ---- 場所と帰還の品・魔法（DEC-229 の (4)。利用者の決定 2026-12-06：地上と町の分だけつなぐ。輪とステップはダンジョンができてから）----
+	// 町の円（世界のレベルの町の目印。場面を組み立てるときに集める。試験は SetTravelTowns で渡す）。
+	void SetTravelTowns(const TArray<EvsTravel::FTownSite>& InTowns) { TravelTowns = InTowns; }
+	const TArray<EvsTravel::FTownSite>& GetTravelTowns() const { return TravelTowns; }
+	// 主人公のいる町の ID。町の外なら NAME_None。
+	FName GetCurrentTownId() const;
+	// いまの場所の種類。ダンジョンと海はまだ世界に無いので、町の中なら町、それ以外は地上。
+	EEvsPlaceKind GetCurrentPlaceKind() const;
+	// 主人公がいまいる町を確かめ、初めて入った町・別の町へ入ったときに記録する（0.25 秒ごと。UpdateQuestGoals から呼ぶ）。
+	void UpdateTownVisit();
+	// 帰還の品を使う（笛。輪はダンジョンの中だけなので、いまは必ず断る）。使えない場所・行き先の町が無いときは、理由を入れて false（品は減らない）。
+	// 成功すると、行き先の町の中心へ主人公と同行中の仲間が移り、品が 1 つ減る。
+	bool UseTravelItem(FName ItemId, FString& OutMessage);
+	// フライ（魔法）を、その人が唱える。覚えていない・MP が足りない・使えない場所・行き先の町が無いときは、理由を入れて false（MP は減らない）。
+	// 成功すると、MP を使い、主人公と同行中の仲間が行き先の町の中心へ移る。
+	bool CastFly(int32 CasterPersonId, FString& OutMessage);
+
 	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。成り立たなければ何も変えず（動いている人物は元のプログラムのまま）、理由（ブロックの番号つき）を返す。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);
 	// 「行動」の欄が引き継いでいる人（「仲間」の欄で選んだ人）に、その人だけのプログラムを作る・やめる（DEC-106・111）。
@@ -536,5 +554,8 @@ private:
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
+	TArray<EvsTravel::FTownSite> TravelTowns;	// 笛・フライの行き先と、町に入った記録に使う町の円（m）
+	// 主人公と同行中の仲間を、町の中心へ移す（足元の高さは地面から）。行き先の町が TravelTowns に無ければ false。
+	bool MovePartyToTown(FName TownId);
 	bool bSceneBuilt = false;
 };

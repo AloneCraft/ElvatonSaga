@@ -1345,6 +1345,10 @@ FEvsBehaviorEditTypes EvsBehaviorEdit::MakeTypes(const TArray<FEvsUnitTypeDef>& 
 	{
 		for (const FEvsSpellDef& Spell : *SpellDefs)
 		{
+			if (!Spell.Travel.IsNone())
+			{
+				continue;	// 移動の魔法（フライ）は、戦闘の行動に選べない
+			}
 			Types.Spells.Add(Spell.Id);
 			Types.SpellNames.Add(Spell.Id, Spell.Name);
 		}
@@ -2710,9 +2714,9 @@ void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const TArray<FName>& Sp
 	for (const FName Id : SpellIds)
 	{
 		const FEvsSpellDef* Def = SpellDefs.FindByPredicate([Id](const FEvsSpellDef& D) { return D.Id == Id; });
-		if (!Def)
+		if (!Def || !Def->Travel.IsNone())
 		{
-			continue;
+			continue;	// 定義が無い魔法と、移動の魔法（フライ）は、戦闘の魔法の枠に入れない
 		}
 		FEvsSpellSlot Slot;
 		Slot.Id = Def->Id;
@@ -3288,5 +3292,132 @@ bool EvsTravel::TryUseItem(FEvsInventoryState& Inventory, FName ItemId, EEvsPlac
 		return false;
 	}
 	OutMessage = Tool == EEvsTravelTool::WindFlute ? TEXT("かぜのふえを 吹いた（笛は砕けた）") : TEXT("いのりのわを 使った（入った入口の外へ出る）");
+	return true;
+}
+
+// ---- 行ったことのある町と、笛・フライの行き先 ----
+
+namespace
+{
+	const TCHAR* const EvsTravelVisitedPrefix = TEXT("town.visited.");
+	const TCHAR* const EvsTravelLastPrefix = TEXT("town.last.");
+	const TCHAR* const EvsTravelPrevPrefix = TEXT("town.prev.");
+
+	FName EvsTravelFlagName(const TCHAR* Prefix, FName TownId)
+	{
+		return FName(*(FString(Prefix) + TownId.ToString()));
+	}
+
+	// 接頭辞のついた印を 1 つ探し、町の ID を返す（無ければ NAME_None）。
+	FName EvsTravelTownFromFlags(const TArray<FName>& Flags, const TCHAR* Prefix)
+	{
+		const FString Head(Prefix);
+		for (const FName Flag : Flags)
+		{
+			const FString Text = Flag.ToString();
+			if (Text.StartsWith(Head))
+			{
+				return FName(*Text.RightChop(Head.Len()));
+			}
+		}
+		return NAME_None;
+	}
+
+	void EvsTravelRemoveFlags(TArray<FName>& Flags, const TCHAR* Prefix)
+	{
+		const FString Head(Prefix);
+		Flags.RemoveAll([&Head](const FName& Flag) { return Flag.ToString().StartsWith(Head); });
+	}
+}
+
+int32 EvsTravel::FindTownAt(const FVector2D& PosM, const TArray<FTownSite>& Towns)
+{
+	int32 Best = INDEX_NONE;
+	double BestDistSq = 0.0;
+	for (int32 Index = 0; Index < Towns.Num(); ++Index)
+	{
+		const FTownSite& Town = Towns[Index];
+		const double DistSq = FVector2D::DistSquared(PosM, Town.Center);
+		if (Town.RadiusM > 0.0 && DistSq <= FMath::Square(Town.RadiusM) && (Best == INDEX_NONE || DistSq < BestDistSq))
+		{
+			Best = Index;
+			BestDistSq = DistSq;
+		}
+	}
+	return Best;
+}
+
+bool EvsTravel::HasVisited(const TArray<FName>& Flags, FName TownId)
+{
+	return !TownId.IsNone() && Flags.Contains(EvsTravelFlagName(EvsTravelVisitedPrefix, TownId));
+}
+
+bool EvsTravel::RecordVisit(TArray<FName>& Flags, FName TownId)
+{
+	if (TownId.IsNone())
+	{
+		return false;
+	}
+	const bool bFirst = !HasVisited(Flags, TownId);
+	if (bFirst)
+	{
+		Flags.AddUnique(EvsTravelFlagName(EvsTravelVisitedPrefix, TownId));
+	}
+	const FName Last = EvsTravelTownFromFlags(Flags, EvsTravelLastPrefix);
+	if (Last != TownId)
+	{
+		// 別の町へ入った：いまの「最後」を「その前」へ送り、この町を「最後」にする。
+		EvsTravelRemoveFlags(Flags, EvsTravelPrevPrefix);
+		EvsTravelRemoveFlags(Flags, EvsTravelLastPrefix);
+		if (!Last.IsNone())
+		{
+			Flags.AddUnique(EvsTravelFlagName(EvsTravelPrevPrefix, Last));
+		}
+		Flags.AddUnique(EvsTravelFlagName(EvsTravelLastPrefix, TownId));
+	}
+	return bFirst;
+}
+
+FName EvsTravel::PickDestination(const TArray<FName>& Flags, FName CurrentTownId)
+{
+	const FName Last = EvsTravelTownFromFlags(Flags, EvsTravelLastPrefix);
+	if (!Last.IsNone() && Last != CurrentTownId)
+	{
+		return Last;
+	}
+	const FName Prev = EvsTravelTownFromFlags(Flags, EvsTravelPrevPrefix);
+	if (!Prev.IsNone() && Prev != CurrentTownId)
+	{
+		return Prev;
+	}
+	return NAME_None;
+}
+
+bool EvsTravel::CanCastFly(const FEvsPartyMember& Caster, const FEvsUnitTypeDef* Type, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError)
+{
+	if (Spell.Travel != FName(TEXT("Fly")))
+	{
+		OutError = TEXT("フライではありません");
+		return false;
+	}
+	if (Caster.State != EEvsMemberState::Active)
+	{
+		OutError = FString::Printf(TEXT("%s は いま 魔法を 唱えられない"), *Caster.Name);
+		return false;
+	}
+	if (!EvsScroll::SpellsOf(Caster, Type).Contains(Spell.Id))
+	{
+		OutError = FString::Printf(TEXT("%s は フライを 覚えていない"), *Caster.Name);
+		return false;
+	}
+	if (!CanUse(EEvsTravelTool::Fly, Kind, OutError))
+	{
+		return false;
+	}
+	if (CurrentMp < Spell.MpCost)
+	{
+		OutError = FString::Printf(TEXT("MP が足りない（フライは %d 要る）"), FMath::CeilToInt(Spell.MpCost));
+		return false;
+	}
 	return true;
 }

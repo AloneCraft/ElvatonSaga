@@ -488,7 +488,8 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
 			&& Zena->Attack == 110.f && Zena->Defense == 145.f && Zena->Agility == 110.f && Zena->Character);
 		// 魔法（DEC-213）：ゼナはフレア・ザン・メタフレア・メタザン、神官はフレアとストップ。
-		TestEqual(TEXT("魔法の定義は 8 つ（フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ・タイフーン。DEC-218・229）"), Data.Spells.Num(), 8);
+		TestEqual(TEXT("魔法の定義は 9 つ（戦闘の 8 つ：フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ・タイフーン。DEC-218・229。と、移動のフライ）"), Data.Spells.Num(), 9);
+		TestEqual(TEXT("戦闘の魔法は 8 つ（移動のフライは数えない）"), Data.Spells.FilterByPredicate([](const FEvsSpellDef& S) { return S.Travel.IsNone(); }).Num(), 8);
 		{
 			// タイフーン（DEC-229 の (12)）：敵 1 人にいちばん強い魔法（威力【仮】5）。メタサンダーは大勢向けのまま。
 			const FEvsSpellDef* Typhoon = Data.FindSpell(TEXT("typhoon"));

@@ -112,6 +112,8 @@ struct ELVATONSAGA_API FEvsSpellDef
 	UPROPERTY() float StatusSec = 0.f;
 	UPROPERTY() float StatusMagnitude = 0.f;
 	UPROPERTY() float MpCost = 0.f;
+	// 移動の魔法（フライ）なら "Fly"。戦闘では使わないので、魔法の枠にも行動の選び肢にも入れない（DEC-229 の (4)）。空なら戦闘の魔法。
+	UPROPERTY() FName Travel;
 };
 
 USTRUCT()

@@ -763,4 +763,32 @@ namespace EvsTravel
 	// 成功したら品を 1 つ減らす（笛も輪も使い捨て）。移動そのものは呼び出し側が行う。
 	// bHasDungeonEntrance：入ったダンジョンの入口を覚えているか（輪はその外へ出るので必要）。
 	ELVATONSAGA_API bool TryUseItem(FEvsInventoryState& Inventory, FName ItemId, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutMessage);
+
+	// ---- 行ったことのある町と、笛・フライの行き先（利用者の決定 2026-12-06：地上と町の分だけつなぐ）----
+	// 町の記録は進行の印（UEvsProgressSubsystem の Flags）に載せる。保存の形は変えない（印は今も保存される。古い保存には無いので空として読める）。
+	//   town.visited.<町の ID> … 行ったことがある
+	//   town.last.<町の ID>    … いちばん新しく入った町（1 つだけ）
+	//   town.prev.<町の ID>    … その前に入った、別の町（1 つだけ。無ければ無い）
+	// 【仮】行き先の選び方：いま町の中にいなければ「最後に入った町」、いま最後に入った町の中にいれば「その前に入った町」。
+	// 原作の決まり（笛は記録した街・フライは魂の保管所のある 3 か所。DEC-206・214）とは別の、利用者の決定（行ったことのある町）に合わせた最も単純な形。
+
+	// 町の円の情報（ID と名前つき）。
+	struct FTownSite
+	{
+		FName Id;
+		FString Name;
+		FVector2D Center = FVector2D::ZeroVector;	// m
+		double RadiusM = 0.0;
+	};
+
+	// 点を含む町の番号。無ければ INDEX_NONE。円が重なるときは中心がいちばん近い町。半径 0 以下の町は数えない。
+	ELVATONSAGA_API int32 FindTownAt(const FVector2D& PosM, const TArray<FTownSite>& Towns);
+	// 町を記録する。初めて行った町なら true。すでに最後に入った町なら、何も変えない。
+	ELVATONSAGA_API bool RecordVisit(TArray<FName>& Flags, FName TownId);
+	ELVATONSAGA_API bool HasVisited(const TArray<FName>& Flags, FName TownId);
+	// 行き先の町（【仮】の選び方は上）。CurrentTownId はいま町の中にいるならその町、いなければ NAME_None。行き先が無ければ NAME_None。
+	ELVATONSAGA_API FName PickDestination(const TArray<FName>& Flags, FName CurrentTownId);
+	// フライを唱えられるか。同行中でない・その魔法を覚えていない・使えない場所・MP が足りないときは、理由を OutError へ。
+	// Spell は travel が Fly の魔法の定義。CurrentMp はその人の MP。
+	ELVATONSAGA_API bool CanCastFly(const FEvsPartyMember& Caster, const FEvsUnitTypeDef* Type, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError);
 }
