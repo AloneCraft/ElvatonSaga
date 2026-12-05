@@ -515,6 +515,9 @@ namespace EvsWorldTime
 
 	// 時刻を進める。24 時を超えたら日を進める。
 	ELVATONSAGA_API void Advance(double& InOutHours, int32& InOutDay, double DeltaSeconds);
+	inline constexpr double MorningHour = 6.0;	// 【仮】宿で目を覚ます時刻（日の出）
+	// 宿に泊まる：次の朝（MorningHour）まで進める。朝より前なら同じ日の朝、朝かそれより後なら次の日の朝。進めた日数（0 か 1）を返す。
+	ELVATONSAGA_API int32 SleepUntilMorning(double& InOutHours, int32& InOutDay);
 	// 太陽の高さ［度］。6 時と 18 時に 0（地平線）、12 時に最も高く（60 度）、夜は負。
 	ELVATONSAGA_API double SunElevationDeg(double Hours);
 	// その日・その時刻の天候。種と、何番目の 6 時間かから決まる（同じ入力なら同じ天候）。

@@ -973,6 +973,15 @@ bool FEvsQtsShopRulesTest::RunTest(const FString& Parameters)
 
 	// 12.04.01：宿代の境界。ちょうどなら払え、1 足りなければ何も変えない。0 円なら払わず成り立つ。負の値段は断る。
 	FEvsInventoryState Inn;
+	// 宿で眠る：朝の前は同じ日の朝、朝ちょうどとそれより後は次の日の朝（利用者の決定 2026-12-06）。
+	{
+		double Hours = 5.99;
+		int32 Day = 4;
+		TestTrue(TEXT("朝の前に眠ると同じ日の朝"), EvsWorldTime::SleepUntilMorning(Hours, Day) == 0 && Day == 4 && Hours == EvsWorldTime::MorningHour);
+		TestTrue(TEXT("朝ちょうどに眠ると次の日の朝"), EvsWorldTime::SleepUntilMorning(Hours, Day) == 1 && Day == 5 && Hours == EvsWorldTime::MorningHour);
+		Hours = 23.99;
+		TestTrue(TEXT("夜中の前に眠ると次の日の朝"), EvsWorldTime::SleepUntilMorning(Hours, Day) == 1 && Day == 6 && Hours == EvsWorldTime::MorningHour);
+	}
 	Inn.Gold = 49;
 	TestFalse(TEXT("宿代が 1 足りなければ泊まれない"), EvsServices::PayInn(Inn, 50, Error));
 	TestEqual(TEXT("泊まれなかったとき、お金は変わらない"), Inn.Gold, 49);
@@ -1254,10 +1263,24 @@ bool FEvsQtsShopLoopTest::RunTest(const FString& Parameters)
 		Rig.SetInventory(InnDef->Price - 1);
 		TestFalse(TEXT("宿代が 1 足りなければ泊まれない"), Rig.GameMode->UseService(TEXT("inn_a"), Message));
 		TestTrue(TEXT("お金も体力も変わらない"), Rig.Gold() == InnDef->Price - 1 && Rig.Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp == 1.f);
+		// 夜に泊まると、次の日の朝になる（利用者の決定 2026-12-06）。泊まれなかったときは時刻も変わらない。
+		Rig.Progress->TimeOfDayHours = 21.5;
+		const int32 DayBefore = Rig.Progress->DayIndex;
+		Rig.SetInventory(InnDef->Price - 1);
+		Rig.GameMode->UseService(TEXT("inn_a"), Message);
+		TestTrue(TEXT("泊まれなかったとき、時刻も日も変わらない"), Rig.Progress->TimeOfDayHours == 21.5 && Rig.Progress->DayIndex == DayBefore);
 		Rig.SetInventory(InnDef->Price);
 		TestTrue(FString::Printf(TEXT("宿代がちょうどなら泊まれる（%s）"), *Message), Rig.GameMode->UseService(TEXT("inn_a"), Message));
 		TestEqual(TEXT("宿代が引かれる"), Rig.Gold(), 0);
 		TestTrue(TEXT("体力が最大へ戻る"), Rig.Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp == MaxHp);
+		TestTrue(FString::Printf(TEXT("夜に泊まると次の日の朝になる（%d 日目 %.2f 時）"), Rig.Progress->DayIndex, Rig.Progress->TimeOfDayHours),
+			Rig.Progress->DayIndex == DayBefore + 1 && Rig.Progress->TimeOfDayHours == EvsWorldTime::MorningHour);
+		TestTrue(TEXT("泊まった知らせに、朝になったことが出る"), Message.Contains(TEXT("朝になり")));
+		// 夜明け前に泊まると、同じ日の朝になる。
+		Rig.Progress->TimeOfDayHours = 3.0;
+		Rig.SetInventory(InnDef->Price);
+		Rig.GameMode->UseService(TEXT("inn_a"), Message);
+		TestTrue(TEXT("夜明け前に泊まると、同じ日の朝になる"), Rig.Progress->DayIndex == DayBefore + 1 && Rig.Progress->TimeOfDayHours == EvsWorldTime::MorningHour);
 	}
 
 	// 12.05：雇い場。雇う値段が 1 足りなければ雇えず、名簿もお金も変わらない。ちょうどなら雇えて、名簿とワールドに入る。

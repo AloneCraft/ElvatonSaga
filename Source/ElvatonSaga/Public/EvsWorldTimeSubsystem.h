@@ -27,6 +27,8 @@ public:
 	EEvsWeather GetWeather() const;
 	// 時刻を直接決める（検証用・読み込みの後）。太陽もすぐ合わせる。
 	void SetHours(double Hours);
+	// 宿に泊まる：次の朝まで進める。日が変わったら、ふだん日付が変わるときと同じく傭兵の維持費を払う（DEC-177）。進めた日数を返す。
+	int32 SleepUntilMorning();
 	// 太陽を、いまの時刻の向きにする。
 	void UpdateSun();
 	double GetSunPitchDeg() const;
@@ -34,5 +36,6 @@ public:
 	int64 WeatherSeed = 20261127;
 
 private:
+	void PayUpkeepSince(int32 DayBefore);
 	TWeakObjectPtr<ADirectionalLight> Sun;
 };

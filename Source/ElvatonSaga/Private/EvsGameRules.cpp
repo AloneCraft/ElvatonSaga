@@ -1968,6 +1968,14 @@ void EvsWorldTime::Advance(double& InOutHours, int32& InOutDay, double DeltaSeco
 	}
 }
 
+int32 EvsWorldTime::SleepUntilMorning(double& InOutHours, int32& InOutDay)
+{
+	const int32 Days = InOutHours < MorningHour ? 0 : 1;
+	InOutDay += Days;
+	InOutHours = MorningHour;
+	return Days;
+}
+
 double EvsWorldTime::SunElevationDeg(double Hours)
 {
 	return 60.0 * FMath::Sin((Hours - 6.0) / 12.0 * UE_DOUBLE_PI);	// PI は float なので、6 時・18 時で 0 にならない

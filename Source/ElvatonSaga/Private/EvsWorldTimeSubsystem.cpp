@@ -28,15 +28,35 @@ void UEvsWorldTimeSubsystem::Tick(float DeltaTime)
 	}
 	const int32 DayBefore = Progress->DayIndex;
 	EvsWorldTime::Advance(Progress->TimeOfDayHours, Progress->DayIndex, DeltaTime);
-	// 日付が変わったら、傭兵の維持費を払う（DEC-177）。
-	if (AEvsGameMode* GameMode = Progress->DayIndex > DayBefore ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr)
+	PayUpkeepSince(DayBefore);
+	UpdateSun();
+}
+
+void UEvsWorldTimeSubsystem::PayUpkeepSince(int32 DayBefore)
+{
+	// 日付が変わったら、変わった日の数だけ傭兵の維持費を払う（DEC-177）。
+	const UEvsProgressSubsystem* Progress = GetProgress(GetWorld());
+	if (AEvsGameMode* GameMode = (Progress && Progress->DayIndex > DayBefore) ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr)
 	{
 		for (int32 Day = DayBefore; Day < Progress->DayIndex; ++Day)
 		{
 			GameMode->PayMercenaryUpkeep();
 		}
 	}
+}
+
+int32 UEvsWorldTimeSubsystem::SleepUntilMorning()
+{
+	UEvsProgressSubsystem* Progress = GetProgress(GetWorld());
+	if (!Progress)
+	{
+		return 0;
+	}
+	const int32 DayBefore = Progress->DayIndex;
+	const int32 Days = EvsWorldTime::SleepUntilMorning(Progress->TimeOfDayHours, Progress->DayIndex);
+	PayUpkeepSince(DayBefore);
 	UpdateSun();
+	return Days;
 }
 
 void UEvsWorldTimeSubsystem::SetSun(ADirectionalLight* InSun)

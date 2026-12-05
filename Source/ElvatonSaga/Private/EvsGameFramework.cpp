@@ -2814,9 +2814,14 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		}
 		Inventory->SetState(Items);
 		HealAllAllies();
+		// 泊まると次の朝になる（利用者の決定 2026-12-06）。日が変われば傭兵の維持費も払う（DEC-177）。
+		if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
+		{
+			Time->SleepUntilMorning();
+		}
 		// 原作どおり、宿では戦闘不能の仲間は戻らない（マジックギルドで生き返らせる。DEC-174）。
 		const int32 Down = EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down);
-		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。全員が回復した%s"), *Def->Name, Def->Price,
+		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。朝になり、全員が回復した%s"), *Def->Name, Def->Price,
 			Down > 0 ? *FString::Printf(TEXT("（戦闘不能の仲間 %d 人はマジックギルドで生き返らせる）"), Down) : TEXT(""));
 		AutoSave(TEXT("宿に泊まった"));
 		return true;

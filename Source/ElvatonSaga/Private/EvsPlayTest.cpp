@@ -555,6 +555,9 @@ namespace
 		double WalkedBeforeLoad = 0.0;	// 記録の後、読み込む前に S で 1 秒歩けた距離（cm）
 		int32 SoldPrice = 0;
 		int32 SavedGold = 0;
+		int32 SavedDay = 0;
+		int32 ExpectedInnDays = 0;
+		int32 ExpectedInnGold = 0;
 		int32 SavedKills = 0;
 		int32 SavedLevels = 0;
 		int32 SavedQuest = 0;
@@ -1479,11 +1482,41 @@ namespace
 
 		// 9. 宿
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Inn.Name), [this, Inn]() { return M(Inn.Location); }, 150.0, 30.0));
-		Steps.Add({ TEXT("E で宿に泊まる（お金が足りれば払う）"), [this]() { SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
+		// 泊まると次の朝になり、日が変われば雇った傭兵の維持費も払う（利用者の決定 2026-12-06・DEC-177）。払った後の所持金は、同じ決まりで先に計算しておく。
+		Steps.Add({ TEXT("E で宿に泊まる（お金が足りれば払い、朝になる）"), [this, Inn]()
+			{
+				SavedGold = Gold();
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				const UEvsPartySubsystem* Party = GameSub<UEvsPartySubsystem>();
+				const UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>();
+				SavedDay = Progress ? Progress->DayIndex : 0;
+				ExpectedInnDays = (Progress && Progress->TimeOfDayHours >= EvsWorldTime::MorningHour) ? 1 : 0;
+				ExpectedInnGold = SavedGold;
+				if (Party && Inv && SavedGold >= Inn.Price)
+				{
+					FEvsPartyRoster Roster = Party->GetRoster();
+					FEvsInventoryState Items = Inv->GetState();
+					Items.Gold -= Inn.Price;
+					int32 Paid = 0;
+					for (int32 Day = 0; Day < ExpectedInnDays; ++Day)
+					{
+						EvsServices::PayUpkeep(Roster, Items, Paid);
+					}
+					ExpectedInnGold = Items.Gold;
+				}
+				Tap(EKeys::E);
+			}, nullptr,
 			[this, Inn](FString& D)
 			{
-				D = FString::Printf(TEXT("所持金 %d → %d（値段 %d）"), SavedGold, Gold(), Inn.Price);
-				return SavedGold >= Inn.Price ? Gold() == SavedGold - Inn.Price : Gold() == SavedGold;
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				const double Hours = Progress ? Progress->TimeOfDayHours : -1.0;
+				const int32 Day = Progress ? Progress->DayIndex : -1;
+				D = FString::Printf(TEXT("所持金 %d → %d（値段 %d・見込み %d）・%d 日目 → %d 日目 %.2f 時"), SavedGold, Gold(), Inn.Price, ExpectedInnGold, SavedDay, Day, Hours);
+				if (SavedGold < Inn.Price)
+				{
+					return Gold() == SavedGold && Day == SavedDay;
+				}
+				return Gold() == ExpectedInnGold && Day == SavedDay + ExpectedInnDays && Hours >= EvsWorldTime::MorningHour && Hours < EvsWorldTime::MorningHour + 1.0;
 			} });
 
 		// 10. 記録と読み込み（DEC-186）：宿の後は自動の枠に記録される。保管所で 1 に記録し、歩いた後、題名へ戻って「つづきから」で 1 を選ぶ。
