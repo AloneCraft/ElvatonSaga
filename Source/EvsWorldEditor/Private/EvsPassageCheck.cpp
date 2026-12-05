@@ -560,7 +560,8 @@ void FEvsPassageRun::Check()
 		FString WallText = TEXT("不明");
 		FString PointText = TEXT("経路なし");
 		const UNavigationSystemV1* NavSystem = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
-		if (const ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(NavSystem ? NavSystem->GetDefaultNavDataInstance() : nullptr))
+		const ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(NavSystem ? NavSystem->GetDefaultNavDataInstance() : nullptr);
+		if (NavMesh)
 		{
 			FVector WallPoint = FVector::ZeroVector;
 			const double WallCm = NavMesh->FindDistanceToWall(W.Location, nullptr, 1000.0, &WallPoint);
@@ -571,6 +572,24 @@ void FEvsPassageRun::Check()
 			const TArray<FVector>& Path = Paths->GetPath(W.PathIndex);
 			const FVector& Next = Path[W.NextPoint];
 			PointText = FString::Printf(TEXT("次の点 %d/%d = (%.1f, %.1f)・そこまで %.2fm"), W.NextPoint, Path.Num(), Next.X * 0.01, Next.Y * 0.01, FVector::Dist2D(Next, W.Location) * 0.01);
+			// U17 の材料：次の点までまっすぐ歩けるか（ナビメッシュの上の直線）。一つ前の点（着いたとみなして飛ばした点）までの距離と、そこで曲がる角度。
+			if (NavMesh)
+			{
+				FVector Hit = FVector::ZeroVector;
+				const bool bBlocked = NavMesh->Raycast(W.Location, Next, Hit, FSharedConstNavQueryFilter());
+				PointText += bBlocked ? FString::Printf(TEXT("・次の点までの直線は縁に当たる（当たる点 %.1f, %.1f）"), Hit.X * 0.01, Hit.Y * 0.01) : FString(TEXT("・次の点までの直線は通れる"));
+			}
+			if (W.NextPoint >= 1)
+			{
+				const FVector& Prev = Path[W.NextPoint - 1];
+				PointText += FString::Printf(TEXT("・一つ前の点 (%.2f, %.2f) まで %.2fm"), Prev.X * 0.01, Prev.Y * 0.01, FVector::Dist2D(Prev, W.Location) * 0.01);
+				if (W.NextPoint >= 2)
+				{
+					const FVector In = ((Prev - Path[W.NextPoint - 2]) * FVector(1.0, 1.0, 0.0)).GetSafeNormal();
+					const FVector Out = ((Next - Prev) * FVector(1.0, 1.0, 0.0)).GetSafeNormal();
+					PointText += FString::Printf(TEXT("・そこで曲がる角度 %.0f 度"), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(In, Out), -1.0, 1.0))));
+				}
+			}
 		}
 		const FEvsPassagePerson* Person = Report.People.IsValidIndex(W.PersonId) ? &Report.People[W.PersonId] : nullptr;
 		State->StopNotes.Add(FString::Printf(TEXT("PAS-2 の記録：人物 %d・世界の時刻 %.1f 秒・15 秒に達した位置 (%.1f, %.1f)m・止まっていた時間 %.1f 秒・行き先 %s（%s）・行き先まで %.1fm・経路の長さ %.0fm・%s・速さ %.2fm/s・"

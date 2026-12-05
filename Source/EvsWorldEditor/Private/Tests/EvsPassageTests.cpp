@@ -7,6 +7,7 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/Paths.h"
 #include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "RHIGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "Tests/AutomationCommon.h"
@@ -166,6 +167,89 @@ bool FEvsPassageT1Test::RunTest(const FString& Parameters)
 		Test.TestEqual(TEXT("先頭の 10 人は宿の屋内へ行く"), Report.People.FilterByPredicate([](const FEvsPassagePerson& P) { return P.Destination == TEXT("Indoor"); }).Num(), 10);
 		Test.TestTrue(TEXT("報告に宿の扉の通過が入っている（10 人）"), Report.Points.ContainsByPredicate([](const FEvsPassagePoint& P) { return P.Kind == TEXT("Door") && P.Passed >= 10; }));
 	});
+}
+
+// U17 の再現：短い版で人物 72 が毎回止まった点 (299.27, -753.78)m に 1 人だけ置き、そこから短い版の行き先へ経路を求めて（引き直しと同じ形）、
+// 10 秒で 3m 以上進むかを見る。直す前に落ちれば、地面の形だけで起きる罠（急な角の点を手前で飛ばして縁の上でつりあう）と確定する。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPassageCornerTrapTest, "EvsGpu.Mass.Passage.CornerTrap", EvsPassageTest::TestFlags)
+bool FEvsPassageCornerTrapTest::RunTest(const FString& Parameters)
+{
+	if (GUsingNullRHI)
+	{
+		AddError(TEXT("この試験は GPU が要る（Tools/test_gpu.bat）"));
+		return false;
+	}
+	UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+	UWorld* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
+	TArray<FString> Errors;
+	if (!TestNotNull(TEXT("サブシステム"), Subsystem) || !World || !TestTrue(TEXT("T1 を開ける"), Subsystem->OpenWorld(TEXT("T1"), Errors)) || !TestTrue(TEXT("反映できる"), Subsystem->ApplyToLevel().bOk))
+	{
+		if (Subsystem)
+		{
+			Subsystem->CloseWorld();
+		}
+		return false;
+	}
+	TWeakObjectPtr<UWorld> WeakWorld = World;
+	TSharedRef<double> Begin = MakeShared<double>(FPlatformTime::Seconds());
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, WeakWorld, Begin, Subsystem]() -> bool
+	{
+		UWorld* W = WeakWorld.Get();
+		UNavigationSystemV1* Nav = W ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(W) : nullptr;
+		if (Nav && Nav->IsNavigationBuildingLocked(static_cast<uint8>(~ENavigationBuildLock::NoUpdateInEditor)) && FPlatformTime::Seconds() - *Begin < 60.0)
+		{
+			return false;
+		}
+		UEvsPathSubsystem* Paths = W ? W->GetSubsystem<UEvsPathSubsystem>() : nullptr;
+		if (!TestNotNull(TEXT("ナビの仕組みがある"), Nav) || !TestNotNull(TEXT("経路の預かりがある"), Paths))
+		{
+			Subsystem->CloseWorld();
+			return true;
+		}
+		Nav->Build();
+		// 位置は 3 回の落ちの記録（Work/Passage/T1_20261201_104417・20261204_133049・20261205_164415）、行き先は短い版の行き先（Short）。
+		FNavLocation Start, Goal;
+		const FVector Extent(100.0, 100.0, 100000.0);
+		const bool bStart = Nav->ProjectPointToNavigation(FVector(29927.027, -75377.838, 0.0), Start, Extent);
+		const bool bGoal = Nav->ProjectPointToNavigation(FVector(32210.0, 2860.0, 0.0), Goal, Extent);
+		UNavigationPath* NavPath = (bStart && bGoal) ? UNavigationSystemV1::FindPathToLocationSynchronously(W, Start.Location, Goal.Location) : nullptr;
+		if (!TestTrue(TEXT("止まった点と行き先がナビの面の上にあり、経路が求められる"), NavPath && NavPath->IsValid() && !NavPath->IsPartial() && NavPath->PathPoints.Num() >= 2))
+		{
+			Subsystem->CloseWorld();
+			return true;
+		}
+		TArray<FVector> Points;
+		Points.Add(Start.Location);
+		for (int32 I = 1; I < NavPath->PathPoints.Num(); ++I)
+		{
+			Points.Add(NavPath->PathPoints[I]);
+		}
+		for (int32 I = 0; I < FMath::Min(4, Points.Num()); ++I)
+		{
+			AddInfo(FString::Printf(TEXT("経路点 %d = (%.2f, %.2f, %.2f)m・止まった点から %.2fm"), I, Points[I].X * 0.01, Points[I].Y * 0.01, Points[I].Z * 0.01, FVector::Dist2D(Points[I], Start.Location) * 0.01));
+		}
+		Paths->Clear();
+		const int32 PathIndex = Paths->AddPath(MoveTemp(Points));
+		if (!TestTrue(TEXT("人物を置ける"), Paths->SpawnWalker(0, PathIndex)))
+		{
+			Paths->Clear();
+			Subsystem->CloseWorld();
+			return true;
+		}
+		for (int32 I = 0; I < 600; ++I)
+		{
+			Paths->Step(1.f / 60.f);
+		}
+		const TArray<FEvsWalkerState> After = Paths->GetWalkers();
+		const double Moved = After.Num() == 1 ? FVector::Dist2D(After[0].Location, Start.Location) * 0.01 : 0.0;
+		AddInfo(FString::Printf(TEXT("10 秒後：位置 (%.2f, %.2f)m・止まった点から %.2fm・次の点 %d・最長の停止 %.1f 秒"), After.Num() == 1 ? After[0].Location.X * 0.01 : 0.0, After.Num() == 1 ? After[0].Location.Y * 0.01 : 0.0, Moved, After.Num() == 1 ? After[0].NextPoint : -1, After.Num() == 1 ? After[0].LongestStillSec : -1.f));
+		TestTrue(TEXT("止まった点から、10 秒で 3m 以上進む（U17）"), Moved >= 3.0);
+		Paths->Clear();
+		Subsystem->ClearGenerated();
+		Subsystem->CloseWorld();
+		return true;
+	}));
+	return true;
 }
 
 // 専用タブの「通行検査」ボタン（07「専用タブの『通行検査』ボタンで実行でき、終わると検査結果の一覧に要約が出る」）。

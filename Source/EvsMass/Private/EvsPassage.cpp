@@ -76,6 +76,24 @@ void UEvsPathFollowProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 						StatList[It].ArrivalSec = Paths->GetTime();
 						break;
 					}
+					// 45 度より急に曲がる角の点は、角を回り込む側（次の区間の線の外側）へ出るまで飛ばさない。角の手前の内側で飛ばすと、
+					// 次の点への直線が角の向こうの縁にかかり、縁に沿って滑る足が縁の上の 1 点でつりあって止まる（U17：人物 72 が毎回同じ点で 46 秒止まった）。
+					if (Path.NextPoint >= 1)
+					{
+						const FVector P = Points[Path.NextPoint];
+						const FVector In = ((P - Points[Path.NextPoint - 1]) * FVector(1.0, 1.0, 0.0)).GetSafeNormal();
+						const FVector Out = ((Points[Path.NextPoint + 1] - P) * FVector(1.0, 1.0, 0.0)).GetSafeNormal();
+						if (!In.IsNearlyZero() && !Out.IsNearlyZero() && FVector::DotProduct(In, Out) < UE_DOUBLE_HALF_SQRT_2)
+						{
+							const double Turn = In.X * Out.Y - In.Y * Out.X;				// 左へ曲がると正
+							const FVector Rel = Location - P;
+							const double Side = Out.X * Rel.Y - Out.Y * Rel.X;				// 次の区間の線より左にいると正
+							if (FMath::Sign(Turn) * Side > S.CornerSideCm)
+							{
+								break;	// まだ角の内側：角の点へ向かい続ける
+							}
+						}
+					}
 					++Path.NextPoint;
 				}
 				if (!Path.bArrived && Path.NextPoint < Points.Num())
