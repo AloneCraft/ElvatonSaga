@@ -17788,7 +17788,7 @@
       ],
       "decision_ids": [],
       "path": "15_操作/04_キャラクター操作/概要.md",
-      "sha256": "70b9be12c3e00cdee44ec1d968a4490c789f7709b5eb38fdb83383480d838f50",
+      "sha256": "e484dc36d629fee1b195f01d5b05020a69d69b3248c10d845b617bb844e134ab",
       "size_bytes": 6379
     },
     {
@@ -35095,8 +35095,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "15_操作/04_キャラクター操作/01_移動指示/01_方向入力の基準.md",
-      "sha256": "062aa85564608dd2c7dc4ae45a279db77037cee405cd51a9e7a6d06b6776e604",
-      "size_bytes": 1374
+      "sha256": "6d64f2624655a8536fb457e8814e2c9817e394997785d8ca2738822108155d9e",
+      "size_bytes": 1646
     },
     {
       "spec_id": "EVS-SPEC-001297",
@@ -35115,8 +35115,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "15_操作/04_キャラクター操作/02_対象の選択・決定/01_近接する二対象の選択.md",
-      "sha256": "d001c4d54f80380acc884b0eba5a932622a12c873be618743a0da96bd7f06dd0",
-      "size_bytes": 1416
+      "sha256": "8ff601ab094bf36ea23d30f60b400592957016e6d4f428f5af7e90ab0bbb1139",
+      "size_bytes": 1677
     },
     {
       "spec_id": "EVS-SPEC-001298",
@@ -35135,8 +35135,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "15_操作/04_キャラクター操作/03_行動指示/01_操作中に対象が消えた場合.md",
-      "sha256": "78d31e51014ea1c242a905472b0f0eb757b8806bea8fc74141460ebc9139f248",
-      "size_bytes": 1407
+      "sha256": "0792eeea26ba2e30873fe9a266b2c12f41e8e5209b5f0aa5117a308427d7ad47",
+      "size_bytes": 1823
     },
     {
       "spec_id": "EVS-SPEC-001299",
