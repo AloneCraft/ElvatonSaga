@@ -4655,7 +4655,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000131",
@@ -4670,8 +4670,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/11_天候/概要.md",
-      "sha256": "8649af864569a8dc97e75b0df4395cfa6c007ee02e8f808dc65790b493382112",
-      "size_bytes": 5145
+      "sha256": "cb7c837b2d098c32d86d9fb36bfbbdc7b6d74e225454cc9caf7f7bddfd1e4a50",
+      "size_bytes": 5411
     },
     {
       "spec_id": "EVS-SPEC-000131",
@@ -4829,7 +4829,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000970"
@@ -4844,8 +4844,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/12_時間・昼夜/02_昼夜の切り替わり.md",
-      "sha256": "7caa2fd53987ea5b9ba0d151c0743c2d7411f02c6141b8a2662617495b983325",
-      "size_bytes": 3972
+      "sha256": "7d7171c255df2ab7266a76d1bb8c4ef9d50e8aa43d221a319ed17561506d0ab8",
+      "size_bytes": 4178
     },
     {
       "spec_id": "EVS-SPEC-000137",
@@ -16782,8 +16782,8 @@
         "DEC-205"
       ],
       "path": "14_UI・UX/08_ワールドマップ画面/04_紙の地図.md",
-      "sha256": "51bae6f700417ed9e40d95fa1179e97cc7cd3bf662d928cee4f966e15b0d864b",
-      "size_bytes": 10371
+      "sha256": "54205134232d2ee246ea3a84cf691bebad4cc2bd62a8b66efcabe8c35fdfd781",
+      "size_bytes": 10651
     },
     {
       "spec_id": "EVS-SPEC-000545",
@@ -20867,7 +20867,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001373"
@@ -20884,8 +20884,8 @@
       ],
       "decision_ids": [],
       "path": "18_データ管理/05_マスターデータ/03_データの整合性検査.md",
-      "sha256": "a19f501311f26d5fe29ce1d7d196e4c839a322d3db1514fdf936a07f899ea3a7",
-      "size_bytes": 4528
+      "sha256": "1bceb2d05f6c609000ec11886a2cdc4ac907165020afd3aac99f72ee44664136",
+      "size_bytes": 4841
     },
     {
       "spec_id": "EVS-SPEC-000686",
@@ -22719,7 +22719,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001417"
@@ -22733,8 +22733,8 @@
       ],
       "decision_ids": [],
       "path": "20_非機能要件/01_フレームレート/02_目標値と許容変動.md",
-      "sha256": "ad6f9c33c536f0f6d0dc5ac835792a8c459f1b4611e72d443733a9a46e28d16d",
-      "size_bytes": 4020
+      "sha256": "150e74cc5a345c62ece43f859bff7453be8efdb34fae2c0a372ae49d24c8911b",
+      "size_bytes": 4634
     },
     {
       "spec_id": "EVS-SPEC-000747",
@@ -22747,7 +22747,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001418"
@@ -22761,8 +22761,8 @@
       ],
       "decision_ids": [],
       "path": "20_非機能要件/01_フレームレート/03_フレーム時間の検証.md",
-      "sha256": "0433c4aeffd919053356f85558cf1e41ed338b805977138ed36d5658e8dbe0e0",
-      "size_bytes": 3999
+      "sha256": "e0decf8152863bd34e4dabc580a3800fe2bab95bb66e339c616470578fcb0730",
+      "size_bytes": 4438
     },
     {
       "spec_id": "EVS-SPEC-000748",
