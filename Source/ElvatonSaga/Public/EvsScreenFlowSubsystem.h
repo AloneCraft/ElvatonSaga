@@ -47,7 +47,7 @@ public:
 	// マウスで行を直接選ぶ（DEC-191）。範囲の外は何もしない。
 	void SetShopCursor(int32 Index, int32 Count) { if (State.Screen == EEvsScreen::Shop && Index >= 0 && Index < Count) { State.ShopCursor = Index; } }
 	void SetSlotCursor(int32 Index) { if (State.Screen == EEvsScreen::SaveSlots && Index >= 0 && Index < (State.bSlotsLoad ? EvsSave::SlotCount : EvsSave::ManualSlotCount)) { State.SlotCursor = Index; } }
-	void SetGuildCursor(int32 Index) { if (State.Screen == EEvsScreen::GuildMenu && (Index == EvsScreenFlow::GuildReviveRow || Index == EvsScreenFlow::GuildSaveRow)) { State.GuildCursor = Index; } }
+	void SetGuildCursor(int32 Index) { if (State.Screen == EEvsScreen::GuildMenu && Index >= 0 && Index < EvsScreenFlow::GuildRowCount(State)) { State.GuildCursor = Index; } }
 	void SetSettingsCursor(int32 Index) { if (State.Screen == EEvsScreen::Menu && State.Tab == EEvsMenuTab::Settings && Index >= -1 && Index < EvsSettings::RowCount()) { State.SettingsCursor = Index; } }
 	// メニューの項目を直接選ぶ（項目の並びのクリック）。
 	void SelectTab(EEvsMenuTab Tab) { if (State.Screen == EEvsScreen::Menu && Tab < EEvsMenuTab::Count && State.Tab != Tab) { State.Tab = Tab; State.SettingsCursor = -1; } }
@@ -58,9 +58,17 @@ public:
 	// メニューから題名へ戻る。この後の「はじめから」は状態を最初に戻す。
 	bool ReturnToTitle();
 	// マジックギルドの選択（DEC-190）。開いている間はゲームを止める。
-	bool OpenGuildMenu(FName GuildId);
+	// bVault が真なら魂の保管所の選択（きろくする・ふえにきろくする・フライをとうろくする）。
+	bool OpenGuildMenu(FName GuildId, bool bVault = false);
 	bool CloseGuildMenu();
 	bool MoveGuildCursor(int32 Direction) { return EvsScreenFlow::MoveGuildCursor(State, Direction); }
+	// フライの行き先の選び（唱えたあと）。保管所の選びを「どの町を消すか」へ切り替える・最初へ戻す。いずれもゲームは止まったまま。
+	bool OpenFlyTownChoice(int32 Count);
+	bool SwitchToFlyReplace(int32 Count) { return EvsScreenFlow::SwitchToFlyReplace(State, Count); }
+	bool BackToGuildRoot() { return EvsScreenFlow::BackToGuildRoot(State); }
+	// 空を飛んでいる間（DEC-211）：操作と戦闘を止める（ゲームを止める要求を出す）。
+	bool OpenFlight();
+	bool CloseFlight();
 	bool OpenQuestOffer(FName QuestId);
 	bool CloseQuestOffer();
 	bool MoveShopCursor(int32 Direction, int32 ItemCount) { return EvsScreenFlow::MoveShopCursor(State, Direction, ItemCount); }

@@ -687,10 +687,34 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		// マジックギルド（DEC-190）：いきかえらせる（値段と戦闘不能の人数）・きろくする。
 		const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
 		const FName GuildId = State.GuildId;
+		if (State.GuildPane != EEvsGuildPane::Root)
+		{
+			// フライの行き先（唱えたあと）／登録が 3 か所で埋まっているときの、消す町の選び。登録した町の並びを出す。
+			OutHeader = State.GuildPane == EEvsGuildPane::FlyTownCast ? FString(TEXT("フライ\nどの町へ とびますか？")) : FString(TEXT("フライの登録が いっぱいです\nどの町を 消しますか？"));
+			OutRows = GameMode ? GameMode->DescribeFlyTowns() : TArray<FString>();
+			OutSelected = State.GuildCursor;
+			OutFooter = TEXT("クリック・Enter きめる / ↑↓ えらぶ / 右クリック・Esc やめる（この間はゲームが止まる）");
+			return EChoiceBox::Main;
+		}
+		if (State.bGuildVault)
+		{
+			// 魂の保管所：きろくする・ふえに きろくする（いまの記録）・フライを とうろくする（登録した数）。
+			const FEvsServiceDef* Vault = Master ? Master->Get().Scenario.Services.FindByPredicate([GuildId](const FEvsServiceDef& S) { return S.Id == GuildId; }) : nullptr;
+			const FString Flute = GameMode ? GameMode->DescribeFluteTown() : FString();
+			OutHeader = FString::Printf(TEXT("%s\nなにを しますか？"), Vault ? *Vault->Name : TEXT("たましいのほかんじょ"));
+			OutRows = { TEXT("きろくする"), FString::Printf(TEXT("ふえに きろくする（いま：%s）"), Flute.IsEmpty() ? TEXT("なし") : *Flute),
+				FString::Printf(TEXT("フライを とうろくする（%d / %d）"), GameMode ? GameMode->DescribeFlyTowns().Num() : 0, EvsTravel::MaxFlyTowns) };
+			OutSelected = State.GuildCursor;
+			OutFooter = TEXT("クリック・Enter きめる / ↑↓ えらぶ / 右クリック・Esc でる（この間はゲームが止まる）");
+			return EChoiceBox::Main;
+		}
 		const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([GuildId](const FEvsServiceDef& S) { return S.Id == GuildId; }) : nullptr;
 		const int32 Down = Party ? EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down) : 0;
 		OutHeader = FString::Printf(TEXT("%s\nなにを しますか？\n　しょじきん　%d G"), Def ? *Def->Name : TEXT("マジックギルド"), Inventory ? Inventory->GetState().Gold : 0);
-		OutRows = { FString::Printf(TEXT("いきかえらせる（1 人 %d G・戦闘不能 %d 人）"), Def ? Def->Price : 0, Down), TEXT("きろくする") };
+		const FString GuildFlute = GameMode ? GameMode->DescribeFluteTown() : FString();
+		OutRows = { FString::Printf(TEXT("いきかえらせる（1 人 %d G・戦闘不能 %d 人）"), Def ? Def->Price : 0, Down), TEXT("きろくする"),
+			FString::Printf(TEXT("ふえに きろくする（いま：%s）"), GuildFlute.IsEmpty() ? TEXT("なし") : *GuildFlute),
+			FString::Printf(TEXT("フライを とうろくする（%d / %d）"), GameMode ? GameMode->DescribeFlyTowns().Num() : 0, EvsTravel::MaxFlyTowns) };
 		OutSelected = State.GuildCursor;
 		OutFooter = TEXT("クリック・Enter きめる / ↑↓ えらぶ / 右クリック・Esc でる（この間はゲームが止まる）");
 		return EChoiceBox::Main;

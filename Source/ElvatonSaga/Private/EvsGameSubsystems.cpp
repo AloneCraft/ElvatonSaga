@@ -109,9 +109,13 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		bool bAlready = false;
 		SpellIds.Add(Spell.Id, &bAlready);
-		if (Spell.Id.IsNone() || bAlready || (Spell.Power <= 0.f && Spell.Status == EEvsStatusKind::None))
+		if (Spell.Id.IsNone() || bAlready || (Spell.Power <= 0.f && Spell.Status == EEvsStatusKind::None && Spell.Travel.IsNone()))
 		{
-			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の ID が空か重複しているか、威力も状態異常もありません"), *Spell.Id.ToString()));
+			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の ID が空か重複しているか、威力も状態異常も移動もありません"), *Spell.Id.ToString()));
+		}
+		if (!Spell.Travel.IsNone() && Spell.Travel != FName(TEXT("Fly")))
+		{
+			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の移動（travel）は Fly だけ使えます（いまは「%s」）"), *Spell.Id.ToString(), *Spell.Travel.ToString()));
 		}
 	}
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
@@ -167,6 +171,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		if (Item.CharmDamage < 0.f || Item.CharmRadiusM < 0.f || (Item.CharmDamage > 0.f && Item.CharmRadiusM <= 0.f))
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: %s の大技の被害（charmDamage）と半径（charmRadiusM）が正しくありません（被害があるなら半径も 0 より大きく）"), *Item.Id.ToString()));
+		}
+		if (!Item.GrantsTravel.IsNone() && !Spells.ContainsByPredicate([&Item](const FEvsSpellDef& S) { return S.Travel == Item.GrantsTravel; }))
+		{
+			OutErrors.Add(FString::Printf(TEXT("items.json: %s の移動の魔法（grantsTravel）「%s」に当たる魔法が spells.json にありません"), *Item.Id.ToString(), *Item.GrantsTravel.ToString()));
 		}
 		if (!Item.LearnSpell.IsNone() && !SpellIds.Contains(Item.LearnSpell))
 		{

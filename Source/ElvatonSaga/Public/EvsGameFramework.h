@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -8,6 +9,7 @@
 #include "UObject/Interface.h"
 #include "InputActionValue.h"
 #include "EvsGameTypes.h"
+#include "EvsGameRules.h"
 #include "EvsGameFramework.generated.h"
 
 class APlayerStart;
@@ -471,6 +473,45 @@ public:
 	// 覚えた魔法は名簿に残り、次に出撃・再出現したときから魔法の枠に入る。
 	bool LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage);
 
+	// ---- 場所と帰還の品・魔法（DEC-229 の (4)・DEC-206・211・214。利用者の決定 2026-12-06：地上と町の分だけつなぐ。輪とステップはダンジョンができてから）----
+	// 町の円（世界のレベルの町の目印。場面を組み立てるときに集める。試験は SetTravelTowns で渡す）。
+	void SetTravelTowns(const TArray<EvsTravel::FTownSite>& InTowns) { TravelTowns = InTowns; }
+	const TArray<EvsTravel::FTownSite>& GetTravelTowns() const { return TravelTowns; }
+	// 主人公のいる町の ID。町の外なら NAME_None。
+	FName GetCurrentTownId() const;
+	// いまの場所の種類。ダンジョンと海はまだ世界に無いので、町の中なら町、それ以外は地上。
+	EEvsPlaceKind GetCurrentPlaceKind() const;
+	// 町の名前（円の一覧から。無ければ ID のまま）。
+	FString GetTownName(FName TownId) const;
+	// 施設の位置（m。世界の座標）：始めの町に置く施設（AtStartTown）は始めの町の広場から、それ以外は場面の基準から。
+	FVector2D GetServicePositionM(const FEvsServiceDef& Def) const;
+	// 施設のある町（笛の記録・フライの登録に使う）。町の外なら NAME_None。
+	FName GetServiceTownId(const FEvsServiceDef& Def) const;
+	// 魂の保管所・マジックギルドの選びで決めたとき：きろくする（枠の画面へ）・ふえにきろくする・フライをとうろくする。
+	// 保管所のある町が決まらない（町の外）ときは、記録も登録もせず、理由を入れて false。
+	bool RecordFluteAtVault(FName VaultId, FString& OutMessage);
+	// フライの登録。3 か所が埋まっていて新しい町なら、「どの町を消すか」の選びへ移って true（消す町を選ぶと登録する）。
+	bool RegisterFlyAtVault(FName VaultId, FString& OutMessage);
+	// 笛を吹く（笛の品。輪はダンジョンの中だけなので、いまは必ず断る）。笛の記録の町へ飛び（DEC-211）、笛が 1 減る。
+	// 使えない場所・記録が無い・もうその町にいるときは、理由を入れて false（笛は減らない）。
+	bool UseTravelItem(FName ItemId, FString& OutMessage);
+	// フライ（魔法）を唱える（持ち物の画面で「フライのまきもの」を選ぶと呼ばれる）。
+	// 原作の ROM どおり、拾うと全体の印が立ち、誰でも唱えられる。唱え手は PickFlyCaster の【仮】の決め方（MP がいちばん多い人）。MP は原作の表どおり 20。
+	// まだ手に入れていない・戦闘中・使えない場所・MP が足りない・登録した町が無いときは、理由を入れて false（MP は減らない）。
+	// 成功すると、行き先を登録した町から選ぶ画面が開く（メニューから呼んだときは、メニューを閉じる）。選んで決めると MP を使って飛ぶ。
+	bool CastFly(FString& OutMessage);
+	// 空を飛んでいる間か。飛んでいる間は、操作と戦闘が止まっている（画面が Flying）。
+	bool IsFlying() const { return bFlying; }
+	// 飛びを ElapsedSec 秒進める（自動では、止まらない時計が毎フレーム呼ぶ。試験からも呼べる）。着いたら飛びを終える。
+	void AdvanceFlight(double DeltaSec);
+	// いまの飛びの道のり（飛んでいる間だけ意味がある）。
+	const EvsTravel::FFlightPlan& GetFlightPlan() const { return FlightPlan; }
+	// 登録した町の名前の並び・笛の記録の町の名前（画面に出す）。
+	TArray<FString> DescribeFlyTowns() const;
+	FString DescribeFluteTown() const;
+	// 選びの画面（フライの行き先・消す町）で、選んでいる行を決める。ConfirmGuildMenu から呼ぶ。
+	bool ConfirmTownChoice(FString& OutMessage);
+
 	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。成り立たなければ何も変えず（動いている人物は元のプログラムのまま）、理由（ブロックの番号つき）を返す。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);
 	// 「行動」の欄が引き継いでいる人（「仲間」の欄で選んだ人）に、その人だけのプログラムを作る・やめる（DEC-106・111）。
@@ -536,5 +577,25 @@ private:
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
+	bool bHasStartTown = false;			// 世界のレベルに始めの町がある
+	FName StartTownId;
+	FVector2D StartTownPlazaM = FVector2D::ZeroVector;	// 始めの町の広場の中心（m。世界の座標）
+	TArray<EvsTravel::FTownSite> TravelTowns;	//笛・フライの行き先と、保管所の町を決めるのに使う町の円（m）
+	// 空を飛ぶ（DEC-211）：道のりを作り、画面を「飛んでいる」にして（操作と戦闘を止める）、止まらない時計で進める。町が TravelTowns に無ければ false。
+	bool BeginFlight(FName TownId);
+	// フライを唱える前の確かめ（同行中・覚えている・場所・MP）。唱えられれば、フライの定義・唱える人の単位 ID・いまの MP を返す。
+	bool PrepareFly(int32 CasterPersonId, FString& OutMessage, const FEvsSpellDef*& OutSpell, int32& OutUnitId, float& OutMp) const;
+	// 【仮】唱える人：同行中でフライを唱えられる人のうち、MP がいちばん多い人（同じなら名簿の先）。いなければ 0 と理由。
+	int32 PickFlyCaster(FString& OutError) const;
+	void EndFlight();
+	// 飛んでいる間の位置を、主人公と同行中の仲間へ写す。
+	void ApplyFlightPosition(const FVector& FeetCm);
+	bool bFlying = false;
+	EvsTravel::FFlightPlan FlightPlan;
+	double FlightElapsedSec = 0.0;
+	FTSTicker::FDelegateHandle FlightTicker;
+	TMap<int32, double> FlightCompanionZOffsetCm;	// 仲間の単位ID → 主人公の足元との高さの差（飛ぶ前）
+	int32 PendingFlyCasterPerson = 0;	// フライの行き先を選んでいる間の、唱える人
+	FName PendingFlyRegisterTown;		// 「どの町を消すか」を選んでいる間の、新しく登録する町
 	bool bSceneBuilt = false;
 };

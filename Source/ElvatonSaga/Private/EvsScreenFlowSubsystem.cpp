@@ -180,9 +180,47 @@ bool UEvsScreenFlowSubsystem::CloseShop()
 	return true;
 }
 
-bool UEvsScreenFlowSubsystem::OpenGuildMenu(FName GuildId)
+bool UEvsScreenFlowSubsystem::OpenFlyTownChoice(int32 Count)
 {
-	if (!EvsScreenFlow::OpenGuildMenu(State, GuildId))
+	if (!EvsScreenFlow::OpenFlyTownChoice(State, Count))
+	{
+		return false;
+	}
+	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	{
+		Battle->CloseCommand();
+	}
+	HoldGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::OpenFlight()
+{
+	if (!EvsScreenFlow::OpenFlight(State))
+	{
+		return false;
+	}
+	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	{
+		Battle->CloseCommand();
+	}
+	HoldGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::CloseFlight()
+{
+	if (!EvsScreenFlow::CloseFlight(State))
+	{
+		return false;
+	}
+	ReleaseGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::OpenGuildMenu(FName GuildId, bool bVault)
+{
+	if (!EvsScreenFlow::OpenGuildMenu(State, GuildId, bVault))
 	{
 		return false;
 	}
