@@ -80,8 +80,11 @@ namespace EvsAudio
 	// 素材のパスから、パッケージ名（/Game/Evs/Audio/Quartz/Name）。形が正しくなければ空。
 	ELVATONSAGA_API FString AssetPackageOf(const FString& Path);
 
-	// 場面：戦闘中なら Battle、そうでなくて町の中なら Town、それ以外は Field（地上）。
-	ELVATONSAGA_API FName SceneOf(bool bInBattle, bool bInTown);
+	// 場面（曲を替える単位）。上から先に当たったものを採る：
+	//   題名の画面でゲームオーバーの後なら GameOver、題名の画面なら Title、戦闘中なら Battle、町の中なら Town、それ以外は Field（地上）。
+	// 題名とゲームオーバーの画面は、ゲームが止まっているので戦闘・町より優先する。bGameOver は題名の画面のときだけ見る
+	// （ゲームオーバーの後に遊び直すと、画面が題名でなくなるので GameOver ではなくなる）。
+	ELVATONSAGA_API FName SceneOf(bool bInBattle, bool bInTown, bool bOnTitle = false, bool bGameOver = false);
 
 	// 表を引く。無ければ NAME_None。
 	ELVATONSAGA_API FName CueForEvent(const FEvsAudioFile& File, FName Event);

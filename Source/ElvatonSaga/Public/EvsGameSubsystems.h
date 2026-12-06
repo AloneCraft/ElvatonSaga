@@ -386,8 +386,10 @@ public:
 
 	// 町の中にいるか（場面を地上と町で切り替える）。
 	void SetPlace(bool bInTown);
-	// いまの場面（Field・Town・Battle）と、その場面の曲の名前（装置が無くても決まる）。
-	FName GetScene() const { return EvsAudio::SceneOf(bInBattle, bInTown); }
+	// 題名の画面か、そのうちゲームオーバーの後か（題名とゲームオーバーの曲に切り替える）。ゲームの側が、画面の状態を読んで知らせる。
+	void SetScreen(bool bOnTitle, bool bAfterGameOver);
+	// いまの場面（Field・Town・Battle・Title・GameOver）と、その場面の曲の名前（装置が無くても決まる）。
+	FName GetScene() const { return EvsAudio::SceneOf(bInBattle, bInTown, bOnTitle, bGameOver); }
 	FName GetCurrentMusic() const { return CurrentMusic; }
 	// 曲が装置で実際に鳴っているか。
 	bool IsMusicPlaying() const;
@@ -440,4 +442,6 @@ private:
 	int32 RequestCount = 0;
 	bool bInBattle = false;
 	bool bInTown = false;
+	bool bOnTitle = false;
+	bool bGameOver = false;
 };

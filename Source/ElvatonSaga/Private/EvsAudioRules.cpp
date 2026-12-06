@@ -28,7 +28,7 @@ namespace EvsAudio
 
 	const TArray<FName>& RequiredScenes()
 	{
-		static const TArray<FName> Scenes = { TEXT("Field"), TEXT("Town"), TEXT("Battle") };
+		static const TArray<FName> Scenes = { TEXT("Field"), TEXT("Town"), TEXT("Battle"), TEXT("Title"), TEXT("GameOver") };
 		return Scenes;
 	}
 
@@ -51,8 +51,12 @@ namespace EvsAudio
 		return (Package.Mid(SlashAt + 1) == Object && !Object.Contains(TEXT("."))) ? Package : FString();
 	}
 
-	FName SceneOf(bool bInBattle, bool bInTown)
+	FName SceneOf(bool bInBattle, bool bInTown, bool bOnTitle, bool bGameOver)
 	{
+		if (bOnTitle)
+		{
+			return bGameOver ? FName(TEXT("GameOver")) : FName(TEXT("Title"));
+		}
 		return bInBattle ? FName(TEXT("Battle")) : (bInTown ? FName(TEXT("Town")) : FName(TEXT("Field")));
 	}
 

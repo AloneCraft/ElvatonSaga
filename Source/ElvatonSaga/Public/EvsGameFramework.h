@@ -633,6 +633,10 @@ private:
 	EvsTravel::FFlightPlan FlightPlan;
 	double FlightElapsedSec = 0.0;
 	FTSTicker::FDelegateHandle FlightTicker;
+	// 曲の場面（町・題名・ゲームオーバー）を、いまの画面と主人公の場所から音の仕組みへ知らせる（読むだけ。画面の処理は変えない）。
+	// 題名の間はゲームの時間が止まるので、止まらない時計（FTSTicker）で見る。
+	void UpdateAudioScene() const;
+	FTSTicker::FDelegateHandle AudioSceneTicker;
 	TMap<int32, double> FlightCompanionZOffsetCm;	// 仲間の単位ID → 主人公の足元との高さの差（飛ぶ前）
 	int32 PendingFlyCasterPerson = 0;	// フライの行き先を選んでいる間の、唱える人
 	FName PendingFlyRegisterTown;		// 「どの町を消すか」を選んでいる間の、新しく登録する町
