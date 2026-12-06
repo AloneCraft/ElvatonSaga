@@ -55,6 +55,15 @@ struct EVSWORLDCORE_API FEvsPaperMapSettings
 	FColor River = FColor(70, 110, 160);		// 川
 	FColor Road = FColor(150, 70, 50);			// 街道
 	FColor TownFill = FColor(196, 70, 58);		// 町の円の中
+
+	// 紙の古び（一人称で広げて見せるための質感。DEC-246）。すべて画素の位置だけから決まる（乱数・時刻を使わない）。0 で無効。値は【仮】。
+	int32 FoldColumns = 2;				// 縦の折り目の本数（2 なら紙が横に 3 つに折れる）
+	int32 FoldRows = 2;					// 横の折り目の本数
+	double FoldStrength = 0.20;			// 折り目の濃さ（暗い線と、両側の明暗）
+	double StainStrength = 0.12;		// しみの濃さ
+	double EdgeWear = 0.35;				// 縁の傷み（縁ほど濃く）
+	FColor StainColor = FColor(150, 108, 58);	// しみの色
+	FColor EdgeWearColor = FColor(96, 66, 38);	// 縁の傷みの色
 };
 
 // 描いた画像。BGRA の画素。行 0 が上（北）。
