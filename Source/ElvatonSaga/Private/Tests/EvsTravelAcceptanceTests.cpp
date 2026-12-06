@@ -150,7 +150,7 @@ bool FEvsTvlRulesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("高台でも、進む高さは地面より余裕の分だけ上"), FMath::IsNearlyEqual(High.CruiseZCm, 20000.0 + FlightClearanceCm, 1.0) && FlightPosition(High, High.RiseSec + 0.1).Z > 20000.0);
 	}
 
-	// 画面の行：保管所は 3 行、ギルドは 2 行。選びの画面は登録した町の数だけ。
+	// 画面の行：保管所は 3 行、ギルドは 4 行。選びの画面は登録した町の数だけ。
 	FEvsScreenFlowState Screen;
 	Screen.Screen = EEvsScreen::Playing;
 	TestFalse(TEXT("町が 0 か所の行き先の選びは開けない"), EvsScreenFlow::OpenFlyTownChoice(Screen, 0));
@@ -163,8 +163,8 @@ bool FEvsTvlRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("選びの中から、さらに切り替えることはできない"), EvsScreenFlow::SwitchToFlyReplace(Screen, 3));
 	TestTrue(TEXT("選びをやめると、保管所の行へ戻る"), EvsScreenFlow::BackToGuildRoot(Screen) && Screen.GuildPane == EEvsGuildPane::Root && Screen.GuildCursor == EvsScreenFlow::VaultFlyRow);
 	TestTrue(TEXT("閉じると遊びへ戻り、保管所の状態も消える"), EvsScreenFlow::CloseGuildMenu(Screen) && Screen.Screen == EEvsScreen::Playing && !Screen.bGuildVault);
-	TestTrue(TEXT("ギルドの選びは 2 行のまま"), EvsScreenFlow::OpenGuildMenu(Screen, TEXT("guild")) && EvsScreenFlow::GuildRowCount(Screen) == 2);
-	TestFalse(TEXT("ギルドの選びは、消す町の選びへ切り替えられない"), EvsScreenFlow::SwitchToFlyReplace(Screen, 3));
+	TestTrue(TEXT("ギルドの選びは 4 行（いきかえらせる・きろくする・ふえにきろくする・フライをとうろくする）"), EvsScreenFlow::OpenGuildMenu(Screen, TEXT("guild")) && EvsScreenFlow::GuildRowCount(Screen) == 4);
+	TestTrue(TEXT("ギルドの選びも、消す町の選びへ切り替えられ、やめるとフライの行へ戻る"), EvsScreenFlow::SwitchToFlyReplace(Screen, 3) && EvsScreenFlow::BackToGuildRoot(Screen) && Screen.GuildCursor == EvsScreenFlow::GuildFlyRow);
 	EvsScreenFlow::CloseGuildMenu(Screen);
 	TestTrue(TEXT("遊んでいるとき、フライの行き先の選びを開ける"), EvsScreenFlow::OpenFlyTownChoice(Screen, 2) && Screen.Screen == EEvsScreen::GuildMenu
 		&& Screen.GuildPane == EEvsGuildPane::FlyTownCast && EvsScreenFlow::GuildRowCount(Screen) == 2);
@@ -244,12 +244,20 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 		Wrapper.DestroyTestWorld(true);
 		return false;
 	}
-	const FVector2D VaultPosM = GameMode->GetScenarioOrigin() + VaultDef->Location;
+	const FVector2D VaultPosM = GameMode->GetServicePositionM(*VaultDef);
+	const FEvsServiceDef* GuildDef = Master->Get().Scenario.Services.FindByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("guild_a") && S.Kind == EEvsServiceKind::Guild; });
+	if (!TestNotNull(TEXT("マジックギルドの定義"), GuildDef))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	const FVector2D GuildPosM = GameMode->GetServicePositionM(*GuildDef);
 
 	// 町は 4 つ。ふだんは保管所から遠い所（円は半径 50m）。Where が 1〜4 なら、その町だけを保管所の位置へ置く（保管所のある町にする）。0 ならどれも保管所の外。
 	const FName Towns[5] = { NAME_None, TEXT("town_1"), TEXT("town_2"), TEXT("town_3"), TEXT("town_4") };
 	const FVector2D FarCenters[5] = { FVector2D::ZeroVector, FVector2D(3000.0, 0.0), FVector2D(-3000.0, 0.0), FVector2D(0.0, -3000.0), FVector2D(6000.0, 0.0) };
-	auto SetTowns = [GameMode, &Towns, &FarCenters, VaultPosM](int32 Where)
+	auto SetTowns = [GameMode, &Towns, &FarCenters, VaultPosM, GuildPosM](int32 Where)
 	{
 		TArray<EvsTravel::FTownSite> Sites;
 		for (int32 Index = 1; Index <= 4; ++Index)
@@ -257,7 +265,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 			EvsTravel::FTownSite Site;
 			Site.Id = Towns[Index];
 			Site.Name = FString::Printf(TEXT("町%d"), Index);
-			Site.Center = Index == Where ? VaultPosM : FarCenters[Index];
+			Site.Center = Index == Where ? VaultPosM : (Index == -Where ? GuildPosM : FarCenters[Index]);
 			Site.RadiusM = 50.0;
 			Sites.Add(Site);
 		}
@@ -515,6 +523,46 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	Flow->CloseGuildMenu();
 	TestTrue(TEXT("選びをやめると、登録は変わらず、ゲームが動き出す"), EvsTravel::FlyTowns(GetFlags()) == TArray<FName>({ Towns[1], Towns[3], Towns[4] }) && Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame());
 	SetTowns(0);
+
+	// マジックギルドでも、同じように笛の記録とフライの登録ができる（SetTowns の負の値は、その町をギルドの位置へ置く）。
+	{
+		const TArray<FName> SavedFlags = GetFlags();
+		Progress->SetFlags({});
+		SetTowns(0);
+		TestTrue(FString::Printf(TEXT("ギルドを使うと 4 行の選びが開く（%s）"), *Message), GameMode->UseService(TEXT("guild_a"), Message)
+			&& Flow->GetState().Screen == EEvsScreen::GuildMenu && !Flow->GetState().bGuildVault && EvsScreenFlow::GuildRowCount(Flow->GetState()) == 4);
+		Flow->SetGuildCursor(EvsScreenFlow::GuildFluteRow);
+		Message.Reset();
+		TestFalse(TEXT("町の外のギルドでは、笛に記録できない"), GameMode->ConfirmGuildMenu(Message));
+		TestFalse(TEXT("理由が出る"), Message.IsEmpty());
+		Flow->SetGuildCursor(EvsScreenFlow::GuildFlyRow);
+		Message.Reset();
+		TestFalse(TEXT("町の外のギルドでは、フライに登録できない"), GameMode->ConfirmGuildMenu(Message));
+		TestEqual(TEXT("何も記録・登録されていない"), GetFlags().Num(), 0);
+		SetTowns(-3);
+		Flow->SetGuildCursor(EvsScreenFlow::GuildFluteRow);
+		TestTrue(FString::Printf(TEXT("町 3 にあるギルドで、笛に記録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message) && EvsTravel::FluteTown(GetFlags()) == Towns[3]);
+		SetTowns(-2);
+		TestTrue(TEXT("町 2 にあるギルドで記録し直すと、上書きされる（笛の記録は 1 か所）"), GameMode->ConfirmGuildMenu(Message) && EvsTravel::FluteTown(GetFlags()) == Towns[2]);
+		Flow->SetGuildCursor(EvsScreenFlow::GuildFlyRow);
+		TestTrue(FString::Printf(TEXT("町 2 をフライに登録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
+		SetTowns(-3);
+		TestTrue(TEXT("町 3 を登録できる"), GameMode->ConfirmGuildMenu(Message));
+		SetTowns(-1);
+		TestTrue(TEXT("町 1 を登録できる（3 か所目）"), GameMode->ConfirmGuildMenu(Message));
+		SetTowns(-4);
+		TestTrue(TEXT("4 か所目は、どれを消すかの選びが開く"), GameMode->ConfirmGuildMenu(Message) && Flow->GetState().GuildPane == EEvsGuildPane::FlyTownReplace && EvsScreenFlow::GuildRowCount(Flow->GetState()) == 3);
+		Flow->SetGuildCursor(0);	// 町 1 を消す
+		TestTrue(TEXT("町 1 を消して町 4 を登録できる。ギルドの選びのフライの行へ戻る"), GameMode->ConfirmGuildMenu(Message)
+			&& EvsTravel::FlyTowns(GetFlags()) == TArray<FName>({ Towns[2], Towns[3], Towns[4] }) && Flow->GetState().GuildPane == EEvsGuildPane::Root && Flow->GetState().GuildCursor == EvsScreenFlow::GuildFlyRow);
+		// ギルドの「いきかえらせる」「きろくする」は、これまでどおり働く。
+		Flow->SetGuildCursor(EvsScreenFlow::GuildSaveRow);
+		TestTrue(TEXT("ギルドの「きろくする」で記録の枠の画面へ移る"), GameMode->ConfirmGuildMenu(Message) && Flow->GetState().Screen == EEvsScreen::SaveSlots);
+		Flow->CloseSaveSlots();
+		TestTrue(TEXT("閉じると遊びへ戻る"), Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame());
+		Progress->SetFlags(SavedFlags);
+		SetTowns(0);
+	}
 
 	// フライを唱える：登録した町から行き先を選び、MP を使って飛ぶ。
 	PutLeader(OpenField);

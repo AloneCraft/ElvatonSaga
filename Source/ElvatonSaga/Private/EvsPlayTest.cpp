@@ -6,6 +6,7 @@
 #include "EvsBattleSubsystem.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "Components/CapsuleComponent.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -1556,7 +1557,27 @@ namespace
 				D = FString::Printf(TEXT("画面 %d・止まっている %d・矢印 %d"), (int32)Screen(), WorldPaused(), PC && PC->ShouldShowMouseCursor());
 				return Screen() == EEvsScreen::Playing && !WorldPaused() && PC && !PC->ShouldShowMouseCursor();
 			}, 0.5 });
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Vault.Name), [this, Vault]() { return M(Vault.Location); }, 150.0, 30.0));
+		// 保管所は始めの町の円の中にある（仮の置き場所）。場面の施設から遠いので、歩かず前へ移る。
+		Steps.Add({ FString::Printf(TEXT("「%s」の前へ移る（始めの町の中。遠いので歩かず移す）"), *Vault.Name),
+			[this, Vault]()
+			{
+				AEvsPlayerCharacter* H = Hero();
+				const AEvsGameMode* Mode = GameMode.Get();
+				if (H && Mode)
+				{
+					const FVector2D At = Mode->GetServicePositionM(Vault) * 100.0 + FVector2D(150.0, 0.0);
+					const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+					const double Ground = G && G->HasTerrain() ? G->GetGroundZ(At.X, At.Y) : H->GetActorLocation().Z;
+					H->SetActorLocation(FVector(At.X, At.Y, Ground + H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+			}, nullptr,
+			[this, Vault](FString& D)
+			{
+				const AEvsGameMode* Mode = GameMode.Get();
+				const double Dist = Mode ? FVector2D::Distance(HeroPos(), Mode->GetServicePositionM(Vault) * 100.0) : -1.0;
+				D = FString::Printf(TEXT("保管所まで %.0fcm"), Dist);
+				return Mode && Dist < 250.0;
+			}, 0.5 });
 		Steps.Add({ TEXT("E で保管所を使うと「なにを しますか？」が出て、ゲームが止まる"),
 			[this, Potion]() { SavedPos = HeroPos(); SavedGold = Gold(); SavedPotions = ItemCount(Potion); Tap(EKeys::E); }, nullptr,
 			[this](FString& D)

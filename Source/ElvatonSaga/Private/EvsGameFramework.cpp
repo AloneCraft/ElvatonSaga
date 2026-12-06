@@ -2407,8 +2407,15 @@ void AEvsGameMode::BuildScene()
 	ScenarioOrigin = FVector2D::ZeroVector;
 	// 笛・フライの行き先と、町に入った記録に使う町の円（世界のレベルの町の目印。コードで作る小さな地形には町が無い）。
 	TravelTowns.Reset();
+	bHasStartTown = false;
 	if (LevelInfo)
 	{
+		if (const FEvsTownAnchor* StartAnchor = LevelInfo->FindTown(LevelInfo->StartTownId))
+		{
+			bHasStartTown = true;
+			StartTownId = FName(*StartAnchor->TownId);
+			StartTownPlazaM = StartAnchor->PlazaM;
+		}
 		for (const FEvsTownAnchor& Anchor : LevelInfo->Towns)
 		{
 			EvsTravel::FTownSite Site;
@@ -2528,7 +2535,8 @@ void AEvsGameMode::SpawnServices()
 	Services.Reset();
 	for (const FEvsServiceDef& Def : Master->Get().Scenario.Services)
 	{
-		FVector Location((ScenarioOrigin.X + Def.Location.X) * 100.0, (ScenarioOrigin.Y + Def.Location.Y) * 100.0, 0.0);
+		const FVector2D PlaceM = GetServicePositionM(Def);
+		FVector Location(PlaceM.X * 100.0, PlaceM.Y * 100.0, 0.0);
 		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 110.0;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -3499,12 +3507,23 @@ FString AEvsGameMode::DescribeFluteTown() const
 
 namespace
 {
-	// 魂の保管所の定義（種類が違う・無ければ nullptr）。
+	// 笛の記録・フライの登録ができる施設の定義：魂の保管所とマジックギルド（種類が違う・無ければ nullptr）。
 	const FEvsServiceDef* EvsFindVault(const UEvsMasterDataSubsystem* Master, FName VaultId)
 	{
 		const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([VaultId](const FEvsServiceDef& S) { return S.Id == VaultId; }) : nullptr;
-		return Def && Def->Kind == EEvsServiceKind::SoulVault ? Def : nullptr;
+		return Def && (Def->Kind == EEvsServiceKind::SoulVault || Def->Kind == EEvsServiceKind::Guild) ? Def : nullptr;
 	}
+}
+
+FVector2D AEvsGameMode::GetServicePositionM(const FEvsServiceDef& Def) const
+{
+	return (Def.AtStartTown && bHasStartTown ? StartTownPlazaM : ScenarioOrigin) + Def.Location;
+}
+
+FName AEvsGameMode::GetServiceTownId(const FEvsServiceDef& Def) const
+{
+	const FName Explicit = !Def.Town.IsNone() ? Def.Town : (Def.AtStartTown && bHasStartTown ? StartTownId : NAME_None);
+	return EvsTravel::TownOfVault(Explicit, GetServicePositionM(Def), TravelTowns);
 }
 
 bool AEvsGameMode::RecordFluteAtVault(FName VaultId, FString& OutMessage)
@@ -3517,10 +3536,10 @@ bool AEvsGameMode::RecordFluteAtVault(FName VaultId, FString& OutMessage)
 		OutMessage = TEXT("いまは使えません");
 		return false;
 	}
-	const FName Town = EvsTravel::TownOfVault(Vault->Town, ScenarioOrigin + Vault->Location, TravelTowns);
+	const FName Town = GetServiceTownId(*Vault);
 	if (Town.IsNone())
 	{
-		OutMessage = Vault->Name + TEXT("：この保管所は町の中にないので、笛に記録できない");
+		OutMessage = Vault->Name + TEXT("：ここは町の中にないので、笛に記録できない");
 		return false;
 	}
 	TArray<FName> Flags;
@@ -3544,10 +3563,10 @@ bool AEvsGameMode::RegisterFlyAtVault(FName VaultId, FString& OutMessage)
 		OutMessage = TEXT("いまは使えません");
 		return false;
 	}
-	const FName Town = EvsTravel::TownOfVault(Vault->Town, ScenarioOrigin + Vault->Location, TravelTowns);
+	const FName Town = GetServiceTownId(*Vault);
 	if (Town.IsNone())
 	{
-		OutMessage = Vault->Name + TEXT("：この保管所は町の中にないので、フライに登録できない");
+		OutMessage = Vault->Name + TEXT("：ここは町の中にないので、フライに登録できない");
 		return false;
 	}
 	TArray<FName> Flags;
@@ -4266,6 +4285,14 @@ bool AEvsGameMode::ConfirmGuildMenu(FString& OutMessage)
 		}
 		OutMessage = TEXT("どこに きろくしますか？");
 		return true;
+	}
+	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildFluteRow)
+	{
+		return RecordFluteAtVault(Flow->GetState().GuildId, OutMessage);
+	}
+	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildFlyRow)
+	{
+		return RegisterFlyAtVault(Flow->GetState().GuildId, OutMessage);
 	}
 	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildSaveRow)
 	{

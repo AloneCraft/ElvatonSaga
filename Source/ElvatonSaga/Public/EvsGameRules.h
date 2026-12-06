@@ -623,11 +623,14 @@ namespace EvsScreenFlow
 	// マジックギルドの選択（DEC-190）：遊んでいるときだけ開ける。↑↓ で 2 つを回る。閉じると遊びへ戻る。
 	inline constexpr int32 GuildReviveRow = 0;
 	inline constexpr int32 GuildSaveRow = 1;
+	// マジックギルドの、笛の記録・フライの登録の行（魂の保管所と同じ働き）。
+	inline constexpr int32 GuildFluteRow = 2;
+	inline constexpr int32 GuildFlyRow = 3;
 	// 魂の保管所の行（bGuildVault のとき。GuildCursor の値）。
 	inline constexpr int32 VaultSaveRow = 0;
 	inline constexpr int32 VaultFluteRow = 1;
 	inline constexpr int32 VaultFlyRow = 2;
-	// bVault が真なら、魂の保管所の選択（3 つの行）。偽ならマジックギルド（2 つの行）。
+	// bVault が真なら、魂の保管所の選択（3 つの行）。偽ならマジックギルド（4 つの行：いきかえらせる・きろくする・ふえにきろくする・フライをとうろくする）。
 	ELVATONSAGA_API bool OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId, bool bVault = false);
 	ELVATONSAGA_API bool CloseGuildMenu(FEvsScreenFlowState& State);
 	// 行を回る。端で反対の端へ回る。行の数は GuildRowCount。
@@ -635,7 +638,7 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API int32 GuildRowCount(const FEvsScreenFlowState& State);
 	// フライの行き先（FlyTownCast）を選ぶ画面を、遊んでいるときに開く。Count は登録した町の数（1 以上）。
 	ELVATONSAGA_API bool OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count);
-	// 開いている保管所の選択を、「どの町を消すか」の選び（FlyTownReplace）へ切り替える。
+	// 開いている保管所・ギルドの選択を、「どの町を消すか」の選び（FlyTownReplace）へ切り替える。
 	ELVATONSAGA_API bool SwitchToFlyReplace(FEvsScreenFlowState& State, int32 Count);
 	// 保管所の選択の最初の行へ戻す（選びをやめたとき）。
 	ELVATONSAGA_API bool BackToGuildRoot(FEvsScreenFlowState& State);

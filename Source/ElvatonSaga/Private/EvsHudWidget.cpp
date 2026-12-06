@@ -663,7 +663,10 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([GuildId](const FEvsServiceDef& S) { return S.Id == GuildId; }) : nullptr;
 		const int32 Down = Party ? EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down) : 0;
 		OutHeader = FString::Printf(TEXT("%s\nなにを しますか？\n　しょじきん　%d G"), Def ? *Def->Name : TEXT("マジックギルド"), Inventory ? Inventory->GetState().Gold : 0);
-		OutRows = { FString::Printf(TEXT("いきかえらせる（1 人 %d G・戦闘不能 %d 人）"), Def ? Def->Price : 0, Down), TEXT("きろくする") };
+		const FString GuildFlute = GameMode ? GameMode->DescribeFluteTown() : FString();
+		OutRows = { FString::Printf(TEXT("いきかえらせる（1 人 %d G・戦闘不能 %d 人）"), Def ? Def->Price : 0, Down), TEXT("きろくする"),
+			FString::Printf(TEXT("ふえに きろくする（いま：%s）"), GuildFlute.IsEmpty() ? TEXT("なし") : *GuildFlute),
+			FString::Printf(TEXT("フライを とうろくする（%d / %d）"), GameMode ? GameMode->DescribeFlyTowns().Num() : 0, EvsTravel::MaxFlyTowns) };
 		OutSelected = State.GuildCursor;
 		OutFooter = TEXT("クリック・Enter きめる / ↑↓ えらぶ / 右クリック・Esc でる（この間はゲームが止まる）");
 		return EChoiceBox::Main;

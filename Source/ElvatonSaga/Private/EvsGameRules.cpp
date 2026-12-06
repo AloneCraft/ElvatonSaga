@@ -2233,7 +2233,7 @@ int32 EvsScreenFlow::GuildRowCount(const FEvsScreenFlowState& State)
 	{
 		return State.GuildChoiceCount;
 	}
-	return State.bGuildVault ? 3 : 2;
+	return State.bGuildVault ? 3 : 4;
 }
 
 bool EvsScreenFlow::MoveGuildCursor(FEvsScreenFlowState& State, int32 Direction)
@@ -2264,7 +2264,7 @@ bool EvsScreenFlow::OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count)
 
 bool EvsScreenFlow::SwitchToFlyReplace(FEvsScreenFlowState& State, int32 Count)
 {
-	if (State.Screen != EEvsScreen::GuildMenu || !State.bGuildVault || State.GuildPane != EEvsGuildPane::Root || Count <= 0)
+	if (State.Screen != EEvsScreen::GuildMenu || State.GuildId.IsNone() || State.GuildPane != EEvsGuildPane::Root || Count <= 0)
 	{
 		return false;
 	}
@@ -2282,7 +2282,7 @@ bool EvsScreenFlow::BackToGuildRoot(FEvsScreenFlowState& State)
 	}
 	State.GuildPane = EEvsGuildPane::Root;
 	State.GuildChoiceCount = 0;
-	State.GuildCursor = EvsScreenFlow::VaultFlyRow;
+	State.GuildCursor = State.bGuildVault ? EvsScreenFlow::VaultFlyRow : EvsScreenFlow::GuildFlyRow;
 	return true;
 }
 

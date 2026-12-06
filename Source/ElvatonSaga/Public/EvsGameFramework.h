@@ -483,7 +483,11 @@ public:
 	EEvsPlaceKind GetCurrentPlaceKind() const;
 	// 町の名前（円の一覧から。無ければ ID のまま）。
 	FString GetTownName(FName TownId) const;
-	// 魂の保管所の選び（保管所を使うと開く）で決めたとき：きろくする（枠の画面へ）・ふえにきろくする・フライをとうろくする。
+	// 施設の位置（m。世界の座標）：始めの町に置く施設（AtStartTown）は始めの町の広場から、それ以外は場面の基準から。
+	FVector2D GetServicePositionM(const FEvsServiceDef& Def) const;
+	// 施設のある町（笛の記録・フライの登録に使う）。町の外なら NAME_None。
+	FName GetServiceTownId(const FEvsServiceDef& Def) const;
+	// 魂の保管所・マジックギルドの選びで決めたとき：きろくする（枠の画面へ）・ふえにきろくする・フライをとうろくする。
 	// 保管所のある町が決まらない（町の外）ときは、記録も登録もせず、理由を入れて false。
 	bool RecordFluteAtVault(FName VaultId, FString& OutMessage);
 	// フライの登録。3 か所が埋まっていて新しい町なら、「どの町を消すか」の選びへ移って true（消す町を選ぶと登録する）。
@@ -571,7 +575,10 @@ private:
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
-	TArray<EvsTravel::FTownSite> TravelTowns;	// 笛・フライの行き先と、保管所の町を決めるのに使う町の円（m）
+	bool bHasStartTown = false;			// 世界のレベルに始めの町がある
+	FName StartTownId;
+	FVector2D StartTownPlazaM = FVector2D::ZeroVector;	// 始めの町の広場の中心（m。世界の座標）
+	TArray<EvsTravel::FTownSite> TravelTowns;	//笛・フライの行き先と、保管所の町を決めるのに使う町の円（m）
 	// 空を飛ぶ（DEC-211）：道のりを作り、画面を「飛んでいる」にして（操作と戦闘を止める）、止まらない時計で進める。町が TravelTowns に無ければ false。
 	bool BeginFlight(FName TownId);
 	// フライを唱える前の確かめ（同行中・覚えている・場所・MP）。唱えられれば、フライの定義・唱える人の単位 ID・いまの MP を返す。

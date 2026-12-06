@@ -872,6 +872,7 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("ギルドの選択を開ける"), EvsScreenFlow::OpenGuildMenu(Slots, TEXT("guild_a")) && Slots.Screen == EEvsScreen::GuildMenu && Slots.GuildCursor == EvsScreenFlow::GuildReviveRow);
 		TestFalse(TEXT("ギルドの選択では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(Slots));
 		TestTrue(TEXT("↓ で「きろくする」"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildSaveRow);
+		TestTrue(TEXT("↓ で「ふえにきろくする」、さらに「フライをとうろくする」（4 行）"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildFluteRow && EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildFlyRow);
 		TestTrue(TEXT("↓ でまた「いきかえらせる」"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildReviveRow);
 		TestTrue(TEXT("閉じると遊びへ戻る"), EvsScreenFlow::CloseGuildMenu(Slots) && Slots.Screen == EEvsScreen::Playing && Slots.GuildId.IsNone());
 		TestFalse(TEXT("遊んでいる間は題名へ戻れない（メニューの設定から戻る）"), EvsScreenFlow::ReturnToTitle(Slots));

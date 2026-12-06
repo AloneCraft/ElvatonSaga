@@ -410,9 +410,10 @@
       "id": "vault_a",
       "name": "たましいのほかんじょ",
       "kind": "SoulVault",
+      "atStartTown": true,
       "location": {
-        "x": -25,
-        "y": 10
+        "x": 6,
+        "y": 0
       },
       "items": [],
       "price": 0,
