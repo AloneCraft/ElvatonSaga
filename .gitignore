@@ -18,3 +18,7 @@ Plugins/*/Intermediate/
 Build/*/FileOpenOrder/
 # 作業用
 Work/
+
+# Python が自動で作る一時ファイル
+__pycache__/
+*.pyc
