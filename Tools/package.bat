@@ -14,6 +14,9 @@ set SUFFIX=
 if /I "%CONFIG%"=="Development" set CONFIG=Development
 if /I "%CONFIG%"=="Shipping" set CONFIG=Shipping
 if "%CONFIG%"=="Shipping" set SUFFIX=-Shipping
+rem Shipping leaves out the debug files (.pdb). The inspection fails a Shipping package that has them.
+set EXTRA_UAT=
+if "%CONFIG%"=="Shipping" set EXTRA_UAT=-nodebuginfo
 if "%CONFIG%"=="Development" goto configok
 if "%CONFIG%"=="Shipping" goto configok
 echo 構成は Development か Shipping を指定してください：%CONFIG%
@@ -28,7 +31,7 @@ echo 途中でこの窓を閉じると、書き出しが止まります。
 echo 書き出し先：%OUT%
 echo 記録：%LOG%
 echo.
-call "G:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="%~dp0..\ElvatonSaga.uproject" -platform=Win64 -clientconfig=%CONFIG% -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output -nop4 -nocompileeditor -skipbuildeditor -ubtargs="-MaxParallelActions=%EVS_BUILD_JOBS%" 2>&1 | powershell -NoProfile -Command "$w = New-Object IO.StreamWriter($env:LOG, $false, (New-Object Text.UTF8Encoding $false)); try { $input | ForEach-Object { $_; $w.WriteLine($_); $w.Flush() } } finally { $w.Close() }"
+call "G:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="%~dp0..\ElvatonSaga.uproject" -platform=Win64 -clientconfig=%CONFIG% %EXTRA_UAT% -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output -nop4 -nocompileeditor -skipbuildeditor -ubtargs="-MaxParallelActions=%EVS_BUILD_JOBS%" 2>&1 | powershell -NoProfile -Command "$w = New-Object IO.StreamWriter($env:LOG, $false, (New-Object Text.UTF8Encoding $false)); try { $input | ForEach-Object { $_; $w.WriteLine($_); $w.Flush() } } finally { $w.Close() }"
 set RESULT=0
 findstr /C:"BUILD SUCCESSFUL" "%LOG%" >nul
 if errorlevel 1 set RESULT=1
