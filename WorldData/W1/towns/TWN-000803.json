@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000803",
+  "name": "アイスパレス",
+  "center":
+  {
+    "x": 216.56200000000001,
+    "y": 2996.4380000000001
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 804,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

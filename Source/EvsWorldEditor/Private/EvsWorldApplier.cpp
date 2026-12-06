@@ -178,7 +178,9 @@ namespace
 					Best = &A;
 				}
 			}
-			Info->StartTownId = Best ? Best->TownId : FString();
+			// 文書が始めの町を指定していればそれ（Validate が、指定が文書の町であることを保証する）。無ければ上の決まり。
+			const bool bDesignated = !Doc.Start.TownId.IsEmpty() && Info->Towns.ContainsByPredicate([&Doc](const FEvsTownAnchor& A) { return A.TownId == Doc.Start.TownId; });
+			Info->StartTownId = bDesignated ? Doc.Start.TownId : (Best ? Best->TownId : FString());
 		}
 		Info->bHasScenarioField = false;
 		for (const FEvsProtectArea& Area : Doc.Protect.Areas)

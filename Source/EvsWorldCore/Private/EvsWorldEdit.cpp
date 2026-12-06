@@ -302,6 +302,10 @@ bool EvsWorldEditImpl::RemoveTown(FEvsWorldDoc& Doc, const FString& TownId, TArr
 		}
 		Other.Gates.RemoveAll([&RemovedConnections](const FEvsGateDef& G) { return RemovedConnections.Contains(G.ConnectionId); });
 	}
+	if (Doc.Start.TownId == TownId)
+	{
+		Doc.Start.TownId.Reset();	// 消えた町は始めの町ではなくなる
+	}
 	OutRemovedIds = MoveTemp(Removed);
 	return true;
 }
@@ -413,6 +417,17 @@ bool EvsWorldEdit::RemoveConnection(FEvsWorldDoc& Doc, const FString& Connection
 	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::RemoveConnection(Work, ConnectionId, OutError); });
 }
 
+bool EvsWorldEdit::SetStartTown(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError)
+{
+	if (!TownId.IsEmpty() && !Doc.FindTown(TownId))
+	{
+		OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+		return false;
+	}
+	Doc.Start.TownId = TownId;
+	return true;
+}
+
 bool EvsWorldEdit::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos)
 {
 	const FEvsTownDef* Town = Doc.FindTown(TownId);
@@ -475,6 +490,16 @@ bool EvsWorldEdit::SetTown(FEvsWorldDoc& Doc, const FString& TownId, const FTown
 		{
 			OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
 			return false;
+		}
+		if (Settings.Name.IsSet())
+		{
+			const FString Name = Settings.Name.GetValue().TrimStartAndEnd();
+			if (Name.IsEmpty() || Name.Len() > 64)
+			{
+				OutError = TEXT("町の名前は 1〜64 文字です");
+				return false;
+			}
+			Town->Name = Name;
 		}
 		if (Settings.RadiusM.IsSet())
 		{

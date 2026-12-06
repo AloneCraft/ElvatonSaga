@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000801",
+  "name": "サイナス城下",
+  "center":
+  {
+    "x": -933.18799999999999,
+    "y": -3768.1880000000001
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 802,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}

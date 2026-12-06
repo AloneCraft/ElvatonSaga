@@ -265,6 +265,10 @@ bool UEvsWorldEditorSubsystem::PlaceScenarioField(FString& OutSummary, FString& 
 			Start = &Town;
 		}
 	}
+	if (!Doc.Start.TownId.IsEmpty())
+	{
+		if (const FEvsTownDef* Designated = Doc.FindTown(Doc.Start.TownId)) { Start = Designated; }	// 指定があればそれ（世界情報と同じ）
+	}
 	if (!Start)
 	{
 		OutError = TEXT("町がありません");

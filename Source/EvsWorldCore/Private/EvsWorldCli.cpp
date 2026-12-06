@@ -129,6 +129,8 @@ namespace
 			}
 			double Seed = 0.0;
 			if (Op->TryGetNumberField(TEXT("seed"), Seed)) { Settings.Seed = static_cast<int64>(Seed); }
+			FString TownName;
+			if (Op->TryGetStringField(TEXT("name"), TownName)) { Settings.Name = TownName; }
 			return EvsWorldEdit::SetTown(Doc, Id, Settings, OutError);
 		}
 		if (Kind == TEXT("moveRiverPoint"))
@@ -148,8 +150,18 @@ namespace
 		{
 			FVector2D Center;
 			if (!EvsCliVec(Op, TEXT("center"), Center)) { OutError = TEXT("center がありません"); return false; }
-			return EvsWorldEdit::AddTown(Doc, Center, Num(TEXT("radiusM"), 120.0), Ignored, OutError);
+			FString NewTownId;
+			if (!EvsWorldEdit::AddTown(Doc, Center, Num(TEXT("radiusM"), 120.0), NewTownId, OutError)) { return false; }
+			// name があれば、足した町の名前にする（足した町は ID が名前）。
+			if (!Str(TEXT("name")).IsEmpty())
+			{
+				EvsWorldEdit::FTownSettings Named;
+				Named.Name = Str(TEXT("name"));
+				return EvsWorldEdit::SetTown(Doc, NewTownId, Named, OutError);
+			}
+			return true;
 		}
+		if (Kind == TEXT("setStartTown")) { return EvsWorldEdit::SetStartTown(Doc, Id, OutError); }
 		if (Kind == TEXT("removeTown")) { TArray<FString> Removed; return EvsWorldEdit::RemoveTown(Doc, Id, Removed, OutError); }
 		if (Kind == TEXT("relayoutTown")) { return EvsWorldEdit::RelayoutTown(Doc, Id, OutError); }
 		if (Kind == TEXT("resetGates")) { return EvsWorldEdit::ResetGates(Doc, Id, OutError); }

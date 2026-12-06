@@ -1,45 +1,6 @@
 {
   "connections": [
     {
-      "id": "CON-000384",
-      "fromTown": "TWN-000032",
-      "toTown": "TWN-000033",
-      "widthM": 6,
-      "waypoints": [],
-      "hasBridgeAt": false,
-      "bridgeAt":
-      {
-        "x": 0,
-        "y": 0
-      }
-    },
-    {
-      "id": "CON-000410",
-      "fromTown": "TWN-000032",
-      "toTown": "TWN-000035",
-      "widthM": 6,
-      "waypoints": [],
-      "hasBridgeAt": false,
-      "bridgeAt":
-      {
-        "x": 0,
-        "y": 0
-      }
-    },
-    {
-      "id": "CON-000428",
-      "fromTown": "TWN-000041",
-      "toTown": "TWN-000042",
-      "widthM": 6,
-      "waypoints": [],
-      "hasBridgeAt": false,
-      "bridgeAt":
-      {
-        "x": 0,
-        "y": 0
-      }
-    },
-    {
       "id": "CON-000453",
       "fromTown": "TWN-000018",
       "toTown": "TWN-000019",
@@ -53,35 +14,9 @@
       }
     },
     {
-      "id": "CON-000475",
-      "fromTown": "TWN-000036",
-      "toTown": "TWN-000042",
-      "widthM": 6,
-      "waypoints": [],
-      "hasBridgeAt": false,
-      "bridgeAt":
-      {
-        "x": 0,
-        "y": 0
-      }
-    },
-    {
       "id": "CON-000493",
       "fromTown": "TWN-000019",
       "toTown": "TWN-000020",
-      "widthM": 6,
-      "waypoints": [],
-      "hasBridgeAt": false,
-      "bridgeAt":
-      {
-        "x": 0,
-        "y": 0
-      }
-    },
-    {
-      "id": "CON-000513",
-      "fromTown": "TWN-000002",
-      "toTown": "TWN-000008",
       "widthM": 6,
       "waypoints": [],
       "hasBridgeAt": false,
@@ -222,9 +157,9 @@
       }
     },
     {
-      "id": "CON-000749",
-      "fromTown": "TWN-000033",
-      "toTown": "TWN-000035",
+      "id": "CON-000763",
+      "fromTown": "TWN-000025",
+      "toTown": "TWN-000037",
       "widthM": 6,
       "waypoints": [],
       "hasBridgeAt": false,
@@ -235,9 +170,35 @@
       }
     },
     {
-      "id": "CON-000763",
-      "fromTown": "TWN-000025",
+      "id": "CON-000806",
+      "fromTown": "TWN-000801",
+      "toTown": "TWN-000026",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000807",
+      "fromTown": "TWN-000801",
       "toTown": "TWN-000037",
+      "widthM": 6,
+      "waypoints": [],
+      "hasBridgeAt": false,
+      "bridgeAt":
+      {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "CON-000808",
+      "fromTown": "TWN-000802",
+      "toTown": "TWN-000803",
       "widthM": 6,
       "waypoints": [],
       "hasBridgeAt": false,
