@@ -3891,3 +3891,109 @@ bool EvsTravel::CanCastFly(const FEvsPartyMember& Caster, bool bLearned, const F
 	}
 	return true;
 }
+
+int32 EvsTravel::FindDungeonAt(const FVector2D& PosM, const TArray<FDungeonSite>& Dungeons)
+{
+	int32 Best = INDEX_NONE;
+	double BestDistSq = 0.0;
+	for (int32 Index = 0; Index < Dungeons.Num(); ++Index)
+	{
+		const double DistSq = FVector2D::DistSquared(PosM, Dungeons[Index].Center);
+		if (Dungeons[Index].RadiusM > 0.0 && DistSq <= FMath::Square(Dungeons[Index].RadiusM) && (Best == INDEX_NONE || DistSq < BestDistSq))
+		{
+			Best = Index;
+			BestDistSq = DistSq;
+		}
+	}
+	return Best;
+}
+
+namespace
+{
+	const TCHAR* const EvsTravelEntrancePrefix = TEXT("dungeon.entrance.");
+}
+
+bool EvsTravel::EntranceOf(const TArray<FName>& Flags, FVector2D& OutPosCm)
+{
+	const FString Head(EvsTravelEntrancePrefix);
+	for (const FName Flag : Flags)
+	{
+		const FString Text = Flag.ToString();
+		FString XText;
+		FString YText;
+		if (Text.StartsWith(Head) && Text.RightChop(Head.Len()).Split(TEXT("."), &XText, &YText) && XText.IsNumeric() && YText.IsNumeric())
+		{
+			OutPosCm = FVector2D(FCString::Atod(*XText), FCString::Atod(*YText));
+			return true;
+		}
+	}
+	return false;
+}
+
+void EvsTravel::RememberEntrance(TArray<FName>& Flags, const FVector2D& PosCm)
+{
+	ForgetEntrance(Flags);	// 入口は 1 つ：置き換え
+	Flags.AddUnique(FName(*FString::Printf(TEXT("%s%d.%d"), EvsTravelEntrancePrefix, FMath::RoundToInt(PosCm.X), FMath::RoundToInt(PosCm.Y))));
+}
+
+bool EvsTravel::ForgetEntrance(TArray<FName>& Flags)
+{
+	const FString Head(EvsTravelEntrancePrefix);
+	return Flags.RemoveAll([&Head](const FName& Flag) { return Flag.ToString().StartsWith(Head); }) > 0;
+}
+
+bool EvsTravel::FEntranceWatch::Observe(bool bInDungeon, const FVector2D& PosCm, TArray<FName>& Flags)
+{
+	if (!bInDungeon)
+	{
+		bHasOutside = true;
+		LastOutsideCm = PosCm;
+		bWasInside = false;
+		return ForgetEntrance(Flags);
+	}
+	if (bWasInside)
+	{
+		return false;
+	}
+	bWasInside = true;
+	if (!bHasOutside)
+	{
+		return false;	// 外の位置を知らない（最初から中）。保存から戻した印があれば、そのまま使う
+	}
+	RememberEntrance(Flags, LastOutsideCm);
+	return true;
+}
+
+bool EvsTravel::CanCastStep(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutError)
+{
+	if (Spell.Travel != FName(TEXT("Step")))
+	{
+		OutError = TEXT("ステップではありません");
+		return false;
+	}
+	if (Caster.State != EEvsMemberState::Active)
+	{
+		OutError = FString::Printf(TEXT("%s は いま 魔法を 唱えられない"), *Caster.Name);
+		return false;
+	}
+	if (!bLearned)
+	{
+		OutError = TEXT("ステップを まだ 覚えていない");
+		return false;
+	}
+	if (!CanUse(EEvsTravelTool::Step, Kind, OutError))
+	{
+		return false;
+	}
+	if (!bHasDungeonEntrance)
+	{
+		OutError = TEXT("入ってきた入口が分からないので、ステップを 使えない");
+		return false;
+	}
+	if (CurrentMp < Spell.MpCost)
+	{
+		OutError = FString::Printf(TEXT("MP が足りない（ステップは %d 要る）"), FMath::CeilToInt(Spell.MpCost));
+		return false;
+	}
+	return true;
+}
