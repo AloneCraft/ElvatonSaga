@@ -179,6 +179,21 @@ bool FEvsEditorSubsystemTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestFalse(TEXT("開いた直後は未保存の変更がない"), Subsystem->IsDirty());
+	// 検査の流れには参照の検査（切れ・種類違い・別の町）が入る。正しい T1 では文書と参照の誤り（CHK-01）が出ない。
+	{
+		const FEvsCheckReport& Report = Subsystem->RunCheck();
+		TestTrue(TEXT("検査を実行した"), Report.bRan);
+		int32 RefErrors = 0;
+		for (const FEvsCheckIssue& Issue : Report.Issues)
+		{
+			if (Issue.CheckId == TEXT("CHK-01") && Issue.Severity == EEvsCheckSeverity::Error)
+			{
+				++RefErrors;
+				AddInfo(Issue.Message);
+			}
+		}
+		TestEqual(TEXT("T1 に文書と参照の誤りが無い"), RefErrors, 0);
+	}
 	const FString TownId = Subsystem->GetDoc().Towns[0].Id;
 	{ const bool bAdded = Subsystem->AddBuildingAtFreeSpot(TownId, EEvsBuildingType::Inn, NewId, Error); TestTrue(FString::Printf(TEXT("空いている場所へ建物を足せる（理由：%s）"), *Error), bAdded); }
 	TestTrue(TEXT("足すと未保存の変更になる"), Subsystem->IsDirty());

@@ -585,6 +585,12 @@ namespace EvsEditorSubsystemImpl
 			}
 			return Report;
 		}
+		// 参照の切れ・種類違い・別の町を指す参照（CHK-01 の詳しい版）。あれば計画の検査には進まない（22.16.01「生成前に検査する」）。
+		Report.Issues = EvsWorldCheck::CheckReferences(Doc);
+		if (Report.Issues.Num() > 0)
+		{
+			return Report;
+		}
 		Report.Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
 		return Report;
 	}
