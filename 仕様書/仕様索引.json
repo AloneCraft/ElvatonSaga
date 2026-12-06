@@ -4728,8 +4728,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/11_天候/02_天候の遷移.md",
-      "sha256": "6648c06b8ab9c8077f3651258cfe963f4bec655448473cd2569440a7adf91548",
-      "size_bytes": 4130
+      "sha256": "5b1cfd847e5ec5f65a7ca41fe7727ae41292ab36f21ea98ab68b8871ac8062d9",
+      "size_bytes": 4133
     },
     {
       "spec_id": "EVS-SPEC-000133",
@@ -4757,8 +4757,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/11_天候/03_地域と地形への適用.md",
-      "sha256": "aace6eab5978b2bac569c78606afe59ae5986d11925d4f49eb60c85fae6c9b60",
-      "size_bytes": 3957
+      "sha256": "415d3afce17ba4af90452359e5f7c5977a533f7d45cdf324b12deb3bf66a89fb",
+      "size_bytes": 4167
     },
     {
       "spec_id": "EVS-SPEC-000134",
@@ -7784,8 +7784,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/01_戦闘開始・終了/03_勝利・敗北・撤退.md",
-      "sha256": "f46c05f77008c928bd96164e9f4547a40b1ee8ba0ea65b58ff609cd06d9c1f9d",
-      "size_bytes": 5139
+      "sha256": "c6f52d231e6ef179a658301a14be296cffd161a2fd18acc8c8cedb69b2bdbeff",
+      "size_bytes": 5449
     },
     {
       "spec_id": "EVS-SPEC-000233",
@@ -17188,7 +17188,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001281"
@@ -17202,8 +17202,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/12_設定画面/02_変更・適用・取消の操作.md",
-      "sha256": "b6b26a2c8de269262bf5a9719898065dfdfd6aae14ce3e33a010723792052f48",
-      "size_bytes": 4470
+      "sha256": "202abeeedd9f4c52f3d38411e7c87813ce740c7d3adffd36d66100d162b1edba",
+      "size_bytes": 4725
     },
     {
       "spec_id": "EVS-SPEC-000560",
@@ -17302,7 +17302,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001284"
@@ -17317,8 +17317,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/13_アクセシビリティ/02_色以外による情報伝達.md",
-      "sha256": "0a2e9a366b396dbe685136caeb693fc1556a427cacf536d1294df4408dfc0685",
-      "size_bytes": 4040
+      "sha256": "5fa3f34052a6da772a868ce1b1d655039c945c5f4a731e4566fe9e141bacad95",
+      "size_bytes": 4322
     },
     {
       "spec_id": "EVS-SPEC-000564",
@@ -17331,7 +17331,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001285"
@@ -17346,8 +17346,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/13_アクセシビリティ/03_操作・音声情報の補助.md",
-      "sha256": "aee34a347b6056761f8b842957d9ed9392edd6a302f4651c7f7751af4c78db46",
-      "size_bytes": 4121
+      "sha256": "fcdeea0ae0bcec6270d79c8ecf2214bee30833707c77d6e840d339779b5b1d85",
+      "size_bytes": 4288
     },
     {
       "spec_id": "EVS-SPEC-000565",
@@ -17360,7 +17360,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001286"
@@ -17375,8 +17375,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/13_アクセシビリティ/04_演出・点滅の調整.md",
-      "sha256": "93aea53d8cdeb6c9608d94b8d7db9c86992da7dc3773624eae4a24309a1927ab",
-      "size_bytes": 4064
+      "sha256": "19e3e2b1ca5e304d9ec1061f6afc6e0b1b283a19f31613655104000b332b5fe7",
+      "size_bytes": 4281
     },
     {
       "spec_id": "EVS-SPEC-000566",
@@ -23886,7 +23886,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001446"
@@ -23901,8 +23901,8 @@
       ],
       "decision_ids": [],
       "path": "21_配布/02_ビルド/01_構成と生成物.md",
-      "sha256": "e3f2e4706018bb5228185cfe1a3c959c8c5a1b5b4095c43e25f52704ee1154b4",
-      "size_bytes": 4629
+      "sha256": "f5bffa056fcc37e29ceb4f6533de6e4427ff4e5fa03eddf305312dc5b5e98fb8",
+      "size_bytes": 4833
     },
     {
       "spec_id": "EVS-SPEC-000787",
@@ -40143,8 +40143,8 @@
         "DEC-211"
       ],
       "path": "04_ワールド/02_地形/04_説明書の地形（溶岩・流砂・霧の海ほか）.md",
-      "sha256": "12cd998b05e6e48aa0cdd7422d3b4aa3d2c7d45a5d7f98ebfa7d922cfd3a1380",
-      "size_bytes": 4605
+      "sha256": "d84403c8435300360cbebb43fba30187397397945ba1660d323bad9d3d67cfee",
+      "size_bytes": 4857
     },
     {
       "spec_id": "EVS-SPEC-001540",
