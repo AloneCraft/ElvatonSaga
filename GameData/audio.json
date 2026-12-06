@@ -3,6 +3,7 @@
     {
       "id": "sfx_sword",
       "kind": "sfx",
+      "priority": 1,
       "stepSec": 0.03,
       "status": "provisional",
       "asset": "/Game/Evs/Audio/Quartz/Blacksmith_Hit-001.Blacksmith_Hit-001",
@@ -27,6 +28,7 @@
     {
       "id": "sfx_ball",
       "kind": "sfx",
+      "priority": 2,
       "stepSec": 0.025,
       "status": "provisional",
       "asset": "/Game/Evs/Audio/Quartz/Magic_Bolt_01.Magic_Bolt_01",
@@ -44,6 +46,7 @@
     {
       "id": "sfx_spell",
       "kind": "sfx",
+      "priority": 3,
       "stepSec": 0.05,
       "status": "provisional",
       "asset": "/Game/Evs/Audio/Quartz/Magic_Bolt_Fire-001.Magic_Bolt_Fire-001",
@@ -68,6 +71,7 @@
     {
       "id": "sfx_chest",
       "kind": "sfx",
+      "priority": 3,
       "stepSec": 0.07,
       "status": "provisional",
       "asset": "/Game/Evs/Audio/Quartz/Cave_Door_Start.Cave_Door_Start",
@@ -92,6 +96,7 @@
     {
       "id": "sfx_buy",
       "kind": "sfx",
+      "priority": 3,
       "stepSec": 0.05,
       "status": "provisional",
       "asset": "",
@@ -109,6 +114,7 @@
     {
       "id": "sfx_sell",
       "kind": "sfx",
+      "priority": 3,
       "stepSec": 0.05,
       "status": "provisional",
       "asset": "",
@@ -126,6 +132,7 @@
     {
       "id": "sfx_inn",
       "kind": "sfx",
+      "priority": 4,
       "stepSec": 0.1,
       "status": "provisional",
       "asset": "",
@@ -150,6 +157,7 @@
     {
       "id": "sfx_levelup",
       "kind": "sfx",
+      "priority": 5,
       "stepSec": 0.08,
       "status": "provisional",
       "asset": "",
@@ -174,6 +182,7 @@
     {
       "id": "sfx_enemy_down",
       "kind": "sfx",
+      "priority": 4,
       "stepSec": 0.04,
       "status": "provisional",
       "asset": "",
@@ -198,6 +207,7 @@
     {
       "id": "sfx_ally_down",
       "kind": "sfx",
+      "priority": 5,
       "stepSec": 0.1,
       "status": "provisional",
       "asset": "",
@@ -222,6 +232,7 @@
     {
       "id": "sfx_battle_start",
       "kind": "sfx",
+      "priority": 5,
       "stepSec": 0.05,
       "status": "provisional",
       "asset": "",
@@ -246,6 +257,7 @@
     {
       "id": "sfx_battle_end",
       "kind": "sfx",
+      "priority": 4,
       "stepSec": 0.07,
       "status": "provisional",
       "asset": "",
@@ -270,6 +282,7 @@
     {
       "id": "sfx_hit",
       "kind": "sfx",
+      "priority": 1,
       "stepSec": 0.03,
       "status": "provisional",
       "asset": "/Game/Evs/Audio/Quartz/Blacksmith_Hit-002.Blacksmith_Hit-002",
@@ -294,6 +307,7 @@
     {
       "id": "sfx_hurt",
       "kind": "sfx",
+      "priority": 2,
       "stepSec": 0.04,
       "status": "provisional",
       "asset": "",
@@ -318,6 +332,7 @@
     {
       "id": "sfx_menu_ok",
       "kind": "sfx",
+      "priority": 2,
       "stepSec": 0.04,
       "status": "provisional",
       "asset": "",
@@ -335,6 +350,7 @@
     {
       "id": "sfx_menu_cancel",
       "kind": "sfx",
+      "priority": 2,
       "stepSec": 0.04,
       "status": "provisional",
       "asset": "",

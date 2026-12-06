@@ -1647,7 +1647,6 @@ namespace
 		}
 	}
 
-	constexpr int32 MaxActiveSfx = 8;	// 同時に鳴らす効果音の数（超えたら古いものから止める）
 	constexpr double MinSfxIntervalSec = 0.06;	// 同じ効果音を、これより短い間隔では鳴らし直さない（戦闘で毎コマ当たっても鳴りっぱなしにならない）
 }
 
@@ -1803,6 +1802,10 @@ bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
 		return false;	// 立て続けの同じ音は 1 つにまとめる
 	}
 	PruneSfx(Now);
+	if (!MakeRoomForSfx(Cue, Now))
+	{
+		return false;	// 同時に鳴る数の上限で、重要度の高い音を残して、この音を省いた
+	}
 	// 素材があればそれを鳴らす。無ければ譜の合成へ戻る。
 	if (USoundWave* Asset = LoadAsset(Cue))
 	{
@@ -1811,6 +1814,9 @@ bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
 			FEvsActiveSfx AssetActive;
 			AssetActive.Component = AssetComponent;
 			AssetActive.EndTime = Now + (Asset->Duration > 0.f && Asset->Duration < 60.f ? Asset->Duration : 5.0);
+			AssetActive.CueId = Cue.Id;
+			AssetActive.Priority = EvsAudio::ClampSfxPriority(Cue.Priority);
+			AssetActive.StartTime = Now;
 			ActiveSfx.Add(AssetActive);
 			LastSfxTime.Add(Cue.Id, Now);
 			LastSfxSource = EvsAudio::ESource::Asset;
@@ -1840,6 +1846,9 @@ bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
 	FEvsActiveSfx Active;
 	Active.Component = Component;
 	Active.EndTime = Now + LengthSec;
+	Active.CueId = Cue.Id;
+	Active.Priority = EvsAudio::ClampSfxPriority(Cue.Priority);
+	Active.StartTime = Now;
 	ActiveSfx.Add(Active);
 	return true;
 }
@@ -1859,13 +1868,40 @@ void UEvsAudioSubsystem::PruneSfx(double Now)
 			ActiveSfx.RemoveAt(Index);
 		}
 	}
-	while (ActiveSfx.Num() >= MaxActiveSfx)
+}
+
+bool UEvsAudioSubsystem::MakeRoomForSfx(const FEvsAudioCueDef& Cue, double Now)
+{
+	const int32 NewPriority = EvsAudio::ClampSfxPriority(Cue.Priority);
+	for (;;)
 	{
-		if (IsValid(ActiveSfx[0].Component))
+		TArray<EvsAudio::FSfxSlot> Slots;
+		Slots.Reserve(ActiveSfx.Num());
+		for (const FEvsActiveSfx& Sfx : ActiveSfx)
 		{
-			ActiveSfx[0].Component->Stop();
+			Slots.Add({ Sfx.CueId, Sfx.Priority, Sfx.StartTime });
 		}
-		ActiveSfx.RemoveAt(0);
+		const EvsAudio::FSfxArbitration Result = EvsAudio::ArbitrateSfx(Slots, Cue.Id, NewPriority, EvsAudio::MaxActiveSfx);
+		if (!Result.DroppedCue.IsNone())
+		{
+			++DroppedSfxCount;
+			LastDroppedSfx = Result.DroppedCue;
+			++DroppedSfxByCue.FindOrAdd(Result.DroppedCue);
+			UE_LOG(LogEvsGame, Verbose, TEXT("効果音の上限（%d）で省きました：%s（重要度 %d の音を鳴らすため。%s）"), EvsAudio::MaxActiveSfx, *Result.DroppedCue.ToString(), NewPriority, Result.bPlay ? TEXT("鳴っている中で最も低い音を止めた") : TEXT("新しい音の方が低いので鳴らさない"));
+		}
+		if (!Result.bPlay)
+		{
+			return false;
+		}
+		if (Result.DropIndex == INDEX_NONE)
+		{
+			return true;
+		}
+		if (IsValid(ActiveSfx[Result.DropIndex].Component))
+		{
+			ActiveSfx[Result.DropIndex].Component->Stop();
+		}
+		ActiveSfx.RemoveAt(Result.DropIndex);
 	}
 }
 

@@ -496,10 +496,137 @@ bool FEvsAudioSceneSwitchTest::RunTest(const FString& Parameters)
 			}
 		}
 		TestEqual(TEXT("要求の数が数えられている"), Audio->GetRequestCount(), Before + EvsAudio::RequiredEvents().Num() - 2);
+			TestTrue(TEXT("音を出す装置が無ければ、鳴らしていないので上限で省いた音も無い"), UEvsAudioSubsystem::HasOutputDevice() || (Audio->GetDroppedSfxCount() == 0 && Audio->GetLastDroppedSfx().IsNone()));
 		Settings->Set(Original);
 	}
 	Wrapper.ForwardErrorMessages(this);
 	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+namespace
+{
+	EvsAudio::FSfxSlot AudSlot(const TCHAR* Cue, int32 Priority, double StartTime)
+	{
+		EvsAudio::FSfxSlot Slot;
+		Slot.Cue = Cue;
+		Slot.Priority = Priority;
+		Slot.StartTime = StartTime;
+		return Slot;
+	}
+}
+
+// 同時に鳴る効果音の調停（純粋な関数。画面も音の装置も要らない）：空きがあれば止めない・上限なら重要度の低い音から省く・
+// 同じ重要度なら古い方・新しい音が最も低ければ新しい音を省く・省いた音の名前が分かる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsAudioArbitrationRuleTest, "Evs.Game.Audio.Arbitration.Rule", AudioTestFlags)
+bool FEvsAudioArbitrationRuleTest::RunTest(const FString& Parameters)
+{
+	{
+		TArray<EvsAudio::FSfxSlot> Active = { AudSlot(TEXT("a"), 1, 0.0), AudSlot(TEXT("b"), 1, 1.0) };
+		const EvsAudio::FSfxArbitration R = EvsAudio::ArbitrateSfx(Active, TEXT("n"), 1, 3);
+		TestTrue(TEXT("空きがあればそのまま鳴らし、何も止めない"), R.bPlay && R.DropIndex == INDEX_NONE && R.DroppedCue.IsNone());
+		const EvsAudio::FSfxArbitration Empty = EvsAudio::ArbitrateSfx(TArray<EvsAudio::FSfxSlot>(), TEXT("n"), 1, 3);
+		TestTrue(TEXT("何も鳴っていなければそのまま鳴らす"), Empty.bPlay && Empty.DropIndex == INDEX_NONE);
+	}
+	{
+		// 上限：重要度の最も低い音が止まる（古さより重要度が先）。
+		TArray<EvsAudio::FSfxSlot> Active = { AudSlot(TEXT("old_high"), 5, 0.0), AudSlot(TEXT("mid"), 3, 1.0), AudSlot(TEXT("new_low"), 1, 2.0) };
+		const EvsAudio::FSfxArbitration R = EvsAudio::ArbitrateSfx(Active, TEXT("n"), 3, 3);
+		TestTrue(TEXT("上限なら、最も重要度の低い音を止めて新しい音を鳴らす（古い音でなく）"), R.bPlay && R.DropIndex == 2 && R.DroppedCue == TEXT("new_low"));
+	}
+	{
+		// 同じ重要度なら古い方。配列の並びでなく開始時刻で決まる。
+		TArray<EvsAudio::FSfxSlot> Active = { AudSlot(TEXT("newer"), 2, 5.0), AudSlot(TEXT("high"), 4, 0.0), AudSlot(TEXT("older"), 2, 3.0) };
+		const EvsAudio::FSfxArbitration R = EvsAudio::ArbitrateSfx(Active, TEXT("n"), 2, 3);
+		TestTrue(TEXT("重要度が同じなら古い方を止める"), R.bPlay && R.DropIndex == 2 && R.DroppedCue == TEXT("older"));
+		// 時刻も同じなら配列の前の方。
+		TArray<EvsAudio::FSfxSlot> Same = { AudSlot(TEXT("first"), 2, 1.0), AudSlot(TEXT("second"), 2, 1.0) };
+		const EvsAudio::FSfxArbitration S = EvsAudio::ArbitrateSfx(Same, TEXT("n"), 2, 2);
+		TestTrue(TEXT("重要度も時刻も同じなら、前の方を止める"), S.bPlay && S.DropIndex == 0);
+	}
+	{
+		// 新しい音が最も低ければ、新しい音を省く（鳴っている音は止めない）。
+		TArray<EvsAudio::FSfxSlot> Active = { AudSlot(TEXT("a"), 3, 0.0), AudSlot(TEXT("b"), 2, 1.0) };
+		const EvsAudio::FSfxArbitration R = EvsAudio::ArbitrateSfx(Active, TEXT("low_new"), 1, 2);
+		TestTrue(TEXT("新しい音の方が重要度が低ければ、新しい音を省く"), !R.bPlay && R.DropIndex == INDEX_NONE && R.DroppedCue == TEXT("low_new"));
+		// 同じ重要度なら新しい音が勝つ（これまでの「古い方から止める」と同じ）。
+		const EvsAudio::FSfxArbitration Tie = EvsAudio::ArbitrateSfx(Active, TEXT("tie_new"), 2, 2);
+		TestTrue(TEXT("最も低い音と同じ重要度なら、その古い音を止めて新しい音を鳴らす"), Tie.bPlay && Tie.DropIndex == 1 && Tie.DroppedCue == TEXT("b"));
+	}
+	{
+		// 数が上限を超えていても 1 回で止めるのは 1 つ。呼ぶ側が繰り返せば、上限の手前まで空く。
+		TArray<EvsAudio::FSfxSlot> Active;
+		for (int32 Index = 0; Index < 6; ++Index)
+		{
+			Active.Add(AudSlot(TEXT("x"), 1 + Index % 5, static_cast<double>(Index)));
+		}
+		int32 Guard = 0;
+		while (Guard++ < 20)
+		{
+			const EvsAudio::FSfxArbitration R = EvsAudio::ArbitrateSfx(Active, TEXT("n"), 5, 4);
+			if (!R.bPlay || R.DropIndex == INDEX_NONE)
+			{
+				break;
+			}
+			Active.RemoveAt(R.DropIndex);
+		}
+		TestEqual(TEXT("上限を超えていても、繰り返せば上限の手前まで空く"), Active.Num(), 3);
+		TestTrue(TEXT("残るのは重要度の高い方（最高の 5 が残る）"), Active.ContainsByPredicate([](const EvsAudio::FSfxSlot& S) { return S.Priority == 5; }));
+		TestEqual(TEXT("MaxActive が 0 以下でも 1 として扱い、落ちない"), EvsAudio::ArbitrateSfx(TArray<EvsAudio::FSfxSlot>(), TEXT("n"), 1, 0).bPlay, true);
+	}
+	TestEqual(TEXT("重要度は 1〜5 に収める（下）"), EvsAudio::ClampSfxPriority(-3), EvsAudio::MinSfxPriority);
+	TestEqual(TEXT("重要度は 1〜5 に収める（上）"), EvsAudio::ClampSfxPriority(99), EvsAudio::MaxSfxPriority);
+	TestEqual(TEXT("範囲内はそのまま"), EvsAudio::ClampSfxPriority(3), 3);
+	return true;
+}
+
+// audio.json の重要度：すべての効果音が範囲内で、重要な音（味方が倒れる・レベルが上がる・戦闘の始まり）が
+// 低い音（当たる音）より高い。範囲外の値は検査が断る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsAudioArbitrationDataTest, "Evs.Game.Audio.Arbitration.Data", AudioTestFlags)
+bool FEvsAudioArbitrationDataTest::RunTest(const FString& Parameters)
+{
+	FEvsAudioFile File;
+	if (!TestTrue(TEXT("audio.json を読める"), EvsAudioTest::AudioLoadFile(File)))
+	{
+		return false;
+	}
+	auto PriorityOfEvent = [&File](const TCHAR* Event)
+	{
+		const FEvsAudioCueDef* Cue = EvsAudio::FindCue(File, EvsAudio::CueForEvent(File, Event));
+		return Cue ? Cue->Priority : -1;
+	};
+	for (const FName Event : EvsAudio::RequiredEvents())
+	{
+		const int32 Priority = PriorityOfEvent(*Event.ToString());
+		TestTrue(FString::Printf(TEXT("出来事 %s の効果音の重要度が 1〜5（%d）"), *Event.ToString(), Priority), Priority >= EvsAudio::MinSfxPriority && Priority <= EvsAudio::MaxSfxPriority);
+	}
+	for (const TCHAR* High : { TEXT("AllyDown"), TEXT("LevelUp"), TEXT("BattleStart") })
+	{
+		for (const TCHAR* Low : { TEXT("EnemyHit"), TEXT("PlayerAttack") })
+		{
+			TestTrue(FString::Printf(TEXT("%s は %s より重要度が高い"), High, Low), PriorityOfEvent(High) > PriorityOfEvent(Low));
+		}
+	}
+
+	TArray<FString> Errors;
+	EvsAudio::Validate(File, Errors);
+	TestEqual(TEXT("重要度を足しても audio.json に誤りが無い"), Errors.Num(), 0);
+	for (const int32 Bad : { 0, -1, 6, 100 })
+	{
+		FEvsAudioFile Broken = File;
+		Broken.Cues[0].Priority = Bad;
+		TArray<FString> Found;
+		EvsAudio::Validate(Broken, Found);
+		TestTrue(FString::Printf(TEXT("範囲外の重要度 %d を見つける"), Bad), EvsAudioTest::AudioHasError(Found, TEXT("priority")));
+	}
+	for (const int32 Good : { 1, 3, 5 })
+	{
+		FEvsAudioFile Fine = File;
+		Fine.Cues[0].Priority = Good;
+		TArray<FString> Found;
+		EvsAudio::Validate(Fine, Found);
+		TestEqual(FString::Printf(TEXT("範囲内の重要度 %d は断らない"), Good), Found.Num(), 0);
+	}
 	return true;
 }
 

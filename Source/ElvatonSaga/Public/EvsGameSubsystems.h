@@ -361,6 +361,9 @@ struct FEvsActiveSfx
 	GENERATED_BODY()
 	UPROPERTY() TObjectPtr<UAudioComponent> Component = nullptr;
 	double EndTime = 0.0;
+	FName CueId;				// 調停（EvsAudio::ArbitrateSfx）に使う
+	int32 Priority = 3;
+	double StartTime = 0.0;
 };
 
 // 音（仕様書 17）。ゲームの出来事の名前（PlayerAttack・BattleStart など。EvsAudio::RequiredEvents）から、
@@ -400,6 +403,11 @@ public:
 	EvsAudio::ESource GetLastSfxSource() const { return LastSfxSource; }
 	EvsAudio::ESource GetMusicSource() const { return MusicSource; }
 
+	// 同時に鳴る数の上限で省いた効果音の記録（重要度の低い音から省く。EvsAudio::ArbitrateSfx）。省いた回数の合計・最後に省いた音の名前・音ごとの回数。
+	int32 GetDroppedSfxCount() const { return DroppedSfxCount; }
+	FName GetLastDroppedSfx() const { return LastDroppedSfx; }
+	const TMap<FName, int32>& GetDroppedSfxByCue() const { return DroppedSfxByCue; }
+
 private:
 	using FPcmPtr = TSharedPtr<const TArray<int16>, ESPMode::ThreadSafe>;
 
@@ -413,6 +421,8 @@ private:
 	void StartMusic();
 	void StopMusic();
 	void PruneSfx(double Now);
+	// 上限に達していれば重要度の低い音を止めて空ける。新しい音の方が低ければ false（新しい音を省く）。省いた音は記録する。
+	bool MakeRoomForSfx(const FEvsAudioCueDef& Cue, double Now);
 
 	TMap<FName, FPcmPtr> PcmCache;
 	UPROPERTY() TArray<FEvsActiveSfx> ActiveSfx;	// 鳴らしている効果音（音の部品が片付けられないよう、持っておく）
@@ -420,6 +430,9 @@ private:
 	UPROPERTY() TObjectPtr<UAudioComponent> MusicComponent;
 	UPROPERTY() TMap<FName, TObjectPtr<USoundWave>> AssetCache;	// 読んだ素材（読めなかった音は null で覚える）
 	TMap<FName, double> LastSfxTime;	// 同じ効果音を立て続けに鳴らさないための時刻
+	TMap<FName, int32> DroppedSfxByCue;
+	FName LastDroppedSfx;
+	int32 DroppedSfxCount = 0;
 	EvsAudio::ESource LastSfxSource = EvsAudio::ESource::None;
 	EvsAudio::ESource MusicSource = EvsAudio::ESource::None;
 	FDelegateHandle SettingsChangedHandle;

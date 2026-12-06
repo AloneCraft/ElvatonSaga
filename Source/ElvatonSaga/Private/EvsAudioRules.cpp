@@ -132,6 +132,10 @@ namespace EvsAudio
 				OutErrors.Add(FString::Printf(TEXT("audio.json: %s の種類「%s」は sfx か music にしてください"), *Cue.Id.ToString(), *Cue.Kind));
 			}
 			IsMusic.Add(Cue.Id, bMusic);
+			if (Cue.Priority < MinSfxPriority || Cue.Priority > MaxSfxPriority)
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: %s の重要度（priority）は %d〜%d にしてください（いまは %d）"), *Cue.Id.ToString(), MinSfxPriority, MaxSfxPriority, Cue.Priority));
+			}
 			EvsChiptune::FScore Score;
 			FString Error;
 			if (!BuildScore(Cue, Score, Error))
@@ -190,5 +194,41 @@ namespace EvsAudio
 	{
 		const int32 Channel = bMusic ? Settings.MusicVolume : Settings.SfxVolume;
 		return FMath::Clamp(Settings.MasterVolume, 0, 100) / 100.f * (FMath::Clamp(Channel, 0, 100) / 100.f);
+	}
+
+	int32 ClampSfxPriority(int32 Priority)
+	{
+		return FMath::Clamp(Priority, MinSfxPriority, MaxSfxPriority);
+	}
+
+	FSfxArbitration ArbitrateSfx(const TArray<FSfxSlot>& Active, FName NewCue, int32 NewPriority, int32 MaxActive)
+	{
+		FSfxArbitration Result;
+		if (Active.Num() < FMath::Max(MaxActive, 1))
+		{
+			return Result;	// 空きがある
+		}
+		// 最も重要度が低く、同じなら最も古い音（さらに同じなら前の方）。
+		int32 Victim = 0;
+		for (int32 Index = 1; Index < Active.Num(); ++Index)
+		{
+			const FSfxSlot& Candidate = Active[Index];
+			const FSfxSlot& Best = Active[Victim];
+			if (Candidate.Priority < Best.Priority || (Candidate.Priority == Best.Priority && Candidate.StartTime < Best.StartTime))
+			{
+				Victim = Index;
+			}
+		}
+		if (Active[Victim].Priority <= NewPriority)
+		{
+			Result.DropIndex = Victim;
+			Result.DroppedCue = Active[Victim].Cue;
+		}
+		else
+		{
+			Result.bPlay = false;
+			Result.DroppedCue = NewCue;
+		}
+		return Result;
 	}
 }

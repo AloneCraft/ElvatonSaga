@@ -31,6 +31,7 @@ struct ELVATONSAGA_API FEvsAudioCueDef
 	UPROPERTY() FString Status;				// provisional なら【仮】の譜
 	UPROPERTY() FString Asset;				// 空でなければ、Quartz などの音の素材（/Game/... のパス）。取り込み済みなら譜の代わりに鳴らし、無ければ譜（Tracks）で鳴らす
 	UPROPERTY() FString Note;				// 作った意図や、置き換える条件
+	UPROPERTY() int32 Priority = 3;			// 効果音の重要度（1〜5。大きいほど重要）。同時に鳴る数の上限を超えたとき、小さいものから省く。曲では使わない。【仮】の分け方
 	UPROPERTY() TArray<FEvsAudioTrackDef> Tracks;
 };
 
@@ -96,4 +97,34 @@ namespace EvsAudio
 
 	// 音量の倍率（0〜1）。全体 × 曲か効果音（それぞれ 0〜100 を 100 で割る）。どちらかが 0 なら 0（無音）。
 	ELVATONSAGA_API float Gain(const FEvsSettings& Settings, bool bMusic);
+
+	// ---- 同時に鳴る効果音の調停（画面なしで試せる純粋な関数）----
+	constexpr int32 MaxActiveSfx = 8;			// 同時に鳴らす効果音の数
+	constexpr int32 MinSfxPriority = 1;			// 重要度の下限（当たる音など）
+	constexpr int32 MaxSfxPriority = 5;			// 重要度の上限（味方が倒れる・レベルが上がる・戦闘の始まりなど）
+	constexpr int32 DefaultSfxPriority = 3;		// audio.json に書かないときの重要度
+
+	// いま鳴っている効果音 1 つ。
+	struct FSfxSlot
+	{
+		FName Cue;
+		int32 Priority = DefaultSfxPriority;
+		double StartTime = 0.0;	// 鳴らし始めた時刻（秒）
+	};
+
+	// 新しい効果音を鳴らしたいときの判定。
+	struct FSfxArbitration
+	{
+		bool bPlay = true;				// false なら新しい音を省く（鳴らさない）
+		int32 DropIndex = INDEX_NONE;	// bPlay のとき、止める既存の音の位置。INDEX_NONE なら空きがあって止めない
+		FName DroppedCue;				// 省いた音の名前（止める既存の音か、鳴らさなかった新しい音。省かなければ NAME_None）
+	};
+
+	// 重要度を 1〜5 に収める。
+	ELVATONSAGA_API int32 ClampSfxPriority(int32 Priority);
+	// 鳴っている音の数が上限（MaxActive）に満たなければ、そのまま鳴らす。
+	// 上限に達していたら、鳴っている音のうち重要度が最も低いもの（同じなら古い方、それも同じなら配列の前の方）を選び、
+	// その重要度が新しい音以下なら、それを止めて新しい音を鳴らす。新しい音の方が低ければ、新しい音を省く。
+	// 1 回の呼び出しで止めるのは 1 つだけ。数が上限を超えているときは、呼ぶ側が空くまで繰り返す。
+	ELVATONSAGA_API FSfxArbitration ArbitrateSfx(const TArray<FSfxSlot>& Active, FName NewCue, int32 NewPriority, int32 MaxActive);
 }
