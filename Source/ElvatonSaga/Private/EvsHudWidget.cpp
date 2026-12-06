@@ -405,12 +405,12 @@ FText SEvsHudWidget::GetStatusText() const
 	const int32 Companions = FMath::Max(0, Roster.Members.Num() - 1);
 	const int32 Down = EvsParty::CountByState(Roster, EEvsMemberState::Down);
 
-	// 時刻と天候（【仮】天候は印だけで、見た目は変わらない）。
+	// 時刻と天候。天候は空と明るさと雨の見た目に効く（DEC-257。遊びには効かない）。
 	FString TimeText;
 	if (const UEvsWorldTimeSubsystem* Time = World->GetSubsystem<UEvsWorldTimeSubsystem>())
 	{
 		const double Hours = Time->GetHours();
-		TimeText = FString::Printf(TEXT("%d 日目 %02d:%02d   天候：%s（【仮】印だけ）"), Time->GetDay() + 1,
+		TimeText = FString::Printf(TEXT("%d 日目 %02d:%02d   天候：%s"), Time->GetDay() + 1,
 			FMath::FloorToInt32(Hours), FMath::FloorToInt32(FMath::Frac(Hours) * 60.0), EvsWorldTime::WeatherName(Time->GetWeather()));
 	}
 	// 投げるたま（DEC-223）：選んでいる種類と数。選んでいなければ、持っているうちの最初の種類。持っていなければ「なし」。
