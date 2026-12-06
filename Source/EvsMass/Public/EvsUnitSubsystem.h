@@ -414,6 +414,11 @@ public:
 	bool AreAllySpellsAllowed() const { return bAllySpellsAllowed; }
 	// 単位の人物ID（名簿の人。敵や、もういない単位は 0）。倒した人に経験値を配るときに使う（DEC-174）。
 	int32 GetUnitPersonId(int32 UnitId) const;
+	// 人物ID から、いま生きている単位の番号を引く（保存・読み込みや作り直しのあとに、名簿の人を実体へ結び直すため。仕様書 19.02.02）。
+	// 人物ID 0（敵・名簿にいない人）や、いまワールドにいない人は 0。単位の番号と Entity の取っ手は作り直すたびに変わるので、保存や物語には人物ID を使う。
+	int32 FindUnitByPersonId(int32 PersonId) const;
+	// 単位の Entity の取っ手（試験と診断用。取っ手を保存・物語へ持ち越さない）。単位が無い・Entity が無効なら false。
+	bool GetUnitEntityHandle(int32 UnitId, FMassEntityHandle& OutEntity) const;
 	// 単位の種類の番号（マスターデータの並び順）。単位が無ければ INDEX_NONE。
 	int32 GetUnitTypeIndex(int32 UnitId) const;
 
