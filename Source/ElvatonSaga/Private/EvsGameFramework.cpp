@@ -2612,6 +2612,10 @@ void AEvsGameMode::BuildScene()
 	{
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
+			if (It->ActorHasTag(TEXT("EVS_Moon")))
+			{
+				continue;	// 昼夜の見た目が足した月の光は、太陽ではない
+			}
 			LevelSun = *It;
 			break;
 		}
@@ -2643,6 +2647,11 @@ void AEvsGameMode::BuildScene()
 	if (!LevelInfo)
 	{
 		World->SpawnActor<AExponentialHeightFog>();
+	}
+	// 空の光・霧・月を、昼夜と天候の見た目の役へ渡す（空と明るさと雨。遊びの数値には効かせない）。
+	if (UEvsWorldTimeSubsystem* Time = World->GetSubsystem<UEvsWorldTimeSubsystem>())
+	{
+		Time->CollectSky();
 	}
 
 	// 地形。【暫定】計算で作るなだらかな地形を、動的メッシュで表示する（世界のレベルでは作らない）。

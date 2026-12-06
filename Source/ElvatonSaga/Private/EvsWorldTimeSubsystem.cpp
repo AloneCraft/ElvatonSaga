@@ -30,6 +30,7 @@ void UEvsWorldTimeSubsystem::Tick(float DeltaTime)
 	EvsWorldTime::Advance(Progress->TimeOfDayHours, Progress->DayIndex, DeltaTime);
 	PayUpkeepSince(DayBefore);
 	UpdateSun();
+	UpdateLook(DeltaTime);
 }
 
 void UEvsWorldTimeSubsystem::PayUpkeepSince(int32 DayBefore)
@@ -56,6 +57,7 @@ int32 UEvsWorldTimeSubsystem::SleepUntilMorning()
 	const int32 Days = EvsWorldTime::SleepUntilMorning(Progress->TimeOfDayHours, Progress->DayIndex);
 	PayUpkeepSince(DayBefore);
 	UpdateSun();
+	bApplyLookNow = true;
 	return Days;
 }
 
@@ -63,6 +65,7 @@ void UEvsWorldTimeSubsystem::SetSun(ADirectionalLight* InSun)
 {
 	Sun = InSun;
 	UpdateSun();
+	bApplyLookNow = true;
 }
 
 double UEvsWorldTimeSubsystem::GetHours() const
@@ -89,6 +92,7 @@ void UEvsWorldTimeSubsystem::SetHours(double Hours)
 		Progress->TimeOfDayHours = FMath::Clamp(Hours, 0.0, 23.999);
 	}
 	UpdateSun();
+	bApplyLookNow = true;
 }
 
 double UEvsWorldTimeSubsystem::GetSunPitchDeg() const

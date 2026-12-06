@@ -619,7 +619,7 @@ namespace EvsBehaviorEdit
 	ELVATONSAGA_API TArray<FEvsBehaviorProgram> MergeValidPrograms(const TArray<FEvsBehaviorProgram>& Master, const TArray<FEvsBehaviorProgram>& Saved, TArray<FString>& OutErrors);
 }
 
-// 昼夜と天候（仕様書 04.11・04.12）。【暫定】形だけ：太陽が動き、天候は印だけ（雨などの見た目はない）。
+// 昼夜と天候（仕様書 04.11・04.12）。時刻・太陽の向き・天候の種類を決める。空と明るさと雨の見た目は EvsSkyLook.h（遊びの数値には効かせない）。
 enum class EEvsWeather : uint8
 {
 	Clear,
