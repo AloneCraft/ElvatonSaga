@@ -123,6 +123,15 @@ bool FEvsRngRulesTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("最初から中で印も無ければ、入口は無いまま"), Fresh2.Observe(true, FVector2D(0.0, 0.0), Empty) || EntranceOf(Empty, Entrance));
 	}
 
+	// ステップの習得：全体の印（フライの印とは別）。
+	{
+		TArray<FName> LearnFlags;
+		TestFalse(TEXT("印が無ければ、ステップは覚えていない"), StepLearned(LearnFlags));
+		LearnStep(LearnFlags);
+		LearnStep(LearnFlags);
+		TestTrue(TEXT("印を立てると覚えたことになり、印は増えない"), StepLearned(LearnFlags) && LearnFlags.Num() == 1 && !FlyLearned(LearnFlags));
+	}
+
 	// ステップを唱えられる条件：同行中・覚えている・ダンジョンの中・入口・MP の順に断る。
 	FEvsPartyMember Caster;
 	Caster.Name = TEXT("ゼナ");
@@ -310,6 +319,119 @@ bool FEvsRngDungeonFlowTest::RunTest(const FString& Parameters)
 	Message.Reset();
 	TestFalse(TEXT("輪を持っていなければ使えない"), GameMode->UseTravelItem(TEXT("tool_inori_no_wa"), Message));
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());
+
+	// ステップ（巻物で覚える魔法。フライと同じく全員が唱えられる。MP 20【仮】）：ダンジョンの中で入口を覚えていれば、輪と同じく入口の外へ出る。
+	{
+		const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+		const FEvsSpellDef* StepSpell = Master ? Master->Get().FindSpell(TEXT("step")) : nullptr;
+		const FEvsItemDef* StepScroll = Master ? Master->Get().FindItem(TEXT("scroll_step")) : nullptr;
+		if (TestTrue(TEXT("ステップの魔法（移動・MP 20）と巻物の定義がある"), StepSpell && StepSpell->Travel == FName(TEXT("Step")) && StepSpell->MpCost == 20.f
+			&& StepScroll && StepScroll->GrantsTravel == FName(TEXT("Step"))))
+		{
+			// MP の最大が 20 以上の人（魔法を使う仲間）を 1 人選び、その人だけに MP を持たせる。
+			int32 CasterUnit = 0;
+			float CasterMax = 0.f;
+			for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+			{
+				const int32 Other = Member.Protagonist ? Units->GetLeaderUnitId() : GameMode->FindCompanionUnitId(Member.PersonId);
+				float Mp = 0.f;
+				float MaxMp = 0.f;
+				if (CasterUnit == 0 && Other != 0 && Units->GetUnitMp(Other, Mp, MaxMp) && MaxMp >= 20.f)
+				{
+					CasterUnit = Other;
+					CasterMax = MaxMp;
+				}
+			}
+			if (!TestTrue(TEXT("MP を 20 以上持てる人が同行している"), CasterUnit != 0))
+			{
+				Wrapper.ForwardErrorMessages(this);
+				Wrapper.DestroyTestWorld(true);
+				return false;
+			}
+			auto OnlyLeaderMp = [Party, Units, GameMode, CasterUnit](float Value)
+			{
+				for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+				{
+					const int32 Other = Member.Protagonist ? Units->GetLeaderUnitId() : GameMode->FindCompanionUnitId(Member.PersonId);
+					if (Other != 0)
+					{
+						Units->SetUnitMp(Other, 0.f);
+					}
+				}
+				Units->SetUnitMp(CasterUnit, Value);
+			};
+			auto LeaderMp = [Units, CasterUnit]() { float Mp = 0.f; float MaxMp = 0.f; Units->GetUnitMp(CasterUnit, Mp, MaxMp); return Mp; };
+			auto UseStepFromMenu = [&]()
+			{
+				FEvsInventoryState Next;
+				Next.Items.Add(TEXT("scroll_step"), 1);
+				Inventory->SetState(Next);
+				Flow->OpenMenu(EEvsMenuTab::Items);
+				Party->SetItemCursor(0, 1);
+				return GameMode->UseSelectedItem(Message);
+			};
+			// 中へ入り直して入口を覚える（北の縁のすぐ外から）。
+			PutLeader(OtherSideM);
+			GameMode->UpdateDungeonEntrance();
+			PutLeader(DungeonCenterM);
+			GameMode->UpdateDungeonEntrance();
+			TestTrue(TEXT("ダンジョンの中で入口を覚えている"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Dungeon && EntranceCm(Entrance));
+			OnlyLeaderMp(CasterMax);
+
+			Message.Reset();
+			const FVector InsideBefore = Units->GetLeaderLocation();
+			TestFalse(TEXT("まだ覚えていなければ、ステップを唱えられない"), UseStepFromMenu());
+			TestFalse(TEXT("理由が出る"), Message.IsEmpty());
+			TestTrue(TEXT("MP は減らず、動かない"), FMath::IsNearlyEqual(LeaderMp(), CasterMax) && Units->GetLeaderLocation().Equals(InsideBefore, 0.5));
+			Flow->CloseMenu();
+
+			TArray<FName> LearnedFlags = GetFlags();
+			EvsTravel::LearnStep(LearnedFlags);
+			Progress->SetFlags(LearnedFlags);
+			TestTrue(TEXT("巻物の印を立てると覚えたことになる（フライの印とは別）"), EvsTravel::StepLearned(GetFlags()) && !EvsTravel::FlyLearned(GetFlags()));
+			OnlyLeaderMp(19.f);
+			Message.Reset();
+			TestFalse(TEXT("MP が足りなければ唱えられない"), UseStepFromMenu());
+			TestFalse(TEXT("理由が出る"), Message.IsEmpty());
+			TestTrue(TEXT("MP は減らない"), LeaderMp() == 19.f);
+			Flow->CloseMenu();
+
+			OnlyLeaderMp(CasterMax);
+			Message.Reset();
+			TestTrue(FString::Printf(TEXT("覚えていて MP があれば、持ち物の画面から唱えられる（%s）"), *Message), UseStepFromMenu());
+			TestTrue(TEXT("MP が 20 減る"), FMath::IsNearlyEqual(LeaderMp(), CasterMax - 20.f));
+			TestTrue(TEXT("メニューは閉じて、遊びへ戻る"), Flow->GetState().Screen == EEvsScreen::Playing && !GameMode->IsFlying());
+			TestTrue(TEXT("入口（北の縁のすぐ外）へ着き、円の外になる"), FVector2D::Distance(FVector2D(Units->GetLeaderLocation().X, Units->GetLeaderLocation().Y), OtherSideM * 100.0) < 1.0
+				&& GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Overworld);
+			TestFalse(TEXT("入口の記憶は消える"), EntranceCm(Entrance));
+			TestEqual(TEXT("巻物は使っても減らない"), Inventory->GetCount(TEXT("scroll_step")), 1);
+
+			// ダンジョンの外では唱えられない。MP は減らない。
+			Message.Reset();
+			TestFalse(TEXT("外では唱えられない"), UseStepFromMenu());
+			TestFalse(TEXT("理由が出る"), Message.IsEmpty());
+			TestTrue(TEXT("MP は減らない"), FMath::IsNearlyEqual(LeaderMp(), CasterMax - 20.f));
+			Flow->CloseMenu();
+
+			// 中にいても、入口を覚えていなければ唱えられない。
+			PutLeader(DungeonCenterM);
+			GameMode->UpdateDungeonEntrance();	// 外から中へ入ったので、入口を覚える
+			TArray<FName> NoEntrance = GetFlags();
+			EvsTravel::ForgetEntrance(NoEntrance);
+			Progress->SetFlags(NoEntrance);
+			Message.Reset();
+			TestFalse(TEXT("入口を覚えていなければ、ダンジョンの中でも唱えられない"), UseStepFromMenu());
+			TestFalse(TEXT("理由が出る"), Message.IsEmpty());
+			TestTrue(TEXT("MP は減らず、動かない"), FMath::IsNearlyEqual(LeaderMp(), CasterMax - 20.f) && GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Dungeon);
+			Flow->CloseMenu();
+			// 後始末：外へ出て入り直し、入口を覚え直す（このあとの保存の試験のため）。
+			PutLeader(OtherSideM);
+			GameMode->UpdateDungeonEntrance();
+			PutLeader(DungeonCenterM);
+			GameMode->UpdateDungeonEntrance();
+			TestTrue(TEXT("入り直すと、入口をまた覚える"), EntranceCm(Entrance));
+		}
+	}
 
 	// 保存：入口の記憶は、保存と読み込みの往復で残る（進行の印に載る。保存の形は変わらない）。
 	const FVector2D Remembered = Entrance;
