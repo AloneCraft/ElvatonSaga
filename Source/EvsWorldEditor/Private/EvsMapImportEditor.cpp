@@ -427,6 +427,147 @@ FEvsMapImportResult EvsMapImportEditor::ImportMapImage(const FEvsMapImportReques
 	return Result;
 }
 
+bool EvsMapImportEditor::ValidateNewWorldId(const FString& WorldsRoot, const FString& WorldId, FString& OutError)
+{
+	if (WorldId.IsEmpty())
+	{
+		OutError = TEXT("新しい世界ID が空です");
+		return false;
+	}
+	for (const TCHAR Char : WorldId)
+	{
+		if (!FChar::IsAlnum(Char) || Char > 127)
+		{
+			OutError = FString::Printf(TEXT("世界ID（%s）は半角の英数字だけにしてください"), *WorldId);
+			return false;
+		}
+	}
+	if (WorldId.Equals(TEXT("T1"), ESearchCase::IgnoreCase))
+	{
+		OutError = TEXT("T1 は正本の世界なので、上書きできません");
+		return false;
+	}
+	if (FPaths::DirectoryExists(MieFullPath(WorldsRoot) / WorldId))
+	{
+		OutError = FString::Printf(TEXT("世界ID（%s）はすでにあります。上書きしません。別のIDにしてください"), *WorldId);
+		return false;
+	}
+	return true;
+}
+
+FEvsMapImportResult EvsMapImportEditor::ImportMapImageAsNewWorld(const FString& WorldsRoot, const FEvsMapImportRequest& Template, FString& OutWorldDir)
+{
+	FString IdError;
+	if (!ValidateNewWorldId(WorldsRoot, Template.WorldId, IdError))
+	{
+		FEvsMapImportResult Refused;
+		Refused.Errors.Add(IdError);
+		return Refused;
+	}
+	FEvsMapImportRequest Request = Template;
+	Request.OutputDir = MieFullPath(WorldsRoot) / Template.WorldId;
+	if (Request.Name.IsEmpty())
+	{
+		Request.Name = Template.WorldId;
+	}
+	OutWorldDir = Request.OutputDir;
+	FEvsMapImportResult Result = ImportMapImage(Request);
+	if (!Result.bOk)
+	{
+		// 上で「フォルダーが無い」ことを確かめてあるので、ここにあるのは今回の作りかけだけ。
+		IFileManager::Get().DeleteDirectory(*Request.OutputDir, false, true);
+	}
+	return Result;
+}
+
+FEvsCliResult EvsMapImportEditor::RunImportCli(const FString& WorldsRoot, const TMap<FString, FString>& Args)
+{
+	FEvsCliResult R;
+	R.Report = MakeShared<FJsonObject>();
+	const FString WorldId = Args.FindRef(TEXT("out"));
+	R.Report->SetStringField(TEXT("op"), TEXT("importmap"));
+	R.Report->SetStringField(TEXT("worldId"), WorldId);
+	auto Fail = [&R](const FString& Message)
+	{
+		R.ExitCode = 2;
+		R.Messages.Add(Message);
+		R.Report->SetBoolField(TEXT("ok"), false);
+		TArray<TSharedPtr<FJsonValue>> Errors;
+		Errors.Add(MakeShared<FJsonValueString>(Message));
+		R.Report->SetArrayField(TEXT("errors"), Errors);
+		R.Report->SetStringField(TEXT("error"), Message);
+		return R;
+	};
+
+	if (Args.FindRef(TEXT("image")).IsEmpty())
+	{
+		return Fail(TEXT("image=<地図の画像（PNG）> を指定してください"));
+	}
+	if (WorldId.IsEmpty())
+	{
+		return Fail(TEXT("out=<新しい世界ID> を指定してください"));
+	}
+
+	FEvsMapImportRequest Request;
+	Request.ImagePath = Args.FindRef(TEXT("image"));
+	Request.WorldId = WorldId;
+	Request.Name = Args.Contains(TEXT("name")) ? Args.FindRef(TEXT("name")) : WorldId;
+	Request.LabelTablePath = Args.FindRef(TEXT("labels"));
+	if (!Request.LabelTablePath.IsEmpty() && !FPaths::FileExists(MieFullPath(Request.LabelTablePath)))
+	{
+		return Fail(FString::Printf(TEXT("札の対応表がありません: %s"), *Request.LabelTablePath));
+	}
+	if (!Request.LabelTablePath.IsEmpty())
+	{
+		Request.LabelTablePath = MieFullPath(Request.LabelTablePath);
+	}
+	if (Args.Contains(TEXT("arrange")))
+	{
+		Request.ArrangeStrength = FCString::Atod(*Args.FindRef(TEXT("arrange")));
+	}
+	if (Args.Contains(TEXT("arrangeseed")))
+	{
+		Request.ArrangeSeed = FCString::Atoi64(*Args.FindRef(TEXT("arrangeseed")));
+	}
+
+	FString WorldDir;
+	const FEvsMapImportResult Result = ImportMapImageAsNewWorld(WorldsRoot, Request, WorldDir);
+	R.Report->SetStringField(TEXT("worldDir"), WorldDir);
+	if (!Result.bOk)
+	{
+		return Fail(FString::Join(Result.Errors, TEXT(" / ")));
+	}
+
+	// 警告：町にしなかった札と、外した街道の接続。
+	TArray<TSharedPtr<FJsonValue>> Warnings;
+	TArray<TSharedPtr<FJsonValue>> SkippedJson;
+	for (const FEvsMapImportSkippedLabel& Label : Result.Skipped)
+	{
+		const FString Text = FString::Printf(TEXT("札 %d を町にしなかった: %s"), Label.Number, *Label.Reason);
+		Warnings.Add(MakeShared<FJsonValueString>(Text));
+		R.Messages.Add(Text);
+		SkippedJson.Add(MakeShared<FJsonValueString>(FString::Printf(TEXT("%d：%s"), Label.Number, *Label.Reason)));
+	}
+	for (const FString& Dropped : Result.RoadsDropped)
+	{
+		const FString Text = TEXT("街道の接続を外した: ") + Dropped;
+		Warnings.Add(MakeShared<FJsonValueString>(Text));
+		R.Messages.Add(Text);
+	}
+	R.Report->SetBoolField(TEXT("ok"), true);
+	R.Report->SetNumberField(TEXT("towns"), Result.TownsCreated);
+	R.Report->SetNumberField(TEXT("labelsFound"), Result.LabelsFound);
+	R.Report->SetNumberField(TEXT("roads"), Result.RoadsCreated);
+	R.Report->SetBoolField(TEXT("usedLabelTable"), Result.bUsedLabelTable);
+	R.Report->SetArrayField(TEXT("skipped"), SkippedJson);
+	R.Report->SetArrayField(TEXT("warnings"), Warnings);
+	R.Report->SetArrayField(TEXT("errors"), TArray<TSharedPtr<FJsonValue>>());
+	R.Report->SetStringField(TEXT("summary"), Result.MakeSummary());
+	R.Messages.Add(FString::Printf(TEXT("世界 %s を作りました: %s（町 %d・札 %d・街道 %d・警告 %d）"), *WorldId, *WorldDir, Result.TownsCreated, Result.LabelsFound, Result.RoadsCreated, Warnings.Num()));
+	R.ExitCode = 0;
+	return R;
+}
+
 // 使い方：Evs.ImportMapImage <画像> <出力フォルダー> <worldId> [混ぜ具合 0〜1] [種]
 // 画像と出力フォルダーは、相対ならプロジェクトのフォルダーからの相対。名前は worldId と同じにする。
 static FAutoConsoleCommand GEvsImportMapImageCommand(
