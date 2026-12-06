@@ -128,6 +128,10 @@ public:
 	void MoveInput(const FVector2D& Value);
 	void LookInput(const FVector2D& Value);
 	void ZoomInput(float Value);
+	// カメラの預かり（紙の地図の一人称。EvsPaperCameraRig が呼ぶ）。true の間、カメラの更新（UpdateCamera）は何もしない。
+	// 【暫定】カメラを直している別の枝に本物がある。取り込みのときに本物へ置き換える（ここは bool を持つだけ）。
+	void SetCameraHeld(bool bHeld) { bCameraHeld = bHeld; }
+	bool IsCameraHeld() const { return bCameraHeld; }
 	// 体当たり（DEC-201）：敵へ向かって歩いて触れていれば、その敵へ攻撃し、攻撃の動きを流す。出せたら true
 	// （触れていない・間隔が空いていない・倒れている・止まっている間は false）。毎フレーム呼ぶ。
 	bool TryBumpAttack();
@@ -156,6 +160,7 @@ protected:
 
 private:
 
+	bool bCameraHeld = false;
 	UPROPERTY() TObjectPtr<USpringArmComponent> CameraArm;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;

@@ -7,6 +7,7 @@
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsPaperMapSubsystem.h"
 #include "EvsPaperSheetWidget.h"
+#include "EvsPaperCameraRig.h"
 #include "EvsWorldTimeSubsystem.h"
 #include "Styling/StyleDefaults.h"
 #include "Widgets/Images/SImage.h"
@@ -299,12 +300,12 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
 			SNew(SEvsPaperSheet)
-			.Visibility_Lambda([this]() { if (!EvsPaperUnfold::IsVisible(PaperUnfold)) { return EVisibility::Collapsed; }
+			.Visibility_Lambda([this]() { if (!EvsPaperUnfold::IsVisible(PaperCamera.GetScene().Unfold)) { return EVisibility::Collapsed; }
 				// 開いている間は右クリックを受けて「戻る」へ渡す（絵の部品は何も処理せず、HUD へ流す）。閉じている間はゲームの入力を邪魔しない。
-				return PaperUnfold.Phase == EEvsPaperUnfoldPhase::Closing ? EVisibility::HitTestInvisible : EVisibility::Visible; })
+				return PaperCamera.GetScene().Unfold.Phase == EEvsPaperUnfoldPhase::Closing ? EVisibility::HitTestInvisible : EVisibility::Visible; })
 			.Brush_Lambda([this]() { return GetPaperMapBrush(); })
-			.Pose_Lambda([this]() { return EvsPaperUnfold::MakePose(PaperUnfold, PaperUnfoldSettings); })
-			.Settings(PaperUnfoldSettings)
+			.Pose_Lambda([this]() { return EvsPaperUnfold::MakePose(PaperCamera.GetScene().Unfold, PaperCamera.GetSettings().Unfold); })
+			.Settings(PaperCamera.GetSettings().Unfold)
 		]
 	];
 }
@@ -1147,8 +1148,8 @@ void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& Out
 void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-	// 紙の地図の広げる動き。ゲームが止まっていても進む（画面の刻みで進める）。
-	EvsPaperUnfold::Step(PaperUnfold, IsPaperMapShown(), InDeltaTime, PaperUnfoldSettings);
+	// 紙の地図の流れ（カメラが目の位置へ寄る→紙が開く→たたむ→カメラが戻る）。ゲームが止まっていても進む（画面の刻みで進める）。
+	PaperCamera.Update(GetEvsController(), IsPaperMapShown(), InDeltaTime);
 	RefreshBehaviorBox();
 	RefreshChoiceRows();
 	// fps（状態の欄に出す。0.5 秒ほどでなじむようにする）。
