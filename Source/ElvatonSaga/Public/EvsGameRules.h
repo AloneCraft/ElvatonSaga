@@ -840,6 +840,10 @@ namespace EvsBump
 	inline constexpr float HitRadiusCm = 70.f;
 	// 敵へ向かって歩いていて、触れる距離にいるか。MoveDir は歩く向き（長さは問わない。0 なら歩いていない）。
 	ELVATONSAGA_API bool IsBumping(const FVector2D& HeroPos, const FVector2D& MoveDir, const FVector2D& EnemyPos);
+	// 敵の体に当たって止まる距離（主人公の中心から敵の中心まで、水平。利用者の決定 2026-12-06「ぶつかって止まる」）。触れる距離より短いので、押し続ければ攻撃が出続ける。【仮】
+	inline constexpr float BlockCm = 90.f;
+	// 歩く向き（長さは 1 まで）から、止まる距離より近い敵の方へ進む分を差し引く（横へずれる分は残す）。敵の中へは入らない。
+	ELVATONSAGA_API FVector2D BlockMove(const FVector2D& HeroPos, const FVector2D& MoveDir, const TArray<FVector2D>& Enemies);
 	// 攻撃の動きの番号を選ぶ（0〜Count-1）。前と同じ番号は続けない。Roll は乱数。
 	ELVATONSAGA_API int32 PickVariant(int32 Previous, uint32 Roll, int32 Count);
 }
