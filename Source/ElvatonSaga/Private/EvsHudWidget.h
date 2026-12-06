@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
-#include "EvsPaperUnfold.h"
+#include "EvsPaperCameraRig.h"
 
 class AEvsHUD;
 class SVerticalBox;
@@ -70,9 +70,8 @@ private:
 	const struct FSlateBrush* GetPaperMapBrush() const;
 
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
-	// 紙の地図を広げる動き（EvsPaperUnfold）。開く・閉じる間も出し続けるため、メニューの状態とは別に持つ。
-	FEvsPaperUnfoldState PaperUnfold;
-	FEvsPaperUnfoldSettings PaperUnfoldSettings;
+	// 紙の地図の流れ（カメラの一人称への移動と、紙を広げる動き。EvsPaperCameraRig）。閉じる間も続けるため、メニューの状態とは別に持つ。
+	FEvsPaperCameraRig PaperCamera;
 	TSharedPtr<SVerticalBox> BehaviorBox;
 	TSharedPtr<SVerticalBox> MainRows;
 	TSharedPtr<SVerticalBox> TitleRows;
