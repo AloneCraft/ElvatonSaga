@@ -42,6 +42,12 @@ namespace EvsHud
 	// 新しい順のお知らせから、出す行（新しい順、3 行まで）。5 秒より古いものは出さない。続けて来た同じ文は 1 行にまとめる（いちばん新しい時刻で数える）。
 	ELVATONSAGA_API TArray<FNoticeLine> VisibleNotices(const TArray<FNoticeIn>& NewestFirst, double Now);
 
+	// 調べる相手の縁取りの明滅（0.75 を中心に、毎秒およそ 0.8 回）の濃さ。FlashScale は設定の「点滅・光の明滅」の倍率（1 ふつう・0 止める）。
+	// 振れ幅は FlashScale 倍になり、0 なら 0.75 のまま動かない。
+	inline constexpr float PulseBaseAlpha = 0.75f;
+	inline constexpr float PulseSwing = 0.25f;
+	ELVATONSAGA_API float PulseAlpha(double Now, float FlashScale);
+
 	enum class EScene : uint8 { Explore, Battle, Talk };
 	// 会話がいちばん先、次に戦闘。
 	ELVATONSAGA_API EScene SceneFor(bool bInBattle, bool bTalking);
@@ -319,10 +325,12 @@ struct FEvsSaveSummary
 	int32 HeroLevel = 0;
 };
 
-// 設定（DEC-188）。行の並び：音量 3 つ・文字の大きさ・カメラの速さ・上下の向き・キーの行・既定に戻す・題名へ戻る。
+// 設定（DEC-188）。行の並び：音量 3 つ・文字の大きさ・カメラの速さ・上下の向き・字幕・点滅の強さ・キーの行・既定に戻す・取り消して閉じる・題名へ戻る。
 namespace EvsSettings
 {
-	inline constexpr int32 ValueRowCount = 6;
+	inline constexpr int32 ValueRowCount = 8;
+	inline constexpr int32 SubtitleRow = 6;
+	inline constexpr int32 FlashRow = 7;
 	// 変えられるキーの数と、それぞれの ID・名前・既定のキー。移動・マウス・メニューの操作のキーは変えられない。
 	ELVATONSAGA_API int32 KeyCount();
 	ELVATONSAGA_API FName KeyId(int32 Index);
@@ -330,12 +338,20 @@ namespace EvsSettings
 	ELVATONSAGA_API FName KeyDefault(int32 Index);
 	inline int32 FirstKeyRow() { return ValueRowCount; }
 	inline int32 ResetRow() { return ValueRowCount + KeyCount(); }
-	inline int32 TitleRow() { return ResetRow() + 1; }
+	// 設定を開いたときの値へ戻して閉じる行（UEvsSettingsSubsystem の編集の区切りを使う）。
+	inline int32 CancelRow() { return ResetRow() + 1; }
+	inline int32 TitleRow() { return CancelRow() + 1; }
 	inline int32 RowCount() { return TitleRow() + 1; }
 	// 値を範囲に収める。キーは知らない操作と、使えないキーを捨てる。
 	ELVATONSAGA_API void Clamp(FEvsSettings& Settings);
-	// 値の行（0〜5）を ←→ で 1 段変える。変わったら true。
+	// 値の行（0〜ValueRowCount-1）を ←→ で 1 段変える。変わったら true。
 	ELVATONSAGA_API bool Step(FEvsSettings& Settings, int32 Row, int32 Direction);
+	// 1 つの項目（値の行かキーの行）だけを既定へ戻す。変わったら true。ほかの行は false。
+	ELVATONSAGA_API bool ResetItem(FEvsSettings& Settings, int32 Row);
+	// 点滅・明滅の強さの倍率（0 止める〜1 ふつう。弱めるは 0.35）。振れ幅に掛ける。
+	ELVATONSAGA_API float FlashScale(const FEvsSettings& Settings);
+	// 天候の光の移り変わりに掛ける時間の倍率（ふつう 1・弱める 3・止める 6。急に変えず、ゆっくりにする）。
+	ELVATONSAGA_API double WeatherTransitionScale(const FEvsSettings& Settings);
 	// マウスのクリック用（DEC-191）：1 段上げ、いちばん上の次は最小へ戻る。値の行でなければ false。
 	ELVATONSAGA_API bool Cycle(FEvsSettings& Settings, int32 Row);
 	ELVATONSAGA_API float TextScale(const FEvsSettings& Settings);
@@ -348,6 +364,10 @@ namespace EvsSettings
 	ELVATONSAGA_API bool IsReservedKey(FName Key);
 	// キーを割り当てる。変えられないキーと、ほかの操作が使っているキーは断る。
 	ELVATONSAGA_API bool Bind(FEvsSettings& Settings, int32 Index, FName Key, FString& OutError);
+	// 全部の値とキーの割り当てが同じか（キーの並び順は問わない）。
+	ELVATONSAGA_API bool Same(const FEvsSettings& A, const FEvsSettings& B);
+	// 設定の行の見出し（値を含まない名前。「その行を既定へ戻しました」の知らせに使う）。
+	ELVATONSAGA_API FString RowLabel(int32 Row);
 	ELVATONSAGA_API bool ToJson(const FEvsSettings& Settings, FString& OutJson);
 	// 読めなければ false（呼び出し側は既定のままにする）。
 	ELVATONSAGA_API bool FromJson(const FString& Json, FEvsSettings& OutSettings);

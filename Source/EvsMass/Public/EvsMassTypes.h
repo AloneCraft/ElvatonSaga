@@ -341,6 +341,30 @@ namespace EvsStatusMark
 		default: return FLinearColor::Black;
 		}
 	}
+	// 色だけに頼らない表示（利用者の決定 2026-12-06）：印の形。基本の形（Engine の BasicShapes）だけを使う。【仮】の割り当て。
+	// 毒＝円錐、ストップ＝立方体、攻撃が上がる＝円柱、デスアイの前ぶれ＝球。形も色も、状態ごとに違う。
+	enum class EMarkShape : uint8 { Sphere, Cube, Cylinder, Cone };
+	inline EMarkShape ShapeOf(EEvsStatusKind Kind)
+	{
+		switch (Kind)
+		{
+		case EEvsStatusKind::Poison: return EMarkShape::Cone;
+		case EEvsStatusKind::Stop: return EMarkShape::Cube;
+		case EEvsStatusKind::AttackUp: return EMarkShape::Cylinder;
+		default: return EMarkShape::Sphere;
+		}
+	}
+	// 文字で示すときの記号（状態の名前の前に付ける）。毒＝▼、ストップ＝■、攻撃が上がる＝▲。【仮】
+	inline const TCHAR* SymbolOf(EEvsStatusKind Kind)
+	{
+		switch (Kind)
+		{
+		case EEvsStatusKind::Poison: return TEXT("▼");
+		case EEvsStatusKind::Stop: return TEXT("■");
+		case EEvsStatusKind::AttackUp: return TEXT("▲");
+		default: return TEXT("");
+		}
+	}
 	// 画面の表示用の状態の名前（原作の呼び方）。
 	inline const TCHAR* NameOf(EEvsStatusKind Kind)
 	{
@@ -361,6 +385,25 @@ namespace EvsStatusMark
 		if (bStop) { Parts.Add(NameOf(EEvsStatusKind::Stop)); }
 		if (bPoison) { Parts.Add(NameOf(EEvsStatusKind::Poison)); }
 		if (bAttackUp) { Parts.Add(NameOf(EEvsStatusKind::AttackUp)); }
+		return FString::Join(Parts, TEXT("・"));
+	}
+	// 状態の名前の並び（「ストップ・どく（レクト）」）の、各名前の前に記号を付ける（色だけに頼らない表示）。知らない名前はそのまま。
+	inline FString WithSymbols(const FString& Names)
+	{
+		static const EEvsStatusKind Kinds[] = { EEvsStatusKind::Stop, EEvsStatusKind::Poison, EEvsStatusKind::AttackUp };
+		TArray<FString> Parts;
+		Names.ParseIntoArray(Parts, TEXT("・"), true);
+		for (FString& Part : Parts)
+		{
+			for (const EEvsStatusKind Kind : Kinds)
+			{
+				if (Part.StartsWith(NameOf(Kind)))
+				{
+					Part = FString(SymbolOf(Kind)) + Part;
+					break;
+				}
+			}
+		}
 		return FString::Join(Parts, TEXT("・"));
 	}
 }

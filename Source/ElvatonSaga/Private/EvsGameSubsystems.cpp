@@ -497,6 +497,30 @@ void UEvsSettingsSubsystem::Set(const FEvsSettings& InSettings)
 	OnChanged.Broadcast();
 }
 
+void UEvsSettingsSubsystem::BeginEditSession()
+{
+	if (!OpenedSettings.IsSet())
+	{
+		OpenedSettings = Settings;
+	}
+}
+
+bool UEvsSettingsSubsystem::HasUncommittedChanges() const
+{
+	return OpenedSettings.IsSet() && !EvsSettings::Same(Settings, *OpenedSettings);
+}
+
+bool UEvsSettingsSubsystem::CancelEditSession()
+{
+	const bool bChanged = HasUncommittedChanges();
+	if (bChanged)
+	{
+		Set(*OpenedSettings);
+	}
+	OpenedSettings.Reset();
+	return bChanged;
+}
+
 // ---------------- UEvsNoticeSubsystem ----------------
 
 void UEvsNoticeSubsystem::Post(const FString& Message)
@@ -1769,6 +1793,18 @@ bool UEvsAudioSubsystem::RequestCue(FName Event)
 		{
 			bInBattle = bNewBattle;
 			UpdateMusic();
+		}
+	}
+	// 字幕（設定）：音が鳴らせたか・音量が 0 かにかかわらず、出来事を文字でお知らせの行へ出す。
+	if (const UEvsSettingsSubsystem* CaptionSettings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr)
+	{
+		const FString Caption = EvsAudio::CaptionFor(CaptionSettings->Get(), Event);
+		if (!Caption.IsEmpty())
+		{
+			if (UEvsNoticeSubsystem* CaptionNotice = GetGameInstance()->GetSubsystem<UEvsNoticeSubsystem>())
+			{
+				CaptionNotice->Post(Caption);
+			}
 		}
 	}
 	const FEvsAudioFile* Data = GetAudioData();

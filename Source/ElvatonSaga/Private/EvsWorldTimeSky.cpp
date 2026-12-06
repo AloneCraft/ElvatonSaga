@@ -1,6 +1,9 @@
 // 空と明るさと雨の見た目を、世界のライト・霧・雨粒へ当てる（UEvsWorldTimeSubsystem の一部。利用者の決定 2026-12-06）。
 // 見た目の値は EvsSkyLook の純粋な関数で決める。ここは、それを世界の部品へ当てるだけ。
 #include "EvsWorldTimeSubsystem.h"
+#include "EvsGameSubsystems.h"
+#include "EvsGameRules.h"
+#include "Engine/GameInstance.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -172,7 +175,11 @@ void UEvsWorldTimeSubsystem::UpdateLook(float DeltaTime)
 	}
 	if (TransitionAlpha < 1.0)
 	{
-		TransitionAlpha = FMath::Min(1.0, TransitionAlpha + DeltaTime / EvsSkyLook::TransitionSeconds);
+		// 設定の「点滅・光の明滅」を弱める・止めるにすると、光の移り変わりをゆっくりにする（急な明るさの変化を和らげる）。
+		const UWorld* LookWorld = GetWorld();
+		const UEvsSettingsSubsystem* LookSettings = LookWorld && LookWorld->GetGameInstance() ? LookWorld->GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+		const double Slowdown = LookSettings ? EvsSettings::WeatherTransitionScale(LookSettings->Get()) : 1.0;
+		TransitionAlpha = FMath::Min(1.0, TransitionAlpha + DeltaTime / (EvsSkyLook::TransitionSeconds * Slowdown));
 		const double Eased = TransitionAlpha * TransitionAlpha * (3.0 - 2.0 * TransitionAlpha);
 		CurrentParams = EvsSkyLook::Lerp(TransitionSource, EvsSkyLook::ParamsFor(TransitionTarget), Eased);
 	}

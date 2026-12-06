@@ -1716,7 +1716,7 @@ namespace
 				D = FString::Printf(TEXT("回復薬のキー %s・待ち %d"), *EvsSettings::KeyFor(SettingsNow(), 1).ToString(), PC && PC->IsCapturingKey());
 				return EvsSettings::KeyFor(SettingsNow(), 1) == FName(TEXT("K"));
 			}, 0.6 });
-		Steps.Add(CursorStep(TEXT("↓ で「既定に戻す」の行を選ぶ"), []() { return EvsSettings::ResetRow(); }));
+		Steps.Add(CursorStep(TEXT("↓ で「すべて既定に戻す」の行を選ぶ"), []() { return EvsSettings::ResetRow(); }));
 		Steps.Add({ TEXT("Enter で既定に戻す（カメラ 100%・回復薬 Q）"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[SettingsNow](FString& D)
 			{

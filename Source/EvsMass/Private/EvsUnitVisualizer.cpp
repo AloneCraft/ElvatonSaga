@@ -62,7 +62,9 @@ void AEvsUnitVisualizer::BeginPlay()
 		return;
 	}
 	AllyMesh->SetStaticMesh(Cylinder);
-	EnemyMesh->SetStaticMesh(Cylinder);
+	// 色だけに頼らない表示：敵は四角（立方体）、味方は丸（円柱）。足元の円盤も、遠くの人物の柱も、陣営ごとに形が違う。
+	UStaticMesh* EnemyShape = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	EnemyMesh->SetStaticMesh(EnemyShape ? EnemyShape : Cylinder);
 	ArrowMesh->SetStaticMesh(Cylinder);
 	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
 	{
@@ -301,7 +303,11 @@ void AEvsUnitVisualizer::SetStatusMarks(const TArray<FEvsStatusMark>& Marks)
 		TObjectPtr<UInstancedStaticMeshComponent>& Mesh = StatusMeshes.FindOrAdd(Pair.Key);
 		if (!Mesh)
 		{
-			UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+			// 色だけに頼らない表示：状態ごとに形も違える（毒＝円錐・ストップ＝立方体・攻撃が上がる＝円柱・前ぶれ＝球）。
+			static const TCHAR* ShapePaths[] = {
+				TEXT("/Engine/BasicShapes/Sphere.Sphere"), TEXT("/Engine/BasicShapes/Cube.Cube"),
+				TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), TEXT("/Engine/BasicShapes/Cone.Cone") };
+			UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, ShapePaths[static_cast<int32>(EvsStatusMark::ShapeOf(Pair.Key))]);
 			if (!Sphere)
 			{
 				continue;

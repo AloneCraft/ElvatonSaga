@@ -1131,6 +1131,19 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	SyncBehaviorTarget();
+	// 設定の項目を開いている間だけ、開いたときの値を控える（「取り消して閉じる」用）。閉じる・ほかの項目へ移ると控えを捨てる（決めたことになる）。
+	if (UEvsSettingsSubsystem* EditSettings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
+	{
+		const UEvsScreenFlowSubsystem* EditFlow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+		if (EditFlow && EditFlow->GetState().Screen == EEvsScreen::Menu && EditFlow->GetState().Tab == EEvsMenuTab::Settings)
+		{
+			EditSettings->BeginEditSession();
+		}
+		else
+		{
+			EditSettings->CommitEditSession();
+		}
+	}
 	// デスアイの目が光ったら知らせる（前ぶれの 2 秒の間に、正面から外れれば避けられる。説明書の伝承 0 章の (2)）。
 	if (const UEvsUnitSubsystem* GazeUnits = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
 	{
@@ -1474,7 +1487,20 @@ void AEvsPlayerController::ConfirmSettingsRow()
 	else if (Row == EvsSettings::ResetRow())
 	{
 		Settings->ResetToDefaults();
-		Notify(TEXT("設定を既定に戻しました"));
+		Notify(TEXT("設定をすべて既定に戻しました（「取り消して閉じる」で開いたときの値へ戻せます）"));
+	}
+	else if (Row == EvsSettings::CancelRow())
+	{
+		// 開いたときの値へ戻して、設定を閉じる。
+		Settings->BeginEditSession();	// まだ控えていなくても、いまの値を控えにして「変えていない」と扱う
+		const bool bRestored = Settings->CancelEditSession();
+		Notify(bRestored ? TEXT("設定を、開いたときの値へ戻しました") : TEXT("設定は変えていません"));
+		if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+		{
+			Audio->RequestCue(TEXT("MenuCancel"));
+		}
+		EndScrollTarget();
+		Flow->CloseMenu();
 	}
 	else if (Row >= EvsSettings::FirstKeyRow() && Row < EvsSettings::ResetRow())
 	{
@@ -2346,6 +2372,26 @@ void AEvsPlayerController::OnBehaviorAddIf()
 
 void AEvsPlayerController::OnBehaviorRemove()
 {
+	// 設定の項目で値かキーの行を選んでいれば、その行だけを既定へ戻す（Delete）。
+	if (UEvsScreenFlowSubsystem* SettingsFlow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		SettingsFlow && SettingsFlow->GetState().Screen == EEvsScreen::Menu && SettingsFlow->GetState().Tab == EEvsMenuTab::Settings)
+	{
+		const int32 Row = SettingsFlow->GetState().SettingsCursor;
+		if (UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this); Settings && Row >= 0 && Row < EvsSettings::ResetRow())
+		{
+			FEvsSettings Changed = Settings->Get();
+			if (EvsSettings::ResetItem(Changed, Row))
+			{
+				Settings->Set(Changed);
+				Notify(FString::Printf(TEXT("「%s」を既定に戻しました"), *EvsSettings::RowLabel(Row)));
+			}
+			else
+			{
+				Notify(FString::Printf(TEXT("「%s」は、もう既定です"), *EvsSettings::RowLabel(Row)));
+			}
+		}
+		return;
+	}
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	if (Edit && IsBehaviorTabOpen())
 	{

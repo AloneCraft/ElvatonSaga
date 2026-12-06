@@ -32,6 +32,27 @@ namespace EvsAudio
 		return Scenes;
 	}
 
+	FString CaptionFor(const FEvsSettings& Settings, FName Event)
+	{
+		if (!Settings.bSubtitles)
+		{
+			return FString();
+		}
+		// 画面で分かるもの（剣・当たる音・被害・メニュー・買う・売る・たまを投げる）は付けない。数が多く、お知らせの行が流れてしまう。
+		static const TMap<FName, const TCHAR*> Captions = {
+			{ TEXT("Spell"), TEXT("【音】魔法を唱える音") },
+			{ TEXT("ChestOpen"), TEXT("【音】宝箱が開く音") },
+			{ TEXT("Inn"), TEXT("【音】宿に泊まる音") },
+			{ TEXT("LevelUp"), TEXT("【音】レベルが上がる音") },
+			{ TEXT("EnemyDown"), TEXT("【音】敵が倒れる音") },
+			{ TEXT("AllyDown"), TEXT("【音】味方が倒れる音") },
+			{ TEXT("BattleStart"), TEXT("【音】戦闘が始まる合図") },
+			{ TEXT("BattleEnd"), TEXT("【音】戦闘が終わる合図") },
+		};
+		const TCHAR* const* Found = Captions.Find(Event);
+		return Found ? FString(*Found) : FString();
+	}
+
 	bool IsValidAssetPath(const FString& Path)
 	{
 		return !AssetPackageOf(Path).IsEmpty();
