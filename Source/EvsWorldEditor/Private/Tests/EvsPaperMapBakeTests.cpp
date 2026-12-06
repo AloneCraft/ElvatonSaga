@@ -128,4 +128,58 @@ bool FEvsEditorPaperMapPartialTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 専用タブの「紙の地図を焼く」ボタンの中身（BakeOpenDoc）。開いていなければ焼かない。開いていれば文書の世界 ID で焼き、
+// お知らせの文に版の番号と保存先が入る。作りかけの文書でも焼ける。失敗のお知らせには理由が入る。画面（タブ）は使わない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEditorPaperMapButtonTest, "Evs.Editor.PaperMap.Button", EvsPaperMapBakeTestFlags)
+bool FEvsEditorPaperMapButtonTest::RunTest(const FString& Parameters)
+{
+	const FString Dir = PaperMapTestDir(TEXT("Button"));
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+
+	FEvsPaperMapBakeOptions Base;
+	Base.ImageSize = 96;
+	Base.PngDir = Dir;
+	Base.bWriteAsset = false;	// 試験なのでアセットは作らず、ゲームで使う版の設定も変えない
+
+	// 世界を開いていない：焼かずに、開くよう伝える。
+	FEvsWorldDoc Doc;
+	Doc.World.WorldId = TEXT("PMB_BUTTON");
+	FEvsPaperMapBakeResult Closed;
+	const FString ClosedNotice = EvsPaperMapBake::BakeOpenDoc(Doc, false, Base, Closed);
+	TestFalse(TEXT("開いていないと焼けない"), Closed.bOk);
+	TestTrue(TEXT("開くよう伝える"), ClosedNotice.Contains(TEXT("世界を開いて")));
+	TestFalse(TEXT("開いていないと PNG が増えない"), IFileManager::Get().DirectoryExists(*Dir));
+
+	// 開いている（作りかけの空の文書）：文書の世界 ID で焼け、お知らせに版と PNG の場所が入る。
+	FEvsPaperMapBakeResult First;
+	const FString FirstNotice = EvsPaperMapBake::BakeOpenDoc(Doc, true, Base, First);
+	if (!TestTrue(TEXT("空の文書でも焼ける"), First.bOk))
+	{
+		AddError(FirstNotice);
+		return false;
+	}
+	TestEqual(TEXT("最初の版は 1"), First.Version, 1);
+	TestTrue(TEXT("PNG の名前に文書の世界 ID が入る"), First.PngPath.Contains(TEXT("PMB_BUTTON")));
+	TestTrue(TEXT("お知らせに版の番号"), FirstNotice.Contains(TEXT("版 1")));
+	TestTrue(TEXT("お知らせに PNG の場所"), FirstNotice.Contains(First.PngPath));
+	TestTrue(TEXT("使う版にしていないと伝える"), !First.bActivated && FirstNotice.Contains(TEXT("変えていません")));
+
+	// もう一度押すと新しい版が足され、前の版は残る。
+	FEvsPaperMapBakeResult Second;
+	const FString SecondNotice = EvsPaperMapBake::BakeOpenDoc(Doc, true, Base, Second);
+	TestEqual(TEXT("次の版は 2"), Second.Version, 2);
+	TestTrue(TEXT("お知らせは新しい版"), SecondNotice.Contains(TEXT("版 2")));
+	TestTrue(TEXT("前の版の PNG は残る"), IFileManager::Get().FileExists(*First.PngPath));
+
+	// 失敗（使えない世界 ID）：お知らせに理由が入り、PNG は書かない。
+	FEvsWorldDoc BadDoc;
+	BadDoc.World.WorldId = TEXT("../x");
+	FEvsPaperMapBakeResult Bad;
+	const FString BadNotice = EvsPaperMapBake::BakeOpenDoc(BadDoc, true, Base, Bad);
+	TestFalse(TEXT("使えない世界 ID は焼けない"), Bad.bOk);
+	TestTrue(TEXT("失敗のお知らせに理由が入る"), BadNotice.Contains(TEXT("焼けませんでした")) && !Bad.Error.IsEmpty() && BadNotice.Contains(Bad.Error));
+	TestTrue(TEXT("失敗では PNG を書かない"), Bad.PngPath.IsEmpty());
+	return true;
+}
+
 #endif

@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldEdit.h"
+#include "EvsPaperMapBake.h"
 #include "Editor.h"
 #include "LevelEditorViewport.h"
 #include "Misc/App.h"
@@ -182,6 +183,7 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("CheckOnly", "検査だけ実行"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnCheckOnly)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("Passage", "通行検査"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnPassage)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("PassagePie", "通行検査を PIE で見る"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnPassagePie)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("BakePaperMap", "紙の地図を焼く"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnBakePaperMap)) ]
 			]
 			// 地図画像から新しい世界を作る（ファイルを選ぶ → WorldData/<新しい世界ID> へ取り込む → 開いて反映）。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -497,6 +499,7 @@ public:
 	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
 	FReply ClickAddProtectAt(const FVector2D& CenterM) { return AddProtectNear(CenterM); }
 	FReply ClickCheckOnly() { return OnCheckOnly(); }
+	FReply ClickBakePaperMap() { return OnBakePaperMap(); }
 	FReply ClickSetWorldSeed(int32 Seed) { WorldSeedBox->SetValue(Seed); return OnSetWorldSeed(); }
 	FReply ClickExpand(int32 Choice) { ExpandChoice = Choice; return OnExpand(); }
 	FReply ClickMarkConnectFrom() { return OnMarkConnectFrom(); }
@@ -1666,6 +1669,16 @@ private:
 		const FEvsCheckReport& Report = Subsystem->RunCheck();
 		RefreshCheckList();
 		SetStatus(TEXT("検査だけ実行しました（反映はしていません）。") + MakeCheckSummary(Report));
+		return FReply::Handled();
+	}
+
+	// 紙の地図を焼く（14.08.04。DEC-246）。いま開いている文書から新しい版として焼き、結果をお知らせに出す。処理は EvsPaperMapBake::BakeOpenDoc。
+	FReply OnBakePaperMap()
+	{
+		const UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		FEvsPaperMapBakeResult Result;
+		const FEvsWorldDoc Empty;
+		SetStatus(EvsPaperMapBake::BakeOpenDoc(Subsystem ? Subsystem->GetDoc() : Empty, Subsystem && Subsystem->IsOpen(), FEvsPaperMapBakeOptions(), Result));
 		return FReply::Handled();
 	}
 

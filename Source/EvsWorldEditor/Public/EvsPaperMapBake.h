@@ -48,6 +48,13 @@ namespace EvsPaperMapBake
 	// 焼く：Doc から絵を作り、PNG とアセットを残す。画面なしでも動く（コマンドレット op=papermap と同じ処理）。
 	EVSWORLDEDITOR_API FEvsPaperMapBakeResult Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapBakeOptions& Options);
 
+	// 結果を、タブのお知らせに出す 1 文にする（版の番号・保存先・失敗の理由）。
+	EVSWORLDEDITOR_API FString DescribeResult(const FEvsPaperMapBakeResult& Result);
+
+	// 専用タブの「紙の地図を焼く」ボタンの中身（画面なしで試せる）。いま開いている世界の文書（保存前の編集も含む）から、
+	// 世界 ID は文書のものを使って焼く。bWorldOpen が偽なら焼かずに「先に世界を開いてください」。お知らせの 1 文を返す。
+	EVSWORLDEDITOR_API FString BakeOpenDoc(const FEvsWorldDoc& Doc, bool bWorldOpen, const FEvsPaperMapBakeOptions& BaseOptions, FEvsPaperMapBakeResult& OutResult);
+
 	// 世界のフォルダー（WorldData/<世界ID>）から読んで焼く。読めなければ失敗を返す。
 	EVSWORLDEDITOR_API FEvsPaperMapBakeResult BakeWorld(const FString& WorldsRoot, const FEvsPaperMapBakeOptions& Options);
 }

@@ -206,6 +206,39 @@ FEvsPaperMapBakeResult EvsPaperMapBake::BakeWorld(const FString& WorldsRoot, con
 	return Bake(Doc, Options);
 }
 
+FString EvsPaperMapBake::DescribeResult(const FEvsPaperMapBakeResult& Result)
+{
+	if (!Result.bOk)
+	{
+		return TEXT("紙の地図を焼けませんでした：") + (Result.Error.IsEmpty() ? FString(TEXT("理由が分かりません")) : Result.Error);
+	}
+	FString Text = FString::Printf(TEXT("紙の地図を焼きました：版 %d（%d 画素）"), Result.Version, Result.ImageSize);
+	if (!Result.PackageName.IsEmpty())
+	{
+		Text += TEXT("・アセット ") + Result.PackageName;
+	}
+	if (!Result.PngPath.IsEmpty())
+	{
+		Text += TEXT("・PNG ") + Result.PngPath;
+	}
+	Text += Result.bActivated ? TEXT("・ゲームで使う版にしました") : TEXT("・ゲームで使う版は変えていません");
+	return Text;
+}
+
+FString EvsPaperMapBake::BakeOpenDoc(const FEvsWorldDoc& Doc, bool bWorldOpen, const FEvsPaperMapBakeOptions& BaseOptions, FEvsPaperMapBakeResult& OutResult)
+{
+	OutResult = FEvsPaperMapBakeResult();
+	if (!bWorldOpen)
+	{
+		OutResult.Error = TEXT("先に世界を開いてください");
+		return OutResult.Error;
+	}
+	FEvsPaperMapBakeOptions Options = BaseOptions;
+	Options.WorldId = Doc.World.WorldId;
+	OutResult = Bake(Doc, Options);
+	return DescribeResult(OutResult);
+}
+
 // 使い方：Evs.BakePaperMap <世界ID> [一辺の画素数] [PNG の書き出し先] [activate]
 // 紙の地図を新しい版として焼く（アセット＋PNG）。WorldData は読むだけ。
 static FAutoConsoleCommand GEvsBakePaperMapCommand(
