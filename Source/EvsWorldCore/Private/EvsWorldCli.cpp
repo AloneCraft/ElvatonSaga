@@ -4,6 +4,7 @@
 #include "EvsWorldDirty.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldEnemies.h"
 #include "EvsWorldGen.h"
 #include "EvsWorldScale.h"
 #include "EvsWalkGrid.h"
@@ -39,7 +40,8 @@ namespace
 	// 検査を走らせ、報告へ書く。誤りの数を返す。
 	int32 EvsCliCheck(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TSharedPtr<FJsonObject> Out, TArray<FEvsCheckIssue>* OutIssues = nullptr)
 	{
-		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+		TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
+		Issues.Append(EvsWorldEnemies::CheckWithDefaultTypes(Doc));	// 敵の群れ（群れが無ければ何も足さない）
 		TArray<TSharedPtr<FJsonValue>> List;
 		int32 Errors = 0;
 		for (const FEvsCheckIssue& Issue : Issues)

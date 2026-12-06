@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "EvsGameTypes.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsWorldDoc.h"
 
 // ゲームの決まりごと（純粋な関数）。ワールドやサブシステムに触れない。
 // 数値はすべて仮の値で、正式な式は未確定（仕様書 09・10・12・13 の未確定事項）。
@@ -1069,4 +1070,30 @@ namespace EvsTravel
 	// ステップ（魔法）を唱えられるか。同行中でない・まだ覚えていない（bLearned が偽）・ダンジョンの外・入口を覚えていない・MP が足りないときは、理由を OutError へ。
 	// Spell は travel が Step の魔法の定義。MP の値は説明書にも原作にも無い【仮】で、定義のデータに従う。
 	ELVATONSAGA_API bool CanCastStep(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutError);
+}
+
+// ---- 世界のレベルで出す敵の群れの出どころ（利用者の決定 2026-12-06：図鑑の敵はレベルエディターで置く）----
+// 世界の文書（enemies.json。レベルの世界情報へ反映のときに書く）に群れが 1 つでもあれば、それを出す。
+// 1 つも無ければ、今までの仮の場面（scenario_minimal.json の enemyGroups）を出す。
+namespace EvsEnemySource
+{
+	enum class ESource : uint8
+	{
+		Scenario,	// 仮の場面の群れ（中心は場面の中心からの差）
+		World,		// 世界の文書の群れ（中心は世界座標）
+	};
+
+	// 出す群れ 1 つ。中心は世界座標（m）。
+	struct FPlacedGroup
+	{
+		FName UnitType;
+		int32 Count = 1;
+		FVector2D CenterM = FVector2D::ZeroVector;
+		float SpreadM = 10.f;
+		FVector2D PackSeedBase = FVector2D::ZeroVector;	// 群れの数を決める種の元（場面の群れは書いてある中心のまま。数の決まりを今までと変えないため）
+	};
+
+	// どちらを使うか決め、出す群れの一覧（OutGroups）を作る。ScenarioOrigin は場面の中心（m。場面の群れだけに足す）。
+	ELVATONSAGA_API ESource Resolve(const TArray<FEvsWorldEnemyGroup>& WorldGroups, const TArray<FEvsEnemyGroupDef>& ScenarioGroups, const FVector2D& ScenarioOrigin, TArray<FPlacedGroup>& OutGroups);
+	ELVATONSAGA_API const TCHAR* SourceName(ESource Source);
 }

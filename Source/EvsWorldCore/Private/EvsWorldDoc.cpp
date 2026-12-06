@@ -480,6 +480,31 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		}
 	}
 
+	// 敵の群れ：形だけ確かめる。種類が unit_types.json にあるかは、データを読む検査（EvsWorldEnemies::Check）が見る。
+	for (const FEvsWorldEnemyGroup& Group : Doc.Enemies.Groups)
+	{
+		CheckId(Group.Id, TEXT("敵の群れ"));
+		CheckNumber(Group.Center.X, Group.Id, TEXT("center.x"));
+		CheckNumber(Group.Center.Y, Group.Id, TEXT("center.y"));
+		CheckNumber(Group.SpreadM, Group.Id, TEXT("spreadM"));
+		if (Group.UnitType.IsEmpty())
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の unitType が空です"), *Group.Id));
+		}
+		if (Group.Count <= 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の count は 1 以上です: %d"), *Group.Id, Group.Count));
+		}
+		if (IsFiniteNumber(Group.SpreadM) && Group.SpreadM < 0.0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の spreadM は 0 以上です: %g"), *Group.Id, Group.SpreadM));
+		}
+		if (IsFiniteNumber(Group.Center.X) && IsFiniteNumber(Group.Center.Y) && (FMath::Abs(Group.Center.X) > Half || FMath::Abs(Group.Center.Y) > Half))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の center (%.1f, %.1f) が世界の範囲の外です"), *Group.Id, Group.Center.X, Group.Center.Y));
+		}
+	}
+
 	if (Doc.World.NextSerial <= MaxSerial)
 	{
 		OutErrors.Add(FString::Printf(TEXT("nextSerial（%d）は、使われている番号の最大値（%d）より大きくなければなりません"), Doc.World.NextSerial, MaxSerial));
@@ -495,6 +520,7 @@ bool EvsWorldDocIO::Load(const FString& Directory, FEvsWorldDoc& OutDoc, TArray<
 	bOk &= ReadStructFile(Directory / TEXT("sketch.json"), Doc.Sketch, OutErrors, true);
 	bOk &= ReadStructFile(Directory / TEXT("roads.json"), Doc.Roads, OutErrors, true);
 	bOk &= ReadStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors, true);
+	bOk &= ReadStructFile(Directory / TEXT("enemies.json"), Doc.Enemies, OutErrors, true);	// 無ければ敵の群れなし（古い世界）
 
 	TArray<FString> TownFiles;
 	IFileManager::Get().FindFiles(TownFiles, *(Directory / TEXT("towns") / TEXT("*.json")), true, false);
@@ -580,6 +606,16 @@ bool EvsWorldDocIO::Save(const FString& Directory, const FEvsWorldDoc& Doc, TArr
 	}
 	bOk &= WriteStructFile(Directory / TEXT("roads.json"), Doc.Roads, OutErrors);
 	bOk &= WriteStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors);
+	// 敵の群れがあるときだけ enemies.json を書く。無い世界では、古い enemies.json を消す。
+	// 群れを持たない世界（T1・W1）のファイルを 1 文字も変えないため、world.json の版は上げず別のファイルにした。
+	if (Doc.Enemies.Groups.Num() > 0)
+	{
+		bOk &= WriteStructFile(Directory / TEXT("enemies.json"), Doc.Enemies, OutErrors);
+	}
+	else if (FPaths::FileExists(Directory / TEXT("enemies.json")))
+	{
+		FileManager.Delete(*(Directory / TEXT("enemies.json")));
+	}
 
 	TSet<FString> Written;
 	for (const FEvsTownDef& Town : Doc.Towns)

@@ -209,7 +209,32 @@ struct EVSWORLDCORE_API FEvsProtect
 	UPROPERTY() TArray<FEvsProtectArea> Areas;
 };
 
+// 敵の群れ 1 つ（図鑑の敵を、世界のどこに何匹置くか）。意味は GameData/scenario_minimal.json の enemyGroups と同じ。
+// ただし位置は、場面の中心からの差ではなく世界座標（m）。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldEnemyGroup
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString UnitType;				// GameData/unit_types.json の図鑑の敵の id
+	UPROPERTY() int32 Count = 1;				// 1 以上
+	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;	// 世界座標［m］
+	UPROPERTY() double SpreadM = 10.0;			// 散らばりの半径［m］。0 以上
+};
+
+// 敵の群れの一覧（enemies.json）。1 つも無い世界は、このファイルを持たない。
+// 世界のレベルで遊ぶとき、ここに群れがあればそれを出し、無ければ仮の場面（scenario_minimal.json）の群れを出す。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldEnemies
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsWorldEnemyGroup> Groups;
+};
+
 // 意味データの全体。world.json・sketch.json・towns/*.json・roads.json・protect.json に分けて保存する。
+// 敵の群れがあるときだけ enemies.json も書く。項目が無い古い世界は、そのまま読める（版は上げない）。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsWorldDoc
 {
@@ -220,6 +245,7 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 	UPROPERTY() TArray<FEvsTownDef> Towns;
 	UPROPERTY() FEvsRoads Roads;
 	UPROPERTY() FEvsProtect Protect;
+	UPROPERTY() FEvsWorldEnemies Enemies;
 
 	// 地形の分類の画素（sketch.terrainMask を読んだもの）。JSON には入らない。作った後は変えないので共有する。
 	// 地図画像から作った世界の設定（terrain.json）。TerrainMask が空なら、分類を使わない。

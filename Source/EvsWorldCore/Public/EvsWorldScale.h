@@ -12,7 +12,7 @@ namespace EvsWorldScale
 	EVSWORLDCORE_API bool ExpandBorder(FEvsWorldDoc& Doc, int32 NewSizeM, FString& OutError);
 
 	// 間隔を広げる（倍率 2 か 4）：sizeM を k 倍にし、町の中心・山地と森の中心と半径・川の制御点・保護範囲の重心・
-	// 街道の経由点と bridgeAt を k 倍にする。町の半径・街路・建物の町座標・川の幅と深さ・保護範囲の形は変えない。
+	// 街道の経由点と bridgeAt・敵の群れの中心（散らばりの半径と数は変えない）を k 倍にする。町の半径・街路・建物の町座標・川の幅と深さ・保護範囲の形は変えない。
 	// 世界固定の建物は、所属する町の中心との相対位置を保って移す。
 	EVSWORLDCORE_API bool ExpandSpacing(FEvsWorldDoc& Doc, int32 Factor, FString& OutError);
 }

@@ -114,6 +114,23 @@ namespace EvsWorldEdit
 	// 川の幅（6〜60m）と深さ（1〜6m）を変える（02「sketch.json」）。入っている物だけ変える。
 	EVSWORLDCORE_API bool SetRiver(FEvsWorldDoc& Doc, const FString& RiverId, TOptional<double> WidthM, TOptional<double> DepthM, FString& OutError);
 
+	// ---- 敵の群れ（enemies.json。図鑑の敵を世界のどこに何匹置くか）----
+	// 群れを足す。ID は ENM-nnnnnn。位置は世界座標［m］で、世界の範囲の内側に限る（mm に丸める）。数は 1 以上、散らばりは 0 以上。
+	// 種類の ID が unit_types.json にあるか、町の円の中か、は編集では見ない（検査 EvsWorldEnemies::Check が、誤り・注意として示す）。
+	EVSWORLDCORE_API bool AddEnemyGroup(FEvsWorldDoc& Doc, const FString& UnitType, int32 Count, const FVector2D& Center, double SpreadM, FString& OutGroupId, FString& OutError);
+	// 群れを動かす（位置は世界の範囲の内側に限る）。
+	EVSWORLDCORE_API bool MoveEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, const FVector2D& NewCenter, FString& OutError);
+	// 群れの種類・数・散らばりを変える。入っている物だけ変える。
+	struct FEnemyGroupSettings
+	{
+		TOptional<FString> UnitType;
+		TOptional<int32> Count;
+		TOptional<double> SpreadM;
+	};
+	EVSWORLDCORE_API bool SetEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, const FEnemyGroupSettings& Settings, FString& OutError);
+	// 群れを消す。ID は欠番にし、再利用しない。
+	EVSWORLDCORE_API bool RemoveEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, FString& OutError);
+
 	// 町の中で、指定の種類の建物を置ける空き位置を、中心から外へ探す。見つかれば true。
 	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
 
