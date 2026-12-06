@@ -4801,11 +4801,31 @@ void AEvsGameMode::StartPlay()
 	SpawnTalkers();
 	GetWorldTimerManager().SetTimer(QuestGoalTimer, this, &AEvsGameMode::UpdateQuestGoals, 0.25f, true);
 	SetupTitleScreen();
+	AudioSceneTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		UpdateAudioScene();
+		return true;
+	}), 0.1f);
+	UpdateAudioScene();
 	SetupAutoShot();
 	if (EvsPlayTest::IsRequested())
 	{
 		EvsPlayTest::Start(this);
 	}
+}
+
+void AEvsGameMode::UpdateAudioScene() const
+{
+	UWorld* World = GetWorld();
+	UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this);
+	if (!World || !Audio)
+	{
+		return;
+	}
+	const UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const bool bOnTitle = Flow && Flow->GetState().Screen == EEvsScreen::Title;
+	Audio->SetScreen(bOnTitle, bOnTitle && Flow->IsGameOver());
+	Audio->SetPlace(!GetCurrentTownId().IsNone());
 }
 
 // 【検証用】起動の引数で、決まった時刻に画面を保存して終了する。遊びの機能ではない。

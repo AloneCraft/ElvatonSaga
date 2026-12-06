@@ -471,6 +471,53 @@
           "score": "C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2 C3:2 R:2 G5:2 R:2"
         }
       ]
+    },
+    {
+      "id": "bgm_title",
+      "kind": "music",
+      "stepSec": 0.15,
+      "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/SurroundTheme_4_4_78bpm_17bars_NoBakedTail.SurroundTheme_4_4_78bpm_17bars_NoBakedTail",
+      "note": "題名の曲。仮に地上の曲と同じ素材（SurroundTheme）を当てた（利用者の決定 2026-12-06。耳で確かめて差し替える）。素材が無いときの戻り先は、ニ長調の短い合成の曲",
+      "tracks": [
+        {
+          "wave": "pulse25",
+          "volume": 0.3,
+          "attackSec": 0.004,
+          "releaseSec": 0.05,
+          "score": "D5:4 A5:4 F#5:2 A5:2 D6:4 B5:4 G5:4 B5:2 G5:2 D6:4 A5:4 F#5:4 A5:2 F#5:2 C#6:4 D6:4 A5:4 F#5:4 D5:4"
+        },
+        {
+          "wave": "triangle",
+          "volume": 0.6,
+          "attackSec": 0.002,
+          "releaseSec": 0.04,
+          "score": "D3:8 A2:8 G2:8 D3:8 A2:8 E3:8 D3:16"
+        }
+      ]
+    },
+    {
+      "id": "bgm_gameover",
+      "kind": "music",
+      "stepSec": 0.25,
+      "status": "provisional",
+      "note": "ゲームオーバーの曲。素材は当てず、ファミコン風の合成の短い下がっていく曲（イ短調。利用者の決定 2026-12-06。耳で確かめて差し替える）",
+      "tracks": [
+        {
+          "wave": "pulse25",
+          "volume": 0.3,
+          "attackSec": 0.004,
+          "releaseSec": 0.12,
+          "score": "E5:4 D5:4 C5:4 B4:4 A4:8 G#4:4 A4:8"
+        },
+        {
+          "wave": "triangle",
+          "volume": 0.6,
+          "attackSec": 0.002,
+          "releaseSec": 0.08,
+          "score": "A3:8 F3:8 E3:8 A2:12"
+        }
+      ]
     }
   ],
   "events": [
@@ -551,6 +598,14 @@
     {
       "scene": "Battle",
       "music": "bgm_battle"
+    },
+    {
+      "scene": "Title",
+      "music": "bgm_title"
+    },
+    {
+      "scene": "GameOver",
+      "music": "bgm_gameover"
     }
   ]
 }

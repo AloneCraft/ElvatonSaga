@@ -1914,6 +1914,16 @@ void UEvsAudioSubsystem::SetPlace(bool bNewInTown)
 	}
 }
 
+void UEvsAudioSubsystem::SetScreen(bool bNewOnTitle, bool bNewGameOver)
+{
+	if (bNewOnTitle != bOnTitle || bNewGameOver != bGameOver)
+	{
+		bOnTitle = bNewOnTitle;
+		bGameOver = bNewGameOver;
+		UpdateMusic();
+	}
+}
+
 void UEvsAudioSubsystem::UpdateMusic()
 {
 	const FEvsAudioFile* Data = GetAudioData();

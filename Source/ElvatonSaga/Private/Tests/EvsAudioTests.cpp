@@ -292,7 +292,16 @@ bool FEvsAudioDataTest::RunTest(const FString& Parameters)
 		const FEvsAudioCueDef* Cue = EvsAudio::FindCue(File, EvsAudio::MusicForScene(File, Scene));
 		TestTrue(FString::Printf(TEXT("場面 %s に曲が当たっている"), *Scene.ToString()), Cue && Cue->Kind == TEXT("music"));
 	}
-	TestTrue(TEXT("3 つの場面は別の曲"), EvsAudio::MusicForScene(File, TEXT("Field")) != EvsAudio::MusicForScene(File, TEXT("Battle")) && EvsAudio::MusicForScene(File, TEXT("Field")) != EvsAudio::MusicForScene(File, TEXT("Town")) && EvsAudio::MusicForScene(File, TEXT("Town")) != EvsAudio::MusicForScene(File, TEXT("Battle")));
+	{
+		// どの場面も別の曲の名前（同じ素材を仮に使い回しても、曲の名前は場面ごとに別。題名は仮に地上と同じ素材）。
+		TSet<FName> MusicNames;
+		for (const FName Scene : EvsAudio::RequiredScenes())
+		{
+			MusicNames.Add(EvsAudio::MusicForScene(File, Scene));
+		}
+		TestEqual(TEXT("場面はすべて別の曲の名前"), MusicNames.Num(), EvsAudio::RequiredScenes().Num());
+		TestEqual(TEXT("場面は地上・町・戦闘・題名・ゲームオーバーの 5 つ"), EvsAudio::RequiredScenes().Num(), 5);
+	}
 	TestTrue(TEXT("表に無い出来事・場面は引けない"), EvsAudio::CueForEvent(File, TEXT("NoSuchEvent")).IsNone() && EvsAudio::MusicForScene(File, TEXT("NoSuchScene")).IsNone() && EvsAudio::FindCue(File, NAME_None) == nullptr);
 
 	// どの音も波形にでき、無音ではなく、曲は数秒以上ある。
@@ -330,7 +339,9 @@ bool FEvsAudioDataTest::RunTest(const FString& Parameters)
 		for (const FName Scene : EvsAudio::RequiredScenes())
 		{
 			const FEvsAudioCueDef* Music = EvsAudio::FindCue(File, EvsAudio::MusicForScene(File, Scene));
-			TestTrue(FString::Printf(TEXT("場面 %s の曲に素材が当たっている"), *Scene.ToString()), Music && !Music->Asset.IsEmpty());
+			// ゲームオーバーの曲だけは、素材を当てず、合成の曲で鳴らす（利用者の決定 2026-12-06）。
+			const bool bChipOnly = Scene == TEXT("GameOver");
+			TestTrue(FString::Printf(TEXT("場面 %s の曲に素材が%s"), *Scene.ToString(), bChipOnly ? TEXT("当たっていない（合成の曲）") : TEXT("当たっている")), Music && Music->Asset.IsEmpty() == bChipOnly);
 		}
 		TestEqual(TEXT("素材のパスからパッケージ名を引ける"), EvsAudio::AssetPackageOf(TEXT("/Game/Evs/Audio/Quartz/A-1.A-1")), FString(TEXT("/Game/Evs/Audio/Quartz/A-1")));
 		for (const TCHAR* Bad : { TEXT(""), TEXT("Evs/A.A"), TEXT("/Game/A"), TEXT("/Game/A.B"), TEXT("/Game/.A"), TEXT("/Game/A.") })
@@ -402,10 +413,19 @@ bool FEvsAudioDataTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 場面：戦闘 → 町 → 地上の順に採る。
+// 場面：ゲームオーバー → 題名 → 戦闘 → 町 → 地上の順に採る。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsAudioSceneRuleTest, "Evs.Game.Audio.Scene.Rule", AudioTestFlags)
 bool FEvsAudioSceneRuleTest::RunTest(const FString& Parameters)
 {
+	// 題名とゲームオーバー：画面が題名のときだけ。戦闘・町より優先（題名の間は、ゲームが止まっている）。
+	TestEqual(TEXT("題名の画面は題名"), EvsAudio::SceneOf(false, false, true, false), FName(TEXT("Title")));
+	TestEqual(TEXT("題名の画面でゲームオーバーの後ならゲームオーバー"), EvsAudio::SceneOf(false, false, true, true), FName(TEXT("GameOver")));
+	TestEqual(TEXT("題名の画面は、町の中でも題名"), EvsAudio::SceneOf(false, true, true, false), FName(TEXT("Title")));
+	TestEqual(TEXT("題名の画面は、戦闘中の印が残っていても題名"), EvsAudio::SceneOf(true, true, true, false), FName(TEXT("Title")));
+	TestEqual(TEXT("ゲームオーバーは、戦闘中の印が残っていてもゲームオーバー"), EvsAudio::SceneOf(true, false, true, true), FName(TEXT("GameOver")));
+	TestEqual(TEXT("ゲームオーバーの後でも、題名の画面でなければ（遊び直し）地上"), EvsAudio::SceneOf(false, false, false, true), FName(TEXT("Field")));
+	TestEqual(TEXT("ゲームオーバーの後に遊び直して町に入れば町"), EvsAudio::SceneOf(false, true, false, true), FName(TEXT("Town")));
+	TestEqual(TEXT("ゲームオーバーの後に遊び直して戦闘なら戦闘"), EvsAudio::SceneOf(true, false, false, true), FName(TEXT("Battle")));
 	TestEqual(TEXT("戦闘でも町でもなければ地上"), EvsAudio::SceneOf(false, false), FName(TEXT("Field")));
 	TestEqual(TEXT("町の中は町"), EvsAudio::SceneOf(false, true), FName(TEXT("Town")));
 	TestEqual(TEXT("戦闘中は戦闘"), EvsAudio::SceneOf(true, false), FName(TEXT("Battle")));
@@ -435,6 +455,8 @@ bool FEvsAudioSceneSwitchTest::RunTest(const FString& Parameters)
 		const FName FieldMusic = EvsAudio::MusicForScene(File, TEXT("Field"));
 		const FName TownMusic = EvsAudio::MusicForScene(File, TEXT("Town"));
 		const FName BattleMusic = EvsAudio::MusicForScene(File, TEXT("Battle"));
+		const FName TitleMusic = EvsAudio::MusicForScene(File, TEXT("Title"));
+		const FName GameOverMusic = EvsAudio::MusicForScene(File, TEXT("GameOver"));
 		const FEvsSettings Original = Settings->Get();
 
 		TestEqual(TEXT("始めは地上の場面"), Audio->GetScene(), FName(TEXT("Field")));
@@ -454,6 +476,26 @@ bool FEvsAudioSceneSwitchTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("戦闘が終わると町の曲へ戻る"), Audio->GetCurrentMusic(), TownMusic);
 		Audio->SetPlace(false);
 		TestEqual(TEXT("町を出ると地上の曲へ戻る"), Audio->GetCurrentMusic(), FieldMusic);
+
+		// 題名とゲームオーバー：画面が題名の間は、町や戦闘より優先。遊びに戻ると、元の場面の曲へ戻る。
+		Audio->SetScreen(true, false);
+		TestEqual(TEXT("題名の画面は題名の場面"), Audio->GetScene(), FName(TEXT("Title")));
+		TestEqual(TEXT("題名の画面は題名の曲"), Audio->GetCurrentMusic(), TitleMusic);
+		Audio->SetPlace(true);
+		TestEqual(TEXT("題名の間に町の判定が変わっても題名の曲のまま"), Audio->GetCurrentMusic(), TitleMusic);
+		Audio->SetScreen(false, false);
+		TestEqual(TEXT("遊びに戻ると町の曲（町の中にいるので）"), Audio->GetCurrentMusic(), TownMusic);
+		Audio->SetPlace(false);
+		TestEqual(TEXT("町を出ると地上の曲"), Audio->GetCurrentMusic(), FieldMusic);
+		Audio->SetScreen(true, true);
+		TestEqual(TEXT("ゲームオーバーの題名の画面はゲームオーバーの曲"), Audio->GetCurrentMusic(), GameOverMusic);
+		Audio->SetScreen(true, false);
+		TestEqual(TEXT("ゲームオーバーでない題名の画面は題名の曲"), Audio->GetCurrentMusic(), TitleMusic);
+		Audio->SetScreen(true, true);
+		Audio->SetScreen(false, true);
+		TestEqual(TEXT("ゲームオーバーの後に遊び直すと、地上の曲へ戻る"), Audio->GetCurrentMusic(), FieldMusic);
+		Audio->SetScreen(false, false);
+		TestEqual(TEXT("場面は地上へ戻っている"), Audio->GetScene(), FName(TEXT("Field")));
 
 		// 同じ出来事を続けて求めても、場面は変わらない（戦闘中の BattleStart の繰り返し）。
 		Audio->RequestCue(TEXT("BattleStart"));
