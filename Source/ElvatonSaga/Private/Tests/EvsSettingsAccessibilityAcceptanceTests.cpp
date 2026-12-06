@@ -88,7 +88,7 @@ namespace EvsSettingsA11yAcc
 using namespace EvsSettingsA11yAcc;
 
 // 値の行が増えても、Step・Cycle・ValueText の並びが保たれ、新しい 2 行（字幕・点滅）が動く。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yRowsTest, "Evs.Game.Rules.Settings.Acceptance.NewRows", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yRowsTest, "Evs.Game.Settings.Acceptance.NewRows", SettingsA11yFlags)
 bool FEvsSettingsA11yRowsTest::RunTest(const FString& Parameters)
 {
 	TestEqual(TEXT("値の行は 8 つ"), EvsSettings::ValueRowCount, 8);
@@ -116,7 +116,7 @@ bool FEvsSettingsA11yRowsTest::RunTest(const FString& Parameters)
 }
 
 // 項目ごとに既定へ戻る：その行だけが戻り、ほかの行は変わらない。既定の行は「変わらない」を返す。キーの行も戻る。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yResetItemTest, "Evs.Game.Rules.Settings.Acceptance.ResetItem", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yResetItemTest, "Evs.Game.Settings.Acceptance.ResetItem", SettingsA11yFlags)
 bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 {
 	FEvsSettings Changed;
@@ -152,7 +152,7 @@ bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 }
 
 // 古い設定のファイル（字幕・点滅の項目が無い）も読め、新しい項目は既定になる。新しい項目はファイルに残って読み戻せる。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yOldFileTest, "Evs.Game.Rules.Settings.Acceptance.OldFile", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yOldFileTest, "Evs.Game.Settings.Acceptance.OldFile", SettingsA11yFlags)
 bool FEvsSettingsA11yOldFileTest::RunTest(const FString& Parameters)
 {
 	const FString OldJson = TEXT("{ \"Version\": 1, \"MasterVolume\": 60, \"MusicVolume\": 50, \"SfxVolume\": 40, \"TextSize\": 1, \"CameraSpeed\": 120, \"bInvertY\": true, \"Keys\": { \"potion\": \"K\" } }");
@@ -171,7 +171,7 @@ bool FEvsSettingsA11yOldFileTest::RunTest(const FString& Parameters)
 }
 
 // 設定を閉じる前に取り消せる：開いたときの値を控え、変えた後に取り消すと値もファイルも開いたときへ戻る。決めると控えは消える。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yCancelTest, "Evs.Game.Rules.Settings.Acceptance.Cancel", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yCancelTest, "Evs.Game.Settings.Acceptance.Cancel", SettingsA11yFlags)
 bool FEvsSettingsA11yCancelTest::RunTest(const FString& Parameters)
 {
 	FA11yRig Rig;
@@ -236,7 +236,7 @@ bool FEvsSettingsA11yCancelTest::RunTest(const FString& Parameters)
 }
 
 // 設定の画面の「取り消して閉じる」の行（クリックで選ぶ）：値を開いたときへ戻し、メニューを閉じる。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yCancelRowTest, "Evs.Game.Rules.Settings.Acceptance.CancelRow", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yCancelRowTest, "Evs.Game.Settings.Acceptance.CancelRow", SettingsA11yFlags)
 bool FEvsSettingsA11yCancelRowTest::RunTest(const FString& Parameters)
 {
 	FA11yRig Rig;
@@ -278,7 +278,7 @@ bool FEvsSettingsA11yCancelRowTest::RunTest(const FString& Parameters)
 }
 
 // 字幕：設定が切れていれば出さない。入れると、効果音のある出来事をお知らせの行へ文字で出す。数の多い音（剣・当たる音）は出さない。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11ySubtitlesTest, "Evs.Game.Rules.Settings.Acceptance.Subtitles", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11ySubtitlesTest, "Evs.Game.Settings.Acceptance.Subtitles", SettingsA11yFlags)
 bool FEvsSettingsA11ySubtitlesTest::RunTest(const FString& Parameters)
 {
 	FEvsSettings Off;
@@ -333,7 +333,7 @@ bool FEvsSettingsA11ySubtitlesTest::RunTest(const FString& Parameters)
 }
 
 // 点滅の調整：明滅の振れ幅は設定の倍率に比例し、止めると動かない。天候の光の移り変わりは、弱める・止めるほどゆっくり。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yFlashTest, "Evs.Game.Rules.Settings.Acceptance.Flash", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yFlashTest, "Evs.Game.Settings.Acceptance.Flash", SettingsA11yFlags)
 bool FEvsSettingsA11yFlashTest::RunTest(const FString& Parameters)
 {
 	FEvsSettings Normal;
@@ -418,7 +418,7 @@ bool FEvsSettingsA11yFlashTest::RunTest(const FString& Parameters)
 }
 
 // 色だけに頼らない表示：状態の印は形でも分かれ、状態の名前には記号が付く。敵と味方は形でも分ける（見た目の形は手での確認）。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yNotColorOnlyTest, "Evs.Game.Rules.Settings.Acceptance.NotColorOnly", SettingsA11yFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yNotColorOnlyTest, "Evs.Game.Settings.Acceptance.NotColorOnly", SettingsA11yFlags)
 bool FEvsSettingsA11yNotColorOnlyTest::RunTest(const FString& Parameters)
 {
 	using namespace EvsStatusMark;
