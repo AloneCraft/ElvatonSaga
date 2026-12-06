@@ -59,9 +59,9 @@ struct EVSWORLDCORE_API FEvsPaperMapSettings
 	// 紙の古び（一人称で広げて見せるための質感。DEC-246）。すべて画素の位置だけから決まる（乱数・時刻を使わない）。0 で無効。値は【仮】。
 	int32 FoldColumns = 2;				// 縦の折り目の本数（2 なら紙が横に 3 つに折れる）
 	int32 FoldRows = 2;					// 横の折り目の本数
-	double FoldStrength = 0.20;			// 折り目の濃さ（暗い線と、両側の明暗）
-	double StainStrength = 0.12;		// しみの濃さ
-	double EdgeWear = 0.35;				// 縁の傷み（縁ほど濃く）
+	double FoldStrength = 0.32;			// 折り目の濃さ（暗い線と、両側の明暗）
+	double StainStrength = 0.22;		// しみの濃さ
+	double EdgeWear = 0.55;				// 縁の傷み（縁ほど濃く）
 	FColor StainColor = FColor(150, 108, 58);	// しみの色
 	FColor EdgeWearColor = FColor(96, 66, 38);	// 縁の傷みの色
 };
