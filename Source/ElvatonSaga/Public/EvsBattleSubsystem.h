@@ -40,6 +40,11 @@ public:
 	// 内側にいれば戦闘中。隠れている敵（サンドマン・サンドワーム）は人物の表に入らないので数えない（現れたら数える）。
 	// どの敵の距離の外へも出て LeaveDelaySec たつと探索中へ戻る。
 	bool IsInBattle() const { return bInBattle; }
+	// ようへいモード（戦闘のコマンド「ようへい」。利用者の決定 2026-12-06）：主人公と傭兵でない仲間は下がって戦わず、傭兵だけが戦う。
+	// 入るときに下がる人の一覧を人物の仕組みへ渡す。もう一度「ようへい」を選ぶか、戦闘が終わると抜ける（一覧を空にする）。
+	bool IsMercenaryMode() const { return bMercenaryMode; }
+	void EnterMercenaryMode(const TSet<int32>& StandDownPersons);
+	void ExitMercenaryMode();
 	// 戦闘のコマンド（DEC-175・176）：C で開閉する。開いている間も時間は進み、主人公だけが止まる。
 	// 主人公を全回復して出発点へ戻す（ゲームオーバーの後の「はじめから」で使う）。
 	void RespawnLeader();
@@ -88,6 +93,7 @@ private:
 
 	FDelegateHandle DiedHandle;
 	bool bInBattle = false;
+	bool bMercenaryMode = false;
 	int32 NearbyEnemies = 0;
 	int32 TotalKills = 0;
 	double LastEnemySeenTime = -1000.0;

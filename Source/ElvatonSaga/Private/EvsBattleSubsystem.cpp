@@ -34,6 +34,24 @@ TStatId UEvsBattleSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UEvsBattleSubsystem, STATGROUP_Tickables);
 }
 
+void UEvsBattleSubsystem::EnterMercenaryMode(const TSet<int32>& StandDownPersons)
+{
+	bMercenaryMode = true;
+	if (UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
+	{
+		Units->SetStandDownPersons(StandDownPersons);
+	}
+}
+
+void UEvsBattleSubsystem::ExitMercenaryMode()
+{
+	bMercenaryMode = false;
+	if (UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
+	{
+		Units->SetStandDownPersons({});
+	}
+}
+
 void UEvsBattleSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -99,6 +117,10 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 	if (bNowInBattle != bInBattle)
 	{
 		bInBattle = bNowInBattle;
+		if (!bInBattle && bMercenaryMode)
+		{
+			ExitMercenaryMode();	// 戦闘が終わると、ようへいモードを抜ける
+		}
 		OnBattleStateChanged.Broadcast(bInBattle);
 		if (UGameInstance* GameInstance = World->GetGameInstance())
 		{

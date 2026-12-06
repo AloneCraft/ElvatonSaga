@@ -3385,6 +3385,29 @@ const TCHAR* EvsBattleCommand::Name(EEvsBattleCommand Command)
 	}
 }
 
+TSet<int32> EvsBattleCommand::MercenaryStandDown(const FEvsPartyRoster& Roster, int32& OutMercenaries)
+{
+	TSet<int32> StandDown;
+	OutMercenaries = 0;
+	const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Roster);
+	for (const FEvsPartyMember& Member : Roster.Members)
+	{
+		if (Hero && Member.PersonId == Hero->PersonId)
+		{
+			continue;	// 主人公は人物の仕組みの外（体当たり・たまを止める）
+		}
+		if (Member.bMercenary)
+		{
+			OutMercenaries += Member.State == EEvsMemberState::Active ? 1 : 0;
+		}
+		else
+		{
+			StandDown.Add(Member.PersonId);
+		}
+	}
+	return StandDown;
+}
+
 FString EvsBattleCommand::PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll, const FString& SpeakerName)
 {
 	if (!SpeakerName.IsEmpty())

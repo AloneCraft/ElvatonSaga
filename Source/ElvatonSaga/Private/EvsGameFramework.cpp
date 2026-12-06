@@ -710,6 +710,11 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 	{
 		return false;
 	}
+	// ようへいモードの間、主人公は下がって戦わない（戦闘のコマンド「ようへい」）。
+	if (const UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsMercenaryMode())
+	{
+		return false;
+	}
 	const double Now = World->GetTimeSeconds();
 	// 歩いていなければ体当たりにならない。移動の入力は毎フレーム届くので、直近 0.1 秒の入力を「いま歩いている」とみなす。
 	if (Now < NextAttackTime || (Now - LastMoveInputTime) > 0.1 || LastMoveInput.IsNearlyZero())
@@ -3489,8 +3494,33 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		// 戦いで使えるたからはまもりふだだけ（原作どおり。DEC-229 の (14)）。
 		return UseMamorifuda(OutMessage);
 	case EEvsBattleCommand::Mercenary:
-		OutMessage = TEXT("ようへい：傭兵への指示はまだ作っていない（「仲間」の画面の号令を使う）");
-		return false;
+	{
+		// ようへいモード（利用者の決定 2026-12-06。原作の「ようへいモード」）：主人公と傭兵でない仲間は下がり、傭兵だけが戦う。
+		// もう一度選ぶか、戦闘が終わると抜ける。経験値は倒した傭兵に入る（DEC-172・174）。
+		UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+		const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+		if (!Battle || !Party)
+		{
+			OutMessage = TEXT("いまは使えません");
+			return false;
+		}
+		if (Battle->IsMercenaryMode())
+		{
+			Battle->ExitMercenaryMode();
+			OutMessage = TEXT("ようへい：みんなで たたかう");
+			return true;
+		}
+		int32 Mercenaries = 0;
+		const TSet<int32> StandDown = EvsBattleCommand::MercenaryStandDown(Party->GetRoster(), Mercenaries);
+		if (Mercenaries == 0)
+		{
+			OutMessage = TEXT("ようへい：たたかえる ようへいが いない");
+			return false;
+		}
+		Battle->EnterMercenaryMode(StandDown);
+		OutMessage = FString::Printf(TEXT("ようへい：ようへい %d 人に まかせる（もう一度えらぶと もどる）"), Mercenaries);
+		return true;
+	}
 	default:
 		OutMessage = TEXT("いまは使えません");
 		return false;
@@ -3544,6 +3574,11 @@ bool AEvsGameMode::ThrowBall(FString& OutMessage)
 	if (!Units || !Battle || !Inventory || !Master)
 	{
 		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	if (Battle->IsMercenaryMode())
+	{
+		OutMessage = TEXT("たま：ようへいに まかせている（もう一度「ようへい」をえらぶと もどる）");
 		return false;
 	}
 	const TArray<const FEvsItemDef*> Balls = GetOwnedBalls();

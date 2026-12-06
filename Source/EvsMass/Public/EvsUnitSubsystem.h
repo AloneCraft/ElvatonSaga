@@ -399,6 +399,9 @@ public:
 	// 人ごとの号令の上書き（人物ID → 号令。仕様書 06.08、DEC-171）。表に無い人は全体の号令に従う。
 	void SetPersonOrders(const TMap<int32, EEvsPartyOrder>& InOrders) { PersonOrders = InOrders; }
 	const TMap<int32, EEvsPartyOrder>& GetPersonOrders() const { return PersonOrders; }
+	// 下がっている人（人物ID）。この人たちは攻撃にあたる行動をとらず、付いていく（EvsBehavior::StandDownAction。戦闘のコマンド「ようへい」）。
+	void SetStandDownPersons(const TSet<int32>& InPersons) { StandDownPersons = InPersons; }
+	const TSet<int32>& GetStandDownPersons() const { return StandDownPersons; }
 	EEvsPartyOrder GetOrderFor(int32 PersonId) const { const EEvsPartyOrder* Found = PersonOrders.Find(PersonId); return Found ? *Found : PartyOrder; }
 	// 動いている人物の行動プログラムを付け替える（役割を変えたとき）。人物かプログラムが無ければ false。
 	bool SetUnitProgram(int32 UnitId, int32 ProgramIndex);
@@ -529,6 +532,7 @@ private:
 	TArray<FName> TypeIds;
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 	TMap<int32, EEvsPartyOrder> PersonOrders;
+	TSet<int32> StandDownPersons;
 	TMap<int32, FEvsTypeVisual> TypeVisuals;
 	bool bAllySpellsAllowed = true;
 
