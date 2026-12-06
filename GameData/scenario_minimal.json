@@ -398,8 +398,9 @@
       "id": "guild_a",
       "name": "マジックギルド",
       "kind": "Guild",
+      "atStartTown": true,
       "location": {
-        "x": -25,
+        "x": -6,
         "y": 0
       },
       "items": [],
