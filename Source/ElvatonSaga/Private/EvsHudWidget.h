@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "EvsPaperUnfold.h"
 
 class AEvsHUD;
 class SVerticalBox;
@@ -69,6 +70,9 @@ private:
 	const struct FSlateBrush* GetPaperMapBrush() const;
 
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
+	// 紙の地図を広げる動き（EvsPaperUnfold）。開く・閉じる間も出し続けるため、メニューの状態とは別に持つ。
+	FEvsPaperUnfoldState PaperUnfold;
+	FEvsPaperUnfoldSettings PaperUnfoldSettings;
 	TSharedPtr<SVerticalBox> BehaviorBox;
 	TSharedPtr<SVerticalBox> MainRows;
 	TSharedPtr<SVerticalBox> TitleRows;

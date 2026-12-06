@@ -6,6 +6,7 @@
 #include "EvsUnitSubsystem.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsPaperMapSubsystem.h"
+#include "EvsPaperSheetWidget.h"
 #include "EvsWorldTimeSubsystem.h"
 #include "Styling/StyleDefaults.h"
 #include "Widgets/Images/SImage.h"
@@ -265,15 +266,6 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 							SAssignNew(MenuActions, SHorizontalBox)
 						]
 					]
-					// 紙の地図（DEC-195）：焼いた版を開けたときだけ絵を出す。主人公の位置・目的地は重ねない（DEC-205）。
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 8.f, 0.f, 0.f)
-					[
-						SNew(SBox).WidthOverride(360.f).HeightOverride(360.f)
-						.Visibility_Lambda([this]() { return IsPaperMapShown() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-						[
-							SNew(SImage).Image_Lambda([this]() { return GetPaperMapBrush(); })
-						]
-					]
 					// 設定の行（DEC-188・DEC-191）：クリックで選べる行にする。
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 0.f)
 					[
@@ -301,6 +293,18 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				]
 			]
 		]
+		]
+		// 紙の地図（DEC-195・246）：メニューの板を消し、画面の手前に紙を持ち上げて傾けて見せる。
+		// 焼いた版を開けたときだけ（開けないときは、メニューの板が説明を出す）。主人公の位置・目的地は重ねない（DEC-205）。
+		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
+		[
+			SNew(SEvsPaperSheet)
+			.Visibility_Lambda([this]() { if (!EvsPaperUnfold::IsVisible(PaperUnfold)) { return EVisibility::Collapsed; }
+				// 開いている間は右クリックを受けて「戻る」へ渡す（絵の部品は何も処理せず、HUD へ流す）。閉じている間はゲームの入力を邪魔しない。
+				return PaperUnfold.Phase == EEvsPaperUnfoldPhase::Closing ? EVisibility::HitTestInvisible : EVisibility::Visible; })
+			.Brush_Lambda([this]() { return GetPaperMapBrush(); })
+			.Pose_Lambda([this]() { return EvsPaperUnfold::MakePose(PaperUnfold, PaperUnfoldSettings); })
+			.Settings(PaperUnfoldSettings)
 		]
 	];
 }
@@ -566,7 +570,8 @@ EVisibility SEvsHudWidget::GetTitleVisibility() const
 EVisibility SEvsHudWidget::GetMenuVisibility() const
 {
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
-	return (Flow && Flow->GetState().Screen == EEvsScreen::Menu) ? EVisibility::Visible : EVisibility::Collapsed;
+	// 紙の地図を出せるときは、メニューの板を消して紙だけを見せる（閉じる操作はメニューと同じ）。
+	return (Flow && Flow->GetState().Screen == EEvsScreen::Menu && !IsPaperMapShown()) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SEvsHudWidget::GetPlayingHudVisibility() const
@@ -1142,6 +1147,8 @@ void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& Out
 void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	// 紙の地図の広げる動き。ゲームが止まっていても進む（画面の刻みで進める）。
+	EvsPaperUnfold::Step(PaperUnfold, IsPaperMapShown(), InDeltaTime, PaperUnfoldSettings);
 	RefreshBehaviorBox();
 	RefreshChoiceRows();
 	// fps（状態の欄に出す。0.5 秒ほどでなじむようにする）。
