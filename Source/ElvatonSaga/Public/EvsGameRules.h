@@ -1014,4 +1014,39 @@ namespace EvsTravel
 	// フライを唱えられるか。同行中でない・全体の印が立っていない（bLearned が偽）・使えない場所・MP が足りないときは、理由を OutError へ。
 	// Spell は travel が Fly の魔法の定義（MP の値は原作の ROM の表どおり 20）。CurrentMp はその人の MP。
 	ELVATONSAGA_API bool CanCastFly(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError);
+
+	// ---- ダンジョンの入口の記憶と、いのりのわ・ステップ（説明書：塔や洞窟の中から、入った入口の外へ出る。利用者の依頼 2026-12-06）----
+	// ダンジョンの範囲（円。町の円と同じ単位 m）。いまの世界には無く、試験の場が SetTravelDungeons で渡す。世界にダンジョンができたら、場面を組み立てるときに集める。
+	struct FDungeonSite
+	{
+		FName Id;
+		FVector2D Center = FVector2D::ZeroVector;	// m
+		double RadiusM = 0.0;
+	};
+	// 点を含むダンジョンの番号。無ければ INDEX_NONE。円が重なるときは中心がいちばん近いもの。半径 0 以下は数えない。
+	ELVATONSAGA_API int32 FindDungeonAt(const FVector2D& PosM, const TArray<FDungeonSite>& Dungeons);
+
+	// 入ったダンジョンの入口の記憶（外へ出る先。cm）。進行の印 dungeon.entrance.<X>.<Y>（整数 cm）に 1 つだけ載せる。保存の形は変わらない。
+	// 古い保存（この印が無い）は、入口を覚えていない扱いで読める。
+	ELVATONSAGA_API bool EntranceOf(const TArray<FName>& Flags, FVector2D& OutPosCm);
+	// 覚える。すでにあれば置き換える（入口は 1 つ）。
+	ELVATONSAGA_API void RememberEntrance(TArray<FName>& Flags, const FVector2D& PosCm);
+	// 忘れる。覚えていたら true。
+	ELVATONSAGA_API bool ForgetEntrance(TArray<FName>& Flags);
+
+	// 外から中へ入った瞬間を見つけて、入口を覚える見張り。毎回の場所の観測を Observe へ渡す。
+	// 入口は「中へ入る直前に外で最後に立っていた位置」。外にいる間は、覚えていた入口を忘れる。
+	// 最初の観測がすでに中のとき（保存を読み込んだ直後など）は、外の位置を知らないので、印はそのまま残す。
+	struct FEntranceWatch
+	{
+		bool bHasOutside = false;
+		FVector2D LastOutsideCm = FVector2D::ZeroVector;
+		bool bWasInside = false;
+		// 印を書き換えたら true。
+		ELVATONSAGA_API bool Observe(bool bInDungeon, const FVector2D& PosCm, TArray<FName>& Flags);
+	};
+
+	// ステップ（魔法）を唱えられるか。同行中でない・まだ覚えていない（bLearned が偽）・ダンジョンの外・入口を覚えていない・MP が足りないときは、理由を OutError へ。
+	// Spell は travel が Step の魔法の定義。MP の値は説明書にも原作にも無い【仮】で、定義のデータに従う。
+	ELVATONSAGA_API bool CanCastStep(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutError);
 }

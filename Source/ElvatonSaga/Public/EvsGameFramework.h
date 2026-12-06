@@ -514,9 +514,14 @@ public:
 	// 町の円（世界のレベルの町の目印。場面を組み立てるときに集める。試験は SetTravelTowns で渡す）。
 	void SetTravelTowns(const TArray<EvsTravel::FTownSite>& InTowns) { TravelTowns = InTowns; }
 	const TArray<EvsTravel::FTownSite>& GetTravelTowns() const { return TravelTowns; }
+	// ダンジョンの円（いまの世界には無い。試験の場が SetTravelDungeons で渡す。世界にダンジョンができたら、場面を組み立てるときに集める）。
+	void SetTravelDungeons(const TArray<EvsTravel::FDungeonSite>& InDungeons) { TravelDungeons = InDungeons; }
+	// ダンジョンへ入った瞬間に入口（中へ入る直前に外で最後に立っていた位置）を進行の印へ覚え、外にいる間は忘れる。
+	// 0.25 秒ごとの確認（UpdateQuestGoals）から呼ばれる。ダンジョンの円が無ければ何もしない。試験からも呼べる。
+	void UpdateDungeonEntrance();
 	// 主人公のいる町の ID。町の外なら NAME_None。
 	FName GetCurrentTownId() const;
-	// いまの場所の種類。ダンジョンと海はまだ世界に無いので、町の中なら町、それ以外は地上。
+	// いまの場所の種類。ダンジョンの円の中ならダンジョン、町の円の中なら町、それ以外は地上（海はまだ世界に無い）。
 	EEvsPlaceKind GetCurrentPlaceKind() const;
 	// 町の名前（円の一覧から。無ければ ID のまま）。
 	FString GetTownName(FName TownId) const;
@@ -529,8 +534,8 @@ public:
 	bool RecordFluteAtVault(FName VaultId, FString& OutMessage);
 	// フライの登録。3 か所が埋まっていて新しい町なら、「どの町を消すか」の選びへ移って true（消す町を選ぶと登録する）。
 	bool RegisterFlyAtVault(FName VaultId, FString& OutMessage);
-	// 笛を吹く（笛の品。輪はダンジョンの中だけなので、いまは必ず断る）。笛の記録の町へ飛び（DEC-211）、笛が 1 減る。
-	// 使えない場所・記録が無い・もうその町にいるときは、理由を入れて false（笛は減らない）。
+	// 笛を吹く・輪を使う（笛・輪の品）。笛は記録の町へ飛び（DEC-211）、輪はダンジョンの中で入った入口の外へ出る（飛ばずに着く。仲間も一緒）。使うと品が 1 減る。
+	// 使えない場所・記録が無い（輪は入口を覚えていない）・笛でもう記録の町にいるときは、理由を入れて false（品は減らない）。
 	bool UseTravelItem(FName ItemId, FString& OutMessage);
 	// フライ（魔法）を唱える（持ち物の画面で「フライのまきもの」を選ぶと呼ばれる）。
 	// 原作の ROM どおり、拾うと全体の印が立ち、誰でも唱えられる。唱え手は PickFlyCaster の【仮】の決め方（MP がいちばん多い人）。MP は原作の表どおり 20。
@@ -620,6 +625,12 @@ private:
 	FName StartTownId;
 	FVector2D StartTownPlazaM = FVector2D::ZeroVector;	// 始めの町の広場の中心（m。世界の座標）
 	TArray<EvsTravel::FTownSite> TravelTowns;	//笛・フライの行き先と、保管所の町を決めるのに使う町の円（m）
+	TArray<EvsTravel::FDungeonSite> TravelDungeons;	// ダンジョンの円（m）。輪・ステップが使える場所の種類を決める
+	EvsTravel::FEntranceWatch EntranceWatch;
+	// 入口の外（足元の位置 cm の水平座標）へ、主人公と同行中の仲間を移す（地面の高さへ。入口の記憶は消す）。
+	bool ReturnToEntrance(const FVector2D& EntranceCm);
+	// 仲間の単位ID → 主人公の足元との高さの差、を FlightCompanionZOffsetCm へ控える（Start は主人公の足元）。
+	void CaptureCompanionZOffsets(const FVector& Start);
 	// 空を飛ぶ（DEC-211）：道のりを作り、画面を「飛んでいる」にして（操作と戦闘を止める）、止まらない時計で進める。町が TravelTowns に無ければ false。
 	bool BeginFlight(FName TownId);
 	// フライを唱える前の確かめ（同行中・覚えている・場所・MP）。唱えられれば、フライの定義・唱える人の単位 ID・いまの MP を返す。

@@ -2987,6 +2987,7 @@ void AEvsGameMode::UpdateQuestGoals()
 {
 	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	UpdateDungeonEntrance();	// ダンジョンの円がある所だけ働く
 	if (!Quests || !Units)
 	{
 		return;
@@ -3804,8 +3805,74 @@ EEvsPlaceKind AEvsGameMode::GetCurrentPlaceKind() const
 {
 	EvsTravel::FPlaceFacts Facts;
 	Facts.bInsideTown = !GetCurrentTownId().IsNone();
-	// ダンジョンと海は、まだ世界に無いので偽のまま（場所の範囲ができたら、ここへつなぐ）。
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (Units)
+	{
+		const FVector Leader = Units->GetLeaderLocation();
+		Facts.bInDungeon = EvsTravel::FindDungeonAt(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), TravelDungeons) != INDEX_NONE;
+	}
+	// 海は、まだ世界に無いので偽のまま（場所の範囲ができたら、ここへつなぐ）。ダンジョンの円も、いまの世界には無い（試験の場だけ）。
 	return EvsTravel::KindAt(Facts);
+}
+
+void AEvsGameMode::UpdateDungeonEntrance()
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (TravelDungeons.Num() == 0 || !Progress || !Units)
+	{
+		return;
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	const bool bInDungeon = EvsTravel::FindDungeonAt(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), TravelDungeons) != INDEX_NONE;
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	if (EntranceWatch.Observe(bInDungeon, FVector2D(Leader.X, Leader.Y), Flags))
+	{
+		Progress->SetFlags(Flags);
+	}
+}
+
+void AEvsGameMode::CaptureCompanionZOffsets(const FVector& Start)
+{
+	FlightCompanionZOffsetCm.Reset();
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units)
+	{
+		return;
+	}
+	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
+	{
+		FVector Old;
+		if (Units->GetUnitLocation(Pair.Value, Old))
+		{
+			FlightCompanionZOffsetCm.Add(Pair.Value, Old.Z - Start.Z);
+		}
+	}
+}
+
+bool AEvsGameMode::ReturnToEntrance(const FVector2D& EntranceCm)
+{
+	UWorld* World = GetWorld();
+	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	if (!Units || !Progress)
+	{
+		return false;
+	}
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	const FVector Start = Units->GetLeaderLocation();
+	const double GroundZ = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(EntranceCm.X, EntranceCm.Y) : Start.Z;
+	CaptureCompanionZOffsets(Start);
+	ApplyFlightPosition(FVector(EntranceCm.X, EntranceCm.Y, GroundZ));
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	if (EvsTravel::ForgetEntrance(Flags))
+	{
+		Progress->SetFlags(Flags);
+	}
+	UpdateDungeonEntrance();	// 外へ出たので、見張りも外にいる状態へ
+	return true;
 }
 
 FString AEvsGameMode::GetTownName(FName TownId) const
@@ -3954,15 +4021,7 @@ bool AEvsGameMode::BeginFlight(FName TownId)
 	auto GroundZ = [Ground, &Start](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : Start.Z; };
 	const FVector End(Town->Center.X * 100.0, Town->Center.Y * 100.0, GroundZ(Town->Center.X * 100.0, Town->Center.Y * 100.0));
 	FlightPlan = EvsTravel::MakeFlightPlan(Start, End, GroundZ);
-	FlightCompanionZOffsetCm.Reset();
-	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
-	{
-		FVector Old;
-		if (Units->GetUnitLocation(Pair.Value, Old))
-		{
-			FlightCompanionZOffsetCm.Add(Pair.Value, Old.Z - Start.Z);
-		}
-	}
+	CaptureCompanionZOffsets(Start);
 	if (Screen == EEvsScreen::Menu)
 	{
 		Flow->CloseMenu();
@@ -4063,19 +4122,31 @@ bool AEvsGameMode::UseTravelItem(FName ItemId, FString& OutMessage)
 		return false;
 	}
 	// 持ち物の写しで確かめる：断ったときは、持ち物を書き換えない（品が減らない）。
-	FEvsInventoryState Items = Inventory->GetState();
-	if (!EvsTravel::TryUseItem(Items, ItemId, GetCurrentPlaceKind(), false, OutMessage))
-	{
-		return false;
-	}
-	if (Tool != EEvsTravelTool::WindFlute)
-	{
-		// いのりのわは、ダンジョンの中だけ。ダンジョンと入口の外へ出る移動がまだ無いので、使えた扱いにしない。
-		OutMessage = TEXT("いのりのわ：入口の外へ出る移動は、ダンジョンができてから（品は減らない）");
-		return false;
-	}
 	TArray<FName> Flags;
 	Progress->GetFlags(Flags);
+	FVector2D EntranceCm;
+	const bool bHasEntrance = EvsTravel::EntranceOf(Flags, EntranceCm);
+	FEvsInventoryState Items = Inventory->GetState();
+	if (!EvsTravel::TryUseItem(Items, ItemId, GetCurrentPlaceKind(), bHasEntrance, OutMessage))
+	{
+		return false;
+	}
+	if (Tool == EEvsTravelTool::PrayerRing)
+	{
+		// いのりのわ：ダンジョンの中で、入った入口の外へ出る（飛ばず、すぐ着く）。メニューから使ったときは閉じる。
+		if (!ReturnToEntrance(EntranceCm))
+		{
+			OutMessage = TEXT("いのりのわ：いまは使えない（品は減らない）");
+			return false;
+		}
+		UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+		if (Flow && Flow->GetState().Screen == EEvsScreen::Menu)
+		{
+			Flow->CloseMenu();
+		}
+		Inventory->SetState(Items);
+		return true;
+	}
 	const FName Destination = EvsTravel::FluteTown(Flags);
 	if (Destination.IsNone())
 	{
