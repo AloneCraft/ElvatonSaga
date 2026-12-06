@@ -82,6 +82,14 @@ bool FEvsDropDecideAcceptanceTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("99 個持っていると、受け取れない（いっぱい）"), EvsDrop::Decide(Potion, 1, 1, 1.f, Inventory) == EOutcome::Full);
 	TestTrue(TEXT("いっぱいでも、落ちなかったときは「落ちなかった」のまま"), EvsDrop::Decide(Potion, 1, 1, 0.f, Inventory) == EOutcome::Missed);
 	TestTrue(TEXT("ほかの品なら、がんやくがいっぱいでも受け取れる"), EvsDrop::Decide(FName(TEXT("antidote")), 1, 1, 1.f, Inventory) == EOutcome::Received);
+	// 大事な品（貴重品）は 1 個まで：持っていれば落とさず（乱数も見ない）、持っていなければ普通に落ちる。
+	const FName Skin(TEXT("key_salamander_no_kawa"));
+	FEvsInventoryState KeyInventory;
+	TestTrue(TEXT("大事な品を持っていなければ、落ちれば受け取れる"), EvsDrop::Decide(Skin, 1, 1, 1.f, KeyInventory, true) == EOutcome::Received);
+	TestTrue(TEXT("大事な品を持っていなければ、落ちないときは落ちない"), EvsDrop::Decide(Skin, 1, 1, 0.f, KeyInventory, true) == EOutcome::Missed);
+	EvsInventory::Add(KeyInventory, Skin, 1);
+	TestTrue(TEXT("大事な品を持っていれば、確率 1 でも落とさない（お知らせの出る結果にならない）"), EvsDrop::Decide(Skin, 1, 1, 1.f, KeyInventory, true) == EOutcome::Owned);
+	TestTrue(TEXT("大事な品でない品は、持っていても落ちれば受け取れる"), EvsDrop::Decide(Skin, 1, 1, 1.f, KeyInventory, false) == EOutcome::Received);
 	TestEqual(TEXT("決めるだけでは持ち物は変わらない"), EvsInventory::GetCount(Inventory, Potion), 99);
 
 	// 同じ入力なら同じ結果（落ちる回だけ Received になる）。

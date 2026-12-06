@@ -126,14 +126,15 @@ namespace EvsDrop
 		NoItem,		// この敵は落とす品を持たない
 		Missed,		// 持っているが、今回は落とさなかった
 		Received,	// 落とした。持ち物に入る
+		Owned,		// 大事な品（貴重品）で、すでに持っている。落とさない（お知らせも出さない。1 個までの決まり）
 		Full,		// 落としたが、持ち物がいっぱい（同じ品が 99 個）で受け取れない。品は消える
 	};
 	// Seed と Index（何人目に倒した敵か）から 0 以上 1 未満の値を作る。
 	ELVATONSAGA_API double Roll01(int64 Seed, int32 Index);
 	// 落とすか。Roll01 が InChance 未満なら落とす（InChance が 0 以下なら決して落とさず、1 以上なら必ず落とす）。
 	ELVATONSAGA_API bool Rolls(int64 Seed, int32 Index, float InChance);
-	// 結果を決める（持ち物は変えない。Received のときだけ、呼んだ側が 1 個足す）。
-	ELVATONSAGA_API EOutcome Decide(FName DropItemId, int64 Seed, int32 Index, float InChance, const FEvsInventoryState& Inventory);
+	// 結果を決める（持ち物は変えない。Received のときだけ、呼んだ側が 1 個足す）。bKeyItem（品の種類が貴重品）なら 1 個まで：持っていれば乱数を引かず Owned。
+	ELVATONSAGA_API EOutcome Decide(FName DropItemId, int64 Seed, int32 Index, float InChance, const FEvsInventoryState& Inventory, bool bKeyItem = false);
 	// データの確かめ：dropItem の名前があれば dropItemId が要り、dropItemId は品物の表にある。誤りは「unit_types.json: 敵 ID …」の形で足し、false を返す。
 	ELVATONSAGA_API bool Validate(const TArray<FEvsUnitTypeDef>& UnitTypes, const TSet<FName>& ItemIds, TArray<FString>& OutErrors);
 }

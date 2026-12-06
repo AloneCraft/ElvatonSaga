@@ -297,11 +297,15 @@ bool EvsDrop::Rolls(int64 Seed, int32 Index, float InChance)
 	return Roll01(Seed, Index) < static_cast<double>(InChance);
 }
 
-EvsDrop::EOutcome EvsDrop::Decide(FName DropItemId, int64 Seed, int32 Index, float InChance, const FEvsInventoryState& Inventory)
+EvsDrop::EOutcome EvsDrop::Decide(FName DropItemId, int64 Seed, int32 Index, float InChance, const FEvsInventoryState& Inventory, bool bKeyItem)
 {
 	if (DropItemId.IsNone())
 	{
 		return EOutcome::NoItem;
+	}
+	if (bKeyItem && EvsInventory::GetCount(Inventory, DropItemId) > 0)
+	{
+		return EOutcome::Owned;
 	}
 	if (!Rolls(Seed, Index, InChance))
 	{
