@@ -192,8 +192,10 @@ bool FEvsWorldRefCheckCycleTest::RunTest(const FString& Parameters)
 		TArray<FEvsRefEdge> Edges = { Edge(TEXT("A"), TEXT("toB"), TEXT("B")), Edge(TEXT("B"), TEXT("toC"), TEXT("C")), Edge(TEXT("C"), TEXT("toA"), TEXT("A")) };
 		for (int32 I = 0; I < Start; ++I)
 		{
-			Edges.Add(Edges[0]);
-			Edges.RemoveAt(0);	// 一覧の並びを回して、見つけ始める物を変える
+			// 一覧の並びを回して、見つけ始める物を変える（配列自身の要素をそのまま Add すると、広げるときに元の場所が消えるので先に写す）
+			const FEvsRefEdge First = Edges[0];
+			Edges.RemoveAt(0);
+			Edges.Add(First);
 		}
 		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::FindReferenceCycles(Edges);
 		if (TestEqual(FString::Printf(TEXT("(b) 開始 %d：輪は 1 件"), Start), Issues.Num(), 1))
