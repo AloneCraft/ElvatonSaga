@@ -65,38 +65,38 @@ bool FEvsTvlRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("指定した町が無く、位置も町の外なら、町は無い"), TownOfVault(D, FVector2D(0.0, 500.0), Sites).IsNone());
 
 	// 笛の記録：1 か所。新しく記録すると上書き。
-	TArray<FName> Flags;
-	TestTrue(TEXT("何も記録が無ければ、笛の町は無い"), FluteTown(Flags).IsNone());
-	RecordFlute(Flags, NAME_None);
-	TestEqual(TEXT("町の ID が空なら記録しない"), Flags.Num(), 0);
-	RecordFlute(Flags, A);
-	TestTrue(TEXT("笛に A を記録できる"), FluteTown(Flags) == A);
-	RecordFlute(Flags, B);
-	TestTrue(TEXT("新しく記録すると上書きされる"), FluteTown(Flags) == B);
-	TestEqual(TEXT("記録は 1 か所だけ（印が 1 つ）"), Flags.Num(), 1);
-	RecordFlute(Flags, B);
-	TestEqual(TEXT("同じ町を記録し直しても印は増えない"), Flags.Num(), 1);
-	TestTrue(TEXT("笛の記録は、フライの登録とは別"), FlyTowns(Flags).Num() == 0);
+	TArray<FName> TvlMarks;
+	TestTrue(TEXT("何も記録が無ければ、笛の町は無い"), FluteTown(TvlMarks).IsNone());
+	RecordFlute(TvlMarks, NAME_None);
+	TestEqual(TEXT("町の ID が空なら記録しない"), TvlMarks.Num(), 0);
+	RecordFlute(TvlMarks, A);
+	TestTrue(TEXT("笛に A を記録できる"), FluteTown(TvlMarks) == A);
+	RecordFlute(TvlMarks, B);
+	TestTrue(TEXT("新しく記録すると上書きされる"), FluteTown(TvlMarks) == B);
+	TestEqual(TEXT("記録は 1 か所だけ（印が 1 つ）"), TvlMarks.Num(), 1);
+	RecordFlute(TvlMarks, B);
+	TestEqual(TEXT("同じ町を記録し直しても印は増えない"), TvlMarks.Num(), 1);
+	TestTrue(TEXT("笛の記録は、フライの登録とは別"), FlyTowns(TvlMarks).Num() == 0);
 
 	// フライの登録：3 か所まで。4 か所目は断り、どれかを消すと登録できる。
-	Flags.Reset();
-	TestTrue(TEXT("町の ID が空なら登録できない"), RegisterFly(Flags, NAME_None) == ERegisterFly::NoTown);
-	TestTrue(TEXT("A を登録できる"), RegisterFly(Flags, A) == ERegisterFly::Added);
-	TestTrue(TEXT("同じ町は、もう登録してある"), RegisterFly(Flags, A) == ERegisterFly::AlreadyRegistered);
-	TestTrue(TEXT("C を登録できる"), RegisterFly(Flags, C) == ERegisterFly::Added);
-	TestTrue(TEXT("B を登録できる（3 か所目）"), RegisterFly(Flags, B) == ERegisterFly::Added);
-	TestEqual(TEXT("3 か所が登録された"), FlyTowns(Flags).Num(), MaxFlyTowns);
-	TestTrue(TEXT("登録は町の ID の順に並ぶ"), FlyTowns(Flags) == TArray<FName>({ A, B, C }));
-	const TArray<FName> FullFlags = Flags;
-	TestTrue(TEXT("4 か所目は、3 か所が埋まっていて登録できない"), RegisterFly(Flags, D) == ERegisterFly::Full);
-	TestTrue(TEXT("断ったときは何も変わらない"), Flags == FullFlags);
-	TestFalse(TEXT("登録していない町は消せない"), ReplaceFly(Flags, D, A));
-	TestFalse(TEXT("入れ替え先がもう登録してあれば、入れ替えない"), ReplaceFly(Flags, A, B));
-	TestFalse(TEXT("町の ID が空なら入れ替えない"), ReplaceFly(Flags, A, NAME_None));
-	TestTrue(TEXT("B を消して D を登録できる"), ReplaceFly(Flags, B, D));
-	TestTrue(TEXT("入れ替えたあとは A・C・D"), FlyTowns(Flags) == TArray<FName>({ A, C, D }));
-	RecordFlute(Flags, A);
-	TestTrue(TEXT("笛の記録は、フライの登録に影響しない"), FlyTowns(Flags) == TArray<FName>({ A, C, D }) && FluteTown(Flags) == A);
+	TvlMarks.Reset();
+	TestTrue(TEXT("町の ID が空なら登録できない"), RegisterFly(TvlMarks, NAME_None) == ERegisterFly::NoTown);
+	TestTrue(TEXT("A を登録できる"), RegisterFly(TvlMarks, A) == ERegisterFly::Added);
+	TestTrue(TEXT("同じ町は、もう登録してある"), RegisterFly(TvlMarks, A) == ERegisterFly::AlreadyRegistered);
+	TestTrue(TEXT("C を登録できる"), RegisterFly(TvlMarks, C) == ERegisterFly::Added);
+	TestTrue(TEXT("B を登録できる（3 か所目）"), RegisterFly(TvlMarks, B) == ERegisterFly::Added);
+	TestEqual(TEXT("3 か所が登録された"), FlyTowns(TvlMarks).Num(), MaxFlyTowns);
+	TestTrue(TEXT("登録は町の ID の順に並ぶ"), FlyTowns(TvlMarks) == TArray<FName>({ A, B, C }));
+	const TArray<FName> FullFlags = TvlMarks;
+	TestTrue(TEXT("4 か所目は、3 か所が埋まっていて登録できない"), RegisterFly(TvlMarks, D) == ERegisterFly::Full);
+	TestTrue(TEXT("断ったときは何も変わらない"), TvlMarks == FullFlags);
+	TestFalse(TEXT("登録していない町は消せない"), ReplaceFly(TvlMarks, D, A));
+	TestFalse(TEXT("入れ替え先がもう登録してあれば、入れ替えない"), ReplaceFly(TvlMarks, A, B));
+	TestFalse(TEXT("町の ID が空なら入れ替えない"), ReplaceFly(TvlMarks, A, NAME_None));
+	TestTrue(TEXT("B を消して D を登録できる"), ReplaceFly(TvlMarks, B, D));
+	TestTrue(TEXT("入れ替えたあとは A・C・D"), FlyTowns(TvlMarks) == TArray<FName>({ A, C, D }));
+	RecordFlute(TvlMarks, A);
+	TestTrue(TEXT("笛の記録は、フライの登録に影響しない"), FlyTowns(TvlMarks) == TArray<FName>({ A, C, D }) && FluteTown(TvlMarks) == A);
 
 	// 空を飛ぶ道のり（DEC-211）：丘の向こうの町へ。上がる → 進む → 降りる。途中の高さは、道のりの地形より上。
 	auto Hill = [](double XCm, double YCm) { return (XCm > 40000.0 && XCm < 60000.0) ? 8000.0 : 0.0; };
@@ -282,7 +282,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	};
 	const FVector2D OpenField(0.0, 3000.0);	// どの町でもない所
 
-	auto GetFlags = [Progress]() { TArray<FName> Flags; Progress->GetFlags(Flags); return Flags; };
+	auto GetFlags = [Progress]() { TArray<FName> TvlMarks; Progress->GetFlags(TvlMarks); return TvlMarks; };
 	auto PutLeader = [Units](const FVector2D& PosM) { Units->SetLeaderLocation(FVector(PosM.X * 100.0, PosM.Y * 100.0, Units->GetLeaderLocation().Z)); };
 	auto SetItems = [Inventory](const TCHAR* ItemId, int32 Num)
 	{

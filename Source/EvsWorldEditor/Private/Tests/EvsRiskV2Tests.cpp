@@ -25,7 +25,7 @@ namespace EvsRiskV2
 	const EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
 
 	// M1-06 の高さの変換式：値 = round((高さcm − 位置Z) / 縮尺Z × 128) + 32768（0〜65535 に切る）。
-	uint16 HeightCmToValue(double HeightCm, double LandscapeZ, double ScaleZ)
+	uint16 Rv2HeightCmToValue(double HeightCm, double LandscapeZ, double ScaleZ)
 	{
 		const double Value = FMath::RoundHalfFromZero((HeightCm - LandscapeZ) / ScaleZ * 128.0) + 32768.0;
 		return static_cast<uint16>(FMath::Clamp(Value, 0.0, 65535.0));
@@ -72,10 +72,10 @@ namespace EvsRiskV2
 	};
 
 	// 平らな Landscape を作る。頂点の数は (コンポーネント数 × 1コンポーネントの升 + 1)。
-	ALandscape* CreateFlatLandscape(UWorld* World, const FVector& Location, const FVector& Scale, int32 ComponentsPerSide, int32 NumSubsections, int32 SubsectionSizeQuads)
+	ALandscape* CreateFlatLandscape(UWorld* World, const FVector& Location, const FVector& Scale, int32 ComponentsPerSide, int32 Rv2NumSubsections, int32 Rv2SubsectionSizeQuads)
 	{
-		const int32 ComponentSizeQuads = NumSubsections * SubsectionSizeQuads;
-		const int32 SizeVerts = ComponentsPerSide * ComponentSizeQuads + 1;
+		const int32 Rv2ComponentSizeQuads = Rv2NumSubsections * Rv2SubsectionSizeQuads;
+		const int32 SizeVerts = ComponentsPerSide * Rv2ComponentSizeQuads + 1;
 		TArray<uint16> Heights;
 		Heights.Init(32768, SizeVerts * SizeVerts);
 
@@ -92,7 +92,7 @@ namespace EvsRiskV2
 		HeightDataPerLayer.Add(FGuid(), MoveTemp(Heights));
 		TMap<FGuid, TArray<FLandscapeImportLayerInfo>> MaterialLayerDataPerLayer;
 		MaterialLayerDataPerLayer.Add(FGuid(), TArray<FLandscapeImportLayerInfo>());
-		Landscape->Import(FGuid::NewGuid(), 0, 0, SizeVerts - 1, SizeVerts - 1, NumSubsections, SubsectionSizeQuads,
+		Landscape->Import(FGuid::NewGuid(), 0, 0, SizeVerts - 1, SizeVerts - 1, Rv2NumSubsections, Rv2SubsectionSizeQuads,
 			HeightDataPerLayer, nullptr, MaterialLayerDataPerLayer, ELandscapeImportAlphamapType::Additive, MakeArrayView<const FLandscapeLayer>({}));
 		Landscape->CreateLandscapeInfo();
 		return Landscape;
@@ -123,7 +123,7 @@ bool FEvsRiskV2LandscapeEditLayerTest::RunTest(const FString& Parameters)
 	// 仕様の変換式が、エンジンの変換と一致すること（式を自作したまま食い違わないように）。
 	for (const double LocalZ : { -11200.0, -150.0, 0.0, 37.5, 1234.0, 91199.0 })
 	{
-		const uint16 Ours = HeightCmToValue(Location.Z + LocalZ, Location.Z, Scale.Z);
+		const uint16 Ours = Rv2HeightCmToValue(Location.Z + LocalZ, Location.Z, Scale.Z);
 		const uint16 Engine = LandscapeDataAccess::GetTexHeight(static_cast<float>(LocalZ / Scale.Z));
 		if (FMath::Abs(static_cast<int32>(Ours) - static_cast<int32>(Engine)) > 1)
 		{
@@ -168,7 +168,7 @@ bool FEvsRiskV2LandscapeEditLayerTest::RunTest(const FString& Parameters)
 	{
 		for (int32 X = X1; X <= X2; ++X)
 		{
-			Written[(Y - Y1) * Width + (X - X1)] = HeightCmToValue(Location.Z + PatternHeightCm(X, Y), Location.Z, Scale.Z);
+			Written[(Y - Y1) * Width + (X - X1)] = Rv2HeightCmToValue(Location.Z + PatternHeightCm(X, Y), Location.Z, Scale.Z);
 		}
 	}
 	const double WriteStart = FPlatformTime::Seconds();
@@ -309,7 +309,7 @@ bool FEvsRiskV2LandscapeFullSizeTest::RunTest(const FString& Parameters)
 		{
 			for (int32 X = X1; X <= X2; ++X)
 			{
-				Data[(Y - Y1) * Width + (X - X1)] = HeightCmToValue(Location.Z + PatternHeightCm(X % 200, Y % 200), Location.Z, Scale.Z);
+				Data[(Y - Y1) * Width + (X - X1)] = Rv2HeightCmToValue(Location.Z + PatternHeightCm(X % 200, Y % 200), Location.Z, Scale.Z);
 			}
 		}
 		const double Start = FPlatformTime::Seconds();
@@ -334,7 +334,7 @@ bool FEvsRiskV2LandscapeFullSizeTest::RunTest(const FString& Parameters)
 	{
 		const int32 X = (Index * 7919) % SizeVerts;
 		const int32 Y = (Index * 104729) % SizeVerts;
-		const double Expected = ValueToHeightCm(HeightCmToValue(Location.Z + PatternHeightCm(X % 200, Y % 200), Location.Z, Scale.Z), Location.Z, Scale.Z);
+		const double Expected = ValueToHeightCm(Rv2HeightCmToValue(Location.Z + PatternHeightCm(X % 200, Y % 200), Location.Z, Scale.Z), Location.Z, Scale.Z);
 		const TOptional<float> Actual = Landscape->GetHeightAtLocation(FVector(Location.X + X * Scale.X, Location.Y + Y * Scale.Y, Expected + 5000.0), EHeightfieldSource::Complex);
 		if (!Actual.IsSet())
 		{
