@@ -99,6 +99,17 @@ struct FEvsUnitDeath
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnUnitDied, const FEvsUnitDeath&);
 
+// 戦闘の出来事（音などへ知らせる）。同じコマの同じ種類は 1 回にまとめて配る（毎コマ大量には出ない）。
+enum class EEvsCombatEvent : uint8
+{
+	EnemyHit,	// 敵が被害を受けた（味方の攻撃が通った）
+	AllyHurt,	// 味方（主人公をふくむ）が被害を受けた
+	Spell,		// 魔法を唱えた（どちらの陣営でも）
+	Count,
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnCombatEvent, EEvsCombatEvent);
+
 // 被害の要求。被害の値は、被害の処理（UEvsDamageProcessor）が EvsCombat::ComputeDamage で 1 か所だけで計算する。
 struct FEvsDamageRequest
 {
@@ -412,6 +423,10 @@ public:
 
 	// 倒れたことの知らせ。フレームの終わりにゲームスレッドで配る。
 	FEvsOnUnitDied OnUnitDied;
+	// 戦闘の出来事の知らせ。Tick の終わりにゲームスレッドで、そのコマに起きた種類ごとに 1 回ずつ配る。
+	FEvsOnCombatEvent OnCombatEvent;
+	// 人物の処理（Processor）が、起きたことを記す。配るのは Tick。
+	void NoteCombatEvent(EEvsCombatEvent Event) { PendingCombatEventMask |= static_cast<uint8>(1u << static_cast<uint8>(Event)); }
 
 	// ---- 人物の処理（Processor）だけが使う ----
 	FEvsSpatialHash SpatialHash;
@@ -453,6 +468,7 @@ public:
 	static constexpr float SpellSpeedCm = 2000.f;
 	static constexpr float ProjectileHeightCm = 120.f;
 	TArray<FEvsUnitDeath> PendingDeaths;
+	uint8 PendingCombatEventMask = 0;
 	FEvsFrameStats Stats;
 	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms);
 	// 見た目が決めてある種類の人物（種類の番号 → 足元の位置）も一緒に描く（DEC-178）。

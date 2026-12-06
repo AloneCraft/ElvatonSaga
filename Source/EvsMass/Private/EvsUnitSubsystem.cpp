@@ -141,6 +141,7 @@ void UEvsUnitSubsystem::Deinitialize()
 {
 	Units.Reset();
 	OnUnitDied.Clear();
+	OnCombatEvent.Clear();
 	Super::Deinitialize();
 }
 
@@ -1062,6 +1063,20 @@ void UEvsUnitSubsystem::Tick(float DeltaTime)
 		for (const FEvsUnitDeath& Death : Deaths)
 		{
 			OnUnitDied.Broadcast(Death);
+		}
+	}
+
+	// そのコマに起きた戦闘の出来事を、種類ごとに 1 回だけ配る。
+	if (PendingCombatEventMask != 0)
+	{
+		const uint8 Mask = PendingCombatEventMask;
+		PendingCombatEventMask = 0;
+		for (uint8 Kind = 0; Kind < static_cast<uint8>(EEvsCombatEvent::Count); ++Kind)
+		{
+			if (Mask & (1u << Kind))
+			{
+				OnCombatEvent.Broadcast(static_cast<EEvsCombatEvent>(Kind));
+			}
 		}
 	}
 }

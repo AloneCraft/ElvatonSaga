@@ -10,6 +10,12 @@
 #include "Misc/Parse.h"
 #include "HAL/FileManager.h"
 #include "Engine/GameInstance.h"
+#include "Engine/Engine.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "Sound/SoundWave.h"
+#include "Misc/PackageName.h"
 
 namespace
 {
@@ -46,9 +52,11 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	FEvsSpellFile SpellFile;
 	FEvsHeroLevelFile HeroLevelFile;
 	FEvsMercRankFile MercRankFile;
+	FEvsAudioFile AudioFile;
 	ReadJsonFile(Directory / TEXT("hero_level.json"), HeroLevelFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("mercenary_ranks.json"), MercRankFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("items.json"), ItemFile, OutErrors);
+	ReadJsonFile(Directory / TEXT("audio.json"), AudioFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("spells.json"), SpellFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("battle_talk.json"), TalkFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("unit_types.json"), TypeFile, OutErrors);
@@ -69,6 +77,8 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Scenario = MoveTemp(ScenarioDef);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);
+	Audio = MoveTemp(AudioFile);
+	EvsAudio::Validate(Audio, OutErrors);
 	Growth.HeroLevelFirstExp = MoveTemp(HeroLevelFile.LevelFirstExp);
 	Growth.MercExpCap = MercRankFile.ExpCap;
 	Growth.MercRanks = MoveTemp(MercRankFile.Ranks);
@@ -1547,14 +1557,340 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 
 // ---------------- UEvsAudioSubsystem ----------------
 
-bool UEvsAudioSubsystem::RequestCue(FName Cue)
+namespace
+{
+	// 手続き型の音へ、PCM（16 ビット・モノラル）を 1 回ぶん流し込む。
+	void QueuePcm(USoundWaveProcedural* Wave, const TArray<int16>& Pcm)
+	{
+		if (Wave && Pcm.Num() > 0)
+		{
+			Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), Pcm.Num() * static_cast<int32>(sizeof(int16)));
+		}
+	}
+
+	constexpr int32 MaxActiveSfx = 8;	// 同時に鳴らす効果音の数（超えたら古いものから止める）
+	constexpr double MinSfxIntervalSec = 0.06;	// 同じ効果音を、これより短い間隔では鳴らし直さない（戦闘で毎コマ当たっても鳴りっぱなしにならない）
+}
+
+void UEvsAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Collection.InitializeDependency<UEvsMasterDataSubsystem>();
+	Collection.InitializeDependency<UEvsSettingsSubsystem>();
+	if (UEvsSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr)
+	{
+		SettingsChangedHandle = Settings->OnChanged.AddUObject(this, &UEvsAudioSubsystem::RefreshVolumes);
+	}
+	UpdateMusic();	// 始めの場面（地上）の曲を決める。装置があれば鳴らす
+}
+
+void UEvsAudioSubsystem::Deinitialize()
+{
+	if (SettingsChangedHandle.IsValid())
+	{
+		if (UEvsSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr)
+		{
+			Settings->OnChanged.Remove(SettingsChangedHandle);
+		}
+		SettingsChangedHandle.Reset();
+	}
+	StopMusic();
+	for (const FEvsActiveSfx& Sfx : ActiveSfx)
+	{
+		if (IsValid(Sfx.Component))
+		{
+			Sfx.Component->Stop();
+		}
+	}
+	ActiveSfx.Reset();
+	Super::Deinitialize();
+}
+
+const FEvsAudioFile* UEvsAudioSubsystem::GetAudioData() const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+	return (Master && Master->IsLoaded()) ? &Master->Get().Audio : nullptr;
+}
+
+bool UEvsAudioSubsystem::HasOutputDevice()
+{
+	return GEngine && GEngine->UseSound() && GEngine->GetMainAudioDeviceRaw() != nullptr;
+}
+
+UEvsAudioSubsystem::FPcmPtr UEvsAudioSubsystem::GetPcm(const FEvsAudioCueDef& Cue)
+{
+	if (const FPcmPtr* Found = PcmCache.Find(Cue.Id))
+	{
+		return *Found;
+	}
+	EvsChiptune::FScore Score;
+	FString Error;
+	if (!EvsAudio::BuildScore(Cue, Score, Error))
+	{
+		bool bAlready = false;
+		LoggedProblems.Add(Cue.Id, &bAlready);
+		if (!bAlready)
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("音を作れません: %s"), *Error);
+		}
+		return nullptr;
+	}
+	TSharedRef<TArray<int16>, ESPMode::ThreadSafe> Pcm = MakeShared<TArray<int16>, ESPMode::ThreadSafe>();
+	EvsChiptune::Render(Score, 1.f, *Pcm);
+	const FPcmPtr Result = Pcm;
+	PcmCache.Add(Cue.Id, Result);
+	return Result;
+}
+
+USoundWave* UEvsAudioSubsystem::LoadAsset(const FEvsAudioCueDef& Cue)
+{
+	if (Cue.Asset.IsEmpty())
+	{
+		return nullptr;
+	}
+	if (const TObjectPtr<USoundWave>* Found = AssetCache.Find(Cue.Id))
+	{
+		return IsValid(*Found) ? Found->Get() : nullptr;
+	}
+	USoundWave* Wave = nullptr;
+	const FString Package = EvsAudio::AssetPackageOf(Cue.Asset);
+	if (!Package.IsEmpty() && FPackageName::DoesPackageExist(Package))
+	{
+		Wave = LoadObject<USoundWave>(nullptr, *Cue.Asset, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	AssetCache.Add(Cue.Id, Wave);
+	if (!Wave)
+	{
+		UE_LOG(LogEvsGame, Log, TEXT("【譜に戻る】音「%s」の素材 %s がまだ無い（取り込み前）ので、合成の音で鳴らします"), *Cue.Id.ToString(), *Cue.Asset);
+	}
+	return Wave;
+}
+
+EvsAudio::ESource UEvsAudioSubsystem::GetSourceFor(FName CueId)
+{
+	const FEvsAudioFile* Data = GetAudioData();
+	const FEvsAudioCueDef* Cue = Data ? EvsAudio::FindCue(*Data, CueId) : nullptr;
+	if (!Cue)
+	{
+		return EvsAudio::ESource::None;
+	}
+	return LoadAsset(*Cue) ? EvsAudio::ESource::Asset : EvsAudio::ESource::Chip;
+}
+
+bool UEvsAudioSubsystem::RequestCue(FName Event)
 {
 	++RequestCount;
-	bool bAlready = false;
-	LoggedCues.Add(Cue, &bAlready);
-	if (!bAlready)
+	// 戦闘の出入りは、鳴らせるかにかかわらず場面を替える。
+	if (Event == TEXT("BattleStart") || Event == TEXT("BattleEnd"))
 	{
-		UE_LOG(LogEvsGame, Log, TEXT("【スタブ】音「%s」の要求を受けましたが、音はまだ実装されていません"), *Cue.ToString());
+		const bool bNewBattle = Event == TEXT("BattleStart");
+		if (bNewBattle != bInBattle)
+		{
+			bInBattle = bNewBattle;
+			UpdateMusic();
+		}
 	}
-	return false;
+	const FEvsAudioFile* Data = GetAudioData();
+	const FEvsAudioCueDef* Cue = Data ? EvsAudio::FindCue(*Data, EvsAudio::CueForEvent(*Data, Event)) : nullptr;
+	if (!Cue)
+	{
+		bool bAlready = false;
+		LoggedProblems.Add(Event, &bAlready);
+		if (!bAlready)
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("出来事「%s」に当てた音がありません（audio.json）。鳴らしません"), *Event.ToString());
+		}
+		return false;
+	}
+	return PlaySfx(*Cue);
+}
+
+bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
+{
+	const UEvsSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+	UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+	if (!Settings || !World || !HasOutputDevice())
+	{
+		return false;
+	}
+	const float Gain = EvsAudio::Gain(Settings->Get(), false);
+	if (Gain <= 0.f)
+	{
+		return false;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (const double* Last = LastSfxTime.Find(Cue.Id); Last && Now - *Last < MinSfxIntervalSec)
+	{
+		return false;	// 立て続けの同じ音は 1 つにまとめる
+	}
+	PruneSfx(Now);
+	// 素材があればそれを鳴らす。無ければ譜の合成へ戻る。
+	if (USoundWave* Asset = LoadAsset(Cue))
+	{
+		if (UAudioComponent* AssetComponent = UGameplayStatics::SpawnSound2D(World, Asset, Gain, 1.f, 0.f, nullptr, true, true))
+		{
+			FEvsActiveSfx AssetActive;
+			AssetActive.Component = AssetComponent;
+			AssetActive.EndTime = Now + (Asset->Duration > 0.f && Asset->Duration < 60.f ? Asset->Duration : 5.0);
+			ActiveSfx.Add(AssetActive);
+			LastSfxTime.Add(Cue.Id, Now);
+			LastSfxSource = EvsAudio::ESource::Asset;
+			return true;
+		}
+		return false;
+	}
+	const FPcmPtr Pcm = GetPcm(Cue);
+	if (!Pcm.IsValid() || Pcm->Num() == 0)
+	{
+		return false;
+	}
+	LastSfxTime.Add(Cue.Id, Now);
+	LastSfxSource = EvsAudio::ESource::Chip;
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	Wave->SetSampleRate(EvsChiptune::SampleRate);
+	Wave->NumChannels = 1;
+	const float LengthSec = static_cast<float>(Pcm->Num()) / EvsChiptune::SampleRate;
+	Wave->Duration = LengthSec;	// 手続き型の音は既定で終わらないので、長さを決めて終わらせる
+	Wave->bLooping = false;
+	QueuePcm(Wave, *Pcm);
+	UAudioComponent* Component = UGameplayStatics::SpawnSound2D(World, Wave, Gain, 1.f, 0.f, nullptr, true, true);
+	if (!Component)
+	{
+		return false;
+	}
+	FEvsActiveSfx Active;
+	Active.Component = Component;
+	Active.EndTime = Now + LengthSec;
+	ActiveSfx.Add(Active);
+	return true;
+}
+
+void UEvsAudioSubsystem::PruneSfx(double Now)
+{
+	// 終わったはずの音を止めて数から外す（終わりを自分で見張る。手続き型の音が終わらないままになるのを防ぐ）。
+	for (int32 Index = ActiveSfx.Num() - 1; Index >= 0; --Index)
+	{
+		if (!IsValid(ActiveSfx[Index].Component))
+		{
+			ActiveSfx.RemoveAt(Index);
+		}
+		else if (Now > ActiveSfx[Index].EndTime + 0.25)
+		{
+			ActiveSfx[Index].Component->Stop();
+			ActiveSfx.RemoveAt(Index);
+		}
+	}
+	while (ActiveSfx.Num() >= MaxActiveSfx)
+	{
+		if (IsValid(ActiveSfx[0].Component))
+		{
+			ActiveSfx[0].Component->Stop();
+		}
+		ActiveSfx.RemoveAt(0);
+	}
+}
+
+void UEvsAudioSubsystem::SetPlace(bool bNewInTown)
+{
+	if (bNewInTown != bInTown)
+	{
+		bInTown = bNewInTown;
+		UpdateMusic();
+	}
+}
+
+void UEvsAudioSubsystem::UpdateMusic()
+{
+	const FEvsAudioFile* Data = GetAudioData();
+	const FName NewMusic = Data ? EvsAudio::MusicForScene(*Data, GetScene()) : NAME_None;
+	if (NewMusic == CurrentMusic && (IsValid(MusicComponent) || !HasOutputDevice()))
+	{
+		return;
+	}
+	CurrentMusic = NewMusic;
+	StartMusic();
+}
+
+bool UEvsAudioSubsystem::IsMusicPlaying() const
+{
+	return IsValid(MusicComponent) && MusicComponent->IsPlaying();
+}
+
+void UEvsAudioSubsystem::StopMusic()
+{
+	if (UAudioComponent* Component = MusicComponent)
+	{
+		if (USoundWaveProcedural* Wave = Cast<USoundWaveProcedural>(Component->Sound))
+		{
+			Wave->OnSoundWaveProceduralUnderflow.Unbind();
+		}
+		Component->Stop();
+	}
+	MusicComponent = nullptr;
+	MusicSource = EvsAudio::ESource::None;
+}
+
+void UEvsAudioSubsystem::StartMusic()
+{
+	StopMusic();
+	const FEvsAudioFile* Data = GetAudioData();
+	const FEvsAudioCueDef* Cue = (Data && !CurrentMusic.IsNone()) ? EvsAudio::FindCue(*Data, CurrentMusic) : nullptr;
+	const UEvsSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+	UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+	if (!Cue || !Settings || !World || !HasOutputDevice())
+	{
+		return;
+	}
+	const float Gain = EvsAudio::Gain(Settings->Get(), true);
+	if (Gain <= 0.f)
+	{
+		return;	// 音量 0 の間は鳴らさない（上がったら RefreshVolumes が頭から鳴らす）
+	}
+	if (USoundWave* Asset = LoadAsset(*Cue))
+	{
+		Asset->bLooping = true;	// 曲は繰り返す
+		MusicComponent = UGameplayStatics::SpawnSound2D(World, Asset, Gain, 1.f, 0.f, nullptr, true, true);
+		MusicSource = IsValid(MusicComponent) ? EvsAudio::ESource::Asset : EvsAudio::ESource::None;
+		return;
+	}
+	const FPcmPtr Pcm = GetPcm(*Cue);
+	if (!Pcm.IsValid() || Pcm->Num() == 0)
+	{
+		return;
+	}
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	Wave->SetSampleRate(EvsChiptune::SampleRate);
+	Wave->NumChannels = 1;
+	Wave->bLooping = false;
+	// 足りなくなったら、同じ波形をもう 1 回ぶん流す（繰り返し）。音の処理の側から呼ばれるので、共有の波形だけを使う。
+	Wave->OnSoundWaveProceduralUnderflow.BindLambda([Pcm](USoundWaveProcedural* InWave, int32)
+	{
+		QueuePcm(InWave, *Pcm);
+	});
+	QueuePcm(Wave, *Pcm);
+	QueuePcm(Wave, *Pcm);
+	MusicComponent = UGameplayStatics::SpawnSound2D(World, Wave, Gain, 1.f, 0.f, nullptr, true, true);
+	MusicSource = IsValid(MusicComponent) ? EvsAudio::ESource::Chip : EvsAudio::ESource::None;
+}
+
+void UEvsAudioSubsystem::RefreshVolumes()
+{
+	const UEvsSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+	if (!Settings)
+	{
+		return;
+	}
+	const float Gain = EvsAudio::Gain(Settings->Get(), true);
+	if (Gain <= 0.f)
+	{
+		StopMusic();
+	}
+	else if (UAudioComponent* Component = IsValid(MusicComponent) ? MusicComponent.Get() : nullptr)
+	{
+		Component->SetVolumeMultiplier(Gain);
+	}
+	else if (!CurrentMusic.IsNone())
+	{
+		StartMusic();
+	}
 }

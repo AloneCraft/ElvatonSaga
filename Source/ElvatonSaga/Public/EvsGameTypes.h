@@ -536,7 +536,7 @@ struct ELVATONSAGA_API FEvsSettings
 	GENERATED_BODY()
 
 	UPROPERTY() int32 Version = 1;
-	UPROPERTY() int32 MasterVolume = 100;	// 0〜100（10 刻み）。【暫定】音はまだ鳴らないので、値を覚えるだけ
+	UPROPERTY() int32 MasterVolume = 100;	// 0〜100（10 刻み）。UEvsAudioSubsystem が EvsAudio::Gain で全体 × 曲／効果音として使う
 	UPROPERTY() int32 MusicVolume = 80;
 	UPROPERTY() int32 SfxVolume = 80;
 	UPROPERTY() int32 TextSize = 0;			// 0 ふつう・1 大きい・2 とても大きい

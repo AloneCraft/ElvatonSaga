@@ -785,7 +785,8 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 		const FEvsPartyMember* Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
 		TestTrue(TEXT("主人公に経験値が入り、レベルが上がっている（0 から始まる。DEC-213）"), Protagonist && Protagonist->Level > 0);
 		TestTrue(TEXT("音の要求が出ている"), Audio->GetRequestCount() > 0);
-		TestFalse(TEXT("音のスタブは「鳴った」と返さない"), Audio->RequestCue(TEXT("Test")));
+		AddExpectedMessage(TEXT("に当てた音がありません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+		TestFalse(TEXT("audio.json に無い出来事は「鳴った」と返さない"), Audio->RequestCue(TEXT("Test")));
 
 		// 回復薬：主人公のアクターがいないので使えない。持ち物は減らない。
 		FString PotionMessage;

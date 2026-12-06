@@ -1,0 +1,12 @@
+# Quartz 音楽システム（4.27。Epic の公式の音の教材）から取り込む SoundWave の一覧（利用者の決定 2026-12-06：Epic の教材の部分だけ使う）。
+# 列（タブ区切り）：新しい名前 / 元のパッケージ（4.27 の Content 配下。/Game/Music/Audio/ の下だけ） / loop か once / 用途
+# 新しい名前は Content/Evs/Audio/Quartz/<名前> になる。GameData/audio.json の asset とそろえる（試験 Evs.Editor.QuartzPick が確かめる）。
+# 第三者のパック（AdvancedVillagePack・AnimalVarietyPack・StylizedSwordman・SoulCave など）は選ばない。
+SurroundTheme_4_4_78bpm_17bars_NoBakedTail	/Game/Music/Audio/Music/Music_Theme/SurroundTheme_4_4_78bpm_17bars_NoBakedTail	loop	地上の曲（bgm_field）。Music_Theme の、尾を焼き込んでいない版（繰り返し用）。27MB 級で、チャンネル数は未確認（サラウンドかもしれない）
+Tavern_02_4_8_96bpm_32bars_NoTail	/Game/Music/Audio/Music/Music_Tavern/Tavern_02_4_8_96bpm_32bars_NoTail	loop	町の曲（bgm_town）。Music_Tavern の 2 番、尾なし（繰り返し用）
+Barg_High_Core_v1_4_4_112bpm_16bars	/Game/Music/Audio/Music/Music_Barghest/4_4_Version/Barg_High_Core_v1_4_4_112bpm_16bars	loop	戦闘の曲（bgm_battle）。Music_Barghest の 4/4 版の高い強さ
+Magic_Bolt_Fire-001	/Game/Music/Audio/Magic/Magic_Bolt_Fire-001	once	魔法の効果音（sfx_spell）
+Magic_Bolt_01	/Game/Music/Audio/Magic/Magic_Bolt_01	once	たまを投げる効果音（sfx_ball）
+Blacksmith_Hit-001	/Game/Music/Audio/Ambience/BlackSmith/Blacksmith_Hit-001	once	剣で叩く効果音（sfx_sword）
+Blacksmith_Hit-002	/Game/Music/Audio/Ambience/BlackSmith/Blacksmith_Hit-002	once	敵に当たった効果音（sfx_hit）
+Cave_Door_Start	/Game/Music/Audio/Props/Cave_Door_Start	once	宝箱を開ける効果音（sfx_chest）。Cave_Door_Open（SoundCue）が鳴らしている波形のうち、開き始めの音
