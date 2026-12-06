@@ -562,7 +562,10 @@ namespace
 		float BallEnemyHpBefore = 0.f;
 		int32 BallCountBefore = 0;
 		FName SoldItem;		// 店で売った品（DEC-184）
-		double WalkedBeforeLoad = 0.0;	// 記録の後、読み込む前に S で 1 秒歩けた距離（cm）
+		double WalkedBeforeLoad = 0.0;
+		// 古い入力の段（仕様書 15.04、DEC：画面から戻ったとき古い入力で動かない）：段の進み具合と、画面を閉じたときの位置。
+		int32 StaleStage = 0;
+		FVector2D StaleClosedAt = FVector2D::ZeroVector;	// 記録の後、読み込む前に S で 1 秒歩けた距離（cm）
 		int32 SoldPrice = 0;
 		int32 SavedGold = 0;
 		int32 SavedDay = 0;
@@ -1755,6 +1758,33 @@ namespace
 				D = FString::Printf(TEXT("動いた距離 %.0fcm（読み込む前は %.0fcm）・カメラの向き %.0f 度・位置 (%.0f, %.0f)cm"), Moved, WalkedBeforeLoad, ControlYaw(), HeroPos().X, HeroPos().Y);
 				return Moved > 100.0 && Moved >= WalkedBeforeLoad * 0.7;
 			}, 1.0 });
+		// 画面から戻ったときに古い入力で動かない（仕様書 15.04）。主人公が少し歩くので、ほかの段の道すじを変えないよう最後に置く。：W を押したまま画面を開き、開いている間に W を離してから閉じる。
+		// 閉じた後に主人公が歩き続けていれば、離したことが届かず押したままになっている。
+		auto StaleInputStep = [this](const TCHAR* Label, const FKey OpenKey, const FKey CloseKey)
+		{
+			FPlayStep Step;
+			Step.Label = Label;
+			Step.Begin = [this]() { StaleStage = 0; Press(EKeys::W); };
+			Step.Update = [this, OpenKey, CloseKey](double Elapsed)
+			{
+				if (StaleStage == 0 && Elapsed >= 0.4) { Tap(OpenKey); StaleStage = 1; }	// 歩いている途中で開く
+				else if (StaleStage == 1 && Elapsed >= 0.8) { Release(EKeys::W); StaleStage = 2; }	// 開いている間に離す
+				else if (StaleStage == 2 && Elapsed >= 1.2) { Tap(CloseKey); StaleStage = 3; }	// 閉じる
+				else if (StaleStage == 3 && Elapsed >= 1.4) { StaleClosedAt = HeroPos(); StaleStage = 4; }
+				return StaleStage == 4 && Elapsed >= 2.4;	// 閉じてから 1 秒見る
+			};
+			Step.Check = [this](FString& D)
+			{
+				const double Moved = FVector2D::Distance(StaleClosedAt, HeroPos());
+				D = FString::Printf(TEXT("閉じた後 1 秒で動いた距離 %.0fcm・画面 %d・止まっている %d"), Moved, (int32)Screen(), WorldPaused());
+				return Moved < 30.0 && Screen() == EEvsScreen::Playing && !WorldPaused();
+			};
+			Step.MinWaitSec = 0.0;
+			Step.TimeoutSec = 10.0;
+			return Step;
+		};
+		Steps.Add(StaleInputStep(TEXT("W を押したままメニューを開き、メニューの間に離して閉じると、主人公は止まっている（仕様書 15.04）"), EKeys::Tab, EKeys::Tab));
+		Steps.Add(StaleInputStep(TEXT("W を押したまま戦闘のコマンドを開き、開いている間に離して閉じると、主人公は止まっている（仕様書 15.04）"), EKeys::C, EKeys::C));
 	}
 }
 
