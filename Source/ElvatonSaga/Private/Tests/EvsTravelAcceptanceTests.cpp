@@ -490,7 +490,12 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("断られた輪は減らない"), Inventory->GetCount(TEXT("tool_inori_no_wa")), 1);
 
 	// フライの登録：保管所で、3 か所まで。同じ町は断る。4 か所目は、どれを消すかを選んで入れ替える。
-	Progress->SetFlags({});
+	// 印を空にしてから、笛の記録（町 1）だけを残す。フライの登録が笛の記録に触れないことを、あとで確かめる。
+	{
+		TArray<FName> TvlFluteOnly;
+		EvsTravel::RecordFlute(TvlFluteOnly, Towns[1]);
+		Progress->SetFlags(TvlFluteOnly);
+	}
 	Flow->CloseGuildMenu();	// 前の保管所の選びが開いたままなら閉じる
 	PutLeader(OpenField);
 	SetTowns(1);

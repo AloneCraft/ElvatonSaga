@@ -80,7 +80,7 @@ bool FEvsAudioDeterminismTest::RunTest(const FString& Parameters)
 		TArray<int16> First, Second;
 		EvsChiptune::Render(Score, 1.f, First);
 		EvsChiptune::Render(Score, 1.f, Second);
-		TestTrue(FString::Printf(TEXT("波形 %d：長さが譜どおり（%.2f 秒）"), static_cast<int32>(Wave), 0.5), First.Num() == FMath::RoundToInt(0.5 * EvsChiptune::SampleRate));
+		TestTrue(FString::Printf(TEXT("波形 %d：長さが譜どおり（%.2f 秒）"), static_cast<int32>(Wave), 0.6), First.Num() == FMath::RoundToInt(0.6 * EvsChiptune::SampleRate));	// 刻み 2+2+3+1+4=12 × 0.05 秒
 		TestTrue(FString::Printf(TEXT("波形 %d：2 回作っても同じ"), static_cast<int32>(Wave)), First == Second);
 		TestTrue(FString::Printf(TEXT("波形 %d：無音ではない"), static_cast<int32>(Wave)), AudioPeakOf(First) > 0);
 	}

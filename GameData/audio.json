@@ -280,14 +280,14 @@
           "volume": 0.5,
           "attackSec": 0.0,
           "releaseSec": 0.04,
-          "score": "E5:1 C5:2"
+          "score": "E5:1 C5:3"
         },
         {
           "wave": "pulse25",
           "volume": 0.25,
           "attackSec": 0.0,
           "releaseSec": 0.03,
-          "score": "A4>E4:3"
+          "score": "A4>E4:4"
         }
       ]
     },
