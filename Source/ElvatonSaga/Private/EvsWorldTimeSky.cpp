@@ -19,17 +19,24 @@
 
 EEvsWeather UEvsWorldTimeSubsystem::GetEffectiveWeather() const
 {
-	return WeatherOverride.IsSet() ? WeatherOverride.GetValue() : GetWeather();
+	return FixedWeather.IsSet() ? FixedWeather.GetValue() : GetWeather();
 }
 
-void UEvsWorldTimeSubsystem::SetWeatherOverride(EEvsWeather Weather)
+// 固定と解除は目標の天候を替えるだけ。見た目の移り変わり（4 秒）は UpdateLook が目標の変化を見て始める。
+void UEvsWorldTimeSubsystem::FixWeather(EEvsWeather Weather)
 {
-	WeatherOverride = Weather;
+	FixedWeather = Weather;
 }
 
-void UEvsWorldTimeSubsystem::ClearWeatherOverride()
+void UEvsWorldTimeSubsystem::ReleaseWeatherFix()
 {
-	WeatherOverride.Reset();
+	FixedWeather.Reset();
+}
+
+void UEvsWorldTimeSubsystem::OnWorldStateReplaced()
+{
+	FixedWeather.Reset();
+	SnapLook();
 }
 
 void UEvsWorldTimeSubsystem::SnapLook()

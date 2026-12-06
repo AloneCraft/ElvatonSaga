@@ -411,7 +411,7 @@ FText SEvsHudWidget::GetStatusText() const
 	{
 		const double Hours = Time->GetHours();
 		TimeText = FString::Printf(TEXT("%d 日目 %02d:%02d   天候：%s"), Time->GetDay() + 1,
-			FMath::FloorToInt32(Hours), FMath::FloorToInt32(FMath::Frac(Hours) * 60.0), EvsWorldTime::WeatherName(Time->GetWeather()));
+			FMath::FloorToInt32(Hours), FMath::FloorToInt32(FMath::Frac(Hours) * 60.0), EvsWorldTime::WeatherName(Time->GetEffectiveWeather()));
 	}
 	// 投げるたま（DEC-223）：選んでいる種類と数。選んでいなければ、持っているうちの最初の種類。持っていなければ「なし」。
 	FString BallText = TEXT("なし");

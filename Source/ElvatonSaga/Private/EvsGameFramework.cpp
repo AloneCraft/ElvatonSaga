@@ -4563,6 +4563,10 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 	{
 		Units->SetLeaderLocation(Location);	// 主人公のアクターのいない自動試験
 	}
+	if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
+	{
+		Time->OnWorldStateReplaced();	// 天候の固定は保存しないので、読み込みで解く
+	}
 	RegisterBehaviors();	// 保存した行動プログラムを登録し直す
 	RebuildUnitsFromState();
 	// 護衛で連れていた人は、置かれた場所へ戻す（連れている間なら、次の確かめで主人公の後ろへ移る）。
@@ -5285,6 +5289,10 @@ void AEvsGameMode::ResetForNewGame()
 		Progress->PlayTimeSec = 0.0;
 		Progress->TimeOfDayHours = 8.0;
 		Progress->DayIndex = 0;
+	}
+	if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
+	{
+		Time->OnWorldStateReplaced();	// 天候の固定は保存しないので、はじめからで解く
 	}
 	if (UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this))
 	{
