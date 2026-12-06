@@ -95,8 +95,20 @@ public:
 	void ResetToDefaults() { Set(FEvsSettings()); }
 	FEvsOnChanged OnChanged;
 
+	// 設定の画面を開いている間の「編集の区切り」。開いたときの値を控え、取り消すとその値へ戻す（ファイルも書き直す）。
+	// 値は変えるたびにすぐ効いてファイルへ書く（従来どおり）。画面を閉じる（決める）と控えを捨てる。
+	// 開始は何度呼んでも、最初に控えた値を残す。
+	void BeginEditSession();
+	bool IsEditSessionOpen() const { return OpenedSettings.IsSet(); }
+	// 開いたときと値が違うか（取り消す意味があるか）。区切りが無ければ false。
+	bool HasUncommittedChanges() const;
+	// 開いたときの値へ戻す。戻したら true（区切りは閉じる）。区切りが無い・値が同じなら false。
+	bool CancelEditSession();
+	void CommitEditSession() { OpenedSettings.Reset(); }
+
 private:
 	FEvsSettings Settings;
+	TOptional<FEvsSettings> OpenedSettings;
 };
 
 // 進行の印（開けた宝箱など。仕様書 18.06）。

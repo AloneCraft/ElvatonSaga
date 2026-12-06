@@ -86,6 +86,10 @@ namespace EvsAudio
 	// （ゲームオーバーの後に遊び直すと、画面が題名でなくなるので GameOver ではなくなる）。
 	ELVATONSAGA_API FName SceneOf(bool bInBattle, bool bInTown, bool bOnTitle = false, bool bGameOver = false);
 
+	// 字幕（設定の「音の字幕」。耳で聞けなくても出来事が分かるように、お知らせの行へ出す文字）。
+	// 設定が切れているか、字幕を付けない出来事（剣・当たる音・メニューの音など、数が多いか画面で分かるもの）なら空。
+	ELVATONSAGA_API FString CaptionFor(const FEvsSettings& Settings, FName Event);
+
 	// 表を引く。無ければ NAME_None。
 	ELVATONSAGA_API FName CueForEvent(const FEvsAudioFile& File, FName Event);
 	ELVATONSAGA_API FName MusicForScene(const FEvsAudioFile& File, FName Scene);

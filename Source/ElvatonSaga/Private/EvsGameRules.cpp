@@ -32,6 +32,11 @@ bool EvsInventory::HasRoom(const FEvsInventoryState& State, FName ItemId, int32 
 	return Count >= 0 && static_cast<int64>(GetCount(State, ItemId)) + Count <= MaxStack;
 }
 
+float EvsHud::PulseAlpha(double Now, float FlashScale)
+{
+	return PulseBaseAlpha + PulseSwing * FMath::Clamp(FlashScale, 0.f, 1.f) * static_cast<float>(FMath::Sin(Now * 5.0));
+}
+
 TArray<EvsHud::FNoticeLine> EvsHud::VisibleNotices(const TArray<FNoticeIn>& NewestFirst, double Now)
 {
 	TArray<FNoticeLine> Lines;
@@ -886,6 +891,7 @@ void EvsSettings::Clamp(FEvsSettings& Settings)
 	Settings.SfxVolume = Snap(Settings.SfxVolume, 0, 100);
 	Settings.TextSize = FMath::Clamp(Settings.TextSize, 0, 2);
 	Settings.CameraSpeed = Snap(Settings.CameraSpeed, 50, 200);
+	Settings.FlashReduce = FMath::Clamp(Settings.FlashReduce, 0, 2);
 	// 知らない操作・変えられないキー・重なったキーは捨てる（既定に戻る）。
 	TMap<FName, FName> Kept;
 	TSet<FName> Used;
@@ -917,11 +923,51 @@ bool EvsSettings::Step(FEvsSettings& Settings, int32 Row, int32 Direction)
 	case 3: Settings.TextSize += Sign; break;
 	case 4: Settings.CameraSpeed += 10 * Sign; break;
 	case 5: Settings.bInvertY = !Settings.bInvertY; break;
+	case SubtitleRow: Settings.bSubtitles = !Settings.bSubtitles; break;
+	case FlashRow: Settings.FlashReduce += Sign; break;
 	default: return false;
 	}
 	Clamp(Settings);
 	return Settings.MasterVolume != Before.MasterVolume || Settings.MusicVolume != Before.MusicVolume || Settings.SfxVolume != Before.SfxVolume
-		|| Settings.TextSize != Before.TextSize || Settings.CameraSpeed != Before.CameraSpeed || Settings.bInvertY != Before.bInvertY;
+		|| Settings.TextSize != Before.TextSize || Settings.CameraSpeed != Before.CameraSpeed || Settings.bInvertY != Before.bInvertY
+		|| Settings.bSubtitles != Before.bSubtitles || Settings.FlashReduce != Before.FlashReduce;
+}
+
+bool EvsSettings::ResetItem(FEvsSettings& Settings, int32 Row)
+{
+	const FEvsSettings Defaults;
+	const FEvsSettings Before = Settings;
+	switch (Row)
+	{
+	case 0: Settings.MasterVolume = Defaults.MasterVolume; break;
+	case 1: Settings.MusicVolume = Defaults.MusicVolume; break;
+	case 2: Settings.SfxVolume = Defaults.SfxVolume; break;
+	case 3: Settings.TextSize = Defaults.TextSize; break;
+	case 4: Settings.CameraSpeed = Defaults.CameraSpeed; break;
+	case 5: Settings.bInvertY = Defaults.bInvertY; break;
+	case SubtitleRow: Settings.bSubtitles = Defaults.bSubtitles; break;
+	case FlashRow: Settings.FlashReduce = Defaults.FlashReduce; break;
+	default:
+		if (Row >= FirstKeyRow() && Row < ResetRow())
+		{
+			const FName Id = KeyId(Row - FirstKeyRow());
+			return Settings.Keys.Remove(Id) > 0;
+		}
+		return false;
+	}
+	return Settings.MasterVolume != Before.MasterVolume || Settings.MusicVolume != Before.MusicVolume || Settings.SfxVolume != Before.SfxVolume
+		|| Settings.TextSize != Before.TextSize || Settings.CameraSpeed != Before.CameraSpeed || Settings.bInvertY != Before.bInvertY
+		|| Settings.bSubtitles != Before.bSubtitles || Settings.FlashReduce != Before.FlashReduce;
+}
+
+float EvsSettings::FlashScale(const FEvsSettings& Settings)
+{
+	return Settings.FlashReduce >= 2 ? 0.f : Settings.FlashReduce == 1 ? 0.35f : 1.f;
+}
+
+double EvsSettings::WeatherTransitionScale(const FEvsSettings& Settings)
+{
+	return Settings.FlashReduce >= 2 ? 6.0 : Settings.FlashReduce == 1 ? 3.0 : 1.0;
 }
 
 bool EvsSettings::Cycle(FEvsSettings& Settings, int32 Row)
@@ -956,6 +1002,8 @@ FString EvsSettings::ValueText(const FEvsSettings& Settings, int32 Row)
 	case 3: return FString::Printf(TEXT("文字の大きさ　%s"), Settings.TextSize >= 2 ? TEXT("とても大きい") : Settings.TextSize == 1 ? TEXT("大きい") : TEXT("ふつう"));
 	case 4: return FString::Printf(TEXT("カメラの速さ　%d%%"), Settings.CameraSpeed);
 	case 5: return FString::Printf(TEXT("マウスの上下　%s"), Settings.bInvertY ? TEXT("反対") : TEXT("ふつう"));
+	case SubtitleRow: return FString::Printf(TEXT("音の字幕（お知らせの行に出す）　%s"), Settings.bSubtitles ? TEXT("出す") : TEXT("出さない"));
+	case FlashRow: return FString::Printf(TEXT("点滅・光の明滅　%s"), Settings.FlashReduce >= 2 ? TEXT("止める") : Settings.FlashReduce == 1 ? TEXT("弱める") : TEXT("ふつう"));
 	default: break;
 	}
 	if (Row >= FirstKeyRow() && Row < ResetRow())
@@ -963,7 +1011,45 @@ FString EvsSettings::ValueText(const FEvsSettings& Settings, int32 Row)
 		const int32 Index = Row - FirstKeyRow();
 		return FString::Printf(TEXT("%s　%s"), KeyLabel(Index), *KeyDisplayName(KeyFor(Settings, Index)));
 	}
-	return Row == ResetRow() ? FString(TEXT("既定に戻す")) : Row == TitleRow() ? FString(TEXT("題名へ戻る（記録していない進み具合は失われる）")) : FString();
+	return Row == ResetRow() ? FString(TEXT("すべて既定に戻す"))
+		: Row == CancelRow() ? FString(TEXT("取り消して閉じる（開いたときの値へ戻す）"))
+		: Row == TitleRow() ? FString(TEXT("題名へ戻る（記録していない進み具合は失われる）")) : FString();
+}
+
+bool EvsSettings::Same(const FEvsSettings& A, const FEvsSettings& B)
+{
+	if (A.MasterVolume != B.MasterVolume || A.MusicVolume != B.MusicVolume || A.SfxVolume != B.SfxVolume || A.TextSize != B.TextSize
+		|| A.CameraSpeed != B.CameraSpeed || A.bInvertY != B.bInvertY || A.bSubtitles != B.bSubtitles || A.FlashReduce != B.FlashReduce
+		|| A.Keys.Num() != B.Keys.Num())
+	{
+		return false;
+	}
+	for (const TPair<FName, FName>& Pair : A.Keys)
+	{
+		const FName* Other = B.Keys.Find(Pair.Key);
+		if (!Other || *Other != Pair.Value)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FString EvsSettings::RowLabel(int32 Row)
+{
+	switch (Row)
+	{
+	case 0: return TEXT("全体の音量");
+	case 1: return TEXT("曲の音量");
+	case 2: return TEXT("効果音の音量");
+	case 3: return TEXT("文字の大きさ");
+	case 4: return TEXT("カメラの速さ");
+	case 5: return TEXT("マウスの上下");
+	case SubtitleRow: return TEXT("音の字幕");
+	case FlashRow: return TEXT("点滅・光の明滅");
+	default: break;
+	}
+	return Row >= FirstKeyRow() && Row < ResetRow() ? FString(KeyLabel(Row - FirstKeyRow())) : FString();
 }
 
 bool EvsSettings::Bind(FEvsSettings& Settings, int32 Index, FName Key, FString& OutError)

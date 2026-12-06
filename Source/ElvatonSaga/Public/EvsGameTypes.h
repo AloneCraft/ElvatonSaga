@@ -557,6 +557,9 @@ struct ELVATONSAGA_API FEvsSettings
 	UPROPERTY() int32 TextSize = 0;			// 0 ふつう・1 大きい・2 とても大きい
 	UPROPERTY() int32 CameraSpeed = 100;	// 50〜200（%、10 刻み）
 	UPROPERTY() bool bInvertY = false;		// マウスの上下を反対にする
+	// 以下は古い設定のファイルに無い項目（読んだときは既定のまま。ファイルの版は変えない）。
+	UPROPERTY() bool bSubtitles = false;	// 【仮】音の出来事を、お知らせの行に文字でも出す（既定は切る）
+	UPROPERTY() int32 FlashReduce = 0;		// 【仮】画面の点滅・光の明滅の強さ：0 ふつう・1 弱める・2 止める
 	// 変えたキー（操作の ID → キーの名前）。無い操作は既定のキー。
 	UPROPERTY() TMap<FName, FName> Keys;
 };

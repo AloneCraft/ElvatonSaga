@@ -333,7 +333,9 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		const AActor* Target = Player ? Player->FindInteractTarget() : nullptr;
 		const double Now = World->GetRealTimeSeconds();
 		const float Bob = static_cast<float>(FMath::Sin(Now * 5.0)) * 4.f;
-		const float Pulse = 0.75f + 0.25f * static_cast<float>(FMath::Sin(Now * 5.0));
+		// 縁取りの明滅の振れ幅は、設定の「点滅・光の明滅」で弱める・止める（止めると 0.75 のまま動かない）。
+		const UEvsSettingsSubsystem* FlashSettings = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+		const float Pulse = EvsHud::PulseAlpha(Now, FlashSettings ? EvsSettings::FlashScale(FlashSettings->Get()) : 1.f);
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			const IEvsInteractable* Interactable = Cast<IEvsInteractable>(*It);
@@ -426,7 +428,8 @@ FText SEvsHudWidget::GetStatusText() const
 	}
 	const TCHAR* State = Battle->IsPaused() ? TEXT("一時停止") : (Battle->IsInBattle() ? TEXT("戦闘中") : TEXT("探索中"));
 	// 状態にかかっていれば、体力の横に名前を出す（DEC-226）。
-	const FString LeaderStatus = Units->GetUnitStatusText(Units->GetLeaderUnitId());
+	// 色だけに頼らないよう、名前の前に記号を付ける（▼どく・■ストップ・▲こうげきアップ）。
+	const FString LeaderStatus = EvsStatusMark::WithSymbols(Units->GetUnitStatusText(Units->GetLeaderUnitId()));
 	const FString StatusSuffix = LeaderStatus.IsEmpty() ? FString() : FString::Printf(TEXT("（%s）"), *LeaderStatus);
 	const EvsHud::FShow Show = GetHudShow();
 	if (!Show.bFullStatus)
@@ -921,8 +924,8 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		OutSelected = State.SettingsCursor;
 		const AEvsPlayerController* Controller = GetEvsController();
 		OutFooter = Controller && Controller->IsCapturingKey() ? TEXT("割り当てるキーを押してください（Esc・右クリックでやめる）")
-			: TEXT("クリック：値は 1 段上がる（いちばん上の次は最小）・キーの行は押したキーを割り当てる\n↑↓ えらぶ / ←→ 変える / Enter 決める");
-		OutFooter += TEXT("\n【暫定】音はまだ鳴らないので、音量は値を覚えるだけ。記録は「たましいのほかんじょ」とマジックギルドで（DEC-186）");
+			: TEXT("クリック：値は 1 段上がる（いちばん上の次は最小）・キーの行は押したキーを割り当てる\n↑↓ えらぶ / ←→ 変える / Enter 決める / Delete その行だけ既定へ\n変えた値はすぐ効く。Esc で閉じるとそのまま決まる。「取り消して閉じる」で開いたときの値へ戻す");
+		OutFooter += TEXT("\n記録は「たましいのほかんじょ」とマジックギルドで（DEC-186）");
 		return EChoiceBox::Settings;
 	}
 	case EEvsScreen::Playing:
@@ -1163,7 +1166,7 @@ void SEvsHudWidget::BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows
 			{
 				MpText = FString::Printf(TEXT("  MP %.0f/%.0f"), Mp, MaxMp);	// DEC-177
 			}
-			const FString Names = (Units && UnitId != 0) ? Units->GetUnitStatusText(UnitId) : FString();
+			const FString Names = (Units && UnitId != 0) ? EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)) : FString();
 			if (!Names.IsEmpty())
 			{
 				MpText += FString::Printf(TEXT("（%s）"), *Names);	// 状態の名前（DEC-226）
