@@ -217,6 +217,20 @@ bool EvsBehavior::Compile(const FEvsBehaviorProgram& Program, FEvsCompiledProgra
 	return true;
 }
 
+EEvsAction EvsBehavior::StandDownAction(EEvsAction Action)
+{
+	switch (Action)
+	{
+	case EEvsAction::AttackNearest:
+	case EEvsAction::AttackWeakest:
+	case EEvsAction::CastSpell:
+	case EEvsAction::BuffAllies:	// 強める相手がいないときは攻撃するので、下がっている間は付いていく
+		return EEvsAction::FollowLeader;
+	default:
+		return Action;
+	}
+}
+
 FEvsBehaviorResult EvsBehavior::Evaluate(const FEvsCompiledProgram& Program, const FEvsBehaviorInput& Input)
 {
 	FEvsBehaviorResult Result;

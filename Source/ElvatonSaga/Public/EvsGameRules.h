@@ -419,6 +419,8 @@ enum class EEvsBattleCommand : uint8
 namespace EvsBattleCommand
 {
 	ELVATONSAGA_API const TCHAR* Name(EEvsBattleCommand Command);
+	// ようへいモードで下がる人：主人公と傭兵でない、名簿の仲間（戦闘不能の人も含めてよい）。OutMercenaries は戦える傭兵の数（いなければモードに入らない）。
+	ELVATONSAGA_API TSet<int32> MercenaryStandDown(const FEvsPartyRoster& Roster, int32& OutMercenaries);
 	// 話しかけたときの台詞。話す相手の名前（SpeakerName）が Special の speaker と同じなら、その決まった台詞（DEC-230）。
 	// 合う名前が無ければ、意味のない言葉の表から Roll（0〜1）で 1 つ選ぶ。表が空なら空。
 	ELVATONSAGA_API FString PickTalkLine(const FEvsBattleTalkFile& Talk, float Roll, const FString& SpeakerName = FString());

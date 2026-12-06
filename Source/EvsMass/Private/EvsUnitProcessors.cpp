@@ -515,11 +515,12 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const TArray<FEvsCompiledProgram>& Programs = Units->GetPrograms();
 	const EEvsPartyOrder Order = Units->GetPartyOrder();
 	const TMap<int32, EEvsPartyOrder>& PersonOrders = Units->GetPersonOrders();	// 人ごとの上書き（DEC-171）
+	const TSet<int32>& StandDown = Units->GetStandDownPersons();	// 下がっている人（戦闘のコマンド「ようへい」）
 	const TArray<FName>& TypeIds = Units->GetTypeIds();
 	const int32 LeaderUnitId = Units->GetLeaderUnitId();
 
 	const double Now = Context.GetWorld()->GetTimeSeconds();
-	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders, &TypeIds, LeaderUnitId, Now](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&Programs, Order, &PersonOrders, &StandDown, &TypeIds, LeaderUnitId, Now](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FEvsPerceptionFragment> PerceptionList = ChunkContext.GetFragmentView<FEvsPerceptionFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
@@ -547,7 +548,18 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			Input.NearestEnemyType = TypeIds.IsValidIndex(Perception.NearestEnemyTypeIndex) ? TypeIds[Perception.NearestEnemyTypeIndex] : NAME_None;
 			const EEvsPartyOrder* Own = PersonOrders.Num() > 0 && UnitList[It].PersonId != 0 ? PersonOrders.Find(UnitList[It].PersonId) : nullptr;
 			Input.Order = Own ? *Own : Order;
-			const FEvsBehaviorResult Result = EvsBehavior::Evaluate(Programs[Behavior.ProgramIndex], Input);
+			FEvsBehaviorResult Result = EvsBehavior::Evaluate(Programs[Behavior.ProgramIndex], Input);
+			const bool bStandingDown = StandDown.Num() > 0 && UnitList[It].PersonId != 0 && StandDown.Contains(UnitList[It].PersonId);
+			if (bStandingDown)
+			{
+				const EEvsAction Kept = EvsBehavior::StandDownAction(Result.Action);
+				if (Kept != Result.Action)
+				{
+					Result.Action = Kept;
+					Result.BlockId = -1;	// プログラムのブロックではなく、下がっているための付いていく
+					Result.Spell = NAME_None;
+				}
+			}
 			Behavior.Action = Result.Action;
 			Behavior.BlockId = Result.BlockId;
 			Behavior.Spell = Result.Spell;
@@ -555,7 +567,8 @@ void UEvsBehaviorProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			FEvsSpellFragment& Spell = SpellList[It];
 			if (Spell.SlotCount > 0)
 			{
-				EvsSpell::Activate(Spell, EvsSpell::ChooseSlot(Spell, Result.Spell, Perception.EnemiesNear, Now));
+				// 下がっている間は魔法を唱えない（自動で選ぶ攻撃の魔法も止める）。
+				EvsSpell::Activate(Spell, bStandingDown ? INDEX_NONE : EvsSpell::ChooseSlot(Spell, Result.Spell, Perception.EnemiesNear, Now));
 			}
 			if (Result.Action == EEvsAction::None)
 			{

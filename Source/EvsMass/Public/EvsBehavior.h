@@ -126,6 +126,9 @@ namespace EvsBehavior
 	// 上から順に評価し、最初に行き着いた実行できる行動を返す。
 	// 条件の評価だけを行い、攻撃や移動は起こさない。
 	EVSMASS_API FEvsBehaviorResult Evaluate(const FEvsCompiledProgram& Program, const FEvsBehaviorInput& Input);
+	// 下がっている人（戦闘のコマンド「ようへい」で傭兵に任せている間の、傭兵でない仲間）の行動：攻撃にあたる行動
+	// （近い敵・いちばん弱った敵を攻撃、魔法、強める）は「付いていく」に置き換える。回復・治療・待機・下がる・付いていくはそのまま。
+	EVSMASS_API EEvsAction StandDownAction(EEvsAction Action);
 
 	// プログラムを評価して、行動が何も選ばれなかったときの行動（DEC-208）。
 	// 仲間（味方で、名簿の人物で、主人公ではない人）は主人公に付いていく。敵などは、その場で待つ（None のまま）。
