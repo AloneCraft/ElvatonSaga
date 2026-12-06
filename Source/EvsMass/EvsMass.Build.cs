@@ -8,5 +8,6 @@ public class EvsMass : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "MassCore", "MassEntity", "NavigationSystem", "EvsWorldCore", "EvsWorldRuntime" });
+		PrivateDependencyModuleNames.Add("Json");	// 性能の記録（EvsPerfRecord）の JSON
 	}
 }

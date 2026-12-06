@@ -62,10 +62,12 @@ const FEvsSpatialEntry* FEvsSpatialHash::Find(FMassEntityHandle Entity) const
 void FEvsFrameStats::EndFrame()
 {
 	double FrameMs = 0.0;
+	double MsByProcessor[NumProcessors] = {};
 	for (int32 Index = 0; Index < NumProcessors; ++Index)
 	{
 		const uint64 Cycles = CyclesThisFrame[Index].exchange(0, std::memory_order_relaxed);
 		const double Ms = FPlatformTime::ToMilliseconds64(Cycles);
+		MsByProcessor[Index] = Ms;
 		TotalMsByProcessor[Index] += Ms;
 		if (Ms > MaxMsByProcessor[Index])
 		{
@@ -77,6 +79,21 @@ void FEvsFrameStats::EndFrame()
 	if (FrameMs <= 0.0)
 	{
 		return;	// 人物の処理が動かなかったフレームは数えない
+	}
+	if (bRecordSeries)
+	{
+		if (TotalSeries.Num() < MaxSeriesFrames)
+		{
+			TotalSeries.Add(static_cast<float>(FrameMs));
+			for (int32 Index = 0; Index < NumProcessors; ++Index)
+			{
+				ProcessorSeries[Index].Add(static_cast<float>(MsByProcessor[Index]));
+			}
+		}
+		else
+		{
+			bSeriesTruncated = true;
+		}
 	}
 	TotalMs += FrameMs;
 	if (FrameMs > MaxMs)
@@ -95,7 +112,10 @@ void FEvsFrameStats::Reset()
 		TotalMsByProcessor[Index] = 0.0;
 		MaxMsByProcessor[Index] = 0.0;
 		MaxFrameByProcessor[Index] = -1;
+		ProcessorSeries[Index].Reset();
 	}
+	TotalSeries.Reset();
+	bSeriesTruncated = false;
 	TotalMs = 0.0;
 	MaxMs = 0.0;
 	Frames = 0;

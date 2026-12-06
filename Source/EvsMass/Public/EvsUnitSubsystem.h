@@ -288,6 +288,14 @@ struct EVSMASS_API FEvsFrameStats
 	int32 Frames = 0;
 	int32 MaxFrameIndex = -1;	// 最大だったのが何フレーム目か
 
+	// 1 コマずつの時間の列（EvsPerfRecord.h の集計に渡す）。計測するときだけ bRecordSeries を true にする（ふだんは何も溜めない）。
+	// 数えたコマごとに 1 つ入る（Frames と同じ番号）。MaxSeriesFrames を超えたら記録をやめ、bSeriesTruncated を立てる。
+	static constexpr int32 MaxSeriesFrames = 36000;
+	bool bRecordSeries = false;
+	bool bSeriesTruncated = false;
+	TArray<float> TotalSeries;
+	TArray<float> ProcessorSeries[NumProcessors];
+
 	void EndFrame();
 	void Reset();
 	double GetAverageMs() const { return Frames > 0 ? TotalMs / Frames : 0.0; }
