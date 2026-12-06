@@ -294,7 +294,6 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				]
 			]
 		]
-		]
 		// 紙の地図（DEC-195・246）：メニューの板を消し、画面の手前に紙を持ち上げて傾けて見せる。
 		// 焼いた版を開けたときだけ（開けないときは、メニューの板が説明を出す）。主人公の位置・目的地は重ねない（DEC-205）。
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
@@ -306,6 +305,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 			.Brush_Lambda([this]() { return GetPaperMapBrush(); })
 			.Pose_Lambda([this]() { return EvsPaperUnfold::MakePose(PaperCamera.GetScene().Unfold, PaperCamera.GetSettings().Unfold); })
 			.Settings(PaperCamera.GetSettings().Unfold)
+		]
 		]
 	];
 }
