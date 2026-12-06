@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "EvsBehavior.h"
 #include "EvsMonsterTraits.h"
+#include "EvsPerfRecord.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsUnitVisualizer.h"
 #include "EvsWorldActors.h"
@@ -2142,6 +2143,7 @@ namespace
 		double ByProcessorMs[FEvsFrameStats::NumProcessors] = {};
 		double MaxByProcessorMs[FEvsFrameStats::NumProcessors] = {};
 		int32 MaxFrameByProcessor[FEvsFrameStats::NumProcessors] = {};
+		FEvsPerfRecord Perf;	// 1 コマずつの列・条件・除外・集計（仕様書 20.01・19.12。EvsPerfRecord.h）
 	};
 
 	// 味方と敵を向かい合わせに並べ、どちらかが全滅するか 120 秒ぶんたつまで進める。
@@ -2168,6 +2170,19 @@ namespace
 				SpawnLine(*Units, EEvsTeam::Ally, AllyCount, -3000.0, Program, 100.f, 10.f);
 				SpawnLine(*Units, EEvsTeam::Enemy, EnemyCount, 3000.0, Program, 100.f, 10.f);
 				Units->Stats.Reset();
+				Units->Stats.bRecordSeries = true;
+
+				// 世界を 1 コマ進めるのにかかった実時間（人物の処理の列と同じ番号で並べる。人物の処理が動いたコマだけ入れる）。
+				TArray<float> WallSeries;
+				const auto TickAndRecord = [&]()
+				{
+					const double TickStart = FPlatformTime::Seconds();
+					TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+					if (Units->Stats.TotalSeries.Num() > WallSeries.Num())
+					{
+						WallSeries.Add(static_cast<float>((FPlatformTime::Seconds() - TickStart) * 1000.0));
+					}
+				};
 
 				const double WallStart = FPlatformTime::Seconds();
 				const int32 MaxFrames = 120 * 60;
@@ -2175,7 +2190,7 @@ namespace
 				double PreviousTotal = 0.0;
 				while (Result.Frames < MaxFrames && Units->GetAliveCount(EEvsTeam::Ally) > 0 && Units->GetAliveCount(EEvsTeam::Enemy) > 0)
 				{
-					TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+					TickAndRecord();
 					++Result.Frames;
 					const double FrameMs = Units->Stats.TotalMs - PreviousTotal;
 					PreviousTotal = Units->Stats.TotalMs;
@@ -2184,8 +2199,30 @@ namespace
 						SteadyMax = FMath::Max(SteadyMax, FrameMs);
 					}
 				}
-				TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+				TickAndRecord();
 				const double WallSeconds = FPlatformTime::Seconds() - WallStart;
+
+				// 記録を作る。最初の 30 コマは立ち上がりとして集計から外す（理由つき）。長いコマの閾値は【仮】（目標の数値が決まるまで）。
+				FEvsPerfCondition Condition;
+				EvsPerf::FillEnvironment(Condition);
+				Condition.Scene = TEXT("戦闘（向かい合って並ぶ）");
+				Condition.Allies = AllyCount;
+				Condition.Enemies = EnemyCount;
+				Condition.bVisuals = bShowVisuals;
+				Condition.Note = FString::Printf(TEXT("画面なし。人物の処理のコマごとの時間（内訳つき）と、世界を 1 コマ進めた実時間（wall。別枠）。計測の道具 1 回あたり %.6f ms。長いコマの閾値は仮の値"), EvsPerf::MeasureTimerOverheadMs());
+				TArray<FEvsPerfExclusion> Exclusions;
+				FEvsPerfExclusion Warmup;
+				Warmup.StartFrame = 0;
+				Warmup.Length = FMath::Min(30, Units->Stats.TotalSeries.Num());
+				Warmup.Reason = TEXT("立ち上がり（最初の 30 コマ）");
+				Exclusions.Add(Warmup);
+				Result.Perf = FEvsPerfRecord::FromFrameStats(Units->Stats, Condition, Exclusions, 8.0);
+				FEvsPerfChannel Wall;
+				Wall.Name = TEXT("worldTickWall");
+				Wall.bPartOfTotal = false;
+				Wall.Series = MoveTemp(WallSeries);
+				Result.Perf.Channels.Add(MoveTemp(Wall));
+				Result.Perf.Recompute();
 
 				Result.AllyAlive = Units->GetAliveCount(EEvsTeam::Ally);
 				Result.EnemyAlive = Units->GetAliveCount(EEvsTeam::Enemy);
@@ -2269,6 +2306,18 @@ bool FEvsRiskMassCombatTest::RunTest(const FString& Parameters)
 		AllyCount, EnemyCount, *RunToJson(TEXT("withVisuals"), WithVisuals), *RunToJson(TEXT("noVisuals"), NoVisuals), EmptyWorldMsPerFrame);
 	const FString ReportPath = FPaths::ProjectDir() / TEXT("Work") / TEXT("CombatProto") / TEXT("v1_latest.json");
 	FFileHelper::SaveStringToFile(Report, *ReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+
+	// コマごとの列つきの記録（仕様書 20.01.03・19.12.02）。集計から元の列へたどれ、読み戻して同じ集計をやり直せる。
+	// 時間の長さでは合否を決めない（機械で揺れる）。記録の形が正しいことだけを確かめる。
+	TestTrue(TEXT("記録の列の長さが、人物の処理を数えたコマ数と合う"), WithVisuals.Perf.TotalSeries.Num() == WithVisuals.Perf.TotalSummary.TotalFrames && !WithVisuals.Perf.bSeriesTruncated && WithVisuals.Perf.TotalSeries.Num() > 30);
+	TestTrue(TEXT("世界を進めた実時間の列も、同じ長さで並ぶ"), WithVisuals.Perf.Channels.Num() == FEvsFrameStats::NumProcessors + 1 && WithVisuals.Perf.Channels.Last().Series.Num() == WithVisuals.Perf.TotalSeries.Num());
+	const FString PerfDir = FPaths::ProjectDir() / TEXT("Work") / TEXT("CombatProto");
+	FFileHelper::SaveStringToFile(WithVisuals.Perf.ToJson(true), *(PerfDir / TEXT("perf_v1_withVisuals_latest.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	FFileHelper::SaveStringToFile(NoVisuals.Perf.ToJson(true), *(PerfDir / TEXT("perf_v1_noVisuals_latest.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	FFileHelper::SaveStringToFile(WithVisuals.Perf.ToJson(false), *(PerfDir / TEXT("perf_v1_withVisuals_summary_latest.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	FEvsPerfRecord Reread;
+	TestTrue(TEXT("保存した記録を読み戻すと、同じ集計になる"), FEvsPerfRecord::FromJson(WithVisuals.Perf.ToJson(true), Reread) && Reread.TotalSummary.MaxFrame == WithVisuals.Perf.TotalSummary.MaxFrame
+		&& FMath::IsNearlyEqual(Reread.TotalSummary.MeanMs, WithVisuals.Perf.TotalSummary.MeanMs, 1e-6));
 
 	AddInfo(FString::Printf(TEXT("V1 表示あり: %d フレームで決着。残り 味方 %d・敵 %d。人物の処理 平均 %.3f ms / 最大 %.3f ms（%d フレーム目）/ 30 フレーム目以降の最大 %.3f ms。ワールド全体 %.3f ms/フレーム"),
 		WithVisuals.Frames, WithVisuals.AllyAlive, WithVisuals.EnemyAlive, WithVisuals.ProcessorAvgMs, WithVisuals.ProcessorMaxMs, WithVisuals.ProcessorMaxFrame, WithVisuals.SteadyMaxMs, WithVisuals.WallMsPerFrame));
