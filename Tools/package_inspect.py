@@ -39,6 +39,7 @@ SCHEMA = 1
 PROJECT_NAME = 'ElvatonSaga'
 EXE = PROJECT_NAME + '.exe'
 ZIP_TOP = PROJECT_NAME
+ORIGINAL_DATA_PREFIX = 'elvatonsaga/gamedata/original/'
 
 # 配布物に必ず要る GameData の JSON（プロジェクトの GameData にあるものは、さらに全部要る）。
 CORE_GAMEDATA = [
@@ -183,6 +184,11 @@ def inspect_files(root, rows, config, platform_dir, project_root):
             continue
         if name in source_hash and by_rel[row][2] != source_hash[name]:
             errors.append('GameData がプロジェクトの GameData/%s と違います（古い書き出しの疑い）：%s' % (name, row))
+
+    # --- 原作の ROM から作ったデータ（利用者の決定 2026-12-06：権利の確認が済むまで、警告だけにする）---
+    original = [rel for rel in rels if rel.lower().startswith(ORIGINAL_DATA_PREFIX)]
+    if original:
+        warnings.append('原作の ROM から作ったデータが %d 個入っています（権利の確認が済むまで、配る前に見直す）：%s ほか' % (len(original), original[0]))
 
     # --- 混入 ---
     for rel in rels:
