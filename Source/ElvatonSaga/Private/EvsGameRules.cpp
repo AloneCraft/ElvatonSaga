@@ -32,6 +32,117 @@ bool EvsInventory::HasRoom(const FEvsInventoryState& State, FName ItemId, int32 
 	return Count >= 0 && static_cast<int64>(GetCount(State, ItemId)) + Count <= MaxStack;
 }
 
+TArray<EvsHud::FNoticeLine> EvsHud::VisibleNotices(const TArray<FNoticeIn>& NewestFirst, double Now)
+{
+	TArray<FNoticeLine> Lines;
+	FString Last;
+	int32 Repeat = 0;
+	double NewestAge = 0.0;
+	auto Flush = [&Lines, &Last, &Repeat, &NewestAge]()
+	{
+		if (Repeat > 0 && Lines.Num() < NoticeLines)
+		{
+			FNoticeLine Line;
+			Line.Text = Repeat > 1 ? FString::Printf(TEXT("%s（×%d）"), *Last, Repeat) : Last;
+			const double FadeStart = NoticeSeconds - NoticeFadeSeconds;
+			Line.Alpha = NewestAge <= FadeStart ? 1.f : static_cast<float>(FMath::Clamp((NoticeSeconds - NewestAge) / NoticeFadeSeconds, 0.0, 1.0));
+			Lines.Add(Line);
+		}
+	};
+	for (const FNoticeIn& Notice : NewestFirst)
+	{
+		const double Age = Now - Notice.PostedAt;
+		if (Age > NoticeSeconds || Age < 0.0)
+		{
+			if (Age > NoticeSeconds)
+			{
+				break;	// 新しい順なので、ここから先はもっと古い
+			}
+			continue;
+		}
+		if (Repeat > 0 && Notice.Text == Last)
+		{
+			++Repeat;
+			continue;
+		}
+		Flush();
+		Last = Notice.Text;
+		Repeat = 1;
+		NewestAge = Age;
+	}
+	Flush();
+	return Lines;
+}
+
+EvsHud::EScene EvsHud::SceneFor(bool bInBattle, bool bTalking)
+{
+	return bTalking ? EScene::Talk : (bInBattle ? EScene::Battle : EScene::Explore);
+}
+
+EvsHud::FShow EvsHud::ShowFor(EScene Scene)
+{
+	FShow Show;
+	switch (Scene)
+	{
+	case EScene::Talk:
+		Show.bFullStatus = false;
+		Show.bQuests = false;
+		Show.bNotices = false;
+		Show.bHelp = false;
+		break;
+	case EScene::Battle:
+		Show.bHelp = false;
+		Show.bPartyHealth = true;
+		break;
+	default:
+		break;
+	}
+	return Show;
+}
+
+FString EvsHud::PartyHealthLine(const TArray<FMemberHealth>& Members)
+{
+	if (Members.Num() == 0)
+	{
+		return FString();
+	}
+	float Hp = 0.f;
+	float MaxHp = 0.f;
+	const FMemberHealth* Lowest = nullptr;
+	for (const FMemberHealth& Member : Members)
+	{
+		Hp += FMath::Max(0.f, Member.Hp);
+		MaxHp += FMath::Max(0.f, Member.MaxHp);
+		const float Ratio = Member.MaxHp > 0.f ? Member.Hp / Member.MaxHp : 1.f;
+		const float LowestRatio = Lowest && Lowest->MaxHp > 0.f ? Lowest->Hp / Lowest->MaxHp : 2.f;
+		if (!Lowest || Ratio < LowestRatio)
+		{
+			Lowest = &Member;
+		}
+	}
+	const int32 Percent = Lowest && Lowest->MaxHp > 0.f ? FMath::RoundToInt32(100.f * FMath::Max(0.f, Lowest->Hp) / Lowest->MaxHp) : 100;
+	return FString::Printf(TEXT("仲間の体力 %d / %d（いちばん低い %s %d%%）"), FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), Lowest ? *Lowest->Name : TEXT(""), Percent);
+}
+
+FVector2D EvsInput::MoveDirection(const FVector2D& Input, float CameraYawDeg)
+{
+	const double Yaw = FMath::DegreesToRadians(static_cast<double>(CameraYawDeg));
+	const FVector2D Forward(FMath::Cos(Yaw), FMath::Sin(Yaw));
+	const FVector2D Right(-FMath::Sin(Yaw), FMath::Cos(Yaw));
+	const FVector2D Wanted = Forward * Input.Y + Right * Input.X;
+	return Wanted.SizeSquared() > 1.0 ? Wanted.GetSafeNormal() : Wanted;
+}
+
+bool EvsInput::ShouldPauseOnPadLost(bool bPlayingScreen, bool bCommandWindowOpen)
+{
+	return bPlayingScreen && !bCommandWindowOpen;
+}
+
+FString EvsInput::PadLostNotice()
+{
+	return TEXT("コントローラーが外れました。つなぎ直すか、キーボードでメニューを閉じると続けます");
+}
+
 float EvsCamera::ClampPitch(float PitchDeg)
 {
 	return FMath::Clamp(FRotator::NormalizeAxis(PitchDeg), PitchMin, PitchMax);

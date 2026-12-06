@@ -643,6 +643,36 @@ namespace
 				D = FString::Printf(TEXT("動いた距離 %.0fcm、うち右へ %.0fcm・%s"), Move.Size(), Along, *HoldText());
 				return Along > 200.0 && Along > Move.Size() * 0.9;
 			}, 0.0, 120.0 });
+		Steps.Add({ TEXT("W と S を一緒に押し続けると、打ち消し合って動かない（仕様書 15.01.03）"),
+			[this]() { SavedPos = HeroPos(); BeginHold(); Press(EKeys::W); Press(EKeys::S); },
+			[this](double) { return UpdateHold(1.0); },
+			[this](FString& D)
+			{
+				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
+				D = FString::Printf(TEXT("動いた距離 %.0fcm・%s"), Moved, *HoldText());
+				return Moved < 30.0;
+			}, 0.0, 120.0 });
+		Steps.Add({ TEXT("W と D を一緒に押し続けると、斜め（前と右の間）へ歩く（仕様書 15.01.03）"),
+			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); BeginHold(); Press(EKeys::W); Press(EKeys::D); },
+			[this](double) { return UpdateHold(1.0); },
+			[this](FString& D)
+			{
+				const FVector2D Move = HeroPos() - SavedPos;
+				const double YawRad = FMath::DegreesToRadians(SavedYaw);
+				const double Forward = FVector2D::DotProduct(Move, FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)));
+				const double Right = FVector2D::DotProduct(Move, FVector2D(-FMath::Sin(YawRad), FMath::Cos(YawRad)));
+				D = FString::Printf(TEXT("前へ %.0fcm・右へ %.0fcm・%s"), Forward, Right, *HoldText());
+				return Forward > 150.0 && Right > 150.0;
+			}, 0.0, 120.0 });
+		Steps.Add({ TEXT("コントローラーが外れると、メニューを開いてゲームが止まり、知らせが出る（仕様書 15.03.03）"),
+			[this]() { if (AEvsPlayerController* Evs = Cast<AEvsPlayerController>(PC())) { Evs->HandleGamepadLost(); } }, nullptr,
+			[this](FString& D)
+			{
+				D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d・お知らせ %s"), (int32)Screen(), WorldPaused(), *RecentNotices());
+				return Screen() == EEvsScreen::Menu && WorldPaused() && RecentNotices().Contains(TEXT("コントローラーが外れました"));
+			}, 0.3 });
+		Steps.Add({ TEXT("Esc でメニューを閉じると続けられる"), [this]() { Tap(EKeys::Escape); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); }, 0.3 });
 		Steps.Add({ TEXT("マウスを右へ動かすと、カメラが右へ回る"),
 			[this]() { SavedYaw = ControlYaw(); AxisFrames = 0; },
 			// マウスの入力は「1 フレームで動いた量」なので、時間で送ると回る角度がフレームの速さで変わる。

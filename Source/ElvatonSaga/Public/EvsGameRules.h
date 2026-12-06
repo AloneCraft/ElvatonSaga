@@ -22,6 +22,60 @@ namespace EvsInventory
 	ELVATONSAGA_API bool SpendGold(FEvsInventoryState& State, int32 Amount);
 }
 
+// 画面表示（HUD。仕様書 14.02、利用者の決定 2026-12-06）：お知らせは 5 秒で消え、一度に 3 行まで。続けて来た同じお知らせは「×N」にまとめる。
+// 場面で表示を絞る：会話中は体力と台詞だけ、戦闘中は近くの敵と仲間の体力を目立たせて操作の案内を隠す、探索中は全部。
+namespace EvsHud
+{
+	inline constexpr double NoticeSeconds = 5.0;
+	inline constexpr double NoticeFadeSeconds = 1.0;	// 消える前の 1 秒で薄くなる
+	inline constexpr int32 NoticeLines = 3;
+	struct FNoticeIn
+	{
+		FString Text;
+		double PostedAt = 0.0;	// 秒
+	};
+	struct FNoticeLine
+	{
+		FString Text;	// まとめたときは「…（×3）」
+		float Alpha = 1.f;	// 1 は濃い、0 に近いほど薄い
+	};
+	// 新しい順のお知らせから、出す行（新しい順、3 行まで）。5 秒より古いものは出さない。続けて来た同じ文は 1 行にまとめる（いちばん新しい時刻で数える）。
+	ELVATONSAGA_API TArray<FNoticeLine> VisibleNotices(const TArray<FNoticeIn>& NewestFirst, double Now);
+
+	enum class EScene : uint8 { Explore, Battle, Talk };
+	// 会話がいちばん先、次に戦闘。
+	ELVATONSAGA_API EScene SceneFor(bool bInBattle, bool bTalking);
+	struct FShow
+	{
+		bool bFullStatus = true;	// 所持金・たま・時刻などを含む状態の全部（false なら体力だけ）
+		bool bQuests = true;
+		bool bNotices = true;
+		bool bHelp = true;
+		bool bPartyHealth = false;	// 仲間の体力の行（戦闘中に目立たせる）
+	};
+	ELVATONSAGA_API FShow ShowFor(EScene Scene);
+	struct FMemberHealth
+	{
+		FString Name;
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+	};
+	// 仲間の体力の行：「仲間の体力 230 / 400（いちばん低い ジノー 25%）」。戦闘不能（体力 0）の人も数える。仲間がいなければ空。
+	ELVATONSAGA_API FString PartyHealthLine(const TArray<FMemberHealth>& Members);
+}
+
+// 入力（仕様書 15.01〜15.04、利用者の決定 2026-12-06）：スティックの遊びは 2 割で固定。反対向きのキーは打ち消し合い、斜めでもまっすぐと同じ速さ。
+// 遊んでいる間にコントローラーが外れたら、押していた入力を離した扱いにして、ゲームを止めて知らせる。
+namespace EvsInput
+{
+	inline constexpr float StickDeadZone = 0.2f;	// 倒した量がこれ以下なら動かない（丸い遊び）
+	// 歩く入力（右・前の 2 軸）を、カメラの向き（度）の地面の向きへ直す。長さは 1 を超えない（斜めでも速くならない）。
+	ELVATONSAGA_API FVector2D MoveDirection(const FVector2D& Input, float CameraYawDeg);
+	// コントローラーが外れたとき、ゲームを止めてメニューを開くか（遊んでいる画面で、戦闘のコマンドの窓が閉じているときだけ）。
+	ELVATONSAGA_API bool ShouldPauseOnPadLost(bool bPlayingScreen, bool bCommandWindowOpen);
+	ELVATONSAGA_API FString PadLostNotice();
+}
+
 // カメラ（仕様書 15.05、利用者の決定 2026-12-06）：上下は下向き 80 度〜上向き 30 度。壁や山が間に入れば手前まですぐ寄り、
 // 無くなれば希望の距離へなめらかに戻る。視点を戻す操作は、主人公の後ろ・標準の高さへ 0.3 秒で戻し、途中でカメラを動かせばやめる。
 namespace EvsCamera

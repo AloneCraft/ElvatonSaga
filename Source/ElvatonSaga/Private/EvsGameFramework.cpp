@@ -39,6 +39,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -600,11 +601,9 @@ void AEvsPlayerCharacter::MoveInput(const FVector2D& Value)
 		LastMoveInput = Value;
 		LastMoveInputTime = GetWorld()->GetTimeSeconds();
 	}
-	const FRotator YawRotation(0.0, Controller->GetControlRotation().Yaw, 0.0);
-	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
-	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
-	AddMovementInput(Forward, Value.Y);
-	AddMovementInput(Right, Value.X);
+	// カメラの向きの地面の向きへ直す。斜めでも長さは 1 まで（仕様書 15.04.01）。
+	const FVector2D Direction = EvsInput::MoveDirection(Value, Controller->GetControlRotation().Yaw);
+	AddMovementInput(FVector(Direction.X, Direction.Y, 0.0), 1.f);
 }
 
 void AEvsPlayerCharacter::LookInput(const FVector2D& Value)
@@ -833,6 +832,18 @@ AEvsPlayerController::AEvsPlayerController()
 	bShowMouseCursor = false;
 }
 
+namespace
+{
+	// スティックの遊び（仕様書 15.03.02、利用者の決定 2026-12-06「固定にする」）：倒した量が 2 割までは動かない、丸い遊び。
+	UInputModifierDeadZone* MakeStickDeadZone(UObject* Outer)
+	{
+		UInputModifierDeadZone* DeadZone = NewObject<UInputModifierDeadZone>(Outer);
+		DeadZone->LowerThreshold = EvsInput::StickDeadZone;
+		DeadZone->Type = EDeadZoneType::Radial;
+		return DeadZone;
+	}
+}
+
 void AEvsPlayerController::EnsureInputObjects()
 {
 	if (MappingContext)
@@ -847,6 +858,9 @@ void AEvsPlayerController::EnsureInputObjects()
 		return Action;
 	};
 	MoveAction = MakeAction(TEXT("IA_Move"), EInputActionValueType::Axis2D, false);
+	// 歩く：割り当てた複数のキーの値を足し合わせる（仕様書 15.01.03、DEC：反対向きは打ち消し合い、W と D で斜め）。
+	// エンジンの既定（いちばん大きい値だけを使う）のままだと、W と S を一緒に押しても片方だけが効き、斜めにも歩けない。
+	MoveAction->AccumulationBehavior = EInputActionAccumulationBehavior::Cumulative;
 	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D, true);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D, true);
 	CameraResetAction = MakeAction(TEXT("IA_CameraReset"), EInputActionValueType::Boolean, false);
@@ -970,12 +984,12 @@ void AEvsPlayerController::EnsureInputObjects()
 	// 歩く：左スティック（WASD と同じ X が右・Y が前。中心の遊びを除く）。
 	{
 		FEnhancedActionKeyMapping& Stick = MappingContext->MapKey(MoveAction, EKeys::Gamepad_Left2D);
-		Stick.Modifiers.Add(NewObject<UInputModifierDeadZone>(MappingContext));
+		Stick.Modifiers.Add(MakeStickDeadZone(MappingContext));
 	}
 	// カメラ：右スティック。マウスは「動いた量」、スティックは「倒した量」なので、1 秒あたりの回る量にそろえる（フレームの数に左右されない）。
 	{
 		FEnhancedActionKeyMapping& Stick = MappingContext->MapKey(LookAction, EKeys::Gamepad_Right2D);
-		Stick.Modifiers.Add(NewObject<UInputModifierDeadZone>(MappingContext));
+		Stick.Modifiers.Add(MakeStickDeadZone(MappingContext));
 		Stick.Modifiers.Add(NewObject<UInputModifierScaleByDeltaTime>(MappingContext));
 		UInputModifierScalar* Speed = NewObject<UInputModifierScalar>(MappingContext);
 		Speed->Scalar = FVector(PadLookDegreesPerSecond, PadLookDegreesPerSecond, 1.0);
@@ -1543,6 +1557,35 @@ void AEvsPlayerController::BeginPlay()
 	}
 	ApplyKeySettings();
 	SetInputMode(FInputModeGameOnly());
+	// コントローラーの抜き差し（仕様書 15.03.03）。
+	DeviceConnectionHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddUObject(this, &AEvsPlayerController::OnInputDeviceConnectionChange);
+}
+
+void AEvsPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(DeviceConnectionHandle);
+	Super::EndPlay(EndPlayReason);
+}
+
+void AEvsPlayerController::OnInputDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId UserId, FInputDeviceId DeviceId)
+{
+	// キーボードとマウスは既定の機器。それ以外（コントローラー）が外れたときだけ扱う。
+	if (NewState == EInputDeviceConnectionState::Disconnected && DeviceId != IPlatformInputDeviceMapper::Get().GetDefaultInputDevice())
+	{
+		HandleGamepadLost();
+	}
+}
+
+void AEvsPlayerController::HandleGamepadLost()
+{
+	// 押していたボタン・スティックは離した扱いにする（押されたまま残らない）。
+	FlushPressedKeys();
+	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	if (Flow && EvsInput::ShouldPauseOnPadLost(Flow->GetState().Screen == EEvsScreen::Playing, IsCommandWindowOpen()))
+	{
+		Flow->OpenMenu(EEvsMenuTab::Party);	// メニューを開くとゲームが止まる（DEC-176）
+	}
+	Notify(EvsInput::PadLostNotice());
 }
 
 AEvsPlayerCharacter* AEvsPlayerController::GetEvsCharacter() const

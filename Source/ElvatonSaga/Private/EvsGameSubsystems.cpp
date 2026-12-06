@@ -447,6 +447,18 @@ void UEvsNoticeSubsystem::GetRecent(int32 MaxCount, TArray<FString>& OutMessages
 	}
 }
 
+void UEvsNoticeSubsystem::GetRecentTimed(int32 MaxCount, TArray<EvsHud::FNoticeIn>& OutNotices) const
+{
+	OutNotices.Reset();
+	for (int32 Index = Notices.Num() - 1; Index >= 0 && OutNotices.Num() < MaxCount; --Index)
+	{
+		EvsHud::FNoticeIn Notice;
+		Notice.Text = Notices[Index].Message;
+		Notice.PostedAt = Notices[Index].Time;
+		OutNotices.Add(Notice);
+	}
+}
+
 // ---------------- UEvsProgressSubsystem ----------------
 
 void UEvsProgressSubsystem::GetFlags(TArray<FName>& OutFlags) const

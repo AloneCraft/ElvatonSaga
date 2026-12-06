@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 #include "EvsPaperCameraRig.h"
+#include "EvsGameRules.h"
 
 class AEvsHUD;
 class SVerticalBox;
@@ -29,6 +30,12 @@ private:
 	FText GetStatusText() const;
 	FText GetQuestText() const;
 	FText GetNoticeText() const;
+	// 画面表示の場面と、場面ごとに出すもの（仕様書 14.02、EvsHud）。
+	EvsHud::EScene GetHudScene() const;
+	EvsHud::FShow GetHudShow() const { return EvsHud::ShowFor(GetHudScene()); }
+	// いま出すお知らせ（新しい順、3 行まで）。
+	TArray<EvsHud::FNoticeLine> GetNoticeLines() const;
+	TSharedRef<SWidget> MakeNoticeRows();
 
 	// 題名画面とメニュー（仕様書 14.01・14.03）。【暫定】文字だけの形。
 	// マウスで選べる行（DEC-191）。どの枠に出すか、見出し・行・選んでいる行・下の案内を作る。

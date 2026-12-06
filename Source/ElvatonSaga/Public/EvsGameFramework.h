@@ -215,13 +215,21 @@ class ELVATONSAGA_API AEvsPlayerController : public APlayerController
 	GENERATED_BODY()
 public:
 	AEvsPlayerController();
+	// コントローラーが外れたとき（仕様書 15.03.03、利用者の決定 2026-12-06）：押していた入力を離した扱いにし、
+	// 遊んでいる間ならメニューを開いてゲームを止め、知らせる。機器の抜き差しの知らせから呼ぶ（試験からも呼べる）。
+	void HandleGamepadLost();
+	// 試験で割り当て（スティックの遊びなど）を確かめるため。
+	const UInputMappingContext* GetInputMappingContext() const { return MappingContext; }
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupInputComponent() override;
 
 private:
 	void EnsureInputObjects();
+	void OnInputDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId UserId, FInputDeviceId DeviceId);
+	FDelegateHandle DeviceConnectionHandle;
 	AEvsPlayerCharacter* GetEvsCharacter() const;
 	void Notify(const FString& Message) const;
 

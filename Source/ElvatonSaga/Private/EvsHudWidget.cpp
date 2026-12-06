@@ -83,6 +83,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
 					.Text(this, &SEvsHudWidget::GetQuestText)
+					.Visibility_Lambda([this]() { return GetHudShow().bQuests ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 				])
 			]
 		]
@@ -94,13 +95,13 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(STextBlock).Font(HudFont(13)).ColorAndOpacity(FLinearColor(0.8f, 0.95f, 1.f))
-					.Text(this, &SEvsHudWidget::GetNoticeText)
+					MakeNoticeRows()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 				[
 					SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
 					.Text(this, &SEvsHudWidget::GetHelpText)
+					.Visibility_Lambda([this]() { return GetHudShow().bHelp ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 				])
 			]
 		]
@@ -427,12 +428,41 @@ FText SEvsHudWidget::GetStatusText() const
 	// 状態にかかっていれば、体力の横に名前を出す（DEC-226）。
 	const FString LeaderStatus = Units->GetUnitStatusText(Units->GetLeaderUnitId());
 	const FString StatusSuffix = LeaderStatus.IsEmpty() ? FString() : FString::Printf(TEXT("（%s）"), *LeaderStatus);
+	const EvsHud::FShow Show = GetHudShow();
+	if (!Show.bFullStatus)
+	{
+		// 会話中は体力だけ（仕様書 14.02.02）。
+		return FText::FromString(FString::Printf(TEXT("%s  Lv %d   体力 %d / %d%s"), Protagonist ? *Protagonist->Name : TEXT("主人公"),
+			Protagonist ? Protagonist->Level : 1, FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), *StatusSuffix));
+	}
+	// 戦闘中は、仲間の体力（合計と、いちばん低い人）を目立たせる。
+	FString PartyHealth;
+	if (Show.bPartyHealth)
+	{
+		const AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+		TArray<EvsHud::FMemberHealth> Members;
+		for (const FEvsPartyMember& Member : Roster.Members)
+		{
+			const int32 UnitId = GameMode && Protagonist && Member.PersonId != Protagonist->PersonId ? GameMode->FindCompanionUnitId(Member.PersonId) : 0;
+			EvsHud::FMemberHealth Health;
+			if (UnitId != 0 && Units->GetUnitHealth(UnitId, Health.Hp, Health.MaxHp))
+			{
+				Health.Name = Member.Name;
+				Members.Add(Health);
+			}
+		}
+		PartyHealth = EvsHud::PartyHealthLine(Members);
+		if (!PartyHealth.IsEmpty())
+		{
+			PartyHealth = TEXT("\n▶ ") + PartyHealth;
+		}
+	}
 	const FString Text = FString::Printf(
-		TEXT("%s  Lv %d   体力 %d / %d%s   %.0f fps\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d\n状態：%s   号令：%s   所持金 %d   たま：%s\n%s"),
+		TEXT("%s  Lv %d   体力 %d / %d%s   %.0f fps\n仲間 %d 人（戦闘不能 %d）   近くの敵 %d%s\n状態：%s   号令：%s   所持金 %d   たま：%s\n%s"),
 		Protagonist ? *Protagonist->Name : TEXT("主人公"),
 		Protagonist ? Protagonist->Level : 1,
 		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), *StatusSuffix, SmoothedFps,
-		Companions, Down, Battle->GetNearbyEnemyCount(),
+		Companions, Down, Battle->GetNearbyEnemyCount(), *PartyHealth,
 		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *BallText, *TimeText);
 	return FText::FromString(Text);
 }
@@ -465,6 +495,60 @@ FText SEvsHudWidget::GetQuestText() const
 		Text += EvsQuest::ProgressLine(*Def, Progress, Giver ? Giver->Name : FString());
 	}
 	return FText::FromString(Text);
+}
+
+EvsHud::EScene SEvsHudWidget::GetHudScene() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	const UEvsBattleSubsystem* Battle = World ? World->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	FString Speaker;
+	FString Line;
+	return EvsHud::SceneFor(Battle && Battle->IsInBattle(), GameMode && GameMode->GetCurrentDialogue(Speaker, Line));
+}
+
+TArray<EvsHud::FNoticeLine> SEvsHudWidget::GetNoticeLines() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UEvsNoticeSubsystem* Notice = GameInstance ? GameInstance->GetSubsystem<UEvsNoticeSubsystem>() : nullptr;
+	if (!Notice || !GetHudShow().bNotices)
+	{
+		return {};
+	}
+	TArray<EvsHud::FNoticeIn> Recent;
+	Notice->GetRecentTimed(20, Recent);
+	return EvsHud::VisibleNotices(Recent, FPlatformTime::Seconds());
+}
+
+TSharedRef<SWidget> SEvsHudWidget::MakeNoticeRows()
+{
+	// お知らせ（仕様書 14.02.03、利用者の決定 2026-12-06）：3 行まで、新しいものを下に。消える前の 1 秒で薄くなる。
+	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	for (int32 Row = 0; Row < EvsHud::NoticeLines; ++Row)
+	{
+		// 上の行ほど古い：下から数えて Row 番目に新しいもの。
+		const int32 FromNewest = EvsHud::NoticeLines - 1 - Row;
+		Rows->AddSlot().AutoHeight()
+		[
+			SNew(STextBlock).Font(HudFont(13))
+			.Text_Lambda([this, FromNewest]()
+			{
+				const TArray<EvsHud::FNoticeLine> Lines = GetNoticeLines();
+				return Lines.IsValidIndex(FromNewest) ? FText::FromString(Lines[FromNewest].Text) : FText::GetEmpty();
+			})
+			.ColorAndOpacity_Lambda([this, FromNewest]()
+			{
+				const TArray<EvsHud::FNoticeLine> Lines = GetNoticeLines();
+				const float Alpha = Lines.IsValidIndex(FromNewest) ? Lines[FromNewest].Alpha : 0.f;
+				return FSlateColor(FLinearColor(0.8f, 0.95f, 1.f, Alpha));
+			})
+			.Visibility_Lambda([this, FromNewest]() { return GetNoticeLines().IsValidIndex(FromNewest) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+		];
+	}
+	return Rows;
 }
 
 FText SEvsHudWidget::GetNoticeText() const

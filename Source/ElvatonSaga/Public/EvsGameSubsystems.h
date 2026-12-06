@@ -68,6 +68,8 @@ public:
 	void Post(const FString& Message);
 	// 新しい順に最大 MaxCount 件。
 	void GetRecent(int32 MaxCount, TArray<FString>& OutMessages) const;
+	// 新しい順に最大 MaxCount 件を、出した時刻（FPlatformTime::Seconds）と一緒に。画面の表示（EvsHud::VisibleNotices）に渡す。
+	void GetRecentTimed(int32 MaxCount, TArray<EvsHud::FNoticeIn>& OutNotices) const;
 
 private:
 	struct FNotice
