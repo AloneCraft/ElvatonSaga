@@ -4,6 +4,7 @@
 // 確かめるのは外から見える結果だけ：操作役の向き・腕の長さ（実際と希望）。
 // 確かめない案：画面で見たなめらかさ（手での確認）、機器ごとの感度（設定のカメラの速さ 1 つ。DEC-188）、画角の変更（距離だけを変える）。
 #include "Misc/AutomationTest.h"
+#include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
@@ -18,7 +19,7 @@
 namespace EvsCameraAcceptance
 {
 	const EAutomationTestFlags Flags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
-	constexpr float FrameSec = 1.f / 60.f;
+	using EvsTestTiming::FrameSec;	// 共通の刻み（EvsTestTiming.h）
 }
 
 // 15.05.01〜03 の決まり（ワールドに触れない関数）。

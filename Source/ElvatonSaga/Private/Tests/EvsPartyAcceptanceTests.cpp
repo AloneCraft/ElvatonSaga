@@ -5,6 +5,7 @@
 // 搬送・救助、分断された人物の「最後に試みた合流方法」の表示、隊列の空き枠の詰め直し（DEC-193 のまま詰めない）、壁を挟んだ遅れの再合流（DEC-198 で直さない仕様）。
 // 隊列の形（06.04）と狭い通路（DEC-203：並び方は変えない）は、並びの式の性質だけを確かめる。
 #include "Misc/AutomationTest.h"
+#include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -19,7 +20,7 @@
 namespace EvsPartyAcceptance
 {
 	const EAutomationTestFlags Flags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
-	constexpr float FrameSec = 1.f / 60.f;
+	using EvsTestTiming::FrameSec;	// 共通の刻み（EvsTestTiming.h）
 
 	FEvsPersonDef MakePerson(int32 Id, const FString& Name, bool bProtagonist, FName UnitType = TEXT("ally_fighter"))
 	{

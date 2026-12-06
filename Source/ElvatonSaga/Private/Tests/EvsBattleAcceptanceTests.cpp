@@ -3,6 +3,7 @@
 // 採っていない案（参加者 ID・結果 ID・開始要求の記録・部隊単位の参加・撤退を結果として確定する、など）は、ここでは確かめない。
 // 「にげる」はコマンドにしない（DEC-175 ④）。敵から離れ続けると戦闘が終わる（DEC-176 ③）ことだけを確かめる。
 #include "Misc/AutomationTest.h"
+#include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -17,7 +18,7 @@
 namespace
 {
 	const EAutomationTestFlags EvsBattleAcceptFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
-	constexpr float FrameSec = 1.f / 60.f;
+	using EvsTestTiming::FrameSec;	// 共通の刻み（EvsTestTiming.h）
 	constexpr float BigHp = 1000000.f;
 
 	// 試験用のゲーム世界と、主人公の位置・人物の出し入れ・時間を進める道具。

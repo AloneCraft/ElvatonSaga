@@ -13172,7 +13172,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001177"
@@ -13188,8 +13188,8 @@
         "DEC-206"
       ],
       "path": "11_探索/02_特殊移動/01_採用する移動手段.md",
-      "sha256": "573ac2d90cb599ed5d4a62efa1c241e66b6bc76c9e262076c4674363070d54db",
-      "size_bytes": 6847
+      "sha256": "2a3469dcb1e4d697e23d4b18a2e32f35089d8fbf3ee06e037c627127710e6d3e",
+      "size_bytes": 7362
     },
     {
       "spec_id": "EVS-SPEC-000420",
@@ -13230,7 +13230,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001179"
@@ -13244,8 +13244,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/02_特殊移動/03_移動中の制約.md",
-      "sha256": "b8bf773dfca43909c2cbda72f7b30b0a9be718ebee54b9ed67afc57103ecd1fc",
-      "size_bytes": 3891
+      "sha256": "f5fc0abf98027397d4b6cb2f14df637a47ccae98519456165be86c7ef69cb74d",
+      "size_bytes": 4176
     },
     {
       "spec_id": "EVS-SPEC-000422",
@@ -16782,8 +16782,8 @@
         "DEC-205"
       ],
       "path": "14_UI・UX/08_ワールドマップ画面/04_紙の地図.md",
-      "sha256": "ab9832f226a056438d3586e55aa3a7aa079a7b4f3d7a188c6e9e0c95f5318f11",
-      "size_bytes": 10006
+      "sha256": "51bae6f700417ed9e40d95fa1179e97cc7cd3bf662d928cee4f966e15b0d864b",
+      "size_bytes": 10371
     },
     {
       "spec_id": "EVS-SPEC-000545",
@@ -19553,7 +19553,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000641",
@@ -19581,8 +19581,8 @@
       ],
       "decision_ids": [],
       "path": "17_音響/概要.md",
-      "sha256": "18bbfe5b56b3aae3455b61a3290b11907b0de01b85c6e88fe6e881ae5d1db79c",
-      "size_bytes": 8801
+      "sha256": "a120368ba30ad3258a6828459d3449449da66580511fe9c81429a86f03ff6ae3",
+      "size_bytes": 9081
     },
     {
       "spec_id": "EVS-SPEC-000641",
@@ -19623,7 +19623,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001341"
@@ -19637,8 +19637,8 @@
       ],
       "decision_ids": [],
       "path": "17_音響/01_BGM/01_曲の分類と使用場面.md",
-      "sha256": "1d284e3421b6c1ad1a240658ed6397d98037b864082d3ac52e2ee89228b4ffaf",
-      "size_bytes": 3929
+      "sha256": "d8a338d0f5f4114f75f6daaf17819465f6f4ad981d8392d86f89b8d096eed8f3",
+      "size_bytes": 4139
     },
     {
       "spec_id": "EVS-SPEC-000643",
@@ -19935,7 +19935,7 @@
       "updated_at": "2026-11-27",
       "structure_status": "承認済み",
       "content_status": "設計案・採否未定",
-      "implementation_status": "未確認",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-000654",
@@ -19950,8 +19950,8 @@
       ],
       "decision_ids": [],
       "path": "17_音響/04_効果音/概要.md",
-      "sha256": "f18a325758dce08b5a21553f850c98e9360f77295924c0d7247242bc37c4c327",
-      "size_bytes": 5184
+      "sha256": "923e23b6de87135c5dc41059ea2e32be7f9f5a54dc5e71c8302f7cfdebca36bf",
+      "size_bytes": 5435
     },
     {
       "spec_id": "EVS-SPEC-000654",
@@ -40040,8 +40040,8 @@
         "DEC-214"
       ],
       "path": "11_探索/02_特殊移動/04_場所の種類と帰還の品・魔法.md",
-      "sha256": "9934c5d05b7c9fa1a141a3dd4acc085279a4e0fa3b5e3cb6aef29f148ba545df",
-      "size_bytes": 4796
+      "sha256": "ed513bf889697878123a33a0cec5989a3cdb80a9e92aa7af1dec3bb3b8610ce7",
+      "size_bytes": 5028
     },
     {
       "spec_id": "EVS-SPEC-001536",
