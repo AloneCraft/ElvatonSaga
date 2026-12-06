@@ -1499,10 +1499,12 @@ FString UEvsSaveSubsystem::GetSlotPath(const FString& Slot)
 
 FString UEvsSaveSubsystem::GetSlotPrefix()
 {
+#if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("EvsPlayTest")))
 	{
 		return TEXT("playtest_");
 	}
+#endif
 	return GIsAutomationTesting ? TEXT("autotest_") : TEXT("");
 }
 
