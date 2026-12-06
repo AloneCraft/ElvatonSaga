@@ -358,6 +358,10 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 	}
 	Progress->SetFlag(GetFlagName());
 	RefreshVisual();
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("ChestOpen"));
+	}
 	const FEvsItemDef* Item = Master->Get().FindItem(Def.Item);
 	OutMessage = FString::Printf(TEXT("%s を %d 個手に入れた"), Item ? *Item->Name : *Def.Item.ToString(), Def.Count);
 	return true;
@@ -1711,6 +1715,14 @@ void AEvsPlayerController::OnConfirm()
 		StartNewFromTitle();
 		return;
 	}
+	// 画面の中（メニュー・店・ギルド・記録・依頼）での決定の音。遊んでいる間の決定（戦闘のコマンドなど）は鳴らさない。
+	if (Flow->GetState().Screen != EEvsScreen::Playing)
+	{
+		if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+		{
+			Audio->RequestCue(TEXT("MenuConfirm"));
+		}
+	}
 	// マジックギルドの選択：いきかえらせる・きろくする（DEC-190）。
 	if (Flow->GetState().Screen == EEvsScreen::GuildMenu)
 	{
@@ -1835,6 +1847,11 @@ void AEvsPlayerController::OnMenu()
 	if (!Flow)
 	{
 		return;
+	}
+	// メニューを開くときは決定、画面を閉じる・戻るときは取り消しの音。
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(Flow->GetState().Screen == EEvsScreen::Playing ? TEXT("MenuConfirm") : TEXT("MenuCancel"));
 	}
 	if (Flow->GetState().Screen == EEvsScreen::Menu)
 	{
@@ -2823,6 +2840,10 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		const int32 Down = EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down);
 		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。朝になり、全員が回復した%s"), *Def->Name, Def->Price,
 			Down > 0 ? *FString::Printf(TEXT("（戦闘不能の仲間 %d 人はマジックギルドで生き返らせる）"), Down) : TEXT(""));
+		if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+		{
+			Audio->RequestCue(TEXT("Inn"));
+		}
 		AutoSave(TEXT("宿に泊まった"));
 		return true;
 	}
@@ -3289,6 +3310,10 @@ bool AEvsGameMode::ThrowBall(FString& OutMessage)
 		OutMessage = TEXT("たまを投げる相手がいない");
 		return false;
 	}
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("BallThrow"));
+	}
 	const int32 Left = Inventory->GetCount(Ball->Id);
 	if (Left <= 0)
 	{
@@ -3360,6 +3385,10 @@ bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
 	{
 		OutMessage = FString::Printf(TEXT("たから：%s の大技が届く所（%.0fm）に敵がいない"), *Charm->Name, Charm->CharmRadiusM);
 		return false;
+	}
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("Spell"));
 	}
 	OutMessage = FString::Printf(TEXT("%s の大技！ 周りの敵 %d 体に %.0f の被害（残り %d 枚）"), *Charm->Name, Hit, Damage, Inventory->GetCount(Charm->Id));
 	return true;
@@ -4314,6 +4343,10 @@ bool AEvsGameMode::BuyFromShop(FName ServiceId, int32 Index, FString& OutMessage
 		return false;
 	}
 	Inventory->SetState(State);
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("Buy"));
+	}
 	OutMessage = FString::Printf(TEXT("%s：%s を %d で買った（残り %d）"), *Def->Name, *Items[Index]->Name, Items[Index]->Price, State.Gold);
 	return true;
 }
@@ -4367,6 +4400,10 @@ bool AEvsGameMode::SellAtShop(FName ServiceId, int32 Index, FString& OutMessage)
 		return false;
 	}
 	Inventory->SetState(State);
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("Sell"));
+	}
 	OutMessage = FString::Printf(TEXT("%s：%s を %d で売った（所持金 %d）"), *Def->Name, *Items[Index]->Name, EvsServices::SellPrice(*Items[Index]), State.Gold);
 	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
 	{

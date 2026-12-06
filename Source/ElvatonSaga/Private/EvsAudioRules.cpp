@@ -1,0 +1,169 @@
+#include "EvsAudioTypes.h"
+#include "Algo/Count.h"
+
+namespace EvsAudio
+{
+	const TArray<FName>& RequiredEvents()
+	{
+		static const TArray<FName> Events = {
+			TEXT("PlayerAttack"),	// 剣で叩く（当たる距離に敵がいるとき）
+			TEXT("BallThrow"),		// たまを投げる
+			TEXT("Spell"),			// 魔法（いまは、たからの大技）
+			TEXT("ChestOpen"),		// 宝箱を開ける
+			TEXT("Buy"),			// 店で買う
+			TEXT("Sell"),			// 店で売る
+			TEXT("Inn"),			// 宿に泊まる
+			TEXT("LevelUp"),		// 主人公のレベルが上がる
+			TEXT("EnemyDown"),		// 敵が倒れる
+			TEXT("AllyDown"),		// 仲間か主人公が倒れる
+			TEXT("BattleStart"),	// 戦闘に入る（曲は戦闘の曲へ）
+			TEXT("BattleEnd"),		// 戦闘が終わる（曲は元の場面の曲へ）
+			TEXT("MenuConfirm"),	// メニューなどの決定（開く・選ぶ）
+			TEXT("MenuCancel"),		// メニューなどの取り消し（閉じる・戻る）
+		};
+		return Events;
+	}
+
+	const TArray<FName>& RequiredScenes()
+	{
+		static const TArray<FName> Scenes = { TEXT("Field"), TEXT("Town"), TEXT("Battle") };
+		return Scenes;
+	}
+
+	FName SceneOf(bool bInBattle, bool bInTown)
+	{
+		return bInBattle ? FName(TEXT("Battle")) : (bInTown ? FName(TEXT("Town")) : FName(TEXT("Field")));
+	}
+
+	FName CueForEvent(const FEvsAudioFile& File, FName Event)
+	{
+		const FEvsAudioEventDef* Def = File.Events.FindByPredicate([Event](const FEvsAudioEventDef& E) { return E.Event == Event; });
+		return Def ? Def->Cue : NAME_None;
+	}
+
+	FName MusicForScene(const FEvsAudioFile& File, FName Scene)
+	{
+		const FEvsAudioSceneDef* Def = File.Scenes.FindByPredicate([Scene](const FEvsAudioSceneDef& S) { return S.Scene == Scene; });
+		return Def ? Def->Music : NAME_None;
+	}
+
+	const FEvsAudioCueDef* FindCue(const FEvsAudioFile& File, FName Cue)
+	{
+		return Cue.IsNone() ? nullptr : File.Cues.FindByPredicate([Cue](const FEvsAudioCueDef& C) { return C.Id == Cue; });
+	}
+
+	bool BuildScore(const FEvsAudioCueDef& Cue, EvsChiptune::FScore& OutScore, FString& OutError)
+	{
+		OutScore.Tracks.Reset();
+		if (Cue.Tracks.Num() == 0)
+		{
+			OutError = FString::Printf(TEXT("%s: パートがありません"), *Cue.Id.ToString());
+			return false;
+		}
+		for (int32 Index = 0; Index < Cue.Tracks.Num(); ++Index)
+		{
+			const FEvsAudioTrackDef& Def = Cue.Tracks[Index];
+			EvsChiptune::FTrack Track;
+			FString Error;
+			if (!EvsChiptune::ParseWave(Def.Wave, Track.Wave))
+			{
+				OutError = FString::Printf(TEXT("%s: パート %d の波形「%s」が正しくありません（pulse12・pulse25・pulse50・triangle・noise）"), *Cue.Id.ToString(), Index + 1, *Def.Wave);
+				return false;
+			}
+			if (Def.Volume < 0.f || Def.Volume > 1.f || Def.AttackSec < 0.f || Def.ReleaseSec < 0.f)
+			{
+				OutError = FString::Printf(TEXT("%s: パート %d の音量（0〜1）か包絡（0 以上）が正しくありません"), *Cue.Id.ToString(), Index + 1);
+				return false;
+			}
+			Track.Volume = Def.Volume;
+			Track.AttackSec = Def.AttackSec;
+			Track.ReleaseSec = Def.ReleaseSec;
+			if (!EvsChiptune::ParseScore(Def.Score, Cue.StepSec, Track.Notes, Error) || Track.Notes.Num() == 0)
+			{
+				OutError = FString::Printf(TEXT("%s: パート %d の譜が読めません（%s）"), *Cue.Id.ToString(), Index + 1, Error.IsEmpty() ? TEXT("音がありません") : *Error);
+				return false;
+			}
+			OutScore.Tracks.Add(MoveTemp(Track));
+		}
+		return true;
+	}
+
+	void Validate(const FEvsAudioFile& File, TArray<FString>& OutErrors)
+	{
+		TSet<FName> CueIds;
+		TMap<FName, bool> IsMusic;
+		for (const FEvsAudioCueDef& Cue : File.Cues)
+		{
+			bool bAlready = false;
+			CueIds.Add(Cue.Id, &bAlready);
+			if (Cue.Id.IsNone() || bAlready)
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: 音の名前が空か重複しています: %s"), *Cue.Id.ToString()));
+				continue;
+			}
+			const bool bMusic = Cue.Kind == TEXT("music");
+			if (!bMusic && Cue.Kind != TEXT("sfx"))
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: %s の種類「%s」は sfx か music にしてください"), *Cue.Id.ToString(), *Cue.Kind));
+			}
+			IsMusic.Add(Cue.Id, bMusic);
+			EvsChiptune::FScore Score;
+			FString Error;
+			if (!BuildScore(Cue, Score, Error))
+			{
+				OutErrors.Add(TEXT("audio.json: ") + Error);
+				continue;
+			}
+			if (bMusic)
+			{
+				const double Length = EvsChiptune::TrackLengthSec(Score.Tracks[0]);
+				for (const EvsChiptune::FTrack& Track : Score.Tracks)
+				{
+					if (FMath::Abs(EvsChiptune::TrackLengthSec(Track) - Length) > 1e-6)
+					{
+						OutErrors.Add(FString::Printf(TEXT("audio.json: 曲 %s のパートの長さがそろっていません（繰り返したときにずれます）"), *Cue.Id.ToString()));
+						break;
+					}
+				}
+			}
+		}
+		for (const FName Required : RequiredEvents())
+		{
+			const int32 Count = Algo::CountIf(File.Events, [Required](const FEvsAudioEventDef& E) { return E.Event == Required; });
+			if (Count != 1)
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: 出来事「%s」は、ちょうど 1 つの音へ当ててください（いまは %d 個）"), *Required.ToString(), Count));
+			}
+		}
+		for (const FEvsAudioEventDef& Event : File.Events)
+		{
+			const bool* bMusic = IsMusic.Find(Event.Cue);
+			if (!bMusic || *bMusic)
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: 出来事「%s」の音「%s」が、効果音の中にありません"), *Event.Event.ToString(), *Event.Cue.ToString()));
+			}
+		}
+		for (const FName Required : RequiredScenes())
+		{
+			const int32 Count = Algo::CountIf(File.Scenes, [Required](const FEvsAudioSceneDef& S) { return S.Scene == Required; });
+			if (Count != 1)
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: 場面「%s」は、ちょうど 1 つの曲へ当ててください（いまは %d 個）"), *Required.ToString(), Count));
+			}
+		}
+		for (const FEvsAudioSceneDef& Scene : File.Scenes)
+		{
+			const bool* bMusic = IsMusic.Find(Scene.Music);
+			if (!bMusic || !*bMusic)
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: 場面「%s」の曲「%s」が、曲の中にありません"), *Scene.Scene.ToString(), *Scene.Music.ToString()));
+			}
+		}
+	}
+
+	float Gain(const FEvsSettings& Settings, bool bMusic)
+	{
+		const int32 Channel = bMusic ? Settings.MusicVolume : Settings.SfxVolume;
+		return FMath::Clamp(Settings.MasterVolume, 0, 100) / 100.f * (FMath::Clamp(Channel, 0, 100) / 100.f);
+	}
+}

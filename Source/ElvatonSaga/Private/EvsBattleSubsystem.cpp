@@ -168,9 +168,14 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
 	UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
 	UEvsNoticeSubsystem* Notice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>();
+	UEvsAudioSubsystem* Audio = GameInstance->GetSubsystem<UEvsAudioSubsystem>();
 
 	if (Death.bActorDriven)
 	{
+		if (Audio)
+		{
+			Audio->RequestCue(TEXT("AllyDown"));
+		}
 		// 主人公が倒れたら、少し待ってゲームオーバー（DEC-175・176）。
 		if (LeaderDownTime < 0.0)
 		{
@@ -185,6 +190,10 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 
 	if (Death.Team == EEvsTeam::Ally)
 	{
+		if (Audio)
+		{
+			Audio->RequestCue(TEXT("AllyDown"));
+		}
 		if (Party && Death.PersonId > 0)
 		{
 			const FEvsPartyMember* Before = EvsParty::Find(Party->GetRoster(), Death.PersonId);
@@ -225,6 +234,10 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 			{
 				Notice->Post(TEXT("主人公のレベルが上がった"));
 			}
+			if (Audio)
+			{
+				Audio->RequestCue(TEXT("LevelUp"));
+			}
 			// 強さをすぐ反映する（以前は傭兵の階級が上がったときだけ反映し、主人公は装備を替えるまで強くならなかった）。
 			const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Party->GetRoster());
 			AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
@@ -254,7 +267,7 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	{
 		Quest->NotifyKill(Type->Id);
 	}
-	if (UEvsAudioSubsystem* Audio = GameInstance->GetSubsystem<UEvsAudioSubsystem>())
+	if (Audio)
 	{
 		Audio->RequestCue(TEXT("EnemyDown"));
 	}
