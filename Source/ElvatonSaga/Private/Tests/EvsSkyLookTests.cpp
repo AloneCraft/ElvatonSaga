@@ -116,14 +116,14 @@ bool FEvsSkyLookLoopTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("時刻の仕組み"), Time))
 	{
 		Time->SetHours(12.0);
-		Time->SetWeatherOverride(EEvsWeather::Clear);
+		Time->FixWeather(EEvsWeather::Clear);
 		Time->SnapLook();
 		Wrapper.TickTestWorld(0.25f);
 		TestEqual(TEXT("晴れでは雨粒を降らさない"), Time->GetActiveRainDrops(), 0);
 		TestFalse(TEXT("晴れで落ち着いている間は、移り変わりの途中ではない"), Time->IsWeatherTransitioning());
 		const double ClearSun = Time->GetCurrentWeatherParams().SunScale;
 
-		Time->SetWeatherOverride(EEvsWeather::Rain);
+		Time->FixWeather(EEvsWeather::Rain);
 		// 0.25 秒ずつ 4 回（1 秒）：まだ移り変わりの途中で、前と後の間にいる。
 		for (int32 Frame = 0; Frame < 4; ++Frame)
 		{
@@ -141,7 +141,7 @@ bool FEvsSkyLookLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("雨では雨粒が最大数降る"), Time->GetActiveRainDrops(), EvsSkyLook::MaxRainDrops);
 		TestTrue(TEXT("雨では太陽の通りが雨の値"), FMath::IsNearlyEqual(Time->GetCurrentWeatherParams().SunScale, EvsSkyLook::ParamsFor(EEvsWeather::Rain).SunScale, 1e-6));
 
-		Time->SetWeatherOverride(EEvsWeather::Clear);
+		Time->FixWeather(EEvsWeather::Clear);
 		for (int32 Frame = 0; Frame < 28; ++Frame)
 		{
 			Wrapper.TickTestWorld(0.25f);
@@ -153,7 +153,7 @@ bool FEvsSkyLookLoopTest::RunTest(const FString& Parameters)
 		Time->SetHours(0.0);
 		Wrapper.TickTestWorld(0.25f);
 		TestTrue(TEXT("夜でも明るさの下限を割らない"), EvsSkyLook::Brightness(Time->GetCurrentLook()) > EvsSkyLook::NightBrightnessFloor);
-		Time->ClearWeatherOverride();
+		Time->ReleaseWeatherFix();
 	}
 	Wrapper.DestroyTestWorld(true);
 	return true;

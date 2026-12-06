@@ -32,13 +32,18 @@ public:
 	void CollectSky();
 	double GetHours() const;
 	int32 GetDay() const;
-	// 時刻から決まる天候（検証用の固定は含まない）。
+	// 時刻から決まる自然な天候（固定は含まない）。種・日・時刻だけで決まる。
 	EEvsWeather GetWeather() const;
-	// 見た目に使う天候（検証用の固定があればそれ、無ければ時刻から決まる天候）。
+	// いまの天候（固定していればそれ、していなければ自然な天候）。画面の表示と見た目はこちらを使う。
 	EEvsWeather GetEffectiveWeather() const;
-	// 検証用：天候を固定して見た目を確かめる。解除は ClearWeatherOverride。
-	void SetWeatherOverride(EEvsWeather Weather);
-	void ClearWeatherOverride();
+	// 天候の固定（物語や演出が天候を決める。【仮】固定している間は、時刻による自然な変化で上書きしない）。
+	// 固定すると、いまの見た目から 4 秒かけてその天候へ移る。もう固定していれば天候だけを替える。
+	void FixWeather(EEvsWeather Weather);
+	// 固定を解く。その時刻の自然な天候へ、同じく 4 秒かけて戻る。固定していなければ何もしない。
+	void ReleaseWeatherFix();
+	bool IsWeatherFixed() const { return FixedWeather.IsSet(); }
+	// 読み込み・はじめからで世界の状態が丸ごと替わった後に呼ぶ。固定は保存しないので解き、見た目を移り変わりなしで合わせる。
+	void OnWorldStateReplaced();
 	// 時刻を直接決める（検証用・読み込みの後）。太陽もすぐ合わせる。
 	void SetHours(double Hours);
 	// 宿に泊まる：次の朝まで進める。日が変わったら、ふだん日付が変わるときと同じく傭兵の維持費を払う（DEC-177）。進めた日数を返す。
@@ -81,7 +86,7 @@ private:
 	TWeakObjectPtr<AExponentialHeightFog> BasedFog;
 
 	// 天候の移り変わり。TransitionSource から目標の天候の度合いへ、TransitionAlpha（0..1）で移る。
-	TOptional<EEvsWeather> WeatherOverride;
+	TOptional<EEvsWeather> FixedWeather;	// 保存しない（読み込み・はじめからで解く）
 	EvsSkyLook::FWeatherParams CurrentParams;
 	EvsSkyLook::FWeatherParams TransitionSource;
 	EEvsWeather TransitionTarget = EEvsWeather::Clear;
