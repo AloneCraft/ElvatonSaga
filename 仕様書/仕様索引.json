@@ -9097,8 +9097,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/13_状態異常/概要.md",
-      "sha256": "4a2af055a57611481dd776cfdf0cb4f14eb7ee744e2916db763eabc722af24dc",
-      "size_bytes": 9223
+      "sha256": "0bd6e97ccdf02ce219280a1a24df082b762244c613fcae0ed39462283578749e",
+      "size_bytes": 9084
     },
     {
       "spec_id": "EVS-SPEC-000278",
@@ -39625,8 +39625,8 @@
         "DEC-227"
       ],
       "path": "07_戦闘/13_状態異常/04_毒の7段の名前.md",
-      "sha256": "9a1120785b9cfb440f7165dfbc19223e2461bf6c42a4d21808c4a82c5927cdb2",
-      "size_bytes": 4726
+      "sha256": "496664595af8b1444477abe4472892f1b3bd1d40eee59e8d1c5eab48121051ac",
+      "size_bytes": 4922
     },
     {
       "spec_id": "EVS-SPEC-001520",
@@ -39645,8 +39645,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "07_戦闘/13_状態異常/04_毒の7段の名前/01_どくけしで軽くなる名前.md",
-      "sha256": "720df502c1a26bcd82f7fb9639dde9773fa9e3da7b83ea041f7ea6707a56a433",
-      "size_bytes": 1324
+      "sha256": "2926243fdfd95a6da46086599178f1e8c1899f9f12f01bc3dc56e0572c8f8864",
+      "size_bytes": 1558
     },
     {
       "spec_id": "EVS-SPEC-001521",
