@@ -218,7 +218,9 @@ namespace
 			}
 			TArray<TSharedPtr<FJsonValue>> Copy = *Array;
 			OutOwner = DtaFieldText(Copy[0]->AsObject(), Case.OwnerField);
-			Copy.Add(Copy[0]);
+			// 配列自身の要素をそのまま Add すると、広げるときに元の場所が消える（エンジンの確かめで止まる）。先に写す。
+			const TSharedPtr<FJsonValue> First = Copy[0];
+			Copy.Add(First);
 			Root->SetArrayField(Case.ArrayKey, Copy);
 		}
 		else
