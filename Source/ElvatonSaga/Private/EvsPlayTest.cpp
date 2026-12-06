@@ -24,6 +24,18 @@
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
 
+#if UE_BUILD_SHIPPING
+// 出荷用の構成では遊びテストを含めない（起動引数も読まない。DEC-268）
+bool EvsPlayTest::IsRequested()
+{
+	return false;
+}
+
+void EvsPlayTest::Start(AEvsGameMode*)
+{
+}
+#else
+
 namespace
 {
 	// 1 つの段階。Begin で操作を始め、Update が true を返すか MinWaitSec が過ぎたら Check で確かめる。
@@ -1769,3 +1781,4 @@ void EvsPlayTest::Start(AEvsGameMode* GameMode)
 	IFileManager::Get().DeleteDirectory(*ShotDir(), false, true);
 	MakeShared<FPlayTestRunner>(GameMode)->Run();
 }
+#endif	// UE_BUILD_SHIPPING

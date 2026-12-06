@@ -16,12 +16,14 @@
   inspection ... 検査の結果（ファイルの一覧から決まるので、同じ作りなら同じ）。
 
 検査の決まり：
-  必須：ルートの実行ファイル、<プロジェクト>/Binaries/<対象>/ の実行ファイル、Content/Paks の pak（.utoc と .ucas は対で）、
+  必須：ルートの実行ファイル、<プロジェクト>/Binaries/<対象>/ の実行ファイル（開発用は ElvatonSaga.exe、出荷用は ElvatonSaga-Win64-Shipping.exe）、Content/Paks の pak（.utoc と .ucas は対で）、
         GameData の JSON（基本の一覧と、プロジェクトの GameData にあるもの全部）が読める形で揃っていること。
         プロジェクトの GameData と中身が違うものがあれば失敗（古い書き出しの見逃しを防ぐ）。
   混入：開発用の起動引数（-EvsAutoShot など）を書いた起動の文書、試験・Work・Saved・中間生成物の置き場、
         遊びの試験が残す物（playtest_*）、記録（.log）、ダンプ（.dmp）、ソース（.cpp など）が入っていれば失敗。
         .pdb は、出荷用の構成では失敗、開発用の構成では警告（開発用の書き出しには入る）。
+  出荷用の構成だけ：実行ファイル（ルートと Binaries の中）に開発用の起動引数の名前（EvsAutoShot など。ASCII と UTF-16 の両方）が
+        残っていれば失敗（ソースで UE_BUILD_SHIPPING により外した物が、本当にバイナリへ入っていないことの確かめ）。
 """
 import argparse
 import datetime
@@ -48,6 +50,15 @@ CORE_GAMEDATA = [
 ]
 
 DEV_FLAG_RE = re.compile(rb'-Evs(?:AutoShot|Bench|ShotScreens|PlayTest)\w*', re.IGNORECASE)
+# 実行ファイルの中の名前は、先頭の - が付かない形（FParse::Param に渡す文字列）で入る。ASCII と UTF-16LE の両方を探す。
+DEV_FLAG_WORDS = ('EvsAutoShot', 'EvsBench', 'EvsShotScreens', 'EvsPlayTest')
+DEV_FLAG_BINARY_RES = [
+    (re.compile(re.escape(word.encode('ascii')), re.IGNORECASE), word)
+    for word in DEV_FLAG_WORDS
+] + [
+    (re.compile(re.escape(word.encode('utf-16-le')), re.IGNORECASE), word)
+    for word in DEV_FLAG_WORDS
+]
 # 起動引数が書かれうる、小さな文書の拡張子（実行ファイルの中の文字列は対象にしない）
 SCAN_EXTS = ('.bat', '.cmd', '.ps1', '.sh', '.txt', '.ini', '.cfg', '.url', '.lnk')
 SCAN_NAMES = ('uecommandline.txt',)
@@ -135,6 +146,11 @@ def is_scanned(rel):
     return base in SCAN_NAMES or base.endswith(SCAN_EXTS)
 
 
+def game_exe_name(config):
+    """<プロジェクト>/Binaries/<対象>/ に置かれるゲーム本体の実行ファイル名。出荷用は構成名が付く。"""
+    return EXE if config != 'Shipping' else '%s-Win64-Shipping.exe' % PROJECT_NAME
+
+
 def inspect_files(root, rows, config, platform_dir, project_root):
     """検査して (errors, warnings) を返す。どれも「どのファイルか」を含む文字列。"""
     errors, warnings = [], []
@@ -143,7 +159,7 @@ def inspect_files(root, rows, config, platform_dir, project_root):
     lower = {r.lower(): r for r in rels}
 
     # --- 必須 ---
-    for need in (EXE, '%s/Binaries/%s/%s' % (PROJECT_NAME, platform_dir, EXE)):
+    for need in (EXE, '%s/Binaries/%s/%s' % (PROJECT_NAME, platform_dir, game_exe_name(config))):
         if need.lower() not in lower:
             errors.append('必須のファイルがありません：%s' % need)
     paks_dir = '%s/Content/Paks/' % PROJECT_NAME
@@ -189,6 +205,22 @@ def inspect_files(root, rows, config, platform_dir, project_root):
     original = [rel for rel in rels if rel.lower().startswith(ORIGINAL_DATA_PREFIX)]
     if original:
         warnings.append('原作の ROM から作ったデータが %d 個入っています（権利の確認が済むまで、配る前に見直す）：%s ほか' % (len(original), original[0]))
+
+    # --- 出荷用の構成：実行ファイルに開発用の起動引数の名前が残っていないこと ---
+    if config == 'Shipping':
+        exe_prefix = '%s/binaries/' % PROJECT_NAME.lower()
+        for rel in rels:
+            low = rel.lower()
+            if not low.endswith('.exe') or (low != EXE.lower() and not low.startswith(exe_prefix)):
+                continue
+            try:
+                with open(os.path.join(root, rel), 'rb') as f:
+                    data = f.read()
+            except OSError:
+                continue
+            word = next((w for pattern, w in DEV_FLAG_BINARY_RES if pattern.search(data)), None)
+            if word:
+                errors.append('出荷用の実行ファイルに開発用の起動引数の名前が残っています（%s）：%s' % (word, rel))
 
     # --- 混入 ---
     for rel in rels:

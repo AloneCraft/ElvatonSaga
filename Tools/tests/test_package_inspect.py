@@ -171,9 +171,66 @@ class PackageInspectTest(unittest.TestCase):
         code, text = self.inspect()
         self.assertEqual(code, 0, text)
         self.assertIn('警告：.pdb', text)
+        self.use_shipping_layout()
         code, text = self.inspect('--config', 'Shipping')
         self.assertEqual(code, 1)
-        self.assertIn('ElvatonSaga.pdb', text)
+        self.assertIn('.pdb（デバッグ用の記録）が入っています：ElvatonSaga/Binaries/Win64/ElvatonSaga.pdb', text)
+        self.assertNotIn('必須のファイルがありません', text)
+
+    # --- 出荷用の構成（Shipping）---
+    def use_shipping_layout(self):
+        """開発用の並びの偽の配布物を、出荷用の並び（本体が ElvatonSaga-Win64-Shipping.exe）にする。"""
+        binaries = os.path.join(self.pkg, 'ElvatonSaga', 'Binaries', 'Win64')
+        os.replace(os.path.join(binaries, 'ElvatonSaga.exe'), os.path.join(binaries, 'ElvatonSaga-Win64-Shipping.exe'))
+
+    def test_shipping_package_passes_with_shipping_exe_name(self):
+        self.use_shipping_layout()
+        code, text = self.inspect('--config', 'Shipping')
+        self.assertEqual(code, 0, text)
+        self.assertIn('構成 Shipping', text)
+        # 開発用の構成として見ると、開発用の本体がないので失敗する
+        code, text = self.inspect()
+        self.assertEqual(code, 1, text)
+        self.assertIn('Binaries/Win64/ElvatonSaga.exe', text)
+
+    def test_shipping_requires_shipping_exe_not_development_exe(self):
+        code, text = self.inspect('--config', 'Shipping')
+        self.assertEqual(code, 1, text)
+        self.assertIn('ElvatonSaga-Win64-Shipping.exe', text)
+
+    def test_shipping_fails_when_dev_flag_name_remains_in_exe(self):
+        self.use_shipping_layout()
+        exe = os.path.join(self.pkg, 'ElvatonSaga', 'Binaries', 'Win64', 'ElvatonSaga-Win64-Shipping.exe')
+        for label, data in (('ASCII', b'MZ\x00 evsautoshot \x00'), ('UTF-16', b'MZ\x00' + 'EvsPlayTest'.encode('utf-16-le') + b'\x00\x00'),
+                            ('root exe', None)):
+            with self.subTest(label=label):
+                self.setUp()
+                self.use_shipping_layout()
+                if data is None:
+                    write(os.path.join(self.pkg, 'ElvatonSaga.exe'), b'-x ' + 'EvsBench'.encode('utf-16-le'))
+                    expect = 'EvsBench'
+                else:
+                    write(exe, data)
+                    expect = 'ElvatonSaga-Win64-Shipping.exe'
+                code, text = self.inspect('--config', 'Shipping')
+                self.assertEqual(code, 1, text)
+                self.assertIn('開発用の起動引数の名前が残っています', text)
+                self.assertIn(expect, text)
+
+    def test_development_does_not_scan_exe_for_dev_flag_names(self):
+        write(os.path.join(self.pkg, 'ElvatonSaga', 'Binaries', 'Win64', 'ElvatonSaga.exe'), b'EvsAutoShot')
+        code, text = self.inspect()
+        self.assertEqual(code, 0, text)
+
+    def test_shipping_zip_needs_shipping_layout(self):
+        out = os.path.join(self.out, 'ship.zip')
+        code, text = run('zip', os.path.dirname(self.pkg), '--out', out, '--project-root', self.project, '--config', 'Shipping')
+        self.assertEqual(code, 1, text)
+        self.assertFalse(os.path.exists(out))
+        self.use_shipping_layout()
+        code, text = run('zip', os.path.dirname(self.pkg), '--out', out, '--project-root', self.project, '--config', 'Shipping')
+        self.assertEqual(code, 0, text)
+        self.assertTrue(os.path.exists(out))
 
     def test_engine_batch_file_without_dev_flag_is_fine(self):
         write(os.path.join(self.pkg, 'Engine', 'Extras', 'Open.bat'), '@echo off\nstart viewer.html')

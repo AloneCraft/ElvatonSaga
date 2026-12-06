@@ -4798,8 +4798,14 @@ bool AEvsGameMode::ConfirmSaveSlot(FString& OutMessage)
 void AEvsGameMode::SetupTitleScreen()
 {
 	UWorld* World = GetWorld();
+#if UE_BUILD_SHIPPING
+	// 出荷用の構成では、検証用の起動引数を読まない（引数の文字列もバイナリに残さない。DEC-268）。
+	const bool bVerification = false;
+	const bool bShotScreens = false;
+#else
 	const bool bVerification = FParse::Param(FCommandLine::Get(), TEXT("EvsAutoShot")) || FParse::Param(FCommandLine::Get(), TEXT("EvsBench"));
 	const bool bShotScreens = FParse::Param(FCommandLine::Get(), TEXT("EvsShotScreens"));
+#endif
 	if (!World || !World->GetGameViewport() || (bVerification && !bShotScreens))
 	{
 		return;	// 画面のない実行（自動試験）と、検証用の起動では題名を出さない
@@ -4810,6 +4816,7 @@ void AEvsGameMode::SetupTitleScreen()
 		return;
 	}
 	Flow->EnterTitle();
+#if !UE_BUILD_SHIPPING
 	if (!bShotScreens)
 	{
 		return;
@@ -4875,6 +4882,9 @@ void AEvsGameMode::SetupTitleScreen()
 		}
 		return *Next < Steps.Num();
 	});
+#else
+	(void)bShotScreens;
+#endif	// !UE_BUILD_SHIPPING
 }
 
 void AEvsGameMode::StartPlay()
@@ -4946,6 +4956,9 @@ void AEvsGameMode::UpdateAudioScene() const
 // 画面を出さない実行（-RenderOffscreen）で、表示と速さの目安を確かめるために使う。
 void AEvsGameMode::SetupAutoShot()
 {
+#if UE_BUILD_SHIPPING
+	return;	// 出荷用の構成では、検証用の起動引数を受け付けない（DEC-268）
+#else
 	const bool bBench = FParse::Param(FCommandLine::Get(), TEXT("EvsBench"));
 	if (!bBench && !FParse::Param(FCommandLine::Get(), TEXT("EvsAutoShot")))
 	{
@@ -5041,6 +5054,7 @@ void AEvsGameMode::SetupAutoShot()
 		FPlatformMisc::RequestExit(false);
 		return false;
 	}));
+#endif	// UE_BUILD_SHIPPING
 }
 
 // 【検証用】味方と敵を、主人公の前へ向かい合わせに出す（速さの目安を測るため）。名簿には載らない。
