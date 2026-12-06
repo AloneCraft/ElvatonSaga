@@ -124,6 +124,27 @@ FString EvsHud::PartyHealthLine(const TArray<FMemberHealth>& Members)
 	return FString::Printf(TEXT("仲間の体力 %d / %d（いちばん低い %s %d%%）"), FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), Lowest ? *Lowest->Name : TEXT(""), Percent);
 }
 
+FVector2D EvsBump::BlockMove(const FVector2D& HeroPos, const FVector2D& MoveDir, const TArray<FVector2D>& Enemies)
+{
+	FVector2D Result = MoveDir;
+	for (const FVector2D& Enemy : Enemies)
+	{
+		const FVector2D Offset = Enemy - HeroPos;
+		const double Dist = Offset.Size();
+		if (Dist > BlockCm || Dist <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+		const FVector2D Toward = Offset / Dist;
+		const double Into = FVector2D::DotProduct(Result, Toward);
+		if (Into > 0.0)
+		{
+			Result -= Toward * Into;	// 敵の方へ進む分だけを消す
+		}
+	}
+	return Result;
+}
+
 FVector2D EvsInput::MoveDirection(const FVector2D& Input, float CameraYawDeg)
 {
 	const double Yaw = FMath::DegreesToRadians(static_cast<double>(CameraYawDeg));

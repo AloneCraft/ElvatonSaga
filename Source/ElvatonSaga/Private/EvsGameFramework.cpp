@@ -602,7 +602,23 @@ void AEvsPlayerCharacter::MoveInput(const FVector2D& Value)
 		LastMoveInputTime = GetWorld()->GetTimeSeconds();
 	}
 	// カメラの向きの地面の向きへ直す。斜めでも長さは 1 まで（仕様書 15.04.01）。
-	const FVector2D Direction = EvsInput::MoveDirection(Value, Controller->GetControlRotation().Yaw);
+	FVector2D Direction = EvsInput::MoveDirection(Value, Controller->GetControlRotation().Yaw);
+	// 敵の体に当たって止まる（すり抜けない。利用者の決定 2026-12-06）。敵の方へ進む分を差し引き、横へずれる分は残す。
+	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		const FVector Feet = GetFeetLocation();
+		TArray<FVector> Near;
+		Units->FindUnitsInRadius(Feet, EvsBump::BlockCm, EEvsTeam::Enemy, Near);
+		if (Near.Num() > 0)
+		{
+			TArray<FVector2D> Enemies;
+			for (const FVector& At : Near)
+			{
+				Enemies.Add(FVector2D(At));
+			}
+			Direction = EvsBump::BlockMove(FVector2D(Feet), Direction, Enemies);
+		}
+	}
 	AddMovementInput(FVector(Direction.X, Direction.Y, 0.0), 1.f);
 }
 

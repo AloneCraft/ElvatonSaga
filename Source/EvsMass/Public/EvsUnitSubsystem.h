@@ -368,6 +368,8 @@ public:
 	bool GetUnitLocation(int32 UnitId, FVector& OutLocation) const;
 	// Location から水平に RadiusCm 以内で、いちばん近い Team の生きている人物を探す（主人公の体当たり。DEC-201）。
 	bool FindNearestUnit(const FVector& Location, float RadiusCm, EEvsTeam Team, int32& OutUnitId, FVector& OutLocation) const;
+	// 半径の中（水平）にいる、その陣営の立っている人物の位置をすべて。倒れている・隠れている人物は数えない（FindNearestUnit と同じ）。
+	void FindUnitsInRadius(const FVector& Location, float RadiusCm, EEvsTeam Team, TArray<FVector>& OutLocations) const;
 	bool SetUnitLocation(int32 UnitId, const FVector& Location);
 	bool GetUnitAction(int32 UnitId, EEvsAction& OutAction, int32& OutBlockId) const;
 	// 隠れていない（または現れた）か。サンドマン・サンドワームは、相手が近づくまで false（仕様書 05.07.04）。単位が無ければ false。
