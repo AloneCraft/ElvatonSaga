@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvsWorldCli.h"
 
 // 地図画像の取り込み（エディター側）。画像（PNG）を読み、分類・多数決・札の検出を行い、
 // 新しい世界の意味データ（world.json・sketch.json・分類ファイル・towns/）を別のフォルダーへ書く。
@@ -69,4 +70,19 @@ namespace EvsMapImportEditor
 
 	// 取り込んで書く。失敗したら Result.bOk が false で、理由が Result.Errors に入る。
 	EVSWORLDEDITOR_API FEvsMapImportResult ImportMapImage(const FEvsMapImportRequest& Request);
+
+	// 新しい世界 ID として使えるか。半角の英数字だけ・T1 は不可・WorldsRoot の下にすでにあるものは不可（上書きしない）。
+	EVSWORLDEDITOR_API bool ValidateNewWorldId(const FString& WorldsRoot, const FString& WorldId, FString& OutError);
+
+	// 新しい世界として取り込む（専用タブのボタンと画面なしの入口が共通で通る）。
+	// 出力先は WorldsRoot/<Template.WorldId>（Template.OutputDir は使わない）。ID が不可なら何も書かず失敗。
+	// 取り込みに失敗したら、今回の作りかけのフォルダーを消す。OutWorldDir に出力先を返す。
+	EVSWORLDEDITOR_API FEvsMapImportResult ImportMapImageAsNewWorld(const FString& WorldsRoot, const FEvsMapImportRequest& Template, FString& OutWorldDir);
+
+	// 画面なしの入口（UEvsWorldCommandlet の op=importmap）の中身。試験からも呼べる。
+	//   image=<PNG>・out=<新しい世界 ID>・labels=<札の対応表 JSON（省略可）>・arrange=<混ぜ具合 0〜1>・arrangeseed=<種>・name=<名前>
+	// WorldsRoot の下の out へ書く（ふつうは <プロジェクト>/WorldData。試験は Work/ などの下を渡す）。
+	// 終了コード：成功 0、失敗 2（引数の不足・ID が不可・すでにある・画像が読めない・検査で誤り）。
+	// Report には ok・worldId・worldDir・towns・labelsFound・skipped・warnings・errors・summary を入れる。
+	EVSWORLDEDITOR_API FEvsCliResult RunImportCli(const FString& WorldsRoot, const TMap<FString, FString>& Args);
 }

@@ -74,54 +74,25 @@ FString UEvsWorldEditorSubsystem::SuggestNewWorldId()
 
 bool UEvsWorldEditorSubsystem::IsValidNewWorldId(const FString& WorldId, FString& OutError)
 {
-	if (WorldId.IsEmpty())
-	{
-		OutError = TEXT("新しい世界ID が空です");
-		return false;
-	}
-	for (const TCHAR Char : WorldId)
-	{
-		if (!FChar::IsAlnum(Char) || Char > 127)
-		{
-			OutError = FString::Printf(TEXT("世界ID（%s）は半角の英数字だけにしてください"), *WorldId);
-			return false;
-		}
-	}
-	if (WorldId.Equals(TEXT("T1"), ESearchCase::IgnoreCase))
-	{
-		OutError = TEXT("T1 は正本の世界なので、上書きできません");
-		return false;
-	}
-	if (FPaths::DirectoryExists(GetWorldDirectory(WorldId)))
-	{
-		OutError = FString::Printf(TEXT("世界ID（%s）はすでにあります。上書きしません。別のIDにしてください"), *WorldId);
-		return false;
-	}
-	return true;
+	// 画面なしの入口と共通の判定（EvsMapImportEditor::ValidateNewWorldId）。
+	return EvsMapImportEditor::ValidateNewWorldId(FPaths::ProjectDir() / TEXT("WorldData"), WorldId, OutError);
 }
 
 bool UEvsWorldEditorSubsystem::ImportMapImageAsNewWorld(const FString& ImagePath, const FString& WorldId, FString& OutSummary, TArray<FString>& OutErrors, double ArrangeStrength, int64 ArrangeSeed)
 {
-	FString IdError;
-	if (!IsValidNewWorldId(WorldId, IdError))
-	{
-		OutErrors.Add(IdError);
-		return false;
-	}
+	// 画面なしの入口（op=importmap）と同じ関数を通す。ID の判定・出力先・失敗時の後片付けはその中。
 	FEvsMapImportRequest Request;
 	Request.ImagePath = ImagePath;
-	Request.OutputDir = GetWorldDirectory(WorldId);
 	Request.WorldId = WorldId;
 	Request.Name = WorldId;
 	Request.ArrangeStrength = ArrangeStrength;
 	Request.ArrangeSeed = ArrangeSeed;
-	const FEvsMapImportResult Result = EvsMapImportEditor::ImportMapImage(Request);
+	FString WorldDir;
+	const FEvsMapImportResult Result = EvsMapImportEditor::ImportMapImageAsNewWorld(FPaths::ProjectDir() / TEXT("WorldData"), Request, WorldDir);
 	OutSummary = Result.MakeSummary();
 	if (!Result.bOk)
 	{
 		OutErrors.Append(Result.Errors);
-		// 上で「フォルダーが無い」ことを確かめてあるので、ここにあるのは今回の作りかけだけ。
-		IFileManager::Get().DeleteDirectory(*Request.OutputDir, false, true);
 		return false;
 	}
 	return OpenWorld(WorldId, OutErrors);
@@ -1104,7 +1075,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 {
 	// 中身は生成コアの EvsWorldCli（試験からも呼べる）。ここは引数を読んで、報告をファイルと記録へ出すだけ。
 	TMap<FString, FString> Args;
-	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png") })
+	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root") })
 	{
 		FString Value;
 		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
@@ -1141,7 +1112,12 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 			Baked.Version, Baked.ImageSize, *Baked.PackageName, *Baked.PngPath, Baked.bActivated ? TEXT("はい") : TEXT("いいえ"));
 		return 0;
 	}
-	const FEvsCliResult Result = EvsWorldCli::Run(WorldsRoot, Args);
+	// 地図画像の取り込み（M1-09）。専用タブのボタンと同じ関数（EvsMapImportEditor::ImportMapImageAsNewWorld）を通る。
+	// 例：-run=EvsWorld -op=importmap -image=<PNG> -out=<新しい世界ID> [-labels=<対応表 JSON>] [-arrange=0.5 -arrangeseed=2] [-root=<世界を置く場所。省略は WorldData>] [-report=<JSON>]
+	const bool bImportMap = Args.FindRef(TEXT("op")) == TEXT("importmap");
+	const FEvsCliResult Result = bImportMap
+		? EvsMapImportEditor::RunImportCli(Args.Contains(TEXT("root")) ? Args.FindRef(TEXT("root")) : WorldsRoot, Args)
+		: EvsWorldCli::Run(WorldsRoot, Args);
 	for (const FString& Message : Result.Messages)
 	{
 		UE_LOG(LogEvsEditor, Display, TEXT("%s"), *Message);
