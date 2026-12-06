@@ -73,7 +73,7 @@ namespace
 }
 
 // 境の前後（画面なし）：天候は 6 時間ごと、昼夜は 6 時と 18 時で、境のちょうど前後でも一つに決まり揺れない。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeBoundaryRulesTest, "Evs.Game.Rules.WorldTime.Boundary", WtfFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeBoundaryRulesTest, "Evs.Game.Rules.WorldTimeFix.Boundary", WtfFlags)
 bool FEvsWorldTimeBoundaryRulesTest::RunTest(const FString& Parameters)
 {
 	constexpr double Eps = 1e-6;
@@ -175,7 +175,7 @@ bool FEvsWorldTimeBoundaryRulesTest::RunTest(const FString& Parameters)
 }
 
 // 世界の中：時間を飛ばした後（宿で朝まで・読み込み）に、天候と見た目が一つに決まり、通常に進めたときと同じになる。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeJumpLoopTest, "Evs.Game.Loop.WorldTime.Jump", WtfFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeJumpLoopTest, "Evs.Game.Loop.WorldTimeFix.Jump", WtfFlags)
 bool FEvsWorldTimeJumpLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
@@ -264,7 +264,7 @@ bool FEvsWorldTimeJumpLoopTest::RunTest(const FString& Parameters)
 }
 
 // 世界の中：境をまたぐ間、いまの天候が 1 回だけ替わる（揺れない）。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeBoundaryLoopTest, "Evs.Game.Loop.WorldTime.BoundaryTick", WtfFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeBoundaryLoopTest, "Evs.Game.Loop.WorldTimeFix.BoundaryTick", WtfFlags)
 bool FEvsWorldTimeBoundaryLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
@@ -318,7 +318,7 @@ bool FEvsWorldTimeBoundaryLoopTest::RunTest(const FString& Parameters)
 }
 
 // 世界の中：天候の固定と解除。【仮】固定している間は自然な変化で上書きしない。解除すると、その時刻の自然な天候へ 4 秒かけて戻る。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeFixLoopTest, "Evs.Game.Loop.WorldTime.Fix", WtfFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldTimeFixLoopTest, "Evs.Game.Loop.WorldTimeFix.Fix", WtfFlags)
 bool FEvsWorldTimeFixLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
