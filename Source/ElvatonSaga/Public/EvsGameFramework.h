@@ -495,9 +495,11 @@ public:
 	// 笛を吹く（笛の品。輪はダンジョンの中だけなので、いまは必ず断る）。笛の記録の町へ飛び（DEC-211）、笛が 1 減る。
 	// 使えない場所・記録が無い・もうその町にいるときは、理由を入れて false（笛は減らない）。
 	bool UseTravelItem(FName ItemId, FString& OutMessage);
-	// フライ（魔法）を、その人が唱える。覚えていない・MP が足りない・使えない場所・登録した町が無いときは、理由を入れて false（MP は減らない）。
-	// 成功すると、行き先を登録した町から選ぶ画面が開く。選んで決めると MP を使って飛ぶ。
-	bool CastFly(int32 CasterPersonId, FString& OutMessage);
+	// フライ（魔法）を唱える（持ち物の画面で「フライのまきもの」を選ぶと呼ばれる）。
+	// 原作の ROM どおり、拾うと全体の印が立ち、誰でも唱えられる。唱え手は PickFlyCaster の【仮】の決め方（MP がいちばん多い人）。MP は原作の表どおり 20。
+	// まだ手に入れていない・戦闘中・使えない場所・MP が足りない・登録した町が無いときは、理由を入れて false（MP は減らない）。
+	// 成功すると、行き先を登録した町から選ぶ画面が開く（メニューから呼んだときは、メニューを閉じる）。選んで決めると MP を使って飛ぶ。
+	bool CastFly(FString& OutMessage);
 	// 空を飛んでいる間か。飛んでいる間は、操作と戦闘が止まっている（画面が Flying）。
 	bool IsFlying() const { return bFlying; }
 	// 飛びを ElapsedSec 秒進める（自動では、止まらない時計が毎フレーム呼ぶ。試験からも呼べる）。着いたら飛びを終える。
@@ -583,6 +585,8 @@ private:
 	bool BeginFlight(FName TownId);
 	// フライを唱える前の確かめ（同行中・覚えている・場所・MP）。唱えられれば、フライの定義・唱える人の単位 ID・いまの MP を返す。
 	bool PrepareFly(int32 CasterPersonId, FString& OutMessage, const FEvsSpellDef*& OutSpell, int32& OutUnitId, float& OutMp) const;
+	// 【仮】唱える人：同行中でフライを唱えられる人のうち、MP がいちばん多い人（同じなら名簿の先）。いなければ 0 と理由。
+	int32 PickFlyCaster(FString& OutError) const;
 	void EndFlight();
 	// 飛んでいる間の位置を、主人公と同行中の仲間へ写す。
 	void ApplyFlightPosition(const FVector& FeetCm);

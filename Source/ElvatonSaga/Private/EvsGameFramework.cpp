@@ -359,6 +359,13 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 	Progress->SetFlag(GetFlagName());
 	RefreshVisual();
 	const FEvsItemDef* Item = Master->Get().FindItem(Def.Item);
+	if (Item && !Item->GrantsTravel.IsNone())
+	{
+		// 移動の魔法（フライ）：拾うと、パーティー全体の印が立つ（原作の ROM どおり。誰でも唱えられる）。
+		Progress->SetFlag(FName(TEXT("magic.fly")));
+		OutMessage = FString::Printf(TEXT("%s を手に入れた（フライを 全員が唱えられる。持ち物の画面で選ぶ）"), *Item->Name);
+		return true;
+	}
 	OutMessage = FString::Printf(TEXT("%s を %d 個手に入れた"), Item ? *Item->Name : *Def.Item.ToString(), Def.Count);
 	return true;
 }
@@ -3443,6 +3450,11 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 		OutMessage = FString::Printf(TEXT("%s：だれに おぼえさせますか？"), *Selected->Name);
 		return true;
 	}
+	// フライのまきもの：持ち物の画面で選ぶと、フライを唱える（行き先の選びが出る。原作のフィールドの魔法の一覧に当たる）。
+	if (!Selected->GrantsTravel.IsNone())
+	{
+		return CastFly(OutMessage);
+	}
 	// 笛・輪：場所の種類で使えるかを確かめ、使えれば飛ぶ（DEC-229 の (4)）。
 	if (EvsTravel::ToolOfItem(Selected->Id) != EEvsTravelTool::None)
 	{
@@ -3785,22 +3797,71 @@ bool AEvsGameMode::PrepareFly(int32 CasterPersonId, FString& OutMessage, const F
 		OutMessage = FString::Printf(TEXT("フライ：%s は いま ワールドにいない"), *Caster->Name);
 		return false;
 	}
-	return EvsTravel::CanCastFly(*Caster, Master->Get().FindUnitType(Caster->UnitType), *OutSpell, OutMp, GetCurrentPlaceKind(), OutMessage);
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	TArray<FName> Flags;
+	if (Progress)
+	{
+		Progress->GetFlags(Flags);
+	}
+	return EvsTravel::CanCastFly(*Caster, EvsTravel::FlyLearned(Flags), *OutSpell, OutMp, GetCurrentPlaceKind(), OutMessage);
 }
 
-bool AEvsGameMode::CastFly(int32 CasterPersonId, FString& OutMessage)
+int32 AEvsGameMode::PickFlyCaster(FString& OutError) const
+{
+	// 【仮】原作の ROM では MP はパーティー全体で 1 つ（区画 15 の $4A・$4B）。今作は人ごとに MP を持つので、
+	// 同行中の人のうち、フライを唱えられる（MP が足りる）人で、MP がいちばん多い人が唱える（同じなら名簿の先）。
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	int32 Best = 0;
+	float BestMp = -1.f;
+	FString BestFailure = TEXT("フライを 唱えられる人がいない");
+	float BestFailureMp = -1.f;
+	if (Party)
+	{
+		for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+		{
+			FString Message;
+			const FEvsSpellDef* Spell = nullptr;
+			int32 UnitId = 0;
+			float Mp = 0.f;
+			if (PrepareFly(Member.PersonId, Message, Spell, UnitId, Mp))
+			{
+				if (Mp > BestMp)
+				{
+					Best = Member.PersonId;
+					BestMp = Mp;
+				}
+			}
+			else if (UnitId != 0 && Mp > BestFailureMp)
+			{
+				BestFailure = Message;	// MP が足りない・場所が使えない・まだ手に入れていない、など。MP が多い人の理由を出す
+				BestFailureMp = Mp;
+			}
+		}
+	}
+	if (Best == 0)
+	{
+		OutError = BestFailure;
+	}
+	return Best;
+}
+
+bool AEvsGameMode::CastFly(FString& OutMessage)
 {
 	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
 	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
-	const FEvsSpellDef* Spell = nullptr;
-	int32 UnitId = 0;
-	float Mp = 0.f;
+	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
 	if (!Progress || !Flow || bFlying)
 	{
 		OutMessage = TEXT("使えません");
 		return false;
 	}
-	if (!PrepareFly(CasterPersonId, OutMessage, Spell, UnitId, Mp))
+	if (Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("フライ：戦闘中は唱えられない（MP は減らない）");	// 原作の ROM では、戦闘で唱える魔法の効き目の表にフライが無い（推定）
+		return false;
+	}
+	const int32 CasterPersonId = PickFlyCaster(OutMessage);
+	if (CasterPersonId == 0)
 	{
 		return false;
 	}
@@ -3811,6 +3872,10 @@ bool AEvsGameMode::CastFly(int32 CasterPersonId, FString& OutMessage)
 	{
 		OutMessage = TEXT("フライ：登録した町が まだ無い（魂の保管所で、町を登録する。MP は減らない）");
 		return false;
+	}
+	if (Flow->GetState().Screen == EEvsScreen::Menu)
+	{
+		Flow->CloseMenu();	// 持ち物の画面から選んだときは、閉じてから行き先の選びを出す
 	}
 	if (!Flow->OpenFlyTownChoice(Registered))
 	{

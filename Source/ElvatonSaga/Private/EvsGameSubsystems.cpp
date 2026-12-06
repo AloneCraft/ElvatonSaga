@@ -172,6 +172,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: %s の大技の被害（charmDamage）と半径（charmRadiusM）が正しくありません（被害があるなら半径も 0 より大きく）"), *Item.Id.ToString()));
 		}
+		if (!Item.GrantsTravel.IsNone() && !Spells.ContainsByPredicate([&Item](const FEvsSpellDef& S) { return S.Travel == Item.GrantsTravel; }))
+		{
+			OutErrors.Add(FString::Printf(TEXT("items.json: %s の移動の魔法（grantsTravel）「%s」に当たる魔法が spells.json にありません"), *Item.Id.ToString(), *Item.GrantsTravel.ToString()));
+		}
 		if (!Item.LearnSpell.IsNone() && !SpellIds.Contains(Item.LearnSpell))
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: %s の覚える魔法「%s」が spells.json にありません"), *Item.Id.ToString(), *Item.LearnSpell.ToString()));

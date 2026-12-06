@@ -858,7 +858,11 @@ namespace EvsTravel
 	// 始めから ElapsedSec 秒後の位置（足元）。0 より前は始め、全体の時間より後は終わり。
 	ELVATONSAGA_API FVector FlightPosition(const FFlightPlan& Plan, double ElapsedSec);
 
-	// フライを唱えられるか。同行中でない・その魔法を覚えていない・使えない場所・MP が足りないときは、理由を OutError へ。
-	// Spell は travel が Fly の魔法の定義。CurrentMp はその人の MP。
-	ELVATONSAGA_API bool CanCastFly(const FEvsPartyMember& Caster, const FEvsUnitTypeDef* Type, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError);
+	// フライの習得（原作の ROM どおり。区画 14 の $D95B：拾うとパーティー全体の印が立つ。職の制限は無い）。
+	// 進行の印 magic.fly。フライの品（GrantsTravel が Fly）を宝箱から拾うと立つ。人ごとの「覚えている魔法」には載せない。
+	ELVATONSAGA_API bool FlyLearned(const TArray<FName>& Flags);
+	ELVATONSAGA_API void LearnFly(TArray<FName>& Flags);
+	// フライを唱えられるか。同行中でない・全体の印が立っていない（bLearned が偽）・使えない場所・MP が足りないときは、理由を OutError へ。
+	// Spell は travel が Fly の魔法の定義（MP の値は原作の ROM の表どおり 20）。CurrentMp はその人の MP。
+	ELVATONSAGA_API bool CanCastFly(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError);
 }

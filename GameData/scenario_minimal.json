@@ -308,6 +308,15 @@
       },
       "item": "eq_seinaru_manto",
       "count": 1
+    },
+    {
+      "id": "chest_l",
+      "location": {
+        "x": 42,
+        "y": -33
+      },
+      "item": "scroll_fly",
+      "count": 1
     }
   ],
   "services": [

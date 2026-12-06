@@ -3527,7 +3527,17 @@ FVector EvsTravel::FlightPosition(const FFlightPlan& Plan, double ElapsedSec)
 	return FVector(Plan.EndCm.X, Plan.EndCm.Y, FMath::Lerp(Plan.CruiseZCm, Plan.EndCm.Z, Alpha));
 }
 
-bool EvsTravel::CanCastFly(const FEvsPartyMember& Caster, const FEvsUnitTypeDef* Type, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError)
+bool EvsTravel::FlyLearned(const TArray<FName>& Flags)
+{
+	return Flags.Contains(FName(TEXT("magic.fly")));
+}
+
+void EvsTravel::LearnFly(TArray<FName>& Flags)
+{
+	Flags.AddUnique(FName(TEXT("magic.fly")));
+}
+
+bool EvsTravel::CanCastFly(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError)
 {
 	if (Spell.Travel != FName(TEXT("Fly")))
 	{
@@ -3539,9 +3549,9 @@ bool EvsTravel::CanCastFly(const FEvsPartyMember& Caster, const FEvsUnitTypeDef*
 		OutError = FString::Printf(TEXT("%s は いま 魔法を 唱えられない"), *Caster.Name);
 		return false;
 	}
-	if (!EvsScroll::SpellsOf(Caster, Type).Contains(Spell.Id))
+	if (!bLearned)
 	{
-		OutError = FString::Printf(TEXT("%s は フライを 覚えていない"), *Caster.Name);
+		OutError = TEXT("フライを まだ 手に入れていない（フライのまきものを拾うと、全員が唱えられる）");
 		return false;
 	}
 	if (!CanUse(EEvsTravelTool::Fly, Kind, OutError))

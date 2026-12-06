@@ -15,6 +15,8 @@
 #include "EvsGameFramework.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsBattleSubsystem.h"
+#include "EngineUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -175,34 +177,40 @@ bool FEvsTvlRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("飛んでいる間は、さらに飛べない"), EvsScreenFlow::OpenFlight(Screen));
 	TestTrue(TEXT("飛び終わると遊びへ戻る"), EvsScreenFlow::CloseFlight(Screen) && Screen.Screen == EEvsScreen::Playing && EvsScreenFlow::AllowsGameplayInput(Screen));
 
-	// フライを唱えられる条件：同行中・覚えている・使える場所・MP の順に断る。
-	FEvsUnitTypeDef Type;
-	Type.Id = TEXT("mage");
+	// フライの習得（原作の ROM どおり、全体の印。人ごとの魔法には載せない）。
+	TArray<FName> LearnFlags;
+	TestFalse(TEXT("印が無ければ、フライは手に入れていない"), FlyLearned(LearnFlags));
+	LearnFly(LearnFlags);
+	TestTrue(TEXT("印を立てると、手に入れたことになる"), FlyLearned(LearnFlags));
+	LearnFly(LearnFlags);
+	TestEqual(TEXT("もう一度立てても印は増えない"), LearnFlags.Num(), 1);
+	RecordFlute(LearnFlags, A);
+	TestTrue(TEXT("笛の記録・フライの登録とは別の印"), FlyLearned(LearnFlags) && FlyTowns(LearnFlags).Num() == 0 && FluteTown(LearnFlags) == A);
+
+	// フライを唱えられる条件：同行中・手に入れた印・使える場所・MP の順に断る（職の制限は無い。MP は 20）。
 	FEvsPartyMember Caster;
 	Caster.Name = TEXT("ゼナ");
-	Caster.UnitType = Type.Id;
 	FEvsSpellDef Spell;
 	Spell.Id = TEXT("fly");
 	Spell.Travel = TEXT("Fly");
 	Spell.MpCost = 20.f;
 	FString Error;
-	TestFalse(TEXT("覚えていなければ唱えられない"), CanCastFly(Caster, &Type, Spell, 100.f, EEvsPlaceKind::Overworld, Error));
+	TestFalse(TEXT("手に入れていなければ唱えられない"), CanCastFly(Caster, false, Spell, 100.f, EEvsPlaceKind::Overworld, Error));
 	TestFalse(TEXT("断りの理由が出る"), Error.IsEmpty());
-	Caster.LearnedSpells.Add(Spell.Id);
-	TestTrue(TEXT("覚えていて MP があり地上なら唱えられる"), CanCastFly(Caster, &Type, Spell, 20.f, EEvsPlaceKind::Overworld, Error));
-	TestTrue(TEXT("町でも唱えられる"), CanCastFly(Caster, &Type, Spell, 20.f, EEvsPlaceKind::Town, Error));
+	TestTrue(TEXT("手に入れていて MP があり地上なら、どの職でも唱えられる（人ごとの覚えは要らない）"), CanCastFly(Caster, true, Spell, 20.f, EEvsPlaceKind::Overworld, Error));
+	TestTrue(TEXT("町でも唱えられる"), CanCastFly(Caster, true, Spell, 20.f, EEvsPlaceKind::Town, Error));
 	Error.Reset();
-	TestFalse(TEXT("MP が足りなければ唱えられない"), CanCastFly(Caster, &Type, Spell, 19.f, EEvsPlaceKind::Overworld, Error));
+	TestFalse(TEXT("MP が足りなければ唱えられない"), CanCastFly(Caster, true, Spell, 19.f, EEvsPlaceKind::Overworld, Error));
 	TestFalse(TEXT("MP 不足の理由が出る"), Error.IsEmpty());
 	Error.Reset();
-	TestFalse(TEXT("ダンジョンの中では唱えられない"), CanCastFly(Caster, &Type, Spell, 100.f, EEvsPlaceKind::Dungeon, Error));
+	TestFalse(TEXT("ダンジョンの中では唱えられない"), CanCastFly(Caster, true, Spell, 100.f, EEvsPlaceKind::Dungeon, Error));
 	TestFalse(TEXT("場所の理由が出る"), Error.IsEmpty());
-	TestFalse(TEXT("海の上では唱えられない"), CanCastFly(Caster, &Type, Spell, 100.f, EEvsPlaceKind::Sea, Error));
+	TestFalse(TEXT("海の上では唱えられない"), CanCastFly(Caster, true, Spell, 100.f, EEvsPlaceKind::Sea, Error));
 	Caster.State = EEvsMemberState::Down;
-	TestFalse(TEXT("戦闘不能の人は唱えられない"), CanCastFly(Caster, &Type, Spell, 100.f, EEvsPlaceKind::Overworld, Error));
+	TestFalse(TEXT("戦闘不能の人は唱えられない"), CanCastFly(Caster, true, Spell, 100.f, EEvsPlaceKind::Overworld, Error));
 	Caster.State = EEvsMemberState::Active;
 	Spell.Travel = NAME_None;
-	TestFalse(TEXT("移動の魔法でなければ、フライとして唱えられない"), CanCastFly(Caster, &Type, Spell, 100.f, EEvsPlaceKind::Overworld, Error));
+	TestFalse(TEXT("移動の魔法でなければ、フライとして唱えられない"), CanCastFly(Caster, true, Spell, 100.f, EEvsPlaceKind::Overworld, Error));
 	return true;
 }
 
@@ -223,6 +231,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
 	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
 	UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>();
 	const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
 	UEvsInventorySubsystem* Inventory = GameInstance ? GameInstance->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
 	UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
@@ -321,29 +330,35 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 		return Log;
 	};
 
-	// 魔導師（MP を持つ仲間）と、魔導師でない同行中の仲間。
-	const FEvsPartyMember* MageMember = Party->GetRoster().Members.FindByPredicate([Master](const FEvsPartyMember& M)
+	// 魔導師と神官（どちらも MP を持つ同行中の仲間。フライの MP 20 以上を持つ人）。
+	auto FindCaster = [Master, Units, GameMode, Party](EEvsJob Job, int32 ExceptPerson) -> const FEvsPartyMember*
 	{
-		const FEvsUnitTypeDef* T = Master->Get().FindUnitType(M.UnitType);
-		return T && T->Job == EEvsJob::Mage && !M.Protagonist;
-	});
+		return Party->GetRoster().Members.FindByPredicate([Master, Units, GameMode, Job, ExceptPerson](const FEvsPartyMember& M)
+		{
+			const FEvsUnitTypeDef* T = Master->Get().FindUnitType(M.UnitType);
+			const int32 U = GameMode->FindCompanionUnitId(M.PersonId);
+			float CheckMp = 0.f;
+			float CheckMax = 0.f;
+			return !M.Protagonist && M.PersonId != ExceptPerson && T && T->Job == Job && U != 0 && Units->GetUnitMp(U, CheckMp, CheckMax) && CheckMax >= 20.f;
+		});
+	};
+	const FEvsPartyMember* MageMember = FindCaster(EEvsJob::Mage, 0);
 	const int32 MagePerson = MageMember ? MageMember->PersonId : 0;
 	const int32 MageUnit = MagePerson != 0 ? GameMode->FindCompanionUnitId(MagePerson) : 0;
-	const FEvsPartyMember* OtherMember = Party->GetRoster().Members.FindByPredicate([Master, MagePerson, GameMode](const FEvsPartyMember& M)
-	{
-		const FEvsUnitTypeDef* T = Master->Get().FindUnitType(M.UnitType);
-		return !M.Protagonist && M.PersonId != MagePerson && T && T->Job != EEvsJob::Mage && GameMode->FindCompanionUnitId(M.PersonId) != 0;
-	});
+	const FEvsPartyMember* OtherMember = FindCaster(EEvsJob::Priest, MagePerson);
 	const int32 OtherPerson = OtherMember ? OtherMember->PersonId : 0;
 	float Mp = 0.f;
 	float MaxMp = 0.f;
-	if (!TestTrue(TEXT("魔導師が同行して MP を持つ"), MageUnit != 0 && Units->GetUnitMp(MageUnit, Mp, MaxMp) && MaxMp > 0.f) || !TestTrue(TEXT("魔導師でない仲間もいる"), OtherPerson != 0))
+	if (!TestTrue(TEXT("魔導師が同行して MP を 20 以上持つ"), MageUnit != 0 && Units->GetUnitMp(MageUnit, Mp, MaxMp)) || !TestTrue(TEXT("神官も同行して MP を 20 以上持つ"), OtherPerson != 0))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
 		return false;
 	}
+	const float MageMaxMp = MaxMp;
 	const int32 OtherUnit = GameMode->FindCompanionUnitId(OtherPerson);
+	float OtherMaxMp = 0.f;
+	Units->GetUnitMp(OtherUnit, Mp, OtherMaxMp);
 
 	// フライは魔法の定義にあるが、戦闘の魔法の枠にも行動の選び肢にも入らない。
 	const FEvsSpellDef* FlySpell = Master->Get().FindSpell(TEXT("fly"));
@@ -354,8 +369,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	{
-		FEvsPartyMember Learner = *MageMember;
-		Learner.LearnedSpells.AddUnique(FlySpell->Id);
+		const FEvsPartyMember& Learner = *MageMember;
 		const FEvsUnitTypeDef* MageType = Master->Get().FindUnitType(Learner.UnitType);
 		int32 MageTypeIndex = INDEX_NONE;
 		Master->Get().FindUnitType(Learner.UnitType, &MageTypeIndex);
@@ -363,18 +377,6 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("フライを覚えても、戦闘の魔法の枠には入らない"), Params.Spells.ContainsByPredicate([](const FEvsSpellSlot& S) { return S.Id == FName(TEXT("fly")); }));
 		const FEvsBehaviorEditTypes EditTypes = EvsBehaviorEdit::MakeTypes(Master->Get().UnitTypes, &Master->Get().Spells);
 		TestFalse(TEXT("行動プログラムの魔法の選び肢にも入らない"), EditTypes.Spells.Contains(FlySpell->Id));
-	}
-	// フライを覚えさせる（誰が覚えるかはまだ決まっていないので、試験で名簿へ直接入れる）。
-	{
-		FEvsPartyRoster Roster = Party->GetRoster();
-		for (FEvsPartyMember& Member : Roster.Members)
-		{
-			if (Member.PersonId == MagePerson)
-			{
-				Member.LearnedSpells.AddUnique(FlySpell->Id);
-			}
-		}
-		Party->SetRoster(Roster);
 	}
 
 	FString Message;
@@ -402,7 +404,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	// フライも、登録した町が無ければ唱えられず、MP が減らない。
 	Units->SetUnitMp(MageUnit, MaxMp);
 	Message.Reset();
-	TestFalse(TEXT("登録した町が無ければ、フライは唱えられない"), GameMode->CastFly(MagePerson, Message));
+	TestFalse(TEXT("まだ拾っていないので、フライは唱えられない"), GameMode->CastFly(Message));
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());
 	TestTrue(TEXT("MP は減らず、選びの画面も開かない"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MaxMp && Flow->GetState().Screen == EEvsScreen::Playing);
 
@@ -564,29 +566,68 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 		SetTowns(0);
 	}
 
-	// フライを唱える：登録した町から行き先を選び、MP を使って飛ぶ。
+	// フライ（原作の ROM どおり：宝箱の品を拾うと、パーティー全体の印が立ち、誰でも唱えられる。MP は表の 20）。
+	// いまの登録は 町 1・3・4（保管所の節で作った）。唱え手は【仮】で、MP がいちばん多い人。試験では、MP を持たせる人を 1 人に絞って確かめる。
 	PutLeader(OpenField);
-	Units->SetUnitMp(MageUnit, MaxMp);
+	auto OnlyMp = [Party, Units, GameMode](int32 UnitId, float Value)
+	{
+		for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+		{
+			const int32 Other = Member.Protagonist ? Units->GetLeaderUnitId() : GameMode->FindCompanionUnitId(Member.PersonId);
+			if (Other != 0)
+			{
+				Units->SetUnitMp(Other, 0.f);
+			}
+		}
+		Units->SetUnitMp(UnitId, Value);
+	};
+	TestEqual(TEXT("フライの MP は 20（原作の ROM の MP の表どおり）"), FlySpell->MpCost, 20.f);
+	TestFalse(TEXT("拾う前は、全体の印が無い"), EvsTravel::FlyLearned(GetFlags()));
+	OnlyMp(MageUnit, MageMaxMp);
 	Message.Reset();
-	TestFalse(TEXT("フライを覚えていない仲間は唱えられない"), GameMode->CastFly(OtherPerson, Message));
+	TestFalse(TEXT("拾う前は、フライを唱えられない"), GameMode->CastFly(Message));
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());
-	TestTrue(TEXT("選びの画面は開かず、MP も減らない"), Flow->GetState().Screen == EEvsScreen::Playing && Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MaxMp);
-	Units->SetUnitMp(MageUnit, FlySpell->MpCost - 1.f);
+	TestTrue(TEXT("選びの画面は開かず、MP も減らない"), Flow->GetState().Screen == EEvsScreen::Playing && Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MageMaxMp);
+
+	// フライの仮の宝箱 chest_l から拾える。
+	AEvsChest* FlyChest = nullptr;
+	for (TActorIterator<AEvsChest> It(World); It && !FlyChest; ++It)
+	{
+		if (It->GetFlagName() == FName(TEXT("chest.chest_l")))
+		{
+			FlyChest = *It;
+		}
+	}
+	if (TestNotNull(TEXT("フライの仮の宝箱 chest_l がある"), FlyChest))
+	{
+		TestTrue(TEXT("chest_l には、フライのまきものが 1 つ入っている"), Master->Get().Scenario.Chests.ContainsByPredicate([](const FEvsChestDef& C)
+			{ return C.Id == FName(TEXT("chest_l")) && C.Item == FName(TEXT("scroll_fly")) && C.Count == 1; }));
+		Message.Reset();
+		TestTrue(TEXT("宝箱から拾える"), FlyChest->Interact(nullptr, Message));
+		TestFalse(TEXT("結果の文が出る"), Message.IsEmpty());
+		TestTrue(TEXT("拾うと、全体の印が立つ"), EvsTravel::FlyLearned(GetFlags()));
+		TestEqual(TEXT("フライのまきものが持ち物に入る（持ち物の画面で選ぶと唱える）"), Inventory->GetCount(TEXT("scroll_fly")), 1);
+		Message.Reset();
+		TestFalse(TEXT("空になった宝箱からは、もう拾えない"), FlyChest->Interact(nullptr, Message));
+	}
+
+	// MP が足りなければ断る（MP は減らない）。
+	OnlyMp(MageUnit, FlySpell->MpCost - 1.f);
 	Message.Reset();
-	TestFalse(TEXT("MP が足りなければ唱えられない"), GameMode->CastFly(MagePerson, Message));
+	TestFalse(TEXT("MP が足りなければ唱えられない"), GameMode->CastFly(Message));
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());
 	TestTrue(TEXT("MP は減らず、選びの画面も開かない"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && FMath::IsNearlyEqual(Mp, FlySpell->MpCost - 1.f) && Flow->GetState().Screen == EEvsScreen::Playing);
+
+	// 唱える：行き先の選びが開き、決めると MP が 20 減って飛ぶ。
+	OnlyMp(MageUnit, MageMaxMp);
 	Message.Reset();
-	TestFalse(TEXT("存在しない人は唱えられない"), GameMode->CastFly(999999, Message));
-	Units->SetUnitMp(MageUnit, MaxMp);
-	Message.Reset();
-	TestTrue(FString::Printf(TEXT("覚えていて MP があれば、行き先の選びが開く（%s）"), *Message), GameMode->CastFly(MagePerson, Message)
+	TestTrue(FString::Printf(TEXT("拾ったあとは、行き先の選びが開く（%s）"), *Message), GameMode->CastFly(Message)
 		&& Flow->GetState().Screen == EEvsScreen::GuildMenu && Flow->GetState().GuildPane == EEvsGuildPane::FlyTownCast && EvsScreenFlow::GuildRowCount(Flow->GetState()) == 3 && Flow->IsHoldingGame());
-	TestTrue(TEXT("選びの間は、MP は減らず、まだ飛ばない"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MaxMp && !GameMode->IsFlying());
+	TestTrue(TEXT("選びの間は、MP は減らず、まだ飛ばない"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MageMaxMp && !GameMode->IsFlying());
 	Flow->SetGuildCursor(1);	// 登録した町は 町 1・3・4。1 番目は町 3
 	Message.Reset();
 	TestTrue(FString::Printf(TEXT("行き先を選んで決めると飛び始める（%s）"), *Message), GameMode->ConfirmGuildMenu(Message) && GameMode->IsFlying() && Flow->GetState().Screen == EEvsScreen::Flying);
-	TestTrue(TEXT("MP が、フライの分だけ減る"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && FMath::IsNearlyEqual(Mp, MaxMp - FlySpell->MpCost));
+	TestTrue(TEXT("MP が 20 減る"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && FMath::IsNearlyEqual(Mp, MageMaxMp - 20.f));
 	const FTvlFlightLog Log2 = Fly(OtherUnit);
 	TestTrue(TEXT("上がって、進んで、降りる。仲間も一緒"), Log2.Steps >= 3 && Log2.bRiseWithoutMoving && Log2.bReachedCruise && Log2.bCompanionsTogether);
 	TestTrue(TEXT("選んだ町 3 の中へ着き、遊びへ戻る"), GameMode->GetCurrentTownId() == Towns[3] && Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame());
@@ -594,18 +635,58 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	FVector OtherFlown = FVector::ZeroVector;
 	TestTrue(TEXT("魔導師と仲間も、町 3 の近くへ着く"), Units->GetUnitLocation(MageUnit, MageFlown) && Units->GetUnitLocation(OtherUnit, OtherFlown)
 		&& TvlDistCm(MageFlown, FarCenters[3]) < 1000.0 && TvlDistCm(OtherFlown, FarCenters[3]) < 1000.0);
-	// いまいる町を選ぶと断る。選びは開いたまま、MP は減らない。
-	Units->GetUnitMp(MageUnit, Mp, MaxMp);
-	const float MpBefore = Mp;
+
+	// 魔導師でなくても（職の制限は無い）、MP がある人なら唱えられる。持ち物の画面（メニュー）で「フライのまきもの」を選ぶと、メニューを閉じて行き先の選びが開く。
+	OnlyMp(OtherUnit, OtherMaxMp);
+	SetItems(TEXT("scroll_fly"), 1);
+	Flow->OpenMenu(EEvsMenuTab::Items);
+	Party->SetItemCursor(0, 1);
 	Message.Reset();
-	TestTrue(TEXT("町の中でも、選びを開ける"), GameMode->CastFly(MagePerson, Message) && Flow->GetState().GuildPane == EEvsGuildPane::FlyTownCast);
-	Flow->SetGuildCursor(1);	// いる町 3
+	TestTrue(FString::Printf(TEXT("持ち物の画面でフライのまきものを選ぶと、行き先の選びが開く（%s）"), *Message), GameMode->UseSelectedItem(Message)
+		&& Flow->GetState().Screen == EEvsScreen::GuildMenu && Flow->GetState().GuildPane == EEvsGuildPane::FlyTownCast);
+	TestEqual(TEXT("フライのまきものは使っても減らない"), Inventory->GetCount(TEXT("scroll_fly")), 1);
+	// いまいる町（町 3）を選ぶと断る。選びは開いたまま、MP は減らない。
+	Flow->SetGuildCursor(1);
 	Message.Reset();
 	TestFalse(TEXT("いまいる町は選べない"), GameMode->ConfirmGuildMenu(Message));
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());
-	TestTrue(TEXT("選びは開いたまま、MP は減らず、飛ばない"), Flow->GetState().Screen == EEvsScreen::GuildMenu && Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MpBefore && !GameMode->IsFlying());
+	TestTrue(TEXT("選びは開いたまま、MP は減らず、飛ばない"), Flow->GetState().Screen == EEvsScreen::GuildMenu && Units->GetUnitMp(OtherUnit, Mp, MaxMp) && Mp == OtherMaxMp && !GameMode->IsFlying());
+	Flow->SetGuildCursor(0);	// 町 1
+	Message.Reset();
+	TestTrue(FString::Printf(TEXT("町 1 を選ぶと飛ぶ（%s）"), *Message), GameMode->ConfirmGuildMenu(Message) && GameMode->IsFlying());
+	TestTrue(TEXT("唱えたのは MP を持つ人（神官）で、MP が 20 減る。魔導師の MP は変わらない"), Units->GetUnitMp(OtherUnit, Mp, MaxMp) && FMath::IsNearlyEqual(Mp, OtherMaxMp - 20.f)
+		&& Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == 0.f);
+	Fly(OtherUnit);
+	TestTrue(TEXT("町 1 の中へ着く"), GameMode->GetCurrentTownId() == Towns[1] && Flow->GetState().Screen == EEvsScreen::Playing);
+
+	// やめる（Esc）と、MP は減らずゲームが動き出す。
+	GameMode->CastFly(Message);
+	Units->GetUnitMp(OtherUnit, Mp, MaxMp);
+	const float MpBeforeCancel = Mp;
 	Flow->CloseGuildMenu();
-	TestTrue(TEXT("やめると、MP は減らずゲームが動き出す"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && Mp == MpBefore && Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame());
+	TestTrue(TEXT("選びをやめると、MP は減らず、ゲームが動き出す"), Units->GetUnitMp(OtherUnit, Mp, MaxMp) && Mp == MpBeforeCancel && Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame());
+
+	// 戦闘中は唱えられない（原作の ROM では、戦闘で唱える魔法の効き目の表にフライが無い。推定）。MP は減らない。
+	{
+		int32 GruntIndex = INDEX_NONE;
+		Master->Get().FindUnitType(TEXT("enemy_grunt"), &GruntIndex);
+		FEvsUnitSpawnParams Enemy;
+		Enemy.Team = EEvsTeam::Enemy;
+		Enemy.TypeIndex = GruntIndex;
+		Enemy.Location = Units->GetLeaderLocation() + FVector(300.0, 0.0, 0.0);
+		Enemy.MaxHp = 100000.f;
+		const int32 EnemyId = Units->SpawnUnit(Enemy);
+		Wrapper.TickTestWorld(1.f);
+		if (TestTrue(TEXT("敵が近くにいて、戦闘になっている"), Battle && Battle->IsInBattle()))
+		{
+			Message.Reset();
+			TestFalse(TEXT("戦闘中は、フライを唱えられない"), GameMode->CastFly(Message));
+			TestFalse(TEXT("理由が出る"), Message.IsEmpty());
+			TestTrue(TEXT("選びの画面は開かず、MP も減らない"), Flow->GetState().Screen == EEvsScreen::Playing && Units->GetUnitMp(OtherUnit, Mp, MaxMp) && Mp == MpBeforeCancel);
+		}
+		Units->DespawnUnit(EnemyId);
+		Wrapper.TickTestWorld(20.f);
+	}
 
 	// 保存：笛の記録とフライの登録は、保存と読み込みの往復で残る（進行の印に載る。保存の形は変わらない）。
 	// 古い保存（この印が無い）は、空として読める。
@@ -621,9 +702,11 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	{
 		Progress->SetFlags({});
 		TestTrue(TEXT("印を空にすると、笛にもフライにも町が無い"), EvsTravel::FluteTown(GetFlags()).IsNone() && EvsTravel::FlyTowns(GetFlags()).Num() == 0);
+		TestFalse(TEXT("印を空にすると、フライも手に入れていない"), EvsTravel::FlyLearned(GetFlags()));
 		TestTrue(TEXT("読み込める"), GameMode->LoadFromSlotIndex(0, SaveMessage));
 		TestTrue(TEXT("読み込むと、笛の記録が戻る"), FluteBefore[0] == Towns[1] && EvsTravel::FluteTown(GetFlags()) == FluteBefore[0]);
 		TestTrue(TEXT("読み込むと、フライの登録が戻る（町 1・3・4）"), FlyBefore.Num() == 3 && EvsTravel::FlyTowns(GetFlags()) == FlyBefore);
+		TestTrue(TEXT("読み込むと、フライを手に入れた全体の印も戻る"), EvsTravel::FlyLearned(GetFlags()));
 	}
 	Progress->SetFlags({});
 	if (TestTrue(TEXT("記録の枠 2 へ、町の印の無い状態を保存できる（古い保存の代わり）"), GameMode->SaveToSlotIndex(1, SaveMessage)))
@@ -633,7 +716,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 		EvsTravel::RegisterFly(WithTowns, Towns[2]);
 		Progress->SetFlags(WithTowns);
 		TestTrue(TEXT("読み込める"), GameMode->LoadFromSlotIndex(1, SaveMessage));
-		TestTrue(TEXT("町の印が無い保存を読むと、笛にもフライにも町は無い（空として読める）"), EvsTravel::FluteTown(GetFlags()).IsNone() && EvsTravel::FlyTowns(GetFlags()).Num() == 0);
+		TestTrue(TEXT("町の印が無い保存を読むと、笛にもフライにも町は無く、フライも手に入れていない（空として読める）"), EvsTravel::FluteTown(GetFlags()).IsNone() && EvsTravel::FlyTowns(GetFlags()).Num() == 0 && !EvsTravel::FlyLearned(GetFlags()));
 	}
 
 	TvlDeleteTestSlots();

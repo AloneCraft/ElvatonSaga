@@ -68,6 +68,9 @@ struct ELVATONSAGA_API FEvsItemDef
 	// まきもの（消耗品）：使うと覚える魔法（spells.json の id。DEC-224）。空なら、まきものではない。
 	// 覚えられる職業は Jobs で決める（空なら誰でも）。
 	UPROPERTY() FName LearnSpell;
+	// 移動の魔法の品（フライ。原作の ROM どおり、拾うとパーティー全体の印が立ち、誰でも唱えられる。DEC-229 の (4)）：その魔法の移動の種類（"Fly"）。空なら、移動の魔法の品ではない。
+	// 持ち物には残り、持ち物の画面で選ぶと唱える（選ぶ画面を出す）。売れない（値段 0）。
+	UPROPERTY() FName GrantsTravel;
 };
 
 // 戦闘の「はなす」の台詞（DEC-176。GameData/battle_talk.json）。
