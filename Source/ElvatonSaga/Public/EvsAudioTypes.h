@@ -29,6 +29,7 @@ struct ELVATONSAGA_API FEvsAudioCueDef
 	UPROPERTY() FString Kind = TEXT("sfx");	// sfx（効果音）か music（曲）
 	UPROPERTY() float StepSec = 0.1f;		// 譜の 1 刻みの秒数
 	UPROPERTY() FString Status;				// provisional なら【仮】の譜
+	UPROPERTY() FString Asset;				// 空でなければ、Quartz などの音の素材（/Game/... のパス）。取り込み済みなら譜の代わりに鳴らし、無ければ譜（Tracks）で鳴らす
 	UPROPERTY() FString Note;				// 作った意図や、置き換える条件
 	UPROPERTY() TArray<FEvsAudioTrackDef> Tracks;
 };
@@ -64,6 +65,19 @@ namespace EvsAudio
 	ELVATONSAGA_API const TArray<FName>& RequiredEvents();
 	// 曲を切り替える場面の名前。audio.json はこの全部に曲を当てる。
 	ELVATONSAGA_API const TArray<FName>& RequiredScenes();
+
+	// 音の出どころ：素材（Asset）か、譜（合成）か。
+	enum class ESource : uint8
+	{
+		None,	// 音が無い（知らない音）
+		Chip,	// 譜から合成した音
+		Asset,	// 素材（USoundWave）
+	};
+
+	// 素材のパス（/Game/Evs/Audio/Quartz/Name.Name）の形。空でなく、/Game/ で始まり、パッケージ名と物の名前が同じ。
+	ELVATONSAGA_API bool IsValidAssetPath(const FString& Path);
+	// 素材のパスから、パッケージ名（/Game/Evs/Audio/Quartz/Name）。形が正しくなければ空。
+	ELVATONSAGA_API FString AssetPackageOf(const FString& Path);
 
 	// 場面：戦闘中なら Battle、そうでなくて町の中なら Town、それ以外は Field（地上）。
 	ELVATONSAGA_API FName SceneOf(bool bInBattle, bool bInTown);

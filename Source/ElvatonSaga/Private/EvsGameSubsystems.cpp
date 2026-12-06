@@ -14,6 +14,8 @@
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundWaveProcedural.h"
+#include "Sound/SoundWave.h"
+#include "Misc/PackageName.h"
 
 namespace
 {
@@ -1559,6 +1561,7 @@ namespace
 	}
 
 	constexpr int32 MaxActiveSfx = 8;	// 同時に鳴らす効果音の数（超えたら古いものから止める）
+	constexpr double MinSfxIntervalSec = 0.06;	// 同じ効果音を、これより短い間隔では鳴らし直さない（戦闘で毎コマ当たっても鳴りっぱなしにならない）
 }
 
 void UEvsAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -1631,6 +1634,41 @@ UEvsAudioSubsystem::FPcmPtr UEvsAudioSubsystem::GetPcm(const FEvsAudioCueDef& Cu
 	return Result;
 }
 
+USoundWave* UEvsAudioSubsystem::LoadAsset(const FEvsAudioCueDef& Cue)
+{
+	if (Cue.Asset.IsEmpty())
+	{
+		return nullptr;
+	}
+	if (const TObjectPtr<USoundWave>* Found = AssetCache.Find(Cue.Id))
+	{
+		return IsValid(*Found) ? Found->Get() : nullptr;
+	}
+	USoundWave* Wave = nullptr;
+	const FString Package = EvsAudio::AssetPackageOf(Cue.Asset);
+	if (!Package.IsEmpty() && FPackageName::DoesPackageExist(Package))
+	{
+		Wave = LoadObject<USoundWave>(nullptr, *Cue.Asset, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	AssetCache.Add(Cue.Id, Wave);
+	if (!Wave)
+	{
+		UE_LOG(LogEvsGame, Log, TEXT("【譜に戻る】音「%s」の素材 %s がまだ無い（取り込み前）ので、合成の音で鳴らします"), *Cue.Id.ToString(), *Cue.Asset);
+	}
+	return Wave;
+}
+
+EvsAudio::ESource UEvsAudioSubsystem::GetSourceFor(FName CueId)
+{
+	const FEvsAudioFile* Data = GetAudioData();
+	const FEvsAudioCueDef* Cue = Data ? EvsAudio::FindCue(*Data, CueId) : nullptr;
+	if (!Cue)
+	{
+		return EvsAudio::ESource::None;
+	}
+	return LoadAsset(*Cue) ? EvsAudio::ESource::Asset : EvsAudio::ESource::Chip;
+}
+
 bool UEvsAudioSubsystem::RequestCue(FName Event)
 {
 	++RequestCount;
@@ -1672,13 +1710,34 @@ bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
 	{
 		return false;
 	}
+	const double Now = FPlatformTime::Seconds();
+	if (const double* Last = LastSfxTime.Find(Cue.Id); Last && Now - *Last < MinSfxIntervalSec)
+	{
+		return false;	// 立て続けの同じ音は 1 つにまとめる
+	}
+	PruneSfx(Now);
+	// 素材があればそれを鳴らす。無ければ譜の合成へ戻る。
+	if (USoundWave* Asset = LoadAsset(Cue))
+	{
+		if (UAudioComponent* AssetComponent = UGameplayStatics::SpawnSound2D(World, Asset, Gain, 1.f, 0.f, nullptr, true, true))
+		{
+			FEvsActiveSfx AssetActive;
+			AssetActive.Component = AssetComponent;
+			AssetActive.EndTime = Now + (Asset->Duration > 0.f && Asset->Duration < 60.f ? Asset->Duration : 5.0);
+			ActiveSfx.Add(AssetActive);
+			LastSfxTime.Add(Cue.Id, Now);
+			LastSfxSource = EvsAudio::ESource::Asset;
+			return true;
+		}
+		return false;
+	}
 	const FPcmPtr Pcm = GetPcm(Cue);
 	if (!Pcm.IsValid() || Pcm->Num() == 0)
 	{
 		return false;
 	}
-	const double Now = FPlatformTime::Seconds();
-	PruneSfx(Now);
+	LastSfxTime.Add(Cue.Id, Now);
+	LastSfxSource = EvsAudio::ESource::Chip;
 	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
 	Wave->SetSampleRate(EvsChiptune::SampleRate);
 	Wave->NumChannels = 1;
@@ -1760,6 +1819,7 @@ void UEvsAudioSubsystem::StopMusic()
 		Component->Stop();
 	}
 	MusicComponent = nullptr;
+	MusicSource = EvsAudio::ESource::None;
 }
 
 void UEvsAudioSubsystem::StartMusic()
@@ -1778,6 +1838,13 @@ void UEvsAudioSubsystem::StartMusic()
 	{
 		return;	// 音量 0 の間は鳴らさない（上がったら RefreshVolumes が頭から鳴らす）
 	}
+	if (USoundWave* Asset = LoadAsset(*Cue))
+	{
+		Asset->bLooping = true;	// 曲は繰り返す
+		MusicComponent = UGameplayStatics::SpawnSound2D(World, Asset, Gain, 1.f, 0.f, nullptr, true, true);
+		MusicSource = IsValid(MusicComponent) ? EvsAudio::ESource::Asset : EvsAudio::ESource::None;
+		return;
+	}
 	const FPcmPtr Pcm = GetPcm(*Cue);
 	if (!Pcm.IsValid() || Pcm->Num() == 0)
 	{
@@ -1795,6 +1862,7 @@ void UEvsAudioSubsystem::StartMusic()
 	QueuePcm(Wave, *Pcm);
 	QueuePcm(Wave, *Pcm);
 	MusicComponent = UGameplayStatics::SpawnSound2D(World, Wave, Gain, 1.f, 0.f, nullptr, true, true);
+	MusicSource = IsValid(MusicComponent) ? EvsAudio::ESource::Chip : EvsAudio::ESource::None;
 }
 
 void UEvsAudioSubsystem::RefreshVolumes()

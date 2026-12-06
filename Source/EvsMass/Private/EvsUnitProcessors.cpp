@@ -948,6 +948,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						Orb.Area = Area;
 						Units->Projectiles.Add(Orb);
 						++Units->SpellCastCount;
+						Units->NoteCombatEvent(EEvsCombatEvent::Spell);
 					}
 					continue;
 				}
@@ -1305,6 +1306,7 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				continue;
 			}
 			Health.Hp -= Damage;
+			Units->NoteCombatEvent(UnitList[It].Team == EEvsTeam::Ally ? EEvsCombatEvent::AllyHurt : EEvsCombatEvent::EnemyHit);
 			if (Health.Hp > 0.f)
 			{
 				continue;

@@ -8,6 +8,7 @@
 #include "Engine/GameInstance.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "EvsChiptune.h"
 #include "EvsAudioTypes.h"
 #include "EvsGameSubsystems.h"
@@ -311,6 +312,38 @@ bool FEvsAudioDataTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("音 %s は仮の譜と明記されている"), *Cue.Id.ToString()), Cue.Status == TEXT("provisional"));
 	}
 
+	// 素材（Quartz）を当てた音：書き方が正しく、譜（合成）も持っている（素材が無いときの戻り先）。
+	{
+		int32 AssetCues = 0;
+		for (const FEvsAudioCueDef& Cue : File.Cues)
+		{
+			if (!Cue.Asset.IsEmpty())
+			{
+				++AssetCues;
+				TestTrue(FString::Printf(TEXT("音 %s の素材のパスの書き方が正しい（%s）"), *Cue.Id.ToString(), *Cue.Asset), EvsAudio::IsValidAssetPath(Cue.Asset) && Cue.Asset.StartsWith(TEXT("/Game/Evs/Audio/Quartz/")));
+				EvsChiptune::FScore Score;
+				FString Error;
+				TestTrue(FString::Printf(TEXT("音 %s は素材が無いときの戻り先の譜を持つ"), *Cue.Id.ToString()), EvsAudio::BuildScore(Cue, Score, Error));
+			}
+		}
+		TestTrue(FString::Printf(TEXT("素材を当てた音がある（%d）"), AssetCues), AssetCues >= 3);
+		for (const FName Scene : EvsAudio::RequiredScenes())
+		{
+			const FEvsAudioCueDef* Music = EvsAudio::FindCue(File, EvsAudio::MusicForScene(File, Scene));
+			TestTrue(FString::Printf(TEXT("場面 %s の曲に素材が当たっている"), *Scene.ToString()), Music && !Music->Asset.IsEmpty());
+		}
+		TestEqual(TEXT("素材のパスからパッケージ名を引ける"), EvsAudio::AssetPackageOf(TEXT("/Game/Evs/Audio/Quartz/A-1.A-1")), FString(TEXT("/Game/Evs/Audio/Quartz/A-1")));
+		for (const TCHAR* Bad : { TEXT(""), TEXT("Evs/A.A"), TEXT("/Game/A"), TEXT("/Game/A.B"), TEXT("/Game/.A"), TEXT("/Game/A.") })
+		{
+			TestFalse(FString::Printf(TEXT("正しくない素材のパス「%s」は断る"), Bad), EvsAudio::IsValidAssetPath(Bad));
+		}
+		FEvsAudioFile Broken = File;
+		Broken.Cues[0].Asset = TEXT("/Game/NoSuchForm");
+		TArray<FString> Found;
+		EvsAudio::Validate(Broken, Found);
+		TestTrue(TEXT("書き方の正しくない素材のパスを見つける"), AudioHasError(Found, TEXT("素材")));
+	}
+
 	// 検査が誤りを見つける。
 	{
 		FEvsAudioFile Broken = File;
@@ -441,7 +474,18 @@ bool FEvsAudioSceneSwitchTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("音を出す装置が無ければ効果音は鳴らせない（鳴ったことにしない）"), Audio->RequestCue(TEXT("PlayerAttack")));
 			TestFalse(TEXT("音を出す装置が無ければ曲は鳴っていない"), Audio->IsMusicPlaying());
 		}
+		// 音の出どころ：素材が取り込み済み（パッケージがある）なら素材、無ければ譜へ戻る。知らない音は None。
+		for (const FEvsAudioCueDef& Cue : File.Cues)
+		{
+			const bool bAssetThere = !Cue.Asset.IsEmpty() && FPackageName::DoesPackageExist(EvsAudio::AssetPackageOf(Cue.Asset));
+			TestTrue(FString::Printf(TEXT("音 %s の出どころ：素材があれば素材、無ければ譜（素材 %s）"), *Cue.Id.ToString(), bAssetThere ? TEXT("あり") : TEXT("なし")),
+				Audio->GetSourceFor(Cue.Id) == (bAssetThere ? EvsAudio::ESource::Asset : EvsAudio::ESource::Chip));
+		}
+		TestTrue(TEXT("知らない音の出どころは None"), Audio->GetSourceFor(TEXT("no_such_cue")) == EvsAudio::ESource::None);
+		TestTrue(TEXT("何も鳴らしていなければ、鳴らした音の出どころは None（鳴ったことにしない）"), UEvsAudioSubsystem::HasOutputDevice() || Audio->GetLastSfxSource() == EvsAudio::ESource::None);
+
 		// 知らない出来事は鳴らさない。表にある出来事はすべて落ちずに要求できる。
+		AddExpectedMessage(TEXT("に当てた音がありません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 		TestFalse(TEXT("知らない出来事は鳴らさない"), Audio->RequestCue(TEXT("NoSuchEvent")));
 		const int32 Before = Audio->GetRequestCount();
 		for (const FName Event : EvsAudio::RequiredEvents())

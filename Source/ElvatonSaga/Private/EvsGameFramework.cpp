@@ -3971,6 +3971,7 @@ void AEvsGameMode::StartPlay()
 			Units->SetLeaderLocation(StartLocation);
 		}
 		Units->OnUnitDied.AddUObject(this, &AEvsGameMode::HandleUnitDied);
+		Units->OnCombatEvent.AddUObject(this, &AEvsGameMode::HandleCombatEvent);
 	}
 	if (UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>())
 	{
@@ -4254,6 +4255,22 @@ void AEvsGameMode::SpawnChests()
 			Chest->Setup(Def);
 			Chests.Add(Chest);
 		}
+	}
+}
+
+void AEvsGameMode::HandleCombatEvent(EEvsCombatEvent Event)
+{
+	UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this);
+	if (!Audio)
+	{
+		return;
+	}
+	switch (Event)
+	{
+	case EEvsCombatEvent::EnemyHit: Audio->RequestCue(TEXT("EnemyHit")); break;
+	case EEvsCombatEvent::AllyHurt: Audio->RequestCue(TEXT("AllyHurt")); break;
+	case EEvsCombatEvent::Spell: Audio->RequestCue(TEXT("Spell")); break;
+	default: break;
 	}
 }
 

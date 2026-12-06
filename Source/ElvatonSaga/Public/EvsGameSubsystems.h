@@ -9,6 +9,7 @@
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
+class USoundWave;
 
 // ゲームを通して1つずつある仕組み（レベルをまたいで残る）。
 // 決まりごとは EvsGameRules の関数にあり、ここは状態を持って知らせるだけにする。
@@ -389,12 +390,21 @@ public:
 	// 音を出す装置があるか。
 	static bool HasOutputDevice();
 
+	// 音の出どころ。素材（Quartz など）が取り込み済みで読めれば Asset、無い・読めなければ譜の合成 Chip（素材が無いことは、読めなかった最初の 1 回だけ記録に出す）。
+	// 知らない音の名前は None。装置が無くても答える。
+	EvsAudio::ESource GetSourceFor(FName CueId);
+	// 最後に実際に鳴らした効果音・いま鳴っている曲の出どころ（鳴らしていなければ None）。
+	EvsAudio::ESource GetLastSfxSource() const { return LastSfxSource; }
+	EvsAudio::ESource GetMusicSource() const { return MusicSource; }
+
 private:
 	using FPcmPtr = TSharedPtr<const TArray<int16>, ESPMode::ThreadSafe>;
 
 	const FEvsAudioFile* GetAudioData() const;
 	// 譜から作った波形（音量 1）。同じ音は作り直さない。作れなければ null。
 	FPcmPtr GetPcm(const FEvsAudioCueDef& Cue);
+	// 音の素材を読む（読めなければ null。結果は覚える）。
+	USoundWave* LoadAsset(const FEvsAudioCueDef& Cue);
 	bool PlaySfx(const FEvsAudioCueDef& Cue);
 	void UpdateMusic();
 	void StartMusic();
@@ -405,6 +415,10 @@ private:
 	UPROPERTY() TArray<FEvsActiveSfx> ActiveSfx;	// 鳴らしている効果音（音の部品が片付けられないよう、持っておく）
 	TSet<FName> LoggedProblems;
 	UPROPERTY() TObjectPtr<UAudioComponent> MusicComponent;
+	UPROPERTY() TMap<FName, TObjectPtr<USoundWave>> AssetCache;	// 読んだ素材（読めなかった音は null で覚える）
+	TMap<FName, double> LastSfxTime;	// 同じ効果音を立て続けに鳴らさないための時刻
+	EvsAudio::ESource LastSfxSource = EvsAudio::ESource::None;
+	EvsAudio::ESource MusicSource = EvsAudio::ESource::None;
 	FDelegateHandle SettingsChangedHandle;
 	FName CurrentMusic;
 	int32 RequestCount = 0;

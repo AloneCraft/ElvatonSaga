@@ -8,13 +8,15 @@ namespace EvsAudio
 		static const TArray<FName> Events = {
 			TEXT("PlayerAttack"),	// 剣で叩く（当たる距離に敵がいるとき）
 			TEXT("BallThrow"),		// たまを投げる
-			TEXT("Spell"),			// 魔法（いまは、たからの大技）
+			TEXT("Spell"),			// 魔法を唱える（敵味方の魔法、たからの大技）
 			TEXT("ChestOpen"),		// 宝箱を開ける
 			TEXT("Buy"),			// 店で買う
 			TEXT("Sell"),			// 店で売る
 			TEXT("Inn"),			// 宿に泊まる
 			TEXT("LevelUp"),		// 主人公のレベルが上がる
 			TEXT("EnemyDown"),		// 敵が倒れる
+			TEXT("EnemyHit"),		// 敵に当たった（味方の攻撃が通った。同じコマはまとめる）
+			TEXT("AllyHurt"),		// 味方が被害を受けた（同じコマはまとめる）
 			TEXT("AllyDown"),		// 仲間か主人公が倒れる
 			TEXT("BattleStart"),	// 戦闘に入る（曲は戦闘の曲へ）
 			TEXT("BattleEnd"),		// 戦闘が終わる（曲は元の場面の曲へ）
@@ -28,6 +30,25 @@ namespace EvsAudio
 	{
 		static const TArray<FName> Scenes = { TEXT("Field"), TEXT("Town"), TEXT("Battle") };
 		return Scenes;
+	}
+
+	bool IsValidAssetPath(const FString& Path)
+	{
+		return !AssetPackageOf(Path).IsEmpty();
+	}
+
+	FString AssetPackageOf(const FString& Path)
+	{
+		int32 DotAt = INDEX_NONE;
+		if (!Path.StartsWith(TEXT("/Game/")) || !Path.FindChar(TEXT('.'), DotAt) || DotAt <= 6 || DotAt == Path.Len() - 1)
+		{
+			return FString();
+		}
+		const FString Package = Path.Left(DotAt);
+		const FString Object = Path.Mid(DotAt + 1);
+		int32 SlashAt = INDEX_NONE;
+		Package.FindLastChar(TEXT('/'), SlashAt);
+		return (Package.Mid(SlashAt + 1) == Object && !Object.Contains(TEXT("."))) ? Package : FString();
 	}
 
 	FName SceneOf(bool bInBattle, bool bInTown)
@@ -100,6 +121,10 @@ namespace EvsAudio
 			{
 				OutErrors.Add(FString::Printf(TEXT("audio.json: 音の名前が空か重複しています: %s"), *Cue.Id.ToString()));
 				continue;
+			}
+			if (!Cue.Asset.IsEmpty() && !IsValidAssetPath(Cue.Asset))
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: %s の素材「%s」の書き方が正しくありません（/Game/…/名前.名前）"), *Cue.Id.ToString(), *Cue.Asset));
 			}
 			const bool bMusic = Cue.Kind == TEXT("music");
 			if (!bMusic && Cue.Kind != TEXT("sfx"))

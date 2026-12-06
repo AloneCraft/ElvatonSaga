@@ -10,6 +10,8 @@
 #include "EvsGameTypes.h"
 #include "EvsGameFramework.generated.h"
 
+enum class EEvsCombatEvent : uint8;
+
 class APlayerStart;
 class UCameraComponent;
 class USpringArmComponent;
@@ -522,6 +524,8 @@ private:
 	void SetupTitleScreen();
 	void SpawnBenchArmies(int32 AllyCount, int32 EnemyCount);
 	void HandleUnitDied(const struct FEvsUnitDeath& Death);
+	// 戦闘の出来事（当たった・被弾・魔法）を音の仕組みへ渡す。
+	void HandleCombatEvent(EEvsCombatEvent Event);
 
 	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
 	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;

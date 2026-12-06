@@ -5,6 +5,7 @@
       "kind": "sfx",
       "stepSec": 0.03,
       "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/Blacksmith_Hit-001.Blacksmith_Hit-001",
       "note": "剣で叩く。ノイズの擦れ ＋ 下がる矩形波",
       "tracks": [
         {
@@ -28,6 +29,7 @@
       "kind": "sfx",
       "stepSec": 0.025,
       "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/Magic_Bolt_01.Magic_Bolt_01",
       "note": "たまを投げる。上へ抜ける音",
       "tracks": [
         {
@@ -44,6 +46,7 @@
       "kind": "sfx",
       "stepSec": 0.05,
       "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/Magic_Bolt_Fire-001.Magic_Bolt_Fire-001",
       "note": "魔法。上がる分散和音",
       "tracks": [
         {
@@ -67,6 +70,7 @@
       "kind": "sfx",
       "stepSec": 0.07,
       "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/Cave_Door_Start.Cave_Door_Start",
       "note": "宝箱。短い明るい合図",
       "tracks": [
         {
@@ -90,6 +94,7 @@
       "kind": "sfx",
       "stepSec": 0.05,
       "status": "provisional",
+      "asset": "",
       "note": "店で買う。硬貨の音",
       "tracks": [
         {
@@ -106,6 +111,7 @@
       "kind": "sfx",
       "stepSec": 0.05,
       "status": "provisional",
+      "asset": "",
       "note": "店で売る。買う音を逆の動きにした",
       "tracks": [
         {
@@ -122,6 +128,7 @@
       "kind": "sfx",
       "stepSec": 0.1,
       "status": "provisional",
+      "asset": "",
       "note": "宿に泊まる。やすらぐ短い曲",
       "tracks": [
         {
@@ -145,6 +152,7 @@
       "kind": "sfx",
       "stepSec": 0.08,
       "status": "provisional",
+      "asset": "",
       "note": "レベルが上がる。上がる 3 和音のあと高い C",
       "tracks": [
         {
@@ -168,6 +176,7 @@
       "kind": "sfx",
       "stepSec": 0.04,
       "status": "provisional",
+      "asset": "",
       "note": "敵が倒れる。落ちるノイズ",
       "tracks": [
         {
@@ -191,6 +200,7 @@
       "kind": "sfx",
       "stepSec": 0.1,
       "status": "provisional",
+      "asset": "",
       "note": "味方が倒れる。下がる 4 音",
       "tracks": [
         {
@@ -214,6 +224,7 @@
       "kind": "sfx",
       "stepSec": 0.05,
       "status": "provisional",
+      "asset": "",
       "note": "戦闘に入る短い合図",
       "tracks": [
         {
@@ -237,6 +248,7 @@
       "kind": "sfx",
       "stepSec": 0.07,
       "status": "provisional",
+      "asset": "",
       "note": "戦闘が終わる短い合図",
       "tracks": [
         {
@@ -256,10 +268,59 @@
       ]
     },
     {
+      "id": "sfx_hit",
+      "kind": "sfx",
+      "stepSec": 0.03,
+      "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/Blacksmith_Hit-002.Blacksmith_Hit-002",
+      "note": "敵に当たった。短い打撃音",
+      "tracks": [
+        {
+          "wave": "noise",
+          "volume": 0.5,
+          "attackSec": 0.0,
+          "releaseSec": 0.04,
+          "score": "E5:1 C5:2"
+        },
+        {
+          "wave": "pulse25",
+          "volume": 0.25,
+          "attackSec": 0.0,
+          "releaseSec": 0.03,
+          "score": "A4>E4:3"
+        }
+      ]
+    },
+    {
+      "id": "sfx_hurt",
+      "kind": "sfx",
+      "stepSec": 0.04,
+      "status": "provisional",
+      "asset": "",
+      "note": "味方が被害を受けた。にぶい音",
+      "tracks": [
+        {
+          "wave": "pulse12",
+          "volume": 0.35,
+          "attackSec": 0.0,
+          "releaseSec": 0.04,
+          "score": "A4>E4:3 C4:2"
+        },
+        {
+          "wave": "noise",
+          "volume": 0.35,
+          "attackSec": 0.0,
+          "releaseSec": 0.04,
+          "score": "C4:2 C3:3"
+        }
+      ]
+    },
+    {
       "id": "sfx_menu_ok",
       "kind": "sfx",
       "stepSec": 0.04,
       "status": "provisional",
+      "asset": "",
       "note": "メニューの決定",
       "tracks": [
         {
@@ -276,6 +337,7 @@
       "kind": "sfx",
       "stepSec": 0.04,
       "status": "provisional",
+      "asset": "",
       "note": "メニューの取り消し",
       "tracks": [
         {
@@ -292,6 +354,7 @@
       "kind": "music",
       "stepSec": 0.13392857142857142,
       "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/SurroundTheme_4_4_78bpm_17bars_NoBakedTail.SurroundTheme_4_4_78bpm_17bars_NoBakedTail",
       "note": "地上の曲。ハ長調の軽い行進。このゲームのために作った仮の曲",
       "tracks": [
         {
@@ -329,6 +392,7 @@
       "kind": "music",
       "stepSec": 0.15625,
       "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/Tavern_02_4_8_96bpm_32bars_NoTail.Tavern_02_4_8_96bpm_32bars_NoTail",
       "note": "町の曲。ト長調の穏やかな曲。このゲームのために作った仮の曲",
       "tracks": [
         {
@@ -359,6 +423,7 @@
       "kind": "music",
       "stepSec": 0.1,
       "status": "provisional",
+      "asset": "/Game/Evs/Audio/Quartz/Barg_High_Core_v1_4_4_112bpm_16bars.Barg_High_Core_v1_4_4_112bpm_16bars",
       "note": "戦闘の曲。イ短調の速い曲。このゲームのために作った仮の曲",
       "tracks": [
         {
@@ -440,6 +505,14 @@
     {
       "event": "BattleEnd",
       "cue": "sfx_battle_end"
+    },
+    {
+      "event": "EnemyHit",
+      "cue": "sfx_hit"
+    },
+    {
+      "event": "AllyHurt",
+      "cue": "sfx_hurt"
     },
     {
       "event": "MenuConfirm",
