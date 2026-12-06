@@ -366,6 +366,8 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() TArray<FName> Items;	// 店：売る物の並び
 	UPROPERTY() int32 Price = 0;		// 宿：泊まる値段。ギルド：1 人を生き返らせる値段
 	UPROPERTY() TArray<int32> People;	// 雇い場：雇える人の並び（人物ID）
+	// 魂の保管所：この保管所がある町の ID（世界の町の ID）。空なら、保管所の位置を含む町。どちらも町でなければ、町は登録できない（DEC-214）。
+	UPROPERTY() FName Town;
 };
 
 // 状況で変わる台詞（仕様書 03.05。DEC-185）。RequiresFlag の印が立っていれば、ふだんの台詞の代わりにこれを出す。

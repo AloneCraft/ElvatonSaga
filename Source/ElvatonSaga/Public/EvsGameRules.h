@@ -554,7 +554,16 @@ enum class EEvsScreen : uint8
 	Shop,		// 店の一覧（「なにを かいますか？」。DEC-181）。ゲームは止まっている
 	QuestOffer,	// 依頼を受けるかを聞く（Enter うける・Esc ことわる。DEC-183）。ゲームは止まっている
 	SaveSlots,	// 記録の枠を選ぶ（保管所・ギルドで記録する／題名の「つづきから」で選ぶ。DEC-186）。ゲームは止まっている
-	GuildMenu,	// マジックギルドの「なにを しますか？」（いきかえらせる・きろくする。DEC-190）。ゲームは止まっている
+	GuildMenu,	// マジックギルドの「なにを しますか？」（いきかえらせる・きろくする。DEC-190）。魂の保管所の「なにを しますか？」と、フライの行き先を選ぶ画面にも使う。ゲームは止まっている
+	Flying,		// 笛・フライで空を飛んでいる間（DEC-211）。操作と戦闘は止まっている
+};
+
+// 「ギルドの選択」の画面（EEvsScreen::GuildMenu）が、いま何を出しているか。
+enum class EEvsGuildPane : uint8
+{
+	Root,			// ギルドの「いきかえらせる・きろくする」／保管所の「きろくする・ふえにきろくする・フライをとうろくする」
+	FlyTownCast,	// フライを唱えたあと：行き先を、登録した町から選ぶ
+	FlyTownReplace,	// フライの登録が 3 か所で埋まっているとき：どの町を消すかを選ぶ
 };
 
 enum class EEvsMenuTab : uint8
@@ -582,6 +591,9 @@ struct FEvsScreenFlowState
 	bool bSlotsLoad = false;	// 枠の画面が「つづきから」（読み込む）のとき true。記録するときは false
 	int32 SlotCursor = 0;		// 枠の画面で選んでいる枠（記録は 0〜2、読み込みは 0〜3）
 	EEvsScreen SlotsReturnScreen = EEvsScreen::Playing;	// 枠の画面を閉じたときに戻る画面
+	bool bGuildVault = false;	// ギルドの選択が、魂の保管所のとき true（行は きろくする・ふえにきろくする・フライをとうろくする の 3 つ）
+	EEvsGuildPane GuildPane = EEvsGuildPane::Root;
+	int32 GuildChoiceCount = 0;	// 行き先・消す町の選び（Root 以外）の行の数。GuildCursor は 0〜この数-1
 };
 
 namespace EvsScreenFlow
@@ -611,9 +623,25 @@ namespace EvsScreenFlow
 	// マジックギルドの選択（DEC-190）：遊んでいるときだけ開ける。↑↓ で 2 つを回る。閉じると遊びへ戻る。
 	inline constexpr int32 GuildReviveRow = 0;
 	inline constexpr int32 GuildSaveRow = 1;
-	ELVATONSAGA_API bool OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId);
+	// 魂の保管所の行（bGuildVault のとき。GuildCursor の値）。
+	inline constexpr int32 VaultSaveRow = 0;
+	inline constexpr int32 VaultFluteRow = 1;
+	inline constexpr int32 VaultFlyRow = 2;
+	// bVault が真なら、魂の保管所の選択（3 つの行）。偽ならマジックギルド（2 つの行）。
+	ELVATONSAGA_API bool OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId, bool bVault = false);
 	ELVATONSAGA_API bool CloseGuildMenu(FEvsScreenFlowState& State);
+	// 行を回る。端で反対の端へ回る。行の数は GuildRowCount。
 	ELVATONSAGA_API bool MoveGuildCursor(FEvsScreenFlowState& State, int32 Direction);
+	ELVATONSAGA_API int32 GuildRowCount(const FEvsScreenFlowState& State);
+	// フライの行き先（FlyTownCast）を選ぶ画面を、遊んでいるときに開く。Count は登録した町の数（1 以上）。
+	ELVATONSAGA_API bool OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count);
+	// 開いている保管所の選択を、「どの町を消すか」の選び（FlyTownReplace）へ切り替える。
+	ELVATONSAGA_API bool SwitchToFlyReplace(FEvsScreenFlowState& State, int32 Count);
+	// 保管所の選択の最初の行へ戻す（選びをやめたとき）。
+	ELVATONSAGA_API bool BackToGuildRoot(FEvsScreenFlowState& State);
+	// 空を飛んでいる画面（DEC-211）：遊んでいるときだけ入れる。終わると遊びへ戻る。
+	ELVATONSAGA_API bool OpenFlight(FEvsScreenFlowState& State);
+	ELVATONSAGA_API bool CloseFlight(FEvsScreenFlowState& State);
 	// メニューの「設定」の行を ↑↓ で選ぶ。-1（項目の並び）〜最後の行を回る（DEC-188）。
 	ELVATONSAGA_API bool MoveSettingsCursor(FEvsScreenFlowState& State, int32 Direction);
 	// メニューから題名へ戻る（設定の項目で Enter。DEC-186）。
@@ -764,14 +792,6 @@ namespace EvsTravel
 	// bHasDungeonEntrance：入ったダンジョンの入口を覚えているか（輪はその外へ出るので必要）。
 	ELVATONSAGA_API bool TryUseItem(FEvsInventoryState& Inventory, FName ItemId, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutMessage);
 
-	// ---- 行ったことのある町と、笛・フライの行き先（利用者の決定 2026-12-06：地上と町の分だけつなぐ）----
-	// 町の記録は進行の印（UEvsProgressSubsystem の Flags）に載せる。保存の形は変えない（印は今も保存される。古い保存には無いので空として読める）。
-	//   town.visited.<町の ID> … 行ったことがある
-	//   town.last.<町の ID>    … いちばん新しく入った町（1 つだけ）
-	//   town.prev.<町の ID>    … その前に入った、別の町（1 つだけ。無ければ無い）
-	// 【仮】行き先の選び方：いま町の中にいなければ「最後に入った町」、いま最後に入った町の中にいれば「その前に入った町」。
-	// 原作の決まり（笛は記録した街・フライは魂の保管所のある 3 か所。DEC-206・214）とは別の、利用者の決定（行ったことのある町）に合わせた最も単純な形。
-
 	// 町の円の情報（ID と名前つき）。
 	struct FTownSite
 	{
@@ -783,11 +803,58 @@ namespace EvsTravel
 
 	// 点を含む町の番号。無ければ INDEX_NONE。円が重なるときは中心がいちばん近い町。半径 0 以下の町は数えない。
 	ELVATONSAGA_API int32 FindTownAt(const FVector2D& PosM, const TArray<FTownSite>& Towns);
-	// 町を記録する。初めて行った町なら true。すでに最後に入った町なら、何も変えない。
-	ELVATONSAGA_API bool RecordVisit(TArray<FName>& Flags, FName TownId);
-	ELVATONSAGA_API bool HasVisited(const TArray<FName>& Flags, FName TownId);
-	// 行き先の町（【仮】の選び方は上）。CurrentTownId はいま町の中にいるならその町、いなければ NAME_None。行き先が無ければ NAME_None。
-	ELVATONSAGA_API FName PickDestination(const TArray<FName>& Flags, FName CurrentTownId);
+
+	// ---- 笛とフライの行き先（利用者の決定 2026-12-06。決定記録 DEC-206・211・214。地上と町の分だけつなぐ）----
+	// 魂の保管所（FEvsServiceDef の Kind が SoulVault。いまのゲームで記録をする所のうち、町にあるもの）でだけ、町を登録する。
+	// 笛：記録は 1 か所。新しく記録すると上書き。フライ：3 か所まで登録でき、唱えるときに登録した町から行き先を選ぶ。
+	// 登録は進行の印（UEvsProgressSubsystem の Flags）に載せる。保存の形は変わらない（古い保存には無いので、空として読める）。
+	//   town.flute.<町の ID> … 笛の記録（1 つだけ）
+	//   town.fly.<町の ID>   … フライの登録（3 つまで）
+	inline constexpr int32 MaxFlyTowns = 3;
+	// 保管所のある町：Explicit（保管所の定義で町の ID を指定していれば）がその町の円の一覧にあればそれ。なければ、保管所の位置（PosM）を含む町。
+	// 町の中でなければ NAME_None（ダンジョンなど、町ではない所の保管所は登録できない）。
+	ELVATONSAGA_API FName TownOfVault(FName Explicit, const FVector2D& PosM, const TArray<FTownSite>& Towns);
+	// 笛の記録。無ければ NAME_None。
+	ELVATONSAGA_API FName FluteTown(const TArray<FName>& Flags);
+	// 笛に記録する。すでに記録があれば上書きする（記録は 1 か所）。
+	ELVATONSAGA_API void RecordFlute(TArray<FName>& Flags, FName TownId);
+	// フライの登録（町の ID の並び順）。
+	ELVATONSAGA_API TArray<FName> FlyTowns(const TArray<FName>& Flags);
+	enum class ERegisterFly : uint8
+	{
+		Added,				// 登録した
+		AlreadyRegistered,	// もう登録してある（何も変えない）
+		Full,				// 3 か所が埋まっていて、登録できない（何も変えない。どれかを消すと登録できる）
+		NoTown,				// 町の ID が空（何も変えない）
+	};
+	ELVATONSAGA_API ERegisterFly RegisterFly(TArray<FName>& Flags, FName TownId);
+	// 登録している町 OldTown を消して NewTown を登録する。OldTown が登録されていない・NewTown がもう登録されているときは何も変えず false。
+	ELVATONSAGA_API bool ReplaceFly(TArray<FName>& Flags, FName OldTown, FName NewTown);
+
+	// ---- 空を飛ぶ道のり（DEC-211）：上へ上がる → 行き先の方へ進む → 行き先の上で降りる。純粋な計算 ----
+	// 【仮】定数。原作の資料にも決定記録にも高さ・速さ・時間の決まりが無い。
+	inline constexpr double FlightClearanceCm = 3000.0;			// 道のりでいちばん高い地面より、これだけ上を飛ぶ（30m）
+	inline constexpr double FlightRiseSpeedCmPerSec = 4000.0;	// 上がる速さ（40m/秒）
+	inline constexpr double FlightCruiseSpeedCmPerSec = 25000.0;	// 進む速さ（250m/秒）
+	inline constexpr double FlightDescendSpeedCmPerSec = 4000.0;	// 降りる速さ（40m/秒）
+	inline constexpr double FlightMinCruiseSec = 1.0;			// 進む時間の下限・上限（近くても一瞬にしない。遠くても長く待たせない）
+	inline constexpr double FlightMaxCruiseSec = 12.0;
+	inline constexpr double FlightSampleStepCm = 500.0;		// 地面の高さを調べる間隔（道のりに沿って）
+	struct FFlightPlan
+	{
+		FVector StartCm = FVector::ZeroVector;	// 足元の位置
+		FVector EndCm = FVector::ZeroVector;
+		double CruiseZCm = 0.0;					// 進むときの高さ
+		double RiseSec = 0.0;
+		double CruiseSec = 0.0;
+		double DescendSec = 0.0;
+		double TotalSec() const { return RiseSec + CruiseSec + DescendSec; }
+	};
+	// 道のりを作る。GroundZ(XCm, YCm) は地面の高さ（cm）。始めと終わりを含め、直線に沿って調べた最も高い地面より上を進む。
+	ELVATONSAGA_API FFlightPlan MakeFlightPlan(const FVector& StartCm, const FVector& EndCm, TFunctionRef<double(double, double)> GroundZ);
+	// 始めから ElapsedSec 秒後の位置（足元）。0 より前は始め、全体の時間より後は終わり。
+	ELVATONSAGA_API FVector FlightPosition(const FFlightPlan& Plan, double ElapsedSec);
+
 	// フライを唱えられるか。同行中でない・その魔法を覚えていない・使えない場所・MP が足りないときは、理由を OutError へ。
 	// Spell は travel が Fly の魔法の定義。CurrentMp はその人の MP。
 	ELVATONSAGA_API bool CanCastFly(const FEvsPartyMember& Caster, const FEvsUnitTypeDef* Type, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError);

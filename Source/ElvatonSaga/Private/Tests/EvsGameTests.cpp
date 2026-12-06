@@ -1796,8 +1796,10 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Esc（閉じる）でギルドを出ると遊びへ戻る"), SlotsFlow->CloseGuildMenu() && SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
 
 		// たましいのほかんじょ（DEC-186）：枠を選んで記録する。題名へ戻り、つづきからその枠を選ぶと、記録したときに戻る。
-		TestTrue(FString::Printf(TEXT("保管所を使うと記録の枠の画面が開き、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("vault_a"), Message)
-			&& SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && SlotsFlow->IsHoldingGame());
+		TestTrue(FString::Printf(TEXT("保管所を使うと「なにを しますか？」（きろくする・ふえにきろくする・フライをとうろくする）が開き、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("vault_a"), Message)
+			&& SlotsFlow->GetState().Screen == EEvsScreen::GuildMenu && SlotsFlow->GetState().bGuildVault && SlotsFlow->GetState().GuildCursor == EvsScreenFlow::VaultSaveRow && SlotsFlow->IsHoldingGame());
+		TestTrue(FString::Printf(TEXT("保管所の「きろくする」で記録の枠の画面へ移る（%s）"), *Message), GameMode->ConfirmGuildMenu(Message)
+			&& SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && !SlotsFlow->GetState().bSlotsLoad && SlotsFlow->IsHoldingGame());
 		SlotsFlow->MoveSlotCursor(1);
 		TestTrue(FString::Printf(TEXT("↓ で 2 を選び、記録できる（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(1)));
 		TestTrue(TEXT("記録すると遊ぶ画面へ戻り、止める要求も解ける"), SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());

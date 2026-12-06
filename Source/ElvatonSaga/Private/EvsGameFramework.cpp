@@ -2687,7 +2687,6 @@ bool AEvsGameMode::GetTalkerLocationM(FName TalkerId, FVector2D& OutLocationM) c
 
 void AEvsGameMode::UpdateQuestGoals()
 {
-	UpdateTownVisit();	// 町の円に入ったら記録する（笛・フライの行き先）
 	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	if (!Quests || !Units)
@@ -2852,12 +2851,13 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	case EEvsServiceKind::SoulVault:
 	{
 		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-		if (!Flow || !Flow->OpenSaveSlots(false))
+		// 魂の保管所：まず「なにを しますか？」（きろくする・ふえにきろくする・フライをとうろくする）を出す。
+		if (!Flow || !Flow->OpenGuildMenu(Def->Id, true))
 		{
-			OutMessage = Def->Name + TEXT("：いまは記録できません");
+			OutMessage = Def->Name + TEXT("：いまは使えません");
 			return false;
 		}
-		OutMessage = Def->Name + TEXT("：どこに きろくしますか？");
+		OutMessage = Def->Name + TEXT("：なにを しますか？");
 		return true;
 	}
 	case EEvsServiceKind::Guild:
@@ -3463,69 +3463,232 @@ EEvsPlaceKind AEvsGameMode::GetCurrentPlaceKind() const
 	return EvsTravel::KindAt(Facts);
 }
 
-void AEvsGameMode::UpdateTownVisit()
+FString AEvsGameMode::GetTownName(FName TownId) const
 {
-	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
-	const FName TownId = GetCurrentTownId();
-	if (!Progress || TownId.IsNone())
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
+	return Town && !Town->Name.IsEmpty() ? Town->Name : TownId.ToString();
+}
+
+TArray<FString> AEvsGameMode::DescribeFlyTowns() const
+{
+	TArray<FString> Names;
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	if (Progress)
 	{
-		return;
-	}
-	TArray<FName> Flags;
-	Progress->GetFlags(Flags);
-	const TArray<FName> Before = Flags;
-	const bool bFirst = EvsTravel::RecordVisit(Flags, TownId);
-	if (Flags != Before)
-	{
-		Progress->SetFlags(Flags);
-	}
-	if (bFirst)
-	{
-		const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
-		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		TArray<FName> Flags;
+		Progress->GetFlags(Flags);
+		for (const FName Id : EvsTravel::FlyTowns(Flags))
 		{
-			Notice->Post(FString::Printf(TEXT("「%s」に 着いた（行ったことのある町になった）"), Town && !Town->Name.IsEmpty() ? *Town->Name : *TownId.ToString()));
+			Names.Add(GetTownName(Id));
 		}
+	}
+	return Names;
+}
+
+FString AEvsGameMode::DescribeFluteTown() const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	TArray<FName> Flags;
+	if (Progress)
+	{
+		Progress->GetFlags(Flags);
+	}
+	const FName Town = EvsTravel::FluteTown(Flags);
+	return Town.IsNone() ? FString() : GetTownName(Town);
+}
+
+namespace
+{
+	// 魂の保管所の定義（種類が違う・無ければ nullptr）。
+	const FEvsServiceDef* EvsFindVault(const UEvsMasterDataSubsystem* Master, FName VaultId)
+	{
+		const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([VaultId](const FEvsServiceDef& S) { return S.Id == VaultId; }) : nullptr;
+		return Def && Def->Kind == EEvsServiceKind::SoulVault ? Def : nullptr;
 	}
 }
 
-bool AEvsGameMode::MovePartyToTown(FName TownId)
+bool AEvsGameMode::RecordFluteAtVault(FName VaultId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const FEvsServiceDef* Vault = EvsFindVault(Master, VaultId);
+	if (!Vault || !Progress)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	const FName Town = EvsTravel::TownOfVault(Vault->Town, ScenarioOrigin + Vault->Location, TravelTowns);
+	if (Town.IsNone())
+	{
+		OutMessage = Vault->Name + TEXT("：この保管所は町の中にないので、笛に記録できない");
+		return false;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	const FName Before = EvsTravel::FluteTown(Flags);
+	EvsTravel::RecordFlute(Flags, Town);
+	Progress->SetFlags(Flags);
+	OutMessage = FString::Printf(TEXT("%s：かぜのふえに「%s」を 記録した%s"), *Vault->Name, *GetTownName(Town),
+		!Before.IsNone() && Before != Town ? *FString::Printf(TEXT("（前の記録「%s」は消えた）"), *GetTownName(Before)) : TEXT(""));
+	return true;
+}
+
+bool AEvsGameMode::RegisterFlyAtVault(FName VaultId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const FEvsServiceDef* Vault = EvsFindVault(Master, VaultId);
+	if (!Vault || !Progress)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	const FName Town = EvsTravel::TownOfVault(Vault->Town, ScenarioOrigin + Vault->Location, TravelTowns);
+	if (Town.IsNone())
+	{
+		OutMessage = Vault->Name + TEXT("：この保管所は町の中にないので、フライに登録できない");
+		return false;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	switch (EvsTravel::RegisterFly(Flags, Town))
+	{
+	case EvsTravel::ERegisterFly::Added:
+		Progress->SetFlags(Flags);
+		OutMessage = FString::Printf(TEXT("%s：フライに「%s」を 登録した（%d / %d）"), *Vault->Name, *GetTownName(Town), EvsTravel::FlyTowns(Flags).Num(), EvsTravel::MaxFlyTowns);
+		return true;
+	case EvsTravel::ERegisterFly::AlreadyRegistered:
+		OutMessage = FString::Printf(TEXT("%s：「%s」は もう フライに 登録してある"), *Vault->Name, *GetTownName(Town));
+		return false;
+	case EvsTravel::ERegisterFly::Full:
+		if (!Flow || !Flow->SwitchToFlyReplace(EvsTravel::FlyTowns(Flags).Num()))
+		{
+			OutMessage = TEXT("いまは使えません");
+			return false;
+		}
+		PendingFlyRegisterTown = Town;
+		OutMessage = FString::Printf(TEXT("登録は %d か所で いっぱい。「%s」を登録するために、どの町を 消しますか？"), EvsTravel::MaxFlyTowns, *GetTownName(Town));
+		return true;
+	case EvsTravel::ERegisterFly::NoTown:
+		break;
+	}
+	OutMessage = Vault->Name + TEXT("：町が分からない");
+	return false;
+}
+
+bool AEvsGameMode::BeginFlight(FName TownId)
 {
 	UWorld* World = GetWorld();
 	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	UEvsScreenFlowSubsystem* Flow = World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
 	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
-	if (!Units || !Town)
+	if (!Units || !Flow || !Town || bFlying)
+	{
+		return false;
+	}
+	// メニュー・ギルドの選びの中から使ったときは、それを閉じてから飛ぶ。ほかの画面（店・題名など）では飛ばない。
+	const EEvsScreen Screen = Flow->GetState().Screen;
+	if (Screen != EEvsScreen::Playing && Screen != EEvsScreen::Menu && Screen != EEvsScreen::GuildMenu)
 	{
 		return false;
 	}
 	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
-	const FVector OldLeader = Units->GetLeaderLocation();
-	FVector Dest(Town->Center.X * 100.0, Town->Center.Y * 100.0, OldLeader.Z);
-	if (Ground && Ground->HasTerrain())
+	const FVector Start = Units->GetLeaderLocation();
+	auto GroundZ = [Ground, &Start](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : Start.Z; };
+	const FVector End(Town->Center.X * 100.0, Town->Center.Y * 100.0, GroundZ(Town->Center.X * 100.0, Town->Center.Y * 100.0));
+	FlightPlan = EvsTravel::MakeFlightPlan(Start, End, GroundZ);
+	FlightCompanionZOffsetCm.Reset();
+	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
 	{
-		Dest.Z = Ground->GetGroundZ(Dest.X, Dest.Y);
+		FVector Old;
+		if (Units->GetUnitLocation(Pair.Value, Old))
+		{
+			FlightCompanionZOffsetCm.Add(Pair.Value, Old.Z - Start.Z);
+		}
 	}
-	// 主人公（足元の位置 Dest へ）。主人公のアクターのいない自動試験では、位置の記録だけを移す。
+	if (Screen == EEvsScreen::Menu)
+	{
+		Flow->CloseMenu();
+	}
+	else if (Screen == EEvsScreen::GuildMenu)
+	{
+		Flow->CloseGuildMenu();
+	}
+	if (!Flow->OpenFlight())
+	{
+		return false;
+	}
+	bFlying = true;
+	FlightElapsedSec = 0.0;
+	// 飛んでいる間はゲームを止める（世界の時計も止まる）ので、止まらない時計で進める。
+	FlightTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaSec)
+	{
+		AdvanceFlight(DeltaSec);
+		return bFlying;
+	}));
+	return true;
+}
+
+void AEvsGameMode::ApplyFlightPosition(const FVector& FeetCm)
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units)
+	{
+		return;
+	}
 	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
 	{
-		It->SetActorLocation(Dest + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+		It->SetActorLocation(FeetCm + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
 	}
-	Units->SetLeaderLocation(Dest);
-	// 同行中の仲間も一緒に。主人公の周りへ円に並べ、高さは主人公との差を保つ。
+	Units->SetLeaderLocation(FeetCm);
+	// 同行中の仲間も一緒に。主人公の周りへ円に並べ、高さは飛ぶ前の主人公との差を保つ。
 	int32 Index = 0;
 	const int32 Count = CompanionUnitByPerson.Num();
 	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
 	{
-		FVector Old;
-		if (!Units->GetUnitLocation(Pair.Value, Old))
+		const double* ZOffset = FlightCompanionZOffsetCm.Find(Pair.Value);
+		if (!ZOffset)
 		{
 			continue;
 		}
 		const double Angle = 2.0 * UE_DOUBLE_PI * static_cast<double>(Index++) / static_cast<double>(FMath::Max(Count, 1));
-		Units->SetUnitLocation(Pair.Value, FVector(Dest.X + FMath::Cos(Angle) * 300.0, Dest.Y + FMath::Sin(Angle) * 300.0, Dest.Z + (Old.Z - OldLeader.Z)));
+		Units->SetUnitLocation(Pair.Value, FVector(FeetCm.X + FMath::Cos(Angle) * 300.0, FeetCm.Y + FMath::Sin(Angle) * 300.0, FeetCm.Z + *ZOffset));
 	}
-	UpdateTownVisit();	// 着いた町を、すぐ「最後に入った町」にする
-	return true;
+}
+
+void AEvsGameMode::AdvanceFlight(double DeltaSec)
+{
+	if (!bFlying)
+	{
+		return;
+	}
+	FlightElapsedSec += FMath::Max(DeltaSec, 0.0);
+	ApplyFlightPosition(EvsTravel::FlightPosition(FlightPlan, FlightElapsedSec));
+	if (FlightElapsedSec >= FlightPlan.TotalSec())
+	{
+		EndFlight();
+	}
+}
+
+void AEvsGameMode::EndFlight()
+{
+	if (!bFlying)
+	{
+		return;
+	}
+	ApplyFlightPosition(FlightPlan.EndCm);
+	bFlying = false;
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr)
+	{
+		Flow->CloseFlight();
+	}
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		const FName Here = GetCurrentTownId();
+		Notice->Post(Here.IsNone() ? FString(TEXT("目的の場所に 着いた")) : FString::Printf(TEXT("「%s」に 着いた"), *GetTownName(Here)));
+	}
 }
 
 bool AEvsGameMode::UseTravelItem(FName ItemId, FString& OutMessage)
@@ -3536,6 +3699,11 @@ bool AEvsGameMode::UseTravelItem(FName ItemId, FString& OutMessage)
 	if (!Inventory || !Progress || Tool == EEvsTravelTool::None)
 	{
 		OutMessage = TEXT("使えません");
+		return false;
+	}
+	if (bFlying)
+	{
+		OutMessage = TEXT("いまは 飛んでいる");
 		return false;
 	}
 	// 持ち物の写しで確かめる：断ったときは、持ち物を書き換えない（品が減らない）。
@@ -3552,69 +3720,143 @@ bool AEvsGameMode::UseTravelItem(FName ItemId, FString& OutMessage)
 	}
 	TArray<FName> Flags;
 	Progress->GetFlags(Flags);
-	const FName Destination = EvsTravel::PickDestination(Flags, GetCurrentTownId());
+	const FName Destination = EvsTravel::FluteTown(Flags);
 	if (Destination.IsNone())
 	{
-		OutMessage = TEXT("かぜのふえ：飛んでいく町が まだ無い（行ったことのある別の町が要る。笛は減らない）");
+		OutMessage = TEXT("かぜのふえ：記録した町が まだ無い（魂の保管所で、笛に町を記録する。笛は減らない）");
 		return false;
 	}
-	if (!MovePartyToTown(Destination))
+	if (Destination == GetCurrentTownId())
 	{
-		OutMessage = TEXT("かぜのふえ：その町の場所が分からない（笛は減らない）");
+		OutMessage = FString::Printf(TEXT("かぜのふえ：もう記録した町「%s」の中にいる（笛は減らない）"), *GetTownName(Destination));
+		return false;
+	}
+	if (!BeginFlight(Destination))
+	{
+		OutMessage = TEXT("かぜのふえ：いまは飛べない、または記録した町の場所が分からない（笛は減らない）");
 		return false;
 	}
 	Inventory->SetState(Items);
-	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Destination](const EvsTravel::FTownSite& T) { return T.Id == Destination; });
-	OutMessage = FString::Printf(TEXT("%s。「%s」へ 飛んだ"), *OutMessage, Town && !Town->Name.IsEmpty() ? *Town->Name : *Destination.ToString());
+	OutMessage = FString::Printf(TEXT("%s。「%s」へ 飛んでいく"), *OutMessage, *GetTownName(Destination));
 	return true;
 }
 
-bool AEvsGameMode::CastFly(int32 CasterPersonId, FString& OutMessage)
+bool AEvsGameMode::PrepareFly(int32 CasterPersonId, FString& OutMessage, const FEvsSpellDef*& OutSpell, int32& OutUnitId, float& OutMp) const
 {
 	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
-	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
-	UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
-	if (!Party || !Master || !Progress || !Units)
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Party || !Master || !Units)
 	{
 		OutMessage = TEXT("使えません");
 		return false;
 	}
-	const FEvsSpellDef* Spell = Master->Get().Spells.FindByPredicate([](const FEvsSpellDef& S) { return S.Travel == FName(TEXT("Fly")); });
+	OutSpell = Master->Get().Spells.FindByPredicate([](const FEvsSpellDef& S) { return S.Travel == FName(TEXT("Fly")); });
 	const FEvsPartyMember* Caster = EvsParty::Find(Party->GetRoster(), CasterPersonId);
-	if (!Spell || !Caster)
+	if (!OutSpell || !Caster)
 	{
 		OutMessage = TEXT("フライ：唱える人かフライの定義が ありません");
 		return false;
 	}
-	const int32 UnitId = Caster->Protagonist ? Units->GetLeaderUnitId() : FindCompanionUnitId(CasterPersonId);
-	float Mp = 0.f;
+	OutUnitId = Caster->Protagonist ? Units->GetLeaderUnitId() : FindCompanionUnitId(CasterPersonId);
 	float MaxMp = 0.f;
-	if (UnitId == 0 || !Units->GetUnitMp(UnitId, Mp, MaxMp))
+	OutMp = 0.f;
+	if (OutUnitId == 0 || !Units->GetUnitMp(OutUnitId, OutMp, MaxMp))
 	{
 		OutMessage = FString::Printf(TEXT("フライ：%s は いま ワールドにいない"), *Caster->Name);
 		return false;
 	}
-	if (!EvsTravel::CanCastFly(*Caster, Master->Get().FindUnitType(Caster->UnitType), *Spell, Mp, GetCurrentPlaceKind(), OutMessage))
+	return EvsTravel::CanCastFly(*Caster, Master->Get().FindUnitType(Caster->UnitType), *OutSpell, OutMp, GetCurrentPlaceKind(), OutMessage);
+}
+
+bool AEvsGameMode::CastFly(int32 CasterPersonId, FString& OutMessage)
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const FEvsSpellDef* Spell = nullptr;
+	int32 UnitId = 0;
+	float Mp = 0.f;
+	if (!Progress || !Flow || bFlying)
+	{
+		OutMessage = TEXT("使えません");
+		return false;
+	}
+	if (!PrepareFly(CasterPersonId, OutMessage, Spell, UnitId, Mp))
 	{
 		return false;
 	}
 	TArray<FName> Flags;
 	Progress->GetFlags(Flags);
-	const FName Destination = EvsTravel::PickDestination(Flags, GetCurrentTownId());
-	if (Destination.IsNone())
+	const int32 Registered = EvsTravel::FlyTowns(Flags).Num();
+	if (Registered == 0)
 	{
-		OutMessage = TEXT("フライ：飛んでいく町が まだ無い（行ったことのある別の町が要る。MP は減らない）");
+		OutMessage = TEXT("フライ：登録した町が まだ無い（魂の保管所で、町を登録する。MP は減らない）");
 		return false;
 	}
-	if (!MovePartyToTown(Destination))
+	if (!Flow->OpenFlyTownChoice(Registered))
 	{
-		OutMessage = TEXT("フライ：その町の場所が分からない（MP は減らない）");
+		OutMessage = TEXT("フライ：いまは唱えられない（MP は減らない）");
+		return false;
+	}
+	PendingFlyCasterPerson = CasterPersonId;
+	OutMessage = TEXT("フライ：どの町へ とびますか？");
+	return true;
+}
+
+bool AEvsGameMode::ConfirmTownChoice(FString& OutMessage)
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Progress || !Flow || !Units || Flow->GetState().Screen != EEvsScreen::GuildMenu || Flow->GetState().GuildPane == EEvsGuildPane::Root)
+	{
+		return false;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	const TArray<FName> Registered = EvsTravel::FlyTowns(Flags);
+	const int32 Index = Flow->GetState().GuildCursor;
+	if (!Registered.IsValidIndex(Index))
+	{
+		OutMessage = TEXT("町を 選べません");
+		return false;
+	}
+	if (Flow->GetState().GuildPane == EEvsGuildPane::FlyTownReplace)
+	{
+		const FName Old = Registered[Index];
+		if (!EvsTravel::ReplaceFly(Flags, Old, PendingFlyRegisterTown))
+		{
+			OutMessage = TEXT("登録を 入れ替えられません");
+			return false;
+		}
+		Progress->SetFlags(Flags);
+		OutMessage = FString::Printf(TEXT("「%s」を 消して、「%s」を フライに 登録した"), *GetTownName(Old), *GetTownName(PendingFlyRegisterTown));
+		PendingFlyRegisterTown = NAME_None;
+		Flow->BackToGuildRoot();
+		return true;
+	}
+	// フライの行き先：唱えた人と、その時の MP・場所をもう一度確かめてから飛ぶ。
+	const FName Destination = Registered[Index];
+	const FEvsSpellDef* Spell = nullptr;
+	int32 UnitId = 0;
+	float Mp = 0.f;
+	if (!PrepareFly(PendingFlyCasterPerson, OutMessage, Spell, UnitId, Mp))
+	{
+		return false;
+	}
+	if (Destination == GetCurrentTownId())
+	{
+		OutMessage = FString::Printf(TEXT("フライ：もう「%s」の中にいる（MP は減らない）"), *GetTownName(Destination));
+		return false;
+	}
+	if (!BeginFlight(Destination))
+	{
+		OutMessage = TEXT("フライ：いまは飛べない、またはその町の場所が分からない（MP は減らない）");
 		return false;
 	}
 	Units->SetUnitMp(UnitId, Mp - Spell->MpCost);
-	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Destination](const EvsTravel::FTownSite& T) { return T.Id == Destination; });
-	OutMessage = FString::Printf(TEXT("%s は フライを 唱えた。「%s」へ 飛んだ"), *Caster->Name, Town && !Town->Name.IsEmpty() ? *Town->Name : *Destination.ToString());
+	PendingFlyCasterPerson = 0;
+	OutMessage = FString::Printf(TEXT("フライを 唱えた。「%s」へ 飛んでいく"), *GetTownName(Destination));
 	return true;
 }
 
@@ -3998,6 +4240,32 @@ bool AEvsGameMode::ConfirmGuildMenu(FString& OutMessage)
 	if (!Flow || Flow->GetState().Screen != EEvsScreen::GuildMenu)
 	{
 		return false;
+	}
+	if (Flow->GetState().GuildPane != EEvsGuildPane::Root)
+	{
+		return ConfirmTownChoice(OutMessage);	// フライの行き先・消す町の選び
+	}
+	if (Flow->GetState().bGuildVault)
+	{
+		// 魂の保管所：きろくする・ふえにきろくする・フライをとうろくする。
+		const FName VaultId = Flow->GetState().GuildId;
+		switch (Flow->GetState().GuildCursor)
+		{
+		case EvsScreenFlow::VaultFluteRow:
+			return RecordFluteAtVault(VaultId, OutMessage);
+		case EvsScreenFlow::VaultFlyRow:
+			return RegisterFlyAtVault(VaultId, OutMessage);
+		default:
+			break;
+		}
+		Flow->CloseGuildMenu();
+		if (!Flow->OpenSaveSlots(false))
+		{
+			OutMessage = TEXT("いまは記録できません");
+			return false;
+		}
+		OutMessage = TEXT("どこに きろくしますか？");
+		return true;
 	}
 	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildSaveRow)
 	{

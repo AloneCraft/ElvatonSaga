@@ -1557,8 +1557,15 @@ namespace
 				return Screen() == EEvsScreen::Playing && !WorldPaused() && PC && !PC->ShouldShowMouseCursor();
 			}, 0.5 });
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Vault.Name), [this, Vault]() { return M(Vault.Location); }, 150.0, 30.0));
-		Steps.Add({ TEXT("E で保管所を使うと、記録の枠の画面が開き、ゲームが止まる"),
+		Steps.Add({ TEXT("E で保管所を使うと「なにを しますか？」が出て、ゲームが止まる"),
 			[this, Potion]() { SavedPos = HeroPos(); SavedGold = Gold(); SavedPotions = ItemCount(Potion); Tap(EKeys::E); }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
+				D = FString::Printf(TEXT("画面 %d（6 ギルドの選び）・保管所 %d・選んでいる %d（0 きろくする）・止まっている %d"), (int32)Screen(), F && F->GetState().bGuildVault, F ? F->GetState().GuildCursor : -1, WorldPaused());
+				return Screen() == EEvsScreen::GuildMenu && F && F->GetState().bGuildVault && F->GetState().GuildCursor == EvsScreenFlow::VaultSaveRow && WorldPaused();
+			} });
+		Steps.Add({ TEXT("Enter で「きろくする」を選ぶと、記録の枠の画面が開き、ゲームが止まる"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[this](FString& D)
 			{
 				const UEvsScreenFlowSubsystem* F = WorldSub<UEvsScreenFlowSubsystem>();
