@@ -140,6 +140,103 @@ namespace EvsPaperMapImpl
 		Rect(Outer, Outer, S - 1 - Outer, S - 1 - Outer, 2);
 		Rect(Margin - 1, Margin - 1, S - Margin, S - Margin, 1);
 	}
+
+	// 位置だけから決まる 0〜1 の値（格子の点ごとの擬似乱数。乱数・時刻を使わない）。
+	float LatticeValue(int32 X, int32 Y, uint32 Seed)
+	{
+		uint32 H = static_cast<uint32>(X) * 374761393u + static_cast<uint32>(Y) * 668265263u + Seed * 2246822519u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		H ^= H >> 16;
+		return static_cast<float>(H & 0xffffu) / 65535.f;
+	}
+
+	// なめらかな値のゆらぎ（0〜1）。Cell は格子 1 つの大きさ［画素］。
+	float SmoothNoise(double X, double Y, double Cell, uint32 Seed)
+	{
+		const double Gx = X / FMath::Max(1.0, Cell);
+		const double Gy = Y / FMath::Max(1.0, Cell);
+		const int32 X0 = FMath::FloorToInt32(Gx);
+		const int32 Y0 = FMath::FloorToInt32(Gy);
+		const float Fx = FMath::SmoothStep(0.f, 1.f, static_cast<float>(Gx - X0));
+		const float Fy = FMath::SmoothStep(0.f, 1.f, static_cast<float>(Gy - Y0));
+		const float A = FMath::Lerp(LatticeValue(X0, Y0, Seed), LatticeValue(X0 + 1, Y0, Seed), Fx);
+		const float B = FMath::Lerp(LatticeValue(X0, Y0 + 1, Seed), LatticeValue(X0 + 1, Y0 + 1, Seed), Fx);
+		return FMath::Lerp(A, B, Fy);
+	}
+
+	// 紙の古び：折り目（縦横の折り線と両側の明暗）・しみ・縁の傷み。画像全体にかける。
+	void AgePaper(TArray<FColor>& Px, int32 S, const FEvsPaperMapSettings& Settings)
+	{
+		const int32 Cols = FMath::Clamp(Settings.FoldColumns, 0, 16);
+		const int32 Rows = FMath::Clamp(Settings.FoldRows, 0, 16);
+		const float Fold = static_cast<float>(FMath::Clamp(Settings.FoldStrength, 0.0, 1.0));
+		const float Stain = static_cast<float>(FMath::Clamp(Settings.StainStrength, 0.0, 1.0));
+		const float Wear = static_cast<float>(FMath::Clamp(Settings.EdgeWear, 0.0, 1.0));
+		if ((Fold <= 0.f || (Cols == 0 && Rows == 0)) && Stain <= 0.f && Wear <= 0.f)
+		{
+			return;
+		}
+		const double Size = static_cast<double>(S);
+		const double LineHalf = FMath::Max(1.5, Size * 0.0035);	// 暗い折り線の半分の幅
+		const double SoftFall = Size * 0.02;						// 両側の明暗の広がり
+
+		// 折り目 1 本が、画素に与える明るさの変化（1 を基準にした差）。
+		auto CreaseTerm = [&](double Along, double Across, double LinePos, int32 Index, uint32 Seed)
+		{
+			// 折り線は紙の折りぐせで、少し曲がり、濃さもむらがある。
+			const double Wobble = (SmoothNoise(Along, 0.0, Size * 0.18, Seed) - 0.5) * Size * 0.012;
+			const double D = Across + 0.5 - (LinePos + Wobble);
+			const double Ad = FMath::Abs(D);
+			const float Line = Ad < LineHalf ? static_cast<float>(1.0 - Ad / LineHalf) : 0.f;
+			const float Soft = static_cast<float>(FMath::Exp(-Ad / SoftFall));
+			const float Patchy = 0.6f + 0.6f * SmoothNoise(Along, 11.0, Size * 0.07, Seed + 5u);
+			const float Side = (D > 0.0 ? 1.f : -1.f) * ((Index & 1) ? 1.f : -1.f);	// 山折りと谷折りが交互になるように
+			return -Fold * 0.8f * Line * Patchy - Fold * 0.25f * Soft * Side;
+		};
+
+		ParallelFor(S, [&](int32 Y)
+		{
+			for (int32 X = 0; X < S; ++X)
+			{
+				const double Fx = X;
+				const double Fy = Y;
+				FColor C = Px[Y * S + X];
+				if (Fold > 0.f)
+				{
+					float Factor = 1.f;
+					for (int32 K = 1; K <= Cols; ++K)
+					{
+						Factor += CreaseTerm(Fy, Fx, Size * K / (Cols + 1), K, 101u);
+					}
+					for (int32 K = 1; K <= Rows; ++K)
+					{
+						Factor += CreaseTerm(Fx, Fy, Size * K / (Rows + 1), K, 211u);
+					}
+					Factor = FMath::Clamp(Factor, 0.4f, 1.15f);
+					C = FColor(
+						static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(C.R * Factor), 0, 255)),
+						static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(C.G * Factor), 0, 255)),
+						static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(C.B * Factor), 0, 255)), 255);
+				}
+				if (Stain > 0.f)
+				{
+					// 大きなむらと中くらいのむらを重ね、濃い所だけをしみにする。
+					const float N = 0.6f * SmoothNoise(Fx, Fy, Size * 0.22, 31u) + 0.4f * SmoothNoise(Fx, Fy, Size * 0.07, 47u);
+					const float Amount = FMath::SmoothStep(0.55f, 0.78f, N) * Stain;
+					C = Mix(C, Settings.StainColor, Amount);
+				}
+				if (Wear > 0.f)
+				{
+					// 縁に近いほど濃く。境は少しゆらぐ。
+					const double Edge = FMath::Min(FMath::Min(Fx + 0.5, Fy + 0.5), FMath::Min(Size - Fx - 0.5, Size - Fy - 0.5)) / Size;
+					const double Reach = 0.14 * (0.6 + 0.8 * SmoothNoise(Fx, Fy, Size * 0.05, 83u));
+					const float T = static_cast<float>(FMath::Clamp(1.0 - Edge / Reach, 0.0, 1.0));
+					C = Mix(C, Settings.EdgeWearColor, T * T * Wear * 1.6f);
+				}
+				Px[Y * S + X] = C;
+			}
+		});
+	}
 }
 
 int32 EvsPaperMap::ClampedImageSize(const FEvsPaperMapSettings& Settings)
@@ -386,6 +483,7 @@ FEvsPaperMapImage EvsPaperMap::Render(const FEvsPaperMapInput& Input, const FEvs
 	}
 
 	MakeBorder(Image.Pixels, S, Margin, Settings.Ink);
+	AgePaper(Image.Pixels, S, Settings);
 	return Image;
 }
 

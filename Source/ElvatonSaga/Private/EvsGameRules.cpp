@@ -1492,6 +1492,10 @@ FEvsBehaviorEditTypes EvsBehaviorEdit::MakeTypes(const TArray<FEvsUnitTypeDef>& 
 	{
 		for (const FEvsSpellDef& Spell : *SpellDefs)
 		{
+			if (!Spell.Travel.IsNone())
+			{
+				continue;	// 移動の魔法（フライ）は、戦闘の行動に選べない
+			}
 			Types.Spells.Add(Spell.Id);
 			Types.SpellNames.Add(Spell.Id, Spell.Name);
 		}
@@ -2336,7 +2340,7 @@ bool EvsScreenFlow::MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction)
 	return true;
 }
 
-bool EvsScreenFlow::OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId)
+bool EvsScreenFlow::OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId, bool bVault)
 {
 	if (State.Screen != EEvsScreen::Playing || GuildId.IsNone())
 	{
@@ -2344,7 +2348,10 @@ bool EvsScreenFlow::OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId)
 	}
 	State.Screen = EEvsScreen::GuildMenu;
 	State.GuildId = GuildId;
-	State.GuildCursor = GuildReviveRow;
+	State.GuildCursor = 0;
+	State.bGuildVault = bVault;
+	State.GuildPane = EEvsGuildPane::Root;
+	State.GuildChoiceCount = 0;
 	return true;
 }
 
@@ -2356,17 +2363,93 @@ bool EvsScreenFlow::CloseGuildMenu(FEvsScreenFlowState& State)
 	}
 	State.Screen = EEvsScreen::Playing;
 	State.GuildId = NAME_None;
-	State.GuildCursor = GuildReviveRow;
+	State.GuildCursor = 0;
+	State.bGuildVault = false;
+	State.GuildPane = EEvsGuildPane::Root;
+	State.GuildChoiceCount = 0;
 	return true;
+}
+
+int32 EvsScreenFlow::GuildRowCount(const FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::GuildMenu)
+	{
+		return 0;
+	}
+	if (State.GuildPane != EEvsGuildPane::Root)
+	{
+		return State.GuildChoiceCount;
+	}
+	return State.bGuildVault ? 3 : 4;
 }
 
 bool EvsScreenFlow::MoveGuildCursor(FEvsScreenFlowState& State, int32 Direction)
 {
-	if (State.Screen != EEvsScreen::GuildMenu || Direction == 0)
+	const int32 Count = GuildRowCount(State);
+	if (Count <= 0 || Direction == 0)
 	{
 		return false;
 	}
-	State.GuildCursor = State.GuildCursor == GuildReviveRow ? GuildSaveRow : GuildReviveRow;	// 2 つなので、どちらへ押しても入れ替わる
+	State.GuildCursor = ((State.GuildCursor + (Direction > 0 ? 1 : -1)) % Count + Count) % Count;	// 2 つのときは、どちらへ押しても入れ替わる
+	return true;
+}
+
+bool EvsScreenFlow::OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count)
+{
+	if (State.Screen != EEvsScreen::Playing || Count <= 0)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::GuildMenu;
+	State.GuildId = NAME_None;
+	State.GuildCursor = 0;
+	State.bGuildVault = false;
+	State.GuildPane = EEvsGuildPane::FlyTownCast;
+	State.GuildChoiceCount = Count;
+	return true;
+}
+
+bool EvsScreenFlow::SwitchToFlyReplace(FEvsScreenFlowState& State, int32 Count)
+{
+	if (State.Screen != EEvsScreen::GuildMenu || State.GuildId.IsNone() || State.GuildPane != EEvsGuildPane::Root || Count <= 0)
+	{
+		return false;
+	}
+	State.GuildPane = EEvsGuildPane::FlyTownReplace;
+	State.GuildChoiceCount = Count;
+	State.GuildCursor = 0;
+	return true;
+}
+
+bool EvsScreenFlow::BackToGuildRoot(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::GuildMenu || State.GuildPane == EEvsGuildPane::Root)
+	{
+		return false;
+	}
+	State.GuildPane = EEvsGuildPane::Root;
+	State.GuildChoiceCount = 0;
+	State.GuildCursor = State.bGuildVault ? EvsScreenFlow::VaultFlyRow : EvsScreenFlow::GuildFlyRow;
+	return true;
+}
+
+bool EvsScreenFlow::OpenFlight(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Playing)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Flying;
+	return true;
+}
+
+bool EvsScreenFlow::CloseFlight(FEvsScreenFlowState& State)
+{
+	if (State.Screen != EEvsScreen::Flying)
+	{
+		return false;
+	}
+	State.Screen = EEvsScreen::Playing;
 	return true;
 }
 
@@ -2881,9 +2964,9 @@ void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const TArray<FName>& Sp
 	for (const FName Id : SpellIds)
 	{
 		const FEvsSpellDef* Def = SpellDefs.FindByPredicate([Id](const FEvsSpellDef& D) { return D.Id == Id; });
-		if (!Def)
+		if (!Def || !Def->Travel.IsNone())
 		{
-			continue;
+			continue;	// 定義が無い魔法と、移動の魔法（フライ）は、戦闘の魔法の枠に入れない
 		}
 		FEvsSpellSlot Slot;
 		Slot.Id = Def->Id;
@@ -3459,5 +3542,197 @@ bool EvsTravel::TryUseItem(FEvsInventoryState& Inventory, FName ItemId, EEvsPlac
 		return false;
 	}
 	OutMessage = Tool == EEvsTravelTool::WindFlute ? TEXT("かぜのふえを 吹いた（笛は砕けた）") : TEXT("いのりのわを 使った（入った入口の外へ出る）");
+	return true;
+}
+
+int32 EvsTravel::FindTownAt(const FVector2D& PosM, const TArray<FTownSite>& Towns)
+{
+	int32 Best = INDEX_NONE;
+	double BestDistSq = 0.0;
+	for (int32 Index = 0; Index < Towns.Num(); ++Index)
+	{
+		const FTownSite& Town = Towns[Index];
+		const double DistSq = FVector2D::DistSquared(PosM, Town.Center);
+		if (Town.RadiusM > 0.0 && DistSq <= FMath::Square(Town.RadiusM) && (Best == INDEX_NONE || DistSq < BestDistSq))
+		{
+			Best = Index;
+			BestDistSq = DistSq;
+		}
+	}
+	return Best;
+}
+
+namespace
+{
+	const TCHAR* const EvsTravelFlutePrefix = TEXT("town.flute.");
+	const TCHAR* const EvsTravelFlyPrefix = TEXT("town.fly.");
+
+	FName EvsTravelFlagName(const TCHAR* Prefix, FName TownId)
+	{
+		return FName(*(FString(Prefix) + TownId.ToString()));
+	}
+
+	// 接頭辞のついた印すべてから、町の ID を取り出す（印の並びのまま）。
+	TArray<FName> EvsTravelTownsFromFlags(const TArray<FName>& Flags, const TCHAR* Prefix)
+	{
+		const FString Head(Prefix);
+		TArray<FName> Out;
+		for (const FName Flag : Flags)
+		{
+			const FString Text = Flag.ToString();
+			if (Text.StartsWith(Head))
+			{
+				Out.Add(FName(*Text.RightChop(Head.Len())));
+			}
+		}
+		return Out;
+	}
+
+	void EvsTravelRemoveFlags(TArray<FName>& Flags, const TCHAR* Prefix)
+	{
+		const FString Head(Prefix);
+		Flags.RemoveAll([&Head](const FName& Flag) { return Flag.ToString().StartsWith(Head); });
+	}
+}
+
+FName EvsTravel::TownOfVault(FName Explicit, const FVector2D& PosM, const TArray<FTownSite>& Towns)
+{
+	if (!Explicit.IsNone() && Towns.ContainsByPredicate([Explicit](const FTownSite& T) { return T.Id == Explicit; }))
+	{
+		return Explicit;
+	}
+	const int32 Index = FindTownAt(PosM, Towns);
+	return Towns.IsValidIndex(Index) ? Towns[Index].Id : NAME_None;
+}
+
+FName EvsTravel::FluteTown(const TArray<FName>& Flags)
+{
+	const TArray<FName> Found = EvsTravelTownsFromFlags(Flags, EvsTravelFlutePrefix);
+	return Found.Num() > 0 ? Found[0] : NAME_None;
+}
+
+void EvsTravel::RecordFlute(TArray<FName>& Flags, FName TownId)
+{
+	if (TownId.IsNone())
+	{
+		return;
+	}
+	EvsTravelRemoveFlags(Flags, EvsTravelFlutePrefix);	// 記録は 1 か所：上書き
+	Flags.AddUnique(EvsTravelFlagName(EvsTravelFlutePrefix, TownId));
+}
+
+TArray<FName> EvsTravel::FlyTowns(const TArray<FName>& Flags)
+{
+	TArray<FName> Out = EvsTravelTownsFromFlags(Flags, EvsTravelFlyPrefix);
+	Out.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+	return Out;
+}
+
+EvsTravel::ERegisterFly EvsTravel::RegisterFly(TArray<FName>& Flags, FName TownId)
+{
+	if (TownId.IsNone())
+	{
+		return ERegisterFly::NoTown;
+	}
+	const TArray<FName> Have = FlyTowns(Flags);
+	if (Have.Contains(TownId))
+	{
+		return ERegisterFly::AlreadyRegistered;
+	}
+	if (Have.Num() >= MaxFlyTowns)
+	{
+		return ERegisterFly::Full;
+	}
+	Flags.AddUnique(EvsTravelFlagName(EvsTravelFlyPrefix, TownId));
+	return ERegisterFly::Added;
+}
+
+bool EvsTravel::ReplaceFly(TArray<FName>& Flags, FName OldTown, FName NewTown)
+{
+	const TArray<FName> Have = FlyTowns(Flags);
+	if (OldTown.IsNone() || NewTown.IsNone() || !Have.Contains(OldTown) || Have.Contains(NewTown))
+	{
+		return false;
+	}
+	Flags.Remove(EvsTravelFlagName(EvsTravelFlyPrefix, OldTown));
+	Flags.AddUnique(EvsTravelFlagName(EvsTravelFlyPrefix, NewTown));
+	return true;
+}
+
+EvsTravel::FFlightPlan EvsTravel::MakeFlightPlan(const FVector& StartCm, const FVector& EndCm, TFunctionRef<double(double, double)> GroundZ)
+{
+	FFlightPlan Plan;
+	Plan.StartCm = StartCm;
+	Plan.EndCm = EndCm;
+	const double HorizontalCm = FVector2D::Distance(FVector2D(StartCm.X, StartCm.Y), FVector2D(EndCm.X, EndCm.Y));
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt(HorizontalCm / FlightSampleStepCm), 1, 4000);
+	double HighestGround = FMath::Max(GroundZ(StartCm.X, StartCm.Y), GroundZ(EndCm.X, EndCm.Y));
+	for (int32 Step = 0; Step <= Steps; ++Step)
+	{
+		const double Alpha = static_cast<double>(Step) / static_cast<double>(Steps);
+		HighestGround = FMath::Max(HighestGround, GroundZ(FMath::Lerp(StartCm.X, EndCm.X, Alpha), FMath::Lerp(StartCm.Y, EndCm.Y, Alpha)));
+	}
+	Plan.CruiseZCm = FMath::Max3(HighestGround, StartCm.Z, EndCm.Z) + FlightClearanceCm;
+	Plan.RiseSec = (Plan.CruiseZCm - StartCm.Z) / FlightRiseSpeedCmPerSec;
+	Plan.DescendSec = (Plan.CruiseZCm - EndCm.Z) / FlightDescendSpeedCmPerSec;
+	Plan.CruiseSec = FMath::Clamp(HorizontalCm / FlightCruiseSpeedCmPerSec, FlightMinCruiseSec, FlightMaxCruiseSec);
+	return Plan;
+}
+
+FVector EvsTravel::FlightPosition(const FFlightPlan& Plan, double ElapsedSec)
+{
+	double T = FMath::Clamp(ElapsedSec, 0.0, Plan.TotalSec());
+	if (T <= Plan.RiseSec)
+	{
+		const double Alpha = Plan.RiseSec > 0.0 ? T / Plan.RiseSec : 1.0;
+		return FVector(Plan.StartCm.X, Plan.StartCm.Y, FMath::Lerp(Plan.StartCm.Z, Plan.CruiseZCm, Alpha));
+	}
+	T -= Plan.RiseSec;
+	if (T <= Plan.CruiseSec)
+	{
+		const double Alpha = Plan.CruiseSec > 0.0 ? T / Plan.CruiseSec : 1.0;
+		return FVector(FMath::Lerp(Plan.StartCm.X, Plan.EndCm.X, Alpha), FMath::Lerp(Plan.StartCm.Y, Plan.EndCm.Y, Alpha), Plan.CruiseZCm);
+	}
+	T -= Plan.CruiseSec;
+	const double Alpha = Plan.DescendSec > 0.0 ? FMath::Clamp(T / Plan.DescendSec, 0.0, 1.0) : 1.0;
+	return FVector(Plan.EndCm.X, Plan.EndCm.Y, FMath::Lerp(Plan.CruiseZCm, Plan.EndCm.Z, Alpha));
+}
+
+bool EvsTravel::FlyLearned(const TArray<FName>& Flags)
+{
+	return Flags.Contains(FName(TEXT("magic.fly")));
+}
+
+void EvsTravel::LearnFly(TArray<FName>& Flags)
+{
+	Flags.AddUnique(FName(TEXT("magic.fly")));
+}
+
+bool EvsTravel::CanCastFly(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError)
+{
+	if (Spell.Travel != FName(TEXT("Fly")))
+	{
+		OutError = TEXT("フライではありません");
+		return false;
+	}
+	if (Caster.State != EEvsMemberState::Active)
+	{
+		OutError = FString::Printf(TEXT("%s は いま 魔法を 唱えられない"), *Caster.Name);
+		return false;
+	}
+	if (!bLearned)
+	{
+		OutError = TEXT("フライを まだ 手に入れていない（フライのまきものを拾うと、全員が唱えられる）");
+		return false;
+	}
+	if (!CanUse(EEvsTravelTool::Fly, Kind, OutError))
+	{
+		return false;
+	}
+	if (CurrentMp < Spell.MpCost)
+	{
+		OutError = FString::Printf(TEXT("MP が足りない（フライは %d 要る）"), FMath::CeilToInt(Spell.MpCost));
+		return false;
+	}
 	return true;
 }

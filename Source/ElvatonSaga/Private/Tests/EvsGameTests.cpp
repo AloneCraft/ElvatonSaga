@@ -488,7 +488,8 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
 			&& Zena->Attack == 110.f && Zena->Defense == 145.f && Zena->Agility == 110.f && Zena->Character);
 		// 魔法（DEC-213）：ゼナはフレア・ザン・メタフレア・メタザン、神官はフレアとストップ。
-		TestEqual(TEXT("魔法の定義は 8 つ（フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ・タイフーン。DEC-218・229）"), Data.Spells.Num(), 8);
+		TestEqual(TEXT("魔法の定義は 9 つ（戦闘の 8 つ：フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ・タイフーン。DEC-218・229。と、移動のフライ）"), Data.Spells.Num(), 9);
+		TestEqual(TEXT("戦闘の魔法は 8 つ（移動のフライは数えない）"), Data.Spells.FilterByPredicate([](const FEvsSpellDef& S) { return S.Travel.IsNone(); }).Num(), 8);
 		{
 			// タイフーン（DEC-229 の (12)）：敵 1 人にいちばん強い魔法（威力【仮】5）。メタサンダーは大勢向けのまま。
 			const FEvsSpellDef* Typhoon = Data.FindSpell(TEXT("typhoon"));
@@ -784,7 +785,8 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 		const FEvsPartyMember* Protagonist = EvsParty::FindProtagonist(Party->GetRoster());
 		TestTrue(TEXT("主人公に経験値が入り、レベルが上がっている（0 から始まる。DEC-213）"), Protagonist && Protagonist->Level > 0);
 		TestTrue(TEXT("音の要求が出ている"), Audio->GetRequestCount() > 0);
-		TestFalse(TEXT("音のスタブは「鳴った」と返さない"), Audio->RequestCue(TEXT("Test")));
+		AddExpectedMessage(TEXT("に当てた音がありません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+		TestFalse(TEXT("audio.json に無い出来事は「鳴った」と返さない"), Audio->RequestCue(TEXT("Test")));
 
 		// 回復薬：主人公のアクターがいないので使えない。持ち物は減らない。
 		FString PotionMessage;
@@ -871,6 +873,7 @@ bool FEvsGameScreenFlowTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("ギルドの選択を開ける"), EvsScreenFlow::OpenGuildMenu(Slots, TEXT("guild_a")) && Slots.Screen == EEvsScreen::GuildMenu && Slots.GuildCursor == EvsScreenFlow::GuildReviveRow);
 		TestFalse(TEXT("ギルドの選択では遊びの入力を受けない"), EvsScreenFlow::AllowsGameplayInput(Slots));
 		TestTrue(TEXT("↓ で「きろくする」"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildSaveRow);
+		TestTrue(TEXT("↓ で「ふえにきろくする」、さらに「フライをとうろくする」（4 行）"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildFluteRow && EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildFlyRow);
 		TestTrue(TEXT("↓ でまた「いきかえらせる」"), EvsScreenFlow::MoveGuildCursor(Slots, 1) && Slots.GuildCursor == EvsScreenFlow::GuildReviveRow);
 		TestTrue(TEXT("閉じると遊びへ戻る"), EvsScreenFlow::CloseGuildMenu(Slots) && Slots.Screen == EEvsScreen::Playing && Slots.GuildId.IsNone());
 		TestFalse(TEXT("遊んでいる間は題名へ戻れない（メニューの設定から戻る）"), EvsScreenFlow::ReturnToTitle(Slots));
@@ -1795,8 +1798,10 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Esc（閉じる）でギルドを出ると遊びへ戻る"), SlotsFlow->CloseGuildMenu() && SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());
 
 		// たましいのほかんじょ（DEC-186）：枠を選んで記録する。題名へ戻り、つづきからその枠を選ぶと、記録したときに戻る。
-		TestTrue(FString::Printf(TEXT("保管所を使うと記録の枠の画面が開き、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("vault_a"), Message)
-			&& SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && SlotsFlow->IsHoldingGame());
+		TestTrue(FString::Printf(TEXT("保管所を使うと「なにを しますか？」（きろくする・ふえにきろくする・フライをとうろくする）が開き、ゲームを止める（%s）"), *Message), GameMode->UseService(TEXT("vault_a"), Message)
+			&& SlotsFlow->GetState().Screen == EEvsScreen::GuildMenu && SlotsFlow->GetState().bGuildVault && SlotsFlow->GetState().GuildCursor == EvsScreenFlow::VaultSaveRow && SlotsFlow->IsHoldingGame());
+		TestTrue(FString::Printf(TEXT("保管所の「きろくする」で記録の枠の画面へ移る（%s）"), *Message), GameMode->ConfirmGuildMenu(Message)
+			&& SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && !SlotsFlow->GetState().bSlotsLoad && SlotsFlow->IsHoldingGame());
 		SlotsFlow->MoveSlotCursor(1);
 		TestTrue(FString::Printf(TEXT("↓ で 2 を選び、記録できる（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(1)));
 		TestTrue(TEXT("記録すると遊ぶ画面へ戻り、止める要求も解ける"), SlotsFlow->GetState().Screen == EEvsScreen::Playing && !SlotsFlow->IsHoldingGame());

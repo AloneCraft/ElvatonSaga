@@ -5,7 +5,11 @@
 #include "EvsGameTypes.h"
 #include "EvsBehavior.h"
 #include "EvsGameRules.h"
+#include "EvsAudioTypes.h"
 #include "EvsGameSubsystems.generated.h"
+
+class UAudioComponent;
+class USoundWave;
 
 // ゲームを通して1つずつある仕組み（レベルをまたいで残る）。
 // 決まりごとは EvsGameRules の関数にあり、ここは状態を持って知らせるだけにする。
@@ -24,6 +28,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	FEvsBattleTalkFile BattleTalk;
 	TArray<FEvsSpellDef> Spells;	// 魔法の定義（DEC-213）
 	FEvsGrowthTable Growth;			// 主人公の必要経験値と傭兵の階級の表（hero_level.json・mercenary_ranks.json。原作の値）
+	FEvsAudioFile Audio;			// 出来事 → 音、場面 → 曲、音 → ファミコン風の譜（audio.json。仕様書 17）
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
 	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);
@@ -347,19 +352,77 @@ private:
 	bool bHasUndo = false;
 };
 
-// 【スタブ】音（仕様書 17）。鳴らす要求を受けるが、まだ鳴らない。
-// 未実装：音の再生、同時発音の制御、音量の設定。
-// 置き換える条件：音の素材と、音を作り込む段階に入るとき。
+// 鳴らしている効果音 1 つ（終わる時刻は、手続き型の音が自分では終わらないのを防ぐ見張りに使う）。
+USTRUCT()
+struct FEvsActiveSfx
+{
+	GENERATED_BODY()
+	UPROPERTY() TObjectPtr<UAudioComponent> Component = nullptr;
+	double EndTime = 0.0;
+};
+
+// 音（仕様書 17）。ゲームの出来事の名前（PlayerAttack・BattleStart など。EvsAudio::RequiredEvents）から、
+// audio.json の表で音の名前を引き、ファミコン風の合成音（EvsChiptune）を手続き型の音（USoundWaveProcedural）へ流して鳴らす。
+// 曲は場面（地上・町・戦闘）で切り替え、最後まで鳴ったら繰り返す。音量は設定の全体・曲・効果音が効く。
+// 【仮】曲と効果音の譜は、素材が決まるまでの控えめな仮の譜（audio.json の status が provisional のもの）。
+// 音を出す装置が無い環境（-nosound・画面なしの試験）では、鳴らせなかったことを false で返す。選んだ曲の名前などの状態は、装置が無くても変わる。
 UCLASS()
 class ELVATONSAGA_API UEvsAudioSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 public:
-	// 鳴らせたら true。いまは常に false を返す（鳴ったことにしない）。
-	bool RequestCue(FName Cue);
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	// 出来事の音を鳴らす。実際に鳴らせたら true。知らない出来事・音量 0・音を出す装置が無いときは false（鳴ったことにしない）。
+	// BattleStart・BattleEnd は、鳴らせるかにかかわらず場面（戦闘かどうか）を切り替え、曲を替える。
+	bool RequestCue(FName Event);
 	int32 GetRequestCount() const { return RequestCount; }
 
+	// 町の中にいるか（場面を地上と町で切り替える）。
+	void SetPlace(bool bInTown);
+	// いまの場面（Field・Town・Battle）と、その場面の曲の名前（装置が無くても決まる）。
+	FName GetScene() const { return EvsAudio::SceneOf(bInBattle, bInTown); }
+	FName GetCurrentMusic() const { return CurrentMusic; }
+	// 曲が装置で実際に鳴っているか。
+	bool IsMusicPlaying() const;
+	// 設定の音量を、鳴っている曲へ反映する（設定が変わるたびに呼ばれる）。音量 0 の間は曲を止め、上げると頭から鳴らし直す。
+	void RefreshVolumes();
+	// 音を出す装置があるか。
+	static bool HasOutputDevice();
+
+	// 音の出どころ。素材（Quartz など）が取り込み済みで読めれば Asset、無い・読めなければ譜の合成 Chip（素材が無いことは、読めなかった最初の 1 回だけ記録に出す）。
+	// 知らない音の名前は None。装置が無くても答える。
+	EvsAudio::ESource GetSourceFor(FName CueId);
+	// 最後に実際に鳴らした効果音・いま鳴っている曲の出どころ（鳴らしていなければ None）。
+	EvsAudio::ESource GetLastSfxSource() const { return LastSfxSource; }
+	EvsAudio::ESource GetMusicSource() const { return MusicSource; }
+
 private:
-	TSet<FName> LoggedCues;
+	using FPcmPtr = TSharedPtr<const TArray<int16>, ESPMode::ThreadSafe>;
+
+	const FEvsAudioFile* GetAudioData() const;
+	// 譜から作った波形（音量 1）。同じ音は作り直さない。作れなければ null。
+	FPcmPtr GetPcm(const FEvsAudioCueDef& Cue);
+	// 音の素材を読む（読めなければ null。結果は覚える）。
+	USoundWave* LoadAsset(const FEvsAudioCueDef& Cue);
+	bool PlaySfx(const FEvsAudioCueDef& Cue);
+	void UpdateMusic();
+	void StartMusic();
+	void StopMusic();
+	void PruneSfx(double Now);
+
+	TMap<FName, FPcmPtr> PcmCache;
+	UPROPERTY() TArray<FEvsActiveSfx> ActiveSfx;	// 鳴らしている効果音（音の部品が片付けられないよう、持っておく）
+	TSet<FName> LoggedProblems;
+	UPROPERTY() TObjectPtr<UAudioComponent> MusicComponent;
+	UPROPERTY() TMap<FName, TObjectPtr<USoundWave>> AssetCache;	// 読んだ素材（読めなかった音は null で覚える）
+	TMap<FName, double> LastSfxTime;	// 同じ効果音を立て続けに鳴らさないための時刻
+	EvsAudio::ESource LastSfxSource = EvsAudio::ESource::None;
+	EvsAudio::ESource MusicSource = EvsAudio::ESource::None;
+	FDelegateHandle SettingsChangedHandle;
+	FName CurrentMusic;
 	int32 RequestCount = 0;
+	bool bInBattle = false;
+	bool bInTown = false;
 };

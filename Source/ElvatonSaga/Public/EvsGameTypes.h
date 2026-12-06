@@ -68,6 +68,9 @@ struct ELVATONSAGA_API FEvsItemDef
 	// まきもの（消耗品）：使うと覚える魔法（spells.json の id。DEC-224）。空なら、まきものではない。
 	// 覚えられる職業は Jobs で決める（空なら誰でも）。
 	UPROPERTY() FName LearnSpell;
+	// 移動の魔法の品（フライ。原作の ROM どおり、拾うとパーティー全体の印が立ち、誰でも唱えられる。DEC-229 の (4)）：その魔法の移動の種類（"Fly"）。空なら、移動の魔法の品ではない。
+	// 持ち物には残り、持ち物の画面で選ぶと唱える（選ぶ画面を出す）。売れない（値段 0）。
+	UPROPERTY() FName GrantsTravel;
 };
 
 // 戦闘の「はなす」の台詞（DEC-176。GameData/battle_talk.json）。
@@ -112,6 +115,8 @@ struct ELVATONSAGA_API FEvsSpellDef
 	UPROPERTY() float StatusSec = 0.f;
 	UPROPERTY() float StatusMagnitude = 0.f;
 	UPROPERTY() float MpCost = 0.f;
+	// 移動の魔法（フライ）なら "Fly"。戦闘では使わないので、魔法の枠にも行動の選び肢にも入れない（DEC-229 の (4)）。空なら戦闘の魔法。
+	UPROPERTY() FName Travel;
 };
 
 USTRUCT()
@@ -378,6 +383,11 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() TArray<FName> Items;	// 店：売る物の並び
 	UPROPERTY() int32 Price = 0;		// 宿：泊まる値段。ギルド：1 人を生き返らせる値段
 	UPROPERTY() TArray<int32> People;	// 雇い場：雇える人の並び（人物ID）
+	// 魂の保管所：この保管所がある町の ID（世界の町の ID）。空なら、保管所の位置を含む町。どちらも町でなければ、町は登録できない（DEC-214）。
+	UPROPERTY() FName Town;
+	// 真なら、Location を「始めの町の広場の中心からのずれ（m）」として置く（世界のレベルに始めの町があるとき。無ければ、ふだんどおり場面の基準から）。
+	// 仮の置き場所：町ができるまで、魂の保管所を始めの町の円の中へ置くのに使う（利用者の決定 2026-12-06。DEC-231 と同じ扱い）。
+	UPROPERTY() bool AtStartTown = false;
 };
 
 // 状況で変わる台詞（仕様書 03.05。DEC-185）。RequiresFlag の印が立っていれば、ふだんの台詞の代わりにこれを出す。
@@ -540,7 +550,7 @@ struct ELVATONSAGA_API FEvsSettings
 	GENERATED_BODY()
 
 	UPROPERTY() int32 Version = 1;
-	UPROPERTY() int32 MasterVolume = 100;	// 0〜100（10 刻み）。【暫定】音はまだ鳴らないので、値を覚えるだけ
+	UPROPERTY() int32 MasterVolume = 100;	// 0〜100（10 刻み）。UEvsAudioSubsystem が EvsAudio::Gain で全体 × 曲／効果音として使う
 	UPROPERTY() int32 MusicVolume = 80;
 	UPROPERTY() int32 SfxVolume = 80;
 	UPROPERTY() int32 TextSize = 0;			// 0 ふつう・1 大きい・2 とても大きい

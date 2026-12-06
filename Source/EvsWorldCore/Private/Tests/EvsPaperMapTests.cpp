@@ -47,6 +47,40 @@ namespace
 	{
 		return A.R == B.R && A.G == B.G && A.B == B.B;
 	}
+
+	// 紙の古び（折り目・しみ・縁の傷み）で少し明暗がつくので、色の一致は「各色が近い」で見る。
+	bool EvsPaperMapTestNearColor(const FColor& A, const FColor& B, int32 Tolerance = 40)
+	{
+		return FMath::Abs(static_cast<int32>(A.R) - B.R) <= Tolerance && FMath::Abs(static_cast<int32>(A.G) - B.G) <= Tolerance && FMath::Abs(static_cast<int32>(A.B) - B.B) <= Tolerance;
+	}
+
+	// 紙だけの絵（高さなし）で、古びを切り替えられる設定。
+	FEvsPaperMapSettings EvsPaperMapTestPaperOnly(bool bFold, bool bStain, bool bWear)
+	{
+		FEvsPaperMapSettings Settings;
+		Settings.ImageSize = 512;
+		if (!bFold) { Settings.FoldStrength = 0.0; }
+		if (!bStain) { Settings.StainStrength = 0.0; }
+		if (!bWear) { Settings.EdgeWear = 0.0; }
+		return Settings;
+	}
+
+	// 一部の画素の明るさ（赤・緑・青の合計）の平均。
+	double EvsPaperMapTestPatchBrightness(const FEvsPaperMapImage& Image, int32 X0, int32 Y0, int32 X1, int32 Y1)
+	{
+		double Sum = 0.0;
+		int32 Count = 0;
+		for (int32 Y = Y0; Y <= Y1; ++Y)
+		{
+			for (int32 X = X0; X <= X1; ++X)
+			{
+				const FColor C = Image.Pixels[Y * Image.Width + X];
+				Sum += static_cast<int32>(C.R) + C.G + C.B;
+				++Count;
+			}
+		}
+		return Count > 0 ? Sum / Count : 0.0;
+	}
 }
 
 // (a) 決まった入力から、いつも同じ画素になる。文書から作る経路（高さの計算・並列の計算を含む）でも同じ。
@@ -107,7 +141,7 @@ bool FEvsCorePaperMapColorsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("水は青っぽい（青が赤より大きい）"), Water.B > Water.R + 10);
 	TestTrue(TEXT("川は青っぽい"), River.B > River.R + 10);
 	TestTrue(TEXT("陸は紙の色（赤が青より大きい）"), Land.R > Land.B + 10);
-	TestTrue(TEXT("町の円の真ん中は、設定の町の色"), SameColor(Town, Settings.TownFill));
+	TestTrue(TEXT("町の円の真ん中は、設定の町の色に近い（紙の古びで少し明暗がつく）"), EvsPaperMapTestNearColor(Town, Settings.TownFill) && !EvsPaperMapTestNearColor(Town, Land));
 	TestFalse(TEXT("縁の余白は水の色と違う"), SameColor(Margin, Water));
 	TestTrue(TEXT("縁の余白は紙の色（赤が青より大きい）"), Margin.R > Margin.B + 10);
 
@@ -158,7 +192,7 @@ bool FEvsCorePaperMapPartialTest::RunTest(const FString& Parameters)
 	Settings.ImageSize = 256;
 	const FEvsPaperMapImage WithTown = EvsPaperMap::Bake(OneTown, Settings);
 	TestTrue(TEXT("町が 1 つだけの文書でも焼ける"), WithTown.Pixels.Num() == 256 * 256);
-	TestTrue(TEXT("町の円が描かれる"), SameColor(PixelAtWorld(WithTown, Settings, 4032.0, 300.0, -400.0), Settings.TownFill));
+	TestTrue(TEXT("町の円が描かれる"), EvsPaperMapTestNearColor(PixelAtWorld(WithTown, Settings, 4032.0, 300.0, -400.0), Settings.TownFill));
 
 	// 街道は「町の中心 → 経由点 → 町の中心」。片方の町が無い接続は飛ばす（作りかけの接続で落ちない）。
 	FEvsTownDef Town2;
@@ -200,6 +234,78 @@ bool FEvsCorePaperMapPartialTest::RunTest(const FString& Parameters)
 	Tiny.ImageSize = -5;
 	TestEqual(TEXT("画像の一辺の下限は 64"), EvsPaperMap::ClampedImageSize(Tiny), 64);
 	TestEqual(TEXT("下限でも画像ができる"), EvsPaperMap::Render(MakeHalfSeaInput(), Tiny).Pixels.Num(), 64 * 64);
+	return true;
+}
+
+// (e) 折り目：折り線の上は、紙の真ん中（折り目と折り目の間）より暗い。折り目を無効にすると同じ場所の差は消える。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCorePaperMapFoldTest, "Evs.Core.PaperMap.Fold", EvsPaperMapTestFlags)
+bool FEvsCorePaperMapFoldTest::RunTest(const FString& Parameters)
+{
+	const FEvsPaperMapInput Blank;	// 高さなし：紙と枠だけ
+	const FEvsPaperMapSettings Folded = EvsPaperMapTestPaperOnly(true, false, false);
+	const FEvsPaperMapImage Image = EvsPaperMap::Render(Blank, Folded);
+	// 縦の折り線は、横を 3 等分する位置（x = 512 / 3 ≒ 171）の近く。折りぐせの曲がりを見込み、幅を持たせて走査する。
+	double DarkestOnLine = 1.0e9;
+	for (int32 X = 150; X <= 195; ++X)
+	{
+		DarkestOnLine = FMath::Min(DarkestOnLine, EvsPaperMapTestPatchBrightness(Image, X, 250, X, 262));
+	}
+	const double Middle = EvsPaperMapTestPatchBrightness(Image, 236, 236, 276, 276);	// 折り線から離れた紙の真ん中（縦横とも 171 と 341 の間）
+	TestTrue(TEXT("縦の折り線の上は、紙の真ん中より暗い"), DarkestOnLine < Middle - 25.0);
+
+	// 横の折り線も同じ。
+	double DarkestOnRow = 1.0e9;
+	for (int32 Y = 150; Y <= 195; ++Y)
+	{
+		DarkestOnRow = FMath::Min(DarkestOnRow, EvsPaperMapTestPatchBrightness(Image, 250, Y, 262, Y));
+	}
+	TestTrue(TEXT("横の折り線の上も、紙の真ん中より暗い"), DarkestOnRow < Middle - 25.0);
+
+	// 折り目を無効にした絵では、同じ場所に暗い線が出ない。
+	const FEvsPaperMapImage Flat = EvsPaperMap::Render(Blank, EvsPaperMapTestPaperOnly(false, false, false));
+	double DarkestFlat = 1.0e9;
+	for (int32 X = 150; X <= 195; ++X)
+	{
+		DarkestFlat = FMath::Min(DarkestFlat, EvsPaperMapTestPatchBrightness(Flat, X, 250, X, 262));
+	}
+	TestTrue(TEXT("折り目なしなら、同じ場所は紙の真ん中と同じ程度の明るさ"), DarkestFlat > EvsPaperMapTestPatchBrightness(Flat, 236, 236, 276, 276) - 12.0);
+	TestFalse(TEXT("折り目の有無で絵が変わる"), Image.Pixels == Flat.Pixels);
+
+	// 折り目の本数 0 なら、折り目の強さがあっても線は引かれない。
+	FEvsPaperMapSettings NoLines = Folded;
+	NoLines.FoldColumns = 0;
+	NoLines.FoldRows = 0;
+	TestTrue(TEXT("本数 0 の絵は、折り目なしの絵と同じ"), EvsPaperMap::Render(Blank, NoLines).Pixels == Flat.Pixels);
+	return true;
+}
+
+// (f) 縁の傷み：縁は紙の真ん中より暗い。傷みを無効にすると縁の画素が明るくなる。しみは位置だけで決まり、紙を変える。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCorePaperMapAgingTest, "Evs.Core.PaperMap.Aging", EvsPaperMapTestFlags)
+bool FEvsCorePaperMapAgingTest::RunTest(const FString& Parameters)
+{
+	const FEvsPaperMapInput Blank;
+	const FEvsPaperMapSettings Worn = EvsPaperMapTestPaperOnly(false, false, true);
+	const FEvsPaperMapImage WornImage = EvsPaperMap::Render(Blank, Worn);
+	const FEvsPaperMapImage CleanImage = EvsPaperMap::Render(Blank, EvsPaperMapTestPaperOnly(false, false, false));
+	const double WornEdge = EvsPaperMapTestPatchBrightness(WornImage, 0, 200, 3, 300);
+	const double WornCenter = EvsPaperMapTestPatchBrightness(WornImage, 236, 236, 276, 276);
+	TestTrue(TEXT("縁は紙の真ん中より暗い"), WornEdge < WornCenter - 40.0);
+	TestTrue(TEXT("傷みを無効にすると、縁は明るくなる"), EvsPaperMapTestPatchBrightness(CleanImage, 0, 200, 3, 300) > WornEdge + 40.0);
+	TestTrue(TEXT("傷みは真ん中にはほとんど及ばない"), FMath::Abs(EvsPaperMapTestPatchBrightness(CleanImage, 236, 236, 276, 276) - WornCenter) < 12.0);
+
+	// しみ：入れると絵が変わるが、同じ設定ならいつも同じ画素（位置だけで決まる）。
+	const FEvsPaperMapSettings Stained = EvsPaperMapTestPaperOnly(false, true, false);
+	const FEvsPaperMapImage S1 = EvsPaperMap::Render(Blank, Stained);
+	const FEvsPaperMapImage S2 = EvsPaperMap::Render(Blank, Stained);
+	TestTrue(TEXT("しみつきでも、同じ入力から同じ画素"), S1.Pixels == S2.Pixels);
+	TestFalse(TEXT("しみを入れると絵が変わる"), S1.Pixels == CleanImage.Pixels);
+
+	// 古びを全部入れた既定の設定でも決定的で、絵の大きさが変わらない。
+	FEvsPaperMapSettings Defaults;
+	Defaults.ImageSize = 256;
+	const FEvsPaperMapImage D1 = EvsPaperMap::Render(MakeHalfSeaInput(), Defaults);
+	const FEvsPaperMapImage D2 = EvsPaperMap::Render(MakeHalfSeaInput(), Defaults);
+	TestTrue(TEXT("既定の古びつきでも、同じ入力から同じ画素"), D1.Pixels == D2.Pixels && D1.Pixels.Num() == 256 * 256);
 	return true;
 }
 

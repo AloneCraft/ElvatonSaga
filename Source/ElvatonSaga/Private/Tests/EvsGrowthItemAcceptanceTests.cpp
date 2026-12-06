@@ -916,9 +916,10 @@ bool FEvsGiSpellLearnAcceptTest::RunTest(const FString& Parameters)
 	// 09.05.01.01：どの魔法の定義も、効き目（被害か状態異常）と数値が正しい。種類が持つ魔法はどれも定義にあり、8 つまで。
 	for (const FEvsSpellDef& Spell : Data.Spells)
 	{
-		TestTrue(*FString::Printf(TEXT("魔法 %s：名前と数値が正しく、被害か状態異常のどちらかを持つ"), *Spell.Id.ToString()),
+		// 移動の魔法（フライ）は戦闘で使わないので、被害も状態異常も持たなくてよい（移動の種類を持つ）。
+		TestTrue(*FString::Printf(TEXT("魔法 %s：名前と数値が正しく、被害か状態異常か移動のどれかを持つ"), *Spell.Id.ToString()),
 			!Spell.Name.IsEmpty() && Spell.Power >= 0.f && Spell.MpCost >= 0.f && Spell.RangeM > 0.f && Spell.RadiusM > 0.f && Spell.CooldownSec > 0.f
-			&& (Spell.Power > 0.f || Spell.Status != EEvsStatusKind::None));
+			&& (Spell.Power > 0.f || Spell.Status != EEvsStatusKind::None || !Spell.Travel.IsNone()));
 	}
 	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
 	{

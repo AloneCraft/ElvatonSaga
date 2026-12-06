@@ -829,6 +829,13 @@
       ]
     },
     {
+      "id": "scroll_fly",
+      "name": "フライのまきもの",
+      "kind": "Consumable",
+      "price": 0,
+      "grantsTravel": "Fly"
+    },
+    {
       "id": "tool_inori_no_wa",
       "name": "いのりのわ",
       "kind": "Consumable",
