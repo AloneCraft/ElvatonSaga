@@ -78,6 +78,32 @@ class PackageInspectTest(unittest.TestCase):
         code, text = run('inspect', self.pkg, '--project-root', self.project, '--engine-root', self.engine)
         self.assertEqual(code, 0, text)
 
+    # --- zip にまとめる（利用者の決定 2026-12-06）---
+    def test_zip_holds_package_under_top_folder_and_is_stable(self):
+        import zipfile
+        first = os.path.join(self.out, 'a.zip')
+        second = os.path.join(self.out, 'b.zip')
+        code, text = run('zip', os.path.dirname(self.pkg), '--out', first, '--project-root', self.project)
+        self.assertEqual(code, 0, text)
+        with zipfile.ZipFile(first) as z:
+            names = z.namelist()
+            self.assertIn('ElvatonSaga/ElvatonSaga.exe', names)
+            self.assertIn('ElvatonSaga/ElvatonSaga/GameData/items.json', names)
+            self.assertEqual(z.read('ElvatonSaga/ElvatonSaga/GameData/items.json').decode('utf-8'), self.gd['items.json'])
+            self.assertTrue(all(n.startswith('ElvatonSaga/') for n in names))
+        code, text = run('zip', os.path.dirname(self.pkg), '--out', second, '--project-root', self.project)
+        self.assertEqual(code, 0, text)
+        with open(first, 'rb') as a, open(second, 'rb') as b:
+            self.assertEqual(a.read(), b.read(), '同じ中身なら同じ zip')
+
+    def test_zip_refuses_failed_package(self):
+        os.remove(os.path.join(self.pkg, 'ElvatonSaga', 'GameData', 'items.json'))
+        out = os.path.join(self.out, 'bad.zip')
+        code, text = run('zip', os.path.dirname(self.pkg), '--out', out, '--project-root', self.project)
+        self.assertEqual(code, 1, text)
+        self.assertIn('zip は作りません', text)
+        self.assertFalse(os.path.exists(out))
+
     # --- 欠けている ---
     def test_missing_files_are_named(self):
         cases = [

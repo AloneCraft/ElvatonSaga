@@ -33,10 +33,12 @@ import platform
 import re
 import subprocess
 import sys
+import zipfile
 
 SCHEMA = 1
 PROJECT_NAME = 'ElvatonSaga'
 EXE = PROJECT_NAME + '.exe'
+ZIP_TOP = PROJECT_NAME
 
 # 配布物に必ず要る GameData の JSON（プロジェクトの GameData にあるものは、さらに全部要る）。
 CORE_GAMEDATA = [
@@ -308,6 +310,37 @@ def cmd_diff(args):
     return 1 if diffs else 0
 
 
+def cmd_zip(args):
+    """検査に合格した配布物だけを 1 つの zip にまとめる（利用者の決定 2026-12-06「zip にまとめて配る」）。
+    zip の中は「ElvatonSaga/」の下に並ぶ。展開して ElvatonSaga/ElvatonSaga.exe を起動する。
+    同じ中身なら同じ zip になるよう、並びは相対パス順、時刻は固定（1980-01-01）。"""
+    root = find_package_root(args.package)
+    if root is None:
+        print('配布物の置き場に %s がありません：%s' % (EXE, args.package))
+        return 1
+    out_path = os.path.abspath(args.out)
+    rows = list_files(root, skip=[out_path])
+    errors, _warnings = inspect_files(root, rows, args.config, args.platform, os.path.abspath(args.project_root))
+    if errors:
+        for e in errors:
+            print('  失敗：%s' % e)
+        print('検査に通らないので、zip は作りません')
+        return 1
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    temp_path = out_path + '.part'
+    with zipfile.ZipFile(temp_path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for rel, _size, _digest, _mtime in rows:
+            info = zipfile.ZipInfo(ZIP_TOP + '/' + rel, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            with open(os.path.join(root, rel), 'rb') as src, z.open(info, 'w') as dst:
+                for chunk in iter(lambda: src.read(1024 * 1024), b''):
+                    dst.write(chunk)
+    os.replace(temp_path, out_path)
+    print('zip を作りました：%s（ファイル %d 個、%.1f MB）' % (out_path, len(rows), os.path.getsize(out_path) / 1048576.0))
+    return 0
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -330,6 +363,13 @@ def main(argv=None):
     d.add_argument('a')
     d.add_argument('b')
     d.set_defaults(func=cmd_diff)
+    z = sub.add_parser('zip')
+    z.add_argument('package')
+    z.add_argument('--out', required=True)
+    z.add_argument('--config', choices=['Development', 'Shipping'], default='Development')
+    z.add_argument('--platform', default='Win64')
+    z.add_argument('--project-root', default=os.path.dirname(here))
+    z.set_defaults(func=cmd_zip)
     try:
         args = parser.parse_args(argv)
     except SystemExit as e:

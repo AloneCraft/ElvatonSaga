@@ -22,6 +22,10 @@ if not "%RESULT%"=="0" goto inspected
 rem Inspect the output: required files present, no dev-only files or dev launch flags (Tools\package_inspect.py). Fails the package on a problem.
 python -I "%~dp0package_inspect.py" inspect "%OUT%" --config Development --out "%~dp0..\Work\Logs\package_manifest.json" --report "%~dp0..\Work\Logs\package_inspect_latest.txt"
 if errorlevel 1 set RESULT=1
+if not "%RESULT%"=="0" goto inspected
+rem Put the inspected package into one zip to hand out (user decision 2026-12-06). Unzip and run ElvatonSaga\ElvatonSaga.exe.
+python -I "%~dp0package_inspect.py" zip "%OUT%" --out "%OUT%\ElvatonSaga.zip" --config Development
+if errorlevel 1 set RESULT=1
 :inspected
 echo.
 if "%RESULT%"=="0" goto ok
@@ -29,6 +33,7 @@ echo 書き出しに失敗しました。上の流れと記録の終わりを見てください。
 goto done
 :ok
 echo 書き出しが終わりました。起動するには %OUT%\Windows\ElvatonSaga.exe を実行します。
+echo 配る zip：%OUT%\ElvatonSaga.zip（展開して ElvatonSaga\ElvatonSaga.exe を起動）
 :done
 echo package result %RESULT%
 if defined EVS_NO_PAUSE goto end
