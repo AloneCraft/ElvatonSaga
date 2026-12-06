@@ -123,9 +123,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の ID が空か重複しているか、威力も状態異常も移動もありません"), *Spell.Id.ToString()));
 		}
-		if (!Spell.Travel.IsNone() && Spell.Travel != FName(TEXT("Fly")))
+		if (!Spell.Travel.IsNone() && Spell.Travel != FName(TEXT("Fly")) && Spell.Travel != FName(TEXT("Step")))
 		{
-			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の移動（travel）は Fly だけ使えます（いまは「%s」）"), *Spell.Id.ToString(), *Spell.Travel.ToString()));
+			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の移動（travel）は Fly か Step だけ使えます（いまは「%s」）"), *Spell.Id.ToString(), *Spell.Travel.ToString()));
 		}
 	}
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
