@@ -15,6 +15,7 @@
 #include "EvsGroundSubsystem.h"
 
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -314,15 +315,51 @@ void AEvsChest::BeginPlay()
 
 FName AEvsChest::GetFlagName() const
 {
-	return FName(*FString::Printf(TEXT("chest.%s"), *Def.Id.ToString()));
+	return EvsChest::EmptyFlag(Def.Id);
+}
+
+TArray<int32> AEvsChest::GetTaken() const
+{
+	const TArray<FEvsChestEntry> Contents = EvsChest::Contents(Def);
+	TArray<int32> Taken;
+	Taken.Init(0, Contents.Num());
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	if (!Progress)
+	{
+		return Taken;
+	}
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
+	{
+		// 全部受け取った印があれば、どの行も受け取り済み（前からの保存もこの印だけを持つ）。
+		if (Progress->HasFlag(GetFlagName()))
+		{
+			Taken[Row] = Contents[Row].Count;
+			continue;
+		}
+		for (int32 Count = Contents[Row].Count; Count >= 1; --Count)
+		{
+			if (Progress->HasFlag(EvsChest::TakenFlag(Def.Id, Row, Count)))
+			{
+				Taken[Row] = Count;
+				break;
+			}
+		}
+	}
+	return Taken;
+}
+
+bool AEvsChest::IsEmpty() const
+{
+	return EvsChest::IsEmpty(EvsChest::Contents(Def), GetTaken());
 }
 
 void AEvsChest::RefreshVisual()
 {
-	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
-	const bool bOpened = Progress && Progress->HasFlag(GetFlagName());
-	// 【暫定】開いた宝箱は色を暗くするだけ。
-	const FLinearColor Color = bOpened ? FLinearColor(0.12f, 0.08f, 0.05f) : FLinearColor(0.50f, 0.18f, 0.06f);	// 赤茶色（黄色の店と見分ける）
+	const TArray<int32> Taken = GetTaken();
+	const bool bEmpty = EvsChest::IsEmpty(EvsChest::Contents(Def), Taken);
+	const bool bTouched = bEmpty || Taken.ContainsByPredicate([](int32 N) { return N > 0; });
+	// 【暫定】見た目は色だけ：閉じた箱は赤茶、一部だけ受け取った箱は少し暗く、空の箱はもっと暗い。
+	const FLinearColor Color = bEmpty ? FLinearColor(0.12f, 0.08f, 0.05f) : (bTouched ? FLinearColor(0.30f, 0.12f, 0.05f) : FLinearColor(0.50f, 0.18f, 0.06f));	// 赤茶色（黄色の店と見分ける）
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -331,8 +368,12 @@ void AEvsChest::RefreshVisual()
 
 FString AEvsChest::GetLabel() const
 {
-	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
-	return (Progress && Progress->HasFlag(GetFlagName())) ? FString(TEXT("宝箱（空）")) : FString(TEXT("宝箱（E で開ける）"));
+	const TArray<int32> Taken = GetTaken();
+	if (EvsChest::IsEmpty(EvsChest::Contents(Def), Taken))
+	{
+		return TEXT("宝箱（空）");
+	}
+	return Taken.ContainsByPredicate([](int32 N) { return N > 0; }) ? FString(TEXT("宝箱（まだ中身がある・E で受け取る）")) : FString(TEXT("宝箱（E で開ける）"));
 }
 
 bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
@@ -345,21 +386,62 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 		OutMessage = TEXT("いまは調べられません");
 		return false;
 	}
-	if (Progress->HasFlag(GetFlagName()))
+	const TArray<FEvsChestEntry> Contents = EvsChest::Contents(Def);
+	TArray<int32> Taken = GetTaken();
+	if (EvsChest::IsEmpty(Contents, Taken))
 	{
 		OutMessage = TEXT("宝箱は空っぽだ");
 		return false;
 	}
-	// 品物を渡せたときだけ「開けた」と記録する（渡せずに開いてしまうことを防ぐ）。
-	if (!Inventory->AddItem(Def.Item, Def.Count))
+	// 入る分だけ渡し、渡した数を行ごとに記録する。渡せなかった分は箱に残る（DEC-246）。
+	const TArray<int32> Give = EvsChest::Receivable(Contents, Taken, Inventory->GetState());
+	TArray<FString> Got;
+	bool bRefused = false;
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
 	{
-		OutMessage = TEXT("持ち物がいっぱいで、宝箱の中身を受け取れなかった（同じ品は 99 個まで）");
+		if (Give[Row] <= 0)
+		{
+			continue;
+		}
+		if (!Inventory->AddItem(Contents[Row].Item, Give[Row]))
+		{
+			bRefused = true;	// 品のデータが無いなど。印は付けず、中身は箱に残す。
+			continue;
+		}
+		if (Taken[Row] > 0)
+		{
+			Progress->ClearFlag(EvsChest::TakenFlag(Def.Id, Row, Taken[Row]));
+		}
+		Taken[Row] += Give[Row];
+		// 受け取った数は、行を全部受け取ったときも記録する（ほかの行が残っている間、この行をもう一度渡さないため）。
+		Progress->SetFlag(EvsChest::TakenFlag(Def.Id, Row, Taken[Row]));
+		const FEvsItemDef* Item = Master->Get().FindItem(Contents[Row].Item);
+		Got.Add(FString::Printf(TEXT("%s を %d 個"), Item ? *Item->Name : *Contents[Row].Item.ToString(), Give[Row]));
+	}
+	const bool bEmpty = EvsChest::IsEmpty(Contents, Taken);
+	if (bEmpty)
+	{
+		// 全部受け取った：行ごとの印を消し、空の印だけを持つ（前からの保存と同じ形）。
+		for (int32 Row = 0; Row < Contents.Num(); ++Row)
+		{
+			for (int32 Count = 1; Count <= Contents[Row].Count; ++Count)
+			{
+				Progress->ClearFlag(EvsChest::TakenFlag(Def.Id, Row, Count));
+			}
+		}
+		Progress->SetFlag(GetFlagName());
+	}
+	RefreshVisual();
+	if (Got.Num() == 0)
+	{
+		OutMessage = bRefused ? FString(TEXT("宝箱の中身を受け取れなかった")) : FString(TEXT("持ち物がいっぱいで、宝箱の中身を受け取れなかった（同じ品は 99 個まで）"));
 		return false;
 	}
-	Progress->SetFlag(GetFlagName());
-	RefreshVisual();
-	const FEvsItemDef* Item = Master->Get().FindItem(Def.Item);
-	OutMessage = FString::Printf(TEXT("%s を %d 個手に入れた"), Item ? *Item->Name : *Def.Item.ToString(), Def.Count);
+	OutMessage = FString::Join(Got, TEXT("、")) + TEXT("手に入れた");
+	if (!bEmpty)
+	{
+		OutMessage += TEXT("。持ち物がいっぱいで、残りは宝箱に入ったまま（同じ品は 99 個まで）");
+	}
 	return true;
 }
 
@@ -380,8 +462,9 @@ AEvsPlayerCharacter::AEvsPlayerCharacter()
 
 	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
 	CameraArm->SetupAttachment(GetCapsuleComponent());
-	CameraArm->TargetArmLength = 1100.f;
+	CameraArm->TargetArmLength = EvsCamera::ArmDefaultCm;
 	CameraArm->bUsePawnControlRotation = true;
+	// 壁や山で寄るのは UpdateCamera が自分で調べる（なめらかに戻すため。腕の当たり判定は使わない）。
 	CameraArm->bDoCollisionTest = false;
 	CameraArm->SetRelativeLocation(FVector(0.0, 0.0, 60.0));
 
@@ -440,7 +523,7 @@ void AEvsPlayerCharacter::BeginPlay()
 	}
 	if (AController* OwnerController = GetController())
 	{
-		OwnerController->SetControlRotation(FRotator(-35.0, 0.0, 0.0));
+		OwnerController->SetControlRotation(FRotator(EvsCamera::DefaultPitch, 0.0, 0.0));
 	}
 	RegisterUnit();
 }
@@ -507,13 +590,82 @@ void AEvsPlayerCharacter::MoveInput(const FVector2D& Value)
 
 void AEvsPlayerCharacter::LookInput(const FVector2D& Value)
 {
+	if (!Value.IsNearlyZero())
+	{
+		bCameraResetting = false;	// 戻る途中でも、手で動かせばそちらに従う
+	}
 	AddControllerYawInput(Value.X);
 	AddControllerPitchInput(-Value.Y);
 }
 
 void AEvsPlayerCharacter::ZoomInput(float Value)
 {
-	CameraArm->TargetArmLength = FMath::Clamp(CameraArm->TargetArmLength - Value * 150.f, 400.f, 4000.f);
+	DesiredArmCm = EvsCamera::ZoomStep(DesiredArmCm, Value);
+}
+
+void AEvsPlayerCharacter::BeginCameraReset()
+{
+	if (!Controller || bCameraHeld)
+	{
+		return;
+	}
+	bCameraResetting = true;
+	CameraResetElapsed = 0.f;
+	CameraResetStart = Controller->GetControlRotation();
+	CameraResetGoal = EvsCamera::ResetTarget(GetActorRotation().Yaw);	// 戻り始めたときの主人公の向きで決める
+}
+
+float AEvsPlayerCharacter::GetArmLength() const
+{
+	return CameraArm ? CameraArm->TargetArmLength : 0.f;
+}
+
+void AEvsPlayerCharacter::SetCameraHeld(bool bHeld)
+{
+	bCameraHeld = bHeld;
+	bCameraResetting = false;
+}
+
+void AEvsPlayerCharacter::UpdateCamera(float DeltaSeconds)
+{
+	if (bCameraHeld)
+	{
+		return;	// ほかの処理がカメラを預かっている間は触らない
+	}
+	if (bCameraResetting && Controller)
+	{
+		CameraResetElapsed += DeltaSeconds;
+		const float Alpha = CameraResetElapsed / EvsCamera::ResetSec;
+		Controller->SetControlRotation(EvsCamera::ResetStep(CameraResetStart, CameraResetGoal, Alpha));
+		bCameraResetting = Alpha < 1.f;
+	}
+	else if (Controller)
+	{
+		// 上下は範囲の中へ（カメラの管理役の制限に加え、試験のように管理役がいないときも守る）。
+		const FRotator Rotation = Controller->GetControlRotation();
+		const float Pitch = EvsCamera::ClampPitch(Rotation.Pitch);
+		if (!FMath::IsNearlyEqual(FRotator::NormalizeAxis(Rotation.Pitch), Pitch))
+		{
+			Controller->SetControlRotation(FRotator(Pitch, Rotation.Yaw, Rotation.Roll));
+		}
+	}
+	// 壁や山：腕の付け根から希望の距離まで球を通し、当たればその手前まで寄る。
+	UWorld* World = GetWorld();
+	if (!World || !CameraArm)
+	{
+		return;
+	}
+	const FVector Pivot = CameraArm->GetComponentLocation();
+	const FRotator View = Controller ? Controller->GetControlRotation() : GetActorRotation();
+	const FVector End = Pivot - View.Vector() * DesiredArmCm;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(EvsCameraArm), false, this);
+	FHitResult Hit;
+	float Blocked = -1.f;
+	if (World->SweepSingleByChannel(Hit, Pivot, End, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(EvsCamera::ArmProbeCm), Params) && Hit.bBlockingHit)
+	{
+		Blocked = FMath::Max(0.f, Hit.Distance);
+	}
+	CameraArm->TargetArmLength = EvsCamera::NextArmLength(CameraArm->TargetArmLength, DesiredArmCm, Blocked, DeltaSeconds);
 }
 
 bool AEvsPlayerCharacter::TryBumpAttack()
@@ -567,6 +719,7 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateCamera(DeltaSeconds);
 	TryBumpAttack();
 	UpdateDodgeAnim();
 	UpdateLocomotionAnim();
@@ -607,28 +760,38 @@ void AEvsPlayerCharacter::UpdateLocomotionAnim()
 	}
 }
 
+AActor* AEvsPlayerCharacter::FindInteractTarget() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	TArray<AActor*> Actors;
+	TArray<EvsInteract::FCandidate> Candidates;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (!It->Implements<UEvsInteractable>() || !IsValid(*It))
+		{
+			continue;
+		}
+		EvsInteract::FCandidate Candidate;
+		Candidate.Location = FVector2D(It->GetActorLocation());
+		Candidate.Name = It->GetName();
+		Candidates.Add(Candidate);
+		Actors.Add(*It);
+	}
+	const int32 Index = EvsInteract::PickTarget(FVector2D(GetActorLocation()), FVector2D(GetActorForwardVector()), Candidates, InteractRadiusCm);
+	return Actors.IsValidIndex(Index) ? Actors[Index] : nullptr;
+}
+
 bool AEvsPlayerCharacter::Interact(FString& OutMessage)
 {
 	if (IsDown())
 	{
 		return false;
 	}
-	AActor* Best = nullptr;
-	double BestDistSq = FMath::Square<double>(InteractRadiusCm);
-	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-	{
-		if (!It->Implements<UEvsInteractable>())
-		{
-			continue;
-		}
-		const double DistSq = FVector::DistSquared2D(It->GetActorLocation(), GetActorLocation());
-		if (DistSq <= BestDistSq)
-		{
-			Best = *It;
-			BestDistSq = DistSq;
-		}
-	}
-	if (IEvsInteractable* Interactable = Cast<IEvsInteractable>(Best))
+	if (IEvsInteractable* Interactable = Cast<IEvsInteractable>(FindInteractTarget()))
 	{
 		return Interactable->Interact(this, OutMessage);
 	}
@@ -667,6 +830,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	MoveAction = MakeAction(TEXT("IA_Move"), EInputActionValueType::Axis2D, false);
 	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D, true);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D, true);
+	CameraResetAction = MakeAction(TEXT("IA_CameraReset"), EInputActionValueType::Boolean, false);
 	// 右クリックの「戻る」は、メニューの間（ゲームが止まっている）にも受ける。
 	BackAction = MakeAction(TEXT("IA_Back"), EInputActionValueType::Boolean, true);
 	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean, false);
@@ -742,6 +906,8 @@ void AEvsPlayerController::EnsureInputObjects()
 	MapAxis(MoveAction, EKeys::A, false, true);
 	MappingContext->MapKey(LookAction, EKeys::Mouse2D);
 	MappingContext->MapKey(ZoomAction, EKeys::MouseWheelAxis);
+	MappingContext->MapKey(CameraResetAction, EKeys::MiddleMouseButton);
+	MappingContext->MapKey(CameraResetAction, EKeys::Gamepad_RightThumbstick);
 	// 攻撃・防御・回避のボタンは無い。主人公は体当たりで戦う（DEC-201）。
 	MappingContext->MapKey(BackAction, EKeys::RightMouseButton);
 	MappingContext->MapKey(InteractAction, EKeys::E);
@@ -1285,6 +1451,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnMove);
 	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnLook);
 	Input->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnZoom);
+	Input->BindAction(CameraResetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnCameraReset);
 	Input->BindAction(BackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnRightClick);
 	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnInteract);
 	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPause);
@@ -1336,6 +1503,12 @@ void AEvsPlayerController::SetupInputComponent()
 void AEvsPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	// カメラの上下の範囲（仕様書 15.05.01、利用者の決定 2026-12-06）：下向き 80 度〜上向き 30 度。
+	if (PlayerCameraManager)
+	{
+		PlayerCameraManager->ViewPitchMin = EvsCamera::PitchMin;
+		PlayerCameraManager->ViewPitchMax = EvsCamera::PitchMax;
+	}
 	EnsureInputObjects();
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
@@ -1399,6 +1572,18 @@ void AEvsPlayerController::OnLook(const FInputActionValue& Value)
 			Look.Y *= Speed * (Settings->Get().bInvertY ? -1.0 : 1.0);
 		}
 		Hero->LookInput(Look);
+	}
+}
+
+void AEvsPlayerController::OnCameraReset(const FInputActionValue& Value)
+{
+	if (!CanUseGameplayInput() || bMouseUi)
+	{
+		return;	// 遊びの入力を受けない画面と、マウスで画面を選んでいる間は戻さない（カメラを回さないのと同じ）
+	}
+	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
+	{
+		Hero->BeginCameraReset();
 	}
 }
 

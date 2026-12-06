@@ -32,6 +32,151 @@ bool EvsInventory::HasRoom(const FEvsInventoryState& State, FName ItemId, int32 
 	return Count >= 0 && static_cast<int64>(GetCount(State, ItemId)) + Count <= MaxStack;
 }
 
+float EvsCamera::ClampPitch(float PitchDeg)
+{
+	return FMath::Clamp(FRotator::NormalizeAxis(PitchDeg), PitchMin, PitchMax);
+}
+
+float EvsCamera::ZoomStep(float DesiredCm, float Notches)
+{
+	return FMath::Clamp(DesiredCm - Notches * ZoomStepCm, ArmMinCm, ArmMaxCm);
+}
+
+float EvsCamera::NextArmLength(float CurrentCm, float DesiredCm, float BlockedCm, float DeltaSec)
+{
+	const float Goal = BlockedCm >= 0.f ? FMath::Min(DesiredCm, BlockedCm) : DesiredCm;
+	if (Goal <= CurrentCm)
+	{
+		return Goal;	// 壁の手前へ（または縮めた希望の距離へ）すぐ寄る
+	}
+	const float Alpha = FMath::Clamp(DeltaSec * ArmReturnPerSec, 0.f, 1.f);
+	return FMath::Min(Goal, CurrentCm + (Goal - CurrentCm) * Alpha);
+}
+
+FRotator EvsCamera::ResetStep(const FRotator& Start, const FRotator& Target, float Alpha)
+{
+	const float A = FMath::Clamp(Alpha, 0.f, 1.f);
+	const float StartYaw = FRotator::NormalizeAxis(Start.Yaw);
+	const float YawDelta = FRotator::NormalizeAxis(Target.Yaw - StartYaw);
+	const float StartPitch = ClampPitch(Start.Pitch);
+	const float TargetPitch = ClampPitch(Target.Pitch);
+	return FRotator(StartPitch + (TargetPitch - StartPitch) * A, FRotator::NormalizeAxis(StartYaw + YawDelta * A), 0.f);
+}
+
+FRotator EvsCamera::ResetTarget(float ActorYawDeg)
+{
+	return FRotator(DefaultPitch, FRotator::NormalizeAxis(ActorYawDeg), 0.f);
+}
+
+int32 EvsInteract::PickTarget(const FVector2D& From, const FVector2D& Forward, const TArray<FCandidate>& Candidates, float RadiusCm)
+{
+	const FVector2D Facing = Forward.GetSafeNormal();
+	int32 Best = INDEX_NONE;
+	double BestCost = 0.0;
+	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+	{
+		const FVector2D Offset = Candidates[Index].Location - From;
+		const double Dist = Offset.Size();
+		if (Dist > RadiusCm)
+		{
+			continue;
+		}
+		// 真上・同じ場所に重なっている物は、正面にあるとみなす。向きが分からないときも角度を見ない。
+		double AngleDeg = 0.0;
+		if (Dist > KINDA_SMALL_NUMBER && !Facing.IsNearlyZero())
+		{
+			AngleDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(Offset / Dist, Facing), -1.0, 1.0)));
+		}
+		const double Cost = AngleDeg / AngleWeightDeg + Dist / FMath::Max(1.f, RadiusCm);
+		const bool bBetter = Best == INDEX_NONE || Cost < BestCost - 1e-6
+			|| (FMath::Abs(Cost - BestCost) <= 1e-6 && Candidates[Index].Name < Candidates[Best].Name);
+		if (bBetter)
+		{
+			Best = Index;
+			BestCost = Cost;
+		}
+	}
+	return Best;
+}
+
+TArray<FEvsChestEntry> EvsChest::Contents(const FEvsChestDef& Def)
+{
+	if (Def.Items.Num() > 0)
+	{
+		return Def.Items;
+	}
+	FEvsChestEntry Only;
+	Only.Item = Def.Item;
+	Only.Count = Def.Count;
+	return { Only };
+}
+
+TArray<int32> EvsChest::Receivable(const TArray<FEvsChestEntry>& Contents, const TArray<int32>& Taken, const FEvsInventoryState& Inventory)
+{
+	TArray<int32> Result;
+	Result.Init(0, Contents.Num());
+	// 同じ品の行が続いても、合わせて持ち物の空きを超えないよう、品ごとに残りの空きを数えながら配る。
+	TMap<FName, int32> Room;
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
+	{
+		const FEvsChestEntry& Entry = Contents[Row];
+		const int32 Left = FMath::Max(0, Entry.Count - (Taken.IsValidIndex(Row) ? Taken[Row] : 0));
+		int32& Space = Room.FindOrAdd(Entry.Item, FMath::Max(0, EvsInventory::MaxStack - EvsInventory::GetCount(Inventory, Entry.Item)));
+		Result[Row] = FMath::Min(Left, Space);
+		Space -= Result[Row];
+	}
+	return Result;
+}
+
+bool EvsChest::IsEmpty(const TArray<FEvsChestEntry>& Contents, const TArray<int32>& Taken)
+{
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
+	{
+		if ((Taken.IsValidIndex(Row) ? Taken[Row] : 0) < Contents[Row].Count)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FName EvsChest::EmptyFlag(FName ChestId)
+{
+	return FName(*FString::Printf(TEXT("chest.%s"), *ChestId.ToString()));
+}
+
+FName EvsChest::TakenFlag(FName ChestId, int32 Row, int32 Count)
+{
+	return FName(*FString::Printf(TEXT("chest.%s.%d.%d"), *ChestId.ToString(), Row, Count));
+}
+
+bool EvsChest::Validate(const TArray<FEvsChestDef>& Chests, const TSet<FName>& ItemIds, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	TSet<FName> Ids;
+	for (const FEvsChestDef& Chest : Chests)
+	{
+		bool bDuplicate = false;
+		Ids.Add(Chest.Id, &bDuplicate);
+		if (Chest.Id.IsNone() || bDuplicate)
+		{
+			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱の名前「%s」が空か、ほかの宝箱と重なっています"), *Chest.Id.ToString()));
+		}
+		for (const FEvsChestEntry& Entry : Contents(Chest))
+		{
+			if (!ItemIds.Contains(Entry.Item))
+			{
+				OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱 %s の品物「%s」がありません"), *Chest.Id.ToString(), *Entry.Item.ToString()));
+			}
+			if (Entry.Count < 1 || Entry.Count > EvsInventory::MaxStack)
+			{
+				OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱 %s の品物「%s」の個数 %d は 1〜%d にしてください"), *Chest.Id.ToString(), *Entry.Item.ToString(), Entry.Count, EvsInventory::MaxStack));
+			}
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
 bool EvsInventory::Remove(FEvsInventoryState& State, FName ItemId, int32 Count)
 {
 	if (Count <= 0)
@@ -501,6 +646,7 @@ namespace
 		TEXT("W"), TEXT("A"), TEXT("S"), TEXT("D"), TEXT("Tab"), TEXT("Escape"), TEXT("Enter"),
 		TEXT("Up"), TEXT("Down"), TEXT("Left"), TEXT("Right"), TEXT("LeftMouseButton"), TEXT("RightMouseButton"),
 		TEXT("MouseX"), TEXT("MouseY"), TEXT("Mouse2D"), TEXT("MouseWheelAxis"), TEXT("MouseScrollUp"), TEXT("MouseScrollDown"),
+		TEXT("MiddleMouseButton"),	// 視点を戻す（仕様書 15.05.03）
 		TEXT("LeftBracket"), TEXT("RightBracket"), TEXT("N"), TEXT("F"), TEXT("Delete"), TEXT("PageUp"), TEXT("PageDown"),
 		TEXT("V"), TEXT("Z"), TEXT("X"), TEXT("G"), TEXT("R"), TEXT("T"), TEXT("B"),
 		TEXT("F1"), TEXT("F2"), TEXT("F3"), TEXT("F4"), TEXT("F5"), TEXT("F6"), TEXT("F7"), TEXT("F8"), TEXT("F9"), TEXT("F10"), TEXT("F11"), TEXT("F12"),

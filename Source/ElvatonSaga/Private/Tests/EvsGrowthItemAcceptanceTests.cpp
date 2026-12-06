@@ -1484,7 +1484,7 @@ bool FEvsGiKeyItemAcceptTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 10.10.01.01・10.10.02.01・10.10.03.01：宝箱（取得元）。満杯では開かず、品も消えず、空きができれば 1 回だけ受け取れる。開けた宝箱は、通知を重ねても何も出ない。
+// 10.10.01.01・10.10.02.01・10.10.03.01：宝箱（取得元）。満杯に近いときは入る分だけ受け取り、残りは箱に残って消えない（DEC-246）。空きができれば残りを受け取れ、全部受け取った宝箱は、通知を重ねても何も出ない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiChestAcceptTest, "Evs.Game.Item.Acceptance.Chest", EvsGiAcceptFlags)
 bool FEvsGiChestAcceptTest::RunTest(const FString& Parameters)
 {
@@ -1505,16 +1505,18 @@ bool FEvsGiChestAcceptTest::RunTest(const FString& Parameters)
 		Twin->Setup(Def);
 		const FName Flag = Chest->GetFlagName();
 		FString Message;
-		// 満杯（97 個に 3 個で 100）：開けられず、印も立たず、数も変わらない。
+		// 満杯に近い（97 個に 3 個）：入る 2 個だけ受け取り、残りの 1 個は箱に残る。空の印は立たない（DEC-246）。
 		Rig.Inventory->SetState(FEvsInventoryState());
 		Rig.Inventory->AddItem(TEXT("potion"), 97);
-		TestFalse(TEXT("97 個持っているとき、3 個入りの宝箱は開けられない"), Chest->Interact(nullptr, Message));
-		TestFalse(TEXT("断るときは理由が出る"), Message.IsEmpty());
-		TestTrue(TEXT("開けられなかったとき、宝箱は開いた印が立たず、持ち物も変わらない（中身が消えない）"), !Rig.Progress->HasFlag(Flag) && Rig.Inventory->GetCount(TEXT("potion")) == 97);
-		// 空きができれば受け取れる（失敗後の再取得）。
+		TestTrue(TEXT("97 個持っているとき、3 個入りの宝箱からは入る分を受け取れる"), Chest->Interact(nullptr, Message));
+		TestTrue(FString::Printf(TEXT("残りが箱にあることを知らせる（%s）"), *Message), Message.Contains(TEXT("残りは宝箱に入ったまま")));
+		TestTrue(TEXT("受け取ったのは 2 個で 99 個になり、空の印は立たない（中身が消えない）"), !Rig.Progress->HasFlag(Flag) && Rig.Inventory->GetCount(TEXT("potion")) == 99);
+		TestFalse(TEXT("99 個のままでは、もう受け取れない"), Chest->Interact(nullptr, Message));
+		TestEqual(TEXT("受け取れなかったとき、持ち物は変わらない"), Rig.Inventory->GetCount(TEXT("potion")), 99);
+		// 空きができれば残りを受け取れる（失敗後の再取得）。
 		Rig.Inventory->RemoveItem(TEXT("potion"), 1);
-		TestTrue(TEXT("空きができたら開けられる"), Chest->Interact(nullptr, Message));
-		TestTrue(TEXT("受け取ると 99 個になり、開いた印が立つ"), Rig.Inventory->GetCount(TEXT("potion")) == 99 && Rig.Progress->HasFlag(Flag));
+		TestTrue(TEXT("空きができたら残りを受け取れる"), Chest->Interact(nullptr, Message));
+		TestTrue(TEXT("残りの 1 個を受け取ると 99 個になり、空の印が立つ"), Rig.Inventory->GetCount(TEXT("potion")) == 99 && Rig.Progress->HasFlag(Flag));
 		// 通知の再送：同じ宝箱を何度調べても、同じ ID の別の宝箱を調べても、受け取りは 1 回分だけ。
 		Rig.Inventory->RemoveItem(TEXT("potion"), 10);
 		for (int32 Resend = 0; Resend < 3; ++Resend)

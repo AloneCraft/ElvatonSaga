@@ -100,6 +100,7 @@ class ELVATONSAGA_API UEvsProgressSubsystem : public UGameInstanceSubsystem
 public:
 	bool HasFlag(FName Flag) const { return Flags.Contains(Flag); }
 	void SetFlag(FName Flag) { Flags.Add(Flag); }
+	void ClearFlag(FName Flag) { Flags.Remove(Flag); }
 	void GetFlags(TArray<FName>& OutFlags) const;
 	void SetFlags(const TArray<FName>& InFlags);
 

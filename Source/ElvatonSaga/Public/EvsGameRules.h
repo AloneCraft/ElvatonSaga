@@ -22,6 +22,62 @@ namespace EvsInventory
 	ELVATONSAGA_API bool SpendGold(FEvsInventoryState& State, int32 Amount);
 }
 
+// カメラ（仕様書 15.05、利用者の決定 2026-12-06）：上下は下向き 80 度〜上向き 30 度。壁や山が間に入れば手前まですぐ寄り、
+// 無くなれば希望の距離へなめらかに戻る。視点を戻す操作は、主人公の後ろ・標準の高さへ 0.3 秒で戻し、途中でカメラを動かせばやめる。
+namespace EvsCamera
+{
+	inline constexpr float PitchMin = -80.f;	// 下向き（見下ろす）
+	inline constexpr float PitchMax = 30.f;		// 上向き（見上げる）
+	inline constexpr float DefaultPitch = -35.f;	// 標準の高さ
+	inline constexpr float ResetSec = 0.3f;
+	inline constexpr float ArmMinCm = 400.f;
+	inline constexpr float ArmMaxCm = 4000.f;
+	inline constexpr float ArmDefaultCm = 1100.f;
+	inline constexpr float ZoomStepCm = 150.f;	// ホイール 1 目盛り
+	inline constexpr float ArmReturnPerSec = 6.f;	// 壁が無くなった後、残りの差を 1 秒に約 6 割ずつ詰める速さ
+	inline constexpr float ArmProbeCm = 12.f;	// 壁を調べる球の半径
+	// 上下の角度を範囲へ収める（-180〜180 に直してから）。
+	ELVATONSAGA_API float ClampPitch(float PitchDeg);
+	// 寄り引き：ホイールの目盛り（前が正）で希望の距離を変える。範囲は 400〜4000cm。
+	ELVATONSAGA_API float ZoomStep(float DesiredCm, float Notches);
+	// 実際の腕の長さ：壁までの長さ（無ければ負）より長ければすぐ壁まで縮め、そうでなければ希望の距離へなめらかに戻す（行き過ぎない）。
+	ELVATONSAGA_API float NextArmLength(float CurrentCm, float DesiredCm, float BlockedCm, float DeltaSec);
+	// 視点を戻す途中の向き（Alpha 0〜1）。左右は近い回り方で、上下は範囲の中のまま。Alpha は 0〜1 へ収める。
+	ELVATONSAGA_API FRotator ResetStep(const FRotator& Start, const FRotator& Target, float Alpha);
+	// 戻る先：主人公の向き（左右）と、標準の高さ。
+	ELVATONSAGA_API FRotator ResetTarget(float ActorYawDeg);
+}
+
+// 調べる相手の選び方（仕様書 11.05、利用者の決定 2026-12-06）：調べる半径の中で、主人公の向いている方を優先し、同じくらいなら近い方。
+namespace EvsInteract
+{
+	struct FCandidate
+	{
+		FVector2D Location = FVector2D::ZeroVector;	// cm
+		FString Name;	// 点が同じときの順（名前の順）
+	};
+	// 角度 30 度の違いを、半径ぶんの距離の違いと同じ重さにする。
+	inline constexpr float AngleWeightDeg = 30.f;
+	// 点：正面からの角度（度）/ 30 ＋ 距離 / 半径。いちばん低い候補の番号。半径の外だけなら INDEX_NONE。点が同じなら名前の順。
+	ELVATONSAGA_API int32 PickTarget(const FVector2D& From, const FVector2D& Forward, const TArray<FCandidate>& Candidates, float RadiusCm);
+}
+
+// 宝箱（仕様書 11.06、DEC-246）。持ち物が満杯で全部は入らないときは、入る分だけ渡し、残りは箱に残す。
+namespace EvsChest
+{
+	// 箱の中身の行（items が空なら item と count の 1 行）。
+	ELVATONSAGA_API TArray<FEvsChestEntry> Contents(const FEvsChestDef& Def);
+	// 行ごとの、いま受け取れる数。Taken は行ごとの受け取り済みの数。同じ品が何行にあっても、合わせて 99 個を超えない。
+	ELVATONSAGA_API TArray<int32> Receivable(const TArray<FEvsChestEntry>& Contents, const TArray<int32>& Taken, const FEvsInventoryState& Inventory);
+	// 全部受け取ったか。
+	ELVATONSAGA_API bool IsEmpty(const TArray<FEvsChestEntry>& Contents, const TArray<int32>& Taken);
+	// 箱の進行の印。全部受け取った印は「chest.<Id>」（前からの保存と同じ）。まだ残りがある間は、受け取った行ごとに「chest.<Id>.<行>.<受け取った数>」を 1 つだけ持つ（その行を全部受け取ったときも）。
+	ELVATONSAGA_API FName EmptyFlag(FName ChestId);
+	ELVATONSAGA_API FName TakenFlag(FName ChestId, int32 Row, int32 Count);
+	// データの確かめ：名前は空でなく重ならない（開けた記録を名前で持つため）。中身は 1 行以上で、品があり、個数は 1〜99。誤りがあれば OutErrors に足して false。
+	ELVATONSAGA_API bool Validate(const TArray<FEvsChestDef>& Chests, const TSet<FName>& ItemIds, TArray<FString>& OutErrors);
+}
+
 namespace EvsGrowth
 {
 	// 主人公のレベルは 0 から始まり、最大 200（原作どおり。DEC-213）。

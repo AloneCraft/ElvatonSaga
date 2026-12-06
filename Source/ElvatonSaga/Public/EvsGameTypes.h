@@ -329,6 +329,19 @@ struct ELVATONSAGA_API FEvsEnemyGroupDef
 	UPROPERTY() float SpreadM = 10.f;
 };
 
+// 宝箱の中身の 1 行（品と個数）。
+USTRUCT()
+struct ELVATONSAGA_API FEvsChestEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Item;
+	UPROPERTY() int32 Count = 1;
+};
+
+// 宝箱（仕様書 11.06、DEC-246）。中身は決まった品だけで、くじは使わない。鍵は無く、調べれば開く。
+// 中身は items（何行でもよい）か、1 行だけなら item と count で書く。items があれば item と count は使わない。
+// Id はワールドの中で変えない名前で、開けた記録（進行の印）はこの名前で持つ。
 USTRUCT()
 struct ELVATONSAGA_API FEvsChestDef
 {
@@ -338,6 +351,7 @@ struct ELVATONSAGA_API FEvsChestDef
 	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
 	UPROPERTY() FName Item;
 	UPROPERTY() int32 Count = 1;
+	UPROPERTY() TArray<FEvsChestEntry> Items;
 };
 
 // 町の施設（仕様書 12.02 店・12.04 宿・12.05 雇用）。【暫定】形だけ：近づいて調べると、決まった1つの操作をする。

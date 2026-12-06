@@ -279,13 +279,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 敵の種類「%s」がありません"), *Group.UnitType.ToString()));
 		}
 	}
-	for (const FEvsChestDef& Chest : Scenario.Chests)
-	{
-		if (!ItemIds.Contains(Chest.Item))
-		{
-			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱 %s の品物「%s」がありません"), *Chest.Id.ToString(), *Chest.Item.ToString()));
-		}
-	}
+	EvsChest::Validate(Scenario.Chests, ItemIds, OutErrors);
 	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
 	{
 		if (Talker.Lines.Num() == 0)

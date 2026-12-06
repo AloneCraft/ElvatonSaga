@@ -13496,7 +13496,7 @@
       ],
       "decision_ids": [],
       "path": "11_探索/05_オブジェクトとの相互作用/概要.md",
-      "sha256": "9f3544cb51607bfeebadcefecb8c23e13f2f9c9ac99bf60cad57d2658164ff25",
+      "sha256": "ffbde3f6cbf1c4101f984cabb0a1fb29500413d5e7cabb6154880bb0a111849e",
       "size_bytes": 5095
     },
     {
@@ -13524,8 +13524,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/05_オブジェクトとの相互作用/01_相互作用対象の判定.md",
-      "sha256": "95d489cf5aae2ebe4a72896cd064141b15b075215cbdde83186312b6e2662004",
-      "size_bytes": 3886
+      "sha256": "b4b3ddfe742adace4b98c1ca64e60e8c8aa69234b9807a78ca55202f48d36574",
+      "size_bytes": 4242
     },
     {
       "spec_id": "EVS-SPEC-000432",
@@ -13608,8 +13608,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/06_宝箱/概要.md",
-      "sha256": "1f359f2678f71f0763da0848ff78b1b18fe17ad044ecbfb58f48837366be4c2c",
-      "size_bytes": 5023
+      "sha256": "ea97be5d229624f02f0cbfb1041e3e7f573d16d32800beb6dce2f0924b525314",
+      "size_bytes": 5125
     },
     {
       "spec_id": "EVS-SPEC-000435",
@@ -13636,8 +13636,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/06_宝箱/01_配置と内容物.md",
-      "sha256": "450426648eced086c0c455c884c8b3e224a258a5e0de06f23de6517e949d3dbd",
-      "size_bytes": 3846
+      "sha256": "177e1372e33e54582c195c6563fa39dc765fda0e3d670279d841023e126b4d27",
+      "size_bytes": 4161
     },
     {
       "spec_id": "EVS-SPEC-000436",
@@ -13664,8 +13664,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/06_宝箱/02_開封条件.md",
-      "sha256": "e62f3fd17221fe1daa090bb997ea28fcd7b5c043e3e43b02e31d00ccadad0e64",
-      "size_bytes": 3844
+      "sha256": "adcb822875561e1cc516e0bd711780b554d4d95365e4dd8ac695ad0ea49b744e",
+      "size_bytes": 3968
     },
     {
       "spec_id": "EVS-SPEC-000437",
@@ -13692,8 +13692,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/06_宝箱/03_開封済み状態の管理.md",
-      "sha256": "346b3e3e64f3e8e6842a325083aaf0698aa230639d9bffde81019c788e6a3b41",
-      "size_bytes": 3855
+      "sha256": "a87ac6695a1a6b9b6fa6bb910a23b96de40b8373b9bd16a1cb59beca2c931298",
+      "size_bytes": 4405
     },
     {
       "spec_id": "EVS-SPEC-000438",
@@ -17905,7 +17905,7 @@
       ],
       "decision_ids": [],
       "path": "15_操作/05_カメラ操作/概要.md",
-      "sha256": "1fceae5794048b29cf30d2fcfefadd275d7144a6b78b3792ebeda0f820767cc5",
+      "sha256": "3adda5e001526b93bd977c9ad8410c9b59faa2fe0341b1178f6ffffe28e2cd6c",
       "size_bytes": 5144
     },
     {
@@ -17933,8 +17933,8 @@
       ],
       "decision_ids": [],
       "path": "15_操作/05_カメラ操作/01_視点の移動・回転.md",
-      "sha256": "c9f58fb41fc591efc958e5f15e0b4abf41161471647458c12c6975c7b5b84d84",
-      "size_bytes": 3932
+      "sha256": "fa33149e384ab9dba628fcc0a3b0705028e61fd7cae526e2c0fddfe56a3d5b65",
+      "size_bytes": 4210
     },
     {
       "spec_id": "EVS-SPEC-000585",
@@ -17961,8 +17961,8 @@
       ],
       "decision_ids": [],
       "path": "15_操作/05_カメラ操作/02_距離・拡大縮小の操作.md",
-      "sha256": "e8c5a0ce61c8a1d38485189e7ee2ff6bd365b5d200c4f8668d8b1ac2e7b8c63f",
-      "size_bytes": 3938
+      "sha256": "062f4be33957cafb14328a077ed19bc41e42a43d54e3897fb68accf029e1c7b7",
+      "size_bytes": 4252
     },
     {
       "spec_id": "EVS-SPEC-000586",
@@ -17989,8 +17989,8 @@
       ],
       "decision_ids": [],
       "path": "15_操作/05_カメラ操作/03_視点の復帰.md",
-      "sha256": "245b9603bfdddcd5a593cef3cca9cb1bb20854a15033915717ffcde3ddf2fca5",
-      "size_bytes": 3950
+      "sha256": "5c27cd45260a8f460543c7da52ddb5b4378c93fc1655d972c4a194212f9c604a",
+      "size_bytes": 4253
     },
     {
       "spec_id": "EVS-SPEC-000587",
@@ -32895,8 +32895,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "11_探索/05_オブジェクトとの相互作用/01_相互作用対象の判定/01_隣り合う二対象の選択.md",
-      "sha256": "0a732583bce4a3f1a1c06be7ec909a07e6c38c64b901818ec238dd601f897342",
-      "size_bytes": 1295
+      "sha256": "fb14bc146a2a0a4619b3624360b91c5cdfdc487cf2889f8c7c6d45771116ef43",
+      "size_bytes": 1386
     },
     {
       "spec_id": "EVS-SPEC-001187",
@@ -32915,8 +32915,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "11_探索/05_オブジェクトとの相互作用/02_実行条件/01_距離を外れた操作.md",
-      "sha256": "821dec127b690a63044b5967ebec414fa7ecf4d2d8c61f99de56f4e28fe36954",
-      "size_bytes": 1235
+      "sha256": "bdff6a479a81727b17f4974bf08015059f7dd4636f62524a72e1e242c02566d1",
+      "size_bytes": 1453
     },
     {
       "spec_id": "EVS-SPEC-001188",
@@ -32935,8 +32935,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "11_探索/05_オブジェクトとの相互作用/03_実行結果と状態変化/01_同じ対象への再操作.md",
-      "sha256": "a01fffbd69a39652f60a86ef17824a9acba6341c8244be2ab66b3e9195760885",
-      "size_bytes": 1292
+      "sha256": "521fc7c0319d5b96a1a47211b183d54f685079600afe3b5acdbc42df4a882db5",
+      "size_bytes": 1399
     },
     {
       "spec_id": "EVS-SPEC-001189",
@@ -32955,8 +32955,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "11_探索/06_宝箱/01_配置と内容物/01_宝箱と中身の対応.md",
-      "sha256": "42e6fd2c06ee3f72a3f94eb0115da2c5f4087bdb00dc1bf934aba2f35b5d8fa9",
-      "size_bytes": 1335
+      "sha256": "eb6cd7144dadf696215ce40115624e04c1c23f26a808534e09d2e469011c7ac3",
+      "size_bytes": 1607
     },
     {
       "spec_id": "EVS-SPEC-001190",
@@ -32975,8 +32975,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "11_探索/06_宝箱/02_開封条件/01_満杯時の開封.md",
-      "sha256": "33f0b6be3afb283a642231bc9c96e38c3ff3026fa02235782a5e54d3c74814bd",
-      "size_bytes": 1199
+      "sha256": "7c5fe1779123c1c303dbb5a934a6e2ccde95d1d3586e331883ba9fd00467bc39",
+      "size_bytes": 1393
     },
     {
       "spec_id": "EVS-SPEC-001191",
@@ -32995,8 +32995,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "11_探索/06_宝箱/03_開封済み状態の管理/01_再訪した宝箱.md",
-      "sha256": "ccf34b8ac88b5bbc5f21ec9213632b49689a150f4c2f5f5c1be72c024d32db02",
-      "size_bytes": 1247
+      "sha256": "09385d31188aa6851c3a0c59eaa56845a18e34999765fc8e12d95ca243028de4",
+      "size_bytes": 1315
     },
     {
       "spec_id": "EVS-SPEC-001192",
@@ -35155,8 +35155,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "15_操作/05_カメラ操作/01_視点の移動・回転/01_旋回後の基準方向.md",
-      "sha256": "ef53d3776299bcc6f882e31de1cb6f1d099c312d208a18cde002ce9e6cb8d7ab",
-      "size_bytes": 1329
+      "sha256": "e77500741a0b8d8e31a87caa2779c9527a3fb111b2ea373e81fc7b2d0d79a2a0",
+      "size_bytes": 1796
     },
     {
       "spec_id": "EVS-SPEC-001300",
@@ -35175,8 +35175,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "15_操作/05_カメラ操作/02_距離・拡大縮小の操作/01_最短距離と最長距離.md",
-      "sha256": "6f7a2f569c345038cdea986bf52d6babd50c877552a16e609d00e87ae4a8996e",
-      "size_bytes": 1350
+      "sha256": "1c5a9de2d95a0e9b41753a31068a8dc9ee6472e8caa5139ec88428ce96d943fb",
+      "size_bytes": 1498
     },
     {
       "spec_id": "EVS-SPEC-001301",
@@ -35195,8 +35195,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "15_操作/05_カメラ操作/03_視点の復帰/01_画面を閉じた直後の視点.md",
-      "sha256": "53432a5d4410902b70470022d859ff752173073322ea631b6b50031021c62b84",
-      "size_bytes": 1296
+      "sha256": "53d1a8dff323dc97c746b9ad5b4b8c10eff08df0728378834d8da7e59fa0560c",
+      "size_bytes": 1576
     },
     {
       "spec_id": "EVS-SPEC-001302",

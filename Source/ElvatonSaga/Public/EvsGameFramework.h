@@ -49,7 +49,12 @@ public:
 	void Setup(const FEvsChestDef& InDef);
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
 	virtual FString GetLabel() const override;
+	// 全部受け取った印（「chest.<Id>」）。
 	FName GetFlagName() const;
+	// 中身の行ごとの、受け取り済みの数（進行の印から読む）。
+	TArray<int32> GetTaken() const;
+	// 全部受け取ったか。
+	bool IsEmpty() const;
 	// 進行の印に合わせて見た目を直す（読み込みの後に呼ぶ）。
 	void RefreshVisual();
 
@@ -124,6 +129,16 @@ public:
 	void MoveInput(const FVector2D& Value);
 	void LookInput(const FVector2D& Value);
 	void ZoomInput(float Value);
+	// 視点を主人公の後ろ・標準の高さへ戻し始める（仕様書 15.05.03）。0.3 秒で戻り、途中でカメラを動かすとやめる。
+	void BeginCameraReset();
+	bool IsCameraResetting() const { return bCameraResetting; }
+	// カメラをほかの処理が預かる間（例：紙の地図を開いている間の一人称）は true にする。その間は、腕の長さ・上下の範囲・視点を戻す処理を止める。
+	// 預かりを返したとき（false）は、希望の距離と範囲の決まりへ戻る（腕の長さは壁が無ければ、なめらかに戻る）。
+	void SetCameraHeld(bool bHeld);
+	bool IsCameraHeld() const { return bCameraHeld; }
+	// 自分で決めた希望の距離と、壁で縮めた実際の距離（cm）。
+	float GetDesiredArmLength() const { return DesiredArmCm; }
+	float GetArmLength() const;
 	// 体当たり（DEC-201）：敵へ向かって歩いて触れていれば、その敵へ攻撃し、攻撃の動きを流す。出せたら true
 	// （触れていない・間隔が空いていない・倒れている・止まっている間は false）。毎フレーム呼ぶ。
 	bool TryBumpAttack();
@@ -131,6 +146,8 @@ public:
 	int32 GetBumpAttackCount() const { return BumpAttackCount; }
 	// 近くの調べられるものを調べる。
 	bool Interact(FString& OutMessage);
+	// E で調べる相手（調べる半径の中で、向いている方を優先し、同じくらいなら近い方。仕様書 11.05）。無ければ nullptr。画面の印も同じ相手に付ける。
+	AActor* FindInteractTarget() const;
 
 	// 自分を人物（Entity）として登録し直す。開始時と、読み込みの後に呼ぶ。
 	void RegisterUnit();
@@ -153,6 +170,14 @@ protected:
 private:
 
 	UPROPERTY() TObjectPtr<USpringArmComponent> CameraArm;
+	// カメラ（仕様書 15.05）：希望の距離・視点を戻す途中の状態。毎フレーム UpdateCamera で腕の長さと向きを決める。
+	float DesiredArmCm = 1100.f;
+	bool bCameraResetting = false;
+	bool bCameraHeld = false;
+	float CameraResetElapsed = 0.f;
+	FRotator CameraResetStart = FRotator::ZeroRotator;
+	FRotator CameraResetGoal = FRotator::ZeroRotator;
+	void UpdateCamera(float DeltaSeconds);
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
 	// 主人公の体のアニメーション（DEC-192）：待機・歩き・走りの 3 本を、速さで切り替える。読めなければ空（円柱のまま）。
@@ -200,6 +225,7 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	void OnLook(const FInputActionValue& Value);
 	void OnZoom(const FInputActionValue& Value);
+	void OnCameraReset(const FInputActionValue& Value);
 	void OnInteract();
 	void OnPause();
 	void OnOrderFollow();
@@ -310,6 +336,8 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY() TObjectPtr<UInputAction> LookAction;
 	UPROPERTY() TObjectPtr<UInputAction> ZoomAction;
+	// 視点を戻す（ホイールのクリック・右スティックの押し込み。仕様書 15.05.03）。
+	UPROPERTY() TObjectPtr<UInputAction> CameraResetAction;
 	UPROPERTY() TObjectPtr<UInputAction> BackAction;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> PauseAction;

@@ -319,8 +319,15 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		const APawn* Pawn = Controller->GetPawn();
 		const FVector Center = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
 		const FSlateFontInfo Font = HudFont(14);
+		const FSlateFontInfo TargetFont = HudFont(17);
 		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const float Scale = AllottedGeometry.Scale > 0.f ? AllottedGeometry.Scale : 1.f;
+		// E で調べる相手（仕様書 11.05、利用者の決定 2026-12-06）：その名前だけ明るくして「E」を付け、上で「▼」を揺らす。ほかの名前は薄く出す。
+		const AEvsPlayerCharacter* Player = Cast<AEvsPlayerCharacter>(Pawn);
+		const AActor* Target = Player ? Player->FindInteractTarget() : nullptr;
+		const double Now = World->GetRealTimeSeconds();
+		const float Bob = static_cast<float>(FMath::Sin(Now * 5.0)) * 4.f;
+		const float Pulse = 0.75f + 0.25f * static_cast<float>(FMath::Sin(Now * 5.0));
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			const IEvsInteractable* Interactable = Cast<IEvsInteractable>(*It);
@@ -328,7 +335,8 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			{
 				continue;
 			}
-			const FString Label = Interactable->GetLabel();
+			const bool bTarget = *It == Target;
+			const FString Label = bTarget ? TEXT("E  ") + Interactable->GetLabel() : Interactable->GetLabel();
 			FVector Origin;
 			FVector Extent;
 			It->GetActorBounds(true, Origin, Extent);
@@ -337,17 +345,32 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			{
 				continue;
 			}
-			const FVector2D Size = Measure->Measure(Label, Font);
-			const FVector2D Local = ScreenPos / Scale - FVector2D(Size.X * 0.5f, Size.Y);
+			const FSlateFontInfo& LabelFont = bTarget ? TargetFont : Font;
+			const FVector2D Size = Measure->Measure(Label, LabelFont);
+			const FVector2D Local = ScreenPos / Scale - FVector2D(Size.X * 0.5f, Size.Y) - FVector2D(0.f, bTarget ? 6.f : 0.f);
 			const FVector2D Padding(6.f, 3.f);
-			FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+			if (bTarget)
+			{
+				// 金色の縁取り（明滅）と、上で揺れる「▼」。
+				const FVector2D Border(2.f, 2.f);
+				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(Size + (Padding + Border) * 2.f, FSlateLayoutTransform(Local - Padding - Border)),
+					FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(1.f, 0.82f, 0.3f, Pulse));
+				const FString Arrow = TEXT("▼");
+				const FVector2D ArrowSize = Measure->Measure(Arrow, TargetFont);
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId + 1,
+					AllottedGeometry.ToPaintGeometry(ArrowSize, FSlateLayoutTransform(Local + FVector2D((Size.X - ArrowSize.X) * 0.5f, -ArrowSize.Y - 8.f + Bob))),
+					Arrow, TargetFont, ESlateDrawEffect::None, FLinearColor(1.f, 0.85f, 0.35f, 1.f));
+			}
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + (bTarget ? 1 : 0),
 				AllottedGeometry.ToPaintGeometry(Size + Padding * 2.f, FSlateLayoutTransform(Local - Padding)),
-				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, 0.6f));
-			FSlateDrawElement::MakeText(OutDrawElements, LayerId + 1,
-				AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(Local)), Label, Font, ESlateDrawEffect::None, FLinearColor::White);
+				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, bTarget ? 0.8f : 0.35f));
+			FSlateDrawElement::MakeText(OutDrawElements, LayerId + 2,
+				AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(Local)), Label, LabelFont, ESlateDrawEffect::None,
+				bTarget ? FLinearColor(1.f, 0.95f, 0.7f, 1.f) : FLinearColor(1.f, 1.f, 1.f, 0.55f));
 		}
 	}
-	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 2, InWidgetStyle, bParentEnabled);
+	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 3, InWidgetStyle, bParentEnabled);
 }
 
 FText SEvsHudWidget::GetStatusText() const
@@ -595,7 +618,7 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("WASD 移動（敵へ向かって歩くと体当たりで攻撃）/ マウス 視点 / ホイール 寄り引き / 左クリック・A たまを投げる / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
+		TEXT("WASD 移動（敵へ向かって歩くと体当たりで攻撃）/ マウス 視点 / ホイール 寄り引き・押すと視点を戻す / 左クリック・A たまを投げる / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
 		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 

@@ -230,11 +230,8 @@ namespace
 			return Flow ? Flow->GetState().Tab : EEvsMenuTab::Party;
 		}
 		bool WorldPaused() const { return GetWorld() && UGameplayStatics::IsGamePaused(GetWorld()); }
-		float ArmLength() const
-		{
-			const USpringArmComponent* Arm = Hero() ? Hero()->FindComponentByClass<USpringArmComponent>() : nullptr;
-			return Arm ? Arm->TargetArmLength : -1.f;
-		}
+		// ホイールで決めた希望の距離（壁で縮めた実際の距離ではない。仕様書 15.05.02）。
+		float ArmLength() const { return Hero() ? Hero()->GetDesiredArmLength() : -1.f; }
 		// 画面の表示の種類。エンジンの開発用のキー（F5 でシェーダーの重さの表示など）が動くと、ライトありから変わる。
 		int32 ViewMode() const { UGameViewportClient* V = GetWorld() ? GetWorld()->GetGameViewport() : nullptr; return V ? V->ViewModeIndex : -1; }
 		bool ViewIsLit() const { return ViewMode() == VMI_Lit; }
@@ -657,6 +654,16 @@ namespace
 		Steps.Add({ TEXT("ホイールを後ろへ回すと、カメラが引く"),
 			[this]() { SavedArm = ArmLength(); SendKey(EKeys::MouseWheelAxis, IE_Axis, -1.f); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f → %.0f"), SavedArm, ArmLength()); return ArmLength() > SavedArm + 1.f; }, 0.3 });
+		Steps.Add({ TEXT("ホイールのクリックで、視点が主人公の後ろ・標準の高さへ戻る（仕様書 15.05.03）"),
+			[this]() { Tap(EKeys::MiddleMouseButton); }, nullptr,
+			[this](FString& D)
+			{
+				const double HeroYaw = Hero() ? Hero()->GetActorRotation().Yaw : 0.0;
+				const double YawGap = FMath::Abs(FRotator::NormalizeAxis(ControlYaw() - HeroYaw));
+				const double Pitch = PC() ? FRotator::NormalizeAxis(PC()->GetControlRotation().Pitch) : 0.0;
+				D = FString::Printf(TEXT("カメラと主人公の向きの差 %.1f 度・上下 %.1f 度"), YawGap, Pitch);
+				return YawGap < 2.0 && FMath::Abs(Pitch - EvsCamera::DefaultPitch) < 2.0;
+			}, 0.6 });
 
 		// 3. 話す
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Talker.Name), [this, Talker]() { return M(Talker.Location); }, 150.0, 30.0));
@@ -1574,7 +1581,12 @@ namespace
 			} });
 		Steps.Add({ TEXT("記録の後に S で歩いて、記録した位置から離れる"),
 			[this]() { Press(EKeys::S); }, nullptr,
-			[this](FString& D) { WalkedBeforeLoad = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("記録した位置から %.0fcm"), WalkedBeforeLoad); return WalkedBeforeLoad > 100.0; }, 1.0 });
+			[this](FString& D)
+			{
+				WalkedBeforeLoad = FVector2D::Distance(SavedPos, HeroPos());
+				D = FString::Printf(TEXT("記録した位置から %.0fcm・カメラの向き %.0f 度・位置 (%.0f, %.0f)cm"), WalkedBeforeLoad, ControlYaw(), HeroPos().X, HeroPos().Y);
+				return WalkedBeforeLoad > 100.0;
+			}, 1.0 });
 		Steps.Add({ TEXT("Tab でメニューを開き、← で「設定」へ移る"), [this]() { Release(EKeys::S); Tap(EKeys::Tab); },
 			[this](double Elapsed)
 			{
@@ -1663,7 +1675,7 @@ namespace
 			[this](FString& D)
 			{
 				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
-				D = FString::Printf(TEXT("動いた距離 %.0fcm（読み込む前は %.0fcm）"), Moved, WalkedBeforeLoad);
+				D = FString::Printf(TEXT("動いた距離 %.0fcm（読み込む前は %.0fcm）・カメラの向き %.0f 度・位置 (%.0f, %.0f)cm"), Moved, WalkedBeforeLoad, ControlYaw(), HeroPos().X, HeroPos().Y);
 				return Moved > 100.0 && Moved >= WalkedBeforeLoad * 0.7;
 			}, 1.0 });
 	}
