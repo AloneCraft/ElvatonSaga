@@ -17,6 +17,17 @@ ROM_NAME = {'ビッグマウス': 'ビックマウス', 'ノスフェラトゥ':
             'ファイアアーマン': 'フィアアーマン', 'アッピルダ': 'アッピルッダ'}
 
 
+# 図鑑の「お宝」の品の名前 → items.json の id。図鑑の字（漢字・カタカナ）と品物の名前（ひらがな）が違うので結び付ける。
+# どの敵が何を落とすかの値は変えない（図鑑のまま）。名前が足りなければ取り込みが KeyError で止まる。
+DROP_ITEM_ID = {
+    'けむり玉': 'ball_kemuri', 'アダンの実': 'ball_adan', 'クコの水': 'kuko_water', 'サラマンダの皮': 'key_salamander_no_kawa',
+    'シルバーメイル': 'eq_silver_mail', 'スウォード': 'eq_sword', 'スレトの爪': 'ball_sureto', 'ボアの種': 'ball_boa',
+    'ルビーの杖': 'eq_ruby_tsue', '丸薬': 'potion', '刀': 'eq_katana', '毒消し': 'antidote', '祈りの輪': 'tool_inori_no_wa',
+    '聖なるマント': 'eq_seinaru_manto', '鉄の兜': 'eq_tetsu_kabuto', '鉄の剣': 'eq_tetsu_tsurugi', '鋼の剣': 'eq_hagane_tsurugi',
+    '鋼の弓': 'eq_hagane_yumi', '鋼の鎧': 'eq_hagane_yoroi', '鍵': 'tool_kagi', '風の笛': 'tool_kaze_no_fue', '魔道のマント': 'eq_madou_manto',
+}
+
+
 def load_rom_units():
     path = 'GameData/original/rom_units.json'
     units = json.load(open(path, encoding='utf-8'))['units']
@@ -201,6 +212,7 @@ def main():
             'originalHp': hp,
             'originalExp': exp,
             'dropItem': drop,
+            **({'dropItemId': DROP_ITEM_ID[drop]} if drop else {}),
             'poisonLevel': u['poisonLevel'],  # 図鑑と違う敵がある（ウルブィ・ズダルード・デスレディ）。ROM を正とする
             'bookNo': n,
             'visualShape': SHAPES[(n - 1) % len(SHAPES)],

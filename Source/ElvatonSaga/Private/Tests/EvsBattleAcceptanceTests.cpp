@@ -9,6 +9,7 @@
 #include "Engine/GameInstance.h"
 #include "EvsBattleSubsystem.h"
 #include "EvsGameSubsystems.h"
+#include "EvsGameRules.h"
 #include "EvsGameFramework.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsUnitSubsystem.h"
@@ -264,6 +265,86 @@ bool FEvsBattleHiddenAcceptanceTest::RunTest(const FString& Parameters)
 		Rig.MoveUnit(WormNearId, FVector(1150.0, 0.0, 0.0));
 		Rig.Tick(0.5f);
 		TestTrue(TEXT("1.5m まで近づくと本体が出て、戦闘が始まる"), Rig.Units->IsUnitRevealed(WormId) && Rig.Battle->IsInBattle());
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+// 倒した敵の落とし物（利用者の決定 2026-12-06「落とす（確率は仮で一律）」）：落とす品を持つ敵だけが、確率で品を落とす。
+// 持ち物がいっぱいなら受け取れず（品は消える）、お金は出る。確率と種は試験で決める（SetDropChance・SetDropSeed）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBattleDropAcceptanceTest, "Evs.Game.Drop.Acceptance.Kill", EvsBattleAcceptFlags)
+bool FEvsBattleDropAcceptanceTest::RunTest(const FString& Parameters)
+{
+	FBattleRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	int32 GruntIndex = INDEX_NONE;
+	int32 DropperIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Grunt = Rig.Type(TEXT("enemy_grunt"), GruntIndex);
+	const FEvsUnitTypeDef* Dropper = Rig.Type(TEXT("mon_002"), DropperIndex);	// ラドック：がんやく（丸薬）を落とす
+	if (TestNotNull(TEXT("落とさない敵 enemy_grunt がある"), Grunt) && TestNotNull(TEXT("落とす敵 mon_002 がある"), Dropper)
+		&& TestTrue(TEXT("mon_002 の落とす品は potion（がんやく）"), Dropper->DropItemId == FName(TEXT("potion"))) && TestTrue(TEXT("enemy_grunt は落とす品を持たない"), Grunt->DropItemId.IsNone()))
+	{
+		const FName Potion(TEXT("potion"));
+		Rig.SettleToExploring();
+		auto KillOne = [&Rig, GruntIndex](int32 TypeIndex)
+		{
+			const int32 Enemy = Rig.SpawnEnemy(TypeIndex, FVector(2000.0, 0.0, 0.0), 100.f);
+			const int32 Ally = Rig.SpawnAlly(GruntIndex, FVector(2100.0, 0.0, 0.0));
+			Rig.Tick(0.5f);
+			FVector EnemyAt = FVector::ZeroVector;
+			if (Rig.Units->GetUnitLocation(Enemy, EnemyAt))
+			{
+				Rig.Units->QueueAreaAttack(EnemyAt, 100.f, EEvsTeam::Ally, 1000000.f, Ally);
+			}
+			Rig.Tick(0.3f);
+			Rig.Remove(Ally);
+			Rig.Tick(0.1f);
+		};
+		auto LatestNotice = [&Rig]() -> FString
+		{
+			TArray<FString> Recent;
+			if (UEvsNoticeSubsystem* Notice = Rig.World->GetGameInstance()->GetSubsystem<UEvsNoticeSubsystem>())
+			{
+				Notice->GetRecent(1, Recent);
+			}
+			return Recent.Num() > 0 ? Recent[0] : FString();
+		};
+
+		// 確率 1：落とす品を持つ敵を倒すと、がんやくが 1 個増え、お知らせが出る。お金も出る。
+		Rig.Battle->SetDropChance(1.f);
+		int32 PotionBefore = Rig.Inventory->GetCount(Potion);
+		int32 GoldBefore = Rig.Inventory->GetState().Gold;
+		int32 KillsBefore = Rig.Battle->GetTotalKills();
+		KillOne(DropperIndex);
+		TestEqual(TEXT("敵を 1 人倒した"), Rig.Battle->GetTotalKills(), KillsBefore + 1);
+		TestEqual(TEXT("確率 1 で落とす敵を倒すと、がんやくが 1 個増える"), Rig.Inventory->GetCount(Potion), PotionBefore + 1);
+		TestEqual(TEXT("お金も出る"), Rig.Inventory->GetState().Gold, GoldBefore + static_cast<int32>(Dropper->GoldReward));
+		TestTrue(TEXT("お知らせに「がんやく を手に入れた」が出る"), LatestNotice().Contains(TEXT("がんやく を手に入れた")));
+
+		// 落とす品を持たない敵は、確率 1 でも何も落とさない。
+		const int32 KindsBefore = Rig.Inventory->GetState().Items.Num();
+		const int32 PotionMid = Rig.Inventory->GetCount(Potion);
+		KillOne(GruntIndex);
+		TestEqual(TEXT("落とす品の無い敵を倒しても、持ち物の種類は増えない"), Rig.Inventory->GetState().Items.Num(), KindsBefore);
+		TestEqual(TEXT("落とす品の無い敵を倒しても、がんやくは増えない"), Rig.Inventory->GetCount(Potion), PotionMid);
+
+		// 確率 0：落とす敵を倒しても落とさない。
+		Rig.Battle->SetDropChance(0.f);
+		KillOne(DropperIndex);
+		TestEqual(TEXT("確率 0 なら、落とす敵を倒しても何も落ちない"), Rig.Inventory->GetCount(Potion), PotionMid);
+
+		// 持ち物がいっぱい（同じ品が 99 個）：受け取れず 99 個のまま。お金は出る。お知らせで知らせる。
+		Rig.Battle->SetDropChance(1.f);
+		Rig.Inventory->AddItem(Potion, EvsInventory::MaxStack - Rig.Inventory->GetCount(Potion));
+		TestEqual(TEXT("がんやくが 99 個になった"), Rig.Inventory->GetCount(Potion), EvsInventory::MaxStack);
+		GoldBefore = Rig.Inventory->GetState().Gold;
+		KillOne(DropperIndex);
+		TestEqual(TEXT("持ち物がいっぱいのときは 99 個のまま（増えない・減らない）"), Rig.Inventory->GetCount(Potion), EvsInventory::MaxStack);
+		TestEqual(TEXT("いっぱいでも、お金は出る"), Rig.Inventory->GetState().Gold, GoldBefore + static_cast<int32>(Dropper->GoldReward));
+		TestTrue(TEXT("お知らせで、いっぱいで受け取れなかったことを知らせる"), LatestNotice().Contains(TEXT("持ち物がいっぱい")) && LatestNotice().Contains(TEXT("がんやく")));
 	}
 	Rig.Close(*this);
 	return true;

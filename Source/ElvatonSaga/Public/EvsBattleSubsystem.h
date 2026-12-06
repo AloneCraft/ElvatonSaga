@@ -67,6 +67,9 @@ public:
 	void SetSelectedBall(FName ItemId) { SelectedBall = ItemId; }
 	int32 GetNearbyEnemyCount() const { return NearbyEnemies; }
 	int32 GetTotalKills() const { return TotalKills; }
+	// 倒した敵の落とし物の乱数。種と確率は試験で決められる（既定は種 20261206・確率 EvsDrop::Chance。確率に負を渡すと既定に戻る）。同じ種なら、同じ順に倒したとき同じ結果になる。
+	void SetDropSeed(int64 Seed) { DropSeed = Seed; }
+	void SetDropChance(float Chance) { DropChance = Chance; }
 
 	// 一時停止（決定記録 DEC-037）。停止中は人物の処理も止まる。
 	void SetPaused(bool bPaused);
@@ -96,6 +99,8 @@ private:
 	bool bMercenaryMode = false;
 	int32 NearbyEnemies = 0;
 	int32 TotalKills = 0;
+	int64 DropSeed = 20261206;
+	float DropChance = -1.f;	// 負なら既定（EvsDrop::Chance）
 	double LastEnemySeenTime = -1000.0;
 	double LeaderDownTime = -1.0;
 	bool bCommandOpen = false;

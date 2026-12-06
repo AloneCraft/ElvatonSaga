@@ -170,7 +170,8 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	// 原作の図鑑から取り込んだ値（DEC-178。Tools/import_monsters.py）。戦闘で使う HP は maxHp（原作の値を仮に縮めた値）。
 	UPROPERTY() int32 OriginalHp = 0;
 	UPROPERTY() int32 OriginalExp = 0;
-	UPROPERTY() FString DropItem;		// お宝の品（名前。品物のデータに無い物もある）
+	UPROPERTY() FString DropItem;		// お宝の品（図鑑の名前。品物の名前と字が違う物がある）
+	UPROPERTY() FName DropItemId;		// お宝の品の ID（items.json の id。空なら落とさない。倒すと確率 EvsDrop::Chance で落とす）
 	UPROPERTY() int32 PoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（0 なら毒なし。DEC-209）
 	UPROPERTY() float DamageTakenScale = 1.f;	// 受ける被害の倍率（0 なら無敵。ラゴンの影。DEC-230）。けむりだまだけは通る
 	UPROPERTY() bool DeathGaze = false;	// 即死の目（デスアイ。目が光って 2 秒後に、正面 10m の相手が即死する。説明書の伝承 0 章の (2)）

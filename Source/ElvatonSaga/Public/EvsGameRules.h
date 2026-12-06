@@ -116,6 +116,28 @@ namespace EvsInteract
 	ELVATONSAGA_API int32 PickTarget(const FVector2D& From, const FVector2D& Forward, const TArray<FCandidate>& Candidates, float RadiusCm);
 }
 
+// 倒した敵が落とす品（原作の図鑑の「お宝」）。確率は敵ごとに分けず一律【仮】。乱数は種と通し番号から決まる（同じ種・同じ番号なら同じ結果）。
+namespace EvsDrop
+{
+	// 落とす確率【仮】。変えるときはここ 1 か所。
+	inline constexpr float Chance = 0.125f;
+	enum class EOutcome : uint8
+	{
+		NoItem,		// この敵は落とす品を持たない
+		Missed,		// 持っているが、今回は落とさなかった
+		Received,	// 落とした。持ち物に入る
+		Full,		// 落としたが、持ち物がいっぱい（同じ品が 99 個）で受け取れない。品は消える
+	};
+	// Seed と Index（何人目に倒した敵か）から 0 以上 1 未満の値を作る。
+	ELVATONSAGA_API double Roll01(int64 Seed, int32 Index);
+	// 落とすか。Roll01 が InChance 未満なら落とす（InChance が 0 以下なら決して落とさず、1 以上なら必ず落とす）。
+	ELVATONSAGA_API bool Rolls(int64 Seed, int32 Index, float InChance);
+	// 結果を決める（持ち物は変えない。Received のときだけ、呼んだ側が 1 個足す）。
+	ELVATONSAGA_API EOutcome Decide(FName DropItemId, int64 Seed, int32 Index, float InChance, const FEvsInventoryState& Inventory);
+	// データの確かめ：dropItem の名前があれば dropItemId が要り、dropItemId は品物の表にある。誤りは「unit_types.json: 敵 ID …」の形で足し、false を返す。
+	ELVATONSAGA_API bool Validate(const TArray<FEvsUnitTypeDef>& UnitTypes, const TSet<FName>& ItemIds, TArray<FString>& OutErrors);
+}
+
 // 宝箱（仕様書 11.06、DEC-246）。持ち物が満杯で全部は入らないときは、入る分だけ渡し、残りは箱に残す。
 namespace EvsChest
 {

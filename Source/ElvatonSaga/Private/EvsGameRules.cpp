@@ -282,6 +282,54 @@ FName EvsChest::TakenFlag(FName ChestId, int32 Row, int32 Count)
 	return FName(*FString::Printf(TEXT("chest.%s.%d.%d"), *ChestId.ToString(), Row, Count));
 }
 
+double EvsDrop::Roll01(int64 Seed, int32 Index)
+{
+	// splitmix64。種と番号を混ぜて、上位 53 ビットを 0 以上 1 未満にする。
+	uint64 X = static_cast<uint64>(Seed) + 0x9E3779B97F4A7C15ull * (static_cast<uint64>(static_cast<uint32>(Index)) + 1ull);
+	X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ull;
+	X = (X ^ (X >> 27)) * 0x94D049BB133111EBull;
+	X ^= X >> 31;
+	return static_cast<double>(X >> 11) / 9007199254740992.0;
+}
+
+bool EvsDrop::Rolls(int64 Seed, int32 Index, float InChance)
+{
+	return Roll01(Seed, Index) < static_cast<double>(InChance);
+}
+
+EvsDrop::EOutcome EvsDrop::Decide(FName DropItemId, int64 Seed, int32 Index, float InChance, const FEvsInventoryState& Inventory)
+{
+	if (DropItemId.IsNone())
+	{
+		return EOutcome::NoItem;
+	}
+	if (!Rolls(Seed, Index, InChance))
+	{
+		return EOutcome::Missed;
+	}
+	return EvsInventory::HasRoom(Inventory, DropItemId, 1) ? EOutcome::Received : EOutcome::Full;
+}
+
+bool EvsDrop::Validate(const TArray<FEvsUnitTypeDef>& UnitTypes, const TSet<FName>& ItemIds, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	for (const FEvsUnitTypeDef& Type : UnitTypes)
+	{
+		if (Type.DropItemId.IsNone())
+		{
+			if (!Type.DropItem.IsEmpty())
+			{
+				OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の dropItem「%s」に対応する dropItemId がありません（落とす品の ID を items.json の id で書いてください）"), *Type.Id.ToString(), *Type.DropItem));
+			}
+		}
+		else if (!ItemIds.Contains(Type.DropItemId))
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の dropItemId「%s」が items.json にありません"), *Type.Id.ToString(), *Type.DropItemId.ToString()));
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
 bool EvsChest::Validate(const TArray<FEvsChestDef>& Chests, const TSet<FName>& ItemIds, TArray<FString>& OutErrors)
 {
 	const int32 Before = OutErrors.Num();

@@ -284,6 +284,25 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	if (UEvsInventorySubsystem* Inventory = GameInstance->GetSubsystem<UEvsInventorySubsystem>())
 	{
 		Inventory->AddGold(Type->GoldReward);
+		// 落とし物：種類に落とす品があれば、確率で手に入る。持ち物がいっぱい（同じ品が 99 個）なら受け取れず、品は消える（箱と違い、敵の落とし物は後で取りに行けない）。
+		const float Chance = DropChance >= 0.f ? DropChance : EvsDrop::Chance;
+		const EvsDrop::EOutcome Drop = EvsDrop::Decide(Type->DropItemId, DropSeed, TotalKills, Chance, Inventory->GetState());
+		if (Drop == EvsDrop::EOutcome::Received || Drop == EvsDrop::EOutcome::Full)
+		{
+			const FEvsItemDef* DropDef = Master ? Master->Get().FindItem(Type->DropItemId) : nullptr;
+			const FString DropName = DropDef ? DropDef->Name : Type->DropItemId.ToString();
+			if (Drop == EvsDrop::EOutcome::Received && Inventory->AddItem(Type->DropItemId, 1))
+			{
+				if (Notice)
+				{
+					Notice->Post(FString::Printf(TEXT("%s を手に入れた"), *DropName));
+				}
+			}
+			else if (Notice)
+			{
+				Notice->Post(FString::Printf(TEXT("持ち物がいっぱいで、%s を受け取れなかった（同じ品は %d 個まで）"), *DropName, EvsInventory::MaxStack));
+			}
+		}
 	}
 	if (UEvsQuestSubsystem* Quest = GameInstance->GetSubsystem<UEvsQuestSubsystem>())
 	{

@@ -303,6 +303,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		}
 	}
 	EvsChest::Validate(Scenario.Chests, ItemIds, OutErrors);
+	EvsDrop::Validate(UnitTypes, ItemIds, OutErrors);
 	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
 	{
 		if (Talker.Lines.Num() == 0)
