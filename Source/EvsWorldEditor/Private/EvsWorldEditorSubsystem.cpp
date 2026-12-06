@@ -1114,7 +1114,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	if (Args.FindRef(TEXT("op")) == TEXT("papermap"))
 	{
 		// 紙の地図を焼く（14.08.04）。生成コアの Run はアセットを作れないので、エディター側の同じ処理（Evs.BakePaperMap と共通）を呼ぶ。
-		// 例：-run=EvsWorld -world=W1 -op=papermap -size=2048 -png=<書き出し先> [-activate]
+		// 例：-run=EvsWorld -world=W1 -op=papermap -size=2048 -png=<書き出し先> [-activate] [-noasset]
 		FEvsPaperMapBakeOptions Options;
 		Options.WorldId = Args.FindRef(TEXT("world"));
 		if (FCString::Atoi(*Args.FindRef(TEXT("size"))) > 0)
@@ -1123,6 +1123,8 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 		}
 		Options.PngDir = Args.FindRef(TEXT("png"));
 		Options.bActivate = FParse::Param(*Params, TEXT("activate"));
+		// -noasset：見た目を確かめるための PNG だけを書き、アセットもゲームで使う版も変えない。
+		Options.bWriteAsset = !FParse::Param(*Params, TEXT("noasset"));
 		const FEvsPaperMapBakeResult Baked = EvsPaperMapBake::BakeWorld(FPaths::ConvertRelativePathToFull(WorldsRoot), Options);
 		if (!Baked.bOk)
 		{

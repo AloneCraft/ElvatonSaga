@@ -19,7 +19,7 @@
 namespace EvsBehaviorFollowAcceptance
 {
 	const EAutomationTestFlags Flags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
-	constexpr float FrameSec = 1.f / 60.f;
+	constexpr float BfFrameSec = 1.f / 60.f;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBehaviorFollowAcceptanceTest, "Evs.Game.BehaviorFollow.Acceptance", EvsBehaviorFollowAcceptance::Flags)
@@ -131,12 +131,12 @@ bool FEvsBehaviorFollowAcceptanceTest::RunTest(const FString& Parameters)
 	double FarthestCm = 0.0;
 	int32 NotFollowFrames = 0;
 	int32 AttackFrames = 0;
-	const int32 Frames = static_cast<int32>(15.f / FrameSec);
+	const int32 Frames = static_cast<int32>(15.f / BfFrameSec);
 	for (int32 Frame = 1; Frame <= Frames; ++Frame)
 	{
 		const FVector Leader = Start + Dir * (WalkCm * Frame / Frames);
 		MoveLeader(Leader);
-		Wrapper.TickTestWorld(FrameSec);
+		Wrapper.TickTestWorld(BfFrameSec);
 		FVector At;
 		EEvsAction Action = EEvsAction::None;
 		int32 BlockId = 0;
@@ -155,7 +155,7 @@ bool FEvsBehaviorFollowAcceptanceTest::RunTest(const FString& Parameters)
 	for (int32 Frame = 0; Frame < 180; ++Frame)
 	{
 		MoveLeader(End);
-		Wrapper.TickTestWorld(FrameSec);
+		Wrapper.TickTestWorld(BfFrameSec);
 	}
 	FVector JinoEnd = FVector::ZeroVector;
 	Units->GetUnitLocation(JinoUnit, JinoEnd);

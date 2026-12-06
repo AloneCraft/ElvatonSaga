@@ -3,6 +3,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "UObject/Package.h"
+#include "Engine/GameInstance.h"
 #include "EvsGameRules.h"
 #include "EvsPaperMapSubsystem.h"
 
@@ -85,7 +86,12 @@ bool FEvsGamePaperMapStateTest::RunTest(const FString& Parameters)
 	const FString Dir = PaperMapMenuTestDir() / TEXT("State");
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	IFileManager::Get().MakeDirectory(*Dir, true);
-	UEvsPaperMapSubsystem* Sub = NewObject<UEvsPaperMapSubsystem>(GetTransientPackage());
+	// ゲーム全体の仕組みは GameInstance の中でしか作れない。
+	UGameInstance* GameInstance = NewObject<UGameInstance>(GetTransientPackage());
+	UEvsPaperMapSubsystem* Sub = NewObject<UEvsPaperMapSubsystem>(GameInstance);
+	// わざと壊した設定と、無いアセットを読ませるので、その知らせは出てよい。
+	AddExpectedMessage(TEXT("紙の地図の設定（paper_map.json）を読めません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	AddExpectedMessage(TEXT("設定された紙の地図のアセットがありません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	TestFalse(TEXT("開く前は読み込みを試みていない"), Sub->IsLoadAttempted());
 
 	Sub->ReloadFrom(Dir / TEXT("missing.json"));

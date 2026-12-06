@@ -164,8 +164,7 @@ FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvs
 		FSavePackageArgs SaveArgs;
 		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 		SaveArgs.SaveFlags = SAVE_NoError;
-		const FSavePackageResultStruct Saved = UPackage::SavePackage(Package, Texture, *Filename, SaveArgs);
-		if (!Saved.IsSuccessful())
+		if (!UPackage::SavePackage(Package, Texture, *Filename, SaveArgs))
 		{
 			Result.Error = FString::Printf(TEXT("アセットを保存できません: %s"), *Filename);
 			return Result;

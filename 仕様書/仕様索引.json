@@ -16696,8 +16696,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/08_ワールドマップ画面/01_地形と現在地の表示.md",
-      "sha256": "58a0c2ec38c186e5c4a6d418149f8dd50f8f71a532f54a6bb00798a1c16b8ddb",
-      "size_bytes": 4604
+      "sha256": "7978e67dc6b4f5946474f09aaaf9c158b50f18c059231d2567b7fbb4f3c44a0e",
+      "size_bytes": 4810
     },
     {
       "spec_id": "EVS-SPEC-000543",
@@ -16766,7 +16766,7 @@
       "updated_at": "2026-12-03",
       "structure_status": "承認済み",
       "content_status": "一部確定（DEC-195・200・205）",
-      "implementation_status": "未実装",
+      "implementation_status": "一部実装",
       "verification_status": "ゲーム実装未検証",
       "child_ids": [
         "EVS-SPEC-001270"
@@ -16782,8 +16782,8 @@
         "DEC-205"
       ],
       "path": "14_UI・UX/08_ワールドマップ画面/04_紙の地図.md",
-      "sha256": "8fdd2e0e4c9d0d2778aea96fdb1a7342a92a5e64227d10387ca3d70ac44fa4e4",
-      "size_bytes": 9552
+      "sha256": "ab9832f226a056438d3586e55aa3a7aa079a7b4f3d7a188c6e9e0c95f5318f11",
+      "size_bytes": 10006
     },
     {
       "spec_id": "EVS-SPEC-000545",
