@@ -4102,6 +4102,16 @@ bool EvsTravel::FEntranceWatch::Observe(bool bInDungeon, const FVector2D& PosCm,
 	return true;
 }
 
+bool EvsTravel::StepLearned(const TArray<FName>& Flags)
+{
+	return Flags.Contains(FName(TEXT("magic.step")));
+}
+
+void EvsTravel::LearnStep(TArray<FName>& Flags)
+{
+	Flags.AddUnique(FName(TEXT("magic.step")));
+}
+
 bool EvsTravel::CanCastStep(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutError)
 {
 	if (Spell.Travel != FName(TEXT("Step")))

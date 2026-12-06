@@ -1067,6 +1067,10 @@ namespace EvsTravel
 		ELVATONSAGA_API bool Observe(bool bInDungeon, const FVector2D& PosCm, TArray<FName>& Flags);
 	};
 
+	// ステップの習得（フライと同じ：巻物を拾うとパーティー全体の印 magic.step が立ち、誰でも唱えられる。利用者の決定 2026-12-07）。
+	ELVATONSAGA_API bool StepLearned(const TArray<FName>& Flags);
+	ELVATONSAGA_API void LearnStep(TArray<FName>& Flags);
+
 	// ステップ（魔法）を唱えられるか。同行中でない・まだ覚えていない（bLearned が偽）・ダンジョンの外・入口を覚えていない・MP が足りないときは、理由を OutError へ。
 	// Spell は travel が Step の魔法の定義。MP の値は説明書にも原作にも無い【仮】で、定義のデータに従う。
 	ELVATONSAGA_API bool CanCastStep(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutError);

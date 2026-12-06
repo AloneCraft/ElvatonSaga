@@ -443,20 +443,34 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 		Audio->RequestCue(TEXT("ChestOpen"));
 	}
 	// 移動の魔法（フライ）の品を受け取ったら、パーティー全体の印を立てる（原作の ROM どおり。誰でも唱えられる）。
+	// ステップの巻物も同じ（印は magic.step）。
 	bool bLearnedFly = false;
+	bool bLearnedStep = false;
 	for (int32 Row = 0; Row < Contents.Num(); ++Row)
 	{
 		const FEvsItemDef* RowItem = Give[Row] > 0 ? Master->Get().FindItem(Contents[Row].Item) : nullptr;
 		if (RowItem && !RowItem->GrantsTravel.IsNone() && Inventory->GetCount(Contents[Row].Item) > 0)
 		{
-			Progress->SetFlag(FName(TEXT("magic.fly")));
-			bLearnedFly = true;
+			if (RowItem->GrantsTravel == FName(TEXT("Step")))
+			{
+				Progress->SetFlag(FName(TEXT("magic.step")));
+				bLearnedStep = true;
+			}
+			else
+			{
+				Progress->SetFlag(FName(TEXT("magic.fly")));
+				bLearnedFly = true;
+			}
 		}
 	}
 	OutMessage = FString::Join(Got, TEXT("、")) + TEXT("手に入れた");
 	if (bLearnedFly)
 	{
 		OutMessage += TEXT("（フライを 全員が唱えられる。持ち物の画面で選ぶ）");
+	}
+	if (bLearnedStep)
+	{
+		OutMessage += TEXT("（ステップを 全員が唱えられる。持ち物の画面で選ぶ）");
 	}
 	if (!bEmpty)
 	{
@@ -3824,6 +3838,10 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 		return true;
 	}
 	// フライのまきもの：持ち物の画面で選ぶと、フライを唱える（行き先の選びが出る。原作のフィールドの魔法の一覧に当たる）。
+	if (Selected->GrantsTravel == FName(TEXT("Step")))
+	{
+		return CastStep(OutMessage);
+	}
 	if (!Selected->GrantsTravel.IsNone())
 	{
 		return CastFly(OutMessage);
@@ -4327,6 +4345,78 @@ bool AEvsGameMode::CastFly(FString& OutMessage)
 	}
 	PendingFlyCasterPerson = CasterPersonId;
 	OutMessage = TEXT("フライ：どの町へ とびますか？");
+	return true;
+}
+
+bool AEvsGameMode::CastStep(FString& OutMessage)
+{
+	UWorld* World = GetWorld();
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	UEvsScreenFlowSubsystem* Flow = World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const UEvsBattleSubsystem* Battle = World ? World->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	const FEvsSpellDef* Spell = Master ? Master->Get().Spells.FindByPredicate([](const FEvsSpellDef& S) { return S.Travel == FName(TEXT("Step")); }) : nullptr;
+	if (!Progress || !Party || !Units || !Flow || !Spell || bFlying)
+	{
+		OutMessage = TEXT("使えません");
+		return false;
+	}
+	if (Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("ステップ：戦闘中は唱えられない（MP は減らない）");
+		return false;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	FVector2D EntranceCm;
+	const bool bHasEntrance = EvsTravel::EntranceOf(Flags, EntranceCm);
+	// 【仮】唱える人はフライと同じ決め方：唱えられる同行中の人のうち、MP がいちばん多い人（同じなら名簿の先）。
+	int32 BestUnit = 0;
+	float BestMp = -1.f;
+	FString BestFailure = TEXT("ステップを 唱えられる人がいない");
+	float BestFailureMp = -1.f;
+	for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+	{
+		const int32 UnitId = Member.Protagonist ? Units->GetLeaderUnitId() : FindCompanionUnitId(Member.PersonId);
+		float Mp = 0.f;
+		float MaxMp = 0.f;
+		if (UnitId == 0 || !Units->GetUnitMp(UnitId, Mp, MaxMp))
+		{
+			continue;
+		}
+		FString Reason;
+		if (EvsTravel::CanCastStep(Member, EvsTravel::StepLearned(Flags), *Spell, Mp, GetCurrentPlaceKind(), bHasEntrance, Reason))
+		{
+			if (Mp > BestMp)
+			{
+				BestUnit = UnitId;
+				BestMp = Mp;
+			}
+		}
+		else if (Mp > BestFailureMp)
+		{
+			BestFailure = Reason;
+			BestFailureMp = Mp;
+		}
+	}
+	if (BestUnit == 0)
+	{
+		OutMessage = BestFailure;
+		return false;
+	}
+	if (!ReturnToEntrance(EntranceCm))
+	{
+		OutMessage = TEXT("ステップ：いまは唱えられない（MP は減らない）");
+		return false;
+	}
+	Units->SetUnitMp(BestUnit, BestMp - Spell->MpCost);
+	if (Flow->GetState().Screen == EEvsScreen::Menu)
+	{
+		Flow->CloseMenu();
+	}
+	OutMessage = TEXT("ステップを 唱えた（入った入口の外へ出る）");
 	return true;
 }
 

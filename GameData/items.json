@@ -836,6 +836,13 @@
       "grantsTravel": "Fly"
     },
     {
+      "id": "scroll_step",
+      "name": "ステップのまきもの",
+      "kind": "Consumable",
+      "price": 0,
+      "grantsTravel": "Step"
+    },
+    {
       "id": "tool_inori_no_wa",
       "name": "いのりのわ",
       "kind": "Consumable",
