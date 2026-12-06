@@ -41,8 +41,30 @@ struct EVSWORLDCORE_API FEvsCheckNotRun
 	FString Reason;
 };
 
+// 文書の中の「ある物の、ある項目が、別の物の ID を指している」という 1 本の参照。
+struct EVSWORLDCORE_API FEvsRefEdge
+{
+	FString OwnerId;	// 指している物の ID（接続・門・街路・建物・橋など）
+	FString Field;		// 指している項目の名前（"fromTown" など。文書の JSON の名前）
+	FString TargetId;	// 指されている ID
+};
+
 namespace EvsWorldCheck
 {
+	// 文書の参照をすべて集める（空の参照は数えない）。順番は文書の並びのとおりで、いつも同じ。
+	// 集めるのは：接続の fromTown・toTown → 町、門の connectionId → 接続、街路の gateId → 同じ町の門、
+	// 建物の streetId → 同じ町の街路、橋の connectionId → 接続・riverId → 川。
+	EVSWORLDCORE_API TArray<FEvsRefEdge> CollectReferences(const FEvsWorldDoc& Doc);
+
+	// 参照の切れ（存在しない ID・別の種類の物・別の町の物を指す）と、参照の循環を調べる（CHK-01 の参照の整合）。
+	// 文書だけで判定する（計画は要らない）。誤り（Error）だけを返す。同じ入力からは、いつも同じ並びを返す。
+	// 結果は TargetId＝指している物、RelatedIds＝指されている ID（循環は輪の中のほかの物）、Message＝どの項目が何を指しているか。
+	// 町をつなぐ接続が輪になる（A-B-C-A の環状の街道）のは、参照の循環ではない（町は接続を指さない）。
+	EVSWORLDCORE_API TArray<FEvsCheckIssue> CheckReferences(const FEvsWorldDoc& Doc);
+
+	// 参照の一覧から、たどると自分へ戻る輪を探す。1 つの輪は 1 件だけ返す（輪の中でいちばん小さい ID を TargetId にする）。
+	EVSWORLDCORE_API TArray<FEvsCheckIssue> FindReferenceCycles(const TArray<FEvsRefEdge>& Edges);
+
 	// 意味データ（Doc）と、それから作った計画（Plan）を検査する。同じ入力からは、いつも同じ結果の並びを返す。
 	// Plan は EvsWorldGen::BuildPlan(Doc) の結果を渡す（Doc の revision と一致していること）。
 	EVSWORLDCORE_API TArray<FEvsCheckIssue> Run(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan);
