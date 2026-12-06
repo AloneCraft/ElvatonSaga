@@ -202,7 +202,12 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 			OutErrors.Add(FString::Printf(TEXT("behaviors.json: 行動プログラムの名前「%s」が空か重複しています"), *Program.Name));
 		}
 		FEvsCompiledProgram Compiled;
-		EvsBehavior::Compile(Program, Compiled, OutErrors);
+		TArray<FString> CompileErrors;
+		EvsBehavior::Compile(Program, Compiled, CompileErrors);
+		for (const FString& CompileError : CompileErrors)
+		{
+			OutErrors.Add(TEXT("behaviors.json: ") + CompileError);
+		}
 	}
 	TSet<FName> TypeIds;
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
@@ -328,10 +333,88 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		TalkerIds.Add(Talker.Id);
 	}
-	EvsQuest::ValidateLinks(Quests, TalkerIds, ItemIds, OutErrors);
-	EvsDialogue::Validate(Scenario.Talkers, Quests, OutErrors);
-	EvsServices::ValidateStock(Scenario.Services, Items, People, OutErrors);
-	return OutErrors.Num() == ErrorsBefore;
+	// 決まりごと側の検査は、どのファイルの話かを持たない文を返す。ここで、ファイル名を頭に付けて出す（どのファイルのどの項目かを示す。18.05.03）。
+	auto AddWithFile = [&OutErrors](const TCHAR* File, const TArray<FString>& Found)
+	{
+		for (const FString& Message : Found)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: %s"), File, *Message));
+		}
+	};
+	TArray<FString> QuestLinkErrors, DialogueErrors, ServiceErrors, QuestChainErrors;
+	EvsQuest::ValidateLinks(Quests, TalkerIds, ItemIds, QuestLinkErrors);
+	EvsDialogue::Validate(Scenario.Talkers, Quests, DialogueErrors);
+	EvsServices::ValidateStock(Scenario.Services, Items, People, ServiceErrors);
+	// クエストのつながり（前提の抜けや輪・目標の抜け。13.07）。ここで断る（読み込んだ後に黙って使わせない）。
+	EvsQuest::Validate(Quests, QuestChainErrors);
+	AddWithFile(TEXT("quests.json"), QuestLinkErrors);
+	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
+	AddWithFile(TEXT("scenario_minimal.json"), ServiceErrors);
+	AddWithFile(TEXT("quests.json"), QuestChainErrors);
+
+	// 数値の範囲（仕様書 18.05.03）。負の値段・負の量・0 以下の個数など、遊びで意味を成さない値を、ファイルと項目を示して断る。
+	auto RangeError = [&OutErrors](const TCHAR* File, const FString& Owner, const TCHAR* Field, const TCHAR* Rule)
+	{
+		OutErrors.Add(FString::Printf(TEXT("%s: %s の %s は %s にしてください"), File, *Owner, Field, Rule));
+	};
+	for (const FEvsItemDef& Item : Items)
+	{
+		const FString Owner = Item.Id.ToString();
+		if (Item.Name.IsEmpty()) { RangeError(TEXT("items.json"), Owner, TEXT("name"), TEXT("空でない文字列")); }
+		if (Item.Price < 0) { RangeError(TEXT("items.json"), Owner, TEXT("price"), TEXT("0 以上")); }
+		if (Item.HealAmount < 0.f) { RangeError(TEXT("items.json"), Owner, TEXT("healAmount"), TEXT("0 以上")); }
+		if (Item.MpRestore < 0.f) { RangeError(TEXT("items.json"), Owner, TEXT("mpRestore"), TEXT("0 以上")); }
+		if (Item.CurePoison < 0) { RangeError(TEXT("items.json"), Owner, TEXT("curePoison"), TEXT("0 以上")); }
+		if (Item.RangeM < 0.f) { RangeError(TEXT("items.json"), Owner, TEXT("rangeM"), TEXT("0 以上")); }
+	}
+	for (const FEvsSpellDef& Spell : Spells)
+	{
+		const FString Owner = Spell.Id.ToString();
+		if (Spell.Name.IsEmpty()) { RangeError(TEXT("spells.json"), Owner, TEXT("name"), TEXT("空でない文字列")); }
+		if (Spell.MpCost < 0.f) { RangeError(TEXT("spells.json"), Owner, TEXT("mpCost"), TEXT("0 以上")); }
+		if (Spell.Power < 0.f) { RangeError(TEXT("spells.json"), Owner, TEXT("power"), TEXT("0 以上")); }
+		if (Spell.RadiusM < 0.f) { RangeError(TEXT("spells.json"), Owner, TEXT("radiusM"), TEXT("0 以上")); }
+		if (Spell.RangeM < 0.f) { RangeError(TEXT("spells.json"), Owner, TEXT("rangeM"), TEXT("0 以上")); }
+		if (Spell.CooldownSec < 0.f) { RangeError(TEXT("spells.json"), Owner, TEXT("cooldownSec"), TEXT("0 以上")); }
+	}
+	for (const FEvsUnitTypeDef& Type : UnitTypes)
+	{
+		const FString Owner = Type.Id.ToString();
+		if (Type.Name.IsEmpty()) { RangeError(TEXT("unit_types.json"), Owner, TEXT("name"), TEXT("空でない文字列")); }
+		if (Type.ExpReward < 0) { RangeError(TEXT("unit_types.json"), Owner, TEXT("expReward"), TEXT("0 以上")); }
+		if (Type.GoldReward < 0) { RangeError(TEXT("unit_types.json"), Owner, TEXT("goldReward"), TEXT("0 以上")); }
+		if (Type.MaxMp < 0.f) { RangeError(TEXT("unit_types.json"), Owner, TEXT("maxMp"), TEXT("0 以上")); }
+	}
+	for (const FEvsPersonDef& Person : People)
+	{
+		if (Person.Name.IsEmpty()) { RangeError(TEXT("people.json"), FString::FromInt(Person.PersonId), TEXT("name"), TEXT("空でない文字列")); }
+		if (Person.Level < 0) { RangeError(TEXT("people.json"), Person.Name, TEXT("level"), TEXT("0 以上")); }
+	}
+	for (const FEvsQuestDef& Quest : Quests)
+	{
+		if (Quest.Id.IsNone())
+		{
+			OutErrors.Add(FString::Printf(TEXT("quests.json: クエストの ID が空です（題名「%s」）"), *Quest.Title));
+		}
+	}
+	for (const FEvsEnemyGroupDef& Group : Scenario.EnemyGroups)
+	{
+		if (Group.Count <= 0) { RangeError(TEXT("scenario_minimal.json"), Group.UnitType.ToString(), TEXT("敵の群れの count"), TEXT("1 以上")); }
+		if (Group.SpreadM < 0.f) { RangeError(TEXT("scenario_minimal.json"), Group.UnitType.ToString(), TEXT("敵の群れの spreadM"), TEXT("0 以上")); }
+	}
+	if (Scenario.TerrainSizeM <= 0.f) { RangeError(TEXT("scenario_minimal.json"), Scenario.Name, TEXT("terrainSizeM"), TEXT("0 より大きい値")); }
+	if (Scenario.TerrainCellM <= 0.f) { RangeError(TEXT("scenario_minimal.json"), Scenario.Name, TEXT("terrainCellM"), TEXT("0 より大きい値")); }
+	for (const FEvsServiceDef& Service : Scenario.Services)
+	{
+		if (Service.Price < 0) { RangeError(TEXT("scenario_minimal.json"), Service.Id.ToString(), TEXT("施設の price"), TEXT("0 以上")); }
+	}
+	if (OutErrors.Num() != ErrorsBefore)
+	{
+		// 断ったデータは、半端なまま残さない（呼び出し側が IsLoaded を見落としても、空のデータしか見えない）。
+		*this = FEvsMasterData();
+		return false;
+	}
+	return true;
 }
 
 const FEvsItemDef* FEvsMasterData::FindItem(FName Id) const
@@ -379,16 +462,6 @@ void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		UE_LOG(LogEvsGame, Log, TEXT("マスターデータを読みました：品物 %d、単位の種類 %d、人物 %d、クエスト %d、行動プログラム %d"),
 			Data.Items.Num(), Data.UnitTypes.Num(), Data.People.Num(), Data.Quests.Num(), Data.Behaviors.Num());
-		// クエストのつながり（前提の抜けや輪）と目標の抜けを確かめる（13.07）。
-		TArray<FString> QuestErrors;
-		if (!EvsQuest::Validate(Data.Quests, QuestErrors))
-		{
-			for (const FString& Error : QuestErrors)
-			{
-				UE_LOG(LogEvsGame, Error, TEXT("マスターデータ: %s"), *Error);
-			}
-			LoadErrors.Append(QuestErrors);
-		}
 	}
 }
 
