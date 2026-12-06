@@ -780,6 +780,39 @@ int32 UEvsUnitSubsystem::GetUnitPersonId(int32 UnitId) const
 	return EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Record->Entity).PersonId;
 }
 
+int32 UEvsUnitSubsystem::FindUnitByPersonId(int32 PersonId) const
+{
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (PersonId == 0 || !EntityManager)
+	{
+		return 0;
+	}
+	int32 Found = 0;
+	for (const TPair<int32, FUnitRecord>& Pair : Units)
+	{
+		if (!EntityManager->IsEntityValid(Pair.Value.Entity)
+			|| EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Pair.Value.Entity).PersonId != PersonId)
+		{
+			continue;
+		}
+		// 同じ人物ID が 2 つ生きていることは想定しない。もしあれば、番号の小さい方で結果を一意にする。
+		Found = Found == 0 ? Pair.Key : FMath::Min(Found, Pair.Key);
+	}
+	return Found;
+}
+
+bool UEvsUnitSubsystem::GetUnitEntityHandle(int32 UnitId, FMassEntityHandle& OutEntity) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	OutEntity = Record->Entity;
+	return true;
+}
+
 bool UEvsUnitSubsystem::GetUnitMp(int32 UnitId, float& OutMp, float& OutMaxMp) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
