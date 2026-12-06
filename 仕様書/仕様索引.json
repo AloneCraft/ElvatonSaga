@@ -21361,8 +21361,8 @@
         "DEC-042"
       ],
       "path": "19_技術基盤/02_アーキテクチャ/01_責務とモジュール境界.md",
-      "sha256": "2c1d01678a4670dcfd38768f3bec2d9ce4a6d3ae92e0121e1a1666570abfee8b",
-      "size_bytes": 7431
+      "sha256": "a9a7a12facd380a3a06492522cf41bc496d52d800df4c5d6926f67527df66814",
+      "size_bytes": 9078
     },
     {
       "spec_id": "EVS-SPEC-000701",
@@ -21392,8 +21392,8 @@
       ],
       "decision_ids": [],
       "path": "19_技術基盤/02_アーキテクチャ/02_データの受け渡し.md",
-      "sha256": "ebe83737d272f456c2e7150a90ad72445f256129534fc6b9bcaf526a162ac7cd",
-      "size_bytes": 7084
+      "sha256": "9ba5db286dddf9b071cc950cc13226b34a1d30eeabf5ab3a763b7e3dc364619a",
+      "size_bytes": 7583
     },
     {
       "spec_id": "EVS-SPEC-000702",
@@ -21423,8 +21423,8 @@
       ],
       "decision_ids": [],
       "path": "19_技術基盤/02_アーキテクチャ/03_依存関係と拡張規則.md",
-      "sha256": "8bba7fbc2ce5ec93d3034699c415d2066d122dc53633621908653140ebff5d92",
-      "size_bytes": 6124
+      "sha256": "4a7f450b91a7d51a14d48c0cf24490ff1e196cc8ac8419bbaece7fd20346853a",
+      "size_bytes": 6752
     },
     {
       "spec_id": "EVS-SPEC-000703",
@@ -36835,8 +36835,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "19_技術基盤/02_アーキテクチャ/01_責務とモジュール境界/01_撃破通知の責務境界.md",
-      "sha256": "371431a2483adf46382f79279c21e1513200297bf3cdf6aa2ac2acaa5fc7f540",
-      "size_bytes": 1385
+      "sha256": "0f7aff80a0e1d4e33904290f039466a5ed284f5f8cfb6ccb2751cadb0de67de8",
+      "size_bytes": 1558
     },
     {
       "spec_id": "EVS-SPEC-001384",
@@ -36855,8 +36855,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "19_技術基盤/02_アーキテクチャ/02_データの受け渡し/01_撃破から報酬までの流れ.md",
-      "sha256": "2348c429782d5813892b485067bd8677136d12ccef4b3f29aa6f6d27083b2b53",
-      "size_bytes": 1391
+      "sha256": "b4a4d515799eb64f45c47882c05ae826fbfa410c953cad2c06303181947996e8",
+      "size_bytes": 1549
     },
     {
       "spec_id": "EVS-SPEC-001385",
@@ -36875,8 +36875,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "19_技術基盤/02_アーキテクチャ/03_依存関係と拡張規則/01_逆方向の依存の検出.md",
-      "sha256": "1d08420e94742122f177d028238c88fe1f46ade7c72661275912e1bb3f0edc71",
-      "size_bytes": 1383
+      "sha256": "525dfa3a6a219ed85d81690166e9880583bebfff90fc7c02f61a595c6b5def6d",
+      "size_bytes": 1410
     },
     {
       "spec_id": "EVS-SPEC-001386",
