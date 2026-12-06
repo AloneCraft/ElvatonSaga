@@ -7,12 +7,16 @@
 #   例 `Evs.Game.Rules.WorldTime` と `Evs.Game.Rules.WorldTime.Boundary` が両方あると、前の方は試験ではなく
 #   まとまりの見出しとして扱われ、黙って流れなくなる（2026-12-06 に 2 回）。新しい方の名前を分ける。
 #   試験の名前も、ソースの中で重なってはいけない。
+# 決まり 3：自動試験（IMPLEMENT_…AUTOMATION_TEST）は `#if WITH_DEV_AUTOMATION_TESTS` などの試験の範囲の中に書く。
+#   範囲の外にあると、開発用のビルドでは通るが、出荷用の構成（Shipping）のビルドで止まる
+#   （2026-12-07：EvsGameTests.cpp の途中に #endif があり、後から足した試験が範囲の外に出ていた）。
 import os
 import re
 import sys
 
 PATTERN = re.compile(r'\b([A-Za-z_]\w*)\s*\.\s*(Add|AddUnique|Push|Emplace|EmplaceAt|Insert|Append)\s*\(\s*\1\s*\[')
 TEST_NAME = re.compile(r'IMPLEMENT_[A-Z_]*AUTOMATION_TEST\s*\(\s*\w+\s*,\s*"([^"]+)"')
+TEST_GUARD = re.compile(r'WITH_DEV_AUTOMATION_TESTS|WITH_AUTOMATION_TESTS|WITH_EDITOR')
 EXTS = ('.cpp', '.h', '.inl')
 
 
@@ -29,9 +33,17 @@ def find_problems(root):
     tests = {}
     for path in walk_sources(root):
         rel = os.path.relpath(path, root).replace('\\', '/')
+        stack = []  # いま中にいる #if の並び（試験の範囲なら True）
         with open(path, encoding='utf-8-sig', errors='replace') as f:
             for number, line in enumerate(f, 1):
                 code = line.split('//', 1)[0]
+                directive = code.strip()
+                if directive.startswith('#if'):
+                    stack.append(TEST_GUARD.search(directive) is not None)
+                elif directive.startswith('#endif') and stack:
+                    stack.pop()
+                if TEST_NAME.search(code) and not any(stack):
+                    problems.append('%s:%d: 試験が試験の範囲（#if WITH_DEV_AUTOMATION_TESTS など）の外にあります（出荷用の構成で止まる）' % (rel, number))
                 if PATTERN.search(code):
                     problems.append('%s:%d: 配列の要素を同じ配列へそのまま足しています（先に別の変数へ写す）：%s' % (rel, number, line.strip()))
                 m = TEST_NAME.search(code)

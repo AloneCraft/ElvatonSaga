@@ -3173,8 +3173,6 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-#endif
-
 // 主人公の体当たり（DEC-201）：敵へ向かって歩いて触れたときだけ攻撃する。攻撃の動きは前と同じものを続けない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameBumpTest, "Evs.Game.Rules.Bump", EvsGameTestFlags)
 bool FEvsGameBumpTest::RunTest(const FString& Parameters)
@@ -3449,3 +3447,5 @@ bool FEvsGameTravelPlaceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("砕けた笛はもう吹けない"), TryUseItem(Inventory, TEXT("tool_kaze_no_fue"), EEvsPlaceKind::Overworld, false, Message));
 	return true;
 }
+
+#endif
