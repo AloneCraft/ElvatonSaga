@@ -147,6 +147,12 @@ public:
 	const TOptional<FVector>& GetLastFocusCm() const { return LastFocusCm; }
 	// 保護範囲を足す（DEC-147）。検査の流れを通る。
 	bool AddProtectArea(const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError);
+	// 敵の群れを足す・動かす・種類と数を変える・消す（enemies.json。図鑑の敵を世界のどこに何匹置くか）。検査の流れ（CommitEdit）を通る。
+	// 種類が図鑑に無い群れは、検査の誤りで断る。町の円の中は、注意として知らせるだけで断らない。
+	bool AddEnemyGroup(const FString& UnitType, int32 Count, const FVector2D& Center, double SpreadM, FString& OutGroupId, FString& OutError);
+	bool MoveEnemyGroup(const FString& GroupId, const FVector2D& NewCenter, FString& OutError);
+	bool SetEnemyGroup(const FString& GroupId, const EvsWorldEdit::FEnemyGroupSettings& Settings, FString& OutError);
+	bool RemoveEnemyGroup(const FString& GroupId, FString& OutError);
 
 	// 取り消し・やり直し。編集の前の文書の写しを積む（成立した編集 1 回が 1 単位）。実装仕様 M1_レベルエディター/05「取り消し」。
 	// 取り消し・やり直しのあとも、呼び出し側が反映し直す。nextSerial は戻さない（取り消した操作で発番した番号も欠番にする。実装仕様 04）。

@@ -191,6 +191,7 @@ namespace
 				Info->bHasScenarioField = true;
 			}
 		}
+		Info->EnemyGroups = Doc.Enemies.Groups;	// 文書のとおりに書き直す（無ければ空。ゲームは空なら仮の場面の群れを使う）
 		Info->TerrainSettings = Doc.MakeTerrainSettings();
 		Info->Mountains = Doc.Sketch.Mountains;
 		if (bHasMask)

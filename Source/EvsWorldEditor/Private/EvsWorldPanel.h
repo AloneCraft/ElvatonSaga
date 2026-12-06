@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldEnemies.h"
 #include "EvsPaperMapBake.h"
 #include "Editor.h"
 #include "LevelEditorViewport.h"
@@ -62,6 +63,7 @@ namespace EvsWorldPanelDetail
 		bool bBuilding = false;
 		bool bGroup = false;	// 見出し
 		bool bOther = false;	// 門・川・山地・森・保護範囲（右クリックは「視点を移す」だけ。動かすのは取っ手か詳細パネル）
+		bool bEnemy = false;	// 敵の群れ（動かす・消す・視点を移すができる。取っ手は無い）
 		TWeakPtr<FEvsPanelItem> Parent;
 		TArray<TSharedPtr<FEvsPanelItem>> Children;
 	};
@@ -270,6 +272,35 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectFrom", "選んだ町を街道の起点にする"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnMarkConnectFrom)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("ConnectTo", "起点の町と選んだ町を街道でつなぐ"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnConnectTo)) ]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("AddProtect", "保護範囲を足す（カメラの真下に 40m 四方）"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnAddProtectAtCamera)) ]
+			]
+			// 敵の群れ（図鑑の敵を世界のどこに何匹置くか。enemies.json）：種類と数と散らばりを決めて、カメラの真下に足す。
+			// 選んだ群れには、種類・数・散らばりを当てる。動かすのは上の矢印のボタン（5m ずつ）、消すのは「選んだ物を消す」か下のボタン。
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)[ SNew(STextBlock).Text(LOCTEXT("EnemyLabel", "敵の群れ：種類")) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)
+				[
+					SAssignNew(EnemyTypeCombo, SComboBox<TSharedPtr<FString>>)
+					.OptionsSource(&EnemyTypeOptions)
+					.OnComboBoxOpening_Lambda([this]() { RefreshEnemyTypeOptions(); })
+					.OnGenerateWidget_Lambda([](TSharedPtr<FString> Option) { return SNew(STextBlock).Text(FText::FromString(Option.IsValid() ? *Option : FString())); })
+					.OnSelectionChanged_Lambda([this](TSharedPtr<FString> Option, ESelectInfo::Type) { EnemyTypeChoice = Option.IsValid() ? EnemyTypeOptions.IndexOfByKey(Option) : INDEX_NONE; })
+					[
+						SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(EnemyTypeOptions.IsValidIndex(EnemyTypeChoice) ? *EnemyTypeOptions[EnemyTypeChoice] : FString(TEXT("（図鑑の敵を選ぶ）"))); })
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f, 6.f, 0.f)[ SNew(STextBlock).Text(LOCTEXT("EnemyCountLabel", "数")) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ SAssignNew(EnemyCountBox, SSpinBox<int32>).MinValue(1).MaxValue(999).Delta(1).MinDesiredWidth(60.f).Value(5) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 6.f, 0.f)[ SNew(STextBlock).Text(LOCTEXT("EnemySpreadLabel", "散らばりの半径 m")) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ SAssignNew(EnemySpreadBox, SSpinBox<double>).MinValue(0.0).MaxValue(500.0).Delta(1.0).MinDesiredWidth(60.f).Value(10.0) ]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("AddEnemy", "敵の群れを足す（カメラの真下）"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnAddEnemyAtCamera)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("SetEnemy", "選んだ群れの種類・数・散らばりを変える"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnSetSelectedEnemy)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)[ ButtonWhenOpen(LOCTEXT("RemoveEnemy", "選んだ群れを消す"), FOnClicked::CreateSP(this, &SEvsWorldPanel::OnRemoveSelectedEnemy)) ]
 			]
 			// 世界の種を変える・マップを広げる（04「編集操作の一覧」、05「マップを広げる」。DEC-152）。
 			+ SVerticalBox::Slot().AutoHeight().Padding(4.f)
@@ -498,6 +529,19 @@ public:
 	FReply ClickPassagePie(bool bShort) { return StartPassagePie(bShort); }
 	FReply ClickAddTownAt(const FVector2D& CenterM) { return AddTownNear(CenterM); }
 	FReply ClickAddProtectAt(const FVector2D& CenterM) { return AddProtectNear(CenterM); }
+	// 敵の群れ（試験の入口）。欄の種類・数・散らばりを入れ（TypeId は図鑑の敵の id）、押したことにする。
+	void SetEnemyInputs(const FString& TypeId, int32 Count, double SpreadM)
+	{
+		RefreshEnemyTypeOptions();
+		EnemyTypeChoice = TypeId.IsEmpty() ? INDEX_NONE : EnemyTypeIds.IndexOfByKey(TypeId);
+		EnemyCountBox->SetValue(Count);
+		EnemySpreadBox->SetValue(SpreadM);
+	}
+	int32 GetEnemyTypeOptionCount() { RefreshEnemyTypeOptions(); return EnemyTypeOptions.Num(); }
+	FReply ClickAddEnemyAt(const FVector2D& CenterM) { return AddEnemyAt(CenterM); }
+	FReply ClickSetSelectedEnemy() { return OnSetSelectedEnemy(); }
+	FReply ClickRemoveSelectedEnemy() { return OnRemoveSelectedEnemy(); }
+	bool SelectRowById(const FString& Id) { SelectRow(Id); return GetSelectedId() == Id; }
 	FReply ClickCheckOnly() { return OnCheckOnly(); }
 	FReply ClickBakePaperMap() { return OnBakePaperMap(); }
 	FReply ClickSetWorldSeed(int32 Seed) { WorldSeedBox->SetValue(Seed); return OnSetWorldSeed(); }
@@ -571,6 +615,7 @@ private:
 		if (Subsystem && Subsystem->IsOpen())
 		{
 			const FEvsWorldDoc& Doc = Subsystem->GetDoc();
+			EnsureEnemyTypes();
 			auto Group = [](const TSharedPtr<FEvsPanelItem>& Parent, const FString& Key, const FString& Label)
 			{
 				TSharedPtr<FEvsPanelItem> Item = MakeShared<FEvsPanelItem>();
@@ -673,6 +718,13 @@ private:
 			for (const FEvsProtectArea& Area : Doc.Protect.Areas)
 			{
 				Leaf(ProtectGroup, Area.Id, FString::Printf(TEXT("保護範囲 %s（%s）頂点 %d"), *Area.Name, *Area.Id, Area.Polygon.Num()))->bOther = true;
+			}
+			TSharedPtr<FEvsPanelItem> EnemiesGroup = Group(WorldItem, TEXT("enemies"), FString::Printf(TEXT("敵の群れ（%d）"), Doc.Enemies.Groups.Num()));
+			for (const FEvsWorldEnemyGroup& Enemy : Doc.Enemies.Groups)
+			{
+				const FEvsEnemyTypeInfo* TypeInfo = EnemyTypes.FindByPredicate([&Enemy](const FEvsEnemyTypeInfo& T) { return T.Id == Enemy.UnitType; });
+				Leaf(EnemiesGroup, Enemy.Id, FString::Printf(TEXT("敵の群れ %s：%s（%s）×%d  中心 (%.0f, %.0f)・散らばり %.0fm"), *Enemy.Id,
+					TypeInfo && !TypeInfo->Name.IsEmpty() ? *TypeInfo->Name : TEXT("図鑑に無い種類"), *Enemy.UnitType, Enemy.Count, Enemy.Center.X, Enemy.Center.Y, Enemy.SpreadM))->bEnemy = true;
 			}
 		}
 		if (ListView.IsValid())
@@ -1156,6 +1208,10 @@ private:
 		{
 			return { EEvsContextAction::Focus };	// 門・川・山地・森・保護範囲：動かすのは取っ手か詳細パネル
 		}
+		if (Item->bEnemy)
+		{
+			return { EEvsContextAction::Remove, EEvsContextAction::Focus };	// 敵の群れ：消す・視点を移す（動かすのは矢印のボタン）
+		}
 		if (Item->bTown)
 		{
 			return { EEvsContextAction::AddBuilding, EEvsContextAction::AddTown, EEvsContextAction::Remove, EEvsContextAction::Focus, EEvsContextAction::Relayout, EEvsContextAction::ResetGates };
@@ -1184,7 +1240,7 @@ private:
 		{
 		case EEvsContextAction::AddBuilding: return TEXT("この町に民家を足す");
 		case EEvsContextAction::AddTown: return TEXT("この町の近くに町を足す");
-		case EEvsContextAction::Remove: return Item.bTown ? TEXT("町を消す（建物・街道ごと）") : Item.bRoad ? TEXT("街道を消す") : TEXT("建物を消す");
+		case EEvsContextAction::Remove: return Item.bTown ? TEXT("町を消す（建物・街道ごと）") : Item.bRoad ? TEXT("街道を消す") : Item.bEnemy ? TEXT("敵の群れを消す") : TEXT("建物を消す");
 		case EEvsContextAction::Duplicate: return TEXT("建物を複製する");
 		case EEvsContextAction::Focus: return TEXT("ここへ視点を移す");
 		case EEvsContextAction::Relayout: return TEXT("町を再レイアウト（自動の街路と建物を作り直す）");
@@ -1262,6 +1318,16 @@ private:
 		case EEvsContextAction::Focus:
 		{
 			FVector Center;
+			if (Item->bEnemy)
+			{
+				const FEvsWorldEnemyGroup* Enemy = Subsystem->GetDoc().Enemies.Groups.FindByPredicate([&Item](const FEvsWorldEnemyGroup& G) { return G.Id == Item->Id; });
+				if (Enemy)
+				{
+					Center = Subsystem->FocusViewportOnPoint(Enemy->Center);
+				}
+				SetStatus(Enemy ? FString::Printf(TEXT("%s へ視点を移しました（%.0f, %.0f m）"), *Item->Id, Enemy->Center.X, Enemy->Center.Y) : FString::Printf(TEXT("%s がありません"), *Item->Id));
+				return FReply::Handled();
+			}
 			SetStatus(Subsystem->FocusViewportOn(Item->HandleId, Center)
 				? FString::Printf(TEXT("%s へ視点を移しました（%.0f, %.0f m）"), *Item->Id, Center.X / 100.0, Center.Y / 100.0)
 				: FString::Printf(TEXT("%s の位置が分かりません（取っ手がありません）"), *Item->Id));
@@ -1539,6 +1605,22 @@ private:
 			SetStatus(FString::Printf(TEXT("%s はこのボタンでは動かせません（ビューポートの取っ手か、詳細パネルで変えてください）"), *Selected->Id));
 			return FReply::Handled();
 		}
+		if (Selected->bEnemy)
+		{
+			// 敵の群れは 5m ずつ動かす（建物と同じ）。
+			FString EnemyError = TEXT("敵の群れがありません");
+			const FEvsWorldEnemyGroup* Enemy = Subsystem->GetDoc().Enemies.Groups.FindByPredicate([&Selected](const FEvsWorldEnemyGroup& G) { return G.Id == Selected->Id; });
+			if (Enemy && Subsystem->MoveEnemyGroup(Selected->Id, Enemy->Center + FVector2D(DX, DY), EnemyError))
+			{
+				ApplyAndReport(FString::Printf(TEXT("%s を動かしました（未保存）"), *Selected->Id));
+			}
+			else
+			{
+				SetStatus(TEXT("動かせません：") + EnemyError);
+				RefreshCheckList();
+			}
+			return FReply::Handled();
+		}
 		FString Error;
 		bool bOk = false;
 		if (Selected->bRoad)
@@ -1587,6 +1669,10 @@ private:
 		{
 			SetStatus(FString::Printf(TEXT("%s はこのボタンでは消せません（ビューポートで取っ手を選んで Delete キーで消してください）"), *Selected->Id));
 			return FReply::Handled();
+		}
+		if (Selected->bEnemy)
+		{
+			return OnRemoveSelectedEnemy();
 		}
 		FString Error;
 		if (Selected->bTown)
@@ -1767,6 +1853,163 @@ private:
 		return FReply::Handled();
 	}
 
+	// ---- 敵の群れ（enemies.json）----
+	// 図鑑の敵（unit_types.json の team が Enemy）の一覧を、まだ読んでいなければ読む。読めなければ空のまま（種類を選べない）。
+	void EnsureEnemyTypes()
+	{
+		if (!bEnemyTypesLoaded)
+		{
+			bEnemyTypesLoaded = true;
+			FString Error;
+			if (!EvsWorldEnemies::ReadEnemyTypes(EvsWorldEnemies::DefaultUnitTypesPath(), EnemyTypes, Error))
+			{
+				EnemyTypes.Reset();
+				UE_LOG(LogEvsEditor, Warning, TEXT("図鑑の敵の一覧を読めません：%s"), *Error);
+			}
+		}
+	}
+
+	// 種類の選択肢を作り直す（「名前（id）」）。選んでいた種類は、同じ id があれば選び直す。
+	void RefreshEnemyTypeOptions()
+	{
+		EnsureEnemyTypes();
+		FString KeepId;
+		if (EnemyTypeIds.IsValidIndex(EnemyTypeChoice))
+		{
+			KeepId = EnemyTypeIds[EnemyTypeChoice];
+		}
+		EnemyTypeOptions.Reset();
+		EnemyTypeIds.Reset();
+		for (const FEvsEnemyTypeInfo& Type : EnemyTypes)
+		{
+			EnemyTypeOptions.Add(MakeShared<FString>(FString::Printf(TEXT("%s（%s）"), *Type.Name, *Type.Id)));
+			EnemyTypeIds.Add(Type.Id);
+		}
+		EnemyTypeChoice = KeepId.IsEmpty() ? INDEX_NONE : EnemyTypeIds.IndexOfByKey(KeepId);
+		if (EnemyTypeCombo.IsValid())
+		{
+			EnemyTypeCombo->RefreshOptions();
+		}
+	}
+
+	// 種類の欄で選んでいる図鑑の敵の id。選んでいなければ空。
+	FString GetChosenEnemyTypeId()
+	{
+		if (EnemyTypeIds.Num() == 0)
+		{
+			RefreshEnemyTypeOptions();
+		}
+		return EnemyTypeIds.IsValidIndex(EnemyTypeChoice) ? EnemyTypeIds[EnemyTypeChoice] : FString();
+	}
+
+	FReply OnAddEnemyAtCamera()
+	{
+		FVector2D Center = FVector2D::ZeroVector;
+		if (GCurrentLevelEditingViewportClient)
+		{
+			const FVector Camera = GCurrentLevelEditingViewportClient->GetViewLocation();
+			Center = FVector2D(Camera.X * 0.01, Camera.Y * 0.01);
+		}
+		return AddEnemyAt(Center);
+	}
+
+	// Center に、欄の種類・数・散らばりで群れを足す。種類を選んでいなければ足さない。
+	// 町の円の中でも断らない（検査が注意として知らせる）。図鑑に無い種類は、検査で誤りになり、断られる。
+	FReply AddEnemyAt(const FVector2D& Center)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		const FString TypeId = GetChosenEnemyTypeId();
+		if (TypeId.IsEmpty())
+		{
+			SetStatus(TEXT("敵の群れを足せません：先に「種類」で図鑑の敵を選んでください"));
+			return FReply::Handled();
+		}
+		FString GroupId, Error;
+		if (Subsystem->AddEnemyGroup(TypeId, EnemyCountBox->GetValue(), Center, EnemySpreadBox->GetValue(), GroupId, Error))
+		{
+			RefreshList();
+			SelectRow(GroupId);
+			ApplyAndReport(FString::Printf(TEXT("敵の群れ %s（%s ×%d）を (%.0f, %.0f) に足しました（未保存）"), *GroupId, *TypeId, EnemyCountBox->GetValue(), Center.X, Center.Y));
+		}
+		else
+		{
+			SetStatus(TEXT("敵の群れを足せません：") + Error);
+			RefreshCheckList();
+		}
+		return FReply::Handled();
+	}
+
+	// 選んだ群れに、欄の種類（選んでいれば）・数・散らばりを当てる。
+	FReply OnSetSelectedEnemy()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		if (!Selected.IsValid() || !Selected->bEnemy)
+		{
+			SetStatus(TEXT("一覧で、変える敵の群れを選んでください"));
+			return FReply::Handled();
+		}
+		EvsWorldEdit::FEnemyGroupSettings Settings;
+		const FString TypeId = GetChosenEnemyTypeId();
+		if (!TypeId.IsEmpty())
+		{
+			Settings.UnitType = TypeId;
+		}
+		Settings.Count = EnemyCountBox->GetValue();
+		Settings.SpreadM = EnemySpreadBox->GetValue();
+		FString Error;
+		if (Subsystem->SetEnemyGroup(Selected->Id, Settings, Error))
+		{
+			RefreshList();
+			SelectRow(Selected->Id);
+			ApplyAndReport(FString::Printf(TEXT("敵の群れ %s を変えました（数 %d・散らばり %.0fm。未保存）"), *Selected->Id, EnemyCountBox->GetValue(), EnemySpreadBox->GetValue()));
+		}
+		else
+		{
+			SetStatus(TEXT("変えられません：") + Error);
+			RefreshCheckList();
+		}
+		return FReply::Handled();
+	}
+
+	FReply OnRemoveSelectedEnemy()
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GetSubsystem();
+		const TSharedPtr<FEvsPanelItem> Selected = GetSelected();
+		if (!Subsystem || !Subsystem->IsOpen())
+		{
+			SetStatus(TEXT("先に世界を開いてください"));
+			return FReply::Handled();
+		}
+		if (!Selected.IsValid() || !Selected->bEnemy)
+		{
+			SetStatus(TEXT("一覧で、消す敵の群れを選んでください"));
+			return FReply::Handled();
+		}
+		FString Error;
+		if (Subsystem->RemoveEnemyGroup(Selected->Id, Error))
+		{
+			RefreshList();
+			ApplyAndReport(FString::Printf(TEXT("敵の群れ %s を消しました（未保存）"), *Selected->Id));
+		}
+		else
+		{
+			SetStatus(TEXT("消せません：") + Error);
+			RefreshCheckList();
+		}
+		return FReply::Handled();
+	}
+
 	// Near を中心に町を足す。置けなければ、近い順に 200m おきの場所を試す（最大 7×7）。
 	FReply AddTownNear(const FVector2D& Near)
 	{
@@ -1851,6 +2094,15 @@ private:
 	TSharedPtr<SSpinBox<int32>> NewWorldSeedBox;
 	TSharedPtr<SSpinBox<int32>> WorldSeedBox;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> ExpandCombo;
+	// 敵の群れの入力欄（種類の選択肢は unit_types.json の図鑑の敵。EnemyTypeIds は選択肢と同じ並びの id）。
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> EnemyTypeCombo;
+	TSharedPtr<SSpinBox<int32>> EnemyCountBox;
+	TSharedPtr<SSpinBox<double>> EnemySpreadBox;
+	TArray<TSharedPtr<FString>> EnemyTypeOptions;
+	TArray<FString> EnemyTypeIds;
+	int32 EnemyTypeChoice = INDEX_NONE;
+	TArray<FEvsEnemyTypeInfo> EnemyTypes;
+	bool bEnemyTypesLoaded = false;
 	TArray<TSharedPtr<FString>> ExpandOptions = { MakeShared<FString>(TEXT("外周を足して 8064m")), MakeShared<FString>(TEXT("外周を足して 16128m")),
 		MakeShared<FString>(TEXT("間隔を 2 倍に広げる")), MakeShared<FString>(TEXT("間隔を 4 倍に広げる")) };
 	int32 ExpandChoice = 0;

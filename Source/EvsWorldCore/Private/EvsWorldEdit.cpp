@@ -1148,3 +1148,113 @@ bool EvsWorldEdit::SetBridgeAt(FEvsWorldDoc& Doc, const FString& ConnectionId, T
 		return true;
 	});
 }
+
+// ---- 敵の群れ ----
+namespace
+{
+	bool EvsEditCheckEnemyFields(const FString& UnitType, int32 Count, double SpreadM, FString& OutError)
+	{
+		if (UnitType.IsEmpty())
+		{
+			OutError = TEXT("敵の種類が空です");
+			return false;
+		}
+		if (Count <= 0)
+		{
+			OutError = FString::Printf(TEXT("敵の数は 1 以上です: %d"), Count);
+			return false;
+		}
+		if (!FMath::IsFinite(SpreadM) || SpreadM < 0.0)
+		{
+			OutError = FString::Printf(TEXT("散らばりの半径は 0 以上の数です: %g"), SpreadM);
+			return false;
+		}
+		return true;
+	}
+
+	FEvsWorldEnemyGroup* EvsEditFindEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, FString& OutError)
+	{
+		FEvsWorldEnemyGroup* Group = Doc.Enemies.Groups.FindByPredicate([&GroupId](const FEvsWorldEnemyGroup& G) { return G.Id == GroupId; });
+		if (!Group)
+		{
+			OutError = FString::Printf(TEXT("敵の群れ %s がありません"), *GroupId);
+		}
+		return Group;
+	}
+}
+
+bool EvsWorldEdit::AddEnemyGroup(FEvsWorldDoc& Doc, const FString& UnitType, int32 Count, const FVector2D& Center, double SpreadM, FString& OutGroupId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (!EvsEditCheckEnemyFields(UnitType, Count, SpreadM, OutError))
+		{
+			return false;
+		}
+		const FVector2D Q = EvsWorldDocOps::QuantizePoint(Center);
+		if (!EvsEditCheckInWorld(Work, Q, OutError))
+		{
+			return false;
+		}
+		FEvsWorldEnemyGroup Group;
+		Group.Id = EvsWorldDocOps::IssueId(Work, TEXT("ENM"));
+		Group.UnitType = UnitType;
+		Group.Count = Count;
+		Group.Center = Q;
+		Group.SpreadM = EvsWorldDocOps::QuantizeLength(SpreadM);
+		OutGroupId = Group.Id;
+		Work.Enemies.Groups.Add(MoveTemp(Group));
+		return true;
+	});
+}
+
+bool EvsWorldEdit::MoveEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, const FVector2D& NewCenter, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsWorldEnemyGroup* Group = EvsEditFindEnemyGroup(Work, GroupId, OutError);
+		const FVector2D Q = EvsWorldDocOps::QuantizePoint(NewCenter);
+		if (!Group || !EvsEditCheckInWorld(Work, Q, OutError))
+		{
+			return false;
+		}
+		Group->Center = Q;
+		return true;
+	});
+}
+
+bool EvsWorldEdit::SetEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, const FEnemyGroupSettings& Settings, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsWorldEnemyGroup* Group = EvsEditFindEnemyGroup(Work, GroupId, OutError);
+		if (!Group)
+		{
+			return false;
+		}
+		const FString UnitType = Settings.UnitType.Get(Group->UnitType);
+		const int32 Count = Settings.Count.Get(Group->Count);
+		const double SpreadM = Settings.SpreadM.Get(Group->SpreadM);
+		if (!EvsEditCheckEnemyFields(UnitType, Count, SpreadM, OutError))
+		{
+			return false;
+		}
+		Group->UnitType = UnitType;
+		Group->Count = Count;
+		Group->SpreadM = EvsWorldDocOps::QuantizeLength(SpreadM);
+		return true;
+	});
+}
+
+bool EvsWorldEdit::RemoveEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (!EvsEditRemoveById(Work.Enemies.Groups, GroupId))
+		{
+			OutError = FString::Printf(TEXT("敵の群れ %s がありません"), *GroupId);
+			return false;
+		}
+		return true;
+	});
+}

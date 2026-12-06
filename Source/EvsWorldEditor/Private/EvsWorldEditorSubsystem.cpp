@@ -9,6 +9,7 @@
 #include "EvsWorldApplier.h"
 #include "EvsMapImportEditor.h"
 #include "EvsWorldEdit.h"
+#include "EvsWorldEnemies.h"
 #include "EvsWorldComplete.h"
 #include "HAL/FileManager.h"
 #include "EvsWorldGen.h"
@@ -563,6 +564,8 @@ namespace EvsEditorSubsystemImpl
 			return Report;
 		}
 		Report.Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
+		// 敵の群れ（enemies.json）：種類が図鑑にあるか、町の円の中か。群れが無ければ何も足さない。
+		Report.Issues.Append(EvsWorldEnemies::CheckWithDefaultTypes(Doc));
 		return Report;
 	}
 
@@ -1569,6 +1572,26 @@ bool UEvsWorldEditorSubsystem::RelayoutTown(const FString& TownId, FString& OutE
 bool UEvsWorldEditorSubsystem::DuplicateBuilding(const FString& BuildingId, const FVector2D& OffsetLocal, FString& OutNewId, FString& OutError)
 {
 	return bOpen && EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::DuplicateBuilding(D, BuildingId, OffsetLocal, OutNewId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::AddEnemyGroup(const FString& UnitType, int32 Count, const FVector2D& Center, double SpreadM, FString& OutGroupId, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::AddEnemyGroup(D, UnitType, Count, Center, SpreadM, OutGroupId, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::MoveEnemyGroup(const FString& GroupId, const FVector2D& NewCenter, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::MoveEnemyGroup(D, GroupId, NewCenter, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::SetEnemyGroup(const FString& GroupId, const EvsWorldEdit::FEnemyGroupSettings& Settings, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::SetEnemyGroup(D, GroupId, Settings, OutError); }, OutError);
+}
+
+bool UEvsWorldEditorSubsystem::RemoveEnemyGroup(const FString& GroupId, FString& OutError)
+{
+	return EditDoc([&](FEvsWorldDoc& D) { return EvsWorldEdit::RemoveEnemyGroup(D, GroupId, OutError); }, OutError);
 }
 
 bool UEvsWorldEditorSubsystem::AddProtectArea(const TArray<FVector2D>& Polygon, FString& OutAreaId, FString& OutError)

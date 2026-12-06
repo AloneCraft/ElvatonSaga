@@ -147,6 +147,10 @@ bool EvsWorldScale::ExpandSpacing(FEvsWorldDoc& Doc, int32 Factor, FString& OutE
 		}
 		Connection.BridgeAt = Q(Connection.BridgeAt * K);
 	}
+	for (FEvsWorldEnemyGroup& Group : Out.Enemies.Groups)
+	{
+		Group.Center = Q(Group.Center * K);	// 位置は町や川と同じ倍率で動かす。散らばりの半径と数は変えない
+	}
 	Doc = MoveTemp(Out);
 	return true;
 }

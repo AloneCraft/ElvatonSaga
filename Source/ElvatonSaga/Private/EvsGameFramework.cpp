@@ -2616,6 +2616,7 @@ void AEvsGameMode::BuildScene()
 			break;
 		}
 	}
+	LevelEnemyGroups = LevelInfo ? LevelInfo->EnemyGroups : TArray<FEvsWorldEnemyGroup>();	// 世界の文書の敵の群れ（SpawnEnemies が、あれば仮の場面の群れの代わりに使う）
 	if (!Scenario.WorldId.IsEmpty() && !LevelInfo)
 	{
 		// 自動の試験は空の試験の世界で場面を組み立てるので、代わりの地形は想定どおり（知らせだけ）。実際のゲームでは警告にする。
@@ -5161,17 +5162,26 @@ void AEvsGameMode::SpawnEnemies()
 	{
 		return;
 	}
-	for (const FEvsEnemyGroupDef& Group : Master->Get().Scenario.EnemyGroups)
+	// 世界のレベルの世界情報（世界の文書）に群れがあればそれを、無ければ今までの仮の場面の群れを出す（利用者の決定 2026-12-06）。
+	TArray<EvsEnemySource::FPlacedGroup> Groups;
+	EnemySource = EvsEnemySource::Resolve(LevelEnemyGroups, Master->Get().Scenario.EnemyGroups, ScenarioOrigin, Groups);
+	EnemyGroupCount = Groups.Num();
+	UE_LOG(LogEvsGame, Display, TEXT("敵の群れの出どころ：%s（群れ %d）"), EvsEnemySource::SourceName(EnemySource), EnemyGroupCount);
+	for (const EvsEnemySource::FPlacedGroup& Group : Groups)
 	{
 		int32 TypeIndex = INDEX_NONE;
 		const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Group.UnitType, &TypeIndex);
 		if (!Type)
 		{
+			if (EnemySource == EvsEnemySource::ESource::World)
+			{
+				UE_LOG(LogEvsGame, Warning, TEXT("世界の文書の敵の群れの種類「%s」が unit_types.json にありません。この群れは出しません"), *Group.UnitType.ToString());
+			}
 			continue;
 		}
 		const int32 BehaviorIndex = FindBehaviorIndex(Type->Behavior);
 		// 群れで出す敵（イルガルーン：8〜12 体）は、場面に書いた数が群れの範囲に入らなければ、群れの数にする（仕様書 05.07.04）。
-		const int32 PackSeed = FMath::RoundToInt(Group.Center.X * 7.f + Group.Center.Y * 13.f);
+		const int32 PackSeed = FMath::RoundToInt(Group.PackSeedBase.X * 7.f + Group.PackSeedBase.Y * 13.f);
 		const int32 GroupCount = EvsTrait::PackCount(Type->PackMin, Type->PackMax, Group.Count, PackSeed);
 		for (int32 Index = 0; Index < GroupCount; ++Index)
 		{
@@ -5179,7 +5189,7 @@ void AEvsGameMode::SpawnEnemies()
 			Params.Team = EEvsTeam::Enemy;
 			EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);	// ロック・フレイアは魔法を唱える（DEC-182 の変更。説明書の伝承 4 の N）
 			const FVector2D Offset = ScatterOffset(Index, Group.SpreadM * 100.f);
-			Params.Location = FVector((ScenarioOrigin.X + Group.Center.X) * 100.0 + Offset.X, (ScenarioOrigin.Y + Group.Center.Y) * 100.0 + Offset.Y, 0.0);
+			Params.Location = FVector(Group.CenterM.X * 100.0 + Offset.X, Group.CenterM.Y * 100.0 + Offset.Y, 0.0);
 			if (Ground && Ground->HasTerrain())
 			{
 				Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);

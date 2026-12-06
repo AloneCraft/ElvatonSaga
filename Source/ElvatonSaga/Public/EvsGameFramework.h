@@ -586,6 +586,9 @@ public:
 	FVector GetStartLocation() const { return StartLocation; }
 	FVector2D GetScenarioOrigin() const { return ScenarioOrigin; }
 	bool IsSceneBuilt() const { return bSceneBuilt; }
+	// 最後に敵を出したときの、群れの出どころと群れの数（世界の文書の群れか、仮の場面の群れか）。まだ出していなければ、場面の群れ・0。
+	EvsEnemySource::ESource GetEnemySource() const { return EnemySource; }
+	int32 GetEnemyGroupCount() const { return EnemyGroupCount; }
 
 private:
 	void BuildScene();
@@ -620,6 +623,9 @@ private:
 	double DialogueShownAt = -1000.0;
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
+	TArray<FEvsWorldEnemyGroup> LevelEnemyGroups;	// 世界のレベルの世界情報にある、世界の文書の敵の群れ（場面を組み立てるときに写す。無ければ空）
+	EvsEnemySource::ESource EnemySource = EvsEnemySource::ESource::Scenario;
+	int32 EnemyGroupCount = 0;
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID
 	bool bHasStartTown = false;			// 世界のレベルに始めの町がある
 	FName StartTownId;

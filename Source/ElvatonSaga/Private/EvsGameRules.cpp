@@ -4049,3 +4049,39 @@ bool EvsTravel::CanCastStep(const FEvsPartyMember& Caster, bool bLearned, const 
 	}
 	return true;
 }
+
+// ---- 世界のレベルで出す敵の群れの出どころ ----
+EvsEnemySource::ESource EvsEnemySource::Resolve(const TArray<FEvsWorldEnemyGroup>& WorldGroups, const TArray<FEvsEnemyGroupDef>& ScenarioGroups, const FVector2D& ScenarioOrigin, TArray<FPlacedGroup>& OutGroups)
+{
+	OutGroups.Reset();
+	if (WorldGroups.Num() > 0)
+	{
+		for (const FEvsWorldEnemyGroup& Group : WorldGroups)
+		{
+			FPlacedGroup Placed;
+			Placed.UnitType = FName(*Group.UnitType);
+			Placed.Count = Group.Count;
+			Placed.CenterM = Group.Center;
+			Placed.SpreadM = static_cast<float>(Group.SpreadM);
+			Placed.PackSeedBase = Group.Center;
+			OutGroups.Add(Placed);
+		}
+		return ESource::World;
+	}
+	for (const FEvsEnemyGroupDef& Group : ScenarioGroups)
+	{
+		FPlacedGroup Placed;
+		Placed.UnitType = Group.UnitType;
+		Placed.Count = Group.Count;
+		Placed.CenterM = ScenarioOrigin + Group.Center;
+		Placed.SpreadM = Group.SpreadM;
+		Placed.PackSeedBase = Group.Center;
+		OutGroups.Add(Placed);
+	}
+	return ESource::Scenario;
+}
+
+const TCHAR* EvsEnemySource::SourceName(ESource Source)
+{
+	return Source == ESource::World ? TEXT("世界の文書の敵の群れ") : TEXT("仮の場面の敵の群れ");
+}
