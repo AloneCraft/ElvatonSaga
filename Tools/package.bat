@@ -18,6 +18,11 @@ call "G:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat" Bui
 set RESULT=0
 findstr /C:"BUILD SUCCESSFUL" "%LOG%" >nul
 if errorlevel 1 set RESULT=1
+if not "%RESULT%"=="0" goto inspected
+rem Inspect the output: required files present, no dev-only files or dev launch flags (Tools\package_inspect.py). Fails the package on a problem.
+python -I "%~dp0package_inspect.py" inspect "%OUT%" --config Development --out "%~dp0..\Work\Logs\package_manifest.json" --report "%~dp0..\Work\Logs\package_inspect_latest.txt"
+if errorlevel 1 set RESULT=1
+:inspected
 echo.
 if "%RESULT%"=="0" goto ok
 echo 書き出しに失敗しました。上の流れと記録の終わりを見てください。
