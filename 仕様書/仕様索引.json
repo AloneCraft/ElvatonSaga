@@ -15937,8 +15937,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/01_タイトル画面/02_作品情報の表示.md",
-      "sha256": "4374d7d4dc897b53309358159d24d18386fe0a3f2d648e651c33f651c9b279c9",
-      "size_bytes": 3893
+      "sha256": "86710ed47c7ebbb366d19f1cf9d2dd38a721360975857352f62d459544db823d",
+      "size_bytes": 4064
     },
     {
       "spec_id": "EVS-SPEC-000516",
@@ -16161,8 +16161,8 @@
       ],
       "decision_ids": [],
       "path": "14_UI・UX/03_メインメニュー/02_画面間の移動.md",
-      "sha256": "16c6d0b006c69403f922993dbfa08e7710fc5af676a21d37310d0c3bfff276e9",
-      "size_bytes": 3834
+      "sha256": "8e0e2d3c6bfcbd02e7e89dc8bdd32c79f81f38eb57146c2e97471083f066082e",
+      "size_bytes": 4159
     },
     {
       "spec_id": "EVS-SPEC-000524",
@@ -34095,8 +34095,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "14_UI・UX/01_タイトル画面/01_開始・再開の導線/01_新規開始と再開の選択.md",
-      "sha256": "9ed3e614ce50d20e1d6c777a7d2515d73d6bd50295571ff501e93ae0a62b6733",
-      "size_bytes": 1262
+      "sha256": "ca38c6a563a3e971c5a8e62e5e9785613536a0c622e54c23741bf3fc17847b17",
+      "size_bytes": 1330
     },
     {
       "spec_id": "EVS-SPEC-001247",
@@ -34115,8 +34115,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "14_UI・UX/01_タイトル画面/02_作品情報の表示/01_題名と記録情報の区別.md",
-      "sha256": "14cd0429297f1eda2b155f415196d90eedc44dc725fe1e83c930369be1699b79",
-      "size_bytes": 1232
+      "sha256": "7d16f311b633dccb0994ef97229aae9e060b42a7ee37603d17d09c98ce7a6592",
+      "size_bytes": 1483
     },
     {
       "spec_id": "EVS-SPEC-001248",
@@ -34135,8 +34135,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "14_UI・UX/01_タイトル画面/03_選択状態と画面遷移/01_選択取消後の戻り先.md",
-      "sha256": "89496a7610fa41131b5dbca93a70255acfe0f60879ee252106f970c879e990de",
-      "size_bytes": 1368
+      "sha256": "f2dc2c4eb0f3103a37475ec9c491aca4ae6c9fbf3f6da4b2d5cf6421ea56ad29",
+      "size_bytes": 1502
     },
     {
       "spec_id": "EVS-SPEC-001249",
@@ -34215,8 +34215,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "14_UI・UX/03_メインメニュー/01_機能一覧と分類/01_目的の機能への入口.md",
-      "sha256": "e0f7aa0f2389c5a681fa6773e1f0a7e5d7c8e24c47ecadcf681ad540b89f699b",
-      "size_bytes": 1259
+      "sha256": "9f3c526d5fd637904020224d45c4e0af6e943a0e41646eb48b3135942ed12c5b",
+      "size_bytes": 1328
     },
     {
       "spec_id": "EVS-SPEC-001253",
@@ -34235,8 +34235,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "14_UI・UX/03_メインメニュー/02_画面間の移動/01_一段戻る操作.md",
-      "sha256": "0a84ed82081480d7a77dfd161228a016481e93d82c6558a48f6f1c0f52670eb6",
-      "size_bytes": 1314
+      "sha256": "23917e7bfa25c7a77ac4c7c3b701c0b06576ee0c16b0cdab916279101fb5f62b",
+      "size_bytes": 1505
     },
     {
       "spec_id": "EVS-SPEC-001254",
@@ -34255,8 +34255,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "14_UI・UX/03_メインメニュー/03_開閉・復帰時の状態/01_閉じて開き直す位置.md",
-      "sha256": "cde12ce8f10499ba322713330a85ca118f87a34e76c39eec3afe290fd76b6f6d",
-      "size_bytes": 1283
+      "sha256": "788b1ac1c434fe2d5ea3f9c4d29cc1d7722d2d04a06dbdebe916a995d047b741",
+      "size_bytes": 1354
     },
     {
       "spec_id": "EVS-SPEC-001255",
