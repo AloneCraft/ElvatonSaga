@@ -156,10 +156,33 @@ TArray<FEvsPerfWorstFrame> EvsPerf::FindWorstFrames(const TArray<float>& Total, 
 	return Worst;
 }
 
+FEvsPerfCriteria EvsPerf::UserTargetNormal()
+{
+	FEvsPerfCriteria Criteria;
+	Criteria.TargetMeanMs = 1000.0 / 60.0;
+	Criteria.ToleranceMeanMs = Criteria.TargetMeanMs;
+	Criteria.MaxLongRatio = 1.0;	// 長いコマの割合ではなく、95 分位で見る
+	Criteria.MaxP95Ms = 1000.0 / 45.0;
+	return Criteria;
+}
+
+FEvsPerfCriteria EvsPerf::UserTargetBigBattle()
+{
+	FEvsPerfCriteria Criteria;
+	Criteria.TargetMeanMs = 1000.0 / 30.0;
+	Criteria.ToleranceMeanMs = Criteria.TargetMeanMs;
+	Criteria.MaxLongRatio = 1.0;
+	return Criteria;
+}
+
 EEvsPerfVerdict EvsPerf::Judge(const FEvsPerfSummary& Summary, const FEvsPerfCriteria& Criteria)
 {
 	// 平均がどれだけ良くても、長いコマの割合が上限を超えたら不合格（平均では隠れる停止を拾うため）。
 	if (Summary.LongRatio > Criteria.MaxLongRatio)
+	{
+		return EEvsPerfVerdict::Fail;
+	}
+	if (Criteria.MaxP95Ms > 0.0 && Summary.P95Ms > Criteria.MaxP95Ms)
 	{
 		return EEvsPerfVerdict::Fail;
 	}
@@ -189,7 +212,7 @@ FString EvsPerf::MakeConditionKey(const FEvsPerfCondition& Condition, double Lon
 
 void EvsPerf::FillEnvironment(FEvsPerfCondition& Condition)
 {
-	Condition.Build = EBuildConfigurations::ToString(FApp::GetBuildConfiguration());
+	Condition.Build = LexToString(FApp::GetBuildConfiguration());
 	Condition.Engine = FEngineVersion::Current().ToString();
 	Condition.Platform = FPlatformProperties::PlatformName();
 	Condition.Cpu = FPlatformMisc::GetCPUBrand();

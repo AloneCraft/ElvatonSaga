@@ -225,6 +225,22 @@ bool FEvsPerfJudgeTest::RunTest(const FString& Parameters)
 	Smooth.Add(20.f);
 	TestTrue(TEXT("長いコマが 1 割より少なければ（1%）目標内"), EvsPerf::Judge(EvsPerf::Summarize(Smooth, TArray<FEvsPerfExclusion>(), 10.0), Criteria) == EEvsPerfVerdict::Pass);
 	TestEqual(TEXT("判定の名前"), FString(EvsPerf::VerdictName(EEvsPerfVerdict::Tolerable)), FString(TEXT("tolerable")));
+
+	// 利用者の目標（2026-12-06）：平均 60 コマ／秒・遅い方 5% でも 45 コマ／秒。下回れば不合格。
+	const FEvsPerfCriteria Normal = EvsPerf::UserTargetNormal();
+	TArray<float> Fine;
+	for (int32 Index = 0; Index < 100; ++Index) { Fine.Add(Index < 95 ? 15.f : 22.f); }
+	TestTrue(TEXT("平均 15.35ms・95 分位 15ms：目標内"), EvsPerf::Judge(EvsPerf::Summarize(Fine, TArray<FEvsPerfExclusion>(), 50.0), Normal) == EEvsPerfVerdict::Pass);
+	TArray<float> SlowTail;
+	for (int32 Index = 0; Index < 100; ++Index) { SlowTail.Add(Index < 90 ? 12.f : 30.f); }
+	const FEvsPerfSummary SlowTailSummary = EvsPerf::Summarize(SlowTail, TArray<FEvsPerfExclusion>(), 50.0);
+	TestTrue(TEXT("平均は 60 コマ以内（13.8ms）"), SlowTailSummary.MeanMs <= Normal.TargetMeanMs);
+	TestTrue(TEXT("遅い方 5% が 45 コマ／秒（22.2ms）より遅いので不合格"), EvsPerf::Judge(SlowTailSummary, Normal) == EEvsPerfVerdict::Fail);
+	TArray<float> Heavy;
+	for (int32 Index = 0; Index < 100; ++Index) { Heavy.Add(18.f); }
+	TestTrue(TEXT("平均 18ms は 60 コマ／秒を下回るので不合格（許容の幅は無い）"), EvsPerf::Judge(EvsPerf::Summarize(Heavy, TArray<FEvsPerfExclusion>(), 50.0), Normal) == EEvsPerfVerdict::Fail);
+	const FEvsPerfCriteria Big = EvsPerf::UserTargetBigBattle();
+	TestTrue(TEXT("大きな戦闘は平均 30 コマ／秒（33.3ms）まで目標内"), EvsPerf::Judge(EvsPerf::Summarize(Heavy, TArray<FEvsPerfExclusion>(), 50.0), Big) == EEvsPerfVerdict::Pass);
 	return true;
 }
 

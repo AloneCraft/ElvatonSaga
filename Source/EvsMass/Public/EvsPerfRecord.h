@@ -88,12 +88,13 @@ enum class EEvsPerfVerdict : uint8
 	Fail,		// 許容の外、または長いコマが多すぎる（平均が良くても不合格になる）
 };
 
-// 判定の基準。値は決まっていないので、呼ぶ側が渡す。
+// 判定の基準。呼ぶ側が渡す。利用者の決めた目標は EvsPerf::UserTargetNormal・UserTargetBigBattle（2026-12-06）。
 struct EVSMASS_API FEvsPerfCriteria
 {
 	double TargetMeanMs = 0.0;
 	double ToleranceMeanMs = 0.0;
 	double MaxLongRatio = 0.0;
+	double MaxP95Ms = 0.0;		// 95 分位のコマの上限（遅い方から 5% のコマでもこの時間以内）。0 なら見ない
 };
 
 namespace EvsPerf
@@ -104,6 +105,10 @@ namespace EvsPerf
 	EVSMASS_API FEvsPerfSummary Summarize(TConstArrayView<float> Series, const TArray<FEvsPerfExclusion>& Exclusions, double LongFrameMs, TArray<FEvsPerfRun>* OutRuns = nullptr);
 	// 遅い順（同じ値は番号の小さい順）に Count 件。除外されたコマは数えない。
 	EVSMASS_API TArray<FEvsPerfWorstFrame> FindWorstFrames(const TArray<float>& Total, const TArray<FEvsPerfChannel>& Channels, const TArray<FEvsPerfExclusion>& Exclusions, int32 Count);
+	// 利用者の決めた目標（2026-12-06）：平均で 1 秒 60 コマ以上、遅い方から 5% のコマでも 1 秒 45 コマ以上。下回れば不合格（許容の幅は無い）。
+	EVSMASS_API FEvsPerfCriteria UserTargetNormal();
+	// 大きな戦闘（仲間 100・敵 200）：平均で 1 秒 30 コマ以上。
+	EVSMASS_API FEvsPerfCriteria UserTargetBigBattle();
 	EVSMASS_API EEvsPerfVerdict Judge(const FEvsPerfSummary& Summary, const FEvsPerfCriteria& Criteria);
 	EVSMASS_API const TCHAR* VerdictName(EEvsPerfVerdict Verdict);
 	// 条件の同一性を見分ける文字列（機材・版・場面・人数・表示・描画の有無・長いコマの閾値）。
