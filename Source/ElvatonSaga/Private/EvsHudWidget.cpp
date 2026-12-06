@@ -5,7 +5,10 @@
 #include "EvsBattleSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsScreenFlowSubsystem.h"
+#include "EvsPaperMapSubsystem.h"
 #include "EvsWorldTimeSubsystem.h"
+#include "Styling/StyleDefaults.h"
+#include "Widgets/Images/SImage.h"
 #include "Algo/Reverse.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -262,6 +265,15 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 							SAssignNew(MenuActions, SHorizontalBox)
 						]
 					]
+					// 紙の地図（DEC-195）：焼いた版を開けたときだけ絵を出す。主人公の位置・目的地は重ねない（DEC-205）。
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 8.f, 0.f, 0.f)
+					[
+						SNew(SBox).WidthOverride(360.f).HeightOverride(360.f)
+						.Visibility_Lambda([this]() { return IsPaperMapShown() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+						[
+							SNew(SImage).Image_Lambda([this]() { return GetPaperMapBrush(); })
+						]
+					]
 					// 設定の行（DEC-188・DEC-191）：クリックで選べる行にする。
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 0.f)
 					[
@@ -514,6 +526,35 @@ const UEvsScreenFlowSubsystem* SEvsHudWidget::GetFlow() const
 	const AEvsHUD* Hud = OwnerHud.Get();
 	const UWorld* World = Hud ? Hud->GetWorld() : nullptr;
 	return World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+}
+
+UEvsPaperMapSubsystem* SEvsHudWidget::GetPaperMap() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UEvsPaperMapSubsystem>() : nullptr;
+}
+
+bool SEvsHudWidget::IsPaperMapShown() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Menu || Flow->GetState().Tab != EEvsMenuTab::Map)
+	{
+		return false;
+	}
+	UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
+	if (!PaperMap)
+	{
+		return false;
+	}
+	PaperMap->EnsureLoaded();	// 地図の項目を開いたときに初めて、焼いた版を開く
+	return PaperMap->IsReady();
+}
+
+const FSlateBrush* SEvsHudWidget::GetPaperMapBrush() const
+{
+	const UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
+	return PaperMap && PaperMap->IsReady() ? &PaperMap->GetBrush() : FStyleDefaults::GetNoBrush();
 }
 
 EVisibility SEvsHudWidget::GetTitleVisibility() const
@@ -1292,6 +1333,17 @@ FText SEvsHudWidget::GetMenuBodyText() const
 	case EEvsMenuTab::Equipment: return FText::GetEmpty();
 	// 「行動」の項目は、本文の文字ではなく、ブロックの並び（BehaviorBox）で出す。
 	case EEvsMenuTab::Behavior: return FText::GetEmpty();
+	case EEvsMenuTab::Map:
+	{
+		// 紙の地図（DEC-195）：絵は別の部品で出す。ここは状態の説明（焼かれていない・読めない・開いた版の名前）。
+		UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
+		if (!PaperMap)
+		{
+			return FText::GetEmpty();
+		}
+		PaperMap->EnsureLoaded();
+		return FText::FromString(PaperMap->GetMessage());
+	}
 	case EEvsMenuTab::Settings: return FText::GetEmpty();	// 設定は、クリックできる行で出す（DEC-191）
 	default: return FText::GetEmpty();
 	}

@@ -2306,6 +2306,7 @@ const TCHAR* EvsScreenFlow::TabName(EEvsMenuTab Tab)
 	case EEvsMenuTab::Equipment: return TEXT("装備");
 	case EEvsMenuTab::Quests: return TEXT("クエスト");
 	case EEvsMenuTab::Behavior: return TEXT("行動");
+	case EEvsMenuTab::Map: return TEXT("地図");
 	case EEvsMenuTab::Settings: return TEXT("設定");
 	default: return TEXT("");
 	}

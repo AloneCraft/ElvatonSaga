@@ -569,6 +569,7 @@ enum class EEvsMenuTab : uint8
 	Equipment,
 	Quests,
 	Behavior,
+	Map,		// 紙の地図（DEC-195）。設定は常に最後に置く（試験と遊びの試験が「最後の項目」を設定として扱う）
 	Settings,
 	Count
 };
