@@ -1,0 +1,198 @@
+{
+  "guildRevivePrice": 50,
+  "towns": [
+    {
+      "tag": 30,
+      "name": "サイナス城下",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "SoulVault", "Recruiter"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue"],
+      "recruits": [12, 13, 14, 15, 16, 17, 18, 19]
+    },
+    {
+      "tag": 27,
+      "name": "ケルダ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
+    },
+    {
+      "tag": 26,
+      "name": "モルト",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
+      "weaponShop": ["eq_tanken", "eq_leather_knife", "eq_ki_yumi", "eq_nuno_fuku", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_setomono_tate", "eq_ki_tate"]
+    },
+    {
+      "tag": 25,
+      "name": "レダン",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "Tavern"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"]
+    },
+    {
+      "tag": 29,
+      "name": "ウェルダ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
+      "weaponShop": ["eq_leather_knife", "eq_ki_yumi", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_ki_tate", "eq_glass_tsue", "eq_madou_boushi", "eq_tetsu_yumi", "eq_tetsu_kabuto", "eq_tetsu_tate"]
+    },
+    {
+      "tag": 40,
+      "name": "ネヴァ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
+    },
+    {
+      "tag": 56,
+      "name": "オケアノス",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi", "tool_shiokaze_no_fue"],
+      "weaponShop": ["eq_trident", "eq_uroko_yoroi"]
+    },
+    {
+      "tag": 48,
+      "name": "ドルフ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"],
+      "weaponShop": ["eq_leather_knife", "eq_ki_yumi", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_ki_tate", "eq_glass_tsue", "eq_madou_boushi", "eq_tetsu_yumi", "eq_tetsu_kabuto", "eq_tetsu_tate"]
+    },
+    {
+      "tag": 9,
+      "name": "オルファン",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
+      "weaponShop": ["eq_tetsu_tsurugi", "eq_tetsu_yumi", "eq_tetsu_yoroi", "eq_tetsu_kabuto", "eq_tetsu_tate", "eq_glass_tsue", "eq_madou_manto", "eq_madou_boushi", "eq_hagane_tsurugi", "eq_hagane_tate", "eq_suisho_tsue", "eq_katana"]
+    },
+    {
+      "tag": 13,
+      "name": "ハダル",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "Tavern"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
+    },
+    {
+      "tag": 21,
+      "name": "アルタ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "SoulVault"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "kuko_water", "tool_kagi"]
+    },
+    {
+      "tag": 6,
+      "name": "サーラ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_kagi"],
+      "weaponShop": ["eq_saara_tsurugi", "eq_saara_yoroi", "eq_saara_kabuto", "eq_saara_tate", "eq_mahou_manto", "eq_mahou_fuudo", "eq_mahou_tate", "eq_silver_mail"],
+      "guildShop": ["ball_sureto", "scroll_step", "scroll_thunder"]
+    },
+    {
+      "tag": 35,
+      "name": "アーカサス城下",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
+      "weaponShop": ["eq_hagane_tsurugi", "eq_hagane_yumi", "eq_hagane_yoroi", "eq_hagane_kabuto", "eq_hagane_tate", "eq_suisho_tsue", "eq_madou_manto", "eq_seinaru_manto"]
+    },
+    {
+      "tag": 14,
+      "name": "ネレイア",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"],
+      "weaponShop": ["eq_leather_knife", "eq_ki_yumi", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_ki_tate", "eq_glass_tsue", "eq_madou_boushi", "eq_tetsu_yumi", "eq_tetsu_kabuto", "eq_tetsu_tate"]
+    },
+    {
+      "tag": 22,
+      "name": "ヴォルタ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
+    },
+    {
+      "tag": 23,
+      "name": "アイスパレス",
+      "innPrice": 50,
+      "facilities": ["Inn", "SmallTemple", "Guild"],
+      "guildShop": ["ball_sureto", "scroll_meta_thunder"]
+    },
+    {
+      "tag": 15,
+      "name": "イシュ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
+      "weaponShop": ["eq_tetsu_tsurugi", "eq_tetsu_yumi", "eq_tetsu_yoroi", "eq_tetsu_kabuto", "eq_tetsu_tate", "eq_glass_tsue", "eq_madou_manto", "eq_madou_boushi"]
+    },
+    {
+      "tag": 20,
+      "name": "シバイ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Recruiter"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
+      "weaponShop": ["eq_tetsu_tsurugi", "eq_tetsu_yumi", "eq_tetsu_yoroi", "eq_tetsu_kabuto", "eq_tetsu_tate", "eq_glass_tsue", "eq_madou_manto", "eq_madou_boushi"],
+      "recruits": [32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    },
+    {
+      "tag": 3,
+      "name": "ラムルーン",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Recruiter"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_kagi"],
+      "weaponShop": ["eq_hagane_tsurugi", "eq_hagane_yumi", "eq_hagane_yoroi", "eq_hagane_kabuto", "eq_hagane_tate", "eq_suisho_tsue", "eq_madou_manto", "eq_seinaru_manto"],
+      "guildShop": ["ball_sureto", "scroll_stop", "scroll_thunder"],
+      "recruits": [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    },
+    {
+      "tag": 18,
+      "name": "トール",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "SoulVault"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_inori_no_wa", "tool_kagi"]
+    },
+    {
+      "tag": 8,
+      "name": "ガレリア",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Tavern", "Clinic"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_kagi"],
+      "weaponShop": ["eq_hagane_tsurugi", "eq_hagane_yumi", "eq_hagane_yoroi", "eq_hagane_kabuto", "eq_hagane_tate", "eq_suisho_tsue", "eq_madou_manto", "eq_seinaru_manto"],
+      "guildShop": ["ball_sureto", "scroll_step", "scroll_fly"]
+    },
+    {
+      "tag": 45,
+      "name": "ゾラ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "ball_boa", "tool_kagi"],
+      "weaponShop": ["eq_hagane_tsurugi", "eq_hagane_yoroi", "eq_hagane_kabuto", "eq_hagane_tate", "eq_suisho_tsue", "eq_seinaru_manto", "eq_sword", "eq_ruby_tsue"]
+    },
+    {
+      "tag": 39,
+      "name": "ミレト",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "ball_boa", "tool_kagi"]
+    },
+    {
+      "tag": 54,
+      "name": "ヘスカ",
+      "innPrice": 50,
+      "facilities": ["Inn", "SoulVault", "Guild"],
+      "guildShop": ["ball_sureto", "scroll_fly", "scroll_meta_thunder"]
+    },
+    {
+      "tag": 44,
+      "name": "ドロス島",
+      "innPrice": 50,
+      "facilities": ["Inn", "SmallTemple"]
+    }
+  ]
+}

@@ -2756,6 +2756,11 @@ void AEvsGameMode::BuildScene()
 
 	// 場面の位置の基準：世界のレベルなら基準の町の広場、そうでなければ原点。
 	ScenarioOrigin = FVector2D::ZeroVector;
+	// 施設：先に仮の場面のものへ戻し（再び場面を組み立てても、前の世界の施設を引きずらない）、町のデータがある世界のレベルでだけ差し替える（下の ApplyTownFacilities）。
+	if (UEvsMasterDataSubsystem* MasterRw = GetGameSubsystem<UEvsMasterDataSubsystem>(this))
+	{
+		MasterRw->RestoreLoadedServices();
+	}
 	// 笛・フライの行き先と、町に入った記録に使う町の円（世界のレベルの町の目印。コードで作る小さな地形には町が無い）。
 	TravelTowns.Reset();
 	bHasStartTown = false;
@@ -2777,6 +2782,7 @@ void AEvsGameMode::BuildScene()
 			TravelTowns.Add(Site);
 		}
 	}
+	ApplyTownFacilities(LevelInfo);	// 世界のレベルでなければ、仮の場面の施設のままと記録するだけ
 	if (LevelInfo)
 	{
 		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;
@@ -2866,6 +2872,37 @@ int32 AEvsGameMode::FindBehaviorIndex(const FString& Name) const
 {
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	return Units ? Units->FindBehaviorProgram(Name) : INDEX_NONE;
+}
+
+void AEvsGameMode::ApplyTownFacilities(const AEvsWorldInfo* LevelInfo)
+{
+	UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Master || !LevelInfo || Master->Get().Towns.Towns.Num() == 0)
+	{
+		// 世界のレベルでない（試験の小さな世界など）か、町のデータが無い：仮の場面の施設のまま。
+		UE_LOG(LogEvsGame, Display, TEXT("施設は仮の場面のもの（scenario_minimal.json）を使います（%s）"), LevelInfo ? TEXT("towns.json が空か、ありません") : TEXT("世界のレベルではありません"));
+		return;
+	}
+	TArray<EvsTownData::FTownRef> WorldTowns;
+	for (const FEvsTownAnchor& Anchor : LevelInfo->Towns)
+	{
+		EvsTownData::FTownRef Ref;
+		Ref.Id = FName(*Anchor.TownId);
+		Ref.Name = Anchor.Name;
+		Ref.PlazaM = Anchor.PlazaM;
+		Ref.InnDoorsM = Anchor.InnDoorsM;
+		WorldTowns.Add(Ref);
+	}
+	const EvsTownData::FBuildResult Result = EvsTownData::Build(Master->Get().Towns, WorldTowns, StartTownId, Master->GetLoadedServices());
+	for (const FString& Warning : Result.Warnings)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("町のデータ: %s"), *Warning);
+	}
+	UE_LOG(LogEvsGame, Display, TEXT("%s"), *Result.Summary);
+	if (Result.bUseTownData)
+	{
+		Master->SetActiveServices(Result.Services);
+	}
 }
 
 void AEvsGameMode::SpawnServices()
@@ -3986,6 +4023,14 @@ namespace
 
 FVector2D AEvsGameMode::GetServicePositionM(const FEvsServiceDef& Def) const
 {
+	if (Def.AtTown)
+	{
+		// 町のデータ（towns.json）から作った施設：Town の町の広場の中心からのずれ。
+		if (const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([&Def](const EvsTravel::FTownSite& T) { return T.Id == Def.Town; }))
+		{
+			return Town->Center + Def.Location;
+		}
+	}
 	return (Def.AtStartTown && bHasStartTown ? StartTownPlazaM : ScenarioOrigin) + Def.Location;
 }
 

@@ -1,0 +1,476 @@
+// 町ごとの施設と品ぞろえ（GameData/towns.json。仕様書 実装仕様/世界の中身_レオンの時代の町.md の 2・4・5 章）の受入の試験。画面なし。
+// 確かめるのは外から見える結果だけ：読み込みと検査の断り方・町のデータを使うか仮の場面の施設のままかの判定・品ぞろえが一覧どおりであること。
+#include "Misc/AutomationTest.h"
+#include "EvsGameRules.h"
+#include "EvsGameSubsystems.h"
+#include "EvsTownData.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace EvsTownDataAcceptance
+{
+	const EAutomationTestFlags TnsFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+
+	// 世界の町の目印を、町のデータの町から作る。bTagNames が真なら名前は「札 N」（いまの世界の仮の名前）、偽なら町の名前そのまま。
+	TArray<EvsTownData::FTownRef> TnsWorldTowns(const FEvsTownFile& File, bool bTagNames)
+	{
+		TArray<EvsTownData::FTownRef> Out;
+		for (const FEvsTownFacilityDef& Town : File.Towns)
+		{
+			EvsTownData::FTownRef Ref;
+			Ref.Id = FName(*FString::Printf(TEXT("TWN-%06d"), 900 + Town.Tag));
+			Ref.Name = bTagNames ? FString::Printf(TEXT("札 %d"), Town.Tag) : Town.Name;
+			Ref.PlazaM = FVector2D(Town.Tag * 1000.0, 0.0);
+			Out.Add(Ref);
+		}
+		return Out;
+	}
+
+	const FEvsServiceDef* TnsFind(const TArray<FEvsServiceDef>& Services, int32 Tag, const TCHAR* Suffix)
+	{
+		const FName Id(*FString::Printf(TEXT("town%d_%s"), Tag, Suffix));
+		return Services.FindByPredicate([Id](const FEvsServiceDef& S) { return S.Id == Id; });
+	}
+
+	bool TnsStockIs(const FEvsServiceDef* Service, std::initializer_list<const TCHAR*> Expected)
+	{
+		if (!Service || Service->Items.Num() != static_cast<int32>(Expected.size()))
+		{
+			return false;
+		}
+		int32 Index = 0;
+		for (const TCHAR* Id : Expected)
+		{
+			if (Service->Items[Index++] != FName(Id))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool TnsSells(const TArray<FEvsServiceDef>& Services, int32 Tag, const TCHAR* Suffix, const TCHAR* ItemId)
+	{
+		const FEvsServiceDef* Service = TnsFind(Services, Tag, Suffix);
+		return Service && Service->Items.Contains(FName(ItemId));
+	}
+
+	bool TnsLoad(FEvsMasterData& Data, TArray<FString>& Errors)
+	{
+		return Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);
+	}
+
+	bool TnsHasError(const TArray<FString>& Errors, const TCHAR* Part)
+	{
+		return Errors.ContainsByPredicate([Part](const FString& E) { return E.Contains(Part); });
+	}
+}
+
+// 実際の towns.json が読め、検査を通る。町は 25、施設の数は一覧（4 章）どおり。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataLoadTest, "Evs.Game.TownData.Load", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataLoadTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	TestTrue(TEXT("実際のマスターデータが読める（towns.json の検査も通る）"), TnsLoad(Data, Errors));
+	TestEqual(TEXT("読み込みの誤りは無い"), Errors.Num(), 0);
+	TestEqual(TEXT("歩ける町は 25"), Data.Towns.Towns.Num(), 25);
+	TestEqual(TEXT("マジックギルドの生き返らせは 1 人 50"), Data.Towns.GuildRevivePrice, 50);
+
+	auto Count = [&Data](const TCHAR* Facility)
+	{
+		int32 Number = 0;
+		for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+		{
+			Number += Town.Facilities.Contains(Facility) ? 1 : 0;
+		}
+		return Number;
+	};
+	TestEqual(TEXT("宿は全 25 町"), Count(TEXT("Inn")), 25);
+	TestEqual(TEXT("神殿と魂の保管所は 8 町"), Count(TEXT("SoulVault")), 8);
+	TestEqual(TEXT("マジックギルドは 5 町"), Count(TEXT("Guild")), 5);
+	TestEqual(TEXT("雇い場は 3 町"), Count(TEXT("Recruiter")), 3);
+	TestEqual(TEXT("酒場は 7 町"), Count(TEXT("Tavern")), 7);
+	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+	{
+		TestEqual(*FString::Printf(TEXT("%s の宿代は 50"), *Town.Name), Town.InnPrice, 50);
+	}
+	// 傭兵 32 人（人物 12〜43）は、雇い場で分ける（重ならず、全員がどこかにいる）。
+	TSet<int32> Hirable;
+	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+	{
+		Hirable.Append(Town.Recruits);
+	}
+	TestEqual(TEXT("傭兵 32 人が、重ならずに雇い場へ分けられている"), Hirable.Num(), 32);
+	return true;
+}
+
+// 検査：品の ID が無い・値段が 0 以下・宿代が負・同じ町が二度・知らない施設・施設の無い品ぞろえ・人物が無い、などを断る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataValidateTest, "Evs.Game.TownData.Validate", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataValidateTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> LoadErrors;
+	if (!TestTrue(TEXT("実際のマスターデータが読める"), TnsLoad(Data, LoadErrors)))
+	{
+		return false;
+	}
+	auto Broken = [&Data](TFunctionRef<void(FEvsTownFile&)> Break, TArray<FString>& OutErrors)
+	{
+		FEvsTownFile File = Data.Towns;
+		Break(File);
+		return EvsTownData::Validate(File, Data.Items, Data.People, OutErrors);
+	};
+	TArray<FString> Errors;
+	TestTrue(TEXT("壊す前は検査を通る"), EvsTownData::Validate(Data.Towns, Data.Items, Data.People, Errors) && Errors.Num() == 0);
+
+	Errors.Reset();
+	TestFalse(TEXT("items.json に無い品は断る"), Broken([](FEvsTownFile& F) { F.Towns[2].ItemShop.Add(TEXT("no_such_item")); }, Errors));
+	TestTrue(TEXT("断りの文が、町と品の ID を示す"), TnsHasError(Errors, TEXT("no_such_item")) && TnsHasError(Errors, *Data.Towns.Towns[2].Name));
+
+	Errors.Reset();
+	TestFalse(TEXT("値段が 0 の品（売らない巻物）は断る"), Broken([](FEvsTownFile& F) { F.Towns[2].ItemShop.Add(TEXT("scroll_typhoon")); }, Errors));
+	TestTrue(TEXT("断りの文が、品の ID と 0 以下を示す"), TnsHasError(Errors, TEXT("scroll_typhoon")) && TnsHasError(Errors, TEXT("0 以下")));
+
+	Errors.Reset();
+	TestFalse(TEXT("宿代が負なら断る"), Broken([](FEvsTownFile& F) { F.Towns[0].InnPrice = -1; }, Errors));
+	TestTrue(TEXT("断りの文が、宿代を示す"), TnsHasError(Errors, TEXT("宿代")));
+
+	Errors.Reset();
+	TestFalse(TEXT("ギルドの生き返らせの値段が負なら断る"), Broken([](FEvsTownFile& F) { F.GuildRevivePrice = -5; }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("札の番号が重なれば断る"), Broken([](FEvsTownFile& F) { F.Towns[1].Tag = F.Towns[0].Tag; }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("町の名前が重なれば断る"), Broken([](FEvsTownFile& F) { F.Towns[1].Name = F.Towns[0].Name; }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("知らない施設の名前は断る"), Broken([](FEvsTownFile& F) { F.Towns[0].Facilities.Add(TEXT("Casino")); }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("道具屋があるのに品が空なら断る"), Broken([](FEvsTownFile& F) { F.Towns[0].ItemShop.Reset(); }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("武器屋の無い町に武器屋の品があれば断る"), Broken([](FEvsTownFile& F) { F.Towns[0].WeaponShop.Add(TEXT("eq_tanken")); }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("同じ品が二度あれば断る"), Broken([](FEvsTownFile& F) { F.Towns[0].ItemShop.Add(F.Towns[0].ItemShop[0]); }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("雇い場の人物が people.json に無ければ断る"), Broken([](FEvsTownFile& F) { F.Towns[0].Recruits.Add(99999); }, Errors));
+	TestTrue(TEXT("断りの文が、人物の番号を示す"), TnsHasError(Errors, TEXT("99999")));
+
+	Errors.Reset();
+	TestFalse(TEXT("主人公（人物 1）は雇えない"), Broken([](FEvsTownFile& F) { F.Towns[0].Recruits.Add(1); }, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("同じ人物が 2 つの雇い場にいれば断る"), Broken([](FEvsTownFile& F)
+	{
+		const FEvsTownFacilityDef* Other = F.Towns.FindByPredicate([](const FEvsTownFacilityDef& T) { return T.Recruits.Num() > 0 && T.Tag != 30; });
+		F.Towns[0].Recruits.Add(Other->Recruits[0]);
+	}, Errors));
+
+	Errors.Reset();
+	TestFalse(TEXT("雇い場の施設が無いのに雇える人がいれば断る"), Broken([](FEvsTownFile& F) { F.Towns[1].Recruits.Add(40); }, Errors));
+	return true;
+}
+
+// 町のデータを使うか、仮の場面の施設のままか。世界の町の名前が「札 N」のままでも、原作の名前に直したあとでも照合できる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataChoiceTest, "Evs.Game.TownData.Choice", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> LoadErrors;
+	if (!TestTrue(TEXT("実際のマスターデータが読める"), TnsLoad(Data, LoadErrors)))
+	{
+		return false;
+	}
+	const TArray<FEvsServiceDef>& Scenario = Data.Scenario.Services;
+	TestTrue(TEXT("仮の場面には、仮の店・宿・雇い場・ギルド・保管所がある"), Scenario.Num() == 5);
+	const FName StartTown(TEXT("TWN-000930"));	// 札 30 サイナス城下（試験用の ID）
+
+	// (1) 世界の町が 1 つも町のデータに合わない（試験の小さな世界・いまの T1 など）：仮の場面の施設をそのまま使う。
+	{
+		TArray<EvsTownData::FTownRef> Other;
+		EvsTownData::FTownRef Ref;
+		Ref.Id = TEXT("TWN-000001");
+		Ref.Name = TEXT("どこかの町");
+		Other.Add(Ref);
+		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, Other, TEXT("TWN-000001"), Scenario);
+		TestFalse(TEXT("合う町が無ければ、町のデータを使わない"), Result.bUseTownData);
+		TestEqual(TEXT("仮の場面の施設がそのまま残る"), Result.Services.Num(), Scenario.Num());
+		TestTrue(TEXT("仮の場面の店は、仮の店（shop_a）のまま"), Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("shop_a"); }));
+		TestTrue(TEXT("警告を出す"), Result.Warnings.Num() > 0);
+		TestEqual(TEXT("合った町は 0"), Result.MatchedTowns, 0);
+		TestTrue(TEXT("どちらを使ったかの文が、仮の場面と言っている"), Result.Summary.Contains(TEXT("仮の場面")));
+		const EvsTownData::FBuildResult None = EvsTownData::Build(Data.Towns, TArray<EvsTownData::FTownRef>(), TEXT("TWN-000001"), Scenario);
+		TestFalse(TEXT("世界に町が 1 つも無くても、町のデータは使わない"), None.bUseTownData);
+		FEvsTownFile Empty;
+		TestFalse(TEXT("町のデータが空なら使わない"), EvsTownData::Build(Empty, TnsWorldTowns(Data.Towns, true), StartTown, Scenario).bUseTownData);
+	}
+
+	// (2) 世界の町の名前が「札 N」のまま：全 25 町が合い、仮の場面の施設は使わない。
+	for (const bool bTagNames : { true, false })
+	{
+		const FString Label = bTagNames ? TEXT("名前が「札 N」") : TEXT("名前が原作の名前");
+		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, bTagNames), StartTown, Scenario);
+		TestTrue(*(Label + TEXT("：町のデータを使う")), Result.bUseTownData);
+		TestEqual(*(Label + TEXT("：25 町が合う")), Result.MatchedTowns, 25);
+		TestEqual(*(Label + TEXT("：飛ばした町は 0")), Result.SkippedTowns, 0);
+		TestEqual(*(Label + TEXT("：警告は無い")), Result.Warnings.Num(), 0);
+		TestFalse(*(Label + TEXT("：仮の店（shop_a）は出さない")), Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("shop_a") || S.Id == TEXT("inn_a") || S.Id == TEXT("recruit_a"); }));
+		TestFalse(*(Label + TEXT("：始めの町に町のデータがあるので、仮の始めの町の施設も残さない")), Result.bKeptStartPlaceholders || Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("vault_a") || S.Id == TEXT("guild_a"); }));
+		TestTrue(*(Label + TEXT("：どちらを使ったかの文が、町のデータと言っている")), Result.Summary.Contains(TEXT("towns.json")));
+		TestEqual(*(Label + TEXT("：酒場 7・療養所 1・小さな神殿 2 は、まだ出さない")), Result.NotBuiltFacilities, 10);
+
+		// 作った施設は、既存の店・宿・雇い場の検査（ただで買えない・人物がいる・ID が重ならない）を通る。
+		TArray<FString> StockErrors;
+		TestTrue(*(Label + TEXT("：作った施設が施設の検査を通る")), EvsServices::ValidateStock(Result.Services, Data.Items, Data.People, StockErrors) && StockErrors.Num() == 0);
+		// どの施設も、町の ID・広場からのずれを持つ（町のデータから作った印）。
+		bool bAllAtTown = true;
+		for (const FEvsServiceDef& Service : Result.Services)
+		{
+			bAllAtTown = bAllAtTown && Service.AtTown && !Service.Town.IsNone();
+		}
+		TestTrue(*(Label + TEXT("：どの施設も町の広場からのずれで置く")), bAllAtTown);
+	}
+
+	// (3) 一部の町だけ合わない（世界に足していない町など）：警告を出して飛ばし、合った町の分だけ出す。
+	{
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, true);
+		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("札 48") || T.Name == TEXT("札 22"); });
+		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+		TestTrue(TEXT("一部が合わなくても、町のデータを使う"), Result.bUseTownData);
+		TestEqual(TEXT("合った町は 23"), Result.MatchedTowns, 23);
+		TestEqual(TEXT("飛ばした町は 2"), Result.SkippedTowns, 2);
+		TestEqual(TEXT("飛ばした町ごとに警告が 1 つ"), Result.Warnings.Num(), 2);
+		TestTrue(TEXT("警告が町の名前を示す"), TnsHasError(Result.Warnings, TEXT("ドルフ")) && TnsHasError(Result.Warnings, TEXT("ヴォルタ")));
+		TestTrue(TEXT("飛ばした町の施設は出さない"), TnsFind(Result.Services, 48, TEXT("inn")) == nullptr && TnsFind(Result.Services, 22, TEXT("item")) == nullptr);
+		TestTrue(TEXT("合った町の施設は出る"), TnsFind(Result.Services, 26, TEXT("weapon")) != nullptr);
+	}
+
+	// (4) 始めの町（札 30）に町のデータが合わない：仮の場面の「始めの町に置く施設」（保管所・ギルド）だけ残し、始めの町に何も出ないのを避ける。
+	{
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, true);
+		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("札 30"); });
+		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+		TestTrue(TEXT("町のデータを使う"), Result.bUseTownData);
+		TestTrue(TEXT("始めの町の仮の施設（保管所・ギルド）を残す"), Result.bKeptStartPlaceholders
+			&& Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("vault_a") && S.AtStartTown; })
+			&& Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("guild_a") && S.AtStartTown; }));
+		TestFalse(TEXT("残すのは始めの町の施設だけ（仮の店・宿・雇い場は出さない）"), Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("shop_a") || S.Id == TEXT("inn_a") || S.Id == TEXT("recruit_a"); }));
+	}
+
+	// (5) 照合の規則：名前が同じか「札 N」。空白は無視する。町の名前が先、札の番号は後。
+	{
+		const FEvsTownFacilityDef& Morto = Data.Towns.Towns[2];
+		TestEqual(TEXT("三つ目の町はモルト（札 26）"), Morto.Name, FString(TEXT("モルト")));
+		TestTrue(TEXT("名前が同じなら合う"), EvsTownData::NameMatches(Morto, TEXT("モルト")));
+		TestTrue(TEXT("「札 26」でも合う"), EvsTownData::NameMatches(Morto, TEXT("札 26")));
+		TestTrue(TEXT("「札26」（空白なし）でも合う"), EvsTownData::NameMatches(Morto, TEXT("札26")));
+		TestFalse(TEXT("別の札は合わない"), EvsTownData::NameMatches(Morto, TEXT("札 27")));
+		TestFalse(TEXT("空の名前は合わない"), EvsTownData::NameMatches(Morto, TEXT("")));
+		// 名前が原作の名前に直った世界でも、札の番号の町が別の町の名前を取っていなければ合う。名前の町が先に取られる。
+		TArray<EvsTownData::FTownRef> World;
+		EvsTownData::FTownRef ByName;
+		ByName.Id = TEXT("TWN-A");
+		ByName.Name = TEXT("モルト");
+		EvsTownData::FTownRef ByTag;
+		ByTag.Id = TEXT("TWN-B");
+		ByTag.Name = TEXT("札 26");
+		World.Add(ByTag);
+		World.Add(ByName);
+		FEvsTownFile One;
+		One.Towns.Add(Morto);
+		const EvsTownData::FBuildResult Result = EvsTownData::Build(One, World, TEXT("TWN-A"), Scenario);
+		const FEvsServiceDef* MortoInn = TnsFind(Result.Services, 26, TEXT("inn"));
+		TestTrue(TEXT("名前の町が先に取られる（宿は名前の町 TWN-A のもの）"), MortoInn && MortoInn->Town == FName(TEXT("TWN-A")));
+	}
+
+	// (6) 置き場所：宿は宿の扉の外へ、ほかは広場の中心のまわりの円に重ならずに置く。
+	{
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, true);
+		const int32 GalleriaIndex = Data.Towns.Towns.IndexOfByPredicate([](const FEvsTownFacilityDef& T) { return T.Tag == 8; });
+		World[GalleriaIndex].InnDoorsM.Add(World[GalleriaIndex].PlazaM + FVector2D(20.0, 5.0));
+		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+		const FEvsServiceDef* Inn = TnsFind(Result.Services, 8, TEXT("inn"));
+		TestTrue(TEXT("宿の扉があれば、宿はその外（広場の中心から (20, 5)）"), Inn && Inn->Location.Equals(FVector2D(20.0, 5.0), 0.01));
+		TArray<FVector2D> Places;
+		for (const FEvsServiceDef& Service : Result.Services)
+		{
+			if (Service.Town == World[GalleriaIndex].Id && Service.Id != Inn->Id)
+			{
+				Places.Add(Service.Location);
+			}
+		}
+		bool bApart = Places.Num() >= 5;
+		for (int32 A = 0; A < Places.Num(); ++A)
+		{
+			bApart = bApart && FMath::IsNearlyEqual(Places[A].Size(), 10.0, 0.01);
+			for (int32 B = A + 1; B < Places.Num(); ++B)
+			{
+				bApart = bApart && FVector2D::Distance(Places[A], Places[B]) > 4.0;
+			}
+		}
+		TestTrue(TEXT("ほかの施設は、広場の中心から 10m の円に、互いに 4m より離して置く"), bApart);
+	}
+	return true;
+}
+
+// 品ぞろえが一覧どおり（5 章）：武器屋の型・道具屋・ギルドの売店・巻物・オケアノスの品・宿代・雇い場。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataStockTest, "Evs.Game.TownData.Stock", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> LoadErrors;
+	if (!TestTrue(TEXT("実際のマスターデータが読める"), TnsLoad(Data, LoadErrors)))
+	{
+		return false;
+	}
+	const TArray<FEvsServiceDef> S = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, true), TEXT("TWN-000930"), Data.Scenario.Services).Services;
+
+	// 武器屋の型（5-1）。
+	TestTrue(TEXT("モルトの武器屋は型 A（原作の 8 品）"), TnsStockIs(TnsFind(S, 26, TEXT("weapon")),
+		{ TEXT("eq_tanken"), TEXT("eq_leather_knife"), TEXT("eq_ki_yumi"), TEXT("eq_nuno_fuku"), TEXT("eq_kawa_yoroi"), TEXT("eq_kawa_kabuto"), TEXT("eq_setomono_tate"), TEXT("eq_ki_tate") }));
+	const std::initializer_list<const TCHAR*> TypeB = { TEXT("eq_leather_knife"), TEXT("eq_ki_yumi"), TEXT("eq_kawa_yoroi"), TEXT("eq_kawa_kabuto"), TEXT("eq_ki_tate"),
+		TEXT("eq_glass_tsue"), TEXT("eq_madou_boushi"), TEXT("eq_tetsu_yumi"), TEXT("eq_tetsu_kabuto"), TEXT("eq_tetsu_tate") };
+	for (const int32 Tag : { 29, 48, 14 })
+	{
+		TestTrue(*FString::Printf(TEXT("札 %d の武器屋は型 B"), Tag), TnsStockIs(TnsFind(S, Tag, TEXT("weapon")), TypeB));
+	}
+	const std::initializer_list<const TCHAR*> TypeC = { TEXT("eq_tetsu_tsurugi"), TEXT("eq_tetsu_yumi"), TEXT("eq_tetsu_yoroi"), TEXT("eq_tetsu_kabuto"), TEXT("eq_tetsu_tate"),
+		TEXT("eq_glass_tsue"), TEXT("eq_madou_manto"), TEXT("eq_madou_boushi") };
+	for (const int32 Tag : { 15, 20 })
+	{
+		TestTrue(*FString::Printf(TEXT("札 %d の武器屋は型 C"), Tag), TnsStockIs(TnsFind(S, Tag, TEXT("weapon")), TypeC));
+	}
+	TestTrue(TEXT("オルファンの武器屋は型 D（型 C の品＋はがねのつるぎ・たて・水晶のつえ）にかたな"), TnsStockIs(TnsFind(S, 9, TEXT("weapon")),
+		{ TEXT("eq_tetsu_tsurugi"), TEXT("eq_tetsu_yumi"), TEXT("eq_tetsu_yoroi"), TEXT("eq_tetsu_kabuto"), TEXT("eq_tetsu_tate"), TEXT("eq_glass_tsue"), TEXT("eq_madou_manto"), TEXT("eq_madou_boushi"),
+		  TEXT("eq_hagane_tsurugi"), TEXT("eq_hagane_tate"), TEXT("eq_suisho_tsue"), TEXT("eq_katana") }));
+	const std::initializer_list<const TCHAR*> TypeE = { TEXT("eq_hagane_tsurugi"), TEXT("eq_hagane_yumi"), TEXT("eq_hagane_yoroi"), TEXT("eq_hagane_kabuto"), TEXT("eq_hagane_tate"),
+		TEXT("eq_suisho_tsue"), TEXT("eq_madou_manto"), TEXT("eq_seinaru_manto") };
+	for (const int32 Tag : { 35, 3, 8 })
+	{
+		TestTrue(*FString::Printf(TEXT("札 %d の武器屋は型 E"), Tag), TnsStockIs(TnsFind(S, Tag, TEXT("weapon")), TypeE));
+	}
+	TestTrue(TEXT("ゾラの武器屋は型 F"), TnsStockIs(TnsFind(S, 45, TEXT("weapon")),
+		{ TEXT("eq_hagane_tsurugi"), TEXT("eq_hagane_yoroi"), TEXT("eq_hagane_kabuto"), TEXT("eq_hagane_tate"), TEXT("eq_suisho_tsue"), TEXT("eq_seinaru_manto"), TEXT("eq_sword"), TEXT("eq_ruby_tsue") }));
+	TestTrue(TEXT("サーラの武器屋は型サ（サーラの装備・まほうの装備・シルバーメイル）"), TnsStockIs(TnsFind(S, 6, TEXT("weapon")),
+		{ TEXT("eq_saara_tsurugi"), TEXT("eq_saara_yoroi"), TEXT("eq_saara_kabuto"), TEXT("eq_saara_tate"), TEXT("eq_mahou_manto"), TEXT("eq_mahou_fuudo"), TEXT("eq_mahou_tate"), TEXT("eq_silver_mail") }));
+	TestTrue(TEXT("オケアノスの武器屋はトライデントとウロコのよろい"), TnsStockIs(TnsFind(S, 56, TEXT("weapon")), { TEXT("eq_trident"), TEXT("eq_uroko_yoroi") }));
+	TestTrue(TEXT("サイナス城下に武器屋は置かない（決定）"), TnsFind(S, 30, TEXT("weapon")) == nullptr);
+	TestTrue(TEXT("かたなはオルファンだけ"), TnsSells(S, 9, TEXT("weapon"), TEXT("eq_katana")) && !S.ContainsByPredicate([](const FEvsServiceDef& X) { return !(X.Id == TEXT("town9_weapon")) && X.Items.Contains(FName(TEXT("eq_katana"))); }));
+	// 値段 0 の品（レオン・ひかり・ゆうしゃ・グラの装備・いかずちのつえ）はどの店にも無い。
+	bool bNoLegend = true;
+	for (const FEvsServiceDef& Service : S)
+	{
+		for (const FName Id : Service.Items)
+		{
+			bNoLegend = bNoLegend && !Id.ToString().StartsWith(TEXT("eq_leon_")) && !Id.ToString().StartsWith(TEXT("eq_hikari_")) && !Id.ToString().StartsWith(TEXT("eq_yuusha_"))
+				&& !Id.ToString().StartsWith(TEXT("eq_gura_")) && Id != FName(TEXT("eq_ikazuchi_tsue"));
+		}
+	}
+	TestTrue(TEXT("伝説の装備・いかずちのつえは売らない"), bNoLegend);
+
+	// 道具屋（5-2）。
+	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+	{
+		if (!Town.Facilities.Contains(TEXT("ItemShop")))
+		{
+			continue;
+		}
+		const int32 Tag = Town.Tag;
+		const FString Name = Town.Name;
+		TestTrue(*FString::Printf(TEXT("%s の道具屋は がんやく・どくけし・アダンのみ を売る"), *Name),
+			TnsSells(S, Tag, TEXT("item"), TEXT("potion")) && TnsSells(S, Tag, TEXT("item"), TEXT("antidote")) && TnsSells(S, Tag, TEXT("item"), TEXT("ball_adan")));
+		TestEqual(*FString::Printf(TEXT("%s：カギは札 30 を除く道具屋で売る"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("tool_kagi")), Tag != 30);
+		TestEqual(*FString::Printf(TEXT("%s：かぜのふえは神殿のある町だけ"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("tool_kaze_no_fue")), Town.Facilities.Contains(TEXT("SoulVault")));
+		TestEqual(*FString::Printf(TEXT("%s：クコの水は札 21 だけ"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("kuko_water")), Tag == 21);
+		TestEqual(*FString::Printf(TEXT("%s：しおかぜのふえはオケアノスだけ"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("tool_shiokaze_no_fue")), Tag == 56);
+		TestFalse(*FString::Printf(TEXT("%s：けむりだまは売らない"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("ball_kemuri")));
+	}
+	const TSet<int32> Seaside = { 25, 14, 18, 56, 44, 48 };
+	const TSet<int32> South = { 45, 39, 54 };
+	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+	{
+		if (Town.Facilities.Contains(TEXT("ItemShop")))
+		{
+			TestEqual(*FString::Printf(TEXT("%s：いのりのわは海ぞいの町だけ"), *Town.Name), TnsSells(S, Town.Tag, TEXT("item"), TEXT("tool_inori_no_wa")), Seaside.Contains(Town.Tag));
+			TestEqual(*FString::Printf(TEXT("%s：ボアのたねは南の町だけ"), *Town.Name), TnsSells(S, Town.Tag, TEXT("item"), TEXT("ball_boa")), South.Contains(Town.Tag));
+		}
+	}
+	TestTrue(TEXT("道具屋は、道具屋のある町（22 町）の分だけ出る（カリュオンは町のデータに無く、アイスパレス・ヘスカ・ドロス島には道具屋が無い）"),
+		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 22);
+
+	// マジックギルド（5-2・5-3）。
+	struct FTnsScroll
+	{
+		const TCHAR* Id;
+		TArray<int32> Guilds;
+		int32 Price;
+	};
+	const TArray<FTnsScroll> Scrolls = {
+		{ TEXT("scroll_stop"), { 3 }, 800 }, { TEXT("scroll_step"), { 6, 8 }, 2500 }, { TEXT("scroll_thunder"), { 3, 6 }, 1500 },
+		{ TEXT("scroll_fly"), { 8, 54 }, 3000 }, { TEXT("scroll_meta_thunder"), { 54, 23 }, 6000 } };
+	for (const int32 Tag : { 3, 8, 6, 54, 23 })
+	{
+		TestTrue(*FString::Printf(TEXT("札 %d：ギルドの売店はスレトのつめを売る"), Tag), TnsSells(S, Tag, TEXT("guildshop"), TEXT("ball_sureto")));
+		const FEvsServiceDef* Guild = TnsFind(S, Tag, TEXT("guild"));
+		TestTrue(*FString::Printf(TEXT("札 %d：ギルドの生き返らせは 1 人 50"), Tag), Guild && Guild->Kind == EEvsServiceKind::Guild && Guild->Price == 50);
+	}
+	for (const FTnsScroll& Scroll : Scrolls)
+	{
+		for (const int32 Tag : { 3, 8, 6, 54, 23 })
+		{
+			TestEqual(*FString::Printf(TEXT("%s を売るのは一覧のギルドだけ（札 %d）"), Scroll.Id, Tag), TnsSells(S, Tag, TEXT("guildshop"), Scroll.Id), Scroll.Guilds.Contains(Tag));
+		}
+		const FEvsItemDef* Def = Data.FindItem(Scroll.Id);
+		TestTrue(*FString::Printf(TEXT("%s の値段は一覧の値（【仮】）"), Scroll.Id), Def && Def->Price == Scroll.Price);
+	}
+	TestTrue(TEXT("なぞのまきもの（タイフーン）はどこでも売らない（値段 0 のまま）"),
+		!S.ContainsByPredicate([](const FEvsServiceDef& X) { return X.Items.Contains(FName(TEXT("scroll_typhoon"))); }) && Data.FindItem(TEXT("scroll_typhoon")) && Data.FindItem(TEXT("scroll_typhoon"))->Price == 0);
+	TestTrue(TEXT("ギルドの売店以外では、スレトのつめも巻物も売らない"),
+		!S.ContainsByPredicate([](const FEvsServiceDef& X) { return !X.Id.ToString().EndsWith(TEXT("_guildshop")) && (X.Items.Contains(FName(TEXT("ball_sureto"))) || X.Items.Contains(FName(TEXT("scroll_fly")))); }));
+
+	// 宿・保管所・雇い場。
+	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+	{
+		const FEvsServiceDef* Inn = TnsFind(S, Town.Tag, TEXT("inn"));
+		TestTrue(*FString::Printf(TEXT("%s の宿は 1 泊 50"), *Town.Name), Inn && Inn->Kind == EEvsServiceKind::Inn && Inn->Price == 50);
+	}
+	int32 Vaults = 0;
+	for (const FEvsServiceDef& Service : S)
+	{
+		Vaults += Service.Kind == EEvsServiceKind::SoulVault ? 1 : 0;
+	}
+	TestEqual(TEXT("魂の保管所は 8 つ"), Vaults, 8);
+	TestTrue(TEXT("雇い場は、サイナス城下 8 人・ラムルーン 12 人・シバイ 12 人"),
+		TnsFind(S, 30, TEXT("recruit")) && TnsFind(S, 30, TEXT("recruit"))->People.Num() == 8
+		&& TnsFind(S, 3, TEXT("recruit")) && TnsFind(S, 3, TEXT("recruit"))->People.Num() == 12
+		&& TnsFind(S, 20, TEXT("recruit")) && TnsFind(S, 20, TEXT("recruit"))->People.Num() == 12);
+
+	// オケアノスの新しい品と敵（5-4）：【仮】の値。
+	const FEvsItemDef* Trident = Data.FindItem(TEXT("eq_trident"));
+	const FEvsItemDef* Scale = Data.FindItem(TEXT("eq_uroko_yoroi"));
+	const FEvsItemDef* Flute = Data.FindItem(TEXT("tool_shiokaze_no_fue"));
+	const FEvsItemDef* Light = Data.FindItem(TEXT("key_seinaru_tomoshibi"));
+	const FEvsItemDef* Pearl = Data.FindItem(TEXT("key_umi_no_tama"));
+	TestTrue(TEXT("トライデント：武器・攻撃 44・5500・主人公と一般"), Trident && Trident->Kind == EEvsItemKind::Weapon && Trident->AttackBonus == 44.f && Trident->Price == 5500
+		&& Trident->Jobs.Num() == 2 && Trident->Jobs.Contains(EEvsJob::Hero) && Trident->Jobs.Contains(EEvsJob::Commoner));
+	TestTrue(TEXT("ウロコのよろい：鎧・守り 14・6500・主人公と一般"), Scale && Scale->Kind == EEvsItemKind::Armor && Scale->DefenseBonus == 14.f && Scale->Price == 6500
+		&& Scale->Jobs.Num() == 2 && Scale->Jobs.Contains(EEvsJob::Hero) && Scale->Jobs.Contains(EEvsJob::Commoner));
+	TestTrue(TEXT("しおかぜのふえ：消耗品・300"), Flute && Flute->Kind == EEvsItemKind::Consumable && Flute->Price == 300);
+	TestTrue(TEXT("せいなるともしび・うみのたま：貴重品（値段 0・売れない）"), Light && Pearl && Light->Kind == EEvsItemKind::KeyItem && Pearl->Kind == EEvsItemKind::KeyItem && Light->Price == 0 && Pearl->Price == 0);
+	const FEvsUnitTypeDef* Serpent = Data.FindUnitType(TEXT("mon_boss_sea_serpent"));
+	TestTrue(TEXT("シーサーペント：敵・名前・図鑑の番号なし（図鑑の 84 種に入れない）"), Serpent && Serpent->Team == EEvsTeam::Enemy && Serpent->Name == TEXT("シーサーペント") && Serpent->BookNo == 0 && Serpent->MaxHp > 0.f);
+	TestTrue(TEXT("シーサーペントは図鑑の水系の大きな敵（ハンマーヘッド 1850・パプル 1900 など）より体力が高く、終盤の敵（2600 前後）より低い"),
+		Serpent && Serpent->MaxHp > 1900.f && Serpent->MaxHp < 2600.f);
+	return true;
+}
+
+#endif

@@ -789,7 +789,7 @@
       "id": "scroll_stop",
       "name": "ストップのまきもの",
       "kind": "Consumable",
-      "price": 0,
+      "price": 800,
       "learnSpell": "stop",
       "jobs": [
         "Priest"
@@ -799,7 +799,7 @@
       "id": "scroll_thunder",
       "name": "サンダーのまきもの",
       "kind": "Consumable",
-      "price": 0,
+      "price": 1500,
       "learnSpell": "thunder",
       "jobs": [
         "Mage",
@@ -810,7 +810,7 @@
       "id": "scroll_meta_thunder",
       "name": "メタサンダーのまきもの",
       "kind": "Consumable",
-      "price": 0,
+      "price": 6000,
       "learnSpell": "meta_thunder",
       "jobs": [
         "Mage",
@@ -832,14 +832,14 @@
       "id": "scroll_fly",
       "name": "フライのまきもの",
       "kind": "Consumable",
-      "price": 0,
+      "price": 3000,
       "grantsTravel": "Fly"
     },
     {
       "id": "scroll_step",
       "name": "ステップのまきもの",
       "kind": "Consumable",
-      "price": 0,
+      "price": 2500,
       "grantsTravel": "Step"
     },
     {
@@ -1137,6 +1137,64 @@
     {
       "id": "key_iitsutae_3",
       "name": "いいつたえのしょ Ⅲ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "eq_trident",
+      "name": "トライデント",
+      "kind": "Weapon",
+      "healAmount": 0,
+      "price": 5500,
+      "attackBonus": 44,
+      "defenseBonus": 0,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "eq_uroko_yoroi",
+      "name": "ウロコのよろい",
+      "kind": "Armor",
+      "healAmount": 0,
+      "price": 6500,
+      "attackBonus": 0,
+      "defenseBonus": 14,
+      "maxHpBonus": 0,
+      "jobs": [
+        "Hero",
+        "Commoner"
+      ]
+    },
+    {
+      "id": "tool_shiokaze_no_fue",
+      "name": "しおかぜのふえ",
+      "kind": "Consumable",
+      "healAmount": 0,
+      "price": 300,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_seinaru_tomoshibi",
+      "name": "せいなるともしび",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
+      "id": "key_umi_no_tama",
+      "name": "うみのたま",
       "kind": "KeyItem",
       "healAmount": 0,
       "price": 0,

@@ -64,6 +64,12 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	ReadJsonFile(Directory / TEXT("quests.json"), QuestFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("behaviors.json"), BehaviorFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("scenario_minimal.json"), ScenarioDef, OutErrors);
+	// 町ごとの施設と品ぞろえ。無くてもよい（無ければ、世界のレベルでも仮の場面の施設のまま）。あるのに読めないときは断る。
+	FEvsTownFile TownFile;
+	if (FPaths::FileExists(Directory / TEXT("towns.json")))
+	{
+		ReadJsonFile(Directory / TEXT("towns.json"), TownFile, OutErrors);
+	}
 	if (OutErrors.Num() != ErrorsBefore)
 	{
 		return false;
@@ -75,6 +81,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Quests = MoveTemp(QuestFile.Quests);
 	Behaviors = MoveTemp(BehaviorFile.Programs);
 	Scenario = MoveTemp(ScenarioDef);
+	Towns = MoveTemp(TownFile);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);
 	Audio = MoveTemp(AudioFile);
@@ -346,11 +353,14 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	EvsQuest::ValidateLinks(Quests, TalkerIds, ItemIds, QuestLinkErrors);
 	EvsDialogue::Validate(Scenario.Talkers, Quests, DialogueErrors);
 	EvsServices::ValidateStock(Scenario.Services, Items, People, ServiceErrors);
+	TArray<FString> TownErrors;
+	EvsTownData::Validate(Towns, Items, People, TownErrors);
 	// クエストのつながり（前提の抜けや輪・目標の抜け。13.07）。ここで断る（読み込んだ後に黙って使わせない）。
 	EvsQuest::Validate(Quests, QuestChainErrors);
 	AddWithFile(TEXT("quests.json"), QuestLinkErrors);
 	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
 	AddWithFile(TEXT("scenario_minimal.json"), ServiceErrors);
+	AddWithFile(TEXT("towns.json"), TownErrors);
 	AddWithFile(TEXT("quests.json"), QuestChainErrors);
 
 	// 数値の範囲（仕様書 18.05.03）。負の値段・負の量・0 以下の個数など、遊びで意味を成さない値を、ファイルと項目を示して断る。
@@ -455,6 +465,7 @@ void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	LoadErrors.Reset();
 	bLoaded = Data.LoadFrom(GetGameDataDirectory(), LoadErrors);
+	LoadedServices = Data.Scenario.Services;
 	for (const FString& Error : LoadErrors)
 	{
 		UE_LOG(LogEvsGame, Error, TEXT("マスターデータ: %s"), *Error);
