@@ -28,8 +28,32 @@ namespace
 			TEXT("オルファン"), TEXT("ハダル"), TEXT("アルタ"), TEXT("サーラ"), TEXT("アーカサス城下"),
 			TEXT("ネレイア"), TEXT("ヴォルタ"), TEXT("カリュオン"), TEXT("アイスパレス"), TEXT("イシュ"), TEXT("シバイ"), TEXT("ラムルーン"), TEXT("トール"), TEXT("ガレリア"),
 			TEXT("ゾラ"), TEXT("ミレト"), TEXT("ヘスカ"), TEXT("ドロス島"), TEXT("ドルフ"),
+			TEXT("アッシュの村"),
 		};
 	}
+
+	// 町の名前と、地図画像（1024 x 1024。上が北）の札の位置（列・行）。アレンジ前の換算：
+	// X = 4032 - (行 + 0.5) * 7.875、Y = (列 + 0.5) * 7.875 - 4032（取り込み EvsMapImportEditor と同じ）。
+	struct FWtnLabel { const TCHAR* Name; int32 Col; int32 Row; };
+	const FWtnLabel WtnLabels[] = {
+		{ TEXT("ラムルーン"), 795, 55 }, { TEXT("サーラ"), 483, 107 }, { TEXT("ガレリア"), 779, 147 }, { TEXT("オルファン"), 371, 155 },
+		{ TEXT("ハダル"), 339, 291 }, { TEXT("ネレイア"), 739, 291 }, { TEXT("イシュ"), 803, 291 }, { TEXT("トール"), 883, 363 },
+		{ TEXT("カリュオン"), 827, 379 }, { TEXT("シバイ"), 795, 403 }, { TEXT("アルタ"), 549, 405 }, { TEXT("ヴォルタ"), 907, 455 },
+		{ TEXT("アイスパレス"), 907, 479 }, { TEXT("レダン"), 195, 523 }, { TEXT("モルト"), 227, 523 }, { TEXT("ケルダ"), 171, 595 },
+		{ TEXT("ウェルダ"), 331, 619 }, { TEXT("サイナス城下"), 155, 643 }, { TEXT("アッシュの村"), 691, 651 }, { TEXT("アーカサス城下"), 579, 739 },
+		{ TEXT("ミレト"), 795, 779 }, { TEXT("ネヴァ"), 147, 795 }, { TEXT("ドロス島"), 907, 819 }, { TEXT("ゾラ"), 819, 823 },
+		{ TEXT("ドルフ"), 323, 831 }, { TEXT("ヘスカ"), 875, 867 }, { TEXT("オケアノス"), 139, 883 },
+	};
+	constexpr double WtnLabelGapMaxM = 400.0;	// 札の位置から町までの、ふつうの上限
+	// 上限を超えてよい町（元の地図の札の位置が、アレンジした地形では山・水の上や、ほかの町に近すぎるため、近くの立地へ寄せた町）。値はその町の上限［m］。
+	struct FWtnLooseTown { const TCHAR* Name; double MaxM; };
+	const FWtnLooseTown WtnLooseTowns[] = {
+		{ TEXT("ラムルーン"), 600.0 },	// 札の位置が山に近い
+		{ TEXT("ハダル"), 1000.0 },		// 砂漠の札の位置が、アレンジした地形では山
+		{ TEXT("アルタ"), 900.0 },		// 森の祭壇の札の位置が、アレンジした地形では山
+		{ TEXT("ミレト"), 700.0 },
+		{ TEXT("ドルフ"), 1000.0 },		// 札の位置が、アレンジした地形では海。海ぞいを優先して寄せる
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWtnW1ListTest, "Evs.Core.WorldTowns.W1", WtnTestFlags)
@@ -50,8 +74,29 @@ bool FEvsWtnW1ListTest::RunTest(const FString& Parameters)
 	Names.Sort();
 	TArray<FString> Expected = WtnExpectedNames();
 	Expected.Sort();
-	TestEqual(TEXT("町の数が一覧どおり（26）"), Names.Num(), Expected.Num());
+	TestEqual(TEXT("町の数が一覧どおり（27）"), Names.Num(), 27);
+	TestEqual(TEXT("町の数が名前の一覧と同じ"), Names.Num(), Expected.Num());
 	TestEqual(TEXT("町の名前の組が一覧どおり"), Names, Expected);
+
+	// 町は、元の地図の札の位置の近くにある（地図はイメージ。位置関係は保つ）。上限を超える町は、許す一覧（理由つき）にある町だけ。
+	const double Half = Doc.World.SizeM * 0.5;
+	const double Cell = Doc.World.SizeM / 1024.0;
+	for (const FWtnLabel& Label : WtnLabels)
+	{
+		const FEvsTownDef* Town = Doc.Towns.FindByPredicate([&Label](const FEvsTownDef& T) { return T.Name == Label.Name; });
+		if (!TestNotNull(*FString::Printf(TEXT("町「%s」がある"), Label.Name), Town))
+		{
+			continue;
+		}
+		const FVector2D LabelM(Half - (Label.Row + 0.5) * Cell, (Label.Col + 0.5) * Cell - Half);
+		double Limit = WtnLabelGapMaxM;
+		for (const FWtnLooseTown& Loose : WtnLooseTowns)
+		{
+			if (FCString::Strcmp(Loose.Name, Label.Name) == 0) { Limit = Loose.MaxM; }
+		}
+		const double Gap = FVector2D::Distance(Town->Center, LabelM);
+		TestTrue(*FString::Printf(TEXT("町「%s」は札の位置から %.0fm（上限 %.0fm）"), Label.Name, Gap, Limit), Gap <= Limit);
+	}
 
 	// 始めの町：指定があり、サイナス城下である。
 	TestFalse(TEXT("始めの町が指定されている"), Doc.Start.TownId.IsEmpty());

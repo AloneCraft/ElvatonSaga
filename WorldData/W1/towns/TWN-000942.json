@@ -1,0 +1,22 @@
+{
+  "id": "TWN-000942",
+  "name": "アッシュの村",
+  "center":
+  {
+    "x": -1074.5619999999999,
+    "y": 1413.5619999999999
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 943,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [],
+  "streets": [],
+  "buildings": []
+}
