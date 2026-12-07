@@ -362,6 +362,13 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 				{
 					if (Issue.Severity == EEvsCheckSeverity::Error && !Before.Contains(EvsCliIssueKey(Issue))) { New.Add(Issue.ToString()); }
 				}
+				// -allowErrors：誤りが出ても当てる（例：町を目当ての位置へ置き、続けて -op=fix で近くの置ける所へ寄せる）。
+				// 当てたときは、出た誤りを段の記録に残す。既定では、新しい誤りが出る編集は断る。
+				if (New.Num() > 0 && Args.Contains(TEXT("allowErrors")))
+				{
+					Step->SetStringField(TEXT("newErrors"), FString::Join(New, TEXT(" / ")));
+					New.Reset();
+				}
 				if (New.Num() > 0)
 				{
 					bApplied = false;

@@ -16,14 +16,7 @@
     "Shop": 2,
     "Inn": 1
   },
-  "gates": [
-    {
-      "id": "GAT-000707",
-      "connectionId": "CON-000705",
-      "angleDeg": 74.709999999999994,
-      "angleFixed": false
-    }
-  ],
+  "gates": [],
   "streets": [
     {
       "id": "STR-000713",

@@ -1098,6 +1098,10 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	{
 		Args.Add(TEXT("save"), TEXT("1"));
 	}
+	if (FParse::Param(*Params, TEXT("allowErrors")))
+	{
+		Args.Add(TEXT("allowErrors"), TEXT("1"));
+	}
 	const FString WorldsRoot = FPaths::ProjectDir() / TEXT("WorldData");
 	if (Args.FindRef(TEXT("op")) == TEXT("papermap"))
 	{
