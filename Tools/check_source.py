@@ -14,7 +14,10 @@ import os
 import re
 import sys
 
-PATTERN = re.compile(r'\b([A-Za-z_]\w*)\s*\.\s*(Add|AddUnique|Push|Emplace|EmplaceAt|Insert|Append)\s*\(\s*\1\s*\[')
+# 配列の式は「名前」だけでなく「名前[添字].名前->名前」のような、何かの中の配列も含む
+# （2026-12-07：F.Towns[0].ItemShop.Add(F.Towns[0].ItemShop[0]) を見逃して、試験が止まった）。
+_PATH = r'(?<![\w.>\]])((?:[A-Za-z_]\w*(?:\s*\[[^\[\]]*\])*)(?:\s*(?:\.|->)\s*[A-Za-z_]\w*(?:\s*\[[^\[\]]*\])*)*)'
+PATTERN = re.compile(_PATH + r'\s*(?:\.|->)\s*(Add|AddUnique|Push|Emplace|EmplaceAt|Insert|Append)\s*\(\s*\1\s*\[')
 TEST_NAME = re.compile(r'IMPLEMENT_[A-Z_]*AUTOMATION_TEST\s*\(\s*\w+\s*,\s*"([^"]+)"')
 TEST_GUARD = re.compile(r'WITH_DEV_AUTOMATION_TESTS|WITH_AUTOMATION_TESTS|WITH_EDITOR')
 EXTS = ('.cpp', '.h', '.inl')

@@ -157,7 +157,7 @@ bool FEvsTownDataValidateTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("武器屋の無い町に武器屋の品があれば断る"), Broken([](FEvsTownFile& F) { F.Towns[0].WeaponShop.Add(TEXT("eq_tanken")); }, Errors));
 
 	Errors.Reset();
-	TestFalse(TEXT("同じ品が二度あれば断る"), Broken([](FEvsTownFile& F) { F.Towns[0].ItemShop.Add(F.Towns[0].ItemShop[0]); }, Errors));
+	TestFalse(TEXT("同じ品が二度あれば断る"), Broken([](FEvsTownFile& F) { const FName First = F.Towns[0].ItemShop[0]; F.Towns[0].ItemShop.Add(First); }, Errors));
 
 	Errors.Reset();
 	TestFalse(TEXT("雇い場の人物が people.json に無ければ断る"), Broken([](FEvsTownFile& F) { F.Towns[0].Recruits.Add(99999); }, Errors));
