@@ -14,28 +14,46 @@ namespace
 	constexpr int32 SideW = 8;
 	constexpr int32 AllSides = SideN | SideE | SideS | SideW;
 
-	// 部品の重み：壁 0.30、四方が開いた部屋の床 0.22、残りの 14 種（通路・角・行き止まり・T 字）で 0.48 を分ける。
-	constexpr float WallWeight = 0.30f;
-	constexpr float RoomWeight = 0.22f;
-	constexpr float OtherWeightSum = 0.48f;
+	enum class EKind : uint8 { Corridor, Room };	// 通路の開き方 0 は岩
 
-	// 部品は 8m のマス 1 つ。WFC は部品を物の場所（SoftObjectPath）で区別するので、開いた辺の組ごとに別の名前を付ける（読み込みはしない）。
-	FWaveFunctionCollapseOption OptionFor(int32 Mask)
+	struct FModule
 	{
-		const FString Name = FString::Printf(TEXT("EvsDungeonCell%02d"), Mask);
+		EKind Kind = EKind::Corridor;
+		int32 Mask = 0;
+	};
+
+	// WFC は部品を物の場所（SoftObjectPath）で区別するので、部品ごとに別の名前を付ける（読み込みはしない）。
+	FWaveFunctionCollapseOption OptionFor(const FModule& M)
+	{
+		const FString Name = FString::Printf(TEXT("EvsDungeon%s%02d"), M.Kind == EKind::Room ? TEXT("Room") : TEXT("Corridor"), M.Mask);
 		return FWaveFunctionCollapseOption(FString::Printf(TEXT("/Game/Evs/DungeonWfc/%s.%s"), *Name, *Name));
 	}
 
-	int32 MaskOf(const FWaveFunctionCollapseOption& Option)
+	TArray<FModule> AllModules()
 	{
+		TArray<FModule> Modules;
 		for (int32 Mask = 0; Mask <= AllSides; ++Mask)
 		{
-			if (Option == OptionFor(Mask))
+			Modules.Add({ EKind::Corridor, Mask });
+		}
+		for (int32 Mask = 1; Mask <= AllSides; ++Mask)	// 閉じた部屋（開き方 0）は届かないので作らない
+		{
+			Modules.Add({ EKind::Room, Mask });
+		}
+		return Modules;
+	}
+
+	bool ModuleOf(const FWaveFunctionCollapseOption& Option, FModule& Out)
+	{
+		for (const FModule& M : AllModules())
+		{
+			if (Option == OptionFor(M))
 			{
-				return Mask;
+				Out = M;
+				return true;
 			}
 		}
-		return INDEX_NONE;
+		return false;
 	}
 
 	// 隣（WFC の向き）を見るときの、自分の辺と相手の辺。WFC の X+ は東（列 +1）、Y+ は南（行 +1）。
@@ -52,58 +70,58 @@ namespace
 		{ EWaveFunctionCollapseAdjacency::Left, SideN, SideS },
 	};
 
-	// 隣り合ってよいか：向き合う辺の開き方が同じで、歩けるマスどうしは閉じた辺で接しない。
-	bool CanTouch(int32 A, int32 B, const FSidePair& Pair)
-	{
-		const bool OpenA = (A & Pair.Mine) != 0;
-		const bool OpenB = (B & Pair.Theirs) != 0;
-		if (OpenA != OpenB)
-		{
-			return false;
-		}
-		return OpenA || A == 0 || B == 0;
-	}
-
-	UWaveFunctionCollapseModel* BuildModel()
+	UWaveFunctionCollapseModel* BuildModel(const EvsDungeonWfc::FParams& P)
 	{
 		UWaveFunctionCollapseModel* Model = NewObject<UWaveFunctionCollapseModel>(GetTransientPackage());
-		Model->TileSize = 800.0f;
-		for (int32 A = 0; A <= AllSides; ++A)
+		Model->TileSize = EvsDungeonWfc::ModuleCells * P.CellM * 100.0;
+		const TArray<FModule> Modules = AllModules();
+		for (const FModule& A : Modules)
 		{
 			FWaveFunctionCollapseAdjacencyToOptionsMap Entry;
 			for (const FSidePair& Pair : SidePairs)
 			{
 				FWaveFunctionCollapseOptions Allowed;
-				for (int32 B = 0; B <= AllSides; ++B)
+				for (const FModule& B : Modules)
 				{
-					if (CanTouch(A, B, Pair))
+					if (((A.Mask & Pair.Mine) != 0) == ((B.Mask & Pair.Theirs) != 0))
 					{
 						Allowed.Options.Add(OptionFor(B));
 					}
 				}
 				Entry.AdjacencyToOptionsMap.Add(Pair.Adjacency, Allowed);
 			}
-			Entry.Weight = A == 0 ? WallWeight : A == AllSides ? RoomWeight : OtherWeightSum / 14.0f;
+			Entry.Weight = A.Kind == EKind::Room ? P.RoomWeight / 15.0f : A.Mask == 0 ? P.RockWeight : P.CorridorWeight / 15.0f;
 			Model->Constraints.Add(OptionFor(A), Entry);
 		}
 		return Model;
 	}
 
-	bool OnBorder(const EvsDungeonWfc::FParams& P, const FIntPoint& C)
+	// 部品 1 つを 4×4 マスへ書く（左上 = Origin）。東と南の 1 列は部品の境の壁で、開いた辺だけ戸口・道を通す。
+	void WriteModule(TArray<FString>& Rows, const FIntPoint& Origin, const FModule& M)
 	{
-		return C.X == 0 || C.Y == 0 || C.X == P.Width - 1 || C.Y == P.Height - 1;
-	}
-
-	// 固定するマスの開いた辺：外周の壁へ向く辺は閉じ、内側へ向く辺は開く。
-	int32 PinnedMask(const EvsDungeonWfc::FParams& P, const FIntPoint& C)
-	{
-		int32 Mask = 0;
-		const auto Inner = [&P](const FIntPoint& N) { return N.X > 0 && N.Y > 0 && N.X < P.Width - 1 && N.Y < P.Height - 1; };
-		Mask |= Inner(C + FIntPoint(0, -1)) ? SideN : 0;
-		Mask |= Inner(C + FIntPoint(1, 0)) ? SideE : 0;
-		Mask |= Inner(C + FIntPoint(0, 1)) ? SideS : 0;
-		Mask |= Inner(C + FIntPoint(-1, 0)) ? SideW : 0;
-		return Mask;
+		const auto Put = [&Rows, &Origin](int32 X, int32 Y, TCHAR C) { Rows[Origin.Y + Y][Origin.X + X] = C; };
+		if (M.Kind == EKind::Room)
+		{
+			for (int32 Y = 0; Y < 3; ++Y)
+			{
+				for (int32 X = 0; X < 3; ++X)
+				{
+					Put(X, Y, EvsDungeon::Room);
+				}
+			}
+			if (M.Mask & SideE) { Put(3, 1, EvsDungeon::Corridor); }
+			if (M.Mask & SideS) { Put(1, 3, EvsDungeon::Corridor); }
+			return;	// 北と西の戸口は、隣の部品の東・南の列にある
+		}
+		if (M.Mask == 0)
+		{
+			return;	// 岩
+		}
+		Put(1, 1, EvsDungeon::Corridor);
+		if (M.Mask & SideN) { Put(1, 0, EvsDungeon::Corridor); }
+		if (M.Mask & SideW) { Put(0, 1, EvsDungeon::Corridor); }
+		if (M.Mask & SideE) { Put(2, 1, EvsDungeon::Corridor); Put(3, 1, EvsDungeon::Corridor); }
+		if (M.Mask & SideS) { Put(1, 2, EvsDungeon::Corridor); Put(1, 3, EvsDungeon::Corridor); }
 	}
 
 	// WFC の設定は 1 つの仕組み（エディターの部品）が持つので、使ったあと元へ戻す。
@@ -136,19 +154,9 @@ namespace
 
 bool EvsDungeonWfc::SolveOnce(const FParams& P, int32 Seed, FEvsDungeonLayout& OutLayout, FString& OutError)
 {
-	if (P.Width < 5 || P.Height < 5)
+	if (P.ModulesX < 2 || P.ModulesY < 2 || P.EntranceModuleX < 0 || P.EntranceModuleX >= P.ModulesX)
 	{
-		OutError = TEXT("ダンジョンの大きさは 5 マス以上");
-		return false;
-	}
-	if (!OnBorder(P, P.Entrance) || PinnedMask(P, P.Entrance) == 0)
-	{
-		OutError = TEXT("入口は外の縁の、角でないマス");
-		return false;
-	}
-	if (OnBorder(P, P.Exit) || P.Exit.X >= P.Width || P.Exit.Y >= P.Height)
-	{
-		OutError = TEXT("出口は内側のマス");
+		OutError = TEXT("部品の数は東西・南北とも 2 以上、入口の部品は南の列の中");
 		return false;
 	}
 	UWaveFunctionCollapseSubsystem* Wfc = GEditor ? GEditor->GetEditorSubsystem<UWaveFunctionCollapseSubsystem>() : nullptr;
@@ -157,63 +165,107 @@ bool EvsDungeonWfc::SolveOnce(const FParams& P, int32 Seed, FEvsDungeonLayout& O
 		OutError = TEXT("WFC の仕組み（WaveFunctionCollapse プラグイン）がありません");
 		return false;
 	}
+	const int32 GridX = P.ModulesX + 2;	// 外周の 1 周を足した WFC の大きさ
+	const int32 GridY = P.ModulesY + 2;
 	FRestoreWfc Restore(Wfc);
-	TStrongObjectPtr<UWaveFunctionCollapseModel> Model(BuildModel());
+	TStrongObjectPtr<UWaveFunctionCollapseModel> Model(BuildModel(P));
 	Wfc->WFCModel = Model.Get();
-	Wfc->Resolution = FIntVector(P.Width, P.Height, 1);
+	Wfc->Resolution = FIntVector(GridX, GridY, 1);
 	Wfc->OriginLocation = FVector::ZeroVector;
 	Wfc->Orientation = FRotator::ZeroRotator;
 	Wfc->bUseEmptyBorder = false;
 	Wfc->StarterOptions.Reset();
-	for (int32 Y = 0; Y < P.Height; ++Y)
+	const FIntPoint EntranceRing(P.EntranceModuleX + 1, GridY - 1);
+	for (int32 Y = 0; Y < GridY; ++Y)
 	{
-		for (int32 X = 0; X < P.Width; ++X)
+		for (int32 X = 0; X < GridX; ++X)
 		{
-			if (OnBorder(P, FIntPoint(X, Y)) && FIntPoint(X, Y) != P.Entrance)
+			if (X == 0 || Y == 0 || X == GridX - 1 || Y == GridY - 1)
 			{
-				Wfc->StarterOptions.Add(FIntVector(X, Y, 0), OptionFor(0));
+				const FModule Pinned = FIntPoint(X, Y) == EntranceRing ? FModule{ EKind::Corridor, SideN } : FModule{ EKind::Corridor, 0 };
+				Wfc->StarterOptions.Add(FIntVector(X, Y, 0), OptionFor(Pinned));
 			}
 		}
 	}
-	Wfc->StarterOptions.Add(FIntVector(P.Entrance.X, P.Entrance.Y, 0), OptionFor(PinnedMask(P, P.Entrance)));
-	Wfc->StarterOptions.Add(FIntVector(P.Exit.X, P.Exit.Y, 0), OptionFor(PinnedMask(P, P.Exit)));
 
 	TArray<FWaveFunctionCollapseTile> Tiles;
 	TArray<int32> Remaining;
 	TMap<int32, FWaveFunctionCollapseQueueElement> Queue;
-	Wfc->InitializeWFC(Tiles, Remaining);
-	if (Tiles.Num() != P.Width * P.Height || !Wfc->ObservationPropagation(Tiles, Remaining, Queue, Seed))
+	bool bSolved = false;
 	{
-		OutError = FString::Printf(TEXT("種 %d：WFC が矛盾で止まりました"), Seed);
+		// WFC は行き詰まるとエラーを記録するが、ここでは種を変えて作り直す普通の道すじなので、解く間だけ WFC の記録を止める。
+		// 行き詰まったことは、下の OutError（呼んだ側が受け取る）で知らせる。
+		const ELogVerbosity::Type Before = LogWFC.GetVerbosity();
+		LogWFC.SetVerbosity(ELogVerbosity::Fatal);
+		Wfc->InitializeWFC(Tiles, Remaining);
+		bSolved = Tiles.Num() == GridX * GridY && Wfc->ObservationPropagation(Tiles, Remaining, Queue, Seed);
+		LogWFC.SetVerbosity(Before);
+	}
+	if (!bSolved)
+	{
+		OutError = FString::Printf(TEXT("種 %d：WFC が行き詰まりました"), Seed);
 		return false;
 	}
 
-	OutLayout = FEvsDungeonLayout();
-	OutLayout.Id = P.Id;
-	OutLayout.Width = P.Width;
-	OutLayout.Height = P.Height;
-	OutLayout.CellM = P.CellM;
-	OutLayout.OriginM = P.OriginM;
-	OutLayout.Seed = Seed;
-	OutLayout.GeneratorVersion = GeneratorVersion;
-	for (int32 Y = 0; Y < P.Height; ++Y)
+	// 並びのマス目へ写す。西の 1 列と北の 1 行は外の壁、部品 (mx, my) は 1＋4×mx 列・1＋4×my 行から。
+	FEvsDungeonLayout L;
+	L.Id = P.Id;
+	L.Width = ModuleCells * P.ModulesX + 1;
+	L.Height = ModuleCells * P.ModulesY + 1;
+	L.CellM = P.CellM;
+	L.OriginM = P.OriginM;
+	L.Seed = Seed;
+	L.GeneratorVersion = GeneratorVersion;
+	L.Rows.Init(FString::ChrN(L.Width, EvsDungeon::Wall), L.Height);
+	for (int32 My = 0; My < P.ModulesY; ++My)
 	{
-		FString Row;
-		for (int32 X = 0; X < P.Width; ++X)
+		for (int32 Mx = 0; Mx < P.ModulesX; ++Mx)
 		{
-			const FWaveFunctionCollapseTile& Tile = Tiles[Y * P.Width + X];	// WFC の並びは X が速く回る
-			const int32 Mask = Tile.RemainingOptions.Num() == 1 ? MaskOf(Tile.RemainingOptions[0]) : INDEX_NONE;
-			if (Mask == INDEX_NONE)
+			const FWaveFunctionCollapseTile& Tile = Tiles[(My + 1) * GridX + (Mx + 1)];	// WFC の並びは X が速く回る
+			FModule M;
+			if (Tile.RemainingOptions.Num() != 1 || !ModuleOf(Tile.RemainingOptions[0], M))
 			{
-				OutError = FString::Printf(TEXT("種 %d：(%d, %d) の部品が 1 つに決まっていません"), Seed, X, Y);
+				OutError = FString::Printf(TEXT("種 %d：部品 (%d, %d) が 1 つに決まっていません"), Seed, Mx, My);
 				return false;
 			}
-			const FIntPoint C(X, Y);
-			Row.AppendChar(C == P.Entrance ? EvsDungeon::Entrance : C == P.Exit ? EvsDungeon::Exit
-				: Mask == 0 ? EvsDungeon::Wall : Mask == AllSides ? EvsDungeon::Room : EvsDungeon::Corridor);
+			WriteModule(L.Rows, FIntPoint(1 + ModuleCells * Mx, 1 + ModuleCells * My), M);
 		}
-		OutLayout.Rows.Add(MoveTemp(Row));
 	}
+	const FIntPoint EntranceCell(1 + ModuleCells * P.EntranceModuleX + 1, L.Height - 1);
+	if (L.Rows[EntranceCell.Y][EntranceCell.X] != EvsDungeon::Corridor)
+	{
+		OutError = FString::Printf(TEXT("種 %d：入口の部品が南へ開いていません"), Seed);
+		return false;
+	}
+	L.Rows[EntranceCell.Y][EntranceCell.X] = EvsDungeon::Entrance;
+
+	// 入口から届かない床は壁で埋める（宝箱や敵を置けない場所を残さない）。
+	const TSet<FIntPoint> Reached = EvsDungeon::Reachable(L, EntranceCell);
+	for (int32 Y = 0; Y < L.Height; ++Y)
+	{
+		for (int32 X = 0; X < L.Width; ++X)
+		{
+			if (!Reached.Contains(FIntPoint(X, Y)))
+			{
+				L.Rows[Y][X] = EvsDungeon::Wall;
+			}
+		}
+	}
+
+	// 出口：入口から歩いていちばん遠い部屋のまん中（同じ距離なら、置ける場所の一覧で先の部屋）。
+	const TArray<EvsDungeon::FSpot> Spots = EvsDungeon::Spots(L);
+	if (Spots.Num() < P.MinRooms)
+	{
+		OutError = FString::Printf(TEXT("種 %d：入口から届く部屋が %d（%d 以上）"), Seed, Spots.Num(), P.MinRooms);
+		return false;
+	}
+	const EvsDungeon::FSpot* Far = &Spots[0];
+	for (const EvsDungeon::FSpot& S : Spots)
+	{
+		Far = S.Distance > Far->Distance ? &S : Far;
+	}
+	L.Rows[Far->Center.Y][Far->Center.X] = EvsDungeon::Exit;
+	OutLayout = MoveTemp(L);
 	return true;
 }
 
@@ -224,7 +276,7 @@ bool EvsDungeonWfc::Generate(const FParams& P, int32 StartSeed, int32 MaxTries, 
 	{
 		return SolveOnce(P, Seed, Out, LastSolveError);
 	}, StartSeed, MaxTries, OutLayout, OutTries, OutErrors);
-	if (!bOk && !LastSolveError.IsEmpty() && OutErrors.Num() == 1 && OutErrors[0].Contains(TEXT("矛盾")))
+	if (!bOk && !LastSolveError.IsEmpty() && OutErrors.Num() == 1 && OutErrors[0].Contains(TEXT("作れませんでした")))
 	{
 		OutErrors = { LastSolveError };
 	}

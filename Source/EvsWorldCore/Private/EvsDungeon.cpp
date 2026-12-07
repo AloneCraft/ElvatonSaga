@@ -125,6 +125,159 @@ EvsDungeon::FCheck EvsDungeon::Check(const FEvsDungeonLayout& Layout)
 	return Result;
 }
 
+namespace
+{
+	const FIntPoint EvsDungeonSteps[] = { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) };
+
+	// From から歩けるマスへの歩く距離（届かないマスは入らない）。
+	TMap<FIntPoint, int32> WalkDistances(const FEvsDungeonLayout& Layout, const FIntPoint& From)
+	{
+		TMap<FIntPoint, int32> Dist;
+		if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(Layout, From.X, From.Y)))
+		{
+			return Dist;
+		}
+		TArray<FIntPoint> Queue = { From };
+		Dist.Add(From, 0);
+		for (int32 Head = 0; Head < Queue.Num(); ++Head)
+		{
+			const FIntPoint Now = Queue[Head];
+			const int32 D = Dist[Now];
+			for (const FIntPoint& Step : EvsDungeonSteps)
+			{
+				const FIntPoint Next = Now + Step;
+				if (!Dist.Contains(Next) && EvsDungeon::IsWalkable(EvsDungeon::CellAt(Layout, Next.X, Next.Y)))
+				{
+					Dist.Add(Next, D + 1);
+					Queue.Add(Next);
+				}
+			}
+		}
+		return Dist;
+	}
+
+	bool IsRoomCell(TCHAR C)
+	{
+		return C == EvsDungeon::Room || C == EvsDungeon::Exit;
+	}
+}
+
+TArray<EvsDungeon::FSpot> EvsDungeon::Spots(const FEvsDungeonLayout& Layout)
+{
+	TArray<FSpot> Result;
+	const TArray<FIntPoint> Entrances = FindCells(Layout, Entrance);
+	if (Entrances.Num() != 1)
+	{
+		return Result;
+	}
+	const TMap<FIntPoint, int32> FromEntrance = WalkDistances(Layout, Entrances[0]);
+	const TArray<FIntPoint> Exits = FindCells(Layout, Exit);
+	const TMap<FIntPoint, int32> FromExit = Exits.Num() > 0 ? WalkDistances(Layout, Exits[0]) : TMap<FIntPoint, int32>();
+
+	struct FRoom
+	{
+		FSpot Spot;
+		int32 ExitDistance = MAX_int32;
+	};
+	TArray<FRoom> Rooms;
+	TSet<FIntPoint> Seen;
+	for (int32 Y = 0; Y < Layout.Rows.Num(); ++Y)
+	{
+		for (int32 X = 0; X < Layout.Rows[Y].Len(); ++X)
+		{
+			const FIntPoint Start(X, Y);
+			if (Seen.Contains(Start) || !IsRoomCell(Layout.Rows[Y][X]) || !FromEntrance.Contains(Start))
+			{
+				continue;
+			}
+			// まとまりを集める（行の順に始めるので、集め方は毎回同じ）。
+			TArray<FIntPoint> Cells = { Start };
+			Seen.Add(Start);
+			TSet<FIntPoint> Doors;
+			for (int32 Head = 0; Head < Cells.Num(); ++Head)
+			{
+				for (const FIntPoint& Step : EvsDungeonSteps)
+				{
+					const FIntPoint Next = Cells[Head] + Step;
+					const TCHAR C = CellAt(Layout, Next.X, Next.Y);
+					if (IsRoomCell(C))
+					{
+						if (!Seen.Contains(Next))
+						{
+							Seen.Add(Next);
+							Cells.Add(Next);
+						}
+					}
+					else if (IsWalkable(C))
+					{
+						Doors.Add(Next);
+					}
+				}
+			}
+			FRoom Info;
+			Info.Spot.Size = Cells.Num();
+			Info.Spot.bDeadEnd = Doors.Num() <= 1;
+			Info.Spot.Distance = MAX_int32;
+			FVector2D Sum = FVector2D::ZeroVector;
+			for (const FIntPoint& C : Cells)
+			{
+				Sum += FVector2D(C.X, C.Y);
+				Info.Spot.Distance = FMath::Min(Info.Spot.Distance, FromEntrance.FindRef(C));
+				if (const int32* D = FromExit.Find(C))
+				{
+					Info.ExitDistance = FMath::Min(Info.ExitDistance, *D);
+				}
+			}
+			const FVector2D Mean = Sum / Cells.Num();
+			Info.Spot.Center = Cells[0];
+			double Best = TNumericLimits<double>::Max();
+			for (const FIntPoint& C : Cells)
+			{
+				const double D2 = FVector2D::DistSquared(FVector2D(C.X, C.Y), Mean);
+				const bool bBetter = D2 < Best - 1e-9
+					|| (FMath::Abs(D2 - Best) <= 1e-9 && (C.Y < Info.Spot.Center.Y || (C.Y == Info.Spot.Center.Y && C.X < Info.Spot.Center.X)));
+				if (bBetter)
+				{
+					Best = D2;
+					Info.Spot.Center = C;
+				}
+			}
+			Rooms.Add(Info);
+		}
+	}
+	Rooms.Sort([](const FRoom& A, const FRoom& B)
+	{
+		if (A.Spot.Distance != B.Spot.Distance)
+		{
+			return A.Spot.Distance < B.Spot.Distance;
+		}
+		if (A.Spot.Center.Y != B.Spot.Center.Y)
+		{
+			return A.Spot.Center.Y < B.Spot.Center.Y;
+		}
+		return A.Spot.Center.X < B.Spot.Center.X;
+	});
+	int32 Boss = INDEX_NONE;
+	for (int32 i = 0; i < Rooms.Num(); ++i)
+	{
+		Rooms[i].Spot.Number = i + 1;
+		if (Rooms[i].Spot.Size >= BossMinSize && Rooms[i].ExitDistance != MAX_int32
+			&& (Boss == INDEX_NONE || Rooms[i].ExitDistance < Rooms[Boss].ExitDistance))
+		{
+			Boss = i;
+		}
+	}
+	if (Boss != INDEX_NONE)
+	{
+		Rooms[Boss].Spot.bBossCandidate = true;
+	}
+	for (const FRoom& R : Rooms)
+	{
+		Result.Add(R.Spot);
+	}
+	return Result;
+}
+
 FString EvsDungeon::Hash(const FEvsDungeonLayout& Layout)
 {
 	FString Text = FString::Printf(TEXT("D|%s|%d|%d|%lld|%lld|%lld|%d|%d\n"), *Layout.Id, Layout.Width, Layout.Height,

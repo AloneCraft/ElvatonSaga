@@ -121,6 +121,57 @@ bool FEvsDungeonRetryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 置ける場所の一覧：入口から近い順の部屋の番号・中心・広さ・距離・行き止まり、出口に近い大きい部屋をボスの候補にする。毎回同じ結果。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonSpotsTest, "Evs.Core.Dungeon.Spots", EvsDunTestFlags)
+bool FEvsDungeonSpotsTest::RunTest(const FString& Parameters)
+{
+	const FEvsDungeonLayout L = EvsDunTestMake({
+		TEXT("#######"),
+		TEXT("#..#.X#"),
+		TEXT("#..+..#"),
+		TEXT("###+###"),
+		TEXT("#.++###"),
+		TEXT("###E###") });
+	TestTrue(TEXT("試験の並びは成り立つ"), EvsDungeon::Check(L).bOk);
+	const TArray<EvsDungeon::FSpot> S = EvsDungeon::Spots(L);
+	if (!TestEqual(TEXT("部屋の数"), S.Num(), 3))
+	{
+		return false;
+	}
+	TestTrue(TEXT("1 番目は入口に近い小部屋"), S[0].Number == 1 && S[0].Center == FIntPoint(1, 4) && S[0].Size == 1 && S[0].Distance == 3 && S[0].bDeadEnd);
+	TestTrue(TEXT("2 番目は距離が同じ部屋のうち西（中心の列が小さい方）"), S[1].Number == 2 && S[1].Center == FIntPoint(1, 1) && S[1].Size == 4 && S[1].Distance == 4);
+	TestTrue(TEXT("3 番目は出口のある部屋"), S[2].Number == 3 && S[2].Center == FIntPoint(4, 1) && S[2].Size == 4 && S[2].Distance == 4);
+	TestTrue(TEXT("口が 1 つの部屋は行き止まり"), S[1].bDeadEnd && S[2].bDeadEnd);
+	TestTrue(TEXT("ボスの候補は出口にいちばん近い大きい部屋だけ"), !S[0].bBossCandidate && !S[1].bBossCandidate && S[2].bBossCandidate);
+
+	const TArray<EvsDungeon::FSpot> Again = EvsDungeon::Spots(L);
+	bool bSame = Again.Num() == S.Num();
+	for (int32 i = 0; bSame && i < S.Num(); ++i)
+	{
+		bSame = Again[i].Number == S[i].Number && Again[i].Center == S[i].Center && Again[i].Size == S[i].Size
+			&& Again[i].Distance == S[i].Distance && Again[i].bDeadEnd == S[i].bDeadEnd && Again[i].bBossCandidate == S[i].bBossCandidate;
+	}
+	TestTrue(TEXT("同じ並びからは同じ一覧"), bSame);
+
+	// 入口から届かない部屋は一覧に入れない。2 つの口がある部屋は行き止まりでない。
+	const FEvsDungeonLayout M = EvsDunTestMake({
+		TEXT("#####"),
+		TEXT("#.#.#"),
+		TEXT("##.+#"),
+		TEXT("#X++#"),
+		TEXT("###E#") });
+	const TArray<EvsDungeon::FSpot> T = EvsDungeon::Spots(M);
+	TestEqual(TEXT("届かない部屋（左上）は入らない"), T.Num(), 3);
+	bool bMiddleOpen = false;
+	for (const EvsDungeon::FSpot& Spot : T)
+	{
+		bMiddleOpen |= Spot.Center == FIntPoint(2, 2) && !Spot.bDeadEnd;
+	}
+	TestTrue(TEXT("口が 2 つの部屋は行き止まりでない"), bMiddleOpen);
+	TestTrue(TEXT("小さい部屋だけならボスの候補は無い"), !T.ContainsByPredicate([](const EvsDungeon::FSpot& Spot) { return Spot.bBossCandidate; }));
+	return true;
+}
+
 // 保存して読み込むと同じ並び（指紋が同じ）。種や行が違えば指紋が変わる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonJsonTest, "Evs.Core.Dungeon.Json", EvsDunTestFlags)
 bool FEvsDungeonJsonTest::RunTest(const FString& Parameters)
@@ -142,6 +193,7 @@ bool FEvsDungeonJsonTest::RunTest(const FString& Parameters)
 	Other = L;
 	Other.Rows[1] = TEXT("#.#+#");
 	TestNotEqual(TEXT("行が違えば指紋が変わる"), EvsDungeon::Hash(Other), EvsDungeon::Hash(L));
+	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	TestFalse(TEXT("壊れた JSON は読めない"), EvsDungeon::FromJson(TEXT("{ not json"), Back, Error));
 	return true;
 }

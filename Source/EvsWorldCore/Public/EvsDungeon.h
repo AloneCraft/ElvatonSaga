@@ -47,6 +47,22 @@ namespace EvsDungeon
 	// 成り立つか：行の数と長さが大きさと合う、使える文字だけ、入口がちょうど 1 つで外の縁にある、出口が 1 つ以上、入口からすべての出口へ届く。
 	EVSWORLDCORE_API FCheck Check(const FEvsDungeonLayout& Layout);
 
+	// 部屋：部屋の床（'.'）と出口（'X'）が上下左右でつながったまとまり。宝箱・敵・ボスを置く場所の候補。
+	// 何をどの部屋に置くかは、このデータでは持たない（GameData の別のファイルが、部屋の番号で指す）。
+	struct FSpot
+	{
+		int32 Number = 0;	// 部屋の番号。1 から、入口から近い順（= 入口から何番目の部屋）
+		FIntPoint Center = FIntPoint::ZeroValue;	// 中心のマス：まとまりの重心にいちばん近いマス（同じなら行、列の小さい方）
+		int32 Size = 0;	// 広さ（マスの数）
+		int32 Distance = 0;	// 入口から歩く距離（マスの数）。部屋のマスのうち、いちばん近いもの
+		bool bDeadEnd = false;	// 行き止まり：部屋の外へつながる口（隣の通路・入口のマス）が 1 つ以下
+		bool bBossCandidate = false;	// ボスの部屋の候補：大きい部屋（BossMinSize マス以上）のうち、出口から歩いていちばん近いもの。1 つだけ
+	};
+	inline constexpr int32 BossMinSize = 4;
+	// 置ける場所の一覧。入口から届く部屋だけを、入口から近い順（同じなら中心の行、列の順）に並べる。同じ並びからは必ず同じ結果。
+	// 番号の付け方を変えると、中身の指し先が壊れる。変えるときは GeneratorVersion を上げ、中身を書く側へ知らせる。
+	EVSWORLDCORE_API TArray<FSpot> Spots(const FEvsDungeonLayout& Layout);
+
 	// 中身（大きさ・マスの大きさ・位置・種・版・行）から作る指紋。同じ入力から同じ並びができたかを比べる。
 	EVSWORLDCORE_API FString Hash(const FEvsDungeonLayout& Layout);
 
