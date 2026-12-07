@@ -3,8 +3,8 @@
   "name": "アッシュの村",
   "center":
   {
-    "x": -1074.5619999999999,
-    "y": 1413.5619999999999
+    "x": -1085.9090000000001,
+    "y": 1443.4829999999999
   },
   "yawDeg": 0,
   "radiusM": 80,
@@ -17,6 +17,246 @@
     "Inn": 1
   },
   "gates": [],
-  "streets": [],
-  "buildings": []
+  "streets": [
+    {
+      "id": "STR-000979",
+      "kind": "sub",
+      "widthM": 5,
+      "points": [
+        {
+          "x": 14,
+          "y": 0
+        },
+        {
+          "x": 68,
+          "y": 0
+        }
+      ],
+      "gateId": ""
+    },
+    {
+      "id": "STR-000980",
+      "kind": "sub",
+      "widthM": 5,
+      "points": [
+        {
+          "x": -14,
+          "y": 0
+        },
+        {
+          "x": -68,
+          "y": 0
+        }
+      ],
+      "gateId": ""
+    },
+    {
+      "id": "STR-000981",
+      "kind": "sub",
+      "widthM": 5,
+      "points": [
+        {
+          "x": 0,
+          "y": 14
+        },
+        {
+          "x": 0,
+          "y": 68
+        }
+      ],
+      "gateId": ""
+    }
+  ],
+  "buildings": [
+    {
+      "id": "BLD-000982",
+      "name": "",
+      "type": "Inn",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 15.871,
+        "y": 13.752000000000001
+      },
+      "localYawDeg": -139.09,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000983",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -11.986000000000001,
+        "y": 16.010999999999999
+      },
+      "localYawDeg": -53.18,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000984",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -16.010999999999999,
+        "y": -11.986000000000001
+      },
+      "localYawDeg": 36.82,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000985",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -2.7749999999999999,
+        "y": -19.302
+      },
+      "localYawDeg": 81.819999999999993,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000986",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 11.686,
+        "y": -15.611000000000001
+      },
+      "localYawDeg": 126.81999999999999,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000987",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 23,
+        "y": -8
+      },
+      "localYawDeg": 90,
+      "streetId": "STR-000979",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000988",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 32,
+        "y": 8
+      },
+      "localYawDeg": -90,
+      "streetId": "STR-000979",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000989",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 35,
+        "y": -8
+      },
+      "localYawDeg": 90,
+      "streetId": "STR-000979",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000990",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 44,
+        "y": 8
+      },
+      "localYawDeg": -90,
+      "streetId": "STR-000979",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000991",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 47,
+        "y": -8
+      },
+      "localYawDeg": 90,
+      "streetId": "STR-000979",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    }
+  ]
 }

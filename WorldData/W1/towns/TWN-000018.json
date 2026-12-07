@@ -26,7 +26,7 @@
     {
       "id": "GAT-000620",
       "connectionId": "CON-000618",
-      "angleDeg": -5.5999999999999996,
+      "angleDeg": -59.899999999999999,
       "angleFixed": false
     },
     {
@@ -38,7 +38,7 @@
   ],
   "streets": [
     {
-      "id": "STR-000738",
+      "id": "STR-000947",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -58,27 +58,27 @@
       "gateId": "GAT-000454"
     },
     {
-      "id": "STR-000739",
+      "id": "STR-000948",
       "kind": "main",
       "widthM": 8,
       "points": [
         {
-          "x": 13.933,
-          "y": -1.3660000000000001
+          "x": 7.0209999999999999,
+          "y": -12.112
         },
         {
-          "x": 47.055,
-          "y": -1.742
+          "x": 26.044,
+          "y": -39.228999999999999
         },
         {
-          "x": 79.617999999999995,
-          "y": -7.8070000000000004
+          "x": 40.121000000000002,
+          "y": -69.212000000000003
         }
       ],
       "gateId": "GAT-000620"
     },
     {
-      "id": "STR-000740",
+      "id": "STR-000949",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -110,44 +110,6 @@
         "y": 13.752000000000001
       },
       "localYawDeg": -139.09,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
-    {
-      "id": "BLD-000170",
-      "name": "",
-      "type": "House",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": 11.686,
-        "y": -15.611000000000001
-      },
-      "localYawDeg": 126.81999999999999,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
-    {
-      "id": "BLD-000459",
-      "name": "",
-      "type": "House",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": 4.9329999999999998,
-        "y": -27.616
-      },
-      "localYawDeg": 167.81,
       "streetId": "",
       "worldPos":
       {
@@ -281,7 +243,45 @@
         "y": -63.572000000000003
       },
       "localYawDeg": 177.25,
-      "streetId": "STR-000738",
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000950",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 18.271000000000001,
+        "y": -6.8150000000000004
+      },
+      "localYawDeg": 159.55000000000001,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000951",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -19.158000000000001,
+        "y": -63.658000000000001
+      },
+      "localYawDeg": -2.75,
+      "streetId": "STR-000947",
       "worldPos":
       {
         "x": 0,

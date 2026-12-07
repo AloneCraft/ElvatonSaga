@@ -27,19 +27,6 @@
       }
     },
     {
-      "id": "CON-000538",
-      "fromTown": "TWN-000008",
-      "toTown": "TWN-000015",
-      "widthM": 6,
-      "waypoints": [],
-      "hasBridgeAt": false,
-      "bridgeAt":
-      {
-        "x": 0,
-        "y": 0
-      }
-    },
-    {
       "id": "CON-000556",
       "fromTown": "TWN-000014",
       "toTown": "TWN-000019",

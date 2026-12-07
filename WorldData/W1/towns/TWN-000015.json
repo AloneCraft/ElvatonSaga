@@ -18,15 +18,9 @@
   },
   "gates": [
     {
-      "id": "GAT-000540",
-      "connectionId": "CON-000538",
-      "angleDeg": 12.26,
-      "angleFixed": false
-    },
-    {
       "id": "GAT-000619",
       "connectionId": "CON-000618",
-      "angleDeg": 174.40000000000001,
+      "angleDeg": 120.09999999999999,
       "angleFixed": false
     },
     {
@@ -38,7 +32,7 @@
   ],
   "streets": [
     {
-      "id": "STR-000732",
+      "id": "STR-000943",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -58,27 +52,27 @@
       "gateId": "GAT-000540"
     },
     {
-      "id": "STR-000733",
+      "id": "STR-000944",
       "kind": "main",
       "widthM": 8,
       "points": [
         {
-          "x": -13.933,
-          "y": 1.3660000000000001
+          "x": -7.0209999999999999,
+          "y": 12.112
         },
         {
-          "x": -47.076999999999998,
-          "y": 1.5149999999999999
+          "x": -26.241,
+          "y": 39.113999999999997
         },
         {
-          "x": -79.617999999999995,
-          "y": 7.8070000000000004
+          "x": -40.121000000000002,
+          "y": 69.212000000000003
         }
       ],
       "gateId": "GAT-000619"
     },
     {
-      "id": "STR-000734",
+      "id": "STR-000945",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -252,25 +246,6 @@
       "worldYawDeg": 0
     },
     {
-      "id": "BLD-000624",
-      "name": "",
-      "type": "Shop",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": -8.3079999999999998,
-        "y": 18.193000000000001
-      },
-      "localYawDeg": -65.450000000000003,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
-    {
       "id": "BLD-000625",
       "name": "",
       "type": "House",
@@ -281,6 +256,25 @@
         "y": -10.542
       },
       "localYawDeg": 32.729999999999997,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000946",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -18.739000000000001,
+        "y": 6.9889999999999999
+      },
+      "localYawDeg": -20.449999999999999,
       "streetId": "",
       "worldPos":
       {
