@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "HAL/PlatformFileManager.h"
 #include "Tests/AutomationCommon.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -637,6 +638,8 @@ bool FEvsGameBehaviorNameUniqueTest::RunTest(const FString& Parameters)
 	{
 		Files.Copy(*(Copy / Name), *(Source / Name));
 	}
+	// ダンジョンの並び（GameData/dungeons/。仮の場面の dungeons が指す）も写す。
+	FPlatformFileManager::Get().GetPlatformFile().CopyDirectoryTree(*(Copy / TEXT("dungeons")), *(Source / TEXT("dungeons")), true);
 	FEvsMasterData Good;
 	TArray<FString> Errors;
 	TestTrue(TEXT("写した GameData はそのまま読める（名前の重なりが無い）"), Good.LoadFrom(Copy, Errors) && Errors.Num() == 0);

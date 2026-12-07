@@ -7,6 +7,7 @@
 #include "EvsGameRules.h"
 #include "EvsAudioTypes.h"
 #include "EvsTownData.h"
+#include "EvsDungeon.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -30,6 +31,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	TArray<FEvsSpellDef> Spells;	// 魔法の定義（DEC-213）
 	FEvsGrowthTable Growth;			// 主人公の必要経験値と傭兵の階級の表（hero_level.json・mercenary_ranks.json。原作の値）
 	FEvsAudioFile Audio;			// 出来事 → 音、場面 → 曲、音 → ファミコン風の譜（audio.json。仕様書 17）
+	TArray<FEvsDungeonLayout> Dungeons;	// 仮の場面のダンジョンの並び（Scenario.Dungeons と同じ順。GameData/dungeons/ から読む）
 	FEvsTownFile Towns;				// 町ごとの施設と品ぞろえ（towns.json。無くてもよい。世界のレベルで始めるとき、町の名前で世界の町と照合して施設を出す）
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。

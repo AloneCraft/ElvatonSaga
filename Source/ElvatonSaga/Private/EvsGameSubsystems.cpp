@@ -70,6 +70,30 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("towns.json"), TownFile, OutErrors);
 	}
+	// 仮の場面のダンジョンの並び。読めない・成り立たない（入口から出口へ届かないなど）・ID が合わないものは断る。
+	TArray<FEvsDungeonLayout> DungeonLayouts;
+	for (const FEvsScenarioDungeonDef& Def : ScenarioDef.Dungeons)
+	{
+		FEvsDungeonLayout& Layout = DungeonLayouts.AddDefaulted_GetRef();
+		const FString Path = Directory / TEXT("dungeons") / Def.File;
+		if (Def.Id.IsNone() || Def.File.IsEmpty())
+		{
+			OutErrors.Add(TEXT("scenario_minimal.json: ダンジョンに id と file が要ります"));
+			continue;
+		}
+		if (!ReadJsonFile(Path, Layout, OutErrors))
+		{
+			continue;
+		}
+		if (Layout.Id != Def.Id.ToString())
+		{
+			OutErrors.Add(FString::Printf(TEXT("dungeons/%s: id「%s」が scenario_minimal.json の「%s」と合いません"), *Def.File, *Layout.Id, *Def.Id.ToString()));
+		}
+		for (const FString& Error : EvsDungeon::Check(Layout).Errors)
+		{
+			OutErrors.Add(FString::Printf(TEXT("dungeons/%s: %s"), *Def.File, *Error));
+		}
+	}
 	if (OutErrors.Num() != ErrorsBefore)
 	{
 		return false;
@@ -81,6 +105,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Quests = MoveTemp(QuestFile.Quests);
 	Behaviors = MoveTemp(BehaviorFile.Programs);
 	Scenario = MoveTemp(ScenarioDef);
+	Dungeons = MoveTemp(DungeonLayouts);
 	Towns = MoveTemp(TownFile);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);

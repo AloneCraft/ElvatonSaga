@@ -487,5 +487,15 @@
         }
       ]
     }
+  ],
+  "dungeons": [
+    {
+      "id": "test_cave",
+      "file": "test_cave.json",
+      "entrance": {
+        "x": -180,
+        "y": 40
+      }
+    }
   ]
 }

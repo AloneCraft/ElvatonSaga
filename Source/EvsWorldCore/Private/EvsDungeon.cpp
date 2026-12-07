@@ -278,6 +278,40 @@ TArray<EvsDungeon::FSpot> EvsDungeon::Spots(const FEvsDungeonLayout& Layout)
 	return Result;
 }
 
+FVector2D EvsDungeon::CellCenterM(const FEvsDungeonLayout& Layout, const FIntPoint& Cell)
+{
+	return Layout.OriginM + FVector2D(-(Cell.Y + 0.5) * Layout.CellM, (Cell.X + 0.5) * Layout.CellM);
+}
+
+FIntPoint EvsDungeon::CellAtM(const FEvsDungeonLayout& Layout, const FVector2D& PosM)
+{
+	const FVector2D Local = PosM - Layout.OriginM;
+	return FIntPoint(FMath::FloorToInt32(Local.Y / Layout.CellM), FMath::FloorToInt32(-Local.X / Layout.CellM));
+}
+
+bool EvsDungeon::PlaceEntranceAt(FEvsDungeonLayout& Layout, const FVector2D& EntranceM)
+{
+	const TArray<FIntPoint> Entrances = FindCells(Layout, Entrance);
+	if (Entrances.Num() != 1)
+	{
+		return false;
+	}
+	Layout.OriginM = FVector2D::ZeroVector;
+	Layout.OriginM = EntranceM - CellCenterM(Layout, Entrances[0]);
+	return true;
+}
+
+FVector2D EvsDungeon::BoundsHalfSizeM(const FEvsDungeonLayout& Layout)
+{
+	return FVector2D(Layout.Height * Layout.CellM * 0.5, Layout.Width * Layout.CellM * 0.5);
+}
+
+FVector2D EvsDungeon::BoundsCenterM(const FEvsDungeonLayout& Layout)
+{
+	const FVector2D Half = BoundsHalfSizeM(Layout);
+	return Layout.OriginM + FVector2D(-Half.X, Half.Y);
+}
+
 FString EvsDungeon::Hash(const FEvsDungeonLayout& Layout)
 {
 	FString Text = FString::Printf(TEXT("D|%s|%d|%d|%lld|%lld|%lld|%d|%d\n"), *Layout.Id, Layout.Width, Layout.Height,

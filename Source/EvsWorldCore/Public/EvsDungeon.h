@@ -5,6 +5,7 @@
 
 // ダンジョンの並び（仕様書 04.09・22.08、利用者の決定 2026-12-08）：レベルエディターで WFC（決まりに沿って部品を並べる作り方）を使って作り、
 // 結果をこのデータとして保存する。ゲームはこのデータを読んで、仮の箱で壁と床を組み立てる。1 階だけで、1 マスは 8m 四方。
+// 世界の向きは +X が北・+Y が東（M1-01）。行 0 が北の端、列 0 が西の端で、マス（列 c・行 r）の中心は OriginM ＋（−(r＋0.5)×CellM, (c＋0.5)×CellM）。
 // マスは 1 文字で、行（北から南）ごとに並べる：'#' 壁、'.' 部屋の床、'+' 通路、'E' 入口、'X' 出口（いのりの輪の円など）。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsDungeonLayout
@@ -62,6 +63,16 @@ namespace EvsDungeon
 	// 置ける場所の一覧。入口から届く部屋だけを、入口から近い順（同じなら中心の行、列の順）に並べる。同じ並びからは必ず同じ結果。
 	// 番号の付け方を変えると、中身の指し先が壊れる。変えるときは GeneratorVersion を上げ、中身を書く側へ知らせる。
 	EVSWORLDCORE_API TArray<FSpot> Spots(const FEvsDungeonLayout& Layout);
+
+	// 世界の位置（m。+X が北・+Y が東）とマスの換算。
+	EVSWORLDCORE_API FVector2D CellCenterM(const FEvsDungeonLayout& Layout, const FIntPoint& Cell);
+	// 世界の位置を含むマス。範囲の外でも、そのまま続けたマスの番号を返す（CellAt で壁になる）。
+	EVSWORLDCORE_API FIntPoint CellAtM(const FEvsDungeonLayout& Layout, const FVector2D& PosM);
+	// 入口のマスの中心が EntranceM に来るように OriginM を決める。入口が無ければ何もしない（false）。
+	EVSWORLDCORE_API bool PlaceEntranceAt(FEvsDungeonLayout& Layout, const FVector2D& EntranceM);
+	// 並び全体の範囲（長方形）の中心と、半分の大きさ（m。X は南北、Y は東西）。
+	EVSWORLDCORE_API FVector2D BoundsCenterM(const FEvsDungeonLayout& Layout);
+	EVSWORLDCORE_API FVector2D BoundsHalfSizeM(const FEvsDungeonLayout& Layout);
 
 	// 中身（大きさ・マスの大きさ・位置・種・版・行）から作る指紋。同じ入力から同じ並びができたかを比べる。
 	EVSWORLDCORE_API FString Hash(const FEvsDungeonLayout& Layout);

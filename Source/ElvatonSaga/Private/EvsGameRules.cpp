@@ -4036,8 +4036,13 @@ int32 EvsTravel::FindDungeonAt(const FVector2D& PosM, const TArray<FDungeonSite>
 	double BestDistSq = 0.0;
 	for (int32 Index = 0; Index < Dungeons.Num(); ++Index)
 	{
-		const double DistSq = FVector2D::DistSquared(PosM, Dungeons[Index].Center);
-		if (Dungeons[Index].RadiusM > 0.0 && DistSq <= FMath::Square(Dungeons[Index].RadiusM) && (Best == INDEX_NONE || DistSq < BestDistSq))
+		const FDungeonSite& Site = Dungeons[Index];
+		const double DistSq = FVector2D::DistSquared(PosM, Site.Center);
+		const bool bRect = Site.HalfSizeM.X > 0.0 && Site.HalfSizeM.Y > 0.0;
+		const bool bInside = bRect
+			? FMath::Abs(PosM.X - Site.Center.X) <= Site.HalfSizeM.X && FMath::Abs(PosM.Y - Site.Center.Y) <= Site.HalfSizeM.Y
+			: Site.RadiusM > 0.0 && DistSq <= FMath::Square(Site.RadiusM);
+		if (bInside && (Best == INDEX_NONE || DistSq < BestDistSq))
 		{
 			Best = Index;
 			BestDistSq = DistSq;

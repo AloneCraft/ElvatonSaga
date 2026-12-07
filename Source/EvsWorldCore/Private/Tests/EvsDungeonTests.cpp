@@ -172,6 +172,36 @@ bool FEvsDungeonSpotsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 世界の位置とマスの換算：+X が北・+Y が東、行 0 が北の端。入口を決めた位置に合わせられる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonPlaceTest, "Evs.Core.Dungeon.Place", EvsDunTestFlags)
+bool FEvsDungeonPlaceTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonLayout L = EvsDunTestMake({ TEXT("#X#"), TEXT("#.#"), TEXT("#E#") });
+	L.CellM = 8.0;
+	L.OriginM = FVector2D(100.0, 200.0);
+	TestTrue(TEXT("北西の角のマスの中心"), EvsDungeon::CellCenterM(L, FIntPoint(0, 0)).Equals(FVector2D(96.0, 204.0)));
+	TestTrue(TEXT("南へ 1 行は −X へ 8m"), EvsDungeon::CellCenterM(L, FIntPoint(0, 1)).Equals(FVector2D(88.0, 204.0)));
+	TestTrue(TEXT("東へ 1 列は +Y へ 8m"), EvsDungeon::CellCenterM(L, FIntPoint(1, 0)).Equals(FVector2D(96.0, 212.0)));
+	bool bRoundTrip = true;
+	for (int32 Y = 0; Y < L.Height; ++Y)
+	{
+		for (int32 X = 0; X < L.Width; ++X)
+		{
+			bRoundTrip &= EvsDungeon::CellAtM(L, EvsDungeon::CellCenterM(L, FIntPoint(X, Y))) == FIntPoint(X, Y);
+		}
+	}
+	TestTrue(TEXT("マスの中心からマスへ戻る"), bRoundTrip);
+	TestTrue(TEXT("北の外は行 −1"), EvsDungeon::CellAtM(L, FVector2D(101.0, 205.0)).Y == -1);
+
+	TestTrue(TEXT("入口を位置に合わせられる"), EvsDungeon::PlaceEntranceAt(L, FVector2D(-50.0, 30.0)));
+	TestTrue(TEXT("入口のマスの中心が、決めた位置"), EvsDungeon::CellCenterM(L, FIntPoint(1, 2)).Equals(FVector2D(-50.0, 30.0)));
+	TestTrue(TEXT("範囲の半分の大きさ（南北 12m・東西 12m）"), EvsDungeon::BoundsHalfSizeM(L).Equals(FVector2D(12.0, 12.0)));
+	TestTrue(TEXT("範囲の中心は真ん中のマスの中心"), EvsDungeon::BoundsCenterM(L).Equals(EvsDungeon::CellCenterM(L, FIntPoint(1, 1))));
+	FEvsDungeonLayout NoEntrance = EvsDunTestMake({ TEXT("#X#") });
+	TestFalse(TEXT("入口の無い並びは合わせられない"), EvsDungeon::PlaceEntranceAt(NoEntrance, FVector2D::ZeroVector));
+	return true;
+}
+
 // 保存して読み込むと同じ並び（指紋が同じ）。種や行が違えば指紋が変わる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonJsonTest, "Evs.Core.Dungeon.Json", EvsDunTestFlags)
 bool FEvsDungeonJsonTest::RunTest(const FString& Parameters)

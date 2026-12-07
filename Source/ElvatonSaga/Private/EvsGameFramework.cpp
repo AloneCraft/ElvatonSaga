@@ -49,6 +49,7 @@
 #include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Misc/App.h"
+#include "EvsDungeonActor.h"
 
 namespace
 {
@@ -5099,6 +5100,7 @@ void AEvsGameMode::StartPlay()
 	SpawnMissingCompanions();
 	SpawnEnemies();
 	SpawnChests();
+	SpawnDungeons();
 	SpawnServices();
 	SpawnTalkers();
 	GetWorldTimerManager().SetTimer(QuestGoalTimer, this, &AEvsGameMode::UpdateQuestGoals, 0.25f, true);
@@ -5406,6 +5408,41 @@ void AEvsGameMode::SpawnChests()
 			Chest->Setup(Def);
 			Chests.Add(Chest);
 		}
+	}
+}
+
+void AEvsGameMode::SpawnDungeons()
+{
+	UWorld* World = GetWorld();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	const FEvsMasterData& Data = Master->Get();
+	const auto GroundZ = [Ground](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : 0.0; };
+	for (int32 Index = 0; Index < Data.Scenario.Dungeons.Num() && Index < Data.Dungeons.Num(); ++Index)
+	{
+		const FEvsScenarioDungeonDef& Def = Data.Scenario.Dungeons[Index];
+		FEvsDungeonLayout Layout = Data.Dungeons[Index];
+		if (!EvsDungeon::PlaceEntranceAt(Layout, ScenarioOrigin + Def.Entrance))
+		{
+			continue;	// 読み込みの確かめで入口の無い並びは断っている
+		}
+		if (AEvsDungeonActor* Actor = World->SpawnActor<AEvsDungeonActor>(FVector::ZeroVector, FRotator::ZeroRotator))
+		{
+			Actor->Build(Layout, GroundZ);
+			DungeonActors.Add(Actor);
+		}
+		// 輪・ステップの範囲は並び全体の長方形（円だと角の外まで中になる）。
+		EvsTravel::FDungeonSite Site;
+		Site.Id = Def.Id;
+		Site.Center = EvsDungeon::BoundsCenterM(Layout);
+		Site.HalfSizeM = EvsDungeon::BoundsHalfSizeM(Layout);
+		TravelDungeons.Add(Site);
+		UE_LOG(LogEvsGame, Display, TEXT("ダンジョン %s を組み立てました：%d×%d マス・種 %d・入口 (%.0f, %.0f) m"),
+			*Def.Id.ToString(), Layout.Width, Layout.Height, Layout.Seed, ScenarioOrigin.X + Def.Entrance.X, ScenarioOrigin.Y + Def.Entrance.Y);
 	}
 }
 
