@@ -246,7 +246,7 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("札 48") || T.Name == TEXT("札 22"); });
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
 		TestTrue(TEXT("一部が合わなくても、町のデータを使う"), Result.bUseTownData);
-		TestEqual(TEXT("合った町は 23"), Result.MatchedTowns, 23);
+		TestEqual(TEXT("合った町は 24（26 町から 2 町を除く）"), Result.MatchedTowns, 24);
 		TestEqual(TEXT("飛ばした町は 2"), Result.SkippedTowns, 2);
 		TestEqual(TEXT("飛ばした町ごとに警告が 1 つ"), Result.Warnings.Num(), 2);
 		TestTrue(TEXT("警告が町の名前を示す"), TnsHasError(Result.Warnings, TEXT("ドルフ")) && TnsHasError(Result.Warnings, TEXT("ヴォルタ")));
@@ -405,8 +405,8 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 			TestEqual(*FString::Printf(TEXT("%s：ボアのたねは南の町だけ"), *Town.Name), TnsSells(S, Town.Tag, TEXT("item"), TEXT("ball_boa")), South.Contains(Town.Tag));
 		}
 	}
-	TestTrue(TEXT("道具屋は、道具屋のある町（22 町）の分だけ出る（カリュオンは町のデータに無く、アイスパレス・ヘスカ・ドロス島には道具屋が無い）"),
-		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 22);
+	TestTrue(TEXT("道具屋は、道具屋のある町（23 町。アッシュの村を足した）の分だけ出る（カリュオンは町のデータに無く、アイスパレス・ヘスカ・ドロス島には道具屋が無い）"),
+		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 23);
 
 	// マジックギルド（5-2・5-3）。
 	struct FTnsScroll
