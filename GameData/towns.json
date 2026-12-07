@@ -47,6 +47,13 @@
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
     },
     {
+      "tag": 31,
+      "name": "アッシュの村",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
+    },
+    {
       "tag": 56,
       "name": "オケアノス",
       "innPrice": 50,
