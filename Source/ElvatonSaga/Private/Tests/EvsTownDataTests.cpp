@@ -214,8 +214,15 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("町のデータが空なら使わない"), EvsTownData::Build(Empty, TnsWorldTowns(Data.Towns, true), StartTown, Scenario).bUseTownData);
 	}
 
-	// (2) 世界の町の名前が「札 N」のまま：全 26 町が合い、仮の場面の施設は使わない。
-	for (const bool bTagNames : { true, false })
+	// (2) 名前を付ける前の世界（町の名前が「札 N」のまま）では、町のデータを使わず、仮の場面の施設のまま（2026-12-07）。
+	{
+		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, true), StartTown, Scenario);
+		TestFalse(TEXT("名前が「札 N」の世界では、町のデータを使わない"), Result.bUseTownData);
+		TestEqual(TEXT("名前が「札 N」の世界では、仮の場面の施設がそのまま残る"), Result.Services.Num(), Scenario.Num());
+	}
+
+	// (2-2) 世界の町に名前が付いている：全 26 町が合い、仮の場面の施設は使わない。
+	for (const bool bTagNames : { false })
 	{
 		const FString Label = bTagNames ? TEXT("名前が「札 N」") : TEXT("名前が原作の名前");
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, bTagNames), StartTown, Scenario);
@@ -242,8 +249,8 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 
 	// (3) 一部の町だけ合わない（世界に足していない町など）：警告を出して飛ばし、合った町の分だけ出す。
 	{
-		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, true);
-		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("札 48") || T.Name == TEXT("札 22"); });
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, false);
+		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("ドルフ") || T.Name == TEXT("ヴォルタ"); });
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
 		TestTrue(TEXT("一部が合わなくても、町のデータを使う"), Result.bUseTownData);
 		TestEqual(TEXT("合った町は 24（26 町から 2 町を除く）"), Result.MatchedTowns, 24);
@@ -256,8 +263,8 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 
 	// (4) 始めの町（札 30）に町のデータが合わない：仮の場面の「始めの町に置く施設」（保管所・ギルド）だけ残し、始めの町に何も出ないのを避ける。
 	{
-		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, true);
-		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("札 30"); });
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, false);
+		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("サイナス城下"); });
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
 		TestTrue(TEXT("町のデータを使う"), Result.bUseTownData);
 		TestTrue(TEXT("始めの町の仮の施設（保管所・ギルド）を残す"), Result.bKeptStartPlaceholders
@@ -271,9 +278,9 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		const FEvsTownFacilityDef& Morto = Data.Towns.Towns[2];
 		TestEqual(TEXT("三つ目の町はモルト（札 26）"), Morto.Name, FString(TEXT("モルト")));
 		TestTrue(TEXT("名前が同じなら合う"), EvsTownData::NameMatches(Morto, TEXT("モルト")));
-		TestTrue(TEXT("「札 26」でも合う"), EvsTownData::NameMatches(Morto, TEXT("札 26")));
-		TestTrue(TEXT("「札26」（空白なし）でも合う"), EvsTownData::NameMatches(Morto, TEXT("札26")));
-		TestFalse(TEXT("別の札は合わない"), EvsTownData::NameMatches(Morto, TEXT("札 27")));
+		TestTrue(TEXT("空白を除いて名前が同じなら合う"), EvsTownData::NameMatches(Morto, TEXT("モ ルト")));
+		TestFalse(TEXT("「札 26」（名前を付ける前の世界のしるし）では合わない"), EvsTownData::NameMatches(Morto, TEXT("札 26")));
+		TestFalse(TEXT("別の町の名前は合わない"), EvsTownData::NameMatches(Morto, TEXT("ケルダ")));
 		TestFalse(TEXT("空の名前は合わない"), EvsTownData::NameMatches(Morto, TEXT("")));
 		// 名前が原作の名前に直った世界でも、札の番号の町が別の町の名前を取っていなければ合う。名前の町が先に取られる。
 		TArray<EvsTownData::FTownRef> World;
@@ -294,7 +301,7 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 
 	// (6) 置き場所：宿は宿の扉の外へ、ほかは広場の中心のまわりの円に重ならずに置く。
 	{
-		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, true);
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, false);
 		const int32 GalleriaIndex = Data.Towns.Towns.IndexOfByPredicate([](const FEvsTownFacilityDef& T) { return T.Tag == 8; });
 		World[GalleriaIndex].InnDoorsM.Add(World[GalleriaIndex].PlazaM + FVector2D(20.0, 5.0));
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
@@ -333,7 +340,7 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const TArray<FEvsServiceDef> S = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, true), TEXT("TWN-000930"), Data.Scenario.Services).Services;
+	const TArray<FEvsServiceDef> S = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, false), TEXT("TWN-000930"), Data.Scenario.Services).Services;
 
 	// 武器屋の型（5-1）。
 	TestTrue(TEXT("モルトの武器屋は型 A（原作の 8 品）"), TnsStockIs(TnsFind(S, 26, TEXT("weapon")),

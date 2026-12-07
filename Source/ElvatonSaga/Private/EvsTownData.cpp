@@ -82,7 +82,7 @@ namespace
 bool EvsTownData::NameMatches(const FEvsTownFacilityDef& Town, const FString& WorldTownName)
 {
 	const FString World = Squash(WorldTownName);
-	return !World.IsEmpty() && (World == Squash(Town.Name) || World == FString::Printf(TEXT("札%d"), Town.Tag));
+	return !World.IsEmpty() && World == Squash(Town.Name);
 }
 
 bool EvsTownData::Validate(const FEvsTownFile& File, const TArray<FEvsItemDef>& Items, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)
@@ -160,19 +160,15 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 
 	for (const FEvsTownFacilityDef& Town : File.Towns)
 	{
-		// 名前が同じ町を先に、無ければ「札 N」の町を探す（世界の町の名前が仮のままでも、原作の名前に直したあとでも照合できる）。
+		// 名前が同じ町を探す。「札 N」は、まだ町に名前を付けていない世界のしるしなので、それでは照合しない
+		// （名前を付ける前のレベルでは、仮の場面の施設のまま。2026-12-07：札で照合すると、作り直す前の W1 のレベルで店が入れ替わり、遊びの試験が仮の店を見失った）。
 		int32 Found = INDEX_NONE;
-		const FString TagName = FString::Printf(TEXT("札%d"), Town.Tag);
-		for (int32 Pass = 0; Pass < 2 && Found == INDEX_NONE; ++Pass)
+		for (int32 Index = 0; Index < WorldTowns.Num(); ++Index)
 		{
-			for (int32 Index = 0; Index < WorldTowns.Num(); ++Index)
+			if (!Claimed.Contains(Index) && NameMatches(Town, WorldTowns[Index].Name))
 			{
-				const FString World = Squash(WorldTowns[Index].Name);
-				if (!Claimed.Contains(Index) && World == (Pass == 0 ? Squash(Town.Name) : TagName))
-				{
-					Found = Index;
-					break;
-				}
+				Found = Index;
+				break;
 			}
 		}
 		if (Found == INDEX_NONE)

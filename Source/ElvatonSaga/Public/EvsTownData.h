@@ -6,7 +6,7 @@
 
 // 町ごとの施設と品ぞろえ（GameData/towns.json。仕様書 実装仕様/世界の中身_レオンの時代の町.md の 2・4・5 章）。
 // 町は「名前」と「札の番号」の両方で持つ。世界の町の ID は世界の作り直しで変わるので、IDは持たない。
-// 世界のレベルの町と、名前（または「札 N」）で照合する（EvsTownData::Build）。
+// 世界のレベルの町と、名前で照合する（EvsTownData::Build）。「札 N」は名前を付ける前の世界のしるしなので照合しない（仮の場面の施設のまま）。
 
 // 町 1 つ分。facilities に書いた施設だけを出す。品ぞろえは、その施設があるときだけ書ける。
 USTRUCT()
@@ -14,7 +14,7 @@ struct ELVATONSAGA_API FEvsTownFacilityDef
 {
 	GENERATED_BODY()
 
-	UPROPERTY() int32 Tag = 0;			// 原作の地図の札の番号（世界の町の名前が「札 N」のままのときの照合にも使う）
+	UPROPERTY() int32 Tag = 0;			// 原作の地図の札の番号（施設の ID と、文書との対応に使う。照合には使わない）
 	UPROPERTY() FString Name;			// 町の名前
 	UPROPERTY() int32 InnPrice = 0;		// 宿の 1 泊
 	// 施設：Inn・ItemShop・WeaponShop・SoulVault・Guild・Recruiter は出す。Tavern・Clinic・SmallTemple は一覧に載せるだけで、まだ出さない（その仕組みが無い）。
@@ -60,7 +60,7 @@ namespace EvsTownData
 	// 町のデータの検査。品の ID が無い・値段が 0 以下・宿代が負・同じ町が二度・人物が無い、などを断る（ファイル名は付けない）。
 	ELVATONSAGA_API bool Validate(const FEvsTownFile& File, const TArray<FEvsItemDef>& Items, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors);
 
-	// 世界の町の名前が、この町に当たるか（名前が同じか、「札 N」か。空白は無視する）。
+	// 世界の町の名前が、この町に当たるか（名前が同じか。空白は無視する。「札 N」では当たらない）。
 	ELVATONSAGA_API bool NameMatches(const FEvsTownFacilityDef& Town, const FString& WorldTownName);
 
 	// 世界の町と照合して、施設の一覧を作る。
