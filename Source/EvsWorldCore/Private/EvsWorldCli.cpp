@@ -5,6 +5,7 @@
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
 #include "EvsWorldEnemies.h"
+#include "EvsWorldFix.h"
 #include "EvsWorldGen.h"
 #include "EvsWorldScale.h"
 #include "EvsWalkGrid.h"
@@ -414,6 +415,113 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
+	if (Op == TEXT("fix"))
+	{
+		// 検査の誤りを、修正候補（EvsWorldFix）の最初の合格する候補で直す。1 回ごとに、候補を当てて検査し直し、誤りが減ったときだけ採る。
+		// 誤りが減ったときだけ保存する（dry があれば保存しない）。どの候補を当てたか・断ったかを報告の fixes に残す。
+		// prefer=<町ID>:coast|high,… で、広い範囲から探すときの好み（海ぞい・標高の高い所）を町ごとに渡せる。
+		TMap<FString, EEvsTownSitePref> Prefs;
+		TArray<FString> PreferParts;
+		Args.FindRef(TEXT("prefer")).ParseIntoArray(PreferParts, TEXT(","));
+		for (const FString& Part : PreferParts)
+		{
+			FString TownId, Kind;
+			if (!Part.Split(TEXT(":"), &TownId, &Kind))
+			{
+				return Fail(2, FString::Printf(TEXT("prefer は 町ID:coast か 町ID:high をコンマで並べます: %s"), *Part));
+			}
+			if (Kind.Equals(TEXT("coast"), ESearchCase::IgnoreCase)) { Prefs.Add(TownId.TrimStartAndEnd(), EEvsTownSitePref::Coast); }
+			else if (Kind.Equals(TEXT("high"), ESearchCase::IgnoreCase)) { Prefs.Add(TownId.TrimStartAndEnd(), EEvsTownSitePref::High); }
+			else { return Fail(2, FString::Printf(TEXT("prefer の種類は coast か high です: %s"), *Kind)); }
+		}
+		const bool bDry = Args.Contains(TEXT("dry"));
+		auto CountErrors = [](const TArray<FEvsCheckIssue>& Issues)
+		{
+			int32 N = 0;
+			for (const FEvsCheckIssue& Issue : Issues) { N += Issue.Severity == EEvsCheckSeverity::Error ? 1 : 0; }
+			return N;
+		};
+		const int32 InitialErrors = CountErrors(EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc)));
+		int32 CurrentErrors = InitialErrors;
+		TArray<TSharedPtr<FJsonValue>> FixLog;
+		int32 Applied = 0;
+		constexpr int32 MaxRounds = 12;
+		for (int32 Round = 0; Round < MaxRounds && CurrentErrors > 0; ++Round)
+		{
+			const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
+			const TArray<FEvsFixSuggestion> Fixes = EvsWorldFix::Suggest(Doc, Issues, Prefs);
+			bool bProgress = false;
+			for (const FEvsFixSuggestion& Fix : Fixes)
+			{
+				TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+				Entry->SetNumberField(TEXT("round"), Round + 1);
+				Entry->SetStringField(TEXT("check"), Fix.CheckId);
+				Entry->SetStringField(TEXT("target"), Fix.TargetId);
+				Entry->SetStringField(TEXT("kind"), Fix.Kind);
+				Entry->SetStringField(TEXT("description"), Fix.Description);
+				if (Fix.Kind == TEXT("MoveTown") || Fix.Kind == TEXT("MoveBuilding"))
+				{
+					Entry->SetNumberField(TEXT("x"), Fix.Position.X);
+					Entry->SetNumberField(TEXT("y"), Fix.Position.Y);
+				}
+				FEvsWorldDoc Work = Doc;
+				FString Error;
+				if (!EvsWorldFix::Apply(Work, Fix, Error))
+				{
+					Entry->SetStringField(TEXT("result"), TEXT("当てられない：") + Error);
+					FixLog.Add(MakeShared<FJsonValueObject>(Entry));
+					continue;
+				}
+				const int32 After = CountErrors(EvsWorldCheck::Run(Work, EvsWorldGen::BuildPlan(Work)));
+				Entry->SetNumberField(TEXT("errorsBefore"), CurrentErrors);
+				Entry->SetNumberField(TEXT("errorsAfter"), After);
+				if (After < CurrentErrors)
+				{
+					Entry->SetStringField(TEXT("result"), TEXT("採った"));
+					FixLog.Add(MakeShared<FJsonValueObject>(Entry));
+					R.Messages.Add(FString::Printf(TEXT("修正 %d：%s（誤り %d → %d）"), Applied + 1, *Fix.Description, CurrentErrors, After));
+					Doc = MoveTemp(Work);
+					CurrentErrors = After;
+					++Applied;
+					bProgress = true;
+					break;
+				}
+				Entry->SetStringField(TEXT("result"), TEXT("誤りが減らないので採らない"));
+				FixLog.Add(MakeShared<FJsonValueObject>(Entry));
+			}
+			if (!bProgress)
+			{
+				break;
+			}
+		}
+		R.Report->SetArrayField(TEXT("fixes"), FixLog);
+		R.Report->SetNumberField(TEXT("errorsInitial"), InitialErrors);
+		R.Report->SetNumberField(TEXT("applied"), Applied);
+		const FEvsGenPlan FinalPlan = EvsWorldGen::BuildPlan(Doc);
+		EvsCliHashes(FinalPlan, R.Report);
+		const int32 FinalErrors = EvsCliCheck(Doc, FinalPlan, R.Report);
+		bool bSaved = false;
+		if (!bDry && Applied > 0 && FinalErrors < InitialErrors)
+		{
+			if (EvsCliIsProtected(WorldId))
+			{
+				return Fail(2, TEXT("正本の T1 へは保存しません（dry を付けてください）"));
+			}
+			TArray<FString> SaveErrors;
+			if (!EvsWorldDocIO::Save(Dir, Doc, SaveErrors))
+			{
+				return Fail(2, TEXT("保存できません：") + FString::Join(SaveErrors, TEXT(" / ")));
+			}
+			bSaved = true;
+			R.Messages.Add(FString::Printf(TEXT("保存しました: %s"), *Dir));
+		}
+		R.Report->SetBoolField(TEXT("saved"), bSaved);
+		R.Messages.Add(FString::Printf(TEXT("世界 %s：誤り %d → %d、当てた修正 %d 件。%s"), *WorldId, InitialErrors, FinalErrors, Applied,
+			bSaved ? TEXT("保存した") : (bDry ? TEXT("dry のため保存しない") : TEXT("保存しない（誤りが減らなかったか、修正が無い）"))));
+		R.ExitCode = FinalErrors == 0 ? 0 : 1;
+		return R;
+	}
+
 	if (Op == TEXT("expand"))
 	{
 		const FString Mode = Args.FindRef(TEXT("mode"));
@@ -491,5 +599,5 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
-	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・expand・bench）"), *Op));
+	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・bench）"), *Op));
 }
