@@ -261,7 +261,9 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 	if (!Result.bUseTownData)
 	{
 		Result.Services = ScenarioServices;
-		Result.Warnings.Add(TEXT("町のデータに合う町が世界に 1 つもありません。仮の場面の施設を使います"));
+		// 1 つも合わない世界は、町のデータの世界（W1）とは別の世界（試験の小さな世界・T1 など）。町ごとの警告は役に立たないので出さず、
+		// どちらを使ったかの知らせ（Summary）の 1 行にまとめる。一部だけ合わない世界では、合わない町ごとに警告を出す（上）。
+		Result.Warnings.Reset();
 		Result.Summary = FString::Printf(TEXT("施設は仮の場面のもの（%d 個）を使います（町のデータ %d 町のうち、世界の町と合ったものが無い）"), Result.Services.Num(), File.Towns.Num());
 		return Result;
 	}

@@ -204,7 +204,8 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("合う町が無ければ、町のデータを使わない"), Result.bUseTownData);
 		TestEqual(TEXT("仮の場面の施設がそのまま残る"), Result.Services.Num(), Scenario.Num());
 		TestTrue(TEXT("仮の場面の店は、仮の店（shop_a）のまま"), Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("shop_a"); }));
-		TestTrue(TEXT("警告を出す"), Result.Warnings.Num() > 0);
+		TestEqual(TEXT("別の世界なので、町ごとの警告は出さない"), Result.Warnings.Num(), 0);
+		TestTrue(TEXT("合う町が無いことを知らせの文で伝える"), Result.Summary.Contains(TEXT("合ったものが無い")));
 		TestEqual(TEXT("合った町は 0"), Result.MatchedTowns, 0);
 		TestTrue(TEXT("どちらを使ったかの文が、仮の場面と言っている"), Result.Summary.Contains(TEXT("仮の場面")));
 		const EvsTownData::FBuildResult None = EvsTownData::Build(Data.Towns, TArray<EvsTownData::FTownRef>(), TEXT("TWN-000001"), Scenario);

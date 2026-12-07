@@ -544,10 +544,16 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 	}
 	{
 		// 原作の武器・防具（DEC-220）。強さ・守り・持てる職業・値段は原作の ROM の値（DEC-227。GameData/original/rom_items.json）。
+		// 本作で足した武器・防具（原作の ROM に無い。値は【仮】。レオンの時代の町 DEC-283 のオケアノス）は数えない。
+		const TSet<FName> AddedInThisGame = { FName(TEXT("eq_trident")), FName(TEXT("eq_uroko_yoroi")) };
 		int32 OriginalCount = 0;
 		for (const FEvsItemDef& Item : Data.Items)
 		{
-			OriginalCount += Item.Id.ToString().StartsWith(TEXT("eq_")) ? 1 : 0;
+			OriginalCount += (Item.Id.ToString().StartsWith(TEXT("eq_")) && !AddedInThisGame.Contains(Item.Id)) ? 1 : 0;
+		}
+		for (const FName& Added : AddedInThisGame)
+		{
+			TestNotNull(*FString::Printf(TEXT("本作で足した武器・防具 %s がある"), *Added.ToString()), Data.FindItem(Added));
 		}
 		TestEqual(TEXT("原作の武器・防具は 49 品（剣 10・杖 4・弓 4・鎧とマント 13・兜と帽子 8・盾 10。原作の ROM の全部。DEC-227）"), OriginalCount, 49);
 		const FEvsItemDef* LeonSword = Data.FindItem(TEXT("eq_leon_tsurugi"));
