@@ -480,6 +480,12 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		}
 	}
 
+	// 始めの町の指定：あるなら、町として存在すること。
+	if (!Doc.Start.TownId.IsEmpty() && !TownIds.Contains(Doc.Start.TownId))
+	{
+		OutErrors.Add(FString::Printf(TEXT("始めの町 %s が存在しません"), *Doc.Start.TownId));
+	}
+
 	// 敵の群れ：形だけ確かめる。種類が unit_types.json にあるかは、データを読む検査（EvsWorldEnemies::Check）が見る。
 	for (const FEvsWorldEnemyGroup& Group : Doc.Enemies.Groups)
 	{
@@ -521,6 +527,7 @@ bool EvsWorldDocIO::Load(const FString& Directory, FEvsWorldDoc& OutDoc, TArray<
 	bOk &= ReadStructFile(Directory / TEXT("roads.json"), Doc.Roads, OutErrors, true);
 	bOk &= ReadStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors, true);
 	bOk &= ReadStructFile(Directory / TEXT("enemies.json"), Doc.Enemies, OutErrors, true);	// 無ければ敵の群れなし（古い世界）
+	bOk &= ReadStructFile(Directory / TEXT("start.json"), Doc.Start, OutErrors, true);		// 無ければ始めの町の指定なし（古い世界）
 
 	TArray<FString> TownFiles;
 	IFileManager::Get().FindFiles(TownFiles, *(Directory / TEXT("towns") / TEXT("*.json")), true, false);
@@ -615,6 +622,15 @@ bool EvsWorldDocIO::Save(const FString& Directory, const FEvsWorldDoc& Doc, TArr
 	else if (FPaths::FileExists(Directory / TEXT("enemies.json")))
 	{
 		FileManager.Delete(*(Directory / TEXT("enemies.json")));
+	}
+	// 始めの町を指定したときだけ start.json を書く。指定のない世界では、古い start.json を消す。
+	if (!Doc.Start.TownId.IsEmpty())
+	{
+		bOk &= WriteStructFile(Directory / TEXT("start.json"), Doc.Start, OutErrors);
+	}
+	else if (FPaths::FileExists(Directory / TEXT("start.json")))
+	{
+		FileManager.Delete(*(Directory / TEXT("start.json")));
 	}
 
 	TSet<FString> Written;

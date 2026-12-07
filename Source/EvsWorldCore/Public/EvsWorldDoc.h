@@ -233,8 +233,19 @@ struct EVSWORLDCORE_API FEvsWorldEnemies
 	UPROPERTY() TArray<FEvsWorldEnemyGroup> Groups;
 };
 
+// 始めの町の指定（start.json）。無い世界・TownId が空の世界は、これまでどおり生成側が決める
+// （街道でつながった組のうち町の数が最も多い組の、半径が最も大きい町。同点なら ID が最小）。
+// world.json に項目を足さないのは、指定を持たない世界のファイルを 1 文字も変えないため（DEC-114・敵の群れと同じ扱い）。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldStart
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString TownId;
+};
+
 // 意味データの全体。world.json・sketch.json・towns/*.json・roads.json・protect.json に分けて保存する。
-// 敵の群れがあるときだけ enemies.json も書く。項目が無い古い世界は、そのまま読める（版は上げない）。
+// 敵の群れがあるときだけ enemies.json、始めの町を指定したときだけ start.json も書く。項目が無い古い世界は、そのまま読める（版は上げない）。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsWorldDoc
 {
@@ -246,6 +257,7 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 	UPROPERTY() FEvsRoads Roads;
 	UPROPERTY() FEvsProtect Protect;
 	UPROPERTY() FEvsWorldEnemies Enemies;
+	UPROPERTY() FEvsWorldStart Start;		// 始めの町の指定（空なら指定なし）
 
 	// 地形の分類の画素（sketch.terrainMask を読んだもの）。JSON には入らない。作った後は変えないので共有する。
 	// 地図画像から作った世界の設定（terrain.json）。TerrainMask が空なら、分類を使わない。

@@ -601,6 +601,8 @@ private:
 	void SpawnEnemies();
 	void SpawnChests();
 	void SpawnServices();
+	// 世界のレベルの町と towns.json を照合し、合う町があれば、場面の施設を町のデータのものに差し替える（どちらを使ったかをログに出す）。
+	void ApplyTownFacilities(const class AEvsWorldInfo* LevelInfo);
 	void SpawnTalkers();
 	// 主人公と、ワールドにいる仲間全員の体力を最大にする。
 	void HealAllAllies();

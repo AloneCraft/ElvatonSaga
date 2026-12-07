@@ -372,4 +372,41 @@ bool FEvsWorldFixClearProtectTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 近く（400m 以内）に合格する位置が無い町（大きな山の斜面）：広い範囲から探した候補へ動かすと、CHK-03 が消える。好みを渡しても同じ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldFixWideSiteTest, "Evs.Core.WorldFix.WideSite", EvsFixTestFlags)
+bool FEvsWorldFixWideSiteTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc = EvsFixMakeDoc();
+	const FString A = EvsFixAddTown(Doc, 350.0, 0.0, 100.0);
+	EvsFixAddMountain(Doc, 0.0, 0.0, 700.0, 800.0);
+	const TArray<FEvsCheckIssue> Issues = EvsFixRun(Doc);
+	if (!TestTrue(TEXT("準備：山の斜面の町に CHK-03 の誤りがある"), EvsFixHasError(Issues, { TEXT("CHK-03") }, A)))
+	{
+		return false;
+	}
+	const TArray<EEvsTownSitePref> Prefs = { EEvsTownSitePref::None, EEvsTownSitePref::Coast, EEvsTownSitePref::High };
+	for (const EEvsTownSitePref Pref : Prefs)
+	{
+		TMap<FString, EEvsTownSitePref> PrefMap;
+		PrefMap.Add(A, Pref);
+		const TArray<FEvsFixSuggestion> Fixes = EvsWorldFix::Suggest(Doc, Issues, PrefMap);
+		const FEvsFixSuggestion* Fix = EvsFixFind(Fixes, TEXT("MoveTown"), A);
+		if (!TestNotNull(*FString::Printf(TEXT("好み %d：町を動かす候補が出る"), static_cast<int32>(Pref)), Fix))
+		{
+			continue;
+		}
+		const double Moved = FVector2D::Distance(Fix->Position, Doc.FindTown(A)->Center);
+		TestTrue(TEXT("候補はいまの位置と違い、2000m 以内"), Moved > 0.0 && Moved <= 2000.0 + 1.0e-6);
+		FEvsWorldDoc Work = Doc;
+		FString Error;
+		if (TestTrue(FString::Printf(TEXT("候補を適用できる。%s"), *Error), EvsWorldFix::Apply(Work, *Fix, Error)))
+		{
+			const TArray<FEvsCheckIssue> After = EvsFixRun(Work);
+			TestFalse(FString::Printf(TEXT("適用後は、その町の CHK-03 が消える。実際の結果：%s"), *EvsFixDescribe(After)), EvsFixHasError(After, { TEXT("CHK-03") }, A));
+		}
+		TestTrue(TEXT("候補は、同じ入力からいつも同じ"), EvsFixSameList(Fixes, EvsWorldFix::Suggest(Doc, Issues, PrefMap)));
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

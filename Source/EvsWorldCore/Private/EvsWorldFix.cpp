@@ -1,6 +1,7 @@
 #include "EvsWorldFix.h"
 #include "EvsWorldEdit.h"
 #include "EvsWorldGen.h"
+#include "EvsMapImport.h"
 
 // 修正候補の探し方は EvsWorldFix.h の冒頭と、04_自動整合と検査.md「不合格のときの動き」の表に従う。
 
@@ -125,6 +126,7 @@ namespace EvsWorldFixImpl
 		const FEvsWorldDoc& Doc;
 		TSharedPtr<FEvsGenPlan> PlanPtr;
 		TSharedPtr<FEvsTerrainSampler> BasePtr;
+		TMap<FString, EEvsTownSitePref> Prefs;
 
 		explicit FContext(const FEvsWorldDoc& InDoc) : Doc(InDoc) {}
 
@@ -172,13 +174,14 @@ namespace EvsWorldFixImpl
 		return !HasErrorFor(Issues, { TEXT("CHK-03") }, TownId);
 	}
 
-	void SuggestTown(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
+	// 近く（400m 以内）から探す。見つかって候補を足したら true。
+	bool SuggestTownNear(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
 	{
 		const FEvsWorldDoc& Doc = Ctx.Doc;
 		const FEvsTownDef* Town = Doc.FindTown(Issue.TargetId);
 		if (!Town)
 		{
-			return;
+			return false;
 		}
 		const double Half = Doc.World.SizeM * 0.5;
 		const double R = Town->RadiusM;
@@ -253,7 +256,7 @@ namespace EvsWorldFixImpl
 				// 安い判定を通った候補だけ、全検査（上限つき）。
 				if (FullChecks >= TownFullCheckCap)
 				{
-					return;
+					return false;
 				}
 				++FullChecks;
 				if (TownPassesFullCheck(Doc, Town->Id, C))
@@ -267,9 +270,180 @@ namespace EvsWorldFixImpl
 					Fix.Description = FString::Printf(TEXT("町「%s」を、いまの位置から %.0fm 離れた (%.1f, %.1f) へ動かすと、町の立地の検査（CHK-03）に合格します"),
 						*Town->Name, FVector2D::Distance(C, Town->Center), C.X, C.Y);
 					Out.Add(Fix);
-					return;
+					return true;
 				}
 			}
+		}
+		return false;
+	}
+
+	// 広い範囲から探す（近くに合格する位置が無かったとき）。32m 刻みで最大 2000m。
+	// 分類つきの世界では、中心の分類が平地・森・砂地で、水から 64m・山から 120m 以上（地図画像の取り込みが札を寄せる条件と同じ）。
+	constexpr double WideStepM = 32.0;
+	constexpr double WideMaxM = 2000.0;
+	constexpr double WideTownGapM = 330.0;		// ほかの町の中心から（半径の和 + 100m と、この値の大きいほう）
+	constexpr double WideWaterMinM = 64.0;
+	constexpr double WideMountMinM = 120.0;
+	constexpr double CoastNearM = 150.0;		// 海ぞいの好み：海までこの距離を最もよいとする
+	constexpr double CoastScanM = 600.0;
+
+	// 中心 (X, Y) から Pred を満たす画素までの距離［m］（MaxM までを、Stride 画素おきに探す。無ければ MaxM）。
+	double MaskDistanceM(const FEvsTerrainMask& Mask, double CellM, double HalfM, double X, double Y, double MaxM, int32 Stride, TFunctionRef<bool(EEvsTerrainClass)> Pred)
+	{
+		const int32 Col = FMath::FloorToInt((Y + HalfM) / CellM);
+		const int32 Row = FMath::FloorToInt((HalfM - X) / CellM);
+		const int32 Reach = FMath::CeilToInt(MaxM / CellM);
+		double Best = MaxM;
+		for (int32 DY = -Reach; DY <= Reach; DY += Stride)
+		{
+			for (int32 DX = -Reach; DX <= Reach; DX += Stride)
+			{
+				const double D = FMath::Sqrt(static_cast<double>(DX * DX + DY * DY)) * CellM;
+				if (D < Best && Pred(Mask.Get(Col + DX, Row + DY)))
+				{
+					Best = D;
+				}
+			}
+		}
+		return Best;
+	}
+
+	bool SuggestTownWide(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
+	{
+		const FEvsWorldDoc& Doc = Ctx.Doc;
+		const FEvsTownDef* Town = Doc.FindTown(Issue.TargetId);
+		if (!Town)
+		{
+			return false;
+		}
+		const double Half = Doc.World.SizeM * 0.5;
+		const double R = Town->RadiusM;
+		const EEvsTownSitePref Pref = Ctx.Prefs.Contains(Town->Id) ? Ctx.Prefs[Town->Id] : EEvsTownSitePref::None;
+		const FEvsTerrainMask* Mask = (Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0) ? Doc.TerrainMaskData.Get() : nullptr;
+		const double CellM = Mask ? Doc.World.SizeM / static_cast<double>(Mask->Width) : 1.0;
+
+		FEvsTownDef Probe;
+		Probe.Id = Town->Id;
+		Probe.YawDeg = Town->YawDeg;
+		Probe.RadiusM = Town->RadiusM;
+		Probe.Layout = Town->Layout;
+		Probe.Seed = Town->Seed;
+
+		struct FCandidate { FVector2D Pos; double Cost; };
+		TArray<FCandidate> Candidates;
+		TArray<FVector2D> Ring;
+		for (int32 K = 1; K * WideStepM <= WideMaxM + 1.0e-9; ++K)
+		{
+			MakeRing(Town->Center, K * WideStepM, WideStepM, Ring);
+			for (const FVector2D& Raw : Ring)
+			{
+				const FVector2D C = EvsWorldDocOps::QuantizePoint(Raw);
+				const double Margin = R + SiteWorldMarginM;
+				if (FMath::Abs(C.X) + Margin > Half || FMath::Abs(C.Y) + Margin > Half)
+				{
+					continue;
+				}
+				bool bOk = true;
+				for (const FEvsTownDef& Other : Doc.Towns)
+				{
+					if (Other.Id != Town->Id && FVector2D::Distance(C, Other.Center) < FMath::Max(WideTownGapM, R + Other.RadiusM + SiteTownGapM))
+					{
+						bOk = false;
+						break;
+					}
+				}
+				for (const FEvsRiverDef& River : Doc.Sketch.Rivers)
+				{
+					bOk = bOk && DistPointToPolyline(C, RiverLine(Ctx, River.Id)) >= R + River.WidthM * 0.5 + SiteRiverMarginM;
+				}
+				for (const FEvsProtectArea& Area : Doc.Protect.Areas)
+				{
+					bOk = bOk && !(Area.KeepTerrain && CircleIntersectsPolygon(C, R + SiteBlendM, Area.Polygon));
+				}
+				if (!bOk)
+				{
+					continue;
+				}
+				double SeaM = CoastScanM;
+				if (Mask)
+				{
+					const int32 Col = FMath::FloorToInt((C.Y + Half) / CellM);
+					const int32 Row = FMath::FloorToInt((Half - C.X) / CellM);
+					const EEvsTerrainClass Under = Mask->Get(Col, Row);
+					if (Under != EEvsTerrainClass::Plain && Under != EEvsTerrainClass::Forest && Under != EEvsTerrainClass::Sand)
+					{
+						continue;
+					}
+					const auto IsWater = [](EEvsTerrainClass Class) { return Class == EEvsTerrainClass::Sea || Class == EEvsTerrainClass::Lake; };
+					const auto IsMount = [](EEvsTerrainClass Class) { return Class == EEvsTerrainClass::Mountain || Class == EEvsTerrainClass::HighMountain; };
+					if (MaskDistanceM(*Mask, CellM, Half, C.X, C.Y, WideWaterMinM, 1, IsWater) < WideWaterMinM
+						|| MaskDistanceM(*Mask, CellM, Half, C.X, C.Y, WideMountMinM, 1, IsMount) < WideMountMinM)
+					{
+						continue;
+					}
+					if (Pref == EEvsTownSitePref::Coast)
+					{
+						SeaM = MaskDistanceM(*Mask, CellM, Half, C.X, C.Y, CoastScanM, 2, [](EEvsTerrainClass Class) { return Class == EEvsTerrainClass::Sea; });
+					}
+				}
+				Probe.Center = C;
+				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
+				if (Pad.MeanSlope > SiteMeanSlopeMax || Pad.MaxCutFillM > SiteCutFillMaxM)
+				{
+					continue;
+				}
+				double Cost = FVector2D::Distance(C, Town->Center);
+				if (Pref == EEvsTownSitePref::Coast)
+				{
+					Cost += 3.0 * FMath::Max(0.0, SeaM - CoastNearM);
+				}
+				else if (Pref == EEvsTownSitePref::High)
+				{
+					Cost -= 2.0 * Ctx.Base().BaseHeight(C.X, C.Y);
+				}
+				Candidates.Add({ C, Cost });
+			}
+		}
+		// 費用の小さい順（同じ費用は位置の順）。上位から全検査（上限つき）。
+		Candidates.Sort([](const FCandidate& A, const FCandidate& B)
+		{
+			return A.Cost != B.Cost ? A.Cost < B.Cost : (A.Pos.X != B.Pos.X ? A.Pos.X < B.Pos.X : A.Pos.Y < B.Pos.Y);
+		});
+		for (int32 I = 0; I < Candidates.Num() && I < TownFullCheckCap; ++I)
+		{
+			if (!TownPassesFullCheck(Doc, Town->Id, Candidates[I].Pos))
+			{
+				continue;
+			}
+			FEvsFixSuggestion Fix;
+			Fix.CheckId = Issue.CheckId;
+			Fix.TargetId = Town->Id;
+			Fix.Kind = TEXT("MoveTown");
+			Fix.Position = Candidates[I].Pos;
+			Fix.Label = TEXT("候補の位置へ動かす（広い範囲から）");
+			const TCHAR* PrefText = Pref == EEvsTownSitePref::Coast ? TEXT("（海ぞいを優先）") : Pref == EEvsTownSitePref::High ? TEXT("（標高の高い所を優先）") : TEXT("");
+			Fix.Description = FString::Printf(TEXT("町「%s」の近くに合格する位置が無いので、広い範囲（最大 %.0fm）から探し、いまの位置から %.0fm 離れた (%.1f, %.1f) へ動かすと、町の立地の検査（CHK-03）に合格します%s"),
+				*Town->Name, WideMaxM, FVector2D::Distance(Fix.Position, Town->Center), Fix.Position.X, Fix.Position.Y, PrefText);
+			Out.Add(Fix);
+			return true;
+		}
+		return false;
+	}
+
+	void SuggestTown(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
+	{
+		// 好みのある町は、近くに合格する位置があっても、広い範囲から好みに合う位置を探す。
+		const bool bPreferred = Ctx.Prefs.Contains(Issue.TargetId) && Ctx.Prefs[Issue.TargetId] != EEvsTownSitePref::None;
+		if (bPreferred)
+		{
+			if (SuggestTownWide(Ctx, Issue, Out))
+			{
+				return;
+			}
+		}
+		if (!SuggestTownNear(Ctx, Issue, Out) && !bPreferred)
+		{
+			SuggestTownWide(Ctx, Issue, Out);
 		}
 	}
 
@@ -635,8 +809,14 @@ namespace EvsWorldFixImpl
 
 TArray<FEvsFixSuggestion> EvsWorldFix::Suggest(const FEvsWorldDoc& Doc, const TArray<FEvsCheckIssue>& Issues)
 {
+	return Suggest(Doc, Issues, TMap<FString, EEvsTownSitePref>());
+}
+
+TArray<FEvsFixSuggestion> EvsWorldFix::Suggest(const FEvsWorldDoc& Doc, const TArray<FEvsCheckIssue>& Issues, const TMap<FString, EEvsTownSitePref>& Prefs)
+{
 	TArray<FEvsFixSuggestion> Out;
 	EvsWorldFixImpl::FContext Ctx(Doc);
+	Ctx.Prefs = Prefs;
 	TSet<FString> Done;	// 「種類|対象」を一度出したら、同じものは出さない
 	TMap<FString, int32> ManualIndexByTown;
 

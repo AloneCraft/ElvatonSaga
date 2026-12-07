@@ -8,6 +8,9 @@
 //
 // 候補を探す規則（仕様の表のとおり）：
 //   CHK-03（町の立地）          ：試した位置から 16m 刻みで外へ渦巻き状に最大 400m まで探し、CHK-03 に合格する最も近い位置（MoveTown）。
+//                                 そこに合格する位置が無い（急な土地に囲まれている）ときは、広い範囲（32m 刻みで最大 2000m）から、
+//                                 ほかの町から 330m 以上・水から 64m 以上・山から 120m 以上（分類つきの世界）の平らな位置を探す。
+//                                 町ごとに好み（EEvsTownSitePref）を渡せば、海ぞい・標高の高い所を優先する（既定は近い順）。
 //   CHK-04（区画不足）          ：置けるようになる半径（SetRadius）。
 //   CHK-04（固定建物が範囲外）  ：該当する建物の一覧（MakeManual。町に追従させる）。
 //   CHK-05・CHK-06（建物）      ：試した位置から 1m 刻みで最大 20m まで探し、合格する最も近い位置（MoveBuilding）。
@@ -22,6 +25,14 @@
 //   建物：安い判定（町の半径・手置きの建物との重なり）を通った候補のうち、近い順に 24 つまで。
 //   橋：長さと角度の条件を満たす点（互いに 8m 以上離れたもの）のうち、近い順に 4 つまで。
 //   上限までに合格しなければ、候補は出さない（遠くに合格する位置があっても見落とすことがある）。
+
+// 広い範囲から町の位置を探すときの好み（【仮】）。
+enum class EEvsTownSitePref : uint8
+{
+	None,		// いまの位置に近い順
+	Coast,		// 海ぞい（海まで 150m 前後）を優先
+	High,		// 標高の高い所を優先
+};
 
 struct EVSWORLDCORE_API FEvsFixSuggestion
 {
@@ -42,6 +53,8 @@ namespace EvsWorldFix
 	// Issues（EvsWorldCheck::Run の結果）の誤り（Error）ごとに、仕様の修正候補を探す。結果の並びは Issues の順で、同じ入力からはいつも同じ。
 	// 同じ対象・同じ種類の候補は 1 つにまとめる。Doc は Issues を出したときの文書（補完の前後は問わない）。
 	EVSWORLDCORE_API TArray<FEvsFixSuggestion> Suggest(const FEvsWorldDoc& Doc, const TArray<FEvsCheckIssue>& Issues);
+	// 町 ID → 好み。広い範囲の探索（上の CHK-03 の説明）の順位づけにだけ使う。
+	EVSWORLDCORE_API TArray<FEvsFixSuggestion> Suggest(const FEvsWorldDoc& Doc, const TArray<FEvsCheckIssue>& Issues, const TMap<FString, EEvsTownSitePref>& Prefs);
 
 	// 候補を文書へ当てる。MoveTown / MoveBuilding は EvsWorldEdit を使う（成り立たなければ文書を変えず false）。
 	// SetRadius は町の半径を変える。MakeManual は worldFixed を manual にし、町座標を今の世界位置から求める（位置は動かない）。

@@ -39,12 +39,16 @@ bool FEvsCombatGameAcceptEvilTest::RunTest(const FString& Parameters)
 	}
 
 	// 邪悪の印の数と、デスマスク（ふつうの敵と同じ守りでの 3 倍）。
+	// 原作の敵の邪悪の印は 16 種。本作で足した敵（原作の ROM に無い。値は【仮】。オケアノスのシーサーペント DEC-283）は数えない。
+	const FName SeaSerpent(TEXT("mon_boss_sea_serpent"));
 	int32 EvilCount = 0;
 	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
 	{
-		EvilCount += Type.Evil ? 1 : 0;
+		EvilCount += (Type.Evil && Type.Id != SeaSerpent) ? 1 : 0;
 	}
-	TestEqual(TEXT("邪悪の印のある種類は 16"), EvilCount, 16);
+	TestEqual(TEXT("原作の敵で邪悪の印のある種類は 16"), EvilCount, 16);
+	const FEvsUnitTypeDef* SeaSerpentType = Data.FindUnitType(SeaSerpent);
+	TestTrue(TEXT("本作で足したシーサーペントがあり、邪悪の印がある"), SeaSerpentType && SeaSerpentType->Evil);
 	TestTrue(TEXT("デスマスクに邪悪の印がある"), DeathMask->Evil);
 	const float DeathMaskBoa = EvsBall::Damage(*Boa, DeathMask->Defense, true);
 	const float PlainBoa = EvsBall::Damage(*Boa, DeathMask->Defense, false);

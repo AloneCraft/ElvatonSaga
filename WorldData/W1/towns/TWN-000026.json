@@ -1,10 +1,10 @@
 {
   "id": "TWN-000026",
-  "name": "札 27",
+  "name": "ケルダ",
   "center":
   {
-    "x": -594.56200000000001,
-    "y": -3744.5619999999999
+    "x": -657.56200000000001,
+    "y": -2681.4380000000001
   },
   "yawDeg": 0,
   "radiusM": 80,
@@ -28,11 +28,17 @@
       "connectionId": "CON-000648",
       "angleDeg": 142.72,
       "angleFixed": false
+    },
+    {
+      "id": "GAT-000809",
+      "connectionId": "CON-000806",
+      "angleDeg": -176.00999999999999,
+      "angleFixed": false
     }
   ],
   "streets": [
     {
-      "id": "STR-000651",
+      "id": "STR-000828",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -52,7 +58,7 @@
       "gateId": "GAT-000576"
     },
     {
-      "id": "STR-000652",
+      "id": "STR-000829",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -72,20 +78,24 @@
       "gateId": "GAT-000649"
     },
     {
-      "id": "STR-000653",
-      "kind": "sub",
-      "widthM": 5,
+      "id": "STR-000830",
+      "kind": "main",
+      "widthM": 8,
       "points": [
         {
-          "x": -1.5349999999999999,
-          "y": -13.916
+          "x": -13.965999999999999,
+          "y": -0.97399999999999998
         },
         {
-          "x": -7.4560000000000004,
-          "y": -67.590000000000003
+          "x": -46.890999999999998,
+          "y": -3.1989999999999998
+        },
+        {
+          "x": -79.805999999999997,
+          "y": -5.5670000000000002
         }
       ],
-      "gateId": ""
+      "gateId": "GAT-000809"
     }
   ],
   "buildings": [
@@ -242,25 +252,6 @@
       "worldYawDeg": 0
     },
     {
-      "id": "BLD-000654",
-      "name": "",
-      "type": "Shop",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": -19.949000000000002,
-        "y": -1.427
-      },
-      "localYawDeg": 4.0899999999999999,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
-    {
       "id": "BLD-000655",
       "name": "",
       "type": "House",
@@ -272,6 +263,25 @@
       },
       "localYawDeg": 49.090000000000003,
       "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000831",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 60.125999999999998,
+        "y": 18.02
+      },
+      "localYawDeg": 110.58,
+      "streetId": "STR-000828",
       "worldPos":
       {
         "x": 0,

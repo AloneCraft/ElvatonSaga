@@ -519,11 +519,12 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		const FEvsSpellDef* StopDef = Data.FindSpell(TEXT("stop"));
 		TestTrue(TEXT("ストップは 400 MP（原作の資料）"), StopDef && StopDef->MpCost == 400.f && StopDef->Status == EEvsStatusKind::Stop);
 		TestTrue(TEXT("ゼナは 4 つの魔法を持つ（ストップは巻物で覚える。DEC-218・224）"), Zena && Zena->Spells.Num() == 4 && !Zena->Spells.Contains(FName(TEXT("stop"))));
-		// 巻物の品物（DEC-224）：覚える魔法が spells.json にあり、値段 0（売れない）。
+		// 巻物の品物（DEC-224）：覚える魔法が spells.json にある。値段はギルドで売る 3 種（ストップ・サンダー・メタサンダー）は 0 より大きく、売らないなぞのまきもの（タイフーン）だけ 0（売れない）。
 		for (const TCHAR* ScrollId : { TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder"), TEXT("scroll_typhoon") })
 		{
 			const FEvsItemDef* Scroll = Data.FindItem(ScrollId);
-			TestTrue(FString::Printf(TEXT("%s は覚える魔法を持つ巻物で、売れない"), ScrollId), Scroll && EvsScroll::IsScroll(*Scroll) && Data.FindSpell(Scroll->LearnSpell) && Scroll->Price == 0 && Scroll->Jobs.Num() > 0);
+			const bool bSoldAtGuild = FName(ScrollId) != FName(TEXT("scroll_typhoon"));
+			TestTrue(FString::Printf(TEXT("%s は覚える魔法を持つ巻物で、値段はギルドで売るなら 0 より大きく、売らないなら 0"), ScrollId), Scroll && EvsScroll::IsScroll(*Scroll) && Data.FindSpell(Scroll->LearnSpell) && (Scroll->Price > 0) == bSoldAtGuild && Scroll->Jobs.Num() > 0);
 		}
 		const FEvsItemDef* StopScroll = Data.FindItem(TEXT("scroll_stop"));
 		TestTrue(TEXT("ストップの巻物は神官だけ（魔導師・主人公は不可）"), StopScroll && StopScroll->LearnSpell == FName(TEXT("stop")) && StopScroll->Jobs.Num() == 1 && StopScroll->Jobs[0] == EEvsJob::Priest);
@@ -543,10 +544,16 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 	}
 	{
 		// 原作の武器・防具（DEC-220）。強さ・守り・持てる職業・値段は原作の ROM の値（DEC-227。GameData/original/rom_items.json）。
+		// 本作で足した武器・防具（原作の ROM に無い。値は【仮】。レオンの時代の町 DEC-283 のオケアノス）は数えない。
+		const TSet<FName> AddedInThisGame = { FName(TEXT("eq_trident")), FName(TEXT("eq_uroko_yoroi")) };
 		int32 OriginalCount = 0;
 		for (const FEvsItemDef& Item : Data.Items)
 		{
-			OriginalCount += Item.Id.ToString().StartsWith(TEXT("eq_")) ? 1 : 0;
+			OriginalCount += (Item.Id.ToString().StartsWith(TEXT("eq_")) && !AddedInThisGame.Contains(Item.Id)) ? 1 : 0;
+		}
+		for (const FName& Added : AddedInThisGame)
+		{
+			TestNotNull(*FString::Printf(TEXT("本作で足した武器・防具 %s がある"), *Added.ToString()), Data.FindItem(Added));
 		}
 		TestEqual(TEXT("原作の武器・防具は 49 品（剣 10・杖 4・弓 4・鎧とマント 13・兜と帽子 8・盾 10。原作の ROM の全部。DEC-227）"), OriginalCount, 49);
 		const FEvsItemDef* LeonSword = Data.FindItem(TEXT("eq_leon_tsurugi"));

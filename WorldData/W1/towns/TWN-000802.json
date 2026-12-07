@@ -1,0 +1,293 @@
+{
+  "id": "TWN-000802",
+  "name": "ヴォルタ",
+  "center":
+  {
+    "x": 470.82299999999998,
+    "y": 2932.413
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 803,
+  "buildingQuota":
+  {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [
+    {
+      "id": "GAT-000813",
+      "connectionId": "CON-000808",
+      "angleDeg": -173.21000000000001,
+      "angleFixed": false
+    },
+    {
+      "id": "GAT-001149",
+      "connectionId": "CON-001147",
+      "angleDeg": -38.030000000000001,
+      "angleFixed": false
+    },
+    {
+      "id": "GAT-001162",
+      "connectionId": "CON-001160",
+      "angleDeg": 4.3799999999999999,
+      "angleFixed": false
+    }
+  ],
+  "streets": [
+    {
+      "id": "STR-001167",
+      "kind": "main",
+      "widthM": 8,
+      "points": [
+        {
+          "x": -13.901999999999999,
+          "y": -1.655
+        },
+        {
+          "x": -46.628,
+          "y": -5.9139999999999997
+        },
+        {
+          "x": -79.438999999999993,
+          "y": -9.4580000000000002
+        }
+      ],
+      "gateId": "GAT-000813"
+    },
+    {
+      "id": "STR-001168",
+      "kind": "main",
+      "widthM": 8,
+      "points": [
+        {
+          "x": 11.028,
+          "y": -8.625
+        },
+        {
+          "x": 35.978000000000002,
+          "y": -30.289999999999999
+        },
+        {
+          "x": 63.015000000000001,
+          "y": -49.286000000000001
+        }
+      ],
+      "gateId": "GAT-001149"
+    },
+    {
+      "id": "STR-001169",
+      "kind": "main",
+      "widthM": 8,
+      "points": [
+        {
+          "x": 13.959,
+          "y": 1.069
+        },
+        {
+          "x": 46.780999999999999,
+          "y": 4.6539999999999999
+        },
+        {
+          "x": 79.766000000000005,
+          "y": 6.1100000000000003
+        }
+      ],
+      "gateId": "GAT-001162"
+    }
+  ],
+  "buildings": [
+    {
+      "id": "BLD-000894",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -13.097,
+        "y": 15.115
+      },
+      "localYawDeg": -49.090000000000003,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000895",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -13.097,
+        "y": -15.115
+      },
+      "localYawDeg": 49.090000000000003,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000896",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 1.391,
+        "y": -19.449999999999999
+      },
+      "localYawDeg": 94.090000000000003,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000898",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -25.044,
+        "y": 6.4749999999999996
+      },
+      "localYawDeg": -82.590000000000003,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000899",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -27.550000000000001,
+        "y": -13.012
+      },
+      "localYawDeg": 97.409999999999997,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000900",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -36.944000000000003,
+        "y": 4.9260000000000002
+      },
+      "localYawDeg": -82.590000000000003,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000901",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -39.450000000000003,
+        "y": -14.56
+      },
+      "localYawDeg": 97.409999999999997,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000902",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -48.640000000000001,
+        "y": 3.4239999999999999
+      },
+      "localYawDeg": -83.829999999999998,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001159",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -50.576999999999998,
+        "y": -15.896000000000001
+      },
+      "localYawDeg": 96.170000000000002,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001170",
+      "name": "",
+      "type": "Inn",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 13.752000000000001,
+        "y": 15.871
+      },
+      "localYawDeg": -130.91,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    }
+  ]
+}

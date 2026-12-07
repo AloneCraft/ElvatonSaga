@@ -52,8 +52,12 @@ namespace EvsWorldEdit
 		TMap<FString, int32> BuildingQuota;		// 種類の名前 → 数。入っている種類だけ変える
 		TOptional<EEvsTownLayout> Layout;
 		TOptional<int64> Seed;
+		TOptional<FString> Name;		// 町の名前（空でない・64 文字まで）
 	};
 	EVSWORLDCORE_API bool SetTown(FEvsWorldDoc& Doc, const FString& TownId, const FTownSettings& Settings, FString& OutError);
+
+	// 始めの町を指定する。町が無ければ断る。空の ID は指定を外す（生成側の決まりに戻る）。町を消すと、その町の指定は外れる。
+	EVSWORLDCORE_API bool SetStartTown(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError);
 
 	// 川の制御点を動かす。点は世界座標。端の点も動かせる（世界の外へ出す決まりは検査 CHK-12 が見る）。
 	EVSWORLDCORE_API bool MoveRiverPoint(FEvsWorldDoc& Doc, const FString& RiverId, int32 Index, const FVector2D& NewPos, FString& OutError);

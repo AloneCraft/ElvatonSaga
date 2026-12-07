@@ -265,6 +265,10 @@ bool UEvsWorldEditorSubsystem::PlaceScenarioField(FString& OutSummary, FString& 
 			Start = &Town;
 		}
 	}
+	if (!Doc.Start.TownId.IsEmpty())
+	{
+		if (const FEvsTownDef* Designated = Doc.FindTown(Doc.Start.TownId)) { Start = Designated; }	// 指定があればそれ（世界情報と同じ）
+	}
 	if (!Start)
 	{
 		OutError = TEXT("町がありません");
@@ -1078,7 +1082,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 {
 	// 中身は生成コアの EvsWorldCli（試験からも呼べる）。ここは引数を読んで、報告をファイルと記録へ出すだけ。
 	TMap<FString, FString> Args;
-	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root") })
+	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer") })
 	{
 		FString Value;
 		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
@@ -1086,9 +1090,17 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 			Args.Add(Key, Value);
 		}
 	}
+	if (FParse::Param(*Params, TEXT("dry")))
+	{
+		Args.Add(TEXT("dry"), TEXT("1"));
+	}
 	if (FParse::Param(*Params, TEXT("save")))
 	{
 		Args.Add(TEXT("save"), TEXT("1"));
+	}
+	if (FParse::Param(*Params, TEXT("allowErrors")))
+	{
+		Args.Add(TEXT("allowErrors"), TEXT("1"));
 	}
 	const FString WorldsRoot = FPaths::ProjectDir() / TEXT("WorldData");
 	if (Args.FindRef(TEXT("op")) == TEXT("papermap"))
