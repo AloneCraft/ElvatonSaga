@@ -22,11 +22,23 @@
       "connectionId": "CON-000808",
       "angleDeg": -173.21000000000001,
       "angleFixed": false
+    },
+    {
+      "id": "GAT-001149",
+      "connectionId": "CON-001147",
+      "angleDeg": -38.030000000000001,
+      "angleFixed": false
+    },
+    {
+      "id": "GAT-001162",
+      "connectionId": "CON-001160",
+      "angleDeg": 4.3799999999999999,
+      "angleFixed": false
     }
   ],
   "streets": [
     {
-      "id": "STR-000890",
+      "id": "STR-001167",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -46,58 +58,47 @@
       "gateId": "GAT-000813"
     },
     {
-      "id": "STR-000891",
-      "kind": "sub",
-      "widthM": 5,
+      "id": "STR-001168",
+      "kind": "main",
+      "widthM": 8,
       "points": [
         {
-          "x": 13.901999999999999,
-          "y": 1.655
+          "x": 11.028,
+          "y": -8.625
         },
         {
-          "x": 67.522999999999996,
-          "y": 8.0399999999999991
+          "x": 35.978000000000002,
+          "y": -30.289999999999999
+        },
+        {
+          "x": 63.015000000000001,
+          "y": -49.286000000000001
         }
       ],
-      "gateId": ""
+      "gateId": "GAT-001149"
     },
     {
-      "id": "STR-000892",
-      "kind": "sub",
-      "widthM": 5,
+      "id": "STR-001169",
+      "kind": "main",
+      "widthM": 8,
       "points": [
         {
-          "x": -1.655,
-          "y": 13.901999999999999
+          "x": 13.959,
+          "y": 1.069
         },
         {
-          "x": -8.0399999999999991,
-          "y": 67.522999999999996
+          "x": 46.780999999999999,
+          "y": 4.6539999999999999
+        },
+        {
+          "x": 79.766000000000005,
+          "y": 6.1100000000000003
         }
       ],
-      "gateId": ""
+      "gateId": "GAT-001162"
     }
   ],
   "buildings": [
-    {
-      "id": "BLD-000893",
-      "name": "",
-      "type": "Inn",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": 13.752000000000001,
-        "y": 15.871
-      },
-      "localYawDeg": -130.91,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
     {
       "id": "BLD-000894",
       "name": "",
@@ -156,25 +157,6 @@
       "worldYawDeg": 0
     },
     {
-      "id": "BLD-000897",
-      "name": "",
-      "type": "House",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": 14.737,
-        "y": -12.77
-      },
-      "localYawDeg": 139.09,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
-    {
       "id": "BLD-000898",
       "name": "",
       "type": "House",
@@ -185,7 +167,7 @@
         "y": 6.4749999999999996
       },
       "localYawDeg": -82.590000000000003,
-      "streetId": "STR-000890",
+      "streetId": "",
       "worldPos":
       {
         "x": 0,
@@ -204,7 +186,7 @@
         "y": -13.012
       },
       "localYawDeg": 97.409999999999997,
-      "streetId": "STR-000890",
+      "streetId": "",
       "worldPos":
       {
         "x": 0,
@@ -223,7 +205,7 @@
         "y": 4.9260000000000002
       },
       "localYawDeg": -82.590000000000003,
-      "streetId": "STR-000890",
+      "streetId": "",
       "worldPos":
       {
         "x": 0,
@@ -242,7 +224,7 @@
         "y": -14.56
       },
       "localYawDeg": 97.409999999999997,
-      "streetId": "STR-000890",
+      "streetId": "",
       "worldPos":
       {
         "x": 0,
@@ -261,7 +243,45 @@
         "y": 3.4239999999999999
       },
       "localYawDeg": -83.829999999999998,
-      "streetId": "STR-000890",
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001159",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -50.576999999999998,
+        "y": -15.896000000000001
+      },
+      "localYawDeg": 96.170000000000002,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001170",
+      "name": "",
+      "type": "Inn",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": 13.752000000000001,
+        "y": 15.871
+      },
+      "localYawDeg": -130.91,
+      "streetId": "",
       "worldPos":
       {
         "x": 0,
