@@ -944,7 +944,8 @@ bool FEvsGiSpellLearnAcceptTest::RunTest(const FString& Parameters)
 		Learnable.Add(Item.LearnSpell, &bAlready);
 		TestFalse(*FString::Printf(TEXT("巻物 %s の魔法は、ほかの巻物と重ならない"), *Item.Id.ToString()), bAlready);
 		TestTrue(*FString::Printf(TEXT("巻物 %s の魔法が定義にある"), *Item.Id.ToString()), Data.FindSpell(Item.LearnSpell) != nullptr);
-		TestTrue(*FString::Printf(TEXT("巻物 %s の値段は 0（売れない）"), *Item.Id.ToString()), Item.Price == 0);
+		// ギルドで売る巻物は値段がある。売らない巻物（なぞのまきもの）だけ 0（売れない）。
+		TestTrue(*FString::Printf(TEXT("巻物 %s の値段は、売らない巻物だけ 0"), *Item.Id.ToString()), (Item.Price == 0) == (Item.Id == FName(TEXT("scroll_typhoon"))));
 		TestTrue(*FString::Printf(TEXT("巻物 %s は職業を決めている"), *Item.Id.ToString()), Item.Jobs.Num() > 0);
 		for (const EEvsJob Job : Item.Jobs)
 		{

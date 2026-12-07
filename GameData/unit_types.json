@@ -3517,6 +3517,37 @@
       },
       "visualScale": 1.36,
       "evil": true
+    },
+    {
+      "id": "mon_boss_sea_serpent",
+      "name": "シーサーペント",
+      "team": "Enemy",
+      "maxHp": 2300,
+      "attack": 150,
+      "defense": 150,
+      "agility": 140,
+      "rangeM": 1.4,
+      "intervalSec": 1.3,
+      "speedM": 3.8,
+      "radiusM": 0.7,
+      "aggroM": 35,
+      "expReward": 120,
+      "goldReward": 3600,
+      "behavior": "enemy_default",
+      "originalHp": 2300,
+      "originalExp": 120,
+      "dropItem": "",
+      "poisonLevel": 0,
+      "bookNo": 0,
+      "visualShape": "Cylinder",
+      "visualColor": {
+        "r": 0.12,
+        "g": 0.36,
+        "b": 0.55,
+        "a": 1.0
+      },
+      "visualScale": 1.7,
+      "evil": true
     }
   ]
 }

@@ -389,6 +389,8 @@ struct ELVATONSAGA_API FEvsServiceDef
 	// 真なら、Location を「始めの町の広場の中心からのずれ（m）」として置く（世界のレベルに始めの町があるとき。無ければ、ふだんどおり場面の基準から）。
 	// 仮の置き場所：町ができるまで、魂の保管所を始めの町の円の中へ置くのに使う（利用者の決定 2026-12-06。DEC-231 と同じ扱い）。
 	UPROPERTY() bool AtStartTown = false;
+	// 真なら、Location を「Town の町の広場の中心からのずれ（m）」として置く（町のデータ GameData/towns.json から作った施設。EvsTownData::Build）。
+	UPROPERTY() bool AtTown = false;
 };
 
 // 状況で変わる台詞（仕様書 03.05。DEC-185）。RequiresFlag の印が立っていれば、ふだんの台詞の代わりにこれを出す。

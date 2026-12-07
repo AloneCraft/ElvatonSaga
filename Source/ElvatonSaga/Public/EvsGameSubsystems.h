@@ -6,6 +6,7 @@
 #include "EvsBehavior.h"
 #include "EvsGameRules.h"
 #include "EvsAudioTypes.h"
+#include "EvsTownData.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -29,6 +30,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	TArray<FEvsSpellDef> Spells;	// 魔法の定義（DEC-213）
 	FEvsGrowthTable Growth;			// 主人公の必要経験値と傭兵の階級の表（hero_level.json・mercenary_ranks.json。原作の値）
 	FEvsAudioFile Audio;			// 出来事 → 音、場面 → 曲、音 → ファミコン風の譜（audio.json。仕様書 17）
+	FEvsTownFile Towns;				// 町ごとの施設と品ぞろえ（towns.json。無くてもよい。世界のレベルで始めるとき、町の名前で世界の町と照合して施設を出す）
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
 	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);
@@ -51,10 +53,17 @@ public:
 	const TArray<FString>& GetLoadErrors() const { return LoadErrors; }
 	const FEvsMasterData& Get() const { return Data; }
 
+	// 場面の施設（Get().Scenario.Services）を、世界のレベルの町のデータから作った施設に差し替える／読み込んだままの仮の場面の施設に戻す。
+	// 場面を組み立てるたびに（AEvsGameMode::BuildScene）、先に戻してから、町のデータを使う世界のときだけ差し替える。
+	void SetActiveServices(const TArray<FEvsServiceDef>& Services) { Data.Scenario.Services = Services; }
+	void RestoreLoadedServices() { Data.Scenario.Services = LoadedServices; }
+	const TArray<FEvsServiceDef>& GetLoadedServices() const { return LoadedServices; }
+
 	static FString GetGameDataDirectory();
 
 private:
 	FEvsMasterData Data;
+	TArray<FEvsServiceDef> LoadedServices;	// scenario_minimal.json の services を読んだまま
 	TArray<FString> LoadErrors;
 	bool bLoaded = false;
 };
