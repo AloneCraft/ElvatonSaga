@@ -1,7 +1,7 @@
 #include "EvsVegetation.h"
 #include "EvsRng.h"
 
-// 植生の世界の決まり（G9 の立たない条件と森の濃さ）と、植生の干渉の検査（CHK-11）。置き場所は PCG が決める（EvsPcgVegetation。DEC-286）。
+// 植生の世界の決まり（G9 の立たない条件と森の濃さ）と、植生の干渉の検査（CHK-11）。置き場所は PCG が決める（EvsPcgVegetation。DEC-288）。
 // 仕様：仕様書/実装仕様/M1_レベルエディター/03_生成規則.md「G9 植生」、04_自動整合と検査.md の CHK-11。
 
 namespace
