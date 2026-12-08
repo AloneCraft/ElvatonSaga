@@ -74,6 +74,17 @@ namespace EvsDungeon
 	EVSWORLDCORE_API FVector2D BoundsCenterM(const FEvsDungeonLayout& Layout);
 	EVSWORLDCORE_API FVector2D BoundsHalfSizeM(const FEvsDungeonLayout& Layout);
 
+	// 洞窟の中の道（利用者の決定 2026-12-08「洞窟だけ道をたどる」）：仲間と敵が壁を通り抜けないよう、8m のマス目で道を探す。
+	// 範囲（並び全体の長方形）の内か外かは、マスが並びの中かで決める。
+	EVSWORLDCORE_API bool ContainsM(const FEvsDungeonLayout& Layout, const FVector2D& PosM);
+	// FromM から GoalM へ向かうとき、いま目指す点（m）。洞窟と関係ない動き（両方とも外）は GoalM のまま。
+	// 中どうし：歩けるマスを上下左右にたどる最短の道の、次のマスのまん中（同じマスなら GoalM）。
+	// 中から外：入口のマスへ向かい、入口に着いたら入口の 1 マス外へ。外から中：入口の 1 マス外へ向かい、そこからは入口のマス。
+	// 目指すマスが壁なら、そこにいちばん近い歩けるマス（同じ近さなら行・列の小さい方）。道が無ければ GoalM のまま（壁で止まる）。
+	EVSWORLDCORE_API FVector2D NextWaypointM(const FEvsDungeonLayout& Layout, const FVector2D& FromM, const FVector2D& GoalM);
+	// FromM から ToM へ動くとき、壁のマスへ入るなら、入らない向きの分だけ動く（X だけ・Y だけの順に試し、どちらも入るなら動かない）。
+	EVSWORLDCORE_API FVector2D ClampMoveM(const FEvsDungeonLayout& Layout, const FVector2D& FromM, const FVector2D& ToM);
+
 	// 中身（大きさ・マスの大きさ・位置・種・版・行）から作る指紋。同じ入力から同じ並びができたかを比べる。
 	EVSWORLDCORE_API FString Hash(const FEvsDungeonLayout& Layout);
 

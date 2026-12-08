@@ -312,6 +312,174 @@ FVector2D EvsDungeon::BoundsCenterM(const FEvsDungeonLayout& Layout)
 	return Layout.OriginM + FVector2D(-Half.X, Half.Y);
 }
 
+bool EvsDungeon::ContainsM(const FEvsDungeonLayout& Layout, const FVector2D& PosM)
+{
+	const FIntPoint C = CellAtM(Layout, PosM);
+	return C.X >= 0 && C.Y >= 0 && C.X < Layout.Width && C.Y < Layout.Height;
+}
+
+namespace
+{
+	bool InLayout(const FEvsDungeonLayout& L, const FIntPoint& C)
+	{
+		return C.X >= 0 && C.Y >= 0 && C.X < L.Width && C.Y < L.Height;
+	}
+
+	// 壁のマスなら、いちばん近い歩けるマス（チェビシェフ距離の輪を広げる。同じ輪では行・列の小さい方）。
+	bool NearestWalkable(const FEvsDungeonLayout& L, const FIntPoint& C, FIntPoint& Out)
+	{
+		if (EvsDungeon::IsWalkable(EvsDungeon::CellAt(L, C.X, C.Y)))
+		{
+			Out = C;
+			return true;
+		}
+		const int32 MaxRing = FMath::Max(L.Width, L.Height);
+		for (int32 Ring = 1; Ring <= MaxRing; ++Ring)
+		{
+			bool bFound = false;
+			int32 BestD2 = MAX_int32;
+			for (int32 Y = C.Y - Ring; Y <= C.Y + Ring; ++Y)
+			{
+				for (int32 X = C.X - Ring; X <= C.X + Ring; ++X)
+				{
+					if (FMath::Max(FMath::Abs(X - C.X), FMath::Abs(Y - C.Y)) != Ring || !EvsDungeon::IsWalkable(EvsDungeon::CellAt(L, X, Y)))
+					{
+						continue;
+					}
+					const int32 D2 = FMath::Square(X - C.X) + FMath::Square(Y - C.Y);
+					if (D2 < BestD2)
+					{
+						BestD2 = D2;
+						Out = FIntPoint(X, Y);
+						bFound = true;
+					}
+				}
+			}
+			if (bFound)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+FVector2D EvsDungeon::NextWaypointM(const FEvsDungeonLayout& L, const FVector2D& FromM, const FVector2D& GoalM)
+{
+	const TArray<FIntPoint> Entrances = FindCells(L, Entrance);
+	if (Entrances.Num() != 1 || L.CellM <= 0.0)
+	{
+		return GoalM;
+	}
+	const FIntPoint In = Entrances[0];
+	const FIntPoint FromCell = CellAtM(L, FromM);
+	const FIntPoint GoalCell = CellAtM(L, GoalM);
+	const bool bFromIn = InLayout(L, FromCell);
+	const bool bGoalIn = InLayout(L, GoalCell);
+	if (!bFromIn && !bGoalIn)
+	{
+		return GoalM;
+	}
+	// 入口の 1 マス外（入口の隣で、並びの外にあるマス）。
+	FIntPoint Outside = In + FIntPoint(0, 1);
+	for (const FIntPoint Step : { FIntPoint(0, 1), FIntPoint(0, -1), FIntPoint(1, 0), FIntPoint(-1, 0) })
+	{
+		if (!InLayout(L, In + Step))
+		{
+			Outside = In + Step;
+			break;
+		}
+	}
+	const FVector2D OutsideM = CellCenterM(L, Outside);
+	if (!bFromIn)
+	{
+		// 外から中へ：入口の 1 マス外へ寄ってから、入口へ。
+		return FVector2D::Distance(FromM, OutsideM) <= L.CellM * 0.5 ? CellCenterM(L, In) : OutsideM;
+	}
+	FIntPoint Start;
+	if (!NearestWalkable(L, FromCell, Start))
+	{
+		return GoalM;
+	}
+	if (Start != FromCell)
+	{
+		return CellCenterM(L, Start);	// 壁の中にいる（押し合いなどで入った）ときは、近い床へ出る
+	}
+	FIntPoint Target;
+	if (!bGoalIn)
+	{
+		if (FromCell == In)
+		{
+			return OutsideM;	// 入口に着いたので、入口の外へ出る（そこからは外の目標へまっすぐ）
+		}
+		Target = In;
+	}
+	else if (!NearestWalkable(L, GoalCell, Target))
+	{
+		return GoalM;
+	}
+	if (Target == FromCell)
+	{
+		return bGoalIn && Target == GoalCell ? GoalM : CellCenterM(L, Target);
+	}
+	// 目指すマスからの歩く距離を求め、いまのマスの隣でいちばん近いものへ進む。
+	TMap<FIntPoint, int32> Dist;
+	TArray<FIntPoint> Queue = { Target };
+	Dist.Add(Target, 0);
+	const FIntPoint Steps[] = { FIntPoint(0, -1), FIntPoint(1, 0), FIntPoint(0, 1), FIntPoint(-1, 0) };
+	for (int32 Head = 0; Head < Queue.Num() && !Dist.Contains(FromCell); ++Head)
+	{
+		const FIntPoint Now = Queue[Head];
+		for (const FIntPoint& Step : Steps)
+		{
+			const FIntPoint Next = Now + Step;
+			if (!Dist.Contains(Next) && IsWalkable(CellAt(L, Next.X, Next.Y)))
+			{
+				Dist.Add(Next, Dist[Now] + 1);
+				Queue.Add(Next);
+			}
+		}
+	}
+	const int32* Here = Dist.Find(FromCell);
+	if (!Here)
+	{
+		return GoalM;	// 道が無い（壁で止まる）
+	}
+	for (const FIntPoint& Step : Steps)
+	{
+		const int32* D = Dist.Find(FromCell + Step);
+		if (D && *D == *Here - 1)
+		{
+			return CellCenterM(L, FromCell + Step);
+		}
+	}
+	return GoalM;
+}
+
+FVector2D EvsDungeon::ClampMoveM(const FEvsDungeonLayout& L, const FVector2D& FromM, const FVector2D& ToM)
+{
+	auto Blocked = [&L](const FVector2D& P)
+	{
+		const FIntPoint C = CellAtM(L, P);
+		return InLayout(L, C) && !IsWalkable(CellAt(L, C.X, C.Y));
+	};
+	if (!Blocked(ToM) || Blocked(FromM))
+	{
+		return ToM;	// 壁の中から出る動きは止めない（閉じ込めない）
+	}
+	const FVector2D OnlyX(ToM.X, FromM.Y);
+	if (!Blocked(OnlyX))
+	{
+		return OnlyX;
+	}
+	const FVector2D OnlyY(FromM.X, ToM.Y);
+	if (!Blocked(OnlyY))
+	{
+		return OnlyY;
+	}
+	return FromM;
+}
+
 FString EvsDungeon::Hash(const FEvsDungeonLayout& Layout)
 {
 	FString Text = FString::Printf(TEXT("D|%s|%d|%d|%lld|%lld|%lld|%d|%d\n"), *Layout.Id, Layout.Width, Layout.Height,

@@ -5422,6 +5422,7 @@ void AEvsGameMode::SpawnDungeons()
 	}
 	const FEvsMasterData& Data = Master->Get();
 	const auto GroundZ = [Ground](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : 0.0; };
+	TArray<FEvsDungeonLayout> Placed;
 	for (int32 Index = 0; Index < Data.Scenario.Dungeons.Num() && Index < Data.Dungeons.Num(); ++Index)
 	{
 		const FEvsScenarioDungeonDef& Def = Data.Scenario.Dungeons[Index];
@@ -5435,6 +5436,7 @@ void AEvsGameMode::SpawnDungeons()
 			Actor->Build(Layout, GroundZ);
 			DungeonActors.Add(Actor);
 		}
+		Placed.Add(Layout);
 		// 輪・ステップの範囲は並び全体の長方形（円だと角の外まで中になる）。
 		EvsTravel::FDungeonSite Site;
 		Site.Id = Def.Id;
@@ -5443,6 +5445,11 @@ void AEvsGameMode::SpawnDungeons()
 		TravelDungeons.Add(Site);
 		UE_LOG(LogEvsGame, Display, TEXT("ダンジョン %s を組み立てました：%d×%d マス・種 %d・入口 (%.0f, %.0f) m"),
 			*Def.Id.ToString(), Layout.Width, Layout.Height, Layout.Seed, ScenarioOrigin.X + Def.Entrance.X, ScenarioOrigin.Y + Def.Entrance.Y);
+	}
+	// 仲間と敵は、洞窟の中では歩けるマスをたどり、壁を通り抜けない（利用者の決定「洞窟だけ道をたどる」）。
+	if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		DungeonUnits->SetDungeons(Placed);
 	}
 }
 

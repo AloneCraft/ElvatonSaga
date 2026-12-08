@@ -626,7 +626,8 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const double Now = Context.GetWorld()->GetTimeSeconds();
 
 	const bool bAllySpells = Units->AreAllySpellsAllowed();
-	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, &LeaderForward, Ground, bHasTerrain, DeltaTime, Now, bAllySpells](FMassExecutionContext& ChunkContext)
+	const TArray<FEvsDungeonLayout>& Dungeons = Units->GetDungeons();
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, &LeaderForward, Ground, bHasTerrain, DeltaTime, Now, bAllySpells, &Dungeons](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FEvsMoveFragment> MoveList = ChunkContext.GetMutableFragmentView<FEvsMoveFragment>();
@@ -672,13 +673,15 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				Action = bBuffReady ? EEvsAction::HoldPosition : EEvsAction::AttackNearest;
 			}
 
-			// 行動から、向かう先と、止まる距離を決める。
+			// 行動から、向かう先と、止まる距離を決める。Goal は向かう点（離れる動きには無い）。洞窟の中の道に使う。
 			FVector2D Desired = FVector2D::ZeroVector;
+			FVector2D Goal = FVector2D(Location);
 			switch (Action)
 			{
 			case EEvsAction::CastSpell:
 				if (Target.bHasTarget && Target.DistanceCm > EvsTrait::CastApproachCm(Spell.RangeCm, Trait.SpellStartCm))
 				{
+					Goal = FVector2D(Target.TargetLocation);
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
 				break;
@@ -696,6 +699,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			case EEvsAction::AttackWeakest:
 				if (Target.bHasTarget && Target.DistanceCm > Stat.RangeCm * 0.8f)
 				{
+					Goal = FVector2D(Target.TargetLocation);
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
 				else if (Target.bHasTarget && Stat.RangeCm >= RangedMinRangeCm && Stat.MeleeAttack <= 0.f && Target.DistanceCm < Stat.RangeCm * 0.4f && !Trait.bSonic)
@@ -711,6 +715,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				const FEvsPerceptionFragment& Perception = PerceptionList[It];
 				if (Perception.bHasWeakAlly && Perception.WeakestAllyDistanceCm > Stat.RangeCm * 0.8f)
 				{
+					Goal = FVector2D(Perception.WeakestAllyLocation);
 					Desired = FVector2D(Perception.WeakestAllyLocation - Location).GetSafeNormal() * Speed;
 				}
 				break;
@@ -721,6 +726,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				const FEvsPerceptionFragment& Perception = PerceptionList[It];
 				if (Perception.bHasAfflictedAlly && Perception.AfflictedAllyDistanceCm > Stat.RangeCm * 0.8f)
 				{
+					Goal = FVector2D(Perception.AfflictedAllyLocation);
 					Desired = FVector2D(Perception.AfflictedAllyLocation - Location).GetSafeNormal() * Speed;
 				}
 				break;
@@ -733,6 +739,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				const double Dist = ToSlot.Size();
 				if (Dist > 60.0)
 				{
+					Goal = Slot;
 					Desired = ToSlot / Dist * Speed * FMath::Min(1.0, Dist / 200.0);
 				}
 				break;
@@ -749,7 +756,27 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				const FVector2D ToHome = FVector2D(Trait.Home - Location);
 				if (ToHome.Size() > 100.0)
 				{
+					Goal = FVector2D(Trait.Home);
 					Desired = ToHome.GetSafeNormal() * Speed;
+				}
+			}
+
+			// 洞窟の中と出入りでは、向かう点の代わりに、歩けるマスをたどる道の次の点へ向かう（壁を抜けない）。
+			if (Dungeons.Num() > 0 && !Desired.IsNearlyZero() && !Goal.Equals(FVector2D(Location)))
+			{
+				const FVector2D FromM = FVector2D(Location) * 0.01;
+				const FVector2D GoalM = Goal * 0.01;
+				for (const FEvsDungeonLayout& Dungeon : Dungeons)
+				{
+					if (EvsDungeon::ContainsM(Dungeon, FromM) || EvsDungeon::ContainsM(Dungeon, GoalM))
+					{
+						const FVector2D WayM = EvsDungeon::NextWaypointM(Dungeon, FromM, GoalM);
+						if (!WayM.Equals(GoalM))
+						{
+							Desired = (WayM - FromM).GetSafeNormal() * Desired.Size();
+						}
+						break;
+					}
 				}
 			}
 
@@ -786,7 +813,29 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			FEvsMoveFragment& Move = MoveList[It];
 			const FVector DesiredVelocity(Desired.X, Desired.Y, 0.0);
 			Move.Velocity = FMath::Lerp(Move.Velocity, DesiredVelocity, FMath::Min(1.f, DeltaTime * 8.f));
-			Location += Move.Velocity * DeltaTime;
+			FVector Next = Location + Move.Velocity * DeltaTime;
+			// 洞窟の壁のマスへは入らない（壁に沿って滑る）。止めた分は速さからも除く（押し続けて壁に食い込まない）。
+			for (const FEvsDungeonLayout& Dungeon : Dungeons)
+			{
+				const FVector2D FromM = FVector2D(Location) * 0.01;
+				const FVector2D ToM = FVector2D(Next) * 0.01;
+				if (EvsDungeon::ContainsM(Dungeon, FromM) || EvsDungeon::ContainsM(Dungeon, ToM))
+				{
+					const FVector2D ClampedM = EvsDungeon::ClampMoveM(Dungeon, FromM, ToM);
+					if (!ClampedM.Equals(ToM))
+					{
+						Next.X = ClampedM.X * 100.0;
+						Next.Y = ClampedM.Y * 100.0;
+						if (DeltaTime > 0.f)
+						{
+							Move.Velocity.X = (Next.X - Location.X) / DeltaTime;
+							Move.Velocity.Y = (Next.Y - Location.Y) / DeltaTime;
+						}
+					}
+					break;
+				}
+			}
+			Location = Next;
 			if (bHasTerrain)
 			{
 				Location.Z = Ground->GetGroundZ(Location.X, Location.Y);
