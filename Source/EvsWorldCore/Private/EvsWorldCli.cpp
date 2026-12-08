@@ -4,6 +4,7 @@
 #include "EvsWorldDirty.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
+#include "EvsEnemyPlacement.h"
 #include "EvsWorldEnemies.h"
 #include "EvsWorldFix.h"
 #include "EvsWorldGen.h"
@@ -578,6 +579,71 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
+	if (Op == TEXT("placeEnemies"))
+	{
+		// 図鑑の敵の群れを街道ぞいへ自動で置き、enemies.json に書く（DEC-286）。表は rules=<パス>（既定は GameData/world_enemy_plan.json）。
+		// 手で置いた群れを消さないよう、群れがある世界は replace を付けたときだけ置き直す。dry なら保存しない。
+		const FString RulesPath = Args.Contains(TEXT("rules")) ? Args.FindRef(TEXT("rules")) : EvsEnemyPlacement::DefaultRulesPath();
+		FEvsEnemyPlacementRules Rules;
+		FString RulesError;
+		if (!EvsEnemyPlacement::ReadRules(RulesPath, Rules, RulesError))
+		{
+			return Fail(2, RulesError);
+		}
+		if (Doc.Enemies.Groups.Num() > 0 && !Args.Contains(TEXT("replace")))
+		{
+			return Fail(2, FString::Printf(TEXT("世界 %s には群れが %d あります。置き直すときは replace を付けてください"), *WorldId, Doc.Enemies.Groups.Num()));
+		}
+		FEvsGenPlan Plan;
+		FEvsWorldDoc Completed = Doc;
+		EvsWorldComplete::CompleteAndPlan(Completed, Plan);
+		const FEvsGenTerrain Final(Completed.MakeTerrainSampler(), Plan);
+		const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Completed, Plan, Final);
+		const FEvsEnemyPlacementResult Placed = EvsEnemyPlacement::Place(Completed, Plan, Grid, Rules);
+		Doc.Enemies.Groups.Reset();
+		TArray<TSharedPtr<FJsonValue>> SkipLog;
+		for (const FEvsEnemyPlacementSkip& S : Placed.Skipped)
+		{
+			TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+			Entry->SetStringField(TEXT("where"), S.Where);
+			Entry->SetStringField(TEXT("reason"), S.Reason);
+			SkipLog.Add(MakeShared<FJsonValueObject>(Entry));
+			R.Messages.Add(FString::Printf(TEXT("置かなかった：%s（%s）"), *S.Where, *S.Reason));
+		}
+		for (const FEvsWorldEnemyGroup& G : Placed.Groups)
+		{
+			FString NewId, AddError;
+			if (!EvsWorldEdit::AddEnemyGroup(Doc, G.UnitType, G.Count, G.Center, G.SpreadM, NewId, AddError))
+			{
+				return Fail(2, FString::Printf(TEXT("群れを足せません（%s・%d 体）：%s"), *G.UnitType, G.Count, *AddError));
+			}
+		}
+		R.Report->SetArrayField(TEXT("skipped"), SkipLog);
+		R.Report->SetNumberField(TEXT("groups"), Doc.Enemies.Groups.Num());
+		const FEvsGenPlan FinalPlan = EvsWorldGen::BuildPlan(Doc);
+		const int32 Errors = EvsCliCheck(Doc, FinalPlan, R.Report);
+		const bool bDry = Args.Contains(TEXT("dry"));
+		bool bSaved = false;
+		if (!bDry && Errors == 0)
+		{
+			if (EvsCliIsProtected(WorldId))
+			{
+				return Fail(2, TEXT("正本の T1 へは保存しません（dry を付けてください）"));
+			}
+			TArray<FString> SaveErrors;
+			if (!EvsWorldDocIO::Save(Dir, Doc, SaveErrors))
+			{
+				return Fail(2, TEXT("保存できません：") + FString::Join(SaveErrors, TEXT(" / ")));
+			}
+			bSaved = true;
+		}
+		R.Report->SetBoolField(TEXT("saved"), bSaved);
+		R.Messages.Add(FString::Printf(TEXT("世界 %s：敵の群れ %d を置き、%d か所は置かなかった。検査の誤り %d。%s"), *WorldId, Doc.Enemies.Groups.Num(), Placed.Skipped.Num(), Errors,
+			bSaved ? TEXT("保存した") : (bDry ? TEXT("dry のため保存しない") : TEXT("誤りがあるので保存しない"))));
+		R.ExitCode = Errors == 0 ? 0 : 1;
+		return R;
+	}
+
 	if (Op == TEXT("bench"))
 	{
 		TSharedPtr<FJsonObject> Times = MakeShared<FJsonObject>();
@@ -606,5 +672,5 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
-	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・bench）"), *Op));
+	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeEnemies・bench）"), *Op));
 }

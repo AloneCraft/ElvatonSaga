@@ -66,20 +66,33 @@ bool FEvsEgsSourceRuleTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("出どころの名前（場面）"), FString(SourceName(Source)), FString(TEXT("仮の場面の敵の群れ")));
 	}
 
-	// 世界の群れが 1 つでもあれば、世界の群れだけを使う。場面の群れは出さない。中心は世界座標のまま。
+	// 世界の群れと場面の群れの両方があれば、両方を出す（DEC-287）。世界の群れが先で、中心は世界座標のまま。
 	{
 		TArray<FEvsWorldEnemyGroup> World;
 		World.Add(EgsWorldGroup(TEXT("ENM-000001"), TEXT("mon_005"), 4, -250.0, 300.0, 6.0));
 		const ESource Source = Resolve(World, Scenario, Origin, Out);
-		TestTrue(TEXT("世界の群れがあれば、それを使う"), Source == ESource::World);
-		TestEqual(TEXT("世界の群れの数だけ出る（場面の群れは足さない）"), Out.Num(), 1);
-		if (Out.Num() == 1)
+		TestTrue(TEXT("両方あれば、両方を使う"), Source == ESource::Both);
+		TestEqual(TEXT("世界の群れ 1 と場面の群れ 2 が出る"), Out.Num(), 3);
+		if (Out.Num() == 3)
 		{
+			TestTrue(TEXT("世界の群れには世界の印がある"), Out[0].bFromWorld);
+			TestTrue(TEXT("場面の群れには世界の印が無い"), !Out[1].bFromWorld && !Out[2].bFromWorld);
+			TestTrue(TEXT("場面の群れの中心には、場面の中心を足す"), Out[1].CenterM.Equals(FVector2D(1120.0, -460.0)));
 			TestTrue(TEXT("種類"), Out[0].UnitType == FName(TEXT("mon_005")));
 			TestEqual(TEXT("数"), Out[0].Count, 4);
 			TestTrue(TEXT("中心は世界座標のまま（場面の中心を足さない）"), Out[0].CenterM.Equals(FVector2D(-250.0, 300.0)));
 			TestTrue(TEXT("散らばり"), FMath::IsNearlyEqual(Out[0].SpreadM, 6.f));
 		}
+		TestEqual(TEXT("出どころの名前（両方）"), FString(SourceName(Source)), FString(TEXT("世界の文書と仮の場面の敵の群れ")));
+	}
+
+	// 世界の群れだけなら、世界の群れだけ。
+	{
+		TArray<FEvsWorldEnemyGroup> World;
+		World.Add(EgsWorldGroup(TEXT("ENM-000001"), TEXT("mon_005"), 4, -250.0, 300.0, 6.0));
+		const ESource Source = Resolve(World, TArray<FEvsEnemyGroupDef>(), Origin, Out);
+		TestTrue(TEXT("場面の群れが無ければ、世界の群れだけ"), Source == ESource::World);
+		TestEqual(TEXT("世界の群れ 1"), Out.Num(), 1);
 		TestEqual(TEXT("出どころの名前（世界）"), FString(SourceName(Source)), FString(TEXT("世界の文書の敵の群れ")));
 	}
 
@@ -96,7 +109,7 @@ bool FEvsEgsSourceRuleTest::RunTest(const FString& Parameters)
 		World.Add(EgsWorldGroup(TEXT("ENM-000001"), TEXT("mon_005"), 4, 0.0, 0.0, 6.0));
 		World.Add(EgsWorldGroup(TEXT("ENM-000002"), TEXT("mon_001"), 2, 10.0, 10.0, 0.0));
 		Resolve(World, Scenario, Origin, Out);
-		TestEqual(TEXT("世界の群れ 2 つ"), Out.Num(), 2);
+		TestEqual(TEXT("世界の群れ 2 つと場面の群れ 2 つ"), Out.Num(), 4);
 		Resolve(TArray<FEvsWorldEnemyGroup>(), Scenario, Origin, Out);
 		TestEqual(TEXT("次の呼び出しで、前の結果が消える"), Out.Num(), 2);
 		TestTrue(TEXT("場面の群れに切り替わっている"), Out[0].UnitType == FName(TEXT("mon_001")));
@@ -104,7 +117,7 @@ bool FEvsEgsSourceRuleTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 遊びの中：世界情報に群れが無ければ場面の群れ、あれば世界の群れで、敵を出す。
+// 遊びの中：世界情報に群れが無ければ場面の群れ、あれば世界の群れと場面の群れの両方で、敵を出す（DEC-287）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEgsSourceInGameTest, "Evs.Game.WorldEnemies.InGame", EgsFlags)
 bool FEvsEgsSourceInGameTest::RunTest(const FString& Parameters)
 {
@@ -129,7 +142,7 @@ bool FEvsEgsSourceInGameTest::RunTest(const FString& Parameters)
 		Wrapper.DestroyTestWorld(true);
 	}
 
-	// (2) 世界のレベルの世界情報に群れがある：世界の群れだけを使う。
+	// (2) 世界のレベルの世界情報に群れがある：世界の群れと場面の群れの両方を使う。
 	{
 		FTestWorldWrapper Wrapper;
 		if (!TestTrue(TEXT("ゲーム用のワールドを作れる（世界情報つき）"), Wrapper.CreateTestWorld(EWorldType::Game)))
@@ -161,8 +174,9 @@ bool FEvsEgsSourceInGameTest::RunTest(const FString& Parameters)
 			AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
 			if (TestNotNull(TEXT("進行役"), GameMode))
 			{
-				TestTrue(TEXT("世界の文書の群れがあれば、それを使う"), GameMode->GetEnemySource() == EvsEnemySource::ESource::World);
-				TestEqual(TEXT("出した群れの数が、世界の群れの数と同じ（場面の群れは足さない）"), GameMode->GetEnemyGroupCount(), 2);
+				const bool bScenario = Master->Get().Scenario.EnemyGroups.Num() > 0;
+				TestTrue(TEXT("世界の文書の群れがあれば、場面の群れと両方を使う"), GameMode->GetEnemySource() == (bScenario ? EvsEnemySource::ESource::Both : EvsEnemySource::ESource::World));
+				TestEqual(TEXT("出した群れの数が、世界の群れ 2 と場面の群れの数の和"), GameMode->GetEnemyGroupCount(), 2 + Master->Get().Scenario.EnemyGroups.Num());
 			}
 		}
 		Wrapper.ForwardErrorMessages(this);

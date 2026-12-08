@@ -1085,8 +1085,9 @@ namespace EvsEnemySource
 {
 	enum class ESource : uint8
 	{
-		Scenario,	// 仮の場面の群れ（中心は場面の中心からの差）
-		World,		// 世界の文書の群れ（中心は世界座標）
+		Scenario,	// 仮の場面の群れだけ（中心は場面の中心からの差）
+		World,		// 世界の文書の群れだけ（中心は世界座標）
+		Both,		// 世界の文書の群れと仮の場面の群れの両方（DEC-287）
 	};
 
 	// 出す群れ 1 つ。中心は世界座標（m）。
@@ -1097,9 +1098,11 @@ namespace EvsEnemySource
 		FVector2D CenterM = FVector2D::ZeroVector;
 		float SpreadM = 10.f;
 		FVector2D PackSeedBase = FVector2D::ZeroVector;	// 群れの数を決める種の元（場面の群れは書いてある中心のまま。数の決まりを今までと変えないため）
+		bool bFromWorld = false;	// 世界の文書の群れか
 	};
 
-	// どちらを使うか決め、出す群れの一覧（OutGroups）を作る。ScenarioOrigin は場面の中心（m。場面の群れだけに足す）。
+	// 出す群れの一覧（OutGroups）を作る。世界の文書の群れを先に、仮の場面の群れを後に、どちらも出す（DEC-287。DEC-277 の「どちらか一方」を置き換えた）。
+	// 戻り値は、どちらの群れがあったか。ScenarioOrigin は場面の中心（m。場面の群れだけに足す）。
 	ELVATONSAGA_API ESource Resolve(const TArray<FEvsWorldEnemyGroup>& WorldGroups, const TArray<FEvsEnemyGroupDef>& ScenarioGroups, const FVector2D& ScenarioOrigin, TArray<FPlacedGroup>& OutGroups);
 	ELVATONSAGA_API const TCHAR* SourceName(ESource Source);
 }
