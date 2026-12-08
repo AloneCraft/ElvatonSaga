@@ -6,6 +6,7 @@
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGCreatePointsGrid.h"
 #include "Elements/PCGTransformPoints.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EvsRng.h"
 #include "GameFramework/Actor.h"
@@ -207,7 +208,7 @@ bool EvsPcgVegetation::GenerateTile(UWorld* World, const TSharedRef<const EvsVeg
 		Subsystem->Tick(1.f / 30.f);
 		FTSTicker::GetCoreTicker().Tick(1.f / 30.f);
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-		FPlatformProcess::Sleep(0.001f);
+		FPlatformProcess::Sleep(0.0f);	// 別のスレッドの作業へ譲る
 		++Steps;
 	}
 	UE_LOG(LogTemp, Display, TEXT("PCG の植生：タイル (%d, %d) を %d 回・%.2f 秒で作った"), Tile.X, Tile.Y, Steps, FPlatformTime::Seconds() - StartSeconds);
@@ -285,4 +286,95 @@ bool EvsPcgVegetation::GenerateWorld(UWorld* World, const TSharedRef<const EvsVe
 		}
 	}
 	return true;
+}
+
+namespace
+{
+	// 種類ごとの素材（MAE Beech Forest の中の名前）。
+	struct FEvsVegMeshSet
+	{
+		const TCHAR* Folder;
+		TArray<const TCHAR*> Names;
+	};
+	const FEvsVegMeshSet& EvsVegMeshes(uint8 Kind)
+	{
+		static const FEvsVegMeshSet Sets[EvsVegetation::KindCount] = {
+			{ TEXT("Trees"), { TEXT("SM_Beech_Tree_a"), TEXT("SM_Beech_Tree_b"), TEXT("SM_Beech_Tree_c"), TEXT("SM_Beech_Tree_d"),
+				TEXT("SM_Beech_Tree_e"), TEXT("SM_Beech_Tree_f"), TEXT("SM_Beech_Tree_g"), TEXT("SM_Beech_Tree_h") } },
+			{ TEXT("Trees"), { TEXT("SM_Beech_Tree_sapling_a"), TEXT("SM_Beech_Tree_sapling_b"), TEXT("SM_BeechTree_Seedling_group") } },
+			{ TEXT("Rocks"), { TEXT("SM_Mossy_Rock_a"), TEXT("SM_Mossy_Rock_b"), TEXT("SM_Mossy_Rock_c"), TEXT("SM_Mossy_Rock_d"),
+				TEXT("SM_Mossy_Rock_e"), TEXT("SM_Mossy_Rock_f"), TEXT("SM_Mossy_Rock_g") } },
+			{ TEXT("Logs"), { TEXT("SM_Dead_BeechTree_a") } },
+			{ TEXT("Groundplants"), { TEXT("SM_Butterbur_a"), TEXT("SM_Butterbur_b"), TEXT("SM_Coltsfoot_a"), TEXT("SM_Coltsfoot_b"),
+				TEXT("SM_Green_Hellebore_a"), TEXT("SM_Green_Hellebore_b"), TEXT("SM_Male_Fern_a"), TEXT("SM_Male_Fern_b") } },
+		};
+		return Sets[FMath::Clamp<int32>(Kind, 0, EvsVegetation::KindCount - 1)];
+	}
+
+	UStaticMesh* EvsVegLoadMesh(const FEvsVegMeshSet& Set, int32 Index)
+	{
+		const TCHAR* Name = Set.Names[Index];
+		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/MAEBeechForest/Meshes/%s/%s.%s"), Set.Folder, Name, Name), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	}
+}
+
+bool EvsPcgVegetation::HasAssetPack()
+{
+	return EvsVegLoadMesh(EvsVegMeshes(EvsVegetation::KindTree), 0) != nullptr;
+}
+
+TArray<AEvsGeneratedActor::FVegLayer> EvsPcgVegetation::MakeLayers(const TArray<FEvsVegInstance>& Instances, TFunctionRef<double(const FVector2D&)> HeightM)
+{
+	TArray<AEvsGeneratedActor::FVegLayer> Layers;
+	TMap<FString, int32> LayerOf;	// 層の名前 → 番号
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	for (const FEvsVegInstance& V : Instances)
+	{
+		const FEvsVegMeshSet& Set = EvsVegMeshes(V.Kind);
+		// 素材は位置から決まる数で選ぶ（同じ位置なら毎回同じ素材）。
+		const uint64 H = EvsRng::Hash(EvsRng::HashString(TEXT("veg_mesh")), static_cast<uint64>(FMath::RoundToInt64(V.PosM.X * 100.0)),
+			static_cast<uint64>(FMath::RoundToInt64(V.PosM.Y * 100.0)), static_cast<uint64>(V.Kind));
+		const int32 Variant = static_cast<int32>(H % static_cast<uint64>(Set.Names.Num()));
+		UStaticMesh* Mesh = EvsVegLoadMesh(Set, Variant);
+		const bool bFallback = Mesh == nullptr;
+		const double Z = HeightM(V.PosM) * 100.0;
+		const FRotator Rot(0.0, V.YawDeg, 0.0);
+		FTransform Transform;
+		if (!bFallback)
+		{
+			Transform = FTransform(Rot, FVector(V.PosM.X * 100.0, V.PosM.Y * 100.0, Z), FVector(V.Scale));
+		}
+		else if (V.Kind == EvsVegetation::KindTree)
+		{
+			Mesh = Cone;	// 高さ 8m・幅 4m の円錐（基本形は 1m の大きさで、中心が原点）
+			Transform = FTransform(Rot, FVector(V.PosM.X * 100.0, V.PosM.Y * 100.0, Z + 400.0 * V.Scale), FVector(4.0 * V.Scale, 4.0 * V.Scale, 8.0 * V.Scale));
+		}
+		else
+		{
+			Mesh = Sphere;	// 直径 1.2m（岩・倒木は 1.5m）の球の下半分を地面に埋める
+			const double D = (V.Kind == EvsVegetation::KindRock || V.Kind == EvsVegetation::KindLog) ? 1.5 : 1.2;
+			Transform = FTransform(Rot, FVector(V.PosM.X * 100.0, V.PosM.Y * 100.0, Z), FVector(D * V.Scale));
+		}
+		if (!Mesh)
+		{
+			continue;
+		}
+		const FString Name = FString::Printf(TEXT("Veg_%d_%s"), V.Kind, *Mesh->GetName());
+		int32* Found = LayerOf.Find(Name);
+		if (!Found)
+		{
+			AEvsGeneratedActor::FVegLayer Layer;
+			Layer.Name = FName(*Name);
+			Layer.Mesh = Mesh;
+			Layer.bCollision = V.Kind == EvsVegetation::KindTree || V.Kind == EvsVegetation::KindRock || V.Kind == EvsVegetation::KindLog;
+			Layer.bTint = bFallback;
+			Layer.Color = V.Kind == EvsVegetation::KindTree ? FLinearColor(0.10f, 0.30f, 0.10f)
+				: (V.Kind == EvsVegetation::KindRock ? FLinearColor(0.40f, 0.40f, 0.38f)
+				: (V.Kind == EvsVegetation::KindLog ? FLinearColor(0.35f, 0.25f, 0.15f) : FLinearColor(0.20f, 0.40f, 0.12f)));
+			Found = &LayerOf.Add(Name, Layers.Add(Layer));
+		}
+		Layers[*Found].Instances.Add(Transform);
+	}
+	return Layers;
 }

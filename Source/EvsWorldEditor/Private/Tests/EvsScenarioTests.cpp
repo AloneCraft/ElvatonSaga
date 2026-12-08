@@ -31,6 +31,7 @@
 #include "EvsHandleActor.h"
 #include "EvsPassageCheck.h"
 #include "EvsVegetation.h"
+#include "EvsPcgVegetation.h"
 #include "EvsWorldActors.h"
 #include "EvsWorldApplier.h"
 #include "EvsWorldCheck.h"
@@ -129,18 +130,25 @@ namespace EvsScnTest
 		return Count;
 	}
 
-	// 計画（生成コアの結果）のうち、中心 C から半径 R［m］の円の中にある植生の数。
-	int32 CountPlannedVegetation(const FEvsWorldDoc& Doc, const FVector2D& C, double R)
+	// 文書から PCG で作り直した植生（EvsPcgVegetation）のうち、中心 C から半径 R［m］の円の中にある数。円に重なるタイルだけを作る。
+	int32 CountPlannedVegetation(UWorld* World, const FEvsWorldDoc& Doc, const FVector2D& C, double R)
 	{
 		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 		const FEvsGenTerrain Terrain(Doc.MakeTerrainSampler(), Plan);
-		const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+		const TSharedRef<const EvsVegetation::FRules> Rules = MakeShared<EvsVegetation::FRules>(Doc, Plan, Terrain);
 		int32 Count = 0;
-		for (const TPair<FIntPoint, TArray<FEvsVegInstance>>& Pair : Veg.Tiles)
+		const double TileM = EvsVegetation::TileM;
+		for (int32 TX = FMath::FloorToInt32((C.X - R) / TileM); TX <= FMath::FloorToInt32((C.X + R) / TileM); ++TX)
 		{
-			for (const FEvsVegInstance& V : Pair.Value)
+			for (int32 TY = FMath::FloorToInt32((C.Y - R) / TileM); TY <= FMath::FloorToInt32((C.Y + R) / TileM); ++TY)
 			{
-				Count += FVector2D::Distance(V.PosM, C) < R ? 1 : 0;
+				TArray<FEvsVegInstance> List;
+				FString Error;
+				EvsPcgVegetation::GenerateTile(World, Rules, Doc.World.Seed, FIntPoint(TX, TY), List, Error);
+				for (const FEvsVegInstance& V : List)
+				{
+					Count += FVector2D::Distance(V.PosM, C) < R ? 1 : 0;
+				}
 			}
 		}
 		return Count;
@@ -781,8 +789,8 @@ bool FEvsScnS03Test::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("旧位置（町 C の円の内側 %d 点）の高さが Base に戻る（最大の差 %.3fm）"), static_cast<int32>(UE_ARRAY_COUNT(Offsets)), WorstBase), WorstBase <= 0.05);
 
-	// 旧位置に植生が戻る。レベルの植生の数が、計画（EvsVegetation）の数と一致し、1 本以上ある。
-	const int32 VegPlanned = CountPlannedVegetation(S.Doc(), OldCenter, TownCBefore.RadiusM - 2.0);
+	// 旧位置に植生が戻る。レベルの植生の数が、文書から PCG で作り直した数と一致し、1 本以上ある。
+	const int32 VegPlanned = CountPlannedVegetation(S.World, S.Doc(), OldCenter, TownCBefore.RadiusM - 2.0);
 	const int32 VegLevel = CountLevelVegetation(S.World, OldCenter, TownCBefore.RadiusM - 2.0);
 	TestTrue(FString::Printf(TEXT("旧位置に植生が戻る（計画 %d 本）"), VegPlanned), VegPlanned > 0);
 	TestEqual(TEXT("旧位置のレベルの植生の数が、計画と一致する"), VegLevel, VegPlanned);

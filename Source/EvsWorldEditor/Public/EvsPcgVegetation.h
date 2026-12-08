@@ -4,6 +4,7 @@
 #include "PCGSettings.h"
 #include "PCGElement.h"
 #include "EvsVegetation.h"
+#include "EvsWorldActors.h"
 #include "EvsPcgVegetation.generated.h"
 
 // 植生と小物を、エンジンの PCG（手続き生成の機能）で置く（利用者の決定 2026-12-08「全部 PCG に任せる」）。
@@ -59,4 +60,11 @@ namespace EvsPcgVegetation
 
 	// タイルの種（世界の種とタイルの番号から）。
 	int32 TileSeed(int64 WorldSeed, FIntPoint Tile);
+
+	// 見た目の層：種類ごとに MAE Beech Forest の素材（利用者の決定 2026-12-08「使う」）を、位置から決まる数で選んで並べる。
+	// 素材が無い（入れていない環境）ときは、エンジンの基本形（木＝円錐、それ以外＝球）に色を付けて代える。
+	// HeightM は地面の高さ（m）。木・岩・倒木は当たりあり、低木・下草は当たりなし。
+	TArray<AEvsGeneratedActor::FVegLayer> MakeLayers(const TArray<FEvsVegInstance>& Instances, TFunctionRef<double(const FVector2D&)> HeightM);
+	// 素材の組が入っているか（試験と記録のため）。
+	bool HasAssetPack();
 }

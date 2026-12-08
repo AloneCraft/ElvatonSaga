@@ -386,37 +386,30 @@ void AEvsGeneratedActor::BuildBuilding(const FVector& SizeM, const FEvsBuildingS
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color, &RoofColor);
 }
 
-void AEvsGeneratedActor::BuildVegetation(const TArray<FTransform>& Trees, const TArray<FTransform>& Shrubs)
+void AEvsGeneratedActor::BuildVegetation(const TArray<FVegLayer>& InLayers)
 {
 	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	auto AddLayer = [this, BaseMaterial](const TCHAR* Name, const TCHAR* MeshPath, const TArray<FTransform>& Instances, const FLinearColor& Color, bool bCollision)
+	for (const FVegLayer& Layer : InLayers)
 	{
-		if (Instances.Num() == 0)
+		if (Layer.Instances.Num() == 0 || !Layer.Mesh)
 		{
-			return;
+			continue;
 		}
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath);
-		if (!Mesh)
-		{
-			return;
-		}
-		UHierarchicalInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Name);
-		Component->SetStaticMesh(Mesh);
+		UHierarchicalInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Layer.Name);
+		Component->SetStaticMesh(Layer.Mesh);
 		Component->SetupAttachment(GetRootComponent());
 		Component->SetMobility(EComponentMobility::Movable);	// 根の部品（動的メッシュ）に合わせる
-		Component->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
-		if (BaseMaterial)
+		Component->SetCollisionEnabled(Layer.bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+		if (Layer.bTint && BaseMaterial)
 		{
 			UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(BaseMaterial, Component);
-			Material->SetVectorParameterValue(TEXT("Color"), Color);
+			Material->SetVectorParameterValue(TEXT("Color"), Layer.Color);
 			Component->SetMaterial(0, Material);
 		}
 		Component->RegisterComponent();
 		AddInstanceComponent(Component);
-		Component->AddInstances(Instances, false, true);
-	};
-	AddLayer(TEXT("Trees"), TEXT("/Engine/BasicShapes/Cone.Cone"), Trees, FLinearColor(0.10f, 0.30f, 0.10f), true);
-	AddLayer(TEXT("Shrubs"), TEXT("/Engine/BasicShapes/Sphere.Sphere"), Shrubs, FLinearColor(0.20f, 0.40f, 0.12f), false);
+		Component->AddInstances(Layer.Instances, false, true);
+	}
 }
 
 USkeletalMesh* EvsVisual::LoadMannequin(bool bQuinn)

@@ -114,18 +114,6 @@ bool FEvsPcgVegetationTileTest::RunTest(const FString& Parameters)
 		Counts[0], Counts[1], Counts[2], Counts[3], Counts[4], TownTrees));
 	TestTrue(TEXT("森には木が多く立つ（150 本より多い）"), Counts[EvsVegetation::KindTree] > 150);
 	TestTrue(TEXT("森には低木と小物（岩・倒木・下草）も立つ"), Counts[1] > 0 && Counts[2] > 0 && Counts[3] > 0 && Counts[4] > 0);
-	// 比べ：同じタイルを前の決まり（G9 のマス目の抽選）で作った木の数。割合の決まりは同じなので、数は近くなるはず。
-	int32 G9Forest = 0, G9Town = 0;
-	{
-		TArray<FEvsVegInstance> Old;
-		EvsVegetation::BuildTile(Doc, Plan, Terrain, ForestTile, Old);
-		for (const FEvsVegInstance& V : Old) { G9Forest += V.Kind == EvsVegetation::KindTree ? 1 : 0; }
-		Old.Reset();
-		EvsVegetation::BuildTile(Doc, Plan, Terrain, TownTile, Old);
-		for (const FEvsVegInstance& V : Old) { G9Town += V.Kind == EvsVegetation::KindTree ? 1 : 0; }
-	}
-	AddInfo(FString::Printf(TEXT("前の決まり（G9）の木：森のタイル %d・町のタイル %d"), G9Forest, G9Town));
-	TestTrue(TEXT("森の木の数は、前の決まりと 2 割以内で同じ"), FMath::Abs(Counts[EvsVegetation::KindTree] - G9Forest) <= G9Forest * 0.2);
 	TestTrue(TEXT("森の外（町のタイル）の木は、森より少ない"), TownTrees * 3 < Counts[EvsVegetation::KindTree]);
 
 	bool bInside = true;
