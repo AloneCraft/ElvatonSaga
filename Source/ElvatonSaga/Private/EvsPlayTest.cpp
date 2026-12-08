@@ -260,6 +260,14 @@ namespace
 			return ((Mode ? Mode->GetScenarioOrigin() : FVector2D::ZeroVector) + Meters) * 100.0;
 		}
 
+		// 施設の世界の位置（cm）。ゲームが施設を置くのと同じ計算を使う：町のデータの施設はその町の広場の中心から、
+		// 始めの町の施設は始めの町の広場から、ほかは基準の位置からのずれ（DEC-283・284）。
+		FVector2D SvcM(const FEvsServiceDef& Def) const
+		{
+			const AEvsGameMode* Mode = GameMode.Get();
+			return Mode ? Mode->GetServicePositionM(Def) * 100.0 : M(Def.Location);
+		}
+
 		// ---------------- たまの段階の補助（DEC-223）----------------
 
 		// 試験用に出した敵の体力（いなければ -1）と位置。
@@ -1499,7 +1507,8 @@ namespace
 
 		// 8. 店・雇い場（戦闘で得たお金で払う。品と人の値段は、店や雇い場ではなく、品と人のデータが持つ）
 		// 店は露店の模型で当たりがあり、中心まで近づけないので、調べられる距離（3m）の内の 2.2m で止まる（DEC-181）。
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで戻る"), *Shop.Name), [this, Shop]() { return M(Shop.Location); }, 220.0, 60.0));
+		// 店は始めの町の広場にある（町のデータ。DEC-283・284）。仮の場面は町の外なので、戦った所から約 300m 歩く（1 秒に約 5m）。そのため 120 秒まで待つ。
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで戻る"), *Shop.Name), [this, Shop]() { return SvcM(Shop); }, 220.0, 120.0));
 		Steps.Add({ TEXT("E で店を使い、品と値段の一覧を開く（ゲームが止まる。DEC-181）"), [this]() { Tap(EKeys::E); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（3 店）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Shop && WorldPaused(); } });
 		Steps.Add({ TEXT("Enter で先頭の薬を買う（所持金から値段を払う）"), [this, Potion]() { SavedCount = ItemCount(Potion); SavedGold = Gold(); Tap(EKeys::Enter); }, nullptr,
@@ -1529,12 +1538,12 @@ namespace
 			} });
 		Steps.Add({ TEXT("Esc で店を出ると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [this, Recruiter]() { return M(Recruiter.Location); }, 150.0, 30.0));
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [this, Recruiter]() { return SvcM(Recruiter); }, 150.0, 30.0));
 		Steps.Add({ TEXT("E で雇う（所持金から雇う値段を払う）"), [this]() { SavedCount = RosterCount(); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("名簿 %d → %d 人・所持金 %d → %d"), SavedCount, RosterCount(), SavedGold, Gold()); return RosterCount() == SavedCount + 1 && Gold() <= SavedGold; } });
 
 		// 9. 宿
-		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Inn.Name), [this, Inn]() { return M(Inn.Location); }, 150.0, 30.0));
+		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Inn.Name), [this, Inn]() { return SvcM(Inn); }, 150.0, 30.0));
 		// 泊まると次の朝になり、日が変われば雇った傭兵の維持費も払う（利用者の決定 2026-12-06・DEC-177）。払った後の所持金は、同じ決まりで先に計算しておく。
 		Steps.Add({ TEXT("E で宿に泊まる（お金が足りれば払い、朝になる）"), [this, Inn]()
 			{
@@ -1742,7 +1751,7 @@ namespace
 				const double Dist = FVector2D::Distance(SavedPos, HeroPos());
 				// 調べるための値：カメラの前（W の向き）が宿の箱の方を向いているか（前と宿の向きの内積。1 に近いほど宿の方）。
 				const double YawRad = FMath::DegreesToRadians(ControlYaw());
-				const FVector2D ToInn = (M(Inn.Location) - HeroPos()).GetSafeNormal();
+				const FVector2D ToInn = (SvcM(Inn) - HeroPos()).GetSafeNormal();
 				const double FacingInn = FVector2D::DotProduct(FVector2D(FMath::Cos(YawRad), FMath::Sin(YawRad)), ToInn);
 				D = FString::Printf(TEXT("記録した位置から %.0fcm・所持金 %d（記録時 %d）・薬 %d（記録時 %d）・位置 (%.0f, %.0f)cm・向き %.0f 度・宿への向きとの内積 %.2f"),
 					Dist, Gold(), SavedGold, ItemCount(Potion), SavedPotions, HeroPos().X, HeroPos().Y, ControlYaw(), FacingInn);
