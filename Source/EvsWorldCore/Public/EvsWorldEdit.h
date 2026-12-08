@@ -135,6 +135,11 @@ namespace EvsWorldEdit
 	// 群れを消す。ID は欠番にし、再利用しない。
 	EVSWORLDCORE_API bool RemoveEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, FString& OutError);
 
+	// ---- 宝箱（chests.json。DEC-289）----
+	// 宝箱を足す。ID は CHS-nnnnnn。位置は世界座標［m］で、世界の範囲の内側に限る（mm に丸める）。中身は 1 行以上、品は空でなく、個数は 1〜99。
+	// 品が items.json にあるかは編集では見ない（検査 EvsWorldChestCheck::Check が誤りとして示す）。
+	EVSWORLDCORE_API bool AddChest(FEvsWorldDoc& Doc, const TArray<FEvsWorldChestItem>& Items, const FVector2D& Center, FString& OutChestId, FString& OutError);
+
 	// 町の中で、指定の種類の建物を置ける空き位置を、中心から外へ探す。見つかれば true。
 	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
 

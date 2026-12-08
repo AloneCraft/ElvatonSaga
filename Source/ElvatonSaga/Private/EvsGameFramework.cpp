@@ -2678,6 +2678,7 @@ void AEvsGameMode::BuildScene()
 		}
 	}
 	LevelEnemyGroups = LevelInfo ? LevelInfo->EnemyGroups : TArray<FEvsWorldEnemyGroup>();	// 世界の文書の敵の群れ（SpawnEnemies が仮の場面の群れと両方出す。DEC-287）
+	LevelChests = LevelInfo ? LevelInfo->Chests : TArray<FEvsWorldChest>();	// 世界の文書の宝箱（SpawnChests が仮の場面の宝箱と両方出す。DEC-289）
 	if (!Scenario.WorldId.IsEmpty() && !LevelInfo)
 	{
 		// 自動の試験は空の試験の世界で場面を組み立てるので、代わりの地形は想定どおり（知らせだけ）。実際のゲームでは警告にする。
@@ -5395,7 +5396,24 @@ void AEvsGameMode::SpawnChests()
 	{
 		return;
 	}
-	for (const FEvsChestDef& Def : Master->Get().Scenario.Chests)
+	// 世界の宝箱と仮の場面の宝箱を両方出す（DEC-289）。出せない世界の宝箱は、理由を警告に出して飛ばす。
+	TSet<FName> ItemIds;
+	for (const FEvsItemDef& Item : Master->Get().Items)
+	{
+		ItemIds.Add(Item.Id);
+	}
+	TArray<FEvsChestDef> Defs;
+	TArray<FString> Skipped;
+	EvsChestSource::Resolve(LevelChests, Master->Get().Scenario.Chests, ScenarioOrigin, ItemIds, Defs, Skipped);
+	for (const FString& Reason : Skipped)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("%s"), *Reason);
+	}
+	if (LevelChests.Num() > 0)
+	{
+		UE_LOG(LogEvsGame, Display, TEXT("宝箱：世界の宝箱 %d と仮の場面の宝箱 %d から、%d を出します"), LevelChests.Num(), Master->Get().Scenario.Chests.Num(), Defs.Num());
+	}
+	for (const FEvsChestDef& Def : Defs)
 	{
 		FVector Location((ScenarioOrigin.X + Def.Location.X) * 100.0, (ScenarioOrigin.Y + Def.Location.Y) * 100.0, 0.0);
 		if (Ground && Ground->HasTerrain())

@@ -511,6 +511,33 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		}
 	}
 
+	// 宝箱：形だけ確かめる。品が items.json にあるかは、データを読む検査（EvsWorldChestCheck::Check）が見る。
+	for (const FEvsWorldChest& Chest : Doc.Chests.Chests)
+	{
+		CheckId(Chest.Id, TEXT("宝箱"));
+		CheckNumber(Chest.Center.X, Chest.Id, TEXT("center.x"));
+		CheckNumber(Chest.Center.Y, Chest.Id, TEXT("center.y"));
+		if (IsFiniteNumber(Chest.Center.X) && IsFiniteNumber(Chest.Center.Y) && (FMath::Abs(Chest.Center.X) > Half || FMath::Abs(Chest.Center.Y) > Half))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の center (%.1f, %.1f) が世界の範囲の外です"), *Chest.Id, Chest.Center.X, Chest.Center.Y));
+		}
+		if (Chest.Items.Num() == 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の items が空です（1 行以上）"), *Chest.Id));
+		}
+		for (const FEvsWorldChestItem& Line : Chest.Items)
+		{
+			if (Line.Item.IsEmpty())
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の品の id が空です"), *Chest.Id));
+			}
+			if (Line.Count < 1 || Line.Count > 99)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の %s の count は 1〜99 です: %d"), *Chest.Id, *Line.Item, Line.Count));
+			}
+		}
+	}
+
 	if (Doc.World.NextSerial <= MaxSerial)
 	{
 		OutErrors.Add(FString::Printf(TEXT("nextSerial（%d）は、使われている番号の最大値（%d）より大きくなければなりません"), Doc.World.NextSerial, MaxSerial));
@@ -527,6 +554,7 @@ bool EvsWorldDocIO::Load(const FString& Directory, FEvsWorldDoc& OutDoc, TArray<
 	bOk &= ReadStructFile(Directory / TEXT("roads.json"), Doc.Roads, OutErrors, true);
 	bOk &= ReadStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors, true);
 	bOk &= ReadStructFile(Directory / TEXT("enemies.json"), Doc.Enemies, OutErrors, true);	// 無ければ敵の群れなし（古い世界）
+	bOk &= ReadStructFile(Directory / TEXT("chests.json"), Doc.Chests, OutErrors, true);	// 無ければ宝箱なし（古い世界）
 	bOk &= ReadStructFile(Directory / TEXT("start.json"), Doc.Start, OutErrors, true);		// 無ければ始めの町の指定なし（古い世界）
 
 	TArray<FString> TownFiles;
@@ -622,6 +650,15 @@ bool EvsWorldDocIO::Save(const FString& Directory, const FEvsWorldDoc& Doc, TArr
 	else if (FPaths::FileExists(Directory / TEXT("enemies.json")))
 	{
 		FileManager.Delete(*(Directory / TEXT("enemies.json")));
+	}
+	// 宝箱も同じ：あるときだけ chests.json を書き、無い世界では古い chests.json を消す。
+	if (Doc.Chests.Chests.Num() > 0)
+	{
+		bOk &= WriteStructFile(Directory / TEXT("chests.json"), Doc.Chests, OutErrors);
+	}
+	else if (FPaths::FileExists(Directory / TEXT("chests.json")))
+	{
+		FileManager.Delete(*(Directory / TEXT("chests.json")));
 	}
 	// 始めの町を指定したときだけ start.json を書く。指定のない世界では、古い start.json を消す。
 	if (!Doc.Start.TownId.IsEmpty())

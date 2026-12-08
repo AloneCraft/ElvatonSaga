@@ -5,7 +5,9 @@
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
 #include "EvsEnemyPlacement.h"
+#include "EvsChestPlacement.h"
 #include "EvsWorldEnemies.h"
+#include "EvsWorldChestCheck.h"
 #include "EvsWorldFix.h"
 #include "EvsWorldGen.h"
 #include "EvsWorldScale.h"
@@ -44,6 +46,7 @@ namespace
 	{
 		TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Doc, Plan);
 		Issues.Append(EvsWorldEnemies::CheckWithDefaultTypes(Doc));	// 敵の群れ（群れが無ければ何も足さない）
+		Issues.Append(EvsWorldChestCheck::CheckWithDefaultItems(Doc));	// 宝箱（宝箱が無ければ何も足さない）
 		TArray<TSharedPtr<FJsonValue>> List;
 		int32 Errors = 0;
 		for (const FEvsCheckIssue& Issue : Issues)
@@ -644,6 +647,74 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
+	if (Op == TEXT("placeChests"))
+	{
+		// 野の宝箱を街道ぞいと町の外へ自動で置き、chests.json に書く（DEC-289）。表は rules=<パス>（既定は GameData/world_chest_plan.json）。
+		// 町の段は敵の表（enemyRules=<パス>。既定は GameData/world_enemy_plan.json）の townTiers を使う。
+		// 手で置いた宝箱を消さないよう、宝箱がある世界は replace を付けたときだけ置き直す。dry なら保存しない。
+		// 置き直すと ID が新しくなるので、前の ID で開けた記録は新しい宝箱に効かない（まだ遊ぶ前の世界で使う）。
+		const FString RulesPath = Args.Contains(TEXT("rules")) ? Args.FindRef(TEXT("rules")) : EvsChestPlacement::DefaultRulesPath();
+		const FString EnemyRulesPath = Args.Contains(TEXT("enemyRules")) ? Args.FindRef(TEXT("enemyRules")) : EvsEnemyPlacement::DefaultRulesPath();
+		FEvsChestPlacementRules Rules;
+		FEvsEnemyPlacementRules EnemyRules;
+		FString RulesError;
+		if (!EvsChestPlacement::ReadRules(RulesPath, Rules, RulesError) || !EvsEnemyPlacement::ReadRules(EnemyRulesPath, EnemyRules, RulesError))
+		{
+			return Fail(2, RulesError);
+		}
+		if (Doc.Chests.Chests.Num() > 0 && !Args.Contains(TEXT("replace")))
+		{
+			return Fail(2, FString::Printf(TEXT("世界 %s には宝箱が %d あります。置き直すときは replace を付けてください"), *WorldId, Doc.Chests.Chests.Num()));
+		}
+		FEvsGenPlan Plan;
+		FEvsWorldDoc Completed = Doc;
+		EvsWorldComplete::CompleteAndPlan(Completed, Plan);
+		const FEvsGenTerrain Final(Completed.MakeTerrainSampler(), Plan);
+		const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Completed, Plan, Final);
+		const FEvsChestPlacementResult Placed = EvsChestPlacement::Place(Completed, Plan, Grid, Rules, EnemyRules.TownTiers);
+		Doc.Chests.Chests.Reset();
+		TArray<TSharedPtr<FJsonValue>> SkipLog;
+		for (const FEvsEnemyPlacementSkip& S : Placed.Skipped)
+		{
+			TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+			Entry->SetStringField(TEXT("where"), S.Where);
+			Entry->SetStringField(TEXT("reason"), S.Reason);
+			SkipLog.Add(MakeShared<FJsonValueObject>(Entry));
+			R.Messages.Add(FString::Printf(TEXT("置かなかった：%s（%s）"), *S.Where, *S.Reason));
+		}
+		for (const FEvsWorldChest& C : Placed.Chests)
+		{
+			FString NewId, AddError;
+			if (!EvsWorldEdit::AddChest(Doc, C.Items, C.Center, NewId, AddError))
+			{
+				return Fail(2, FString::Printf(TEXT("宝箱を足せません：%s"), *AddError));
+			}
+		}
+		R.Report->SetArrayField(TEXT("skipped"), SkipLog);
+		R.Report->SetNumberField(TEXT("chests"), Doc.Chests.Chests.Num());
+		const FEvsGenPlan FinalPlan = EvsWorldGen::BuildPlan(Doc);
+		const int32 Errors = EvsCliCheck(Doc, FinalPlan, R.Report);
+		const bool bDry = Args.Contains(TEXT("dry"));
+		bool bSaved = false;
+		if (!bDry && Errors == 0)
+		{
+			if (EvsCliIsProtected(WorldId))
+			{
+				return Fail(2, TEXT("正本の T1 へは保存しません（dry を付けてください）"));
+			}
+			TArray<FString> SaveErrors;
+			if (!EvsWorldDocIO::Save(Dir, Doc, SaveErrors))
+			{
+				return Fail(2, TEXT("保存できません：") + FString::Join(SaveErrors, TEXT(" / ")));
+			}
+			bSaved = true;
+		}
+		R.Report->SetBoolField(TEXT("saved"), bSaved);
+		R.Messages.Add(FString::Printf(TEXT("世界 %s：宝箱 %d を置き、%d か所は置かなかった。検査の誤り %d。%s"), *WorldId, Doc.Chests.Chests.Num(), Placed.Skipped.Num(), Errors,
+			bSaved ? TEXT("保存した") : (bDry ? TEXT("dry のため保存しない") : TEXT("誤りがあるので保存しない"))));
+		R.ExitCode = Errors == 0 ? 0 : 1;
+		return R;
+	}
 	if (Op == TEXT("bench"))
 	{
 		TSharedPtr<FJsonObject> Times = MakeShared<FJsonObject>();
@@ -672,5 +743,5 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
-	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeEnemies・bench）"), *Op));
+	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeEnemies・placeChests・bench）"), *Op));
 }

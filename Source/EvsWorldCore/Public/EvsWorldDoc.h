@@ -233,6 +233,38 @@ struct EVSWORLDCORE_API FEvsWorldEnemies
 	UPROPERTY() TArray<FEvsWorldEnemyGroup> Groups;
 };
 
+// 世界の宝箱の中身の 1 行（品と個数）。意味は GameData/scenario_minimal.json の chests の items と同じ。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldChestItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Item;					// GameData/items.json の品の id
+	UPROPERTY() int32 Count = 1;				// 1〜99
+};
+
+// 世界の宝箱 1 つ（DEC-289）。決まりは仮の場面の宝箱と同じ（鍵なし・中身は決まった品・くじなし。DEC-247）。
+// 位置は世界座標（m）。Id は開けた記録（進行の印 chest.<Id>）の名前になるので、置いた後は変えない。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldChest
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;	// 世界座標［m］
+	UPROPERTY() TArray<FEvsWorldChestItem> Items;			// 1 行以上
+};
+
+// 宝箱の一覧（chests.json）。1 つも無い世界は、このファイルを持たない（敵の群れと同じ扱い）。
+// 世界のレベルで遊ぶとき、ここの宝箱と仮の場面の宝箱を両方出す（DEC-289）。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldChests
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsWorldChest> Chests;
+};
+
 // 始めの町の指定（start.json）。無い世界・TownId が空の世界は、これまでどおり生成側が決める
 // （街道でつながった組のうち町の数が最も多い組の、半径が最も大きい町。同点なら ID が最小）。
 // world.json に項目を足さないのは、指定を持たない世界のファイルを 1 文字も変えないため（DEC-114・敵の群れと同じ扱い）。
@@ -245,7 +277,7 @@ struct EVSWORLDCORE_API FEvsWorldStart
 };
 
 // 意味データの全体。world.json・sketch.json・towns/*.json・roads.json・protect.json に分けて保存する。
-// 敵の群れがあるときだけ enemies.json、始めの町を指定したときだけ start.json も書く。項目が無い古い世界は、そのまま読める（版は上げない）。
+// 敵の群れがあるときだけ enemies.json、宝箱があるときだけ chests.json、始めの町を指定したときだけ start.json も書く。項目が無い古い世界は、そのまま読める（版は上げない）。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsWorldDoc
 {
@@ -257,6 +289,7 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 	UPROPERTY() FEvsRoads Roads;
 	UPROPERTY() FEvsProtect Protect;
 	UPROPERTY() FEvsWorldEnemies Enemies;
+	UPROPERTY() FEvsWorldChests Chests;		// 宝箱（無ければ chests.json を持たない）
 	UPROPERTY() FEvsWorldStart Start;		// 始めの町の指定（空なら指定なし）
 
 	// 地形の分類の画素（sketch.terrainMask を読んだもの）。JSON には入らない。作った後は変えないので共有する。

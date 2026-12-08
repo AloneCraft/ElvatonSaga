@@ -176,6 +176,10 @@ namespace
 	}
 }
 
+FVector2D EvsEnemyPlacement::PointAlong(const TArray<FVector2D>& Points, double T) { return EvsEnemyPointAlong(Points, T); }
+bool EvsEnemyPlacement::ClearOfTowns(const FEvsWorldDoc& Doc, const FVector2D& P, double ClearanceM) { return EvsEnemyClearOfTowns(Doc, P, ClearanceM); }
+FVector2D EvsEnemyPlacement::TownAnchor(const FEvsWalkGrid& Grid, const FEvsTownDef& Town) { return EvsEnemyTownAnchor(Grid, Town); }
+
 FEvsEnemyPlacementResult EvsEnemyPlacement::Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsWalkGrid& Grid, const FEvsEnemyPlacementRules& Rules)
 {
 	FEvsEnemyPlacementResult Result;

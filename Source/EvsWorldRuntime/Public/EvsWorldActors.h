@@ -83,6 +83,8 @@ public:
 		// 文書の敵の群れ（enemies.json）。反映のたびに、文書のとおりに書き直す。ゲームは、これと仮の場面の群れを両方出す（DEC-287）。
 	// 位置は世界座標（m）。ゲームは WorldData を読まないので、レベルに持たせる（町の目印と同じ流儀）。
 	UPROPERTY(VisibleAnywhere, Category = "Evs") TArray<FEvsWorldEnemyGroup> EnemyGroups;
+	// 文書の宝箱（chests.json）。反映のたびに、文書のとおりに書き直す。ゲームは、これと仮の場面の宝箱を両方出す（DEC-289）。
+	UPROPERTY(VisibleAnywhere, Category = "Evs") TArray<FEvsWorldChest> Chests;
 	// 歩く面の高さの表（4m 升目。最終の地面の高さと橋の上面。DEC-143）。レベルを作るとき・保存するときに書く。空なら基本地形を使う。
 	UPROPERTY() FVector2D GroundOriginM = FVector2D::ZeroVector;
 	UPROPERTY() double GroundCellM = 4.0;

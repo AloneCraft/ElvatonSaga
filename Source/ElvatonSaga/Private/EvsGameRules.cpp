@@ -4192,3 +4192,45 @@ const TCHAR* EvsEnemySource::SourceName(ESource Source)
 	default: return TEXT("仮の場面の敵の群れ");
 	}
 }
+
+void EvsChestSource::Resolve(const TArray<FEvsWorldChest>& WorldChests, const TArray<FEvsChestDef>& ScenarioChests, const FVector2D& ScenarioOrigin, const TSet<FName>& ItemIds, TArray<FEvsChestDef>& OutChests, TArray<FString>& OutSkipped)
+{
+	OutChests.Reset();
+	TSet<FName> Seen;
+	for (const FEvsWorldChest& World : WorldChests)
+	{
+		FEvsChestDef Def;
+		Def.Id = FName(*World.Id);
+		Def.Location = World.Center - ScenarioOrigin;
+		for (const FEvsWorldChestItem& Line : World.Items)
+		{
+			FEvsChestEntry Entry;
+			Entry.Item = FName(*Line.Item);
+			Entry.Count = Line.Count;
+			Def.Items.Add(Entry);
+		}
+		TArray<FString> Errors;
+		if (World.Id.IsEmpty() || !EvsChest::Validate({ Def }, ItemIds, Errors))
+		{
+			OutSkipped.Add(FString::Printf(TEXT("世界の宝箱 %s を出しません：%s"), *World.Id, Errors.Num() > 0 ? *FString::Join(Errors, TEXT(" / ")) : TEXT("名前が空です")));
+			continue;
+		}
+		if (Seen.Contains(Def.Id))
+		{
+			OutSkipped.Add(FString::Printf(TEXT("世界の宝箱 %s を出しません：同じ名前の宝箱があります"), *World.Id));
+			continue;
+		}
+		Seen.Add(Def.Id);
+		OutChests.Add(MoveTemp(Def));
+	}
+	for (const FEvsChestDef& Def : ScenarioChests)
+	{
+		if (Seen.Contains(Def.Id))
+		{
+			OutSkipped.Add(FString::Printf(TEXT("仮の場面の宝箱 %s を出しません：同じ名前の世界の宝箱があります"), *Def.Id.ToString()));
+			continue;
+		}
+		Seen.Add(Def.Id);
+		OutChests.Add(Def);
+	}
+}

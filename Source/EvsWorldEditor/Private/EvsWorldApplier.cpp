@@ -193,6 +193,7 @@ namespace
 				Info->bHasScenarioField = true;
 			}
 		}
+		Info->Chests = Doc.Chests.Chests;	// 宝箱も文書のとおりに書き直す（無ければ空。DEC-289）
 		Info->EnemyGroups = Doc.Enemies.Groups;	// 文書のとおりに書き直す（無ければ空。ゲームは仮の場面の群れと両方出す。DEC-287）
 		Info->TerrainSettings = Doc.MakeTerrainSettings();
 		Info->Mountains = Doc.Sketch.Mountains;

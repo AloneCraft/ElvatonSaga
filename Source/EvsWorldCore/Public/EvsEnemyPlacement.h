@@ -61,5 +61,13 @@ namespace EvsEnemyPlacement
 	// - 点は歩ける升目へ寄せ、どの町の円からも TownClearanceM 以上離れ、近い方の町の広場から歩いて行ける所だけに置く。
 	// - 段の無い町・敵の無い段・置けない点は飛ばして Skipped に理由を残す。
 	// - 敵の種類と数は、接続の ID と点の番号から決める（くじを使わず、同じ入力ならいつも同じ）。
+	// 宝箱を置く道具（EvsChestPlacement）と分け合う小道具。
+	// 折れ線の長さの割合 T（0〜1）の点。
+	EVSWORLDCORE_API FVector2D PointAlong(const TArray<FVector2D>& Points, double T);
+	// どの町の円からも ClearanceM 以上離れているか。
+	EVSWORLDCORE_API bool ClearOfTowns(const FEvsWorldDoc& Doc, const FVector2D& P, double ClearanceM);
+	// 町から歩いて行けるかを確かめる点（計画の広場の中心。無ければ町の中心）。
+	EVSWORLDCORE_API FVector2D TownAnchor(const FEvsWalkGrid& Grid, const FEvsTownDef& Town);
+
 	EVSWORLDCORE_API FEvsEnemyPlacementResult Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsWalkGrid& Grid, const FEvsEnemyPlacementRules& Rules);
 }

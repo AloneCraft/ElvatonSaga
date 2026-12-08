@@ -1,0 +1,690 @@
+{
+  "chests": [
+    {
+      "id": "CHS-001344",
+      "center":
+      {
+        "x": 697.5,
+        "y": 2865.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001345",
+      "center":
+      {
+        "x": 972.5,
+        "y": 2337.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001346",
+      "center":
+      {
+        "x": 1372.5,
+        "y": 2153.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001347",
+      "center":
+      {
+        "x": -414.5,
+        "y": -2639.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001348",
+      "center":
+      {
+        "x": -121.5,
+        "y": -2408.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001349",
+      "center":
+      {
+        "x": -3119.5,
+        "y": 2677.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001350",
+      "center":
+      {
+        "x": -1562.5,
+        "y": -2350.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001351",
+      "center":
+      {
+        "x": 1659.5,
+        "y": 2076.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001352",
+      "center":
+      {
+        "x": 584.5,
+        "y": 2794.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001353",
+      "center":
+      {
+        "x": -843.5,
+        "y": -2755.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001354",
+      "center":
+      {
+        "x": -1697.5,
+        "y": -2350.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001355",
+      "center":
+      {
+        "x": 296.5,
+        "y": 2985.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001356",
+      "center":
+      {
+        "x": -477.5,
+        "y": -1826.5
+      },
+      "items": [
+        {
+          "item": "ball_adan",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001357",
+      "center":
+      {
+        "x": -2570.5,
+        "y": -2925.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001358",
+      "center":
+      {
+        "x": 522.5,
+        "y": -1621.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001359",
+      "center":
+      {
+        "x": 2761.5,
+        "y": -403.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001360",
+      "center":
+      {
+        "x": 435.5,
+        "y": -588.5
+      },
+      "items": [
+        {
+          "item": "ball_adan",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001361",
+      "center":
+      {
+        "x": 684.5,
+        "y": 2627.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "CHS-001362",
+      "center":
+      {
+        "x": 864.5,
+        "y": 2932.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "CHS-001363",
+      "center":
+      {
+        "x": 1221.5,
+        "y": 2298.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001364",
+      "center":
+      {
+        "x": 3307.5,
+        "y": 1024.5
+      },
+      "items": [
+        {
+          "item": "ball_boa",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001365",
+      "center":
+      {
+        "x": 63.5,
+        "y": 316.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001366",
+      "center":
+      {
+        "x": -688.5,
+        "y": 879.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001367",
+      "center":
+      {
+        "x": -1910.5,
+        "y": 1587.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001368",
+      "center":
+      {
+        "x": -2671.5,
+        "y": 2208.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001369",
+      "center":
+      {
+        "x": -2709.5,
+        "y": 3203.5
+      },
+      "items": [
+        {
+          "item": "ball_boa",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001370",
+      "center":
+      {
+        "x": 3270.5,
+        "y": 2160.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001371",
+      "center":
+      {
+        "x": 3386.5,
+        "y": -122.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001372",
+      "center":
+      {
+        "x": -98.5,
+        "y": 658.5
+      },
+      "items": [
+        {
+          "item": "ball_boa",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001373",
+      "center":
+      {
+        "x": 2837.5,
+        "y": -1120.5
+      },
+      "items": [
+        {
+          "item": "ball_adan",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001374",
+      "center":
+      {
+        "x": 1117.5,
+        "y": -1005.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001375",
+      "center":
+      {
+        "x": 1784.5,
+        "y": 1909.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001376",
+      "center":
+      {
+        "x": 1277.5,
+        "y": 3085.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001377",
+      "center":
+      {
+        "x": 1084.5,
+        "y": 2581.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001378",
+      "center":
+      {
+        "x": 874.5,
+        "y": 2313.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001379",
+      "center":
+      {
+        "x": 304.5,
+        "y": 104.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001380",
+      "center":
+      {
+        "x": -189.5,
+        "y": -2675.5
+      },
+      "items": [
+        {
+          "item": "ball_adan",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001381",
+      "center":
+      {
+        "x": -94.5,
+        "y": -2345.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001382",
+      "center":
+      {
+        "x": -682.5,
+        "y": -2783.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001383",
+      "center":
+      {
+        "x": -958.5,
+        "y": -1540.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001384",
+      "center":
+      {
+        "x": -2003.5,
+        "y": 415.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "CHS-001385",
+      "center":
+      {
+        "x": -2642.5,
+        "y": 2144.5
+      },
+      "items": [
+        {
+          "item": "ball_boa",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001386",
+      "center":
+      {
+        "x": -2297.5,
+        "y": -2953.5
+      },
+      "items": [
+        {
+          "item": "ball_adan",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001387",
+      "center":
+      {
+        "x": -2814.5,
+        "y": 2430.5
+      },
+      "items": [
+        {
+          "item": "ball_boa",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001388",
+      "center":
+      {
+        "x": -2999.5,
+        "y": -3007.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001389",
+      "center":
+      {
+        "x": -1071.5,
+        "y": -2905.5
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001390",
+      "center":
+      {
+        "x": -2485.5,
+        "y": 3245.5
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001391",
+      "center":
+      {
+        "x": -2303.5,
+        "y": -2130.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001392",
+      "center":
+      {
+        "x": -1149.5,
+        "y": 1527.5
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 2
+        }
+      ]
+    }
+  ]
+}

@@ -1106,3 +1106,13 @@ namespace EvsEnemySource
 	ELVATONSAGA_API ESource Resolve(const TArray<FEvsWorldEnemyGroup>& WorldGroups, const TArray<FEvsEnemyGroupDef>& ScenarioGroups, const FVector2D& ScenarioOrigin, TArray<FPlacedGroup>& OutGroups);
 	ELVATONSAGA_API const TCHAR* SourceName(ESource Source);
 }
+
+// 出す宝箱の出どころ（DEC-289）。世界のレベルの宝箱（世界の文書の chests.json）と、仮の場面の宝箱を両方出す。
+namespace EvsChestSource
+{
+	// 出す宝箱の一覧（OutChests）を作る。世界の宝箱を先に、仮の場面の宝箱を後に並べる。
+	// 世界の宝箱の位置（世界座標）は、場面の中心 ScenarioOrigin からの差に直す（仮の場面の宝箱と同じ書き方にそろえる）。
+	// 名前（Id）が前の宝箱と重なる宝箱、品が ItemIds に無い・中身の無い・個数が 1〜99 でない世界の宝箱は出さず、理由を OutSkipped に足す
+	// （開けた記録は名前で持つので、同じ名前の箱を 2 つ出さない）。
+	ELVATONSAGA_API void Resolve(const TArray<FEvsWorldChest>& WorldChests, const TArray<FEvsChestDef>& ScenarioChests, const FVector2D& ScenarioOrigin, const TSet<FName>& ItemIds, TArray<FEvsChestDef>& OutChests, TArray<FString>& OutSkipped);
+}

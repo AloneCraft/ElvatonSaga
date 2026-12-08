@@ -11,6 +11,7 @@
 #include "EvsMapImportEditor.h"
 #include "EvsWorldEdit.h"
 #include "EvsWorldEnemies.h"
+#include "EvsWorldChestCheck.h"
 #include "EvsWorldComplete.h"
 #include "HAL/FileManager.h"
 #include "EvsWorldGen.h"
@@ -571,6 +572,8 @@ namespace EvsEditorSubsystemImpl
 		Report.Issues = EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc));
 		// 敵の群れ（enemies.json）：種類が図鑑にあるか、町の円の中か。群れが無ければ何も足さない。
 		Report.Issues.Append(EvsWorldEnemies::CheckWithDefaultTypes(Doc));
+		// 宝箱（chests.json）：品が items.json にあるか。宝箱が無ければ何も足さない。
+		Report.Issues.Append(EvsWorldChestCheck::CheckWithDefaultItems(Doc));
 		return Report;
 	}
 

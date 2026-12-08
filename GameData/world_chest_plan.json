@@ -1,0 +1,39 @@
+{
+  "note": "野の宝箱の置き方（DEC-289。利用者が確かめた案 2026-12-08）。町の段は world_enemy_plan.json の townTiers を使う。中身は店で売らない品で、段 1〜2 と段 3 以上の 2 通り（段 5〜6 は段 3〜4 と同じ【仮】）。個数は【仮】。まもりふだ（貴重品）は、仮の宝箱 chest_i にあるあいだは野の宝箱へ入れない（2 つ手に入らないように）。",
+  "roadFractions": [0.5],
+  "townChests": true,
+  "townDistanceM": 25,
+  "townClearanceM": 15,
+  "tiers": [
+    { "tier": 1, "items": [
+      { "item": "potion", "min": 1, "max": 3 },
+      { "item": "antidote", "min": 1, "max": 3 },
+      { "item": "ball_adan", "min": 1, "max": 2 },
+      { "item": "ball_kemuri", "min": 1, "max": 2 } ] },
+    { "tier": 2, "items": [
+      { "item": "potion", "min": 1, "max": 3 },
+      { "item": "antidote", "min": 1, "max": 3 },
+      { "item": "ball_adan", "min": 1, "max": 2 },
+      { "item": "ball_kemuri", "min": 1, "max": 2 } ] },
+    { "tier": 3, "items": [
+      { "item": "potion", "min": 2, "max": 4 },
+      { "item": "antidote", "min": 2, "max": 3 },
+      { "item": "ball_kemuri", "min": 1, "max": 3 },
+      { "item": "ball_boa", "min": 1, "max": 2 } ] },
+    { "tier": 4, "items": [
+      { "item": "potion", "min": 2, "max": 4 },
+      { "item": "antidote", "min": 2, "max": 3 },
+      { "item": "ball_kemuri", "min": 1, "max": 3 },
+      { "item": "ball_boa", "min": 1, "max": 2 } ] },
+    { "tier": 5, "items": [
+      { "item": "potion", "min": 2, "max": 4 },
+      { "item": "antidote", "min": 2, "max": 3 },
+      { "item": "ball_kemuri", "min": 1, "max": 3 },
+      { "item": "ball_boa", "min": 1, "max": 2 } ] },
+    { "tier": 6, "items": [
+      { "item": "potion", "min": 2, "max": 4 },
+      { "item": "antidote", "min": 2, "max": 3 },
+      { "item": "ball_kemuri", "min": 1, "max": 3 },
+      { "item": "ball_boa", "min": 1, "max": 2 } ] }
+  ]
+}

@@ -1283,3 +1283,36 @@ bool EvsWorldEdit::RemoveEnemyGroup(FEvsWorldDoc& Doc, const FString& GroupId, F
 		return true;
 	});
 }
+
+// ---- 宝箱 ----
+bool EvsWorldEdit::AddChest(FEvsWorldDoc& Doc, const TArray<FEvsWorldChestItem>& Items, const FVector2D& Center, FString& OutChestId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (Items.Num() == 0)
+		{
+			OutError = TEXT("宝箱の中身が空です");
+			return false;
+		}
+		for (const FEvsWorldChestItem& Line : Items)
+		{
+			if (Line.Item.IsEmpty() || Line.Count < 1 || Line.Count > 99)
+			{
+				OutError = FString::Printf(TEXT("宝箱の中身の品は空でなく、個数は 1〜99 です: 「%s」 %d"), *Line.Item, Line.Count);
+				return false;
+			}
+		}
+		const FVector2D Q = EvsWorldDocOps::QuantizePoint(Center);
+		if (!EvsEditCheckInWorld(Work, Q, OutError))
+		{
+			return false;
+		}
+		FEvsWorldChest Chest;
+		Chest.Id = EvsWorldDocOps::IssueId(Work, TEXT("CHS"));
+		Chest.Center = Q;
+		Chest.Items = Items;
+		OutChestId = Chest.Id;
+		Work.Chests.Chests.Add(MoveTemp(Chest));
+		return true;
+	});
+}
