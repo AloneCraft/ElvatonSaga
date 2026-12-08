@@ -10,6 +10,7 @@
 // GameData は書き換えない。壊したデータは Work/TestTemp/DataAcceptance/ の下の写しに作り、終わりに消す。
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Dta の頭を付ける。
 #include "Misc/AutomationTest.h"
+#include "HAL/PlatformFileManager.h"
 #include "Algo/Reverse.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -52,6 +53,8 @@ namespace
 		{
 			Files.Copy(*(Dest / Name), *(Source / Name));
 		}
+		// ダンジョンの並び（GameData/dungeons/。仮の場面の dungeons が指す）も写す。
+		FPlatformFileManager::Get().GetPlatformFile().CopyDirectoryTree(*(Dest / TEXT("dungeons")), *(Source / TEXT("dungeons")), true);
 	}
 
 	void DtaCleanUp()

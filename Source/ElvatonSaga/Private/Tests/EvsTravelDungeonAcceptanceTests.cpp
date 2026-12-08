@@ -1,6 +1,6 @@
 // いのりのわとステップ（ダンジョンの中から、入った入口の外へ出る）の受入の試験。
 // 説明書：いのりのわ・ステップは、塔や洞窟（ダンジョン）の中から地上へ出る。今作は「入った入口の外」へ出る（説明書の伝承 DEC-229 の (4)）。
-// いまの世界にはダンジョンが無いので、試験の中で小さなダンジョンの円を作って確かめる（遊びの中の入口は作らない）。
+// 試験の中で小さなダンジョンの円を作って確かめる（仮の場面の洞窟とは離れた所。洞窟そのものは Evs.Game.DungeonBuild.Acceptance.*）。
 // 確かめるのは外から見える結果：使える場所・使えない場所、戻る先が入口になること、入口を覚えていないときの断り、品が減るか、仲間も着くか、保存の往復。
 // ステップは、魔法の定義と覚え方がまだ無いので、唱えられる条件の判定（純粋な規則）だけを確かめる。
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Rng の頭を付ける。
@@ -46,6 +46,20 @@ bool FEvsRngRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("円の外は、ダンジョンではない"), FindDungeonAt(FVector2D(0.0, 500.0), Sites), INDEX_NONE);
 	TestEqual(TEXT("半径 0 は数えない"), FindDungeonAt(FVector2D(1000.0, 0.0), Sites), INDEX_NONE);
 	TestEqual(TEXT("ダンジョンが無ければ、ダンジョンではない"), FindDungeonAt(FVector2D(0.0, 0.0), TArray<FDungeonSite>()), INDEX_NONE);
+	// 長方形の範囲（WFC で作るダンジョンの並び）：角の外は円と違って中に入らない。
+	TArray<FDungeonSite> Rects;
+	FDungeonSite Rect;
+	Rect.Id = TEXT("d_rect");
+	Rect.Center = FVector2D(0.0, 0.0);
+	Rect.HalfSizeM = FVector2D(68.0, 68.0);
+	Rects.Add(Rect);
+	TestEqual(TEXT("長方形の中は、そのダンジョン"), FindDungeonAt(FVector2D(67.0, -67.0), Rects), 0);
+	TestEqual(TEXT("長方形の外は、ダンジョンではない"), FindDungeonAt(FVector2D(69.0, 0.0), Rects), INDEX_NONE);
+	Rect.HalfSizeM = FVector2D(68.0, 0.0);
+	Rect.RadiusM = 10.0;
+	Rects = { Rect };
+	TestEqual(TEXT("長方形の大きさが 0 なら円で決める"), FindDungeonAt(FVector2D(5.0, 5.0), Rects), 0);
+	TestEqual(TEXT("円の外は長方形の大きさがあっても外"), FindDungeonAt(FVector2D(60.0, 0.0), Rects), INDEX_NONE);
 	FPlaceFacts Facts;
 	Facts.bInsideTown = true;
 	Facts.bInDungeon = true;
@@ -215,12 +229,12 @@ bool FEvsRngDungeonFlowTest::RunTest(const FString& Parameters)
 	const FVector2D FarM(0.0, 1000.0);	// ダンジョンから遠い外
 	PutLeader(FarM);
 
-	// ダンジョンの円が無いあいだ：どこにいても地上で、入口は覚えない。輪は使えず、減らない。
+	// 試験の円を渡す前（仮の場面の洞窟は遠くにある）：ここは地上で、入口は覚えない。輪は使えず、減らない。
 	GameMode->UpdateDungeonEntrance();
-	TestTrue(TEXT("ダンジョンの円が無ければ、地上"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Overworld);
+	TestTrue(TEXT("試験の円が無ければ、ここは地上"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Overworld);
 	PutLeader(DungeonCenterM);
 	GameMode->UpdateDungeonEntrance();
-	TestTrue(TEXT("円を渡していなければ、同じ位置でも地上のまま。入口も覚えない"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Overworld && GetFlags().Num() == 0);
+	TestTrue(TEXT("試験の円を渡していなければ、同じ位置でも地上のまま。入口も覚えない"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Overworld && GetFlags().Num() == 0);
 	SetRings(1);
 	TestFalse(TEXT("地上では輪を使えない"), GameMode->UseTravelItem(TEXT("tool_inori_no_wa"), Message));
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());

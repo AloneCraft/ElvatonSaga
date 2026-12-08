@@ -1037,14 +1037,16 @@ namespace EvsTravel
 	ELVATONSAGA_API bool CanCastFly(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, FString& OutError);
 
 	// ---- ダンジョンの入口の記憶と、いのりのわ・ステップ（説明書：塔や洞窟の中から、入った入口の外へ出る。利用者の依頼 2026-12-06）----
-	// ダンジョンの範囲（円。町の円と同じ単位 m）。いまの世界には無く、試験の場が SetTravelDungeons で渡す。世界にダンジョンができたら、場面を組み立てるときに集める。
+	// ダンジョンの範囲（m）。円か、向きが世界の軸にそろった長方形。場面を組み立てるとき、仮の場面のダンジョン（scenario_minimal.json の dungeons）から集める。
+	// 試験の場は SetTravelDungeons で渡す。
 	struct FDungeonSite
 	{
 		FName Id;
 		FVector2D Center = FVector2D::ZeroVector;	// m
-		double RadiusM = 0.0;
+		double RadiusM = 0.0;	// 円の半径
+		FVector2D HalfSizeM = FVector2D::ZeroVector;	// 長方形の半分の大きさ（X は南北、Y は東西）。どちらも正なら、円の代わりにこちらを使う
 	};
-	// 点を含むダンジョンの番号。無ければ INDEX_NONE。円が重なるときは中心がいちばん近いもの。半径 0 以下は数えない。
+	// 点を含むダンジョンの番号。無ければ INDEX_NONE。範囲が重なるときは中心がいちばん近いもの。大きさ 0 以下の範囲は数えない。
 	ELVATONSAGA_API int32 FindDungeonAt(const FVector2D& PosM, const TArray<FDungeonSite>& Dungeons);
 
 	// 入ったダンジョンの入口の記憶（外へ出る先。cm）。進行の印 dungeon.entrance.<X>.<Y>（整数 cm）に 1 つだけ載せる。保存の形は変わらない。

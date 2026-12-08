@@ -1,4 +1,5 @@
 #include "EvsWorldEditorSubsystem.h"
+#include "EvsDungeonWfc.h"
 #include "EvsPassagePie.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
@@ -1082,7 +1083,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 {
 	// 中身は生成コアの EvsWorldCli（試験からも呼べる）。ここは引数を読んで、報告をファイルと記録へ出すだけ。
 	TMap<FString, FString> Args;
-	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer") })
+	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer"), TEXT("seed"), TEXT("tries") })
 	{
 		FString Value;
 		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
@@ -1103,6 +1104,43 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 		Args.Add(TEXT("allowErrors"), TEXT("1"));
 	}
 	const FString WorldsRoot = FPaths::ProjectDir() / TEXT("WorldData");
+	if (Args.FindRef(TEXT("op")) == TEXT("dungeon"))
+	{
+		// ダンジョンの並びを WFC で作り、ファイルへ書く（利用者の決定 2026-12-08）。中身は EvsDungeonWfc::Generate（試験と同じ）。
+		// 例：-run=EvsWorld -op=dungeon -name=test_cave [-seed=1] [-tries=50] [-out=<書き出し先。省略は GameData/dungeons/<name>.json>]
+		const FString Name = Args.FindRef(TEXT("name"));
+		if (Name.IsEmpty())
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("-name=<ダンジョンの ID> が要ります"));
+			return 2;
+		}
+		EvsDungeonWfc::FParams DungeonParams;
+		DungeonParams.Id = Name;
+		const int32 Seed = Args.Contains(TEXT("seed")) ? FCString::Atoi(*Args.FindRef(TEXT("seed"))) : 1;
+		const int32 Tries = Args.Contains(TEXT("tries")) ? FCString::Atoi(*Args.FindRef(TEXT("tries"))) : 50;
+		FEvsDungeonLayout Layout;
+		int32 Used = 0;
+		TArray<FString> Errors;
+		if (!EvsDungeonWfc::Generate(DungeonParams, Seed, Tries, Layout, Used, Errors))
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("ダンジョン %s を %d 回で作れませんでした：%s"), *Name, Tries, *FString::Join(Errors, TEXT("／")));
+			return 1;
+		}
+		const FString OutPath = Args.Contains(TEXT("out")) ? Args.FindRef(TEXT("out"))
+			: FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("GameData") / TEXT("dungeons") / (Name + TEXT(".json")));
+		FString Json;
+		if (!EvsDungeon::ToJson(Layout, Json) || !FFileHelper::SaveStringToFile(Json, *OutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("ダンジョンの並びを書けません：%s"), *OutPath);
+			return 2;
+		}
+		for (const FString& Row : Layout.Rows)
+		{
+			UE_LOG(LogEvsEditor, Display, TEXT("%s"), *Row);
+		}
+		UE_LOG(LogEvsEditor, Display, TEXT("ダンジョン %s を書きました：種 %d（%d 回目）・部屋 %d・%s"), *Name, Layout.Seed, Used, EvsDungeon::Spots(Layout).Num(), *OutPath);
+		return 0;
+	}
 	if (Args.FindRef(TEXT("op")) == TEXT("papermap"))
 	{
 		// 紙の地図を焼く（14.08.04）。生成コアの Run はアセットを作れないので、エディター側の同じ処理（Evs.BakePaperMap と共通）を呼ぶ。

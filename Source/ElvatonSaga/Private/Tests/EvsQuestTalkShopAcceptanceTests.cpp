@@ -5,6 +5,7 @@
 // 物語・台詞・店の品・値段の中身は利用者がまだ決めていない（進捗管理の U1）ので、仮の値を決めてしまわないよう、中身の数値は確かめない（数える・形を確かめるだけ）。
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Qts の頭を付ける。
 #include "Misc/AutomationTest.h"
+#include "HAL/PlatformFileManager.h"
 #include "Tests/AutomationCommon.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -551,6 +552,8 @@ bool FEvsQtsQuestDataTest::RunTest(const FString& Parameters)
 		{
 			Files.Copy(*(Copy / Name), *(Source / Name));
 		}
+		// ダンジョンの並び（GameData/dungeons/。仮の場面の dungeons が指す）も写す。
+		FPlatformFileManager::Get().GetPlatformFile().CopyDirectoryTree(*(Copy / TEXT("dungeons")), *(Source / TEXT("dungeons")), true);
 		FString Text;
 		FEvsQuestFile File;
 		if (!TestTrue(TEXT("quests.json を読める"), FFileHelper::LoadFileToString(Text, *(Copy / TEXT("quests.json"))) &&

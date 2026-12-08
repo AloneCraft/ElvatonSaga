@@ -514,8 +514,10 @@ public:
 	// 町の円（世界のレベルの町の目印。場面を組み立てるときに集める。試験は SetTravelTowns で渡す）。
 	void SetTravelTowns(const TArray<EvsTravel::FTownSite>& InTowns) { TravelTowns = InTowns; }
 	const TArray<EvsTravel::FTownSite>& GetTravelTowns() const { return TravelTowns; }
-	// ダンジョンの円（いまの世界には無い。試験の場が SetTravelDungeons で渡す。世界にダンジョンができたら、場面を組み立てるときに集める）。
+	// ダンジョンの範囲。場面を組み立てるとき仮の場面のダンジョン（SpawnDungeons）から集める。試験の場は SetTravelDungeons で差し替える。
 	void SetTravelDungeons(const TArray<EvsTravel::FDungeonSite>& InDungeons) { TravelDungeons = InDungeons; }
+	const TArray<EvsTravel::FDungeonSite>& GetTravelDungeons() const { return TravelDungeons; }
+	const TArray<TObjectPtr<class AEvsDungeonActor>>& GetDungeonActors() const { return DungeonActors; }
 	// ダンジョンへ入った瞬間に入口（中へ入る直前に外で最後に立っていた位置）を進行の印へ覚え、外にいる間は忘れる。
 	// 0.25 秒ごとの確認（UpdateQuestGoals）から呼ばれる。ダンジョンの円が無ければ何もしない。試験からも呼べる。
 	void UpdateDungeonEntrance();
@@ -600,6 +602,8 @@ private:
 	int32 FindBehaviorIndex(const FString& Name) const;
 	void SpawnEnemies();
 	void SpawnChests();
+	// 仮の場面のダンジョン（scenario_minimal.json の dungeons）を仮の箱で組み立て、輪・ステップの範囲（TravelDungeons）に載せる。
+	void SpawnDungeons();
 	void SpawnServices();
 	// 世界のレベルの町と towns.json を照合し、合う町があれば、場面の施設を町のデータのものに差し替える（どちらを使ったかをログに出す）。
 	void ApplyTownFacilities(const class AEvsWorldInfo* LevelInfo);
@@ -619,6 +623,7 @@ private:
 
 	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
 	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;
+	UPROPERTY() TArray<TObjectPtr<class AEvsDungeonActor>> DungeonActors;
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
 	TMap<FName, int32> TalkerLineIndex;	// 話せる人 → いま出している台詞の番号

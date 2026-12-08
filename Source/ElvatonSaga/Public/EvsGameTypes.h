@@ -420,6 +420,18 @@ struct ELVATONSAGA_API FEvsTalkerDef
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。
+// 仮の場面のダンジョン（利用者の決定 2026-12-08：出発点の近くに仮の洞窟）。並びは GameData/dungeons/<file> にあり、
+// レベルエディターで WFC を使って作る（-run=EvsWorld -op=dungeon）。Entrance は入口のマスの中心を置く位置（m。基準の位置からのずれ）。
+USTRUCT()
+struct ELVATONSAGA_API FEvsScenarioDungeonDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;
+	UPROPERTY() FString File;
+	UPROPERTY() FVector2D Entrance = FVector2D::ZeroVector;
+};
+
 USTRUCT()
 struct ELVATONSAGA_API FEvsScenarioDef
 {
@@ -439,6 +451,7 @@ struct ELVATONSAGA_API FEvsScenarioDef
 	UPROPERTY() TArray<FEvsChestDef> Chests;
 	UPROPERTY() TArray<FEvsServiceDef> Services;
 	UPROPERTY() TArray<FEvsTalkerDef> Talkers;
+	UPROPERTY() TArray<FEvsScenarioDungeonDef> Dungeons;
 };
 
 // ---------------- 進行中の状態（保存の対象）----------------
