@@ -1,0 +1,598 @@
+{
+  "groups": [
+    {
+      "id": "ENM-001290",
+      "unitType": "mon_067",
+      "count": 4,
+      "center":
+      {
+        "x": 865.5,
+        "y": 2923.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001291",
+      "unitType": "mon_048",
+      "count": 3,
+      "center":
+      {
+        "x": 764.5,
+        "y": 2795.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001292",
+      "unitType": "mon_066",
+      "count": 6,
+      "center":
+      {
+        "x": 973.5,
+        "y": 2374.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001293",
+      "unitType": "mon_072",
+      "count": 5,
+      "center":
+      {
+        "x": 960.5,
+        "y": 2303.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001294",
+      "unitType": "mon_047",
+      "count": 5,
+      "center":
+      {
+        "x": 1463.5,
+        "y": 2061.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001295",
+      "unitType": "mon_066",
+      "count": 5,
+      "center":
+      {
+        "x": 1282.5,
+        "y": 2245.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001296",
+      "unitType": "mon_017",
+      "count": 6,
+      "center":
+      {
+        "x": -357.5,
+        "y": -2641.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001297",
+      "unitType": "mon_010",
+      "count": 7,
+      "center":
+      {
+        "x": -472.5,
+        "y": -2636.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001298",
+      "unitType": "mon_010",
+      "count": 5,
+      "center":
+      {
+        "x": -128.5,
+        "y": -2439.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001299",
+      "unitType": "mon_017",
+      "count": 5,
+      "center":
+      {
+        "x": -105.5,
+        "y": -2382.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001300",
+      "unitType": "mon_062",
+      "count": 3,
+      "center":
+      {
+        "x": -2999.5,
+        "y": 2600.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001301",
+      "unitType": "mon_069",
+      "count": 5,
+      "center":
+      {
+        "x": -3112.5,
+        "y": 2800.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001302",
+      "unitType": "mon_021",
+      "count": 6,
+      "center":
+      {
+        "x": -1323.5,
+        "y": -2536.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001303",
+      "unitType": "mon_002",
+      "count": 8,
+      "center":
+      {
+        "x": -1829.5,
+        "y": -2421.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001304",
+      "unitType": "mon_054",
+      "count": 3,
+      "center":
+      {
+        "x": 1690.5,
+        "y": 2019.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001305",
+      "unitType": "mon_077",
+      "count": 3,
+      "center":
+      {
+        "x": 1650.5,
+        "y": 2141.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001306",
+      "unitType": "mon_072",
+      "count": 5,
+      "center":
+      {
+        "x": 761.5,
+        "y": 2906.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001307",
+      "unitType": "mon_080",
+      "count": 5,
+      "center":
+      {
+        "x": 592.5,
+        "y": 2606.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001308",
+      "unitType": "mon_014",
+      "count": 7,
+      "center":
+      {
+        "x": -879.5,
+        "y": -2775.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001309",
+      "unitType": "mon_014",
+      "count": 8,
+      "center":
+      {
+        "x": -800.5,
+        "y": -2749.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001310",
+      "unitType": "mon_001",
+      "count": 5,
+      "center":
+      {
+        "x": -1492.5,
+        "y": -2475.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001311",
+      "unitType": "mon_006",
+      "count": 8,
+      "center":
+      {
+        "x": -1876.5,
+        "y": -2476.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001312",
+      "unitType": "mon_064",
+      "count": 6,
+      "center":
+      {
+        "x": 323.5,
+        "y": 2956.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001313",
+      "unitType": "mon_051",
+      "count": 6,
+      "center":
+      {
+        "x": 261.5,
+        "y": 2994.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001314",
+      "unitType": "mon_017",
+      "count": 8,
+      "center":
+      {
+        "x": -358.5,
+        "y": -1940.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001315",
+      "unitType": "mon_008",
+      "count": 8,
+      "center":
+      {
+        "x": -595.5,
+        "y": -1708.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001316",
+      "unitType": "mon_007",
+      "count": 6,
+      "center":
+      {
+        "x": -2479.5,
+        "y": -2922.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001317",
+      "unitType": "mon_035",
+      "count": 7,
+      "center":
+      {
+        "x": -2662.5,
+        "y": -2925.5
+      },
+      "spreadM": 16
+    },
+    {
+      "id": "ENM-001318",
+      "unitType": "mon_019",
+      "count": 5,
+      "center":
+      {
+        "x": 357.5,
+        "y": -1826.5
+      },
+      "spreadM": 18
+    },
+    {
+      "id": "ENM-001319",
+      "unitType": "mon_031",
+      "count": 4,
+      "center":
+      {
+        "x": 630.5,
+        "y": -1393.5
+      },
+      "spreadM": 16
+    },
+    {
+      "id": "ENM-001320",
+      "unitType": "mon_026",
+      "count": 6,
+      "center":
+      {
+        "x": 2724.5,
+        "y": -606.5
+      },
+      "spreadM": 16
+    },
+    {
+      "id": "ENM-001321",
+      "unitType": "mon_030",
+      "count": 4,
+      "center":
+      {
+        "x": 2880.5,
+        "y": -238.5
+      },
+      "spreadM": 15
+    },
+    {
+      "id": "ENM-001322",
+      "unitType": "mon_039",
+      "count": 5,
+      "center":
+      {
+        "x": 619.5,
+        "y": -676.5
+      },
+      "spreadM": 16
+    },
+    {
+      "id": "ENM-001323",
+      "unitType": "mon_033",
+      "count": 4,
+      "center":
+      {
+        "x": 379.5,
+        "y": -386.5
+      },
+      "spreadM": 15
+    },
+    {
+      "id": "ENM-001324",
+      "unitType": "mon_054",
+      "count": 4,
+      "center":
+      {
+        "x": 586.5,
+        "y": 2679.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001325",
+      "unitType": "mon_059",
+      "count": 3,
+      "center":
+      {
+        "x": 795.5,
+        "y": 2620.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001326",
+      "unitType": "mon_077",
+      "count": 3,
+      "center":
+      {
+        "x": 969.5,
+        "y": 2931.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001327",
+      "unitType": "mon_054",
+      "count": 3,
+      "center":
+      {
+        "x": 760.5,
+        "y": 2935.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001328",
+      "unitType": "mon_072",
+      "count": 3,
+      "center":
+      {
+        "x": 1332.5,
+        "y": 2292.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001329",
+      "unitType": "mon_056",
+      "count": 4,
+      "center":
+      {
+        "x": 1118.5,
+        "y": 2268.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001330",
+      "unitType": "mon_033",
+      "count": 5,
+      "center":
+      {
+        "x": 3307.5,
+        "y": 663.5
+      },
+      "spreadM": 15
+    },
+    {
+      "id": "ENM-001331",
+      "unitType": "mon_072",
+      "count": 3,
+      "center":
+      {
+        "x": 3283.5,
+        "y": 1341.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001332",
+      "unitType": "mon_037",
+      "count": 6,
+      "center":
+      {
+        "x": 104.5,
+        "y": 259.5
+      },
+      "spreadM": 15
+    },
+    {
+      "id": "ENM-001333",
+      "unitType": "mon_r100",
+      "count": 3,
+      "center":
+      {
+        "x": 7.5,
+        "y": 363.5
+      },
+      "spreadM": 12
+    },
+    {
+      "id": "ENM-001334",
+      "unitType": "mon_081",
+      "count": 3,
+      "center":
+      {
+        "x": -532.5,
+        "y": 729.5
+      },
+      "spreadM": 12
+    },
+    {
+      "id": "ENM-001335",
+      "unitType": "mon_034",
+      "count": 5,
+      "center":
+      {
+        "x": -815.5,
+        "y": 1054.5
+      },
+      "spreadM": 15
+    },
+    {
+      "id": "ENM-001336",
+      "unitType": "mon_044",
+      "count": 4,
+      "center":
+      {
+        "x": -1643.5,
+        "y": 1603.5
+      },
+      "spreadM": 15
+    },
+    {
+      "id": "ENM-001337",
+      "unitType": "mon_051",
+      "count": 4,
+      "center":
+      {
+        "x": -2158.5,
+        "y": 1643.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001338",
+      "unitType": "mon_064",
+      "count": 3,
+      "center":
+      {
+        "x": -2649.5,
+        "y": 2187.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001339",
+      "unitType": "mon_066",
+      "count": 3,
+      "center":
+      {
+        "x": -2690.5,
+        "y": 2232.5
+      },
+      "spreadM": 14
+    },
+    {
+      "id": "ENM-001340",
+      "unitType": "mon_074",
+      "count": 4,
+      "center":
+      {
+        "x": -2785.5,
+        "y": 3203.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001341",
+      "unitType": "mon_075",
+      "count": 4,
+      "center":
+      {
+        "x": -2643.5,
+        "y": 3179.5
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001342",
+      "unitType": "mon_036",
+      "count": 4,
+      "center":
+      {
+        "x": -1773.5,
+        "y": 368.5
+      },
+      "spreadM": 15
+    },
+    {
+      "id": "ENM-001343",
+      "unitType": "mon_011",
+      "count": 4,
+      "center":
+      {
+        "x": -2131.5,
+        "y": -1971.5
+      },
+      "spreadM": 16
+    }
+  ]
+}

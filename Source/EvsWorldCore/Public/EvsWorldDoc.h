@@ -224,7 +224,7 @@ struct EVSWORLDCORE_API FEvsWorldEnemyGroup
 };
 
 // 敵の群れの一覧（enemies.json）。1 つも無い世界は、このファイルを持たない。
-// 世界のレベルで遊ぶとき、ここに群れがあればそれを出し、無ければ仮の場面（scenario_minimal.json）の群れを出す。
+// 世界のレベルで遊ぶとき、ここの群れと仮の場面（scenario_minimal.json）の群れを両方出す（DEC-287）。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsWorldEnemies
 {

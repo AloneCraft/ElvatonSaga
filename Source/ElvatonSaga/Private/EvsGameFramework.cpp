@@ -2677,7 +2677,7 @@ void AEvsGameMode::BuildScene()
 			break;
 		}
 	}
-	LevelEnemyGroups = LevelInfo ? LevelInfo->EnemyGroups : TArray<FEvsWorldEnemyGroup>();	// 世界の文書の敵の群れ（SpawnEnemies が、あれば仮の場面の群れの代わりに使う）
+	LevelEnemyGroups = LevelInfo ? LevelInfo->EnemyGroups : TArray<FEvsWorldEnemyGroup>();	// 世界の文書の敵の群れ（SpawnEnemies が仮の場面の群れと両方出す。DEC-287）
 	if (!Scenario.WorldId.IsEmpty() && !LevelInfo)
 	{
 		// 自動の試験は空の試験の世界で場面を組み立てるので、代わりの地形は想定どおり（知らせだけ）。実際のゲームでは警告にする。
@@ -5345,7 +5345,7 @@ void AEvsGameMode::SpawnEnemies()
 	{
 		return;
 	}
-	// 世界のレベルの世界情報（世界の文書）に群れがあればそれを、無ければ今までの仮の場面の群れを出す（利用者の決定 2026-12-06）。
+	// 世界のレベルの世界情報（世界の文書）の群れと、仮の場面の群れを、両方出す（利用者の決定 2026-12-08。DEC-287）。
 	TArray<EvsEnemySource::FPlacedGroup> Groups;
 	EnemySource = EvsEnemySource::Resolve(LevelEnemyGroups, Master->Get().Scenario.EnemyGroups, ScenarioOrigin, Groups);
 	EnemyGroupCount = Groups.Num();
@@ -5356,7 +5356,7 @@ void AEvsGameMode::SpawnEnemies()
 		const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Group.UnitType, &TypeIndex);
 		if (!Type)
 		{
-			if (EnemySource == EvsEnemySource::ESource::World)
+			if (Group.bFromWorld)
 			{
 				UE_LOG(LogEvsGame, Warning, TEXT("世界の文書の敵の群れの種類「%s」が unit_types.json にありません。この群れは出しません"), *Group.UnitType.ToString());
 			}
