@@ -116,6 +116,8 @@ namespace
 		void BuildTile(FIntPoint Tile, TArray<FEvsVegInstance>& Out, int32* OutTrees = nullptr, int32* OutShrubs = nullptr) const;
 		EEvsVegWhy Reason(const FVector2D& P) const;
 		double HalfM() const { return Half; }
+		double KeepProbability(const FVector2D& P, uint8 Kind) const;
+		double HeightM(const FVector2D& P) const { return Terrain.HeightM(P.X, P.Y); }
 
 	private:
 		static constexpr double GridM = 64.0;
@@ -417,6 +419,18 @@ namespace
 		return EEvsVegWhy::None;
 	}
 
+	double FEvsVegContext::KeepProbability(const FVector2D& P, uint8 Kind) const
+	{
+		const EvsVegetation::FKindRule& Rule = EvsVegetation::KindRule(Kind);
+		double ForestDensityValue = 0.0;
+		const bool bInForest = ForestValue(P.X, P.Y, Kind == EvsVegetation::KindTree, ForestDensityValue);
+		if (Kind == EvsVegetation::KindTree)
+		{
+			return bInForest ? FMath::Max(ForestDensityValue, Rule.OutsideProbability) : Rule.OutsideProbability;	// 森の縁で森の外より薄くしない（DEC-126）
+		}
+		return bInForest ? Rule.InsideProbability : Rule.OutsideProbability;
+	}
+
 	void FEvsVegContext::EmitKind(FIntPoint Tile, uint8 Kind, TArray<FEvsVegInstance>& Out, int32& Count) const
 	{
 		const bool bTree = Kind == 0;
@@ -485,6 +499,66 @@ namespace
 	}
 }
 
+const EvsVegetation::FKindRule& EvsVegetation::KindRule(uint8 Kind)
+{
+	// 木と低木は G9 の値。小物は【仮】（利用者の決定 2026-12-08。原作の資料に無い）。
+	static const FKindRule Rules[KindCount] = {
+		{ TreeCellM, 0.0, OutsideTreeProbability, 0.8, 1.3 },
+		{ ShrubCellM, InsideShrubProbability, OutsideShrubProbability, 0.7, 1.2 },
+		{ 8.0, 0.04, 0.02, 0.6, 1.4 },
+		{ 10.0, 0.05, 0.0, 0.8, 1.2 },
+		{ 3.0, 0.20, 0.03, 0.7, 1.3 },
+	};
+	return Rules[FMath::Clamp<int32>(Kind, 0, KindCount - 1)];
+}
+
+const TCHAR* EvsVegetation::KindName(uint8 Kind)
+{
+	switch (Kind)
+	{
+	case KindTree: return TEXT("木");
+	case KindShrub: return TEXT("低木");
+	case KindRock: return TEXT("岩");
+	case KindLog: return TEXT("倒木");
+	case KindGroundPlant: return TEXT("下草");
+	default: return TEXT("植生");
+	}
+}
+
+struct EvsVegetation::FRules::FImpl
+{
+	FImpl(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain) : Context(Doc, Plan, Terrain) {}
+	FEvsVegContext Context;
+};
+
+EvsVegetation::FRules::FRules(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
+	: Impl(MakeUnique<FImpl>(Doc, Plan, Terrain))
+{
+}
+
+EvsVegetation::FRules::~FRules() = default;
+
+FString EvsVegetation::FRules::BlockReason(const FVector2D& PosM) const
+{
+	const EEvsVegWhy Why = Impl->Context.Reason(PosM);
+	return Why == EEvsVegWhy::None ? FString() : FString(EvsVegWhyText(Why));
+}
+
+double EvsVegetation::FRules::KeepProbability(const FVector2D& PosM, uint8 Kind) const
+{
+	return Impl->Context.KeepProbability(PosM, Kind);
+}
+
+double EvsVegetation::FRules::HeightM(const FVector2D& PosM) const
+{
+	return Impl->Context.HeightM(PosM);
+}
+
+double EvsVegetation::FRules::WorldHalfM() const
+{
+	return Impl->Context.HalfM();
+}
+
 FEvsVegetation EvsVegetation::Build(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
 {
 	FEvsVegetation Result;
@@ -535,7 +609,7 @@ TArray<FString> EvsVegetation::FindViolations(const FEvsWorldDoc& Doc, const FEv
 			if (Reports.Num() < MaxReports)
 			{
 				Reports.Add(FString::Printf(TEXT("植生が立たない範囲にある：%s（%.2f, %.2f）が %s に入っている（タイル %d, %d）"),
-					Instance.Kind == 0 ? TEXT("木") : TEXT("低木"), Instance.PosM.X, Instance.PosM.Y, EvsVegWhyText(Why), Key.X, Key.Y));
+					KindName(Instance.Kind), Instance.PosM.X, Instance.PosM.Y, EvsVegWhyText(Why), Key.X, Key.Y));
 			}
 		}
 	}
