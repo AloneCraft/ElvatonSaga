@@ -336,13 +336,6 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	}
 	EvsChest::Validate(Scenario.Chests, ItemIds, OutErrors);
 	EvsDrop::Validate(UnitTypes, ItemIds, OutErrors);
-	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
-	{
-		if (Talker.Lines.Num() == 0)
-		{
-			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 話せる人 %s に台詞がありません"), *Talker.Id.ToString()));
-		}
-	}
 	for (const FEvsServiceDef& Service : Scenario.Services)
 	{
 		for (const FName Item : Service.Items)
@@ -375,15 +368,15 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		}
 	};
 	TArray<FString> QuestLinkErrors, DialogueErrors, ServiceErrors, QuestChainErrors;
+	EvsDialogue::ValidateTalkers(Scenario.Talkers, DialogueErrors);
+	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
 	EvsQuest::ValidateLinks(Quests, TalkerIds, ItemIds, QuestLinkErrors);
-	EvsDialogue::Validate(Scenario.Talkers, Quests, DialogueErrors);
 	EvsServices::ValidateStock(Scenario.Services, Items, People, ServiceErrors);
 	TArray<FString> TownErrors;
 	EvsTownData::Validate(Towns, Items, People, TownErrors);
 	// クエストのつながり（前提の抜けや輪・目標の抜け。13.07）。ここで断る（読み込んだ後に黙って使わせない）。
 	EvsQuest::Validate(Quests, QuestChainErrors);
 	AddWithFile(TEXT("quests.json"), QuestLinkErrors);
-	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
 	AddWithFile(TEXT("scenario_minimal.json"), ServiceErrors);
 	AddWithFile(TEXT("towns.json"), TownErrors);
 	AddWithFile(TEXT("quests.json"), QuestChainErrors);
@@ -450,7 +443,34 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		*this = FEvsMasterData();
 		return false;
 	}
+	LoadEvents(Directory);
 	return true;
+}
+
+void FEvsMasterData::LoadEvents(const FString& Directory)
+{
+	EvsEvent::FKnown Known;
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		Known.Talkers.Add(Talker.Id);
+	}
+	for (const FEvsQuestDef& Quest : Quests)
+	{
+		Known.QuestGivers.Add(Quest.Id, Quest.Giver);
+	}
+	EventErrors.Reset();
+	EvsEvent::LoadDirectory(Directory, Known, Events, EventErrors);
+	// 話せる人は、話しかけて始まるイベントを持つ（無ければ話しかけても何も起きない）。
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		if (!FindEvent(Talker.Id, TEXT("talk")))
+		{
+			FEvsEventError E;
+			E.File = TEXT("GameData/scenario_minimal.json");
+			E.Message = FString::Printf(TEXT("話せる人 %s に、話しかけて始まるイベント（start.by に talk）がありません（誤りのあるイベントは動かさない）"), *Talker.Id.ToString());
+			EventErrors.Add(E);
+		}
+	}
 }
 
 const FEvsItemDef* FEvsMasterData::FindItem(FName Id) const
@@ -494,6 +514,10 @@ void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	for (const FString& Error : LoadErrors)
 	{
 		UE_LOG(LogEvsGame, Error, TEXT("マスターデータ: %s"), *Error);
+	}
+	for (const FEvsEventError& Error : Data.EventErrors)
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("イベント: %s"), *Error.ToString());
 	}
 	if (bLoaded)
 	{

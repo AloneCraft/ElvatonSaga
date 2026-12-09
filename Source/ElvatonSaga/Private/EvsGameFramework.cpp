@@ -3464,80 +3464,118 @@ namespace
 
 bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 {
-	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
-	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
-	const FEvsTalkerDef* Def = Master ? Master->Get().Scenario.Talkers.FindByPredicate([TalkerId](const FEvsTalkerDef& Talker) { return Talker.Id == TalkerId; }) : nullptr;
-	if (!Def || !Progress)
+	return StartTalkEvent(TalkerId, TEXT("talk"), OutSpeaker, OutLine);
+}
+
+EvsEvent::FContext AEvsGameMode::MakeEventContext()
+{
+	EvsEvent::FContext Context;
+	TWeakObjectPtr<AEvsGameMode> Self = this;
+	Context.HasFlag = [Self](FName Flag)
 	{
-		return false;
-	}
-	// クエスト（DEC-183）：話す目標を進め、依頼人なら報告か依頼を先に出す。どれも無ければ、ふだんの台詞。
-	FString QuestLine;
-	if (UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this))
+		const UEvsProgressSubsystem* Progress = Self.IsValid() ? GetGameSubsystem<UEvsProgressSubsystem>(Self.Get()) : nullptr;
+		return Progress && Progress->HasFlag(Flag);
+	};
+	Context.SetFlag = [Self](FName Flag)
 	{
-		Quests->NotifyTalk(TalkerId);
-		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-		if (const FEvsQuestDef* ReportDef = Quests->FindReportFor(TalkerId))
+		UEvsProgressSubsystem* Progress = Self.IsValid() ? GetGameSubsystem<UEvsProgressSubsystem>(Self.Get()) : nullptr;
+		if (!Progress || Progress->HasFlag(Flag))
 		{
-			FString Message;
-			const bool bReported = Quests->Report(ReportDef->Id, Message);
-			if (bReported)
-			{
-				AutoSave(TEXT("クエストを報告した"));
-			}
-			QuestLine = bReported ? FString::Printf(TEXT("【仮】ありがとう。お礼です。（%s）"), *Message) : FString::Printf(TEXT("【仮】%s"), *Message);
+			return;
 		}
-		else if (const FEvsQuestDef* Offer = Quests->FindOfferFor(TalkerId); Offer && Flow && Flow->OpenQuestOffer(Offer->Id))
+		Progress->SetFlag(Flag);
+		UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(Self.Get());
+		if (Notice && Flag.ToString().StartsWith(TEXT("story.")))
 		{
-			QuestLine = FString::Printf(TEXT("【依頼】%s：%s"), *Offer->Title, *Offer->Description);
+			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
 		}
-		// 進行中のクエストの依頼人は、ふだんの台詞を出す（進み具合はメニューの「クエスト」で見る）。
-	}
-	// 一回の会話（DEC-291）：依頼・報告ならその一言だけ。ふつうは、いまの状況の台詞（DEC-185）を最後まで順に送る。
-	TArray<EvsTalkWindow::FLine> Conversation;
-	if (!QuestLine.IsEmpty())
+	};
+	Context.ClearFlag = [Self](FName Flag)
 	{
-		Conversation.Add({ Def->Name, QuestLine });
-	}
-	else
-	{
-		int32 Variant = -1;
-		for (const FString& Line : EvsDialogue::SelectLines(*Def, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, Variant))
+		if (UEvsProgressSubsystem* Progress = Self.IsValid() ? GetGameSubsystem<UEvsProgressSubsystem>(Self.Get()) : nullptr)
 		{
-			Conversation.Add({ Def->Name, Line });
+			Progress->ClearFlag(Flag);
+		}
+	};
+	Context.CanReport = [Self](FName QuestId)
+	{
+		const UEvsQuestSubsystem* Quests = Self.IsValid() ? GetGameSubsystem<UEvsQuestSubsystem>(Self.Get()) : nullptr;
+		const FEvsQuestProgress* P = Quests ? EvsQuest::Find(Quests->GetLog(), QuestId) : nullptr;
+		return P && P->State == EEvsQuestState::Completed;
+	};
+	Context.CanOffer = [Self](FName QuestId)
+	{
+		const UEvsQuestSubsystem* Quests = Self.IsValid() ? GetGameSubsystem<UEvsQuestSubsystem>(Self.Get()) : nullptr;
+		const UEvsMasterDataSubsystem* Master = Self.IsValid() ? GetGameSubsystem<UEvsMasterDataSubsystem>(Self.Get()) : nullptr;
+		const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
+		return Quests && Def && EvsQuest::IsOffered(Quests->GetLog(), *Def);
+	};
+	Context.Report = [Self](FName QuestId, FString& OutMessage)
+	{
+		UEvsQuestSubsystem* Quests = Self.IsValid() ? GetGameSubsystem<UEvsQuestSubsystem>(Self.Get()) : nullptr;
+		const bool bReported = Quests && Quests->Report(QuestId, OutMessage);
+		if (bReported)
+		{
+			Self->AutoSave(TEXT("クエストを報告した"));
 		}
 	}
 	const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
 	const double CharsPerSec = EvsTalkWindow::CharsPerSecond(Settings ? Settings->Get().TalkSpeed : FEvsSettings().TalkSpeed);
-	if (!EvsTalkWindow::Open(Dialogue, Conversation, EvsDialogueNow(-1.0), CharsPerSec))
+	EvsTalkWindow::Open(Dialogue, { Line }, EvsDialogueNow(-1.0), CharsPerSec);
+	EvsTalkWindow::AddHistory(DialogueHistory, Line);
+}
+
+bool AEvsGameMode::StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker, FString& OutLine)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const FEvsEventDef* Event = Master ? Master->Get().FindEvent(TalkerId, By) : nullptr;
+	if (!Event || !Progress || (Event->bOnce && Progress->HasFlag(EvsEvent::OnceFlag(Event->Id))))
 	{
 		return false;
 	}
+	// 話す目標のクエスト（DEC-183）は、イベントの中身によらず、話しかけたことで進める。
+	if (UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this))
+	{
+		Quests->NotifyTalk(TalkerId);
+	}
+	EvsTalkWindow::Close(Dialogue);
+	FName Who;
+	FString Text;
+	const EvsEvent::FRunner::EStop Stop = EventRunner.Start(*Event, MakeEventContext(), Who, Text);
+	if (Stop == EvsEvent::FRunner::EStop::Finished)
+	{
+		return false;	// 窓に出すものが無かった（印だけのイベントなど）
+	}
+	ShowEventLine(Who, Text);
 	DialogueTalker = TalkerId;
 	BumpBlockedTalker = TalkerId;	// 話した相手とは、一度離れるまでぶつかっても話し始めない
-	EvsTalkWindow::AddHistory(DialogueHistory, Conversation[0]);
-	const FName Flag = EvsDialogue::StoryFlagName(Def->StoryFlag);
-	if (!Flag.IsNone() && !Progress->HasFlag(Flag))
-	{
-		Progress->SetFlag(Flag);
-		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
-		{
-			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
-		}
-	}
-	OutSpeaker = Conversation[0].Speaker;
-	OutLine = Conversation[0].Text;
+	OutSpeaker = Dialogue.Lines[0].Speaker;
+	OutLine = Dialogue.Lines[0].Text;
 	return true;
 }
 
 EvsTalkWindow::EStep AEvsGameMode::AdvanceDialogue(double Now)
 {
 	const EvsTalkWindow::EStep Step = EvsTalkWindow::Advance(Dialogue, EvsDialogueNow(Now));
-	if (Step == EvsTalkWindow::EStep::NextLine)
+	if (Step != EvsTalkWindow::EStep::Closed || !EventRunner.IsRunning())
 	{
-		EvsTalkWindow::AddHistory(DialogueHistory, Dialogue.Lines[Dialogue.Line]);
+		return Step;
 	}
-	return Step;
+	// 台詞を送り終えたら、イベントの続きを進める。次の台詞があれば窓に出す。
+	FName Who;
+	FString Text;
+	const EvsEvent::FRunner::EStop Stop = EventRunner.Continue(MakeEventContext(), Who, Text);
+	if (Stop == EvsEvent::FRunner::EStop::Finished || Text.IsEmpty())
+	{
+		return EvsTalkWindow::EStep::Closed;
+	}
+	ShowEventLine(Who, Text);
+	if (Now >= 0.0)
+	{
+		Dialogue.PageShownAt = Now;	// 試験が渡した時刻に合わせる
+	}
+	return EvsTalkWindow::EStep::NextLine;
 }
 
 void AEvsGameMode::CloseDialogue()
@@ -3577,7 +3615,7 @@ bool AEvsGameMode::UpdateDialogue(const FVector& HeroFeet, const FVector2D& Move
 		const AEvsTalker* With = FindTalker(DialogueTalker);
 		if (bInBattle || !With || FVector2D::Distance(Hero, FVector2D(With->GetActorLocation())) > EvsTalkWindow::CloseDistanceCm)
 		{
-			EvsTalkWindow::Close(Dialogue);
+			CloseDialogue();
 		}
 	}
 	// 話した相手から一度離れたら、またぶつかって話せる。
@@ -3601,7 +3639,7 @@ bool AEvsGameMode::UpdateDialogue(const FVector& HeroFeet, const FVector2D& Move
 		{
 			FString Speaker;
 			FString Line;
-			return Talk(Talker->GetTalkerId(), Speaker, Line);
+			return StartTalkEvent(Talker->GetTalkerId(), TEXT("bump"), Speaker, Line);
 		}
 	}
 	return false;
@@ -3619,7 +3657,18 @@ bool AEvsGameMode::AcceptQuestOffer(FString& OutMessage)
 	const FName QuestId = Flow->GetState().OfferQuestId;
 	Flow->CloseQuestOffer();
 	const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
-	if (!Def || !Quests || !Quests->Accept(QuestId))
+	const bool bAccepted = Def && Quests && Quests->Accept(QuestId);
+	// イベントが依頼の返事を待っていれば、受けた（accepted）・受けられなかった（declined）の塊へ進める。
+	if (EventRunner.IsRunning() && EventRunner.GetWaitingOffer() == QuestId)
+	{
+		FName Who;
+		FString Text;
+		if (EventRunner.Decide(bAccepted, MakeEventContext(), Who, Text) != EvsEvent::FRunner::EStop::Finished && !Text.IsEmpty())
+		{
+			ShowEventLine(Who, Text);
+		}
+	}
+	if (!bAccepted)
 	{
 		OutMessage = TEXT("依頼を受けられませんでした");
 		return false;
@@ -3635,7 +3684,28 @@ bool AEvsGameMode::DeclineQuestOffer(FString& OutMessage)
 	if (!Flow || !Flow->CloseQuestOffer())
 	{
 		return false;
-	}
+		return bReported;
+	};
+	Context.Offer = [Self](FName QuestId, FString& OutText)
+	{
+		const UEvsMasterDataSubsystem* Master = Self.IsValid() ? GetGameSubsystem<UEvsMasterDataSubsystem>(Self.Get()) : nullptr;
+		UEvsScreenFlowSubsystem* Flow = Self.IsValid() ? Self->GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+		const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
+		if (!Def || !Flow || !Flow->OpenQuestOffer(QuestId))
+		{
+			return false;
+		}
+		OutText = FString::Printf(TEXT("【依頼】%s：%s"), *Def->Title, *Def->Description);
+		return true;
+	};
+	return Context;
+}
+
+void AEvsGameMode::ShowEventLine(FName Who, const FString& Text)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsTalkerDef* Def = Master ? Master->Get().Scenario.Talkers.FindByPredicate([Who](const FEvsTalkerDef& Talker) { return Talker.Id == Who; }) : nullptr;
+	const EvsTalkWindow::FLine Line{ Def ? Def->Name : Who.ToString(), Text };
 	OutMessage = TEXT("依頼を断った（また話せば受けられる）");
 	return true;
 }
@@ -3674,11 +3744,13 @@ void AEvsGameMode::UpdateQuestGoals()
 		return;
 	}
 	for (AEvsTalker* Talker : Talkers)
+	EventRunner.Stop();	// 途中で閉じたイベントの残りは行わない
 	{
 		if (Talker)
 		{
 			Talker->SetFollowing(Quests->IsEscorting(Talker->GetTalkerId()));
 		}
+	EventRunner.Stop();
 	}
 	const FVector Leader = Units->GetLeaderLocation();
 	const FVector2D HeroM(Leader.X * 0.01 - ScenarioOrigin.X, Leader.Y * 0.01 - ScenarioOrigin.Y);
@@ -3763,10 +3835,20 @@ int32 AEvsGameMode::HealAlliesAtSpring()
 			Party.Add(Vitals);
 		}
 	}
+	const FName QuestId = Flow ? Flow->GetState().OfferQuestId : NAME_None;
 	const int32 Healed = EvsSpring::Apply(Party);
 	for (int32 Index = 0; Index < Ids.Num(); ++Index)
 	{
 		Units->SetUnitHealth(Ids[Index], Party[Index].Hp);
+	if (EventRunner.IsRunning() && EventRunner.GetWaitingOffer() == QuestId)
+	{
+		FName Who;
+		FString Text;
+		if (EventRunner.Decide(false, MakeEventContext(), Who, Text) != EvsEvent::FRunner::EStop::Finished && !Text.IsEmpty())
+		{
+			ShowEventLine(Who, Text);
+		}
+	}
 	}
 	return Healed;
 }

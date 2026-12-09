@@ -698,63 +698,29 @@ bool FEvsQtsQuestLoopTest::RunTest(const FString& Parameters)
 
 // ================= 会話 =================
 
-// 03.05.01・03.05.03・14.10：台詞の選び方の決まり（ワールドなし）。
+// 03.05.01・03.05.03・14.10：話せる人の定義と物語の進み具合の決まり（ワールドなし）。
+// 台詞の選び方（状況の台詞・依頼が先）はイベントの命令で組む（DEC-291）。その決まりの試験は Evs.Game.Event.*。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkRulesTest, "Evs.Game.Talk.Acceptance.Rules", QtsFlags)
 bool FEvsQtsTalkRulesTest::RunTest(const FString& Parameters)
 {
-	// 状況の台詞：同じ印の集まりなら、印を立てた順に関わらず同じ台詞が選ばれる（一意に定まる）。
-	FEvsTalkerDef Talker;
-	Talker.Lines = { TEXT("ふだん") };
-	FEvsTalkVariant First;
-	First.RequiresFlag = TEXT("quest.a");
-	First.Lines = { TEXT("A の後") };
-	FEvsTalkVariant Second;
-	Second.RequiresFlag = TEXT("story.b");
-	Second.Lines = { TEXT("B の後") };
-	Talker.Variants = { First, Second };
-	auto Pick = [&Talker](const TArray<FName>& Order, int32& OutVariant)
-	{
-		TSet<FName> Flags;
-		for (const FName Flag : Order)
-		{
-			Flags.Add(Flag);
-		}
-		return EvsDialogue::SelectLines(Talker, [&Flags](FName Flag) { return Flags.Contains(Flag); }, OutVariant)[0];
-	};
-	int32 VariantAB = -9;
-	int32 VariantBA = -9;
-	TestEqual(TEXT("両方の印が立てば、並びの後ろ（B の後）"), Pick({ TEXT("quest.a"), TEXT("story.b") }, VariantAB), FString(TEXT("B の後")));
-	TestEqual(TEXT("印を立てた順が逆でも、同じ台詞"), Pick({ TEXT("story.b"), TEXT("quest.a") }, VariantBA), FString(TEXT("B の後")));
-	TestEqual(TEXT("選ばれた状況の番号も同じ"), VariantAB, VariantBA);
-	int32 VariantOnly = -9;
-	TestEqual(TEXT("後ろの状況の印だけが立っても、その台詞"), Pick({ TEXT("story.b") }, VariantOnly), FString(TEXT("B の後")));
-	TestEqual(TEXT("無関係の印だけなら、ふだんの台詞（番号 -1）"), Pick({ TEXT("chest.x"), TEXT("quest.zzz") }, VariantOnly), FString(TEXT("ふだん")));
-	TestEqual(TEXT("ふだんの番号は -1"), VariantOnly, -1);
-	FEvsTalkerDef Plain;
-	Plain.Lines = { TEXT("だけ") };
-	int32 PlainVariant = -9;
-	TestEqual(TEXT("状況の台詞を持たない人は、いつもふだんの台詞"), EvsDialogue::SelectLines(Plain, [](FName) { return true; }, PlainVariant)[0], FString(TEXT("だけ")));
-
 	// 物語の進み具合：「story.」で始まる印だけを数える。
 	TestEqual(TEXT("「story.」で始まる印だけを数える"), EvsDialogue::CountStoryFlags({ TEXT("story.a"), TEXT("xstory.b"), TEXT("quest.story.c"), TEXT("story"), TEXT("story.d") }), 2);
 	TestEqual(TEXT("印が無ければ 0"), EvsDialogue::CountStoryFlags({}), 0);
 	TestEqual(TEXT("終えた印の名前は「quest.」＋クエスト ID"), EvsQuest::DoneFlagName(TEXT("q9")), FName(TEXT("quest.q9")));
 	TestTrue(TEXT("クエスト ID が空なら印も無い"), EvsQuest::DoneFlagName(NAME_None).IsNone());
 
-	// 定義の検査の表。
+	// 話せる人の定義の検査の表。
 	auto Make = [](const TCHAR* Id, const TCHAR* Name)
 	{
 		FEvsTalkerDef T;
 		T.Id = Id;
 		T.Name = Name;
-		T.Lines = { TEXT("台詞") };
 		return T;
 	};
-	const TArray<FEvsQuestDef> Quests = { QtsKill(TEXT("q1"), TEXT("m"), 1) };
 	auto Check = [&](const TArray<FEvsTalkerDef>& Talkers, const TCHAR* Expect, const TCHAR* What)
 	{
 		TArray<FString> Errors;
-		const bool bOk = EvsDialogue::Validate(Talkers, Quests, Errors);
+		const bool bOk = EvsDialogue::ValidateTalkers(Talkers, Errors);
 		if (Expect)
 		{
 			TestFalse(What, bOk);
@@ -768,36 +734,10 @@ bool FEvsQtsTalkRulesTest::RunTest(const FString& Parameters)
 	Check({ Make(TEXT("a"), TEXT("甲")), Make(TEXT("b"), TEXT("甲")) }, nullptr, TEXT("同名の話者でも、ID が違えば通る（表示は人ごとに定義どおり）"));
 	Check({ Make(TEXT("a"), TEXT("甲")), Make(TEXT("a"), TEXT("乙")) }, TEXT("重複"), TEXT("ID の重なり"));
 	Check({ Make(TEXT("a"), TEXT("")) }, TEXT("話者"), TEXT("名前（話者）が空"));
-	FEvsTalkerDef BlankLine = Make(TEXT("a"), TEXT("甲"));
-	BlankLine.Lines.Add(TEXT("  "));
-	Check({ BlankLine }, TEXT("空の台詞"), TEXT("空白だけの台詞"));
-	FEvsTalkerDef TwiceStory1 = Make(TEXT("a"), TEXT("甲"));
-	TwiceStory1.StoryFlag = TEXT("met");
-	FEvsTalkerDef TwiceStory2 = Make(TEXT("b"), TEXT("乙"));
-	TwiceStory2.StoryFlag = TEXT("met");
-	Check({ TwiceStory1, TwiceStory2 }, TEXT("二人以上"), TEXT("物語の印を二人が持つ"));
-	FEvsTalkerDef GoodVariant = Make(TEXT("a"), TEXT("甲"));
-	FEvsTalkVariant ForQuest;
-	ForQuest.RequiresFlag = TEXT("quest.q1");
-	ForQuest.Lines = { TEXT("後") };
-	GoodVariant.Variants = { ForQuest };
-	Check({ GoodVariant }, nullptr, TEXT("あるクエストを終えた状況の台詞は通る"));
-	FEvsTalkerDef BadQuestVariant = GoodVariant;
-	BadQuestVariant.Variants[0].RequiresFlag = TEXT("quest.no_such");
-	Check({ BadQuestVariant }, TEXT("クエストが無い"), TEXT("知らないクエストの終えた印を待つ状況の台詞（立たない）"));
-	FEvsTalkerDef NoFlagVariant = GoodVariant;
-	NoFlagVariant.Variants[0].RequiresFlag = NAME_None;
-	Check({ NoFlagVariant }, TEXT("印の名前が無い"), TEXT("印の名前が無い状況の台詞"));
-	FEvsTalkerDef StoryVariant = GoodVariant;
-	StoryVariant.Variants[0].RequiresFlag = TEXT("story.met");
-	Check({ StoryVariant }, TEXT("立てる人がいない"), TEXT("誰も立てない物語の印を待つ状況の台詞"));
-	FEvsTalkerDef Setter = Make(TEXT("b"), TEXT("乙"));
-	Setter.StoryFlag = TEXT("met");
-	Check({ StoryVariant, Setter }, nullptr, TEXT("誰かが立てる物語の印なら通る"));
 	return true;
 }
 
-// 03.05・14.10：実際の GameData の話せる人の整合（ワールドなし）。
+// 03.05・14.10：実際の GameData の話せる人とイベントの整合（ワールドなし）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkDataTest, "Evs.Game.Talk.Acceptance.Data", QtsFlags)
 bool FEvsQtsTalkDataTest::RunTest(const FString& Parameters)
 {
@@ -812,10 +752,20 @@ bool FEvsQtsTalkDataTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	Errors.Reset();
-	TestTrue(TEXT("話せる人の定義に誤りが無い"), EvsDialogue::Validate(Data.Scenario.Talkers, Data.Quests, Errors) && Errors.Num() == 0);
+	// イベントの誤りは読み込み全体を断らないので、ここで落とす（DEC-291 の 6 節：試験の前に誤りがあれば落ちる）。
+	for (const FEvsEventError& Error : Data.EventErrors)
+	{
+		AddError(Error.ToString());
+	}
+	TestEqual(TEXT("イベントに誤りが無い"), Data.EventErrors.Num(), 0);
 	TestTrue(TEXT("話せる人がいる"), Data.Scenario.Talkers.Num() > 0);
-	// 依頼人がいるクエストには、その依頼人がいる（依頼を出せる）。依頼人の名前は台詞の話者として出る。
+	// 話せる人はみな、話しかけて始まるイベントと、ぶつかって始まるイベントを持つ。
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		TestNotNull(*FString::Printf(TEXT("%s に話しかけのイベントがある"), *Talker.Id.ToString()), Data.FindEvent(Talker.Id, TEXT("talk")));
+		TestNotNull(*FString::Printf(TEXT("%s にぶつかりのイベントがある"), *Talker.Id.ToString()), Data.FindEvent(Talker.Id, TEXT("bump")));
+	}
+	// 依頼人がいるクエストには、その依頼人がいて、その人のイベントが依頼と報告を出す。
 	for (const FEvsQuestDef& Def : Data.Quests)
 	{
 		if (Def.Giver.IsNone())
@@ -824,17 +774,23 @@ bool FEvsQtsTalkDataTest::RunTest(const FString& Parameters)
 		}
 		const FEvsTalkerDef* Giver = Data.Scenario.Talkers.FindByPredicate([&Def](const FEvsTalkerDef& T) { return T.Id == Def.Giver; });
 		TestTrue(*FString::Printf(TEXT("%s の依頼人が話せる人にいて、話者の名前がある"), *Def.Id.ToString()), Giver && !Giver->Name.IsEmpty());
-	}
-	// 状況の台詞はすべて、立つ可能性のある印（クエストを終えた印）を待つ。
-	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
-	{
-		TestTrue(*FString::Printf(TEXT("%s にふだんの台詞がある"), *Talker.Id.ToString()), Talker.Lines.Num() > 0);
-		for (const FEvsTalkVariant& Variant : Talker.Variants)
-		{
-			TestTrue(*FString::Printf(TEXT("%s の状況の台詞に台詞がある"), *Talker.Id.ToString()), Variant.Lines.Num() > 0);
-		}
+		const FEvsEventDef* Event = Data.FindEvent(Def.Giver, TEXT("talk"));
+		TestTrue(*FString::Printf(TEXT("%s の依頼人のイベントが、依頼と報告を出す"), *Def.Id.ToString()),
+			Event && EvsEvent::FindIf(*Event, TEXT("can_offer:") + Def.Id.ToString()) && EvsEvent::FindIf(*Event, TEXT("can_report:") + Def.Id.ToString()));
 	}
 	return true;
+}
+
+namespace
+{
+	// 仮の村人のイベントの、ふだんの台詞（「魔物退治」を終える前）と状況の台詞（終えた後）。
+	void QtsVillagerLines(const FEvsMasterData& Data, TArray<FString>& OutPlain, TArray<FString>& OutAfter)
+	{
+		const FEvsEventDef* Event = Data.FindEvent(TEXT("talker_a"), TEXT("talk"));
+		const FEvsEventCommand* If = Event ? EvsEvent::FindIf(*Event, TEXT("quest.q_first_hunt")) : nullptr;
+		OutPlain = If ? EvsEvent::SayTexts(If->Else) : TArray<FString>();
+		OutAfter = If ? EvsEvent::SayTexts(If->Then) : TArray<FString>();
+	}
 }
 
 // 03.05.01・03.05.03・14.10.01：話す→話者と台詞、依頼と状況の台詞の順、はじめからで戻ること（ワールドあり）。
@@ -847,8 +803,9 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const TArray<FEvsTalkerDef>& Talkers = Rig.Master->Get().Scenario.Talkers;
-	const FEvsTalkerDef* VillagerDef = Talkers.FindByPredicate([](const FEvsTalkerDef& T) { return T.Id == TEXT("talker_a"); });
-	if (!TestTrue(TEXT("仮の村人に、ふだんの台詞と、状況の台詞がある"), VillagerDef && VillagerDef->Lines.Num() >= 2 && VillagerDef->Variants.Num() > 0 && VillagerDef->Variants[0].Lines.Num() > 0))
+	TArray<FString> PlainLines, AfterLines;
+	QtsVillagerLines(Rig.Master->Get(), PlainLines, AfterLines);
+	if (!TestTrue(TEXT("仮の村人のイベントに、ふだんの台詞と、状況の台詞がある"), PlainLines.Num() >= 2 && AfterLines.Num() > 0))
 	{
 		Rig.Close(*this);
 		return false;
@@ -892,23 +849,23 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("断ってまた話すと、また依頼が出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")));
 	Message.Reset();
 	TestTrue(TEXT("受ける"), Rig.GameMode->AcceptQuestOffer(Message));
-	TestTrue(TEXT("受けた後の会話は、ふだんの台詞の先頭から"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[0]);
-	for (int32 Index = 1; Index < VillagerDef->Lines.Num(); ++Index)
+	TestTrue(TEXT("受けた後の会話は、ふだんの台詞の先頭から"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == PlainLines[0]);
+	for (int32 Index = 1; Index < PlainLines.Num(); ++Index)
 	{
-		TestTrue(*FString::Printf(TEXT("送ると、ふだんの台詞の %d つ目"), Index + 1), NextLine() == EvsTalkWindow::EStep::NextLine && Current() == VillagerDef->Lines[Index]);
+		TestTrue(*FString::Printf(TEXT("送ると、ふだんの台詞の %d つ目"), Index + 1), NextLine() == EvsTalkWindow::EStep::NextLine && Current() == PlainLines[Index]);
 	}
 	TestTrue(TEXT("最後の台詞で送ると閉じる"), NextLine() == EvsTalkWindow::EStep::Closed && !Rig.GameMode->IsDialogueOpen());
-	TestTrue(TEXT("話し直すと、また先頭から"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[0]);
+	TestTrue(TEXT("話し直すと、また先頭から"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == PlainLines[0]);
 
 	// 依頼が出せるうちは、状況の台詞の印が立っていても、依頼が先（DEC-185 ⑤）。受けた後に、状況の台詞が先頭から出る。
 	Rig.GameMode->ResetForNewGame();
 	Rig.Progress->SetFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt")));
 	TestTrue(TEXT("状況の印が立っていても、依頼が先に出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")) && Rig.Flow->GetState().Screen == EEvsScreen::QuestOffer);
 	Rig.GameMode->AcceptQuestOffer(Message);
-	TestTrue(TEXT("受けた後は、状況の台詞が先頭から出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Variants[0].Lines[0]);
-	if (VillagerDef->Variants[0].Lines.Num() > 1)
+	TestTrue(TEXT("受けた後は、状況の台詞が先頭から出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == AfterLines[0]);
+	if (AfterLines.Num() > 1)
 	{
-		TestTrue(TEXT("送ると、状況の台詞の次"), NextLine() == EvsTalkWindow::EStep::NextLine && Current() == VillagerDef->Variants[0].Lines[1]);
+		TestTrue(TEXT("送ると、状況の台詞の次"), NextLine() == EvsTalkWindow::EStep::NextLine && Current() == AfterLines[1]);
 	}
 
 	// 物語の進み具合：初めて話した人ごとに 1 つだけ進む。同じ人と何度話しても増えない。はじめからで戻る。
@@ -916,7 +873,12 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	int32 Expected = 0;
 	for (const FEvsTalkerDef& Def : Talkers)
 	{
-		Expected += Def.StoryFlag.IsNone() ? 0 : 1;
+		TArray<FName> EventFlags;
+		if (const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk")))
+		{
+			EvsEvent::CollectFlags(*Event, EventFlags);
+		}
+		Expected += EventFlags.ContainsByPredicate([](FName F) { return F.ToString().StartsWith(TEXT("story.")); }) ? 1 : 0;
 	}
 	for (int32 Round = 0; Round < 2; ++Round)
 	{
@@ -1067,11 +1029,12 @@ bool FEvsQtsTalkWindowLoopTest::RunTest(const FString& Parameters)
 		T += 10.0;
 		Shown += Rig.GameMode->AdvanceDialogue(T) == EvsTalkWindow::EStep::NextLine ? 1 : 0;
 	}
-	const FEvsTalkerDef* VillagerDef = Rig.Master->Get().Scenario.Talkers.FindByPredicate([](const FEvsTalkerDef& D) { return D.Id == TEXT("talker_a"); });
+	TArray<FString> PlainLines, AfterLines;
+	QtsVillagerLines(Rig.Master->Get(), PlainLines, AfterLines);
 	TestTrue(TEXT("最後まで送ると閉じる"), !Rig.GameMode->IsDialogueOpen());
-	TestTrue(TEXT("出した台詞の数は、ふだんの台詞の数"), VillagerDef && Shown == VillagerDef->Lines.Num());
+	TestTrue(TEXT("出した台詞の数は、ふだんの台詞の数"), PlainLines.Num() > 0 && Shown == PlainLines.Num());
 	TestEqual(TEXT("読み返しも台詞の数だけ増える"), Rig.GameMode->GetDialogueHistory().Num(), Before + Shown);
-	TestTrue(TEXT("読み返しの最後は、最後に出た台詞"), VillagerDef && Rig.GameMode->GetDialogueHistory().Last().Text == VillagerDef->Lines.Last());
+	TestTrue(TEXT("読み返しの最後は、最後に出た台詞"), PlainLines.Num() > 0 && Rig.GameMode->GetDialogueHistory().Last().Text == PlainLines.Last());
 
 	Rig.GameMode->ResetForNewGame();
 	TestTrue(TEXT("はじめからで、窓と読み返しが空になる"), !Rig.GameMode->IsDialogueOpen() && Rig.GameMode->GetDialogueHistory().Num() == 0);

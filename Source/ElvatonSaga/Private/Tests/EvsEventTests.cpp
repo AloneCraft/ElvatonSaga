@@ -1,0 +1,269 @@
+// イベントと会話（DEC-291）の決まりの試験（ワールドなし）：JSON を読む・誤りを行に出す・確かめる・命令を進める。
+// 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Evt の頭を付ける。
+#include "Misc/AutomationTest.h"
+#include "EvsEvents.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	const EAutomationTestFlags EvtFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+	const TCHAR* EvtFile = TEXT("GameData/events/ev_t.event.json");
+
+	bool EvtParse(const FString& Text, FEvsEventDef& Out, TArray<FEvsEventError>& Errors)
+	{
+		return EvsEvent::Parse(Text, EvtFile, Out, Errors);
+	}
+
+	const FEvsEventError* EvtFind(const TArray<FEvsEventError>& Errors, const TCHAR* Part)
+	{
+		return Errors.FindByPredicate([Part](const FEvsEventError& E) { return E.Message.Contains(Part); });
+	}
+
+	// 試しの印と依頼・報告を持つ、ゲームの代わり。
+	struct FEvtGame
+	{
+		TSet<FName> Flags;
+		TSet<FName> Reportable;
+		TSet<FName> Offerable;
+		TArray<FName> Opened;
+		TArray<FName> Reported;
+
+		EvsEvent::FContext Context()
+		{
+			EvsEvent::FContext C;
+			C.HasFlag = [this](FName F) { return Flags.Contains(F); };
+			C.SetFlag = [this](FName F) { Flags.Add(F); };
+			C.ClearFlag = [this](FName F) { Flags.Remove(F); };
+			C.CanReport = [this](FName Q) { return Reportable.Contains(Q); };
+			C.CanOffer = [this](FName Q) { return Offerable.Contains(Q); };
+			C.Report = [this](FName Q, FString& Out) { Reported.Add(Q); Reportable.Remove(Q); Out = TEXT("100 G"); return true; };
+			C.Offer = [this](FName Q, FString& Out) { Opened.Add(Q); Out = TEXT("【依頼】") + Q.ToString(); return true; };
+			return C;
+		}
+	};
+
+	// 起きたことを 1 本の文に並べる（「台詞の本文 | …」）。最後まで送る。依頼は bAccept で答える。
+	FString EvtPlay(const FEvsEventDef& Event, FEvtGame& Game, bool bAccept = true)
+	{
+		EvsEvent::FRunner Runner;
+		FName Who;
+		FString Text;
+		TArray<FString> Shown;
+		EvsEvent::FRunner::EStop Stop = Runner.Start(Event, Game.Context(), Who, Text);
+		for (int32 Guard = 0; Guard < 50 && Stop != EvsEvent::FRunner::EStop::Finished; ++Guard)
+		{
+			Shown.Add(Text);
+			Text.Reset();
+			Stop = Stop == EvsEvent::FRunner::EStop::WaitOffer ? Runner.Decide(bAccept, Game.Context(), Who, Text) : Runner.Continue(Game.Context(), Who, Text);
+		}
+		return FString::Join(Shown, TEXT(" | "));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventParseTest, "Evs.Game.Event.Parse", EvtFlags)
+bool FEvsEventParseTest::RunTest(const FString& Parameters)
+{
+	FEvsEventDef Event;
+	TArray<FEvsEventError> Errors;
+	const FString Good = TEXT(
+		"{\n"
+		"  \"id\": \"ev_t\",\n"
+		"  \"start\": { \"by\": [\"talk\", \"bump\"], \"who\": \"a\", \"once\": true },\n"
+		"  \"do\": [\n"
+		"    { \"flag\": \"story.x\" },\n"
+		"    { \"if\": \"quest.q\", \"then\": [ { \"say\": \"l1\", \"text\": \"後\" } ],\n"
+		"      \"else\": [ { \"say\": \"l2\", \"who\": \"b\", \"text\": \"前\" } ] },\n"
+		"    { \"offer\": \"q\", \"accepted\": [ { \"say\": \"l3\", \"text\": \"頼んだ\" } ], \"declined\": [] }\n"
+		"  ]\n"
+		"}\n");
+	TestTrue(TEXT("正しい形は誤りなく読める"), EvtParse(Good, Event, Errors) && Errors.Num() == 0);
+	TestEqual(TEXT("ID"), Event.Id, FName(TEXT("ev_t")));
+	TestTrue(TEXT("きっかけ・相手・一度だけ"), Event.By.Num() == 2 && Event.Who == TEXT("a") && Event.bOnce);
+	TestEqual(TEXT("上の段の命令は 3 つ"), Event.Do.Num(), 3);
+	if (Event.Do.Num() == 3)
+	{
+		TestTrue(TEXT("if の then と else を読む"), Event.Do[1].Kind == EEvsEventCommand::If && Event.Do[1].Then.Num() == 1 && Event.Do[1].Else.Num() == 1);
+		TestEqual(TEXT("else の台詞の話す人"), Event.Do[1].Else.Num() == 1 ? Event.Do[1].Else[0].Who : NAME_None, FName(TEXT("b")));
+		TestTrue(TEXT("依頼の受けた塊"), Event.Do[2].Kind == EEvsEventCommand::Offer && Event.Do[2].Then.Num() == 1 && Event.Do[2].Else.Num() == 0);
+		TestEqual(TEXT("命令の行（flag は 5 行目）"), Event.Do[0].Line, 5);
+		TestEqual(TEXT("入れ子の台詞の行（l2 は 7 行目）"), Event.Do[1].Else.Num() == 1 ? Event.Do[1].Else[0].Line : -1, 7);
+		TestEqual(TEXT("依頼の受けた塊の台詞の行（l3 は 8 行目）"), Event.Do[2].Then.Num() == 1 ? Event.Do[2].Then[0].Line : -1, 8);
+	}
+
+	// JSON として読めない：その行を出す。
+	Errors.Reset();
+	TestFalse(TEXT("閉じ括弧の無い JSON は読めない"), EvtParse(TEXT("{\n  \"id\": \"ev_t\",\n  \"do\": [\n"), Event, Errors));
+	TestTrue(TEXT("読めない誤りは 1 行目より後の行を指す"), Errors.Num() == 1 && Errors[0].Line >= 3 && Errors[0].Message.Contains(TEXT("JSON")));
+
+	// 知らない項目・種類の無い命令・種類が二つ：その命令の行に出す。
+	auto ErrorLine = [&](const FString& Text, const TCHAR* Part)
+	{
+		TArray<FEvsEventError> E;
+		FEvsEventDef D;
+		EvtParse(Text, D, E);
+		const FEvsEventError* Found = EvtFind(E, Part);
+		return Found ? Found->Line : -1;
+	};
+	const FString Head = TEXT("{\n  \"id\": \"ev_t\",\n  \"start\": { \"by\": [\"talk\"], \"who\": \"a\" },\n  \"do\": [\n");
+	TestEqual(TEXT("知らない項目は、その命令の行（6 行目）"), ErrorLine(Head + TEXT("    { \"say\": \"l1\", \"text\": \"a\" },\n    { \"say\": \"l2\", \"txt\": \"b\" }\n  ]\n}\n"), TEXT("「txt」")), 6);
+	TestEqual(TEXT("種類の無い命令"), ErrorLine(Head + TEXT("    { \"text\": \"a\" }\n  ]\n}\n"), TEXT("種類")), 5);
+	TestEqual(TEXT("種類が二つの命令"), ErrorLine(Head + TEXT("    { \"say\": \"l1\", \"flag\": \"story.x\" }\n  ]\n}\n"), TEXT("2 つ以上")), 5);
+	TestEqual(TEXT("文字列でない台詞の ID"), ErrorLine(Head + TEXT("    { \"say\": 3, \"text\": \"a\" }\n  ]\n}\n"), TEXT("文字列")), 5);
+	TestEqual(TEXT("使えないきっかけ"), ErrorLine(TEXT("{\n  \"id\": \"ev_t\",\n  \"start\": { \"by\": [\"place\"], \"who\": \"a\" },\n  \"do\": []\n}\n"), TEXT("place")), 3);
+	TestEqual(TEXT("ファイルの名前と違う id"), ErrorLine(TEXT("{\n  \"id\": \"ev_other\",\n  \"start\": { \"by\": [\"talk\"], \"who\": \"a\" },\n  \"do\": []\n}\n"), TEXT("ファイルの名前")), 2);
+	// 台詞の本文の中の「"say":」は項目と取り違えない（位置がずれない）。
+	TestEqual(TEXT("本文の中の項目名のような文字に引きずられない"),
+		ErrorLine(Head + TEXT("    { \"say\": \"l1\", \"text\": \"\\\"say\\\": と言った\" },\n    { \"say\": \"l2\", \"txt\": \"b\" }\n  ]\n}\n"), TEXT("「txt」")), 6);
+	FEvsEventError Shape;
+	Shape.File = EvtFile;
+	Shape.Line = 12;
+	Shape.Column = 7;
+	Shape.Message = TEXT("中身");
+	TestEqual(TEXT("誤りの書き方は「ファイル(行,列): error: 中身」"), Shape.ToString(), FString(TEXT("GameData/events/ev_t.event.json(12,7): error: 中身")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventValidateTest, "Evs.Game.Event.Validate", EvtFlags)
+bool FEvsEventValidateTest::RunTest(const FString& Parameters)
+{
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a"), TEXT("b") };
+	Known.QuestGivers = { { TEXT("q"), TEXT("a") }, { TEXT("qb"), TEXT("b") } };
+	auto Load = [&](const FString& Do, const TCHAR* Id = TEXT("ev_t"), const TCHAR* Who = TEXT("a"))
+	{
+		FEvsEventDef D;
+		TArray<FEvsEventError> E;
+		const FString File = FString::Printf(TEXT("GameData/events/%s.event.json"), Id);
+		EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"%s\", \"start\": { \"by\": [\"talk\"], \"who\": \"%s\" }, \"do\": [ %s ] }"), Id, Who, *Do), File, D, E);
+		TestEqual(*FString::Printf(TEXT("試しの JSON は読める：%s"), *Do), E.Num(), 0);
+		return D;
+	};
+	auto Check = [&](const TArray<FEvsEventDef>& Events, const TCHAR* Expect, const TCHAR* What)
+	{
+		TArray<FEvsEventError> Errors;
+		const bool bOk = EvsEvent::Validate(Events, Known, Errors);
+		if (Expect)
+		{
+			TestFalse(What, bOk);
+			TestNotNull(*FString::Printf(TEXT("%s（理由に「%s」）"), What, Expect), EvtFind(Errors, Expect));
+		}
+		else
+		{
+			TestTrue(What, bOk);
+			for (const FEvsEventError& E : Errors)
+			{
+				AddInfo(E.ToString());
+			}
+		}
+	};
+	const FString Say = TEXT("{ \"say\": \"l1\", \"text\": \"やあ\" }");
+	Check({ Load(Say) }, nullptr, TEXT("台詞が 1 つのイベントは通る"));
+	Check({ Load(Say), Load(Say) }, TEXT("重なって"), TEXT("同じ ID のイベントが二つ"));
+	Check({ Load(Say), Load(Say, TEXT("ev_u")) }, TEXT("二つあります"), TEXT("同じ人に話しかけのイベントが二つ"));
+	Check({ Load(Say, TEXT("ev_t"), TEXT("nobody")) }, TEXT("話せる人はいません"), TEXT("いない相手"));
+	Check({ Load(TEXT("{ \"flag\": \"story.x\" }")) }, TEXT("台詞"), TEXT("窓に出すものが無い"));
+	Check({ Load(Say + TEXT(", { \"say\": \"l1\", \"text\": \"また\" }")) }, TEXT("重なっています"), TEXT("台詞の ID の重なり"));
+	Check({ Load(TEXT("{ \"say\": \"l1\", \"text\": \"  \" }")) }, TEXT("空です"), TEXT("空白だけの本文"));
+	Check({ Load(TEXT("{ \"say\": \"l1\", \"who\": \"zz\", \"text\": \"a\" }")) }, TEXT("話す人"), TEXT("いない話す人"));
+	Check({ Load(Say + TEXT(", { \"if\": \"quest.q\" }")) }, TEXT("塊"), TEXT("塊の無い if"));
+	Check({ Load(Say + TEXT(", { \"if\": \"quest.none\", \"then\": [] , \"else\": [ { \"flag\": \"story.y\" } ] }")) }, TEXT("立たない"), TEXT("無いクエストの印"));
+	Check({ Load(Say + TEXT(", { \"if\": \"story.never\", \"then\": [ { \"flag\": \"story.y\" } ] }")) }, TEXT("立てるイベントがありません"), TEXT("誰も立てない物語の印"));
+	Check({ Load(Say + TEXT(", { \"flag\": \"story.y\" }, { \"if\": \"story.y\", \"then\": [ { \"unflag\": \"story.y\" } ] }")) }, nullptr, TEXT("どこかで立てる物語の印なら通る"));
+	Check({ Load(Say + TEXT(", { \"if\": \"weather.rain\", \"then\": [ { \"flag\": \"story.y\" } ] }")) }, TEXT("分かりません"), TEXT("知らない条件"));
+	Check({ Load(Say + TEXT(", { \"flag\": \"quest.q\" }")) }, TEXT("story."), TEXT("クエストの印を命令で立てる"));
+	Check({ Load(TEXT("{ \"offer\": \"q\" }")) }, nullptr, TEXT("依頼人の依頼は通る"));
+	Check({ Load(TEXT("{ \"offer\": \"none\" }")) }, TEXT("ありません"), TEXT("無いクエストの依頼"));
+	Check({ Load(TEXT("{ \"report\": \"qb\" }")) }, TEXT("依頼人"), TEXT("ほかの人のクエストの報告"));
+	Check({ Load(Say + TEXT(", { \"if\": \"can_offer:qb\", \"then\": [ { \"say\": \"l2\", \"text\": \"a\" } ] }")) }, TEXT("依頼人"), TEXT("ほかの人のクエストを条件にする"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventRunnerTest, "Evs.Game.Event.Runner", EvtFlags)
+bool FEvsEventRunnerTest::RunTest(const FString& Parameters)
+{
+	auto Load = [&](const FString& Do, bool bOnce = false)
+	{
+		FEvsEventDef D;
+		TArray<FEvsEventError> E;
+		EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"ev_t\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\", \"once\": %s }, \"do\": [ %s ] }"), bOnce ? TEXT("true") : TEXT("false"), *Do), EvtFile, D, E);
+		TestEqual(TEXT("試しの JSON は読める"), E.Num(), 0);
+		return D;
+	};
+	// 状況の台詞（DEC-185）を if で組む：上から順に見て、最初に当てはまる塊。印を立てた順に関わらず同じ。
+	const FEvsEventDef Variants = Load(TEXT(
+		"{ \"if\": \"story.b\", \"then\": [ { \"say\": \"l1\", \"text\": \"B の後\" } ], \"else\": ["
+		"  { \"if\": \"quest.a\", \"then\": [ { \"say\": \"l2\", \"text\": \"A の後\" } ], \"else\": ["
+		"    { \"say\": \"l3\", \"text\": \"ふだん1\" }, { \"say\": \"l4\", \"text\": \"ふだん2\" } ] } ] }"));
+	FEvtGame None;
+	TestEqual(TEXT("印がなければ、ふだんの台詞を順に"), EvtPlay(Variants, None), FString(TEXT("ふだん1 | ふだん2")));
+	FEvtGame OnlyA;
+	OnlyA.Flags = { TEXT("quest.a") };
+	TestEqual(TEXT("A の印で A の後"), EvtPlay(Variants, OnlyA), FString(TEXT("A の後")));
+	FEvtGame AB;
+	AB.Flags.Add(TEXT("quest.a"));
+	AB.Flags.Add(TEXT("story.b"));
+	FEvtGame BA;
+	BA.Flags.Add(TEXT("story.b"));
+	BA.Flags.Add(TEXT("quest.a"));
+	TestEqual(TEXT("両方なら上の条件（B の後）"), EvtPlay(Variants, AB), FString(TEXT("B の後")));
+	TestEqual(TEXT("印を立てた順が逆でも同じ"), EvtPlay(Variants, BA), EvtPlay(Variants, AB));
+
+	// 依頼人の順（DEC-183）：報告できれば報告、次に依頼、どれも無ければふだんの台詞。
+	const FEvsEventDef Giver = Load(TEXT(
+		"{ \"flag\": \"story.met\" },"
+		"{ \"if\": \"can_report:q\", \"then\": [ { \"report\": \"q\" } ], \"else\": ["
+		"  { \"if\": \"can_offer:q\", \"then\": [ { \"offer\": \"q\", \"accepted\": [ { \"say\": \"l1\", \"text\": \"頼んだ\" } ],"
+		"    \"declined\": [ { \"say\": \"l2\", \"text\": \"また来て\" } ] } ],"
+		"    \"else\": [ { \"say\": \"l3\", \"text\": \"ふだん\" } ] } ] }"));
+	FEvtGame Offer;
+	Offer.Offerable = { TEXT("q") };
+	TestEqual(TEXT("依頼できれば依頼の文、受けると accepted の台詞"), EvtPlay(Giver, Offer, true), FString(TEXT("【依頼】q | 頼んだ")));
+	TestTrue(TEXT("依頼の画面を 1 回開いた"), Offer.Opened.Num() == 1);
+	TestTrue(TEXT("始めに物語の印が立つ"), Offer.Flags.Contains(TEXT("story.met")));
+	FEvtGame Decline;
+	Decline.Offerable = { TEXT("q") };
+	TestEqual(TEXT("断ると declined の台詞"), EvtPlay(Giver, Decline, false), FString(TEXT("【依頼】q | また来て")));
+	FEvtGame Report;
+	Report.Reportable = { TEXT("q") };
+	Report.Offerable = { TEXT("q") };
+	TestEqual(TEXT("報告できれば、依頼より先に報告（お礼と報酬）"), EvtPlay(Giver, Report), FString(TEXT("【仮】ありがとう。お礼です。（100 G）")));
+	TestTrue(TEXT("報告した"), Report.Reported.Num() == 1 && Report.Opened.Num() == 0);
+	FEvtGame Plain;
+	TestEqual(TEXT("どれも無ければ、ふだんの台詞"), EvtPlay(Giver, Plain), FString(TEXT("ふだん")));
+
+	// 依頼の画面を開けなければ（もう受けたなど）、依頼を飛ばして続ける。
+	FEvtGame Closed;
+	Closed.Offerable = { TEXT("q") };
+	FEvsEventDef Skip = Load(TEXT("{ \"offer\": \"q\" }, { \"say\": \"l1\", \"text\": \"続き\" }"));
+	EvsEvent::FRunner Runner;
+	EvsEvent::FContext NoOffer = Closed.Context();
+	NoOffer.Offer = [](FName, FString&) { return false; };
+	FName Who;
+	FString Text;
+	TestTrue(TEXT("開けない依頼は飛ばす"), Runner.Start(Skip, NoOffer, Who, Text) == EvsEvent::FRunner::EStop::Line && Text == TEXT("続き"));
+	TestEqual(TEXT("話す人を省けばイベントの相手"), Who, FName(TEXT("a")));
+	TestTrue(TEXT("最後まで送ると終わる"), Runner.Continue(NoOffer, Who, Text) == EvsEvent::FRunner::EStop::Finished && !Runner.IsRunning());
+
+	// 依頼の返事を待っている間は、送っても進まない。
+	FEvtGame Wait;
+	Wait.Offerable = { TEXT("q") };
+	EvsEvent::FContext WaitContext = Wait.Context();
+	TestTrue(TEXT("依頼で止まる"), Runner.Start(Giver, WaitContext, Who, Text) == EvsEvent::FRunner::EStop::WaitOffer && Runner.GetWaitingOffer() == TEXT("q"));
+	TestTrue(TEXT("返事の前に送っても進まない"), Runner.Continue(WaitContext, Who, Text) == EvsEvent::FRunner::EStop::WaitOffer);
+	Runner.Stop();
+	TestFalse(TEXT("止めると動いていない"), Runner.IsRunning());
+
+	// 一度だけのイベント：始めると「event.<ID>」の印が立つ（二度目を始めないのはゲームの側）。
+	FEvtGame Once;
+	EvtPlay(Load(TEXT("{ \"say\": \"l1\", \"text\": \"一度\" }"), true), Once);
+	TestTrue(TEXT("一度だけのイベントは済んだ印を立てる"), Once.Flags.Contains(EvsEvent::OnceFlag(TEXT("ev_t"))));
+	// 印を消す。
+	FEvtGame Unflag;
+	Unflag.Flags = { TEXT("story.y") };
+	EvtPlay(Load(TEXT("{ \"unflag\": \"story.y\" }, { \"say\": \"l1\", \"text\": \"消した\" }")), Unflag);
+	TestFalse(TEXT("unflag で印が消える"), Unflag.Flags.Contains(TEXT("story.y")));
+	return true;
+}
+
+#endif

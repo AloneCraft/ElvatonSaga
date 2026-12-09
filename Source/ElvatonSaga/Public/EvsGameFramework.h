@@ -11,6 +11,7 @@
 #include "EvsGameTypes.h"
 #include "EvsMouseInput.h"
 #include "EvsGameRules.h"
+#include "EvsEvents.h"
 #include "EvsGameFramework.generated.h"
 
 enum class EEvsCombatEvent : uint8;
@@ -713,6 +714,11 @@ private:
 	// フライを唱える前の確かめ（同行中・覚えている・場所・MP）。唱えられれば、フライの定義・唱える人の単位 ID・いまの MP を返す。
 	bool PrepareFly(int32 CasterPersonId, FString& OutMessage, const FEvsSpellDef*& OutSpell, int32& OutUnitId, float& OutMp) const;
 	// 【仮】唱える人：同行中でフライを唱えられる人のうち、MP がいちばん多い人（同じなら名簿の先）。いなければ 0 と理由。
+	// イベント（DEC-291）：話せる人のイベントを始め（By は talk・bump）、命令を進める。台詞は 1 つずつ会話の窓に出す。
+	EvsEvent::FRunner EventRunner;
+	bool StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker, FString& OutLine);
+	void ShowEventLine(FName Who, const FString& Text);
+	EvsEvent::FContext MakeEventContext();
 	int32 PickFlyCaster(FString& OutError) const;
 	void EndFlight();
 	// 飛んでいる間の位置を、主人公と同行中の仲間へ写す。

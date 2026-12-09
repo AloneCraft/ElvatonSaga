@@ -1856,26 +1856,6 @@ bool EvsTalkWindow::ShouldBumpTalk(const FVector2D& HeroPos, const FVector2D& Mo
 
 // ---------------- EvsDialogue ----------------
 
-const TArray<FString>& EvsDialogue::SelectLines(const FEvsTalkerDef& Talker, TFunctionRef<bool(FName)> HasFlag, int32& OutVariant)
-{
-	for (int32 Index = Talker.Variants.Num() - 1; Index >= 0; --Index)
-	{
-		const FEvsTalkVariant& Variant = Talker.Variants[Index];
-		if (!Variant.RequiresFlag.IsNone() && Variant.Lines.Num() > 0 && HasFlag(Variant.RequiresFlag))
-		{
-			OutVariant = Index;
-			return Variant.Lines;
-		}
-	}
-	OutVariant = -1;
-	return Talker.Lines;
-}
-
-FName EvsDialogue::StoryFlagName(FName StoryFlag)
-{
-	return StoryFlag.IsNone() ? NAME_None : FName(*(TEXT("story.") + StoryFlag.ToString()));
-}
-
 int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 {
 	int32 Count = 0;
@@ -1886,19 +1866,10 @@ int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 	return Count;
 }
 
-bool EvsDialogue::Validate(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsQuestDef>& Quests, TArray<FString>& OutErrors)
+bool EvsDialogue::ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<FString>& OutErrors)
 {
 	const int32 Before = OutErrors.Num();
 	TSet<FName> TalkerIds;
-	TSet<FName> StoryFlags;
-	for (const FEvsTalkerDef& Talker : Talkers)
-	{
-		if (!Talker.StoryFlag.IsNone())
-		{
-			StoryFlags.Add(StoryFlagName(Talker.StoryFlag));
-		}
-	}
-	TSet<FName> UsedStory;
 	for (const FEvsTalkerDef& Talker : Talkers)
 	{
 		const FString Id = Talker.Id.ToString();
@@ -1911,50 +1882,6 @@ bool EvsDialogue::Validate(const TArray<FEvsTalkerDef>& Talkers, const TArray<FE
 		if (Talker.Name.IsEmpty())
 		{
 			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の名前（話者）が空"), *Id));
-		}
-		if (!Talker.StoryFlag.IsNone())
-		{
-			bool bTwice = false;
-			UsedStory.Add(Talker.StoryFlag, &bTwice);
-			if (bTwice)
-			{
-				OutErrors.Add(FString::Printf(TEXT("物語の印「%s」を二人以上が持つ（%s ほか）"), *Talker.StoryFlag.ToString(), *Id));
-			}
-		}
-		TArray<const TArray<FString>*> LineSets;
-		LineSets.Add(&Talker.Lines);
-		for (const FEvsTalkVariant& Variant : Talker.Variants)
-		{
-			LineSets.Add(&Variant.Lines);
-			if (Variant.RequiresFlag.IsNone())
-			{
-				OutErrors.Add(FString::Printf(TEXT("話せる人 %s の状況の台詞に、印の名前が無い"), *Id));
-				continue;
-			}
-			const FString Flag = Variant.RequiresFlag.ToString();
-			if (Flag.StartsWith(TEXT("quest.")))
-			{
-				const FString QuestId = Flag.RightChop(6);
-				if (!Quests.ContainsByPredicate([&QuestId](const FEvsQuestDef& Q) { return Q.Id.ToString() == QuestId; }))
-				{
-					OutErrors.Add(FString::Printf(TEXT("話せる人 %s の状況の台詞の印「%s」のクエストが無い（立たない）"), *Id, *Flag));
-				}
-			}
-			else if (Flag.StartsWith(TEXT("story.")) && !StoryFlags.Contains(Variant.RequiresFlag))
-			{
-				OutErrors.Add(FString::Printf(TEXT("話せる人 %s の状況の台詞の印「%s」を立てる人がいない（立たない）"), *Id, *Flag));
-			}
-		}
-		for (const TArray<FString>* Lines : LineSets)
-		{
-			for (const FString& Line : *Lines)
-			{
-				if (Line.TrimStartAndEnd().IsEmpty())
-				{
-					OutErrors.Add(FString::Printf(TEXT("話せる人 %s に空の台詞がある"), *Id));
-					break;
-				}
-			}
 		}
 	}
 	return OutErrors.Num() == Before;

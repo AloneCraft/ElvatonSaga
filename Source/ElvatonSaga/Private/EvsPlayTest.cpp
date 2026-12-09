@@ -859,7 +859,15 @@ namespace
 			{
 				FString Speaker, Line;
 				const bool bShown = GameMode.IsValid() && GameMode->GetCurrentDialogue(Speaker, Line);
-				const FName Flag = EvsDialogue::StoryFlagName(Talker.StoryFlag);
+				// 話しかけのイベントが立てる物語の印（DEC-291。イベントの JSON の flag）。
+				const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+				const FEvsEventDef* Event = Master ? Master->Get().FindEvent(Talker.Id, TEXT("talk")) : nullptr;
+				TArray<FName> Flags;
+				if (Event)
+				{
+					EvsEvent::CollectFlags(*Event, Flags);
+				}
+				const FName Flag = Flags.Num() > 0 ? Flags[0] : FName(TEXT("（イベントに印が無い）"));
 				D = FString::Printf(TEXT("会話「%s：%s」・印 %s %d・画面 %d（4 依頼）"), *Speaker, *Line, *Flag.ToString(), HasFlag(Flag), (int32)Screen());
 				return bShown && Speaker == Talker.Name && HasFlag(Flag) && Screen() == EEvsScreen::QuestOffer && WorldPaused();
 			} });

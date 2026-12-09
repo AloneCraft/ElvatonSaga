@@ -620,20 +620,13 @@ namespace EvsTalkWindow
 	ELVATONSAGA_API bool ShouldBumpTalk(const FVector2D& HeroPos, const FVector2D& MoveDir, const FVector2D& TalkerPos, bool bArmed);
 }
 
-// 会話と物語の進み具合（仕様書 03・14.10）。【暫定】形だけ。
+// 会話と物語の進み具合（仕様書 03・14.10）。話すと何が起きるかはイベント（EvsEvents.h）。
 namespace EvsDialogue
 {
-	// 物語の進み具合の印の名前（進行の印に入れる名前）。
-	ELVATONSAGA_API FName StoryFlagName(FName StoryFlag);
 	// 物語の進み具合 = 立っている「story.」の印の数。
 	ELVATONSAGA_API int32 CountStoryFlags(const TArray<FName>& Flags);
-	// いまの状況で使う台詞の並び（DEC-185）。印の立っている状況のうち並びの後ろのもの。どれも立っていなければ、ふだんの台詞。
-	// 使う状況の番号（ふだんは -1）を OutVariant へ入れる。
-	ELVATONSAGA_API const TArray<FString>& SelectLines(const FEvsTalkerDef& Talker, TFunctionRef<bool(FName)> HasFlag, int32& OutVariant);
-	// 話せる人の定義の検査（03.05・14.10）：ID が空か重なる、名前（話者）が空、空の台詞の行がある、物語の印が二人で重なる、
-	// 状況の台詞の印の名前が空・知らないクエスト（「quest.」＋ID）・誰の物語の印でもない（「story.」＋印）。
-	// ふだんの台詞が 1 つも無い人は、読み込みの側が見る。問題があれば理由を足して false。
-	ELVATONSAGA_API bool Validate(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsQuestDef>& Quests, TArray<FString>& OutErrors);
+	// 話せる人の定義の検査：ID が空か重なる、名前（話者）が空。台詞・印・依頼はイベントの側（EvsEvent::Validate）が見る。
+	ELVATONSAGA_API bool ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<FString>& OutErrors);
 }
 
 // 行動ブロックの編集（仕様書 14.07）。【暫定】形だけ：入れ子の一覧で見て、選んだブロックを1段ずつ変える。

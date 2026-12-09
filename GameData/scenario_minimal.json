@@ -437,22 +437,7 @@
       "location": {
         "x": -8,
         "y": 18
-      },
-      "lines": [
-        "【仮】ここは試験の場面です。",
-        "【仮】物語の中身はまだありません。",
-        "【仮】魔物を倒すと、クエストが進みます。"
-      ],
-      "storyFlag": "met_villager",
-      "variants": [
-        {
-          "requiresFlag": "quest.q_first_hunt",
-          "lines": [
-            "【仮】魔物を退治してくれて、助かりました。",
-            "【仮】これで畑へ出られます。"
-          ]
-        }
-      ]
+      }
     },
     {
       "id": "talker_b",
@@ -460,12 +445,7 @@
       "location": {
         "x": 8,
         "y": 18
-      },
-      "lines": [
-        "【仮】ここから少し離れた所に、敵の群れがいます。",
-        "【仮】宿で休むと全員が回復します。"
-      ],
-      "storyFlag": "met_traveler"
+      }
     },
     {
       "id": "talker_c",
@@ -473,19 +453,7 @@
       "location": {
         "x": 40,
         "y": -40
-      },
-      "lines": [
-        "【仮】道が分からなくなりました。"
-      ],
-      "storyFlag": "met_lost_child",
-      "variants": [
-        {
-          "requiresFlag": "quest.q_escort",
-          "lines": [
-            "【仮】連れてきてくれて、ありがとう。"
-          ]
-        }
-      ]
+      }
     }
   ],
   "dungeons": [

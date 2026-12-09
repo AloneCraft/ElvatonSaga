@@ -1,0 +1,734 @@
+#include "EvsEvents.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Algo/BinarySearch.h"
+
+// 注意：まとめ読み込み（unity build）で名前がぶつからないよう、補助の名前には EvsEv の頭を付ける。
+namespace
+{
+	// JSON の文の中の「項目の名前」を、出てくる順に位置と一緒に並べる（文字列の中身は飛ばす）。
+	// UE の JSON 読み取りは位置を返さないので、項目を出てくる順にたどり、同じ名前の次の出現を当てて行と列を求める。
+	struct FEvsEvKeys
+	{
+		TArray<TPair<FString, int32>> Keys;	// 名前と、文の先頭からの位置
+		TArray<int32> LineStarts;
+		int32 Next = 0;
+
+		void Scan(const FString& Text)
+		{
+			LineStarts.Add(0);
+			for (int32 I = 0; I < Text.Len(); ++I)
+			{
+				const TCHAR C = Text[I];
+				if (C == TEXT('\n'))
+				{
+					LineStarts.Add(I + 1);
+				}
+				if (C != TEXT('"'))
+				{
+					continue;
+				}
+				const int32 Begin = I;
+				FString Name;
+				for (++I; I < Text.Len() && Text[I] != TEXT('"'); ++I)
+				{
+					if (Text[I] == TEXT('\\') && I + 1 < Text.Len())
+					{
+						++I;
+					}
+					else if (Text[I] == TEXT('\n'))
+					{
+						LineStarts.Add(I + 1);
+					}
+					Name.AppendChar(Text[I]);
+				}
+				int32 J = I + 1;
+				while (J < Text.Len() && FChar::IsWhitespace(Text[J]) && Text[J] != TEXT('\n'))
+				{
+					++J;
+				}
+				if (J < Text.Len() && Text[J] == TEXT(':'))
+				{
+					Keys.Add({ Name, Begin });
+				}
+			}
+		}
+
+		// 次に出てくる、その名前の項目の位置。見つからなければ -1。
+		int32 Take(const FString& Name)
+		{
+			for (int32 I = Next; I < Keys.Num(); ++I)
+			{
+				if (Keys[I].Key == Name)
+				{
+					Next = I + 1;
+					return Keys[I].Value;
+				}
+			}
+			return -1;
+		}
+
+		void ToLineColumn(int32 Offset, int32& OutLine, int32& OutColumn) const
+		{
+			OutLine = 1;
+			OutColumn = 1;
+			if (Offset < 0)
+			{
+				return;
+			}
+			int32 Line = Algo::UpperBound(LineStarts, Offset) - 1;
+			Line = FMath::Max(0, Line);
+			OutLine = Line + 1;
+			OutColumn = Offset - LineStarts[Line] + 1;
+		}
+	};
+
+	struct FEvsEvParser
+	{
+		FString File;
+		FEvsEvKeys Keys;
+		TArray<FEvsEventError>* Errors = nullptr;
+
+		void Error(int32 Offset, const FString& Message)
+		{
+			FEvsEventError E;
+			E.File = File;
+			Keys.ToLineColumn(Offset, E.Line, E.Column);
+			E.Message = Message;
+			Errors->Add(E);
+		}
+
+		bool ReadString(const TSharedPtr<FJsonValue>& Value, int32 Offset, const TCHAR* Field, FString& Out)
+		{
+			if (!Value.IsValid() || Value->Type != EJson::String)
+			{
+				Error(Offset, FString::Printf(TEXT("「%s」は文字列にしてください"), Field));
+				return false;
+			}
+			Out = Value->AsString();
+			return true;
+		}
+
+		bool ReadBlock(const TSharedPtr<FJsonValue>& Value, int32 Offset, const TCHAR* Field, TArray<FEvsEventCommand>& Out)
+		{
+			if (!Value.IsValid() || Value->Type != EJson::Array)
+			{
+				Error(Offset, FString::Printf(TEXT("「%s」は命令の並び（[ ... ]）にしてください"), Field));
+				return false;
+			}
+			bool bOk = true;
+			for (const TSharedPtr<FJsonValue>& Item : Value->AsArray())
+			{
+				FEvsEventCommand Command;
+				if (ReadCommand(Item, Offset, Command))
+				{
+					Out.Add(MoveTemp(Command));
+				}
+				else
+				{
+					bOk = false;
+				}
+			}
+			return bOk;
+		}
+
+		bool ReadCommand(const TSharedPtr<FJsonValue>& Value, int32 ParentOffset, FEvsEventCommand& Out)
+		{
+			if (!Value.IsValid() || Value->Type != EJson::Object)
+			{
+				Error(ParentOffset, TEXT("命令は { ... } にしてください"));
+				return false;
+			}
+			static const TMap<FString, EEvsEventCommand> KindKeys = {
+				{ TEXT("say"), EEvsEventCommand::Say }, { TEXT("if"), EEvsEventCommand::If }, { TEXT("flag"), EEvsEventCommand::Flag },
+				{ TEXT("unflag"), EEvsEventCommand::Unflag }, { TEXT("offer"), EEvsEventCommand::Offer }, { TEXT("report"), EEvsEventCommand::Report },
+			};
+			// 種類ごとに書ける項目。
+			static const TMap<EEvsEventCommand, TArray<FString>> Allowed = {
+				{ EEvsEventCommand::Say, { TEXT("say"), TEXT("who"), TEXT("text") } },
+				{ EEvsEventCommand::If, { TEXT("if"), TEXT("then"), TEXT("else") } },
+				{ EEvsEventCommand::Flag, { TEXT("flag") } },
+				{ EEvsEventCommand::Unflag, { TEXT("unflag") } },
+				{ EEvsEventCommand::Offer, { TEXT("offer"), TEXT("text"), TEXT("accepted"), TEXT("declined") } },
+				{ EEvsEventCommand::Report, { TEXT("report"), TEXT("text") } },
+			};
+			const TSharedPtr<FJsonObject> Object = Value->AsObject();
+			// 項目の位置を、出てくる順に当てる（入れ子の命令の位置もずれないよう、全部の項目を順にたどる）。
+			TMap<FString, int32> Offsets;
+			int32 First = ParentOffset;
+			int32 KindCount = 0;
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Object->Values)
+			{
+				const int32 At = Keys.Take(Field.Key);
+				Offsets.Add(Field.Key, At);
+				if (First == ParentOffset && At >= 0)
+				{
+					First = At;
+				}
+				if (const EEvsEventCommand* Kind = KindKeys.Find(Field.Key))
+				{
+					Out.Kind = *Kind;
+					++KindCount;
+				}
+				// 入れ子の塊は、ここで読む（中の項目の位置を順に当てるため）。
+				if (Field.Key == TEXT("then") || Field.Key == TEXT("accepted"))
+				{
+					ReadBlock(Field.Value, At, *Field.Key, Out.Then);
+				}
+				else if (Field.Key == TEXT("else") || Field.Key == TEXT("declined"))
+				{
+					ReadBlock(Field.Value, At, *Field.Key, Out.Else);
+				}
+			}
+			if (KindCount != 1)
+			{
+				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・flag・unflag・offer・report）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
+				return false;
+			}
+			bool bOk = true;
+			const TArray<FString>& Fields = Allowed.FindChecked(Out.Kind);
+			for (const TPair<FString, int32>& Field : Offsets)
+			{
+				if (!Fields.Contains(Field.Key))
+				{
+					Error(Field.Value, FString::Printf(TEXT("この命令に「%s」は書けません（書けるのは %s）"), *Field.Key, *FString::Join(Fields, TEXT("・"))));
+					bOk = false;
+				}
+			}
+			FString KindKey;
+			for (const TPair<FString, EEvsEventCommand>& Pair : KindKeys)
+			{
+				KindKey = Pair.Value == Out.Kind ? Pair.Key : KindKey;
+			}
+			const int32 KindAt = Offsets.FindRef(KindKey);
+			Keys.ToLineColumn(KindAt, Out.Line, Out.Column);
+			FString Main;
+			bOk &= ReadString(Object->TryGetField(KindKey), KindAt, *KindKey, Main);
+			switch (Out.Kind)
+			{
+			case EEvsEventCommand::Say: Out.Id = FName(*Main); break;
+			case EEvsEventCommand::If: Out.Cond = Main; break;
+			default: Out.Name = FName(*Main); break;
+			}
+			if (const TSharedPtr<FJsonValue> Who = Object->TryGetField(TEXT("who")))
+			{
+				FString Name;
+				bOk &= ReadString(Who, Offsets.FindRef(TEXT("who")), TEXT("who"), Name);
+				Out.Who = FName(*Name);
+			}
+			if (const TSharedPtr<FJsonValue> Text = Object->TryGetField(TEXT("text")))
+			{
+				bOk &= ReadString(Text, Offsets.FindRef(TEXT("text")), TEXT("text"), Out.Text);
+			}
+			return bOk;
+		}
+	};
+
+	bool EvsEvHas(const TArray<FEvsEventCommand>& Block, TFunctionRef<bool(const FEvsEventCommand&)> Pred)
+	{
+		for (const FEvsEventCommand& Command : Block)
+		{
+			if (Pred(Command) || EvsEvHas(Command.Then, Pred) || EvsEvHas(Command.Else, Pred))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void EvsEvForEach(const TArray<FEvsEventCommand>& Block, TFunctionRef<void(const FEvsEventCommand&)> Visit)
+	{
+		for (const FEvsEventCommand& Command : Block)
+		{
+			Visit(Command);
+			EvsEvForEach(Command.Then, Visit);
+			EvsEvForEach(Command.Else, Visit);
+		}
+	}
+
+	const TCHAR* EvsEvCanReport = TEXT("can_report:");
+	const TCHAR* EvsEvCanOffer = TEXT("can_offer:");
+}
+
+FString FEvsEventError::ToString() const
+{
+	return FString::Printf(TEXT("%s(%d,%d): error: %s"), *File, Line, Column, *Message);
+}
+
+bool EvsEvent::Parse(const FString& Text, const FString& File, FEvsEventDef& Out, TArray<FEvsEventError>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	FEvsEvParser Parser;
+	Parser.File = File;
+	Parser.Errors = &OutErrors;
+	Out = FEvsEventDef();
+	Out.File = File;
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		FEvsEventError E;
+		E.File = File;
+		E.Line = FMath::Max<int32>(1, Reader->GetLineNumber());
+		E.Column = FMath::Max<int32>(1, Reader->GetCharacterNumber());
+		E.Message = FString::Printf(TEXT("JSON として読めません（%s）"), *Reader->GetErrorMessage());
+		OutErrors.Add(E);
+		return false;
+	}
+	Parser.Keys.Scan(Text);
+	bool bHasDo = false;
+	bool bHasStart = false;
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Root->Values)
+	{
+		const int32 At = Parser.Keys.Take(Field.Key);
+		if (Field.Key == TEXT("id"))
+		{
+			FString Id;
+			if (Parser.ReadString(Field.Value, At, TEXT("id"), Id))
+			{
+				Out.Id = FName(*Id);
+				const FString Expected = FPaths::GetCleanFilename(File).Replace(TEXT(".event.json"), TEXT(""));
+				if (Id != Expected)
+				{
+					Parser.Error(At, FString::Printf(TEXT("id「%s」をファイルの名前「%s」と同じにしてください"), *Id, *Expected));
+				}
+			}
+		}
+		else if (Field.Key == TEXT("start"))
+		{
+			bHasStart = true;
+			int32 Unused = 0;
+			Parser.Keys.ToLineColumn(At, Out.StartLine, Unused);
+			if (!Field.Value.IsValid() || Field.Value->Type != EJson::Object)
+			{
+				Parser.Error(At, TEXT("「start」は { \"by\": [...], \"who\": \"...\" } の形にしてください"));
+				continue;
+			}
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& StartField : Field.Value->AsObject()->Values)
+			{
+				const int32 StartAt = Parser.Keys.Take(StartField.Key);
+				if (StartField.Key == TEXT("who"))
+				{
+					FString Who;
+					if (Parser.ReadString(StartField.Value, StartAt, TEXT("who"), Who))
+					{
+						Out.Who = FName(*Who);
+					}
+				}
+				else if (StartField.Key == TEXT("once"))
+				{
+					if (!StartField.Value.IsValid() || StartField.Value->Type != EJson::Boolean)
+					{
+						Parser.Error(StartAt, TEXT("「once」は true か false にしてください"));
+					}
+					else
+					{
+						Out.bOnce = StartField.Value->AsBool();
+					}
+				}
+				else if (StartField.Key == TEXT("by"))
+				{
+					if (!StartField.Value.IsValid() || StartField.Value->Type != EJson::Array)
+					{
+						Parser.Error(StartAt, TEXT("「by」はきっかけの並び（例 [\"talk\", \"bump\"]）にしてください"));
+						continue;
+					}
+					for (const TSharedPtr<FJsonValue>& By : StartField.Value->AsArray())
+					{
+						const FString Name = By.IsValid() && By->Type == EJson::String ? By->AsString() : FString();
+						if (Name == TEXT("talk") || Name == TEXT("bump"))
+						{
+							Out.By.AddUnique(FName(*Name));
+						}
+						else
+						{
+							Parser.Error(StartAt, FString::Printf(TEXT("きっかけ「%s」は使えません（使えるのは talk・bump）"), *Name));
+						}
+					}
+				}
+				else
+				{
+					Parser.Error(StartAt, FString::Printf(TEXT("「start」に「%s」は書けません（書けるのは by・who・once）"), *StartField.Key));
+				}
+			}
+		}
+		else if (Field.Key == TEXT("do"))
+		{
+			bHasDo = true;
+			Parser.ReadBlock(Field.Value, At, TEXT("do"), Out.Do);
+		}
+		else
+		{
+			Parser.Error(At, FString::Printf(TEXT("「%s」は書けません（書けるのは id・start・do）"), *Field.Key));
+		}
+	}
+	if (Out.Id.IsNone())
+	{
+		Parser.Error(-1, TEXT("「id」がありません"));
+	}
+	if (!bHasStart)
+	{
+		Parser.Error(-1, TEXT("「start」（きっかけと相手）がありません"));
+	}
+	if (!bHasDo)
+	{
+		Parser.Error(-1, TEXT("「do」（命令の並び）がありません"));
+	}
+	return OutErrors.Num() == Before;
+}
+
+bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known, TArray<FEvsEventError>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	auto Error = [&OutErrors](const FEvsEventDef& Event, int32 Line, int32 Column, const FString& Message)
+	{
+		FEvsEventError E;
+		E.File = Event.File;
+		E.Line = Line;
+		E.Column = Column;
+		E.Message = Message;
+		OutErrors.Add(E);
+	};
+	// どこかのイベントで立てる物語の印（立たない印を条件に使っていないかを見る）。
+	TSet<FName> StoryFlags;
+	for (const FEvsEventDef& Event : Events)
+	{
+		EvsEvForEach(Event.Do, [&StoryFlags](const FEvsEventCommand& C) { if (C.Kind == EEvsEventCommand::Flag) { StoryFlags.Add(C.Name); } });
+	}
+	TSet<FName> Ids;
+	TSet<FString> Triggers;	// 相手 + きっかけ
+	for (const FEvsEventDef& Event : Events)
+	{
+		bool bTwice = false;
+		Ids.Add(Event.Id, &bTwice);
+		if (bTwice)
+		{
+			Error(Event, 1, 1, FString::Printf(TEXT("イベントの ID「%s」がほかのファイルと重なっています"), *Event.Id.ToString()));
+		}
+		if (Event.Who.IsNone() || !Known.Talkers.Contains(Event.Who))
+		{
+			Error(Event, Event.StartLine, 1, FString::Printf(TEXT("相手「%s」という話せる人はいません"), *Event.Who.ToString()));
+		}
+		if (Event.By.Num() == 0)
+		{
+			Error(Event, Event.StartLine, 1, TEXT("きっかけ（by）が 1 つもありません"));
+		}
+		for (const FName By : Event.By)
+		{
+			bool bSame = false;
+			Triggers.Add(Event.Who.ToString() + TEXT("/") + By.ToString(), &bSame);
+			if (bSame)
+			{
+				Error(Event, Event.StartLine, 1, FString::Printf(TEXT("「%s」に %s で始まるイベントが二つあります"), *Event.Who.ToString(), *By.ToString()));
+			}
+		}
+		if (Event.Do.Num() == 0)
+		{
+			Error(Event, Event.StartLine, 1, TEXT("命令が 1 つもありません"));
+		}
+		if (!EvsEvHas(Event.Do, [](const FEvsEventCommand& C) { return C.Kind == EEvsEventCommand::Say || C.Kind == EEvsEventCommand::Offer || C.Kind == EEvsEventCommand::Report; }))
+		{
+			Error(Event, Event.StartLine, 1, TEXT("窓に出す台詞（say・offer・report）が 1 つもありません"));
+		}
+		TSet<FName> LineIds;
+		auto CheckQuest = [&](const FEvsEventCommand& C, FName Quest, const TCHAR* What)
+		{
+			const FName* Giver = Known.QuestGivers.Find(Quest);
+			if (!Giver)
+			{
+				Error(Event, C.Line, C.Column, FString::Printf(TEXT("%sのクエスト「%s」はありません"), What, *Quest.ToString()));
+			}
+			else if (*Giver != Event.Who)
+			{
+				Error(Event, C.Line, C.Column, FString::Printf(TEXT("%sのクエスト「%s」の依頼人は「%s」で、このイベントの相手「%s」と違います"), What, *Quest.ToString(), *Giver->ToString(), *Event.Who.ToString()));
+			}
+		};
+		EvsEvForEach(Event.Do, [&](const FEvsEventCommand& C)
+		{
+			switch (C.Kind)
+			{
+			case EEvsEventCommand::Say:
+			{
+				bool bSameLine = false;
+				LineIds.Add(C.Id, &bSameLine);
+				if (C.Id.IsNone())
+				{
+					Error(Event, C.Line, C.Column, TEXT("台詞の ID が空です"));
+				}
+				else if (bSameLine)
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("台詞の ID「%s」がこのイベントの中で重なっています"), *C.Id.ToString()));
+				}
+				if (C.Text.TrimStartAndEnd().IsEmpty())
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("台詞「%s」の本文（text）が空です"), *C.Id.ToString()));
+				}
+				if (!C.Who.IsNone() && !Known.Talkers.Contains(C.Who))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("話す人「%s」はいません"), *C.Who.ToString()));
+				}
+				break;
+			}
+			case EEvsEventCommand::If:
+			{
+				if (C.Then.Num() == 0 && C.Else.Num() == 0)
+				{
+					Error(Event, C.Line, C.Column, TEXT("if に塊（then・else）がありません"));
+				}
+				if (C.Cond.StartsWith(EvsEvCanReport) || C.Cond.StartsWith(EvsEvCanOffer))
+				{
+					const FString Quest = C.Cond.RightChop(C.Cond.Find(TEXT(":")) + 1);
+					CheckQuest(C, FName(*Quest), TEXT("条件"));
+				}
+				else if (C.Cond.StartsWith(TEXT("quest.")))
+				{
+					if (!Known.QuestGivers.Contains(FName(*C.Cond.RightChop(6))))
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」のクエストはありません（立たない印）"), *C.Cond));
+					}
+				}
+				else if (C.Cond.StartsWith(TEXT("story.")))
+				{
+					if (!StoryFlags.Contains(FName(*C.Cond)))
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件の印「%s」を立てるイベントがありません（立たない印）"), *C.Cond));
+					}
+				}
+				else if (!C.Cond.StartsWith(TEXT("event.")))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・can_report:<クエスト>・can_offer:<クエスト>）"), *C.Cond));
+				}
+				break;
+			}
+			case EEvsEventCommand::Flag:
+			case EEvsEventCommand::Unflag:
+				if (!C.Name.ToString().StartsWith(TEXT("story.")) || C.Name.ToString().Len() <= 6)
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("印「%s」は「story.」で始めてください（クエストの印はクエストが立てる）"), *C.Name.ToString()));
+				}
+				break;
+			case EEvsEventCommand::Offer:
+				CheckQuest(C, C.Name, TEXT("依頼"));
+				break;
+			case EEvsEventCommand::Report:
+				CheckQuest(C, C.Name, TEXT("報告"));
+				break;
+			}
+			if ((C.Kind == EEvsEventCommand::Offer || C.Kind == EEvsEventCommand::Report) && C.Text.Len() > 0 && C.Text.TrimStartAndEnd().IsEmpty())
+			{
+				Error(Event, C.Line, C.Column, TEXT("本文（text）が空白だけです（省くと決まった文になります）"));
+			}
+		});
+	}
+	return OutErrors.Num() == Before;
+}
+
+void EvsEvent::LoadDirectory(const FString& GameDataDir, const FKnown& Known, TArray<FEvsEventDef>& OutEvents, TArray<FEvsEventError>& OutErrors)
+{
+	OutEvents.Reset();
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(GameDataDir / TEXT("events") / TEXT("*.event.json")), true, false);
+	Files.Sort();
+	TArray<FEvsEventDef> Parsed;
+	TSet<FString> Broken;
+	for (const FString& Name : Files)
+	{
+		const FString Label = TEXT("GameData/events/") + Name;
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *(GameDataDir / TEXT("events") / Name)))
+		{
+			FEvsEventError E;
+			E.File = Label;
+			E.Message = TEXT("ファイルを読めません");
+			OutErrors.Add(E);
+			continue;
+		}
+		FEvsEventDef Event;
+		if (!Parse(Text, Label, Event, OutErrors))
+		{
+			Broken.Add(Label);
+		}
+		Parsed.Add(MoveTemp(Event));
+	}
+	const int32 Before = OutErrors.Num();
+	Validate(Parsed, Known, OutErrors);
+	for (int32 I = Before; I < OutErrors.Num(); ++I)
+	{
+		Broken.Add(OutErrors[I].File);
+	}
+	for (FEvsEventDef& Event : Parsed)
+	{
+		if (!Broken.Contains(Event.File))
+		{
+			OutEvents.Add(MoveTemp(Event));
+		}
+	}
+}
+
+const FEvsEventDef* EvsEvent::FindFor(const TArray<FEvsEventDef>& Events, FName Who, FName By)
+{
+	return Events.FindByPredicate([Who, By](const FEvsEventDef& Event) { return Event.Who == Who && Event.By.Contains(By); });
+}
+
+void EvsEvent::CollectFlags(const FEvsEventDef& Event, TArray<FName>& OutFlags)
+{
+	EvsEvForEach(Event.Do, [&OutFlags](const FEvsEventCommand& C) { if (C.Kind == EEvsEventCommand::Flag) { OutFlags.AddUnique(C.Name); } });
+}
+
+const FEvsEventCommand* EvsEvent::FindIf(const FEvsEventDef& Event, const FString& Cond)
+{
+	const FEvsEventCommand* Found = nullptr;
+	EvsEvForEach(Event.Do, [&Found, &Cond](const FEvsEventCommand& C) { if (!Found && C.Kind == EEvsEventCommand::If && C.Cond == Cond) { Found = &C; } });
+	return Found;
+}
+
+TArray<FString> EvsEvent::SayTexts(const TArray<FEvsEventCommand>& Block)
+{
+	TArray<FString> Texts;
+	for (const FEvsEventCommand& C : Block)
+	{
+		if (C.Kind == EEvsEventCommand::Say)
+		{
+			Texts.Add(C.Text);
+		}
+	}
+	return Texts;
+}
+
+FName EvsEvent::OnceFlag(FName EventId)
+{
+	return FName(*(TEXT("event.") + EventId.ToString()));
+}
+
+// ---------------- FRunner ----------------
+
+bool EvsEvent::FRunner::Test(const FString& Cond, const FContext& Context) const
+{
+	if (Cond.StartsWith(EvsEvCanReport))
+	{
+		return Context.CanReport && Context.CanReport(FName(*Cond.RightChop(FCString::Strlen(EvsEvCanReport))));
+	}
+	if (Cond.StartsWith(EvsEvCanOffer))
+	{
+		return Context.CanOffer && Context.CanOffer(FName(*Cond.RightChop(FCString::Strlen(EvsEvCanOffer))));
+	}
+	return Context.HasFlag && Context.HasFlag(FName(*Cond));
+}
+
+EvsEvent::FRunner::EStop EvsEvent::FRunner::Start(const FEvsEventDef& InEvent, const FContext& Context, FName& OutWho, FString& OutText)
+{
+	Stop();
+	Current = InEvent;
+	bRunning = true;
+	Stack.Add({ &Current.Do, 0 });
+	if (Current.bOnce && Context.SetFlag)
+	{
+		Context.SetFlag(OnceFlag(Current.Id));
+	}
+	return Run(Context, OutWho, OutText);
+}
+
+EvsEvent::FRunner::EStop EvsEvent::FRunner::Continue(const FContext& Context, FName& OutWho, FString& OutText)
+{
+	if (!bRunning)
+	{
+		return EStop::Finished;
+	}
+	if (PendingOffer)
+	{
+		return EStop::WaitOffer;	// 依頼の返事を待っている間は進めない
+	}
+	return Run(Context, OutWho, OutText);
+}
+
+EvsEvent::FRunner::EStop EvsEvent::FRunner::Decide(bool bAccepted, const FContext& Context, FName& OutWho, FString& OutText)
+{
+	if (!bRunning || !PendingOffer)
+	{
+		return bRunning ? EStop::Line : EStop::Finished;
+	}
+	const TArray<FEvsEventCommand>& Block = bAccepted ? PendingOffer->Then : PendingOffer->Else;
+	PendingOffer = nullptr;
+	WaitingOffer = NAME_None;
+	if (Block.Num() > 0)
+	{
+		Stack.Add({ &Block, 0 });
+	}
+	return Run(Context, OutWho, OutText);
+}
+
+void EvsEvent::FRunner::Stop()
+{
+	Stack.Reset();
+	PendingOffer = nullptr;
+	WaitingOffer = NAME_None;
+	bRunning = false;
+	Current = FEvsEventDef();
+}
+
+EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& OutWho, FString& OutText)
+{
+	// 命令の数だけ回れば必ず終わる（塊へ入るたびに、同じ命令へは戻らない）。念のため上限を置く。
+	for (int32 Guard = 0; Guard < 100000 && Stack.Num() > 0; ++Guard)
+	{
+		FFrame& Top = Stack.Last();
+		if (Top.Index >= Top.Block->Num())
+		{
+			Stack.Pop();
+			continue;
+		}
+		const FEvsEventCommand& C = (*Top.Block)[Top.Index++];
+		switch (C.Kind)
+		{
+		case EEvsEventCommand::Say:
+			OutWho = C.Who.IsNone() ? Current.Who : C.Who;
+			OutText = C.Text;
+			return EStop::Line;
+		case EEvsEventCommand::If:
+		{
+			const TArray<FEvsEventCommand>& Block = Test(C.Cond, Context) ? C.Then : C.Else;
+			if (Block.Num() > 0)
+			{
+				Stack.Add({ &Block, 0 });
+			}
+			break;
+		}
+		case EEvsEventCommand::Flag:
+			if (Context.SetFlag) { Context.SetFlag(C.Name); }
+			break;
+		case EEvsEventCommand::Unflag:
+			if (Context.ClearFlag) { Context.ClearFlag(C.Name); }
+			break;
+		case EEvsEventCommand::Report:
+		{
+			FString Reward;
+			const bool bReported = Context.Report && Context.Report(C.Name, Reward);
+			OutWho = Current.Who;
+			OutText = bReported
+				? FString::Printf(TEXT("%s（%s）"), C.Text.IsEmpty() ? TEXT("【仮】ありがとう。お礼です。") : *C.Text, *Reward)
+				: FString::Printf(TEXT("【仮】%s"), *Reward);
+			return EStop::Line;
+		}
+		case EEvsEventCommand::Offer:
+		{
+			FString OfferText;
+			if (Context.Offer && Context.Offer(C.Name, OfferText))
+			{
+				OutWho = Current.Who;
+				OutText = C.Text.IsEmpty() ? OfferText : C.Text;
+				PendingOffer = &C;
+				WaitingOffer = C.Name;
+				return EStop::WaitOffer;
+			}
+			break;	// 依頼の画面を開けなければ（もう受けたなど）飛ばす
+		}
+		}
+	}
+	Stop();
+	return EStop::Finished;
+}

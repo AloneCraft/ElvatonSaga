@@ -1,0 +1,54 @@
+{
+  "id": "ev_talker_a",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "talker_a"
+  },
+  "do": [
+    { "flag": "story.met_villager" },
+    {
+      "if": "can_report:q_first_hunt",
+      "then": [
+        { "report": "q_first_hunt" }
+      ],
+      "else": [
+        {
+          "if": "can_report:q_message",
+          "then": [
+            { "report": "q_message" }
+          ],
+          "else": [
+            {
+              "if": "can_offer:q_first_hunt",
+              "then": [
+                { "offer": "q_first_hunt" }
+              ],
+              "else": [
+                {
+                  "if": "can_offer:q_message",
+                  "then": [
+                    { "offer": "q_message" }
+                  ],
+                  "else": [
+                    {
+                      "if": "quest.q_first_hunt",
+                      "then": [
+                        { "say": "l4", "text": "【仮】魔物を退治してくれて、助かりました。" },
+                        { "say": "l5", "text": "【仮】これで畑へ出られます。" }
+                      ],
+                      "else": [
+                        { "say": "l1", "text": "【仮】ここは試験の場面です。" },
+                        { "say": "l2", "text": "【仮】物語の中身はまだありません。" },
+                        { "say": "l3", "text": "【仮】魔物を倒すと、クエストが進みます。" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

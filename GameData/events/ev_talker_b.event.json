@@ -1,0 +1,44 @@
+{
+  "id": "ev_talker_b",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "talker_b"
+  },
+  "do": [
+    { "flag": "story.met_traveler" },
+    {
+      "if": "can_report:q_gather",
+      "then": [
+        { "report": "q_gather" }
+      ],
+      "else": [
+        {
+          "if": "can_report:q_scout",
+          "then": [
+            { "report": "q_scout" }
+          ],
+          "else": [
+            {
+              "if": "can_offer:q_gather",
+              "then": [
+                { "offer": "q_gather" }
+              ],
+              "else": [
+                {
+                  "if": "can_offer:q_scout",
+                  "then": [
+                    { "offer": "q_scout" }
+                  ],
+                  "else": [
+                    { "say": "l1", "text": "【仮】ここから少し離れた所に、敵の群れがいます。" },
+                    { "say": "l2", "text": "【仮】宿で休むと全員が回復します。" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

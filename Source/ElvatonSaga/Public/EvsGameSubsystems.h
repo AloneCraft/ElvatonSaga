@@ -8,6 +8,7 @@
 #include "EvsAudioTypes.h"
 #include "EvsTownData.h"
 #include "EvsDungeon.h"
+#include "EvsEvents.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -33,6 +34,10 @@ struct ELVATONSAGA_API FEvsMasterData
 	FEvsAudioFile Audio;			// 出来事 → 音、場面 → 曲、音 → ファミコン風の譜（audio.json。仕様書 17）
 	TArray<FEvsDungeonLayout> Dungeons;	// 仮の場面のダンジョンの並び（Scenario.Dungeons と同じ順。GameData/dungeons/ から読む）
 	FEvsTownFile Towns;				// 町ごとの施設と品ぞろえ（towns.json。無くてもよい。世界のレベルで始めるとき、町の名前で世界の町と照合して施設を出す）
+	// イベントと会話（GameData/events/*.event.json。DEC-291）。誤りのあるイベントは入れず、誤りは EventErrors に残す
+	// （ほかのデータと違い、読み込み全体は断らない。そのイベントだけ動かさない）。
+	TArray<FEvsEventDef> Events;
+	TArray<FEvsEventError> EventErrors;
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
 	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);
@@ -41,6 +46,10 @@ struct ELVATONSAGA_API FEvsMasterData
 	const FEvsUnitTypeDef* FindUnitType(FName Id, int32* OutIndex = nullptr) const;
 	const FEvsQuestDef* FindQuest(FName Id) const;
 	const FEvsSpellDef* FindSpell(FName Id) const;
+	// 話せる人に、そのきっかけ（talk・bump）で始まるイベント。
+	const FEvsEventDef* FindEvent(FName Who, FName By) const { return EvsEvent::FindFor(Events, Who, By); }
+	// イベントを読み直す（GameData/events だけ）。話せる人とクエストは読んである前提。
+	void LoadEvents(const FString& Directory);
 };
 
 // マスターデータ（仕様書 18.05）。起動時に GameData/ を読む。

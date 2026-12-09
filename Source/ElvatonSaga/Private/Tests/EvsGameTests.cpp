@@ -1895,34 +1895,8 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameDialogueRulesTest, "Evs.Game.Rules.Dialogue", EvsGameTestFlags)
 bool FEvsGameDialogueRulesTest::RunTest(const FString& Parameters)
 {
-	TestEqual(TEXT("印の名前に「story.」が付く"), EvsDialogue::StoryFlagName(TEXT("met")), FName(TEXT("story.met")));
-	TestTrue(TEXT("印がなければ名前もない"), EvsDialogue::StoryFlagName(NAME_None).IsNone());
 	TestEqual(TEXT("物語の印だけを数える"), EvsDialogue::CountStoryFlags({ TEXT("story.a"), TEXT("chest.x"), TEXT("story.b") }), 2);
-
-	// 状況で変わる台詞（DEC-185）：印の立っている状況のうち、並びの後ろのもの。
-	FEvsTalkerDef Talker;
-	Talker.Lines = { TEXT("ふだん") };
-	FEvsTalkVariant Early;
-	Early.RequiresFlag = TEXT("quest.a");
-	Early.Lines = { TEXT("A の後") };
-	FEvsTalkVariant Late;
-	Late.RequiresFlag = TEXT("quest.b");
-	Late.Lines = { TEXT("B の後") };
-	FEvsTalkVariant Empty;
-	Empty.RequiresFlag = TEXT("quest.c");
-	Talker.Variants = { Early, Late, Empty };
-	TSet<FName> Flags;
-	auto Has = [&Flags](FName Flag) { return Flags.Contains(Flag); };
-	int32 Variant = 99;
-	TestEqual(TEXT("印がなければ、ふだんの台詞"), EvsDialogue::SelectLines(Talker, Has, Variant)[0], FString(TEXT("ふだん")));
-	TestEqual(TEXT("ふだんの番号は -1"), Variant, -1);
-	Flags.Add(TEXT("quest.a"));
-	TestEqual(TEXT("印が立つと、その状況の台詞"), EvsDialogue::SelectLines(Talker, Has, Variant)[0], FString(TEXT("A の後")));
-	Flags.Add(TEXT("quest.b"));
-	TestEqual(TEXT("二つ立てば、並びの後ろの状況"), EvsDialogue::SelectLines(Talker, Has, Variant)[0], FString(TEXT("B の後")));
-	TestEqual(TEXT("その番号"), Variant, 1);
-	Flags.Add(TEXT("quest.c"));
-	TestEqual(TEXT("台詞の無い状況は使わない"), EvsDialogue::SelectLines(Talker, Has, Variant)[0], FString(TEXT("B の後")));
+	// 状況で変わる台詞（DEC-185）は、イベントの if で組む。試験は Evs.Game.Event.*。
 	TestEqual(TEXT("クエストを終えた印の名前"), EvsQuest::DoneFlagName(TEXT("q1")), FName(TEXT("quest.q1")));
 	return true;
 }
@@ -1984,15 +1958,17 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("別の人と初めて話すと、物語がもう1つ進む"), StoryCount(), 2);
 		GameMode->DeclineQuestOffer(Message);	// 仮の旅人も依頼人なので、依頼の画面を閉じておく
 		// 状況で変わる台詞（DEC-185）：「魔物退治」を終えた印が立つと、仮の村人の台詞が変わり、その先頭から出る。
-		const FEvsTalkerDef* VillagerDef = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>()->Get().Scenario.Talkers.FindByPredicate([](const FEvsTalkerDef& T) { return T.Id == TEXT("talker_a"); });
-		if (TestTrue(TEXT("仮の村人に、クエストの後の台詞がある"), VillagerDef && VillagerDef->Variants.Num() > 0 && VillagerDef->Variants[0].Lines.Num() > 1))
+		const FEvsEventDef* VillagerEvent = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>()->Get().FindEvent(TEXT("talker_a"), TEXT("talk"));
+		const FEvsEventCommand* AfterHunt = VillagerEvent ? EvsEvent::FindIf(*VillagerEvent, TEXT("quest.q_first_hunt")) : nullptr;
+		const TArray<FString> AfterLines = AfterHunt ? EvsEvent::SayTexts(AfterHunt->Then) : TArray<FString>();
+		if (TestTrue(TEXT("仮の村人のイベントに、クエストの後の台詞がある"), AfterLines.Num() > 1))
 		{
 			Progress->SetFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt")));
 			FString After1;
 			GameMode->Talk(TEXT("talker_a"), Speaker, After1);
 			const FString After2 = Next();
-			TestEqual(TEXT("印が立つと、状況の台詞の先頭から出る"), After1, VillagerDef->Variants[0].Lines[0]);
-			TestEqual(TEXT("送ると、状況の台詞の次へ進む"), After2, VillagerDef->Variants[0].Lines[1]);
+			TestEqual(TEXT("印が立つと、状況の台詞の先頭から出る"), After1, AfterLines[0]);
+			TestEqual(TEXT("送ると、状況の台詞の次へ進む"), After2, AfterLines[1]);
 		}
 		TestFalse(TEXT("いない人とは話せない"), GameMode->Talk(TEXT("no_such"), Speaker, First));
 	}
