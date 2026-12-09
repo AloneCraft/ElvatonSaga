@@ -49,8 +49,6 @@ bool FEvsGamePadInputTest::RunTest(const FString& Parameters)
 	// B と右クリック：遊んでいる間はメニューを開く。画面と戦闘のコマンドの窓では戻る。
 	Eq(TEXT("遊んでいる間の B はメニューを開く"), ResolveB(true), EPadAct::OpenMenu);
 	Eq(TEXT("画面の B は戻る"), ResolveB(false), EPadAct::Back);
-	Eq(TEXT("遊んでいる間の右クリックはメニューを開く"), ResolveRightClick(true), EPadAct::OpenMenu);
-	Eq(TEXT("画面の右クリックは戻る"), ResolveRightClick(false), EPadAct::Back);
 	// 十字キー：遊んでいる間は左・上・右が号令。下は何もしない。
 	Eq(TEXT("十字キーの左は追従"), ResolveDir(EPadDir::Left, false, true, false), EPadAct::OrderFollow);
 	Eq(TEXT("十字キーの上は攻撃"), ResolveDir(EPadDir::Up, false, true, false), EPadAct::OrderAttack);

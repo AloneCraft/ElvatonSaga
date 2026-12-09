@@ -617,7 +617,16 @@ void AEvsPlayerCharacter::MoveInput(const FVector2D& Value)
 		LastMoveInputTime = GetWorld()->GetTimeSeconds();
 	}
 	// カメラの向きの地面の向きへ直す。斜めでも長さは 1 まで（仕様書 15.04.01）。
-	FVector2D Direction = EvsInput::MoveDirection(Value, Controller->GetControlRotation().Yaw);
+	MoveWorld(EvsInput::MoveDirection(Value, Controller->GetControlRotation().Yaw));
+}
+
+void AEvsPlayerCharacter::MoveWorld(const FVector2D& InDirection)
+{
+	if (!Controller || IsDown())
+	{
+		return;
+	}
+	FVector2D Direction = InDirection;
 	// 敵の体に当たって止まる（すり抜けない。利用者の決定 2026-12-06）。敵の方へ進む分を差し引き、横へずれる分は残す。
 	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
 	{
@@ -914,8 +923,6 @@ void AEvsPlayerController::EnsureInputObjects()
 	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D, true);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D, true);
 	CameraResetAction = MakeAction(TEXT("IA_CameraReset"), EInputActionValueType::Boolean, false);
-	// 右クリックの「戻る」は、メニューの間（ゲームが止まっている）にも受ける。
-	BackAction = MakeAction(TEXT("IA_Back"), EInputActionValueType::Boolean, true);
 	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean, false);
 	PauseAction = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean, true);
 	// 号令・持ち物の表示は、一時停止の間も出せる（決定記録 DEC-037）。
@@ -955,7 +962,8 @@ void AEvsPlayerController::EnsureInputObjects()
 	EquipBestAction = MakeAction(TEXT("IA_EquipBest"), EInputActionValueType::Boolean, true);
 	// コントローラー（DEC-222）。止まっている間のメニューでも使うので、止まっていても受ける。
 	// 左クリックのたま：止まっている間は働かない（遊んでいる間だけ。画面の中のクリックは画面の側が受ける）。
-	ThrowBallAction = MakeAction(TEXT("IA_ThrowBall"), EInputActionValueType::Boolean, false);
+	PointerPrimaryAction = MakeAction(TEXT("IA_PointerPrimary"), EInputActionValueType::Boolean, true);
+	PointerSecondaryAction = MakeAction(TEXT("IA_PointerSecondary"), EInputActionValueType::Boolean, true);
 	PadAAction = MakeAction(TEXT("IA_PadA"), EInputActionValueType::Boolean, true);
 	PadBAction = MakeAction(TEXT("IA_PadB"), EInputActionValueType::Boolean, true);
 	PadUpAction = MakeAction(TEXT("IA_PadUp"), EInputActionValueType::Boolean, true);
@@ -987,12 +995,13 @@ void AEvsPlayerController::EnsureInputObjects()
 	MapAxis(MoveAction, EKeys::S, true, true);
 	MapAxis(MoveAction, EKeys::D, false, false);
 	MapAxis(MoveAction, EKeys::A, false, true);
-	MappingContext->MapKey(LookAction, EKeys::Mouse2D);
+	// マウスでカメラを回すのは右ドラッグの間だけ（DEC-292）。動いた量は矢印の位置から取る（TickMouse）。
 	MappingContext->MapKey(ZoomAction, EKeys::MouseWheelAxis);
 	MappingContext->MapKey(CameraResetAction, EKeys::MiddleMouseButton);
 	MappingContext->MapKey(CameraResetAction, EKeys::Gamepad_RightThumbstick);
 	// 攻撃・防御・回避のボタンは無い。主人公は体当たりで戦う（DEC-201）。
-	MappingContext->MapKey(BackAction, EKeys::RightMouseButton);
+	MappingContext->MapKey(PointerPrimaryAction, EKeys::LeftMouseButton);
+	MappingContext->MapKey(PointerSecondaryAction, EKeys::RightMouseButton);
 	MappingContext->MapKey(InteractAction, EKeys::E);
 	MappingContext->MapKey(PauseAction, EKeys::P);
 	MappingContext->MapKey(OrderFollowAction, EKeys::One);
@@ -1062,7 +1071,6 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(ContinueAction, EKeys::Gamepad_FaceButton_Top);	// Y：戦闘のコマンド（C）
 	MappingContext->MapKey(PauseAction, EKeys::Gamepad_Special_Right);	// スタート：一時停止（P）
 	MappingContext->MapKey(PadAAction, EKeys::Gamepad_FaceButton_Bottom);
-	MappingContext->MapKey(ThrowBallAction, EKeys::LeftMouseButton);
 	MappingContext->MapKey(PadBAction, EKeys::Gamepad_FaceButton_Right);
 	MappingContext->MapKey(PadUpAction, EKeys::Gamepad_DPad_Up);
 	MappingContext->MapKey(PadDownAction, EKeys::Gamepad_DPad_Down);
@@ -1158,6 +1166,9 @@ bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 
 void AEvsPlayerController::PlayerTick(float DeltaTime)
 {
+	// マウスの層は、エンジンの入力の処理（Super::PlayerTick の中）より前に回す。カメラを回す量は、その入力の処理のあと
+	// 同じコマの中で向きへ足され、コマの終わりで捨てられるため、後から足すと効かない（DEC-292。遊びの試験で見つけた）。
+	TickMouse();
 	Super::PlayerTick(DeltaTime);
 	SyncBehaviorTarget();
 	// 設定の項目を開いている間だけ、開いたときの値を控える（「取り消して閉じる」用）。閉じる・ほかの項目へ移ると控えを捨てる（決めたことになる）。
@@ -1182,7 +1193,7 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 		}
 		SeenGazeCount = GazeUnits->GazeStartCount;
 	}
-	// 遊び以外の画面と戦闘のコマンドの間は、マウスの矢印を出してクリックで選べるようにする（DEC-191）。
+	// 遊び以外の画面と戦闘のコマンドの間は、画面の行をマウスで選ぶ（DEC-191）。
 	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
 	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
 	if (!Flow)
@@ -1190,25 +1201,29 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 		return;
 	}
 	const bool bWant = Flow->GetState().Screen != EEvsScreen::Playing || (Battle && Battle->IsCommandOpen());
-	if (bWant == bMouseUi)
+	if (bWant != bMouseUi)
 	{
-		return;
+		bMouseUi = bWant;
+		// 画面を開いた時点の位置を覚える（動くまで「乗った」で選びを変えない）。
+		float MouseX = 0.f, MouseY = 0.f;
+		LastHoverMouse = GetMousePosition(MouseX, MouseY) ? FVector2D(MouseX, MouseY) : FVector2D::ZeroVector;
+		if (bWant)
+		{
+			// 画面を開いたら、マウスの歩き・囲み・カメラ回しはやめる。
+			StopMouseWalk();
+			PrimaryButton.Cancel();
+			if (SecondaryButton.Cancel() == EvsMouseInput::EGesture::DragEnd)
+			{
+				SetMouseLocation(FMath::RoundToInt32(SecondaryButton.GetDownAt().X), FMath::RoundToInt32(SecondaryButton.GetDownAt().Y));
+			}
+		}
 	}
-	bMouseUi = bWant;
-	SetShowMouseCursor(bWant);
-	// 矢印を出した時点の位置を覚える（動くまで「乗った」で選びを変えない）。
-	float MouseX = 0.f, MouseY = 0.f;
-	LastHoverMouse = GetMousePosition(MouseX, MouseY) ? FVector2D(MouseX, MouseY) : FVector2D::ZeroVector;
-	if (bWant)
+	// 矢印はいつも出す。遊んでいる間に右ドラッグでカメラを回している間だけ隠す（DEC-292。前は遊んでいる間はいつも隠していた）。
+	const bool bShow = !IsRotatingCamera();
+	if (bShow != bCursorShown)
 	{
-		FInputModeGameAndUI Mode;
-		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		Mode.SetHideCursorDuringCapture(false);
-		SetInputMode(Mode);
-	}
-	else
-	{
-		SetInputMode(FInputModeGameOnly());
+		bCursorShown = bShow;
+		SetShowMouseCursor(bShow);
 	}
 }
 
@@ -1561,7 +1576,6 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnLook);
 	Input->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnZoom);
 	Input->BindAction(CameraResetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnCameraReset);
-	Input->BindAction(BackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnRightClick);
 	Input->BindAction(InteractAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnInteract);
 	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPause);
 	Input->BindAction(OrderFollowAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderFollow);
@@ -1595,7 +1609,10 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(PartyOrderTargetAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyOrderTarget);
 	Input->BindAction(PartyClearOrderAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPartyClearOrder);
 	Input->BindAction(EquipBestAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnEquipBest);
-	Input->BindAction(ThrowBallAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnThrowBall);
+	Input->BindAction(PointerPrimaryAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPrimaryDown);
+	Input->BindAction(PointerPrimaryAction, ETriggerEvent::Completed, this, &AEvsPlayerController::OnPrimaryUp);
+	Input->BindAction(PointerSecondaryAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnSecondaryDown);
+	Input->BindAction(PointerSecondaryAction, ETriggerEvent::Completed, this, &AEvsPlayerController::OnSecondaryUp);
 	Input->BindAction(PadAAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadA);
 	Input->BindAction(PadBAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadB);
 	using EDir = EvsPadInput::EPadDir;
@@ -1632,7 +1649,13 @@ void AEvsPlayerController::BeginPlay()
 		Settings->OnChanged.AddUObject(this, &AEvsPlayerController::ApplyKeySettings);
 	}
 	ApplyKeySettings();
-	SetInputMode(FInputModeGameOnly());
+	// 遊んでいる間も画面と同じく矢印を出す（DEC-292）。ボタンを押している間だけマウスを窓に閉じ込め、押している間の動きを受ける。
+	FInputModeGameAndUI Mode;
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::LockOnCapture);
+	Mode.SetHideCursorDuringCapture(false);
+	SetInputMode(Mode);
+	bCursorShown = true;
+	SetShowMouseCursor(true);
 	// コントローラーの抜き差し（仕様書 15.03.03）。
 	DeviceConnectionHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddUObject(this, &AEvsPlayerController::OnInputDeviceConnectionChange);
 }
@@ -1685,6 +1708,10 @@ void AEvsPlayerController::OnMove(const FInputActionValue& Value)
 	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
+		if (!Value.Get<FVector2D>().IsNearlyZero())
+		{
+			StopMouseWalk();	// キー・スティックで歩いたら、マウスで決めた歩きはやめる（DEC-292）
+		}
 		Hero->MoveInput(Value.Get<FVector2D>());
 	}
 }
@@ -1804,10 +1831,393 @@ void AEvsPlayerController::OnThrowBall()
 	}
 }
 
-void AEvsPlayerController::OnRightClick()
+// ---------------- マウスの層（DEC-292） ----------------
+
+bool AEvsPlayerController::GetPointer(FVector2D& Out) const
 {
-	// 遊んでいる間はメニューを開く。画面を開いている間と戦闘のコマンドの窓は、いままでどおり「戻る」（DEC-191・DEC-222）。
-	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveRightClick(IsFreePlay())));
+	if (PointerOverride.IsSet())
+	{
+		Out = PointerOverride.GetValue();
+		return true;
+	}
+	float X = 0.f, Y = 0.f;
+	if (!GetMousePosition(X, Y))
+	{
+		return false;
+	}
+	Out = FVector2D(X, Y);
+	return true;
+}
+
+bool AEvsPlayerController::IsShiftDown() const
+{
+	return IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+}
+
+bool AEvsPlayerController::GetSelectBox(FBox2D& OutBox) const
+{
+	FVector2D Now;
+	if (!PrimaryButton.IsDragging() || !GetPointer(Now))
+	{
+		return false;
+	}
+	OutBox = EvsMouseInput::MakeBox(PrimaryButton.GetDownAt(), Now);
+	return true;
+}
+
+EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32& OutUnitId, AActor*& OutActor, FVector& OutGround) const
+{
+	using EvsMouseInput::EPick;
+	OutUnitId = 0;
+	OutActor = nullptr;
+	OutGround = FVector::ZeroVector;
+	FVector Origin, Direction;
+	if (!GetWorld() || !DeprojectScreenPositionToWorld(Screen.X, Screen.Y, Origin, Direction))
+	{
+		return EPick::Nothing;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(EvsMousePick), false, GetPawn());
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * EvsMouseInput::PickRangeCm, ECC_Visibility, Params))
+	{
+		return EPick::Nothing;
+	}
+	OutGround = Hit.ImpactPoint;
+	// 話す・調べる相手（アクター）に当たった。
+	if (AActor* HitActor = Hit.GetActor(); HitActor && HitActor->Implements<UEvsInteractable>())
+	{
+		OutActor = HitActor;
+		return EPick::Talkable;
+	}
+	// 人物（大勢の人物は当たりを持たない。当たった点の近くの人物を画面に写し、矢印にいちばん近い人を拾う）。主人公は拾わない。
+	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		double Best = EvsMouseInput::PickScreenPx;
+		EEvsTeam BestTeam = EEvsTeam::Ally;
+		const int32 Leader = Units->GetLeaderUnitId();
+		Units->SpatialHash.ForEachInRadius(Hit.ImpactPoint, EvsMouseInput::PickSearchCm, [&](const FEvsSpatialEntry& Entry, double)
+		{
+			if (Entry.UnitId == Leader)
+			{
+				return;
+			}
+			FVector2D At;
+			if (!ProjectWorldLocationToScreen(Entry.Location + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm), At, false))
+			{
+				return;
+			}
+			const double Distance = FVector2D::Distance(At, Screen);
+			if (Distance < Best)
+			{
+				Best = Distance;
+				OutUnitId = Entry.UnitId;
+				BestTeam = Entry.Team;
+			}
+		});
+		if (OutUnitId != 0)
+		{
+			return BestTeam == EEvsTeam::Enemy ? EPick::Enemy : EPick::Ally;
+		}
+	}
+	return EPick::Ground;
+}
+
+void AEvsPlayerController::OnPrimaryDown()
+{
+	if (!IsFreePlay())
+	{
+		return;	// 画面と戦闘のコマンドの窓のクリックは、画面の側が受ける（DEC-191）
+	}
+	FVector2D At = FVector2D::ZeroVector;
+	GetPointer(At);
+	PrimaryButton.Press(At, GetWorld()->GetRealTimeSeconds());
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：左ボタンを押した（%.0f, %.0f）"), At.X, At.Y);
+	int32 UnitId = 0;
+	AActor* Actor = nullptr;
+	FVector Ground;
+	bPrimaryOnGround = PickAt(At, UnitId, Actor, Ground) == EvsMouseInput::EPick::Ground;
+}
+
+void AEvsPlayerController::OnPrimaryUp()
+{
+	using namespace EvsMouseInput;
+	if (!PrimaryButton.IsDown())
+	{
+		return;
+	}
+	FVector2D At = PrimaryButton.GetDownAt();
+	GetPointer(At);
+	const FVector2D DownAt = PrimaryButton.GetDownAt();
+	const bool bHeld = PrimaryButton.IsHeldLong(GetWorld()->GetRealTimeSeconds()) && bPrimaryOnGround;
+	const EGesture Gesture = PrimaryButton.Release(At);
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：左ボタンを離した（%.0f, %.0f）押し方 %d・押したまま歩いた %d"), At.X, At.Y, (int32)Gesture, bHeld);
+	if (!IsFreePlay())
+	{
+		return;
+	}
+	if (Gesture == EGesture::DragEnd)
+	{
+		FinishBoxSelect(DownAt, At);
+	}
+	else if (Gesture == EGesture::Click && !bHeld)
+	{
+		RunPrimaryClick(At);
+	}
+	// 押したままで歩いたあとは、最後に矢印のあった所まで歩いて止まる（離しても何もしない）。
+}
+
+void AEvsPlayerController::OnSecondaryDown()
+{
+	FVector2D At = FVector2D::ZeroVector;
+	GetPointer(At);
+	SecondaryButton.Press(At, GetWorld()->GetRealTimeSeconds());
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：右ボタンを押した（%.0f, %.0f）"), At.X, At.Y);
+}
+
+void AEvsPlayerController::OnSecondaryUp()
+{
+	using namespace EvsMouseInput;
+	if (!SecondaryButton.IsDown())
+	{
+		return;
+	}
+	FVector2D At = SecondaryButton.GetDownAt();
+	GetPointer(At);
+	const EGesture Gesture = SecondaryButton.Release(At);
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：右ボタンを離した（%.0f, %.0f）押し方 %d・遊び %d"), At.X, At.Y, (int32)Gesture, IsFreePlay());
+	switch (ResolveRightRelease(Gesture, IsFreePlay()))
+	{
+	case EMouseAct::OpenMenu: OnMenu(); break;
+	case EMouseAct::Back: BackFromScreen(); break;
+	default: break;	// 右ドラッグでカメラを回した（矢印は押した所に戻してある）
+	}
+}
+
+void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
+{
+	using namespace EvsMouseInput;
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	// 会話の窓が開いている間は、クリックで窓を送る（E・Enter と同じ。DEC-291）。
+	if (GameMode && GameMode->IsDialogueOpen())
+	{
+		GameMode->AdvanceDialogue();
+		return;
+	}
+	int32 UnitId = 0;
+	AActor* Actor = nullptr;
+	FVector Ground;
+	const EPick Pick = PickAt(Screen, UnitId, Actor, Ground);
+	const bool bHasBall = GameMode && GameMode->GetOwnedBalls().Num() > 0;
+	const EMouseAct Act = ResolveLeftClick(Pick, bHasBall, true);
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：左クリックの先 %d（0 空・1 地面・2 敵・3 仲間・4 話す相手）・人物 %d・操作 %d・地面 (%.0f, %.0f, %.0f)"),
+		(int32)Pick, UnitId, (int32)Act, Ground.X, Ground.Y, Ground.Z);
+	switch (Act)
+	{
+	case EMouseAct::WalkTo:
+		StopMouseWalk();
+		MouseWalk = EMouseWalk::Ground;
+		MouseWalkGround = Ground;
+		// 地面のクリックは、仲間の選びをやめる（Shift を押していれば残す）。【仮】
+		if (!IsShiftDown())
+		{
+			SelectedPersons.Reset();
+		}
+		break;
+	case EMouseAct::ApproachEnemy:
+		StopMouseWalk();
+		MouseWalk = EMouseWalk::Enemy;
+		MouseWalkUnitId = UnitId;
+		break;
+	case EMouseAct::ThrowAtEnemy:
+	{
+		StopMouseWalk();
+		if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsPaused())
+		{
+			break;	// 一時停止の間は投げない（A と同じ）
+		}
+		FString Message;
+		bool bTooFar = false;
+		if (!GameMode->ThrowBallAt(UnitId, Message, bTooFar) && bTooFar)
+		{
+			// 届かない：届く所まで歩いてから投げる。
+			MouseWalk = EMouseWalk::EnemyThrow;
+			MouseWalkUnitId = UnitId;
+			break;
+		}
+		Notify(Message);
+		break;
+	}
+	case EMouseAct::SelectAlly:
+		if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+		{
+			const int32 PersonId = Units->GetUnitPersonId(UnitId);
+			if (PersonId > 0)
+			{
+				ApplyClickSelect(SelectedPersons, PersonId, IsShiftDown());
+			}
+		}
+		break;
+	case EMouseAct::ApproachTalk:
+		StopMouseWalk();
+		MouseWalk = EMouseWalk::Talk;
+		MouseWalkActor = Actor;
+		break;
+	default:
+		break;
+	}
+}
+
+void AEvsPlayerController::FinishBoxSelect(const FVector2D& From, const FVector2D& To)
+{
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Units)
+	{
+		return;
+	}
+	const FBox2D Box = EvsMouseInput::MakeBox(From, To);
+	const int32 Leader = Units->GetLeaderUnitId();
+	TArray<int32> Inside;
+	// 画面に写る範囲の仲間（主人公から 100m 以内）を、画面の点で囲みと比べる。
+	Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), 10000.0, [&](const FEvsSpatialEntry& Entry, double)
+	{
+		FVector2D At;
+		if (Entry.Team != EEvsTeam::Ally || Entry.UnitId == Leader
+			|| !ProjectWorldLocationToScreen(Entry.Location + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm), At, false)
+			|| !EvsMouseInput::InBox(Box, At))
+		{
+			return;
+		}
+		const int32 PersonId = Units->GetUnitPersonId(Entry.UnitId);
+		if (PersonId > 0)
+		{
+			Inside.Add(PersonId);
+		}
+	});
+	Inside.Sort();	// 並びを決まった順に（人物の番号の順）
+	EvsMouseInput::ApplyBoxSelect(SelectedPersons, Inside, IsShiftDown());
+	Notify(Inside.Num() > 0 ? FString::Printf(TEXT("仲間を %d 人 選んだ"), SelectedPersons.Num()) : FString(TEXT("囲んだ中に仲間がいない")));
+}
+
+void AEvsPlayerController::TickMouse()
+{
+	using namespace EvsMouseInput;
+	FVector2D At;
+	const bool bHave = GetPointer(At);
+	const bool bFree = IsFreePlay();
+	AEvsPlayerCharacter* Hero = GetEvsCharacter();
+	// 右ドラッグでカメラを回す。回した分だけ矢印を押した所へ戻すので、窓の端で止まらずに回し続けられる。
+	if (SecondaryButton.IsDown() && bHave)
+	{
+		SecondaryButton.Move(At);
+		if (ShouldRotateCamera(SecondaryButton, bFree) && Hero && CanUseGameplayInput())
+		{
+			const FVector2D Anchor = SecondaryButton.GetDownAt();
+			FVector2D Look((At.X - Anchor.X) * LookPerPx, -(At.Y - Anchor.Y) * LookPerPx);
+			if (const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
+			{
+				const double Speed = Settings->Get().CameraSpeed / 100.0;
+				Look.X *= Speed;
+				Look.Y *= Speed * (Settings->Get().bInvertY ? -1.0 : 1.0);
+			}
+			Hero->LookInput(Look);
+			if (PointerOverride.IsSet())
+			{
+				PointerOverride = Anchor;
+			}
+			else
+			{
+				SetMouseLocation(FMath::RoundToInt32(Anchor.X), FMath::RoundToInt32(Anchor.Y));
+			}
+		}
+	}
+	// 左ボタン：囲みの見分けと、地面を押したままの歩き。
+	if (PrimaryButton.IsDown() && bHave)
+	{
+		PrimaryButton.Move(At);
+		if (bFree && bPrimaryOnGround && PrimaryButton.IsHeldLong(GetWorld()->GetRealTimeSeconds()))
+		{
+			int32 UnitId = 0;
+			AActor* Actor = nullptr;
+			FVector Ground;
+			if (PickAt(At, UnitId, Actor, Ground) != EPick::Nothing)
+			{
+				MouseWalk = EMouseWalk::Ground;
+				MouseWalkGround = Ground;
+			}
+		}
+	}
+	// マウスで決めた歩き。
+	if (MouseWalk == EMouseWalk::None)
+	{
+		return;
+	}
+	if (!bFree || !Hero || Hero->IsDown() || !CanUseGameplayInput())
+	{
+		StopMouseWalk();
+		return;
+	}
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	FVector Target = MouseWalkGround;
+	if (MouseWalk == EMouseWalk::Enemy || MouseWalk == EMouseWalk::EnemyThrow)
+	{
+		float Hp = 0.f, MaxHp = 0.f;
+		if (!Units || !Units->GetUnitLocation(MouseWalkUnitId, Target) || !Units->GetUnitHealth(MouseWalkUnitId, Hp, MaxHp) || Hp <= 0.f)
+		{
+			StopMouseWalk();	// 敵が倒れた・いなくなった
+			return;
+		}
+	}
+	else if (MouseWalk == EMouseWalk::Talk)
+	{
+		AActor* Actor = MouseWalkActor.Get();
+		if (!Actor)
+		{
+			StopMouseWalk();
+			return;
+		}
+		Target = Actor->GetActorLocation();
+	}
+	const double Distance = FVector2D::Distance(FVector2D(Hero->GetActorLocation()), FVector2D(Target));
+	if (MouseWalk == EMouseWalk::Talk && Distance <= TalkReachCm)
+	{
+		AActor* Actor = MouseWalkActor.Get();
+		StopMouseWalk();
+		if (IEvsInteractable* Interactable = Cast<IEvsInteractable>(Actor))
+		{
+			FString Message;
+			Interactable->Interact(Hero, Message);
+			if (!Message.IsEmpty())
+			{
+				Notify(Message);
+			}
+		}
+		return;
+	}
+	if (MouseWalk == EMouseWalk::EnemyThrow && Distance <= EvsBall::RangeCm - 100.0)
+	{
+		const int32 TargetId = MouseWalkUnitId;
+		StopMouseWalk();
+		if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+		{
+			FString Message;
+			bool bTooFar = false;
+			GameMode->ThrowBallAt(TargetId, Message, bTooFar);
+			Notify(Message);
+		}
+		return;
+	}
+	FVector2D Direction;
+	if (!WalkDirection(FVector2D(Hero->GetActorLocation()), FVector2D(Target), Direction))
+	{
+		if (MouseWalk == EMouseWalk::Ground)
+		{
+			StopMouseWalk();	// 着いた
+			return;
+		}
+		// 敵の真ん中まで来た（体当たりで当たっている）。そのまま押し続ける。
+		Direction = FVector2D(Target - Hero->GetActorLocation()).GetSafeNormal();
+	}
+	Hero->MoveWorld(Direction);
 }
 
 void AEvsPlayerController::OnInteract()
@@ -2643,6 +3053,52 @@ void AEvsPlayerController::OnUsePotion()
 }
 
 // ================= AEvsHUD =================
+
+void AEvsHUD::DrawHUD()
+{
+	Super::DrawHUD();
+	const AEvsPlayerController* PC = Cast<AEvsPlayerController>(PlayerOwner);
+	if (!PC || !Canvas)
+	{
+		return;
+	}
+	const FLinearColor Edge(0.55f, 0.85f, 1.f, 1.f);
+	// 左ドラッグの囲み（薄い塗りと縁）。
+	FBox2D Box;
+	if (PC->GetSelectBox(Box))
+	{
+		const FVector2D Size = Box.GetSize();
+		DrawRect(FLinearColor(0.55f, 0.85f, 1.f, 0.12f), Box.Min.X, Box.Min.Y, Size.X, Size.Y);
+		DrawLine(Box.Min.X, Box.Min.Y, Box.Max.X, Box.Min.Y, Edge, 1.5f);
+		DrawLine(Box.Max.X, Box.Min.Y, Box.Max.X, Box.Max.Y, Edge, 1.5f);
+		DrawLine(Box.Max.X, Box.Max.Y, Box.Min.X, Box.Max.Y, Edge, 1.5f);
+		DrawLine(Box.Min.X, Box.Max.Y, Box.Min.X, Box.Min.Y, Edge, 1.5f);
+	}
+	// 選んだ仲間の頭の上に、下向きの三角の印。
+	const AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!GameMode || !Units)
+	{
+		return;
+	}
+	for (const int32 PersonId : PC->GetSelectedPersons())
+	{
+		FVector Feet;
+		if (!Units->GetUnitLocation(GameMode->FindCompanionUnitId(PersonId), Feet))
+		{
+			continue;
+		}
+		const FVector At = Project(Feet + FVector(0.0, 0.0, 230.0));
+		if (At.Z <= 0.0)
+		{
+			continue;	// カメラの後ろ
+		}
+		const float X = At.X, Y = At.Y;
+		DrawLine(X - 9.f, Y - 12.f, X + 9.f, Y - 12.f, Edge, 3.f);
+		DrawLine(X + 9.f, Y - 12.f, X, Y, Edge, 3.f);
+		DrawLine(X, Y, X - 9.f, Y - 12.f, Edge, 3.f);
+	}
+}
 
 void AEvsHUD::BeginPlay()
 {
@@ -3793,6 +4249,13 @@ TArray<const FEvsItemDef*> AEvsGameMode::GetOwnedBalls() const
 
 bool AEvsGameMode::ThrowBall(FString& OutMessage)
 {
+	bool bTooFar = false;
+	return ThrowBallAt(0, OutMessage, bTooFar);
+}
+
+bool AEvsGameMode::ThrowBallAt(int32 ForcedTargetId, FString& OutMessage, bool& OutTooFar)
+{
+	OutTooFar = false;
 	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
 	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
@@ -3850,7 +4313,22 @@ bool AEvsGameMode::ThrowBall(FString& OutMessage)
 	// 向きは主人公のアクターの向き（人物の表は毎フレーム写すので、向けた直後は古いことがある）。アクターのいない自動試験は人物の表の向き。
 	const AActor* LeaderActor = Units->GetLeaderActor();
 	const FVector2D Facing = LeaderActor ? FVector2D(LeaderActor->GetActorForwardVector()) : Units->GetLeaderForward();
-	const int32 TargetId = EvsBall::PickTarget(Origin, Facing, Candidates);
+	// マウスで敵を選んだときはその敵（向きは問わない。届く 20m 以内のとき。DEC-292）。選んでいなければ前のいちばん近い敵。
+	int32 TargetId = 0;
+	if (ForcedTargetId != 0)
+	{
+		if (!Candidates.ContainsByPredicate([ForcedTargetId](const EvsBall::FCandidate& C) { return C.UnitId == ForcedTargetId; }))
+		{
+			OutTooFar = true;
+			OutMessage = TEXT("たまが とどかない");
+			return false;
+		}
+		TargetId = ForcedTargetId;
+	}
+	else
+	{
+		TargetId = EvsBall::PickTarget(Origin, Facing, Candidates);
+	}
 	if (TargetId == 0)
 	{
 		OutMessage = TEXT("たまを投げる相手がいない");

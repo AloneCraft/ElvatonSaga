@@ -896,8 +896,6 @@ namespace EvsPadInput
 	};
 	inline EPadAct ResolveA(bool bFree) { return bFree ? EPadAct::ThrowBall : EPadAct::Confirm; }
 	inline EPadAct ResolveB(bool bFree) { return bFree ? EPadAct::OpenMenu : EPadAct::Back; }
-	// 遊んでいる間の右クリックは B と同じ（メニューを開く）。画面では戻る・閉じる。
-	inline EPadAct ResolveRightClick(bool bFree) { return ResolveB(bFree); }
 	// 十字キー：遊んでいる間は左・上・右が号令（追従・攻撃・待機）。下は何もしない。
 	// 左スティックの上下左右（bFromStick）：遊んでいる間は何もしない（スティックは歩くのに使う）。
 	// 戦闘のコマンドの窓が開いている間は、上下だけで選ぶ（窓は左右に動かさない）。

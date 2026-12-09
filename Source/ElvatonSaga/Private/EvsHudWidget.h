@@ -75,6 +75,8 @@ private:
 	TSharedRef<class SWidget> MakeTabs();
 	FText GetHelpText() const;
 	class AEvsPlayerController* GetEvsController() const;
+	// マウスで選んだ仲間の札の行（無ければ空）。状態の欄の最後に足す（DEC-292）。
+	FString SelectedPartyLines(UWorld* World, const struct FEvsPartyRoster& Roster, const class UEvsUnitSubsystem* Units) const;
 	const class UEvsScreenFlowSubsystem* GetFlow() const;
 	// 紙の地図（DEC-195）。焼いた版を読めているときだけ絵を出す。主人公の位置や目的地は重ねない（DEC-205）。
 	class UEvsPaperMapSubsystem* GetPaperMap() const;

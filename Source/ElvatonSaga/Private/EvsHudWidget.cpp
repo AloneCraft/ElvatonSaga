@@ -517,7 +517,44 @@ FText SEvsHudWidget::GetStatusText() const
 		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), *StatusSuffix, SmoothedFps,
 		Companions, Down, Battle->GetNearbyEnemyCount(), *PartyHealth,
 		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *BallText, *TimeText);
-	return FText::FromString(Text);
+	return FText::FromString(Text + SelectedPartyLines(World, Roster, Units));
+}
+
+FString SEvsHudWidget::SelectedPartyLines(UWorld* World, const FEvsPartyRoster& Roster, const UEvsUnitSubsystem* Units) const
+{
+	// マウスで選んだ仲間の札（DEC-292）：1 人なら体力・MP・レベル・役割・号令、2 人より多ければ人数と名前（4 人まで）。
+	const AEvsPlayerController* PC = GetEvsController();
+	const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	if (!PC || !GameMode || PC->GetSelectedPersons().Num() == 0)
+	{
+		return FString();
+	}
+	TArray<const FEvsPartyMember*> Picked;
+	for (const int32 PersonId : PC->GetSelectedPersons())
+	{
+		if (const FEvsPartyMember* Member = Roster.Members.FindByPredicate([PersonId](const FEvsPartyMember& M) { return M.PersonId == PersonId; }))
+		{
+			Picked.Add(Member);
+		}
+	}
+	if (Picked.Num() == 1)
+	{
+		const FEvsPartyMember& Member = *Picked[0];
+		const int32 UnitId = GameMode->FindCompanionUnitId(Member.PersonId);
+		float Hp = 0.f, MaxHp = 0.f, Mp = 0.f, MaxMp = 0.f;
+		const bool bHp = UnitId != 0 && Units->GetUnitHealth(UnitId, Hp, MaxHp);
+		const bool bMp = UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp);
+		return FString::Printf(TEXT("\n選んだ仲間：%s  Lv %d  %s%s%s  号令：%s"), *Member.Name, Member.Level, *Member.Role,
+			bHp ? *FString::Printf(TEXT("  体力 %d / %d"), FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp)) : TEXT(""),
+			bMp ? *FString::Printf(TEXT("  MP %.0f / %.0f"), Mp, MaxMp) : TEXT(""),
+			EvsParty::OrderName(EvsParty::EffectiveOrder(Member, Units->GetPartyOrder())));
+	}
+	TArray<FString> Names;
+	for (int32 Index = 0; Index < Picked.Num() && Index < 4; ++Index)
+	{
+		Names.Add(Picked[Index]->Name);
+	}
+	return FString::Printf(TEXT("\n選んだ仲間 %d 人：%s%s"), Picked.Num(), *FString::Join(Names, TEXT("・")), Picked.Num() > 4 ? TEXT("ほか") : TEXT(""));
 }
 
 FText SEvsHudWidget::GetQuestText() const
@@ -761,7 +798,7 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("WASD 移動（敵へ向かって歩くと体当たりで攻撃）/ マウス 視点 / ホイール 寄り引き・押すと視点を戻す / 左クリック・A たまを投げる / %s 調べる / %s 回復薬\n%s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物（記録は保管所・ギルドで）"),
+		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nWASD 移動 / A たま / %s 調べる / %s 回復薬 / %s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
 		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 

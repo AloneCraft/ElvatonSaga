@@ -9,6 +9,7 @@
 #include "UObject/Interface.h"
 #include "InputActionValue.h"
 #include "EvsGameTypes.h"
+#include "EvsMouseInput.h"
 #include "EvsGameRules.h"
 #include "EvsGameFramework.generated.h"
 
@@ -131,6 +132,8 @@ public:
 	AEvsPlayerCharacter();
 
 	void MoveInput(const FVector2D& Value);
+	// 地面の向き（長さ 1 まで）へ歩く。マウスで決めた歩き（DEC-292）。敵の体に当たって止まるのは MoveInput と同じ。
+	void MoveWorld(const FVector2D& Direction);
 	void LookInput(const FVector2D& Value);
 	void ZoomInput(float Value);
 	// 視点を主人公の後ろ・標準の高さへ戻し始める（仕様書 15.05.03）。0.3 秒で戻り、途中でカメラを動かすとやめる。
@@ -222,6 +225,16 @@ public:
 	void HandleGamepadLost();
 	// 試験で割り当て（スティックの遊びなど）を確かめるため。
 	const UInputMappingContext* GetInputMappingContext() const { return MappingContext; }
+	// マウスの層（DEC-292）。試験は矢印の位置を差し替えられる（窓の無い起動では本物の矢印が無い）。空にすると本物の矢印に戻る。
+	void SetPointerOverride(TOptional<FVector2D> At) { PointerOverride = At; }
+	// 左クリックで選んでいる仲間（人物の番号。主人公は入らない）。
+	const TArray<int32>& GetSelectedPersons() const { return SelectedPersons; }
+	// 左ドラッグで囲んでいる途中なら、その四角（画面の点）。
+	bool GetSelectBox(FBox2D& OutBox) const;
+	// 右ドラッグでカメラを回している途中か。
+	bool IsRotatingCamera() const { return SecondaryButton.IsDragging(); }
+	// マウスで決めた歩き（地面・敵・話す相手へ）の途中か。
+	bool HasMouseWalk() const { return MouseWalk != EMouseWalk::None; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -250,10 +263,8 @@ private:
 	void OnPadA();
 	void OnPadB();
 	void OnPadDir(uint8 Dir, bool bFromStick);
-	// 右クリック：遊んでいる間はメニューを開く。画面を選んでいる間と戦闘のコマンドの窓は「戻る」（DEC-191）。
-	void OnRightClick();
 	void RunPadAct(uint8 Act);
-	// A・左クリック（遊んでいる間）：選んでいる種類のたまを 1 個投げる（DEC-223）。
+	// A（遊んでいる間）：選んでいる種類のたまを 1 個投げる（DEC-223）。マウスは敵をクリックして投げる（DEC-292）。
 	void OnThrowBall();
 	// 画面が遊びで、戦闘のコマンドの窓も開いていないか。
 	bool IsFreePlay() const;
@@ -334,6 +345,31 @@ private:
 	// 題名とメニューの間は、移動・攻撃などの遊びの入力を受けない。
 	bool CanUseGameplayInput() const;
 
+	// マウスの層（DEC-292）。
+	void OnPrimaryDown();
+	void OnPrimaryUp();
+	void OnSecondaryDown();
+	void OnSecondaryUp();
+	void TickMouse();
+	bool GetPointer(FVector2D& Out) const;
+	bool IsShiftDown() const;
+	// 画面の点の下にあるもの。人物なら OutUnitId、話す相手なら OutActor、地面に当たれば OutGround。
+	EvsMouseInput::EPick PickAt(const FVector2D& Screen, int32& OutUnitId, AActor*& OutActor, FVector& OutGround) const;
+	void RunPrimaryClick(const FVector2D& Screen);
+	void FinishBoxSelect(const FVector2D& From, const FVector2D& To);
+	void StopMouseWalk() { MouseWalk = EMouseWalk::None; MouseWalkUnitId = 0; MouseWalkActor.Reset(); }
+	enum class EMouseWalk : uint8 { None, Ground, Enemy, EnemyThrow, Talk };
+	EMouseWalk MouseWalk = EMouseWalk::None;
+	FVector MouseWalkGround = FVector::ZeroVector;
+	int32 MouseWalkUnitId = 0;
+	TWeakObjectPtr<AActor> MouseWalkActor;
+	bool bPrimaryOnGround = false;	// 左ボタンを押した所が地面か（押したままで歩き続けるのは地面のときだけ）
+	EvsMouseInput::FButtonTracker PrimaryButton;
+	EvsMouseInput::FButtonTracker SecondaryButton;
+	TOptional<FVector2D> PointerOverride;
+	TArray<int32> SelectedPersons;
+	bool bCursorShown = false;
+
 	UPROPERTY() TObjectPtr<UInputMappingContext> MappingContext;
 	// 設定で変えられる操作（ID → 入力の操作）と、いま割り当てているキー（DEC-188）。
 	UPROPERTY() TMap<FName, TObjectPtr<UInputAction>> RebindableActions;
@@ -351,7 +387,6 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> ZoomAction;
 	// 視点を戻す（ホイールのクリック・右スティックの押し込み。仕様書 15.05.03）。
 	UPROPERTY() TObjectPtr<UInputAction> CameraResetAction;
-	UPROPERTY() TObjectPtr<UInputAction> BackAction;
 	UPROPERTY() TObjectPtr<UInputAction> InteractAction;
 	UPROPERTY() TObjectPtr<UInputAction> PauseAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;
@@ -386,8 +421,9 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> PartyClearOrderAction;
 	UPROPERTY() TObjectPtr<UInputAction> EquipBestAction;
 	// コントローラー（DEC-222）。A・B・十字キー・左スティックの上下左右。キーボードの動作とは別にして、振り分けで二重に働かないようにする。
-	// 左クリック：遊んでいる間だけ、たまを投げる（画面を選んでいる間は、画面の側が受ける。DEC-223）。
-	UPROPERTY() TObjectPtr<UInputAction> ThrowBallAction;
+	// マウスの左右のボタン（DEC-292）。押した・離したを受け、押し方の見分けは EvsMouseInput がする。
+	UPROPERTY() TObjectPtr<UInputAction> PointerPrimaryAction;
+	UPROPERTY() TObjectPtr<UInputAction> PointerSecondaryAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadAAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadBAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadUpAction;
@@ -406,6 +442,9 @@ UCLASS()
 class ELVATONSAGA_API AEvsHUD : public AHUD
 {
 	GENERATED_BODY()
+public:
+	// マウスで選んだ仲間の頭の上の印と、左ドラッグの囲みの四角を描く（DEC-292）。
+	virtual void DrawHUD() override;
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -515,6 +554,8 @@ public:
 	// たまを 1 個投げる（A・左クリック。DEC-223）：選んでいる種類を、主人公の前（左右 60 度以内）の 20m 以内にいる、いちばん近い敵へ。
 	// 必ず当たる。敵がいない・たまを持っていないときは投げず（たまも減らず）、理由を OutMessage へ入れて false。
 	bool ThrowBall(FString& OutMessage);
+	// その敵へ投げる（マウスで敵をクリック。DEC-292）。届かない（20m より遠い）ときは false で、OutTooFar が true。
+	bool ThrowBallAt(int32 TargetUnitId, FString& OutMessage, bool& OutTooFar);
 	// まもりふだの大技（戦闘のコマンド「たから」。DEC-229 の (14)）：主人公の周りの敵すべてに、守りを引かない固定の被害を与え、札を 1 枚減らす。
 	// 札が無い・主人公が倒れている・周りに敵がいないときは使わず（札も減らず）、理由を OutMessage へ入れて false。
 	bool UseMamorifuda(FString& OutMessage);
