@@ -474,11 +474,15 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 	}
 	FVector2D Pointer;
 	const bool bHavePointer = EvsPc->GetPointerForHud(Pointer);
+	FVector Marker;
+	int32 MarkerEnemy = 0;
+	const bool bPadMarker = EvsPc->GetPadMarker(Marker, MarkerEnemy);
 	FVector2D Center;
 	if (EvsPc->GetRingCenter(Center))
 	{
 		using namespace EvsMouseInput;
-		const int32 Hover = bHavePointer ? RingItemAt(Center, Pointer) : INDEX_NONE;
+		// コントローラーの輪（RT）なら右スティックの指す項目、マウスなら矢印の下の項目（DEC-294）。
+		const int32 Hover = EvsPc->IsPadRing() ? EvsPc->GetPadRingItem() : bHavePointer ? RingItemAt(Center, Pointer) : INDEX_NONE;
 		const FSlateFontInfo ItemFont = HudFont(15);
 		// 真ん中の点と、項目の札。指している項目は明るく。
 		DrawLabel(TEXT("号令"), Center, HudFont(13), FLinearColor(0.f, 0.f, 0.f, 0.55f), FLinearColor(1.f, 1.f, 1.f, 0.8f), Top + 1);
@@ -488,6 +492,24 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			DrawLabel(RingLabel(static_cast<ERingItem>(I)), RingItemCenter(Center, I), ItemFont,
 				bHover ? FLinearColor(1.f, 0.82f, 0.3f, 0.95f) : FLinearColor(0.f, 0.f, 0.f, 0.8f),
 				bHover ? FLinearColor(0.1f, 0.08f, 0.f, 1.f) : FLinearColor(1.f, 1.f, 1.f, 1.f), Top + 3);
+		}
+	}
+	else if (bPadMarker)
+	{
+		// コントローラーで指している間：地面の印（＋）と、合わせた敵の印（赤い ◎）、使い方の札（DEC-294）。
+		const bool bGo = EvsPc->GetPointMode() == EvsMouseInput::EPointMode::GoHere;
+		FVector2D At;
+		if (Controller->ProjectWorldLocationToScreen(Marker + FVector(0.0, 0.0, 20.0), At, true))
+		{
+			DrawLabel(TEXT("＋"), At, HudFont(26), FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(1.f, 0.82f, 0.3f, 1.f), Top + 1);
+			const FString Hint = bGo ? TEXT("行き先：A で決める・B でやめる") : MarkerEnemy != 0 ? TEXT("この敵：A で決める・B でやめる") : TEXT("印を敵へ近づける・B でやめる");
+			DrawLabel(Hint, At + FVector2D(0.f, 44.f) * Scale, HudFont(13), FLinearColor(0.f, 0.f, 0.f, 0.7f), FLinearColor(1.f, 0.95f, 0.7f, 1.f), Top + 1);
+		}
+		FVector Feet;
+		if (MarkerEnemy != 0 && World->GetSubsystem<UEvsUnitSubsystem>() && World->GetSubsystem<UEvsUnitSubsystem>()->GetUnitLocation(MarkerEnemy, Feet)
+			&& Controller->ProjectWorldLocationToScreen(Feet + FVector(0.0, 0.0, 240.0), At, true))
+		{
+			DrawLabel(TEXT("◎"), At, HudFont(16), FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(1.f, 0.35f, 0.3f, 1.f), Top + 1);
 		}
 	}
 	else if (EvsPc->GetPointMode() != EvsMouseInput::EPointMode::None && bHavePointer)
@@ -866,7 +888,7 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む・選んだ仲間をダブルクリックで号令の輪）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nWASD 移動 / A たま / %s 調べる / %s 回復薬 / %s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
+		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む・選んだ仲間をダブルクリックで号令の輪）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nコントローラー：LT を押したまま十字キー 仲間を選ぶ / RT を押したまま右スティック 号令の輪\nWASD 移動 / A たま / %s 調べる / %s 回復薬 / %s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
 		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 

@@ -179,4 +179,65 @@ bool FEvsMouseRingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPadCommandTest, "Evs.Game.Rules.PadCommand", EvsMouseTestFlags)
+bool FEvsPadCommandTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPadCommand;
+	// 右スティックの向きと輪の項目：画面の輪の並び（上から時計回り）と同じ向き。
+	{
+		TestEqual(TEXT("倒していなければ選ばない"), RingItemFromStick(FVector2D(0.2, 0.2)), (int32)INDEX_NONE);
+		TestEqual(TEXT("上は 0 番（追従）"), RingItemFromStick(FVector2D(0.0, 1.0)), 0);
+		const FVector2D Center(640, 360);
+		for (int32 I = 0; I < EvsMouseInput::RingItemCount; ++I)
+		{
+			// 画面の項目の向き（画面は下が +Y）をスティックの向き（上が +Y）へ直すと、その項目を指す。
+			const FVector2D ScreenDir = (EvsMouseInput::RingItemCenter(Center, I) - Center).GetSafeNormal();
+			TestEqual(FString::Printf(TEXT("%d 番の項目の向きへ倒すと %d 番"), I, I), RingItemFromStick(FVector2D(ScreenDir.X, -ScreenDir.Y)), I);
+		}
+		TestEqual(TEXT("項目の間の少し右寄りは右の項目"), RingItemFromStick(FVector2D(FMath::Sin(FMath::DegreesToRadians(40.0)), FMath::Cos(FMath::DegreesToRadians(40.0)))), 1);
+	}
+	// 候補を左右へ順に。
+	{
+		const TArray<int32> Ordered = { 5, 3, 8 };
+		TestEqual(TEXT("候補が無ければ右は先頭"), StepCandidate(Ordered, 0, 1), 5);
+		TestEqual(TEXT("候補が無ければ左は最後"), StepCandidate(Ordered, 0, -1), 8);
+		TestEqual(TEXT("右へ 1 つ"), StepCandidate(Ordered, 5, 1), 3);
+		TestEqual(TEXT("最後の右は先頭へ回る"), StepCandidate(Ordered, 8, 1), 5);
+		TestEqual(TEXT("先頭の左は最後へ回る"), StepCandidate(Ordered, 5, -1), 8);
+		TestEqual(TEXT("写っている仲間がいなければ 0"), StepCandidate({}, 5, 1), 0);
+	}
+	// 残す・足す・外す。
+	{
+		TArray<int32> Kept;
+		int32 Candidate = 3;
+		TestTrue(TEXT("残していなければ、選びは候補だけ"), ComposeSelection(Kept, Candidate) == TArray<int32>({ 3 }));
+		ToggleKeep(Kept, Candidate);
+		TestTrue(TEXT("上で候補を残す"), Kept == TArray<int32>({ 3 }));
+		TestEqual(TEXT("残しても候補はそのまま（次の左右でその隣へ）"), Candidate, 3);
+		TestEqual(TEXT("残した人の隣へ進む"), StepCandidate({ 5, 3, 8 }, Candidate, 1), 8);
+		Candidate = 8;
+		TestTrue(TEXT("残した人に次の候補を足す"), ComposeSelection(Kept, Candidate) == TArray<int32>({ 3, 8 }));
+		Candidate = 3;
+		TestTrue(TEXT("残した人が候補でも重ねない"), ComposeSelection(Kept, Candidate) == TArray<int32>({ 3 }));
+		ToggleKeep(Kept, Candidate);
+		TestEqual(TEXT("残した人の上で、もう一度上を押すと外す"), Kept.Num(), 0);
+		TestEqual(TEXT("外すと候補も空になり、選びから抜ける"), ComposeSelection(Kept, Candidate).Num(), 0);
+		ToggleKeep(Kept, Candidate);
+		TestEqual(TEXT("候補が無ければ上は何もしない"), Kept.Num(), 0);
+	}
+	// 印の動き：カメラの向きを基準に、主人公から決まった距離の内。
+	{
+		const FVector Hero(0, 0, 100);
+		const FVector Ahead = MoveMarker(FVector(600, 0, 100), Hero, FVector2D(0.0, 1.0), 0.0, 0.5);
+		TestTrue(TEXT("前へ倒すと、カメラの前（向き 0 度なら +X）へ 1 秒で MarkerSpeedCmPerSec 進む"), Ahead.Equals(FVector(600 + MarkerSpeedCmPerSec * 0.5, 0, 100), 0.01));
+		const FVector Side = MoveMarker(FVector::ZeroVector, Hero, FVector2D(1.0, 0.0), 90.0, 1.0);
+		TestTrue(TEXT("カメラが 90 度を向いていれば、右へ倒すと -X"), Side.Equals(FVector(-MarkerSpeedCmPerSec, 0, 0), 0.01));
+		const FVector Far = MoveMarker(FVector(MarkerMaxCm - 10.0, 0, 100), Hero, FVector2D(0.0, 1.0), 0.0, 1.0);
+		TestTrue(TEXT("主人公から MarkerMaxCm より遠くへは行かない"), FMath::IsNearlyEqual(FVector2D(Far.X, Far.Y).Size(), MarkerMaxCm, 0.01));
+		const FVector Still = MoveMarker(FVector(300, 200, 50), Hero, FVector2D::ZeroVector, 30.0, 1.0);
+		TestTrue(TEXT("倒していなければ動かない"), Still.Equals(FVector(300, 200, 50)));
+	}
+	return true;
+}
+
 #endif

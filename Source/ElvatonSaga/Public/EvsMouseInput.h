@@ -151,3 +151,27 @@ namespace EvsMouseInput
 	// 何人もに行き先を指したときの、Index 番目の人の行き先。0 番は指した点、あとは周りの輪へ順に（重ならない）。
 	ELVATONSAGA_API FVector2D GoalSpread(const FVector2D& PointCm, int32 Index);
 }
+
+// コントローラーで仲間を選び、号令の輪と行き先・攻める敵を指す決まり（DEC-294）。マウスの層（上）と同じ輪・同じ号令を使う。
+// LT を押している間：十字キーの左右で画面の仲間を左から右へ順に選び、上でその人を残し（足す）、下で写っている全員、B で選びを消す。
+// RT を押している間：画面の真ん中に輪を出し、右スティックを倒した向きの項目を、RT を離したときに選ぶ（倒していなければやめる）。
+// 「ここへ行く」「この敵を攻める」は、地面の印を左スティックで動かし、A で決め、B でやめる。数値はすべて【仮】。
+namespace EvsPadCommand
+{
+	constexpr double StickDeadZone = 0.5;			// 輪の項目を選ぶのに要る、右スティックの倒し方
+	constexpr double MarkerStartCm = 600.0;			// 印を出す所（主人公の前）
+	constexpr double MarkerSpeedCmPerSec = 1200.0;	// 印の動く速さ
+	constexpr double MarkerMaxCm = 4000.0;			// 印は主人公からこの距離より遠くへ行かない
+	constexpr double EnemySnapCm = 250.0;			// 「この敵を攻める」：印からこの距離の内の敵に合わせる
+
+	// 右スティック（X が右・Y が上）が指す輪の項目。倒し方が足りなければ INDEX_NONE。
+	ELVATONSAGA_API int32 RingItemFromStick(const FVector2D& Stick);
+	// 画面の左から右へ並べた候補で、Current から Step（+1 右・-1 左）へ進めた人。Current が候補に無ければ、右は先頭・左は最後。候補が無ければ 0。
+	ELVATONSAGA_API int32 StepCandidate(const TArray<int32>& Ordered, int32 Current, int32 Step);
+	// 選び：残した人に、いまの候補を足したもの（重ねない。人の番号は 0 より大きい）。
+	ELVATONSAGA_API TArray<int32> ComposeSelection(const TArray<int32>& Kept, int32 Candidate);
+	// 十字キーの上：候補を残す（候補はそのまま。次の左右でその隣の人へ）。もう残していれば外し、候補も空にする（選びから抜ける）。
+	ELVATONSAGA_API void ToggleKeep(TArray<int32>& Kept, int32& Candidate);
+	// 印を動かす。Stick は X が右・Y が前（カメラの向き YawDeg を基準）。主人公から MarkerMaxCm の内に収める（高さはそのまま）。
+	ELVATONSAGA_API FVector MoveMarker(const FVector& Marker, const FVector& Hero, const FVector2D& Stick, double YawDeg, double DeltaSec);
+}

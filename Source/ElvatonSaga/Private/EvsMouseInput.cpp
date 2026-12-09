@@ -198,3 +198,85 @@ namespace EvsMouseInput
 		return PointCm + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * GoalSpacingCm * Ring;
 	}
 }
+
+namespace EvsPadCommand
+{
+	int32 RingItemFromStick(const FVector2D& Stick)
+	{
+		if (Stick.Size() < StickDeadZone)
+		{
+			return INDEX_NONE;
+		}
+		// 項目はいちばん上から時計回り。上（Y）から右（X）へ回る角度で決める。
+		double Angle = FMath::Atan2(Stick.X, Stick.Y);
+		if (Angle < 0.0)
+		{
+			Angle += TWO_PI;
+		}
+		const double Step = TWO_PI / EvsMouseInput::RingItemCount;
+		return FMath::RoundToInt32(Angle / Step) % EvsMouseInput::RingItemCount;
+	}
+
+	int32 StepCandidate(const TArray<int32>& Ordered, int32 Current, int32 Step)
+	{
+		if (Ordered.Num() == 0)
+		{
+			return 0;
+		}
+		const int32 Index = Ordered.IndexOfByKey(Current);
+		if (Index == INDEX_NONE)
+		{
+			return Step >= 0 ? Ordered[0] : Ordered.Last();
+		}
+		const int32 Count = Ordered.Num();
+		return Ordered[((Index + (Step >= 0 ? 1 : -1)) % Count + Count) % Count];
+	}
+
+	TArray<int32> ComposeSelection(const TArray<int32>& Kept, int32 Candidate)
+	{
+		TArray<int32> Out;
+		for (const int32 Id : Kept)
+		{
+			if (Id > 0)
+			{
+				Out.AddUnique(Id);
+			}
+		}
+		if (Candidate > 0)
+		{
+			Out.AddUnique(Candidate);
+		}
+		return Out;
+	}
+
+	void ToggleKeep(TArray<int32>& Kept, int32& Candidate)
+	{
+		if (Candidate <= 0)
+		{
+			return;
+		}
+		if (Kept.Remove(Candidate) > 0)
+		{
+			Candidate = 0;
+			return;
+		}
+		Kept.Add(Candidate);
+	}
+
+	FVector MoveMarker(const FVector& Marker, const FVector& Hero, const FVector2D& Stick, double YawDeg, double DeltaSec)
+	{
+		const double Yaw = FMath::DegreesToRadians(YawDeg);
+		const FVector Forward(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0);
+		const FVector Right(-FMath::Sin(Yaw), FMath::Cos(Yaw), 0.0);
+		const FVector2D Clamped = Stick.GetClampedToMaxSize(1.0);
+		FVector Out = Marker + (Forward * Clamped.Y + Right * Clamped.X) * MarkerSpeedCmPerSec * DeltaSec;
+		const FVector2D Offset(Out.X - Hero.X, Out.Y - Hero.Y);
+		if (Offset.Size() > MarkerMaxCm)
+		{
+			const FVector2D Limited = Offset.GetSafeNormal() * MarkerMaxCm;
+			Out.X = Hero.X + Limited.X;
+			Out.Y = Hero.Y + Limited.Y;
+		}
+		return Out;
+	}
+}

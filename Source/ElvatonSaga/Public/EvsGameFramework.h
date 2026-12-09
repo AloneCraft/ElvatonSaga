@@ -242,6 +242,14 @@ public:
 	EvsMouseInput::EPointMode GetPointMode() const { return PointMode; }
 	// 画面の表示用：いまの矢印の位置（試験の差し替えを含む）。
 	bool GetPointerForHud(FVector2D& Out) const { return GetPointer(Out); }
+	// コントローラーで選んでいる途中（LT を押している間。DEC-294）か、そのときの候補（十字キーの左右で選んでいる人）。
+	bool IsPadSelecting() const { return bPadSelecting; }
+	int32 GetPadCandidate() const { return PadCandidate; }
+	// コントローラーの輪（RT を押している間）なら、右スティックが指している項目。それ以外は INDEX_NONE。
+	bool IsPadRing() const { return bPadRing; }
+	int32 GetPadRingItem() const;
+	// コントローラーで行き先・攻める敵を指している途中なら、地面の印の位置と、合わせている敵（無ければ 0）。
+	bool GetPadMarker(FVector& OutAt, int32& OutEnemyUnitId) const { OutAt = PadMarker; OutEnemyUnitId = PadMarkerEnemy; return bPointByPad && PointMode != EvsMouseInput::EPointMode::None; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -368,7 +376,27 @@ private:
 	void OpenRing(const FVector2D& At);
 	void ChooseRingItem(EvsMouseInput::ERingItem Item);
 	void RunPointClick(const FVector2D& Screen);
-	void CloseRingAndPoint() { bRingOpen = false; PointMode = EvsMouseInput::EPointMode::None; RingPersons.Reset(); }
+	void CloseRingAndPoint() { bRingOpen = false; PointMode = EvsMouseInput::EPointMode::None; RingPersons.Reset(); bPadRing = false; bPointByPad = false; PadMarkerEnemy = 0; }
+	// コントローラーで選ぶ・輪・指す（DEC-294）。
+	void OnPadSelectBegin();
+	void OnPadSelectEnd();
+	void OnPadRingBegin();
+	void OnPadRingEnd();
+	void OnPadRingStick(const FInputActionValue& Value);
+	void PadSelectDir(uint8 Dir);
+	void ApplyPadSelection();
+	TArray<int32> PadCandidates() const;	// 画面に写る仲間（主人公から 100m 以内）を、画面の左から右へ
+	void TickPad(float DeltaTime);
+	void RunPadPoint();
+	bool bPadSelecting = false;
+	TArray<int32> PadKept;
+	int32 PadCandidate = 0;
+	bool bPadRing = false;
+	FVector2D PadRingStick = FVector2D::ZeroVector;
+	bool bPointByPad = false;
+	FVector PadMarker = FVector::ZeroVector;
+	FVector2D PadMarkerStick = FVector2D::ZeroVector;
+	int32 PadMarkerEnemy = 0;
 	bool bRingOpen = false;
 	FVector2D RingCenter = FVector2D::ZeroVector;
 	EvsMouseInput::EPointMode PointMode = EvsMouseInput::EPointMode::None;
@@ -443,6 +471,9 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> PointerPrimaryAction;
 	UPROPERTY() TObjectPtr<UInputAction> PointerSecondaryAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadAAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadLTAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadRTAction;
+	UPROPERTY() TObjectPtr<UInputAction> PadRightStickAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadBAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadUpAction;
 	UPROPERTY() TObjectPtr<UInputAction> PadDownAction;

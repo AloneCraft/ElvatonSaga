@@ -965,6 +965,9 @@ void AEvsPlayerController::EnsureInputObjects()
 	PointerPrimaryAction = MakeAction(TEXT("IA_PointerPrimary"), EInputActionValueType::Boolean, true);
 	PointerSecondaryAction = MakeAction(TEXT("IA_PointerSecondary"), EInputActionValueType::Boolean, true);
 	PadAAction = MakeAction(TEXT("IA_PadA"), EInputActionValueType::Boolean, true);
+	PadLTAction = MakeAction(TEXT("IA_PadLT"), EInputActionValueType::Boolean, true);
+	PadRTAction = MakeAction(TEXT("IA_PadRT"), EInputActionValueType::Boolean, true);
+	PadRightStickAction = MakeAction(TEXT("IA_PadRightStick"), EInputActionValueType::Axis2D, true);
 	PadBAction = MakeAction(TEXT("IA_PadB"), EInputActionValueType::Boolean, true);
 	PadUpAction = MakeAction(TEXT("IA_PadUp"), EInputActionValueType::Boolean, true);
 	PadDownAction = MakeAction(TEXT("IA_PadDown"), EInputActionValueType::Boolean, true);
@@ -1071,6 +1074,13 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(ContinueAction, EKeys::Gamepad_FaceButton_Top);	// Y：戦闘のコマンド（C）
 	MappingContext->MapKey(PauseAction, EKeys::Gamepad_Special_Right);	// スタート：一時停止（P）
 	MappingContext->MapKey(PadAAction, EKeys::Gamepad_FaceButton_Bottom);
+	// 仲間を選ぶ（LT を押している間）・号令の輪（RT を押している間、右スティックで項目）。DEC-294。
+	MappingContext->MapKey(PadLTAction, EKeys::Gamepad_LeftTrigger);
+	MappingContext->MapKey(PadRTAction, EKeys::Gamepad_RightTrigger);
+	{
+		FEnhancedActionKeyMapping& Stick = MappingContext->MapKey(PadRightStickAction, EKeys::Gamepad_Right2D);
+		Stick.Modifiers.Add(MakeStickDeadZone(MappingContext));
+	}
 	MappingContext->MapKey(PadBAction, EKeys::Gamepad_FaceButton_Right);
 	MappingContext->MapKey(PadUpAction, EKeys::Gamepad_DPad_Up);
 	MappingContext->MapKey(PadDownAction, EKeys::Gamepad_DPad_Down);
@@ -1169,6 +1179,7 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 	// マウスの層は、エンジンの入力の処理（Super::PlayerTick の中）より前に回す。カメラを回す量は、その入力の処理のあと
 	// 同じコマの中で向きへ足され、コマの終わりで捨てられるため、後から足すと効かない（DEC-292。遊びの試験で見つけた）。
 	TickMouse();
+	TickPad(DeltaTime);
 	Super::PlayerTick(DeltaTime);
 	SyncBehaviorTarget();
 	// 設定の項目を開いている間だけ、開いたときの値を控える（「取り消して閉じる」用）。閉じる・ほかの項目へ移ると控えを捨てる（決めたことになる）。
@@ -1617,6 +1628,12 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(PointerSecondaryAction, ETriggerEvent::Completed, this, &AEvsPlayerController::OnSecondaryUp);
 	Input->BindAction(PadAAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadA);
 	Input->BindAction(PadBAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadB);
+	Input->BindAction(PadLTAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadSelectBegin);
+	Input->BindAction(PadLTAction, ETriggerEvent::Completed, this, &AEvsPlayerController::OnPadSelectEnd);
+	Input->BindAction(PadRTAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadRingBegin);
+	Input->BindAction(PadRTAction, ETriggerEvent::Completed, this, &AEvsPlayerController::OnPadRingEnd);
+	Input->BindAction(PadRightStickAction, ETriggerEvent::Triggered, this, &AEvsPlayerController::OnPadRingStick);
+	Input->BindAction(PadRightStickAction, ETriggerEvent::Completed, this, &AEvsPlayerController::OnPadRingStick);
 	using EDir = EvsPadInput::EPadDir;
 	Input->BindAction(PadUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Up), false);
 	Input->BindAction(PadDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnPadDir, static_cast<uint8>(EDir::Down), false);
@@ -1708,6 +1725,11 @@ void AEvsPlayerController::OnMove(const FInputActionValue& Value)
 	{
 		return;
 	}
+	if (bPointByPad && PointMode != EvsMouseInput::EPointMode::None)
+	{
+		PadMarkerStick = Value.Get<FVector2D>();	// コントローラーで指している間は、主人公でなく地面の印を動かす（DEC-294）
+		return;
+	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
 		if (!Value.Get<FVector2D>().IsNearlyZero())
@@ -1726,9 +1748,9 @@ void AEvsPlayerController::OnLook(const FInputActionValue& Value)
 	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
-		if (bMouseUi)
+		if (bMouseUi || bPadRing)
 		{
-			return;	// マウスで画面を選んでいる間はカメラを回さない（DEC-191）
+			return;	// マウスで画面を選んでいる間と、RT で号令の輪を出している間（右スティックで項目を選ぶ）はカメラを回さない
 		}
 		// カメラの速さと上下の向き（設定。DEC-188）。
 		FVector2D Look = Value.Get<FVector2D>();
@@ -1801,16 +1823,54 @@ void AEvsPlayerController::RunPadAct(uint8 Act)
 
 void AEvsPlayerController::OnPadA()
 {
+	if (bPointByPad && PointMode != EvsMouseInput::EPointMode::None && IsFreePlay())
+	{
+		RunPadPoint();	// 地面の印で行き先・攻める敵を決める（DEC-294）
+		return;
+	}
 	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveA(IsFreePlay())));
 }
 
 void AEvsPlayerController::OnPadB()
 {
+	if (IsFreePlay())
+	{
+		// コントローラーの号令（DEC-294）：指すのをやめる・輪をやめる・選びを消す。メニューは開かない。
+		if (bPointByPad && PointMode != EvsMouseInput::EPointMode::None)
+		{
+			CloseRingAndPoint();
+			Notify(TEXT("指すのをやめた"));
+			return;
+		}
+		if (bPadRing)
+		{
+			CloseRingAndPoint();
+			Notify(TEXT("号令の輪を閉じた"));
+			return;
+		}
+		if (bPadSelecting)
+		{
+			PadKept.Reset();
+			PadCandidate = 0;
+			SelectedPersons.Reset();
+			Notify(TEXT("選びを消した"));
+			return;
+		}
+	}
 	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveB(IsFreePlay())));
 }
 
 void AEvsPlayerController::OnPadDir(uint8 Dir, bool bFromStick)
 {
+	if (IsFreePlay() && (bPadSelecting || bPadRing || (bPointByPad && PointMode != EvsMouseInput::EPointMode::None)))
+	{
+		// LT を押している間の十字キーは仲間を選ぶ。輪・指している間は、十字キー・左スティックの号令を出さない。
+		if (bPadSelecting && !bFromStick)
+		{
+			PadSelectDir(Dir);
+		}
+		return;
+	}
 	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveDir(static_cast<EvsPadInput::EPadDir>(Dir), bFromStick, IsFreePlay(), IsCommandWindowOpen())));
 }
 
@@ -1831,6 +1891,280 @@ void AEvsPlayerController::OnThrowBall()
 		GameMode->ThrowBall(Message);
 		Notify(Message);
 	}
+}
+
+// ---------------- コントローラーで仲間を選び、号令の輪と行き先・攻める敵を指す（DEC-294） ----------------
+
+TArray<int32> AEvsPlayerController::PadCandidates() const
+{
+	TArray<TPair<double, int32>> Found;
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Units)
+	{
+		return {};
+	}
+	int32 SizeX = 0, SizeY = 0;
+	GetViewportSize(SizeX, SizeY);
+	const int32 Leader = Units->GetLeaderUnitId();
+	// 囲みで選ぶのと同じ範囲（画面に写る、主人公から 100m 以内の仲間）。
+	Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), 10000.0, [&](const FEvsSpatialEntry& Entry, double)
+	{
+		FVector2D At;
+		if (Entry.Team != EEvsTeam::Ally || Entry.UnitId == Leader
+			|| !ProjectWorldLocationToScreen(Entry.Location + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm), At, false)
+			|| At.X < 0.0 || At.Y < 0.0 || At.X > SizeX || At.Y > SizeY)
+		{
+			return;
+		}
+		const int32 PersonId = Units->GetUnitPersonId(Entry.UnitId);
+		if (PersonId > 0)
+		{
+			Found.Add({ At.X, PersonId });
+		}
+	});
+	Found.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; });
+	TArray<int32> Out;
+	for (const TPair<double, int32>& Item : Found)
+	{
+		Out.Add(Item.Value);
+	}
+	return Out;
+}
+
+void AEvsPlayerController::ApplyPadSelection()
+{
+	SelectedPersons = EvsPadCommand::ComposeSelection(PadKept, PadCandidate);
+}
+
+void AEvsPlayerController::OnPadSelectBegin()
+{
+	if (!IsFreePlay() || bPadRing || (bPointByPad && PointMode != EvsMouseInput::EPointMode::None))
+	{
+		return;
+	}
+	bPadSelecting = true;
+	PadKept = SelectedPersons;
+	PadCandidate = 0;
+	if (PadKept.Num() == 0)
+	{
+		// まだ誰も選んでいなければ、画面の真ん中にいちばん近い仲間から始める。
+		const TArray<int32> Ordered = PadCandidates();
+		const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+		const AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+		int32 SizeX = 0, SizeY = 0;
+		GetViewportSize(SizeX, SizeY);
+		double Best = TNumericLimits<double>::Max();
+		for (const int32 PersonId : Ordered)
+		{
+			FVector Feet;
+			FVector2D At;
+			if (Units && GameMode && Units->GetUnitLocation(GameMode->FindCompanionUnitId(PersonId), Feet)
+				&& ProjectWorldLocationToScreen(Feet + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm), At, false))
+			{
+				const double Dist = FVector2D::Distance(At, FVector2D(SizeX, SizeY) * 0.5);
+				if (Dist < Best)
+				{
+					Best = Dist;
+					PadCandidate = PersonId;
+				}
+			}
+		}
+		ApplyPadSelection();
+	}
+	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：LT で選び始めた・選んだ %d 人"), SelectedPersons.Num());
+	Notify(TEXT("十字キーの左右で仲間を選ぶ・上で足す・下で写っている全員・B で選びを消す"));
+}
+
+void AEvsPlayerController::OnPadSelectEnd()
+{
+	if (!bPadSelecting)
+	{
+		return;
+	}
+	bPadSelecting = false;
+	PadKept.Reset();
+	PadCandidate = 0;
+	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：LT を離した・選んだ %d 人"), SelectedPersons.Num());
+	if (SelectedPersons.Num() > 0)
+	{
+		Notify(FString::Printf(TEXT("仲間を %d 人 選んだ（RT で号令の輪）"), SelectedPersons.Num()));
+	}
+}
+
+void AEvsPlayerController::PadSelectDir(uint8 Dir)
+{
+	using EDir = EvsPadInput::EPadDir;
+	switch (static_cast<EDir>(Dir))
+	{
+	case EDir::Left:
+	case EDir::Right:
+		PadCandidate = EvsPadCommand::StepCandidate(PadCandidates(), PadCandidate, static_cast<EDir>(Dir) == EDir::Right ? 1 : -1);
+		break;
+	case EDir::Up:
+		EvsPadCommand::ToggleKeep(PadKept, PadCandidate);
+		break;
+	case EDir::Down:
+		PadKept = PadCandidates();
+		PadCandidate = 0;
+		Notify(FString::Printf(TEXT("写っている仲間を %d 人 選んだ"), PadKept.Num()));
+		break;
+	default:
+		break;
+	}
+	ApplyPadSelection();
+	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：十字キー %d で選ぶ・候補 %d・選んだ %d 人"), (int32)Dir, PadCandidate, SelectedPersons.Num());
+}
+
+void AEvsPlayerController::OnPadRingBegin()
+{
+	if (!IsFreePlay() || bRingOpen || PointMode != EvsMouseInput::EPointMode::None)
+	{
+		return;
+	}
+	// 号令の相手：選んでいる仲間。誰も選んでいなければ、いる仲間の全員（DEC-294）。
+	TArray<int32> Persons = SelectedPersons;
+	if (Persons.Num() == 0)
+	{
+		const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+		const AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+		if (Party && GameMode)
+		{
+			for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+			{
+				if (!Member.Protagonist && GameMode->FindCompanionUnitId(Member.PersonId) != 0)
+				{
+					Persons.Add(Member.PersonId);
+				}
+			}
+		}
+	}
+	if (Persons.Num() == 0)
+	{
+		Notify(TEXT("号令を出す仲間がいない"));
+		return;
+	}
+	int32 SizeX = 0, SizeY = 0;
+	GetViewportSize(SizeX, SizeY);
+	RingCenter = FVector2D(SizeX, SizeY) * 0.5;
+	RingPersons = Persons;
+	PointMode = EvsMouseInput::EPointMode::None;
+	PadRingStick = FVector2D::ZeroVector;
+	bRingOpen = true;
+	bPadRing = true;
+	StopMouseWalk();
+	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：RT で号令の輪を開いた・相手 %d 人（選び %d 人）"), RingPersons.Num(), SelectedPersons.Num());
+}
+
+void AEvsPlayerController::OnPadRingStick(const FInputActionValue& Value)
+{
+	PadRingStick = Value.Get<FVector2D>();
+}
+
+int32 AEvsPlayerController::GetPadRingItem() const
+{
+	return bPadRing ? EvsPadCommand::RingItemFromStick(PadRingStick) : INDEX_NONE;
+}
+
+void AEvsPlayerController::OnPadRingEnd()
+{
+	if (!bPadRing)
+	{
+		return;
+	}
+	const int32 Item = GetPadRingItem();
+	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：RT を離した・右スティック (%.2f, %.2f)・項目 %d"), PadRingStick.X, PadRingStick.Y, Item);
+	if (Item == INDEX_NONE || !IsFreePlay())
+	{
+		CloseRingAndPoint();
+		Notify(TEXT("号令の輪を閉じた"));
+		return;
+	}
+	bPadRing = false;
+	bRingOpen = false;
+	bPointByPad = true;	// 行き先・攻める敵を選んだら、地面の印で指す
+	ChooseRingItem(static_cast<EvsMouseInput::ERingItem>(Item));
+	bPointByPad = PointMode != EvsMouseInput::EPointMode::None;
+	if (bPointByPad)
+	{
+		// 行き先・攻める敵は、主人公の前に出した地面の印を左スティックで動かして指す。
+		PadMarkerStick = FVector2D::ZeroVector;
+		PadMarkerEnemy = 0;
+		const APawn* Hero = GetPawn();
+		const FVector From = Hero ? Hero->GetActorLocation() : FVector::ZeroVector;
+		const double Yaw = FMath::DegreesToRadians(GetControlRotation().Yaw);
+		PadMarker = From + FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0) * EvsPadCommand::MarkerStartCm;
+		Notify(PointMode == EvsMouseInput::EPointMode::GoHere ? TEXT("左スティックで印を行き先へ動かし、A で決める（B でやめる）") : TEXT("左スティックで印を敵へ合わせ、A で決める（B でやめる）"));
+	}
+}
+
+void AEvsPlayerController::TickPad(float DeltaTime)
+{
+	using namespace EvsPadCommand;
+	if (!bPointByPad || PointMode == EvsMouseInput::EPointMode::None)
+	{
+		return;
+	}
+	const APawn* Hero = GetPawn();
+	if (!Hero)
+	{
+		return;
+	}
+	PadMarker = MoveMarker(PadMarker, Hero->GetActorLocation(), PadMarkerStick, GetControlRotation().Yaw, DeltaTime);
+	PadMarkerStick = FVector2D::ZeroVector;	// スティックは倒している間、毎コマ届く
+	// 印を地面へ載せる（前の高さの少し上から下へ。洞窟の天井に当てない）。
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(EvsPadMarker), false, Hero);
+	FHitResult Hit;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, PadMarker + FVector(0.0, 0.0, 300.0), PadMarker - FVector(0.0, 0.0, 3000.0), ECC_WorldStatic, Params))
+	{
+		PadMarker.Z = Hit.ImpactPoint.Z;
+	}
+	// 「この敵を攻める」：印のいちばん近くの生きている敵に合わせる。
+	PadMarkerEnemy = 0;
+	if (PointMode == EvsMouseInput::EPointMode::AttackThis)
+	{
+		if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+		{
+			double Best = TNumericLimits<double>::Max();
+			Units->SpatialHash.ForEachInRadius(PadMarker, EnemySnapCm, [&](const FEvsSpatialEntry& Entry, double DistSq)
+			{
+				float Hp = 0.f, MaxHp = 0.f;
+				if (Entry.Team == EEvsTeam::Enemy && DistSq < Best && Units->GetUnitHealth(Entry.UnitId, Hp, MaxHp) && Hp > 0.f)
+				{
+					Best = DistSq;
+					PadMarkerEnemy = Entry.UnitId;
+				}
+			});
+		}
+	}
+}
+
+void AEvsPlayerController::RunPadPoint()
+{
+	using namespace EvsMouseInput;
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：印で決めた（%.0f, %.0f, %.0f）・敵 %d・指し方 %d"), PadMarker.X, PadMarker.Y, PadMarker.Z, PadMarkerEnemy, (int32)PointMode);
+	if (!GameMode)
+	{
+		CloseRingAndPoint();
+		return;
+	}
+	FString Message;
+	if (PointMode == EPointMode::GoHere)
+	{
+		GameMode->SendPersonsTo(RingPersons, PadMarker, Message);
+	}
+	else if (PadMarkerEnemy != 0)
+	{
+		GameMode->SendPersonsAgainst(RingPersons, PadMarkerEnemy, Message);
+	}
+	else
+	{
+		// 敵に合っていない：指し方はそのまま（もう一度合わせられる）。
+		Notify(TEXT("印を敵へ近づけてください（B でやめる）"));
+		return;
+	}
+	Notify(Message);
+	CloseRingAndPoint();
 }
 
 // ---------------- マウスの層（DEC-292） ----------------
@@ -2149,6 +2483,10 @@ void AEvsPlayerController::ChooseRingItem(EvsMouseInput::ERingItem Item)
 	default:
 		// 行き先・攻める敵は、次の左クリックで指す。
 		PointMode = PointModeFor(Item);
+		if (bPointByPad)
+		{
+			return;	// コントローラーの輪から：知らせは呼んだ側（地面の印の使い方）が出す
+		}
 		Notify(PointMode == EPointMode::GoHere ? TEXT("行き先の地面をクリック（右クリックでやめる）") : TEXT("攻める敵をクリック（右クリックでやめる）"));
 		return;
 	}
@@ -3225,9 +3563,13 @@ void AEvsHUD::DrawHUD()
 			continue;	// カメラの後ろ
 		}
 		const float X = At.X, Y = At.Y;
-		DrawLine(X - 9.f, Y - 12.f, X + 9.f, Y - 12.f, Edge, 3.f);
-		DrawLine(X + 9.f, Y - 12.f, X, Y, Edge, 3.f);
-		DrawLine(X, Y, X - 9.f, Y - 12.f, Edge, 3.f);
+		// コントローラーで選んでいる途中の候補（十字キーの左右で動く人）は、金色の大きな印（DEC-294）。
+		const bool bCandidate = PC->IsPadSelecting() && PersonId == PC->GetPadCandidate();
+		const FLinearColor Color = bCandidate ? FLinearColor(1.f, 0.82f, 0.3f, 1.f) : Edge;
+		const float W = bCandidate ? 13.f : 9.f, H = bCandidate ? 17.f : 12.f;
+		DrawLine(X - W, Y - H, X + W, Y - H, Color, 3.f);
+		DrawLine(X + W, Y - H, X, Y, Color, 3.f);
+		DrawLine(X, Y, X - W, Y - H, Color, 3.f);
 	}
 }
 
