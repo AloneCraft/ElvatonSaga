@@ -2730,4 +2730,79 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 号令の輪の「ここへ行く」「この敵を攻める」（DEC-293）：待機の人は指した点へ歩いて止まり、攻撃の人は気づく距離の外でも指した敵を狙う。
+// 号令が変わると指図は消える。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassPersonCommandTest, "Evs.Mass.Sim.PersonCommand", EvsMassTestFlags)
+bool FEvsMassPersonCommandTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("test_person_command");
+	Program.Root = { 1 };
+	Program.Blocks = {
+		MakeIf(1, EEvsCondition::OrderIs, static_cast<float>(EEvsPartyOrder::Hold), { 2 }, { 3 }),
+		MakeAction(2, EEvsAction::HoldPosition),
+		MakeIf(3, EEvsCondition::OrderIs, static_cast<float>(EEvsPartyOrder::Attack), { 4 }, { 5 }),
+		MakeAction(4, EEvsAction::AttackNearest),
+		MakeAction(5, EEvsAction::FollowLeader) };
+	TArray<FString> Errors;
+	const int32 Index = Units->RegisterBehaviorProgram(Program, Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_only"), EEvsAction::HoldPosition), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), Index != INDEX_NONE && IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	FEvsUnitSpawnParams Walker = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, 0.0, 0.0), Index);
+	Walker.PersonId = 100;
+	const int32 WalkerId = Units->SpawnUnit(Walker);
+	FEvsUnitSpawnParams Fighter = MakeTestUnit(EEvsTeam::Ally, FVector(0.0, -3000.0, 0.0), Index);
+	Fighter.PersonId = 101;
+	Fighter.AggroCm = 1000.f;	// 遠い敵には自分では気づかない
+	const int32 FighterId = Units->SpawnUnit(Fighter);
+	FEvsUnitSpawnParams NearFoe = MakeTestUnit(EEvsTeam::Enemy, FVector(0.0, -2500.0, 0.0), IdleIndex);
+	NearFoe.MaxHp = 100000.f;
+	const int32 NearId = Units->SpawnUnit(NearFoe);
+	FEvsUnitSpawnParams FarFoe = MakeTestUnit(EEvsTeam::Enemy, FVector(2500.0, -3000.0, 0.0), IdleIndex);
+	FarFoe.MaxHp = 100000.f;
+	const int32 FarId = Units->SpawnUnit(FarFoe);
+	Units->SetLeaderLocation(FVector(-4000.0, 0.0, 0.0));
+	Units->SetPartyOrder(EEvsPartyOrder::Follow);
+	Units->SetPersonOrders({ { 100, EEvsPartyOrder::Hold }, { 101, EEvsPartyOrder::Attack } });
+	const FVector GoalAt(0.0, 2000.0, 0.0);
+	Units->SetPersonGoal(100, GoalAt);
+	TestFalse(TEXT("味方は狙う敵にできない"), Units->SetPersonFocus(101, WalkerId));
+	TestTrue(TEXT("敵は狙う敵にできる"), Units->SetPersonFocus(101, FarId));
+	TestEqual(TEXT("狙う敵の単位を引ける"), Units->GetPersonFocusUnitId(101), FarId);
+	for (int32 Frame = 0; Frame < 60 * 10; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	FVector WalkerAt = FVector::ZeroVector, FighterAt = FVector::ZeroVector, NearAt = FVector::ZeroVector, FarAt = FVector::ZeroVector;
+	Units->GetUnitLocation(WalkerId, WalkerAt);
+	Units->GetUnitLocation(FighterId, FighterAt);
+	Units->GetUnitLocation(NearId, NearAt);
+	Units->GetUnitLocation(FarId, FarAt);
+	TestTrue(FString::Printf(TEXT("待機の人は指した点へ歩いて止まる（行き先まで %.0fcm）"), FVector::Dist2D(WalkerAt, GoalAt)), FVector::Dist2D(WalkerAt, GoalAt) < 150.0);
+	TestTrue(FString::Printf(TEXT("攻撃の人は、近い敵ではなく指した遠い敵へ行く（指した敵まで %.0fcm・近い敵まで %.0fcm）"), FVector::Dist2D(FighterAt, FarAt), FVector::Dist2D(FighterAt, NearAt)),
+		FVector::Dist2D(FighterAt, FarAt) < 400.0 && FVector::Dist2D(FighterAt, NearAt) > 1500.0);
+	float FarHp = 0.f, FarMax = 0.f;
+	Units->GetUnitHealth(FarId, FarHp, FarMax);
+	TestTrue(FString::Printf(TEXT("指した敵を攻撃している（体力 %.0f / %.0f）"), FarHp, FarMax), FarHp < FarMax);
+	// 号令を追従へ戻すと、行き先も狙う敵も消える。
+	Units->SetPersonOrders({});
+	TestEqual(TEXT("号令が待機でなくなると行き先は消える"), Units->GetPersonGoals().Num(), 0);
+	TestEqual(TEXT("号令が攻撃でなくなると狙う敵は消える"), Units->GetPersonFocus().Num(), 0);
+	return true;
+}
+
 #endif

@@ -97,4 +97,57 @@ namespace EvsMouseInput
 	ELVATONSAGA_API void ApplyClickSelect(TArray<int32>& InOutSelected, int32 PersonId, bool bShift);
 	// 囲みで選ぶ。Shift なら今の選びに足す（重ならない）。
 	ELVATONSAGA_API void ApplyBoxSelect(TArray<int32>& InOutSelected, const TArray<int32>& InBox, bool bShift);
+
+	// ---------------- 号令の輪（DEC-293） ----------------
+	// 選んだ仲間を左ダブルクリックすると、矢印の所に号令の輪が開く。
+
+	constexpr double DoubleClickSec = 0.35;	// 【仮】2 回目のクリックまでの長さ
+	constexpr double DoubleClickPx = 8.0;	// 【仮】2 回目のクリックがずれてよい幅
+	constexpr double RingRadiusPx = 95.0;	// 【仮】輪の真ん中から項目の真ん中まで
+	constexpr double RingItemPx = 46.0;		// 【仮】項目を指したと見なす幅（項目の真ん中から）
+	constexpr double GoalSpacingCm = 180.0;	// 【仮】何人もに行き先を指したとき、人と人の間
+
+	// 前のクリック（仲間の上）。
+	struct FAllyClickMemo
+	{
+		int32 PersonId = 0;
+		double Sec = -1.0;
+		FVector2D At = FVector2D::ZeroVector;
+	};
+	enum class EAllyClick : uint8
+	{
+		Select,			// 今までどおり選ぶ（ApplyClickSelect）
+		NarrowLater,	// 何人も選んでいる中の 1 人：ダブルクリックでなかったと分かってから、その人だけに選び直す
+		OpenRing,		// 選んでいる仲間のダブルクリック：号令の輪を開く
+	};
+	// 仲間の上の左クリックを見分け、Memo を更新する。
+	ELVATONSAGA_API EAllyClick ResolveAllyClick(FAllyClickMemo& Memo, const TArray<int32>& Selected, int32 PersonId, const FVector2D& At, double NowSec, bool bShift);
+	// NarrowLater で待っている選び直しを、いま行うか（2 回目のクリックが来ないまま時間が過ぎた）。
+	inline bool ShouldNarrowNow(const FAllyClickMemo& Memo, double NowSec) { return Memo.PersonId != 0 && NowSec - Memo.Sec > DoubleClickSec; }
+
+	enum class ERingItem : uint8
+	{
+		Follow,		// 追従
+		Attack,		// 攻撃
+		Hold,		// 待機
+		GoHere,		// ここへ行く（地面を指す。着いたらそこで待機）
+		AttackThis,	// この敵を攻める（敵を指す）
+		Count
+	};
+	constexpr int32 RingItemCount = static_cast<int32>(ERingItem::Count);
+	ELVATONSAGA_API const TCHAR* RingLabel(ERingItem Item);
+	// 項目の真ん中（画面の点）。いちばん上から時計回りに並べる。
+	ELVATONSAGA_API FVector2D RingItemCenter(const FVector2D& RingCenter, int32 Index);
+	// 指した項目。どれも指していなければ INDEX_NONE。
+	ELVATONSAGA_API int32 RingItemAt(const FVector2D& RingCenter, const FVector2D& Point);
+	// 輪が画面からはみ出さないよう、真ん中を内へ寄せる。
+	ELVATONSAGA_API FVector2D ClampRingCenter(const FVector2D& Wanted, const FVector2D& ViewSize);
+
+	// 輪で「ここへ行く」「この敵を攻める」を選んだあと、次の左クリックで指すもの。
+	enum class EPointMode : uint8 { None, GoHere, AttackThis };
+	inline EPointMode PointModeFor(ERingItem Item) { return Item == ERingItem::GoHere ? EPointMode::GoHere : Item == ERingItem::AttackThis ? EPointMode::AttackThis : EPointMode::None; }
+	// 指したものが、いまの指し方に合うか（行き先は地面、攻める相手は敵）。
+	inline bool PointAccepts(EPointMode Mode, EPick Pick) { return (Mode == EPointMode::GoHere && Pick == EPick::Ground) || (Mode == EPointMode::AttackThis && Pick == EPick::Enemy); }
+	// 何人もに行き先を指したときの、Index 番目の人の行き先。0 番は指した点、あとは周りの輪へ順に（重ならない）。
+	ELVATONSAGA_API FVector2D GoalSpread(const FVector2D& PointCm, int32 Index);
 }

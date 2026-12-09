@@ -236,6 +236,12 @@ public:
 	bool IsRotatingCamera() const { return SecondaryButton.IsDragging(); }
 	// マウスで決めた歩き（地面・敵・話す相手へ）の途中か。
 	bool HasMouseWalk() const { return MouseWalk != EMouseWalk::None; }
+	// 号令の輪（DEC-293）。開いているなら、その真ん中（画面の点）。
+	bool GetRingCenter(FVector2D& OutCenter) const { OutCenter = RingCenter; return bRingOpen; }
+	// 輪で選んだあと、次の左クリックで指すもの（行き先・攻める敵）。
+	EvsMouseInput::EPointMode GetPointMode() const { return PointMode; }
+	// 画面の表示用：いまの矢印の位置（試験の差し替えを含む）。
+	bool GetPointerForHud(FVector2D& Out) const { return GetPointer(Out); }
 
 protected:
 	virtual void BeginPlay() override;
@@ -358,6 +364,17 @@ private:
 	EvsMouseInput::EPick PickAt(const FVector2D& Screen, int32& OutUnitId, AActor*& OutActor, FVector& OutGround) const;
 	void RunPrimaryClick(const FVector2D& Screen);
 	void FinishBoxSelect(const FVector2D& From, const FVector2D& To);
+	// 号令の輪（DEC-293）。
+	void OpenRing(const FVector2D& At);
+	void ChooseRingItem(EvsMouseInput::ERingItem Item);
+	void RunPointClick(const FVector2D& Screen);
+	void CloseRingAndPoint() { bRingOpen = false; PointMode = EvsMouseInput::EPointMode::None; RingPersons.Reset(); }
+	bool bRingOpen = false;
+	FVector2D RingCenter = FVector2D::ZeroVector;
+	EvsMouseInput::EPointMode PointMode = EvsMouseInput::EPointMode::None;
+	TArray<int32> RingPersons;	// 輪を開いたときに選んでいた仲間（号令の相手）
+	EvsMouseInput::FAllyClickMemo AllyClickMemo;
+	int32 PendingNarrowPerson = 0;	// ダブルクリックでないと分かったら、この人だけに選び直す
 	void StopMouseWalk() { MouseWalk = EMouseWalk::None; MouseWalkUnitId = 0; MouseWalkActor.Reset(); }
 	enum class EMouseWalk : uint8 { None, Ground, Enemy, EnemyThrow, Talk };
 	EMouseWalk MouseWalk = EMouseWalk::None;
@@ -533,6 +550,12 @@ public:
 	bool IssueOrderAll(EEvsPartyOrder Order, FString& OutMessage);
 	// 管理画面で選んだ 1 人、または選んだ人の組へ号令。
 	bool IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutMessage);
+	// マウスで選んだ仲間（人物の番号）への号令（号令の輪。DEC-293）。主人公と名簿にいない人は飛ばす。号令を出せた人数を返す。
+	// OrderPersons は追従・攻撃・待機（行き先と狙う敵は消す）。SendPersonsTo は待機にして指した点へ（人ごとに少しずらす）。
+	// SendPersonsAgainst は攻撃にしてその敵を狙わせる。
+	int32 OrderPersons(const TArray<int32>& Persons, EEvsPartyOrder Order, FString& OutMessage);
+	int32 SendPersonsTo(const TArray<int32>& Persons, const FVector& Point, FString& OutMessage);
+	int32 SendPersonsAgainst(const TArray<int32>& Persons, int32 EnemyUnitId, FString& OutMessage);
 	// 管理画面で選んだ 1 人の個別の号令を消し、全体の号令に戻す。主人公・個別の号令が無い人は、理由を入れて false（何も変えない）。
 	bool ClearOrderFromPartyScreen(FString& OutMessage);
 	// 選んだ人の組を次へ（1→2→3→4→1）。
@@ -691,6 +714,11 @@ private:
 	// ぶつかって話した（または話しかけた）相手。一度 BumpRearmCm より離れるまで、ぶつかっても話し始めない。
 	FName BumpBlockedTalker;
 	void ResetDialogue();
+	// イベント（DEC-291）：話せる人のイベントを始め（By は talk・bump）、命令を進める。台詞は 1 つずつ会話の窓に出す。
+	EvsEvent::FRunner EventRunner;
+	bool StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker, FString& OutLine);
+	void ShowEventLine(FName Who, const FString& Text);
+	EvsEvent::FContext MakeEventContext();
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TArray<FEvsWorldEnemyGroup> LevelEnemyGroups;	// 世界のレベルの世界情報にある、世界の文書の敵の群れ（場面を組み立てるときに写す。無ければ空）
@@ -714,11 +742,6 @@ private:
 	// フライを唱える前の確かめ（同行中・覚えている・場所・MP）。唱えられれば、フライの定義・唱える人の単位 ID・いまの MP を返す。
 	bool PrepareFly(int32 CasterPersonId, FString& OutMessage, const FEvsSpellDef*& OutSpell, int32& OutUnitId, float& OutMp) const;
 	// 【仮】唱える人：同行中でフライを唱えられる人のうち、MP がいちばん多い人（同じなら名簿の先）。いなければ 0 と理由。
-	// イベント（DEC-291）：話せる人のイベントを始め（By は talk・bump）、命令を進める。台詞は 1 つずつ会話の窓に出す。
-	EvsEvent::FRunner EventRunner;
-	bool StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker, FString& OutLine);
-	void ShowEventLine(FName Who, const FString& Text);
-	EvsEvent::FContext MakeEventContext();
 	int32 PickFlyCaster(FString& OutError) const;
 	void EndFlight();
 	// 飛んでいる間の位置を、主人公と同行中の仲間へ写す。

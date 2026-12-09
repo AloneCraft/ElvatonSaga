@@ -90,6 +90,8 @@ namespace
 	const float RangedMinRangeCm = 500.f;
 	const double AllyCheckRadiusCm = 2000.0;
 	const double GoldenAngleRad = 2.39996322972865332;
+	// 号令の輪の行き先に着いたと見なす距離【仮】（DEC-293）。
+	const double PersonGoalArriveCm = 80.0;
 
 	UEvsUnitSubsystem* GetUnits(FMassExecutionContext& Context)
 	{
@@ -236,6 +238,8 @@ void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			Hash.Add(Entry);
 		}
 	});
+	// 倒れた敵を狙う指図・号令に合わなくなった指図を捨てる（号令の輪。DEC-293）。
+	Units->PrunePersonCommands();
 }
 
 // ---------------- 3 UEvsTargetingProcessor ----------------
@@ -273,8 +277,9 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Targeting);
 	const FEvsSpatialHash& Hash = Units->SpatialHash;
 	const double Now = Context.GetWorld()->GetTimeSeconds();
+	const TMap<int32, FMassEntityHandle>& Focus = Units->GetPersonFocus();	// 人ごとの狙う敵（号令の輪。DEC-293）
 
-	EntityQuery.ForEachEntityChunk(Context, [&Hash, Now](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, Now, &Focus](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
@@ -402,6 +407,22 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				Perception.NearestEnemyTypeIndex = Best ? Best->TypeIndex : INDEX_NONE;
 				// 「いちばん弱った敵を攻撃」を選んでいる人は、弱った敵を狙う。それ以外は近い敵（DEC-196）。
 				const FEvsSpatialEntry* Chosen = (BehaviorList[It].Action == EEvsAction::AttackWeakest && WeakestEnemy) ? WeakestEnemy : Best;
+				// 号令の輪で「この敵を攻める」と指された人は、気づく距離に関わらずその敵を狙う（DEC-293）。
+				// 近くに気づいた敵がいなければ、その敵を「見えている敵」にもする（行動ブロックが攻撃を選べるように）。
+				if (Focus.Num() > 0 && Unit.PersonId != 0)
+				{
+					const FMassEntityHandle* FocusEntity = Focus.Find(Unit.PersonId);
+					const FEvsSpatialEntry* FocusEntry = FocusEntity ? Hash.Find(*FocusEntity) : nullptr;
+					if (FocusEntry && FocusEntry->Team != Unit.Team && FocusEntry->HpPct > 0.f)
+					{
+						Chosen = FocusEntry;
+						if (!Best)
+						{
+							Perception.NearestEnemy = FocusEntry->Entity;
+							Perception.NearestEnemyTypeIndex = FocusEntry->TypeIndex;
+						}
+					}
+				}
 				Target.bHasTarget = Chosen != nullptr;
 				if (Chosen)
 				{
@@ -627,7 +648,8 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 
 	const bool bAllySpells = Units->AreAllySpellsAllowed();
 	const TArray<FEvsDungeonLayout>& Dungeons = Units->GetDungeons();
-	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, &LeaderForward, Ground, bHasTerrain, DeltaTime, Now, bAllySpells, &Dungeons](FMassExecutionContext& ChunkContext)
+	const TMap<int32, FVector>& PersonGoals = Units->GetPersonGoals();	// 人ごとの行き先（号令の輪。DEC-293）
+	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, &LeaderForward, Ground, bHasTerrain, DeltaTime, Now, bAllySpells, &Dungeons, &PersonGoals](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FEvsMoveFragment> MoveList = ChunkContext.GetMutableFragmentView<FEvsMoveFragment>();
@@ -758,6 +780,25 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				{
 					Goal = FVector2D(Trait.Home);
 					Desired = ToHome.GetSafeNormal() * Speed;
+				}
+			}
+
+			// 号令の輪で行き先を指された人（号令は待機）は、行動に関わらずその点へ歩き、着いたらそこで待つ（DEC-293）。
+			if (PersonGoals.Num() > 0 && Unit.PersonId != 0)
+			{
+				if (const FVector* PersonGoal = PersonGoals.Find(Unit.PersonId))
+				{
+					const FVector2D ToGoal = FVector2D(*PersonGoal - Location);
+					const double GoalDist = ToGoal.Size();
+					if (GoalDist > PersonGoalArriveCm)
+					{
+						Goal = FVector2D(*PersonGoal);
+						Desired = ToGoal / GoalDist * Speed * FMath::Min(1.0, GoalDist / 200.0);
+					}
+					else if (Action == EEvsAction::FollowLeader)
+					{
+						Desired = FVector2D::ZeroVector;	// 着いた。主人公へは戻らない
+					}
 				}
 			}
 

@@ -345,7 +345,10 @@ namespace
 			{
 				return false;
 			}
+			// 画面の真ん中にいちばん近い仲間を選ぶ。画面の端の遠い仲間は小さく、歩いていると
+			// ダブルクリックの 2 回目で矢印の下から外れることがある（遊びの試験で起きた）。
 			const FVector2D Size = ViewSize();
+			double BestDist = TNumericLimits<double>::Max();
 			for (const FEvsPartyMember& M : Party->GetRoster().Members)
 			{
 				const int32 UnitId = M.Protagonist ? 0 : GM->FindCompanionUnitId(M.PersonId);
@@ -355,12 +358,16 @@ namespace
 					&& C->ProjectWorldLocationToScreen(At + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm), Screen, false)
 					&& Screen.X > 40.0 && Screen.Y > 40.0 && Screen.X < Size.X - 40.0 && Screen.Y < Size.Y - 40.0)
 				{
-					OutPersonId = M.PersonId;
-					OutUnitId = UnitId;
-					return true;
+					const double Dist = FVector2D::Distance(Screen, Size * 0.5);
+					if (Dist < BestDist)
+					{
+						BestDist = Dist;
+						OutPersonId = M.PersonId;
+						OutUnitId = UnitId;
+					}
 				}
 			}
-			return false;
+			return BestDist < TNumericLimits<double>::Max();
 		}
 		// 主人公の前の地面で、矢印で指しても人（仲間・敵）に当たらない点を探す。まっすぐ前から左右へ順にずらして試す。
 		// 仲間の並びは毎回すこし違うので、決まった 1 点だと仲間を指してしまうことがある（GPU の試験の版で起きた）。
@@ -408,11 +415,57 @@ namespace
 			}
 			return First;
 		}
+		// 左ボタンのダブルクリックを 1 コマずつ送る（押す・離す・押す・離す）。終わって 3 コマ待ったら true。
+		bool DoubleClickStep(int32 Frame)
+		{
+			if (Frame == 1 || Frame == 3)
+			{
+				Press(EKeys::LeftMouseButton);
+			}
+			else if (Frame == 2 || Frame == 4)
+			{
+				Release(EKeys::LeftMouseButton);
+			}
+			return Frame >= 7;
+		}
+		// 号令の輪の項目を指す。輪が開いていなければ false。
+		bool PointAtRingItem(EvsMouseInput::ERingItem Item)
+		{
+			const AEvsPlayerController* C = EvsController();
+			FVector2D Center;
+			if (!C || !C->GetRingCenter(Center))
+			{
+				return false;
+			}
+			PointAt(EvsMouseInput::RingItemCenter(Center, static_cast<int32>(Item)));
+			return true;
+		}
+		// 試験の後片付け：その人の個別の号令と指図を消し、全体の号令に戻す。
+		void ClearPersonOrderForTest(int32 PersonId)
+		{
+			UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+			UEvsPartySubsystem* Party = GI ? GI->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+			AEvsGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+			if (Party && GM)
+			{
+				FEvsPartyRoster Roster = Party->GetRoster();
+				FString Error;
+				EvsParty::ClearOrder(Roster, PersonId, Error);
+				Party->SetRoster(Roster);
+				GM->SyncPartyOrders();
+			}
+			if (UEvsUnitSubsystem* U = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
+			{
+				U->ClearPersonCommand(PersonId);
+			}
+		}
 		int32 MouseStepFrame = 0;
 		double MouseSavedYaw = 0.0;
 		FRotator MouseSavedView = FRotator::ZeroRotator;	// 右ドラッグの前のカメラの向き（後片付けで戻す）
 		FVector MouseWalkTarget = FVector::ZeroVector;
 		int32 MousePickedPerson = 0;
+		bool MouseRingWasOpen = false;
+		FVector2D MouseRingCenterSeen = FVector2D::ZeroVector;
 
 		// ---------------- 作り物のキー入力 ----------------
 
@@ -1403,6 +1456,140 @@ namespace
 				D = FString::Printf(TEXT("選んだ人数 %d・お知らせ %s"), C ? C->GetSelectedPersons().Num() : -1, *RecentNotices(1));
 				return C && C->GetSelectedPersons().Num() >= 2 && RecentNotices(1).Contains(TEXT("選んだ"));
 			}, 0.3, 5.0, TEXT("mouse_select_box") });
+		// 号令の輪（DEC-293）：選んだ仲間の左ダブルクリックで開き、項目をクリックで選ぶ。「ここへ行く」は地面を指す。右クリックで閉じる。
+		Steps.Add({ TEXT("号令の輪：選んでいる仲間を左ダブルクリックすると、矢印の所に号令の輪が開く（DEC-293）"),
+			[this]()
+			{
+				MouseStepFrame = 0;
+				int32 UnitId = 0;
+				MousePickedPerson = 0;
+				if (FindVisibleCompanion(MousePickedPerson, UnitId))
+				{
+					PointAtUnit(UnitId);
+				}
+			},
+			[this](double) { return DoubleClickStep(++MouseStepFrame); },
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				FVector2D Center;
+				const bool bOpen = C && C->GetRingCenter(Center);
+				const bool bIn = C && C->GetSelectedPersons().Contains(MousePickedPerson);
+				D = FString::Printf(TEXT("輪 %d・選んだ人数 %d・指した人 %d が選びに入っている %d"), bOpen, C ? C->GetSelectedPersons().Num() : -1, MousePickedPerson, bIn);
+				return bOpen && bIn;
+			}, 0.2, 5.0, TEXT("mouse_ring") });
+		Steps.Add({ TEXT("号令の輪：「ここへ行く」を選んで地面を指すと、選んだ仲間が待機になってそこへ歩く（DEC-293）"),
+			[this]() { MouseStepFrame = 0; },
+			[this](double)
+			{
+				++MouseStepFrame;
+				if (MouseStepFrame == 1)
+				{
+					PointAtRingItem(EvsMouseInput::ERingItem::GoHere);
+					Tap(EKeys::LeftMouseButton);
+				}
+				else if (MouseStepFrame == 8)
+				{
+					MouseWalkTarget = ClearGroundAhead(900.0);
+					PointAtWorld(MouseWalkTarget);
+					Tap(EKeys::LeftMouseButton);
+				}
+				if (MouseStepFrame < 14)
+				{
+					return false;
+				}
+				const AEvsPlayerController* C = EvsController();
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				const AEvsGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+				if (!C || !U || !GM || C->GetSelectedPersons().Num() == 0)
+				{
+					return true;
+				}
+				const int32 P = C->GetSelectedPersons()[0];
+				const FVector* Goal = U->GetPersonGoals().Find(P);
+				FVector At;
+				return !Goal || (U->GetUnitLocation(GM->FindCompanionUnitId(P), At) && FVector::Dist2D(At, *Goal) < 250.0);
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				const AEvsGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+				if (!C || !U || !GM || C->GetSelectedPersons().Num() == 0)
+				{
+					D = TEXT("選んだ仲間がいない");
+					return false;
+				}
+				const int32 P = C->GetSelectedPersons()[0];
+				const FVector* Goal = U->GetPersonGoals().Find(P);
+				FVector At = FVector::ZeroVector;
+				U->GetUnitLocation(GM->FindCompanionUnitId(P), At);
+				const double Dist = Goal ? FVector::Dist2D(At, *Goal) : -1.0;
+				D = FString::Printf(TEXT("行き先 %d か所（選んだ %d 人）・人 %d の号令 %d（2 待機）・行き先まで %.0f cm・指し方 %d・お知らせ %s"),
+					U->GetPersonGoals().Num(), C->GetSelectedPersons().Num(), P, (int32)U->GetOrderFor(P), Dist, (int32)C->GetPointMode(), *RecentNotices(1));
+				return Goal && U->GetOrderFor(P) == EEvsPartyOrder::Hold && Dist >= 0.0 && Dist < 250.0
+					&& U->GetPersonGoals().Num() == C->GetSelectedPersons().Num() && C->GetPointMode() == EvsMouseInput::EPointMode::None;
+			}, 0.3, 20.0, TEXT("mouse_ring_goal") });
+		Steps.Add({ TEXT("号令の輪：右クリックで輪を閉じる（メニューは開かない）"),
+			[this]()
+			{
+				MouseStepFrame = 0;
+				int32 UnitId = 0;
+				MousePickedPerson = 0;
+				if (FindVisibleCompanion(MousePickedPerson, UnitId))
+				{
+					PointAtUnit(UnitId);
+				}
+			},
+			[this](double)
+			{
+				++MouseStepFrame;
+				DoubleClickStep(MouseStepFrame);
+				if (MouseStepFrame == 10)
+				{
+					MouseRingWasOpen = EvsController() && EvsController()->GetRingCenter(MouseRingCenterSeen);
+					Tap(EKeys::RightMouseButton);
+				}
+				return MouseStepFrame >= 16;
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				FVector2D Center;
+				const bool bOpen = C && C->GetRingCenter(Center);
+				D = FString::Printf(TEXT("右クリックの前の輪 %d・後の輪 %d・画面 %d（1 遊び）・止まっている %d"), MouseRingWasOpen, bOpen, (int32)Screen(), WorldPaused());
+				return MouseRingWasOpen && !bOpen && Screen() == EEvsScreen::Playing && !WorldPaused();
+			}, 0.3, 5.0 });
+		Steps.Add({ TEXT("号令の輪：「追従」を選ぶと、その仲間の行き先が消えて号令が追従になる"),
+			[this]()
+			{
+				MouseStepFrame = 0;
+				int32 UnitId = 0;
+				MousePickedPerson = 0;
+				if (FindVisibleCompanion(MousePickedPerson, UnitId))
+				{
+					PointAtUnit(UnitId);
+				}
+			},
+			[this](double)
+			{
+				++MouseStepFrame;
+				DoubleClickStep(MouseStepFrame);
+				if (MouseStepFrame == 10)
+				{
+					PointAtRingItem(EvsMouseInput::ERingItem::Follow);
+					Tap(EKeys::LeftMouseButton);
+				}
+				return MouseStepFrame >= 16;
+			},
+			[this](FString& D)
+			{
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				const bool bGoal = U && U->GetPersonGoals().Contains(MousePickedPerson);
+				const int32 Order = U ? (int32)U->GetOrderFor(MousePickedPerson) : -1;
+				D = FString::Printf(TEXT("人 %d の行き先 %d・号令 %d（0 追従）・お知らせ %s"), MousePickedPerson, bGoal, Order, *RecentNotices(1));
+				return MousePickedPerson != 0 && !bGoal && Order == (int32)EEvsPartyOrder::Follow && RecentNotices(1).Contains(TEXT("追従"));
+			}, 0.3, 5.0 });
 		Steps.Add({ TEXT("マウス：地面を左クリックすると、選びが消える（後片付け。矢印も本物へ戻す）"),
 			[this]()
 			{
@@ -1643,6 +1830,43 @@ namespace
 				D = FString::Printf(TEXT("アダン %d → %d・敵の体力 %.0f → %.0f"), BallCountBefore, ItemCount(TEXT("ball_adan")), BallEnemyHpBefore, BallEnemyHp());
 				return ItemCount(TEXT("ball_adan")) == BallCountBefore - 1 && BallEnemyHp() <= BallEnemyHpBefore - 20.f + 0.01f;
 			}, 0.3, 4.0 });
+		Steps.Add({ TEXT("号令の輪：仲間をダブルクリックし、「この敵を攻める」で試験用の敵を指すと、その仲間が攻撃の号令でその敵を狙う（DEC-293）"),
+			[this]()
+			{
+				MouseStepFrame = 0;
+				int32 UnitId = 0;
+				MousePickedPerson = 0;
+				if (FindVisibleCompanion(MousePickedPerson, UnitId))
+				{
+					PointAtUnit(UnitId);
+				}
+			},
+			[this](double)
+			{
+				++MouseStepFrame;
+				DoubleClickStep(MouseStepFrame);
+				if (MouseStepFrame == 10)
+				{
+					PointAtRingItem(EvsMouseInput::ERingItem::AttackThis);
+					Tap(EKeys::LeftMouseButton);
+				}
+				else if (MouseStepFrame == 16)
+				{
+					PointAtUnit(BallEnemyId);
+					Tap(EKeys::LeftMouseButton);
+				}
+				return MouseStepFrame >= 22;
+			},
+			[this](FString& D)
+			{
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				const int32 Focus = U ? U->GetPersonFocusUnitId(MousePickedPerson) : 0;
+				const int32 Order = U ? (int32)U->GetOrderFor(MousePickedPerson) : -1;
+				D = FString::Printf(TEXT("人 %d の狙う敵 %d（試験用の敵 %d）・号令 %d（1 攻撃）・お知らせ %s"), MousePickedPerson, Focus, BallEnemyId, Order, *RecentNotices(1));
+				const bool bOk = MousePickedPerson != 0 && Focus == BallEnemyId && Order == (int32)EEvsPartyOrder::Attack;
+				ClearPersonOrderForTest(MousePickedPerson);	// 後片付け：この後の段へ個別の号令を残さない
+				return bOk;
+			}, 0.3, 6.0, TEXT("mouse_ring_attack") });
 		Steps.Add({ TEXT("たま：敵と反対の向き（後ろ）で A を押しても、投げない（アダンは減らず、お知らせ「たまを投げる相手がいない」）"),
 			[this]()
 			{

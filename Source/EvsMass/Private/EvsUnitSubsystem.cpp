@@ -685,6 +685,61 @@ bool UEvsUnitSubsystem::GetUnitAttackModes(int32 UnitId, float& OutRangeCm, floa
 	return true;
 }
 
+bool UEvsUnitSubsystem::SetPersonFocus(int32 PersonId, int32 EnemyUnitId)
+{
+	const FUnitRecord* Record = Units.Find(EnemyUnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (PersonId == 0 || !Record || Record->Team != EEvsTeam::Enemy || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	PersonFocus.Add(PersonId, Record->Entity);
+	return true;
+}
+
+int32 UEvsUnitSubsystem::GetPersonFocusUnitId(int32 PersonId) const
+{
+	const FMassEntityHandle* Entity = PersonFocus.Find(PersonId);
+	if (!Entity)
+	{
+		return 0;
+	}
+	for (const TPair<int32, FUnitRecord>& Pair : Units)
+	{
+		if (Pair.Value.Entity == *Entity)
+		{
+			return Pair.Key;
+		}
+	}
+	return 0;
+}
+
+void UEvsUnitSubsystem::PrunePersonCommands()
+{
+	for (auto It = PersonGoals.CreateIterator(); It; ++It)
+	{
+		if (GetOrderFor(It.Key()) != EEvsPartyOrder::Hold)
+		{
+			It.RemoveCurrent();
+		}
+	}
+	FMassEntityManager* EntityManager = GetEntityManager();
+	for (auto It = PersonFocus.CreateIterator(); It; ++It)
+	{
+		bool bKeep = GetOrderFor(It.Key()) == EEvsPartyOrder::Attack && EntityManager && EntityManager->IsEntityValid(It.Value());
+		if (bKeep)
+		{
+			const FEvsSpatialEntry* Entry = SpatialHash.Find(It.Value());
+			// 空間の表がまだ作られていない（始まったばかり）ときは残す。表にあって体力が 0 なら倒れた。
+			bKeep = !Entry ? SpatialHashFrame == 0 : Entry->HpPct > 0.f;
+		}
+		if (!bKeep)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 bool UEvsUnitSubsystem::GetUnitLocation(int32 UnitId, FVector& OutLocation) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

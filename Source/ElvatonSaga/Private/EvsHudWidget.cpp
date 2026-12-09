@@ -428,7 +428,75 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 				bTarget ? FLinearColor(1.f, 0.95f, 0.7f, 1.f) : FLinearColor(1.f, 1.f, 1.f, 0.55f));
 		}
 	}
-	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 3, InWidgetStyle, bParentEnabled);
+	// 号令の輪と、行き先・攻める敵の印（DEC-293）。ほかの表示より上に描く。
+	const int32 Top = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 3, InWidgetStyle, bParentEnabled);
+	const AEvsPlayerController* EvsPc = Cast<AEvsPlayerController>(Controller);
+	if (!World || !EvsPc || !bPlaying)
+	{
+		return Top;
+	}
+	const float Scale = AllottedGeometry.Scale > 0.f ? AllottedGeometry.Scale : 1.f;
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
+	auto DrawLabel = [&](const FString& Text, const FVector2D& CenterPx, const FSlateFontInfo& Font, const FLinearColor& Back, const FLinearColor& Fore, int32 Layer)
+	{
+		const FVector2D Size = Measure->Measure(Text, Font);
+		const FVector2D Local = CenterPx / Scale - Size * 0.5f;
+		const FVector2D Padding(8.f, 4.f);
+		FSlateDrawElement::MakeBox(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(Size + Padding * 2.f, FSlateLayoutTransform(Local - Padding)), White, ESlateDrawEffect::None, Back);
+		FSlateDrawElement::MakeText(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(Local)), Text, Font, ESlateDrawEffect::None, Fore);
+	};
+	// 行き先（◇）と攻める敵（赤い ◎）の印。
+	if (const UEvsUnitSubsystem* MarkUnits = World->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		const FSlateFontInfo MarkFont = HudFont(16);
+		for (const TPair<int32, FVector>& Goal : MarkUnits->GetPersonGoals())
+		{
+			FVector2D At;
+			if (Controller->ProjectWorldLocationToScreen(Goal.Value + FVector(0.0, 0.0, 20.0), At, true))
+			{
+				DrawLabel(TEXT("◇"), At, MarkFont, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.55f, 0.85f, 1.f, 0.9f), Top + 1);
+			}
+		}
+		TSet<int32> Marked;
+		for (const TPair<int32, FMassEntityHandle>& Focus : MarkUnits->GetPersonFocus())
+		{
+			const int32 EnemyId = MarkUnits->GetPersonFocusUnitId(Focus.Key);
+			FVector Feet;
+			FVector2D At;
+			if (EnemyId != 0 && !Marked.Contains(EnemyId) && MarkUnits->GetUnitLocation(EnemyId, Feet)
+				&& Controller->ProjectWorldLocationToScreen(Feet + FVector(0.0, 0.0, 240.0), At, true))
+			{
+				Marked.Add(EnemyId);
+				DrawLabel(TEXT("◎"), At, MarkFont, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(1.f, 0.35f, 0.3f, 1.f), Top + 1);
+			}
+		}
+	}
+	FVector2D Pointer;
+	const bool bHavePointer = EvsPc->GetPointerForHud(Pointer);
+	FVector2D Center;
+	if (EvsPc->GetRingCenter(Center))
+	{
+		using namespace EvsMouseInput;
+		const int32 Hover = bHavePointer ? RingItemAt(Center, Pointer) : INDEX_NONE;
+		const FSlateFontInfo ItemFont = HudFont(15);
+		// 真ん中の点と、項目の札。指している項目は明るく。
+		DrawLabel(TEXT("号令"), Center, HudFont(13), FLinearColor(0.f, 0.f, 0.f, 0.55f), FLinearColor(1.f, 1.f, 1.f, 0.8f), Top + 1);
+		for (int32 I = 0; I < RingItemCount; ++I)
+		{
+			const bool bHover = I == Hover;
+			DrawLabel(RingLabel(static_cast<ERingItem>(I)), RingItemCenter(Center, I), ItemFont,
+				bHover ? FLinearColor(1.f, 0.82f, 0.3f, 0.95f) : FLinearColor(0.f, 0.f, 0.f, 0.8f),
+				bHover ? FLinearColor(0.1f, 0.08f, 0.f, 1.f) : FLinearColor(1.f, 1.f, 1.f, 1.f), Top + 3);
+		}
+	}
+	else if (EvsPc->GetPointMode() != EvsMouseInput::EPointMode::None && bHavePointer)
+	{
+		// 指している間は、矢印の右下に何を指すかを出す。
+		const FString Hint = EvsPc->GetPointMode() == EvsMouseInput::EPointMode::GoHere ? TEXT("行き先をクリック") : TEXT("攻める敵をクリック");
+		DrawLabel(Hint, Pointer + FVector2D(70.f, 28.f) * Scale, HudFont(13), FLinearColor(0.f, 0.f, 0.f, 0.7f), FLinearColor(1.f, 0.95f, 0.7f, 1.f), Top + 1);
+	}
+	return Top + 5;
 }
 
 FText SEvsHudWidget::GetStatusText() const
@@ -798,7 +866,7 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nWASD 移動 / A たま / %s 調べる / %s 回復薬 / %s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
+		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む・選んだ仲間をダブルクリックで号令の輪）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nWASD 移動 / A たま / %s 調べる / %s 回復薬 / %s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
 		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 

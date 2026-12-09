@@ -1209,8 +1209,10 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 		LastHoverMouse = GetMousePosition(MouseX, MouseY) ? FVector2D(MouseX, MouseY) : FVector2D::ZeroVector;
 		if (bWant)
 		{
-			// 画面を開いたら、マウスの歩き・囲み・カメラ回しはやめる。
+			// 画面を開いたら、マウスの歩き・囲み・カメラ回し・号令の輪はやめる。
 			StopMouseWalk();
+			CloseRingAndPoint();
+			PendingNarrowPerson = 0;
 			PrimaryButton.Cancel();
 			if (SecondaryButton.Cancel() == EvsMouseInput::EGesture::DragEnd)
 			{
@@ -1935,7 +1937,8 @@ void AEvsPlayerController::OnPrimaryDown()
 	int32 UnitId = 0;
 	AActor* Actor = nullptr;
 	FVector Ground;
-	bPrimaryOnGround = PickAt(At, UnitId, Actor, Ground) == EvsMouseInput::EPick::Ground;
+	// 号令の輪が開いている・指している間は、押したままの歩きをしない（クリックは輪と指すことに使う）。
+	bPrimaryOnGround = !bRingOpen && PointMode == EvsMouseInput::EPointMode::None && PickAt(At, UnitId, Actor, Ground) == EvsMouseInput::EPick::Ground;
 }
 
 void AEvsPlayerController::OnPrimaryUp()
@@ -1954,6 +1957,10 @@ void AEvsPlayerController::OnPrimaryUp()
 	if (!IsFreePlay())
 	{
 		return;
+	}
+	if (Gesture == EGesture::DragEnd && (bRingOpen || PointMode != EPointMode::None))
+	{
+		return;	// 輪・指す間のドラッグは何もしない
 	}
 	if (Gesture == EGesture::DragEnd)
 	{
@@ -1985,6 +1992,13 @@ void AEvsPlayerController::OnSecondaryUp()
 	GetPointer(At);
 	const EGesture Gesture = SecondaryButton.Release(At);
 	UE_LOG(LogEvsGame, Log, TEXT("マウス：右ボタンを離した（%.0f, %.0f）押し方 %d・遊び %d"), At.X, At.Y, (int32)Gesture, IsFreePlay());
+	// 号令の輪が開いている・指している間の右クリックは、それをやめる（メニューは開かない）。
+	if (Gesture == EGesture::Click && IsFreePlay() && (bRingOpen || PointMode != EPointMode::None))
+	{
+		Notify(bRingOpen ? TEXT("号令の輪を閉じた") : TEXT("指すのをやめた"));
+		CloseRingAndPoint();
+		return;
+	}
 	switch (ResolveRightRelease(Gesture, IsFreePlay()))
 	{
 	case EMouseAct::OpenMenu: OnMenu(); break;
@@ -2001,6 +2015,25 @@ void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
 	if (GameMode && GameMode->IsDialogueOpen())
 	{
 		GameMode->AdvanceDialogue();
+		return;
+	}
+	// 号令の輪が開いていれば、項目を選ぶ。項目の外を押したら閉じる（DEC-293）。
+	if (bRingOpen)
+	{
+		const int32 Index = RingItemAt(RingCenter, Screen);
+		bRingOpen = false;
+		if (Index == INDEX_NONE)
+		{
+			RingPersons.Reset();
+			Notify(TEXT("号令の輪を閉じた"));
+			return;
+		}
+		ChooseRingItem(static_cast<ERingItem>(Index));
+		return;
+	}
+	if (PointMode != EPointMode::None)
+	{
+		RunPointClick(Screen);
 		return;
 	}
 	int32 UnitId = 0;
@@ -2053,7 +2086,21 @@ void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
 			const int32 PersonId = Units->GetUnitPersonId(UnitId);
 			if (PersonId > 0)
 			{
-				ApplyClickSelect(SelectedPersons, PersonId, IsShiftDown());
+				// 選んだ仲間のダブルクリックで号令の輪（DEC-293）。何人も選んでいる中の 1 人は、ダブルクリックでないと分かってから選び直す。
+				switch (ResolveAllyClick(AllyClickMemo, SelectedPersons, PersonId, Screen, GetWorld()->GetRealTimeSeconds(), IsShiftDown()))
+				{
+				case EAllyClick::OpenRing:
+					PendingNarrowPerson = 0;
+					OpenRing(Screen);
+					break;
+				case EAllyClick::NarrowLater:
+					PendingNarrowPerson = PersonId;
+					break;
+				default:
+					PendingNarrowPerson = 0;
+					ApplyClickSelect(SelectedPersons, PersonId, IsShiftDown());
+					break;
+				}
 			}
 		}
 		break;
@@ -2065,6 +2112,76 @@ void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
 	default:
 		break;
 	}
+}
+
+void AEvsPlayerController::OpenRing(const FVector2D& At)
+{
+	if (SelectedPersons.Num() == 0)
+	{
+		return;
+	}
+	int32 SizeX = 0, SizeY = 0;
+	GetViewportSize(SizeX, SizeY);
+	RingCenter = EvsMouseInput::ClampRingCenter(At, FVector2D(SizeX, SizeY));
+	RingPersons = SelectedPersons;
+	PointMode = EvsMouseInput::EPointMode::None;
+	bRingOpen = true;
+	StopMouseWalk();
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：号令の輪を開いた（%.0f, %.0f）・相手 %d 人"), RingCenter.X, RingCenter.Y, RingPersons.Num());
+}
+
+void AEvsPlayerController::ChooseRingItem(EvsMouseInput::ERingItem Item)
+{
+	using namespace EvsMouseInput;
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (!GameMode)
+	{
+		CloseRingAndPoint();
+		return;
+	}
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：号令の輪で「%s」を選んだ"), RingLabel(Item));
+	FString Message;
+	switch (Item)
+	{
+	case ERingItem::Follow: GameMode->OrderPersons(RingPersons, EEvsPartyOrder::Follow, Message); break;
+	case ERingItem::Attack: GameMode->OrderPersons(RingPersons, EEvsPartyOrder::Attack, Message); break;
+	case ERingItem::Hold: GameMode->OrderPersons(RingPersons, EEvsPartyOrder::Hold, Message); break;
+	default:
+		// 行き先・攻める敵は、次の左クリックで指す。
+		PointMode = PointModeFor(Item);
+		Notify(PointMode == EPointMode::GoHere ? TEXT("行き先の地面をクリック（右クリックでやめる）") : TEXT("攻める敵をクリック（右クリックでやめる）"));
+		return;
+	}
+	Notify(Message);
+	RingPersons.Reset();
+}
+
+void AEvsPlayerController::RunPointClick(const FVector2D& Screen)
+{
+	using namespace EvsMouseInput;
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	int32 UnitId = 0;
+	AActor* Actor = nullptr;
+	FVector Ground;
+	const EPick Pick = PickAt(Screen, UnitId, Actor, Ground);
+	UE_LOG(LogEvsGame, Log, TEXT("マウス：指した先 %d・人物 %d・指し方 %d"), (int32)Pick, UnitId, (int32)PointMode);
+	if (!GameMode || !PointAccepts(PointMode, Pick))
+	{
+		// 合わないものを指した：指し方はそのまま（もう一度指せる）。
+		Notify(PointMode == EPointMode::GoHere ? TEXT("地面をクリックしてください（右クリックでやめる）") : TEXT("敵をクリックしてください（右クリックでやめる）"));
+		return;
+	}
+	FString Message;
+	if (PointMode == EPointMode::GoHere)
+	{
+		GameMode->SendPersonsTo(RingPersons, Ground, Message);
+	}
+	else
+	{
+		GameMode->SendPersonsAgainst(RingPersons, UnitId, Message);
+	}
+	Notify(Message);
+	CloseRingAndPoint();
 }
 
 void AEvsPlayerController::FinishBoxSelect(const FVector2D& From, const FVector2D& To)
@@ -2101,6 +2218,20 @@ void AEvsPlayerController::FinishBoxSelect(const FVector2D& From, const FVector2
 void AEvsPlayerController::TickMouse()
 {
 	using namespace EvsMouseInput;
+	// 何人も選んでいる中の 1 人を 1 回だけクリックした：ダブルクリックでなかったので、その人だけに選び直す。
+	if (PendingNarrowPerson != 0 && ShouldNarrowNow(AllyClickMemo, GetWorld()->GetRealTimeSeconds()))
+	{
+		if (!bRingOpen && SelectedPersons.Contains(PendingNarrowPerson))
+		{
+			ApplyClickSelect(SelectedPersons, PendingNarrowPerson, false);
+		}
+		PendingNarrowPerson = 0;
+	}
+	// 選んでいる仲間がいなくなった（倒れた・去った）ら、輪と指すことをやめる。
+	if ((bRingOpen || PointMode != EPointMode::None) && RingPersons.Num() == 0)
+	{
+		CloseRingAndPoint();
+	}
 	FVector2D At;
 	const bool bHave = GetPointer(At);
 	const bool bFree = IsFreePlay();
@@ -3518,7 +3649,28 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 		{
 			Self->AutoSave(TEXT("クエストを報告した"));
 		}
-	}
+		return bReported;
+	};
+	Context.Offer = [Self](FName QuestId, FString& OutText)
+	{
+		const UEvsMasterDataSubsystem* Master = Self.IsValid() ? GetGameSubsystem<UEvsMasterDataSubsystem>(Self.Get()) : nullptr;
+		UEvsScreenFlowSubsystem* Flow = Self.IsValid() ? Self->GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+		const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
+		if (!Def || !Flow || !Flow->OpenQuestOffer(QuestId))
+		{
+			return false;
+		}
+		OutText = FString::Printf(TEXT("【依頼】%s：%s"), *Def->Title, *Def->Description);
+		return true;
+	};
+	return Context;
+}
+
+void AEvsGameMode::ShowEventLine(FName Who, const FString& Text)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsTalkerDef* Def = Master ? Master->Get().Scenario.Talkers.FindByPredicate([Who](const FEvsTalkerDef& Talker) { return Talker.Id == Who; }) : nullptr;
+	const EvsTalkWindow::FLine Line{ Def ? Def->Name : Who.ToString(), Text };
 	const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
 	const double CharsPerSec = EvsTalkWindow::CharsPerSecond(Settings ? Settings->Get().TalkSpeed : FEvsSettings().TalkSpeed);
 	EvsTalkWindow::Open(Dialogue, { Line }, EvsDialogueNow(-1.0), CharsPerSec);
@@ -3581,11 +3733,13 @@ EvsTalkWindow::EStep AEvsGameMode::AdvanceDialogue(double Now)
 void AEvsGameMode::CloseDialogue()
 {
 	EvsTalkWindow::Close(Dialogue);
+	EventRunner.Stop();	// 途中で閉じたイベントの残りは行わない
 }
 
 void AEvsGameMode::ResetDialogue()
 {
 	EvsTalkWindow::Close(Dialogue);
+	EventRunner.Stop();
 	DialogueTalker = NAME_None;
 	BumpBlockedTalker = NAME_None;
 	DialogueHistory.Reset();
@@ -3681,31 +3835,20 @@ bool AEvsGameMode::AcceptQuestOffer(FString& OutMessage)
 bool AEvsGameMode::DeclineQuestOffer(FString& OutMessage)
 {
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const FName QuestId = Flow ? Flow->GetState().OfferQuestId : NAME_None;
 	if (!Flow || !Flow->CloseQuestOffer())
 	{
 		return false;
-		return bReported;
-	};
-	Context.Offer = [Self](FName QuestId, FString& OutText)
+	}
+	if (EventRunner.IsRunning() && EventRunner.GetWaitingOffer() == QuestId)
 	{
-		const UEvsMasterDataSubsystem* Master = Self.IsValid() ? GetGameSubsystem<UEvsMasterDataSubsystem>(Self.Get()) : nullptr;
-		UEvsScreenFlowSubsystem* Flow = Self.IsValid() ? Self->GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
-		const FEvsQuestDef* Def = Master ? Master->Get().FindQuest(QuestId) : nullptr;
-		if (!Def || !Flow || !Flow->OpenQuestOffer(QuestId))
+		FName Who;
+		FString Text;
+		if (EventRunner.Decide(false, MakeEventContext(), Who, Text) != EvsEvent::FRunner::EStop::Finished && !Text.IsEmpty())
 		{
-			return false;
+			ShowEventLine(Who, Text);
 		}
-		OutText = FString::Printf(TEXT("【依頼】%s：%s"), *Def->Title, *Def->Description);
-		return true;
-	};
-	return Context;
-}
-
-void AEvsGameMode::ShowEventLine(FName Who, const FString& Text)
-{
-	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
-	const FEvsTalkerDef* Def = Master ? Master->Get().Scenario.Talkers.FindByPredicate([Who](const FEvsTalkerDef& Talker) { return Talker.Id == Who; }) : nullptr;
-	const EvsTalkWindow::FLine Line{ Def ? Def->Name : Who.ToString(), Text };
+	}
 	OutMessage = TEXT("依頼を断った（また話せば受けられる）");
 	return true;
 }
@@ -3744,13 +3887,11 @@ void AEvsGameMode::UpdateQuestGoals()
 		return;
 	}
 	for (AEvsTalker* Talker : Talkers)
-	EventRunner.Stop();	// 途中で閉じたイベントの残りは行わない
 	{
 		if (Talker)
 		{
 			Talker->SetFollowing(Quests->IsEscorting(Talker->GetTalkerId()));
 		}
-	EventRunner.Stop();
 	}
 	const FVector Leader = Units->GetLeaderLocation();
 	const FVector2D HeroM(Leader.X * 0.01 - ScenarioOrigin.X, Leader.Y * 0.01 - ScenarioOrigin.Y);
@@ -3835,20 +3976,10 @@ int32 AEvsGameMode::HealAlliesAtSpring()
 			Party.Add(Vitals);
 		}
 	}
-	const FName QuestId = Flow ? Flow->GetState().OfferQuestId : NAME_None;
 	const int32 Healed = EvsSpring::Apply(Party);
 	for (int32 Index = 0; Index < Ids.Num(); ++Index)
 	{
 		Units->SetUnitHealth(Ids[Index], Party[Index].Hp);
-	if (EventRunner.IsRunning() && EventRunner.GetWaitingOffer() == QuestId)
-	{
-		FName Who;
-		FString Text;
-		if (EventRunner.Decide(false, MakeEventContext(), Who, Text) != EvsEvent::FRunner::EStop::Finished && !Text.IsEmpty())
-		{
-			ShowEventLine(Who, Text);
-		}
-	}
 	}
 	return Healed;
 }
@@ -4025,6 +4156,95 @@ bool AEvsGameMode::IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutM
 	Party->SetRoster(Roster);
 	SyncPartyOrders();
 	return true;
+}
+
+int32 AEvsGameMode::OrderPersons(const TArray<int32>& Persons, EEvsPartyOrder Order, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Units)
+	{
+		OutMessage = TEXT("号令を出せません：仕組みがそろっていません");
+		return 0;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	TArray<FString> Names;
+	for (const int32 PersonId : Persons)
+	{
+		const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+		FString Error;
+		if (Member && !Member->Protagonist)
+		{
+			const FString Name = Member->Name;
+			if (EvsParty::OrderPerson(Roster, PersonId, Order, Error))
+			{
+				Names.Add(Name);
+				Units->ClearPersonCommand(PersonId);
+			}
+		}
+	}
+	if (Names.Num() == 0)
+	{
+		OutMessage = TEXT("号令を出せません：仲間を選んでください（主人公には出せません）");
+		return 0;
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	OutMessage = Names.Num() == 1
+		? FString::Printf(TEXT("号令（%s）：%s"), *Names[0], EvsParty::OrderName(Order))
+		: FString::Printf(TEXT("号令（選んだ %d 人）：%s"), Names.Num(), EvsParty::OrderName(Order));
+	return Names.Num();
+}
+
+int32 AEvsGameMode::SendPersonsTo(const TArray<int32>& Persons, const FVector& Point, FString& OutMessage)
+{
+	const int32 Count = OrderPersons(Persons, EEvsPartyOrder::Hold, OutMessage);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Count == 0 || !Units || !Party)
+	{
+		return 0;
+	}
+	int32 Index = 0;
+	for (const int32 PersonId : Persons)
+	{
+		const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
+		if (Member && !Member->Protagonist)
+		{
+			const FVector2D At = EvsMouseInput::GoalSpread(FVector2D(Point), Index++);
+			Units->SetPersonGoal(PersonId, FVector(At.X, At.Y, Point.Z));
+		}
+	}
+	OutMessage = Count == 1 ? TEXT("指した所へ行って待つ") : FString::Printf(TEXT("選んだ %d 人が、指した所へ行って待つ"), Count);
+	return Count;
+}
+
+int32 AEvsGameMode::SendPersonsAgainst(const TArray<int32>& Persons, int32 EnemyUnitId, FString& OutMessage)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	float Hp = 0.f, MaxHp = 0.f;
+	if (!Units || !Units->GetUnitHealth(EnemyUnitId, Hp, MaxHp) || Hp <= 0.f)
+	{
+		OutMessage = TEXT("その敵はもういない");
+		return 0;
+	}
+	const int32 Count = OrderPersons(Persons, EEvsPartyOrder::Attack, OutMessage);
+	if (Count == 0)
+	{
+		return 0;
+	}
+	int32 Focused = 0;
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	for (const int32 PersonId : Persons)
+	{
+		const FEvsPartyMember* Member = Party ? EvsParty::Find(Party->GetRoster(), PersonId) : nullptr;
+		if (Member && !Member->Protagonist)
+		{
+			Focused += Units->SetPersonFocus(PersonId, EnemyUnitId) ? 1 : 0;
+		}
+	}
+	OutMessage = Count == 1 ? TEXT("指した敵を攻める") : FString::Printf(TEXT("選んだ %d 人が、指した敵を攻める"), Count);
+	return Focused > 0 ? Count : 0;
 }
 
 bool AEvsGameMode::ClearOrderFromPartyScreen(FString& OutMessage)

@@ -395,14 +395,27 @@ public:
 	// 主人公の正面（水平・長さ 1）。仲間の並び（DEC-193）の向きに使う。
 	void SetLeaderForward(const FVector2D& Forward) { if (!Forward.IsNearlyZero()) { LeaderForward = Forward.GetSafeNormal(); } }
 	FVector2D GetLeaderForward() const { return LeaderForward; }
-	void SetPartyOrder(EEvsPartyOrder Order) { PartyOrder = Order; }
+	void SetPartyOrder(EEvsPartyOrder Order) { PartyOrder = Order; PrunePersonCommands(); }
 	EEvsPartyOrder GetPartyOrder() const { return PartyOrder; }
 	// 人ごとの号令の上書き（人物ID → 号令。仕様書 06.08、DEC-171）。表に無い人は全体の号令に従う。
-	void SetPersonOrders(const TMap<int32, EEvsPartyOrder>& InOrders) { PersonOrders = InOrders; }
+	// 号令が変わると、合わなくなった行き先・狙う敵を捨てる（下の SetPersonGoal・SetPersonFocus）。
+	void SetPersonOrders(const TMap<int32, EEvsPartyOrder>& InOrders) { PersonOrders = InOrders; PrunePersonCommands(); }
 	const TMap<int32, EEvsPartyOrder>& GetPersonOrders() const { return PersonOrders; }
 	// 下がっている人（人物ID）。この人たちは攻撃にあたる行動をとらず、付いていく（EvsBehavior::StandDownAction。戦闘のコマンド「ようへい」）。
 	void SetStandDownPersons(const TSet<int32>& InPersons) { StandDownPersons = InPersons; }
 	const TSet<int32>& GetStandDownPersons() const { return StandDownPersons; }
+	// 人ごとの行き先（号令の輪の「ここへ行く」。DEC-293）。号令が待機の間だけ効き、その点へ歩いて、着いたらそこで待つ。
+	// 号令が待機でなくなると捨てる。保存はしない（その場かぎりの指図）。
+	void SetPersonGoal(int32 PersonId, const FVector& Goal) { PersonGoals.Add(PersonId, Goal); }
+	const TMap<int32, FVector>& GetPersonGoals() const { return PersonGoals; }
+	// 人ごとの狙う敵（号令の輪の「この敵を攻める」。DEC-293）。号令が攻撃の間だけ効き、気づく距離に関わらずその敵を狙う。
+	// その敵が倒れる・号令が攻撃でなくなると捨てる。敵の単位が無ければ false。
+	bool SetPersonFocus(int32 PersonId, int32 EnemyUnitId);
+	const TMap<int32, FMassEntityHandle>& GetPersonFocus() const { return PersonFocus; }
+	int32 GetPersonFocusUnitId(int32 PersonId) const;
+	void ClearPersonCommand(int32 PersonId) { PersonGoals.Remove(PersonId); PersonFocus.Remove(PersonId); }
+	// 合わなくなった行き先・狙う敵を捨てる（号令が変わった・敵が倒れた）。号令の設定のたびと、毎フレーム（空間の表の後）に呼ぶ。
+	void PrunePersonCommands();
 	EEvsPartyOrder GetOrderFor(int32 PersonId) const { const EEvsPartyOrder* Found = PersonOrders.Find(PersonId); return Found ? *Found : PartyOrder; }
 	// 動いている人物の行動プログラムを付け替える（役割を変えたとき）。人物かプログラムが無ければ false。
 	bool SetUnitProgram(int32 UnitId, int32 ProgramIndex);
@@ -538,6 +551,8 @@ private:
 	TArray<FName> TypeIds;
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
 	TMap<int32, EEvsPartyOrder> PersonOrders;
+	TMap<int32, FVector> PersonGoals;
+	TMap<int32, FMassEntityHandle> PersonFocus;
 	TSet<int32> StandDownPersons;
 	TMap<int32, FEvsTypeVisual> TypeVisuals;
 	bool bAllySpellsAllowed = true;
