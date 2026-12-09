@@ -12,6 +12,8 @@
 #include "GameFramework/Actor.h"
 #include "Helpers/PCGHelpers.h"
 #include "PCGComponent.h"
+#include "PCGWorldActor.h"
+#include "EngineUtils.h"
 #include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
@@ -245,6 +247,9 @@ bool EvsPcgVegetation::GenerateTile(UWorld* World, const TSharedRef<const EvsVeg
 	}
 	Component->CleanupLocalImmediate(/*bRemoveComponents=*/true);
 	Host->Destroy();
+	// PCG は動かすとレベルへ自分用の部品（APCGWorldActor）を足す。PCG はエディターでだけ使う（DEC-288）ので、
+	// 残すと遊ぶ版の焼き（クック）が「その部品の仕組みが無い」で止まる。植生は結果を自前の部品に写すので、ここで消す。
+	RemovePcgWorldActors(World);
 	if (!bOk)
 	{
 		return false;
@@ -384,4 +389,24 @@ TArray<AEvsGeneratedActor::FVegLayer> EvsPcgVegetation::MakeLayers(const TArray<
 		Layers[*Found].Instances.Add(Transform);
 	}
 	return Layers;
+}
+
+int32 EvsPcgVegetation::RemovePcgWorldActors(UWorld* World)
+{
+	int32 Removed = 0;
+	if (!World)
+	{
+		return 0;
+	}
+	TArray<APCGWorldActor*> Found;
+	for (TActorIterator<APCGWorldActor> It(World); It; ++It)
+	{
+		Found.Add(*It);
+	}
+	for (APCGWorldActor* Actor : Found)
+	{
+		World->DestroyActor(Actor);
+		++Removed;
+	}
+	return Removed;
 }

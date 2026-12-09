@@ -1,6 +1,8 @@
 // 植生と小物を PCG で置く試験（EvsPcgVegetation。利用者の決定 2026-12-08「全部 PCG に任せる」）。
 // エディターのワールドで PCG の組み立てを動かす。ファイルとレベルには触れない。
 #include "Misc/AutomationTest.h"
+#include "PCGWorldActor.h"
+#include "EngineUtils.h"
 #include "Tests/AutomationCommon.h"
 #include "EvsPcgVegetation.h"
 #include "EvsWorldDoc.h"
@@ -136,6 +138,14 @@ bool FEvsPcgVegetationTileTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("同じ入力からは、同じ並び"), EvsPcgVegetation::GenerateTile(World, Rules, Doc.World.Seed, ForestTile, Again, Error) && PcgVegSame(Again, Forest));
 	TestTrue(TEXT("世界の種が違えば、別の並び"), EvsPcgVegetation::GenerateTile(World, Rules, Doc.World.Seed + 1, ForestTile, OtherSeed, Error) && !PcgVegSame(OtherSeed, Forest));
 	TestNotEqual(TEXT("タイルの種は、タイルごとに違う"), EvsPcgVegetation::TileSeed(1, FIntPoint(0, 0)), EvsPcgVegetation::TileSeed(1, FIntPoint(0, 1)));
+
+	// PCG の部品（APCGWorldActor）をレベルに残さない（残すと遊ぶ版の焼きが止まる。PCG はエディターでだけ使う。DEC-288）。
+	int32 PcgActors = 0;
+	for (TActorIterator<APCGWorldActor> It(World); It; ++It)
+	{
+		++PcgActors;
+	}
+	TestEqual(TEXT("PCG で作った後、レベルに PCG の部品が残らない"), PcgActors, 0);
 
 	Wrapper.DestroyTestWorld(true);
 	return true;

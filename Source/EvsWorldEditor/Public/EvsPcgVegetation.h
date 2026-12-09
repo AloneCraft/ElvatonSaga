@@ -67,4 +67,6 @@ namespace EvsPcgVegetation
 	TArray<AEvsGeneratedActor::FVegLayer> MakeLayers(const TArray<FEvsVegInstance>& Instances, TFunctionRef<double(const FVector2D&)> HeightM);
 	// 素材の組が入っているか（試験と記録のため）。
 	bool HasAssetPack();
+	// レベルから PCG の部品（APCGWorldActor）を消し、消した数を返す。GenerateTile が最後に呼ぶ（DEC-288：PCG はエディターでだけ使う）。
+	int32 RemovePcgWorldActors(UWorld* World);
 }
