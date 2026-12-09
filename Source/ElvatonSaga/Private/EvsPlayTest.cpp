@@ -487,6 +487,8 @@ namespace
 		bool MouseRingWasOpen = false;
 		FRotator PadSavedView = FRotator::ZeroRotator;	// コントローラーの輪の前のカメラの向き（後片付けで戻す）
 		FVector PadHeroBefore = FVector::ZeroVector;
+		int32 KeyPartyOrderBefore = -1;	// 数字キーの段の前の全体の号令
+		bool KeySawGoHere = false;
 		FVector2D MouseRingCenterSeen = FVector2D::ZeroVector;
 
 		// ---------------- 作り物のキー入力 ----------------
@@ -1895,8 +1897,8 @@ namespace
 				ClearPersonOrderForTest(MousePickedPerson);	// 後片付け：この後の段へ個別の号令を残さない
 				return bOk;
 			}, 0.3, 6.0, TEXT("mouse_ring_attack") });
-		// コントローラーで仲間を選び、号令の輪と行き先・攻める敵を指す（DEC-294）。
-		Steps.Add({ TEXT("コントローラー：LT を押したまま B で選びを消し、十字キーの右・上・右で仲間を 2 人選ぶ（候補は金色の印。DEC-294）"),
+		// コントローラーで仲間を選び、号令の輪と行き先・攻める敵を指す（DEC-295）。
+		Steps.Add({ TEXT("コントローラー：LT を押したまま B で選びを消し、十字キーの右・上・右で仲間を 2 人選ぶ（候補は金色の印。DEC-295）"),
 			[this]() { MouseStepFrame = 0; PadSavedView = PC() ? PC()->GetControlRotation() : FRotator::ZeroRotator; },
 			[this](double)
 			{
@@ -2152,6 +2154,163 @@ namespace
 			{
 				const AEvsPlayerController* C = EvsController();
 				D = FString::Printf(TEXT("選んだ %d 人・選んでいる途中 %d・画面 %d（1 遊び。B でメニューが開かない）・お知らせ %s"), C ? C->GetSelectedPersons().Num() : -1, C && C->IsPadSelecting(), (int32)Screen(), *RecentNotices(2));
+				return C && C->GetSelectedPersons().Num() == 0 && !C->IsPadSelecting() && Screen() == EEvsScreen::Playing && RecentNotices(2).Contains(TEXT("選びを消した"));
+			}, 0.3, 4.0 });
+		// キーボードで仲間を選び、号令の輪と数字キーで号令を出す（DEC-296）。行き先・攻める敵はマウスで指す（キーボードは操作を足すもの）。
+		Steps.Add({ TEXT("キーボード：Ctrl を押したまま → ↑ → で仲間を 2 人選ぶ（最初の → は真ん中の仲間を候補にする）"),
+			[this]() { MouseStepFrame = 0; },
+			[this](double)
+			{
+				++MouseStepFrame;
+				switch (MouseStepFrame)
+				{
+				case 1: Press(EKeys::LeftControl); break;
+				case 4: Tap(EKeys::Right); break;
+				case 8: Tap(EKeys::Up); break;
+				case 12: Tap(EKeys::Right); break;
+				default: break;
+				}
+				bKeepHeldOnce = true;	// Ctrl は次の段で離す（候補の金色の印を画像に写す）
+				return MouseStepFrame >= 16;
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				D = FString::Printf(TEXT("選んでいる途中 %d・候補 %d・選んだ %d 人・画面 %d（1 遊び）"), C && C->IsPadSelecting(), C ? C->GetPadCandidate() : -1, C ? C->GetSelectedPersons().Num() : -1, (int32)Screen());
+				return C && C->IsPadSelecting() && C->GetSelectedPersons().Num() == 2 && C->GetSelectedPersons().Contains(C->GetPadCandidate()) && Screen() == EEvsScreen::Playing;
+			}, 0.2, 5.0, TEXT("key_select") });
+		Steps.Add({ TEXT("キーボード：Ctrl を離しても、選んだ 2 人はそのまま"),
+			[this]() { Release(EKeys::LeftControl); }, nullptr,
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				D = FString::Printf(TEXT("選んでいる途中 %d・選んだ %d 人・お知らせ %s"), C && C->IsPadSelecting(), C ? C->GetSelectedPersons().Num() : -1, *RecentNotices(1));
+				return C && !C->IsPadSelecting() && C->GetSelectedPersons().Num() == 2;
+			}, 0.3, 3.0 });
+		Steps.Add({ TEXT("キーボード：R で真ん中に号令の輪が出て（項目に数字キーを書く）、→ → で「待機」が明るくなる"),
+			[this]() { MouseStepFrame = 0; },
+			[this](double)
+			{
+				++MouseStepFrame;
+				switch (MouseStepFrame)
+				{
+				case 1: Tap(EKeys::R); break;
+				case 5: Tap(EKeys::Right); break;
+				case 10: Tap(EKeys::Right); break;
+				default: break;
+				}
+				return MouseStepFrame >= 14;
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				FVector2D Center;
+				const bool bOpen = C && C->GetRingCenter(Center);
+				D = FString::Printf(TEXT("輪 %d・キーボードの輪 %d・指している項目 %d（2 待機）・待機の数字キー「%s」"), bOpen, C && C->IsKeyRing(), C ? C->GetKeyRingItem() : -9,
+					C ? *C->GetRingItemKeyName(static_cast<int32>(EvsMouseInput::ERingItem::Hold)) : TEXT(""));
+				return bOpen && C->IsKeyRing() && C->GetKeyRingItem() == static_cast<int32>(EvsMouseInput::ERingItem::Hold)
+					&& C->GetRingItemKeyName(static_cast<int32>(EvsMouseInput::ERingItem::Hold)) == TEXT("3");
+			}, 0.2, 5.0, TEXT("key_ring") });
+		Steps.Add({ TEXT("キーボード：Enter で決めると、選んだ 2 人の号令が待機になる"),
+			[this]() { MouseStepFrame = 0; },
+			[this](double)
+			{
+				// 前の段の画像（輪が出ているところ）を撮り終えるまで、数コマ待ってから押す。
+				++MouseStepFrame;
+				if (MouseStepFrame == 4)
+				{
+					Tap(EKeys::Enter);
+				}
+				return MouseStepFrame >= 10;
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				FVector2D Center;
+				int32 Holding = 0;
+				for (const int32 P : C ? C->GetSelectedPersons() : TArray<int32>())
+				{
+					Holding += U && U->GetOrderFor(P) == EEvsPartyOrder::Hold ? 1 : 0;
+				}
+				D = FString::Printf(TEXT("輪 %d・待機の人 %d（選んだ %d 人）・お知らせ %s"), C && C->GetRingCenter(Center), Holding, C ? C->GetSelectedPersons().Num() : -1, *RecentNotices(1));
+				return C && !C->GetRingCenter(Center) && Holding == 2 && C->GetSelectedPersons().Num() == 2;
+			}, 0.3, 4.0 });
+		Steps.Add({ TEXT("キーボード：1 で、選んだ 2 人だけが追従になる（全体の号令は変わらない）"),
+			[this]()
+			{
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				KeyPartyOrderBefore = U ? static_cast<int32>(U->GetPartyOrder()) : -1;
+				Tap(EKeys::One);
+			}, nullptr,
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				int32 Following = 0;
+				for (const int32 P : C ? C->GetSelectedPersons() : TArray<int32>())
+				{
+					Following += U && U->GetOrderFor(P) == EEvsPartyOrder::Follow ? 1 : 0;
+				}
+				const int32 Party = U ? static_cast<int32>(U->GetPartyOrder()) : -1;
+				D = FString::Printf(TEXT("追従の人 %d（選んだ %d 人）・全体の号令 %d（前 %d）"), Following, C ? C->GetSelectedPersons().Num() : -1, Party, KeyPartyOrderBefore);
+				return Following == 2 && Party == KeyPartyOrderBefore;
+			}, 0.3, 3.0 });
+		Steps.Add({ TEXT("キーボード：4 で「ここへ行く」の指し方になり（地面をクリックで指す）、Esc でやめる（メニューは開かない）"),
+			[this]() { MouseStepFrame = 0; KeySawGoHere = false; },
+			[this](double)
+			{
+				++MouseStepFrame;
+				if (MouseStepFrame == 1)
+				{
+					Tap(EKeys::Four);
+				}
+				else if (MouseStepFrame == 5)
+				{
+					const AEvsPlayerController* C = EvsController();
+					KeySawGoHere = C && C->GetPointMode() == EvsMouseInput::EPointMode::GoHere;
+				}
+				else if (MouseStepFrame == 8)
+				{
+					Tap(EKeys::Escape);
+				}
+				return MouseStepFrame >= 12;
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				D = FString::Printf(TEXT("4 のあと「ここへ行く」%d・いまの指し方 %d（0 無し）・画面 %d（1 遊び）・お知らせ %s"), KeySawGoHere, C ? (int32)C->GetPointMode() : -1, (int32)Screen(), *RecentNotices(2));
+				return KeySawGoHere && C && C->GetPointMode() == EvsMouseInput::EPointMode::None && Screen() == EEvsScreen::Playing;
+			}, 0.3, 4.0 });
+		Steps.Add({ TEXT("キーボード：Ctrl を押したまま → のあと Esc で選びを消す（後片付け。号令も元へ。メニューは開かない）"),
+			[this]()
+			{
+				MouseStepFrame = 0;
+				if (const AEvsPlayerController* C = EvsController())
+				{
+					for (const int32 P : C->GetSelectedPersons())
+					{
+						ClearPersonOrderForTest(P);
+					}
+				}
+			},
+			[this](double)
+			{
+				++MouseStepFrame;
+				switch (MouseStepFrame)
+				{
+				case 1: Press(EKeys::LeftControl); break;
+				case 4: Tap(EKeys::Right); break;
+				case 8: Tap(EKeys::Escape); break;
+				case 12: Release(EKeys::LeftControl); break;
+				default: break;
+				}
+				return MouseStepFrame >= 15;
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				D = FString::Printf(TEXT("選んだ %d 人・選んでいる途中 %d・画面 %d（1 遊び）・お知らせ %s"), C ? C->GetSelectedPersons().Num() : -1, C && C->IsPadSelecting(), (int32)Screen(), *RecentNotices(2));
 				return C && C->GetSelectedPersons().Num() == 0 && !C->IsPadSelecting() && Screen() == EEvsScreen::Playing && RecentNotices(2).Contains(TEXT("選びを消した"));
 			}, 0.3, 4.0 });
 		Steps.Add({ TEXT("たま：敵と反対の向き（後ろ）で A を押しても、投げない（アダンは減らず、お知らせ「たまを投げる相手がいない」）"),

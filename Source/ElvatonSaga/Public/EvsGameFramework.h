@@ -242,12 +242,18 @@ public:
 	EvsMouseInput::EPointMode GetPointMode() const { return PointMode; }
 	// 画面の表示用：いまの矢印の位置（試験の差し替えを含む）。
 	bool GetPointerForHud(FVector2D& Out) const { return GetPointer(Out); }
-	// コントローラーで選んでいる途中（LT を押している間。DEC-294）か、そのときの候補（十字キーの左右で選んでいる人）。
-	bool IsPadSelecting() const { return bPadSelecting; }
+	// コントローラーで選んでいる途中（LT を押している間。DEC-295）か、そのときの候補（十字キーの左右で選んでいる人）。
+	// キーボードで選んでいる途中（Ctrl を押したまま矢印キー。DEC-296）も同じ印で出す。
+	bool IsPadSelecting() const { return bPadSelecting || bKeySelecting; }
 	int32 GetPadCandidate() const { return PadCandidate; }
 	// コントローラーの輪（RT を押している間）なら、右スティックが指している項目。それ以外は INDEX_NONE。
 	bool IsPadRing() const { return bPadRing; }
 	int32 GetPadRingItem() const;
+	// キーボードの輪（R で開く。DEC-296）なら、矢印キーで指している項目。それ以外は INDEX_NONE。
+	bool IsKeyRing() const { return bKeyRing; }
+	int32 GetKeyRingItem() const { return bKeyRing ? KeyRingItem : INDEX_NONE; }
+	// 輪の項目を選ぶ数字キーの見せる名前（1〜3 は設定のいまのキー、4・5 は決まったキー）。
+	FString GetRingItemKeyName(int32 Item) const;
 	// コントローラーで行き先・攻める敵を指している途中なら、地面の印の位置と、合わせている敵（無ければ 0）。
 	bool GetPadMarker(FVector& OutAt, int32& OutEnemyUnitId) const { OutAt = PadMarker; OutEnemyUnitId = PadMarkerEnemy; return bPointByPad && PointMode != EvsMouseInput::EPointMode::None; }
 
@@ -272,6 +278,8 @@ private:
 	void OnOrderFollow();
 	void OnOrderAttack();
 	void OnOrderHold();
+	void OnOrderGoHere();
+	void OnOrderAttackThis();
 	void OnToggleInventory();
 	// コントローラーと右クリックの入力（DEC-222）。同じボタンが画面で働きを変えるので、
 	// 画面の状態から EvsPadInput（EvsGameRules.h）で働きを決め、キーボードと同じ On〜 の処理へ振り分ける。
@@ -334,6 +342,9 @@ private:
 	bool IsScrollTargeting() const;
 	// 号令のキー：管理画面を開いていれば選んだ人（か組）へ、そうでなければ全体へ。
 	void IssueOrderKey(EEvsPartyOrder Order);
+	// 数字キー 1〜5（DEC-296）：輪が開いていればその項目を選ぶ。選んだ仲間がいればその人たちへ。
+	// 誰も選んでいなければ、1〜3 は今までどおり全体の号令（IssueOrderKey）、4・5 は全員を相手に指し始める。
+	void IssueRingKey(int32 Number);
 	// 管理画面の操作（DEC-171）。メニューの「仲間」を開いている間だけ効く。
 	void OnPartySort();
 	void OnPartyFilter();
@@ -376,8 +387,20 @@ private:
 	void OpenRing(const FVector2D& At);
 	void ChooseRingItem(EvsMouseInput::ERingItem Item);
 	void RunPointClick(const FVector2D& Screen);
-	void CloseRingAndPoint() { bRingOpen = false; PointMode = EvsMouseInput::EPointMode::None; RingPersons.Reset(); bPadRing = false; bPointByPad = false; PadMarkerEnemy = 0; }
-	// コントローラーで選ぶ・輪・指す（DEC-294）。
+	void CloseRingAndPoint() { bRingOpen = false; PointMode = EvsMouseInput::EPointMode::None; RingPersons.Reset(); bPadRing = false; bPointByPad = false; PadMarkerEnemy = 0; bKeyRing = false; }
+	// 号令の相手：選んでいる仲間。誰も選んでいなければ、いる仲間の全員（DEC-295）。
+	TArray<int32> OrderTargets() const;
+	// 画面の真ん中にいちばん近い仲間（選び始めの候補）。いなければ 0。
+	int32 CenterCandidate() const;
+	// キーボードの号令（DEC-296）：R の輪・矢印キー・Ctrl を押したまま矢印キーで仲間を選ぶ。
+	void OpenKeyRing();
+	bool HandleKeyArrow(uint8 Dir);	// 矢印キーを号令の輪・仲間の選びで使ったら true
+	void TickKeys();
+	bool IsCtrlDown() const;
+	bool bKeySelecting = false;
+	bool bKeyRing = false;
+	int32 KeyRingItem = 0;
+	// コントローラーで選ぶ・輪・指す（DEC-295）。
 	void OnPadSelectBegin();
 	void OnPadSelectEnd();
 	void OnPadRingBegin();
@@ -438,6 +461,8 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderAttackAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderHoldAction;
+	UPROPERTY() TObjectPtr<UInputAction> OrderGoHereAction;
+	UPROPERTY() TObjectPtr<UInputAction> OrderAttackThisAction;
 	UPROPERTY() TObjectPtr<UInputAction> InventoryAction;
 	UPROPERTY() TObjectPtr<UInputAction> PotionAction;
 	UPROPERTY() TObjectPtr<UInputAction> ConfirmAction;

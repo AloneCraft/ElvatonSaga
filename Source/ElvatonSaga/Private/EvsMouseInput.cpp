@@ -280,3 +280,21 @@ namespace EvsPadCommand
 		return Out;
 	}
 }
+
+namespace EvsKeyCommand
+{
+	int32 StepRingItem(int32 Current, int32 Step)
+	{
+		using EvsMouseInput::RingItemCount;
+		if (Current < 0 || Current >= RingItemCount)
+		{
+			return Step >= 0 ? 0 : RingItemCount - 1;
+		}
+		return ((Current + Step) % RingItemCount + RingItemCount) % RingItemCount;
+	}
+
+	int32 RingItemForNumber(int32 Number)
+	{
+		return Number >= 1 && Number <= EvsMouseInput::RingItemCount ? Number - 1 : INDEX_NONE;
+	}
+}

@@ -240,4 +240,32 @@ bool FEvsPadCommandTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsKeyCommandTest, "Evs.Game.Rules.KeyCommand", EvsMouseTestFlags)
+bool FEvsKeyCommandTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsKeyCommand;
+	const int32 Last = EvsMouseInput::RingItemCount - 1;
+	// 矢印キーで輪を回す：端で回り込む。何も指していなければ → は先頭、← は最後。
+	TestEqual(TEXT("→ で次へ"), StepRingItem(0, 1), 1);
+	TestEqual(TEXT("最後から → で先頭へ"), StepRingItem(Last, 1), 0);
+	TestEqual(TEXT("先頭から ← で最後へ"), StepRingItem(0, -1), Last);
+	TestEqual(TEXT("指していないときの →"), StepRingItem(INDEX_NONE, 1), 0);
+	TestEqual(TEXT("指していないときの ←"), StepRingItem(INDEX_NONE, -1), Last);
+	// 5 回進めると元へ戻る（項目の数だけ並ぶ）。
+	int32 Item = 2;
+	for (int32 I = 0; I < EvsMouseInput::RingItemCount; ++I)
+	{
+		Item = StepRingItem(Item, 1);
+	}
+	TestEqual(TEXT("一回りで元へ"), Item, 2);
+	// 数字キーは輪の並びと同じ。
+	TestEqual(TEXT("1 は追従"), RingItemForNumber(1), static_cast<int32>(EvsMouseInput::ERingItem::Follow));
+	TestEqual(TEXT("3 は待機"), RingItemForNumber(3), static_cast<int32>(EvsMouseInput::ERingItem::Hold));
+	TestEqual(TEXT("4 はここへ行く"), RingItemForNumber(4), static_cast<int32>(EvsMouseInput::ERingItem::GoHere));
+	TestEqual(TEXT("5 はこの敵を攻める"), RingItemForNumber(5), static_cast<int32>(EvsMouseInput::ERingItem::AttackThis));
+	TestEqual(TEXT("0 は何も選ばない"), RingItemForNumber(0), INDEX_NONE);
+	TestEqual(TEXT("6 は何も選ばない"), RingItemForNumber(6), INDEX_NONE);
+	return true;
+}
+
 #endif

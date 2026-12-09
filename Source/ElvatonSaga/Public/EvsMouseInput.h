@@ -152,7 +152,7 @@ namespace EvsMouseInput
 	ELVATONSAGA_API FVector2D GoalSpread(const FVector2D& PointCm, int32 Index);
 }
 
-// コントローラーで仲間を選び、号令の輪と行き先・攻める敵を指す決まり（DEC-294）。マウスの層（上）と同じ輪・同じ号令を使う。
+// コントローラーで仲間を選び、号令の輪と行き先・攻める敵を指す決まり（DEC-295）。マウスの層（上）と同じ輪・同じ号令を使う。
 // LT を押している間：十字キーの左右で画面の仲間を左から右へ順に選び、上でその人を残し（足す）、下で写っている全員、B で選びを消す。
 // RT を押している間：画面の真ん中に輪を出し、右スティックを倒した向きの項目を、RT を離したときに選ぶ（倒していなければやめる）。
 // 「ここへ行く」「この敵を攻める」は、地面の印を左スティックで動かし、A で決め、B でやめる。数値はすべて【仮】。
@@ -174,4 +174,13 @@ namespace EvsPadCommand
 	ELVATONSAGA_API void ToggleKeep(TArray<int32>& Kept, int32& Candidate);
 	// 印を動かす。Stick は X が右・Y が前（カメラの向き YawDeg を基準）。主人公から MarkerMaxCm の内に収める（高さはそのまま）。
 	ELVATONSAGA_API FVector MoveMarker(const FVector& Marker, const FVector& Hero, const FVector2D& Stick, double YawDeg, double DeltaSec);
+}
+
+// キーボードで号令の輪を回し、数字キーで項目を選ぶ決まり（DEC-296）。仲間を選ぶのは EvsPadCommand と同じ（Ctrl を押したまま矢印キー）。
+namespace EvsKeyCommand
+{
+	// 輪の項目を Step（+1 時計回り・-1 反時計回り）へ進める。端で回り込む。いま何も指していなければ、+1 は先頭・-1 は最後。
+	ELVATONSAGA_API int32 StepRingItem(int32 Current, int32 Step);
+	// 数字キー（1〜5）が選ぶ輪の項目（1 追従・2 攻撃・3 待機・4 ここへ行く・5 この敵を攻める）。合わなければ INDEX_NONE。
+	ELVATONSAGA_API int32 RingItemForNumber(int32 Number);
 }

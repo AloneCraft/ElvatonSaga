@@ -481,22 +481,26 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 	if (EvsPc->GetRingCenter(Center))
 	{
 		using namespace EvsMouseInput;
-		// コントローラーの輪（RT）なら右スティックの指す項目、マウスなら矢印の下の項目（DEC-294）。
-		const int32 Hover = EvsPc->IsPadRing() ? EvsPc->GetPadRingItem() : bHavePointer ? RingItemAt(Center, Pointer) : INDEX_NONE;
+		// コントローラーの輪（RT）なら右スティックの指す項目、マウスなら矢印の下の項目（DEC-295）。
+		// キーボードの輪（R）なら矢印キーで指している項目（DEC-296）。
+		const int32 Hover = EvsPc->IsPadRing() ? EvsPc->GetPadRingItem() : EvsPc->IsKeyRing() ? EvsPc->GetKeyRingItem() : bHavePointer ? RingItemAt(Center, Pointer) : INDEX_NONE;
 		const FSlateFontInfo ItemFont = HudFont(15);
 		// 真ん中の点と、項目の札。指している項目は明るく。
 		DrawLabel(TEXT("号令"), Center, HudFont(13), FLinearColor(0.f, 0.f, 0.f, 0.55f), FLinearColor(1.f, 1.f, 1.f, 0.8f), Top + 1);
 		for (int32 I = 0; I < RingItemCount; ++I)
 		{
 			const bool bHover = I == Hover;
-			DrawLabel(RingLabel(static_cast<ERingItem>(I)), RingItemCenter(Center, I), ItemFont,
+			// 項目の前に数字キーを書く（近道を覚えられるように。DEC-296）。
+			const FString KeyName = EvsPc->GetRingItemKeyName(I);
+			const FString Label = KeyName.IsEmpty() ? FString(RingLabel(static_cast<ERingItem>(I))) : FString::Printf(TEXT("%s %s"), *KeyName, RingLabel(static_cast<ERingItem>(I)));
+			DrawLabel(Label, RingItemCenter(Center, I), ItemFont,
 				bHover ? FLinearColor(1.f, 0.82f, 0.3f, 0.95f) : FLinearColor(0.f, 0.f, 0.f, 0.8f),
 				bHover ? FLinearColor(0.1f, 0.08f, 0.f, 1.f) : FLinearColor(1.f, 1.f, 1.f, 1.f), Top + 3);
 		}
 	}
 	else if (bPadMarker)
 	{
-		// コントローラーで指している間：地面の印（＋）と、合わせた敵の印（赤い ◎）、使い方の札（DEC-294）。
+		// コントローラーで指している間：地面の印（＋）と、合わせた敵の印（赤い ◎）、使い方の札（DEC-295）。
 		const bool bGo = EvsPc->GetPointMode() == EvsMouseInput::EPointMode::GoHere;
 		FVector2D At;
 		if (Controller->ProjectWorldLocationToScreen(Marker + FVector(0.0, 0.0, 20.0), At, true))
@@ -888,7 +892,7 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む・選んだ仲間をダブルクリックで号令の輪）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nコントローラー：LT を押したまま十字キー 仲間を選ぶ / RT を押したまま右スティック 号令の輪\nWASD 移動 / A たま / %s 調べる / %s 回復薬 / %s 追従 / %s 攻撃 / %s 待機 / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
+		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む・選んだ仲間をダブルクリックで号令の輪）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nコントローラー：A たま / LT を押したまま十字キー 仲間を選ぶ / RT を押したまま右スティック 号令の輪\nWASD 移動 / %s 調べる / %s 回復薬 / 号令 %s 追従・%s 攻撃・%s 待機・4 ここへ行く・5 この敵を攻める（選んだ仲間へ）/ R 号令の輪（← → と Enter）/ Ctrl を押したまま矢印キー 仲間を選ぶ / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
 		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 
