@@ -13,6 +13,7 @@
 #include "EvsGameFramework.h"
 #include "EvsGroundSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsTestTiming.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -157,6 +158,114 @@ bool FEvsDbtWorldTest::RunTest(const FString& Parameters)
 	const FVector Leader = Units->GetLeaderLocation();
 	TestTrue(TEXT("入口の外へ出る"), FVector2D::Distance(FVector2D(Leader.X, Leader.Y), OutsideM * 100.0) < 1.0);
 	TestTrue(TEXT("いまは地上"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Overworld);
+
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// 洞窟の中の道（利用者の決定「洞窟だけ道をたどる」）：入口にいる仲間は、奥の部屋の主人公のそばまで、壁のマスに一度も入らずに歩いて来る。
+// 比べ：洞窟の並びを渡さないと、同じ場面で仲間は壁を通り抜ける（この試験が通り抜けを見分けられることの確かめ）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDbtWalkTest, "Evs.Game.DungeonBuild.Acceptance.Walk", DbtFlags)
+bool FEvsDbtWalkTest::RunTest(const FString& Parameters)
+{
+	using EvsTestTiming::FrameSec;
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UGameInstance* GameInstance = World->GetGameInstance();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("進行役"), GameMode) || !TestNotNull(TEXT("人物の表"), Units) || !TestNotNull(TEXT("名簿"), Party)
+		|| !TestTrue(TEXT("洞窟の並びが人物の表に渡っている"), Units->GetDungeons().Num() == 1))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	const FEvsDungeonLayout L = Units->GetDungeons()[0];
+	const TArray<FIntPoint> In = EvsDungeon::FindCells(L, EvsDungeon::Entrance);
+	const TArray<FIntPoint> Out = EvsDungeon::FindCells(L, EvsDungeon::Exit);
+	TArray<int32> Companions;
+	for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+	{
+		const int32 UnitId = Member.Protagonist ? 0 : GameMode->FindCompanionUnitId(Member.PersonId);
+		if (UnitId != 0)
+		{
+			Companions.Add(UnitId);
+		}
+	}
+	if (!TestTrue(TEXT("入口と出口と仲間がいる"), In.Num() == 1 && Out.Num() == 1 && Companions.Num() > 0))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	auto GroundAt = [Ground](const FVector2D& PosM)
+	{
+		return FVector(PosM * 100.0, Ground && Ground->HasTerrain() ? Ground->GetGroundZ(PosM.X * 100.0, PosM.Y * 100.0) : 0.0);
+	};
+	const FVector Leader = GroundAt(EvsDungeon::CellCenterM(L, Out[0]));
+	const FVector2D StartM = EvsDungeon::CellCenterM(L, In[0]);
+
+	// 仲間を入口に置き、主人公を奥の部屋に置いて歩かせる。壁のマスに入った回数と、最後の主人公までの距離を数える。
+	auto Walk = [&](float Seconds, int32& OutWallFrames, double& OutFarthestM)
+	{
+		for (int32 Index = 0; Index < Companions.Num(); ++Index)
+		{
+			Units->SetUnitLocation(Companions[Index], GroundAt(StartM + FVector2D(0.0, (Index - Companions.Num() / 2) * 0.6)));	// 入口のマス（幅 8m）の中に並べる
+		}
+		OutWallFrames = 0;
+		const int32 Frames = FMath::CeilToInt(Seconds / FrameSec);
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			Units->SetLeaderLocation(Leader);
+			Wrapper.TickTestWorld(FrameSec);
+			for (const int32 UnitId : Companions)
+			{
+				FVector Where;
+				if (Units->GetUnitLocation(UnitId, Where))
+				{
+					const FIntPoint Cell = EvsDungeon::CellAtM(L, FVector2D(Where) * 0.01);
+					if (EvsDungeon::ContainsM(L, FVector2D(Where) * 0.01) && EvsDungeon::CellAt(L, Cell.X, Cell.Y) == EvsDungeon::Wall)
+					{
+						if (OutWallFrames++ < 5)
+						{
+							AddInfo(FString::Printf(TEXT("壁のマスにいた：コマ %d・単位 %d・マス (%d, %d)・位置 (%.1f, %.1f) m"), Frame, UnitId, Cell.X, Cell.Y, Where.X * 0.01, Where.Y * 0.01));
+						}
+					}
+				}
+			}
+		}
+		OutFarthestM = 0.0;
+		for (const int32 UnitId : Companions)
+		{
+			FVector Where;
+			if (Units->GetUnitLocation(UnitId, Where))
+			{
+				OutFarthestM = FMath::Max(OutFarthestM, FVector2D::Distance(FVector2D(Where), FVector2D(Leader)) * 0.01);
+			}
+		}
+	};
+	int32 WallFrames = 0;
+	double FarthestM = 0.0;
+	Walk(90.f, WallFrames, FarthestM);
+	AddInfo(FString::Printf(TEXT("道をたどる：仲間 %d 人、壁のマスにいたコマ %d、主人公からいちばん遠い仲間 %.1f m"), Companions.Num(), WallFrames, FarthestM));
+	TestEqual(TEXT("仲間は壁のマスに一度も入らない"), WallFrames, 0);
+	TestTrue(TEXT("仲間は奥の部屋の主人公のそば（2 マス＝16m 以内）まで来る"), FarthestM <= 16.0);
+
+	// 比べ：並びを渡さなければ、まっすぐ向かって壁を通り抜ける。
+	Units->SetDungeons({});
+	Walk(30.f, WallFrames, FarthestM);
+	AddInfo(FString::Printf(TEXT("並びを渡さない：壁のマスにいたコマ %d"), WallFrames));
+	TestTrue(TEXT("並びを渡さないと、仲間は壁を通り抜ける（試験が見分けられる）"), WallFrames > 0);
 
 	Wrapper.ForwardErrorMessages(this);
 	Wrapper.DestroyTestWorld(true);

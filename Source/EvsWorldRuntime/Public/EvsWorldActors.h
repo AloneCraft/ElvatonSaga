@@ -6,6 +6,8 @@
 #include "EvsTerrain.h"
 #include "EvsMapImport.h"
 #include "EvsWorldDoc.h"
+class UStaticMesh;
+
 #include "EvsWorldActors.generated.h"
 
 class UDynamicMeshComponent;
@@ -179,10 +181,18 @@ public:
 	// 底面の中心がアクターの位置。SizeM は (奥行, 幅, 高さ)。正面（扉の面）はローカルの +X 側。
 	void BuildBuilding(const FVector& SizeM, const FEvsBuildingShape& Shape, const FLinearColor& Color);
 
-	// 植生のタイル（06_UEへの反映.md「植生」）。木と低木を、それぞれ階層つきのインスタンスの部品で並べる。位置は世界座標［cm］。
-	// 【暫定】見た目はエンジンの基本形（木＝円錐、低木＝球）を色付けしたもの。購入素材（Fab、DEC-120）が入ったら差し替える。
-	// 木は衝突あり、低木は衝突なし。
-	void BuildVegetation(const TArray<FTransform>& Trees, const TArray<FTransform>& Shrubs);
+	// 植生のタイル（06_UEへの反映.md「植生」）。層（同じ素材の植生の集まり）ごとに、階層つきのインスタンスの部品で並べる。位置は世界座標［cm］。
+	// 素材と当たりは反映の側が決める（木・岩・倒木は当たりあり、低木・下草は当たりなし）。bTint は基本形に色を付けるとき。
+	struct FVegLayer
+	{
+		FName Name;
+		TObjectPtr<UStaticMesh> Mesh;
+		TArray<FTransform> Instances;
+		bool bCollision = false;
+		bool bTint = false;
+		FLinearColor Color = FLinearColor::White;
+	};
+	void BuildVegetation(const TArray<FVegLayer>& InLayers);
 
 	UPROPERTY(VisibleAnywhere, Category = "Evs") TObjectPtr<UDynamicMeshComponent> MeshComponent;
 };

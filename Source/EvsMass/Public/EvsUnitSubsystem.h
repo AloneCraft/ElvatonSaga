@@ -8,6 +8,7 @@
 #include "Mass/ExternalSubsystemTraits.h"
 #include "EvsMassTypes.h"
 #include "EvsBehavior.h"
+#include "EvsDungeon.h"
 #include <atomic>
 #include "EvsUnitSubsystem.generated.h"
 
@@ -415,6 +416,10 @@ public:
 	// 「まほう」のコマンド（原作の「魔法を使え／なにもつかわない」。DEC-177）：偽なら味方は魔法を唱えない。
 	void SetAllySpellsAllowed(bool bAllowed) { bAllySpellsAllowed = bAllowed; }
 	bool AreAllySpellsAllowed() const { return bAllySpellsAllowed; }
+	// ダンジョンの並び（世界に置いた位置つき。利用者の決定「洞窟だけ道をたどる」）：この中と出入りでは、仲間と敵が歩けるマスをたどり、壁のマスへ入らない。
+	// ゲームスレッドで、人物の処理が動いていないときに呼ぶ（場面を組み立てるとき）。
+	void SetDungeons(const TArray<FEvsDungeonLayout>& InDungeons) { Dungeons = InDungeons; }
+	const TArray<FEvsDungeonLayout>& GetDungeons() const { return Dungeons; }
 	// 単位の人物ID（名簿の人。敵や、もういない単位は 0）。倒した人に経験値を配るときに使う（DEC-174）。
 	int32 GetUnitPersonId(int32 UnitId) const;
 	// 人物ID から、いま生きている単位の番号を引く（保存・読み込みや作り直しのあとに、名簿の人を実体へ結び直すため。仕様書 19.02.02）。
@@ -449,6 +454,7 @@ public:
 	// ---- 人物の処理（Processor）だけが使う ----
 	FEvsSpatialHash SpatialHash;
 	uint64 SpatialHashFrame = 0;
+	TArray<FEvsDungeonLayout> Dungeons;
 	TArray<FEvsDamageRequest> DamageRequests;
 	TArray<FEvsHealRequest> HealRequests;
 	TArray<FEvsSupportRequest> SupportRequests;

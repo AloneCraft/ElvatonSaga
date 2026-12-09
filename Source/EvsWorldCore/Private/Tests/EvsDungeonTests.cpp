@@ -202,6 +202,48 @@ bool FEvsDungeonPlaceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 洞窟の中の道：仲間と敵は壁を通り抜けず、歩けるマスをたどる。外とは入口を通って出入りする（利用者の決定「洞窟だけ道をたどる」）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonPathTest, "Evs.Core.Dungeon.Path", EvsDunTestFlags)
+bool FEvsDungeonPathTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonLayout L = EvsDunTestMake({
+		TEXT("#######"),
+		TEXT("#..#..#"),
+		TEXT("#..#..#"),
+		TEXT("#+###+#"),
+		TEXT("#+++++#"),
+		TEXT("###E###") });
+	L.CellM = 8.0;
+	auto C = [&L](int32 X, int32 Y) { return EvsDungeon::CellCenterM(L, FIntPoint(X, Y)); };
+	auto Is = [](const FVector2D& A, const FVector2D& B) { return A.Equals(B, 1e-6); };
+
+	TestTrue(TEXT("並びの中"), EvsDungeon::ContainsM(L, C(3, 3)));
+	TestFalse(TEXT("入口の 1 マス外は並びの外"), EvsDungeon::ContainsM(L, C(3, 6)));
+	TestTrue(TEXT("西の部屋から東の部屋へは、壁を抜けずに南の通路へ"), Is(EvsDungeon::NextWaypointM(L, C(1, 1), C(5, 1)), C(1, 2)));
+	TestTrue(TEXT("通路の途中は、次の通路のマスへ"), Is(EvsDungeon::NextWaypointM(L, C(2, 4), C(5, 1)), C(3, 4)));
+	const FVector2D Near = C(1, 1) + FVector2D(1.0, 1.0);
+	TestTrue(TEXT("同じマスなら、目標へまっすぐ"), Is(EvsDungeon::NextWaypointM(L, C(1, 1), Near), Near));
+	TestTrue(TEXT("目標が壁なら、いちばん近い床（同じ近さなら行・列の小さい方）へ"), Is(EvsDungeon::NextWaypointM(L, C(1, 1), C(3, 1)), C(2, 1)));
+	const FVector2D FarSouth = C(3, 5) + FVector2D(-100.0, 30.0);
+	TestTrue(TEXT("中から外へは、まず入口へ向かう"), Is(EvsDungeon::NextWaypointM(L, C(1, 1), FarSouth), C(1, 2)));
+	TestTrue(TEXT("入口に着いたら、入口の 1 マス外へ"), Is(EvsDungeon::NextWaypointM(L, C(3, 5), FarSouth), C(3, 6)));
+	TestTrue(TEXT("外から中へは、入口の 1 マス外へ寄る"), Is(EvsDungeon::NextWaypointM(L, FarSouth, C(5, 1)), C(3, 6)));
+	TestTrue(TEXT("入口の 1 マス外に着いたら、入口へ"), Is(EvsDungeon::NextWaypointM(L, C(3, 6) + FVector2D(1.0, 0.0), C(5, 1)), C(3, 5)));
+	const FVector2D Away = FarSouth + FVector2D(0.0, 200.0);
+	TestTrue(TEXT("両方とも外なら、目標へまっすぐ"), Is(EvsDungeon::NextWaypointM(L, FarSouth, Away), Away));
+	TestTrue(TEXT("壁の中にいたら、近い床へ出る"), Is(EvsDungeon::NextWaypointM(L, C(3, 2), C(1, 1)), C(2, 2)));
+
+	// 壁で止まる：壁のマスへは入らない。斜めなら壁に沿って滑る。
+	auto CellOf = [&L](const FVector2D& P) { return EvsDungeon::CellAtM(L, P); };
+	TestTrue(TEXT("東の壁へまっすぐ進んでも、壁のマスへ入らない"), EvsDungeon::CellAt(L, CellOf(EvsDungeon::ClampMoveM(L, C(2, 1), C(3, 1))).X, CellOf(EvsDungeon::ClampMoveM(L, C(2, 1), C(3, 1))).Y) != EvsDungeon::Wall);
+	const FVector2D Slide = EvsDungeon::ClampMoveM(L, C(2, 1), C(2, 1) + FVector2D(-4.0, 6.0));
+	TestTrue(TEXT("南東へ進むと、東の壁に沿って南へ滑る"), Is(Slide, C(2, 1) + FVector2D(-4.0, 0.0)));
+	TestTrue(TEXT("床から床へは、そのまま動く"), Is(EvsDungeon::ClampMoveM(L, C(1, 1), C(1, 2)), C(1, 2)));
+	TestTrue(TEXT("外から壁のマスへは入らない"), Is(EvsDungeon::ClampMoveM(L, C(0, 6), C(0, 5)), C(0, 6)));
+	TestTrue(TEXT("壁の中から出る動きは止めない"), Is(EvsDungeon::ClampMoveM(L, C(3, 2), C(2, 2)), C(2, 2)));
+	return true;
+}
+
 // 保存して読み込むと同じ並び（指紋が同じ）。種や行が違えば指紋が変わる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonJsonTest, "Evs.Core.Dungeon.Json", EvsDunTestFlags)
 bool FEvsDungeonJsonTest::RunTest(const FString& Parameters)

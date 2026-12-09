@@ -1,5 +1,9 @@
-// 植生（G9）と、植生の干渉の規則（CHK-11）の試験。ワールドに触れない。
+// PCG で置いた植生（EvsPcgVegetation）が世界の決まり（G9 の立たない条件と森の濃さ）を守るかと、植生の干渉の規則（CHK-11）の試験。
+// もとは前の決まり（G9 のマス目の抽選）の試験で、置き場所を PCG に任せた（利用者の決定 2026-12-08）ので、同じ確かめを PCG の結果にかける。
+// エディターのワールドで PCG を動かす。ファイルとレベルには触れない。
 #include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
+#include "EvsPcgVegetation.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
 #include "EvsVegetation.h"
@@ -8,7 +12,19 @@
 
 namespace
 {
-	const EAutomationTestFlags EvsVegTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+	const EAutomationTestFlags EvsVegTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
+
+	// PCG で世界全体を作る。作れなければ誤りを試験へ出して空を返す。
+	FEvsVegetation EvsVegPcgBuild(FAutomationTestBase& Test, UWorld* World, const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
+	{
+		FEvsVegetation Out;
+		FString Error;
+		if (!EvsPcgVegetation::GenerateWorld(World, MakeShared<EvsVegetation::FRules>(Doc, Plan, Terrain), Doc.World.Seed, Out, Error))
+		{
+			Test.AddError(FString::Printf(TEXT("PCG で植生を作れません：%s"), *Error));
+		}
+		return Out;
+	}
 
 	bool EvsVegSameInstance(const FEvsVegInstance& A, const FEvsVegInstance& B)
 	{
@@ -17,7 +33,7 @@ namespace
 
 	bool EvsVegSameTiles(const FEvsVegetation& A, const FEvsVegetation& B)
 	{
-		if (A.Tiles.Num() != B.Tiles.Num() || A.TreeCount != B.TreeCount || A.ShrubCount != B.ShrubCount)
+		if (A.Tiles.Num() != B.Tiles.Num() || A.TreeCount != B.TreeCount || A.ShrubCount != B.ShrubCount || A.PropCount != B.PropCount)
 		{
 			return false;
 		}
@@ -153,9 +169,15 @@ namespace
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsVegetationBasicTest, "Evs.Core.Vegetation.Basic", EvsVegTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsVegetationBasicTest, "Evs.Editor.PcgVegetation.Basic", EvsVegTestFlags)
 bool FEvsVegetationBasicTest::RunTest(const FString& Parameters)
 {
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("エディターのワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Editor)))
+	{
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
 	const FEvsWorldDoc Doc = EvsVegMakeDoc();
 	FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	// 町の外に手で置いた建物（濃い森の中）を足す。建物の周り 3m に植生が立たないことを確かめるため。
@@ -175,28 +197,31 @@ bool FEvsVegetationBasicTest::RunTest(const FString& Parameters)
 	const FEvsGenTerrain Terrain(Doc.MakeTerrainSampler(), Plan);
 	TestTrue(TEXT("試験の前提：山の頂上は 500m 以上"), Terrain.HeightM(500.0, 500.0) >= EvsVegetation::MaxHeightM);
 
-	const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+	const FEvsVegetation Veg = EvsVegPcgBuild(*this, World, Doc, Plan, Terrain);
 	TestTrue(TEXT("木が立つ"), Veg.TreeCount > 0);
 	TestTrue(TEXT("低木が立つ"), Veg.ShrubCount > 0);
+	TestTrue(TEXT("小物（岩・倒木・下草）が立つ"), Veg.PropCount > 0);
 
 	// 同じ入力からは同じ結果。
-	TestTrue(TEXT("2 回作った結果が一致する"), EvsVegSameTiles(Veg, EvsVegetation::Build(Doc, Plan, Terrain)));
+	TestTrue(TEXT("2 回作った結果が一致する"), EvsVegSameTiles(Veg, EvsVegPcgBuild(*this, World, Doc, Plan, Terrain)));
 
-	// Build は、全タイルの BuildTile の合併と同じ。
+	// 世界全体は、全タイルを 1 つずつ作ったものの合併と同じ（タイルだけを作り直しても周りと食い違わない）。
 	{
 		FEvsVegetation Union;
 		bool bInTile = true;
+		const TSharedRef<const EvsVegetation::FRules> Rules = MakeShared<EvsVegetation::FRules>(Doc, Plan, Terrain);
 		const int32 Half = FMath::FloorToInt32(Doc.World.SizeM * 0.5 / EvsVegetation::TileM);
 		for (int32 TX = -Half; TX <= Half; ++TX)
 		{
 			for (int32 TY = -Half; TY <= Half; ++TY)
 			{
 				TArray<FEvsVegInstance> Local;
-				EvsVegetation::BuildTile(Doc, Plan, Terrain, FIntPoint(TX, TY), Local);
+				FString Error;
+				EvsPcgVegetation::GenerateTile(World, Rules, Doc.World.Seed, FIntPoint(TX, TY), Local, Error);
 				for (const FEvsVegInstance& Instance : Local)
 				{
 					bInTile &= FMath::FloorToInt32(Instance.PosM.X / EvsVegetation::TileM) == TX && FMath::FloorToInt32(Instance.PosM.Y / EvsVegetation::TileM) == TY;
-					(Instance.Kind == 0 ? Union.TreeCount : Union.ShrubCount) += 1;
+					(Instance.Kind == EvsVegetation::KindTree ? Union.TreeCount : Instance.Kind == EvsVegetation::KindShrub ? Union.ShrubCount : Union.PropCount) += 1;
 				}
 				if (Local.Num() > 0)
 				{
@@ -204,8 +229,8 @@ bool FEvsVegetationBasicTest::RunTest(const FString& Parameters)
 				}
 			}
 		}
-		TestTrue(TEXT("BuildTile の植生は、そのタイルの中にある"), bInTile);
-		TestTrue(TEXT("Build == 全タイルの BuildTile の合併"), EvsVegSameTiles(Veg, Union));
+		TestTrue(TEXT("タイルごとの植生は、そのタイルの中にある"), bInTile);
+		TestTrue(TEXT("世界全体 == 全タイルの合併"), EvsVegSameTiles(Veg, Union));
 	}
 
 	TArray<FEvsVegInstance> Trees;
@@ -307,6 +332,15 @@ bool FEvsVegetationBasicTest::RunTest(const FString& Parameters)
 		{
 			Check(Shrub);
 		}
+		for (uint8 Kind = EvsVegetation::KindRock; Kind < EvsVegetation::KindCount; ++Kind)
+		{
+			TArray<FEvsVegInstance> Props;
+			EvsVegCollect(Veg, Kind, Props);
+			for (const FEvsVegInstance& Prop : Props)
+			{
+				Check(Prop);
+			}
+		}
 		TestEqual(TEXT("町の半径 + 10m 以内に立たない"), BadTown, 0);
 		TestEqual(TEXT("街道の中心線から 幅/2 + 4m 以内に立たない"), BadHighway, 0);
 		TestEqual(TEXT("川の中心線から 幅/2 + 2m 以内に立たない"), BadRiver, 0);
@@ -318,7 +352,7 @@ bool FEvsVegetationBasicTest::RunTest(const FString& Parameters)
 
 	// CHK-11：生成した結果には違反が無い。悪い 1 本を足すと見つかる。
 	{
-		TestEqual(TEXT("Build の結果に違反は無い"), EvsVegetation::FindViolations(Doc, Plan, Terrain, Veg).Num(), 0);
+		TestEqual(TEXT("PCG の結果に違反は無い"), EvsVegetation::FindViolations(Doc, Plan, Terrain, Veg).Num(), 0);
 		TestEqual(TEXT("Terrain を渡さない版も同じ"), EvsVegetation::FindViolations(Doc, Plan, Veg).Num(), 0);
 
 		const auto Inject = [&](const FVector2D& P, uint8 Kind)
@@ -356,7 +390,7 @@ bool FEvsVegetationBasicTest::RunTest(const FString& Parameters)
 		Sea.Terrain.SeaLevelM = 20.0;
 		const FEvsGenPlan SeaPlan = EvsWorldGen::BuildPlan(Sea);
 		const FEvsGenTerrain SeaTerrain(Sea.MakeTerrainSampler(), SeaPlan);
-		const FEvsVegetation SeaVeg = EvsVegetation::Build(Sea, SeaPlan, SeaTerrain);
+		const FEvsVegetation SeaVeg = EvsVegPcgBuild(*this, World, Sea, SeaPlan, SeaTerrain);
 		TestTrue(TEXT("海があると植生が減る"), SeaVeg.TotalCount() < Veg.TotalCount());
 		TestTrue(TEXT("海があっても植生は残る"), SeaVeg.TotalCount() > 0);
 		int32 InSea = 0;
@@ -371,13 +405,20 @@ bool FEvsVegetationBasicTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("海の世界でも違反は無い"), EvsVegetation::FindViolations(Sea, SeaPlan, SeaTerrain, SeaVeg).Num(), 0);
 	}
 
+	Wrapper.DestroyTestWorld(true);
 	return true;
 }
 
 // 地図画像から作った世界（森の楕円が無い）：分類が Forest の所が森、Sea・Lake には立たない。
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsVegetationMaskTest, "Evs.Core.Vegetation.Mask", EvsVegTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsVegetationMaskTest, "Evs.Editor.PcgVegetation.Mask", EvsVegTestFlags)
 bool FEvsVegetationMaskTest::RunTest(const FString& Parameters)
 {
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("エディターのワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Editor)))
+	{
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
 	using C = EEvsTerrainClass;
 	const int32 Size = 64;	// 1024m の世界で 1 画素 16m
 	TSharedPtr<FEvsTerrainMask> Mask = MakeShared<FEvsTerrainMask>();
@@ -410,9 +451,9 @@ bool FEvsVegetationMaskTest::RunTest(const FString& Parameters)
 
 	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	const FEvsGenTerrain Terrain(Doc.MakeTerrainSampler(), Plan);
-	const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+	const FEvsVegetation Veg = EvsVegPcgBuild(*this, World, Doc, Plan, Terrain);
 	TestTrue(TEXT("植生が立つ"), Veg.TotalCount() > 0);
-	TestTrue(TEXT("2 回作った結果が一致する"), EvsVegSameTiles(Veg, EvsVegetation::Build(Doc, Plan, Terrain)));
+	TestTrue(TEXT("2 回作った結果が一致する"), EvsVegSameTiles(Veg, EvsVegPcgBuild(*this, World, Doc, Plan, Terrain)));
 
 	const double Cell = Doc.World.SizeM / static_cast<double>(Size);
 	const auto ClassAt = [&](const FVector2D& P)
@@ -447,6 +488,7 @@ bool FEvsVegetationMaskTest::RunTest(const FString& Parameters)
 	const double PlainDensity = static_cast<double>(InPlain) / PlainPixels;
 	TestTrue(FString::Printf(TEXT("分類が Forest の所は、平地よりずっと濃い（森 %.2f / 平地 %.3f 本/画素）"), ForestDensity, PlainDensity), ForestDensity > 5.0 * PlainDensity);
 	TestEqual(TEXT("違反は無い"), EvsVegetation::FindViolations(Doc, Plan, Terrain, Veg).Num(), 0);
+	Wrapper.DestroyTestWorld(true);
 	return true;
 }
 

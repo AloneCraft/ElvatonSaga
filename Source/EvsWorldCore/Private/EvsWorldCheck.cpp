@@ -1378,16 +1378,7 @@ namespace EvsWorldCheckImpl
 		const FEvsGenTerrain Final(Ctx.Base, Ctx.Plan);	// 最終の高さ（川・町のならし・段・街道）
 		CheckBuildingPads(Ctx, Final, Out);
 		CheckEntranceSlopes(Ctx, Final, Out);
-		// CHK-11 植生の干渉：植生（G9）を作り、立たない条件の範囲に 1 本も無いかを、結果の側から確かめ直す。
-		{
-			const double VegStart = FPlatformTime::Seconds();
-			const FEvsVegetation Veg = EvsVegetation::Build(Doc, Ctx.Plan, Final);
-			for (const FString& Message : EvsVegetation::FindViolations(Doc, Ctx.Plan, Final, Veg))
-			{
-				AddIssue(Out, TEXT("CHK-11"), EEvsCheckSeverity::Error, TEXT("VEG"), {}, Message, nullptr);
-			}
-			UE_LOG(LogEvsCore, Log, TEXT("CHK-11：植生 %d 本を %.2f 秒で作って確かめた"), Veg.TotalCount(), FPlatformTime::Seconds() - VegStart);
-		}
+		// CHK-11 植生の干渉は、置き場所を PCG がエディターで決めるので、反映したあとに置かれた植生を読んで確かめる（EvsWorldApplier::CheckApplied）。
 		const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Doc, Ctx.Plan, Final);
 		// 前の検査がもう誤りにした対象（経路の無い接続、町の外の建物、入口がふさがれた建物など）は、原因の方で直すので重ねて出さない。
 		auto AlreadyError = [&Out](const FString& Id)

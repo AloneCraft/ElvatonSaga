@@ -1,4 +1,5 @@
 #include "EvsWorldApplier.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
@@ -8,6 +9,7 @@
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "EvsVegetation.h"
+#include "EvsPcgVegetation.h"
 #include "EvsWorldActors.h"
 #include "EvsTerrainPaint.h"
 #include "EvsWorldEditorSubsystem.h"
@@ -712,16 +714,19 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			++Result.Buildings;
 		}
 	}
-	// 植生（G9）：256m のタイルごとに 1 つ。【暫定】見た目は基本形（BuildVegetation の注を参照）。
+	// 植生と小物：256m のタイルごとに 1 つ。置き場所は PCG（EvsPcgVegetation。利用者の決定「全部 PCG に任せる」）、見た目は MAE Beech Forest の素材。
 	{
-		// 増分のときは、汚れ範囲のタイルだけを作る（升目だけで決まるので、周りと矛盾しない）。
+		// 増分のときは、汚れ範囲のタイルだけを作る（タイルの種はタイルの番号で決まるので、周りと矛盾しない）。
+		const TSharedRef<const EvsVegetation::FRules> VegRules = MakeShared<EvsVegetation::FRules>(Doc, Plan, Terrain);
 		FEvsVegetation Veg;
+		FString VegError;
+		bool bVegOk = true;
 		if (Dirty)
 		{
 			for (const FIntPoint& Tile : Dirty->Tiles)
 			{
 				TArray<FEvsVegInstance> List;
-				EvsVegetation::BuildTile(Doc, Plan, Terrain, Tile, List);
+				bVegOk = bVegOk && EvsPcgVegetation::GenerateTile(World, VegRules, Doc.World.Seed, Tile, List, VegError);
 				if (List.Num() > 0)
 				{
 					Veg.Tiles.Add(Tile, MoveTemp(List));
@@ -730,7 +735,13 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		}
 		else
 		{
-			Veg = EvsVegetation::Build(Doc, Plan, Terrain);
+			bVegOk = EvsPcgVegetation::GenerateWorld(World, VegRules, Doc.World.Seed, Veg, VegError);
+		}
+		if (!bVegOk)
+		{
+			Result.Error = FString::Printf(TEXT("植生を PCG で作れませんでした：%s"), *VegError);
+			Result.ActorSeconds = FPlatformTime::Seconds() - ActorStart;
+			return Result;
 		}
 		TArray<FIntPoint> TileKeys;
 		Veg.Tiles.GetKeys(TileKeys);
@@ -738,31 +749,12 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		for (const FIntPoint& Key : TileKeys)
 		{
 			const TArray<FEvsVegInstance>& List = Veg.Tiles.FindChecked(Key);
-			TArray<FTransform> Trees;
-			TArray<FTransform> Shrubs;
-			for (const FEvsVegInstance& V : List)
-			{
-				const double Z = Terrain.HeightM(V.PosM.X, V.PosM.Y);
-				const FRotator Rot(0.0, V.YawDeg, 0.0);
-				if (V.Kind == 0)
-				{
-					// 木：高さ 8m・幅 4m の円錐（基本形は 1m の大きさで、中心が原点）。
-					const FVector Scale(4.0 * V.Scale, 4.0 * V.Scale, 8.0 * V.Scale);
-					Trees.Add(FTransform(Rot, FVector(V.PosM.X * 100.0, V.PosM.Y * 100.0, (Z + 4.0 * V.Scale) * 100.0), Scale));
-				}
-				else
-				{
-					// 低木：直径 1.2m の球の下半分を地面に埋める。
-					const FVector Scale(1.2 * V.Scale);
-					Shrubs.Add(FTransform(Rot, FVector(V.PosM.X * 100.0, V.PosM.Y * 100.0, Z * 100.0), Scale));
-				}
-			}
 			const FString TileId = FString::Printf(TEXT("VEG_%d_%d"), Key.X, Key.Y);
 			if (AEvsGeneratedActor* Actor = SpawnGenerated(World, TileId, TEXT("VegetationTile"), Result.PlanHash, FVector::ZeroVector, 0.0))
 			{
-				Actor->BuildVegetation(Trees, Shrubs);
+				Actor->BuildVegetation(EvsPcgVegetation::MakeLayers(List, [&Terrain](const FVector2D& P) { return Terrain.HeightM(P.X, P.Y); }));
 				++Result.VegetationTiles;
-				Result.VegetationInstances += Trees.Num() + Shrubs.Num();
+				Result.VegetationInstances += List.Num();
 			}
 		}
 	}
@@ -919,22 +911,52 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 	for (const FEvsGenBridge& B : Plan.Bridges) { Expected.Add(B.Id, 0); }
 	for (const FEvsGenPlaza& P : Plan.Plazas) { Expected.Add(P.TownId + TEXT("/plaza"), 0); }
 	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
-	{
-		const FEvsVegetation Veg = EvsVegetation::Build(Doc, Plan, Terrain);
-		for (const TPair<FIntPoint, TArray<FEvsVegInstance>>& Pair : Veg.Tiles)
-		{
-			if (Pair.Value.Num() > 0)
-			{
-				Expected.Add(FString::Printf(TEXT("VEG_%d_%d"), Pair.Key.X, Pair.Key.Y), 0);
-			}
-		}
-	}
 	TArray<FString> Orphans;
+	TMap<FString, int32> VegCounts;
+	FEvsVegetation PlacedVeg;
 	for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
 	{
 		if (It->SemanticId == TEXT("SEA"))
 		{
 			continue;	// 仮の水面（計画の要素ではない）
+		}
+		if (It->SemanticId.StartsWith(TEXT("VEG_")))
+		{
+			// 植生のタイルの持ち主は、世界の中の 256m のタイル（置き場所は PCG が決めるので、計画からは数を求めない）。1 つのタイルに 1 つまで。
+			FIntPoint Tile;
+			TArray<FString> Parts;
+			It->SemanticId.RightChop(4).ParseIntoArray(Parts, TEXT("_"));
+			const double Half = Doc.World.SizeM * 0.5;
+			const int32 TileMin = FMath::FloorToInt32(-Half / EvsVegetation::TileM);
+			const int32 TileMax = FMath::FloorToInt32(Half / EvsVegetation::TileM);
+			const bool bParsed = Parts.Num() == 2 && Parts[0].IsNumeric() && Parts[1].IsNumeric();
+			Tile = bParsed ? FIntPoint(FCString::Atoi(*Parts[0]), FCString::Atoi(*Parts[1])) : FIntPoint::ZeroValue;
+			if (!bParsed || Tile.X < TileMin || Tile.X > TileMax || Tile.Y < TileMin || Tile.Y > TileMax)
+			{
+				Orphans.Add(It->SemanticId);
+			}
+			else if (++VegCounts.FindOrAdd(It->SemanticId) == 2)
+			{
+				Add(TEXT("CHK-U2"), It->SemanticId, FString::Printf(TEXT("植生のタイル %s の生成物が 2 個以上あります（1 個のはず）"), *It->SemanticId), nullptr);
+			}
+			// CHK-11 植生の干渉：置かれた植生を読み、立たない範囲に 1 本も無いかを確かめる。種類は層の名前（Veg_<種類>_<素材>）から。
+			TArray<FEvsVegInstance>& List = PlacedVeg.Tiles.FindOrAdd(Tile);
+			It->ForEachComponent<UInstancedStaticMeshComponent>(false, [&List](UInstancedStaticMeshComponent* Component)
+			{
+				TArray<FString> NameParts;
+				Component->GetName().ParseIntoArray(NameParts, TEXT("_"));
+				const uint8 Kind = NameParts.Num() >= 2 && NameParts[0] == TEXT("Veg") ? static_cast<uint8>(FCString::Atoi(*NameParts[1])) : 0;
+				for (int32 Index = 0; Index < Component->GetInstanceCount(); ++Index)
+				{
+					FTransform T;
+					Component->GetInstanceTransform(Index, T, /*bWorldSpace=*/true);
+					FEvsVegInstance V;
+					V.PosM = FVector2D(T.GetLocation().X * 0.01, T.GetLocation().Y * 0.01);
+					V.Kind = Kind;
+					List.Add(V);
+				}
+			});
+			continue;
 		}
 		if (int32* Count = Expected.Find(It->SemanticId))
 		{
@@ -944,6 +966,10 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 		{
 			Orphans.Add(It->SemanticId);
 		}
+	}
+	for (const FString& Message : EvsVegetation::FindViolations(Doc, Plan, Terrain, PlacedVeg))
+	{
+		Add(TEXT("CHK-11"), TEXT("VEG"), Message, nullptr);
 	}
 	Orphans.Sort();
 	for (const FString& Id : Orphans)

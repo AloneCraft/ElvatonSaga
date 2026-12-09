@@ -1,7 +1,8 @@
 #include "EvsVegetation.h"
 #include "EvsRng.h"
 
-// 植生（G9）。仕様：仕様書/実装仕様/M1_レベルエディター/03_生成規則.md「G9 植生」、04_自動整合と検査.md の CHK-11。
+// 植生の世界の決まり（G9 の立たない条件と森の濃さ）と、植生の干渉の検査（CHK-11）。置き場所は PCG が決める（EvsPcgVegetation。DEC-288）。
+// 仕様：仕様書/実装仕様/M1_レベルエディター/03_生成規則.md「G9 植生」、04_自動整合と検査.md の CHK-11。
 
 namespace
 {
@@ -113,9 +114,10 @@ namespace
 	public:
 		FEvsVegContext(const FEvsWorldDoc& InDoc, const FEvsGenPlan& InPlan, const FEvsGenTerrain& InTerrain);
 
-		void BuildTile(FIntPoint Tile, TArray<FEvsVegInstance>& Out, int32* OutTrees = nullptr, int32* OutShrubs = nullptr) const;
 		EEvsVegWhy Reason(const FVector2D& P) const;
 		double HalfM() const { return Half; }
+		double KeepProbability(const FVector2D& P, uint8 Kind) const;
+		double HeightM(const FVector2D& P) const { return Terrain.HeightM(P.X, P.Y); }
 
 	private:
 		static constexpr double GridM = 64.0;
@@ -126,15 +128,11 @@ namespace
 		bool ForestValue(double X, double Y, bool bNeedValue, double& OutValue) const;
 		EEvsTerrainClass MaskClassAt(double X, double Y) const;
 		bool GeometryBlocks(const FVector2D& P, EEvsVegWhy& OutWhy) const;
-		void EmitKind(FIntPoint Tile, uint8 Kind, TArray<FEvsVegInstance>& Out, int32& Count) const;
 
 		const FEvsWorldDoc& Doc;
 		const FEvsGenPlan& Plan;
 		const FEvsGenTerrain& Terrain;
 		double Half = 0.0;
-		uint64 Seed = 0;
-		uint64 TreeTag = 0;
-		uint64 ShrubTag = 0;
 
 		TArray<FEvsVegForest> Forests;
 		const FEvsTerrainMask* Mask = nullptr;
@@ -156,9 +154,6 @@ namespace
 		, Terrain(InTerrain)
 	{
 		Half = Doc.World.SizeM * 0.5;
-		Seed = static_cast<uint64>(Doc.World.Seed);
-		TreeTag = EvsRng::HashString(TEXT("tree"));
-		ShrubTag = EvsRng::HashString(TEXT("shrub"));
 		SeaLevelM = Doc.Terrain.SeaLevelM;
 
 		for (const FEvsForestDef& Def : Doc.Sketch.Forests)
@@ -417,99 +412,78 @@ namespace
 		return EEvsVegWhy::None;
 	}
 
-	void FEvsVegContext::EmitKind(FIntPoint Tile, uint8 Kind, TArray<FEvsVegInstance>& Out, int32& Count) const
+	double FEvsVegContext::KeepProbability(const FVector2D& P, uint8 Kind) const
 	{
-		const bool bTree = Kind == 0;
-		const double CellM = bTree ? EvsVegetation::TreeCellM : EvsVegetation::ShrubCellM;
-		const uint64 Tag = bTree ? TreeTag : ShrubTag;
-		const double X0 = Tile.X * EvsVegetation::TileM;
-		const double Y0 = Tile.Y * EvsVegetation::TileM;
-		const double X1 = X0 + EvsVegetation::TileM;
-		const double Y1 = Y0 + EvsVegetation::TileM;
-		const int32 I0 = FMath::FloorToInt32(X0 / CellM);
-		const int32 I1 = FMath::FloorToInt32(X1 / CellM);
-		const int32 J0 = FMath::FloorToInt32(Y0 / CellM);
-		const int32 J1 = FMath::FloorToInt32(Y1 / CellM);
-		for (int32 I = I0; I <= I1; ++I)
+		const EvsVegetation::FKindRule& Rule = EvsVegetation::KindRule(Kind);
+		double ForestDensityValue = 0.0;
+		const bool bInForest = ForestValue(P.X, P.Y, Kind == EvsVegetation::KindTree, ForestDensityValue);
+		if (Kind == EvsVegetation::KindTree)
 		{
-			for (int32 J = J0; J <= J1; ++J)
-			{
-				const uint64 H = EvsRng::Hash(Seed, Tag, static_cast<uint64>(static_cast<uint32>(I)), static_cast<uint64>(static_cast<uint32>(J)));
-				const double PX = (I + EvsRng::Unit(EvsRng::Mix(H + 1))) * CellM;
-				const double PY = (J + EvsRng::Unit(EvsRng::Mix(H + 2))) * CellM;
-				// 升目の位置は、実際の位置でタイルへ分ける（升目がタイルをまたいでも、ちょうど 1 つのタイルに入る）。
-				if (PX < X0 || PX >= X1 || PY < Y0 || PY >= Y1 || FMath::Abs(PX) > Half || FMath::Abs(PY) > Half)
-				{
-					continue;
-				}
-				// 安い判定（確率の抽選）を先にする。
-				double ForestDensityValue = 0.0;
-				const bool bInForest = ForestValue(PX, PY, bTree, ForestDensityValue);
-				const double Probability = bTree
-					? (bInForest ? FMath::Max(ForestDensityValue, EvsVegetation::OutsideTreeProbability) : EvsVegetation::OutsideTreeProbability)	// 森の縁で森の外より薄くしない（DEC-126）
-					: (bInForest ? EvsVegetation::InsideShrubProbability : EvsVegetation::OutsideShrubProbability);
-				if (EvsRng::Unit(H) >= Probability)
-				{
-					continue;
-				}
-				const FVector2D P(PX, PY);
-				if (Reason(P) != EEvsVegWhy::None)
-				{
-					continue;
-				}
-				FEvsVegInstance Instance;
-				Instance.PosM = P;
-				Instance.YawDeg = EvsRng::Unit(EvsRng::Mix(H + 3)) * 360.0;
-				Instance.Scale = (bTree ? 0.8 : 0.7) + EvsRng::Unit(EvsRng::Mix(H + 4)) * 0.5;
-				Instance.Kind = Kind;
-				Out.Add(Instance);
-				++Count;
-			}
+			return bInForest ? FMath::Max(ForestDensityValue, Rule.OutsideProbability) : Rule.OutsideProbability;	// 森の縁で森の外より薄くしない（DEC-126）
 		}
+		return bInForest ? Rule.InsideProbability : Rule.OutsideProbability;
 	}
 
-	void FEvsVegContext::BuildTile(FIntPoint Tile, TArray<FEvsVegInstance>& Out, int32* OutTrees, int32* OutShrubs) const
+}
+
+const EvsVegetation::FKindRule& EvsVegetation::KindRule(uint8 Kind)
+{
+	// 木と低木は G9 の値。小物は【仮】（利用者の決定 2026-12-08。原作の資料に無い）。
+	static const FKindRule Rules[KindCount] = {
+		{ TreeCellM, 0.0, OutsideTreeProbability, 0.8, 1.3 },
+		{ ShrubCellM, InsideShrubProbability, OutsideShrubProbability, 0.7, 1.2 },
+		{ 8.0, 0.04, 0.02, 0.6, 1.4 },
+		{ 10.0, 0.05, 0.0, 0.8, 1.2 },
+		{ 3.0, 0.20, 0.03, 0.7, 1.3 },
+	};
+	return Rules[FMath::Clamp<int32>(Kind, 0, KindCount - 1)];
+}
+
+const TCHAR* EvsVegetation::KindName(uint8 Kind)
+{
+	switch (Kind)
 	{
-		int32 Trees = 0;
-		int32 Shrubs = 0;
-		EmitKind(Tile, 0, Out, Trees);
-		EmitKind(Tile, 1, Out, Shrubs);
-		if (OutTrees != nullptr)
-		{
-			*OutTrees += Trees;
-		}
-		if (OutShrubs != nullptr)
-		{
-			*OutShrubs += Shrubs;
-		}
+	case KindTree: return TEXT("木");
+	case KindShrub: return TEXT("低木");
+	case KindRock: return TEXT("岩");
+	case KindLog: return TEXT("倒木");
+	case KindGroundPlant: return TEXT("下草");
+	default: return TEXT("植生");
 	}
 }
 
-FEvsVegetation EvsVegetation::Build(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
+struct EvsVegetation::FRules::FImpl
 {
-	FEvsVegetation Result;
-	const FEvsVegContext Context(Doc, Plan, Terrain);
-	const int32 TileMin = FMath::FloorToInt32(-Context.HalfM() / TileM);
-	const int32 TileMax = FMath::FloorToInt32(Context.HalfM() / TileM);
-	for (int32 TX = TileMin; TX <= TileMax; ++TX)
-	{
-		for (int32 TY = TileMin; TY <= TileMax; ++TY)
-		{
-			TArray<FEvsVegInstance> Local;
-			Context.BuildTile(FIntPoint(TX, TY), Local, &Result.TreeCount, &Result.ShrubCount);
-			if (Local.Num() > 0)
-			{
-				Result.Tiles.Add(FIntPoint(TX, TY), MoveTemp(Local));
-			}
-		}
-	}
-	return Result;
+	FImpl(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain) : Context(Doc, Plan, Terrain) {}
+	FEvsVegContext Context;
+};
+
+EvsVegetation::FRules::FRules(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
+	: Impl(MakeUnique<FImpl>(Doc, Plan, Terrain))
+{
 }
 
-void EvsVegetation::BuildTile(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain, FIntPoint Tile, TArray<FEvsVegInstance>& Out)
+EvsVegetation::FRules::~FRules() = default;
+
+FString EvsVegetation::FRules::BlockReason(const FVector2D& PosM) const
 {
-	const FEvsVegContext Context(Doc, Plan, Terrain);
-	Context.BuildTile(Tile, Out);
+	const EEvsVegWhy Why = Impl->Context.Reason(PosM);
+	return Why == EEvsVegWhy::None ? FString() : FString(EvsVegWhyText(Why));
+}
+
+double EvsVegetation::FRules::KeepProbability(const FVector2D& PosM, uint8 Kind) const
+{
+	return Impl->Context.KeepProbability(PosM, Kind);
+}
+
+double EvsVegetation::FRules::HeightM(const FVector2D& PosM) const
+{
+	return Impl->Context.HeightM(PosM);
+}
+
+double EvsVegetation::FRules::WorldHalfM() const
+{
+	return Impl->Context.HalfM();
 }
 
 TArray<FString> EvsVegetation::FindViolations(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain, const FEvsVegetation& Veg, int32 MaxReports)
@@ -535,7 +509,7 @@ TArray<FString> EvsVegetation::FindViolations(const FEvsWorldDoc& Doc, const FEv
 			if (Reports.Num() < MaxReports)
 			{
 				Reports.Add(FString::Printf(TEXT("植生が立たない範囲にある：%s（%.2f, %.2f）が %s に入っている（タイル %d, %d）"),
-					Instance.Kind == 0 ? TEXT("木") : TEXT("低木"), Instance.PosM.X, Instance.PosM.Y, EvsVegWhyText(Why), Key.X, Key.Y));
+					KindName(Instance.Kind), Instance.PosM.X, Instance.PosM.Y, EvsVegWhyText(Why), Key.X, Key.Y));
 			}
 		}
 	}

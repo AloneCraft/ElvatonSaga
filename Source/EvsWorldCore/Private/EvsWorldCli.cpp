@@ -729,16 +729,13 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Completed, Plan, Final);
 		Times->SetNumberField(TEXT("walkGridSeconds"), FPlatformTime::Seconds() - T0);
 		T0 = FPlatformTime::Seconds();
-		const FEvsVegetation Veg = EvsVegetation::Build(Completed, Plan, Final);
-		Times->SetNumberField(TEXT("vegetationSeconds"), FPlatformTime::Seconds() - T0);
-		T0 = FPlatformTime::Seconds();
 		const TArray<FEvsCheckIssue> Issues = EvsWorldCheck::Run(Completed, Plan);
 		Times->SetNumberField(TEXT("checkSeconds"), FPlatformTime::Seconds() - T0);
 		R.Report->SetObjectField(TEXT("times"), Times);
-		R.Report->SetNumberField(TEXT("vegetation"), Veg.TotalCount());
-		R.Messages.Add(FString::Printf(TEXT("世界 %s の所要時間：読み込み %.2f 秒・補完と計画 %.2f 秒・歩行格子 %.2f 秒・植生 %.2f 秒（%d 本）・検査 %.2f 秒"),
+		// 植生は PCG がエディターで置く（反映の所要時間に入る）ので、ここでは測らない。
+		R.Messages.Add(FString::Printf(TEXT("世界 %s の所要時間：読み込み %.2f 秒・補完と計画 %.2f 秒・歩行格子 %.2f 秒・検査 %.2f 秒"),
 			*WorldId, LoadSeconds, Times->GetNumberField(TEXT("completeAndPlanSeconds")), Times->GetNumberField(TEXT("walkGridSeconds")),
-			Times->GetNumberField(TEXT("vegetationSeconds")), Veg.TotalCount(), Times->GetNumberField(TEXT("checkSeconds"))));
+			Times->GetNumberField(TEXT("checkSeconds"))));
 		R.ExitCode = 0;
 		return R;
 	}
