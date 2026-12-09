@@ -1897,10 +1897,6 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameDialogueRulesTest, "Evs.Game.Rules.Dialogue", EvsGameTestFlags)
 bool FEvsGameDialogueRulesTest::RunTest(const FString& Parameters)
 {
-	TestEqual(TEXT("まだ話していなければ、最初の台詞"), EvsDialogue::NextLineIndex(-1, 3), 0);
-	TestEqual(TEXT("次の台詞へ進む"), EvsDialogue::NextLineIndex(0, 3), 1);
-	TestEqual(TEXT("最後の次は先頭へ戻る"), EvsDialogue::NextLineIndex(2, 3), 0);
-	TestEqual(TEXT("台詞がなければ -1"), EvsDialogue::NextLineIndex(-1, 0), -1);
 	TestEqual(TEXT("印の名前に「story.」が付く"), EvsDialogue::StoryFlagName(TEXT("met")), FName(TEXT("story.met")));
 	TestTrue(TEXT("印がなければ名前もない"), EvsDialogue::StoryFlagName(NAME_None).IsNone());
 	TestEqual(TEXT("物語の印だけを数える"), EvsDialogue::CountStoryFlags({ TEXT("story.a"), TEXT("chest.x"), TEXT("story.b") }), 2);
@@ -1974,14 +1970,17 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("断れる"), GameMode->DeclineQuestOffer(Message) && Flow->GetState().Screen == EEvsScreen::Playing);
 		TestTrue(TEXT("断っても、また話せば依頼が出る"), GameMode->Talk(TEXT("talker_a"), Speaker, Offer) && Flow->GetState().Screen == EEvsScreen::QuestOffer);
 		TestTrue(TEXT("受けられる"), GameMode->AcceptQuestOffer(Message));
-		// 受けた後は、ふだんの台詞が順に出る。
+		// 受けた後は、一回の会話でふだんの台詞を順に送る（DEC-291）。話し直すと先頭から。
+		double T = FPlatformTime::Seconds() + 10.0;
+		auto Next = [&]() { T += 10.0; GameMode->AdvanceDialogue(T); return GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) ? CurrentLine : FString(); };
 		GameMode->Talk(TEXT("talker_a"), Speaker, First);
 		TestTrue(TEXT("台詞は仮であることを示す"), First.StartsWith(TEXT("【仮】")));
-		GameMode->Talk(TEXT("talker_a"), Speaker, Second);
-		GameMode->Talk(TEXT("talker_a"), Speaker, Third);
+		Second = Next();
+		Third = Next();
+		TestNotEqual(TEXT("送ると次の台詞"), Second, First);
+		TestTrue(TEXT("3つの台詞を送り終えると閉じる"), Next().IsEmpty() && !GameMode->IsDialogueOpen());
 		GameMode->Talk(TEXT("talker_a"), Speaker, Fourth);
-		TestNotEqual(TEXT("2回目は次の台詞"), Second, First);
-		TestEqual(TEXT("台詞を一巡すると先頭へ戻る（3つの台詞）"), Fourth, First);
+		TestEqual(TEXT("話し直すと先頭から"), Fourth, First);
 		TestEqual(TEXT("同じ人と何度話しても、物語は1つしか進まない"), StoryCount(), 1);
 		TestTrue(TEXT("別の人と話せる"), GameMode->Talk(TEXT("talker_b"), Speaker, First));
 		TestEqual(TEXT("別の人と初めて話すと、物語がもう1つ進む"), StoryCount(), 2);
@@ -1991,11 +1990,11 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 		if (TestTrue(TEXT("仮の村人に、クエストの後の台詞がある"), VillagerDef && VillagerDef->Variants.Num() > 0 && VillagerDef->Variants[0].Lines.Num() > 1))
 		{
 			Progress->SetFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt")));
-			FString After1, After2;
+			FString After1;
 			GameMode->Talk(TEXT("talker_a"), Speaker, After1);
-			GameMode->Talk(TEXT("talker_a"), Speaker, After2);
+			const FString After2 = Next();
 			TestEqual(TEXT("印が立つと、状況の台詞の先頭から出る"), After1, VillagerDef->Variants[0].Lines[0]);
-			TestEqual(TEXT("続けて話すと、状況の台詞の次へ進む"), After2, VillagerDef->Variants[0].Lines[1]);
+			TestEqual(TEXT("送ると、状況の台詞の次へ進む"), After2, VillagerDef->Variants[0].Lines[1]);
 		}
 		TestFalse(TEXT("いない人とは話せない"), GameMode->Talk(TEXT("no_such"), Speaker, First));
 	}

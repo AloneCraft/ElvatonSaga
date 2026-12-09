@@ -146,6 +146,8 @@ public:
 	// 体当たり（DEC-201）：敵へ向かって歩いて触れていれば、その敵へ攻撃し、攻撃の動きを流す。出せたら true
 	// （触れていない・間隔が空いていない・倒れている・止まっている間は false）。毎フレーム呼ぶ。
 	bool TryBumpAttack();
+	// いま歩いている向き（地面の向き。直近 0.1 秒に移動の入力が無ければ 0）。体当たりと、ぶつかって話す（DEC-291）に使う。
+	FVector2D GetRecentMoveDirection() const;
 	// 体当たりで攻撃した回数（試験で確かめる）。
 	int32 GetBumpAttackCount() const { return BumpAttackCount; }
 	// 近くの調べられるものを調べる。
@@ -459,9 +461,23 @@ public:
 	int32 GetShopListCount() const;
 	int32 GetServiceCount() const { return Services.Num(); }
 
-	// 話す（仕様書 14.10）。次の台詞を返し、初めてなら物語の進み具合の印を立てる。
-	// 依頼人なら、報告待ちのクエストの報酬を渡すか、依頼を受けるかを聞く画面を開く（DEC-183）。
+	// 話す（仕様書 14.10、DEC-291）。会話の窓を開き（前の会話は閉じる）、最初の台詞を返す。初めてなら物語の進み具合の印を立てる。
+	// 依頼人なら、報告待ちのクエストの報酬を渡すか、依頼を受けるかを聞く画面を開き、その一言だけの会話にする（DEC-183）。
+	// ふつうは、いまの状況の台詞（DEC-185）を最後まで順に送る会話にする。話せない相手なら何も変えずに false。
 	bool Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine);
+	// 会話の窓を送る（E・Enter）。出している途中なら全部出し、出し終えていれば次へ。最後で閉じる。
+	// Now は秒（省くといまの時刻 FPlatformTime::Seconds。試験は時刻を渡す）。
+	EvsTalkWindow::EStep AdvanceDialogue(double Now = -1.0);
+	bool IsDialogueOpen() const { return Dialogue.IsOpen(); }
+	FName GetDialogueTalker() const { return Dialogue.IsOpen() ? DialogueTalker : NAME_None; }
+	void CloseDialogue();
+	// 窓に出すもの：話す人、いまの枚の見えている文、出し終えたか（▼）。閉じていれば false。
+	bool GetDialogueView(FString& OutSpeaker, FString& OutVisibleText, bool& bOutPageDone, double Now = -1.0) const;
+	// 読み返し（古い順、EvsTalkWindow::HistoryMax 件まで）。保存には入れない。
+	const TArray<EvsTalkWindow::FLine>& GetDialogueHistory() const { return DialogueHistory; }
+	// 主人公から毎フレーム呼ぶ：相手から離れたとき・戦闘が始まったときに窓を閉じる。ぶつかって話す（MoveDir は歩く向き。0 なら歩いていない）。
+	// ぶつかって話し始めたら true。
+	bool UpdateDialogue(const FVector& HeroFeet, const FVector2D& MoveDir);
 	// 依頼の画面で、受ける（Enter）・断る（Esc）。断っても、また話せば受けられる。
 	bool AcceptQuestOffer(FString& OutMessage);
 	bool DeclineQuestOffer(FString& OutMessage);
@@ -566,9 +582,8 @@ public:
 	// 名簿・編集中のプログラム・動いている人物の 3 つを一緒に変える。反映できなければ全部元のまま。
 	bool MakePersonalBehaviorForSelected(FString& OutMessage);
 	bool ClearPersonalBehaviorForSelected(FString& OutMessage);
-	// いま画面の下に出す会話（話してから DialogueShowSec の間だけ）。出すものがなければ false。
+	// いま会話の窓に出している台詞（全文）と話す人。窓が閉じていれば false。
 	bool GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const;
-	static constexpr double DialogueShowSec = 6.0;
 
 	// 名簿と装備から能力を計算し直し、ワールドの人物へ反映する。人物がいなければ false。
 	bool RefreshMemberStats(int32 PersonId);
@@ -626,12 +641,14 @@ private:
 	UPROPERTY() TArray<TObjectPtr<class AEvsDungeonActor>> DungeonActors;
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
-	TMap<FName, int32> TalkerLineIndex;	// 話せる人 → いま出している台詞の番号
-	TMap<FName, int32> TalkerVariant;	// 話せる人 → 前に話したときの状況の番号（変われば台詞の先頭から出す）
 	FTimerHandle QuestGoalTimer;
-	FString DialogueSpeaker;
-	FString DialogueLine;
-	double DialogueShownAt = -1000.0;
+	// 会話の窓（DEC-291）。
+	EvsTalkWindow::FState Dialogue;
+	FName DialogueTalker;
+	TArray<EvsTalkWindow::FLine> DialogueHistory;
+	// ぶつかって話した（または話しかけた）相手。一度 BumpRearmCm より離れるまで、ぶつかっても話し始めない。
+	FName BumpBlockedTalker;
+	void ResetDialogue();
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TArray<FEvsWorldEnemyGroup> LevelEnemyGroups;	// 世界のレベルの世界情報にある、世界の文書の敵の群れ（場面を組み立てるときに写す。無ければ空）

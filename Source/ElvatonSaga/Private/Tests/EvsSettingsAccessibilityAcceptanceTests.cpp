@@ -91,7 +91,7 @@ using namespace EvsSettingsA11yAcc;
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yRowsTest, "Evs.Game.Settings.Acceptance.NewRows", SettingsA11yFlags)
 bool FEvsSettingsA11yRowsTest::RunTest(const FString& Parameters)
 {
-	TestEqual(TEXT("値の行は 8 つ"), EvsSettings::ValueRowCount, 8);
+	TestEqual(TEXT("値の行は 9 つ"), EvsSettings::ValueRowCount, 9);
 	TestEqual(TEXT("キーの行は値の行の次から"), EvsSettings::FirstKeyRow(), EvsSettings::ValueRowCount);
 	TestEqual(TEXT("「すべて既定に戻す」の次が「取り消して閉じる」"), EvsSettings::CancelRow(), EvsSettings::ResetRow() + 1);
 	TestEqual(TEXT("「取り消して閉じる」の次が「題名へ戻る」"), EvsSettings::TitleRow(), EvsSettings::CancelRow() + 1);
@@ -111,6 +111,16 @@ bool FEvsSettingsA11yRowsTest::RunTest(const FString& Parameters)
 	Odd.FlashReduce = 9;
 	EvsSettings::Clamp(Odd);
 	TestEqual(TEXT("範囲の外の点滅の値は収まる"), Odd.FlashReduce, 2);
+	// 会話の文字の速さ（DEC-291）：既定はふつう。ゆっくり・ふつう・すぐの 3 段。
+	TestEqual(TEXT("会話の文字の速さは既定でふつう"), FEvsSettings().TalkSpeed, 1);
+	FEvsSettings Talk;
+	TestTrue(TEXT("文字の速さを「すぐ」へ"), EvsSettings::Step(Talk, EvsSettings::TalkSpeedRow, 1) && Talk.TalkSpeed == 2 && EvsSettings::ValueText(Talk, EvsSettings::TalkSpeedRow).Contains(TEXT("すぐ")));
+	TestFalse(TEXT("「すぐ」より先は無い"), EvsSettings::Step(Talk, EvsSettings::TalkSpeedRow, 1));
+	TestTrue(TEXT("クリックで回り、いちばん上の次は「ゆっくり」"), EvsSettings::Cycle(Talk, EvsSettings::TalkSpeedRow) && Talk.TalkSpeed == 0);
+	FEvsSettings OddTalk;
+	OddTalk.TalkSpeed = 7;
+	EvsSettings::Clamp(OddTalk);
+	TestEqual(TEXT("範囲の外の文字の速さは収まる"), OddTalk.TalkSpeed, 2);
 	TestTrue(TEXT("「取り消して閉じる」の行に文がある"), EvsSettings::ValueText(Settings, EvsSettings::CancelRow()).Contains(TEXT("取り消して")));
 	return true;
 }
@@ -128,6 +138,7 @@ bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 	Changed.bInvertY = true;
 	Changed.bSubtitles = true;
 	Changed.FlashReduce = 2;
+	Changed.TalkSpeed = 0;
 	FString Error;
 	TestTrue(TEXT("回復薬のキーを K にした"), EvsSettings::Bind(Changed, 1, TEXT("K"), Error));
 
@@ -141,7 +152,7 @@ bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("値の行 %d を戻すと変わる"), Row), EvsSettings::ResetItem(Changed, Row));
 	}
 	TestTrue(TEXT("値の行をすべて戻すと、値は既定と同じ"), Changed.MasterVolume == 100 && Changed.MusicVolume == 80 && Changed.SfxVolume == 80 && Changed.TextSize == 0
-		&& Changed.CameraSpeed == 100 && !Changed.bInvertY && !Changed.bSubtitles && Changed.FlashReduce == 0);
+		&& Changed.CameraSpeed == 100 && !Changed.bInvertY && !Changed.bSubtitles && Changed.FlashReduce == 0 && Changed.TalkSpeed == 1);
 	TestEqual(TEXT("値の行を戻してもキーは残る"), EvsSettings::KeyFor(Changed, 1), FName(TEXT("K")));
 	TestTrue(TEXT("キーの行を戻すと、回復薬のキーが既定の Q になる"), EvsSettings::ResetItem(Changed, EvsSettings::FirstKeyRow() + 1) && EvsSettings::KeyFor(Changed, 1) == FName(TEXT("Q")));
 	TestFalse(TEXT("既定のキーの行は「変わらない」"), EvsSettings::ResetItem(Changed, EvsSettings::FirstKeyRow() + 1));

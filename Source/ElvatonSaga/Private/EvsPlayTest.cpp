@@ -922,7 +922,7 @@ namespace
 				return P && P->Weapon == Sword.Item && P->Armor == Armor.Item;
 			} });
 		// 行動ブロックの編集（決定記録 DEC-110）。メニューは開いたまま、「行動」の項目へ移って操作する。
-		// 「装備」から → を 2 回で「行動」（装備 → クエスト → 行動）。閉じるのは次の Esc が、どの項目からでも行う。
+		// 「装備」から → を 3 回で「行動」（装備 → クエスト → 会話 → 行動）。閉じるのは次の Esc が、どの項目からでも行う。
 		Steps.Add({ TEXT("→ を押して「行動」の項目へ移る"),
 			[this]()
 			{
@@ -942,7 +942,7 @@ namespace
 				}
 				return false;
 			},
-			[this](FString& D) { D = FString::Printf(TEXT("項目 %d（4 行動）・行の数 %d"), (int32)Tab(), BehaviorLineCount()); return Tab() == EEvsMenuTab::Behavior && BehaviorLineCount() > 0; }, 0.0, 5.0 });
+			[this](FString& D) { D = FString::Printf(TEXT("項目 %d（5 行動）・行の数 %d"), (int32)Tab(), BehaviorLineCount()); return Tab() == EEvsMenuTab::Behavior && BehaviorLineCount() > 0; }, 0.0, 5.0 });
 		Steps.Add({ TEXT("N で行動のブロックを足すと、行が 1 つ増える"), [this]() { SavedLineCount = BehaviorLineCount(); Tap(EKeys::N); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("行の数 %d → %d（+1 のはず）"), SavedLineCount, BehaviorLineCount()); return SavedLineCount > 0 && BehaviorLineCount() == SavedLineCount + 1; } });
 		Steps.Add({ TEXT("Delete で足したブロックを消すと、行の数が元に戻る"), [this]() { Tap(EKeys::Delete); }, nullptr,

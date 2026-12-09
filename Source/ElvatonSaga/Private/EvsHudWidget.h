@@ -53,7 +53,12 @@ private:
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	FText GetMenuBodyText() const;
 
+	// 会話の窓（DEC-291）：見えている台詞・話す人・▼。
 	FText GetDialogueText() const;
+	FText GetDialogueSpeakerText() const;
+	EVisibility GetDialogueArrowVisibility() const;
+	// メニューの「会話」：読み返し（新しい順）。
+	FText GetTalkLogText() const;
 
 	EVisibility GetShopVisibility() const;
 	EVisibility GetBattleCommandVisibility() const;

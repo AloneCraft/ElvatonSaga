@@ -702,11 +702,6 @@ bool FEvsQtsQuestLoopTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkRulesTest, "Evs.Game.Talk.Acceptance.Rules", QtsFlags)
 bool FEvsQtsTalkRulesTest::RunTest(const FString& Parameters)
 {
-	// 台詞を順に出し、最後の次は先頭へ戻る（台詞が 1 つなら、いつも同じ）。
-	TestEqual(TEXT("台詞が 1 つなら、次もその台詞"), EvsDialogue::NextLineIndex(0, 1), 0);
-	TestEqual(TEXT("台詞が無ければ -1"), EvsDialogue::NextLineIndex(5, 0), -1);
-	TestEqual(TEXT("台詞の数より大きい番号からは、先頭へ戻る"), EvsDialogue::NextLineIndex(7, 3), 0);
-
 	// 状況の台詞：同じ印の集まりなら、印を立てた順に関わらず同じ台詞が選ばれる（一意に定まる）。
 	FEvsTalkerDef Talker;
 	Talker.Lines = { TEXT("ふだん") };
@@ -878,14 +873,32 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	Rig.GameMode->ResetForNewGame();
 	TestEqual(TEXT("はじめからで、物語の進み具合は 0 に戻る"), EvsDialogue::CountStoryFlags([&]() { TArray<FName> F; Rig.Progress->GetFlags(F); return F; }()), 0);
 
-	// 依頼や報告を出した会話では、ふだんの台詞の番号を進めない。受けた後の最初の会話が、ふだんの台詞の先頭。
+	// 一回の会話（DEC-291）：依頼や報告はその一言だけ。受けた後は、ふだんの台詞を先頭から最後まで順に送り、最後で閉じる。話し直すと、また先頭から。
+	double T = FPlatformTime::Seconds() + 10.0;
+	auto NextLine = [&]()
+	{
+		EvsTalkWindow::EStep Step = EvsTalkWindow::EStep::Ignored;
+		do
+		{
+			T += 10.0;
+			Step = Rig.GameMode->AdvanceDialogue(T);
+		} while (Step == EvsTalkWindow::EStep::NextPage || Step == EvsTalkWindow::EStep::ShowAll);
+		return Step;
+	};
+	auto Current = [&]() { FString S, L; return Rig.GameMode->GetCurrentDialogue(S, L) ? L : FString(); };
 	TestTrue(TEXT("依頼が出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")));
 	Rig.DeclineIfOffered();
+	TestTrue(TEXT("依頼の会話は一言だけ（送ると閉じる）"), NextLine() == EvsTalkWindow::EStep::Closed);
 	TestTrue(TEXT("断ってまた話すと、また依頼が出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")));
 	Message.Reset();
 	TestTrue(TEXT("受ける"), Rig.GameMode->AcceptQuestOffer(Message));
-	TestTrue(TEXT("受けた後の最初の会話は、ふだんの台詞の先頭"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[0]);
-	TestTrue(TEXT("次の会話は、ふだんの台詞の 2 つ目"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[1]);
+	TestTrue(TEXT("受けた後の会話は、ふだんの台詞の先頭から"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[0]);
+	for (int32 Index = 1; Index < VillagerDef->Lines.Num(); ++Index)
+	{
+		TestTrue(*FString::Printf(TEXT("送ると、ふだんの台詞の %d つ目"), Index + 1), NextLine() == EvsTalkWindow::EStep::NextLine && Current() == VillagerDef->Lines[Index]);
+	}
+	TestTrue(TEXT("最後の台詞で送ると閉じる"), NextLine() == EvsTalkWindow::EStep::Closed && !Rig.GameMode->IsDialogueOpen());
+	TestTrue(TEXT("話し直すと、また先頭から"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Lines[0]);
 
 	// 依頼が出せるうちは、状況の台詞の印が立っていても、依頼が先（DEC-185 ⑤）。受けた後に、状況の台詞が先頭から出る。
 	Rig.GameMode->ResetForNewGame();
@@ -895,7 +908,7 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("受けた後は、状況の台詞が先頭から出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Variants[0].Lines[0]);
 	if (VillagerDef->Variants[0].Lines.Num() > 1)
 	{
-		TestTrue(TEXT("続けて話すと、状況の台詞の次"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line == VillagerDef->Variants[0].Lines[1]);
+		TestTrue(TEXT("送ると、状況の台詞の次"), NextLine() == EvsTalkWindow::EStep::NextLine && Current() == VillagerDef->Variants[0].Lines[1]);
 	}
 
 	// 物語の進み具合：初めて話した人ごとに 1 つだけ進む。同じ人と何度話しても増えない。はじめからで戻る。
@@ -919,6 +932,149 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	Rig.GameMode->ResetForNewGame();
 	TestTrue(TEXT("はじめからで、最初の台詞から出る"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Line.StartsWith(TEXT("【依頼】")));
 	Rig.DeclineIfOffered();
+	Rig.Close(*this);
+	return true;
+}
+
+
+// 14.10・DEC-291：会話の窓の決まり（ワールドなし）。枚の分け方・1 文字ずつ出す・送り・読み返し・ぶつかって話す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkWindowRulesTest, "Evs.Game.Talk.Acceptance.Window", QtsFlags)
+bool FEvsQtsTalkWindowRulesTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTalkWindow;
+	auto Pages = [](const FString& Text, int32 PerLine = CharsPerLine, int32 PerPage = LinesPerPage) { return FString::Join(SplitPages(Text, PerLine, PerPage), TEXT("|")); };
+	auto Step = [](EStep S) { return static_cast<int32>(S); };
+	// 枚の分け方：字数と改行で折り、3 行で 1 枚。
+	TestEqual(TEXT("短い文は 1 枚 1 行"), Pages(TEXT("こんにちは")), FString(FString(TEXT("こんにちは"))));
+	TestEqual(TEXT("空の文は空の 1 枚"), Pages(TEXT("")), FString(FString(FString())));
+	TestEqual(TEXT("字数で折る（4 字の行）"), Pages(TEXT("あいうえおかきく"), 4, 3), FString(FString(TEXT("あいうえ\nおかきく"))));
+	TestEqual(TEXT("3 行を超えると次の枚"), Pages(TEXT("あいうえおかきくけこ"), 2, 3), FString(FString(TEXT("あい\nうえ\nおか"))+ TEXT("|") +FString(TEXT("きく\nけこ"))));
+	TestEqual(TEXT("改行はそのまま行の区切り"), Pages(TEXT("あ\nい"), 20, 3), FString(FString(TEXT("あ\nい"))));
+	TestEqual(TEXT("句読点は行の頭に置かず、前の行に付ける"), Pages(TEXT("あいう。え"), 3, 3), FString(FString(TEXT("あいう。\nえ"))));
+	TestEqual(TEXT("閉じかっこも行の頭に置かない"), Pages(TEXT("「あい」"), 3, 3), FString(FString(TEXT("「あい」"))));
+	for (const FString& Page : SplitPages(TEXT("とても長い台詞を窓に入れても、どの枚も三行を超えないし、字が消えることもない。最後まで読める。"), 8, 3))
+	{
+		TArray<FString> Rows;
+		Page.ParseIntoArray(Rows, TEXT("\n"), false);
+		TestTrue(TEXT("どの枚も 3 行まで"), Rows.Num() <= 3);
+	}
+	{
+		const FString Long = TEXT("とても長い台詞を窓に入れても、どの枚も三行を超えないし、字が消えることもない。最後まで読める。");
+		FString Joined;
+		for (const FString& Page : SplitPages(Long, 8, 3))
+		{
+			Joined += Page.Replace(TEXT("\n"), TEXT(""));
+		}
+		TestEqual(TEXT("枚をつなぐと元の文に戻る（字が欠けない）"), Joined, Long);
+	}
+
+	// 文字の速さ：ゆっくり < ふつう、すぐは一度に全部。
+	TestTrue(TEXT("ゆっくりはふつうより遅い"), CharsPerSecond(0) > 0.0 && CharsPerSecond(0) < CharsPerSecond(1));
+	TestEqual(TEXT("すぐは 0（一度に全部）"), CharsPerSecond(2), 0.0);
+
+	// 1 文字ずつ出す・送る。
+	FState State;
+	TestFalse(TEXT("台詞が無ければ開かない"), Open(State, {}, 0.0, 10.0) || State.IsOpen());
+	const TArray<FLine> Lines = { FLine{ TEXT("甲"), TEXT("あいうえお") }, FLine{ TEXT("乙"), TEXT("かき") } };
+	TestTrue(TEXT("開く"), Open(State, Lines, 100.0, 10.0) && State.IsOpen());
+	TestEqual(TEXT("開いた瞬間は 0 字"), VisibleChars(State, 100.0), 0);
+	TestEqual(TEXT("0.3 秒で 3 字（毎秒 10 字）"), VisibleText(State, 100.3), FString(TEXT("あいう")));
+	TestEqual(TEXT("開いた直後の送りは受けない"), Step(Advance(State, 100.1)), Step(EStep::Ignored));
+	TestEqual(TEXT("出している途中で送ると全部出す"), Step(Advance(State, 100.3)), Step(EStep::ShowAll));
+	TestTrue(TEXT("全部出ると ▼（出し終えた）"), IsPageDone(State, 100.3) && VisibleText(State, 100.3) == TEXT("あいうえお"));
+	TestEqual(TEXT("出し終えて送ると次の台詞"), Step(Advance(State, 100.4)), Step(EStep::NextLine));
+	TestEqual(TEXT("次の台詞の話す人"), State.Lines[State.Line].Speaker, FString(TEXT("乙")));
+	TestEqual(TEXT("次の台詞はまた 0 字から"), VisibleChars(State, 100.4), 0);
+	TestEqual(TEXT("時間がたてば全部出る"), VisibleText(State, 105.0), FString(TEXT("かき")));
+	TestEqual(TEXT("最後の枚で送ると閉じる"), Step(Advance(State, 105.0)), Step(EStep::Closed));
+	TestFalse(TEXT("閉じた"), State.IsOpen());
+	TestEqual(TEXT("閉じているときは何もしない"), Step(Advance(State, 200.0)), Step(EStep::Ignored));
+	TestTrue(TEXT("時間がたっても勝手には閉じない"), Open(State, Lines, 0.0, 10.0) && State.IsOpen() && VisibleChars(State, 10000.0) == 5 && State.IsOpen());
+	TestTrue(TEXT("すぐ：開いた時に全部出ている"), Open(State, Lines, 0.0, 0.0) && IsPageDone(State, 0.0));
+	TestEqual(TEXT("すぐでも、開いた直後の送りは受けない"), Step(Advance(State, 0.05)), Step(EStep::Ignored));
+	const TArray<FLine> TwoPages = { FLine{ TEXT("甲"), TEXT("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんアイウエオカキクケコサシスセソタチツテト") } };
+	TestTrue(TEXT("長い台詞は 2 枚以上"), Open(State, TwoPages, 0.0, 0.0) && State.Pages.Num() >= 2);
+	TestEqual(TEXT("1 枚目で送ると次の枚"), Step(Advance(State, 1.0)), Step(EStep::NextPage));
+	TestEqual(TEXT("次の枚の直後の送りも受けない"), Step(Advance(State, 1.1)), Step(EStep::Ignored));
+
+	// 読み返し：古いものから捨て、上限まで残す。
+	TArray<FLine> History;
+	for (int32 Index = 0; Index < HistoryMax + 5; ++Index)
+	{
+		AddHistory(History, FLine{ TEXT("甲"), FString::FromInt(Index) });
+	}
+	TestEqual(TEXT("読み返しは上限まで"), History.Num(), HistoryMax);
+	TestEqual(TEXT("古いものから捨てる"), History[0].Text, FString::FromInt(5));
+	TestEqual(TEXT("いちばん新しいものが最後"), History.Last().Text, FString::FromInt(HistoryMax + 4));
+
+	// ぶつかって話す：歩いて向かっていて、触れる距離で、話し始めてよいとき。
+	const FVector2D Hero(0.0, 0.0);
+	const FVector2D Near(80.0, 0.0);
+	TestTrue(TEXT("向かって歩いて触れると話す"), ShouldBumpTalk(Hero, FVector2D(1.0, 0.0), Near, true));
+	TestFalse(TEXT("歩いていなければ話さない"), ShouldBumpTalk(Hero, FVector2D::ZeroVector, Near, true));
+	TestFalse(TEXT("離れる向きなら話さない"), ShouldBumpTalk(Hero, FVector2D(-1.0, 0.0), Near, true));
+	TestFalse(TEXT("横へ歩いているだけなら話さない"), ShouldBumpTalk(Hero, FVector2D(0.0, 1.0), Near, true));
+	TestFalse(TEXT("遠ければ話さない"), ShouldBumpTalk(Hero, FVector2D(1.0, 0.0), FVector2D(BumpTalkCm + 10.0, 0.0), true));
+	TestFalse(TEXT("離れるまでは同じ人と話し始めない"), ShouldBumpTalk(Hero, FVector2D(1.0, 0.0), Near, false));
+	return true;
+}
+
+// 14.10・DEC-291：会話の窓をゲームの中で（ワールドあり）。窓は時間で消えない、離れると閉じる、ぶつかって話す、同じ人とは離れるまで話し始めない、読み返し。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkWindowLoopTest, "Evs.Game.Talk.Acceptance.WindowLoop", QtsFlags)
+bool FEvsQtsTalkWindowLoopTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AEvsTalker* Villager = Rig.GameMode->FindTalker(TEXT("talker_a"));
+	if (!TestNotNull(TEXT("仮の村人がいる"), Villager))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	const FVector At = Villager->GetActorLocation();
+	const FVector Touch = At - FVector(80.0, 0.0, 0.0);	// 相手の 80cm 手前（触れる距離）
+	const FVector Far = At - FVector(EvsTalkWindow::CloseDistanceCm + 100.0, 0.0, 0.0);
+	const FVector2D Toward(1.0, 0.0);
+	FString Speaker, Line, Message;
+
+	TestFalse(TEXT("歩いていなければ、触れていても話さない"), Rig.GameMode->UpdateDialogue(Touch, FVector2D::ZeroVector) || Rig.GameMode->IsDialogueOpen());
+	TestFalse(TEXT("離れる向きに歩いていれば話さない"), Rig.GameMode->UpdateDialogue(Touch, -Toward) || Rig.GameMode->IsDialogueOpen());
+	TestTrue(TEXT("向かって歩いてぶつかると話し始める"), Rig.GameMode->UpdateDialogue(Touch, Toward) && Rig.GameMode->IsDialogueOpen() && Rig.GameMode->GetDialogueTalker() == TEXT("talker_a"));
+	TestTrue(TEXT("依頼人なので、依頼の画面も開く"), Rig.Flow->GetState().Screen == EEvsScreen::QuestOffer);
+	TestEqual(TEXT("読み返しに 1 件入る"), Rig.GameMode->GetDialogueHistory().Num(), 1);
+	Rig.DeclineIfOffered();
+	TestTrue(TEXT("断っても、窓は送るまで残る（時間では消えない）"), Rig.GameMode->IsDialogueOpen());
+	TestFalse(TEXT("窓が開いている間は、ぶつかっても話し直さない"), Rig.GameMode->UpdateDialogue(Touch, Toward));
+	double T = FPlatformTime::Seconds() + 10.0;
+	TestEqual(TEXT("一言の会話は送ると閉じる"), static_cast<int32>(Rig.GameMode->AdvanceDialogue(T)), static_cast<int32>(EvsTalkWindow::EStep::Closed));
+	TestFalse(TEXT("話した相手とは、離れるまでぶつかっても話し始めない"), Rig.GameMode->UpdateDialogue(Touch, Toward) || Rig.GameMode->IsDialogueOpen());
+	Rig.GameMode->UpdateDialogue(Far, FVector2D::ZeroVector);
+	TestTrue(TEXT("一度離れると、またぶつかって話せる"), Rig.GameMode->UpdateDialogue(Touch, Toward) && Rig.GameMode->IsDialogueOpen());
+	Rig.DeclineIfOffered();
+	TestFalse(TEXT("相手から離れると窓が閉じる"), Rig.GameMode->UpdateDialogue(Far, FVector2D::ZeroVector) || Rig.GameMode->IsDialogueOpen());
+	TestEqual(TEXT("読み返しは話した分だけ"), Rig.GameMode->GetDialogueHistory().Num(), 2);
+
+	// 受けた後のふだんの台詞：一回の会話で全部送ると、読み返しに台詞の数だけ増える。
+	TestTrue(TEXT("話して受ける"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line) && Rig.GameMode->AcceptQuestOffer(Message));
+	const int32 Before = Rig.GameMode->GetDialogueHistory().Num();
+	TestTrue(TEXT("受けた後に話す"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line));
+	int32 Shown = 1;
+	for (int32 Guard = 0; Guard < 50 && Rig.GameMode->IsDialogueOpen(); ++Guard)
+	{
+		T += 10.0;
+		Shown += Rig.GameMode->AdvanceDialogue(T) == EvsTalkWindow::EStep::NextLine ? 1 : 0;
+	}
+	const FEvsTalkerDef* VillagerDef = Rig.Master->Get().Scenario.Talkers.FindByPredicate([](const FEvsTalkerDef& D) { return D.Id == TEXT("talker_a"); });
+	TestTrue(TEXT("最後まで送ると閉じる"), !Rig.GameMode->IsDialogueOpen());
+	TestTrue(TEXT("出した台詞の数は、ふだんの台詞の数"), VillagerDef && Shown == VillagerDef->Lines.Num());
+	TestEqual(TEXT("読み返しも台詞の数だけ増える"), Rig.GameMode->GetDialogueHistory().Num(), Before + Shown);
+	TestTrue(TEXT("読み返しの最後は、最後に出た台詞"), VillagerDef && Rig.GameMode->GetDialogueHistory().Last().Text == VillagerDef->Lines.Last());
+
+	Rig.GameMode->ResetForNewGame();
+	TestTrue(TEXT("はじめからで、窓と読み返しが空になる"), !Rig.GameMode->IsDialogueOpen() && Rig.GameMode->GetDialogueHistory().Num() == 0);
 	Rig.Close(*this);
 	return true;
 }

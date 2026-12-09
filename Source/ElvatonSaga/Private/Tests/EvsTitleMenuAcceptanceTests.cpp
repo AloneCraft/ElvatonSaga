@@ -247,8 +247,8 @@ bool FEvsMenuAcceptanceEntriesTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const TCHAR* Expected[] = { TEXT("仲間"), TEXT("持ち物"), TEXT("装備"), TEXT("クエスト"), TEXT("行動"), TEXT("地図"), TEXT("設定") };
-	TestEqual(TEXT("メニューの項目は 7 つ"), static_cast<int32>(EEvsMenuTab::Count), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+	const TCHAR* Expected[] = { TEXT("仲間"), TEXT("持ち物"), TEXT("装備"), TEXT("クエスト"), TEXT("会話"), TEXT("行動"), TEXT("地図"), TEXT("設定") };
+	TestEqual(TEXT("メニューの項目は 8 つ"), static_cast<int32>(EEvsMenuTab::Count), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
 	for (int32 I = 0; I < FMath::Min(static_cast<int32>(EEvsMenuTab::Count), static_cast<int32>(UE_ARRAY_COUNT(Expected))); ++I)
 	{
 		const EEvsMenuTab Tab = static_cast<EEvsMenuTab>(I);

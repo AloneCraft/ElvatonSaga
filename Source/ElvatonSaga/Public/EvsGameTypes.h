@@ -575,6 +575,7 @@ struct ELVATONSAGA_API FEvsSettings
 	// 以下は古い設定のファイルに無い項目（読んだときは既定のまま。ファイルの版は変えない）。
 	UPROPERTY() bool bSubtitles = false;	// 【仮】音の出来事を、お知らせの行に文字でも出す（既定は切る）
 	UPROPERTY() int32 FlashReduce = 0;		// 【仮】画面の点滅・光の明滅の強さ：0 ふつう・1 弱める・2 止める
+	UPROPERTY() int32 TalkSpeed = 1;		// 会話の文字の速さ：0 ゆっくり・1 ふつう・2 すぐ（DEC-291）
 	// 変えたキー（操作の ID → キーの名前）。無い操作は既定のキー。
 	UPROPERTY() TMap<FName, FName> Keys;
 };

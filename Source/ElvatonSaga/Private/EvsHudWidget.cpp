@@ -19,6 +19,7 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Input/SButton.h"
@@ -105,17 +106,48 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				])
 			]
 		]
-		// 会話：下の中央に、話した人と台詞を出す（話してから数秒だけ）。
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 120.f)
+		// 会話の窓（DEC-291）：原作（ファミコン版）の雰囲気を借りた、黒地に白い縁の窓。縁の上に話す人の名前。
+		// 1 枚 3 行で、字を 1 文字ずつ出し、出し終えると右下の ▼ が点滅する。送るか離れるまで消えない。
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 110.f)
 		[
-			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.75f))
-			.Padding(14.f)
+			SNew(SVerticalBox)
 			.Visibility(this, &SEvsHudWidget::GetDialogueVisibility)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(18.f, 0.f, 0.f, 0.f)
 			[
-				SNew(STextBlock).Font(HudFont(18)).ColorAndOpacity(FLinearColor::White)
-				.Text(this, &SEvsHudWidget::GetDialogueText)
+				// 名前の札：白い縁の小さな黒い箱を、窓の上の縁に重ねる。
+				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::White).Padding(3.f)
+				[
+					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Black).Padding(FMargin(10.f, 2.f))
+					[
+						SNew(STextBlock).Font(HudFont(16)).ColorAndOpacity(FLinearColor::White)
+						.Text(this, &SEvsHudWidget::GetDialogueSpeakerText)
+					]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::White).Padding(4.f)
+				[
+					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Black).Padding(FMargin(22.f, 16.f, 22.f, 10.f))
+					[
+						// 1 行 20 字・3 行が入る大きさ（字の大きさの設定は、画面の表示全体の倍率で効く）。
+						SNew(SBox).WidthOverride(500.f).MinDesiredHeight(112.f)
+						[
+							SNew(SOverlay)
+							+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+							[
+								SNew(STextBlock).Font(HudFont(21)).ColorAndOpacity(FLinearColor::White).LineHeightPercentage(1.15f)
+								.Text(this, &SEvsHudWidget::GetDialogueText)
+							]
+							+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom)
+							[
+								SNew(STextBlock).Font(HudFont(16)).ColorAndOpacity(FLinearColor::White)
+								.Text(FText::FromString(TEXT("▼")))
+								.Visibility(this, &SEvsHudWidget::GetDialogueArrowVisibility)
+							]
+						]
+					]
+				]
 			]
 		]
 		// 戦闘のコマンド（DEC-175・176）：左下に、原作の並びで出す。開いている間も時間は進む。
@@ -232,6 +264,24 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 						SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(FLinearColor::White)
 						.Visibility(this, &SEvsHudWidget::GetMenuBodyTextVisibility)
 						.Text(this, &SEvsHudWidget::GetMenuBodyText)
+					]
+					// 「会話」の項目：読み返し（DEC-291）。新しい台詞を上に出し、マウスのホイールで古い方へ巻ける。
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 0.f)
+					[
+						SNew(SBox).MaxDesiredHeight(380.f).WidthOverride(720.f)
+						.Visibility_Lambda([this]()
+						{
+							const UEvsScreenFlowSubsystem* F = GetFlow();
+							return F && F->GetState().Screen == EEvsScreen::Menu && F->GetState().Tab == EEvsMenuTab::TalkLog ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+						[
+							SNew(SScrollBox)
+							+ SScrollBox::Slot()
+							[
+								SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(FLinearColor::White).AutoWrapText(true)
+								.Text(this, &SEvsHudWidget::GetTalkLogText)
+							]
+						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 14.f, 0.f, 0.f)
 					[
@@ -1429,12 +1479,54 @@ FText SEvsHudWidget::GetDialogueText() const
 	const AEvsHUD* Hud = OwnerHud.Get();
 	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
 	FString Speaker;
-	FString Line;
-	if (!GameMode || !GameMode->GetCurrentDialogue(Speaker, Line))
+	FString Visible;
+	bool bPageDone = false;
+	return GameMode && GameMode->GetDialogueView(Speaker, Visible, bPageDone) ? FText::FromString(Visible) : FText::GetEmpty();
+}
+
+FText SEvsHudWidget::GetDialogueSpeakerText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	FString Speaker;
+	FString Visible;
+	bool bPageDone = false;
+	return GameMode && GameMode->GetDialogueView(Speaker, Visible, bPageDone) ? FText::FromString(Speaker) : FText::GetEmpty();
+}
+
+EVisibility SEvsHudWidget::GetDialogueArrowVisibility() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	FString Speaker;
+	FString Visible;
+	bool bPageDone = false;
+	if (!GameMode || !GameMode->GetDialogueView(Speaker, Visible, bPageDone) || !bPageDone)
 	{
-		return FText::GetEmpty();
+		return EVisibility::Hidden;
 	}
-	return FText::FromString(FString::Printf(TEXT("%s\n%s"), *Speaker, *Line));
+	// 点滅（0.8 秒ごと）。設定の「点滅・光の明滅」が「止める」なら点けたまま。
+	UGameInstance* GameInstance = Hud->GetWorld()->GetGameInstance();
+	const UEvsSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
+	const bool bSteady = Settings && EvsSettings::FlashScale(Settings->Get()) <= 0.f;
+	return bSteady || FMath::Fmod(FPlatformTime::Seconds(), 0.8) < 0.5 ? EVisibility::HitTestInvisible : EVisibility::Hidden;
+}
+
+FText SEvsHudWidget::GetTalkLogText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	if (!GameMode || GameMode->GetDialogueHistory().Num() == 0)
+	{
+		return FText::FromString(TEXT("まだ誰とも話していない"));
+	}
+	const TArray<EvsTalkWindow::FLine>& History = GameMode->GetDialogueHistory();
+	FString Text = FString::Printf(TEXT("会話の読み返し（新しい順・%d 件。ホイールで古い方へ）"), History.Num());
+	for (int32 Index = History.Num() - 1; Index >= 0; --Index)
+	{
+		Text += FString::Printf(TEXT("\n\n%s\n　%s"), *History[Index].Speaker, *History[Index].Text.Replace(TEXT("\n"), TEXT("\n　")));
+	}
+	return FText::FromString(Text);
 }
 
 EVisibility SEvsHudWidget::GetDialogueVisibility() const
@@ -1443,7 +1535,10 @@ EVisibility SEvsHudWidget::GetDialogueVisibility() const
 	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
 	FString Speaker;
 	FString Line;
-	return (GameMode && GameMode->GetCurrentDialogue(Speaker, Line)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+	// 窓は遊ぶ画面と依頼の画面でだけ出す（メニュー・店などの裏に透けないように）。
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	const bool bScreen = !Flow || Flow->GetState().Screen == EEvsScreen::Playing || Flow->GetState().Screen == EEvsScreen::QuestOffer;
+	return (bScreen && GameMode && GameMode->GetCurrentDialogue(Speaker, Line)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 }
 
 FText SEvsHudWidget::GetMenuBodyText() const

@@ -186,7 +186,7 @@ bool AEvsTalker::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 		OutMessage = TEXT("いまは話せません");
 		return false;
 	}
-	OutMessage = FString::Printf(TEXT("%s「%s」"), *Speaker, *Line);
+	OutMessage.Reset();	// 台詞は会話の窓に出す（お知らせの行には出さない。DEC-291）
 	return true;
 }
 
@@ -717,6 +717,19 @@ void AEvsPlayerCharacter::UpdateCamera(float DeltaSeconds)
 	CameraArm->TargetArmLength = EvsCamera::NextArmLength(CameraArm->TargetArmLength, DesiredArmCm, Blocked, DeltaSeconds);
 }
 
+FVector2D AEvsPlayerCharacter::GetRecentMoveDirection() const
+{
+	// 移動の入力は毎フレーム届くので、直近 0.1 秒の入力を「いま歩いている」とみなす。カメラの向きで地面の向きへ直す。
+	const UWorld* World = GetWorld();
+	if (!World || !Controller || (World->GetTimeSeconds() - LastMoveInputTime) > 0.1 || LastMoveInput.IsNearlyZero())
+	{
+		return FVector2D::ZeroVector;
+	}
+	const FRotator YawRotation(0.0, Controller->GetControlRotation().Yaw, 0.0);
+	const FVector Move = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X) * LastMoveInput.Y + FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y) * LastMoveInput.X;
+	return FVector2D(Move);
+}
+
 bool AEvsPlayerCharacter::TryBumpAttack()
 {
 	UWorld* World = GetWorld();
@@ -731,15 +744,11 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 		return false;
 	}
 	const double Now = World->GetTimeSeconds();
-	// 歩いていなければ体当たりにならない。移動の入力は毎フレーム届くので、直近 0.1 秒の入力を「いま歩いている」とみなす。
-	if (Now < NextAttackTime || (Now - LastMoveInputTime) > 0.1 || LastMoveInput.IsNearlyZero())
+	const FVector2D Move = GetRecentMoveDirection();
+	if (Now < NextAttackTime || Move.IsNearlyZero())
 	{
 		return false;
 	}
-	const FRotator YawRotation(0.0, Controller->GetControlRotation().Yaw, 0.0);
-	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
-	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
-	const FVector Move = Forward * LastMoveInput.Y + Right * LastMoveInput.X;
 	const FVector Feet = GetFeetLocation();
 	int32 EnemyId = 0;
 	FVector EnemyAt = FVector::ZeroVector;
@@ -775,6 +784,11 @@ void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	UpdateCamera(DeltaSeconds);
 	TryBumpAttack();
+	// 会話の窓（DEC-291）：相手から離れたら閉じる。話せる人へ歩いてぶつかると話し始める。
+	if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>(); GameMode && !GetWorld()->IsPaused())
+	{
+		GameMode->UpdateDialogue(GetFeetLocation(), IsDown() ? FVector2D::ZeroVector : GetRecentMoveDirection());
+	}
 	UpdateDodgeAnim();
 	UpdateLocomotionAnim();
 }
@@ -1802,6 +1816,12 @@ void AEvsPlayerController::OnInteract()
 	{
 		return;
 	}
+	// 会話の窓が開いている間は、E で窓を送る（調べ直さない。DEC-291）。
+	if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>(); GameMode && GameMode->IsDialogueOpen())
+	{
+		GameMode->AdvanceDialogue();
+		return;
+	}
 	if (AEvsPlayerCharacter* Hero = GetEvsCharacter())
 	{
 		FString Message;
@@ -2019,6 +2039,17 @@ void AEvsPlayerController::OnConfirm()
 	{
 		StartNewFromTitle();
 		return;
+	}
+	// 遊んでいる間に会話の窓が開いていれば、Enter で窓を送る（戦闘のコマンドの窓が開いていれば、そちらが先。DEC-291）。
+	if (Flow->GetState().Screen == EEvsScreen::Playing)
+	{
+		const UEvsBattleSubsystem* TalkBattle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+		AEvsGameMode* TalkMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+		if (TalkMode && TalkMode->IsDialogueOpen() && !(TalkBattle && TalkBattle->IsCommandOpen()))
+		{
+			TalkMode->AdvanceDialogue();
+			return;
+		}
 	}
 	// 画面の中（メニュー・店・ギルド・記録・依頼）での決定の音。遊んでいる間の決定（戦闘のコマンドなど）は鳴らさない。
 	if (Flow->GetState().Screen != EEvsScreen::Playing)
@@ -2967,6 +2998,14 @@ void AEvsGameMode::SpawnTalkers()
 	}
 }
 
+namespace
+{
+	double EvsDialogueNow(double Now)
+	{
+		return Now >= 0.0 ? Now : FPlatformTime::Seconds();
+	}
+}
+
 bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 {
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
@@ -2998,24 +3037,29 @@ bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 		}
 		// 進行中のクエストの依頼人は、ふだんの台詞を出す（進み具合はメニューの「クエスト」で見る）。
 	}
-	// 状況で変わる台詞（DEC-185）：状況が変わったら、その台詞の先頭から出す。
-	int32 Variant = -1;
-	const TArray<FString>& Lines = EvsDialogue::SelectLines(*Def, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, Variant);
-	int32& Index = TalkerLineIndex.FindOrAdd(TalkerId, -1);
-	int32& LastVariant = TalkerVariant.FindOrAdd(TalkerId, -1);
-	if (LastVariant != Variant)
+	// 一回の会話（DEC-291）：依頼・報告ならその一言だけ。ふつうは、いまの状況の台詞（DEC-185）を最後まで順に送る。
+	TArray<EvsTalkWindow::FLine> Conversation;
+	if (!QuestLine.IsEmpty())
 	{
-		LastVariant = Variant;
-		Index = -1;
+		Conversation.Add({ Def->Name, QuestLine });
 	}
-	if (QuestLine.IsEmpty())
+	else
 	{
-		Index = EvsDialogue::NextLineIndex(Index, Lines.Num());
-		if (Index < 0)
+		int32 Variant = -1;
+		for (const FString& Line : EvsDialogue::SelectLines(*Def, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, Variant))
 		{
-			return false;
+			Conversation.Add({ Def->Name, Line });
 		}
 	}
+	const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
+	const double CharsPerSec = EvsTalkWindow::CharsPerSecond(Settings ? Settings->Get().TalkSpeed : FEvsSettings().TalkSpeed);
+	if (!EvsTalkWindow::Open(Dialogue, Conversation, EvsDialogueNow(-1.0), CharsPerSec))
+	{
+		return false;
+	}
+	DialogueTalker = TalkerId;
+	BumpBlockedTalker = TalkerId;	// 話した相手とは、一度離れるまでぶつかっても話し始めない
+	EvsTalkWindow::AddHistory(DialogueHistory, Conversation[0]);
 	const FName Flag = EvsDialogue::StoryFlagName(Def->StoryFlag);
 	if (!Flag.IsNone() && !Progress->HasFlag(Flag))
 	{
@@ -3025,12 +3069,86 @@ bool AEvsGameMode::Talk(FName TalkerId, FString& OutSpeaker, FString& OutLine)
 			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
 		}
 	}
-	OutSpeaker = Def->Name;
-	OutLine = QuestLine.IsEmpty() ? Lines[Index] : QuestLine;
-	DialogueSpeaker = OutSpeaker;
-	DialogueLine = OutLine;
-	DialogueShownAt = FPlatformTime::Seconds();
+	OutSpeaker = Conversation[0].Speaker;
+	OutLine = Conversation[0].Text;
 	return true;
+}
+
+EvsTalkWindow::EStep AEvsGameMode::AdvanceDialogue(double Now)
+{
+	const EvsTalkWindow::EStep Step = EvsTalkWindow::Advance(Dialogue, EvsDialogueNow(Now));
+	if (Step == EvsTalkWindow::EStep::NextLine)
+	{
+		EvsTalkWindow::AddHistory(DialogueHistory, Dialogue.Lines[Dialogue.Line]);
+	}
+	return Step;
+}
+
+void AEvsGameMode::CloseDialogue()
+{
+	EvsTalkWindow::Close(Dialogue);
+}
+
+void AEvsGameMode::ResetDialogue()
+{
+	EvsTalkWindow::Close(Dialogue);
+	DialogueTalker = NAME_None;
+	BumpBlockedTalker = NAME_None;
+	DialogueHistory.Reset();
+}
+
+bool AEvsGameMode::GetDialogueView(FString& OutSpeaker, FString& OutVisibleText, bool& bOutPageDone, double Now) const
+{
+	if (!Dialogue.IsOpen())
+	{
+		return false;
+	}
+	const double At = EvsDialogueNow(Now);
+	OutSpeaker = Dialogue.Lines[Dialogue.Line].Speaker;
+	OutVisibleText = EvsTalkWindow::VisibleText(Dialogue, At);
+	bOutPageDone = EvsTalkWindow::IsPageDone(Dialogue, At);
+	return true;
+}
+
+bool AEvsGameMode::UpdateDialogue(const FVector& HeroFeet, const FVector2D& MoveDir)
+{
+	const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	const bool bInBattle = Battle && Battle->IsInBattle();
+	const FVector2D Hero(HeroFeet);
+	// 窓を閉じる：相手から離れたとき・戦闘が始まったとき（時間がたっても閉じない。DEC-291）。
+	if (Dialogue.IsOpen())
+	{
+		const AEvsTalker* With = FindTalker(DialogueTalker);
+		if (bInBattle || !With || FVector2D::Distance(Hero, FVector2D(With->GetActorLocation())) > EvsTalkWindow::CloseDistanceCm)
+		{
+			EvsTalkWindow::Close(Dialogue);
+		}
+	}
+	// 話した相手から一度離れたら、またぶつかって話せる。
+	if (!BumpBlockedTalker.IsNone())
+	{
+		const AEvsTalker* Blocked = FindTalker(BumpBlockedTalker);
+		if (!Blocked || FVector2D::Distance(Hero, FVector2D(Blocked->GetActorLocation())) > EvsTalkWindow::BumpRearmCm)
+		{
+			BumpBlockedTalker = NAME_None;
+		}
+	}
+	// ぶつかって話す：窓が閉じていて、戦闘中でなく、遊ぶ画面のとき。
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (Dialogue.IsOpen() || bInBattle || (Flow && !Flow->AllowsGameplayInput()) || (Battle && Battle->IsCommandOpen()) || MoveDir.IsNearlyZero())
+	{
+		return false;
+	}
+	for (const AEvsTalker* Talker : Talkers)
+	{
+		if (Talker && EvsTalkWindow::ShouldBumpTalk(Hero, MoveDir, FVector2D(Talker->GetActorLocation()), Talker->GetTalkerId() != BumpBlockedTalker))
+		{
+			FString Speaker;
+			FString Line;
+			return Talk(Talker->GetTalkerId(), Speaker, Line);
+		}
+	}
+	return false;
 }
 
 bool AEvsGameMode::AcceptQuestOffer(FString& OutMessage)
@@ -3121,12 +3239,12 @@ void AEvsGameMode::UpdateQuestGoals()
 
 bool AEvsGameMode::GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const
 {
-	if (FPlatformTime::Seconds() - DialogueShownAt > DialogueShowSec)
+	if (!Dialogue.IsOpen())
 	{
 		return false;
 	}
-	OutSpeaker = DialogueSpeaker;
-	OutLine = DialogueLine;
+	OutSpeaker = Dialogue.Lines[Dialogue.Line].Speaker;
+	OutLine = Dialogue.Lines[Dialogue.Line].Text;
 	return true;
 }
 
@@ -4874,8 +4992,7 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 			Talker->ResetToHome();
 		}
 	}
-	TalkerLineIndex.Reset();
-	TalkerVariant.Reset();
+	ResetDialogue();	// 会話の窓と読み返しは保存しない（DEC-291）
 	OutMessage = Index == EvsSave::AutoSlotIndex ? FString(TEXT("自動の記録から始めます")) : FString::Printf(TEXT("%d の記録から始めます"), Index + 1);
 	return true;
 }
@@ -5018,6 +5135,7 @@ void AEvsGameMode::SetupTitleScreen()
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Screens"));
 	TWeakObjectPtr<UEvsScreenFlowSubsystem> WeakFlow = Flow;
 	TWeakObjectPtr<UEvsBattleSubsystem> WeakBattle = World->GetSubsystem<UEvsBattleSubsystem>();
+	TWeakObjectPtr<AEvsGameMode> WeakMode = this;
 	auto Report = [WeakFlow, WeakBattle](const TCHAR* Label)
 	{
 		const bool bPaused = WeakBattle.IsValid() && WeakBattle->IsPaused();
@@ -5037,12 +5155,35 @@ void AEvsGameMode::SetupTitleScreen()
 		{ 3.0, Shot(TEXT("screens_1_title.png"), TEXT("題名")) },
 		{ 4.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->StartNewGame(); } } },
 		{ 5.0, Shot(TEXT("screens_2_playing.png"), TEXT("はじめから")) },
-		{ 6.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->OpenMenu(EEvsMenuTab::Party); } } },
+		// 会話の窓（DEC-291）：依頼人の 2m 手前へ移り、依頼を受けてから話し直して、ふだんの台詞を窓に出す。
+		{ 5.2, [WeakMode]()
+			{
+				AEvsGameMode* Mode = WeakMode.Get();
+				AEvsTalker* Villager = Mode ? Mode->FindTalker(TEXT("talker_a")) : nullptr;
+				APawn* HeroPawn = Mode && Mode->GetWorld()->GetFirstPlayerController() ? Mode->GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
+				if (!Villager || !HeroPawn)
+				{
+					return;
+				}
+				HeroPawn->SetActorLocation(Villager->GetActorLocation() - FVector(200.0, 0.0, 0.0) + FVector(0.0, 0.0, 50.0));
+				FString Speaker, Line, Message;
+				if (Mode->Talk(TEXT("talker_a"), Speaker, Line))
+				{
+					Mode->AcceptQuestOffer(Message);
+				}
+				Mode->CloseDialogue();
+				Mode->Talk(TEXT("talker_a"), Speaker, Line);
+			} },
+		{ 6.4, Shot(TEXT("screens_2b_talk.png"), TEXT("会話の窓")) },
+		{ 6.5, [WeakMode]() { if (AEvsGameMode* Mode = WeakMode.Get()) { Mode->AdvanceDialogue(FPlatformTime::Seconds() + 1.0); } } },
+		{ 6.8, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->OpenMenu(EEvsMenuTab::Party); } } },
 		{ 7.0, Shot(TEXT("screens_3_menu_party.png"), TEXT("メニュー：仲間")) },
 		{ 8.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->CycleTab(1); } } },
 		{ 9.0, Shot(TEXT("screens_4_menu_items.png"), TEXT("メニュー：持ち物")) },
 		{ 10.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->CycleTab(-1); WeakFlow->CycleTab(-1); } } },
 		{ 11.0, Shot(TEXT("screens_5_menu_settings.png"), TEXT("メニュー：設定")) },
+		{ 11.3, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->CycleTab(-1); WeakFlow->CycleTab(-1); WeakFlow->CycleTab(-1); } } },	// 設定 → 地図 → 行動 → 会話
+		{ 11.6, Shot(TEXT("screens_6_menu_talklog.png"), TEXT("メニュー：会話")) },
 		{ 12.0, [WeakFlow, Report]() { if (WeakFlow.IsValid()) { WeakFlow->CloseMenu(); } Report(TEXT("メニューを閉じた")); } },
 		// 利用者が P キーで止めてからメニューを開いて閉じると、止めたままになるか。
 		{ 13.0, [WeakFlow, WeakBattle, Report]()
@@ -5743,8 +5884,7 @@ void AEvsGameMode::ResetForNewGame()
 			Talker->ResetToHome();
 		}
 	}
-	TalkerLineIndex.Reset();
-	TalkerVariant.Reset();
+	ResetDialogue();
 }
 
 // 仲間ごとの、ワールドの単位ID。主人公は操作する人物の単位、仲間は出した単位。いなければ 0。

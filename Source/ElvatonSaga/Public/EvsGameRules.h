@@ -329,9 +329,10 @@ struct FEvsSaveSummary
 // 設定（DEC-188）。行の並び：音量 3 つ・文字の大きさ・カメラの速さ・上下の向き・字幕・点滅の強さ・キーの行・既定に戻す・取り消して閉じる・題名へ戻る。
 namespace EvsSettings
 {
-	inline constexpr int32 ValueRowCount = 8;
+	inline constexpr int32 ValueRowCount = 9;
 	inline constexpr int32 SubtitleRow = 6;
 	inline constexpr int32 FlashRow = 7;
+	inline constexpr int32 TalkSpeedRow = 8;	// 会話の文字の速さ（DEC-291）
 	// 変えられるキーの数と、それぞれの ID・名前・既定のキー。移動・マウス・メニューの操作のキーは変えられない。
 	ELVATONSAGA_API int32 KeyCount();
 	ELVATONSAGA_API FName KeyId(int32 Index);
@@ -566,11 +567,62 @@ namespace EvsSpring
 	ELVATONSAGA_API int32 Apply(TArray<FVitals>& Party);
 }
 
+// 会話の窓（仕様書 14.10、DEC-291）。ワールドに触れない決まり：台詞を窓の枚に分け、1 文字ずつ出し、送る。
+// 一回の会話は台詞を最後まで順に送り、最後の枚で送ると閉じる。
+namespace EvsTalkWindow
+{
+	inline constexpr int32 CharsPerLine = 20;		// 1 行の字数【仮】
+	inline constexpr int32 LinesPerPage = 3;		// 1 枚の行数（原作の窓の雰囲気）
+	inline constexpr double InputGuardSec = 0.2;	// 枚が出た直後は送りを受けない（前の操作が流れ込まないように）【仮】
+	inline constexpr float CloseDistanceCm = 400.f;	// 相手からこれより離れると窓を閉じる【仮】
+	inline constexpr float BumpTalkCm = 100.f;		// ぶつかって話す距離（主人公の中心から相手の中心まで、水平）【仮】
+	inline constexpr float BumpRearmCm = 150.f;		// 話した相手とは、一度これより離れるまで、ぶつかっても話し始めない【仮】
+	inline constexpr float BumpFacingCos = 0.5f;	// 歩く向きと相手の向きのずれが 60 度以内なら「向かっている」
+	inline constexpr int32 HistoryMax = 100;		// 読み返しに残す台詞の数【仮】
+
+	struct FLine
+	{
+		FString Speaker;
+		FString Text;
+	};
+	struct FState
+	{
+		TArray<FLine> Lines;
+		int32 Line = INDEX_NONE;	// いまの台詞の番号（INDEX_NONE なら閉じている）
+		TArray<FString> Pages;		// いまの台詞を窓の枚に分けたもの（行は \n でつなぐ）
+		int32 Page = 0;
+		double PageShownAt = 0.0;	// いまの枚を出し始めた時刻（秒）
+		bool bRevealAll = false;	// 送りで、いまの枚を全部出した
+		double CharsPerSec = 0.0;	// 0 以下なら一度に全部出す
+		bool IsOpen() const { return Lines.IsValidIndex(Line); }
+	};
+	enum class EStep : uint8 { Ignored, ShowAll, NextPage, NextLine, Closed };
+
+	// 設定の「文字の速さ」（0 ゆっくり・1 ふつう・2 すぐ）の毎秒の字数。すぐは 0（一度に全部）。
+	ELVATONSAGA_API double CharsPerSecond(int32 TalkSpeed);
+	// 文を窓の枚に分ける。改行（\n）と 1 行の字数で行を折り、LinesPerPage 行で 1 枚。
+	// 句読点・閉じかっこ・のばす棒は行の頭に置かず、前の行の終わりに付ける（その行だけ 1 字多くなる）。空の文は空の 1 枚。
+	ELVATONSAGA_API TArray<FString> SplitPages(const FString& Text, int32 InCharsPerLine = CharsPerLine, int32 InLinesPerPage = LinesPerPage);
+	// 会話を開く（前の会話は捨てる）。台詞が無ければ何も変えずに false。
+	ELVATONSAGA_API bool Open(FState& State, const TArray<FLine>& Lines, double Now, double CharsPerSec);
+	ELVATONSAGA_API void Close(FState& State);
+	// いまの枚で見えている字数（改行は数えない）と、その文。閉じていれば 0 と空。
+	ELVATONSAGA_API int32 VisibleChars(const FState& State, double Now);
+	ELVATONSAGA_API FString VisibleText(const FState& State, double Now);
+	// いまの枚を出し終えたか（▼ を出す）。
+	ELVATONSAGA_API bool IsPageDone(const FState& State, double Now);
+	// 送る：出している途中なら全部出す。出し終えていれば次の枚・次の台詞へ。最後の枚なら閉じる。
+	// 閉じているときと、枚が出てから InputGuardSec の間は何もしない（Ignored）。
+	ELVATONSAGA_API EStep Advance(FState& State, double Now);
+	// 読み返しに足す。HistoryMax 件を超えたら古いものから捨てる。
+	ELVATONSAGA_API void AddHistory(TArray<FLine>& History, const FLine& Line);
+	// ぶつかって話すか：歩いていて（MoveDir が 0 でない）、相手の方へ向かい、BumpTalkCm 以内にいて、話し始めてよい（bArmed）とき。
+	ELVATONSAGA_API bool ShouldBumpTalk(const FVector2D& HeroPos, const FVector2D& MoveDir, const FVector2D& TalkerPos, bool bArmed);
+}
+
 // 会話と物語の進み具合（仕様書 03・14.10）。【暫定】形だけ。
 namespace EvsDialogue
 {
-	// 次の台詞の番号。いまが -1（まだ話していない）なら 0。最後の次は先頭へ戻る。台詞がなければ -1。
-	ELVATONSAGA_API int32 NextLineIndex(int32 Current, int32 LineCount);
 	// 物語の進み具合の印の名前（進行の印に入れる名前）。
 	ELVATONSAGA_API FName StoryFlagName(FName StoryFlag);
 	// 物語の進み具合 = 立っている「story.」の印の数。
@@ -733,6 +785,7 @@ enum class EEvsMenuTab : uint8
 	Items,
 	Equipment,
 	Quests,
+	TalkLog,	// 会話の読み返し（DEC-291）
 	Behavior,
 	Map,		// 紙の地図（DEC-195）。設定は常に最後に置く（試験と遊びの試験が「最後の項目」を設定として扱う）
 	Settings,

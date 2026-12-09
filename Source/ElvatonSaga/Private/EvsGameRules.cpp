@@ -892,6 +892,7 @@ void EvsSettings::Clamp(FEvsSettings& Settings)
 	Settings.TextSize = FMath::Clamp(Settings.TextSize, 0, 2);
 	Settings.CameraSpeed = Snap(Settings.CameraSpeed, 50, 200);
 	Settings.FlashReduce = FMath::Clamp(Settings.FlashReduce, 0, 2);
+	Settings.TalkSpeed = FMath::Clamp(Settings.TalkSpeed, 0, 2);
 	// 知らない操作・変えられないキー・重なったキーは捨てる（既定に戻る）。
 	TMap<FName, FName> Kept;
 	TSet<FName> Used;
@@ -925,12 +926,13 @@ bool EvsSettings::Step(FEvsSettings& Settings, int32 Row, int32 Direction)
 	case 5: Settings.bInvertY = !Settings.bInvertY; break;
 	case SubtitleRow: Settings.bSubtitles = !Settings.bSubtitles; break;
 	case FlashRow: Settings.FlashReduce += Sign; break;
+	case TalkSpeedRow: Settings.TalkSpeed += Sign; break;
 	default: return false;
 	}
 	Clamp(Settings);
 	return Settings.MasterVolume != Before.MasterVolume || Settings.MusicVolume != Before.MusicVolume || Settings.SfxVolume != Before.SfxVolume
 		|| Settings.TextSize != Before.TextSize || Settings.CameraSpeed != Before.CameraSpeed || Settings.bInvertY != Before.bInvertY
-		|| Settings.bSubtitles != Before.bSubtitles || Settings.FlashReduce != Before.FlashReduce;
+		|| Settings.bSubtitles != Before.bSubtitles || Settings.FlashReduce != Before.FlashReduce || Settings.TalkSpeed != Before.TalkSpeed;
 }
 
 bool EvsSettings::ResetItem(FEvsSettings& Settings, int32 Row)
@@ -947,6 +949,7 @@ bool EvsSettings::ResetItem(FEvsSettings& Settings, int32 Row)
 	case 5: Settings.bInvertY = Defaults.bInvertY; break;
 	case SubtitleRow: Settings.bSubtitles = Defaults.bSubtitles; break;
 	case FlashRow: Settings.FlashReduce = Defaults.FlashReduce; break;
+	case TalkSpeedRow: Settings.TalkSpeed = Defaults.TalkSpeed; break;
 	default:
 		if (Row >= FirstKeyRow() && Row < ResetRow())
 		{
@@ -957,7 +960,7 @@ bool EvsSettings::ResetItem(FEvsSettings& Settings, int32 Row)
 	}
 	return Settings.MasterVolume != Before.MasterVolume || Settings.MusicVolume != Before.MusicVolume || Settings.SfxVolume != Before.SfxVolume
 		|| Settings.TextSize != Before.TextSize || Settings.CameraSpeed != Before.CameraSpeed || Settings.bInvertY != Before.bInvertY
-		|| Settings.bSubtitles != Before.bSubtitles || Settings.FlashReduce != Before.FlashReduce;
+		|| Settings.bSubtitles != Before.bSubtitles || Settings.FlashReduce != Before.FlashReduce || Settings.TalkSpeed != Before.TalkSpeed;
 }
 
 float EvsSettings::FlashScale(const FEvsSettings& Settings)
@@ -1004,6 +1007,7 @@ FString EvsSettings::ValueText(const FEvsSettings& Settings, int32 Row)
 	case 5: return FString::Printf(TEXT("マウスの上下　%s"), Settings.bInvertY ? TEXT("反対") : TEXT("ふつう"));
 	case SubtitleRow: return FString::Printf(TEXT("音の字幕（お知らせの行に出す）　%s"), Settings.bSubtitles ? TEXT("出す") : TEXT("出さない"));
 	case FlashRow: return FString::Printf(TEXT("点滅・光の明滅　%s"), Settings.FlashReduce >= 2 ? TEXT("止める") : Settings.FlashReduce == 1 ? TEXT("弱める") : TEXT("ふつう"));
+	case TalkSpeedRow: return FString::Printf(TEXT("会話の文字の速さ　%s"), Settings.TalkSpeed >= 2 ? TEXT("すぐ") : Settings.TalkSpeed == 1 ? TEXT("ふつう") : TEXT("ゆっくり"));
 	default: break;
 	}
 	if (Row >= FirstKeyRow() && Row < ResetRow())
@@ -1019,7 +1023,7 @@ FString EvsSettings::ValueText(const FEvsSettings& Settings, int32 Row)
 bool EvsSettings::Same(const FEvsSettings& A, const FEvsSettings& B)
 {
 	if (A.MasterVolume != B.MasterVolume || A.MusicVolume != B.MusicVolume || A.SfxVolume != B.SfxVolume || A.TextSize != B.TextSize
-		|| A.CameraSpeed != B.CameraSpeed || A.bInvertY != B.bInvertY || A.bSubtitles != B.bSubtitles || A.FlashReduce != B.FlashReduce
+		|| A.CameraSpeed != B.CameraSpeed || A.bInvertY != B.bInvertY || A.bSubtitles != B.bSubtitles || A.FlashReduce != B.FlashReduce || A.TalkSpeed != B.TalkSpeed
 		|| A.Keys.Num() != B.Keys.Num())
 	{
 		return false;
@@ -1047,6 +1051,7 @@ FString EvsSettings::RowLabel(int32 Row)
 	case 5: return TEXT("マウスの上下");
 	case SubtitleRow: return TEXT("音の字幕");
 	case FlashRow: return TEXT("点滅・光の明滅");
+	case TalkSpeedRow: return TEXT("会話の文字の速さ");
 	default: break;
 	}
 	return Row >= FirstKeyRow() && Row < ResetRow() ? FString(KeyLabel(Row - FirstKeyRow())) : FString();
@@ -1629,17 +1634,227 @@ bool EvsServices::ValidateStock(const TArray<FEvsServiceDef>& Services, const TA
 	return OutErrors.Num() == Before;
 }
 
-// ---------------- EvsDialogue ----------------
+// ---------------- EvsTalkWindow ----------------
 
-int32 EvsDialogue::NextLineIndex(int32 Current, int32 LineCount)
+namespace
 {
-	if (LineCount <= 0)
+	// 行の頭に置かない字（句読点・閉じかっこ・のばす棒など）。
+	bool TalkIsNoLineHead(TCHAR C)
 	{
-		return -1;
+		static const TCHAR* Chars = TEXT("、。，．,.」』）)】〉》！？!?ー…‥・ぁぃぅぇぉっゃゅょァィゥェォッャュョ");
+		for (const TCHAR* P = Chars; *P; ++P)
+		{
+			if (*P == C)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
-	// まだ話していないとき、最後の台詞の次は、先頭へ戻る。
-	return (Current < 0 || Current + 1 >= LineCount) ? 0 : Current + 1;
+
+	int32 TalkCountShownChars(const FString& Page)
+	{
+		int32 Count = 0;
+		for (const TCHAR C : Page)
+		{
+			Count += C == TEXT('\n') ? 0 : 1;
+		}
+		return Count;
+	}
 }
+
+double EvsTalkWindow::CharsPerSecond(int32 TalkSpeed)
+{
+	return TalkSpeed >= 2 ? 0.0 : TalkSpeed == 0 ? 15.0 : 30.0;
+}
+
+TArray<FString> EvsTalkWindow::SplitPages(const FString& Text, int32 InCharsPerLine, int32 InLinesPerPage)
+{
+	const int32 PerLine = FMath::Max(1, InCharsPerLine);
+	const int32 PerPage = FMath::Max(1, InLinesPerPage);
+	// 改行と字数で行に分ける。
+	TArray<FString> Rows;
+	FString Row;
+	bool bRowOpen = false;
+	for (int32 Index = 0; Index < Text.Len(); ++Index)
+	{
+		const TCHAR C = Text[Index];
+		if (C == TEXT('\r'))
+		{
+			continue;
+		}
+		if (C == TEXT('\n'))
+		{
+			Rows.Add(Row);
+			Row.Reset();
+			bRowOpen = false;
+			continue;
+		}
+		// 字数を超えたら折る。ただし行の頭に置かない字は、いまの行の終わりに付ける。
+		if (Row.Len() >= PerLine && !TalkIsNoLineHead(C))
+		{
+			Rows.Add(Row);
+			Row.Reset();
+		}
+		Row.AppendChar(C);
+		bRowOpen = true;
+	}
+	if (bRowOpen || Rows.Num() == 0 || !Row.IsEmpty())
+	{
+		Rows.Add(Row);
+	}
+	TArray<FString> Pages;
+	for (int32 Start = 0; Start < Rows.Num(); Start += PerPage)
+	{
+		FString Page;
+		for (int32 Index = Start; Index < FMath::Min(Start + PerPage, Rows.Num()); ++Index)
+		{
+			if (Index > Start)
+			{
+				Page.AppendChar(TEXT('\n'));
+			}
+			Page += Rows[Index];
+		}
+		Pages.Add(Page);
+	}
+	return Pages;
+}
+
+namespace
+{
+	void TalkShowLine(EvsTalkWindow::FState& State, int32 Line, double Now)
+	{
+		State.Line = Line;
+		State.Pages = EvsTalkWindow::SplitPages(State.Lines[Line].Text);
+		State.Page = 0;
+		State.PageShownAt = Now;
+		State.bRevealAll = false;
+	}
+}
+
+bool EvsTalkWindow::Open(FState& State, const TArray<FLine>& Lines, double Now, double CharsPerSec)
+{
+	if (Lines.Num() == 0)
+	{
+		return false;
+	}
+	State = FState();
+	State.Lines = Lines;
+	State.CharsPerSec = CharsPerSec;
+	TalkShowLine(State, 0, Now);
+	return true;
+}
+
+void EvsTalkWindow::Close(FState& State)
+{
+	State = FState();
+}
+
+int32 EvsTalkWindow::VisibleChars(const FState& State, double Now)
+{
+	if (!State.IsOpen() || !State.Pages.IsValidIndex(State.Page))
+	{
+		return 0;
+	}
+	const int32 Total = TalkCountShownChars(State.Pages[State.Page]);
+	if (State.bRevealAll || State.CharsPerSec <= 0.0)
+	{
+		return Total;
+	}
+	const double Elapsed = FMath::Max(0.0, Now - State.PageShownAt);
+	// 小さな余裕を足す：0.3 秒 × 毎秒 10 字が小数の誤差で 2.999… になり、1 字足りなくならないように。
+	return static_cast<int32>(FMath::Min<double>(Total, FMath::FloorToDouble(Elapsed * State.CharsPerSec + 1e-6)));
+}
+
+FString EvsTalkWindow::VisibleText(const FState& State, double Now)
+{
+	const int32 Shown = VisibleChars(State, Now);
+	if (Shown <= 0)
+	{
+		return FString();
+	}
+	const FString& Page = State.Pages[State.Page];
+	FString Out;
+	int32 Count = 0;
+	for (const TCHAR C : Page)
+	{
+		if (C == TEXT('\n'))
+		{
+			Out.AppendChar(C);
+			continue;
+		}
+		if (Count >= Shown)
+		{
+			break;
+		}
+		Out.AppendChar(C);
+		++Count;
+	}
+	return Out;
+}
+
+bool EvsTalkWindow::IsPageDone(const FState& State, double Now)
+{
+	return State.IsOpen() && State.Pages.IsValidIndex(State.Page) && VisibleChars(State, Now) >= TalkCountShownChars(State.Pages[State.Page]);
+}
+
+EvsTalkWindow::EStep EvsTalkWindow::Advance(FState& State, double Now)
+{
+	if (!State.IsOpen() || Now - State.PageShownAt < InputGuardSec)
+	{
+		return EStep::Ignored;
+	}
+	if (!IsPageDone(State, Now))
+	{
+		State.bRevealAll = true;
+		return EStep::ShowAll;
+	}
+	if (State.Page + 1 < State.Pages.Num())
+	{
+		++State.Page;
+		State.PageShownAt = Now;
+		State.bRevealAll = false;
+		return EStep::NextPage;
+	}
+	if (State.Line + 1 < State.Lines.Num())
+	{
+		TalkShowLine(State, State.Line + 1, Now);
+		return EStep::NextLine;
+	}
+	Close(State);
+	return EStep::Closed;
+}
+
+void EvsTalkWindow::AddHistory(TArray<FLine>& History, const FLine& Line)
+{
+	History.Add(Line);
+	if (History.Num() > HistoryMax)
+	{
+		History.RemoveAt(0, History.Num() - HistoryMax);
+	}
+}
+
+bool EvsTalkWindow::ShouldBumpTalk(const FVector2D& HeroPos, const FVector2D& MoveDir, const FVector2D& TalkerPos, bool bArmed)
+{
+	if (!bArmed || MoveDir.IsNearlyZero())
+	{
+		return false;
+	}
+	const FVector2D ToTalker = TalkerPos - HeroPos;
+	const double Distance = ToTalker.Size();
+	if (Distance > BumpTalkCm)
+	{
+		return false;
+	}
+	// 重なるほど近ければ、向きは問わない。
+	if (Distance < 1.0)
+	{
+		return true;
+	}
+	return FVector2D::DotProduct(MoveDir.GetSafeNormal(), ToTalker / Distance) >= BumpFacingCos;
+}
+
+// ---------------- EvsDialogue ----------------
 
 const TArray<FString>& EvsDialogue::SelectLines(const FEvsTalkerDef& Talker, TFunctionRef<bool(FName)> HasFlag, int32& OutVariant)
 {
@@ -2804,6 +3019,7 @@ const TCHAR* EvsScreenFlow::TabName(EEvsMenuTab Tab)
 	case EEvsMenuTab::Items: return TEXT("持ち物");
 	case EEvsMenuTab::Equipment: return TEXT("装備");
 	case EEvsMenuTab::Quests: return TEXT("クエスト");
+	case EEvsMenuTab::TalkLog: return TEXT("会話");
 	case EEvsMenuTab::Behavior: return TEXT("行動");
 	case EEvsMenuTab::Map: return TEXT("地図");
 	case EEvsMenuTab::Settings: return TEXT("設定");
