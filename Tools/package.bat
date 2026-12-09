@@ -33,7 +33,13 @@ echo 記録：%LOG%
 echo.
 rem The archive step writes over the old output and keeps files the packaged game made when it was run before (Saved: saves, settings, crash reports).
 rem The inspection fails a package that has them, so move the old Saved out to Work\Scratch first (moved, not deleted).
+rem Work\Scratch may be missing (a fresh worktree). Then the move failed silently and the old Saved went into the package.
+if not exist "%~dp0..\Work\Scratch" mkdir "%~dp0..\Work\Scratch"
 if exist "%OUT%\Windows\ElvatonSaga\Saved" move "%OUT%\Windows\ElvatonSaga\Saved" "%~dp0..\Work\Scratch\package_old_saved_%RANDOM%%RANDOM%" >nul
+if not exist "%OUT%\Windows\ElvatonSaga\Saved" goto savedmoved
+echo 古い Saved を Work\Scratch へ移せませんでした。開いているファイルを閉じてから、もう一度書き出してください：%OUT%\Windows\ElvatonSaga\Saved
+exit /b 1
+:savedmoved
 call "G:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="%~dp0..\ElvatonSaga.uproject" -platform=Win64 -clientconfig=%CONFIG% %EXTRA_UAT% -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output -nop4 -nocompileeditor -skipbuildeditor -ubtargs="-MaxParallelActions=%EVS_BUILD_JOBS%" 2>&1 | powershell -NoProfile -Command "$w = New-Object IO.StreamWriter($env:LOG, $false, (New-Object Text.UTF8Encoding $false)); try { $input | ForEach-Object { $_; $w.WriteLine($_); $w.Flush() } } finally { $w.Close() }"
 set RESULT=0
 findstr /C:"BUILD SUCCESSFUL" "%LOG%" >nul

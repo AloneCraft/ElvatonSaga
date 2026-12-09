@@ -487,6 +487,8 @@ namespace
 		bool MouseRingWasOpen = false;
 		FRotator PadSavedView = FRotator::ZeroRotator;	// コントローラーの輪の前のカメラの向き（後片付けで戻す）
 		FVector PadHeroBefore = FVector::ZeroVector;
+		double PadStickFrom = -1.0;	// 印を動かす段で、左スティックを倒し始めた時（段の始まりからの秒）
+		int32 PadStickDoneFrame = 0;
 		int32 KeyPartyOrderBefore = -1;	// 数字キーの段の前の全体の号令
 		bool KeySawGoHere = false;
 		FVector2D MouseRingCenterSeen = FVector2D::ZeroVector;
@@ -1986,10 +1988,12 @@ namespace
 			[this]()
 			{
 				MouseStepFrame = 0;
+				PadStickFrom = -1.0;
+				PadStickDoneFrame = 0;
 				const APawn* Hero = PC() ? PC()->GetPawn() : nullptr;
 				PadHeroBefore = Hero ? Hero->GetActorLocation() : FVector::ZeroVector;
 			},
-			[this](double)
+			[this](double Elapsed)
 			{
 				++MouseStepFrame;
 				if (MouseStepFrame == 1)
@@ -2008,15 +2012,24 @@ namespace
 				{
 					PushRightStickToRing(0, 0.f);
 				}
-				else if (MouseStepFrame >= 11 && MouseStepFrame < 41)
+				else if (MouseStepFrame >= 11 && PadStickDoneFrame == 0)
 				{
-					SendKey(EKeys::Gamepad_LeftY, IE_Axis, 1.f);	// 前へ倒し続ける
+					// 印は時間で動くので、倒す長さもコマの数ではなく時間で決める（書き出した物はコマが速く、30 コマでは足りなかった）。
+					if (PadStickFrom < 0.0)
+					{
+						PadStickFrom = Elapsed;
+					}
+					if (Elapsed - PadStickFrom < 0.5)
+					{
+						SendKey(EKeys::Gamepad_LeftY, IE_Axis, 1.f);	// 前へ倒し続ける
+					}
+					else
+					{
+						SendKey(EKeys::Gamepad_LeftY, IE_Axis, 0.f);
+						PadStickDoneFrame = MouseStepFrame;
+					}
 				}
-				else if (MouseStepFrame == 41)
-				{
-					SendKey(EKeys::Gamepad_LeftY, IE_Axis, 0.f);
-				}
-				return MouseStepFrame >= 44;
+				return PadStickDoneFrame != 0 && MouseStepFrame >= PadStickDoneFrame + 3;
 			},
 			[this](FString& D)
 			{
