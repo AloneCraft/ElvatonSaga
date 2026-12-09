@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvsDungeonPlacement.h"
 #include "Dom/JsonObject.h"
 
 // 画面なしの実行入口の中身（仕様書 M1-05「コマンドレット」。DEC-129）。コマンドレット（UEvsWorldCommandlet）から呼ぶ。
@@ -26,4 +27,9 @@ namespace EvsWorldCli
 {
 	// WorldsRoot は世界のフォルダーを並べた場所（ふつうは <プロジェクト>/WorldData）。Args はコマンドの値（world・op・script・save・mode・size・out）。
 	EVSWORLDCORE_API FEvsCliResult Run(const FString& WorldsRoot, const TMap<FString, FString>& Args);
+
+	// ダンジョンの並びを作る関数（WFC はエディターにあるので、エディターの道具が渡す。DEC-290）。作れなければ false と理由。
+	using FDungeonLayoutMaker = TFunction<bool(const FEvsDungeonPlanEntry& Entry, FEvsDungeonLayout& OutLayout, FString& OutError)>;
+	// MakeLayout を渡すと、操作 placeDungeons が使える（渡さないと placeDungeons は断る）。
+	EVSWORLDCORE_API FEvsCliResult Run(const FString& WorldsRoot, const TMap<FString, FString>& Args, const FDungeonLayoutMaker& MakeLayout);
 }

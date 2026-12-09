@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvsDungeon.h"
 #include "EvsTerrain.h"
 #include "EvsMapImport.h"
 #include "EvsWorldDoc.generated.h"
@@ -265,6 +266,33 @@ struct EVSWORLDCORE_API FEvsWorldChests
 	UPROPERTY() TArray<FEvsWorldChest> Chests;
 };
 
+// 世界のダンジョン 1 つ（DEC-290）。並び（部屋と通路。WFC で作ったもの）を位置ごとここに持つので、レベルはこの文書だけで組み立てられる。
+// 中の宝箱と敵の群れも、ここに持つ（野の宝箱 chests.json・野の群れ enemies.json と分け、置き直しが互いを消さないようにする）。
+// 位置はどれも世界座標（m）。入口は並びの入口のマス（'E'）の中心。並び全体の長方形には植生を立てない。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldDungeon
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;					// DGN-nnnnnn
+	UPROPERTY() FString Key;				// 置き方の表（GameData/world_dungeon_plan.json）の名前
+	UPROPERTY() FString Name;				// 画面に出す名前
+	UPROPERTY() FString Kind;				// "cave"（洞窟の敵も出る）か "tower"
+	UPROPERTY() int32 Tier = 1;				// 敵と宝の段（world_enemy_plan.json と同じ段）
+	UPROPERTY() FEvsDungeonLayout Layout;	// OriginM は世界の位置に合わせたもの
+	UPROPERTY() TArray<FEvsWorldChest> Chests;
+	UPROPERTY() TArray<FEvsWorldEnemyGroup> EnemyGroups;
+};
+
+// ダンジョンの一覧（dungeons.json）。1 つも無い世界は、このファイルを持たない（敵の群れ・宝箱と同じ扱い）。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldDungeons
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FEvsWorldDungeon> Dungeons;
+};
+
 // 始めの町の指定（start.json）。無い世界・TownId が空の世界は、これまでどおり生成側が決める
 // （街道でつながった組のうち町の数が最も多い組の、半径が最も大きい町。同点なら ID が最小）。
 // world.json に項目を足さないのは、指定を持たない世界のファイルを 1 文字も変えないため（DEC-114・敵の群れと同じ扱い）。
@@ -277,7 +305,7 @@ struct EVSWORLDCORE_API FEvsWorldStart
 };
 
 // 意味データの全体。world.json・sketch.json・towns/*.json・roads.json・protect.json に分けて保存する。
-// 敵の群れがあるときだけ enemies.json、宝箱があるときだけ chests.json、始めの町を指定したときだけ start.json も書く。項目が無い古い世界は、そのまま読める（版は上げない）。
+// 敵の群れがあるときだけ enemies.json、宝箱があるときだけ chests.json、ダンジョンがあるときだけ dungeons.json、始めの町を指定したときだけ start.json も書く。項目が無い古い世界は、そのまま読める（版は上げない）。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsWorldDoc
 {
@@ -290,6 +318,7 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 	UPROPERTY() FEvsProtect Protect;
 	UPROPERTY() FEvsWorldEnemies Enemies;
 	UPROPERTY() FEvsWorldChests Chests;		// 宝箱（無ければ chests.json を持たない）
+	UPROPERTY() FEvsWorldDungeons Dungeons;	// ダンジョン（無ければ dungeons.json を持たない。DEC-290）
 	UPROPERTY() FEvsWorldStart Start;		// 始めの町の指定（空なら指定なし）
 
 	// 地形の分類の画素（sketch.terrainMask を読んだもの）。JSON には入らない。作った後は変えないので共有する。

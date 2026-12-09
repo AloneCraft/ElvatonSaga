@@ -1316,3 +1316,42 @@ bool EvsWorldEdit::AddChest(FEvsWorldDoc& Doc, const TArray<FEvsWorldChestItem>&
 		return true;
 	});
 }
+
+bool EvsWorldEdit::AddDungeon(FEvsWorldDoc& Doc, const FEvsWorldDungeon& Dungeon, FString& OutDungeonId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		const EvsDungeon::FCheck Check = EvsDungeon::Check(Dungeon.Layout);
+		if (!Check.bOk)
+		{
+			OutError = TEXT("ダンジョンの並びが成り立ちません：") + FString::Join(Check.Errors, TEXT("／"));
+			return false;
+		}
+		const FVector2D Center = EvsDungeon::BoundsCenterM(Dungeon.Layout);
+		const FVector2D HalfSize = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
+		if (!EvsEditCheckInWorld(Work, Center - HalfSize, OutError) || !EvsEditCheckInWorld(Work, Center + HalfSize, OutError))
+		{
+			return false;
+		}
+		FEvsWorldDungeon Added = Dungeon;
+		Added.Id = EvsWorldDocOps::IssueId(Work, TEXT("DGN"));
+		for (FEvsWorldChest& Chest : Added.Chests)
+		{
+			Chest.Id = EvsWorldDocOps::IssueId(Work, TEXT("CHS"));
+			Chest.Center = EvsWorldDocOps::QuantizePoint(Chest.Center);
+		}
+		for (FEvsWorldEnemyGroup& Group : Added.EnemyGroups)
+		{
+			Group.Id = EvsWorldDocOps::IssueId(Work, TEXT("ENM"));
+			Group.Center = EvsWorldDocOps::QuantizePoint(Group.Center);
+		}
+		OutDungeonId = Added.Id;
+		Work.Dungeons.Dungeons.Add(MoveTemp(Added));
+		return true;
+	});
+}
+
+void EvsWorldEdit::ClearDungeons(FEvsWorldDoc& Doc)
+{
+	Doc.Dungeons.Dungeons.Reset();
+}

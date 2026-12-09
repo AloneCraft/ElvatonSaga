@@ -6,6 +6,7 @@
 #include "EvsWorldEdit.h"
 #include "EvsEnemyPlacement.h"
 #include "EvsChestPlacement.h"
+#include "EvsDungeonPlacement.h"
 #include "EvsWorldEnemies.h"
 #include "EvsWorldChestCheck.h"
 #include "EvsWorldFix.h"
@@ -258,6 +259,11 @@ namespace
 }
 
 FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FString>& Args)
+{
+	return Run(WorldsRoot, Args, FDungeonLayoutMaker());
+}
+
+FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FString>& Args, const FDungeonLayoutMaker& MakeLayout)
 {
 	FEvsCliResult R;
 	R.Report = MakeShared<FJsonObject>();
@@ -715,6 +721,102 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		R.ExitCode = Errors == 0 ? 0 : 1;
 		return R;
 	}
+	if (Op == TEXT("placeDungeons"))
+	{
+		// 世界のダンジョンを表（rules=<パス>。既定は GameData/world_dungeon_plan.json）のとおりに作って置き、dungeons.json に書く（DEC-290）。
+		// 並びは MakeLayout（エディターの WFC）で作る。中の敵は敵の表（enemyRules=）、消耗品の宝箱は宝箱の表（chestRules=）の段から選ぶ。
+		// ダンジョンがある世界は replace を付けたときだけ置き直す（置き直すと中の宝箱の ID が新しくなる）。dry なら保存しない。
+		if (!MakeLayout)
+		{
+			return Fail(2, TEXT("placeDungeons はエディターの道具（-run=EvsWorld）から呼んでください（並びを作る WFC がエディターにあるため）"));
+		}
+		FEvsDungeonPlacementRules Rules;
+		FEvsEnemyPlacementRules EnemyRules;
+		FEvsChestPlacementRules ChestRules;
+		FString RulesError;
+		if (!EvsDungeonPlacement::ReadRules(Args.Contains(TEXT("rules")) ? Args.FindRef(TEXT("rules")) : EvsDungeonPlacement::DefaultRulesPath(), Rules, RulesError)
+			|| !EvsEnemyPlacement::ReadRules(Args.Contains(TEXT("enemyRules")) ? Args.FindRef(TEXT("enemyRules")) : EvsEnemyPlacement::DefaultRulesPath(), EnemyRules, RulesError)
+			|| !EvsChestPlacement::ReadRules(Args.Contains(TEXT("chestRules")) ? Args.FindRef(TEXT("chestRules")) : EvsChestPlacement::DefaultRulesPath(), ChestRules, RulesError))
+		{
+			return Fail(2, RulesError);
+		}
+		if (Doc.Dungeons.Dungeons.Num() > 0 && !Args.Contains(TEXT("replace")))
+		{
+			return Fail(2, FString::Printf(TEXT("世界 %s にはダンジョンが %d あります。置き直すときは replace を付けてください"), *WorldId, Doc.Dungeons.Dungeons.Num()));
+		}
+		TMap<FString, FEvsDungeonLayout> Layouts;
+		TArray<TSharedPtr<FJsonValue>> SkipLog;
+		auto AddSkip = [&](const FString& Where, const FString& Reason)
+		{
+			TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+			Entry->SetStringField(TEXT("where"), Where);
+			Entry->SetStringField(TEXT("reason"), Reason);
+			SkipLog.Add(MakeShared<FJsonValueObject>(Entry));
+			R.Messages.Add(FString::Printf(TEXT("置かなかった：%s（%s）"), *Where, *Reason));
+		};
+		for (const FEvsDungeonPlanEntry& Entry : Rules.Dungeons)
+		{
+			FEvsDungeonLayout Layout;
+			FString MakeError;
+			if (MakeLayout(Entry, Layout, MakeError))
+			{
+				Layouts.Add(Entry.Key, MoveTemp(Layout));
+			}
+			else
+			{
+				AddSkip(Entry.Key, TEXT("並びを作れない：") + MakeError);
+			}
+		}
+		EvsWorldEdit::ClearDungeons(Doc);
+		FEvsGenPlan Plan;
+		FEvsWorldDoc Completed = Doc;
+		EvsWorldComplete::CompleteAndPlan(Completed, Plan);
+		const FEvsGenTerrain Final(Completed.MakeTerrainSampler(), Plan);
+		const FEvsDungeonPlacementResult Placed = EvsDungeonPlacement::Place(Completed, Plan, [&Final](double X, double Y) { return Final.HeightM(X, Y); }, Rules, EnemyRules, ChestRules, Layouts);
+		for (const FEvsEnemyPlacementSkip& S : Placed.Skipped)
+		{
+			if (!Layouts.Contains(S.Where))
+			{
+				continue;	// 並びを作れなかったものは、上で記録した
+			}
+			AddSkip(S.Where, S.Reason);
+		}
+		for (const FEvsWorldDungeon& D : Placed.Dungeons)
+		{
+			FString NewId, AddError;
+			if (!EvsWorldEdit::AddDungeon(Doc, D, NewId, AddError))
+			{
+				return Fail(2, FString::Printf(TEXT("ダンジョン %s を足せません：%s"), *D.Key, *AddError));
+			}
+			const FVector2D Entrance = EvsDungeon::CellCenterM(D.Layout, EvsDungeon::FindCells(D.Layout, EvsDungeon::Entrance)[0]);
+			R.Messages.Add(FString::Printf(TEXT("%s %s（%s・段 %d）：入口 (%.0f, %.0f)・%d×%d マス・部屋 %d・宝箱 %d・群れ %d"), *NewId, *D.Name, *D.Key, D.Tier,
+				Entrance.X, Entrance.Y, D.Layout.Width, D.Layout.Height, EvsDungeon::Spots(D.Layout).Num(), D.Chests.Num(), D.EnemyGroups.Num()));
+		}
+		R.Report->SetArrayField(TEXT("skipped"), SkipLog);
+		R.Report->SetNumberField(TEXT("dungeons"), Doc.Dungeons.Dungeons.Num());
+		const FEvsGenPlan FinalPlan = EvsWorldGen::BuildPlan(Doc);
+		const int32 Errors = EvsCliCheck(Doc, FinalPlan, R.Report);
+		const bool bDry = Args.Contains(TEXT("dry"));
+		bool bSaved = false;
+		if (!bDry && Errors == 0)
+		{
+			if (EvsCliIsProtected(WorldId))
+			{
+				return Fail(2, TEXT("正本の T1 へは保存しません（dry を付けてください）"));
+			}
+			TArray<FString> SaveErrors;
+			if (!EvsWorldDocIO::Save(Dir, Doc, SaveErrors))
+			{
+				return Fail(2, TEXT("保存できません：") + FString::Join(SaveErrors, TEXT(" / ")));
+			}
+			bSaved = true;
+		}
+		R.Report->SetBoolField(TEXT("saved"), bSaved);
+		R.Messages.Add(FString::Printf(TEXT("世界 %s：ダンジョン %d を置き、%d 件は置かなかった・足りなかった。検査の誤り %d。%s"), *WorldId, Doc.Dungeons.Dungeons.Num(), SkipLog.Num(), Errors,
+			bSaved ? TEXT("保存した") : (bDry ? TEXT("dry のため保存しない") : TEXT("誤りがあるので保存しない"))));
+		R.ExitCode = Errors == 0 ? 0 : 1;
+		return R;
+	}
 	if (Op == TEXT("bench"))
 	{
 		TSharedPtr<FJsonObject> Times = MakeShared<FJsonObject>();
@@ -740,5 +842,5 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
-	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeEnemies・placeChests・bench）"), *Op));
+	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeEnemies・placeChests・placeDungeons・bench）"), *Op));
 }

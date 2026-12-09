@@ -46,7 +46,14 @@ bool EvsWorldChestCheck::ReadItemIds(const FString& ItemsPath, TSet<FString>& Ou
 TArray<FEvsCheckIssue> EvsWorldChestCheck::Check(const FEvsWorldDoc& Doc, const TSet<FString>* KnownItems)
 {
 	TArray<FEvsCheckIssue> Out;
-	if (Doc.Chests.Chests.Num() == 0)
+	// 野の宝箱とダンジョンの中の宝箱（DEC-290）。
+	TArray<const FEvsWorldChest*> All;
+	for (const FEvsWorldChest& Chest : Doc.Chests.Chests) { All.Add(&Chest); }
+	for (const FEvsWorldDungeon& Dungeon : Doc.Dungeons.Dungeons)
+	{
+		for (const FEvsWorldChest& Chest : Dungeon.Chests) { All.Add(&Chest); }
+	}
+	if (All.Num() == 0)
 	{
 		return Out;
 	}
@@ -60,8 +67,9 @@ TArray<FEvsCheckIssue> EvsWorldChestCheck::Check(const FEvsWorldDoc& Doc, const 
 		Out.Add(Issue);
 		return Out;
 	}
-	for (const FEvsWorldChest& Chest : Doc.Chests.Chests)
+	for (const FEvsWorldChest* ChestPtr : All)
 	{
+		const FEvsWorldChest& Chest = *ChestPtr;
 		for (const FEvsWorldChestItem& Line : Chest.Items)
 		{
 			if (!KnownItems->Contains(Line.Item))
@@ -84,7 +92,7 @@ TArray<FEvsCheckIssue> EvsWorldChestCheck::CheckWithDefaultItems(const FEvsWorld
 {
 	TSet<FString> Ids;
 	FString Error;
-	if (Doc.Chests.Chests.Num() > 0 && ReadItemIds(DefaultItemsPath(), Ids, Error))
+	if (ReadItemIds(DefaultItemsPath(), Ids, Error))
 	{
 		return Check(Doc, &Ids);
 	}

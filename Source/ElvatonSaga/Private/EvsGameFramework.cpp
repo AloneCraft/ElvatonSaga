@@ -2679,6 +2679,13 @@ void AEvsGameMode::BuildScene()
 	}
 	LevelEnemyGroups = LevelInfo ? LevelInfo->EnemyGroups : TArray<FEvsWorldEnemyGroup>();	// 世界の文書の敵の群れ（SpawnEnemies が仮の場面の群れと両方出す。DEC-287）
 	LevelChests = LevelInfo ? LevelInfo->Chests : TArray<FEvsWorldChest>();	// 世界の文書の宝箱（SpawnChests が仮の場面の宝箱と両方出す。DEC-289）
+	// 世界のダンジョン（DEC-290）：並びは SpawnDungeons が組み立て、中の宝箱と敵の群れは野のものと同じく出す（位置は世界座標）。
+	LevelDungeons = LevelInfo ? LevelInfo->Dungeons : TArray<FEvsWorldDungeon>();
+	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
+	{
+		LevelChests.Append(Dungeon.Chests);
+		LevelEnemyGroups.Append(Dungeon.EnemyGroups);
+	}
 	if (!Scenario.WorldId.IsEmpty() && !LevelInfo)
 	{
 		// 自動の試験は空の試験の世界で場面を組み立てるので、代わりの地形は想定どおり（知らせだけ）。実際のゲームでは警告にする。
@@ -5463,6 +5470,30 @@ void AEvsGameMode::SpawnDungeons()
 		TravelDungeons.Add(Site);
 		UE_LOG(LogEvsGame, Display, TEXT("ダンジョン %s を組み立てました：%d×%d マス・種 %d・入口 (%.0f, %.0f) m"),
 			*Def.Id.ToString(), Layout.Width, Layout.Height, Layout.Seed, ScenarioOrigin.X + Def.Entrance.X, ScenarioOrigin.Y + Def.Entrance.Y);
+	}
+	// 世界のダンジョン（DEC-290）。並びは置いた位置のまま持っている。
+	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
+	{
+		if (!EvsDungeon::Check(Dungeon.Layout).bOk)
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("世界のダンジョン %s（%s）の並びが成り立たないので、組み立てません"), *Dungeon.Id, *Dungeon.Name);
+			continue;
+		}
+		if (AEvsDungeonActor* Actor = World->SpawnActor<AEvsDungeonActor>(FVector::ZeroVector, FRotator::ZeroRotator))
+		{
+			Actor->Build(Dungeon.Layout, GroundZ);
+			DungeonActors.Add(Actor);
+		}
+		Placed.Add(Dungeon.Layout);
+		EvsTravel::FDungeonSite Site;
+		Site.Id = FName(*Dungeon.Id);
+		Site.Center = EvsDungeon::BoundsCenterM(Dungeon.Layout);
+		Site.HalfSizeM = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
+		TravelDungeons.Add(Site);
+	}
+	if (LevelDungeons.Num() > 0)
+	{
+		UE_LOG(LogEvsGame, Display, TEXT("ダンジョン：世界のダンジョン %d と仮の場面のダンジョン %d を組み立てました"), LevelDungeons.Num(), Data.Scenario.Dungeons.Num());
 	}
 	// 仲間と敵は、洞窟の中では歩けるマスをたどり、壁を通り抜けない（利用者の決定「洞窟だけ道をたどる」）。
 	if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())

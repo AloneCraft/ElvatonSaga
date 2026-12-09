@@ -19,6 +19,7 @@ namespace
 		Sea,
 		Town,
 		Protect,
+		Dungeon,
 		Building,
 		Highway,
 		River,
@@ -33,6 +34,7 @@ namespace
 		case EEvsVegWhy::Sea:		return TEXT("海（水面より低い所、または海・湖の分類）");
 		case EEvsVegWhy::Town:		return TEXT("町の範囲（半径 + 10m 以内）");
 		case EEvsVegWhy::Protect:	return TEXT("植生を禁じた保護範囲");
+		case EEvsVegWhy::Dungeon:	return TEXT("ダンジョンの並びの範囲（DEC-290）");
 		case EEvsVegWhy::Building:	return TEXT("建物の底面から 3m 以内");
 		case EEvsVegWhy::Highway:	return TEXT("街道の中心線から 幅/2 + 4m 以内");
 		case EEvsVegWhy::River:		return TEXT("川の中心線から 幅/2 + 2m 以内");
@@ -146,6 +148,7 @@ namespace
 		TArray<FEvsVegBox> Boxes;
 		TArray<TArray<int32>> BoxCells;
 		TArray<FEvsVegProtect> Protects;
+		TArray<FBox2D> DungeonBoxes;	// ダンジョンの並び全体の長方形（DEC-290）
 	};
 
 	FEvsVegContext::FEvsVegContext(const FEvsWorldDoc& InDoc, const FEvsGenPlan& InPlan, const FEvsGenTerrain& InTerrain)
@@ -249,6 +252,12 @@ namespace
 				Protect.Max = FVector2D(FMath::Max(Protect.Max.X, Point.X), FMath::Max(Protect.Max.Y, Point.Y));
 			}
 			Protects.Add(Protect);
+		}
+		for (const FEvsWorldDungeon& Dungeon : Doc.Dungeons.Dungeons)
+		{
+			const FVector2D Center = EvsDungeon::BoundsCenterM(Dungeon.Layout);
+			const FVector2D HalfSize = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
+			DungeonBoxes.Add(FBox2D(Center - HalfSize, Center + HalfSize));
 		}
 	}
 
@@ -358,6 +367,14 @@ namespace
 			if (P.X >= Protect.Min.X && P.X <= Protect.Max.X && P.Y >= Protect.Min.Y && P.Y <= Protect.Max.Y && EvsVegPointInPolygon(P, *Protect.Polygon))
 			{
 				OutWhy = EEvsVegWhy::Protect;
+				return true;
+			}
+		}
+		for (const FBox2D& Box : DungeonBoxes)
+		{
+			if (Box.IsInside(P))
+			{
+				OutWhy = EEvsVegWhy::Dungeon;
 				return true;
 			}
 		}

@@ -1,0 +1,80 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EvsDungeon.h"
+#include "EvsWorldDoc.h"
+#include "EvsWorldGen.h"
+#include "EvsEnemyPlacement.h"
+#include "EvsChestPlacement.h"
+
+// 世界のダンジョンを置く（段階4 の 3 番目。DEC-290）。
+// 置く所と中身の案は GameData/world_dungeon_plan.json に書き、ここではその表と、エディターが WFC で作った並びから、
+// 置き場所（入口の位置）と中の宝箱・敵の群れを決めるだけにする。結果は入力だけで決まる（くじを使わない）。
+
+// ダンジョン 1 つの案。
+struct EVSWORLDCORE_API FEvsDungeonPlanEntry
+{
+	FString Key;				// 並びの ID にも使う名前（英字）
+	FString Name;				// 画面に出す名前
+	FString Kind = TEXT("cave");	// "cave" か "tower"
+	int32 Tier = 1;				// 敵と宝の段
+	FVector2D AtM = FVector2D::ZeroVector;	// 入口を置きたい点（原作の地図の札から見積もった点）
+	FString Where;				// 置き場所の説明（記録用）
+	int32 Modules = 4;			// WFC の部品の数（東西・南北とも）
+	TArray<TArray<FEvsWorldChestItem>> Equipment;	// 決まった中身の宝箱（1 つが 1 つの宝箱）
+	int32 ExtraChests = 1;		// 消耗品の宝箱の数（中身は宝箱の表の段から選ぶ）
+};
+
+// 置き方の表。
+struct EVSWORLDCORE_API FEvsDungeonPlacementRules
+{
+	TArray<FEvsDungeonPlanEntry> Dungeons;
+	double SearchRadiusM = 500.0;	// AtM からこの距離の内で探す
+	double SearchStepM = 16.0;		// 探す点の間隔
+	double TownClearanceM = 40.0;	// 並び全体を、町の円の外へこれだけ離す
+	double RoadClearanceM = 12.0;	// 街道の帯の縁から、並び全体をこれだけ離す
+	double GapM = 32.0;				// ダンジョンどうしのすき間
+	double MaxReliefM = 40.0;		// 並びの中の地面の高さの差の上限（急な山の斜面を避ける）
+	double SeaMarginM = 2.0;		// 並びの中のどこも、海の高さよりこれだけ上
+	TArray<FString> CaveTypes;		// 洞窟（Kind が cave）でだけ足す敵
+	int32 MaxGroups = 3;			// 1 つのダンジョンの敵の群れの上限
+	int32 GroupMaxCount = 4;		// 1 群れの数の上限（部屋が 24m 四方と狭いため）
+	double GroupSpreadM = 6.0;
+
+	const FEvsDungeonPlanEntry* Find(const FString& Key) const;
+};
+
+struct EVSWORLDCORE_API FEvsDungeonPlacementResult
+{
+	TArray<FEvsWorldDungeon> Dungeons;		// Id と中の宝箱・群れの Id は空（足すときに世界の通し番号を振る）
+	TArray<FEvsEnemyPlacementSkip> Skipped;	// 置けなかったもの（Where は案の Key）
+};
+
+namespace EvsDungeonPlacement
+{
+	// GameData/world_dungeon_plan.json の置き場。
+	EVSWORLDCORE_API FString DefaultRulesPath();
+	EVSWORLDCORE_API bool ReadRules(const FString& Path, FEvsDungeonPlacementRules& OutRules, FString& OutError);
+	EVSWORLDCORE_API bool ParseRules(const FString& JsonText, FEvsDungeonPlacementRules& OutRules, FString& OutError);
+
+	// 並びの位置（OriginM）を、入口が AtM の近くに来て、並び全体が陸にのる所へ決める。
+	// AtM から近い順（同じ距離なら X、Y の小さい順）に探す点を試し、次をすべて満たす最初の点を入口にする：
+	// 並びのマスの中心がどこも海より SeaMarginM 上・高さの差が MaxReliefM 以下、町の円から TownClearanceM、街道の帯から RoadClearanceM、
+	// Taken（置いたダンジョンの長方形）から GapM 離れ、世界の内にある。見つからなければ false と理由。
+	EVSWORLDCORE_API bool FindSite(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TFunctionRef<double(double, double)> HeightM, const FEvsDungeonPlacementRules& Rules,
+		const FVector2D& AtM, const TArray<FBox2D>& Taken, FEvsDungeonLayout& InOutLayout, FString& OutWhy);
+
+	// 中身を決める（並びは置いた後のもの）。
+	// - 宝箱：決まった中身の宝箱を先に、消耗品の宝箱を後に、入口から遠い部屋から順に 1 部屋 1 つ（行き止まりの部屋を先に）。
+	//   消耗品は宝箱の表の段の候補から、鍵「dungeon:<Key>:<番号>」で選ぶ。部屋が足りなければ置かず、Skipped に理由を残す。
+	// - 敵の群れ：入口にいちばん近い部屋を除き、近い順に MaxGroups まで 1 部屋 1 群れ。種類は段の野の敵（洞窟なら CaveTypes も）から、
+	//   数は段の範囲（GroupMaxCount まで）から、鍵「dungeon:<Key>:enemy:<番号>」で選ぶ。
+	// 宝箱と群れの位置は部屋の中心のマス（出口のマスなら、隣の部屋の床）の中心。
+	EVSWORLDCORE_API void Fill(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, const FEvsDungeonPlacementRules& Rules,
+		const FEvsEnemyPlacementRules& EnemyRules, const FEvsChestPlacementRules& ChestRules, TArray<FEvsEnemyPlacementSkip>& OutSkipped);
+
+	// 表の順に、並び（Key → WFC で作った並び。OriginM はどこでもよい）を置き、中身を決める。並びの無い案は飛ばす。
+	EVSWORLDCORE_API FEvsDungeonPlacementResult Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TFunctionRef<double(double, double)> HeightM,
+		const FEvsDungeonPlacementRules& Rules, const FEvsEnemyPlacementRules& EnemyRules, const FEvsChestPlacementRules& ChestRules,
+		const TMap<FString, FEvsDungeonLayout>& Layouts);
+}

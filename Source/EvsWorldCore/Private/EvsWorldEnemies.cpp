@@ -74,7 +74,9 @@ namespace
 TArray<FEvsCheckIssue> EvsWorldEnemies::Check(const FEvsWorldDoc& Doc, const TArray<FEvsEnemyTypeInfo>* KnownTypes)
 {
 	TArray<FEvsCheckIssue> Out;
-	if (Doc.Enemies.Groups.Num() == 0)
+	int32 DungeonGroups = 0;
+	for (const FEvsWorldDungeon& Dungeon : Doc.Dungeons.Dungeons) { DungeonGroups += Dungeon.EnemyGroups.Num(); }
+	if (Doc.Enemies.Groups.Num() == 0 && DungeonGroups == 0)
 	{
 		return Out;
 	}
@@ -113,6 +115,24 @@ TArray<FEvsCheckIssue> EvsWorldEnemies::Check(const FEvsWorldDoc& Doc, const TAr
 			}
 		}
 	}
+	// ダンジョンの中の群れ（DEC-290）：種類が図鑑にあるかと数だけ見る（位置は並びの中で、置く道具が決める）。
+	for (const FEvsWorldDungeon& Dungeon : Doc.Dungeons.Dungeons)
+	{
+		for (const FEvsWorldEnemyGroup& Group : Dungeon.EnemyGroups)
+		{
+			const FVector2D Where = Group.Center;
+			if (KnownTypes && !KnownTypes->ContainsByPredicate([&Group](const FEvsEnemyTypeInfo& T) { return T.Id == Group.UnitType; }))
+			{
+				AddEnemyIssue(Out, TEXT("CHK-E1"), EEvsCheckSeverity::Error, Group.Id,
+					FString::Printf(TEXT("ダンジョン %s の敵の種類「%s」が、unit_types.json の図鑑の敵にありません"), *Dungeon.Id, *Group.UnitType), &Where);
+			}
+			if (Group.Count <= 0)
+			{
+				AddEnemyIssue(Out, TEXT("CHK-E2"), EEvsCheckSeverity::Error, Group.Id,
+					FString::Printf(TEXT("敵の数は 1 以上にしてください（いま %d）"), Group.Count), &Where);
+			}
+		}
+	}
 	return Out;
 }
 
@@ -120,7 +140,7 @@ TArray<FEvsCheckIssue> EvsWorldEnemies::CheckWithDefaultTypes(const FEvsWorldDoc
 {
 	TArray<FEvsEnemyTypeInfo> Types;
 	FString Error;
-	if (Doc.Enemies.Groups.Num() > 0 && ReadEnemyTypes(DefaultUnitTypesPath(), Types, Error))
+	if (ReadEnemyTypes(DefaultUnitTypesPath(), Types, Error))
 	{
 		return Check(Doc, &Types);
 	}

@@ -1,0 +1,357 @@
+{
+  "note": "世界のダンジョンを置く表（DEC-290。利用者の決定 2026-12-09：数は「原作の洞窟・塔も足す」、階は「まず全部 1 階」、ボスは「まだ置かない」、札47 は「古い墓所」）。at は原作の世界地図の札の位置から、近くの町の札と W1 の町の位置の対応で見積もった点で、道具はそこから searchRadiusM の内で、並び全体が陸にのり町・街道・ほかのダンジョンから離れた所を探す。段・宝箱の装備・消耗品の宝箱の数・敵の群れの数・離す距離は【仮】。名前は原作の名前（アラヌス・デランは本作の名 アラナス・デルラン。DEC-230）。",
+  "searchRadiusM": 800,
+  "searchStepM": 16,
+  "townClearanceM": 40,
+  "roadClearanceM": 12,
+  "gapM": 32,
+  "maxReliefM": 40,
+  "seaMarginM": 2,
+  "caveTypes": [
+    "mon_020",
+    "mon_063",
+    "mon_065"
+  ],
+  "maxGroups": 3,
+  "groupMaxCount": 4,
+  "groupSpreadM": 6,
+  "dungeons": [
+    {
+      "key": "tower_unmei",
+      "name": "運命の塔",
+      "kind": "tower",
+      "tier": 1,
+      "at": {
+        "x": -2233,
+        "y": -2870
+      },
+      "where": "ネヴァのふもと（塔の番人の村）",
+      "modules": 4,
+      "equipment": [
+        [
+          {
+            "item": "eq_yuusha_tate",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 1
+    },
+    {
+      "key": "old_gate",
+      "name": "アーカサス城の古い門の間",
+      "kind": "cave",
+      "tier": 3,
+      "at": {
+        "x": -1602.562,
+        "y": 326.813
+      },
+      "where": "札36",
+      "modules": 4,
+      "equipment": [
+        [
+          {
+            "item": "eq_yuusha_yoroi",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 1
+    },
+    {
+      "key": "arcasas_court",
+      "name": "アーカサス城の中庭",
+      "kind": "tower",
+      "tier": 3,
+      "at": {
+        "x": -2082.937,
+        "y": 413.438
+      },
+      "where": "札38",
+      "modules": 4,
+      "equipment": [
+        [
+          {
+            "item": "eq_yuusha_kabuto",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 2
+    },
+    {
+      "key": "yuria_cave",
+      "name": "ユリア島の洞窟",
+      "kind": "cave",
+      "tier": 3,
+      "at": {
+        "x": -1654,
+        "y": 134
+      },
+      "where": "アーカサス城下の左上の小島（町の文書 1 章 21）",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "old_tomb",
+      "name": "古い墓所",
+      "kind": "cave",
+      "tier": 4,
+      "at": {
+        "x": -2492.437,
+        "y": 1949.063
+      },
+      "where": "札47",
+      "modules": 4,
+      "equipment": [
+        [
+          {
+            "item": "eq_ikazuchi_tsue",
+            "count": 1
+          }
+        ],
+        [
+          {
+            "item": "eq_hikari_tate",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 1
+    },
+    {
+      "key": "north_shrine",
+      "name": "北の祠",
+      "kind": "cave",
+      "tier": 5,
+      "at": {
+        "x": 3783.938,
+        "y": -3201.187
+      },
+      "where": "札1",
+      "modules": 4,
+      "equipment": [
+        [
+          {
+            "item": "eq_gura_yumi",
+            "count": 1
+          }
+        ],
+        [
+          {
+            "item": "eq_gura_kabuto",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 1
+    },
+    {
+      "key": "gorgon_maze",
+      "name": "ゴルゴンの迷宮",
+      "kind": "cave",
+      "tier": 5,
+      "at": {
+        "x": 3429.563,
+        "y": 3421.688
+      },
+      "where": "札2",
+      "modules": 5,
+      "equipment": [
+        [
+          {
+            "item": "eq_gura_tsurugi",
+            "count": 1
+          }
+        ],
+        [
+          {
+            "item": "eq_gura_yoroi",
+            "count": 1
+          }
+        ],
+        [
+          {
+            "item": "eq_gura_tate",
+            "count": 1
+          }
+        ],
+        [
+          {
+            "item": "scroll_typhoon",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 0
+    },
+    {
+      "key": "karyuon_tower",
+      "name": "カリュオンの塔",
+      "kind": "tower",
+      "tier": 4,
+      "at": {
+        "x": 1043,
+        "y": 2485
+      },
+      "where": "カリュオン（札19）の外れ",
+      "modules": 4,
+      "equipment": [
+        [
+          {
+            "item": "eq_hikari_tsurugi",
+            "count": 1
+          }
+        ],
+        [
+          {
+            "item": "eq_hikari_yoroi",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 2
+    },
+    {
+      "key": "okeanos_lighthouse",
+      "name": "オケアノスの灯台",
+      "kind": "tower",
+      "tier": 2,
+      "at": {
+        "x": -2926,
+        "y": -2650
+      },
+      "where": "オケアノスの東（町の文書 10 章）",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "south_temple",
+      "name": "南の神殿",
+      "kind": "cave",
+      "tier": 2,
+      "at": {
+        "x": -3469,
+        "y": -3487
+      },
+      "where": "札60",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "icepalace_cave",
+      "name": "アイスパレスの洞窟",
+      "kind": "cave",
+      "tier": 2,
+      "at": {
+        "x": 1556,
+        "y": -928
+      },
+      "where": "札11",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "selen_cave",
+      "name": "セレンの洞窟",
+      "kind": "cave",
+      "tier": 2,
+      "at": {
+        "x": 1552,
+        "y": -2201
+      },
+      "where": "札12",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "leon_tomb",
+      "name": "レオンの墓",
+      "kind": "cave",
+      "tier": 2,
+      "at": {
+        "x": -1607,
+        "y": -1233
+      },
+      "where": "札34",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "evil_forest_cave",
+      "name": "悪霊の森の洞窟",
+      "kind": "cave",
+      "tier": 2,
+      "at": {
+        "x": -2374,
+        "y": -1539
+      },
+      "where": "札41",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "zena_cave",
+      "name": "ゼナの洞窟",
+      "kind": "cave",
+      "tier": 3,
+      "at": {
+        "x": -992,
+        "y": -16
+      },
+      "where": "札28",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "aranas_tower",
+      "name": "アラナスの塔",
+      "kind": "tower",
+      "tier": 5,
+      "at": {
+        "x": 3222,
+        "y": -3196
+      },
+      "where": "札5",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "delran_tower",
+      "name": "デルランの塔",
+      "kind": "tower",
+      "tier": 4,
+      "at": {
+        "x": -1344,
+        "y": 3365
+      },
+      "where": "札33",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "ragon_temple",
+      "name": "ラゴン神殿",
+      "kind": "cave",
+      "tier": 6,
+      "at": {
+        "x": -3105,
+        "y": 3033
+      },
+      "where": "札37",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    }
+  ]
+}

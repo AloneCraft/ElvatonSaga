@@ -636,6 +636,7 @@ private:
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TArray<FEvsWorldEnemyGroup> LevelEnemyGroups;	// 世界のレベルの世界情報にある、世界の文書の敵の群れ（場面を組み立てるときに写す。無ければ空）
 	TArray<FEvsWorldChest> LevelChests;	// 世界のレベルの世界情報にある、世界の文書の宝箱（場面を組み立てるときに写す。無ければ空。DEC-289）
+	TArray<FEvsWorldDungeon> LevelDungeons;	// 世界の文書のダンジョン（DEC-290）
 	EvsEnemySource::ESource EnemySource = EvsEnemySource::ESource::Scenario;
 	int32 EnemyGroupCount = 0;
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID

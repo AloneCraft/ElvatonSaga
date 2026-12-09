@@ -1,0 +1,352 @@
+// 世界のダンジョン（dungeons.json。DEC-290）の試験：置き方の表、置く場所と中身、足す編集と読み書きの往復・形の確かめ、植生を立てない範囲。
+// ワールドに触れない。試験の出力は Work/TestOut の下だけに書く（正本の WorldData は読むだけで、書き換えない）。
+// 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Edp の頭を付ける。
+#include "Misc/AutomationTest.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "EvsChestPlacement.h"
+#include "EvsDungeon.h"
+#include "EvsDungeonPlacement.h"
+#include "EvsEnemyPlacement.h"
+#include "EvsVegetation.h"
+#include "EvsWorldChestCheck.h"
+#include "EvsWorldDoc.h"
+#include "EvsWorldEdit.h"
+#include "EvsWorldGen.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	const EAutomationTestFlags EdpFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
+
+	// 4 つの部屋（左上・右上・左下・右下）を通路でつないだ 7×7 の並び。入口は南の縁のまん中、出口は右上の部屋。
+	FEvsDungeonLayout EdpLayout()
+	{
+		FEvsDungeonLayout Layout;
+		Layout.Id = TEXT("edp_test");
+		Layout.Width = 7;
+		Layout.Height = 7;
+		Layout.CellM = 8.0;
+		Layout.Rows = {
+			TEXT("#######"),
+			TEXT("#..#..#"),
+			TEXT("#..+.X#"),
+			TEXT("#+###+#"),
+			TEXT("#..#..#"),
+			TEXT("#..+..#"),
+			TEXT("###E###"),
+		};
+		return Layout;
+	}
+
+	FEvsTownDef EdpTown(const TCHAR* Id, double X, double Y)
+	{
+		FEvsTownDef Town;
+		Town.Id = Id;
+		Town.Name = Id;
+		Town.Center = FVector2D(X, Y);
+		Town.RadiusM = 30.0;
+		return Town;
+	}
+
+	// 町 A (0,0) と、町 A から東（+Y）へ伸びる街道。世界は 4032m 四方。
+	void EdpWorld(FEvsWorldDoc& OutDoc, FEvsGenPlan& OutPlan)
+	{
+		OutDoc = FEvsWorldDoc();
+		OutDoc.World.WorldId = TEXT("EDPTEST");
+		OutDoc.World.Name = TEXT("ダンジョンの試験");
+		OutDoc.World.Seed = 4244;
+		OutDoc.World.SizeM = 4032;
+		OutDoc.World.NextSerial = 1;
+		OutDoc.Towns.Add(EdpTown(TEXT("A"), 0.0, 0.0));
+		OutPlan = FEvsGenPlan();
+		FEvsGenStrip Road;
+		Road.OwnerId = TEXT("C1");
+		Road.Kind = TEXT("Highway");
+		Road.WidthM = 6.0;
+		Road.PointsM = { FVector2D(0.0, 0.0), FVector2D(0.0, 400.0) };
+		OutPlan.Highways.Add(Road);
+	}
+
+	const TCHAR* EdpRulesJson = TEXT(R"({
+  "searchRadiusM": 300, "searchStepM": 8, "townClearanceM": 40, "roadClearanceM": 12, "gapM": 32, "maxReliefM": 40, "seaMarginM": 2,
+  "caveTypes": ["cave_bat"], "maxGroups": 2, "groupMaxCount": 4, "groupSpreadM": 6,
+  "dungeons": [
+    { "key": "one", "name": "一の洞窟", "kind": "cave", "tier": 1, "at": { "x": 0, "y": 0 }, "modules": 4,
+      "equipment": [ [ { "item": "eq_sword", "count": 1 } ] ], "extraChests": 1 },
+    { "key": "two", "name": "二の塔", "kind": "tower", "tier": 1, "at": { "x": 0, "y": 0 }, "modules": 4, "extraChests": 2 }
+  ]
+})");
+
+	void EdpSideRules(FEvsEnemyPlacementRules& OutEnemy, FEvsChestPlacementRules& OutChest)
+	{
+		OutEnemy = FEvsEnemyPlacementRules();
+		FEvsEnemyTier Tier;
+		Tier.Tier = 1;
+		Tier.Types = { TEXT("slime") };
+		Tier.MinCount = 5;
+		Tier.MaxCount = 6;
+		OutEnemy.Tiers.Add(Tier);
+		OutChest = FEvsChestPlacementRules();
+		FEvsChestTier ChestTier;
+		ChestTier.Tier = 1;
+		FEvsChestCandidate Potion;
+		Potion.Item = TEXT("potion");
+		Potion.MinCount = 1;
+		Potion.MaxCount = 3;
+		ChestTier.Items.Add(Potion);
+		OutChest.Tiers.Add(ChestTier);
+	}
+
+	FBox2D EdpBox(const FEvsDungeonLayout& Layout)
+	{
+		const FVector2D C = EvsDungeon::BoundsCenterM(Layout);
+		const FVector2D H = EvsDungeon::BoundsHalfSizeM(Layout);
+		return FBox2D(C - H, C + H);
+	}
+}
+
+// 置き方の表：本物の表は 18 のダンジョンを持ち、装備は items.json に、段は敵と宝箱の表にある。形の違う表は断る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpRulesTest, "Evs.Core.DungeonPlacement.Rules", EdpFlags)
+bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	if (!TestTrue(TEXT("本物の表を読める：") + Error, EvsDungeonPlacement::ReadRules(EvsDungeonPlacement::DefaultRulesPath(), Rules, Error)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("ダンジョンは 18（利用者の決定「原作の洞窟・塔も足す」）"), Rules.Dungeons.Num(), 18);
+	FEvsEnemyPlacementRules EnemyRules;
+	FEvsChestPlacementRules ChestRules;
+	TestTrue(TEXT("敵の表を読める"), EvsEnemyPlacement::ReadRules(EvsEnemyPlacement::DefaultRulesPath(), EnemyRules, Error));
+	TestTrue(TEXT("宝箱の表を読める"), EvsChestPlacement::ReadRules(EvsChestPlacement::DefaultRulesPath(), ChestRules, Error));
+	TSet<FString> ItemIds;
+	TestTrue(TEXT("items.json を読める"), EvsWorldChestCheck::ReadItemIds(EvsWorldChestCheck::DefaultItemsPath(), ItemIds, Error));
+	for (const FEvsDungeonPlanEntry& Entry : Rules.Dungeons)
+	{
+		TestNotNull(*FString::Printf(TEXT("%s の段 %d が敵の表にある"), *Entry.Key, Entry.Tier), EnemyRules.FindTier(Entry.Tier));
+		TestNotNull(*FString::Printf(TEXT("%s の段 %d が宝箱の表にある"), *Entry.Key, Entry.Tier), ChestRules.FindTier(Entry.Tier));
+		const int32 Chests = Entry.Equipment.Num() + Entry.ExtraChests;
+		TestTrue(FString::Printf(TEXT("%s の宝箱は 2〜4（DEC-286）：%d"), *Entry.Key, Chests), Chests >= 2 && Chests <= 4);
+		for (const TArray<FEvsWorldChestItem>& Lines : Entry.Equipment)
+		{
+			for (const FEvsWorldChestItem& Line : Lines)
+			{
+				TestTrue(FString::Printf(TEXT("%s の装備 %s が items.json にある"), *Entry.Key, *Line.Item), ItemIds.Contains(Line.Item));
+			}
+		}
+	}
+
+	FEvsDungeonPlacementRules Bad;
+	TestFalse(TEXT("dungeons の無い表は断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": []}"), Bad, Error));
+	TestFalse(TEXT("kind が cave・tower 以外なら断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": [{\"key\":\"a\",\"name\":\"A\",\"kind\":\"castle\"}]}"), Bad, Error));
+	TestFalse(TEXT("同じ key が 2 度なら断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": [{\"key\":\"a\",\"name\":\"A\"},{\"key\":\"a\",\"name\":\"B\"}]}"), Bad, Error));
+	TestFalse(TEXT("装備の個数が 0 なら断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": [{\"key\":\"a\",\"name\":\"A\",\"equipment\":[[{\"item\":\"x\",\"count\":0}]]}]}"), Bad, Error));
+	return true;
+}
+
+// 置く場所と中身：町・街道・ほかのダンジョンから離れ、陸にのる所へ置き、宝箱と群れを部屋に入れる。同じ入力からは同じ結果。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpPlaceTest, "Evs.Core.DungeonPlacement.Place", EdpFlags)
+bool FEvsEdpPlaceTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	if (!TestTrue(TEXT("試験の表を読める：") + Error, EvsDungeonPlacement::ParseRules(EdpRulesJson, Rules, Error)))
+	{
+		return false;
+	}
+	FEvsEnemyPlacementRules EnemyRules;
+	FEvsChestPlacementRules ChestRules;
+	EdpSideRules(EnemyRules, ChestRules);
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	EdpWorld(Doc, Plan);
+	TMap<FString, FEvsDungeonLayout> Layouts;
+	Layouts.Add(TEXT("one"), EdpLayout());
+	Layouts.Add(TEXT("two"), EdpLayout());
+	const auto Flat = [](double, double) { return 20.0; };
+	const FEvsDungeonPlacementResult R = EvsDungeonPlacement::Place(Doc, Plan, Flat, Rules, EnemyRules, ChestRules, Layouts);
+	TestEqual(TEXT("2 つとも置ける"), R.Dungeons.Num(), 2);
+	TestEqual(TEXT("飛ばしたものは無い"), R.Skipped.Num(), 0);
+	if (R.Dungeons.Num() != 2) { return false; }
+
+	for (const FEvsWorldDungeon& D : R.Dungeons)
+	{
+		TestTrue(D.Key + TEXT(" の並びは置いた後も成り立つ"), EvsDungeon::Check(D.Layout).bOk);
+		const FBox2D Box = EdpBox(D.Layout);
+		const FVector2D Near(FMath::Clamp(0.0, Box.Min.X, Box.Max.X), FMath::Clamp(0.0, Box.Min.Y, Box.Max.Y));
+		TestTrue(D.Key + TEXT(" は町 A の円から 40m 以上離れる"), Near.Size() >= 30.0 + 40.0 - 0.01);
+		const FVector2D Entrance = EvsDungeon::CellCenterM(D.Layout, EvsDungeon::FindCells(D.Layout, EvsDungeon::Entrance)[0]);
+		TestTrue(D.Key + TEXT(" の入口は探す半径の内"), Entrance.Size() <= 300.0 + 0.01);
+		TestTrue(D.Key + TEXT(" は街道から離れる（並びの長方形が街道の線と重ならない）"), !(Box.Min.X <= 0.0 && Box.Max.X >= 0.0 && Box.Max.Y >= 0.0 && Box.Min.Y <= 400.0));
+		TestTrue(D.Key + TEXT(" の中身の名前は空のまま返す"), D.Id.IsEmpty() && !D.Chests.ContainsByPredicate([](const FEvsWorldChest& C) { return !C.Id.IsEmpty(); }));
+		for (const FEvsWorldChest& C : D.Chests)
+		{
+			const FIntPoint Cell = EvsDungeon::CellAtM(D.Layout, C.Center);
+			TestEqual(D.Key + TEXT(" の宝箱は部屋の床のマスにある"), EvsDungeon::CellAt(D.Layout, Cell.X, Cell.Y), EvsDungeon::Room);
+		}
+		TestTrue(D.Key + TEXT(" の群れは上限の 2 まで"), D.EnemyGroups.Num() <= 2);
+		const TArray<EvsDungeon::FSpot> Spots = EvsDungeon::Spots(D.Layout);
+		for (const FEvsWorldEnemyGroup& G : D.EnemyGroups)
+		{
+			TestTrue(D.Key + TEXT(" の群れの数は 1 群れの上限 4 まで（段は 5〜6 でも部屋が狭い）"), G.Count >= 1 && G.Count <= 4);
+			const FIntPoint Cell = EvsDungeon::CellAtM(D.Layout, G.Center);
+			TestFalse(D.Key + TEXT(" の群れは入口にいちばん近い部屋に置かない"), Spots.Num() > 0 && Cell == Spots[0].Center);
+		}
+	}
+	const FEvsWorldDungeon& One = R.Dungeons[0];
+	const FEvsWorldDungeon& Two = R.Dungeons[1];
+	TestTrue(TEXT("2 つの並びは 32m のすき間をあける"), !EdpBox(One.Layout).ExpandBy(32.0 - 0.01).Intersect(EdpBox(Two.Layout)));
+	TestEqual(TEXT("洞窟は装備 1 と消耗品 1 の宝箱"), One.Chests.Num(), 2);
+	if (One.Chests.Num() == 2)
+	{
+		TestTrue(TEXT("決まった装備が先（入口から遠い部屋）"), One.Chests[0].Items.Num() == 1 && One.Chests[0].Items[0].Item == TEXT("eq_sword"));
+		TestTrue(TEXT("消耗品は段 1 の候補から"), One.Chests[1].Items.Num() == 1 && One.Chests[1].Items[0].Item == TEXT("potion") && One.Chests[1].Items[0].Count >= 1 && One.Chests[1].Items[0].Count <= 3);
+		const TArray<EvsDungeon::FSpot> Spots = EvsDungeon::Spots(One.Layout);
+		int32 Far = 0;
+		for (const EvsDungeon::FSpot& S : Spots) { Far = FMath::Max(Far, S.Distance); }
+		const FIntPoint Cell = EvsDungeon::CellAtM(One.Layout, One.Chests[0].Center);
+		const EvsDungeon::FSpot* Room = Spots.FindByPredicate([&](const EvsDungeon::FSpot& S) { return FMath::Abs(S.Center.X - Cell.X) + FMath::Abs(S.Center.Y - Cell.Y) <= 1; });
+		TestTrue(TEXT("装備の宝箱は入口からいちばん遠い部屋"), Room != nullptr && Room->Distance == Far);
+	}
+	TestTrue(TEXT("洞窟の敵の種類は段の敵か洞窟の敵"), !One.EnemyGroups.ContainsByPredicate([](const FEvsWorldEnemyGroup& G) { return G.UnitType != TEXT("slime") && G.UnitType != TEXT("cave_bat"); }));
+	TestTrue(TEXT("塔には洞窟の敵を出さない"), !Two.EnemyGroups.ContainsByPredicate([](const FEvsWorldEnemyGroup& G) { return G.UnitType != TEXT("slime"); }));
+
+	// 同じ入力からは同じ結果。
+	const FEvsDungeonPlacementResult Again = EvsDungeonPlacement::Place(Doc, Plan, Flat, Rules, EnemyRules, ChestRules, Layouts);
+	bool bSame = Again.Dungeons.Num() == R.Dungeons.Num();
+	for (int32 I = 0; bSame && I < R.Dungeons.Num(); ++I)
+	{
+		bSame = EvsDungeon::Hash(Again.Dungeons[I].Layout) == EvsDungeon::Hash(R.Dungeons[I].Layout)
+			&& Again.Dungeons[I].Chests.Num() == R.Dungeons[I].Chests.Num() && Again.Dungeons[I].EnemyGroups.Num() == R.Dungeons[I].EnemyGroups.Num();
+		for (int32 G = 0; bSame && G < R.Dungeons[I].EnemyGroups.Num(); ++G)
+		{
+			bSame = Again.Dungeons[I].EnemyGroups[G].UnitType == R.Dungeons[I].EnemyGroups[G].UnitType && Again.Dungeons[I].EnemyGroups[G].Count == R.Dungeons[I].EnemyGroups[G].Count;
+		}
+	}
+	TestTrue(TEXT("同じ入力からは同じダンジョン"), bSame);
+
+	// 海の上・急な地面・並びの無いものは置かず、理由を残す。
+	const FEvsDungeonPlacementResult Sea = EvsDungeonPlacement::Place(Doc, Plan, [](double, double) { return -5.0; }, Rules, EnemyRules, ChestRules, Layouts);
+	TestTrue(TEXT("海の上には置かない"), Sea.Dungeons.Num() == 0 && Sea.Skipped.Num() == 2 && Sea.Skipped[0].Reason.Contains(TEXT("海 ")));
+	const FEvsDungeonPlacementResult Steep = EvsDungeonPlacement::Place(Doc, Plan, [](double X, double) { return 20.0 + X; }, Rules, EnemyRules, ChestRules, Layouts);
+	TestEqual(TEXT("高さの差が 40m を超える急な地面には置かない（56m の並びで 1m/m の坂）"), Steep.Dungeons.Num(), 0);
+	TMap<FString, FEvsDungeonLayout> OnlyOne;
+	OnlyOne.Add(TEXT("one"), EdpLayout());
+	const FEvsDungeonPlacementResult Missing = EvsDungeonPlacement::Place(Doc, Plan, Flat, Rules, EnemyRules, ChestRules, OnlyOne);
+	TestTrue(TEXT("並びの無い案は飛ばす"), Missing.Dungeons.Num() == 1 && Missing.Skipped.ContainsByPredicate([](const FEvsEnemyPlacementSkip& S) { return S.Where == TEXT("two"); }));
+
+	// 部屋より宝箱が多ければ、置けない分を理由つきで残す（部屋は 4）。
+	FEvsDungeonPlacementRules Many = Rules;
+	Many.Dungeons[0].ExtraChests = 5;
+	const FEvsDungeonPlacementResult Crowd = EvsDungeonPlacement::Place(Doc, Plan, Flat, Many, EnemyRules, ChestRules, Layouts);
+	TestTrue(TEXT("部屋の数（4）までしか宝箱を置かない"), Crowd.Dungeons.Num() >= 1 && Crowd.Dungeons[0].Chests.Num() == 4);
+	TestTrue(TEXT("置けない宝箱の理由を残す"), Crowd.Skipped.ContainsByPredicate([](const FEvsEnemyPlacementSkip& S) { return S.Reason.Contains(TEXT("部屋が 4 しか無い")); }));
+	return true;
+}
+
+// 足す編集と読み書きの往復：番号（DGN・CHS・ENM）が付き、書いて読むと同じ。形の悪い並び・重なる宝箱の名前は確かめで誤り。無ければ dungeons.json を消す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpRoundTripTest, "Evs.Core.WorldDungeons.RoundTrip", EdpFlags)
+bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
+{
+	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("TestOut") / TEXT("Edp") / TEXT("RoundTrip"));
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	EdpWorld(Doc, Plan);
+	Doc.Towns.Reset();	// 書いて読む文書は、町の無い世界にする（町の形の確かめと関係なく見る）
+	FEvsWorldDungeon Dungeon;
+	Dungeon.Key = TEXT("one");
+	Dungeon.Name = TEXT("一の洞窟");
+	Dungeon.Kind = TEXT("cave");
+	Dungeon.Tier = 2;
+	Dungeon.Layout = EdpLayout();
+	EvsDungeon::PlaceEntranceAt(Dungeon.Layout, FVector2D(-300.0, 200.0));
+	FEvsWorldChest Chest;
+	FEvsWorldChestItem Line;
+	Line.Item = TEXT("potion");
+	Line.Count = 2;
+	Chest.Items.Add(Line);
+	Chest.Center = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(1, 1));
+	Dungeon.Chests.Add(Chest);
+	FEvsWorldEnemyGroup Group;
+	Group.UnitType = TEXT("slime");
+	Group.Count = 3;
+	Group.Center = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(4, 4));
+	Dungeon.EnemyGroups.Add(Group);
+	FString Id, Error;
+	if (!TestTrue(TEXT("ダンジョンを足せる：") + Error, EvsWorldEdit::AddDungeon(Doc, Dungeon, Id, Error)))
+	{
+		return false;
+	}
+	const FEvsWorldDungeon& Added = Doc.Dungeons.Dungeons[0];
+	TestTrue(TEXT("番号が付く（DGN・CHS・ENM）"), Id.StartsWith(TEXT("DGN-")) && Added.Chests[0].Id.StartsWith(TEXT("CHS-")) && Added.EnemyGroups[0].Id.StartsWith(TEXT("ENM-")));
+	{
+		FEvsWorldDungeon Broken = Dungeon;
+		Broken.Layout.Rows[6] = TEXT("#######");	// 入口が無い
+		FString BrokenId;
+		TestFalse(TEXT("成り立たない並びは足せない"), EvsWorldEdit::AddDungeon(Doc, Broken, BrokenId, Error));
+	}
+
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("書ける"), EvsWorldDocIO::Save(Dir, Doc, Errors)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("ダンジョンがあれば dungeons.json ができる"), FPaths::FileExists(Dir / TEXT("dungeons.json")));
+	FEvsWorldDoc Loaded;
+	Errors.Reset();
+	if (!TestTrue(FString::Printf(TEXT("読み直せる %s"), *FString::Join(Errors, TEXT(" / "))), EvsWorldDocIO::Load(Dir, Loaded, Errors)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("ダンジョンの数が同じ"), Loaded.Dungeons.Dungeons.Num(), 1);
+	if (Loaded.Dungeons.Dungeons.Num() == 1)
+	{
+		const FEvsWorldDungeon& L = Loaded.Dungeons.Dungeons[0];
+		TestTrue(TEXT("項目が往復で変わらない"), L.Id == Added.Id && L.Key == Added.Key && L.Name == Added.Name && L.Kind == Added.Kind && L.Tier == Added.Tier
+			&& EvsDungeon::Hash(L.Layout) == EvsDungeon::Hash(Added.Layout) && L.Chests.Num() == 1 && L.Chests[0].Id == Added.Chests[0].Id
+			&& L.Chests[0].Center.Equals(Added.Chests[0].Center, 1e-6) && L.EnemyGroups.Num() == 1 && L.EnemyGroups[0].Id == Added.EnemyGroups[0].Id);
+	}
+
+	// 形の確かめ：段 0、並びの入口が無い、野の宝箱と同じ名前は誤り。
+	{
+		FEvsWorldDoc Bad = Doc;
+		Bad.Dungeons.Dungeons[0].Tier = 0;
+		Bad.Dungeons.Dungeons[0].Layout.Rows[6] = TEXT("#######");
+		FEvsWorldChest Field = Bad.Dungeons.Dungeons[0].Chests[0];
+		Bad.Chests.Chests.Add(Field);
+		TArray<FString> BadErrors;
+		TestFalse(TEXT("形の悪いダンジョンは確かめで不合格"), EvsWorldDocOps::Validate(Bad, BadErrors));
+		const FString All = FString::Join(BadErrors, TEXT("\n"));
+		TestTrue(TEXT("段の誤りを言う"), All.Contains(TEXT("tier")));
+		TestTrue(TEXT("並びの誤りを言う"), All.Contains(TEXT("の並び")));
+		TestTrue(TEXT("宝箱の名前の重なりを言う"), All.Contains(TEXT("重複")));
+	}
+
+	// 植生：並び全体の長方形の内には立てない。
+	{
+		const FEvsGenPlan RealPlan = EvsWorldGen::BuildPlan(Doc);
+		const FEvsGenTerrain Final(Doc.MakeTerrainSampler(), RealPlan);
+		const EvsVegetation::FRules With(Doc, RealPlan, Final);
+		const FVector2D Inside = EvsDungeon::BoundsCenterM(Added.Layout);
+		FEvsWorldDoc Without = Doc;
+		Without.Dungeons.Dungeons.Reset();
+		const FEvsGenPlan WithoutPlan = EvsWorldGen::BuildPlan(Without);
+		const EvsVegetation::FRules No(Without, WithoutPlan, Final);
+		const FString Before = No.BlockReason(Inside);
+		const FString After = With.BlockReason(Inside);
+		TestTrue(TEXT("ダンジョンの内は植生を立てない：") + After, After.Contains(TEXT("ダンジョン")) || (!Before.IsEmpty() && After == Before));
+		TestFalse(TEXT("ダンジョンが無ければ、その理由は出ない"), Before.Contains(TEXT("ダンジョン")));
+	}
+
+	Doc.Dungeons.Dungeons.Reset();
+	Errors.Reset();
+	TestTrue(TEXT("ダンジョンの無い文書を書ける"), EvsWorldDocIO::Save(Dir, Doc, Errors));
+	TestFalse(TEXT("ダンジョンが無ければ、古い dungeons.json を消す"), FPaths::FileExists(Dir / TEXT("dungeons.json")));
+	return true;
+}
+
+#endif

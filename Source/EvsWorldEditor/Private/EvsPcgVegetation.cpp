@@ -313,6 +313,13 @@ namespace
 
 	UStaticMesh* EvsVegLoadMesh(const FEvsVegMeshSet& Set, int32 Index)
 	{
+		// -EvsVegNoAssetPack：手元に素材があっても使わず、基本の形で作る（素材を git に記録しないうちは、
+		// コミットするレベルが手元にしか無い素材を指さないようにするため。DEC-288 の答え待ちのあいだの切り替え）。
+		static const bool bNoAssetPack = FParse::Param(FCommandLine::Get(), TEXT("EvsVegNoAssetPack"));
+		if (bNoAssetPack)
+		{
+			return nullptr;
+		}
 		const TCHAR* Name = Set.Names[Index];
 		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/MAEBeechForest/Meshes/%s/%s.%s"), Set.Folder, Name, Name), nullptr, LOAD_Quiet | LOAD_NoWarn);
 	}

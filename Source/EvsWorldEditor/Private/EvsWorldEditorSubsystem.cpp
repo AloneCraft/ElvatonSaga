@@ -5,6 +5,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "EvsWorldCli.h"
+#include "Misc/Crc.h"
 #include "EvsPaperMapBake.h"
 #include "EvsWorldDirty.h"
 #include "EvsWorldApplier.h"
@@ -1086,7 +1087,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 {
 	// 中身は生成コアの EvsWorldCli（試験からも呼べる）。ここは引数を読んで、報告をファイルと記録へ出すだけ。
 	TMap<FString, FString> Args;
-	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer"), TEXT("seed"), TEXT("tries") })
+	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer"), TEXT("seed"), TEXT("tries"), TEXT("rules"), TEXT("enemyRules"), TEXT("chestRules") })
 	{
 		FString Value;
 		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
@@ -1101,6 +1102,10 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	if (FParse::Param(*Params, TEXT("save")))
 	{
 		Args.Add(TEXT("save"), TEXT("1"));
+	}
+	if (FParse::Param(*Params, TEXT("replace")))
+	{
+		Args.Add(TEXT("replace"), TEXT("1"));
 	}
 	if (FParse::Param(*Params, TEXT("allowErrors")))
 	{
@@ -1173,7 +1178,25 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	const bool bImportMap = Args.FindRef(TEXT("op")) == TEXT("importmap");
 	const FEvsCliResult Result = bImportMap
 		? EvsMapImportEditor::RunImportCli(Args.Contains(TEXT("root")) ? Args.FindRef(TEXT("root")) : WorldsRoot, Args)
-		: EvsWorldCli::Run(WorldsRoot, Args);
+		: EvsWorldCli::Run(WorldsRoot, Args, [](const FEvsDungeonPlanEntry& Entry, FEvsDungeonLayout& OutLayout, FString& OutError)
+		{
+			// 世界のダンジョンの並び（DEC-290）：部品の数は表の modules、入口は南の縁のまん中の部品。
+			// 種は名前（key）から決める（同じ種だと、同じ大きさのダンジョンがみな同じ形になるため）。
+			EvsDungeonWfc::FParams DungeonParams;
+			DungeonParams.Id = Entry.Key;
+			DungeonParams.ModulesX = Entry.Modules;
+			DungeonParams.ModulesY = Entry.Modules;
+			DungeonParams.EntranceModuleX = Entry.Modules / 2;
+			int32 Used = 0;
+			TArray<FString> Errors;
+			const int32 StartSeed = 1 + static_cast<int32>(FCrc::StrCrc32(*Entry.Key) % 100000u);
+			if (!EvsDungeonWfc::Generate(DungeonParams, StartSeed, 50, OutLayout, Used, Errors))
+			{
+				OutError = FString::Join(Errors, TEXT("／"));
+				return false;
+			}
+			return true;
+		});
 	for (const FString& Message : Result.Messages)
 	{
 		UE_LOG(LogEvsEditor, Display, TEXT("%s"), *Message);

@@ -140,6 +140,13 @@ namespace EvsWorldEdit
 	// 品が items.json にあるかは編集では見ない（検査 EvsWorldChestCheck::Check が誤りとして示す）。
 	EVSWORLDCORE_API bool AddChest(FEvsWorldDoc& Doc, const TArray<FEvsWorldChestItem>& Items, const FVector2D& Center, FString& OutChestId, FString& OutError);
 
+	// ---- ダンジョン（dungeons.json。DEC-290）----
+	// ダンジョンを足す。ID は DGN-nnnnnn で、中の宝箱には CHS-、敵の群れには ENM- の番号を振る（渡したものの Id は使わない）。
+	// 並びが成り立たない（EvsDungeon::Check）か、並び全体が世界の外へ出るなら断る。
+	EVSWORLDCORE_API bool AddDungeon(FEvsWorldDoc& Doc, const FEvsWorldDungeon& Dungeon, FString& OutDungeonId, FString& OutError);
+	// ダンジョンをすべて消す（置き直しの前に使う）。
+	EVSWORLDCORE_API void ClearDungeons(FEvsWorldDoc& Doc);
+
 	// 町の中で、指定の種類の建物を置ける空き位置を、中心から外へ探す。見つかれば true。
 	EVSWORLDCORE_API bool FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos);
 

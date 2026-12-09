@@ -14,7 +14,7 @@ namespace EvsWorldChestCheck
 	// items.json から品の id を読む。読めなければ false で、理由を OutError へ入れる。
 	EVSWORLDCORE_API bool ReadItemIds(const FString& ItemsPath, TSet<FString>& OutIds, FString& OutError);
 
-	// 宝箱の検査。誤り（Error）：品が items.json に無い（CHK-C1）。
+	// 宝箱の検査（野の宝箱とダンジョンの中の宝箱）。誤り（Error）：品が items.json に無い（CHK-C1）。
 	// 品の一覧を読めなかったとき（KnownItems が null）は、品を確かめられなかったことを注意（CHK-C1）として 1 件出す（合格に数えない）。
 	// 宝箱が無ければ何も返さない。同じ入力からは、いつも同じ並びを返す。
 	EVSWORLDCORE_API TArray<FEvsCheckIssue> Check(const FEvsWorldDoc& Doc, const TSet<FString>* KnownItems);

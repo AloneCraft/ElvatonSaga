@@ -512,8 +512,41 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	}
 
 	// 宝箱：形だけ確かめる。品が items.json にあるかは、データを読む検査（EvsWorldChestCheck::Check）が見る。
-	for (const FEvsWorldChest& Chest : Doc.Chests.Chests)
+	// ダンジョンの中の宝箱も同じ決まり（名前は野の宝箱とも重ならない。開けた記録を名前で持つため）。
+	TArray<const FEvsWorldChest*> AllChests;
+	for (const FEvsWorldChest& Chest : Doc.Chests.Chests) { AllChests.Add(&Chest); }
+	for (const FEvsWorldDungeon& Dungeon : Doc.Dungeons.Dungeons)
 	{
+		CheckId(Dungeon.Id, TEXT("ダンジョン"));
+		if (Dungeon.Tier < 1)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の tier は 1 以上です: %d"), *Dungeon.Id, Dungeon.Tier));
+		}
+		// 並びが成り立つか（形・入口・出口へ届くか）と、全体が世界の中にあるか。
+		for (const FString& LayoutError : EvsDungeon::Check(Dungeon.Layout).Errors)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の並び：%s"), *Dungeon.Id, *LayoutError));
+		}
+		const FVector2D DungeonCenter = EvsDungeon::BoundsCenterM(Dungeon.Layout);
+		const FVector2D DungeonHalf = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
+		if (!IsFiniteNumber(DungeonCenter.X) || !IsFiniteNumber(DungeonCenter.Y)
+			|| FMath::Abs(DungeonCenter.X) + DungeonHalf.X > Half || FMath::Abs(DungeonCenter.Y) + DungeonHalf.Y > Half)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の並びが世界の範囲の外へ出ています"), *Dungeon.Id));
+		}
+		for (const FEvsWorldChest& Chest : Dungeon.Chests) { AllChests.Add(&Chest); }
+		for (const FEvsWorldEnemyGroup& Group : Dungeon.EnemyGroups)
+		{
+			CheckId(Group.Id, TEXT("ダンジョンの敵の群れ"));
+			if (Group.UnitType.IsEmpty() || Group.Count <= 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の群れ %s は、種類が空でなく数が 1 以上です"), *Dungeon.Id, *Group.Id));
+			}
+		}
+	}
+	for (const FEvsWorldChest* ChestPtr : AllChests)
+	{
+		const FEvsWorldChest& Chest = *ChestPtr;
 		CheckId(Chest.Id, TEXT("宝箱"));
 		CheckNumber(Chest.Center.X, Chest.Id, TEXT("center.x"));
 		CheckNumber(Chest.Center.Y, Chest.Id, TEXT("center.y"));
@@ -555,6 +588,7 @@ bool EvsWorldDocIO::Load(const FString& Directory, FEvsWorldDoc& OutDoc, TArray<
 	bOk &= ReadStructFile(Directory / TEXT("protect.json"), Doc.Protect, OutErrors, true);
 	bOk &= ReadStructFile(Directory / TEXT("enemies.json"), Doc.Enemies, OutErrors, true);	// 無ければ敵の群れなし（古い世界）
 	bOk &= ReadStructFile(Directory / TEXT("chests.json"), Doc.Chests, OutErrors, true);	// 無ければ宝箱なし（古い世界）
+	bOk &= ReadStructFile(Directory / TEXT("dungeons.json"), Doc.Dungeons, OutErrors, true);	// 無ければダンジョンなし（古い世界）
 	bOk &= ReadStructFile(Directory / TEXT("start.json"), Doc.Start, OutErrors, true);		// 無ければ始めの町の指定なし（古い世界）
 
 	TArray<FString> TownFiles;
@@ -659,6 +693,15 @@ bool EvsWorldDocIO::Save(const FString& Directory, const FEvsWorldDoc& Doc, TArr
 	else if (FPaths::FileExists(Directory / TEXT("chests.json")))
 	{
 		FileManager.Delete(*(Directory / TEXT("chests.json")));
+	}
+	// ダンジョンも同じ：あるときだけ dungeons.json を書き、無い世界では古い dungeons.json を消す。
+	if (Doc.Dungeons.Dungeons.Num() > 0)
+	{
+		bOk &= WriteStructFile(Directory / TEXT("dungeons.json"), Doc.Dungeons, OutErrors);
+	}
+	else if (FPaths::FileExists(Directory / TEXT("dungeons.json")))
+	{
+		FileManager.Delete(*(Directory / TEXT("dungeons.json")));
 	}
 	// 始めの町を指定したときだけ start.json を書く。指定のない世界では、古い start.json を消す。
 	if (!Doc.Start.TownId.IsEmpty())
