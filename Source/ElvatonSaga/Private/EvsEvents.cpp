@@ -137,6 +137,77 @@ namespace
 			return bOk;
 		}
 
+		// choose の場合の並び：{ "when": 条件, "do": [ ... ] } を上から、最後に { "else": [ ... ] } を 1 つまで。
+		void ReadCases(const TSharedPtr<FJsonValue>& Value, int32 Offset, FEvsEventCommand& Out)
+		{
+			if (!Value.IsValid() || Value->Type != EJson::Array)
+			{
+				Error(Offset, TEXT("「choose」は場合の並び（[ { \"when\": 条件, \"do\": [ ... ] }, ..., { \"else\": [ ... ] } ]）にしてください"));
+				return;
+			}
+			bool bElseSeen = false;
+			for (const TSharedPtr<FJsonValue>& Item : Value->AsArray())
+			{
+				if (!Item.IsValid() || Item->Type != EJson::Object)
+				{
+					Error(Offset, TEXT("choose の場合は { ... } にしてください"));
+					continue;
+				}
+				FEvsEventCommand Case;
+				Case.Kind = EEvsEventCommand::If;
+				Case.bCase = true;
+				int32 First = -1;
+				int32 WhenAt = -1;
+				bool bWhen = false, bDo = false, bElse = false;
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Item->AsObject()->Values)
+				{
+					const int32 At = Keys.Take(Field.Key);
+					First = First < 0 ? At : First;
+					if (Field.Key == TEXT("when"))
+					{
+						bWhen = true;
+						WhenAt = At;
+						ReadString(Field.Value, At, TEXT("when"), Case.Cond);
+					}
+					else if (Field.Key == TEXT("do"))
+					{
+						bDo = true;
+						ReadBlock(Field.Value, At, TEXT("do"), Case.Then);
+					}
+					else if (Field.Key == TEXT("else"))
+					{
+						bElse = true;
+						ReadBlock(Field.Value, At, TEXT("else"), Out.Else);
+					}
+					else
+					{
+						Error(At, FString::Printf(TEXT("choose の場合に「%s」は書けません（書けるのは when と do、または else だけ）"), *Field.Key));
+					}
+				}
+				const int32 At = First < 0 ? Offset : First;
+				if (bElseSeen)
+				{
+					Error(At, TEXT("choose の else は、最後に 1 つだけ書けます"));
+				}
+				if (bElse)
+				{
+					if (bWhen || bDo)
+					{
+						Error(At, TEXT("else の場合に when・do は書けません"));
+					}
+					bElseSeen = true;
+					continue;
+				}
+				if (!bWhen || !bDo)
+				{
+					Error(At, TEXT("choose の場合には when（条件）と do（行う塊）が要ります"));
+					continue;
+				}
+				Keys.ToLineColumn(WhenAt, Case.Line, Case.Column);
+				Out.Cases.Add(MoveTemp(Case));
+			}
+		}
+
 		bool ReadCommand(const TSharedPtr<FJsonValue>& Value, int32 ParentOffset, FEvsEventCommand& Out)
 		{
 			if (!Value.IsValid() || Value->Type != EJson::Object)
@@ -147,6 +218,7 @@ namespace
 			static const TMap<FString, EEvsEventCommand> KindKeys = {
 				{ TEXT("say"), EEvsEventCommand::Say }, { TEXT("if"), EEvsEventCommand::If }, { TEXT("flag"), EEvsEventCommand::Flag },
 				{ TEXT("unflag"), EEvsEventCommand::Unflag }, { TEXT("offer"), EEvsEventCommand::Offer }, { TEXT("report"), EEvsEventCommand::Report },
+				{ TEXT("choose"), EEvsEventCommand::Choose },
 			};
 			// 種類ごとに書ける項目。
 			static const TMap<EEvsEventCommand, TArray<FString>> Allowed = {
@@ -156,6 +228,7 @@ namespace
 				{ EEvsEventCommand::Unflag, { TEXT("unflag") } },
 				{ EEvsEventCommand::Offer, { TEXT("offer"), TEXT("text"), TEXT("accepted"), TEXT("declined") } },
 				{ EEvsEventCommand::Report, { TEXT("report"), TEXT("text") } },
+				{ EEvsEventCommand::Choose, { TEXT("choose") } },
 			};
 			const TSharedPtr<FJsonObject> Object = Value->AsObject();
 			// 項目の位置を、出てくる順に当てる（入れ子の命令の位置もずれないよう、全部の項目を順にたどる）。
@@ -184,10 +257,14 @@ namespace
 				{
 					ReadBlock(Field.Value, At, *Field.Key, Out.Else);
 				}
+				else if (Field.Key == TEXT("choose"))
+				{
+					ReadCases(Field.Value, At, Out);
+				}
 			}
 			if (KindCount != 1)
 			{
-				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・flag・unflag・offer・report）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
+				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
 				return false;
 			}
 			bool bOk = true;
@@ -207,6 +284,10 @@ namespace
 			}
 			const int32 KindAt = Offsets.FindRef(KindKey);
 			Keys.ToLineColumn(KindAt, Out.Line, Out.Column);
+			if (Out.Kind == EEvsEventCommand::Choose)
+			{
+				return bOk;	// 場合の並びは項目を読むときに読んだ
+			}
 			FString Main;
 			bOk &= ReadString(Object->TryGetField(KindKey), KindAt, *KindKey, Main);
 			switch (Out.Kind)
@@ -233,7 +314,7 @@ namespace
 	{
 		for (const FEvsEventCommand& Command : Block)
 		{
-			if (Pred(Command) || EvsEvHas(Command.Then, Pred) || EvsEvHas(Command.Else, Pred))
+			if (Pred(Command) || EvsEvHas(Command.Cases, Pred) || EvsEvHas(Command.Then, Pred) || EvsEvHas(Command.Else, Pred))
 			{
 				return true;
 			}
@@ -246,6 +327,7 @@ namespace
 		for (const FEvsEventCommand& Command : Block)
 		{
 			Visit(Command);
+			EvsEvForEach(Command.Cases, Visit);
 			EvsEvForEach(Command.Then, Visit);
 			EvsEvForEach(Command.Else, Visit);
 		}
@@ -476,7 +558,7 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 			}
 			case EEvsEventCommand::If:
 			{
-				if (C.Then.Num() == 0 && C.Else.Num() == 0)
+				if (!C.bCase && C.Then.Num() == 0 && C.Else.Num() == 0)
 				{
 					Error(Event, C.Line, C.Column, TEXT("if に塊（then・else）がありません"));
 				}
@@ -517,6 +599,12 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				break;
 			case EEvsEventCommand::Report:
 				CheckQuest(C, C.Name, TEXT("報告"));
+				break;
+			case EEvsEventCommand::Choose:
+				if (C.Cases.Num() == 0)
+				{
+					Error(Event, C.Line, C.Column, TEXT("choose に when の場合がありません（else だけなら choose は要りません）"));
+				}
 				break;
 			}
 			if ((C.Kind == EEvsEventCommand::Offer || C.Kind == EEvsEventCommand::Report) && C.Text.Len() > 0 && C.Text.TrimStartAndEnd().IsEmpty())
@@ -584,6 +672,19 @@ const FEvsEventCommand* EvsEvent::FindIf(const FEvsEventDef& Event, const FStrin
 {
 	const FEvsEventCommand* Found = nullptr;
 	EvsEvForEach(Event.Do, [&Found, &Cond](const FEvsEventCommand& C) { if (!Found && C.Kind == EEvsEventCommand::If && C.Cond == Cond) { Found = &C; } });
+	return Found;
+}
+
+const FEvsEventCommand* EvsEvent::FindChoose(const FEvsEventDef& Event, const FString& Cond)
+{
+	const FEvsEventCommand* Found = nullptr;
+	EvsEvForEach(Event.Do, [&Found, &Cond](const FEvsEventCommand& C)
+	{
+		if (!Found && C.Kind == EEvsEventCommand::Choose && C.Cases.ContainsByPredicate([&Cond](const FEvsEventCommand& Case) { return Case.Cond == Cond; }))
+		{
+			Found = &C;
+		}
+	});
 	return Found;
 }
 
@@ -695,6 +796,23 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 			if (Block.Num() > 0)
 			{
 				Stack.Add({ &Block, 0 });
+			}
+			break;
+		}
+		case EEvsEventCommand::Choose:
+		{
+			const TArray<FEvsEventCommand>* Block = &C.Else;
+			for (const FEvsEventCommand& Case : C.Cases)
+			{
+				if (Test(Case.Cond, Context))
+				{
+					Block = &Case.Then;
+					break;
+				}
+			}
+			if (Block->Num() > 0)
+			{
+				Stack.Add({ Block, 0 });
 			}
 			break;
 		}

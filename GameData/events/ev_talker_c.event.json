@@ -7,28 +7,19 @@
   "do": [
     { "flag": "story.met_lost_child" },
     {
-      "if": "can_report:q_escort",
-      "then": [
-        { "report": "q_escort" }
-      ],
-      "else": [
-        {
-          "if": "can_offer:q_escort",
-          "then": [
-            { "offer": "q_escort" }
-          ],
-          "else": [
-            {
-              "if": "quest.q_escort",
-              "then": [
-                { "say": "l2", "text": "【仮】連れてきてくれて、ありがとう。" }
-              ],
-              "else": [
-                { "say": "l1", "text": "【仮】道が分からなくなりました。" }
-              ]
-            }
-          ]
-        }
+      "choose": [
+        { "when": "can_report:q_escort", "do": [
+          { "report": "q_escort" }
+        ] },
+        { "when": "can_offer:q_escort", "do": [
+          { "offer": "q_escort" }
+        ] },
+        { "when": "quest.q_escort", "do": [
+          { "say": "l2", "text": "【仮】連れてきてくれて、ありがとう。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "【仮】道が分からなくなりました。" }
+        ] }
       ]
     }
   ]

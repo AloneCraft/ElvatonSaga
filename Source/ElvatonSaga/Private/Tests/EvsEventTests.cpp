@@ -115,6 +115,32 @@ bool FEvsEventParseTest::RunTest(const FString& Parameters)
 	// 台詞の本文の中の「"say":」は項目と取り違えない（位置がずれない）。
 	TestEqual(TEXT("本文の中の項目名のような文字に引きずられない"),
 		ErrorLine(Head + TEXT("    { \"say\": \"l1\", \"text\": \"\\\"say\\\": と言った\" },\n    { \"say\": \"l2\", \"txt\": \"b\" }\n  ]\n}\n"), TEXT("「txt」")), 6);
+	// choose：場合の並びを読む。場合の行は when の行。else は最後に 1 つだけ。
+	{
+		FEvsEventDef Choose;
+		TArray<FEvsEventError> E;
+		const bool bRead = EvtParse(Head + TEXT(
+			"    { \"choose\": [\n"
+			"      { \"when\": \"quest.q\", \"do\": [ { \"say\": \"l1\", \"text\": \"後\" } ] },\n"
+			"      { \"when\": \"story.x\", \"do\": [] },\n"
+			"      { \"else\": [ { \"say\": \"l2\", \"text\": \"前\" } ] }\n"
+			"    ] }\n  ]\n}\n"), Choose, E);
+		TestTrue(TEXT("choose を誤りなく読める"), bRead && E.Num() == 0);
+		const FEvsEventCommand* C = Choose.Do.Num() == 1 ? &Choose.Do[0] : nullptr;
+		TestTrue(TEXT("場合が 2 つと else"), C && C->Kind == EEvsEventCommand::Choose && C->Cases.Num() == 2 && C->Else.Num() == 1);
+		if (C && C->Cases.Num() == 2)
+		{
+			TestTrue(TEXT("場合は条件と塊を持つ"), C->Cases[0].bCase && C->Cases[0].Cond == TEXT("quest.q") && C->Cases[0].Then.Num() == 1 && C->Cases[1].Then.Num() == 0);
+			TestEqual(TEXT("2 つ目の場合の行（7 行目）"), C->Cases[1].Line, 7);
+		}
+	}
+	const FString CaseHead = Head + TEXT("    { \"choose\": [\n");
+	const FString CaseTail = TEXT("    ] }\n  ]\n}\n");
+	TestEqual(TEXT("else の後ろの場合"), ErrorLine(CaseHead + TEXT("      { \"else\": [] },\n      { \"when\": \"quest.q\", \"do\": [] }\n") + CaseTail, TEXT("最後に 1 つ")), 7);
+	TestEqual(TEXT("do の無い場合"), ErrorLine(CaseHead + TEXT("      { \"when\": \"quest.q\" }\n") + CaseTail, TEXT("が要ります")), 6);
+	TestEqual(TEXT("場合の知らない項目"), ErrorLine(CaseHead + TEXT("      { \"when\": \"quest.q\", \"then\": [] }\n") + CaseTail, TEXT("「then」")), 6);
+	TestEqual(TEXT("場合の並びでない choose"), ErrorLine(Head + TEXT("    { \"choose\": \"quest.q\" }\n  ]\n}\n"), TEXT("場合の並び")), 5);
+
 	FEvsEventError Shape;
 	Shape.File = EvtFile;
 	Shape.Line = 12;
@@ -173,6 +199,10 @@ bool FEvsEventValidateTest::RunTest(const FString& Parameters)
 	Check({ Load(Say + TEXT(", { \"if\": \"weather.rain\", \"then\": [ { \"flag\": \"story.y\" } ] }")) }, TEXT("分かりません"), TEXT("知らない条件"));
 	Check({ Load(Say + TEXT(", { \"flag\": \"quest.q\" }")) }, TEXT("story."), TEXT("クエストの印を命令で立てる"));
 	Check({ Load(TEXT("{ \"offer\": \"q\" }")) }, nullptr, TEXT("依頼人の依頼は通る"));
+	Check({ Load(Say + TEXT(", { \"choose\": [ { \"when\": \"quest.q\", \"do\": [] }, { \"else\": [] } ] }")) }, nullptr, TEXT("空の塊の場合も choose なら通る"));
+	Check({ Load(Say + TEXT(", { \"choose\": [ { \"else\": [] } ] }")) }, TEXT("when の場合がありません"), TEXT("else だけの choose"));
+	Check({ Load(Say + TEXT(", { \"choose\": [ { \"when\": \"weather.x\", \"do\": [] } ] }")) }, TEXT("分かりません"), TEXT("choose の場合の知らない条件"));
+	Check({ Load(Say + TEXT(", { \"choose\": [ { \"when\": \"quest.q\", \"do\": [ { \"say\": \"l1\", \"text\": \"b\" } ] } ] }")) }, TEXT("重なっています"), TEXT("場合の中の台詞の ID も重ならない"));
 	Check({ Load(TEXT("{ \"offer\": \"none\" }")) }, TEXT("ありません"), TEXT("無いクエストの依頼"));
 	Check({ Load(TEXT("{ \"report\": \"qb\" }")) }, TEXT("依頼人"), TEXT("ほかの人のクエストの報告"));
 	Check({ Load(Say + TEXT(", { \"if\": \"can_offer:qb\", \"then\": [ { \"say\": \"l2\", \"text\": \"a\" } ] }")) }, TEXT("依頼人"), TEXT("ほかの人のクエストを条件にする"));
@@ -208,6 +238,23 @@ bool FEvsEventRunnerTest::RunTest(const FString& Parameters)
 	BA.Flags.Add(TEXT("quest.a"));
 	TestEqual(TEXT("両方なら上の条件（B の後）"), EvtPlay(Variants, AB), FString(TEXT("B の後")));
 	TestEqual(TEXT("印を立てた順が逆でも同じ"), EvtPlay(Variants, BA), EvtPlay(Variants, AB));
+
+	// choose（DEC-294）：同じ順の場合を平らに並べても、入れ子の if と同じ結果。
+	const FEvsEventDef Flat = Load(TEXT(
+		"{ \"choose\": ["
+		"  { \"when\": \"story.b\", \"do\": [ { \"say\": \"l1\", \"text\": \"B の後\" } ] },"
+		"  { \"when\": \"quest.a\", \"do\": [ { \"say\": \"l2\", \"text\": \"A の後\" } ] },"
+		"  { \"else\": [ { \"say\": \"l3\", \"text\": \"ふだん1\" }, { \"say\": \"l4\", \"text\": \"ふだん2\" } ] } ] }"));
+	for (FEvtGame* Game : { &None, &OnlyA, &AB, &BA })
+	{
+		FEvtGame Copy = *Game;
+		FEvtGame Copy2 = *Game;
+		TestEqual(TEXT("choose と入れ子の if は同じ台詞"), EvtPlay(Flat, Copy), EvtPlay(Variants, Copy2));
+	}
+	FEvtGame NoElse;
+	TestEqual(TEXT("当てはまる場合も else も無ければ、何もせず続く"),
+		EvtPlay(Load(TEXT("{ \"choose\": [ { \"when\": \"quest.a\", \"do\": [ { \"say\": \"l1\", \"text\": \"x\" } ] } ] }, { \"say\": \"l2\", \"text\": \"続き\" }")), NoElse),
+		FString(TEXT("続き")));
 
 	// 依頼人の順（DEC-183）：報告できれば報告、次に依頼、どれも無ければふだんの台詞。
 	const FEvsEventDef Giver = Load(TEXT(

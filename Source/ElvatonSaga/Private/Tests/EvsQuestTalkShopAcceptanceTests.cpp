@@ -787,9 +787,10 @@ namespace
 	void QtsVillagerLines(const FEvsMasterData& Data, TArray<FString>& OutPlain, TArray<FString>& OutAfter)
 	{
 		const FEvsEventDef* Event = Data.FindEvent(TEXT("talker_a"), TEXT("talk"));
-		const FEvsEventCommand* If = Event ? EvsEvent::FindIf(*Event, TEXT("quest.q_first_hunt")) : nullptr;
-		OutPlain = If ? EvsEvent::SayTexts(If->Else) : TArray<FString>();
-		OutAfter = If ? EvsEvent::SayTexts(If->Then) : TArray<FString>();
+		const FEvsEventCommand* Case = Event ? EvsEvent::FindIf(*Event, TEXT("quest.q_first_hunt")) : nullptr;
+		const FEvsEventCommand* Choose = Event ? EvsEvent::FindChoose(*Event, TEXT("quest.q_first_hunt")) : nullptr;
+		OutPlain = Choose ? EvsEvent::SayTexts(Choose->Else) : TArray<FString>();
+		OutAfter = Case ? EvsEvent::SayTexts(Case->Then) : TArray<FString>();
 	}
 }
 

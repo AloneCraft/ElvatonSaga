@@ -15,6 +15,7 @@ enum class EEvsEventCommand : uint8
 	Unflag,	// 物語の印を消す
 	Offer,	// クエストの依頼（受けた accepted / 断った declined で塊を分ける）
 	Report,	// クエストの報告（報酬を渡し、お礼の台詞を出す）
+	Choose,	// 場合の並び（when と do の組）を上から見て、最初に当てはまる塊だけを行う。どれも当てはまらなければ else（DEC-294）
 };
 
 struct ELVATONSAGA_API FEvsEventCommand
@@ -26,7 +27,9 @@ struct ELVATONSAGA_API FEvsEventCommand
 	FString Cond;		// if：条件
 	FName Name;			// flag・unflag：印。offer・report：クエスト
 	TArray<FEvsEventCommand> Then;	// if の then、offer の accepted
-	TArray<FEvsEventCommand> Else;	// if の else、offer の declined
+	TArray<FEvsEventCommand> Else;	// if の else、offer の declined、choose の else
+	TArray<FEvsEventCommand> Cases;	// choose の場合（1 つずつ Kind は If・bCase は真。Cond が when、Then が do）
+	bool bCase = false;	// choose の場合（if としては行わない）
 	int32 Line = 1;		// JSON の中の位置（誤りを出す行と列）
 	int32 Column = 1;
 };
@@ -77,8 +80,10 @@ namespace EvsEvent
 	// イベントの中で立てる印（flag）の一覧（試験と遊びの試験で、話すと立つ印を確かめるのに使う）。
 	ELVATONSAGA_API void CollectFlags(const FEvsEventDef& Event, TArray<FName>& OutFlags);
 
-	// 条件 Cond の if 命令（最初に見つかったもの）。無ければ nullptr。
+	// 条件 Cond の if 命令か choose の場合（最初に見つかったもの）。無ければ nullptr。
 	ELVATONSAGA_API const FEvsEventCommand* FindIf(const FEvsEventDef& Event, const FString& Cond);
+	// 条件 Cond の場合を持つ choose 命令（最初に見つかったもの）。無ければ nullptr。
+	ELVATONSAGA_API const FEvsEventCommand* FindChoose(const FEvsEventDef& Event, const FString& Cond);
 	// 塊のすぐ下にある台詞の本文を順に（入れ子の中は見ない）。
 	ELVATONSAGA_API TArray<FString> SayTexts(const TArray<FEvsEventCommand>& Block);
 
