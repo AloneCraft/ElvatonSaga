@@ -402,7 +402,7 @@ namespace
 					{
 						FVector2D Body;
 						if (bClear && C->ProjectWorldLocationToScreen(Entry.Location + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm), Body, false)
-							&& FVector2D::Distance(Body, Screen) < EvsMouseInput::PickScreenPx * 2.0)
+							&& FVector2D::Distance(Body, Screen) < EvsMouseInput::PickScreenPxFor(ViewSize().X) * 2.0)
 						{
 							bClear = false;
 						}
@@ -416,8 +416,15 @@ namespace
 			return First;
 		}
 		// 左ボタンのダブルクリックを 1 コマずつ送る（押す・離す・押す・離す）。終わって 3 コマ待ったら true。
+		// 人物をダブルクリックする。1 回目を押す直前に、矢印を MouseFollowUnit の体へ合わせ直す（人は歩くので、
+		// 段の初めに合わせただけでは、重いコマのあとに矢印から離れて地面を押してしまう）。押してからは人と同じく手を止める
+		// （動かすとドラッグや、ずれた 2 回目のクリックになる）。
 		bool DoubleClickStep(int32 Frame)
 		{
+			if (MouseFollowUnit != 0 && Frame == 1)
+			{
+				PointAtUnit(MouseFollowUnit);
+			}
 			if (Frame == 1 || Frame == 3)
 			{
 				Press(EKeys::LeftMouseButton);
@@ -484,6 +491,8 @@ namespace
 		FRotator MouseSavedView = FRotator::ZeroRotator;	// 右ドラッグの前のカメラの向き（後片付けで戻す）
 		FVector MouseWalkTarget = FVector::ZeroVector;
 		int32 MousePickedPerson = 0;
+		// ダブルクリックで指し続ける人物（0 なら矢印を動かさない）。
+		int32 MouseFollowUnit = 0;
 		bool MouseRingWasOpen = false;
 		FRotator PadSavedView = FRotator::ZeroRotator;	// コントローラーの輪の前のカメラの向き（後片付けで戻す）
 		FVector PadHeroBefore = FVector::ZeroVector;
@@ -1499,6 +1508,7 @@ namespace
 				{
 					PointAtUnit(UnitId);
 				}
+				MouseFollowUnit = UnitId;
 			},
 			[this](double) { return DoubleClickStep(++MouseStepFrame); },
 			[this](FString& D)
@@ -1572,6 +1582,7 @@ namespace
 				{
 					PointAtUnit(UnitId);
 				}
+				MouseFollowUnit = UnitId;
 			},
 			[this](double)
 			{
@@ -1602,6 +1613,7 @@ namespace
 				{
 					PointAtUnit(UnitId);
 				}
+				MouseFollowUnit = UnitId;
 			},
 			[this](double)
 			{
@@ -1872,6 +1884,7 @@ namespace
 				{
 					PointAtUnit(UnitId);
 				}
+				MouseFollowUnit = UnitId;
 			},
 			[this](double)
 			{

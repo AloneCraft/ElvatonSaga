@@ -14,7 +14,13 @@ namespace EvsMouseInput
 	// 歩く先に着いたとみなす距離（cm）。【仮】
 	constexpr double ArriveCm = 50.0;
 	// 人物を拾うとき：矢印と、人物の体の真ん中（足から PickBodyCm 上）を画面に写した点が、この画面の距離までなら拾う。【仮】
+	// 幅は横 PickReferenceWidthPx の画面での値。人物の写る大きさは画面の横幅に比例する（横の見える範囲が決まっている）ので、
+	// 広い画面では幅も比例して広げる（PickScreenPxFor）。決め打ちの画素のままだと、4096 四方の画面では歩いている仲間が
+	// クリックの間（押してから離すまで）に幅の外へ出て、当たらなかった（U21）。
 	constexpr double PickScreenPx = 40.0;
+	constexpr double PickReferenceWidthPx = 1280.0;
+	// 画面の横幅 ViewWidthPx での、人物を拾う幅。基準より狭い画面では PickScreenPx のまま（小さくしない）。
+	ELVATONSAGA_API double PickScreenPxFor(double ViewWidthPx);
 	constexpr double PickBodyCm = 90.0;
 	// 拾う人物を探す、地面に当たった点からの範囲（cm）と、矢印から地面を探す長さ（cm）。
 	constexpr double PickSearchCm = 500.0;

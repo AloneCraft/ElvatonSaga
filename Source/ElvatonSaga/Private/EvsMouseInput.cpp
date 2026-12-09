@@ -2,6 +2,11 @@
 
 namespace EvsMouseInput
 {
+	double PickScreenPxFor(double ViewWidthPx)
+	{
+		return PickScreenPx * FMath::Max(1.0, ViewWidthPx / PickReferenceWidthPx);
+	}
+
 	void FButtonTracker::Press(const FVector2D& At, double NowSec)
 	{
 		bDown = true;

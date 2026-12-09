@@ -268,4 +268,17 @@ bool FEvsKeyCommandTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPickWidthTest, "Evs.Game.Rules.PickWidth", EvsMouseTestFlags)
+bool FEvsPickWidthTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsMouseInput;
+	// 人物を拾う幅は、横 1280 の画面で PickScreenPx。広い画面では横幅に比例して広がり、狭い画面でも小さくしない（U21）。
+	TestEqual(TEXT("基準の横幅"), PickScreenPxFor(PickReferenceWidthPx), PickScreenPx);
+	TestEqual(TEXT("横 4096 では 3.2 倍"), PickScreenPxFor(4096.0), PickScreenPx * 3.2);
+	TestEqual(TEXT("横 3840（4K）では 3 倍"), PickScreenPxFor(3840.0), PickScreenPx * 3.0);
+	TestEqual(TEXT("狭い画面でも小さくしない"), PickScreenPxFor(640.0), PickScreenPx);
+	TestEqual(TEXT("大きさが分からない（0）ときも小さくしない"), PickScreenPxFor(0.0), PickScreenPx);
+	return true;
+}
+
 #endif

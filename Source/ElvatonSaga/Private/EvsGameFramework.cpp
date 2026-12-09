@@ -2246,7 +2246,9 @@ EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32
 	// 人物（大勢の人物は当たりを持たない。当たった点の近くの人物を画面に写し、矢印にいちばん近い人を拾う）。主人公は拾わない。
 	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
 	{
-		double Best = EvsMouseInput::PickScreenPx;
+		int32 ViewX = 0, ViewY = 0;
+		GetViewportSize(ViewX, ViewY);
+		double Best = EvsMouseInput::PickScreenPxFor(ViewX);
 		EEvsTeam BestTeam = EEvsTeam::Ally;
 		const int32 Leader = Units->GetLeaderUnitId();
 		Units->SpatialHash.ForEachInRadius(Hit.ImpactPoint, EvsMouseInput::PickSearchCm, [&](const FEvsSpatialEntry& Entry, double)
