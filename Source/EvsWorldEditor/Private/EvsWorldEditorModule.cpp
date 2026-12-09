@@ -2,6 +2,7 @@
 #include "Misc/CoreDelegates.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldPanel.h"
+#include "EvsEventPanel.h"
 #include "EvsWorldEdit.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -23,6 +24,7 @@
 namespace
 {
 	const FName EvsWorldTabName(TEXT("EvsWorldPanel"));
+	const FName EvsEventTabName(TEXT("EvsEventPanel"));
 }
 
 class FEvsWorldEditorModule : public IModuleInterface
@@ -66,6 +68,25 @@ public:
 		.SetDisplayName(LOCTEXT("TabTitle", "EVS ワールド"))
 		.SetTooltipText(LOCTEXT("TabTooltip", "ELVATON SAGA のレベルエディター（マップの意味データの編集）"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory());
+		// イベントの編集画面（DEC-291 の 4 節）。保存していない直しがあれば題名に * を付ける。
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(EvsEventTabName, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
+		{
+			TSharedRef<SEvsEventPanel> Panel = SNew(SEvsEventPanel);
+			TWeakPtr<SEvsEventPanel> Weak = Panel;
+			return SNew(SDockTab)
+				.TabRole(ETabRole::NomadTab)
+				.Label_Lambda([Weak]()
+				{
+					const TSharedPtr<SEvsEventPanel> Pinned = Weak.Pin();
+					return FText::FromString(Pinned.IsValid() && Pinned->GetModel().HasDirty() ? TEXT("EVS イベント *") : TEXT("EVS イベント"));
+				})
+				[
+					Panel
+				];
+		}))
+		.SetDisplayName(LOCTEXT("EventTabTitle", "EVS イベント"))
+		.SetTooltipText(LOCTEXT("EventTabTooltip", "ELVATON SAGA のイベントと会話の編集画面（GameData/events の JSON を直す）"))
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory());
 		bTabRegistered = true;
 	}
 
@@ -75,6 +96,7 @@ public:
 		if (bTabRegistered && FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(EvsWorldTabName);
+			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(EvsEventTabName);
 		}
 	}
 

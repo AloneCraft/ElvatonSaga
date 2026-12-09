@@ -2,6 +2,9 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Evt の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "EvsEvents.h"
+#include "EvsGameSubsystems.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -310,6 +313,52 @@ bool FEvsEventRunnerTest::RunTest(const FString& Parameters)
 	Unflag.Flags = { TEXT("story.y") };
 	EvtPlay(Load(TEXT("{ \"unflag\": \"story.y\" }, { \"say\": \"l1\", \"text\": \"消した\" }")), Unflag);
 	TestFalse(TEXT("unflag で印が消える"), Unflag.Flags.Contains(TEXT("story.y")));
+	return true;
+}
+
+// 保存の形（編集画面の保存）：読んで書き直しても変わらない。手で書いた形も、一度保存すれば決まった形にそろう。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventToJsonTest, "Evs.Game.Event.ToJson", EvtFlags)
+bool FEvsEventToJsonTest::RunTest(const FString& Parameters)
+{
+	// GameData のイベントは決まった形で書いてある：読んで書くと 1 字も変わらない。
+	TArray<FString> Files;
+	const FString Dir = UEvsMasterDataSubsystem::GetGameDataDirectory() / TEXT("events");
+	IFileManager::Get().FindFiles(Files, *(Dir / TEXT("*.event.json")), true, false);
+	TestTrue(TEXT("GameData にイベントがある"), Files.Num() > 0);
+	for (const FString& Name : Files)
+	{
+		FString Text;
+		FFileHelper::LoadFileToString(Text, *(Dir / Name));
+		Text.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+		FEvsEventDef Event;
+		TArray<FEvsEventError> Errors;
+		EvsEvent::Parse(Text, TEXT("GameData/events/") + Name, Event, Errors);
+		TestEqual(*FString::Printf(TEXT("%s を読める"), *Name), Errors.Num(), 0);
+		TestEqual(*FString::Printf(TEXT("%s は読んで書いても同じ文"), *Name), EvsEvent::ToJson(Event), Text);
+	}
+
+	// 本文に " と \ と改行があっても、書いて読むと同じ中身。全部の種類と塊を通す。
+	FEvsEventDef Event;
+	TArray<FEvsEventError> Errors;
+	const FString Hand = TEXT(
+		"{\"id\":\"ev_t\",\"start\":{\"who\":\"a\",\"by\":[\"bump\"],\"once\":true},\"do\":["
+		"{\"say\":\"l1\",\"who\":\"b\",\"text\":\"「\\\"引用\\\"」と\\\\と\\n改行\"},"
+		"{\"if\":\"story.x\",\"else\":[{\"unflag\":\"story.x\"}],\"then\":[]},"
+		"{\"offer\":\"q\",\"text\":\"頼む\",\"declined\":[{\"flag\":\"story.x\"}]},"
+		"{\"report\":\"q\"},"
+		"{\"choose\":[{\"when\":\"quest.q\",\"do\":[]},{\"else\":[{\"say\":\"l2\",\"text\":\"他\"}]}]}"
+		"]}");
+	TestTrue(TEXT("手で書いた 1 行の JSON を読める"), EvsEvent::Parse(Hand, EvtFile, Event, Errors) && Errors.Num() == 0);
+	const FString Saved = EvsEvent::ToJson(Event);
+	FEvsEventDef Again;
+	TestTrue(TEXT("書いた文を読み直せる"), EvsEvent::Parse(Saved, EvtFile, Again, Errors) && Errors.Num() == 0);
+	TestEqual(TEXT("読み直して書いても同じ文"), EvsEvent::ToJson(Again), Saved);
+	TestTrue(TEXT("始まりの項目が残る"), Again.bOnce && Again.Who == TEXT("a") && Again.By.Num() == 1 && Again.By[0] == TEXT("bump"));
+	TestEqual(TEXT("本文の \" と \\ と改行が残る"), Again.Do.Num() > 0 ? Again.Do[0].Text : FString(), FString(TEXT("「\"引用\"」と\\と\n改行")));
+	TestTrue(TEXT("塊と項目が残る"), Again.Do.Num() == 5 && Again.Do[1].Else.Num() == 1 && Again.Do[2].Text == TEXT("頼む") && Again.Do[2].Else.Num() == 1
+		&& Again.Do[4].Cases.Num() == 1 && Again.Do[4].Else.Num() == 1);
+	TestTrue(TEXT("項目は決まった並び（種類・話す人・本文）"), Saved.Contains(TEXT("{ \"say\": \"l1\", \"who\": \"b\", \"text\":")));
+	TestFalse(TEXT("中身の無い塊は書かない（offer の accepted）"), Saved.Contains(TEXT("accepted")));
 	return true;
 }
 

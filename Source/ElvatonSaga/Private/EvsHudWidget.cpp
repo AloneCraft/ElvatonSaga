@@ -1,4 +1,5 @@
 #include "EvsHudWidget.h"
+#include "EvsTalkWindowWidget.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
@@ -106,49 +107,15 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				])
 			]
 		]
-		// 会話の窓（DEC-291）：原作（ファミコン版）の雰囲気を借りた、黒地に白い縁の窓。縁の上に話す人の名前。
+		// 会話の窓（DEC-291）：形は SEvsTalkWindow（イベントの編集画面のプレビューと同じ部品）。
 		// 1 枚 3 行で、字を 1 文字ずつ出し、出し終えると右下の ▼ が点滅する。送るか離れるまで消えない。
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 110.f)
 		[
-			SNew(SVerticalBox)
+			SNew(SEvsTalkWindow)
 			.Visibility(this, &SEvsHudWidget::GetDialogueVisibility)
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(18.f, 0.f, 0.f, 0.f)
-			[
-				// 名前の札：白い縁の小さな黒い箱を、窓の上の縁に重ねる。
-				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::White).Padding(3.f)
-				[
-					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Black).Padding(FMargin(10.f, 2.f))
-					[
-						SNew(STextBlock).Font(HudFont(16)).ColorAndOpacity(FLinearColor::White)
-						.Text(this, &SEvsHudWidget::GetDialogueSpeakerText)
-					]
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::White).Padding(4.f)
-				[
-					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Black).Padding(FMargin(22.f, 16.f, 22.f, 10.f))
-					[
-						// 1 行 20 字・3 行が入る大きさ（字の大きさの設定は、画面の表示全体の倍率で効く）。
-						SNew(SBox).WidthOverride(500.f).MinDesiredHeight(112.f)
-						[
-							SNew(SOverlay)
-							+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
-							[
-								SNew(STextBlock).Font(HudFont(21)).ColorAndOpacity(FLinearColor::White).LineHeightPercentage(1.15f)
-								.Text(this, &SEvsHudWidget::GetDialogueText)
-							]
-							+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom)
-							[
-								SNew(STextBlock).Font(HudFont(16)).ColorAndOpacity(FLinearColor::White)
-								.Text(FText::FromString(TEXT("▼")))
-								.Visibility(this, &SEvsHudWidget::GetDialogueArrowVisibility)
-							]
-						]
-					]
-				]
-			]
+			.Speaker(this, &SEvsHudWidget::GetDialogueSpeakerText)
+			.Text(this, &SEvsHudWidget::GetDialogueText)
+			.ArrowVisibility(this, &SEvsHudWidget::GetDialogueArrowVisibility)
 		]
 		// 戦闘のコマンド（DEC-175・176）：左下に、原作の並びで出す。開いている間も時間は進む。
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 160.f)

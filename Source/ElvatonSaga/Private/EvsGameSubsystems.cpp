@@ -447,7 +447,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	return true;
 }
 
-void FEvsMasterData::LoadEvents(const FString& Directory)
+EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 {
 	EvsEvent::FKnown Known;
 	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
@@ -458,6 +458,12 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 	{
 		Known.QuestGivers.Add(Quest.Id, Quest.Giver);
 	}
+	return Known;
+}
+
+void FEvsMasterData::LoadEvents(const FString& Directory)
+{
+	const EvsEvent::FKnown Known = MakeEventKnown();
 	EventErrors.Reset();
 	EvsEvent::LoadDirectory(Directory, Known, Events, EventErrors);
 	// 話せる人は、話しかけて始まるイベントを持つ（無ければ話しかけても何も起きない）。

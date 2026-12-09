@@ -1,0 +1,824 @@
+#include "EvsEventEditor.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+namespace
+{
+	TArray<FEvsEventCommand>* EvsEdSlotOf(FEvsEventCommand& C, EEvsEvSlot Slot)
+	{
+		switch (Slot)
+		{
+		case EEvsEvSlot::Then: return &C.Then;
+		case EEvsEvSlot::Else: return &C.Else;
+		case EEvsEvSlot::Cases: return &C.Cases;
+		default: return nullptr;
+		}
+	}
+
+	FString EvsEdShort(const FString& Text, int32 Max = 36)
+	{
+		FString One = Text.Replace(TEXT("\n"), TEXT(" "));
+		return One.Len() > Max ? One.Left(Max) + TEXT("…") : One;
+	}
+
+	FEvsEvPath EvsEdParent(const FEvsEvPath& Path)
+	{
+		FEvsEvPath Parent = Path;
+		if (Parent.Num() > 0)
+		{
+			Parent.Pop();
+		}
+		return Parent;
+	}
+
+	FEvsEvPath EvsEdChild(const FEvsEvPath& Owner, EEvsEvSlot Slot, int32 Index)
+	{
+		FEvsEvPath Path = Owner;
+		Path.Add({ Slot, Index });
+		return Path;
+	}
+}
+
+bool FEvsEventEditModel::Load(const FString& InGameDataDir, FString& OutMessage)
+{
+	GameDataDir = InGameDataDir;
+	Master = FEvsMasterData();
+	Docs.Reset();
+	Selected = INDEX_NONE;
+	TArray<FString> LoadErrors;
+	if (!Master.LoadFrom(GameDataDir, LoadErrors))
+	{
+		OutMessage = TEXT("GameData を読めません：") + FString::Join(LoadErrors, TEXT(" / "));
+		return false;
+	}
+	TArray<FString> Names;
+	const FString Dir = GameDataDir / TEXT("events");
+	IFileManager::Get().FindFiles(Names, *(Dir / TEXT("*.event.json")), true, false);
+	Names.Sort();
+	for (const FString& Name : Names)
+	{
+		FEvsEventDoc& Doc = Docs.AddDefaulted_GetRef();
+		Doc.Path = Dir / Name;
+		Doc.File = TEXT("GameData/events/") + Name;
+		FFileHelper::LoadFileToString(Doc.SavedText, *Doc.Path);
+		Doc.Text = Doc.SavedText;
+		TArray<FEvsEventError> ParseErrors;
+		Doc.bSyntaxOk = EvsEvent::Parse(Doc.Text, Doc.File, Doc.Def, ParseErrors) && ParseErrors.Num() == 0;
+		if (!Doc.bSyntaxOk)
+		{
+			Doc.Errors = ParseErrors;
+		}
+	}
+	RecheckAll();
+	Selected = Docs.Num() > 0 ? 0 : INDEX_NONE;
+	OutMessage = FString::Printf(TEXT("イベントを %d 読みました"), Docs.Num());
+	return true;
+}
+
+int32 FEvsEventEditModel::FindDoc(FName EventId) const
+{
+	return Docs.IndexOfByPredicate([EventId](const FEvsEventDoc& Doc) { return Doc.Def.Id == EventId; });
+}
+
+bool FEvsEventEditModel::SelectDoc(int32 Index)
+{
+	if (!Docs.IsValidIndex(Index))
+	{
+		return false;
+	}
+	Selected = Index;
+	return true;
+}
+
+bool FEvsEventEditModel::HasDirty() const
+{
+	return Docs.ContainsByPredicate([](const FEvsEventDoc& Doc) { return Doc.IsDirty(); });
+}
+
+TArray<FEvsEventError> FEvsEventEditModel::GetAllErrors() const
+{
+	TArray<FEvsEventError> All;
+	for (const FEvsEventDoc& Doc : Docs)
+	{
+		All.Append(Doc.Errors);
+	}
+	All.Append(OtherErrors);
+	return All;
+}
+
+void FEvsEventEditModel::RecheckAll()
+{
+	TArray<FEvsEventDef> Events;
+	for (FEvsEventDoc& Doc : Docs)
+	{
+		if (Doc.bSyntaxOk)
+		{
+			Doc.Errors.Reset();
+			Events.Add(Doc.Def);
+		}
+	}
+	TArray<FEvsEventError> Errors;
+	EvsEvent::Validate(Events, Master.MakeEventKnown(), Errors);
+	for (const FEvsEventError& Error : Errors)
+	{
+		if (FEvsEventDoc* Doc = Docs.FindByPredicate([&Error](const FEvsEventDoc& D) { return D.File == Error.File; }))
+		{
+			Doc->Errors.Add(Error);
+		}
+	}
+	// 話せる人は、話しかけて始まるイベントを持つ（ゲームの読み込みと同じ決まり。誤りのあるイベントは動かないので数えない）。
+	OtherErrors.Reset();
+	for (const FEvsTalkerDef& Talker : Master.Scenario.Talkers)
+	{
+		const bool bHas = Docs.ContainsByPredicate([&Talker](const FEvsEventDoc& D) { return D.bSyntaxOk && D.Errors.Num() == 0 && D.Def.Who == Talker.Id && D.Def.By.Contains(FName(TEXT("talk"))); });
+		if (!bHas)
+		{
+			FEvsEventError E;
+			E.File = TEXT("GameData/scenario_minimal.json");
+			E.Message = FString::Printf(TEXT("話せる人 %s に、話しかけて始まるイベント（誤りの無いもの）がありません"), *Talker.Id.ToString());
+			OtherErrors.Add(E);
+		}
+	}
+}
+
+void FEvsEventEditModel::Rebuild()
+{
+	if (!Docs.IsValidIndex(Selected))
+	{
+		return;
+	}
+	FEvsEventDoc& Doc = Docs[Selected];
+	Doc.Text = EvsEvent::ToJson(Doc.Def);
+	FEvsEventDef Again;
+	TArray<FEvsEventError> ParseErrors;
+	EvsEvent::Parse(Doc.Text, Doc.File, Again, ParseErrors);
+	Doc.Def = MoveTemp(Again);
+	// 書いた文は必ず読める（読めなければ ToJson の誤り）。念のため誤りとして出す。
+	Doc.bSyntaxOk = true;
+	RecheckAll();
+	Doc.Errors.Append(ParseErrors);
+}
+
+bool FEvsEventEditModel::CanEdit(FString& OutMessage) const
+{
+	const FEvsEventDoc* Doc = GetDoc();
+	if (!Doc)
+	{
+		OutMessage = TEXT("イベントを選んでください");
+		return false;
+	}
+	if (!Doc->bSyntaxOk)
+	{
+		OutMessage = TEXT("このファイルは JSON として読めないので、ここでは直せません。テキストエディタで直して「読み直す」を押してください");
+		return false;
+	}
+	return true;
+}
+
+FEvsEventCommand* FEvsEventEditModel::Resolve(FEvsEventDef& Def, const FEvsEvPath& Path) const
+{
+	TArray<FEvsEventCommand>* Block = &Def.Do;
+	FEvsEventCommand* Command = nullptr;
+	for (int32 I = 0; I < Path.Num(); ++I)
+	{
+		if (I > 0)
+		{
+			Block = EvsEdSlotOf(*Command, Path[I].Slot);
+		}
+		else if (Path[I].Slot != EEvsEvSlot::Do)
+		{
+			return nullptr;
+		}
+		if (!Block || !Block->IsValidIndex(Path[I].Index))
+		{
+			return nullptr;
+		}
+		Command = &(*Block)[Path[I].Index];
+	}
+	return Command;
+}
+
+TArray<FEvsEventCommand>* FEvsEventEditModel::ResolveBlock(FEvsEventDef& Def, const FEvsEvPath& Owner, EEvsEvSlot Slot) const
+{
+	if (Owner.Num() == 0)
+	{
+		return Slot == EEvsEvSlot::Do ? &Def.Do : nullptr;
+	}
+	FEvsEventCommand* Command = Resolve(Def, Owner);
+	return Command ? EvsEdSlotOf(*Command, Slot) : nullptr;
+}
+
+const FEvsEventCommand* FEvsEventEditModel::FindCommand(const FEvsEvPath& Path) const
+{
+	const FEvsEventDoc* Doc = GetDoc();
+	return Doc && Path.Num() > 0 ? Resolve(const_cast<FEvsEventDef&>(Doc->Def), Path) : nullptr;
+}
+
+FString FEvsEventEditModel::TalkerName(FName Id) const
+{
+	const FEvsTalkerDef* Talker = Master.Scenario.Talkers.FindByPredicate([Id](const FEvsTalkerDef& T) { return T.Id == Id; });
+	return Talker ? Talker->Name : Id.ToString();
+}
+
+TArray<FEvsEvRow> FEvsEventEditModel::BuildRows() const
+{
+	TArray<FEvsEvRow> Rows;
+	const FEvsEventDoc* Doc = GetDoc();
+	if (!Doc)
+	{
+		return Rows;
+	}
+	const FEvsEventDef& Def = Doc->Def;
+	TArray<const FEvsEventError*> Unplaced;
+	for (const FEvsEventError& E : Doc->Errors)
+	{
+		Unplaced.Add(&E);
+	}
+	auto TakeError = [&Unplaced](int32 Line, int32 Column)
+	{
+		TArray<FString> Messages;
+		for (int32 I = Unplaced.Num() - 1; I >= 0; --I)
+		{
+			if (Unplaced[I]->Line == Line && Unplaced[I]->Column == Column)
+			{
+				Messages.Insert(Unplaced[I]->Message, 0);
+				Unplaced.RemoveAt(I);
+			}
+		}
+		return FString::Join(Messages, TEXT(" / "));
+	};
+	auto QuestTitle = [this](FName Quest)
+	{
+		const FEvsQuestDef* Q = Master.FindQuest(Quest);
+		return Q ? FString::Printf(TEXT("%s（%s）"), *Quest.ToString(), *Q->Title) : Quest.ToString();
+	};
+	auto Label = [&](const FEvsEventCommand& C)
+	{
+		switch (C.Kind)
+		{
+		case EEvsEventCommand::Say:
+			return FString::Printf(TEXT("台詞 %s【%s】%s"), *C.Id.ToString(), *TalkerName(C.Who.IsNone() ? Def.Who : C.Who), *EvsEdShort(C.Text));
+		case EEvsEventCommand::If:
+			return C.bCase ? FString::Printf(TEXT("場合：%s"), *C.Cond) : FString::Printf(TEXT("もし %s なら"), *C.Cond);
+		case EEvsEventCommand::Choose: return FString(TEXT("場合を選ぶ（上から見て、最初に当てはまるものだけ）"));
+		case EEvsEventCommand::Flag: return FString::Printf(TEXT("印を立てる：%s"), *C.Name.ToString());
+		case EEvsEventCommand::Unflag: return FString::Printf(TEXT("印を消す：%s"), *C.Name.ToString());
+		case EEvsEventCommand::Offer: return FString::Printf(TEXT("依頼：%s%s"), *QuestTitle(C.Name), C.Text.IsEmpty() ? TEXT("") : *(TEXT("「") + EvsEdShort(C.Text, 20) + TEXT("」")));
+		case EEvsEventCommand::Report: return FString::Printf(TEXT("報告：%s"), *QuestTitle(C.Name));
+		}
+		return FString();
+	};
+	// 始まりの行（誤りは最後に、置き場所の無いものをまとめて付ける）。
+	{
+		TArray<FString> By;
+		for (const FName B : Def.By)
+		{
+			By.Add(B == TEXT("talk") ? TEXT("話しかける") : B == TEXT("bump") ? TEXT("ぶつかる") : B.ToString());
+		}
+		FEvsEvRow& Row = Rows.AddDefaulted_GetRef();
+		Row.Kind = EEvsEvRow::Start;
+		Row.Line = Def.StartLine;
+		Row.Label = FString::Printf(TEXT("始まり：%s／相手 %s%s"), *FString::Join(By, TEXT("・")), *TalkerName(Def.Who), Def.bOnce ? TEXT("／一度だけ") : TEXT(""));
+	}
+	TFunction<void(const TArray<FEvsEventCommand>&, const FEvsEvPath&, EEvsEvSlot, int32)> AddBlock;
+	auto AddEnd = [&Rows](const FEvsEvPath& Owner, EEvsEvSlot Slot, int32 Depth)
+	{
+		FEvsEvRow& Row = Rows.AddDefaulted_GetRef();
+		Row.Kind = EEvsEvRow::End;
+		Row.Depth = Depth;
+		Row.Path = Owner;
+		Row.Slot = Slot;
+		Row.Label = TEXT("◇");
+	};
+	auto AddHeader = [&Rows](const FEvsEvPath& Owner, EEvsEvSlot Slot, int32 Depth, const TCHAR* Label)
+	{
+		FEvsEvRow& Row = Rows.AddDefaulted_GetRef();
+		Row.Kind = EEvsEvRow::Header;
+		Row.Depth = Depth;
+		Row.Path = Owner;
+		Row.Slot = Slot;
+		Row.Label = Label;
+	};
+	AddBlock = [&](const TArray<FEvsEventCommand>& Block, const FEvsEvPath& Owner, EEvsEvSlot Slot, int32 Depth)
+	{
+		for (int32 I = 0; I < Block.Num(); ++I)
+		{
+			const FEvsEventCommand& C = Block[I];
+			const FEvsEvPath Path = EvsEdChild(Owner, Slot, I);
+			{
+				FEvsEvRow& Row = Rows.AddDefaulted_GetRef();
+				Row.Kind = EEvsEvRow::Command;
+				Row.Depth = Depth;
+				Row.Path = Path;
+				Row.Slot = Slot;
+				Row.Line = C.Line;
+				Row.Label = Label(C);
+				Row.Error = TakeError(C.Line, C.Column);
+			}
+			switch (C.Kind)
+			{
+			case EEvsEventCommand::If:
+				AddBlock(C.Then, Path, EEvsEvSlot::Then, Depth + 1);
+				AddEnd(Path, EEvsEvSlot::Then, Depth + 1);
+				if (!C.bCase)
+				{
+					AddHeader(Path, EEvsEvSlot::Else, Depth, TEXT("そうでなければ"));
+					AddBlock(C.Else, Path, EEvsEvSlot::Else, Depth + 1);
+					AddEnd(Path, EEvsEvSlot::Else, Depth + 1);
+				}
+				break;
+			case EEvsEventCommand::Offer:
+				AddHeader(Path, EEvsEvSlot::Then, Depth, TEXT("受けたら"));
+				AddBlock(C.Then, Path, EEvsEvSlot::Then, Depth + 1);
+				AddEnd(Path, EEvsEvSlot::Then, Depth + 1);
+				AddHeader(Path, EEvsEvSlot::Else, Depth, TEXT("断ったら"));
+				AddBlock(C.Else, Path, EEvsEvSlot::Else, Depth + 1);
+				AddEnd(Path, EEvsEvSlot::Else, Depth + 1);
+				break;
+			case EEvsEventCommand::Choose:
+				AddBlock(C.Cases, Path, EEvsEvSlot::Cases, Depth + 1);
+				AddHeader(Path, EEvsEvSlot::Else, Depth + 1, TEXT("どれでもなければ"));
+				AddBlock(C.Else, Path, EEvsEvSlot::Else, Depth + 2);
+				AddEnd(Path, EEvsEvSlot::Else, Depth + 2);
+				break;
+			default:
+				break;
+			}
+		}
+	};
+	AddBlock(Def.Do, FEvsEvPath(), EEvsEvSlot::Do, 0);
+	AddEnd(FEvsEvPath(), EEvsEvSlot::Do, 0);
+	TArray<FString> Rest;
+	for (const FEvsEventError* E : Unplaced)
+	{
+		Rest.Add(FString::Printf(TEXT("%d 行：%s"), E->Line, *E->Message));
+	}
+	Rows[0].Error = FString::Join(Rest, TEXT(" / "));
+	return Rows;
+}
+
+bool FEvsEventEditModel::Insert(const FEvsEvRow& Row, EEvsEventCommand Kind, FEvsEvPath& OutSelect, FString& OutMessage)
+{
+	if (!CanEdit(OutMessage))
+	{
+		return false;
+	}
+	FEvsEventDef& Def = Docs[Selected].Def;
+	FEvsEventCommand New;
+	New.Kind = Kind;
+	switch (Kind)
+	{
+	case EEvsEventCommand::Say:
+	{
+		// 使っていない一番小さい番号の台詞の ID。
+		TSet<FName> Used;
+		TFunction<void(const TArray<FEvsEventCommand>&)> Walk = [&](const TArray<FEvsEventCommand>& Block)
+		{
+			for (const FEvsEventCommand& C : Block)
+			{
+				Used.Add(C.Id);
+				Walk(C.Then);
+				Walk(C.Else);
+				Walk(C.Cases);
+			}
+		};
+		Walk(Def.Do);
+		int32 N = 1;
+		while (Used.Contains(FName(*FString::Printf(TEXT("l%d"), N))))
+		{
+			++N;
+		}
+		New.Id = FName(*FString::Printf(TEXT("l%d"), N));
+		New.Text = TEXT("【仮】");
+		break;
+	}
+	case EEvsEventCommand::Choose:
+	{
+		FEvsEventCommand Case;
+		Case.Kind = EEvsEventCommand::If;
+		Case.bCase = true;
+		New.Cases.Add(Case);
+		break;
+	}
+	case EEvsEventCommand::Flag:
+	case EEvsEventCommand::Unflag:
+		New.Name = TEXT("story.");
+		break;
+	case EEvsEventCommand::Offer:
+	case EEvsEventCommand::Report:
+	{
+		const TArray<FName> Quests = GetQuestsOf(Def.Who);
+		New.Name = Quests.Num() > 0 ? Quests[0] : NAME_None;
+		break;
+	}
+	default:
+		break;
+	}
+	FEvsEvPath Owner;
+	EEvsEvSlot Slot = EEvsEvSlot::Do;
+	int32 Index = 0;
+	switch (Row.Kind)
+	{
+	case EEvsEvRow::Start:
+		break;
+	case EEvsEvRow::Header:
+		Owner = Row.Path;
+		Slot = Row.Slot;
+		break;
+	case EEvsEvRow::End:
+	{
+		Owner = Row.Path;
+		Slot = Row.Slot;
+		const TArray<FEvsEventCommand>* Block = ResolveBlock(Def, Owner, Slot);
+		Index = Block ? Block->Num() : 0;
+		break;
+	}
+	case EEvsEvRow::Command:
+	{
+		const FEvsEventCommand* At = Resolve(Def, Row.Path);
+		if (At && At->bCase)
+		{
+			Owner = Row.Path;
+			Slot = EEvsEvSlot::Then;
+		}
+		else
+		{
+			Owner = EvsEdParent(Row.Path);
+			Slot = Row.Path.Last().Slot;
+			Index = Row.Path.Last().Index + 1;
+		}
+		break;
+	}
+	}
+	TArray<FEvsEventCommand>* Block = ResolveBlock(Def, Owner, Slot);
+	if (!Block || Slot == EEvsEvSlot::Cases)
+	{
+		OutMessage = TEXT("ここには足せません（場合の並びには「場合を足す」で足します）");
+		return false;
+	}
+	Block->Insert(MoveTemp(New), FMath::Clamp(Index, 0, Block->Num()));
+	OutSelect = EvsEdChild(Owner, Slot, FMath::Clamp(Index, 0, Block->Num() - 1));
+	Rebuild();
+	OutMessage = TEXT("命令を足しました");
+	return true;
+}
+
+bool FEvsEventEditModel::AddCase(const FEvsEvRow& Row, FEvsEvPath& OutSelect, FString& OutMessage)
+{
+	if (!CanEdit(OutMessage))
+	{
+		return false;
+	}
+	FEvsEventDef& Def = Docs[Selected].Def;
+	const FEvsEventCommand* At = Row.Kind == EEvsEvRow::Command ? Resolve(Def, Row.Path) : nullptr;
+	FEvsEvPath Choose;
+	int32 Index = 0;
+	if (At && At->Kind == EEvsEventCommand::Choose)
+	{
+		Choose = Row.Path;
+		Index = At->Cases.Num();
+	}
+	else if (At && At->bCase)
+	{
+		Choose = EvsEdParent(Row.Path);
+		Index = Row.Path.Last().Index + 1;
+	}
+	else
+	{
+		OutMessage = TEXT("「場合を選ぶ」か、その場合を選んでください");
+		return false;
+	}
+	FEvsEventCommand Case;
+	Case.Kind = EEvsEventCommand::If;
+	Case.bCase = true;
+	TArray<FEvsEventCommand>* Cases = ResolveBlock(Def, Choose, EEvsEvSlot::Cases);
+	Cases->Insert(MoveTemp(Case), Index);
+	OutSelect = EvsEdChild(Choose, EEvsEvSlot::Cases, Index);
+	Rebuild();
+	OutMessage = TEXT("場合を足しました（条件を選んでください）");
+	return true;
+}
+
+bool FEvsEventEditModel::Remove(const FEvsEvRow& Row, FEvsEvPath& OutSelect, FString& OutMessage)
+{
+	if (!CanEdit(OutMessage))
+	{
+		return false;
+	}
+	if (Row.Kind != EEvsEvRow::Command)
+	{
+		OutMessage = TEXT("消す命令を選んでください");
+		return false;
+	}
+	FEvsEventDef& Def = Docs[Selected].Def;
+	const FEvsEvPath Owner = EvsEdParent(Row.Path);
+	const FEvsEvStep Step = Row.Path.Last();
+	TArray<FEvsEventCommand>* Block = ResolveBlock(Def, Owner, Step.Slot);
+	if (!Block || !Block->IsValidIndex(Step.Index))
+	{
+		return false;
+	}
+	Block->RemoveAt(Step.Index);
+	OutSelect = Block->Num() == 0 ? Owner : EvsEdChild(Owner, Step.Slot, FMath::Min(Step.Index, Block->Num() - 1));
+	Rebuild();
+	OutMessage = TEXT("命令を消しました");
+	return true;
+}
+
+bool FEvsEventEditModel::Move(const FEvsEvRow& Row, int32 Delta, FEvsEvPath& OutSelect, FString& OutMessage)
+{
+	if (!CanEdit(OutMessage))
+	{
+		return false;
+	}
+	if (Row.Kind != EEvsEvRow::Command)
+	{
+		OutMessage = TEXT("動かす命令を選んでください");
+		return false;
+	}
+	FEvsEventDef& Def = Docs[Selected].Def;
+	const FEvsEvPath Owner = EvsEdParent(Row.Path);
+	const FEvsEvStep Step = Row.Path.Last();
+	TArray<FEvsEventCommand>* Block = ResolveBlock(Def, Owner, Step.Slot);
+	const int32 To = Step.Index + Delta;
+	if (!Block || !Block->IsValidIndex(Step.Index) || !Block->IsValidIndex(To))
+	{
+		OutMessage = TEXT("これ以上は動かせません（同じ塊の中で動かします）");
+		return false;
+	}
+	Block->Swap(Step.Index, To);
+	OutSelect = EvsEdChild(Owner, Step.Slot, To);
+	Rebuild();
+	OutMessage = TEXT("命令を動かしました");
+	return true;
+}
+
+bool FEvsEventEditModel::Copy(const FEvsEvRow& Row, FString& OutMessage)
+{
+	const FEvsEventCommand* At = Row.Kind == EEvsEvRow::Command ? FindCommand(Row.Path) : nullptr;
+	if (!At)
+	{
+		OutMessage = TEXT("写す命令を選んでください");
+		return false;
+	}
+	Clipboard = *At;
+	OutMessage = TEXT("命令を写しました（中の塊ごと）");
+	return true;
+}
+
+bool FEvsEventEditModel::Paste(const FEvsEvRow& Row, FEvsEvPath& OutSelect, FString& OutMessage)
+{
+	if (!Clipboard.IsSet())
+	{
+		OutMessage = TEXT("写した命令がありません");
+		return false;
+	}
+	if (!CanEdit(OutMessage))
+	{
+		return false;
+	}
+	const FEvsEventCommand Pasted = Clipboard.GetValue();
+	FEvsEvPath Select;
+	if (Pasted.bCase)
+	{
+		if (!AddCase(Row, Select, OutMessage))
+		{
+			return false;
+		}
+	}
+	else if (!Insert(Row, Pasted.Kind, Select, OutMessage))
+	{
+		return false;
+	}
+	// 足した仮の命令を、写した命令に置き換える。
+	if (FEvsEventCommand* Target = Resolve(Docs[Selected].Def, Select))
+	{
+		*Target = Pasted;
+	}
+	OutSelect = Select;
+	Rebuild();
+	OutMessage = TEXT("命令を貼りました（台詞の ID が重なれば、誤りとして出ます）");
+	return true;
+}
+
+bool FEvsEventEditModel::SetField(const FEvsEvPath& Path, EEvsEvField Field, const FString& Value, FString& OutMessage)
+{
+	if (!CanEdit(OutMessage))
+	{
+		return false;
+	}
+	FEvsEventCommand* C = Resolve(Docs[Selected].Def, Path);
+	if (!C)
+	{
+		OutMessage = TEXT("命令を選んでください");
+		return false;
+	}
+	const FString Trimmed = Field == EEvsEvField::Text ? Value : Value.TrimStartAndEnd();
+	const bool bSay = C->Kind == EEvsEventCommand::Say;
+	const bool bQuest = C->Kind == EEvsEventCommand::Offer || C->Kind == EEvsEventCommand::Report;
+	const bool bFlag = C->Kind == EEvsEventCommand::Flag || C->Kind == EEvsEventCommand::Unflag;
+	switch (Field)
+	{
+	case EEvsEvField::Id:
+		if (!bSay) { OutMessage = TEXT("ID は台詞にだけあります"); return false; }
+		C->Id = Trimmed.IsEmpty() ? NAME_None : FName(*Trimmed);
+		break;
+	case EEvsEvField::Who:
+		if (!bSay) { OutMessage = TEXT("話す人は台詞にだけあります"); return false; }
+		C->Who = Trimmed.IsEmpty() ? NAME_None : FName(*Trimmed);
+		break;
+	case EEvsEvField::Text:
+		if (!bSay && !bQuest) { OutMessage = TEXT("本文は台詞・依頼・報告にだけあります"); return false; }
+		C->Text = Trimmed.Replace(TEXT("\r\n"), TEXT("\n"));
+		break;
+	case EEvsEvField::Cond:
+		if (C->Kind != EEvsEventCommand::If) { OutMessage = TEXT("条件は「もし」と場合にだけあります"); return false; }
+		C->Cond = Trimmed;
+		break;
+	case EEvsEvField::Name:
+		if (!bFlag && !bQuest) { OutMessage = TEXT("印・クエストは、印の命令と依頼・報告にだけあります"); return false; }
+		C->Name = Trimmed.IsEmpty() ? NAME_None : FName(*Trimmed);
+		break;
+	}
+	Rebuild();
+	OutMessage = TEXT("直しました");
+	return true;
+}
+
+bool FEvsEventEditModel::SetStart(FName Who, bool bTalk, bool bBump, bool bOnce, FString& OutMessage)
+{
+	if (!CanEdit(OutMessage))
+	{
+		return false;
+	}
+	FEvsEventDef& Def = Docs[Selected].Def;
+	Def.Who = Who;
+	Def.By.Reset();
+	if (bTalk)
+	{
+		Def.By.Add(TEXT("talk"));
+	}
+	if (bBump)
+	{
+		Def.By.Add(TEXT("bump"));
+	}
+	Def.bOnce = bOnce;
+	Rebuild();
+	OutMessage = TEXT("始まりを直しました");
+	return true;
+}
+
+bool FEvsEventEditModel::NewEvent(const FString& Id, FName Who, FString& OutMessage)
+{
+	const FString Clean = Id.TrimStartAndEnd();
+	bool bValid = !Clean.IsEmpty();
+	for (const TCHAR C : Clean)
+	{
+		bValid &= FChar::IsDigit(C) || (C >= TEXT('a') && C <= TEXT('z')) || C == TEXT('_');
+	}
+	if (!bValid)
+	{
+		OutMessage = TEXT("イベントの ID は、半角の小文字・数字・_ で書いてください（ファイルの名前になります）");
+		return false;
+	}
+	const FString Path = GameDataDir / TEXT("events") / (Clean + TEXT(".event.json"));
+	if (FindDoc(FName(*Clean)) != INDEX_NONE || IFileManager::Get().FileExists(*Path))
+	{
+		OutMessage = FString::Printf(TEXT("イベント %s はもうあります"), *Clean);
+		return false;
+	}
+	FEvsEventDoc& Doc = Docs.AddDefaulted_GetRef();
+	Doc.Path = Path;
+	Doc.File = FString::Printf(TEXT("GameData/events/%s.event.json"), *Clean);
+	Doc.Def.Id = FName(*Clean);
+	Doc.Def.File = Doc.File;
+	Doc.Def.By.Add(TEXT("talk"));
+	Doc.Def.Who = Who;
+	FEvsEventCommand Say;
+	Say.Id = TEXT("l1");
+	Say.Text = TEXT("【仮】");
+	Doc.Def.Do.Add(Say);
+	Selected = Docs.Num() - 1;
+	Rebuild();
+	OutMessage = FString::Printf(TEXT("イベント %s を作りました（保存するとファイルができます）"), *Clean);
+	return true;
+}
+
+int32 FEvsEventEditModel::SaveAll(FString& OutMessage)
+{
+	int32 Saved = 0;
+	int32 Failed = 0;
+	for (FEvsEventDoc& Doc : Docs)
+	{
+		if (!Doc.IsDirty())
+		{
+			continue;
+		}
+		if (FFileHelper::SaveStringToFile(Doc.Text, *Doc.Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			Doc.SavedText = Doc.Text;
+			++Saved;
+		}
+		else
+		{
+			++Failed;
+		}
+	}
+	const int32 ErrorCount = GetAllErrors().Num();
+	OutMessage = FString::Printf(TEXT("%d つ保存しました%s%s"), Saved,
+		Failed > 0 ? *FString::Printf(TEXT("（書けなかったもの %d）"), Failed) : TEXT(""),
+		ErrorCount > 0 ? *FString::Printf(TEXT("。誤りが %d あります（誤りのあるイベントは、ゲームで動きません）"), ErrorCount) : TEXT(""));
+	return Saved;
+}
+
+TArray<FName> FEvsEventEditModel::GetTalkers() const
+{
+	TArray<FName> Ids;
+	for (const FEvsTalkerDef& Talker : Master.Scenario.Talkers)
+	{
+		Ids.Add(Talker.Id);
+	}
+	return Ids;
+}
+
+TArray<FName> FEvsEventEditModel::GetQuestsOf(FName Giver) const
+{
+	TArray<FName> Ids;
+	for (const FEvsQuestDef& Quest : Master.Quests)
+	{
+		if (Quest.Giver == Giver)
+		{
+			Ids.Add(Quest.Id);
+		}
+	}
+	return Ids;
+}
+
+TArray<FString> FEvsEventEditModel::GetConditions() const
+{
+	TArray<FString> Out;
+	const FEvsEventDoc* Doc = GetDoc();
+	for (const FName Quest : Doc ? GetQuestsOf(Doc->Def.Who) : TArray<FName>())
+	{
+		Out.Add(TEXT("can_report:") + Quest.ToString());
+		Out.Add(TEXT("can_offer:") + Quest.ToString());
+	}
+	for (const FEvsQuestDef& Quest : Master.Quests)
+	{
+		Out.Add(TEXT("quest.") + Quest.Id.ToString());
+	}
+	TArray<FString> Story;
+	for (const FEvsEventDoc& Other : Docs)
+	{
+		TArray<FName> Flags;
+		EvsEvent::CollectFlags(Other.Def, Flags);
+		for (const FName Flag : Flags)
+		{
+			Story.AddUnique(Flag.ToString());
+		}
+	}
+	Story.Sort();
+	Out.Append(Story);
+	for (const FEvsEventDoc& Other : Docs)
+	{
+		if (Other.Def.bOnce)
+		{
+			Out.Add(EvsEvent::OnceFlag(Other.Def.Id).ToString());
+		}
+	}
+	return Out;
+}
+
+bool FEvsEventEditModel::GetPreview(const FEvsEvPath& Path, FString& OutSpeaker, FString& OutText) const
+{
+	const FEvsEventDoc* Doc = GetDoc();
+	const FEvsEventCommand* C = FindCommand(Path);
+	if (!Doc || !C)
+	{
+		return false;
+	}
+	OutSpeaker = TalkerName(C->Kind == EEvsEventCommand::Say && !C->Who.IsNone() ? C->Who : Doc->Def.Who);
+	switch (C->Kind)
+	{
+	case EEvsEventCommand::Say:
+		OutText = C->Text;
+		return true;
+	case EEvsEventCommand::Offer:
+	{
+		const FEvsQuestDef* Quest = Master.FindQuest(C->Name);
+		// ゲームと同じ決まった文（AEvsGameMode の依頼）。
+		OutText = !C->Text.IsEmpty() ? C->Text : Quest ? FString::Printf(TEXT("【依頼】%s：%s"), *Quest->Title, *Quest->Description) : FString(TEXT("（無いクエスト）"));
+		return true;
+	}
+	case EEvsEventCommand::Report:
+	{
+		const FEvsQuestDef* Quest = Master.FindQuest(C->Name);
+		const FString Reward = Quest ? FString::Printf(TEXT("%d G"), Quest->RewardGold) : FString(TEXT("報酬"));
+		OutText = FString::Printf(TEXT("%s（%s）"), C->Text.IsEmpty() ? TEXT("【仮】ありがとう。お礼です。") : *C->Text, *Reward);
+		return true;
+	}
+	default:
+		return false;
+	}
+}

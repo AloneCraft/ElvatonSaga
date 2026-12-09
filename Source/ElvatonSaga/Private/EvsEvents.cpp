@@ -668,6 +668,158 @@ void EvsEvent::CollectFlags(const FEvsEventDef& Event, TArray<FName>& OutFlags)
 	EvsEvForEach(Event.Do, [&OutFlags](const FEvsEventCommand& C) { if (C.Kind == EEvsEventCommand::Flag) { OutFlags.AddUnique(C.Name); } });
 }
 
+namespace
+{
+	// JSON の文字列（前後の " を含む）。文字はそのまま書き、" と \ と制御文字だけを逃がす。
+	FString EvsEvQuote(const FString& Value)
+	{
+		FString Out = TEXT("\"");
+		for (const TCHAR C : Value)
+		{
+			switch (C)
+			{
+			case TEXT('"'): Out += TEXT("\\\""); break;
+			case TEXT('\\'): Out += TEXT("\\\\"); break;
+			case TEXT('\n'): Out += TEXT("\\n"); break;
+			case TEXT('\r'): Out += TEXT("\\r"); break;
+			case TEXT('\t'): Out += TEXT("\\t"); break;
+			default:
+				if (C < 0x20)
+				{
+					Out += FString::Printf(TEXT("\\u%04x"), static_cast<int32>(C));
+				}
+				else
+				{
+					Out.AppendChar(C);
+				}
+				break;
+			}
+		}
+		Out += TEXT("\"");
+		return Out;
+	}
+
+	FString EvsEvKindKey(EEvsEventCommand Kind)
+	{
+		switch (Kind)
+		{
+		case EEvsEventCommand::Say: return TEXT("say");
+		case EEvsEventCommand::If: return TEXT("if");
+		case EEvsEventCommand::Flag: return TEXT("flag");
+		case EEvsEventCommand::Unflag: return TEXT("unflag");
+		case EEvsEventCommand::Offer: return TEXT("offer");
+		case EEvsEventCommand::Report: return TEXT("report");
+		case EEvsEventCommand::Choose: return TEXT("choose");
+		}
+		return TEXT("say");
+	}
+
+	FString EvsEvCommandJson(const FEvsEventCommand& C, int32 Indent);
+
+	FString EvsEvBlockJson(const TArray<FEvsEventCommand>& Block, int32 Indent)
+	{
+		if (Block.Num() == 0)
+		{
+			return TEXT("[]");
+		}
+		const FString Pad = FString::ChrN(Indent, TEXT(' '));
+		TArray<FString> Items;
+		for (const FEvsEventCommand& C : Block)
+		{
+			Items.Add(Pad + TEXT("  ") + EvsEvCommandJson(C, Indent + 2));
+		}
+		return TEXT("[\n") + FString::Join(Items, TEXT(",\n")) + TEXT("\n") + Pad + TEXT("]");
+	}
+
+	FString EvsEvCommandJson(const FEvsEventCommand& C, int32 Indent)
+	{
+		const FString Pad = FString::ChrN(Indent, TEXT(' '));
+		if (C.Kind == EEvsEventCommand::Choose)
+		{
+			TArray<FString> Items;
+			for (const FEvsEventCommand& Case : C.Cases)
+			{
+				Items.Add(FString::Printf(TEXT("%s    { \"when\": %s, \"do\": %s }"), *Pad, *EvsEvQuote(Case.Cond), *EvsEvBlockJson(Case.Then, Indent + 4)));
+			}
+			if (C.Else.Num() > 0)
+			{
+				Items.Add(FString::Printf(TEXT("%s    { \"else\": %s }"), *Pad, *EvsEvBlockJson(C.Else, Indent + 4)));
+			}
+			return FString::Printf(TEXT("{\n%s  \"choose\": [\n%s\n%s  ]\n%s}"), *Pad, *FString::Join(Items, TEXT(",\n")), *Pad, *Pad);
+		}
+		// 項目（並びは種類・話す人・本文）と塊。
+		TArray<TPair<FString, FString>> Scalars;
+		TArray<TPair<FString, const TArray<FEvsEventCommand>*>> Blocks;
+		auto NameText = [](FName Name) { return Name.IsNone() ? FString() : Name.ToString(); };
+		const FString Main = C.Kind == EEvsEventCommand::Say ? NameText(C.Id) : C.Kind == EEvsEventCommand::If ? C.Cond : NameText(C.Name);
+		Scalars.Add({ EvsEvKindKey(C.Kind), EvsEvQuote(Main) });
+		if (C.Kind == EEvsEventCommand::Say && !C.Who.IsNone())
+		{
+			Scalars.Add({ TEXT("who"), EvsEvQuote(C.Who.ToString()) });
+		}
+		if ((C.Kind == EEvsEventCommand::Say || C.Kind == EEvsEventCommand::Offer || C.Kind == EEvsEventCommand::Report) && (C.Kind == EEvsEventCommand::Say || !C.Text.IsEmpty()))
+		{
+			Scalars.Add({ TEXT("text"), EvsEvQuote(C.Text) });
+		}
+		if (C.Kind == EEvsEventCommand::If)
+		{
+			Blocks.Add({ TEXT("then"), &C.Then });
+			if (C.Else.Num() > 0)
+			{
+				Blocks.Add({ TEXT("else"), &C.Else });
+			}
+		}
+		else if (C.Kind == EEvsEventCommand::Offer)
+		{
+			if (C.Then.Num() > 0)
+			{
+				Blocks.Add({ TEXT("accepted"), &C.Then });
+			}
+			if (C.Else.Num() > 0)
+			{
+				Blocks.Add({ TEXT("declined"), &C.Else });
+			}
+		}
+		if (Blocks.Num() == 0)
+		{
+			TArray<FString> Parts;
+			for (const TPair<FString, FString>& S : Scalars)
+			{
+				Parts.Add(FString::Printf(TEXT("\"%s\": %s"), *S.Key, *S.Value));
+			}
+			return TEXT("{ ") + FString::Join(Parts, TEXT(", ")) + TEXT(" }");
+		}
+		TArray<FString> Lines;
+		for (const TPair<FString, FString>& S : Scalars)
+		{
+			Lines.Add(FString::Printf(TEXT("%s  \"%s\": %s"), *Pad, *S.Key, *S.Value));
+		}
+		for (const TPair<FString, const TArray<FEvsEventCommand>*>& B : Blocks)
+		{
+			Lines.Add(FString::Printf(TEXT("%s  \"%s\": %s"), *Pad, *B.Key, *EvsEvBlockJson(*B.Value, Indent + 2)));
+		}
+		return TEXT("{\n") + FString::Join(Lines, TEXT(",\n")) + TEXT("\n") + Pad + TEXT("}");
+	}
+}
+
+FString EvsEvent::ToJson(const FEvsEventDef& Event)
+{
+	TArray<FString> By;
+	for (const FName Trigger : Event.By)
+	{
+		By.Add(EvsEvQuote(Trigger.ToString()));
+	}
+	TArray<FString> Start;
+	Start.Add(FString::Printf(TEXT("    \"by\": [%s]"), *FString::Join(By, TEXT(", "))));
+	Start.Add(FString::Printf(TEXT("    \"who\": %s"), *EvsEvQuote(Event.Who.IsNone() ? FString() : Event.Who.ToString())));
+	if (Event.bOnce)
+	{
+		Start.Add(TEXT("    \"once\": true"));
+	}
+	return FString::Printf(TEXT("{\n  \"id\": %s,\n  \"start\": {\n%s\n  },\n  \"do\": %s\n}\n"),
+		*EvsEvQuote(Event.Id.ToString()), *FString::Join(Start, TEXT(",\n")), *EvsEvBlockJson(Event.Do, 2));
+}
+
 const FEvsEventCommand* EvsEvent::FindIf(const FEvsEventDef& Event, const FString& Cond)
 {
 	const FEvsEventCommand* Found = nullptr;

@@ -80,6 +80,11 @@ namespace EvsEvent
 	// イベントの中で立てる印（flag）の一覧（試験と遊びの試験で、話すと立つ印を確かめるのに使う）。
 	ELVATONSAGA_API void CollectFlags(const FEvsEventDef& Event, TArray<FName>& OutFlags);
 
+	// イベントを JSON の文にする（編集画面の保存）。決まった並べ方と字下げで書くので、差分が読みやすい。
+	// 中身の無い塊（else・accepted・declined）と、既定の値（once が偽・空の who・空の text）は書かない。
+	// 項目だけの命令は 1 行に、塊を持つ命令は字下げして書く。Parse して ToJson し直しても同じ文になる。
+	ELVATONSAGA_API FString ToJson(const FEvsEventDef& Event);
+
 	// 条件 Cond の if 命令か choose の場合（最初に見つかったもの）。無ければ nullptr。
 	ELVATONSAGA_API const FEvsEventCommand* FindIf(const FEvsEventDef& Event, const FString& Cond);
 	// 条件 Cond の場合を持つ choose 命令（最初に見つかったもの）。無ければ nullptr。

@@ -9,7 +9,7 @@ public class EvsWorldEditor : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "UnrealEd", "EditorSubsystem", "Slate", "SlateCore", "InputCore",
 			"WorkspaceMenuStructure", "ToolMenus", "Json", "JsonUtilities", "Landscape", "Foliage", "NavigationSystem", "GeometryFramework", "GeometryCore", "RHI", "RenderCore",
-			"ImageWrapper", "AssetRegistry", "DesktopPlatform", "MaterialEditor", "EvsWorldCore", "EvsWorldRuntime", "EvsMass", "ElvatonSaga", "WaveFunctionCollapse", "PCG"
+			"ImageWrapper", "AssetRegistry", "DesktopPlatform", "MaterialEditor", "EvsWorldCore", "EvsWorldRuntime", "EvsMass", "ElvatonSaga", "WaveFunctionCollapse", "PCG", "UMG"
 		});
 	}
 }

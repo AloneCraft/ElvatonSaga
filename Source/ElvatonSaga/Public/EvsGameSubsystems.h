@@ -50,6 +50,8 @@ struct ELVATONSAGA_API FEvsMasterData
 	const FEvsEventDef* FindEvent(FName Who, FName By) const { return EvsEvent::FindFor(Events, Who, By); }
 	// イベントを読み直す（GameData/events だけ）。話せる人とクエストは読んである前提。
 	void LoadEvents(const FString& Directory);
+	// イベントを確かめるときに要る、話せる人とクエスト（依頼人）の名前（イベントの編集画面も使う）。
+	EvsEvent::FKnown MakeEventKnown() const;
 };
 
 // マスターデータ（仕様書 18.05）。起動時に GameData/ を読む。
