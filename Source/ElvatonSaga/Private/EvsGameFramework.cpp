@@ -1,4 +1,5 @@
 #include "EvsGameFramework.h"
+#include "EvsDungeonPlacement.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -7004,6 +7005,53 @@ void AEvsGameMode::SpawnDungeons()
 		Site.Center = EvsDungeon::BoundsCenterM(Dungeon.Layout);
 		Site.HalfSizeM = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
 		TravelDungeons.Add(Site);
+	}
+	// ダンジョンの中のいずみ（原作の命の泉。DEC-298）：置き方の表で "spring" の付いたダンジョンに、宝箱と群れのいない部屋を 1 つ選んで置く。
+	// 並びは置き直さない（置き直すと宝箱の ID が変わり、保存と合わなくなる）。
+	if (LevelDungeons.Num() > 0)
+	{
+		FEvsDungeonPlacementRules SpringRules;
+		FString RulesError;
+		UEvsMasterDataSubsystem* ServiceMaster = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+		if (ServiceMaster && EvsDungeonPlacement::ReadRules(EvsDungeonPlacement::DefaultRulesPath(), SpringRules, RulesError))
+		{
+			TArray<FEvsServiceDef> WithSprings = ServiceMaster->Get().Scenario.Services;
+			const int32 Before = WithSprings.Num();
+			for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
+			{
+				const FEvsDungeonPlanEntry* Entry = SpringRules.Find(Dungeon.Key);
+				FVector2D SpringM;
+				if (!Entry || !Entry->bSpring)
+				{
+					continue;
+				}
+				if (!EvsDungeonPlacement::SpringSpot(Dungeon, SpringM))
+				{
+					UE_LOG(LogEvsGame, Warning, TEXT("ダンジョン %s（%s）に、いずみを置く空いた部屋がありません"), *Dungeon.Id, *Dungeon.Name);
+					continue;
+				}
+				const FName SpringId(*FString::Printf(TEXT("dungeon_%s_spring"), *Dungeon.Key));
+				if (WithSprings.ContainsByPredicate([SpringId](const FEvsServiceDef& S) { return S.Id == SpringId; }))
+				{
+					continue;
+				}
+				FEvsServiceDef Spring;
+				Spring.Id = SpringId;
+				Spring.Name = Dungeon.Name + TEXT("のいずみ");
+				Spring.Kind = EEvsServiceKind::Spring;
+				Spring.Location = SpringM - ScenarioOrigin;
+				WithSprings.Add(Spring);
+			}
+			if (WithSprings.Num() != Before)
+			{
+				ServiceMaster->SetActiveServices(WithSprings);
+				UE_LOG(LogEvsGame, Display, TEXT("ダンジョンの中のいずみを %d 置きました"), WithSprings.Num() - Before);
+			}
+		}
+		else if (ServiceMaster)
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("ダンジョンの置き方の表を読めないので、ダンジョンの中のいずみを置きません：%s"), *RulesError);
+		}
 	}
 	if (LevelDungeons.Num() > 0)
 	{

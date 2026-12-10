@@ -112,6 +112,7 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		if (Obj->TryGetNumberField(TEXT("tier"), N)) { Entry.Tier = static_cast<int32>(N); }
 		if (Obj->TryGetNumberField(TEXT("modules"), N)) { Entry.Modules = static_cast<int32>(N); }
 		if (Obj->TryGetNumberField(TEXT("extraChests"), N)) { Entry.ExtraChests = static_cast<int32>(N); }
+		Obj->TryGetBoolField(TEXT("spring"), Entry.bSpring);
 		const TSharedPtr<FJsonObject>* At = nullptr;
 		if (Obj->TryGetObjectField(TEXT("at"), At))
 		{
@@ -349,6 +350,30 @@ void EvsDungeonPlacement::Fill(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanE
 		Group.SpreadM = Rules.GroupSpreadM;
 		Dungeon.EnemyGroups.Add(MoveTemp(Group));
 	}
+}
+
+bool EvsDungeonPlacement::SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D& OutM)
+{
+	const FEvsDungeonLayout& Layout = Dungeon.Layout;
+	const EvsDungeon::FSpot* Best = nullptr;
+	FVector2D BestM = FVector2D::ZeroVector;
+	for (const EvsDungeon::FSpot& Spot : EvsDungeon::Spots(Layout))
+	{
+		const FVector2D CenterM = EvsDungeon::CellCenterM(Layout, EvsDungeonRoomCell(Layout, Spot.Center));
+		const auto Near = [&CenterM](const FVector2D& Other) { return FVector2D::Distance(CenterM, Other) < 0.5; };
+		if (Dungeon.Chests.ContainsByPredicate([&Near](const FEvsWorldChest& C) { return Near(C.Center); })
+			|| Dungeon.EnemyGroups.ContainsByPredicate([&Near](const FEvsWorldEnemyGroup& G) { return Near(G.Center); }))
+		{
+			continue;
+		}
+		if (Best == nullptr || Spot.Distance > Best->Distance || (Spot.Distance == Best->Distance && Spot.Number < Best->Number))
+		{
+			Best = &Spot;
+			BestM = CenterM;
+		}
+	}
+	OutM = BestM;
+	return Best != nullptr;
 }
 
 FEvsDungeonPlacementResult EvsDungeonPlacement::Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TFunctionRef<double(double, double)> HeightM,

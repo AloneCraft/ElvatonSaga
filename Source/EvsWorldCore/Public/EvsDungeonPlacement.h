@@ -23,6 +23,7 @@ struct EVSWORLDCORE_API FEvsDungeonPlanEntry
 	int32 Modules = 4;			// WFC の部品の数（東西・南北とも）
 	TArray<TArray<FEvsWorldChestItem>> Equipment;	// 決まった中身の宝箱（1 つが 1 つの宝箱）
 	int32 ExtraChests = 1;		// 消耗品の宝箱の数（中身は宝箱の表の段から選ぶ）
+	bool bSpring = false;		// 中にいずみ（原作の命の泉）があるか（"spring": true。DEC-298）
 };
 
 // 置き方の表。
@@ -72,6 +73,10 @@ namespace EvsDungeonPlacement
 	// 宝箱と群れの位置は部屋の中心のマス（出口のマスなら、隣の部屋の床）の中心。
 	EVSWORLDCORE_API void Fill(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, const FEvsDungeonPlacementRules& Rules,
 		const FEvsEnemyPlacementRules& EnemyRules, const FEvsChestPlacementRules& ChestRules, TArray<FEvsEnemyPlacementSkip>& OutSkipped);
+
+	// いずみを置く点（世界の m）。宝箱と敵の群れのいない部屋のうち、入口からいちばん遠いもの（同じなら番号の小さい方）の中心のマス。
+	// 空いた部屋が無ければ false（並びを置き直さずに、いまの宝箱と群れから決めるので、宝箱の ID は変わらない。DEC-298）。
+	EVSWORLDCORE_API bool SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D& OutM);
 
 	// 表の順に、並び（Key → WFC で作った並び。OriginM はどこでもよい）を置き、中身を決める。並びの無い案は飛ばす。
 	EVSWORLDCORE_API FEvsDungeonPlacementResult Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TFunctionRef<double(double, double)> HeightM,

@@ -148,7 +148,7 @@
       "extraChests": 1
     },
     {
-      "key": "gorgon_maze",
+      "key": "gorgon_maze", "spring": true,
       "name": "ゴルゴンの迷宮",
       "kind": "cave",
       "tier": 5,
@@ -242,7 +242,7 @@
       "extraChests": 2
     },
     {
-      "key": "icepalace_cave",
+      "key": "icepalace_cave", "spring": true,
       "name": "アイスパレスの洞窟",
       "kind": "cave",
       "tier": 2,

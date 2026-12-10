@@ -349,4 +349,75 @@ bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ダンジョンの中のいずみ（DEC-298）：宝箱と群れのいない部屋のうち、入口からいちばん遠い部屋に置く。空いた部屋が無ければ置かない。
+// 実際の表では、アイスパレスの洞窟とゴルゴンの迷宮の 2 つだけに付き、W1 のいまの並びで、どちらにも空いた部屋がある。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpSpringTest, "Evs.Core.DungeonPlacement.Spring", EdpFlags)
+bool FEvsEdpSpringTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDungeon Dungeon;
+	Dungeon.Layout = EdpLayout();
+	const TArray<EvsDungeon::FSpot> Spots = EvsDungeon::Spots(Dungeon.Layout);
+	if (!TestTrue(TEXT("試験の並びに部屋が 2 つ以上ある"), Spots.Num() >= 2))
+	{
+		return false;
+	}
+	FVector2D SpringM;
+	TestTrue(TEXT("空の並びには置ける"), EvsDungeonPlacement::SpringSpot(Dungeon, SpringM));
+	const FIntPoint Cell = EvsDungeon::CellAtM(Dungeon.Layout, SpringM);
+	TestEqual(TEXT("いずみは部屋の床のマス"), EvsDungeon::CellAt(Dungeon.Layout, Cell.X, Cell.Y), EvsDungeon::Room);
+	int32 Farthest = 0;
+	for (const EvsDungeon::FSpot& Spot : Spots)
+	{
+		Farthest = FMath::Max(Farthest, Spot.Distance);
+	}
+	const EvsDungeon::FSpot* Chosen = Spots.FindByPredicate([&](const EvsDungeon::FSpot& S) { return FVector2D::Distance(EvsDungeon::CellCenterM(Dungeon.Layout, S.Center), SpringM) < 0.5; });
+	TestTrue(TEXT("入口からいちばん遠い部屋を選ぶ"), Chosen && Chosen->Distance == Farthest);
+
+	// その部屋に宝箱を置くと、別の部屋へ移る。全部の部屋がふさがれば置かない。
+	FEvsWorldChest Chest;
+	Chest.Center = SpringM;
+	Dungeon.Chests.Add(Chest);
+	FVector2D Moved;
+	TestTrue(TEXT("宝箱があれば、別の空いた部屋に置く"), EvsDungeonPlacement::SpringSpot(Dungeon, Moved) && FVector2D::Distance(Moved, SpringM) > 0.5);
+	for (const EvsDungeon::FSpot& Spot : Spots)
+	{
+		FEvsWorldEnemyGroup Group;
+		Group.Center = EvsDungeon::CellCenterM(Dungeon.Layout, Spot.Center);
+		Dungeon.EnemyGroups.Add(Group);
+	}
+	TestFalse(TEXT("空いた部屋が無ければ置かない"), EvsDungeonPlacement::SpringSpot(Dungeon, Moved));
+
+	// 実際の表と W1。
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	if (!TestTrue(TEXT("実際の置き方の表を読める"), EvsDungeonPlacement::ReadRules(EvsDungeonPlacement::DefaultRulesPath(), Rules, Error)))
+	{
+		return false;
+	}
+	TArray<FString> Keys;
+	for (const FEvsDungeonPlanEntry& Entry : Rules.Dungeons)
+	{
+		if (Entry.bSpring)
+		{
+			Keys.Add(Entry.Key);
+		}
+	}
+	Keys.Sort();
+	TestEqual(TEXT("いずみがあるのは 2 つ"), Keys.Num(), 2);
+	TestTrue(TEXT("アイスパレスの洞窟とゴルゴンの迷宮"), Keys.Contains(TEXT("icepalace_cave")) && Keys.Contains(TEXT("gorgon_maze")));
+	FEvsWorldDoc Doc;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("W1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), Doc, Errors)))
+	{
+		return false;
+	}
+	for (const FString& Key : Keys)
+	{
+		const FEvsWorldDungeon* Found = Doc.Dungeons.Dungeons.FindByPredicate([&Key](const FEvsWorldDungeon& D) { return D.Key == Key; });
+		FVector2D AtM;
+		TestTrue(Key + TEXT(" が W1 にあり、いずみを置く空いた部屋がある"), Found && EvsDungeonPlacement::SpringSpot(*Found, AtM));
+	}
+	return true;
+}
+
 #endif
