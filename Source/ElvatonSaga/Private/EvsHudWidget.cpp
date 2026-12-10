@@ -51,14 +51,12 @@ namespace
 void SEvsHudWidget::Construct(const FArguments& InArgs)
 {
 	OwnerHud = InArgs._OwnerHud;
-	const FLinearColor Panel(0.f, 0.f, 0.f, 0.55f);
-
-	auto MakePanel = [&Panel](TSharedRef<SWidget> Content)
+	// 窓はどれも原作の枠（黒地・白い縁・丸い角。EvsWindowFrame）。
+	auto MakePanel = [](TSharedRef<SWidget> Content)
 	{
 		return SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(Panel)
-			.Padding(10.f)
+			.BorderImage(EvsWindowFrame::Brush())
+			.Padding(14.f)
 			[
 				Content
 			];
@@ -91,7 +89,12 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f)
 		[
-			SNew(SBox).Visibility(this, &SEvsHudWidget::GetPlayingHudVisibility)
+			// 出すお知らせも操作の案内も無いとき（会話中など）は、空の枠を残さない。
+			SNew(SBox).Visibility_Lambda([this]()
+			{
+				const EVisibility Playing = GetPlayingHudVisibility();
+				return Playing == EVisibility::Collapsed || (!GetHudShow().bHelp && GetNoticeLines().Num() == 0) ? EVisibility::Collapsed : Playing;
+			})
 			[
 			MakePanel(
 				SNew(SVerticalBox)
@@ -121,9 +124,8 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 160.f)
 		[
 			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.85f))
-			.Padding(12.f)
+			.BorderImage(EvsWindowFrame::Brush())
+			.Padding(16.f)
 			.Visibility(this, &SEvsHudWidget::GetBattleCommandVisibility)
 			[
 				SNew(SVerticalBox)
@@ -142,9 +144,8 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(16.f, 16.f, 80.f, 16.f)
 		[
 			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.88f))
-			.Padding(18.f)
+			.BorderImage(EvsWindowFrame::Brush())
+			.Padding(22.f)
 			.Visibility(this, &SEvsHudWidget::GetShopVisibility)
 			[
 				SNew(SBox).MinDesiredWidth(420.f)
@@ -214,9 +215,8 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
 			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.8f))
-			.Padding(20.f)
+			.BorderImage(EvsWindowFrame::Brush())
+			.Padding(24.f)
 			.Visibility(this, &SEvsHudWidget::GetMenuVisibility)
 			[
 				SNew(SBox).MinDesiredWidth(720.f).MinDesiredHeight(420.f)
