@@ -404,6 +404,8 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	UPROPERTY() FName Id;
 	UPROPERTY() FString Name;
 	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
+	// 空でなければ、この施設（いずみなど）のそばに立つ。Location はその施設からのずれ（m）。施設が無い世界では出さない（いずみの詩人。DEC-298）。
+	UPROPERTY() FName NearService;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。

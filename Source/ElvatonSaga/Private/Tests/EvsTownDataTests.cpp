@@ -528,4 +528,60 @@ bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// いずみの詩人（DEC-298）：作ったいずみ（町の 2 つ・ダンジョンの 2 つ）のそばに 1 人ずつ。話すと歌の一節を聞け、泉ごとに歌が違う。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataPoetTest, "Evs.Game.TownData.Poet", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("実際のマスターデータが読める（イベントの相手の検査も通る）"), TnsLoad(Data, Errors)))
+	{
+		return false;
+	}
+	const EvsTownData::FBuildResult Built = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, false), NAME_None, {});
+	TSet<FName> SpringIds;
+	for (const FEvsServiceDef& Service : Built.Services)
+	{
+		if (Service.Kind == EEvsServiceKind::Spring)
+		{
+			SpringIds.Add(Service.Id);
+		}
+	}
+	// ダンジョンのいずみの ID は、ゲームが「dungeon_<表の名前>_spring」で作る。
+	SpringIds.Add(TEXT("dungeon_icepalace_cave_spring"));
+	SpringIds.Add(TEXT("dungeon_gorgon_maze_spring"));
+
+	TSet<FName> Served;
+	TSet<FString> Songs;
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		if (Talker.NearService.IsNone())
+		{
+			continue;
+		}
+		TestTrue(Talker.Id.ToString() + TEXT(" は、作ったいずみのそばに立つ"), SpringIds.Contains(Talker.NearService));
+		TestEqual(Talker.Id.ToString() + TEXT(" の名前は詩人"), Talker.Name, FString(TEXT("詩人")));
+		bool bTwice = false;
+		Served.Add(Talker.NearService, &bTwice);
+		TestFalse(TEXT("1 つのいずみに詩人は 1 人"), bTwice);
+		const FEvsEventDef* Event = Data.FindEvent(Talker.Id, TEXT("talk"));
+		TestTrue(Talker.Id.ToString() + TEXT(" に話すと歌のイベントがある"), Event != nullptr);
+		if (Event)
+		{
+			FString Text;
+			for (const FEvsEventCommand& Command : Event->Do)
+			{
+				Text += Command.Text;
+			}
+			TestTrue(Talker.Id.ToString() + TEXT(" の歌に台詞がある"), !Text.IsEmpty());
+			bool bSame = false;
+			Songs.Add(Text, &bSame);
+			TestFalse(TEXT("泉ごとに歌が違う"), bSame);
+		}
+	}
+	TestEqual(TEXT("詩人は作ったいずみの数（4）だけいる"), Served.Num(), 4);
+	return true;
+}
+
 #endif

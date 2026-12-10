@@ -1,0 +1,13 @@
+{
+  "id": "ev_poet_arcasas",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "poet_arcasas"
+  },
+  "do": [
+    { "flag": "story.fau_song_2" },
+    { "say": "l1", "text": "やがて 闇が 地を おおい 花は しおれた" },
+    { "say": "l2", "text": "人は 剣を とり ファウの かざった 世界は くずれていった" },
+    { "say": "l3", "text": "（ほかの いずみでは べつの 歌を うたうと いう）" }
+  ]
+}

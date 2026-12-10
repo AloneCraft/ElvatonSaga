@@ -1,0 +1,13 @@
+{
+  "id": "ev_poet_gorgon",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "poet_gorgon"
+  },
+  "do": [
+    { "flag": "story.fau_song_4" },
+    { "say": "l1", "text": "涙は 地に しみて いずみと なり" },
+    { "say": "l2", "text": "傷ついた 者の 体を いやした" },
+    { "say": "l3", "text": "（ほかの いずみでは べつの 歌を うたうと いう）" }
+  ]
+}

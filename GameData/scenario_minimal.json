@@ -455,6 +455,43 @@
         "y": -40
       }
     }
+,
+    {
+      "id": "poet_ish",
+      "name": "詩人",
+      "nearService": "town15_spring",
+      "location": {
+        "x": 3,
+        "y": 0
+      }
+    },
+    {
+      "id": "poet_arcasas",
+      "name": "詩人",
+      "nearService": "town35_spring",
+      "location": {
+        "x": 3,
+        "y": 0
+      }
+    },
+    {
+      "id": "poet_icepalace",
+      "name": "詩人",
+      "nearService": "dungeon_icepalace_cave_spring",
+      "location": {
+        "x": 3,
+        "y": 0
+      }
+    },
+    {
+      "id": "poet_gorgon",
+      "name": "詩人",
+      "nearService": "dungeon_gorgon_maze_spring",
+      "location": {
+        "x": 3,
+        "y": 0
+      }
+    }
   ],
   "dungeons": [
     {

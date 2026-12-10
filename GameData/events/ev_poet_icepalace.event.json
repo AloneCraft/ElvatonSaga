@@ -1,0 +1,13 @@
+{
+  "id": "ev_poet_icepalace",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "poet_icepalace"
+  },
+  "do": [
+    { "flag": "story.fau_song_3" },
+    { "say": "l1", "text": "ファウは 滅びゆく 世界を 見おろし" },
+    { "say": "l2", "text": "ひとしずくの 涙を こぼした" },
+    { "say": "l3", "text": "（ほかの いずみでは べつの 歌を うたうと いう）" }
+  ]
+}

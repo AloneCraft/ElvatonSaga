@@ -814,7 +814,13 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	FString Speaker, Line, Message;
 
 	// 話者：人ごとに、定義した名前が出る。ほかの人の名前が残らない。話せない相手は偽を返し、会話の表示も変えない。
-	TestEqual(TEXT("場面の話せる人の数と同じだけ、ゲームにいる"), Rig.GameMode->GetTalkerCount(), Talkers.Num());
+	// 施設のそばに立つ人（いずみの詩人。DEC-298）は、その施設がある世界にだけ出る。
+	const TArray<FEvsServiceDef>& RigServices = Rig.Master->Get().Scenario.Services;
+	const int32 Placeable = Talkers.FilterByPredicate([&RigServices](const FEvsTalkerDef& T)
+	{
+		return T.NearService.IsNone() || RigServices.ContainsByPredicate([&T](const FEvsServiceDef& S) { return S.Id == T.NearService; });
+	}).Num();
+	TestEqual(TEXT("場面の話せる人のうち、置き場所のある人の数だけ、ゲームにいる"), Rig.GameMode->GetTalkerCount(), Placeable);
 	for (const FEvsTalkerDef& Def : Talkers)
 	{
 		FString CurrentSpeaker, CurrentLine;

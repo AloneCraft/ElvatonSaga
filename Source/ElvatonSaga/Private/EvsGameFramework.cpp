@@ -4153,7 +4153,18 @@ void AEvsGameMode::SpawnTalkers()
 	}
 	for (const FEvsTalkerDef& Def : Master->Get().Scenario.Talkers)
 	{
-		FVector Location((ScenarioOrigin.X + Def.Location.X) * 100.0, (ScenarioOrigin.Y + Def.Location.Y) * 100.0, 0.0);
+		FVector2D BaseM = ScenarioOrigin;
+		if (!Def.NearService.IsNone())
+		{
+			// 施設のそばに立つ人（いずみの詩人）：その施設が無い世界（町のデータを使わない試験の世界など）では出さない。
+			const FEvsServiceDef* Near = Master->Get().Scenario.Services.FindByPredicate([&Def](const FEvsServiceDef& S) { return S.Id == Def.NearService; });
+			if (!Near)
+			{
+				continue;
+			}
+			BaseM = GetServicePositionM(*Near);
+		}
+		FVector Location((BaseM.X + Def.Location.X) * 100.0, (BaseM.Y + Def.Location.Y) * 100.0, 0.0);
 		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 90.0;
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
