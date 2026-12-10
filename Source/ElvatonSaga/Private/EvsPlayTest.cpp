@@ -488,6 +488,12 @@ namespace
 		}
 		int32 MouseStepFrame = 0;
 		double MouseSavedYaw = 0.0;
+		bool MouseSawHiddenWalk = false;	// 右ドラッグで回しながら W で歩く段：矢印が消えている間があった
+		int32 MouseHoldDoneFrame = 0;		// 同じ段：W と右ボタンを離したコマ（0 はまだ）
+		FVector2D MouseWalkLastPos = FVector2D::ZeroVector;	// 同じ段：前のコマの主人公の位置
+		double MouseWalkPathCm = 0.0;		// 同じ段：歩いた道のり
+		FVector MouseWalkStart = FVector::ZeroVector;		// 同じ段：段の前の主人公の位置（後片付けで戻す）
+		FRotator MouseWalkView = FRotator::ZeroRotator;	// 同じ段：段の前のカメラの向き（後片付けで戻す）
 		FRotator MouseSavedView = FRotator::ZeroRotator;	// 右ドラッグの前のカメラの向き（後片付けで戻す）
 		FVector MouseWalkTarget = FVector::ZeroVector;
 		int32 MousePickedPerson = 0;
@@ -1441,6 +1447,66 @@ namespace
 				D = FString::Printf(TEXT("向き %.1f 度回った・画面 %d（1 遊び）・回している途中 %d・矢印 %d"), Turned, (int32)Screen(), C && C->IsRotatingCamera(), C && C->ShouldShowMouseCursor());
 				return Turned > 5.0 && Screen() == EEvsScreen::Playing && C && !C->IsRotatingCamera() && C->ShouldShowMouseCursor();
 			}, 0.3, 5.0, TEXT("mouse_rotate") });
+		Steps.Add({ TEXT("マウス＋キーボード：右ドラッグでカメラを回して矢印が消えている間も、W で歩ける"),
+			[this]()
+			{
+				SavedPos = HeroPos();
+				MouseWalkLastPos = SavedPos;
+				MouseWalkStart = Hero() ? Hero()->GetActorLocation() : FVector::ZeroVector;
+				MouseWalkView = PC() ? PC()->GetControlRotation() : FRotator::ZeroRotator;
+				MouseWalkPathCm = 0.0;
+				MouseStepFrame = 0;
+				MouseSawHiddenWalk = false;
+				PointAt(ViewSize() * 0.5);
+				Press(EKeys::RightMouseButton);
+				BeginHold();
+				Press(EKeys::W);
+			},
+			[this](double)
+			{
+				// W を押したまま、右ボタンを押した所から右へ 20 点ずつ動かし続ける（回している間は矢印が消える）。
+				AEvsPlayerController* C = EvsController();
+				++MouseStepFrame;
+				// カメラが回ると歩く向きも変わり円を描くので、出発点からの距離でなく、歩いた道のりを足して測る。
+				if (MouseHoldDoneFrame == 0)
+				{
+					MouseWalkPathCm += FVector2D::Distance(HeroPos(), MouseWalkLastPos);
+					MouseWalkLastPos = HeroPos();
+					PointAt(ViewSize() * 0.5 + FVector2D(20.0, 0.0));
+					MouseSawHiddenWalk |= C && C->IsRotatingCamera() && !C->ShouldShowMouseCursor();
+					if (UpdateHold(1.0))
+					{
+						MouseHoldDoneFrame = MouseStepFrame;
+						Release(EKeys::W);
+						Release(EKeys::RightMouseButton);
+					}
+					return false;
+				}
+				if (MouseStepFrame == MouseHoldDoneFrame + 3)
+				{
+					// 立つ所とカメラの向きを段の前へ戻す（このあとの段は、仲間や話せる相手との並びを前提に矢印を合わせる）。
+					if (AEvsPlayerCharacter* H = Hero())
+					{
+						H->SetActorLocation(MouseWalkStart, false, nullptr, ETeleportType::TeleportPhysics);
+					}
+					if (PC())
+					{
+						PC()->SetControlRotation(MouseWalkView);
+					}
+				}
+				return MouseStepFrame >= MouseHoldDoneFrame + 8;
+			},
+			[this](FString& D)
+			{
+				const AEvsPlayerController* C = EvsController();
+				const double Moved = MouseWalkPathCm;	// 押している間だけ足した（段の前へ戻した分は入らない）
+				// 遊び始めた後も、マウスはボタンを押している間だけ窓に閉じ込める（いつも閉じ込めると、窓をクリックした時点で矢印が消える）。
+				const bool bCaptureWhileDown = GEngine && GEngine->GameViewport && GEngine->GameViewport->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown;
+				D = FString::Printf(TEXT("歩いた道のり %.0fcm（出発点から %.0fcm）・回している間に矢印が消えていた %d・画面 %d（1 遊び）・離したあと矢印 %d・押している間だけ閉じ込める %d・%s"),
+					Moved, (HeroPos() - SavedPos).Size(), MouseSawHiddenWalk, (int32)Screen(), C && C->ShouldShowMouseCursor(), bCaptureWhileDown, *HoldText());
+				MouseHoldDoneFrame = 0;
+				return Moved > 150.0 && MouseSawHiddenWalk && Screen() == EEvsScreen::Playing && C && C->ShouldShowMouseCursor() && bCaptureWhileDown;
+			}, 0.0, 10.0, TEXT("mouse_rotate_walk") });
 		Steps.Add({ TEXT("マウス：地面を左クリックすると、そこへ歩く（DEC-292）"),
 			[this]()
 			{
@@ -1460,14 +1526,32 @@ namespace
 			[this]()
 			{
 				int32 UnitId = 0;
+				MouseStepFrame = 0;
 				MousePickedPerson = 0;
 				if (FindVisibleCompanion(MousePickedPerson, UnitId))
 				{
 					PointAtUnit(UnitId);
 				}
-				Tap(EKeys::LeftMouseButton);
+				MouseFollowUnit = UnitId;
 			},
-			nullptr,
+			[this](double)
+			{
+				// 押す直前に矢印を仲間へ合わせ直す（仲間は歩くので、段の初めに合わせただけでは離れていることがある）。
+				++MouseStepFrame;
+				if (MouseStepFrame == 1)
+				{
+					if (MouseFollowUnit != 0)
+					{
+						PointAtUnit(MouseFollowUnit);
+					}
+					Press(EKeys::LeftMouseButton);
+				}
+				else if (MouseStepFrame == 2)
+				{
+					Release(EKeys::LeftMouseButton);
+				}
+				return MouseStepFrame >= 5;
+			},
 			[this](FString& D)
 			{
 				const AEvsPlayerController* C = EvsController();

@@ -1675,15 +1675,21 @@ void AEvsPlayerController::BeginPlay()
 		Settings->OnChanged.AddUObject(this, &AEvsPlayerController::ApplyKeySettings);
 	}
 	ApplyKeySettings();
+	ApplyPlayInputMode();
+	// コントローラーの抜き差し（仕様書 15.03.03）。
+	DeviceConnectionHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddUObject(this, &AEvsPlayerController::OnInputDeviceConnectionChange);
+}
+
+void AEvsPlayerController::ApplyPlayInputMode()
+{
 	// 遊んでいる間も画面と同じく矢印を出す（DEC-292）。ボタンを押している間だけマウスを窓に閉じ込め、押している間の動きを受ける。
+	// 「ゲームだけ」の型にすると、窓をクリックした時点でマウスが閉じ込められて矢印が消えるので使わない。
 	FInputModeGameAndUI Mode;
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::LockOnCapture);
 	Mode.SetHideCursorDuringCapture(false);
 	SetInputMode(Mode);
 	bCursorShown = true;
 	SetShowMouseCursor(true);
-	// コントローラーの抜き差し（仕様書 15.03.03）。
-	DeviceConnectionHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddUObject(this, &AEvsPlayerController::OnInputDeviceConnectionChange);
 }
 
 void AEvsPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -3061,7 +3067,7 @@ void AEvsPlayerController::StartNewFromTitle()
 	if (Flow && Flow->StartNewGame())
 	{
 		// 名前の画面は無い。主人公の名は伏せたまま、すぐ遊び始める（DEC-216）。
-		SetInputMode(FInputModeGameOnly());
+		ApplyPlayInputMode();
 		Notify(TEXT("はじめから始めます"));
 	}
 }

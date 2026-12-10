@@ -316,6 +316,8 @@ public:
 	void ApplyKeySettings();
 	// 題名の「はじめから」：名前の画面を通らず、すぐ遊び始める（DEC-216）。
 	void StartNewFromTitle();
+	// 遊ぶときの入力の型（矢印を出したまま、押している間だけマウスを窓に閉じ込める）。DEC-292。
+	void ApplyPlayInputMode();
 private:
 	void OnUsePotion();
 	void OnConfirm();
