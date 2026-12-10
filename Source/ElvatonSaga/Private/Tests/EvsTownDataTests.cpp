@@ -481,4 +481,51 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 原作の命の泉と札の神官（DEC-298）：いずみはイシュとアーカサス城下の町の中に、札の神官はラムルーンの神殿にだけ出る。
+// 神官は、まもりふだを持っていないときだけ 1 枚くれ、使えば何度でもくれる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataSpringCharmTest, "Evs.Game.TownData.SpringCharm", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("実際のマスターデータが読める"), TnsLoad(Data, Errors)))
+	{
+		return false;
+	}
+	const EvsTownData::FBuildResult Built = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, false), NAME_None, {});
+	const FEvsServiceDef* IshSpring = TnsFind(Built.Services, 15, TEXT("spring"));
+	const FEvsServiceDef* ArcasasSpring = TnsFind(Built.Services, 35, TEXT("spring"));
+	const FEvsServiceDef* Priest = TnsFind(Built.Services, 3, TEXT("charm"));
+	TestTrue(TEXT("イシュの町の中にいずみがある"), IshSpring && IshSpring->Kind == EEvsServiceKind::Spring && IshSpring->AtTown);
+	TestTrue(TEXT("アーカサス城下の町の中にいずみがある"), ArcasasSpring && ArcasasSpring->Kind == EEvsServiceKind::Spring && ArcasasSpring->AtTown);
+	TestTrue(TEXT("ラムルーンの神殿に札の神官がいる"), Priest && Priest->Kind == EEvsServiceKind::CharmPriest && Priest->Name.Contains(TEXT("神殿の神官")));
+	int32 Springs = 0, Priests = 0;
+	for (const FEvsServiceDef& Service : Built.Services)
+	{
+		Springs += Service.Kind == EEvsServiceKind::Spring ? 1 : 0;
+		Priests += Service.Kind == EEvsServiceKind::CharmPriest ? 1 : 0;
+	}
+	TestEqual(TEXT("町の中のいずみは 2 つだけ（ほかの 3 つはダンジョンとラバン城）"), Springs, 2);
+	TestEqual(TEXT("札の神官は 1 人だけ"), Priests, 1);
+
+	// 札の神官の決まり。
+	FEvsInventoryState Inventory;
+	FName Given;
+	FString Reason;
+	TestTrue(TEXT("札が無ければ 1 枚くれる"), EvsCharm::Grant(Inventory, Data.Items, Given, Reason));
+	TestEqual(TEXT("くれるのは まもりふだ"), Given, FName(TEXT("key_mamorifuda")));
+	TestEqual(TEXT("持つのは 1 枚"), EvsInventory::GetCount(Inventory, Given), 1);
+	TestFalse(TEXT("持っている間は、もうくれない"), EvsCharm::Grant(Inventory, Data.Items, Given, Reason));
+	TestEqual(TEXT("断っても 1 枚のまま"), EvsInventory::GetCount(Inventory, TEXT("key_mamorifuda")), 1);
+	TestTrue(TEXT("断りの文が出る"), !Reason.IsEmpty());
+	EvsInventory::Remove(Inventory, TEXT("key_mamorifuda"), 1);
+	TestTrue(TEXT("使って無くなれば、また 1 枚くれる"), EvsCharm::Grant(Inventory, Data.Items, Given, Reason) && EvsInventory::GetCount(Inventory, TEXT("key_mamorifuda")) == 1);
+	TArray<FEvsItemDef> NoCharm = Data.Items.FilterByPredicate([](const FEvsItemDef& Item) { return !EvsCharm::IsCharm(Item); });
+	FEvsInventoryState Empty;
+	TestFalse(TEXT("札の品が無いデータでは、何もくれない"), EvsCharm::Grant(Empty, NoCharm, Given, Reason));
+	TestEqual(TEXT("何も足さない"), Empty.Items.Num(), 0);
+	return true;
+}
+
 #endif

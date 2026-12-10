@@ -514,6 +514,9 @@ namespace EvsCharm
 	ELVATONSAGA_API float Damage(const FEvsItemDef& Item);
 	// 起点（主人公の足元）から、水平の距離が半径（m）以内の敵の単位ID を、近い順（同じなら ID 順）に集める。境目はふくむ。高さは見ない。
 	ELVATONSAGA_API TArray<int32> PickTargets(const FVector& Origin, float RadiusM, const TArray<EvsBall::FCandidate>& Candidates);
+	// 札の神官（DEC-298）：まもりふだを 1 枚も持っていなければ、マスターデータの最初の札を 1 枚足して true。
+	// 持っている（原作どおり持てるのは 1 枚ずつ）・札の品が無いときは何も変えずに false と理由。
+	ELVATONSAGA_API bool Grant(FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, FName& OutItem, FString& OutReason);
 }
 
 namespace EvsInventoryView

@@ -251,6 +251,10 @@ void AEvsServicePoint::BeginPlay()
 	{
 		Color = FLinearColor(0.25f, 0.65f, 0.95f);
 	}
+	else if (Def.Kind == EEvsServiceKind::CharmPriest)
+	{
+		Color = FLinearColor(0.95f, 0.9f, 0.6f);
+	}
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -261,7 +265,7 @@ FString AEvsServicePoint::GetLabel() const
 {
 	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場")
 		: Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる・記録する") : Def.Kind == EEvsServiceKind::SoulVault ? TEXT("記録する")
-		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : TEXT("店");
+		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : Def.Kind == EEvsServiceKind::CharmPriest ? TEXT("まもりふだをもらう") : TEXT("店");
 	if (Def.Kind == EEvsServiceKind::Recruiter)
 	{
 		// 雇う前に、選んでいる値段の段と維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
@@ -4619,6 +4623,20 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		OutMessage = Healed > 0 ? FString::Printf(TEXT("%s：同行している %d 人の体力が全快した（毒と MP は戻らない）"), *Def->Name, Healed)
 			: FString::Printf(TEXT("%s：体力を戻す人はいない"), *Def->Name);
 		return Healed > 0;
+	}
+	case EEvsServiceKind::CharmPriest:
+	{
+		// 札の神官（DEC-298）：札が無いときだけ 1 枚くれる。お金は要らない。
+		FName Given;
+		if (!EvsCharm::Grant(Items, Master->Get().Items, Given, Error))
+		{
+			OutMessage = Def->Name + TEXT("：") + Error;
+			return false;
+		}
+		Inventory->SetState(Items);
+		const FEvsItemDef* Charm = Master->Get().FindItem(Given);
+		OutMessage = FString::Printf(TEXT("%s：%s を 1 まい もらった"), *Def->Name, Charm ? *Charm->Name : *Given.ToString());
+		return true;
 	}
 	case EEvsServiceKind::SoulVault:
 	{

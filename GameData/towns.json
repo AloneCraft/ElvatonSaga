@@ -104,7 +104,7 @@
       "tag": 35,
       "name": "アーカサス城下",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Spring"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
       "weaponShop": ["eq_hagane_tsurugi", "eq_hagane_yumi", "eq_hagane_yoroi", "eq_hagane_kabuto", "eq_hagane_tate", "eq_suisho_tsue", "eq_madou_manto", "eq_seinaru_manto"]
     },
@@ -134,7 +134,7 @@
       "tag": 15,
       "name": "イシュ",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern", "Spring"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
       "weaponShop": ["eq_tetsu_tsurugi", "eq_tetsu_yumi", "eq_tetsu_yoroi", "eq_tetsu_kabuto", "eq_tetsu_tate", "eq_glass_tsue", "eq_madou_manto", "eq_madou_boushi"]
     },
@@ -151,7 +151,7 @@
       "tag": 3,
       "name": "ラムルーン",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Recruiter"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Recruiter", "CharmPriest"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_kagi"],
       "weaponShop": ["eq_hagane_tsurugi", "eq_hagane_yumi", "eq_hagane_yoroi", "eq_hagane_kabuto", "eq_hagane_tate", "eq_suisho_tsue", "eq_madou_manto", "eq_seinaru_manto"],
       "guildShop": ["ball_sureto", "scroll_stop", "scroll_thunder"],

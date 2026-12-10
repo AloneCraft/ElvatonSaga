@@ -3581,6 +3581,24 @@ FName EvsBall::ResolveSelected(FName Selected, const TArray<const FEvsItemDef*>&
 
 // ---------------- EvsCharm ----------------
 
+bool EvsCharm::Grant(FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, FName& OutItem, FString& OutReason)
+{
+	OutItem = NAME_None;
+	if (Owned(Inventory, Items).Num() > 0)
+	{
+		OutReason = TEXT("まもりふだは もう持っている。使ったら また来なさい");
+		return false;
+	}
+	const FEvsItemDef* Charm = Items.FindByPredicate([](const FEvsItemDef& Item) { return IsCharm(Item); });
+	if (!Charm || !EvsInventory::Add(Inventory, Charm->Id, 1))
+	{
+		OutReason = TEXT("いまは まもりふだを出せない");
+		return false;
+	}
+	OutItem = Charm->Id;
+	return true;
+}
+
 bool EvsCharm::IsCharm(const FEvsItemDef& Item)
 {
 	return Item.CharmDamage > 0.f && Item.CharmRadiusM > 0.f;

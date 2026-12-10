@@ -4,7 +4,7 @@ namespace
 {
 	const TCHAR* const KnownFacilities[] = {
 		TEXT("Inn"), TEXT("ItemShop"), TEXT("WeaponShop"), TEXT("SoulVault"), TEXT("Guild"), TEXT("Recruiter"),
-		TEXT("Tavern"), TEXT("Clinic"), TEXT("SmallTemple") };
+		TEXT("Tavern"), TEXT("Clinic"), TEXT("SmallTemple"), TEXT("Spring"), TEXT("CharmPriest") };
 
 	bool IsKnownFacility(const FString& Facility)
 	{
@@ -224,6 +224,15 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 			FEvsServiceDef Recruit = MakeService(Town.Tag, TEXT("recruit"), FString::Printf(TEXT("%sの雇い場"), *Town.Name), EEvsServiceKind::Recruiter, World.Id);
 			Recruit.People = Town.Recruits;
 			Made.Add(Recruit);
+		}
+		if (Has(TEXT("Spring")))
+		{
+			// 町の中のいずみ（原作の命の泉。DEC-298）。
+			Made.Add(MakeService(Town.Tag, TEXT("spring"), FString::Printf(TEXT("%sのいずみ"), *Town.Name), EEvsServiceKind::Spring, World.Id));
+		}
+		if (Has(TEXT("CharmPriest")))
+		{
+			Made.Add(MakeService(Town.Tag, TEXT("charm"), FString::Printf(TEXT("%sの神殿の神官"), *Town.Name), EEvsServiceKind::CharmPriest, World.Id));
 		}
 		for (const FString& Facility : Town.Facilities)
 		{
