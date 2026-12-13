@@ -168,7 +168,7 @@
       "tag": 8,
       "name": "ガレリア",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Tavern", "Clinic"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Tavern", "Clinic", "Spring"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_kagi"],
       "weaponShop": ["eq_hagane_tsurugi", "eq_hagane_yumi", "eq_hagane_yoroi", "eq_hagane_kabuto", "eq_hagane_tate", "eq_suisho_tsue", "eq_madou_manto", "eq_seinaru_manto"],
       "guildShop": ["ball_sureto", "scroll_step", "scroll_fly"]

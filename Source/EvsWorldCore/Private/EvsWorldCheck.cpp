@@ -475,6 +475,13 @@ namespace EvsWorldCheckImpl
 					FString::Printf(TEXT("町「%s」を基準面にならすと、切土・盛土が最大 %.1fm になり、上限 %.0fm を超えています"), *Town.Name, Fitted.MaxCutFillM, SiteCutFillMaxM), &C);
 			}
 
+			// 町の地面（ならした面の高さ）は、海・湖の水面より上にある（湖の底は平らで、傾きと高低差の検査を通ってしまうため。DEC-300）。
+			if (Fitted.HeightM <= Doc.Terrain.SeaLevelM)
+			{
+				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
+					FString::Printf(TEXT("町「%s」の地面の高さ %.1fm が、水面 %.1fm より上にありません（水の上の町）"), *Town.Name, Fitted.HeightM, Doc.Terrain.SeaLevelM), &C);
+			}
+
 			// 川の中心線から radiusM + widthM/2 + 20 以上離れる。
 			for (int32 RiverIndex = 0; RiverIndex < Doc.Sketch.Rivers.Num(); ++RiverIndex)
 			{

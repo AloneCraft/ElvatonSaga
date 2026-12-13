@@ -500,6 +500,15 @@
         "x": 3,
         "y": 0
       }
+    },
+    {
+      "id": "poet_garelia",
+      "name": "詩人",
+      "nearService": "town8_spring",
+      "location": {
+        "x": 3,
+        "y": 0
+      }
     }
   ],
   "dungeons": [

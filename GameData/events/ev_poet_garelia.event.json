@@ -1,0 +1,13 @@
+{
+  "id": "ev_poet_garelia",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "poet_garelia"
+  },
+  "do": [
+    { "flag": "story.fau_song_6" },
+    { "say": "l1", "text": "ファウの 涙が おちた 土地には 花が また ひらいた" },
+    { "say": "l2", "text": "風は いまも その 歌を はこんで くる" },
+    { "say": "l3", "text": "（ほかの いずみでは べつの 歌を うたうと いう）" }
+  ]
+}
