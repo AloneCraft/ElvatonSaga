@@ -372,6 +372,10 @@
             {
               "item": "ball_boa",
               "count": 1
+            },
+            {
+              "item": "key_midori_no_tama",
+              "count": 1
             }
           ]
         }
@@ -735,6 +739,10 @@
           "items": [
             {
               "item": "scroll_typhoon",
+              "count": 1
+            },
+            {
+              "item": "key_ao_no_tama",
               "count": 1
             }
           ]

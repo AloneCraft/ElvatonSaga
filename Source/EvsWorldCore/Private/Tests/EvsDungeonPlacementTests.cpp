@@ -420,4 +420,34 @@ bool FEvsEdpSpringTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 原作の色つきのたま（DEC-300）：みどりはユリア島の洞窟、あおはゴルゴンの迷宮の宝箱に入っている（あかはラバン城の王から。王を作るときに足す）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpColorOrbTest, "Evs.Core.DungeonPlacement.ColorOrbs", EdpFlags)
+bool FEvsEdpColorOrbTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("W1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), Doc, Errors)))
+	{
+		return false;
+	}
+	const TPair<const TCHAR*, const TCHAR*> Orbs[] = { { TEXT("yuria_cave"), TEXT("key_midori_no_tama") }, { TEXT("gorgon_maze"), TEXT("key_ao_no_tama") } };
+	for (const TPair<const TCHAR*, const TCHAR*>& Orb : Orbs)
+	{
+		const FEvsWorldDungeon* Found = Doc.Dungeons.Dungeons.FindByPredicate([&Orb](const FEvsWorldDungeon& D) { return D.Key == Orb.Key; });
+		int32 Count = 0;
+		if (Found)
+		{
+			for (const FEvsWorldChest& Chest : Found->Chests)
+			{
+				for (const FEvsWorldChestItem& Line : Chest.Items)
+				{
+					Count += Line.Item == Orb.Value ? Line.Count : 0;
+				}
+			}
+		}
+		TestEqual(FString(Orb.Key) + TEXT(" の宝箱に ") + Orb.Value + TEXT(" が 1 個"), Count, 1);
+	}
+	return true;
+}
+
 #endif
