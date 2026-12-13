@@ -50,8 +50,8 @@ bool FEvsEventEditorModelTest::RunTest(const FString& Parameters)
 		AddError(Message);
 		return false;
 	}
-	// 仮の場面の 3 人と、いずみの詩人 6 人（DEC-298・DEC-300・DEC-302）。
-	TestTrue(TEXT("イベントが 9 つ、誤りなし、直していない"), Model.GetDocs().Num() == 9 && Model.GetAllErrors().Num() == 0 && !Model.HasDirty());
+	// 仮の場面の 3 人と、いずみの詩人 6 人（DEC-298・DEC-300・DEC-302）、ラバン城の王と人々 27 人（DEC-305）。
+	TestTrue(TEXT("イベントが 36 件、誤りなし、直していない"), Model.GetDocs().Num() == 36 && Model.GetAllErrors().Num() == 0 && !Model.HasDirty());
 	TestTrue(TEXT("村人のイベントを選べる"), Model.SelectDoc(Model.FindDoc(TEXT("ev_talker_a"))));
 
 	// 命令の並び：始まり・命令・場合・見出し・終わりの印。行の番号は JSON の行。

@@ -68,6 +68,25 @@ bool FEvsCombatGameAcceptEvilTest::RunTest(const FString& Parameters)
 			EvsBall::Damage(*Smoke, Type.Defense, Type.Evil), 200.f);
 	}
 
+	// スレトのつめは火の属性（DEC-305）：火に強い敵（resistFire 0.5）には被害の元が半分、そのほかの敵には変わらない。
+	const FEvsItemDef* Sureto = Data.FindItem(FName(TEXT("ball_sureto")));
+	TestTrue(TEXT("スレトのつめは火の属性"), Sureto && Sureto->BallElement == EEvsElement::Fire);
+	int32 FireResistCount = 0;
+	if (Sureto)
+	{
+		for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
+		{
+			const float Mult = EvsBall::ElementMultiplierFor(*Sureto, Type.ResistFire, Type.ResistIce);
+			TestEqual(*FString::Printf(TEXT("%s へのスレトのつめの倍率は火の耐性そのまま"), *Type.Id.ToString()), Mult, Type.ResistFire);
+			FireResistCount += Type.ResistFire < 1.f ? 1 : 0;
+			TestEqual(*FString::Printf(TEXT("%s へのスレトのつめの被害は、倍率を掛けてから守りを引く"), *Type.Id.ToString()),
+				EvsBall::Damage(*Sureto, Type.Defense, false, Mult),
+				FMath::Max(1.f, FMath::RoundToFloat(Sureto->BallDamage * Mult - FMath::Max(0.f, Type.Defense) * 0.5f)));
+		}
+		TestEqual(TEXT("アダンのみ・ボアのたねなど属性のないたまは、耐性があっても倍率 1"), EvsBall::ElementMultiplierFor(*Adan, 0.5f, 0.5f), 1.f);
+		TestTrue(TEXT("火に強い敵がいる"), FireResistCount > 0);
+	}
+
 	// ラゴンの影：受ける被害の倍率が 1 でない種類は mon_r015・mon_r016 だけで、どちらも 0（無敵）。邪悪の印は無い。
 	TArray<FName> Shadows;
 	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)

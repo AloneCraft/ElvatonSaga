@@ -454,8 +454,7 @@
         "x": 40,
         "y": -40
       }
-    }
-,
+    },
     {
       "id": "poet_ish",
       "name": "詩人",
@@ -508,6 +507,249 @@
       "location": {
         "x": 3,
         "y": 0
+      }
+    },
+    {
+      "id": "raban_01",
+      "name": "衛兵",
+      "nearService": "town11_item",
+      "location": {
+        "x": 4.1,
+        "y": 2.9
+      }
+    },
+    {
+      "id": "raban_02",
+      "name": "衛兵",
+      "nearService": "town11_inn",
+      "location": {
+        "x": -2.9,
+        "y": 4.1
+      }
+    },
+    {
+      "id": "raban_03",
+      "name": "衛兵長",
+      "nearService": "town11_weapon",
+      "location": {
+        "x": -4.1,
+        "y": -2.9
+      }
+    },
+    {
+      "id": "raban_04",
+      "name": "近衛の騎士",
+      "nearService": "town11_spring",
+      "location": {
+        "x": 2.9,
+        "y": -4.1
+      }
+    },
+    {
+      "id": "raban_05",
+      "name": "侍女",
+      "nearService": "town11_item",
+      "location": {
+        "x": 0.3,
+        "y": 6.5
+      }
+    },
+    {
+      "id": "raban_06",
+      "name": "侍女",
+      "nearService": "town11_inn",
+      "location": {
+        "x": -6.5,
+        "y": 0.3
+      }
+    },
+    {
+      "id": "raban_07",
+      "name": "料理人",
+      "nearService": "town11_weapon",
+      "location": {
+        "x": -0.3,
+        "y": -6.5
+      }
+    },
+    {
+      "id": "raban_08",
+      "name": "庭師",
+      "nearService": "town11_spring",
+      "location": {
+        "x": 6.5,
+        "y": -0.3
+      }
+    },
+    {
+      "id": "raban_09",
+      "name": "宮廷魔導師",
+      "nearService": "town11_item",
+      "location": {
+        "x": -6.0,
+        "y": 5.2
+      }
+    },
+    {
+      "id": "raban_10",
+      "name": "学者",
+      "nearService": "town11_inn",
+      "location": {
+        "x": -5.2,
+        "y": -6.0
+      }
+    },
+    {
+      "id": "raban_11",
+      "name": "学者",
+      "nearService": "town11_weapon",
+      "location": {
+        "x": 6.0,
+        "y": -5.2
+      }
+    },
+    {
+      "id": "raban_12",
+      "name": "商人",
+      "nearService": "town11_spring",
+      "location": {
+        "x": 5.2,
+        "y": 6.0
+      }
+    },
+    {
+      "id": "raban_13",
+      "name": "商人",
+      "nearService": "town11_item",
+      "location": {
+        "x": -9.3,
+        "y": -1.8
+      }
+    },
+    {
+      "id": "raban_14",
+      "name": "旅の僧",
+      "nearService": "town11_inn",
+      "location": {
+        "x": 1.8,
+        "y": -9.3
+      }
+    },
+    {
+      "id": "raban_15",
+      "name": "旅人",
+      "nearService": "town11_weapon",
+      "location": {
+        "x": 9.3,
+        "y": 1.8
+      }
+    },
+    {
+      "id": "raban_16",
+      "name": "子ども",
+      "nearService": "town11_spring",
+      "location": {
+        "x": -1.8,
+        "y": 9.3
+      }
+    },
+    {
+      "id": "raban_17",
+      "name": "子ども",
+      "nearService": "town11_item",
+      "location": {
+        "x": -5.0,
+        "y": -9.8
+      }
+    },
+    {
+      "id": "raban_18",
+      "name": "老人",
+      "nearService": "town11_inn",
+      "location": {
+        "x": 9.8,
+        "y": -5.0
+      }
+    },
+    {
+      "id": "raban_19",
+      "name": "老婆",
+      "nearService": "town11_weapon",
+      "location": {
+        "x": 5.0,
+        "y": 9.8
+      }
+    },
+    {
+      "id": "raban_20",
+      "name": "見張り台の兵",
+      "nearService": "town11_spring",
+      "location": {
+        "x": -9.8,
+        "y": 5.0
+      }
+    },
+    {
+      "id": "raban_21",
+      "name": "楽師",
+      "nearService": "town11_item",
+      "location": {
+        "x": 5.3,
+        "y": -11.3
+      }
+    },
+    {
+      "id": "raban_22",
+      "name": "大臣",
+      "nearService": "town11_inn",
+      "location": {
+        "x": 11.3,
+        "y": 5.3
+      }
+    },
+    {
+      "id": "raban_23",
+      "name": "給仕",
+      "nearService": "town11_weapon",
+      "location": {
+        "x": -5.3,
+        "y": 11.3
+      }
+    },
+    {
+      "id": "raban_24",
+      "name": "鍛冶屋の弟子",
+      "nearService": "town11_spring",
+      "location": {
+        "x": -11.3,
+        "y": -5.3
+      }
+    },
+    {
+      "id": "raban_25",
+      "name": "宿の客",
+      "nearService": "town11_item",
+      "location": {
+        "x": 13.6,
+        "y": -3.1
+      }
+    },
+    {
+      "id": "raban_26",
+      "name": "門番",
+      "nearService": "town11_inn",
+      "location": {
+        "x": 3.1,
+        "y": 13.6
+      }
+    },
+    {
+      "id": "raban_king",
+      "name": "ラバン王",
+      "nearService": "town11_item",
+      "location": {
+        "x": 0,
+        "y": -10
       }
     }
   ],

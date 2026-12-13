@@ -1,0 +1,30 @@
+{
+  "id": "ev_raban_king",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "raban_king"
+  },
+  "do": [
+    { "flag": "story.met_raban_king" },
+    {
+      "choose": [
+        { "when": "can_report:q_raban_tribute", "do": [
+          { "report": "q_raban_tribute" }
+        ] },
+        { "when": "can_offer:q_raban_tribute", "do": [
+          { "offer": "q_raban_tribute" }
+        ] },
+        { "when": "quest.q_raban_tribute", "do": [
+          { "say": "l4", "text": "うむ 余への 献上品 たしかに うけとった" },
+          { "say": "l5", "text": "あかい 玉は 余には もう 不要だ。持って ゆくがよい" },
+          { "say": "l6", "text": "せいぜい 余の 名を 世に ひろめて くるがよい" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "ひかえよ! ここは ラバンの 王の 御前である" },
+          { "say": "l2", "text": "旅の勇者だと? ふん 余の 目には ただの 旅人に しか 見えぬが" },
+          { "say": "l3", "text": "余に 会いたければ まず 貢ぎ物を 持って くるがよい" }
+        ] }
+      ]
+    }
+  ]
+}

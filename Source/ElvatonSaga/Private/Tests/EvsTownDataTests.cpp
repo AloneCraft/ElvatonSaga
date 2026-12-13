@@ -560,9 +560,9 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 	TSet<FString> Songs;
 	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
 	{
-		if (Talker.NearService.IsNone())
+		if (Talker.NearService.IsNone() || !Talker.Id.ToString().StartsWith(TEXT("poet_")))
 		{
-			continue;
+			continue;	// 詩人（poet_）以外は、ラバン城の王と人々（下で数える）
 		}
 		TestTrue(Talker.Id.ToString() + TEXT(" は、作ったいずみのそばに立つ"), SpringIds.Contains(Talker.NearService));
 		TestEqual(Talker.Id.ToString() + TEXT(" の名前は詩人"), Talker.Name, FString(TEXT("詩人")));
@@ -585,6 +585,36 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("詩人は作ったいずみの数（6）だけいる"), Served.Num(), 6);
+
+	// ラバン城の王と人々（DEC-305）：王 1 人と城の人々 26 人は、ラバン城の施設のそばに立ち、話すと台詞がある。
+	int32 CastlePeople = 0;
+	bool bKing = false;
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		const FString Id = Talker.Id.ToString();
+		if (!Id.StartsWith(TEXT("raban_")))
+		{
+			continue;
+		}
+		TestTrue(Id + TEXT(" はラバン城（町の札 11）の施設のそばに立つ"), Talker.NearService.ToString().StartsWith(TEXT("town11_")));
+		const FEvsEventDef* Event = Data.FindEvent(Talker.Id, TEXT("talk"));
+		TestTrue(Id + TEXT(" に話すと台詞がある"), Event != nullptr && Event->Do.Num() > 0);
+		if (Id == TEXT("raban_king"))
+		{
+			bKing = true;
+			TestEqual(TEXT("王の名前"), Talker.Name, FString(TEXT("ラバン王")));
+		}
+		else
+		{
+			++CastlePeople;
+		}
+	}
+	TestTrue(TEXT("ラバン城に王がいる"), bKing);
+	TestEqual(TEXT("ラバン城の人々は 26 人（城の建物 22 より少し多い）"), CastlePeople, 26);
+	const FEvsQuestDef* Tribute = Data.Quests.FindByPredicate([](const FEvsQuestDef& Q) { return Q.Id == FName(TEXT("q_raban_tribute")); });
+	TestTrue(TEXT("王の頼み事は、がんやくの献上で、褒美はあかのたま"), Tribute && Tribute->RewardItem == FName(TEXT("key_aka_no_tama")) && Tribute->TargetItem == FName(TEXT("potion")));
+	const FEvsServiceDef* Armory = TnsFind(Built.Services, 11, TEXT("weapon"));
+	TestTrue(TEXT("ラバン城に武器屋がある"), Armory && Armory->Kind == EEvsServiceKind::Shop && Armory->Items.Num() == 10);
 	return true;
 }
 

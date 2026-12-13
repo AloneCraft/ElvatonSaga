@@ -51,6 +51,7 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() int32 CurePoison = 0;	// 消耗品：使うと全員の毒の重さをこの段だけ下げる（どくけし。DEC-209）
 	UPROPERTY() float BallDamage = 0.f;	// たま：投げて当たったときの被害の元（【仮】。DEC-223）
 	UPROPERTY() bool BallIgnoresDefense = false;	// たま：敵の守りを引かない（けむりだま。【仮】）
+	UPROPERTY() EEvsElement BallElement = EEvsElement::None;	// たま：属性（スレトのつめ＝火。敵のその属性の耐性の倍率が被害に掛かる。DEC-305）
 	UPROPERTY() float EvilMultiplier = 1.f;	// たま：邪悪の印のある敵への被害の倍率（ボアのたね 3。1 ならふつう。DEC-229）
 	UPROPERTY() float CharmDamage = 0.f;	// まもりふだ：戦闘のコマンド「たから」で使う大技の被害（【仮】。守りを引かない固定の被害。0 なら大技を持たない。DEC-229 の (14)）
 	UPROPERTY() float CharmRadiusM = 0.f;	// まもりふだ：大技が届く、主人公の周りの半径（m。【仮】）

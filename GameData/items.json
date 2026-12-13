@@ -757,6 +757,7 @@
       "healAmount": 0,
       "price": 27,
       "ballDamage": 40,
+      "ballElement": "Fire",
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0

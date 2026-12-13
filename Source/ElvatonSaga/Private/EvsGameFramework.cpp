@@ -5205,15 +5205,21 @@ bool AEvsGameMode::ThrowBallAt(int32 ForcedTargetId, FString& OutMessage, bool& 
 	TArray<EvsBall::FCandidate> Candidates;
 	TMap<int32, float> DefenseById;
 	TSet<int32> EvilIds;	// 邪悪の印のある敵（種類の番号はマスターデータの並び順。DEC-229）
+	TMap<int32, float> ElementById;	// たまの属性に対する敵の耐性の倍率（DEC-305）
 	Units->SpatialHash.ForEachInRadius(Origin, EvsBall::RangeCm, [&](const FEvsSpatialEntry& Entry, double)
 	{
 		if (Entry.Team == EEvsTeam::Enemy)
 		{
 			Candidates.Add({ Entry.UnitId, Entry.Location });
 			DefenseById.Add(Entry.UnitId, Entry.Defense);
-			if (Master->Get().UnitTypes.IsValidIndex(Entry.TypeIndex) && Master->Get().UnitTypes[Entry.TypeIndex].Evil)
+			if (Master->Get().UnitTypes.IsValidIndex(Entry.TypeIndex))
 			{
-				EvilIds.Add(Entry.UnitId);
+				const FEvsUnitTypeDef& EnemyType = Master->Get().UnitTypes[Entry.TypeIndex];
+				ElementById.Add(Entry.UnitId, EvsBall::ElementMultiplierFor(*Ball, EnemyType.ResistFire, EnemyType.ResistIce));
+				if (EnemyType.Evil)
+				{
+					EvilIds.Add(Entry.UnitId);
+				}
 			}
 		}
 	});
@@ -5241,7 +5247,7 @@ bool AEvsGameMode::ThrowBallAt(int32 ForcedTargetId, FString& OutMessage, bool& 
 		OutMessage = TEXT("たまを投げる相手がいない");
 		return false;
 	}
-	const float Damage = EvsBall::Damage(*Ball, DefenseById.FindRef(TargetId), EvilIds.Contains(TargetId));
+	const float Damage = EvsBall::Damage(*Ball, DefenseById.FindRef(TargetId), EvilIds.Contains(TargetId), ElementById.Contains(TargetId) ? ElementById.FindRef(TargetId) : 1.f);
 	if (!Units->QueueThrownBall(Origin, TargetId, Damage, EvsBall::SpeedCm, Units->GetLeaderUnitId(), Ball->BallIgnoresDefense) || !Inventory->RemoveItem(Ball->Id, 1))
 	{
 		OutMessage = TEXT("たまを投げる相手がいない");

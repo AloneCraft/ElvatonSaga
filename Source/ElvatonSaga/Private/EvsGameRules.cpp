@@ -3549,10 +3549,21 @@ int32 EvsBall::PickTarget(const FVector& Origin, const FVector2D& Forward, const
 	return BestId;
 }
 
-float EvsBall::Damage(const FEvsItemDef& Ball, float TargetDefense, bool bTargetEvil)
+float EvsBall::ElementMultiplierFor(const FEvsItemDef& Ball, float ResistFire, float ResistIce)
+{
+	switch (Ball.BallElement)
+	{
+	case EEvsElement::Fire: return FMath::Max(0.f, ResistFire);
+	case EEvsElement::Ice: return FMath::Max(0.f, ResistIce);
+	default: return 1.f;
+	}
+}
+
+float EvsBall::Damage(const FEvsItemDef& Ball, float TargetDefense, bool bTargetEvil, float ElementMultiplier)
 {
 	// 邪悪の倍率は、守りを引く前の威力に掛ける（利用者の決定 2026-12-05。DEC-236）。守りの高い邪悪な敵にも効くように。
-	const float Power = Ball.BallDamage * (bTargetEvil ? FMath::Max(1.f, Ball.EvilMultiplier) : 1.f);
+	// 属性の耐性の倍率も、守りを引く前の威力に掛ける（スレトのつめ＝火。DEC-305）。
+	const float Power = Ball.BallDamage * (bTargetEvil ? FMath::Max(1.f, Ball.EvilMultiplier) : 1.f) * FMath::Max(0.f, ElementMultiplier);
 	const float Raw = Ball.BallIgnoresDefense ? Power : Power - FMath::Max(0.f, TargetDefense) * 0.5f;
 	return FMath::Max(1.f, FMath::RoundToFloat(Raw));
 }

@@ -65,6 +65,19 @@
       "targetRadiusM": 6,
       "rewardGold": 120,
       "rewardExp": 20
+    },
+    {
+      "id": "q_raban_tribute",
+      "title": "王への献上",
+      "description": "ラバン王に、がんやくを 5 つ 献上する（報告のときに渡す）。",
+      "kind": "Collect",
+      "giver": "raban_king",
+      "targetItem": "potion",
+      "targetCount": 5,
+      "rewardGold": 0,
+      "rewardItem": "key_aka_no_tama",
+      "rewardItemCount": 1,
+      "rewardExp": 0
     }
   ]
 }
