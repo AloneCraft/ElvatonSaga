@@ -200,6 +200,13 @@
       "name": "ドロス島",
       "innPrice": 50,
       "facilities": ["Inn", "SmallTemple"]
+    },
+    {
+      "tag": 11,
+      "name": "ラバン城",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "Spring"],
+      "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
     }
   ]
 }

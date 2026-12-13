@@ -75,7 +75,7 @@ bool FEvsTownDataLoadTest::RunTest(const FString& Parameters)
 	TArray<FString> Errors;
 	TestTrue(TEXT("実際のマスターデータが読める（towns.json の検査も通る）"), TnsLoad(Data, Errors));
 	TestEqual(TEXT("読み込みの誤りは無い"), Errors.Num(), 0);
-	TestEqual(TEXT("歩ける町は 26"), Data.Towns.Towns.Num(), 26);
+	TestEqual(TEXT("歩ける町は 27"), Data.Towns.Towns.Num(), 27);
 	TestEqual(TEXT("マジックギルドの生き返らせは 1 人 50"), Data.Towns.GuildRevivePrice, 50);
 
 	auto Count = [&Data](const TCHAR* Facility)
@@ -87,7 +87,7 @@ bool FEvsTownDataLoadTest::RunTest(const FString& Parameters)
 		}
 		return Number;
 	};
-	TestEqual(TEXT("宿は全 26 町"), Count(TEXT("Inn")), 26);
+	TestEqual(TEXT("宿は全 27 町"), Count(TEXT("Inn")), 27);
 	TestEqual(TEXT("神殿と魂の保管所は 8 町"), Count(TEXT("SoulVault")), 8);
 	TestEqual(TEXT("マジックギルドは 5 町"), Count(TEXT("Guild")), 5);
 	TestEqual(TEXT("雇い場は 3 町"), Count(TEXT("Recruiter")), 3);
@@ -221,13 +221,13 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("名前が「札 N」の世界では、仮の場面の施設がそのまま残る"), Result.Services.Num(), Scenario.Num());
 	}
 
-	// (2-2) 世界の町に名前が付いている：全 26 町が合い、仮の場面の施設は使わない。
+	// (2-2) 世界の町に名前が付いている：全 27 町が合い、仮の場面の施設は使わない。
 	for (const bool bTagNames : { false })
 	{
 		const FString Label = bTagNames ? TEXT("名前が「札 N」") : TEXT("名前が原作の名前");
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, bTagNames), StartTown, Scenario);
 		TestTrue(*(Label + TEXT("：町のデータを使う")), Result.bUseTownData);
-		TestEqual(*(Label + TEXT("：26 町が合う")), Result.MatchedTowns, 26);
+		TestEqual(*(Label + TEXT("：27 町が合う")), Result.MatchedTowns, 27);
 		TestEqual(*(Label + TEXT("：飛ばした町は 0")), Result.SkippedTowns, 0);
 		TestEqual(*(Label + TEXT("：警告は無い")), Result.Warnings.Num(), 0);
 		TestFalse(*(Label + TEXT("：仮の店（shop_a）は出さない")), Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("shop_a") || S.Id == TEXT("inn_a") || S.Id == TEXT("recruit_a"); }));
@@ -253,7 +253,7 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("ドルフ") || T.Name == TEXT("ヴォルタ"); });
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
 		TestTrue(TEXT("一部が合わなくても、町のデータを使う"), Result.bUseTownData);
-		TestEqual(TEXT("合った町は 24（26 町から 2 町を除く）"), Result.MatchedTowns, 24);
+		TestEqual(TEXT("合った町は 25（27 町から 2 町を除く）"), Result.MatchedTowns, 25);
 		TestEqual(TEXT("飛ばした町は 2"), Result.SkippedTowns, 2);
 		TestEqual(TEXT("飛ばした町ごとに警告が 1 つ"), Result.Warnings.Num(), 2);
 		TestTrue(TEXT("警告が町の名前を示す"), TnsHasError(Result.Warnings, TEXT("ドルフ")) && TnsHasError(Result.Warnings, TEXT("ヴォルタ")));
@@ -412,8 +412,8 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 			TestEqual(*FString::Printf(TEXT("%s：ボアのたねは南の町だけ"), *Town.Name), TnsSells(S, Town.Tag, TEXT("item"), TEXT("ball_boa")), South.Contains(Town.Tag));
 		}
 	}
-	TestTrue(TEXT("道具屋は、道具屋のある町（23 町。アッシュの村を足した）の分だけ出る（カリュオンは町のデータに無く、アイスパレス・ヘスカ・ドロス島には道具屋が無い）"),
-		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 23);
+	TestTrue(TEXT("道具屋は、道具屋のある町（24 町。アッシュの村とラバン城を足した）の分だけ出る（カリュオンは町のデータに無く、アイスパレス・ヘスカ・ドロス島には道具屋が無い）"),
+		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 24);
 
 	// マジックギルド（5-2・5-3）。
 	struct FTnsScroll
@@ -481,7 +481,7 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 原作の命の泉と札の神官（DEC-298）：いずみはイシュとアーカサス城下の町の中に、札の神官はラムルーンの神殿にだけ出る。
+// 原作の命の泉と札の神官（DEC-298）：いずみは町の中ではイシュ・アーカサス城下・ラバン城に出る（ほかの 2 つはダンジョンの中）。札の神官はラムルーンの神殿にだけ出る。
 // 神官は、まもりふだを持っていないときだけ 1 枚くれ、使えば何度でもくれる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataSpringCharmTest, "Evs.Game.TownData.SpringCharm", EvsTownDataAcceptance::TnsFlags)
 bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
@@ -496,9 +496,11 @@ bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
 	const EvsTownData::FBuildResult Built = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, false), NAME_None, {});
 	const FEvsServiceDef* IshSpring = TnsFind(Built.Services, 15, TEXT("spring"));
 	const FEvsServiceDef* ArcasasSpring = TnsFind(Built.Services, 35, TEXT("spring"));
+	const FEvsServiceDef* RabanSpring = TnsFind(Built.Services, 11, TEXT("spring"));
 	const FEvsServiceDef* Priest = TnsFind(Built.Services, 3, TEXT("charm"));
 	TestTrue(TEXT("イシュの町の中にいずみがある"), IshSpring && IshSpring->Kind == EEvsServiceKind::Spring && IshSpring->AtTown);
 	TestTrue(TEXT("アーカサス城下の町の中にいずみがある"), ArcasasSpring && ArcasasSpring->Kind == EEvsServiceKind::Spring && ArcasasSpring->AtTown);
+	TestTrue(TEXT("ラバン城の町の中にいずみがある"), RabanSpring && RabanSpring->Kind == EEvsServiceKind::Spring && RabanSpring->AtTown);
 	TestTrue(TEXT("ラムルーンの神殿に札の神官がいる"), Priest && Priest->Kind == EEvsServiceKind::CharmPriest && Priest->Name.Contains(TEXT("神殿の神官")));
 	int32 Springs = 0, Priests = 0;
 	for (const FEvsServiceDef& Service : Built.Services)
@@ -506,7 +508,7 @@ bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
 		Springs += Service.Kind == EEvsServiceKind::Spring ? 1 : 0;
 		Priests += Service.Kind == EEvsServiceKind::CharmPriest ? 1 : 0;
 	}
-	TestEqual(TEXT("町の中のいずみは 2 つだけ（ほかの 3 つはダンジョンとラバン城）"), Springs, 2);
+	TestEqual(TEXT("町の中のいずみは 3 つだけ（イシュ・アーカサス城下・ラバン城。ほかの 2 つはダンジョン）"), Springs, 3);
 	TestEqual(TEXT("札の神官は 1 人だけ"), Priests, 1);
 
 	// 札の神官の決まり。
@@ -580,7 +582,7 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("泉ごとに歌が違う"), bSame);
 		}
 	}
-	TestEqual(TEXT("詩人は作ったいずみの数（4）だけいる"), Served.Num(), 4);
+	TestEqual(TEXT("詩人は作ったいずみの数（5）だけいる"), Served.Num(), 5);
 	return true;
 }
 

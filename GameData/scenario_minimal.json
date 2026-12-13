@@ -491,6 +491,15 @@
         "x": 3,
         "y": 0
       }
+    },
+    {
+      "id": "poet_raban",
+      "name": "詩人",
+      "nearService": "town11_spring",
+      "location": {
+        "x": 3,
+        "y": 0
+      }
     }
   ],
   "dungeons": [

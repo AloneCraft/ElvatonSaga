@@ -20,7 +20,7 @@ namespace
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / WorldId);
 	}
 
-	// 一覧の町の名前（26）。札の番号の順ではなく、名前だけ。
+	// 一覧の町の名前（28）。札の番号の順ではなく、名前だけ。
 	TArray<FString> WtnExpectedNames()
 	{
 		return {
@@ -28,7 +28,7 @@ namespace
 			TEXT("オルファン"), TEXT("ハダル"), TEXT("アルタ"), TEXT("サーラ"), TEXT("アーカサス城下"),
 			TEXT("ネレイア"), TEXT("ヴォルタ"), TEXT("カリュオン"), TEXT("アイスパレス"), TEXT("イシュ"), TEXT("シバイ"), TEXT("ラムルーン"), TEXT("トール"), TEXT("ガレリア"),
 			TEXT("ゾラ"), TEXT("ミレト"), TEXT("ヘスカ"), TEXT("ドロス島"), TEXT("ドルフ"),
-			TEXT("アッシュの村"),
+			TEXT("アッシュの村"), TEXT("ラバン城"),
 		};
 	}
 
@@ -42,7 +42,7 @@ namespace
 		{ TEXT("アイスパレス"), 907, 479 }, { TEXT("レダン"), 195, 523 }, { TEXT("モルト"), 227, 523 }, { TEXT("ケルダ"), 171, 595 },
 		{ TEXT("ウェルダ"), 331, 619 }, { TEXT("サイナス城下"), 155, 643 }, { TEXT("アッシュの村"), 691, 651 }, { TEXT("アーカサス城下"), 579, 739 },
 		{ TEXT("ミレト"), 795, 779 }, { TEXT("ネヴァ"), 147, 795 }, { TEXT("ドロス島"), 907, 819 }, { TEXT("ゾラ"), 819, 823 },
-		{ TEXT("ドルフ"), 323, 831 }, { TEXT("ヘスカ"), 875, 867 }, { TEXT("オケアノス"), 139, 883 },
+		{ TEXT("ドルフ"), 323, 831 }, { TEXT("ヘスカ"), 875, 867 }, { TEXT("オケアノス"), 139, 883 }, { TEXT("ラバン城"), 371, 116 },
 	};
 	constexpr double WtnLabelGapMaxM = 400.0;	// 札の位置から町までの、ふつうの上限
 	// 上限を超えてよい町（元の地図の札の位置が、アレンジした地形では山・水の上や、ほかの町に近すぎるため、近くの立地へ寄せた町）。値はその町の上限［m］。
@@ -75,7 +75,7 @@ bool FEvsWtnW1ListTest::RunTest(const FString& Parameters)
 	Names.Sort();
 	TArray<FString> Expected = WtnExpectedNames();
 	Expected.Sort();
-	TestEqual(TEXT("町の数が一覧どおり（27）"), Names.Num(), 27);
+	TestEqual(TEXT("町の数が一覧どおり（28）"), Names.Num(), 28);
 	TestEqual(TEXT("町の数が名前の一覧と同じ"), Names.Num(), Expected.Num());
 	TestEqual(TEXT("町の名前の組が一覧どおり"), Names, Expected);
 

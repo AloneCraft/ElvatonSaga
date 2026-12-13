@@ -1,0 +1,13 @@
+{
+  "id": "ev_poet_raban",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "poet_raban"
+  },
+  "do": [
+    { "flag": "story.fau_song_5" },
+    { "say": "l1", "text": "いずみの ほとりで 休む 勇者よ" },
+    { "say": "l2", "text": "ファウは いまも あなたを 見守っている" },
+    { "say": "l3", "text": "（ほかの いずみでは べつの 歌を うたうと いう）" }
+  ]
+}
