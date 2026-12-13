@@ -113,6 +113,7 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		if (Obj->TryGetNumberField(TEXT("modules"), N)) { Entry.Modules = static_cast<int32>(N); }
 		if (Obj->TryGetNumberField(TEXT("extraChests"), N)) { Entry.ExtraChests = static_cast<int32>(N); }
 		Obj->TryGetBoolField(TEXT("spring"), Entry.bSpring);
+		Obj->TryGetBoolField(TEXT("peaceful"), Entry.bPeaceful);
 		const TSharedPtr<FJsonObject>* At = nullptr;
 		if (Obj->TryGetObjectField(TEXT("at"), At))
 		{
@@ -338,7 +339,7 @@ void EvsDungeonPlacement::Fill(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanE
 	const int32 MaxCount = EnemyTier ? FMath::Min(EnemyTier->MaxCount, Rules.GroupMaxCount) : Rules.GroupMaxCount;
 	for (const EvsDungeon::FSpot& Spot : Spots)
 	{
-		if (Spot.Number == 1 || Dungeon.EnemyGroups.Num() >= Rules.MaxGroups)
+		if (Entry.bPeaceful || Spot.Number == 1 || Dungeon.EnemyGroups.Num() >= Rules.MaxGroups)
 		{
 			continue;
 		}
@@ -378,10 +379,10 @@ bool EvsDungeonPlacement::SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D&
 
 FEvsDungeonPlacementResult EvsDungeonPlacement::Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TFunctionRef<double(double, double)> HeightM,
 	const FEvsDungeonPlacementRules& Rules, const FEvsEnemyPlacementRules& EnemyRules, const FEvsChestPlacementRules& ChestRules,
-	const TMap<FString, FEvsDungeonLayout>& Layouts)
+	const TMap<FString, FEvsDungeonLayout>& Layouts, const TArray<FBox2D>& InitialTaken)
 {
 	FEvsDungeonPlacementResult Result;
-	TArray<FBox2D> Taken;
+	TArray<FBox2D> Taken = InitialTaken;
 	for (const FEvsDungeonPlanEntry& Entry : Rules.Dungeons)
 	{
 		const FEvsDungeonLayout* Source = Layouts.Find(Entry.Key);

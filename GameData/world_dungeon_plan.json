@@ -352,6 +352,22 @@
       "modules": 4,
       "equipment": [],
       "extraChests": 2
+    },
+    {
+      "key": "raban_2f",
+      "spring": true,
+      "peaceful": true,
+      "name": "ラバン城の2階",
+      "kind": "tower",
+      "tier": 3,
+      "at": {
+        "x": 2900,
+        "y": 250
+      },
+      "where": "ラバン城（DEC-306。原作の「ラバン城の 2 階のいずみ」。平和な城なので敵はいない）",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
     }
   ]
 }

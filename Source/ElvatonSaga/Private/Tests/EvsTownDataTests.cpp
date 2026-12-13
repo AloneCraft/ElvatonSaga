@@ -481,7 +481,7 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 原作の命の泉と札の神官（DEC-298）：いずみは町の中ではイシュ・アーカサス城下・ガレリア・ラバン城に出る（ほかの 2 つはダンジョンの中）。札の神官はラムルーンの神殿にだけ出る。
+// 原作の命の泉と札の神官（DEC-298）：いずみは町の中ではイシュ・アーカサス城下・ガレリアに出る（ほかの 3 つはダンジョンの中。ラバン城のいずみは 2 階。DEC-306）。札の神官はラムルーンの神殿にだけ出る。
 // 神官は、まもりふだを持っていないときだけ 1 枚くれ、使えば何度でもくれる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataSpringCharmTest, "Evs.Game.TownData.SpringCharm", EvsTownDataAcceptance::TnsFlags)
 bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
@@ -501,7 +501,7 @@ bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
 	const FEvsServiceDef* Priest = TnsFind(Built.Services, 3, TEXT("charm"));
 	TestTrue(TEXT("イシュの町の中にいずみがある"), IshSpring && IshSpring->Kind == EEvsServiceKind::Spring && IshSpring->AtTown);
 	TestTrue(TEXT("アーカサス城下の町の中にいずみがある"), ArcasasSpring && ArcasasSpring->Kind == EEvsServiceKind::Spring && ArcasasSpring->AtTown);
-	TestTrue(TEXT("ラバン城の町の中にいずみがある"), RabanSpring && RabanSpring->Kind == EEvsServiceKind::Spring && RabanSpring->AtTown);
+	TestTrue(TEXT("ラバン城の町の中にいずみは無い（2 階にある。DEC-306）"), RabanSpring == nullptr);
 	TestTrue(TEXT("ガレリアの町の中にいずみがある（原作のパラメキア）"), GarSpring && GarSpring->Kind == EEvsServiceKind::Spring && GarSpring->AtTown);
 	TestTrue(TEXT("ラムルーンの神殿に札の神官がいる"), Priest && Priest->Kind == EEvsServiceKind::CharmPriest && Priest->Name.Contains(TEXT("神殿の神官")));
 	int32 Springs = 0, Priests = 0;
@@ -510,7 +510,7 @@ bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
 		Springs += Service.Kind == EEvsServiceKind::Spring ? 1 : 0;
 		Priests += Service.Kind == EEvsServiceKind::CharmPriest ? 1 : 0;
 	}
-	TestEqual(TEXT("町の中のいずみは 4 つだけ（イシュ・アーカサス城下・ガレリア・ラバン城。ほかの 2 つはダンジョン）"), Springs, 4);
+	TestEqual(TEXT("町の中のいずみは 3 つだけ（イシュ・アーカサス城下・ガレリア。ほかの 3 つはダンジョンの中）"), Springs, 3);
 	TestEqual(TEXT("札の神官は 1 人だけ"), Priests, 1);
 
 	// 札の神官の決まり。
@@ -555,6 +555,7 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 	// ダンジョンのいずみの ID は、ゲームが「dungeon_<表の名前>_spring」で作る。
 	SpringIds.Add(TEXT("dungeon_icepalace_cave_spring"));
 	SpringIds.Add(TEXT("dungeon_gorgon_maze_spring"));
+	SpringIds.Add(TEXT("dungeon_raban_2f_spring"));	// ラバン城の 2 階（DEC-306）
 
 	TSet<FName> Served;
 	TSet<FString> Songs;

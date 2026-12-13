@@ -494,7 +494,7 @@
     {
       "id": "poet_raban",
       "name": "詩人",
-      "nearService": "town11_spring",
+      "nearService": "dungeon_raban_2f_spring",
       "location": {
         "x": 3,
         "y": 0
@@ -539,7 +539,7 @@
     {
       "id": "raban_04",
       "name": "近衛の騎士",
-      "nearService": "town11_spring",
+      "nearService": "town11_inn",
       "location": {
         "x": 2.9,
         "y": -4.1
@@ -575,7 +575,7 @@
     {
       "id": "raban_08",
       "name": "庭師",
-      "nearService": "town11_spring",
+      "nearService": "town11_inn",
       "location": {
         "x": 6.5,
         "y": -0.3
@@ -611,7 +611,7 @@
     {
       "id": "raban_12",
       "name": "商人",
-      "nearService": "town11_spring",
+      "nearService": "town11_inn",
       "location": {
         "x": 5.2,
         "y": 6.0
@@ -647,7 +647,7 @@
     {
       "id": "raban_16",
       "name": "子ども",
-      "nearService": "town11_spring",
+      "nearService": "town11_inn",
       "location": {
         "x": -1.8,
         "y": 9.3
@@ -683,7 +683,7 @@
     {
       "id": "raban_20",
       "name": "見張り台の兵",
-      "nearService": "town11_spring",
+      "nearService": "town11_inn",
       "location": {
         "x": -9.8,
         "y": 5.0
@@ -719,7 +719,7 @@
     {
       "id": "raban_24",
       "name": "鍛冶屋の弟子",
-      "nearService": "town11_spring",
+      "nearService": "town11_inn",
       "location": {
         "x": -11.3,
         "y": -5.3

@@ -107,7 +107,7 @@ namespace
 	}
 }
 
-// 置き方の表：本物の表は 18 のダンジョンを持ち、装備は items.json に、段は敵と宝箱の表にある。形の違う表は断る。
+// 置き方の表：本物の表は 19 のダンジョンを持ち（原作の洞窟・塔 18 とラバン城の 2 階。DEC-306）、装備は items.json に、段は敵と宝箱の表にある。形の違う表は断る。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpRulesTest, "Evs.Core.DungeonPlacement.Rules", EdpFlags)
 bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 {
@@ -117,7 +117,7 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("ダンジョンは 18（利用者の決定「原作の洞窟・塔も足す」）"), Rules.Dungeons.Num(), 18);
+	TestEqual(TEXT("ダンジョンは 19（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階）"), Rules.Dungeons.Num(), 19);
 	FEvsEnemyPlacementRules EnemyRules;
 	FEvsChestPlacementRules ChestRules;
 	TestTrue(TEXT("敵の表を読める"), EvsEnemyPlacement::ReadRules(EvsEnemyPlacement::DefaultRulesPath(), EnemyRules, Error));
@@ -403,8 +403,10 @@ bool FEvsEdpSpringTest::RunTest(const FString& Parameters)
 		}
 	}
 	Keys.Sort();
-	TestEqual(TEXT("いずみがあるのは 2 つ"), Keys.Num(), 2);
-	TestTrue(TEXT("アイスパレスの洞窟とゴルゴンの迷宮"), Keys.Contains(TEXT("icepalace_cave")) && Keys.Contains(TEXT("gorgon_maze")));
+	TestEqual(TEXT("いずみがあるのは 3 つ"), Keys.Num(), 3);
+	TestTrue(TEXT("アイスパレスの洞窟・ゴルゴンの迷宮・ラバン城の 2 階"), Keys.Contains(TEXT("icepalace_cave")) && Keys.Contains(TEXT("gorgon_maze")) && Keys.Contains(TEXT("raban_2f")));
+	const FEvsDungeonPlanEntry* RabanPlan = Rules.Find(TEXT("raban_2f"));
+	TestTrue(TEXT("ラバン城の 2 階は平和（敵の群れを置かない）"), RabanPlan && RabanPlan->bPeaceful);
 	FEvsWorldDoc Doc;
 	TArray<FString> Errors;
 	if (!TestTrue(TEXT("W1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), Doc, Errors)))
@@ -416,6 +418,57 @@ bool FEvsEdpSpringTest::RunTest(const FString& Parameters)
 		const FEvsWorldDungeon* Found = Doc.Dungeons.Dungeons.FindByPredicate([&Key](const FEvsWorldDungeon& D) { return D.Key == Key; });
 		FVector2D AtM;
 		TestTrue(Key + TEXT(" が W1 にあり、いずみを置く空いた部屋がある"), Found && EvsDungeonPlacement::SpringSpot(*Found, AtM));
+	}
+	return true;
+}
+
+// ダンジョンを足すだけのときの置き方（DEC-306）：すでにあるダンジョンの長方形からもすき間をあけ、"peaceful" の案には敵の群れを置かない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpAppendTest, "Evs.Core.DungeonPlacement.Append", EdpFlags)
+bool FEvsEdpAppendTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	if (!TestTrue(TEXT("試験の表を読める：") + Error, EvsDungeonPlacement::ParseRules(EdpRulesJson, Rules, Error)))
+	{
+		return false;
+	}
+	FEvsEnemyPlacementRules EnemyRules;
+	FEvsChestPlacementRules ChestRules;
+	EdpSideRules(EnemyRules, ChestRules);
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	EdpWorld(Doc, Plan);
+	TMap<FString, FEvsDungeonLayout> Layouts;
+	Layouts.Add(TEXT("one"), EdpLayout());
+	Layouts.Add(TEXT("two"), EdpLayout());
+	const auto Flat = [](double, double) { return 20.0; };
+	const FEvsDungeonPlacementResult Base = EvsDungeonPlacement::Place(Doc, Plan, Flat, Rules, EnemyRules, ChestRules, Layouts);
+	if (!TestEqual(TEXT("ふつうに置くと 2 つとも置ける"), Base.Dungeons.Num(), 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("ふつうの洞窟には敵の群れがいる"), Base.Dungeons[0].EnemyGroups.Num() > 0);
+
+	// 「two」だけを、「one」がすでに置いてあるものとして足す：one の長方形から 32m のすき間をあける。
+	FEvsDungeonPlacementRules OnlyTwo = Rules;
+	OnlyTwo.Dungeons.RemoveAll([](const FEvsDungeonPlanEntry& E) { return E.Key != TEXT("two"); });
+	TArray<FBox2D> Existing;
+	Existing.Add(EdpBox(Base.Dungeons[0].Layout));
+	const FEvsDungeonPlacementResult Added = EvsDungeonPlacement::Place(Doc, Plan, Flat, OnlyTwo, EnemyRules, ChestRules, Layouts, Existing);
+	if (!TestEqual(TEXT("足すものだけが置かれる"), Added.Dungeons.Num(), 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("足したのは two"), Added.Dungeons[0].Key, FString(TEXT("two")));
+	TestTrue(TEXT("すでにあるダンジョンから 32m のすき間をあける"), !EdpBox(Added.Dungeons[0].Layout).ExpandBy(32.0 - 0.01).Intersect(Existing[0]));
+
+	// peaceful：敵の群れを置かない。
+	FEvsDungeonPlacementRules Peaceful = Rules;
+	for (FEvsDungeonPlanEntry& E : Peaceful.Dungeons) { E.bPeaceful = true; }
+	const FEvsDungeonPlacementResult Calm = EvsDungeonPlacement::Place(Doc, Plan, Flat, Peaceful, EnemyRules, ChestRules, Layouts);
+	for (const FEvsWorldDungeon& D : Calm.Dungeons)
+	{
+		TestEqual(D.Key + TEXT(" は平和なので敵の群れが無い"), D.EnemyGroups.Num(), 0);
 	}
 	return true;
 }

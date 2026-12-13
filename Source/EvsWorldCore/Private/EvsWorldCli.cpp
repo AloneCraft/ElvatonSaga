@@ -740,7 +740,30 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		{
 			return Fail(2, RulesError);
 		}
-		if (Doc.Dungeons.Dungeons.Num() > 0 && !Args.Contains(TEXT("replace")))
+		// only=<キー,…>：表のうちそのキーのダンジョンだけを、いまあるダンジョンを置き直さずに足す（宝箱の ID が変わらない。DEC-306）。
+		const bool bOnly = Args.Contains(TEXT("only"));
+		TArray<FBox2D> ExistingBoxes;
+		if (bOnly)
+		{
+			TArray<FString> OnlyKeys;
+			Args.FindRef(TEXT("only")).ParseIntoArray(OnlyKeys, TEXT(","), true);
+			Rules.Dungeons.RemoveAll([&OnlyKeys](const FEvsDungeonPlanEntry& E) { return !OnlyKeys.Contains(E.Key); });
+			if (Rules.Dungeons.Num() != OnlyKeys.Num())
+			{
+				return Fail(2, TEXT("only に指定したキーが、置き方の表に無いか、重なっています"));
+			}
+			for (const FEvsWorldDungeon& Existing : Doc.Dungeons.Dungeons)
+			{
+				if (OnlyKeys.Contains(Existing.Key))
+				{
+					return Fail(2, FString::Printf(TEXT("ダンジョン %s はすでにあります。足すだけのときは、まだ無いキーを指定してください"), *Existing.Key));
+				}
+				const FVector2D Center = EvsDungeon::BoundsCenterM(Existing.Layout);
+				const FVector2D Half = EvsDungeon::BoundsHalfSizeM(Existing.Layout);
+				ExistingBoxes.Add(FBox2D(Center - Half, Center + Half));
+			}
+		}
+		if (!bOnly && Doc.Dungeons.Dungeons.Num() > 0 && !Args.Contains(TEXT("replace")))
 		{
 			return Fail(2, FString::Printf(TEXT("世界 %s にはダンジョンが %d あります。置き直すときは replace を付けてください"), *WorldId, Doc.Dungeons.Dungeons.Num()));
 		}
@@ -767,12 +790,15 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 				AddSkip(Entry.Key, TEXT("並びを作れない：") + MakeError);
 			}
 		}
-		EvsWorldEdit::ClearDungeons(Doc);
+		if (!bOnly)
+		{
+			EvsWorldEdit::ClearDungeons(Doc);
+		}
 		FEvsGenPlan Plan;
 		FEvsWorldDoc Completed = Doc;
 		EvsWorldComplete::CompleteAndPlan(Completed, Plan);
 		const FEvsGenTerrain Final(Completed.MakeTerrainSampler(), Plan);
-		const FEvsDungeonPlacementResult Placed = EvsDungeonPlacement::Place(Completed, Plan, [&Final](double X, double Y) { return Final.HeightM(X, Y); }, Rules, EnemyRules, ChestRules, Layouts);
+		const FEvsDungeonPlacementResult Placed = EvsDungeonPlacement::Place(Completed, Plan, [&Final](double X, double Y) { return Final.HeightM(X, Y); }, Rules, EnemyRules, ChestRules, Layouts, ExistingBoxes);
 		for (const FEvsEnemyPlacementSkip& S : Placed.Skipped)
 		{
 			if (!Layouts.Contains(S.Where))

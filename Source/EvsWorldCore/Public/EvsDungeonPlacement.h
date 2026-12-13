@@ -23,6 +23,7 @@ struct EVSWORLDCORE_API FEvsDungeonPlanEntry
 	int32 Modules = 4;			// WFC の部品の数（東西・南北とも）
 	TArray<TArray<FEvsWorldChestItem>> Equipment;	// 決まった中身の宝箱（1 つが 1 つの宝箱）
 	int32 ExtraChests = 1;		// 消耗品の宝箱の数（中身は宝箱の表の段から選ぶ）
+	bool bPeaceful = false;		// 敵の群れを置かない（平和な城の 2 階など。"peaceful": true。DEC-306）
 	bool bSpring = false;		// 中にいずみ（原作の命の泉）があるか（"spring": true。DEC-298）
 };
 
@@ -81,5 +82,6 @@ namespace EvsDungeonPlacement
 	// 表の順に、並び（Key → WFC で作った並び。OriginM はどこでもよい）を置き、中身を決める。並びの無い案は飛ばす。
 	EVSWORLDCORE_API FEvsDungeonPlacementResult Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TFunctionRef<double(double, double)> HeightM,
 		const FEvsDungeonPlacementRules& Rules, const FEvsEnemyPlacementRules& EnemyRules, const FEvsChestPlacementRules& ChestRules,
-		const TMap<FString, FEvsDungeonLayout>& Layouts);
+		const TMap<FString, FEvsDungeonLayout>& Layouts, const TArray<FBox2D>& InitialTaken = TArray<FBox2D>());
+	// InitialTaken：すでに置いてあるダンジョンの長方形。足すだけのとき（placeDungeons の only）、これらからも GapM 離す（DEC-306）。
 }
