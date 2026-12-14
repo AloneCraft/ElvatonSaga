@@ -922,6 +922,51 @@
         "y": -68.5
       },
       "town": "TWN-000801"
+    },
+    {
+      "id": "ch02_king",
+      "name": "サイナス王",
+      "location": {
+        "x": 4.151,
+        "y": -95.0
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch02_scribe",
+      "name": "書記",
+      "location": {
+        "x": 9.5,
+        "y": -93.0
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch02_ena",
+      "name": "陶工エナ",
+      "location": {
+        "x": 44,
+        "y": -29
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch02_bridgekeeper",
+      "name": "橋番",
+      "location": {
+        "x": 33,
+        "y": 18
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch02_noban",
+      "name": "大神官ノバン",
+      "location": {
+        "x": 4,
+        "y": 6
+      },
+      "town": "TWN-000801"
     }
   ],
   "dungeons": [

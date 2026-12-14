@@ -4543,11 +4543,38 @@ bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
 	++Progress->ChapterStep;
 	UE_LOG(LogEvsGame, Display, TEXT("章 %s の手順 %d を済ませました"), *Chapter->Id.ToString(), Progress->ChapterStep);
 	ShowScene(Step.Scene);
-	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	// 時刻を送る（「その日の夜」「翌朝」）。空と明るさは時刻の仕組みが合わせる。
+	if (Step.NextDay)
 	{
-		Notice->Post(Chapter->Steps.IsValidIndex(Progress->ChapterStep)
-			? FString::Printf(TEXT("目的：%s"), *Chapter->Steps[Progress->ChapterStep].Goal)
-			: FString::Printf(TEXT("第 %d 章「%s」おわり"), Chapter->Number, *Chapter->Title));
+		++Progress->DayIndex;
+	}
+	if (Step.SetHours >= 0.0)
+	{
+		if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
+		{
+			Time->SetHours(Step.SetHours);
+		}
+		else
+		{
+			Progress->TimeOfDayHours = Step.SetHours;
+		}
+	}
+	UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this);
+	if (Chapter->Steps.IsValidIndex(Progress->ChapterStep))
+	{
+		if (Notice) { Notice->Post(FString::Printf(TEXT("目的：%s"), *Chapter->Steps[Progress->ChapterStep].Goal)); }
+		return true;
+	}
+	if (Notice) { Notice->Post(FString::Printf(TEXT("第 %d 章「%s」おわり"), Chapter->Number, *Chapter->Title)); }
+	// 次の章があれば、その最初の手順へ進む（無ければ、終えた章の終わりの文を出したまま）。
+	if (const FEvsChapterDef* NextChapter = EvsChapter::Next(Master->Get().Chapters, Chapter->Id))
+	{
+		Progress->ChapterId = NextChapter->Id;
+		Progress->ChapterStep = 0;
+		if (Notice && NextChapter->Steps.Num() > 0)
+		{
+			Notice->Post(FString::Printf(TEXT("第 %d 章「%s」　目的：%s"), NextChapter->Number, *NextChapter->Title, *NextChapter->Steps[0].Goal));
+		}
 	}
 	return true;
 }

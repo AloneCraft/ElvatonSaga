@@ -116,6 +116,23 @@ bool FEvsCastleW1Test::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("計画の種類も城"), Gen->Type == EEvsBuildingType::Castle);
 
+	// 第 2 章の「古い橋」（GameData/chapters.json の ch02 の手順 3。町の中心から (33, 14.3)）の近くに、計画の橋がある。
+	{
+		const FVector2D TownCenterM = Gen->WorldPosM - FVector2D(4.151, -85.6);	// 町の向きは 0 度（城の手置きの位置から戻す）
+		const FVector2D OldBridgeM = TownCenterM + FVector2D(33.0, 14.3);
+		double Nearest = TNumericLimits<double>::Max();
+		for (const FEvsGenBridge& Bridge : Plan.Bridges)
+		{
+			const FVector2D Mid = (Bridge.StartM + Bridge.EndM) * 0.5;
+			if (FVector2D::Distance(Mid, TownCenterM) < 150.0)
+			{
+				AddInfo(FString::Printf(TEXT("サイナス城下の橋：中ほど (%.1f, %.1f)（町の中心から）"), Mid.X - TownCenterM.X, Mid.Y - TownCenterM.Y));
+			}
+			Nearest = FMath::Min(Nearest, FVector2D::Distance(Mid, OldBridgeM));
+		}
+		TestTrue(FString::Printf(TEXT("第 2 章の古い橋の場所に橋がある（最短 %.1fm）"), Nearest), Nearest <= 8.0);
+	}
+
 	// 川から十分離れている（底面の外接円の半径 + 川幅の半分より遠い）。
 	const double Reach = 0.5 * FMath::Sqrt(Gen->SizeM.X * Gen->SizeM.X + Gen->SizeM.Y * Gen->SizeM.Y);
 	for (const FEvsRiverDef& River : Doc.Sketch.Rivers)

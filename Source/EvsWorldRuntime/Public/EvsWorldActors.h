@@ -52,6 +52,7 @@ namespace EvsCastle
 	inline constexpr int32 StairSteps = 8;
 	inline constexpr double StepRiseM = 0.3;		// 1 段の高さ。階段の上（城門の床）は 2.4m
 	inline constexpr double GateHalfWidthM = 2.5;
+	inline constexpr double StairHalfWidthM = 5.0;	// 階段の幅の半分（幅 10m）
 	inline constexpr double GateHeightM = 5.0;
 }
 

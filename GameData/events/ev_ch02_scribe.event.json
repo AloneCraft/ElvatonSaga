@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch02_scribe",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch02_scribe"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "chapter:ch02.1", "do": [
+          { "say": "l1", "text": "王がお待ちです。前へどうぞ。" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "名簿の控えは、パンを焼く者に回しました。" }
+        ] }
+      ]
+    }
+  ]
+}

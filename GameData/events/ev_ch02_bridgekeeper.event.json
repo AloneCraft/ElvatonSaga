@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch02_bridgekeeper",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch02_bridgekeeper"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "chapter:ch02.3", "do": [
+          { "say": "l1", "text": "こっちだ、急いでくれ。" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "【仮】橋は、わしが見ている。" }
+        ] }
+      ]
+    }
+  ]
+}

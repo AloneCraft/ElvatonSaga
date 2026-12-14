@@ -31,6 +31,10 @@ struct ELVATONSAGA_API FEvsChapterStepDef
 	UPROPERTY() bool World = false;
 	UPROPERTY() double RadiusM = 0.0;		// 0 なら場所を使わない
 	UPROPERTY() TArray<FEvsChapterLineDef> Scene;
+	// 済んだとき、ゲームの中の時刻を送る（脚本の「その日の夜」「翌朝」。DEC-318 の (6)）。
+	// setHours が 0 以上ならその時刻（0〜24 未満）にし、nextDay が真なら日を 1 つ進める。
+	UPROPERTY() double SetHours = -1.0;
+	UPROPERTY() bool NextDay = false;
 };
 
 USTRUCT()
@@ -65,6 +69,8 @@ namespace EvsChapter
 	ELVATONSAGA_API bool Validate(const FEvsChapterFile& File, const TSet<FName>& StoryFlags, TArray<FString>& OutErrors);
 
 	ELVATONSAGA_API const FEvsChapterDef* Find(const FEvsChapterFile& File, FName ChapterId);
+	// 並びで次の章（最後の章なら nullptr）。章を終えたら、ゲームは次の章の最初の手順へ進む。
+	ELVATONSAGA_API const FEvsChapterDef* Next(const FEvsChapterFile& File, FName ChapterId);
 
 	// 手順が済んだか。HeroM は主人公の位置（m）、TownCenterM は章の町の中心（町が無ければ bHasTown を偽に）。
 	ELVATONSAGA_API bool IsStepDone(const FEvsChapterStepDef& Step, TFunctionRef<bool(FName)> HasFlag, const FVector2D& HeroM, const FVector2D& TownCenterM, bool bHasTown);

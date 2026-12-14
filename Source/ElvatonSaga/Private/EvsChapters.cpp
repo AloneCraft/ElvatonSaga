@@ -34,6 +34,10 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 			{
 				OutErrors.Add(Where + TEXT(" は、印（flags）か場所（place と radiusM）のどちらか一方で済むようにしてください"));
 			}
+			if (Step.SetHours >= 24.0 || (Step.SetHours < 0.0 && Step.SetHours != -1.0))
+			{
+				OutErrors.Add(Where + TEXT(" の時刻（setHours）は 0 以上 24 未満にしてください（送らないなら書かない）"));
+			}
 			if (Step.RadiusM < 0.0)
 			{
 				OutErrors.Add(Where + TEXT(" の半径（radiusM）が負です"));
@@ -68,6 +72,12 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 const FEvsChapterDef* EvsChapter::Find(const FEvsChapterFile& File, FName ChapterId)
 {
 	return File.Chapters.FindByPredicate([ChapterId](const FEvsChapterDef& Chapter) { return Chapter.Id == ChapterId; });
+}
+
+const FEvsChapterDef* EvsChapter::Next(const FEvsChapterFile& File, FName ChapterId)
+{
+	const int32 Index = File.Chapters.IndexOfByPredicate([ChapterId](const FEvsChapterDef& Chapter) { return Chapter.Id == ChapterId; });
+	return Index != INDEX_NONE && File.Chapters.IsValidIndex(Index + 1) ? &File.Chapters[Index + 1] : nullptr;
 }
 
 bool EvsChapter::PlaceWorldM(const FEvsChapterStepDef& Step, const FVector2D& TownCenterM, bool bHasTown, FVector2D& OutM)

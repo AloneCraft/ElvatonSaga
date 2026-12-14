@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch02_ena",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch02_ena"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "chapter:ch02.2", "do": [
+          { "say": "l1", "text": "遅かったね。椀を降ろすの、手伝って。" },
+          { "flag": "story.ch02_ena" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "【仮】窯の火は落とせない。北の家は、あたしが見てくる。" }
+        ] }
+      ]
+    }
+  ]
+}

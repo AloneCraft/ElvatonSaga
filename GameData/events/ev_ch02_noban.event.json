@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch02_noban",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch02_noban"
+  },
+  "do": [
+    { "say": "l1", "text": "【仮】霧が出る前に、合図の届く所を確かめたい。" }
+  ]
+}

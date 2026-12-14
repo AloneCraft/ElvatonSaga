@@ -992,6 +992,45 @@ int32 EvsWorldApplier::WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc)
 			}
 		}
 	}
+	// 城の石段と床（DEC-318）：人は城の中の床の上を歩く（王と書記が城の中に立つ。仲間も床に埋まらない）。
+	// 本体（正面から StairLengthM より奥）は床の高さ、石段は段ごとの高さ、石段の脇は地面のまま。
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		if (Building.Type != EEvsBuildingType::Castle)
+		{
+			continue;
+		}
+		const double BaseZ = Building.bHasPad ? Building.PadHeightM : Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y);
+		const double Yaw = FMath::DegreesToRadians(Building.WorldYawDeg);
+		const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D Side(-Front.Y, Front.X);
+		const double HX = Building.SizeM.X * 0.5;
+		const double HY = Building.SizeM.Y * 0.5;
+		const double KeepFront = HX - EvsCastle::StairLengthM;
+		const double Reach = FMath::Sqrt(HX * HX + HY * HY);
+		for (int32 Y = FMath::Max(0, FMath::FloorToInt32((Building.WorldPosM.Y - Reach + Half) / Cell)); Y <= FMath::Min(N - 1, FMath::CeilToInt32((Building.WorldPosM.Y + Reach + Half) / Cell)); ++Y)
+		{
+			for (int32 X = FMath::Max(0, FMath::FloorToInt32((Building.WorldPosM.X - Reach + Half) / Cell)); X <= FMath::Min(N - 1, FMath::CeilToInt32((Building.WorldPosM.X + Reach + Half) / Cell)); ++X)
+			{
+				const FVector2D P = FVector2D(-Half + X * Cell, -Half + Y * Cell) - Building.WorldPosM;
+				const double T = FVector2D::DotProduct(P, Front);
+				const double S = FMath::Abs(FVector2D::DotProduct(P, Side));
+				if (T < -HX || T > HX || S > HY)
+				{
+					continue;
+				}
+				if (T <= KeepFront)
+				{
+					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + EvsCastle::StairSteps * EvsCastle::StepRiseM);
+				}
+				else if (S <= EvsCastle::StairHalfWidthM)
+				{
+					const int32 Step = FMath::Clamp(FMath::CeilToInt32(HX - T), 1, EvsCastle::StairSteps);
+					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + Step * EvsCastle::StepRiseM);
+				}
+			}
+		}
+	}
 	Info->RegisterWithGroundSubsystem();
 	UE_LOG(LogEvsEditor, Display, TEXT("歩く面の高さの表を書きました：%d × %d 点（%.1fm 升目）、%.1f 秒"), N, N, Cell, FPlatformTime::Seconds() - Start);
 	return N * N;

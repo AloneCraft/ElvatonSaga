@@ -502,7 +502,7 @@ void AEvsGeneratedActor::BuildCastle(const FVector& SizeM, const FLinearColor& C
 	const double Podium = EvsCastle::StairSteps * EvsCastle::StepRiseM;	// 本体の床の高さ（階段の上と同じ）
 	const double Wall = 1.0;	// 城の壁は厚い
 	const double RoofBottom = Top - 4.0;
-	const double StairHalf = 5.0;	// 階段の幅の半分（幅 10m）
+	const double StairHalf = EvsCastle::StairHalfWidthM;
 	const double TowerSize = 6.0;
 
 	FDynamicMesh3 Mesh;

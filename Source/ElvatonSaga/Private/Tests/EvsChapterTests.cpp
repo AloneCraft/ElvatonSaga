@@ -1,4 +1,4 @@
-// 物語の章（DEC-318）の試験：章のデータ・決まり・第 1 章を最初から最後まで進める流れ・古い保存。
+// 物語の章（DEC-318）の試験：章のデータ・決まり・第 1 章と第 2 章を最初から最後まで進める流れ・古い保存。
 
 #include "Misc/AutomationTest.h"
 
@@ -17,9 +17,10 @@ namespace
 {
 	const EAutomationTestFlags ChpFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
 	const FName ChpCh01(TEXT("ch01"));
+	const FName ChpCh02(TEXT("ch02"));
 
 	// 世界 W1 のサイナス城下（章の町）の中心と、城の階段の下の点（m）を、正本の町のファイルから読む。
-	bool ChpReadTown(FVector2D& OutCenterM, FVector2D& OutCastleFootM, bool& bOutHasCastle)
+	bool ChpReadTown(FVector2D& OutCenterM, FVector2D& OutCastleFootM, bool& bOutHasCastle, FVector2D* OutCastleCenterM = nullptr, double* OutCastleYawDeg = nullptr)
 	{
 		FString Text;
 		if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectDir() / TEXT("WorldData/W1/towns/TWN-000801.json"))))
@@ -43,6 +44,8 @@ namespace
 				const double Yaw = FMath::DegreesToRadians(Building->GetNumberField(TEXT("localYawDeg")));
 				// 城の奥行は 30m（EvsWorldDocOps::BuildingSizeM）。正面の縁から外へ 1.5m が階段の下。
 				OutCastleFootM = FVector2D(Local->GetNumberField(TEXT("x")), Local->GetNumberField(TEXT("y"))) + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (15.0 + 1.5);
+				if (OutCastleCenterM) { *OutCastleCenterM = FVector2D(Local->GetNumberField(TEXT("x")), Local->GetNumberField(TEXT("y"))); }
+				if (OutCastleYawDeg) { *OutCastleYawDeg = Building->GetNumberField(TEXT("localYawDeg")); }
 				bOutHasCastle = true;
 			}
 		}
@@ -170,6 +173,20 @@ bool FEvsChapterRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("前の章にいれば、後の章の条件は偽"), EvsChapter::AtLeast(File, TEXT("ca"), 2, TEXT("cb"), 1));
 	TestFalse(TEXT("知らない章の条件は偽"), EvsChapter::AtLeast(File, TEXT("ca"), 0, TEXT("cz"), 1));
 
+	TestTrue(TEXT("次の章は並びの次"), EvsChapter::Next(File, TEXT("ca")) == &File.Chapters[1]);
+	TestNull(TEXT("最後の章の次は無い"), EvsChapter::Next(File, TEXT("cb")));
+	TestNull(TEXT("知らない章の次は無い"), EvsChapter::Next(File, TEXT("cz")));
+	{
+		FEvsChapterFile Bad = File;
+		Bad.Chapters[0].Steps[1].SetHours = 24.0;
+		TArray<FString> BadErrors;
+		TestFalse(TEXT("24 時は断る"), EvsChapter::Validate(Bad, {}, BadErrors));
+		TestTrue(TEXT("時刻の誤りを名指しする"), BadErrors.ContainsByPredicate([](const FString& E) { return E.Contains(TEXT("setHours")); }));
+		Bad.Chapters[0].Steps[1].SetHours = 20.0;
+		BadErrors.Reset();
+		TestTrue(TEXT("20 時は通る"), EvsChapter::Validate(Bad, {}, BadErrors) && BadErrors.Num() == 0);
+	}
+
 	TestEqual(TEXT("画面の隅の 1 行"), EvsChapter::HudLine(A, 0), FString(TEXT("第 1 章　一つ目｜話す")));
 	TestEqual(TEXT("終えた章は「おわり」"), EvsChapter::HudLine(A, 2), FString(TEXT("第 1 章　一つ目｜おわり")));
 	return true;
@@ -262,6 +279,86 @@ bool FEvsChapterOneFlowTest::RunTest(const FString& Parameters)
 	// 場所の手順は、干上がった川底と山崩れの小山の上（世界の座標）。舟着き場は町から 100m 以内。
 	TestTrue(TEXT("舟着き場は町の中"), One->Steps[1].Place.Size() < 100.0 && !One->Steps[1].World);
 	TestTrue(TEXT("山崩れのふもとは町から 300m 以上離れている（回り道の先）"), FVector2D::Distance(One->Steps[3].Place, TownM) > 300.0);
+	TestTrue(TEXT("第 1 章の次は第 2 章"), EvsChapter::Next(Data.Chapters, ChpCh01) && EvsChapter::Next(Data.Chapters, ChpCh01)->Id == ChpCh02);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterTwoFlowTest, "Evs.Game.Chapter.Two", ChpFlags)
+bool FEvsChapterTwoFlowTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	const FEvsChapterDef* Two = EvsChapter::Find(Data.Chapters, ChpCh02);
+	if (!TestNotNull(TEXT("第 2 章がある"), Two))
+	{
+		return false;
+	}
+	TestEqual(TEXT("第 2 章の名前"), Two->Title, FString(TEXT("城門を開く")));
+	TestEqual(TEXT("第 2 章の手順は 4 つ"), Two->Steps.Num(), 4);
+	TestEqual(TEXT("第 2 章の町もサイナス城下"), Two->Town, FString(TEXT("TWN-000801")));
+	TestNull(TEXT("第 2 章のあとの章はまだ無い"), EvsChapter::Next(Data.Chapters, ChpCh02));
+
+	FVector2D TownM, FootM, CastleM;
+	bool bHasCastle = false;
+	double CastleYaw = 0.0;
+	if (!TestTrue(TEXT("町のファイルを読める"), ChpReadTown(TownM, FootM, bHasCastle, &CastleM, &CastleYaw)) || !TestTrue(TEXT("城がある"), bHasCastle))
+	{
+		return false;
+	}
+	// 王と書記は城の中（城門より奥・壁の内側）に立つ。城は奥行 30m・幅 24m、正面の 8m が石段。
+	const FVector2D Front(FMath::Cos(FMath::DegreesToRadians(CastleYaw)), FMath::Sin(FMath::DegreesToRadians(CastleYaw)));
+	const FVector2D Side(-Front.Y, Front.X);
+	for (const TCHAR* Id : { TEXT("ch02_king"), TEXT("ch02_scribe"), TEXT("ch02_ena"), TEXT("ch02_bridgekeeper"), TEXT("ch02_noban") })
+	{
+		const FEvsTalkerDef* Talker = Data.Scenario.Talkers.FindByPredicate([Id](const FEvsTalkerDef& T) { return T.Id == FName(Id); });
+		if (!TestNotNull(FString::Printf(TEXT("%s がいる"), Id), Talker))
+		{
+			continue;
+		}
+		TestEqual(FString::Printf(TEXT("%s はサイナス城下の人"), Id), Talker->Town, FString(TEXT("TWN-000801")));
+		TestNotNull(FString::Printf(TEXT("%s に話しかけるイベントがある"), Id), Data.FindEvent(FName(Id), TEXT("talk")));
+		if (FCString::Strcmp(Id, TEXT("ch02_king")) == 0 || FCString::Strcmp(Id, TEXT("ch02_scribe")) == 0)
+		{
+			const FVector2D D = Talker->Location - CastleM;
+			const double T = FVector2D::DotProduct(D, Front);
+			const double S = FMath::Abs(FVector2D::DotProduct(D, Side));
+			TestTrue(FString::Printf(TEXT("%s は城の中（正面から %.1f・脇へ %.1f）"), Id, T, S), T < 15.0 - 8.0 - 1.0 && T > -15.0 + 1.0 && S < 12.0 - 1.0);
+		}
+	}
+
+	FChpGame Game;
+	Game.Data = &Data;
+	Game.TownM = TownM;
+	Game.Chapter = ChpCh02;
+	const FVector2D Far = TownM + FVector2D(-60.0, 60.0);
+	TestTrue(TEXT("画面の隅に第 2 章の目的"), EvsChapter::HudLine(*Two, 0).Contains(TEXT("第 2 章　城門を開く｜城の石段を上り、王に会う")));
+
+	Game.Talk(TEXT("ch02_ena"));
+	TestEqual(TEXT("先にエナに話しても進まない"), Game.Update(Far), 0);
+	Game.Talk(TEXT("ch01_guard"));
+	TestEqual(TEXT("門衛にもう一度話しても進まない"), Game.Update(Far), 0);
+	const TArray<FString> King = Game.Talk(TEXT("ch02_king"));
+	TestTrue(TEXT("王が話す"), King.Num() > 0);
+	TestEqual(TEXT("王に会うと手順 2 へ"), Game.Update(Far), 1);
+	TestTrue(TEXT("王の場面に「門を開けておけ」（脚本 2-1）"), Two->Steps[0].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("門を開けておけ")); }));
+	TestEqual(TEXT("王の場面のあとは夜 8 時"), Two->Steps[0].SetHours, 20.0);
+	TestFalse(TEXT("王の場面では日は進まない"), Two->Steps[0].NextDay);
+
+	Game.Talk(TEXT("ch02_ena"));
+	TestEqual(TEXT("エナと話すと手順 3 へ"), Game.Update(Far), 1);
+	TestTrue(TEXT("エナの場面に「北の窯の連中は数えた？」（脚本 2-2）"), Two->Steps[1].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("エナ") && L.Text.Contains(TEXT("北の窯")); }));
+
+	TestEqual(TEXT("舟着き場では橋に着かない"), Game.Update(TownM + FVector2D(44.0, -29.0)), 0);
+	TestEqual(TEXT("古い橋に着くと手順 4 へ"), Game.Update(TownM + Two->Steps[2].Place), 1);
+	TestTrue(TEXT("橋の場面のあとは翌朝 7 時"), Two->Steps[2].NextDay && Two->Steps[2].SetHours == 7.0);
+
+	TestEqual(TEXT("配給の広場に着くと章を終える"), Game.Update(TownM + Two->Steps[3].Place), 1);
+	TestTrue(TEXT("広場の場面でノバンが初めて出る（脚本 2-4）"), Two->Steps[3].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ノバン"); }));
+	TestTrue(TEXT("終えたら画面の隅は「第 3 章へ続く」"), EvsChapter::HudLine(*Two, Game.Step).Contains(TEXT("第 3 章へ続く")));
 	return true;
 }
 
