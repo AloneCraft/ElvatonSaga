@@ -12,7 +12,7 @@
   "seed": 802,
   "buildingQuota":
   {
-    "House": 7,
+    "House": 10,
     "Shop": 2,
     "Inn": 1
   },
@@ -288,6 +288,63 @@
       {
         "x": 4.1509999999999998,
         "y": -85.599999999999994
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001652",
+      "name": "エナの窯",
+      "type": "House",
+      "placement": "Manual",
+      "localPos":
+      {
+        "x": 60,
+        "y": -18
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001653",
+      "name": "窯場の家",
+      "type": "House",
+      "placement": "Manual",
+      "localPos":
+      {
+        "x": 66,
+        "y": -32
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001654",
+      "name": "夜番の家",
+      "type": "House",
+      "placement": "Manual",
+      "localPos":
+      {
+        "x": 71,
+        "y": -20
       },
       "localYawDeg": 90,
       "streetId": "",

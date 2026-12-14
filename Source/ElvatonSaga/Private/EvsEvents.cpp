@@ -478,7 +478,7 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 		OutErrors.Add(E);
 	};
 	// どこかのイベントで立てる物語の印（立たない印を条件に使っていないかを見る）。
-	TSet<FName> StoryFlags;
+	TSet<FName> StoryFlags = Known.StoryFlags;
 	for (const FEvsEventDef& Event : Events)
 	{
 		EvsEvForEach(Event.Do, [&StoryFlags](const FEvsEventCommand& C) { if (C.Kind == EEvsEventCommand::Flag) { StoryFlags.Add(C.Name); } });

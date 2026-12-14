@@ -1,0 +1,23 @@
+{
+  "id": "ev_ch03_bellringer",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch03_bellringer"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch03_signal_3", "do": [
+          { "say": "l1", "text": "本番は、橋番の知らせで一度。両方届いたら、もう一度だ。" }
+        ] },
+        { "when": "story.ch03_signal_2", "do": [
+          { "say": "l2", "text": "試し打ちの音は聞こえた。本番の段取りを聞かせてくれ。" },
+          { "flag": "story.ch03_bell" }
+        ] },
+        { "else": [
+          { "say": "l3", "text": "【仮】鐘は、合図があるまで打たん。" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 #include "EvsWorldTimeSubsystem.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
+#include "EvsChapters.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -27,7 +28,14 @@ void UEvsWorldTimeSubsystem::Tick(float DeltaTime)
 		return;
 	}
 	const int32 DayBefore = Progress->DayIndex;
-	EvsWorldTime::Advance(Progress->TimeOfDayHours, Progress->DayIndex, DeltaTime);
+	// 時刻を止める章（脚本「準備中は夜にならない」。DEC-320）の間は、時刻を進めない。
+	const UEvsMasterDataSubsystem* Master = GetWorld()->GetGameInstance() ? GetWorld()->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+	const FEvsChapterDef* Chapter = Master ? EvsChapter::Find(Master->Get().Chapters, Progress->ChapterId) : nullptr;
+	const bool bFrozen = Chapter && Chapter->FreezeTime && Chapter->Steps.IsValidIndex(Progress->ChapterStep);
+	if (!bFrozen)
+	{
+		EvsWorldTime::Advance(Progress->TimeOfDayHours, Progress->DayIndex, DeltaTime);
+	}
 	PayUpkeepSince(DayBefore);
 	UpdateSun();
 	UpdateLook(DeltaTime);

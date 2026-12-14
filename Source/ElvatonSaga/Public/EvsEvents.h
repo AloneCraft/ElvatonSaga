@@ -66,6 +66,7 @@ namespace EvsEvent
 		TSet<FName> Talkers;
 		TMap<FName, FName> QuestGivers;	// クエスト → 依頼人
 		TMap<FName, int32> Chapters;		// 章 → 手順の数（条件 chapter:<章>.<番号> を確かめる）
+		TSet<FName> StoryFlags;				// イベントのほかに立つ物語の印（章の筋の手順の印。DEC-320）
 	};
 	// 全部のイベントを一緒に確かめる（中身と指す先）：ID の重なり・同じ人に話しかけのイベントが二つ・台詞の ID の重なり・空の本文・
 	// 塊の無い if・知らない条件・立たない印・無い人・無いクエスト・依頼人の違う依頼と報告。誤りがあれば false。

@@ -1,0 +1,26 @@
+{
+  "id": "ev_ch03_ena",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch03_ena"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch03_north_3", "do": [
+          { "say": "l1", "text": "高台に着いた家は、あたしが確かめる。" }
+        ] },
+        { "when": "story.ch03_north_1", "do": [
+          { "say": "l2", "text": "椀は高い棚へ。トマに声をかけて。" }
+        ] },
+        { "when": "chapter:ch03.1", "do": [
+          { "say": "l3", "text": "来たね。窯場の家を、いっしょに回ろう。" },
+          { "flag": "story.ch03_kiln" }
+        ] },
+        { "else": [
+          { "say": "l4", "text": "【仮】窯の火は落とせない。" }
+        ] }
+      ]
+    }
+  ]
+}

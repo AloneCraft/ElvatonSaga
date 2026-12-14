@@ -7,6 +7,9 @@
   "do": [
     {
       "choose": [
+        { "when": "story.ch01_merchant", "do": [
+          { "say": "l3", "text": "【仮】舟が出ないと、商いもあがったりだ。" }
+        ] },
         { "when": "chapter:ch01.3", "do": [
           { "say": "l1", "text": "谷じゃ三日も降られたよ。" },
           { "flag": "story.ch01_merchant" }

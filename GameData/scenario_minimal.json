@@ -894,7 +894,8 @@
         "x": -4,
         "y": -26
       },
-      "town": "TWN-000801"
+      "town": "TWN-000801",
+      "until": "chapter:ch03.1"
     },
     {
       "id": "ch01_child",
@@ -918,8 +919,8 @@
       "id": "ch01_guard",
       "name": "サイナス城の門衛",
       "location": {
-        "x": 11.5,
-        "y": -68.5
+        "x": 11,
+        "y": -70
       },
       "town": "TWN-000801"
     },
@@ -948,7 +949,8 @@
         "x": 44,
         "y": -29
       },
-      "town": "TWN-000801"
+      "town": "TWN-000801",
+      "until": "chapter:ch03.1"
     },
     {
       "id": "ch02_bridgekeeper",
@@ -966,7 +968,68 @@
         "x": 4,
         "y": 6
       },
-      "town": "TWN-000801"
+      "town": "TWN-000801",
+      "until": "chapter:ch03.1"
+    },
+    {
+      "id": "ch03_fishmonger",
+      "name": "魚屋",
+      "location": {
+        "x": -2,
+        "y": -66
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch03.1"
+    },
+    {
+      "id": "ch03_ena",
+      "name": "陶工エナ",
+      "location": {
+        "x": 57,
+        "y": -26
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch03.1"
+    },
+    {
+      "id": "ch03_boy",
+      "name": "窯場の少年",
+      "location": {
+        "x": 59,
+        "y": -33
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch03.1"
+    },
+    {
+      "id": "ch03_toma",
+      "name": "トマ",
+      "location": {
+        "x": 65,
+        "y": -25
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch03.1"
+    },
+    {
+      "id": "ch03_noban",
+      "name": "大神官ノバン",
+      "location": {
+        "x": 31,
+        "y": 11
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch03.1"
+    },
+    {
+      "id": "ch03_bellringer",
+      "name": "城の鐘番",
+      "location": {
+        "x": 0,
+        "y": -92
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch03.1"
     }
   ],
   "dungeons": [

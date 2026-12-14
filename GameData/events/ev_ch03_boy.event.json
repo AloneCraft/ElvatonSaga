@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch03_boy",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch03_boy"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch03_north_3", "do": [
+          { "say": "l1", "text": "父ちゃん、裏坂の角を覚えたって。" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "【仮】……父ちゃんは、まだ窯の前だよ。" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// 城（EEvsBuildingType::Castle）の試験。ワールドに触れない。
+// 城（EEvsBuildingType::Castle）と、W1 のサイナス城下（城・窯場・高台・城の脇の坂）の試験。ワールドに触れない。
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "EvsWorldDoc.h"
@@ -161,6 +161,229 @@ bool FEvsCastleW1Test::RunTest(const FString& Parameters)
 			AddError(FString::Printf(TEXT("城に関する誤り：%s"), *Issue.ToString()));
 		}
 	}
+	return true;
+}
+
+namespace
+{
+	// 世界 W1 を読み、計画を作る。読めなければ false。
+	bool CastleLoadW1(FEvsWorldDoc& OutDoc, FEvsGenPlan& OutPlan)
+	{
+		TArray<FString> Errors;
+		if (!EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), OutDoc, Errors))
+		{
+			return false;
+		}
+		OutPlan = EvsWorldGen::BuildPlan(OutDoc);
+		return true;
+	}
+
+	// 点から折れ線までの最短の距離。
+	double CastleDistToPolyline(const FVector2D& P, const TArray<FVector2D>& Line)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (int32 I = 0; I + 1 < Line.Num(); ++I)
+		{
+			const FVector2D D = Line[I + 1] - Line[I];
+			const double L2 = D.SizeSquared();
+			const double T = L2 > 1e-9 ? FMath::Clamp(FVector2D::DotProduct(P - Line[I], D) / L2, 0.0, 1.0) : 0.0;
+			Best = FMath::Min(Best, FVector2D::Distance(P, Line[I] + D * T));
+		}
+		return Best;
+	}
+}
+
+// 北岸の窯場：「エナの窯」「窯場の家」「夜番の家」の手置きの民家が、川・街路・ほかの建物と重ならずに置かれ、検査の誤りにならない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCastleW1KilnTest, "Evs.Core.Castle.W1Kiln", EvsCastleTestFlags)
+bool FEvsCastleW1KilnTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	if (!TestTrue(TEXT("ゲームの世界 W1 を読める"), CastleLoadW1(Doc, Plan)))
+	{
+		return false;
+	}
+	const FEvsTownDef* Sinas = Doc.FindTown(TEXT("TWN-000801"));
+	if (!TestNotNull(TEXT("サイナス城下がある"), Sinas))
+	{
+		return false;
+	}
+	const TCHAR* Names[3] = { TEXT("エナの窯"), TEXT("窯場の家"), TEXT("夜番の家") };
+	TArray<FString> KilnIds;
+	for (const TCHAR* Name : Names)
+	{
+		const FEvsBuildingDef* Def = Sinas->Buildings.FindByPredicate([Name](const FEvsBuildingDef& B) { return B.Name == Name; });
+		if (TestNotNull(FString::Printf(TEXT("「%s」がある"), Name), Def))
+		{
+			TestTrue(FString::Printf(TEXT("「%s」は手置きの民家"), Name), Def->Type == EEvsBuildingType::House && Def->Placement == EEvsPlacement::Manual);
+			KilnIds.Add(Def->Id);
+			// 川の北の岸（町の中心から見て、川の中心線より北＝ X が大きい側）にある。
+			const FEvsGenBuilding* Gen = Plan.Buildings.FindByPredicate([Def](const FEvsGenBuilding& B) { return B.Id == Def->Id; });
+			if (TestNotNull(FString::Printf(TEXT("「%s」が計画にある"), Name), Gen))
+			{
+				TArray<FVector2D> Line;
+				for (const FEvsRiverDef& River : Doc.Sketch.Rivers)
+				{
+					if (River.Id == TEXT("RIV-001642") && EvsWorldGen::RiverCenterline(River, Line))
+					{
+						double BestX = 0.0;
+						double BestDist = TNumericLimits<double>::Max();
+						for (const FVector2D& P : Line)
+						{
+							if (FMath::Abs(P.Y - Gen->WorldPosM.Y) < BestDist)
+							{
+								BestDist = FMath::Abs(P.Y - Gen->WorldPosM.Y);
+								BestX = P.X;
+							}
+						}
+						TestTrue(FString::Printf(TEXT("「%s」は川の北岸（川の中心線より北）にある"), Name), Gen->WorldPosM.X > BestX);
+					}
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("窯場の家は 3 軒"), KilnIds.Num(), 3);
+
+	TestEqual(TEXT("置ききれなかった建物は無い"), Plan.Unplaced.FindRef(Sinas->Id), 0);
+	for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
+	{
+		if (Issue.Severity != EEvsCheckSeverity::Error)
+		{
+			continue;
+		}
+		for (const FString& Id : KilnIds)
+		{
+			if (Issue.ToString().Contains(Id))
+			{
+				AddError(FString::Printf(TEXT("窯場の家に関する誤り：%s"), *Issue.ToString()));
+			}
+		}
+	}
+	return true;
+}
+
+// 窯場の裏の高台：町の半径の外にある小山で、頂は周りより 6m 以上高く、窯場から頂までの斜面は人が歩いて上れる（25 度以下）。
+// 川・北へ出る街道にかからない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCastleW1HillTest, "Evs.Core.Castle.W1Hill", EvsCastleTestFlags)
+bool FEvsCastleW1HillTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	if (!TestTrue(TEXT("ゲームの世界 W1 を読める"), CastleLoadW1(Doc, Plan)))
+	{
+		return false;
+	}
+	const FEvsTownDef* Sinas = Doc.FindTown(TEXT("TWN-000801"));
+	const FEvsLandslideDef* Hill = Doc.Sketch.Landslides.FindByPredicate([](const FEvsLandslideDef& L) { return L.Name == TEXT("窯場の裏の高台"); });
+	if (!TestNotNull(TEXT("サイナス城下がある"), Sinas) || !TestNotNull(TEXT("窯場の裏の高台がある"), Hill))
+	{
+		return false;
+	}
+	TestEqual(TEXT("高台に大岩は置かない"), Hill->Boulders, 0);
+	TestTrue(TEXT("高台の高さは 8〜10m"), Hill->HeightM >= 8.0 && Hill->HeightM <= 10.0);
+	TestTrue(TEXT("高台の半径は 35〜45m"), Hill->RadiusM >= 35.0 && Hill->RadiusM <= 45.0);
+	TestTrue(TEXT("高台の中心は町の半径の外"), FVector2D::Distance(Hill->Center, Sinas->Center) > Sinas->RadiusM);
+
+	const FEvsGenTerrain Terrain(Doc.MakeTerrainSampler(), Plan);
+	const double Top = Terrain.HeightM(Hill->Center.X, Hill->Center.Y);
+	double RingSum = 0.0;
+	const int32 RingCount = 24;
+	for (int32 I = 0; I < RingCount; ++I)
+	{
+		const double Angle = 2.0 * UE_DOUBLE_PI * I / RingCount;
+		RingSum += Terrain.HeightM(Hill->Center.X + (Hill->RadiusM + 10.0) * FMath::Cos(Angle), Hill->Center.Y + (Hill->RadiusM + 10.0) * FMath::Sin(Angle));
+	}
+	TestTrue(FString::Printf(TEXT("高台の頂は周りより 6m 以上高い（頂 %.1fm・周り %.1fm）"), Top, RingSum / RingCount), Top - RingSum / RingCount >= 6.0);
+
+	// 窯場（夜番の家）から頂までの直線。2m ごとの勾配の最大が 25 度（tan = 0.466）以下。
+	const FEvsBuildingDef* Kiln = Sinas->Buildings.FindByPredicate([](const FEvsBuildingDef& B) { return B.Name == TEXT("夜番の家"); });
+	const FEvsGenBuilding* KilnGen = Kiln ? Plan.Buildings.FindByPredicate([Kiln](const FEvsGenBuilding& B) { return B.Id == Kiln->Id; }) : nullptr;
+	if (TestNotNull(TEXT("窯場の家が計画にある"), KilnGen))
+	{
+		const FVector2D From = KilnGen->WorldPosM;
+		const double Length = FVector2D::Distance(From, Hill->Center);
+		const double MaxTan = FMath::Tan(FMath::DegreesToRadians(25.0));
+		double Worst = 0.0;
+		double Previous = Terrain.HeightM(From.X, From.Y);
+		for (double D = 2.0; D <= Length + 1e-6; D += 2.0)
+		{
+			const FVector2D P = From + (Hill->Center - From) * (FMath::Min(D, Length) / Length);
+			const double H = Terrain.HeightM(P.X, P.Y);
+			Worst = FMath::Max(Worst, FMath::Abs(H - Previous) / 2.0);
+			Previous = H;
+		}
+		TestTrue(FString::Printf(TEXT("窯場から高台の頂までの勾配は 25 度以下（最大 %.1f 度・距離 %.0fm）"), FMath::RadiansToDegrees(FMath::Atan(Worst)), Length), Worst <= MaxTan);
+	}
+
+	// 川にかからない。
+	for (const FEvsRiverDef& River : Doc.Sketch.Rivers)
+	{
+		TArray<FVector2D> Line;
+		if (EvsWorldGen::RiverCenterline(River, Line))
+		{
+			const double Nearest = CastleDistToPolyline(Hill->Center, Line);
+			TestTrue(FString::Printf(TEXT("高台は川 %s にかからない（中心から %.0fm）"), *River.Id, Nearest), Nearest > Hill->RadiusM + River.WidthM * 0.5);
+		}
+	}
+	// 北の門の街道 CON-000806 の点が、高台の輪の中に入らない。
+	for (const FEvsGenStrip& Highway : Plan.Highways)
+	{
+		if (Highway.OwnerId == TEXT("CON-000806"))
+		{
+			for (const FVector2D& P : Highway.PointsM)
+			{
+				TestTrue(TEXT("北へ出る街道は高台にかからない"), FVector2D::Distance(P, Hill->Center) > Hill->RadiusM);
+			}
+		}
+	}
+	return true;
+}
+
+// 城の脇の坂と荷入れ口：右の側面の外に、勾配 15% 以下の坂が正面の縁から上り、上りきった先の側面の壁に荷入れ口がある。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCastleW1RampTest, "Evs.Core.Castle.W1Ramp", EvsCastleTestFlags)
+bool FEvsCastleW1RampTest::RunTest(const FString& Parameters)
+{
+	// 寸法の決まり。
+	TestTrue(TEXT("坂の勾配は 15% 以下"), EvsCastle::PodiumM / EvsCastle::RampSlopeLengthM <= EvsCastle::RampMaxGradient);
+	TestEqual(TEXT("坂は縁で地面の高さ"), EvsCastle::RampHeightM(0.0), 0.0);
+	TestEqual(TEXT("坂は上りきると本体の床の高さ"), EvsCastle::RampHeightM(EvsCastle::RampSlopeLengthM), EvsCastle::PodiumM);
+	TestTrue(TEXT("坂は上りきった先も床の高さのまま"), FMath::IsNearlyEqual(EvsCastle::RampHeightM(EvsCastle::CargoGateFromFrontM), EvsCastle::PodiumM));
+	TestTrue(TEXT("荷入れ口は坂を上りきった先の踊り場にある"), EvsCastle::CargoGateFromFrontM - EvsCastle::CargoGateHalfWidthM >= EvsCastle::RampSlopeLengthM);
+	TestTrue(TEXT("荷入れ口の幅 4m・高さ 4m"), FMath::IsNearlyEqual(EvsCastle::CargoGateHalfWidthM * 2.0, 4.0) && FMath::IsNearlyEqual(EvsCastle::CargoGateHeightM, 4.0));
+	const FVector Size = EvsWorldDocOps::BuildingSizeM(EEvsBuildingType::Castle);
+	TestTrue(TEXT("城の幅は本体と坂を含む"), Size.X >= (EvsCastle::KeepHalfWidthM + EvsCastle::RampWidthM) * 2.0 - 1e-6);
+
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	if (!TestTrue(TEXT("ゲームの世界 W1 を読める"), CastleLoadW1(Doc, Plan)))
+	{
+		return false;
+	}
+	const FEvsGenBuilding* Castle = Plan.Buildings.FindByPredicate([](const FEvsGenBuilding& B) { return B.Type == EEvsBuildingType::Castle; });
+	if (!TestNotNull(TEXT("計画に城がある"), Castle))
+	{
+		return false;
+	}
+	const double HX = Castle->SizeM.X * 0.5;	// 正面の向きの半分（奥行）
+	const double HY = Castle->SizeM.Y * 0.5;	// 横の半分（幅）
+	const double Yaw = FMath::DegreesToRadians(Castle->WorldYawDeg);
+	const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+	const FVector2D Right(-Front.Y, Front.X);
+	auto ToLocal = [&](const FVector2D& World) { const FVector2D D = World - Castle->WorldPosM; return FVector2D(FVector2D::DotProduct(D, Front), FVector2D::DotProduct(D, Right)); };
+
+	const FVector2D Foot = ToLocal(EvsCastle::RampFootM(Castle->WorldPosM, Castle->WorldYawDeg, Castle->SizeM.X));
+	const FVector2D Cargo = ToLocal(EvsCastle::CargoGateM(Castle->WorldPosM, Castle->WorldYawDeg, Castle->SizeM.X));
+	// 坂の下：底面の正面の縁の上で、本体の右の側面の外（本体の壁の外から底面の右端まで）。
+	TestTrue(FString::Printf(TEXT("坂の下は底面の正面の縁（正面から %.2fm）"), HX - Foot.X), FMath::Abs(Foot.X - HX) < 1e-6);
+	TestTrue(FString::Printf(TEXT("坂の下は本体の右の脇（横 %.1fm）"), Foot.Y), Foot.Y > EvsCastle::KeepHalfWidthM && Foot.Y < HY);
+	// 荷入れ口：本体の右の側面の壁の外で、側面の壁の中ほど（正面の壁と背面の壁にかからない）。
+	TestTrue(FString::Printf(TEXT("荷入れ口の前は坂の中心線の上（横 %.1fm）"), Cargo.Y), FMath::Abs(Cargo.Y - Foot.Y) < 1e-6);
+	const double KeepFront = HX - EvsCastle::StairLengthM;
+	TestTrue(FString::Printf(TEXT("荷入れ口は側面の壁の中（奥行方向 %.1fm）"), Cargo.X),
+		Cargo.X - EvsCastle::CargoGateHalfWidthM >= -HX + 1.0 && Cargo.X + EvsCastle::CargoGateHalfWidthM <= KeepFront - 1.0);
+	TestTrue(TEXT("踊り場の奥端は背面の壁の手前"), HX - EvsCastle::CargoGateFromFrontM - EvsCastle::RampLandingBackM >= -HX + 1.0);
+	// 荷入れ口は城門（正面）と違う面にある（石段とは別の入口）。
+	TestTrue(TEXT("荷入れ口は城門の石段の幅の外"), Cargo.Y > EvsCastle::StairHalfWidthM + 1.0);
 	return true;
 }
 

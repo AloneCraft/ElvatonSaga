@@ -495,11 +495,12 @@ void AEvsGeneratedActor::BuildBuilding(const FVector& SizeM, const FEvsBuildingS
 void AEvsGeneratedActor::BuildCastle(const FVector& SizeM, const FLinearColor& Color)
 {
 	// 単位は m で組み、AppendBox へ渡すときに cm へ直す。X は奥行、Y は幅、正面は +X。
+	// 底面の幅 SizeM.Y は、本体（幅 30m）と右の脇の坂（幅 4m）と左の余白を含む。本体の壁は幅の中心から EvsCastle::KeepHalfWidthM の所。
 	const double HX = SizeM.X * 0.5;
-	const double HY = SizeM.Y * 0.5;
+	const double HY = EvsCastle::KeepHalfWidthM;
 	const double Top = SizeM.Z;
 	const double KeepFront = HX - EvsCastle::StairLengthM;	// 本体の正面の壁の位置
-	const double Podium = EvsCastle::StairSteps * EvsCastle::StepRiseM;	// 本体の床の高さ（階段の上と同じ）
+	const double Podium = EvsCastle::PodiumM;	// 本体の床の高さ（階段の上と同じ）
 	const double Wall = 1.0;	// 城の壁は厚い
 	const double RoofBottom = Top - 4.0;
 	const double StairHalf = EvsCastle::StairHalfWidthM;
@@ -523,10 +524,26 @@ void AEvsGeneratedActor::BuildCastle(const FVector& SizeM, const FLinearColor& C
 		Box(X0, -StairHalf - 1.0, 0.0, X1, -StairHalf, H + 0.8);
 		Box(X0, StairHalf, 0.0, X1, StairHalf + 1.0, H + 0.8);
 	}
+	// 脇の坂：本体の右の側面に沿い、正面の縁（地面）から奥へ上る。1m ごとの小さな段で近似し（歩く面の高さの表は滑らかな斜面）、
+	// 上りきった先は荷入れ口の前の平らな踊り場。
+	const double RampY1 = HY + EvsCastle::RampWidthM;
+	const int32 RampSlices = FMath::CeilToInt32(EvsCastle::RampSlopeLengthM);
+	for (int32 Slice = 0; Slice < RampSlices; ++Slice)
+	{
+		const double X1 = HX - Slice;
+		const double X0 = FMath::Max(X1 - 1.0, HX - EvsCastle::RampSlopeLengthM);
+		Box(X0, HY, 0.0, X1, RampY1, EvsCastle::RampHeightM((HX - X0 + HX - X1) * 0.5));
+	}
+	Box(HX - EvsCastle::CargoGateFromFrontM - EvsCastle::RampLandingBackM, HY, 0.0, HX - EvsCastle::RampSlopeLengthM, RampY1, Podium);
 	// 本体の壁：背面・両側面・正面（城門の開口あり）。
 	Box(-HX, -HY, Podium, -HX + Wall, HY, RoofBottom);
 	Box(-HX + Wall, -HY, Podium, KeepFront - Wall, -HY + Wall, RoofBottom);
-	Box(-HX + Wall, HY - Wall, Podium, KeepFront - Wall, HY, RoofBottom);
+	// 右の側面（+Y）は、荷入れ口（脇の坂の踊り場の先）の開口を空ける。
+	const double CargoX0 = HX - EvsCastle::CargoGateFromFrontM - EvsCastle::CargoGateHalfWidthM;
+	const double CargoX1 = HX - EvsCastle::CargoGateFromFrontM + EvsCastle::CargoGateHalfWidthM;
+	Box(-HX + Wall, HY - Wall, Podium, CargoX0, HY, RoofBottom);
+	Box(CargoX1, HY - Wall, Podium, KeepFront - Wall, HY, RoofBottom);
+	Box(CargoX0, HY - Wall, Podium + EvsCastle::CargoGateHeightM, CargoX1, HY, RoofBottom);
 	Box(KeepFront - Wall, -HY, Podium, KeepFront, -EvsCastle::GateHalfWidthM, RoofBottom);
 	Box(KeepFront - Wall, EvsCastle::GateHalfWidthM, Podium, KeepFront, HY, RoofBottom);
 	Box(KeepFront - Wall, -EvsCastle::GateHalfWidthM, Podium + EvsCastle::GateHeightM, KeepFront, EvsCastle::GateHalfWidthM, RoofBottom);

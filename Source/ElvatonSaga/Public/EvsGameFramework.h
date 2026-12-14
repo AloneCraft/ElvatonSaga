@@ -106,6 +106,18 @@ public:
 	virtual FString GetLabel() const override;
 	virtual void Tick(float DeltaSeconds) override;
 	FName GetTalkerId() const { return Def.Id; }
+	const FEvsTalkerDef& GetDef() const { return Def; }
+	// 章の間だけいる人（DEC-320）：いないときは見えず、当たらず、話せない。
+	void SetPresent(bool bInPresent)
+	{
+		if (bPresent != bInPresent)
+		{
+			bPresent = bInPresent;
+			SetActorHiddenInGame(!bPresent);
+			SetActorEnableCollision(bPresent);
+		}
+	}
+	bool IsPresent() const { return bPresent; }
 	// 護衛のクエストで連れている間は、主人公の後ろについて歩く（DEC-183）。
 	void SetFollowing(bool bInFollowing);
 	bool IsFollowing() const { return bFollowing; }
@@ -117,6 +129,7 @@ protected:
 
 private:
 	bool bFollowing = false;
+	bool bPresent = true;
 	FVector HomeLocation = FVector::ZeroVector;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
@@ -606,6 +619,8 @@ public:
 	bool UpdateChapter(const FVector& HeroFeet);
 	// 画面の隅の 1 行（章が無ければ空）。
 	FString GetChapterHudLine() const;
+	// 章の間だけいる人を、いまの章に合わせて出し入れする（主人公から毎フレーム。DEC-320）。
+	void UpdateTalkerPresence();
 	// 場面の台詞を会話の窓に出す（話す相手のいない窓。離れても閉じない）。
 	void ShowScene(const TArray<FEvsChapterLineDef>& Lines);
 	// 章の町の中心（m）。町が無い世界なら false。

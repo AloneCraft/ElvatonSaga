@@ -392,6 +392,55 @@ struct EVSWORLDCORE_API FEvsWorldDoc
 	FEvsTerrainSampler MakeTerrainSampler() const;
 };
 
+// 城の石段・脇の坂・荷入れ口の寸法（BuildCastle・歩く面の高さの表・町の目印・城の試験が共有する）。単位は m。
+// 城の局所の座標は、X が正面（奥行）の向き、Y が正面に向かって右。底面は X が ±奥行/2、Y が ±FootprintHalfWidthM。
+namespace EvsCastle
+{
+	inline constexpr double StairLengthM = 8.0;	// 正面の手前の階段の長さ（底面の奥行の内側）
+	inline constexpr int32 StairSteps = 8;
+	inline constexpr double StepRiseM = 0.3;		// 1 段の高さ。階段の上（城門の床）は 2.4m
+	inline constexpr double GateHalfWidthM = 2.5;
+	inline constexpr double StairHalfWidthM = 5.0;	// 階段の幅の半分（幅 10m）
+	inline constexpr double GateHeightM = 5.0;
+	inline constexpr double PodiumM = StairSteps * StepRiseM;	// 本体の床の高さ（地面より）。階段の上と同じ
+
+	// 脇の坂と荷入れ口（【仮】）。本体の右の側面（局所の +Y 側）の外に、石段とは別のゆるい坂を付ける。
+	inline constexpr double KeepHalfWidthM = 15.0;		// 本体の壁の位置（中心から側面の外面まで。幅 30m）
+	inline constexpr double RampWidthM = 4.0;			// 坂の幅（歩く面の高さの表が 4m 升目なので、どの升目の列にも 1 点が入る幅）
+	inline constexpr double FootprintHalfWidthM = KeepHalfWidthM + RampWidthM;	// 底面の幅の半分（坂の分だけ右へ広い。底面の幅 38m）
+	inline constexpr double RampSlopeLengthM = 17.0;	// 坂の長さ（正面の縁から奥へ）。勾配は PodiumM / これ = 約 14.1%
+	inline constexpr double RampMaxGradient = 0.15;		// 坂の勾配の上限（15%）
+	inline constexpr double CargoGateFromFrontM = 19.0;	// 荷入れ口の中心の、正面の縁からの距離（坂を上りきった先の平らな踊り場の中ほど）
+	inline constexpr double CargoGateHalfWidthM = 2.0;	// 荷入れ口の幅 4m
+	inline constexpr double CargoGateHeightM = 4.0;
+	inline constexpr double RampLandingBackM = 3.0;		// 踊り場の、荷入れ口の中心から奥側の長さ
+	inline constexpr double RampCenterY = KeepHalfWidthM + RampWidthM * 0.5;	// 坂の中心線の、城の中心からの横の距離
+
+	// 正面の縁から奥へ Dist（m）の所の坂の高さ（地面より）。縁より手前は 0、坂を上りきった先は PodiumM。
+	inline double RampHeightM(double DistFromFrontM)
+	{
+		return PodiumM * FMath::Clamp(DistFromFrontM / RampSlopeLengthM, 0.0, 1.0);
+	}
+
+	// 脇の坂の下（底面の正面の縁の上。坂の中心線。世界座標 m）。奥行 DepthM は計画の建物の SizeM.X。正面に向かって右が +Y。
+	inline FVector2D RampFootM(const FVector2D& WorldPosM, double WorldYawDeg, double DepthM)
+	{
+		const double Yaw = FMath::DegreesToRadians(WorldYawDeg);
+		const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D Right(-Front.Y, Front.X);
+		return WorldPosM + Front * (DepthM * 0.5) + Right * RampCenterY;
+	}
+
+	// 荷入れ口の前（踊り場の、荷入れ口の中心の外。坂の中心線の上。世界座標 m）。地面より PodiumM 高い。
+	inline FVector2D CargoGateM(const FVector2D& WorldPosM, double WorldYawDeg, double DepthM)
+	{
+		const double Yaw = FMath::DegreesToRadians(WorldYawDeg);
+		const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D Right(-Front.Y, Front.X);
+		return WorldPosM + Front * (DepthM * 0.5 - CargoGateFromFrontM) + Right * RampCenterY;
+	}
+}
+
 namespace EvsWorldDocOps
 {
 	// 長さは mm、角度は 0.01 度に丸める。文書へ値を入れるときに必ず通す（決定記録 DEC-059）。

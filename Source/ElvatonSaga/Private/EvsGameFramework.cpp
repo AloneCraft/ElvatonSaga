@@ -188,7 +188,7 @@ bool AEvsTalker::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
 	FString Speaker;
 	FString Line;
-	if (!GameMode || !GameMode->Talk(Def.Id, Speaker, Line))
+	if (!bPresent || !GameMode || !GameMode->Talk(Def.Id, Speaker, Line))
 	{
 		OutMessage = TEXT("いまは話せません");
 		return false;
@@ -841,6 +841,7 @@ void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 	{
 		GameMode->UpdateDialogue(GetFeetLocation(), IsDown() ? FVector2D::ZeroVector : GetRecentMoveDirection());
 		GameMode->UpdateChapter(GetFeetLocation());
+		GameMode->UpdateTalkerPresence();
 	}
 	UpdateDodgeAnim();
 	UpdateLocomotionAnim();
@@ -4277,7 +4278,8 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 		const UEvsMasterDataSubsystem* FlagMaster = GetGameSubsystem<UEvsMasterDataSubsystem>(Self.Get());
 		const bool bChapterFlag = FlagMaster && FlagMaster->Get().Chapters.Chapters.ContainsByPredicate([Flag](const FEvsChapterDef& Chapter)
 		{
-			return Chapter.Steps.ContainsByPredicate([Flag](const FEvsChapterStepDef& Step) { return Step.Flags.Contains(Flag); });
+			auto InSteps = [Flag](const TArray<FEvsChapterStepDef>& Steps) { return Steps.ContainsByPredicate([Flag](const FEvsChapterStepDef& Step) { return Step.Flags.Contains(Flag); }); };
+			return InSteps(Chapter.Steps) || Chapter.Strands.ContainsByPredicate([&InSteps](const FEvsChapterStrandDef& Strand) { return InSteps(Strand.Steps); });
 		});
 		if (Notice && !bChapterFlag && Flag.ToString().StartsWith(TEXT("story.")))
 		{
@@ -4354,6 +4356,10 @@ bool AEvsGameMode::StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker,
 	if (!Event || !Progress || (Event->bOnce && Progress->HasFlag(EvsEvent::OnceFlag(Event->Id))))
 	{
 		return false;
+	}
+	if (const AEvsTalker* Present = FindTalker(TalkerId); Present && !Present->IsPresent())
+	{
+		return false;	// 章の間だけいる人が、いまはいない（DEC-320）
 	}
 	// 話す目標のクエスト（DEC-183）は、イベントの中身によらず、話しかけたことで進める。
 	if (UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this))
@@ -4459,7 +4465,7 @@ bool AEvsGameMode::UpdateDialogue(const FVector& HeroFeet, const FVector2D& Move
 	}
 	for (const AEvsTalker* Talker : Talkers)
 	{
-		if (Talker && EvsTalkWindow::ShouldBumpTalk(Hero, MoveDir, FVector2D(Talker->GetActorLocation()), Talker->GetTalkerId() != BumpBlockedTalker))
+		if (Talker && Talker->IsPresent() && EvsTalkWindow::ShouldBumpTalk(Hero, MoveDir, FVector2D(Talker->GetActorLocation()), Talker->GetTalkerId() != BumpBlockedTalker))
 		{
 			FString Speaker;
 			FString Line;
@@ -4485,7 +4491,25 @@ FString AEvsGameMode::GetChapterHudLine() const
 	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
 	const FEvsChapterDef* Chapter = Progress && Master ? EvsChapter::Find(Master->Get().Chapters, Progress->ChapterId) : nullptr;
-	return Chapter ? EvsChapter::HudLine(*Chapter, Progress->ChapterStep) : FString();
+	return Chapter ? EvsChapter::HudLine(*Chapter, Progress->ChapterStep, [Progress](FName Flag) { return Progress->HasFlag(Flag); }) : FString();
+}
+
+void AEvsGameMode::UpdateTalkerPresence()
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Progress || !Master)
+	{
+		return;
+	}
+	for (AEvsTalker* Talker : Talkers)
+	{
+		if (Talker)
+		{
+			const FEvsTalkerDef& Def = Talker->GetDef();
+			Talker->SetPresent(EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def.From, Def.Until));
+		}
+	}
 }
 
 void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines)
@@ -4535,13 +4559,14 @@ bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
 	}
 	FVector2D TownM;
 	const bool bHasTown = GetChapterTownCenterM(*Chapter, TownM);
-	const FEvsChapterStepDef& Step = Chapter->Steps[Progress->ChapterStep];
-	if (!EvsChapter::IsStepDone(Step, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, FVector2D(HeroFeet) * 0.01, TownM, bHasTown))
+	const EvsChapter::FAdvance Done = EvsChapter::Advance(*Chapter, Progress->ChapterStep,
+		[Progress](FName Flag) { return Progress->HasFlag(Flag); }, [Progress](FName Flag) { Progress->SetFlag(Flag); },
+		FVector2D(HeroFeet) * 0.01, TownM, bHasTown);
+	if (!Done.Step)
 	{
 		return false;
 	}
-	++Progress->ChapterStep;
-	UE_LOG(LogEvsGame, Display, TEXT("章 %s の手順 %d を済ませました"), *Chapter->Id.ToString(), Progress->ChapterStep);
+	const FEvsChapterStepDef& Step = *Done.Step;
 	ShowScene(Step.Scene);
 	// 時刻を送る（「その日の夜」「翌朝」）。空と明るさは時刻の仕組みが合わせる。
 	if (Step.NextDay)
@@ -4560,6 +4585,20 @@ bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
 		}
 	}
 	UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this);
+	if (Done.Strand)
+	{
+		// 筋の手順（DEC-320）：その筋の次の目的か、筋を終えたことを知らせる。章の手順は進まない。
+		const int32 Next = EvsChapter::StrandStep(*Chapter, *Done.Strand, [Progress](FName Flag) { return Progress->HasFlag(Flag); });
+		UE_LOG(LogEvsGame, Display, TEXT("章 %s の筋 %s の手順 %d を済ませました"), *Chapter->Id.ToString(), *Done.Strand->Id.ToString(), Next);
+		if (Notice)
+		{
+			Notice->Post(Done.Strand->Steps.IsValidIndex(Next)
+				? FString::Printf(TEXT("%s：%s"), *Done.Strand->Name, *Done.Strand->Steps[Next].Goal)
+				: FString::Printf(TEXT("%s の仕事を終えた"), *Done.Strand->Name));
+		}
+		return true;
+	}
+	UE_LOG(LogEvsGame, Display, TEXT("章 %s の手順 %d を済ませました"), *Chapter->Id.ToString(), Progress->ChapterStep);
 	if (Chapter->Steps.IsValidIndex(Progress->ChapterStep))
 	{
 		if (Notice) { Notice->Post(FString::Printf(TEXT("目的：%s"), *Chapter->Steps[Progress->ChapterStep].Goal)); }

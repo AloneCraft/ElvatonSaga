@@ -7,6 +7,9 @@
   "do": [
     {
       "choose": [
+        { "when": "story.ch01_child", "do": [
+          { "say": "l4", "text": "【仮】水、どこへ行っちゃったんだろうね。" }
+        ] },
         { "when": "chapter:ch01.3", "do": [
           { "say": "l1", "text": "ここ、きのうは背が届かなかったよ。" },
           { "say": "l2", "text": "ほら、魚がいるよ。" },

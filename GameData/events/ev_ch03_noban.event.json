@@ -1,0 +1,26 @@
+{
+  "id": "ev_ch03_noban",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch03_noban"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch03_signal_2", "do": [
+          { "say": "l1", "text": "私は橋で待つ。鐘番にも段取りを伝えてくれ。" }
+        ] },
+        { "when": "story.ch03_signal_1", "do": [
+          { "say": "l2", "text": "窯場の鉄板を打ってみよう。どこまで届くか、確かめたい。" }
+        ] },
+        { "when": "chapter:ch03.1", "do": [
+          { "say": "l3", "text": "どこまで聞こえるか、一緒に歩こう。" },
+          { "flag": "story.ch03_noban" }
+        ] },
+        { "else": [
+          { "say": "l4", "text": "【仮】霧が出る前に、合図を試したい。" }
+        ] }
+      ]
+    }
+  ]
+}

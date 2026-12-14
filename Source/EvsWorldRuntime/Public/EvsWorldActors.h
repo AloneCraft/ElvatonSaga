@@ -45,16 +45,7 @@ namespace EvsVisual
 	EVSWORLDRUNTIME_API const TCHAR* PickLocomotionAnim(float SpeedCmPerSec);
 }
 
-// 城の階段の寸法（BuildCastle と、ゲームの門番の位置が共有する）。単位は m。
-namespace EvsCastle
-{
-	inline constexpr double StairLengthM = 8.0;	// 正面の手前の階段の長さ（底面の奥行の内側）
-	inline constexpr int32 StairSteps = 8;
-	inline constexpr double StepRiseM = 0.3;		// 1 段の高さ。階段の上（城門の床）は 2.4m
-	inline constexpr double GateHalfWidthM = 2.5;
-	inline constexpr double StairHalfWidthM = 5.0;	// 階段の幅の半分（幅 10m）
-	inline constexpr double GateHeightM = 5.0;
-}
+// 城の寸法 EvsCastle は、試験からも使えるよう EvsWorldDoc.h にある。
 
 // 町の目印（反映のときに世界情報へ書く。ゲームは WorldData を読まずに、町の位置を知る。DEC-143）。
 USTRUCT()
@@ -71,6 +62,8 @@ struct EVSWORLDRUNTIME_API FEvsTownAnchor
 	UPROPERTY() TArray<FVector2D> InnDoorsM;			// 宿の扉の外（扉の中心から外へ 1.5m）
 	UPROPERTY() TArray<FVector2D> CastleStairFootsM;	// 城の階段の下（城の底面の正面の縁から外へ 1.5m。世界座標 m）。城門の門番が立つ所の目安。城が無い町は空
 	UPROPERTY() TArray<FVector2D> CastleGatesM;		// 城門の中心（階段の上。地面より EvsCastle::StepRiseM × StairSteps 高い。世界座標 m）
+	UPROPERTY() TArray<FVector2D> CastleRampFootsM;		// 城の脇の坂の下（底面の正面の縁の上。坂の中心線。地面の高さ。世界座標 m）。城が無い町は空
+	UPROPERTY() TArray<FVector2D> CastleCargoGatesM;	// 荷入れ口の前（坂を上りきった踊り場の、荷入れ口の外。地面より EvsCastle::PodiumM 高い。世界座標 m）
 };
 
 // レベルに1つ置く世界情報。どの世界か、地形の設定は何かを持つ。
@@ -199,7 +192,8 @@ public:
 	void BuildBuilding(const FVector& SizeM, const FEvsBuildingShape& Shape, const FLinearColor& Color);
 
 	// 城の仮の箱：正面（+X 側）の手前 EvsCastle::StairLengthM を石の階段（段の高さ 0.3m × 8 段）にし、階段の上に城門（幅 5m・高さ 5m の開口）、
-	// その奥に 1 部屋の本体と屋根の胸壁、正面の両隅に塔。すべて底面（SizeM = 奥行, 幅, 高さ）の内側に収める。底面の中心がアクターの位置。
+	// その奥に 1 部屋の本体と屋根の胸壁、正面の両隅に塔。本体の右の側面（局所の +Y 側）の外に、石段とは別のゆるい坂（EvsCastle::RampWidthM 幅）が
+	// 正面の縁から上り、上りきった踊り場の先の側面の壁に荷入れ口。すべて底面（SizeM = 奥行, 幅, 高さ。幅は本体と坂を含む）の内側に収める。底面の中心がアクターの位置。
 	void BuildCastle(const FVector& SizeM, const FLinearColor& Color);
 
 	// 植生のタイル（06_UEへの反映.md「植生」）。層（同じ素材の植生の集まり）ごとに、階層つきのインスタンスの部品で並べる。位置は世界座標［cm］。

@@ -173,6 +173,9 @@ namespace
 					const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
 					Anchor.CastleStairFootsM.Add(B.WorldPosM + Front * (B.SizeM.X * 0.5 + 1.5));
 					Anchor.CastleGatesM.Add(B.WorldPosM + Front * (B.SizeM.X * 0.5 - EvsCastle::StairLengthM));
+					// 脇の坂（正面に向かって右）の下と、荷入れ口の前。どちらも坂の中心線の上。
+					Anchor.CastleRampFootsM.Add(EvsCastle::RampFootM(B.WorldPosM, B.WorldYawDeg, B.SizeM.X));
+					Anchor.CastleCargoGatesM.Add(EvsCastle::CargoGateM(B.WorldPosM, B.WorldYawDeg, B.SizeM.X));
 				}
 			}
 			Info->Towns.Add(Anchor);
@@ -992,8 +995,10 @@ int32 EvsWorldApplier::WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc)
 			}
 		}
 	}
-	// 城の石段と床（DEC-318）：人は城の中の床の上を歩く（王と書記が城の中に立つ。仲間も床に埋まらない）。
-	// 本体（正面から StairLengthM より奥）は床の高さ、石段は段ごとの高さ、石段の脇は地面のまま。
+	// 城の石段・床・脇の坂（DEC-318）：人は城の中の床の上を歩く（王と書記が城の中に立つ。仲間も床に埋まらない）。
+	// 本体（正面から StairLengthM より奥。幅 KeepHalfWidthM の内側）は床の高さ、石段は段ごとの高さ、石段の脇は地面のまま。
+	// 脇の坂（正面に向かって右。本体の側面の外、幅 RampWidthM）は、正面の縁から RampSlopeLengthM かけて床の高さまで滑らかに上り、
+	// 上りきった先は荷入れ口の前の平らな踊り場（床の高さ）。坂の外は地面のまま。
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
 		if (Building.Type != EEvsBuildingType::Castle)
@@ -1007,6 +1012,7 @@ int32 EvsWorldApplier::WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc)
 		const double HX = Building.SizeM.X * 0.5;
 		const double HY = Building.SizeM.Y * 0.5;
 		const double KeepFront = HX - EvsCastle::StairLengthM;
+		const double LandingEnd = HX - EvsCastle::CargoGateFromFrontM - EvsCastle::RampLandingBackM;
 		const double Reach = FMath::Sqrt(HX * HX + HY * HY);
 		for (int32 Y = FMath::Max(0, FMath::FloorToInt32((Building.WorldPosM.Y - Reach + Half) / Cell)); Y <= FMath::Min(N - 1, FMath::CeilToInt32((Building.WorldPosM.Y + Reach + Half) / Cell)); ++Y)
 		{
@@ -1014,19 +1020,24 @@ int32 EvsWorldApplier::WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc)
 			{
 				const FVector2D P = FVector2D(-Half + X * Cell, -Half + Y * Cell) - Building.WorldPosM;
 				const double T = FVector2D::DotProduct(P, Front);
-				const double S = FMath::Abs(FVector2D::DotProduct(P, Side));
+				const double SignedS = FVector2D::DotProduct(P, Side);
+				const double S = FMath::Abs(SignedS);
 				if (T < -HX || T > HX || S > HY)
 				{
 					continue;
 				}
-				if (T <= KeepFront)
+				if (S <= EvsCastle::KeepHalfWidthM && T <= KeepFront)
 				{
-					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + EvsCastle::StairSteps * EvsCastle::StepRiseM);
+					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + EvsCastle::PodiumM);
 				}
-				else if (S <= EvsCastle::StairHalfWidthM)
+				else if (S <= EvsCastle::StairHalfWidthM && T > KeepFront)
 				{
 					const int32 Step = FMath::Clamp(FMath::CeilToInt32(HX - T), 1, EvsCastle::StairSteps);
 					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + Step * EvsCastle::StepRiseM);
+				}
+				else if (SignedS > EvsCastle::KeepHalfWidthM && T >= LandingEnd)
+				{
+					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + EvsCastle::RampHeightM(HX - T));
 				}
 			}
 		}
@@ -1104,7 +1115,7 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 	for (const FEvsGenBridge& B : Plan.Bridges) { Expected.Add(B.Id, 0); }
 	for (const FEvsGenPlaza& P : Plan.Plazas) { Expected.Add(P.TownId + TEXT("/plaza"), 0); }
 	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
-	for (const FEvsLandslideDef& L : Doc.Sketch.Landslides) { Expected.Add(L.Id, 0); }	// 山崩れの大岩（DEC-316）
+	for (const FEvsLandslideDef& L : Doc.Sketch.Landslides) { if (L.Boulders > 0) { Expected.Add(L.Id, 0); } }	// 小山の大岩（DEC-316）。大岩 0 の小山（高台）は生成物が無い
 	for (const FEvsBarrierDef& B : Doc.Sketch.Barriers) { Expected.Add(B.Id, 0); }		// 倒木・大岩の列（DEC-317）
 	TArray<FString> Orphans;
 	TMap<FString, int32> VegCounts;

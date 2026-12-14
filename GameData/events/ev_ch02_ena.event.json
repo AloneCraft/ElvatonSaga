@@ -7,6 +7,9 @@
   "do": [
     {
       "choose": [
+        { "when": "story.ch02_ena", "do": [
+          { "say": "l3", "text": "朝、自分で見に行くんだろ？　北の窯は、川を渡った先だよ。" }
+        ] },
         { "when": "chapter:ch02.2", "do": [
           { "say": "l1", "text": "遅かったね。椀を降ろすの、手伝って。" },
           { "flag": "story.ch02_ena" }

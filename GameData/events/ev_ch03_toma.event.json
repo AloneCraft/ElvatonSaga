@@ -1,0 +1,23 @@
+{
+  "id": "ev_ch03_toma",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch03_toma"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch03_north_2", "do": [
+          { "say": "l1", "text": "暗くなる前に、夜番の家を迎えに行く。" }
+        ] },
+        { "when": "story.ch03_north_1", "do": [
+          { "say": "l2", "text": "姉ちゃんから聞いた。椀を並べるよ。" },
+          { "flag": "story.ch03_bowls" }
+        ] },
+        { "else": [
+          { "say": "l3", "text": "【仮】姉ちゃんに用かい？" }
+        ] }
+      ]
+    }
+  ]
+}

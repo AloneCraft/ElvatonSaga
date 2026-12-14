@@ -432,7 +432,7 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 				const EvsVegetation::FRules VegRules(Imported, ImportedPlan, LakeTerrain);
 				TestFalse(TEXT("山崩れの湖の中心には草木を置かない"), VegRules.BlockReason(LakeCenter).IsEmpty());
 				// 山崩れの小山（DEC-316）：中心は周りより約 12m 高く、湖の水面より上。草木は置かず、大岩は小山の上にある。
-				if (TestEqual(TEXT("W1 の山崩れは 1 つ"), Imported.Sketch.Landslides.Num(), 1))
+				if (TestEqual(TEXT("W1 の小山は 2 つ（山崩れ SLD-001643 と、窯場の裏の高台 SLD-001655）"), Imported.Sketch.Landslides.Num(), 2) && TestEqual(TEXT("先頭は山崩れ"), Imported.Sketch.Landslides[0].Id, FString(TEXT("SLD-001643"))))
 				{
 					const FEvsLandslideDef& Slide = Imported.Sketch.Landslides[0];
 					const double Top = LakeTerrain.GetBase().BaseHeight(Slide.Center.X, Slide.Center.Y);

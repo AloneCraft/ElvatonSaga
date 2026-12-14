@@ -35,6 +35,20 @@ struct ELVATONSAGA_API FEvsChapterStepDef
 	// setHours が 0 以上ならその時刻（0〜24 未満）にし、nextDay が真なら日を 1 つ進める。
 	UPROPERTY() double SetHours = -1.0;
 	UPROPERTY() bool NextDay = false;
+	// 章の筋（strands）を全部終えたら済む手順（DEC-320）。印と場所は書かない。この手順にいる間だけ、筋が進む。
+	UPROPERTY() bool AllStrands = false;
+};
+
+// 筋：好きな順に進められる、手順の並び（第 3 章の「三筋」。DEC-320）。筋の手順が済むと、印
+// story.<章>_<筋>_<番号>（番号は済んだ手順の数）が立つ。会話の台本は、この印で台詞を分ける。
+USTRUCT()
+struct ELVATONSAGA_API FEvsChapterStrandDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;					// south など（印の名前に使う）
+	UPROPERTY() FString Name;				// 画面の隅に出す筋の名前（「南岸」）
+	UPROPERTY() TArray<FEvsChapterStepDef> Steps;
 };
 
 USTRUCT()
@@ -49,6 +63,8 @@ struct ELVATONSAGA_API FEvsChapterDef
 	UPROPERTY() FVector2D Start = FVector2D::ZeroVector;	// はじめからの出発点（m。町の中心からのずれ）
 	UPROPERTY() TArray<FEvsChapterStepDef> Steps;
 	UPROPERTY() FString EndText;			// 章を終えたとき、画面の隅に出す文
+	UPROPERTY() TArray<FEvsChapterStrandDef> Strands;	// 好きな順に進める筋（allStrands の手順で使う）
+	UPROPERTY() bool FreezeTime = false;	// この章の間は、ゲームの中の時刻を進めない（脚本「準備中は夜にならない」。DEC-320）
 };
 
 USTRUCT()
@@ -86,5 +102,28 @@ namespace EvsChapter
 	inline const TCHAR* ConditionPrefix = TEXT("chapter:");
 
 	// 画面の隅の 1 行（「第 1 章　舟の出ない朝｜魚屋と話す」）。章を終えていれば EndText。
+	// 筋の手順（allStrands）では、終えていない筋の「名前：目的」を「／」で並べて添える（HasFlag が要る）。
 	ELVATONSAGA_API FString HudLine(const FEvsChapterDef& Chapter, int32 Step);
+	ELVATONSAGA_API FString HudLine(const FEvsChapterDef& Chapter, int32 Step, TFunctionRef<bool(FName)> HasFlag);
+
+	// 筋の手順が済んだ印（Number は済んだ手順の数、1 から）。
+	ELVATONSAGA_API FName StrandFlag(FName ChapterId, FName StrandId, int32 Number);
+	// 筋の、いまの手順（0 から。済んだ手順の数）。
+	ELVATONSAGA_API int32 StrandStep(const FEvsChapterDef& Chapter, const FEvsChapterStrandDef& Strand, TFunctionRef<bool(FName)> HasFlag);
+	// 章の筋がすべて済んだか。
+	ELVATONSAGA_API bool AllStrandsDone(const FEvsChapterDef& Chapter, TFunctionRef<bool(FName)> HasFlag);
+	// 章の仕組みが立てる印（筋の手順の印）を全部集める（会話の台本の条件の確かめに使う）。
+	ELVATONSAGA_API void CollectAutoFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags);
+
+	// 1 つだけ進める（ゲームは 1 フレームに 1 つ）。済んだものを返す。何も済まなければ Step は nullptr。
+	struct FAdvance
+	{
+		const FEvsChapterStepDef* Step = nullptr;		// 済んだ手順（筋の手順か、章の手順）
+		const FEvsChapterStrandDef* Strand = nullptr;	// 筋の手順なら、その筋
+		bool bStrandFinished = false;					// その筋の最後の手順だった
+	};
+	ELVATONSAGA_API FAdvance Advance(const FEvsChapterDef& Chapter, int32& InOutStep, TFunctionRef<bool(FName)> HasFlag, TFunctionRef<void(FName)> SetFlag, const FVector2D& HeroM, const FVector2D& TownCenterM, bool bHasTown);
+
+	// 話せる人がいまいるか：from（空なら初めから）の条件が真で、until（空なら終わりまで）の条件が偽。条件は chapter:<章>.<番号>。
+	ELVATONSAGA_API bool IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until);
 }

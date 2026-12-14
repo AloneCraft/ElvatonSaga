@@ -1,0 +1,26 @@
+{
+  "id": "ev_ch03_fishmonger",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch03_fishmonger"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch03_south_2", "do": [
+          { "say": "l1", "text": "そこで曲がれ。……ほら、次の車も通れた。" }
+        ] },
+        { "when": "story.ch03_south_1", "do": [
+          { "say": "l2", "text": "坂はあっちだ。先を歩いてくれ。" }
+        ] },
+        { "when": "chapter:ch03.1", "do": [
+          { "say": "l3", "text": "おう、来たか。車止めをかけたまま、待ってたんだ。" },
+          { "flag": "story.ch03_fish" }
+        ] },
+        { "else": [
+          { "say": "l4", "text": "【仮】車の荷は、城へ運ぶ粉だ。" }
+        ] }
+      ]
+    }
+  ]
+}

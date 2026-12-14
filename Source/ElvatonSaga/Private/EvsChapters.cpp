@@ -21,18 +21,46 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 		{
 			OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s に手順（steps）がありません"), *Name));
 		}
+		const int32 AllStrandSteps = Chapter.Steps.FilterByPredicate([](const FEvsChapterStepDef& S) { return S.AllStrands; }).Num();
+		if ((Chapter.Strands.Num() > 0) != (AllStrandSteps == 1) || AllStrandSteps > 1)
+		{
+			OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s は、筋（strands）があるなら筋を全部終える手順（allStrands）をちょうど 1 つ、筋が無いなら 0 にしてください"), *Name));
+		}
+		TArray<TPair<FString, const FEvsChapterStepDef*>> AllSteps;
 		for (int32 Index = 0; Index < Chapter.Steps.Num(); ++Index)
 		{
-			const FEvsChapterStepDef& Step = Chapter.Steps[Index];
-			const FString Where = FString::Printf(TEXT("chapters.json: 章 %s の手順 %d"), *Name, Index + 1);
+			AllSteps.Emplace(FString::Printf(TEXT("chapters.json: 章 %s の手順 %d"), *Name, Index + 1), &Chapter.Steps[Index]);
+		}
+		TSet<FName> StrandIds;
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			bool bStrandTwice = false;
+			StrandIds.Add(Strand.Id, &bStrandTwice);
+			if (Strand.Id.IsNone() || bStrandTwice || Strand.Name.TrimStartAndEnd().IsEmpty() || Strand.Steps.Num() == 0)
+			{
+				OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の筋「%s」の ID が空か重なっているか、名前（name）か手順（steps）がありません"), *Name, *Strand.Id.ToString()));
+			}
+			for (int32 Index = 0; Index < Strand.Steps.Num(); ++Index)
+			{
+				AllSteps.Emplace(FString::Printf(TEXT("chapters.json: 章 %s の筋 %s の手順 %d"), *Name, *Strand.Id.ToString(), Index + 1), &Strand.Steps[Index]);
+				if (Strand.Steps[Index].AllStrands)
+				{
+					OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の筋 %s の手順 %d に allStrands は書けません"), *Name, *Strand.Id.ToString(), Index + 1));
+				}
+			}
+		}
+		for (const TPair<FString, const FEvsChapterStepDef*>& Pair : AllSteps)
+		{
+			const FEvsChapterStepDef& Step = *Pair.Value;
+			const FString& Where = Pair.Key;
 			if (Step.Goal.TrimStartAndEnd().IsEmpty())
 			{
 				OutErrors.Add(Where + TEXT(" の目的（goal）が空です"));
 			}
 			const bool bPlace = Step.RadiusM > 0.0;
-			if (bPlace == (Step.Flags.Num() > 0))
+			if (Step.AllStrands ? (bPlace || Step.Flags.Num() > 0) : (bPlace == (Step.Flags.Num() > 0)))
 			{
-				OutErrors.Add(Where + TEXT(" は、印（flags）か場所（place と radiusM）のどちらか一方で済むようにしてください"));
+				OutErrors.Add(Where + (Step.AllStrands ? TEXT(" は筋を全部終えると済む手順なので、印（flags）と場所を書かないでください") : TEXT(" は、印（flags）か場所（place と radiusM）のどちらか一方で済むようにしてください")));
 			}
 			if (Step.SetHours >= 24.0 || (Step.SetHours < 0.0 && Step.SetHours != -1.0))
 			{
@@ -138,6 +166,114 @@ bool EvsChapter::AtLeast(const FEvsChapterFile& File, FName CurrentChapter, int3
 		return Current > Wanted;
 	}
 	return CurrentStep >= File.Chapters[Wanted].Steps.Num() || CurrentStep + 1 >= StepNumber;
+}
+
+FName EvsChapter::StrandFlag(FName ChapterId, FName StrandId, int32 Number)
+{
+	return FName(*FString::Printf(TEXT("story.%s_%s_%d"), *ChapterId.ToString(), *StrandId.ToString(), Number));
+}
+
+int32 EvsChapter::StrandStep(const FEvsChapterDef& Chapter, const FEvsChapterStrandDef& Strand, TFunctionRef<bool(FName)> HasFlag)
+{
+	int32 Done = 0;
+	while (Done < Strand.Steps.Num() && HasFlag(StrandFlag(Chapter.Id, Strand.Id, Done + 1)))
+	{
+		++Done;
+	}
+	return Done;
+}
+
+bool EvsChapter::AllStrandsDone(const FEvsChapterDef& Chapter, TFunctionRef<bool(FName)> HasFlag)
+{
+	for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+	{
+		if (StrandStep(Chapter, Strand, HasFlag) < Strand.Steps.Num())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void EvsChapter::CollectAutoFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags)
+{
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			for (int32 Number = 1; Number <= Strand.Steps.Num(); ++Number)
+			{
+				OutFlags.Add(StrandFlag(Chapter.Id, Strand.Id, Number));
+			}
+		}
+	}
+}
+
+EvsChapter::FAdvance EvsChapter::Advance(const FEvsChapterDef& Chapter, int32& InOutStep, TFunctionRef<bool(FName)> HasFlag, TFunctionRef<void(FName)> SetFlag, const FVector2D& HeroM, const FVector2D& TownCenterM, bool bHasTown)
+{
+	FAdvance Result;
+	if (!Chapter.Steps.IsValidIndex(InOutStep))
+	{
+		return Result;
+	}
+	const FEvsChapterStepDef& Step = Chapter.Steps[InOutStep];
+	if (Step.AllStrands)
+	{
+		// 筋は好きな順に進む。1 回に 1 つの筋の手順だけ済ませる（場面が重ならないように）。
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			const int32 Done = StrandStep(Chapter, Strand, HasFlag);
+			if (Strand.Steps.IsValidIndex(Done) && IsStepDone(Strand.Steps[Done], HasFlag, HeroM, TownCenterM, bHasTown))
+			{
+				SetFlag(StrandFlag(Chapter.Id, Strand.Id, Done + 1));
+				Result.Step = &Strand.Steps[Done];
+				Result.Strand = &Strand;
+				Result.bStrandFinished = Done + 1 == Strand.Steps.Num();
+				return Result;
+			}
+		}
+		if (!AllStrandsDone(Chapter, HasFlag))
+		{
+			return Result;
+		}
+	}
+	else if (!IsStepDone(Step, HasFlag, HeroM, TownCenterM, bHasTown))
+	{
+		return Result;
+	}
+	++InOutStep;
+	Result.Step = &Step;
+	return Result;
+}
+
+bool EvsChapter::IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until)
+{
+	auto Reached = [&](const FString& Cond)
+	{
+		FName Chapter;
+		int32 Number = 0;
+		return ParseCondition(Cond, Chapter, Number) && AtLeast(File, CurrentChapter, CurrentStep, Chapter, Number);
+	};
+	return (From.IsEmpty() || Reached(From)) && (Until.IsEmpty() || !Reached(Until));
+}
+
+FString EvsChapter::HudLine(const FEvsChapterDef& Chapter, int32 Step, TFunctionRef<bool(FName)> HasFlag)
+{
+	FString Line = HudLine(Chapter, Step);
+	if (!Chapter.Steps.IsValidIndex(Step) || !Chapter.Steps[Step].AllStrands)
+	{
+		return Line;
+	}
+	TArray<FString> Open;
+	for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+	{
+		const int32 Done = StrandStep(Chapter, Strand, HasFlag);
+		if (Strand.Steps.IsValidIndex(Done))
+		{
+			Open.Add(Strand.Name + TEXT("：") + Strand.Steps[Done].Goal);
+		}
+	}
+	return Open.Num() > 0 ? Line + TEXT("（") + FString::Join(Open, TEXT("／")) + TEXT("）") : Line;
 }
 
 FString EvsChapter::HudLine(const FEvsChapterDef& Chapter, int32 Step)

@@ -7,6 +7,9 @@
   "do": [
     {
       "choose": [
+        { "when": "story.ch01_gate", "do": [
+          { "say": "l3", "text": "【仮】王がお待ちだ。石段を上れ。" }
+        ] },
         { "when": "chapter:ch01.6", "do": [
           { "say": "l1", "text": "どうした、息を切らして。" },
           { "flag": "story.ch01_gate" }

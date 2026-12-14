@@ -63,6 +63,17 @@
       "radiusM": 35,
       "heightM": 12,
       "boulders": 6
+    },
+    {
+      "id": "SLD-001655",
+      "name": "窯場の裏の高台",
+      "center": {
+        "x": -915.562,
+        "y": -2862.438
+      },
+      "radiusM": 45,
+      "heightM": 9,
+      "boulders": 0
     }
   ],
   "barriers": [

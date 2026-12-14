@@ -478,6 +478,7 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	{
 		Known.Chapters.Add(Chapter.Id, Chapter.Steps.Num());
 	}
+	EvsChapter::CollectAutoFlags(Chapters, Known.StoryFlags);
 	return Known;
 }
 
@@ -506,6 +507,23 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 		StoryFlags.Append(Flags);
 	}
 	StoryFlags.Add(NAME_None);	// 空でない印の集まりにして、確かめを必ず行う
+	// 章の間だけいる人の from・until は、章の条件の形で、ある章と手順を指す。
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		for (const FString& Cond : { Talker.From, Talker.Until })
+		{
+			FName Chapter;
+			int32 Number = 0;
+			const FEvsChapterDef* Def = EvsChapter::ParseCondition(Cond, Chapter, Number) ? EvsChapter::Find(Chapters, Chapter) : nullptr;
+			if (!Cond.IsEmpty() && (!Def || Number > Def->Steps.Num() + 1))
+			{
+				FEvsEventError E;
+				E.File = TEXT("GameData/scenario_minimal.json");
+				E.Message = FString::Printf(TEXT("話せる人 %s の from・until「%s」の章か手順の番号がありません（chapter:<章>.<1〜手順の数+1>）"), *Talker.Id.ToString(), *Cond);
+				EventErrors.Add(E);
+			}
+		}
+	}
 	TArray<FString> ChapterErrors;
 	EvsChapter::Validate(Chapters, StoryFlags, ChapterErrors);
 	for (const FString& Message : ChapterErrors)

@@ -409,6 +409,9 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	UPROPERTY() FName NearService;
 	// 空でなければ、世界のこの町（町の ID）の中心からのずれ（m）に立つ（物語の章の人。DEC-318）。その町が無い世界では出さない。
 	UPROPERTY() FString Town;
+	// 章の間だけいる人（DEC-320）：from の条件（chapter:<章>.<番号>）が真になると現れ、until の条件が真になると消える。空なら制限なし。
+	UPROPERTY() FString From;
+	UPROPERTY() FString Until;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。
