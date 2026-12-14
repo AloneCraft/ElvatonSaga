@@ -1,5 +1,6 @@
 #include "EvsVegetation.h"
 #include "EvsRng.h"
+#include "EvsMapImport.h"
 
 // 植生の世界の決まり（G9 の立たない条件と森の濃さ）と、植生の干渉の検査（CHK-11）。置き場所は PCG が決める（EvsPcgVegetation。DEC-288）。
 // 仕様：仕様書/実装仕様/M1_レベルエディター/03_生成規則.md「G9 植生」、04_自動整合と検査.md の CHK-11。
@@ -352,6 +353,12 @@ namespace
 				OutWhy = EEvsVegWhy::Sea;
 				return true;
 			}
+		}
+		// 湖は、地形の高さと同じゆがめた位置で読む（分類の画素だけで見ると、ゆがんだ湖の上に木が残った。DEC-315）。
+		if (const FEvsMaskTerrain* MaskTerrain = Terrain.GetBase().GetMaskTerrain(); MaskTerrain && MaskTerrain->IsLakeAt(P.X, P.Y))
+		{
+			OutWhy = EEvsVegWhy::Sea;
+			return true;
 		}
 		for (const FEvsGenTownPad& Pad : Plan.Pads)
 		{

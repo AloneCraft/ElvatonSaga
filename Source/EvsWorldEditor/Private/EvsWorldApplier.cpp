@@ -9,6 +9,7 @@
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "EvsVegetation.h"
+#include "EvsMapImport.h"
 #include "EvsPcgVegetation.h"
 #include "EvsWorldActors.h"
 #include "EvsTerrainPaint.h"
@@ -372,6 +373,104 @@ namespace
 		}
 		EvsVisual::CommitWater(Actor->MeshComponent, MoveTemp(Mesh), Color);	// 半透明・当たりなし（DEC-163）
 	}
+
+	// 湖の水面（DEC-315）：湖（FEvsMaskTerrain::IsLakeAt）の 4m 升目に、湖の水面の高さの平らな四角を並べる。
+	// 升目の 4 隅のどれかが湖なら張る（岸の斜面の少し外まで張り、水面より高い岸の下へ隠れる）。
+	// 調べる範囲は、湖の画素からゆがみの大きさの 2 倍以内の 64m の区画だけ。湖が無ければ false。
+	bool BuildLakeWater(AEvsGeneratedActor* Actor, const FEvsMaskTerrain& MaskTerrain, const FEvsTerrainMask& Mask, double WorldSizeM, const FLinearColor& Color)
+	{
+		constexpr double CellM = 4.0;
+		constexpr double BlockM = 64.0;
+		constexpr int32 CellsPerBlock = 16;
+		const double Half = WorldSizeM * 0.5;
+		const int32 Blocks = FMath::CeilToInt32(WorldSizeM / BlockM);
+		const double PixelM = WorldSizeM / FMath::Max(1, Mask.Width);
+		const double Margin = MaskTerrain.GetSettings().WarpAmplitudeM * 2.0 + PixelM + CellM;
+		TArray<bool> Candidate;
+		Candidate.Init(false, Blocks * Blocks);
+		for (int32 Row = 0; Row < Mask.Height; ++Row)
+		{
+			for (int32 Col = 0; Col < Mask.Width; ++Col)
+			{
+				if (Mask.Get(Col, Row) != EEvsTerrainClass::Lake)
+				{
+					continue;
+				}
+				// 区画の番号は (Y, X) を西・南の端から数える。
+				const double Y = (Col + 0.5) * PixelM - Half;
+				const double X = Half - (Row + 0.5) * PixelM;
+				const int32 BY0 = FMath::Clamp(FMath::FloorToInt32((Y - Margin + Half) / BlockM), 0, Blocks - 1);
+				const int32 BY1 = FMath::Clamp(FMath::FloorToInt32((Y + Margin + Half) / BlockM), 0, Blocks - 1);
+				const int32 BX0 = FMath::Clamp(FMath::FloorToInt32((X - Margin + Half) / BlockM), 0, Blocks - 1);
+				const int32 BX1 = FMath::Clamp(FMath::FloorToInt32((X + Margin + Half) / BlockM), 0, Blocks - 1);
+				for (int32 BX = BX0; BX <= BX1; ++BX)
+				{
+					for (int32 BY = BY0; BY <= BY1; ++BY)
+					{
+						Candidate[BX * Blocks + BY] = true;
+					}
+				}
+			}
+		}
+		UE::Geometry::FDynamicMesh3 Mesh;
+		const double ZCm = MaskTerrain.LakeWaterLevelM() * 100.0;
+		TArray<bool> Corner;
+		for (int32 BX = 0; BX < Blocks; ++BX)
+		{
+			for (int32 BY = 0; BY < Blocks; ++BY)
+			{
+				if (!Candidate[BX * Blocks + BY])
+				{
+					continue;
+				}
+				const double X0 = BX * BlockM - Half;
+				const double Y0 = BY * BlockM - Half;
+				constexpr int32 N = CellsPerBlock + 1;
+				Corner.SetNumUninitialized(N * N);
+				bool bAny = false;
+				for (int32 I = 0; I < N; ++I)
+				{
+					for (int32 J = 0; J < N; ++J)
+					{
+						const bool bLake = MaskTerrain.IsLakeAt(X0 + I * CellM, Y0 + J * CellM);
+						Corner[I * N + J] = bLake;
+						bAny |= bLake;
+					}
+				}
+				if (!bAny)
+				{
+					continue;
+				}
+				for (int32 I = 0; I < CellsPerBlock; ++I)
+				{
+					for (int32 J = 0; J < CellsPerBlock; ++J)
+					{
+						if (!Corner[I * N + J] && !Corner[(I + 1) * N + J] && !Corner[I * N + J + 1] && !Corner[(I + 1) * N + J + 1])
+						{
+							continue;
+						}
+						const double XA = (X0 + I * CellM) * 100.0;
+						const double XB = (X0 + (I + 1) * CellM) * 100.0;
+						const double YA = (Y0 + J * CellM) * 100.0;
+						const double YB = (Y0 + (J + 1) * CellM) * 100.0;
+						// 上向きが表になる順（BuildStrip と同じ向き：左 = +Y 側を先に）。
+						const int32 SW = Mesh.AppendVertex(FVector3d(XA, YA, ZCm));
+						const int32 SE = Mesh.AppendVertex(FVector3d(XA, YB, ZCm));
+						const int32 NW = Mesh.AppendVertex(FVector3d(XB, YA, ZCm));
+						const int32 NE = Mesh.AppendVertex(FVector3d(XB, YB, ZCm));
+						Mesh.AppendTriangle(SE, NE, SW);
+						Mesh.AppendTriangle(SW, NE, NW);
+					}
+				}
+			}
+		}
+		if (Mesh.TriangleCount() == 0)
+		{
+			return false;
+		}
+		EvsVisual::CommitWater(Actor->MeshComponent, MoveTemp(Mesh), Color);	// 半透明・当たりなし（DEC-163）
+		return true;
+	}
 }
 
 FName EvsWorldApplier::GeneratedTag()
@@ -629,6 +728,21 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			const double SideM = Doc.World.SizeM + 2000.0;
 			Sea->BuildSolidBox(FVector(SideM, SideM, 1.0), FLinearColor::FromSRGBColor(FColor(20, 70, 170)));	// 上面が海面、厚み 1m
 			Sea->SetActorEnableCollision(false);
+		}
+		// 湖の水面（DEC-315）。湖の底は平地より LakeDepthM 低く、海面より高いので、海の板とは別に張る。
+		if (const FEvsMaskTerrain* MaskTerrain = Terrain.GetBase().GetMaskTerrain())
+		{
+			if (AEvsGeneratedActor* Lake = SpawnGenerated(World, TEXT("LAKES"), TEXT("LakeSurface"), Result.PlanHash, FVector::ZeroVector, 0.0))
+			{
+				if (!BuildLakeWater(Lake, *MaskTerrain, *Doc.TerrainMaskData, Doc.World.SizeM, FLinearColor::FromSRGBColor(FColor(20, 70, 170))))
+				{
+					Lake->Destroy();
+				}
+				else
+				{
+					Lake->SetActorEnableCollision(false);
+				}
+			}
 		}
 	}
 	for (const FEvsGenStrip& Strip : Plan.Streets)

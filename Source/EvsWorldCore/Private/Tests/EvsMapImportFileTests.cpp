@@ -214,6 +214,56 @@ bool FEvsMapImportSamplerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 湖（DEC-315）：IsLakeAt は高さと同じゆがめた位置で読む。湖と判定した所は、必ず湖の水面より低い（水が張られる）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportLakeTest, "Evs.Core.MapImport.Lake", EvsMapImportFileTestFlags)
+bool FEvsMapImportLakeTest::RunTest(const FString& Parameters)
+{
+	using C = EEvsTerrainClass;
+	constexpr int32 Size = 64;
+	constexpr double WorldSizeM = 4032.0;	// 1 画素 63m
+	FEvsTerrainMask Mask;
+	Mask.Init(Size, Size, C::Plain);
+	for (int32 Y = 24; Y < 40; ++Y)
+	{
+		for (int32 X = 24; X < 40; ++X)
+		{
+			Mask.Set(X, Y, C::Lake);	// 中央の約 1km 四方が湖
+		}
+	}
+	for (const double Warp : {0.0, 200.0})
+	{
+		FEvsMaskTerrainSettings Settings;
+		Settings.Seed = 31;
+		Settings.NoiseAmplitudeM = 0.0;	// 凹凸なし（湖の底の高さだけを見る）
+		Settings.WarpAmplitudeM = Warp;
+		const FEvsMaskTerrain Terrain(Mask, WorldSizeM, Settings);
+		const FString Tag = FString::Printf(TEXT("ゆがみ %.0fm："), Warp);
+		TestTrue(Tag + TEXT("水面は湖の底より高く、平地より低い"),
+			Terrain.LakeWaterLevelM() > Settings.PlainHeightM - Settings.LakeDepthM && Terrain.LakeWaterLevelM() < Settings.PlainHeightM);
+		if (Warp == 0.0)
+		{
+			TestTrue(Tag + TEXT("湖の中心は湖"), Terrain.IsLakeAt(0.0, 0.0));
+			TestFalse(Tag + TEXT("遠い平地は湖でない"), Terrain.IsLakeAt(1500.0, 1500.0));
+		}
+		int32 LakePoints = 0;
+		int32 DryLake = 0;
+		for (double X = -1000.0; X <= 1000.0; X += 10.0)
+		{
+			for (double Y = -1000.0; Y <= 1000.0; Y += 10.0)
+			{
+				if (Terrain.IsLakeAt(X, Y))
+				{
+					++LakePoints;
+					DryLake += Terrain.HeightM(X, Y) >= Terrain.LakeWaterLevelM() ? 1 : 0;
+				}
+			}
+		}
+		TestTrue(Tag + TEXT("湖と判定する所がある"), LakePoints > 1000);
+		TestEqual(Tag + TEXT("湖と判定した所で、地面が水面以上の点の数"), DryLake, 0);
+	}
+	return true;
+}
+
 // 意味データ（新しい項目つき）の保存と読み込みの往復。既定のままなら項目を書かない。T1 のファイルは変わらない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportDocTest, "Evs.Core.MapImport.Doc", EvsMapImportFileTestFlags)
 bool FEvsMapImportDocTest::RunTest(const FString& Parameters)

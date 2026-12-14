@@ -6,6 +6,8 @@
 #include "EvsWorldGen.h"
 #include "EvsWorldCheck.h"
 #include "EvsWorldComplete.h"
+#include "EvsMapImport.h"
+#include "EvsVegetation.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -420,6 +422,20 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("W1 の干上がった川は 1 本"), DryCount, 1);
 			const FEvsTownDef* Sinas = Imported.FindTown(TEXT("TWN-000801"));
 			TestTrue(TEXT("サイナス城下は干上がった川を横切ってよい"), Sinas && Sinas->RiverCrossings.Contains(TEXT("RIV-001642")));
+			// 山崩れの湖（DEC-314・315）：湖と判定され、地面が湖の水面より低く、草木を置かない。
+			const FEvsGenTerrain LakeTerrain(Imported.MakeTerrainSampler(), ImportedPlan);
+			if (const FEvsMaskTerrain* MaskTerrain = LakeTerrain.GetBase().GetMaskTerrain())
+			{
+				const FVector2D LakeCenter(-686.0, -3196.0);
+				TestTrue(TEXT("山崩れの湖の中心は湖"), MaskTerrain->IsLakeAt(LakeCenter.X, LakeCenter.Y));
+				TestTrue(TEXT("山崩れの湖の中心は水面より低い"), LakeTerrain.HeightM(LakeCenter.X, LakeCenter.Y) < MaskTerrain->LakeWaterLevelM());
+				const EvsVegetation::FRules VegRules(Imported, ImportedPlan, LakeTerrain);
+				TestFalse(TEXT("山崩れの湖の中心には草木を置かない"), VegRules.BlockReason(LakeCenter).IsEmpty());
+			}
+			else
+			{
+				AddError(TEXT("W1 は塗り分けの地形のはず"));
+			}
 		}
 		else
 		{

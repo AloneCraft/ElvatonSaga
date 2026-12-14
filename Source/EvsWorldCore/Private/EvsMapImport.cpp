@@ -827,6 +827,7 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 	constexpr double FarM = 1.0e6; // 海が無いときの距離の上限（補間で桁あふれしない大きさ）
 
 	LandField.SetNumUninitialized(Width * Height);
+	LakeField.SetNumUninitialized(Width * Height);
 	MountainField.SetNumUninitialized(Width * Height);
 	HighField.SetNumUninitialized(Width * Height);
 	SeaDistField.SetNumUninitialized(Width * Height);
@@ -858,6 +859,7 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 		}
 
 		LandField[Index] = static_cast<float>(Land);
+		LakeField[Index] = (K == C::Lake) ? 1.0f : 0.0f;
 		MountainField[Index] = static_cast<float>(Mountain);
 		HighField[Index] = static_cast<float>(High);
 		SeaDistField[Index] = (K == C::Sea) ? 0.0f : static_cast<float>(FMath::Min(DistToSea[Index] * CellM, FarM));
@@ -879,6 +881,18 @@ double FEvsMaskTerrain::Fbm(double X, double Y, double WavelengthM, int32 Octave
 		Wavelength *= 0.5;
 	}
 	return Norm > 0.0 ? Sum / Norm : 0.0;
+}
+
+bool FEvsMaskTerrain::IsLakeAt(double InX, double InY) const
+{
+	if (Width <= 0 || Height <= 0 || LakeField.Num() != Width * Height)
+	{
+		return false;
+	}
+	double X = InX;
+	double Y = InY;
+	WarpPoint(InX, InY, X, Y);
+	return Bilinear(LakeField, X, Y) >= 0.5;
 }
 
 void FEvsMaskTerrain::WarpPoint(double X, double Y, double& OutX, double& OutY) const

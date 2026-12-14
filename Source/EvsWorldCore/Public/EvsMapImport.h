@@ -131,6 +131,13 @@ public:
 
 	const FEvsMaskTerrainSettings& GetSettings() const { return Settings; }
 
+	// 地点 (X, Y)［m］が湖か。高さと同じく、ゆがめた位置で分類の表を読む（湖の画素の重みを双線形補間して 0.5 以上）。DEC-315。
+	bool IsLakeAt(double X, double Y) const;
+
+	// 湖の水面の高さ［m］：平地の高さより LakeWaterBelowPlainM 低い（湖の底は平地より LakeDepthM 低い）。DEC-315。
+	double LakeWaterLevelM() const { return Settings.PlainHeightM - LakeWaterBelowPlainM; }
+	static constexpr double LakeWaterBelowPlainM = 2.0;	// 【仮】湖の深さは LakeDepthM - 2m（いまは 4m）
+
 private:
 	// 画素の中心の値を双線形補間する。
 	double Bilinear(const TArray<float>& Field, double X, double Y) const;
@@ -147,6 +154,7 @@ private:
 	double WorldSizeM = 0.0;
 	double CellM = 1.0;
 	TArray<float> LandField;     // 画素ごとの陸の高さ（海岸の重みと山の分と凹凸を除く）
+	TArray<float> LakeField;     // 画素ごとの湖の重み（湖 1、ほか 0）。IsLakeAt が使う
 	TArray<float> MountainField; // 画素ごとの山の高さ（海岸の重み・尾根の筋・谷は問い合わせのときに掛ける）
 	TArray<float> HighField;     // 画素ごとの高い山の上乗せ（同上）
 	TArray<float> SeaDistField;  // 画素ごとの、海までの距離［m］（海の画素は 0。海が無ければ大きな値）

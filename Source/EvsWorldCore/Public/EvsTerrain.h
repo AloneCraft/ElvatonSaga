@@ -81,6 +81,7 @@ public:
 	double BaseHeight(double X, double Y) const;
 
 	bool HasMaskTerrain() const { return MaskTerrain.IsValid(); }
+	const FEvsMaskTerrain* GetMaskTerrain() const { return MaskTerrain.Get(); }
 
 	const FEvsTerrainSettings& GetSettings() const { return Settings; }
 
