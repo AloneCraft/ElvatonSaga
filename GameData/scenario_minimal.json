@@ -751,6 +751,141 @@
         "x": 0,
         "y": -10
       }
+    },
+    {
+      "id": "lagon_01",
+      "name": "衛兵",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 7.5,
+        "y": 0
+      }
+    },
+    {
+      "id": "lagon_02",
+      "name": "衛兵",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 9,
+        "y": 4.3
+      }
+    },
+    {
+      "id": "lagon_03",
+      "name": "衛兵",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 3.1,
+        "y": 3.9
+      }
+    },
+    {
+      "id": "lagon_04",
+      "name": "侍女",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 1.7,
+        "y": 7.3
+      }
+    },
+    {
+      "id": "lagon_05",
+      "name": "神官",
+      "nearService": "town60_inn",
+      "location": {
+        "x": -2.2,
+        "y": 9.7
+      }
+    },
+    {
+      "id": "lagon_06",
+      "name": "神官",
+      "nearService": "town60_inn",
+      "location": {
+        "x": -3.1,
+        "y": 3.9
+      }
+    },
+    {
+      "id": "lagon_07",
+      "name": "学者",
+      "nearService": "town60_inn",
+      "location": {
+        "x": -6.8,
+        "y": 3.3
+      }
+    },
+    {
+      "id": "lagon_08",
+      "name": "子ども",
+      "nearService": "town60_inn",
+      "location": {
+        "x": -10,
+        "y": 0
+      }
+    },
+    {
+      "id": "lagon_09",
+      "name": "子ども",
+      "nearService": "town60_inn",
+      "location": {
+        "x": -4.5,
+        "y": -2.2
+      }
+    },
+    {
+      "id": "lagon_10",
+      "name": "農夫",
+      "nearService": "town60_inn",
+      "location": {
+        "x": -4.7,
+        "y": -5.9
+      }
+    },
+    {
+      "id": "lagon_11",
+      "name": "兵士見習い",
+      "nearService": "town60_inn",
+      "location": {
+        "x": -2.2,
+        "y": -9.7
+      }
+    },
+    {
+      "id": "lagon_12",
+      "name": "老婆",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 1.1,
+        "y": -4.9
+      }
+    },
+    {
+      "id": "lagon_13",
+      "name": "行商人",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 4.7,
+        "y": -5.9
+      }
+    },
+    {
+      "id": "lagon_14",
+      "name": "門番",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 9,
+        "y": -4.3
+      }
+    },
+    {
+      "id": "lagon_king",
+      "name": "ラゴン城の王",
+      "nearService": "town60_inn",
+      "location": {
+        "x": 0,
+        "y": -9
+      }
     }
   ],
   "dungeons": [

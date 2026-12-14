@@ -35,6 +35,11 @@ namespace EvsDungeonGimmick
 	EVSWORLDCORE_API bool AutoPlace(const FEvsDungeonLayout& Layout, const FString& Mode, const FString& Salt, const TSet<FIntPoint>& Avoid,
 		TArray<FEvsWorldGimmick>& OutGimmicks, FIntPoint& OutKeyCell, FString& OutWhy);
 
+	// 入口の近くに「関門」の鍵穴を 1 つ足す（DEC-313）。Item の持ち物（王のゆるしの鍵など）を持って隣に立つと開く。
+	// 塞ぐと出口へ届かなくなる通路のうち、入口にいちばん近いものを選ぶ（同じ近さなら種で選ぶ）。Existing の仕掛けのマスは避ける。
+	EVSWORLDCORE_API bool PlaceGate(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Existing, const FString& Item, const FString& Salt,
+		FEvsWorldGimmick& OutGate, FString& OutWhy);
+
 	// そのマスの仕掛け（無ければ nullptr）。
 	EVSWORLDCORE_API const FEvsWorldGimmick* FindAt(const TArray<FEvsWorldGimmick>& Gimmicks, int32 Col, int32 Row);
 }

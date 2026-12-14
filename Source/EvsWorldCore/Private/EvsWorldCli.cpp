@@ -864,6 +864,27 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		{
 			const FEvsWorldDungeon* Existing = Doc.Dungeons.Dungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Id == DungeonId; });
 			const FEvsDungeonPlanEntry* Entry = Existing ? Rules.Find(Existing->Key) : nullptr;
+			// 関門：すでにある仕掛けは残して、入口の近くに鍵穴だけ足す（DEC-313）。
+			if (Entry && !Entry->Gate.IsEmpty() && Existing && !Existing->Gimmicks.ContainsByPredicate([](const FEvsWorldGimmick& G) { return G.Id == TEXT("gate1"); }))
+			{
+				FEvsWorldDungeon GateWork = *Existing;
+				TArray<FEvsEnemyPlacementSkip> GateSkipped;
+				if (EvsDungeonPlacement::PlaceGate(GateWork, *Entry, GateSkipped))
+				{
+					FString GateError;
+					if (!EvsWorldEdit::SetDungeonGimmicks(Doc, DungeonId, GateWork.Gimmicks, nullptr, GateError))
+					{
+						return Fail(2, FString::Printf(TEXT("ダンジョン %s に関門を付けられません：%s"), *GateWork.Key, *GateError));
+					}
+					++Placed;
+					R.Messages.Add(FString::Printf(TEXT("%s %s：関門（%s）を置いた"), *DungeonId, *GateWork.Name, *Entry->Gate));
+					Existing = Doc.Dungeons.Dungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Id == DungeonId; });
+				}
+				else
+				{
+					for (const FEvsEnemyPlacementSkip& S : GateSkipped) { R.Messages.Add(FString::Printf(TEXT("置かなかった：%s（%s）"), *S.Where, *S.Reason)); }
+				}
+			}
 			const bool bRedo = Existing && Existing->Gimmicks.Num() > 0 && ReplaceKeys.Contains(Existing->Key)
 				&& !Existing->Gimmicks.ContainsByPredicate([](const FEvsWorldGimmick& G) { return G.Kind == EvsDungeonGimmick::Lock; });
 			if (!Entry || Entry->Gimmick.IsEmpty() || (Existing->Gimmicks.Num() > 0 && !bRedo))

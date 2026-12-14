@@ -2278,6 +2278,14 @@
           "row": 13,
           "target": "",
           "item": "tool_kagi"
+        },
+        {
+          "id": "gate1",
+          "kind": "lock",
+          "col": 10,
+          "row": 15,
+          "target": "",
+          "item": "key_ougon_no_kagi"
         }
       ]
     },

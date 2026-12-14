@@ -614,6 +614,26 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ラバン城の人々は 26 人（城の建物 22 より少し多い）"), CastlePeople, 26);
 	const FEvsQuestDef* Tribute = Data.Quests.FindByPredicate([](const FEvsQuestDef& Q) { return Q.Id == FName(TEXT("q_raban_tribute")); });
 	TestTrue(TEXT("王の頼み事は、がんやくの献上で、褒美はあかのたま"), Tribute && Tribute->RewardItem == FName(TEXT("key_aka_no_tama")) && Tribute->TargetItem == FName(TEXT("potion")));
+	// ラゴン城の王と人々（DEC-313）：王 1 人と城の人々 14 人は、ラゴン城（札 60）の宿のそばに立ち、話すと台詞がある。店は宿だけ。
+	int32 LagonPeople = 0;
+	bool bLagonKing = false;
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		const FString Id = Talker.Id.ToString();
+		if (!Id.StartsWith(TEXT("lagon_")))
+		{
+			continue;
+		}
+		TestEqual(Id + TEXT(" はラゴン城（町の札 60）の宿のそばに立つ"), Talker.NearService.ToString(), FString(TEXT("town60_inn")));
+		const FEvsEventDef* Event = Data.FindEvent(Talker.Id, TEXT("talk"));
+		TestTrue(Id + TEXT(" に話すと台詞がある"), Event != nullptr && Event->Do.Num() > 0);
+		if (Id == TEXT("lagon_king")) { bLagonKing = true; } else { ++LagonPeople; }
+	}
+	TestTrue(TEXT("ラゴン城に王がいる"), bLagonKing);
+	TestEqual(TEXT("ラゴン城の人々は 14 人"), LagonPeople, 14);
+	const FEvsQuestDef* Permit = Data.Quests.FindByPredicate([](const FEvsQuestDef& Q) { return Q.Id == FName(TEXT("q_lagon_permit")); });
+	TestTrue(TEXT("王の頼み事は、どくけし 3 つで、褒美は神殿の関門を開ける おうごんのカギ"), Permit && Permit->TargetItem == FName(TEXT("antidote")) && Permit->TargetCount == 3 && Permit->RewardItem == FName(TEXT("key_ougon_no_kagi")));
+	TestTrue(TEXT("ラゴン城には宿だけ（道具屋・武器屋は無い）"), TnsFind(Built.Services, 60, TEXT("inn")) != nullptr && TnsFind(Built.Services, 60, TEXT("item")) == nullptr && TnsFind(Built.Services, 60, TEXT("weapon")) == nullptr);
 	const FEvsServiceDef* Armory = TnsFind(Built.Services, 11, TEXT("weapon"));
 	TestTrue(TEXT("ラバン城に武器屋がある"), Armory && Armory->Kind == EEvsServiceKind::Shop && Armory->Items.Num() == 10);
 	return true;

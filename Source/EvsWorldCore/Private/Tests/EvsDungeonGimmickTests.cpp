@@ -165,4 +165,24 @@ bool FEvsEdgRockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 関門（DEC-313）：入口にいちばん近い、塞ぐと出口へ届かなくなる通路に、王のゆるしの鍵で開く鍵穴を置く。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdgGateTest, "Evs.Core.DungeonGimmick.Gate", EdgFlags)
+bool FEvsEdgGateTest::RunTest(const FString& Parameters)
+{
+	const FEvsDungeonLayout Layout = EdgLayout();	// 通路は列 1・3・5
+	FEvsWorldGimmick Gate;
+	FString Why;
+	TestTrue(TEXT("関門が置ける"), EvsDungeonGimmick::PlaceGate(Layout, {}, TEXT("key_ougon_no_kagi"), TEXT("t"), Gate, Why));
+	TestEqual(TEXT("入口にいちばん近い通路（列 1）"), Gate.Col, 1);
+	TestEqual(TEXT("鍵穴の種類"), Gate.Kind, FString(TEXT("lock")));
+	TestEqual(TEXT("鍵の持ち物"), Gate.Item, FString(TEXT("key_ougon_no_kagi")));
+	TestFalse(TEXT("鍵が無ければ入口から出られない"), EvsDungeonGimmick::Solvable(Layout, { Gate }, {}));
+	TestTrue(TEXT("鍵を持てば解ける"), EvsDungeonGimmick::Solvable(Layout, { Gate }, { TEXT("key_ougon_no_kagi") }));
+	// すでに仕掛けのあるマスは避ける。
+	FEvsWorldGimmick Second;
+	TestTrue(TEXT("列 1 が埋まっていれば次に近い通路へ"), EvsDungeonGimmick::PlaceGate(Layout, { EdgMake(TEXT("x"), TEXT("door"), 1) }, TEXT("k"), TEXT("t"), Second, Why));
+	TestEqual(TEXT("次に近い通路（列 3）"), Second.Col, 3);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,0 +1,30 @@
+{
+  "id": "ev_lagon_king",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "lagon_king"
+  },
+  "do": [
+    { "flag": "story.met_lagon_king" },
+    {
+      "choose": [
+        { "when": "can_report:q_lagon_permit", "do": [
+          { "report": "q_lagon_permit" }
+        ] },
+        { "when": "can_offer:q_lagon_permit", "do": [
+          { "offer": "q_lagon_permit" }
+        ] },
+        { "when": "quest.q_lagon_permit", "do": [
+          { "say": "l4", "text": "うむ たしかに うけとった。これで 身を きよめる 用意は ととのった" },
+          { "say": "l5", "text": "この おうごんの カギを もって ゆくがよい。地下の 神殿の とびらが 開く" },
+          { "say": "l6", "text": "どうか ラゴンの 眠りを さまさぬよう たのむぞ" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "よく ぞ ここまで 来られた。わしは この城を 守る 老いぼれじゃ" },
+          { "say": "l2", "text": "地下の 神殿には ラゴンが ねむって おる。世に つたわる ような 悪では ない" },
+          { "say": "l3", "text": "封印の 間へ すすむなら 身を きよめて もらわねば ならぬ" }
+        ] }
+      ]
+    }
+  ]
+}

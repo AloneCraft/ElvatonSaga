@@ -340,7 +340,7 @@
       "extraChests": 2
     },
     {
-      "key": "ragon_temple", "gimmick": "lock",
+      "key": "ragon_temple", "gimmick": "lock", "gate": "key_ougon_no_kagi",
       "name": "ラゴン神殿",
       "kind": "cave",
       "tier": 6,

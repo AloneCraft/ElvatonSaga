@@ -24,6 +24,7 @@ struct EVSWORLDCORE_API FEvsDungeonPlanEntry
 	TArray<TArray<FEvsWorldChestItem>> Equipment;	// 決まった中身の宝箱（1 つが 1 つの宝箱）
 	int32 ExtraChests = 1;		// 消耗品の宝箱の数（中身は宝箱の表の段から選ぶ）
 	bool bPeaceful = false;		// 敵の群れを置かない（平和な城の 2 階など。"peaceful": true。DEC-306）
+	FString Gate;				// 入口の近くの関門の鍵（持ち物の ID。"gate"）。空なら無し（DEC-313）
 	FString Gimmick;			// 仕掛け："switch"（スイッチと扉）・"lock"（鍵穴と鍵の宝箱）。空なら無し（DEC-310）
 	bool bSpring = false;		// 中にいずみ（原作の命の泉）があるか（"spring": true。DEC-298）
 };
@@ -58,6 +59,8 @@ namespace EvsDungeonPlacement
 	// GameData/world_dungeon_plan.json の置き場。
 	EVSWORLDCORE_API FString DefaultRulesPath();
 	// 表の gimmick（"switch"・"lock"）のとおり、ダンジョンに仕掛けを置く（宝箱と群れを置いたあとに呼ぶ。lock のときは、扉の手前に鍵の宝箱を 1 つ足す）。DEC-310。
+	// 表の gate のとおり、入口の近くに関門の鍵穴を足す。すでにある仕掛けは残す。足せたら true。
+	EVSWORLDCORE_API bool PlaceGate(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FEvsEnemyPlacementSkip>& OutSkipped);
 	EVSWORLDCORE_API void PlaceGimmick(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FEvsEnemyPlacementSkip>& OutSkipped);
 	EVSWORLDCORE_API bool ReadRules(const FString& Path, FEvsDungeonPlacementRules& OutRules, FString& OutError);
 	EVSWORLDCORE_API bool ParseRules(const FString& JsonText, FEvsDungeonPlacementRules& OutRules, FString& OutError);

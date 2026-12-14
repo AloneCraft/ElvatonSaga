@@ -78,6 +78,19 @@
       "rewardItem": "key_aka_no_tama",
       "rewardItemCount": 1,
       "rewardExp": 0
+    },
+    {
+      "id": "q_lagon_permit",
+      "title": "封印の間へのゆるし",
+      "description": "ラゴン王に、どくけしを 3 つ 差し出し、身を きよめる（報告のときに渡す）。",
+      "kind": "Collect",
+      "giver": "lagon_king",
+      "targetItem": "antidote",
+      "targetCount": 3,
+      "rewardGold": 0,
+      "rewardItem": "key_ougon_no_kagi",
+      "rewardItemCount": 1,
+      "rewardExp": 0
     }
   ]
 }

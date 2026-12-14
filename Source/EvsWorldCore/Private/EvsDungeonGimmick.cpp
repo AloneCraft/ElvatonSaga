@@ -288,3 +288,54 @@ bool EvsDungeonGimmick::AutoPlace(const FEvsDungeonLayout& Layout, const FString
 	}
 	return true;
 }
+
+bool EvsDungeonGimmick::PlaceGate(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Existing, const FString& Item, const FString& Salt,
+	FEvsWorldGimmick& OutGate, FString& OutWhy)
+{
+	const TArray<FIntPoint> Entrances = EvsDungeon::FindCells(Layout, EvsDungeon::Entrance);
+	const TArray<FIntPoint> Exits = EvsDungeon::FindCells(Layout, EvsDungeon::Exit);
+	if (Entrances.Num() != 1 || Exits.Num() == 0 || Item.IsEmpty())
+	{
+		OutWhy = TEXT("入口・出口・鍵の持ち物のどれかがありません");
+		return false;
+	}
+	bool bFound = false;
+	int32 BestDist = MAX_int32;
+	uint32 BestTie = 0;
+	FIntPoint Best(0, 0);
+	for (int32 Y = 0; Y < Layout.Height; ++Y)
+	{
+		for (int32 X = 0; X < Layout.Width; ++X)
+		{
+			if (EvsDungeon::CellAt(Layout, X, Y) != EvsDungeon::Corridor || FindAt(Existing, X, Y))
+			{
+				continue;
+			}
+			FEvsDungeonLayout Closed = Layout;
+			Closed.Rows[Y][X] = EvsDungeon::Wall;
+			const TSet<FIntPoint> Reach = EvsDungeon::Reachable(Closed, Entrances[0]);
+			if (!Exits.ContainsByPredicate([&Reach](const FIntPoint& P) { return !Reach.Contains(P); }))
+			{
+				continue;
+			}
+			const int32 Dist = FMath::Abs(X - Entrances[0].X) + FMath::Abs(Y - Entrances[0].Y);
+			const uint32 Tie = FCrc::StrCrc32(*FString::Printf(TEXT("%s:gate:%d,%d"), *Salt, X, Y));
+			if (!bFound || Dist < BestDist || (Dist == BestDist && Tie > BestTie))
+			{
+				bFound = true; BestDist = Dist; BestTie = Tie; Best = FIntPoint(X, Y);
+			}
+		}
+	}
+	if (!bFound)
+	{
+		OutWhy = TEXT("関門にできる通路がありません");
+		return false;
+	}
+	OutGate = FEvsWorldGimmick();
+	OutGate.Id = TEXT("gate1");
+	OutGate.Kind = TEXT("lock");
+	OutGate.Col = Best.X;
+	OutGate.Row = Best.Y;
+	OutGate.Item = Item;
+	return true;
+}

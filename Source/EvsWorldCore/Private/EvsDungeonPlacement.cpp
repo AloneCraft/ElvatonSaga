@@ -114,6 +114,7 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		if (Obj->TryGetNumberField(TEXT("modules"), N)) { Entry.Modules = static_cast<int32>(N); }
 		if (Obj->TryGetNumberField(TEXT("extraChests"), N)) { Entry.ExtraChests = static_cast<int32>(N); }
 		Obj->TryGetStringField(TEXT("gimmick"), Entry.Gimmick);
+		Obj->TryGetStringField(TEXT("gate"), Entry.Gate);
 		Obj->TryGetBoolField(TEXT("spring"), Entry.bSpring);
 		Obj->TryGetBoolField(TEXT("peaceful"), Entry.bPeaceful);
 		const TSharedPtr<FJsonObject>* At = nullptr;
@@ -355,11 +356,29 @@ void EvsDungeonPlacement::Fill(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanE
 	}
 }
 
+bool EvsDungeonPlacement::PlaceGate(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FEvsEnemyPlacementSkip>& OutSkipped)
+{
+	if (Entry.Gate.IsEmpty() || Dungeon.Gimmicks.ContainsByPredicate([](const FEvsWorldGimmick& G) { return G.Id == TEXT("gate1"); }))
+	{
+		return false;
+	}
+	FEvsWorldGimmick Gate;
+	FString Why;
+	if (!EvsDungeonGimmick::PlaceGate(Dungeon.Layout, Dungeon.Gimmicks, Entry.Gate, Entry.Key, Gate, Why))
+	{
+		OutSkipped.Add({ Entry.Key, TEXT("関門を置かなかった：") + Why });
+		return false;
+	}
+	Dungeon.Gimmicks.Add(Gate);
+	return true;
+}
+
 void EvsDungeonPlacement::PlaceGimmick(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FEvsEnemyPlacementSkip>& OutSkipped)
 {
 	Dungeon.Gimmicks.Reset();
 	if (Entry.Gimmick.IsEmpty())
 	{
+		PlaceGate(Dungeon, Entry, OutSkipped);
 		return;
 	}
 	TSet<FIntPoint> Avoid;
@@ -382,6 +401,7 @@ void EvsDungeonPlacement::PlaceGimmick(FEvsWorldDungeon& Dungeon, const FEvsDung
 		KeyChest.Center = EvsDungeon::CellCenterM(Dungeon.Layout, KeyCell);
 		Dungeon.Chests.Add(MoveTemp(KeyChest));
 	}
+	PlaceGate(Dungeon, Entry, OutSkipped);
 }
 
 bool EvsDungeonPlacement::SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D& OutM)
