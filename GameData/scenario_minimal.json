@@ -886,6 +886,42 @@
         "x": 0,
         "y": -9
       }
+    },
+    {
+      "id": "ch01_fishmonger",
+      "name": "魚屋",
+      "location": {
+        "x": -4,
+        "y": -26
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch01_child",
+      "name": "橋の下の子ども",
+      "location": {
+        "x": 34,
+        "y": 14
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch01_merchant",
+      "name": "市場の商人",
+      "location": {
+        "x": -4,
+        "y": 8
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch01_guard",
+      "name": "サイナス城の門衛",
+      "location": {
+        "x": 11.5,
+        "y": -68.5
+      },
+      "town": "TWN-000801"
     }
   ],
   "dungeons": [

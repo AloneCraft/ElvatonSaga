@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch01_fishmonger",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch01_fishmonger"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "chapter:ch01.2", "do": [
+          { "say": "l2", "text": "舟着き場まで、頼んだよ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "こいつを乗せても、あと一台いけるかい？" },
+          { "flag": "story.ch01_fish" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -227,7 +227,7 @@ bool FEvsWorldGenPlanTest::RunTest(const FString& Parameters)
 
 	EEvsBuildingType Parsed;
 	TestTrue(TEXT("種類の名前を読める"), EvsWorldGen::ParseBuildingType(TEXT("Temple"), Parsed) && Parsed == EEvsBuildingType::Temple);
-	TestFalse(TEXT("知らない種類の名前は読まない"), EvsWorldGen::ParseBuildingType(TEXT("Castle"), Parsed));
+	TestFalse(TEXT("知らない種類の名前は読まない"), EvsWorldGen::ParseBuildingType(TEXT("Dungeon"), Parsed));
 	return true;
 }
 

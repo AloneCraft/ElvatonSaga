@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch01_guard",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch01_guard"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "chapter:ch01.6", "do": [
+          { "say": "l1", "text": "どうした、息を切らして。" },
+          { "flag": "story.ch01_gate" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "【仮】サイナス城の門だ。用が無ければ通れんぞ。" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -31,7 +31,7 @@ namespace
 	// LoadFrom が読む JSON（GameData 直下）。
 	const TCHAR* const DtaLoadedFiles[] = {
 		TEXT("hero_level.json"), TEXT("mercenary_ranks.json"), TEXT("items.json"), TEXT("audio.json"), TEXT("spells.json"), TEXT("battle_talk.json"),
-		TEXT("unit_types.json"), TEXT("people.json"), TEXT("quests.json"), TEXT("behaviors.json"), TEXT("scenario_minimal.json") };
+		TEXT("unit_types.json"), TEXT("people.json"), TEXT("quests.json"), TEXT("behaviors.json"), TEXT("scenario_minimal.json"), TEXT("chapters.json") };
 
 	FString DtaRoot()
 	{

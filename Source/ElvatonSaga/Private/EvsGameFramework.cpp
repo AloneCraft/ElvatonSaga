@@ -60,6 +60,11 @@ namespace
 		TEXT("evs.Scenario.AutoBuild"), 1,
 		TEXT("1: ゲームの開始時に GameData/scenario_minimal.json の場面を組み立てる。0: 組み立てない（自動試験用）。"));
 
+	// はじめからの出発点（DEC-318）：1 なら第 1 章の町の出発点（世界にその町があるとき）。0 なら仮の場面（遊びの試験が使う）。
+	TAutoConsoleVariable<int32> CVarChapterStart(
+		TEXT("evs.Chapter.Start"), 1,
+		TEXT("1: はじめからを第 1 章の町（サイナス城下の市場口）で始める（遊びの試験の起動では使わない）。0: 仮の場面で始める。"));
+
 	const FName PotionItemId(TEXT("potion"));
 
 	template <typename SubsystemType>
@@ -835,6 +840,7 @@ void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 	if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>(); GameMode && !GetWorld()->IsPaused())
 	{
 		GameMode->UpdateDialogue(GetFeetLocation(), IsDown() ? FVector2D::ZeroVector : GetRecentMoveDirection());
+		GameMode->UpdateChapter(GetFeetLocation());
 	}
 	UpdateDodgeAnim();
 	UpdateLocomotionAnim();
@@ -4050,7 +4056,19 @@ void AEvsGameMode::BuildScene()
 
 	// 主人公の出発点。高さは地面の高さのサブシステム（世界のレベルでは歩く面の高さの表）から。
 	const UEvsGroundSubsystem* StartGround = World->GetSubsystem<UEvsGroundSubsystem>();
-	const FVector2D StartM = ScenarioOrigin + Scenario.PlayerStart;
+	FVector2D StartM = ScenarioOrigin + Scenario.PlayerStart;
+	// 遊びの試験（-EvsPlayTest）は、仮の場面の手順を確かめるので、仮の場面で始める。
+	if (CVarChapterStart.GetValueOnGameThread() != 0 && !EvsPlayTest::IsRequested())
+	{
+		// 「はじめから」は第 1 章の町で始める（DEC-318）。その町が無い世界では仮の場面のまま。
+		const FEvsChapterDef* First = EvsChapter::Find(Master->Get().Chapters, EvsChapter::FirstChapter);
+		FVector2D TownM;
+		if (First && GetChapterTownCenterM(*First, TownM))
+		{
+			StartM = TownM + First->Start;
+			UE_LOG(LogEvsGame, Display, TEXT("はじめからは第 %d 章「%s」の町 %s で始めます (%.0f, %.0f)"), First->Number, *First->Title, *First->Town, StartM.X, StartM.Y);
+		}
+	}
 	StartLocation = FVector(StartM.X * 100.0, StartM.Y * 100.0,
 		LevelInfo && StartGround && StartGround->HasTerrain() ? StartGround->GetGroundZ(StartM.X * 100.0, StartM.Y * 100.0) : Sampler.BaseHeight(StartM.X, StartM.Y) * 100.0);
 	PlayerStart = World->SpawnActor<APlayerStart>(StartLocation + FVector(0.0, 0.0, 120.0), FRotator::ZeroRotator);
@@ -4192,7 +4210,17 @@ void AEvsGameMode::SpawnTalkers()
 	for (const FEvsTalkerDef& Def : Master->Get().Scenario.Talkers)
 	{
 		FVector2D BaseM = ScenarioOrigin;
-		if (!Def.NearService.IsNone())
+		if (!Def.Town.IsEmpty())
+		{
+			// 物語の章の人：世界のその町の中心からのずれ。町が無い世界（仮の世界・試験の世界）では出さない。
+			const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([&Def](const EvsTravel::FTownSite& T) { return T.Id == FName(*Def.Town); });
+			if (!Town)
+			{
+				continue;
+			}
+			BaseM = Town->Center;
+		}
+		else if (!Def.NearService.IsNone())
 		{
 			// 施設のそばに立つ人（いずみの詩人）：その施設が無い世界（町のデータを使わない試験の世界など）では出さない。
 			const FEvsServiceDef* Near = Master->Get().Scenario.Services.FindByPredicate([&Def](const FEvsServiceDef& S) { return S.Id == Def.NearService; });
@@ -4245,10 +4273,22 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 		}
 		Progress->SetFlag(Flag);
 		UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(Self.Get());
-		if (Notice && Flag.ToString().StartsWith(TEXT("story.")))
+		// 章の手順の印は、章の仕組みが新しい目的を知らせるので、ここでは知らせない（DEC-318）。
+		const UEvsMasterDataSubsystem* FlagMaster = GetGameSubsystem<UEvsMasterDataSubsystem>(Self.Get());
+		const bool bChapterFlag = FlagMaster && FlagMaster->Get().Chapters.Chapters.ContainsByPredicate([Flag](const FEvsChapterDef& Chapter)
+		{
+			return Chapter.Steps.ContainsByPredicate([Flag](const FEvsChapterStepDef& Step) { return Step.Flags.Contains(Flag); });
+		});
+		if (Notice && !bChapterFlag && Flag.ToString().StartsWith(TEXT("story.")))
 		{
 			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
 		}
+	};
+	Context.AtChapter = [Self](FName Chapter, int32 StepNumber)
+	{
+		const UEvsProgressSubsystem* Progress = Self.IsValid() ? GetGameSubsystem<UEvsProgressSubsystem>(Self.Get()) : nullptr;
+		const UEvsMasterDataSubsystem* Master = Self.IsValid() ? GetGameSubsystem<UEvsMasterDataSubsystem>(Self.Get()) : nullptr;
+		return Progress && Master && EvsChapter::AtLeast(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Chapter, StepNumber);
 	};
 	Context.ClearFlag = [Self](FName Flag)
 	{
@@ -4395,8 +4435,9 @@ bool AEvsGameMode::UpdateDialogue(const FVector& HeroFeet, const FVector2D& Move
 	// 窓を閉じる：相手から離れたとき・戦闘が始まったとき（時間がたっても閉じない。DEC-291）。
 	if (Dialogue.IsOpen())
 	{
+		// 場面の窓（相手のいない窓。DEC-318）は、離れても閉じない。
 		const AEvsTalker* With = FindTalker(DialogueTalker);
-		if (bInBattle || !With || FVector2D::Distance(Hero, FVector2D(With->GetActorLocation())) > EvsTalkWindow::CloseDistanceCm)
+		if (bInBattle || (!DialogueTalker.IsNone() && (!With || FVector2D::Distance(Hero, FVector2D(With->GetActorLocation())) > EvsTalkWindow::CloseDistanceCm)))
 		{
 			CloseDialogue();
 		}
@@ -4426,6 +4467,89 @@ bool AEvsGameMode::UpdateDialogue(const FVector& HeroFeet, const FVector2D& Move
 		}
 	}
 	return false;
+}
+
+bool AEvsGameMode::GetChapterTownCenterM(const FEvsChapterDef& Chapter, FVector2D& OutM) const
+{
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([&Chapter](const EvsTravel::FTownSite& T) { return T.Id == FName(*Chapter.Town); });
+	if (!Town)
+	{
+		return false;
+	}
+	OutM = Town->Center;
+	return true;
+}
+
+FString AEvsGameMode::GetChapterHudLine() const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsChapterDef* Chapter = Progress && Master ? EvsChapter::Find(Master->Get().Chapters, Progress->ChapterId) : nullptr;
+	return Chapter ? EvsChapter::HudLine(*Chapter, Progress->ChapterStep) : FString();
+}
+
+void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	FString HeroName = TEXT("主人公");
+	if (Master)
+	{
+		if (const FEvsPersonDef* Hero = Master->Get().People.FindByPredicate([](const FEvsPersonDef& P) { return P.Protagonist; }))
+		{
+			HeroName = Hero->Name;
+		}
+	}
+	TArray<EvsTalkWindow::FLine> Window;
+	for (const FEvsChapterLineDef& Line : Lines)
+	{
+		Window.Add({ Line.Who == TEXT("hero") ? HeroName : Line.Who, Line.Text });
+	}
+	if (Window.Num() == 0)
+	{
+		return;
+	}
+	EventRunner.Stop();
+	const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
+	EvsTalkWindow::Open(Dialogue, Window, EvsDialogueNow(-1.0), EvsTalkWindow::CharsPerSecond(Settings ? Settings->Get().TalkSpeed : FEvsSettings().TalkSpeed));
+	for (const EvsTalkWindow::FLine& Line : Window)
+	{
+		EvsTalkWindow::AddHistory(DialogueHistory, Line);
+	}
+	DialogueTalker = NAME_None;	// 相手のいない窓（離れても閉じない）
+}
+
+bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Progress || !Master || Dialogue.IsOpen() || (Battle && Battle->IsInBattle()) || (Flow && !Flow->AllowsGameplayInput()))
+	{
+		return false;
+	}
+	const FEvsChapterDef* Chapter = EvsChapter::Find(Master->Get().Chapters, Progress->ChapterId);
+	if (!Chapter || !Chapter->Steps.IsValidIndex(Progress->ChapterStep))
+	{
+		return false;
+	}
+	FVector2D TownM;
+	const bool bHasTown = GetChapterTownCenterM(*Chapter, TownM);
+	const FEvsChapterStepDef& Step = Chapter->Steps[Progress->ChapterStep];
+	if (!EvsChapter::IsStepDone(Step, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, FVector2D(HeroFeet) * 0.01, TownM, bHasTown))
+	{
+		return false;
+	}
+	++Progress->ChapterStep;
+	UE_LOG(LogEvsGame, Display, TEXT("章 %s の手順 %d を済ませました"), *Chapter->Id.ToString(), Progress->ChapterStep);
+	ShowScene(Step.Scene);
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		Notice->Post(Chapter->Steps.IsValidIndex(Progress->ChapterStep)
+			? FString::Printf(TEXT("目的：%s"), *Chapter->Steps[Progress->ChapterStep].Goal)
+			: FString::Printf(TEXT("第 %d 章「%s」おわり"), Chapter->Number, *Chapter->Title));
+	}
+	return true;
 }
 
 bool AEvsGameMode::AcceptQuestOffer(FString& OutMessage)
@@ -7528,6 +7652,8 @@ void AEvsGameMode::ResetForNewGame()
 		Progress->PlayTimeSec = 0.0;
 		Progress->TimeOfDayHours = 8.0;
 		Progress->DayIndex = 0;
+		Progress->ChapterId = EvsChapter::FirstChapter;
+		Progress->ChapterStep = 0;
 	}
 	if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
 	{

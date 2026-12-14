@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch01_merchant",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch01_merchant"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "chapter:ch01.3", "do": [
+          { "say": "l1", "text": "谷じゃ三日も降られたよ。" },
+          { "flag": "story.ch01_merchant" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "【仮】上流から着いた荷の、濡れた覆いを外している。" }
+        ] }
+      ]
+    }
+  ]
+}

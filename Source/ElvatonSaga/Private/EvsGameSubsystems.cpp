@@ -64,6 +64,11 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	ReadJsonFile(Directory / TEXT("quests.json"), QuestFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("behaviors.json"), BehaviorFile, OutErrors);
 	ReadJsonFile(Directory / TEXT("scenario_minimal.json"), ScenarioDef, OutErrors);
+	FEvsChapterFile ChapterFile;
+	if (ReadJsonFile(Directory / TEXT("chapters.json"), ChapterFile, OutErrors))
+	{
+		EvsChapter::Validate(ChapterFile, {}, OutErrors);
+	}
 	// 町ごとの施設と品ぞろえ。無くてもよい（無ければ、世界のレベルでも仮の場面の施設のまま）。あるのに読めないときは断る。
 	FEvsTownFile TownFile;
 	if (FPaths::FileExists(Directory / TEXT("towns.json")))
@@ -111,6 +116,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Quests = MoveTemp(QuestFile.Quests);
 	Behaviors = MoveTemp(BehaviorFile.Programs);
 	Scenario = MoveTemp(ScenarioDef);
+	Chapters = MoveTemp(ChapterFile);
 	Dungeons = MoveTemp(DungeonLayouts);
 	Towns = MoveTemp(TownFile);
 	Footing = MoveTemp(FootingFile);
@@ -468,6 +474,10 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	{
 		Known.QuestGivers.Add(Quest.Id, Quest.Giver);
 	}
+	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
+	{
+		Known.Chapters.Add(Chapter.Id, Chapter.Steps.Num());
+	}
 	return Known;
 }
 
@@ -486,6 +496,24 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 			E.Message = FString::Printf(TEXT("話せる人 %s に、話しかけて始まるイベント（start.by に talk）がありません（誤りのあるイベントは動かさない）"), *Talker.Id.ToString());
 			EventErrors.Add(E);
 		}
+	}
+	// 章の手順の印は、どれかのイベントが立てる（立たなければ、その手順は済まない）。
+	TSet<FName> StoryFlags;
+	for (const FEvsEventDef& Event : Events)
+	{
+		TArray<FName> Flags;
+		EvsEvent::CollectFlags(Event, Flags);
+		StoryFlags.Append(Flags);
+	}
+	StoryFlags.Add(NAME_None);	// 空でない印の集まりにして、確かめを必ず行う
+	TArray<FString> ChapterErrors;
+	EvsChapter::Validate(Chapters, StoryFlags, ChapterErrors);
+	for (const FString& Message : ChapterErrors)
+	{
+		FEvsEventError E;
+		E.File = TEXT("GameData/chapters.json");
+		E.Message = Message;
+		EventErrors.Add(E);
 	}
 }
 
@@ -1669,6 +1697,8 @@ bool UEvsSaveSubsystem::SaveToSlot(const FString& Slot, const FVector& PlayerLoc
 	Data.Behaviors = GameInstance->GetSubsystem<UEvsBehaviorEditSubsystem>()->GetPrograms();
 	Data.PlayTimeSec = Progress->PlayTimeSec;
 	Data.TimeOfDayHours = Progress->TimeOfDayHours;
+	Data.ChapterId = Progress->ChapterId;
+	Data.ChapterStep = Progress->ChapterStep;
 	Data.DayIndex = Progress->DayIndex;
 
 	FString Json;
@@ -1728,6 +1758,8 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	Progress->PlayTimeSec = Data.PlayTimeSec;
 	Progress->TimeOfDayHours = FMath::Clamp(Data.TimeOfDayHours, 0.0, 23.999);
 	Progress->DayIndex = FMath::Max(0, Data.DayIndex);
+	Progress->ChapterId = Data.ChapterId.IsNone() ? EvsChapter::FirstChapter : Data.ChapterId;
+	Progress->ChapterStep = FMath::Max(0, Data.ChapterStep);
 	if (UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
 	{
 		Units->SetPartyOrder(Data.PartyOrder);

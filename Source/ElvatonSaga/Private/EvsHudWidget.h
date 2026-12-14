@@ -29,6 +29,7 @@ public:
 private:
 	FText GetStatusText() const;
 	FText GetQuestText() const;
+	FText GetChapterText() const;	// 物語の章といまの目的（DEC-318）
 	FText GetNoticeText() const;
 	// 画面表示の場面と、場面ごとに出すもの（仕様書 14.02、EvsHud）。
 	EvsHud::EScene GetHudScene() const;

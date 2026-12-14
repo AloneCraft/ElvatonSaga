@@ -176,7 +176,7 @@ namespace
 		{
 			EEvsBuildingType Type;
 			FVector2D Pos;
-			if (!EvsWorldGen::ParseBuildingType(Str(TEXT("type")), Type)) { OutError = TEXT("type（House・Shop・Inn・Temple・Hall）がありません"); return false; }
+			if (!EvsWorldGen::ParseBuildingType(Str(TEXT("type")), Type)) { OutError = TEXT("type（House・Shop・Inn・Temple・Hall・Castle）がありません"); return false; }
 			if (!EvsCliVec(Op, TEXT("localPos"), Pos)) { OutError = TEXT("localPos がありません"); return false; }
 			return EvsWorldEdit::AddBuilding(Doc, Id, Type, Pos, Num(TEXT("localYawDeg"), 0.0), Ignored, OutError);
 		}

@@ -87,6 +87,20 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				])
 			]
 		]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(16.f)
+		[
+			// 物語の章といまの目的（右上に 1 行。DEC-318）。章が無い世界・遊びの画面でないときは出さない。
+			SNew(SBox).Visibility_Lambda([this]()
+			{
+				const EVisibility Playing = GetPlayingHudVisibility();
+				return Playing == EVisibility::Collapsed || GetChapterText().IsEmpty() ? EVisibility::Collapsed : Playing;
+			})
+			[
+				MakePanel(
+					SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
+					.Text(this, &SEvsHudWidget::GetChapterText))
+			]
+		]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f)
 		[
 			// 出すお知らせも操作の案内も無いとき（会話中など）は、空の枠を残さない。
@@ -616,6 +630,14 @@ FString SEvsHudWidget::SelectedPartyLines(UWorld* World, const FEvsPartyRoster& 
 		Names.Add(Picked[Index]->Name);
 	}
 	return FString::Printf(TEXT("\n選んだ仲間 %d 人：%s%s"), Picked.Num(), *FString::Join(Names, TEXT("・")), Picked.Num() > 4 ? TEXT("ほか") : TEXT(""));
+}
+
+FText SEvsHudWidget::GetChapterText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	return GameMode ? FText::FromString(GameMode->GetChapterHudLine()) : FText::GetEmpty();
 }
 
 FText SEvsHudWidget::GetQuestText() const

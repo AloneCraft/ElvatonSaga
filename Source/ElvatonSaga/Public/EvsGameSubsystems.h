@@ -10,6 +10,7 @@
 #include "EvsFootingData.h"
 #include "EvsDungeon.h"
 #include "EvsEvents.h"
+#include "EvsChapters.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -40,6 +41,8 @@ struct ELVATONSAGA_API FEvsMasterData
 	// （ほかのデータと違い、読み込み全体は断らない。そのイベントだけ動かさない）。
 	TArray<FEvsEventDef> Events;
 	TArray<FEvsEventError> EventErrors;
+	// 物語の章（chapters.json。DEC-318）。手順の印をイベントが立てるかは、イベントを読んだあとに確かめ、誤りは EventErrors に足す。
+	FEvsChapterFile Chapters;
 
 	// フォルダーから読む。読めない・参照が切れている場合は理由を OutErrors へ入れて false を返す。
 	bool LoadFrom(const FString& Directory, TArray<FString>& OutErrors);
@@ -148,6 +151,9 @@ public:
 	void SetFlags(const TArray<FName>& InFlags);
 
 	double PlayTimeSec = 0.0;
+	// 物語の章といまの手順（0 から数える。手順の数と同じなら章を終えた。DEC-318。保存の対象）。
+	FName ChapterId = EvsChapter::FirstChapter;
+	int32 ChapterStep = 0;
 	// ゲームの中の時刻と日（UEvsWorldTimeSubsystem が進める。保存の対象）。
 	double TimeOfDayHours = 8.0;
 	int32 DayIndex = 0;

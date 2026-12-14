@@ -24,6 +24,7 @@ enum class EEvsBuildingType : uint8
 	Inn,		// 宿
 	Temple,		// 神殿
 	Hall,		// 館
+	Castle,		// 城（手置きだけ。割り当て buildingQuota に数えず、町の半径の外にまたがってよい。正面に石の階段、その上に城門）
 };
 
 UENUM()
@@ -413,6 +414,9 @@ namespace EvsWorldDocOps
 
 	// 建物の種類ごとの底面の寸法［m］（幅＝正面の長さ、奥行、高さ）。03_生成規則.md の定数表。
 	EVSWORLDCORE_API FVector BuildingSizeM(EEvsBuildingType Type);
+
+	// 町の半径・割り当て（buildingQuota）に縛られない目印の建物（城）か。手置きだけで、町の外にまたがってよく、数も割り当てに数えない。
+	EVSWORLDCORE_API bool IsLandmarkBuilding(EEvsBuildingType Type);
 }
 
 namespace EvsWorldDocIO

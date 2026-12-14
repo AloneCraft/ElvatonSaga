@@ -1207,6 +1207,7 @@ int32 EvsSave::ClampValues(FEvsSaveData& Data)
 	}
 	Fix(Data.PlayTimeSec, 0.0, TNumericLimits<double>::Max());
 	Fix(Data.DayIndex, 0, TNumericLimits<int32>::Max());
+	Fix(Data.ChapterStep, 0, TNumericLimits<int32>::Max());
 	return Fixed;
 }
 

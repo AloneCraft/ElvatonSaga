@@ -73,7 +73,7 @@ namespace
 			return false;
 		}
 		const FEvsFootprintBox Box = MakeBox(Candidate);
-		if (!InsideTown(Box, Town.RadiusM))
+		if (!EvsWorldDocOps::IsLandmarkBuilding(Candidate.Type) && !InsideTown(Box, Town.RadiusM))	// 城は町の外にまたがってよい
 		{
 			OutError = FString::Printf(TEXT("建物が町「%s」の範囲（半径 %.0fm）からはみ出します"), *Town.Name, Town.RadiusM);
 			return false;
@@ -466,7 +466,7 @@ bool EvsWorldEdit::CheckTownBuildings(const FEvsTownDef& Town, TArray<FString>& 
 			continue;
 		}
 		const FEvsFootprintBox BoxA = MakeBox(A);
-		if (!InsideTown(BoxA, Town.RadiusM))
+		if (!EvsWorldDocOps::IsLandmarkBuilding(A.Type) && !InsideTown(BoxA, Town.RadiusM))
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s が町「%s」の範囲からはみ出しています"), *A.Id, *Town.Name));
 		}
@@ -553,7 +553,7 @@ bool EvsWorldEdit::SetTown(FEvsWorldDoc& Doc, const FString& TownId, const FTown
 		// 手置きの建物の数より少なくはできない（手置きは利用者が消す）。
 		for (const FEvsBuildingDef& B : Town->Buildings)
 		{
-			if (B.Placement == EEvsPlacement::Auto)
+			if (B.Placement == EEvsPlacement::Auto || EvsWorldDocOps::IsLandmarkBuilding(B.Type))	// 城は割り当てに数えない
 			{
 				continue;
 			}

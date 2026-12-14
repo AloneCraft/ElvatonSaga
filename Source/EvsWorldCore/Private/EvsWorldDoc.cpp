@@ -283,9 +283,15 @@ FVector EvsWorldDocOps::BuildingSizeM(EEvsBuildingType Type)
 	case EEvsBuildingType::Inn: return FVector(14.0, 10.0, 7.0);
 	case EEvsBuildingType::Temple: return FVector(16.0, 22.0, 10.0);
 	case EEvsBuildingType::Hall: return FVector(18.0, 14.0, 8.0);
+	case EEvsBuildingType::Castle: return FVector(30.0, 24.0, 14.0);	// 【仮】正面の手前 8m が石の階段（段の高さ 0.3m × 8 段）、その奥が城の本体
 	case EEvsBuildingType::House:
 	default: return FVector(8.0, 7.0, 4.0);
 	}
+}
+
+bool EvsWorldDocOps::IsLandmarkBuilding(EEvsBuildingType Type)
+{
+	return Type == EEvsBuildingType::Castle;
 }
 
 bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutErrors)
@@ -453,7 +459,10 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 			TMap<EEvsBuildingType, int32> Counts;
 			for (const FEvsBuildingDef& Building : Town.Buildings)
 			{
-				Counts.FindOrAdd(Building.Type)++;
+				if (!IsLandmarkBuilding(Building.Type))	// 城は割り当てに数えない（手置きだけ）
+				{
+					Counts.FindOrAdd(Building.Type)++;
+				}
 			}
 			for (const TPair<EEvsBuildingType, int32>& Pair : Counts)
 			{

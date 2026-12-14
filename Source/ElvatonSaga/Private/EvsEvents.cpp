@@ -1,4 +1,5 @@
 #include "EvsEvents.h"
+#include "EvsChapters.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Serialization/JsonReader.h"
@@ -581,9 +582,19 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件の印「%s」を立てるイベントがありません（立たない印）"), *C.Cond));
 					}
 				}
+				else if (C.Cond.StartsWith(EvsChapter::ConditionPrefix))
+				{
+					FName Chapter;
+					int32 Number = 0;
+					const int32* Steps = EvsChapter::ParseCondition(C.Cond, Chapter, Number) ? Known.Chapters.Find(Chapter) : nullptr;
+					if (!Steps || Number > *Steps + 1)
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」の章か手順の番号がありません（chapter:<章>.<1〜手順の数+1>）"), *C.Cond));
+					}
+				}
 				else if (!C.Cond.StartsWith(TEXT("event.")))
 				{
-					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・can_report:<クエスト>・can_offer:<クエスト>）"), *C.Cond));
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>）"), *C.Cond));
 				}
 				break;
 			}
@@ -869,6 +880,12 @@ bool EvsEvent::FRunner::Test(const FString& Cond, const FContext& Context) const
 	if (Cond.StartsWith(EvsEvCanOffer))
 	{
 		return Context.CanOffer && Context.CanOffer(FName(*Cond.RightChop(FCString::Strlen(EvsEvCanOffer))));
+	}
+	FName Chapter;
+	int32 Number = 0;
+	if (EvsChapter::ParseCondition(Cond, Chapter, Number))
+	{
+		return Context.AtChapter && Context.AtChapter(Chapter, Number);
 	}
 	return Context.HasFlag && Context.HasFlag(FName(*Cond));
 }

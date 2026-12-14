@@ -65,6 +65,7 @@ namespace EvsEvent
 	{
 		TSet<FName> Talkers;
 		TMap<FName, FName> QuestGivers;	// クエスト → 依頼人
+		TMap<FName, int32> Chapters;		// 章 → 手順の数（条件 chapter:<章>.<番号> を確かめる）
 	};
 	// 全部のイベントを一緒に確かめる（中身と指す先）：ID の重なり・同じ人に話しかけのイベントが二つ・台詞の ID の重なり・空の本文・
 	// 塊の無い if・知らない条件・立たない印・無い人・無いクエスト・依頼人の違う依頼と報告。誤りがあれば false。
@@ -105,6 +106,7 @@ namespace EvsEvent
 		TFunction<bool(FName)> CanOffer;	// 依頼できる（まだ受けておらず、前提を満たす）
 		TFunction<bool(FName, FString&)> Report;	// 報告する。お礼の文の中身（報酬）を返す
 		TFunction<bool(FName, FString&)> Offer;		// 依頼の画面を開く。窓に出す文（題と説明）を返す
+		TFunction<bool(FName, int32)> AtChapter;	// 章の手順まで来ているか（条件 chapter:<章>.<番号>。DEC-318）
 	};
 
 	// 命令を上から進める。台詞・依頼に来たら止まる。

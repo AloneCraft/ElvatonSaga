@@ -407,6 +407,8 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
 	// 空でなければ、この施設（いずみなど）のそばに立つ。Location はその施設からのずれ（m）。施設が無い世界では出さない（いずみの詩人。DEC-298）。
 	UPROPERTY() FName NearService;
+	// 空でなければ、世界のこの町（町の ID）の中心からのずれ（m）に立つ（物語の章の人。DEC-318）。その町が無い世界では出さない。
+	UPROPERTY() FString Town;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。
@@ -591,4 +593,7 @@ struct ELVATONSAGA_API FEvsSaveData
 	UPROPERTY() int32 DayIndex = 0;
 	// 仲間全体への号令（仕様書 06.01.03「編成内容の保持」・06.08。DEC-160）。古い保存に無ければ追従。
 	UPROPERTY() EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;
+	// 物語の章といまの手順（0 から。DEC-318）。古い保存に無ければ、第 1 章の最初の手順（保存の形の版は上げない）。
+	UPROPERTY() FName ChapterId = FName(TEXT("ch01"));
+	UPROPERTY() int32 ChapterStep = 0;
 };

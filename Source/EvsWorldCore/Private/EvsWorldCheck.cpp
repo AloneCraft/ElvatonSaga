@@ -592,7 +592,7 @@ namespace EvsWorldCheckImpl
 			{
 				Farthest = FMath::Max(Farthest, FVector2D::Distance(Corner, Town->Center));
 			}
-			if (Farthest > Town->RadiusM + Eps)
+			if (Farthest > Town->RadiusM + Eps && !EvsWorldDocOps::IsLandmarkBuilding(Building.Type))	// 城は町の外にまたがってよい
 			{
 				AddIssue(Out, TEXT("CHK-04"), EEvsCheckSeverity::Error, Building.Id, { Town->Id },
 					FString::Printf(TEXT("%s %s が町「%s」の半径 %.0fm からはみ出しています（最も遠い角まで %.1fm）"), *Label, *Building.Id, *Town->Name, Town->RadiusM, Farthest), &Building.WorldPosM);

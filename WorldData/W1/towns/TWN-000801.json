@@ -278,6 +278,25 @@
         "y": 0
       },
       "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001651",
+      "name": "サイナス城",
+      "type": "Castle",
+      "placement": "Manual",
+      "localPos":
+      {
+        "x": 4.1509999999999998,
+        "y": -85.599999999999994
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
     }
   ],
   "riverCrossings": [

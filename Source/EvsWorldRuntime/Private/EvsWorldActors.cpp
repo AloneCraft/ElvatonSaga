@@ -492,6 +492,81 @@ void AEvsGeneratedActor::BuildBuilding(const FVector& SizeM, const FEvsBuildingS
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color, &RoofColor);
 }
 
+void AEvsGeneratedActor::BuildCastle(const FVector& SizeM, const FLinearColor& Color)
+{
+	// 単位は m で組み、AppendBox へ渡すときに cm へ直す。X は奥行、Y は幅、正面は +X。
+	const double HX = SizeM.X * 0.5;
+	const double HY = SizeM.Y * 0.5;
+	const double Top = SizeM.Z;
+	const double KeepFront = HX - EvsCastle::StairLengthM;	// 本体の正面の壁の位置
+	const double Podium = EvsCastle::StairSteps * EvsCastle::StepRiseM;	// 本体の床の高さ（階段の上と同じ）
+	const double Wall = 1.0;	// 城の壁は厚い
+	const double RoofBottom = Top - 4.0;
+	const double StairHalf = 5.0;	// 階段の幅の半分（幅 10m）
+	const double TowerSize = 6.0;
+
+	FDynamicMesh3 Mesh;
+	auto Box = [&Mesh](double X0, double Y0, double Z0, double X1, double Y1, double Z1)
+	{
+		EvsVisual::AppendBox(Mesh, FVector3d(X0 * 100.0, Y0 * 100.0, Z0 * 100.0), FVector3d(X1 * 100.0, Y1 * 100.0, Z1 * 100.0));
+	};
+
+	// 土台（本体の下。床の高さまで詰める）。
+	Box(-HX, -HY, 0.0, KeepFront, HY, Podium);
+	// 階段：正面の縁から本体へ向かって 1 段ずつ高くなる。両脇に低い袖壁。
+	for (int32 Step = 1; Step <= EvsCastle::StairSteps; ++Step)
+	{
+		const double X0 = HX - Step;
+		const double X1 = X0 + 1.0;
+		const double H = Step * EvsCastle::StepRiseM;
+		Box(X0, -StairHalf, 0.0, X1, StairHalf, H);
+		Box(X0, -StairHalf - 1.0, 0.0, X1, -StairHalf, H + 0.8);
+		Box(X0, StairHalf, 0.0, X1, StairHalf + 1.0, H + 0.8);
+	}
+	// 本体の壁：背面・両側面・正面（城門の開口あり）。
+	Box(-HX, -HY, Podium, -HX + Wall, HY, RoofBottom);
+	Box(-HX + Wall, -HY, Podium, KeepFront - Wall, -HY + Wall, RoofBottom);
+	Box(-HX + Wall, HY - Wall, Podium, KeepFront - Wall, HY, RoofBottom);
+	Box(KeepFront - Wall, -HY, Podium, KeepFront, -EvsCastle::GateHalfWidthM, RoofBottom);
+	Box(KeepFront - Wall, EvsCastle::GateHalfWidthM, Podium, KeepFront, HY, RoofBottom);
+	Box(KeepFront - Wall, -EvsCastle::GateHalfWidthM, Podium + EvsCastle::GateHeightM, KeepFront, EvsCastle::GateHalfWidthM, RoofBottom);
+	// 正面の両隅の塔（城門より外側）。
+	Box(KeepFront - TowerSize, -HY, Podium, KeepFront, -HY + TowerSize, Top - 1.0);
+	Box(KeepFront - TowerSize, HY - TowerSize, Podium, KeepFront, HY, Top - 1.0);
+	// 塔の胸壁（四隅の小さな突起）。
+	for (const double CenterY : { -HY + TowerSize * 0.5, HY - TowerSize * 0.5 })
+	{
+		for (const double DX : { -TowerSize * 0.5, TowerSize * 0.5 - 1.0 })
+		{
+			for (const double DY : { -TowerSize * 0.5, TowerSize * 0.5 - 1.0 })
+			{
+				Box(KeepFront - TowerSize * 0.5 + DX, CenterY + DY, Top - 1.0, KeepFront - TowerSize * 0.5 + DX + 1.0, CenterY + DY + 1.0, Top);
+			}
+		}
+	}
+	// 屋根（濃い灰。マテリアルの番号 1）と、屋根の縁の胸壁（2m おき）。
+	const int32 RoofFirst = Mesh.MaxTriangleID();
+	Box(-HX, -HY, RoofBottom, KeepFront, HY, RoofBottom + 1.0);
+	for (double Y = -HY; Y + 1.0 <= HY + 1e-6; Y += 2.0)
+	{
+		Box(-HX, Y, RoofBottom + 1.0, -HX + 1.0, Y + 1.0, RoofBottom + 2.0);
+	}
+	for (double X = -HX + 2.0; X + 1.0 <= KeepFront - TowerSize; X += 2.0)
+	{
+		Box(X, -HY, RoofBottom + 1.0, X + 1.0, -HY + 1.0, RoofBottom + 2.0);
+		Box(X, HY - 1.0, RoofBottom + 1.0, X + 1.0, HY, RoofBottom + 2.0);
+	}
+	Mesh.EnableAttributes();
+	Mesh.Attributes()->EnableMaterialID();
+	UE::Geometry::FDynamicMeshMaterialAttribute* MaterialIds = Mesh.Attributes()->GetMaterialID();
+	for (const int32 Tri : Mesh.TriangleIndicesItr())
+	{
+		MaterialIds->SetValue(Tri, Tri >= RoofFirst ? 1 : 0);
+	}
+	const FLinearColor RoofColor(0.18f, 0.18f, 0.20f);
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color, &RoofColor);
+}
+
 void AEvsGeneratedActor::BuildVegetation(const TArray<FVegLayer>& InLayers)
 {
 	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));

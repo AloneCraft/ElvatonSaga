@@ -39,6 +39,7 @@ namespace
 		case EEvsBuildingType::Inn: return FLinearColor(0.90f, 0.45f, 0.10f);
 		case EEvsBuildingType::Temple: return FLinearColor(0.90f, 0.90f, 0.90f);
 		case EEvsBuildingType::Hall: return FLinearColor(0.50f, 0.25f, 0.70f);
+		case EEvsBuildingType::Castle: return FLinearColor(0.62f, 0.62f, 0.60f);	// 石の灰色
 		case EEvsBuildingType::House:
 		default: return FLinearColor(0.70f, 0.55f, 0.38f);
 		}
@@ -165,6 +166,13 @@ namespace
 				{
 					const double Yaw = FMath::DegreesToRadians(B.WorldYawDeg);
 					Anchor.InnDoorsM.Add(B.WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (B.SizeM.X * 0.5 + 1.5));
+				}
+				else if (B.TownId == Town.Id && B.Type == EEvsBuildingType::Castle)
+				{
+					const double Yaw = FMath::DegreesToRadians(B.WorldYawDeg);
+					const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+					Anchor.CastleStairFootsM.Add(B.WorldPosM + Front * (B.SizeM.X * 0.5 + 1.5));
+					Anchor.CastleGatesM.Add(B.WorldPosM + Front * (B.SizeM.X * 0.5 - EvsCastle::StairLengthM));
 				}
 			}
 			Info->Towns.Add(Anchor);
@@ -831,7 +839,14 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			{
 				Shape.DoorWidthM = Door;	// 試験だけの調整（通行検査が狭い扉を見つけられるかの確認。DEC-139）
 			}
-			Actor->BuildBuilding(Building.SizeM, Shape, BuildingColor(Building.Type));
+			if (Building.Type == EEvsBuildingType::Castle)
+			{
+				Actor->BuildCastle(Building.SizeM, BuildingColor(Building.Type));
+			}
+			else
+			{
+				Actor->BuildBuilding(Building.SizeM, Shape, BuildingColor(Building.Type));
+			}
 			++Result.Buildings;
 		}
 	}
@@ -1050,14 +1065,16 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 	for (const FEvsGenBridge& B : Plan.Bridges) { Expected.Add(B.Id, 0); }
 	for (const FEvsGenPlaza& P : Plan.Plazas) { Expected.Add(P.TownId + TEXT("/plaza"), 0); }
 	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
+	for (const FEvsLandslideDef& L : Doc.Sketch.Landslides) { Expected.Add(L.Id, 0); }	// 山崩れの大岩（DEC-316）
+	for (const FEvsBarrierDef& B : Doc.Sketch.Barriers) { Expected.Add(B.Id, 0); }		// 倒木・大岩の列（DEC-317）
 	TArray<FString> Orphans;
 	TMap<FString, int32> VegCounts;
 	FEvsVegetation PlacedVeg;
 	for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
 	{
-		if (It->SemanticId == TEXT("SEA"))
+		if (It->SemanticId == TEXT("SEA") || It->SemanticId == TEXT("LAKES"))
 		{
-			continue;	// 仮の水面（計画の要素ではない）
+			continue;	// 仮の水面（海と湖。計画の要素ではない）
 		}
 		if (It->SemanticId.StartsWith(TEXT("VEG_")))
 		{

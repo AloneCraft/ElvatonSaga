@@ -12,6 +12,7 @@
 #include "EvsMouseInput.h"
 #include "EvsGameRules.h"
 #include "EvsEvents.h"
+#include "EvsChapters.h"
 #include "EvsGameFramework.generated.h"
 
 enum class EEvsCombatEvent : uint8;
@@ -599,6 +600,16 @@ public:
 	// 主人公から毎フレーム呼ぶ：相手から離れたとき・戦闘が始まったときに窓を閉じる。ぶつかって話す（MoveDir は歩く向き。0 なら歩いていない）。
 	// ぶつかって話し始めたら true。
 	bool UpdateDialogue(const FVector& HeroFeet, const FVector2D& MoveDir);
+	// ---- 物語の章（DEC-318）----
+	// 主人公から毎フレーム呼ぶ：いまの手順が済んだら次へ進め、場面があれば会話の窓に出し、新しい目的を知らせる。
+	// 会話の窓が開いている間・戦闘中は進めない（話し終えてから進む）。進めたら true。
+	bool UpdateChapter(const FVector& HeroFeet);
+	// 画面の隅の 1 行（章が無ければ空）。
+	FString GetChapterHudLine() const;
+	// 場面の台詞を会話の窓に出す（話す相手のいない窓。離れても閉じない）。
+	void ShowScene(const TArray<FEvsChapterLineDef>& Lines);
+	// 章の町の中心（m）。町が無い世界なら false。
+	bool GetChapterTownCenterM(const FEvsChapterDef& Chapter, FVector2D& OutM) const;
 	// 依頼の画面で、受ける（Enter）・断る（Esc）。断っても、また話せば受けられる。
 	bool AcceptQuestOffer(FString& OutMessage);
 	bool DeclineQuestOffer(FString& OutMessage);

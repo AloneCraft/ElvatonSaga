@@ -1,0 +1,21 @@
+{
+  "id": "ev_ch01_child",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch01_child"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "chapter:ch01.3", "do": [
+          { "say": "l1", "text": "ここ、きのうは背が届かなかったよ。" },
+          { "say": "l2", "text": "ほら、魚がいるよ。" },
+          { "flag": "story.ch01_child" }
+        ] },
+        { "else": [
+          { "say": "l3", "text": "【仮】水たまりで小魚を拾っている。" }
+        ] }
+      ]
+    }
+  ]
+}
