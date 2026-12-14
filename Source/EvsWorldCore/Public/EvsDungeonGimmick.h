@@ -11,9 +11,14 @@ namespace EvsDungeonGimmick
 	inline constexpr const TCHAR* Door = TEXT("door");
 	inline constexpr const TCHAR* Switch = TEXT("switch");
 	inline constexpr const TCHAR* Lock = TEXT("lock");
+	inline constexpr const TCHAR* Rock = TEXT("rock");		// 押す岩：部屋のマスに置く。押すと 1 マス動く。動かすまでは壁と同じ（DEC-312）
+	inline constexpr const TCHAR* Plate = TEXT("plate");	// 板：部屋のマス。岩がのると Target の扉が開く
 
+	// 岩の置き場所（RockAt。無ければ始めの場所）のマスも壁にする。
 	// 閉じている扉・鍵穴のマスを '#' にした並びを返す。OpenIds に入っている Id の扉・鍵穴は、そのまま通路。
-	EVSWORLDCORE_API FEvsDungeonLayout RuntimeLayout(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& OpenIds);
+	EVSWORLDCORE_API FEvsDungeonLayout RuntimeLayout(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& OpenIds, const TMap<FString, FIntPoint>* RockAt = nullptr);
+	// 岩の置き場所の始め：岩の Id → マス。
+	EVSWORLDCORE_API TMap<FString, FIntPoint> InitialRocks(const TArray<FEvsWorldGimmick>& Gimmicks);
 
 	// 形の検査：種類が door・switch・lock のどれか、Id が重ならない、扉と鍵穴は通路 '+'、スイッチは部屋 '.' か通路、
 	// 同じマスに 2 つ置かない、スイッチの Target が扉、鍵穴には Item がある。

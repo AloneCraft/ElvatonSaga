@@ -665,6 +665,8 @@ public:
 	void UpdateDungeonGimmicks();
 	// 開いている扉・鍵穴の Id（世界のダンジョンの Id ごと）。試験が見る。
 	const TSet<FString>& GetOpenGimmicks(const FString& DungeonId) const;
+	// 押す岩の、いまのマス（岩の Id → マス）。始めは仕掛けの一覧のとおり。ダンジョンを出ると始めへ戻る（DEC-312）。
+	TMap<FString, FIntPoint> GetRockPositions(const FString& DungeonId) const;
 	// 主人公のいる町の ID。町の外なら NAME_None。
 	FName GetCurrentTownId() const;
 	// いまの場所の種類。ダンジョンの円の中ならダンジョン、町の円の中なら町、それ以外は地上（海はまだ世界に無い）。
@@ -787,6 +789,10 @@ private:
 	TArray<FEvsWorldEnemyGroup> LevelEnemyGroups;	// 世界のレベルの世界情報にある、世界の文書の敵の群れ（場面を組み立てるときに写す。無ければ空）
 	TArray<FEvsWorldChest> LevelChests;	// 世界のレベルの世界情報にある、世界の文書の宝箱（場面を組み立てるときに写す。無ければ空。DEC-289）
 	TArray<FEvsWorldDungeon> LevelDungeons;	// 世界の文書のダンジョン（DEC-290）
+	TMap<FString, TMap<FString, FIntPoint>> RockAt;	// 世界のダンジョンの Id → 岩の Id → いまのマス（保存しない。出ると始めへ戻る）
+	FString PushHoldKey;	// いま押そうとしている岩（ダンジョン:岩）と、続けて向いている確認の回数
+	int32 PushHoldCount = 0;
+	void RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon);
 	TMap<FString, TSet<FString>> OpenGimmicks;	// 世界のダンジョンの Id → 開いた扉・鍵穴の Id（仕掛け。DEC-310。保存には入れない【仮】）
 	TMap<FString, int32> GimmickPlacedIndex;	// 世界のダンジョンの Id → 仲間・敵へ渡した並び（Placed）の番号
 	TMap<FString, int32> GimmickActorIndex;	// 世界のダンジョンの Id → DungeonActors の番号

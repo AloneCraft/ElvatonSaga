@@ -7,6 +7,7 @@
 #include "EvsEnemyPlacement.h"
 #include "EvsChestPlacement.h"
 #include "EvsDungeonPlacement.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsWorldEnemies.h"
 #include "EvsWorldChestCheck.h"
 #include "EvsWorldFix.h"
@@ -845,7 +846,7 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 	}
 	if (Op == TEXT("placeGimmicks"))
 	{
-		// いまあるダンジョンに、置き方の表（rules=<パス>。既定は GameData/world_dungeon_plan.json）の gimmick のとおり仕掛けを付ける（DEC-310）。
+		// いまあるダンジョンに、置き方の表（rules=<パス>。既定は GameData/world_dungeon_plan.json）の gimmick のとおり仕掛けを付ける（DEC-310・312）。
 		// 並びも宝箱の ID も変えない（lock のときだけ、鍵の宝箱を 1 つ足す）。すでに仕掛けのあるダンジョンは飛ばす。dry なら保存しない。
 		FEvsDungeonPlacementRules Rules;
 		FString RulesError;
@@ -853,6 +854,9 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		{
 			return Fail(2, RulesError);
 		}
+		// redo=<キー,…>：すでに仕掛けのあるそのキーのダンジョンも、表のとおり付け直す（鍵穴のあるダンジョンは、鍵の宝箱が残るので付け直さない）。
+		TArray<FString> ReplaceKeys;
+		if (Args.Contains(TEXT("redo"))) { Args.FindRef(TEXT("redo")).ParseIntoArray(ReplaceKeys, TEXT(","), true); }
 		int32 Placed = 0;
 		TArray<FString> DungeonIds;
 		for (const FEvsWorldDungeon& D : Doc.Dungeons.Dungeons) { DungeonIds.Add(D.Id); }
@@ -860,7 +864,9 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		{
 			const FEvsWorldDungeon* Existing = Doc.Dungeons.Dungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Id == DungeonId; });
 			const FEvsDungeonPlanEntry* Entry = Existing ? Rules.Find(Existing->Key) : nullptr;
-			if (!Entry || Entry->Gimmick.IsEmpty() || Existing->Gimmicks.Num() > 0)
+			const bool bRedo = Existing && Existing->Gimmicks.Num() > 0 && ReplaceKeys.Contains(Existing->Key)
+				&& !Existing->Gimmicks.ContainsByPredicate([](const FEvsWorldGimmick& G) { return G.Kind == EvsDungeonGimmick::Lock; });
+			if (!Entry || Entry->Gimmick.IsEmpty() || (Existing->Gimmicks.Num() > 0 && !bRedo))
 			{
 				continue;
 			}

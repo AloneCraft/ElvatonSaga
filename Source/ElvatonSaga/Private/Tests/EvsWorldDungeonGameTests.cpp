@@ -128,9 +128,10 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdGimmickTest, "Evs.Game.WorldDungeons.Gimmicks", EwdFlags)
 bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 {
-	for (int32 Variant = 0; Variant < 2; ++Variant)
+	for (int32 Variant = 0; Variant < 3; ++Variant)
 	{
 		const bool bLock = Variant == 1;
+		const bool bRock = Variant == 2;
 		FTestWorldWrapper Wrapper;
 		if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)))
 		{
@@ -140,6 +141,8 @@ bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 		UWorld* World = Wrapper.GetTestWorld();
 		UEvsMasterDataSubsystem* Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
 		UEvsInventorySubsystem* Inventory = World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+		UEvsProgressSubsystem* Progress = World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+		if (Progress) { Progress->SetFlags(TArray<FName>()); }	// 前の回で開けた印を持ち越さない
 		AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
 		if (!TestNotNull(TEXT("世界情報"), Info) || !TestNotNull(TEXT("マスターデータ"), Master) || !TestNotNull(TEXT("持ち物"), Inventory))
 		{
@@ -156,7 +159,12 @@ bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 		FEvsWorldDungeon Dungeon = EwdDungeon();
 		Dungeon.Chests.Reset();
 		Dungeon.EnemyGroups.Reset();
-		if (bLock)
+		if (bRock)
+		{
+			// 行 3 の部屋：(1,3) に立って東を向き、(2,3) の岩を押して、(3,3) の板へのせる。板は (3,2) の扉につなぐ。
+			Dungeon.Gimmicks = { EwdGimmick(TEXT("door1"), TEXT("door"), 3, 2), EwdGimmick(TEXT("rock1"), TEXT("rock"), 2, 3), EwdGimmick(TEXT("plate1"), TEXT("plate"), 3, 3, TEXT("door1")) };
+		}
+		else if (bLock)
 		{
 			Dungeon.Gimmicks = { EwdGimmick(TEXT("lock1"), TEXT("lock"), 3, 2, TEXT(""), TEXT("tool_kagi")) };
 		}
@@ -189,10 +197,35 @@ bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 			Units->SetLeaderLocation(FVector(M.X * 100.0, M.Y * 100.0, 0.0));
 			GameMode->UpdateDungeonGimmicks();
 		};
-		const FString Who = bLock ? TEXT("鍵穴") : TEXT("スイッチ");
+		const FString Who = bRock ? TEXT("岩と板") : (bLock ? TEXT("鍵穴") : TEXT("スイッチ"));
 		const int32 ClosedWalls = WallCount();
 		TestEqual(Who + TEXT("：始めは何も開いていない"), GameMode->GetOpenGimmicks(Dungeon.Id).Num(), 0);
-		if (bLock)
+		if (bRock)
+		{
+			const auto RockCell = [&]() { return GameMode->GetRockPositions(Dungeon.Id).FindRef(TEXT("rock1")); };
+			TestEqual(TEXT("岩は始めのマスにいる"), RockCell(), FIntPoint(2, 3));
+			Units->SetLeaderForward(FVector2D(0.0, 1.0));	// 東（列が増える向き）
+			StandAt(0 + 1, 3);
+			TestEqual(TEXT("1 回向いただけでは押せない"), RockCell(), FIntPoint(2, 3));
+			GameMode->UpdateDungeonGimmicks();
+			TestEqual(TEXT("続けて向くと 1 マス押せる（板のマスへ）"), RockCell(), FIntPoint(3, 3));
+			TestTrue(TEXT("板に岩がのると扉が開く"), GameMode->GetOpenGimmicks(Dungeon.Id).Contains(TEXT("door1")));
+			TestTrue(TEXT("開いた扉は進行の印に残る（保存される）"), Progress && Progress->HasFlag(FName(TEXT("gimmick_open:DGN-000001:door1"))));
+			TestEqual(TEXT("岩を出したので、岩の見た目は 1 つ"), GameMode->GetDungeonActors().Num() > 0 ? GameMode->GetDungeonActors().Last()->GetRockCount() : -1, 1);
+			Units->SetLeaderLocation(FVector(1.0e7, 1.0e7, 0.0));	// ダンジョンの外へ
+			GameMode->UpdateDungeonGimmicks();
+			TestEqual(TEXT("ダンジョンを出ると岩は始めへ戻る"), RockCell(), FIntPoint(2, 3));
+			TestTrue(TEXT("岩が戻っても扉は開いたまま"), GameMode->GetOpenGimmicks(Dungeon.Id).Contains(TEXT("door1")));
+			// 動かせない向き：壁（行 3 の左の端 (0,3) へは押せない）。(2,3) の岩を西から押す人は (3,3) に立つ。
+			Units->SetLeaderForward(FVector2D(0.0, -1.0));
+			StandAt(3, 3);
+			GameMode->UpdateDungeonGimmicks();
+			TestEqual(TEXT("押した先が空いていれば動く（西へ 1 マス）"), RockCell(), FIntPoint(1, 3));
+			StandAt(2, 3);
+			GameMode->UpdateDungeonGimmicks();
+			TestEqual(TEXT("壁の手前（行 3 の端 (0,3) は壁）では、これ以上押せない"), RockCell(), FIntPoint(1, 3));
+		}
+		else if (bLock)
 		{
 			FEvsInventoryState State;
 			Inventory->SetState(State);

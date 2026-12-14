@@ -13,10 +13,19 @@ AEvsDungeonActor::AEvsDungeonActor()
 	Walls->SetupAttachment(Root);
 	Walls->SetMobility(EComponentMobility::Movable);	// 動かない壁だが、遊んでいる最中に作るので光の焼き込みは使わない
 	Walls->SetCollisionProfileName(TEXT("BlockAll"));
+	Rocks = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Rocks"));
+	Rocks->SetupAttachment(Root);
+	Rocks->SetMobility(EComponentMobility::Movable);
+	Rocks->SetCollisionProfileName(TEXT("BlockAll"));
 	ExitMark = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ExitMark"));
 	ExitMark->SetupAttachment(Root);
 	ExitMark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ExitMark->SetVisibility(false);
+}
+
+int32 AEvsDungeonActor::GetRockCount() const
+{
+	return Rocks ? Rocks->GetInstanceCount() : 0;
 }
 
 int32 AEvsDungeonActor::GetWallCount() const
@@ -28,10 +37,16 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 {
 	Layout = InLayout;
 	Walls->ClearInstances();
+	Rocks->ClearInstances();
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (Cube)
 	{
+		Rocks->SetStaticMesh(Cube);
+		if (UMaterialInstanceDynamic* RockStone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.55f, 0.42f, 0.22f)))
+		{
+			Rocks->SetMaterial(0, RockStone);
+		}
 		Walls->SetStaticMesh(Cube);
 		if (UMaterialInstanceDynamic* Stone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.32f, 0.28f, 0.25f)))
 		{
@@ -46,6 +61,15 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 		{
 			if (EvsDungeon::CellAt(Layout, X, Y) != EvsDungeon::Wall)
 			{
+				continue;
+			}
+			if (RockCells.Contains(FIntPoint(X, Y)))
+			{
+				// 岩：壁より少し小さく低い箱。当たりは壁と同じ（BlockAll）。
+				const FVector2D RockCm = EvsDungeon::CellCenterM(Layout, FIntPoint(X, Y)) * 100.0;
+				const double RockGround = GroundZ(RockCm.X, RockCm.Y);
+				Rocks->AddInstance(FTransform(FRotator::ZeroRotator, FVector(RockCm.X, RockCm.Y, RockGround + 90.0),
+					FVector(CellCm * 0.85 / 100.0, CellCm * 0.85 / 100.0, 1.8)), true);
 				continue;
 			}
 			bool bNextToFloor = false;

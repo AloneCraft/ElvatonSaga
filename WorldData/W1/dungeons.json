@@ -622,10 +622,18 @@
           "item": ""
         },
         {
-          "id": "switch1",
-          "kind": "switch",
+          "id": "rock1",
+          "kind": "rock",
           "col": 11,
-          "row": 1,
+          "row": 6,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "plate1",
+          "kind": "plate",
+          "col": 11,
+          "row": 5,
           "target": "door1",
           "item": ""
         }
@@ -913,10 +921,18 @@
           "item": ""
         },
         {
-          "id": "switch1",
-          "kind": "switch",
+          "id": "rock1",
+          "kind": "rock",
           "col": 15,
-          "row": 1,
+          "row": 6,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "plate1",
+          "kind": "plate",
+          "col": 15,
+          "row": 7,
           "target": "door1",
           "item": ""
         }
@@ -1870,10 +1886,18 @@
           "item": ""
         },
         {
-          "id": "switch1",
-          "kind": "switch",
-          "col": 15,
-          "row": 9,
+          "id": "rock1",
+          "kind": "rock",
+          "col": 11,
+          "row": 14,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "plate1",
+          "kind": "plate",
+          "col": 11,
+          "row": 15,
           "target": "door1",
           "item": ""
         }
@@ -2111,10 +2135,18 @@
           "item": ""
         },
         {
-          "id": "switch1",
-          "kind": "switch",
+          "id": "rock1",
+          "kind": "rock",
           "col": 9,
-          "row": 9,
+          "row": 10,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "plate1",
+          "kind": "plate",
+          "col": 9,
+          "row": 11,
           "target": "door1",
           "item": ""
         }

@@ -123,4 +123,46 @@ bool FEvsEdgAutoPlaceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 押す岩（DEC-312）：岩のマスは壁、板に岩がのると扉が開く道ができる。置いた岩は押して板へ届く形で、岩・板が行き来を切らない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdgRockTest, "Evs.Core.DungeonGimmick.Rock", EdgFlags)
+bool FEvsEdgRockTest::RunTest(const FString& Parameters)
+{
+	// 入口 E の先に広い部屋、その先に通路と出口。扉にできるのは、部屋の先の通路（列 7）。
+	FEvsDungeonLayout Simple;
+	Simple.Id = TEXT("edg_rock2");
+	Simple.Width = 9;
+	Simple.Height = 5;
+	Simple.CellM = 8.0;
+	Simple.Rows = { TEXT("#########"), TEXT("#.......#"), TEXT("E+.....+X"), TEXT("#.......#"), TEXT("#########") };
+	TArray<FEvsWorldGimmick> Gimmicks;
+	FIntPoint KeyCell;
+	FString Why;
+	const bool bPlaced = EvsDungeonGimmick::AutoPlace(Simple, TEXT("rock"), TEXT("t"), {}, Gimmicks, KeyCell, Why);
+	TestTrue(TEXT("岩と板と扉が置ける：") + Why, bPlaced);
+	if (bPlaced)
+	{
+		TestEqual(TEXT("扉・岩・板の 3 つ"), Gimmicks.Num(), 3);
+		TArray<FString> Errors;
+		TestTrue(TEXT("形が正しい"), EvsDungeonGimmick::Validate(Simple, Gimmicks, Errors));
+		TestTrue(TEXT("解ける"), EvsDungeonGimmick::Solvable(Simple, Gimmicks, {}));
+		const FEvsWorldGimmick* Rock = Gimmicks.FindByPredicate([](const FEvsWorldGimmick& G) { return G.Kind == TEXT("rock"); });
+		const FEvsWorldGimmick* Plate = Gimmicks.FindByPredicate([](const FEvsWorldGimmick& G) { return G.Kind == TEXT("plate"); });
+		if (Rock && Plate)
+		{
+			TestEqual(TEXT("岩は壁になる"), EvsDungeon::CellAt(EvsDungeonGimmick::RuntimeLayout(Simple, Gimmicks, {}), Rock->Col, Rock->Row), EvsDungeon::Wall);
+			// 岩を 1 マス動かした先が壁になり、元のマスは通れる。
+			TMap<FString, FIntPoint> Moved;
+			Moved.Add(Rock->Id, FIntPoint(Plate->Col, Plate->Row));
+			const FEvsDungeonLayout After = EvsDungeonGimmick::RuntimeLayout(Simple, Gimmicks, {}, &Moved);
+			TestEqual(TEXT("動かした先が壁"), EvsDungeon::CellAt(After, Plate->Col, Plate->Row), EvsDungeon::Wall);
+			TestEqual(TEXT("元のマスは通れる"), EvsDungeon::CellAt(After, Rock->Col, Rock->Row), EvsDungeon::Room);
+			// 岩・板・押す人のマスは一列（岩は板の隣）。
+			TestEqual(TEXT("岩と板は隣どうし"), FMath::Abs(Rock->Col - Plate->Col) + FMath::Abs(Rock->Row - Plate->Row), 1);
+		}
+	}
+	TArray<FString> Errors;
+	TestFalse(TEXT("岩は部屋のマスだけ（壁のマスは断る）"), EvsDungeonGimmick::Validate(Simple, { EdgMake(TEXT("r"), TEXT("rock"), 0) }, Errors));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -1,24 +1,42 @@
 #include "EvsDungeonGimmick.h"
+#include "Misc/Crc.h"
 
 namespace
 {
 	bool EdgIsDoorKind(const FString& Kind) { return Kind == EvsDungeonGimmick::Door || Kind == EvsDungeonGimmick::Lock; }
 }
 
-FEvsDungeonLayout EvsDungeonGimmick::RuntimeLayout(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& OpenIds)
+FEvsDungeonLayout EvsDungeonGimmick::RuntimeLayout(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& OpenIds, const TMap<FString, FIntPoint>* RockAt)
 {
 	FEvsDungeonLayout Out = Layout;
+	const auto Wall = [&Out](int32 Col, int32 Row)
+	{
+		if (Out.Rows.IsValidIndex(Row) && Out.Rows[Row].IsValidIndex(Col))
+		{
+			Out.Rows[Row][Col] = EvsDungeon::Wall;
+		}
+	};
 	for (const FEvsWorldGimmick& G : Gimmicks)
 	{
-		if (!EdgIsDoorKind(G.Kind) || OpenIds.Contains(G.Id) || !Out.Rows.IsValidIndex(G.Row))
+		if (EdgIsDoorKind(G.Kind) && !OpenIds.Contains(G.Id))
 		{
-			continue;
+			Wall(G.Col, G.Row);
 		}
-		FString& Row = Out.Rows[G.Row];
-		if (Row.IsValidIndex(G.Col))
+		else if (G.Kind == Rock)
 		{
-			Row[G.Col] = EvsDungeon::Wall;
+			const FIntPoint* Moved = RockAt ? RockAt->Find(G.Id) : nullptr;
+			Wall(Moved ? Moved->X : G.Col, Moved ? Moved->Y : G.Row);
 		}
+	}
+	return Out;
+}
+
+TMap<FString, FIntPoint> EvsDungeonGimmick::InitialRocks(const TArray<FEvsWorldGimmick>& Gimmicks)
+{
+	TMap<FString, FIntPoint> Out;
+	for (const FEvsWorldGimmick& G : Gimmicks)
+	{
+		if (G.Kind == Rock) { Out.Add(G.Id, FIntPoint(G.Col, G.Row)); }
 	}
 	return Out;
 }
@@ -36,9 +54,9 @@ bool EvsDungeonGimmick::Validate(const FEvsDungeonLayout& Layout, const TArray<F
 	for (const FEvsWorldGimmick& G : Gimmicks)
 	{
 		const FString Who = FString::Printf(TEXT("仕掛け %s"), *G.Id);
-		if (G.Kind != Door && G.Kind != Switch && G.Kind != Lock)
+		if (G.Kind != Door && G.Kind != Switch && G.Kind != Lock && G.Kind != Rock && G.Kind != Plate)
 		{
-			OutErrors.Add(Who + TEXT("の種類は door・switch・lock のどれか：") + G.Kind);
+			OutErrors.Add(Who + TEXT("の種類は door・switch・lock・rock・plate のどれか：") + G.Kind);
 			continue;
 		}
 		if (G.Id.IsEmpty() || Ids.Contains(G.Id))
@@ -61,6 +79,10 @@ bool EvsDungeonGimmick::Validate(const FEvsDungeonLayout& Layout, const TArray<F
 		{
 			OutErrors.Add(Who + TEXT("（スイッチ）は部屋か通路のマスに置く"));
 		}
+		if ((G.Kind == Rock || G.Kind == Plate) && Cell != EvsDungeon::Room)
+		{
+			OutErrors.Add(Who + TEXT("（岩・板）は部屋のマスに置く"));
+		}
 		if (G.Kind == Lock && G.Item.IsEmpty())
 		{
 			OutErrors.Add(Who + TEXT("（鍵穴）には使う持ち物（item）が要る"));
@@ -68,12 +90,12 @@ bool EvsDungeonGimmick::Validate(const FEvsDungeonLayout& Layout, const TArray<F
 	}
 	for (const FEvsWorldGimmick& G : Gimmicks)
 	{
-		if (G.Kind == Switch)
+		if (G.Kind == Switch || G.Kind == Plate)
 		{
 			const FEvsWorldGimmick* TargetDoor = Gimmicks.FindByPredicate([&G](const FEvsWorldGimmick& D) { return D.Id == G.Target && D.Kind == EvsDungeonGimmick::Door; });
 			if (!TargetDoor)
 			{
-				OutErrors.Add(FString::Printf(TEXT("仕掛け %s（スイッチ）の target %s は、扉ではありません"), *G.Id, *G.Target));
+				OutErrors.Add(FString::Printf(TEXT("仕掛け %s（スイッチ・板）の target %s は、扉ではありません"), *G.Id, *G.Target));
 			}
 		}
 	}
@@ -96,7 +118,8 @@ bool EvsDungeonGimmick::Solvable(const FEvsDungeonLayout& Layout, const TArray<F
 		bool bChanged = false;
 		for (const FEvsWorldGimmick& G : Gimmicks)
 		{
-			if (G.Kind == Switch && Reach.Contains(FIntPoint(G.Col, G.Row)) && !Open.Contains(G.Target))
+			const bool bHasRock = Gimmicks.ContainsByPredicate([](const FEvsWorldGimmick& R) { return R.Kind == EvsDungeonGimmick::Rock; });
+			if ((G.Kind == Switch || (G.Kind == Plate && bHasRock)) && Reach.Contains(FIntPoint(G.Col, G.Row)) && !Open.Contains(G.Target))
 			{
 				Open.Add(G.Target);
 				bChanged = true;
@@ -133,9 +156,9 @@ bool EvsDungeonGimmick::AutoPlace(const FEvsDungeonLayout& Layout, const FString
 {
 	const TArray<FIntPoint> Entrances = EvsDungeon::FindCells(Layout, EvsDungeon::Entrance);
 	const TArray<FIntPoint> Exits = EvsDungeon::FindCells(Layout, EvsDungeon::Exit);
-	if (Mode != TEXT("switch") && Mode != TEXT("lock"))
+	if (Mode != TEXT("switch") && Mode != TEXT("lock") && Mode != TEXT("rock"))
 	{
-		OutWhy = TEXT("仕掛けの種類は switch か lock");
+		OutWhy = TEXT("仕掛けの種類は switch・lock・rock のどれか");
 		return false;
 	}
 	if (Entrances.Num() != 1 || Exits.Num() == 0)
@@ -143,7 +166,7 @@ bool EvsDungeonGimmick::AutoPlace(const FEvsDungeonLayout& Layout, const FString
 		OutWhy = TEXT("入口か出口がありません");
 		return false;
 	}
-	struct FCandidate { FIntPoint Door; FIntPoint Spot; };
+	struct FCandidate { FIntPoint Door; FIntPoint Spot; FIntPoint Rock; FIntPoint Plate; };
 	TArray<FCandidate> Candidates;
 	for (int32 Y = 0; Y < Layout.Height; ++Y)
 	{
@@ -159,6 +182,39 @@ bool EvsDungeonGimmick::AutoPlace(const FEvsDungeonLayout& Layout, const FString
 			if (!Exits.ContainsByPredicate([&Reach](const FIntPoint& P) { return !Reach.Contains(P); }))
 			{
 				continue;	// 塞いでも出口へ届く：扉にならない
+			}
+			if (Mode == TEXT("rock"))
+			{
+				// 押す人の立つマス P・岩 R・板 S が、部屋の中で一列に並ぶ所を探す（P から S の向きへ押す）。岩と板のマスは、塞いでも
+				// 扉の手前の行き来が切れない（切れると詰む）。
+				const auto Cuts = [&](const FIntPoint& Cell)
+				{
+					FEvsDungeonLayout Blocked = Closed;
+					Blocked.Rows[Cell.Y][Cell.X] = EvsDungeon::Wall;
+					return EvsDungeon::Reachable(Blocked, Entrances[0]).Num() != Reach.Num() - 1;
+				};
+				bool bFoundRock = false;
+				FCandidate Best{ FIntPoint(X, Y), FIntPoint(0, 0), FIntPoint(0, 0), FIntPoint(0, 0) };
+				uint32 BestScore = 0;
+				for (const FIntPoint& P : Reach)
+				{
+					if (EvsDungeon::CellAt(Layout, P.X, P.Y) != EvsDungeon::Room || Avoid.Contains(P)) { continue; }
+					for (const FIntPoint& D : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+					{
+						const FIntPoint R = P + D;
+						const FIntPoint S = P + D * 2;
+						if (!Reach.Contains(R) || !Reach.Contains(S)
+							|| EvsDungeon::CellAt(Layout, R.X, R.Y) != EvsDungeon::Room || EvsDungeon::CellAt(Layout, S.X, S.Y) != EvsDungeon::Room
+							|| Avoid.Contains(R) || Avoid.Contains(S) || Cuts(R) || Cuts(S))
+						{
+							continue;
+						}
+						const uint32 Score = FCrc::StrCrc32(*FString::Printf(TEXT("%s:rock:%d,%d,%d,%d"), *Salt, P.X, P.Y, D.X, D.Y)) | 1u;
+						if (Score > BestScore) { BestScore = Score; Best.Rock = R; Best.Plate = S; bFoundRock = true; }
+					}
+				}
+				if (bFoundRock) { Candidates.Add(Best); }
+				continue;
 			}
 			// 扉の手前の部屋のマス：入口から遠いものを優先し、同じなら種で選ぶ。
 			bool bFound = false;
@@ -190,7 +246,26 @@ bool EvsDungeonGimmick::AutoPlace(const FEvsDungeonLayout& Layout, const FString
 	FEvsWorldGimmick DoorG;
 	DoorG.Col = Pick.Door.X;
 	DoorG.Row = Pick.Door.Y;
-	if (Mode == TEXT("switch"))
+	if (Mode == TEXT("rock"))
+	{
+		DoorG.Id = TEXT("door1");
+		DoorG.Kind = TEXT("door");
+		FEvsWorldGimmick RockG;
+		RockG.Id = TEXT("rock1");
+		RockG.Kind = TEXT("rock");
+		RockG.Col = Pick.Rock.X;
+		RockG.Row = Pick.Rock.Y;
+		FEvsWorldGimmick PlateG;
+		PlateG.Id = TEXT("plate1");
+		PlateG.Kind = TEXT("plate");
+		PlateG.Col = Pick.Plate.X;
+		PlateG.Row = Pick.Plate.Y;
+		PlateG.Target = DoorG.Id;
+		OutGimmicks.Add(DoorG);
+		OutGimmicks.Add(RockG);
+		OutGimmicks.Add(PlateG);
+	}
+	else if (Mode == TEXT("switch"))
 	{
 		DoorG.Id = TEXT("door1");
 		DoorG.Kind = TEXT("door");

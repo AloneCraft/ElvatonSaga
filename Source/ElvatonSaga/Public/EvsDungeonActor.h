@@ -21,6 +21,9 @@ public:
 	// GroundZ：位置（cm）から地面の高さ（cm）。
 	void Build(const FEvsDungeonLayout& InLayout, TFunctionRef<double(double XCm, double YCm)> GroundZ);
 
+	// 押す岩のマス（DEC-312）。Build の前に渡す。並びではそのマスは壁のままで、壁の代わりに別の色の岩を出す。
+	void SetRockCells(const TArray<FIntPoint>& InRockCells) { RockCells = InRockCells; }
+	int32 GetRockCount() const;
 	const FEvsDungeonLayout& GetLayout() const { return Layout; }
 	int32 GetWallCount() const;
 
@@ -29,6 +32,8 @@ public:
 
 private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Walls;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rocks;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> ExitMark;
+	TArray<FIntPoint> RockCells;
 	FEvsDungeonLayout Layout;
 };

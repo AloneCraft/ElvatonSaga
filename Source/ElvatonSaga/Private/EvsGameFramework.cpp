@@ -7014,9 +7014,14 @@ void AEvsGameMode::SpawnDungeons()
 			continue;
 		}
 		// 閉じた扉と鍵穴のマスは、壁として組み立てる（DEC-310）。仕掛けが無ければ、並びのまま。
-		const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, OpenGimmicks.FindRef(Dungeon.Id));
+		TMap<FString, FIntPoint>& Rocks = RockAt.FindOrAdd(Dungeon.Id);
+		Rocks = EvsDungeonGimmick::InitialRocks(Dungeon.Gimmicks);
+		const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, OpenGimmicks.FindRef(Dungeon.Id), &Rocks);
 		if (AEvsDungeonActor* Actor = World->SpawnActor<AEvsDungeonActor>(FVector::ZeroVector, FRotator::ZeroRotator))
 		{
+			TArray<FIntPoint> RockCells;
+			Rocks.GenerateValueArray(RockCells);
+			Actor->SetRockCells(RockCells);
 			Actor->Build(PlayLayout, GroundZ);
 			GimmickActorIndex.Add(Dungeon.Id, DungeonActors.Num());
 			DungeonActors.Add(Actor);
@@ -7095,32 +7100,115 @@ const TSet<FString>& AEvsGameMode::GetOpenGimmicks(const FString& DungeonId) con
 	return Found ? *Found : None;
 }
 
+TMap<FString, FIntPoint> AEvsGameMode::GetRockPositions(const FString& DungeonId) const
+{
+	const TMap<FString, FIntPoint>* Found = RockAt.Find(DungeonId);
+	return Found ? *Found : TMap<FString, FIntPoint>();
+}
+
+void AEvsGameMode::RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const TSet<FString>& Open = OpenGimmicks.FindOrAdd(Dungeon.Id);
+	TMap<FString, FIntPoint>& Rocks = RockAt.FindOrAdd(Dungeon.Id);
+	const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, Open, &Rocks);
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	const auto GroundZ = [Ground](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : 0.0; };
+	if (const int32* ActorIndex = GimmickActorIndex.Find(Dungeon.Id))
+	{
+		if (DungeonActors.IsValidIndex(*ActorIndex) && DungeonActors[*ActorIndex])
+		{
+			TArray<FIntPoint> RockCells;
+			Rocks.GenerateValueArray(RockCells);
+			DungeonActors[*ActorIndex]->SetRockCells(RockCells);
+			DungeonActors[*ActorIndex]->Build(PlayLayout, GroundZ);
+		}
+	}
+	if (const int32* PlacedIndex = GimmickPlacedIndex.Find(Dungeon.Id))
+	{
+		if (PlacedLayouts.IsValidIndex(*PlacedIndex))
+		{
+			PlacedLayouts[*PlacedIndex] = PlayLayout;
+			if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())
+			{
+				DungeonUnits->SetDungeons(PlacedLayouts);
+			}
+		}
+	}
+}
+
 void AEvsGameMode::UpdateDungeonGimmicks()
 {
 	UWorld* World = GetWorld();
 	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
 	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
 	if (!Units || LevelDungeons.Num() == 0)
 	{
 		return;
 	}
 	const FVector Leader = Units->GetLeaderLocation();
 	const FVector2D LeaderM(Leader.X * 0.01, Leader.Y * 0.01);
+	// 開いた扉は、進行の印として保存される（鍵を使って開けたあと、読み込み直しても閉じ直らないため。DEC-312）。
+	const auto FlagOf = [](const FEvsWorldDungeon& D, const FString& GimmickId) { return FName(*FString::Printf(TEXT("gimmick_open:%s:%s"), *D.Id, *GimmickId)); };
 	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
 	{
-		if (Dungeon.Gimmicks.Num() == 0 || !EvsDungeon::ContainsM(Dungeon.Layout, LeaderM))
+		if (Dungeon.Gimmicks.Num() == 0)
 		{
 			continue;
 		}
-		const FIntPoint Cell = EvsDungeon::CellAtM(Dungeon.Layout, LeaderM);
 		TSet<FString>& Open = OpenGimmicks.FindOrAdd(Dungeon.Id);
+		TMap<FString, FIntPoint>& Rocks = RockAt.FindOrAdd(Dungeon.Id);
 		bool bChanged = false;
+		if (Progress)
+		{
+			for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
+			{
+				if ((G.Kind == EvsDungeonGimmick::Door || G.Kind == EvsDungeonGimmick::Lock) && !Open.Contains(G.Id) && Progress->HasFlag(FlagOf(Dungeon, G.Id)))
+				{
+					Open.Add(G.Id);	// 読み込んだ保存の、開いた扉
+					bChanged = true;
+				}
+			}
+		}
+		const auto OpenDoor = [&](const FString& DoorId)
+		{
+			if (!Open.Contains(DoorId))
+			{
+				Open.Add(DoorId);
+				if (Progress) { Progress->SetFlag(FlagOf(Dungeon, DoorId)); }
+				bChanged = true;
+			}
+		};
+		if (!EvsDungeon::ContainsM(Dungeon.Layout, LeaderM))
+		{
+			// 出た：岩は始めへ戻る（動かしすぎて詰んでも、出入りで直せる）。
+			const TMap<FString, FIntPoint> Start = EvsDungeonGimmick::InitialRocks(Dungeon.Gimmicks);
+			bool bMoved = false;
+			for (const TPair<FString, FIntPoint>& Pair : Start)
+			{
+				const FIntPoint* Now = Rocks.Find(Pair.Key);
+				bMoved |= !Now || *Now != Pair.Value;
+			}
+			if (bMoved)
+			{
+				Rocks = Start;
+				bChanged = true;
+			}
+			if (PushHoldKey.StartsWith(Dungeon.Id)) { PushHoldKey.Reset(); PushHoldCount = 0; }
+			if (bChanged) { RebuildGimmickDungeon(Dungeon); }
+			continue;
+		}
+		const FIntPoint Cell = EvsDungeon::CellAtM(Dungeon.Layout, LeaderM);
 		for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
 		{
-			if (G.Kind == EvsDungeonGimmick::Switch && Cell == FIntPoint(G.Col, G.Row) && !Open.Contains(G.Target))
+			if (G.Kind == EvsDungeonGimmick::Switch && Cell == FIntPoint(G.Col, G.Row))
 			{
-				Open.Add(G.Target);	// スイッチを踏んだ：つないだ扉が開く
-				bChanged = true;
+				OpenDoor(G.Target);	// スイッチを踏んだ：つないだ扉が開く
 			}
 			else if (G.Kind == EvsDungeonGimmick::Lock && !Open.Contains(G.Id) && Inventory
 				&& FMath::Abs(Cell.X - G.Col) + FMath::Abs(Cell.Y - G.Row) == 1)
@@ -7129,37 +7217,66 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 				if (EvsInventory::Remove(State, FName(*G.Item), 1))	// 鍵穴のすぐ隣で、鍵を持っている：使って開ける
 				{
 					Inventory->SetState(State);
-					Open.Add(G.Id);
-					bChanged = true;
+					OpenDoor(G.Id);
 				}
 			}
 		}
-		if (!bChanged)
+		// 押す岩：隣のマスから、岩の向きを 2 回続けて向いていると 1 マス押せる（0.5 秒）。行き先は空いた部屋のマスだけ。
 		{
-			continue;
-		}
-		const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, Open);
-		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
-		const auto GroundZ = [Ground](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : 0.0; };
-		if (const int32* ActorIndex = GimmickActorIndex.Find(Dungeon.Id))
-		{
-			if (DungeonActors.IsValidIndex(*ActorIndex) && DungeonActors[*ActorIndex])
+			const FEvsDungeonLayout Current = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, Open, &Rocks);
+			const FVector2D Forward = Units->GetLeaderForward();
+			FString Candidate;
+			FIntPoint CandidateDir(0, 0);
+			const FEvsWorldGimmick* CandidateRock = nullptr;
+			for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
 			{
-				DungeonActors[*ActorIndex]->Build(PlayLayout, GroundZ);
-			}
-		}
-		if (const int32* PlacedIndex = GimmickPlacedIndex.Find(Dungeon.Id))
-		{
-			if (PlacedLayouts.IsValidIndex(*PlacedIndex))
-			{
-				PlacedLayouts[*PlacedIndex] = PlayLayout;
-				if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())
+				const FIntPoint* At = G.Kind == EvsDungeonGimmick::Rock ? Rocks.Find(G.Id) : nullptr;
+				if (!At) { continue; }
+				const FIntPoint D = *At - Cell;
+				if (FMath::Abs(D.X) + FMath::Abs(D.Y) != 1) { continue; }
+				const FVector2D WorldDir(-D.Y, D.X);	// 行が増えるのは南（-X）、列が増えるのは東（+Y）
+				if (FVector2D::DotProduct(Forward, WorldDir) > 0.7)
 				{
-					DungeonUnits->SetDungeons(PlacedLayouts);
+					Candidate = Dungeon.Id + TEXT(":") + G.Id;
+					CandidateDir = D;
+					CandidateRock = &G;
+					break;
+				}
+			}
+			if (!CandidateRock)
+			{
+				if (PushHoldKey.StartsWith(Dungeon.Id)) { PushHoldKey.Reset(); PushHoldCount = 0; }
+			}
+			else
+			{
+				PushHoldCount = (PushHoldKey == Candidate) ? PushHoldCount + 1 : 1;
+				PushHoldKey = Candidate;
+				if (PushHoldCount >= 2)
+				{
+					PushHoldKey.Reset();
+					PushHoldCount = 0;
+					const FIntPoint To = Rocks[CandidateRock->Id] + CandidateDir;
+					const bool bChest = Dungeon.Chests.ContainsByPredicate([&](const FEvsWorldChest& C) { return EvsDungeon::CellAtM(Dungeon.Layout, C.Center) == To; });
+					if (EvsDungeon::CellAt(Current, To.X, To.Y) == EvsDungeon::Room && !bChest && To != Cell)
+					{
+						Rocks[CandidateRock->Id] = To;
+						bChanged = true;
+						for (const FEvsWorldGimmick& P : Dungeon.Gimmicks)
+						{
+							if (P.Kind == EvsDungeonGimmick::Plate && FIntPoint(P.Col, P.Row) == To)
+							{
+								OpenDoor(P.Target);	// 板に岩がのった：つないだ扉が開く
+							}
+						}
+					}
 				}
 			}
 		}
-		UE_LOG(LogEvsGame, Display, TEXT("ダンジョン %s の仕掛けが働きました（開いたもの %d）"), *Dungeon.Id, Open.Num());
+		if (bChanged)
+		{
+			RebuildGimmickDungeon(Dungeon);
+			UE_LOG(LogEvsGame, Display, TEXT("ダンジョン %s の仕掛けが働きました（開いたもの %d）"), *Dungeon.Id, Open.Num());
+		}
 	}
 }
 
