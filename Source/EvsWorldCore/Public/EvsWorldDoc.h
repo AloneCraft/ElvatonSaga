@@ -266,6 +266,22 @@ struct EVSWORLDCORE_API FEvsWorldChests
 	UPROPERTY() TArray<FEvsWorldChest> Chests;
 };
 
+// ダンジョンの仕掛け 1 つ（DEC-309・310）。並び（EvsDungeon の文字の行）は変えず、並びのマスを指して持つ。
+// Kind：door（閉じている間は壁と同じ）・switch（踏むと Target の扉が開く）・lock（鍵を使って開ける扉。Item が鍵の持ち物）。
+// 扉と鍵穴は通路のマス（'+'）に、スイッチは部屋か通路のマスに置く。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsWorldGimmick
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;			// ダンジョンの中でいちばん小さい名前（例 "door1"・"switch1"）
+	UPROPERTY() FString Kind;		// "door"・"switch"・"lock"
+	UPROPERTY() int32 Col = 0;		// 並びのマス（列・行）
+	UPROPERTY() int32 Row = 0;
+	UPROPERTY() FString Target;		// switch：開ける扉の Id
+	UPROPERTY() FString Item;		// lock：使う持ち物の ID（例 "tool_kagi"）
+};
+
 // 世界のダンジョン 1 つ（DEC-290）。並び（部屋と通路。WFC で作ったもの）を位置ごとここに持つので、レベルはこの文書だけで組み立てられる。
 // 中の宝箱と敵の群れも、ここに持つ（野の宝箱 chests.json・野の群れ enemies.json と分け、置き直しが互いを消さないようにする）。
 // 位置はどれも世界座標（m）。入口は並びの入口のマス（'E'）の中心。並び全体の長方形には植生を立てない。
@@ -282,6 +298,7 @@ struct EVSWORLDCORE_API FEvsWorldDungeon
 	UPROPERTY() FEvsDungeonLayout Layout;	// OriginM は世界の位置に合わせたもの
 	UPROPERTY() TArray<FEvsWorldChest> Chests;
 	UPROPERTY() TArray<FEvsWorldEnemyGroup> EnemyGroups;
+	UPROPERTY() TArray<FEvsWorldGimmick> Gimmicks;	// 仕掛け（DEC-310）。無ければ空
 };
 
 // ダンジョンの一覧（dungeons.json）。1 つも無い世界は、このファイルを持たない（敵の群れ・宝箱と同じ扱い）。

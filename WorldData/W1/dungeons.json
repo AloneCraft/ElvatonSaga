@@ -92,6 +92,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 14,
+          "row": 10,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 11,
+          "row": 9,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -197,6 +215,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 9,
+          "row": 10,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 15,
+          "row": 13,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -280,6 +316,20 @@
               "count": 3
             }
           ]
+        },
+        {
+          "id": "CHS-001636",
+          "center":
+          {
+            "x": -2138.9369999999999,
+            "y": 373.43799999999999
+          },
+          "items": [
+            {
+              "item": "tool_kagi",
+              "count": 1
+            }
+          ]
         }
       ],
       "enemyGroups": [
@@ -304,6 +354,16 @@
             "y": 349.43799999999999
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "lock1",
+          "kind": "lock",
+          "col": 4,
+          "row": 14,
+          "target": "",
+          "item": "tool_kagi"
         }
       ]
     },
@@ -413,6 +473,24 @@
             "y": 166
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 10,
+          "row": 12,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 1,
+          "row": 13,
+          "target": "door1",
+          "item": ""
         }
       ]
     },
@@ -533,6 +611,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 6,
+          "row": 6,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 11,
+          "row": 1,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -616,6 +712,20 @@
               "count": 2
             }
           ]
+        },
+        {
+          "id": "CHS-001637",
+          "center":
+          {
+            "x": 3855.9380000000001,
+            "y": -3193.1869999999999
+          },
+          "items": [
+            {
+              "item": "tool_kagi",
+              "count": 1
+            }
+          ]
         }
       ],
       "enemyGroups": [
@@ -640,6 +750,16 @@
             "y": -3153.1869999999999
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "lock1",
+          "kind": "lock",
+          "col": 14,
+          "row": 5,
+          "target": "",
+          "item": "tool_kagi"
         }
       ]
     },
@@ -782,6 +902,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 18,
+          "row": 15,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 15,
+          "row": 1,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -879,6 +1017,20 @@
               "count": 4
             }
           ]
+        },
+        {
+          "id": "CHS-001638",
+          "center":
+          {
+            "x": 1259,
+            "y": 2477
+          },
+          "items": [
+            {
+              "item": "tool_kagi",
+              "count": 1
+            }
+          ]
         }
       ],
       "enemyGroups": [
@@ -914,6 +1066,16 @@
             "y": 2517
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "lock1",
+          "kind": "lock",
+          "col": 3,
+          "row": 10,
+          "target": "",
+          "item": "tool_kagi"
         }
       ]
     },
@@ -1009,6 +1171,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 12,
+          "row": 6,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 11,
+          "row": 5,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -1102,6 +1282,24 @@
             "y": -2991
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 8,
+          "row": 10,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 15,
+          "row": 13,
+          "target": "door1",
+          "item": ""
         }
       ]
     },
@@ -1208,6 +1406,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 14,
+          "row": 8,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 5,
+          "row": 1,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -1302,7 +1518,8 @@
           },
           "spreadM": 6
         }
-      ]
+      ],
+      "gimmicks": []
     },
     {
       "id": "DGN-001466",
@@ -1406,6 +1623,24 @@
             "y": -1313
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 10,
+          "row": 12,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 15,
+          "row": 13,
+          "target": "door1",
+          "item": ""
         }
       ]
     },
@@ -1512,6 +1747,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 10,
+          "row": 12,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 11,
+          "row": 13,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -1606,6 +1859,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 8,
+          "row": 10,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 15,
+          "row": 9,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -1675,6 +1946,20 @@
               "count": 3
             }
           ]
+        },
+        {
+          "id": "CHS-001639",
+          "center":
+          {
+            "x": 3246,
+            "y": -3076
+          },
+          "items": [
+            {
+              "item": "tool_kagi",
+              "count": 1
+            }
+          ]
         }
       ],
       "enemyGroups": [
@@ -1699,6 +1984,16 @@
             "y": -3180
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "lock1",
+          "kind": "lock",
+          "col": 14,
+          "row": 11,
+          "target": "",
+          "item": "tool_kagi"
         }
       ]
     },
@@ -1805,6 +2100,24 @@
           },
           "spreadM": 6
         }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 10,
+          "row": 8,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 9,
+          "row": 9,
+          "target": "door1",
+          "item": ""
+        }
       ]
     },
     {
@@ -1874,6 +2187,20 @@
               "count": 2
             }
           ]
+        },
+        {
+          "id": "CHS-001640",
+          "center":
+          {
+            "x": -3273,
+            "y": 2881
+          },
+          "items": [
+            {
+              "item": "tool_kagi",
+              "count": 1
+            }
+          ]
         }
       ],
       "enemyGroups": [
@@ -1909,6 +2236,16 @@
             "y": 2873
           },
           "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "lock1",
+          "kind": "lock",
+          "col": 10,
+          "row": 13,
+          "target": "",
+          "item": "tool_kagi"
         }
       ]
     },
@@ -1981,7 +2318,8 @@
           ]
         }
       ],
-      "enemyGroups": []
+      "enemyGroups": [],
+      "gimmicks": []
     }
   ]
 }

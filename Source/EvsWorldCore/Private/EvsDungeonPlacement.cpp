@@ -1,4 +1,5 @@
 #include "EvsDungeonPlacement.h"
+#include "EvsDungeonGimmick.h"
 
 #include "Dom/JsonObject.h"
 #include "Misc/Crc.h"
@@ -112,6 +113,7 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		if (Obj->TryGetNumberField(TEXT("tier"), N)) { Entry.Tier = static_cast<int32>(N); }
 		if (Obj->TryGetNumberField(TEXT("modules"), N)) { Entry.Modules = static_cast<int32>(N); }
 		if (Obj->TryGetNumberField(TEXT("extraChests"), N)) { Entry.ExtraChests = static_cast<int32>(N); }
+		Obj->TryGetStringField(TEXT("gimmick"), Entry.Gimmick);
 		Obj->TryGetBoolField(TEXT("spring"), Entry.bSpring);
 		Obj->TryGetBoolField(TEXT("peaceful"), Entry.bPeaceful);
 		const TSharedPtr<FJsonObject>* At = nullptr;
@@ -353,6 +355,35 @@ void EvsDungeonPlacement::Fill(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanE
 	}
 }
 
+void EvsDungeonPlacement::PlaceGimmick(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FEvsEnemyPlacementSkip>& OutSkipped)
+{
+	Dungeon.Gimmicks.Reset();
+	if (Entry.Gimmick.IsEmpty())
+	{
+		return;
+	}
+	TSet<FIntPoint> Avoid;
+	for (const FEvsWorldChest& C : Dungeon.Chests) { Avoid.Add(EvsDungeon::CellAtM(Dungeon.Layout, C.Center)); }
+	for (const FEvsWorldEnemyGroup& G : Dungeon.EnemyGroups) { Avoid.Add(EvsDungeon::CellAtM(Dungeon.Layout, G.Center)); }
+	FIntPoint KeyCell(0, 0);
+	FString Why;
+	if (!EvsDungeonGimmick::AutoPlace(Dungeon.Layout, Entry.Gimmick, Entry.Key, Avoid, Dungeon.Gimmicks, KeyCell, Why))
+	{
+		OutSkipped.Add({ Entry.Key, TEXT("仕掛けを置かなかった：") + Why });
+		return;
+	}
+	if (Entry.Gimmick == TEXT("lock"))
+	{
+		FEvsWorldChest KeyChest;
+		FEvsWorldChestItem Line;
+		Line.Item = TEXT("tool_kagi");
+		Line.Count = 1;
+		KeyChest.Items.Add(Line);
+		KeyChest.Center = EvsDungeon::CellCenterM(Dungeon.Layout, KeyCell);
+		Dungeon.Chests.Add(MoveTemp(KeyChest));
+	}
+}
+
 bool EvsDungeonPlacement::SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D& OutM)
 {
 	const FEvsDungeonLayout& Layout = Dungeon.Layout;
@@ -407,6 +438,7 @@ FEvsDungeonPlacementResult EvsDungeonPlacement::Place(const FEvsWorldDoc& Doc, c
 		const FVector2D HalfSize = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
 		Taken.Add(FBox2D(Center - HalfSize, Center + HalfSize));
 		Fill(Dungeon, Entry, Rules, EnemyRules, ChestRules, Result.Skipped);
+		PlaceGimmick(Dungeon, Entry, Result.Skipped);
 		Result.Dungeons.Add(MoveTemp(Dungeon));
 	}
 	return Result;

@@ -1,4 +1,5 @@
 #include "EvsWorldEdit.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsWorldGen.h"
 #include "EvsTownLayout.h"
 #include "EvsWorldComplete.h"
@@ -1347,6 +1348,41 @@ bool EvsWorldEdit::AddDungeon(FEvsWorldDoc& Doc, const FEvsWorldDungeon& Dungeon
 		}
 		OutDungeonId = Added.Id;
 		Work.Dungeons.Dungeons.Add(MoveTemp(Added));
+		return true;
+	});
+}
+
+bool EvsWorldEdit::SetDungeonGimmicks(FEvsWorldDoc& Doc, const FString& DungeonId, const TArray<FEvsWorldGimmick>& Gimmicks, const FEvsWorldChest* KeyChest, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsWorldDungeon* Dungeon = Work.Dungeons.Dungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Id == DungeonId; });
+		if (!Dungeon)
+		{
+			OutError = FString::Printf(TEXT("ダンジョン %s がありません"), *DungeonId);
+			return false;
+		}
+		TArray<FString> Errors;
+		if (!EvsDungeonGimmick::Validate(Dungeon->Layout, Gimmicks, Errors))
+		{
+			OutError = TEXT("仕掛けが成り立ちません：") + FString::Join(Errors, TEXT("／"));
+			return false;
+		}
+		TSet<FString> Keys;
+		for (const FEvsWorldGimmick& G : Gimmicks) { if (!G.Item.IsEmpty()) { Keys.Add(G.Item); } }
+		if (!EvsDungeonGimmick::Solvable(Dungeon->Layout, Gimmicks, Keys))
+		{
+			OutError = TEXT("仕掛けを置くと、入口から出口まで解けなくなります");
+			return false;
+		}
+		Dungeon->Gimmicks = Gimmicks;
+		if (KeyChest)
+		{
+			FEvsWorldChest Added = *KeyChest;
+			Added.Id = EvsWorldDocOps::IssueId(Work, TEXT("CHS"));
+			Added.Center = EvsWorldDocOps::QuantizePoint(Added.Center);
+			Dungeon->Chests.Add(MoveTemp(Added));
+		}
 		return true;
 	});
 }

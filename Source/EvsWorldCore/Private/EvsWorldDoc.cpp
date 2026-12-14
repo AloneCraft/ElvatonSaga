@@ -1,5 +1,6 @@
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsCoreLog.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
@@ -526,6 +527,24 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		for (const FString& LayoutError : EvsDungeon::Check(Dungeon.Layout).Errors)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の並び：%s"), *Dungeon.Id, *LayoutError));
+		}
+		// 仕掛け（DEC-310）：形が正しく、解ける（入口からすべての出口へ届く。鍵穴の鍵は持っているものとする）。
+		{
+			TArray<FString> GimmickErrors;
+			EvsDungeonGimmick::Validate(Dungeon.Layout, Dungeon.Gimmicks, GimmickErrors);
+			for (const FString& GimmickError : GimmickErrors)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の%s"), *Dungeon.Id, *GimmickError));
+			}
+			if (GimmickErrors.Num() == 0 && Dungeon.Gimmicks.Num() > 0)
+			{
+				TSet<FString> Keys;
+				for (const FEvsWorldGimmick& G : Dungeon.Gimmicks) { if (!G.Item.IsEmpty()) { Keys.Add(G.Item); } }
+				if (!EvsDungeonGimmick::Solvable(Dungeon.Layout, Dungeon.Gimmicks, Keys))
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s の仕掛けは、入口から出口まで解けません（スイッチが自分の扉の向こうにある、など）"), *Dungeon.Id));
+				}
+			}
 		}
 		const FVector2D DungeonCenter = EvsDungeon::BoundsCenterM(Dungeon.Layout);
 		const FVector2D DungeonHalf = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);

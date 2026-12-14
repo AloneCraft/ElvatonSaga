@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsDungeon.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsDungeonActor.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
@@ -110,6 +111,112 @@ bool FEvsEwdInGameTest::RunTest(const FString& Parameters)
 	}
 	Wrapper.ForwardErrorMessages(this);
 	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+namespace
+{
+	FEvsWorldGimmick EwdGimmick(const TCHAR* Id, const TCHAR* Kind, int32 Col, int32 Row, const TCHAR* Target = TEXT(""), const TCHAR* Item = TEXT(""))
+	{
+		FEvsWorldGimmick G;
+		G.Id = Id; G.Kind = Kind; G.Col = Col; G.Row = Row; G.Target = Target; G.Item = Item;
+		return G;
+	}
+}
+
+// 仕掛け（DEC-310）：閉じた扉は壁として組み立てられ、スイッチを踏むと開き、鍵穴は隣で鍵を持つときだけ開いて鍵が 1 つ減る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdGimmickTest, "Evs.Game.WorldDungeons.Gimmicks", EwdFlags)
+bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
+{
+	for (int32 Variant = 0; Variant < 2; ++Variant)
+	{
+		const bool bLock = Variant == 1;
+		FTestWorldWrapper Wrapper;
+		if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)))
+		{
+			Wrapper.DestroyTestWorld(true);
+			return false;
+		}
+		UWorld* World = Wrapper.GetTestWorld();
+		UEvsMasterDataSubsystem* Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+		UEvsInventorySubsystem* Inventory = World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+		AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
+		if (!TestNotNull(TEXT("世界情報"), Info) || !TestNotNull(TEXT("マスターデータ"), Master) || !TestNotNull(TEXT("持ち物"), Inventory))
+		{
+			Wrapper.DestroyTestWorld(true);
+			return false;
+		}
+		Info->WorldId = Master->Get().Scenario.WorldId;
+		FEvsTownAnchor Anchor;
+		Anchor.TownId = TEXT("EWD-TOWN");
+		Anchor.Name = TEXT("試験の町");
+		Anchor.RadiusM = 40.0;
+		Info->Towns.Add(Anchor);
+		Info->StartTownId = Anchor.TownId;
+		FEvsWorldDungeon Dungeon = EwdDungeon();
+		Dungeon.Chests.Reset();
+		Dungeon.EnemyGroups.Reset();
+		if (bLock)
+		{
+			Dungeon.Gimmicks = { EwdGimmick(TEXT("lock1"), TEXT("lock"), 3, 2, TEXT(""), TEXT("tool_kagi")) };
+		}
+		else
+		{
+			Dungeon.Gimmicks = { EwdGimmick(TEXT("door1"), TEXT("door"), 3, 2), EwdGimmick(TEXT("switch1"), TEXT("switch"), 1, 3, TEXT("door1")) };
+		}
+		Info->Dungeons.Add(Dungeon);
+		if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		{
+			Wrapper.DestroyTestWorld(true);
+			continue;
+		}
+		AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+		UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+		if (!TestNotNull(TEXT("進行役"), GameMode) || !TestNotNull(TEXT("ユニット"), Units))
+		{
+			Wrapper.DestroyTestWorld(true);
+			continue;
+		}
+		const auto WallCount = [GameMode]()
+		{
+			int32 Total = 0;
+			for (const TObjectPtr<AEvsDungeonActor>& A : GameMode->GetDungeonActors()) { Total += A ? A->GetWallCount() : 0; }
+			return Total;	// 仮の場面のダンジョンの壁は変わらないので、合計の差が扉の分
+		};
+		const auto StandAt = [&](int32 Col, int32 Row)
+		{
+			const FVector2D M = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(Col, Row));
+			Units->SetLeaderLocation(FVector(M.X * 100.0, M.Y * 100.0, 0.0));
+			GameMode->UpdateDungeonGimmicks();
+		};
+		const FString Who = bLock ? TEXT("鍵穴") : TEXT("スイッチ");
+		const int32 ClosedWalls = WallCount();
+		TestEqual(Who + TEXT("：始めは何も開いていない"), GameMode->GetOpenGimmicks(Dungeon.Id).Num(), 0);
+		if (bLock)
+		{
+			FEvsInventoryState State;
+			Inventory->SetState(State);
+			StandAt(3, 3);
+			TestEqual(TEXT("鍵が無ければ隣に立っても開かない"), GameMode->GetOpenGimmicks(Dungeon.Id).Num(), 0);
+			State.Items.Add(TEXT("tool_kagi"), 2);
+			Inventory->SetState(State);
+			StandAt(2, 3);
+			TestEqual(TEXT("鍵穴の隣でないと開かない"), GameMode->GetOpenGimmicks(Dungeon.Id).Num(), 0);
+			StandAt(3, 3);
+			TestTrue(TEXT("鍵を持って隣に立つと開く"), GameMode->GetOpenGimmicks(Dungeon.Id).Contains(TEXT("lock1")));
+			TestEqual(TEXT("鍵が 1 つ減る"), Inventory->GetState().Items.FindRef(TEXT("tool_kagi")), 1);
+		}
+		else
+		{
+			StandAt(2, 3);
+			TestEqual(TEXT("スイッチでないマスを踏んでも開かない"), GameMode->GetOpenGimmicks(Dungeon.Id).Num(), 0);
+			StandAt(1, 3);
+			TestTrue(TEXT("スイッチを踏むと扉が開く"), GameMode->GetOpenGimmicks(Dungeon.Id).Contains(TEXT("door1")));
+		}
+		TestTrue(Who + TEXT("：開くと扉のマスの壁が無くなる"), WallCount() < ClosedWalls);
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+	}
 	return true;
 }
 

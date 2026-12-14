@@ -660,6 +660,11 @@ public:
 	// ダンジョンへ入った瞬間に入口（中へ入る直前に外で最後に立っていた位置）を進行の印へ覚え、外にいる間は忘れる。
 	// 0.25 秒ごとの確認（UpdateQuestGoals）から呼ばれる。ダンジョンの円が無ければ何もしない。試験からも呼べる。
 	void UpdateDungeonEntrance();
+	// ダンジョンの仕掛け（DEC-309・310）：主人公が踏んだスイッチの扉を開け、鍵穴のすぐ隣で鍵を持っていれば開ける（鍵は 1 つ減る）。
+	// 開いたら並びと壁の見た目を作り直す。0.25 秒ごとの確認（UpdateQuestGoals）から呼ばれる。仕掛けのあるダンジョンが無ければ何もしない。試験からも呼べる。
+	void UpdateDungeonGimmicks();
+	// 開いている扉・鍵穴の Id（世界のダンジョンの Id ごと）。試験が見る。
+	const TSet<FString>& GetOpenGimmicks(const FString& DungeonId) const;
 	// 主人公のいる町の ID。町の外なら NAME_None。
 	FName GetCurrentTownId() const;
 	// いまの場所の種類。ダンジョンの円の中ならダンジョン、町の円の中なら町、それ以外は地上（海はまだ世界に無い）。
@@ -782,6 +787,10 @@ private:
 	TArray<FEvsWorldEnemyGroup> LevelEnemyGroups;	// 世界のレベルの世界情報にある、世界の文書の敵の群れ（場面を組み立てるときに写す。無ければ空）
 	TArray<FEvsWorldChest> LevelChests;	// 世界のレベルの世界情報にある、世界の文書の宝箱（場面を組み立てるときに写す。無ければ空。DEC-289）
 	TArray<FEvsWorldDungeon> LevelDungeons;	// 世界の文書のダンジョン（DEC-290）
+	TMap<FString, TSet<FString>> OpenGimmicks;	// 世界のダンジョンの Id → 開いた扉・鍵穴の Id（仕掛け。DEC-310。保存には入れない【仮】）
+	TMap<FString, int32> GimmickPlacedIndex;	// 世界のダンジョンの Id → 仲間・敵へ渡した並び（Placed）の番号
+	TMap<FString, int32> GimmickActorIndex;	// 世界のダンジョンの Id → DungeonActors の番号
+	TArray<FEvsDungeonLayout> PlacedLayouts;	// 仲間・敵へ渡している並び（仕掛けが開くたびに作り直す）
 	EvsEnemySource::ESource EnemySource = EvsEnemySource::ESource::Scenario;
 	int32 EnemyGroupCount = 0;
 	TMap<int32, int32> CompanionUnitByPerson;	// 人物ID → 単位ID

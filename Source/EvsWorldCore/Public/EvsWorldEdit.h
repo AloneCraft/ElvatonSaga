@@ -144,6 +144,8 @@ namespace EvsWorldEdit
 	// ダンジョンを足す。ID は DGN-nnnnnn で、中の宝箱には CHS-、敵の群れには ENM- の番号を振る（渡したものの Id は使わない）。
 	// 並びが成り立たない（EvsDungeon::Check）か、並び全体が世界の外へ出るなら断る。
 	EVSWORLDCORE_API bool AddDungeon(FEvsWorldDoc& Doc, const FEvsWorldDungeon& Dungeon, FString& OutDungeonId, FString& OutError);
+	// いまあるダンジョンに仕掛けを付ける（並びは変えない。DEC-310）。KeyChest があれば（lock の鍵）、宝箱 CHS-nnnnnn として足す。ダンジョンが無い・仕掛けが成り立たない（EvsDungeonGimmick）なら断る。
+	EVSWORLDCORE_API bool SetDungeonGimmicks(FEvsWorldDoc& Doc, const FString& DungeonId, const TArray<FEvsWorldGimmick>& Gimmicks, const FEvsWorldChest* KeyChest, FString& OutError);
 	// ダンジョンをすべて消す（置き直しの前に使う）。
 	EVSWORLDCORE_API void ClearDungeons(FEvsWorldDoc& Doc);
 

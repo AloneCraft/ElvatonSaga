@@ -50,6 +50,7 @@
 #include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Misc/App.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsDungeonActor.h"
 
 namespace
@@ -4473,6 +4474,7 @@ void AEvsGameMode::UpdateQuestGoals()
 	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	UpdateDungeonEntrance();	// ダンジョンの円がある所だけ働く
+	UpdateDungeonGimmicks();	// 仕掛けのあるダンジョンだけ働く（DEC-310）
 	if (!Quests || !Units)
 	{
 		return;
@@ -7011,12 +7013,16 @@ void AEvsGameMode::SpawnDungeons()
 			UE_LOG(LogEvsGame, Warning, TEXT("世界のダンジョン %s（%s）の並びが成り立たないので、組み立てません"), *Dungeon.Id, *Dungeon.Name);
 			continue;
 		}
+		// 閉じた扉と鍵穴のマスは、壁として組み立てる（DEC-310）。仕掛けが無ければ、並びのまま。
+		const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, OpenGimmicks.FindRef(Dungeon.Id));
 		if (AEvsDungeonActor* Actor = World->SpawnActor<AEvsDungeonActor>(FVector::ZeroVector, FRotator::ZeroRotator))
 		{
-			Actor->Build(Dungeon.Layout, GroundZ);
+			Actor->Build(PlayLayout, GroundZ);
+			GimmickActorIndex.Add(Dungeon.Id, DungeonActors.Num());
 			DungeonActors.Add(Actor);
 		}
-		Placed.Add(Dungeon.Layout);
+		GimmickPlacedIndex.Add(Dungeon.Id, Placed.Num());
+		Placed.Add(PlayLayout);
 		EvsTravel::FDungeonSite Site;
 		Site.Id = FName(*Dungeon.Id);
 		Site.Center = EvsDungeon::BoundsCenterM(Dungeon.Layout);
@@ -7078,6 +7084,82 @@ void AEvsGameMode::SpawnDungeons()
 	if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())
 	{
 		DungeonUnits->SetDungeons(Placed);
+	}
+	PlacedLayouts = Placed;
+}
+
+const TSet<FString>& AEvsGameMode::GetOpenGimmicks(const FString& DungeonId) const
+{
+	static const TSet<FString> None;
+	const TSet<FString>* Found = OpenGimmicks.Find(DungeonId);
+	return Found ? *Found : None;
+}
+
+void AEvsGameMode::UpdateDungeonGimmicks()
+{
+	UWorld* World = GetWorld();
+	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	if (!Units || LevelDungeons.Num() == 0)
+	{
+		return;
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	const FVector2D LeaderM(Leader.X * 0.01, Leader.Y * 0.01);
+	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
+	{
+		if (Dungeon.Gimmicks.Num() == 0 || !EvsDungeon::ContainsM(Dungeon.Layout, LeaderM))
+		{
+			continue;
+		}
+		const FIntPoint Cell = EvsDungeon::CellAtM(Dungeon.Layout, LeaderM);
+		TSet<FString>& Open = OpenGimmicks.FindOrAdd(Dungeon.Id);
+		bool bChanged = false;
+		for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
+		{
+			if (G.Kind == EvsDungeonGimmick::Switch && Cell == FIntPoint(G.Col, G.Row) && !Open.Contains(G.Target))
+			{
+				Open.Add(G.Target);	// スイッチを踏んだ：つないだ扉が開く
+				bChanged = true;
+			}
+			else if (G.Kind == EvsDungeonGimmick::Lock && !Open.Contains(G.Id) && Inventory
+				&& FMath::Abs(Cell.X - G.Col) + FMath::Abs(Cell.Y - G.Row) == 1)
+			{
+				FEvsInventoryState State = Inventory->GetState();
+				if (EvsInventory::Remove(State, FName(*G.Item), 1))	// 鍵穴のすぐ隣で、鍵を持っている：使って開ける
+				{
+					Inventory->SetState(State);
+					Open.Add(G.Id);
+					bChanged = true;
+				}
+			}
+		}
+		if (!bChanged)
+		{
+			continue;
+		}
+		const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, Open);
+		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+		const auto GroundZ = [Ground](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : 0.0; };
+		if (const int32* ActorIndex = GimmickActorIndex.Find(Dungeon.Id))
+		{
+			if (DungeonActors.IsValidIndex(*ActorIndex) && DungeonActors[*ActorIndex])
+			{
+				DungeonActors[*ActorIndex]->Build(PlayLayout, GroundZ);
+			}
+		}
+		if (const int32* PlacedIndex = GimmickPlacedIndex.Find(Dungeon.Id))
+		{
+			if (PlacedLayouts.IsValidIndex(*PlacedIndex))
+			{
+				PlacedLayouts[*PlacedIndex] = PlayLayout;
+				if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())
+				{
+					DungeonUnits->SetDungeons(PlacedLayouts);
+				}
+			}
+		}
+		UE_LOG(LogEvsGame, Display, TEXT("ダンジョン %s の仕掛けが働きました（開いたもの %d）"), *Dungeon.Id, Open.Num());
 	}
 }
 

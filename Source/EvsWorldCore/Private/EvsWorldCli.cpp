@@ -843,6 +843,68 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		R.ExitCode = Errors == 0 ? 0 : 1;
 		return R;
 	}
+	if (Op == TEXT("placeGimmicks"))
+	{
+		// いまあるダンジョンに、置き方の表（rules=<パス>。既定は GameData/world_dungeon_plan.json）の gimmick のとおり仕掛けを付ける（DEC-310）。
+		// 並びも宝箱の ID も変えない（lock のときだけ、鍵の宝箱を 1 つ足す）。すでに仕掛けのあるダンジョンは飛ばす。dry なら保存しない。
+		FEvsDungeonPlacementRules Rules;
+		FString RulesError;
+		if (!EvsDungeonPlacement::ReadRules(Args.Contains(TEXT("rules")) ? Args.FindRef(TEXT("rules")) : EvsDungeonPlacement::DefaultRulesPath(), Rules, RulesError))
+		{
+			return Fail(2, RulesError);
+		}
+		int32 Placed = 0;
+		TArray<FString> DungeonIds;
+		for (const FEvsWorldDungeon& D : Doc.Dungeons.Dungeons) { DungeonIds.Add(D.Id); }
+		for (const FString& DungeonId : DungeonIds)
+		{
+			const FEvsWorldDungeon* Existing = Doc.Dungeons.Dungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Id == DungeonId; });
+			const FEvsDungeonPlanEntry* Entry = Existing ? Rules.Find(Existing->Key) : nullptr;
+			if (!Entry || Entry->Gimmick.IsEmpty() || Existing->Gimmicks.Num() > 0)
+			{
+				continue;
+			}
+			FEvsWorldDungeon Work = *Existing;
+			TArray<FEvsEnemyPlacementSkip> Skipped;
+			EvsDungeonPlacement::PlaceGimmick(Work, *Entry, Skipped);
+			if (Work.Gimmicks.Num() == 0)
+			{
+				for (const FEvsEnemyPlacementSkip& S : Skipped) { R.Messages.Add(FString::Printf(TEXT("置かなかった：%s（%s）"), *S.Where, *S.Reason)); }
+				continue;
+			}
+			const bool bKey = Work.Chests.Num() > Existing->Chests.Num();
+			FString EditError;
+			if (!EvsWorldEdit::SetDungeonGimmicks(Doc, DungeonId, Work.Gimmicks, bKey ? &Work.Chests.Last() : nullptr, EditError))
+			{
+				return Fail(2, FString::Printf(TEXT("ダンジョン %s に仕掛けを付けられません：%s"), *Work.Key, *EditError));
+			}
+			++Placed;
+			R.Messages.Add(FString::Printf(TEXT("%s %s：仕掛け %s を置いた%s"), *DungeonId, *Work.Name, *Entry->Gimmick, bKey ? TEXT("（鍵の宝箱を足した）") : TEXT("")));
+		}
+		R.Report->SetNumberField(TEXT("placed"), Placed);
+		const FEvsGenPlan FinalPlan = EvsWorldGen::BuildPlan(Doc);
+		const int32 Errors = EvsCliCheck(Doc, FinalPlan, R.Report);
+		const bool bDry = Args.Contains(TEXT("dry"));
+		bool bSaved = false;
+		if (!bDry && Errors == 0 && Placed > 0)
+		{
+			if (EvsCliIsProtected(WorldId))
+			{
+				return Fail(2, TEXT("正本の T1 へは保存しません（dry を付けてください）"));
+			}
+			TArray<FString> SaveErrors;
+			if (!EvsWorldDocIO::Save(Dir, Doc, SaveErrors))
+			{
+				return Fail(2, TEXT("保存できません：") + FString::Join(SaveErrors, TEXT(" / ")));
+			}
+			bSaved = true;
+		}
+		R.Report->SetBoolField(TEXT("saved"), bSaved);
+		R.Messages.Add(FString::Printf(TEXT("世界 %s：仕掛けを %d 付けた。検査の誤り %d。%s"), *WorldId, Placed, Errors,
+			bSaved ? TEXT("保存した") : (bDry ? TEXT("dry のため保存しない") : TEXT("保存しない"))));
+		R.ExitCode = Errors == 0 ? 0 : 1;
+		return R;
+	}
 	if (Op == TEXT("bench"))
 	{
 		TSharedPtr<FJsonObject> Times = MakeShared<FJsonObject>();
@@ -868,5 +930,5 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
-	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeEnemies・placeChests・placeDungeons・bench）"), *Op));
+	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeGimmicks・placeEnemies・placeChests・placeDungeons・bench）"), *Op));
 }
