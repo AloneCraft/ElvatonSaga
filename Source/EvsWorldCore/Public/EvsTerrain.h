@@ -17,6 +17,21 @@ struct EVSWORLDCORE_API FEvsMountainDef
 	UPROPERTY() double PeakHeightM = 300.0;
 };
 
+// 山崩れ（DEC-316）：土と岩の小山。地形の高さに、中心ほど高い盛り上がりを足し、上に大岩を置く。
+// 意味データの sketch.json の "landslides"（空なら書かない）。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsLandslideDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;	// m
+	UPROPERTY() double RadiusM = 40.0;		// 盛り上がりの半径（10〜200）
+	UPROPERTY() double HeightM = 12.0;		// 中心の高さ（1〜60）
+	UPROPERTY() int32 Boulders = 6;			// 上に置く大岩の数（0〜30）
+};
+
 // 基本地形の設定。数値は 03_生成規則.md の定数表と同じ。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsTerrainSettings
@@ -85,6 +100,12 @@ public:
 
 	const FEvsTerrainSettings& GetSettings() const { return Settings; }
 
+	// 山崩れの盛り上がりを足す（DEC-316）。作った直後、共有する前に呼ぶ。
+	void SetLandslides(const TArray<FEvsLandslideDef>& InLandslides) { Landslides = InLandslides; }
+	const TArray<FEvsLandslideDef>& GetLandslides() const { return Landslides; }
+	// 山崩れの盛り上がりの高さ［m］（どの山崩れにもかからなければ 0）。
+	double LandslideHeightM(double X, double Y) const;
+
 	// 尾根の筋の値（0〜1）。G1 の Ridge と同じ式（1 − |勾配ノイズ|、波長 RidgeWavelengthM）。
 	double RidgeValue(double X, double Y) const;
 
@@ -102,4 +123,5 @@ private:
 	FEvsTerrainSettings Settings;
 	TArray<FMountain> Mountains;
 	FEvsMaskTerrainPtr MaskTerrain; // 作った後は変えない
+	TArray<FEvsLandslideDef> Landslides;
 };

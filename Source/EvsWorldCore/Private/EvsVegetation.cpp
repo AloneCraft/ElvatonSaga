@@ -26,6 +26,7 @@ namespace
 		River,
 		Height,
 		Slope,
+		Landslide,
 	};
 
 	const TCHAR* EvsVegWhyText(EEvsVegWhy Why)
@@ -41,6 +42,7 @@ namespace
 		case EEvsVegWhy::River:		return TEXT("川の中心線から 幅/2 + 2m 以内");
 		case EEvsVegWhy::Height:	return TEXT("高さ 500m 以上");
 		case EEvsVegWhy::Slope:		return TEXT("勾配 35% 超");
+		case EEvsVegWhy::Landslide:	return TEXT("山崩れの小山の上（DEC-316）");
 		default:					return TEXT("");
 		}
 	}
@@ -354,6 +356,15 @@ namespace
 				return true;
 			}
 		}
+		// 山崩れの小山の上には草木を置かない（崩れたばかりの土と岩。大岩は別に置く。DEC-316）。
+		for (const FEvsLandslideDef& Landslide : Terrain.GetBase().GetLandslides())
+		{
+			if (FVector2D::DistSquared(P, Landslide.Center) < Landslide.RadiusM * Landslide.RadiusM)
+			{
+				OutWhy = EEvsVegWhy::Landslide;
+				return true;
+			}
+		}
 		// 湖は、地形の高さと同じゆがめた位置で読む（分類の画素だけで見ると、ゆがんだ湖の上に木が残った。DEC-315）。
 		if (const FEvsMaskTerrain* MaskTerrain = Terrain.GetBase().GetMaskTerrain(); MaskTerrain && MaskTerrain->IsLakeAt(P.X, P.Y))
 		{
@@ -488,6 +499,25 @@ EvsVegetation::FRules::FRules(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, 
 }
 
 EvsVegetation::FRules::~FRules() = default;
+
+TArray<FEvsVegInstance> EvsVegetation::LandslideBoulders(const FEvsLandslideDef& Landslide, int64 WorldSeed)
+{
+	// 大岩は小山の中心から半径の 7 割までに、種で決まる位置に置く（同じ世界と山崩れなら、毎回同じ）。
+	TArray<FEvsVegInstance> Out;
+	FRandomStream Random(static_cast<int32>(HashCombine(GetTypeHash(WorldSeed), GetTypeHash(Landslide.Id))));
+	for (int32 Index = 0; Index < Landslide.Boulders; ++Index)
+	{
+		const double Angle = Random.FRandRange(0.0, 2.0 * UE_DOUBLE_PI);
+		const double Dist = Landslide.RadiusM * 0.7 * FMath::Sqrt(Random.FRand());
+		FEvsVegInstance Rock;
+		Rock.PosM = Landslide.Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Dist;
+		Rock.YawDeg = Random.FRandRange(0.0, 360.0);
+		Rock.Scale = Random.FRandRange(BoulderScaleMin, BoulderScaleMax);
+		Rock.Kind = KindRock;
+		Out.Add(Rock);
+	}
+	return Out;
+}
 
 FString EvsVegetation::FRules::BlockReason(const FVector2D& PosM) const
 {

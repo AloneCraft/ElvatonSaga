@@ -877,6 +877,21 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 					break;
 				}
 			}
+			// 海・湖の深い所へは入らない（岸に沿って動く。DEC-316）。
+			if (bHasTerrain)
+			{
+				const FVector2D Kept = Ground->ClampMoveOutOfWater(FVector2D(Location), FVector2D(Next));
+				if (Kept.X != Next.X || Kept.Y != Next.Y)
+				{
+					Next.X = Kept.X;
+					Next.Y = Kept.Y;
+					if (DeltaTime > 0.f)
+					{
+						Move.Velocity.X = (Next.X - Location.X) / DeltaTime;
+						Move.Velocity.Y = (Next.Y - Location.Y) / DeltaTime;
+					}
+				}
+			}
 			Location = Next;
 			if (bHasTerrain)
 			{

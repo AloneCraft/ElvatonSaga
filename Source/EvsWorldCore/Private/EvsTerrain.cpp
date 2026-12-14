@@ -98,7 +98,7 @@ double FEvsTerrainSampler::BaseHeight(double X, double Y) const
 	// 地形の分類があれば、高さはそれだけで決まる（楕円の山地の式は使わない）。
 	if (MaskTerrain.IsValid())
 	{
-		return MaskTerrain->HeightM(X, Y);
+		return MaskTerrain->HeightM(X, Y) + LandslideHeightM(X, Y);
 	}
 
 	// 山地の寄与と、山の中ほど凹凸を大きくするための係数。
@@ -134,5 +134,24 @@ double FEvsTerrainSampler::BaseHeight(double X, double Y) const
 		Frequency *= 2.0;
 	}
 
-	return Settings.PlainBaseHeightM + MountainSum + Noise * (1.0 + 2.0 * MountainMask);
+	return Settings.PlainBaseHeightM + MountainSum + Noise * (1.0 + 2.0 * MountainMask) + LandslideHeightM(X, Y);
+}
+
+double FEvsTerrainSampler::LandslideHeightM(double X, double Y) const
+{
+	// 中心ほど高いなめらかな盛り上がり（S(1 − d/R)）に、土砂のでこぼこ（波長 12m・振れ幅は高さの 15%）を重ねる。DEC-316。
+	double Sum = 0.0;
+	for (const FEvsLandslideDef& L : Landslides)
+	{
+		const double R = FMath::Max(1.0, L.RadiusM);
+		const double D = FVector2D::Distance(FVector2D(X, Y), L.Center) / R;
+		if (D >= 1.0)
+		{
+			continue;
+		}
+		const double S = EvsTerSmoothStep01(1.0 - D);
+		const double Lumps = GradientNoise(X / 12.0, Y / 12.0, 4000);
+		Sum += L.HeightM * S * (0.85 + 0.15 * Lumps);
+	}
+	return Sum;
 }

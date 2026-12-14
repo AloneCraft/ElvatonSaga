@@ -859,6 +859,15 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			Result.ActorSeconds = FPlatformTime::Seconds() - ActorStart;
 			return Result;
 		}
+		// 山崩れの大岩（DEC-316）：山崩れごとに 1 つの生成物。見た目と当たりは小物の岩と同じで、大きさだけ違う。
+		for (const FEvsLandslideDef& Landslide : Doc.Sketch.Landslides)
+		{
+			if (!Want(Landslide.Id) || Landslide.Boulders <= 0) { continue; }
+			if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Landslide.Id, TEXT("LandslideBoulders"), InputHashOf(Landslide.Id), FVector::ZeroVector, 0.0))
+			{
+				Actor->BuildVegetation(EvsPcgVegetation::MakeLayers(EvsVegetation::LandslideBoulders(Landslide, Doc.World.Seed), [&Terrain](const FVector2D& P) { return Terrain.HeightM(P.X, P.Y); }));
+			}
+		}
 		TArray<FIntPoint> TileKeys;
 		Veg.Tiles.GetKeys(TileKeys);
 		TileKeys.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });

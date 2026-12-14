@@ -51,5 +51,18 @@
         }
       ]
     }
+  ],
+  "landslides": [
+    {
+      "id": "SLD-001643",
+      "name": "サイナスの川の山崩れ",
+      "center": {
+        "x": -760,
+        "y": -3137
+      },
+      "radiusM": 35,
+      "heightM": 12,
+      "boulders": 6
+    }
   ]
 }

@@ -85,6 +85,7 @@ struct EVSWORLDCORE_API FEvsSketch
 	UPROPERTY() TArray<FEvsMountainDef> Mountains;
 	UPROPERTY() TArray<FEvsForestDef> Forests;
 	UPROPERTY() TArray<FEvsRiverDef> Rivers;
+	UPROPERTY() TArray<FEvsLandslideDef> Landslides;	// 山崩れ（DEC-316）。JSON のキーは "landslides"。空なら書かない
 	// 地形の分類ファイルの名前（世界のフォルダの中。例 "terrain_mask.evsmask"）。空なら使わず、楕円の山地で地形を作る。空なら書かない
 };
 

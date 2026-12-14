@@ -2,6 +2,7 @@
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "EvsGroundSubsystem.h"
+#include "EvsMapImport.h"
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshNormals.h"
@@ -47,6 +48,45 @@ double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 		return Terrain->BaseHeight(XCm * 0.01, YCm * 0.01) * 100.0;
 	}
 	return 0.0;
+}
+
+bool UEvsGroundSubsystem::HasWaterRule() const
+{
+	return Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr;
+}
+
+bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
+{
+	const FEvsMaskTerrain* MaskTerrain = Sampler.IsValid() ? Sampler->GetMaskTerrain() : nullptr;
+	if (!MaskTerrain)
+	{
+		return false;
+	}
+	const double GroundM = GetGroundZ(XCm, YCm) * 0.01;
+	const double XM = XCm * 0.01;
+	const double YM = YCm * 0.01;
+	if (GroundM <= MaskTerrain->GetSettings().SeaLevelM - WaterBlockDepthM)
+	{
+		return true;
+	}
+	return GroundM <= MaskTerrain->LakeWaterLevelM() - WaterBlockDepthM && MaskTerrain->IsLakeAt(XM, YM);
+}
+
+FVector2D UEvsGroundSubsystem::ClampMoveOutOfWater(const FVector2D& FromCm, const FVector2D& ToCm) const
+{
+	if (!HasWaterRule() || FVector2D::Distance(FromCm, ToCm) > WaterTeleportCm || !IsDeepWaterAt(ToCm.X, ToCm.Y) || IsDeepWaterAt(FromCm.X, FromCm.Y))
+	{
+		return ToCm;
+	}
+	const FVector2D OnlyX(ToCm.X, FromCm.Y);
+	const FVector2D OnlyY(FromCm.X, ToCm.Y);
+	const bool bXOk = !IsDeepWaterAt(OnlyX.X, OnlyX.Y);
+	const bool bYOk = !IsDeepWaterAt(OnlyY.X, OnlyY.Y);
+	if (bXOk && bYOk)
+	{
+		return FMath::Abs(ToCm.X - FromCm.X) >= FMath::Abs(ToCm.Y - FromCm.Y) ? OnlyX : OnlyY;
+	}
+	return bXOk ? OnlyX : (bYOk ? OnlyY : FromCm);
 }
 
 // ---------------- EvsVisual ----------------

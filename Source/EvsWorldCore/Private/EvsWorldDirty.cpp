@@ -184,6 +184,12 @@ namespace
 			&& EvsDirtyNear(A.YawDeg, B.YawDeg) && EvsDirtyNear(A.PeakHeightM, B.PeakHeightM);
 	}
 
+	bool EvsDirtySame(const FEvsLandslideDef& A, const FEvsLandslideDef& B)
+	{
+		return A.Id == B.Id && EvsDirtyNearV(A.Center, B.Center) && EvsDirtyNear(A.RadiusM, B.RadiusM)
+			&& EvsDirtyNear(A.HeightM, B.HeightM) && A.Boulders == B.Boulders;
+	}
+
 	bool EvsDirtySame(const FEvsForestDef& A, const FEvsForestDef& B)
 	{
 		return A.Id == B.Id && EvsDirtyNearV(A.Center, B.Center) && EvsDirtyNearV(A.RadiusM, B.RadiusM)
@@ -427,6 +433,10 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 		[](const FEvsMountainDef& Item) { return Item.Id; },
 		[](const FEvsMountainDef& Item) { return EvsDirtyEllipseBox(Item.Center, Item.RadiusM, Item.YawDeg); },
 		NoId, Dirty);
+	EvsDirtyDiff(Before.Sketch.Landslides, After.Sketch.Landslides,
+		[](const FEvsLandslideDef& Item) { return Item.Id; },
+		[](const FEvsLandslideDef& Item) { return EvsDirtyEllipseBox(Item.Center, FVector2D(Item.RadiusM, Item.RadiusM), 0.0); },
+		[](const FEvsLandslideDef& Item) { return Item.Id; }, Dirty);	// 大岩の生成物（DEC-316）
 	EvsDirtyDiff(Before.Sketch.Forests, After.Sketch.Forests,
 		[](const FEvsForestDef& Item) { return Item.Id; },
 		[](const FEvsForestDef& Item) { return EvsDirtyEllipseBox(Item.Center, Item.RadiusM, Item.YawDeg); },

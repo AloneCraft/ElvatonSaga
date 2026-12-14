@@ -40,6 +40,11 @@ namespace EvsVegetation
 	inline constexpr uint8 KindGroundPlant = 4;
 	inline constexpr int32 KindCount = 5;
 
+	// 山崩れの上の大岩（DEC-316）：小物の岩と同じ見た目を、この倍率で大きくして置く【仮】。
+	inline constexpr double BoulderScaleMin = 3.0;
+	inline constexpr double BoulderScaleMax = 5.0;
+	EVSWORLDCORE_API TArray<FEvsVegInstance> LandslideBoulders(const FEvsLandslideDef& Landslide, int64 WorldSeed);
+
 	// 種類ごとの並べ方：点の間隔（PCG が並べる格子の一辺）、森の中と外で残す割合、大きさの幅。
 	// 木の森の中の割合は、森の濃さ（density × S(1 − d)。森の外の割合より薄くしない。DEC-126）。
 	struct FKindRule

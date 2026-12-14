@@ -154,6 +154,7 @@ public:
 	FVector2D GetRecentMoveDirection() const;
 	// 体当たりで攻撃した回数（試験で確かめる）。
 	int32 GetBumpAttackCount() const { return BumpAttackCount; }
+	int32 GetWaterStops() const { return WaterStops; }	// 海・湖の岸で止めた回数（DEC-316）
 	// 近くの調べられるものを調べる。
 	bool Interact(FString& OutMessage);
 	// E で調べる相手（調べる半径の中で、向いている方を優先し、同じくらいなら近い方。仕様書 11.05）。無ければ nullptr。画面の印も同じ相手に付ける。
@@ -202,6 +203,11 @@ private:
 	double DodgeAnimUntil = -1.0;
 	void UpdateDodgeAnim();
 	int32 BumpAttackCount = 0;
+	// 海・湖の深い所へ入らない（DEC-316）。前のコマの位置と、岸で止めた回数（試験が見る）。
+	void KeepOutOfWater();
+	FVector2D LastDryCm = FVector2D::ZeroVector;
+	bool bHasLastDryCm = false;
+	int32 WaterStops = 0;
 
 	int32 UnitId = 0;
 	float AttackPower = 10.f;

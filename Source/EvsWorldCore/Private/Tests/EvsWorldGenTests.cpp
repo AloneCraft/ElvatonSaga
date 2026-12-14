@@ -431,6 +431,26 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("山崩れの湖の中心は水面より低い"), LakeTerrain.HeightM(LakeCenter.X, LakeCenter.Y) < MaskTerrain->LakeWaterLevelM());
 				const EvsVegetation::FRules VegRules(Imported, ImportedPlan, LakeTerrain);
 				TestFalse(TEXT("山崩れの湖の中心には草木を置かない"), VegRules.BlockReason(LakeCenter).IsEmpty());
+				// 山崩れの小山（DEC-316）：中心は周りより約 12m 高く、湖の水面より上。草木は置かず、大岩は小山の上にある。
+				if (TestEqual(TEXT("W1 の山崩れは 1 つ"), Imported.Sketch.Landslides.Num(), 1))
+				{
+					const FEvsLandslideDef& Slide = Imported.Sketch.Landslides[0];
+					const double Top = LakeTerrain.GetBase().BaseHeight(Slide.Center.X, Slide.Center.Y);
+					const double Foot = LakeTerrain.GetBase().BaseHeight(Slide.Center.X + Slide.RadiusM + 5.0, Slide.Center.Y) ;
+					TestTrue(FString::Printf(TEXT("山崩れの中心が盛り上がる（中心 %.1fm・すそ %.1fm）"), Top, Foot), Top - Foot > Slide.HeightM * 0.6);
+					TestTrue(TEXT("山崩れの中心は湖の水面より高い"), Top > MaskTerrain->LakeWaterLevelM() + 5.0);
+					TestTrue(TEXT("山崩れの上には草木を置かない"), VegRules.BlockReason(Slide.Center).Contains(TEXT("山崩れ")));
+					const TArray<FEvsVegInstance> Boulders = EvsVegetation::LandslideBoulders(Slide, Imported.World.Seed);
+					TestEqual(TEXT("大岩の数"), Boulders.Num(), Slide.Boulders);
+					bool bOnMound = true;
+					for (const FEvsVegInstance& Rock : Boulders)
+					{
+						bOnMound &= FVector2D::Distance(Rock.PosM, Slide.Center) <= Slide.RadiusM * 0.7 + 0.01 && Rock.Kind == EvsVegetation::KindRock;
+					}
+					TestTrue(TEXT("大岩はすべて小山の上の岩"), bOnMound);
+					const TArray<FEvsVegInstance> Again = EvsVegetation::LandslideBoulders(Slide, Imported.World.Seed);
+					TestTrue(TEXT("大岩の位置は毎回同じ"), Again.Num() == Boulders.Num() && (Boulders.Num() == 0 || Again[0].PosM == Boulders[0].PosM));
+				}
 			}
 			else
 			{

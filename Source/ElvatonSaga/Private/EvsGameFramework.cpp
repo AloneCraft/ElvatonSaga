@@ -794,6 +794,31 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 	return true;
 }
 
+// 海・湖の深い所へは歩いて入らない（DEC-316）。前のコマの位置から今の位置への動きを、岸に沿うように戻す。
+void AEvsPlayerCharacter::KeepOutOfWater()
+{
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Ground || !Ground->HasWaterRule())
+	{
+		return;
+	}
+	const FVector Here = GetActorLocation();
+	if (bHasLastDryCm)
+	{
+		const FVector2D Kept = Ground->ClampMoveOutOfWater(LastDryCm, FVector2D(Here));
+		if (Kept.X != Here.X || Kept.Y != Here.Y)
+		{
+			SetActorLocation(FVector(Kept.X, Kept.Y, Here.Z));
+			FVector& Velocity = GetCharacterMovement()->Velocity;
+			if (Kept.X != Here.X) { Velocity.X = 0.0; }
+			if (Kept.Y != Here.Y) { Velocity.Y = 0.0; }
+			++WaterStops;
+		}
+	}
+	LastDryCm = FVector2D(GetActorLocation());
+	bHasLastDryCm = true;
+}
+
 void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -803,6 +828,7 @@ void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 	{
 		GetCharacterMovement()->MaxWalkSpeed = BaseWalkSpeedCm * FootingUnits->GetFootingScaleAt(GetActorLocation());
 	}
+	KeepOutOfWater();
 	UpdateCamera(DeltaSeconds);
 	TryBumpAttack();
 	// 会話の窓（DEC-291）：相手から離れたら閉じる。話せる人へ歩いてぶつかると話し始める。

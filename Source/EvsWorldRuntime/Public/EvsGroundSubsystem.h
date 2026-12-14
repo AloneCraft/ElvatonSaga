@@ -58,6 +58,19 @@ public:
 
 	TSharedPtr<const FEvsTerrainSampler, ESPMode::ThreadSafe> GetSampler() const { return Sampler; }
 
+	// ---- 水へ入らない（DEC-316。利用者の答え「岸で止める」）----
+	// 地形の塗り分けのある世界だけ。海（海面より低い所）と湖（IsLakeAt で、湖の水面より低い所）で、
+	// 地面が水面より WaterBlockDepthM 以上低い所へは、主人公も仲間も敵も歩いて入れない。川は前からどおり（橋で渡る）。
+	static constexpr double WaterBlockDepthM = 0.3;	// 【仮】岸の際の浅い所は歩ける
+	// 1 回の動きがこれより長いのは、瞬間の移動（フライ・旅の行き先など）とみなし、止めない。
+	static constexpr double WaterTeleportCm = 500.0;
+	bool HasWaterRule() const;
+	// 位置［cm］が、入れない水か。
+	bool IsDeepWaterAt(double XCm, double YCm) const;
+	// From から To［cm］への動きを、入れない水へ入らないように直す。To が入れない水なら、X だけ・Y だけ動かして岸に沿わせ、
+	// どちらもだめなら From のまま。From がすでに水の中（置かれた所が水）なら直さない（閉じ込めない）。
+	FVector2D ClampMoveOutOfWater(const FVector2D& FromCm, const FVector2D& ToCm) const;
+
 private:
 	TSharedPtr<const FEvsTerrainSampler, ESPMode::ThreadSafe> Sampler;
 	TSharedPtr<const FEvsHeightGrid, ESPMode::ThreadSafe> Grid;

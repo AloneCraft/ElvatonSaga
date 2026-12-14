@@ -58,6 +58,11 @@ namespace
 		{
 			Object->RemoveField(TEXT("riverCrossings"));
 		}
+		const TArray<TSharedPtr<FJsonValue>>* Landslides = nullptr;
+		if (Object->TryGetArrayField(TEXT("landslides"), Landslides) && Landslides->Num() == 0)
+		{
+			Object->RemoveField(TEXT("landslides"));
+		}
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Object->Values)
 		{
 			if (!Field.Value.IsValid())
@@ -196,9 +201,13 @@ FEvsTerrainSampler FEvsWorldDoc::MakeTerrainSampler() const
 	if (TerrainMaskData.IsValid() && TerrainMaskData->Width > 0)
 	{
 		const FEvsMaskTerrainPtr MaskTerrain = EvsMapImport::MakeMaskTerrain(*TerrainMaskData, static_cast<double>(World.SizeM), MakeMaskTerrainSettings());
-		return FEvsTerrainSampler(MakeTerrainSettings(), Sketch.Mountains, MaskTerrain);
+		FEvsTerrainSampler Sampler(MakeTerrainSettings(), Sketch.Mountains, MaskTerrain);
+		Sampler.SetLandslides(Sketch.Landslides);
+		return Sampler;
 	}
-	return FEvsTerrainSampler(MakeTerrainSettings(), Sketch.Mountains);
+	FEvsTerrainSampler Sampler(MakeTerrainSettings(), Sketch.Mountains);
+	Sampler.SetLandslides(Sketch.Landslides);
+	return Sampler;
 }
 
 double EvsWorldDocOps::QuantizeLength(double ValueM)
@@ -328,6 +337,15 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		CheckRange(M.PeakHeightM, 50.0, 800.0, M.Id, TEXT("peakHeightM"));
 		CheckRange(M.Center.X, -Half, Half, M.Id, TEXT("center.x"));
 		CheckRange(M.Center.Y, -Half, Half, M.Id, TEXT("center.y"));
+	}
+	for (const FEvsLandslideDef& L : Doc.Sketch.Landslides)
+	{
+		CheckId(L.Id, TEXT("山崩れ"));
+		CheckRange(L.RadiusM, 10.0, 200.0, L.Id, TEXT("radiusM"));
+		CheckRange(L.HeightM, 1.0, 60.0, L.Id, TEXT("heightM"));
+		CheckRange(static_cast<double>(L.Boulders), 0.0, 30.0, L.Id, TEXT("boulders"));
+		CheckRange(L.Center.X, -Half, Half, L.Id, TEXT("center.x"));
+		CheckRange(L.Center.Y, -Half, Half, L.Id, TEXT("center.y"));
 	}
 	for (const FEvsForestDef& F : Doc.Sketch.Forests)
 	{
