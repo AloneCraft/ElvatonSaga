@@ -678,7 +678,8 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				continue;
 			}
 			// 状態異常で速さが変わる（ストップの間は 0。仕様書 07.13）。
-			const float Speed = Stat.SpeedCm * StatusList[It].SpeedScale;
+			// 足場の悪い所（ぬかるみ・岩場）では、さらに遅くなる（倍率は状態の処理が確かめている）。
+			const float Speed = Stat.SpeedCm * StatusList[It].SpeedScale * StatusList[It].FootingScale;
 			const FEvsSpellFragment& Spell = SpellList[It];
 			EEvsAction Action = BehaviorList[It].Action;
 			if (Action == EEvsAction::CastSpell)
@@ -1466,8 +1467,10 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	}
 	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Status);
 	const float DeltaTime = Context.GetDeltaTimeSeconds();
+	const double Now = Context.GetWorld()->GetTimeSeconds();
+	const bool bHasFooting = Units->GetFootingAreas().Num() > 0;
 
-	EntityQuery.ForEachEntityChunk(Context, [Units, DeltaTime](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [Units, DeltaTime, Now, bHasFooting](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FEvsStatusFragment> StatusList = ChunkContext.GetMutableFragmentView<FEvsStatusFragment>();
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
@@ -1480,6 +1483,17 @@ void UEvsStatusProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			MovedCm = MovedCm > EvsPoison::TeleportCm ? 0.f : MovedCm;
 			Status.LastLocation = Location;
 			Status.bHasLastLocation = true;
+			// 足場の悪い所：領域が無ければ 1。あれば EvsFooting::CheckIntervalSec ごとに、いる場所の倍率を確かめ直す（毎フレームは判定しない）。
+			if (!bHasFooting)
+			{
+				Status.FootingScale = 1.f;
+				Status.FootingNextCheckTime = 0.0;
+			}
+			else if (Now >= Status.FootingNextCheckTime)
+			{
+				Status.FootingScale = Units->GetFootingScaleAt(Location);
+				Status.FootingNextCheckTime = Now + EvsFooting::CheckIntervalSec;
+			}
 			float SpeedScale = 1.f;
 			float AttackScale = 1.f;
 			bool bStopped = false;

@@ -463,6 +463,29 @@ float UEvsUnitSubsystem::GetUnitSpeedScale(int32 UnitId) const
 	return EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity).SpeedScale;
 }
 
+float UEvsUnitSubsystem::GetUnitFootingScale(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 1.f;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity).FootingScale;
+}
+
+float UEvsUnitSubsystem::GetUnitWalkSpeedCm(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 0.f;
+	}
+	const FEvsStatusFragment& Status = EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity);
+	return EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).SpeedCm * Status.SpeedScale * Status.FootingScale;
+}
+
 int32 UEvsUnitSubsystem::GetUnitPoisonLevel(int32 UnitId) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);

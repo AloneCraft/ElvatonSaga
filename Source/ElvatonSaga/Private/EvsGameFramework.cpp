@@ -797,6 +797,12 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// 足場の悪い所（ぬかるみ・岩場。GameData/footing_areas.json）では、歩く最大の速さが倍率だけ落ちる。出れば戻る。
+	// 主人公は 1 人なので、毎コマ位置から調べてよい（領域が無ければ倍率 1。ほかの速さの倍率はまだ無い。増えたら掛け合わせる）。
+	if (const UEvsUnitSubsystem* FootingUnits = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		GetCharacterMovement()->MaxWalkSpeed = BaseWalkSpeedCm * FootingUnits->GetFootingScaleAt(GetActorLocation());
+	}
 	UpdateCamera(DeltaSeconds);
 	TryBumpAttack();
 	// 会話の窓（DEC-291）：相手から離れたら閉じる。話せる人へ歩いてぶつかると話し始める。
@@ -3991,6 +3997,11 @@ void AEvsGameMode::BuildScene()
 		}
 	}
 	ApplyTownFacilities(LevelInfo);	// 世界のレベルでなければ、仮の場面の施設のままと記録するだけ
+	// 足場の悪い所（ぬかるみ・岩場）：いまの世界の ID と合う領域だけを、人物の仕組みへ渡す（作り直すたびに入れ替える。合うものが無ければ空）。
+	if (UEvsUnitSubsystem* FootingUnits = World->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		FootingUnits->SetFootingAreas(EvsFootingData::Select(Master->Get().Footing, LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"))));
+	}
 	if (LevelInfo)
 	{
 		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;

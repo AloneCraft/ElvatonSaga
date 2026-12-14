@@ -284,6 +284,9 @@ struct EVSMASS_API FEvsStatusFragment : public FMassFragment
 	FEvsStatusEffect Effects[MaxEffects];
 	float SpeedScale = 1.f;		// 状態異常で決まる、歩く速さの倍率（ストップの間は 0）
 	bool bStopped = false;		// ストップで動けない（攻撃・魔法・回復もしない。DEC-209）
+	// 足場の悪い所（ぬかるみ・岩場）で決まる、歩く速さの倍率。確かめ直すのは EvsFooting::CheckIntervalSec ごと（状態の処理が決める）。
+	float FootingScale = 1.f;
+	double FootingNextCheckTime = 0.0;	// 次に足場を確かめる時刻（ワールドの時間）
 	// 毒の被害を歩いた距離で数えるための、前のフレームの位置（DEC-209）。
 	FVector LastLocation = FVector::ZeroVector;
 	bool bHasLastLocation = false;

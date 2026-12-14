@@ -9,6 +9,7 @@
 #include "EvsMassTypes.h"
 #include "EvsBehavior.h"
 #include "EvsDungeon.h"
+#include "EvsFooting.h"
 #include <atomic>
 #include "EvsUnitSubsystem.generated.h"
 
@@ -345,6 +346,16 @@ public:
 	bool GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const;
 	// 状態異常で決まる、歩く速さの倍率。
 	float GetUnitSpeedScale(int32 UnitId) const;
+	// 足場の悪い所（ぬかるみ・岩場）で決まる、歩く速さの倍率（状態の処理が EvsFooting::CheckIntervalSec ごとに確かめ直す）。単位が無ければ 1。
+	float GetUnitFootingScale(int32 UnitId) const;
+	// いまの歩く速さ（cm/秒）：もとの速さ × 状態異常の倍率 × 足場の倍率。単位が無ければ 0。人物の処理（Steering）が使う速さと同じ。
+	float GetUnitWalkSpeedCm(int32 UnitId) const;
+	// 足場の悪い領域（いまの世界のものだけ。場面を組み立てるとき AEvsGameMode::BuildScene が決める）。空なら足場の判定をしない。
+	// ゲームスレッドで、人物の処理が動いていないときに呼ぶ。
+	void SetFootingAreas(const TArray<FEvsFootingArea>& InAreas) { FootingAreas = InAreas; }
+	const TArray<FEvsFootingArea>& GetFootingAreas() const { return FootingAreas; }
+	// 位置（cm）の足場の倍率（領域が無い・外なら 1。重なれば小さい方）。主人公の体の動きもこれを使う。
+	float GetFootingScaleAt(const FVector& LocationCm) const { return FootingAreas.Num() > 0 ? EvsFooting::ScaleAt(FootingAreas, LocationCm.X / 100.0, LocationCm.Y / 100.0) : 1.f; }
 	// 毒の重さ（0 なら毒なし。単位が無くても 0。DEC-209）。
 	int32 GetUnitPoisonLevel(int32 UnitId) const;
 	// 毒の名前（ドヌイ・レクト・ミニサコ…。どくけしでミニサコから軽くなったときだけレクトコ。毒が無ければ空。DEC-228）。
@@ -468,6 +479,7 @@ public:
 	FEvsSpatialHash SpatialHash;
 	uint64 SpatialHashFrame = 0;
 	TArray<FEvsDungeonLayout> Dungeons;
+	TArray<FEvsFootingArea> FootingAreas;
 	TArray<FEvsDamageRequest> DamageRequests;
 	TArray<FEvsHealRequest> HealRequests;
 	TArray<FEvsSupportRequest> SupportRequests;

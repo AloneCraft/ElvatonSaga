@@ -70,6 +70,12 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("towns.json"), TownFile, OutErrors);
 	}
+	// 足場の悪い所（ぬかるみ・岩場）。無くてもよい（無ければ、どこも足場は悪くない）。あるのに読めない・形が誤っているときは断る。
+	FEvsFootingFile FootingFile;
+	if (FPaths::FileExists(Directory / TEXT("footing_areas.json")))
+	{
+		ReadJsonFile(Directory / TEXT("footing_areas.json"), FootingFile, OutErrors);
+	}
 	// 仮の場面のダンジョンの並び。読めない・成り立たない（入口から出口へ届かないなど）・ID が合わないものは断る。
 	TArray<FEvsDungeonLayout> DungeonLayouts;
 	for (const FEvsScenarioDungeonDef& Def : ScenarioDef.Dungeons)
@@ -107,6 +113,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Scenario = MoveTemp(ScenarioDef);
 	Dungeons = MoveTemp(DungeonLayouts);
 	Towns = MoveTemp(TownFile);
+	Footing = MoveTemp(FootingFile);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);
 	Audio = MoveTemp(AudioFile);
@@ -379,6 +386,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	AddWithFile(TEXT("quests.json"), QuestLinkErrors);
 	AddWithFile(TEXT("scenario_minimal.json"), ServiceErrors);
 	AddWithFile(TEXT("towns.json"), TownErrors);
+	TArray<FString> FootingErrors;
+	EvsFootingData::Validate(Footing, FootingErrors);
+	AddWithFile(TEXT("footing_areas.json"), FootingErrors);
 	AddWithFile(TEXT("quests.json"), QuestChainErrors);
 
 	// 数値の範囲（仕様書 18.05.03）。負の値段・負の量・0 以下の個数など、遊びで意味を成さない値を、ファイルと項目を示して断る。
