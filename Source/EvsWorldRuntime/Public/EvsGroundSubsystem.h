@@ -64,14 +64,25 @@ public:
 	static constexpr double WaterBlockDepthM = 0.3;	// 【仮】岸の際の浅い所は歩ける
 	// 1 回の動きがこれより長いのは、瞬間の移動（フライ・旅の行き先など）とみなし、止めない。
 	static constexpr double WaterTeleportCm = 500.0;
+	// 水か倒木・大岩の列の、どちらかの決まりがあるか。
 	bool HasWaterRule() const;
 	// 位置［cm］が、入れない水か。
 	bool IsDeepWaterAt(double XCm, double YCm) const;
-	// From から To［cm］への動きを、入れない水へ入らないように直す。To が入れない水なら、X だけ・Y だけ動かして岸に沿わせ、
+	// ---- 倒木・大岩の列（DEC-317）----
+	// 線分（端点を 2 つずつ。m）から BarrierBlockM 以内へは、主人公も仲間も敵も入れない。
+	static constexpr double BarrierBlockM = 1.2;	// EvsBarrier::BlockDistanceM と同じ（列の太さの半分 0.8m + 体の半径 0.4m）
+	void SetBarrierSegments(const TArray<FVector2D>& InPairsM);
+	bool IsNearBarrier(double XCm, double YCm) const;
+	// From から To［cm］の線が、倒木・大岩の列の線分を横切るか。
+	bool CrossesBarrier(const FVector2D& FromCm, const FVector2D& ToCm) const;
+	// 入れない水か、倒木・大岩の列のそばか。
+	bool IsBlockedAt(double XCm, double YCm) const;
+	// From から To［cm］への動きを、入れない水と倒木・大岩の列へ入らないように直す。To が入れない水なら、X だけ・Y だけ動かして岸に沿わせ、
 	// どちらもだめなら From のまま。From がすでに水の中（置かれた所が水）なら直さない（閉じ込めない）。
 	FVector2D ClampMoveOutOfWater(const FVector2D& FromCm, const FVector2D& ToCm) const;
 
 private:
 	TSharedPtr<const FEvsTerrainSampler, ESPMode::ThreadSafe> Sampler;
 	TSharedPtr<const FEvsHeightGrid, ESPMode::ThreadSafe> Grid;
+	TArray<FVector2D> BarrierSegmentsM;
 };

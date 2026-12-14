@@ -373,6 +373,16 @@ FEvsWalkGrid EvsWalkGrid::BuildWalkGridWithHeight(const FEvsWorldDoc& Doc, const
 		}
 		EvsWalkForCellsNearPolyline(River.PointsM, River.WidthM * 0.5, [&B](int32 IX, int32 IY) { B.MarkExisting(IX, IY, EvsWalkWater); });
 	}
+	// 倒木・大岩の列（DEC-317）は、建物の底面と同じく通れない升目にする。
+	for (const FEvsBarrierDef& Barrier : Doc.Sketch.Barriers)
+	{
+		TArray<FVector2D> Pairs;
+		EvsBarrier::AppendSegments(Barrier, Pairs);
+		for (int32 Index = 0; Index + 1 < Pairs.Num(); Index += 2)
+		{
+			EvsWalkForCellsNearPolyline(TArray<FVector2D>({ Pairs[Index], Pairs[Index + 1] }), EvsBarrier::HalfThicknessM, [&B](int32 IX, int32 IY) { B.MarkExisting(IX, IY, EvsWalkBuilding); });
+		}
+	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
 		// 正面（扉の面）が向く方向を X とする。奥行 SizeM.X は正面の方向、幅 SizeM.Y はそれと直角。

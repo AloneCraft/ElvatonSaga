@@ -201,6 +201,11 @@ namespace
 		Info->EnemyGroups = Doc.Enemies.Groups;	// 文書のとおりに書き直す（無ければ空。ゲームは仮の場面の群れと両方出す。DEC-287）
 		Info->TerrainSettings = Doc.MakeTerrainSettings();
 		Info->Mountains = Doc.Sketch.Mountains;
+		Info->BarrierSegmentsM.Reset();
+		for (const FEvsBarrierDef& Barrier : Doc.Sketch.Barriers)
+		{
+			EvsBarrier::AppendSegments(Barrier, Info->BarrierSegmentsM);	// 遊びの中で人を止める線（DEC-317）
+		}
 		if (bHasMask)
 		{
 			Info->SetTerrainMask(*Doc.TerrainMaskData, static_cast<double>(Doc.World.SizeM), Doc.MakeMaskTerrainSettings());
@@ -866,6 +871,15 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Landslide.Id, TEXT("LandslideBoulders"), InputHashOf(Landslide.Id), FVector::ZeroVector, 0.0))
 			{
 				Actor->BuildVegetation(EvsPcgVegetation::MakeLayers(EvsVegetation::LandslideBoulders(Landslide, Doc.World.Seed), [&Terrain](const FVector2D& P) { return Terrain.HeightM(P.X, P.Y); }));
+			}
+		}
+		// 倒木・大岩の列（DEC-317）：列ごとに 1 つの生成物。当たりは小物の岩・倒木と同じ（遊びの中の通れなさは地面の問い合わせが受け持つ）。
+		for (const FEvsBarrierDef& Barrier : Doc.Sketch.Barriers)
+		{
+			if (!Want(Barrier.Id)) { continue; }
+			if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Barrier.Id, TEXT("Barrier"), InputHashOf(Barrier.Id), FVector::ZeroVector, 0.0))
+			{
+				Actor->BuildVegetation(EvsPcgVegetation::MakeLayers(EvsVegetation::BarrierPieces(Barrier, Doc.World.Seed), [&Terrain](const FVector2D& P) { return Terrain.HeightM(P.X, P.Y); }));
 			}
 		}
 		TArray<FIntPoint> TileKeys;

@@ -77,6 +77,30 @@ struct EVSWORLDCORE_API FEvsRiverDef
 	UPROPERTY() bool Dry = false;	// UPROPERTY の bool は他の項目（AngleFixed・KeepTerrain）と同じく b を付けない名前にして、JSON のキーを "dry" にする
 };
 
+// 倒木・大岩の列（DEC-317）：通れない線。主人公・仲間・敵とも越えられない（回り道をさせる）。
+// 意味データの sketch.json の "barriers"（空なら書かない）。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsBarrierDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FString Kind = TEXT("boulder");	// "boulder"（大岩の列）か "log"（倒木）
+	UPROPERTY() TArray<FVector2D> Points;		// 線の点（m）。2〜128 点
+	UPROPERTY() bool Closed = false;			// 最後の点から最初の点へも結ぶ。false なら書かない
+};
+
+namespace EvsBarrier
+{
+	// 列の太さの半分［m］。歩行格子と草木はこの幅を避け、人はこれに体の半径を足した距離まで近づける。
+	inline constexpr double HalfThicknessM = 0.8;
+	// 人を止める距離［m］：線から HalfThicknessM + 体の半径（0.4m）以内へは入れない。
+	inline constexpr double BlockDistanceM = HalfThicknessM + 0.4;
+	// 線分の端点を 2 つずつ並べる（A0, B0, A1, B1, …）。Closed なら最後から最初への線分も。
+	EVSWORLDCORE_API void AppendSegments(const FEvsBarrierDef& Barrier, TArray<FVector2D>& OutPairs);
+}
+
 USTRUCT()
 struct EVSWORLDCORE_API FEvsSketch
 {
@@ -85,7 +109,8 @@ struct EVSWORLDCORE_API FEvsSketch
 	UPROPERTY() TArray<FEvsMountainDef> Mountains;
 	UPROPERTY() TArray<FEvsForestDef> Forests;
 	UPROPERTY() TArray<FEvsRiverDef> Rivers;
-	UPROPERTY() TArray<FEvsLandslideDef> Landslides;	// 山崩れ（DEC-316）。JSON のキーは "landslides"。空なら書かない
+	UPROPERTY() TArray<FEvsLandslideDef> Landslides;
+	UPROPERTY() TArray<FEvsBarrierDef> Barriers;	// 倒木・大岩の列（DEC-317）。JSON のキーは "barriers"。空なら書かない	// 山崩れ（DEC-316）。JSON のキーは "landslides"。空なら書かない
 	// 地形の分類ファイルの名前（世界のフォルダの中。例 "terrain_mask.evsmask"）。空なら使わず、楕円の山地で地形を作る。空なら書かない
 };
 

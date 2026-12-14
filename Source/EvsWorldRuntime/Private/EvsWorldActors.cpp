@@ -52,7 +52,61 @@ double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 
 bool UEvsGroundSubsystem::HasWaterRule() const
 {
-	return Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr;
+	return (Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr) || BarrierSegmentsM.Num() >= 2;
+}
+
+void UEvsGroundSubsystem::SetBarrierSegments(const TArray<FVector2D>& InPairsM)
+{
+	check(IsInGameThread());
+	BarrierSegmentsM = InPairsM;
+	BarrierSegmentsM.SetNum(BarrierSegmentsM.Num() & ~1);
+}
+
+bool UEvsGroundSubsystem::IsNearBarrier(double XCm, double YCm) const
+{
+	const FVector P(XCm * 0.01, YCm * 0.01, 0.0);
+	for (int32 Index = 0; Index + 1 < BarrierSegmentsM.Num(); Index += 2)
+	{
+		const FVector2D& A = BarrierSegmentsM[Index];
+		const FVector2D& B = BarrierSegmentsM[Index + 1];
+		// 外接矩形で先にふるう。
+		if (P.X < FMath::Min(A.X, B.X) - BarrierBlockM || P.X > FMath::Max(A.X, B.X) + BarrierBlockM
+			|| P.Y < FMath::Min(A.Y, B.Y) - BarrierBlockM || P.Y > FMath::Max(A.Y, B.Y) + BarrierBlockM)
+		{
+			continue;
+		}
+		if (FMath::PointDistToSegment(P, FVector(A, 0.0), FVector(B, 0.0)) < BarrierBlockM)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UEvsGroundSubsystem::CrossesBarrier(const FVector2D& FromCm, const FVector2D& ToCm) const
+{
+	const FVector2D P = FromCm * 0.01;
+	const FVector2D Q = ToCm * 0.01;
+	const auto Cross = [](const FVector2D& U, const FVector2D& V) { return U.X * V.Y - U.Y * V.X; };
+	for (int32 Index = 0; Index + 1 < BarrierSegmentsM.Num(); Index += 2)
+	{
+		const FVector2D& A = BarrierSegmentsM[Index];
+		const FVector2D& B = BarrierSegmentsM[Index + 1];
+		const double D1 = Cross(B - A, P - A);
+		const double D2 = Cross(B - A, Q - A);
+		const double D3 = Cross(Q - P, A - P);
+		const double D4 = Cross(Q - P, B - P);
+		if (((D1 > 0.0) != (D2 > 0.0)) && ((D3 > 0.0) != (D4 > 0.0)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UEvsGroundSubsystem::IsBlockedAt(double XCm, double YCm) const
+{
+	return IsDeepWaterAt(XCm, YCm) || IsNearBarrier(XCm, YCm);
 }
 
 bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
@@ -74,14 +128,25 @@ bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
 
 FVector2D UEvsGroundSubsystem::ClampMoveOutOfWater(const FVector2D& FromCm, const FVector2D& ToCm) const
 {
-	if (!HasWaterRule() || FVector2D::Distance(FromCm, ToCm) > WaterTeleportCm || !IsDeepWaterAt(ToCm.X, ToCm.Y) || IsDeepWaterAt(FromCm.X, FromCm.Y))
+	if (!HasWaterRule() || FVector2D::Distance(FromCm, ToCm) > WaterTeleportCm)
+	{
+		return ToCm;
+	}
+	if (IsBlockedAt(FromCm.X, FromCm.Y))
+	{
+		// すでに通れない所にいる（置かれた所が水や列のそば）なら閉じ込めない。ただし列の線そのものは越えさせない。
+		return CrossesBarrier(FromCm, ToCm) ? FromCm : ToCm;
+	}
+	// 行き先が通れない所か、動きの線が倒木・大岩の列を横切るなら止める（一度の動きで列を飛び越えさせない）。
+	const auto Blocked = [this, &FromCm](const FVector2D& To) { return IsBlockedAt(To.X, To.Y) || CrossesBarrier(FromCm, To); };
+	if (!Blocked(ToCm))
 	{
 		return ToCm;
 	}
 	const FVector2D OnlyX(ToCm.X, FromCm.Y);
 	const FVector2D OnlyY(FromCm.X, ToCm.Y);
-	const bool bXOk = !IsDeepWaterAt(OnlyX.X, OnlyX.Y);
-	const bool bYOk = !IsDeepWaterAt(OnlyY.X, OnlyY.Y);
+	const bool bXOk = !Blocked(OnlyX);
+	const bool bYOk = !Blocked(OnlyY);
 	if (bXOk && bYOk)
 	{
 		return FMath::Abs(ToCm.X - FromCm.X) >= FMath::Abs(ToCm.Y - FromCm.Y) ? OnlyX : OnlyY;
@@ -281,6 +346,7 @@ void AEvsWorldInfo::RegisterWithGroundSubsystem()
 		}
 		// MaskTerrain が空なら、今までどおり楕円の山地で作る。
 		Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, Mountains, MaskTerrain));
+		Ground->SetBarrierSegments(BarrierSegmentsM);
 		// 高さの表があれば、そちらを優先する（最終の地面と橋の上面。DEC-143）。
 		if (GroundWidth > 1 && GroundHeight > 1 && GroundHeightsM.Num() == GroundWidth * GroundHeight)
 		{

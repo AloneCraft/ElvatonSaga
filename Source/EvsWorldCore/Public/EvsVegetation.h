@@ -45,6 +45,12 @@ namespace EvsVegetation
 	inline constexpr double BoulderScaleMax = 5.0;
 	EVSWORLDCORE_API TArray<FEvsVegInstance> LandslideBoulders(const FEvsLandslideDef& Landslide, int64 WorldSeed);
 
+	// 倒木・大岩の列（DEC-317）：線に沿って並べる 1 つずつ。間隔と大きさ（小物の倍率）は【仮】。
+	inline constexpr double BarrierSpacingM = 2.0;
+	inline constexpr double BarrierScaleMin = 1.6;
+	inline constexpr double BarrierScaleMax = 2.4;
+	EVSWORLDCORE_API TArray<FEvsVegInstance> BarrierPieces(const FEvsBarrierDef& Barrier, int64 WorldSeed);
+
 	// 種類ごとの並べ方：点の間隔（PCG が並べる格子の一辺）、森の中と外で残す割合、大きさの幅。
 	// 木の森の中の割合は、森の濃さ（density × S(1 − d)。森の外の割合より薄くしない。DEC-126）。
 	struct FKindRule

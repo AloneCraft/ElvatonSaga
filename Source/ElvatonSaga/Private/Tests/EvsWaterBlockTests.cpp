@@ -78,6 +78,23 @@ bool FEvsWaterBlockTest::RunTest(const FString& Parameters)
 	Plain->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, TArray<FEvsMountainDef>()));
 	TestFalse(TEXT("塗り分けの無い世界では水の決まりが無い"), Plain->HasWaterRule());
 	TestTrue(TEXT("塗り分けの無い世界では動きを直さない"), Plain->ClampMoveOutOfWater(Dry, Wet).Equals(Wet));
+
+	// 倒木・大岩の列（DEC-317）：塗り分けの無い世界でも、線から 1.2m 以内へは入れない。線に沿う動きは進む。
+	{
+		Plain->SetBarrierSegments({ FVector2D(0.0, -50.0), FVector2D(0.0, 50.0) });	// X = 0 の南北の線（Y −50〜50m）
+		TestTrue(TEXT("列があれば止める決まりが効く"), Plain->HasWaterRule());
+		TestTrue(TEXT("線の上は通れない"), Plain->IsNearBarrier(0.0, 0.0));
+		TestTrue(TEXT("線から 1m は通れない"), Plain->IsNearBarrier(100.0, 0.0));
+		TestFalse(TEXT("線から 1.5m は通れる"), Plain->IsNearBarrier(150.0, 0.0));
+		TestFalse(TEXT("線の端より先は通れる"), Plain->IsNearBarrier(0.0, 5200.0));
+		const FVector2D Near(150.0, 0.0);
+		TestTrue(TEXT("線へまっすぐ向かう動きは止まる"), Plain->ClampMoveOutOfWater(Near, FVector2D(100.0, 0.0)).Equals(Near));
+		const FVector2D Slid2 = Plain->ClampMoveOutOfWater(Near, FVector2D(100.0, 30.0));
+		TestTrue(FString::Printf(TEXT("斜めの動きは線に沿う（%.0f, %.0f）"), Slid2.X, Slid2.Y), Slid2.Equals(FVector2D(150.0, 30.0)));
+		TestTrue(TEXT("線の向こうへ一度に越える動き（5m 以内）も止まる"), Plain->ClampMoveOutOfWater(Near, FVector2D(-150.0, 0.0)).Equals(Near));
+		Plain->SetBarrierSegments({});
+		TestFalse(TEXT("列を消せば決まりも無くなる"), Plain->HasWaterRule());
+	}
 	return true;
 }
 

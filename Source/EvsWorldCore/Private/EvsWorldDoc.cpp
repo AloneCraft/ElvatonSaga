@@ -58,6 +58,16 @@ namespace
 		{
 			Object->RemoveField(TEXT("riverCrossings"));
 		}
+		bool bClosedValue = false;
+		if (Object->TryGetBoolField(TEXT("closed"), bClosedValue) && !bClosedValue)
+		{
+			Object->RemoveField(TEXT("closed"));
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Barriers = nullptr;
+		if (Object->TryGetArrayField(TEXT("barriers"), Barriers) && Barriers->Num() == 0)
+		{
+			Object->RemoveField(TEXT("barriers"));
+		}
 		const TArray<TSharedPtr<FJsonValue>>* Landslides = nullptr;
 		if (Object->TryGetArrayField(TEXT("landslides"), Landslides) && Landslides->Num() == 0)
 		{
@@ -210,6 +220,21 @@ FEvsTerrainSampler FEvsWorldDoc::MakeTerrainSampler() const
 	return Sampler;
 }
 
+void EvsBarrier::AppendSegments(const FEvsBarrierDef& Barrier, TArray<FVector2D>& OutPairs)
+{
+	const int32 Count = Barrier.Points.Num();
+	for (int32 Index = 0; Index + 1 < Count; ++Index)
+	{
+		OutPairs.Add(Barrier.Points[Index]);
+		OutPairs.Add(Barrier.Points[Index + 1]);
+	}
+	if (Barrier.Closed && Count >= 3)
+	{
+		OutPairs.Add(Barrier.Points[Count - 1]);
+		OutPairs.Add(Barrier.Points[0]);
+	}
+}
+
 double EvsWorldDocOps::QuantizeLength(double ValueM)
 {
 	return FMath::RoundToDouble(ValueM * 1000.0) / 1000.0;
@@ -346,6 +371,23 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		CheckRange(static_cast<double>(L.Boulders), 0.0, 30.0, L.Id, TEXT("boulders"));
 		CheckRange(L.Center.X, -Half, Half, L.Id, TEXT("center.x"));
 		CheckRange(L.Center.Y, -Half, Half, L.Id, TEXT("center.y"));
+	}
+	for (const FEvsBarrierDef& B : Doc.Sketch.Barriers)
+	{
+		CheckId(B.Id, TEXT("倒木・大岩の列"));
+		if (B.Kind != TEXT("boulder") && B.Kind != TEXT("log"))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の kind は boulder か log です: %s"), *B.Id, *B.Kind));
+		}
+		if (B.Points.Num() < 2 || B.Points.Num() > 128)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の points は 2〜128 点です（%d 点）"), *B.Id, B.Points.Num()));
+		}
+		for (const FVector2D& P : B.Points)
+		{
+			CheckRange(P.X, -Half, Half, B.Id, TEXT("points.x"));
+			CheckRange(P.Y, -Half, Half, B.Id, TEXT("points.y"));
+		}
 	}
 	for (const FEvsForestDef& F : Doc.Sketch.Forests)
 	{

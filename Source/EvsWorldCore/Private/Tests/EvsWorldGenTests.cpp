@@ -451,6 +451,44 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 					const TArray<FEvsVegInstance> Again = EvsVegetation::LandslideBoulders(Slide, Imported.World.Seed);
 					TestTrue(TEXT("大岩の位置は毎回同じ"), Again.Num() == Boulders.Num() && (Boulders.Num() == 0 || Again[0].PosM == Boulders[0].PosM));
 				}
+				// 倒木・大岩の列（DEC-317）：山崩れを囲む大岩の輪と、干上がった川底の両岸の列（1 本の線）と、川底の倒木 6 本。
+				// 輪の切れ目は川底の入口だけで、山崩れの中心から町の中心へまっすぐ行く線は、列を横切る。
+				{
+					int32 Logs = 0;
+					const FEvsBarrierDef* Wall = nullptr;
+					for (const FEvsBarrierDef& Barrier : Imported.Sketch.Barriers)
+					{
+						Logs += Barrier.Kind == TEXT("log") ? 1 : 0;
+						Wall = Barrier.Kind == TEXT("boulder") ? &Barrier : Wall;
+					}
+					TestEqual(TEXT("川底の倒木は 6 本"), Logs, 6);
+					if (TestNotNull(TEXT("大岩の列がある"), Wall))
+					{
+						TArray<FVector2D> Pairs;
+						EvsBarrier::AppendSegments(*Wall, Pairs);
+						double Length = 0.0;
+						for (int32 Index = 0; Index + 1 < Pairs.Num(); Index += 2)
+						{
+							Length += FVector2D::Distance(Pairs[Index], Pairs[Index + 1]);
+						}
+						const TArray<FEvsVegInstance> Pieces = EvsVegetation::BarrierPieces(*Wall, Imported.World.Seed);
+						TestTrue(FString::Printf(TEXT("大岩は 2m ごとに並ぶ（線 %.0fm・%d 個）"), Length, Pieces.Num()), Pieces.Num() >= Length / EvsVegetation::BarrierSpacingM - 0.5 && Pieces.Num() <= Length / EvsVegetation::BarrierSpacingM + Pairs.Num());
+						TestTrue(TEXT("列の上には草木を置かない"), VegRules.BlockReason(Wall->Points[Wall->Points.Num() / 2]).Contains(TEXT("倒木・大岩")));
+						const FEvsTownDef* SinasTown = Imported.FindTown(TEXT("TWN-000801"));
+						if (SinasTown && Imported.Sketch.Landslides.Num() > 0)
+						{
+							const FVector2D From = Imported.Sketch.Landslides[0].Center;
+							const FVector2D To = SinasTown->Center;
+							bool bCrosses = false;
+							for (int32 Index = 0; Index + 1 < Pairs.Num(); Index += 2)
+							{
+								FVector Hit;
+								bCrosses |= FMath::SegmentIntersection2D(FVector(From, 0.0), FVector(To, 0.0), FVector(Pairs[Index], 0.0), FVector(Pairs[Index + 1], 0.0), Hit);
+							}
+							TestTrue(TEXT("山崩れから町へのまっすぐの線は列を横切る（回り道になる）"), bCrosses);
+						}
+					}
+				}
 			}
 			else
 			{

@@ -27,6 +27,7 @@ namespace
 		Height,
 		Slope,
 		Landslide,
+		Barrier,
 	};
 
 	const TCHAR* EvsVegWhyText(EEvsVegWhy Why)
@@ -43,6 +44,7 @@ namespace
 		case EEvsVegWhy::Height:	return TEXT("高さ 500m 以上");
 		case EEvsVegWhy::Slope:		return TEXT("勾配 35% 超");
 		case EEvsVegWhy::Landslide:	return TEXT("山崩れの小山の上（DEC-316）");
+		case EEvsVegWhy::Barrier:	return TEXT("倒木・大岩の列から 2m 以内（DEC-317）");
 		default:					return TEXT("");
 		}
 	}
@@ -140,6 +142,7 @@ namespace
 		double Half = 0.0;
 
 		TArray<FEvsVegForest> Forests;
+		TArray<FVector2D> BarrierPairs;	// 倒木・大岩の列の線分（DEC-317）
 		const FEvsTerrainMask* Mask = nullptr;
 		double MaskCellX = 1.0;
 		double MaskCellY = 1.0;
@@ -161,6 +164,10 @@ namespace
 	{
 		Half = Doc.World.SizeM * 0.5;
 		SeaLevelM = Doc.Terrain.SeaLevelM;
+		for (const FEvsBarrierDef& Barrier : Doc.Sketch.Barriers)
+		{
+			EvsBarrier::AppendSegments(Barrier, BarrierPairs);
+		}
 
 		for (const FEvsForestDef& Def : Doc.Sketch.Forests)
 		{
@@ -365,6 +372,15 @@ namespace
 				return true;
 			}
 		}
+		// 倒木・大岩の列のそばには草木を置かない（列の見た目と通れなさをはっきりさせる。DEC-317）。
+		for (int32 Index = 0; Index + 1 < BarrierPairs.Num(); Index += 2)
+		{
+			if (FMath::PointDistToSegment(FVector(P, 0.0), FVector(BarrierPairs[Index], 0.0), FVector(BarrierPairs[Index + 1], 0.0)) < EvsBarrier::HalfThicknessM + 2.0)
+			{
+				OutWhy = EEvsVegWhy::Barrier;
+				return true;
+			}
+		}
 		// 湖は、地形の高さと同じゆがめた位置で読む（分類の画素だけで見ると、ゆがんだ湖の上に木が残った。DEC-315）。
 		if (const FEvsMaskTerrain* MaskTerrain = Terrain.GetBase().GetMaskTerrain(); MaskTerrain && MaskTerrain->IsLakeAt(P.X, P.Y))
 		{
@@ -515,6 +531,34 @@ TArray<FEvsVegInstance> EvsVegetation::LandslideBoulders(const FEvsLandslideDef&
 		Rock.Scale = Random.FRandRange(BoulderScaleMin, BoulderScaleMax);
 		Rock.Kind = KindRock;
 		Out.Add(Rock);
+	}
+	return Out;
+}
+
+TArray<FEvsVegInstance> EvsVegetation::BarrierPieces(const FEvsBarrierDef& Barrier, int64 WorldSeed)
+{
+	// 線に沿って BarrierSpacingM ごとに 1 つ。大岩は向きも大きさも種で散らし、倒木は線の向きにそろえる（DEC-317）。
+	TArray<FEvsVegInstance> Out;
+	TArray<FVector2D> Pairs;
+	EvsBarrier::AppendSegments(Barrier, Pairs);
+	const bool bLog = Barrier.Kind == TEXT("log");
+	FRandomStream Random(static_cast<int32>(HashCombine(GetTypeHash(WorldSeed), GetTypeHash(Barrier.Id))));
+	for (int32 Index = 0; Index + 1 < Pairs.Num(); Index += 2)
+	{
+		const FVector2D A = Pairs[Index];
+		const FVector2D B = Pairs[Index + 1];
+		const double Length = FVector2D::Distance(A, B);
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / BarrierSpacingM));
+		const double AlongDeg = FMath::RadiansToDegrees(FMath::Atan2(B.Y - A.Y, B.X - A.X));
+		for (int32 Step = 0; Step < Steps; ++Step)
+		{
+			FEvsVegInstance Piece;
+			Piece.PosM = FMath::Lerp(A, B, (Step + 0.5) / Steps);
+			Piece.Kind = bLog ? KindLog : KindRock;
+			Piece.YawDeg = bLog ? AlongDeg + Random.FRandRange(-8.0, 8.0) : Random.FRandRange(0.0, 360.0);
+			Piece.Scale = Random.FRandRange(BarrierScaleMin, BarrierScaleMax);
+			Out.Add(Piece);
+		}
 	}
 	return Out;
 }

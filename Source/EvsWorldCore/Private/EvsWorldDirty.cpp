@@ -190,6 +190,22 @@ namespace
 			&& EvsDirtyNear(A.HeightM, B.HeightM) && A.Boulders == B.Boulders;
 	}
 
+	bool EvsDirtySame(const FEvsBarrierDef& A, const FEvsBarrierDef& B)
+	{
+		if (A.Id != B.Id || A.Kind != B.Kind || A.Closed != B.Closed || A.Points.Num() != B.Points.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Points.Num(); ++Index)
+		{
+			if (!EvsDirtyNearV(A.Points[Index], B.Points[Index]))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool EvsDirtySame(const FEvsForestDef& A, const FEvsForestDef& B)
 	{
 		return A.Id == B.Id && EvsDirtyNearV(A.Center, B.Center) && EvsDirtyNearV(A.RadiusM, B.RadiusM)
@@ -437,6 +453,10 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 		[](const FEvsLandslideDef& Item) { return Item.Id; },
 		[](const FEvsLandslideDef& Item) { return EvsDirtyEllipseBox(Item.Center, FVector2D(Item.RadiusM, Item.RadiusM), 0.0); },
 		[](const FEvsLandslideDef& Item) { return Item.Id; }, Dirty);	// 大岩の生成物（DEC-316）
+	EvsDirtyDiff(Before.Sketch.Barriers, After.Sketch.Barriers,
+		[](const FEvsBarrierDef& Item) { return Item.Id; },
+		[](const FEvsBarrierDef& Item) { return EvsDirtyBoundsOfPoints(Item.Points, EvsBarrier::HalfThicknessM + 4.0); },
+		[](const FEvsBarrierDef& Item) { return Item.Id; }, Dirty);	// 大岩・倒木の生成物（DEC-317）
 	EvsDirtyDiff(Before.Sketch.Forests, After.Sketch.Forests,
 		[](const FEvsForestDef& Item) { return Item.Id; },
 		[](const FEvsForestDef& Item) { return EvsDirtyEllipseBox(Item.Center, Item.RadiusM, Item.YawDeg); },

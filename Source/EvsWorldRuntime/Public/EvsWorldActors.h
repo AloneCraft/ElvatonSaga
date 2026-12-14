@@ -99,6 +99,9 @@ public:
 	// 地形の分類（地図画像の取り込みの結果）。レベルに保存するので、配布物でも使える。
 	// MaskClasses が空なら分類は使わず、今までどおり Mountains の楕円で地形を作る。
 	// 画素は 1 つ 1 バイトの分類（EEvsTerrainClass）。行 0 が北。MaskWorldSizeM は世界の一辺［m］。
+	// 倒木・大岩の列の線分（端点を 2 つずつ。m）。地面の問い合わせへ渡し、人を止める（DEC-317）。
+	UPROPERTY() TArray<FVector2D> BarrierSegmentsM;
+
 	UPROPERTY() TArray<uint8> MaskClasses;
 	UPROPERTY() int32 MaskWidth = 0;
 	UPROPERTY() int32 MaskHeight = 0;
