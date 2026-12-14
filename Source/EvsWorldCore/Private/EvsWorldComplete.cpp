@@ -167,6 +167,10 @@ bool EvsWorldComplete::CompleteAndPlan(FEvsWorldDoc& Doc, FEvsGenPlan& OutPlan)
 	TArray<FEvsBridgeDef> Bridges;
 	for (FEvsGenBridge& Bridge : OutPlan.Bridges)
 	{
+		if (Bridge.bTownStreet)
+		{
+			continue;	// 町の街路用の橋は「町ID/川ID」で決まる名前のままにし、街道の橋の一覧には書かない
+		}
 		FEvsBridgeDef* Stored = Doc.Roads.Bridges.FindByPredicate([&Bridge](const FEvsBridgeDef& B) { return B.ConnectionId == Bridge.ConnectionId && B.RiverId == Bridge.RiverId; });
 		FString Id;
 		if (Stored && !Stored->Id.IsEmpty())

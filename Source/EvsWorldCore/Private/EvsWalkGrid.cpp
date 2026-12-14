@@ -367,6 +367,10 @@ FEvsWalkGrid EvsWalkGrid::BuildWalkGridWithHeight(const FEvsWorldDoc& Doc, const
 	// 2. 川の水面下（中心線からの距離 <= 幅/2）と、建物の底面に重なる升目。
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
+		if (River.bDry)
+		{
+			continue;	// 干上がった川床は水が無いので、歩ける地面
+		}
 		EvsWalkForCellsNearPolyline(River.PointsM, River.WidthM * 0.5, [&B](int32 IX, int32 IY) { B.MarkExisting(IX, IY, EvsWalkWater); });
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)

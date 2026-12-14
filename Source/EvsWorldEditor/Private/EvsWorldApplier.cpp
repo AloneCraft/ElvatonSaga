@@ -652,6 +652,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
 		if (!Want(River.RiverId)) { continue; }
+		if (River.bDry) { continue; }	// 干上がった川は水面を作らない（川床は地形に掘ってある）
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("RiverSurface"), InputHashOf(River.RiverId), FVector::ZeroVector, 0.0))
 		{
 			BuildRiverWater(Actor, River, FLinearColor::FromSRGBColor(FColor(20, 70, 170)));
@@ -908,7 +909,7 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 	TMap<FString, int32> Expected;	// SemanticId → 数（1）
 	for (const FEvsGenStrip& S : Plan.Streets) { Expected.Add(S.OwnerId, 0); }
 	for (const FEvsGenStrip& S : Plan.Highways) { Expected.Add(S.OwnerId, 0); }
-	for (const FEvsGenRiver& R : Plan.Rivers) { Expected.Add(R.RiverId, 0); }
+	for (const FEvsGenRiver& R : Plan.Rivers) { if (!R.bDry) { Expected.Add(R.RiverId, 0); } }	// 干上がった川は水面の生成物が無い
 	for (const FEvsGenBridge& B : Plan.Bridges) { Expected.Add(B.Id, 0); }
 	for (const FEvsGenPlaza& P : Plan.Plazas) { Expected.Add(P.TownId + TEXT("/plaza"), 0); }
 	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
@@ -1181,6 +1182,7 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 	const FEvsGenTerrain Terrain(Base, Plan);
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
+		if (River.bDry) { continue; }	// 干上がった川床は歩ける地面（ナビメッシュから外さない）
 		int32 Start = 0;
 		int32 Part = 0;
 		while (Start + 1 < River.PointsM.Num())

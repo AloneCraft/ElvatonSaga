@@ -3,6 +3,11 @@
 #include "EvsDungeonGimmick.h"
 #include "EvsCoreLog.h"
 #include "JsonObjectConverter.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Policies/PrettyJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
@@ -35,11 +40,60 @@ namespace
 		return true;
 	}
 
+	// 初期値のままなら書かない項目（川の "dry"、町の "riverCrossings"）を JSON の木から取り除く。
+	// 後から足した項目で、既存の世界のファイルが 1 文字も変わらないようにするため（決定記録 DEC-114 と同じ考え方）。
+	void StripOptionalKeys(const TSharedPtr<FJsonObject>& Object)
+	{
+		if (!Object.IsValid())
+		{
+			return;
+		}
+		bool bDryValue = false;
+		if (Object->TryGetBoolField(TEXT("dry"), bDryValue) && !bDryValue)
+		{
+			Object->RemoveField(TEXT("dry"));
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Crossings = nullptr;
+		if (Object->TryGetArrayField(TEXT("riverCrossings"), Crossings) && Crossings->Num() == 0)
+		{
+			Object->RemoveField(TEXT("riverCrossings"));
+		}
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Object->Values)
+		{
+			if (!Field.Value.IsValid())
+			{
+				continue;
+			}
+			if (Field.Value->Type == EJson::Object)
+			{
+				StripOptionalKeys(Field.Value->AsObject());
+			}
+			else if (Field.Value->Type == EJson::Array)
+			{
+				for (const TSharedPtr<FJsonValue>& Item : Field.Value->AsArray())
+				{
+					if (Item.IsValid() && Item->Type == EJson::Object)
+					{
+						StripOptionalKeys(Item->AsObject());
+					}
+				}
+			}
+		}
+	}
+
 	template <typename StructType>
 	bool WriteStructFile(const FString& Path, const StructType& In, TArray<FString>& OutErrors)
 	{
 		FString Text;
-		if (!FJsonObjectConverter::UStructToJsonObjectString(In, Text, 0, 0, 0, nullptr, true))
+		const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+		bool bConverted = FJsonObjectConverter::UStructToJsonObject(StructType::StaticStruct(), &In, Json, 0, 0);
+		if (bConverted)
+		{
+			StripOptionalKeys(Json);
+			const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Text, 0);
+			bConverted = FJsonSerializer::Serialize(Json, Writer);
+		}
+		if (!bConverted)
 		{
 			OutErrors.Add(FString::Printf(TEXT("JSON へ変換できません: %s"), *Path));
 			return false;
@@ -313,6 +367,13 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		if (FMath::Abs(Town.Center.X) + Reach > Half || FMath::Abs(Town.Center.Y) + Reach > Half)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s が世界の範囲に入っていません（中心から 半径+100m が世界の内側であること）"), *Town.Id));
+		}
+		for (const FString& CrossingId : Town.RiverCrossings)
+		{
+			if (!Doc.Sketch.Rivers.ContainsByPredicate([&CrossingId](const FEvsRiverDef& R) { return R.Id == CrossingId; }))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の riverCrossings に、存在しない川があります: %s"), *Town.Id, *CrossingId));
+			}
 		}
 		int32 QuotaTotal = 0;
 		for (const TPair<FString, int32>& Quota : Town.BuildingQuota)

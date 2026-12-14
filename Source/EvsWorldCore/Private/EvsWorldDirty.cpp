@@ -168,7 +168,7 @@ namespace
 
 	bool EvsDirtySame(const FEvsGenRiver& A, const FEvsGenRiver& B)
 	{
-		return A.RiverId == B.RiverId && EvsDirtyNear(A.WidthM, B.WidthM) && EvsDirtyNear(A.DepthM, B.DepthM)
+		return A.RiverId == B.RiverId && EvsDirtyNear(A.WidthM, B.WidthM) && EvsDirtyNear(A.DepthM, B.DepthM) && A.bDry == B.bDry
 			&& EvsDirtyNearPoints(A.PointsM, B.PointsM) && EvsDirtyNearValues(A.SurfaceM, B.SurfaceM);
 	}
 

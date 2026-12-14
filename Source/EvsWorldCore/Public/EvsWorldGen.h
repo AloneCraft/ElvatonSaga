@@ -61,6 +61,7 @@ struct FEvsGenRiver
 	TArray<double> DistM;		// 各点までの道のり s［m］（始点が 0）
 	TArray<double> SurfaceM;	// 各点の水面の高さ W(s)。上流から下流へ決して上がらない
 	double MaxCutM = 0.0;		// 掘る深さ（基本地形 − 川床）の最大。30m を超える川は CHK-12 で不合格にする
+	bool bDry = false;			// 干上がった川。川床の掘り下げは同じで、水面は作らず、歩ける地面として扱う
 };
 
 // 橋（G6）。街道が川の範囲を渡る所。橋台（両岸へ 4m）を含む直線。
@@ -75,6 +76,7 @@ struct FEvsGenBridge
 	double LengthM = 0.0;		// 川を渡る距離 + 橋台 8m
 	double DeckHeightM = 0.0;	// 橋面の高さ
 	double WaterMaxM = 0.0;		// 橋の下の水面の最大
+	bool bTownStreet = false;	// 町を横切る川（riverCrossings）に町の街路用に架けた橋。ConnectionId は町 ID、Id は「町ID/川ID」。文書の橋の一覧（roads.json）には書かない
 };
 
 // 町の広場（G4）。広場中心型は円、碁盤の目型は中心の街区（町の向きに沿った長方形）。
@@ -228,6 +230,10 @@ namespace EvsWorldGen
 	// 四角い範囲（世界座標 m）の部分ハッシュ（03「計画ハッシュ」の「矩形」。DEC-159）。範囲にかかる町のならし・街路・街道・橋・川・建物・広場と、
 	// 範囲の中の最終の地面の高さ（16m おき、mm に丸める）を入れる。受入シナリオで「この範囲は変わっていない」を確かめるのに使う。
 	EVSWORLDCORE_API FString PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, const FBox2D& RectM);
+	// 川の中心線（世界座標［m］。計画の川と同じ点列。5m 間隔）。点が足りなければ false。
+	EVSWORLDCORE_API bool RiverCenterline(const FEvsRiverDef& River, TArray<FVector2D>& OutPointsM);
+	// 町を横切ってよい川（FEvsTownDef::RiverCrossings）で、自動の建物を置かない幅。川幅の半分に足す（DEC-314。【仮】）
+	inline constexpr double RiverCrossingKeepoutM = 4.0;
 	// 種類の名前（"House" など）から種類へ。知らない名前なら false。
 	EVSWORLDCORE_API bool ParseBuildingType(const FString& Name, EEvsBuildingType& OutType);
 	EVSWORLDCORE_API const TCHAR* BuildingTypeKey(EEvsBuildingType Type);

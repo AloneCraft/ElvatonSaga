@@ -486,6 +486,27 @@ namespace EvsWorldCheckImpl
 			for (int32 RiverIndex = 0; RiverIndex < Doc.Sketch.Rivers.Num(); ++RiverIndex)
 			{
 				const FEvsRiverDef& River = Doc.Sketch.Rivers[RiverIndex];
+				if (Town.RiverCrossings.Contains(River.Id))
+				{
+					// 町を横切ってよい川（DEC-314）。代わりに、自動の建物が川の岸から離れる（EvsWorldGen）。
+					// ただし広場にはかからない：施設（店・雇い場など）は広場の中心のまわりに置くので、川床や橋に乗ると近づけなくなる。
+					for (const FEvsGenPlaza& Plaza : Ctx.Plan.Plazas)
+					{
+						if (Plaza.TownId != Town.Id)
+						{
+							continue;
+						}
+						const double PlazaR = Plaza.bCircle ? Plaza.RadiusM : Plaza.HalfSizeM.Size();
+						const double NeedPlaza = PlazaR + River.WidthM * 0.5 + EvsWorldGen::RiverCrossingKeepoutM;
+						const double ToPlaza = DistPointToPolyline(Plaza.CenterM, Ctx.RiverLines[RiverIndex]);
+						if (ToPlaza < NeedPlaza)
+						{
+							AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, { River.Id },
+								FString::Printf(TEXT("町「%s」を横切る川「%s」が広場にかかります（広場の中心から川の中心線まで %.0fm、必要 %.0fm 以上）"), *Town.Name, *River.Name, ToPlaza, NeedPlaza), &Plaza.CenterM);
+						}
+					}
+					continue;
+				}
 				const double Need = R + River.WidthM * 0.5 + SiteRiverMarginM;
 				const double Distance = DistPointToPolyline(C, Ctx.RiverLines[RiverIndex]);
 				if (Distance < Need)
@@ -1196,6 +1217,32 @@ namespace EvsWorldCheckImpl
 	{
 		const FEvsWorldDoc& Doc = Ctx.Doc;
 		auto IsOutside = [&Ctx](const FVector2D& P) { return FMath::Abs(P.X) > Ctx.Half || FMath::Abs(P.Y) > Ctx.Half; };
+		// 塗り分け（地形の分類）の無い世界（T1）では、下の 2 つは常に偽で、従来の決まり（両端が世界の外）のまま。
+		const FEvsTerrainMask* Mask = Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0 && Doc.TerrainMaskData->Height > 0 ? Doc.TerrainMaskData.Get() : nullptr;
+		auto ClassAt = [&Ctx, Mask](const FVector2D& P)
+		{
+			// 画素の式は FEvsMaskTerrain::Bilinear と同じ（行 0 が北 = +X、列 0 が西 = -Y）。
+			const int32 PX = FMath::FloorToInt32((P.Y + Ctx.Half) / (Ctx.Half * 2.0 / Mask->Width));
+			const int32 PY = FMath::FloorToInt32((Ctx.Half - P.X) / (Ctx.Half * 2.0 / Mask->Height));
+			return Mask->Get(PX, PY);
+		};
+		auto IsSea = [&](const FVector2D& P)
+		{
+			return Mask && (ClassAt(P) == EEvsTerrainClass::Sea || Ctx.Base.BaseHeight(P.X, P.Y) <= Doc.Terrain.SeaLevelM);
+		};
+		auto IsLake = [&](const FVector2D& P)
+		{
+			return Mask && ClassAt(P) == EEvsTerrainClass::Lake;
+		};
+		auto IsLakeOrMountain = [&](const FVector2D& P)
+		{
+			if (!Mask)
+			{
+				return false;
+			}
+			const EEvsTerrainClass Class = ClassAt(P);
+			return Class == EEvsTerrainClass::Lake || Class == EEvsTerrainClass::Mountain || Class == EEvsTerrainClass::HighMountain;
+		};
 		for (int32 RiverIndex = 0; RiverIndex < Doc.Sketch.Rivers.Num(); ++RiverIndex)
 		{
 			const FEvsRiverDef& River = Doc.Sketch.Rivers[RiverIndex];
@@ -1206,16 +1253,16 @@ namespace EvsWorldCheckImpl
 				continue;
 			}
 
-			// 両端が世界の外にある。
-			if (!IsOutside(River.Points[0]))
+			// 両端が世界の外にある。塗り分けのある世界では、下流の端は海・湖で、上流の端は湖・山の上で終わってもよい（DEC-314）。
+			if (!IsOutside(River.Points[0]) && !IsLakeOrMountain(River.Points[0]))
 			{
 				AddIssue(Out, TEXT("CHK-12"), EEvsCheckSeverity::Error, River.Id, {},
-					FString::Printf(TEXT("川「%s」の上流の端が世界の内側にあります（世界の外から始める必要があります）"), *River.Name), &River.Points[0]);
+					FString::Printf(TEXT("川「%s」の上流の端が世界の内側にあります（世界の外、または湖・山の上から始める必要があります）"), *River.Name), &River.Points[0]);
 			}
-			if (!IsOutside(River.Points.Last()))
+			if (!IsOutside(River.Points.Last()) && !IsSea(River.Points.Last()) && !IsLake(River.Points.Last()))
 			{
 				AddIssue(Out, TEXT("CHK-12"), EEvsCheckSeverity::Error, River.Id, {},
-					FString::Printf(TEXT("川「%s」の下流の端が世界の内側にあります（世界の外へ出る必要があります）"), *River.Name), &River.Points.Last());
+					FString::Printf(TEXT("川「%s」の下流の端が世界の内側にあります（世界の外へ出るか、海・湖で終わる必要があります）"), *River.Name), &River.Points.Last());
 			}
 
 			// 掘る深さ（Base − 川床）が 30m 以下。水面は W(s) = min(W(前), Base − 1.0)、川床は W − depthM（03 の G2）。

@@ -402,21 +402,28 @@ bool FEvsWorldGenRiverTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("川を無くすと、川の中心の高さは基本地形のまま"), FMath::IsNearlyEqual(DryTerrain.HeightM(River.PointsM[50].X, River.PointsM[50].Y), NoRiver.HeightM(River.PointsM[50].X, River.PointsM[50].Y), 1.0e-9));
 	}
 
-	// 地図画像から作った世界（W1）は川を持たないので、川も橋も作らない。
+	// 地図画像から作った世界（W1）の川は、サイナス城下の 2 本だけ（DEC-314）：山から湖へ注ぐ水のある上流と、山崩れから町を通って海へ出る干上がった川筋。
 	{
 		FEvsWorldDoc Imported;
 		TArray<FString> Errors;
 		const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1"));
 		if (EvsWorldDocIO::Load(Dir, Imported, Errors))
 		{
-			TestEqual(TEXT("W1 は川を持たない"), Imported.Sketch.Rivers.Num(), 0);
+			TestEqual(TEXT("W1 の川は 2 本"), Imported.Sketch.Rivers.Num(), 2);
 			const FEvsGenPlan ImportedPlan = EvsWorldGen::BuildPlan(Imported);
-			TestEqual(TEXT("W1 の計画に川が無い"), ImportedPlan.Rivers.Num(), 0);
-			TestEqual(TEXT("W1 の計画に橋が無い"), ImportedPlan.Bridges.Num(), 0);
+			TestEqual(TEXT("W1 の計画の川も 2 本"), ImportedPlan.Rivers.Num(), 2);
+			int32 DryCount = 0;
+			for (const FEvsGenRiver& R : ImportedPlan.Rivers)
+			{
+				DryCount += R.bDry ? 1 : 0;
+			}
+			TestEqual(TEXT("W1 の干上がった川は 1 本"), DryCount, 1);
+			const FEvsTownDef* Sinas = Imported.FindTown(TEXT("TWN-000801"));
+			TestTrue(TEXT("サイナス城下は干上がった川を横切ってよい"), Sinas && Sinas->RiverCrossings.Contains(TEXT("RIV-001642")));
 		}
 		else
 		{
-			AddInfo(TEXT("W1 を読めなかったので、川の無い世界の確認を省いた"));
+			AddInfo(TEXT("W1 を読めなかったので、W1 の川の確認を省いた"));
 		}
 	}
 	return true;

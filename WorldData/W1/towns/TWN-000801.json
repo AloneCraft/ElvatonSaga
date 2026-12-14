@@ -279,5 +279,8 @@
       },
       "worldYawDeg": 0
     }
+  ],
+  "riverCrossings": [
+    "RIV-001642"
   ]
 }

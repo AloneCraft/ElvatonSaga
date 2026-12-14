@@ -1,4 +1,5 @@
 #include "EvsPlayTest.h"
+#include "Algo/Reverse.h"
 #include "EvsGroundSubsystem.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
@@ -7,6 +8,10 @@
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/OverlapResult.h"
+#include "GameFramework/Pawn.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -567,7 +572,200 @@ namespace
 			WalkCheckAt = FPlatformTime::Seconds();
 			DetourUntil = 0.0;
 			DetourCount = 0;
+			WalkPath.Reset();
+			bWalkPathTried = false;
+			bWalkPathAllowed = false;
+			WalkPathNote.Reset();
 		}
+
+		// 建物を回り込む道を探す（人が遊ぶときに道を回って着くのと同じ）。主人公と目標を囲む範囲を 1m のマスに分け、
+		// 地面の高さで主人公の体（本当の半径 + 5cm の余裕）を置いて、主人公の体を止める物（建物・塀・露店。人の体は除く）に重なるマスを通れないとする。
+		// 8 方向の A* で、目標から StopCm + 40cm 以内のマスまでの道を探し、マスを 1 つずつたどる点の並びにする（間引くと、点と点を結ぶ線が壁の角を横切る）。
+		// 目標が動かない「〜まで歩く」段（WalkStep）で、町の中の近い目標（60m 以内）へだけ、歩き出す前に使う。
+		// 戦いの段は目標の敵が刻々と変わるので使わない（古い道に沿って歩き、敵に体当たりできず主人公が倒れた。2026-12-15）。
+		// 近い目標へ使う訳（まっすぐ歩くと、戸口から家の中へ入り込んで出られなくなる。2026-12-15）。
+		// 遠い目標（野原）へは使わない（範囲が広く重い。野原は前から、まっすぐ歩いてよける歩き方で通っている）。
+		// 範囲が広すぎる（250m 四方を超える）ときと、道が見つからないときは探さず、まっすぐ歩く（道が無い訳は WalkPathNote に残す）。
+		void PlanWalkPath(const FVector2D& TargetCm, double StopCm)
+		{
+			bWalkPathTried = true;
+			WalkPath.Reset();
+			UWorld* PathWorld = GetWorld();
+			const UEvsGroundSubsystem* Ground = WorldSub<UEvsGroundSubsystem>();
+			if (!PathWorld || !Ground || !Ground->HasTerrain())
+			{
+				return;
+			}
+			constexpr double CellCm = 100.0;
+			constexpr double MarginCm = 4000.0;
+			const FVector2D Start = HeroPos();
+			const FVector2D Min(FMath::Min(Start.X, TargetCm.X) - MarginCm, FMath::Min(Start.Y, TargetCm.Y) - MarginCm);
+			const FVector2D Max(FMath::Max(Start.X, TargetCm.X) + MarginCm, FMath::Max(Start.Y, TargetCm.Y) + MarginCm);
+			const int32 NX = FMath::CeilToInt32((Max.X - Min.X) / CellCm);
+			const int32 NY = FMath::CeilToInt32((Max.Y - Min.Y) / CellCm);
+			if (NX > 250 || NY > 250)
+			{
+				WalkPathNote = TEXT("遠いので道を探さない");
+				return;
+			}
+			auto CellCenter = [&](int32 X, int32 Y) { return FVector2D(Min.X + (X + 0.5) * CellCm, Min.Y + (Y + 0.5) * CellCm); };
+			auto CellOf = [&](const FVector2D& P) { return FIntPoint(FMath::Clamp(FMath::FloorToInt32((P.X - Min.X) / CellCm), 0, NX - 1), FMath::Clamp(FMath::FloorToInt32((P.Y - Min.Y) / CellCm), 0, NY - 1)); };
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(EvsPlayTestPath), false);
+			if (const AEvsPlayerCharacter* H = Hero())
+			{
+				Query.AddIgnoredActor(H);
+			}
+			const UCapsuleComponent* HeroCapsule = Hero() ? Hero()->GetCapsuleComponent() : nullptr;
+			const float BodyRadius = (HeroCapsule ? HeroCapsule->GetScaledCapsuleRadius() : 35.f) + 5.f;
+			const FCollisionShape Body = FCollisionShape::MakeCapsule(BodyRadius, FMath::Max(55.f, BodyRadius));
+			TArray<uint8> Blocked;
+			Blocked.SetNumZeroed(NX * NY);
+			for (int32 Y = 0; Y < NY; ++Y)
+			{
+				for (int32 X = 0; X < NX; ++X)
+				{
+					const FVector2D C = CellCenter(X, Y);
+					// 体の下端を地面から 45cm 上げる（地面の起伏や段差には当てない。上れない高さの物だけが当たる）。
+					const FVector Pos(C.X, C.Y, Ground->GetGroundZ(C.X, C.Y) + 45.0 + FMath::Max(55.0, static_cast<double>(BodyRadius)));
+					// 主人公の体と同じ当たり方（Pawn の当たり）で調べる。町の家は「動かない物」の種類ではないので、種類で絞ると見落とす。
+					// 人の体（仲間・村人・敵）は動くので数えない。
+					TArray<FOverlapResult> Overlaps;
+					PathWorld->OverlapMultiByChannel(Overlaps, Pos, FQuat::Identity, ECC_Pawn, Body, Query);
+					bool bHit = false;
+					for (const FOverlapResult& O : Overlaps)
+					{
+						const UPrimitiveComponent* Comp = O.GetComponent();
+						if (O.bBlockingHit && !Cast<APawn>(O.GetActor()) && Comp && Comp->GetCollisionObjectType() != ECC_Pawn)
+						{
+							bHit = true;
+							break;
+						}
+					}
+					Blocked[Y * NX + X] = bHit ? 1 : 0;
+				}
+			}
+			const FIntPoint S = CellOf(Start);
+			Blocked[S.Y * NX + S.X] = 0;	// 壁ぎわに立っていても、いまいるマスからは出られる
+			// マスからとなりのマスへ、主人公の体を滑らせて当たりを見る（主人公が実際に歩くのと同じ）。
+			// 体を置いて重なりを見るだけでは、中が空いた殻の形の家を見落とした（2026-12-15）。結果は覚えておく。
+			TMap<uint64, bool> StepCache;
+			auto CanStep = [&](int32 AX, int32 AY, int32 BX, int32 BY) -> bool
+			{
+				const int32 IA = AY * NX + AX;
+				const int32 IB = BY * NX + BX;
+				const uint64 Key = (static_cast<uint64>(FMath::Min(IA, IB)) << 32) | static_cast<uint32>(FMath::Max(IA, IB));
+				if (const bool* Known = StepCache.Find(Key))
+				{
+					return *Known;
+				}
+				const FVector2D A = CellCenter(AX, AY);
+				const FVector2D B = CellCenter(BX, BY);
+				const double Lift = 45.0 + FMath::Max(55.0, static_cast<double>(BodyRadius));
+				const FVector From(A.X, A.Y, Ground->GetGroundZ(A.X, A.Y) + Lift);
+				const FVector To(B.X, B.Y, Ground->GetGroundZ(B.X, B.Y) + Lift);
+				TArray<FHitResult> Hits;
+				PathWorld->SweepMultiByChannel(Hits, From, To, FQuat::Identity, ECC_Pawn, Body, Query);
+				bool bFree = true;
+				for (const FHitResult& H : Hits)
+				{
+					const UPrimitiveComponent* Comp = H.GetComponent();
+					if (H.bBlockingHit && !Cast<APawn>(H.GetActor()) && Comp && Comp->GetCollisionObjectType() != ECC_Pawn)
+					{
+						bFree = false;
+						break;
+					}
+				}
+				StepCache.Add(Key, bFree);
+				return bFree;
+			};
+			TArray<double> Cost;
+			Cost.Init(TNumericLimits<double>::Max(), NX * NY);
+			TArray<int32> From;
+			From.Init(INDEX_NONE, NX * NY);
+			struct FOpen { double F; int32 Cell; bool operator<(const FOpen& O) const { return F < O.F; } };
+			TArray<FOpen> Open;
+			auto Heur = [&](int32 Cell) { return FVector2D::Distance(CellCenter(Cell % NX, Cell / NX), TargetCm); };
+			const int32 StartIndex = S.Y * NX + S.X;
+			Cost[StartIndex] = 0.0;
+			Open.HeapPush({ Heur(StartIndex), StartIndex });
+			int32 Goal = INDEX_NONE;
+			while (Open.Num() > 0)
+			{
+				FOpen Top;
+				Open.HeapPop(Top);
+				const int32 X = Top.Cell % NX;
+				const int32 Y = Top.Cell / NX;
+				if (Heur(Top.Cell) <= StopCm + 40.0)	// 段の合格（目標から StopCm + 50cm 以内）と同じ近さ。入口は壁ぎわなので、すぐ前のマスはふさがっていることがある
+				{
+					Goal = Top.Cell;
+					break;
+				}
+				for (int32 DY = -1; DY <= 1; ++DY)
+				{
+					for (int32 DX = -1; DX <= 1; ++DX)
+					{
+						const int32 X2 = X + DX;
+						const int32 Y2 = Y + DY;
+						if ((DX == 0 && DY == 0) || X2 < 0 || Y2 < 0 || X2 >= NX || Y2 >= NY || Blocked[Y2 * NX + X2])
+						{
+							continue;
+						}
+						if (DX != 0 && DY != 0 && (Blocked[Y * NX + X2] || Blocked[Y2 * NX + X]))
+						{
+							continue;	// 角をすり抜けない
+						}
+						const int32 Next = Y2 * NX + X2;
+						if (!CanStep(X, Y, X2, Y2))
+						{
+							continue;
+						}
+						const double NewCost = Cost[Top.Cell] + ((DX != 0 && DY != 0) ? 1.4142 : 1.0) * CellCm;
+						if (NewCost < Cost[Next])
+						{
+							Cost[Next] = NewCost;
+							From[Next] = Top.Cell;
+							Open.HeapPush({ NewCost + Heur(Next), Next });
+						}
+					}
+				}
+			}
+			if (Goal == INDEX_NONE)
+			{
+				// 訳を見分けるため、通れないマスの割合と、主人公（S）と目標（G）のまわりの地図（2m 刻み、# が通れない）を記録へ書く。
+				int32 BlockedCount = 0;
+				for (const uint8 B : Blocked)
+				{
+					BlockedCount += B;
+				}
+				WalkPathNote = FString::Printf(TEXT("建物を避ける道が見つからない（通れないマス %d / %d）"), BlockedCount, NX * NY);
+				const FIntPoint G = CellOf(TargetCm);
+				UE_LOG(LogEvsGame, Display, TEXT("遊びの試験：道探しの地図（行が北→南、列が西→東、2m 刻み）S=%d,%d G=%d,%d"), S.X, S.Y, G.X, G.Y);
+				for (int32 X = NX - 1; X >= 0; X -= 2)
+				{
+					FString Row;
+					for (int32 Y = 0; Y < NY; Y += 2)
+					{
+						const bool bS = FMath::Abs(X - S.X) <= 1 && FMath::Abs(Y - S.Y) <= 1;
+						const bool bG = FMath::Abs(X - G.X) <= 1 && FMath::Abs(Y - G.Y) <= 1;
+						Row.AppendChar(bS ? TEXT('S') : (bG ? TEXT('G') : (Blocked[Y * NX + X] ? TEXT('#') : TEXT('.'))));
+					}
+					UE_LOG(LogEvsGame, Display, TEXT("道探し|%s"), *Row);
+				}
+				return;
+			}
+			TArray<FVector2D> Cells;
+			for (int32 Cell = Goal; Cell != INDEX_NONE; Cell = From[Cell])
+			{
+				Cells.Add(CellCenter(Cell % NX, Cell / NX));
+			}
+			Algo::Reverse(Cells);
+			for (int32 Step = 1; Step < Cells.Num(); ++Step)
+			{
+				WalkPath.Add(Cells[Step]);
+			}
+			WalkPathNote = FString::Printf(TEXT("道の点 %d"), WalkPath.Num());
+		}
+
 		bool WalkTowards(const FVector2D& TargetCm, double StopCm)
 		{
 			const FVector2D Delta = TargetCm - HeroPos();
@@ -579,9 +777,19 @@ namespace
 				}
 				return true;
 			}
-			FVector2D Dir = Delta.GetSafeNormal();
-			// 試験の歩き方は道を探さない。箱や仲間に引っかかって 1 秒で 30cm も進まなければ、
-			// 行きたい向きの横へ 1 秒歩いてよける（2 回続けて引っかかったら反対の横へ）。人が遊ぶときに回り込むのと同じ。
+			if (bWalkPathAllowed && !bWalkPathTried && Delta.Size() < 6000.0)
+			{
+				PlanWalkPath(TargetCm, StopCm);
+				DetourUntil = 0.0;	// 道が見つかったら、よけるのをやめて道に沿う
+			}
+			// 道の点に近づいたら次の点へ。点が尽きたら目標へまっすぐ。
+			while (WalkPath.Num() > 0 && FVector2D::Distance(HeroPos(), WalkPath[0]) < 70.0)
+			{
+				WalkPath.RemoveAt(0);
+			}
+			FVector2D Dir = (WalkPath.Num() > 0 ? WalkPath[0] - HeroPos() : Delta).GetSafeNormal();
+			// 試験の歩き方は、はじめは道を探さずまっすぐ歩く。箱や仲間に引っかかって 1 秒で 30cm も進まなければ、
+			// 行きたい向きの横へ 1 秒歩いてよける（2 回続けて引っかかったら反対の横へ）。人が遊ぶときに回り込むのと同じ。近い目標へは、初めから上の道探しの道に沿う。
 			const double Now = FPlatformTime::Seconds();
 			if (Now < DetourUntil)
 			{
@@ -638,7 +846,7 @@ namespace
 		{
 			FPlayStep Step;
 			Step.Label = Label;
-			Step.Begin = [this]() { ResetWalk(); };
+			Step.Begin = [this]() { ResetWalk(); bWalkPathAllowed = true; };
 			Step.Update = [this, TargetCm, StopCm](double) { return WalkTowards(TargetCm(), StopCm); };
 			Step.Check = [this, TargetCm, StopCm](FString& Detail)
 			{
@@ -653,6 +861,41 @@ namespace
 					Detail += FString::Printf(TEXT("・主人公 (%.0f, %.0f)・倒れている %d・速さ %.0f・マウスの歩き %d・会話の窓 %d・移動を受けない %d・向き %.0f 度"),
 						HeroPos().X, HeroPos().Y, H && H->IsDown(), H ? H->GetVelocity().Size2D() : -1.0, C && C->HasMouseWalk(), GM && GM->IsDialogueOpen(),
 						PC() && PC()->IsMoveInputIgnored(), ControlYaw());
+					if (!WalkPathNote.IsEmpty())
+					{
+						Detail += FString::Printf(TEXT("・道探し：%s（残りの点 %d）"), *WalkPathNote, WalkPath.Num());
+						// 行く手をふさいでいる物：主人公の体の形を、次の道の点（無ければ目標）へ 3m 滑らせて、最初に当たった物を書く。
+						if (H && GetWorld())
+						{
+							const FVector2D Next = WalkPath.Num() > 0 ? WalkPath[0] : TargetCm();
+							const FVector From = H->GetActorLocation();
+							const FVector2D Way = (Next - FVector2D(From.X, From.Y)).GetSafeNormal();
+							FHitResult Hit;
+							FCollisionQueryParams Q(SCENE_QUERY_STAT(EvsPlayTestBlocker), false, H);
+							const UCapsuleComponent* Capsule = H->GetCapsuleComponent();
+							const FCollisionShape Shape = Capsule ? Capsule->GetCollisionShape() : FCollisionShape::MakeCapsule(35.f, 90.f);
+							if (GetWorld()->SweepSingleByChannel(Hit, From, From + FVector(Way.X, Way.Y, 0.0) * 300.0, FQuat::Identity, ECC_Pawn, Shape, Q))
+							{
+								const AActor* A = Hit.GetActor();
+								Detail += FString::Printf(TEXT("・行く手の物 %s（%s・%s）%.0fcm 先・当たった面の傾き %.0f 度"),
+									A ? *A->GetName() : TEXT("-"), A ? *A->GetClass()->GetName() : TEXT("-"),
+									Hit.Component.IsValid() ? *Hit.Component->GetName() : TEXT("-"), Hit.Distance,
+									FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Hit.ImpactNormal.Z, -1.0, 1.0))));
+								// 形と高さ：当たった所の高さ、主人公の足元、地面の高さの関数の値、当たった物の形と大きさ。
+								const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+								const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Hit.Component.Get());
+								const FBox B = Hit.Component.IsValid() ? Hit.Component->Bounds.GetBox() : FBox(ForceInit);
+								Detail += FString::Printf(TEXT("・当たった高さ %.0f・足元 %.0f・地面の関数 %.0f・形 %s・大きさ (%.0f, %.0f, %.0f) 中心 (%.0f, %.0f, %.0f)"),
+									Hit.ImpactPoint.Z, From.Z - (Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.f), G ? G->GetGroundZ(From.X, From.Y) : -1.0,
+									SMC && SMC->GetStaticMesh() ? *SMC->GetStaticMesh()->GetName() : TEXT("-"),
+									B.GetSize().X, B.GetSize().Y, B.GetSize().Z, B.GetCenter().X, B.GetCenter().Y, B.GetCenter().Z);
+							}
+							else
+							{
+								Detail += TEXT("・行く手に当たる物は無い");
+							}
+						}
+					}
 				}
 				return Dist <= StopCm + 50.0;
 			};
@@ -783,6 +1026,10 @@ namespace
 		double DetourUntil = 0.0;
 		FVector2D DetourDir = FVector2D::ZeroVector;
 		int32 DetourCount = 0;	// マウスの段階で、入力を送ったフレームの数
+		TArray<FVector2D> WalkPath;	// 建物を回り込む道の点（cm）。PlanWalkPath が作る
+		bool bWalkPathTried = false;
+		bool bWalkPathAllowed = false;	// 目標が動かない段（WalkStep）だけ道を探す
+		FString WalkPathNote;	// 道を探した結果（着かなかったときの訳に出す）
 		double BattleSeenAt = -1.0;	// 戦闘の段階で、初めて戦闘中と分かった時刻（段階の始めからの秒）
 		bool bBattleShot = false;
 		double RunStart = 0.0;

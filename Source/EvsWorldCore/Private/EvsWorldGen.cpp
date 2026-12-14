@@ -74,8 +74,9 @@ namespace
 		return B1 * ((T2 - U) / (T2 - T1)) + B2 * ((U - T1) / (T2 - T1));
 	}
 
-	// G2 1〜3：制御点から中心線（5m 間隔）と水面の高さを作る。点が足りなければ false。
-	bool EvsRiverBuild(const FEvsRiverDef& Def, const FEvsTerrainSampler& BaseTerrain, FEvsGenRiver& Out)
+	// G2 1〜2：制御点から中心線（5m 間隔）と道のりを作る（水面は作らない）。点が足りなければ false。
+	// 町が川の岸を避けて建物を置くときも、同じ中心線を使う（EvsWorldGen::RiverCenterline）。
+	bool EvsRiverBuildLine(const FEvsRiverDef& Def, FEvsGenRiver& Out)
 	{
 		TArray<FVector2D> Control;
 		for (const FVector2D& Point : Def.Points)
@@ -120,6 +121,7 @@ namespace
 		Out.Name = Def.Name;
 		Out.WidthM = Def.WidthM;
 		Out.DepthM = Def.DepthM;
+		Out.bDry = Def.Dry;
 		const int32 Whole = FMath::FloorToInt32(Total / EvsWorldGen::RiverSpacingM);
 		int32 Cursor = 0;
 		auto AddAt = [&](double S)
@@ -140,6 +142,16 @@ namespace
 		if (Total - Whole * EvsWorldGen::RiverSpacingM > 1.0e-6)
 		{
 			AddAt(Total);
+		}
+		return true;
+	}
+
+	// G2 1〜3：制御点から中心線（5m 間隔）と水面の高さを作る。点が足りなければ false。
+	bool EvsRiverBuild(const FEvsRiverDef& Def, const FEvsTerrainSampler& BaseTerrain, FEvsGenRiver& Out)
+	{
+		if (!EvsRiverBuildLine(Def, Out))
+		{
+			return false;
 		}
 		// 水面：上流から順に、前の点より上がらず、基本地形より 1.0m 低い。
 		double MaxCut = 0.0;
@@ -640,6 +652,18 @@ double FEvsGenTerrain::HeightBeforeBuildingPads(double X, double Y) const
 }
 
 // ---------------- EvsWorldGen ----------------
+
+bool EvsWorldGen::RiverCenterline(const FEvsRiverDef& River, TArray<FVector2D>& OutPointsM)
+{
+	FEvsGenRiver Line;
+	if (!EvsRiverBuildLine(River, Line))
+	{
+		OutPointsM.Reset();
+		return false;
+	}
+	OutPointsM = MoveTemp(Line.PointsM);
+	return true;
+}
 
 bool EvsWorldGen::ParseBuildingType(const FString& Name, EEvsBuildingType& OutType)
 {
@@ -2085,6 +2109,57 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 				}
 			}
 		}
+
+		// 町を横切る川（riverCrossings）の橋：町の中心にいちばん近い川の中心線の点に、川と直交する橋を 1 本架ける（DEC-314）。
+		// 町の街路が南岸と北岸を行き来できるようにする暫定の形で、街路の線形そのものは橋へ寄せない【暫定】。幅は支道と同じ 5m。
+		for (const FEvsTownDef* TownPtr : Towns)
+		{
+			for (const FString& RiverId : TownPtr->RiverCrossings)
+			{
+				const FEvsGenRiver* River = Plan.Rivers.FindByPredicate([&RiverId](const FEvsGenRiver& R) { return R.RiverId == RiverId; });
+				if (!River || River->PointsM.Num() < 2)
+				{
+					continue;
+				}
+				int32 Nearest = 0;
+				double Best = TNumericLimits<double>::Max();
+				for (int32 I = 0; I < River->PointsM.Num(); ++I)
+				{
+					const double D = FVector2D::Distance(River->PointsM[I], TownPtr->Center);
+					if (D < Best)
+					{
+						Best = D;
+						Nearest = I;
+					}
+				}
+				const FVector2D Tangent = (River->PointsM[FMath::Min(Nearest + 1, River->PointsM.Num() - 1)] - River->PointsM[FMath::Max(Nearest - 1, 0)]).GetSafeNormal();
+				const FVector2D Dir(-Tangent.Y, Tangent.X);
+				const FVector2D Entry = River->PointsM[Nearest] - Dir * (River->WidthM * 0.5);
+				const FVector2D Exit = River->PointsM[Nearest] + Dir * (River->WidthM * 0.5);
+				FEvsGenBridge Bridge;
+				Bridge.Id = TownPtr->Id + TEXT("/") + River->RiverId;
+				Bridge.ConnectionId = TownPtr->Id;
+				Bridge.RiverId = River->RiverId;
+				Bridge.bTownStreet = true;
+				Bridge.StartM = Entry - Dir * BridgeAbutmentM;
+				Bridge.EndM = Exit + Dir * BridgeAbutmentM;
+				Bridge.WidthM = SubStreetWidthM;
+				Bridge.LengthM = River->WidthM + 2.0 * BridgeAbutmentM;
+				double WaterMax = -TNumericLimits<double>::Max();
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Bridge.LengthM));
+				for (int32 Step = 0; Step <= Steps; ++Step)
+				{
+					double Surface = 0.0;
+					EvsRiverNearest(*River, FMath::Lerp(Bridge.StartM, Bridge.EndM, static_cast<double>(Step) / Steps), Surface);
+					WaterMax = FMath::Max(WaterMax, Surface);
+				}
+				Bridge.WaterMaxM = WaterMax;
+				Bridge.DeckHeightM = FMath::Max(
+					FMath::Max(Terrain.HeightM(Bridge.StartM.X, Bridge.StartM.Y), Terrain.HeightM(Bridge.EndM.X, Bridge.EndM.Y)),
+					WaterMax + BridgeClearanceM);
+				Plan.Bridges.Add(MoveTemp(Bridge));
+			}
+		}
 	}
 
 	// 街道の縦断（G6 の線形の仕上げ 3）。高さは川を掘る前の地面（基本地形 → 町のならし。経路探索の費用格子と同じ）から取る。
@@ -2160,7 +2235,7 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	// 川と橋は、ある世界だけ書く（持たない世界の計画ハッシュは、川を足す前と変わらない）。
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
-		Text += FString::Printf(TEXT("R|%s|%lld|%lld|%d"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num());
+		Text += FString::Printf(TEXT("R|%s|%lld|%lld|%d%s"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), River.bDry ? TEXT("|dry") : TEXT(""));	// 干上がった川だけ印を足す（普通の川のハッシュは変えない）
 		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
 		{
 			Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
@@ -2251,7 +2326,7 @@ FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& 
 		{
 			continue;
 		}
-		Text += FString::Printf(TEXT("R|%s|%lld|%lld"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM));
+		Text += FString::Printf(TEXT("R|%s|%lld|%lld%s"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), River.bDry ? TEXT("|dry") : TEXT(""));
 		for (int32 I = 0; I < River.PointsM.Num(); ++I) { Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[I].X), Mm(River.PointsM[I].Y), Mm(River.SurfaceM[I])); }
 		Text += TEXT("\n");
 	}
@@ -2355,7 +2430,7 @@ TMap<FString, FString> EvsWorldGen::ActorInputHashes(const FEvsGenPlan& Plan, co
 	}
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
-		FString T = FString::Printf(TEXT("R|%lld|%lld|%d"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num());
+		FString T = FString::Printf(TEXT("R|%lld|%lld|%d%s"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), River.bDry ? TEXT("|dry") : TEXT(""));
 		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
 		{
 			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
@@ -2480,7 +2555,7 @@ TMap<FString, FString> EvsWorldGen::PlanHashParts(const FEvsGenPlan& Plan)
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
 		FString& T = Texts.FindOrAdd(TEXT("river:") + River.RiverId);
-		T += FString::Printf(TEXT("R|%lld|%lld|%d"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num());
+		T += FString::Printf(TEXT("R|%lld|%lld|%d%s"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), River.bDry ? TEXT("|dry") : TEXT(""));
 		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
 		{
 			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));

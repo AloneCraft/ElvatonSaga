@@ -331,6 +331,17 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		Views.Add(ObliqueView(TEXT("W1_Town"), TargetCm(Town.Center, 5.0), 320.0, 30.0, 180.0, 60.0f));
 	}
 
+	// (f) サイナス城下と、山崩れの湖へ続く川（DEC-314）。町と湖の中ほどを、南東の上空から斜めに。
+	if (const FEvsTownDef* Sinas = Doc.FindTown(TEXT("TWN-000801")))
+	{
+		const FVector2D Mid = (Sinas->Center + FVector2D(-686.0, -3196.0)) * 0.5;
+		Views.Add(ObliqueView(TEXT("W1_SinasRiver"), TargetCm(Mid, 0.0), 900.0, 40.0, 135.0, 60.0f));
+	}
+	else
+	{
+		AddWarning(TEXT("サイナス城下（TWN-000801）が無いので、川の画像を省いた"));
+	}
+
 	// 5. 撮って、画像ができて、真っ黒・真っ白でないことを確かめる。
 	for (const FShotView& View : Views)
 	{

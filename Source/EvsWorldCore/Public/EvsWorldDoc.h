@@ -73,6 +73,8 @@ struct EVSWORLDCORE_API FEvsRiverDef
 	UPROPERTY() double WidthM = 20.0;
 	UPROPERTY() double DepthM = 3.0;
 	UPROPERTY() TArray<FVector2D> Points;	// 上流から下流
+	// 干上がった川（水の無い川床）。川床の掘り下げは普通の川と同じで、水面を作らず、歩ける地面として扱う。JSON のキーは "dry"。false のときは書かない（既存の世界のファイルを変えないため）
+	UPROPERTY() bool Dry = false;	// UPROPERTY の bool は他の項目（AngleFixed・KeepTerrain）と同じく b を付けない名前にして、JSON のキーを "dry" にする
 };
 
 USTRUCT()
@@ -153,6 +155,9 @@ struct EVSWORLDCORE_API FEvsTownDef
 	UPROPERTY() TArray<FEvsGateDef> Gates;
 	UPROPERTY() TArray<FEvsStreetDef> Streets;
 	UPROPERTY() TArray<FEvsBuildingDef> Buildings;
+	// 町を横切ってよい川の ID。ここにある川は、町と川の距離の検査（CHK-03）を出さず、自動の建物は川の中心線から（川幅の半分 + 4m）以内に置かない。
+	// JSON のキーは "riverCrossings"。空なら書かない
+	UPROPERTY() TArray<FString> RiverCrossings;
 };
 
 USTRUCT()

@@ -1,5 +1,6 @@
 #include "EvsTownLayout.h"
 #include "EvsRng.h"
+#include "EvsWorldGen.h"
 
 // 町の街路と区画（G4）。仕様は 03_生成規則.md「G4 町の街路と区画」。
 // 乱数は EvsRng::Hash だけを使い、TMap の巡回順に結果を依存させない。
@@ -252,6 +253,8 @@ namespace
 		TArray<FEvsLayStreetGeo> Streets;
 		TArray<FEvsLayRect> Built;						// 置いた建物（余白なし）
 		TArray<TArray<FVector2D>> NoBuildPolys;			// 町座標へ直した noBuilding の範囲
+		TArray<TArray<FVector2D>> RiverKeepLines;		// 町座標へ直した、町を横切る川（riverCrossings）の中心線
+		TArray<double> RiverKeepDistM;					// 同じ並びの、中心線から底面までの最小の距離（川幅の半分 + 4m）
 
 		// 余白つきの底面を、この位置に置いてよいか。
 		// Slack は、他の建物との間に余分に空ける距離（置くときは 1cm。残すかどうかの確認では 0）。
@@ -299,6 +302,21 @@ namespace
 				if (EvsLayPolygonOverlapsRect(Poly, Rc))
 				{
 					return false;
+				}
+			}
+			// 町を横切る川：中心線から（川幅の半分 + 4m）以内に底面を置かない（DEC-314）。
+			{
+				const FEvsLayRect Footprint = EvsLayMakeRect(Center, YawDeg, Width, Depth, 0.0);
+				for (int32 K = 0; K < RiverKeepLines.Num(); ++K)
+				{
+					const TArray<FVector2D>& Line = RiverKeepLines[K];
+					for (int32 I = 0; I + 1 < Line.Num(); ++I)
+					{
+						if (EvsLaySegRectDist(Line[I], Line[I + 1], Footprint) < RiverKeepDistM[K])
+						{
+							return false;
+						}
+					}
 				}
 			}
 			// 街路。
@@ -1430,6 +1448,24 @@ static FEvsTownLayout EvsLayRun(const FEvsWorldDoc& Doc, const FEvsTownDef& Town
 			Poly.Add(EvsWorldDocOps::WorldToTown(Town, P));
 		}
 		Ctx.NoBuildPolys.Add(MoveTemp(Poly));
+	}
+
+	// 町を横切ってよい川（riverCrossings）の中心線を町座標へ。自動の建物はこの川の岸を避ける。
+	for (const FString& RiverId : Town.RiverCrossings)
+	{
+		const FEvsRiverDef* River = Doc.Sketch.Rivers.FindByPredicate([&RiverId](const FEvsRiverDef& R) { return R.Id == RiverId; });
+		TArray<FVector2D> WorldLine;
+		if (!River || !EvsWorldGen::RiverCenterline(*River, WorldLine))
+		{
+			continue;
+		}
+		TArray<FVector2D> LocalLine;
+		for (const FVector2D& P : WorldLine)
+		{
+			LocalLine.Add(EvsWorldDocOps::WorldToTown(Town, P));
+		}
+		Ctx.RiverKeepLines.Add(MoveTemp(LocalLine));
+		Ctx.RiverKeepDistM.Add(River->WidthM * 0.5 + EvsWorldGen::RiverCrossingKeepoutM);
 	}
 
 	// 街路と広場。
