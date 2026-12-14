@@ -75,7 +75,7 @@ bool FEvsTownDataLoadTest::RunTest(const FString& Parameters)
 	TArray<FString> Errors;
 	TestTrue(TEXT("実際のマスターデータが読める（towns.json の検査も通る）"), TnsLoad(Data, Errors));
 	TestEqual(TEXT("読み込みの誤りは無い"), Errors.Num(), 0);
-	TestEqual(TEXT("歩ける町は 27"), Data.Towns.Towns.Num(), 27);
+	TestEqual(TEXT("歩ける町は 28"), Data.Towns.Towns.Num(), 28);
 	TestEqual(TEXT("マジックギルドの生き返らせは 1 人 50"), Data.Towns.GuildRevivePrice, 50);
 
 	auto Count = [&Data](const TCHAR* Facility)
@@ -87,7 +87,7 @@ bool FEvsTownDataLoadTest::RunTest(const FString& Parameters)
 		}
 		return Number;
 	};
-	TestEqual(TEXT("宿は全 27 町"), Count(TEXT("Inn")), 27);
+	TestEqual(TEXT("宿は全 28 町"), Count(TEXT("Inn")), 28);
 	TestEqual(TEXT("神殿と魂の保管所は 8 町"), Count(TEXT("SoulVault")), 8);
 	TestEqual(TEXT("マジックギルドは 5 町"), Count(TEXT("Guild")), 5);
 	TestEqual(TEXT("雇い場は 3 町"), Count(TEXT("Recruiter")), 3);
@@ -221,13 +221,13 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("名前が「札 N」の世界では、仮の場面の施設がそのまま残る"), Result.Services.Num(), Scenario.Num());
 	}
 
-	// (2-2) 世界の町に名前が付いている：全 27 町が合い、仮の場面の施設は使わない。
+	// (2-2) 世界の町に名前が付いている：全 28 町が合い、仮の場面の施設は使わない。
 	for (const bool bTagNames : { false })
 	{
 		const FString Label = bTagNames ? TEXT("名前が「札 N」") : TEXT("名前が原作の名前");
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, bTagNames), StartTown, Scenario);
 		TestTrue(*(Label + TEXT("：町のデータを使う")), Result.bUseTownData);
-		TestEqual(*(Label + TEXT("：27 町が合う")), Result.MatchedTowns, 27);
+		TestEqual(*(Label + TEXT("：28 町が合う")), Result.MatchedTowns, 28);
 		TestEqual(*(Label + TEXT("：飛ばした町は 0")), Result.SkippedTowns, 0);
 		TestEqual(*(Label + TEXT("：警告は無い")), Result.Warnings.Num(), 0);
 		TestFalse(*(Label + TEXT("：仮の店（shop_a）は出さない")), Result.Services.ContainsByPredicate([](const FEvsServiceDef& S) { return S.Id == TEXT("shop_a") || S.Id == TEXT("inn_a") || S.Id == TEXT("recruit_a"); }));
@@ -253,7 +253,7 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		World.RemoveAll([](const EvsTownData::FTownRef& T) { return T.Name == TEXT("ドルフ") || T.Name == TEXT("ヴォルタ"); });
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
 		TestTrue(TEXT("一部が合わなくても、町のデータを使う"), Result.bUseTownData);
-		TestEqual(TEXT("合った町は 25（27 町から 2 町を除く）"), Result.MatchedTowns, 25);
+		TestEqual(TEXT("合った町は 26（28 町から 2 町を除く）"), Result.MatchedTowns, 26);
 		TestEqual(TEXT("飛ばした町は 2"), Result.SkippedTowns, 2);
 		TestEqual(TEXT("飛ばした町ごとに警告が 1 つ"), Result.Warnings.Num(), 2);
 		TestTrue(TEXT("警告が町の名前を示す"), TnsHasError(Result.Warnings, TEXT("ドルフ")) && TnsHasError(Result.Warnings, TEXT("ヴォルタ")));

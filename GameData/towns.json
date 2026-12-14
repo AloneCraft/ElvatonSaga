@@ -208,6 +208,9 @@
       "facilities": ["Inn", "ItemShop", "WeaponShop"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
       "weaponShop": ["eq_tetsu_tsurugi", "eq_hagane_tsurugi", "eq_hagane_yumi", "eq_tetsu_yoroi", "eq_hagane_yoroi", "eq_tetsu_kabuto", "eq_hagane_kabuto", "eq_hagane_tate", "eq_madou_manto", "eq_suisho_tsue"]
+    },
+    {
+      "tag": 60, "name": "ラゴン城", "innPrice": 50, "facilities": ["Inn"]
     }
   ]
 }

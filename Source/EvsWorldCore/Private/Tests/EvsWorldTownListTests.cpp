@@ -20,7 +20,7 @@ namespace
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / WorldId);
 	}
 
-	// 一覧の町の名前（28）。札の番号の順ではなく、名前だけ。
+	// 一覧の町の名前（29。ラゴン城は原作の地図に札が無く、DEC-307 で足した）。札の番号の順ではなく、名前だけ。
 	TArray<FString> WtnExpectedNames()
 	{
 		return {
@@ -28,7 +28,7 @@ namespace
 			TEXT("オルファン"), TEXT("ハダル"), TEXT("アルタ"), TEXT("サーラ"), TEXT("アーカサス城下"),
 			TEXT("ネレイア"), TEXT("ヴォルタ"), TEXT("カリュオン"), TEXT("アイスパレス"), TEXT("イシュ"), TEXT("シバイ"), TEXT("ラムルーン"), TEXT("トール"), TEXT("ガレリア"),
 			TEXT("ゾラ"), TEXT("ミレト"), TEXT("ヘスカ"), TEXT("ドロス島"), TEXT("ドルフ"),
-			TEXT("アッシュの村"), TEXT("ラバン城"),
+			TEXT("アッシュの村"), TEXT("ラバン城"), TEXT("ラゴン城"),
 		};
 	}
 
@@ -76,7 +76,7 @@ bool FEvsWtnW1ListTest::RunTest(const FString& Parameters)
 	Names.Sort();
 	TArray<FString> Expected = WtnExpectedNames();
 	Expected.Sort();
-	TestEqual(TEXT("町の数が一覧どおり（28）"), Names.Num(), 28);
+	TestEqual(TEXT("町の数が一覧どおり（29）"), Names.Num(), 29);
 	TestEqual(TEXT("町の数が名前の一覧と同じ"), Names.Num(), Expected.Num());
 	TestEqual(TEXT("町の名前の組が一覧どおり"), Names, Expected);
 
