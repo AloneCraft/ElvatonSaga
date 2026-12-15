@@ -21,6 +21,7 @@ namespace
 	const FName ChpCh02(TEXT("ch02"));
 	const FName ChpCh03(TEXT("ch03"));
 	const FName ChpCh04(TEXT("ch04"));
+	const FName ChpCh05(TEXT("ch05"));
 
 	double ChpCastleHalfDepthM() { return EvsWorldDocOps::BuildingSizeM(EEvsBuildingType::Castle).Y * 0.5; }
 
@@ -664,6 +665,32 @@ bool FEvsChapterStageTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("主人公の台詞で止まる"), Runner.Start(Event, Context, Who, Text) == EvsEvent::FRunner::EStop::Line && Who == EvsEvent::HeroSpeaker);
 	TestTrue(TEXT("送ると warp を伝えて終わる"), Runner.Continue(Context, Who, Text) == EvsEvent::FRunner::EStop::Finished && Warped == FName(TEXT("b")));
 
+	// 台本の camera（DEC-323）：次の台詞の前に地点を伝える。地点は相手の町の中心からのずれなので、町の無い相手には書けない。
+	{
+		FEvsEventDef Cam;
+		TArray<FEvsEventError> CamErrors;
+		const FString CamJson = TEXT("{ \"id\": \"ev_c\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ { \"camera\": \"-40,-35\" }, { \"say\": \"l1\", \"text\": \"回廊\" }, { \"camera\": \"hero\" }, { \"say\": \"l2\", \"text\": \"戻る\" } ] }");
+		TestTrue(TEXT("camera を読める"), EvsEvent::Parse(CamJson, TEXT("ev_c.event.json"), Cam, CamErrors) && Cam.Do.Num() == 4 && Cam.Do[0].Kind == EEvsEventCommand::Camera && Cam.Do[0].Text == TEXT("-40,-35"));
+		EvsEvent::FKnown CamKnown;
+		CamKnown.Talkers = { TEXT("a") };
+		TestFalse(TEXT("町の無い相手には地点のカメラを書けない"), EvsEvent::Validate({ Cam }, CamKnown, CamErrors));
+		CamKnown.TownTalkers = { TEXT("a") };
+		CamErrors.Reset();
+		TestTrue(TEXT("町のある相手なら通る"), EvsEvent::Validate({ Cam }, CamKnown, CamErrors));
+		FEvsEventDef CamBack;
+		TestTrue(TEXT("camera を書き出して読み直しても同じ"), EvsEvent::Parse(EvsEvent::ToJson(Cam), TEXT("ev_c.event.json"), CamBack, CamErrors) && EvsEvent::ToJson(CamBack) == EvsEvent::ToJson(Cam));
+		FEvsEventDef BadCam = Cam;
+		BadCam.Do[0].Text = TEXT("north");
+		CamErrors.Reset();
+		TestFalse(TEXT("形の違う地点は断る"), EvsEvent::Validate({ BadCam }, CamKnown, CamErrors));
+		TArray<FString> Shots;
+		EvsEvent::FContext CamContext;
+		CamContext.Camera = [&Shots](const FString& Spec) { Shots.Add(Spec); };
+		EvsEvent::FRunner CamRunner;
+		TestTrue(TEXT("最初の台詞の前に地点を伝える"), CamRunner.Start(Cam, CamContext, Who, Text) == EvsEvent::FRunner::EStop::Line && Text == TEXT("回廊") && Shots == TArray<FString>{ TEXT("-40,-35") });
+		TestTrue(TEXT("次の台詞の前に主人公へ戻す"), CamRunner.Continue(CamContext, Who, Text) == EvsEvent::FRunner::EStop::Line && Text == TEXT("戻る") && Shots.Num() == 2 && Shots[1] == TEXT("hero"));
+	}
+
 	// 話せる人の見た目：空か pin だけ。
 	TArray<FEvsTalkerDef> Talkers;
 	FEvsTalkerDef& Pin = Talkers.AddDefaulted_GetRef();
@@ -672,6 +699,8 @@ bool FEvsChapterStageTest::RunTest(const FString& Parameters)
 	Pin.Look = TEXT("pin");
 	TArray<FString> TalkerErrors;
 	TestTrue(TEXT("見た目 pin は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	Pin.Look = TEXT("well");
+	TestTrue(TEXT("見た目 well（共同井戸）は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
 	Pin.Look = TEXT("boat");
 	TestFalse(TEXT("知らない見た目は断る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
 	return true;
@@ -799,6 +828,118 @@ bool FEvsChapterFourFlowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("使いの話を聞くと章を終える"), Game.Update(Away), 1);
 	TestTrue(TEXT("ガレリアへ誘う"), Four->Steps[6].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("ガレリア")); }));
 	TestTrue(TEXT("終えたら「第 5 章へ続く」"), EvsChapter::HudLine(*Four, Game.Step).Contains(TEXT("第 5 章へ続く")));
+	return true;
+}
+
+// 第 5 章「昼の井戸に星がある」（DEC-323）：街道を旅してガレリアの市門へ → 使い → 共同井戸（昼）→ 神殿の係か坂の水運び。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterFiveFlowTest, "Evs.Game.Chapter.Five", ChpFlags)
+bool FEvsChapterFiveFlowTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	for (const FEvsEventError& E : Data.EventErrors)
+	{
+		AddError(E.ToString());
+	}
+	const FEvsChapterDef* Five = EvsChapter::Find(Data.Chapters, ChpCh05);
+	if (!TestNotNull(TEXT("第 5 章がある"), Five) || !TestEqual(TEXT("手順は 4 つ"), Five->Steps.Num(), 4))
+	{
+		return false;
+	}
+	TestEqual(TEXT("第 5 章の名前"), Five->Title, FString(TEXT("昼の井戸に星がある")));
+	TestTrue(TEXT("第 4 章の次は第 5 章"), EvsChapter::Next(Data.Chapters, ChpCh04) == Five);
+	TestEqual(TEXT("章の町はガレリア"), Five->Town, FString(TEXT("TWN-000008")));
+	TestFalse(TEXT("旅の間は時刻を止めない"), Five->FreezeTime);
+	// ガレリアの中心（世界の町のファイルから）。
+	FString TownText;
+	TSharedPtr<FJsonObject> TownJson;
+	const FString TownPath = FPaths::ProjectDir() / TEXT("WorldData/W1/towns/TWN-000008.json");
+	if (!TestTrue(TEXT("ガレリアの町のファイルを読める"), FFileHelper::LoadFileToString(TownText, *TownPath)
+		&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TownText), TownJson) && TownJson.IsValid()))
+	{
+		return false;
+	}
+	const TSharedPtr<FJsonObject> Center = TownJson->GetObjectField(TEXT("center"));
+	const FVector2D TownM(Center->GetNumberField(TEXT("x")), Center->GetNumberField(TEXT("y")));
+	FChpGame Game;
+	Game.Data = &Data;
+	Game.TownM = TownM;
+	Game.Chapter = ChpCh04;
+	Game.Step = 7;	// 第 4 章を終えたところ
+	TestTrue(TEXT("第 4 章の終わりには、サイナスに使いとノバンがいる"), Game.Present(TEXT("ch04_envoy")) && Game.Present(TEXT("ch04_noban")));
+	Game.Chapter = ChpCh05;
+	Game.Step = 0;
+	TestFalse(TEXT("第 5 章では、サイナスの使いとノバンはいない（ガレリアへ向かった）"), Game.Present(TEXT("ch04_envoy")) || Game.Present(TEXT("ch04_noban")));
+	TestTrue(TEXT("ガレリアの市門に使い、市場に井戸と井戸守とノバンがいる"), Game.Present(TEXT("ch05_envoy")) && Game.Present(TEXT("ch05_well")) && Game.Present(TEXT("ch05_wellkeeper")) && Game.Present(TEXT("ch05_noban")));
+	TestFalse(TEXT("神殿の係と坂の水運びは、まだいない"), Game.Present(TEXT("ch05_clerk")) || Game.Present(TEXT("ch05_carrier_slope")));
+	const FEvsTalkerDef* Well = Data.Scenario.Talkers.FindByPredicate([](const FEvsTalkerDef& T) { return T.Id == FName(TEXT("ch05_well")); });
+	TestTrue(TEXT("井戸は星の点のある井戸の見た目"), Well && Well->Look == FName(TEXT("well")));
+
+	// 5-1：街道を旅して、市門に着く。着くまでは進まない。
+	const FVector2D Away = TownM + FVector2D(-300.0, -300.0);
+	TestEqual(TEXT("市門の外では進まない"), Game.Update(Away), 0);
+	TestEqual(TEXT("市門に着く"), Game.Update(TownM + Five->Steps[0].Place), 1);
+	TestTrue(TEXT("着くと翌朝 7 時"), Five->Steps[0].NextDay && Five->Steps[0].SetHours == 7.0);
+	auto HasCamera = [](const FEvsChapterStepDef& Step) { return Step.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Camera.IsEmpty() && L.Camera != TEXT("hero"); }); };
+	auto EndsOnHero = [](const FEvsChapterStepDef& Step) { return Step.Scene.Num() > 0 && Step.Scene.Last().Camera == TEXT("hero"); };
+	TestTrue(TEXT("神殿の回廊と荷車をカメラで見せ、主人公へ戻す（5-1）"), HasCamera(Five->Steps[0]) && EndsOnHero(Five->Steps[0]));
+	TestTrue(TEXT("水運び「桶が通ります」"), Five->Steps[0].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("桶が通ります")); }));
+
+	// 5-2：使いに井戸の場所を聞く。先に井戸を調べても、手順は飛ばない。
+	const TArray<FString> EarlyWell = Game.Talk(TEXT("ch05_well"));
+	TestFalse(TEXT("使いの前は、井戸を調べたことにならない"), Game.Flags.Contains(TEXT("story.ch05_well")));
+	const TArray<FString> Envoy = Game.Talk(TEXT("ch05_envoy"));
+	TestTrue(TEXT("使い「星が出たのは、市場の下の共同井戸」"), Envoy.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("共同井戸")); }));
+	TestEqual(TEXT("使いに聞く"), Game.Update(Away), 1);
+
+	// 5-3：共同井戸を調べると昼の場面。汲み取りを止める。
+	Game.Talk(TEXT("ch05_well"));
+	TestEqual(TEXT("井戸を調べる"), Game.Update(Away), 1);
+	const FEvsChapterStepDef& WellStep = Five->Steps[2];
+	TestEqual(TEXT("昼になる"), WellStep.SetHours, 12.0);
+	TestTrue(TEXT("板をかざしても、縄で揺らしても、星が残る"), WellStep.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("板")); })
+		&& WellStep.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("縄")); }));
+	TestTrue(TEXT("ノバン「ここはひとまず止めましょう」"), WellStep.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ノバン") && L.Text.Contains(TEXT("止めましょう")); }));
+	TestFalse(TEXT("この章では、星のわけ（ゾーン・境目）を口にしない"), WellStep.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("ゾーン")) || L.Text.Contains(TEXT("境目")); }));
+	TestTrue(TEXT("井戸の場面はカメラで井戸を見せ、主人公へ戻す"), HasCamera(WellStep) && EndsOnHero(WellStep));
+	TestTrue(TEXT("汲み取りを止めたあと、井戸はそう言う"), Game.Talk(TEXT("ch05_well")).ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("止めてある")); }));
+
+	// 5-3A・5-3B：神殿の係か、坂の水運び。どちらか一方で章を終え、もう一方もあとで聞ける。
+	TestTrue(TEXT("神殿の係と坂の水運びが現れる"), Game.Present(TEXT("ch05_clerk")) && Game.Present(TEXT("ch05_carrier_slope")) && Game.Present(TEXT("ch05_helper")));
+	TestFalse(TEXT("井戸のそばのノバンと住民はいなくなる"), Game.Present(TEXT("ch05_noban")) || Game.Present(TEXT("ch05_resident")));
+	{
+		FChpGame Temple = Game;
+		const FEvsEventDef* Clerk = Data.FindEvent(TEXT("ch05_clerk"), TEXT("talk"));
+		TArray<FString> Shots;
+		EvsEvent::FContext C = Temple.Context();
+		C.Camera = [&Shots](const FString& Spec) { Shots.Add(Spec); };
+		EvsEvent::FRunner Runner;
+		FName Who;
+		FString Text;
+		TArray<FString> Lines;
+		for (EvsEvent::FRunner::EStop Stop = Clerk ? Runner.Start(*Clerk, C, Who, Text) : EvsEvent::FRunner::EStop::Finished; Stop == EvsEvent::FRunner::EStop::Line; Stop = Runner.Continue(C, Who, Text))
+		{
+			Lines.Add(Text);
+		}
+		TestTrue(TEXT("回廊から坂・井戸・神殿を見せ、主人公へ戻す"), Shots.Num() >= 3 && Shots.Last() == TEXT("hero"));
+		TestTrue(TEXT("係「地下への入口は、この階段です」"), Lines.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("地下への入口")); }));
+		TestEqual(TEXT("神殿を選ぶと章を終える"), Temple.Update(Away), 1);
+		TestTrue(TEXT("終えたら「第 6 章へ続く」"), EvsChapter::HudLine(*Five, Temple.Step).Contains(TEXT("第 6 章へ続く")));
+		TestTrue(TEXT("神殿のあとも坂の水運びに話せる"), Temple.Present(TEXT("ch05_carrier_slope")));
+		const TArray<FString> Slope = Temple.Talk(TEXT("ch05_carrier_slope"));
+		TestTrue(TEXT("あとからでも、坂を上れない人の話を聞ける"), Slope.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("坂を上れない人")); }));
+	}
+	{
+		FChpGame Town = Game;
+		const TArray<FString> Slope = Town.Talk(TEXT("ch05_carrier_slope"));
+		TestTrue(TEXT("主人公「その家を教えてくれ」"), Slope.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("その家を教えてくれ")); }));
+		TestEqual(TEXT("街を選んでも章を終える"), Town.Update(Away), 1);
+		TestTrue(TEXT("街のあとも神殿の係に話せる"), Town.Present(TEXT("ch05_clerk")));
+	}
 	return true;
 }
 

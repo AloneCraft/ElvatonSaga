@@ -1,0 +1,22 @@
+{
+  "id": "ev_ch05_carrier_slope",
+  "start": {
+    "by": ["talk"],
+    "who": "ch05_carrier_slope"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_carrier", "do": [
+          { "say": "l4", "text": "車が入れるところまで、一緒に見てくれると助かる。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "井戸を止めるなら、朝に上げた水を分け直さないと。" },
+          { "say": "l2", "who": "ch05_helper", "text": "歩ける人には取りに来てもらえます。下にも、坂を上れない人がいるんです。" },
+          { "say": "l3", "who": "hero", "text": "その家を教えてくれ。どこまで車が入れるか、一緒に見たい。" },
+          { "flag": "story.ch05_carrier" }
+        ] }
+      ]
+    }
+  ]
+}

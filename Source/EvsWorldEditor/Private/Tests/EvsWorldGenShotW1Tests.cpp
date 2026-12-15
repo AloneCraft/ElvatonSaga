@@ -333,6 +333,16 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		Views.Add(ObliqueView(TEXT("W1_Town"), TargetCm(Town.Center, 5.0), 320.0, 30.0, 180.0, 60.0f));
 	}
 
+	// (e2) ガレリアの南西：手置きの中央神殿・療養所と、市場の下の共同井戸のあたり（DEC-323）。北東の上空から斜めに。
+	if (const FEvsTownDef* Galeria = Doc.FindTown(TEXT("TWN-000008")))
+	{
+		Views.Add(ObliqueView(TEXT("W1_Galeria"), TargetCm(Galeria->Center + FVector2D(-36.0, -24.0), 0.0), 110.0, 40.0, 45.0, 60.0f));
+	}
+	else
+	{
+		AddError(TEXT("ガレリア（TWN-000008）が世界に無い"));
+	}
+
 	// (f) サイナス城下と、山崩れの湖へ続く川（DEC-314）。町と湖の中ほどを、南東の上空から斜めに。
 	if (const FEvsTownDef* Sinas = Doc.FindTown(TEXT("TWN-000801")))
 	{

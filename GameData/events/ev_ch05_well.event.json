@@ -1,0 +1,23 @@
+{
+  "id": "ev_ch05_well",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_well"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_well", "do": [
+          { "say": "l3", "text": "汲み取りは止めてある。水面の奥に、まだ星の点が見える。" }
+        ] },
+        { "when": "chapter:ch05.3", "do": [
+          { "say": "l1", "text": "井戸の縁に立った。昼の光の中で、水面の奥に小さな点が光っている。" },
+          { "flag": "story.ch05_well" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "市場の下の共同井戸。水面の奥に、小さな点が光っている。" }
+        ] }
+      ]
+    }
+  ]
+}

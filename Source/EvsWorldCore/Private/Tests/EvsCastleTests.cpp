@@ -3,6 +3,7 @@
 #include "Misc/Paths.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
+#include "EvsWalkGrid.h"
 #include "EvsWorldCheck.h"
 #include "EvsWorldEdit.h"
 
@@ -384,6 +385,114 @@ bool FEvsCastleW1RampTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("踊り場の奥端は背面の壁の手前"), HX - EvsCastle::CargoGateFromFrontM - EvsCastle::RampLandingBackM >= -HX + 1.0);
 	// 荷入れ口は城門（正面）と違う面にある（石段とは別の入口）。
 	TestTrue(TEXT("荷入れ口は城門の石段の幅の外"), Cargo.Y > EvsCastle::StairHalfWidthM + 1.0);
+	return true;
+}
+
+// 世界 W1 のガレリア（第 5 章の舞台）：手置きの「中央神殿」と「療養所」が計画に置かれ、検査の誤りにならない。
+// 物語の人の立ち位置（市門のそば・井戸・神殿の前・療養所の前・水運びの曲がり角・使いの立つ所）へ、市門から歩いて着ける。
+// サイナス城下の中心から、ガレリアの市門のそばへも歩いて着ける（街道でつながっている）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCastleW1GaleriaTest, "Evs.Core.Castle.W1Galeria", EvsCastleTestFlags)
+bool FEvsCastleW1GaleriaTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	if (!TestTrue(TEXT("ゲームの世界 W1 を読める"), CastleLoadW1(Doc, Plan)))
+	{
+		return false;
+	}
+	const FEvsTownDef* Galeria = Doc.FindTown(TEXT("TWN-000008"));
+	const FEvsTownDef* Sinas = Doc.FindTown(TEXT("TWN-000801"));
+	if (!TestNotNull(TEXT("ガレリアがある"), Galeria) || !TestNotNull(TEXT("サイナス城下がある"), Sinas))
+	{
+		return false;
+	}
+
+	// 1. 手置きの建物が 2 つあり、計画に置かれている。
+	TArray<FString> NewIds;
+	const FEvsBuildingDef* Temple = Galeria->Buildings.FindByPredicate([](const FEvsBuildingDef& B) { return B.Name == TEXT("中央神殿"); });
+	const FEvsBuildingDef* Clinic = Galeria->Buildings.FindByPredicate([](const FEvsBuildingDef& B) { return B.Name == TEXT("療養所"); });
+	if (TestNotNull(TEXT("「中央神殿」がある"), Temple))
+	{
+		TestTrue(TEXT("「中央神殿」は手置きの神殿"), Temple->Type == EEvsBuildingType::Temple && Temple->Placement == EEvsPlacement::Manual);
+		NewIds.Add(Temple->Id);
+	}
+	if (TestNotNull(TEXT("「療養所」がある"), Clinic))
+	{
+		TestTrue(TEXT("「療養所」は手置きの民家"), Clinic->Type == EEvsBuildingType::House && Clinic->Placement == EEvsPlacement::Manual);
+		NewIds.Add(Clinic->Id);
+	}
+	for (const FString& Id : NewIds)
+	{
+		TestTrue(FString::Printf(TEXT("%s が計画にある"), *Id), Plan.Buildings.ContainsByPredicate([&Id](const FEvsGenBuilding& B) { return B.Id == Id; }));
+	}
+	TestEqual(TEXT("置ききれなかった建物は無い"), Plan.Unplaced.FindRef(Galeria->Id), 0);
+
+	// 2. 検査の誤りにならない。
+	for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
+	{
+		if (Issue.Severity != EEvsCheckSeverity::Error)
+		{
+			continue;
+		}
+		for (const FString& Id : NewIds)
+		{
+			if (Issue.ToString().Contains(Id))
+			{
+				AddError(FString::Printf(TEXT("ガレリアの新しい建物に関する誤り：%s"), *Issue.ToString()));
+			}
+		}
+	}
+
+	// 3. 歩ける升目で、市門のそばから物語の立ち位置へ着ける。
+	const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, Plan);
+	const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Doc, Plan, Terrain);
+	const FVector2D GateLocal(36.0, -60.0);
+	FVector2D GateNear = EvsWorldDocOps::TownToWorld(*Galeria, GateLocal);
+	if (!Grid.IsWalkable(GateNear))
+	{
+		FVector2D Found;
+		if (TestTrue(TEXT("市門のそばの点の近くに歩ける所がある"), Grid.FindNearestWalkable(GateNear, 3, Found)))
+		{
+			AddInfo(FString::Printf(TEXT("市門のそば (36,-60) は歩けない。%.1fm 離れた所を使う"), FVector2D::Distance(GateNear, Found)));
+			GateNear = Found;
+		}
+	}
+	struct FSpot { const TCHAR* Name; FVector2D Local; };
+	const FSpot Spots[] = {
+		{ TEXT("共同井戸のそば"), FVector2D(-24.0, -16.0) },
+		{ TEXT("神殿の前"), FVector2D(-30.0, -26.0) },
+		{ TEXT("療養所の前"), FVector2D(-50.0, -16.0) },
+		{ TEXT("水運びの曲がり角"), FVector2D(-45.0, -12.0) },
+		{ TEXT("使いの立つ所"), FVector2D(30.0, -57.0) },
+	};
+	for (const FSpot& Spot : Spots)
+	{
+		FVector2D Target = EvsWorldDocOps::TownToWorld(*Galeria, Spot.Local);
+		if (!Grid.IsWalkable(Target))
+		{
+			FVector2D Found;
+			if (!Grid.FindNearestWalkable(Target, 3, Found))
+			{
+				AddError(FString::Printf(TEXT("%s (%.0f,%.0f) の 3m 以内に歩ける所が無い"), Spot.Name, Spot.Local.X, Spot.Local.Y));
+				continue;
+			}
+			AddInfo(FString::Printf(TEXT("%s (%.0f,%.0f) は歩けない。%.1fm 離れた所を使う"), Spot.Name, Spot.Local.X, Spot.Local.Y, FVector2D::Distance(Target, Found)));
+			Target = Found;
+		}
+		TestTrue(FString::Printf(TEXT("市門のそばから「%s」へ歩いて着ける"), Spot.Name), Grid.Reachable(GateNear, Target));
+	}
+
+	// 4. サイナス城下の中心付近から、ガレリアの市門のそばへ歩いて着ける。
+	FVector2D SinasStart = Sinas->Center;
+	if (!Grid.IsWalkable(SinasStart) && !Grid.FindNearestWalkable(SinasStart, 20, SinasStart))
+	{
+		AddError(TEXT("サイナス城下の中心の近くに歩ける所が無い"));
+	}
+	else
+	{
+		TestTrue(TEXT("サイナス城下の中心付近から、ガレリアの市門のそばへ歩いて着ける"), Grid.Reachable(SinasStart, GateNear));
+	}
 	return true;
 }
 

@@ -12,9 +12,10 @@
   "seed": 9,
   "buildingQuota":
   {
-    "House": 7,
+    "House": 8,
     "Shop": 2,
-    "Inn": 1
+    "Inn": 1,
+    "Temple": 1
   },
   "gates": [
     {
@@ -269,6 +270,44 @@
       {
         "x": -20,
         "y": 0
+      },
+      "localYawDeg": 0,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001656",
+      "name": "中央神殿",
+      "type": "Temple",
+      "placement": "Manual",
+      "localPos":
+      {
+        "x": -42,
+        "y": -38
+      },
+      "localYawDeg": 45,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001657",
+      "name": "療養所",
+      "type": "House",
+      "placement": "Manual",
+      "localPos":
+      {
+        "x": -56,
+        "y": -8
       },
       "localYawDeg": 0,
       "streetId": "",

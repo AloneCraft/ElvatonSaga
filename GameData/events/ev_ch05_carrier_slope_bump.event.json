@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch05_carrier_slope_bump",
+  "start": {
+    "by": ["bump"],
+    "who": "ch05_carrier_slope"
+  },
+  "do": [
+    { "say": "l1", "text": "おっと、荷台に気をつけて。" }
+  ]
+}

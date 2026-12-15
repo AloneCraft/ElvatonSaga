@@ -153,6 +153,45 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 		Avatar->SetVisibility(false);
 		Mesh->SetVisibility(true);
 	}
+	else if (Def.Look == TEXT("well"))
+	{
+		// 共同井戸（DEC-323）：石の井戸の縁と暗い水面。水面には、昼でも消えない星の点がある（脚本 5-2）。
+		AddActorWorldOffset(FVector(0.0, 0.0, -45.0));	// 縁の高さ 0.9m を地面から立てる（話せる人は地面 + 0.9m に置かれる）
+		HomeLocation = GetActorLocation();
+		if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+		{
+			Mesh->SetStaticMesh(Cylinder);
+			Mesh->SetWorldScale3D(FVector(1.6, 1.6, 0.9));
+		}
+		if (UMaterialInstanceDynamic* Stone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.45f, 0.43f, 0.40f)))
+		{
+			Mesh->SetMaterial(0, Stone);
+		}
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
+		auto AddPart = [this](const TCHAR* Shape, const FVector& OffsetCm, const FVector& Scale, const FLinearColor& Color)
+		{
+			UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+			Part->SetupAttachment(Mesh);
+			Part->SetUsingAbsoluteScale(true);
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
+			Part->RegisterComponent();
+			Part->SetWorldLocation(GetActorLocation() + OffsetCm);
+			Part->SetWorldScale3D(Scale);
+			if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
+			{
+				Part->SetMaterial(0, Material);
+			}
+		};
+		// 水面は縁の上端より 10cm 下。星の点は水面のすぐ上に 5 つ【仮】。
+		AddPart(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(0.0, 0.0, 35.0), FVector(1.35, 1.35, 0.02), FLinearColor(0.02f, 0.04f, 0.10f));
+		const FVector2D Stars[] = { { 20.0, 10.0 }, { -25.0, 18.0 }, { 5.0, -30.0 }, { -12.0, -8.0 }, { 32.0, -18.0 } };
+		for (const FVector2D& Star : Stars)
+		{
+			AddPart(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(Star.X, Star.Y, 37.0), FVector(0.06), FLinearColor(1.0f, 0.95f, 0.65f));
+		}
+	}
 }
 
 void AEvsTalker::SetFollowing(bool bInFollowing)
@@ -4316,6 +4355,13 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 			Self->PendingWarpTalker = TalkerId;	// 窓が閉じてから移す（窓が開いたまま離れると閉じてしまう）
 		}
 	};
+	Context.Camera = [Self](const FString& Spec)
+	{
+		if (Self.IsValid())
+		{
+			Self->EventCameraSpec = Spec;	// 次に窓へ出る台詞から、カメラを移す（DEC-323）
+		}
+	};
 	Context.AtChapter = [Self](FName Chapter, int32 StepNumber)
 	{
 		const UEvsProgressSubsystem* Progress = Self.IsValid() ? GetGameSubsystem<UEvsProgressSubsystem>(Self.Get()) : nullptr;
@@ -4597,15 +4643,26 @@ void AEvsGameMode::UpdateSceneCamera()
 	{
 		return;
 	}
-	// 場面の窓が閉じた（か、別の窓になった）ら、主人公へ戻す。
-	const bool bSceneOpen = Dialogue.IsOpen() && DialogueTalker.IsNone() && SceneCameraLines.Num() > 0;
-	if (!bSceneOpen)
+	auto ReturnToHero = [this, PC, HeroPawn]()
 	{
 		if (bSceneCameraAway)
 		{
 			PC->SetViewTargetWithBlend(HeroPawn, EvsSceneCamera::BlendSec, VTBlend_Cubic);
 			bSceneCameraAway = false;
 		}
+	};
+	// 場面の窓（相手のいない窓）：行ごとのカメラ（DEC-321）。
+	const bool bSceneOpen = Dialogue.IsOpen() && DialogueTalker.IsNone() && SceneCameraLines.Num() > 0;
+	// 会話の台本の窓：camera 命令で決めた地点（DEC-323）。台本が終わって窓が閉じたら消す。
+	const bool bEventCamera = Dialogue.IsOpen() && !DialogueTalker.IsNone() && !EventCameraSpec.IsEmpty();
+	if (!Dialogue.IsOpen() && !EventRunner.IsRunning())
+	{
+		EventCameraSpec.Reset();
+		AppliedEventCameraSpec.Reset();
+	}
+	if (!bSceneOpen && !bEventCamera)
+	{
+		ReturnToHero();
 		if (!Dialogue.IsOpen())
 		{
 			SceneCameraLines.Reset();
@@ -4613,24 +4670,45 @@ void AEvsGameMode::UpdateSceneCamera()
 		}
 		return;
 	}
-	if (Dialogue.Line == SceneCameraLine)
-	{
-		return;
-	}
-	SceneCameraLine = Dialogue.Line;
 	bool bHero = false;
-	FVector2D LocalM;
-	if (!EvsChapter::SceneCameraAt(SceneCameraLines, Dialogue.Line, bHero, LocalM))
+	FVector2D TargetM;
+	if (bSceneOpen)
 	{
-		return;	// この行まで、カメラの指定が無い（主人公のまま）
+		if (Dialogue.Line == SceneCameraLine)
+		{
+			return;
+		}
+		SceneCameraLine = Dialogue.Line;
+		FVector2D LocalM;
+		if (!EvsChapter::SceneCameraAt(SceneCameraLines, Dialogue.Line, bHero, LocalM))
+		{
+			return;	// この行まで、カメラの指定が無い（主人公のまま）
+		}
+		TargetM = SceneCameraTownM + LocalM;
+	}
+	else
+	{
+		if (EventCameraSpec == AppliedEventCameraSpec)
+		{
+			return;
+		}
+		AppliedEventCameraSpec = EventCameraSpec;
+		FVector2D LocalM;
+		FVector2D TownM;
+		if (!EvsChapter::ParseCamera(EventCameraSpec, bHero, LocalM))
+		{
+			return;	// 読み込みの確かめで落としている
+		}
+		if (!bHero && !GetTalkerTownCenterM(DialogueTalker, TownM))
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("カメラの地点の基準になる町が、話している相手 %s にありません"), *DialogueTalker.ToString());
+			return;
+		}
+		TargetM = TownM + LocalM;
 	}
 	if (bHero)
 	{
-		if (bSceneCameraAway)
-		{
-			PC->SetViewTargetWithBlend(HeroPawn, EvsSceneCamera::BlendSec, VTBlend_Cubic);
-			bSceneCameraAway = false;
-		}
+		ReturnToHero();
 		return;
 	}
 	if (!SceneCamera)
@@ -4649,7 +4727,6 @@ void AEvsGameMode::UpdateSceneCamera()
 		return;
 	}
 	// 地点を、南東の斜め上から見下ろす【仮】。地面の高さは歩く面の表から。
-	const FVector2D TargetM = SceneCameraTownM + LocalM;
 	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
 	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(TargetM.X * 100.0, TargetM.Y * 100.0) : HeroPawn->GetActorLocation().Z;
 	const FVector Target(TargetM.X * 100.0, TargetM.Y * 100.0, GroundCm + 150.0);
@@ -4657,6 +4734,19 @@ void AEvsGameMode::UpdateSceneCamera()
 	SceneCamera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
 	PC->SetViewTargetWithBlend(SceneCamera, EvsSceneCamera::BlendSec, VTBlend_Cubic);
 	bSceneCameraAway = true;
+}
+
+bool AEvsGameMode::GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsTalkerDef* Def = Master ? Master->Get().Scenario.Talkers.FindByPredicate([TalkerId](const FEvsTalkerDef& T) { return T.Id == TalkerId; }) : nullptr;
+	const EvsTravel::FTownSite* Town = Def && !Def->Town.IsEmpty() ? TravelTowns.FindByPredicate([Def](const EvsTravel::FTownSite& T) { return T.Id == FName(*Def->Town); }) : nullptr;
+	if (!Town)
+	{
+		return false;
+	}
+	OutM = Town->Center;
+	return true;
 }
 
 void AEvsGameMode::ApplyPendingWarp()
@@ -4764,6 +4854,20 @@ bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
 		return false;
 	}
 	const FEvsChapterDef* Chapter = EvsChapter::Find(Master->Get().Chapters, Progress->ChapterId);
+	// 終えた章のまま保存した物（その時は次の章が無かった）：あとで次の章を足したら、その最初の手順へ進める（DEC-323）。
+	if (Chapter && Progress->ChapterStep >= Chapter->Steps.Num())
+	{
+		if (const FEvsChapterDef* Later = EvsChapter::Next(Master->Get().Chapters, Chapter->Id))
+		{
+			Progress->ChapterId = Later->Id;
+			Progress->ChapterStep = 0;
+			if (UEvsNoticeSubsystem* LaterNotice = GetGameSubsystem<UEvsNoticeSubsystem>(this); LaterNotice && Later->Steps.Num() > 0)
+			{
+				LaterNotice->Post(FString::Printf(TEXT("第 %d 章「%s」　目的：%s"), Later->Number, *Later->Title, *Later->Steps[0].Goal));
+			}
+			return true;
+		}
+	}
 	if (!Chapter || !Chapter->Steps.IsValidIndex(Progress->ChapterStep))
 	{
 		return false;

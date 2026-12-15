@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch05_wellkeeper",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_wellkeeper"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_well", "do": [
+          { "say": "l2", "text": "汲むのは止めてます。神殿の調べが済むまでは。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "水を汲むのは待たせてます。縁に寄って、のぞいてみてください。" }
+        ] }
+      ]
+    }
+  ]
+}

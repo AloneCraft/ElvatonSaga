@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch05_helper",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_helper"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_carrier", "do": [
+          { "say": "l2", "text": "下の家は、あの角を曲がった先です。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "療養所は坂の上です。水運びの人と、水の配り先を相談しているところです。" }
+        ] }
+      ]
+    }
+  ]
+}

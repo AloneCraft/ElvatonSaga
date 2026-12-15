@@ -38,6 +38,7 @@ namespace
 		{ EEvsEventCommand::Offer, TEXT("依頼") },
 		{ EEvsEventCommand::Report, TEXT("報告") },
 		{ EEvsEventCommand::Warp, TEXT("場所を移す（渡し舟）") },
+		{ EEvsEventCommand::Camera, TEXT("カメラを動かす") },
 	};
 	const FLinearColor EvsEpErrorColor(1.f, 0.35f, 0.3f);
 
@@ -646,6 +647,10 @@ void SEvsEventPanel::RefreshDetails()
 	case EEvsEventCommand::Warp:
 		Note(TEXT("場所を移す：イベントが終わったら、主人公を選んだ人のそばの、水でない所へ移します（渡し舟。DEC-321）。"));
 		Field(TEXT("移す先の人"), MakePicker(Names(Model.GetTalkers()), C->Name.ToString(), [Commit](const FString& V) { Commit(EEvsEvField::Name, V); }));
+		break;
+	case EEvsEventCommand::Camera:
+		Note(TEXT("カメラを動かす：次の台詞から、カメラを地点へなめらかに移して見下ろします。地点は相手の町の中心からのずれ「x,y」（m。x が北・y が東）か、主人公へ戻す「hero」。イベントが終わると主人公へ戻ります（DEC-323）。"));
+		TextField(TEXT("地点"), EEvsEvField::Text, C->Text, false);
 		break;
 	}
 	Note(FString::Printf(TEXT("JSON の %d 行"), Row->Line));

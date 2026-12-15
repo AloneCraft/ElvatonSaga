@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch05_carrier_gate",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_carrier_gate"
+  },
+  "do": [
+    { "say": "l1", "text": "桶が通ります。道を半分、空けてください。" }
+  ]
+}

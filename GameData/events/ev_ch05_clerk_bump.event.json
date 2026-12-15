@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch05_clerk_bump",
+  "start": {
+    "by": ["bump"],
+    "who": "ch05_clerk"
+  },
+  "do": [
+    { "say": "l1", "text": "水路図をお探しなら、声をかけてください。" }
+  ]
+}

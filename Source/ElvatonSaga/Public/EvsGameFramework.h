@@ -627,6 +627,8 @@ public:
 	// 場面の行のカメラ（DEC-321）：窓の行が変わったら、その行のカメラへなめらかに移す。窓が閉じたら主人公へ戻す。主人公から毎フレーム。
 	void UpdateSceneCamera();
 	bool IsSceneCameraAway() const { return bSceneCameraAway; }
+	// 話せる人の町の中心（m）。町を持たない人なら false。
+	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
 	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水。DEC-321）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
 	void ApplyChapterWorldChanges();
 	// 主人公の名（仲間の一覧の主人公の名。名を明かす前は「主人公」）。
@@ -832,6 +834,8 @@ private:
 	FVector2D SceneCameraTownM = FVector2D::ZeroVector;
 	int32 SceneCameraLine = INDEX_NONE;
 	bool bSceneCameraAway = false;
+	FString EventCameraSpec;			// 会話の台本の camera 命令で決めた地点（DEC-323）
+	FString AppliedEventCameraSpec;		// いまカメラを向けている台本の地点
 	UPROPERTY() TObjectPtr<ACameraActor> SceneCamera;
 	// いま世界に当ててある変化（DEC-321）：変化 → 当てた形（真なら変えた形）。世界に無い変化は入れず、WorldChangeRetryAt を過ぎたら当て直す。
 	TMap<FString, bool> AppliedWorldChanges;

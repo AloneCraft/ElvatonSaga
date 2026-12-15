@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch05_noban_temple",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_noban_temple"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_temple", "do": [
+          { "say": "l2", "text": "地下への階段だ。下から確かめよう。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "係が古い水路図を持っているそうだ。" }
+        ] }
+      ]
+    }
+  ]
+}

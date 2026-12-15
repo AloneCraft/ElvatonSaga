@@ -220,6 +220,7 @@ namespace
 				{ TEXT("say"), EEvsEventCommand::Say }, { TEXT("if"), EEvsEventCommand::If }, { TEXT("flag"), EEvsEventCommand::Flag },
 				{ TEXT("unflag"), EEvsEventCommand::Unflag }, { TEXT("offer"), EEvsEventCommand::Offer }, { TEXT("report"), EEvsEventCommand::Report },
 				{ TEXT("choose"), EEvsEventCommand::Choose }, { TEXT("warp"), EEvsEventCommand::Warp },
+				{ TEXT("camera"), EEvsEventCommand::Camera },
 			};
 			// 種類ごとに書ける項目。
 			static const TMap<EEvsEventCommand, TArray<FString>> Allowed = {
@@ -231,6 +232,7 @@ namespace
 				{ EEvsEventCommand::Report, { TEXT("report"), TEXT("text") } },
 				{ EEvsEventCommand::Choose, { TEXT("choose") } },
 				{ EEvsEventCommand::Warp, { TEXT("warp") } },
+				{ EEvsEventCommand::Camera, { TEXT("camera") } },
 			};
 			const TSharedPtr<FJsonObject> Object = Value->AsObject();
 			// 項目の位置を、出てくる順に当てる（入れ子の命令の位置もずれないよう、全部の項目を順にたどる）。
@@ -266,7 +268,7 @@ namespace
 			}
 			if (KindCount != 1)
 			{
-				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
+				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp・camera）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
 				return false;
 			}
 			bool bOk = true;
@@ -296,6 +298,7 @@ namespace
 			{
 			case EEvsEventCommand::Say: Out.Id = FName(*Main); break;
 			case EEvsEventCommand::If: Out.Cond = Main; break;
+			case EEvsEventCommand::Camera: Out.Text = Main; break;
 			default: Out.Name = FName(*Main); break;
 			}
 			if (const TSharedPtr<FJsonValue> Who = Object->TryGetField(TEXT("who")))
@@ -624,6 +627,20 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 					Error(Event, C.Line, C.Column, FString::Printf(TEXT("移す先の話せる人「%s」がいません"), *C.Name.ToString()));
 				}
 				break;
+			case EEvsEventCommand::Camera:
+			{
+				bool bHero = false;
+				FVector2D LocalM;
+				if (!EvsChapter::ParseCamera(C.Text, bHero, LocalM))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("カメラ「%s」の形が違います（\"x,y\"：相手の町の中心からのずれ m か、\"hero\"）"), *C.Text));
+				}
+				else if (!bHero && !Known.TownTalkers.Contains(Event.Who))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("カメラの地点は相手の町の中心からのずれですが、相手「%s」に町（town）がありません"), *Event.Who.ToString()));
+				}
+				break;
+			}
 			}
 			if ((C.Kind == EEvsEventCommand::Offer || C.Kind == EEvsEventCommand::Report) && C.Text.Len() > 0 && C.Text.TrimStartAndEnd().IsEmpty())
 			{
@@ -729,6 +746,7 @@ namespace
 		case EEvsEventCommand::Report: return TEXT("report");
 		case EEvsEventCommand::Choose: return TEXT("choose");
 		case EEvsEventCommand::Warp: return TEXT("warp");
+		case EEvsEventCommand::Camera: return TEXT("camera");
 		}
 		return TEXT("say");
 	}
@@ -770,7 +788,7 @@ namespace
 		TArray<TPair<FString, FString>> Scalars;
 		TArray<TPair<FString, const TArray<FEvsEventCommand>*>> Blocks;
 		auto NameText = [](FName Name) { return Name.IsNone() ? FString() : Name.ToString(); };
-		const FString Main = C.Kind == EEvsEventCommand::Say ? NameText(C.Id) : C.Kind == EEvsEventCommand::If ? C.Cond : NameText(C.Name);
+		const FString Main = C.Kind == EEvsEventCommand::Say ? NameText(C.Id) : C.Kind == EEvsEventCommand::If ? C.Cond : C.Kind == EEvsEventCommand::Camera ? C.Text : NameText(C.Name);
 		Scalars.Add({ EvsEvKindKey(C.Kind), EvsEvQuote(Main) });
 		if (C.Kind == EEvsEventCommand::Say && !C.Who.IsNone())
 		{
@@ -1001,6 +1019,9 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 			break;
 		case EEvsEventCommand::Warp:
 			if (Context.Warp) { Context.Warp(C.Name); }
+			break;
+		case EEvsEventCommand::Camera:
+			if (Context.Camera) { Context.Camera(C.Text); }
 			break;
 		case EEvsEventCommand::Report:
 		{

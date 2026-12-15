@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch05_noban",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_noban"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_well", "do": [
+          { "say": "l2", "text": "神殿か、水運びか。どちらから話を聞こう。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "昼なのに星が見えるという。まずは井戸をのぞいてみよう。" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -1131,7 +1131,8 @@
         "y": -91.5
       },
       "town": "TWN-000801",
-      "from": "chapter:ch04.6"
+      "from": "chapter:ch04.6",
+      "until": "chapter:ch05.1"
     },
     {
       "id": "ch04_envoy",
@@ -1141,7 +1142,112 @@
         "y": -95
       },
       "town": "TWN-000801",
-      "from": "chapter:ch04.7"
+      "from": "chapter:ch04.7",
+      "until": "chapter:ch05.1"
+    },
+    {
+      "id": "ch05_envoy",
+      "name": "中央神殿の使い",
+      "location": {
+        "x": 30,
+        "y": -57
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.1"
+    },
+    {
+      "id": "ch05_carrier_gate",
+      "name": "水運びの先頭",
+      "location": {
+        "x": 22,
+        "y": -44
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.1",
+      "until": "chapter:ch05.3"
+    },
+    {
+      "id": "ch05_well",
+      "name": "共同井戸",
+      "location": {
+        "x": -24,
+        "y": -16
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.1",
+      "look": "well"
+    },
+    {
+      "id": "ch05_wellkeeper",
+      "name": "井戸守",
+      "location": {
+        "x": -24,
+        "y": -12.5
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.1"
+    },
+    {
+      "id": "ch05_resident",
+      "name": "住民",
+      "location": {
+        "x": -27.5,
+        "y": -14
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.1",
+      "until": "chapter:ch05.4"
+    },
+    {
+      "id": "ch05_noban",
+      "name": "ノバン",
+      "location": {
+        "x": -20.5,
+        "y": -17
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.1",
+      "until": "chapter:ch05.4"
+    },
+    {
+      "id": "ch05_clerk",
+      "name": "神殿の係",
+      "location": {
+        "x": -30,
+        "y": -26
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.4"
+    },
+    {
+      "id": "ch05_noban_temple",
+      "name": "ノバン",
+      "location": {
+        "x": -27.5,
+        "y": -23.5
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.4"
+    },
+    {
+      "id": "ch05_carrier_slope",
+      "name": "水運びの先頭",
+      "location": {
+        "x": -45,
+        "y": -12
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.4"
+    },
+    {
+      "id": "ch05_helper",
+      "name": "療養所の手伝い",
+      "location": {
+        "x": -48,
+        "y": -15
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch05.4"
     }
   ],
   "dungeons": [

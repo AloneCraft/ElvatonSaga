@@ -17,6 +17,7 @@ enum class EEvsEventCommand : uint8
 	Report,	// クエストの報告（報酬を渡し、お礼の台詞を出す）
 	Choose,	// 場合の並び（when と do の組）を上から見て、最初に当てはまる塊だけを行う。どれも当てはまらなければ else（DEC-294）
 	Warp,	// イベントが終わったら、主人公を話せる人（Name）のそばへ移す（渡し舟。DEC-321）
+	Camera,	// 次の台詞から、カメラを地点へ移す（Text が "x,y"：相手の町の中心からのずれ m。"hero" で主人公へ戻す。DEC-323）
 };
 
 struct ELVATONSAGA_API FEvsEventCommand
@@ -24,7 +25,7 @@ struct ELVATONSAGA_API FEvsEventCommand
 	EEvsEventCommand Kind = EEvsEventCommand::Say;
 	FName Id;			// say：台詞の ID
 	FName Who;			// say：話す人（省くとイベントの相手。"hero" は主人公）
-	FString Text;		// say：本文。report・offer：省けば決まった文
+	FString Text;		// say：本文。report・offer：省けば決まった文。camera：地点（"x,y" か "hero"）
 	FString Cond;		// if：条件
 	FName Name;			// flag・unflag：印。offer・report：クエスト。warp：移す先の話せる人
 	TArray<FEvsEventCommand> Then;	// if の then、offer の accepted
@@ -68,6 +69,7 @@ namespace EvsEvent
 		TMap<FName, FName> QuestGivers;	// クエスト → 依頼人
 		TMap<FName, int32> Chapters;		// 章 → 手順の数（条件 chapter:<章>.<番号> を確かめる）
 		TSet<FName> StoryFlags;				// イベントのほかに立つ物語の印（章の筋の手順の印。DEC-320）
+		TSet<FName> TownTalkers;			// 町を持つ話せる人（カメラの命令は、相手の町の中心を基準にする。DEC-323）
 	};
 	// 全部のイベントを一緒に確かめる（中身と指す先）：ID の重なり・同じ人に話しかけのイベントが二つ・台詞の ID の重なり・空の本文・
 	// 塊の無い if・知らない条件・立たない印・無い人・無いクエスト・依頼人の違う依頼と報告。誤りがあれば false。
@@ -113,6 +115,7 @@ namespace EvsEvent
 		TFunction<bool(FName, FString&)> Offer;		// 依頼の画面を開く。窓に出す文（題と説明）を返す
 		TFunction<bool(FName, int32)> AtChapter;	// 章の手順まで来ているか（条件 chapter:<章>.<番号>。DEC-318）
 		TFunction<void(FName)> Warp;				// イベントが終わったら、主人公をこの話せる人のそばへ移す（DEC-321）
+		TFunction<void(const FString&)> Camera;		// 次の台詞から、カメラを地点へ移す（"x,y" か "hero"。DEC-323）
 	};
 
 	// 命令を上から進める。台詞・依頼に来たら止まる。

@@ -267,6 +267,7 @@ TArray<FEvsEvRow> FEvsEventEditModel::BuildRows() const
 		case EEvsEventCommand::Offer: return FString::Printf(TEXT("依頼：%s%s"), *QuestTitle(C.Name), C.Text.IsEmpty() ? TEXT("") : *(TEXT("「") + EvsEdShort(C.Text, 20) + TEXT("」")));
 		case EEvsEventCommand::Report: return FString::Printf(TEXT("報告：%s"), *QuestTitle(C.Name));
 		case EEvsEventCommand::Warp: return FString::Printf(TEXT("終わったら %s のそばへ移す"), *TalkerName(C.Name));
+		case EEvsEventCommand::Camera: return C.Text == TEXT("hero") ? FString(TEXT("カメラを主人公へ戻す")) : FString::Printf(TEXT("カメラを町の (%s) m へ移す"), *C.Text);
 		}
 		return FString();
 	};
@@ -405,6 +406,9 @@ bool FEvsEventEditModel::Insert(const FEvsEvRow& Row, EEvsEventCommand Kind, FEv
 	case EEvsEventCommand::Flag:
 	case EEvsEventCommand::Unflag:
 		New.Name = TEXT("story.");
+		break;
+	case EEvsEventCommand::Camera:
+		New.Text = TEXT("hero");
 		break;
 	case EEvsEventCommand::Warp:
 	{
@@ -636,7 +640,7 @@ bool FEvsEventEditModel::SetField(const FEvsEvPath& Path, EEvsEvField Field, con
 		C->Who = Trimmed.IsEmpty() ? NAME_None : FName(*Trimmed);
 		break;
 	case EEvsEvField::Text:
-		if (!bSay && !bQuest) { OutMessage = TEXT("本文は台詞・依頼・報告にだけあります"); return false; }
+		if (!bSay && !bQuest && C->Kind != EEvsEventCommand::Camera) { OutMessage = TEXT("本文は台詞・依頼・報告（とカメラの地点）にだけあります"); return false; }
 		C->Text = Trimmed.Replace(TEXT("\r\n"), TEXT("\n"));
 		break;
 	case EEvsEvField::Cond:

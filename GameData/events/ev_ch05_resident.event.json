@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch05_resident",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_resident"
+  },
+  "do": [
+    { "say": "l1", "text": "今朝は、いつもの水で顔を洗ったんですけどね。" }
+  ]
+}

@@ -469,6 +469,10 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
 	{
 		Known.Talkers.Add(Talker.Id);
+		if (!Talker.Town.IsEmpty())
+		{
+			Known.TownTalkers.Add(Talker.Id);
+		}
 	}
 	for (const FEvsQuestDef& Quest : Quests)
 	{

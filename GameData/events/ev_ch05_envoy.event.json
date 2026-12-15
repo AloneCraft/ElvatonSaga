@@ -1,0 +1,21 @@
+{
+  "id": "ev_ch05_envoy",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_envoy"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_envoy", "do": [
+          { "say": "l3", "text": "井戸は市場の下です。神殿の鐘が聞こえる方へ下りてください。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "あの回廊の内側が中央神殿です。" },
+          { "say": "l2", "text": "星が出たのは、市場の下の共同井戸です。" },
+          { "flag": "story.ch05_envoy" }
+        ] }
+      ]
+    }
+  ]
+}
