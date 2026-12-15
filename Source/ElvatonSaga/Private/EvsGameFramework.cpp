@@ -196,7 +196,7 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 			}
 		}
 	}
-	else if (Def.Look == TEXT("well"))
+	else if (Def.Look == TEXT("well") || Def.Look == TEXT("wellclear"))
 	{
 		// 共同井戸（DEC-323）：石の井戸の縁と暗い水面。水面には、昼でも消えない星の点がある（脚本 5-2）。
 		AddActorWorldOffset(FVector(0.0, 0.0, -45.0));	// 縁の高さ 0.9m を地面から立てる（話せる人は地面 + 0.9m に置かれる）
@@ -229,9 +229,14 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 		};
 		// 水面は縁の上端より 10cm 下。星の点は水面のすぐ上に 5 つ【仮】。
 		AddPart(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(0.0, 0.0, 35.0), FVector(1.35, 1.35, 0.02), FLinearColor(0.02f, 0.04f, 0.10f));
+		// 星の無い井戸（wellclear。第 8 章の後、地下の境目が閉じた。DEC-326）は、水面だけ。
 		const FVector2D Stars[] = { { 20.0, 10.0 }, { -25.0, 18.0 }, { 5.0, -30.0 }, { -12.0, -8.0 }, { 32.0, -18.0 } };
 		for (const FVector2D& Star : Stars)
 		{
+			if (Def.Look == TEXT("wellclear"))
+			{
+				break;
+			}
 			AddPart(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(Star.X, Star.Y, 37.0), FVector(0.06), FLinearColor(1.0f, 0.95f, 0.65f));
 		}
 	}
@@ -4679,6 +4684,98 @@ void AEvsGameMode::UpdateTalkerPresence()
 	ApplyPendingWarp();
 }
 
+int32 AEvsGameMode::GetChapterFoeRefugeMode(FName FoeId) const
+{
+	const FChapterFoeRun* Run = ChapterFoeRuns.Find(FoeId);
+	return Run ? Run->Mode : 0;
+}
+
+void AEvsGameMode::UpdateFoeRefuge(const FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& TownM)
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	FVector At;
+	float Hp = 0.f, MaxHp = 0.f;
+	if (!Units || !Progress || !Master || !Units->GetUnitLocation(Unit, At) || !Units->GetUnitHealth(Unit, Hp, MaxHp))
+	{
+		return;
+	}
+	FChapterFoeRun& Run = ChapterFoeRuns.FindOrAdd(Foe.Id);
+	const double Now = World->GetTimeSeconds();
+	const double Dt = Run.LastTime < 0.0 ? 0.0 : FMath::Clamp(Now - Run.LastTime, 0.0, 0.2);
+	Run.LastTime = Now;
+	const FVector2D RefugeCm = (TownM + Foe.Refuge) * 100.0;
+	// 逃げ場のそばに味方（主人公か仲間）がいるか。
+	bool bGuarded = false;
+	TArray<int32> Allies;
+	CompanionUnitByPerson.GenerateValueArray(Allies);
+	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
+	{
+		Allies.Add(It->GetUnitId());
+	}
+	for (const int32 Ally : Allies)
+	{
+		FVector AllyAt;
+		float AllyHp = 0.f, AllyMax = 0.f;
+		if (Ally != 0 && Units->GetUnitLocation(Ally, AllyAt) && Units->GetUnitHealth(Ally, AllyHp, AllyMax) && AllyHp > 0.f
+			&& FVector2D::Distance(FVector2D(AllyAt), RefugeCm) <= Foe.RefugeBlockM * 100.0)
+		{
+			bGuarded = true;
+			break;
+		}
+	}
+	constexpr double CoolSec = 8.0;			// 塞がれた・取り戻した後、次に逃げ場へ走るまで【仮】
+	constexpr double HealPerSec = 0.15;		// 逃げ場で 1 秒に取り戻す体力（最大の割合）【仮】
+	if (Run.Mode == 0)
+	{
+		if (Hp < MaxHp * Foe.RefugeBelow && Now >= Run.CoolUntil)
+		{
+			Run.Mode = 1;
+			UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s が逃げ場へ走ります（体力 %.0f / %.0f）"), *Foe.Id.ToString(), Hp, MaxHp);
+		}
+		return;
+	}
+	if (bGuarded)
+	{
+		// 塞がれた：逃げ場をあきらめ、広場で戦う（脚本 8-3「広場に足を据えてこちらを向く」）。
+		Run.Mode = 0;
+		Run.CoolUntil = Now + CoolSec;
+		Progress->SetFlag(EvsChapter::FoeBlockedFlag(Foe));
+		UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s は逃げ場を塞がれました"), *Foe.Id.ToString());
+		return;
+	}
+	// 走る間と取り戻す間は、敵のふだんの動き（追う・攻める）を止める。
+	Units->AddUnitStatus(Unit, EEvsStatusKind::Stop, 0.3f, 0.f);
+	if (Run.Mode == 1)
+	{
+		const FVector2D Here(At);
+		const double Dist = FVector2D::Distance(Here, RefugeCm);
+		const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Foe.Unit);
+		const double Step = (Type ? Type->SpeedM : 4.0) * 150.0 * Dt;	// ふだんの 1.5 倍の速さで
+		if (Dist <= 100.0)
+		{
+			Run.Mode = 2;
+			UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s が逃げ場に着き、力を取り戻し始めます"), *Foe.Id.ToString());
+			return;
+		}
+		const FVector2D Next = Here + (RefugeCm - Here) / Dist * FMath::Min(Step, Dist);
+		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+		const double Z = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Next.X, Next.Y) : At.Z;
+		Units->SetUnitLocation(Unit, FVector(Next.X, Next.Y, Z));
+		return;
+	}
+	Hp = FMath::Min(MaxHp, Hp + static_cast<float>(MaxHp * HealPerSec * Dt));
+	Units->SetUnitHealth(Unit, Hp);
+	if (Hp >= MaxHp)
+	{
+		Run.Mode = 0;
+		Run.CoolUntil = Now + CoolSec;
+		UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s が力を取り戻しました"), *Foe.Id.ToString());
+	}
+}
+
 int32 AEvsGameMode::GetChapterFoeUnit(FName FoeId) const
 {
 	const int32* Unit = ChapterFoeUnits.Find(FoeId);
@@ -4712,6 +4809,7 @@ void AEvsGameMode::UpdateChapterFoes()
 					Units->DespawnUnit(Unit);	// 出る間が終わった（倒さずに先へ進んだ・はじめから）
 				}
 				Unit = 0;
+				ChapterFoeRuns.Remove(Foe.Id);
 				continue;
 			}
 			if (!bAlive)
@@ -4762,11 +4860,17 @@ void AEvsGameMode::UpdateChapterFoes()
 					continue;
 				}
 				UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s（%s）を出しました（%.1f, %.1f）"), *Foe.Id.ToString(), *Type->Name, AtM.X, AtM.Y);
+				ChapterFoeRuns.Remove(Foe.Id);	// 出し直した敵は、逃げ場の動きを初めから
 			}
 			float Remaining = 0.f;
 			if (Foe.Stopped && (!Units->GetUnitStatus(Unit, EEvsStatusKind::Stop, Remaining) || Remaining < 30.f))
 			{
 				Units->AddUnitStatus(Unit, EEvsStatusKind::Stop, 600.f, 0.f);	// ノバンのストップ（出ている間ずっと）
+			}
+			FVector2D FoeTownM;
+			if (Foe.RefugeBelow > 0.0 && GetChapterTownCenterM(Chapter, FoeTownM))
+			{
+				UpdateFoeRefuge(Foe, Unit, FoeTownM);
 			}
 		}
 	}
@@ -8459,6 +8563,7 @@ void AEvsGameMode::RebuildUnitsFromState()
 	CompanionUnitByPerson.Reset();
 	ChapterFoeUnits.Reset();	// 章の敵は UpdateChapterFoes が出し直す
 	ChapterFoeLost.Reset();
+	ChapterFoeRuns.Reset();
 	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
 	{
 		It->RegisterUnit();

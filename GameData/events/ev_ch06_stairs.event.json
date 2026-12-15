@@ -7,6 +7,13 @@
   "do": [
     {
       "choose": [
+        { "when": "chapter:ch08.3", "do": [
+          { "say": "l4", "text": "地下の古い水路へ下りる。" },
+          { "warp": "ch06_exit" }
+        ] },
+        { "when": "chapter:ch08.2", "do": [
+          { "say": "l3", "text": "地下ではハーンが境目を閉じている。いまは広場を離れられない。" }
+        ] },
         { "when": "story.ch06_down", "do": [
           { "say": "l2", "text": "地下の古い水路へ下りる。" },
           { "warp": "ch06_exit" }

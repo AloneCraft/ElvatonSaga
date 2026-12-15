@@ -76,6 +76,11 @@ struct ELVATONSAGA_API FEvsChapterFoeDef
 	UPROPERTY() FString Until;				// 消える条件（空なら倒すまで）
 	UPROPERTY() FName Flag;					// 倒すと立つ印（story. で始まる）
 	UPROPERTY() bool Stopped = false;		// 出ている間ずっと、魔法「ストップ」で止まっている（第 7 章でノバンが止めた番人）
+	// 逃げ場（第 8 章のゾーン。DEC-326）：体力が refugeBelow（最大の割合）を切ると逃げ場へ走り、着くと体力を取り戻す。
+	// 逃げ場の refugeBlockM 以内に味方（主人公か仲間）がいると、塞がれて広場で戦い続ける。0 なら逃げ場を使わない。
+	UPROPERTY() FVector2D Refuge = FVector2D::ZeroVector;	// 逃げ場（m。章の町の中心からのずれ）
+	UPROPERTY() double RefugeBelow = 0.0;
+	UPROPERTY() double RefugeBlockM = 3.0;
 };
 
 USTRUCT()
@@ -144,7 +149,9 @@ namespace EvsChapter
 	ELVATONSAGA_API bool AllStrandsDone(const FEvsChapterDef& Chapter, TFunctionRef<bool(FName)> HasFlag);
 	// 章の仕組みが立てる印（筋の手順の印）を全部集める（会話の台本の条件の確かめに使う）。
 	ELVATONSAGA_API void CollectAutoFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags);
-	// 章の敵を倒すと立つ印を集める（DEC-325）。
+	// 逃げ場を塞がれたときに立つ印（倒すと立つ印 + "_blocked"。DEC-326）。逃げ場の無い敵は None。
+	ELVATONSAGA_API FName FoeBlockedFlag(const FEvsChapterFoeDef& Foe);
+	// 章の敵を倒すと立つ印（と、逃げ場を塞がれた印）を集める（DEC-325・326）。
 	ELVATONSAGA_API void CollectFoeFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags);
 	// 章の敵が、いま出ているべきか：出る間の中にいて、まだ倒していない。章の町は Chapter（敵を持つ章）。
 	ELVATONSAGA_API bool IsFoePresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FEvsChapterFoeDef& Foe, TFunctionRef<bool(FName)> HasFlag);

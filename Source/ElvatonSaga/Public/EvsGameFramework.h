@@ -631,6 +631,8 @@ public:
 	void UpdateChapterFoes();
 	// 章の敵の単位の番号（出ていなければ 0）。試験と遊びの試験で使う。
 	int32 GetChapterFoeUnit(FName FoeId) const;
+	// 章の敵の逃げ場の動き（DEC-326）：0 戦う・1 逃げ場へ走る・2 逃げ場で体力を取り戻す。
+	int32 GetChapterFoeRefugeMode(FName FoeId) const;
 	bool IsSceneCameraAway() const { return bSceneCameraAway; }
 	// 話せる人の町の中心（m）。町を持たない人なら false。
 	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
@@ -846,6 +848,14 @@ private:
 	// いなくなった章の敵の単位の番号 → (敵の ID, いなくなった時刻)。倒れた知らせは同じフレームの後で届くので、
 	// その間に出し直さず、古い番号の知らせでも印を立てる。
 	TMap<int32, TPair<FName, double>> ChapterFoeLost;
+	struct FChapterFoeRun
+	{
+		int32 Mode = 0;			// GetChapterFoeRefugeMode と同じ
+		double CoolUntil = 0.0;	// この時刻までは逃げ場へ走らない（塞がれた・取り戻した後）
+		double LastTime = -1.0;
+	};
+	TMap<FName, FChapterFoeRun> ChapterFoeRuns;
+	void UpdateFoeRefuge(const struct FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& TownM);
 	FString EventCameraSpec;			// 会話の台本の camera 命令で決めた地点（DEC-323）
 	FString AppliedEventCameraSpec;		// いまカメラを向けている台本の地点
 	UPROPERTY() TObjectPtr<ACameraActor> SceneCamera;

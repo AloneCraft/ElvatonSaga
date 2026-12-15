@@ -3140,13 +3140,14 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		const bool bPlain = Type.WalkSpeedScale == 1.f && Type.IntervalScale == 1.f && Type.DealtDamageScale == 1.f && Type.AggroKeepScale == 1.f && Type.LeashM == 0.f
 			&& Type.HiddenRevealM == 0.f && !Type.Stationary && Type.StillAggroScale == 1.f && Type.DefenseEffectScale == 1.f && Type.BackDamageScale == 1.f
 			&& Type.SoundRangeM == 0.f && Type.PackMax == 0 && Type.SpellStartM == 0.f;
-		// 章の敵（本作で足した物語の敵。DEC-325 の光の番人）は、持ち場（leashM）だけを持てる。ほかの性質は既定のまま。
-		const bool bChapterFoe = Type.Id == FName(TEXT("ch07_light_guardian"));
+		// 章の敵（本作で足した物語の敵。DEC-325 の光の番人・DEC-326 のゾーン）は、持ち場（leashM）だけを持てる。ほかの性質は既定のまま。
+		const bool bChapterFoe = Data.Chapters.Chapters.ContainsByPredicate([&Type](const FEvsChapterDef& C)
+			{ return C.Foes.ContainsByPredicate([&Type](const FEvsChapterFoeDef& F) { return F.Unit == Type.Id; }); });
 		if (bChapterFoe)
 		{
 			FEvsUnitTypeDef Plain = Type;
 			Plain.LeashM = 0.f;
-			TestTrue(TEXT("光の番人は持ち場を持ち、ほかの性質は既定のまま"), Type.LeashM > 0.f && Plain.WalkSpeedScale == 1.f && Plain.IntervalScale == 1.f && Plain.DealtDamageScale == 1.f
+			TestTrue(*FString::Printf(TEXT("章の敵 %s は持ち場を持ち、ほかの性質は既定のまま"), *Type.Id.ToString()), Type.LeashM > 0.f && Plain.WalkSpeedScale == 1.f && Plain.IntervalScale == 1.f && Plain.DealtDamageScale == 1.f
 				&& Plain.AggroKeepScale == 1.f && Plain.HiddenRevealM == 0.f && !Plain.Stationary && Plain.StillAggroScale == 1.f && Plain.DefenseEffectScale == 1.f
 				&& Plain.BackDamageScale == 1.f && Plain.SoundRangeM == 0.f && Plain.PackMax == 0 && Plain.SpellStartM == 0.f && Plain.Spells.Num() == 0);
 		}

@@ -1176,7 +1176,8 @@
       },
       "town": "TWN-000008",
       "from": "chapter:ch05.1",
-      "look": "well"
+      "look": "well",
+      "until": "chapter:ch08.4"
     },
     {
       "id": "ch05_wellkeeper",
@@ -1411,7 +1412,8 @@
         "y": 13.5
       },
       "town": "TWN-000008",
-      "from": "chapter:ch07.1"
+      "from": "chapter:ch07.1",
+      "until": "chapter:ch08.1"
     },
     {
       "id": "ch07_carrier_foot",
@@ -1432,7 +1434,8 @@
         "y": 13.5
       },
       "town": "TWN-000008",
-      "from": "chapter:ch07.3"
+      "from": "chapter:ch07.3",
+      "until": "chapter:ch08.1"
     },
     {
       "id": "ch07_stars",
@@ -1443,7 +1446,40 @@
       },
       "town": "TWN-000008",
       "from": "story.ch07_bucket",
-      "look": "stars"
+      "look": "stars",
+      "until": "chapter:ch08.2"
+    },
+    {
+      "id": "ch08_noban",
+      "name": "ノバン",
+      "location": {
+        "x": -31,
+        "y": -23
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch08.1",
+      "until": "chapter:ch08.3"
+    },
+    {
+      "id": "ch08_carrier",
+      "name": "水運びの先頭",
+      "location": {
+        "x": -21,
+        "y": -13
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch08.3"
+    },
+    {
+      "id": "ch08_well",
+      "name": "共同井戸",
+      "location": {
+        "x": -24,
+        "y": -16
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch08.4",
+      "look": "wellclear"
     }
   ],
   "dungeons": [

@@ -1053,6 +1053,10 @@ namespace
 		bool bGuardHpSet = false;
 		float GuardHealedBefore = 0.f;	// 回復の合計（観測点）
 		FString GuardHpTrace;			// 投げた後の番人の体力の移り（観測点）
+		int32 ZoneMaxMode = 0;			// 第 8 章のゾーンの逃げ場の動きで、見えた一番大きい段（観測点）
+		float ZoneHpSet = 0.f;			// 逃げ場の段の初めに下げた体力
+		float ZoneHpBest = 0.f;			// 逃げ場で取り戻した体力の一番大きい値
+		FString ZoneTrace;				// 逃げ場の動きの移り（観測点）
 		float BallEnemyHpBefore = 0.f;
 		int32 BallCountBefore = 0;
 		FName SoldItem;		// 店で売った品（DEC-184）
@@ -3197,6 +3201,186 @@ namespace
 				const int32 B = GameMode.Get() ? GameMode->GetChapterFoeUnit(Guard2) : -1;
 				D = FString::Printf(TEXT("1 体目 %d・2 体目 %d"), A, B);
 				return A == 0 && B == 0;
+			}, 0.5, 5.0 });
+
+		// 第 8 章のゾーン（DEC-326）：体力が半分を切ると逃げ場（地下への階段の口）へ走って取り戻す。そばに味方がいると塞がれる。
+		const FName Zone(TEXT("ch08_zone"));
+		auto ZoneLocalCm = [this](const FVector2D& Local)
+		{
+			const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+			const FEvsChapterDef* Eight = Master ? EvsChapter::Find(Master->Get().Chapters, TEXT("ch08")) : nullptr;
+			FVector2D TownM;
+			return Eight && GameMode.Get() && GameMode->GetChapterTownCenterM(*Eight, TownM) ? (TownM + Local) * 100.0 : FVector2D(FLT_MAX);
+		};
+		auto ClearZoneFlags = [this]()
+		{
+			if (UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>())
+			{
+				for (const TCHAR* Flag : { TEXT("story.ch08_zone"), TEXT("story.ch08_zone_blocked") })
+				{
+					Progress->ClearFlag(Flag);
+				}
+			}
+		};
+		auto MoveHeroTo = [this](const FVector2D& Cm)
+		{
+			AEvsPlayerCharacter* H = Hero();
+			if (H && Cm.X != FLT_MAX)
+			{
+				const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+				const double Ground = G && G->HasTerrain() ? G->GetGroundZ(Cm.X, Cm.Y) : H->GetActorLocation().Z;
+				H->SetActorLocation(FVector(Cm.X, Cm.Y, Ground + H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		};
+		Steps.Add({ TEXT("最後の敵：第 8 章の手順 2（ゾーンを広場に押しとどめる）にし、主人公を広場の 14m 東へ移すと、ゾーンが神殿の前の広場に出る"),
+			[this, ClearZoneFlags, MoveHeroTo, ZoneLocalCm]()
+			{
+				UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				if (!Progress)
+				{
+					return;
+				}
+				SavedChapter = Progress->ChapterId;
+				SavedChapterStep = Progress->ChapterStep;
+				ClearZoneFlags();
+				Progress->ChapterId = TEXT("ch08");
+				Progress->ChapterStep = 1;
+				MoveHeroTo(ZoneLocalCm(FVector2D(-34.0, -13.0)));
+			}, nullptr,
+			[this, GuardInfo, Zone, ZoneLocalCm](FString& D)
+			{
+				FVector At = FVector::ZeroVector;
+				float Hp = 0.f;
+				const bool bHere = GuardInfo(Zone, At, Hp);
+				const double Dist = FVector2D::Distance(FVector2D(At), ZoneLocalCm(FVector2D(-34.0, -27.0)));
+				D = FString::Printf(TEXT("ゾーン %s・体力 %.0f・広場の中心から %.0fcm"), bHere ? TEXT("あり") : TEXT("なし"), Hp, Dist);
+				return bHere && Hp > 0.f && Dist < 1500.0;
+			}, 0.5, 5.0, TEXT("chapter8_zone") });
+		Steps.Add({ TEXT("最後の敵：ゾーンの体力を 4 割にすると、逃げ場（地下への階段の口）へ走り、着いて体力を取り戻す"),
+			[this, Zone]()
+			{
+				UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				const int32 Unit = GameMode.Get() ? GameMode->GetChapterFoeUnit(Zone) : 0;
+				float Hp = 0.f, MaxHp = 0.f;
+				ZoneMaxMode = 0;
+				ZoneTrace.Reset();
+				if (U && Unit != 0 && U->GetUnitHealth(Unit, Hp, MaxHp))
+				{
+					ZoneHpSet = MaxHp * 0.4f;
+					ZoneHpBest = ZoneHpSet;
+					U->SetUnitHealth(Unit, ZoneHpSet);
+				}
+			},
+			[this, GuardInfo, Zone](double Elapsed)
+			{
+				FVector At;
+				float Hp = 0.f;
+				const int32 Mode = GameMode.Get() ? GameMode->GetChapterFoeRefugeMode(Zone) : -1;
+				if (GuardInfo(Zone, At, Hp))
+				{
+					ZoneHpBest = FMath::Max(ZoneHpBest, Hp);
+				}
+				if (Mode != ZoneMaxMode && ZoneTrace.Len() < 200)
+				{
+					ZoneTrace += FString::Printf(TEXT("%.1f秒で %d（体力 %.0f）,"), Elapsed, Mode, Hp);
+				}
+				ZoneMaxMode = FMath::Max(ZoneMaxMode, Mode);
+				return (ZoneMaxMode == 2 && ZoneHpBest > ZoneHpSet * 1.5f) || Elapsed > 10.0;
+			},
+			[this, GuardInfo, Zone, ZoneLocalCm](FString& D)
+			{
+				FVector At = FVector::ZeroVector;
+				float Hp = 0.f;
+				GuardInfo(Zone, At, Hp);
+				const double Dist = FVector2D::Distance(FVector2D(At), ZoneLocalCm(FVector2D(-27.0, -31.0)));
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				const bool bBlocked = Progress && Progress->HasFlag(TEXT("story.ch08_zone_blocked"));
+				D = FString::Printf(TEXT("一番大きい段 %d・下げた体力 %.0f・取り戻した体力 %.0f・逃げ場から %.0fcm・塞がれた印 %d・移り %s"), ZoneMaxMode, ZoneHpSet, ZoneHpBest, Dist, bBlocked, *ZoneTrace);
+				return ZoneMaxMode == 2 && ZoneHpBest > ZoneHpSet * 1.5f && Dist < 300.0 && !bBlocked;
+			}, 0.5, 12.0, TEXT("chapter8_zone_refuge") });
+		Steps.Add({ TEXT("最後の敵：主人公が逃げ場に立つと、ゾーンは逃げ場を塞がれ（印 story.ch08_zone_blocked）、体力を取り戻せない"),
+			[this, Zone, MoveHeroTo, ZoneLocalCm]()
+			{
+				MoveHeroTo(ZoneLocalCm(FVector2D(-27.0, -31.0)));
+				UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				const int32 Unit = GameMode.Get() ? GameMode->GetChapterFoeUnit(Zone) : 0;
+				float Hp = 0.f, MaxHp = 0.f;
+				ZoneTrace.Reset();
+				if (U && Unit != 0 && U->GetUnitHealth(Unit, Hp, MaxHp))
+				{
+					ZoneHpSet = MaxHp * 0.4f;
+					U->SetUnitHealth(Unit, ZoneHpSet);
+				}
+				ZoneHpBest = 0.f;
+			},
+			[this, GuardInfo, Zone](double Elapsed)
+			{
+				FVector At;
+				float Hp = 0.f;
+				if (GuardInfo(Zone, At, Hp))
+				{
+					ZoneHpBest = FMath::Max(ZoneHpBest, Hp);
+				}
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				return (Progress && Progress->HasFlag(TEXT("story.ch08_zone_blocked"))) || Elapsed > 15.0;
+			},
+			[this, Zone](FString& D)
+			{
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				const bool bBlocked = Progress && Progress->HasFlag(TEXT("story.ch08_zone_blocked"));
+				const int32 Mode = GameMode.Get() ? GameMode->GetChapterFoeRefugeMode(Zone) : -1;
+				D = FString::Printf(TEXT("塞がれた印 %d・いまの段 %d・下げた体力 %.0f・その後の一番大きい体力 %.0f"), bBlocked, Mode, ZoneHpSet, ZoneHpBest);
+				return bBlocked && Mode == 0 && ZoneHpBest < ZoneHpSet * 1.2f;
+			}, 0.5, 18.0, TEXT("chapter8_zone_blocked") });
+		Steps.Add({ TEXT("最後の敵：ゾーンを倒すと、印 story.ch08_zone が立ち、第 8 章の手順が進む（翌朝へ）"),
+			[this, Zone]()
+			{
+				UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				AEvsPlayerCharacter* H = Hero();
+				const int32 Unit = GameMode.Get() ? GameMode->GetChapterFoeUnit(Zone) : 0;
+				if (U && H && Unit != 0)
+				{
+					bGuardHpSet = U->SetUnitHealth(Unit, 1.f);
+					bGuardBallQueued = U->QueueThrownBall(H->GetFeetLocation() + FVector(0.0, 0.0, 100.0), Unit, 50.f, 4000.f, H->GetUnitId());
+				}
+			},
+			// 章の手順は戦いの最中は進まない（UpdateChapter）。ゾーンは主人公と戦っていたので、戦いが終わるまで待つ。
+			[this](double Elapsed)
+			{
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				const UEvsBattleSubsystem* Battle = WorldSub<UEvsBattleSubsystem>();
+				ZoneTrace = FString::Printf(TEXT("%.1f 秒・戦いの最中 %d"), Elapsed, Battle && Battle->IsInBattle());
+				return (Progress && Progress->ChapterStep == 2) || Elapsed > 8.0;
+			},
+			[this, Zone](FString& D)
+			{
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				const bool bFlag = Progress && Progress->HasFlag(TEXT("story.ch08_zone"));
+				const int32 Step = Progress ? Progress->ChapterStep : -1;
+				const int32 Unit = GameMode.Get() ? GameMode->GetChapterFoeUnit(Zone) : -1;
+				D = FString::Printf(TEXT("印 %d・手順 %d・ゾーン %d・体力を 1 に %d・たま %d・待ち %s"), bFlag, Step, Unit, bGuardHpSet, bGuardBallQueued, *ZoneTrace);
+				return bFlag && Step == 2 && Unit == 0;
+			}, 0.5, 12.0, TEXT("chapter8_zone_down") });
+		Steps.Add({ TEXT("最後の敵：元の章へ戻すと、ゾーンは出ない"),
+			[this, ClearZoneFlags]()
+			{
+				UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				if (GameMode.Get() && GameMode->IsDialogueOpen())
+				{
+					GameMode->CloseDialogue();
+				}
+				if (Progress)
+				{
+					Progress->ChapterId = SavedChapter;
+					Progress->ChapterStep = SavedChapterStep;
+				}
+				ClearZoneFlags();
+			}, nullptr,
+			[this, Zone](FString& D)
+			{
+				const int32 Unit = GameMode.Get() ? GameMode->GetChapterFoeUnit(Zone) : -1;
+				D = FString::Printf(TEXT("ゾーン %d"), Unit);
+				return Unit == 0;
 			}, 0.5, 5.0 });
 	}
 }

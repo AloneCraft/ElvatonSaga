@@ -178,6 +178,28 @@ bool FEvsChapterRulesTest::RunTest(const FString& Parameters)
 		TSet<FName> FoeFlags;
 		EvsChapter::CollectAutoFlags(Foes, FoeFlags);
 		TestTrue(TEXT("章の敵を倒すと立つ印は、手順に書ける印に入る"), FoeFlags.Contains(FName(TEXT("story.f1"))));
+		TestFalse(TEXT("逃げ場の無い敵には、塞がれた印が無い"), FoeFlags.Contains(FName(TEXT("story.f1_blocked"))) || !EvsChapter::FoeBlockedFlag(Foe).IsNone());
+		// 逃げ場（DEC-326）：refugeBelow は 0〜1、塞がれた印は 倒す印 + _blocked。
+		{
+			FEvsChapterFile Refuge = Foes;
+			Refuge.Chapters[0].Foes[0].RefugeBelow = 0.5;
+			TArray<FString> RefugeErrors;
+			TestTrue(TEXT("逃げ場のある章の敵は通る"), EvsChapter::Validate(Refuge, {}, RefugeErrors) && RefugeErrors.Num() == 0);
+			TSet<FName> RefugeFlags;
+			EvsChapter::CollectAutoFlags(Refuge, RefugeFlags);
+			TestTrue(TEXT("塞がれた印 story.f1_blocked も手順に書ける"), RefugeFlags.Contains(FName(TEXT("story.f1_blocked")))
+				&& EvsChapter::FoeBlockedFlag(Refuge.Chapters[0].Foes[0]) == FName(TEXT("story.f1_blocked")));
+			for (const double Bad : { 1.0, -0.2 })
+			{
+				Refuge.Chapters[0].Foes[0].RefugeBelow = Bad;
+				RefugeErrors.Reset();
+				TestFalse(*FString::Printf(TEXT("refugeBelow %.1f は断る"), Bad), EvsChapter::Validate(Refuge, {}, RefugeErrors));
+			}
+			Refuge.Chapters[0].Foes[0].RefugeBelow = 0.5;
+			Refuge.Chapters[0].Foes[0].RefugeBlockM = 0.0;
+			RefugeErrors.Reset();
+			TestFalse(TEXT("塞ぐ距離 0 は断る"), EvsChapter::Validate(Refuge, {}, RefugeErrors));
+		}
 		Foe.Flag = TEXT("quest.f");
 		Foe.Until = TEXT("later");
 		Foes.Chapters[1].Foes.Add(Foe);	// 別の章で同じ ID
@@ -1182,6 +1204,113 @@ bool FEvsChapterSevenFlowTest::RunTest(const FString& Parameters)
 	const FEvsChapterStepDef& Bucket = Seven->Steps[2];
 	TestTrue(TEXT("ハーン「地下は私が押さえる」"), Bucket.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ハーン") && L.Text.Contains(TEXT("地下は私が押さえる")); }));
 	TestTrue(TEXT("終えたら「第 8 章へ続く」"), EvsChapter::HudLine(*Seven, Game.Step).Contains(TEXT("第 8 章へ続く")));
+	return true;
+}
+
+// 第 8 章「石に残る名」（DEC-326）：広場でゾーンが姿を取る → 逃げ場（地下への階段の口）を塞いで広場で倒す → 翌朝の井戸 → 終幕。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterEightFlowTest, "Evs.Game.Chapter.Eight", ChpFlags)
+bool FEvsChapterEightFlowTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	for (const FEvsEventError& E : Data.EventErrors)
+	{
+		AddError(E.ToString());
+	}
+	const FName Ch08(TEXT("ch08"));
+	const FEvsChapterDef* Eight = EvsChapter::Find(Data.Chapters, Ch08);
+	if (!TestNotNull(TEXT("第 8 章がある"), Eight) || !TestEqual(TEXT("手順は 3 つ"), Eight->Steps.Num(), 3) || !TestEqual(TEXT("章の敵はゾーン 1 体"), Eight->Foes.Num(), 1))
+	{
+		return false;
+	}
+	TestEqual(TEXT("第 8 章の名前"), Eight->Title, FString(TEXT("石に残る名")));
+	TestTrue(TEXT("第 7 章の次は第 8 章"), EvsChapter::Next(Data.Chapters, ChpCh07) == Eight);
+	TestNull(TEXT("第 8 章が最後の章"), EvsChapter::Next(Data.Chapters, Ch08));
+	TestEqual(TEXT("章の町はガレリア"), Eight->Town, FString(TEXT("TWN-000008")));
+	const FEvsChapterFoeDef& Zone = Eight->Foes[0];
+	const FEvsUnitTypeDef* ZoneType = Data.FindUnitType(Zone.Unit);
+	if (!TestTrue(TEXT("ゾーンは unit_types.json の敵「ゾーン」"), ZoneType && ZoneType->Team == EEvsTeam::Enemy && ZoneType->Name == TEXT("ゾーン")))
+	{
+		return false;
+	}
+	const FEvsUnitTypeDef* Guardian = Data.FindUnitType(TEXT("ch07_light_guardian"));
+	TestTrue(TEXT("ゾーンは光の番人より強い"), Guardian && ZoneType->MaxHp > Guardian->MaxHp && ZoneType->Attack > Guardian->Attack);
+	TestTrue(TEXT("ゾーンは異界の敵（邪悪の印）"), ZoneType->Evil);
+	const FVector2D PlazaLocal(-34.0, -27.0);
+	TestTrue(TEXT("ゾーンは神殿の前の広場に出る"), FVector2D::Distance(Zone.Place, PlazaLocal) < 3.0);
+	TestTrue(TEXT("逃げ場は広場から 5〜15m（地下への階段の口）"), FVector2D::Distance(Zone.Refuge, Zone.Place) > 5.0 && FVector2D::Distance(Zone.Refuge, Zone.Place) < 15.0);
+	TestTrue(TEXT("体力が半分を切ると逃げ場へ走り、3m 以内の味方で塞がれる"), FMath::IsNearlyEqual(Zone.RefugeBelow, 0.5) && FMath::IsNearlyEqual(Zone.RefugeBlockM, 3.0));
+	TestTrue(TEXT("ゾーンの持ち場は、逃げ場まで届く"), ZoneType->LeashM > FVector2D::Distance(Zone.Refuge, Zone.Place));
+
+	FChpGame Game;
+	Game.Data = &Data;
+	Game.TownM = FVector2D(-82.937, 555.007);	// ガレリアの中心
+	Game.Chapter = Ch08;
+	Game.Step = 0;
+	Game.Flags.Add(TEXT("story.ch07_bucket"));	// 第 7 章を終えた印（空の桶。敷石の星はこれで現れる）
+	auto HasFlag = [&Game](FName F) { return Game.Flags.Contains(F); };
+	auto ZoneHere = [&]() { return EvsChapter::IsFoePresent(Data.Chapters, Game.Chapter, Game.Step, Zone, HasFlag); };
+	const FVector2D Away = Game.TownM + FVector2D(-300.0, -300.0);
+	const FVector2D Plaza = Game.TownM + PlazaLocal;
+	const FVector2D Well = Game.TownM + FVector2D(-24.0, -16.0);
+	TestTrue(TEXT("広場の側にノバンがいる"), Game.Present(TEXT("ch08_noban")));
+	TestFalse(TEXT("第 7 章のノバンと踊り場の上の水運びは去る"), Game.Present(TEXT("ch07_noban")) || Game.Present(TEXT("ch07_carrier_top")));
+	TestTrue(TEXT("敷石の星はまだ映っている"), Game.Present(TEXT("ch07_stars")));
+	TestFalse(TEXT("広場に着くまでゾーンは出ない"), ZoneHere());
+
+	// 1. 広場へ：ゾーンが姿を取り、ノバンが「入口を空けるな」。
+	TestEqual(TEXT("広場の外では進まない"), Game.Update(Away), 0);
+	TestEqual(TEXT("広場に着く"), Game.Update(Plaza), 1);
+	const FEvsChapterStepDef& Appear = Eight->Steps[0];
+	TestTrue(TEXT("ノバン「井戸で見えた夜が、ここまで出た」"), Appear.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ノバン") && L.Text.Contains(TEXT("ここまで出た")); }));
+	TestTrue(TEXT("ノバン「あの入口を空けるな」"), Appear.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ノバン") && L.Text.Contains(TEXT("入口を空けるな")); }));
+	TestTrue(TEXT("主人公「広場はこっちで押さえる」"), Appear.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("hero") && L.Text.Contains(TEXT("広場はこっちで押さえる")); }));
+	TestTrue(TEXT("ゾーンが広場に出る"), ZoneHere());
+	TestFalse(TEXT("星はゾーンになって消える"), Game.Present(TEXT("ch07_stars")));
+	const TArray<FString> Busy = Game.Talk(TEXT("ch06_stairs"));
+	TestTrue(TEXT("戦いの間は地下へ下りない（ハーンが境目を閉じている）"), Busy.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("広場を離れられない")); }));
+
+	// 2. 決着：ゾーンを倒すと、地下と広場の決着の場面、翌朝へ。
+	TestEqual(TEXT("ゾーンを倒すまで進まない"), Game.Update(Plaza), 0);
+	Game.Flags.Add(Zone.Flag);	// ゲームでは、ゾーンを倒すと AEvsGameMode::HandleUnitDied が立てる
+	TestFalse(TEXT("倒したゾーンは二度と出ない"), ZoneHere());
+	TestEqual(TEXT("決着"), Game.Update(Away), 1);
+	const FEvsChapterStepDef& End = Eight->Steps[1];
+	TestTrue(TEXT("翌朝へ送る"), End.NextDay && End.SetHours >= 6.0 && End.SetHours < 9.0);
+	TestTrue(TEXT("地下でハーンが境目を閉じる場面"), End.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("ハーン")) && L.Text.Contains(TEXT("星が閉じる")); }));
+	TestTrue(TEXT("場面は地下と広場をカメラで見せ、主人公へ戻す"), End.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Camera.IsEmpty() && L.Camera != TEXT("hero"); })
+		&& End.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Camera == TEXT("hero"); }));
+
+	// 3. 翌朝の井戸：歩いて井戸に着くと、水運びと井戸守。終幕でサイナスの石碑を見せる。
+	TestTrue(TEXT("水運びの先頭が井戸のそばにいる"), Game.Present(TEXT("ch08_carrier")));
+	TestEqual(TEXT("井戸から離れていると進まない"), Game.Update(Away), 0);
+	TestEqual(TEXT("井戸に着く"), Game.Update(Well), 1);
+	const FEvsChapterStepDef& Morning = Eight->Steps[2];
+	TestTrue(TEXT("水運び「今日は、水を運べる」"), Morning.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("今日は、水を運べる")); }));
+	TestTrue(TEXT("井戸守「もういいよ。順にどうぞ」"), Morning.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("井戸守") && L.Text.Contains(TEXT("順にどうぞ")); }));
+	TestTrue(TEXT("石碑「この渡し場より旅立った　レオン」"), Morning.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("この渡し場より旅立った　レオン")); }));
+	// 終幕のカメラはサイナスの渡し場（第 1 章の舟着き場）を映す。
+	const FEvsChapterLineDef* Stone = Morning.Scene.FindByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("サイナス")) && !L.Camera.IsEmpty(); });
+	const FEvsChapterDef* One = EvsChapter::Find(Data.Chapters, ChpCh01);
+	if (TestNotNull(TEXT("終幕のカメラがある"), Stone) && TestNotNull(TEXT("第 1 章がある"), One))
+	{
+		TArray<FString> Parts;
+		Stone->Camera.ParseIntoArray(Parts, TEXT(","));
+		const FVector2D CamWorld = Game.TownM + FVector2D(Parts.Num() == 2 ? FCString::Atod(*Parts[0]) : 0.0, Parts.Num() == 2 ? FCString::Atod(*Parts[1]) : 0.0);
+		const FVector2D SinasTown(-1035.562, -2807.438);
+		const FVector2D Landing = SinasTown + FVector2D(One->Steps[1].Place.X, One->Steps[1].Place.Y);
+		TestTrue(TEXT("終幕のカメラはサイナスの舟着き場（10m 以内）"), FVector2D::Distance(CamWorld, Landing) < 10.0);
+	}
+	TestTrue(TEXT("終幕の最後はカメラを主人公へ戻す（そのまま歩ける）"), Morning.Scene.Num() > 0 && Morning.Scene.Last().Camera == TEXT("hero"));
+	TestTrue(TEXT("終えたら「物語おわり」"), EvsChapter::HudLine(*Eight, Game.Step).Contains(TEXT("物語おわり")));
+	TestFalse(TEXT("井戸の水面から星が消える"), Game.Present(TEXT("ch05_well")));
+	TestTrue(TEXT("星の無い井戸がある"), Game.Present(TEXT("ch08_well")));
+	const TArray<FString> Keeper = Game.Talk(TEXT("ch05_wellkeeper"));
+	TestTrue(TEXT("井戸守は汲み取りを始めている"), Keeper.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("汲み取りを始めました")); }));
 	return true;
 }
 

@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch08_carrier",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch08_carrier"
+  },
+  "do": [
+    { "say": "l1", "text": "今日は、水を運べる。次の桶を取ってきます。" }
+  ]
+}

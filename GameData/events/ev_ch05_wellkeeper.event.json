@@ -7,6 +7,9 @@
   "do": [
     {
       "choose": [
+        { "when": "chapter:ch08.4", "do": [
+          { "say": "l3", "text": "汲み取りを始めました。順にどうぞ。" }
+        ] },
         { "when": "story.ch05_well", "do": [
           { "say": "l2", "text": "汲むのは止めてます。神殿の調べが済むまでは。" }
         ] },

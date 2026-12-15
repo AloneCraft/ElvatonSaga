@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch08_noban",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch08_noban"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch08_zone_blocked", "do": [
+          { "say": "l2", "text": "入口はそのまま。あとは広場で押しとどめろ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "あれは地下から力を得ている。地下への階段の口を空けるな。仲間に待たせておけ。" }
+        ] }
+      ]
+    }
+  ]
+}

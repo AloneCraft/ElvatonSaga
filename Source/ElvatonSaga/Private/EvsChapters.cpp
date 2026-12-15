@@ -142,6 +142,10 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 			{
 				OutErrors.Add(Where + TEXT(" の場所は町の中心からのずれですが、章の町（town）がありません"));
 			}
+			if (Foe.RefugeBelow < 0.0 || Foe.RefugeBelow >= 1.0 || (Foe.RefugeBelow > 0.0 && Foe.RefugeBlockM <= 0.0))
+			{
+				OutErrors.Add(Where + TEXT(" の逃げ場は、refugeBelow を 0 より大きく 1 より小さく、refugeBlockM を 0 より大きくしてください（使わないなら refugeBelow を書かない）"));
+			}
 			for (const FString& Cond : { Foe.From, Foe.Until })
 			{
 				FName CondChapter;
@@ -328,6 +332,11 @@ bool EvsChapter::AllStrandsDone(const FEvsChapterDef& Chapter, TFunctionRef<bool
 	return true;
 }
 
+FName EvsChapter::FoeBlockedFlag(const FEvsChapterFoeDef& Foe)
+{
+	return Foe.RefugeBelow > 0.0 ? FName(*(Foe.Flag.ToString() + TEXT("_blocked"))) : NAME_None;
+}
+
 void EvsChapter::CollectFoeFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags)
 {
 	for (const FEvsChapterDef& Chapter : File.Chapters)
@@ -335,6 +344,10 @@ void EvsChapter::CollectFoeFlags(const FEvsChapterFile& File, TSet<FName>& OutFl
 		for (const FEvsChapterFoeDef& Foe : Chapter.Foes)
 		{
 			OutFlags.Add(Foe.Flag);
+			if (Foe.RefugeBelow > 0.0)
+			{
+				OutFlags.Add(FoeBlockedFlag(Foe));
+			}
 		}
 	}
 }
