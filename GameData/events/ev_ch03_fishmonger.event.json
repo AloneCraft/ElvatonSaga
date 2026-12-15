@@ -7,6 +7,12 @@
   "do": [
     {
       "choose": [
+        { "when": "chapter:ch04.4", "do": [
+          { "say": "l6", "text": "【仮】橋が無いと、魚も運べん。渡し舟を待つさ。" }
+        ] },
+        { "when": "chapter:ch04.1", "do": [
+          { "say": "l5", "text": "車はこっちだ。坂を上がれ。" }
+        ] },
         { "when": "story.ch03_south_2", "do": [
           { "say": "l1", "text": "そこで曲がれ。……ほら、次の車も通れた。" }
         ] },

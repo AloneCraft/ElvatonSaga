@@ -163,12 +163,12 @@ namespace
 		return A.Id == B.Id && A.ConnectionId == B.ConnectionId && A.RiverId == B.RiverId
 			&& EvsDirtyNearV(A.StartM, B.StartM) && EvsDirtyNearV(A.EndM, B.EndM)
 			&& EvsDirtyNear(A.WidthM, B.WidthM) && EvsDirtyNear(A.LengthM, B.LengthM)
-			&& EvsDirtyNear(A.DeckHeightM, B.DeckHeightM) && EvsDirtyNear(A.WaterMaxM, B.WaterMaxM);
+			&& EvsDirtyNear(A.DeckHeightM, B.DeckHeightM) && EvsDirtyNear(A.WaterMaxM, B.WaterMaxM) && EvsDirtyNear(A.RemovableSpanM, B.RemovableSpanM);
 	}
 
 	bool EvsDirtySame(const FEvsGenRiver& A, const FEvsGenRiver& B)
 	{
-		return A.RiverId == B.RiverId && EvsDirtyNear(A.WidthM, B.WidthM) && EvsDirtyNear(A.DepthM, B.DepthM) && A.bDry == B.bDry
+		return A.RiverId == B.RiverId && EvsDirtyNear(A.WidthM, B.WidthM) && EvsDirtyNear(A.DepthM, B.DepthM) && A.bDry == B.bDry && A.bRefillable == B.bRefillable
 			&& EvsDirtyNearPoints(A.PointsM, B.PointsM) && EvsDirtyNearValues(A.SurfaceM, B.SurfaceM);
 	}
 
@@ -478,6 +478,25 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 	Result.AreaFraction = WorldSizeM > 0.0 ? Area / (WorldSizeM * WorldSizeM) : 0.0;
 	Result.Rects = MoveTemp(Dirty.Rects);
 	Result.ActorIds = MoveTemp(Dirty.Ids);
+	// 外せる橋の真ん中（「橋ID/span」）と、水が戻る川の水面（「川ID/refill」）は、橋・川と一緒に作り直す（DEC-321）。
+	{
+		TArray<FString> Extra;
+		for (const FString& Id : Result.ActorIds)
+		{
+			for (const FEvsGenPlan* Plan : { &PlanBefore, &PlanAfter })
+			{
+				if (Plan->Bridges.ContainsByPredicate([&Id](const FEvsGenBridge& B) { return B.Id == Id && B.RemovableSpanM > 0.0; }))
+				{
+					Extra.AddUnique(Id + TEXT("/span"));
+				}
+				if (Plan->Rivers.ContainsByPredicate([&Id](const FEvsGenRiver& R) { return R.RiverId == Id && R.bRefillable; }))
+				{
+					Extra.AddUnique(Id + TEXT("/refill"));
+				}
+			}
+		}
+		Result.ActorIds.Append(Extra);
+	}
 
 	// 地面の高さだけが変わった所の生成物も作り直す（DEC-153）。街路・広場・街道・建物・橋は描くときに最終の地面の高さを使うので、
 	// 要素そのものが変わっていなくても、下の地面が変われば古い高さが残る（町の近くに山を足して、町のならしの高さが変わったときなど）。

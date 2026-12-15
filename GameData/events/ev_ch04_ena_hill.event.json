@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch04_ena_hill",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_ena_hill"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_carter", "do": [
+          { "say": "l2", "text": "北の欄は、みんな来た。……鉄板は打った。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "【仮】名簿の北の欄を、いま照らしてる。小さい子まで数えるから。" }
+        ] }
+      ]
+    }
+  ]
+}

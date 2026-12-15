@@ -27,6 +27,8 @@
 #include "EvsWorldApplier.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
+#include "EvsGroundSubsystem.h"
+#include "EvsStoryWorld.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -356,6 +358,37 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s：真っ黒でも真っ白でもない（平均 %.1f・ばらつき %.1f・最小 %d・最大 %d）"), *View.Name, Stats.Mean, Stats.StdDev, Stats.Min, Stats.Max),
 			Stats.Mean > 3.0 && Stats.Mean < 252.0 && Stats.StdDev >= 2.0 && Stats.Max - Stats.Min >= 16);
 		AddInfo(FString::Printf(TEXT("撮れた画像：%s（明るさ 平均 %.1f・ばらつき %.1f）"), *Path, Stats.Mean, Stats.StdDev));
+	}
+
+	// 6. 第 4 章で留め具を抜いたあとの古い橋（DEC-321）：前と後を同じ所から撮る。真ん中が無くなり、町の川に水が見えること。
+	if (const FEvsGenBridge* OldBridge = Plan.Bridges.FindByPredicate([](const FEvsGenBridge& B) { return B.Id == TEXT("TWN-000801/RIV-001642"); }))
+	{
+		const FVector2D Mid = (OldBridge->StartM + OldBridge->EndM) * 0.5;
+		const FVector Target(Mid.X * 100.0, Mid.Y * 100.0, OldBridge->DeckHeightM * 100.0);
+		TArray<FEvsStoryRiver> StoryRivers;
+		TArray<FEvsStoryBridge> StoryBridges;
+		EvsStoryWorld::CollectFromPlan(Plan, StoryRivers, StoryBridges);
+		UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+		if (TestNotNull(TEXT("地面の問い合わせがある"), Ground))
+		{
+			Ground->SetStoryGeometry(StoryRivers, StoryBridges);
+			for (const bool bOut : { false, true })
+			{
+				TestTrue(FString::Printf(TEXT("古い橋の真ん中を%s"), bOut ? TEXT("外せる") : TEXT("戻せる")), EvsStoryWorld::SetBridgeSpanRemoved(World, OldBridge->Id, bOut));
+				TestTrue(FString::Printf(TEXT("町の川に水を%s"), bOut ? TEXT("戻せる") : TEXT("戻さずにおける")), EvsStoryWorld::SetRiverRefilled(World, TEXT("RIV-001642"), bOut));
+				const FShotView View = ObliqueView(bOut ? TEXT("W1_OldBridgeOut") : TEXT("W1_OldBridge"), Target, 70.0, 30.0, 135.0, 60.0f);
+				FString Path;
+				FShotStats Stats;
+				if (TestTrue(FString::Printf(TEXT("%s：画像を撮って書ける"), *View.Name), CaptureShot(World, View, Path, Stats)))
+				{
+					AddInfo(FString::Printf(TEXT("撮れた画像：%s（明るさ 平均 %.1f・ばらつき %.1f）"), *Path, Stats.Mean, Stats.StdDev));
+				}
+			}
+		}
+	}
+	else
+	{
+		AddError(TEXT("古い橋（TWN-000801/RIV-001642）が計画に無い"));
 	}
 
 	// 後片付け：保存せずに閉じる（画像は残す）。

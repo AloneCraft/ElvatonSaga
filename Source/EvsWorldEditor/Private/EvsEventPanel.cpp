@@ -37,6 +37,7 @@ namespace
 		{ EEvsEventCommand::Unflag, TEXT("印を消す") },
 		{ EEvsEventCommand::Offer, TEXT("依頼") },
 		{ EEvsEventCommand::Report, TEXT("報告") },
+		{ EEvsEventCommand::Warp, TEXT("場所を移す（渡し舟）") },
 	};
 	const FLinearColor EvsEpErrorColor(1.f, 0.35f, 0.3f);
 
@@ -607,7 +608,7 @@ void SEvsEventPanel::RefreshDetails()
 	{
 		Note(TEXT("台詞：会話の窓に出します（1 行 20 字・3 行で 1 枚。長ければ次の枚へ）。"));
 		TextField(TEXT("ID（イベントの中で重ならない名前）"), EEvsEvField::Id, C->Id.ToString(), false);
-		TArray<FString> Who = { TEXT("（イベントの相手）") };
+		TArray<FString> Who = { TEXT("（イベントの相手）"), EvsEvent::HeroSpeaker.ToString() };
 		Who.Append(Names(Model.GetTalkers()));
 		Field(TEXT("話す人"), MakePicker(Who, C->Who.IsNone() ? FString(TEXT("（イベントの相手）")) : C->Who.ToString(),
 			[Commit](const FString& V) { Commit(EEvsEvField::Who, V.StartsWith(TEXT("（")) ? FString() : V); }));
@@ -642,6 +643,10 @@ void SEvsEventPanel::RefreshDetails()
 		TextField(TEXT("窓の文（空なら決まった文）"), EEvsEvField::Text, C->Text, true);
 		break;
 	}
+	case EEvsEventCommand::Warp:
+		Note(TEXT("場所を移す：イベントが終わったら、主人公を選んだ人のそばの、水でない所へ移します（渡し舟。DEC-321）。"));
+		Field(TEXT("移す先の人"), MakePicker(Names(Model.GetTalkers()), C->Name.ToString(), [Commit](const FString& V) { Commit(EEvsEvField::Name, V); }));
+		break;
 	}
 	Note(FString::Printf(TEXT("JSON の %d 行"), Row->Line));
 	DetailsBox->SetContent(Box);

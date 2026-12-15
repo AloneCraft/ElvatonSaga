@@ -14,6 +14,7 @@
 #include "EvsMonsterTraits.h"
 #include "EvsWorldActors.h"
 #include "EvsGroundSubsystem.h"
+#include "EvsStoryWorld.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -35,6 +36,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerStart.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "InputAction.h"
@@ -129,6 +132,26 @@ void AEvsTalker::BeginPlay()
 	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("マネキンの素材（/Game/Characters/Mannequins）を読めません。町の人は円柱のままです（Tools/setup_mannequin.bat で写せます）"));
+	}
+}
+
+void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
+{
+	Def = InDef;
+	if (Def.Look == TEXT("pin"))
+	{
+		// 木組みの留め具（DEC-321）：人の姿を出さず、茶色の細い杭にする。
+		if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+		{
+			Mesh->SetStaticMesh(Cube);
+			Mesh->SetWorldScale3D(FVector(0.3, 0.3, 1.8));
+		}
+		if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, FLinearColor(0.35f, 0.22f, 0.10f)))
+		{
+			Mesh->SetMaterial(0, Material);
+		}
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
 	}
 }
 
@@ -4286,6 +4309,13 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
 		}
 	};
+	Context.Warp = [Self](FName TalkerId)
+	{
+		if (Self.IsValid())
+		{
+			Self->PendingWarpTalker = TalkerId;	// 窓が閉じてから移す（窓が開いたまま離れると閉じてしまう）
+		}
+	};
 	Context.AtChapter = [Self](FName Chapter, int32 StepNumber)
 	{
 		const UEvsProgressSubsystem* Progress = Self.IsValid() ? GetGameSubsystem<UEvsProgressSubsystem>(Self.Get()) : nullptr;
@@ -4341,7 +4371,7 @@ void AEvsGameMode::ShowEventLine(FName Who, const FString& Text)
 {
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
 	const FEvsTalkerDef* Def = Master ? Master->Get().Scenario.Talkers.FindByPredicate([Who](const FEvsTalkerDef& Talker) { return Talker.Id == Who; }) : nullptr;
-	const EvsTalkWindow::FLine Line{ Def ? Def->Name : Who.ToString(), Text };
+	const EvsTalkWindow::FLine Line{ Who == EvsEvent::HeroSpeaker ? GetHeroDisplayName() : Def ? Def->Name : Who.ToString(), Text };
 	const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
 	const double CharsPerSec = EvsTalkWindow::CharsPerSecond(Settings ? Settings->Get().TalkSpeed : FEvsSettings().TalkSpeed);
 	EvsTalkWindow::Open(Dialogue, { Line }, EvsDialogueNow(-1.0), CharsPerSec);
@@ -4510,17 +4540,198 @@ void AEvsGameMode::UpdateTalkerPresence()
 			Talker->SetPresent(EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def.From, Def.Until));
 		}
 	}
+	ApplyChapterWorldChanges();
+	UpdateSceneCamera();
+	ApplyPendingWarp();
 }
 
-void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines)
+void AEvsGameMode::ApplyChapterWorldChanges()
 {
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
-	FString HeroName = TEXT("主人公");
-	if (Master)
+	if (!Progress || !Master)
 	{
-		if (const FEvsPersonDef* Hero = Master->Get().People.FindByPredicate([](const FEvsPersonDef& P) { return P.Protagonist; }))
+		return;
+	}
+	TArray<FString> All;
+	TSet<FString> Done;
+	EvsChapter::CollectWorldChanges(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, All, Done);
+	// 当てた形と違う分だけ当て直す（初めは全部。はじめからで元へ戻す分も）。世界情報がまだ地面の仕組みに登録されていない・その世界に無い
+	// 変化は、当てたことにせず、1 秒おきに当て直す。
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	for (const FString& Change : All)
+	{
+		const bool bOn = Done.Contains(Change);
+		const bool* Applied = AppliedWorldChanges.Find(Change);
+		if ((Applied && *Applied == bOn) || (!Applied && Now < WorldChangeRetryAt))
 		{
-			HeroName = Hero->Name;
+			continue;
+		}
+		EvsChapter::EWorldChange Kind;
+		FString Id;
+		if (!EvsChapter::ParseWorldChange(Change, Kind, Id))
+		{
+			continue;
+		}
+		const bool bFound = Kind == EvsChapter::EWorldChange::BridgeSpan
+			? EvsStoryWorld::SetBridgeSpanRemoved(GetWorld(), Id, bOn)
+			: EvsStoryWorld::SetRiverRefilled(GetWorld(), Id, bOn);
+		if (bFound)
+		{
+			AppliedWorldChanges.Add(Change, bOn);
+			UE_LOG(LogEvsGame, Display, TEXT("世界の変化 %s を%s"), *Change, bOn ? TEXT("当てました") : TEXT("元に戻しました"));
+		}
+		else
+		{
+			AppliedWorldChanges.Remove(Change);
+			WorldChangeRetryAt = Now + 1.0;
+		}
+	}
+}
+
+void AEvsGameMode::UpdateSceneCamera()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	APawn* HeroPawn = PC ? PC->GetPawn() : nullptr;
+	if (!PC || !HeroPawn)
+	{
+		return;
+	}
+	// 場面の窓が閉じた（か、別の窓になった）ら、主人公へ戻す。
+	const bool bSceneOpen = Dialogue.IsOpen() && DialogueTalker.IsNone() && SceneCameraLines.Num() > 0;
+	if (!bSceneOpen)
+	{
+		if (bSceneCameraAway)
+		{
+			PC->SetViewTargetWithBlend(HeroPawn, EvsSceneCamera::BlendSec, VTBlend_Cubic);
+			bSceneCameraAway = false;
+		}
+		if (!Dialogue.IsOpen())
+		{
+			SceneCameraLines.Reset();
+			SceneCameraLine = INDEX_NONE;
+		}
+		return;
+	}
+	if (Dialogue.Line == SceneCameraLine)
+	{
+		return;
+	}
+	SceneCameraLine = Dialogue.Line;
+	bool bHero = false;
+	FVector2D LocalM;
+	if (!EvsChapter::SceneCameraAt(SceneCameraLines, Dialogue.Line, bHero, LocalM))
+	{
+		return;	// この行まで、カメラの指定が無い（主人公のまま）
+	}
+	if (bHero)
+	{
+		if (bSceneCameraAway)
+		{
+			PC->SetViewTargetWithBlend(HeroPawn, EvsSceneCamera::BlendSec, VTBlend_Cubic);
+			bSceneCameraAway = false;
+		}
+		return;
+	}
+	if (!SceneCamera)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SceneCamera = GetWorld()->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (SceneCamera)
+		{
+			SceneCamera->GetCameraComponent()->bConstrainAspectRatio = false;
+			SceneCamera->GetCameraComponent()->SetFieldOfView(70.f);
+		}
+	}
+	if (!SceneCamera)
+	{
+		return;
+	}
+	// 地点を、南東の斜め上から見下ろす【仮】。地面の高さは歩く面の表から。
+	const FVector2D TargetM = SceneCameraTownM + LocalM;
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(TargetM.X * 100.0, TargetM.Y * 100.0) : HeroPawn->GetActorLocation().Z;
+	const FVector Target(TargetM.X * 100.0, TargetM.Y * 100.0, GroundCm + 150.0);
+	const FVector Eye = Target + EvsSceneCamera::OffsetCm;
+	SceneCamera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
+	PC->SetViewTargetWithBlend(SceneCamera, EvsSceneCamera::BlendSec, VTBlend_Cubic);
+	bSceneCameraAway = true;
+}
+
+void AEvsGameMode::ApplyPendingWarp()
+{
+	if (PendingWarpTalker.IsNone() || Dialogue.IsOpen() || EventRunner.IsRunning())
+	{
+		return;
+	}
+	const FName TalkerId = PendingWarpTalker;
+	PendingWarpTalker = NAME_None;
+	const AEvsTalker* To = FindTalker(TalkerId);
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	APawn* HeroPawn = PC ? PC->GetPawn() : nullptr;
+	if (!To || !HeroPawn)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("移す先の人 %s か主人公がいないので、移しませんでした"), *TalkerId.ToString());
+		return;
+	}
+	// 移す先の人のそばで、入れない水でなく、倒木・大岩の列のそばでもない所（8 方向を順に見る）。
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	const FVector2D Base(To->GetActorLocation());
+	auto FreeAt = [Ground](const FVector2D& P) { return !Ground || !Ground->HasWaterRule() || !Ground->IsBlockedAt(P.X, P.Y); };
+	FVector2D Spot = Base;
+	for (int32 Dir = 0; Dir < 8; ++Dir)
+	{
+		const double Angle = UE_DOUBLE_PI * 0.25 * Dir;
+		const FVector2D P = Base + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * EvsSceneCamera::WarpBesideCm;
+		if (FreeAt(P))
+		{
+			Spot = P;
+			break;
+		}
+	}
+	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Spot.X, Spot.Y) : To->GetActorLocation().Z - 90.0;
+	const FVector FeetCm(Spot.X, Spot.Y, GroundCm);
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		It->SetActorLocation(FeetCm + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		Units->SetLeaderLocation(FeetCm);
+		// 同行中の仲間も、主人公のそばの水でない所へ（無ければ主人公の足元）。
+		int32 Index = 0;
+		for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI * (Index++) / FMath::Max(CompanionUnitByPerson.Num(), 1);
+			FVector2D P = Spot + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * EvsSceneCamera::WarpBesideCm;
+			P = FreeAt(P) ? P : Spot;
+			Units->SetUnitLocation(Pair.Value, FVector(P.X, P.Y, Ground && Ground->HasTerrain() ? Ground->GetGroundZ(P.X, P.Y) : GroundCm));
+		}
+	}
+	UE_LOG(LogEvsGame, Display, TEXT("主人公を %s のそばへ移しました"), *TalkerId.ToString());
+}
+
+FString AEvsGameMode::GetHeroDisplayName() const
+{
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsPartyMember* Hero = Party ? EvsParty::FindProtagonist(Party->GetRoster()) : nullptr;
+	return Hero && !Hero->Name.IsEmpty() ? Hero->Name : FString(TEXT("主人公"));
+}
+
+void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter)
+{
+	// 名を明かす前は「主人公」、明かしたあとは仲間の一覧の名（DEC-216・321）。
+	const FString HeroName = GetHeroDisplayName();
+	SceneCameraLines.Reset();
+	SceneCameraLine = INDEX_NONE;
+	if (Chapter && Lines.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Camera.IsEmpty(); }))
+	{
+		FVector2D TownM;
+		if (GetChapterTownCenterM(*Chapter, TownM))
+		{
+			SceneCameraLines = Lines;
+			SceneCameraTownM = TownM;
 		}
 	}
 	TArray<EvsTalkWindow::FLine> Window;
@@ -4567,7 +4778,15 @@ bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
 		return false;
 	}
 	const FEvsChapterStepDef& Step = *Done.Step;
-	ShowScene(Step.Scene);
+	ShowScene(Step.Scene, Chapter);
+	// 名を明かす（鎧の預かり札。DEC-216・321）。場面の窓の名は、出したときの名のまま。
+	if (!Step.HeroName.IsEmpty())
+	{
+		if (UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this))
+		{
+			Party->SetProtagonistName(Step.HeroName);
+		}
+	}
 	// 時刻を送る（「その日の夜」「翌朝」）。空と明るさは時刻の仕組みが合わせる。
 	if (Step.NextDay)
 	{

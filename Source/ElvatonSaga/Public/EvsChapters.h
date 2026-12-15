@@ -16,6 +16,9 @@ struct ELVATONSAGA_API FEvsChapterLineDef
 
 	UPROPERTY() FString Who;
 	UPROPERTY() FString Text;
+	// この行を出すときのカメラ（DEC-321。利用者の答え「カメラを各地へ動かす」）。空なら前の行のまま。
+	// "x,y" は章の町の中心からのずれ（m）の地点を見下ろす。"hero" は主人公の後ろへ戻す。場面を閉じると必ず主人公へ戻る。
+	UPROPERTY() FString Camera;
 };
 
 // 手順。flags のどれかが立つか、place の場所（radiusM 以内）に主人公が着くと済む（どちらか一方だけを使う）。
@@ -37,6 +40,11 @@ struct ELVATONSAGA_API FEvsChapterStepDef
 	UPROPERTY() bool NextDay = false;
 	// 章の筋（strands）を全部終えたら済む手順（DEC-320）。印と場所は書かない。この手順にいる間だけ、筋が進む。
 	UPROPERTY() bool AllStrands = false;
+	// 済んだとき、主人公の名をこれにする（第 4 章の鎧の預かり札。DEC-216・321）。名は仲間の一覧に入り、保存に残る。
+	UPROPERTY() FString HeroName;
+	// 済んだあと、世界をこの形にする（DEC-321）。"bridgeSpan:<橋の ID>"（橋の真ん中が抜ける）・"riverRefill:<川の ID>"（干上がった川に水が戻る）。
+	// 読み込みのときも、済んだ手順の分を当て直す。
+	UPROPERTY() TArray<FString> WorldChanges;
 };
 
 // 筋：好きな順に進められる、手順の並び（第 3 章の「三筋」。DEC-320）。筋の手順が済むと、印
@@ -123,6 +131,19 @@ namespace EvsChapter
 		bool bStrandFinished = false;					// その筋の最後の手順だった
 	};
 	ELVATONSAGA_API FAdvance Advance(const FEvsChapterDef& Chapter, int32& InOutStep, TFunctionRef<bool(FName)> HasFlag, TFunctionRef<void(FName)> SetFlag, const FVector2D& HeroM, const FVector2D& TownCenterM, bool bHasTown);
+
+	// 場面の LineIndex 行目を出すときのカメラ：その行か、前の行のうち最後に書かれたカメラ。無ければ false（主人公のまま）。
+	// bOutHero が真なら主人公へ戻す。偽なら OutLocalM（章の町の中心からのずれ、m）を見下ろす。
+	ELVATONSAGA_API bool SceneCameraAt(const TArray<FEvsChapterLineDef>& Lines, int32 LineIndex, bool& bOutHero, FVector2D& OutLocalM);
+	// カメラの文を分ける（"hero" か "x,y"）。形が違えば false。
+	ELVATONSAGA_API bool ParseCamera(const FString& Camera, bool& bOutHero, FVector2D& OutLocalM);
+
+	// 世界の変化の文を分ける（"bridgeSpan:<ID>"・"riverRefill:<ID>"）。形が違えば false。
+	enum class EWorldChange : uint8 { BridgeSpan, RiverRefill };
+	ELVATONSAGA_API bool ParseWorldChange(const FString& Change, EWorldChange& OutKind, FString& OutId);
+	// 章のデータに書かれた世界の変化の全部と、いまの進み（CurrentChapter のいまの手順 CurrentStep）までに済んだ手順の分（OutDone）。
+	// 章の並びで CurrentChapter より前の章の手順と、CurrentChapter の CurrentStep より前の手順が済んだもの。
+	ELVATONSAGA_API void CollectWorldChanges(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TArray<FString>& OutAll, TSet<FString>& OutDone);
 
 	// 話せる人がいまいるか：from（空なら初めから）の条件が真で、until（空なら終わりまで）の条件が偽。条件は chapter:<章>.<番号>。
 	ELVATONSAGA_API bool IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until);

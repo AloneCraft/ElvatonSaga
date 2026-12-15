@@ -53,6 +53,16 @@ namespace
 		{
 			Object->RemoveField(TEXT("dry"));
 		}
+		bool bRefillableValue = false;
+		if (Object->TryGetBoolField(TEXT("refillable"), bRefillableValue) && !bRefillableValue)
+		{
+			Object->RemoveField(TEXT("refillable"));
+		}
+		double RemovableSpanValue = 0.0;
+		if (Object->TryGetNumberField(TEXT("removableSpanM"), RemovableSpanValue) && RemovableSpanValue == 0.0)
+		{
+			Object->RemoveField(TEXT("removableSpanM"));
+		}
 		const TArray<TSharedPtr<FJsonValue>>* Crossings = nullptr;
 		if (Object->TryGetArrayField(TEXT("riverCrossings"), Crossings) && Crossings->Num() == 0)
 		{
@@ -536,12 +546,24 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	{
 		RiverIds.Add(R.Id);
 	}
+	for (const FEvsRiverDef& R : Doc.Sketch.Rivers)
+	{
+		if (R.Refillable && !R.Dry)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の refillable は、干上がった川（dry）にだけ書けます"), *R.Id));
+		}
+	}
 	for (const FEvsBridgeDef& Bridge : Doc.Roads.Bridges)
 	{
 		CheckId(Bridge.Id, TEXT("橋"));
-		if (!ConnectionIds.Contains(Bridge.ConnectionId) || !RiverIds.Contains(Bridge.RiverId))
+		// 町を横切る川の橋は、接続でなく町を指す（外せる真ん中の長さを持つため。DEC-321）。
+		if ((!ConnectionIds.Contains(Bridge.ConnectionId) && !TownIds.Contains(Bridge.ConnectionId)) || !RiverIds.Contains(Bridge.RiverId))
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の参照先（接続か川）が存在しません"), *Bridge.Id));
+		}
+		if (!FMath::IsFinite(Bridge.RemovableSpanM) || Bridge.RemovableSpanM < 0.0 || Bridge.RemovableSpanM > 60.0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の removableSpanM は 0〜60 です: %.3f"), *Bridge.Id, Bridge.RemovableSpanM));
 		}
 	}
 	for (const FEvsTownDef& Town : Doc.Towns)

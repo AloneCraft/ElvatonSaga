@@ -219,7 +219,7 @@ namespace
 			static const TMap<FString, EEvsEventCommand> KindKeys = {
 				{ TEXT("say"), EEvsEventCommand::Say }, { TEXT("if"), EEvsEventCommand::If }, { TEXT("flag"), EEvsEventCommand::Flag },
 				{ TEXT("unflag"), EEvsEventCommand::Unflag }, { TEXT("offer"), EEvsEventCommand::Offer }, { TEXT("report"), EEvsEventCommand::Report },
-				{ TEXT("choose"), EEvsEventCommand::Choose },
+				{ TEXT("choose"), EEvsEventCommand::Choose }, { TEXT("warp"), EEvsEventCommand::Warp },
 			};
 			// 種類ごとに書ける項目。
 			static const TMap<EEvsEventCommand, TArray<FString>> Allowed = {
@@ -230,6 +230,7 @@ namespace
 				{ EEvsEventCommand::Offer, { TEXT("offer"), TEXT("text"), TEXT("accepted"), TEXT("declined") } },
 				{ EEvsEventCommand::Report, { TEXT("report"), TEXT("text") } },
 				{ EEvsEventCommand::Choose, { TEXT("choose") } },
+				{ EEvsEventCommand::Warp, { TEXT("warp") } },
 			};
 			const TSharedPtr<FJsonObject> Object = Value->AsObject();
 			// 項目の位置を、出てくる順に当てる（入れ子の命令の位置もずれないよう、全部の項目を順にたどる）。
@@ -265,7 +266,7 @@ namespace
 			}
 			if (KindCount != 1)
 			{
-				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
+				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
 				return false;
 			}
 			bool bOk = true;
@@ -551,7 +552,7 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				{
 					Error(Event, C.Line, C.Column, FString::Printf(TEXT("台詞「%s」の本文（text）が空です"), *C.Id.ToString()));
 				}
-				if (!C.Who.IsNone() && !Known.Talkers.Contains(C.Who))
+				if (!C.Who.IsNone() && C.Who != EvsEvent::HeroSpeaker && !Known.Talkers.Contains(C.Who))
 				{
 					Error(Event, C.Line, C.Column, FString::Printf(TEXT("話す人「%s」はいません"), *C.Who.ToString()));
 				}
@@ -615,6 +616,12 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				if (C.Cases.Num() == 0)
 				{
 					Error(Event, C.Line, C.Column, TEXT("choose に when の場合がありません（else だけなら choose は要りません）"));
+				}
+				break;
+			case EEvsEventCommand::Warp:
+				if (!Known.Talkers.Contains(C.Name))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("移す先の話せる人「%s」がいません"), *C.Name.ToString()));
 				}
 				break;
 			}
@@ -721,6 +728,7 @@ namespace
 		case EEvsEventCommand::Offer: return TEXT("offer");
 		case EEvsEventCommand::Report: return TEXT("report");
 		case EEvsEventCommand::Choose: return TEXT("choose");
+		case EEvsEventCommand::Warp: return TEXT("warp");
 		}
 		return TEXT("say");
 	}
@@ -990,6 +998,9 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 			break;
 		case EEvsEventCommand::Unflag:
 			if (Context.ClearFlag) { Context.ClearFlag(C.Name); }
+			break;
+		case EEvsEventCommand::Warp:
+			if (Context.Warp) { Context.Warp(C.Name); }
 			break;
 		case EEvsEventCommand::Report:
 		{

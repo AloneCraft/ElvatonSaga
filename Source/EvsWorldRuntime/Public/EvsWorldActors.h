@@ -66,6 +66,33 @@ struct EVSWORLDRUNTIME_API FEvsTownAnchor
 	UPROPERTY() TArray<FVector2D> CastleCargoGatesM;	// 荷入れ口の前（坂を上りきった踊り場の、荷入れ口の外。地面より EvsCastle::PodiumM 高い。世界座標 m）
 };
 
+// 物語の途中で水が戻る川（DEC-321）。反映のときに世界情報へ書く。ゲームは WorldData を読まずに、この中心線と半幅で「戻った水」の範囲を決める。
+USTRUCT()
+struct EVSWORLDRUNTIME_API FEvsStoryRiver
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString RiverId;
+	UPROPERTY() TArray<FVector2D> PointsM;	// 川の中心線（世界座標 m。上流から下流）
+	UPROPERTY() double HalfWidthM = 0.0;	// 川幅の半分
+};
+
+// 物語の途中で真ん中を外せる橋と、水が戻る川にかかる橋（DEC-321）。橋の上は、水が戻っても通れる（外した真ん中を除く）。
+USTRUCT()
+struct EVSWORLDRUNTIME_API FEvsStoryBridge
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString BridgeId;
+	UPROPERTY() FString RiverId;
+	UPROPERTY() FVector2D StartM = FVector2D::ZeroVector;	// 橋台を含む両端（世界座標 m）
+	UPROPERTY() FVector2D EndM = FVector2D::ZeroVector;
+	UPROPERTY() double WidthM = 0.0;
+	UPROPERTY() FVector2D SpanStartM = FVector2D::ZeroVector;	// 外せる真ん中の両端の点（世界座標 m）。SpanM が 0 なら使わない
+	UPROPERTY() FVector2D SpanEndM = FVector2D::ZeroVector;
+	UPROPERTY() double SpanM = 0.0;	// 外せる真ん中の長さ。0 なら外せない
+};
+
 // レベルに1つ置く世界情報。どの世界か、地形の設定は何かを持つ。
 UCLASS()
 class EVSWORLDRUNTIME_API AEvsWorldInfo : public AInfo
@@ -100,6 +127,9 @@ public:
 	UPROPERTY() int32 GroundWidth = 0;
 	UPROPERTY() int32 GroundHeight = 0;
 	UPROPERTY() TArray<float> GroundHeightsM;
+	// 物語の途中で水が戻る川と、真ん中を外せる橋（DEC-321）。反映のたびに計画から書き直す（無ければ空）。ゲームは EvsStoryWorld の関数で状態を切り替える。
+	UPROPERTY(VisibleAnywhere, Category = "Evs") TArray<FEvsStoryRiver> StoryRivers;
+	UPROPERTY(VisibleAnywhere, Category = "Evs") TArray<FEvsStoryBridge> StoryBridges;
 	const FEvsTownAnchor* FindTown(const FString& TownId) const { return Towns.FindByPredicate([&TownId](const FEvsTownAnchor& T) { return T.TownId == TownId; }); }
 
 	// 地形の分類（地図画像の取り込みの結果）。レベルに保存するので、配布物でも使える。
@@ -186,6 +216,10 @@ public:
 	// 橋（06「形の作り方」。DEC-151）：部品の原点は橋面の上の中央、+X が長さの向き。橋面の板（厚さ 0.5m）、両側の欄干（高さ 1.0m・厚さ 0.3m）、
 	// 両端の橋台（長さ 4m。地面まで）、橋脚（幅 1m。PiersCm の各点 (X, 下端の Z)）。StartGroundCm・EndGroundCm は両端の地面の高さ（橋面からの差、cm）。
 	void BuildBridge(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color);
+	// 外せる真ん中のある橋（DEC-321）：橋を、両端（橋台と、真ん中の外側の橋面・欄干）と、真ん中（中央から SpanM の橋面・欄干と、その範囲の橋脚）に分けて作る。
+	// 同じ引数で EEvsBridgePart::Ends と Span を別の生成物に作ると、重ねれば BuildBridge と同じ形になる。
+	enum class EEvsBridgePart : uint8 { Whole, Ends, Span };
+	void BuildBridgePart(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color, double SpanM, EEvsBridgePart Part);
 
 	// 建物の仮の箱（03_生成規則.md G5）：壁4面、床、平らな屋根、正面の中央に扉の開口。屋内は1部屋。
 	// 底面の中心がアクターの位置。SizeM は (奥行, 幅, 高さ)。正面（扉の面）はローカルの +X 側。

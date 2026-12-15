@@ -1,0 +1,11 @@
+{
+  "id": "ev_ch04_ferry_s",
+  "start": {
+    "by": ["talk"],
+    "who": "ch04_ferry_s"
+  },
+  "do": [
+    { "say": "l1", "text": "北の岸へ渡すよ。乗りな。" },
+    { "warp": "ch04_ferry_n" }
+  ]
+}

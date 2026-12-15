@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch04_king_castle",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_king_castle"
+  },
+  "do": [
+    { "say": "l1", "text": "【仮】橋はまた架ける。それまで、渡し場を両岸に置こう。" }
+  ]
+}

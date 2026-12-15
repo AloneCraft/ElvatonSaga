@@ -1884,6 +1884,10 @@ bool EvsDialogue::ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<F
 		{
 			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の名前（話者）が空"), *Id));
 		}
+		if (!Talker.Look.IsNone() && Talker.Look != TEXT("pin"))
+		{
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の見た目（look）「%s」は、空か pin にしてください"), *Id, *Talker.Look.ToString()));
+		}
 	}
 	return OutErrors.Num() == Before;
 }

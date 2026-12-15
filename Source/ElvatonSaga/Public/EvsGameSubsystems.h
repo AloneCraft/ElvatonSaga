@@ -172,6 +172,8 @@ public:
 
 	const FEvsPartyRoster& GetRoster() const { return Roster; }
 	void SetRoster(const FEvsPartyRoster& InRoster);
+	// 主人公に名を付ける（第 4 章の鎧の預かり札。DEC-216・321）。名は保存に残る。
+	bool SetProtagonistName(const FString& Name) { return EvsParty::SetProtagonistName(Roster, Name); }
 	// 最初の名簿（マスターデータの people）へ戻す。
 	void ResetToInitial();
 

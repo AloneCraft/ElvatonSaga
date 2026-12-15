@@ -85,6 +85,14 @@ namespace EvsInput
 
 // カメラ（仕様書 15.05、利用者の決定 2026-12-06）：上下は下向き 80 度〜上向き 30 度。壁や山が間に入れば手前まですぐ寄り、
 // 無くなれば希望の距離へなめらかに戻る。視点を戻す操作は、主人公の後ろ・標準の高さへ 0.3 秒で戻し、途中でカメラを動かせばやめる。
+// 場面の行のカメラ（DEC-321。利用者の答え「カメラを各地へ動かす」）。値は【仮】。
+namespace EvsSceneCamera
+{
+	inline constexpr float BlendSec = 1.2f;							// 次の地点・主人公へ移る時間
+	inline const FVector OffsetCm(-1800.0, 1400.0, 1300.0);		// 見る地点からの目の位置（南東の斜め上。X が北・Y が東）
+	inline constexpr double WarpBesideCm = 150.0;				// 渡し舟で移すとき、移す先の人からの距離
+}
+
 namespace EvsCamera
 {
 	inline constexpr float PitchMin = -80.f;	// 下向き（見下ろす）

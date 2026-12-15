@@ -16,16 +16,17 @@ enum class EEvsEventCommand : uint8
 	Offer,	// クエストの依頼（受けた accepted / 断った declined で塊を分ける）
 	Report,	// クエストの報告（報酬を渡し、お礼の台詞を出す）
 	Choose,	// 場合の並び（when と do の組）を上から見て、最初に当てはまる塊だけを行う。どれも当てはまらなければ else（DEC-294）
+	Warp,	// イベントが終わったら、主人公を話せる人（Name）のそばへ移す（渡し舟。DEC-321）
 };
 
 struct ELVATONSAGA_API FEvsEventCommand
 {
 	EEvsEventCommand Kind = EEvsEventCommand::Say;
 	FName Id;			// say：台詞の ID
-	FName Who;			// say：話す人（省くとイベントの相手）
+	FName Who;			// say：話す人（省くとイベントの相手。"hero" は主人公）
 	FString Text;		// say：本文。report・offer：省けば決まった文
 	FString Cond;		// if：条件
-	FName Name;			// flag・unflag：印。offer・report：クエスト
+	FName Name;			// flag・unflag：印。offer・report：クエスト。warp：移す先の話せる人
 	TArray<FEvsEventCommand> Then;	// if の then、offer の accepted
 	TArray<FEvsEventCommand> Else;	// if の else、offer の declined、choose の else
 	TArray<FEvsEventCommand> Cases;	// choose の場合（1 つずつ Kind は If・bCase は真。Cond が when、Then が do）
@@ -94,6 +95,9 @@ namespace EvsEvent
 	// 塊のすぐ下にある台詞の本文を順に（入れ子の中は見ない）。
 	ELVATONSAGA_API TArray<FString> SayTexts(const TArray<FEvsEventCommand>& Block);
 
+	// 台詞の話す人（who）に書ける、主人公（窓には主人公の名を出す。DEC-321）。
+	inline const FName HeroSpeaker(TEXT("hero"));
+
 	// 一度だけのイベントが済んだ印。
 	ELVATONSAGA_API FName OnceFlag(FName EventId);
 
@@ -108,6 +112,7 @@ namespace EvsEvent
 		TFunction<bool(FName, FString&)> Report;	// 報告する。お礼の文の中身（報酬）を返す
 		TFunction<bool(FName, FString&)> Offer;		// 依頼の画面を開く。窓に出す文（題と説明）を返す
 		TFunction<bool(FName, int32)> AtChapter;	// 章の手順まで来ているか（条件 chapter:<章>.<番号>。DEC-318）
+		TFunction<void(FName)> Warp;				// イベントが終わったら、主人公をこの話せる人のそばへ移す（DEC-321）
 	};
 
 	// 命令を上から進める。台詞・依頼に来たら止まる。

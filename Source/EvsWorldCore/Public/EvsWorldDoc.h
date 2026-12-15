@@ -76,6 +76,9 @@ struct EVSWORLDCORE_API FEvsRiverDef
 	UPROPERTY() TArray<FVector2D> Points;	// 上流から下流
 	// 干上がった川（水の無い川床）。川床の掘り下げは普通の川と同じで、水面を作らず、歩ける地面として扱う。JSON のキーは "dry"。false のときは書かない（既存の世界のファイルを変えないため）
 	UPROPERTY() bool Dry = false;	// UPROPERTY の bool は他の項目（AngleFixed・KeepTerrain）と同じく b を付けない名前にして、JSON のキーを "dry" にする
+	// 物語の途中で水が戻る川の印（DEC-321）。干上がった川（dry）にだけ書ける。生成は水面の生成物（見えない・当たらない）を作り、
+	// ゲームは SetRiverRefilled で水を戻す。JSON のキーは "refillable"。false のときは書かない
+	UPROPERTY() bool Refillable = false;
 };
 
 // 倒木・大岩の列（DEC-317）：通れない線。主人公・仲間・敵とも越えられない（回り道をさせる）。
@@ -209,6 +212,9 @@ struct EVSWORLDCORE_API FEvsBridgeDef
 	UPROPERTY() FString Id;
 	UPROPERTY() FString ConnectionId;
 	UPROPERTY() FString RiverId;
+	// 物語の途中で外せる、橋の真ん中の長さ［m］（DEC-321）。0 なら外せない。JSON のキーは "removableSpanM"。0 のときは書かない。
+	// 町を横切る川の橋（ConnectionId が町の ID、Id が「町ID/川ID」）もここに書ける（街道の橋でなくても、外せる長さだけは意味データに持つ）。
+	UPROPERTY() double RemovableSpanM = 0.0;
 };
 
 USTRUCT()

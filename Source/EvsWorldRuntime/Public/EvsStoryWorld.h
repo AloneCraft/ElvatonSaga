@@ -1,0 +1,29 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "EvsWorldActors.h"
+
+class UWorld;
+struct FEvsGenPlan;
+
+// 物語の途中で世界が変わる仕組み（DEC-321。第 4 章「真ん中が抜けた橋と渡し舟」）。
+// ゲームは、章の印が立ったとき（読み込みのときも）下の関数を呼んで、世界をその状態にする。
+// どちらの関数も、何度呼んでも同じ状態になる。false を渡すと元に戻る（「はじめから」で使う）。
+// 呼ぶ前に、レベルに世界情報（AEvsWorldInfo）と生成物があること（反映の済んだレベルを開いたあと）。
+namespace EvsStoryWorld
+{
+	// 計画から、世界情報へ書く値を作る（反映が使う。試験も同じ関数で作る）。
+	// 川：水が戻る川（bRefillable）の中心線と半幅。橋：真ん中を外せる橋と、水が戻る川にかかる橋。
+	EVSWORLDRUNTIME_API void CollectFromPlan(const FEvsGenPlan& Plan, TArray<FEvsStoryRiver>& OutRivers, TArray<FEvsStoryBridge>& OutBridges);
+
+	// 橋の真ん中（SemanticId「<橋ID>/span」の生成物）を外す／戻す。
+	// 外すと、生成物を隠して当たりを切り、地面の問い合わせ（UEvsGroundSubsystem）でも真ん中の範囲を入れない所にする。
+	// その世界に該当の橋が無い、または橋に外せる真ん中が無いときは何もせず false。見つかって切り替えたら true。
+	EVSWORLDRUNTIME_API bool SetBridgeSpanRemoved(UWorld* World, const FString& BridgeId, bool bRemoved);
+
+	// 川に水を戻す／戻さない（SemanticId「<川ID>/refill」の水面の生成物を見せる／隠す）。
+	// 戻すと、川の中心線から半幅以内が入れない水になる（IsDeepWaterAt・IsBlockedAt・ClampMoveOutOfWater が止める）。
+	// 外していない橋の上は、今までどおり通れる。外した真ん中は通れない。
+	// その世界に該当の川が無い、または川に水が戻る印（refillable）が無いときは何もせず false。見つかって切り替えたら true。
+	EVSWORLDRUNTIME_API bool SetRiverRefilled(UWorld* World, const FString& RiverId, bool bRefilled);
+}

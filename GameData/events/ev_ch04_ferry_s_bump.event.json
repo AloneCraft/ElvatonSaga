@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch04_ferry_s_bump",
+  "start": {
+    "by": ["bump"],
+    "who": "ch04_ferry_s"
+  },
+  "do": [
+    { "say": "l1", "text": "【仮】向こう岸へ渡るなら、声をかけてくれ。" }
+  ]
+}

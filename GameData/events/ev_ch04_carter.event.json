@@ -1,0 +1,22 @@
+{
+  "id": "ev_ch04_carter",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_carter"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_carter", "do": [
+          { "say": "l2", "text": "城まで、もうひと息だ。止まってられん。" }
+        ] },
+        { "else": [
+          { "say": "l4", "text": "最後の車だ。南へ通してくれ。" },
+          { "say": "l1", "who": "hero", "text": "トマは？" },
+          { "say": "l3", "text": "夜番の家族を坂まで送ってた。さっき、そっちへ下りたよ。" },
+          { "flag": "story.ch04_carter" }
+        ] }
+      ]
+    }
+  ]
+}

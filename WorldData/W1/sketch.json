@@ -28,6 +28,7 @@
       "widthM": 14,
       "depthM": 2,
       "dry": true,
+      "refillable": true,
       "points": [
         {
           "x": -791,

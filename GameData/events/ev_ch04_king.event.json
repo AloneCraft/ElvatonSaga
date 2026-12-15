@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch04_king",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_king"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_king", "do": [
+          { "say": "l2", "text": "【仮】材は、こちらで数えておく。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "使える材はどれだけ残った？" },
+          { "flag": "story.ch04_king" }
+        ] }
+      ]
+    }
+  ]
+}

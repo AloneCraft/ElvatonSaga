@@ -52,7 +52,117 @@ double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 
 bool UEvsGroundSubsystem::HasWaterRule() const
 {
-	return (Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr) || BarrierSegmentsM.Num() >= 2;
+	return (Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr) || BarrierSegmentsM.Num() >= 2 || RefilledRivers.Num() > 0 || RemovedSpans.Num() > 0;
+}
+
+void UEvsGroundSubsystem::SetStoryGeometry(const TArray<FEvsStoryRiver>& InRivers, const TArray<FEvsStoryBridge>& InBridges)
+{
+	check(IsInGameThread());
+	StoryRivers = InRivers;
+	StoryBridges = InBridges;
+	// 世界に無くなった川・橋の印は消す。
+	for (auto It = RefilledRivers.CreateIterator(); It; ++It)
+	{
+		if (!HasStoryRiver(*It)) { It.RemoveCurrent(); }
+	}
+	for (auto It = RemovedSpans.CreateIterator(); It; ++It)
+	{
+		if (!HasStoryBridgeSpan(*It)) { It.RemoveCurrent(); }
+	}
+}
+
+bool UEvsGroundSubsystem::SetRiverRefilled(const FString& RiverId, bool bRefilled)
+{
+	check(IsInGameThread());
+	if (!HasStoryRiver(RiverId))
+	{
+		return false;
+	}
+	if (bRefilled) { RefilledRivers.Add(RiverId); } else { RefilledRivers.Remove(RiverId); }
+	return true;
+}
+
+bool UEvsGroundSubsystem::SetBridgeSpanRemoved(const FString& BridgeId, bool bRemoved)
+{
+	check(IsInGameThread());
+	if (!HasStoryBridgeSpan(BridgeId))
+	{
+		return false;
+	}
+	if (bRemoved) { RemovedSpans.Add(BridgeId); } else { RemovedSpans.Remove(BridgeId); }
+	return true;
+}
+
+bool UEvsGroundSubsystem::IsStoryWaterAt(double XCm, double YCm) const
+{
+	if (RefilledRivers.Num() == 0 && RemovedSpans.Num() == 0)
+	{
+		return false;
+	}
+	const FVector2D P(XCm * 0.01, YCm * 0.01);
+	// 橋の線に対する位置：線に沿った距離 T［m］と、線からの横の距離。橋が短すぎるときは false。
+	const auto Locate = [&P](const FEvsStoryBridge& Bridge, double& OutAlong, double& OutAcross, double& OutLength)
+	{
+		const FVector2D AB = Bridge.EndM - Bridge.StartM;
+		OutLength = AB.Size();
+		if (OutLength <= UE_KINDA_SMALL_NUMBER)
+		{
+			return false;
+		}
+		const FVector2D Dir = AB / OutLength;
+		OutAlong = FVector2D::DotProduct(P - Bridge.StartM, Dir);
+		OutAcross = FMath::Abs(FVector2D::DotProduct(P - Bridge.StartM, FVector2D(-Dir.Y, Dir.X)));
+		return true;
+	};
+	// 外した橋の真ん中は、川の水が戻っていなくても入れない。
+	for (const FEvsStoryBridge& Bridge : StoryBridges)
+	{
+		double Along = 0.0, Across = 0.0, Length = 0.0;
+		if (Bridge.SpanM > 0.0 && RemovedSpans.Contains(Bridge.BridgeId) && Locate(Bridge, Along, Across, Length))
+		{
+			const FVector2D Dir = (Bridge.EndM - Bridge.StartM) / Length;
+			const double A = FVector2D::DotProduct(Bridge.SpanStartM - Bridge.StartM, Dir);
+			const double B = FVector2D::DotProduct(Bridge.SpanEndM - Bridge.StartM, Dir);
+			if (Along >= FMath::Min(A, B) && Along <= FMath::Max(A, B) && Across <= Bridge.WidthM * 0.5 + BridgeEdgeM)
+			{
+				return true;
+			}
+		}
+	}
+	for (const FEvsStoryRiver& River : StoryRivers)
+	{
+		if (!RefilledRivers.Contains(River.RiverId) || River.PointsM.Num() < 2)
+		{
+			continue;
+		}
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < River.PointsM.Num() && Nearest > River.HalfWidthM; ++Index)
+		{
+			const FVector A(River.PointsM[Index], 0.0);
+			const FVector B(River.PointsM[Index + 1], 0.0);
+			Nearest = FMath::Min(Nearest, static_cast<double>(FMath::PointDistToSegment(FVector(P, 0.0), A, B)));
+		}
+		if (Nearest > River.HalfWidthM)
+		{
+			continue;
+		}
+		// 外していない橋の上（外した真ん中は上で済んでいる）は、水が戻っても通れる。
+		bool bOnDeck = false;
+		for (const FEvsStoryBridge& Bridge : StoryBridges)
+		{
+			double Along = 0.0, Across = 0.0, Length = 0.0;
+			if (Bridge.RiverId == River.RiverId && Locate(Bridge, Along, Across, Length) && Along >= 0.0 && Along <= Length && Across <= Bridge.WidthM * 0.5 + BridgeEdgeM)
+			{
+				bOnDeck = true;
+				break;
+			}
+		}
+		if (!bOnDeck)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void UEvsGroundSubsystem::SetBarrierSegments(const TArray<FVector2D>& InPairsM)
@@ -111,6 +221,10 @@ bool UEvsGroundSubsystem::IsBlockedAt(double XCm, double YCm) const
 
 bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
 {
+	if (IsStoryWaterAt(XCm, YCm))
+	{
+		return true;	// 物語で戻った水と、外した橋の真ん中（DEC-321）。地形の塗り分けが無い世界でも効く
+	}
 	const FEvsMaskTerrain* MaskTerrain = Sampler.IsValid() ? Sampler->GetMaskTerrain() : nullptr;
 	if (!MaskTerrain)
 	{
@@ -347,6 +461,7 @@ void AEvsWorldInfo::RegisterWithGroundSubsystem()
 		// MaskTerrain が空なら、今までどおり楕円の山地で作る。
 		Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, Mountains, MaskTerrain));
 		Ground->SetBarrierSegments(BarrierSegmentsM);
+		Ground->SetStoryGeometry(StoryRivers, StoryBridges);	// 戻る水と外せる橋の真ん中（DEC-321）
 		// 高さの表があれば、そちらを優先する（最終の地面と橋の上面。DEC-143）。
 		if (GroundWidth > 1 && GroundHeight > 1 && GroundHeightsM.Num() == GroundWidth * GroundHeight)
 		{
@@ -424,29 +539,64 @@ void AEvsGeneratedActor::BuildSolidBox(const FVector& SizeM, const FLinearColor&
 
 void AEvsGeneratedActor::BuildBridge(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color)
 {
+	BuildBridgePart(LengthM, WidthM, StartGroundCm, EndGroundCm, PiersCm, Color, 0.0, EEvsBridgePart::Whole);
+}
+
+void AEvsGeneratedActor::BuildBridgePart(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color, double SpanM, EEvsBridgePart Part)
+{
 	const double HX = LengthM * 50.0;
 	const double HY = WidthM * 50.0;
 	const double Deck = 50.0;		// 橋面の板の厚さ
 	const double Rail = 30.0;		// 欄干の厚さ
 	const double RailH = 100.0;		// 欄干の高さ
 	const double Abut = FMath::Min(400.0, HX);	// 橋台の長さ
-	FDynamicMesh3 Mesh;
-	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, -Deck), FVector3d(HX, HY, 0.0));
-	EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, 0.0), FVector3d(HX, -HY + Rail, RailH));
-	EvsVisual::AppendBox(Mesh, FVector3d(-HX, HY - Rail, 0.0), FVector3d(HX, HY, RailH));
-	if (StartGroundCm < -Deck - 1.0)
+	const double SpanHalf = FMath::Clamp(SpanM * 50.0, 0.0, FMath::Max(0.0, HX - Abut));	// 外せる真ん中の半分（橋台には食い込ませない）
+	// 橋面・欄干を作る長さの範囲（橋の中央が 0。cm）。
+	TArray<TPair<double, double>> Ranges;
+	switch (Part)
 	{
-		EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, StartGroundCm), FVector3d(-HX + Abut, HY, -Deck));
+	case EEvsBridgePart::Ends:
+		Ranges.Add(TPair<double, double>(-HX, -SpanHalf));
+		Ranges.Add(TPair<double, double>(SpanHalf, HX));
+		break;
+	case EEvsBridgePart::Span:
+		Ranges.Add(TPair<double, double>(-SpanHalf, SpanHalf));
+		break;
+	default:
+		Ranges.Add(TPair<double, double>(-HX, HX));
+		break;
 	}
-	if (EndGroundCm < -Deck - 1.0)
+	FDynamicMesh3 Mesh;
+	for (const TPair<double, double>& Range : Ranges)
 	{
-		EvsVisual::AppendBox(Mesh, FVector3d(HX - Abut, -HY, EndGroundCm), FVector3d(HX, HY, -Deck));
+		if (Range.Value - Range.Key < 1.0)
+		{
+			continue;
+		}
+		EvsVisual::AppendBox(Mesh, FVector3d(Range.Key, -HY, -Deck), FVector3d(Range.Value, HY, 0.0));
+		EvsVisual::AppendBox(Mesh, FVector3d(Range.Key, -HY, 0.0), FVector3d(Range.Value, -HY + Rail, RailH));
+		EvsVisual::AppendBox(Mesh, FVector3d(Range.Key, HY - Rail, 0.0), FVector3d(Range.Value, HY, RailH));
+	}
+	if (Part != EEvsBridgePart::Span)	// 橋台は両端の側
+	{
+		if (StartGroundCm < -Deck - 1.0)
+		{
+			EvsVisual::AppendBox(Mesh, FVector3d(-HX, -HY, StartGroundCm), FVector3d(-HX + Abut, HY, -Deck));
+		}
+		if (EndGroundCm < -Deck - 1.0)
+		{
+			EvsVisual::AppendBox(Mesh, FVector3d(HX - Abut, -HY, EndGroundCm), FVector3d(HX, HY, -Deck));
+		}
 	}
 	for (const FVector2D& Pier : PiersCm)
 	{
-		if (Pier.Y < -Deck - 1.0)
+		const bool bInSpan = FMath::Abs(Pier.X) <= SpanHalf + 1.0;	// 真ん中の木組みの橋脚は、真ん中の側
+		if (Part == EEvsBridgePart::Whole || (Part == EEvsBridgePart::Span) == bInSpan)
 		{
-			EvsVisual::AppendBox(Mesh, FVector3d(Pier.X - 50.0, -HY + 50.0, Pier.Y), FVector3d(Pier.X + 50.0, HY - 50.0, -Deck));
+			if (Pier.Y < -Deck - 1.0)
+			{
+				EvsVisual::AppendBox(Mesh, FVector3d(Pier.X - 50.0, -HY + 50.0, Pier.Y), FVector3d(Pier.X + 50.0, HY - 50.0, -Deck));
+			}
 		}
 	}
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);

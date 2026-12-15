@@ -339,5 +339,13 @@
       }
     }
   ],
-  "bridges": []
+  "bridges":
+  [
+    {
+      "id": "TWN-000801/RIV-001642",
+      "connectionId": "TWN-000801",
+      "riverId": "RIV-001642",
+      "removableSpanM": 6
+    }
+  ]
 }

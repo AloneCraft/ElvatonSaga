@@ -1,0 +1,25 @@
+{
+  "id": "ev_ch04_ena",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_ena"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_ena", "do": [
+          { "say": "l5", "text": "……城へ戻るなら、舟はあっちよ。" }
+        ] },
+        { "when": "chapter:ch04.5", "do": [
+          { "say": "l1", "who": "hero", "text": "トマが綱を切った。舟の人は岸に上がった。" },
+          { "say": "l2", "text": "トマは？" },
+          { "say": "l3", "who": "hero", "text": "橋脚のところまで見えた。その先は、見ていない。" },
+          { "flag": "story.ch04_ena" }
+        ] },
+        { "else": [
+          { "say": "l4", "text": "【仮】……舟が出たのね。" }
+        ] }
+      ]
+    }
+  ]
+}

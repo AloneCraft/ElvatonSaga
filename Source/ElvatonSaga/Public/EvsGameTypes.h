@@ -412,6 +412,8 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	// 章の間だけいる人（DEC-320）：from の条件（chapter:<章>.<番号>）が真になると現れ、until の条件が真になると消える。空なら制限なし。
 	UPROPERTY() FString From;
 	UPROPERTY() FString Until;
+	// 見た目（DEC-321）：空なら人。"pin" は木組みの留め具（茶色の杭。話しかけると「調べる」）。
+	UPROPERTY() FName Look;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。

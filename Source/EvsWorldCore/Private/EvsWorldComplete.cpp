@@ -169,7 +169,18 @@ bool EvsWorldComplete::CompleteAndPlan(FEvsWorldDoc& Doc, FEvsGenPlan& OutPlan)
 	{
 		if (Bridge.bTownStreet)
 		{
-			continue;	// 町の街路用の橋は「町ID/川ID」で決まる名前のままにし、街道の橋の一覧には書かない
+			// 町の街路用の橋は「町ID/川ID」で決まる名前のままにし、街道の橋の一覧には書かない。
+			// ただし、物語の途中で外せる真ん中の長さ（RemovableSpanM）を持つ橋だけは、その定義を一覧へ残す（DEC-321）。
+			if (Bridge.RemovableSpanM > 0.0 && !Bridges.ContainsByPredicate([&Bridge](const FEvsBridgeDef& B) { return B.Id == Bridge.Id; }))
+			{
+				FEvsBridgeDef Def;
+				Def.Id = Bridge.Id;
+				Def.ConnectionId = Bridge.ConnectionId;
+				Def.RiverId = Bridge.RiverId;
+				Def.RemovableSpanM = Bridge.RemovableSpanM;
+				Bridges.Add(Def);
+			}
+			continue;
 		}
 		FEvsBridgeDef* Stored = Doc.Roads.Bridges.FindByPredicate([&Bridge](const FEvsBridgeDef& B) { return B.ConnectionId == Bridge.ConnectionId && B.RiverId == Bridge.RiverId; });
 		FString Id;
@@ -191,6 +202,7 @@ bool EvsWorldComplete::CompleteAndPlan(FEvsWorldDoc& Doc, FEvsGenPlan& OutPlan)
 			Def.Id = Id;
 			Def.ConnectionId = Bridge.ConnectionId;
 			Def.RiverId = Bridge.RiverId;
+			Def.RemovableSpanM = Stored ? Stored->RemovableSpanM : 0.0;
 			Bridges.Add(Def);
 		}
 		// 同じ組で 2 か所以上渡るときは、2 か所目から「ID#番号」にする（計画の生成と同じ付け方）。
@@ -200,7 +212,8 @@ bool EvsWorldComplete::CompleteAndPlan(FEvsWorldDoc& Doc, FEvsGenPlan& OutPlan)
 	bool bSameBridges = Bridges.Num() == Doc.Roads.Bridges.Num();
 	for (int32 I = 0; bSameBridges && I < Bridges.Num(); ++I)
 	{
-		bSameBridges = Bridges[I].Id == Doc.Roads.Bridges[I].Id && Bridges[I].ConnectionId == Doc.Roads.Bridges[I].ConnectionId && Bridges[I].RiverId == Doc.Roads.Bridges[I].RiverId;
+		bSameBridges = Bridges[I].Id == Doc.Roads.Bridges[I].Id && Bridges[I].ConnectionId == Doc.Roads.Bridges[I].ConnectionId && Bridges[I].RiverId == Doc.Roads.Bridges[I].RiverId
+			&& FMath::IsNearlyEqual(Bridges[I].RemovableSpanM, Doc.Roads.Bridges[I].RemovableSpanM);
 	}
 	if (!bSameBridges)
 	{

@@ -7,6 +7,12 @@
   "do": [
     {
       "choose": [
+        { "when": "chapter:ch04.3", "do": [
+          { "say": "l7", "text": "水が堤を越した！　もう待てん。" }
+        ] },
+        { "when": "chapter:ch04.1", "do": [
+          { "say": "l6", "text": "鐘が鳴った。北の車を通したら、ここは空ける。" }
+        ] },
         { "when": "chapter:ch03.4", "do": [
           { "say": "l3", "text": "鐘が鳴ったら、ここを頼む。" }
         ] },

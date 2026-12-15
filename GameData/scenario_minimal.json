@@ -904,7 +904,8 @@
         "x": 34,
         "y": 14
       },
-      "town": "TWN-000801"
+      "town": "TWN-000801",
+      "until": "chapter:ch04.1"
     },
     {
       "id": "ch01_merchant",
@@ -931,7 +932,8 @@
         "x": 4.151,
         "y": -95.0
       },
-      "town": "TWN-000801"
+      "town": "TWN-000801",
+      "until": "chapter:ch04.4"
     },
     {
       "id": "ch02_scribe",
@@ -959,7 +961,8 @@
         "x": 33,
         "y": 18
       },
-      "town": "TWN-000801"
+      "town": "TWN-000801",
+      "until": "chapter:ch04.4"
     },
     {
       "id": "ch02_noban",
@@ -989,7 +992,8 @@
         "y": -26
       },
       "town": "TWN-000801",
-      "from": "chapter:ch03.1"
+      "from": "chapter:ch03.1",
+      "until": "chapter:ch04.1"
     },
     {
       "id": "ch03_boy",
@@ -999,7 +1003,8 @@
         "y": -33
       },
       "town": "TWN-000801",
-      "from": "chapter:ch03.1"
+      "from": "chapter:ch03.1",
+      "until": "chapter:ch04.1"
     },
     {
       "id": "ch03_toma",
@@ -1009,7 +1014,8 @@
         "y": -25
       },
       "town": "TWN-000801",
-      "from": "chapter:ch03.1"
+      "from": "chapter:ch03.1",
+      "until": "chapter:ch04.1"
     },
     {
       "id": "ch03_noban",
@@ -1019,7 +1025,8 @@
         "y": 11
       },
       "town": "TWN-000801",
-      "from": "chapter:ch03.1"
+      "from": "chapter:ch03.1",
+      "until": "chapter:ch04.1"
     },
     {
       "id": "ch03_bellringer",
@@ -1030,6 +1037,111 @@
       },
       "town": "TWN-000801",
       "from": "chapter:ch03.1"
+    },
+    {
+      "id": "ch04_ena_hill",
+      "name": "陶工エナ",
+      "location": {
+        "x": 120,
+        "y": -55
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.1",
+      "until": "chapter:ch04.4"
+    },
+    {
+      "id": "ch04_carter",
+      "name": "荷車の引き手",
+      "location": {
+        "x": 41,
+        "y": 17
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.2",
+      "until": "chapter:ch04.3"
+    },
+    {
+      "id": "ch04_pin",
+      "name": "木組みの留め具",
+      "location": {
+        "x": 33,
+        "y": 14.3
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.3",
+      "until": "chapter:ch04.4",
+      "look": "pin"
+    },
+    {
+      "id": "ch04_king",
+      "name": "サイナス王",
+      "location": {
+        "x": 19,
+        "y": 0
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.4",
+      "until": "chapter:ch04.6"
+    },
+    {
+      "id": "ch04_ferry_s",
+      "name": "南岸の渡し守",
+      "location": {
+        "x": 21,
+        "y": 4
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.4"
+    },
+    {
+      "id": "ch04_ferry_n",
+      "name": "北岸の渡し守",
+      "location": {
+        "x": 46,
+        "y": 22
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.4"
+    },
+    {
+      "id": "ch04_ena",
+      "name": "陶工エナ",
+      "location": {
+        "x": 57,
+        "y": -26
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.4"
+    },
+    {
+      "id": "ch04_king_castle",
+      "name": "サイナス王",
+      "location": {
+        "x": 4.151,
+        "y": -95.0
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.6"
+    },
+    {
+      "id": "ch04_noban",
+      "name": "大神官ノバン",
+      "location": {
+        "x": 8,
+        "y": -91.5
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.6"
+    },
+    {
+      "id": "ch04_envoy",
+      "name": "中央神殿の使い",
+      "location": {
+        "x": 13,
+        "y": -95
+      },
+      "town": "TWN-000801",
+      "from": "chapter:ch04.7"
     }
   ],
   "dungeons": [

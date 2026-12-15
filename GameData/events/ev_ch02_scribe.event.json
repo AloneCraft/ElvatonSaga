@@ -7,6 +7,14 @@
   "do": [
     {
       "choose": [
+        { "when": "story.ch04_armor", "do": [
+          { "say": "l6", "text": "鎧はお預かりしています。札は、ここに結んであります。" }
+        ] },
+        { "when": "chapter:ch04.6", "do": [
+          { "say": "l4", "who": "hero", "text": "ここを直してもらえますか。" },
+          { "say": "l5", "text": "お預かりします。持ち主のお名前を。" },
+          { "flag": "story.ch04_armor" }
+        ] },
         { "when": "story.ch02_king", "do": [
           { "say": "l3", "text": "名簿の控えは、パンを焼く者に回しました。" }
         ] },

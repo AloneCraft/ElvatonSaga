@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "EvsTerrain.h"
+#include "EvsWorldActors.h"
 #include "EvsGroundSubsystem.generated.h"
 
 // 歩く面の高さの表（世界座標 m の格子。値は m）。反映のときに最終の地面の高さと橋の上面を書き込んだもの（DEC-143）。
@@ -81,8 +82,27 @@ public:
 	// どちらもだめなら From のまま。From がすでに水の中（置かれた所が水）なら直さない（閉じ込めない）。
 	FVector2D ClampMoveOutOfWater(const FVector2D& FromCm, const FVector2D& ToCm) const;
 
+	// ---- 物語の途中で変わる世界（DEC-321）：戻る水と、外した橋の真ん中 ----
+	// 世界情報（反映のとき計画から書いたもの）の川と橋を登録する。すでに戻した川・外した橋の印は、同じ ID があれば保つ（登録し直しで元に戻さない）。
+	void SetStoryGeometry(const TArray<FEvsStoryRiver>& InRivers, const TArray<FEvsStoryBridge>& InBridges);
+	// 川の水を戻す／戻さない。戻すと、川の中心線から半幅以内が入れない水になる（外していない橋の上は通れる）。登録に無い川は何もせず false。何度呼んでも同じ状態になる。
+	bool SetRiverRefilled(const FString& RiverId, bool bRefilled);
+	// 橋の真ん中を外す／戻す。外すと、真ん中の範囲が入れない所になる。登録に無い橋・真ん中の無い橋は何もせず false。何度呼んでも同じ状態になる。
+	bool SetBridgeSpanRemoved(const FString& BridgeId, bool bRemoved);
+	bool IsRiverRefilled(const FString& RiverId) const { return RefilledRivers.Contains(RiverId); }
+	bool IsBridgeSpanRemoved(const FString& BridgeId) const { return RemovedSpans.Contains(BridgeId); }
+	bool HasStoryRiver(const FString& RiverId) const { return StoryRivers.ContainsByPredicate([&RiverId](const FEvsStoryRiver& R) { return R.RiverId == RiverId; }); }
+	bool HasStoryBridgeSpan(const FString& BridgeId) const { return StoryBridges.ContainsByPredicate([&BridgeId](const FEvsStoryBridge& B) { return B.BridgeId == BridgeId && B.SpanM > 0.0; }); }
+	static constexpr double BridgeEdgeM = 0.5;	// 【仮】橋の上とみなす幅は、橋の幅の半分にこの余裕を足した所まで（歩く面の高さの表の橋面と同じ）
+	// 戻った水か、外した橋の真ん中の範囲か（位置は cm）。外していない橋の上は、水が戻っても false。
+	bool IsStoryWaterAt(double XCm, double YCm) const;
+
 private:
 	TSharedPtr<const FEvsTerrainSampler, ESPMode::ThreadSafe> Sampler;
 	TSharedPtr<const FEvsHeightGrid, ESPMode::ThreadSafe> Grid;
 	TArray<FVector2D> BarrierSegmentsM;
+	TArray<FEvsStoryRiver> StoryRivers;
+	TArray<FEvsStoryBridge> StoryBridges;
+	TSet<FString> RefilledRivers;
+	TSet<FString> RemovedSpans;
 };

@@ -12,6 +12,7 @@
 #include "EvsMapImport.h"
 #include "EvsPcgVegetation.h"
 #include "EvsWorldActors.h"
+#include "EvsStoryWorld.h"
 #include "EvsTerrainPaint.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "Async/ParallelFor.h"
@@ -217,6 +218,7 @@ namespace
 		{
 			EvsBarrier::AppendSegments(Barrier, Info->BarrierSegmentsM);	// 遊びの中で人を止める線（DEC-317）
 		}
+		EvsStoryWorld::CollectFromPlan(Plan, Info->StoryRivers, Info->StoryBridges);	// 物語で水が戻る川と、真ん中を外せる橋（DEC-321）
 		if (bHasMask)
 		{
 			Info->SetTerrainMask(*Doc.TerrainMaskData, static_cast<double>(Doc.World.SizeM), Doc.MakeMaskTerrainSettings());
@@ -361,7 +363,8 @@ namespace
 	}
 
 	// 川の水面（G2 6）：中心線に沿った幅 widthM の帯。高さは各点の水面 W(s)。見た目の確認のための仮の青い単色。
-	void BuildRiverWater(AEvsGeneratedActor* Actor, const FEvsGenRiver& River, const FLinearColor& Color)
+	// DropM は、水面を計画の水面 SurfaceM から下げる量（水が戻る川は、川床から深さの一部の高さまで。DEC-321）。
+	void BuildRiverWater(AEvsGeneratedActor* Actor, const FEvsGenRiver& River, const FLinearColor& Color, double DropM = 0.0)
 	{
 		UE::Geometry::FDynamicMesh3 Mesh;
 		const double Half = River.WidthM * 0.5;
@@ -375,7 +378,7 @@ namespace
 			const FVector2D Side(-Dir.Y, Dir.X);
 			const FVector2D L = River.PointsM[Index] + Side * Half;
 			const FVector2D R = River.PointsM[Index] - Side * Half;
-			const double ZCm = River.SurfaceM[Index] * 100.0;
+			const double ZCm = (River.SurfaceM[Index] - DropM) * 100.0;
 			const int32 Left = Mesh.AppendVertex(FVector3d(L.X * 100.0, L.Y * 100.0, ZCm));
 			const int32 Right = Mesh.AppendVertex(FVector3d(R.X * 100.0, R.Y * 100.0, ZCm));
 			if (PrevLeft != INDEX_NONE)
@@ -781,8 +784,22 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 	}
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
+		if (River.bDry)
+		{
+			// 干上がった川は水面を作らない（川床は地形に掘ってある）。ただし物語で水が戻る川は、見えない・当たらない水面を置く（DEC-321）。
+			const FString RefillId = River.RiverId + TEXT("/refill");
+			if (River.bRefillable && Want(RefillId))
+			{
+				if (AEvsGeneratedActor* Water = SpawnGenerated(World, RefillId, TEXT("RiverRefill"), InputHashOf(RefillId), FVector::ZeroVector, 0.0))
+				{
+					BuildRiverWater(Water, River, FLinearColor::FromSRGBColor(FColor(20, 70, 170)), River.DepthM * (1.0 - EvsWorldGen::RefillWaterDepthRatio));
+					Water->SetActorEnableCollision(false);
+					Water->SetActorHiddenInGame(true);
+				}
+			}
+			continue;
+		}
 		if (!Want(River.RiverId)) { continue; }
-		if (River.bDry) { continue; }	// 干上がった川は水面を作らない（川床は地形に掘ってある）
 		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, River.RiverId, TEXT("RiverSurface"), InputHashOf(River.RiverId), FVector::ZeroVector, 0.0))
 		{
 			BuildRiverWater(Actor, River, FLinearColor::FromSRGBColor(FColor(20, 70, 170)));
@@ -814,7 +831,21 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 					Piers.Add(FVector2D(Side * X * 100.0, GroundCm(Center + Dir * (Side * X))));
 				}
 			}
-			Actor->BuildBridge(Bridge.LengthM, Bridge.WidthM, GroundCm(Bridge.StartM), GroundCm(Bridge.EndM), Piers, FLinearColor(0.40f, 0.30f, 0.20f));
+			const FLinearColor BridgeColor(0.40f, 0.30f, 0.20f);
+			if (Bridge.RemovableSpanM > 0.0)
+			{
+				// 真ん中を外せる橋（DEC-321）：両端はこの生成物、真ん中は別の生成物（SemanticId「橋ID/span」。同じ位置・向き）。
+				Actor->BuildBridgePart(Bridge.LengthM, Bridge.WidthM, GroundCm(Bridge.StartM), GroundCm(Bridge.EndM), Piers, BridgeColor, Bridge.RemovableSpanM, AEvsGeneratedActor::EEvsBridgePart::Ends);
+				const FString SpanId = Bridge.Id + TEXT("/span");
+				if (AEvsGeneratedActor* Span = SpawnGenerated(World, SpanId, TEXT("BridgeSpan"), InputHashOf(SpanId), LocationCm, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X))))
+				{
+					Span->BuildBridgePart(Bridge.LengthM, Bridge.WidthM, GroundCm(Bridge.StartM), GroundCm(Bridge.EndM), Piers, BridgeColor, Bridge.RemovableSpanM, AEvsGeneratedActor::EEvsBridgePart::Span);
+				}
+			}
+			else
+			{
+				Actor->BuildBridge(Bridge.LengthM, Bridge.WidthM, GroundCm(Bridge.StartM), GroundCm(Bridge.EndM), Piers, BridgeColor);
+			}
 			++Result.Bridges;
 		}
 	}
@@ -1111,8 +1142,16 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 	TMap<FString, int32> Expected;	// SemanticId → 数（1）
 	for (const FEvsGenStrip& S : Plan.Streets) { Expected.Add(S.OwnerId, 0); }
 	for (const FEvsGenStrip& S : Plan.Highways) { Expected.Add(S.OwnerId, 0); }
-	for (const FEvsGenRiver& R : Plan.Rivers) { if (!R.bDry) { Expected.Add(R.RiverId, 0); } }	// 干上がった川は水面の生成物が無い
-	for (const FEvsGenBridge& B : Plan.Bridges) { Expected.Add(B.Id, 0); }
+	for (const FEvsGenRiver& R : Plan.Rivers)
+	{
+		if (!R.bDry) { Expected.Add(R.RiverId, 0); }	// 干上がった川は水面の生成物が無い
+		else if (R.bRefillable) { Expected.Add(R.RiverId + TEXT("/refill"), 0); }	// ただし水が戻る川は、見えない水面の生成物がある（DEC-321）
+	}
+	for (const FEvsGenBridge& B : Plan.Bridges)
+	{
+		Expected.Add(B.Id, 0);
+		if (B.RemovableSpanM > 0.0) { Expected.Add(B.Id + TEXT("/span"), 0); }	// 外せる真ん中は別の生成物（DEC-321）
+	}
 	for (const FEvsGenPlaza& P : Plan.Plazas) { Expected.Add(P.TownId + TEXT("/plaza"), 0); }
 	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
 	for (const FEvsLandslideDef& L : Doc.Sketch.Landslides) { if (L.Boulders > 0) { Expected.Add(L.Id, 0); } }	// 小山の大岩（DEC-316）。大岩 0 の小山（高台）は生成物が無い

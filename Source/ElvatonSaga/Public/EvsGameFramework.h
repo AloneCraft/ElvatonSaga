@@ -18,6 +18,7 @@
 enum class EEvsCombatEvent : uint8;
 
 class APlayerStart;
+class ACameraActor;
 class UCameraComponent;
 class USpringArmComponent;
 class UStaticMeshComponent;
@@ -101,7 +102,7 @@ class ELVATONSAGA_API AEvsTalker : public AActor, public IEvsInteractable
 	GENERATED_BODY()
 public:
 	AEvsTalker();
-	void Setup(const FEvsTalkerDef& InDef) { Def = InDef; }
+	void Setup(const FEvsTalkerDef& InDef);
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
 	virtual FString GetLabel() const override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -621,8 +622,15 @@ public:
 	FString GetChapterHudLine() const;
 	// 章の間だけいる人を、いまの章に合わせて出し入れする（主人公から毎フレーム。DEC-320）。
 	void UpdateTalkerPresence();
-	// 場面の台詞を会話の窓に出す（話す相手のいない窓。離れても閉じない）。
-	void ShowScene(const TArray<FEvsChapterLineDef>& Lines);
+	// 場面の台詞を会話の窓に出す（話す相手のいない窓。離れても閉じない）。Chapter は行のカメラの地点の基準（章の町。DEC-321）。
+	void ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter = nullptr);
+	// 場面の行のカメラ（DEC-321）：窓の行が変わったら、その行のカメラへなめらかに移す。窓が閉じたら主人公へ戻す。主人公から毎フレーム。
+	void UpdateSceneCamera();
+	bool IsSceneCameraAway() const { return bSceneCameraAway; }
+	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水。DEC-321）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
+	void ApplyChapterWorldChanges();
+	// 主人公の名（仲間の一覧の主人公の名。名を明かす前は「主人公」）。
+	FString GetHeroDisplayName() const;
 	// 章の町の中心（m）。町が無い世界なら false。
 	bool GetChapterTownCenterM(const FEvsChapterDef& Chapter, FVector2D& OutM) const;
 	// 依頼の画面で、受ける（Enter）・断る（Esc）。断っても、また話せば受けられる。
@@ -816,6 +824,18 @@ private:
 	bool StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker, FString& OutLine);
 	void ShowEventLine(FName Who, const FString& Text);
 	EvsEvent::FContext MakeEventContext();
+	// 台本の warp（渡し舟。DEC-321）：イベントが終わって窓が閉じたら、主人公と仲間をこの人のそばへ移す。
+	FName PendingWarpTalker;
+	void ApplyPendingWarp();
+	// 場面の行のカメラ（DEC-321）。
+	TArray<FEvsChapterLineDef> SceneCameraLines;
+	FVector2D SceneCameraTownM = FVector2D::ZeroVector;
+	int32 SceneCameraLine = INDEX_NONE;
+	bool bSceneCameraAway = false;
+	UPROPERTY() TObjectPtr<ACameraActor> SceneCamera;
+	// いま世界に当ててある変化（DEC-321）：変化 → 当てた形（真なら変えた形）。世界に無い変化は入れず、WorldChangeRetryAt を過ぎたら当て直す。
+	TMap<FString, bool> AppliedWorldChanges;
+	double WorldChangeRetryAt = 0.0;
 	FVector StartLocation = FVector::ZeroVector;	// 足元の位置（cm）
 	FVector2D ScenarioOrigin = FVector2D::ZeroVector;	// 場面の位置の基準（m）。W1 などのレベルでは基準の町の広場（DEC-143）
 	TArray<FEvsWorldEnemyGroup> LevelEnemyGroups;	// 世界のレベルの世界情報にある、世界の文書の敵の群れ（場面を組み立てるときに写す。無ければ空）

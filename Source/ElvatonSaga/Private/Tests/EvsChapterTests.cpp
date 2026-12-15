@@ -20,6 +20,7 @@ namespace
 	const FName ChpCh01(TEXT("ch01"));
 	const FName ChpCh02(TEXT("ch02"));
 	const FName ChpCh03(TEXT("ch03"));
+	const FName ChpCh04(TEXT("ch04"));
 
 	double ChpCastleHalfDepthM() { return EvsWorldDocOps::BuildingSizeM(EEvsBuildingType::Castle).Y * 0.5; }
 
@@ -61,6 +62,7 @@ namespace
 	{
 		const FEvsMasterData* Data = nullptr;
 		TSet<FName> Flags;
+		FName LastWarp;		// 台本の warp で移す先（渡し舟）
 		FName Chapter = ChpCh01;
 		int32 Step = 0;
 		FVector2D TownM = FVector2D::ZeroVector;
@@ -72,6 +74,7 @@ namespace
 			C.SetFlag = [this](FName F) { Flags.Add(F); };
 			C.ClearFlag = [this](FName F) { Flags.Remove(F); };
 			C.AtChapter = [this](FName Ch, int32 Number) { return EvsChapter::AtLeast(Data->Chapters, Chapter, Step, Ch, Number); };
+			C.Warp = [this](FName To) { LastWarp = To; };
 			return C;
 		}
 		// 話しかけて、最後の台詞まで送る。出た台詞を返す。
@@ -547,6 +550,255 @@ bool FEvsChapterThreeFlowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("橋番に告げると章を終える"), Game.Update(Away), 1);
 	TestTrue(TEXT("章の終わりは「避難を始めよう」"), Three->Steps[2].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("hero") && L.Text.Contains(TEXT("避難を始めよう")); }));
 	TestTrue(TEXT("終えたら「第 4 章へ続く」"), EvsChapter::HudLine(*Three, Game.Step).Contains(TEXT("第 4 章へ続く")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterStageTest, "Evs.Game.Chapter.Stage", ChpFlags)
+bool FEvsChapterStageTest::RunTest(const FString& Parameters)
+{
+	// 場面の行のカメラ・世界の変化・名を明かす・渡し舟・台本で主人公が話す（DEC-321）の決まり。
+	bool bHero = false;
+	FVector2D At;
+	TestTrue(TEXT("カメラ \"hero\""), EvsChapter::ParseCamera(TEXT("hero"), bHero, At) && bHero);
+	TestTrue(TEXT("カメラ \"x,y\"（負の数・小数・空白）"), EvsChapter::ParseCamera(TEXT("-12.5, 30"), bHero, At) && !bHero && At.Equals(FVector2D(-12.5, 30.0)));
+	for (const TCHAR* Bad : { TEXT(""), TEXT("12"), TEXT("a,b"), TEXT("1,2,3"), TEXT("Hero") })
+	{
+		TestFalse(FString::Printf(TEXT("カメラ「%s」は読めない"), Bad), EvsChapter::ParseCamera(Bad, bHero, At));
+	}
+	auto MakeLine = [](const TCHAR* Text, const TCHAR* Camera)
+	{
+		FEvsChapterLineDef Line;
+		Line.Text = Text;
+		Line.Camera = Camera;
+		return Line;
+	};
+	TArray<FEvsChapterLineDef> Lines = { MakeLine(TEXT("一"), TEXT("")), MakeLine(TEXT("二"), TEXT("10,20")), MakeLine(TEXT("三"), TEXT("")), MakeLine(TEXT("四"), TEXT("hero")) };
+	TestFalse(TEXT("カメラの書かれる前の行は、主人公のまま"), EvsChapter::SceneCameraAt(Lines, 0, bHero, At));
+	TestTrue(TEXT("書かれた行で地点へ"), EvsChapter::SceneCameraAt(Lines, 1, bHero, At) && !bHero && At.Equals(FVector2D(10.0, 20.0)));
+	TestTrue(TEXT("書かれていない行は、前の行のカメラのまま"), EvsChapter::SceneCameraAt(Lines, 2, bHero, At) && !bHero && At.Equals(FVector2D(10.0, 20.0)));
+	TestTrue(TEXT("\"hero\" で主人公へ戻す"), EvsChapter::SceneCameraAt(Lines, 3, bHero, At) && bHero);
+
+	EvsChapter::EWorldChange Kind;
+	FString Id;
+	TestTrue(TEXT("橋の真ん中"), EvsChapter::ParseWorldChange(TEXT("bridgeSpan:BRG-1"), Kind, Id) && Kind == EvsChapter::EWorldChange::BridgeSpan && Id == TEXT("BRG-1"));
+	TestTrue(TEXT("川の水"), EvsChapter::ParseWorldChange(TEXT("riverRefill:RIV-2"), Kind, Id) && Kind == EvsChapter::EWorldChange::RiverRefill && Id == TEXT("RIV-2"));
+	for (const TCHAR* Bad : { TEXT("bridgeSpan:"), TEXT("flood:RIV-2"), TEXT("riverRefill"), TEXT("riverRefill: RIV-2") })
+	{
+		TestFalse(FString::Printf(TEXT("世界の変化「%s」は読めない"), Bad), EvsChapter::ParseWorldChange(Bad, Kind, Id));
+	}
+
+	// 世界の変化は、済んだ手順の分だけ（前の章の分は全部、いまの章はいまの手順より前の分）。
+	FEvsChapterFile File;
+	for (int32 C = 0; C < 2; ++C)
+	{
+		FEvsChapterDef& Ch = File.Chapters.AddDefaulted_GetRef();
+		Ch.Id = C == 0 ? FName(TEXT("ca")) : FName(TEXT("cb"));
+		Ch.Number = C + 1;
+		Ch.Title = TEXT("章");
+		Ch.Town = TEXT("T");
+		for (int32 S = 0; S < 2; ++S)
+		{
+			FEvsChapterStepDef& Step = Ch.Steps.AddDefaulted_GetRef();
+			Step.Goal = TEXT("行く");
+			Step.Place = FVector2D(1.0, 1.0);
+			Step.RadiusM = 1.0;
+		}
+	}
+	File.Chapters[0].Steps[1].WorldChanges = { TEXT("bridgeSpan:B") };
+	File.Chapters[1].Steps[0].WorldChanges = { TEXT("riverRefill:R") };
+	TArray<FString> All;
+	TSet<FString> Done;
+	EvsChapter::CollectWorldChanges(File, TEXT("ca"), 1, All, Done);
+	TestTrue(TEXT("全部の変化を集める"), All.Num() == 2 && Done.Num() == 0);
+	EvsChapter::CollectWorldChanges(File, TEXT("ca"), 2, All, Done);
+	TestTrue(TEXT("手順が済むと当てる"), Done.Num() == 1 && Done.Contains(TEXT("bridgeSpan:B")));
+	EvsChapter::CollectWorldChanges(File, TEXT("cb"), 0, All, Done);
+	TestTrue(TEXT("次の章でも前の章の変化は残る"), Done.Num() == 1 && Done.Contains(TEXT("bridgeSpan:B")));
+	EvsChapter::CollectWorldChanges(File, TEXT("cb"), 1, All, Done);
+	TestEqual(TEXT("次の章の手順が済むと両方"), Done.Num(), 2);
+	EvsChapter::CollectWorldChanges(File, TEXT("ca"), 0, All, Done);
+	TestEqual(TEXT("はじめからは何も当てない（元へ戻す）"), Done.Num(), 0);
+	EvsChapter::CollectWorldChanges(File, TEXT("zz"), 0, All, Done);
+	TestEqual(TEXT("知らない章なら何も当てない"), Done.Num(), 0);
+
+	TArray<FString> Errors;
+	TestTrue(TEXT("正しい章は通る"), EvsChapter::Validate(File, {}, Errors));
+	FEvsChapterFile Bad = File;
+	Bad.Chapters[0].Steps[0].WorldChanges = { TEXT("flood:X") };
+	Bad.Chapters[0].Steps[0].Scene.Add(MakeLine(TEXT("文"), TEXT("北")));
+	Bad.Chapters[0].Steps[1].HeroName = TEXT(" レオン");
+	Errors.Reset();
+	TestFalse(TEXT("壊した変化・カメラ・名は断る"), EvsChapter::Validate(Bad, {}, Errors));
+	for (const TCHAR* Part : { TEXT("世界の変化「flood:X」"), TEXT("カメラ「北」"), TEXT("heroName") })
+	{
+		TestTrue(FString::Printf(TEXT("理由「%s」が出る"), Part), Errors.ContainsByPredicate([Part](const FString& E) { return E.Contains(Part); }));
+	}
+
+	// 名を明かす：仲間の一覧の主人公の名を変える。空の名は断る。
+	FEvsPartyRoster Roster;
+	FEvsPartyMember& Hero = Roster.Members.AddDefaulted_GetRef();
+	Hero.Protagonist = true;
+	Hero.Name = TEXT("主人公");
+	TestFalse(TEXT("空の名は付けない"), EvsParty::SetProtagonistName(Roster, TEXT("")));
+	TestTrue(TEXT("名を付ける"), EvsParty::SetProtagonistName(Roster, TEXT("レオン")) && EvsParty::FindProtagonist(Roster)->Name == TEXT("レオン"));
+
+	// 台本の warp と、主人公が話す台詞。
+	FEvsEventDef Event;
+	TArray<FEvsEventError> EventErrors;
+	const FString Json = TEXT("{ \"id\": \"ev_w\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ { \"say\": \"l1\", \"who\": \"hero\", \"text\": \"渡して\" }, { \"warp\": \"b\" } ] }");
+	TestTrue(TEXT("warp を読める"), EvsEvent::Parse(Json, TEXT("ev_w.event.json"), Event, EventErrors) && Event.Do.Num() == 2 && Event.Do[1].Kind == EEvsEventCommand::Warp && Event.Do[1].Name == FName(TEXT("b")));
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a"), TEXT("b") };
+	TestTrue(TEXT("移す先と主人公の台詞は通る"), EvsEvent::Validate({ Event }, Known, EventErrors));
+	FEvsEventDef Reparsed;
+	TestTrue(TEXT("書き出して読み直しても同じ"), EvsEvent::Parse(EvsEvent::ToJson(Event), TEXT("ev_w.event.json"), Reparsed, EventErrors) && EvsEvent::ToJson(Reparsed) == EvsEvent::ToJson(Event));
+	Known.Talkers = { TEXT("a") };
+	EventErrors.Reset();
+	TestFalse(TEXT("いない人へは移さない"), EvsEvent::Validate({ Event }, Known, EventErrors));
+	FName Warped;
+	EvsEvent::FContext Context;
+	Context.Warp = [&Warped](FName To) { Warped = To; };
+	EvsEvent::FRunner Runner;
+	FName Who;
+	FString Text;
+	TestTrue(TEXT("主人公の台詞で止まる"), Runner.Start(Event, Context, Who, Text) == EvsEvent::FRunner::EStop::Line && Who == EvsEvent::HeroSpeaker);
+	TestTrue(TEXT("送ると warp を伝えて終わる"), Runner.Continue(Context, Who, Text) == EvsEvent::FRunner::EStop::Finished && Warped == FName(TEXT("b")));
+
+	// 話せる人の見た目：空か pin だけ。
+	TArray<FEvsTalkerDef> Talkers;
+	FEvsTalkerDef& Pin = Talkers.AddDefaulted_GetRef();
+	Pin.Id = TEXT("pin");
+	Pin.Name = TEXT("留め具");
+	Pin.Look = TEXT("pin");
+	TArray<FString> TalkerErrors;
+	TestTrue(TEXT("見た目 pin は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	Pin.Look = TEXT("boat");
+	TestFalse(TEXT("知らない見た目は断る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterFourFlowTest, "Evs.Game.Chapter.Four", ChpFlags)
+bool FEvsChapterFourFlowTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	for (const FEvsEventError& E : Data.EventErrors)
+	{
+		AddError(E.ToString());
+	}
+	const FEvsChapterDef* Four = EvsChapter::Find(Data.Chapters, ChpCh04);
+	if (!TestNotNull(TEXT("第 4 章がある"), Four) || !TestEqual(TEXT("手順は 7 つ"), Four->Steps.Num(), 7))
+	{
+		return false;
+	}
+	TestEqual(TEXT("第 4 章の名前"), Four->Title, FString(TEXT("二度目の鐘")));
+	TestTrue(TEXT("第 3 章の次は第 4 章"), EvsChapter::Next(Data.Chapters, ChpCh03) == Four);
+	FVector2D TownM, FootM;
+	bool bHasCastle = false;
+	if (!TestTrue(TEXT("町のファイルを読める"), ChpReadTown(TownM, FootM, bHasCastle)))
+	{
+		return false;
+	}
+	FChpGame Game;
+	Game.Data = &Data;
+	Game.TownM = TownM;
+	Game.Chapter = ChpCh04;
+	Game.Step = 0;
+	const FVector2D Away = TownM + FVector2D(-40.0, 60.0);
+	TestFalse(TEXT("第 4 章では、窯場のエナ・トマ・少年・橋の上のノバン・橋の下の子どもはいない"),
+		Game.Present(TEXT("ch03_ena")) || Game.Present(TEXT("ch03_toma")) || Game.Present(TEXT("ch03_boy")) || Game.Present(TEXT("ch03_noban")) || Game.Present(TEXT("ch01_child")));
+	TestTrue(TEXT("エナは高台にいる"), Game.Present(TEXT("ch04_ena_hill")));
+
+	// 4-1：第 3 章の終わりと同じ橋の上で、城の返事（一度目の鐘）。
+	TestEqual(TEXT("橋の外では進まない"), Game.Update(Away), 0);
+	TestEqual(TEXT("橋の上で一度目の鐘"), Game.Update(TownM + Four->Steps[0].Place), 1);
+	auto HasCamera = [](const FEvsChapterStepDef& Step) { return Step.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Camera.IsEmpty() && L.Camera != TEXT("hero"); }); };
+	auto EndsOnHero = [](const FEvsChapterStepDef& Step) { return Step.Scene.Num() > 0 && Step.Scene.Last().Camera == TEXT("hero"); };
+	TestTrue(TEXT("持ち場をカメラで見せ、主人公へ戻す（4-1）"), HasCamera(Four->Steps[0]) && EndsOnHero(Four->Steps[0]));
+
+	// 4-2・4-3：荷車の引き手にトマのことを聞くと、舟とトマ、二度目の鐘。
+	TestTrue(TEXT("荷車の引き手がいる"), Game.Present(TEXT("ch04_carter")));
+	TestFalse(TEXT("留め具はまだ出ない"), Game.Present(TEXT("ch04_pin")));
+	const TArray<FString> Carter = Game.Talk(TEXT("ch04_carter"));
+	TestTrue(TEXT("「トマは？」と聞く"), Carter.Contains(TEXT("トマは？")));
+	TestEqual(TEXT("聞くと進む"), Game.Update(Away), 1);
+	TestTrue(TEXT("各地を切り返して二度目の鐘（4-3）"), HasCamera(Four->Steps[1]) && EndsOnHero(Four->Steps[1])
+		&& Four->Steps[1].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("舟の人は上がった")); }));
+	TestFalse(TEXT("トマの最期を語らない"), Four->Steps[1].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("死")) || L.Text.Contains(TEXT("溺れ")); }));
+
+	// 4-4：留め具を抜く（プレイヤーが話しかけて始める）。
+	TestTrue(TEXT("留め具が出る"), Game.Present(TEXT("ch04_pin")) && !Game.Present(TEXT("ch04_carter")));
+	TestEqual(TEXT("留め具の前は進まない"), Game.Update(Away), 0);
+	Game.Talk(TEXT("ch04_pin"));
+	TestEqual(TEXT("留め具を抜く"), Game.Update(Away), 1);
+	const FEvsChapterStepDef& Pin = Four->Steps[2];
+	TestTrue(TEXT("抜くと夜が明ける"), Pin.NextDay && Pin.SetHours == 6.0);
+	TestTrue(TEXT("橋の真ん中が抜け、町の川に水が戻る"), Pin.WorldChanges.Num() == 2
+		&& Pin.WorldChanges.ContainsByPredicate([](const FString& C) { return C.StartsWith(TEXT("bridgeSpan:")); })
+		&& Pin.WorldChanges.Contains(TEXT("riverRefill:RIV-001642")));
+	TArray<FString> All;
+	TSet<FString> Done;
+	EvsChapter::CollectWorldChanges(Data.Chapters, ChpCh04, Game.Step, All, Done);
+	TestEqual(TEXT("抜いたあとは、世界の変化が 2 つ当たる"), Done.Num(), 2);
+	EvsChapter::CollectWorldChanges(Data.Chapters, ChpCh04, 2, All, Done);
+	TestEqual(TEXT("抜く前は、橋も川も元のまま"), Done.Num(), 0);
+	TestFalse(TEXT("留め具・橋番・城の王はいなくなる"), Game.Present(TEXT("ch04_pin")) || Game.Present(TEXT("ch02_bridgekeeper")) || Game.Present(TEXT("ch02_king")));
+
+	// 4-5：南岸で王、渡し舟で北岸へ、エナに話す。
+	TestTrue(TEXT("南岸の王と、両岸の渡し守がいる"), Game.Present(TEXT("ch04_king")) && Game.Present(TEXT("ch04_ferry_s")) && Game.Present(TEXT("ch04_ferry_n")));
+	Game.Talk(TEXT("ch04_ena"));
+	TestEqual(TEXT("王の前にエナに話しても進まない"), Game.Update(Away), 0);
+	TestFalse(TEXT("王の前は、エナへの報告にならない"), Game.Flags.Contains(TEXT("story.ch04_ena")));
+	const TArray<FString> King = Game.Talk(TEXT("ch04_king"));
+	TestTrue(TEXT("王「使える材はどれだけ残った？」"), King.Num() > 0 && King[0].Contains(TEXT("使える材")));
+	TestEqual(TEXT("王と話す"), Game.Update(Away), 1);
+	Game.Talk(TEXT("ch04_ferry_s"));
+	TestEqual(TEXT("南の渡し守は北の渡し守のそばへ移す"), Game.LastWarp, FName(TEXT("ch04_ferry_n")));
+	Game.Talk(TEXT("ch04_ferry_n"));
+	TestEqual(TEXT("北の渡し守は南の渡し守のそばへ移す"), Game.LastWarp, FName(TEXT("ch04_ferry_s")));
+	const TArray<FString> Ena = Game.Talk(TEXT("ch04_ena"));
+	TestTrue(TEXT("「その先は、見ていない」と伝える"), Ena.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("見ていない")); }));
+	TestFalse(TEXT("「みんな助かった」とまとめない"), Ena.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("みんな助かった")); }));
+	TestEqual(TEXT("エナに話す"), Game.Update(Away), 1);
+
+	// 4-6：鎧の預かり札で、名を明かす。
+	TestTrue(TEXT("城にノバンがいる"), Game.Present(TEXT("ch04_noban")) && Game.Present(TEXT("ch04_king_castle")));
+	const TArray<FString> Scribe = Game.Talk(TEXT("ch02_scribe"));
+	TestTrue(TEXT("記録係「持ち主のお名前を」"), Scribe.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("持ち主のお名前を")); }));
+	TestEqual(TEXT("修繕を頼む"), Game.Update(Away), 1);
+	const FEvsChapterStepDef& Armor = Four->Steps[5];
+	TestEqual(TEXT("名は「レオン」"), Armor.HeroName, FString(TEXT("レオン")));
+	TestTrue(TEXT("ノバンが名を告げる"), Armor.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("大神官ノバン") && L.Text.Contains(TEXT("レオン")); }));
+	TestTrue(TEXT("名を明かすのは、この手順ただ一つ"), Data.Chapters.Chapters.FilterByPredicate([](const FEvsChapterDef& C) { return C.Steps.ContainsByPredicate([](const FEvsChapterStepDef& S) { return !S.HeroName.IsEmpty(); }); }).Num() == 1);
+	TestFalse(TEXT("名を明かす前の場面と台本に「レオン」は出ない"), [&Data]()
+	{
+		for (const FEvsChapterDef& C : Data.Chapters.Chapters)
+		{
+			for (const FEvsChapterStepDef& S : C.Steps)
+			{
+				if (!S.HeroName.IsEmpty())
+				{
+					return false;
+				}
+				if (S.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("レオン")) || L.Who.Contains(TEXT("レオン")); }))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}());
+
+	// 次の行き先。
+	TestTrue(TEXT("中央神殿の使いがいる"), Game.Present(TEXT("ch04_envoy")));
+	Game.Talk(TEXT("ch04_envoy"));
+	TestEqual(TEXT("使いの話を聞くと章を終える"), Game.Update(Away), 1);
+	TestTrue(TEXT("ガレリアへ誘う"), Four->Steps[6].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("ガレリア")); }));
+	TestTrue(TEXT("終えたら「第 5 章へ続く」"), EvsChapter::HudLine(*Four, Game.Step).Contains(TEXT("第 5 章へ続く")));
 	return true;
 }
 

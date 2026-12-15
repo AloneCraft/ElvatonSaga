@@ -122,6 +122,7 @@ namespace
 		Out.WidthM = Def.WidthM;
 		Out.DepthM = Def.DepthM;
 		Out.bDry = Def.Dry;
+		Out.bRefillable = Def.Dry && Def.Refillable;
 		const int32 Whole = FMath::FloorToInt32(Total / EvsWorldGen::RiverSpacingM);
 		int32 Cursor = 0;
 		auto AddAt = [&](double S)
@@ -2090,6 +2091,7 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 							: FString::Printf(TEXT("%s/%s#%d"), *Highway.OwnerId, *River.RiverId, RunIndex));
 					Bridge.ConnectionId = Highway.OwnerId;
 					Bridge.RiverId = River.RiverId;
+					Bridge.RemovableSpanM = Stored ? FMath::Max(0.0, Stored->RemovableSpanM) : 0.0;
 					Bridge.StartM = Entry - Dir * BridgeAbutmentM;
 					Bridge.EndM = Exit + Dir * BridgeAbutmentM;
 					Bridge.WidthM = Highway.WidthM;
@@ -2143,6 +2145,10 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 				Bridge.ConnectionId = TownPtr->Id;
 				Bridge.RiverId = River->RiverId;
 				Bridge.bTownStreet = true;
+				if (const FEvsBridgeDef* StoredTown = Doc.Roads.Bridges.FindByPredicate([&Bridge](const FEvsBridgeDef& B) { return B.ConnectionId == Bridge.ConnectionId && B.RiverId == Bridge.RiverId; }))
+				{
+					Bridge.RemovableSpanM = FMath::Max(0.0, StoredTown->RemovableSpanM);	// 物語の途中で外せる真ん中（DEC-321）
+				}
 				Bridge.StartM = Entry - Dir * BridgeAbutmentM;
 				Bridge.EndM = Exit + Dir * BridgeAbutmentM;
 				Bridge.WidthM = SubStreetWidthM;
@@ -2237,7 +2243,7 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	// 川と橋は、ある世界だけ書く（持たない世界の計画ハッシュは、川を足す前と変わらない）。
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
-		Text += FString::Printf(TEXT("R|%s|%lld|%lld|%d%s"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), River.bDry ? TEXT("|dry") : TEXT(""));	// 干上がった川だけ印を足す（普通の川のハッシュは変えない）
+		Text += FString::Printf(TEXT("R|%s|%lld|%lld|%d%s"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), (River.bDry ? (River.bRefillable ? TEXT("|dry|refill") : TEXT("|dry")) : TEXT("")));	// 干上がった川だけ印を足す（普通の川のハッシュは変えない）
 		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
 		{
 			Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
@@ -2266,6 +2272,10 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	{
 		Text += FString::Printf(TEXT("G|%s|%s|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *Bridge.Id, *Bridge.ConnectionId, *Bridge.RiverId,
 			Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM));
+		if (Bridge.RemovableSpanM > 0.0)
+		{
+			Text += FString::Printf(TEXT("GS|%s|%lld\n"), *Bridge.Id, Mm(Bridge.RemovableSpanM));	// 外せる橋だけ足す（ほかの橋のハッシュは変えない）
+		}
 	}
 	for (const FEvsGenUnrouted& Unrouted : Plan.Unrouted)
 	{
@@ -2320,6 +2330,10 @@ FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& 
 		if (Touches(BoxOf({ Bridge.StartM, Bridge.EndM }, Bridge.WidthM)))
 		{
 			Text += FString::Printf(TEXT("G|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *Bridge.Id, Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM));
+			if (Bridge.RemovableSpanM > 0.0)
+			{
+				Text += FString::Printf(TEXT("GS|%s|%lld\n"), *Bridge.Id, Mm(Bridge.RemovableSpanM));
+			}
 		}
 	}
 	for (const FEvsGenRiver& River : Plan.Rivers)
@@ -2328,7 +2342,7 @@ FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& 
 		{
 			continue;
 		}
-		Text += FString::Printf(TEXT("R|%s|%lld|%lld%s"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), River.bDry ? TEXT("|dry") : TEXT(""));
+		Text += FString::Printf(TEXT("R|%s|%lld|%lld%s"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), (River.bDry ? (River.bRefillable ? TEXT("|dry|refill") : TEXT("|dry")) : TEXT("")));
 		for (int32 I = 0; I < River.PointsM.Num(); ++I) { Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[I].X), Mm(River.PointsM[I].Y), Mm(River.SurfaceM[I])); }
 		Text += TEXT("\n");
 	}
@@ -2410,7 +2424,8 @@ TMap<FString, FString> EvsWorldGen::ActorInputHashes(const FEvsGenPlan& Plan, co
 	auto BridgeText = [&Mm](const FEvsGenBridge& Bridge)
 	{
 		return FString::Printf(TEXT("G|%s|%s|%lld,%lld|%lld,%lld|%lld|%lld|%lld\n"), *Bridge.Id, *Bridge.RiverId,
-			Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM), Mm(Bridge.LengthM));
+			Mm(Bridge.StartM.X), Mm(Bridge.StartM.Y), Mm(Bridge.EndM.X), Mm(Bridge.EndM.Y), Mm(Bridge.WidthM), Mm(Bridge.DeckHeightM), Mm(Bridge.LengthM))
+			+ (Bridge.RemovableSpanM > 0.0 ? FString::Printf(TEXT("GS|%lld\n"), Mm(Bridge.RemovableSpanM)) : FString());	// 外せる橋だけ足す（ほかの橋のハッシュは変えない）
 	};
 
 	TMap<FString, FString> Result;
@@ -2432,12 +2447,16 @@ TMap<FString, FString> EvsWorldGen::ActorInputHashes(const FEvsGenPlan& Plan, co
 	}
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
-		FString T = FString::Printf(TEXT("R|%lld|%lld|%d%s"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), River.bDry ? TEXT("|dry") : TEXT(""));
+		FString T = FString::Printf(TEXT("R|%lld|%lld|%d%s"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), (River.bDry ? (River.bRefillable ? TEXT("|dry|refill") : TEXT("|dry")) : TEXT("")));
 		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
 		{
 			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
 		}
 		Result.Add(River.RiverId, Finish(T));	// 水面は川の値だけで決まる（地面の高さは使わない）
+		if (River.bRefillable)
+		{
+			Result.Add(River.RiverId + TEXT("/refill"), Finish(T + TEXT("REFILL\n")));	// 戻る水の水面（DEC-321）
+		}
 	}
 	for (const FEvsGenBridge& Bridge : Plan.Bridges)
 	{
@@ -2460,6 +2479,10 @@ TMap<FString, FString> EvsWorldGen::ActorInputHashes(const FEvsGenPlan& Plan, co
 			}
 		}
 		Result.Add(Bridge.Id, Finish(T));
+		if (Bridge.RemovableSpanM > 0.0)
+		{
+			Result.Add(Bridge.Id + TEXT("/span"), Finish(T + TEXT("SPAN\n")));	// 外せる真ん中は、橋の形が変われば作り直す（DEC-321）
+		}
 	}
 	for (const FEvsGenPlaza& Plaza : Plan.Plazas)
 	{
@@ -2557,7 +2580,7 @@ TMap<FString, FString> EvsWorldGen::PlanHashParts(const FEvsGenPlan& Plan)
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
 		FString& T = Texts.FindOrAdd(TEXT("river:") + River.RiverId);
-		T += FString::Printf(TEXT("R|%lld|%lld|%d%s"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), River.bDry ? TEXT("|dry") : TEXT(""));
+		T += FString::Printf(TEXT("R|%lld|%lld|%d%s"), Mm(River.WidthM), Mm(River.DepthM), River.PointsM.Num(), (River.bDry ? (River.bRefillable ? TEXT("|dry|refill") : TEXT("|dry")) : TEXT("")));
 		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
 		{
 			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));

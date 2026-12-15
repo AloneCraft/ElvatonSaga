@@ -91,10 +91,107 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 				{
 					OutErrors.Add(Where + TEXT(" の場面に、本文（text）の空の台詞があります"));
 				}
+				bool bHero = false;
+				FVector2D At;
+				if (!Line.Camera.IsEmpty() && !ParseCamera(Line.Camera, bHero, At))
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s の場面のカメラ「%s」は \"hero\" か \"x,y\"（町の中心からのずれ、m）にしてください"), *Where, *Line.Camera));
+				}
+				else if (!Line.Camera.IsEmpty() && !bHero && Chapter.Town.IsEmpty())
+				{
+					OutErrors.Add(Where + TEXT(" の場面のカメラは町の中心からのずれですが、章の町（town）がありません"));
+				}
+			}
+			for (const FString& Change : Step.WorldChanges)
+			{
+				EWorldChange Kind;
+				FString Id;
+				if (!ParseWorldChange(Change, Kind, Id))
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s の世界の変化「%s」は bridgeSpan:<橋の ID> か riverRefill:<川の ID> にしてください"), *Where, *Change));
+				}
+			}
+			if (!Step.HeroName.IsEmpty() && Step.HeroName.TrimStartAndEnd() != Step.HeroName)
+			{
+				OutErrors.Add(Where + TEXT(" の主人公の名（heroName）の前後に空白があります"));
 			}
 		}
 	}
 	return OutErrors.Num() == Before;
+}
+
+bool EvsChapter::ParseCamera(const FString& Camera, bool& bOutHero, FVector2D& OutLocalM)
+{
+	bOutHero = false;
+	if (Camera.Equals(TEXT("hero"), ESearchCase::CaseSensitive))
+	{
+		bOutHero = true;
+		return true;
+	}
+	FString X, Y;
+	if (!Camera.Split(TEXT(","), &X, &Y))
+	{
+		return false;
+	}
+	X.TrimStartAndEndInline();
+	Y.TrimStartAndEndInline();
+	if (!X.IsNumeric() || !Y.IsNumeric())
+	{
+		return false;
+	}
+	OutLocalM = FVector2D(FCString::Atod(*X), FCString::Atod(*Y));
+	return true;
+}
+
+bool EvsChapter::SceneCameraAt(const TArray<FEvsChapterLineDef>& Lines, int32 LineIndex, bool& bOutHero, FVector2D& OutLocalM)
+{
+	for (int32 Index = FMath::Min(LineIndex, Lines.Num() - 1); Index >= 0; --Index)
+	{
+		if (!Lines[Index].Camera.IsEmpty())
+		{
+			return ParseCamera(Lines[Index].Camera, bOutHero, OutLocalM);
+		}
+	}
+	return false;
+}
+
+bool EvsChapter::ParseWorldChange(const FString& Change, EWorldChange& OutKind, FString& OutId)
+{
+	FString Kind;
+	if (!Change.Split(TEXT(":"), &Kind, &OutId) || OutId.TrimStartAndEnd().IsEmpty() || OutId.TrimStartAndEnd() != OutId)
+	{
+		return false;
+	}
+	if (Kind == TEXT("bridgeSpan")) { OutKind = EWorldChange::BridgeSpan; return true; }
+	if (Kind == TEXT("riverRefill")) { OutKind = EWorldChange::RiverRefill; return true; }
+	return false;
+}
+
+void EvsChapter::CollectWorldChanges(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TArray<FString>& OutAll, TSet<FString>& OutDone)
+{
+	OutAll.Reset();
+	OutDone.Reset();
+	const bool bKnown = Find(File, CurrentChapter) != nullptr;
+	bool bBeforeCurrent = bKnown;	// 並びでいまの章より前の章か
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		const bool bCurrent = Chapter.Id == CurrentChapter;
+		if (bCurrent)
+		{
+			bBeforeCurrent = false;
+		}
+		for (int32 Index = 0; Index < Chapter.Steps.Num(); ++Index)
+		{
+			for (const FString& Change : Chapter.Steps[Index].WorldChanges)
+			{
+				OutAll.AddUnique(Change);
+				if (bBeforeCurrent || (bCurrent && Index < CurrentStep))
+				{
+					OutDone.Add(Change);
+				}
+			}
+		}
+	}
 }
 
 const FEvsChapterDef* EvsChapter::Find(const FEvsChapterFile& File, FName ChapterId)

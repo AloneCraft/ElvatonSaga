@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch04_envoy",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_envoy"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_envoy", "do": [
+          { "say": "l2", "text": "【仮】ガレリアでお待ちしています。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "大神官さま、お願いがあって参りました。" },
+          { "flag": "story.ch04_envoy" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch04_pin",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_pin"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_pin", "do": [
+          { "say": "l2", "text": "留め具は抜けている。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "膨れた木組みを、留め具が一本で押さえている。" },
+          { "flag": "story.ch04_pin" }
+        ] }
+      ]
+    }
+  ]
+}

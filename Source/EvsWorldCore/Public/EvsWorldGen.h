@@ -62,6 +62,7 @@ struct FEvsGenRiver
 	TArray<double> SurfaceM;	// 各点の水面の高さ W(s)。上流から下流へ決して上がらない
 	double MaxCutM = 0.0;		// 掘る深さ（基本地形 − 川床）の最大。30m を超える川は CHK-12 で不合格にする
 	bool bDry = false;			// 干上がった川。川床の掘り下げは同じで、水面は作らず、歩ける地面として扱う
+	bool bRefillable = false;	// 物語の途中で水が戻る川（DEC-321）。水面の生成物（SemanticId「川ID/refill」）を、見えない・当たらない状態で作る
 };
 
 // 橋（G6）。街道が川の範囲を渡る所。橋台（両岸へ 4m）を含む直線。
@@ -76,7 +77,8 @@ struct FEvsGenBridge
 	double LengthM = 0.0;		// 川を渡る距離 + 橋台 8m
 	double DeckHeightM = 0.0;	// 橋面の高さ
 	double WaterMaxM = 0.0;		// 橋の下の水面の最大
-	bool bTownStreet = false;	// 町を横切る川（riverCrossings）に町の街路用に架けた橋。ConnectionId は町 ID、Id は「町ID/川ID」。文書の橋の一覧（roads.json）には書かない
+	double RemovableSpanM = 0.0;	// 物語の途中で外せる真ん中の長さ［m］（DEC-321）。0 なら外せない。真ん中は橋の中ほど（両端の橋台の間の中央）
+	bool bTownStreet = false;	// 町を横切る川（riverCrossings）に町の街路用に架けた橋。ConnectionId は町 ID、Id は「町ID/川ID」。文書の橋の一覧（roads.json）には、外せる真ん中の長さ（RemovableSpanM）を持つときだけ書く
 };
 
 // 町の広場（G4）。広場中心型は円、碁盤の目型は中心の街区（町の向きに沿った長方形）。
@@ -200,6 +202,8 @@ namespace EvsWorldGen
 	inline constexpr double BridgeAbutmentM = 4.0;		// 橋台（両岸へ延ばす長さ）
 	inline constexpr double BridgeClearanceM = 3.0;		// 橋面と水面の間隔の下限
 	inline constexpr double BridgeMaxLengthM = 60.0;	// 橋の長さの上限
+	// 水が戻る川（DEC-321）の水面の高さ：川床から、川の深さのこの割合の高さ（川の計画の水面 SurfaceM より、深さの (1 - この値) だけ低い）。【仮】
+	inline constexpr double RefillWaterDepthRatio = 0.75;
 	// 街道の縦断と高さへの作用（G6）。
 	inline constexpr double RoadProfileWindowM = 40.0;		// 縦断の移動平均の幅
 	inline constexpr double RoadApproachM = 30.0;			// 固定した点（橋・門）の前後で取り付ける長さ
