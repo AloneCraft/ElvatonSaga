@@ -27,6 +27,9 @@ struct EVSWORLDCORE_API FEvsDungeonPlanEntry
 	FString Gate;				// 入口の近くの関門の鍵（持ち物の ID。"gate"）。空なら無し（DEC-313）
 	FString Gimmick;			// 仕掛け："switch"（スイッチと扉）・"lock"（鍵穴と鍵の宝箱）。空なら無し（DEC-310）
 	bool bSpring = false;		// 中にいずみ（原作の命の泉）があるか（"spring": true。DEC-298）
+	// 説明書の地形（DEC-327）。マスは並びの列（col）と行（row）。並びは置き直さないので、表に直に書く。
+	TArray<FIntPoint> Lava;		// 溶岩の川（ラゴンの血）のマス。床のまま歩けるが、サラマンダのかわが無いと体力が減る（"lava"）
+	TArray<FIntPoint> UnderLake;	// 地底湖のマス。入れない水面（景色）。床のマスを、歩くときは壁として扱う（"underLake"）
 };
 
 // 置き方の表。
@@ -84,6 +87,12 @@ namespace EvsDungeonPlacement
 	// いずみを置く点（世界の m）。宝箱と敵の群れのいない部屋のうち、入口からいちばん遠いもの（同じなら番号の小さい方）の中心のマス。
 	// 空いた部屋が無ければ false（並びを置き直さずに、いまの宝箱と群れから決めるので、宝箱の ID は変わらない。DEC-298）。
 	EVSWORLDCORE_API bool SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D& OutM);
+
+	// 説明書の地形のマス（DEC-327）を確かめる。溶岩と地底湖は床のマス（入口・出口・仕掛けのマスでない）で、
+	// 地底湖は宝箱と敵の群れの中心のマスに無く、地底湖を壁にしても入口から出口と宝箱へ歩いて着けること。
+	EVSWORLDCORE_API bool CheckSpecialCells(const FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FString>& OutErrors);
+	// 地底湖のマスを壁にした並び（歩くときに使う）。
+	EVSWORLDCORE_API FEvsDungeonLayout WithLakeWalls(const FEvsDungeonLayout& Layout, const TArray<FIntPoint>& LakeCells);
 
 	// 物語の人を立たせる点（世界の m。DEC-324）。"entrance" は入口のマスの中心、"far" は入口からいちばん遠い部屋の中心、
 	// "mid" は入口からの距離がいちばん遠い部屋の半分にいちばん近い部屋の中心（同じなら番号の小さい方）。知らない名前・部屋が無ければ false。

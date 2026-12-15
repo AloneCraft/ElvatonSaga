@@ -55,6 +55,7 @@
 #include "Misc/App.h"
 #include "EvsDungeonGimmick.h"
 #include "EvsDungeonActor.h"
+#include "EvsSpecialTerrainActor.h"
 
 namespace
 {
@@ -985,6 +986,7 @@ void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 		GameMode->UpdateDialogue(GetFeetLocation(), IsDown() ? FVector2D::ZeroVector : GetRecentMoveDirection());
 		GameMode->UpdateChapter(GetFeetLocation());
 		GameMode->UpdateTalkerPresence();
+		GameMode->UpdateSpecialTerrain(DeltaSeconds);
 	}
 	UpdateDodgeAnim();
 	UpdateLocomotionAnim();
@@ -4178,6 +4180,7 @@ void AEvsGameMode::BuildScene()
 	{
 		FootingUnits->SetFootingAreas(EvsFootingData::Select(Master->Get().Footing, LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"))));
 	}
+	TerrainWorldId = LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"));
 	if (LevelInfo)
 	{
 		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;
@@ -5107,9 +5110,14 @@ void AEvsGameMode::ApplyPendingWarp()
 		UE_LOG(LogEvsGame, Warning, TEXT("移す先の人 %s か主人公がいないので、移しませんでした"), *TalkerId.ToString());
 		return;
 	}
-	// 移す先の人のそばで、入れない水でなく、倒木・大岩の列のそばでもない所（8 方向を順に見る）。
+	WarpPartyNear(FVector2D(To->GetActorLocation()), To->GetActorLocation().Z - 90.0, FString::Printf(TEXT("%s のそば"), *TalkerId.ToString()));
+}
+
+void AEvsGameMode::WarpPartyNear(const FVector2D& BaseCm, double FallbackGroundCm, const FString& Where)
+{
+	// 移す先のそばで、入れない水でなく、倒木・大岩の列のそばでもない所（8 方向を順に見る）。
 	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
-	const FVector2D Base(To->GetActorLocation());
+	const FVector2D Base = BaseCm;
 	// ダンジョンの並びの範囲なら、壁のマスにも移さない（DEC-324。壁の箱の中に入ってしまう）。
 	auto FreeAt = [this, Ground](const FVector2D& P)
 	{
@@ -5140,7 +5148,7 @@ void AEvsGameMode::ApplyPendingWarp()
 			break;
 		}
 	}
-	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Spot.X, Spot.Y) : To->GetActorLocation().Z - 90.0;
+	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Spot.X, Spot.Y) : FallbackGroundCm;
 	const FVector FeetCm(Spot.X, Spot.Y, GroundCm);
 	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
 	{
@@ -5159,7 +5167,7 @@ void AEvsGameMode::ApplyPendingWarp()
 			Units->SetUnitLocation(Pair.Value, FVector(P.X, P.Y, Ground && Ground->HasTerrain() ? Ground->GetGroundZ(P.X, P.Y) : GroundCm));
 		}
 	}
-	UE_LOG(LogEvsGame, Display, TEXT("主人公を %s のそばへ移しました"), *TalkerId.ToString());
+	UE_LOG(LogEvsGame, Display, TEXT("主人公を %s へ移しました"), *Where);
 }
 
 FString AEvsGameMode::GetHeroDisplayName() const
@@ -7567,6 +7575,7 @@ void AEvsGameMode::StartPlay()
 	SpawnEnemies();
 	SpawnChests();
 	SpawnDungeons();
+	SpawnSpecialTerrain();
 	SpawnServices();
 	SpawnTalkers();
 	GetWorldTimerManager().SetTimer(QuestGoalTimer, this, &AEvsGameMode::UpdateQuestGoals, 0.25f, true);
@@ -7930,6 +7939,7 @@ void AEvsGameMode::SpawnDungeons()
 			*Def.Id.ToString(), Layout.Width, Layout.Height, Layout.Seed, ScenarioOrigin.X + Def.Entrance.X, ScenarioOrigin.Y + Def.Entrance.Y);
 	}
 	// 世界のダンジョン（DEC-290）。並びは置いた位置のまま持っている。
+	LavaBoxesM.Reset();
 	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
 	{
 		if (!EvsDungeon::Check(Dungeon.Layout).bOk)
@@ -7940,12 +7950,23 @@ void AEvsGameMode::SpawnDungeons()
 		// 閉じた扉と鍵穴のマスは、壁として組み立てる（DEC-310）。仕掛けが無ければ、並びのまま。
 		TMap<FString, FIntPoint>& Rocks = RockAt.FindOrAdd(Dungeon.Id);
 		Rocks = EvsDungeonGimmick::InitialRocks(Dungeon.Gimmicks);
-		const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, OpenGimmicks.FindRef(Dungeon.Id), &Rocks);
+		// 説明書の地形（DEC-327）：地底湖のマスは歩くときは壁、溶岩のマスは床のまま（被害は UpdateSpecialTerrain）。
+		const TArray<FIntPoint> LakeCells = Data.DungeonLake.FindRef(Dungeon.Key);
+		const TArray<FIntPoint> LavaCells = Data.DungeonLava.FindRef(Dungeon.Key);
+		const FEvsDungeonLayout PlayLayout = EvsDungeonPlacement::WithLakeWalls(
+			EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, OpenGimmicks.FindRef(Dungeon.Id), &Rocks), LakeCells);
+		for (const FIntPoint& Cell : LavaCells)
+		{
+			const FVector2D Center = EvsDungeon::CellCenterM(Dungeon.Layout, Cell);
+			const FVector2D Half(Dungeon.Layout.CellM * 0.5, Dungeon.Layout.CellM * 0.5);
+			LavaBoxesM.Add(FBox2D(Center - Half, Center + Half));
+		}
 		if (AEvsDungeonActor* Actor = World->SpawnActor<AEvsDungeonActor>(FVector::ZeroVector, FRotator::ZeroRotator))
 		{
 			TArray<FIntPoint> RockCells;
 			Rocks.GenerateValueArray(RockCells);
 			Actor->SetRockCells(RockCells);
+			Actor->SetSpecialCells(LavaCells, LakeCells);
 			Actor->Build(PlayLayout, GroundZ);
 			GimmickActorIndex.Add(Dungeon.Id, DungeonActors.Num());
 			DungeonActors.Add(Actor);
@@ -8039,7 +8060,9 @@ void AEvsGameMode::RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon)
 	}
 	const TSet<FString>& Open = OpenGimmicks.FindOrAdd(Dungeon.Id);
 	TMap<FString, FIntPoint>& Rocks = RockAt.FindOrAdd(Dungeon.Id);
-	const FEvsDungeonLayout PlayLayout = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, Open, &Rocks);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsDungeonLayout PlayLayout = EvsDungeonPlacement::WithLakeWalls(EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, Open, &Rocks),
+		Master ? Master->Get().DungeonLake.FindRef(Dungeon.Key) : TArray<FIntPoint>());
 	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
 	const auto GroundZ = [Ground](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : 0.0; };
 	if (const int32* ActorIndex = GimmickActorIndex.Find(Dungeon.Id))
@@ -8547,6 +8570,171 @@ void AEvsGameMode::ApplyPoisonFromRoster()
 		if (UnitId != 0)
 		{
 			Units->AddUnitStatus(UnitId, EEvsStatusKind::Poison, 1.f, static_cast<float>(Member.PoisonLevel));	// 毒は時間で消えない形で付く
+		}
+	}
+}
+
+void AEvsGameMode::SpawnSpecialTerrain()
+{
+	UWorld* World = GetWorld();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsGroundSubsystem* Ground = World ? World->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	if (!World || !Master)
+	{
+		return;
+	}
+	const FEvsSpecialTerrainFile& Terrain = Master->Get().SpecialTerrain;
+	const auto GroundZ = [Ground](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : 0.0; };
+	AEvsSpecialTerrainActor* Actor = nullptr;
+	auto GetActor = [&]()
+	{
+		if (!Actor)
+		{
+			Actor = World->SpawnActor<AEvsSpecialTerrainActor>(FVector::ZeroVector, FRotator::ZeroRotator);
+			SpecialTerrainActor = Actor;
+		}
+		return Actor;
+	};
+	for (const FEvsQuicksandDef& Sand : Terrain.Quicksands)
+	{
+		if (Sand.World != TerrainWorldId || Sand.Polygon.Num() < 3)
+		{
+			continue;
+		}
+		FVector2D Center = FVector2D::ZeroVector;
+		for (const FEvsFootingPoint& P : Sand.Polygon)
+		{
+			Center += FVector2D(P.X, P.Y) / Sand.Polygon.Num();
+		}
+		double Radius = 0.0;
+		for (const FEvsFootingPoint& P : Sand.Polygon)
+		{
+			Radius = FMath::Max(Radius, FVector2D::Distance(Center, FVector2D(P.X, P.Y)));
+		}
+		if (AEvsSpecialTerrainActor* A = GetActor())
+		{
+			A->AddQuicksand(Center, Radius, GroundZ(Center.X * 100.0, Center.Y * 100.0));
+		}
+	}
+	// 霧の壁：霧の海の線の上の、深い海の所だけに立てる（陸が世界の端まで来ている所には立てない）。
+	if (const FEvsFogSeaDef* Fog = EvsSpecialTerrain::FogSeaFor(Terrain, TerrainWorldId); Fog && Ground && Ground->HasTerrain())
+	{
+		const double Step = AEvsSpecialTerrainActor::FogSegmentM;
+		const double Half = Fog->InsideHalfM;
+		const int32 Count = FMath::CeilToInt32(Half * 2.0 / Step);
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const double T = -Half + (I + 0.5) * Step;
+				// 0 北・1 南（東西に伸びる）・2 東・3 西（南北に伸びる）
+				const FVector2D At = Side == 0 ? FVector2D(Half, T) : Side == 1 ? FVector2D(-Half, T) : Side == 2 ? FVector2D(T, Half) : FVector2D(T, -Half);
+				if (Ground->IsDeepWaterAt(At.X * 100.0, At.Y * 100.0))
+				{
+					if (AEvsSpecialTerrainActor* A = GetActor())
+					{
+						A->AddFogSegment(At, Side >= 2, Step, GroundZ(At.X * 100.0, At.Y * 100.0));
+					}
+				}
+			}
+		}
+	}
+	if (Actor)
+	{
+		UE_LOG(LogEvsGame, Display, TEXT("説明書の地形：流砂 %d・霧の壁 %d 区切り・溶岩のマス %d"), Actor->GetQuicksandCount(), Actor->GetFogSegmentCount(), LavaBoxesM.Num());
+	}
+}
+
+void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	AEvsPlayerCharacter* Hero = PC ? Cast<AEvsPlayerCharacter>(PC->GetPawn()) : nullptr;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Hero || !Master || !Units)
+	{
+		return;
+	}
+	const FVector Feet = Hero->GetFeetLocation();
+	const FVector2D HeroM(Feet.X / 100.0, Feet.Y / 100.0);
+	LavaNoticeCooldown = FMath::Max(0.0, LavaNoticeCooldown - DeltaSeconds);
+
+	// 溶岩の川（ラゴンの血）：主人公と仲間のうち、溶岩のマスにいる者の体力が減る。サラマンダのかわを持っていれば減らない。
+	if (LavaBoxesM.Num() > 0)
+	{
+		const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+		const bool bWarded = Inventory && Inventory->GetCount(EvsSpecialTerrain::LavaWardItem()) > 0;
+		auto OnLava = [this](const FVector2D& PosM)
+		{
+			return LavaBoxesM.ContainsByPredicate([&PosM](const FBox2D& Box) { return Box.IsInside(PosM); });
+		};
+		const bool bWasOnLava = bHeroOnLava;
+		bHeroOnLava = OnLava(HeroM);
+		TArray<int32> Burning;
+		if (bHeroOnLava && Hero->GetUnitId() != 0)
+		{
+			Burning.Add(Hero->GetUnitId());
+		}
+		if (const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this))
+		{
+			for (const FEvsPartyMember& Member : Party->GetRoster().Members)
+			{
+				const int32 UnitId = FindMemberUnitId(*this, World, Member);
+				FVector At;
+				if (UnitId != 0 && UnitId != Hero->GetUnitId() && Units->GetUnitLocation(UnitId, At) && OnLava(FVector2D(At.X / 100.0, At.Y / 100.0)))
+				{
+					Burning.Add(UnitId);
+				}
+			}
+		}
+		const int32 Damage = EvsSpecialTerrain::LavaDamage(Burning.Num() > 0 ? DeltaSeconds : 0.0, bWarded, LavaCarry);
+		for (const int32 UnitId : Burning)
+		{
+			if (Damage > 0)
+			{
+				Units->QueueTerrainDamage(UnitId, static_cast<float>(Damage));
+			}
+		}
+		if (bHeroOnLava && !bWasOnLava && LavaNoticeCooldown <= 0.0)
+		{
+			LavaNoticeCooldown = 5.0;
+			if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+			{
+				Notice->Post(bWarded ? TEXT("サラマンダのかわが、溶岩の熱を防いでいる") : TEXT("溶岩が体を焼く（サラマンダのかわがあれば防げる）"));
+			}
+		}
+	}
+
+	const FEvsSpecialTerrainFile& Terrain = Master->Get().SpecialTerrain;
+	// 流砂：踏むと飲み込まれ、近くの町の外れで目覚める（説明書。持ち物や体力は変わらない）。
+	if (const FEvsQuicksandDef* Sand = EvsSpecialTerrain::QuicksandAt(Terrain, TerrainWorldId, HeroM))
+	{
+		const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Sand](const EvsTravel::FTownSite& Site) { return Site.Id == FName(*Sand->Town); });
+		if (Town)
+		{
+			const FVector2D ToM = EvsSpecialTerrain::OutskirtsM(Town->Center, Town->RadiusM, HeroM);
+			if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+			{
+				Notice->Post(FString::Printf(TEXT("流砂に飲み込まれた……%s の外れで目を覚ました"), *Town->Name));
+			}
+			WarpPartyNear(ToM * 100.0, Feet.Z, FString::Printf(TEXT("流砂 %s から %s の外れ"), *Sand->Id.ToString(), *Town->Name));
+			return;
+		}
+		UE_LOG(LogEvsGame, Warning, TEXT("流砂 %s の運ばれる先の町 %s が、この世界にありません"), *Sand->Id.ToString(), *Sand->Town);
+	}
+	// 霧の海：世界の端の深い海は、霧で先へ進めない（押し戻す）。
+	if (const FEvsFogSeaDef* Fog = EvsSpecialTerrain::FogSeaFor(Terrain, TerrainWorldId))
+	{
+		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+		if (EvsSpecialTerrain::OutsideFogLine(*Fog, HeroM) && Ground && Ground->IsDeepWaterAt(Feet.X, Feet.Y))
+		{
+			const FVector2D BackM = EvsSpecialTerrain::PushBackFromFog(*Fog, HeroM);
+			Hero->SetActorLocation(FVector(BackM.X * 100.0, BackM.Y * 100.0, Hero->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
+			if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+			{
+				Notice->Post(TEXT("霧が深く、この先へは進めない"));
+			}
 		}
 	}
 }

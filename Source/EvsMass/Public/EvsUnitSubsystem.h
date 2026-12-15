@@ -467,6 +467,9 @@ public:
 	// 着いたときに相手が残っていなければ、弾は消える。単位が無い・倒れているときは false。
 	// bPierceInvulnerable が true のたま（けむりだま）は、被害の倍率 0 の無敵の敵にも被害を与える。
 	bool QueueThrownBall(const FVector& From, int32 TargetUnitId, float Damage, float SpeedCm, int32 AttackerUnitId, bool bPierceInvulnerable = false);
+	// 地形の被害（溶岩の川。DEC-327）：次の「被害の反映」で、決まった量（守り・ゆらぎ無し・必ず当たる）を与える。
+	// 単位が無い・倒れているときは false。
+	bool QueueTerrainDamage(int32 TargetUnitId, float Damage);
 
 	// 倒れたことの知らせ。フレームの終わりにゲームスレッドで配る。
 	FEvsOnUnitDied OnUnitDied;

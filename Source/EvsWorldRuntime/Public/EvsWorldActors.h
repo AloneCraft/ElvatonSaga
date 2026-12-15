@@ -31,6 +31,8 @@ namespace EvsVisual
 	EVSWORLDRUNTIME_API void CommitMesh(UDynamicMeshComponent* Component, UE::Geometry::FDynamicMesh3&& Mesh, const FLinearColor& Color, const FLinearColor* SecondColor = nullptr);
 	// 水面：半透明（/Game/Evs/Materials/M_EvsWater）で、当たりを持たない（06「形の作り方」の川の水面。DEC-163）。
 	EVSWORLDRUNTIME_API void CommitWater(UDynamicMeshComponent* Component, UE::Geometry::FDynamicMesh3&& Mesh, const FLinearColor& Color, float Opacity = 0.55f);
+	// 水面と同じ半透明のマテリアル（M_EvsWater）に色と濃さを付けたもの（地底湖・霧の壁。DEC-327）。無ければ不透明の単色を返し、記録に出す。
+	EVSWORLDRUNTIME_API UMaterialInstanceDynamic* MakeWaterMaterial(UObject* Outer, const FLinearColor& Color, float Opacity);
 
 	// 人物の仮のモデル（DEC-132）：エンジンの三人称の雛形のマネキン（Content/Characters/Mannequins。Tools/setup_mannequin.bat で写す）。
 	// 【暫定】正式な人物のモデルが決まるまで使う（仕様書 16.02）。読めなければ null を返し、呼ぶ側は円柱に戻す（成功を装わない）。

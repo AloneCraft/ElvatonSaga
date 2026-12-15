@@ -11,6 +11,7 @@
 #include "EvsDungeon.h"
 #include "EvsEvents.h"
 #include "EvsChapters.h"
+#include "EvsSpecialTerrain.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -36,6 +37,11 @@ struct ELVATONSAGA_API FEvsMasterData
 	FEvsAudioFile Audio;			// 出来事 → 音、場面 → 曲、音 → ファミコン風の譜（audio.json。仕様書 17）
 	TArray<FEvsDungeonLayout> Dungeons;	// 仮の場面のダンジョンの並び（Scenario.Dungeons と同じ順。GameData/dungeons/ から読む）
 	FEvsFootingFile Footing;		// 足場の悪い所（ぬかるみ・岩場。footing_areas.json。無くてもよい。場面を組み立てるとき、いまの世界のものを人物の仕組みへ渡す）
+	FEvsSpecialTerrainFile SpecialTerrain;	// 説明書の地形（流砂・霧の海。special_terrain.json。DEC-327）
+	// ダンジョンの溶岩と地底湖のマス（world_dungeon_plan.json の lava・underLake。名前（key）ごと。DEC-327）。
+	// 世界のダンジョンは置いた後に表を読み直さないので、ゲームはここから名前で引く。
+	TMap<FString, TArray<FIntPoint>> DungeonLava;
+	TMap<FString, TArray<FIntPoint>> DungeonLake;
 	FEvsTownFile Towns;				// 町ごとの施設と品ぞろえ（towns.json。無くてもよい。世界のレベルで始めるとき、町の名前で世界の町と照合して施設を出す）
 	// イベントと会話（GameData/events/*.event.json。DEC-291）。誤りのあるイベントは入れず、誤りは EventErrors に残す
 	// （ほかのデータと違い、読み込み全体は断らない。そのイベントだけ動かさない）。

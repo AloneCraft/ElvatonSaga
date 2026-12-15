@@ -17,6 +17,20 @@ AEvsDungeonActor::AEvsDungeonActor()
 	Rocks->SetupAttachment(Root);
 	Rocks->SetMobility(EComponentMobility::Movable);
 	Rocks->SetCollisionProfileName(TEXT("BlockAll"));
+	Lava = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Lava"));
+	Lava->SetupAttachment(Root);
+	Lava->SetMobility(EComponentMobility::Movable);
+	Lava->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lake = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Lake"));
+	Lake->SetupAttachment(Root);
+	Lake->SetMobility(EComponentMobility::Movable);
+	Lake->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lake->CastShadow = false;
+	LakeBlock = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("LakeBlock"));
+	LakeBlock->SetupAttachment(Root);
+	LakeBlock->SetMobility(EComponentMobility::Movable);
+	LakeBlock->SetCollisionProfileName(TEXT("BlockAll"));
+	LakeBlock->SetHiddenInGame(true);	// 見えない当たり（水面は Lake が見せる）
 	ExitMark = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ExitMark"));
 	ExitMark->SetupAttachment(Root);
 	ExitMark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -26,6 +40,16 @@ AEvsDungeonActor::AEvsDungeonActor()
 int32 AEvsDungeonActor::GetRockCount() const
 {
 	return Rocks ? Rocks->GetInstanceCount() : 0;
+}
+
+int32 AEvsDungeonActor::GetLavaCount() const
+{
+	return Lava ? Lava->GetInstanceCount() : 0;
+}
+
+int32 AEvsDungeonActor::GetLakeCount() const
+{
+	return Lake ? Lake->GetInstanceCount() : 0;
 }
 
 int32 AEvsDungeonActor::GetWallCount() const
@@ -38,6 +62,9 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 	Layout = InLayout;
 	Walls->ClearInstances();
 	Rocks->ClearInstances();
+	Lava->ClearInstances();
+	Lake->ClearInstances();
+	LakeBlock->ClearInstances();
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (Cube)
@@ -46,6 +73,17 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 		if (UMaterialInstanceDynamic* RockStone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.55f, 0.42f, 0.22f)))
 		{
 			Rocks->SetMaterial(0, RockStone);
+		}
+		Lava->SetStaticMesh(Cube);
+		Lake->SetStaticMesh(Cube);
+		LakeBlock->SetStaticMesh(Cube);
+		if (UMaterialInstanceDynamic* Blood = EvsVisual::MakeColorMaterial(this, FLinearColor(0.55f, 0.05f, 0.01f)))
+		{
+			Lava->SetMaterial(0, Blood);	// ラゴンの血（赤い溶岩）【仮】
+		}
+		if (UMaterialInstanceDynamic* Deep = EvsVisual::MakeWaterMaterial(this, FLinearColor(0.05f, 0.16f, 0.32f), 0.8f))
+		{
+			Lake->SetMaterial(0, Deep);	// 地底湖の暗い水【仮】
 		}
 		Walls->SetStaticMesh(Cube);
 		if (UMaterialInstanceDynamic* Stone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.32f, 0.28f, 0.25f)))
@@ -61,6 +99,17 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 		{
 			if (EvsDungeon::CellAt(Layout, X, Y) != EvsDungeon::Wall)
 			{
+				continue;
+			}
+			if (LakeCells.Contains(FIntPoint(X, Y)))
+			{
+				// 地底湖：床より 40cm 低い水面と、見えない当たりの箱（人の背より高い）。
+				const FVector2D LakeCm = EvsDungeon::CellCenterM(Layout, FIntPoint(X, Y)) * 100.0;
+				const double LakeGround = GroundZ(LakeCm.X, LakeCm.Y);
+				Lake->AddInstance(FTransform(FRotator::ZeroRotator, FVector(LakeCm.X, LakeCm.Y, LakeGround - 40.0),
+					FVector(CellCm / 100.0, CellCm / 100.0, 0.05)), true);
+				LakeBlock->AddInstance(FTransform(FRotator::ZeroRotator, FVector(LakeCm.X, LakeCm.Y, LakeGround + 150.0),
+					FVector(CellCm / 100.0, CellCm / 100.0, 3.0)), true);
 				continue;
 			}
 			if (RockCells.Contains(FIntPoint(X, Y)))
@@ -99,6 +148,13 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 			Walls->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterCm.X, CenterCm.Y, (Bottom + Top) * 0.5),
 				FVector(CellCm / 100.0, CellCm / 100.0, (Top - Bottom) / 100.0)), true);
 		}
+	}
+	for (const FIntPoint& Cell : LavaCells)
+	{
+		// 溶岩：床の上の薄い流れ（マスの 9 割の幅）。当たりは無く、歩ける（被害はゲームの側で）。
+		const FVector2D LavaCm = EvsDungeon::CellCenterM(Layout, Cell) * 100.0;
+		Lava->AddInstance(FTransform(FRotator::ZeroRotator, FVector(LavaCm.X, LavaCm.Y, GroundZ(LavaCm.X, LavaCm.Y) + 3.0),
+			FVector(CellCm * 0.9 / 100.0, CellCm * 0.9 / 100.0, 0.04)), true);
 	}
 	const TArray<FIntPoint> Exits = EvsDungeon::FindCells(Layout, EvsDungeon::Exit);
 	if (Cylinder && Exits.Num() > 0)

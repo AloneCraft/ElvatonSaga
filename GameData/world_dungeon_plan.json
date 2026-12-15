@@ -271,6 +271,11 @@
     {
       "key": "selen_cave",
       "gimmick": "switch",
+      "underLake": [
+        { "col": 5, "row": 11 },
+        { "col": 6, "row": 11 },
+        { "col": 7, "row": 11 }
+      ],
       "name": "セレンの洞窟",
       "kind": "cave",
       "tier": 2,
@@ -361,6 +366,10 @@
     {
       "key": "ragon_temple",
       "gimmick": "lock",
+      "lava": [
+        { "col": 8, "row": 6 },
+        { "col": 6, "row": 8 }
+      ],
       "gate": "key_ougon_no_kagi",
       "name": "ラゴン神殿",
       "kind": "cave",

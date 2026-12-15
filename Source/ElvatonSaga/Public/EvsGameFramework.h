@@ -836,6 +836,24 @@ private:
 	// 台本の warp（渡し舟。DEC-321）：イベントが終わって窓が閉じたら、主人公と仲間をこの人のそばへ移す。
 	FName PendingWarpTalker;
 	void ApplyPendingWarp();
+	// 一行を BaseCm（cm）のそばの空いた所へ移す（渡し舟・流砂。主人公・先頭の位置・仲間）。Where は記録に出す行き先。
+	void WarpPartyNear(const FVector2D& BaseCm, double FallbackGroundCm, const FString& Where);
+	void SpawnSpecialTerrain();		// 流砂の円と霧の壁の見た目を出す
+	UPROPERTY() TObjectPtr<class AEvsSpecialTerrainActor> SpecialTerrainActor;
+	TArray<FBox2D> LavaBoxesM;		// 溶岩のマスの範囲（m）
+	double LavaCarry = 0.0;			// 溶岩の被害の端数
+	double LavaNoticeCooldown = 0.0;	// 溶岩のお知らせを次に出せるまで（秒）
+	bool bHeroOnLava = false;
+	FString TerrainWorldId;			// いまの世界の ID（流砂と霧の海の表を引く）
+public:
+	// 説明書の地形（DEC-327）：溶岩の被害・流砂で運ばれる・霧の海で押し戻す。毎フレーム（主人公の Tick から）。
+	void UpdateSpecialTerrain(float DeltaSeconds);
+	// 試験用：溶岩の範囲（m）があるか・いま主人公が溶岩の上か。
+	int32 GetLavaBoxCount() const { return LavaBoxesM.Num(); }
+	bool IsHeroOnLava() const { return bHeroOnLava; }
+	const TArray<FBox2D>& GetLavaBoxesM() const { return LavaBoxesM; }
+	const class AEvsSpecialTerrainActor* GetSpecialTerrainActor() const { return SpecialTerrainActor; }
+private:
 	// 場面の行のカメラ（DEC-321）。
 	TArray<FEvsChapterLineDef> SceneCameraLines;
 	FVector2D SceneCameraTownM = FVector2D::ZeroVector;

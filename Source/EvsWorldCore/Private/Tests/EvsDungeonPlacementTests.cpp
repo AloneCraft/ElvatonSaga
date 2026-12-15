@@ -545,4 +545,104 @@ bool FEvsEdpColorOrbTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 説明書の地形のマス（DEC-327）：表の lava・underLake が読めること、置けないマスと歩けなくなる置き方を断ること、
+// W1 の溶岩（ラゴンの神殿）は奥の部屋への道をふさぎ、地底湖（セレンの洞窟）は出口と宝箱への道をふさがないこと。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpSpecialCellsTest, "Evs.Core.DungeonPlacement.SpecialCells", EdpFlags)
+bool FEvsEdpSpecialCellsTest::RunTest(const FString& Parameters)
+{
+	{
+		FEvsDungeonPlacementRules Parsed;
+		FString Error;
+		const FString Text = TEXT("{\"dungeons\":[{\"key\":\"k\",\"name\":\"n\",\"at\":{\"x\":0,\"y\":0},\"lava\":[{\"col\":2,\"row\":3}],\"underLake\":[{\"col\":4,\"row\":1},{\"col\":5,\"row\":1}]}]}");
+		if (TestTrue(TEXT("lava と underLake のある表を読める"), EvsDungeonPlacement::ParseRules(Text, Parsed, Error)) && TestEqual(TEXT("ダンジョンが 1 つ"), Parsed.Dungeons.Num(), 1))
+		{
+			TestTrue(TEXT("溶岩のマス"), Parsed.Dungeons[0].Lava == TArray<FIntPoint>({ FIntPoint(2, 3) }));
+			TestTrue(TEXT("地底湖のマス"), Parsed.Dungeons[0].UnderLake == TArray<FIntPoint>({ FIntPoint(4, 1), FIntPoint(5, 1) }));
+		}
+		FEvsDungeonPlacementRules Bad;
+		TestFalse(TEXT("マスに row が無いと断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\":[{\"key\":\"k\",\"name\":\"n\",\"at\":{\"x\":0,\"y\":0},\"lava\":[{\"col\":2}]}]}"), Bad, Error));
+	}
+	FEvsWorldDungeon Dungeon;
+	Dungeon.Key = TEXT("edp");
+	Dungeon.Layout = EdpLayout();
+	auto Check = [&Dungeon](const TArray<FIntPoint>& Lava, const TArray<FIntPoint>& Lake, TArray<FString>& Errors)
+	{
+		FEvsDungeonPlanEntry Entry;
+		Entry.Lava = Lava;
+		Entry.UnderLake = Lake;
+		return EvsDungeonPlacement::CheckSpecialCells(Dungeon, Entry, Errors);
+	};
+	TArray<FString> Errors;
+	TestTrue(TEXT("床の溶岩と、回り道のある地底湖は通る"), Check({ FIntPoint(1, 1) }, { FIntPoint(5, 3) }, Errors));
+	TestEqual(TEXT("誤りは無い"), Errors.Num(), 0);
+	Errors.Reset();
+	TestFalse(TEXT("壁のマスの溶岩は断る"), Check({ FIntPoint(0, 0) }, {}, Errors));
+	Errors.Reset();
+	TestFalse(TEXT("入口のマスの地底湖は断る"), Check({}, { FIntPoint(3, 6) }, Errors));
+	Errors.Reset();
+	TestFalse(TEXT("出口のマスの溶岩は断る"), Check({ FIntPoint(5, 2) }, {}, Errors));
+	Errors.Reset();
+	TestFalse(TEXT("溶岩と地底湖の重なりは断る"), Check({ FIntPoint(1, 1) }, { FIntPoint(1, 1) }, Errors));
+	Errors.Reset();
+	TestFalse(TEXT("入口の前をふさぐ地底湖は断る（出口へ歩いて着けない）"), Check({}, { FIntPoint(3, 5) }, Errors));
+	TestTrue(TEXT("出口へ着けないことを示す"), Errors.ContainsByPredicate([](const FString& E) { return E.Contains(TEXT("出口")); }));
+	FEvsWorldChest Chest;
+	Chest.Id = TEXT("CHS-T");
+	Chest.Center = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(1, 1));
+	Dungeon.Chests.Add(Chest);
+	Errors.Reset();
+	TestFalse(TEXT("宝箱のマスの地底湖は断る"), Check({}, { FIntPoint(1, 1) }, Errors));
+	const FEvsDungeonLayout Walled = EvsDungeonPlacement::WithLakeWalls(Dungeon.Layout, { FIntPoint(5, 3) });
+	TestEqual(TEXT("地底湖のマスは歩くときは壁"), EvsDungeon::CellAt(Walled, 5, 3), EvsDungeon::Wall);
+	TestEqual(TEXT("ほかのマスはそのまま"), EvsDungeon::CellAt(Walled, 1, 3), EvsDungeon::CellAt(Dungeon.Layout, 1, 3));
+
+	// 実際の表と W1。
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	FEvsWorldDoc Doc;
+	TArray<FString> LoadErrors;
+	if (!TestTrue(TEXT("実際の置き方の表を読める"), EvsDungeonPlacement::ReadRules(EvsDungeonPlacement::DefaultRulesPath(), Rules, Error))
+		|| !TestTrue(TEXT("W1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), Doc, LoadErrors)))
+	{
+		return false;
+	}
+	int32 WithSpecial = 0;
+	for (const FEvsDungeonPlanEntry& Entry : Rules.Dungeons)
+	{
+		if (Entry.Lava.Num() == 0 && Entry.UnderLake.Num() == 0)
+		{
+			continue;
+		}
+		++WithSpecial;
+		const FEvsWorldDungeon* Found = Doc.Dungeons.Dungeons.FindByPredicate([&Entry](const FEvsWorldDungeon& D) { return D.Key == Entry.Key; });
+		TArray<FString> W1Errors;
+		TestTrue(Entry.Key + TEXT(" が W1 にあり、溶岩と地底湖のマスが成り立つ"), Found && EvsDungeonPlacement::CheckSpecialCells(*Found, Entry, W1Errors));
+		for (const FString& E : W1Errors)
+		{
+			AddError(E);
+		}
+	}
+	TestEqual(TEXT("特別な地形のあるダンジョンは 2 つ"), WithSpecial, 2);
+	const FEvsDungeonPlanEntry* Ragon = Rules.Find(TEXT("ragon_temple"));
+	const FEvsWorldDungeon* RagonW1 = Doc.Dungeons.Dungeons.FindByPredicate([](const FEvsWorldDungeon& D) { return D.Key == TEXT("ragon_temple"); });
+	if (TestTrue(TEXT("ラゴンの神殿に溶岩が 2 マス"), Ragon && RagonW1 && Ragon->Lava.Num() == 2))
+	{
+		// 溶岩を壁とみなすと、奥の部屋の宝箱と出口へ着けない（溶岩を通らずには奥へ行けない。利用者の答え「奥への道をふさぐ」）。
+		const FEvsDungeonLayout Blocked = EvsDungeonPlacement::WithLakeWalls(RagonW1->Layout, Ragon->Lava);
+		const TArray<FIntPoint> Entrances = EvsDungeon::FindCells(Blocked, EvsDungeon::Entrance);
+		const TSet<FIntPoint> Reach = Entrances.Num() > 0 ? EvsDungeon::Reachable(Blocked, Entrances[0]) : TSet<FIntPoint>();
+		const FEvsWorldChest* FarChest = RagonW1->Chests.FindByPredicate([](const FEvsWorldChest& C) { return C.Id == TEXT("CHS-001496"); });
+		TestTrue(TEXT("溶岩を通らないと奥の宝箱 CHS-001496 へ着けない"), FarChest && !Reach.Contains(EvsDungeon::CellAtM(Blocked, FarChest->Center)));
+		bool bExitReached = false;
+		for (const FIntPoint& Exit : EvsDungeon::FindCells(Blocked, EvsDungeon::Exit))
+		{
+			bExitReached |= Reach.Contains(Exit);
+		}
+		TestFalse(TEXT("溶岩を通らないと出口へ着けない"), bExitReached);
+	}
+	const FEvsDungeonPlanEntry* Selen = Rules.Find(TEXT("selen_cave"));
+	TestTrue(TEXT("セレンの洞窟に地底湖が 3 マス"), Selen && Selen->UnderLake.Num() == 3);
+	return true;
+}
+
 #endif

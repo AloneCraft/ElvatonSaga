@@ -23,7 +23,7 @@ struct ELVATONSAGA_API FEvsFootingAreaDef
 
 	UPROPERTY() FName Id;
 	UPROPERTY() FString World;				// 世界の ID（W1 など）。いまの世界と合うものだけを使う
-	UPROPERTY() FString Kind;				// "mud"（ぬかるみ）か "rock"（岩場）
+	UPROPERTY() FString Kind;				// "mud"（ぬかるみ）・"rock"（岩場）・"marsh"（湿原。説明書の地形。船は入れない。DEC-327）
 	UPROPERTY() float SpeedScale = 0.f;		// 歩く速さの倍率（0 より大きく 1 以下。書き忘れは 0 のままなので断る）
 	UPROPERTY() TArray<FEvsFootingPoint> Polygon;	// 領域の形（点が 3 つ以上）
 };
@@ -38,7 +38,7 @@ struct ELVATONSAGA_API FEvsFootingFile
 
 namespace EvsFootingData
 {
-	// 検査。点が 3 つ未満・speedScale が 0 より大きく 1 以下でない・kind が mud でも rock でもない・ID が空か重複・世界が空、を断る（ファイル名は付けない）。
+	// 検査。点が 3 つ未満・speedScale が 0 より大きく 1 以下でない・kind が mud・rock・marsh のどれでもない・ID が空か重複・世界が空、を断る（ファイル名は付けない）。
 	ELVATONSAGA_API bool Validate(const FEvsFootingFile& File, TArray<FString>& OutErrors);
 
 	// 世界の ID が合う領域だけを、判定用の形（EvsMass の FEvsFootingArea）にして返す。

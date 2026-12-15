@@ -116,7 +116,14 @@ bool FEvsFootingLoadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("岩場は 0.3 倍"), FootNear(Rock->SpeedScale, 0.3f));
 	TestEqual(TEXT("ぬかるみは世界 W1"), Mud->World, FString(TEXT("W1")));
 	const TArray<FEvsFootingArea> Areas = EvsFootingData::Select(Data.Footing, TEXT("W1"));
-	TestEqual(TEXT("W1 の領域は 2 つ"), Areas.Num(), 2);
+	TestEqual(TEXT("W1 の領域は 3 つ（ぬかるみ・岩場・シバイの湖の湿原）"), Areas.Num(), 3);
+	const FEvsFootingAreaDef* Marsh = Data.Footing.Areas.FindByPredicate([](const FEvsFootingAreaDef& A) { return A.Id == FName(TEXT("FOOT-shibai-marsh")); });
+	if (TestNotNull(TEXT("FOOT-shibai-marsh がある（説明書の湿原。DEC-327）"), Marsh))
+	{
+		TestEqual(TEXT("湿原の種類"), Marsh->Kind, FString(TEXT("marsh")));
+		TestTrue(TEXT("湿原は 0.4 倍"), FootNear(Marsh->SpeedScale, 0.4f));
+		TestTrue(TEXT("湖の中心のあたり（985, 1850）は 0.4"), FootNear(EvsFooting::ScaleAt(Areas, 985.0, 1850.0), 0.4f));
+	}
 	TestTrue(TEXT("川の中心線の中ほど（−867.5, −3045）はぬかるみ 0.4"), FootNear(EvsFooting::ScaleAt(Areas, -867.5, -3045.0), 0.4f));
 	TestTrue(TEXT("岩場の中心（−786, −3117）は 0.3（ぬかるみと重なっても小さい方）"), FootNear(EvsFooting::ScaleAt(Areas, -786.0, -3117.0), 0.3f));
 	TestTrue(TEXT("町の中心（−1035, −2807）は 1（町の半径 80m の内側は除く）"), FootNear(EvsFooting::ScaleAt(Areas, -1035.0, -2807.0), 1.f));
@@ -147,6 +154,12 @@ bool FEvsFootingValidateTest::RunTest(const FString& Parameters)
 	Cases.Add({ TEXT("倍率が負"), FootDef(TEXT("A"), TEXT("W1"), TEXT("mud"), -0.5f, 4), TEXT("speedScale") });
 	Cases.Add({ TEXT("倍率が 1 より大きい"), FootDef(TEXT("A"), TEXT("W1"), TEXT("mud"), 1.5f, 4), TEXT("speedScale") });
 	Cases.Add({ TEXT("kind が不明"), FootDef(TEXT("A"), TEXT("W1"), TEXT("swamp"), 0.4f, 4), TEXT("kind") });
+	{
+		FEvsFootingFile MarshFile;
+		MarshFile.Areas.Add(FootDef(TEXT("M"), TEXT("W1"), TEXT("marsh"), 0.4f, 4));
+		TArray<FString> MarshErrors;
+		TestTrue(TEXT("kind の marsh（湿原）は通る"), EvsFootingData::Validate(MarshFile, MarshErrors));
+	}
 	Cases.Add({ TEXT("kind が空"), FootDef(TEXT("A"), TEXT("W1"), TEXT(""), 0.4f, 4), TEXT("kind") });
 	Cases.Add({ TEXT("ID が空"), FootDef(TEXT(""), TEXT("W1"), TEXT("mud"), 0.4f, 4), TEXT("ID") });
 	Cases.Add({ TEXT("world が空"), FootDef(TEXT("A"), TEXT(""), TEXT("mud"), 0.4f, 4), TEXT("world") });

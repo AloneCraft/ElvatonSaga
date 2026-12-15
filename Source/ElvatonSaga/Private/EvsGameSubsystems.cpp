@@ -1,4 +1,5 @@
 #include "EvsGameSubsystems.h"
+#include "EvsDungeonPlacement.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsGameRules.h"
 #include "EvsGameFramework.h"
@@ -81,6 +82,35 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("footing_areas.json"), FootingFile, OutErrors);
 	}
+	// 説明書の地形（流砂・霧の海。DEC-327）。無くてもよい。あるのに読めない・形が誤っているときは断る。
+	FEvsSpecialTerrainFile SpecialFile;
+	if (FPaths::FileExists(Directory / TEXT("special_terrain.json")))
+	{
+		ReadJsonFile(Directory / TEXT("special_terrain.json"), SpecialFile, OutErrors);
+	}
+	// ダンジョンの溶岩と地底湖（DEC-327）。置き方の表が無ければ無し。読めないときは断る。
+	TMap<FString, TArray<FIntPoint>> LavaCells;
+	TMap<FString, TArray<FIntPoint>> LakeCells;
+	if (FPaths::FileExists(Directory / TEXT("world_dungeon_plan.json")))
+	{
+		FEvsDungeonPlacementRules PlanRules;
+		FString PlanError;
+		if (!EvsDungeonPlacement::ReadRules(Directory / TEXT("world_dungeon_plan.json"), PlanRules, PlanError))
+		{
+			OutErrors.Add(FString::Printf(TEXT("world_dungeon_plan.json: %s"), *PlanError));
+		}
+		for (const FEvsDungeonPlanEntry& Entry : PlanRules.Dungeons)
+		{
+			if (Entry.Lava.Num() > 0)
+			{
+				LavaCells.Add(Entry.Key, Entry.Lava);
+			}
+			if (Entry.UnderLake.Num() > 0)
+			{
+				LakeCells.Add(Entry.Key, Entry.UnderLake);
+			}
+		}
+	}
 	// 仮の場面のダンジョンの並び。読めない・成り立たない（入口から出口へ届かないなど）・ID が合わないものは断る。
 	TArray<FEvsDungeonLayout> DungeonLayouts;
 	for (const FEvsScenarioDungeonDef& Def : ScenarioDef.Dungeons)
@@ -120,6 +150,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Dungeons = MoveTemp(DungeonLayouts);
 	Towns = MoveTemp(TownFile);
 	Footing = MoveTemp(FootingFile);
+	SpecialTerrain = MoveTemp(SpecialFile);
+	DungeonLava = MoveTemp(LavaCells);
+	DungeonLake = MoveTemp(LakeCells);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);
 	Audio = MoveTemp(AudioFile);
@@ -395,6 +428,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TArray<FString> FootingErrors;
 	EvsFootingData::Validate(Footing, FootingErrors);
 	AddWithFile(TEXT("footing_areas.json"), FootingErrors);
+	TArray<FString> SpecialErrors;
+	EvsSpecialTerrain::Validate(SpecialTerrain, SpecialErrors);
+	AddWithFile(TEXT("special_terrain.json"), SpecialErrors);
 	AddWithFile(TEXT("quests.json"), QuestChainErrors);
 
 	// 数値の範囲（仕様書 18.05.03）。負の値段・負の量・0 以下の個数など、遊びで意味を成さない値を、ファイルと項目を示して断る。

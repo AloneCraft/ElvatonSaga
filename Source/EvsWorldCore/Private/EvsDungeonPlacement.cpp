@@ -116,6 +116,23 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		Obj->TryGetStringField(TEXT("gimmick"), Entry.Gimmick);
 		Obj->TryGetStringField(TEXT("gate"), Entry.Gate);
 		Obj->TryGetBoolField(TEXT("spring"), Entry.bSpring);
+		for (const TPair<const TCHAR*, TArray<FIntPoint>*> Cells : { TPair<const TCHAR*, TArray<FIntPoint>*>(TEXT("lava"), &Entry.Lava), TPair<const TCHAR*, TArray<FIntPoint>*>(TEXT("underLake"), &Entry.UnderLake) })
+		{
+			const TArray<TSharedPtr<FJsonValue>>* CellValues = nullptr;
+			if (Obj->TryGetArrayField(Cells.Key, CellValues))
+			{
+				for (const TSharedPtr<FJsonValue>& CV : *CellValues)
+				{
+					const TSharedPtr<FJsonObject> CObj = CV->AsObject();
+					if (!CObj.IsValid() || !CObj->HasTypedField<EJson::Number>(TEXT("col")) || !CObj->HasTypedField<EJson::Number>(TEXT("row")))
+					{
+						OutError = FString::Printf(TEXT("ダンジョン %s の %s の要素は {\"col\": 列, \"row\": 行} にしてください"), *Entry.Key, Cells.Key);
+						return false;
+					}
+					Cells.Value->Add(FIntPoint(static_cast<int32>(CObj->GetNumberField(TEXT("col"))), static_cast<int32>(CObj->GetNumberField(TEXT("row")))));
+				}
+			}
+		}
 		Obj->TryGetBoolField(TEXT("peaceful"), Entry.bPeaceful);
 		const TSharedPtr<FJsonObject>* At = nullptr;
 		if (Obj->TryGetObjectField(TEXT("at"), At))
@@ -502,4 +519,82 @@ FEvsDungeonPlacementResult EvsDungeonPlacement::Place(const FEvsWorldDoc& Doc, c
 		Result.Dungeons.Add(MoveTemp(Dungeon));
 	}
 	return Result;
+}
+
+FEvsDungeonLayout EvsDungeonPlacement::WithLakeWalls(const FEvsDungeonLayout& Layout, const TArray<FIntPoint>& LakeCells)
+{
+	FEvsDungeonLayout Out = Layout;
+	for (const FIntPoint& Cell : LakeCells)
+	{
+		if (Cell.X >= 0 && Cell.Y >= 0 && Cell.X < Out.Width && Cell.Y < Out.Height && Out.Rows.IsValidIndex(Cell.Y) && Cell.X < Out.Rows[Cell.Y].Len())
+		{
+			Out.Rows[Cell.Y][Cell.X] = EvsDungeon::Wall;
+		}
+	}
+	return Out;
+}
+
+bool EvsDungeonPlacement::CheckSpecialCells(const FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	const FEvsDungeonLayout& Layout = Dungeon.Layout;
+	auto CheckFloor = [&](const TArray<FIntPoint>& Cells, const TCHAR* What)
+	{
+		for (const FIntPoint& Cell : Cells)
+		{
+			const TCHAR C = EvsDungeon::CellAt(Layout, Cell.X, Cell.Y);
+			const bool bGimmick = Dungeon.Gimmicks.ContainsByPredicate([&Cell](const FEvsWorldGimmick& G) { return G.Col == Cell.X && G.Row == Cell.Y; });
+			if (!EvsDungeon::IsWalkable(C) || C == EvsDungeon::Entrance || C == EvsDungeon::Exit || bGimmick)
+			{
+				OutErrors.Add(FString::Printf(TEXT("ダンジョン %s の%s（列 %d・行 %d）は、入口・出口・仕掛けでない床のマスにしてください"), *Dungeon.Key, What, Cell.X, Cell.Y));
+			}
+		}
+	};
+	CheckFloor(Entry.Lava, TEXT("溶岩"));
+	CheckFloor(Entry.UnderLake, TEXT("地底湖"));
+	for (const FIntPoint& Cell : Entry.Lava)
+	{
+		if (Entry.UnderLake.Contains(Cell))
+		{
+			OutErrors.Add(FString::Printf(TEXT("ダンジョン %s の列 %d・行 %d が、溶岩と地底湖の両方にあります"), *Dungeon.Key, Cell.X, Cell.Y));
+		}
+	}
+	if (Entry.UnderLake.Num() > 0 && OutErrors.Num() == Before)
+	{
+		for (const FEvsWorldChest& Chest : Dungeon.Chests)
+		{
+			if (Entry.UnderLake.Contains(EvsDungeon::CellAtM(Layout, Chest.Center)))
+			{
+				OutErrors.Add(FString::Printf(TEXT("ダンジョン %s の地底湖に宝箱 %s があります"), *Dungeon.Key, *Chest.Id));
+			}
+		}
+		for (const FEvsWorldEnemyGroup& Group : Dungeon.EnemyGroups)
+		{
+			if (Entry.UnderLake.Contains(EvsDungeon::CellAtM(Layout, Group.Center)))
+			{
+				OutErrors.Add(FString::Printf(TEXT("ダンジョン %s の地底湖に敵の群れ %s の中心があります"), *Dungeon.Key, *Group.Id));
+			}
+		}
+		const FEvsDungeonLayout Walled = WithLakeWalls(Layout, Entry.UnderLake);
+		const TArray<FIntPoint> Entrances = EvsDungeon::FindCells(Walled, EvsDungeon::Entrance);
+		if (Entrances.Num() > 0)
+		{
+			const TSet<FIntPoint> Reach = EvsDungeon::Reachable(Walled, Entrances[0]);
+			for (const FIntPoint& Exit : EvsDungeon::FindCells(Walled, EvsDungeon::Exit))
+			{
+				if (!Reach.Contains(Exit))
+				{
+					OutErrors.Add(FString::Printf(TEXT("ダンジョン %s は、地底湖で出口へ歩いて着けなくなります"), *Dungeon.Key));
+				}
+			}
+			for (const FEvsWorldChest& Chest : Dungeon.Chests)
+			{
+				if (!Reach.Contains(EvsDungeon::CellAtM(Walled, Chest.Center)))
+				{
+					OutErrors.Add(FString::Printf(TEXT("ダンジョン %s は、地底湖で宝箱 %s へ歩いて着けなくなります"), *Dungeon.Key, *Chest.Id));
+				}
+			}
+		}
+	}
+	return OutErrors.Num() == Before;
 }

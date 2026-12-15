@@ -825,3 +825,19 @@ const TCHAR* EvsVisual::PickLocomotionAnim(float SpeedCmPerSec)
 {
 	return SpeedCmPerSec < IdleBelowCm ? TEXT("Idle") : SpeedCmPerSec < JogFromCm ? TEXT("Walk") : TEXT("Jog");
 }
+
+UMaterialInstanceDynamic* EvsVisual::MakeWaterMaterial(UObject* Outer, const FLinearColor& Color, float Opacity)
+{
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Evs/Materials/M_EvsWater.M_EvsWater"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (Base)
+	{
+		if (UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(Base, Outer))
+		{
+			Material->SetVectorParameterValue(TEXT("Color"), Color);
+			Material->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+			return Material;
+		}
+	}
+	UE_LOG(LogTemp, Warning, TEXT("M_EvsWater がありません。半透明の面を不透明の単色で描きます（Tools/make_materials.py で作ってください）"));
+	return MakeColorMaterial(Outer, Color);
+}

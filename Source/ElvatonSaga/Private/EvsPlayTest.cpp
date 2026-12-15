@@ -1,4 +1,6 @@
 #include "EvsPlayTest.h"
+#include "EvsSpecialTerrain.h"
+#include "EvsSpecialTerrainActor.h"
 #include "Algo/Reverse.h"
 #include "EvsGroundSubsystem.h"
 #include "EvsGameFramework.h"
@@ -3382,6 +3384,133 @@ namespace
 				D = FString::Printf(TEXT("ゾーン %d"), Unit);
 				return Unit == 0;
 			}, 0.5, 5.0 });
+		// 説明書の地形（DEC-327）：溶岩の川（ラゴンの神殿）と流砂（ハダルの近く）。世界のレベルで、溶岩のマスがあるときだけ。
+		if (GameMode.Get() && GameMode->GetLavaBoxCount() > 0)
+		{
+			struct FTerrainState
+			{
+				FVector HeroAt = FVector::ZeroVector;
+				int32 SkinCount = 0;
+				float HpBefore = 0.f;
+			};
+			TSharedRef<FTerrainState> State = MakeShared<FTerrainState>();
+			const FName Skin = EvsSpecialTerrain::LavaWardItem();
+			auto PlaceHeroM = [this](const FVector2D& M)
+			{
+				AEvsPlayerCharacter* H = Hero();
+				if (H)
+				{
+					const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+					const double Ground = G && G->HasTerrain() ? G->GetGroundZ(M.X * 100.0, M.Y * 100.0) : H->GetActorLocation().Z;
+					H->SetActorLocation(FVector(M.X * 100.0, M.Y * 100.0, Ground + H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+			};
+			auto HeroHp = [this]()
+			{
+				float Hp = 0.f, MaxHp = 0.f;
+				const UEvsUnitSubsystem* Units = WorldSub<UEvsUnitSubsystem>();
+				AEvsPlayerCharacter* H = Hero();
+				return Units && H && Units->GetUnitHealth(H->GetUnitId(), Hp, MaxHp) ? Hp : -1.f;
+			};
+			Steps.Add({ TEXT("溶岩の川：サラマンダのかわを持たずにラゴンの神殿の溶岩のマスに立つと、体力が減る"),
+				[this, State, Skin, PlaceHeroM, HeroHp]()
+				{
+					if (AEvsPlayerCharacter* H = Hero())
+					{
+						State->HeroAt = H->GetActorLocation();
+					}
+					if (UEvsInventorySubsystem* Inventory = GameSub<UEvsInventorySubsystem>())
+					{
+						State->SkinCount = Inventory->GetCount(Skin);
+						if (State->SkinCount > 0)
+						{
+							Inventory->RemoveItem(Skin, State->SkinCount);
+						}
+					}
+					State->HpBefore = HeroHp();
+					PlaceHeroM(GameMode->GetLavaBoxesM()[0].GetCenter());
+				}, nullptr,
+				[this, State, HeroHp](FString& D)
+				{
+					const float Hp = HeroHp();
+					D = FString::Printf(TEXT("溶岩の上 %d・体力 %.0f → %.0f"), GameMode->IsHeroOnLava() ? 1 : 0, State->HpBefore, Hp);
+					return GameMode->IsHeroOnLava() && Hp >= 0.f && State->HpBefore - Hp >= 40.f;
+				}, 1.0, 6.0, TEXT("lava_river") });
+			Steps.Add({ TEXT("溶岩の川：サラマンダのかわを持てば、溶岩の上でも体力が減らない"),
+				[this, State, Skin, HeroHp]()
+				{
+					if (UEvsInventorySubsystem* Inventory = GameSub<UEvsInventorySubsystem>())
+					{
+						Inventory->AddItem(Skin, 1);
+					}
+					State->HpBefore = HeroHp();
+				}, nullptr,
+				[this, State, HeroHp](FString& D)
+				{
+					const float Hp = HeroHp();
+					D = FString::Printf(TEXT("溶岩の上 %d・体力 %.0f → %.0f"), GameMode->IsHeroOnLava() ? 1 : 0, State->HpBefore, Hp);
+					return GameMode->IsHeroOnLava() && Hp >= State->HpBefore;
+				}, 1.5, 3.0 });
+			Steps.Add({ TEXT("流砂：ハダルの近くの流砂を踏むと、飲み込まれてハダルの外れへ運ばれる"),
+				[this, State, Skin, PlaceHeroM]()
+				{
+					if (UEvsInventorySubsystem* Inventory = GameSub<UEvsInventorySubsystem>())
+					{
+						Inventory->RemoveItem(Skin, 1);
+						if (State->SkinCount > 0)
+						{
+							Inventory->AddItem(Skin, State->SkinCount);
+						}
+					}
+					const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+					if (Master && Master->Get().SpecialTerrain.Quicksands.Num() > 0)
+					{
+						FVector2D Center = FVector2D::ZeroVector;
+						const TArray<FEvsFootingPoint>& Polygon = Master->Get().SpecialTerrain.Quicksands[0].Polygon;
+						for (const FEvsFootingPoint& P : Polygon)
+						{
+							Center += FVector2D(P.X, P.Y) / Polygon.Num();
+						}
+						PlaceHeroM(Center);
+					}
+				}, nullptr,
+				[this](FString& D)
+				{
+					AEvsPlayerCharacter* H = Hero();
+					const EvsTravel::FTownSite* Hadar = GameMode->GetTravelTowns().FindByPredicate([](const EvsTravel::FTownSite& T) { return T.Id == FName(TEXT("TWN-000013")); });
+					if (!H || !Hadar)
+					{
+						D = TEXT("主人公かハダルが無い");
+						return false;
+					}
+					const double Dist = FVector2D::Distance(FVector2D(H->GetActorLocation()) / 100.0, Hadar->Center);
+					D = FString::Printf(TEXT("ハダルの中心から %.0fm（半径 %.0fm）"), Dist, Hadar->RadiusM);
+					return Dist > Hadar->RadiusM && Dist < Hadar->RadiusM + 40.0;
+				}, 0.5, 5.0, TEXT("quicksand") });
+			Steps.Add({ TEXT("説明書の地形の見た目：流砂の円が 3 つ、霧の海の線の深い海に霧の壁がある"),
+				[]() {}, nullptr,
+				[this](FString& D)
+				{
+					const AEvsSpecialTerrainActor* Actor = GameMode->GetSpecialTerrainActor();
+					const int32 Sands = Actor ? Actor->GetQuicksandCount() : 0;
+					const int32 Fogs = Actor ? Actor->GetFogSegmentCount() : 0;
+					D = FString::Printf(TEXT("流砂の円 %d・霧の壁 %d 区切り"), Sands, Fogs);
+					return Sands == 3 && Fogs > 0;
+				}, 0.1, 1.0 });
+			Steps.Add({ TEXT("説明書の地形の後片付け：主人公を元の場所へ戻す"),
+				[this, State]()
+				{
+					if (AEvsPlayerCharacter* H = Hero())
+					{
+						H->SetActorLocation(State->HeroAt, false, nullptr, ETeleportType::TeleportPhysics);
+					}
+				}, nullptr,
+				[this](FString& D)
+				{
+					D = FString::Printf(TEXT("溶岩の上 %d"), GameMode->IsHeroOnLava() ? 1 : 0);
+					return !GameMode->IsHeroOnLava();
+				}, 0.3, 3.0 });
+		}
 	}
 }
 

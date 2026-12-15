@@ -17,9 +17,9 @@ bool EvsFootingData::Validate(const FEvsFootingFile& File, TArray<FString>& OutE
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の world（世界の ID）が空です"), *Owner));
 		}
-		if (Area.Kind != TEXT("mud") && Area.Kind != TEXT("rock"))
+		if (Area.Kind != TEXT("mud") && Area.Kind != TEXT("rock") && Area.Kind != TEXT("marsh"))
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s の kind「%s」は mud か rock にしてください"), *Owner, *Area.Kind));
+			OutErrors.Add(FString::Printf(TEXT("%s の kind「%s」は mud・rock・marsh にしてください"), *Owner, *Area.Kind));
 		}
 		if (!(Area.SpeedScale > 0.f && Area.SpeedScale <= 1.f))
 		{

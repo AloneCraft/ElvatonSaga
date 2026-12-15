@@ -1069,6 +1069,26 @@ bool UEvsUnitSubsystem::QueueThrownBall(const FVector& From, int32 TargetUnitId,
 	return true;
 }
 
+bool UEvsUnitSubsystem::QueueTerrainDamage(int32 TargetUnitId, float Damage)
+{
+	check(IsInGameThread());
+	const FUnitRecord* Record = Units.Find(TargetUnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (Damage <= 0.f || !Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity)
+		|| EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Record->Entity).Hp <= 0.f)
+	{
+		return false;
+	}
+	FEvsDamageRequest Request;
+	Request.Target = Record->Entity;
+	Request.Input.Attack = Damage;
+	Request.Input.Defense = 0.f;
+	Request.AttackerAgility = -1.f;	// 必ず当たる
+	Request.bFixedDamage = true;
+	DamageRequests.Add(Request);
+	return true;
+}
+
 bool UEvsUnitSubsystem::SetUnitAgility(int32 UnitId, float Agility)
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
