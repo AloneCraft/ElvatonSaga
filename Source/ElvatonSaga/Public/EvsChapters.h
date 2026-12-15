@@ -62,6 +62,22 @@ struct ELVATONSAGA_API FEvsChapterStrandDef
 	UPROPERTY() TArray<FEvsChapterStepDef> Steps;
 };
 
+// 章の敵（DEC-325）：章の町の決まった場所に、決まった間だけ出る敵。倒すと印が立ち（手順の flags に書ける）、二度と出ない。
+// 倒さずに出る間が終わると消える。読み直しや、はじめからでも、条件どおりに出し直す。
+USTRUCT()
+struct ELVATONSAGA_API FEvsChapterFoeDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName Id;					// ch07_guard1 など（すべての章で重ならない）
+	UPROPERTY() FName Unit;					// unit_types.json の敵の種類
+	UPROPERTY() FVector2D Place = FVector2D::ZeroVector;	// 立つ場所（m。章の町の中心からのずれ）
+	UPROPERTY() FString From;				// 出始める条件（話せる人の from と同じ形。空ならいつも）
+	UPROPERTY() FString Until;				// 消える条件（空なら倒すまで）
+	UPROPERTY() FName Flag;					// 倒すと立つ印（story. で始まる）
+	UPROPERTY() bool Stopped = false;		// 出ている間ずっと、魔法「ストップ」で止まっている（第 7 章でノバンが止めた番人）
+};
+
 USTRUCT()
 struct ELVATONSAGA_API FEvsChapterDef
 {
@@ -78,6 +94,7 @@ struct ELVATONSAGA_API FEvsChapterDef
 	UPROPERTY() bool FreezeTime = false;	// この章の間は、ゲームの中の時刻を進めない（脚本「準備中は夜にならない」。DEC-320）
 	// 場面の行の mark で地面に描く、閉じた線の角（m。章の町の中心からのずれ）。第 6 章の封印の範囲（DEC-324）。
 	UPROPERTY() TArray<FVector2D> MarkLine;
+	UPROPERTY() TArray<FEvsChapterFoeDef> Foes;	// 章の敵（DEC-325）
 };
 
 USTRUCT()
@@ -127,6 +144,10 @@ namespace EvsChapter
 	ELVATONSAGA_API bool AllStrandsDone(const FEvsChapterDef& Chapter, TFunctionRef<bool(FName)> HasFlag);
 	// 章の仕組みが立てる印（筋の手順の印）を全部集める（会話の台本の条件の確かめに使う）。
 	ELVATONSAGA_API void CollectAutoFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags);
+	// 章の敵を倒すと立つ印を集める（DEC-325）。
+	ELVATONSAGA_API void CollectFoeFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags);
+	// 章の敵が、いま出ているべきか：出る間の中にいて、まだ倒していない。章の町は Chapter（敵を持つ章）。
+	ELVATONSAGA_API bool IsFoePresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FEvsChapterFoeDef& Foe, TFunctionRef<bool(FName)> HasFlag);
 
 	// 1 つだけ進める（ゲームは 1 フレームに 1 つ）。済んだものを返す。何も済まなければ Step は nullptr。
 	struct FAdvance

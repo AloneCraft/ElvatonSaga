@@ -1333,7 +1333,8 @@
         "y": -24
       },
       "town": "TWN-000008",
-      "from": "chapter:ch06.1"
+      "from": "chapter:ch06.1",
+      "until": "chapter:ch07.3"
     },
     {
       "id": "ch06_carrier_lower",
@@ -1376,7 +1377,8 @@
         "y": -15
       },
       "town": "TWN-000008",
-      "from": "chapter:ch06.1"
+      "from": "chapter:ch06.1",
+      "until": "chapter:ch07.3"
     },
     {
       "id": "ch06_noban_corridor",
@@ -1388,6 +1390,60 @@
       "town": "TWN-000008",
       "from": "chapter:ch06.2",
       "until": "chapter:ch06.3"
+    },
+    {
+      "id": "ch07_harn",
+      "name": "ハーン",
+      "location": {
+        "x": -36,
+        "y": 13.5
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch07.1",
+      "until": "story.ch07_bucket",
+      "look": "light"
+    },
+    {
+      "id": "ch07_noban",
+      "name": "ノバン",
+      "location": {
+        "x": -42,
+        "y": 13.5
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch07.1"
+    },
+    {
+      "id": "ch07_carrier_foot",
+      "name": "水運びの先頭",
+      "location": {
+        "x": -32,
+        "y": -2
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch07.1",
+      "until": "chapter:ch07.3"
+    },
+    {
+      "id": "ch07_carrier_top",
+      "name": "水運びの先頭",
+      "location": {
+        "x": -35,
+        "y": 13.5
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch07.3"
+    },
+    {
+      "id": "ch07_stars",
+      "name": "敷石の星",
+      "location": {
+        "x": -34,
+        "y": -27
+      },
+      "town": "TWN-000008",
+      "from": "story.ch07_bucket",
+      "look": "stars"
     }
   ],
   "dungeons": [

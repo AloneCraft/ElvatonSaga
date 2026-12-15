@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch07_carrier_foot",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch07_carrier_foot"
+  },
+  "do": [
+    { "say": "l1", "text": "坂の口は、あなたの仲間に任せた。踊り場が空いたら、歩ける人から上げます。" }
+  ]
+}

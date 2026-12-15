@@ -4,6 +4,7 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 {
 	const int32 Before = OutErrors.Num();
 	TSet<FName> Ids;
+	TSet<FName> FoeIds;	// 章の敵の ID は、すべての章で重ならない（ゲームが ID で覚える）
 	for (const FEvsChapterDef& Chapter : File.Chapters)
 	{
 		const FString Name = Chapter.Id.ToString();
@@ -122,6 +123,33 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 			if (!Step.HeroName.IsEmpty() && Step.HeroName.TrimStartAndEnd() != Step.HeroName)
 			{
 				OutErrors.Add(Where + TEXT(" の主人公の名（heroName）の前後に空白があります"));
+			}
+		}
+		for (const FEvsChapterFoeDef& Foe : Chapter.Foes)
+		{
+			bool bFoeTwice = false;
+			FoeIds.Add(Foe.Id, &bFoeTwice);
+			const FString Where = FString::Printf(TEXT("chapters.json: 章 %s の敵「%s」"), *Name, *Foe.Id.ToString());
+			if (Foe.Id.IsNone() || bFoeTwice || Foe.Unit.IsNone())
+			{
+				OutErrors.Add(Where + TEXT(" の ID が空か、ほかの敵と重なっているか、敵の種類（unit）がありません"));
+			}
+			if (!Foe.Flag.ToString().StartsWith(TEXT("story.")))
+			{
+				OutErrors.Add(Where + TEXT(" の倒すと立つ印（flag）は story. で始めてください"));
+			}
+			if (Chapter.Town.IsEmpty())
+			{
+				OutErrors.Add(Where + TEXT(" の場所は町の中心からのずれですが、章の町（town）がありません"));
+			}
+			for (const FString& Cond : { Foe.From, Foe.Until })
+			{
+				FName CondChapter;
+				int32 Number = 0;
+				if (!Cond.IsEmpty() && !Cond.StartsWith(TEXT("story.")) && !ParseCondition(Cond, CondChapter, Number))
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s の from・until「%s」は chapter:<章>.<手順> か story.<印> にしてください"), *Where, *Cond));
+				}
 			}
 		}
 	}
@@ -300,8 +328,25 @@ bool EvsChapter::AllStrandsDone(const FEvsChapterDef& Chapter, TFunctionRef<bool
 	return true;
 }
 
+void EvsChapter::CollectFoeFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags)
+{
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		for (const FEvsChapterFoeDef& Foe : Chapter.Foes)
+		{
+			OutFlags.Add(Foe.Flag);
+		}
+	}
+}
+
+bool EvsChapter::IsFoePresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FEvsChapterFoeDef& Foe, TFunctionRef<bool(FName)> HasFlag)
+{
+	return !HasFlag(Foe.Flag) && IsPresent(File, CurrentChapter, CurrentStep, Foe.From, Foe.Until, HasFlag);
+}
+
 void EvsChapter::CollectAutoFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags)
 {
+	CollectFoeFlags(File, OutFlags);
 	for (const FEvsChapterDef& Chapter : File.Chapters)
 	{
 		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)

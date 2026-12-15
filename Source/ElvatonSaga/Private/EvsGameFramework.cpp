@@ -235,6 +235,39 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 			AddPart(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(Star.X, Star.Y, 37.0), FVector(0.06), FLinearColor(1.0f, 0.95f, 0.65f));
 		}
 	}
+	else if (Def.Look == TEXT("stars"))
+	{
+		// 神殿の前の敷石に映った星（DEC-325。脚本 7-4「井戸で見た星が数点映る」）：薄い敷石の円と、井戸と同じ色の星の点 6 つ【仮】。
+		AddActorWorldOffset(FVector(0.0, 0.0, -88.0));	// 地面 + 0.9m に置かれるので、地面のすぐ上へ下ろす
+		HomeLocation = GetActorLocation();
+		if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+		{
+			Mesh->SetStaticMesh(Cylinder);
+			Mesh->SetWorldScale3D(FVector(3.0, 3.0, 0.02));
+		}
+		if (UMaterialInstanceDynamic* Stone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.40f, 0.39f, 0.37f)))
+		{
+			Mesh->SetMaterial(0, Stone);
+		}
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
+		const FVector2D Stars[] = { { 60.0, 20.0 }, { -70.0, 45.0 }, { 15.0, -80.0 }, { -30.0, -25.0 }, { 90.0, -50.0 }, { -10.0, 95.0 } };
+		for (const FVector2D& Star : Stars)
+		{
+			UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+			Part->SetupAttachment(Mesh);
+			Part->SetUsingAbsoluteScale(true);
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Part->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+			Part->RegisterComponent();
+			Part->SetWorldLocation(GetActorLocation() + FVector(Star.X, Star.Y, 3.0));
+			Part->SetWorldScale3D(FVector(0.08));
+			if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 0.95f, 0.65f)))
+			{
+				Part->SetMaterial(0, Material);
+			}
+		}
+	}
 }
 
 void AEvsTalker::SetFollowing(bool bInFollowing)
@@ -4640,9 +4673,103 @@ void AEvsGameMode::UpdateTalkerPresence()
 		}
 	}
 	ApplyChapterWorldChanges();
+	UpdateChapterFoes();
 	UpdateSceneCamera();
 	UpdateSceneMark();
 	ApplyPendingWarp();
+}
+
+int32 AEvsGameMode::GetChapterFoeUnit(FName FoeId) const
+{
+	const int32* Unit = ChapterFoeUnits.Find(FoeId);
+	return Unit ? *Unit : 0;
+}
+
+void AEvsGameMode::UpdateChapterFoes()
+{
+	UWorld* World = GetWorld();
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Progress || !Master || !Units)
+	{
+		return;
+	}
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	auto HasFlag = [Progress](FName Flag) { return Progress->HasFlag(Flag); };
+	for (const FEvsChapterDef& Chapter : Master->Get().Chapters.Chapters)
+	{
+		for (const FEvsChapterFoeDef& Foe : Chapter.Foes)
+		{
+			int32& Unit = ChapterFoeUnits.FindOrAdd(Foe.Id);
+			float Hp = 0.f, MaxHp = 0.f;
+			const bool bAlive = Unit != 0 && Units->GetUnitHealth(Unit, Hp, MaxHp);
+			const bool bWanted = EvsChapter::IsFoePresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Foe, HasFlag);
+			if (!bWanted)
+			{
+				if (bAlive)
+				{
+					Units->DespawnUnit(Unit);	// 出る間が終わった（倒さずに先へ進んだ・はじめから）
+				}
+				Unit = 0;
+				continue;
+			}
+			if (!bAlive)
+			{
+				// 出ていない（初め・読み直し・単位を全部消したあと）：町の決まった場所に出す。町の無い世界では出さない。
+				// 出していた敵が消えたばかりなら、倒れた知らせ（HandleUnitDied）を 1 秒待つ。知らせより先に出し直すと、印が立たない。
+				const double Now = World->GetTimeSeconds();
+				if (Unit != 0)
+				{
+					ChapterFoeLost.Add(Unit, TPair<FName, double>(Foe.Id, Now));
+					Unit = 0;
+				}
+				bool bJustLost = false;
+				for (TMap<int32, TPair<FName, double>>::TIterator It(ChapterFoeLost); It; ++It)
+				{
+					if (Now - It.Value().Value > 1.0)
+					{
+						It.RemoveCurrent();
+					}
+					else
+					{
+						bJustLost |= It.Value().Key == Foe.Id;
+					}
+				}
+				if (bJustLost)
+				{
+					continue;
+				}
+				int32 TypeIndex = INDEX_NONE;
+				const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Foe.Unit, &TypeIndex);
+				FVector2D TownM;
+				if (!Type || !GetChapterTownCenterM(Chapter, TownM))
+				{
+					continue;
+				}
+				FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, FindBehaviorIndex(Type->Behavior));
+				Params.Team = EEvsTeam::Enemy;
+				EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);
+				const FVector2D AtM = TownM + Foe.Place;
+				Params.Location = FVector(AtM.X * 100.0, AtM.Y * 100.0, 0.0);
+				if (Ground && Ground->HasTerrain())
+				{
+					Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
+				}
+				Unit = Units->SpawnUnit(Params);
+				if (Unit == 0)
+				{
+					continue;
+				}
+				UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s（%s）を出しました（%.1f, %.1f）"), *Foe.Id.ToString(), *Type->Name, AtM.X, AtM.Y);
+			}
+			float Remaining = 0.f;
+			if (Foe.Stopped && (!Units->GetUnitStatus(Unit, EEvsStatusKind::Stop, Remaining) || Remaining < 30.f))
+			{
+				Units->AddUnitStatus(Unit, EEvsStatusKind::Stop, 600.f, 0.f);	// ノバンのストップ（出ている間ずっと）
+			}
+		}
+	}
 }
 
 void AEvsGameMode::ApplyChapterWorldChanges()
@@ -7991,6 +8118,33 @@ void AEvsGameMode::HandleCombatEvent(EEvsCombatEvent Event)
 
 void AEvsGameMode::HandleUnitDied(const FEvsUnitDeath& Death)
 {
+	// 章の敵を倒した（DEC-325）：印を立てる。手順は UpdateChapter が進める。
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	FName LostFoe;
+	if (const TPair<FName, double>* Lost = ChapterFoeLost.Find(Death.UnitId))
+	{
+		LostFoe = Lost->Key;	// 消えたのを先に見つけていた番人
+		ChapterFoeLost.Remove(Death.UnitId);
+	}
+	for (TPair<FName, int32>& Pair : ChapterFoeUnits)
+	{
+		if (((Pair.Value != 0 && Pair.Value == Death.UnitId) || Pair.Key == LostFoe) && Master && Progress)
+		{
+			Pair.Value = Pair.Value == Death.UnitId ? 0 : Pair.Value;
+			for (const FEvsChapterDef& Chapter : Master->Get().Chapters.Chapters)
+			{
+				for (const FEvsChapterFoeDef& Foe : Chapter.Foes)
+				{
+					if (Foe.Id == Pair.Key)
+					{
+						Progress->SetFlag(Foe.Flag);
+						UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s を倒しました（印 %s）"), *Foe.Id.ToString(), *Foe.Flag.ToString());
+					}
+				}
+			}
+		}
+	}
 	if (Death.Team == EEvsTeam::Ally && Death.PersonId > 0)
 	{
 		CompanionUnitByPerson.Remove(Death.PersonId);
@@ -8303,6 +8457,8 @@ void AEvsGameMode::RebuildUnitsFromState()
 	}
 	Units->DespawnAllUnits();
 	CompanionUnitByPerson.Reset();
+	ChapterFoeUnits.Reset();	// 章の敵は UpdateChapterFoes が出し直す
+	ChapterFoeLost.Reset();
 	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
 	{
 		It->RegisterUnit();

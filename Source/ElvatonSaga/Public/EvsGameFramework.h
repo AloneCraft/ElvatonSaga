@@ -627,6 +627,10 @@ public:
 	// 場面の行のカメラ（DEC-321）：窓の行が変わったら、その行のカメラへなめらかに移す。窓が閉じたら主人公へ戻す。主人公から毎フレーム。
 	void UpdateSceneCamera();
 	void UpdateSceneMark();
+	// 章の敵（DEC-325）：出ているべき敵を出し、そうでない敵を消す。ストップで止まった敵は止め続ける。
+	void UpdateChapterFoes();
+	// 章の敵の単位の番号（出ていなければ 0）。試験と遊びの試験で使う。
+	int32 GetChapterFoeUnit(FName FoeId) const;
 	bool IsSceneCameraAway() const { return bSceneCameraAway; }
 	// 話せる人の町の中心（m）。町を持たない人なら false。
 	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
@@ -838,6 +842,10 @@ private:
 	TArray<FEvsChapterLineDef> SceneMarkLines;	// 地面の光る線を出す場面の行（DEC-324）
 	TArray<FVector2D> SceneMarkPointsM;		// その線の角（世界の m）
 	UPROPERTY() TObjectPtr<AActor> SceneMark;	// 描いている線（無ければ null）
+	TMap<FName, int32> ChapterFoeUnits;		// 章の敵の ID → 出している単位の番号（DEC-325）
+	// いなくなった章の敵の単位の番号 → (敵の ID, いなくなった時刻)。倒れた知らせは同じフレームの後で届くので、
+	// その間に出し直さず、古い番号の知らせでも印を立てる。
+	TMap<int32, TPair<FName, double>> ChapterFoeLost;
 	FString EventCameraSpec;			// 会話の台本の camera 命令で決めた地点（DEC-323）
 	FString AppliedEventCameraSpec;		// いまカメラを向けている台本の地点
 	UPROPERTY() TObjectPtr<ACameraActor> SceneCamera;

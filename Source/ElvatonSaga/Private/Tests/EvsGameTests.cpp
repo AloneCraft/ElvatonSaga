@@ -3130,7 +3130,7 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("フレイアは 6m まで近づくと唱え始める"), Freya->Spells.Num() == 1 && Freya->SpellStartM == 6.f && Params(*Freya).SpellStartCm == 600.f);
 	}
 
-	// 不変条件：性質を持つのは説明書に書かれた 15 種だけで、魔法を持つ敵はロックとフレイアだけ。ほかの敵・味方は既定の値のまま。
+	// 不変条件：性質を持つのは説明書に書かれた 15 種（と、持ち場だけを持つ章の敵）だけで、魔法を持つ敵はロックとフレイアだけ。ほかの敵・味方は既定の値のまま。
 	const TSet<FName> Listed = { TEXT("mon_002"), TEXT("mon_033"), TEXT("mon_051"), TEXT("mon_026"), TEXT("mon_083"), TEXT("mon_046"), TEXT("mon_r013"), TEXT("mon_010"),
 		TEXT("mon_030"), TEXT("mon_081"), TEXT("mon_049"), TEXT("mon_077"), TEXT("mon_036"), TEXT("mon_012"), TEXT("mon_028") };
 	int32 Strays = 0;
@@ -3140,7 +3140,17 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		const bool bPlain = Type.WalkSpeedScale == 1.f && Type.IntervalScale == 1.f && Type.DealtDamageScale == 1.f && Type.AggroKeepScale == 1.f && Type.LeashM == 0.f
 			&& Type.HiddenRevealM == 0.f && !Type.Stationary && Type.StillAggroScale == 1.f && Type.DefenseEffectScale == 1.f && Type.BackDamageScale == 1.f
 			&& Type.SoundRangeM == 0.f && Type.PackMax == 0 && Type.SpellStartM == 0.f;
-		if (!bPlain && !Listed.Contains(Type.Id))
+		// 章の敵（本作で足した物語の敵。DEC-325 の光の番人）は、持ち場（leashM）だけを持てる。ほかの性質は既定のまま。
+		const bool bChapterFoe = Type.Id == FName(TEXT("ch07_light_guardian"));
+		if (bChapterFoe)
+		{
+			FEvsUnitTypeDef Plain = Type;
+			Plain.LeashM = 0.f;
+			TestTrue(TEXT("光の番人は持ち場を持ち、ほかの性質は既定のまま"), Type.LeashM > 0.f && Plain.WalkSpeedScale == 1.f && Plain.IntervalScale == 1.f && Plain.DealtDamageScale == 1.f
+				&& Plain.AggroKeepScale == 1.f && Plain.HiddenRevealM == 0.f && !Plain.Stationary && Plain.StillAggroScale == 1.f && Plain.DefenseEffectScale == 1.f
+				&& Plain.BackDamageScale == 1.f && Plain.SoundRangeM == 0.f && Plain.PackMax == 0 && Plain.SpellStartM == 0.f && Plain.Spells.Num() == 0);
+		}
+		if (!bPlain && !Listed.Contains(Type.Id) && !bChapterFoe)
 		{
 			++Strays;
 			AddError(FString::Printf(TEXT("%s に、説明書に無い敵の性質が付いている"), *Type.Id.ToString()));

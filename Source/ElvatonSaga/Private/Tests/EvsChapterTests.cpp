@@ -23,6 +23,7 @@ namespace
 	const FName ChpCh04(TEXT("ch04"));
 	const FName ChpCh05(TEXT("ch05"));
 	const FName ChpCh06(TEXT("ch06"));
+	const FName ChpCh07(TEXT("ch07"));
 
 	double ChpCastleHalfDepthM() { return EvsWorldDocOps::BuildingSizeM(EEvsBuildingType::Castle).Y * 0.5; }
 
@@ -162,6 +163,39 @@ bool FEvsChapterRulesTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(FString::Printf(TEXT("理由「%s」が出る"), Part), BadErrors.ContainsByPredicate([Part](const FString& E) { return E.Contains(Part); }));
 		}
+	}
+	// 章の敵（DEC-325）：ID はすべての章で重ならない、倒すと立つ印は story.、出る間の条件は章か印。
+	{
+		FEvsChapterFile Foes = File;
+		FEvsChapterFoeDef Foe;
+		Foe.Id = TEXT("f1");
+		Foe.Unit = TEXT("u");
+		Foe.Flag = TEXT("story.f1");
+		Foe.From = TEXT("chapter:ca.2");
+		Foes.Chapters[0].Foes.Add(Foe);
+		TArray<FString> FoeErrors;
+		TestTrue(TEXT("正しい章の敵は通る"), EvsChapter::Validate(Foes, {}, FoeErrors) && FoeErrors.Num() == 0);
+		TSet<FName> FoeFlags;
+		EvsChapter::CollectAutoFlags(Foes, FoeFlags);
+		TestTrue(TEXT("章の敵を倒すと立つ印は、手順に書ける印に入る"), FoeFlags.Contains(FName(TEXT("story.f1"))));
+		Foe.Flag = TEXT("quest.f");
+		Foe.Until = TEXT("later");
+		Foes.Chapters[1].Foes.Add(Foe);	// 別の章で同じ ID
+		FoeErrors.Reset();
+		TestFalse(TEXT("壊した章の敵は断る"), EvsChapter::Validate(Foes, {}, FoeErrors));
+		for (const TCHAR* Part : { TEXT("ほかの敵と重なって"), TEXT("story. で始めて"), TEXT("from・until「later」") })
+		{
+			TestTrue(FString::Printf(TEXT("章の敵の理由「%s」が出る"), Part), FoeErrors.ContainsByPredicate([Part](const FString& E) { return E.Contains(Part); }));
+		}
+		// 出る間：手順 2 から、倒すまで。倒すと二度と出ない。
+		FEvsChapterFoeDef Live;
+		Live.Flag = TEXT("story.f1");
+		Live.From = TEXT("chapter:ca.2");
+		auto NoFlag = [](FName) { return false; };
+		auto Beaten = [](FName F) { return F == FName(TEXT("story.f1")); };
+		TestFalse(TEXT("出る前の手順では出ない"), EvsChapter::IsFoePresent(File, TEXT("ca"), 0, Live, NoFlag));
+		TestTrue(TEXT("手順 2 から出る"), EvsChapter::IsFoePresent(File, TEXT("ca"), 1, Live, NoFlag));
+		TestFalse(TEXT("倒すと出ない"), EvsChapter::IsFoePresent(File, TEXT("ca"), 1, Live, Beaten));
 	}
 
 	const FVector2D Town(100.0, 200.0);
@@ -1063,6 +1097,91 @@ bool FEvsChapterSixFlowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("大階段の外では進まない"), Game.Update(Away), 0);
 	TestEqual(TEXT("大階段の下に着く"), Game.Update(StairFoot), 1);
 	TestTrue(TEXT("終えたら「第 7 章へ続く」"), EvsChapter::HudLine(*Six, Game.Step).Contains(TEXT("第 7 章へ続く")));
+	return true;
+}
+
+// 第 7 章「光が階段を閉じる」（DEC-325）：踊り場へ → 光の番人を退ける → ノバンが止めた番人の脇で、最後の荷車を通す（空の桶）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterSevenFlowTest, "Evs.Game.Chapter.Seven", ChpFlags)
+bool FEvsChapterSevenFlowTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	for (const FEvsEventError& E : Data.EventErrors)
+	{
+		AddError(E.ToString());
+	}
+	const FEvsChapterDef* Seven = EvsChapter::Find(Data.Chapters, ChpCh07);
+	if (!TestNotNull(TEXT("第 7 章がある"), Seven) || !TestEqual(TEXT("手順は 3 つ"), Seven->Steps.Num(), 3) || !TestEqual(TEXT("章の敵は 2 体"), Seven->Foes.Num(), 2))
+	{
+		return false;
+	}
+	TestEqual(TEXT("第 7 章の名前"), Seven->Title, FString(TEXT("光が階段を閉じる")));
+	TestTrue(TEXT("第 6 章の次は第 7 章"), EvsChapter::Next(Data.Chapters, ChpCh06) == Seven);
+	TestEqual(TEXT("章の町はガレリア"), Seven->Town, FString(TEXT("TWN-000008")));
+	TestTrue(TEXT("同じ日の夕方のまま、時刻を止める"), Seven->FreezeTime && Seven->Steps[0].SetHours >= 17.0 && Seven->Steps[0].SetHours < 19.0);
+	const FEvsChapterFoeDef& Guard1 = Seven->Foes[0];
+	const FEvsChapterFoeDef& Guard2 = Seven->Foes[1];
+	const FEvsUnitTypeDef* Guardian = Data.FindUnitType(Guard1.Unit);
+	if (!TestTrue(TEXT("番人は unit_types.json の敵「光の番人」"), Guardian && Guardian->Team == EEvsTeam::Enemy && Guardian->Name == TEXT("光の番人")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("番人は経験値もお金も出さず、図鑑に入らない（ハーンの術）"), Guardian->ExpReward == 0 && Guardian->GoldReward == 0 && Guardian->BookNo == 0 && !Guardian->Evil);
+	TestTrue(TEXT("番人は踊り場から離れない（持ち場 10m 未満）"), Guardian->LeashM > 0.f && Guardian->LeashM < 10.f);
+	TestTrue(TEXT("2 体目は同じ番人で、ノバンのストップで止まっている"), Guard2.Unit == Guard1.Unit && Guard2.Stopped && !Guard1.Stopped);
+	const FVector2D LandingLocal(-39.0, 10.0);
+	TestTrue(TEXT("番人は大階段の踊り場（中心から 5m 以内）に立つ"), FVector2D::Distance(Guard1.Place, LandingLocal) < 5.0 && FVector2D::Distance(Guard2.Place, LandingLocal) < 5.0);
+
+	FChpGame Game;
+	Game.Data = &Data;
+	Game.TownM = FVector2D(-82.937, 555.007);	// ガレリアの中心
+	Game.Chapter = ChpCh07;
+	Game.Step = 0;
+	auto HasFlag = [&Game](FName F) { return Game.Flags.Contains(F); };
+	auto FoeHere = [&](const FEvsChapterFoeDef& Foe) { return EvsChapter::IsFoePresent(Data.Chapters, Game.Chapter, Game.Step, Foe, HasFlag); };
+	const FVector2D Away = Game.TownM + FVector2D(-300.0, -300.0);
+	const FVector2D Landing = Game.TownM + LandingLocal;
+	TestTrue(TEXT("上の段にハーンとノバン、坂の下に水運びがいる"), Game.Present(TEXT("ch07_harn")) && Game.Present(TEXT("ch07_noban")) && Game.Present(TEXT("ch07_carrier_foot")));
+	TestTrue(TEXT("第 6 章の住民と療養所の手伝いは、まだ下層街にいる"), Game.Present(TEXT("ch06_resident")) && Game.Present(TEXT("ch06_helper")));
+	TestFalse(TEXT("踊り場に着くまで番人は出ない"), FoeHere(Guard1) || FoeHere(Guard2));
+
+	// 1. 踊り場へ：鐘と、ハーンの視点（町を見せる）。
+	TestEqual(TEXT("踊り場の外では進まない"), Game.Update(Away), 0);
+	TestEqual(TEXT("踊り場に着く"), Game.Update(Landing), 1);
+	const FEvsChapterStepDef& Bell = Seven->Steps[0];
+	TestTrue(TEXT("ハーン「ここで止める」"), Bell.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ハーン") && L.Text.Contains(TEXT("ここで止める")); }));
+	TestTrue(TEXT("主人公「車の道だけ開けてくれ」"), Bell.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("hero") && L.Text.Contains(TEXT("車の道だけ開けてくれ")); }));
+	TestTrue(TEXT("場面はカメラで町を見せ、主人公へ戻す"), Bell.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Camera.IsEmpty() && L.Camera != TEXT("hero"); })
+		&& Bell.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Camera == TEXT("hero"); }));
+	TestTrue(TEXT("1 体目の番人が踊り場に出る（2 体目はまだ）"), FoeHere(Guard1) && !FoeHere(Guard2));
+
+	// 2. 番人を退ける：倒さないと進まない。倒すと印が立ち、手順が済む。
+	TestEqual(TEXT("番人を退けるまで、どこにいても進まない"), Game.Update(Landing), 0);
+	Game.Talk(TEXT("ch07_carrier_foot"));
+	TestEqual(TEXT("坂の下の水運びと話しても進まない（仲間を残すことは条件にしない）"), Game.Update(Landing), 0);
+	Game.Flags.Add(Guard1.Flag);	// ゲームでは、番人を倒すと AEvsGameMode::HandleUnitDied が立てる
+	TestFalse(TEXT("倒した番人は二度と出ない"), FoeHere(Guard1));
+	TestEqual(TEXT("番人を退ける"), Game.Update(Away), 1);
+	const FEvsChapterStepDef& Guard = Seven->Steps[1];
+	TestTrue(TEXT("水運び「最後の車だ」"), Guard.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("最後の車だ")); }));
+	TestTrue(TEXT("ノバン「番人は私が止める」"), Guard.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ノバン") && L.Text.Contains(TEXT("私が止める")); }));
+	TestTrue(TEXT("2 体目の番人が、止まった姿で出る"), FoeHere(Guard2));
+	TestFalse(TEXT("住民は上へ抜け、下層街の住民と療養所の手伝いはいなくなる"), Game.Present(TEXT("ch06_resident")) || Game.Present(TEXT("ch06_helper")));
+	TestTrue(TEXT("水運びは坂の下から踊り場の上へ移る"), !Game.Present(TEXT("ch07_carrier_foot")) && Game.Present(TEXT("ch07_carrier_top")));
+
+	// 3. 最後の荷車：踊り場の上の水運びに声をかけると、空の桶。2 体目は倒さなくてよい。
+	const TArray<FString> Top = Game.Talk(TEXT("ch07_carrier_top"));
+	TestTrue(TEXT("水運び「押すぞ」"), Top.ContainsByPredicate([](const FString& L) { return L.Contains(TEXT("押すぞ")); }));
+	TestEqual(TEXT("最後の荷車を通すと章を終える"), Game.Update(Away), 1);
+	TestFalse(TEXT("桶が上がると、止まった番人とハーンは去る"), FoeHere(Guard2) || Game.Present(TEXT("ch07_harn")));
+	TestTrue(TEXT("神殿の前の敷石に星が映る"), Game.Present(TEXT("ch07_stars")));
+	const FEvsChapterStepDef& Bucket = Seven->Steps[2];
+	TestTrue(TEXT("ハーン「地下は私が押さえる」"), Bucket.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ハーン") && L.Text.Contains(TEXT("地下は私が押さえる")); }));
+	TestTrue(TEXT("終えたら「第 8 章へ続く」"), EvsChapter::HudLine(*Seven, Game.Step).Contains(TEXT("第 8 章へ続く")));
 	return true;
 }
 

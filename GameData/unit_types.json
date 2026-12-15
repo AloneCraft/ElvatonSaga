@@ -3548,6 +3548,34 @@
       },
       "visualScale": 1.7,
       "evil": true
+    },
+    {
+      "id": "ch07_light_guardian",
+      "name": "光の番人",
+      "team": "Enemy",
+      "maxHp": 400,
+      "attack": 45,
+      "defense": 20,
+      "agility": 40,
+      "rangeM": 1.6,
+      "intervalSec": 1.4,
+      "speedM": 3.0,
+      "radiusM": 0.6,
+      "aggroM": 12,
+      "expReward": 0,
+      "goldReward": 0,
+      "behavior": "enemy_default",
+      "bookNo": 0,
+      "visualShape": "Cylinder",
+      "visualColor": {
+        "r": 0.95,
+        "g": 0.93,
+        "b": 0.82,
+        "a": 1.0
+      },
+      "visualScale": 1.5,
+      "evil": false,
+      "leashM": 6
     }
   ]
 }

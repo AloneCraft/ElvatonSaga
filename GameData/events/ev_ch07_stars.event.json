@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch07_stars",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch07_stars"
+  },
+  "do": [
+    { "say": "l1", "text": "敷石の継ぎ目に、昼の井戸で見たのと同じ星が映っている。" }
+  ]
+}

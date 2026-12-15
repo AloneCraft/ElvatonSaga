@@ -1047,6 +1047,12 @@ namespace
 		int32 SavedCount = 0;
 		// たまの段階（DEC-223）：試験用に出した敵の単位ID と、投げる前の体力・個数。
 		int32 BallEnemyId = 0;
+		FName SavedChapter;			// 第 7 章の番人の段の前の章（終えたら戻す）
+		int32 SavedChapterStep = 0;
+		bool bGuardBallQueued = false;	// 番人へたまを投げられたか（観測点）
+		bool bGuardHpSet = false;
+		float GuardHealedBefore = 0.f;	// 回復の合計（観測点）
+		FString GuardHpTrace;			// 投げた後の番人の体力の移り（観測点）
 		float BallEnemyHpBefore = 0.f;
 		int32 BallCountBefore = 0;
 		FName SoldItem;		// 店で売った品（DEC-184）
@@ -3071,6 +3077,127 @@ namespace
 		};
 		Steps.Add(StaleInputStep(TEXT("W を押したままメニューを開き、メニューの間に離して閉じると、主人公は止まっている（仕様書 15.04）"), EKeys::Tab, EKeys::Tab));
 		Steps.Add(StaleInputStep(TEXT("W を押したまま戦闘のコマンドを開き、開いている間に離して閉じると、主人公は止まっている（仕様書 15.04）"), EKeys::C, EKeys::C));
+
+		// 章の敵（DEC-325）：第 7 章の手順 2 にすると、ガレリアの大階段の踊り場に光の番人が出る。倒すと印が立って手順が進み、
+		// ノバンのストップで止まった 2 体目が出る。最後に元の章へ戻す（ほかの段より後に置く）。
+		const FName Guard1(TEXT("ch07_guard1"));
+		const FName Guard2(TEXT("ch07_guard2"));
+		auto GuardInfo = [this](FName Foe, FVector& OutAt, float& OutHp)
+		{
+			const AEvsGameMode* Mode = GameMode.Get();
+			const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+			const int32 Unit = Mode ? Mode->GetChapterFoeUnit(Foe) : 0;
+			float MaxHp = 0.f;
+			return U && Unit != 0 && U->GetUnitLocation(Unit, OutAt) && U->GetUnitHealth(Unit, OutHp, MaxHp);
+		};
+		auto LandingCm = [this]()
+		{
+			const UEvsMasterDataSubsystem* Master = GameSub<UEvsMasterDataSubsystem>();
+			const FEvsChapterDef* Seven = Master ? EvsChapter::Find(Master->Get().Chapters, TEXT("ch07")) : nullptr;
+			FVector2D TownM;
+			return Seven && GameMode.Get() && GameMode->GetChapterTownCenterM(*Seven, TownM) ? (TownM + FVector2D(-39.0, 10.0)) * 100.0 : FVector2D(FLT_MAX);
+		};
+		Steps.Add({ TEXT("章の敵：第 7 章の手順 2（番人を退ける）にし、主人公をガレリアの大階段の 14m 東へ移すと、光の番人が踊り場（地面より高い）に出る"),
+			[this, LandingCm]()
+			{
+				UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				AEvsPlayerCharacter* H = Hero();
+				const FVector2D Landing = LandingCm();
+				if (!Progress || !H || Landing.X == FLT_MAX)
+				{
+					return;
+				}
+				SavedChapter = Progress->ChapterId;
+				SavedChapterStep = Progress->ChapterStep;
+				for (const TCHAR* Flag : { TEXT("story.ch07_guard1"), TEXT("story.ch07_guard2"), TEXT("story.ch07_bucket") })
+				{
+					Progress->ClearFlag(Flag);
+				}
+				Progress->ChapterId = TEXT("ch07");
+				Progress->ChapterStep = 1;
+				const FVector2D At = Landing + FVector2D(0.0, 1400.0);
+				const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+				const double Ground = G && G->HasTerrain() ? G->GetGroundZ(At.X, At.Y) : H->GetActorLocation().Z;
+				H->SetActorLocation(FVector(At.X, At.Y, Ground + H->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+			}, nullptr,
+			[this, GuardInfo, LandingCm, Guard1](FString& D)
+			{
+				FVector At = FVector::ZeroVector;
+				float Hp = 0.f;
+				const bool bHere = GuardInfo(Guard1, At, Hp);
+				const UEvsGroundSubsystem* G = WorldSub<UEvsGroundSubsystem>();
+				const double Raised = G && G->HasTerrain() ? At.Z - G->GetGroundZ(LandingCm().X, LandingCm().Y + 1400.0) : 0.0;	// 主人公を移した所（建物の無い地面）
+				const double Dist = FVector2D::Distance(FVector2D(At), LandingCm());
+				D = FString::Printf(TEXT("番人 %s・体力 %.0f・踊り場の中心から %.0fcm・東 14m の地面より %.0fcm 高い"), bHere ? TEXT("あり") : TEXT("なし"), Hp, Dist, Raised);
+				return bHere && Hp > 0.f && Dist < 400.0 && Raised > 120.0;
+			}, 0.5, 5.0, TEXT("chapter7_guardian") });
+		Steps.Add({ TEXT("章の敵：番人を倒すと、印 story.ch07_guard1 が立ち、第 7 章の手順が進み、止まった 2 体目が出る"),
+			[this, Guard1]()
+			{
+				UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				AEvsPlayerCharacter* H = Hero();
+				const int32 Unit = GameMode.Get() ? GameMode->GetChapterFoeUnit(Guard1) : 0;
+				if (U && H && Unit != 0)
+				{
+					bGuardHpSet = U->SetUnitHealth(Unit, 1.f);
+					GuardHealedBefore = U->TotalHealed;
+					GuardHpTrace.Reset();
+					bGuardBallQueued = U->QueueThrownBall(H->GetFeetLocation() + FVector(0.0, 0.0, 100.0), Unit, 50.f, 4000.f, H->GetUnitId());
+				}
+			},
+			[this, GuardInfo](double Elapsed)
+			{
+				FVector At;
+				float Hp = -1.f;
+				if (GuardHpTrace.Len() < 200)
+				{
+					GuardInfo(TEXT("ch07_guard1"), At, Hp);
+					GuardHpTrace += FString::Printf(TEXT("%.0f,"), Hp);
+				}
+				return Elapsed > 1.0;
+			},
+			[this, GuardInfo, Guard2](FString& D)
+			{
+				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>();
+				FVector At = FVector::ZeroVector;
+				float Hp = 0.f, Stop = 0.f;
+				const bool bSecond = GuardInfo(Guard2, At, Hp);
+				const bool bStopped = bSecond && U && U->GetUnitStatus(GameMode->GetChapterFoeUnit(Guard2), EEvsStatusKind::Stop, Stop) && Stop > 0.f;
+				const bool bFlag = Progress && Progress->HasFlag(TEXT("story.ch07_guard1"));
+				const int32 Step = Progress ? Progress->ChapterStep : -1;
+				FVector FirstAt = FVector::ZeroVector;
+				float FirstHp = -1.f;
+				const bool bFirst = GuardInfo(TEXT("ch07_guard1"), FirstAt, FirstHp);
+				D = FString::Printf(TEXT("印 %d・手順 %d・1 体目 %d（残る %d・体力 %.0f・体力を 1 に %d・たま %d）・2 体目 %d・ストップの残り %.0f 秒・回復の増え %.0f・体力の移り %s"), bFlag, Step, GameMode->GetChapterFoeUnit(TEXT("ch07_guard1")),
+					bFirst, FirstHp, bGuardHpSet, bGuardBallQueued, bSecond, Stop, U ? U->TotalHealed - GuardHealedBefore : -1.f, *GuardHpTrace);
+				return bFlag && Step == 2 && GameMode->GetChapterFoeUnit(TEXT("ch07_guard1")) == 0 && bSecond && bStopped;
+			}, 0.5, 8.0, TEXT("chapter7_stopped_guardian") });
+		Steps.Add({ TEXT("章の敵：元の章へ戻すと、番人は消える"),
+			[this]()
+			{
+				UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+				if (GameMode.Get() && GameMode->IsDialogueOpen())
+				{
+					GameMode->CloseDialogue();
+				}
+				if (Progress)
+				{
+					Progress->ChapterId = SavedChapter;
+					Progress->ChapterStep = SavedChapterStep;
+					for (const TCHAR* Flag : { TEXT("story.ch07_guard1"), TEXT("story.ch07_guard2"), TEXT("story.ch07_bucket") })
+					{
+						Progress->ClearFlag(Flag);
+					}
+				}
+			}, nullptr,
+			[this, Guard1, Guard2](FString& D)
+			{
+				const int32 A = GameMode.Get() ? GameMode->GetChapterFoeUnit(Guard1) : -1;
+				const int32 B = GameMode.Get() ? GameMode->GetChapterFoeUnit(Guard2) : -1;
+				D = FString::Printf(TEXT("1 体目 %d・2 体目 %d"), A, B);
+				return A == 0 && B == 0;
+			}, 0.5, 5.0 });
 	}
 }
 

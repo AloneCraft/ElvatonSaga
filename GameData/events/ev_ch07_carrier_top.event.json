@@ -1,0 +1,21 @@
+{
+  "id": "ev_ch07_carrier_top",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch07_carrier_top"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch07_bucket", "do": [
+          { "say": "l3", "text": "みんな上の街道に出た。桶は、もう空だ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "後ろの車輪がかかった。押すぞ！" },
+          { "say": "l2", "who": "hero", "text": "前は空けてある。上げてくれ。" },
+          { "flag": "story.ch07_bucket" }
+        ] }
+      ]
+    }
+  ]
+}

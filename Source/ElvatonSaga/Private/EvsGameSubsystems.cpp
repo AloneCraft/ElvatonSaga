@@ -510,6 +510,7 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 		EvsEvent::CollectFlags(Event, Flags);
 		StoryFlags.Append(Flags);
 	}
+	EvsChapter::CollectFoeFlags(Chapters, StoryFlags);	// 章の敵を倒すと立つ印（DEC-325）
 	StoryFlags.Add(NAME_None);	// 空でない印の集まりにして、確かめを必ず行う
 	// 人の from・until に書ける印：イベントが立てる印と、筋の手順が済むと立つ印 story.<章>_<筋>_<番号>（DEC-320・324）。
 	TSet<FName> PresenceFlags = StoryFlags;
@@ -554,6 +555,17 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 	}
 	TArray<FString> ChapterErrors;
 	EvsChapter::Validate(Chapters, StoryFlags, ChapterErrors);
+	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
+	{
+		for (const FEvsChapterFoeDef& Foe : Chapter.Foes)
+		{
+			const FEvsUnitTypeDef* Type = FindUnitType(Foe.Unit);
+			if (!Type || Type->Team != EEvsTeam::Enemy)
+			{
+				ChapterErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の敵「%s」の種類「%s」が unit_types.json の敵にありません"), *Chapter.Id.ToString(), *Foe.Id.ToString(), *Foe.Unit.ToString()));
+			}
+		}
+	}
 	for (const FString& Message : ChapterErrors)
 	{
 		FEvsEventError E;

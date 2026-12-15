@@ -1,0 +1,22 @@
+{
+  "id": "ev_ch07_noban",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch07_noban"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch07_bucket", "do": [
+          { "say": "l3", "text": "桶が上がった。あの方は地下へ向かわれる。" }
+        ] },
+        { "when": "story.ch07_guard1", "do": [
+          { "say": "l2", "text": "番人は止めてある。今のうちに、車の前を空けてくれ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "あの光は、あの方の術だ。番人を下がらせれば、道は開く。" }
+        ] }
+      ]
+    }
+  ]
+}
