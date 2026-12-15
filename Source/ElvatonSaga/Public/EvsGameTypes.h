@@ -409,11 +409,15 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	UPROPERTY() FName NearService;
 	// 空でなければ、世界のこの町（町の ID）の中心からのずれ（m）に立つ（物語の章の人。DEC-318）。その町が無い世界では出さない。
 	UPROPERTY() FString Town;
-	// 章の間だけいる人（DEC-320）：from の条件（chapter:<章>.<番号>）が真になると現れ、until の条件が真になると消える。空なら制限なし。
+	// 章の間だけいる人（DEC-320）：from の条件（chapter:<章>.<番号>。DEC-324 から物語の印 story.<印> も）が真になると現れ、until の条件が真になると消える。空なら制限なし。
 	UPROPERTY() FString From;
 	UPROPERTY() FString Until;
 	// 見た目（DEC-321・323）：空なら人。"pin" は木組みの留め具（茶色の杭）、"well" は共同井戸（石の縁と、星の点のある水面）。話しかけると「調べる」。
 	UPROPERTY() FName Look;
+	// 世界のダンジョン（キー）の中に立つ（DEC-324）。spot は "entrance"（入口のマス）・"mid"（入口と奥の中ほどの部屋）・"far"（いちばん奥の部屋）。
+	// location はその点からのずれ（m）。そのダンジョンが無い世界では出さない。town とは一緒に書かない。
+	UPROPERTY() FString Dungeon;
+	UPROPERTY() FString Spot;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。

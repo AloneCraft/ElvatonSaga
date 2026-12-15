@@ -1,0 +1,11 @@
+{
+  "id": "ev_ch06_exit",
+  "start": {
+    "by": ["talk"],
+    "who": "ch06_exit"
+  },
+  "do": [
+    { "say": "l1", "text": "階段を上って、中央神殿へ戻る。" },
+    { "warp": "ch06_stairs" }
+  ]
+}

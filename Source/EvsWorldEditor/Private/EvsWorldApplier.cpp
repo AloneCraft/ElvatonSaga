@@ -41,6 +41,7 @@ namespace
 		case EEvsBuildingType::Temple: return FLinearColor(0.90f, 0.90f, 0.90f);
 		case EEvsBuildingType::Hall: return FLinearColor(0.50f, 0.25f, 0.70f);
 		case EEvsBuildingType::Castle: return FLinearColor(0.62f, 0.62f, 0.60f);	// 石の灰色
+		case EEvsBuildingType::GrandStair: return FLinearColor(0.58f, 0.57f, 0.54f);	// 石の色（城よりわずかに暖かい灰）
 		case EEvsBuildingType::House:
 		default: return FLinearColor(0.70f, 0.55f, 0.38f);
 		}
@@ -877,6 +878,10 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			{
 				Actor->BuildCastle(Building.SizeM, BuildingColor(Building.Type));
 			}
+			else if (Building.Type == EEvsBuildingType::GrandStair)
+			{
+				Actor->BuildGrandStair(Building.SizeM, BuildingColor(Building.Type));
+			}
 			else
 			{
 				Actor->BuildBuilding(Building.SizeM, Shape, BuildingColor(Building.Type));
@@ -1069,6 +1074,31 @@ int32 EvsWorldApplier::WriteGroundGrid(UWorld* World, const FEvsWorldDoc& Doc)
 				else if (SignedS > EvsCastle::KeepHalfWidthM && T >= LandingEnd)
 				{
 					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + EvsCastle::RampHeightM(HX - T));
+				}
+			}
+		}
+	}
+	// 大階段の踊り場・石段・荷車坂（DEC-324）：高さは EvsGrandStair::SurfaceHeightM（試験と共有）。城の表の後に書く（重なる所は無い）。
+	for (const FEvsGenBuilding& Building : Plan.Buildings)
+	{
+		if (Building.Type != EEvsBuildingType::GrandStair)
+		{
+			continue;
+		}
+		const double BaseZ = Building.bHasPad ? Building.PadHeightM : Terrain.HeightM(Building.WorldPosM.X, Building.WorldPosM.Y);
+		const double Yaw = FMath::DegreesToRadians(Building.WorldYawDeg);
+		const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D Side(-Front.Y, Front.X);
+		const double Reach = FMath::Sqrt(FMath::Square(Building.SizeM.X * 0.5) + FMath::Square(Building.SizeM.Y * 0.5));
+		for (int32 Y = FMath::Max(0, FMath::FloorToInt32((Building.WorldPosM.Y - Reach + Half) / Cell)); Y <= FMath::Min(N - 1, FMath::CeilToInt32((Building.WorldPosM.Y + Reach + Half) / Cell)); ++Y)
+		{
+			for (int32 X = FMath::Max(0, FMath::FloorToInt32((Building.WorldPosM.X - Reach + Half) / Cell)); X <= FMath::Min(N - 1, FMath::CeilToInt32((Building.WorldPosM.X + Reach + Half) / Cell)); ++X)
+			{
+				const FVector2D P = FVector2D(-Half + X * Cell, -Half + Y * Cell) - Building.WorldPosM;
+				double SurfaceM = 0.0;
+				if (EvsGrandStair::SurfaceHeightM(FVector2D::DotProduct(P, Front), FVector2D::DotProduct(P, Side), SurfaceM))
+				{
+					Info->GroundHeightsM[Y * N + X] = static_cast<float>(BaseZ + SurfaceM);
 				}
 			}
 		}
@@ -1532,7 +1562,7 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckNavPaths(UWorld* World, const FEvsW
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
 		const TOptional<FVector2D> P = Plaza(Building.TownId);
-		if (!P.IsSet())
+		if (!P.IsSet() || EvsWorldDocOps::IsWalkableStructure(Building.Type))	// 大階段には屋内が無い（DEC-324）
 		{
 			continue;
 		}

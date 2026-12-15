@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch06_noban_gate",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_noban_gate"
+  },
+  "do": [
+    { "say": "l1", "text": "日が落ちる前、か。範囲の線は写しておいた。" }
+  ]
+}

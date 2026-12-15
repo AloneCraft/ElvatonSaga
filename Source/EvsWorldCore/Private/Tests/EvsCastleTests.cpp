@@ -496,4 +496,132 @@ bool FEvsCastleW1GaleriaTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 世界 W1 のガレリアの「大階段」（第 6 章の舞台。DEC-324）：手置きの大階段が計画に置かれ、検査の誤りにならない。
+// 踊り場は石段の下より台の高さぶん高く、荷車坂は勾配 15% 以下で石段の下の側から踊り場へ上る。
+// 石段の下・荷車坂の下から踊り場へ、踊り場から共同井戸のそばと市門のそばへ、歩ける升目で着ける。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCastleW1GrandStairTest, "Evs.Core.Castle.W1GrandStair", EvsCastleTestFlags)
+bool FEvsCastleW1GrandStairTest::RunTest(const FString& Parameters)
+{
+	// 種類と寸法の決まり。
+	EEvsBuildingType Parsed = EEvsBuildingType::House;
+	TestTrue(TEXT("GrandStair を読める"), EvsWorldGen::ParseBuildingType(TEXT("GrandStair"), Parsed) && Parsed == EEvsBuildingType::GrandStair);
+	TestEqual(TEXT("GrandStair の名前へ戻せる"), FString(EvsWorldGen::BuildingTypeKey(EEvsBuildingType::GrandStair)), FString(TEXT("GrandStair")));
+	TestTrue(TEXT("大階段は目印の建物（割り当てに数えない）"), EvsWorldDocOps::IsLandmarkBuilding(EEvsBuildingType::GrandStair));
+	TestTrue(TEXT("大階段は上を歩ける"), EvsWorldDocOps::IsWalkableStructure(EEvsBuildingType::GrandStair));
+	TestFalse(TEXT("城は上を歩ける建物ではない"), EvsWorldDocOps::IsWalkableStructure(EEvsBuildingType::Castle));
+	TestEqual(TEXT("城の番号は 5 のまま"), static_cast<int32>(EEvsBuildingType::Castle), 5);
+	TestEqual(TEXT("大階段の番号は 6"), static_cast<int32>(EEvsBuildingType::GrandStair), 6);
+	TestTrue(TEXT("荷車坂の勾配は 15% 以下"), EvsGrandStair::PodiumM / EvsGrandStair::RampSlopeLengthM <= EvsGrandStair::RampMaxGradient);
+	TestTrue(TEXT("荷車坂は底面の奥行の内側"), EvsGrandStair::RampSlopeLengthM <= EvsGrandStair::DepthM);
+	TestEqual(TEXT("荷車坂は縁で地面の高さ"), EvsGrandStair::RampHeightM(0.0), 0.0);
+	TestEqual(TEXT("荷車坂は上りきると踊り場の高さ"), EvsGrandStair::RampHeightM(EvsGrandStair::RampSlopeLengthM), EvsGrandStair::PodiumM);
+	TestEqual(TEXT("石段は 8 段"), EvsGrandStair::StairSteps, 8);
+	{
+		const FVector Size = EvsWorldDocOps::BuildingSizeM(EEvsBuildingType::GrandStair);
+		TestTrue(TEXT("底面は石段と踊り場と荷車坂を含む"), FMath::IsNearlyEqual(Size.X, EvsGrandStair::DepthM) && Size.Y >= (EvsGrandStair::LandingHalfWidthM + EvsGrandStair::RampWidthM) * 2.0 - 1e-6);
+	}
+
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	if (!TestTrue(TEXT("ゲームの世界 W1 を読める"), CastleLoadW1(Doc, Plan)))
+	{
+		return false;
+	}
+	const FEvsTownDef* Galeria = Doc.FindTown(TEXT("TWN-000008"));
+	if (!TestNotNull(TEXT("ガレリアがある"), Galeria))
+	{
+		return false;
+	}
+
+	// 1. 手置きの「大階段」がちょうど 1 つあり、計画に置かれ、検査の誤りにならない。
+	const FEvsBuildingDef* Def = Galeria->Buildings.FindByPredicate([](const FEvsBuildingDef& B) { return B.Name == TEXT("大階段"); });
+	if (!TestNotNull(TEXT("「大階段」がある"), Def))
+	{
+		return false;
+	}
+	TestTrue(TEXT("「大階段」は手置きの GrandStair"), Def->Type == EEvsBuildingType::GrandStair && Def->Placement == EEvsPlacement::Manual);
+	TestEqual(TEXT("大階段はガレリアに 1 つだけ"), Galeria->Buildings.FilterByPredicate([](const FEvsBuildingDef& B) { return B.Type == EEvsBuildingType::GrandStair; }).Num(), 1);
+	const FEvsGenBuilding* Stair = Plan.Buildings.FindByPredicate([Def](const FEvsGenBuilding& B) { return B.Id == Def->Id; });
+	if (!TestNotNull(TEXT("大階段が計画にある"), Stair))
+	{
+		return false;
+	}
+	TestEqual(TEXT("置ききれなかった建物は無い"), Plan.Unplaced.FindRef(Galeria->Id), 0);
+	for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
+	{
+		if (Issue.Severity == EEvsCheckSeverity::Error && Issue.ToString().Contains(Def->Id))
+		{
+			AddError(FString::Printf(TEXT("大階段に関する誤り：%s"), *Issue.ToString()));
+		}
+	}
+
+	// 2. 歩く面の高さ：踊り場の上は、石段の下より台の高さぶん高い（歩く面の高さの表は EvsGrandStair::SurfaceHeightM で書く）。
+	const double Yaw = FMath::DegreesToRadians(Stair->WorldYawDeg);
+	const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+	const FVector2D Right(-Front.Y, Front.X);
+	auto ToLocal = [&](const FVector2D& World) { const FVector2D D = World - Stair->WorldPosM; return FVector2D(FVector2D::DotProduct(D, Front), FVector2D::DotProduct(D, Right)); };
+	// 計画に置かれた建物の位置・向きから求めた高さ（地面は 0 とする）。底面の外・石段の脇は地面のまま（0）。
+	auto SurfaceAt = [&](const FVector2D& World)
+	{
+		const FVector2D L = ToLocal(World);
+		double H = 0.0;
+		return EvsGrandStair::SurfaceHeightM(L.X, L.Y, H) ? H : 0.0;
+	};
+	const FVector2D StairFoot = EvsGrandStair::StairFootM(Stair->WorldPosM, Stair->WorldYawDeg);
+	const FVector2D RampFoot = EvsGrandStair::RampFootM(Stair->WorldPosM, Stair->WorldYawDeg);
+	const FVector2D Landing = EvsGrandStair::LandingCenterM(Stair->WorldPosM, Stair->WorldYawDeg);
+	TestEqual(TEXT("石段の下は地面の高さ"), SurfaceAt(StairFoot), 0.0);
+	TestEqual(TEXT("荷車坂の下は地面の高さ"), SurfaceAt(RampFoot), 0.0);
+	TestTrue(FString::Printf(TEXT("踊り場の上は石段の下より台の高さ（%.2fm）ぶん高い"), EvsGrandStair::PodiumM), FMath::IsNearlyEqual(SurfaceAt(Landing) - SurfaceAt(StairFoot), EvsGrandStair::PodiumM, 1e-6));
+	// 石段は 1 段ずつ（StepRiseM）高くなる。1 段目の中ほどと最上段の中ほど。
+	TestTrue(TEXT("石段の 1 段目は StepRiseM"), FMath::IsNearlyEqual(SurfaceAt(Stair->WorldPosM + Front * (EvsGrandStair::DepthM * 0.5 - 0.5)), EvsGrandStair::StepRiseM, 1e-6));
+	TestTrue(TEXT("石段の最上段は踊り場と同じ高さ"), FMath::IsNearlyEqual(SurfaceAt(Stair->WorldPosM + Front * (EvsGrandStair::DepthM * 0.5 - EvsGrandStair::StairSteps + 0.5)), EvsGrandStair::PodiumM, 1e-6));
+	// 荷車坂の中心線：正面の縁から奥へ 0.5m ごとに、隣との勾配が 15% 以下で、上りきると踊り場の高さ。
+	{
+		double Previous = SurfaceAt(RampFoot);
+		double Worst = 0.0;
+		for (double D = 0.5; D <= EvsGrandStair::DepthM - 0.25; D += 0.5)
+		{
+			const double H = SurfaceAt(RampFoot - Front * D);
+			Worst = FMath::Max(Worst, FMath::Abs(H - Previous) / 0.5);
+			Previous = H;
+		}
+		TestTrue(FString::Printf(TEXT("荷車坂の中心線の勾配は 15%% 以下（最大 %.1f%%）"), Worst * 100.0), Worst <= EvsGrandStair::RampMaxGradient + 1e-9);
+		TestTrue(TEXT("荷車坂は上りきると踊り場の高さ"), FMath::IsNearlyEqual(Previous, EvsGrandStair::PodiumM, 1e-6));
+	}
+
+	// 3・4. 歩ける升目（1 回だけ作る）。
+	const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, Plan);
+	const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Doc, Plan, Terrain);
+	auto Walkable = [&](const TCHAR* Name, FVector2D Point, FVector2D& Out)
+	{
+		if (Grid.IsWalkable(Point))
+		{
+			Out = Point;
+			return true;
+		}
+		if (Grid.FindNearestWalkable(Point, 3, Out))
+		{
+			AddInfo(FString::Printf(TEXT("%s は歩けない。%.1fm 離れた所を使う"), Name, FVector2D::Distance(Point, Out)));
+			return true;
+		}
+		AddError(FString::Printf(TEXT("%s の 3m 以内に歩ける所が無い"), Name));
+		return false;
+	};
+	FVector2D StairFootW, RampFootW, LandingW, WellW, GateW;
+	const bool bAllPoints = Walkable(TEXT("石段の下"), StairFoot, StairFootW) & Walkable(TEXT("荷車坂の下"), RampFoot, RampFootW) & Walkable(TEXT("踊り場"), Landing, LandingW)
+		& Walkable(TEXT("共同井戸のそば"), EvsWorldDocOps::TownToWorld(*Galeria, FVector2D(-24.0, -16.0)), WellW)
+		& Walkable(TEXT("市門のそば"), EvsWorldDocOps::TownToWorld(*Galeria, FVector2D(36.0, -60.0)), GateW);
+	if (bAllPoints)
+	{
+		TestTrue(TEXT("石段の下から荷車坂の下へ歩いて着ける"), Grid.Reachable(StairFootW, RampFootW));
+		TestTrue(TEXT("荷車坂の下から踊り場へ歩いて着ける"), Grid.Reachable(RampFootW, LandingW));
+		TestTrue(TEXT("石段の下から踊り場へ歩いて着ける"), Grid.Reachable(StairFootW, LandingW));
+		TestTrue(TEXT("踊り場から共同井戸のそばへ歩いて着ける"), Grid.Reachable(LandingW, WellW));
+		TestTrue(TEXT("踊り場から市門のそばへ歩いて着ける"), Grid.Reachable(LandingW, GateW));
+	}
+	return true;
+}
+
 #endif

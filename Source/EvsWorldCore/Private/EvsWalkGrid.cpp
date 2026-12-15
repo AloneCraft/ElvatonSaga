@@ -385,6 +385,10 @@ FEvsWalkGrid EvsWalkGrid::BuildWalkGridWithHeight(const FEvsWorldDoc& Doc, const
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
+		if (EvsWorldDocOps::IsWalkableStructure(Building.Type))
+		{
+			continue;	// 大階段は人が上を歩く（壁が無い）ので、底面を通れない升目にしない（DEC-324）
+		}
 		// 正面（扉の面）が向く方向を X とする。奥行 SizeM.X は正面の方向、幅 SizeM.Y はそれと直角。
 		const double Yaw = FMath::DegreesToRadians(Building.WorldYawDeg);
 		const FVector2D U(FMath::Cos(Yaw), FMath::Sin(Yaw));

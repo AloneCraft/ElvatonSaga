@@ -294,6 +294,7 @@ FVector EvsWorldDocOps::BuildingSizeM(EEvsBuildingType Type)
 	case EEvsBuildingType::Temple: return FVector(16.0, 22.0, 10.0);
 	case EEvsBuildingType::Hall: return FVector(18.0, 14.0, 8.0);
 	case EEvsBuildingType::Castle: return FVector(EvsCastle::FootprintHalfWidthM * 2.0, 24.0, 14.0);	// 【仮】幅 38m（本体 30m + 右の脇の坂 4m + 左の余白 4m）。正面の手前 8m が石の階段（段の高さ 0.3m × 8 段）、その奥が城の本体
+	case EEvsBuildingType::GrandStair: return FVector(EvsGrandStair::DepthM, EvsGrandStair::FootprintHalfWidthM * 2.0, EvsGrandStair::PodiumM);	// 【仮】奥行 16m（手前 8m が石段、奥 8m が踊り場）・幅 18m（踊り場 10m + 右の荷車坂 4m + 左の余白 4m）・高さ 2m
 	case EEvsBuildingType::House:
 	default: return FVector(8.0, 7.0, 4.0);
 	}
@@ -301,7 +302,12 @@ FVector EvsWorldDocOps::BuildingSizeM(EEvsBuildingType Type)
 
 bool EvsWorldDocOps::IsLandmarkBuilding(EEvsBuildingType Type)
 {
-	return Type == EEvsBuildingType::Castle;
+	return Type == EEvsBuildingType::Castle || Type == EEvsBuildingType::GrandStair;
+}
+
+bool EvsWorldDocOps::IsWalkableStructure(EEvsBuildingType Type)
+{
+	return Type == EEvsBuildingType::GrandStair;
 }
 
 bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutErrors)

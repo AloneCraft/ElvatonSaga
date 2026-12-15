@@ -317,6 +317,25 @@
         "y": 0
       },
       "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001658",
+      "name": "大階段",
+      "type": "GrandStair",
+      "placement": "Manual",
+      "localPos":
+      {
+        "x": -39,
+        "y": 6
+      },
+      "localYawDeg": -90,
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
     }
   ]
 }

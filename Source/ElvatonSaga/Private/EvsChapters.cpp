@@ -101,6 +101,14 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 				{
 					OutErrors.Add(Where + TEXT(" の場面のカメラは町の中心からのずれですが、章の町（town）がありません"));
 				}
+				if (!Line.Mark.IsEmpty() && Line.Mark != TEXT("on") && Line.Mark != TEXT("off"))
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s の場面の地面の線（mark）「%s」は \"on\" か \"off\" にしてください"), *Where, *Line.Mark));
+				}
+				else if (Line.Mark == TEXT("on") && (Chapter.MarkLine.Num() < 3 || Chapter.Town.IsEmpty()))
+				{
+					OutErrors.Add(Where + TEXT(" の場面で地面の線を出しますが、章の町（town）か、3 つ以上の角の線（markLine）がありません"));
+				}
 			}
 			for (const FString& Change : Step.WorldChanges)
 			{
@@ -345,13 +353,34 @@ EvsChapter::FAdvance EvsChapter::Advance(const FEvsChapterDef& Chapter, int32& I
 
 bool EvsChapter::IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until)
 {
+	return IsPresent(File, CurrentChapter, CurrentStep, From, Until, [](FName) { return false; });
+}
+
+bool EvsChapter::IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until, TFunctionRef<bool(FName)> HasFlag)
+{
 	auto Reached = [&](const FString& Cond)
 	{
+		if (Cond.StartsWith(TEXT("story.")))
+		{
+			return HasFlag(FName(*Cond));
+		}
 		FName Chapter;
 		int32 Number = 0;
 		return ParseCondition(Cond, Chapter, Number) && AtLeast(File, CurrentChapter, CurrentStep, Chapter, Number);
 	};
 	return (From.IsEmpty() || Reached(From)) && (Until.IsEmpty() || !Reached(Until));
+}
+
+bool EvsChapter::SceneMarkAt(const TArray<FEvsChapterLineDef>& Lines, int32 LineIndex)
+{
+	for (int32 Index = FMath::Min(LineIndex, Lines.Num() - 1); Index >= 0; --Index)
+	{
+		if (!Lines[Index].Mark.IsEmpty())
+		{
+			return Lines[Index].Mark == TEXT("on");
+		}
+	}
+	return false;
 }
 
 FString EvsChapter::HudLine(const FEvsChapterDef& Chapter, int32 Step, TFunctionRef<bool(FName)> HasFlag)

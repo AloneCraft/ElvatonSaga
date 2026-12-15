@@ -734,6 +734,45 @@ void AEvsGeneratedActor::BuildCastle(const FVector& SizeM, const FLinearColor& C
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color, &RoofColor);
 }
 
+void AEvsGeneratedActor::BuildGrandStair(const FVector& SizeM, const FLinearColor& Color)
+{
+	// 単位は m で組み、AppendBox へ渡すときに cm へ直す。X は奥行、Y は幅、正面は +X。底面の中心が原点。
+	const double HX = SizeM.X * 0.5;
+	const double LandingFront = HX - EvsGrandStair::StairLengthM;	// 踊り場の正面の縁（石段の上の端）
+	const double LandingHalf = EvsGrandStair::LandingHalfWidthM;
+	const double StairHalf = EvsGrandStair::StairHalfWidthM;
+	const double Podium = EvsGrandStair::PodiumM;
+
+	FDynamicMesh3 Mesh;
+	auto Box = [&Mesh](double X0, double Y0, double Z0, double X1, double Y1, double Z1)
+	{
+		EvsVisual::AppendBox(Mesh, FVector3d(X0 * 100.0, Y0 * 100.0, Z0 * 100.0), FVector3d(X1 * 100.0, Y1 * 100.0, Z1 * 100.0));
+	};
+
+	// 踊り場の台（地面から踊り場の高さまで詰める）。奥の縁は上の街道へ続くので、壁は立てない。
+	Box(-HX, -LandingHalf, 0.0, LandingFront, LandingHalf, Podium);
+	// 石段：正面の縁から踊り場へ向かって 1 段ずつ高くなる。両脇に低い袖壁。
+	for (int32 Step = 1; Step <= EvsGrandStair::StairSteps; ++Step)
+	{
+		const double X0 = HX - Step;
+		const double X1 = X0 + 1.0;
+		const double H = Step * EvsGrandStair::StepRiseM;
+		Box(X0, -StairHalf, 0.0, X1, StairHalf, H);
+		Box(X0, -LandingHalf, 0.0, X1, -StairHalf, H + 0.6);
+	}
+	// 荷車坂：踊り場の右の脇に沿い、正面の縁（地面）から奥へ上る。1m ごとの小さな段で近似し（歩く面の高さの表は滑らかな斜面）、上りきった先は踊り場と同じ高さ。
+	const double RampY1 = LandingHalf + EvsGrandStair::RampWidthM;
+	const int32 RampSlices = FMath::CeilToInt32(EvsGrandStair::RampSlopeLengthM);
+	for (int32 Slice = 0; Slice < RampSlices; ++Slice)
+	{
+		const double X1 = HX - Slice;
+		const double X0 = FMath::Max(X1 - 1.0, HX - EvsGrandStair::RampSlopeLengthM);
+		Box(X0, LandingHalf, 0.0, X1, RampY1, EvsGrandStair::RampHeightM((HX - X0 + HX - X1) * 0.5));
+	}
+	Box(-HX, LandingHalf, 0.0, HX - EvsGrandStair::RampSlopeLengthM, RampY1, Podium);
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+}
+
 void AEvsGeneratedActor::BuildVegetation(const TArray<FVegLayer>& InLayers)
 {
 	UMaterialInterface* BaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));

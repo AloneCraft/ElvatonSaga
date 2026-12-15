@@ -230,6 +230,10 @@ public:
 	// 正面の縁から上り、上りきった踊り場の先の側面の壁に荷入れ口。すべて底面（SizeM = 奥行, 幅, 高さ。幅は本体と坂を含む）の内側に収める。底面の中心がアクターの位置。
 	void BuildCastle(const FVector& SizeM, const FLinearColor& Color);
 
+	// 大階段の仮の箱（DEC-324）：正面（+X 側）の手前 EvsGrandStair::StairLengthM を石段（段の高さ 0.25m × 8 段、両脇に低い袖壁）、その奥を踊り場の台にし、
+	// 右の脇（局所の +Y 側）に荷車坂（EvsGrandStair::RampWidthM 幅）を正面の縁から上らせる。壁・屋根は無い。底面（SizeM = 奥行, 幅, 高さ）の内側に収める。底面の中心がアクターの位置。
+	void BuildGrandStair(const FVector& SizeM, const FLinearColor& Color);
+
 	// 植生のタイル（06_UEへの反映.md「植生」）。層（同じ素材の植生の集まり）ごとに、階層つきのインスタンスの部品で並べる。位置は世界座標［cm］。
 	// 素材と当たりは反映の側が決める（木・岩・倒木は当たりあり、低木・下草は当たりなし）。bTint は基本形に色を付けるとき。
 	struct FVegLayer

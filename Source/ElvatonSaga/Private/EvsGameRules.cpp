@@ -1884,9 +1884,14 @@ bool EvsDialogue::ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<F
 		{
 			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の名前（話者）が空"), *Id));
 		}
-		if (!Talker.Look.IsNone() && Talker.Look != TEXT("pin") && Talker.Look != TEXT("well"))
+		static const TSet<FName> Looks = { TEXT("pin"), TEXT("well"), TEXT("gate"), TEXT("light"), TEXT("stairs") };
+		if (!Talker.Look.IsNone() && !Looks.Contains(Talker.Look))
 		{
-			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の見た目（look）「%s」は、空か pin・well にしてください"), *Id, *Talker.Look.ToString()));
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の見た目（look）「%s」は、空か pin・well・gate・light・stairs にしてください"), *Id, *Talker.Look.ToString()));
+		}
+		if (!Talker.Dungeon.IsEmpty() && (!Talker.Town.IsEmpty() || (Talker.Spot != TEXT("entrance") && Talker.Spot != TEXT("mid") && Talker.Spot != TEXT("far"))))
+		{
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s はダンジョンの中に立つので、town を書かず、spot を entrance・mid・far のどれかにしてください"), *Id));
 		}
 	}
 	return OutErrors.Num() == Before;

@@ -153,6 +153,49 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 		Avatar->SetVisibility(false);
 		Mesh->SetVisibility(true);
 	}
+	else if (Def.Look == TEXT("gate") || Def.Look == TEXT("light") || Def.Look == TEXT("stairs"))
+	{
+		// 古い水路の石の水門・光る人（神ハーン）・地下への階段の口（DEC-324。大きさと色は【仮】）。
+		const bool bGate = Def.Look == TEXT("gate");
+		const bool bLight = Def.Look == TEXT("light");
+		if (UStaticMesh* Shape = LoadObject<UStaticMesh>(nullptr, bLight ? TEXT("/Engine/BasicShapes/Cylinder.Cylinder") : TEXT("/Engine/BasicShapes/Cube.Cube")))
+		{
+			Mesh->SetStaticMesh(Shape);
+			Mesh->SetWorldScale3D(bGate ? FVector(0.6, 4.0, 3.2) : bLight ? FVector(0.6, 0.6, 1.9) : FVector(2.4, 2.4, 0.15));
+		}
+		if (bGate)
+		{
+			AddActorWorldOffset(FVector(0.0, 0.0, 70.0));	// 高さ 3.2m の門を地面から立てる
+		}
+		else if (!bLight)
+		{
+			AddActorWorldOffset(FVector(0.0, 0.0, -82.0));	// 階段の口は地面に伏せる
+		}
+		HomeLocation = GetActorLocation();
+		const FLinearColor Color = bGate ? FLinearColor(0.30f, 0.29f, 0.27f) : bLight ? FLinearColor(1.0f, 0.98f, 0.85f) : FLinearColor(0.05f, 0.05f, 0.06f);
+		if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
+		{
+			Mesh->SetMaterial(0, Material);
+		}
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
+		if (bGate)
+		{
+			// 継ぎ目の向こうの星：門の手前の面に、細い縦の隙間と光る点【仮】。
+			UStaticMeshComponent* Seam = NewObject<UStaticMeshComponent>(this);
+			Seam->SetupAttachment(Mesh);
+			Seam->SetUsingAbsoluteScale(true);
+			Seam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Seam->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Seam->RegisterComponent();
+			Seam->SetWorldLocation(GetActorLocation() + FVector(0.0, 0.0, 0.0));
+			Seam->SetWorldScale3D(FVector(0.62, 0.08, 2.8));
+			if (UMaterialInstanceDynamic* Dark = EvsVisual::MakeColorMaterial(this, FLinearColor(0.01f, 0.01f, 0.03f)))
+			{
+				Seam->SetMaterial(0, Dark);
+			}
+		}
+	}
 	else if (Def.Look == TEXT("well"))
 	{
 		// 共同井戸（DEC-323）：石の井戸の縁と暗い水面。水面には、昼でも消えない星の点がある（脚本 5-2）。
@@ -4283,6 +4326,15 @@ void AEvsGameMode::SpawnTalkers()
 			}
 			BaseM = Town->Center;
 		}
+		else if (!Def.Dungeon.IsEmpty())
+		{
+			// 世界のダンジョンの中に立つ人（第 6 章の古い水路。DEC-324）：そのダンジョンが無い世界では出さない。
+			const FEvsWorldDungeon* In = LevelDungeons.FindByPredicate([&Def](const FEvsWorldDungeon& D) { return D.Key == Def.Dungeon; });
+			if (!In || !EvsDungeonPlacement::TalkerSpot(In->Layout, Def.Spot, BaseM))
+			{
+				continue;
+			}
+		}
 		else if (!Def.NearService.IsNone())
 		{
 			// 施設のそばに立つ人（いずみの詩人）：その施設が無い世界（町のデータを使わない試験の世界など）では出さない。
@@ -4583,11 +4635,13 @@ void AEvsGameMode::UpdateTalkerPresence()
 		if (Talker)
 		{
 			const FEvsTalkerDef& Def = Talker->GetDef();
-			Talker->SetPresent(EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def.From, Def.Until));
+			Talker->SetPresent(EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def.From, Def.Until,
+				[Progress](FName Flag) { return Progress->HasFlag(Flag); }));
 		}
 	}
 	ApplyChapterWorldChanges();
 	UpdateSceneCamera();
+	UpdateSceneMark();
 	ApplyPendingWarp();
 }
 
@@ -4736,6 +4790,63 @@ void AEvsGameMode::UpdateSceneCamera()
 	bSceneCameraAway = true;
 }
 
+void AEvsGameMode::UpdateSceneMark()
+{
+	// 場面の窓（相手のいない窓）が開いていて、いまの行までの mark が "on" の間だけ、地面に閉じた光る線を描く（DEC-324）。
+	const bool bOpen = Dialogue.IsOpen() && DialogueTalker.IsNone() && SceneMarkLines.Num() > 0;
+	const bool bWant = bOpen && EvsChapter::SceneMarkAt(SceneMarkLines, Dialogue.Line);
+	if (!Dialogue.IsOpen())
+	{
+		SceneMarkLines.Reset();
+	}
+	if (bWant && !SceneMark)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SceneMark = GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
+		if (SceneMark)
+		{
+			USceneComponent* Root = NewObject<USceneComponent>(SceneMark);
+			SceneMark->SetRootComponent(Root);
+			Root->RegisterComponent();
+			const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			UMaterialInstanceDynamic* Glow = EvsVisual::MakeColorMaterial(SceneMark, FLinearColor(1.0f, 0.95f, 0.55f));
+			// 角と角のあいだを 2m ごとの細い板でつなぐ（地面の起伏に沿わせる）。幅 0.5m・厚さ 0.1m【仮】。
+			for (int32 I = 0; I < SceneMarkPointsM.Num(); ++I)
+			{
+				const FVector2D A = SceneMarkPointsM[I];
+				const FVector2D B = SceneMarkPointsM[(I + 1) % SceneMarkPointsM.Num()];
+				const double Len = FVector2D::Distance(A, B);
+				const int32 Pieces = FMath::Max(1, FMath::CeilToInt32(Len / 2.0));
+				const FRotator Rot(0.0, FMath::RadiansToDegrees(FMath::Atan2(B.Y - A.Y, B.X - A.X)), 0.0);
+				for (int32 K = 0; K < Pieces; ++K)
+				{
+					const FVector2D M = FMath::Lerp(A, B, (K + 0.5) / Pieces) * 100.0;
+					const double Z = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(M.X, M.Y) : 0.0;
+					UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(SceneMark);
+					Piece->SetupAttachment(Root);
+					Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					Piece->SetCastShadow(false);
+					Piece->SetStaticMesh(Cube);
+					Piece->RegisterComponent();
+					Piece->SetWorldLocationAndRotation(FVector(M.X, M.Y, Z + 15.0), Rot);
+					Piece->SetWorldScale3D(FVector(Len / Pieces + 0.05, 0.5, 0.1));
+					if (Glow)
+					{
+						Piece->SetMaterial(0, Glow);
+					}
+				}
+			}
+		}
+	}
+	else if (!bWant && SceneMark)
+	{
+		SceneMark->Destroy();
+		SceneMark = nullptr;
+	}
+}
+
 bool AEvsGameMode::GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const
 {
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
@@ -4768,7 +4879,25 @@ void AEvsGameMode::ApplyPendingWarp()
 	// 移す先の人のそばで、入れない水でなく、倒木・大岩の列のそばでもない所（8 方向を順に見る）。
 	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
 	const FVector2D Base(To->GetActorLocation());
-	auto FreeAt = [Ground](const FVector2D& P) { return !Ground || !Ground->HasWaterRule() || !Ground->IsBlockedAt(P.X, P.Y); };
+	// ダンジョンの並びの範囲なら、壁のマスにも移さない（DEC-324。壁の箱の中に入ってしまう）。
+	auto FreeAt = [this, Ground](const FVector2D& P)
+	{
+		const FVector2D PM = P / 100.0;
+		for (const FEvsWorldDungeon& D : LevelDungeons)
+		{
+			const FVector2D Off = PM - EvsDungeon::BoundsCenterM(D.Layout);
+			const FVector2D Half = EvsDungeon::BoundsHalfSizeM(D.Layout);
+			if (FMath::Abs(Off.X) <= Half.X && FMath::Abs(Off.Y) <= Half.Y)
+			{
+				const FIntPoint Cell = EvsDungeon::CellAtM(D.Layout, PM);
+				if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(D.Layout, Cell.X, Cell.Y)))
+				{
+					return false;
+				}
+			}
+		}
+		return !Ground || !Ground->HasWaterRule() || !Ground->IsBlockedAt(P.X, P.Y);
+	};
 	FVector2D Spot = Base;
 	for (int32 Dir = 0; Dir < 8; ++Dir)
 	{
@@ -4815,6 +4944,20 @@ void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvs
 	const FString HeroName = GetHeroDisplayName();
 	SceneCameraLines.Reset();
 	SceneCameraLine = INDEX_NONE;
+	SceneMarkLines.Reset();
+	SceneMarkPointsM.Reset();
+	if (Chapter && Chapter->MarkLine.Num() >= 3 && Lines.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Mark.IsEmpty(); }))
+	{
+		FVector2D TownM;
+		if (GetChapterTownCenterM(*Chapter, TownM))
+		{
+			SceneMarkLines = Lines;
+			for (const FVector2D& P : Chapter->MarkLine)
+			{
+				SceneMarkPointsM.Add(TownM + P);
+			}
+		}
+	}
 	if (Chapter && Lines.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Camera.IsEmpty(); }))
 	{
 		FVector2D TownM;

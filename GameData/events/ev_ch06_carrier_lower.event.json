@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch06_carrier_lower",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_carrier_lower"
+  },
+  "do": [
+    { "say": "l1", "text": "最後の水を配ったところです。この家の人は、坂を上れないんです。" }
+  ]
+}

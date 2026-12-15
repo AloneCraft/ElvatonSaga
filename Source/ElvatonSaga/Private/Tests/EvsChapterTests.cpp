@@ -22,6 +22,7 @@ namespace
 	const FName ChpCh03(TEXT("ch03"));
 	const FName ChpCh04(TEXT("ch04"));
 	const FName ChpCh05(TEXT("ch05"));
+	const FName ChpCh06(TEXT("ch06"));
 
 	double ChpCastleHalfDepthM() { return EvsWorldDocOps::BuildingSizeM(EEvsBuildingType::Castle).Y * 0.5; }
 
@@ -114,7 +115,7 @@ namespace
 		bool Present(FName Who) const
 		{
 			const FEvsTalkerDef* T = Data->Scenario.Talkers.FindByPredicate([Who](const FEvsTalkerDef& D) { return D.Id == Who; });
-			return T && EvsChapter::IsPresent(Data->Chapters, Chapter, Step, T->From, T->Until);
+			return T && EvsChapter::IsPresent(Data->Chapters, Chapter, Step, T->From, T->Until, [this](FName F) { return Flags.Contains(F); });
 		}
 	};
 }
@@ -701,6 +702,36 @@ bool FEvsChapterStageTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("見た目 pin は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
 	Pin.Look = TEXT("well");
 	TestTrue(TEXT("見た目 well（共同井戸）は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	for (const TCHAR* Look : { TEXT("gate"), TEXT("light"), TEXT("stairs") })
+	{
+		Pin.Look = Look;
+		TestTrue(FString::Printf(TEXT("見た目 %s は通る"), Look), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	}
+	Pin.Look = NAME_None;
+	Pin.Dungeon = TEXT("galeria_waterway");
+	Pin.Spot = TEXT("far");
+	TestTrue(TEXT("ダンジョンの奥に立つ人は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	Pin.Spot = TEXT("corner");
+	TestFalse(TEXT("ダンジョンの知らない点は断る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	Pin.Spot = TEXT("far");
+	Pin.Town = TEXT("TWN-000008");
+	TestFalse(TEXT("ダンジョンと町の両方には立てない"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
+	Pin.Town.Reset();
+	Pin.Dungeon.Reset();
+	Pin.Spot.Reset();
+
+	// 地面の光る線（DEC-324）：最後に書いた mark が on の間だけ出す。
+	TArray<FEvsChapterLineDef> MarkLines;
+	MarkLines.AddDefaulted(4);
+	MarkLines[1].Mark = TEXT("on");
+	MarkLines[3].Mark = TEXT("off");
+	TestTrue(TEXT("線は on の行から出る"), !EvsChapter::SceneMarkAt(MarkLines, 0) && EvsChapter::SceneMarkAt(MarkLines, 1) && EvsChapter::SceneMarkAt(MarkLines, 2) && !EvsChapter::SceneMarkAt(MarkLines, 3));
+
+	// 印で現れる人（DEC-324）。
+	FEvsChapterFile NoChapters;
+	TestTrue(TEXT("印の from は、印が立つと真"), EvsChapter::IsPresent(NoChapters, NAME_None, 0, TEXT("story.x"), TEXT(""), [](FName F) { return F == FName(TEXT("story.x")); }));
+	TestFalse(TEXT("印の from は、印が無ければ偽"), EvsChapter::IsPresent(NoChapters, NAME_None, 0, TEXT("story.x"), TEXT(""), [](FName) { return false; }));
+	TestFalse(TEXT("印の until は、印が立つと消える"), EvsChapter::IsPresent(NoChapters, NAME_None, 0, TEXT(""), TEXT("story.x"), [](FName) { return true; }));
 	Pin.Look = TEXT("boat");
 	TestFalse(TEXT("知らない見た目は断る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
 	return true;
@@ -940,6 +971,98 @@ bool FEvsChapterFiveFlowTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("街を選んでも章を終える"), Town.Update(Away), 1);
 		TestTrue(TEXT("街のあとも神殿の係に話せる"), Town.Present(TEXT("ch05_clerk")));
 	}
+	return true;
+}
+
+// 第 6 章「封印の内側」（DEC-324）：神殿の地下（階段 → 水路図 → 水門でハーン）と下層街（住民 → 石段 → 踊り場）を好きな順に、回廊のノバン、大階段へ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterSixFlowTest, "Evs.Game.Chapter.Six", ChpFlags)
+bool FEvsChapterSixFlowTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	for (const FEvsEventError& E : Data.EventErrors)
+	{
+		AddError(E.ToString());
+	}
+	const FEvsChapterDef* Six = EvsChapter::Find(Data.Chapters, ChpCh06);
+	if (!TestNotNull(TEXT("第 6 章がある"), Six) || !TestEqual(TEXT("手順は 3 つ"), Six->Steps.Num(), 3) || !TestEqual(TEXT("筋は 2 つ"), Six->Strands.Num(), 2))
+	{
+		return false;
+	}
+	TestEqual(TEXT("第 6 章の名前"), Six->Title, FString(TEXT("封印の内側")));
+	TestTrue(TEXT("第 5 章の次は第 6 章"), EvsChapter::Next(Data.Chapters, ChpCh05) == Six);
+	TestTrue(TEXT("調べている間は時刻を止める（「探索中は封印が始まらない」）"), Six->FreezeTime);
+	TestTrue(TEXT("封印の範囲の線がある"), Six->MarkLine.Num() >= 3);
+	FChpGame Game;
+	Game.Data = &Data;
+	Game.TownM = FVector2D(-82.937, 555.007);	// ガレリアの中心（町の場所は Evs.Game.Chapter.Five が町のファイルで確かめる）
+	Game.Chapter = ChpCh06;
+	Game.Step = 0;
+	const FVector2D Away = Game.TownM + FVector2D(-300.0, -300.0);
+	TestFalse(TEXT("第 6 章では、第 5 章の神殿のノバン・坂の水運び・療養所の手伝い（第 5 章の持ち場）はいない"),
+		Game.Present(TEXT("ch05_noban_temple")) || Game.Present(TEXT("ch05_carrier_slope")) || Game.Present(TEXT("ch05_helper")));
+	TestTrue(TEXT("地下への階段・水路の人・下層街の人がいる"), Game.Present(TEXT("ch06_stairs")) && Game.Present(TEXT("ch06_exit")) && Game.Present(TEXT("ch06_noban_map"))
+		&& Game.Present(TEXT("ch06_gate")) && Game.Present(TEXT("ch06_resident")) && Game.Present(TEXT("ch06_carrier_lower")));
+	TestFalse(TEXT("ハーンは、水門を調べるまで現れない"), Game.Present(TEXT("ch06_harn")));
+	TestFalse(TEXT("回廊のノバンは、二つの調べのあと"), Game.Present(TEXT("ch06_noban_corridor")));
+	auto Lines = [](const TArray<FString>& All, const TCHAR* Part) { return All.ContainsByPredicate([Part](const FString& L) { return L.Contains(Part); }); };
+
+	// 神殿の地下：階段から移り、水路図の前に水門を調べても進まない。
+	Game.Talk(TEXT("ch06_stairs"));
+	TestEqual(TEXT("階段は古い水路の入口へ移す"), Game.LastWarp, FName(TEXT("ch06_exit")));
+	TestEqual(TEXT("階段を下りる（筋の手順が 1 つ済む）"), Game.Update(Away), 1);
+	TestTrue(TEXT("神殿の地下の 1 つ目が済む"), Game.Flags.Contains(TEXT("story.ch06_temple_1")));
+	const TArray<FString> EarlyGate = Game.Talk(TEXT("ch06_gate"));
+	TestFalse(TEXT("水路図の前は、水門を調べたことにならない"), Game.Flags.Contains(TEXT("story.ch06_gate")));
+	Game.Talk(TEXT("ch06_noban_map"));
+	Game.Update(Away);
+	Game.Talk(TEXT("ch06_gate"));
+	Game.Update(Away);
+	TestTrue(TEXT("神殿の地下を終える"), Game.Flags.Contains(TEXT("story.ch06_temple_3")));
+	TestTrue(TEXT("水門を調べたあと、ハーンが現れる"), Game.Present(TEXT("ch06_harn")) && Game.Present(TEXT("ch06_noban_gate")));
+	const FEvsChapterStepDef& Gate = Six->Strands[0].Steps[2];
+	TestTrue(TEXT("ハーン「ここで閉じる」"), Gate.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("ハーン") && L.Text.Contains(TEXT("ここで閉じる")); }));
+	TestTrue(TEXT("ハーンの場面で地面の線を出し、消してから終わる"), Gate.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Mark == TEXT("on"); })
+		&& !EvsChapter::SceneMarkAt(Gate.Scene, Gate.Scene.Num() - 1));
+	TestTrue(TEXT("ハーンの場面はカメラで町を見せ、主人公へ戻す"), Gate.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return !L.Camera.IsEmpty() && L.Camera != TEXT("hero"); })
+		&& Gate.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Camera == TEXT("hero"); }));
+	Game.Talk(TEXT("ch06_exit"));
+	TestEqual(TEXT("出口は神殿の階段へ戻す"), Game.LastWarp, FName(TEXT("ch06_stairs")));
+	TestEqual(TEXT("片方の筋だけでは、回廊へ進まない"), Game.Update(Away), 0);
+
+	// 下層街：住民 → 近道の石段 → 荷車坂の踊り場。
+	const FVector2D StairFoot = Game.TownM + FVector2D(-39.0, -3.5);
+	const FVector2D Landing = Game.TownM + FVector2D(-39.0, 10.0);
+	TestEqual(TEXT("住民の前に石段へ行っても進まない"), Game.Update(StairFoot), 0);
+	const TArray<FString> Resident = Game.Talk(TEXT("ch06_resident"));
+	TestTrue(TEXT("住民「上まで来いって言われると困る」"), Lines(Resident, TEXT("困るがね")));
+	TestTrue(TEXT("主人公「この戸口まで来られるか確かめさせてくれ」"), Lines(Resident, TEXT("確かめさせてくれ")));
+	Game.Update(Away);
+	TestTrue(TEXT("水運びは石段のそばへ移る"), !Game.Present(TEXT("ch06_carrier_lower")) && Game.Present(TEXT("ch06_carrier_stair")));
+	Game.Update(StairFoot);
+	TestTrue(TEXT("石段で車輪が止まる"), Six->Strands[1].Steps[1].Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("止まった")); }));
+	TestEqual(TEXT("踊り場に着くと、筋の手順と「二つの調べ」の手順が済む"), Game.Update(Landing), 2);
+	TestTrue(TEXT("水運びは踊り場に立つ"), Game.Present(TEXT("ch06_carrier_landing")) && !Game.Present(TEXT("ch06_carrier_stair")));
+	TestFalse(TEXT("地下の人とハーンは、回廊へ進むといなくなる"), Game.Present(TEXT("ch06_harn")) || Game.Present(TEXT("ch06_noban_map")));
+
+	// 回廊のノバン：図の線と荷車の道を重ねる。
+	TestTrue(TEXT("回廊のノバンが現れる"), Game.Present(TEXT("ch06_noban_corridor")));
+	Game.Talk(TEXT("ch06_noban_corridor"));
+	TestEqual(TEXT("ノバンに伝える"), Game.Update(Away), 1);
+	const FEvsChapterStepDef& Corridor = Six->Steps[1];
+	TestTrue(TEXT("「この踊り場も内側だ」"), Corridor.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Text.Contains(TEXT("踊り場も内側")); }));
+	TestTrue(TEXT("主人公「俺は大階段へ行く」"), Corridor.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Who == TEXT("hero") && L.Text.Contains(TEXT("大階段へ行く")); }));
+	TestTrue(TEXT("回廊で線を出し、消してから終わる"), Corridor.Scene.ContainsByPredicate([](const FEvsChapterLineDef& L) { return L.Mark == TEXT("on"); })
+		&& !EvsChapter::SceneMarkAt(Corridor.Scene, Corridor.Scene.Num() - 1));
+
+	// 大階段へ向かうと章を終える。
+	TestEqual(TEXT("大階段の外では進まない"), Game.Update(Away), 0);
+	TestEqual(TEXT("大階段の下に着く"), Game.Update(StairFoot), 1);
+	TestTrue(TEXT("終えたら「第 7 章へ続く」"), EvsChapter::HudLine(*Six, Game.Step).Contains(TEXT("第 7 章へ続く")));
 	return true;
 }
 

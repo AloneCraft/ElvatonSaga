@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch06_harn",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_harn"
+  },
+  "do": [
+    { "say": "l1", "text": "日が落ちる前に始める。" }
+  ]
+}

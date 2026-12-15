@@ -25,6 +25,7 @@ enum class EEvsBuildingType : uint8
 	Temple,		// 神殿
 	Hall,		// 館
 	Castle,		// 城（手置きだけ。割り当て buildingQuota に数えず、町の半径の外にまたがってよい。正面に石の階段、その上に城門）
+	GrandStair,	// 大階段（手置きだけ。城と同じく割り当てに数えない目印。正面に石段、その上に踊り場、石段の脇に荷車の坂。壁は無く、人は上を歩ける。DEC-324）
 };
 
 UENUM()
@@ -447,6 +448,83 @@ namespace EvsCastle
 	}
 }
 
+// 大階段（EEvsBuildingType::GrandStair。DEC-324）の寸法と歩く面の高さ。単位は m。城（EvsCastle）の定数・形とは独立で、城の結果は変わらない。
+// 局所の座標は城と同じ：X が正面（奥行）の向き、Y が正面に向かって右。底面は X が ±DepthM/2、Y が ±FootprintHalfWidthM。
+// 正面（石段の下）が下層街の側で、奥の踊り場から上の街道へ出る。値はすべて【仮】。
+namespace EvsGrandStair
+{
+	inline constexpr double StairLengthM = 8.0;		// 正面の手前の石段の長さ
+	inline constexpr int32 StairSteps = 8;
+	inline constexpr double StepRiseM = 0.25;		// 1 段の高さ（城は 0.3m）。踊り場は 2.0m
+	inline constexpr double PodiumM = StairSteps * StepRiseM;	// 踊り場の高さ（地面より）
+	inline constexpr double StairHalfWidthM = 4.0;	// 石段の幅の半分（幅 8m）
+	inline constexpr double LandingDepthM = 8.0;	// 踊り場の奥行（石段の奥）
+	inline constexpr double LandingHalfWidthM = 5.0;	// 踊り場の幅の半分（幅 10m）
+	inline constexpr double RampWidthM = 4.0;		// 荷車坂の幅（歩く面の高さの表が 4m 升目なので、どの升目の列にも 1 点が入る幅）
+	inline constexpr double RampSlopeLengthM = 14.0;	// 荷車坂の長さ（正面の縁から奥へ）。勾配は PodiumM / これ = 約 14.3%
+	inline constexpr double RampMaxGradient = 0.15;	// 荷車坂の勾配の上限（15%）
+	inline constexpr double DepthM = StairLengthM + LandingDepthM;	// 底面の奥行
+	inline constexpr double FootprintHalfWidthM = LandingHalfWidthM + RampWidthM;	// 底面の幅の半分（幅 18m。左は 4m の余白）
+
+	// 正面の縁から奥へ Dist（m）の所の荷車坂の高さ（地面より）。縁より手前は 0、上りきった先は PodiumM。
+	inline double RampHeightM(double DistFromFrontM)
+	{
+		return PodiumM * FMath::Clamp(DistFromFrontM / RampSlopeLengthM, 0.0, 1.0);
+	}
+
+	// 局所の点 (T, SignedS)（T は正面の向き、SignedS は右が正）の、歩く面の高さ（地面より）。
+	// 踊り場・石段・荷車坂の上なら true と高さを返す。底面の外や、地面のままの所（石段の脇・左の余白）は false。
+	inline bool SurfaceHeightM(double T, double SignedS, double& OutHeightM)
+	{
+		const double HX = DepthM * 0.5;
+		const double S = FMath::Abs(SignedS);
+		if (T < -HX || T > HX || S > FootprintHalfWidthM)
+		{
+			return false;
+		}
+		const double LandingFront = HX - StairLengthM;
+		if (S <= LandingHalfWidthM && T <= LandingFront)
+		{
+			OutHeightM = PodiumM;
+			return true;
+		}
+		if (S <= StairHalfWidthM && T > LandingFront)
+		{
+			const int32 Step = FMath::Clamp(FMath::CeilToInt32(HX - T), 1, StairSteps);
+			OutHeightM = Step * StepRiseM;
+			return true;
+		}
+		if (SignedS > LandingHalfWidthM)
+		{
+			OutHeightM = RampHeightM(HX - T);
+			return true;
+		}
+		return false;
+	}
+
+	// 以下は世界座標 m の点。WorldPosM・WorldYawDeg は計画の建物の位置と向き。正面に向かって右が +Y。
+	// 石段の下（正面の縁の外 1.5m。下層街の側）。
+	inline FVector2D StairFootM(const FVector2D& WorldPosM, double WorldYawDeg)
+	{
+		const double Yaw = FMath::DegreesToRadians(WorldYawDeg);
+		return WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (DepthM * 0.5 + 1.5);
+	}
+	// 荷車坂の下（正面の縁の上。坂の中心線。地面の高さ）。
+	inline FVector2D RampFootM(const FVector2D& WorldPosM, double WorldYawDeg)
+	{
+		const double Yaw = FMath::DegreesToRadians(WorldYawDeg);
+		const FVector2D Front(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const FVector2D Right(-Front.Y, Front.X);
+		return WorldPosM + Front * (DepthM * 0.5) + Right * (LandingHalfWidthM + RampWidthM * 0.5);
+	}
+	// 踊り場の中心（地面より PodiumM 高い）。
+	inline FVector2D LandingCenterM(const FVector2D& WorldPosM, double WorldYawDeg)
+	{
+		const double Yaw = FMath::DegreesToRadians(WorldYawDeg);
+		return WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (-DepthM * 0.5 + LandingDepthM * 0.5);
+	}
+}
+
 namespace EvsWorldDocOps
 {
 	// 長さは mm、角度は 0.01 度に丸める。文書へ値を入れるときに必ず通す（決定記録 DEC-059）。
@@ -470,8 +548,11 @@ namespace EvsWorldDocOps
 	// 建物の種類ごとの底面の寸法［m］（幅＝正面の長さ、奥行、高さ）。03_生成規則.md の定数表。
 	EVSWORLDCORE_API FVector BuildingSizeM(EEvsBuildingType Type);
 
-	// 町の半径・割り当て（buildingQuota）に縛られない目印の建物（城）か。手置きだけで、町の外にまたがってよく、数も割り当てに数えない。
+	// 町の半径・割り当て（buildingQuota）に縛られない目印の建物（城・大階段）か。手置きだけで、町の外にまたがってよく、数も割り当てに数えない。
 	EVSWORLDCORE_API bool IsLandmarkBuilding(EEvsBuildingType Type);
+
+	// 人が底面の上を歩ける建物（大階段）か。歩ける升目の計算で、底面を通れない升目にしない。
+	EVSWORLDCORE_API bool IsWalkableStructure(EEvsBuildingType Type);
 }
 
 namespace EvsWorldDocIO

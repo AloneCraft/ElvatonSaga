@@ -1,0 +1,23 @@
+{
+  "id": "ev_ch06_gate",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_gate"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch06_gate", "do": [
+          { "say": "l3", "text": "閉じた石の水門。継ぎ目の向こうに、まだ星が見える。" }
+        ] },
+        { "when": "story.ch06_map", "do": [
+          { "say": "l1", "text": "閉じた石の水門。継ぎ目の向こうに、井戸で見た星がある。" },
+          { "flag": "story.ch06_gate" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "閉じた石の水門がある。水路図で、ここが井戸の真下か確かめたい。" }
+        ] }
+      ]
+    }
+  ]
+}

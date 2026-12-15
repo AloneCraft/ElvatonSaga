@@ -17,7 +17,8 @@
   "groupSpreadM": 6,
   "dungeons": [
     {
-      "key": "tower_unmei", "gimmick": "switch",
+      "key": "tower_unmei",
+      "gimmick": "switch",
       "name": "運命の塔",
       "kind": "tower",
       "tier": 1,
@@ -38,7 +39,8 @@
       "extraChests": 1
     },
     {
-      "key": "old_gate", "gimmick": "switch",
+      "key": "old_gate",
+      "gimmick": "switch",
       "name": "アーカサス城の古い門の間",
       "kind": "cave",
       "tier": 3,
@@ -59,7 +61,8 @@
       "extraChests": 1
     },
     {
-      "key": "arcasas_court", "gimmick": "lock",
+      "key": "arcasas_court",
+      "gimmick": "lock",
       "name": "アーカサス城の中庭",
       "kind": "tower",
       "tier": 3,
@@ -80,7 +83,8 @@
       "extraChests": 2
     },
     {
-      "key": "yuria_cave", "gimmick": "switch",
+      "key": "yuria_cave",
+      "gimmick": "switch",
       "name": "ユリア島の洞窟",
       "kind": "cave",
       "tier": 3,
@@ -94,7 +98,8 @@
       "extraChests": 2
     },
     {
-      "key": "old_tomb", "gimmick": "rock",
+      "key": "old_tomb",
+      "gimmick": "rock",
       "name": "古い墓所",
       "kind": "cave",
       "tier": 4,
@@ -121,7 +126,8 @@
       "extraChests": 1
     },
     {
-      "key": "north_shrine", "gimmick": "lock",
+      "key": "north_shrine",
+      "gimmick": "lock",
       "name": "北の祠",
       "kind": "cave",
       "tier": 5,
@@ -148,7 +154,9 @@
       "extraChests": 1
     },
     {
-      "key": "gorgon_maze", "gimmick": "rock", "spring": true,
+      "key": "gorgon_maze",
+      "gimmick": "rock",
+      "spring": true,
       "name": "ゴルゴンの迷宮",
       "kind": "cave",
       "tier": 5,
@@ -187,7 +195,8 @@
       "extraChests": 0
     },
     {
-      "key": "karyuon_tower", "gimmick": "lock",
+      "key": "karyuon_tower",
+      "gimmick": "lock",
       "name": "カリュオンの塔",
       "kind": "tower",
       "tier": 4,
@@ -214,7 +223,8 @@
       "extraChests": 2
     },
     {
-      "key": "okeanos_lighthouse", "gimmick": "switch",
+      "key": "okeanos_lighthouse",
+      "gimmick": "switch",
       "name": "オケアノスの灯台",
       "kind": "tower",
       "tier": 2,
@@ -228,7 +238,8 @@
       "extraChests": 2
     },
     {
-      "key": "south_temple", "gimmick": "switch",
+      "key": "south_temple",
+      "gimmick": "switch",
       "name": "南の神殿",
       "kind": "cave",
       "tier": 2,
@@ -242,7 +253,9 @@
       "extraChests": 2
     },
     {
-      "key": "icepalace_cave", "gimmick": "switch", "spring": true,
+      "key": "icepalace_cave",
+      "gimmick": "switch",
+      "spring": true,
       "name": "アイスパレスの洞窟",
       "kind": "cave",
       "tier": 2,
@@ -256,7 +269,8 @@
       "extraChests": 2
     },
     {
-      "key": "selen_cave", "gimmick": "switch",
+      "key": "selen_cave",
+      "gimmick": "switch",
       "name": "セレンの洞窟",
       "kind": "cave",
       "tier": 2,
@@ -270,7 +284,8 @@
       "extraChests": 2
     },
     {
-      "key": "leon_tomb", "gimmick": "switch",
+      "key": "leon_tomb",
+      "gimmick": "switch",
       "name": "レオンの墓",
       "kind": "cave",
       "tier": 2,
@@ -284,7 +299,8 @@
       "extraChests": 2
     },
     {
-      "key": "evil_forest_cave", "gimmick": "switch",
+      "key": "evil_forest_cave",
+      "gimmick": "switch",
       "name": "悪霊の森の洞窟",
       "kind": "cave",
       "tier": 2,
@@ -298,7 +314,8 @@
       "extraChests": 2
     },
     {
-      "key": "zena_cave", "gimmick": "rock",
+      "key": "zena_cave",
+      "gimmick": "rock",
       "name": "ゼナの洞窟",
       "kind": "cave",
       "tier": 3,
@@ -312,7 +329,8 @@
       "extraChests": 2
     },
     {
-      "key": "aranas_tower", "gimmick": "lock",
+      "key": "aranas_tower",
+      "gimmick": "lock",
       "name": "アラナスの塔",
       "kind": "tower",
       "tier": 5,
@@ -326,7 +344,8 @@
       "extraChests": 2
     },
     {
-      "key": "delran_tower", "gimmick": "rock",
+      "key": "delran_tower",
+      "gimmick": "rock",
       "name": "デルランの塔",
       "kind": "tower",
       "tier": 4,
@@ -340,7 +359,9 @@
       "extraChests": 2
     },
     {
-      "key": "ragon_temple", "gimmick": "lock", "gate": "key_ougon_no_kagi",
+      "key": "ragon_temple",
+      "gimmick": "lock",
+      "gate": "key_ougon_no_kagi",
       "name": "ラゴン神殿",
       "kind": "cave",
       "tier": 6,
@@ -368,6 +389,21 @@
       "modules": 4,
       "equipment": [],
       "extraChests": 2
+    },
+    {
+      "key": "galeria_waterway",
+      "peaceful": true,
+      "name": "ガレリアの古い水路",
+      "kind": "cave",
+      "tier": 1,
+      "at": {
+        "x": -330,
+        "y": 470
+      },
+      "where": "ガレリアの中央神殿の地下（DEC-324。町の真下には掘れないので、町の外の離れた所に置き、神殿の階段から移る）",
+      "modules": 3,
+      "equipment": [],
+      "extraChests": 0
     }
   ]
 }

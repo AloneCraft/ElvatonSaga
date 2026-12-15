@@ -117,7 +117,7 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("ダンジョンは 19（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階）"), Rules.Dungeons.Num(), 19);
+	TestEqual(TEXT("ダンジョンは 20（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階と、第 6 章のガレリアの古い水路）"), Rules.Dungeons.Num(), 20);
 	FEvsEnemyPlacementRules EnemyRules;
 	FEvsChestPlacementRules ChestRules;
 	TestTrue(TEXT("敵の表を読める"), EvsEnemyPlacement::ReadRules(EvsEnemyPlacement::DefaultRulesPath(), EnemyRules, Error));
@@ -129,6 +129,11 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 		TestNotNull(*FString::Printf(TEXT("%s の段 %d が敵の表にある"), *Entry.Key, Entry.Tier), EnemyRules.FindTier(Entry.Tier));
 		TestNotNull(*FString::Printf(TEXT("%s の段 %d が宝箱の表にある"), *Entry.Key, Entry.Tier), ChestRules.FindTier(Entry.Tier));
 		const int32 Chests = Entry.Equipment.Num() + Entry.ExtraChests;
+		if (Entry.Key == TEXT("galeria_waterway"))
+		{
+			TestEqual(TEXT("物語の場所（第 6 章の古い水路）には宝箱を置かない（DEC-324）"), Chests, 0);
+			continue;
+		}
 		TestTrue(FString::Printf(TEXT("%s の宝箱は 2〜4（DEC-286）：%d"), *Entry.Key, Chests), Chests >= 2 && Chests <= 4);
 		for (const TArray<FEvsWorldChestItem>& Lines : Entry.Equipment)
 		{
@@ -419,6 +424,43 @@ bool FEvsEdpSpringTest::RunTest(const FString& Parameters)
 		FVector2D AtM;
 		TestTrue(Key + TEXT(" が W1 にあり、いずみを置く空いた部屋がある"), Found && EvsDungeonPlacement::SpringSpot(*Found, AtM));
 	}
+	return true;
+}
+
+// 第 6 章の古い水路（DEC-324）：ガレリアの町の外に置いた平和な洞窟。物語の人を入口・中ほど・奥の部屋に立たせられる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpWaterwayTest, "Evs.Core.DungeonPlacement.Waterway", EdpFlags)
+bool FEvsEdpWaterwayTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	if (!TestTrue(TEXT("表を読める：") + Error, EvsDungeonPlacement::ReadRules(EvsDungeonPlacement::DefaultRulesPath(), Rules, Error)))
+	{
+		return false;
+	}
+	const FEvsDungeonPlanEntry* Plan = Rules.Find(TEXT("galeria_waterway"));
+	TestTrue(TEXT("古い水路は平和で、宝箱を足さない"), Plan && Plan->bPeaceful && Plan->ExtraChests == 0 && Plan->Equipment.Num() == 0);
+	FEvsWorldDoc Doc;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("W1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), Doc, Errors)))
+	{
+		return false;
+	}
+	const FEvsWorldDungeon* Water = Doc.Dungeons.Dungeons.FindByPredicate([](const FEvsWorldDungeon& D) { return D.Key == TEXT("galeria_waterway"); });
+	if (!TestNotNull(TEXT("古い水路が W1 にある"), Water))
+	{
+		return false;
+	}
+	TestTrue(TEXT("敵の群れも宝箱も無い"), Water->EnemyGroups.Num() == 0 && Water->Chests.Num() == 0);
+	FVector2D Entrance, Mid, Far;
+	TestTrue(TEXT("入口・中ほど・奥の点が決まる"), EvsDungeonPlacement::TalkerSpot(Water->Layout, TEXT("entrance"), Entrance)
+		&& EvsDungeonPlacement::TalkerSpot(Water->Layout, TEXT("mid"), Mid) && EvsDungeonPlacement::TalkerSpot(Water->Layout, TEXT("far"), Far));
+	TestFalse(TEXT("知らない名前の点は決めない"), EvsDungeonPlacement::TalkerSpot(Water->Layout, TEXT("north"), Mid));
+	EvsDungeonPlacement::TalkerSpot(Water->Layout, TEXT("mid"), Mid);
+	TestTrue(TEXT("奥は中ほどより入口から遠い"), FVector2D::Distance(Entrance, Far) > 8.0 && Mid != Far);
+	const TSet<FIntPoint> Reach = EvsDungeon::Reachable(Water->Layout, EvsDungeon::CellAtM(Water->Layout, Entrance));
+	TestTrue(TEXT("入口から、中ほどと奥へ歩いて着ける"), Reach.Contains(EvsDungeon::CellAtM(Water->Layout, Mid)) && Reach.Contains(EvsDungeon::CellAtM(Water->Layout, Far)));
+	const FEvsTownDef* Galeria = Doc.FindTown(TEXT("TWN-000008"));
+	TestTrue(TEXT("ガレリアの町の外にある"), Galeria && FVector2D::Distance(EvsDungeon::BoundsCenterM(Water->Layout), Galeria->Center) > Galeria->RadiusM + 40.0);
 	return true;
 }
 

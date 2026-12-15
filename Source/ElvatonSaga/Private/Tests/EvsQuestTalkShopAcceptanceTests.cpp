@@ -816,10 +816,11 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	// 話者：人ごとに、定義した名前が出る。ほかの人の名前が残らない。話せない相手は偽を返し、会話の表示も変えない。
 	// 施設のそばに立つ人（いずみの詩人。DEC-298）は、その施設がある世界にだけ出る。
 	// 物語の章の人（town を持つ人。DEC-318）は、その町がある世界にだけ出る（この試験の世界には町が無い）。
+	// ダンジョンの中の人（dungeon を持つ人。DEC-324）も、そのダンジョンがある世界にだけ出る（この試験の世界にはダンジョンが無い）。
 	const TArray<FEvsServiceDef>& RigServices = Rig.Master->Get().Scenario.Services;
 	const int32 Placeable = Talkers.FilterByPredicate([&RigServices](const FEvsTalkerDef& T)
 	{
-		return T.Town.IsEmpty() && (T.NearService.IsNone() || RigServices.ContainsByPredicate([&T](const FEvsServiceDef& S) { return S.Id == T.NearService; }));
+		return T.Town.IsEmpty() && T.Dungeon.IsEmpty() && (T.NearService.IsNone() || RigServices.ContainsByPredicate([&T](const FEvsServiceDef& S) { return S.Id == T.NearService; }));
 	}).Num();
 	TestNull(TEXT("町の無い世界には、章の人（魚屋）は出ない"), Rig.GameMode->FindTalker(TEXT("ch01_fishmonger")));
 	TestEqual(TEXT("場面の話せる人のうち、置き場所のある人の数だけ、ゲームにいる"), Rig.GameMode->GetTalkerCount(), Placeable);
@@ -882,9 +883,9 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	int32 Expected = 0;
 	for (const FEvsTalkerDef& Def : Talkers)
 	{
-		if (!Def.Town.IsEmpty())
+		if (!Def.Town.IsEmpty() || !Def.Dungeon.IsEmpty())
 		{
-			continue;	// 章の人はこの世界にいない（話せない）
+			continue;	// 章の人・ダンジョンの中の人はこの世界にいない（話せない）
 		}
 		TArray<FName> EventFlags;
 		if (const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk")))

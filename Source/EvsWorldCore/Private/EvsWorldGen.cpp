@@ -706,6 +706,7 @@ bool EvsWorldGen::ParseBuildingType(const FString& Name, EEvsBuildingType& OutTy
 		{ TEXT("Temple"), EEvsBuildingType::Temple },
 		{ TEXT("Hall"), EEvsBuildingType::Hall },
 		{ TEXT("Castle"), EEvsBuildingType::Castle },
+		{ TEXT("GrandStair"), EEvsBuildingType::GrandStair },
 	};
 	for (const TPair<const TCHAR*, EEvsBuildingType>& Pair : Names)
 	{
@@ -727,6 +728,7 @@ const TCHAR* EvsWorldGen::BuildingTypeKey(EEvsBuildingType Type)
 	case EEvsBuildingType::Temple: return TEXT("Temple");
 	case EEvsBuildingType::Hall: return TEXT("Hall");
 	case EEvsBuildingType::Castle: return TEXT("Castle");
+	case EEvsBuildingType::GrandStair: return TEXT("GrandStair");
 	case EEvsBuildingType::House:
 	default: return TEXT("House");
 	}

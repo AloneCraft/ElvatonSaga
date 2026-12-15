@@ -88,6 +88,7 @@ namespace EvsWorldPanelDetail
 		case EEvsBuildingType::Temple: return TEXT("神殿");
 		case EEvsBuildingType::Hall: return TEXT("館");
 		case EEvsBuildingType::Castle: return TEXT("城");
+		case EEvsBuildingType::GrandStair: return TEXT("大階段");
 		case EEvsBuildingType::House:
 		default: return TEXT("民家");
 		}

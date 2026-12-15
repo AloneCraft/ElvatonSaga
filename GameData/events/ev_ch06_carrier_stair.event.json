@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch06_carrier_stair",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_carrier_stair"
+  },
+  "do": [
+    { "say": "l1", "text": "近道は市門の方の石段です。空車を引いてみます。" }
+  ]
+}

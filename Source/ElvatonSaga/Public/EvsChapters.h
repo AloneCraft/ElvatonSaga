@@ -19,6 +19,9 @@ struct ELVATONSAGA_API FEvsChapterLineDef
 	// この行を出すときのカメラ（DEC-321。利用者の答え「カメラを各地へ動かす」）。空なら前の行のまま。
 	// "x,y" は章の町の中心からのずれ（m）の地点を見下ろす。"hero" は主人公の後ろへ戻す。場面を閉じると必ず主人公へ戻る。
 	UPROPERTY() FString Camera;
+	// 地面の光る線（DEC-324。利用者の答え「線も地面に描く」）："on" でこの行から章の markLine を町の地面に描き、"off" で消す。
+	// 空なら前の行のまま。場面を閉じると必ず消える。
+	UPROPERTY() FString Mark;
 };
 
 // 手順。flags のどれかが立つか、place の場所（radiusM 以内）に主人公が着くと済む（どちらか一方だけを使う）。
@@ -73,6 +76,8 @@ struct ELVATONSAGA_API FEvsChapterDef
 	UPROPERTY() FString EndText;			// 章を終えたとき、画面の隅に出す文
 	UPROPERTY() TArray<FEvsChapterStrandDef> Strands;	// 好きな順に進める筋（allStrands の手順で使う）
 	UPROPERTY() bool FreezeTime = false;	// この章の間は、ゲームの中の時刻を進めない（脚本「準備中は夜にならない」。DEC-320）
+	// 場面の行の mark で地面に描く、閉じた線の角（m。章の町の中心からのずれ）。第 6 章の封印の範囲（DEC-324）。
+	UPROPERTY() TArray<FVector2D> MarkLine;
 };
 
 USTRUCT()
@@ -147,4 +152,8 @@ namespace EvsChapter
 
 	// 話せる人がいまいるか：from（空なら初めから）の条件が真で、until（空なら終わりまで）の条件が偽。条件は chapter:<章>.<番号>。
 	ELVATONSAGA_API bool IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until);
+	// from・until に物語の印（story. で始まる）も書ける形（DEC-324）。印の条件は、その印が立っていれば真。
+	ELVATONSAGA_API bool IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until, TFunctionRef<bool(FName)> HasFlag);
+	// 場面の LineIndex 行目までで、地面の光る線を出しているか（最後に書いた mark が "on"）。
+	ELVATONSAGA_API bool SceneMarkAt(const TArray<FEvsChapterLineDef>& Lines, int32 LineIndex);
 }

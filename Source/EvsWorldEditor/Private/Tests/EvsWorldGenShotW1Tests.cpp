@@ -337,6 +337,8 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 	if (const FEvsTownDef* Galeria = Doc.FindTown(TEXT("TWN-000008")))
 	{
 		Views.Add(ObliqueView(TEXT("W1_Galeria"), TargetCm(Galeria->Center + FVector2D(-36.0, -24.0), 0.0), 110.0, 40.0, 45.0, 60.0f));
+		// 大階段（DEC-324）：石段の下（西）と脇の荷車坂が見えるよう、南西の斜め上から。
+		Views.Add(ObliqueView(TEXT("W1_GrandStair"), TargetCm(Galeria->Center + FVector2D(-39.0, 6.0), 1.0), 45.0, 30.0, 225.0, 60.0f));
 	}
 	else
 	{

@@ -511,6 +511,18 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 		StoryFlags.Append(Flags);
 	}
 	StoryFlags.Add(NAME_None);	// 空でない印の集まりにして、確かめを必ず行う
+	// 人の from・until に書ける印：イベントが立てる印と、筋の手順が済むと立つ印 story.<章>_<筋>_<番号>（DEC-320・324）。
+	TSet<FName> PresenceFlags = StoryFlags;
+	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
+	{
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			for (int32 Number = 1; Number <= Strand.Steps.Num(); ++Number)
+			{
+				PresenceFlags.Add(EvsChapter::StrandFlag(Chapter.Id, Strand.Id, Number));
+			}
+		}
+	}
 	// 章の間だけいる人の from・until は、章の条件の形で、ある章と手順を指す。
 	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
 	{
@@ -518,6 +530,18 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 		{
 			FName Chapter;
 			int32 Number = 0;
+			if (Cond.StartsWith(TEXT("story.")))
+			{
+				// 印の条件（DEC-324）：どれかのイベントが立てる印でなければ、ずっと偽のまま。
+				if (!PresenceFlags.Contains(FName(*Cond)))
+				{
+					FEvsEventError E;
+					E.File = TEXT("GameData/scenario_minimal.json");
+					E.Message = FString::Printf(TEXT("話せる人 %s の from・until の印「%s」を立てるイベントがありません"), *Talker.Id.ToString(), *Cond);
+					EventErrors.Add(E);
+				}
+				continue;
+			}
 			const FEvsChapterDef* Def = EvsChapter::ParseCondition(Cond, Chapter, Number) ? EvsChapter::Find(Chapters, Chapter) : nullptr;
 			if (!Cond.IsEmpty() && (!Def || Number > Def->Steps.Num() + 1))
 			{

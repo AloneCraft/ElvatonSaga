@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch06_helper",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_helper"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch06_town_3", "do": [
+          { "say": "l2", "text": "迎えが要る家は、私が控えます。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "市場裏の家に、坂を上れない人がいます。水運びの人も向かいました。" }
+        ] }
+      ]
+    }
+  ]
+}

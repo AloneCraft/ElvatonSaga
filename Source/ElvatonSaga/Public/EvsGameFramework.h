@@ -626,6 +626,7 @@ public:
 	void ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter = nullptr);
 	// 場面の行のカメラ（DEC-321）：窓の行が変わったら、その行のカメラへなめらかに移す。窓が閉じたら主人公へ戻す。主人公から毎フレーム。
 	void UpdateSceneCamera();
+	void UpdateSceneMark();
 	bool IsSceneCameraAway() const { return bSceneCameraAway; }
 	// 話せる人の町の中心（m）。町を持たない人なら false。
 	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
@@ -834,6 +835,9 @@ private:
 	FVector2D SceneCameraTownM = FVector2D::ZeroVector;
 	int32 SceneCameraLine = INDEX_NONE;
 	bool bSceneCameraAway = false;
+	TArray<FEvsChapterLineDef> SceneMarkLines;	// 地面の光る線を出す場面の行（DEC-324）
+	TArray<FVector2D> SceneMarkPointsM;		// その線の角（世界の m）
+	UPROPERTY() TObjectPtr<AActor> SceneMark;	// 描いている線（無ければ null）
 	FString EventCameraSpec;			// 会話の台本の camera 命令で決めた地点（DEC-323）
 	FString AppliedEventCameraSpec;		// いまカメラを向けている台本の地点
 	UPROPERTY() TObjectPtr<ACameraActor> SceneCamera;

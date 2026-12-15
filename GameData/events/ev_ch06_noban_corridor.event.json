@@ -1,0 +1,20 @@
+{
+  "id": "ev_ch06_noban_corridor",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_noban_corridor"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch06_corridor", "do": [
+          { "say": "l2", "text": "私はハーンに伝える。あなたは大階段へ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "二つとも調べてくれたな。図を広げよう。" },
+          { "flag": "story.ch06_corridor" }
+        ] }
+      ]
+    }
+  ]
+}

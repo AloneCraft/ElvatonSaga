@@ -1,0 +1,21 @@
+{
+  "id": "ev_ch06_noban_map",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_noban_map"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch06_map", "do": [
+          { "say": "l3", "text": "井戸の真下は、この先だ。奥の水門を見よう。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "水路図だと、ここが分かれ道だ。共同井戸の下へは、奥へ続く方。" },
+          { "say": "l2", "text": "上から、白い昼の光が落ちてきている。井戸の縦穴だ。" },
+          { "flag": "story.ch06_map" }
+        ] }
+      ]
+    }
+  ]
+}

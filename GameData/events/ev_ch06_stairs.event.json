@@ -1,0 +1,22 @@
+{
+  "id": "ev_ch06_stairs",
+  "start": {
+    "by": ["talk"],
+    "who": "ch06_stairs"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch06_down", "do": [
+          { "say": "l2", "text": "地下の古い水路へ下りる。" },
+          { "warp": "ch06_exit" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "係に教わった階段を、ノバンと下りた。足元が冷たく、水の音がする。" },
+          { "flag": "story.ch06_down" },
+          { "warp": "ch06_exit" }
+        ] }
+      ]
+    }
+  ]
+}

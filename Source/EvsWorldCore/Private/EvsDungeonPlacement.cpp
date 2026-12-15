@@ -428,6 +428,46 @@ bool EvsDungeonPlacement::SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D&
 	return Best != nullptr;
 }
 
+bool EvsDungeonPlacement::TalkerSpot(const FEvsDungeonLayout& Layout, const FString& Spot, FVector2D& OutM)
+{
+	if (Spot == TEXT("entrance"))
+	{
+		const TArray<FIntPoint> Cells = EvsDungeon::FindCells(Layout, EvsDungeon::Entrance);
+		if (Cells.Num() == 0)
+		{
+			return false;
+		}
+		OutM = EvsDungeon::CellCenterM(Layout, Cells[0]);
+		return true;
+	}
+	if (Spot != TEXT("far") && Spot != TEXT("mid"))
+	{
+		return false;
+	}
+	const TArray<EvsDungeon::FSpot> Spots = EvsDungeon::Spots(Layout);
+	if (Spots.Num() == 0)
+	{
+		return false;
+	}
+	int32 MaxDistance = 0;
+	for (const EvsDungeon::FSpot& S : Spots)
+	{
+		MaxDistance = FMath::Max(MaxDistance, S.Distance);
+	}
+	const EvsDungeon::FSpot* Best = nullptr;
+	for (const EvsDungeon::FSpot& S : Spots)
+	{
+		const int32 Score = Spot == TEXT("far") ? -S.Distance : FMath::Abs(2 * S.Distance - MaxDistance);
+		const int32 BestScore = Best ? (Spot == TEXT("far") ? -Best->Distance : FMath::Abs(2 * Best->Distance - MaxDistance)) : 0;
+		if (!Best || Score < BestScore || (Score == BestScore && S.Number < Best->Number))
+		{
+			Best = &S;
+		}
+	}
+	OutM = EvsDungeon::CellCenterM(Layout, EvsDungeonRoomCell(Layout, Best->Center));
+	return true;
+}
+
 FEvsDungeonPlacementResult EvsDungeonPlacement::Place(const FEvsWorldDoc& Doc, const FEvsGenPlan& Plan, TFunctionRef<double(double, double)> HeightM,
 	const FEvsDungeonPlacementRules& Rules, const FEvsEnemyPlacementRules& EnemyRules, const FEvsChestPlacementRules& ChestRules,
 	const TMap<FString, FEvsDungeonLayout>& Layouts, const TArray<FBox2D>& InitialTaken)

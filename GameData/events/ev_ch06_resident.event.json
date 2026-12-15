@@ -1,0 +1,22 @@
+{
+  "id": "ev_ch06_resident",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch06_resident"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch06_resident", "do": [
+          { "say": "l4", "text": "迎えに来てくれるなら、戸口で待ってるよ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "水ならここまで持ってきてもらえる。上まで来いって言われると困るがね。" },
+          { "say": "l2", "who": "hero", "text": "迎えの車を出すなら、この戸口まで来られるか確かめさせてくれ。" },
+          { "say": "l3", "who": "ch06_carrier_lower", "text": "空になった。引いてみよう。" },
+          { "flag": "story.ch06_resident" }
+        ] }
+      ]
+    }
+  ]
+}

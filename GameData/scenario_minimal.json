@@ -1153,7 +1153,8 @@
         "y": -57
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.1"
+      "from": "chapter:ch05.1",
+      "until": "chapter:ch06.1"
     },
     {
       "id": "ch05_carrier_gate",
@@ -1227,7 +1228,8 @@
         "y": -23.5
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.4"
+      "from": "chapter:ch05.4",
+      "until": "chapter:ch06.1"
     },
     {
       "id": "ch05_carrier_slope",
@@ -1237,7 +1239,8 @@
         "y": -12
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.4"
+      "from": "chapter:ch05.4",
+      "until": "chapter:ch06.1"
     },
     {
       "id": "ch05_helper",
@@ -1247,7 +1250,144 @@
         "y": -15
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.4"
+      "from": "chapter:ch05.4",
+      "until": "chapter:ch06.1"
+    },
+    {
+      "id": "ch06_stairs",
+      "name": "地下への階段",
+      "location": {
+        "x": -27,
+        "y": -31
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch06.1",
+      "look": "stairs"
+    },
+    {
+      "id": "ch06_exit",
+      "name": "神殿へ上がる階段",
+      "location": {
+        "x": 0,
+        "y": 0
+      },
+      "dungeon": "galeria_waterway",
+      "spot": "entrance",
+      "from": "chapter:ch06.1",
+      "look": "stairs"
+    },
+    {
+      "id": "ch06_noban_map",
+      "name": "ノバン",
+      "location": {
+        "x": 0,
+        "y": 0
+      },
+      "dungeon": "galeria_waterway",
+      "spot": "mid",
+      "from": "chapter:ch06.1",
+      "until": "chapter:ch06.2"
+    },
+    {
+      "id": "ch06_gate",
+      "name": "石の水門",
+      "location": {
+        "x": 0,
+        "y": 0
+      },
+      "dungeon": "galeria_waterway",
+      "spot": "far",
+      "from": "chapter:ch06.1",
+      "look": "gate"
+    },
+    {
+      "id": "ch06_noban_gate",
+      "name": "ノバン",
+      "location": {
+        "x": -2.5,
+        "y": -1.5
+      },
+      "dungeon": "galeria_waterway",
+      "spot": "far",
+      "from": "story.ch06_gate",
+      "until": "chapter:ch06.2"
+    },
+    {
+      "id": "ch06_harn",
+      "name": "ハーン",
+      "location": {
+        "x": -2.5,
+        "y": 1.5
+      },
+      "dungeon": "galeria_waterway",
+      "spot": "far",
+      "from": "story.ch06_gate",
+      "until": "chapter:ch06.2",
+      "look": "light"
+    },
+    {
+      "id": "ch06_resident",
+      "name": "住民",
+      "location": {
+        "x": -14,
+        "y": -24
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch06.1"
+    },
+    {
+      "id": "ch06_carrier_lower",
+      "name": "水運びの先頭",
+      "location": {
+        "x": -16,
+        "y": -21
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch06.1",
+      "until": "story.ch06_resident"
+    },
+    {
+      "id": "ch06_carrier_stair",
+      "name": "水運びの先頭",
+      "location": {
+        "x": -37,
+        "y": -6
+      },
+      "town": "TWN-000008",
+      "from": "story.ch06_resident",
+      "until": "story.ch06_town_3"
+    },
+    {
+      "id": "ch06_carrier_landing",
+      "name": "水運びの先頭",
+      "location": {
+        "x": -41,
+        "y": 12
+      },
+      "town": "TWN-000008",
+      "from": "story.ch06_town_3",
+      "until": "chapter:ch06.3"
+    },
+    {
+      "id": "ch06_helper",
+      "name": "療養所の手伝い",
+      "location": {
+        "x": -48,
+        "y": -15
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch06.1"
+    },
+    {
+      "id": "ch06_noban_corridor",
+      "name": "ノバン",
+      "location": {
+        "x": -29,
+        "y": -23
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch06.2",
+      "until": "chapter:ch06.3"
     }
   ],
   "dungeons": [
