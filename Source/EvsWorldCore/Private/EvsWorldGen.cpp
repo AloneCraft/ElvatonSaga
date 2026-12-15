@@ -240,6 +240,7 @@ FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSettings& Settings, const TArray
 	, Rivers(InRivers)
 {
 	BuildRiverGrids();
+	BuildCrossingCarves();
 }
 
 FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FEvsGenTownPad>& InPads, const TArray<FEvsGenRiver>& InRivers)
@@ -248,6 +249,23 @@ FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const TArray<FE
 	, Rivers(InRivers)
 {
 	BuildRiverGrids();
+	BuildCrossingCarves();
+}
+
+void FEvsGenTerrain::BuildCrossingCarves()
+{
+	CrossingCarves.Reset();
+	for (int32 PadIndex = 0; PadIndex < Pads.Num(); ++PadIndex)
+	{
+		for (const FString& RiverId : Pads[PadIndex].RiverCrossings)
+		{
+			const int32 RiverIndex = Rivers.IndexOfByPredicate([&RiverId](const FEvsGenRiver& R) { return R.RiverId == RiverId; });
+			if (RiverIndex != INDEX_NONE)
+			{
+				CrossingCarves.Add(TPair<int32, int32>(PadIndex, RiverIndex));
+			}
+		}
+	}
 }
 
 void FEvsGenTerrain::BuildRiverGrids()
@@ -300,8 +318,9 @@ void FEvsGenTerrain::BuildRiverGrids()
 }
 
 // G2 4：川の中心線からの距離 d で、川床へ掘り、岸を元の高さへなめらかに戻す。
-double FEvsGenTerrain::ApplyRiver(int32 RiverIndex, double X, double Y, double Height) const
+double FEvsGenTerrain::ApplyRiver(int32 RiverIndex, double X, double Y, double Height, double BankBlendM) const
 {
+	const double Blend = BankBlendM >= 0.0 ? BankBlendM : EvsWorldGen::RiverBankBlendM;
 	const FEvsGenRiver& River = Rivers[RiverIndex];
 	const FRiverGrid& Grid = RiverGrids[RiverIndex];
 	if (Grid.Cells.Num() == 0)
@@ -333,13 +352,13 @@ double FEvsGenTerrain::ApplyRiver(int32 RiverIndex, double X, double Y, double H
 	{
 		return Bed;
 	}
-	if (BestDistance > Half + EvsWorldGen::RiverBankBlendM)
+	if (BestDistance > Half + Blend)
 	{
 		return Height;
 	}
 	// 岸：元の高さが水面 + 0.5m より低ければ、そこまで盛った高さへ戻す（水があふれない岸）。
 	const double Target = FMath::Max(Height, BestSurface + EvsWorldGen::RiverBankRaiseM);
-	return FMath::Lerp(Bed, Target, SmoothStep01((BestDistance - Half) / EvsWorldGen::RiverBankBlendM));
+	return FMath::Lerp(Bed, Target, SmoothStep01((BestDistance - Half) / Blend));
 }
 
 FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const FEvsGenPlan& Plan)
@@ -350,6 +369,7 @@ FEvsGenTerrain::FEvsGenTerrain(const FEvsTerrainSampler& InBase, const FEvsGenPl
 	, Bridges(Plan.Bridges)
 {
 	BuildRiverGrids();
+	BuildCrossingCarves();
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
 		if (Building.bHasPad)
@@ -648,6 +668,17 @@ double FEvsGenTerrain::HeightBeforeBuildingPads(double X, double Y) const
 		}
 		const double Weight = 1.0 - SmoothStep01((Distance - Flat) / EvsWorldGen::PadBlendM);
 		Height = FMath::Lerp(Height, Pad.PlaneHeightAt(FVector2D(X, Y)), Weight);
+	}
+	// 町を横切る川（riverCrossings）は、町のならしで埋まらないよう、ならしのあとでもう一度掘る（DEC-322）。
+	// 川の水面は計画を作るときに町の基準面より 1.0m 低くそろえてあるので、岸は盛り上がらない。
+	// 町の中の岸は、自動の建物が避ける幅（RiverCrossingKeepoutM）の内側に収める（水路の石垣のような急な岸）。
+	for (const TPair<int32, int32>& Carve : CrossingCarves)
+	{
+		const FEvsGenTownPad& Pad = Pads[Carve.Key];
+		if (FVector2D::Distance(FVector2D(X, Y), Pad.CenterM) < Pad.RadiusM + EvsWorldGen::PadBlendM + EvsWorldGen::RiverCrossingKeepoutM + Rivers[Carve.Value].WidthM)
+		{
+			Height = ApplyRiver(Carve.Value, X, Y, Height, EvsWorldGen::RiverCrossingKeepoutM);
+		}
 	}
 	return Height;
 }
@@ -1913,12 +1944,44 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 	}
 	Towns.Sort([](const FEvsTownDef& A, const FEvsTownDef& B) { return A.Id < B.Id; });
 
+	// 町を横切る川（riverCrossings）の水面を、町のならしの基準面より 1.0m 低くそろえる（DEC-322）。
+	// 町の中でも川を掘るので、水面が町の地面より高いと岸が盛り上がる。下げたあとも上流から下流へ上がらないようにする。
+	for (const FEvsTownDef* TownPtr : Towns)
+	{
+		if (TownPtr->RiverCrossings.Num() == 0)
+		{
+			continue;
+		}
+		const FEvsGenTownPad Pad = FitTownPad(BaseTerrain, *TownPtr);
+		for (FEvsGenRiver& River : Plan.Rivers)
+		{
+			if (!TownPtr->RiverCrossings.Contains(River.RiverId))
+			{
+				continue;
+			}
+			for (int32 I = 0; I < River.PointsM.Num(); ++I)
+			{
+				if (FVector2D::Distance(River.PointsM[I], Pad.CenterM) < Pad.RadiusM + PadBlendM)
+				{
+					River.SurfaceM[I] = FMath::Min(River.SurfaceM[I], Pad.PlaneHeightAt(River.PointsM[I]) - RiverFreeboardM);
+				}
+				if (I > 0)
+				{
+					River.SurfaceM[I] = FMath::Min(River.SurfaceM[I], River.SurfaceM[I - 1]);
+				}
+				const double Ground = BaseTerrain.BaseHeight(River.PointsM[I].X, River.PointsM[I].Y);
+				River.MaxCutM = FMath::Max(River.MaxCutM, Ground - (River.SurfaceM[I] - River.DepthM));
+			}
+		}
+	}
+
 	TMap<FString, double> GateAngles;	// 「町ID|接続ID」→ 門の角度（町座標）。街道の起点に使う
 	for (const FEvsTownDef* TownPtr : Towns)
 	{
 		const FEvsTownDef& Town = *TownPtr;
 
 		Plan.Pads.Add(FitTownPad(BaseTerrain, Town));
+		Plan.Pads.Last().RiverCrossings = Town.RiverCrossings;
 
 		// 街路と区画（G4）：補完した文書の街路と建物を使う。広場・支道・置けなかった数は、補完で作った町の配置から読む。
 		for (const FEvsGateDef& Gate : Town.Gates)

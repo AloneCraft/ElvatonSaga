@@ -22,6 +22,7 @@ struct FEvsGenTownPad
 	double SlopeY = 0.0;	// 同じく Y 方向
 	double MaxCutFillM = 0.0;	// 標本での基準面と基本地形の差の最大（CHK-03）
 	double MeanSlope = 0.0;		// 標本での基本地形の勾配の平均（CHK-03）
+	TArray<FString> RiverCrossings;	// 町を横切る川の ID（町の riverCrossings）。町のならしのあとで、もう一度掘る（DEC-322）
 
 	// 基準面の、地点 P での高さ。
 	double PlaneHeightAt(const FVector2D& P) const { return HeightM + SlopeX * (P.X - CenterM.X) + SlopeY * (P.Y - CenterM.Y); }
@@ -122,7 +123,7 @@ struct FEvsGenPlan
 	TArray<TArray<FVector2D>> KeepAreas;
 };
 
-// 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 段 → 街道）。
+// 生成後の地面の高さ（G7 の重ね合わせの順：基本地形 → 川 → 町のならし → 町を横切る川 → 段 → 街道）。
 // 川の一覧を渡さなければ川は無いものとして扱う（地図画像から作った世界は川を持たない）。
 // 街道の層は、計画を渡す版でだけ掛かる（最終の高さ。反映と歩行格子が使う）。
 class EVSWORLDCORE_API FEvsGenTerrain
@@ -149,13 +150,16 @@ private:
 		TArray<TArray<int32>> Cells;	// 升目ごとの、線分（点 i と i+1）の番号
 	};
 	void BuildRiverGrids();
-	double ApplyRiver(int32 RiverIndex, double X, double Y, double Height) const;
+	// BankBlendM が負なら、ふつうの岸の幅（RiverBankBlendM）を使う。
+	double ApplyRiver(int32 RiverIndex, double X, double Y, double Height, double BankBlendM = -1.0) const;
 	void BuildHighwayGrid();
 	double ApplyHighways(double X, double Y, double Height) const;
 	void BuildPadGrid();
 	double ApplyBuildingPads(double X, double Y, double Height) const;
-	// 段を当てる前の高さ（基本地形・川・町のならし）。
+	// 段を当てる前の高さ（基本地形・川・町のならし・町を横切る川）。
 	double HeightBeforeBuildingPads(double X, double Y) const;
+	// 町を横切る川の組（町の台の番号, 川の番号）を作る。
+	void BuildCrossingCarves();
 
 	// 地形を残す保護範囲：基本地形のままにする重み（内側 1、外側 10m で 0 へ）。
 	double KeepWeight(double X, double Y) const;
@@ -166,6 +170,7 @@ private:
 	TArray<FEvsGenTownPad> Pads;
 	TArray<FEvsGenRiver> Rivers;
 	TArray<FRiverGrid> RiverGrids;
+	TArray<TPair<int32, int32>> CrossingCarves;	// （町の台の番号, 川の番号）。町のならしのあとで掘り直す（DEC-322）
 	TArray<FEvsGenStrip> Highways;		// 縦断の高さを持つ街道（ID の順）
 	TArray<FEvsGenBridge> Bridges;
 	// 街道の線分を 64m の升目に登録した表（作用の及ぶ範囲だけ）。値は (街道の番号 << 20) | 線分の番号。
