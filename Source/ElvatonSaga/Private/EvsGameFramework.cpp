@@ -7940,6 +7940,8 @@ void AEvsGameMode::SpawnDungeons()
 	}
 	// 世界のダンジョン（DEC-290）。並びは置いた位置のまま持っている。
 	LavaBoxesM.Reset();
+	HeatBoxesM.Reset();
+	HeatFloorPointsM.Reset();
 	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
 	{
 		if (!EvsDungeon::Check(Dungeon.Layout).bOk)
@@ -7960,6 +7962,19 @@ void AEvsGameMode::SpawnDungeons()
 			const FVector2D Center = EvsDungeon::CellCenterM(Dungeon.Layout, Cell);
 			const FVector2D Half(Dungeon.Layout.CellM * 0.5, Dungeon.Layout.CellM * 0.5);
 			LavaBoxesM.Add(FBox2D(Center - Half, Center + Half));
+			HeatBoxesM.Add(EvsSpecialTerrain::HeatBoxFor(LavaBoxesM.Last(), Dungeon.Layout.CellM));
+		}
+		// 試験用：熱だけを受ける歩けるマス（溶岩の隣で、溶岩でない床）の中心。
+		for (const FIntPoint& Cell : LavaCells)
+		{
+			for (const FIntPoint& Step : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+			{
+				const FIntPoint Next = Cell + Step;
+				if (!LavaCells.Contains(Next) && EvsDungeon::IsWalkable(EvsDungeon::CellAt(PlayLayout, Next.X, Next.Y)))
+				{
+					HeatFloorPointsM.Add(EvsDungeon::CellCenterM(Dungeon.Layout, Next));
+				}
+			}
 		}
 		if (AEvsDungeonActor* Actor = World->SpawnActor<AEvsDungeonActor>(FVector::ZeroVector, FRotator::ZeroRotator))
 		{
@@ -8634,6 +8649,13 @@ void AEvsGameMode::SpawnSpecialTerrain()
 					if (AEvsSpecialTerrainActor* A = GetActor())
 					{
 						A->AddFogSegment(At, Side >= 2, Step, GroundZ(At.X * 100.0, At.Y * 100.0));
+						// 霧の奥の光：何区切りかごとに、霧の線の外の空に光の玉を置く。
+						if (I % AEvsSpecialTerrainActor::FogLightEverySegments == AEvsSpecialTerrainActor::FogLightEverySegments / 2)
+						{
+							const double Out = AEvsSpecialTerrainActor::FogLightOutsideM;
+							const FVector2D Beyond = At + (Side == 0 ? FVector2D(Out, 0.0) : Side == 1 ? FVector2D(-Out, 0.0) : Side == 2 ? FVector2D(0.0, Out) : FVector2D(0.0, -Out));
+							A->AddFogLight(Beyond, GroundZ(At.X * 100.0, At.Y * 100.0));
+						}
 					}
 				}
 			}
@@ -8641,7 +8663,7 @@ void AEvsGameMode::SpawnSpecialTerrain()
 	}
 	if (Actor)
 	{
-		UE_LOG(LogEvsGame, Display, TEXT("説明書の地形：流砂 %d・霧の壁 %d 区切り・溶岩のマス %d"), Actor->GetQuicksandCount(), Actor->GetFogSegmentCount(), LavaBoxesM.Num());
+		UE_LOG(LogEvsGame, Display, TEXT("説明書の地形：流砂 %d・霧の壁 %d 区切り・霧の奥の光 %d・溶岩のマス %d"), Actor->GetQuicksandCount(), Actor->GetFogSegmentCount(), Actor->GetFogLightCount(), LavaBoxesM.Num());
 	}
 }
 
@@ -8660,21 +8682,29 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 	const FVector2D HeroM(Feet.X / 100.0, Feet.Y / 100.0);
 	LavaNoticeCooldown = FMath::Max(0.0, LavaNoticeCooldown - DeltaSeconds);
 
-	// 溶岩の川（ラゴンの血）：主人公と仲間のうち、溶岩のマスにいる者の体力が減る。サラマンダのかわを持っていれば減らない。
+	// 溶岩の川（ラゴンの血）：主人公と仲間のうち、溶岩のマスにいる者の体力が 1 秒 50、溶岩の隣の 8 マス（熱）にいる者は 1 秒 10 減る。
+	// サラマンダのかわを持っていれば、どちらも減らない。
+	HeatNoticeCooldown = FMath::Max(0.0, HeatNoticeCooldown - DeltaSeconds);
 	if (LavaBoxesM.Num() > 0)
 	{
 		const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
 		const bool bWarded = Inventory && Inventory->GetCount(EvsSpecialTerrain::LavaWardItem()) > 0;
-		auto OnLava = [this](const FVector2D& PosM)
-		{
-			return LavaBoxesM.ContainsByPredicate([&PosM](const FBox2D& Box) { return Box.IsInside(PosM); });
-		};
+		using EvsSpecialTerrain::ELavaZone;
 		const bool bWasOnLava = bHeroOnLava;
-		bHeroOnLava = OnLava(HeroM);
+		const bool bWasInHeat = bHeroInHeat;
+		const ELavaZone HeroZone = EvsSpecialTerrain::LavaZoneAt(LavaBoxesM, HeatBoxesM, HeroM);
+		bHeroOnLava = HeroZone == ELavaZone::Lava;
+		bHeroInHeat = HeroZone == ELavaZone::Heat;
 		TArray<int32> Burning;
-		if (bHeroOnLava && Hero->GetUnitId() != 0)
+		TArray<int32> Heated;
+		auto Sort = [&Burning, &Heated](int32 UnitId, ELavaZone Zone)
 		{
-			Burning.Add(Hero->GetUnitId());
+			if (Zone == ELavaZone::Lava) { Burning.Add(UnitId); }
+			else if (Zone == ELavaZone::Heat) { Heated.Add(UnitId); }
+		};
+		if (Hero->GetUnitId() != 0)
+		{
+			Sort(Hero->GetUnitId(), HeroZone);
 		}
 		if (const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this))
 		{
@@ -8682,18 +8712,26 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 			{
 				const int32 UnitId = FindMemberUnitId(*this, World, Member);
 				FVector At;
-				if (UnitId != 0 && UnitId != Hero->GetUnitId() && Units->GetUnitLocation(UnitId, At) && OnLava(FVector2D(At.X / 100.0, At.Y / 100.0)))
+				if (UnitId != 0 && UnitId != Hero->GetUnitId() && Units->GetUnitLocation(UnitId, At))
 				{
-					Burning.Add(UnitId);
+					Sort(UnitId, EvsSpecialTerrain::LavaZoneAt(LavaBoxesM, HeatBoxesM, FVector2D(At.X / 100.0, At.Y / 100.0)));
 				}
 			}
 		}
-		const int32 Damage = EvsSpecialTerrain::LavaDamage(Burning.Num() > 0 ? DeltaSeconds : 0.0, bWarded, LavaCarry);
+		const int32 LavaHit = EvsSpecialTerrain::LavaDamage(Burning.Num() > 0 ? DeltaSeconds : 0.0, bWarded, LavaCarry);
+		const int32 HeatHit = EvsSpecialTerrain::HeatDamage(Heated.Num() > 0 ? DeltaSeconds : 0.0, bWarded, HeatCarry);
 		for (const int32 UnitId : Burning)
 		{
-			if (Damage > 0)
+			if (LavaHit > 0)
 			{
-				Units->QueueTerrainDamage(UnitId, static_cast<float>(Damage));
+				Units->QueueTerrainDamage(UnitId, static_cast<float>(LavaHit));
+			}
+		}
+		for (const int32 UnitId : Heated)
+		{
+			if (HeatHit > 0)
+			{
+				Units->QueueTerrainDamage(UnitId, static_cast<float>(HeatHit));
 			}
 		}
 		if (bHeroOnLava && !bWasOnLava && LavaNoticeCooldown <= 0.0)
@@ -8704,6 +8742,19 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 				Notice->Post(bWarded ? TEXT("サラマンダのかわが、溶岩の熱を防いでいる") : TEXT("溶岩が体を焼く（サラマンダのかわがあれば防げる）"));
 			}
 		}
+		if (bHeroInHeat && !bWasInHeat && !bWasOnLava && HeatNoticeCooldown <= 0.0 && !bWarded)
+		{
+			HeatNoticeCooldown = 5.0;
+			if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+			{
+				Notice->Post(TEXT("溶岩の熱で、そばにいるだけで体が焼ける"));
+			}
+		}
+	}
+	else
+	{
+		bHeroOnLava = false;
+		bHeroInHeat = false;
 	}
 
 	const FEvsSpecialTerrainFile& Terrain = Master->Get().SpecialTerrain;
@@ -8719,6 +8770,11 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 				Notice->Post(FString::Printf(TEXT("流砂に飲み込まれた……%s の外れで目を覚ました"), *Town->Name));
 			}
 			WarpPartyNear(ToM * 100.0, Feet.Z, FString::Printf(TEXT("流砂 %s から %s の外れ"), *Sand->Id.ToString(), *Town->Name));
+			// 流砂に運ばれたことを覚える（運ばれた先の町の人が話を変える。保存される進行の印）。
+			if (UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this))
+			{
+				Progress->SetFlag(EvsSpecialTerrain::QuicksandCarriedFlag());
+			}
 			return;
 		}
 		UE_LOG(LogEvsGame, Warning, TEXT("流砂 %s の運ばれる先の町 %s が、この世界にありません"), *Sand->Id.ToString(), *Sand->Town);

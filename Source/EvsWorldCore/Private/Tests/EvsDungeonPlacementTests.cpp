@@ -117,7 +117,7 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("ダンジョンは 20（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階と、第 6 章のガレリアの古い水路）"), Rules.Dungeons.Num(), 20);
+	TestEqual(TEXT("ダンジョンは 22（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階と、第 6 章のガレリアの古い水路と、2026-12-16 に山の中へ足したエルダの塔・アグーラの塔）"), Rules.Dungeons.Num(), 22);
 	FEvsEnemyPlacementRules EnemyRules;
 	FEvsChestPlacementRules ChestRules;
 	TestTrue(TEXT("敵の表を読める"), EvsEnemyPlacement::ReadRules(EvsEnemyPlacement::DefaultRulesPath(), EnemyRules, Error));

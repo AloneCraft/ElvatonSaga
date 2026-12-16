@@ -54,6 +54,42 @@ int32 EvsSpecialTerrain::LavaDamage(double Seconds, bool bWarded, double& Carry)
 	return Whole;
 }
 
+FName EvsSpecialTerrain::QuicksandCarriedFlag()
+{
+	return FName(TEXT("terrain.quicksand"));
+}
+
+int32 EvsSpecialTerrain::HeatDamage(double Seconds, bool bWarded, double& Carry)
+{
+	if (bWarded || Seconds <= 0.0)
+	{
+		Carry = 0.0;
+		return 0;
+	}
+	Carry += Seconds * HeatDamagePerSec;
+	const int32 Whole = FMath::FloorToInt32(Carry);
+	Carry -= Whole;
+	return Whole;
+}
+
+FBox2D EvsSpecialTerrain::HeatBoxFor(const FBox2D& LavaBox, double CellM)
+{
+	return LavaBox.ExpandBy(FMath::Max(0.0, CellM));
+}
+
+EvsSpecialTerrain::ELavaZone EvsSpecialTerrain::LavaZoneAt(const TArray<FBox2D>& LavaBoxes, const TArray<FBox2D>& HeatBoxes, const FVector2D& PosM)
+{
+	if (LavaBoxes.ContainsByPredicate([&PosM](const FBox2D& Box) { return Box.IsInside(PosM); }))
+	{
+		return ELavaZone::Lava;
+	}
+	if (HeatBoxes.ContainsByPredicate([&PosM](const FBox2D& Box) { return Box.IsInside(PosM); }))
+	{
+		return ELavaZone::Heat;
+	}
+	return ELavaZone::None;
+}
+
 const FEvsQuicksandDef* EvsSpecialTerrain::QuicksandAt(const FEvsSpecialTerrainFile& File, const FString& WorldId, const FVector2D& PosM)
 {
 	for (const FEvsQuicksandDef& Sand : File.Quicksands)

@@ -111,6 +111,25 @@ bool FEvsSpecialTerrainRulesTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("品があるとき、たまった端数は捨てる"), Carry, 0.0);
 		TestTrue(TEXT("守る品はサラマンダのかわ"), EvsSpecialTerrain::LavaWardItem() == FName(TEXT("key_salamander_no_kawa")));
 	}
+
+	// 溶岩のそばの熱：1 秒に 10。範囲は溶岩のマスを 1 マス広げた 3×3 マスで、溶岩の上は溶岩の扱い。
+	{
+		double Carry = 0.0;
+		TestEqual(TEXT("熱は 2 秒で 20"), EvsSpecialTerrain::HeatDamage(2.0, false, Carry), 20);
+		Carry = 0.5;
+		TestEqual(TEXT("サラマンダのかわがあれば熱も 0"), EvsSpecialTerrain::HeatDamage(1.0, true, Carry), 0);
+		TestEqual(TEXT("品があるとき、熱の端数も捨てる"), Carry, 0.0);
+		const FBox2D Lava(FVector2D(0.0, 0.0), FVector2D(4.0, 4.0));	// 4m のマス
+		const FBox2D Heat = EvsSpecialTerrain::HeatBoxFor(Lava, 4.0);
+		TestTrue(TEXT("熱の範囲は四方へ 1 マス広い"), Heat.Min.Equals(FVector2D(-4.0, -4.0)) && Heat.Max.Equals(FVector2D(8.0, 8.0)));
+		using EvsSpecialTerrain::ELavaZone;
+		const TArray<FBox2D> Lavas = { Lava };
+		const TArray<FBox2D> Heats = { Heat };
+		TestTrue(TEXT("溶岩のマスの中は溶岩"), EvsSpecialTerrain::LavaZoneAt(Lavas, Heats, FVector2D(2.0, 2.0)) == ELavaZone::Lava);
+		TestTrue(TEXT("隣のマス（横）は熱"), EvsSpecialTerrain::LavaZoneAt(Lavas, Heats, FVector2D(6.0, 2.0)) == ELavaZone::Heat);
+		TestTrue(TEXT("斜めの隣のマスも熱"), EvsSpecialTerrain::LavaZoneAt(Lavas, Heats, FVector2D(-2.0, -2.0)) == ELavaZone::Heat);
+		TestTrue(TEXT("2 マス離れると何もない"), EvsSpecialTerrain::LavaZoneAt(Lavas, Heats, FVector2D(10.0, 2.0)) == ELavaZone::None);
+	}
 	// 流砂の判定と町の外れ。
 	{
 		FEvsSpecialTerrainFile File;

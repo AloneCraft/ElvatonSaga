@@ -340,10 +340,10 @@
       "kind": "tower",
       "tier": 5,
       "at": {
-        "x": 3222,
-        "y": -3196
+        "x": 3298,
+        "y": -3450
       },
-      "where": "札5",
+      "where": "札5。北西の山の中（利用者の答え 2026-12-16「山の中へ」）",
       "modules": 4,
       "equipment": [],
       "extraChests": 2
@@ -355,10 +355,39 @@
       "kind": "tower",
       "tier": 4,
       "at": {
-        "x": -1344,
-        "y": 3365
+        "x": -1984,
+        "y": 2652
       },
-      "where": "札33",
+      "where": "札33。南東の山の東寄り（利用者の答え 2026-12-16「山の中へ」）",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "elda_tower",
+      "name": "エルダの塔",
+      "kind": "tower",
+      "tier": 4,
+      "at": {
+        "x": 1400,
+        "y": 1300
+      },
+      "where": "カリュオンの西の山の中（利用者の答え 2026-12-16。原作のエッダの塔。名前はゾーンの巫女エルダ。DEC-230）。並びに扉にできる通路が無く、仕掛けは置かない",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
+    },
+    {
+      "key": "agura_tower",
+      "gimmick": "rock",
+      "name": "アグーラの塔",
+      "kind": "tower",
+      "tier": 5,
+      "at": {
+        "x": 700,
+        "y": 550
+      },
+      "where": "ガレリアの北の大きな山脈の中（利用者の答え 2026-12-16。原作のアゴーラの塔。名前はゾーンの手下アグーラ。DEC-230）",
       "modules": 4,
       "equipment": [],
       "extraChests": 2

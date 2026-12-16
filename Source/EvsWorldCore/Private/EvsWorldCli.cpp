@@ -957,5 +957,40 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 		return R;
 	}
 
-	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・edit・fix・expand・placeGimmicks・placeEnemies・placeChests・placeDungeons・bench）"), *Op));
+	if (Op == TEXT("heights"))
+	{
+		// 仕上がりの地面の高さ（m）を、四角い範囲 rect=x0,y0,x1,y1 の中で step=<m> おきに書き出す（町や城を置く所を探すため。読むだけ）。
+		TArray<FString> Parts;
+		const double Step = FMath::Max(1.0, Args.Contains(TEXT("step")) ? FCString::Atod(*Args.FindRef(TEXT("step"))) : 16.0);
+		if (Args.FindRef(TEXT("rect")).ParseIntoArray(Parts, TEXT(",")) != 4)
+		{
+			return Fail(2, TEXT("heights には rect=x0,y0,x1,y1 が要ります"));
+		}
+		const double X0 = FCString::Atod(*Parts[0]), Y0 = FCString::Atod(*Parts[1]), X1 = FCString::Atod(*Parts[2]), Y1 = FCString::Atod(*Parts[3]);
+		const int32 NX = FMath::Clamp(FMath::FloorToInt32((X1 - X0) / Step) + 1, 1, 2000);
+		const int32 NY = FMath::Clamp(FMath::FloorToInt32((Y1 - Y0) / Step) + 1, 1, 2000);
+		FEvsGenPlan Plan;
+		FEvsWorldDoc Completed = Doc;
+		EvsWorldComplete::CompleteAndPlan(Completed, Plan);
+		const FEvsGenTerrain Final(Completed.MakeTerrainSampler(), Plan);
+		TArray<TSharedPtr<FJsonValue>> Rows;
+		for (int32 I = 0; I < NX; ++I)
+		{
+			TArray<TSharedPtr<FJsonValue>> Row;
+			for (int32 J = 0; J < NY; ++J)
+			{
+				Row.Add(MakeShared<FJsonValueNumber>(FMath::RoundToDouble(Final.HeightM(X0 + I * Step, Y0 + J * Step) * 10.0) / 10.0));
+			}
+			Rows.Add(MakeShared<FJsonValueArray>(Row));
+		}
+		R.Report->SetNumberField(TEXT("x0"), X0);
+		R.Report->SetNumberField(TEXT("y0"), Y0);
+		R.Report->SetNumberField(TEXT("step"), Step);
+		R.Report->SetArrayField(TEXT("heights"), Rows);	// heights[i][j] は (x0 + i*step, y0 + j*step) の高さ
+		R.Messages.Add(FString::Printf(TEXT("世界 %s：高さを %d × %d 点書き出した（間隔 %.0fm）"), *WorldId, NX, NY, Step));
+		R.ExitCode = 0;
+		return R;
+	}
+
+	return Fail(2, FString::Printf(TEXT("知らない操作です: %s（check・hash・heights・edit・fix・expand・placeGimmicks・placeEnemies・placeChests・placeDungeons・bench）"), *Op));
 }

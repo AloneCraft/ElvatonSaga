@@ -258,7 +258,7 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("飛ばした町ごとに警告が 1 つ"), Result.Warnings.Num(), 2);
 		TestTrue(TEXT("警告が町の名前を示す"), TnsHasError(Result.Warnings, TEXT("ドルフ")) && TnsHasError(Result.Warnings, TEXT("ヴォルタ")));
 		TestTrue(TEXT("飛ばした町の施設は出さない"), TnsFind(Result.Services, 48, TEXT("inn")) == nullptr && TnsFind(Result.Services, 22, TEXT("item")) == nullptr);
-		TestTrue(TEXT("合った町の施設は出る"), TnsFind(Result.Services, 26, TEXT("weapon")) != nullptr);
+		TestTrue(TEXT("合った町の施設は出る"), TnsFind(Result.Services, 27, TEXT("weapon")) != nullptr);
 	}
 
 	// (4) 始めの町（札 30）に町のデータが合わない：仮の場面の「始めの町に置く施設」（保管所・ギルド）だけ残し、始めの町に何も出ないのを避ける。
@@ -276,10 +276,10 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 	// (5) 照合の規則：名前が同じか「札 N」。空白は無視する。町の名前が先、札の番号は後。
 	{
 		const FEvsTownFacilityDef& Morto = Data.Towns.Towns[2];
-		TestEqual(TEXT("三つ目の町はモルト（札 26）"), Morto.Name, FString(TEXT("モルト")));
+		TestEqual(TEXT("三つ目の町はモルト（札 27。2026-12-16 にケルダと名前を入れ替えた）"), Morto.Name, FString(TEXT("モルト")));
 		TestTrue(TEXT("名前が同じなら合う"), EvsTownData::NameMatches(Morto, TEXT("モルト")));
 		TestTrue(TEXT("空白を除いて名前が同じなら合う"), EvsTownData::NameMatches(Morto, TEXT("モ ルト")));
-		TestFalse(TEXT("「札 26」（名前を付ける前の世界のしるし）では合わない"), EvsTownData::NameMatches(Morto, TEXT("札 26")));
+		TestFalse(TEXT("「札 27」（名前を付ける前の世界のしるし）では合わない"), EvsTownData::NameMatches(Morto, TEXT("札 27")));
 		TestFalse(TEXT("別の町の名前は合わない"), EvsTownData::NameMatches(Morto, TEXT("ケルダ")));
 		TestFalse(TEXT("空の名前は合わない"), EvsTownData::NameMatches(Morto, TEXT("")));
 		// 名前が原作の名前に直った世界でも、札の番号の町が別の町の名前を取っていなければ合う。名前の町が先に取られる。
@@ -289,13 +289,13 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		ByName.Name = TEXT("モルト");
 		EvsTownData::FTownRef ByTag;
 		ByTag.Id = TEXT("TWN-B");
-		ByTag.Name = TEXT("札 26");
+		ByTag.Name = TEXT("札 27");
 		World.Add(ByTag);
 		World.Add(ByName);
 		FEvsTownFile One;
 		One.Towns.Add(Morto);
 		const EvsTownData::FBuildResult Result = EvsTownData::Build(One, World, TEXT("TWN-A"), Scenario);
-		const FEvsServiceDef* MortoInn = TnsFind(Result.Services, 26, TEXT("inn"));
+		const FEvsServiceDef* MortoInn = TnsFind(Result.Services, 27, TEXT("inn"));
 		TestTrue(TEXT("名前の町が先に取られる（宿は名前の町 TWN-A のもの）"), MortoInn && MortoInn->Town == FName(TEXT("TWN-A")));
 	}
 
@@ -343,7 +343,7 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 	const TArray<FEvsServiceDef> S = EvsTownData::Build(Data.Towns, TnsWorldTowns(Data.Towns, false), TEXT("TWN-000930"), Data.Scenario.Services).Services;
 
 	// 武器屋の型（5-1）。
-	TestTrue(TEXT("モルトの武器屋は型 A（原作の 8 品）"), TnsStockIs(TnsFind(S, 26, TEXT("weapon")),
+	TestTrue(TEXT("モルトの武器屋は型 A（原作の 8 品）"), TnsStockIs(TnsFind(S, 27, TEXT("weapon")),
 		{ TEXT("eq_tanken"), TEXT("eq_leather_knife"), TEXT("eq_ki_yumi"), TEXT("eq_nuno_fuku"), TEXT("eq_kawa_yoroi"), TEXT("eq_kawa_kabuto"), TEXT("eq_setomono_tate"), TEXT("eq_ki_tate") }));
 	const std::initializer_list<const TCHAR*> TypeB = { TEXT("eq_leather_knife"), TEXT("eq_ki_yumi"), TEXT("eq_kawa_yoroi"), TEXT("eq_kawa_kabuto"), TEXT("eq_ki_tate"),
 		TEXT("eq_glass_tsue"), TEXT("eq_madou_boushi"), TEXT("eq_tetsu_yumi"), TEXT("eq_tetsu_kabuto"), TEXT("eq_tetsu_tate") };

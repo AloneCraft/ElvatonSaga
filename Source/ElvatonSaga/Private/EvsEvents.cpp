@@ -1,4 +1,5 @@
 #include "EvsEvents.h"
+#include "EvsSpecialTerrain.h"
 #include "EvsChapters.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -596,9 +597,17 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」の章か手順の番号がありません（chapter:<章>.<1〜手順の数+1>）"), *C.Cond));
 					}
 				}
+				else if (C.Cond.StartsWith(TEXT("terrain.")))
+				{
+					// 地形がゲームの中で立てる印（説明書の地形。いまは流砂に運ばれた印だけ）。
+					if (FName(*C.Cond) != EvsSpecialTerrain::QuicksandCarriedFlag())
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件の印「%s」を立てる地形がありません（使えるのは %s）"), *C.Cond, *EvsSpecialTerrain::QuicksandCarriedFlag().ToString()));
+					}
+				}
 				else if (!C.Cond.StartsWith(TEXT("event.")))
 				{
-					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>）"), *C.Cond));
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・terrain.quicksand・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>）"), *C.Cond));
 				}
 				break;
 			}

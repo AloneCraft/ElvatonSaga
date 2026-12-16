@@ -3436,14 +3436,33 @@ namespace
 					D = FString::Printf(TEXT("溶岩の上 %d・体力 %.0f → %.0f"), GameMode->IsHeroOnLava() ? 1 : 0, State->HpBefore, Hp);
 					return GameMode->IsHeroOnLava() && Hp >= 0.f && State->HpBefore - Hp >= 40.f;
 				}, 1.0, 6.0, TEXT("lava_river") });
+			Steps.Add({ TEXT("溶岩のそばの熱：サラマンダのかわを持たずに溶岩の隣の床に立つと、溶岩より少しずつ体力が減る"),
+				[this, State, PlaceHeroM, HeroHp]()
+				{
+					State->HpBefore = HeroHp();
+					if (GameMode->GetHeatFloorPointsM().Num() > 0)
+					{
+						PlaceHeroM(GameMode->GetHeatFloorPointsM()[0]);
+					}
+				}, nullptr,
+				[this, State, HeroHp](FString& D)
+				{
+					const float Hp = HeroHp();
+					const float Lost = State->HpBefore - Hp;
+					D = FString::Printf(TEXT("熱の範囲 %d・溶岩の上 %d・熱だけの床 %d・体力 %.0f → %.0f"), GameMode->IsHeroInHeat() ? 1 : 0, GameMode->IsHeroOnLava() ? 1 : 0,
+						GameMode->GetHeatFloorPointsM().Num(), State->HpBefore, Hp);
+					// 1 秒 10 なので、1 秒を待つと 8 以上減る。溶岩（1 秒 50）なら 1 秒で 40 を超える。
+					return GameMode->IsHeroInHeat() && !GameMode->IsHeroOnLava() && Hp >= 0.f && Lost >= 8.f && Lost < 40.f;
+				}, 1.0, 3.0, TEXT("lava_heat") });
 			Steps.Add({ TEXT("溶岩の川：サラマンダのかわを持てば、溶岩の上でも体力が減らない"),
-				[this, State, Skin, HeroHp]()
+				[this, State, Skin, PlaceHeroM, HeroHp]()
 				{
 					if (UEvsInventorySubsystem* Inventory = GameSub<UEvsInventorySubsystem>())
 					{
 						Inventory->AddItem(Skin, 1);
 					}
 					State->HpBefore = HeroHp();
+					PlaceHeroM(GameMode->GetLavaBoxesM()[0].GetCenter());
 				}, nullptr,
 				[this, State, HeroHp](FString& D)
 				{
@@ -3451,7 +3470,7 @@ namespace
 					D = FString::Printf(TEXT("溶岩の上 %d・体力 %.0f → %.0f"), GameMode->IsHeroOnLava() ? 1 : 0, State->HpBefore, Hp);
 					return GameMode->IsHeroOnLava() && Hp >= State->HpBefore;
 				}, 1.5, 3.0 });
-			Steps.Add({ TEXT("流砂：ハダルの近くの流砂を踏むと、飲み込まれてハダルの外れへ運ばれる"),
+			Steps.Add({ TEXT("流砂：ハダルの近くの流砂を踏むと、飲み込まれてハダルの外れへ運ばれ、運ばれた印が立つ"),
 				[this, State, Skin, PlaceHeroM]()
 				{
 					if (UEvsInventorySubsystem* Inventory = GameSub<UEvsInventorySubsystem>())
@@ -3484,18 +3503,22 @@ namespace
 						return false;
 					}
 					const double Dist = FVector2D::Distance(FVector2D(H->GetActorLocation()) / 100.0, Hadar->Center);
-					D = FString::Printf(TEXT("ハダルの中心から %.0fm（半径 %.0fm）"), Dist, Hadar->RadiusM);
-					return Dist > Hadar->RadiusM && Dist < Hadar->RadiusM + 40.0;
+					const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
+					const bool bCarried = Progress && Progress->HasFlag(EvsSpecialTerrain::QuicksandCarriedFlag());
+					D = FString::Printf(TEXT("ハダルの中心から %.0fm（半径 %.0fm）・運ばれた印 %d"), Dist, Hadar->RadiusM, bCarried ? 1 : 0);
+					// 運ばれた印が立つと、ハダルの老人が「流砂に救われた」話に変える。
+					return Dist > Hadar->RadiusM && Dist < Hadar->RadiusM + 40.0 && bCarried;
 				}, 0.5, 5.0, TEXT("quicksand") });
-			Steps.Add({ TEXT("説明書の地形の見た目：流砂の円が 3 つ、霧の海の線の深い海に霧の壁がある"),
+			Steps.Add({ TEXT("説明書の地形の見た目：流砂の円が 3 つ、霧の海の線の深い海に霧の壁があり、霧の外の空に光の玉が浮かぶ"),
 				[]() {}, nullptr,
 				[this](FString& D)
 				{
 					const AEvsSpecialTerrainActor* Actor = GameMode->GetSpecialTerrainActor();
 					const int32 Sands = Actor ? Actor->GetQuicksandCount() : 0;
 					const int32 Fogs = Actor ? Actor->GetFogSegmentCount() : 0;
-					D = FString::Printf(TEXT("流砂の円 %d・霧の壁 %d 区切り"), Sands, Fogs);
-					return Sands == 3 && Fogs > 0;
+					const int32 Lights = Actor ? Actor->GetFogLightCount() : 0;
+					D = FString::Printf(TEXT("流砂の円 %d・霧の壁 %d 区切り・霧の奥の光 %d"), Sands, Fogs, Lights);
+					return Sands == 3 && Fogs > 0 && Lights > 0 && Lights <= Fogs / AEvsSpecialTerrainActor::FogLightEverySegments + 4;
 				}, 0.1, 1.0 });
 			Steps.Add({ TEXT("説明書の地形の後片付け：主人公を元の場所へ戻す"),
 				[this, State]()

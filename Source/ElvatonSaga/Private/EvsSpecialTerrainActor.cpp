@@ -19,6 +19,12 @@ AEvsSpecialTerrainActor::AEvsSpecialTerrainActor()
 	Fogs->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Fogs->SetCanEverAffectNavigation(false);
 	Fogs->CastShadow = false;
+	Lights = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Lights"));
+	Lights->SetupAttachment(Root);
+	Lights->SetMobility(EComponentMobility::Movable);
+	Lights->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Lights->SetCanEverAffectNavigation(false);
+	Lights->CastShadow = false;
 }
 
 void AEvsSpecialTerrainActor::AddQuicksand(const FVector2D& CenterM, double RadiusM, double GroundCm)
@@ -49,6 +55,26 @@ void AEvsSpecialTerrainActor::AddFogSegment(const FVector2D& CenterM, bool bAlon
 	// 立方体の基本の形は 1 辺 100cm。壁の厚さは 2m。
 	const FVector Scale = bAlongX ? FVector(LengthM, 2.0, FogHeightCm / 100.0) : FVector(2.0, LengthM, FogHeightCm / 100.0);
 	Fogs->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterM.X * 100.0, CenterM.Y * 100.0, BottomCm + FogHeightCm * 0.5), Scale), true);
+}
+
+void AEvsSpecialTerrainActor::AddFogLight(const FVector2D& CenterM, double SeaCm)
+{
+	if (!Lights->GetStaticMesh())
+	{
+		Lights->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+		if (UMaterialInstanceDynamic* Glow = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 0.86f, 0.55f)))
+		{
+			Lights->SetMaterial(0, Glow);	// 霧ごしに見える、淡い金色の光【仮】
+		}
+	}
+	// 球の基本の形は直径 100cm。
+	const double Scale = FogLightSizeM;
+	Lights->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterM.X * 100.0, CenterM.Y * 100.0, SeaCm + FogLightHeightCm), FVector(Scale)), true);
+}
+
+int32 AEvsSpecialTerrainActor::GetFogLightCount() const
+{
+	return Lights->GetInstanceCount();
 }
 
 int32 AEvsSpecialTerrainActor::GetQuicksandCount() const

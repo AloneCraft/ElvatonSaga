@@ -879,6 +879,15 @@
       }
     },
     {
+      "id": "hadar_01",
+      "name": "ハダルの老人",
+      "nearService": "town13_inn",
+      "location": {
+        "x": 6,
+        "y": -5
+      }
+    },
+    {
       "id": "lagon_king",
       "name": "ラゴン城の王",
       "nearService": "town60_inn",

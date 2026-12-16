@@ -10,14 +10,14 @@
       "recruits": [12, 13, 14, 15, 16, 17, 18, 19]
     },
     {
-      "tag": 27,
+      "tag": 26,
       "name": "ケルダ",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
     },
     {
-      "tag": 26,
+      "tag": 27,
       "name": "モルト",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "WeaponShop"],
@@ -26,7 +26,7 @@
     },
     {
       "tag": 25,
-      "name": "レダン",
+      "name": "ローラン",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "Tavern"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"]
