@@ -175,4 +175,4 @@ python -B Tools/Chapter01Art/test_graded_edge.py は旧W1の塗装を使って�
 
 従来版の川岸を保存した専用コピーで edge_trial.py に -unattended -RenderOffscreen -dx12 -sm6 -EvsEdge -EvsGradedEdge -EvsCompareEdge を指定する。保存指定と照合専用指定は併用禁止。照合対象の chapter-state.json と Ground.dll、Work/Screens/GroundLab/Before/views.json が必要。細砂利版の川岸を保存した地図では使用しない。
 
-既存の植生を維持し、砂利だけを従来版（Original）、埋まり方を変更した版（Seated）、小粒を加えた版（Graded）の順に切り替える。Shingle、Drift、Bank、Sand の4視点。Sand は地形の当たりから13cm。Work/Screens/RiverEdge/GradedAB 配下に12枚のPNGと poses.json を新規作成する。report.txt の撮影終了、画像内容と実際の接地を確認する。比較用に二重に配置するのでメモリ使用量は本番の値として扱わない。実機未検証。
+既存の植生を維持し、砂利だけを従来版（Original）、埋まり方を変更した版（Seated）、小粒を加えた版（Graded）の順に切り替える。Shingle、Drift、Bank、Sand の4視点。Sand は地形の当たりから13cm。Work/Screens/RiverEdge/GradedAB 配下に12枚のPNGと poses.json を新規作成する。report.txt の撮影終了、画像内容と実際の接地を確認する。比較用に二重に配置するのでメモリ使用量は本番の値として扱わない。2026-12-17 に坑道入りW1の検証コピーで12枚を出力し、表示切替を確認した。共有地図への比較版の保存は行わない。
