@@ -569,6 +569,9 @@ double FEvsGenTerrain::ApplyHighways(double X, double Y, double Height) const
 		const FEvsGenStrip& Strip = Highways[H];
 		double Best = TNumericLimits<double>::Max();
 		double BestProfile = 0.0;
+		// 山道は、近い線分の縦断を距離で重みづけして混ぜる（急な曲がりの内側で、最も近い線分が切り替わる所に段ができないように）。
+		TArray<TTuple<double, double, int32>, TInlineAllocator<16>> Near;	// （距離、縦断の高さ、線分の番号）
+		int32 BestIndex = 0;
 		for (; Index < Cell.Num() && (Cell[Index] >> 20) == H; ++Index)
 		{
 			const int32 I = Cell[Index] & 0xFFFFF;
@@ -578,11 +581,34 @@ double FEvsGenTerrain::ApplyHighways(double X, double Y, double Height) const
 			const double Len2 = AB.SizeSquared();
 			const double T = Len2 > 0.0 ? FMath::Clamp(FVector2D::DotProduct(P - A, AB) / Len2, 0.0, 1.0) : 0.0;
 			const double D = FVector2D::Distance(P, A + AB * T);
+			const double Profile = FMath::Lerp(Strip.ProfileM[I], Strip.ProfileM[I + 1], T);
 			if (D < Best)
 			{
 				Best = D;
-				BestProfile = FMath::Lerp(Strip.ProfileM[I], Strip.ProfileM[I + 1], T);
+				BestProfile = Profile;
+				BestIndex = I;
 			}
+			if (Strip.bTrail)
+			{
+				Near.Add(TTuple<double, double, int32>(D, Profile, I));
+			}
+		}
+		if (Strip.bTrail && Near.Num() > 1)
+		{
+			double WeightSum = 0.0;
+			double ProfileSum = 0.0;
+			for (const TTuple<double, double, int32>& N : Near)
+			{
+				// 道のりで遠い線分（別の折り返しの脚）は混ぜない。混ぜると、近くの脚の高さに引かれて道の脇が崖になる。
+				if (FMath::Abs(N.Get<2>() - BestIndex) > EvsWorldGen::TrailBlendSegments)
+				{
+					continue;
+				}
+				const double W = FMath::Max(0.0, 1.0 - (N.Get<0>() - Best) / EvsWorldGen::TrailBlendM);
+				WeightSum += W;
+				ProfileSum += W * N.Get<1>();
+			}
+			BestProfile = ProfileSum / WeightSum;
 		}
 		const double Inner = Strip.WidthM * 0.5 + EvsWorldGen::RoadShoulderM;
 		if (Best > Inner + EvsWorldGen::RoadBlendM)
@@ -1586,7 +1612,8 @@ namespace
 
 		TArray<int32> Chain;
 		TMap<int32, FVector2D> Joints;	// 鎖の番号 → 経由点の位置
-		for (int32 Leg = 0; Leg + 1 < Targets.Num(); ++Leg)
+		// 山道（DEC-331）は探索しない：門 → 経由点（折れ点）→ 相手の門を、そのとおりに結ぶ（急な面を折り返して登る道は、升目の探索では見つけられない）。
+		for (int32 Leg = 0; !Connection.Trail && Leg + 1 < Targets.Num(); ++Leg)
 		{
 			TArray<int32> LegCells;
 			int32 Closest = Targets[Leg];
@@ -1611,7 +1638,22 @@ namespace
 
 		// 升目の列を点の列にする。門の両端は、升目の中心でなく門の位置そのもの。
 		TArray<FEvsRoutePoint> Pts;
-		if (Chain.Num() < 2)
+		if (Connection.Trail)
+		{
+			FEvsRoutePoint Gate;
+			Gate.P = Start;
+			Pts.Add(Gate);
+			for (const FVector2D& Waypoint : Connection.Waypoints)
+			{
+				FEvsRoutePoint Joint;
+				Joint.P = Waypoint;
+				Joint.bFixed = true;
+				Pts.Add(Joint);
+			}
+			Gate.P = End;
+			Pts.Add(Gate);
+		}
+		else if (Chain.Num() < 2)
 		{
 			Pts.AddDefaulted(2);
 			Pts[0].P = Start;
@@ -1757,6 +1799,7 @@ namespace
 		OutStrip.OwnerId = Connection.Id;
 		OutStrip.Kind = TEXT("Highway");
 		OutStrip.WidthM = Connection.WidthM;
+		OutStrip.bTrail = Connection.Trail;
 		OutStrip.PointsM = MoveTemp(Line);
 		if (OutStrip.PointsM.Num() < 2)
 		{
@@ -1824,6 +1867,45 @@ namespace
 		{
 			Pin[0] = PadHeight(Connection->FromTown, Pts[0], Raw[0]);
 			Pin[Count - 1] = PadHeight(Connection->ToTown, Pts[Count - 1], Raw[Count - 1]);
+		}
+		// 山道（DEC-331）：地面の凹凸に沿わず、折れ点の地面の高さを道のりで直線につないだ高さを設計の高さにする（凹凸は切土・盛土でならす）。
+		// 折れ点に近い点（3m 以内）を錨にし、両端の錨は門の高さ。
+		if (Connection && Connection->Trail && Count >= 3)
+		{
+			TArray<int32> Anchors;
+			Anchors.Add(0);
+			for (const FVector2D& Waypoint : Connection->Waypoints)
+			{
+				int32 Best = INDEX_NONE;
+				double BestDistance = 3.0;
+				for (int32 I = Anchors.Last() + 1; I + 1 < Count; ++I)
+				{
+					const double Distance = FVector2D::Distance(Pts[I], Waypoint);
+					if (Distance < BestDistance)
+					{
+						BestDistance = Distance;
+						Best = I;
+					}
+				}
+				if (Best != INDEX_NONE)
+				{
+					Anchors.Add(Best);
+				}
+			}
+			Anchors.Add(Count - 1);
+			TArray<double> AnchorHeights;
+			for (const int32 Anchor : Anchors)
+			{
+				AnchorHeights.Add(Pin[Anchor] > NoPin ? Pin[Anchor] : RoadGround.HeightM(Pts[Anchor].X, Pts[Anchor].Y));
+			}
+			for (int32 K = 0; K + 1 < Anchors.Num(); ++K)
+			{
+				const double Span = Along[Anchors[K + 1]] - Along[Anchors[K]];
+				for (int32 I = Anchors[K]; I <= Anchors[K + 1]; ++I)
+				{
+					Raw[I] = Span > 1.0e-6 ? FMath::Lerp(AnchorHeights[K], AnchorHeights[K + 1], (Along[I] - Along[Anchors[K]]) / Span) : AnchorHeights[K];
+				}
+			}
 		}
 		// 40m の移動平均（道のりで ±20m の点の平均）。
 		TArray<double> Smooth;

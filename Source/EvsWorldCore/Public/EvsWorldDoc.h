@@ -206,6 +206,8 @@ struct EVSWORLDCORE_API FEvsConnectionDef
 	UPROPERTY() TArray<FVector2D> Waypoints;
 	UPROPERTY() bool HasBridgeAt = false;
 	UPROPERTY() FVector2D BridgeAt = FVector2D::ZeroVector;
+	// 山道（DEC-331）：真なら、通れない勾配の判定を「1 回の移動の向きの勾配」で行い、急な面を斜めに横切って折り返しながら登る。道の幅だけが平らな棚になる。JSON のキーは "trail"。偽のときは書かない。
+	UPROPERTY() bool Trail = false;
 };
 
 USTRUCT()

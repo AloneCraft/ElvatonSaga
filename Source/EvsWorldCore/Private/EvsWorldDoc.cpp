@@ -68,6 +68,11 @@ namespace
 		{
 			Object->RemoveField(TEXT("riverCrossings"));
 		}
+		bool bTrailValue = false;
+		if (Object->TryGetBoolField(TEXT("trail"), bTrailValue) && !bTrailValue)
+		{
+			Object->RemoveField(TEXT("trail"));
+		}
 		double TerracesValue = 0.0;
 		if (Object->TryGetNumberField(TEXT("terraces"), TerracesValue) && TerracesValue == 0.0)
 		{
@@ -551,9 +556,10 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			OutErrors.Add(FString::Printf(TEXT("同じ町の組の接続が重複しています: %s"), *Connection.Id));
 		}
-		if (Connection.Waypoints.Num() > 8)
+		const int32 MaxWaypoints = Connection.Trail ? 256 : 8;	// 山道は折り返しの折れ点が多い（DEC-331）
+		if (Connection.Waypoints.Num() > MaxWaypoints)
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s の waypoints は 8 点までです"), *Connection.Id));
+			OutErrors.Add(FString::Printf(TEXT("%s の waypoints は %d 点までです"), *Connection.Id, MaxWaypoints));
 		}
 	}
 	TSet<FString> RiverIds;

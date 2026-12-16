@@ -413,6 +413,31 @@ bool EvsWorldEdit::AddConnection(FEvsWorldDoc& Doc, const FString& FromTown, con
 	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::AddConnection(Work, FromTown, ToTown, OutConnectionId, OutError); });
 }
 
+bool EvsWorldEdit::AddTrail(FEvsWorldDoc& Doc, const FString& FromTown, const FString& ToTown, const TArray<FVector2D>& Waypoints, FString& OutConnectionId, FString& OutError)
+{
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		if (!EvsWorldEditImpl::AddConnection(Work, FromTown, ToTown, OutConnectionId, OutError))
+		{
+			return false;
+		}
+		FEvsConnectionDef* Added = Work.Roads.Connections.FindByPredicate([&OutConnectionId](const FEvsConnectionDef& C) { return C.Id == OutConnectionId; });
+		if (!Added)
+		{
+			OutError = TEXT("足した接続が見つかりません");
+			return false;
+		}
+		Added->Trail = true;
+		Added->WidthM = 10.0;	// 山道は、急な面を削った棚の幅を広くとる（歩行格子が 1 升目縮めるので、狭いと切り立った土手の脇で途切れる）。【仮】
+		Added->Waypoints.Reset();
+		for (const FVector2D& Point : Waypoints)
+		{
+			Added->Waypoints.Add(EvsWorldDocOps::QuantizePoint(Point));
+		}
+		return true;
+	});
+}
+
 bool EvsWorldEdit::RemoveConnection(FEvsWorldDoc& Doc, const FString& ConnectionId, FString& OutError)
 {
 	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work) { return EvsWorldEditImpl::RemoveConnection(Work, ConnectionId, OutError); });

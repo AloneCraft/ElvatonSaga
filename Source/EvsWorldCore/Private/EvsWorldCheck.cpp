@@ -23,6 +23,7 @@ namespace EvsWorldCheckImpl
 	constexpr double AccessWidthMinM = 2.0;			// 入口から街路までに必要な幅
 	constexpr double RoadSlopeImpassable = 0.20;	// 通れない勾配
 	constexpr double RoadProfileSlopeMax = 0.15;	// 縦断勾配の上限
+	constexpr double TrailProfileSlopeMax = 0.22;	// 山道の縦断勾配の上限（急な山の面を折り返しが重ならずに登るため。DEC-331）
 	constexpr double RoadOtherTownMarginM = 50.0;	// 他の町の半径に足す幅
 	constexpr double RoadWorldEdgeM = 16.0;			// 世界の端から通れない幅
 	constexpr double RoadSampleStepM = 4.0;			// 中心線の点の間隔
@@ -964,9 +965,9 @@ namespace EvsWorldCheckImpl
 			TSet<int64> SeenCells;
 			for (int32 I = 0; I < Count; ++I)
 			{
-				if (Bridged[I])
+				if (Bridged[I] || (Connection && Connection->Trail))
 				{
-					continue;
+					continue;	// 山道は、通れない升目を升目ごとの勾配では見ない（移動の向きの勾配で探索し、縦断で見る。DEC-331）
 				}
 				// 門の前後 48m は、経路探索も勾配で止めない（縦断の取り付けが受け持つ。DEC-158）。
 				if (Strip.PointsM.Num() > 0 && (FVector2D::Distance(Samples[I], Strip.PointsM[0]) <= EvsWorldGen::RouteGateAttachM || FVector2D::Distance(Samples[I], Strip.PointsM.Last()) <= EvsWorldGen::RouteGateAttachM))
@@ -1034,10 +1035,11 @@ namespace EvsWorldCheckImpl
 						WorstAt = Strip.PointsM[I];
 					}
 				}
-				if (Worst > RoadProfileSlopeMax)
+				const double SlopeMax = (Connection && Connection->Trail) ? TrailProfileSlopeMax : RoadProfileSlopeMax;
+				if (Worst > SlopeMax)
 				{
 					AddIssue(Out, TEXT("CHK-07"), SlopeSeverity, Strip.OwnerId, {},
-						FString::Printf(TEXT("街道 %s の縦断勾配が %.0f%% で、上限 %.0f%% を超えています"), *Strip.OwnerId, Worst * 100.0, RoadProfileSlopeMax * 100.0), &WorstAt);
+						FString::Printf(TEXT("街道 %s の縦断勾配が %.0f%% で、上限 %.0f%% を超えています"), *Strip.OwnerId, Worst * 100.0, SlopeMax * 100.0), &WorstAt);
 				}
 			}
 			else
@@ -1458,9 +1460,66 @@ namespace EvsWorldCheckImpl
 			TArray<FString> Related;
 			if (From) { Related.Add(From->Id); }
 			if (To) { Related.Add(To->Id); }
+			// 街道の中心線を門から順にたどり、最初に歩いて行けなくなる点を示す（途切れた場所）。
+			FString BreakNote;
+			FVector2D BreakAt = FVector2D::ZeroVector;
+			bool bBreak = false;
+			if (const FEvsGenStrip* Strip = Ctx.Plan.Highways.FindByPredicate([&ConnectionId](const FEvsGenStrip& S) { return S.OwnerId == ConnectionId; }))
+			{
+				for (int32 I = 1; I < Strip->PointsM.Num() && !bBreak; ++I)
+				{
+					if (!Grid.Reachable(Strip->PointsM[0], Strip->PointsM[I]))
+					{
+						bBreak = true;
+						BreakAt = Strip->PointsM[I];
+						BreakNote = FString::Printf(TEXT("。街道の中心線は、門から %d 番目の点（X=%.0f, Y=%.0f）で歩いて行けなくなります（%s）"), I, BreakAt.X, BreakAt.Y,
+							Grid.IsWalkable(BreakAt) ? TEXT("その升目は歩けるが、手前とつながらない") : TEXT("その升目が歩けない"));
+						BreakNote += FString::Printf(TEXT("。そこの地面の高さ：中心 %.2f、+X %.2f、-X %.2f、+Y %.2f、-Y %.2f"), Final.HeightM(BreakAt.X, BreakAt.Y),
+							Final.HeightM(BreakAt.X + 1.0, BreakAt.Y), Final.HeightM(BreakAt.X - 1.0, BreakAt.Y), Final.HeightM(BreakAt.X, BreakAt.Y + 1.0), Final.HeightM(BreakAt.X, BreakAt.Y - 1.0));
+						BreakNote += FString::Printf(TEXT("。街道の幅 %.1f、点 %d=(%.1f,%.1f) %d=(%.1f,%.1f) %d=(%.1f,%.1f) 縦断の高さ %.2f"), Strip->WidthM, I - 1, Strip->PointsM[I - 1].X, Strip->PointsM[I - 1].Y, I, BreakAt.X, BreakAt.Y,
+							FMath::Min(I + 1, Strip->PointsM.Num() - 1), Strip->PointsM[FMath::Min(I + 1, Strip->PointsM.Num() - 1)].X, Strip->PointsM[FMath::Min(I + 1, Strip->PointsM.Num() - 1)].Y, Strip->ProfileM.IsValidIndex(I) ? Strip->ProfileM[I] : -1.0);
+						{
+							const FVector2D Q(BreakAt.X + 4.0, BreakAt.Y);
+							for (const FEvsGenStrip& Other : Ctx.Plan.Highways)
+							{
+								double BestD = 1e9;
+								double BestP = 0.0;
+								for (int32 K = 0; K + 1 < Other.PointsM.Num(); ++K)
+								{
+									const FVector2D A2 = Other.PointsM[K];
+									const FVector2D AB2 = Other.PointsM[K + 1] - A2;
+									const double L2 = AB2.SizeSquared();
+									const double T2 = L2 > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Q - A2, AB2) / L2, 0.0, 1.0) : 0.0;
+									const double D2 = FVector2D::Distance(Q, A2 + AB2 * T2);
+									if (D2 < BestD) { BestD = D2; BestP = FMath::Lerp(Other.ProfileM[K], Other.ProfileM[K + 1], T2); }
+								}
+								if (BestD < 40.0)
+								{
+									BreakNote += FString::Printf(TEXT("。近い街道 %s：距離 %.1f、幅 %.1f、縦断 %.2f"), *Other.OwnerId, BestD, Other.WidthM, BestP);
+								}
+							}
+							for (const FEvsGenTownPad& PadX : Ctx.Plan.Pads)
+							{
+								BreakNote += FString::Printf(TEXT("。町 %s の中心までの距離 %.1f、半径 %.1f"), *PadX.TownId, FVector2D::Distance(Q, PadX.CenterM), PadX.RadiusM);
+							}
+						}
+						for (int32 DY = -6; DY <= 6; DY += 2)
+						{
+							BreakNote += TEXT("\n");
+							for (int32 DX = -8; DX <= 8; DX += 2)
+							{
+								BreakNote += FString::Printf(TEXT("%.1f "), Final.HeightM(BreakAt.X + DX, BreakAt.Y + DY));
+							}
+						}
+						BreakNote += FString::Printf(TEXT("。升目の印：中心 %d、+X %d、-X %d、+Y %d、-Y %d"), Grid.FlagsAtCell(FMath::FloorToInt32(BreakAt.X), FMath::FloorToInt32(BreakAt.Y)),
+							Grid.FlagsAtCell(FMath::FloorToInt32(BreakAt.X) + 1, FMath::FloorToInt32(BreakAt.Y)), Grid.FlagsAtCell(FMath::FloorToInt32(BreakAt.X) - 1, FMath::FloorToInt32(BreakAt.Y)),
+							Grid.FlagsAtCell(FMath::FloorToInt32(BreakAt.X), FMath::FloorToInt32(BreakAt.Y) + 1), Grid.FlagsAtCell(FMath::FloorToInt32(BreakAt.X), FMath::FloorToInt32(BreakAt.Y) - 1));
+					}
+				}
+			}
 			AddIssue(Out, TEXT("CHK-09"), EEvsCheckSeverity::Error, ConnectionId, Related,
-				FString::Printf(TEXT("接続 %s：町「%s」と町「%s」の間を歩いて行き来できません（歩行格子で到達できない）"), *ConnectionId,
-					From ? *From->Name : TEXT("?"), To ? *To->Name : TEXT("?")), From ? &From->Center : nullptr);
+				FString::Printf(TEXT("接続 %s：町「%s」と町「%s」の間を歩いて行き来できません（歩行格子で到達できない）%s"), *ConnectionId,
+					From ? *From->Name : TEXT("?"), To ? *To->Name : TEXT("?"), *BreakNote), bBreak ? &BreakAt : (From ? &From->Center : nullptr));
 		}
 		// ② 各建物の扉から、その町の広場。
 		for (const FString& BuildingId : EvsWalkGrid::FindUnreachableRooms(Doc, Grid))

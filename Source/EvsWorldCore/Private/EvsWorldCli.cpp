@@ -178,6 +178,23 @@ namespace
 			if (!Op->TryGetNumberField(TEXT("count"), Count)) { OutError = TEXT("count（0 か 2〜6）がありません"); return false; }
 			return EvsWorldEdit::SetTerraces(Doc, Id, static_cast<int32>(Count), OutError);
 		}
+		if (Kind == TEXT("addTrail"))
+		{
+			TArray<FVector2D> Points;
+			const TArray<TSharedPtr<FJsonValue>>* Raw = nullptr;
+			if (Op->TryGetArrayField(TEXT("waypoints"), Raw))
+			{
+				for (const TSharedPtr<FJsonValue>& Item : *Raw)
+				{
+					const TArray<TSharedPtr<FJsonValue>>* Pair = nullptr;
+					if (Item.IsValid() && Item->TryGetArray(Pair) && Pair->Num() == 2)
+					{
+						Points.Add(FVector2D((*Pair)[0]->AsNumber(), (*Pair)[1]->AsNumber()));
+					}
+				}
+			}
+			return EvsWorldEdit::AddTrail(Doc, Str(TEXT("from")), Str(TEXT("to")), Points, Ignored, OutError);
+		}
 		if (Kind == TEXT("addBuilding"))
 		{
 			EEvsBuildingType Type;

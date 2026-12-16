@@ -45,6 +45,7 @@ struct FEvsGenStrip
 	double WidthM = 5.0;
 	TArray<FVector2D> PointsM;
 	TArray<double> ProfileM;	// 街道だけ：各点の縦断の高さ［m］（PointsM と同じ数）。街路は空
+	bool bTrail = false;		// 山道（接続の trail）。急な曲がりの内側で段ができないよう、地面の高さを近い線分の縦断をなだらかに混ぜてならす（DEC-331）
 };
 
 struct FEvsGenBuilding
@@ -244,6 +245,8 @@ namespace EvsWorldGen
 	inline constexpr double RoadProfileWindowM = 40.0;		// 縦断の移動平均の幅
 	inline constexpr double RoadApproachM = 30.0;			// 固定した点（橋・門）の前後で取り付ける長さ
 	inline constexpr double RoadApproachSlope = 0.12;		// 取り付けの勾配の上限
+	inline constexpr int32 TrailBlendSegments = 10;			// 山道：混ぜる線分の範囲（いちばん近い線分から前後に何本まで。道の点は約 4m おき）
+	inline constexpr double TrailBlendM = 8.0;				// 山道：近い線分の縦断を混ぜる幅（最も近い線分より何 m 遠い線分まで混ぜるか）
 	inline constexpr double RoadProfileConeSlope = 0.14;	// 取り付けの外で、固定した点から離れるときの勾配の上限（上限 15% に余裕を残す）
 	inline constexpr double RoadShoulderM = 1.0;			// 幅/2 の外で縦断の高さにする幅
 	inline constexpr double RoadBlendM = 8.0;				// その外で前段の高さへ戻す幅
