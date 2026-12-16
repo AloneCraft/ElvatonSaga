@@ -101,6 +101,9 @@ namespace EvsWorldEdit
 	// 町の門を付け直す（03 の G4「門」。DEC-152）：門（固定の門も）と、保存された街路・自動の建物を捨て、補完に作り直させる。
 	// 新しい門は相手の町への方位に向く。手置き・世界固定の建物は残す。
 	EVSWORLDCORE_API bool ResetGates(FEvsWorldDoc& Doc, const FString& TownId, FString& OutError);
+	// 町の段の数（terraces）を変える。0 は普通の町、2〜6 は段々の町。今と同じ値は断る。
+	// 地面と街路の並びが変わるので、門・街路・自動の建物を ResetGates と同じように捨て、補完に作り直させる。手置き・世界固定の建物は残す。
+	EVSWORLDCORE_API bool SetTerraces(FEvsWorldDoc& Doc, const FString& TownId, int32 Count, FString& OutError);
 	// 世界の種を変える（04「編集操作の一覧」。全再生成）。今と同じ値や 0 以下は断る。
 	EVSWORLDCORE_API bool SetWorldSeed(FEvsWorldDoc& Doc, int64 NewSeed, FString& OutError);
 

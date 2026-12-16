@@ -248,7 +248,7 @@ namespace EvsWorldFixImpl
 				}
 				Probe.Center = C;
 				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
-				if (Pad.MeanSlope > SiteMeanSlopeMax || Pad.MaxCutFillM > SiteCutFillMaxM)
+				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > SiteCutFillMaxM || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
 				{
 					continue;
 				}
@@ -388,7 +388,7 @@ namespace EvsWorldFixImpl
 				}
 				Probe.Center = C;
 				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
-				if (Pad.MeanSlope > SiteMeanSlopeMax || Pad.MaxCutFillM > SiteCutFillMaxM)
+				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > SiteCutFillMaxM || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
 				{
 					continue;
 				}

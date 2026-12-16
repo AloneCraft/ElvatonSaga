@@ -141,7 +141,8 @@ namespace
 	bool EvsDirtySame(const FEvsGenTownPad& A, const FEvsGenTownPad& B)
 	{
 		return A.TownId == B.TownId && EvsDirtyNearV(A.CenterM, B.CenterM) && EvsDirtyNear(A.RadiusM, B.RadiusM)
-			&& EvsDirtyNear(A.HeightM, B.HeightM) && EvsDirtyNear(A.SlopeX, B.SlopeX, 1e-6) && EvsDirtyNear(A.SlopeY, B.SlopeY, 1e-6);
+			&& EvsDirtyNear(A.HeightM, B.HeightM) && EvsDirtyNear(A.SlopeX, B.SlopeX, 1e-6) && EvsDirtyNear(A.SlopeY, B.SlopeY, 1e-6)
+			&& A.TerraceCount == B.TerraceCount && (A.TerraceCount < 2 || (EvsDirtyNearV(A.TerraceDir, B.TerraceDir) && EvsDirtyNearValues(A.TerraceHeightsM, B.TerraceHeightsM)));
 	}
 
 	bool EvsDirtySame(const FEvsGenStrip& A, const FEvsGenStrip& B)

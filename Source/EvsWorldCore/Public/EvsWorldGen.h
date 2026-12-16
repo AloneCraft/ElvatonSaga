@@ -24,8 +24,17 @@ struct FEvsGenTownPad
 	double MeanSlope = 0.0;		// 標本での基本地形の勾配の平均（CHK-03）
 	TArray<FString> RiverCrossings;	// 町を横切る川の ID（町の riverCrossings）。町のならしのあとで、もう一度掘る（DEC-322）
 
+	// 段々の町（町の terraces が 2 以上）。0 なら普通の町で、以下は使わない。
+	int32 TerraceCount = 0;
+	FVector2D TerraceDir = FVector2D(1.0, 0.0);	// 登る向き（世界座標の単位ベクトル）
+	TArray<double> TerraceHeightsM;				// 段ごとの高さ（低い方から。TerraceCount 個）
+	double MaxTerraceWallM = 0.0;				// 隣り合う段の高さの差の最大
+
 	// 基準面の、地点 P での高さ。
 	double PlaneHeightAt(const FVector2D& P) const { return HeightM + SlopeX * (P.X - CenterM.X) + SlopeY * (P.Y - CenterM.Y); }
+
+	// 実際に町がならす地面の高さ。普通の町は基準面と同じ。段々の町は、階段の道（ゆるい坂）と、平らな段と、段の間の急な壁。
+	double GroundHeightAt(const FVector2D& P) const;
 };
 
 // 帯（街路・街道）。点は世界座標［m］。
@@ -187,6 +196,11 @@ namespace EvsWorldGen
 	inline constexpr double PadBlendM = 40.0;		// 基準面から元の高さへ戻す幅（半径の外）
 	inline constexpr double PadSampleStepM = 8.0;	// 基準面の標本の間隔
 	inline constexpr double PadPlaneSlopeMax = 0.04;	// 基準面の傾きの上限
+	// 段々の町（terraces）。
+	inline constexpr double StairLaneHalfWidthM = 4.0;	// 階段の道（登る向きの中央の帯）の半幅。この中は段をつなぐ坂になる。【仮】
+	inline constexpr double TerraceWallBlendM = 1.5;	// 段の境目で、隣の段の高さへ移る幅（急な壁になる）。【仮】
+	inline constexpr double TerraceWallMaxM = 14.0;		// 隣り合う段の高さの差の上限（CHK-03）。【仮】
+	inline constexpr double TerraceKeepoutM = 3.0;		// 建物を、段の境目と階段の道から離す距離。【仮】
 	// 建物の段（G5）。
 	inline constexpr double BuildingPadMarginM = 1.0;	// 底面の周りの水平な幅
 	inline constexpr double BuildingPadBlendM = 3.0;	// 段の外で町のならしへ戻す幅
@@ -216,6 +230,13 @@ namespace EvsWorldGen
 	inline constexpr double RoadProfileConeSlope = 0.14;	// 取り付けの外で、固定した点から離れるときの勾配の上限（上限 15% に余裕を残す）
 	inline constexpr double RoadShoulderM = 1.0;			// 幅/2 の外で縦断の高さにする幅
 	inline constexpr double RoadBlendM = 8.0;				// その外で前段の高さへ戻す幅
+
+	// 段々の町の、段 K（低い方から 0）の横道の中心線の位置 u（登る向きの座標。町の中心が 0）。
+	// 段の下端の壁（u = -R + K × 段の幅）から TerraceKeepoutM 離し、街路の幅の半分だけ内側に入れる。建物は坂の上側に並ぶ。
+	inline double TerraceCrossStreetU(double RadiusM, int32 Count, int32 K)
+	{
+		return -RadiusM + K * (2.0 * RadiusM / Count) + TerraceKeepoutM + SubStreetWidthM * 0.5;
+	}
 
 	// 点 P が橋の上か（橋の線へ下ろした足が両端の間にあり、線から 幅/2 + 1m 以内）。縦断・検査・高さの層で同じ判定を使う。
 	EVSWORLDCORE_API bool IsOnBridge(const FEvsGenBridge& Bridge, const FVector2D& P);

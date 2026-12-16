@@ -172,6 +172,12 @@ namespace
 		if (Kind == TEXT("removeTown")) { TArray<FString> Removed; return EvsWorldEdit::RemoveTown(Doc, Id, Removed, OutError); }
 		if (Kind == TEXT("relayoutTown")) { return EvsWorldEdit::RelayoutTown(Doc, Id, OutError); }
 		if (Kind == TEXT("resetGates")) { return EvsWorldEdit::ResetGates(Doc, Id, OutError); }
+		if (Kind == TEXT("setTerraces"))
+		{
+			double Count = 0.0;
+			if (!Op->TryGetNumberField(TEXT("count"), Count)) { OutError = TEXT("count（0 か 2〜6）がありません"); return false; }
+			return EvsWorldEdit::SetTerraces(Doc, Id, static_cast<int32>(Count), OutError);
+		}
 		if (Kind == TEXT("addBuilding"))
 		{
 			EEvsBuildingType Type;

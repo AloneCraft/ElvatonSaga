@@ -68,6 +68,11 @@ namespace
 		{
 			Object->RemoveField(TEXT("riverCrossings"));
 		}
+		double TerracesValue = 0.0;
+		if (Object->TryGetNumberField(TEXT("terraces"), TerracesValue) && TerracesValue == 0.0)
+		{
+			Object->RemoveField(TEXT("terraces"));
+		}
 		bool bClosedValue = false;
 		if (Object->TryGetBoolField(TEXT("closed"), bClosedValue) && !bClosedValue)
 		{
@@ -456,6 +461,10 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 			{
 				OutErrors.Add(FString::Printf(TEXT("%s の riverCrossings に、存在しない川があります: %s"), *Town.Id, *CrossingId));
 			}
+		}
+		if (Town.Terraces != 0 && (Town.Terraces < 2 || Town.Terraces > 6))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の terraces は 0 か 2〜6 です: %d"), *Town.Id, Town.Terraces));
 		}
 		int32 QuotaTotal = 0;
 		for (const TPair<FString, int32>& Quota : Town.BuildingQuota)

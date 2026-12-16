@@ -189,6 +189,9 @@ struct EVSWORLDCORE_API FEvsTownDef
 	// 町を横切ってよい川の ID。ここにある川は、町と川の距離の検査（CHK-03）を出さず、自動の建物は川の中心線から（川幅の半分 + 4m）以内に置かない。
 	// JSON のキーは "riverCrossings"。空なら書かない
 	UPROPERTY() TArray<FString> RiverCrossings;
+	// 段々の町（山の城など）の段の数。0 は普通の町。2 から 6。町の地面が、登る向きに並ぶ平らな段と、中央の階段の道になる。
+	// JSON のキーは "terraces"。0 なら書かない
+	UPROPERTY() int32 Terraces = 0;
 };
 
 USTRUCT()

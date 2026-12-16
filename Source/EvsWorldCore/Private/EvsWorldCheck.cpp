@@ -464,7 +464,13 @@ namespace EvsWorldCheckImpl
 			// 基準面（G3）は計画が作ったものを読む（同じ計算を 2 か所に持たない）。
 			const FEvsGenTownPad* Pad = Ctx.Plan.Pads.FindByPredicate([&Town](const FEvsGenTownPad& P) { return P.TownId == Town.Id; });
 			const FEvsGenTownPad Fitted = Pad ? *Pad : EvsWorldGen::FitTownPad(Ctx.Base, Town);
-			if (Fitted.MeanSlope > SiteMeanSlopeMax)
+			const bool bTerraced = Fitted.TerraceCount >= 2;	// 段々の町は、平均勾配ではなく段の壁の高さで見る
+			if (bTerraced && Fitted.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
+			{
+				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
+					FString::Printf(TEXT("町「%s」の段の壁が最大 %.1fm で、上限 %.0fm を超えています"), *Town.Name, Fitted.MaxTerraceWallM, EvsWorldGen::TerraceWallMaxM), &C);
+			}
+			if (!bTerraced && Fitted.MeanSlope > SiteMeanSlopeMax)
 			{
 				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
 					FString::Printf(TEXT("町「%s」の土地の平均勾配が %.1f%% で、上限 %.0f%% を超えています"), *Town.Name, Fitted.MeanSlope * 100.0, SiteMeanSlopeMax * 100.0), &C);

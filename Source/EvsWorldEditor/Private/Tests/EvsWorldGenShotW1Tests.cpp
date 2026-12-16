@@ -356,6 +356,17 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		AddWarning(TEXT("サイナス城下（TWN-000801）が無いので、川の画像を省いた"));
 	}
 
+	// (g) 南東の山の中の段々のラゴン城（DEC-330）。段と壁と坂の道が見えるよう、2 方向の斜め上から。
+	if (const FEvsTownDef* Ragon = Doc.FindTown(TEXT("TWN-001602")))
+	{
+		Views.Add(ObliqueView(TEXT("W1_RagonCastle"), TargetCm(Ragon->Center, 0.0), 230.0, 35.0, 135.0, 60.0f));
+		Views.Add(ObliqueView(TEXT("W1_RagonCastleBack"), TargetCm(Ragon->Center, 0.0), 230.0, 35.0, 315.0, 60.0f));
+	}
+	else
+	{
+		AddWarning(TEXT("ラゴン城（TWN-001602）が無いので、段々の城の画像を省いた"));
+	}
+
 	// 5. 撮って、画像ができて、真っ黒・真っ白でないことを確かめる。
 	for (const FShotView& View : Views)
 	{

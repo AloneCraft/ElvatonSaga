@@ -12,6 +12,22 @@ namespace
 		return T * T * (3.0 - 2.0 * T);
 	}
 
+	// 段々の町の基準面の、ハッシュに入れる文。段々でない町は空（既存の世界のハッシュを変えないため）。
+	FString TerraceHashText(const FEvsGenTownPad& Pad)
+	{
+		if (Pad.TerraceCount < 2)
+		{
+			return FString();
+		}
+		auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };
+		FString Text = FString::Printf(TEXT("T|%d|%lld|%lld"), Pad.TerraceCount, Mm(Pad.TerraceDir.X * 1000.0), Mm(Pad.TerraceDir.Y * 1000.0));
+		for (const double Height : Pad.TerraceHeightsM)
+		{
+			Text += FString::Printf(TEXT("|%lld"), Mm(Height));
+		}
+		return Text + TEXT("\n");
+	}
+
 	// 町座標の点を世界座標へ。
 	TArray<FVector2D> ToWorld(const FEvsTownDef& Town, const TArray<FVector2D>& LocalPoints)
 	{
@@ -667,7 +683,7 @@ double FEvsGenTerrain::HeightBeforeBuildingPads(double X, double Y) const
 			continue;
 		}
 		const double Weight = 1.0 - SmoothStep01((Distance - Flat) / EvsWorldGen::PadBlendM);
-		Height = FMath::Lerp(Height, Pad.PlaneHeightAt(FVector2D(X, Y)), Weight);
+		Height = FMath::Lerp(Height, Pad.GroundHeightAt(FVector2D(X, Y)), Weight);
 	}
 	// 町を横切る川（riverCrossings）は、町のならしで埋まらないよう、ならしのあとでもう一度掘る（DEC-322）。
 	// 川の水面は計画を作るときに町の基準面より 1.0m 低くそろえてあるので、岸は盛り上がらない。
@@ -766,6 +782,33 @@ namespace
 	{
 		return 0.5 * FMath::Sqrt(SizeM.X * SizeM.X + SizeM.Y * SizeM.Y) + 1.5;
 	}
+
+	// 段々の町で、町座標の点 LocalP を中心とする半径 Radius の円が、段の境目（壁）か階段の道の近く（TerraceKeepoutM 以内）にかかるか。
+	// 普通の町は常に false。EvsTownLayout の CanPlace と同じ規則（円で控えめに見る）。
+	bool TerraceBlocks(const FEvsGenPlan& Plan, const FEvsTownDef& Town, const FVector2D& LocalP, double Radius)
+	{
+		const FEvsGenTownPad* Pad = Plan.Pads.FindByPredicate([&Town](const FEvsGenTownPad& P) { return P.TownId == Town.Id; });
+		if (!Pad || Pad->TerraceCount < 2)
+		{
+			return false;
+		}
+		const double Rad = FMath::DegreesToRadians(Town.YawDeg);
+		const double Cs = FMath::Cos(Rad);
+		const double Sn = FMath::Sin(Rad);
+		const FVector2D Axis = FVector2D(Pad->TerraceDir.X * Cs + Pad->TerraceDir.Y * Sn, -Pad->TerraceDir.X * Sn + Pad->TerraceDir.Y * Cs);
+		const FVector2D Perp(-Axis.Y, Axis.X);
+		const double U = FVector2D::DotProduct(LocalP, Axis);
+		const double V = FVector2D::DotProduct(LocalP, Perp);
+		const double Width = 2.0 * Town.RadiusM / Pad->TerraceCount;
+		for (int32 J = 1; J < Pad->TerraceCount; ++J)
+		{
+			if (FMath::Abs(U - (-Town.RadiusM + J * Width)) < Radius + EvsWorldGen::TerraceKeepoutM)
+			{
+				return true;
+			}
+		}
+		return FMath::Abs(V) < Radius + EvsWorldGen::StairLaneHalfWidthM + EvsWorldGen::TerraceKeepoutM;
+	}
 }
 
 bool EvsWorldGen::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, EEvsBuildingType Type, FVector2D& OutLocalPos)
@@ -808,7 +851,7 @@ bool EvsWorldGen::FindFreeSpot(const FEvsWorldDoc& Doc, const FString& TownId, E
 		{
 			continue;
 		}
-		bool bFree = true;
+		bool bFree = !TerraceBlocks(Plan, *Town, P, Radius);
 		for (const TPair<TArray<FVector2D>, double>& Street : Streets)
 		{
 			for (int32 I = 1; I < Street.Key.Num() && bFree; ++I)
@@ -853,6 +896,11 @@ bool EvsWorldGen::CheckManualBuilding(const FEvsWorldDoc& Doc, const FString& Bu
 	if (P.Size() + Radius > Town->RadiusM)
 	{
 		OutError = FString::Printf(TEXT("町「%s」の範囲（半径 %.0fm）からはみ出します"), *Town->Name, Town->RadiusM);
+		return false;
+	}
+	if (TerraceBlocks(Plan, *Town, P, Radius))
+	{
+		OutError = TEXT("段の境目か階段の道に近すぎます（境目と階段の道の縁から 3m 以上、建物の大きさの分だけ離してください）");
 		return false;
 	}
 	for (const FEvsGenStrip& Strip : Plan.Streets)
@@ -1769,7 +1817,7 @@ namespace
 		auto PadHeight = [&Plan](const FString& TownId, const FVector2D& At, double Fallback)
 		{
 			const FEvsGenTownPad* Pad = Plan.Pads.FindByPredicate([&TownId](const FEvsGenTownPad& P) { return P.TownId == TownId; });
-			return Pad ? Pad->PlaneHeightAt(At) : Fallback;
+			return Pad ? Pad->GroundHeightAt(At) : Fallback;
 		};
 		if (Connection)
 		{
@@ -1839,6 +1887,63 @@ bool EvsWorldGen::IsOnBridge(const FEvsGenBridge& Bridge, const FVector2D& P)
 	return T >= -1.0e-6 && T <= 1.0 + 1.0e-6 && FVector2D::Distance(P, Bridge.StartM + Seg * FMath::Clamp(T, 0.0, 1.0)) <= Bridge.WidthM * 0.5 + 1.0;
 }
 
+double FEvsGenTownPad::GroundHeightAt(const FVector2D& P) const
+{
+	if (TerraceCount < 2 || TerraceHeightsM.Num() != TerraceCount)
+	{
+		return PlaneHeightAt(P);
+	}
+	const FVector2D Rel = P - CenterM;
+	const double U = FVector2D::DotProduct(Rel, TerraceDir);
+	const double V = Rel.X * -TerraceDir.Y + Rel.Y * TerraceDir.X;	// 登る向きに直角な座標
+	const double Width = 2.0 * RadiusM / TerraceCount;
+	const double FromStart = U + RadiusM;
+
+	// 平らな段の高さ（境目の前後 TerraceWallBlendM の間だけ、隣の段へ移る）。
+	double Flat = 0.0;
+	{
+		const int32 Band = FMath::Clamp(FMath::FloorToInt32(FromStart / Width), 0, TerraceCount - 1);
+		Flat = TerraceHeightsM[Band];
+		const double Half = 0.5 * EvsWorldGen::TerraceWallBlendM;
+		for (int32 J = 1; J < TerraceCount; ++J)
+		{
+			const double Boundary = J * Width;
+			if (FMath::Abs(FromStart - Boundary) < Half)
+			{
+				Flat = FMath::Lerp(TerraceHeightsM[J - 1], TerraceHeightsM[J], SmoothStep01((FromStart - Boundary + Half) / EvsWorldGen::TerraceWallBlendM));
+				break;
+			}
+		}
+	}
+
+	const double AbsV = FMath::Abs(V);
+	const double LaneHalf = EvsWorldGen::StairLaneHalfWidthM;
+	if (AbsV >= LaneHalf + EvsWorldGen::TerraceWallBlendM)
+	{
+		return Flat;
+	}
+
+	// 階段の道：段の中心の高さを直線でつなぐ坂（外側の中心より先は端の高さのまま）。
+	double Lane = TerraceHeightsM[0];
+	{
+		const double Pos = FromStart / Width - 0.5;	// 段の中心を整数にした位置
+		if (Pos >= TerraceCount - 1)
+		{
+			Lane = TerraceHeightsM[TerraceCount - 1];
+		}
+		else if (Pos > 0.0)
+		{
+			const int32 K = FMath::Min(FMath::FloorToInt32(Pos), TerraceCount - 2);
+			Lane = FMath::Lerp(TerraceHeightsM[K], TerraceHeightsM[K + 1], Pos - K);
+		}
+	}
+	if (AbsV <= LaneHalf)
+	{
+		return Lane;
+	}
+	return FMath::Lerp(Lane, Flat, SmoothStep01((AbsV - LaneHalf) / EvsWorldGen::TerraceWallBlendM));
+}
+
 FEvsGenTownPad EvsWorldGen::FitTownPad(const FEvsTerrainSampler& Base, const FEvsTownDef& Town)
 {
 	FEvsGenTownPad Pad;
@@ -1887,6 +1992,12 @@ FEvsGenTownPad EvsWorldGen::FitTownPad(const FEvsTerrainSampler& Base, const FEv
 	double Bx = SumXX > 0.0 ? SumXH / SumXX : 0.0;
 	double By = SumYY > 0.0 ? SumYH / SumYY : 0.0;
 	const double Tilt = FMath::Sqrt(Bx * Bx + By * By);
+	// 段々の町：切り詰める前の最小二乗の傾きの向きを、登る向きにする。
+	FVector2D TerraceDirection(1.0, 0.0);
+	if (Tilt > 1.0e-9)
+	{
+		TerraceDirection = FVector2D(Bx / Tilt, By / Tilt);
+	}
 	if (Tilt > PadPlaneSlopeMax)
 	{
 		Bx *= PadPlaneSlopeMax / Tilt;	// 向きを保って 4% に切り詰める
@@ -1901,6 +2012,74 @@ FEvsGenTownPad EvsWorldGen::FitTownPad(const FEvsTerrainSampler& Base, const FEv
 	for (const FSample& S : Samples)
 	{
 		Pad.MaxCutFillM = FMath::Max(Pad.MaxCutFillM, FMath::Abs(S.H - (Pad.HeightM + Bx * S.Dx + By * S.Dy)));
+	}
+	if (Town.Terraces >= 2)
+	{
+		const int32 Count = Town.Terraces;
+		const double Width = 2.0 * Town.RadiusM / Count;
+		TArray<TArray<double>> BandHeights;
+		BandHeights.SetNum(Count);
+		for (const FSample& S : Samples)
+		{
+			const double U = S.Dx * TerraceDirection.X + S.Dy * TerraceDirection.Y;
+			const int32 Band = FMath::Clamp(FMath::FloorToInt32((U + Town.RadiusM) / Width), 0, Count - 1);
+			BandHeights[Band].Add(S.H);
+		}
+		TArray<double> Medians;
+		TArray<bool> Valid;
+		for (TArray<double>& Band : BandHeights)
+		{
+			if (Band.Num() == 0)
+			{
+				Medians.Add(0.0);
+				Valid.Add(false);
+				continue;
+			}
+			Band.Sort();
+			const int32 BandMid = Band.Num() / 2;
+			Medians.Add((Band.Num() % 2 == 1) ? Band[BandMid] : 0.5 * (Band[BandMid - 1] + Band[BandMid]));
+			Valid.Add(true);
+		}
+		// 標本の無い段は、前後の標本のある段から直線でうめる（端なら近い方と同じ高さ）。
+		for (int32 K = 0; K < Count; ++K)
+		{
+			if (Valid[K])
+			{
+				continue;
+			}
+			int32 Lo = K - 1;
+			while (Lo >= 0 && !Valid[Lo])
+			{
+				--Lo;
+			}
+			int32 Hi = K + 1;
+			while (Hi < Count && !Valid[Hi])
+			{
+				++Hi;
+			}
+			if (Lo >= 0 && Hi < Count)
+			{
+				Medians[K] = FMath::Lerp(Medians[Lo], Medians[Hi], static_cast<double>(K - Lo) / static_cast<double>(Hi - Lo));
+			}
+			else
+			{
+				Medians[K] = Lo >= 0 ? Medians[Lo] : Medians[Hi];
+			}
+		}
+		Pad.TerraceCount = Count;
+		Pad.TerraceDir = TerraceDirection;
+		Pad.TerraceHeightsM = Medians;
+		Pad.MaxCutFillM = 0.0;
+		for (const FSample& S : Samples)
+		{
+			const double U = S.Dx * TerraceDirection.X + S.Dy * TerraceDirection.Y;
+			const int32 Band = FMath::Clamp(FMath::FloorToInt32((U + Town.RadiusM) / Width), 0, Count - 1);
+			Pad.MaxCutFillM = FMath::Max(Pad.MaxCutFillM, FMath::Abs(S.H - Medians[Band]));
+		}
+		for (int32 K = 0; K + 1 < Count; ++K)
+		{
+			Pad.MaxTerraceWallM = FMath::Max(Pad.MaxTerraceWallM, FMath::Abs(Medians[K + 1] - Medians[K]));
+		}
 	}
 	return Pad;
 }
@@ -2077,7 +2256,7 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 			Building.bHasPad = true;
 			const double DoorYaw = FMath::DegreesToRadians(Building.WorldYawDeg);
 			const FVector2D DoorOut = Building.WorldPosM + FVector2D(FMath::Cos(DoorYaw), FMath::Sin(DoorYaw)) * (Building.SizeM.X * 0.5 + EvsWorldGen::EntranceOutsideM);
-			Building.PadHeightM = Pad->PlaneHeightAt(DoorOut);
+			Building.PadHeightM = Pad->GroundHeightAt(DoorOut);
 		}
 	}
 
@@ -2304,6 +2483,7 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 	for (const FEvsGenTownPad& Pad : Plan.Pads)
 	{
 		Text += FString::Printf(TEXT("P|%s|%lld|%lld|%lld|%lld|%lld|%lld\n"), *Pad.TownId, Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM), Mm(Pad.SlopeX * 1000.0), Mm(Pad.SlopeY * 1000.0));
+		Text += TerraceHashText(Pad);
 	}
 	// 川と橋は、ある世界だけ書く（持たない世界の計画ハッシュは、川を足す前と変わらない）。
 	for (const FEvsGenRiver& River : Plan.Rivers)
@@ -2372,6 +2552,7 @@ FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& 
 		if (Touches(FBox2D(Pad.CenterM, Pad.CenterM).ExpandBy(Pad.RadiusM + PadBlendM)))
 		{
 			Text += FString::Printf(TEXT("P|%s|%lld|%lld|%lld|%lld|%lld|%lld\n"), *Pad.TownId, Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM), Mm(Pad.SlopeX * 1000.0), Mm(Pad.SlopeY * 1000.0));
+			Text += TerraceHashText(Pad);
 		}
 	}
 	auto AddStrips = [&](const TArray<FEvsGenStrip>& Strips)
@@ -2616,7 +2797,7 @@ TMap<FString, FString> EvsWorldGen::PlanHashParts(const FEvsGenPlan& Plan)
 	};
 	for (const FEvsGenTownPad& Pad : Plan.Pads)
 	{
-		Texts.FindOrAdd(TEXT("town:") + Pad.TownId) += FString::Printf(TEXT("P|%lld|%lld|%lld|%lld|%lld|%lld\n"), Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM), Mm(Pad.SlopeX * 1000.0), Mm(Pad.SlopeY * 1000.0));
+		Texts.FindOrAdd(TEXT("town:") + Pad.TownId) += FString::Printf(TEXT("P|%lld|%lld|%lld|%lld|%lld|%lld\n"), Mm(Pad.CenterM.X), Mm(Pad.CenterM.Y), Mm(Pad.RadiusM), Mm(Pad.HeightM), Mm(Pad.SlopeX * 1000.0), Mm(Pad.SlopeY * 1000.0)) + TerraceHashText(Pad);
 	}
 	for (const FEvsGenStrip& Strip : Plan.Streets)
 	{

@@ -19,6 +19,7 @@ struct FEvsLayoutGate
 // 街路。Kind は main / sub / access。
 // Key は作り直しても変わらない名前：MAIN/<門ID>、RADIAL-<n>、RING、GRID-X-<P|N><i>、GRID-Y-<P|N><i>、GRID-X-0P など、ACCESS/<建物ID>。
 // 門 ID がまだ無い門の主街路は MAIN/@<接続ID> になる。
+// 段々の町（Terraces が 2 以上）は、MAIN/<門ID>（登る向きの主街路）、MAIN-HIGH、TERRACE-<段の番号>（段ごとの横道。一番上は -P / -N の 2 本）。
 struct FEvsLayoutStreet
 {
 	FString Key;

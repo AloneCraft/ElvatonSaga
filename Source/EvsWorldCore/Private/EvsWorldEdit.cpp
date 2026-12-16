@@ -1064,6 +1064,35 @@ bool EvsWorldEdit::ResetGates(FEvsWorldDoc& Doc, const FString& TownId, FString&
 	});
 }
 
+bool EvsWorldEdit::SetTerraces(FEvsWorldDoc& Doc, const FString& TownId, int32 Count, FString& OutError)
+{
+	if (Count != 0 && (Count < 2 || Count > 6))
+	{
+		OutError = FString::Printf(TEXT("段の数は 0（普通の町）か 2〜6 です: %d"), Count);
+		return false;
+	}
+	return EvsEditOnCompleted(Doc, [&](FEvsWorldDoc& Work)
+	{
+		FEvsTownDef* Town = Work.FindTown(TownId);
+		if (!Town)
+		{
+			OutError = FString::Printf(TEXT("町 %s がありません"), *TownId);
+			return false;
+		}
+		if (Town->Terraces == Count)
+		{
+			OutError = FString::Printf(TEXT("町 %s の段の数は、もう %d です"), *TownId, Count);
+			return false;
+		}
+		// 地面の形と街路の並びが変わるので、門・街路・自動の建物を捨て、補完に作り直させる（ResetGates と同じ）。
+		Town->Terraces = Count;
+		Town->Gates.Reset();
+		Town->Streets.Reset();
+		Town->Buildings.RemoveAll([](const FEvsBuildingDef& B) { return B.Placement == EEvsPlacement::Auto; });
+		return true;
+	});
+}
+
 bool EvsWorldEdit::SetWorldSeed(FEvsWorldDoc& Doc, int64 NewSeed, FString& OutError)
 {
 	if (NewSeed <= 0)

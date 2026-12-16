@@ -48,6 +48,48 @@ namespace
 		return FMath::RadiansToDegrees(FMath::Atan2(V.Y, V.X));
 	}
 
+	// ---- 段々の町 ----
+	// 段の軸は、基本地形から求めた基準面の登る向き（FitTownPad。EvsWorldGen と同じ計算）を町座標へ直したもの。
+	// 町の地面と街路の並びが同じ軸を使うよう、配置の側でも同じ関数から引く（文書や呼び出しの形を変えずに済む）。
+	struct FEvsLayTerrace
+	{
+		int32 Count = 0;			// 段の数。0 なら普通の町
+		FVector2D Axis = FVector2D(1.0, 0.0);	// 登る向き（町座標の単位ベクトル）
+		double AxisDeg = 0.0;		// 同じ向きの角度（0 度 = 町座標の +X）
+		double R = 0.0;
+		double Width = 0.0;			// 段の幅（軸の方向）
+
+		FVector2D Perp() const { return FVector2D(-Axis.Y, Axis.X); }
+		// 段 K の中心線の、軸の上の位置 u。
+		double CenterU(int32 K) const { return -R + (K + 0.5) * Width; }
+		// 段 K の横道の中心線の位置 u（段の下端の壁から離して、段の低い端に沿う）。
+		double CrossU(int32 K) const { return EvsWorldGen::TerraceCrossStreetU(R, Count, K); }
+	};
+
+	FEvsLayTerrace EvsLayTerraceOf(const FEvsWorldDoc& Doc, const FEvsTownDef& Town)
+	{
+		FEvsLayTerrace T;
+		if (Town.Terraces < 2)
+		{
+			return T;
+		}
+		const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Doc.MakeTerrainSampler(), Town);
+		if (Pad.TerraceCount < 2)
+		{
+			return T;
+		}
+		T.Count = Pad.TerraceCount;
+		T.R = Town.RadiusM;
+		T.Width = 2.0 * Town.RadiusM / T.Count;
+		const double Rad = FMath::DegreesToRadians(Town.YawDeg);
+		// 世界の向きを町座標へ（町の向きの逆回し）。
+		const double Cs = FMath::Cos(Rad);
+		const double Sn = FMath::Sin(Rad);
+		T.Axis = FVector2D(Pad.TerraceDir.X * Cs + Pad.TerraceDir.Y * Sn, -Pad.TerraceDir.X * Sn + Pad.TerraceDir.Y * Cs).GetSafeNormal();
+		T.AxisDeg = FMath::RadiansToDegrees(FMath::Atan2(T.Axis.Y, T.Axis.X));
+		return T;
+	}
+
 	bool EvsLayParseType(const FString& Name, EEvsBuildingType& OutType)
 	{
 		static const TPair<const TCHAR*, EEvsBuildingType> Names[] = {
@@ -249,7 +291,9 @@ namespace
 		double R = 0.0;
 		bool bPlazaCircle = true;
 		double PlazaR = 0.0;
+		FVector2D PlazaC = FVector2D::ZeroVector;		// 円の広場の中心（普通は町の原点。段々の町は一番上の段の中心）
 		FEvsLayRect PlazaRect;							// 長方形の広場（軸に平行）
+		FEvsLayTerrace Terrace;							// 段々の町の軸（Count が 0 なら使わない）
 		TArray<FEvsLayStreetGeo> Streets;
 		TArray<FEvsLayRect> Built;						// 置いた建物（余白なし）
 		TArray<TArray<FVector2D>> NoBuildPolys;			// 町座標へ直した noBuilding の範囲
@@ -273,7 +317,7 @@ namespace
 			// 広場。
 			if (bPlazaCircle)
 			{
-				const FVector2D L = EvsLayToLocal(Rc, FVector2D::ZeroVector);
+				const FVector2D L = EvsLayToLocal(Rc, PlazaC);
 				const double DX = FMath::Max(FMath::Abs(L.X) - Rc.HalfF, 0.0);
 				const double DY = FMath::Max(FMath::Abs(L.Y) - Rc.HalfW, 0.0);
 				if (DX * DX + DY * DY < PlazaR * PlazaR)
@@ -317,6 +361,27 @@ namespace
 							return false;
 						}
 					}
+				}
+			}
+			// 段々の町：段の境目（壁）と階段の道から、余白つきの底面を TerraceKeepoutM 以上離す。
+			if (Terrace.Count >= 2)
+			{
+				const FVector2D PerpAxis = Terrace.Perp();
+				const double ExtentU = Rc.HalfF * FMath::Abs(FVector2D::DotProduct(Rc.AxF, Terrace.Axis)) + Rc.HalfW * FMath::Abs(FVector2D::DotProduct(Rc.AxW, Terrace.Axis));
+				const double ExtentV = Rc.HalfF * FMath::Abs(FVector2D::DotProduct(Rc.AxF, PerpAxis)) + Rc.HalfW * FMath::Abs(FVector2D::DotProduct(Rc.AxW, PerpAxis));
+				const double CenterU = FVector2D::DotProduct(Rc.C, Terrace.Axis);
+				const double CenterV = FVector2D::DotProduct(Rc.C, PerpAxis);
+				for (int32 J = 1; J < Terrace.Count; ++J)
+				{
+					const double Boundary = -Terrace.R + J * Terrace.Width;
+					if (FMath::Abs(CenterU - Boundary) < ExtentU + EvsWorldGen::TerraceKeepoutM)
+					{
+						return false;
+					}
+				}
+				if (FMath::Abs(CenterV) < ExtentV + EvsWorldGen::StairLaneHalfWidthM + EvsWorldGen::TerraceKeepoutM)
+				{
+					return false;
 				}
 			}
 			// 街路。
@@ -431,7 +496,7 @@ namespace
 				{
 					const double Ang = 2.0 * UE_DOUBLE_PI * K / Steps;
 					const FVector2D N(FMath::Cos(Ang), FMath::Sin(Ang));
-					const FVector2D Center = N * (Rp + EvsLaySetbackM + Depth * 0.5);
+					const FVector2D Center = Ctx.PlazaC + N * (Rp + EvsLaySetbackM + Depth * 0.5);
 					if (Commit(Type, Center, EvsLayAngleOf(-N), TEXT("PLAZA")))
 					{
 						return true;
@@ -632,6 +697,112 @@ namespace
 			OutOrder.Add(RingIdx);
 		}
 		OutOrder.Append(ExtraIdx);
+	}
+
+	// 段々の町：登る向きの主街路（階段の道に重なる）と、段ごとの横道。広場は一番上の段の中心。
+	// 門はすべて低い側の端にあるので、1 本目の主街路は低い端から広場の下の縁まで、2 本目以降の門は軸に直角な線で主街路へつなぐ。
+	// 横道は各段の低い端（下の壁から 3m 離れた所）に引き、建物は坂の上側に並べる。
+	// 広場は段の境目をまたがないよう、段の幅の半分より小さくする【仮】。
+	void EvsLayBuildTerraced(const FEvsTownDef& Town, const FEvsLayTerrace& Terrace, const TArray<FEvsLayoutGate>& Gates, FEvsTownLayout& Out, TArray<int32>& OutOrder)
+	{
+		const double R = Town.RadiusM;
+		const FVector2D Axis = Terrace.Axis;
+		const FVector2D Perp = Terrace.Perp();
+		const double TopU = Terrace.CenterU(Terrace.Count - 1);
+		const FVector2D PlazaCenter = Axis * TopU;
+		double Rp = FMath::Clamp(R * 0.14, 14.0, 30.0);
+		Rp = FMath::Min(Rp, Terrace.Width * 0.5 - 1.0);
+		Rp = FMath::Min(Rp, R - PlazaCenter.Size() - 1.0);
+		Rp = FMath::Max(Rp, 5.0);
+		Out.Plaza.bCircle = true;
+		Out.Plaza.RadiusM = Rp;
+		Out.Plaza.CenterLocal = PlazaCenter;
+
+		// 主街路（階段の道に重なる）：低い端 → 広場の下の縁。広場の上に 5m 以上残るなら、上の縁 → 高い端も作る。
+		TArray<int32> MainIdx;
+		{
+			FEvsLayoutStreet S;
+			const FEvsLayoutGate* First = Gates.Num() > 0 ? &Gates[0] : nullptr;
+			S.Key = First ? FString(TEXT("MAIN/")) + First->ConnectionId : FString(TEXT("MAIN"));
+			S.Kind = TEXT("main");
+			S.WidthM = EvsLayMainWidthM;
+			S.PointsLocal = { Axis * -R, Axis * (TopU - Rp) };
+			if (First)
+			{
+				S.GateId = First->GateId;
+				S.ConnectionId = First->ConnectionId;
+			}
+			MainIdx.Add(Out.Streets.Add(MoveTemp(S)));
+		}
+		if (R - (TopU + Rp) >= 5.0)
+		{
+			FEvsLayoutStreet S;
+			S.Key = TEXT("MAIN-HIGH");
+			S.Kind = TEXT("main");
+			S.WidthM = EvsLayMainWidthM;
+			S.PointsLocal = { Axis * (TopU + Rp), Axis * R };
+			MainIdx.Add(Out.Streets.Add(MoveTemp(S)));
+		}
+		// 2 本目以降の門：門から、同じ段の軸に直角な線で主街路へ。
+		for (int32 G = 1; G < Gates.Num(); ++G)
+		{
+			const FEvsLayoutGate& Gate = Gates[G];
+			const FVector2D GatePos = EvsLayDir(Gate.AngleDeg) * R;
+			const double U = FVector2D::DotProduct(GatePos, Axis);
+			FEvsLayoutStreet S;
+			S.Key = FString(TEXT("MAIN/")) + Gate.ConnectionId;
+			S.Kind = TEXT("main");
+			S.WidthM = EvsLayMainWidthM;
+			S.PointsLocal = { GatePos, Axis * U };
+			S.GateId = Gate.GateId;
+			S.ConnectionId = Gate.ConnectionId;
+			MainIdx.Add(Out.Streets.Add(MoveTemp(S)));
+		}
+
+		// 段ごとの横道：各段の低い端（下の壁）に沿って、壁から TerraceKeepoutM 離して引く（中心線 u = 段の下端 + 3m + 幅/2）。
+		// 建物は坂の上側（次の壁を背にする側）だけに並ぶ。下側は壁の keep-out で置けない。段の中心線に引くと、両側とも壁の keep-out で
+		// 奥行きが足りず、1 棟も置けなかった。横道は主街路と端点を共有しなくてよい（置き場の判定も入口の判定も、街路との距離だけで見る）。
+		// 一番上の段は、広場の円をよけて、広場の縁の外から弦の端までを、左右の 2 本にする。
+		TArray<int32> CrossIdx;
+		for (int32 K = Terrace.Count - 1; K >= 0; --K)
+		{
+			const double U = Terrace.CrossU(K);
+			const double Half = FMath::Sqrt(FMath::Max(R * R - U * U, 0.0)) - 4.0;
+			if (Half < 3.0)
+			{
+				continue;
+			}
+			if (K == Terrace.Count - 1)
+			{
+				// 広場の円と、横道の幅（±SubWidth/2）がいちばん近づく所の弦の半分。その外から始める。
+				const double NearU = FMath::Max(FMath::Abs(TopU - U) - EvsLaySubWidthM * 0.5, 0.0);
+				const double Start = (NearU < Rp ? FMath::Sqrt(Rp * Rp - NearU * NearU) : 0.0) + 0.5;
+				for (int32 Side = 1; Side >= -1; Side -= 2)
+				{
+					if (Half - Start < 3.0)
+					{
+						continue;
+					}
+					FEvsLayoutStreet S;
+					S.Key = FString::Printf(TEXT("TERRACE-%d-%s"), K, Side > 0 ? TEXT("P") : TEXT("N"));
+					S.Kind = TEXT("sub");
+					S.WidthM = EvsLaySubWidthM;
+					S.PointsLocal = { Axis * U + Perp * (Side * Start), Axis * U + Perp * (Side * Half) };
+					CrossIdx.Add(Out.Streets.Add(MoveTemp(S)));
+				}
+				continue;
+			}
+			FEvsLayoutStreet S;
+			S.Key = FString::Printf(TEXT("TERRACE-%d"), K);
+			S.Kind = TEXT("sub");
+			S.WidthM = EvsLaySubWidthM;
+			S.PointsLocal = { Axis * U - Perp * Half, Axis * U + Perp * Half };
+			CrossIdx.Add(Out.Streets.Add(MoveTemp(S)));
+		}
+
+		// 区画の順：広場の周囲 → 上の段から順に横道 → 主街路。
+		OutOrder = CrossIdx;
+		OutOrder.Append(MainIdx);
 	}
 
 	// 街区の寸法の表。c, r は 1 以上の番号（中心から外へ）。
@@ -993,7 +1164,7 @@ namespace
 		}
 		if (Ctx.bPlazaCircle)
 		{
-			return Door.Size() - Ctx.PlazaR <= EvsLayAccessNearM;
+			return FVector2D::Distance(Door, Ctx.PlazaC) - Ctx.PlazaR <= EvsLayAccessNearM;
 		}
 		const FVector2D L = EvsLayToLocal(Ctx.PlazaRect, Door);
 		const double DX = FMath::Max(FMath::Abs(L.X) - Ctx.PlazaRect.HalfF, 0.0);
@@ -1094,6 +1265,22 @@ TArray<FEvsLayoutGate> EvsTownLayout::ResolveGates(const FEvsWorldDoc& Doc, cons
 		Items.Add(MoveTemp(Item));
 	}
 	Items.StableSort([](const FEvsLayGateItem& A, const FEvsLayGateItem& B) { return A.ConnectionId < B.ConnectionId; });
+
+	// 段々の町：すべての門を、登る向きの反対（低い端）へ置く。複数あるときは最小の間隔ずつ左右へずらす（固定の門は動かさない）。
+	const FEvsLayTerrace Terrace = EvsLayTerraceOf(Doc, Town);
+	if (Terrace.Count >= 2)
+	{
+		for (int32 I = 0; I < Items.Num(); ++I)
+		{
+			if (Items[I].bFixed)
+			{
+				continue;
+			}
+			const int32 Step = (I + 1) / 2;
+			const double Sign = (I % 2 == 1) ? 1.0 : -1.0;
+			Items[I].AngleDeg = EvsLayNormDeg(Terrace.AxisDeg + 180.0 + Sign * Step * EvsLayMinGateSepDeg);
+		}
+	}
 
 	// 30 度未満に近い門は、接続IDの小さい方を動かさず、大きい方を離す。
 	for (int32 I = 1; I < Items.Num(); ++I)
@@ -1470,7 +1657,17 @@ static FEvsTownLayout EvsLayRun(const FEvsWorldDoc& Doc, const FEvsTownDef& Town
 
 	// 街路と広場。
 	TArray<int32> StreetOrder;
-	if (Town.Layout == EEvsTownLayout::Grid)
+	const FEvsLayTerrace Terrace = EvsLayTerraceOf(Doc, Town);
+	Ctx.Terrace = Terrace;
+	if (Terrace.Count >= 2)
+	{
+		// 段々の町は、型（organic / grid）によらず段の街路を使う。
+		EvsLayBuildTerraced(Town, Terrace, Out.Gates, Out, StreetOrder);
+		Ctx.bPlazaCircle = true;
+		Ctx.PlazaR = Out.Plaza.RadiusM;
+		Ctx.PlazaC = Out.Plaza.CenterLocal;
+	}
+	else if (Town.Layout == EEvsTownLayout::Grid)
 	{
 		EvsLayBuildGrid(Town, Out, StreetOrder);
 		Ctx.bPlazaCircle = false;
@@ -1545,7 +1742,7 @@ static FEvsTownLayout EvsLayRun(const FEvsWorldDoc& Doc, const FEvsTownDef& Town
 			}
 			bOutRebuilt = false;
 		}
-		else if (Town.Layout == EEvsTownLayout::Grid ? EvsLayTryGrowGrid(Town, Out) : EvsLayTryGrowOrganic(Town, Out))
+		else if (Terrace.Count < 2 && (Town.Layout == EEvsTownLayout::Grid ? EvsLayTryGrowGrid(Town, Out) : EvsLayTryGrowOrganic(Town, Out)))	// 段々の町は延ばし縮めをせず、作り直す
 		{
 			// 半径が広がっただけなら、保存の街路を延ばして使う（町だけ広げる）。
 			bOutRebuilt = false;
