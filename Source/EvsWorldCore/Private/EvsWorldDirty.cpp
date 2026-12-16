@@ -413,7 +413,7 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 	EvsDirtyDiff(PlanBefore.Pads, PlanAfter.Pads,
 		[](const FEvsGenTownPad& Item) { return Item.TownId; },
 		[](const FEvsGenTownPad& Item) { return EvsDirtyRectPad(Item); },
-		NoId, Dirty);
+		[](const FEvsGenTownPad& Item) { return Item.TownId + TEXT("/terrace"); }, Dirty);	// 段々の町の石垣の生成物（DEC-331。段の無い町では該当の生成物が無いだけ）
 	// 街路（SemanticId は Strip.OwnerId）。
 	EvsDirtyDiff(PlanBefore.Streets, PlanAfter.Streets,
 		[](const FEvsGenStrip& Item) { return Item.OwnerId; },

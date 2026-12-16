@@ -2,6 +2,7 @@
 #include "EvsTownLayout.h"
 #include "EvsWorldComplete.h"
 #include "EvsWorldGenInternal.h"
+#include "Algo/Reverse.h"
 #include "Hash/CityHash.h"
 
 namespace
@@ -2623,6 +2624,50 @@ FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& 
 	return FString::Printf(TEXT("%016llx"), CityHash64(Utf8.Get(), Utf8.Length()));
 }
 
+TArray<TArray<FEvsGenTerraceWallPoint>> EvsWorldGen::TerraceWallRuns(const FEvsGenTownPad& Pad, const FEvsGenTerrain& Terrain)
+{
+	TArray<TArray<FEvsGenTerraceWallPoint>> Runs;
+	if (Pad.TerraceCount < 2)
+	{
+		return Runs;
+	}
+	const FVector2D Dir = Pad.TerraceDir;
+	const FVector2D Side(-Dir.Y, Dir.X);	// v が増える向き（GroundHeightAt と同じ）
+	const double Width = 2.0 * Pad.RadiusM / Pad.TerraceCount;
+	const double StartV = StairLaneHalfWidthM + TerraceWallBlendM;
+	const double EndV = Pad.RadiusM + PadBlendM;
+	for (int32 J = 1; J < Pad.TerraceCount; ++J)
+	{
+		const FVector2D Boundary = Pad.CenterM + Dir * (-Pad.RadiusM + J * Width);
+		for (const double Sign : { -1.0, 1.0 })
+		{
+			TArray<FEvsGenTerraceWallPoint> Run;
+			for (double V = StartV; V <= EndV; V += TerraceWallSampleStepM)
+			{
+				const FVector2D P = Boundary + Side * (Sign * V);
+				FEvsGenTerraceWallPoint Point;
+				Point.BoundaryM = P;
+				Point.LowM = Terrain.HeightM((P - Dir * TerraceWallProbeM).X, (P - Dir * TerraceWallProbeM).Y);
+				Point.HighM = Terrain.HeightM((P + Dir * TerraceWallProbeM).X, (P + Dir * TerraceWallProbeM).Y);
+				if (Point.HighM - Point.LowM < TerraceWallMinRiseM)
+				{
+					break;
+				}
+				Run.Add(Point);
+			}
+			if (Sign < 0.0)
+			{
+				Algo::Reverse(Run);	// v が増える向きに揃える
+			}
+			if (Run.Num() >= 2)
+			{
+				Runs.Add(MoveTemp(Run));
+			}
+		}
+	}
+	return Runs;
+}
+
 TMap<FString, FString> EvsWorldGen::ActorInputHashes(const FEvsGenPlan& Plan, const FEvsGenTerrain& Terrain)
 {
 	auto Mm = [](double ValueM) { return FMath::RoundToInt64(ValueM * 1000.0); };
@@ -2766,6 +2811,25 @@ TMap<FString, FString> EvsWorldGen::ActorInputHashes(const FEvsGenPlan& Plan, co
 			}
 		}
 		Result.Add(Plaza.TownId + TEXT("/plaza"), Finish(T));
+	}
+	for (const FEvsGenTownPad& Pad : Plan.Pads)
+	{
+		if (Pad.TerraceCount < 2)
+		{
+			continue;
+		}
+		// 段々の町の石垣：断面の寸法は定数（変えたらこの版の印も変える）、位置と高さは標本から。
+		FString T = FString::Printf(TEXT("W1|%s|%d"), *Pad.TownId, Pad.TerraceCount);
+		for (const TArray<FEvsGenTerraceWallPoint>& Run : TerraceWallRuns(Pad, Terrain))
+		{
+			T += TEXT("\nR");
+			for (const FEvsGenTerraceWallPoint& Point : Run)
+			{
+				T += FString::Printf(TEXT("|%lld,%lld,%lld,%lld"), Mm(Point.BoundaryM.X), Mm(Point.BoundaryM.Y), Mm(Point.LowM), Mm(Point.HighM));
+			}
+		}
+		T += FString::Printf(TEXT("\nD|%lld,%lld"), Mm(Pad.TerraceDir.X), Mm(Pad.TerraceDir.Y));
+		Result.Add(Pad.TownId + TEXT("/terrace"), Finish(T));
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{

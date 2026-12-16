@@ -110,6 +110,14 @@ struct FEvsGenUnrouted
 	FVector2D ClosestM = FVector2D::ZeroVector;	// 探索が目標へ最も近づいた点（途切れた場所）
 };
 
+// 段の境の石垣の、1 つの標本。境の線の上の点と、その手前（下の段）・向こう（上の段）の地面の高さ。
+struct FEvsGenTerraceWallPoint
+{
+	FVector2D BoundaryM = FVector2D::ZeroVector;	// 境の線の上の点（世界座標 m）
+	double LowM = 0.0;	// 境の手前 2m の地面の高さ
+	double HighM = 0.0;	// 境の向こう 2m の地面の高さ
+};
+
 struct FEvsGenPlan
 {
 	TArray<FEvsGenTownPad> Pads;
@@ -201,6 +209,15 @@ namespace EvsWorldGen
 	inline constexpr double TerraceWallBlendM = 1.5;	// 段の境目で、隣の段の高さへ移る幅（急な壁になる）。【仮】
 	inline constexpr double TerraceWallMaxM = 14.0;		// 隣り合う段の高さの差の上限（CHK-03）。【仮】
 	inline constexpr double TerraceKeepoutM = 3.0;		// 建物を、段の境目と階段の道から離す距離。【仮】
+	// 段の境の石垣（DEC-331）。断面は、下の段の側へ傾いた正面・上の段より高い天端・背面の四角。
+	inline constexpr double TerraceWallSampleStepM = 2.0;	// 境に沿った標本の間隔
+	inline constexpr double TerraceWallProbeM = 2.0;		// 高さを測る、境からの距離（手前と向こう）
+	inline constexpr double TerraceWallFootM = 1.25;		// 正面の下端の、境からの手前の距離
+	inline constexpr double TerraceWallTopFrontM = 0.35;	// 正面の上端の、境からの手前の距離
+	inline constexpr double TerraceWallBackM = 0.75;		// 背面の、境からの向こうの距離
+	inline constexpr double TerraceWallCapM = 0.25;			// 天端が上の段の地面より高い量
+	inline constexpr double TerraceWallBuryM = 0.3;			// 下端が下の段の地面より下へ埋まる量
+	inline constexpr double TerraceWallMinRiseM = 0.5;		// 段の差がこれ未満の所には壁を立てない（町の外で自然に終わる）
 	// 建物の段（G5）。
 	inline constexpr double BuildingPadMarginM = 1.0;	// 底面の周りの水平な幅
 	inline constexpr double BuildingPadBlendM = 3.0;	// 段の外で町のならしへ戻す幅
@@ -251,8 +268,11 @@ namespace EvsWorldGen
 	// 部分ハッシュ（受入 P4・S2・S3・S12・S14 で「変わらない」を確かめるため）。キーは「town:町ID」「highway:接続ID」「river:川ID」。
 	// 町はならし・街路（支道を含む）・建物、街道は帯と縦断と橋と作れなかった記録、川は中心線と水面を含む。
 	EVSWORLDCORE_API TMap<FString, FString> PlanHashParts(const FEvsGenPlan& Plan);
+	// 段々の町の、段の境ごとの石垣の標本（DEC-331）。境の線に沿って 2m おき、階段の道（半幅 + 移り）の外側の両側。
+	// 戻りは、石垣の連なり（境ごと・左右ごと）。連なりの中の順は、登る向きに直角な座標 v が増える向き。段の差が TerraceWallMinRiseM 未満になる所で連なりは終わる。
+	EVSWORLDCORE_API TArray<TArray<FEvsGenTerraceWallPoint>> TerraceWallRuns(const FEvsGenTownPad& Pad, const FEvsGenTerrain& Terrain);
 	// 生成物ごとの入力ハッシュ（06「生成物アクター」の InputHash。増分の反映で「変わった生成物だけ作り直す」ために使う）。
-	// キーは生成物アクターの SemanticId（街路・街道は OwnerId、川は川 ID、橋は橋 ID、広場は「町ID/plaza」、建物は建物 ID。植生のタイルは含まない）。
+	// キーは生成物アクターの SemanticId（街路・街道は OwnerId、川は川 ID、橋は橋 ID、広場は「町ID/plaza」、段々の町の石垣は「町ID/terrace」、建物は建物 ID。植生のタイルは含まない）。
 	// 値は、その生成物の形を決める計画の値（座標は mm に丸める）と、形が地面に沿う所の最終の地面の高さ（Terrain）から求める。
 	// 地面の高さは、反映が頂点を置く点と同じ点（街路・街道は 4m おきの中心線の左右、広場は 2m おきの輪か格子、橋は両端と橋脚の位置）で測る。
 	// 地面が変われば、計画の値が同じでもハッシュが変わるので、同じハッシュなら作り直さなくても見た目は同じ。

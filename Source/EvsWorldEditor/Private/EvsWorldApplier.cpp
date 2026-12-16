@@ -295,6 +295,66 @@ namespace
 		EvsVisual::CommitMesh(Actor->MeshComponent, MoveTemp(Mesh), Color);
 	}
 
+	// 段々の町の石垣（DEC-331）：段の境ごと・左右ごとの連なりに、石積みの壁を張る。断面は、下の段の側へ傾いた正面・天端・背面の四角柱。
+	// 位置と高さは EvsWorldGen::TerraceWallRuns の標本から取る（入力ハッシュと同じ値なので、ハッシュが同じなら見た目も同じ）。
+	void BuildTerraceWalls(AEvsGeneratedActor* Actor, const FEvsGenTownPad& Pad, const FEvsGenTerrain& Terrain, const FLinearColor& Color)
+	{
+		UE::Geometry::FDynamicMesh3 Mesh;
+		const FVector2D Dir = Pad.TerraceDir;
+		const FVector2D Side(-Dir.Y, Dir.X);
+		auto Vertex = [&Mesh](const FVector2D& Boundary, const FVector2D& Dir2, double AlongM, double ZM)
+		{
+			const FVector2D P = Boundary + Dir2 * AlongM;
+			return Mesh.AppendVertex(FVector3d(P.X * 100.0, P.Y * 100.0, ZM * 100.0));
+		};
+		// 四角形を、外向きの法線 Hint に表が向く順で足す（頂点は輪の順）。
+		auto Quad = [&Mesh](int32 A, int32 B, int32 C, int32 D, const FVector3d& Hint)
+		{
+			const FVector3d PA = Mesh.GetVertex(A);
+			const FVector3d Normal = (Mesh.GetVertex(B) - PA).Cross(Mesh.GetVertex(C) - PA);
+			// 表は、この座標系（左手系）では外積の逆向き。
+			if (Normal.Dot(Hint) > 0.0)
+			{
+				Mesh.AppendTriangle(A, C, B);
+				Mesh.AppendTriangle(A, D, C);
+			}
+			else
+			{
+				Mesh.AppendTriangle(A, B, C);
+				Mesh.AppendTriangle(A, C, D);
+			}
+		};
+		const FVector3d Down(-Dir.X, -Dir.Y, 0.0);	// 下の段の側（正面の向き）
+		const FVector3d Out(Side.X, Side.Y, 0.0);
+		for (const TArray<FEvsGenTerraceWallPoint>& Run : EvsWorldGen::TerraceWallRuns(Pad, Terrain))
+		{
+			TArray<int32> FootFront, TopFront, TopBack, FootBack;
+			for (const FEvsGenTerraceWallPoint& Point : Run)
+			{
+				const double Foot = Point.LowM - EvsWorldGen::TerraceWallBuryM;
+				const double Top = Point.HighM + EvsWorldGen::TerraceWallCapM;
+				FootFront.Add(Vertex(Point.BoundaryM, Dir, -EvsWorldGen::TerraceWallFootM, Foot));
+				TopFront.Add(Vertex(Point.BoundaryM, Dir, -EvsWorldGen::TerraceWallTopFrontM, Top));
+				TopBack.Add(Vertex(Point.BoundaryM, Dir, EvsWorldGen::TerraceWallBackM, Top));
+				FootBack.Add(Vertex(Point.BoundaryM, Dir, EvsWorldGen::TerraceWallBackM, Foot));
+			}
+			for (int32 I = 1; I < Run.Num(); ++I)
+			{
+				// 正面（下の段の側へやや傾く）。法線の向きの目安は、下の段の側と少し上。
+				Quad(FootFront[I - 1], FootFront[I], TopFront[I], TopFront[I - 1], Down + FVector3d(0.0, 0.0, 0.2));
+				// 天端。
+				Quad(TopFront[I - 1], TopFront[I], TopBack[I], TopBack[I - 1], FVector3d(0.0, 0.0, 1.0));
+				// 背面。
+				Quad(TopBack[I - 1], TopBack[I], FootBack[I], FootBack[I - 1], -Down);
+			}
+			// 両端のふた。
+			const int32 Last = Run.Num() - 1;
+			Quad(FootFront[0], TopFront[0], TopBack[0], FootBack[0], -Out);
+			Quad(FootFront[Last], TopFront[Last], TopBack[Last], FootBack[Last], Out);
+		}
+		EvsVisual::CommitMesh(Actor->MeshComponent, MoveTemp(Mesh), Color);
+	}
+
 	// 広場：中心から 2m おきの輪（円）か、2m おきの格子（四角）。頂点は地面の高さ + 5cm。
 	void BuildPlaza(AEvsGeneratedActor* Actor, const FEvsGenPlaza& Plaza, const FEvsGenTerrain& Terrain, const FLinearColor& Color)
 	{
@@ -861,6 +921,17 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 			++Result.Plazas;
 		}
 	}
+	// 段々の町の石垣（DEC-331）。ID は「町の ID/terrace」。
+	for (const FEvsGenTownPad& Pad : Plan.Pads)
+	{
+		if (Pad.TerraceCount < 2) { continue; }
+		const FString Id = Pad.TownId + TEXT("/terrace");
+		if (!Want(Id)) { continue; }
+		if (AEvsGeneratedActor* Actor = SpawnGenerated(World, Id, TEXT("TerraceWall"), InputHashOf(Id), FVector::ZeroVector, 0.0))
+		{
+			BuildTerraceWalls(Actor, Pad, Terrain, FLinearColor(0.26f, 0.25f, 0.24f));
+		}
+	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
 		if (!Want(Building.Id)) { continue; }
@@ -1183,6 +1254,7 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckApplied(UWorld* World, const FEvsWo
 		if (B.RemovableSpanM > 0.0) { Expected.Add(B.Id + TEXT("/span"), 0); }	// 外せる真ん中は別の生成物（DEC-321）
 	}
 	for (const FEvsGenPlaza& P : Plan.Plazas) { Expected.Add(P.TownId + TEXT("/plaza"), 0); }
+	for (const FEvsGenTownPad& P : Plan.Pads) { if (P.TerraceCount >= 2) { Expected.Add(P.TownId + TEXT("/terrace"), 0); } }	// 段々の町の石垣（DEC-331）
 	for (const FEvsGenBuilding& B : Plan.Buildings) { Expected.Add(B.Id, 0); }
 	for (const FEvsLandslideDef& L : Doc.Sketch.Landslides) { if (L.Boulders > 0) { Expected.Add(L.Id, 0); } }	// 小山の大岩（DEC-316）。大岩 0 の小山（高台）は生成物が無い
 	for (const FEvsBarrierDef& B : Doc.Sketch.Barriers) { Expected.Add(B.Id, 0); }		// 倒木・大岩の列（DEC-317）

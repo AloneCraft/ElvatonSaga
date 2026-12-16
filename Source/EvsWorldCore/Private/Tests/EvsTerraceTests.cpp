@@ -153,6 +153,45 @@ bool FEvsEtrRulesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("terraces が負なら誤り"), ErrorsAbout(-1));
 	}
 
+	// (f) 石垣の標本（DEC-331）：境ごと・左右ごとの連なり。階段の道の外側だけ、境の線の上で、段の差が 12m 前後、v が増える向きに並ぶ。
+	{
+		const FEvsTerrainSettings Settings;
+		const TArray<FEvsMountainDef> NoMountains;
+		const FEvsGenTerrain Terrain(Settings, NoMountains, TArray<FEvsGenTownPad>{ Pad });
+		const TArray<TArray<FEvsGenTerraceWallPoint>> Runs = EvsWorldGen::TerraceWallRuns(Pad, Terrain);
+		TestEqual(TEXT("境 3 本 × 左右で、石垣の連なりは 6 本"), Runs.Num(), 6);
+		const FVector2D Side(-Pad.TerraceDir.Y, Pad.TerraceDir.X);
+		bool bAllOk = true;
+		bool bRiseOk = true;
+		bool bOrdered = true;
+		for (const TArray<FEvsGenTerraceWallPoint>& Run : Runs)
+		{
+			bAllOk &= Run.Num() >= 2;
+			double Previous = -1.0e9;
+			for (const FEvsGenTerraceWallPoint& Point : Run)
+			{
+				const double V = FVector2D::DotProduct(Point.BoundaryM - Pad.CenterM, Side);
+				const double U = FVector2D::DotProduct(Point.BoundaryM - Pad.CenterM, Pad.TerraceDir);
+				const bool bOnBoundary = FMath::IsNearlyEqual(FMath::Fmod(U + Pad.RadiusM, 30.0), 0.0, 1e-6) || FMath::IsNearlyEqual(FMath::Fmod(U + Pad.RadiusM, 30.0), 30.0, 1e-6);
+				bAllOk &= bOnBoundary && FMath::Abs(V) >= EvsWorldGen::StairLaneHalfWidthM + EvsWorldGen::TerraceWallBlendM - 1e-6;
+				bRiseOk &= Point.HighM - Point.LowM >= EvsWorldGen::TerraceWallMinRiseM;
+				bOrdered &= V > Previous;
+				Previous = V;
+			}
+			// 町の中（半径の内側）の標本は、段の差が壁の高さ 12m と同じ。
+			const FEvsGenTerraceWallPoint& First = Run[0];
+			const FEvsGenTerraceWallPoint& Last = Run.Last();
+			const FEvsGenTerraceWallPoint& Mid = FMath::Abs(FVector2D::DotProduct(First.BoundaryM - Pad.CenterM, Side)) < FMath::Abs(FVector2D::DotProduct(Last.BoundaryM - Pad.CenterM, Side)) ? First : Last;
+			bRiseOk &= FMath::IsNearlyEqual(Mid.HighM - Mid.LowM, 12.0, 0.5);
+		}
+		TestTrue(TEXT("石垣の標本は、階段の道の外側の、境の線の上にある"), bAllOk);
+		TestTrue(TEXT("石垣の標本の段の差は、最小の差以上で、町の中は壁の高さ"), bRiseOk);
+		TestTrue(TEXT("石垣の連なりは v が増える向きに並ぶ"), bOrdered);
+		FEvsGenTownPad Plain = Pad;
+		Plain.TerraceCount = 0;
+		TestEqual(TEXT("普通の町には石垣の標本が無い"), EvsWorldGen::TerraceWallRuns(Plain, Terrain).Num(), 0);
+	}
+
 	// (e) terraces が 0 のとき JSON に書かない：読み書きの補助（StripOptionalKeys）が内部の名前空間にあり、
 	//     単独で呼べる入口が無いので、この試験では扱わない（EvsWorldDocIO::Save を通す往復の試験は、世界の文書一式が要るため）。
 	return true;
