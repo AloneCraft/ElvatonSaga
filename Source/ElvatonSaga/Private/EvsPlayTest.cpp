@@ -3392,6 +3392,9 @@ namespace
 				FVector HeroAt = FVector::ZeroVector;
 				int32 SkinCount = 0;
 				float HpBefore = 0.f;
+				float HpFirstSample = -1.f;	// かわを足した段で、溶岩の上へ置いたあと最初に確かめたときの体力（記録用）
+				bool bBaselineTaken = false;	// かわを足した段で、基準の体力を取り終えたか
+				double PlacedAt = -1.0;		// 溶岩の上へ置いたときの段の経過時間（置いてから溶岩の判定へ反映されるまで待つため）
 			};
 			TSharedRef<FTerrainState> State = MakeShared<FTerrainState>();
 			const FName Skin = EvsSpecialTerrain::LavaWardItem();
@@ -3455,21 +3458,47 @@ namespace
 					return GameMode->IsHeroInHeat() && !GameMode->IsHeroOnLava() && Hp >= 0.f && Lost >= 8.f && Lost < 40.f;
 				}, 1.0, 3.0, TEXT("lava_heat") });
 			Steps.Add({ TEXT("溶岩の川：サラマンダのかわを持てば、溶岩の上でも体力が減らない"),
-				[this, State, Skin, PlaceHeroM, HeroHp]()
+				[this, State, Skin]()
 				{
 					if (UEvsInventorySubsystem* Inventory = GameSub<UEvsInventorySubsystem>())
 					{
 						Inventory->AddItem(Skin, 1);
 					}
+					State->HpFirstSample = -1.f;
+					State->bBaselineTaken = false;
+				},
+				// 前の段（溶岩のそばの熱）が積んだ被害が、まだ適用されずに残っていることがある（画面が大きくてフレームが長いと起きる。2026-12-16 の調べ）。
+				// それを基準の体力に混ぜないよう、被害の待ち行列が空になってから基準を取り、そのあとで溶岩の上へ置く。
+				[this, State, PlaceHeroM, HeroHp](double Elapsed)
+				{
+					if (State->bBaselineTaken)
+					{
+						// 置いたあと、溶岩の判定へ反映されるまで（1 秒）待つ。
+						return Elapsed - State->PlacedAt >= 1.0;
+					}
+					if (const UEvsUnitSubsystem* Units = WorldSub<UEvsUnitSubsystem>())
+					{
+						if (Units->DamageRequests.Num() > 0)
+						{
+							return false;
+						}
+					}
 					State->HpBefore = HeroHp();
+					State->bBaselineTaken = true;
+					State->PlacedAt = Elapsed;
 					PlaceHeroM(GameMode->GetLavaBoxesM()[0].GetCenter());
-				}, nullptr,
+					return false;
+				},
 				[this, State, HeroHp](FString& D)
 				{
 					const float Hp = HeroHp();
-					D = FString::Printf(TEXT("溶岩の上 %d・体力 %.0f → %.0f"), GameMode->IsHeroOnLava() ? 1 : 0, State->HpBefore, Hp);
-					return GameMode->IsHeroOnLava() && Hp >= State->HpBefore;
-				}, 1.5, 3.0 });
+					if (State->HpFirstSample < 0.f)
+					{
+						State->HpFirstSample = Hp;
+					}
+					D = FString::Printf(TEXT("溶岩の上 %d・体力 %.0f → %.0f（置いたあと最初に確かめたとき %.0f・基準を取った %d）"), GameMode->IsHeroOnLava() ? 1 : 0, State->HpBefore, Hp, State->HpFirstSample, State->bBaselineTaken ? 1 : 0);
+					return State->bBaselineTaken && GameMode->IsHeroOnLava() && Hp >= State->HpBefore;
+				}, 1.5, 4.0 });
 			Steps.Add({ TEXT("流砂：ハダルの近くの流砂を踏むと、飲み込まれてハダルの外れへ運ばれ、運ばれた印が立つ"),
 				[this, State, Skin, PlaceHeroM]()
 				{
