@@ -1,0 +1,98 @@
+[
+  {
+    "module": "Market",
+    "id": "ch01_fishmonger",
+    "kind": "npc",
+    "xy_m": [
+      0.030824,
+      -1.644021
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": null,
+    "source": "GameData/scenario_minimal.json"
+  },
+  {
+    "module": "Bridge",
+    "id": "ch01_child",
+    "kind": "npc",
+    "xy_m": [
+      -0.847635,
+      0.685191
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": null,
+    "source": "GameData/scenario_minimal.json"
+  },
+  {
+    "module": "Town",
+    "id": "ch01_merchant",
+    "kind": "npc",
+    "xy_m": [
+      -4.0,
+      8.0
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": null,
+    "source": "GameData/scenario_minimal.json"
+  },
+  {
+    "module": "Castle",
+    "id": "ch01_guard",
+    "kind": "npc",
+    "xy_m": [
+      15.6,
+      -6.849
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": null,
+    "source": "GameData/scenario_minimal.json"
+  },
+  {
+    "module": "Market",
+    "id": "ch01.start",
+    "kind": "player",
+    "xy_m": [
+      -4.603,
+      -4.888659
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": null,
+    "source": "GameData/chapters.json"
+  },
+  {
+    "module": "Boat",
+    "id": "ch01.2",
+    "kind": "event",
+    "xy_m": [
+      0.026054,
+      -0.047002
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": 8,
+    "source": "GameData/chapters.json"
+  },
+  {
+    "module": "Slide",
+    "id": "ch01.4",
+    "kind": "event",
+    "xy_m": [
+      -41.9,
+      34.5
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": 15,
+    "source": "GameData/chapters.json"
+  },
+  {
+    "module": "Slide",
+    "id": "ch01.5",
+    "kind": "event",
+    "xy_m": [
+      0.4,
+      -0.4
+    ],
+    "z_policy": "元の地面・床で判定",
+    "radius_m": 14,
+    "source": "GameData/chapters.json"
+  }
+]

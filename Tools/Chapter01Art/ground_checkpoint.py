@@ -1,0 +1,57 @@
+"""専用コピーの編集値を直前の状態と照合し、再生成用の記録を別名で保存する。"""
+import json
+from ground_apply import measure,plan,apply_checked
+from paint_masks import PaintState
+
+
+def checkpoint(editor,rect,state,destination,forest=None,brush_exclude=None,brush_cells=None):
+    if tuple(rect[2:])!=tuple(state.geometry['size']):raise ValueError('記録範囲が異なります')
+    observed=measure(editor,rect,state.applied)
+    edited,_=plan(state.geometry,observed,state.applied,None,state)
+    if observed!=edited.applied or observed!=measure(editor,rect,observed):
+        raise RuntimeError('編集値が変わりました')
+    record=dict(rect=rect,data=edited.export())
+    if brush_exclude is not None:
+        from paint_masks import unpack,validate
+        validate(state.geometry,{'exclude':unpack(brush_exclude)})
+        from paint_details import painted
+        from paint_masks import pack
+        record['brush_exclude']=brush_exclude
+        record['brush_cells']=pack(painted(edited,state,unpack(brush_cells)).manual)
+    if forest is not None:
+        from forest_edits import validate
+        validate(forest)
+        record['forest']=forest
+    verified=PaintState.restore(json.loads(json.dumps(record))['data'])
+    if verified!=edited:raise RuntimeError('塗装の記録不一致')
+    with destination.open('x',encoding='utf8') as f:
+        json.dump(record,f)
+    return edited
+
+
+def trial(editor,rect,state,excluded,destination,log):
+    """検証用の筆跡は保存後のメモリだけに作り、再生成試験用の記録以外に残さない。"""
+    if any(state.manual):raise RuntimeError('試験は未編集の地図が必要です')
+    w,h=state.geometry['size']
+    strokes={}
+    for name in ('Riverbed','ForestFloor'):
+        data=bytearray(state.applied[name])
+        chosen=max((i for i in range(len(data)) if not excluded[i] and
+                    4<=i%w<w-4 and 4<=i//w<h-4),key=data.__getitem__)
+        if not data[chosen]:raise RuntimeError(name)
+        for y in range(-3,4):
+            for x in range(-3,4):
+                rr=x*x+y*y
+                i=chosen+y*w+x
+                if rr<=9 and not excluded[i]:
+                    data[i]=0 if rr<=1 else round((10-rr)*27)
+        strokes[name]=bytes(data)
+    hand={**state.applied,**strokes}
+    for name,data in strokes.items():editor.region(name,rect,data)
+    try:
+        if measure(editor,rect,hand)!=hand:raise RuntimeError('加筆値が不一致')
+        edited=checkpoint(editor,rect,state,destination)
+        if not any(edited.manual):raise RuntimeError('筆跡がありません')
+        log('作り直し試験の筆跡を別名で保存',sum(edited.manual))
+    finally:
+        apply_checked(editor,rect,hand,state)

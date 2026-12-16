@@ -1,0 +1,55 @@
+﻿マテリアル,参照先・用途
+/Game/Evs/Art/Morning/Ash,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Blue,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Cedar,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Crimson,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Gold,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Iron,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Lime,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/MI_Ash,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/MI_Blue,MorningCastleCargo
+/Game/Evs/Art/Morning/MI_Cedar,MorningWheel
+/Game/Evs/Art/Morning/MI_Crimson,MorningWheel
+/Game/Evs/Art/Morning/MI_Gold,MorningCastleCargo
+/Game/Evs/Art/Morning/MI_Iron,MorningCart / MorningWheel
+/Game/Evs/Art/Morning/MI_Lime,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/MI_Oak,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/MI_Pitch,MorningBasket
+/Game/Evs/Art/Morning/MI_Reed,MorningBasket / MorningCart / MorningRope
+/Game/Evs/Art/Morning/MI_Sand,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/MI_Slate,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/MI_Straw,MorningBasket / MorningCart
+/Game/Evs/Art/Morning/M_Chapter_Ash,MorningCastleCargo / MorningGable
+/Game/Evs/Art/Morning/M_Chapter_Banks,Landscape 30区画
+/Game/Evs/Art/Morning/M_Chapter_Cedar,MorningCart / MorningCastleCargo / MorningFerry / MorningGable
+/Game/Evs/Art/Morning/M_Chapter_Lime,MorningCastleCargo
+/Game/Evs/Art/Morning/M_Chapter_Oak,MorningCart / MorningFerry / MorningGable
+/Game/Evs/Art/Morning/M_Chapter_Pitch,MorningCart / MorningCastleCargo / MorningFerry / MorningGable
+/Game/Evs/Art/Morning/M_Chapter_Sand,MorningCastleCargo
+/Game/Evs/Art/Morning/M_Chapter_Slate,MorningCastleCargo / MorningGable
+/Game/Evs/Art/Morning/M_OakDeck,Bridge
+/Game/Evs/Art/Morning/M_Paving,EVS_Plaza_TWN-000801_plaza / EVS_Street_TWN-000801_ACCESS_BLD-001652 / EVS_Street_TWN-000801_ACCESS_BLD-001653 / EVS_Street_TWN-000801_ACCESS_BLD-001654 / EVS_Street_TWN-000801_STR-000973 / EVS_Street_TWN-000801_STR-000974 / EVS_Street_TWN-000801_STR-000975
+/Game/Evs/Art/Morning/M_VillageBeam,生成済み住宅・店13棟
+/Game/Evs/Art/Morning/M_VillageStone,生成済み住宅・店13棟
+/Game/Evs/Art/Morning/Oak,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Pitch,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Reed,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Sand,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Slate,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Morning/Straw,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Quixel/M_FallenFirTree,SM_FallenFirTree
+/Game/Evs/Art/Quixel/M_HeavyMud,直接の配置参照なし・メッシュ内部の参照は別途確認
+/Game/Evs/Art/Quixel/M_HovsBeachRock,SM_HovsBeachRock
+/Game/Evs/Art/Quixel/M_IcelandicBoulder,SM_IcelandicBoulder
+/Game/Evs/Art/Quixel/M_MossyLog,SM_MossyLog
+/Game/Evs/Art/Quixel/M_WoodenBarrelB,SM_WoodenBarrelB
+/Game/Evs/Art/Quixel/M_WoodenBox,SM_WoodenBox
+/Game/Evs/Art/Quixel/M_WoodenPlank_01,SM_WoodenPlank_01
+/Game/Evs/Art/Quixel/M_WoodenPost,SM_WoodenPost
+/Game/Evs/Art/Quixel/Plants/M_Elderberry_01,植生の共通材質
+/Game/Evs/Art/Quixel/Plants/M_EuropeanHornbeam_Decoration,植生の共通材質
+/Game/Evs/Art/Quixel/Plants/M_EuropeanHornbeam_Tileable,植生の共通材質
+/Game/Evs/Art/Quixel/Plants/M_EuropeanHornbeam_Trunk_02,植生の共通材質
+/Game/Evs/Art/Quixel/Plants/M_EuropeanHornbeam_Trunk_03,植生の共通材質
+/Game/Evs/Art/Quixel/Plants/M_EuropeanHornbeam_TwoSided_Summer,植生の共通材質
+/Game/Evs/Art/Quixel/Plants/M_KikuyuGrass_01,植生の共通材質

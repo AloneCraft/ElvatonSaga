@@ -1,0 +1,37 @@
+﻿親単位,対象,扱い,上位,構成数,接続点数,内訳
+Castle,BLD-001651,fixed,Town,1,9,MorningCastleCargo × 1
+Market,TWN-000801 / ch01_fishmonger,fixed,Town,11,7,SM_WoodenBarrelB × 3 / SM_WoodenBox × 5 / MorningBasket × 2 / MorningCart × 1
+Boat,RIV-001642 / ch01.2,fixed,Town,1,6,MorningFerry × 1
+Wheel,ch01 / 湖面,fixed,Slide,1,2,MorningWheel × 1
+Dock,Boat,fixed-group,Boat,29,6,SM_WoodenPlank_01 × 22 / SM_WoodenPost × 6 / MorningRope × 1
+Slide,SLD-001643,fixed-region,River,6,0,SM_IcelandicBoulder × 6
+River,RIV-001642,scatter,Town,72,0,SM_HovsBeachRock × 65 / SM_MossyLog × 7
+Town,TWN-000801,generated,,0,0,
+Bridge,EVS_Bridge_TWN-000801_RIV-001642,generated,Town,0,0,
+BLD-000884,EVS_Building_BLD-000884,generated,Town,1,6,MorningGable × 1
+BLD-000976,EVS_Building_BLD-000976,generated,Town,1,6,MorningGable × 1
+BLD-000977,EVS_Building_BLD-000977,generated,Town,1,6,MorningGable × 1
+BLD-000978,EVS_Building_BLD-000978,generated,Town,1,6,MorningGable × 1
+BLD-001652,EVS_Building_BLD-001652,generated,Town,1,6,MorningGable × 1
+BLD-001653,EVS_Building_BLD-001653,generated,Town,1,6,MorningGable × 1
+BLD-001654,EVS_Building_BLD-001654,generated,Town,1,6,MorningGable × 1
+BLD-001656,EVS_Building_BLD-001656,generated,Town,1,6,MorningGable × 1
+BLD-001657,EVS_Building_BLD-001657,generated,Town,1,6,MorningGable × 1
+BLD-001658,EVS_Building_BLD-001658,generated,Town,1,6,MorningGable × 1
+BLD-001659,EVS_Building_BLD-001659,generated,Town,1,6,MorningGable × 1
+BLD-001660,EVS_Building_BLD-001660,generated,Town,1,6,MorningGable × 1
+BLD-001661,EVS_Building_BLD-001661,generated,Town,1,6,MorningGable × 1
+EVS_Plaza_TWN-000801_plaza,TWN-000801,generated,Town,0,0,
+EVS_Street_TWN-000801_ACCESS_BLD-001652,TWN-000801,generated,Town,0,0,
+EVS_Street_TWN-000801_ACCESS_BLD-001653,TWN-000801,generated,Town,0,0,
+EVS_Street_TWN-000801_ACCESS_BLD-001654,TWN-000801,generated,Town,0,0,
+EVS_Street_TWN-000801_STR-000973,TWN-000801,generated,Town,0,0,
+EVS_Street_TWN-000801_STR-000974,TWN-000801,generated,Town,0,0,
+EVS_Street_TWN-000801_STR-000975,TWN-000801,generated,Town,0,0,
+BAR-001644,BAR-001644,fixed-region,River,472,0,SM_IcelandicBoulder × 472
+BAR-001645,BAR-001645,fixed-region,River,4,0,SM_FallenFirTree × 4
+BAR-001646,BAR-001646,fixed-region,River,4,0,SM_FallenFirTree × 4
+BAR-001647,BAR-001647,fixed-region,River,4,0,SM_FallenFirTree × 4
+BAR-001648,BAR-001648,fixed-region,River,4,0,SM_FallenFirTree × 4
+BAR-001649,BAR-001649,fixed-region,River,4,0,SM_FallenFirTree × 4
+BAR-001650,BAR-001650,fixed-region,River,4,0,SM_FallenFirTree × 4

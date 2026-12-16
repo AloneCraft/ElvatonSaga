@@ -1,0 +1,2058 @@
+{
+  "MorningBasket": {
+    "path": "/Game/Evs/Art/Morning/MorningBasket",
+    "bounds_m": [
+      [
+        -0.31,
+        -0.31,
+        -0.004347
+      ],
+      [
+        0.31,
+        0.31,
+        0.499
+      ]
+    ],
+    "slots": [
+      "Pitch",
+      "Straw",
+      "Reed"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.62,
+      0.62,
+      0.503347
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      -0.0,
+      -0.0,
+      0.004347
+    ],
+    "footprint_xy_m": [
+      [
+        -0.31,
+        -0.31
+      ],
+      [
+        0.31,
+        0.31
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.41,
+        -0.41
+      ],
+      [
+        0.41,
+        0.41
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "base",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "配置基準"
+      },
+      {
+        "id": "top",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0.503347
+        ],
+        "yaw_deg": 0,
+        "basis": "外接箱"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Morning/MI_Pitch",
+        "/Game/Evs/Art/Morning/MI_Straw",
+        "/Game/Evs/Art/Morning/MI_Reed"
+      ]
+    ],
+    "static_count": 2
+  },
+  "MorningCart": {
+    "path": "/Game/Evs/Art/Morning/MorningCart",
+    "bounds_m": [
+      [
+        -1.217954,
+        -1.03,
+        0.0
+      ],
+      [
+        2.497954,
+        1.03,
+        1.809
+      ]
+    ],
+    "slots": [
+      "Oak",
+      "Cedar",
+      "Pitch",
+      "Iron",
+      "Straw",
+      "Reed"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      3.715908,
+      2.06,
+      1.809
+    ],
+    "front": "引き手側",
+    "pivot": "車軸の直下",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -1.218,
+        -1.03
+      ],
+      [
+        2.498,
+        1.03
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -1.5,
+        -1.5
+      ],
+      [
+        3,
+        1.5
+      ]
+    ],
+    "decoration_xy_m": [
+      [
+        [
+          -1,
+          -0.65
+        ],
+        [
+          1,
+          0.65
+        ]
+      ]
+    ],
+    "contact_m": [
+      [
+        0,
+        -0.88,
+        0
+      ],
+      [
+        0,
+        0.88,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "drawbar",
+        "kind": "module",
+        "position_m": [
+          2.49,
+          0,
+          0.5
+        ],
+        "yaw_deg": 0,
+        "basis": "仮"
+      },
+      {
+        "id": "shaft",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0.625
+        ],
+        "yaw_deg": 0,
+        "basis": "Blender"
+      },
+      {
+        "id": "load",
+        "kind": "entrance",
+        "position_m": [
+          -1.22,
+          0,
+          0.83
+        ],
+        "yaw_deg": 180,
+        "basis": "仮"
+      },
+      {
+        "id": "pull",
+        "kind": "exit",
+        "position_m": [
+          2.8,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "仮"
+      },
+      {
+        "id": "street",
+        "kind": "road",
+        "position_m": [
+          3,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "仮"
+      },
+      {
+        "id": "vendor_candidate",
+        "kind": "npc",
+        "position_m": [
+          0,
+          -1.55,
+          0
+        ],
+        "yaw_deg": 90,
+        "basis": "仮"
+      },
+      {
+        "id": "talk",
+        "kind": "event",
+        "position_m": [
+          0,
+          -2.45,
+          0
+        ],
+        "yaw_deg": 90,
+        "basis": "仮"
+      }
+    ],
+    "decoration_note": "荷台は既存の魚籠で使用中。空荷版のみ。",
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Morning/M_Chapter_Oak",
+        "/Game/Evs/Art/Morning/M_Chapter_Cedar",
+        "/Game/Evs/Art/Morning/M_Chapter_Pitch",
+        "/Game/Evs/Art/Morning/MI_Iron",
+        "/Game/Evs/Art/Morning/MI_Straw",
+        "/Game/Evs/Art/Morning/MI_Reed"
+      ]
+    ],
+    "static_count": 1
+  },
+  "MorningCastleCargo": {
+    "path": "/Game/Evs/Art/Morning/MorningCastleCargo",
+    "bounds_m": [
+      [
+        -12.000001,
+        -15.0,
+        0.0
+      ],
+      [
+        12.0,
+        18.998502,
+        14.0
+      ]
+    ],
+    "slots": [
+      "Lime",
+      "Sand",
+      "Ash",
+      "Slate",
+      "Cedar",
+      "Pitch",
+      "Blue",
+      "Gold"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      24.000001,
+      33.998502,
+      14.0
+    ],
+    "front": "入口側",
+    "pivot": "坂を除く城の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -12,
+        -15
+      ],
+      [
+        12,
+        19
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -12,
+        -19
+      ],
+      [
+        13.5,
+        19
+      ]
+    ],
+    "decoration_xy_m": [
+      [
+        [
+          5,
+          -14
+        ],
+        [
+          11,
+          -7
+        ]
+      ],
+      [
+        [
+          5,
+          7
+        ],
+        [
+          11,
+          14
+        ]
+      ]
+    ],
+    "contact_m": [
+      [
+        12,
+        0,
+        0
+      ],
+      [
+        -12,
+        -15,
+        0
+      ],
+      [
+        -12,
+        15,
+        0
+      ],
+      [
+        12,
+        17,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "gate",
+        "kind": "entrance",
+        "position_m": [
+          4,
+          0,
+          2.4
+        ],
+        "yaw_deg": 0,
+        "basis": "EvsCastle",
+        "width_m": 5,
+        "height_m": 5
+      },
+      {
+        "id": "inside",
+        "kind": "exit",
+        "position_m": [
+          2.5,
+          0,
+          2.4
+        ],
+        "yaw_deg": 0,
+        "basis": "仮"
+      },
+      {
+        "id": "steps",
+        "kind": "road",
+        "position_m": [
+          12,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "EvsCastle",
+        "width_m": 10
+      },
+      {
+        "id": "ramp",
+        "kind": "road",
+        "position_m": [
+          12,
+          17,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "EvsCastle",
+        "width_m": 4
+      },
+      {
+        "id": "landing",
+        "kind": "module",
+        "position_m": [
+          -7,
+          17,
+          2.4
+        ],
+        "yaw_deg": -90,
+        "basis": "EvsCastle"
+      },
+      {
+        "id": "cargo",
+        "kind": "entrance",
+        "position_m": [
+          -7,
+          15,
+          2.4
+        ],
+        "yaw_deg": 90,
+        "basis": "EvsCastle",
+        "width_m": 4,
+        "height_m": 4
+      },
+      {
+        "id": "guard_candidate",
+        "kind": "npc",
+        "position_m": [
+          4.5,
+          3,
+          2.4
+        ],
+        "yaw_deg": 0,
+        "basis": "仮"
+      },
+      {
+        "id": "arrival",
+        "kind": "event",
+        "position_m": [
+          13.5,
+          0,
+          0
+        ],
+        "yaw_deg": 180,
+        "basis": "仮"
+      },
+      {
+        "id": "gate_lintel",
+        "kind": "module",
+        "position_m": [
+          4,
+          0,
+          7.4
+        ],
+        "yaw_deg": 0,
+        "basis": "実寸"
+      }
+    ],
+    "keep_clear_xy_m": [
+      [
+        [
+          2.5,
+          -6
+        ],
+        [
+          13.5,
+          6
+        ]
+      ],
+      [
+        [
+          -10,
+          15
+        ],
+        [
+          12,
+          19
+        ]
+      ]
+    ],
+    "body_m": [
+      24,
+      30,
+      14
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Morning/M_Chapter_Lime",
+        "/Game/Evs/Art/Morning/M_Chapter_Sand",
+        "/Game/Evs/Art/Morning/M_Chapter_Ash",
+        "/Game/Evs/Art/Morning/M_Chapter_Slate",
+        "/Game/Evs/Art/Morning/M_Chapter_Cedar",
+        "/Game/Evs/Art/Morning/M_Chapter_Pitch",
+        "/Game/Evs/Art/Morning/MI_Blue",
+        "/Game/Evs/Art/Morning/MI_Gold"
+      ]
+    ],
+    "static_count": 1
+  },
+  "MorningFerry": {
+    "path": "/Game/Evs/Art/Morning/MorningFerry",
+    "bounds_m": [
+      [
+        -4.015,
+        -1.599167,
+        0.0
+      ],
+      [
+        4.015,
+        1.599167,
+        1.36
+      ]
+    ],
+    "slots": [
+      "Oak",
+      "Cedar",
+      "Pitch"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      8.03,
+      3.198334,
+      1.36
+    ],
+    "front": "船首と定義した側",
+    "pivot": "船底中央",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -4.015,
+        -1.6
+      ],
+      [
+        4.015,
+        1.6
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -4.5,
+        -2
+      ],
+      [
+        4.5,
+        2
+      ]
+    ],
+    "decoration_xy_m": [
+      [
+        [
+          -2.2,
+          -1.1
+        ],
+        [
+          2.2,
+          1.1
+        ]
+      ]
+    ],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        -2,
+        0,
+        0.024
+      ],
+      [
+        2,
+        0,
+        0.024
+      ]
+    ],
+    "ports": [
+      {
+        "id": "bow",
+        "kind": "module",
+        "position_m": [
+          4,
+          0,
+          1.28
+        ],
+        "yaw_deg": 0,
+        "basis": "Blender"
+      },
+      {
+        "id": "stern",
+        "kind": "module",
+        "position_m": [
+          -4,
+          0,
+          1.28
+        ],
+        "yaw_deg": 180,
+        "basis": "Blender"
+      },
+      {
+        "id": "board",
+        "kind": "entrance",
+        "position_m": [
+          0,
+          1.6,
+          0.9
+        ],
+        "yaw_deg": 90,
+        "basis": "仮"
+      },
+      {
+        "id": "leave",
+        "kind": "exit",
+        "position_m": [
+          0,
+          -1.6,
+          0.9
+        ],
+        "yaw_deg": -90,
+        "basis": "仮"
+      },
+      {
+        "id": "boatman",
+        "kind": "npc",
+        "position_m": [
+          -1,
+          0,
+          0.12
+        ],
+        "yaw_deg": 0,
+        "basis": "仮"
+      },
+      {
+        "id": "observe",
+        "kind": "event",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "範囲は章データ参照"
+      }
+    ],
+    "decoration_note": "道路は舟体でなく桟橋の陸側に接続。",
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Morning/M_Chapter_Oak",
+        "/Game/Evs/Art/Morning/M_Chapter_Cedar",
+        "/Game/Evs/Art/Morning/M_Chapter_Pitch"
+      ]
+    ],
+    "static_count": 1
+  },
+  "MorningGable": {
+    "path": "/Game/Evs/Art/Morning/MorningGable",
+    "bounds_m": [
+      [
+        -4.49,
+        -4.511288,
+        0.0
+      ],
+      [
+        4.49,
+        4.511288,
+        7.135
+      ]
+    ],
+    "slots": [
+      "Ash",
+      "Slate",
+      "Oak",
+      "Cedar",
+      "Pitch"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      8.98,
+      9.022576,
+      7.135
+    ],
+    "front": "入口側",
+    "pivot": "壁の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -4.0,
+        -4.0
+      ],
+      [
+        4.0,
+        4.0
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -5.0,
+        -5.0
+      ],
+      [
+        5.0,
+        5.0
+      ]
+    ],
+    "decoration_xy_m": [
+      [
+        [
+          -3.0,
+          -3.0
+        ],
+        [
+          3.0,
+          3.0
+        ]
+      ]
+    ],
+    "contact_m": [
+      [
+        -4.0,
+        -4.0,
+        0
+      ],
+      [
+        -4.0,
+        4.0,
+        0
+      ],
+      [
+        4.0,
+        -4.0,
+        0
+      ],
+      [
+        4.0,
+        4.0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "door",
+        "kind": "entrance",
+        "position_m": [
+          4.0,
+          0,
+          0.15
+        ],
+        "yaw_deg": 0,
+        "basis": "FEvsBuildingShape",
+        "width_m": 1.6,
+        "height_m": 2.4
+      },
+      {
+        "id": "inside",
+        "kind": "exit",
+        "position_m": [
+          2.5,
+          0,
+          0.15
+        ],
+        "yaw_deg": 0,
+        "basis": "FEvsBuildingShape"
+      },
+      {
+        "id": "outside",
+        "kind": "road",
+        "position_m": [
+          5.5,
+          0,
+          0.15
+        ],
+        "yaw_deg": 0,
+        "basis": "FEvsBuildingShape"
+      },
+      {
+        "id": "host",
+        "kind": "npc",
+        "position_m": [
+          2.5,
+          1.4,
+          0.15
+        ],
+        "yaw_deg": 0,
+        "basis": "仮"
+      },
+      {
+        "id": "approach",
+        "kind": "event",
+        "position_m": [
+          6.5,
+          0,
+          0
+        ],
+        "yaw_deg": 180,
+        "basis": "仮"
+      },
+      {
+        "id": "roof",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          4
+        ],
+        "yaw_deg": 0,
+        "basis": "既存壁上端"
+      }
+    ],
+    "keep_clear_xy_m": [
+      [
+        [
+          2.5,
+          -0.8
+        ],
+        [
+          5.5,
+          0.8
+        ]
+      ]
+    ],
+    "wall_size_m": [
+      8,
+      8,
+      4
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Morning/M_Chapter_Ash",
+        "/Game/Evs/Art/Morning/M_Chapter_Slate",
+        "/Game/Evs/Art/Morning/M_Chapter_Oak",
+        "/Game/Evs/Art/Morning/M_Chapter_Cedar",
+        "/Game/Evs/Art/Morning/M_Chapter_Pitch"
+      ]
+    ],
+    "static_count": 13
+  },
+  "MorningRope": {
+    "path": "/Game/Evs/Art/Morning/MorningRope",
+    "bounds_m": [
+      [
+        -0.269,
+        -0.269,
+        0.006546
+      ],
+      [
+        0.269,
+        0.269,
+        0.215454
+      ]
+    ],
+    "slots": [
+      "Reed"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.538,
+      0.538,
+      0.208908
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      -0.0,
+      -0.0,
+      -0.006546
+    ],
+    "footprint_xy_m": [
+      [
+        -0.269,
+        -0.269
+      ],
+      [
+        0.269,
+        0.269
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.369,
+        -0.369
+      ],
+      [
+        0.369,
+        0.369
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "base",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "配置基準"
+      },
+      {
+        "id": "top",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0.208908
+        ],
+        "yaw_deg": 0,
+        "basis": "外接箱"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Morning/MI_Reed"
+      ]
+    ],
+    "static_count": 1
+  },
+  "MorningWheel": {
+    "path": "/Game/Evs/Art/Morning/MorningWheel",
+    "bounds_m": [
+      [
+        -0.625,
+        -0.625,
+        -0.12
+      ],
+      [
+        0.625,
+        0.625,
+        0.12
+      ]
+    ],
+    "slots": [
+      "Cedar",
+      "Iron",
+      "Crimson"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      1.25,
+      1.25,
+      0.24
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "車軸中心・浮遊面",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -0.625,
+        -0.625
+      ],
+      [
+        0.625,
+        0.625
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.8,
+        -0.8
+      ],
+      [
+        0.8,
+        0.8
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "axle",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "Blender"
+      },
+      {
+        "id": "clue",
+        "kind": "event",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "視覚演出のみ"
+      }
+    ],
+    "surface": "湖面。章進行は山崩れの範囲判定",
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Morning/MI_Cedar",
+        "/Game/Evs/Art/Morning/MI_Iron",
+        "/Game/Evs/Art/Morning/MI_Crimson"
+      ]
+    ],
+    "static_count": 1
+  },
+  "SM_Elderberry_02": {
+    "path": "/Game/Evs/Art/Quixel/Plants/SM_Elderberry_02",
+    "bounds_m": [
+      [
+        -0.608963,
+        -0.514548,
+        0.00018
+      ],
+      [
+        0.393946,
+        0.340762,
+        0.853453
+      ]
+    ],
+    "slots": [
+      "MI_Elderberry_wfzobb2ia_8K_NoOpac"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      1.002909,
+      0.85531,
+      0.853273
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "根元の既存原点",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -0.608963,
+        -0.514548
+      ],
+      [
+        0.393946,
+        0.340762
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.708963,
+        -0.614548
+      ],
+      [
+        0.493946,
+        0.440762
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [],
+    "instanced_count": 2317,
+    "static_count": 0
+  },
+  "SM_Elderberry_05": {
+    "path": "/Game/Evs/Art/Quixel/Plants/SM_Elderberry_05",
+    "bounds_m": [
+      [
+        -0.523152,
+        -0.738557,
+        -0.000641
+      ],
+      [
+        0.433985,
+        0.449609,
+        1.210544
+      ]
+    ],
+    "slots": [
+      "MI_Elderberry_wfzobb2ia_8K_NoOpac"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.957137,
+      1.188166,
+      1.211185
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "根元の既存原点",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -0.523152,
+        -0.738557
+      ],
+      [
+        0.433985,
+        0.449609
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.623152,
+        -0.838557
+      ],
+      [
+        0.533985,
+        0.549609
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [],
+    "instanced_count": 2333,
+    "static_count": 0
+  },
+  "SM_EuropeanHornbeam_Forest_04": {
+    "path": "/Game/Evs/Art/Quixel/Plants/SM_EuropeanHornbeam_Forest_04",
+    "bounds_m": [
+      [
+        -4.695179,
+        -4.112106,
+        -0.008401
+      ],
+      [
+        4.136115,
+        3.080341,
+        15.554935
+      ]
+    ],
+    "slots": [
+      "TwoSided",
+      "Tileable",
+      "Trunk",
+      "Decoration"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      8.831294,
+      7.192447,
+      15.563336
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "根元の既存原点",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -4.695179,
+        -4.112106
+      ],
+      [
+        4.136115,
+        3.080341
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -4.795179,
+        -4.212106
+      ],
+      [
+        4.236115,
+        3.180341
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [],
+    "instanced_count": 1031,
+    "static_count": 0
+  },
+  "SM_EuropeanHornbeam_Forest_06": {
+    "path": "/Game/Evs/Art/Quixel/Plants/SM_EuropeanHornbeam_Forest_06",
+    "bounds_m": [
+      [
+        -4.454473,
+        -3.727325,
+        -0.007513
+      ],
+      [
+        2.388715,
+        2.77781,
+        12.522317
+      ]
+    ],
+    "slots": [
+      "TwoSided",
+      "Tileable",
+      "Trunk",
+      "Decoration"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      6.843188,
+      6.505135,
+      12.52983
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "根元の既存原点",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -4.454473,
+        -3.727325
+      ],
+      [
+        2.388715,
+        2.77781
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -4.554473,
+        -3.827325
+      ],
+      [
+        2.488715,
+        2.87781
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [],
+    "instanced_count": 1071,
+    "static_count": 0
+  },
+  "SM_FallenFirTree": {
+    "path": "/Game/Evs/Art/Quixel/SM_FallenFirTree",
+    "bounds_m": [
+      [
+        -6.365931,
+        -0.919137,
+        -0.006546
+      ],
+      [
+        0.929019,
+        1.013137,
+        0.902785
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      7.29495,
+      1.932274,
+      0.909331
+    ],
+    "front": "幹の長軸の正側",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      2.718456,
+      -0.047,
+      0.006546
+    ],
+    "footprint_xy_m": [
+      [
+        -3.647475,
+        -0.966137
+      ],
+      [
+        3.647475,
+        0.966137
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -3.747475,
+        -1.066137
+      ],
+      [
+        3.747475,
+        1.066137
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "end0",
+        "kind": "module",
+        "position_m": [
+          -3.647475,
+          0,
+          0.454666
+        ],
+        "yaw_deg": 180,
+        "basis": "長軸の端"
+      },
+      {
+        "id": "end1",
+        "kind": "module",
+        "position_m": [
+          3.647475,
+          0,
+          0.454666
+        ],
+        "yaw_deg": 0,
+        "basis": "長軸の端"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_FallenFirTree"
+      ]
+    ],
+    "static_count": 24
+  },
+  "SM_HovsBeachRock": {
+    "path": "/Game/Evs/Art/Quixel/SM_HovsBeachRock",
+    "bounds_m": [
+      [
+        -0.578106,
+        -0.791965,
+        -0.015747
+      ],
+      [
+        0.515832,
+        0.515523,
+        1.308317
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      1.093938,
+      1.307488,
+      1.324064
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      0.031137,
+      0.138221,
+      0.015747
+    ],
+    "footprint_xy_m": [
+      [
+        -0.546969,
+        -0.653744
+      ],
+      [
+        0.546969,
+        0.653744
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.646969,
+        -0.753744
+      ],
+      [
+        0.646969,
+        0.753744
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_HovsBeachRock"
+      ]
+    ],
+    "instanced_count": 247,
+    "static_count": 65
+  },
+  "SM_IcelandicBoulder": {
+    "path": "/Game/Evs/Art/Quixel/SM_IcelandicBoulder",
+    "bounds_m": [
+      [
+        -0.844552,
+        -1.306037,
+        -0.057142
+      ],
+      [
+        1.025448,
+        1.383695,
+        1.529102
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      1.87,
+      2.689732,
+      1.586244
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      -0.090448,
+      -0.038829,
+      0.057142
+    ],
+    "footprint_xy_m": [
+      [
+        -0.935,
+        -1.344866
+      ],
+      [
+        0.935,
+        1.344866
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -1.035,
+        -1.444866
+      ],
+      [
+        1.035,
+        1.444866
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_IcelandicBoulder"
+      ]
+    ],
+    "static_count": 478
+  },
+  "SM_KikuyuGrass_01": {
+    "path": "/Game/Evs/Art/Quixel/Plants/SM_KikuyuGrass_01",
+    "bounds_m": [
+      [
+        -0.358815,
+        -0.439597,
+        -0.041928
+      ],
+      [
+        0.393951,
+        0.356424,
+        0.420388
+      ]
+    ],
+    "slots": [
+      "lambert1"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.752766,
+      0.796021,
+      0.462316
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "根元の既存原点",
+    "roll_deg": 0,
+    "offset_m": [
+      0,
+      0,
+      0
+    ],
+    "footprint_xy_m": [
+      [
+        -0.358815,
+        -0.439597
+      ],
+      [
+        0.393951,
+        0.356424
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.458815,
+        -0.539597
+      ],
+      [
+        0.493951,
+        0.456424
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [],
+    "instanced_count": 4957,
+    "static_count": 0
+  },
+  "SM_MossyLog": {
+    "path": "/Game/Evs/Art/Quixel/SM_MossyLog",
+    "bounds_m": [
+      [
+        -0.935899,
+        -0.591166,
+        -0.037373
+      ],
+      [
+        1.641077,
+        0.823511,
+        1.234856
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      2.576976,
+      1.414677,
+      1.272229
+    ],
+    "front": "幹の長軸の正側",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      -0.352589,
+      -0.116173,
+      0.037373
+    ],
+    "footprint_xy_m": [
+      [
+        -1.288488,
+        -0.707339
+      ],
+      [
+        1.288488,
+        0.707338
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -1.388488,
+        -0.807339
+      ],
+      [
+        1.388488,
+        0.807338
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "end0",
+        "kind": "module",
+        "position_m": [
+          -1.288488,
+          0,
+          0.636115
+        ],
+        "yaw_deg": 180,
+        "basis": "長軸の端"
+      },
+      {
+        "id": "end1",
+        "kind": "module",
+        "position_m": [
+          1.288488,
+          0,
+          0.636115
+        ],
+        "yaw_deg": 0,
+        "basis": "長軸の端"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_MossyLog"
+      ]
+    ],
+    "instanced_count": 26,
+    "static_count": 7
+  },
+  "SM_WoodenBarrelB": {
+    "path": "/Game/Evs/Art/Quixel/SM_WoodenBarrelB",
+    "bounds_m": [
+      [
+        -0.302422,
+        -0.299758,
+        -0.002957
+      ],
+      [
+        0.302283,
+        0.299758,
+        0.844341
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.604705,
+      0.599516,
+      0.847298
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      7e-05,
+      -0.0,
+      0.002957
+    ],
+    "footprint_xy_m": [
+      [
+        -0.302352,
+        -0.299758
+      ],
+      [
+        0.302353,
+        0.299758
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.402352,
+        -0.399758
+      ],
+      [
+        0.402353,
+        0.399758
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "base",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "配置基準"
+      },
+      {
+        "id": "top",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0.847298
+        ],
+        "yaw_deg": 0,
+        "basis": "外接箱"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_WoodenBarrelB"
+      ]
+    ],
+    "static_count": 3
+  },
+  "SM_WoodenBox": {
+    "path": "/Game/Evs/Art/Quixel/SM_WoodenBox",
+    "bounds_m": [
+      [
+        -0.279345,
+        -0.1951,
+        -0.0005
+      ],
+      [
+        0.276983,
+        0.193038,
+        0.44928
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.556328,
+      0.388138,
+      0.44978
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      0.001181,
+      0.001031,
+      0.0005
+    ],
+    "footprint_xy_m": [
+      [
+        -0.278164,
+        -0.194069
+      ],
+      [
+        0.278164,
+        0.194069
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.378164,
+        -0.294069
+      ],
+      [
+        0.378164,
+        0.294069
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "base",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "配置基準"
+      },
+      {
+        "id": "top",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0.44978
+        ],
+        "yaw_deg": 0,
+        "basis": "外接箱"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_WoodenBox"
+      ]
+    ],
+    "static_count": 5
+  },
+  "SM_WoodenPlank_01": {
+    "path": "/Game/Evs/Art/Quixel/SM_WoodenPlank_01",
+    "bounds_m": [
+      [
+        -0.07525,
+        -0.037952,
+        -0.955369
+      ],
+      [
+        0.077726,
+        0.025725,
+        0.854377
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.152976,
+      1.809746,
+      0.063677
+    ],
+    "front": "板を連結して延ばす側。板の長辺はY",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 90,
+    "offset_m": [
+      -0.001238,
+      0.050496,
+      0.025725
+    ],
+    "footprint_xy_m": [
+      [
+        -0.076488,
+        -0.904873
+      ],
+      [
+        0.076488,
+        0.904873
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.176488,
+        -1.004873
+      ],
+      [
+        0.176488,
+        1.004873
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "base",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "配置基準"
+      },
+      {
+        "id": "top",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0.063677
+        ],
+        "yaw_deg": 0,
+        "basis": "外接箱"
+      },
+      {
+        "id": "next",
+        "kind": "module",
+        "position_m": [
+          0.16,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "現行の板間隔"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_WoodenPlank_01"
+      ]
+    ],
+    "static_count": 22
+  },
+  "SM_WoodenPost": {
+    "path": "/Game/Evs/Art/Quixel/SM_WoodenPost",
+    "bounds_m": [
+      [
+        -0.14,
+        -0.143808,
+        -0.005402
+      ],
+      [
+        0.14,
+        0.143808,
+        1.501194
+      ]
+    ],
+    "slots": [
+      "WorldGridMaterial"
+    ],
+    "sockets": [],
+    "placement_size_m": [
+      0.28,
+      0.287616,
+      1.506596
+    ],
+    "front": "基準のみ・正面なし",
+    "pivot": "外接箱の底面中心",
+    "roll_deg": 0,
+    "offset_m": [
+      -0.0,
+      -0.0,
+      0.005402
+    ],
+    "footprint_xy_m": [
+      [
+        -0.14,
+        -0.143808
+      ],
+      [
+        0.14,
+        0.143808
+      ]
+    ],
+    "exclude_plants_xy_m": [
+      [
+        -0.24,
+        -0.243808
+      ],
+      [
+        0.24,
+        0.243808
+      ]
+    ],
+    "decoration_xy_m": [],
+    "contact_m": [
+      [
+        0,
+        0,
+        0
+      ]
+    ],
+    "ports": [
+      {
+        "id": "base",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          0
+        ],
+        "yaw_deg": 0,
+        "basis": "配置基準"
+      },
+      {
+        "id": "top",
+        "kind": "module",
+        "position_m": [
+          0,
+          0,
+          1.506596
+        ],
+        "yaw_deg": 0,
+        "basis": "外接箱"
+      }
+    ],
+    "material_sets": [
+      [
+        "/Game/Evs/Art/Quixel/M_WoodenPost"
+      ]
+    ],
+    "static_count": 6
+  }
+}

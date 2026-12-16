@@ -1,0 +1,305 @@
+"""検証用コピーでだけ地表材質と連動するLandscape Grassを作る。"""
+from pathlib import Path
+import unreal as u
+
+DEST = '/Game/Evs/Art/Ground/'
+Q = '/Game/Evs/Art/Quixel/'
+LIB = u.EditorAssetLibrary
+ED = u.MaterialEditingLibrary
+LAYERS = ('ForestFloor','Riverbed','RiverMoisture','Meadow','Trail','BankGrowth')
+
+
+def asset(name, cls, factory):
+    root = Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
+    if root.parts[-3:] != ('Work','Scratch','PaintLab') or '-unattended' not in u.SystemLibrary.get_command_line().lower():
+        raise RuntimeError('検証コピー専用です')
+    if LIB.does_asset_exist(DEST+name):
+        obj = LIB.load_asset(DEST+name)
+    else:
+        obj = u.AssetToolsHelpers.get_asset_tools().create_asset(name, DEST.rstrip('/'), cls, factory())
+    if not isinstance(obj, cls):
+        raise RuntimeError(name)
+    return obj
+
+
+def save(obj):
+    if not LIB.save_loaded_asset(obj,False):
+        raise RuntimeError(obj.get_path_name())
+
+
+def mesh(name):
+    obj = u.load_asset(Q+name)
+    if not obj:
+        raise RuntimeError(name)
+    return obj
+
+
+def variety(path,density,low,high,far,flatten=1.):
+    item = u.GrassVariety()
+    item.set_editor_property('grass_mesh',mesh(path) if isinstance(path,str) else path)
+    for key,value in [('grass_density',float(density)),('start_cull_distance',int(far*.7)),('end_cull_distance',far)]:
+        field = item.get_editor_property(key)
+        field.set_editor_property('default',value)
+        item.set_editor_property(key,field)
+    item.set_editor_property('use_grid',False)
+    item.set_editor_property('align_to_surface',True)
+    item.set_editor_property('random_rotation',True)
+    def interval(lo,hi):
+        field = u.FloatInterval()
+        field.import_text('(Min=%f,Max=%f)'%(lo,hi))
+        return field
+    item.set_editor_property('scale_x',interval(low,high))
+    if flatten != 1.:
+        item.set_editor_property('scaling',u.GrassScaling.LOCK_XY)
+        item.set_editor_property('scale_z',interval(low*flatten,high*flatten))
+    return item
+
+
+def grass(name, specs):
+    obj = asset('GT_'+name,u.LandscapeGrassType,u.LandscapeGrassTypeFactory)
+    obj.set_editor_property('grass_varieties',[variety(*row) for row in specs])
+    save(obj)
+    entry=u.GrassInput()
+    entry.set_editor_property('name',name)
+    entry.set_editor_property('grass_type',obj)
+    return entry
+
+
+def sediment(kinds=('Sand','Gravel')):
+    folder=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()/'Sediment'
+    textures={}
+    for kind in kinds:
+        for suffix in ('A','N'):
+            key='T_Evs'+kind+'_'+suffix
+            path=DEST+'Sediment/'+key
+            if not LIB.does_asset_exist(path):
+                task=u.AssetImportTask()
+                for k,v in dict(filename=str(folder/(key+'.tga')),destination_path=DEST+'Sediment',automated=True,save=False,replace_existing=False).items():
+                    task.set_editor_property(k,v)
+                u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+            tex=LIB.load_asset(path)
+            if not tex:raise RuntimeError(path)
+            tex.set_editor_property('srgb',suffix=='A')
+            tex.set_editor_property('compression_settings',u.TextureCompressionSettings.TC_NORMALMAP if suffix=='N' else u.TextureCompressionSettings.TC_DEFAULT)
+            save(tex)
+            textures[key]=tex
+    return textures
+
+
+def build(woodland=False, river_study=False, deposit=False, stone=False):
+    # 試験材質は構築途中のノードを再コンパイルしない。同じ入力なら保存済みを読む。
+    name='M_EvsRiverStone' if stone else 'M_EvsGround'
+    layered=river_study or woodland or stone
+    if river_study:
+        from hashlib import sha256
+        key=sha256(Path(__file__).read_bytes()+bytes([woodland,deposit,stone])).hexdigest()[:12]
+        name='M_RiverStudy_'+key
+        if LIB.does_asset_exist(DEST+name):
+            cached=LIB.load_asset(DEST+name)
+            if not isinstance(cached,u.Material):
+                raise RuntimeError(name)
+            return cached
+    mat = asset(name,u.Material,u.MaterialFactoryNew)
+    grains=sediment() if layered else {}
+    ED.delete_all_material_expressions(mat)
+    def node(kind,x,y,**params):
+        n = ED.create_material_expression(mat,getattr(u,'MaterialExpression'+kind),x,y)
+        for key,val in params.items():
+            n.set_editor_property(key,val)
+        return n
+
+    def link(a,b,pin='',source=''):
+        if not ED.connect_material_expressions(a,source,b,pin):
+            raise ValueError((a.get_name(),source,b.get_name(),pin))
+        return b
+
+    def output(a,prop):
+        if not ED.connect_material_property(a,'',getattr(u.MaterialProperty,'MP_'+prop)):
+            raise ValueError(prop)
+
+    def op(kind,x,y,**inputs):
+        obj=node(kind,x,y)
+        for key,item in inputs.items():
+            link(item,obj,key)
+        return obj
+
+    def blend(a,b,t,x,y):
+        return op('LinearInterpolate',x,y,A=a,B=b,Alpha=t)
+
+    def scale(a,value,x,y):
+        return link(a,node('Multiply',x,y,const_b=value),'A')
+
+    def inv(a,x,y):
+        return link(a,node('OneMinus',x,y))
+
+    def sample(key,period,x,y,normal=False,coords=None):
+        label='T_'+key+('_N' if normal else '_A')
+        t = grains.get(label) or mesh(label)
+        uv=scale(xy,1./period,x-230,y) if coords is None else coords
+        mode=('VIRTUAL_' if t.get_editor_property('virtual_texture_streaming') else '')+('NORMAL' if normal else 'COLOR')
+        sampler=getattr(u.MaterialSamplerType,'SAMPLERTYPE_'+mode)
+        return link(uv,node('TextureSample',x,y,texture=t,sampler_type=sampler),'UVs')
+
+    pos=node('WorldPosition',-3500,-900)
+    xy=link(pos,node('ComponentMask',-3300,-900,r=True,g=True,b=False,a=False))
+    if stone:
+        # 丸石の曲面に沿うUVで岩の中心部分を使い、側面で模様が伸びるのを防ぐ。
+        uv=node('TextureCoordinate',-3500,100)
+        def local(key,period,x,y,normal=False):
+            shifted=op('Add',x-300,y-220,A=scale(uv,period,x-700,y-160),
+                       B=node('Constant2Vector',x-720,y-360,r=.5-period*.5,g=.5-period*.5))
+            return sample(key,period,x,y,normal,shifted)
+        rand=node('PerInstanceRandom',-3400,600)
+        tone=blend(node('Constant3Vector',-3100,400,constant=u.LinearColor(.29,.33,.39,1)),
+                   node('Constant3Vector',-3100,630,constant=u.LinearColor(1.02,.99,.91,1)),rand,-2700,450)
+        dry=blend(local('HovsBeachRock',.53,-2500,100),local('EvsSand',1.8,-2500,-370),
+                  node('Constant',-2400,520,r=.24),-2060,170)
+        colored=op('Multiply',-1690,280,A=dry,B=tone)
+        # 低い場所に湿りを残し、砂の上に露出した上面で鏡面反射を抑える。
+        z=link(pos,node('ComponentMask',-2550,890,r=False,g=False,b=True,a=False))
+        height=link(z,node('Subtract',-2130,860,const_b=1720.),'A')
+        pools=inv(link(scale(height,.067,-1800,820),node('Saturate',-1550,840)),-1290,840)
+        if not river_study:pools=scale(rand,.37,-1250,930)
+        output(blend(colored,scale(colored,.62,-1280,410),pools,-650,250),'BASE_COLOR')
+        output(blend(node('Constant',-940,620,r=.68),node('Constant',-940,740,r=.38),pools,-470,640),'ROUGHNESS')
+        output(node('Constant',-320,880,r=.24),'SPECULAR')
+        detail=local('HovsBeachRock',.53,-2310,-860,True)
+        output(link(blend(node('Constant3Vector',-1600,-480,constant=u.LinearColor(0,0,1,1)),
+                     detail,node('Constant',-1600,-250,r=.32),-1110,-370),node('Normalize',-570,-340)),'NORMAL')
+        ED.recompile_material(mat)
+        save(mat)
+        return mat
+    forest,bed,moist,field,trail,bank=([node("Constant",-3150,1100+i*180,r=v) for i,v in enumerate((0.,1.,1.,0.,0.,0.))] if deposit else [node('LandscapeLayerSample',-3150,1100+i*180,parameter_name=name)
+                                      for i,name in enumerate(LAYERS)])
+    # 濡れた地面は暗く、川筋を優先する。縮尺の異なる同一素材で反復を和らげる。
+    ground=sample('ForestGround',257,-2700,-1100)
+    large=sample('ForestGround',1813,-2700,-700)
+    variation=link(large,node('ComponentMask',-2200,-700,r=True,g=False,b=False,a=False),'','RGB')
+    grit=sample('HovsBeachRock',109,-2700,400)
+    mud=sample('HeavyMud',208,-2700,-200)
+    plain=blend(ground,large,node('Constant',-2130,-1060,r=.19),-1830,-900)
+    tint=node('Constant3Vector',-1720,-1280,constant=u.LinearColor(.63,.86,.42,1))
+    greens=op('Multiply',-1470,-1250,A=plain,B=tint)
+    leaf=blend(plain,greens,field,-1250,-980)
+    soil=blend(leaf,scale(ground,.76,-1610,-580),forest,-1020,-700)
+    path=blend(mud,grit,node('Constant',-2050,40,r=.27),-1790,-120)
+    track=blend(soil,path,trail,-760,-460)
+    amount=link(scale(variation,1.65,-1780,430),node('Saturate',-1530,430))
+    river=blend(mud,grit,amount,-1250,160)
+    if layered:
+        # 流れに直交する距離に応じて砂利の帯を作り、泥の細部で縁を崩す。
+        axis=node('Constant2Vector',-3450,4150,r=.6605,g=.7508)
+        across=op('DotProduct',-3120,4080,A=xy,B=axis)
+        ripple=link(scale(across,.0031,-2940,4080),node('Sine',-2690,4080))
+        mask=link(mud,node('ComponentMask',-2720,4320,r=True,g=False,b=False,a=False),'','RGB')
+        shift=op('Add',-2370,4080,A=scale(ripple,.33,-2590,3950),B=scale(mask,2.2,-2570,4390))
+        mix=link(op('Add',-2140,4100,A=shift,B=scale(variation,1.35,-2330,4430)),node('Saturate',-1910,4100))
+        sand=sample('EvsSand',102.4,-2880,4600)
+        gravel=sample('EvsGravel',102.4,-2880,5010)
+        # 細かな砂にも小石が混じり、砂利が密な筋には少量の砂を残す。
+        mix=blend(node('Constant',-2130,4750,r=.49),node('Constant',-2130,4830,r=.97),mix,-1930,4530)
+        sediment_rgb=blend(sand,gravel,mix,-1800,4710)
+        river=blend(river,sediment_rgb,node('Constant',-1600,4390,r=.73),-1300,4500)
+    base=blend(track,river,bed,-480,-140)
+    if woodland and not river_study and '-evscascade' in u.SystemLibrary.get_command_line().lower().split():
+        # 急斜面では水平方向と高さを組にして投影。平らな場所では元の色を保つ。
+        z=link(pos,node('ComponentMask',-3450,10020,r=False,g=False,b=True,a=False))
+        up=link(node('PixelNormalWS',-3490,10320),node('ComponentMask',-3190,10320,r=False,g=False,b=True,a=False))
+        steep=link(scale(inv(link(up,node('Abs',-2960,10320)),-2700,10320),3.5,-2480,10320),node('Saturate',-2250,10320))
+        high=link(scale(link(z,node('Subtract',-3190,10020,const_b=2550.),'A'),.001,-2930,10020),node('Saturate',-2640,10020))
+        mask=op('Multiply',-1940,10200,A=steep,B=high)
+        lateral=op('DotProduct',-3030,10800,A=xy,B=node('Constant2Vector',-3410,10920,r=.661,g=.751))
+        plane=op('AppendVector',-2770,10800,A=lateral,B=z)
+        face=sample('IcelandicBoulder',1,-2140,10800,coords=scale(plane,1/1430.,-2450,10800))
+        macro=sample('IcelandicBoulder',1,-2140,11200,coords=scale(plane,1/8120.,-2450,11200))
+        cliffs=blend(face,macro,node('Constant',-1880,11050,r=.46),-1550,10800)
+        base=blend(base,cliffs,mask,-840,10500)
+    wet=op('Max',-1150,830,A=moist,B=scale(bed,.38,-1420,910) if woodland else bed)
+    output(blend(base,scale(base,.68,-240,-280),wet,0,-150),'BASE_COLOR')
+    if woodland and not river_study:
+        patch=link(scale(variation,3.2,-1490,1980),node('Saturate',-1220,1980))
+        damp=op('Multiply',-300,2010,A=wet,B=patch)
+        output(blend(node('Constant',-650,680,r=.85),node('Constant',-650,820,r=.39),damp,-230,650),'ROUGHNESS')
+        output(node('Constant',-340,950,r=.26),'SPECULAR')
+    elif river_study:
+        # 冠水域から露出した低い窪みに湿りを残す。高さは試験地点のcm値。
+        z=link(pos,node('ComponentMask',-1890,2220,r=False,g=False,b=True,a=False))
+        lift=link(z,node('Subtract',-1610,2220,const_b=1720.),'A')
+        low=inv(link(scale(lift,.019,-1350,2220),node('Saturate',-1110,2220)),-860,2220)
+        patch=link(scale(variation,3.2,-1490,1980),node('Saturate',-1220,1980))
+        pools=op('Multiply',-570,2060,A=low,B=patch)
+        damp=op('Multiply',-300,2010,A=wet,B=pools)
+        output(blend(node('Constant',-650,680,r=.84),node('Constant',-650,820,r=.37),damp,-230,650),'ROUGHNESS')
+        output(node('Constant',-340,950,r=.28),'SPECULAR')
+    else:
+        output(blend(node('Constant',-650,680,r=.88),node('Constant',-650,820,r=.33),wet,-230,650),'ROUGHNESS')
+    normal=sample('ForestGround',257,-2450,2460,True)
+    wet_n=sample('HeavyMud',208,-2450,2930,True)
+    rock_n=sample('HovsBeachRock',109,-2450,3400,True)
+    ground_n=blend(normal,wet_n,trail,-1690,2480)
+    river_n=blend(wet_n,rock_n,amount,-1690,3030)
+    if layered:
+        fine=blend(sample('EvsSand',102.4,-2820,5450,True),sample('EvsGravel',102.4,-2820,5870,True),mix,-1740,5540)
+        river_n=blend(river_n,fine,node('Constant',-1600,5140,r=.82),-1300,5310)
+    output(link(blend(ground_n,river_n,bed,-1250,2730),node('Normalize',-600,2750)),'NORMAL')
+    if deposit:
+        ED.recompile_material(mat)
+        save(mat)
+        return mat
+    free=op('Multiply',-2050,1400,A=inv(trail,-2450,1650),B=inv(bed,-2450,1250))
+    gravel_weight=bed
+    if woodland:
+        from ground_chapter import shingle_boxes,read
+        from surface import terrain
+        project=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
+        spacing=terrain(read(project/'WorldData/W1/world.json'))['spacing']
+        for index,(center,(c,s),extents) in enumerate(shingle_boxes(Path(__file__).parent/'Registration',spacing)):
+            row=6500+index*1300
+            origin=node('Constant2Vector',-3500,row,r=center[0]*100,g=center[1]*100)
+            local_xy=op('Subtract',-3190,row,A=xy,B=origin)
+            axes=[]
+            for side,(ax,ay) in enumerate(((c,s),(-s,c))):
+                y=row+side*470
+                axis=node('Constant2Vector',-3160,y+230,r=ax,g=ay)
+                coord=op('DotProduct',-2810,y,A=local_xy,B=axis)
+                dist=link(coord,node('Abs',-2570,y))
+                axes.append(link(dist,node('Subtract',-2350,y,const_b=100*extents[side]),'A'))
+            outside=op('Max',-1980,row,A=axes[0],B=axes[1])
+            fade=link(scale(outside,.01,-1740,row),node('Saturate',-1470,row))
+            gravel_weight=op('Multiply',-1150,row,A=gravel_weight,B=fade)
+    kik='Plants/SM_CloverVarieties_02' if woodland else 'Plants/SM_KikuyuGrass_01'
+    entries=[
+        ('Meadow',op('Multiply',-1410,1210,A=op('Multiply',-1740,1150,A=field,B=free),B=inv(forest,-1950,940)),
+         [(kik,240,.48,1.04,4400)]),
+        ('Understory',op('Multiply',-1430,1490,A=forest,B=free),
+         [(kik,275,.43,1.18,4900),('Plants/SM_Elderberry_02',15,.24,.61,6100)]),
+        ('Shore',op('Multiply',-1430,1750,A=bank,B=free),
+         [(kik,360,.7,1.45,5400),('Plants/SM_Elderberry_05',9,.24,.48,5500)]),
+        ('Shingle',gravel_weight,[('SM_HovsBeachRock',460,.034,.104,3250,.57),
+                          ('SM_HovsBeachRock',62,.11,.26,5300,.65)])]
+    if woodland:
+        # 検証用の軽量化済み素材一式が揃った段階で有効にする。欠落は読み込み時に中断。
+        # 標準ペイントの川底の重みを、角石と自作の丸石・細砂利で共有する。
+        stone_mat=build(stone=True)
+        for i in range(4):
+            key='SM_EvsWaterworn_v2_'+str(i) if i<3 else 'SM_EvsGrit_0'
+            obj=LIB.load_asset(DEST+'Sediment/'+key+'/StaticMeshes/'+key)
+            if not isinstance(obj,u.StaticMesh):raise RuntimeError(key)
+            obj.set_material(0,stone_mat)
+            save(obj)
+            spec=(obj,650,.018,.112,2700,.81) if i<3 else (obj,5400,.005,.023,680,.85)
+            entries[3][2].append(spec)
+        entries[0][2].append(('Plants/SM_BeechFern_04',42,.52,1.12,2700))
+        entries[1][2].extend([
+            ('Plants/SM_BeechFern_04',56,.77,1.65,3600),
+            ('Plants/SM_BeechFern_15',68,1.1,2.1,3950),
+            ('Plants/SM_DeadLeaves_04',340,.78,1.9,1400),
+            ('Plants/SM_DeadLeaves_10',286,.88,1.72,1350)])
+        entries[2][2].append(('Plants/SM_BeechFern_15',82,.85,1.75,3400))
+    output_node=node('LandscapeGrassOutput',-540,1440)
+    output_node.set_editor_property('grass_types',[grass(name,items) for name,_,items in entries])
+    for name,weight,_ in entries:
+        link(weight,output_node,name)
+    ED.recompile_material(mat)
+    save(mat)
+    return mat

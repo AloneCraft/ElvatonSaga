@@ -1,0 +1,930 @@
+{
+  "unit": "m",
+  "axes": "X north, Y east, Z up",
+  "frames": {
+    "Castle": {
+      "position_m": [
+        -1031.411,
+        -2893.038,
+        19.417262
+      ],
+      "yaw_deg": 90.0
+    },
+    "Market": {
+      "position_m": [
+        -1039.877837,
+        -2831.824308,
+        19.682082
+      ],
+      "yaw_deg": 10.0
+    },
+    "Boat": {
+      "position_m": [
+        -988.6,
+        -2839.4,
+        19.58
+      ],
+      "yaw_deg": 16.0
+    },
+    "Wheel": {
+      "position_m": [
+        -733.05,
+        -3159.4,
+        18.025
+      ],
+      "yaw_deg": 27.0
+    },
+    "Dock": {
+      "position_m": [
+        -987.97,
+        -2836.5,
+        19.89
+      ],
+      "yaw_deg": 90
+    },
+    "Slide": {
+      "position_m": [
+        -760,
+        -3137,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "River": {
+      "position_m": [
+        -791,
+        -3112,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "Town": {
+      "position_m": [
+        -1035.562,
+        -2807.438,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "Bridge": {
+      "position_m": [
+        -1002.609969,
+        -2793.138446,
+        21.588157
+      ],
+      "yaw_deg": -157.001648
+    },
+    "BLD-000884": {
+      "position_m": [
+        -1019.951,
+        -2819.124,
+        19.702043
+      ],
+      "yaw_deg": 143.18
+    },
+    "BLD-000976": {
+      "position_m": [
+        -1039.813,
+        -2787.895,
+        19.875591
+      ],
+      "yaw_deg": -77.73
+    },
+    "BLD-000977": {
+      "position_m": [
+        -1049.704,
+        -2821.58,
+        19.783447
+      ],
+      "yaw_deg": 45.0
+    },
+    "BLD-000978": {
+      "position_m": [
+        -981.391,
+        -2794.247,
+        19.610894
+      ],
+      "yaw_deg": -85.76
+    },
+    "BLD-001652": {
+      "position_m": [
+        -975.562,
+        -2825.438,
+        19.48322
+      ],
+      "yaw_deg": 90.0
+    },
+    "BLD-001653": {
+      "position_m": [
+        -969.562,
+        -2839.438,
+        19.389154
+      ],
+      "yaw_deg": 90.0
+    },
+    "BLD-001654": {
+      "position_m": [
+        -964.562,
+        -2827.438,
+        19.428408
+      ],
+      "yaw_deg": 90.0
+    },
+    "BLD-001656": {
+      "position_m": [
+        -1057.655,
+        -2797.256,
+        19.90074
+      ],
+      "yaw_deg": -89.41
+    },
+    "BLD-001657": {
+      "position_m": [
+        -1020.825,
+        -2794.668,
+        19.795089
+      ],
+      "yaw_deg": -139.09
+    },
+    "BLD-001658": {
+      "position_m": [
+        -969.424,
+        -2793.359,
+        19.566493
+      ],
+      "yaw_deg": -85.76
+    },
+    "BLD-001659": {
+      "position_m": [
+        -1064.444,
+        -2817.827,
+        19.883824
+      ],
+      "yaw_deg": 90.59
+    },
+    "BLD-001660": {
+      "position_m": [
+        -1072.639,
+        -2798.91,
+        19.961159
+      ],
+      "yaw_deg": -89.41
+    },
+    "BLD-001661": {
+      "position_m": [
+        -1076.444,
+        -2817.95,
+        19.932162
+      ],
+      "yaw_deg": 90.59
+    },
+    "EVS_Plaza_TWN-000801_plaza": {
+      "position_m": [
+        -1035.562,
+        -2807.438,
+        19.848342
+      ],
+      "yaw_deg": 0
+    },
+    "EVS_Street_TWN-000801_ACCESS_BLD-001652": {
+      "position_m": [
+        -976.192703,
+        -2811.936142,
+        19.580531
+      ],
+      "yaw_deg": 0
+    },
+    "EVS_Street_TWN-000801_ACCESS_BLD-001653": {
+      "position_m": [
+        -976.312,
+        -2821.688,
+        19.533794
+      ],
+      "yaw_deg": 0
+    },
+    "EVS_Street_TWN-000801_ACCESS_BLD-001654": {
+      "position_m": [
+        -965.296583,
+        -2812.535836,
+        19.533103
+      ],
+      "yaw_deg": 0
+    },
+    "EVS_Street_TWN-000801_STR-000973": {
+      "position_m": [
+        -988.658365,
+        -2804.16873,
+        19.683512
+      ],
+      "yaw_deg": 0
+    },
+    "EVS_Street_TWN-000801_STR-000974": {
+      "position_m": [
+        -1082.666193,
+        -2809.897129,
+        20.046077
+      ],
+      "yaw_deg": 0
+    },
+    "EVS_Street_TWN-000801_STR-000975": {
+      "position_m": [
+        -1033.059,
+        -2848.3615,
+        19.628956
+      ],
+      "yaw_deg": 0
+    },
+    "BAR-001644": {
+      "position_m": [
+        -991.2,
+        -2886.6,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "BAR-001645": {
+      "position_m": [
+        -854.2,
+        -3077.7,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "BAR-001646": {
+      "position_m": [
+        -863.2,
+        -3027.2,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "BAR-001647": {
+      "position_m": [
+        -914.4,
+        -3024.7,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "BAR-001648": {
+      "position_m": [
+        -923.4,
+        -2974.2,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "BAR-001649": {
+      "position_m": [
+        -970.6,
+        -2956.3,
+        0
+      ],
+      "yaw_deg": 0
+    },
+    "BAR-001650": {
+      "position_m": [
+        -951.4,
+        -2908.5,
+        0
+      ],
+      "yaw_deg": 0
+    }
+  },
+  "instanced_groups": {
+    "MorningPCG_-6_-14": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        11
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        18
+      ],
+      [
+        "SM_Elderberry_05",
+        83
+      ],
+      [
+        "SM_Elderberry_02",
+        96
+      ],
+      [
+        "SM_HovsBeachRock",
+        14
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        105
+      ]
+    ],
+    "MorningPCG_-6_-13": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        13
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        13
+      ],
+      [
+        "SM_Elderberry_02",
+        66
+      ],
+      [
+        "SM_Elderberry_05",
+        73
+      ],
+      [
+        "SM_HovsBeachRock",
+        9
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        92
+      ]
+    ],
+    "MorningPCG_-6_-12": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        4
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        5
+      ],
+      [
+        "SM_Elderberry_05",
+        43
+      ],
+      [
+        "SM_Elderberry_02",
+        43
+      ],
+      [
+        "SM_HovsBeachRock",
+        5
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        49
+      ]
+    ],
+    "MorningPCG_-6_-11": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        9
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        19
+      ],
+      [
+        "SM_Elderberry_02",
+        112
+      ],
+      [
+        "SM_Elderberry_05",
+        124
+      ],
+      [
+        "SM_HovsBeachRock",
+        8
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        155
+      ]
+    ],
+    "MorningPCG_-6_-10": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        72
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        84
+      ],
+      [
+        "SM_Elderberry_02",
+        145
+      ],
+      [
+        "SM_Elderberry_05",
+        154
+      ],
+      [
+        "SM_HovsBeachRock",
+        20
+      ],
+      [
+        "SM_MossyLog",
+        2
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        237
+      ]
+    ],
+    "MorningPCG_-5_-14": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        23
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        14
+      ],
+      [
+        "SM_Elderberry_05",
+        109
+      ],
+      [
+        "SM_Elderberry_02",
+        102
+      ],
+      [
+        "SM_HovsBeachRock",
+        22
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        157
+      ]
+    ],
+    "MorningPCG_-5_-12": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        13
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        8
+      ],
+      [
+        "SM_Elderberry_05",
+        64
+      ],
+      [
+        "SM_Elderberry_02",
+        68
+      ],
+      [
+        "SM_HovsBeachRock",
+        5
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        78
+      ]
+    ],
+    "MorningPCG_-5_-11": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        26
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        18
+      ],
+      [
+        "SM_Elderberry_02",
+        104
+      ],
+      [
+        "SM_Elderberry_05",
+        110
+      ],
+      [
+        "SM_HovsBeachRock",
+        15
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        145
+      ]
+    ],
+    "MorningPCG_-5_-10": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        43
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        42
+      ],
+      [
+        "SM_Elderberry_05",
+        37
+      ],
+      [
+        "SM_Elderberry_02",
+        50
+      ],
+      [
+        "SM_HovsBeachRock",
+        2
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        94
+      ]
+    ],
+    "MorningPCG_-4_-14": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        13
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        10
+      ],
+      [
+        "SM_Elderberry_05",
+        53
+      ],
+      [
+        "SM_Elderberry_02",
+        44
+      ],
+      [
+        "SM_HovsBeachRock",
+        5
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        57
+      ]
+    ],
+    "MorningPCG_-4_-13": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        21
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        21
+      ],
+      [
+        "SM_Elderberry_05",
+        123
+      ],
+      [
+        "SM_Elderberry_02",
+        113
+      ],
+      [
+        "SM_HovsBeachRock",
+        21
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        162
+      ]
+    ],
+    "MorningPCG_-4_-12": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        12
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        21
+      ],
+      [
+        "SM_Elderberry_02",
+        98
+      ],
+      [
+        "SM_Elderberry_05",
+        81
+      ],
+      [
+        "SM_HovsBeachRock",
+        13
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        123
+      ]
+    ],
+    "MorningPCG_-4_-11": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        19
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        17
+      ],
+      [
+        "SM_Elderberry_05",
+        144
+      ],
+      [
+        "SM_Elderberry_02",
+        147
+      ],
+      [
+        "SM_HovsBeachRock",
+        22
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        178
+      ]
+    ],
+    "MorningPCG_-4_-10": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        66
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        66
+      ],
+      [
+        "SM_Elderberry_02",
+        70
+      ],
+      [
+        "SM_Elderberry_05",
+        81
+      ],
+      [
+        "SM_HovsBeachRock",
+        7
+      ],
+      [
+        "SM_MossyLog",
+        1
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        168
+      ]
+    ],
+    "MorningPCG_-3_-14": [
+      [
+        "SM_Elderberry_02",
+        9
+      ],
+      [
+        "SM_Elderberry_05",
+        4
+      ],
+      [
+        "SM_HovsBeachRock",
+        1
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        11
+      ]
+    ],
+    "MorningPCG_-3_-13": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        3
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        4
+      ],
+      [
+        "SM_Elderberry_05",
+        32
+      ],
+      [
+        "SM_Elderberry_02",
+        29
+      ],
+      [
+        "SM_HovsBeachRock",
+        2
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        30
+      ]
+    ],
+    "MorningPCG_-3_-12": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        30
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        24
+      ],
+      [
+        "SM_Elderberry_02",
+        159
+      ],
+      [
+        "SM_Elderberry_05",
+        184
+      ],
+      [
+        "SM_HovsBeachRock",
+        17
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        227
+      ]
+    ],
+    "MorningPCG_-3_-11": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        17
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        19
+      ],
+      [
+        "SM_Elderberry_02",
+        93
+      ],
+      [
+        "SM_Elderberry_05",
+        62
+      ],
+      [
+        "SM_HovsBeachRock",
+        10
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        93
+      ]
+    ],
+    "MorningPCG_-3_-10": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        1
+      ],
+      [
+        "SM_Elderberry_02",
+        15
+      ],
+      [
+        "SM_Elderberry_05",
+        10
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        17
+      ]
+    ],
+    "MorningPCG_-2_-14": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        2
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        2
+      ],
+      [
+        "SM_Elderberry_02",
+        3
+      ],
+      [
+        "SM_Elderberry_05",
+        2
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        5
+      ]
+    ],
+    "MorningPCG_-2_-13": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        26
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        21
+      ],
+      [
+        "SM_Elderberry_02",
+        14
+      ],
+      [
+        "SM_Elderberry_05",
+        23
+      ],
+      [
+        "SM_HovsBeachRock",
+        3
+      ],
+      [
+        "SM_MossyLog",
+        1
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        36
+      ]
+    ],
+    "MorningPCG_-2_-12": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        312
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        330
+      ],
+      [
+        "SM_Elderberry_05",
+        294
+      ],
+      [
+        "SM_Elderberry_02",
+        244
+      ],
+      [
+        "SM_HovsBeachRock",
+        12
+      ],
+      [
+        "SM_MossyLog",
+        13
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        656
+      ]
+    ],
+    "MorningPCG_-2_-11": [
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        297
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        263
+      ],
+      [
+        "SM_Elderberry_02",
+        312
+      ],
+      [
+        "SM_Elderberry_05",
+        298
+      ],
+      [
+        "SM_HovsBeachRock",
+        24
+      ],
+      [
+        "SM_MossyLog",
+        9
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        674
+      ]
+    ],
+    "MorningPCG_-2_-10": [
+      [
+        "SM_EuropeanHornbeam_Forest_04",
+        27
+      ],
+      [
+        "SM_EuropeanHornbeam_Forest_06",
+        23
+      ],
+      [
+        "SM_Elderberry_02",
+        134
+      ],
+      [
+        "SM_Elderberry_05",
+        145
+      ],
+      [
+        "SM_HovsBeachRock",
+        10
+      ],
+      [
+        "SM_KikuyuGrass_01",
+        154
+      ]
+    ],
+    "Morning_Banks01": [
+      [
+        "SM_KikuyuGrass_01",
+        1254
+      ],
+      [
+        "SM_Elderberry_02",
+        47
+      ]
+    ]
+  }
+}
