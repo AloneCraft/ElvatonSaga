@@ -442,6 +442,25 @@
       "modules": 3,
       "equipment": [],
       "extraChests": 0
+    },
+    {
+      "key": "ragon_tunnel",
+      "gimmick": "lock",
+      "exitTo": {
+        "x": -1988,
+        "y": 2260
+      },
+      "name": "ラゴンの坑道",
+      "kind": "cave",
+      "tier": 5,
+      "at": {
+        "x": -2520,
+        "y": 2060
+      },
+      "where": "ミレトのふもとの洞窟の入口。奥の出口の輪に立つと、山の中のラゴン城の門のそば（山道の終わり）へ出る近道（DEC-333。段は【仮】）",
+      "modules": 4,
+      "equipment": [],
+      "extraChests": 2
     }
   ]
 }

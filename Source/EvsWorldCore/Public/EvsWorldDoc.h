@@ -343,6 +343,11 @@ struct EVSWORLDCORE_API FEvsWorldDungeon
 	UPROPERTY() TArray<FEvsWorldChest> Chests;
 	UPROPERTY() TArray<FEvsWorldEnemyGroup> EnemyGroups;
 	UPROPERTY() TArray<FEvsWorldGimmick> Gimmicks;	// 仕掛け（DEC-310）。無ければ空
+	// 出口の先（DEC-333。坑道）。立てると、並びの出口のマス（'X'）に立ったとき、入口へ戻らず世界のこの点（m）へ出る。
+	// 立てない（既定）ダンジョンは、これまでどおり。
+	UPROPERTY() bool bHasExitTo = false;
+	UPROPERTY() double ExitToX = 0.0;
+	UPROPERTY() double ExitToY = 0.0;
 };
 
 // ダンジョンの一覧（dungeons.json）。1 つも無い世界は、このファイルを持たない（敵の群れ・宝箱と同じ扱い）。

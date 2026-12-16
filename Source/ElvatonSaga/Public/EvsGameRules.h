@@ -1101,6 +1101,10 @@ namespace EvsTravel
 		FName Id;
 		FVector2D Center = FVector2D::ZeroVector;	// m
 		double RadiusM = 0.0;	// 円の半径
+		bool bHasExitTo = false;	// 出口のマスに立つと別の点へ出る（坑道。DEC-333）
+		FVector2D ExitCellM = FVector2D::ZeroVector;	// 出口のマスの中心（m）
+		double ExitCellHalfM = 0.0;	// 出口のマスの半分の大きさ（m）
+		FVector2D ExitToM = FVector2D::ZeroVector;	// 出る先（m）
 		FVector2D HalfSizeM = FVector2D::ZeroVector;	// 長方形の半分の大きさ（X は南北、Y は東西）。どちらも正なら、円の代わりにこちらを使う
 	};
 	// 点を含むダンジョンの番号。無ければ INDEX_NONE。範囲が重なるときは中心がいちばん近いもの。大きさ 0 以下の範囲は数えない。

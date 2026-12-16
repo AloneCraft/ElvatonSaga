@@ -726,6 +726,11 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の並びが世界の範囲の外へ出ています"), *Dungeon.Id));
 		}
+		if (Dungeon.bHasExitTo
+			&& (!IsFiniteNumber(Dungeon.ExitToX) || !IsFiniteNumber(Dungeon.ExitToY) || FMath::Abs(Dungeon.ExitToX) > Half || FMath::Abs(Dungeon.ExitToY) > Half))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の出口の先が世界の範囲の外です"), *Dungeon.Id));
+		}
 		for (const FEvsWorldChest& Chest : Dungeon.Chests) { AllChests.Add(&Chest); }
 		for (const FEvsWorldEnemyGroup& Group : Dungeon.EnemyGroups)
 		{

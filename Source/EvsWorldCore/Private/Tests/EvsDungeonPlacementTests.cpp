@@ -117,7 +117,7 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("ダンジョンは 22（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階と、第 6 章のガレリアの古い水路と、2026-12-16 に山の中へ足したエルダの塔・アグーラの塔）"), Rules.Dungeons.Num(), 22);
+	TestEqual(TEXT("ダンジョンは 23（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階と、第 6 章のガレリアの古い水路と、2026-12-16 に山の中へ足したエルダの塔・アグーラの塔と、ミレトからラゴン城へ抜ける坑道）"), Rules.Dungeons.Num(), 23);
 	FEvsEnemyPlacementRules EnemyRules;
 	FEvsChestPlacementRules ChestRules;
 	TestTrue(TEXT("敵の表を読める"), EvsEnemyPlacement::ReadRules(EvsEnemyPlacement::DefaultRulesPath(), EnemyRules, Error));
@@ -145,6 +145,16 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 	}
 
 	FEvsDungeonPlacementRules Bad;
+	{
+		FEvsDungeonPlacementRules WithExit;
+		const bool bParsed = EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": [{\"key\":\"a\",\"name\":\"A\",\"exitTo\":{\"x\":-10.5,\"y\":20}},{\"key\":\"b\",\"name\":\"B\"}]}"), WithExit, Error);
+		TestTrue(TEXT("exitTo のある表を読める：") + Error, bParsed);
+		if (bParsed && WithExit.Dungeons.Num() == 2)
+		{
+			TestTrue(TEXT("exitTo を読む（DEC-333）"), WithExit.Dungeons[0].bHasExitTo && WithExit.Dungeons[0].ExitToM.Equals(FVector2D(-10.5, 20.0), 1e-9));
+			TestFalse(TEXT("exitTo が無ければ、持たない"), WithExit.Dungeons[1].bHasExitTo);
+		}
+	}
 	TestFalse(TEXT("dungeons の無い表は断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": []}"), Bad, Error));
 	TestFalse(TEXT("kind が cave・tower 以外なら断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": [{\"key\":\"a\",\"name\":\"A\",\"kind\":\"castle\"}]}"), Bad, Error));
 	TestFalse(TEXT("同じ key が 2 度なら断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\": [{\"key\":\"a\",\"name\":\"A\"},{\"key\":\"a\",\"name\":\"B\"}]}"), Bad, Error));
@@ -268,6 +278,9 @@ bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
 	Dungeon.Kind = TEXT("cave");
 	Dungeon.Tier = 2;
 	Dungeon.Layout = EdpLayout();
+	Dungeon.bHasExitTo = true;	// 出口の先（DEC-333）
+	Dungeon.ExitToX = -250.0;
+	Dungeon.ExitToY = 125.5;
 	EvsDungeon::PlaceEntranceAt(Dungeon.Layout, FVector2D(-300.0, 200.0));
 	FEvsWorldChest Chest;
 	FEvsWorldChestItem Line;
@@ -314,6 +327,7 @@ bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("項目が往復で変わらない"), L.Id == Added.Id && L.Key == Added.Key && L.Name == Added.Name && L.Kind == Added.Kind && L.Tier == Added.Tier
 			&& EvsDungeon::Hash(L.Layout) == EvsDungeon::Hash(Added.Layout) && L.Chests.Num() == 1 && L.Chests[0].Id == Added.Chests[0].Id
 			&& L.Chests[0].Center.Equals(Added.Chests[0].Center, 1e-6) && L.EnemyGroups.Num() == 1 && L.EnemyGroups[0].Id == Added.EnemyGroups[0].Id);
+		TestTrue(TEXT("出口の先が往復で変わらない"), L.bHasExitTo && FMath::IsNearlyEqual(L.ExitToX, -250.0) && FMath::IsNearlyEqual(L.ExitToY, 125.5));
 	}
 
 	// 形の確かめ：段 0、並びの入口が無い、野の宝箱と同じ名前は誤り。
@@ -329,6 +343,11 @@ bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("段の誤りを言う"), All.Contains(TEXT("tier")));
 		TestTrue(TEXT("並びの誤りを言う"), All.Contains(TEXT("の並び")));
 		TestTrue(TEXT("宝箱の名前の重なりを言う"), All.Contains(TEXT("重複")));
+		FEvsWorldDoc FarExit = Doc;
+		FarExit.Dungeons.Dungeons[0].ExitToX = 1.0e9;
+		TArray<FString> FarErrors;
+		TestFalse(TEXT("出口の先が世界の外なら、確かめで不合格"), EvsWorldDocOps::Validate(FarExit, FarErrors));
+		TestTrue(TEXT("出口の先の誤りを言う"), FString::Join(FarErrors, TEXT("\n")).Contains(TEXT("出口の先")));
 	}
 
 	// 植生：並び全体の長方形の内には立てない。

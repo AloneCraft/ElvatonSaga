@@ -114,6 +114,84 @@ bool FEvsEwdInGameTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 出口の先（DEC-333。坑道）：先を持つダンジョンの出口のマスに立つと、先へ出る。先を持たないダンジョンの出口は、何も起きない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdExitToTest, "Evs.Game.WorldDungeons.ExitTo", EwdFlags)
+bool FEvsEwdExitToTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる（世界情報つき）"), Wrapper.CreateTestWorld(EWorldType::Game)))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsMasterDataSubsystem* Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
+	if (!TestNotNull(TEXT("世界情報を置ける"), Info) || !TestNotNull(TEXT("マスターデータ"), Master))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Info->WorldId = Master->Get().Scenario.WorldId;
+	FEvsTownAnchor Anchor;
+	Anchor.TownId = TEXT("EWD-TOWN");
+	Anchor.Name = TEXT("試験の町");
+	Anchor.RadiusM = 40.0;
+	Info->Towns.Add(Anchor);
+	Info->StartTownId = Anchor.TownId;
+	FEvsWorldDungeon WithExit = EwdDungeon();	// 先を持つ
+	WithExit.Id = TEXT("DGN-000001");
+	const FVector2D ExitTo(-900.0, 900.0);
+	WithExit.bHasExitTo = true;
+	WithExit.ExitToX = ExitTo.X;
+	WithExit.ExitToY = ExitTo.Y;
+	FEvsWorldDungeon Plain = EwdDungeon();	// 先を持たない（遠くへ置き直す）
+	Plain.Id = TEXT("DGN-000010");
+	Plain.Key = TEXT("ewd2");
+	Plain.Layout.Id = TEXT("ewd2");
+	Plain.Chests.Reset();
+	Plain.EnemyGroups.Reset();
+	EvsDungeon::PlaceEntranceAt(Plain.Layout, FVector2D(-300.0, -600.0));
+	Info->Dungeons.Add(WithExit);
+	Info->Dungeons.Add(Plain);
+	if (TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+		UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+		if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("単位の台帳"), Units))
+		{
+			auto PutLeader = [Units](const FVector2D& M) { Units->SetLeaderLocation(FVector(M.X * 100.0, M.Y * 100.0, 0.0)); };
+			const FVector2D WithExitCell = EvsDungeon::CellCenterM(WithExit.Layout, EvsDungeon::FindCells(WithExit.Layout, EvsDungeon::Exit)[0]);
+			const FVector2D PlainCell = EvsDungeon::CellCenterM(Plain.Layout, EvsDungeon::FindCells(Plain.Layout, EvsDungeon::Exit)[0]);
+
+			// 入口のマスでは何も起きない（出口のマスだけが働く）。
+			PutLeader(EvsDungeon::CellCenterM(WithExit.Layout, EvsDungeon::FindCells(WithExit.Layout, EvsDungeon::Entrance)[0]));
+			TestFalse(TEXT("入口のマスに立っても、先へは出ない"), GameMode->UpdateDungeonExitTo());
+
+			// 先を持たないダンジョンの出口に立っても、動かさない。
+			PutLeader(PlainCell);
+			TestFalse(TEXT("先を持たないダンジョンの出口では、何も起きない"), GameMode->UpdateDungeonExitTo());
+			TestTrue(TEXT("位置も変わらない"), FVector2D(Units->GetLeaderLocation().X, Units->GetLeaderLocation().Y).Equals(PlainCell * 100.0, 1.0));
+
+			// 出口のマスの少し外（隣のマス）では働かない。
+			PutLeader(WithExitCell + FVector2D(WithExit.Layout.CellM, 0.0));
+			TestFalse(TEXT("出口のマスの外では、先へは出ない"), GameMode->UpdateDungeonExitTo());
+
+			// 先を持つダンジョンの出口のマスに立つと、先へ出る。
+			PutLeader(WithExitCell);
+			TestTrue(TEXT("出口のマスに立つと、先へ出る"), GameMode->UpdateDungeonExitTo());
+			const FVector After = Units->GetLeaderLocation();
+			TestTrue(TEXT("先頭の人は、出る先の点にいる"), FVector2D(After.X, After.Y).Equals(ExitTo * 100.0, 1.0));
+			TestTrue(TEXT("出る先はダンジョンの外（ここは地上）"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Overworld);
+			TestFalse(TEXT("出た直後に、もう一度出ることはない"), GameMode->UpdateDungeonExitTo());
+		}
+	}
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 namespace
 {
 	FEvsWorldGimmick EwdGimmick(const TCHAR* Id, const TCHAR* Kind, int32 Col, int32 Row, const TCHAR* Target = TEXT(""), const TCHAR* Item = TEXT(""))

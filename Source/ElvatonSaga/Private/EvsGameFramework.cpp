@@ -5406,6 +5406,7 @@ void AEvsGameMode::UpdateQuestGoals()
 	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	UpdateDungeonEntrance();	// ダンジョンの円がある所だけ働く
+	UpdateDungeonExitTo();	// 出口の先を持つダンジョン（坑道）だけ働く（DEC-333）
 	UpdateDungeonGimmicks();	// 仕掛けのあるダンジョンだけ働く（DEC-310）
 	if (!Quests || !Units)
 	{
@@ -6385,6 +6386,36 @@ void AEvsGameMode::UpdateDungeonEntrance()
 	{
 		Progress->SetFlags(Flags);
 	}
+}
+
+bool AEvsGameMode::UpdateDungeonExitTo()
+{
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units)
+	{
+		return false;
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	const FVector2D LeaderM(Leader.X * 0.01, Leader.Y * 0.01);
+	for (const EvsTravel::FDungeonSite& Site : TravelDungeons)
+	{
+		if (!Site.bHasExitTo
+			|| FMath::Abs(LeaderM.X - Site.ExitCellM.X) > Site.ExitCellHalfM || FMath::Abs(LeaderM.Y - Site.ExitCellM.Y) > Site.ExitCellHalfM)
+		{
+			continue;
+		}
+		// 出る先は、ダンジョンの外（並びの長方形の外）。外なら、出たあと同じ出口を踏み直さない。
+		if (!ReturnToEntrance(Site.ExitToM * 100.0))
+		{
+			return false;
+		}
+		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		{
+			Notice->Post(TEXT("出口を抜けて、外へ出た"));
+		}
+		return true;
+	}
+	return false;
 }
 
 void AEvsGameMode::CaptureCompanionZOffsets(const FVector& Start)
@@ -7992,6 +8023,17 @@ void AEvsGameMode::SpawnDungeons()
 		Site.Id = FName(*Dungeon.Id);
 		Site.Center = EvsDungeon::BoundsCenterM(Dungeon.Layout);
 		Site.HalfSizeM = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
+		if (Dungeon.bHasExitTo)
+		{
+			const TArray<FIntPoint> ExitCells = EvsDungeon::FindCells(Dungeon.Layout, EvsDungeon::Exit);
+			if (ExitCells.Num() > 0)
+			{
+				Site.bHasExitTo = true;
+				Site.ExitCellM = EvsDungeon::CellCenterM(Dungeon.Layout, ExitCells[0]);
+				Site.ExitCellHalfM = Dungeon.Layout.CellM * 0.5;
+				Site.ExitToM = FVector2D(Dungeon.ExitToX, Dungeon.ExitToY);
+			}
+		}
 		TravelDungeons.Add(Site);
 	}
 	// ダンジョンの中のいずみ（原作の命の泉。DEC-298）：置き方の表で "spring" の付いたダンジョンに、宝箱と群れのいない部屋を 1 つ選んで置く。

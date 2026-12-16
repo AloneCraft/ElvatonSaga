@@ -17,7 +17,14 @@
     "Inn": 1,
     "Hall": 1
   },
-  "gates": [],
+  "gates": [
+    {
+      "id": "GAT-001863",
+      "connectionId": "CON-001861",
+      "angleDeg": -52.420000000000002,
+      "angleFixed": false
+    }
+  ],
   "streets": [
     {
       "id": "STR-001844",
@@ -33,7 +40,7 @@
           "y": 24.568000000000001
         }
       ],
-      "gateId": ""
+      "gateId": "GAT-001863"
     },
     {
       "id": "STR-001845",
