@@ -367,6 +367,22 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		AddWarning(TEXT("ラゴン城（TWN-001602）が無いので、段々の城の画像を省いた"));
 	}
 
+	// (h) ミレトからラゴン城へ登る山道（DEC-332）。山の斜面の折り返しが見えるよう、2 方向の斜め上から。
+	{
+		const FEvsTownDef* Miret = Doc.FindTown(TEXT("TWN-000036"));
+		const FEvsTownDef* RagonTown = Doc.FindTown(TEXT("TWN-001602"));
+		if (Miret && RagonTown)
+		{
+			const FVector2D Mid = (Miret->Center + RagonTown->Center) * 0.5;
+			Views.Add(ObliqueView(TEXT("W1_MountainTrail"), TargetCm(Mid, 0.0), 700.0, 40.0, 135.0, 60.0f));
+			Views.Add(ObliqueView(TEXT("W1_MountainTrailBack"), TargetCm(Mid, 0.0), 700.0, 40.0, 315.0, 60.0f));
+		}
+		else
+		{
+			AddWarning(TEXT("ミレト（TWN-000036）かラゴン城が無いので、山道の画像を省いた"));
+		}
+	}
+
 	// 5. 撮って、画像ができて、真っ黒・真っ白でないことを確かめる。
 	for (const FShotView& View : Views)
 	{
