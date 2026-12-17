@@ -324,7 +324,7 @@ FEvsPaperMapInput EvsPaperMap::MakeInput(const FEvsWorldDoc& Doc, int32 GridN)
 	}
 	for (const FEvsTownDef& Town : Doc.Towns)
 	{
-		Input.Towns.Add({ Town.Center, Town.RadiusM });
+		Input.Towns.Add({ Town.Center, Town.RadiusM, Town.Name });
 	}
 	for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
 	{
@@ -481,16 +481,73 @@ FEvsPaperMapImage EvsPaperMap::Render(const FEvsPaperMapInput& Input, const FEvs
 		Canvas.Disc(C.X, C.Y, R + 1.5, Settings.Ink, 1.f);
 		Canvas.Disc(C.X, C.Y, R - 0.5, Settings.TownFill, 1.f);
 	}
+	// 町名の札：円の真下に、紙色の縁取りをつけた文字を置く（位置は円から決まる。ほかの札とのぶつかりは避けない【仮】）。
+	if (Input.TextRasterizer)
+	{
+		const int32 LabelHeight = FMath::Clamp(FMath::RoundToInt32(S * Settings.TownLabelFraction), 12, 40);
+		for (const FEvsPaperMapTown& Town : Input.Towns)
+		{
+			FEvsPaperMapGlyphMask Mask;
+			if (Town.Name.IsEmpty() || !Input.TextRasterizer(Town.Name, LabelHeight, Mask) || Mask.Width <= 0 || Mask.Height <= 0 || Mask.Alpha.Num() != Mask.Width * Mask.Height)
+			{
+				continue;
+			}
+			const FVector2D C = WorldToPixel(Placed, Input.WorldSizeM, Town.Center);
+			const double R = FMath::Max(Town.RadiusM * PxPerM * 0.35, 5.0);
+			const int32 X0 = FMath::RoundToInt32(C.X - Mask.Width * 0.5);
+			const int32 Y0 = FMath::RoundToInt32(C.Y + R + 3.0);
+			const auto Put = [&](int32 Mx, int32 My, int32 Dx, int32 Dy, const FColor& Color, float Strength)
+			{
+				const int32 Px = X0 + Mx + Dx;
+				const int32 Py = Y0 + My + Dy;
+				if (Px < Margin || Py < Margin || Px >= S - Margin || Py >= S - Margin)
+				{
+					return;
+				}
+				const float A = Mask.Alpha[My * Mask.Width + Mx] / 255.f * Strength;
+				if (A > 0.f)
+				{
+					FColor& Pixel = Image.Pixels[Py * S + Px];
+					Pixel = Mix(Pixel, Color, FMath::Min(A, 1.f));
+				}
+			};
+			for (int32 My = 0; My < Mask.Height; ++My)
+			{
+				for (int32 Mx = 0; Mx < Mask.Width; ++Mx)
+				{
+					for (int32 Dy = -1; Dy <= 1; ++Dy)
+					{
+						for (int32 Dx = -1; Dx <= 1; ++Dx)
+						{
+							if (Dx != 0 || Dy != 0)
+							{
+								Put(Mx, My, Dx, Dy, Settings.TownLabelHalo, 0.8f);
+							}
+						}
+					}
+				}
+			}
+			for (int32 My = 0; My < Mask.Height; ++My)
+			{
+				for (int32 Mx = 0; Mx < Mask.Width; ++Mx)
+				{
+					Put(Mx, My, 0, 0, Settings.Ink, 1.f);
+				}
+			}
+		}
+	}
 
 	MakeBorder(Image.Pixels, S, Margin, Settings.Ink);
 	AgePaper(Image.Pixels, S, Settings);
 	return Image;
 }
 
-FEvsPaperMapImage EvsPaperMap::Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapSettings& Settings)
+FEvsPaperMapImage EvsPaperMap::Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapSettings& Settings, const FEvsPaperMapTextRasterizer& TextRasterizer)
 {
 	const int32 S = ClampedImageSize(Settings);
 	const int32 Margin = FMath::Clamp(FMath::RoundToInt(S * Settings.MarginFraction), 0, S / 4);
 	const int32 Area = S - 2 * Margin;
-	return Render(MakeInput(Doc, FMath::Min(Area, 2048)), Settings);
+	FEvsPaperMapInput Input = MakeInput(Doc, FMath::Min(Area, 2048));
+	Input.TextRasterizer = TextRasterizer;
+	return Render(Input, Settings);
 }

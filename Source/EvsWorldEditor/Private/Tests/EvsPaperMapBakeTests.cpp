@@ -95,6 +95,41 @@ bool FEvsEditorPaperMapPngTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 町名の札（DEC-195）：実際の文字の描き手（Slate）で札を焼く。札あり・なしの PNG を作り、違う絵になることを確かめる。
+// 画面を使わない通常の試験（-nullrhi）では文字を描けないので、GPU の試験（test_gpu.bat）に置く。描けない環境では札なしで焼けるだけなので、この試験は失敗になる（出たふりをしない）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEditorPaperMapTownLabelTest, "EvsGpu.Editor.PaperMap.TownLabel", EvsPaperMapBakeTestFlags)
+bool FEvsEditorPaperMapTownLabelTest::RunTest(const FString& Parameters)
+{
+	const FString Dir = PaperMapTestDir(TEXT("TownLabel"));
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	FEvsWorldDoc Doc;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("世界 W1 を読める（読むだけ）"), EvsWorldDocIO::Load(UEvsWorldEditorSubsystem::GetWorldDirectory(TEXT("W1")), Doc, Errors)))
+	{
+		return false;
+	}
+	FEvsPaperMapBakeOptions Options;
+	Options.WorldId = TEXT("W1");
+	Options.ImageSize = 2048;
+	Options.PngDir = Dir;
+	Options.bWriteAsset = false;
+	Options.bTownLabels = false;
+	const FEvsPaperMapBakeResult Plain = EvsPaperMapBake::Bake(Doc, Options);
+	Options.bTownLabels = true;
+	const FEvsPaperMapBakeResult Labeled = EvsPaperMapBake::Bake(Doc, Options);
+	if (!TestTrue(TEXT("札なしで焼ける"), Plain.bOk) || !TestTrue(TEXT("札ありで焼ける"), Labeled.bOk))
+	{
+		return false;
+	}
+	TArray<uint8> A;
+	TArray<uint8> B;
+	FFileHelper::LoadFileToArray(A, *Plain.PngPath);
+	FFileHelper::LoadFileToArray(B, *Labeled.PngPath);
+	TestTrue(TEXT("札ありの PNG は札なしと違う（文字が描けている）"), A != B);
+	AddInfo(Labeled.PngPath);
+	return true;
+}
+
 // 作りかけの世界（何も無い文書）でも焼ける。存在しない世界は、落ちずに失敗を返す。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEditorPaperMapPartialTest, "Evs.Editor.PaperMap.Partial", EvsPaperMapBakeTestFlags)
 bool FEvsEditorPaperMapPartialTest::RunTest(const FString& Parameters)

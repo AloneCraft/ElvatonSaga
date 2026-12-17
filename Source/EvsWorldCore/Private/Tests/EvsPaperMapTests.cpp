@@ -238,6 +238,63 @@ bool FEvsCorePaperMapPartialTest::RunTest(const FString& Parameters)
 }
 
 // (e) 折り目：折り線の上は、紙の真ん中（折り目と折り目の間）より暗い。折り目を無効にすると同じ場所の差は消える。
+// 町名の札（DEC-195）：文字を濃淡にする部品を渡されたときだけ、町の円の真下に文字（インクの色）が出る。渡さなければ何も増えない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCorePaperMapTownLabelTest, "Evs.Core.PaperMap.TownLabel", EvsPaperMapTestFlags)
+bool FEvsCorePaperMapTownLabelTest::RunTest(const FString& Parameters)
+{
+	FEvsPaperMapSettings Settings;
+	Settings.ImageSize = 512;
+	Settings.FoldStrength = 0.0;
+	Settings.StainStrength = 0.0;
+	Settings.EdgeWear = 0.0;
+	FEvsPaperMapInput In = MakeHalfSeaInput();
+	In.Towns[0].Name = TEXT("ミレト");
+	const FEvsPaperMapImage Plain = EvsPaperMap::Render(In, Settings);
+
+	// 部品：幅 40・高さ指定どおりの、全部が文字の長方形。呼ばれた文字と高さを覚える。
+	FString SeenText;
+	int32 SeenHeight = 0;
+	In.TextRasterizer = [&](const FString& Text, int32 HeightPx, FEvsPaperMapGlyphMask& Out)
+	{
+		SeenText = Text;
+		SeenHeight = HeightPx;
+		Out.Width = 40;
+		Out.Height = HeightPx;
+		Out.Alpha.Init(255, Out.Width * Out.Height);
+		return true;
+	};
+	const FEvsPaperMapImage Labeled = EvsPaperMap::Render(In, Settings);
+	TestEqual(TEXT("部品に町の名前が渡る"), SeenText, FString(TEXT("ミレト")));
+	TestTrue(TEXT("文字の高さは 12〜40 画素に収まる"), SeenHeight >= 12 && SeenHeight <= 40);
+	TestTrue(TEXT("部品がなければ画像に札は付かない（付けたあとと違う）"), Plain.Pixels != Labeled.Pixels);
+
+	// 札は円の真下：円の中心の画素（円の中）は変わらず、真下の少し先がインクの色になる。
+	const FVector2D C = EvsPaperMap::WorldToPixel(Settings, In.WorldSizeM, In.Towns[0].Center);
+	const int32 Cx = FMath::FloorToInt32(C.X);
+	int32 Changed = 0;
+	for (int32 Y = FMath::FloorToInt32(C.Y) + 6; Y < FMath::FloorToInt32(C.Y) + 6 + SeenHeight; ++Y)
+	{
+		if (!SameColor(Labeled.Pixels[Y * Labeled.Width + Cx], Plain.Pixels[Y * Plain.Width + Cx]))
+		{
+			++Changed;
+		}
+	}
+	TestTrue(TEXT("円の真下に文字の画素が出る"), Changed > 0);
+	TestTrue(TEXT("円の中心は札に塗られない"), SameColor(Labeled.Pixels[FMath::FloorToInt32(C.Y) * Labeled.Width + Cx], Plain.Pixels[FMath::FloorToInt32(C.Y) * Plain.Width + Cx]));
+
+	// 部品ができない（false）ときと、名前が空のときは、札なしと同じ絵になる。
+	In.TextRasterizer = [](const FString&, int32, FEvsPaperMapGlyphMask&) { return false; };
+	TestTrue(TEXT("部品が false を返せば、札なしと同じ絵"), EvsPaperMap::Render(In, Settings).Pixels == Plain.Pixels);
+	In.Towns[0].Name.Empty();
+	In.TextRasterizer = [](const FString&, int32 H, FEvsPaperMapGlyphMask& Out) { Out.Width = 8; Out.Height = H; Out.Alpha.Init(255, 8 * H); return true; };
+	TestTrue(TEXT("名前が空なら札は付かない"), EvsPaperMap::Render(In, Settings).Pixels == Plain.Pixels);
+
+	// 同じ入力は同じ画素。
+	In.Towns[0].Name = TEXT("ミレト");
+	TestTrue(TEXT("札つきでも同じ入力から同じ画素"), EvsPaperMap::Render(In, Settings).Pixels == EvsPaperMap::Render(In, Settings).Pixels);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCorePaperMapFoldTest, "Evs.Core.PaperMap.Fold", EvsPaperMapTestFlags)
 bool FEvsCorePaperMapFoldTest::RunTest(const FString& Parameters)
 {

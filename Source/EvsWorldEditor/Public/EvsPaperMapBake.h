@@ -16,6 +16,7 @@ struct FEvsPaperMapBakeOptions
 	FString PngDir;				// PNG の書き出し先。空なら <プロジェクト>/Saved/PaperMap
 	bool bWritePng = true;
 	bool bWriteAsset = true;	// 偽なら PNG だけ（アセットを作らない。試験用）
+	bool bTownLabels = true;	// 町名の札を描く（文字を描けない環境では、札なしで焼ける）
 	bool bActivate = false;		// 真なら、焼いた版をゲームで使う版にする。偽でも、使う版がまだ無ければ使う版にする
 };
 

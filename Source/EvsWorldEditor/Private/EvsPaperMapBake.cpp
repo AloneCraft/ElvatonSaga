@@ -1,4 +1,5 @@
 #include "EvsPaperMapBake.h"
+#include "EvsPaperMap.h"
 #include "EvsPaperMapSubsystem.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEditorSubsystem.h"
@@ -14,12 +15,73 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "RenderingThread.h"
+#include "Slate/WidgetRenderer.h"
+#include "Styling/CoreStyle.h"
+#include "TextureResource.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
 
 namespace
 {
 	FString EvsPaperMapDefaultPngDir()
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PaperMap"));
+	}
+
+	// 町名の札用：文字を Slate で描き、黒地に白の絵の明るさを濃淡にする。画面の描画ができない環境（Slate が無い・描き手が無い）では false を返す。
+	// 字の大きさは Slate の点数で決まるので、高さは「だいたい」（出来た絵の大きさが札の大きさになる）。
+	bool EvsPaperMapRasterizeText(const FString& Text, int32 HeightPx, FEvsPaperMapGlyphMask& Out)
+	{
+		if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+		{
+			return false;
+		}
+		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(6, FMath::RoundToInt32(HeightPx * 0.75f)));
+		const FVector2D Measured = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
+		const int32 W = FMath::CeilToInt32(Measured.X) + 4;
+		const int32 H = FMath::CeilToInt32(Measured.Y) + 4;
+		if (W <= 4 || H <= 4 || W > 1024 || H > 256)
+		{
+			return false;
+		}
+		const TSharedRef<SWidget> Widget = SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor::Black)
+			.Padding(2.f)
+			[
+				SNew(STextBlock).Text(FText::FromString(Text)).Font(Font).ColorAndOpacity(FLinearColor::White)
+			];
+		const FVector2D Size(W, H);
+		const TSharedRef<FWidgetRenderer> Renderer = MakeShared<FWidgetRenderer>(true);
+		UTextureRenderTarget2D* Target = FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, true);
+		if (!Target)
+		{
+			return false;
+		}
+		Target->AddToRoot();
+		Renderer->DrawWidget(Target, Widget, Size, 0.016f);	// 1 回目は並べ方を決めるだけなので 2 回描く
+		Renderer->DrawWidget(Target, Widget, Size, 0.016f);
+		FlushRenderingCommands();
+		TArray<FColor> Pixels;
+		const bool bRead = Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
+		Target->RemoveFromRoot();
+		if (!bRead || Pixels.Num() != W * H)
+		{
+			return false;
+		}
+		Out.Width = W;
+		Out.Height = H;
+		Out.Alpha.SetNumUninitialized(W * H);
+		for (int32 I = 0; I < W * H; ++I)
+		{
+			Out.Alpha[I] = Pixels[I].R;
+		}
+		return true;
 	}
 
 	FString EvsPaperMapPngPath(const FString& Dir, const FString& WorldId, int32 Version)
@@ -119,7 +181,7 @@ FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvs
 
 	FEvsPaperMapSettings Settings;
 	Settings.ImageSize = Options.ImageSize;
-	const FEvsPaperMapImage Image = EvsPaperMap::Bake(Doc, Settings);
+	const FEvsPaperMapImage Image = EvsPaperMap::Bake(Doc, Settings, Options.bTownLabels ? FEvsPaperMapTextRasterizer(&EvsPaperMapRasterizeText) : FEvsPaperMapTextRasterizer());
 	Result.Version = Version;
 	Result.ImageSize = Image.Width;
 

@@ -7,7 +7,7 @@ struct FEvsWorldDoc;
 // 紙の地図（仕様書 14.08.04・決定記録 DEC-195・200）。純粋な計算だけ（エンジンの絵の部品・ファイルに依存しない）。
 // 世界の高さ・水・森・川・街道・町の円から、紙に描いた風の画像（画素の並び）を作る。
 // 画像をアセットへ焼くこと・PNG へ書き出すことは、エディター側（EvsWorldEditor の EvsPaperMapBake）が行う。
-// 色・線・紙の質感の細部は【仮】（細かい決まりは未確定。14.08.04「未確定事項」）。町名・羅針盤などの飾りは、この段では描かない。
+// 色・線・紙の質感の細部は【仮】（細かい決まりは未確定。14.08.04「未確定事項」）。町名の札は、文字を濃淡にする部品（FEvsPaperMapTextRasterizer）を渡されたときだけ描く（部品はエディター側が与える。純粋な計算にフォントを持ち込まないため）。羅針盤などの飾りは、この段では描かない。
 
 // 川・街道の折れ線（世界座標［m］。+X が北、+Y が東）。
 struct FEvsPaperMapLine
@@ -16,11 +16,23 @@ struct FEvsPaperMapLine
 	double WidthM = 6.0;
 };
 
+// 文字を濃淡にした画像（0 が無し、255 が文字の中）。行 0 が上。
+struct FEvsPaperMapGlyphMask
+{
+	int32 Width = 0;
+	int32 Height = 0;
+	TArray<uint8> Alpha;	// Width x Height
+};
+
+// 文字を、おおよそ指定の高さ［画素］の濃淡の画像にする部品。できなければ false（その町の札は描かない）。
+using FEvsPaperMapTextRasterizer = TFunction<bool(const FString& Text, int32 HeightPx, FEvsPaperMapGlyphMask& OutMask)>;
+
 // 町の円（世界座標［m］）。
 struct FEvsPaperMapTown
 {
 	FVector2D Center = FVector2D::ZeroVector;
 	double RadiusM = 80.0;
+	FString Name;	// 町名の札に書く名前。空なら札なし
 };
 
 // 絵にする元のデータ。世界の文書（FEvsWorldDoc）から MakeInput で作る。試験は直接組み立てられる。
@@ -34,6 +46,7 @@ struct EVSWORLDCORE_API FEvsPaperMapInput
 	TArray<FEvsPaperMapLine> Rivers;
 	TArray<FEvsPaperMapLine> Roads;
 	TArray<FEvsPaperMapTown> Towns;
+	FEvsPaperMapTextRasterizer TextRasterizer;	// 町名の札用。空なら札を描かない
 
 	bool HasGrid() const { return GridN > 0 && Heights.Num() == GridN * GridN; }
 };
@@ -55,6 +68,8 @@ struct EVSWORLDCORE_API FEvsPaperMapSettings
 	FColor River = FColor(70, 110, 160);		// 川
 	FColor Road = FColor(150, 70, 50);			// 街道
 	FColor TownFill = FColor(196, 70, 58);		// 町の円の中
+	double TownLabelFraction = 0.011;			// 町名の札の文字の高さ（絵の一辺に対する割合）【仮】。12〜40 画素に収める
+	FColor TownLabelHalo = FColor(240, 228, 200);	// 町名の札の文字の縁取り（読みやすくする紙色）【仮】
 
 	// 紙の古び（一人称で広げて見せるための質感。DEC-246）。すべて画素の位置だけから決まる（乱数・時刻を使わない）。0 で無効。値は【仮】。
 	int32 FoldColumns = 2;				// 縦の折り目の本数（2 なら紙が横に 3 つに折れる）
@@ -92,5 +107,5 @@ namespace EvsPaperMap
 	EVSWORLDCORE_API FEvsPaperMapImage Render(const FEvsPaperMapInput& Input, const FEvsPaperMapSettings& Settings);
 
 	// MakeInput と Render をつなぐ。格子の大きさは絵の地図の部分の画素数に合わせる（上限 2048）。
-	EVSWORLDCORE_API FEvsPaperMapImage Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapSettings& Settings);
+	EVSWORLDCORE_API FEvsPaperMapImage Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapSettings& Settings, const FEvsPaperMapTextRasterizer& TextRasterizer = FEvsPaperMapTextRasterizer());
 }
