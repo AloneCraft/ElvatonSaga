@@ -33,3 +33,8 @@
 | ゲームのデータ（JSON） | `GameData/` |
 | マップの意味データ（JSON） | `WorldData/` |
 | 一時出力（git 管理外） | `Work/` |
+
+## 作業場所の統一（2026-12-17）
+
+- 編集・ビルド・試験・通常起動・コミットは本体 G:/UE/5.8/ElvatonSaga の main で行う。通常起動は Tools/run_game.bat。Work/RingCheck は保管用とし、別の写しから main の参照だけを進めない。
+- Claude と Codex は Work/Scratch/連絡/Claude_Codex_連絡.md で共有ファイルの編集を調整する。W1 の再生成前は [美術の引き継ぎ](Tools/Chapter01Art/Integration.md) を確認し、退避・再適用・ゲーム画面の確認を行う。

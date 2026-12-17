@@ -4,7 +4,7 @@ import unreal as u
 import hashlib,json,sys,traceback
 lab=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
 flags=u.SystemLibrary.get_command_line().lower().split()
-shared=lab.name=='RingCheck' and '-evsinstalledaudit' in flags and Path(__file__).resolve()==lab/'Tools/Chapter01Art/ridge_trial.py'
+shared=lab==Path('G:/UE/5.8/ElvatonSaga') and '-evsinstalledaudit' in flags and Path(__file__).resolve()==lab/'Tools/Chapter01Art/ridge_trial.py'
 if (not shared and lab.parts[-3:]!=('Work','Scratch','PaintLab')) or not {'-evsridgeprobe','-unattended','-renderoffscreen'}<=set(flags):raise RuntimeError('検証専用')
 sys.path.insert(0,str((lab if shared else lab.parents[2])/'Tools/Chapter01Art'))
 work=lab/'Work' if shared else lab.parents[1]

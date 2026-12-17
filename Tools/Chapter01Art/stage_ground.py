@@ -13,7 +13,7 @@ def digest(path):
 def main(write):
     root=Path(__file__).resolve().parents[2]
     lab=root/'Work/Scratch/PaintLab'
-    if root.name!='RingCheck':raise RuntimeError(root)
+    if root!=Path('G:/UE/5.8/ElvatonSaga'):raise RuntimeError(root)
     registry=json.loads((lab/'chapter-dependencies.json').read_text(encoding='utf8'))
     level='/Game/Evs/Maps/L_EvsWorld_W1'
     art=root/'Content/Evs/Art'

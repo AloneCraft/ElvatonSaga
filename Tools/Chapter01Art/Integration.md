@@ -2,9 +2,15 @@
 
 ## 現在の共有W1
 
-2026-12-16に作り直した地図の版は 1723d5e、計画 ff564cbe、地図 SHA256 は 91a290278fa56b77f98f69b096821b05359d0efd2164091f4e8e98eeac7fc34a。石垣と山道を含む。生成時に -RenderOffscreen -EvsVegNoAssetPack を併用する。-nullrhi の地図では舟の位置で地形を取得できなかった。共有の元地図をそのまま複製した検証先は Work/Scratch/Trail91/Work/Scratch/PaintLab。美術は再適用待ち。旧版の美術入り地図 b2f653e9 は RingCheck から見て ../Scratch/Backup-W1-before-trail/L_EvsWorld_W1.umap に退避されている。旧版で新しい地図を上書きしない。
+2026-12-17 に作業場所を G:/UE/5.8/ElvatonSaga の main に統一した。編集、ビルド、試験、コミット、通常起動をこの場所で行う。以前の Work/RingCheck は移行時点の保管用。別コピーから main の参照だけを進める運用は廃止した。連絡は [Claude_Codex_連絡.md](../../Work/Scratch/連絡/Claude_Codex_連絡.md) を使う。
 
-美術の撮影と検証では -dx12 -sm6 を併用する。プロジェクト設定を変更しない。別の描画あり検証先 Work/Scratch/W1723 は既存の植生素材の扱いが共有版と異なるため、接地と再生成の試験専用。
+坑道・山道・石垣を含む 10c7571 の地図（SHA256 3333ec9a9c5dbfdcdf638b76d76ea37334b9d886371c20b3cdf32b021129f9ad）に第1章の美術を再適用した。反映後のW1は a5bba3f2207ab5b34d81a188cee03b002d1abdc6a761301dbf1ceb4fc296963e。0f6a340 の案内表示を維持。比較撮影専用の追加砂利は含まない。移行前の本体の控えは Work/Scratch/Unify1217/backup に保管。
+
+通常起動は G:\UE\5.8\ElvatonSaga\Tools\run_game.bat。生成時は -RenderOffscreen -EvsVegNoAssetPack を併用する。再生成前に W1 と塗装記録を退避し、新しく生成した地図に美術を再適用してゲーム画面で確かめる。過去の地図で最新のゲーム内容を上書きしない。
+
+UEの通常起動で素材が灰色になる場合、M_EvsClover、M_IcelandicBoulder、M_FallenFirTree、M_BeechFern_Ground、M_DeadLeaves_Ground の Used with Instanced Static Meshes を確認する。材質を再作成するときもこの設定を維持する。
+
+美術の撮影と検証では -dx12 -sm6 を併用する。プロジェクト設定を変更しない。別の描画あり旧検証先 Work/RingCheck/Work/Scratch/W1723 は既存の植生素材の扱いが共有版と異なるため、接地と再生成の試験専用。
 
 ## 以前の地図で検証した配置
 

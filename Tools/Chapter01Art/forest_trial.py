@@ -6,7 +6,7 @@ lab=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
 flags=u.SystemLibrary.get_command_line().lower().split()
 save='-evsforestsave' in flags
 verify='-evsforestverify' in flags
-shared=lab.name=='RingCheck' and verify and not save and '-evsinstalledaudit' in flags and Path(__file__).resolve()==lab/'Tools/Chapter01Art/forest_trial.py'
+shared=lab==Path('G:/UE/5.8/ElvatonSaga') and verify and not save and '-evsinstalledaudit' in flags and Path(__file__).resolve()==lab/'Tools/Chapter01Art/forest_trial.py'
 if (not shared and lab.parts[-3:]!=('Work','Scratch','PaintLab')) or not {'-evsforest','-unattended','-renderoffscreen'}<=set(flags):raise RuntimeError('検証専用')
 tools=(lab if shared else lab.parents[2])/'Tools/Chapter01Art'
 sys.path.insert(0,str(tools))

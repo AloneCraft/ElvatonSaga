@@ -7,7 +7,7 @@ import unreal as u
 
 lab=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
 cmd=u.SystemLibrary.get_command_line().lower()
-installed=(lab.name=='RingCheck' and '-evsinstalledaudit' in cmd.split() and
+installed=(lab==Path('G:/UE/5.8/ElvatonSaga') and '-evsinstalledaudit' in cmd.split() and
            '-execcmds=' in cmd and 'ground_capture.py' in cmd and Path(__file__).resolve()==lab/'Tools/Chapter01Art/ground_capture.py')
 if (not installed and lab.parts[-3:]!=('Work','Scratch','PaintLab')) or not all(k in cmd for k in ('-unattended','-renderoffscreen')):
     raise RuntimeError('非表示の検証コピー専用')

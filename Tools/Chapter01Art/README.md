@@ -2,21 +2,21 @@
 
 ## 湖の比較撮影（2026年12月16日、検証コピー専用）
 
-RingCheck で `python -B Tools/Chapter01Art/compare_river.py --water` を実行し、`Work/Screens/WaterStudy/Compare.html` を開く。左右を「さざ波　透明度高め」と「さざ波　透明度高め＋車輪の木目・濡れ」にすると車輪の差を見られる。山崩れと岸では後者を選べない。波の時刻は一致しない。
+本体 で `python -B Tools/Chapter01Art/compare_river.py --water` を実行し、`Work/Screens/WaterStudy/Compare.html` を開く。左右を「さざ波　透明度高め」と「さざ波　透明度高め＋車輪の木目・濡れ」にすると車輪の差を見られる。山崩れと岸では後者を選べない。波の時刻は一致しない。
 
 water_trial.py は専用 PaintLab の W1 で -unattended -RenderOffscreen -EvsWaterStudy を使う。-EvsWind 追加時は既存の法線テクスチャを重ね、最後の2枚だけ車輪の材質も変更する。出力先は検証側の Work/Screens/WaterStudy 内の Optics または Wind。既存フォルダーへの再出力は禁止。比較時は poses.json と report.txt も画像と一緒に扱う。共有地図には保存しない。
 
 第1章の湖面5,896三角形の材質を試した。Water Body、浮力、車輪に反応する波は未実装。川底は干上がったままにする。水出力が未接続の時点でコンパイル警告が出たため定数作成を先にした。順序変更後のSalvageで警告の解消を確認。遠岸の境界と鉄輪の縦筋は要調整。
 
--EvsWind と -EvsSalvage を併用すると波の伸びを抑えた同一水面で車輪を3条件×3視点撮影する。Salvage フォルダーを配置後、RingCheck で python -B Tools/Chapter01Art/compare_river.py --wheel を実行して Work/Screens/WaterStudy/Wheel.html を開く。破損版は荷車の既存寸法を引き継ぎ、wheel_salvage.py で生成する分割した動的メッシュ。傾きは仮の固定角で浮力はない。比較時は元の車輪を一時的に隠す。
+-EvsWind と -EvsSalvage を併用すると波の伸びを抑えた同一水面で車輪を3条件×3視点撮影する。Salvage フォルダーを配置後、本体 で python -B Tools/Chapter01Art/compare_river.py --wheel を実行して Work/Screens/WaterStudy/Wheel.html を開く。破損版は荷車の既存寸法を引き継ぎ、wheel_salvage.py で生成する分割した動的メッシュ。傾きは仮の固定角で浮力はない。比較時は元の車輪を一時的に隠す。
 
 検証コピーに旧湖面がある場合の初回生成では、上の比較設定に -EvsSaveSalvage を追加し、材質4点と地図を保存する。同名材質の上書きは禁止。別起動で保存フラグを -EvsReloadSalvage に置き換え、表示・当たり・材質・三角形数と4方向の画像を確認する。現行の共有W1はこの破損版を反映済み。再生成した地図への復元は [Integration.md](Integration.md) に従う。
 
 W1を作り直したときは、生成済みのW1と本フォルダー、Content/Evs/Art を使う。町の配置は既存の町生成処理で決まる。ダンジョン用のWFCは町へ転用していない。
 
-## 共有W1の現状（2026-12-16）
+## 共有W1の現状（2026-12-17）
 
-RingCheck の /Game/Evs/Maps/L_EvsWorld_W1 を開く。dd0bc35 の生成地図に外観を適用済み。Landscape モードの Paint で編集レイヤー Layer と Circle Brush を選ぶ。EVS_Generated は地形生成側が管理する。ForestFloor は林床、Riverbed は川底、RiverMoisture は湿り、Meadow は草地、Trail は道、BankGrowth は岸の草。独立した重みなので他の層を残す必要がある。Landscape Grass の変化と、別アクターの砂利や大きな草木の更新は別工程。標準ブラシでの対話操作と Undo・Redo は未検証。
+本体 の /Game/Evs/Maps/L_EvsWorld_W1 を開く。10c7571 の坑道入り生成地図に外観を適用済み。Landscape モードの Paint で編集レイヤー Layer と Circle Brush を選ぶ。EVS_Generated は地形生成側が管理する。ForestFloor は林床、Riverbed は川底、RiverMoisture は湿り、Meadow は草地、Trail は道、BankGrowth は岸の草。独立した重みなので他の層を残す必要がある。Landscape Grass の変化と、別アクターの砂利や大きな草木の更新は別工程。標準ブラシでの対話操作と Undo・Redo は未検証。
 
 塗装の保護、再生成、章演出への接続は [W1の反映と引き継ぎ](Integration.md) を参照。既存の章の外観がある地図で初回の全再適用を行わない。
 
@@ -29,9 +29,9 @@ RingCheck の /Game/Evs/Maps/L_EvsWorld_W1 を開く。dd0bc35 の生成地図�
 
 ## 検証コピーでの手順
 
-1. RingCheck の Work/Scratch 直下に新しい空のフォルダーを用意する。最新の ElvatonSaga.uproject、Config、Content、Binaries、WorldData、GameData のコピーを入れる。リンクで本体を参照しない。
+1. 本体 の Work/Scratch 直下に新しい空のフォルダーを用意する。最新の ElvatonSaga.uproject、Config、Content、Binaries、WorldData、GameData のコピーを入れる。リンクで本体を参照しない。
 2. このフォルダーから common.py、townlib.py、reapply.py、finalcheck.py、layout.json をコピー先の .uproject と同じ場所に置く。Content/Evs/Art が揃っていることを確認する。
-3. 全再生成も試すときだけ、W1のない専用コピーで -unattended -RenderOffscreen を指定し、/Engine/Maps/Entry から Evs.BuildWorldLevel W1 を実行する。-nullrhi は地形の合成ができず舟の接地や植生が欠ける。終了ログを fresh_world.log として検証先に置き、RingCheck から python -B Tools/Chapter01Art/record_generation.py Work/Scratch/R/Work/Scratch/PaintLab を実行して入力の照合と地図の退避を行う。R は実際の検証先に合わせる。照合後に限り復元時に -EvsFreshWorld を加える。W1を新しい空の地図から作り直すので、手置きの編集を残す本番地図では行わない。
+3. 全再生成も試すときだけ、W1のない専用コピーで -unattended -RenderOffscreen を指定し、/Engine/Maps/Entry から Evs.BuildWorldLevel W1 を実行する。-nullrhi は地形の合成ができず舟の接地や植生が欠ける。終了ログを fresh_world.log として検証先に置き、本体 から python -B Tools/Chapter01Art/record_generation.py Work/Scratch/R/Work/Scratch/PaintLab を実行して入力の照合と地図の退避を行う。R は実際の検証先に合わせる。照合後に限り復元時に -EvsFreshWorld を加える。W1を新しい空の地図から作り直すので、手置きの編集を残す本番地図では行わない。
 4. 検証コピーだけで、UE5.8 の UnrealEditor-Cmd.exe に次の引数を渡す。絶対パスの区切りは / を推奨する。作業フォルダーと TEMP・TMP は検証コピー、画面は非表示とする。
 
        "<検証コピー>/ElvatonSaga.uproject" /Game/Evs/Maps/L_EvsWorld_W1 -unattended -RenderOffscreen -nosound -nosplash -NoP4 -NoLiveCoding -ExecCmds="py <検証コピー>/reapply.py" -abslog="<検証コピー>/apply.log"
@@ -106,7 +106,7 @@ gravel_cost.py は登録時の未編集の重み、RiverLight/20261216-030230/re
 
 Landscape Paint の変更後は塗装の記録と再生成が必要。[復元手順](Integration.md)の -EvsRiverEdge で新しい塗装値を使う。この2アクターの即時更新は未実装。同名で EvsRiverEdgeGenerated タグがない場合は処理を止める。
 
-検証用 PaintLab で edge_trial.py を -unattended -RenderOffscreen -EvsEdge で実行すると未反映の地図を元に比較できる。塗装記録の一致を確認し、-EvsEdgeSave で保存、別の起動で -EvsEdgeVerify に替えて照合する。出力先は毎回未使用のものを用意する。RingCheck で python -B Tools/Chapter01Art/compare_river.py --edge を実行すると Work/Screens/RiverEdge/Compare.html を作る。Trial、LowGrass、Mixed は撮影時の3案で、現行コードは Mixed に対応。
+検証用 PaintLab で edge_trial.py を -unattended -RenderOffscreen -EvsEdge で実行すると未反映の地図を元に比較できる。塗装記録の一致を確認し、-EvsEdgeSave で保存、別の起動で -EvsEdgeVerify に替えて照合する。出力先は毎回未使用のものを用意する。本体 で python -B Tools/Chapter01Art/compare_river.py --edge を実行すると Work/Screens/RiverEdge/Compare.html を作る。Trial、LowGrass、Mixed は撮影時の3案で、現行コードは Mixed に対応。
 
 ## 山肌の格子と遠景
 
@@ -114,7 +114,7 @@ Landscape Paint の変更後は塗装の記録と再生成が必要。[復元手
 
 専用の新しいPaintLabで -unattended -RenderOffscreen -EvsRidgeProbe を共通に使い、ridge_trial.py を実行する。元の地表と川岸・車輪の保存済み地図、章の塗装記録、GroundLab/Before/views.json と RiverEdge/Reopened/poses.json が必要。外周が未設定なら -EvsRidgeWrite で補完する。次の起動で -EvsRidgeRead -EvsRidgeStore を指定すると元の地表を複製して法線と山肌を保存する。この2資産の同名ファイルが既にある場合は停止する。さらに -EvsRidgeRead -EvsRidgeFinal で保存結果を照合する。各回とも空の出力先を使う。既存地図を再生成する場合は Integration.md を参照。
 
-RingCheckで python -B Tools/Chapter01Art/compare_river.py --ridge を実行し Work/Screens/Ridge/Compare.html を開く。Projection は構築中に一部の地表シェーダーが再コンパイルされたため、変更前には Coverage/Before の6枚を使う。影と照明を切った診断画像は比較対象外。
+本体で python -B Tools/Chapter01Art/compare_river.py --ridge を実行し Work/Screens/Ridge/Compare.html を開く。Projection は構築中に一部の地表シェーダーが再コンパイルされたため、変更前には Coverage/Before の6枚を使う。影と照明を切った診断画像は比較対象外。
 
 ## 林床と葉の比較
 
@@ -140,7 +140,7 @@ Work/Screens/Forest の Leaves（初期比較）、Shade、Crown が揃ったら
 
 ## 林床の個別編集を引き継ぐ（検証用）
 
-UEの起動を伴わない試験は RingCheck で python -B Tools/Chapter01Art/check_forest_edits.py を実行する。Work/Screens/Forest/Reopened/report.txt の幹と Registration/W1PaintState.json の塗装値を使う。高さと回転は試験用。地図には書き込まない。
+UEの起動を伴わない試験は 本体 で python -B Tools/Chapter01Art/check_forest_edits.py を実行する。Work/Screens/Forest/Reopened/report.txt の幹と Registration/W1PaintState.json の塗装値を使う。高さと回転は試験用。地図には書き込まない。
 
 検証コピーでの新規生成時に -EvsForestFloor -EvsForestEdits を指定する。保存後の chapter-state.json には塗装と同時に forest が入り、生成前の平面座標・形状と生成後の位置・向き・倍率の対応が残る。手編集後は地図と直前の記録を同じ検証先に揃えて -EvsReloadCinema -EvsExportPaint で paint-export.json を新規出力する。新しい地図への復元にはその出力を chapter-state.json として渡す。再読込時は -EvsForestFloor で地図と記録を照合する。従来の手編集を含まない記録では以前の照合方法を維持する。
 
