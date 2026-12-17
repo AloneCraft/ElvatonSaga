@@ -592,7 +592,27 @@ FText SEvsHudWidget::GetStatusText() const
 		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), *StatusSuffix, SmoothedFps,
 		Companions, Down, Battle->GetNearbyEnemyCount(), *PartyHealth,
 		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *BallText, *TimeText);
-	return FText::FromString(Text + SelectedPartyLines(World, Roster, Units));
+	// デバッグ用の道しるべ（仮）：ミレトとラゴンの坑道の入口の方向と距離。矢印は画面の上が前（カメラの向き）。
+	FString GuideText;
+	if (const APlayerController* GuideController = Hud->GetOwningPlayerController())
+	{
+		if (const APawn* GuidePawn = GuideController->GetPawn())
+		{
+			const FVector From = GuidePawn->GetActorLocation();
+			const double Yaw = GuideController->GetControlRotation().Yaw;
+			static const TCHAR* const Arrows[8] = { TEXT("↑"), TEXT("↗"), TEXT("→"), TEXT("↘"), TEXT("↓"), TEXT("↙"), TEXT("←"), TEXT("↖") };
+			const auto Guide = [&](const TCHAR* Name, double XM, double YM)
+			{
+				const double Dx = XM * 100.0 - From.X;
+				const double Dy = YM * 100.0 - From.Y;
+				const double Rel = FMath::UnwindDegrees(FMath::RadiansToDegrees(FMath::Atan2(Dy, Dx)) - Yaw);
+				const int32 Sector = (FMath::RoundToInt32(Rel / 45.0) + 8) % 8;
+				return FString::Printf(TEXT("%s %s %.0f m"), Name, Arrows[Sector], FMath::Sqrt(Dx * Dx + Dy * Dy) / 100.0);
+			};
+			GuideText = TEXT("\n【道しるべ（仮）】") + Guide(TEXT("ミレト"), -2561.0, 2078.0) + TEXT("   ") + Guide(TEXT("ラゴンの坑道の入口"), -2692.0, 1992.0);
+		}
+	}
+	return FText::FromString(Text + GuideText + SelectedPartyLines(World, Roster, Units));
 }
 
 FString SEvsHudWidget::SelectedPartyLines(UWorld* World, const FEvsPartyRoster& Roster, const UEvsUnitSubsystem* Units) const
