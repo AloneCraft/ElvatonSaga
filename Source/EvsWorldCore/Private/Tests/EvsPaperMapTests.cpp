@@ -295,6 +295,38 @@ bool FEvsCorePaperMapTownLabelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 町名の札のぶつかり回避（DEC-335 の【仮】を置き換える）：近い二つの町は、真下の札どうしが重なる。二つ目は別の候補へずれ、札どうし・円と重ならない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCorePaperMapLabelSpacingTest, "Evs.Core.PaperMap.TownLabelSpacing", EvsPaperMapTestFlags)
+bool FEvsCorePaperMapLabelSpacingTest::RunTest(const FString& Parameters)
+{
+	const int32 S = 512;
+	const int32 Margin = 25;
+	const TArray<FVector2D> Centers = { FVector2D(100, 100), FVector2D(110, 100) };
+	const TArray<double> Radii = { 5.0, 5.0 };
+	const TArray<FIntPoint> Sizes = { FIntPoint(40, 12), FIntPoint(40, 12) };
+	const TArray<FIntPoint> Corners = EvsPaperMap::PlaceTownLabels(Centers, Radii, Sizes, S, Margin);
+	TestEqual(TEXT("二つ分の位置が返る"), Corners.Num(), 2);
+	if (Corners.Num() != 2)
+	{
+		return true;
+	}
+	TestEqual(TEXT("一つ目は円の真下（X）"), Corners[0].X, 80);
+	TestEqual(TEXT("一つ目は円の真下（Y）"), Corners[0].Y, 108);
+	TestTrue(TEXT("二つ目は真下からずれる"), Corners[1].Y != 108);
+
+	// 二つの札は、縁の 2 画素を含めても重ならない。
+	const FIntPoint A = Corners[0];
+	const FIntPoint B = Corners[1];
+	const bool bOverlap = A.X - 2 < B.X + 40 + 2 && B.X - 2 < A.X + 40 + 2 && A.Y - 2 < B.Y + 12 + 2 && B.Y - 2 < A.Y + 12 + 2;
+	TestFalse(TEXT("二つの札は重ならない"), bOverlap);
+
+	// 一つだけなら、真下のまま（既存の札と同じ位置）。
+	const TArray<FIntPoint> Single = EvsPaperMap::PlaceTownLabels({ FVector2D(100, 100) }, { 5.0 }, { FIntPoint(40, 12) }, S, Margin);
+	TestEqual(TEXT("一つだけなら真下（X）"), Single[0].X, 80);
+	TestEqual(TEXT("一つだけなら真下（Y）"), Single[0].Y, 108);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCorePaperMapFoldTest, "Evs.Core.PaperMap.Fold", EvsPaperMapTestFlags)
 bool FEvsCorePaperMapFoldTest::RunTest(const FString& Parameters)
 {

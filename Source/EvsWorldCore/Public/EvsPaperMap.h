@@ -102,6 +102,10 @@ namespace EvsPaperMap
 	// 川は rivers、街道は「町の中心 → 経由点 → 町の中心」、町は円。作りかけの文書（町・川が無い、地形の分類が無い）でも作れる。
 	EVSWORLDCORE_API FEvsPaperMapInput MakeInput(const FEvsWorldDoc& Doc, int32 GridN);
 
+	// 町名の札の左上の位置（画素）を決める。Centers・Radii は町の円（画素）、Sizes は札の文字の大きさ（画素）。
+	// 第一候補は円の真下。ほかの札・町の円とぶつかるときは上・右・左の順に試し、どれも収まらなければ真下のまま。
+	EVSWORLDCORE_API TArray<FIntPoint> PlaceTownLabels(const TArray<FVector2D>& Centers, const TArray<double>& Radii, const TArray<FIntPoint>& Sizes, int32 S, int32 Margin);
+
 	// 描く。同じ入力・同じ設定なら、いつも同じ画素になる（乱数・時刻を使わない）。
 	// 高さのデータが無いとき（HasGrid が偽）は、紙と枠だけ描く。
 	EVSWORLDCORE_API FEvsPaperMapImage Render(const FEvsPaperMapInput& Input, const FEvsPaperMapSettings& Settings);

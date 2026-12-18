@@ -481,10 +481,13 @@ FEvsPaperMapImage EvsPaperMap::Render(const FEvsPaperMapInput& Input, const FEvs
 		Canvas.Disc(C.X, C.Y, R + 1.5, Settings.Ink, 1.f);
 		Canvas.Disc(C.X, C.Y, R - 0.5, Settings.TownFill, 1.f);
 	}
-	// 町名の札：円の真下に、紙色の縁取りをつけた文字を置く（位置は円から決まる。ほかの札とのぶつかりは避けない【仮】）。
+	// 町名の札：円の真下を第一の候補にし、ほかの札・町の円とぶつかるときは上・右・左の順に位置をずらす（PlaceTownLabels。全部ぶつかるときは真下）。
 	if (Input.TextRasterizer)
 	{
 		const int32 LabelHeight = FMath::Clamp(FMath::RoundToInt32(S * Settings.TownLabelFraction), 12, 40);
+		TArray<FEvsPaperMapGlyphMask> Masks;
+		TArray<FVector2D> Centers;
+		TArray<double> Radii;
 		for (const FEvsPaperMapTown& Town : Input.Towns)
 		{
 			FEvsPaperMapGlyphMask Mask;
@@ -492,10 +495,21 @@ FEvsPaperMapImage EvsPaperMap::Render(const FEvsPaperMapInput& Input, const FEvs
 			{
 				continue;
 			}
-			const FVector2D C = WorldToPixel(Placed, Input.WorldSizeM, Town.Center);
-			const double R = FMath::Max(Town.RadiusM * PxPerM * 0.35, 5.0);
-			const int32 X0 = FMath::RoundToInt32(C.X - Mask.Width * 0.5);
-			const int32 Y0 = FMath::RoundToInt32(C.Y + R + 3.0);
+			Masks.Add(MoveTemp(Mask));
+			Centers.Add(WorldToPixel(Placed, Input.WorldSizeM, Town.Center));
+			Radii.Add(FMath::Max(Town.RadiusM * PxPerM * 0.35, 5.0));
+		}
+		TArray<FIntPoint> Sizes;
+		for (const FEvsPaperMapGlyphMask& M : Masks)
+		{
+			Sizes.Add(FIntPoint(M.Width, M.Height));
+		}
+		const TArray<FIntPoint> Corners = EvsPaperMap::PlaceTownLabels(Centers, Radii, Sizes, S, Margin);
+		for (int32 Index = 0; Index < Masks.Num(); ++Index)
+		{
+			const FEvsPaperMapGlyphMask& Mask = Masks[Index];
+			const int32 X0 = Corners[Index].X;
+			const int32 Y0 = Corners[Index].Y;
 			const auto Put = [&](int32 Mx, int32 My, int32 Dx, int32 Dy, const FColor& Color, float Strength)
 			{
 				const int32 Px = X0 + Mx + Dx;
@@ -540,6 +554,77 @@ FEvsPaperMapImage EvsPaperMap::Render(const FEvsPaperMapInput& Input, const FEvs
 	MakeBorder(Image.Pixels, S, Margin, Settings.Ink);
 	AgePaper(Image.Pixels, S, Settings);
 	return Image;
+}
+
+// 町名の札の位置（画素）。候補は、真下・真上・右・左の順。札と札、札と町の円（縁の 1.5 画素まで）が重ならず、縁（余白）の内に収まる最初の候補を使う。
+// どれも収まらないときは真下（第一候補）にする。同じ入力なら同じ位置になる。札どうしは 2 画素あけて見る。
+TArray<FIntPoint> EvsPaperMap::PlaceTownLabels(const TArray<FVector2D>& Centers, const TArray<double>& Radii, const TArray<FIntPoint>& Sizes, int32 S, int32 Margin)
+{
+	struct FBox
+	{
+		int32 X0, Y0, X1, Y1;	// 右と下は含まない
+	};
+	const auto Overlaps = [](const FBox& A, const FBox& B)
+	{
+		return A.X0 < B.X1 && B.X0 < A.X1 && A.Y0 < B.Y1 && B.Y0 < A.Y1;
+	};
+	const auto HitsDisc = [](const FBox& Box, double Cx, double Cy, double Rr)
+	{
+		const double Nx = FMath::Clamp(Cx, static_cast<double>(Box.X0), static_cast<double>(Box.X1));
+		const double Ny = FMath::Clamp(Cy, static_cast<double>(Box.Y0), static_cast<double>(Box.Y1));
+		return (Nx - Cx) * (Nx - Cx) + (Ny - Cy) * (Ny - Cy) < Rr * Rr;
+	};
+	constexpr double Gap = 3.0;		// 円の縁から札までの間隔（画素）
+	constexpr int32 Halo = 2;		// 札どうしの最小のあけ（画素）
+	constexpr double DiscMargin = 1.5;	// 町の円の縁の太さ分
+
+	TArray<FBox> Chosen;
+	TArray<FIntPoint> Corners;
+	for (int32 I = 0; I < Sizes.Num(); ++I)
+	{
+		const int32 W = Sizes[I].X;
+		const int32 H = Sizes[I].Y;
+		const double Cx = Centers[I].X;
+		const double Cy = Centers[I].Y;
+		const double R = Radii[I];
+		const int32 Xc = FMath::RoundToInt32(Cx - W * 0.5);
+		const FBox Candidates[4] = {
+			{ Xc, FMath::RoundToInt32(Cy + R + Gap), Xc + W, FMath::RoundToInt32(Cy + R + Gap) + H },
+			{ Xc, FMath::RoundToInt32(Cy - R - Gap - H), Xc + W, FMath::RoundToInt32(Cy - R - Gap) },
+			{ FMath::RoundToInt32(Cx + R + Gap), FMath::RoundToInt32(Cy - H * 0.5), FMath::RoundToInt32(Cx + R + Gap) + W, FMath::RoundToInt32(Cy - H * 0.5) + H },
+			{ FMath::RoundToInt32(Cx - R - Gap - W), FMath::RoundToInt32(Cy - H * 0.5), FMath::RoundToInt32(Cx - R - Gap), FMath::RoundToInt32(Cy - H * 0.5) + H },
+		};
+		FBox Pick = Candidates[0];
+		for (const FBox& Cand : Candidates)
+		{
+			if (Cand.X0 < Margin || Cand.Y0 < Margin || Cand.X1 > S - Margin || Cand.Y1 > S - Margin)
+			{
+				continue;
+			}
+			const FBox Padded = { Cand.X0 - Halo, Cand.Y0 - Halo, Cand.X1 + Halo, Cand.Y1 + Halo };
+			bool bFree = true;
+			for (const FBox& Other : Chosen)
+			{
+				if (Overlaps(Padded, Other))
+				{
+					bFree = false;
+					break;
+				}
+			}
+			for (int32 J = 0; bFree && J < Centers.Num(); ++J)
+			{
+				bFree = !HitsDisc(Cand, Centers[J].X, Centers[J].Y, Radii[J] + DiscMargin);
+			}
+			if (bFree)
+			{
+				Pick = Cand;
+				break;
+			}
+		}
+		Chosen.Add(Pick);
+		Corners.Add(FIntPoint(Pick.X0, Pick.Y0));
+	}
+	return Corners;
 }
 
 FEvsPaperMapImage EvsPaperMap::Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapSettings& Settings, const FEvsPaperMapTextRasterizer& TextRasterizer)
