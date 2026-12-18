@@ -252,11 +252,15 @@ Windowsの書き出しでは `Config/DefaultGame.ini` の `DirectoriesToAlwaysCo
 
 地表6層と配置除外は `surface.ground_area()` で作る。世界の地形設定、スケッチ、世界座標での矩形、樹木、街路、建物の範囲、配置を避ける地点を渡す。斜面の角度は対象の格子と同じ順に渡せる。出力はUEのグリッドにそろえた範囲、6層の重み、除外マスク。第1章も同じ生成処理を使い、章固有の入力は `ground_chapter.chapter()` が用意する。[塗装の生成処理](surface.py)・[第1章の入力](ground_chapter.py)。
 
-検証コピーのUEでは `ground_area_editor.apply_town()` に、対象世界の設定とスケッチ、町データ、塗装する範囲を渡す。町データから街路を、レベルの生成アクターから木の位置と建物等の当たりを読む。町データに含まれない経路やイベント地点は、配置元で確認した世界座標を `extra_streets` と `keep_clear` に渡す。既に別の材質で上書きされている地形区画は保護する。[UEへ適用する処理](ground_area_editor.py)。
+検証コピーのUEでは `ground_area_editor.apply_town()` に、対象世界の設定とスケッチ、町データ、塗装する範囲を渡す。 傾斜はそのレベルのLandscapeの当たりから取得し、50度以上では自動の草地・林床・川岸植生を抑える。道と川の重みは傾斜で変更しない。町データから街路を、レベルの生成アクターから木の位置と建物等の当たりを読む。町データに含まれない経路やイベント地点は、配置元で確認した世界座標を `extra_streets` と `keep_clear` に渡す。既に別の材質で上書きされている地形区画は保護する。[UEへ適用する処理](ground_area_editor.py)。
 
 手直しするときは Landscape Mode の Paint で対象の層と Circle Brush を選ぶ。筆を離したあと、`ground_area_editor.save_town_paint(ue, world, previous, destination)` に直前の地域記録と新しいJSONの保存先を渡す。6層を地図から読み戻し、地域の座標、生成した重み、手で変えた地点、配置の除外を一緒に記録する。保存処理は地図の保存を行わない。ゲームで確認する場合は草マップを焼き直して地図を保存し、JSONを地図と対で管理する。次回の `apply_town()` でこのJSONを `previous` に渡す。対象範囲の塗装が空の地図へ復元するときは `rebuilt=True` も渡す。
 
 W1のヴォルタで約116m×111mの範囲に適用し、街路に沿う道の重みと周囲の草地、建物等11か所の除外を確認した。同じ入力から2回適用し、塗装記録の一致と既存アクターの当たりを照合した。追加した2区画を含む草マップを保存し、DX12・SM5で別に起動したゲームで表示を確認した。試験世界T1は、1m間隔の格子で川底・川岸の計算を確認した。ヴォルタの試験は地表が対象で、町の建物には仮の外観が残る。[ヴォルタの適用結果](../../Work/Scratch/AreaSurface1218/author.json)・[ゲーム画面](../../Work/Screens/AreaSurface1218/Verified/)・[第1章の変更前後の照合](../../Work/Scratch/AreaSurface1218/w1-after.json)。
+
+山腹のラゴン城では180m×160mの範囲に適用し、急斜面253頂点の草を除き、緩い地面の生成値を維持した。保存後に別のUE起動で6層と試験用に直接変更した重み1点を照合し、DX12・SM6の通常ゲームで草の描画を確認した。本体W1への反映は行っていない。[比較と保存の記録](../../Work/Scratch/AreaSlopeVerified1218/author.json)・[再読込](../../Work/Scratch/AreaSlopeVerified1218/reload.json)・[ゲーム画面](../../Work/Screens/AreaSlopeVerified1218/)。
+
+ラゴン城では、同じ地域適用の手順で標準Circle Brushによる草地29点の消去、取り消し、やり直しを確認した。保存した記録から塗装が空の検証地図を作り直し、傾斜を使った6層と、以前の手修正を含む30点を復元した。DX12・SM6で地表、道端、筆跡の接写を照合した。[筆跡](../../Work/Scratch/RagonBrush1218/brush.json)・[再適用](../../Work/Scratch/RagonBrush1218/author.json)・[ゲーム画面](../../Work/Screens/RagonBrush1218/)。
 
 ヴォルタで標準ブラシによる草地28点の消去、取り消し、やり直しを試した。対象範囲の塗装が空のW1を別に開き、保存したJSONから6層の全値と手修正28点を再現した。地図を保存し、別のDX12・SM5ゲーム起動で草と小石を2視点から確認した。路面と建物には仮の外観が残る。[復元の照合](../../Work/Scratch/AreaBrush1218/completed.json)・[復元後のゲーム画面](../../Work/Screens/AreaBrush1218/Verified/)。
 
