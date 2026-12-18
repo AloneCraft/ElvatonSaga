@@ -25,6 +25,48 @@ def ring(c,r,w,h,m,R=Matrix.Identity(3),N=32):
 def wheel(c,m,R=Matrix.Identity(3)):
  for r,w,h,k in [(.61,.085,.115,m),(.625,.015,.12,7),(.133,.131,.226,m),(.139,.006,.162,7),(.069,.068,.24,5)]:ring(c,r,w,h,k,R)
  for i in range(6):box(c,(1.09,.045,.055),m,R@rot(pi*i/6))
+def union_gable_boxes():
+ # 梁・窓枠・妻板・屋根板の重なりをソリッドの和にし、同じ平面の重複面と内部の面を除く。
+ assert len(V)%8==0 and len(F)==len(M)==len(V)//8*6
+ collection=b.data.collections.new('GableParts')
+ S.collection.children.link(collection)
+ parts=[]
+ for index in range(0,len(V),8):
+  face=index//8*6
+  mesh=b.data.meshes.new('GablePart')
+  mesh.from_pydata(V[index:index+8],[],[[v-index for v in f] for f in F[face:face+6]])
+  for m in mats:mesh.materials.append(m)
+  mesh.polygons.foreach_set('material_index',M[face:face+6])
+  part=b.data.objects.new('GablePart',mesh)
+  collection.objects.link(part)
+  parts.append(part)
+ base=parts.pop(0)
+ collection.objects.unlink(base)
+ S.collection.objects.link(base)
+ b.context.view_layer.objects.active=base
+ modifier=base.modifiers.new('JoinOverlappingParts','BOOLEAN')
+ modifier.operation='UNION'
+ modifier.solver='EXACT'
+ modifier.operand_type='COLLECTION'
+ modifier.collection=collection
+ b.ops.object.modifier_apply(modifier=modifier.name)
+ mesh=base.data
+ assert mesh.polygons and len(mesh.materials)==len(mats)
+ # 和を計算したときの分割線は、材質と面の向きが同じ場所だけ取り除く。
+ bm=bmesh.new()
+ bm.from_mesh(mesh)
+ bmesh.ops.dissolve_limit(bm,angle_limit=.0001,verts=list(bm.verts),edges=list(bm.edges),delimit={'MATERIAL','NORMAL'})
+ bm.to_mesh(mesh)
+ bm.free()
+ V[:]=[v.co.copy() for v in mesh.vertices]
+ F[:]=[list(poly.vertices) for poly in mesh.polygons]
+ M[:]=[poly.material_index for poly in mesh.polygons]
+ for obj in [base]+parts:
+  data=obj.data
+  b.data.objects.remove(obj,do_unlink=True)
+  if not data.users:b.data.meshes.remove(data)
+ b.data.collections.remove(collection)
+
 def finish(name,view):
  mesh=b.data.meshes.new(name);mesh.from_pydata(V,[],F)
  for m in mats:mesh.materials.append(m)
@@ -33,7 +75,8 @@ def finish(name,view):
  o=b.data.objects.new(name,mesh);S.collection.objects.link(o);b.context.view_layer.objects.active=o;o.select_set(True)
  b.ops.object.mode_set(mode='EDIT');b.ops.mesh.select_all(action='SELECT');b.ops.uv.cube_project(cube_size=2);b.ops.object.mode_set(mode='OBJECT')
  b.context.view_layer.update()
- print('RESULT',name,tuple(round(i,4) for i in o.dimensions),len(mesh.polygons)*2,flush=True)
+ mesh.calc_loop_triangles()
+ print('RESULT',name,tuple(round(i,4) for i in o.dimensions),len(mesh.loop_triangles),flush=True)
  b.ops.export_scene.fbx(filepath=P+'/'+name+'.fbx',use_selection=True,add_leaf_bones=False,axis_forward='-Y',axis_up='Z',bake_anim=False)
  cam=b.data.cameras.new('Lens');cam.type='ORTHO';C=b.data.objects.new('View',cam);S.collection.objects.link(C);S.camera=C
  mid=sum((Vector(p) for p in o.bound_box),Vector())/8
@@ -72,5 +115,6 @@ for s in [-1,1]:
 box((0,0,6.29),(8.98,.24,.18),4)
 box((-2.5,1.6,5.98),(.67,.76,2.1),2)
 box((-2.5,1.6,7.05),(.82,.91,.17),3)
+union_gable_boxes()
 finish('MorningGable',(5,-4,2))
 b.ops.wm.save_as_mainfile(filepath=P+'/Gable.blend')

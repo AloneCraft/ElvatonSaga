@@ -46,3 +46,36 @@ def shade(u,log):
     if not ed.connect_material_expressions(mix,'',trans,'A'):raise RuntimeError('葉の裏')
     ed.recompile_material(mat)
     log('シダの色調整',mat.get_name())
+
+
+def temper_fern(u, log):
+    """林縁の日なたで白く見えるシダの色と透過光を抑える。"""
+    lib = u.EditorAssetLibrary
+    ed = u.MaterialEditingLibrary
+    mat = u.load_asset('/Game/Evs/Art/Quixel/Plants/M_BeechFern_Ground')
+    tag = 'EvsFernShade1217'
+    if lib.get_metadata_tag(mat, tag):
+        return
+
+    changes = (
+        (u.MaterialProperty.MP_BASE_COLOR, u.LinearColor(.76, .88, .73, 1.)),
+        (u.MaterialProperty.MP_SUBSURFACE_COLOR, u.LinearColor(.68, .79, .66, 1.)),
+    )
+    for index, (prop, color) in enumerate(changes):
+        source = ed.get_material_property_input_node(mat, prop)
+        if not source:
+            raise RuntimeError(str(prop))
+        output = ed.get_material_property_input_node_output_name(mat, prop)
+        y = -2000 - index * 260
+        tint = ed.create_material_expression(mat, u.MaterialExpressionConstant3Vector, -640, y)
+        tint.set_editor_property('constant', color)
+        product = ed.create_material_expression(mat, u.MaterialExpressionMultiply, -340, y)
+        if not (ed.connect_material_expressions(source, output, product, 'A')
+                and ed.connect_material_expressions(tint, '', product, 'B')
+                and ed.connect_material_property(product, '', prop)):
+            raise RuntimeError(str(prop))
+    ed.recompile_material(mat)
+    lib.set_metadata_tag(mat, tag, '1')
+    if not lib.save_loaded_asset(mat, False):
+        raise RuntimeError(mat.get_path_name())
+    log('シダの色と透過光を調整')

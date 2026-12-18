@@ -6,11 +6,14 @@ lab=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
 flags=u.SystemLibrary.get_command_line().lower().split()
 save='-evsedgesave' in flags
 verify='-evsedgeverify' in flags
+gravel_only='-evsedgegravelonly' in flags
 shared=lab==Path('G:/UE/5.8/ElvatonSaga') and verify and not save and '-evsinstalledaudit' in flags and Path(__file__).resolve()==lab/'Tools/Chapter01Art/edge_trial.py'
 if (not shared and lab.parts[-3:]!=('Work','Scratch','PaintLab')) or not {'-evsedge','-unattended','-renderoffscreen'}<=set(flags):raise RuntimeError('検証専用')
 tools=(lab if shared else lab.parents[2])/'Tools/Chapter01Art'
 sys.path.insert(0,str(tools))
 if save and verify:raise RuntimeError('保存と再読込は別の起動で行います')
+if gravel_only and (not save or '-evsgradededge' not in flags):
+    raise RuntimeError('砂利だけの更新には細砂利の保存を指定してください')
 compare='-evscompareedge' in flags
 if compare and (save or verify or not {'-evsgradededge','-dx12','-sm6'}<=set(flags)):
     raise RuntimeError('比較撮影は保存しない検証コピーでDX12・SM6と細砂利を指定してください')
@@ -44,7 +47,7 @@ def run():
         from lake_install import verify as lake
         lake(u,actors,log)
         if save:
-            place(u,world,actors,state.geometry,state.applied,log,persist=True)
+            place(u,world,actors,state.geometry,state.applied,log,persist=True,gravel_only=gravel_only)
             actors=api.get_all_level_actors()
         check(u,actors,state.geometry,state.applied,log)
         if save and not u.get_editor_subsystem(u.LevelEditorSubsystem).save_current_level():raise RuntimeError('川岸の地図保存失敗')

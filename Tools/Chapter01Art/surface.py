@@ -94,6 +94,26 @@ def street_lines(town):
                for p in street["points"]],street["widthM"]
 
 
+def ground_area(world, sketch, bounds, *, trees, streets, buildings, keep_clear, slope=None, edge_fade_m=0):
+    """任意の地域の地表6層と配置除外を、UEの頂点格子にそろえて作る。"""
+    x0,y0,x1,y1 = bounds
+    bounds = (x0,y0,x1,y1)
+    if not all(map(math.isfinite, bounds)) or x1<x0 or y1<y0:
+        raise ValueError("対象範囲が不正です")
+    if not math.isfinite(edge_fade_m) or edge_fade_m<0:
+        raise ValueError("外周のぼかし幅が不正です")
+    geo, rect = region(terrain(world), bounds)
+    weights, excluded = ground_layers(geo, sketch, world["seed"], trees, streets, buildings, keep_clear, slope)
+    if edge_fade_m:
+        width,height = geo["size"]
+        step = geo["spacing"]
+        fade = [min(1, min(col,width-1-col,row,height-1-row)*step/edge_fade_m)
+                for row in range(height) for col in range(width)]
+        weights = {name:bytes(round(weight*alpha) for weight,alpha in zip(values,fade))
+                   for name,values in weights.items()}
+    return geo, rect, weights, excluded
+
+
 def ground_layers(geo, sketch, seed, trees, streets, buildings, keep_clear, slope=None):
     """樹木は幹の座標と樹冠半径、建物は中心と外接矩形の半幅、傾斜は度。"""
     water = rivers(geo,sketch)

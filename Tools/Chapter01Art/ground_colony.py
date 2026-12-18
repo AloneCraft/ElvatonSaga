@@ -1,18 +1,52 @@
 """章の見せ場に地形ペイントを参照する小さな群落と小石の帯を作る。"""
+from bank_vegetation import BEECH_ASSET_ROOT,BEECH_TREES,beech_clear_of_bank_camera,fit_tree,form,reshape
 import math
 import random
-from collections import defaultdict
+from collections import Counter,defaultdict
 from ground_chapter import absolute,read
 
 
-def grouped(geo,layers,registry,riparian=False,fines=False,graded=False,patches=False):
+def bank_tree_turn(key, x, y):
+    # 林縁の個体を座標で識別し、枝が通常カメラの正面を覆う向きを避ける。
+    if key.endswith('/SM_EuropeanHornbeam_Forest_06') and math.hypot(x + 919.448, y + 2981.740) < .04:
+        return 235.
+    return 0.
+
+
+def verify_beech(u,actors,log):
+    owner,=[actor for actor in actors if actor.get_actor_label()=='Morning_MeadowAndShingle']
+    if owner.get_actor_enable_collision():raise RuntimeError('林縁に装飾の当たりがあります')
+    counts=Counter()
+    for component in owner.get_components_by_class(u.HierarchicalInstancedStaticMeshComponent):
+        mesh=component.get_editor_property('static_mesh')
+        name=mesh.get_name()
+        beech=name in BEECH_TREES.values()
+        if not beech and name not in BEECH_TREES:continue
+        if str(component.get_collision_profile_name())!='NoCollision':
+            raise RuntimeError('樹木の当たりが変わりました '+name)
+        if beech and mesh.get_path_name().split('.',1)[0]!=BEECH_ASSET_ROOT+name:
+            raise RuntimeError('旧素材を参照しています '+name)
+        for index in range(component.get_instance_count()):
+            p=component.get_instance_transform(index,True).translation
+            if beech_clear_of_bank_camera(p.x/100,p.y/100)!=beech:
+                raise RuntimeError('林縁の樹木の選択が異なります '+name)
+            counts[name]+=1
+    log('林縁の樹木の再照合',sum(counts.values()),dict(counts))
+
+
+def grouped(geo,layers,registry,riparian=False,fines=False,graded=False,patches=False,*,plants=None):
     rng=random.Random(31912)
     frames=read(registry/'W1.json')['frames']
     modules=read(registry/'modules.json')
-    def weight(x,y,layer):
+    plant_layers=layers if plants is None else plants
+    def sample(x,y,layer,weights):
         col,row=[round((a-o)/geo['spacing']) for a,o in zip((x,y),geo['origin'])]
         w,h=geo['size']
-        return layers[layer][row*w+col]/255 if 0<=col<w and 0<=row<h else 0
+        return weights[layer][row*w+col]/255 if 0<=col<w and 0<=row<h else 0
+    def weight(x,y,layer):
+        return sample(x,y,layer,layers)
+    def plant_weight(x,y,layer):
+        return sample(x,y,layer,plant_layers)
     def occupied(x,y):
         for name in ('Boat','Dock'):
             frame=frames[name]
@@ -37,13 +71,13 @@ def grouped(geo,layers,registry,riparian=False,fines=False,graded=False,patches=
             kind=rng.choice(['BeechFern_04','BeechFern_15','CloverVarieties_02','CloverVarieties_02'])
             h=rng.uniform(.64,1.63)
             yaw=rng.uniform(0,360)
-            if weight(x,y,'Trail')>.1 or weight(x,y,'Meadow')<.24:continue
+            if plant_weight(x,y,'Trail')>.1 or plant_weight(x,y,'Meadow')<.24:continue
             if near_lens(x,y)<.61:h=min(h,.5)
             yield plants+kind,x,y,h,yaw,1
     # 市場側の草丈には高低差を付ける。手で草地を消した場所は空けておく。
     for dx,dy,scale in [(-8.46,2.81,1.6),(-8.32,3.49,1.44),(-8.09,3.16,1.92),(-7.76,3.55,2.15)]:
         x,y=absolute(frames['Market'],(dx,dy))
-        if weight(x,y,'Meadow')>.24 and weight(x,y,'Trail')<.1:
+        if plant_weight(x,y,'Meadow')>.24 and plant_weight(x,y,'Trail')<.1:
             yield plants+'BeechFern_15',x,y,scale,91,1
     for i in range(550):
         sx,sy=rng.uniform(-8,8),rng.uniform(-6,6)
@@ -83,8 +117,8 @@ def grouped(geo,layers,registry,riparian=False,fines=False,graded=False,patches=
                 x,y=bank(rng.gauss(s,.58),rng.gauss(d,.46))
                 kind=rng.choice(['BeechFern_04','BeechFern_15','CloverVarieties_02'])
                 size,yaw=rng.uniform(.65,1.82),rng.uniform(0,360)
-                if weight(x,y,'Trail')>.06 or weight(x,y,'Riverbed')>.28:continue
-                if max(weight(x,y,k) for k in ('Meadow','BankGrowth','ForestFloor'))<.26:continue
+                if plant_weight(x,y,'Trail')>.06 or plant_weight(x,y,'Riverbed')>.28:continue
+                if max(plant_weight(x,y,k) for k in ('Meadow','BankGrowth','ForestFloor'))<.26:continue
                 yield plants+kind,x,y,size,yaw,1
         for i in range(160):
             s,d=rng.uniform(-25,25),side*rng.uniform(8,25)
@@ -96,12 +130,12 @@ def grouped(geo,layers,registry,riparian=False,fines=False,graded=False,patches=
                 kind=rng.choice(['Elderberry_02','Elderberry_05'])
                 height=rng.uniform(.5,1.5)
             yaw=rng.uniform(0,360)
-            if weight(x,y,'Trail')>.02 or weight(x,y,'Riverbed')>.12:continue
-            if max(weight(x,y,k) for k in ('Meadow','BankGrowth','ForestFloor'))<.3:continue
+            if plant_weight(x,y,'Trail')>.02 or plant_weight(x,y,'Riverbed')>.12:continue
+            if max(plant_weight(x,y,k) for k in ('Meadow','BankGrowth','ForestFloor'))<.3:continue
             yield plants+kind,x,y,height,yaw,1
 
 
-def place(u,lab,world,actors,geo,layers,registry,log):
+def place(u,lab,world,actors,geo,layers,registry,log,*,plants=None):
     api=u.get_editor_subsystem(u.EditorActorSubsystem)
     V=u.Vector
     ignore=[o for o in actors if not isinstance(o,u.LandscapeProxy)]
@@ -113,7 +147,7 @@ def place(u,lab,world,actors,geo,layers,registry,log):
         from river_relief import PaintedBar,relief
         boat=read(registry/'W1.json')['frames']['Boat']
         factor=2 if '-evscoarsesand' in u.SystemLibrary.get_command_line().lower().split() else 1
-        bars=[PaintedBar(dict(position_m=(-921,-2997.633),yaw_deg=-41.34),geo,layers,300//factor,150//factor,.08*factor),
+        bars=[PaintedBar(dict(position_m=(-921,-2997.633),yaw_deg=-41.34),geo,layers,300//factor,150//factor,.08*factor,ridges=True),
               PaintedBar(boat,geo,layers,200//factor,125//factor,.08*factor)]
     def floor(x,y):
         hit=u.SystemLibrary.line_trace_single(world,V(x*100,y*100,9000),V(x*100,y*100,-5000),
@@ -123,7 +157,8 @@ def place(u,lab,world,actors,geo,layers,registry,log):
     fines='-evsgravelbands' in u.SystemLibrary.get_command_line().lower().split()
     graded='-evsgradedgrit' in u.SystemLibrary.get_command_line().lower().split()
     patches='-evspockets' in u.SystemLibrary.get_command_line().lower().split()
-    for key,x,y,scale,yaw,zscale in grouped(geo,layers,registry,riparian,fines,graded,patches):
+    for key,x,y,scale,yaw,zscale in grouped(geo,layers,registry,riparian,fines,graded,patches,plants=plants):
+        yaw+=bank_tree_turn(key,x,y)
         p=floor(x,y)
         if bars:p.z+=max(bar.height(x,y) for bar in bars)
         if 'EuropeanHornbeam_' in key or 'Elderberry_' in key:
@@ -143,6 +178,25 @@ def place(u,lab,world,actors,geo,layers,registry,log):
             groups[key].append(u.Transform(p,tilt,shape))
         else:
             groups[key].append(u.Transform(p,u.Rotator(yaw=yaw),V(scale,scale,scale*zscale)))
+    alternate_trees=[]
+    if '-evsbeechbank' in u.SystemLibrary.get_command_line().lower().split():
+        for key,transforms in groups.items():
+            beech=BEECH_TREES.get(key.rsplit('/',1)[-1])
+            if beech is None:continue
+            nearby,distant=[],[]
+            for transform in transforms:
+                p=transform.translation
+                (distant if beech_clear_of_bank_camera(p.x/100,p.y/100) else nearby).append(transform)
+            if not distant:continue
+            source=u.load_asset('/Game/Evs/Art/'+key)
+            mesh=u.load_asset(BEECH_ASSET_ROOT+beech)
+            if not source or not mesh:raise RuntimeError('林縁の樹木素材がありません '+key)
+            before,after=source.get_bounds(),mesh.get_bounds()
+            for transform in distant:
+                fit_tree(u,transform,before,after)
+            groups[key]=nearby
+            alternate_trees.append((beech,mesh,distant))
+            log('林縁のブナ',beech,len(distant),'視界のため既存の樹木を保持',len(nearby))
     label='Morning_MeadowAndShingle'
     folder='EVS/美術/第01章/岸辺'
     old=[o for o in actors if o.get_actor_label()==label]
@@ -157,23 +211,33 @@ def place(u,lab,world,actors,geo,layers,registry,log):
     actor.set_folder_path(folder)
     actor.set_actor_enable_collision(False)
     ss=u.get_engine_subsystem(u.SubobjectDataSubsystem)
-    for key,transforms in groups.items():
+    meshes=[(key,u.load_asset('/Game/Evs/Art/'+key),transforms)
+            for key,transforms in groups.items() if transforms]+alternate_trees
+    for key,mesh,transforms in meshes:
         root=ss.k2_gather_subobject_data_for_instance(actor)[0]
         handle,err=ss.add_new_subobject(u.AddNewSubobjectParams(parent_handle=root,new_class=u.HierarchicalInstancedStaticMeshComponent))
         comp=u.SubobjectDataBlueprintFunctionLibrary.get_object(ss.k2_find_subobject_data_from_handle(handle))
-        mesh=u.load_asset('/Game/Evs/Art/'+key)
         if not comp or not mesh:raise RuntimeError((key,str(err)))
         comp.set_static_mesh(mesh)
         comp.set_collision_profile_name('NoCollision')
+        if key.startswith('Quixel/Plants/'):
+            transforms=[reshape(u,t,mesh,form(key,t.translation.x/100,t.translation.y/100)) for t in transforms]
         comp.add_instances(transforms,False,True,False)
         if comp.get_instance_count()!=len(transforms):raise RuntimeError(key)
         log('群落',key,len(transforms))
     if bars:
-        from ground_material import build
-        mat=build(river_study=True,deposit=True)
-        for bar in bars:
+        from ground_material import build,feathered_sandbar
+        fade_banks='-evsfeatheredbanks' in u.SystemLibrary.get_command_line().lower().split()
+        for index,bar in enumerate(bars):
             if max(bar.values)<=0:continue
-            sections,triangles=relief(u,actor,floor,mat,bar)
+            # 湿った筋は山崩れ側の砂州にだけ適用する。
+            feathered=fade_banks and index==0
+            mat=None
+            if index==0:
+                mat=feathered_sandbar() if feathered else u.load_asset('/Game/Evs/Art/Ground/M_EvsSandbarBanks')
+            if not mat:
+                mat=build(river_study=True,deposit=True,banks=index==0)
+            sections,triangles=relief(u,actor,floor,mat,bar,feathered=feathered)
             if sections!=1:raise RuntimeError('砂州を作成できません')
             log('ペイント連動の砂州',bar.x,bar.y,triangles,'三角形')
     actor.modify()

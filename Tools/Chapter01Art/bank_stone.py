@@ -2,6 +2,10 @@
 from math import hypot,atan2,degrees,sin,cos,radians
 from random import Random
 
+def in_core(x,y):
+    x,y=x+921,y+2997.633
+    return -54<.7508*x-.6605*y<96 and abs(.6605*x+.7508*y)<26
+
 def nearest(x,y,line):
     def project(a,b):
         dx,dy=b[0]-a[0],b[1]-a[1]
@@ -43,9 +47,7 @@ def preview(u,world,actors,registry,log,rubble,grouped=False,persist=False):
         if key not in names:continue
         pos,_=obj.get_actor_bounds(False)
         x,y=pos.x/100,pos.y/100
-        s=.7508*(x+921)-.6605*(y+2997.633)
-        d=.6605*(x+921)+.7508*(y+2997.633)
-        if not (-54<s<96 and abs(d)<26):continue
+        if not in_core(x,y):continue
         if obj.get_actor_enable_collision() or not str(obj.get_folder_path()).startswith('EVS/美術/第01章'):raise RuntimeError(key)
         anchors.append((key,x,y))
         if persist:obj.static_mesh_component.modify()
@@ -138,8 +140,7 @@ def verify(u,actors,registry,log):
     for o in actors:
         if o.get_actor_label() not in names:continue
         center,_=o.get_actor_bounds(False)
-        x,y=center.x/100+921,center.y/100+2997.633
-        if -54<.7508*x-.6605*y<96 and abs(.6605*x+.7508*y)<26:
+        if in_core(center.x/100,center.y/100):
             if o.static_mesh_component.get_editor_property('visible') or o.get_actor_enable_collision():raise RuntimeError(o.get_actor_label())
             count+=1
     if not count or count!=comp.get_instance_count():raise RuntimeError('非表示岩と表示岩の数の不一致')

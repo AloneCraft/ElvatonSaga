@@ -2,15 +2,23 @@
 param([string]$ue='G:/Program Files/Epic Games/UE_5.8/Engine')
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-if($PWD.Path -ne (Join-Path $root 'Work/Scratch/PaintLab')){throw '検証コピーで実行してください'}
+$lab=(Resolve-Path -LiteralPath $PWD.Path).Path
+$scratch=(Resolve-Path -LiteralPath (Join-Path $root 'Work/Scratch')).Path
+$relative=[IO.Path]::GetRelativePath($scratch,$lab)
+if([IO.Path]::IsPathRooted($relative) -or $relative -match '^\.\.(?:[\\/]|$)' -or
+   $lab -notmatch '[\\/]Work[\\/]Scratch[\\/]PaintLab$' -or
+   !(Test-Path -LiteralPath (Join-Path $lab 'ElvatonSaga.uproject') -PathType Leaf)){
+    throw '本体の Work/Scratch にある PaintLab 専用コピーで実行してください'
+}
 Copy-Item (Join-Path $PSScriptRoot 'Ground.cpp') .
-$b=(Resolve-Path '../../../Intermediate/Build/Win64/x64/UnrealEditor/Development/EvsWorldEditor').Path
+$b=(Resolve-Path (Join-Path $root 'Intermediate/Build/Win64/x64/UnrealEditor/Development/EvsWorldEditor')).Path
 $base="$ue/Intermediate/Build/Win64/x64/UnrealEditor/Development"
 $vc='C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/MSVC/14.50.35717'
 $kits='C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0'
-$opts=Get-Content "$b/EvsWorldEditor.Shared.rsp"|Where-Object {$_ -notmatch '^/c$|^/GL$|^/Z7$'}
+$opts=Get-Content "$b/EvsWorldEditor.Shared.rsp"|Where-Object {$_ -notmatch '^/c$|^/GL$|^/Z7$|^/errorReport:'}
 $opts+='/FI"'+$b+'/Definitions.EvsWorldEditor.h"'
-$opts+='/I"'+(Resolve-Path '../../../Intermediate/Build/Win64/x64/ElvatonSagaEditor/Development/UnrealEd').Path+'"'
+$opts+='/I"'+(Resolve-Path (Join-Path $root 'Intermediate/Build/Win64/x64/ElvatonSagaEditor/Development/UnrealEd')).Path+'"'
+$opts+='/errorReport:none'
 $opts+=@('/c','/TP','/GR-','/std:c++20','/wd5054',('/Fo"'+$PWD.Path+'/Ground.obj"'))
 $opts+='"'+$PWD.Path+'/Ground.cpp"'
 $opts|Set-Content ground.rsp -Encoding ascii

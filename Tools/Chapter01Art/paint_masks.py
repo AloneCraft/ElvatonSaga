@@ -25,6 +25,18 @@ def unpack(record):
     return data
 
 
+def plant_baseline(state, record):
+    """補助配置を足す前に、自動の草木を作った地面の重み。"""
+    saved = record.get("plant_baseline")
+    if saved is None:
+        return state.applied
+    if saved.keys() != state.applied.keys():
+        raise ValueError("草木を作った地面の層が一致しません")
+    layers = {name: unpack(value) for name, value in saved.items()}
+    validate(state.geometry, layers)
+    return layers
+
+
 @dataclass
 class PaintState:
     geometry: dict

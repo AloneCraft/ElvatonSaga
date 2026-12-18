@@ -3,7 +3,8 @@ from pathlib import Path
 import json
 import math
 
-from surface import terrain, region, ground_layers, street_lines
+from market_verge import meadow, rise_meadow
+from surface import ground_area, street_lines
 
 
 def read(path):
@@ -40,6 +41,13 @@ def clearances(registry):
     return buildings,points
 
 
+def ground_sketch(sketch):
+    """地形上の高台は残し、地表の崩土判定からだけ外す。"""
+    landslides = [row for row in sketch.get('landslides',[])
+                  if row['id']!='SLD-001655' or row['boulders']!=0]
+    return dict(sketch,landslides=landslides)
+
+
 def chapter(root,registry,trees,bounds=None,slope=None):
     data=Path(root)/"WorldData"/"W1"
     town=read(data/"towns"/"TWN-000801.json")
@@ -56,15 +64,14 @@ def chapter(root,registry,trees,bounds=None,slope=None):
         x,y=zip(*coords)
         pad=town["radiusM"]+40
         bounds=(min(x)-pad,min(y)-pad,max(x)+pad,max(y)+pad)
-    geo,rect=region(terrain(world),bounds)
-    layers,exclusion=ground_layers(geo,sketch,world["seed"],trees,street_lines(town),buildings,points,slope)
+    geo, rect, layers, excluded = ground_area(
+        world, ground_sketch(sketch), bounds, trees=trees, streets=street_lines(town),
+        buildings=buildings, keep_clear=points, slope=slope, edge_fade_m=32 if full else 0)
+    market = read(registry/'W1.json')['frames']['Market']['position_m']
+    layers['Meadow'] = meadow(geo, layers, excluded, market, world['seed'])
     if full:
-        # 章の適用端では既存材質に寄せ、四角い切れ目を作らない。
-        w,h=geo["size"]
-        edge=[min(1,min(i%w,w-1-i%w,i//w,h-1-i//w)*geo["spacing"]/32) for i in range(w*h)]
-        for name in layers:
-            layers[name]=bytes(round(a*v) for a,v in zip(edge,layers[name]))
-    return geo,rect,layers,exclusion
+        layers['Meadow'] = rise_meadow(geo,layers,excluded,world['seed'])
+    return geo, rect, layers, excluded
 
 
 def shingle_boxes(registry,spacing):

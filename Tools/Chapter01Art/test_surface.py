@@ -1,6 +1,8 @@
 """円形ブラシの強さ、座標、境界、川の重ね合わせを確認する。"""
 import unittest
-from surface import Surface, rivers, terrain
+from pathlib import Path
+from ground_chapter import read
+from surface import Surface, ground_area, rivers, terrain
 
 
 class TestSurface(unittest.TestCase):
@@ -54,6 +56,24 @@ class TestSurface(unittest.TestCase):
             self.assertEqual(layers["ForestFloor"][i]+layers["Meadow"][i],0)
         self.assertGreater(layers["ForestFloor"][39],0)
         self.assertGreater(layers["Meadow"][-1],0)
+
+    def test_area_on_another_world(self):
+        world_dir = Path(__file__).resolve().parents[2] / 'WorldData/T1'
+        world = read(world_dir/'world.json')
+        sketch = read(world_dir/'sketch.json')
+        bounds = (-30,-180,30,-120)
+        geo,rect,layers,excluded = ground_area(
+            world,sketch,bounds,trees=(),streets=(),buildings=(),keep_clear=(),edge_fade_m=6)
+        self.assertEqual(geo,dict(origin=[-30., -180.],size=[61,61],spacing=1.))
+        self.assertEqual(rect,(1986,1836,61,61))
+        self.assertEqual(len(layers),6)
+        self.assertTrue(all(weights[:61]==bytes(61) and weights[-61:]==bytes(61) for weights in layers.values()))
+        river_center = 30*61+30
+        self.assertEqual(layers['Riverbed'][river_center],255)
+        self.assertEqual(layers['Meadow'][river_center],0)
+        self.assertGreater(layers['BankGrowth'].count(0),0)
+        self.assertGreater(max(layers['BankGrowth']),0)
+        self.assertEqual(excluded,bytes(61*61))
 
 if __name__ == '__main__':
     unittest.main()

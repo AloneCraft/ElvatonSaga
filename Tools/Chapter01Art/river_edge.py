@@ -1,19 +1,21 @@
 """川の方向に沿う50m四方の堆積と林床。座標はm、植生と礫は異なる乱数列。"""
+from bank_vegetation import form,reshape
 from math import cos,sin,radians,floor
 from random import Random
 
 GRADE='EvsRiverGraded'
+FIELD_CENTER=(-921.,-2997.633)
 
 def exposure(x,y):
     # 礫の半分が見える位置を基準に、砂に埋まる深さを川筋と局所の粒ごとに変える。
     return .51+.15*sin(1.9*x+2.1*y)+.12*cos(31*x-47*y)
 
-def groups(geo,layers,frame,graded=False,*,identify=False):
+def groups(geo,layers,frame,graded=False,*,identify=False,plants=None):
     ox,oy=geo['origin']
     width,height=geo['size']
     x0,y0=frame['position_m'][:2]
     c,s=cos(radians(frame['yaw_deg'])),sin(radians(frame['yaw_deg']))
-    def sample(a,b):
+    def sample(a,b,weights=layers):
         x,y=x0+c*a-s*b,y0+s*a+c*b
         i,j=(x-ox)/geo['spacing'],(y-oy)/geo['spacing']
         p,q=floor(i),floor(j)
@@ -21,7 +23,7 @@ def groups(geo,layers,frame,graded=False,*,identify=False):
         u,v=i-p,j-q
         k=q*width+p
         def value(key):
-            m=layers[key]
+            m=weights[key]
             # 明示的な消去と道路は最寄り標本を優先する。
             if key!='Trail' and m[round(j)*width+round(i)]==0:return 0.
             return ((m[k]*(1-u)+m[k+1]*u)*(1-v)+(m[k+width]*(1-u)+m[k+width+1]*u)*v)/255
@@ -36,7 +38,7 @@ def groups(geo,layers,frame,graded=False,*,identify=False):
             t,d=rng.gauss(a,.71),rng.gauss(b,.45)
             yaw,size,gate=rng.random()*360,scale*rng.uniform(.63,1.27),rng.random()
             if max(abs(t),abs(d))>=25:continue
-            x,y,f=sample(t,d)
+            x,y,f=sample(t,d,layers if plants is None else plants)
             if f('Trail')>.035 or f('Riverbed')>.13:continue
             wet=f('BankGrowth')
             cover=max(wet,f('ForestFloor'),f('Meadow')*.78)
@@ -101,20 +103,22 @@ def groups(geo,layers,frame,graded=False,*,identify=False):
             if f('Trail')>.03 or f('Riverbed')<.57:continue
             yield key,x,y,size,yaw,flat
 
-def place(u,world,actors,geo,layers,log,persist=False,*,comparison=False):
+def place(u,world,actors,geo,layers,log,persist=False,*,comparison=False,gravel_only=False,plants=None):
     graded='-evsgradededge' in u.SystemLibrary.get_command_line().lower().split()
     if comparison and (persist or not graded):
         raise RuntimeError('比較版の保存は禁止です')
+    if gravel_only and not persist:
+        raise RuntimeError('砂利だけの置換には保存用の地図が必要です')
     from river_relief import PaintedBar
     from collections import defaultdict
-    frame=dict(position_m=(-921,-2997.633),yaw_deg=-41.34)
-    bar=PaintedBar(frame,geo,layers,150,75,.16)
+    frame=dict(position_m=FIELD_CENTER,yaw_deg=-41.34)
+    bar=PaintedBar(frame,geo,layers,150,75,.16,ridges=True)
     V=u.Vector
     batches=defaultdict(list)
     meshes={}
     ignore=[a for a in actors if not isinstance(a,u.LandscapeProxy)]
-    for batch,x,y,size,yaw,flat in groups(geo,layers,frame,graded,identify=True):
-        if comparison and 'Plants/' in batch:continue
+    for batch,x,y,size,yaw,flat in groups(geo,layers,frame,graded,identify=True,plants=plants):
+        if (comparison or gravel_only) and 'Plants/' in batch:continue
         key=batch.removeprefix('Near/')
         if key not in meshes:
             meshes[key]=u.load_asset('/Game/Evs/Art/'+key)
@@ -145,11 +149,14 @@ def place(u,world,actors,geo,layers,log,persist=False,*,comparison=False):
             normal=hit.to_tuple()[6]
             rot=u.MathLibrary.make_rot_from_zx(normal,V(cos(radians(yaw)),sin(radians(yaw)),0))
         ratio=.71+.46*((yaw*13.71)%1) if 'Sediment/' in key else 1.
-        batches[batch].append(u.Transform(p,rot,V(size,size*ratio,size*flat)))
+        transform=u.Transform(p,rot,V(size,size*ratio,size*flat))
+        batches[batch].append(reshape(u,transform,meshes[key],form(key,x,y)))
     api=u.get_editor_subsystem(u.EditorActorSubsystem)
     ss=u.get_engine_subsystem(u.SubobjectDataSubsystem)
     tag_id='EvsRiverEdgeGenerated'
     previous=[o for o in actors if o.get_actor_label() in ('Morning_RiverEdgeGravel','Morning_RiverEdgePlants')]
+    if gravel_only and len(previous)!=2:
+        raise RuntimeError('既存の砂利と植生が揃った地図が必要です')
     if comparison:
         if len(previous)!=2 or any(not o.actor_has_tag(tag_id) or o.actor_has_tag(GRADE) for o in previous):
             raise RuntimeError('保存済みの従来版が必要です')
@@ -157,9 +164,10 @@ def place(u,world,actors,geo,layers,log,persist=False,*,comparison=False):
         if not persist or len(set(o.get_actor_label() for o in previous))!=len(previous) or any(not o.actor_has_tag(tag_id) for o in previous):
             raise RuntimeError('川岸に同名の別配置があります')
         for o in previous:
+            if gravel_only and o.get_actor_label()!='Morning_RiverEdgeGravel':continue
             if not api.destroy_actor(o):raise RuntimeError('川岸の更新失敗')
     result=[]
-    for tag in (('Gravel',) if comparison else ('Gravel','Plants')):
+    for tag in (('Gravel',) if comparison or gravel_only else ('Gravel','Plants')):
         label='Preview_GradedEdge' if comparison else 'Morning_RiverEdge'+tag
         a=api.spawn_actor_from_class(u.Actor,V(-92100,-299763,1730),transient=not persist)
         a.set_actor_label(label)
@@ -183,11 +191,14 @@ def place(u,world,actors,geo,layers,log,persist=False,*,comparison=False):
         result.append(a)
     return result
 
-def verify(u,actors,geo,layers,log):
+def verify(u,actors,geo,layers,log,*,expect_graded=False,plants=None):
     from collections import Counter
-    modes={a.actor_has_tag(GRADE) for a in actors if a.get_actor_label() in ('Morning_RiverEdgeGravel','Morning_RiverEdgePlants')}
-    if len(modes)!=1:raise RuntimeError('川岸の生成方式が一致しません')
-    expected=Counter((key.split('/')[-1],key.startswith('Near/')) for key,*_ in groups(geo,layers,dict(position_m=(-921,-2997.633),yaw_deg=-41.34),modes.pop(),identify=True))
+    gravel,=[a for a in actors if a.get_actor_label()=='Morning_RiverEdgeGravel']
+    graded=gravel.actor_has_tag(GRADE)
+    if expect_graded and not graded:
+        raise RuntimeError('川底の細砂利を復元できません')
+    expected=Counter((key.split('/')[-1],key.startswith('Near/')) for key,*_ in groups(
+        geo,layers,dict(position_m=FIELD_CENTER,yaw_deg=-41.34),graded,identify=True,plants=plants))
     observed=Counter()
     for label in ('Morning_RiverEdgeGravel','Morning_RiverEdgePlants'):
         a,=[o for o in actors if o.get_actor_label()==label]

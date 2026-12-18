@@ -1,5 +1,19 @@
 # 第1章の美術をレベルに戻す
 
+## 通常のゲーム画面で確認する
+
+本体の `Tools/run_chapter01_art.bat` を開き、タイトルで「はじめから」を選ぶ。引数なしでは一行で林縁へ移動する。川岸と川底にも仲間が同行する。PowerShellから川岸や川底を確認するときは、プロジェクトのルートで次を実行する。
+
+```powershell
+& .\Tools\run_chapter01_art.bat bank
+& .\Tools\run_chapter01_art.bat riverbed
+& .\Tools\run_chapter01_art.bat market
+```
+
+`market` は市場の通常の開始位置で遊ぶ。どの指定も本体に保存されているW1を通常の描画設定で開き、確認用のセーブや設定は `Work/Scratch/Chapter01ArtPreview` に置く。作業中の候補を見る場合は、本体に反映済みの内容を確認する。川辺では移動後に通常の操作で周囲を歩ける。
+
+起動中はコンソールに起動待ちとログの場所を表示する。起動に失敗したときは終了コードを表示して一時停止する。UEの起動ログは `Work/Scratch/Chapter01ArtPreview/Preview.log` に出力する。
+
 ## 湖の比較撮影（2026年12月16日、検証コピー専用）
 
 本体 で `python -B Tools/Chapter01Art/compare_river.py --water` を実行し、`Work/Screens/WaterStudy/Compare.html` を開く。左右を「さざ波　透明度高め」と「さざ波　透明度高め＋車輪の木目・濡れ」にすると車輪の差を見られる。山崩れと岸では後者を選べない。波の時刻は一致しない。
@@ -16,7 +30,7 @@ W1を作り直したときは、生成済みのW1と本フォルダー、Content
 
 ## 共有W1の現状（2026-12-17）
 
-本体 の /Game/Evs/Maps/L_EvsWorld_W1 を開く。10c7571 の坑道入り生成地図に外観を適用済み。Landscape モードの Paint で編集レイヤー Layer と Circle Brush を選ぶ。EVS_Generated は地形生成側が管理する。ForestFloor は林床、Riverbed は川底、RiverMoisture は湿り、Meadow は草地、Trail は道、BankGrowth は岸の草。独立した重みなので他の層を残す必要がある。Landscape Grass の変化と、別アクターの砂利や大きな草木の更新は別工程。標準ブラシでの対話操作と Undo・Redo は未検証。
+本体の /Game/Evs/Maps/L_EvsWorld_W1 を開く。10c7571 の坑道入り生成地図に外観を適用済み。Landscape モードの Paint で編集レイヤー Layer と Circle Brush を選ぶ。EVS_Generated は地形生成側が管理する。ForestFloor は林床、Riverbed は川底、RiverMoisture は湿り、Meadow は草地、Trail は道、BankGrowth は岸の草。独立した重みなので他の層を残す必要がある。別アクターの石や大きな草木の更新は下記の塗装試験と引き継ぎの手順を使う。
 
 塗装の保護、再生成、章演出への接続は [W1の反映と引き継ぎ](Integration.md) を参照。既存の章の外観がある地図で初回の全再適用を行わない。
 
@@ -31,7 +45,7 @@ W1を作り直したときは、生成済みのW1と本フォルダー、Content
 
 1. 本体 の Work/Scratch 直下に新しい空のフォルダーを用意する。最新の ElvatonSaga.uproject、Config、Content、Binaries、WorldData、GameData のコピーを入れる。リンクで本体を参照しない。
 2. このフォルダーから common.py、townlib.py、reapply.py、finalcheck.py、layout.json をコピー先の .uproject と同じ場所に置く。Content/Evs/Art が揃っていることを確認する。
-3. 全再生成も試すときだけ、W1のない専用コピーで -unattended -RenderOffscreen を指定し、/Engine/Maps/Entry から Evs.BuildWorldLevel W1 を実行する。-nullrhi は地形の合成ができず舟の接地や植生が欠ける。終了ログを fresh_world.log として検証先に置き、本体 から python -B Tools/Chapter01Art/record_generation.py Work/Scratch/R/Work/Scratch/PaintLab を実行して入力の照合と地図の退避を行う。R は実際の検証先に合わせる。照合後に限り復元時に -EvsFreshWorld を加える。W1を新しい空の地図から作り直すので、手置きの編集を残す本番地図では行わない。
+3. 全再生成も試すときだけ、W1のない専用コピーで -unattended -RenderOffscreen を指定し、/Engine/Maps/Entry から Evs.BuildWorldLevel W1 を実行する。-nullrhi は地形の合成ができず舟の接地や植生が欠ける。検証コピーの Binaries/Win64 はサブディレクトリのDLLとモジュール定義まで本体と揃える。終了ログを fresh_world.log として検証先に置き、本体 から python -B Tools/Chapter01Art/record_generation.py Work/Scratch/R/Work/Scratch/PaintLab を実行して入力の照合と地図の退避を行う。R は実際の検証先に合わせる。照合後に限り復元時に -EvsFreshWorld を加える。W1を新しい空の地図から作り直すので、手置きの編集を残す本番地図では行わない。
 4. 検証コピーだけで、UE5.8 の UnrealEditor-Cmd.exe に次の引数を渡す。絶対パスの区切りは / を推奨する。作業フォルダーと TEMP・TMP は検証コピー、画面は非表示とする。
 
        "<検証コピー>/ElvatonSaga.uproject" /Game/Evs/Maps/L_EvsWorld_W1 -unattended -RenderOffscreen -nosound -nosplash -NoP4 -NoLiveCoding -ExecCmds="py <検証コピー>/reapply.py" -abslog="<検証コピー>/apply.log"
@@ -42,7 +56,7 @@ W1を作り直したときは、生成済みのW1と本フォルダー、Content
 
 ## 再編集
 
-CastleCargo.blend は坂つきの城、Gable.blend は民家用の屋根と木枠。Morning24.blend は以前のモデルの編集用で、古い城は採用しない。Blenderスクリプトは別途 Work/Scratch にコピーし、Blenderのバックグラウンド実行で使う。castle.py は城、gable.py は民家の部品、props.py は車輪・荷車・舟、extra.py は籠と縄を出力する。実行中のBlenderで開かない。
+CastleCargo.blend は坂つきの城、Gable.blend は民家用の屋根と木枠。Morning24.blend は以前のモデルの編集用で、古い城は採用しない。Blenderスクリプトは別途 Work/Scratch にコピーし、Blenderのバックグラウンド実行で使う。castle.py は城、gable.py は民家の部品、props.py は車輪・荷車・舟、extra.py は籠と縄を出力する。props.py を使うときは ferry_hull.py も同じ場所へコピーする。舟のFBXを再取り込みする場合は、製品側のアセット名 MorningFerry と Oak、Cedar、Pitch の材質スロットの順序を維持する。実行中のBlenderで開かない。
 
 高精細化するときは、同じ配布元、同じ素材・バリエーションを取り直す。最初に別コピーで同じアセットへ再インポートし、テクスチャの色空間と法線設定、メッシュの原点、外寸、向き、材質スロット、当たりを照合する。保存画像自体を縮小してあるため解像度上限だけを上げても元に戻らない。比較画像と容量差を見て採否を決める。
 
@@ -144,7 +158,7 @@ UEの起動を伴わない試験は 本体 で python -B Tools/Chapter01Art/chec
 
 検証コピーでの新規生成時に -EvsForestFloor -EvsForestEdits を指定する。保存後の chapter-state.json には塗装と同時に forest が入り、生成前の平面座標・形状と生成後の位置・向き・倍率の対応が残る。手編集後は地図と直前の記録を同じ検証先に揃えて -EvsReloadCinema -EvsExportPaint で paint-export.json を新規出力する。新しい地図への復元にはその出力を chapter-state.json として渡す。再読込時は -EvsForestFloor で地図と記録を照合する。従来の手編集を含まない記録では以前の照合方法を維持する。
 
-自動配置した個体がなくなれば生成点を削除として保持し、新たに見つかった個体は手配置として残す。移動はこの両方で表す。自動生成時の高さや向きは更新される。手配置は地形が変わってもワールド座標を優先するため、浮き・埋まり・道への重なりは別途確認する。幹そのものを移した場合は生成点が変わり、過去の消去が新しい位置に追従する保証はない。対象は既存10形状の個体で、アクター丸ごとの削除、メッシュ差し替え、衝突設定変更の引き継ぎは対象外。UE実機の保存と再読込は未検証。
+自動配置した個体がなくなれば生成点を削除として保持し、新たに見つかった個体は手配置として残す。移動はこの両方で表す。自動生成時の高さや向きは更新される。手配置は地形が変わってもワールド座標を優先するため、浮き・埋まり・道への重なりは別途確認する。幹そのものを移した場合は生成点が変わり、過去の消去が新しい位置に追従する保証はない。対象は既存10形状の個体で、アクター丸ごとの削除、メッシュ差し替え、衝突設定変更の引き継ぎは対象外。現行W1の再生成試験で、作成した削除・移動の記録をUEで保存して再読込した。標準編集画面からの操作は別途確認する。
 
 ## 標準ブラシに連動する補助配置（検証用）
 
@@ -159,9 +173,25 @@ import brush_preview
 brush_preview.start()
 ```
 
-Landscape の Paint で Circle Brush を選び、ForestFloor または Riverbed を塗る。濃さに応じて林地には低木・苔むした倒木・石、川底には川石が追加される。RiverMoisture は川石の分布に使う。Trail と保護範囲は配置点から除く。既存の草、林床や砂地全体の再生成は行わない。0.35秒間隔で同じ値を2回読んでから、変化のあった区画を更新する。個別に変更した補助配置を検出したとき、地図の切替時、プレイ時は監視を停止する。
+Landscape の Paint で Circle Brush を選び、ForestFloor または Riverbed を塗る。濃さに応じて林地には低木・苔むした倒木・石、川底には川石が追加される。RiverMoisture は川石の分布に使う。Trail と保護範囲は配置点から除く。PCGの樹木に由来する林床と上流の群落が有効な地図では、塗装に応じてこれらも一時表示を更新する。0.35秒間隔で同じ値を2回読んでから、変化のあった区画を更新する。個別に変更した生成済みの配置を検出したとき、地図の切替時、プレイ時は監視を停止する。
 
-終了は brush_preview.stop()。既に加えた変更は残り、自動保存しない。検証用の地図を保存してから、林床と同じ -EvsReloadCinema -EvsExportPaint の手順で記録を別名に出力する。直前の地図と記録は対で保管し、復元後の検証コピーで -EvsReloadCinema による照合を行う。標準ブラシ操作・UE上のUndo・保存復元・描画負荷は未検証。
+終了は brush_preview.stop()。プレビューで作った草木と石は終了時に消え、元から保存されていた配置が再表示される。塗装そのものは地図に残る。プレビューは編集履歴を作らず、確定した立体物の更新は塗装の退避・再適用で行う。変更後の Ground.cpp から作った Ground.dll が必要。検証先の PaintLab を作業フォルダーにして、本体の [prepare_ground.ps1](prepare_ground.ps1) を実行すると、そのコピー用の compile.json と link.json が出る。共有実行管理でこの順に実行する。
+
+川底の角石と細砂利を焼き直す場合は、検証用エディターの起動時に `-EvsBrushPreview` と一緒に `-EvsBakeShingleGrass` を付ける。川底レイヤーを編集して「塗装と補助配置を保存」を選ぶと、小石の配置まで保存する。川底の重みが変わらない編集では焼き直しを省く。[再生成とブラシの確認結果](Integration.md#川底の角石と細砂利)。
+
+`GT_TrailVerge` を含む地図では、`Meadow`（草地）を塗り替えても「塗装と補助配置を保存」で道端の下草を焼き直す。編集したい道端では、`Trail`（道）の塗装が弱まる場所に草地を重ねる。既に強く塗った道の中央や川底には下草が出ない。[道端の下草の設定](Integration.md#道端の下草)。
+
+検証用の地図を保存し、-EvsReloadCinema -EvsExportPaint で塗装の記録を別名に出力する。直前の地図と記録は対で保管し、再適用は [W1の反映と引き継ぎ](Integration.md) を参照する。
+
+専用コピーのUE内で標準ツールを呼び、林床37点と川底25点の加筆、消去、Undo・Redoに補助配置が追従することを確認した。川底の試験では塗装を記録してから補助配置を確定し、別起動で塗装6層と補助配置5区画107個を確認した。プレビューを終了するだけでは補助配置は地図に保存されない。利用者のマウスでの操作は未検証。
+
+現行の上流では、Trailの標準ブラシで道を塗ると、補助配置を伴わない筆跡にも林床と群落の一時表示が追従する。上流の木立がある地図では、木立周辺を塗ったとき、木と根元の下草も一時表示を更新する。Undo・Redo・消しゴムと、プレビュー終了時の表示復帰を確認した。元の配置と塗装の保存ファイルはプレビュー中は維持される。[林床と群落の確認](../../Work/Scratch/LiveMeadow1218/result.json)・[木立を含む確認](../../Work/Scratch/GroveBrush1218/study.json)。
+
+専用コピーでは `brush_preview.save()` でプレビューを終了し、塗装と立体物を地図に保存する。UEのPythonから、ブラシを離した後に実行する。保存前の地図と記録の組は、検証コピー内の `Work/Scratch/BrushSaves/W1-*` に残る。保存に失敗した場合は記録を差し替えず、退避先を確認する。この呼び出しでの保存とUEの別起動からの再読込を検証した。
+
+足元の接写用材質を含むW1では、手塗りで変化した地表を、補助配置を隠したゲーム画面でも確認した。川底への加筆と消去、林床への加筆の17点を保存し、UEを開き直して塗装と2区画27個の補助配置を照合した。撮影はCPUのDX12・SM5。[塗装の前後と立体物の比較](../../Work/Screens/PaintClose1218/)。
+
+検証用エディターの起動後に `brush_preview.install_menu()` を実行すると、「ツール」の「第1章の地表編集」からプレビューの開始・保存・終了を呼び出せる。上のPythonの例では、起動時の `brush_preview.start()` を `brush_preview.install_menu()` に替える。UEで登録処理の完了まで確認し、画面での選択は未確認。
 
 UEを起動しない試験は python -B Tools/Chapter01Art/check_brush_details.py で実行する。旧W1の塗装と一部の障害物を使うため、新しい地図での配置数や操作時間は別途測る。
 
@@ -170,6 +200,10 @@ UEを起動しない試験は python -B Tools/Chapter01Art/check_brush_details.p
 検証コピーで -EvsRiverEdge に -EvsGradedEdge を加える。再生成時も同じ指定が必要。川岸の50m四方にある自作の礫は地面の法線に沿って埋まる深さを変え、蛇行する中央の砂地を避けて細砂利を足す。追加分だけ別のインスタンス群にまとめ、表示終了を【仮】12.5mに指定した。9mからのフェードが実際に効くか、切り替えが目立たないかは撮影で確認する。保存時は岸の二つのアクターに EvsRiverGraded を付け、再読込時はこのタグから比較版を識別して追加分の数と表示終了距離を照合する。従来版と比較版の同じカメラでの描画と時間計測は未実施。
 
 python -B Tools/Chapter01Art/test_graded_edge.py は旧W1の塗装を使って個数・再現性・中央の砂地・道路と消去・近距離用の区分を調べる。粒径は1m幅のモデルを基準に倍率を換算した参考値。三角形数は自作の原形に基づく。
+
+保存済みの川岸を持つ検証コピーで、砂利だけを更新する場合は `edge_trial.py` の保存起動に `-EvsEdge -EvsEdgeSave -EvsGradedEdge -EvsEdgeGravelOnly` を指定する。既存の川岸の植生と地表の塗装を使い、川底の砂利のアクターを更新する。次の起動は `-EvsEdge -EvsEdgeVerify` で照合する。細砂利の有無は保存された砂利のアクターから読み取る。
+
+検証コピーで地表全体を再生成する際に `-EvsFeatheredBanks` を加えると、山崩れ側の砂州に外周のぼかしを試せる。既存の砂州材質と同じ色・凹凸を使い、外周約1mで頂点の重みに応じて徐々に地形が見える。砂州の高さと三角形数は従来の設定を使う。通常視点での縁の見え方と、カメラ移動中のディザのちらつきを確かめてから採用する。
 
 ### 一度の起動で川岸の接地と粒径を比較する
 

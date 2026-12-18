@@ -51,8 +51,7 @@ def surface(k,depth=4):
     return coords,list(map(unit,normals)),uv,triangles
 
 
-def write(path,k,depth=4):
-    pos,norm,uv,tri=surface(k,depth)
+def write_glb(path,pos,norm,uv,tri):
     binary=bytearray()
     views=[]
     fields=[]
@@ -72,6 +71,10 @@ def write(path,k,depth=4):
     path.write_bytes(struct.pack('<4sIII4s',b'glTF',2,28+len(meta)+len(binary),len(meta),b'JSON')+
                      meta+struct.pack('<I4s',len(binary),b'BIN\0')+binary)
     print(path.name,len(tri),len(pos),path.stat().st_size)
+
+
+def write(path,k,depth=4):
+    write_glb(path,*surface(k,depth))
 
 
 if __name__=='__main__':

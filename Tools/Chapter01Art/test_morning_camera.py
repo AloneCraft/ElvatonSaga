@@ -12,6 +12,8 @@ class TestSequencePlan(unittest.TestCase):
         market,reveal=config['sequences']
         self.assertEqual(market['trigger'],'ch01.start')
         self.assertEqual(reveal['trigger'],'ch01.2')
+        self.assertTrue(market['shots'][0]['dew'])
+        self.assertEqual(market['shots'][0]['keys'][-1][0],48)
         self.assertTrue(all(s['anchor']=='Market' for s in market['shots']))
         self.assertTrue(all(s['anchor']=='Boat' for s in reveal['shots']))
         for scene in (market,reveal):
@@ -26,9 +28,10 @@ class TestSequencePlan(unittest.TestCase):
                 for _,values,focus in keys:
                     self.assertGreaterEqual(values[2],2010)
                     self.assertGreater(focus,0)
-            self.assertLessEqual(samples[0][0][1][2],2020)
+            ground_cut=samples[1] if scene is market else samples[0]
+            self.assertLessEqual(ground_cut[0][1][2],2020)
             seconds=sum(keys[-1][0] for keys in samples)/config['fps']
-            self.assertEqual(seconds,9 if scene is market else 6)
+            self.assertEqual(seconds,11 if scene is market else 6)
 
     def test_relative_motion(self):
         shot={'keys':[[0,[0,0,.15],[1,0,.25],1]]}
@@ -37,3 +40,12 @@ class TestSequencePlan(unittest.TestCase):
         self.assertEqual(values[:3],(300,400,1015))
         self.assertAlmostEqual(values[5],90)
         self.assertEqual(focus,100)
+
+    def test_look_from_ground_toward_an_object_at_water_height(self):
+        shot={'keys':[[0,[0,0,1],[0,0,0],9]]}
+        slope={'position_m':[0,0,0],'yaw_deg':0}
+        wheel={'position_m':[10,0,18],'yaw_deg':0,'fixed_height':True}
+        _,values,focus=next(evaluate(shot,slope,lambda x,y:27,target_frame=wheel))
+        self.assertEqual(values[:3],(0,0,2800))
+        self.assertAlmostEqual(values[4],-45)
+        self.assertEqual(focus,900)

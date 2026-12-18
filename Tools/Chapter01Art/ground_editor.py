@@ -24,6 +24,17 @@ class GroundEditor:
         self.dll.RegisterGround.argtypes = [ctypes.c_wchar_p]*2
         self.dll.GroundRegion.argtypes = [ctypes.c_wchar_p]*2 + [ctypes.c_int]*5 + [
             ctypes.POINTER(ctypes.c_uint8), ctypes.c_int, ctypes.c_int]
+        if preview:
+            try:
+                self._add_preview = self.dll.AddGroundPreview
+                self._remove_preview = self.dll.RemoveGroundPreview
+            except AttributeError as error:
+                raise RuntimeError('現在の Ground.cpp から Ground.dll を作り直してください') from error
+            self._add_preview.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p,
+                                         ctypes.POINTER(ctypes.c_double), ctypes.c_int]
+            self._add_preview.restype = ctypes.c_int
+            self._remove_preview.argtypes = [ctypes.c_int]
+            self._remove_preview.restype = ctypes.c_int
 
     def register(self, name):
         if self.read_only:raise RuntimeError('プレビュー中は層を登録できません')
@@ -42,6 +53,23 @@ class GroundEditor:
             raise RuntimeError("独立した重みを使う設定ではありません")
         if not lib.save_loaded_asset(obj, False):
             raise RuntimeError("レイヤー保存失敗 "+path)
+
+    def add_preview(self, mesh, transforms):
+        coordinates = [
+            value
+            for t in transforms
+            for value in (*t.translation.to_tuple(), *t.rotation.to_tuple(), *t.scale3d.to_tuple())
+        ]
+        data = (ctypes.c_double * len(coordinates))(*coordinates)
+        handle = self._add_preview(self.path, mesh.get_path_name(), data, len(transforms))
+        if handle <= 0:
+            raise RuntimeError(('一時表示の作成', handle))
+        return handle
+
+    def remove_preview(self, handle):
+        result = self._remove_preview(handle)
+        if result:
+            raise RuntimeError(('一時表示の撤去', handle, result))
 
     def region(self, name, rect, weights=None):
         if self.read_only and weights is not None:raise RuntimeError('プレビュー中は塗装を書き換えられません')

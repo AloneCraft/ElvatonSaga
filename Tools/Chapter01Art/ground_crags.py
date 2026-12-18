@@ -23,7 +23,33 @@ def faces(height,anchor,axis):
             yield x,y,z,radius,yaw,rng.uniform(-40,40),rng.uniform(-62,62),.81+ledge*.53
 
 
-def apply(u,world,actors,lab,log):
+def fall_ledges(height,points):
+    rng = random.Random(617390)
+    for start, end in zip(points, points[1:]):
+        dx, dy = end['x'] - start['x'], end['y'] - start['y']
+        length = math.hypot(dx, dy)
+        ux, uy = dx / length, dy / length
+        yaw = math.degrees(math.atan2(uy, ux))
+        for step in range(4, int(length) - 2, 7):
+            s = step + rng.uniform(-3.4, 3.4)
+            # 崖の両側と既存の岩壁に重ね、露出する岩肌の幅を一定にしない。
+            for flank in (-16, -6, 6, 16):
+                offset = flank + rng.uniform(-4, 4) + 2.4 * math.sin(s * .13)
+                x = start['x'] + s * ux - offset * uy
+                y = start['y'] + s * uy + offset * ux
+                z = height(x, y)
+                if not 33 < z < 480 or abs(height(x + 2 * ux, y + 2 * uy) - z) < 2:
+                    continue
+                radius = rng.uniform(3.4, 8.5)
+                if abs(offset) < 7:
+                    radius *= .62
+                yield (
+                    x, y, z - .45, radius, yaw + rng.uniform(-52, 52),
+                    rng.uniform(-48, 48), rng.uniform(-42, 42), rng.uniform(.64, 1.18),
+                )
+
+
+def apply(u,world,actors,lab,log,*,fall=False):
     from ground_chapter import read
     river,=[r for r in read(lab/'WorldData/W1/sketch.json')['rivers'] if r['id']=='RIV-001641']
     p,q,r=river['points']
@@ -35,7 +61,7 @@ def apply(u,world,actors,lab,log):
             u.TraceTypeQuery.ECC_VISIBILITY,True,ignore,u.DrawDebugTrace.NONE,True)
         if not hit or not isinstance(hit.to_tuple()[9],u.LandscapeProxy):raise RuntimeError(('地形なし',x,y))
         return hit.to_tuple()[4].z/100
-    label='Morning_UpperCrags'
+    label='Morning_FallLedges' if fall else 'Morning_UpperCrags'
     folder='EVS/美術/第01章/岸辺'
     api=u.get_editor_subsystem(u.EditorActorSubsystem)
     mesh=u.load_asset('/Game/Evs/Art/Quixel/SM_IcelandicBoulder')
@@ -43,7 +69,8 @@ def apply(u,world,actors,lab,log):
     e=bounds.box_extent
     origin=bounds.origin
     batch=[]
-    for x,y,z,radius,yaw,pitch,roll,h in faces(height,(q['x'],q['y']),(math.cos(theta),math.sin(theta))):
+    rocks = fall_ledges(height, (p,q,r)) if fall else faces(height,(q['x'],q['y']),(math.cos(theta),math.sin(theta)))
+    for x,y,z,radius,yaw,pitch,roll,h in rocks:
         scale=v(64*radius/e.x,100*radius/e.y,100*radius*h/e.z)
         rot=u.Rotator(yaw=yaw,pitch=pitch,roll=roll)
         center=v(x*100,y*100,z*100)
@@ -66,4 +93,4 @@ def apply(u,world,actors,lab,log):
     comp.set_collision_profile_name('NoCollision')
     comp.add_instances(batch,False,True,False)
     if comp.get_instance_count()!=len(batch) or actor.get_actor_enable_collision():raise RuntimeError(label)
-    log('上流の岩壁',len(batch))
+    log(label,len(batch))

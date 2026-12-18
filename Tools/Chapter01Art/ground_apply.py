@@ -6,7 +6,7 @@ def measure(editor, rect, keys):
     return {key:editor.region(key, rect) for key in keys}
 
 
-def plan(geometry, observed, generated, excluded, previous=None, rebuilt=False):
+def plan(geometry, observed, generated, excluded, previous=None, rebuilt=False, *, previous_excluded=None):
     if rebuilt and previous is None:
         raise ValueError("復元元がありません")
     if previous is None:
@@ -17,6 +17,12 @@ def plan(geometry, observed, generated, excluded, previous=None, rebuilt=False):
         if any(any(b) for b in observed.values()):
             raise ValueError("作り直した地図が空ではありません")
         observed=previous.applied
+    if previous_excluded is not None:
+        if excluded is None or len(excluded)!=len(previous_excluded):
+            raise ValueError('前回の配置除外範囲の寸法が一致しません')
+        # すでに配置を除外していた場所でも、保存した地表の塗装は有効。
+        # 新たに道や建物の除外に入った箇所は、従来どおり利用者に競合を示す。
+        excluded=bytes(bool(now and not old) for now,old in zip(excluded,previous_excluded))
     return previous.refresh(geometry,observed,generated,excluded)
 
 

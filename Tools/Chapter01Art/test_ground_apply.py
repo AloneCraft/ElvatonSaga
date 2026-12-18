@@ -2,7 +2,7 @@ import json
 import unittest
 
 from ground_apply import apply_checked,plan
-from paint_masks import PaintState
+from paint_masks import PaintState, plant_baseline
 
 
 class TestRoundTrip(unittest.TestCase):
@@ -26,6 +26,15 @@ class TestRoundTrip(unittest.TestCase):
             prior=PaintState.restore(json.loads(dest.read_text(encoding='utf8'))['data'])
             self.assertGreater(sum(prior.manual),0)
             with self.assertRaises(FileExistsError):checkpoint(editor,rect,initial,dest)
+            editor.layers = prior.applied.copy()
+            dest = Path(tmp)/'plant-baseline.json'
+            checkpoint(editor, rect, initial, dest, plants=initial.applied, pcg_groundcover=True)
+            saved = json.loads(dest.read_text(encoding='utf8'))
+            edited = PaintState.restore(saved['data'])
+            self.assertEqual(edited.applied, prior.applied)
+            self.assertEqual(plant_baseline(edited, saved), initial.applied)
+            self.assertEqual(plant_baseline(edited, {}), prior.applied)
+            self.assertIs(saved['pcg_groundcover'], True)
             fresh={k:bytes(169) for k in editor.layers}
             new={k:bytes([72])*169 for k in editor.layers}
             result,conflicts=plan(grid,fresh,new,None,prior,True)
@@ -50,6 +59,22 @@ class TestRoundTrip(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plan(grid,hand,forest,bytes(3),prior,rebuilt=prior is not None)
 
+    def test_restore_paint_across_existing_and_new_placement_exclusions(self):
+        grid={"size":[3,1],"origin":[0,0],"spacing":2}
+        empty={"Riverbed":bytes(3)}
+        generated={"Riverbed":bytes([255,255,255])}
+        original,_=plan(grid,empty,generated,bytes(3))
+        edited,_=plan(grid,empty,generated,None,original)
+        previous_excluded=bytes([1,0,0])
+        current_excluded=bytes([1,1,0])
+        rebuilt,conflicts=plan(grid,empty,generated,current_excluded,edited,rebuilt=True,
+                               previous_excluded=previous_excluded)
+        self.assertEqual(conflicts,[1])
+        self.assertEqual(rebuilt.applied,edited.applied)
+        _,conflicts=plan(grid,empty,generated,previous_excluded,edited,rebuilt=True,
+                         previous_excluded=previous_excluded)
+        self.assertEqual(conflicts,[])
+
     def test_changed_during_plan_and_readback(self):
         class Map:
             value=bytes(1)
@@ -61,3 +86,22 @@ class TestRoundTrip(unittest.TestCase):
             apply_checked(editor,(0,0,1,1),{"Riverbed":bytes([50])},target)
         with self.assertRaisesRegex(RuntimeError,"読み戻し"):
             apply_checked(editor,(0,0,1,1),{"Riverbed":bytes(1)},target)
+
+    def test_field_meadow_mask_preserves_hand_paint_and_exclusions(self):
+        from town_fields import suppress_meadow
+
+        grid={"size":[11,1],"origin":[-1024,-2870],"spacing":2}
+        generated=dict(Meadow=bytes([80])*11,Trail=bytes([0,0,12]+[0]*8),
+                       Riverbed=bytes([0,0,0,14]+[0]*7))
+        excluded=bytes([0,1]+[0]*9)
+        field=suppress_meadow(grid,generated,excluded)
+        self.assertEqual(field['Meadow'],bytes([0,80,80,80,0,0,80,80,80,80,80]))
+        self.assertEqual(field['Trail'],generated['Trail'])
+        self.assertEqual(field['Riverbed'],generated['Riverbed'])
+        prior=PaintState.start(grid,generated)
+        painted=dict(generated,Meadow=bytes([80]*4+[143]+[80]*6))
+        edited,_=plan(grid,painted,field,excluded,prior)
+        empty={name:bytes(11) for name in field}
+        restored,conflicts=plan(grid,empty,field,excluded,edited,rebuilt=True)
+        self.assertFalse(conflicts)
+        self.assertEqual(restored.applied['Meadow'][4:6],bytes([143,0]))

@@ -4,13 +4,25 @@ from ground_apply import measure,plan,apply_checked
 from paint_masks import PaintState
 
 
-def checkpoint(editor,rect,state,destination,forest=None,brush_exclude=None,brush_cells=None):
+def capture_paint(editor,rect,state):
     if tuple(rect[2:])!=tuple(state.geometry['size']):raise ValueError('記録範囲が異なります')
     observed=measure(editor,rect,state.applied)
     edited,_=plan(state.geometry,observed,state.applied,None,state)
     if observed!=edited.applied or observed!=measure(editor,rect,observed):
         raise RuntimeError('編集値が変わりました')
+    return edited
+
+
+def checkpoint(editor,rect,state,destination,forest=None,brush_exclude=None,brush_cells=None,*,plants=None,
+               pcg_groundcover=False,pcg_meadow=False,upper_grove=False,far_bank_grove=False,river_stone_bars=False,
+               village_fields=False, river_margin=False, market_rise_grove=False):
+    edited=capture_paint(editor,rect,state)
     record=dict(rect=rect,data=edited.export())
+    if plants is not None and plants != edited.applied:
+        from paint_masks import pack, validate
+        if plants.keys()!=edited.applied.keys():raise ValueError('草木を作った地面の層が一致しません')
+        validate(state.geometry,plants)
+        record['plant_baseline']={name:pack(data) for name,data in plants.items()}
     if brush_exclude is not None:
         from paint_masks import unpack,validate
         validate(state.geometry,{'exclude':unpack(brush_exclude)})
@@ -22,6 +34,22 @@ def checkpoint(editor,rect,state,destination,forest=None,brush_exclude=None,brus
         from forest_edits import validate
         validate(forest)
         record['forest']=forest
+    if pcg_groundcover:
+        record['pcg_groundcover']=True
+    if pcg_meadow:
+        record['pcg_meadow']=True
+    if upper_grove:
+        record['upper_grove']=True
+    if far_bank_grove:
+        record['far_bank_grove']=True
+    if market_rise_grove:
+        record['market_rise_grove']=True
+    if river_stone_bars:
+        record['river_stone_bars']=True
+    if village_fields:
+        record['village_fields']=True
+    if river_margin:
+        record['river_margin']=True
     verified=PaintState.restore(json.loads(json.dumps(record))['data'])
     if verified!=edited:raise RuntimeError('塗装の記録不一致')
     with destination.open('x',encoding='utf8') as f:

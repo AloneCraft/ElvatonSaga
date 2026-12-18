@@ -1,9 +1,98 @@
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from ground_chapter import chapter,clearances,read
 
 
 class TestChapterGround(unittest.TestCase):
+    def test_kiln_hill_is_not_painted_as_a_landslide(self):
+        from ground_chapter import ground_sketch
+        from surface import ground_area
+
+        root = Path(__file__).resolve().parents[2]
+        world = read(root/'WorldData/W1/world.json')
+        sketch = read(root/'WorldData/W1/sketch.json')
+        corrected = ground_sketch(sketch)
+        raw = {area['id']:area for area in sketch['landslides']}
+        self.assertIn('SLD-001655',raw)
+        self.assertEqual(corrected['landslides'],[raw['SLD-001643']])
+
+        def paint(data, area, street=()):
+            cx,cy = (area['center'][axis] for axis in ('x','y'))
+            return ground_area(world,data,(cx-6,cy-6,cx+6,cy+6),trees=[],streets=street,
+                               buildings=[],keep_clear=[])[2]
+
+        hill = raw['SLD-001655']
+        before, after = paint(sketch,hill),paint(corrected,hill)
+        self.assertGreater(max(before['Trail']),0)
+        self.assertEqual(max(after['Trail']),0)
+        self.assertGreater(sum(after['Meadow']),sum(before['Meadow']))
+        cx,cy = (hill['center'][axis] for axis in ('x','y'))
+        street = [([(cx-6,cy),(cx+6,cy)],4.)]
+        self.assertEqual(max(paint(corrected,hill,street)['Trail']),255)
+        self.assertEqual(paint(sketch,raw['SLD-001643']),paint(corrected,raw['SLD-001643']))
+
+    def test_kiln_hill_thins_trees_around_the_story_location(self):
+        from math import hypot
+        from upper_grove import MARKET_RISE, plants
+
+        root = Path(__file__).resolve().parents[2]
+        geo, _, layers, exclude = chapter(root,root/'Tools/Chapter01Art/Registration',[])
+        positions = list(plants(geo,layers,exclude,[],lambda *_:999.,lambda *_:True,grove=MARKET_RISE))
+        self.assertTrue(positions)
+        self.assertTrue(all(hypot(x+915.562,y+2862.438)>=9. for _,x,y,*_ in positions))
+
+    def test_forest_litter_detail_respects_the_painted_floor(self):
+        from forest_litter_detail import FIELD_CENTER, points
+
+        x, y = FIELD_CENTER
+        size = 61
+        geo = dict(origin=(x-30, y-30), spacing=1., size=(size, size))
+        layers = {key: bytearray(size*size) for key in ('ForestFloor', 'BankGrowth', 'Trail', 'Riverbed')}
+        layers['ForestFloor'][:] = bytes([128]) * size*size
+        trees = [(x+3, y+6), (x-2, y+1), (x+45, y)]
+        initial = list(points(geo, layers, trees))
+        self.assertEqual(initial, list(points(geo, layers, reversed(trees))))
+        self.assertEqual({row[0] for row in initial}, {'DeadLeaves_04', 'DeadLeaves_10', 'MossyLog'})
+        self.assertEqual(len(initial), len({(round(px/.21), round(py/.21)) for _, px, py, _, _ in initial}))
+
+        layers['Trail'][30*size:37*size] = bytes([5]) * size*7
+        layers['Riverbed'][37*size:42*size] = bytes([13]) * size*5
+        painted = list(points(geo, layers, trees))
+        expected = [row for row in initial if not 30 <= round(row[2]-y+30) < 42]
+        self.assertEqual(painted, expected)
+        self.assertTrue(0 < len(painted) < len(initial))
+        layers['BankGrowth'][:] = bytes([160]) * size*size
+        layers['Riverbed'][:] = bytes([140]) * size*size
+        edge = list(points(geo, layers, trees))
+        self.assertGreater(len(edge), len(initial))
+        self.assertTrue(all(key.startswith('DeadLeaves_') for key, *_ in edge))
+        self.assertTrue(all(not 30 <= round(py-y+30) < 37 for _, _, py, _, _ in edge))
+        layers['BankGrowth'][20*size:25*size] = bytes(size*5)
+        updated = list(points(geo, layers, trees))
+        self.assertLess(len(updated), len(edge))
+        self.assertEqual([row for row in updated if row[2] > y+9], [row for row in edge if row[2] > y+9])
+        layers['Riverbed'][:] = bytes([220]) * size*size
+        self.assertEqual(list(points(geo, layers, trees)), [])
+
+    def test_bank_tree_replacement_preserves_ground_contact_and_height(self):
+        from bank_vegetation import BEECH_TREES,beech_clear_of_bank_camera,fit_tree,is_bank_tree
+
+        def vector(x,y,z):
+            return SimpleNamespace(x=x,y=y,z=z)
+
+        before=SimpleNamespace(origin=vector(0,0,7),box_extent=vector(3,4,10))
+        after=SimpleNamespace(origin=vector(0,0,4),box_extent=vector(2,3,5))
+        placement=SimpleNamespace(translation=vector(40,80,12),scale3d=vector(2,2,2))
+        result=fit_tree(SimpleNamespace(Vector=vector),placement,before,after)
+        self.assertEqual((result.translation.x,result.translation.y),(40,80))
+        self.assertEqual(result.translation.z+result.scale3d.z*(after.origin.z-after.box_extent.z),6)
+        self.assertEqual(result.scale3d.z*after.box_extent.z,20)
+        self.assertTrue(all(is_bank_tree(key) and is_bank_tree(value) for key,value in BEECH_TREES.items()))
+        self.assertFalse(is_bank_tree('SM_BeechFern_04'))
+        self.assertFalse(beech_clear_of_bank_camera(-919.448,-2981.74))
+        self.assertTrue(beech_clear_of_bank_camera(-935.,-3006.))
+
     def test_forest_edit(self):
         """同じ幹から再現でき、道と川底を塗った部分だけが消える。"""
         from forest_floor import clusters
@@ -69,6 +158,20 @@ class TestChapterGround(unittest.TestCase):
             for a,b,indices in [(1/3,1/3,(k,k+1,k+41)),(2/3,2/3,(k+1,k+41,k+42))]:
                 x,y=sand.xy((i+a-20)*.08,(j+b-20)*.08)
                 self.assertAlmostEqual(sand.height(x,y),max(0,sum(sand.values[t] for t in indices)/3))
+
+    def test_sandbar_feather_preserves_interior_and_varies_the_edge(self):
+        from river_relief import shore_opacity
+
+        for along in range(-11,12):
+            self.assertEqual(shore_opacity(along,6,12,6),0)
+            self.assertEqual(shore_opacity(along,-6,12,6),0)
+        for across in range(-5,6):
+            self.assertEqual(shore_opacity(12,across,12,6),0)
+            self.assertEqual(shore_opacity(-12,across,12,6),0)
+        transition=[shore_opacity(x,5.5,12,6) for x in range(-10,11)]
+        self.assertTrue(all(0<alpha<1 for alpha in transition))
+        self.assertGreater(max(transition)-min(transition),.15)
+        self.assertEqual(shore_opacity(0,0,12,6),1)
 
     def test_slide(self):
         from ground_slide import Fan,debris

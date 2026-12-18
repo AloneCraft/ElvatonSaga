@@ -32,6 +32,9 @@ def outcrops(u,actors,registry,log):
     log('岩の列の底面と幅を保持',len(heights),'高さcm',min(heights),max(heights))
 
 def seat(u,world,actors,log):
+    from pathlib import Path
+    from ground_chapter import read
+
     V=u.Vector
     decor={o.get_actor_label():o for o in actors if isinstance(o,u.StaticMeshActor)
            and str(o.get_folder_path()).startswith('EVS/美術/第01章')}
@@ -52,10 +55,26 @@ def seat(u,world,actors,log):
     ferry=decor['Morning_Ferry']
     p=ferry.get_actor_location()
     dz=height(p.x,p.y)-5.-p.z
+    # 山崩れの大岩は背面だけ先に地形へ当たり、川底側の下面が浮いて見える。
+    # 登録どおりの岩だけ、比較撮影で採用した高さに下げる。手移動した岩は保持する。
+    slide_label='MQ_IcelandicBoulder_474'
+    slide=decor.get(slide_label)
+    if slide:
+        original,=[row for row in read(Path(__file__).with_name('layout.json')) if row[0]==slide_label]
+        location,rotation,scale=slide.get_actor_location(),slide.get_actor_rotation(),slide.get_actor_scale3d()
+        angles=(rotation.roll,rotation.pitch,rotation.yaw)
+        mesh=slide.static_mesh_component.get_editor_property('static_mesh')
+        if (mesh and mesh.get_path_name()==original[5] and (location-V(*original[2])).length()<.1
+                and max(abs(a-b) for a,b in zip(angles,original[3]))<.01
+                and (scale-V(*original[4])).length()<.001):
+            shift(slide,-130.)
+            log('山崩れの大岩を130cm下げる',slide_label)
     moves=[]
     for key,o in decor.items():
         if key.startswith(('MQ_WoodenPost_','MQ_WoodenPlank_01_','Morning_Rope')) or o==ferry:
             shift(o,dz)
+            continue
+        if key==slide_label:
             continue
         if not key.startswith(('MQ_HovsBeachRock_','MQ_IcelandicBoulder_','MQ_FallenFirTree_','MQ_MossyLog_')):continue
         center,extent=o.get_actor_bounds(False)
@@ -81,7 +100,7 @@ def shore(u,actors,log):
                     log('岸の草をクローバーに変更',comp.get_instance_count())
         if o.get_actor_label()=='EVS_Sun' and isinstance(o,u.DirectionalLight):
             o.modify()
-            o.set_actor_rotation(u.Rotator(pitch=-38,yaw=64),False)
+            o.set_actor_rotation(u.Rotator(pitch=-29,yaw=64),False)
             log('朝の日射',o.get_actor_rotation())
         if o.get_actor_label()=='EVS_SkyLight' and isinstance(o,u.SkyLight):
             sky=o.get_component_by_class(u.SkyLightComponent)

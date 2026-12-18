@@ -22,7 +22,8 @@ def inventory(u,lab,actors,log):
         deps=sorted(set(str(k) for k in api.get_dependencies(path,opts) if str(k).startswith('/Game/')))
         packages[path]=dict(deps=deps,bytes=file.stat().st_size,sha256=hashlib.sha256(file.read_bytes()).hexdigest())
         queue.extend(deps)
-    ground=('M_EvsGroundRidge','T_EvsRidgeWorld_N') if '-evsridgefinal' in u.SystemLibrary.get_command_line().lower().split() else ('M_EvsGround',)
+    flags=u.SystemLibrary.get_command_line().lower().split()
+    ground=('M_EvsGroundRidge','T_EvsRidgeWorld_N') if '-evsridgefinal' in flags else ('M_EvsGround',)
     for name in (*ground,'M_EvsRapids','M_EvsRiverStone','M_EvsWeatheredHullOak'):
         if prefix+name not in packages:raise RuntimeError('参照なし '+name)
     actor,=[o for o in actors if o.get_actor_label()=='Morning_MeadowAndShingle']
@@ -31,6 +32,10 @@ def inventory(u,lab,actors,log):
     for comp in surfaces:
         if comp.get_num_sections()!=1 or not comp.get_material(0):raise RuntimeError('砂州材質がありません')
         log('砂州の再読込',comp.get_material(0).get_name(),str(u.SystemLibrary.get_component_bounds(comp)))
+    if '-evsfeatheredbanks' in flags:
+        name='M_EvsSandbarBanksFeathered'
+        if sum(comp.get_material(0).get_name()==name for comp in surfaces)!=1 or prefix+name not in packages:
+            raise RuntimeError('山崩れ側の砂州の外周材質を復元できません')
     (lab/'chapter-dependencies.json').write_text(json.dumps(packages,indent=2,sort_keys=True),encoding='utf8')
     log('地図と演出の参照先',len(packages),'地表関連',sum(p.startswith(prefix) for p in packages))
     if '-evscheckart' in u.SystemLibrary.get_command_line().lower().split():

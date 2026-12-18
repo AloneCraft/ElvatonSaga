@@ -2,6 +2,7 @@
 from collections import Counter,defaultdict
 from hashlib import sha256
 from pathlib import Path
+from bank_vegetation import is_bank_tree
 from forest_floor import fingerprint,mesh_path,seat_point
 from paint_details import Occupied,SIDE,build
 
@@ -21,7 +22,7 @@ def occupied(u,actors):
                                               'Morning_MeadowAndShingle','Morning_RiverEdgePlants'):continue
             for c in actor.get_components_by_class(u.InstancedStaticMeshComponent):
                 key=c.get_editor_property('static_mesh').get_name()
-                if not key.startswith(('SM_Elderberry','SM_HovsBeachRock','SM_MossyLog','SM_EuropeanHornbeam')):continue
+                if not is_bank_tree(key) and not key.startswith(('SM_Elderberry','SM_HovsBeachRock','SM_MossyLog')):continue
                 for i in range(c.get_instance_count()):
                     p=c.get_instance_transform(i,True).translation
                     yield p.x/100,p.y/100
@@ -51,6 +52,23 @@ def check(u,actors,desired):
             totals[c.get_editor_property('static_mesh').get_name()]+=c.get_instance_count()
         if totals!=Counter('SM_'+p[0] for p in points) or not obj.actor_has_tag(source_tag(points)):
             raise RuntimeError('区画と地表の不一致 '+name(block))
+    return actual
+
+
+def seat_batches(u,world,actors,desired,*,height_range_cm=(9000,-5000),resolve_mesh=mesh_path):
+    ignore=[a for a in actors if not isinstance(a,u.LandscapeProxy)]
+    prepared={}
+    meshes={}
+    for block,points in desired.items():
+        batches=defaultdict(list)
+        for key,x,y,size,yaw in points:
+            if key not in meshes:
+                meshes[key]=u.load_asset(resolve_mesh(key))
+                if not meshes[key]:raise RuntimeError(key)
+            batches[key].append(seat_point(u,world,ignore,meshes[key],key,x,y,size,yaw,height_range_cm=height_range_cm))
+        prepared[block]=[(meshes[key],transforms) for key,transforms in batches.items()]
+    return prepared
+
 
 def sync(u,world,actors,geo,desired,log,verify=False,force=False):
     root=Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
@@ -64,17 +82,7 @@ def sync(u,world,actors,geo,desired,log,verify=False,force=False):
     keep={name(k) for k in desired.keys()-fresh.keys()}
     api=u.get_editor_subsystem(u.EditorActorSubsystem)
     ss=u.get_engine_subsystem(u.SubobjectDataSubsystem)
-    ignore=[a for a in actors if not isinstance(a,u.LandscapeProxy)]
-    prepared={}
-    meshes={}
-    for block,points in fresh.items():
-        batches=defaultdict(list)
-        for key,x,y,size,yaw in points:
-            if key not in meshes:
-                meshes[key]=u.load_asset(mesh_path(key))
-                if not meshes[key]:raise RuntimeError(key)
-            batches[key].append(seat_point(u,world,ignore,meshes[key],key,x,y,size,yaw))
-        prepared[block]=batches
+    prepared=seat_batches(u,world,actors,fresh)
     born=[]
     try:
         for block,batches in prepared.items():
@@ -83,15 +91,15 @@ def sync(u,world,actors,geo,desired,log,verify=False,force=False):
             born.append((block,a))
             a.set_actor_enable_collision(False)
             a.set_folder_path('EVS/美術/第01章/手塗り')
-            for key,things in batches.items():
+            for mesh,things in batches:
                 root_node=ss.k2_gather_subobject_data_for_instance(a)[0]
                 handle,err=ss.add_new_subobject(u.AddNewSubobjectParams(parent_handle=root_node,new_class=u.HierarchicalInstancedStaticMeshComponent))
                 comp=u.SubobjectDataBlueprintFunctionLibrary.get_object(ss.k2_find_subobject_data_from_handle(handle))
                 if not comp:raise RuntimeError(str(err))
-                comp.set_static_mesh(meshes[key])
+                comp.set_static_mesh(mesh)
                 comp.set_collision_profile_name('NoCollision')
                 comp.add_instances(things,False,True,False)
-                if comp.get_instance_count()!=len(things):raise RuntimeError(key)
+                if comp.get_instance_count()!=len(things):raise RuntimeError(mesh.get_name())
             a.set_editor_property('tags',[u.Name(OWNER),u.Name(source_tag(desired[block])),u.Name(fingerprint(u,a))])
     except Exception:
         for _,obj in born:

@@ -1,10 +1,15 @@
+import json
 from pathlib import Path
 from random import Random
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import patch
 
+import brush_preview
 from brush_preview import Session
 from paint_details import Occupied,build,painted
-from paint_masks import PaintState
+from paint_masks import PaintState,pack
 
 
 def brush(values,geometry,cx,cy,radius,layer,amount):
@@ -66,6 +71,29 @@ class TestBrush(TestCase):
         self.assertEqual(self.session.state,self.base)
         self.assertFalse(self.session.points)
 
+    def test_refresh_can_run_the_slate_tick_without_recursive_refresh(self):
+        slate=SimpleNamespace(register_slate_post_tick_callback=lambda tick:tick,
+                              unregister_slate_post_tick_callback=lambda handle:None)
+        outcomes=[]
+
+        def refresh():
+            outcomes.append('refresh')
+            if len(outcomes)==1:
+                brush_preview._handle(0.)
+
+        def close():
+            outcomes.append('close')
+
+        with patch.dict('sys.modules',{'unreal':slate}), patch.object(
+            brush_preview,'attach',return_value=(self.session,refresh,close)
+        ):
+            brush_preview.start()
+            try:
+                brush_preview._handle(0.)
+            finally:
+                brush_preview.stop()
+        self.assertEqual(outcomes,['refresh','close'])
+
     def test_partial_matches_complete(self):
         current=self.weights
         random=Random(771)
@@ -84,10 +112,24 @@ class TestBrush(TestCase):
         for _ in range(2):session.sample(observed,lambda *args:self.fail('湿りだけで石が増えた'))
         self.assertFalse(session.points)
 
+    def test_watch_paint_delivers_stable_changes_without_brush_objects(self):
+        session=Session(self.base,self.excluded,Occupied(),watch_paint=True)
+        road=brush(self.weights,self.geo,8,8,5,'Trail',255)
+        seen=[]
+        def apply(points,patch):
+            self.assertFalse(points)
+            self.assertFalse(patch.changed)
+            seen.append(session.pending)
+        self.assertIsNone(session.sample(road,apply))
+        self.assertFalse(seen)
+        session.sample(road,apply)
+        self.assertEqual(session.state.applied,road)
+        self.assertIsNone(session.sample(self.weights,apply))
+        session.sample(self.weights,apply)
+        self.assertEqual(seen,[road,self.weights])
+
     def test_save_and_rebuild(self):
-        from tempfile import TemporaryDirectory
-        import json
-        from paint_masks import pack,unpack
+        from paint_masks import unpack
         from ground_checkpoint import checkpoint
         current=brush(self.weights,self.geo,12,14,5,'ForestFloor',255)
         self.run_stroke(current)
@@ -101,3 +143,46 @@ class TestBrush(TestCase):
             detail=painted(state,enabled=unpack(data['brush_cells']))
             self.assertTrue(self.session.points)
             self.assertEqual(build(detail,unpack(data['brush_exclude'])),self.session.points)
+
+    def test_save_refuses_to_advance_record_when_unreal_save_fails(self):
+        current=brush(self.weights,self.geo,12,14,5,'ForestFloor',255)
+        world=SimpleNamespace(get_name=lambda:'L_EvsWorld_W1')
+        class Landscape:
+            def get_actor_label(self):return 'Landscape'
+            def actor_has_tag(self, _):return False
+
+        unreal=SimpleNamespace(
+            UnrealEditorSubsystem=1, EditorActorSubsystem=2, LevelEditorSubsystem=3,
+            Landscape=Landscape, log=lambda _:None,
+            SystemLibrary=SimpleNamespace(get_command_line=lambda:''),
+        )
+        with TemporaryDirectory(dir=Path(__file__).resolve().parents[2]/'Work/Scratch') as folder:
+            lab=Path(folder)
+            state=lab/'chapter-state.json'
+            original=json.dumps(dict(
+                rect=[0,0,33,29],data=self.base.export(),brush_cells=pack(self.base.manual),
+                brush_exclude=pack(self.excluded),
+            ))
+            state.write_text(original,encoding='utf8')
+            world_file=lab/'Content/Evs/Maps/L_EvsWorld_W1.umap'
+            world_file.parent.mkdir(parents=True)
+            world_file.write_bytes(b'previous world')
+            editor=SimpleNamespace(save_current_level=lambda:False)
+            unreal.get_editor_subsystem={
+                1:SimpleNamespace(get_editor_world=lambda:world,get_game_world=lambda:None),
+                2:SimpleNamespace(get_all_level_actors=lambda:[Landscape()]),
+                3:editor,
+            }.__getitem__
+            reader=SimpleNamespace(region=lambda key,rect:current[key])
+            with (patch.dict('sys.modules',{'unreal':unreal}),
+                  patch.object(brush_preview,'preview_lab',return_value=lab),
+                  patch('ground_editor.GroundEditor',return_value=reader),
+                  patch('brush_tiles.update')):
+                with self.assertRaisesRegex(RuntimeError,'地図を保存できません'):
+                    brush_preview.save()
+                self.assertEqual(state.read_text(encoding='utf8'),original)
+                editor.save_current_level=lambda:world_file.write_bytes(b'painted world')>0
+                backup=brush_preview.save()
+            self.assertEqual((backup/world_file.name).read_bytes(),b'previous world')
+            self.assertEqual((backup/state.name).read_text(encoding='utf8'),original)
+            self.assertEqual(PaintState.restore(json.loads(state.read_text())['data']).applied,current)

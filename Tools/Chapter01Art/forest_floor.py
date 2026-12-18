@@ -1,4 +1,5 @@
 """川辺の実際の幹を基準にした林床。座標と寸法はm。"""
+from bank_vegetation import form,is_bank_tree,reshape
 from collections import defaultdict
 from math import sin,cos,hypot
 from random import Random
@@ -7,7 +8,7 @@ def stems(u,actors):
     parent,=[a for a in actors if a.get_actor_label()=='Morning_MeadowAndShingle']
     points=[]
     for comp in parent.get_components_by_class(u.InstancedStaticMeshComponent):
-        if 'EuropeanHornbeam' not in comp.get_editor_property('static_mesh').get_name():continue
+        if not is_bank_tree(comp.get_editor_property('static_mesh').get_name()):continue
         for i in range(comp.get_instance_count()):
             p=comp.get_instance_transform(i,True).translation
             points.append((round(p.x/100,3),round(p.y/100,3)))
@@ -102,9 +103,10 @@ def checkpoint(u,actors,record):
     from forest_edits import observe
     return observe(record,rows(u,actors,record))
 
-def seat_point(u,world,ignore,mesh,key,x,y,size,yaw):
+def seat_point(u,world,ignore,mesh,key,x,y,size,yaw,*,height_range_cm=(9000,-5000)):
     V=u.Vector
-    hit=u.SystemLibrary.line_trace_single(world,V(x*100,y*100,9000),V(x*100,y*100,-5000),u.TraceTypeQuery.ECC_VISIBILITY,True,ignore,u.DrawDebugTrace.NONE,True)
+    top,bottom=height_range_cm
+    hit=u.SystemLibrary.line_trace_single(world,V(x*100,y*100,top),V(x*100,y*100,bottom),u.TraceTypeQuery.ECC_VISIBILITY,True,ignore,u.DrawDebugTrace.NONE,True)
     if not hit or not isinstance(hit.to_tuple()[9],u.LandscapeProxy):raise RuntimeError((x,y))
     p,normal=hit.to_tuple()[4],hit.to_tuple()[6]
     bounds=mesh.get_bounds()
@@ -119,7 +121,7 @@ def seat_point(u,world,ignore,mesh,key,x,y,size,yaw):
     else:
         rot=u.Rotator(yaw=yaw)
         p.z-=scale*(bounds.origin.z-.93*e.z)+.65
-    return u.Transform(p,rot,V(scale,scale,scale))
+    return reshape(u,u.Transform(p,rot,V(scale,scale,scale)),mesh,form(key,x,y))
 
 def install(u,world,actors,geo,layers,log,persist=False,history=None):
     api=u.get_editor_subsystem(u.EditorActorSubsystem)

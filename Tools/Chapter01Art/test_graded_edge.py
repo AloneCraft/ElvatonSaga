@@ -40,6 +40,29 @@ class TestGradedEdge(TestCase):
     def test_chapter(self):
         self.assertGreater(measure()['追加砂利'],0)
 
+    def test_paint_changes_gravel_and_preserves_generated_plants(self):
+        state = PaintState.restore(read(Path(__file__).parent/'Registration/W1PaintState.json')['data'])
+        original = list(groups(state.geometry, state.applied, frame, True))
+        painted = {**state.applied, 'Riverbed': bytes(len(state.manual))}
+        restored = list(groups(state.geometry, painted, frame, True, plants=state.applied))
+        self.assertTrue(restored)
+        self.assertTrue(any('Sediment/' in row[0] for row in original))
+        self.assertEqual(restored, [row for row in original if 'Plants/' in row[0]])
+
+    def test_river_margin_respects_paint_and_reserved_cells(self):
+        from river_margin import points
+        state = PaintState.restore(read(Path(__file__).parent/'Registration/W1PaintState.json')['data'])
+        geometry, layers, reserved = state.geometry, state.applied, state.manual
+        baseline = list(points(geometry, layers, reserved))
+        self.assertTrue(baseline)
+        self.assertEqual(baseline, list(points(geometry, layers, reserved)))
+        dry = dict(layers, Riverbed=bytes(len(reserved)))
+        flooded = dict(layers, Riverbed=bytes([255])*len(reserved))
+        road = dict(layers, Trail=bytes([255])*len(reserved))
+        for changed in (dry, flooded, road):
+            self.assertFalse(list(points(geometry, changed, reserved)))
+        self.assertFalse(list(points(geometry, layers, bytes([1])*len(reserved))))
+
 if __name__=='__main__':
     import json
     print(json.dumps(measure(),ensure_ascii=False,indent=2))

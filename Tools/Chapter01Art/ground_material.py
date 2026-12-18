@@ -27,6 +27,41 @@ def save(obj):
         raise RuntimeError(obj.get_path_name())
 
 
+def feathered_sandbar():
+    """砂州の色と凹凸を引き継いで、頂点のアルファだけで外周を薄くする。"""
+    root = Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
+    if root.parts[-3:] != ('Work','Scratch','PaintLab') or '-unattended' not in u.SystemLibrary.get_command_line().lower().split():
+        raise RuntimeError('検証コピー専用です')
+    name = DEST+'M_EvsSandbarBanksFeathered'
+    prop = u.MaterialProperty.MP_OPACITY_MASK
+    if LIB.does_asset_exist(name):
+        mat = LIB.load_asset(name)
+        if isinstance(mat,u.Material) and ED.get_material_property_input_node(mat,prop):
+            return mat
+        raise RuntimeError('砂州用の材質と名前が衝突しました')
+    source = DEST+'M_EvsSandbarBanks'
+    if not LIB.does_asset_exist(source):
+        build(river_study=True,deposit=True,banks=True)
+    mat = LIB.duplicate_asset(source,name)
+    if not isinstance(mat,u.Material):
+        raise RuntimeError('砂州の材質を複製できません')
+    function = u.load_asset('/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA')
+    if not function:
+        raise RuntimeError('DitherTemporalAAが見つかりません')
+    mat.set_editor_property('blend_mode',u.BlendMode.BLEND_MASKED)
+    vertex = ED.create_material_expression(mat,u.MaterialExpressionVertexColor,-420,1620)
+    mask = ED.create_material_expression(mat,u.MaterialExpressionMaterialFunctionCall,-220,1620)
+    if not mask.set_material_function(function):
+        raise RuntimeError('DitherTemporalAAを砂州の材質に割り当てられません')
+    if not ED.connect_material_expressions(vertex,'A',mask,'Alpha Threshold'):
+        raise RuntimeError('砂州の頂点アルファを接続できません')
+    if not ED.connect_material_property(mask,'',prop):
+        raise RuntimeError('砂州の外周をなじませるマスクを接続できません')
+    ED.recompile_material(mat)
+    save(mat)
+    return mat
+
+
 def mesh(name):
     obj = u.load_asset(Q+name)
     if not obj:
@@ -86,11 +121,15 @@ def sediment(kinds=('Sand','Gravel')):
     return textures
 
 
-def build(woodland=False, river_study=False, deposit=False, stone=False):
+def build(woodland=False, river_study=False, deposit=False, stone=False, banks=False):
     # 試験材質は構築途中のノードを再コンパイルしない。同じ入力なら保存済みを読む。
     name='M_EvsRiverStone' if stone else 'M_EvsGround'
     layered=river_study or woodland or stone
-    if river_study:
+    if banks:
+        if not deposit or not river_study or stone:
+            raise ValueError('砂州の材質専用')
+        name='M_EvsSandbarBanks'
+    elif river_study:
         from hashlib import sha256
         key=sha256(Path(__file__).read_bytes()+bytes([woodland,deposit,stone])).hexdigest()[:12]
         name='M_RiverStudy_'+key
@@ -143,7 +182,7 @@ def build(woodland=False, river_study=False, deposit=False, stone=False):
     pos=node('WorldPosition',-3500,-900)
     xy=link(pos,node('ComponentMask',-3300,-900,r=True,g=True,b=False,a=False))
     if stone:
-        # 丸石の曲面に沿うUVで岩の中心部分を使い、側面で模様が伸びるのを防ぐ。
+        # 岩の色は面の向きに応じて三方向から投影し、UVの極で模様が伸びるのを防ぐ。
         uv=node('TextureCoordinate',-3500,100)
         def local(key,period,x,y,normal=False):
             shifted=op('Add',x-300,y-220,A=scale(uv,period,x-700,y-160),
@@ -152,7 +191,19 @@ def build(woodland=False, river_study=False, deposit=False, stone=False):
         rand=node('PerInstanceRandom',-3400,600)
         tone=blend(node('Constant3Vector',-3100,400,constant=u.LinearColor(.29,.33,.39,1)),
                    node('Constant3Vector',-3100,630,constant=u.LinearColor(1.02,.99,.91,1)),rand,-2700,450)
-        dry=blend(local('HovsBeachRock',.53,-2500,100),local('EvsSand',1.8,-2500,-370),
+        n=link(node('PixelNormalWS',-3500,-1500),node('Abs',-3260,-1500))
+        # 法線の各軸の二乗を使う。単位法線なので重みの和は1。
+        weights=op('Multiply',-3090,-1500,A=n,B=n)
+        projected=[]
+        for i,(uv_axes,axis) in enumerate((('yz','x'),('xz','y'),('xy','z'))):
+            y=-1520-i*420
+            masks=dict(zip('rgba',(c in uv_axes for c in 'xyzw')))
+            uv_plane=link(pos,node('ComponentMask',-2980,y,**masks))
+            rock=sample('HovsBeachRock',17.,-2410,y,coords=scale(uv_plane,1/17.,-2730,y))
+            w=link(weights,node('ComponentMask',-2390,y+200,**dict(zip('rgba',(c==axis for c in 'xyzw')))))
+            projected.append(op('Multiply',-2070,y,A=rock,B=w))
+        rock=op('Add',-1710,-1600,A=projected[0],B=op('Add',-1910,-1930,A=projected[1],B=projected[2]))
+        dry=blend(rock,local('EvsSand',1.3,-2500,-370),
                   node('Constant',-2400,520,r=.24),-2060,170)
         colored=op('Multiply',-1690,280,A=dry,B=tone)
         # 低い場所に湿りを残し、砂の上に露出した上面で鏡面反射を抑える。
@@ -165,7 +216,7 @@ def build(woodland=False, river_study=False, deposit=False, stone=False):
         output(node('Constant',-320,880,r=.24),'SPECULAR')
         detail=local('HovsBeachRock',.53,-2310,-860,True)
         output(link(blend(node('Constant3Vector',-1600,-480,constant=u.LinearColor(0,0,1,1)),
-                     detail,node('Constant',-1600,-250,r=.32),-1110,-370),node('Normalize',-570,-340)),'NORMAL')
+                     detail,node('Constant',-1600,-250,r=.13),-1110,-370),node('Normalize',-570,-340)),'NORMAL')
         ED.recompile_material(mat)
         save(mat)
         return mat
@@ -215,13 +266,30 @@ def build(woodland=False, river_study=False, deposit=False, stone=False):
         cliffs=blend(face,macro,node('Constant',-1880,11050,r=.46),-1550,10800)
         base=blend(base,cliffs,mask,-840,10500)
     wet=op('Max',-1150,830,A=moist,B=scale(bed,.38,-1420,910) if woodland else bed)
-    output(blend(base,scale(base,.68,-240,-280),wet,0,-150),'BASE_COLOR')
-    if woodland and not river_study:
+    if banks:
+        # 川の横断距離から湿った筋を作り、泥の色で境界を崩す。
+        origin=node('Constant2Vector',-3690,6340,r=-92100,g=-299763.3)
+        offset=op('Subtract',-3450,6340,A=xy,B=origin)
+        cross=op('DotProduct',-3150,6430,A=offset,B=node('Constant2Vector',-3450,6500,r=.6605,g=.7508))
+        along=op('DotProduct',-3150,6190,A=offset,B=node('Constant2Vector',-3450,6120,r=.7508,g=-.6605))
+        bend=scale(link(scale(along,.0009,-2910,6130),node('Sine',-2670,6130)),37.,-2440,6130)
+        width=scale(op('Add',-2210,6400,A=cross,B=bend),.0052,-1960,6400)
+        patch=link(mud,node('ComponentMask',-2450,6670,r=True,g=False,b=False,a=False),'','RGB')
+        broken=op('Add',-1460,6400,A=link(width,node('Abs',-1710,6400)),B=scale(patch,.71,-1690,6650))
+        line=inv(link(broken,node('Saturate',-1210,6400)),-980,6400)
+        extent=link(scale(link(along,node('Abs',-2040,5920)),.00084,-1810,5920),node('Saturate',-1590,5920))
+        damp=op('Multiply',-710,6410,A=scale(line,1.25,-730,6330),B=inv(extent,-1190,5920))
+        output(blend(scale(base,.68,-570,-280),scale(mud,.36,-570,-430),damp,-280,-240),'BASE_COLOR')
+        output(blend(node('Constant',-650,680,r=.84),node('Constant',-650,820,r=.34),damp,-230,650),'ROUGHNESS')
+        output(node('Constant',-340,950,r=.28),'SPECULAR')
+    else:
+        output(blend(base,scale(base,.68,-240,-280),wet,0,-150),'BASE_COLOR')
+    if not banks and woodland and not river_study:
         patch=link(scale(variation,3.2,-1490,1980),node('Saturate',-1220,1980))
         damp=op('Multiply',-300,2010,A=wet,B=patch)
         output(blend(node('Constant',-650,680,r=.85),node('Constant',-650,820,r=.39),damp,-230,650),'ROUGHNESS')
         output(node('Constant',-340,950,r=.26),'SPECULAR')
-    elif river_study:
+    elif not banks and river_study:
         # 冠水域から露出した低い窪みに湿りを残す。高さは試験地点のcm値。
         z=link(pos,node('ComponentMask',-1890,2220,r=False,g=False,b=True,a=False))
         lift=link(z,node('Subtract',-1610,2220,const_b=1720.),'A')
@@ -231,7 +299,7 @@ def build(woodland=False, river_study=False, deposit=False, stone=False):
         damp=op('Multiply',-300,2010,A=wet,B=pools)
         output(blend(node('Constant',-650,680,r=.84),node('Constant',-650,820,r=.37),damp,-230,650),'ROUGHNESS')
         output(node('Constant',-340,950,r=.28),'SPECULAR')
-    else:
+    elif not banks:
         output(blend(node('Constant',-650,680,r=.88),node('Constant',-650,820,r=.33),wet,-230,650),'ROUGHNESS')
     normal=sample('ForestGround',257,-2450,2460,True)
     wet_n=sample('HeavyMud',208,-2450,2930,True)
@@ -292,10 +360,11 @@ def build(woodland=False, river_study=False, deposit=False, stone=False):
         entries[0][2].append(('Plants/SM_BeechFern_04',42,.52,1.12,2700))
         entries[1][2].extend([
             ('Plants/SM_BeechFern_04',56,.77,1.65,3600),
-            ('Plants/SM_BeechFern_15',68,1.1,2.1,3950),
+            # 地表すれすれの視点でも株が画面を覆いすぎない大きさにする。
+            ('Plants/SM_BeechFern_15',68,.82,1.38,3950),
             ('Plants/SM_DeadLeaves_04',340,.78,1.9,1400),
             ('Plants/SM_DeadLeaves_10',286,.88,1.72,1350)])
-        entries[2][2].append(('Plants/SM_BeechFern_15',82,.85,1.75,3400))
+        entries[2][2].append(('Plants/SM_BeechFern_15',82,.75,1.30,3400))
     output_node=node('LandscapeGrassOutput',-540,1440)
     output_node.set_editor_property('grass_types',[grass(name,items) for name,_,items in entries])
     for name,weight,_ in entries:
