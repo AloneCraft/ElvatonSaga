@@ -36,5 +36,5 @@
 
 ## 作業場所の統一（2026-12-17）
 
-- 編集・ビルド・試験・通常起動・コミットは本体 G:/UE/5.8/ElvatonSaga の main で行う。通常起動は Tools/run_game.bat。Work/RingCheck は保管用とし、別の写しから main の参照だけを進めない。
+- Unreal プロジェクトの正本はルートの `G:/UE/5.8/ElvatonSaga/ElvatonSaga.uproject` のみ。編集・ビルド・試験・通常起動・コミットは本体の main で行う。通常起動は `Tools/run_game.bat`。検証で一時的にプロジェクトを複製した場合は、検証結果と必要な差分を本体側へ残し、複製の `.uproject` とランチャーの旧登録を片付ける。別の写しから main の参照だけを進めない。
 - Claude と Codex は Work/Scratch/連絡/Claude_Codex_連絡.md で共有ファイルの編集を調整する。W1 の再生成前は [美術の引き継ぎ](Tools/Chapter01Art/Integration.md) を確認し、退避・再適用・ゲーム画面の確認を行う。

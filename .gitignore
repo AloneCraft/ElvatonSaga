@@ -22,3 +22,6 @@ Work/
 # Python が自動で作る一時ファイル
 __pycache__/
 *.pyc
+
+# Claude のローカル作業コピー
+/.claude/worktrees/
