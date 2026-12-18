@@ -76,6 +76,8 @@ public:
 	bool IsNearBarrier(double XCm, double YCm) const;
 	// From から To［cm］の線が、倒木・大岩の列の線分を横切るか。
 	bool CrossesBarrier(const FVector2D& FromCm, const FVector2D& ToCm) const;
+	// 仲間の経路選び用。列の線と、その歩けない幅の両方を調べる。
+	bool IsBarrierObstructing(const FVector2D& FromCm, const FVector2D& ToCm) const;
 	// 入れない水か、倒木・大岩の列のそばか。
 	bool IsBlockedAt(double XCm, double YCm) const;
 	// From から To［cm］への動きを、入れない水と倒木・大岩の列へ入らないように直す。To が入れない水なら、X だけ・Y だけ動かして岸に沿わせ、

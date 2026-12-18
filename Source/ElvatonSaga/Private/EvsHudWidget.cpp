@@ -10,6 +10,10 @@
 #include "EvsPaperSheetWidget.h"
 #include "EvsPaperCameraRig.h"
 #include "EvsWorldTimeSubsystem.h"
+#include "EvsWorldActors.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Styling/StyleDefaults.h"
 #include "Widgets/Images/SImage.h"
 #include "Algo/Reverse.h"
@@ -31,6 +35,33 @@
 
 namespace
 {
+	struct FGuideDestination
+	{
+		const TCHAR* Name;
+		FVector2D PositionCm;
+		FLinearColor Color;
+	};
+
+	const FGuideDestination GuideDestinations[] = {
+		{ TEXT("ミレト"), FVector2D(-256100.0, 207800.0), FLinearColor(1.f, .68f, .20f) },
+		{ TEXT("ラゴンの坑道の入口"), FVector2D(-269200.0, 199200.0), FLinearColor(.30f, .84f, 1.f) }
+	};
+
+	UStaticMeshComponent* MakeGuidePart(AActor* Owner, UStaticMesh* Mesh, UMaterialInstanceDynamic* Material)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
+		Part->ComponentTags.Add(TEXT("EvsGuideArrow"));
+		Part->SetStaticMesh(Mesh);
+		Part->SetMaterial(0, Material);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCanEverAffectNavigation(false);
+		Part->SetCastShadow(false);
+		Part->SetMobility(EComponentMobility::Movable);
+		Owner->AddInstanceComponent(Part);
+		Part->RegisterComponent();
+		return Part;
+	}
+
 	FSlateFontInfo HudFont(int32 Size)
 	{
 		return FCoreStyle::GetDefaultFontStyle("Regular", Size);
@@ -367,15 +398,26 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		// 縁取りの明滅の振れ幅は、設定の「点滅・光の明滅」で弱める・止める（止めると 0.75 のまま動かない）。
 		const UEvsSettingsSubsystem* FlashSettings = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
 		const float Pulse = EvsHud::PulseAlpha(Now, FlashSettings ? EvsSettings::FlashScale(FlashSettings->Get()) : 1.f);
+		struct FInteractionLabel
+		{
+			FString Text;
+			FVector2D Local;
+			FVector2D Size;
+			double DistanceSquared;
+			bool bTarget;
+		};
+
+		TArray<FInteractionLabel> Labels;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			const IEvsInteractable* Interactable = Cast<IEvsInteractable>(*It);
-			if (!Interactable || (Pawn && FVector::Dist(It->GetActorLocation(), Center) > LabelRangeCm))
+			const double DistanceSquared = FVector::DistSquared(It->GetActorLocation(), Center);
+			if (!Interactable || (Pawn && DistanceSquared > FMath::Square(LabelRangeCm)))
 			{
 				continue;
 			}
 			const bool bTarget = *It == Target;
-			const FString Label = bTarget ? TEXT("E  ") + Interactable->GetLabel() : Interactable->GetLabel();
+			FString Label = bTarget ? TEXT("E  ") + Interactable->GetLabel() : Interactable->GetLabel();
 			FVector Origin;
 			FVector Extent;
 			It->GetActorBounds(true, Origin, Extent);
@@ -384,21 +426,60 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			{
 				continue;
 			}
-			const FSlateFontInfo& LabelFont = bTarget ? TargetFont : Font;
-			const FVector2D Size = Measure->Measure(Label, LabelFont);
+			const FVector2D Size = Measure->Measure(Label, bTarget ? TargetFont : Font);
 			const FVector2D Local = ScreenPos / Scale - FVector2D(Size.X * 0.5f, Size.Y) - FVector2D(0.f, bTarget ? 6.f : 0.f);
-			const FVector2D Padding(6.f, 3.f);
+			Labels.Add({ MoveTemp(Label), Local, Size, DistanceSquared, bTarget });
+		}
+
+		// 操作対象の札と矢印の場所を先に確保し、残りは主人公に近い順に重ならない札だけ描く。
+		Labels.StableSort([](const FInteractionLabel& A, const FInteractionLabel& B)
+		{
+			if (A.bTarget != B.bTarget)
+			{
+				return A.bTarget;
+			}
+			return A.DistanceSquared < B.DistanceSquared;
+		});
+		TArray<FSlateRect> Occupied;
+		const FVector2D Padding(6.f, 3.f);
+		const FVector2D Border(2.f, 2.f);
+		const FString Arrow = TEXT("▼");
+		const FVector2D ArrowSize = Target ? FVector2D(Measure->Measure(Arrow, TargetFont)) : FVector2D::ZeroVector;
+		for (const FInteractionLabel& Entry : Labels)
+		{
+			const bool bTarget = Entry.bTarget;
+			const FString& Label = Entry.Text;
+			const FVector2D& Local = Entry.Local;
+			const FVector2D& Size = Entry.Size;
+			const FSlateFontInfo& LabelFont = bTarget ? TargetFont : Font;
+			const FVector2D Margin = bTarget ? Padding + Border : Padding;
+			const FVector2D ArrowOffset((Size.X - ArrowSize.X) * 0.5f, -ArrowSize.Y - 8.f);
+			FVector2D Min = Local - Margin;
+			FVector2D Max = Local + Size + Margin;
+			if (bTarget)
+			{
+				// 矢印の揺れる範囲を含め、揺れに合わせて周囲の札が現れたり消えたりするのを防ぐ。
+				Min.X = FMath::Min(Min.X, Local.X + ArrowOffset.X);
+				Min.Y = FMath::Min(Min.Y, Local.Y + ArrowOffset.Y - 4.f);
+				Max.X = FMath::Max(Max.X, Local.X + ArrowOffset.X + ArrowSize.X);
+			}
+			const FSlateRect Bounds(Min.X, Min.Y, Max.X, Max.Y);
+			if (Occupied.ContainsByPredicate([&Bounds](const FSlateRect& Other)
+			{
+				return FSlateRect::DoRectanglesIntersect(Bounds, Other);
+			}))
+			{
+				continue;
+			}
+			Occupied.Add(Bounds);
 			if (bTarget)
 			{
 				// 金色の縁取り（明滅）と、上で揺れる「▼」。
-				const FVector2D Border(2.f, 2.f);
 				FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
 					AllottedGeometry.ToPaintGeometry(Size + (Padding + Border) * 2.f, FSlateLayoutTransform(Local - Padding - Border)),
 					FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(1.f, 0.82f, 0.3f, Pulse));
-				const FString Arrow = TEXT("▼");
-				const FVector2D ArrowSize = Measure->Measure(Arrow, TargetFont);
 				FSlateDrawElement::MakeText(OutDrawElements, LayerId + 1,
-					AllottedGeometry.ToPaintGeometry(ArrowSize, FSlateLayoutTransform(Local + FVector2D((Size.X - ArrowSize.X) * 0.5f, -ArrowSize.Y - 8.f + Bob))),
+					AllottedGeometry.ToPaintGeometry(ArrowSize, FSlateLayoutTransform(Local + ArrowOffset + FVector2D(0.f, Bob))),
 					Arrow, TargetFont, ESlateDrawEffect::None, FLinearColor(1.f, 0.85f, 0.35f, 1.f));
 			}
 			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + (bTarget ? 1 : 0),
@@ -427,6 +508,15 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		FSlateDrawElement::MakeBox(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(Size + Padding * 2.f, FSlateLayoutTransform(Local - Padding)), White, ESlateDrawEffect::None, Back);
 		FSlateDrawElement::MakeText(OutDrawElements, Layer + 1, AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(Local)), Text, Font, ESlateDrawEffect::None, Fore);
 	};
+	for (const FGuideArrow& Arrow : GuideArrows)
+	{
+		FVector2D ScreenPosition;
+		if (!Arrow.Label.IsEmpty() && Controller->ProjectWorldLocationToScreen(Arrow.LabelPosition, ScreenPosition, true))
+		{
+			DrawLabel(Arrow.Label, ScreenPosition, HudFont(13), FLinearColor(0.f, 0.f, 0.f, .68f),
+				FLinearColor::White, Top + 1);
+		}
+	}
 	// 行き先（◇）と攻める敵（赤い ◎）の印。
 	if (const UEvsUnitSubsystem* MarkUnits = World->GetSubsystem<UEvsUnitSubsystem>())
 	{
@@ -592,27 +682,7 @@ FText SEvsHudWidget::GetStatusText() const
 		FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp), *StatusSuffix, SmoothedFps,
 		Companions, Down, Battle->GetNearbyEnemyCount(), *PartyHealth,
 		State, OrderName(Units->GetPartyOrder()), Inventory->GetState().Gold, *BallText, *TimeText);
-	// デバッグ用の道しるべ（仮）：ミレトとラゴンの坑道の入口の方向と距離。矢印は画面の上が前（カメラの向き）。
-	FString GuideText;
-	if (const APlayerController* GuideController = Hud->GetOwningPlayerController())
-	{
-		if (const APawn* GuidePawn = GuideController->GetPawn())
-		{
-			const FVector From = GuidePawn->GetActorLocation();
-			const double Yaw = GuideController->GetControlRotation().Yaw;
-			static const TCHAR* const Arrows[8] = { TEXT("↑"), TEXT("↗"), TEXT("→"), TEXT("↘"), TEXT("↓"), TEXT("↙"), TEXT("←"), TEXT("↖") };
-			const auto Guide = [&](const TCHAR* Name, double XM, double YM)
-			{
-				const double Dx = XM * 100.0 - From.X;
-				const double Dy = YM * 100.0 - From.Y;
-				const double Rel = FMath::UnwindDegrees(FMath::RadiansToDegrees(FMath::Atan2(Dy, Dx)) - Yaw);
-				const int32 Sector = (FMath::RoundToInt32(Rel / 45.0) + 8) % 8;
-				return FString::Printf(TEXT("%s %s %.0f m"), Name, Arrows[Sector], FMath::Sqrt(Dx * Dx + Dy * Dy) / 100.0);
-			};
-			GuideText = TEXT("\n【道しるべ（仮）】") + Guide(TEXT("ミレト"), -2561.0, 2078.0) + TEXT("   ") + Guide(TEXT("ラゴンの坑道の入口"), -2692.0, 1992.0);
-		}
-	}
-	return FText::FromString(Text + GuideText + SelectedPartyLines(World, Roster, Units));
+	return FText::FromString(Text + SelectedPartyLines(World, Roster, Units));
 }
 
 FString SEvsHudWidget::SelectedPartyLines(UWorld* World, const FEvsPartyRoster& Roster, const UEvsUnitSubsystem* Units) const
@@ -1450,6 +1520,7 @@ void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurre
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	// 紙の地図の流れ（カメラが目の位置へ寄る→紙が開く→たたむ→カメラが戻る）。ゲームが止まっていても進む（画面の刻みで進める）。
 	PaperCamera.Update(GetEvsController(), IsPaperMapShown(), InDeltaTime);
+	UpdateGuideArrows();
 	RefreshBehaviorBox();
 	RefreshChoiceRows();
 	// fps（状態の欄に出す。0.5 秒ほどでなじむようにする）。
@@ -1458,6 +1529,77 @@ void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		const float Now = 1.f / InDeltaTime;
 		SmoothedFps = SmoothedFps <= 0.f ? Now : FMath::Lerp(SmoothedFps, Now, FMath::Clamp(InDeltaTime * 2.f, 0.f, 1.f));
 	}
+}
+
+void SEvsHudWidget::UpdateGuideArrows()
+{
+	static_assert(UE_ARRAY_COUNT(GuideArrows) == UE_ARRAY_COUNT(GuideDestinations));
+	AEvsHUD* Hud = OwnerHud.Get();
+	APlayerController* Controller = Hud ? Hud->GetOwningPlayerController() : nullptr;
+	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	const bool bShow = Pawn && Controller->GetViewTarget() == Pawn
+		&& (!Flow || Flow->GetState().Screen == EEvsScreen::Playing) && GetHudScene() != EvsHud::EScene::Talk;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(GuideArrows); ++Index)
+	{
+		FGuideArrow& Arrow = GuideArrows[Index];
+		const FGuideDestination& Destination = GuideDestinations[Index];
+		const FVector From = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
+		const FVector2D Delta = Destination.PositionCm - FVector2D(From);
+		if (!bShow || Delta.IsNearlyZero(1.0))
+		{
+			if (UStaticMeshComponent* Shaft = Arrow.Shaft.Get()) { Shaft->SetVisibility(false); }
+			if (UStaticMeshComponent* Head = Arrow.Head.Get()) { Head->SetVisibility(false); }
+			Arrow.Label.Reset();
+			continue;
+		}
+		if (!Arrow.Shaft.IsValid() || !Arrow.Head.IsValid())
+		{
+			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+			if (!Cube || !Cone)
+			{
+				continue;
+			}
+			if (!GuideOwner.IsValid())
+			{
+				// AHUD 自体は非表示なので、3Dの矢印はワールドの表示用アクターに置く。
+				FActorSpawnParameters Params;
+				Params.Owner = Hud;
+				Params.ObjectFlags |= RF_Transient;
+				GuideOwner = Hud->GetWorld()->SpawnActor<AActor>(Params);
+				if (!GuideOwner.IsValid())
+				{
+					continue;
+				}
+				GuideOwner->Tags.Add(TEXT("EvsGuideArrowOwner"));
+			}
+			UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(GuideOwner.Get(), Destination.Color);
+			Arrow.Shaft = MakeGuidePart(GuideOwner.Get(), Cube, Material);
+			Arrow.Head = MakeGuidePart(GuideOwner.Get(), Cone, Material);
+		}
+		const FVector2D Unit = Delta.GetSafeNormal();
+		const FVector Direction(Unit.X, Unit.Y, 0.0);
+		const FVector Right = FRotationMatrix(FRotator(0.0, Controller->GetControlRotation().Yaw, 0.0)).GetUnitAxis(EAxis::Y);
+		// 目的地がほぼ同じ向きでも、色の異なる矢印を見分けられるように横に空間を取る。
+		const FVector Center = From + Direction * 180.0 + Right * (Index == 0 ? -84.0 : 84.0) + FVector(0, 0, 24);
+		Arrow.Shaft->SetWorldTransform(FTransform(Direction.Rotation(), Center - Direction * 18.0, FVector(.48, .11, .11)));
+		Arrow.Head->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Direction).Rotator(),
+			Center + Direction * 23.0, FVector(.29, .29, .43)));
+		Arrow.Shaft->SetVisibility(true);
+		Arrow.Head->SetVisibility(true);
+		Arrow.LabelPosition = Center + FVector(0, 0, 36);
+		Arrow.Label = FString::Printf(TEXT("%s  %.0f m"), Destination.Name, Delta.Size() / 100.0);
+	}
+}
+
+void SEvsHudWidget::ReleaseGuideArrows()
+{
+	if (AActor* Actor = GuideOwner.Get())
+	{
+		Actor->Destroy();
+	}
+	GuideOwner.Reset();
 }
 
 EVisibility SEvsHudWidget::GetMenuBodyTextVisibility() const

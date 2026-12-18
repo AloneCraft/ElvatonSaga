@@ -214,6 +214,38 @@ bool UEvsGroundSubsystem::CrossesBarrier(const FVector2D& FromCm, const FVector2
 	return false;
 }
 
+bool UEvsGroundSubsystem::IsBarrierObstructing(const FVector2D& FromCm, const FVector2D& ToCm) const
+{
+	const FVector2D FromM = FromCm * 0.01;
+	const FVector2D ToM = ToCm * 0.01;
+	const double BlockSq = FMath::Square(BarrierBlockM);
+	for (int32 Index = 0; Index + 1 < BarrierSegmentsM.Num(); Index += 2)
+	{
+		const FVector A(BarrierSegmentsM[Index], 0.0);
+		const FVector B(BarrierSegmentsM[Index + 1], 0.0);
+		if (FMath::Max(FromM.X, ToM.X) < FMath::Min(A.X, B.X) - BarrierBlockM
+			|| FMath::Min(FromM.X, ToM.X) > FMath::Max(A.X, B.X) + BarrierBlockM
+			|| FMath::Max(FromM.Y, ToM.Y) < FMath::Min(A.Y, B.Y) - BarrierBlockM
+			|| FMath::Min(FromM.Y, ToM.Y) > FMath::Max(A.Y, B.Y) + BarrierBlockM)
+		{
+			continue;
+		}
+		FVector OnRoute, OnBarrier;
+		FMath::SegmentDistToSegmentSafe(FVector(FromM, 0.0), FVector(ToM, 0.0), A, B, OnRoute, OnBarrier);
+		if (FVector::DistSquared(OnRoute, OnBarrier) < BlockSq)
+		{
+			// 置かれた位置が列のすぐそばなら、線を渡らずに外へ出られる。
+			if (FMath::PointDistToSegmentSquared(FVector(FromM, 0.0), A, B) >= BlockSq
+				|| FMath::PointDistToSegmentSquared(FVector(ToM, 0.0), A, B) < BlockSq
+				|| CrossesBarrier(FromCm, ToCm))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool UEvsGroundSubsystem::IsBlockedAt(double XCm, double YCm) const
 {
 	return IsDeepWaterAt(XCm, YCm) || IsNearBarrier(XCm, YCm);

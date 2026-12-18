@@ -1,4 +1,5 @@
 #include "EvsUnitSubsystem.h"
+#include "EvsGroundSubsystem.h"
 #include "EvsUnitVisualizer.h"
 #include "EvsWorldActors.h"
 #include "Animation/AnimSequence.h"
@@ -986,11 +987,53 @@ void UEvsUnitSubsystem::SetLeaderActor(AActor* Actor, int32 InLeaderUnitId, floa
 	LeaderActor = Actor;
 	LeaderUnitId = InLeaderUnitId;
 	LeaderFeetOffsetCm = FeetOffsetCm;
+	LeaderTrailCm.Reset();
 	if (Actor)
 	{
-		LeaderLocation = Actor->GetActorLocation() - FVector(0.0, 0.0, FeetOffsetCm);
+		SetLeaderLocation(Actor->GetActorLocation() - FVector(0.0, 0.0, FeetOffsetCm));
 		SetLeaderForward(FVector2D(Actor->GetActorForwardVector()));
 	}
+}
+
+void UEvsUnitSubsystem::SetLeaderLocation(const FVector& Location)
+{
+	if (FVector::DistSquared2D(LeaderLocation, Location) > FMath::Square(500.0))
+	{
+		LeaderTrailCm.Reset();	// 場面移動で飛んだ区間は道として使わない。
+	}
+	LeaderLocation = Location;
+	const FVector2D Point(Location);
+	if (LeaderTrailCm.IsEmpty() || FVector2D::DistSquared(LeaderTrailCm.Last(), Point) >= FMath::Square(75.0))
+	{
+		if (LeaderTrailCm.Num() == 96)
+		{
+			LeaderTrailCm.RemoveAt(0, 1, EAllowShrinking::No);
+		}
+		LeaderTrailCm.Add(Point);
+	}
+}
+
+FVector2D UEvsUnitSubsystem::GetFollowGoal(const FVector2D& From, const FVector2D& Slot, const UEvsGroundSubsystem& Ground) const
+{
+	const FVector2D Leader(LeaderLocation);
+	if (!Ground.IsBarrierObstructing(From, Slot) && !Ground.IsBarrierObstructing(Leader, Slot))
+	{
+		return Slot;
+	}
+	// 隊列へ直接行けないとき、主人公の通った経路上でいちばん新しい、手前から行ける点へ向かう。
+	if (!Ground.IsBlockedAt(Leader.X, Leader.Y) && !Ground.IsBarrierObstructing(From, Leader))
+	{
+		return Leader;
+	}
+	for (int32 Index = LeaderTrailCm.Num() - 1; Index >= 0; --Index)
+	{
+		const FVector2D& Point = LeaderTrailCm[Index];
+		if (!Ground.IsBlockedAt(Point.X, Point.Y) && !Ground.IsBarrierObstructing(From, Point))
+		{
+			return Point;
+		}
+	}
+	return From;
 }
 
 int32 UEvsUnitSubsystem::RegisterBehaviorProgram(const FEvsBehaviorProgram& Program, TArray<FString>& OutErrors)

@@ -649,7 +649,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 	const bool bAllySpells = Units->AreAllySpellsAllowed();
 	const TArray<FEvsDungeonLayout>& Dungeons = Units->GetDungeons();
 	const TMap<int32, FVector>& PersonGoals = Units->GetPersonGoals();	// 人ごとの行き先（号令の輪。DEC-293）
-	EntityQuery.ForEachEntityChunk(Context, [&Hash, &LeaderLocation, &LeaderForward, Ground, bHasTerrain, DeltaTime, Now, bAllySpells, &Dungeons, &PersonGoals](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [Units, &Hash, &LeaderLocation, &LeaderForward, Ground, bHasTerrain, DeltaTime, Now, bAllySpells, &Dungeons, &PersonGoals](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FEvsMoveFragment> MoveList = ChunkContext.GetMutableFragmentView<FEvsMoveFragment>();
@@ -758,11 +758,13 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			{
 				// 主人公の斜め後ろの並び位置（V の字。DEC-193）へ向かう。
 				const FVector2D Slot = FVector2D(LeaderLocation) + EvsFormation::SlotOffset(Unit.FormationSlot, LeaderForward);
-				const FVector2D ToSlot = Slot - FVector2D(Location);
+				const FVector2D From(Location);
+				const FVector2D FollowGoal = Ground ? Units->GetFollowGoal(From, Slot, *Ground) : Slot;
+				const FVector2D ToSlot = FollowGoal - From;
 				const double Dist = ToSlot.Size();
-				if (Dist > 60.0)
+				if (Dist > (FollowGoal == Slot ? 60.0 : 20.0))
 				{
-					Goal = Slot;
+					Goal = FollowGoal;
 					Desired = ToSlot / Dist * Speed * FMath::Min(1.0, Dist / 200.0);
 				}
 				break;

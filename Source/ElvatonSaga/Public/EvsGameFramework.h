@@ -187,7 +187,7 @@ public:
 	// 体当たりの間隔（仮の値）。
 	static constexpr float AttackIntervalSec = 0.45f;
 	static constexpr float InteractRadiusCm = 300.f;
-	static constexpr float BaseWalkSpeedCm = 600.f;
+	static constexpr float BaseWalkSpeedCm = 160.f;
 
 protected:
 	virtual void BeginPlay() override;
@@ -196,7 +196,7 @@ protected:
 private:
 	UPROPERTY() TObjectPtr<USpringArmComponent> CameraArm;
 	// カメラ（仕様書 15.05）：希望の距離・視点を戻す途中の状態。毎フレーム UpdateCamera で腕の長さと向きを決める。
-	float DesiredArmCm = 1100.f;
+	float DesiredArmCm = EvsCamera::ArmDefaultCm;
 	bool bCameraResetting = false;
 	bool bCameraHeld = false;
 	float CameraResetElapsed = 0.f;
@@ -769,6 +769,9 @@ public:
 	// 名簿と装備から能力を計算し直し、ワールドの人物へ反映する。人物がいなければ false。
 	bool RefreshMemberStats(int32 PersonId);
 	int32 GetProtagonistPersonId() const;
+	// 確認用バッチからだけ使える一行の移動。
+	UFUNCTION(BlueprintCallable, Category="確認")
+	bool MovePartyForChapterPreview(const FVector& GroundLocation);
 	// ワールドに出ている仲間の単位ID。いなければ 0。
 	int32 FindCompanionUnitId(int32 PersonId) const { const int32* Found = CompanionUnitByPerson.Find(PersonId); return Found ? *Found : 0; }
 

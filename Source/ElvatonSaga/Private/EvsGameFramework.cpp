@@ -1,5 +1,6 @@
 #include "EvsGameFramework.h"
 #include "EvsDungeonPlacement.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -77,6 +78,21 @@ namespace
 		const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
 		UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 		return GameInstance ? GameInstance->GetSubsystem<SubsystemType>() : nullptr;
+	}
+
+	void PlayPlayerActionAnim(USkeletalMeshComponent* Avatar, UAnimSequence* Anim)
+	{
+		if (Avatar->GetAnimationMode() == EAnimationMode::AnimationBlueprint)
+		{
+			if (UAnimInstance* Instance = Avatar->GetAnimInstance())
+			{
+				// 攻撃と回避を雛形のスロットで再生し、移動と足IKのグラフを維持する。
+				static const FName ActionSlot(TEXT("DefaultSlot"));
+				Instance->PlaySlotAnimationAsDynamicMontage(Anim, ActionSlot, 0.08f, 0.12f);
+				return;
+			}
+		}
+		Avatar->PlayAnimation(Anim, false);
 	}
 
 	// 升目からはみ出さない、種から決まる散らし方。
@@ -686,14 +702,25 @@ void AEvsPlayerCharacter::BeginPlay()
 		Avatar->SetSkeletalMesh(Manny);
 		Avatar->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), FRotator(0.0, -90.0, 0.0));
 		Avatar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		// 雛形の ABP_Unarmed は使わない。歩きと走りの切り替えでエンジンの確かめ（ensure）が失敗し、
-		// 記録の書き出しでゲームが約 1 分止まったため（DEC-192）。主人公は進む向きへ体を回すので、横歩きの動きは要らない。
-		// ただし、この作りでも同じ ensure がまれに出る（進捗管理の U16。どの部品の動きかは未特定）。
-		for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Jog") })
+		if (UClass* Locomotion = LoadClass<UAnimInstance>(nullptr,
+			TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C")))
 		{
-			if (UAnimSequence* Anim = EvsVisual::LoadMannequinAnim(Name))
+			Avatar->SetAnimInstanceClass(Locomotion);
+			if (UAnimInstance* Instance = Avatar->GetAnimInstance())
 			{
-				LocomotionAnims.Add(FName(Name), Anim);
+				// 体の移動は既存の移動処理に任せ、DEC-192 で問題が出たルートモーション抽出を使わない。
+				Instance->SetRootMotionMode(ERootMotionMode::NoRootMotionExtraction);
+			}
+		}
+		if (!Avatar->GetAnimInstance())
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("主人公の移動アニメーションBlueprintを初期化できないため、個別の動きを使います"));
+			for (const TCHAR* Name : { TEXT("Idle"), TEXT("Walk"), TEXT("Jog") })
+			{
+				if (UAnimSequence* Anim = EvsVisual::LoadMannequinAnim(Name))
+				{
+					LocomotionAnims.Add(FName(Name), Anim);
+				}
 			}
 		}
 		for (const TCHAR* Name : { TEXT("Attack1"), TEXT("Attack2"), TEXT("Attack3"), TEXT("AttackCharged") })
@@ -931,7 +958,7 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 		LastAttackAnim = EvsBump::PickVariant(LastAttackAnim, FMath::Rand(), AttackAnims.Num());
 		if (UAnimSequence* Anim = AttackAnims[LastAttackAnim])
 		{
-			GetMesh()->PlayAnimation(Anim, false);
+			PlayPlayerActionAnim(GetMesh(), Anim);
 			AttackAnimUntil = Now + Anim->GetPlayLength();
 			PlayingLocomotion = NAME_None;
 		}
@@ -1001,7 +1028,7 @@ void AEvsPlayerCharacter::UpdateDodgeAnim()
 	{
 		return;
 	}
-	GetMesh()->PlayAnimation(DodgeAnim, false);
+	PlayPlayerActionAnim(GetMesh(), DodgeAnim);
 	DodgeAnimUntil = Now + EvsCombat::DodgeShowSec;
 	AttackAnimUntil = FMath::Max(AttackAnimUntil, DodgeAnimUntil);
 	PlayingLocomotion = NAME_None;
@@ -1009,8 +1036,8 @@ void AEvsPlayerCharacter::UpdateDodgeAnim()
 
 void AEvsPlayerCharacter::UpdateLocomotionAnim()
 {
-	// 攻撃の動きを流している間は、歩きの動きに戻さない（流し終わったら、速さに合う 1 本へ戻す）。
-	if (GetWorld()->GetTimeSeconds() < AttackAnimUntil)
+	// 雛形を読み込めない環境では、従来どおり攻撃の再生が終わってから移動の動きに戻す。
+	if (LocomotionAnims.IsEmpty() || GetWorld()->GetTimeSeconds() < AttackAnimUntil)
 	{
 		return;
 	}
@@ -4012,6 +4039,10 @@ void AEvsHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (Widget.IsValid())
 	{
+		Widget->ReleaseGuideArrows();
+	}
+	if (Widget.IsValid())
+	{
 		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
 		{
 			Viewport->RemoveViewportWidgetContent(Widget.ToSharedRef());
@@ -5163,11 +5194,26 @@ void AEvsGameMode::WarpPartyNear(const FVector2D& BaseCm, double FallbackGroundC
 		{
 			const double Angle = 2.0 * UE_DOUBLE_PI * (Index++) / FMath::Max(CompanionUnitByPerson.Num(), 1);
 			FVector2D P = Spot + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * EvsSceneCamera::WarpBesideCm;
-			P = FreeAt(P) ? P : Spot;
+			P = FreeAt(P) && (!Ground || !Ground->IsBarrierObstructing(Spot, P)) ? P : Spot;
 			Units->SetUnitLocation(Pair.Value, FVector(P.X, P.Y, Ground && Ground->HasTerrain() ? Ground->GetGroundZ(P.X, P.Y) : GroundCm));
 		}
 	}
 	UE_LOG(LogEvsGame, Display, TEXT("主人公を %s へ移しました"), *Where);
+}
+
+bool AEvsGameMode::MovePartyForChapterPreview(const FVector& GroundLocation)
+{
+#if !UE_BUILD_SHIPPING
+	FString Spot;
+	if (FParse::Value(FCommandLine::Get(), TEXT("EvsChapter01Preview="), Spot)
+		&& !GroundLocation.ContainsNaN()
+		&& GetWorld() && GetWorld()->GetMapName() == TEXT("L_EvsWorld_W1"))
+	{
+		WarpPartyNear(FVector2D(GroundLocation), GroundLocation.Z, TEXT("第1章の美術確認地点"));
+		return true;
+	}
+#endif
+	return false;
 }
 
 FString AEvsGameMode::GetHeroDisplayName() const

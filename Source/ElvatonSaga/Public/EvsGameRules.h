@@ -97,17 +97,17 @@ namespace EvsCamera
 {
 	inline constexpr float PitchMin = -80.f;	// 下向き（見下ろす）
 	inline constexpr float PitchMax = 30.f;		// 上向き（見上げる）
-	inline constexpr float DefaultPitch = -35.f;	// 標準の高さ
+	inline constexpr float DefaultPitch = -17.f;	// 標準の高さ
 	inline constexpr float ResetSec = 0.3f;
-	inline constexpr float ArmMinCm = 400.f;
+	inline constexpr float ArmMinCm = 90.f;
 	inline constexpr float ArmMaxCm = 4000.f;
-	inline constexpr float ArmDefaultCm = 1100.f;
+	inline constexpr float ArmDefaultCm = ArmMinCm;
 	inline constexpr float ZoomStepCm = 150.f;	// ホイール 1 目盛り
 	inline constexpr float ArmReturnPerSec = 6.f;	// 壁が無くなった後、残りの差を 1 秒に約 6 割ずつ詰める速さ
 	inline constexpr float ArmProbeCm = 12.f;	// 壁を調べる球の半径
 	// 上下の角度を範囲へ収める（-180〜180 に直してから）。
 	ELVATONSAGA_API float ClampPitch(float PitchDeg);
-	// 寄り引き：ホイールの目盛り（前が正）で希望の距離を変える。範囲は 400〜4000cm。
+	// 寄り引き：ホイールの目盛り（前が正）で希望の距離を変える。
 	ELVATONSAGA_API float ZoomStep(float DesiredCm, float Notches);
 	// 実際の腕の長さ：壁までの長さ（無ければ負）より長ければすぐ壁まで縮め、そうでなければ希望の距離へなめらかに戻す（行き過ぎない）。
 	ELVATONSAGA_API float NextArmLength(float CurrentCm, float DesiredCm, float BlockedCm, float DeltaSec);

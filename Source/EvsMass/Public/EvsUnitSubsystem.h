@@ -15,6 +15,7 @@
 
 struct FMassEntityManager;
 class AEvsUnitVisualizer;
+class UEvsGroundSubsystem;
 
 // 種類ごとの仮の見た目（DEC-178）。あとで正式なモデル（Meshy）に差し替えるまで、見分けがつくだけの形にする。
 enum class EEvsShape : uint8
@@ -401,8 +402,9 @@ public:
 	AActor* GetLeaderActor() const { return LeaderActor.Get(); }
 	int32 GetLeaderUnitId() const { return LeaderUnitId; }
 	float GetLeaderFeetOffsetCm() const { return LeaderFeetOffsetCm; }
-	void SetLeaderLocation(const FVector& Location) { LeaderLocation = Location; }
+	void SetLeaderLocation(const FVector& Location);
 	FVector GetLeaderLocation() const { return LeaderLocation; }
+	FVector2D GetFollowGoal(const FVector2D& From, const FVector2D& Slot, const UEvsGroundSubsystem& Ground) const;
 	// 主人公の正面（水平・長さ 1）。仲間の並び（DEC-193）の向きに使う。
 	void SetLeaderForward(const FVector2D& Forward) { if (!Forward.IsNearlyZero()) { LeaderForward = Forward.GetSafeNormal(); } }
 	FVector2D GetLeaderForward() const { return LeaderForward; }
@@ -562,6 +564,7 @@ private:
 	int32 LeaderUnitId = 0;
 	float LeaderFeetOffsetCm = 0.f;
 	FVector LeaderLocation = FVector::ZeroVector;
+	TArray<FVector2D> LeaderTrailCm;
 	FVector2D LeaderForward = FVector2D(1.0, 0.0);
 	TArray<FName> TypeIds;
 	EEvsPartyOrder PartyOrder = EEvsPartyOrder::Follow;

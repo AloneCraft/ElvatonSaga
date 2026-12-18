@@ -7,6 +7,7 @@
 
 class AEvsHUD;
 class SVerticalBox;
+class UStaticMeshComponent;
 
 // 【暫定】最小の画面表示（仕様書 14.02）。文字だけで、体力・仲間の人数・戦闘の状態・
 // クエスト・所持金・号令・お知らせを出す。持ち物・仲間・クエストの一覧は、メニューの中で見る。
@@ -19,6 +20,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	void ReleaseGuideArrows();
 	// 調べられる物の頭上に名前を描く（利用者が、箱が何かを見分けられるように）。
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
@@ -27,6 +29,17 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
+	struct FGuideArrow
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Shaft;
+		TWeakObjectPtr<UStaticMeshComponent> Head;
+		FVector LabelPosition = FVector::ZeroVector;
+		FString Label;
+	};
+	FGuideArrow GuideArrows[2];
+	TWeakObjectPtr<AActor> GuideOwner;
+	void UpdateGuideArrows();
+
 	FText GetStatusText() const;
 	FText GetQuestText() const;
 	FText GetChapterText() const;	// 物語の章といまの目的（DEC-318）

@@ -6,6 +6,7 @@
 #include "Misc/Paths.h"
 #include "Engine/World.h"
 #include "EvsBehavior.h"
+#include "EvsGroundSubsystem.h"
 #include "EvsMonsterTraits.h"
 #include "EvsPerfRecord.h"
 #include "EvsUnitSubsystem.h"
@@ -428,6 +429,43 @@ bool FEvsMassFallbackTest::RunTest(const FString& Parameters)
 	FVector EnemyAt = FVector::ZeroVector;
 	TestTrue(TEXT("敵は動かない"), Units->GetUnitLocation(Enemy, EnemyAt) && FVector::Dist2D(EnemyAt, EnemyStart) < 10.0);
 	Units->DespawnAllUnits();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassFollowBarrierTest, "Evs.Mass.Behavior.FollowAroundBarrier", EvsMassTestFlags)
+bool FEvsMassFollowBarrierTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用ワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	UEvsGroundSubsystem* Ground = TestWorld.Wrapper.GetTestWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	if (!TestNotNull(TEXT("人物の仕組み"), Units) || !TestNotNull(TEXT("地面の仕組み"), Ground))
+	{
+		return false;
+	}
+	Ground->SetBarrierSegments({ FVector2D(0.0, -5.0), FVector2D(0.0, 5.0) });
+	const FVector2D From(-400.0, 0.0);
+	const FVector2D Slot(350.0, 0.0);
+	// 主人公は列の端より外を歩き、反対側へ移動した。
+	for (const FVector2D& Point : { From, FVector2D(-400.0, 400.0), FVector2D(-400.0, 700.0),
+		FVector2D(0.0, 700.0), FVector2D(400.0, 700.0), FVector2D(400.0, 350.0), FVector2D(400.0, 0.0) })
+	{
+		Units->SetLeaderLocation(FVector(Point, 0.0));
+	}
+	const FVector2D First = Units->GetFollowGoal(From, Slot, *Ground);
+	TestTrue(TEXT("列の向こうの隊列位置へ直進せず、主人公が通った端へ行く"), First.Equals(FVector2D(-400.0, 700.0)));
+	TestTrue(TEXT("主人公と列で隔てられた隊列位置でも、主人公の通った端へ行く"),
+		Units->GetFollowGoal(From, FVector2D(-300.0, 0.0), *Ground).Equals(First));
+	TestTrue(TEXT("端まで来たら、列を回り込んだ地点へ進む"),
+		Units->GetFollowGoal(First, Slot, *Ground).Equals(FVector2D(400.0, 700.0)));
+	TestTrue(TEXT("回り込んだ後は隊列位置に戻る"),
+		Units->GetFollowGoal(FVector2D(400.0, 700.0), Slot, *Ground).Equals(Slot));
+	Units->SetLeaderLocation(FVector(1800.0, 0.0, 0.0));
+	TestTrue(TEXT("場面移動後は古い道をたどらない"), Units->GetFollowGoal(From, Slot, *Ground).Equals(From));
 	return true;
 }
 

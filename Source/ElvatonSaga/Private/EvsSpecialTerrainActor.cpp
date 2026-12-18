@@ -1,6 +1,7 @@
 #include "EvsSpecialTerrainActor.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "EvsWorldActors.h"
 
 AEvsSpecialTerrainActor::AEvsSpecialTerrainActor()

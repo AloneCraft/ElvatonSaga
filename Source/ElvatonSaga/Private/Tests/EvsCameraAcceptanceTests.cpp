@@ -45,12 +45,13 @@ bool FEvsCameraAcceptanceRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("下へ回し続けても 80 度で止まり、上へ飛ばない"), !bJumped && Pitch == EvsCamera::PitchMin);
 
 	// 寄り引き：続けて回しても範囲を越えない。
+	TestEqual(TEXT("通常の初期距離は 90cm"), EvsCamera::ArmDefaultCm, 90.f);
 	float Desired = EvsCamera::ArmDefaultCm;
 	for (int32 Notch = 0; Notch < 50; ++Notch)
 	{
 		Desired = EvsCamera::ZoomStep(Desired, 1.f);
 	}
-	TestEqual(TEXT("寄り続けても 4m より近くならない"), Desired, EvsCamera::ArmMinCm);
+	TestEqual(TEXT("寄り続けても最短距離を下回らない"), Desired, EvsCamera::ArmMinCm);
 	for (int32 Notch = 0; Notch < 50; ++Notch)
 	{
 		Desired = EvsCamera::ZoomStep(Desired, -1.f);
@@ -132,11 +133,12 @@ bool FEvsCameraAcceptanceWorldTest::RunTest(const FString& Parameters)
 	Tick(FrameSec);
 	TestTrue(TEXT("下向き 89 度は 80 度へ"), FMath::IsNearlyEqual(FRotator::NormalizeAxis(Controller->GetControlRotation().Pitch), EvsCamera::PitchMin, 0.1f));
 
-	// 壁：水平に後ろを見るカメラの 6m 後ろに壁を置くと、手前まで寄る。壁を消すと、少しずつ希望の距離へ戻る。
+	// カメラの希望距離の半分に壁を置く。壁を消すと、少しずつ希望の距離へ戻る。
 	Controller->SetControlRotation(FRotator(0.0, 0.0, 0.0));
 	Tick(0.2f);
 	TestTrue(FString::Printf(TEXT("壁が無ければ希望の距離（%.0fcm）"), Hero->GetArmLength()), FMath::IsNearlyEqual(Hero->GetArmLength(), Hero->GetDesiredArmLength(), 1.f));
-	AStaticMeshActor* Wall = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Here + FVector(-600.0, 0.0, 60.0), FRotator::ZeroRotator, Params);
+	const double WallCm = EvsCamera::ArmDefaultCm * 0.5;
+	AStaticMeshActor* Wall = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Here + FVector(-WallCm, 0.0, 60.0), FRotator::ZeroRotator, Params);
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (!TestNotNull(TEXT("壁を置ける"), Wall) || !TestNotNull(TEXT("箱の形を読める"), Cube))
 	{
@@ -149,7 +151,7 @@ bool FEvsCameraAcceptanceWorldTest::RunTest(const FString& Parameters)
 	Wall->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
 	Tick(FrameSec * 2.f);
 	const float Near = Hero->GetArmLength();
-	TestTrue(FString::Printf(TEXT("壁の手前まですぐ寄る（%.0fcm）"), Near), Near < 600.f && Near > 500.f);
+	TestTrue(FString::Printf(TEXT("壁の手前まですぐ寄る（%.0fcm）"), Near), Near < WallCm && Near > 0.f);
 	TestEqual(TEXT("希望の距離は変わらない"), Hero->GetDesiredArmLength(), EvsCamera::ArmDefaultCm);
 	Wall->Destroy();
 	Tick(FrameSec);
@@ -163,7 +165,7 @@ bool FEvsCameraAcceptanceWorldTest::RunTest(const FString& Parameters)
 	{
 		Hero->ZoomInput(1.f);
 	}
-	TestEqual(TEXT("寄り続けても 4m"), Hero->GetDesiredArmLength(), EvsCamera::ArmMinCm);
+	TestEqual(TEXT("寄り続けても最短距離を下回らない"), Hero->GetDesiredArmLength(), EvsCamera::ArmMinCm);
 	for (int32 Notch = 0; Notch < 40; ++Notch)
 	{
 		Hero->ZoomInput(-1.f);
