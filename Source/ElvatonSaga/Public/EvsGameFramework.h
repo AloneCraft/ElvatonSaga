@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "EvsReviewChecks.h"
+#include "EvsDevMap.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
@@ -159,6 +161,9 @@ public:
 	// 預かりを返したとき（false）は、希望の距離と範囲の決まりへ戻る（腕の長さは壁が無ければ、なめらかに戻る）。
 	void SetCameraHeld(bool bHeld);
 	bool IsCameraHeld() const { return bCameraHeld; }
+	// 風の笛・フライで飛ぶ間のカメラ。飛ぶ間はゲームが止まるので、カメラの腕だけは止まっていても動くようにし、遠く・飛ぶ向きへ向ける。
+	// bOn=false のときは、希望の距離へなめらかに戻る。
+	void SetFlightView(bool bOn, float YawDeg);
 	// 自分で決めた希望の距離と、壁で縮めた実際の距離（cm）。
 	float GetDesiredArmLength() const { return DesiredArmCm; }
 	float GetArmLength() const;
@@ -188,6 +193,7 @@ public:
 	static constexpr float AttackIntervalSec = 0.45f;
 	static constexpr float InteractRadiusCm = 300.f;
 	static constexpr float BaseWalkSpeedCm = 160.f;
+	static constexpr float BaseRunSpeedCm = 500.f;
 
 protected:
 	virtual void BeginPlay() override;
@@ -199,6 +205,7 @@ private:
 	float DesiredArmCm = EvsCamera::ArmDefaultCm;
 	bool bCameraResetting = false;
 	bool bCameraHeld = false;
+	bool bFlightView = false;	// 風の笛・フライで飛んでいる間。希望の距離の代わりに、飛ぶ間の遠い距離を使う
 	float CameraResetElapsed = 0.f;
 	FRotator CameraResetStart = FRotator::ZeroRotator;
 	FRotator CameraResetGoal = FRotator::ZeroRotator;
@@ -241,6 +248,14 @@ class ELVATONSAGA_API AEvsPlayerController : public APlayerController
 {
 	GENERATED_BODY()
 public:
+	// 窓での確認の画面の状態（HUD が読む）。
+	const FEvsReviewState& GetReview() const { return Review; }
+	// テスト用のミニマップの状態（HUD が読む）。
+	const FEvsDevMapState& GetDevMap() const { return DevMap; }
+	// 飛んでいる間は、ゲームが止まっていても、カメラの映像を毎フレーム更新する（止まったままだと、映像が飛び始めの 1 枚で固まる）。
+	void SetFullTickWhenPaused(bool bOn) { bShouldPerformFullTickWhenPaused = bOn ? 1 : 0; }
+	// 選んでいる町へ飛ぶ道のりの下見。選びが変わったときに作り直す。
+	const FEvsDevMapPreview& GetDevMapPreview() const;
 	AEvsPlayerController();
 	// コントローラーが外れたとき（仕様書 15.03.03、利用者の決定 2026-12-06）：押していた入力を離した扱いにし、
 	// 遊んでいる間ならメニューを開いてゲームを止め、知らせる。機器の抜き差しの知らせから呼ぶ（試験からも呼べる）。
@@ -257,6 +272,7 @@ public:
 	bool IsRotatingCamera() const { return SecondaryButton.IsDragging(); }
 	// マウスで決めた歩き（地面・敵・話す相手へ）の途中か。
 	bool HasMouseWalk() const { return MouseWalk != EMouseWalk::None; }
+	bool IsRunHeld() const;
 	// 号令の輪（DEC-293）。開いているなら、その真ん中（画面の点）。
 	bool GetRingCenter(FVector2D& OutCenter) const { OutCenter = RingCenter; return bRingOpen; }
 	// 輪で選んだあと、次の左クリックで指すもの（行き先・攻める敵）。
@@ -351,6 +367,9 @@ private:
 	void OnCursorUp();
 	void OnCursorDown();
 	void OnProgramPrev();
+	void OnReviewToggle();
+	void OnReviewMove(int32 Delta);
+	void OnReviewAnswer(EEvsReviewAnswer Answer);
 	void OnProgramNext();
 	bool IsBehaviorTabOpen() const;
 	bool IsPartyTabOpen() const;
@@ -496,6 +515,28 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> CursorUpAction;
 	UPROPERTY() TObjectPtr<UInputAction> CursorDownAction;
 	UPROPERTY() TObjectPtr<UInputAction> ProgramPrevAction;
+	// 窓での確認の画面（-EvsReview のときだけ働く）。F9 で開閉、F5・F6 で項目、F7 ○、F8 ×、F10 わからない。
+	UPROPERTY() TObjectPtr<UInputAction> ReviewToggleAction;
+	UPROPERTY() TObjectPtr<UInputAction> ReviewPrevAction;
+	UPROPERTY() TObjectPtr<UInputAction> ReviewNextAction;
+	UPROPERTY() TObjectPtr<UInputAction> ReviewOkAction;
+	UPROPERTY() TObjectPtr<UInputAction> ReviewNgAction;
+	UPROPERTY() TObjectPtr<UInputAction> ReviewUnsureAction;
+	FEvsReviewState Review;
+
+	// テスト用のミニマップ（M で開閉。UE5 の設定が入っているときだけ）。
+	FEvsDevMapState DevMap;
+	mutable FEvsDevMapPreview DevPreview;
+	UPROPERTY() TObjectPtr<UInputAction> DevMapToggleAction;
+	void OnDevMapToggle();
+	void FlyToDevMapTown();
+	void HandleDevMapClick(const FVector2D& At, float ViewW);
+	// テスト用メニューの命令（ボタンのクリック・ゲームパッド・キーで共通）。
+	void RunDevUiCommand(EEvsDevUiCommand Command);
+	// 左クリックがテスト用メニューのボタン（や、開いている地図の点）に当たったら true。
+	bool HandleDevUiClick();
+	// ゲームパッドで、テスト用メニューを開閉・操作する。使ったキーは true（ほかの操作へは渡さない）。
+	bool HandleDevUiPadKey(const FInputKeyEventArgs& Params);
 	UPROPERTY() TObjectPtr<UInputAction> ProgramNextAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddActionAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddIfAction;
@@ -702,6 +743,10 @@ public:
 	// 町の円（世界のレベルの町の目印。場面を組み立てるときに集める。試験は SetTravelTowns で渡す）。
 	void SetTravelTowns(const TArray<EvsTravel::FTownSite>& InTowns) { TravelTowns = InTowns; }
 	const TArray<EvsTravel::FTownSite>& GetTravelTowns() const { return TravelTowns; }
+	// テスト用のミニマップから、任意の町の位置へ風の笛で飛ぶ（m）。
+	bool FlyToPlace(const FVector2D& CenterM) { return BeginFlightAt(CenterM); }
+	// 飛ぶ前の下見：いまの位置から CenterM（m）へ飛ぶ道のりと、道のりに沿った地面の高さを作る（飛ばない）。
+	void PlanFlightAt(const FVector2D& CenterM, EvsTravel::FFlightPlan& OutPlan, TArray<double>& OutGroundZ) const;
 	// ダンジョンの範囲。場面を組み立てるとき仮の場面のダンジョン（SpawnDungeons）から集める。試験の場は SetTravelDungeons で差し替える。
 	void SetTravelDungeons(const TArray<EvsTravel::FDungeonSite>& InDungeons) { TravelDungeons = InDungeons; }
 	const TArray<EvsTravel::FDungeonSite>& GetTravelDungeons() const { return TravelDungeons; }
@@ -921,6 +966,8 @@ private:
 	void CaptureCompanionZOffsets(const FVector& Start);
 	// 空を飛ぶ（DEC-211）：道のりを作り、画面を「飛んでいる」にして（操作と戦闘を止める）、止まらない時計で進める。町が TravelTowns に無ければ false。
 	bool BeginFlight(FName TownId);
+	// 風の笛・フライの飛び先を、町の位置（m）で指定する（テスト用のミニマップも使う）。
+	bool BeginFlightAt(const FVector2D& CenterM);
 	// フライを唱える前の確かめ（同行中・覚えている・場所・MP）。唱えられれば、フライの定義・唱える人の単位 ID・いまの MP を返す。
 	bool PrepareFly(int32 CasterPersonId, FString& OutMessage, const FEvsSpellDef*& OutSpell, int32& OutUnitId, float& OutMp) const;
 	// 【仮】唱える人：同行中でフライを唱えられる人のうち、MP がいちばん多い人（同じなら名簿の先）。いなければ 0 と理由。

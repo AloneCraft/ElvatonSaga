@@ -833,6 +833,7 @@ namespace
 	// 変えられないキー：移動・マウス・メニューの操作と、メニューの中だけで使う編集のキー。
 	const TCHAR* GReservedKeys[] = {
 		TEXT("W"), TEXT("A"), TEXT("S"), TEXT("D"), TEXT("Tab"), TEXT("Escape"), TEXT("Enter"),
+		TEXT("LeftShift"), TEXT("RightShift"),	// 走る・仲間の選択を足す
 		TEXT("Up"), TEXT("Down"), TEXT("Left"), TEXT("Right"), TEXT("LeftMouseButton"), TEXT("RightMouseButton"),
 		TEXT("MouseX"), TEXT("MouseY"), TEXT("Mouse2D"), TEXT("MouseWheelAxis"), TEXT("MouseScrollUp"), TEXT("MouseScrollDown"),
 		TEXT("MiddleMouseButton"),	// 視点を戻す（仕様書 15.05.03）
@@ -4147,30 +4148,26 @@ EvsTravel::FFlightPlan EvsTravel::MakeFlightPlan(const FVector& StartCm, const F
 		const double Alpha = static_cast<double>(Step) / static_cast<double>(Steps);
 		HighestGround = FMath::Max(HighestGround, GroundZ(FMath::Lerp(StartCm.X, EndCm.X, Alpha), FMath::Lerp(StartCm.Y, EndCm.Y, Alpha)));
 	}
-	Plan.CruiseZCm = FMath::Max3(HighestGround, StartCm.Z, EndCm.Z) + FlightClearanceCm;
-	Plan.RiseSec = (Plan.CruiseZCm - StartCm.Z) / FlightRiseSpeedCmPerSec;
-	Plan.DescendSec = (Plan.CruiseZCm - EndCm.Z) / FlightDescendSpeedCmPerSec;
-	Plan.CruiseSec = FMath::Clamp(HorizontalCm / FlightCruiseSpeedCmPerSec, FlightMinCruiseSec, FlightMaxCruiseSec);
+	Plan.CruiseZCm = FMath::Max(FMath::Max3(HighestGround, StartCm.Z, EndCm.Z) + FlightClearanceCm, FMath::Max(StartCm.Z, EndCm.Z) + FlightMinApexCm);
+	Plan.CruiseSec = FlightSec;
 	return Plan;
 }
 
 FVector EvsTravel::FlightPosition(const FFlightPlan& Plan, double ElapsedSec)
 {
-	double T = FMath::Clamp(ElapsedSec, 0.0, Plan.TotalSec());
-	if (T <= Plan.RiseSec)
+	if (Plan.TotalSec() <= 0.0)
 	{
-		const double Alpha = Plan.RiseSec > 0.0 ? T / Plan.RiseSec : 1.0;
-		return FVector(Plan.StartCm.X, Plan.StartCm.Y, FMath::Lerp(Plan.StartCm.Z, Plan.CruiseZCm, Alpha));
+		return Plan.EndCm;
 	}
-	T -= Plan.RiseSec;
-	if (T <= Plan.CruiseSec)
-	{
-		const double Alpha = Plan.CruiseSec > 0.0 ? T / Plan.CruiseSec : 1.0;
-		return FVector(FMath::Lerp(Plan.StartCm.X, Plan.EndCm.X, Alpha), FMath::Lerp(Plan.StartCm.Y, Plan.EndCm.Y, Alpha), Plan.CruiseZCm);
-	}
-	T -= Plan.CruiseSec;
-	const double Alpha = Plan.DescendSec > 0.0 ? FMath::Clamp(T / Plan.DescendSec, 0.0, 1.0) : 1.0;
-	return FVector(Plan.EndCm.X, Plan.EndCm.Y, FMath::Lerp(Plan.CruiseZCm, Plan.EndCm.Z, Alpha));
+	const double Alpha = FMath::Clamp(ElapsedSec / Plan.TotalSec(), 0.0, 1.0);
+	// 進んだ割合：始めは止まっていて、ゆっくり加速し、中ほど（頂点）で最高速になり、ゆっくり減って、着くとき止まる。
+	// 速さの形は 1 - cos(2πAlpha)。割合 = Alpha - sin(2πAlpha) / 2π。
+	const double Progress = Alpha - FMath::Sin(2.0 * UE_DOUBLE_PI * Alpha) / (2.0 * UE_DOUBLE_PI);
+	// 高さは、始めと終わりを結ぶ直線から、頂点（Progress = 0.5）まで放物線で持ち上げる。割合で決めるので、上がり始めと降り終わりは速さ 0。
+	const double BaseZ = FMath::Lerp(Plan.StartCm.Z, Plan.EndCm.Z, Progress);
+	const double MidZ = (Plan.StartCm.Z + Plan.EndCm.Z) * 0.5;
+	const double ArcZ = 4.0 * (Plan.CruiseZCm - MidZ) * Progress * (1.0 - Progress);
+	return FVector(FMath::Lerp(Plan.StartCm.X, Plan.EndCm.X, Progress), FMath::Lerp(Plan.StartCm.Y, Plan.EndCm.Y, Progress), BaseZ + ArcZ);
 }
 
 bool EvsTravel::FlyLearned(const TArray<FName>& Flags)

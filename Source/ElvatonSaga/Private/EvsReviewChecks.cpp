@@ -1,6 +1,7 @@
 // 窓での確認の一覧（開発用）。手での確認（仕様書/実装仕様/手での確認.md）の「未」の項目を、遊びの中で一つずつ見られるようにする。
 // 座標は cm。座標が無い項目は矢印を出さない（場所は地図で探す）。配る版には出さない（-EvsReview のときだけ使う）。
 #include "EvsReviewChecks.h"
+#include "EvsReviewSettings.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -53,14 +54,14 @@ const TArray<FEvsReviewItem>& EvsReviewChecks::Items()
 
 bool EvsReviewChecks::IsEnabled()
 {
-	return FParse::Param(FCommandLine::Get(), TEXT("EvsReview"));
+	// 引数（-EvsReview）か、UE5 の「プロジェクトの設定」の切り替えのどちらかで入る。
+	return FParse::Param(FCommandLine::Get(), TEXT("EvsReview")) || GetDefault<UEvsReviewSettings>()->bEnableReviewChecks;
 }
 
 float EvsReviewChecks::MoveSpeedScale()
 {
-	// 起動の引数は変わらないので、一度だけ調べる（毎フレームの歩きで使うため）。
-	static const float Scale = IsEnabled() ? 4.f : 1.f;
-	return Scale;
+	// 設定はエディターの再生の途中でも変わるので、毎回調べる（調べる中身は小さい）。
+	return IsEnabled() ? 4.f : 1.f;
 }
 
 FString EvsReviewChecks::AnswerWord(EEvsReviewAnswer Answer)

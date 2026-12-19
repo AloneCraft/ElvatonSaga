@@ -103,53 +103,90 @@ bool FEvsTvlRulesTest::RunTest(const FString& Parameters)
 	const FVector Start(0.0, 0.0, 0.0);
 	const FVector End(100000.0, 0.0, 0.0);
 	const FFlightPlan Plan = MakeFlightPlan(Start, End, Hill);
-	TestTrue(TEXT("進む高さは、道のりでいちばん高い地面（丘 8000）より、決めた余裕の分だけ上"), FMath::IsNearlyEqual(Plan.CruiseZCm, 8000.0 + FlightClearanceCm, 1.0));
-	TestTrue(TEXT("上がる・進む・降りるの時間が、速さの決まりどおり"), FMath::IsNearlyEqual(Plan.RiseSec, Plan.CruiseZCm / FlightRiseSpeedCmPerSec, 0.001)
-		&& FMath::IsNearlyEqual(Plan.DescendSec, Plan.CruiseZCm / FlightDescendSpeedCmPerSec, 0.001)
-		&& FMath::IsNearlyEqual(Plan.CruiseSec, 100000.0 / FlightCruiseSpeedCmPerSec, 0.001));
+	TestTrue(TEXT("進む高さは、道のりでいちばん高い地面（丘 8000）より、決めた余裕の分だけ上"), FMath::IsNearlyEqual(Plan.CruiseZCm, FMath::Max(8000.0 + FlightClearanceCm, FlightMinApexCm), 1.0));
+	TestTrue(TEXT("飛ぶ時間は、距離によらず 6 秒（弾道は 1 本の放物線）"), FMath::IsNearlyEqual(Plan.CruiseSec, 6.0, 0.0001) && FMath::IsNearlyEqual(Plan.TotalSec(), FlightSec, 0.0001));
 	TestTrue(TEXT("始めは始めの位置、全体の時間より後は終わりの位置、0 より前も始め"), FlightPosition(Plan, 0.0).Equals(Start, 0.5) && FlightPosition(Plan, Plan.TotalSec()).Equals(End, 0.5)
 		&& FlightPosition(Plan, Plan.TotalSec() + 100.0).Equals(End, 0.5) && FlightPosition(Plan, -5.0).Equals(Start, 0.5));
-	TestTrue(TEXT("上がり終わりは、始めの真上"), FlightPosition(Plan, Plan.RiseSec).Equals(FVector(0.0, 0.0, Plan.CruiseZCm), 0.5));
-	TestTrue(TEXT("進み終わりは、終わりの真上"), FlightPosition(Plan, Plan.RiseSec + Plan.CruiseSec).Equals(FVector(End.X, End.Y, Plan.CruiseZCm), 0.5));
+	TestTrue(TEXT("頂点（途中）の高さは、計画の頂点の高さ（丘 8000 の 10m 上と、始めの 100m 上の高い方）"), FMath::IsNearlyEqual(FlightPosition(Plan, Plan.TotalSec() * 0.5).Z, Plan.CruiseZCm, 1.0));
 	{
-		bool bOrdered = true;			// 上がる間は動かず、降りる間も動かない
-		bool bAbove = true;				// 丘の上でも地形より上
+		bool bAbove = true;				// 丘の上でも地形より上（丘を突き抜けない）
 		bool bXMonotonic = true;
 		double PreviousX = -1.0;
-		double PreviousRiseZ = -1.0;
 		const int32 Samples = 400;
 		for (int32 Index = 0; Index <= Samples; ++Index)
 		{
 			const double T = Plan.TotalSec() * static_cast<double>(Index) / static_cast<double>(Samples);
 			const FVector P = FlightPosition(Plan, T);
 			bAbove = bAbove && P.Z >= Hill(P.X, P.Y) - 0.01;
-			if (T > Plan.RiseSec && T < Plan.RiseSec + Plan.CruiseSec)
-			{
-				bAbove = bAbove && P.Z > Hill(P.X, P.Y);	// 進んでいる間は、地面よりはっきり上
-			}
 			bXMonotonic = bXMonotonic && P.X >= PreviousX - 0.01;
 			PreviousX = P.X;
-			if (T < Plan.RiseSec)
-			{
-				bOrdered = bOrdered && FMath::IsNearlyZero(P.X, 0.5) && P.Z >= PreviousRiseZ - 0.01;
-				PreviousRiseZ = P.Z;
-			}
-			else if (T > Plan.RiseSec + Plan.CruiseSec)
-			{
-				bOrdered = bOrdered && FMath::IsNearlyEqual(P.X, End.X, 0.5);
-			}
 		}
-		TestTrue(TEXT("上がっている間は、水平に動かず高さだけが増える。降りている間は、終わりの真上"), bOrdered);
 		TestTrue(TEXT("飛んでいる間の高さは、その位置の地形より上（丘を突き抜けない）"), bAbove);
 		TestTrue(TEXT("水平には、行き先の方へ戻らず進む"), bXMonotonic);
+		// 水平の速さは、頂点（中央）でいちばん速く、始めと終わりで遅い。
+		const double Step = Plan.TotalSec() * 0.01;
+		const double SpeedAtStart = FVector2D::Distance(FVector2D(FlightPosition(Plan, 0.0)), FVector2D(FlightPosition(Plan, Step)));
+		const double SpeedAtApex = FVector2D::Distance(FVector2D(FlightPosition(Plan, Plan.TotalSec() * 0.5)), FVector2D(FlightPosition(Plan, Plan.TotalSec() * 0.5 + Step)));
+		TestTrue(TEXT("水平の速さは頂点でいちばん速く、始めは遅い"), SpeedAtApex > SpeedAtStart * 2.0);
 	}
-	TestTrue(TEXT("近い町でも、進む時間は下限（瞬間移動にしない）"), MakeFlightPlan(Start, FVector(100.0, 0.0, 0.0), Hill).CruiseSec >= FlightMinCruiseSec);
-	TestTrue(TEXT("遠い町でも、進む時間は上限まで"), MakeFlightPlan(Start, FVector(100000000.0, 0.0, 0.0), Hill).CruiseSec <= FlightMaxCruiseSec);
+	TestTrue(TEXT("近い町でも、遠い町でも、飛ぶ時間は 6 秒"), FMath::IsNearlyEqual(MakeFlightPlan(Start, FVector(100.0, 0.0, 0.0), Hill).CruiseSec, 6.0, 0.0001) && FMath::IsNearlyEqual(MakeFlightPlan(Start, FVector(100000000.0, 0.0, 0.0), Hill).CruiseSec, 6.0, 0.0001));
+	// 速さの形：始めは止まっていて、ゆっくり加速し、頂点（中ほど）で最高速、ゆっくり減って着くとき止まる。
+	{
+		const int32 Samples = 200;
+		const double Dt = Plan.TotalSec() / Samples;
+		double MaxSpeed = 0.0;
+		int32 MaxIndex = 0;
+		double FirstSpeed = 0.0;
+		double LastSpeed = 0.0;
+		bool bRisingSpeed = true;		// 頂点まで、速さは減らない
+		bool bFallingSpeed = true;		// 頂点から、速さは増えない
+		double Previous = -1.0;
+		for (int32 Index = 0; Index < Samples; ++Index)
+		{
+			const double Speed = FVector::Distance(FlightPosition(Plan, Index * Dt), FlightPosition(Plan, (Index + 1) * Dt)) / Dt;
+			if (Index == 0)
+			{
+				FirstSpeed = Speed;
+			}
+			LastSpeed = Speed;
+			if (Speed > MaxSpeed)
+			{
+				MaxSpeed = Speed;
+				MaxIndex = Index;
+			}
+			if (Previous >= 0.0)
+			{
+				if (Index < Samples / 2)
+				{
+					bRisingSpeed = bRisingSpeed && Speed >= Previous - 1.0;
+				}
+				else
+				{
+					bFallingSpeed = bFallingSpeed && Speed <= Previous + 1.0;
+				}
+			}
+			Previous = Speed;
+		}
+		TestTrue(TEXT("速さは頂点（中ほど）で最高"), FMath::Abs(MaxIndex - Samples / 2) <= Samples / 20);
+		TestTrue(TEXT("始めはほぼ止まっている（最高速の 1% 未満）"), FirstSpeed < MaxSpeed * 0.01);
+		TestTrue(TEXT("着くときも、ほぼ止まっている（最高速の 1% 未満）"), LastSpeed < MaxSpeed * 0.01);
+		TestTrue(TEXT("頂点まで、速さは減らず（ゆっくり加速）、頂点からは増えない（ゆっくり降りる）"), bRisingSpeed && bFallingSpeed);
+	}
 	// 始めも終わりも高い所にいるとき（高台の町）も、地形より上を飛ぶ。
 	{
 		auto Plateau = [](double XCm, double YCm) { return 20000.0; };
 		const FFlightPlan High = MakeFlightPlan(FVector(0.0, 0.0, 20000.0), FVector(5000.0, 0.0, 20000.0), Plateau);
-		TestTrue(TEXT("高台でも、進む高さは地面より余裕の分だけ上"), FMath::IsNearlyEqual(High.CruiseZCm, 20000.0 + FlightClearanceCm, 1.0) && FlightPosition(High, High.RiseSec + 0.1).Z > 20000.0);
+		TestTrue(TEXT("高台でも、頂点は地面より余裕の分だけ上"), FMath::IsNearlyEqual(High.CruiseZCm, 20000.0 + FMath::Max(FlightClearanceCm, FlightMinApexCm), 1.0) && FlightPosition(High, High.TotalSec() * 0.5).Z > 20000.0);
+	}
+
+	// 行き先が今いる所と同じ（距離 0）でも、高く上がり、飛ぶ時間は下限以上（空を飛ぶ感じ）。
+	{
+		auto Flat = [](double XCm, double YCm) { return 0.0; };
+		const FFlightPlan Same = MakeFlightPlan(Start, Start, Flat);
+		TestTrue(TEXT("同じ所でも、頂点は始めの 100m 以上上"), Same.CruiseZCm >= Start.Z + FlightMinApexCm - 1.0);
+		TestTrue(TEXT("同じ所でも、飛ぶ時間は 6 秒"), FMath::IsNearlyEqual(Same.CruiseSec, 6.0, 0.0001));
+		const FVector Top = FlightPosition(Same, Same.TotalSec() * 0.5);
+		TestTrue(TEXT("同じ所では、真上へ上がって頂点に届き、水平には動かず、同じ所へ降りる"), FMath::IsNearlyEqual(Top.Z, Same.CruiseZCm, 1.0) && FVector2D(Top).IsNearlyZero(0.5) && FlightPosition(Same, Same.TotalSec()).Equals(Start, 0.5));
 	}
 
 	// 画面の行：保管所は 3 行、ギルドは 4 行。選びの画面は登録した町の数だけ。
@@ -298,8 +335,8 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	struct FTvlFlightLog
 	{
 		int32 Steps = 0;
-		bool bRiseWithoutMoving = false;	// 始めに、水平に動かず上がった
-		bool bReachedCruise = false;
+		bool bRiseWithoutMoving = false;	// 始めは、水平の道のりの 2% も進まず上がった（弾道の出だし）
+		bool bReachedCruise = false;		// 頂点（弾道の一番高い所）まで上がった
 		bool bCompanionsTogether = true;
 		double StartZ = 0.0;
 		double MinZ = 1.0e18;
@@ -318,9 +355,10 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 			Log.MinZ = FMath::Min(Log.MinZ, Leader.Z);
 			if (Log.Steps == 1)
 			{
-				Log.bRiseWithoutMoving = FVector2D::Distance(FVector2D(Leader.X, Leader.Y), FVector2D(Origin.X, Origin.Y)) < 1.0 && Leader.Z > Origin.Z;
+				const double HorizontalCm = FVector2D::Distance(FVector2D(Plan.StartCm.X, Plan.StartCm.Y), FVector2D(Plan.EndCm.X, Plan.EndCm.Y));
+					Log.bRiseWithoutMoving = FVector2D::Distance(FVector2D(Leader.X, Leader.Y), FVector2D(Origin.X, Origin.Y)) < 0.02 * HorizontalCm && Leader.Z > Origin.Z;
 			}
-			Log.bReachedCruise = Log.bReachedCruise || FMath::IsNearlyEqual(Leader.Z, Plan.CruiseZCm, 1.0);
+			Log.bReachedCruise = Log.bReachedCruise || Leader.Z > Plan.CruiseZCm - 100.0;
 			FVector Companion;
 			if (CompanionUnit != 0 && GameMode->IsFlying() && Units->GetUnitLocation(CompanionUnit, Companion))
 			{
@@ -450,8 +488,8 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("断られた笛は減らない"), Flutes(), 1);
 	const FTvlFlightLog Log1 = Fly(MageUnit);
 	TestTrue(TEXT("飛びきるまで複数の刻みがかかる（瞬間移動ではない）"), Log1.Steps >= 3);
-	TestTrue(TEXT("(b) 始めは、水平に動かず上へ上がる"), Log1.bRiseWithoutMoving);
-	TestTrue(TEXT("(b) 進む高さまで上がって、行き先の方へ進む"), Log1.bReachedCruise);
+	TestTrue(TEXT("(b) 始めは、ほとんど進まず上へ上がる（弾道の出だし）"), Log1.bRiseWithoutMoving);
+	TestTrue(TEXT("(b) 頂点（いちばん高い所）まで上がる"), Log1.bReachedCruise);
 	TestTrue(TEXT("(e) 飛んでいる間も、仲間は主人公のそばを一緒に飛ぶ"), Log1.bCompanionsTogether);
 	TestTrue(TEXT("飛びきると、画面は遊びへ戻り、ゲームが動き出す"), !GameMode->IsFlying() && Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame() && Flow->AllowsGameplayInput());
 	TestTrue(TEXT("(b) 主人公が記録した町 2 の中へ着く"), GameMode->GetCurrentTownId() == Towns[2] && TvlDistCm(Units->GetLeaderLocation(), FarCenters[2]) < 5000.0);
@@ -634,7 +672,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("行き先を選んで決めると飛び始める（%s）"), *Message), GameMode->ConfirmGuildMenu(Message) && GameMode->IsFlying() && Flow->GetState().Screen == EEvsScreen::Flying);
 	TestTrue(TEXT("MP が 20 減る"), Units->GetUnitMp(MageUnit, Mp, MaxMp) && FMath::IsNearlyEqual(Mp, MageMaxMp - 20.f));
 	const FTvlFlightLog Log2 = Fly(OtherUnit);
-	TestTrue(TEXT("上がって、進んで、降りる。仲間も一緒"), Log2.Steps >= 3 && Log2.bRiseWithoutMoving && Log2.bReachedCruise && Log2.bCompanionsTogether);
+	TestTrue(TEXT("弾道で、上がって頂点を越え、降りる。仲間も一緒"), Log2.Steps >= 3 && Log2.bRiseWithoutMoving && Log2.bReachedCruise && Log2.bCompanionsTogether);
 	TestTrue(TEXT("選んだ町 3 の中へ着き、遊びへ戻る"), GameMode->GetCurrentTownId() == Towns[3] && Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame());
 	FVector MageFlown = FVector::ZeroVector;
 	FVector OtherFlown = FVector::ZeroVector;

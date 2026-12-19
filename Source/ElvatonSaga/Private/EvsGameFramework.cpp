@@ -1,4 +1,5 @@
 #include "EvsGameFramework.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "EvsDungeonPlacement.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
@@ -866,6 +867,24 @@ void AEvsPlayerCharacter::SetCameraHeld(bool bHeld)
 	bCameraResetting = false;
 }
 
+void AEvsPlayerCharacter::SetFlightView(bool bOn, float YawDeg)
+{
+	if (!CameraArm)
+	{
+		return;
+	}
+	bFlightView = bOn;
+	CameraArm->PrimaryComponentTick.bTickEvenWhenPaused = bOn;
+	if (bOn)
+	{
+		CameraArm->TargetArmLength = EvsCamera::FlightArmCm;
+		if (Controller)
+		{
+			Controller->SetControlRotation(FRotator(EvsCamera::FlightPitch, YawDeg, 0.f));
+		}
+	}
+}
+
 void AEvsPlayerCharacter::UpdateCamera(float DeltaSeconds)
 {
 	if (bCameraHeld)
@@ -897,7 +916,8 @@ void AEvsPlayerCharacter::UpdateCamera(float DeltaSeconds)
 	}
 	const FVector Pivot = CameraArm->GetComponentLocation();
 	const FRotator View = Controller ? Controller->GetControlRotation() : GetActorRotation();
-	const FVector End = Pivot - View.Vector() * DesiredArmCm;
+	const float WantArmCm = bFlightView ? EvsCamera::FlightArmCm : DesiredArmCm;
+	const FVector End = Pivot - View.Vector() * WantArmCm;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EvsCameraArm), false, this);
 	FHitResult Hit;
 	float Blocked = -1.f;
@@ -905,7 +925,7 @@ void AEvsPlayerCharacter::UpdateCamera(float DeltaSeconds)
 	{
 		Blocked = FMath::Max(0.f, Hit.Distance);
 	}
-	CameraArm->TargetArmLength = EvsCamera::NextArmLength(CameraArm->TargetArmLength, DesiredArmCm, Blocked, DeltaSeconds);
+	CameraArm->TargetArmLength = EvsCamera::NextArmLength(CameraArm->TargetArmLength, WantArmCm, Blocked, DeltaSeconds);
 }
 
 FVector2D AEvsPlayerCharacter::GetRecentMoveDirection() const
@@ -998,12 +1018,11 @@ void AEvsPlayerCharacter::KeepOutOfWater()
 void AEvsPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	// 足場の悪い所（ぬかるみ・岩場。GameData/footing_areas.json）では、歩く最大の速さが倍率だけ落ちる。出れば戻る。
-	// 主人公は 1 人なので、毎コマ位置から調べてよい（領域が無ければ倍率 1。ほかの速さの倍率はまだ無い。増えたら掛け合わせる）。
-	if (const UEvsUnitSubsystem* FootingUnits = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
-	{
-		GetCharacterMovement()->MaxWalkSpeed = BaseWalkSpeedCm * FootingUnits->GetFootingScaleAt(GetActorLocation());
-	}
+	// ぬかるみや岩場の足場倍率は、歩きと走りの両方に掛ける。
+	const AEvsPlayerController* Player = Cast<AEvsPlayerController>(GetController());
+	const float BaseSpeed = (Player && Player->IsRunHeld() ? BaseRunSpeedCm : BaseWalkSpeedCm) * EvsReviewChecks::MoveSpeedScale();
+	const UEvsUnitSubsystem* FootingUnits = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	GetCharacterMovement()->MaxWalkSpeed = BaseSpeed * (FootingUnits ? FootingUnits->GetFootingScaleAt(GetActorLocation()) : 1.f);
 	KeepOutOfWater();
 	UpdateCamera(DeltaSeconds);
 	TryBumpAttack();
@@ -1160,6 +1179,13 @@ void AEvsPlayerController::EnsureInputObjects()
 	CursorDownAction = MakeAction(TEXT("IA_CursorDown"), EInputActionValueType::Boolean, true);
 	ProgramPrevAction = MakeAction(TEXT("IA_ProgramPrev"), EInputActionValueType::Boolean, true);
 	ProgramNextAction = MakeAction(TEXT("IA_ProgramNext"), EInputActionValueType::Boolean, true);
+	ReviewToggleAction = MakeAction(TEXT("IA_ReviewToggle"), EInputActionValueType::Boolean, true);
+	DevMapToggleAction = MakeAction(TEXT("IA_DevMapToggle"), EInputActionValueType::Boolean, true);
+	ReviewPrevAction = MakeAction(TEXT("IA_ReviewPrev"), EInputActionValueType::Boolean, true);
+	ReviewNextAction = MakeAction(TEXT("IA_ReviewNext"), EInputActionValueType::Boolean, true);
+	ReviewOkAction = MakeAction(TEXT("IA_ReviewOk"), EInputActionValueType::Boolean, true);
+	ReviewNgAction = MakeAction(TEXT("IA_ReviewNg"), EInputActionValueType::Boolean, true);
+	ReviewUnsureAction = MakeAction(TEXT("IA_ReviewUnsure"), EInputActionValueType::Boolean, true);
 	// 行動ブロックの編集。ゲームを止めている間に使うので、止まっていても受ける。
 	BehaviorAddActionAction = MakeAction(TEXT("IA_BehaviorAddAction"), EInputActionValueType::Boolean, true);
 	BehaviorAddIfAction = MakeAction(TEXT("IA_BehaviorAddIf"), EInputActionValueType::Boolean, true);
@@ -1244,6 +1270,13 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(CursorDownAction, EKeys::Down);
 	MappingContext->MapKey(ProgramPrevAction, EKeys::LeftBracket);
 	MappingContext->MapKey(ProgramNextAction, EKeys::RightBracket);
+	MappingContext->MapKey(ReviewToggleAction, EKeys::F9);
+	MappingContext->MapKey(DevMapToggleAction, EKeys::M);	// テスト用のミニマップ（F11・F4 はエディターのキーとぶつかるので、M にした）
+	MappingContext->MapKey(ReviewPrevAction, EKeys::F5);
+	MappingContext->MapKey(ReviewNextAction, EKeys::F6);
+	MappingContext->MapKey(ReviewOkAction, EKeys::F7);
+	MappingContext->MapKey(ReviewNgAction, EKeys::F8);
+	MappingContext->MapKey(ReviewUnsureAction, EKeys::F10);
 	MappingContext->MapKey(BehaviorAddActionAction, EKeys::N);
 	MappingContext->MapKey(BehaviorAddIfAction, EKeys::F);
 	MappingContext->MapKey(BehaviorRemoveAction, EKeys::Delete);
@@ -1366,6 +1399,10 @@ void AEvsPlayerController::ApplyKeySettings()
 
 bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (HandleDevUiPadKey(Params))
+	{
+		return true;	// テスト用メニューのゲームパッド操作
+	}
 	// キーの割り当ての待ち（DEC-188）：次に押されたキーを、選んだ操作へ割り当てる。Esc でやめる。
 	if (bCapturingKey && Params.Event == IE_Pressed && !Params.Key.IsAnalog())
 	{
@@ -1829,6 +1866,13 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(CursorDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnCursorDown);
 	Input->BindAction(ProgramPrevAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnProgramPrev);
 	Input->BindAction(ProgramNextAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnProgramNext);
+	Input->BindAction(ReviewToggleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnReviewToggle);
+	Input->BindAction(DevMapToggleAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnDevMapToggle);
+	Input->BindAction(ReviewPrevAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnReviewMove, -1);
+	Input->BindAction(ReviewNextAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnReviewMove, 1);
+	Input->BindAction(ReviewOkAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnReviewAnswer, EEvsReviewAnswer::Ok);
+	Input->BindAction(ReviewNgAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnReviewAnswer, EEvsReviewAnswer::Ng);
+	Input->BindAction(ReviewUnsureAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnReviewAnswer, EEvsReviewAnswer::Unsure);
 	Input->BindAction(BehaviorAddActionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorAddAction);
 	Input->BindAction(BehaviorAddIfAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorAddIf);
 	Input->BindAction(BehaviorRemoveAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorRemove);
@@ -1947,6 +1991,12 @@ void AEvsPlayerController::Notify(const FString& Message) const
 	{
 		Notice->Post(Message);
 	}
+}
+
+bool AEvsPlayerController::IsRunHeld() const
+{
+	return CanUseGameplayInput() && !HasMouseWalk() &&
+		(IsShiftDown() || IsInputKeyDown(EKeys::Gamepad_LeftThumbstick));
 }
 
 void AEvsPlayerController::OnMove(const FInputActionValue& Value)
@@ -2503,6 +2553,10 @@ EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32
 
 void AEvsPlayerController::OnPrimaryDown()
 {
+	if (HandleDevUiClick())
+	{
+		return;	// テスト用メニューのボタンか、開いている地図の点を押した（歩く・攻撃はしない）
+	}
 	if (!IsFreePlay())
 	{
 		return;	// 画面と戦闘のコマンドの窓のクリックは、画面の側が受ける（DEC-191）
@@ -3657,6 +3711,271 @@ void AEvsPlayerController::OnCursorDown()
 	{
 		Party->MoveItemCursor(1, OwnedItemCount());
 	}
+}
+
+void AEvsPlayerController::OnReviewToggle()
+{
+	if (!EvsReviewChecks::IsEnabled())
+	{
+		return;
+	}
+	DevMap.bOpen = false;	// 同時には開かない
+	Review.Toggle();
+}
+
+void AEvsPlayerController::OnDevMapToggle()
+{
+	if (!EvsReviewChecks::IsEnabled())
+	{
+		return;
+	}
+	if (!DevMap.bOpen)
+	{
+		Review.bOpen = false;	// 同時には開かない
+		DevMap.Index = 0;
+		DevPreview.Index = -1;
+	}
+	DevMap.Toggle();
+}
+
+void AEvsPlayerController::HandleDevMapClick(const FVector2D& At, float ViewW)
+{
+	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	if (!GameMode)
+	{
+		return;
+	}
+	const TArray<EvsTravel::FTownSite>& Towns = GameMode->GetTravelTowns();
+	if (Towns.Num() == 0)
+	{
+		return;
+	}
+	const FVector2D MapOrigin = EvsDevMapLayout::MapOrigin(ViewW);
+	const EvsDevMapLayout::FBounds Bounds = EvsDevMapLayout::BoundsOf(Towns);
+	// 近い点（18 ピクセル以内）を選ぶ。
+	int32 Best = INDEX_NONE;
+	double BestDist2 = 18.0 * 18.0;
+	for (int32 Index = 0; Index < Towns.Num(); ++Index)
+	{
+		const double Dist2 = FVector2D::DistSquared(EvsDevMapLayout::ToMap(Towns[Index].Center, Bounds, MapOrigin), At);
+		if (Dist2 < BestDist2)
+		{
+			BestDist2 = Dist2;
+			Best = Index;
+		}
+	}
+	if (Best == INDEX_NONE)
+	{
+		return;
+	}
+	if (Best == DevMap.Index)
+	{
+		FlyToDevMapTown();	// 選んでいる点をもう一度押すと飛ぶ
+	}
+	else
+	{
+		DevMap.Index = Best;
+	}
+}
+
+bool AEvsPlayerController::HandleDevUiClick()
+{
+	if (!EvsReviewChecks::IsEnabled())
+	{
+		return false;
+	}
+	const UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	const FIntPoint Size = Viewport && Viewport->Viewport ? Viewport->Viewport->GetSizeXY() : FIntPoint(1920, 1080);
+	const float Scale = FMath::Max(GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(Size), 0.01f);
+	const FVector2D View(Size.X / Scale, Size.Y / Scale);
+	FVector2D At = FVector2D::ZeroVector;
+	GetPointer(At);
+	At /= Scale;
+	const EEvsDevUiCommand Command = EvsDevUiLayout::HitTest(Review.bOpen, DevMap.bOpen, View, At);
+	if (Command != EEvsDevUiCommand::None)
+	{
+		RunDevUiCommand(Command);
+		return true;
+	}
+	if (DevMap.bOpen)
+	{
+		HandleDevMapClick(At, View.X);
+		return true;	// 地図が開いている間は、左クリックで歩かない
+	}
+	return false;
+}
+
+void AEvsPlayerController::RunDevUiCommand(EEvsDevUiCommand Command)
+{
+	if (!EvsReviewChecks::IsEnabled())
+	{
+		return;
+	}
+	switch (Command)
+	{
+	case EEvsDevUiCommand::OpenReview:
+		DevMap.bOpen = false;
+		Review.bOpen = true;
+		break;
+	case EEvsDevUiCommand::OpenMap:
+		Review.bOpen = false;
+		DevMap.bOpen = true;
+		DevMap.Index = 0;
+		DevPreview.Index = -1;	// 開くたびに、いまの位置から下見を作り直す
+		break;
+	case EEvsDevUiCommand::Prev:
+		OnReviewMove(-1);
+		break;
+	case EEvsDevUiCommand::Next:
+		OnReviewMove(1);
+		break;
+	case EEvsDevUiCommand::Ok:
+		OnReviewAnswer(EEvsReviewAnswer::Ok);	// 地図が開いているときは、飛ぶ
+		break;
+	case EEvsDevUiCommand::Ng:
+		OnReviewAnswer(EEvsReviewAnswer::Ng);
+		break;
+	case EEvsDevUiCommand::Unsure:
+		OnReviewAnswer(EEvsReviewAnswer::Unsure);
+		break;
+	case EEvsDevUiCommand::Close:
+		Review.bOpen = false;
+		DevMap.bOpen = false;
+		break;
+	default:
+		break;
+	}
+}
+
+bool AEvsPlayerController::HandleDevUiPadKey(const FInputKeyEventArgs& Params)
+{
+	if (!EvsReviewChecks::IsEnabled())
+	{
+		return false;
+	}
+	const bool bPressed = Params.Event == IE_Pressed;
+	if (Params.Key == EKeys::Gamepad_Special_Left)
+	{
+		// 戻るボタン：閉じている → ミニマップ → 窓での確認 → 閉じる、と順に切り替える。
+		if (bPressed)
+		{
+			RunDevUiCommand(DevMap.bOpen ? EEvsDevUiCommand::OpenReview : (Review.bOpen ? EEvsDevUiCommand::Close : EEvsDevUiCommand::OpenMap));
+		}
+		return true;
+	}
+	if (!Review.bOpen && !DevMap.bOpen)
+	{
+		return false;
+	}
+	// 開いている間は、十字キーの左右・A・X・Y・B をこのメニューが使う。
+	EEvsDevUiCommand Command = EEvsDevUiCommand::None;
+	if (Params.Key == EKeys::Gamepad_DPad_Left)
+	{
+		Command = EEvsDevUiCommand::Prev;
+	}
+	else if (Params.Key == EKeys::Gamepad_DPad_Right)
+	{
+		Command = EEvsDevUiCommand::Next;
+	}
+	else if (Params.Key == EKeys::Gamepad_FaceButton_Bottom)
+	{
+		Command = EEvsDevUiCommand::Ok;
+	}
+	else if (Params.Key == EKeys::Gamepad_FaceButton_Left)
+	{
+		Command = EEvsDevUiCommand::Ng;
+	}
+	else if (Params.Key == EKeys::Gamepad_FaceButton_Top)
+	{
+		Command = EEvsDevUiCommand::Unsure;
+	}
+	else if (Params.Key == EKeys::Gamepad_FaceButton_Right)
+	{
+		Command = EEvsDevUiCommand::Close;
+	}
+	if (Command == EEvsDevUiCommand::None)
+	{
+		return false;
+	}
+	if (bPressed)
+	{
+		RunDevUiCommand(Command);
+	}
+	return true;
+}
+
+const FEvsDevMapPreview& AEvsPlayerController::GetDevMapPreview() const
+{
+	const AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	if (!GameMode || !GameMode->GetTravelTowns().IsValidIndex(DevMap.Index))
+	{
+		DevPreview.Index = -1;
+		return DevPreview;
+	}
+	if (DevPreview.Index != DevMap.Index)
+	{
+		DevPreview.Index = DevMap.Index;
+		GameMode->PlanFlightAt(GameMode->GetTravelTowns()[DevMap.Index].Center, DevPreview.Plan, DevPreview.GroundZ);
+	}
+	return DevPreview;
+}
+
+void AEvsPlayerController::FlyToDevMapTown()
+{
+	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	if (!GameMode || !GameMode->GetTravelTowns().IsValidIndex(DevMap.Index))
+	{
+		Notify(TEXT("行き先の町が無い"));
+		return;
+	}
+	const EvsTravel::FTownSite& Town = GameMode->GetTravelTowns()[DevMap.Index];
+	const FVector PlayerCm = GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector;
+	const double DistanceM = FVector2D::Distance(FVector2D(PlayerCm.X, PlayerCm.Y) * 0.01, Town.Center);
+	if (!GameMode->FlyToPlace(Town.Center))
+	{
+		Notify(FString::Printf(TEXT("風の笛（テスト）：「%s」へは いま飛べない"), *Town.Name));
+		return;
+	}
+	DevMap.bOpen = false;
+	// 進む速さに、上がる・降りるの分を足した、およその秒数。
+	const double Seconds = EvsTravel::FlightSec;
+	Notify(FString::Printf(TEXT("風の笛（テスト）：「%s」へ 飛んでいく（約 %.1f km、%d 秒）"), *Town.Name, DistanceM / 1000.0, FMath::RoundToInt(Seconds)));
+}
+
+void AEvsPlayerController::OnReviewMove(int32 Delta)
+{
+	if (DevMap.bOpen && EvsReviewChecks::IsEnabled())
+	{
+		if (AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr)
+		{
+			DevMap.Move(Delta, GameMode->GetTravelTowns().Num());
+		}
+		return;
+	}
+	if (Review.bOpen && EvsReviewChecks::IsEnabled())
+	{
+		Review.Move(Delta);
+	}
+}
+
+void AEvsPlayerController::OnReviewAnswer(EEvsReviewAnswer Answer)
+{
+	if (DevMap.bOpen && EvsReviewChecks::IsEnabled())
+	{
+		// ミニマップが開いているときは、F7 で行き先へ飛ぶ（ほかの答えは使わない）。
+		if (Answer == EEvsReviewAnswer::Ok)
+		{
+			FlyToDevMapTown();
+		}
+		return;
+	}
+	if (!Review.bOpen || !EvsReviewChecks::IsEnabled())
+	{
+		return;
+	}
+	Review.SetAnswer(Answer);
+	const bool bSaved = EvsReviewChecks::SaveAnswers(EvsReviewChecks::DefaultAnswersPath(), Review.Answers);
+	Notify(bSaved ? FString::Printf(TEXT("%s の答えを保存しました"), Review.Current().Id) : TEXT("答えを書けませんでした（Work/Review を確かめてください）"));
 }
 
 void AEvsPlayerController::OnProgramPrev()
@@ -6641,11 +6960,39 @@ bool AEvsGameMode::RegisterFlyAtVault(FName VaultId, FString& OutMessage)
 
 bool AEvsGameMode::BeginFlight(FName TownId)
 {
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
+	return Town && BeginFlightAt(Town->Center);
+}
+
+void AEvsGameMode::PlanFlightAt(const FVector2D& CenterM, EvsTravel::FFlightPlan& OutPlan, TArray<double>& OutGroundZ) const
+{
+	UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	OutGroundZ.Reset();
+	if (!Units)
+	{
+		OutPlan = EvsTravel::FFlightPlan();
+		return;
+	}
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	const FVector Start = Units->GetLeaderLocation();
+	auto GroundZ = [Ground, &Start](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : Start.Z; };
+	const FVector End(CenterM.X * 100.0, CenterM.Y * 100.0, GroundZ(CenterM.X * 100.0, CenterM.Y * 100.0));
+	OutPlan = EvsTravel::MakeFlightPlan(Start, End, GroundZ);
+	constexpr int32 Samples = 64;
+	for (int32 Index = 0; Index <= Samples; ++Index)
+	{
+		const double Alpha = static_cast<double>(Index) / static_cast<double>(Samples);
+		OutGroundZ.Add(GroundZ(FMath::Lerp(Start.X, End.X, Alpha), FMath::Lerp(Start.Y, End.Y, Alpha)));
+	}
+}
+
+bool AEvsGameMode::BeginFlightAt(const FVector2D& CenterM)
+{
 	UWorld* World = GetWorld();
 	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
 	UEvsScreenFlowSubsystem* Flow = World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
-	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
-	if (!Units || !Flow || !Town || bFlying)
+	if (!Units || !Flow || bFlying)
 	{
 		return false;
 	}
@@ -6658,7 +7005,7 @@ bool AEvsGameMode::BeginFlight(FName TownId)
 	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
 	const FVector Start = Units->GetLeaderLocation();
 	auto GroundZ = [Ground, &Start](double XCm, double YCm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(XCm, YCm) : Start.Z; };
-	const FVector End(Town->Center.X * 100.0, Town->Center.Y * 100.0, GroundZ(Town->Center.X * 100.0, Town->Center.Y * 100.0));
+	const FVector End(CenterM.X * 100.0, CenterM.Y * 100.0, GroundZ(CenterM.X * 100.0, CenterM.Y * 100.0));
 	FlightPlan = EvsTravel::MakeFlightPlan(Start, End, GroundZ);
 	CaptureCompanionZOffsets(Start);
 	if (Screen == EEvsScreen::Menu)
@@ -6675,6 +7022,19 @@ bool AEvsGameMode::BeginFlight(FName TownId)
 	}
 	bFlying = true;
 	FlightElapsedSec = 0.0;
+	{
+		const FVector Heading = End - Start;
+		const bool bHasHeading = FVector2D(Heading).Size() > 100.0;	// 同じ所へ飛ぶときは、向きを変えない
+		const float HeadingYaw = FMath::RadiansToDegrees(FMath::Atan2(Heading.Y, Heading.X));
+		for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
+		{
+			It->SetFlightView(true, bHasHeading ? HeadingYaw : It->GetControlRotation().Yaw);
+		}
+		if (AEvsPlayerController* FlightPc = Cast<AEvsPlayerController>(World->GetFirstPlayerController()))
+		{
+			FlightPc->SetFullTickWhenPaused(true);
+		}
+	}
 	// 飛んでいる間はゲームを止める（世界の時計も止まる）ので、止まらない時計で進める。
 	FlightTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaSec)
 	{
@@ -6737,6 +7097,14 @@ void AEvsGameMode::EndFlight()
 	if (UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr)
 	{
 		Flow->CloseFlight();
+	}
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		It->SetFlightView(false, 0.f);
+	}
+	if (AEvsPlayerController* FlightPc = GetWorld() ? Cast<AEvsPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr)
+	{
+		FlightPc->SetFullTickWhenPaused(false);
 	}
 	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
 	{

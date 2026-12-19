@@ -3,6 +3,7 @@
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "EvsReviewChecks.h"
+#include "EvsDevMap.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -102,11 +103,58 @@ bool FEvsReviewStateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 高速移動の倍率は、-EvsReview の起動のときだけ 4 倍。試験の起動には付かないので 1 倍。
+// 高速移動の倍率は、確認モードのときだけ 4 倍。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsReviewMoveSpeedTest, "Evs.Game.Review.Checks.MoveSpeed", ReviewTestFlags)
 bool FEvsReviewMoveSpeedTest::RunTest(const FString& Parameters)
 {
-	TestEqual(TEXT("-EvsReview なしの歩く速さは 1 倍"), EvsReviewChecks::MoveSpeedScale(), 1.f);
+	// 設定（UE5 の「確認画面を出す」か -EvsReview）が無いときは 1 倍、あるときは 4 倍。
+	TestEqual(TEXT("歩く速さの倍率は、確認モードの有無と合う"), EvsReviewChecks::MoveSpeedScale(), EvsReviewChecks::IsEnabled() ? 4.f : 1.f);
+	return true;
+}
+
+// テスト用のミニマップの行き先は、端で回る。町が無いときは 0 のまま。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDevMapMoveTest, "Evs.Game.Review.DevMap.Move", ReviewTestFlags)
+bool FEvsDevMapMoveTest::RunTest(const FString& Parameters)
+{
+	FEvsDevMapState Map;
+	Map.Toggle();
+	TestTrue(TEXT("開くと開いている"), Map.bOpen);
+	Map.Move(1, 3);
+	TestEqual(TEXT("次へ"), Map.Index, 1);
+	Map.Move(1, 3);
+	Map.Move(1, 3);
+	TestEqual(TEXT("端を越えると先頭へ回る"), Map.Index, 0);
+	Map.Move(-1, 3);
+	TestEqual(TEXT("前へ戻ると末尾へ回る"), Map.Index, 2);
+	Map.Move(1, 0);
+	TestEqual(TEXT("町が無いと 0"), Map.Index, 0);
+	Map.Toggle();
+	TestFalse(TEXT("閉じると閉じている"), Map.bOpen);
+	return true;
+}
+
+// テスト用メニューのボタン：どちらも閉じていれば 2 つ、確認が開けば 6 つ、地図が開けば 4 つ。中心を押すとその命令になる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDevUiButtonsTest, "Evs.Game.Review.DevUi.Buttons", ReviewTestFlags)
+bool FEvsDevUiButtonsTest::RunTest(const FString& Parameters)
+{
+	const FVector2D View(1600.0, 900.0);
+	const TArray<FEvsDevUiButton> Closed = EvsDevUiLayout::Buttons(false, false, View);
+	TestEqual(TEXT("閉じているときは 2 つ"), Closed.Num(), 2);
+	TestEqual(TEXT("確認を開く"), EvsDevUiLayout::HitTest(false, false, View, Closed[0].Origin + Closed[0].Size * 0.5), EEvsDevUiCommand::OpenReview);
+	TestEqual(TEXT("ミニマップを開く"), EvsDevUiLayout::HitTest(false, false, View, Closed[1].Origin + Closed[1].Size * 0.5), EEvsDevUiCommand::OpenMap);
+	TestEqual(TEXT("ボタンの外は何も起きない"), EvsDevUiLayout::HitTest(false, false, View, FVector2D(5.0, 5.0)), EEvsDevUiCommand::None);
+	const TArray<FEvsDevUiButton> Review = EvsDevUiLayout::Buttons(true, false, View);
+	TestEqual(TEXT("確認が開いていれば 6 つ"), Review.Num(), 6);
+	TestEqual(TEXT("確認：最後は閉じる"), Review.Last().Command, EEvsDevUiCommand::Close);
+	const TArray<FEvsDevUiButton> Map = EvsDevUiLayout::Buttons(false, true, View);
+	TestEqual(TEXT("地図が開いていれば 4 つ"), Map.Num(), 4);
+	TestEqual(TEXT("地図：3 つ目は飛ぶ"), Map[2].Command, EEvsDevUiCommand::Ok);
+	bool bInside = true;
+	for (const FEvsDevUiButton& Button : Review)
+	{
+		bInside = bInside && Button.Origin.X >= 0.0 && Button.Origin.Y >= 0.0 && Button.Origin.X + Button.Size.X <= View.X && Button.Origin.Y + Button.Size.Y <= View.Y;
+	}
+	TestTrue(TEXT("ボタンは画面の中に収まる"), bInside);
 	return true;
 }
 

@@ -99,6 +99,8 @@ namespace EvsCamera
 	inline constexpr float PitchMax = 30.f;		// 上向き（見上げる）
 	inline constexpr float DefaultPitch = -17.f;	// 標準の高さ
 	inline constexpr float ResetSec = 0.3f;
+	inline constexpr float FlightArmCm = 3000.f;	// 風の笛・フライで飛ぶ間の、カメラの距離（30m。飛ぶ様子と下の地形が見える）
+	inline constexpr float FlightPitch = -20.f;		// 飛ぶ間のカメラの上下（少し見下ろす）
 	inline constexpr float ArmMinCm = 90.f;
 	inline constexpr float ArmMaxCm = 4000.f;
 	inline constexpr float ArmDefaultCm = ArmMinCm;
@@ -1061,28 +1063,23 @@ namespace EvsTravel
 	// 登録している町 OldTown を消して NewTown を登録する。OldTown が登録されていない・NewTown がもう登録されているときは何も変えず false。
 	ELVATONSAGA_API bool ReplaceFly(TArray<FName>& Flags, FName OldTown, FName NewTown);
 
-	// ---- 空を飛ぶ道のり（DEC-211）：上へ上がる → 行き先の方へ進む → 行き先の上で降りる。純粋な計算 ----
+	// ---- 空を飛ぶ道のり（DEC-211）：行き先へ弾道（放物線）を描いて 6 秒で飛ぶ。頂点は道のりでいちばん高い地面の 10m 上（最低 100m）。純粋な計算 ----
 	// 【仮】定数。原作の資料にも決定記録にも高さ・速さ・時間の決まりが無い。
-	inline constexpr double FlightClearanceCm = 3000.0;			// 道のりでいちばん高い地面より、これだけ上を飛ぶ（30m）
-	inline constexpr double FlightRiseSpeedCmPerSec = 4000.0;	// 上がる速さ（40m/秒）
-	inline constexpr double FlightCruiseSpeedCmPerSec = 25000.0;	// 進む速さ（250m/秒）
-	inline constexpr double FlightDescendSpeedCmPerSec = 4000.0;	// 降りる速さ（40m/秒）
-	inline constexpr double FlightMinCruiseSec = 1.0;			// 進む時間の下限・上限（近くても一瞬にしない。遠くても長く待たせない）
-	inline constexpr double FlightMaxCruiseSec = 12.0;
+	inline constexpr double FlightClearanceCm = 1000.0;			// 頂点は、道のりでいちばん高い地面より、これだけ上（10m）
+	inline constexpr double FlightMinApexCm = 10000.0;			// ただし頂点は、始めと終わりの高い方より最低これだけ上（100m）。近い所・同じ所でも、空を飛ぶ感じにする
+	inline constexpr double FlightSec = 6.0;					// 飛ぶ時間（秒）。距離によらず一定。ゆっくり加速し、頂点で最高速になり、ゆっくり降りる
 	inline constexpr double FlightSampleStepCm = 500.0;		// 地面の高さを調べる間隔（道のりに沿って）
 	struct FFlightPlan
 	{
 		FVector StartCm = FVector::ZeroVector;	// 足元の位置
 		FVector EndCm = FVector::ZeroVector;
-		double CruiseZCm = 0.0;					// 進むときの高さ
-		double RiseSec = 0.0;
-		double CruiseSec = 0.0;
-		double DescendSec = 0.0;
-		double TotalSec() const { return RiseSec + CruiseSec + DescendSec; }
+		double CruiseZCm = 0.0;					// 弾道の頂点の高さ
+		double CruiseSec = 0.0;					// 飛ぶ時間（始めから終わりまで）
+		double TotalSec() const { return CruiseSec; }
 	};
-	// 道のりを作る。GroundZ(XCm, YCm) は地面の高さ（cm）。始めと終わりを含め、直線に沿って調べた最も高い地面より上を進む。
+	// 道のりを作る。GroundZ(XCm, YCm) は地面の高さ（cm）。始めと終わりを含め、直線に沿って調べた最も高い地面の 10m 上を頂点にする。
 	ELVATONSAGA_API FFlightPlan MakeFlightPlan(const FVector& StartCm, const FVector& EndCm, TFunctionRef<double(double, double)> GroundZ);
-	// 始めから ElapsedSec 秒後の位置（足元）。0 より前は始め、全体の時間より後は終わり。
+	// 始めから ElapsedSec 秒後の位置（足元）。水平には一定の速さで進み、高さは放物線（頂点は途中）。0 より前は始め、全体の時間より後は終わり。
 	ELVATONSAGA_API FVector FlightPosition(const FFlightPlan& Plan, double ElapsedSec);
 
 	// フライの習得（原作の ROM どおり。区画 14 の $D95B：拾うとパーティー全体の印が立つ。職の制限は無い）。

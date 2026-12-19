@@ -36,7 +36,7 @@ private:
 		FVector LabelPosition = FVector::ZeroVector;
 		FString Label;
 	};
-	FGuideArrow GuideArrows[2];
+	FGuideArrow GuideArrows[3];	// 3 本目は窓での確認の項目の場所（-EvsReview のときだけ）
 	TWeakObjectPtr<AActor> GuideOwner;
 	void UpdateGuideArrows();
 

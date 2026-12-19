@@ -32,6 +32,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
+#include "EvsReviewChecks.h"
 
 namespace
 {
@@ -44,7 +45,8 @@ namespace
 
 	const FGuideDestination GuideDestinations[] = {
 		{ TEXT("ミレト"), FVector2D(-256100.0, 207800.0), FLinearColor(1.f, .68f, .20f) },
-		{ TEXT("ラゴンの坑道の入口"), FVector2D(-269200.0, 199200.0), FLinearColor(.30f, .84f, 1.f) }
+		{ TEXT("ラゴンの坑道の入口"), FVector2D(-269200.0, 199200.0), FLinearColor(.30f, .84f, 1.f) },
+		{ TEXT("確認"), FVector2D::ZeroVector, FLinearColor(.95f, .35f, .85f) }	// 3 本目は窓での確認の項目（UpdateGuideArrows で入れ替える）
 	};
 
 	UStaticMeshComponent* MakeGuidePart(AActor* Owner, UStaticMesh* Mesh, UMaterialInstanceDynamic* Material)
@@ -82,12 +84,10 @@ namespace
 void SEvsHudWidget::Construct(const FArguments& InArgs)
 {
 	OwnerHud = InArgs._OwnerHud;
-	// 窓はどれも原作の枠（黒地・白い縁・丸い角。EvsWindowFrame）。
+	// 画面の隅の常設表示も、開閉する窓と同じ二重枠を使う。
 	auto MakePanel = [](TSharedRef<SWidget> Content)
 	{
-		return SNew(SBorder)
-			.BorderImage(EvsWindowFrame::Brush())
-			.Padding(14.f)
+		return SNew(SEvsRetroWindow)
 			[
 				Content
 			];
@@ -160,7 +160,8 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 110.f)
 		[
 			SNew(SEvsTalkWindow)
-			.Visibility(this, &SEvsHudWidget::GetDialogueVisibility)
+			.WindowVisibility(this, &SEvsHudWidget::GetDialogueVisibility)
+			.Animate(true)
 			.Speaker(this, &SEvsHudWidget::GetDialogueSpeakerText)
 			.Text(this, &SEvsHudWidget::GetDialogueText)
 			.ArrowVisibility(this, &SEvsHudWidget::GetDialogueArrowVisibility)
@@ -168,10 +169,10 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		// 戦闘のコマンド（DEC-175・176）：左下に、原作の並びで出す。開いている間も時間は進む。
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 160.f)
 		[
-			SNew(SBorder)
-			.BorderImage(EvsWindowFrame::Brush())
-			.Padding(16.f)
-			.Visibility(this, &SEvsHudWidget::GetBattleCommandVisibility)
+			SNew(SEvsRetroWindow)
+			.Padding(FMargin(16.f))
+			.WindowVisibility(this, &SEvsHudWidget::GetBattleCommandVisibility)
+			.Animate(true)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
@@ -188,10 +189,10 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		// 店の一覧（DEC-181）：原作の店と同じく、所持金と、品・値段の並びを出す。開いている間はゲームが止まる。
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(16.f, 16.f, 80.f, 16.f)
 		[
-			SNew(SBorder)
-			.BorderImage(EvsWindowFrame::Brush())
-			.Padding(22.f)
-			.Visibility(this, &SEvsHudWidget::GetShopVisibility)
+			SNew(SEvsRetroWindow)
+			.Padding(FMargin(22.f))
+			.WindowVisibility(this, &SEvsHudWidget::GetShopVisibility)
+			.Animate(true)
 			[
 				SNew(SBox).MinDesiredWidth(420.f)
 				[
@@ -259,10 +260,10 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		// メニュー：中央に、項目の並びと、選んだ項目の中身を出す。
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
-			SNew(SBorder)
-			.BorderImage(EvsWindowFrame::Brush())
-			.Padding(24.f)
-			.Visibility(this, &SEvsHudWidget::GetMenuVisibility)
+			SNew(SEvsRetroWindow)
+			.Padding(FMargin(24.f))
+			.WindowVisibility(this, &SEvsHudWidget::GetMenuVisibility)
+			.Animate(true)
 			[
 				SNew(SBox).MinDesiredWidth(720.f).MinDesiredHeight(420.f)
 				[
@@ -493,6 +494,204 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 	// 号令の輪と、行き先・攻める敵の印（DEC-293）。ほかの表示より上に描く。
 	const int32 Top = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId + 3, InWidgetStyle, bParentEnabled);
 	const AEvsPlayerController* EvsPc = Cast<AEvsPlayerController>(Controller);
+	// 窓での確認の画面（UE5 の設定か -EvsReview のときだけ。上のボタンか、ゲームパッドの戻るボタンで開閉）。文字は行ごとに描く。
+	if (EvsPc && bPlaying && EvsPc->GetReview().bOpen)
+	{
+		const FEvsReviewState& Review = EvsPc->GetReview();
+		const FEvsReviewItem& Item = Review.Current();
+		const EEvsReviewAnswer Given = Review.Answers.Contains(FString(Item.Id)) ? Review.Answers[FString(Item.Id)] : EEvsReviewAnswer::None;
+		TArray<FString> Lines;
+		Lines.Add(FString::Printf(TEXT("窓での確認 %s（%d / %d）  %s"), Item.Id, Review.Index + 1, EvsReviewChecks::Items().Num(), Item.Title));
+		FString Rest = Item.Question;
+		while (!Rest.IsEmpty())
+		{
+			Lines.Add(Rest.Left(30));
+			Rest = Rest.Mid(30);
+		}
+		const TCHAR* GivenText = Given == EEvsReviewAnswer::Ok ? TEXT("○ これでよい") : Given == EEvsReviewAnswer::Ng ? TEXT("× 直してほしい") : Given == EEvsReviewAnswer::Unsure ? TEXT("わからない") : TEXT("まだ答えていません");
+		Lines.Add(FString::Printf(TEXT("いまの答え：%s"), GivenText));
+		Lines.Add(Item.bHasPosition ? TEXT("矢印：場所を指しています（ガイドの矢印）") : TEXT("矢印：この項目は場所の印がありません（地図で探す）"));
+		Lines.Add(TEXT("下のボタンをクリック。ゲームパッドは 十字の左右で前後・A ○・X ×・Y わからない・B 閉じる"));
+		const float LineH = 22.f;
+		const float Width = 760.f;
+		const FVector2D Origin(24.f, 24.f);
+		const FVector2D Size(Width, LineH * Lines.Num() + 16.f);
+		FSlateDrawElement::MakeBox(OutDrawElements, Top + 1,
+			AllottedGeometry.ToPaintGeometry(Size, FSlateLayoutTransform(Origin)),
+			FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.05f, 0.05f, 0.08f, 0.88f));
+		for (int32 Row = 0; Row < Lines.Num(); ++Row)
+		{
+			FSlateDrawElement::MakeText(OutDrawElements, Top + 2,
+				AllottedGeometry.ToPaintGeometry(FVector2D(Width - 16.f, LineH), FSlateLayoutTransform(Origin + FVector2D(8.f, 8.f + Row * LineH))),
+				Lines[Row], HudFont(16), ESlateDrawEffect::None, FLinearColor::White);
+		}
+	}
+	// テスト用のミニマップ（UE5 の設定が入っているときだけ。M で開閉、点のクリックか F5・F6 で行き先、F7 で風の笛の演出で飛ぶ）。
+	if (EvsPc && bPlaying && EvsPc->GetDevMap().bOpen && World)
+	{
+		const AEvsGameMode* MapMode = World->GetAuthGameMode<AEvsGameMode>();
+		const TArray<EvsTravel::FTownSite>* Towns = MapMode ? &MapMode->GetTravelTowns() : nullptr;
+		if (!Towns || Towns->Num() == 0)
+		{
+			// 町が 1 つも無いレベル（Entry など）では地図を描けない。理由を見せる。
+			const FVector2D Origin = EvsDevMapLayout::PanelOrigin(AllottedGeometry.GetLocalSize().X);
+			const FVector2D PanelSize(EvsDevMapLayout::PanelW, 3.f * EvsDevMapLayout::LineH + 16.f);
+			FSlateDrawElement::MakeBox(OutDrawElements, Top + 1,
+				AllottedGeometry.ToPaintGeometry(PanelSize, FSlateLayoutTransform(Origin)),
+				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.05f, 0.05f, 0.08f, 0.88f));
+			const TArray<FString> NoTownLines = {
+				TEXT("テスト用ミニマップ"),
+				TEXT("このレベルには町のデータがありません。"),
+				TEXT("コンテンツ → Evs → Maps の L_EvsWorld_W1 を開いて再生してください。"),
+			};
+			for (int32 Row = 0; Row < NoTownLines.Num(); ++Row)
+			{
+				FSlateDrawElement::MakeText(OutDrawElements, Top + 2,
+					AllottedGeometry.ToPaintGeometry(FVector2D(EvsDevMapLayout::PanelW - 16.f, EvsDevMapLayout::LineH), FSlateLayoutTransform(Origin + FVector2D(8.f, 8.f + Row * EvsDevMapLayout::LineH))),
+					NoTownLines[Row], HudFont(16), ESlateDrawEffect::None, FLinearColor::White);
+			}
+		}
+		else
+		{
+			namespace L = EvsDevMapLayout;
+			const FEvsDevMapState& Map = EvsPc->GetDevMap();
+			const L::FBounds Bounds = L::BoundsOf(*Towns);
+			const float ViewW = AllottedGeometry.GetLocalSize().X;
+			const FVector2D Origin = L::PanelOrigin(ViewW);
+			const FVector2D MapOrigin = L::MapOrigin(ViewW);
+			const FVector2D PanelSize(L::PanelW, 2.f * L::LineH + L::MapH + 2.f * L::LineH + 40.f + L::ProfileH + 2.f * L::LineH + 16.f);
+			FSlateDrawElement::MakeBox(OutDrawElements, Top + 1,
+				AllottedGeometry.ToPaintGeometry(PanelSize, FSlateLayoutTransform(Origin)),
+				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.05f, 0.05f, 0.08f, 0.88f));
+			FSlateDrawElement::MakeBox(OutDrawElements, Top + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2D(L::MapW + 2.f, L::MapH + 2.f), FSlateLayoutTransform(MapOrigin - FVector2D(1.f, 1.f))),
+				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.2f, 0.22f, 0.26f, 1.f));
+			for (int32 Index = 0; Index < Towns->Num(); ++Index)
+			{
+				const bool bSelected = Index == Map.Index;
+				const float Size = bSelected ? 12.f : 6.f;
+				const FVector2D P = L::ToMap((*Towns)[Index].Center, Bounds, MapOrigin);
+				FSlateDrawElement::MakeBox(OutDrawElements, Top + 2,
+					AllottedGeometry.ToPaintGeometry(FVector2D(Size, Size), FSlateLayoutTransform(P - FVector2D(Size * 0.5f))),
+					FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, bSelected ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.85f, 0.85f, 0.85f));
+			}
+			if (const UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>())
+			{
+				const FVector Leader = Units->GetLeaderLocation();
+				const FVector2D P = L::ToMap(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), Bounds, MapOrigin);
+				FSlateDrawElement::MakeBox(OutDrawElements, Top + 3,
+					AllottedGeometry.ToPaintGeometry(FVector2D(8.f, 8.f), FSlateLayoutTransform(P - FVector2D(4.f))),
+					FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.3f, 0.9f, 1.f));
+			}
+			const FString Selected = Towns->IsValidIndex(Map.Index) ? (*Towns)[Map.Index].Name : FString();
+			const TArray<FString> TopLines = {
+				TEXT("テスト用ミニマップ（M 閉じる）"),
+				FString::Printf(TEXT("行き先：%s（%d / %d）"), *Selected, Map.Index + 1, Towns->Num()),
+			};
+			const TArray<FString> BottomLines = {
+				TEXT("点か下のボタンをクリックで選ぶ（同じ点をもう一度で飛ぶ）"),
+				TEXT("ゲームパッド：十字左右で選ぶ・A で飛ぶ・B で閉じる　黄色：行き先　水色：いまの位置"),
+			};
+			auto DrawLine = [&](const FString& Text, const FVector2D& At)
+			{
+				FSlateDrawElement::MakeText(OutDrawElements, Top + 4,
+					AllottedGeometry.ToPaintGeometry(FVector2D(L::PanelW - 16.f, L::LineH), FSlateLayoutTransform(At)),
+					Text, HudFont(16), ESlateDrawEffect::None, FLinearColor::White);
+			};
+			for (int32 Row = 0; Row < TopLines.Num(); ++Row)
+			{
+				DrawLine(TopLines[Row], Origin + FVector2D(8.f, 8.f + Row * L::LineH));
+			}
+			for (int32 Row = 0; Row < BottomLines.Num(); ++Row)
+			{
+				DrawLine(BottomLines[Row], Origin + FVector2D(8.f, L::MapH + 2.f * L::LineH + 20.f + Row * L::LineH));
+			}
+			// 飛ぶ道のりを横から見た図：頂点の高さを、飛ぶ前に見る。
+			const FEvsDevMapPreview& Preview = EvsPc->GetDevMapPreview();
+			if (Preview.Index >= 0 && Preview.GroundZ.Num() > 1)
+			{
+				const EvsTravel::FFlightPlan& Plan = Preview.Plan;
+				const FVector2D ProfileOrigin = Origin + FVector2D(14.f, L::MapH + 4.f * L::LineH + 28.f);
+				double ZMin = FMath::Min(Plan.StartCm.Z, Plan.EndCm.Z);
+				for (const double GroundCm : Preview.GroundZ)
+				{
+					ZMin = FMath::Min(ZMin, GroundCm);
+				}
+				ZMin -= 500.0;
+				const double ZMax = Plan.CruiseZCm + 2000.0;
+				auto ToProfile = [&](double Alpha01, double ZCm) -> FVector2D
+				{
+					return ProfileOrigin + FVector2D(Alpha01 * L::MapW, (1.0 - (ZCm - ZMin) / FMath::Max(ZMax - ZMin, 1.0)) * L::ProfileH);
+				};
+				auto Dot = [&](const FVector2D& Center, float Size, const FLinearColor& Color, int32 Layer)
+				{
+					FSlateDrawElement::MakeBox(OutDrawElements, Top + Layer,
+						AllottedGeometry.ToPaintGeometry(FVector2D(Size, Size), FSlateLayoutTransform(Center - FVector2D(Size * 0.5f))),
+						FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Color);
+				};
+				FSlateDrawElement::MakeBox(OutDrawElements, Top + 2,
+					AllottedGeometry.ToPaintGeometry(FVector2D(L::MapW, L::ProfileH), FSlateLayoutTransform(ProfileOrigin)),
+					FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.12f, 0.14f, 0.2f, 1.f));
+				const int32 GroundCount = Preview.GroundZ.Num();
+				for (int32 Index = 0; Index < GroundCount; ++Index)
+				{
+					const FVector2D Top2 = ToProfile(static_cast<double>(Index) / (GroundCount - 1), Preview.GroundZ[Index]);
+					const float BarW = L::MapW / (GroundCount - 1) + 1.f;
+					FSlateDrawElement::MakeBox(OutDrawElements, Top + 3,
+						AllottedGeometry.ToPaintGeometry(FVector2D(BarW, ProfileOrigin.Y + L::ProfileH - Top2.Y), FSlateLayoutTransform(FVector2D(Top2.X - BarW * 0.5f, Top2.Y))),
+						FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.45f, 0.32f, 0.18f, 1.f));
+				}
+				const FVector2D HStart(Plan.StartCm.X, Plan.StartCm.Y);
+				const double Horizontal = FVector2D::Distance(HStart, FVector2D(Plan.EndCm.X, Plan.EndCm.Y));
+				for (int32 Step = 0; Step <= 100; ++Step)
+				{
+					const FVector P = EvsTravel::FlightPosition(Plan, Plan.TotalSec() * Step / 100.0);
+					const double Alpha01 = Horizontal > 1.0 ? FVector2D::Distance(HStart, FVector2D(P.X, P.Y)) / Horizontal : 0.5;
+					Dot(ToProfile(Alpha01, P.Z), 3.f, FLinearColor(1.f, 0.85f, 0.2f), 4);
+				}
+				const FVector Apex = EvsTravel::FlightPosition(Plan, Plan.TotalSec() * 0.5);
+				const double ApexAlpha = Horizontal > 1.0 ? FVector2D::Distance(HStart, FVector2D(Apex.X, Apex.Y)) / Horizontal : 0.5;
+				Dot(ToProfile(ApexAlpha, Apex.Z), 9.f, FLinearColor(1.f, 0.25f, 0.25f), 5);
+				const float TextY = L::MapH + 4.f * L::LineH + 28.f + L::ProfileH + 4.f;
+				DrawLine(FString::Printf(TEXT("頂点の高さ：出発地点から %.0f m 上（目的地の地面から %.0f m 上）"), (Plan.CruiseZCm - Plan.StartCm.Z) / 100.0, (Plan.CruiseZCm - Plan.EndCm.Z) / 100.0), Origin + FVector2D(8.f, TextY));
+				DrawLine(FString::Printf(TEXT("距離 %.1f km　飛ぶ時間 %.0f 秒　赤い点：頂点　黄色：飛ぶ道　茶色：地面"), Horizontal / 100000.0, Plan.CruiseSec), Origin + FVector2D(8.f, TextY + L::LineH));
+			}
+		}
+	}
+	// テスト用メニューのボタン（クリックで押す。ゲームパッドは「戻る」ボタンで開く）。
+	if (EvsPc && EvsReviewChecks::IsEnabled())
+	{
+		for (const FEvsDevUiButton& Button : EvsDevUiLayout::Buttons(EvsPc->GetReview().bOpen, EvsPc->GetDevMap().bOpen, AllottedGeometry.GetLocalSize()))
+		{
+			if (!bPlaying)
+			{
+				break;	// 遊んでいる画面のときだけボタンを出す（飛んでいる間・題名などでは出さない）
+			}
+			FSlateDrawElement::MakeBox(OutDrawElements, Top + 5,
+				AllottedGeometry.ToPaintGeometry(Button.Size, FSlateLayoutTransform(Button.Origin)),
+				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.12f, 0.2f, 0.38f, 0.95f));
+			FSlateDrawElement::MakeText(OutDrawElements, Top + 6,
+				AllottedGeometry.ToPaintGeometry(Button.Size - FVector2D(8.f, 6.f), FSlateLayoutTransform(Button.Origin + FVector2D(8.f, 6.f))),
+				Button.Label, HudFont(16), ESlateDrawEffect::None, FLinearColor::White);
+		}
+		// 飛んでいる間の実際の高さとカメラの距離（空からの視点になっているかを、数字で確かめるため）。
+		const AEvsGameMode* FlyMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+		const UEvsUnitSubsystem* FlyUnits = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+		if (FlyMode && FlyUnits && FlyMode->IsFlying())
+		{
+			const EvsTravel::FFlightPlan& Plan = FlyMode->GetFlightPlan();
+			const AEvsPlayerCharacter* Hero = Cast<AEvsPlayerCharacter>(EvsPc->GetPawn());
+			const FString Text = FString::Printf(TEXT("飛行中　いまの高さ：出発地点から %.0f m 上　頂点：%.0f m 上　カメラの距離：%.0f m"),
+				(FlyUnits->GetLeaderLocation().Z - Plan.StartCm.Z) / 100.0, (Plan.CruiseZCm - Plan.StartCm.Z) / 100.0, Hero ? Hero->GetArmLength() / 100.0 : 0.0);
+			const FVector2D At(AllottedGeometry.GetLocalSize().X * 0.5f - 300.f, 48.f);
+			FSlateDrawElement::MakeBox(OutDrawElements, Top + 5,
+				AllottedGeometry.ToPaintGeometry(FVector2D(600.f, 26.f), FSlateLayoutTransform(At)),
+				FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.05f, 0.05f, 0.08f, 0.88f));
+			FSlateDrawElement::MakeText(OutDrawElements, Top + 6,
+				AllottedGeometry.ToPaintGeometry(FVector2D(590.f, 22.f), FSlateLayoutTransform(At + FVector2D(6.f, 3.f))),
+				Text, HudFont(16), ESlateDrawEffect::None, FLinearColor::White);
+		}
+	}
 	if (!World || !EvsPc || !bPlaying)
 	{
 		return Top;
@@ -971,7 +1170,7 @@ FText SEvsHudWidget::GetHelpText() const
 	const FEvsSettings Current = Settings ? Settings->Get() : FEvsSettings();
 	auto Key = [&Current](int32 Index) { return EvsSettings::KeyDisplayName(EvsSettings::KeyFor(Current, Index)); };
 	return FText::FromString(FString::Printf(
-		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む・選んだ仲間をダブルクリックで号令の輪）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nコントローラー：A たま / LT を押したまま十字キー 仲間を選ぶ / RT を押したまま右スティック 号令の輪\nWASD 移動 / %s 調べる / %s 回復薬 / 号令 %s 追従・%s 攻撃・%s 待機・4 ここへ行く・5 この敵を攻める（選んだ仲間へ）/ R 号令の輪（← → と Enter）/ Ctrl を押したまま矢印キー 仲間を選ぶ / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
+		TEXT("左クリック 歩く・敵へ（体当たり。たまがあれば投げる）・仲間を選ぶ（Shift で足す・左ドラッグで囲む・選んだ仲間をダブルクリックで号令の輪）/ 右ドラッグ 視点 / 右クリック メニュー / ホイール 寄り引き・押すと視点を戻す\nコントローラー：A たま / LT を押したまま十字キー 仲間を選ぶ / RT を押したまま右スティック 号令の輪 / 左スティック押し込み＋移動 走る\nWASD 移動（Shift を押しながら走る） / %s 調べる / %s 回復薬 / 号令 %s 追従・%s 攻撃・%s 待機・4 ここへ行く・5 この敵を攻める（選んだ仲間へ）/ R 号令の輪（← → と Enter）/ Ctrl を押したまま矢印キー 仲間を選ぶ / %s 一時停止 / %s 戦闘のコマンド / Tab・Esc メニュー / %s 持ち物"),
 		*Key(0), *Key(1), *Key(3), *Key(4), *Key(5), *Key(2), *Key(6), *Key(7)));
 }
 
@@ -1540,13 +1739,31 @@ void SEvsHudWidget::UpdateGuideArrows()
 	const UEvsScreenFlowSubsystem* Flow = GetFlow();
 	const bool bShow = Pawn && Controller->GetViewTarget() == Pawn
 		&& (!Flow || Flow->GetState().Screen == EEvsScreen::Playing) && GetHudScene() != EvsHud::EScene::Talk;
+	const AEvsPlayerController* EvsPc = Cast<AEvsPlayerController>(Controller);
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(GuideArrows); ++Index)
 	{
 		FGuideArrow& Arrow = GuideArrows[Index];
-		const FGuideDestination& Destination = GuideDestinations[Index];
+		bool bShowThis = bShow;
+		FGuideDestination ReviewDestination;
+		const FGuideDestination* DestinationPtr = &GuideDestinations[Index];
+		if (Index == 2)
+		{
+			// 窓での確認の項目の場所（開いていて、場所がある項目のときだけ）。
+			const FEvsReviewState* Review = EvsPc ? &EvsPc->GetReview() : nullptr;
+			if (Review && Review->bOpen && Review->Current().bHasPosition)
+			{
+				ReviewDestination = { Review->Current().Title, Review->Current().PositionCm, FLinearColor(.95f, .35f, .85f) };
+				DestinationPtr = &ReviewDestination;
+			}
+			else
+			{
+				bShowThis = false;
+			}
+		}
+		const FGuideDestination& Destination = *DestinationPtr;
 		const FVector From = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
 		const FVector2D Delta = Destination.PositionCm - FVector2D(From);
-		if (!bShow || Delta.IsNearlyZero(1.0))
+		if (!bShowThis || Delta.IsNearlyZero(1.0))
 		{
 			if (UStaticMeshComponent* Shaft = Arrow.Shaft.Get()) { Shaft->SetVisibility(false); }
 			if (UStaticMeshComponent* Head = Arrow.Head.Get()) { Head->SetVisibility(false); }
