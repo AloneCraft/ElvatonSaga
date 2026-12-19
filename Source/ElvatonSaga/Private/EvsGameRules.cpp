@@ -4153,6 +4153,31 @@ EvsTravel::FFlightPlan EvsTravel::MakeFlightPlan(const FVector& StartCm, const F
 	return Plan;
 }
 
+FVector2D EvsTravel::FindLandingSpotM(const FVector2D& CenterM, double MaxRadiusM, TFunctionRef<bool(const FVector2D&)> IsFree, bool& bOutFound)
+{
+	bOutFound = true;
+	if (IsFree(CenterM))
+	{
+		return CenterM;
+	}
+	for (double RadiusM = LandingStepM; RadiusM <= MaxRadiusM + KINDA_SMALL_NUMBER; RadiusM += LandingStepM)
+	{
+		// 円の上を、弧の長さがおよそ LandingStepM になる数に分ける（少なくとも 8 方向）。北（+X）から順に回る。
+		const int32 Count = FMath::Max(8, FMath::CeilToInt32(2.0 * UE_DOUBLE_PI * RadiusM / LandingStepM));
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const double Angle = 2.0 * UE_DOUBLE_PI * static_cast<double>(Index) / static_cast<double>(Count);
+			const FVector2D P = CenterM + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * RadiusM;
+			if (IsFree(P))
+			{
+				return P;
+			}
+		}
+	}
+	bOutFound = false;
+	return CenterM;
+}
+
 FVector EvsTravel::FlightPosition(const FFlightPlan& Plan, double ElapsedSec)
 {
 	if (Plan.TotalSec() <= 0.0)

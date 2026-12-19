@@ -1082,6 +1082,12 @@ namespace EvsTravel
 	// 始めから ElapsedSec 秒後の位置（足元）。水平には一定の速さで進み、高さは放物線（頂点は途中）。0 より前は始め、全体の時間より後は終わり。
 	ELVATONSAGA_API FVector FlightPosition(const FFlightPlan& Plan, double ElapsedSec);
 
+	// 降りる所（DEC-341）：行き先の町の広場の中心に降りる。中心が空いていなければ（IsFree が偽）、中心から外へ
+	// LandingStepM ずつ広げた円の上を、およそ LandingStepM おきに調べ、最初に空いている所を返す。MaxRadiusM まで無ければ中心を返し、bOutFound を偽にする。
+	inline constexpr double LandingStepM = 1.0;
+	inline constexpr double LandingClearM = 1.5;	// 人・施設の目印から、これより近い所には降りない
+	ELVATONSAGA_API FVector2D FindLandingSpotM(const FVector2D& CenterM, double MaxRadiusM, TFunctionRef<bool(const FVector2D&)> IsFree, bool& bOutFound);
+
 	// フライの習得（原作の ROM どおり。区画 14 の $D95B：拾うとパーティー全体の印が立つ。職の制限は無い）。
 	// 進行の印 magic.fly。フライの品（GrantsTravel が Fly）を宝箱から拾うと立つ。人ごとの「覚えている魔法」には載せない。
 	ELVATONSAGA_API bool FlyLearned(const TArray<FName>& Flags);

@@ -98,6 +98,24 @@ bool FEvsTvlRulesTest::RunTest(const FString& Parameters)
 	RecordFlute(TvlMarks, A);
 	TestTrue(TEXT("笛の記録は、フライの登録に影響しない"), FlyTowns(TvlMarks) == TArray<FName>({ A, C, D }) && FluteTown(TvlMarks) == A);
 
+	// 降りる所（DEC-341）：広場の中心が空いていればそこ。ふさがっていれば、いちばん近い空いている所。町の円の外へは出ない。
+	{
+		const FVector2D Plaza(100.0, 200.0);
+		bool bFound = false;
+		TestTrue(TEXT("中心が空いていれば、中心に降りる"), FindLandingSpotM(Plaza, 30.0, [](const FVector2D&) { return true; }, bFound).Equals(Plaza) && bFound);
+		// 中心から半径 3.5m の円（噴水や屋台のつもり）がふさがっている。
+		const FVector2D Spot = FindLandingSpotM(Plaza, 30.0, [&Plaza](const FVector2D& P) { return FVector2D::Distance(P, Plaza) > 3.5; }, bFound);
+		TestTrue(FString::Printf(TEXT("ふさがっていれば、ふさがりのすぐ外（4m）に降りる（%.2f m）"), FVector2D::Distance(Spot, Plaza)), bFound && FMath::IsNearlyEqual(FVector2D::Distance(Spot, Plaza), 4.0, 0.01));
+		// 北東だけ空いている：同じ半径のうち、空いている方向を選ぶ。
+		const FVector2D NorthEast = FindLandingSpotM(Plaza, 30.0, [&Plaza](const FVector2D& P) { return P.X - Plaza.X > 1.0 && P.Y - Plaza.Y > 1.0; }, bFound);
+		TestTrue(TEXT("空いている方向を選ぶ"), bFound && NorthEast.X - Plaza.X > 1.0 && NorthEast.Y - Plaza.Y > 1.0 && FVector2D::Distance(NorthEast, Plaza) <= 2.0 + 0.01);
+		const FVector2D None = FindLandingSpotM(Plaza, 5.0, [](const FVector2D&) { return false; }, bFound);
+		TestTrue(TEXT("どこも空いていなければ、中心のまま（見つからなかったと分かる）"), None.Equals(Plaza) && !bFound);
+		int32 Calls = 0;
+		FindLandingSpotM(Plaza, 5.0, [&Calls, &Plaza](const FVector2D& P) { ++Calls; return FVector2D::Distance(P, Plaza) > 100.0; }, bFound);
+		TestTrue(TEXT("探すのは決めた半径まで（その外は調べない）"), !bFound && Calls > 1 && Calls < 200);
+	}
+
 	// 空を飛ぶ道のり（DEC-211）：丘の向こうの町へ。上がる → 進む → 降りる。途中の高さは、道のりの地形より上。
 	auto Hill = [](double XCm, double YCm) { return (XCm > 40000.0 && XCm < 60000.0) ? 8000.0 : 0.0; };
 	const FVector Start(0.0, 0.0, 0.0);

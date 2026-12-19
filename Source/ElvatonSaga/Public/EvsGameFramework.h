@@ -743,6 +743,12 @@ public:
 	// 町の円（世界のレベルの町の目印。場面を組み立てるときに集める。試験は SetTravelTowns で渡す）。
 	void SetTravelTowns(const TArray<EvsTravel::FTownSite>& InTowns) { TravelTowns = InTowns; }
 	const TArray<EvsTravel::FTownSite>& GetTravelTowns() const { return TravelTowns; }
+	// 笛・フライで町へ降りる所（m。DEC-341）：広場の中心。空いていなければ、近くの空いている所。bOutMoved は中心からずらしたか、bOutFound は空いている所が見つかったか。
+	FVector2D GetLandingM(const EvsTravel::FTownSite& Town, bool* bOutMoved = nullptr, bool* bOutFound = nullptr) const;
+	// 降りてよい所か：入れない水・倒木と大岩の列・ダンジョンの壁・建物や小物（主人公の体が重なる）・人と施設の目印のそばでない。
+	bool IsLandingFree(const FVector2D& PosM, FString* OutReason = nullptr) const;
+	// 町ごとの降りる所をログに出す（場面を組み立てた後に 1 回）。
+	void LogLandingSpots() const;
 	// テスト用のミニマップから、任意の町の位置へ風の笛で飛ぶ（m）。
 	bool FlyToPlace(const FVector2D& CenterM) { return BeginFlightAt(CenterM); }
 	// 飛ぶ前の下見：いまの位置から CenterM（m）へ飛ぶ道のりと、道のりに沿った地面の高さを作る（飛ばない）。

@@ -34,6 +34,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Engine/OverlapResult.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -3915,7 +3916,7 @@ const FEvsDevMapPreview& AEvsPlayerController::GetDevMapPreview() const
 	if (DevPreview.Index != DevMap.Index)
 	{
 		DevPreview.Index = DevMap.Index;
-		GameMode->PlanFlightAt(GameMode->GetTravelTowns()[DevMap.Index].Center, DevPreview.Plan, DevPreview.GroundZ);
+		GameMode->PlanFlightAt(GameMode->GetLandingM(GameMode->GetTravelTowns()[DevMap.Index]), DevPreview.Plan, DevPreview.GroundZ);
 	}
 	return DevPreview;
 }
@@ -3931,7 +3932,7 @@ void AEvsPlayerController::FlyToDevMapTown()
 	const EvsTravel::FTownSite& Town = GameMode->GetTravelTowns()[DevMap.Index];
 	const FVector PlayerCm = GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector;
 	const double DistanceM = FVector2D::Distance(FVector2D(PlayerCm.X, PlayerCm.Y) * 0.01, Town.Center);
-	if (!GameMode->FlyToPlace(Town.Center))
+	if (!GameMode->FlyToPlace(GameMode->GetLandingM(Town)))
 	{
 		Notify(FString::Printf(TEXT("風の笛（テスト）：「%s」へは いま飛べない"), *Town.Name));
 		return;
@@ -6961,7 +6962,135 @@ bool AEvsGameMode::RegisterFlyAtVault(FName VaultId, FString& OutMessage)
 bool AEvsGameMode::BeginFlight(FName TownId)
 {
 	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
-	return Town && BeginFlightAt(Town->Center);
+	return Town && BeginFlightAt(GetLandingM(*Town));
+}
+
+bool AEvsGameMode::IsLandingFree(const FVector2D& PosM, FString* OutReason) const
+{
+	auto Fail = [OutReason](const TCHAR* Reason) { if (OutReason) { *OutReason = Reason; } return false; };
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return true;
+	}
+	const FVector2D Cm = PosM * 100.0;
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	if (Ground && Ground->HasWaterRule() && Ground->IsBlockedAt(Cm.X, Cm.Y))
+	{
+		return Fail(Ground->IsDeepWaterAt(Cm.X, Cm.Y) ? TEXT("入れない水") : TEXT("倒木・大岩の列のそば"));
+	}
+	// ダンジョンの並びの範囲なら、壁のマスには降りない（町の中のほこらなど）。
+	for (const FEvsWorldDungeon& D : LevelDungeons)
+	{
+		const FVector2D Off = PosM - EvsDungeon::BoundsCenterM(D.Layout);
+		const FVector2D Half = EvsDungeon::BoundsHalfSizeM(D.Layout);
+		if (FMath::Abs(Off.X) <= Half.X && FMath::Abs(Off.Y) <= Half.Y)
+		{
+			const FIntPoint Cell = EvsDungeon::CellAtM(D.Layout, PosM);
+			if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(D.Layout, Cell.X, Cell.Y)))
+			{
+				return Fail(TEXT("ダンジョンの壁"));
+			}
+		}
+	}
+	// 話す人・井戸などの目印と、施設の目印のそばには降りない（重なって話しかけられなくなるため）。
+	const double ClearCm = EvsTravel::LandingClearM * 100.0;
+	for (const AEvsTalker* Talker : Talkers)
+	{
+		if (Talker && FVector2D::DistSquared(FVector2D(Talker->GetActorLocation()), Cm) < ClearCm * ClearCm)
+		{
+			return Fail(TEXT("人の目印のそば"));
+		}
+	}
+	for (const AEvsServicePoint* Point : Services)
+	{
+		if (Point && FVector2D::DistSquared(FVector2D(Point->GetActorLocation()), Cm) < ClearCm * ClearCm)
+		{
+			return Fail(TEXT("施設の目印のそば"));
+		}
+	}
+	// 建物・屋台・小物：主人公の体（カプセル）を立たせて、動かない物に重なるかを調べる。
+	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Cm.X, Cm.Y) : 0.0;
+	float Radius = 42.f;
+	float HalfHeight = 96.f;
+	TArray<const AActor*> Ignore;
+	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
+	{
+		Radius = It->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		HalfHeight = It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		Ignore.Add(*It);
+	}
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(EvsLanding), false);
+	Query.AddIgnoredActors(Ignore);
+	// 足元は地面に少し埋まるので、30cm 浮かせて調べる（坂の地面そのものには当てない）。
+	const FVector Center(Cm.X, Cm.Y, GroundCm + HalfHeight + 30.0);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	TArray<FOverlapResult> Hits;
+	if (World->OverlapMultiByObjectType(Hits, Center, FQuat::Identity, Objects, FCollisionShape::MakeCapsule(Radius, HalfHeight), Query) || Hits.Num() > 0)
+	{
+		if (OutReason)
+		{
+			const AActor* Hit = Hits.Num() > 0 ? Hits[0].GetActor() : nullptr;
+			*OutReason = FString::Printf(TEXT("物に重なる（%s）"), Hit ? *Hit->GetActorNameOrLabel() : TEXT("?"));
+		}
+		return false;
+	}
+	return true;
+}
+
+FVector2D AEvsGameMode::GetLandingM(const EvsTravel::FTownSite& Town, bool* bOutMoved, bool* bOutFound) const
+{
+	// 探すのは町の円の中だけ（町の外へ降りると、町に着いたことにならない）。
+	bool bFound = true;
+	const FVector2D Spot = EvsTravel::FindLandingSpotM(Town.Center, FMath::Max(0.0, Town.RadiusM - 1.0), [this](const FVector2D& P) { return IsLandingFree(P); }, bFound);
+	if (bOutMoved)
+	{
+		*bOutMoved = !Spot.Equals(Town.Center, 0.01);
+	}
+	if (bOutFound)
+	{
+		*bOutFound = bFound;
+	}
+	return Spot;
+}
+
+void AEvsGameMode::LogLandingSpots() const
+{
+	if (TravelTowns.Num() == 0)
+	{
+		return;
+	}
+	int32 AtCenter = 0;
+	TArray<FString> Moved;
+	TArray<FString> NotFound;
+	for (const EvsTravel::FTownSite& Town : TravelTowns)
+	{
+		bool bMoved = false;
+		bool bFound = true;
+		const FVector2D Spot = GetLandingM(Town, &bMoved, &bFound);
+		if (!bFound)
+		{
+			NotFound.Add(Town.Name);
+		}
+		else if (bMoved)
+		{
+			FString Reason;
+			IsLandingFree(Town.Center, &Reason);
+			Moved.Add(FString::Printf(TEXT("%s：中心 (%.0f, %.0f) は%s → (%.0f, %.0f) へ %.0fm ずらす"), *Town.Name, Town.Center.X, Town.Center.Y, *Reason, Spot.X, Spot.Y, FVector2D::Distance(Spot, Town.Center)));
+		}
+		else
+		{
+			++AtCenter;
+		}
+	}
+	UE_LOG(LogEvsGame, Display, TEXT("笛・フライの降りる所：町 %d のうち 広場の中心 %d・ずらした %d（%s）・空きが無く中心のまま %d（%s）"),
+		TravelTowns.Num(), AtCenter, Moved.Num(), *FString::Join(Moved, TEXT("、")), NotFound.Num(), *FString::Join(NotFound, TEXT("、")));
+	if (NotFound.Num() > 0)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("笛・フライで降りる所が空いていない町があります（町の中心に降ります）：%s"), *FString::Join(NotFound, TEXT("、")));
+	}
 }
 
 void AEvsGameMode::PlanFlightAt(const FVector2D& CenterM, EvsTravel::FFlightPlan& OutPlan, TArray<double>& OutGroundZ) const
@@ -7211,7 +7340,7 @@ bool AEvsGameMode::PrepareFly(int32 CasterPersonId, FString& OutMessage, const F
 
 int32 AEvsGameMode::PickFlyCaster(FString& OutError) const
 {
-	// 【仮】原作の ROM では MP はパーティー全体で 1 つ（区画 15 の $4A・$4B）。今作は人ごとに MP を持つので、
+	// 原作の ROM では MP はパーティー全体で 1 つ（区画 15 の $4A・$4B）。今作は人ごとに MP を持つので（DEC-341）、
 	// 同行中の人のうち、フライを唱えられる（MP が足りる）人で、MP がいちばん多い人が唱える（同じなら名簿の先）。
 	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	int32 Best = 0;
@@ -8011,6 +8140,7 @@ void AEvsGameMode::StartPlay()
 	{
 		return;
 	}
+	LogLandingSpots();	// 人と施設を出した後に、町ごとの降りる所を確かめる（DEC-341）
 	UWorld* World = GetWorld();
 	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
 	if (Units)
