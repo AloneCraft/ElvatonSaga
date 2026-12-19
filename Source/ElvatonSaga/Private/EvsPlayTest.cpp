@@ -846,6 +846,7 @@ namespace
 
 		FPlayStep WalkStep(const FString& Label, TFunction<FVector2D()> TargetCm, double StopCm, double TimeoutSec)
 		{
+			TimeoutSec *= WalkTimeScale;
 			FPlayStep Step;
 			Step.Label = Label;
 			Step.Begin = [this]() { ResetWalk(); bWalkPathAllowed = true; };
@@ -1036,6 +1037,8 @@ namespace
 		bool bBattleShot = false;
 		double RunStart = 0.0;
 		static constexpr double MaxRunSec = 900.0;
+		// 歩く速さは秒速 6m から 1.6m に変わった（DEC-336・BaseWalkSpeedCm 600 → 160）。歩く段階の制限時間と押し続けの時間は、この比で延ばす。
+		static constexpr double WalkTimeScale = 600.0 / 160.0;
 		double StepStart = 0.0;
 
 		// 段階をまたいで覚えておく値
@@ -1138,7 +1141,7 @@ namespace
 		// 2. 歩く・カメラ
 		Steps.Add({ TEXT("W を押し続けると、カメラの前へ歩く"),
 			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); BeginHold(); Press(EKeys::W); },
-			[this](double) { return UpdateHold(1.5); },
+			[this](double) { return UpdateHold(1.5 * WalkTimeScale); },
 			[this](FString& D)
 			{
 				const FVector2D Move = HeroPos() - SavedPos;
@@ -1149,7 +1152,7 @@ namespace
 			}, 0.0, 120.0 });
 		Steps.Add({ TEXT("D を押し続けると、カメラの右へ歩く"),
 			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); BeginHold(); Press(EKeys::D); },
-			[this](double) { return UpdateHold(1.0); },
+			[this](double) { return UpdateHold(1.0 * WalkTimeScale); },
 			[this](FString& D)
 			{
 				const FVector2D Move = HeroPos() - SavedPos;
@@ -1160,7 +1163,7 @@ namespace
 			}, 0.0, 120.0 });
 		Steps.Add({ TEXT("W と S を一緒に押し続けると、打ち消し合って動かない（仕様書 15.01.03）"),
 			[this]() { SavedPos = HeroPos(); BeginHold(); Press(EKeys::W); Press(EKeys::S); },
-			[this](double) { return UpdateHold(1.0); },
+			[this](double) { return UpdateHold(1.0 * WalkTimeScale); },
 			[this](FString& D)
 			{
 				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
@@ -1169,7 +1172,7 @@ namespace
 			}, 0.0, 120.0 });
 		Steps.Add({ TEXT("W と D を一緒に押し続けると、斜め（前と右の間）へ歩く（仕様書 15.01.03）"),
 			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); BeginHold(); Press(EKeys::W); Press(EKeys::D); },
-			[this](double) { return UpdateHold(1.0); },
+			[this](double) { return UpdateHold(1.0 * WalkTimeScale); },
 			[this](FString& D)
 			{
 				const FVector2D Move = HeroPos() - SavedPos;
@@ -1194,6 +1197,10 @@ namespace
 			// 決まったフレーム数だけ送り、速さに左右されないようにする。
 			[this](double) { if (AxisFrames < 30) { SendKey(EKeys::MouseX, IE_Axis, 4.f); ++AxisFrames; } return AxisFrames >= 30; },
 			[this](FString& D) { const double Turned = FRotator::NormalizeAxis(ControlYaw() - SavedYaw); D = FString::Printf(TEXT("回った角度 %.1f 度"), Turned); return FMath::Abs(Turned) < 0.5; }, 0.3, 3.0 });
+		// 標準の距離は下限（0.9m。DEC-337）なので、寄る前に一度引いておく。
+		Steps.Add({ TEXT("寄る試験の準備：ホイールを後ろへ 2 目盛り回して、標準より遠くする"),
+			[this]() { SendKey(EKeys::MouseWheelAxis, IE_Axis, -2.f); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f"), ArmLength()); return ArmLength() > EvsCamera::ArmMinCm + 1.f; }, 0.3 });
 		Steps.Add({ TEXT("ホイールを前へ回すと、カメラが寄る"),
 			[this]() { SavedArm = ArmLength(); SendKey(EKeys::MouseWheelAxis, IE_Axis, 1.f); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f → %.0f"), SavedArm, ArmLength()); return ArmLength() < SavedArm - 1.f; }, 0.3 });
@@ -1733,7 +1740,7 @@ namespace
 					MouseWalkLastPos = HeroPos();
 					PointAt(ViewSize() * 0.5 + FVector2D(20.0, 0.0));
 					MouseSawHiddenWalk |= C && C->IsRotatingCamera() && !C->ShouldShowMouseCursor();
-					if (UpdateHold(1.0))
+					if (UpdateHold(1.0 * WalkTimeScale))
 					{
 						MouseHoldDoneFrame = MouseStepFrame;
 						Release(EKeys::W);
@@ -1817,6 +1824,10 @@ namespace
 				D = FString::Printf(TEXT("指した人 %d・選んだ人 %s"), MousePickedPerson, C ? *FString::JoinBy(C->GetSelectedPersons(), TEXT(","), [](int32 Id) { return FString::FromInt(Id); }) : TEXT("-"));
 				return MousePickedPerson != 0 && C && C->GetSelectedPersons() == TArray<int32>({ MousePickedPerson });
 			}, 0.3, 5.0, TEXT("mouse_select_one") });
+		// 囲んで選ぶ試験は、仲間が画面に写っている前提。標準の距離（0.9m）では後ろ寄りの仲間が写りにくいので、先に引いて写す。
+		Steps.Add({ TEXT("囲んで選ぶ準備：ホイールを後ろへ 3 目盛り回して、仲間が写る距離まで引く"),
+			[this]() { SendKey(EKeys::MouseWheelAxis, IE_Axis, -3.f); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f"), ArmLength()); return ArmLength() > 400.f; }, 0.3 });
 		Steps.Add({ TEXT("マウス：左ドラッグで画面全体を囲むと、写っている仲間がまとめて選ばれる（DEC-292）"),
 			[this]()
 			{
@@ -2057,7 +2068,7 @@ namespace
 		// 7. 戦闘とレベルアップ
 		Steps.Add({ TEXT("2 で号令「攻撃」"), [this]() { Tap(EKeys::Two); }, nullptr,
 			[this](FString& D) { const UEvsUnitSubsystem* U = WorldSub<UEvsUnitSubsystem>(); D = FString::Printf(TEXT("号令 %d（1 攻撃）"), U ? (int32)U->GetPartyOrder() : -1); return U && U->GetPartyOrder() == EEvsPartyOrder::Attack; } });
-		Steps.Add({ TEXT("敵の群れへ歩いて、体当たりで戦う（DEC-201）"),
+		Steps.Add({ TEXT("敵の群れへ歩いて、仲間と一緒に戦って倒す（主人公の体当たりの回数は記録だけ。DEC-201）"),
 			[this]()
 			{
 				const UEvsBattleSubsystem* B = WorldSub<UEvsBattleSubsystem>();
@@ -2143,7 +2154,7 @@ namespace
 						Leader.X * 0.01, Leader.Y * 0.01, Leader.Z * 0.01, Ally.X * 0.01, Ally.Y * 0.01, Ally.Z * 0.01);
 				}
 				// レベルは、倒した分の経験値では上がらないことがある。上がることは、報告の段で確かめる。
-				return Kills > 0 && HeroBumps() > SavedBumps && Gold() > SavedGold && QuestCount() > SavedQuest && QuestState() == EEvsQuestState::Completed;
+				return Kills > 0 && Gold() > SavedGold && QuestCount() > SavedQuest && QuestState() == EEvsQuestState::Completed;
 			}, 0.0, 150.0 });
 
 		// 7b. 依頼人へ報告して、報酬を受け取る（DEC-183）

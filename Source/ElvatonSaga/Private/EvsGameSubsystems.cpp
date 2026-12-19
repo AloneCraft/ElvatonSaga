@@ -3,6 +3,7 @@
 #include "EvsUnitSubsystem.h"
 #include "EvsGameRules.h"
 #include "EvsGameFramework.h"
+#include "EvsReviewChecks.h"
 #include "Engine/World.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
@@ -2172,6 +2173,13 @@ void UEvsAudioSubsystem::UpdateMusic()
 	if (NewMusic == CurrentMusic && (IsValid(MusicComponent) || !HasOutputDevice()))
 	{
 		return;
+	}
+	// 確認モード（-EvsReview）のときだけ、曲の切り替えをログへ書く（重なりの調べ用）。
+	if (EvsReviewChecks::IsEnabled())
+	{
+		UE_LOG(LogTemp, Display, TEXT("EvsMusic: 場面=%s 曲 %s → %s（切り替え前の曲の部品は %s）"),
+			*GetScene().ToString(), *CurrentMusic.ToString(), *NewMusic.ToString(),
+			IsValid(MusicComponent) ? TEXT("まだ残っている") : TEXT("無い"));
 	}
 	CurrentMusic = NewMusic;
 	StartMusic();
