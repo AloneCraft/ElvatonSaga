@@ -486,6 +486,12 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	Message.Reset();
 	TestFalse(TEXT("飛んでいる間は、笛をもう一度吹けない"), GameMode->UseTravelItem(TEXT("tool_kaze_no_fue"), Message));
 	TestEqual(TEXT("断られた笛は減らない"), Flutes(), 1);
+	Message.Reset();
+	TestFalse(TEXT("飛んでいる間は記録できない（空中の位置を残さない。DEC-340）"), GameMode->SaveToSlotIndex(EvsSave::AutoSlotIndex, Message));
+	TestTrue(FString::Printf(TEXT("記録できない理由が出る（%s）"), *Message), Message.Contains(TEXT("飛んでいる間")));
+	Message.Reset();
+	TestFalse(TEXT("飛んでいる間は読み込めない"), GameMode->LoadFromSlotIndex(EvsSave::AutoSlotIndex, Message));
+	TestTrue(TEXT("断っても、飛ぶのは続く"), GameMode->IsFlying());
 	const FTvlFlightLog Log1 = Fly(MageUnit);
 	TestTrue(TEXT("飛びきるまで複数の刻みがかかる（瞬間移動ではない）"), Log1.Steps >= 3);
 	TestTrue(TEXT("(b) 始めは、ほとんど進まず上へ上がる（弾道の出だし）"), Log1.bRiseWithoutMoving);

@@ -7692,6 +7692,12 @@ bool AEvsGameMode::SaveToSlotIndex(int32 Index, FString& OutMessage)
 		OutMessage = TEXT("記録できませんでした：枠がありません");
 		return false;
 	}
+	// 飛んでいる間は記録しない（空中の位置を残すと、読み込んだときに空中から始まる。DEC-340）。
+	if (bFlying)
+	{
+		OutMessage = TEXT("記録できませんでした：飛んでいる間は 記録できない");
+		return false;
+	}
 	// 主人公の足元。主人公のアクターがいない（自動試験）なら、主人公の人物の位置。
 	FVector Location = FVector::ZeroVector;
 	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
@@ -7731,6 +7737,12 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 	if (!Save || Slot.IsEmpty())
 	{
 		OutMessage = TEXT("読み込めませんでした：枠がありません");
+		return false;
+	}
+	// 飛んでいる間は読み込まない（飛ぶ処理が、読み込んだ位置を上書きしてしまう。DEC-340）。
+	if (bFlying)
+	{
+		OutMessage = TEXT("読み込めませんでした：飛んでいる間は 読み込めない");
 		return false;
 	}
 	FString Error;
