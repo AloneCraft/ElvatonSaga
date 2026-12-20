@@ -1,5 +1,9 @@
 #include "CoreMinimal.h"
+#include "Algo/AnyOf.h"
 #include "Landscape.h"
+#include "LandscapeComponent.h"
+#include "LandscapeEdit.h"
+#include "LandscapeInfo.h"
 #include "LandscapeUtils.h"
 #include "LandscapeLayerInfoObject.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -17,6 +21,45 @@ extern "C" __declspec(dllexport) int BakeShingleGrass(const TCHAR* ActorPath, in
     Landscape->BuildGrassMaps();
     *Pending = Landscape->GetOutdatedGrassMapCount();
     return Before;
+}
+
+// 高さや草の重みが空でも、材質と塗装から計算済みなら有効な草マップとして扱う。
+extern "C" __declspec(dllexport) int ShingleGrassMapState(const TCHAR* ComponentPath, int32* WeightSlots, int32* HasPaint)
+{
+    if (!WeightSlots || !HasPaint || !IsInGameThread() || !FParse::Param(FCommandLine::Get(), TEXT("EvsBakeShingleGrass")) ||
+        !FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()).Contains(TEXT("/Work/Scratch/PaintLab/"))) return -1;
+    const auto* Component = FindObject<ULandscapeComponent>(nullptr, ComponentPath);
+    if (!Component || !Component->GetWorld() || Component->GetWorld()->WorldType != EWorldType::Editor) return -2;
+
+    const FLandscapeComponentGrassData& Grass = *Component->GrassData;
+    *WeightSlots = Grass.WeightOffsets.Num();
+    *HasPaint = 1;
+    const bool bHasGrassMap = Grass.NumElements >= 0;
+    if (bHasGrassMap && Grass.GenerationHash == Component->ComputeGrassMapGenerationHash()) return 0;
+    const int32 State = bHasGrassMap ? 2 : 1;
+    if (*WeightSlots != 0) return State;
+
+    ULandscapeInfo* Info = Component->GetLandscapeInfo();
+    const ALandscape* Landscape = Component->GetLandscapeActor();
+    if (!Info || !Landscape) return State;
+    const FIntPoint Section = Component->GetSectionBase();
+    const int32 Quads = Component->ComponentSizeQuads;
+    const int32 Width = Quads + 1;
+    // 無効な編集レイヤーGUIDを指定し、複数レイヤーを合成した地表の重みを読む。
+    FLandscapeEditDataInterface Edit(Info, FGuid(), false);
+    TArray<uint8> Weights;
+    constexpr const TCHAR* GrassLayers[] = {TEXT("Meadow"), TEXT("ForestFloor"), TEXT("BankGrowth"), TEXT("Riverbed"), TEXT("Trail")};
+    for (const TCHAR* Name : GrassLayers)
+    {
+        const auto* Layer = Landscape->GetTargetLayers().Find(FName(Name));
+        if (!Layer || !Layer->LayerInfoObj) return State;
+        Weights.Init(0, Width * Width);
+        Edit.GetWeightDataFast(Layer->LayerInfoObj.Get(), Section.X, Section.Y,
+            Section.X + Quads, Section.Y + Quads, Weights.GetData(), Width);
+        if (Algo::AnyOf(Weights, [](uint8 Weight) { return Weight != 0; })) return State;
+    }
+    *HasPaint = 0;
+    return State;
 }
 
 // UE標準の地形レイヤー作成を検証コピーの専用工程から呼ぶ。
@@ -40,8 +83,6 @@ extern "C" __declspec(dllexport) int RegisterGround(const TCHAR* ActorPath, cons
     Land->AddTargetLayer(LayerName, FLandscapeTargetLayerSettings(Info));
     return Land->HasTargetLayer(Info) ? 1 : -7;
 }
-#include "LandscapeEdit.h"
-#include "LandscapeInfo.h"
 #include "LandscapeEditLayer.h"
 
 // UEの標準インポートと同じアクセサを使い、指定矩形だけを読み書きする。

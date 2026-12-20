@@ -29,6 +29,11 @@ def slopes(geo):
     return data
 
 
+def village_groundcover(actors, state, excluded, profile, *, verify=False):
+    from pcg_groundcover import update_settlement
+    update_settlement(u,world,actors,state,excluded,profile,log,verify=verify)
+
+
 def chapter_tiles(actors,mat,update=False,close_detail=False):
     """章の外や他の担当が作った材質には触れない。"""
     old=u.load_asset('/Game/Evs/Art/Morning/M_Chapter_Banks')
@@ -108,11 +113,15 @@ def run():
             import river_margin
             has_margin=bool(river_margin.owner(actors)) or saved.get('river_margin',False)
             if has_margin:
-                river_margin.verify(u,actors,state.geometry,state.applied,river_margin.mask(saved_excluded,state.manual))
+                river_margin.verify(u,actors,state.geometry,state.applied,river_margin.mask(saved_excluded,state.manual),
+                                    with_driftwood=saved.get('river_driftwood',False),
+                                    debris_profile=saved.get('river_debris_profile'))
             if has_pcg_floor or saved.get('pcg_groundcover'):
                 pcg_floor(u,world,actors,saved_geo,state.applied,saved_excluded,chapter_reservations(registry),log,verify=True)
             if has_pcg_meadow:
                 pcg_floor(u,world,actors,saved_geo,state.applied,saved_excluded,(),log,verify=True,patches=chapter_patches())
+            if saved.get('settlement_groundcover') is not None:
+                village_groundcover(actors,state,saved_excluded,saved['settlement_groundcover'],verify=True)
             if has_stone_bars:
                 stone_bars.update(u,world,actors,saved_geo,state.applied,saved_excluded,log,verify=True)
             forest=saved.get('forest')
@@ -123,11 +132,24 @@ def run():
             else:
                 from forest_floor import LABELS,require_history
                 require_history(u,[a for a in actors if a.get_actor_label() in LABELS])
+            capture_reaches=None
+            if saved.get('river_reaches'):
+                from river_reach import synchronize
+                sketch=read(lab/'WorldData/W1/sketch.json')
+
+                def capture_reaches(edited):
+                    return synchronize(u,world,sketch,saved['river_reaches'],edited,saved_excluded,
+                                       previous=state,export_only=True)
             exported=checkpoint(editor,saved_rect,state,lab/'paint-export.json',forest,saved.get('brush_exclude'),
                                 saved.get('brush_cells'),plants=plants,
                                 pcg_groundcover=has_pcg_floor or saved.get('pcg_groundcover',False),
                                 pcg_meadow=has_pcg_meadow,river_stone_bars=has_stone_bars,
-                                village_fields=has_fields,river_margin=has_margin,**groves)
+                                village_fields=has_fields,river_margin=has_margin,
+                                river_driftwood=saved.get('river_driftwood',False),
+                                river_debris_profile=saved.get('river_debris_profile'),
+                                settlement_meadow=saved.get('settlement_meadow'),
+                                settlement_groundcover=saved.get('settlement_groundcover'),
+                                capture_reaches=capture_reaches,**groves)
             log('手編集を書き出し',sum(exported.manual))
             return
         if measure(editor,saved['rect'],LAYERS)!=state.applied:
@@ -136,13 +158,23 @@ def run():
             from town_fields import verify as verify_fields
             verify_fields(u,actors)
             log('畑と水田を照合')
-        if saved.get('river_margin') or '-evsrivermargin' in cmd:
+        if saved.get('river_margin') or '-evsrivermargin' in cmd or '-evsriverdriftwood' in cmd:
             import river_margin
             geometry,_,_,exclusions=chapter(lab,tools/'Registration',[])
             if geometry!=state.geometry:
                 raise RuntimeError('川岸の範囲が塗装の記録と一致しません')
-            counts=river_margin.verify(u,actors,geometry,state.applied,river_margin.mask(exclusions,state.manual))
+            counts=river_margin.verify(u,actors,geometry,state.applied,river_margin.mask(exclusions,state.manual),
+                                       with_driftwood=saved.get('river_driftwood',False) or '-evsriverdriftwood' in cmd,
+                                       debris_profile=saved.get('river_debris_profile'))
             log('川岸の小物を照合',sum(counts.values()),dict(counts))
+        if saved.get('river_reaches'):
+            from river_reach import synchronize
+            geometry,_,_,exclusions=chapter(lab,tools/'Registration',[])
+            if geometry!=state.geometry:
+                raise RuntimeError('川の区間と塗装の範囲が一致しません')
+            sketch=read(lab/'WorldData/W1/sketch.json')
+            synchronize(u,world,sketch,saved['river_reaches'],state,exclusions,verify_only=True)
+            log('川の区間を照合',len(saved['river_reaches']))
         if not set(LAYERS)<=set(map(str,land.get_target_layer_names())):
             raise RuntimeError('登録が保存されていません')
         if small:
@@ -177,15 +209,16 @@ def run():
             if '-evsbeechbank' in flags:
                 from ground_colony import verify_beech
                 verify_beech(u,actors,log)
-            from upper_grove import GROVES,active,barrier_lines,update as grove_update
+            from upper_grove import GROVES,active,barrier_lines,protected,update as grove_update
             for key,enabled in active(u,actors,saved).items():
                 if not enabled and '-evs'+key.replace('_','') not in flags:
                     continue
                 grove_geo,grove_rect,_,grove_excluded=chapter(lab,tools/'Registration',[])
                 if grove_geo!=state.geometry or tuple(grove_rect)!=tuple(saved['rect']):
                     raise RuntimeError('上流の木立と地表の範囲が一致しません')
-                grove_update(u,world,actors,grove_geo,state.applied,grove_excluded,barrier_lines(lab),log,
-                             verify=True,grove=GROVES[key])
+                spec=GROVES[key]
+                grove_update(u,world,actors,grove_geo,state.applied,protected(grove_excluded,state,spec),
+                             barrier_lines(lab),log,verify=True,grove=spec)
             if '-evsriverstonebars' in flags or saved.get('river_stone_bars'):
                 import river_stone_bars as stone_bars
                 stone_excluded=stone_bars.exclusion(lab,tools/'Registration',state.geometry)
@@ -214,6 +247,12 @@ def run():
                     pcg_floor(u,world,actors,geo,state.applied,excluded,chapter_reservations(registry),log,verify=True)
                 if verify_meadow:
                     pcg_floor(u,world,actors,geo,state.applied,excluded,(),log,verify=True,patches=chapter_patches())
+            if saved.get('settlement_groundcover') is not None:
+                registry=tools/'Registration'
+                geo,rect,_,excluded=chapter(lab,registry,[])
+                if geo!=state.geometry or list(rect)!=saved['rect']:
+                    raise RuntimeError('村の補助配置と塗装の範囲が一致しません')
+                village_groundcover(actors,state,excluded,saved['settlement_groundcover'],verify=True)
             if '-evsgroundclosedetail' in flags:
                 from ground_close_detail import assign as close_detail
                 close_detail(u,actors,log,verify=True)
@@ -263,8 +302,10 @@ def run():
     if bounds:
         trees.append((-910,-2970,8))
     geo,rect,generated,excluded=chapter(lab,tools/'Registration',trees,bounds)
+    slope=None
     if not small:
-        geo,rect,generated,excluded=chapter(lab,tools/'Registration',trees,bounds,slopes(geo))
+        slope=slopes(geo)
+        geo,rect,generated,excluded=chapter(lab,tools/'Registration',trees,bounds,slope)
     log('地形',geo,rect,'木',len(trees),'重み',[(k,len(v)-v.count(0)) for k,v in generated.items()])
     if not all(any(generated[k]) for k in ('ForestFloor','Riverbed')):
         raise RuntimeError('試験範囲に森と川が必要です')
@@ -291,6 +332,13 @@ def run():
         raise RuntimeError('初回の記録があります。更新か復元を指定してください')
     if not small:
         import town_fields
+        if profile := saved.get('settlement_meadow'):
+            from surface import settlement_meadow
+            town=read(lab/'WorldData/W1/towns/TWN-000801.json')
+            original=generated['Meadow']
+            cover=settlement_meadow(geo,generated,excluded,town,profile)
+            generated['Meadow']=bytes(old if angle>34 else new for old,new,angle in zip(original,cover,slope))
+            history['settlement_meadow']=profile
         existing_fields=town_fields.owned_actors(actors)
         has_fields=bool(existing_fields) or '-evsvillagefields' in cmd or (
             stage in ('refresh','rebuild') and saved.get('village_fields',False))
@@ -383,9 +431,13 @@ def run():
             pcg_floor(u,world,actors,geo,state.applied,excluded,(),log,patches=chapter_patches())
             actors=u.get_editor_subsystem(u.EditorActorSubsystem).get_all_level_actors()
             history['pcg_meadow']=True
+        if saved.get('settlement_groundcover') is not None:
+            village_groundcover(actors,state,excluded,saved['settlement_groundcover'])
+            actors=u.get_editor_subsystem(u.EditorActorSubsystem).get_all_level_actors()
+            history['settlement_groundcover']=saved['settlement_groundcover']
     if stage in ('refresh','chapter','rebuild') and '-evswood' in u.SystemLibrary.get_command_line().lower():
         from ground_wood import apply
-        apply(u,actors,log)
+        apply(u,actors,log,reuse_existing='-evsreusewood' in cmd)
     if stage in ('refresh','rebuild','chapter') and '-evsoutcrops' in u.SystemLibrary.get_command_line().lower().split():
         from ground_seat import outcrops
         outcrops(u,actors,tools/'Registration',log)
@@ -401,12 +453,14 @@ def run():
         barrier_art(u,world,api.get_all_level_actors(),tools/'Registration',log)
         actors=api.get_all_level_actors()
     if stage in ('refresh','rebuild','chapter'):
-        from upper_grove import GROVES,active,barrier_lines,update as grove_update
+        from upper_grove import GROVES,active,barrier_lines,protected,update as grove_update
         for key,enabled in active(u,actors,saved).items():
             if not enabled and '-evs'+key.replace('_','') not in cmd:
                 continue
             _,_,_,grove_excluded=chapter(lab,tools/'Registration',[])
-            grove_update(u,world,actors,geo,state.applied,grove_excluded,barrier_lines(lab),log,grove=GROVES[key])
+            spec=GROVES[key]
+            grove_update(u,world,actors,geo,state.applied,protected(grove_excluded,state,spec),
+                         barrier_lines(lab),log,grove=spec)
             actors=u.get_editor_subsystem(u.EditorActorSubsystem).get_all_level_actors()
             history[key]=True
     if stage in ('refresh','rebuild','chapter') and '-evscascade' in u.SystemLibrary.get_command_line().lower().split():
@@ -494,11 +548,27 @@ def run():
             history['river_stone_bars']=True
         import river_margin
         has_margin=bool(river_margin.owner(current))
-        if '-evsrivermargin' in cmd or has_margin or saved.get('river_margin'):
+        profile=saved.get('river_debris_profile')
+        if '-evsuseriverdebrisblueprint' in cmd:
+            from river_debris_blueprint import WOODLAND,debris_profile
+            profile=debris_profile(u,WOODLAND)
+        with_driftwood=saved.get('river_driftwood',False) or '-evsriverdriftwood' in cmd or profile is not None
+        if '-evsrivermargin' in cmd or has_margin or saved.get('river_margin') or with_driftwood:
             counts=river_margin.install(u,world,current,geo,state.applied,river_margin.mask(excluded,state.manual),
-                                         replace=has_margin and stage=='refresh')
+                                         replace=has_margin and stage=='refresh',with_driftwood=with_driftwood,
+                                         debris_profile=profile)
             history['river_margin']=True
+            if with_driftwood:
+                history['river_driftwood']=True
+            if profile is not None:
+                history['river_debris_profile']=profile
             log('川岸の小物を配置',sum(counts.values()),dict(counts))
+        if saved.get('river_reaches'):
+            from river_reach import synchronize
+            sketch=read(lab/'WorldData/W1/sketch.json')
+            history['river_reaches']=synchronize(u,world,sketch,saved['river_reaches'],state,excluded,
+                                                previous=previous if stage=='refresh' else None,
+                                                previous_excluded=previous_excluded)
     if not u.get_editor_subsystem(u.LevelEditorSubsystem).save_current_level():
         raise RuntimeError('地図の保存失敗')
     pending=state_path.with_suffix('.pending')

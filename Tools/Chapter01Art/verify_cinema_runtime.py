@@ -16,12 +16,22 @@ if not saved.is_relative_to(root/"Work/Scratch"):
     raise RuntimeError("確認専用の保存先を Work/Scratch に指定してください")
 out = saved/"CinemaVerification"
 out.mkdir(parents=True, exist_ok=False)
-config = json.loads((root/"Tools/Chapter01Art/morning_shots.json").read_text(encoding="utf8"))
-cases = [(scene, False) for scene in config["sequences"]] + [(config["sequences"][0], True)]
+profiles = ("morning_shots.json", "upper_grove_shots.json", "lake_reveal_shots.json")
+scenes = []
+for profile in profiles:
+    config = json.loads((root/"Tools/Chapter01Art"/profile).read_text(encoding="utf8"))
+    scenes.extend((scene,config["fps"]) for scene in config["sequences"])
+assert len({scene["asset"] for scene,_ in scenes}) == len(scenes)
+cases = [(scene,fps,stop) for scene,fps in scenes for stop in (False,True)]
 base = "/Game/Evs/Art/Ground/Sequences/"
 V = u.Vector
-with (root/"Content/Evs/Maps/L_EvsWorld_W1.umap").open("rb") as stream:
-    state = {"map_sha256": file_digest(stream,"sha256").hexdigest(), "runs": []}
+def digest(relative):
+    with (root/relative).open("rb") as stream:
+        return file_digest(stream,"sha256").hexdigest()
+
+state = {"map_sha256": digest("Content/Evs/Maps/L_EvsWorld_W1.umap"),
+         "sequences": {scene["asset"]: digest("Content/Evs/Art/Ground/Sequences/"+scene["asset"]+".uasset")
+                       for scene,_ in scenes}, "runs": []}
 stage = "title"
 player = owner = None
 world = None
@@ -44,7 +54,7 @@ def finish(error=None):
         u.SystemLibrary.execute_console_command(world,"QUIT")
 
 def tick(_):
-    global world, stage, player, owner, run, initial, scene, stop
+    global world, stage, player, owner, run, initial, scene, stop, initial_view, saved_rotation
     try:
         if monotonic() > deadline:
             raise RuntimeError(f"検証時間を超えました {stage}")
@@ -64,9 +74,20 @@ def tick(_):
             return
         if stage == "start":
             assert controller.get_view_target()==pawn
+            assert not controller.is_move_input_ignored() and not controller.is_look_input_ignored()
             index = len(state["runs"])
-            scene, stop = cases[index]
+            scene, fps, stop = cases[index]
             sequence = u.load_asset(base+scene["asset"])
+            assert sequence and sequence.get_display_rate().numerator==fps
+            cuts = [track for track in sequence.get_tracks() if isinstance(track,u.MovieSceneCameraCutTrack)]
+            sections = sorted(cuts[0].get_sections(),key=lambda section: section.get_start_frame())
+            assert len(cuts)==1 and len(sections)==len(scene["shots"])
+            end = 0
+            for section,shot in zip(sections,scene["shots"]):
+                assert section.get_start_frame()==end, scene["asset"]
+                end += shot["keys"][-1][0]
+                assert section.get_end_frame()==end, scene["asset"]
+            assert sequence.get_playback_start()==0 and sequence.get_playback_end()==end
             settings = u.MovieSceneSequencePlaybackSettings()
             settings.set_editor_property("disable_movement_input",True)
             settings.set_editor_property("disable_look_at_input",True)
@@ -74,7 +95,10 @@ def tick(_):
             settings.set_editor_property("finish_completion_state_override",u.MovieSceneCompletionModeOverride.FORCE_RESTORE_STATE)
             player, owner = u.LevelSequencePlayer.create_level_sequence_player(world,sequence,settings)
             assert player and owner
-            run = dict(asset=scene["asset"], stop_requested=stop, cameras=[], ticks=0)
+            initial_view = controller.get_view_target()
+            saved_rotation = controller.get_control_rotation().to_tuple()
+            run = dict(asset=scene["asset"], stop_requested=stop, duration_frames=end,
+                       fps=fps, cameras=[], ticks=0)
             player.play()
             stage = "play"
             return
@@ -83,7 +107,7 @@ def tick(_):
             if player.is_playing():
                 camera = player.get_active_camera_component()
                 if camera and controller.get_view_target()==camera.get_owner():
-                    assert controller.is_move_input_ignored()
+                    assert controller.is_move_input_ignored() and controller.is_look_input_ignored()
                     name = camera.get_owner().get_name()
                     if not run["cameras"] or run["cameras"][-1]["name"] != name:
                         run["cameras"].append(dict(name=name,tick=run["ticks"],
@@ -93,24 +117,26 @@ def tick(_):
                     player.stop()
                 return
             assert len(run["cameras"])==(1 if stop else len(scene["shots"])), run
-            assert controller.get_view_target()==pawn
+            assert controller.get_view_target()==initial_view
+            assert controller.get_control_rotation().to_tuple()==saved_rotation
             assert not controller.is_move_input_ignored() and not controller.is_look_input_ignored()
             run["camera_restored"]=True
             owner.destroy_actor()
-            state["runs"].append(run)
-            if len(state["runs"])!=len(cases):
-                stage = "start"
-                return
             stage = "input"
             initial = pawn.get_actor_location()
+            run["input_ticks"] = 0
         if stage == "input":
             distance = (pawn.get_actor_location()-initial).length()
             if distance > 25:
-                state["post_cinema_move_cm"] = distance
-                finish()
+                run["post_cinema_move_cm"] = distance
+                state["runs"].append(run)
+                if len(state["runs"])==len(cases):
+                    finish()
+                else:
+                    stage = "start"
                 return
-            state["input_ticks"]=state.get("input_ticks",0)+1
-            if state["input_ticks"]>12:
+            run["input_ticks"]+=1
+            if run["input_ticks"]>12:
                 raise RuntimeError(f"復帰後に移動できませんでした {distance:.2f}cm")
             input_action(controller,"IA_Move",0,1)
     except Exception:

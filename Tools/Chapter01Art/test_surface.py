@@ -75,5 +75,32 @@ class TestSurface(unittest.TestCase):
         self.assertGreater(max(layers['BankGrowth']),0)
         self.assertEqual(excluded,bytes(61*61))
 
+    def test_settlement_profile_adds_cover_without_spilling_into_protected_ground(self):
+        world = {"sizeM": 16, "gridSpacingM": 2, "seed": 42}
+        town = {"center": {"x": 0, "y": 0}, "radiusM": 7, "seed": 81}
+        river = {"widthM": 2, "points": [{"x": -8, "y": -6}, {"x": 8, "y": -6}]}
+        sketch = {"rivers": [river]}
+        bounds = (-8, -8, 8, 8)
+        inputs = dict(trees=(), streets=([[(0, -8), (0, 8)], 2],),
+                      buildings=((-4, 2, 1, 1),), keep_clear=(), edge_fade_m=2)
+        profile = {"density": 1, "patchSizeM": 4, "edgeFadeM": 2}
+        _, _, ordinary, excluded = ground_area(world, sketch, bounds, **inputs)
+        _, _, dense, new_excluded = ground_area(world, sketch, bounds, **inputs,
+                                               settlement=(town, profile))
+        self.assertEqual(excluded, new_excluded)
+        for key in ordinary.keys() - {"Meadow"}:
+            self.assertEqual(ordinary[key], dense[key])
+        changed = [i for i, (before, after) in enumerate(zip(ordinary["Meadow"], dense["Meadow"]))
+                   if before != after]
+        self.assertTrue(changed)
+        for i in changed:
+            self.assertGreater(dense["Meadow"][i], ordinary["Meadow"][i])
+            self.assertFalse(excluded[i] or ordinary["Riverbed"][i] or ordinary["Trail"][i] >= 72)
+            y, x = divmod(i, 9)
+            self.assertLess((x * 2 - 8) ** 2 + (y * 2 - 8) ** 2, town["radiusM"] ** 2)
+        _, _, disabled, _ = ground_area(world, sketch, bounds, **inputs,
+                                       settlement=(town, dict(profile, density=0)))
+        self.assertEqual(ordinary, disabled)
+
 if __name__ == '__main__':
     unittest.main()

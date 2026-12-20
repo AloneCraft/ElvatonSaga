@@ -1,16 +1,20 @@
 """保存済みのPCG樹木と地表の塗装から、当たりなしの林床を作る。単位はm。"""
 
 from collections import defaultdict
-from math import cos, floor, hypot, sin, tau
+from math import cos, floor, hypot, isfinite, sin, tau
 from random import Random
+from re import fullmatch
 
 from paint_masks import validate
+from surface import noise
 
 
 TAG = 'EvsPcgGroundcover'
 PREFIX = 'Morning_PcgGroundcover_'
 PATCH_TAG = 'EvsPcgGroundcoverPatch'
 PATCH_PREFIX = 'Morning_PcgGroundcoverPatch_'
+SETTLEMENT_TAG = 'EvsVillageGroundcover'
+SETTLEMENT_PREFIX = 'Morning_VillageGroundcover_'
 TILE_M = 64
 LAYERS = {'ForestFloor', 'BankGrowth', 'Meadow', 'Riverbed', 'Trail'}
 
@@ -109,6 +113,79 @@ def candidates(geometry, layers, excluded, anchors, reserved=()):
             yield key, x, y, size, yaw
 
 
+def settlement_candidates(geometry, layers, excluded, profile, reserved=()):
+    """既存の塗装に沿って、丈の低い草と小石を村の空き地に足す。"""
+    validate(geometry, layers)
+    validate(geometry, {'exclude': excluded})
+    width, height = geometry['size']
+    xmin, ymin = geometry['origin']
+    spacing = geometry['spacing']
+    step, density, seed, fade = (profile[key] for key in ('stepM', 'density', 'seed', 'edgeFadeM'))
+    patches = profile['patches']
+    patch_size = profile.get('patchSizeM',2.8)
+    if (not patches or not all(map(isfinite,(step,density,fade,patch_size))) or step <= 0
+            or fade <= 0 or patch_size <= 0 or not 0 <= density <= 1
+            or any(not all(map(isfinite,(x,y,r))) or r <= 0 for x,y,r in patches)):
+        raise ValueError('村の補助配置設定が不正です')
+    x_min, x_max = xmin-spacing/2, xmin+(width-.5)*spacing
+    y_min, y_max = ymin-spacing/2, ymin+(height-.5)*spacing
+    cells = {(x,y) for cx,cy,r in patches
+             for x in range(floor(max(cx-r,x_min)/step),floor(min(cx+r,x_max)/step)+1)
+             for y in range(floor(max(cy-r,y_min)/step),floor(min(cy+r,y_max)/step)+1)}
+    for col,row in sorted(cells):
+        rng = Random((col*73856093)^(row*19349663)^seed)
+        x,y = step*(col+rng.random()),step*(row+rng.random())
+        i,j = round((x-xmin)/spacing),round((y-ymin)/spacing)
+        if not (0 <= i < width and 0 <= j < height):
+            continue
+        idx = j*width+i
+        meadow = layers['Meadow'][idx]
+        if (excluded[idx] or layers['Trail'][idx] > 4 or layers['Riverbed'][idx] or meadow < 74
+                or any(abs(x-rx)<hx and abs(y-ry)<hy for rx,ry,hx,hy in reserved)):
+            continue
+        feather = min(1,max(0,max(r-hypot(x-cx,y-cy) for cx,cy,r in patches))/fade)
+        cluster = noise(x/patch_size,y/patch_size,seed)
+        if rng.random() >= density*feather*(.2+.8*cluster)*meadow/255:
+            continue
+        species = rng.random()
+        if species < .85:
+            key,size = 'KikuyuGrass_01',rng.uniform(.09,.21)
+        elif species < .93:
+            key,size = 'CloverVarieties_02',rng.uniform(.11,.19)
+        else:
+            key,size = 'HovsBeachRock',rng.uniform(.026,.10)
+        yield key,x,y,size,rng.uniform(0,360)
+
+
+def settlement_reservations(profile):
+    if profile.get('fieldReservations') is not None:
+        return tuple(tuple(box) for box in profile['fieldReservations'])
+    if profile.get('townId') not in (None,'TWN-000801'):
+        return ()
+    from town_fields import PARTS
+    return tuple((x/100,y/100,hx/100+2,hy/100+2) for _,x,y,hx,hy in PARTS)
+
+
+def update_settlement(u, world, actors, state, excluded, profile, log, *, verify=False, previous=None):
+    reserved = settlement_reservations(profile)
+    protected = bytes(a or b for a,b in zip(excluded,state.manual))
+    delta = None
+    if previous is not None and not verify:
+        old_protected = bytes(a or b for a,b in zip(excluded,previous.manual))
+        before = placement_tiles(
+            settlement_candidates(previous.geometry,previous.applied,old_protected,profile,reserved),
+            settlement=profile)
+        after = placement_tiles(
+            settlement_candidates(state.geometry,state.applied,protected,profile,reserved),
+            settlement=profile)
+        # 空になった区画も含め、変更があった区画だけ差し替える。
+        delta = changed_tiles(before,after)
+        if not delta:
+            return
+    update(u,world,actors,state.geometry,state.applied,protected,reserved,log,verify=verify,settlement=profile,
+           tile_delta=delta)
+
+
 def tree_positions(u, actors, geometry):
     width, height = geometry['size']
     ox, oy = geometry['origin']
@@ -121,8 +198,11 @@ def tree_positions(u, actors, geometry):
             if not component.get_name().startswith('Veg_0'):
                 continue
             center, extent, _ = u.SystemLibrary.get_component_bounds(component)
-            if (center.x+extent.x < 100*(ox-5) or center.x-extent.x > 100*(x1+5)
-                    or center.y+extent.y < 100*(oy-5) or center.y-extent.y > 100*(y1+5)):
+            # コマンドレットでは、保存済みの個体があっても描画境界がゼロになる。
+            if (extent.x or extent.y) and (
+                center.x+extent.x < 100*(ox-5) or center.x-extent.x > 100*(x1+5)
+                or center.y+extent.y < 100*(oy-5) or center.y-extent.y > 100*(y1+5)
+            ):
                 continue
             for index in range(component.get_instance_count()):
                 point = component.get_instance_transform(index, True).translation
@@ -131,21 +211,38 @@ def tree_positions(u, actors, geometry):
                     yield round(x, 3), round(y, 3)
 
 
-def placement_tiles(points, *, patch=False):
-    prefix = PATCH_PREFIX if patch else PREFIX
+def placement_tiles(points, *, patch=False, settlement=None):
+    prefix, _ = placement_identity(patch,settlement)
     tiles = defaultdict(list)
     for point in points:
         _, x, y, _, _ = point
         tiles[f'{prefix}{floor(x/TILE_M)}_{floor(y/TILE_M)}'].append(point)
     return dict(tiles)
 
+def changed_tiles(before, after):
+    return {label: after.get(label,[]) for label in before.keys() | after.keys()
+            if before.get(label) != after.get(label)}
 
-def saved_actors(u, actors, *, patch=False):
+
+def placement_identity(patch=False, settlement=None):
+    if settlement is not None:
+        town_id = settlement.get('townId')
+        if town_id is not None:
+            if not fullmatch(r'TWN-[0-9]+',town_id):
+                raise ValueError('村の補助配置に正しい町IDが必要です')
+            return f'{SETTLEMENT_PREFIX}{town_id}_',f'{SETTLEMENT_TAG}_{town_id}'
+        return SETTLEMENT_PREFIX,SETTLEMENT_TAG
+    return (PATCH_PREFIX,PATCH_TAG) if patch else (PREFIX,TAG)
+
+
+def saved_actors(u, actors, *, patch=False, settlement=None):
     from forest_floor import fingerprint
-    prefix, tag = (PATCH_PREFIX, PATCH_TAG) if patch else (PREFIX, TAG)
+    prefix, tag = placement_identity(patch,settlement)
     found = {}
     for actor in actors:
         label = actor.get_actor_label()
+        if settlement is not None and settlement.get('townId') is None and label.startswith(prefix+'TWN-'):
+            continue
         if not label.startswith(prefix) and not actor.actor_has_tag(tag):
             continue
         if (not label.startswith(prefix) or not actor.actor_has_tag(tag) or label in found
@@ -159,25 +256,47 @@ def saved_actors(u, actors, *, patch=False):
     return found
 
 
-def update(u, world, actors, geometry, layers, excluded, reserved, log, *, verify=False, patches=()):
+def update(u, world, actors, geometry, layers, excluded, reserved, log, *, verify=False, patches=(), settlement=None,
+           tile_delta=None, previous_layers=None):
     from forest_floor import fingerprint, mesh_path, seat_point
     from collections import Counter
 
-    prefix, tag = (PATCH_PREFIX, PATCH_TAG) if patches else (PREFIX, TAG)
-    old = saved_actors(u, actors, patch=bool(patches))
-    anchors = [] if patches else list(tree_positions(u, actors, geometry))
-    if not patches and not anchors:
+    prefix, tag = placement_identity(bool(patches),settlement)
+    old = saved_actors(u, actors, patch=bool(patches), settlement=settlement)
+    anchors = [] if patches or settlement is not None else list(tree_positions(u, actors, geometry))
+    if not patches and settlement is None and not anchors:
         raise RuntimeError('PCGが生成した樹木がありません')
+    def layout(weights):
+        if settlement is not None:
+            return settlement_candidates(geometry,weights,excluded,settlement,reserved)
+        if patches:
+            return patch_candidates(geometry,weights,excluded,patches)
+        return candidates(geometry,weights,excluded,anchors,reserved)
+
+    if previous_layers is not None and not verify:
+        before = placement_tiles(layout(previous_layers),patch=bool(patches),settlement=settlement)
+        after = placement_tiles(layout(layers),patch=bool(patches),settlement=settlement)
+        tile_delta = changed_tiles(before,after)
+    if tile_delta is not None:
+        if not tile_delta:
+            log('植生に変更がある区画はありません')
+            return
+        old = {label: actor for label,actor in old.items() if label in tile_delta}
+        points = (point for tile in tile_delta.values() for point in tile)
+    else:
+        points = layout(layers)
     groups = defaultdict(list)
-    points = (patch_candidates(geometry,layers,excluded,patches) if patches else
-              candidates(geometry,layers,excluded,anchors,reserved))
     for key, x, y, size, yaw in points:
         groups[floor(x/TILE_M), floor(y/TILE_M), key].append((x, y, size, yaw))
-    if not groups and not patches:
+    if not groups and not patches and settlement is None and tile_delta is None and not verify:
         raise RuntimeError('林床を置ける塗装の範囲がありません')
     expected = defaultdict(Counter)
     for (tile_x, tile_y, key), points in groups.items():
         expected[f'{prefix}{tile_x}_{tile_y}'][f'SM_{key}'] = len(points)
+    grass_path = (settlement or {}).get('grassMaterial')
+    grass_material = u.load_asset(grass_path) if grass_path else None
+    if grass_path and not isinstance(grass_material,u.MaterialInterface):
+        raise RuntimeError('村の草の材質がありません '+grass_path)
     if verify:
         observed = {
             label: Counter({comp.get_editor_property('static_mesh').get_name(): comp.get_instance_count()
@@ -186,6 +305,12 @@ def update(u, world, actors, geometry, layers, excluded, reserved, log, *, verif
         }
         if observed != dict(expected):
             raise RuntimeError('再読込後の林床の種類・個数が異なります')
+        if grass_material and any(
+            component.get_material(0) != grass_material
+            for actor in old.values() for component in actor.get_components_by_class(u.HierarchicalInstancedStaticMeshComponent)
+            if component.get_editor_property('static_mesh').get_name() == 'SM_KikuyuGrass_01'
+        ):
+            raise RuntimeError('再読込後の村の草の材質が異なります')
         instances = sum(sum(counts.values()) for counts in observed.values())
         log(f'植生の再照合 {len(anchors)}本・{len(old)}区画・{instances}個')
         return
@@ -220,6 +345,10 @@ def update(u, world, actors, geometry, layers, excluded, reserved, log, *, verif
             if not comp:
                 raise RuntimeError(str(error))
             comp.set_static_mesh(meshes[key])
+            if key=='KikuyuGrass_01' and grass_material:
+                comp.set_material(0,grass_material)
+                if comp.get_material(0)!=grass_material:
+                    raise RuntimeError('村の草の材質を割り当てられません')
             comp.set_collision_profile_name('NoCollision')
             comp.set_cull_distances(3900, 5200)
             transforms = [seat_point(u, world, ignore, meshes[key], key, *point,

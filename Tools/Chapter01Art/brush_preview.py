@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 from time import monotonic
-from ground_apply import measure
-from paint_masks import PaintState,plant_baseline,unpack
+from ground_apply import measure,plan
+from paint_masks import PaintState,pack,plant_baseline,unpack,validate
 from paint_details import build,difference,painted,observed_details
 
 
@@ -42,6 +42,23 @@ def preview_lab(u):
     return lab
 
 
+def brush_masks(lab,registry,saved,state):
+    """旧い塗装記録では除外を再構築し、新しいブラシ補助配置は空から始める。"""
+    names = ('brush_exclude','brush_cells')
+    if all(name in saved for name in names):
+        excluded,enabled = (unpack(saved[name]) for name in names)
+    elif any(name in saved for name in names):
+        raise ValueError('ブラシの除外と補助配置の記録が揃っていません')
+    else:
+        from ground_chapter import chapter
+        geometry,rect,_,excluded = chapter(lab,registry,[])
+        if geometry != state.geometry or tuple(saved['rect']) != rect:
+            raise ValueError('ブラシの範囲と地図が異なります')
+        enabled = bytes(len(state.manual))
+    validate(state.geometry,{'exclude':excluded,'enabled':enabled})
+    return excluded,enabled
+
+
 def attach():
     import unreal as u
     from brush_tiles import check,name,occupied,seat_batches
@@ -53,8 +70,10 @@ def attach():
     lab=preview_lab(u)
     saved=json.loads((lab/'chapter-state.json').read_text(encoding='utf-8-sig'))
     base=PaintState.restore(saved['data'])
-    excluded=unpack(saved['brush_exclude'])
-    base=painted(base,enabled=unpack(saved['brush_cells']))
+    original_paint=base
+    registry=Path(__file__).resolve().with_name('Registration')
+    excluded,enabled=brush_masks(lab,registry,saved,base)
+    base=painted(base,enabled=enabled)
     ue=u.get_editor_subsystem(u.UnrealEditorSubsystem)
     api=u.get_editor_subsystem(u.EditorActorSubsystem)
     world=ue.get_editor_world()
@@ -70,7 +89,7 @@ def attach():
     original=session.points.copy()
     previews={}
     obscured={}
-    reserved=chapter_reservations(lab.parents[2]/'Tools/Chapter01Art/Registration') if watch_floor else ()
+    reserved=chapter_reservations(registry) if watch_floor else ()
     anchors=list(tree_positions(u,actors,base.geometry)) if watch_floor else ()
     patches=chapter_patches() if watch_meadow else ()
     if watch_floor:
@@ -79,11 +98,14 @@ def attach():
         cover(u,world,actors,base.geometry,base.applied,excluded,(),u.log,verify=True,patches=patches)
     original_grove={}
     if groves:
-        grove_inputs=grove.inputs(lab,lab.parents[2]/'Tools/Chapter01Art/Registration',base.geometry)
+        grove_excluded,barriers=grove.inputs(lab,registry,base.geometry)
+    def grove_inputs(spec,paint):
+        return grove.protected(grove_excluded,paint,spec),barriers
     for spec in groves:
-        grove.update(u,world,actors,base.geometry,base.applied,*grove_inputs,
+        inputs=grove_inputs(spec,original_paint)
+        grove.update(u,world,actors,base.geometry,base.applied,*inputs,
                      lambda *items:u.log(' '.join(map(str,items))),verify=True,grove=spec)
-        original_grove[spec]=grove.layout(u,world,actors,base.geometry,base.applied,*grove_inputs,grove=spec)
+        original_grove[spec]=grove.layout(u,world,actors,base.geometry,base.applied,*inputs,grove=spec)
     current_grove=original_grove
 
     def cover_layout(layers):
@@ -142,7 +164,11 @@ def attach():
         for spec in groves:
             if not grove.affected(base.geometry,session.state.applied,observed,grove=spec):
                 continue
-            following_grove[spec]=grove.layout(u,world,actors,base.geometry,observed,*grove_inputs,grove=spec)
+            paint=original_paint
+            if spec.open_ground:
+                paint,_=plan(base.geometry,observed,base.applied,None,original_paint)
+            following_grove[spec]=grove.layout(u,world,actors,base.geometry,observed,
+                                              *grove_inputs(spec,paint),grove=spec)
             if following_grove[spec]!=current_grove[spec]:
                 cover_changed.add(spec.label)
                 actor=grove.owner(u,actors,grove=spec)
@@ -226,6 +252,7 @@ def save():
     from ground_checkpoint import checkpoint
     from ground_editor import GroundEditor
     from pcg_groundcover import LAYERS as cover_layers, chapter_patches, chapter_reservations, saved_actors, update as cover
+    from pcg_groundcover import update_settlement
     import river_stone_bars as stone_bars
     import upper_grove as grove
 
@@ -238,7 +265,8 @@ def save():
     map_path=lab/'Content/Evs/Maps/L_EvsWorld_W1.umap'
     saved=json.loads(state_path.read_text(encoding='utf-8-sig'))
     state=PaintState.restore(saved['data'])
-    excluded=unpack(saved['brush_exclude'])
+    registry=Path(__file__).resolve().with_name('Registration')
+    excluded,enabled=brush_masks(lab,registry,saved,state)
     stop()
     api=u.get_editor_subsystem(u.EditorActorSubsystem)
     actors=api.get_all_level_actors()
@@ -253,22 +281,27 @@ def save():
         town_fields.verify(u,actors)
     import river_margin
     has_margin=bool(river_margin.owner(actors)) or saved.get('river_margin',False)
+    margin_options=dict(with_driftwood=saved.get('river_driftwood',False),
+                        debris_profile=saved.get('river_debris_profile'))
     if has_margin:
         margin_mask=river_margin.mask(excluded,state.manual)
-        river_margin.verify(u,actors,state.geometry,state.applied,margin_mask)
+        river_margin.verify(u,actors,state.geometry,state.applied,margin_mask,**margin_options)
     if has_cover:
-        registry=lab.parents[2]/'Tools/Chapter01Art/Registration'
         reserved=chapter_reservations(registry)
         cover(u,world,actors,state.geometry,state.applied,excluded,reserved,u.log,verify=True)
     if has_meadow:
         cover(u,world,actors,state.geometry,state.applied,excluded,(),u.log,verify=True,patches=chapter_patches())
+    settlement_profile=saved.get('settlement_groundcover')
+    if settlement_profile is not None:
+        update_settlement(u,world,actors,state,excluded,settlement_profile,u.log,verify=True)
     def log(*items):u.log(' '.join(map(str,items)))
     if groves:
-        grove_inputs=grove.inputs(lab,lab.parents[2]/'Tools/Chapter01Art/Registration',state.geometry)
+        grove_excluded,barriers=grove.inputs(lab,registry,state.geometry)
     for spec in groves:
-        grove.update(u,world,actors,state.geometry,state.applied,*grove_inputs,log,verify=True,grove=spec)
+        grove.update(u,world,actors,state.geometry,state.applied,grove.protected(grove_excluded,state,spec),
+                     barriers,log,verify=True,grove=spec)
     if has_stone_bars:
-        stone_excluded=stone_bars.exclusion(lab,lab.parents[2]/'Tools/Chapter01Art/Registration',state.geometry)
+        stone_excluded=stone_bars.exclusion(lab,registry,state.geometry)
         stone_bars.update(u,world,actors,state.geometry,state.applied,stone_excluded,log,verify=True)
     land,=[a for a in actors if isinstance(a,u.Landscape)]
     reader=GroundEditor(land,lab/'Ground.dll','Layer',read_only=True)
@@ -288,27 +321,46 @@ def save():
     u.log('保存前の地図と塗装の退避先 '+str(backup))
     pending=backup/'edited.json'
     rect=saved['rect']
-    edited=checkpoint(reader,rect,state,pending,forest,saved['brush_exclude'],saved['brush_cells'],
+    edited=checkpoint(reader,rect,state,pending,forest,pack(excluded),pack(enabled),
                       plants=plant_baseline(state,saved),pcg_groundcover=has_cover,pcg_meadow=has_meadow,
-                      river_stone_bars=has_stone_bars,village_fields=has_fields,river_margin=has_margin,**watched)
+                      river_stone_bars=has_stone_bars,village_fields=has_fields,river_margin=has_margin,
+                      river_driftwood=margin_options['with_driftwood'],
+                      river_debris_profile=margin_options['debris_profile'],
+                      settlement_meadow=saved.get('settlement_meadow'),
+                      settlement_groundcover=saved.get('settlement_groundcover'),**watched)
     record=json.loads(pending.read_text(encoding='utf8'))
+    reaches=saved.get('river_reaches')
+    if reaches:
+        from ground_chapter import read
+        from river_reach import synchronize
+        sketch=read(lab/'WorldData/W1/sketch.json')
+        synchronize(u,world,sketch,reaches,edited,excluded,previous=state,export_only=True)
     detail=painted(edited,enabled=unpack(record['brush_cells']))
     update(u,world,actors,detail,excluded,print)
     if any(state.applied[key]!=edited.applied[key] for key in cover_layers):
         if has_cover:
-            cover(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,excluded,reserved,u.log)
+            cover(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,excluded,reserved,u.log,
+                  previous_layers=state.applied)
         if has_meadow:
-            cover(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,excluded,(),u.log,patches=chapter_patches())
+            cover(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,excluded,(),u.log,
+                  patches=chapter_patches(),previous_layers=state.applied)
+    if settlement_profile is not None:
+        update_settlement(u,world,api.get_all_level_actors(),edited,excluded,settlement_profile,u.log,previous=state)
     for spec in groves:
         if grove.affected(state.geometry,state.applied,edited.applied,grove=spec):
-            grove.update(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,*grove_inputs,log,grove=spec)
+            grove.update(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,
+                         grove.protected(grove_excluded,edited,spec),barriers,log,grove=spec)
     if has_stone_bars and stone_bars.affected(state.geometry,state.applied,edited.applied):
         stone_bars.update(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,stone_excluded,log)
     if has_margin:
         new_mask=river_margin.mask(excluded,edited.manual)
-        if list(river_margin.points(state.geometry,state.applied,margin_mask))!=list(
-                river_margin.points(edited.geometry,edited.applied,new_mask)):
-            river_margin.install(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,new_mask,replace=True)
+        if list(river_margin.points(state.geometry,state.applied,margin_mask,**margin_options))!=list(
+                river_margin.points(edited.geometry,edited.applied,new_mask,**margin_options)):
+            river_margin.install(u,world,api.get_all_level_actors(),edited.geometry,edited.applied,new_mask,
+                                 replace=True,**margin_options)
+    if reaches:
+        record['river_reaches']=synchronize(u,world,sketch,reaches,edited,excluded,previous=state)
+        pending.write_text(json.dumps(record,ensure_ascii=False),encoding='utf8')
     if ue.get_editor_world()!=world or measure(reader,rect,edited.applied)!=edited.applied:
         raise RuntimeError('保存前に地図か塗装が変化しました。退避先 '+str(backup))
     old_tags=[]

@@ -105,3 +105,22 @@ class TestRoundTrip(unittest.TestCase):
         restored,conflicts=plan(grid,empty,field,excluded,edited,rebuilt=True)
         self.assertFalse(conflicts)
         self.assertEqual(restored.applied['Meadow'][4:6],bytes([143,0]))
+
+    def test_town_fields_use_their_own_bounds_and_reservations(self):
+        from pcg_groundcover import settlement_reservations
+        from town_fields import field_plots, field_reservations, suppress_meadow
+
+        dry = dict(id='North',kind='Dry',centerCm=[4300,4200],halfCm=[300,220],seed=9,rowCm=80)
+        rice = dict(id='East',kind='Rice',centerCm=[5400,4200],halfCm=[220,180],seed=10)
+        profile = dict(townId='TWN-000802',plots=[dry,rice])
+        self.assertEqual(field_plots(profile)[0][-3:],(9,80,78))
+        self.assertEqual(field_plots(profile)[1][-3:],(10,62,48))
+        reserves = field_reservations(profile)
+        self.assertEqual(settlement_reservations(dict(townId=profile['townId'],fieldReservations=reserves)),tuple(reserves))
+        grid = dict(size=[17,1],origin=[40,42],spacing=1)
+        layers = dict(Meadow=bytes([80])*17, Trail=bytes(17), Riverbed=bytes(17))
+        revised = suppress_meadow(grid,layers,bytes(17),profile)
+        self.assertEqual([i for i,v in enumerate(revised['Meadow']) if v==0],[1,2,3,4,5,13,14,15])
+        for other in (dict(rice,id='NORTH'),dict(rice,centerCm=[4400,4200]),dict(rice,plantCm=0)):
+            with self.assertRaises(ValueError):
+                field_plots(dict(profile,plots=[dry,other]))

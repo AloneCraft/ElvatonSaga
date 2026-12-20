@@ -8,6 +8,7 @@ from random import Random
 from bank_vegetation import BEECH_ASSET_ROOT
 from forest_floor import fingerprint, mesh_path, seat_point
 from grove_leaf import available as leaf_materials_available, dress as dress_leaves
+from surface import noise
 
 
 LABEL = 'Morning_UpperGrove'
@@ -29,6 +30,8 @@ class Grove:
     floor_detail: bool = True
     tree_cull_cm: tuple = (8500,11000)
     reserved: tuple = ()
+    open_ground: tuple = ()
+    shrub_cull_cm: tuple = (2600,3900)
 
 
 UPSTREAM = Grove(LABEL,TAG,PATCHES,'EVS/美術/第01章/上流の木立','upper-grove')
@@ -42,7 +45,14 @@ MARKET_RISE = Grove(
      (-901.,-2864.,16.,7)),
     'EVS/美術/第01章/市場奥の丘','market-rise-grove',False,(16000,21500),
     ((-915.562,-2862.438,9.),))
-GROVES = {'upper_grove':UPSTREAM,'far_bank_grove':FAR_BANK,'market_rise_grove':MARKET_RISE}
+MARKET_RISE_GROUND = Grove(
+    'Morning_MarketRiseGround','EvsMarketRiseGround',
+    ((-947.,-2868.,17.,0),(-940.,-2884.,15.,0),(-921.,-2890.,13.,0),
+     (-905.,-2888.,13.,0),(-931.,-2850.,13.,0)),
+    'EVS/美術/第01章/市場奥の丘','market-rise-ground',False,
+    reserved=MARKET_RISE.reserved,open_ground=(.95,2.6,37823),shrub_cull_cm=(14500,19500))
+GROVES = {'upper_grove':UPSTREAM,'far_bank_grove':FAR_BANK,'market_rise_grove':MARKET_RISE,
+          'market_rise_ground':MARKET_RISE_GROUND}
 
 
 def active(u,actors,saved):
@@ -80,7 +90,7 @@ def affected(geometry, before, after, *, grove=UPSTREAM):
         right = min(width,ceil((x+border-ox)/spacing)+1)
         low = max(0,floor((y-border-oy)/spacing))
         high = min(height,ceil((y+border-oy)/spacing)+1)
-        for key in LAYERS:
+        for key in before if grove.open_ground else LAYERS:
             if before[key] != after[key]:
                 for row in range(low,high):
                     span = slice(row*width+left,row*width+right)
@@ -112,6 +122,36 @@ def floor_patches(x,y,allowed,seat):
                 yield key,a,b,size,yaw
 
 
+def open_ground(patches, options, allowed, seat):
+    """土が見える間を残し、遠くから読める低木と足元の細部を重ねる。"""
+    fine_step, shrub_step, seed = options
+    for step in (fine_step, shrub_step):
+        shrub = step == shrub_step
+        cells = {(i,j) for cx,cy,radius,_ in patches
+                 for i in range(floor((cx-radius)/step),ceil((cx+radius)/step))
+                 for j in range(floor((cy-radius)/step),ceil((cy+radius)/step))}
+        for i,j in sorted(cells):
+            rng = Random((i*73856093)^(j*19349663)^seed^(int(shrub)*9137))
+            x,y = step*(i+rng.random()),step*(j+rng.random())
+            fade = min(1.,max(radius-hypot(x-cx,y-cy) for cx,cy,radius,_ in patches)/5.)
+            group = noise(x/3.9,y/3.9,seed)
+            if fade <= 0 or rng.random() >= fade*(.19+.76*group):
+                continue
+            if not allowed(x,y,1.9 if shrub else 1.35) or not seat(x,y,.76):
+                continue
+            kind = rng.random()
+            if shrub:
+                key = 'Elderberry_02' if kind<.55 else 'Elderberry_05'
+                size = rng.uniform(.36,.78)
+            elif kind<.22:
+                key,size = 'HovsBeachRock',rng.uniform(.06,.18)
+            elif kind<.40:
+                key,size = 'DeadLeaves_04',rng.uniform(.16,.39)
+            else:
+                key,size = 'KikuyuGrass_01',rng.uniform(.15,.29)
+            yield key,x,y,size,rng.uniform(0,360)
+
+
 def plants(geometry, layers, excluded, existing, barrier_distance, seat, *, grove=UPSTREAM):
     width,height = geometry['size']
     ox,oy = geometry['origin']
@@ -128,7 +168,11 @@ def plants(geometry, layers, excluded, existing, barrier_distance, seat, *, grov
                 and barrier_distance(x,y) >= clearance)
 
     points = list(existing)
+    if grove.open_ground:
+        yield from open_ground(grove.patches,grove.open_ground,allowed,seat)
     for index,(cx,cy,radius,count) in enumerate(grove.patches):
+        if not count:
+            continue
         r = Random(f'{grove.seed}-{index}')
         planted = 0
         for _ in range(95):
@@ -185,9 +229,13 @@ def layout(u,world,actors,geometry,layers,excluded,barriers,*,grove=UPSTREAM):
         return hit and isinstance(hit.to_tuple()[9],u.LandscapeProxy) and hit.to_tuple()[7].z >= up
 
     def barrier_distance(x,y):
-        return min(nearest(x,y,line)[0] for line in barriers)
+        return min((nearest(x,y,line)[0] for line in barriers),default=float('inf'))
 
     return tuple(plants(geometry,layers,excluded,existing,barrier_distance,seat,grove=grove))
+
+
+def protected(excluded,state,grove):
+    return bytes(a or b for a,b in zip(excluded,state.manual)) if grove.open_ground else excluded
 
 
 def update(u,world,actors,geometry,layers,excluded,barriers,log,*,verify=False,grove=UPSTREAM):
@@ -206,6 +254,12 @@ def update(u,world,actors,geometry,layers,excluded,barriers,log,*,verify=False,g
                 item.get_editor_property('instance_end_cull_distance'))!=grove.tree_cull_cm
                for item in components if item.get_editor_property('static_mesh').get_name() in TREES):
             raise RuntimeError('木立の表示距離が一致しません '+grove.label)
+        if grove.open_ground and any(
+            (item.get_editor_property('instance_start_cull_distance'),
+             item.get_editor_property('instance_end_cull_distance'))!=grove.shrub_cull_cm
+            for item in components if item.get_editor_property('static_mesh').get_name().startswith('SM_Elderberry')
+        ):
+            raise RuntimeError('低木の表示距離が一致しません '+grove.label)
         if old and use_leaf_materials:
             dress_leaves(u,old,verify=True)
         log(grove.folder.rsplit('/',1)[-1]+'を照合',expected)
@@ -239,6 +293,8 @@ def update(u,world,actors,geometry,layers,excluded,barriers,log,*,verify=False,g
             component.set_collision_profile_name('NoCollision')
             if tree:
                 component.set_cull_distances(*grove.tree_cull_cm)
+            elif key.startswith('Elderberry'):
+                component.set_cull_distances(*grove.shrub_cull_cm)
             else:
                 component.set_cull_distances(2600,3900)
             poses = [seat_point(u,world,ignore,mesh,key,*point) for point in points]

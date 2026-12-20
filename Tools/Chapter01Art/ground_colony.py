@@ -226,7 +226,7 @@ def place(u,lab,world,actors,geo,layers,registry,log,*,plants=None):
         if comp.get_instance_count()!=len(transforms):raise RuntimeError(key)
         log('群落',key,len(transforms))
     if bars:
-        from ground_material import build,feathered_sandbar
+        from ground_material import FERRY_SANDBAR,LIB,build,recently_exposed_sandbar
         fade_banks='-evsfeatheredbanks' in u.SystemLibrary.get_command_line().lower().split()
         for index,bar in enumerate(bars):
             if max(bar.values)<=0:continue
@@ -234,7 +234,10 @@ def place(u,lab,world,actors,geo,layers,registry,log,*,plants=None):
             feathered=fade_banks and index==0
             mat=None
             if index==0:
-                mat=feathered_sandbar() if feathered else u.load_asset('/Game/Evs/Art/Ground/M_EvsSandbarBanks')
+                mat=recently_exposed_sandbar() if feathered else u.load_asset('/Game/Evs/Art/Ground/M_EvsSandbarBanks')
+            elif LIB.does_asset_exist('/Game/Evs/Art/Ground/'+FERRY_SANDBAR):
+                # 地図の再生成では渡し場の保存済み材質を使い、試作用の材質を作り直さない。
+                mat=u.load_asset('/Game/Evs/Art/Ground/'+FERRY_SANDBAR)
             if not mat:
                 mat=build(river_study=True,deposit=True,banks=index==0)
             sections,triangles=relief(u,actor,floor,mat,bar,feathered=feathered)

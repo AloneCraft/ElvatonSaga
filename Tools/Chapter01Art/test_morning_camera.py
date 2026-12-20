@@ -14,7 +14,9 @@ class TestSequencePlan(unittest.TestCase):
         self.assertEqual(reveal['trigger'],'ch01.2')
         self.assertTrue(market['shots'][0]['dew'])
         self.assertEqual(market['shots'][0]['keys'][-1][0],48)
-        self.assertTrue(all(s['anchor']=='Market' for s in market['shots']))
+        self.assertEqual([s['anchor'] for s in market['shots']],
+                         ['Market','Market','Market','Boat','Market'])
+        self.assertEqual(market['shots'][3]['keys'][-1][0],60)
         self.assertTrue(all(s['anchor']=='Boat' for s in reveal['shots']))
         for scene in (market,reveal):
             samples=[]
@@ -31,7 +33,7 @@ class TestSequencePlan(unittest.TestCase):
             ground_cut=samples[1] if scene is market else samples[0]
             self.assertLessEqual(ground_cut[0][1][2],2020)
             seconds=sum(keys[-1][0] for keys in samples)/config['fps']
-            self.assertEqual(seconds,11 if scene is market else 6)
+            self.assertEqual(seconds,13.5 if scene is market else 6)
 
     def test_relative_motion(self):
         shot={'keys':[[0,[0,0,.15],[1,0,.25],1]]}

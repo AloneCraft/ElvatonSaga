@@ -7,6 +7,9 @@ Q = '/Game/Evs/Art/Quixel/'
 LIB = u.EditorAssetLibrary
 ED = u.MaterialEditingLibrary
 LAYERS = ('ForestFloor','Riverbed','RiverMoisture','Meadow','Trail','BankGrowth')
+RECENT_WATER_SANDBAR = 'M_EvsSandbarRecentWater'
+FERRY_SANDBAR = 'M_RiverStudy_be2f8dbad83c'
+SETTLEMENT_GRASS = 'M_EvsSettlementKikuyu'
 
 
 def asset(name, cls, factory):
@@ -62,6 +65,108 @@ def feathered_sandbar():
     return mat
 
 
+def recently_exposed_sandbar():
+    """砂州の土の色と凹凸を使い、水が引いた跡だけ色と粗さを変える。"""
+    name = RECENT_WATER_SANDBAR
+    if LIB.does_asset_exist(DEST+name):
+        return asset(name,u.Material,u.MaterialFactoryNew)
+    source = feathered_sandbar()
+    material = LIB.duplicate_asset(source.get_path_name(),DEST+name)
+    if not isinstance(material,u.Material):
+        raise RuntimeError(name)
+
+    def node(kind,x,y,**properties):
+        expression = ED.create_material_expression(material,getattr(u,'MaterialExpression'+kind),x,y)
+        for key,value in properties.items():
+            expression.set_editor_property(key,value)
+        return expression
+
+    def connect(source,target,pin='',output=''):
+        if not ED.connect_material_expressions(source,output,target,pin):
+            raise RuntimeError((source.get_name(),target.get_name(),pin))
+        return target
+
+    def binary(kind,x,y,a,b):
+        return connect(b,connect(a,node(kind,x,y),'A'),'B')
+
+    def scale(source,value,x,y):
+        return connect(source,node('Multiply',x,y,const_b=value),'A')
+
+    def constant(value,x,y):
+        return node('Constant',x,y,r=value)
+
+    xy = connect(node('WorldPosition',-2590,7520),
+                 node('ComponentMask',-2360,7520,r=True,g=True,b=False,a=False))
+    along = binary('DotProduct',-2110,7360,xy,node('Constant2Vector',-2360,7310,r=.7508,g=-.6605))
+    across = binary('DotProduct',-2110,7580,xy,node('Constant2Vector',-2360,7670,r=.6605,g=.7508))
+    meander = connect(scale(along,1/615.,-1910,7360),node('Sine',-1700,7360))
+    shifted = binary('Add',-1440,7550,across,scale(meander,42.,-1660,7530))
+    grooves = connect(scale(shifted,1/293.,-1230,7550),node('Sine',-1010,7550))
+    variation = connect(scale(along,1/222.,-1920,7920),node('Sine',-1690,7920))
+    irregular = binary('Add',-790,7620,grooves,scale(variation,.31,-1030,7850))
+    damp = connect(scale(binary('Subtract',-550,7590,irregular,constant(.24,-770,7830)),
+                         1.28,-330,7590),node('Saturate',-110,7590))
+    masked = connect(damp,node('Multiply',150,7610),'A')
+    damp = connect(node('VertexColor',-700,8020),masked,'B','A')
+    strength = node('ScalarParameter',-140,8040,parameter_name='SedimentWetness',default_value=.82)
+    damp = binary('Multiply',360,7620,damp,strength)
+    for property_name,target in (
+        (u.MaterialProperty.MP_BASE_COLOR,node('Constant3Vector',330,7810,constant=u.LinearColor(.48,.53,.50,1))),
+        (u.MaterialProperty.MP_ROUGHNESS,constant(.33,330,8030)),
+    ):
+        dry = ED.get_material_property_input_node(material,property_name)
+        if not dry:
+            raise RuntimeError(str(property_name))
+        wet = binary('Multiply',590,7800,dry,target) if property_name==u.MaterialProperty.MP_BASE_COLOR else target
+        mix = node('LinearInterpolate',820,7620 if property_name==u.MaterialProperty.MP_BASE_COLOR else 7950)
+        connect(dry,mix,'A')
+        connect(wet,mix,'B')
+        connect(damp,mix,'Alpha')
+        if not ED.connect_material_property(mix,'',property_name):
+            raise RuntimeError(str(property_name))
+    ED.recompile_material(material)
+    save(material)
+    return material
+
+
+def settlement_grass():
+    """町の低草だけ、白く光る葉と根元の明度を抑える。"""
+    root = Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())).resolve()
+    if root.parts[-3:] != ('Work','Scratch','PaintLab') or '-unattended' not in u.SystemLibrary.get_command_line().lower().split():
+        raise RuntimeError('検証コピー専用です')
+    path = DEST+SETTLEMENT_GRASS
+    if LIB.does_asset_exist(path):
+        return asset(SETTLEMENT_GRASS,u.Material,u.MaterialFactoryNew)
+    material = LIB.duplicate_asset(Q+'Plants/M_KikuyuGrass_01',path)
+    if not isinstance(material,u.Material):
+        raise RuntimeError(path)
+    for offset,name,tint in (
+        (0,'BASE_COLOR',u.LinearColor(.44,.56,.35,1)),
+        (400,'SUBSURFACE_COLOR',u.LinearColor(.25,.38,.19,1)),
+    ):
+        prop = getattr(u.MaterialProperty,'MP_'+name)
+        old = ED.get_material_property_input_node(material,prop)
+        color = ED.create_material_expression(material,u.MaterialExpressionConstant3Vector,100,260+offset)
+        color.set_editor_property('constant',tint)
+        if not old and name=='SUBSURFACE_COLOR':
+            if not ED.connect_material_property(color,'',prop):
+                raise RuntimeError(name)
+            continue
+        multiply = ED.create_material_expression(material,u.MaterialExpressionMultiply,360,120+offset)
+        if not (old and ED.connect_material_expressions(old,'',multiply,'A')
+                and ED.connect_material_expressions(color,'',multiply,'B')
+                and ED.connect_material_property(multiply,'',prop)):
+            raise RuntimeError(name)
+    for offset,name,value in ((0,'ROUGHNESS',.87),(200,'SPECULAR',.12)):
+        amount = ED.create_material_expression(material,u.MaterialExpressionConstant,360,920+offset)
+        amount.set_editor_property('r',value)
+        if not ED.connect_material_property(amount,'',getattr(u.MaterialProperty,'MP_'+name)):
+            raise RuntimeError(name)
+    ED.recompile_material(material)
+    save(material)
+    return material
+
+
 def mesh(name):
     obj = u.load_asset(Q+name)
     if not obj:
@@ -107,16 +212,23 @@ def sediment(kinds=('Sand','Gravel')):
         for suffix in ('A','N'):
             key='T_Evs'+kind+'_'+suffix
             path=DEST+'Sediment/'+key
-            if not LIB.does_asset_exist(path):
+            imported=not LIB.does_asset_exist(path)
+            if imported:
                 task=u.AssetImportTask()
                 for k,v in dict(filename=str(folder/(key+'.tga')),destination_path=DEST+'Sediment',automated=True,save=False,replace_existing=False).items():
                     task.set_editor_property(k,v)
                 u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
             tex=LIB.load_asset(path)
             if not tex:raise RuntimeError(path)
-            tex.set_editor_property('srgb',suffix=='A')
-            tex.set_editor_property('compression_settings',u.TextureCompressionSettings.TC_NORMALMAP if suffix=='N' else u.TextureCompressionSettings.TC_DEFAULT)
-            save(tex)
+            compression=(u.TextureCompressionSettings.TC_NORMALMAP if suffix=='N'
+                         else u.TextureCompressionSettings.TC_DEFAULT)
+            changed=imported
+            for property_name,expected in (('srgb',suffix=='A'),('compression_settings',compression)):
+                if tex.get_editor_property(property_name)!=expected:
+                    tex.set_editor_property(property_name,expected)
+                    changed=True
+            if changed:
+                save(tex)
             textures[key]=tex
     return textures
 

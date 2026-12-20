@@ -75,9 +75,9 @@ def create_material(u):
     if lib.does_asset_exist(MATERIAL):
         material = u.load_asset(MATERIAL)
         revision = lib.get_metadata_tag(material,TAG)
-        if revision=='2':
+        if revision=='3':
             return material
-        if revision!='1':
+        if revision not in ('1','2'):
             raise RuntimeError('水たまりと同名の既存材質があります')
         ed.delete_all_material_expressions(material)
     else:
@@ -103,20 +103,22 @@ def create_material(u):
 
     fresnel = node('Fresnel',-500,100,exponent=3.9,base_reflect_fraction=.027)
     base = node('Constant3Vector',-730,-340,constant=u.LinearColor(.031,.042,.038,1))
-    sky = node('Constant3Vector',-520,-260,constant=u.LinearColor(.116,.208,.268,1))
+    sky = node('Constant3Vector',-520,-260,constant=u.LinearColor(.052,.071,.074,1))
     reflection = link(fresnel,node('Multiply',-260,-250),'A')
     link(sky,reflection,'B')
     prop(base,'BASE_COLOR')
     prop(reflection,'EMISSIVE_COLOR')
-    prop(node('Constant',-730,-510,r=.19),'ROUGHNESS')
-    prop(node('Constant',-520,-510,r=.62),'SPECULAR')
+    prop(node('Constant',-730,-510,r=.29),'ROUGHNESS')
+    prop(node('Constant',-520,-510,r=.52),'SPECULAR')
 
     edge = node('VertexColor',-540,370)
-    view = link(fresnel,node('Multiply',-280,100,const_b=.56),'A')
+    view = link(fresnel,node('Multiply',-280,100,const_b=.31),'A')
     opacity = link(view,node('Add',-70,100,const_b=.30),'A')
-    fade = node('DepthFade',160,200,fade_distance_default=5.5)
+    fade = node('DepthFade',160,200,fade_distance_default=9.5)
     weight = link(opacity,node('Multiply',-70,300),'A')
-    link(edge,weight,'B','A')
+    feather = node('Power',-300,400,const_exponent=1.7)
+    link(edge,feather,'Base','A')
+    link(feather,weight,'B')
     link(weight,fade,'Opacity')
     prop(fade,'OPACITY')
 
@@ -131,7 +133,7 @@ def create_material(u):
     link(node('WorldPosition',-570,540),wave,'WorldXY')
     link(node('Time',-570,720),wave,'Seconds')
     prop(wave,'NORMAL')
-    lib.set_metadata_tag(material,TAG,'2')
+    lib.set_metadata_tag(material,TAG,'3')
     ed.recompile_material(material)
     save(material)
     return material
@@ -159,6 +161,7 @@ def verify(u,actors,log,*,required=True):
 
 def build(u,world,actors,geometry,layers,excluded,log):
     if verify(u,actors,log,required=False):
+        create_material(u)
         return
     V = u.Vector
     ignore = [actor for actor in actors if not isinstance(actor,u.LandscapeProxy)]

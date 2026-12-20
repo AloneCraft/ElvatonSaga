@@ -33,9 +33,10 @@ def inventory(u,lab,actors,log):
         if comp.get_num_sections()!=1 or not comp.get_material(0):raise RuntimeError('砂州材質がありません')
         log('砂州の再読込',comp.get_material(0).get_name(),str(u.SystemLibrary.get_component_bounds(comp)))
     if '-evsfeatheredbanks' in flags:
-        name='M_EvsSandbarBanksFeathered'
-        if sum(comp.get_material(0).get_name()==name for comp in surfaces)!=1 or prefix+name not in packages:
-            raise RuntimeError('山崩れ側の砂州の外周材質を復元できません')
+        from ground_material import FERRY_SANDBAR,RECENT_WATER_SANDBAR
+        for name in (RECENT_WATER_SANDBAR,FERRY_SANDBAR):
+            if sum(comp.get_material(0).get_name()==name for comp in surfaces)!=1 or prefix+name not in packages:
+                raise RuntimeError('砂州の材質を復元できません '+name)
     (lab/'chapter-dependencies.json').write_text(json.dumps(packages,indent=2,sort_keys=True),encoding='utf8')
     log('地図と演出の参照先',len(packages),'地表関連',sum(p.startswith(prefix) for p in packages))
     if '-evscheckart' in u.SystemLibrary.get_command_line().lower().split():

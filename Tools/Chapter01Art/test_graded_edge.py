@@ -50,18 +50,27 @@ class TestGradedEdge(TestCase):
         self.assertEqual(restored, [row for row in original if 'Plants/' in row[0]])
 
     def test_river_margin_respects_paint_and_reserved_cells(self):
-        from river_margin import points
+        from river_margin import debris, driftwood, points
         state = PaintState.restore(read(Path(__file__).parent/'Registration/W1PaintState.json')['data'])
         geometry, layers, reserved = state.geometry, state.applied, state.manual
         baseline = list(points(geometry, layers, reserved))
         self.assertTrue(baseline)
         self.assertEqual(baseline, list(points(geometry, layers, reserved)))
+        wood = list(driftwood(geometry, layers, reserved))
+        self.assertTrue(wood)
+        deposits = list(debris(geometry, layers, reserved))
+        self.assertEqual(baseline + deposits, list(points(geometry, layers, reserved, with_driftwood=True)))
+        self.assertTrue(any(row[0] == 'HovsBeachRock' for row in deposits))
+        self.assertTrue(any(row[0] == 'MossyLog' and row[3] < .5 for row in deposits))
+        self.assertFalse(list(debris(geometry,layers,reserved,profile={'skipChance':1.})))
+        self.assertNotEqual(deposits,list(debris(geometry,layers,reserved,profile={'spacingM':7})))
+        self.assertTrue(all(key == 'MossyLog' and .55 <= length <= 1.65 for key, _, _, length, _ in wood))
         dry = dict(layers, Riverbed=bytes(len(reserved)))
         flooded = dict(layers, Riverbed=bytes([255])*len(reserved))
         road = dict(layers, Trail=bytes([255])*len(reserved))
         for changed in (dry, flooded, road):
-            self.assertFalse(list(points(geometry, changed, reserved)))
-        self.assertFalse(list(points(geometry, layers, bytes([1])*len(reserved))))
+            self.assertFalse(list(points(geometry, changed, reserved, with_driftwood=True)))
+        self.assertFalse(list(points(geometry, layers, bytes([1])*len(reserved), with_driftwood=True)))
 
 if __name__=='__main__':
     import json

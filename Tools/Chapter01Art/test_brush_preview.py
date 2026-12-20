@@ -144,6 +144,19 @@ class TestBrush(TestCase):
             self.assertTrue(self.session.points)
             self.assertEqual(build(detail,unpack(data['brush_exclude'])),self.session.points)
 
+    def test_brush_masks_recover_chapter_exclusions_for_an_older_record(self):
+        root=Path(__file__).resolve().parents[2]
+        registry=root/'Tools/Chapter01Art/Registration'
+        saved=json.loads((registry/'W1PaintState.json').read_text(encoding='utf-8'))
+        saved.pop('brush_exclude',None)
+        saved.pop('brush_cells',None)
+        state=PaintState.restore(saved['data'])
+        excluded,enabled=brush_preview.brush_masks(root,registry,saved,state)
+        self.assertTrue(any(excluded))
+        self.assertEqual(enabled,bytes(len(state.manual)))
+        saved.update(brush_exclude=pack(excluded),brush_cells=pack(enabled))
+        self.assertEqual(brush_preview.brush_masks(root,registry,saved,state),(excluded,enabled))
+
     def test_save_refuses_to_advance_record_when_unreal_save_fails(self):
         current=brush(self.weights,self.geo,12,14,5,'ForestFloor',255)
         world=SimpleNamespace(get_name=lambda:'L_EvsWorld_W1')
@@ -161,7 +174,8 @@ class TestBrush(TestCase):
             state=lab/'chapter-state.json'
             original=json.dumps(dict(
                 rect=[0,0,33,29],data=self.base.export(),brush_cells=pack(self.base.manual),
-                brush_exclude=pack(self.excluded),
+                brush_exclude=pack(self.excluded),river_margin=True,river_driftwood=True,
+                river_debris_profile={'spacingM':4,'seed':13021},
             ))
             state.write_text(original,encoding='utf8')
             world_file=lab/'Content/Evs/Maps/L_EvsWorld_W1.umap'
@@ -177,6 +191,8 @@ class TestBrush(TestCase):
             with (patch.dict('sys.modules',{'unreal':unreal}),
                   patch.object(brush_preview,'preview_lab',return_value=lab),
                   patch('ground_editor.GroundEditor',return_value=reader),
+                  patch('river_margin.verify') as verify_margin,
+                  patch('river_margin.points',return_value=()),
                   patch('brush_tiles.update')):
                 with self.assertRaisesRegex(RuntimeError,'地図を保存できません'):
                     brush_preview.save()
@@ -185,4 +201,9 @@ class TestBrush(TestCase):
                 backup=brush_preview.save()
             self.assertEqual((backup/world_file.name).read_bytes(),b'previous world')
             self.assertEqual((backup/state.name).read_text(encoding='utf8'),original)
-            self.assertEqual(PaintState.restore(json.loads(state.read_text())['data']).applied,current)
+            saved=json.loads(state.read_text())
+            self.assertEqual(PaintState.restore(saved['data']).applied,current)
+            self.assertTrue(saved['river_driftwood'])
+            self.assertEqual(saved['river_debris_profile'],json.loads(original)['river_debris_profile'])
+            self.assertEqual(verify_margin.call_args.kwargs,
+                             {'with_driftwood':True,'debris_profile':saved['river_debris_profile']})

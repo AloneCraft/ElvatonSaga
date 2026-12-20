@@ -94,7 +94,47 @@ def street_lines(town):
                for p in street["points"]],street["widthM"]
 
 
-def ground_area(world, sketch, bounds, *, trees, streets, buildings, keep_clear, slope=None, edge_fade_m=0):
+def settlement_meadow(geo, layers, excluded, town, profile):
+    """町の半径内で、通行の少ない土に草地の濃淡を重ねる。"""
+    density = profile["density"]
+    patch_size = profile["patchSizeM"]
+    fade_width = profile["edgeFadeM"]
+    radius = town["radiusM"]
+    if (not all(map(math.isfinite, (density, patch_size, fade_width, radius)))
+            or not 0 <= density <= 1 or patch_size <= 0 or not 0 < fade_width <= radius):
+        raise ValueError("町の草地設定が不正です")
+    cx, cy = town["center"]["x"], town["center"]["y"]
+    width, height = geo["size"]
+    x0, y0 = geo["origin"]
+    step = geo["spacing"]
+    grass = bytearray(layers["Meadow"])
+    if len(excluded) != width * height or len(grass) != len(excluded):
+        raise ValueError("町の地表と除外範囲が一致しません")
+    road, bed, forest = (layers[k] for k in ("Trail", "Riverbed", "ForestFloor"))
+    seed = profile.get("seed", town["seed"])
+    start_col = max(0, math.ceil((cx - radius - x0) / step))
+    end_col = min(width, math.floor((cx + radius - x0) / step) + 1)
+    start_row = max(0, math.ceil((cy - radius - y0) / step))
+    end_row = min(height, math.floor((cy + radius - y0) / step) + 1)
+    for row in range(start_row, end_row):
+        y = y0 + row * step
+        for col in range(start_col, end_col):
+            x = x0 + col * step
+            i = row * width + col
+            if excluded[i] or not grass[i] or road[i] >= 72 or bed[i] or forest[i] >= 105:
+                continue
+            distance = math.hypot(x - cx, y - cy)
+            if distance >= radius:
+                continue
+            edge = min(1, (radius - distance) / fade_width)
+            patch = noise(x / patch_size, y / patch_size, seed)
+            strength = density * edge * (1 - road[i] / 72) * (1 - forest[i] / 105)
+            grass[i] += round((235 - min(235, grass[i])) * strength * (.35 + .65 * patch))
+    return bytes(grass)
+
+
+def ground_area(world, sketch, bounds, *, trees, streets, buildings, keep_clear, slope=None, edge_fade_m=0,
+                settlement=None):
     """任意の地域の地表6層と配置除外を、UEの頂点格子にそろえて作る。"""
     x0,y0,x1,y1 = bounds
     bounds = (x0,y0,x1,y1)
@@ -104,6 +144,9 @@ def ground_area(world, sketch, bounds, *, trees, streets, buildings, keep_clear,
         raise ValueError("外周のぼかし幅が不正です")
     geo, rect = region(terrain(world), bounds)
     weights, excluded = ground_layers(geo, sketch, world["seed"], trees, streets, buildings, keep_clear, slope)
+    if settlement is not None:
+        town, profile = settlement
+        weights["Meadow"] = settlement_meadow(geo, weights, excluded, town, profile)
     if edge_fade_m:
         width,height = geo["size"]
         step = geo["spacing"]

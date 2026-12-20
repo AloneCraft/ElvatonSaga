@@ -153,6 +153,32 @@ def apply_to_map(u, actors, lab, log, *, verify=False):
     bake = dll.BakeShingleGrass
     bake.argtypes = [c_wchar_p,POINTER(c_int32)]
     bake.restype = c_int32
+    try:
+        inspect = dll.ShingleGrassMapState
+    except AttributeError as error:
+        raise RuntimeError('現在の Ground.cpp から Ground.dll を作り直してください') from error
+    inspect.argtypes = [c_wchar_p, POINTER(c_int32), POINTER(c_int32)]
+    inspect.restype = c_int32
+
+    def pending_components(components):
+        missing = []
+        stale = []
+        weighted = 0
+        empty = 0
+        for component in components:
+            slots = c_int32()
+            painted = c_int32(1)
+            code = inspect(component.get_path_name(), byref(slots), byref(painted))
+            if code == 0:
+                weighted += int(slots.value > 0)
+            elif code in (1, 2):
+                if slots.value == 0 and not painted.value:
+                    empty += 1
+                    continue
+                (missing if code == 1 else stale).append(component.get_name())
+            else:
+                raise RuntimeError(('草マップを照合できません', component.get_path_name(), code))
+        return missing, stale, weighted, empty
     for material in targets.values():
         changed = apply(u,material)
         finished = finish_river(u,material)
@@ -167,20 +193,25 @@ def apply_to_map(u, actors, lab, log, *, verify=False):
     for actor in actors:
         if not isinstance(actor,u.LandscapeProxy):
             continue
-        components = actor.get_components_by_class(u.LandscapeComponent)
-        count = sum(1 for component in components
-                    if (component.get_editor_property("override_material") or actor.get_editor_property("landscape_material")) in targets.values())
-        if not count:
+        default = actor.get_editor_property('landscape_material')
+        terrain = actor.get_components_by_class(u.LandscapeComponent)
+        components = [component for component in terrain
+                      if (component.get_editor_property('override_material') or default) in targets.values()]
+        if not components:
             continue
         pending = c_int32(-1)
-        outside = len(components)-count
+        missing, stale, weighted, empty = pending_components(components)
         for _ in range(4):
+            if not (missing or stale):
+                break
+            previous = (missing, stale)
             before = bake(actor.get_path_name(),byref(pending))
             if before < 0 or pending.value < 0:
                 raise RuntimeError(("川底の草マップを作れません",actor.get_actor_label(),before,pending.value))
-            if before == pending.value or pending.value <= outside:
+            missing, stale, weighted, empty = pending_components(components)
+            if (missing, stale) == previous:
                 break
-        if pending.value > outside:
-            raise RuntimeError(("地表の草マップが不足",actor.get_actor_label(),count,
-                                pending.value,outside))
-        log("川底の草マップを生成",actor.get_actor_label(),count)
+        if missing or stale:
+            raise RuntimeError(('地表の草マップが不足', actor.get_actor_label(), {'未生成': missing, '旧版': stale}))
+        log('川底の草マップを照合', actor.get_actor_label(), len(components)-empty, '重みあり', weighted,
+            '塗装と草データが空の区画', empty)

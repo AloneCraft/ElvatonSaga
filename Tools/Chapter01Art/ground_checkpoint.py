@@ -15,7 +15,8 @@ def capture_paint(editor,rect,state):
 
 def checkpoint(editor,rect,state,destination,forest=None,brush_exclude=None,brush_cells=None,*,plants=None,
                pcg_groundcover=False,pcg_meadow=False,upper_grove=False,far_bank_grove=False,river_stone_bars=False,
-               village_fields=False, river_margin=False, market_rise_grove=False):
+               village_fields=False, river_margin=False, river_driftwood=False, market_rise_grove=False, settlement_meadow=None,
+               settlement_groundcover=None, river_debris_profile=None, capture_reaches=None, market_rise_ground=False):
     edited=capture_paint(editor,rect,state)
     record=dict(rect=rect,data=edited.export())
     if plants is not None and plants != edited.applied:
@@ -44,12 +45,24 @@ def checkpoint(editor,rect,state,destination,forest=None,brush_exclude=None,brus
         record['far_bank_grove']=True
     if market_rise_grove:
         record['market_rise_grove']=True
+    if market_rise_ground:
+        record['market_rise_ground']=True
     if river_stone_bars:
         record['river_stone_bars']=True
     if village_fields:
         record['village_fields']=True
+    if settlement_meadow is not None:
+        record['settlement_meadow']=settlement_meadow
+    if settlement_groundcover is not None:
+        record['settlement_groundcover']=settlement_groundcover
     if river_margin:
         record['river_margin']=True
+    if river_driftwood:
+        record['river_driftwood']=True
+    if river_debris_profile is not None:
+        record['river_debris_profile']=river_debris_profile
+    if capture_reaches is not None:
+        record['river_reaches']=capture_reaches(edited)
     verified=PaintState.restore(json.loads(json.dumps(record))['data'])
     if verified!=edited:raise RuntimeError('塗装の記録不一致')
     with destination.open('x',encoding='utf8') as f:

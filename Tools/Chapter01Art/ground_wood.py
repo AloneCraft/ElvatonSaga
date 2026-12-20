@@ -1,12 +1,21 @@
 """検証コピーで板材と編み材を差し替える。元のQuixel材質には書き込まない。"""
-def apply(u,actors,log):
-    from ground_material import ED,asset,save,sediment
-    textures=sediment(('Plank','Wicker'))
+def apply(u,actors,log,*,reuse_existing=False):
+    from ground_material import DEST,ED,asset,save,sediment
     palette={'Oak':(.78,.76,.68),'Cedar':(.98,.94,.85),'Pitch':(.41,.38,.36),
              'Straw':(1.16,1.14,1.09),'Reed':(.70,.68,.63)}
     palette.update(HullOak=(.49,.54,.56),HullCedar=(.63,.68,.65),HullPitch=(.29,.32,.33))
     mats={}
+    textures=None
     for name,color in palette.items():
+        if reuse_existing:
+            mat=u.load_asset(DEST+'M_EvsWeathered'+name)
+            properties=(u.MaterialProperty.MP_BASE_COLOR,u.MaterialProperty.MP_NORMAL,u.MaterialProperty.MP_ROUGHNESS)
+            if not isinstance(mat,u.Material) or not all(ED.get_material_property_input_node(mat,p) for p in properties):
+                raise RuntimeError('舟・荷車の保存済み材質がありません '+name)
+            mats[name]=mat
+            continue
+        if textures is None:
+            textures=sediment(('Plank','Wicker'))
         basket=name in ('Straw','Reed')
         family='Wicker' if basket else 'Plank'
         mat=asset('M_EvsWeathered'+name,u.Material,u.MaterialFactoryNew)

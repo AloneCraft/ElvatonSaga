@@ -1,15 +1,57 @@
 """既存の地形に接地する村外れの畑と水田。寸法はcm。"""
 from functools import lru_cache
+from hashlib import sha256
+import json
 from math import cos, hypot, sin, tau
 from random import Random
+import re
 from statistics import median
 
 TAG='EvsVillageFields'
+GEOMETRY_TAG='EvsFieldGeometry_'
 PARTS=(('Dry',-101900,-287000,640,440),('Rice',-100370,-287410,590,420))
 SOIL='/Game/Evs/Art/Ground/M_EvsFieldSoil'
 MUD='/Game/Evs/Art/Ground/M_EvsPaddySoil'
 LEAF='/Game/Evs/Art/Ground/M_EvsFieldLeaves'
 WATER='/Game/Evs/Art/Ground/M_EvsPaddyWater'
+
+
+def field_plots(profile=None):
+    """保存済みの区画設定を検証し、従来の第1章の設定にも対応する。"""
+    if profile is None:
+        return [(name, name, x, y, hx, hy, 440+i, 62 if name=='Rice' else 104, 48 if name=='Rice' else 78)
+                for i,(name,x,y,hx,hy) in enumerate(PARTS)]
+    if not re.fullmatch(r'TWN-[0-9]+', profile['townId']):
+        raise ValueError('畑に町IDを指定してください')
+    plots = []
+    names = set()
+    for plot in profile['plots']:
+        name, kind = plot['id'], plot['kind']
+        if not re.fullmatch(r'[A-Za-z0-9_]+', name) or name.casefold() in names or kind not in ('Dry','Rice'):
+            raise ValueError(f'畑の区画IDまたは種類が不正です {name}')
+        x,y = plot['centerCm']
+        hx,hy = plot['halfCm']
+        seed = plot['seed']
+        row = plot.get('rowCm',62 if kind=='Rice' else 104)
+        plant = plot.get('plantCm',48 if kind=='Rice' else 78)
+        if any(type(value) is not int for value in (x,y,hx,hy,seed,row,plant)) or min(hx,hy)<150 or min(row,plant)<=0:
+            raise ValueError(f'畑の寸法・間隔を確認してください {name}')
+        names.add(name.casefold())
+        if any(abs(x-a)<hx+ax and abs(y-b)<hy+ay for _,_,a,b,ax,ay,*_ in plots):
+            raise ValueError(f'畑の区画が重なります {name}')
+        plots.append((name,kind,x,y,hx,hy,seed,row,plant))
+    if not plots:
+        raise ValueError('畑の区画を一つ以上指定してください')
+    return plots
+
+
+def field_owner(profile):
+    suffix = '' if profile is None else '_'+profile['townId']
+    return TAG+suffix, 'Morning_VillageField'+suffix+'_'
+
+
+def field_reservations(profile):
+    return [(x/100, y/100, hx/100+2, hy/100+2) for _,_,x,y,hx,hy,*_ in field_plots(profile)]
 
 
 def crop_material(u):
@@ -87,13 +129,13 @@ def paddy_material(u):
     return mat
 
 
-def suppress_meadow(geometry,layers,excluded):
+def suppress_meadow(geometry,layers,excluded,profile=None):
     """畦の内側だけ、草地の自動生成値を下げる。手塗りは後段で合成する。"""
     width,height=geometry['size']
     ox,oy=geometry['origin']
     step=geometry['spacing']
     grass=bytearray(layers['Meadow'])
-    for _,x,y,hx,hy in PARTS:
+    for _,_,x,y,hx,hy,*_ in field_plots(profile):
         for row in range(height):
             if abs(100*(oy+step*row)-y)>=hy-62:
                 continue
@@ -105,33 +147,54 @@ def suppress_meadow(geometry,layers,excluded):
     return dict(layers,Meadow=bytes(grass))
 
 
-def owned_actors(actors):
-    return [a for a in actors if a.actor_has_tag(TAG) or a.get_actor_label().startswith('Morning_VillageField_')]
+def owned_actors(actors,profile=None):
+    tag,prefix = field_owner(profile)
+    other_town = prefix+'TWN-'
+    return [a for a in actors if a.actor_has_tag(tag) or
+            (a.get_actor_label().startswith(prefix) and (profile is not None or not a.get_actor_label().startswith(other_town)))]
 
 
-def verify(u,actors):
-    fields=owned_actors(actors)
-    if len(fields)!=len(PARTS):
+def field_geometry_tag(u, actor, component):
+    """移動や形状変更があった畑を再生成で上書きしない。"""
+    anchor = (actor.get_actor_location().to_tuple(), actor.get_actor_rotation().to_tuple(),
+              actor.get_actor_scale3d().to_tuple(), component.get_world_location().to_tuple(),
+              component.get_world_rotation().to_tuple(), component.get_world_scale().to_tuple())
+    digest = sha256(json.dumps(anchor).encode('ascii'))
+    for index in range(component.get_num_sections()):
+        vertices, faces, normals, uv, _ = u.ProceduralMeshLibrary.get_section_from_procedural_mesh(component, index)
+        for vectors in vertices,normals,uv:
+            digest.update(json.dumps([vector.to_tuple() for vector in vectors],separators=(',',':')).encode('ascii'))
+        digest.update(json.dumps(list(faces),separators=(',',':')).encode('ascii'))
+    return GEOMETRY_TAG + digest.hexdigest()
+
+
+def verify(u,actors,profile=None):
+    fields=owned_actors(actors,profile)
+    specs=field_plots(profile)
+    tag,prefix=field_owner(profile)
+    if len(fields)!=len(specs):
         raise RuntimeError('畑と水田の配置数が不一致です')
-    for name,x,y,_,_ in PARTS:
-        actor,=[a for a in fields if a.get_actor_label()=='Morning_VillageField_'+name]
+    for name,kind,x,y,*_ in specs:
+        actor,=[a for a in fields if a.get_actor_label()==prefix+name]
         v=actor.get_actor_location()
         component,=actor.get_components_by_class(u.ProceduralMeshComponent)
-        expected=(MUD,LEAF,WATER) if name=='Rice' else (SOIL,LEAF)
+        expected=(MUD,LEAF,WATER) if kind=='Rice' else (SOIL,LEAF)
         materials=tuple(component.get_material(i).get_path_name().split('.')[0] for i in range(component.get_num_sections()))
-        if (not actor.actor_has_tag(TAG) or abs(v.x-x)>1 or abs(v.y-y)>1 or
+        if (not actor.actor_has_tag(tag) or abs(v.x-x)>1 or abs(v.y-y)>1 or
                 actor.get_actor_enable_collision() or component.get_collision_profile_name()!=u.Name('NoCollision') or
                 materials!=expected):
             raise RuntimeError('畑と水田の位置・材質・当たりが不一致です '+name)
+        if profile is not None and not actor.actor_has_tag(field_geometry_tag(u,actor,component)):
+            raise RuntimeError('手修正された畑のため再生成を停止しました '+name)
 
 
-def build(u,world,actors,geometry,layers,excluded):
+def build(u,world,actors,geometry,layers,excluded,profile=None,*,replacing=()):
     from town_foundations import ground_patch_material
 
     v=u.Vector
     landscape=[a for a in actors if isinstance(a,u.LandscapeProxy)]
     ignore=[a for a in actors if a not in landscape]
-    if owned_actors(actors):
+    if set(owned_actors(actors,profile)) != set(replacing):
         raise RuntimeError('村の畑の既存配置があります')
     w,h=geometry['size']
     ox,oy=geometry['origin']
@@ -152,7 +215,7 @@ def build(u,world,actors,geometry,layers,excluded):
         return answer.to_tuple()[4].z
 
     specs=[]
-    for name,x,y,hx,hy in PARTS:
+    for name,kind,x,y,hx,hy,seed,row,plant in field_plots(profile):
         probes=[(x-hx+2*hx*i/14,y-hy+2*hy*j/10) for i in range(15) for j in range(11)]
         if not all(allowed(*point) for point in probes):
             raise RuntimeError('畑の区画が道・川底・配置除外範囲に重なります '+name)
@@ -160,7 +223,7 @@ def build(u,world,actors,geometry,layers,excluded):
         relief=max(heights)-min(heights)
         if relief>=30:
             raise RuntimeError('畑の区画の高低差が30cm以上あります '+name)
-        specs.append((name,x,y,hx,hy,relief))
+        specs.append((name,kind,x,y,hx,hy,seed,row,plant,relief))
 
     dry=ground_patch_material(u,SOIL,TAG,'ForestGround',145.,(.53,.37,.24),.91)
     wet=ground_patch_material(u,MUD,TAG,'HeavyMud',165.,(.55,.48,.40),.68)
@@ -169,13 +232,15 @@ def build(u,world,actors,geometry,layers,excluded):
     api=u.get_editor_subsystem(u.EditorActorSubsystem)
     subs=u.get_engine_subsystem(u.SubobjectDataSubsystem)
     reports=[]
-    for order,(name,x,y,hx,hy,relief) in enumerate(specs):
-        rice=name=='Rice'
+    tag,prefix=field_owner(profile)
+    for name,kind,x,y,hx,hy,seed,row,plant,relief in specs:
+        rice=kind=='Rice'
         root_z=floor(x,y)
         actor=api.spawn_actor_from_class(u.Actor,v(x,y,root_z))
-        actor.set_actor_label('Morning_VillageField_'+name)
-        actor.set_folder_path('EVS/美術/第01章/畑と水田')
-        actor.set_editor_property('tags',[u.Name(TAG)])
+        actor.set_actor_label(prefix+name)
+        folder='第01章' if profile is None else profile['townId']
+        actor.set_folder_path('EVS/美術/'+folder+'/畑と水田')
+        actor.set_editor_property('tags',[u.Name(tag)])
         actor.set_actor_enable_collision(False)
         parent=subs.k2_gather_subobject_data_for_instance(actor)[0]
         handle,error=subs.add_new_subobject(u.AddNewSubobjectParams(parent_handle=parent,new_class=u.ProceduralMeshComponent))
@@ -209,12 +274,12 @@ def build(u,world,actors,geometry,layers,excluded):
                     indices.extend((n,n+nx+2,n+1,n,n+nx+1,n+nx+2))
         section(0,soil_vertices,indices,soil_colors,wet if rice else dry)
 
-        rng=Random(440+order)
+        rng=Random(seed)
         leaves,leaf_indices,leaf_colors,leaf_normals=[],[],[],[]
-        rows=range(-hy+75,hy-65,62 if rice else 104)
+        rows=range(-hy+75,hy-65,row)
         count=0
         for b in rows:
-            for a in range(-hx+72,hx-70,48 if rice else 78):
+            for a in range(-hx+72,hx-70,plant):
                 if rng.random() < (.10 if rice else .07):
                     continue
                 px,py=a+rng.uniform(-9,9),b+rng.uniform(-8,8)
@@ -272,4 +337,6 @@ def build(u,world,actors,geometry,layers,excluded):
         reports.append(dict(plot=name,center_cm=[x,y,root_z],half_cm=[hx,hy],relief_cm=relief,
                             crops=count,triangles=(len(leaf_indices)+len(indices))//3+flooded,
                             water_triangles=flooded))
+        if profile is not None:
+            actor.set_editor_property('tags',[u.Name(tag),u.Name(field_geometry_tag(u,actor,component))])
     return reports
