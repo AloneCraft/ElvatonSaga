@@ -1,0 +1,332 @@
+{
+  "id": "TWN-000801",
+  "name": "サイナス城下",
+  "center": {
+    "x": -5067.562,
+    "y": 1224.562
+  },
+  "yawDeg": 0,
+  "radiusM": 80,
+  "layout": "Organic",
+  "seed": 802,
+  "buildingQuota": {
+    "House": 10,
+    "Shop": 2,
+    "Inn": 1
+  },
+  "gates": [
+    {
+      "id": "GAT-000811",
+      "connectionId": "CON-000806",
+      "angleDeg": 3.99,
+      "angleFixed": false
+    },
+    {
+      "id": "GAT-000812",
+      "connectionId": "CON-000807",
+      "angleDeg": -176.99,
+      "angleFixed": false
+    }
+  ],
+  "streets": [
+    {
+      "id": "STR-000973",
+      "kind": "main",
+      "widthM": 8,
+      "points": [
+        {
+          "x": 13.966,
+          "y": 0.974
+        },
+        {
+          "x": 46.896,
+          "y": 3.125
+        },
+        {
+          "x": 79.806,
+          "y": 5.567
+        }
+      ],
+      "gateId": "GAT-000811"
+    },
+    {
+      "id": "STR-000974",
+      "kind": "main",
+      "widthM": 8,
+      "points": [
+        {
+          "x": -13.981,
+          "y": -0.735
+        },
+        {
+          "x": -47.008,
+          "y": -1.075
+        },
+        {
+          "x": -79.89,
+          "y": -4.201
+        }
+      ],
+      "gateId": "GAT-000812"
+    },
+    {
+      "id": "STR-000975",
+      "kind": "sub",
+      "widthM": 5,
+      "points": [
+        {
+          "x": 0.855,
+          "y": -13.974
+        },
+        {
+          "x": 4.151,
+          "y": -67.873
+        }
+      ],
+      "gateId": ""
+    }
+  ],
+  "buildings": [
+    {
+      "id": "BLD-000880",
+      "name": "",
+      "type": "Inn",
+      "placement": "Auto",
+      "localPos": {
+        "x": 13.752,
+        "y": 15.871
+      },
+      "localYawDeg": -130.91,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000884",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos": {
+        "x": 15.611,
+        "y": -11.686
+      },
+      "localYawDeg": 143.18,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000885",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos": {
+        "x": 28.556,
+        "y": -7.593
+      },
+      "localYawDeg": 93.74,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000886",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos": {
+        "x": 30.311,
+        "y": 11.562
+      },
+      "localYawDeg": -86.26,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000887",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos": {
+        "x": 40.53,
+        "y": -6.811
+      },
+      "localYawDeg": 93.74,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000888",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos": {
+        "x": 42.285,
+        "y": 12.344
+      },
+      "localYawDeg": -86.26,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000889",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos": {
+        "x": 51.588,
+        "y": -6.053
+      },
+      "localYawDeg": 94.24,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000976",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos": {
+        "x": -4.251,
+        "y": 19.543
+      },
+      "localYawDeg": -77.73,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000977",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos": {
+        "x": -14.142,
+        "y": -14.142
+      },
+      "localYawDeg": 45,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-000978",
+      "name": "",
+      "type": "House",
+      "placement": "Auto",
+      "localPos": {
+        "x": 54.171,
+        "y": 13.191
+      },
+      "localYawDeg": -85.76,
+      "streetId": "STR-000973",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001651",
+      "name": "サイナス城",
+      "type": "Castle",
+      "placement": "Manual",
+      "localPos": {
+        "x": 4.151,
+        "y": -85.6
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001652",
+      "name": "エナの窯",
+      "type": "House",
+      "placement": "Manual",
+      "localPos": {
+        "x": 60,
+        "y": -18
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001653",
+      "name": "窯場の家",
+      "type": "House",
+      "placement": "Manual",
+      "localPos": {
+        "x": 66,
+        "y": -32
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001654",
+      "name": "夜番の家",
+      "type": "House",
+      "placement": "Manual",
+      "localPos": {
+        "x": 71,
+        "y": -20
+      },
+      "localYawDeg": 90,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    }
+  ],
+  "riverCrossings": [
+    "RIV-001642"
+  ]
+}
