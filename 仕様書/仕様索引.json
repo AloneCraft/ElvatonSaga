@@ -39651,7 +39651,7 @@
     {
       "spec_id": "EVS-SPEC-001521",
       "display_id": "07.13.05",
-      "title": "デスアイの即死の目",
+      "title": "デスゲイズの即死の目",
       "project": "ELVATON SAGA（エルヴァトンサーガ）",
       "parent_id": "EVS-SPEC-000277",
       "depth": 3,
@@ -39674,7 +39674,7 @@
       "decision_ids": [
         "DEC-229"
       ],
-      "path": "07_戦闘/13_状態異常/05_デスアイの即死の目.md",
+      "path": "07_戦闘/13_状態異常/05_デスゲイズの即死の目.md",
       "sha256": "031cbbb83bcf4e4c8a819be2529ff15a3d7de4a58ff1b1aedbdf1a64cd0917da",
       "size_bytes": 5139
     },
@@ -39694,7 +39694,7 @@
       "child_ids": [],
       "related_ids": [],
       "decision_ids": [],
-      "path": "07_戦闘/13_状態異常/05_デスアイの即死の目/01_目が光ってから逃げる.md",
+      "path": "07_戦闘/13_状態異常/05_デスゲイズの即死の目/01_目が光ってから逃げる.md",
       "sha256": "28d1defd048781a84a4037c909b25018e2e740021d710a92f04420786c6ac9d5",
       "size_bytes": 1428
     },
