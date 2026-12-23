@@ -29,6 +29,7 @@ bool UEvsUnitSubsystem::ShouldShowVisuals()
 void FEvsSpatialHash::Reset()
 {
 	Entries.Reset();
+	MaxRadiusCm = 0.f;
 	IndexByEntity.Reset();
 	for (TPair<FIntPoint, TArray<int32>>& Cell : Cells)
 	{
@@ -44,6 +45,7 @@ void FEvsSpatialHash::Reset()
 void FEvsSpatialHash::Add(const FEvsSpatialEntry& Entry)
 {
 	const int32 Index = Entries.Add(Entry);
+	MaxRadiusCm = FMath::Max(MaxRadiusCm, Entry.RadiusCm);
 	const FIntPoint Key(FMath::FloorToInt32(Entry.Location.X / CellCm), FMath::FloorToInt32(Entry.Location.Y / CellCm));
 	Cells.FindOrAdd(Key).Add(Index);
 	IndexByEntity.Add(Entry.Entity, Index);
@@ -269,6 +271,7 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.HitPoisonLevel = FMath::Max(0, Params.HitPoisonLevel);
 	Stat.Agility = FMath::Max(0.f, Params.Agility);
 	Stat.bDeathGaze = Params.bDeathGaze;
+	Stat.bParticleBeam = Params.bParticleBeam;
 	Stat.bGazeProof = Params.bGazeProof;
 
 	// 説明書にある敵の性質（仕様書 05.07.04）。持ち場は生まれた場所。
@@ -433,6 +436,33 @@ bool UEvsUnitSubsystem::GetUnitDamageTakenScale(int32 UnitId, float& OutScale) c
 	return true;
 }
 
+bool UEvsUnitSubsystem::IsUnitGuarding(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsMoveFragment>(Record->Entity).bGuarding;
+}
+
+bool UEvsUnitSubsystem::SetUnitSealTraits(int32 UnitId, bool bUnkillable, bool bStatusImmune, float ChargeSec, float HitMaxHpRatio)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	FEvsCombatStatsFragment& Stat = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity);
+	Stat.bUnkillable = bUnkillable;
+	Stat.bStatusImmune = bStatusImmune;
+	Stat.ChargeSec = FMath::Max(0.f, ChargeSec);
+	Stat.HitMaxHpRatio = FMath::Max(0.f, HitMaxHpRatio);
+	return true;
+}
+
 bool UEvsUnitSubsystem::GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
@@ -521,6 +551,17 @@ FString UEvsUnitSubsystem::GetUnitStatusText(int32 UnitId) const
 	return EvsStatusMark::NamesWithPoisonName(EntityManager->GetFragmentDataChecked<FEvsStatusFragment>(Record->Entity));
 }
 
+bool UEvsUnitSubsystem::IsUnitBeaming(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsAttackStateFragment>(Record->Entity).BeamStartTime >= 0.0;
+}
+
 bool UEvsUnitSubsystem::IsUnitGazeCharging(int32 UnitId) const
 {
 	const FUnitRecord* Record = Units.Find(UnitId);
@@ -553,6 +594,12 @@ void UEvsUnitSubsystem::CollectStatusMarks(TArray<FEvsStatusMark>& OutMarks) con
 		{
 			Kind = EEvsStatusKind::DeathGaze;
 		}
+		// 溜めの間（ラゴンの影の重い 1 撃。手引き 01 の手順 3／荷電粒子砲を撃つまで。DEC-421）は、紫の印を出す。
+		const FEvsAttackStateFragment& Charge = EntityManager->GetFragmentDataChecked<FEvsAttackStateFragment>(Pair.Value.Entity);
+		if (Charge.ChargeFireTime > 0.0 || (Charge.BeamStartTime >= 0.0 && Charge.BeamPulsesDone == 0))
+		{
+			Kind = EEvsStatusKind::Charging;
+		}
 		if (Kind == EEvsStatusKind::None ||EntityManager->GetFragmentDataChecked<FEvsHealthFragment>(Pair.Value.Entity).Hp <= 0.f)
 		{
 			continue;
@@ -560,7 +607,7 @@ void UEvsUnitSubsystem::CollectStatusMarks(TArray<FEvsStatusMark>& OutMarks) con
 		float HeightCm = EvsStatusMark::DefaultHeightCm;
 		if (const FEvsTypeVisual* Visual = TypeVisuals.Find(EntityManager->GetFragmentDataChecked<FEvsUnitFragment>(Pair.Value.Entity).TypeIndex))
 		{
-			HeightCm = 100.f * Visual->Scale;	// 種類の形は、高さ 1m の形を Scale 倍する
+			HeightCm = Visual->HeightCm();
 		}
 		FEvsStatusMark& Mark = OutMarks.AddDefaulted_GetRef();
 		Mark.Kind = Kind;
@@ -796,7 +843,8 @@ void UEvsUnitSubsystem::FindUnitsInRadius(const FVector& Location, float RadiusC
 		{
 			continue;
 		}
-		const FVector At = EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation();
+		const FVector At = EvsCombat::TouchPoint(Location, EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation(),
+			EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Pair.Value.Entity).RadiusCm);
 		if (FVector::DistSquared2D(At, Location) <= RadiusSq)
 		{
 			OutLocations.Add(At);
@@ -824,7 +872,8 @@ bool UEvsUnitSubsystem::FindNearestUnit(const FVector& Location, float RadiusCm,
 		{
 			continue;	// 倒れている・まだ隠れている（サンドマンなど）人物は探さない
 		}
-		const FVector At = EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation();
+		const FVector At = EvsCombat::TouchPoint(Location, EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation(),
+			EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Pair.Value.Entity).RadiusCm);
 		const double DistSq = FVector::DistSquared2D(At, Location);
 		if (DistSq <= BestSq)
 		{
@@ -1204,13 +1253,23 @@ void UEvsUnitSubsystem::NotifyUnitRemoved(int32 UnitId)
 	}
 }
 
-void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms)
+void UEvsUnitSubsystem::SetTypeVisual(int32 TypeIndex, const FEvsTypeVisual& Visual)
 {
-	static const TMap<int32, TArray<FTransform>> NoTyped;
-	UpdateVisuals(AllyTransforms, EnemyTransforms, NoTyped);
+	TypeVisuals.Add(TypeIndex, Visual);
+	// 戦いの途中で初めて読むと止まるので、決めたときに読んでおく。
+	if (!Visual.Model.IsEmpty() && ShouldShowVisuals())
+	{
+		PreloadedVisuals.Add(LoadObject<UObject>(nullptr, *Visual.Model));
+	}
 }
 
-void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms, const TMap<int32, TArray<FTransform>>& TypedTransforms)
+void UEvsUnitSubsystem::UpdateVisuals(const TArray<FEvsUnitVisualSample>& AllySamples, const TArray<FEvsUnitVisualSample>& EnemySamples)
+{
+	static const TMap<int32, TArray<FEvsTypedVisualSample>> NoTyped;
+	UpdateVisuals(AllySamples, EnemySamples, NoTyped);
+}
+
+void UEvsUnitSubsystem::UpdateVisuals(const TArray<FEvsUnitVisualSample>& AllySamples, const TArray<FEvsUnitVisualSample>& EnemySamples, const TMap<int32, TArray<FEvsTypedVisualSample>>& TypedSamples)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -1225,7 +1284,7 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 	}
 	if (!Visualizer)
 	{
-		if (AllyTransforms.Num() == 0 && EnemyTransforms.Num() == 0 && TypedTransforms.Num() == 0 && StatusMarks.Num() == 0)
+		if (AllySamples.IsEmpty() && EnemySamples.IsEmpty() && TypedSamples.IsEmpty() && StatusMarks.IsEmpty())
 		{
 			return;
 		}
@@ -1250,9 +1309,15 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FTransform>& AllyTransforms, 
 			DodgeLocations.Add(EntityManager->GetFragmentDataChecked<FTransformFragment>(Record->Entity).GetTransform().GetLocation());
 		}
 		Visualizer->SetDodgeLocations(DodgeLocations);
-		Visualizer->SetInstances(EEvsTeam::Ally, AllyTransforms);
-		Visualizer->SetInstances(EEvsTeam::Enemy, EnemyTransforms);
-		Visualizer->SetTypedInstances(TypedTransforms, TypeVisuals);
+		Visualizer->SetInstances(EEvsTeam::Ally, AllySamples);
+		Visualizer->SetInstances(EEvsTeam::Enemy, EnemySamples);
+		// 倒れた者は、見た目の側で倒れる動きを流してから消す（DEC-391）。
+		TSet<int32> DiedUnitIds;
+		for (const FEvsUnitDeath& Death : PendingDeaths)
+		{
+			DiedUnitIds.Add(Death.UnitId);
+		}
+		Visualizer->SetTypedInstances(TypedSamples, TypeVisuals, DiedUnitIds);
 		Visualizer->SetProjectiles(Projectiles);
 		Visualizer->SetStatusMarks(StatusMarks);
 	}

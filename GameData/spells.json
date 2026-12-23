@@ -131,6 +131,20 @@
       "statusMagnitude": 0.0,
       "mpCost": 20,
       "travel": "Step"
+    },
+    {
+      "id": "through",
+      "name": "スルー",
+      "power": 0.0,
+      "radiusM": 1.0,
+      "rangeM": 1.0,
+      "cooldownSec": 1.0,
+      "element": "None",
+      "status": "None",
+      "statusSec": 0.0,
+      "statusMagnitude": 0.0,
+      "mpCost": 30,
+      "travel": "Through"
     }
   ]
 }

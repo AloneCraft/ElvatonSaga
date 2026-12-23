@@ -1,29 +1,75 @@
 using System.Numerics;
 using static System.MathF;
-using static MonsterForge.Shape;
-using static MonsterForge.Stuffs;
 
 namespace MonsterForge;
 
-/// <summary>エレメンタル（019）。宙で回る赤紫の八面体の結晶。平らな面と鋭い稜線、奥に白桃色の芯。まわりに小さなかけらが浮く。</summary>
+/// <summary>エレメンタル（019）。四次元の立方体（超立方体）を、W 方向へ回しながら三次元へ映した結晶（DEC-421）。
+/// 16 個の角がそれぞれ骨で、24 枚の面は 4 つの角につながる。角を動かすだけで、面が裏返るように入れ替わって形が変わる。
+/// 骨は移動だけをするので、面の向き（法線）は材質が画面の上で求める（ue_elemental.py）。</summary>
 public static class Elemental
 {
+    const float Size = .30f, Depth = 3.2f;   // 立方体の半分の長さ（m）と、W 方向の目の遠さ（小さいほど手前の角が大きくふくらむ）
+    /// <summary>荷電粒子砲の溜め・照射・戻り（秒）。C++ の EvsCombat::ParticleBeam と同じ値にする。</summary>
+    public const float ChargeSec = 2, FireSec = .6f, RecoverSec = .6f;
+    static readonly Vector3 C = new(0, 1, 0);
+    static readonly Quaternion Corner = Ik.Aim(new(1, 1, 1), Vector3.UnitY), Muzzle = Props.Rz(45);   // 角を上にした向き／四角い筒を正面へ向けた向き
+
+    /// <summary>角 i を、ZW・XW・YW の面で回して（ラジアン）、三次元へ映す。</summary>
+    static Vector3 Project(int i, float zw, float xw, float yw, float d)
+    {
+        float x = (i & 1) * 2 - 1, y = (i >> 1 & 1) * 2 - 1, z = (i >> 2 & 1) * 2 - 1, w = (i >> 3 & 1) * 2 - 1;
+        static void Turn(ref float a, ref float b, float t) { float c = Cos(t), s = Sin(t); (a, b) = (a * c - b * s, a * s + b * c); }
+        Turn(ref z, ref w, zw); Turn(ref x, ref w, xw); Turn(ref y, ref w, yw); return new Vector3(x, y, z) * (d / (d - w));
+    }
+    /// <summary>四分の一回転ごとに止まりかける回り方。steps は（始め, 終わり）の秒。四分の一回ると、同じ形に戻る。</summary>
+    static float Quarters(float t, params (float a, float b)[] steps) => steps.Sum(s => Sdf.Smooth(s.a, s.b, t)) * PI / 2;
+
     public static Creature Make(int size)
     {
-        static Vector3 V(float x, float y, float z) => new(x, y, z); Vector3 bright = new(.80f, .10f, .60f), dark = new(.26f, .012f, .19f), white = new(1, .92f, .98f), c = V(0, 1.0f, 0); const float R = .74f;
-        // 上下・左右の端を小さく面取りした正八面体。4 つの塊に分け、倒れる時に面に沿って割れる
-        Shape Octa(Vector3 at, float r, float cut, float round) => Custom(p => { var q = Vector3.Abs(p - at); float d = (q.X + q.Y + q.Z - r) * .577f; d = Sdf.SMax(d, Max(q.X, Max(q.Y, q.Z)) - r * cut, round); return Sdf.SMax(d, (q.X + q.Y - r * .985f) * .707f, round * .5f); }, at - new Vector3(r), at + new Vector3(r));
-        var rig = new Rig(); rig.Add("root", null, default); rig.Add("body", "root", c, .3f, c + V(0, R, 0)); var cuts = new[] { V(1, .18f, .3f), V(-.25f, 1, .2f) }; for (int i = 0; i < 4; i++) { var u = V(i % 2 == 0 ? 1 : -1, i < 2 ? 1 : -1, 0) * .25f; rig.Add("part" + i, "body", c + u, .25f, c + u * 1.5f); }
-        var shard = Enumerable.Range(0, 6).Select(i => { float a = i * PI / 3 + .3f; return (at: c + V(Sin(a) * .80f, .16f * Sin(i * 2.4f), Cos(a) * .80f), r: .075f + .035f * Abs(Sin(i * 1.7f))); }).ToArray(); for (int i = 0; i < 6; i++) rig.Add("shard" + i, "root", shard[i].at, .06f, shard[i].at + V(0, .1f, 0));
-        var b = new Builder("Elemental", rig, 7500) { AoSize = .10f };
-        var gem = new Stuff { Height = s => .0006f * s.Noise(.02f) - .004f * Cracks(s, .30f, .003f, 4, .35f), Paint = s => { var q = s.P - c; var o = V(Sign(q.X), Sign(q.Y), Sign(q.Z)); float tone = .50f + .22f * o.X * -.2f + .30f * o.Y + .14f * o.X * o.Z; var look = Vector3.Normalize(s.P - c); float deep = s.Fbm(.22f, 4, 7), vein = Veins(s.P + .25f * s.N * s.Noise(.12f), .17f, 16, 3), facet = Cells((s.P + look * .1f) / .20f).id; var col = Mix(dark, bright, Math.Clamp(tone + .35f * deep, .05f, 1)); col = Mix(col, white, .30f * vein + .55f * Step(.80f, .95f, facet) * Step(0, .5f, tone)); float core = Step(.50f, .12f, (q - Vector3.Dot(q, s.N) * s.N).Length()); col = Mix(col, new(1, .62f, .88f), .38f * core * core); col = Mix(col, white, .85f * Step(.08f, .4f, s.Edge)); return new(col, .10f + .12f * Max(0, deep), 1, .9f, .16f + .55f * core * core + .35f * vein + .25f * Step(.08f, .4f, s.Edge)); } }; var inner = new Stuff { Paint = s => new(Mix(new(1, .55f, .85f), white, .5f + .5f * s.Noise(.05f)), .2f, 1, .5f, 1.6f) };
-        var crystal = Octa(c, R, .93f, .010f); float Side(Vector3 p, int k) => Vector3.Dot(p - c, Vector3.Normalize(cuts[k])) + .035f * Sin((p.X + p.Z) * 9) * (k == 1 ? 1 : 0) + .03f * Sin((p.Y - p.Z) * 11) * (k == 0 ? 1 : 0); for (int i = 0; i < 4; i++) { float sx = i % 2 == 0 ? 1 : -1, sy = i < 2 ? 1 : -1; b.Add("gem", crystal.And(Custom(p => Max(-sx * Side(p, 0), -sy * Side(p, 1)) + .0015f, c - new Vector3(R * 1.1f), c + new Vector3(R * 1.1f)).Tag("split" + i)), gem.Over(inner, s => Step(.0015f, .0f, Min(Abs(Side(s.P, 0)), Abs(Side(s.P, 1))) - .002f) * Step(-.004f, -.02f, crystal.F(s.P))), "part" + i); }
-        for (int i = 0; i < 6; i++) { var (at, r) = shard[i]; b.Add("shard", Octa(at, r * 1.6f, .95f, .003f).Turn(V(0, 0, 1), 25 * Sin(i * 2f), at), gem, "shard" + i).Max = 90; }
-        var f = new Props { IdleSec = 6, Cycle = 2, DeathSec = 1.5f }; f.Fall.Start = .30f; f.Act = (p, n, t) =>
+        var rig = new Rig(); rig.Add("root", null, default); rig.Add("body", "root", C, .3f, C + Vector3.UnitY * .5f); rig.Add("core", "body", C, .1f, C + Vector3.UnitY * .1f); var rest = new Vector3[16]; int[] bone = new int[16];
+        for (int i = 0; i < 16; i++) { rest[i] = Vector3.Transform(Project(i, 0, 0, 0, Depth) * Size, Corner); bone[i] = rig.Add("v" + i, "body", C + rest[i], .05f, C + rest[i] * 1.1f); }
+        Look Shade(Point p, bool frame) { var n = Vector3.Dot(p.N, p.D) > 0 ? -p.N : p.N; var r = Vector3.Reflect(p.D, n); float sky = Sdf.Smooth(-.4f, .9f, r.Y), rim = Pow(1 - Math.Clamp(-Vector3.Dot(p.D, n), 0, 1), 3); var c = Vector3.Lerp(new(.05f, .002f, .035f), new(.62f, .04f, .36f), sky) + new Vector3(1, .5f, .85f) * rim * .6f; return frame ? new Look { Color = new(.5f, .03f, .3f), Emissive = new Vector3(1f, .22f, .62f) * (.35f + .8f * sky), Alpha = 1 } : new Look { Color = default, Emissive = c * .8f, Alpha = .72f + .28f * rim }; }
+        Mesh frame = new() { Name = "frame", Mat = new Mat { Name = "Frame", TwoSided = true, Fn = p => Shade(p, true) } }, glass = new() { Name = "glass", Mat = new Mat { Name = "Glass", TwoSided = true, Fn = p => Shade(p, false) } }, core = new() { Name = "core", Mat = new Mat { Name = "Core", TwoSided = true, Fn = p => new Look { Emissive = new(3, 2.2f, 2.8f), Alpha = 1 } } };
+        // 面の上の点。4 つの角からの近さを、そのまま骨の割り当てにする（角がどう動いても、面はまっすぐ張る）
+        void Patch(Mesh m, int[] k, float u0, float v0, float u1, float v1, int nu, int nv)
         {
-            float a = n == "Idle" ? t / f.IdleSec * 360 : n == "Walk" ? 0 : n == "Attack" ? 1080 * Sdf.Smooth(.0f, .95f, t) : 0, w = n == "Idle" ? 2 * PI * t / 3 : n == "Walk" ? 2 * PI * t / f.Cycle : 0; float dash = n == "Attack" ? Props.Bell(t, .20f, .36f, .42f, .95f) : 0, draw = n == "Attack" ? Props.Bell(t, 0, .14f, .18f, .32f) : 0, hit = n == "Hurt" ? Props.Bell(t, 0, .07f, .12f, .48f) : 0, die = n == "Death" ? Sdf.Smooth(0, .3f, t) : 0;
-            var mv = V(0, .05f * Sin(w), 0) + V(0, .10f, -.20f) * draw + V(0, -.05f, .95f) * dash + V(.08f, .04f, -.32f) * hit + V(0, -.08f, 0) * die; if (n == "Walk") a = 40 * Sin(w); p.T[1] = mv; p.R[1] = Props.Rx(74 * dash - 18 * draw - 26 * hit * Cos(t * 24) + (n == "Walk" ? 12 + 3 * Sin(w) : 0)) * Props.Rz(14 * hit * Sin(t * 30) + 9 * die) * Props.Ry(a);
-            for (int i = 0; i < 6; i++) { int k = rig["shard" + i]; var at = shard[i].at; float o = n == "Idle" ? -360 * t / f.IdleSec : n == "Attack" ? -720 * Sdf.Smooth(0, .95f, t) : n == "Walk" ? -20 * Sin(w + 1) + 20 * Sin(1) : 0; var q = Vector3.Transform((at - c) * (1 + .45f * draw - .25f * dash + .5f * hit + .15f * die), Props.Ry(o)) + c; p.T[k] = q - at + mv * (n == "Attack" ? .85f : .7f) + V(0, .03f * (Sin(w + i) - Sin(i)), 0); p.R[k] = Props.Ry(o * 2) * Props.Rx(o); }
-        }; return b.Make(size, (r, m) => f.Clips("Elemental", r, m));
+            int o = m.V.Count; for (int j = 0; j <= nv; j++) for (int i = 0; i <= nu; i++) { float u = u0 + (u1 - u0) * i / nu, v = v0 + (v1 - v0) * j / nv; var w = new Vector4((1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v); m.V.Add(C + rest[k[0]] * w.X + rest[k[1]] * w.Y + rest[k[2]] * w.Z + rest[k[3]] * w.W); m.T.Add(new(u, v)); m.J.Add((bone[k[0]], bone[k[1]], bone[k[2]], bone[k[3]])); m.Wt.Add(w); }
+            for (int j = 0; j < nv; j++) for (int i = 0; i < nu; i++) { int a = o + j * (nu + 1) + i, b = a + nu + 1; m.Tri(a, a + 1, b + 1); m.Tri(a, b + 1, b); }
+        }
+        const float f = .10f; for (int p = 0; p < 4; p++) for (int q = p + 1; q < 4; q++) for (int s = 0; s < 16; s++)
+        {
+            if ((s >> p & 1) == 1 || (s >> q & 1) == 1) continue; int[] k = { s, s | 1 << p, s | 1 << p | 1 << q, s | 1 << q };
+            Patch(frame, k, 0, 0, 1, f, 6, 1); Patch(frame, k, 0, 1 - f, 1, 1, 6, 1); Patch(frame, k, 0, f, f, 1 - f, 1, 6); Patch(frame, k, 1 - f, f, 1, 1 - f, 1, 6); Patch(glass, k, f, f, 1 - f, 1 - f, 4, 4);
+        }
+        void Gem(Mesh m, Vector3 at, float r, int b) { Vector3[] e = { Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitX, -Vector3.UnitZ }; for (int i = 0; i < 8; i++) { int o = m.V.Count; var top = i < 4 ? Vector3.UnitY : -Vector3.UnitY; foreach (var d in new[] { top, e[i % 4], e[(i + 1) % 4] }) { m.V.Add(at + d * r); m.T.Add(new(.05f, .05f)); m.J.Add((b, b, b, b)); m.Wt.Add(new(1, 0, 0, 0)); } if (i < 4) m.Tri(o, o + 2, o + 1); else m.Tri(o, o + 1, o + 2); } }
+        for (int i = 0; i < 16; i++) Gem(frame, C + rest[i], .034f, bone[i]); Gem(core, C, .10f, rig["core"]);
+        foreach (var m in new[] { frame, glass, core }) m.SmoothNormals();
+
+        // 形：W の回転と、向き・大きさ・前後ののび。体の位置と傾きは body の骨が持つ（Niagara もそれについていく）
+        void Set(Pose p, float zw, float xw, float yw, float d, float s, Quaternion q, float along, Vector3 move, Quaternion lean) { p.T[1] = move; p.R[1] = lean; for (int i = 0; i < 16; i++) p.T[bone[i]] = Vector3.Transform(Project(i, zw, xw, yw, d) * s * new Vector3(1, 1, along), q) - rest[i]; }
+        Vector3 Shake(float t, float a) => new Vector3(Sin(t * 171), Sin(t * 143 + 1), Sin(t * 197 + 2)) * a; var I = Quaternion.Identity; const float turn = 2 * PI;
+        var clips = new List<Clip>
+        {
+            Creature.Clip(rig, "AS_Elemental_Idle", 8, true, (p, t) => { Set(p, turn * t, turn * t, 0, Depth, Size, Corner, 1, new(0, .05f * Sin(2 * turn * t), 0), I); p.R[2] = Props.Ry(720 * t); }),
+            Creature.Clip(rig, "AS_Elemental_Walk", 3, true, (p, t) => { Set(p, turn * t, 0, 0, Depth - .5f, Size, Corner, 1, new(0, .05f * Sin(2 * turn * t), 0), Props.Rx(14)); p.R[2] = Props.Ry(720 * t); }),
+            // 体当たり：W 方向へ一回りして、手前へふくらんだ角で突く
+            Creature.Clip(rig, "AS_Elemental_Attack", 1, false, (p, t) => { float hit = Props.Bell(t, .16f, .36f, .44f, .92f), draw = Props.Bell(t, 0, .13f, .16f, .34f); Set(p, -Quarters(t, (0, .36f), (.20f, .52f), (.44f, .78f), (.62f, 1)), 0, 0, Depth - .75f * hit, Size * (1 - .12f * draw - .10f * hit), Quaternion.Slerp(Corner, Muzzle, hit), 1 + .9f * hit, new(0, .22f * hit + .06f * draw, .62f * hit - .20f * draw), I); }),
+            Creature.Clip(rig, "AS_Elemental_Hurt", .5f, false, (p, t) => { float hit = Props.Bell(t, 0, .12f, .2f, 1); Set(p, .55f * hit * Cos(t * 16), .7f * hit * Sin(t * 13), 0, Depth, Size * (1 - .16f * hit), Corner, 1, new Vector3(.05f, .04f, -.30f) * hit + Shake(t, .025f * hit), Props.Rx(-20 * hit) * Props.Rz(12 * hit * Sin(t * 25))); }),
+            // 荷電粒子砲：四分の一回転を重ねるごとに速くなり、最後は八分の一回して、四角い輪が前後にのびた砲の形で止まる
+            Creature.Clip(rig, "AS_Elemental_Beam", ChargeSec + FireSec + RecoverSec, false, (p, u) =>
+            {
+                const float fold = 1.6f; float sec = u * (ChargeSec + FireSec + RecoverSec), t = sec < ChargeSec ? sec * fold / ChargeSec : sec - ChargeSec + fold, end = fold + FireSec;   // 下の時刻は、溜めを 1.6 秒として書いてある
+                float back = Sdf.Smooth(end, end + RecoverSec, t), open = Sdf.Smooth(1.16f, fold - .06f, t) * (1 - back), aim = Sdf.Smooth(.55f, 1.35f, t) * (1 - back), fire = Props.Bell(t, fold, fold + .05f, end, end + .2f), tight = Props.Bell(t, .2f, 1.1f, 1.2f, 1.45f);
+                float zw = Quarters(t, (0, .50f), (.72f, 1.0f)) + PI / 4 * (Sdf.Smooth(1.16f, fold - .06f, t) + back), xw = Quarters(t, (.42f, .78f), (.96f, 1.2f)), yw = 0;
+                Set(p, zw, xw, yw, Depth - 1.15f * open - .35f * tight, Size * (1 - .16f * open - .22f * tight), Quaternion.Slerp(Corner, Muzzle, aim), 1 + 1.0f * open + .25f * fire, new Vector3(0, .36f * aim, -.22f * fire) + Shake(t, .012f * open + .012f * fire), Props.Rz(-90 * Sdf.Smooth(.5f, 1.5f, t) * (1 - back) + 14 * (t - fold) * fire * 4)); p.R[2] = Props.Ry(450 * t);
+            }),
+            // 倒れる：W の回転が止まり、角が一つずつ床へ落ちて、つぶれた板になる
+            Creature.Clip(rig, "AS_Elemental_Death", 1.5f, false, (p, t) =>
+            {
+                float s = t * 1.5f, w = .9f * Sdf.Smooth(0, .35f, s); Vector3 Fall(Vector3 v, int i, float floor) { float a = .22f + .16f * Abs(Sin(i * 2.7f)), y0 = C.Y + v.Y - floor, g = 9.8f, x = s - a; if (x <= 0) return C + v; float land = Sqrt(2 * y0 / g), y, z = Sdf.Smooth(0, .55f, x); if (x < land) y = y0 - .5f * g * x * x; else { float b = x - land, up = .9f; y = Max(0, up * b - .5f * g * b * b); } var flat = new Vector3(v.X * 1.25f + .10f * Sin(i * 5.1f), 0, v.Z * 1.25f + .10f * Cos(i * 3.3f)); return new Vector3(v.X + (flat.X - v.X) * z, floor + y, v.Z + (flat.Z - v.Z) * z); }
+                for (int i = 0; i < 16; i++) p.T[bone[i]] = Fall(Vector3.Transform(Project(i, w, w * .6f, 0, Depth) * Size, Corner), i, .036f + .10f * (i % 3 == 0 ? 1 : 0) * Abs(Sin(i * 1.9f))) - C - rest[i]; p.T[2] = Fall(default, 3, .10f) - C;
+            }),
+        };
+        return new Creature { Name = "Elemental", Rig = rig, Clips = clips, Parts = new() { frame, glass, core }, Flat = true };
     }
 }

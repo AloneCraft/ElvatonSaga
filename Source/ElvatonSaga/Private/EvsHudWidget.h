@@ -105,8 +105,11 @@ private:
 	TSharedPtr<SVerticalBox> TitleRows;
 	TSharedPtr<SVerticalBox> BattleRows;
 	TSharedPtr<SVerticalBox> SettingsRows;
+	TSharedPtr<class SScrollBox> SettingsScroll;
+	int32 ScrolledRow = -1;	// 最後に見える所へ巻いた行
 	TSharedPtr<SVerticalBox> MenuListRows;
-	TSharedPtr<class SHorizontalBox> MenuActions;
+	TSharedPtr<class SScrollBox> MenuListScroll;
+	TSharedPtr<class SWrapBox> MenuActions;
 	FString ChoiceKey;		// 最後に作った行の内容（違えば作り直す）
 	int32 ChoiceSelected = -1;	// いま選んでいる行（行の◆と色が毎回読む）
 	float SmoothedFps = 0.f;	// 状態の欄に出す fps（なめらかにした値）

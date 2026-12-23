@@ -3,7 +3,7 @@
     {
       "id": "q_first_hunt",
       "title": "魔物退治",
-      "description": "近くに現れたアイレスワームを10体倒す。",
+      "description": "近くに現れたアイレスウォームを10体倒す。",
       "kind": "KillCount",
       "giver": "talker_a",
       "targetUnitType": "mon_001",
@@ -91,6 +91,39 @@
       "rewardItem": "key_ougon_no_kagi",
       "rewardItemCount": 1,
       "rewardExp": 0
+    },
+    {
+      "id": "q_ch01_basket",
+      "title": "忘れた籠",
+      "description": "魚屋のおかみから預かった昼の魚を、サイナス城の門衛に届ける。",
+      "kind": "Talk",
+      "giver": "ch01_okami",
+      "targetTalker": "ch01_guard",
+      "rewardGold": 50,
+      "rewardExp": 10
+    },
+    {
+      "id": "q_ch01_post",
+      "title": "杭のしるし",
+      "description": "舟着き場の杭に付いた、いちばん上の水のしるしの高さを見てくる。",
+      "kind": "Talk",
+      "giver": "ch01_boy",
+      "targetTalker": "ch01_post",
+      "rewardGold": 0,
+      "rewardItem": "potion",
+      "rewardItemCount": 1,
+      "rewardExp": 15
+    },
+    {
+      "id": "q_ch01_cargo",
+      "title": "捨ててきた荷",
+      "description": "荷車が谷の道を通れるように、城下の東にいるフットビーストを5体追い払う。",
+      "kind": "KillCount",
+      "giver": "ch01_merchant",
+      "targetUnitType": "mon_014",
+      "targetCount": 5,
+      "rewardGold": 100,
+      "rewardExp": 30
     }
   ]
 }

@@ -790,7 +790,7 @@
       "id": "scroll_stop",
       "name": "ストップのまきもの",
       "kind": "Consumable",
-      "price": 800,
+      "price": 0,
       "learnSpell": "stop",
       "jobs": [
         "Priest"
@@ -800,7 +800,7 @@
       "id": "scroll_thunder",
       "name": "サンダーのまきもの",
       "kind": "Consumable",
-      "price": 1500,
+      "price": 0,
       "learnSpell": "thunder",
       "jobs": [
         "Mage",
@@ -811,7 +811,7 @@
       "id": "scroll_meta_thunder",
       "name": "メタサンダーのまきもの",
       "kind": "Consumable",
-      "price": 6000,
+      "price": 0,
       "learnSpell": "meta_thunder",
       "jobs": [
         "Mage",
@@ -833,15 +833,22 @@
       "id": "scroll_fly",
       "name": "フライのまきもの",
       "kind": "Consumable",
-      "price": 3000,
+      "price": 0,
       "grantsTravel": "Fly"
     },
     {
       "id": "scroll_step",
       "name": "ステップのまきもの",
       "kind": "Consumable",
-      "price": 2500,
+      "price": 0,
       "grantsTravel": "Step"
+    },
+    {
+      "id": "scroll_through",
+      "name": "スルーのまきもの",
+      "kind": "Consumable",
+      "price": 0,
+      "grantsTravel": "Through"
     },
     {
       "id": "tool_inori_no_wa",

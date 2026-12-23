@@ -944,8 +944,8 @@ bool FEvsGiSpellLearnAcceptTest::RunTest(const FString& Parameters)
 		Learnable.Add(Item.LearnSpell, &bAlready);
 		TestFalse(*FString::Printf(TEXT("巻物 %s の魔法は、ほかの巻物と重ならない"), *Item.Id.ToString()), bAlready);
 		TestTrue(*FString::Printf(TEXT("巻物 %s の魔法が定義にある"), *Item.Id.ToString()), Data.FindSpell(Item.LearnSpell) != nullptr);
-		// ギルドで売る巻物は値段がある。売らない巻物（なぞのまきもの）だけ 0（売れない）。
-		TestTrue(*FString::Printf(TEXT("巻物 %s の値段は、売らない巻物だけ 0"), *Item.Id.ToString()), (Item.Price == 0) == (Item.Id == FName(TEXT("scroll_typhoon"))));
+		// 巻物は売らない（DEC-387）。値段は 0 で、売ってお金にもできない。
+		TestTrue(*FString::Printf(TEXT("巻物 %s の値段は 0"), *Item.Id.ToString()), Item.Price == 0);
 		TestTrue(*FString::Printf(TEXT("巻物 %s は職業を決めている"), *Item.Id.ToString()), Item.Jobs.Num() > 0);
 		for (const EEvsJob Job : Item.Jobs)
 		{
@@ -1777,7 +1777,7 @@ bool FEvsGiEquipInBattleAcceptTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// せいなるマントの即死よけ（利用者の決定 2026-12-06）：デスアイの即死の目を、確率ではなく必ず防ぐ。付けられるのは神官と魔導師だけ。
+// せいなるマントの即死よけ（利用者の決定 2026-12-06）：デスゲイズの即死の目を、確率ではなく必ず防ぐ。付けられるのは神官と魔導師だけ。
 // 仮置きとして、仮の宝箱 chest_k に 1 つ入っている（決定記録 DEC-231 と同じ扱い）。まもりふだは攻撃の品のまま。
 // 即死そのものを防ぐ動きは Evs.Mass.Sim.DeathEyeShot（Mass 側）で確かめる。ここはデータと、人物の値への渡りを確かめる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiGazeProofAcceptTest, "Evs.Game.Item.Acceptance.GazeProof", EvsGiAcceptFlags)

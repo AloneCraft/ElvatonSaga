@@ -1,0 +1,26 @@
+{
+  "id": "ev_temple_meta_thunder",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "temple_gura_meta"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.temple_scroll_meta_thunder", "do": [
+          { "say": "d1", "text": "グラの 導きが あらんことを。" }
+        ] },
+        { "when": "room:scroll_meta_thunder", "do": [
+          { "say": "t1", "text": "グラの 教えを 受けた者に、この巻物を 授けよう。" },
+          { "say": "t2", "text": "メタサンダーは、雷を 敵すべてに 落とす魔法だ。" },
+          { "say": "t3", "text": "メタサンダーのまきものを 受け取った。" },
+          { "additem": "scroll_meta_thunder" },
+          { "flag": "story.temple_scroll_meta_thunder" }
+        ] },
+        { "else": [
+          { "say": "f1", "text": "その巻物は これ以上 持てぬようだ。持ち物を 空けて、また来なさい。" }
+        ] }
+      ]
+    }
+  ]
+}

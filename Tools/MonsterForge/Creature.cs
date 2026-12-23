@@ -67,7 +67,8 @@ public static class Skin
 /// <summary>できあがった 1 体。材質は 1 つ（Body）だけを使う。</summary>
 public sealed class Creature
 {
-    public string Name; public List<Mesh> Parts = new(); public Rig Rig = new(); public List<Clip> Clips = new(); public Img Base, Normal, Rm; public string Log = ""; /// <summary>土台で作った時の部品と、面を減らした時のずれ（確かめ用）。</summary>
+    public string Name; public List<Mesh> Parts = new(); public Rig Rig = new(); public List<Clip> Clips = new(); public Img Base, Normal, Rm; public string Log = ""; /// <summary>面ごとに平らな形。骨は移動だけなので、確認の絵では姿勢ごとに面の向きを求め直す。画像は使わず、材質は専用の台本で作る。</summary>
+    public bool Flat; /// <summary>土台で作った時の部品と、面を減らした時のずれ（確かめ用）。</summary>
     public List<Piece> Pieces = new(); public float Err; /// <summary>点ごとの部品の名前（確かめ用）。</summary>
     public List<string> Of = new();
     /// <summary>作れる種類。Make(int 画像の大きさ) を持つ公開クラスを自動で集める。クラスの名前が UE の素材の名前（SK_名前）にもなる。</summary>

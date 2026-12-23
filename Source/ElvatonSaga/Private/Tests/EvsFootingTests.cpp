@@ -11,6 +11,7 @@
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsReviewChecks.h"
 #include "EvsTestTiming.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -228,7 +229,8 @@ bool FEvsFootingPlayerTest::RunTest(const FString& Parameters)
 	Controller->Possess(Hero);
 	Hero->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
 	Hero->GetCharacterMovement()->GravityScale = 0.f;
-	const float Base = AEvsPlayerCharacter::BaseWalkSpeedCm;
+	// 確認用の設定（EvsReviewChecks）が入っていると移動が速くなる。ここで見るのは足場の倍率なので、その分を基本の速さに含める。
+	const float Base = AEvsPlayerCharacter::BaseWalkSpeedCm * EvsReviewChecks::MoveSpeedScale();
 	auto Walk = [Hero, &Wrapper]()
 	{
 		Wrapper.TickTestWorld(FrameSec);

@@ -221,7 +221,7 @@ namespace
 				{ TEXT("say"), EEvsEventCommand::Say }, { TEXT("if"), EEvsEventCommand::If }, { TEXT("flag"), EEvsEventCommand::Flag },
 				{ TEXT("unflag"), EEvsEventCommand::Unflag }, { TEXT("offer"), EEvsEventCommand::Offer }, { TEXT("report"), EEvsEventCommand::Report },
 				{ TEXT("choose"), EEvsEventCommand::Choose }, { TEXT("warp"), EEvsEventCommand::Warp },
-				{ TEXT("camera"), EEvsEventCommand::Camera },
+				{ TEXT("camera"), EEvsEventCommand::Camera }, { TEXT("additem"), EEvsEventCommand::AddItem },
 			};
 			// 種類ごとに書ける項目。
 			static const TMap<EEvsEventCommand, TArray<FString>> Allowed = {
@@ -234,6 +234,7 @@ namespace
 				{ EEvsEventCommand::Choose, { TEXT("choose") } },
 				{ EEvsEventCommand::Warp, { TEXT("warp") } },
 				{ EEvsEventCommand::Camera, { TEXT("camera") } },
+				{ EEvsEventCommand::AddItem, { TEXT("additem") } },
 			};
 			const TSharedPtr<FJsonObject> Object = Value->AsObject();
 			// 項目の位置を、出てくる順に当てる（入れ子の命令の位置もずれないよう、全部の項目を順にたどる）。
@@ -269,7 +270,7 @@ namespace
 			}
 			if (KindCount != 1)
 			{
-				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp・camera）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
+				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp・camera・additem）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
 				return false;
 			}
 			bool bOk = true;
@@ -341,6 +342,7 @@ namespace
 
 	const TCHAR* EvsEvCanReport = TEXT("can_report:");
 	const TCHAR* EvsEvCanOffer = TEXT("can_offer:");
+	const TCHAR* EvsEvRoom = TEXT("room:");
 }
 
 FString FEvsEventError::ToString() const
@@ -571,7 +573,19 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				if (C.Cond.StartsWith(EvsEvCanReport) || C.Cond.StartsWith(EvsEvCanOffer))
 				{
 					const FString Quest = C.Cond.RightChop(C.Cond.Find(TEXT(":")) + 1);
-					CheckQuest(C, FName(*Quest), TEXT("条件"));
+					// 話すクエストの相手も、目標を果たしたか（can_report）を条件にできる。依頼できるか（can_offer）は依頼人だけ。
+					const FName* TalkTarget = C.Cond.StartsWith(EvsEvCanReport) ? Known.QuestTargets.Find(FName(*Quest)) : nullptr;
+					if (!TalkTarget || *TalkTarget != Event.Who)
+					{
+						CheckQuest(C, FName(*Quest), TEXT("条件"));
+					}
+				}
+				else if (C.Cond.StartsWith(EvsEvRoom))
+				{
+					if (!Known.Items.Contains(FName(*C.Cond.RightChop(FCString::Strlen(EvsEvRoom)))))
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」の品がありません"), *C.Cond));
+					}
 				}
 				else if (C.Cond.StartsWith(TEXT("quest.")))
 				{
@@ -607,7 +621,7 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				}
 				else if (!C.Cond.StartsWith(TEXT("event.")))
 				{
-					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・terrain.quicksand・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>）"), *C.Cond));
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・terrain.quicksand・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>・room:<品>）"), *C.Cond));
 				}
 				break;
 			}
@@ -634,6 +648,12 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				if (!Known.Talkers.Contains(C.Name))
 				{
 					Error(Event, C.Line, C.Column, FString::Printf(TEXT("移す先の話せる人「%s」がいません"), *C.Name.ToString()));
+				}
+				break;
+			case EEvsEventCommand::AddItem:
+				if (!Known.Items.Contains(C.Name))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("渡す品「%s」がありません"), *C.Name.ToString()));
 				}
 				break;
 			case EEvsEventCommand::Camera:
@@ -756,6 +776,7 @@ namespace
 		case EEvsEventCommand::Choose: return TEXT("choose");
 		case EEvsEventCommand::Warp: return TEXT("warp");
 		case EEvsEventCommand::Camera: return TEXT("camera");
+		case EEvsEventCommand::AddItem: return TEXT("additem");
 		}
 		return TEXT("say");
 	}
@@ -916,6 +937,10 @@ bool EvsEvent::FRunner::Test(const FString& Cond, const FContext& Context) const
 	{
 		return Context.CanOffer && Context.CanOffer(FName(*Cond.RightChop(FCString::Strlen(EvsEvCanOffer))));
 	}
+	if (Cond.StartsWith(EvsEvRoom))
+	{
+		return Context.HasRoom && Context.HasRoom(FName(*Cond.RightChop(FCString::Strlen(EvsEvRoom))));
+	}
 	FName Chapter;
 	int32 Number = 0;
 	if (EvsChapter::ParseCondition(Cond, Chapter, Number))
@@ -1031,6 +1056,9 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 			break;
 		case EEvsEventCommand::Camera:
 			if (Context.Camera) { Context.Camera(C.Text); }
+			break;
+		case EEvsEventCommand::AddItem:
+			if (Context.AddItem) { Context.AddItem(C.Name); }
 			break;
 		case EEvsEventCommand::Report:
 		{

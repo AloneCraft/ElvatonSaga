@@ -1,6 +1,7 @@
 # W1の反映と引き継ぎ
 
 ## 現在の共有W1
+2026-12-20 時点の現行の本体地図は `1e8e5be2`、塗装記録は `036ba193`（SHA256先頭8文字）。復元時は倒木の `-EvsRiverLogSeat` と川底の `-EvsBakeShingleGrass -EvsPaintedRiverFinish -EvsRiverAngularTone` を既存の手順に併用する。岸辺の追加469個とブナの遠景候補はこの地図に未適用。実行時は必ず本体の最新版を照合する。中流と下流の候補を用いた[配置の復元試験](../../Work/Scratch/RiverWrackRebuild1220/comparison.json)は地形の形状を維持した範囲での結果。
 
 2026-12-17 に作業場所を G:/UE/5.8/ElvatonSaga の main に統一した。編集、ビルド、試験、コミット、通常起動をこの場所で行う。Unreal プロジェクトの正本はルートの `ElvatonSaga.uproject` のみ。以前の `Work/RingCheck` は移行記録に現れる旧作業場所。検証用に一時複製した場合は結果と必要な差分を本体側へ残し、複製プロジェクトとランチャーの旧登録を片付ける。連絡は [Claude_Codex_連絡.md](../../Work/Scratch/連絡/Claude_Codex_連絡.md) を使う。
 
@@ -193,7 +194,17 @@ W1 の既存30区画と外周の未設定69区画は /Game/Evs/Art/Ground/M_EvsG
 
 空のレベルから復元する場合は、`Ground.cpp` から [補助DLLを作り直し](README.md#標準ブラシに連動する補助配置検証用)、再適用と再読込に `-EvsBakeShingleGrass` を付ける。再適用は描画ありで実行する。`shingle_bands.py` が山肌と接写用の材質を更新して草マップを焼き、再読込で角石と細砂利の接続を照合する。対象範囲の標準ブラシで川底を塗り直した場合も、通常起動用の地図に反映する際は草マップを更新する。検証では対象99区画の草マップを書き出して通常設定で確認した。[前後の画像](../../Work/Screens/ShingleBands1218/)・[本体と退避先の記録](../../Work/Scratch/ShingleBands1218/installed.json)。
 
-上流の座標 X −804m・Y −3101.4m を中心に、約50m四方の川底で砂と泥の色と粗さを調整した。`river_finish.py` は角石を配置する際と同じ堆積パターンを使い、`Riverbed`、`RiverMoisture`、`Trail` の重みから砂の筋と湿った泥を混ぜる。範囲の端6mで元の材質へなじませる。従来の `-EvsBakeShingleGrass` に含まれ、別の起動引数は不要。外部素材の追加はなく、既存の砂テクスチャを共用する。[本体の比較画像](../../Work/Screens/RiverFinish1218/)・[材質の反映と退避](../../Work/Scratch/RiverFinish1218/installed.json)・[空のW1からの復元](../../Work/Scratch/RiverFinish1218/restoration.json)。
+### 川を横切る倒木の接地試験
+
+美術再適用時の `-EvsRiverLogSeat` は、`WorldData/W1/sketch.json` の障害物の線と `Registration/modules.json` の登録から対象の倒木を選ぶ。検証コピーの `chapter`、`refresh`、`rebuild` で適用し、`verify` にも同じ引数を付ける。通常ゲームでは計算しない。元の平面位置、向き、幅、当たりを保ち、斜面に沿って幹を傾ける。描画用の幹の下端を16区間で測り、両端に支持点を設ける。幹の途中は隙間が残り得る。下端の測定値が62cmを超えた分は高さを下げる。全体の外接箱の角が線から80cm以内に入らない場合は中止する。登録と平面位置が異なる場合、既に別の傾きがある場合、幅や寸法の異なるものは反映を止める。高さだけの手修正は自動的に区別できないので事前に元の地図を保護する。本体W1には6列24本を適用済み。
+
+### 川底の角石と砂・泥の仕上げ
+
+川底の自動配置の角石には川石と同じ材質を使う。美術再適用と照合時に `-EvsBakeShingleGrass -EvsRiverAngularTone` を使う。`GT_ShingleCoarse` 内の `SM_HovsBeachRock` 2種だけに `M_EvsRiverStone` を指定する。共有メッシュ・道の石・細砂利・手置きの岩は変えない。既に別の材質指定がある場合は保存せずに止める。指定は保存後も残るので、元の外観に戻すときは事前に控えた `GT_ShingleCoarse` を復元する。砂・泥の適用範囲の変更とは独立している。本体では表示終了距離32.5mと53mの角石が `M_EvsRiverStone`、17mの道の石は `M_HovsBeachRock` を使う。同じメッシュのため用途を分けて照合する。[本体の照合結果](../../Work/Screens/RiverDelivery1220/ByDistance/result.json)・[同一構図の比較](../../Work/Screens/RiverPaintFinish1220/Rebuilt/)・[本体での接続照合](../../Work/Scratch/RiverDelivery1220/graph.json)。
+
+美術再適用と照合時に `-EvsBakeShingleGrass -EvsPaintedRiverFinish` を併用すると、通常用・接写用の地表材質の仕上げ範囲を川底の塗装全体に広げる。既存の堆積模様の基準点は変えない。`Riverbed` の重みが 0.12 以下では効果なし、0.73 以上で最大になり、`Trail` が 1 なら効果は消える。`RiverMoisture` が濃い場所では泥の色と粗さを下げる。追加引数は美術再適用時の材質更新用で、通常ゲームの起動用ではない。更新した材質は次回以降も広い範囲を維持する。元に戻す場合は保存前に控えた `M_EvsGroundRidge` と `M_EvsGroundRidgeClose` の両方を復元する。本体にも反映済み。[変更前の控えの場所と反映記録](../../Work/Scratch/RiverDelivery1220/installed.json)。
+
+旧試験版では上流の座標 X −804m・Y −3101.4m を中心に、約50m四方の川底で砂と泥の色と粗さを調整した。`river_finish.py` は角石を配置する際と同じ堆積パターンを使い、`Riverbed`、`RiverMoisture`、`Trail` の重みから砂の筋と湿った泥を混ぜる。旧版は範囲の端6mで元の材質へなじませていた。外部素材の追加はなく、既存の砂テクスチャを共用する。[本体の比較画像](../../Work/Screens/RiverFinish1218/)・[材質の反映と退避](../../Work/Scratch/RiverFinish1218/installed.json)・[空のW1からの復元](../../Work/Scratch/RiverFinish1218/restoration.json)。
 
 同じ範囲の `Morning_RiverStoneBars` は、大小の礫を流れに沿って寄せた装飾。再適用と再読込に `-EvsRiverStoneBars` を追加する。配置は川底、湿り、道、配置除外を参照し、歩行の当たりは地形と既存の配置を使う。地表へ埋めた礫は露出高さを約24cm以下にした。既存の丸石3種とQuixelの角石1種を使い、階層付きインスタンスでまとめて35〜53mで表示を切り替える。
 
@@ -296,6 +307,8 @@ W1のヴォルタで約116m×111mの範囲に適用し、街路に沿う道の�
 [地域の地表ツール](ground_area_editor.py)の `apply_river_reach()` に、UEのワールド、下絵、既存の地域の塗装記録、区間IDを渡す。初回は `river_id`、川の点列の先頭から測る `distance_m`、区間の全長 `length_m` も渡す。中心と向きは下絵から読み、横の幅は川幅から求める。既定は既存の `BP_RiverDebris_Woodland`。子Blueprintを指定すると乱数種、間隔、置かない確率、流木の大きさを差し替えられる。
 
 `apply_river_reach()` は現在の地表を読み、道、保護範囲、手で修正した点を避けて、干上がった岸に流木、小石、落ち葉、下草を置く。同じ区間IDで呼ぶと、その区間の配置を更新する。返り値の `river_reaches` に区間・Blueprint・使用した設定値が入るので、塗装記録とレベルを対で保存する。連続した急なカーブでは、短い区間を使って岸の向きに合わせる。Blueprintの変更を反映するときは、区間を適用する際にBlueprintを明示する。
+流木の片側に細枝・落ち葉・小石を寄せるには、同じ関数に `wrack_density=1.0` を渡す。範囲は0～2で、0に戻すとこの追加分だけを取り除く。新規区間で省略した場合は0、既存区間では前回値を使う。値は各区間の `profile.wrackDensity` に保存し、子Blueprintを切り替えても引き継ぐ。枝は既存の `SM_MossyLog` を長軸に沿って細くしたもので、専用の枝は未使用。岸の塗装と川底の塗装が重なった湿った場所で、流木が置けるときだけ発生する。道路、手塗り保護、配置除外に触れた候補は中心と長軸上の4点で除く。
+検証用W1で手塗りプレビューを起動すると、`river_reaches` に登録された岸辺の流木・枝・小石・落ち葉・下草も筆跡の確定後に一時表示が切り替わる。元の塗装に戻すと一時表示を破棄して元のアクターを再表示する。川底の砂利の帯（`stone_bars`）は保存時に再計算する。プレビューを止めるだけでは地図に配置を確定しない。
 
 `stone_bars=True` を指定すると、川幅と区間の向きを使って、川底に丸石と角石の溜まりを追加する。道、岸寄りの薄い塗装、手で修正した地点は避け、地形に沿わせて一部を埋める。既存の丸石3種と角石1種を再利用し、区間ごとに当たりのない階層付きインスタンスへまとめる。設定と配置数は区間の `stone_bars` に保存し、次の適用や再生成で引き継ぐ。区間の礫を外すときは `stone_bars=False` を指定する。川岸の流木や上流に手を入れた既存の礫の配置とは別に管理する。
 
@@ -387,7 +400,7 @@ W1の市場口、川岸、上流の林に、距離で音量が変わる環境音
 
 空のW1への初回適用では `-EvsMarketRiseGrove` を再適用と再読込に指定する。塗装記録の `market_rise_grove` が有効なら、ほかの木立と同じ手順で引き継ぐ。木の表示距離は160〜215mで、手前に来ると下草が表示される。道と川底の塗装をBrushで保存すると、小物を再計算する。[開始視点の反映前](../../Work/Screens/MarketRiseRefined1218/Before/Entry.png)・[反映後](../../Work/Screens/MarketRiseFinal1218/After/Entry.png)。
 
-高台の手前斜面には `-EvsMarketRiseGround` で既存の低木、草、落ち葉、小石を追加できる。配置位置、種、間隔、低木の表示距離は `upper_grove.py` の `Grove` の設定を使う。道と川底、会話地点の9m以内、既存の配置除外と手で修正した地表は避ける。低木は145〜195m、細かい草や小石は26〜39mで表示を終える。保存した地図と、`market_rise_ground` を持つ塗装記録を対で引き継ぐ。空のレベルへ再適用するときも同じ塗装と除外に従う。候補地図では高台を別起動で照合済み。検証用のUEで標準Circle Brushを使い、草地を半径3.9m消去した。取り消しとやり直し、保存、別起動の順に確認し、草地の7点と配置1,438個、地表6層が一致した。試験の筆跡は本体反映候補に含めない。この斜面を含む空レベルからの再生成は未検証。[消去と保存の記録](../../Work/Scratch/MarketSlopeBrush1219/brush.json)・[読み戻し](../../Work/Scratch/MarketSlopeBrush1219/reload.json)。[同じ構図での比較](../../Work/Screens/MarketSlopeGround1219/Compare/)・[保存候補](../../Work/Scratch/MarketSlopeGround1219/VerifiedCandidate/manifest.json)。
+高台の手前斜面には `-EvsMarketRiseGround` で既存の低木、草、落ち葉、小石を追加できる。配置位置、種、間隔、低木の表示距離は `upper_grove.py` の `Grove` の設定を使う。道と川底、会話地点の9m以内、既存の配置除外と手で修正した地表は避ける。低木は145〜195m、細かい草や小石は26〜39mで表示を終える。保存した地図と、`market_rise_ground` を持つ塗装記録を対で引き継ぐ。空のレベルへ再適用するときも同じ塗装と除外に従う。候補地図では高台を別起動で照合済み。検証用のUEで標準Circle Brushを使い、草地を半径3.9m消去した。取り消しとやり直し、保存、別起動の順に確認し、草地の7点と配置1,438個、地表6層が一致した。本体には試験の筆跡を含めず、W1 `5615d1ec` と塗装記録 `036ba193` を対で反映した。空のW1から再生成した後も手編集の7点を全6層で保持し、高台の1,438個を別起動で照合した。消去前と比較するときは、再生成後の地表を基準に手編集7点の草地の重みを消去前に戻し、除外を解除して対照を作る。重みが0のままでは除外の有無にかかわらず配置されない。[再生成結果](../../Work/Scratch/MarketSlopeRegen1219/readback.json)。[消去と保存の記録](../../Work/Scratch/MarketSlopeBrush1219/brush.json)・[読み戻し](../../Work/Scratch/MarketSlopeBrush1219/reload.json)。[同じ構図での比較](../../Work/Screens/MarketSlopeGround1219/Compare/)・[保存候補](../../Work/Scratch/MarketSlopeGround1219/VerifiedCandidate/manifest.json)。
 
 ## 林縁の川岸と川底の境目
 

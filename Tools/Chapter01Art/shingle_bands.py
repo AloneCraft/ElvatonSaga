@@ -14,6 +14,32 @@ PLANTS = ["Meadow", "Understory", "Shore"]
 SPLIT = ["ShingleCoarse", "ShingleFine"]
 
 
+def river_rock_material(u, *, verify=False):
+    """川底の角石2種だけを対象にする。共有メッシュと道の石は変更しない。"""
+    from river_stone_surface import BASE
+
+    grass = u.load_asset(ROOT + 'GT_ShingleCoarse')
+    tone = u.load_asset(BASE)
+    rock = u.load_asset('/Game/Evs/Art/Quixel/SM_HovsBeachRock')
+    if not grass or not tone or not rock or len(rock.get_editor_property('static_materials')) != 1:
+        raise RuntimeError('川底の角石または材質の構成が異なります')
+    varieties = list(grass.get_editor_property('grass_varieties'))
+    if len(varieties) != 2 or any(row.get_editor_property('grass_mesh') != rock for row in varieties):
+        raise RuntimeError('川底の角石の配置設定が異なります')
+    current = [list(row.get_editor_property('override_materials')) for row in varieties]
+    if all(slots == [tone] for slots in current):
+        return False
+    if verify:
+        raise RuntimeError('川底の角石に川石の材質が適用されていません')
+    if any(slots not in ([], [None]) for slots in current):
+        raise RuntimeError('角石に個別の材質設定があるため保持します')
+    for row in varieties:
+        row.set_editor_property('override_materials', [tone])
+    grass.set_editor_property('grass_varieties', varieties)
+    river_rock_material(u, verify=True)
+    return True
+
+
 def saved_inputs():
     from trail_grass import NAMES, VERGE
 
@@ -137,11 +163,15 @@ def apply_to_map(u, actors, lab, log, *, verify=False):
     if any(trail_assets) and not all(trail_assets):
         raise RuntimeError("道の補助配置の草タイプが揃っていません")
     flags = u.SystemLibrary.get_command_line().lower().split()
+    painted_extent = '-evspaintedriverfinish' in flags
+    tone_rocks = '-evsriverangulartone' in flags
     with_verge = '-evstrailverge' in flags or u.EditorAssetLibrary.does_asset_exist(ROOT+'GT_'+VERGE)
     with_trail = all(trail_assets) or '-evstraildetails' in flags or with_verge
     if verify:
+        if tone_rocks:
+            river_rock_material(u, verify=True)
         for material in targets.values():
-            finish_river(u,material,verify=True)
+            finish_river(u,material,verify=True,painted_extent=painted_extent)
             if with_trail:
                 finish_trail(u,material,output_node(u,material),verify=True)
             if with_verge:
@@ -181,7 +211,7 @@ def apply_to_map(u, actors, lab, log, *, verify=False):
         return missing, stale, weighted, empty
     for material in targets.values():
         changed = apply(u,material)
-        finished = finish_river(u,material)
+        finished = finish_river(u,material,painted_extent=painted_extent)
         trailed = with_trail and finish_trail(u,material,output_node(u,material))
         verge = with_verge and apply_verge(u,material,output_node(u,material))
         if verge:
@@ -189,7 +219,12 @@ def apply_to_map(u, actors, lab, log, *, verify=False):
         if changed or finished or trailed or verge:
             if not u.EditorAssetLibrary.save_loaded_asset(material,False):
                 raise RuntimeError(material.get_name())
-        finish_river(u,material,verify=True)
+        finish_river(u,material,verify=True,painted_extent=painted_extent)
+    if tone_rocks and river_rock_material(u):
+        grass = u.load_asset(ROOT + 'GT_ShingleCoarse')
+        if not u.EditorAssetLibrary.save_loaded_asset(grass, False):
+            raise RuntimeError('川底の角石の材質指定を保存できません')
+        log('川底の角石2種に川石の材質を指定', grass.get_path_name())
     for actor in actors:
         if not isinstance(actor,u.LandscapeProxy):
             continue

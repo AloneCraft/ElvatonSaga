@@ -25,3 +25,7 @@ __pycache__/
 
 # Claude のローカル作業コピー
 /.claude/worktrees/
+
+# ROM の字形から作った書体は、権利の確認（DEC-065）が済むまで入れない
+ExternalFonts/EvsGame-*.ttf
+ExternalFonts/hiragana_sample.jpg

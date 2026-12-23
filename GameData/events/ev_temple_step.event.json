@@ -1,0 +1,26 @@
+{
+  "id": "ev_temple_step",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "temple_garu"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.temple_scroll_step", "do": [
+          { "say": "d1", "text": "ガルの 導きが あらんことを。" }
+        ] },
+        { "when": "room:scroll_step", "do": [
+          { "say": "t1", "text": "ガルの 教えを 受けた者に、この巻物を 授けよう。" },
+          { "say": "t2", "text": "ステップは、洞窟の入口まで 戻れる魔法だ。" },
+          { "say": "t3", "text": "ステップのまきものを 受け取った。" },
+          { "additem": "scroll_step" },
+          { "flag": "story.temple_scroll_step" }
+        ] },
+        { "else": [
+          { "say": "f1", "text": "その巻物は これ以上 持てぬようだ。持ち物を 空けて、また来なさい。" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -267,6 +267,7 @@ TArray<FEvsEvRow> FEvsEventEditModel::BuildRows() const
 		case EEvsEventCommand::Offer: return FString::Printf(TEXT("依頼：%s%s"), *QuestTitle(C.Name), C.Text.IsEmpty() ? TEXT("") : *(TEXT("「") + EvsEdShort(C.Text, 20) + TEXT("」")));
 		case EEvsEventCommand::Report: return FString::Printf(TEXT("報告：%s"), *QuestTitle(C.Name));
 		case EEvsEventCommand::Warp: return FString::Printf(TEXT("終わったら %s のそばへ移す"), *TalkerName(C.Name));
+		case EEvsEventCommand::AddItem: return FString::Printf(TEXT("品を渡す：%s"), *C.Name.ToString());
 		case EEvsEventCommand::Camera: return C.Text == TEXT("hero") ? FString(TEXT("カメラを主人公へ戻す")) : FString::Printf(TEXT("カメラを町の (%s) m へ移す"), *C.Text);
 		}
 		return FString();
@@ -648,7 +649,7 @@ bool FEvsEventEditModel::SetField(const FEvsEvPath& Path, EEvsEvField Field, con
 		C->Cond = Trimmed;
 		break;
 	case EEvsEvField::Name:
-		if (!bFlag && !bQuest && C->Kind != EEvsEventCommand::Warp) { OutMessage = TEXT("印・クエスト・移す先は、印の命令と依頼・報告と場所を移す命令にだけあります"); return false; }
+		if (!bFlag && !bQuest && C->Kind != EEvsEventCommand::Warp && C->Kind != EEvsEventCommand::AddItem) { OutMessage = TEXT("印・クエスト・移す先・渡す品は、印の命令と依頼・報告と場所を移す命令と品を渡す命令にだけあります"); return false; }
 		C->Name = Trimmed.IsEmpty() ? NAME_None : FName(*Trimmed);
 		break;
 	}

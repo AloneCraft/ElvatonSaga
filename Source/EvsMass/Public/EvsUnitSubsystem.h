@@ -17,7 +17,7 @@ struct FMassEntityManager;
 class AEvsUnitVisualizer;
 class UEvsGroundSubsystem;
 
-// 種類ごとの仮の見た目（DEC-178）。あとで正式なモデル（Meshy）に差し替えるまで、見分けがつくだけの形にする。
+// 種類ごとの見た目（DEC-178）。専用のモデル（DEC-391）が無い種類は、見分けがつくだけの仮の形で描く。
 enum class EEvsShape : uint8
 {
 	Cube,
@@ -31,6 +31,10 @@ struct FEvsTypeVisual
 	EEvsShape Shape = EEvsShape::Cylinder;
 	FLinearColor Color = FLinearColor::White;
 	float Scale = 1.f;	// 1 なら高さ 1m の形
+	// 専用のモデル（骨付きモデルか Niagara の場所。DEC-391）。空か、読めなければ Shape の仮の形で描く。
+	FString Model;
+	float ModelHeightM = 1.f;	// 専用のモデルの、大きさ 1 での高さ
+	float HeightCm() const { return 100.f * Scale * (Model.IsEmpty() ? 1.f : ModelHeightM); }
 };
 
 // 人物を1人生成するときの指定。
@@ -70,7 +74,8 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float SpellStatusMagnitude = 0.f;
 	int32 HitPoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（DEC-209）
 	float Agility = 0.f;		// 速さ（すばやさ。DEC-213）
-	bool bDeathGaze = false;	// デスアイの即死の目を持つ（EvsCombat::Gaze）
+	bool bDeathGaze = false;	// デスゲイズの即死の目を持つ（EvsCombat::Gaze）
+	bool bParticleBeam = false;	// エレメンタルの荷電粒子砲を持つ（EvsCombat::ParticleBeam。DEC-421）
 	bool bGazeProof = false;	// デスアイの即死を必ず防ぐ（せいなるマント。無敵と同じく、乱数を引かずに防ぐ）
 	// 説明書にある敵の性質（仕様書 05.07.04。FEvsTraitFragment の写し。既定はふつうの人物）
 	float LeashCm = 0.f;
@@ -127,6 +132,8 @@ struct FEvsDamageRequest
 	bool bPierceInvulnerable = false;
 	// true なら即死の試し（デスアイ）。防ぐ確率（速さ）を引いて防げなければ体力を 0 にする。受ける側の倍率が 0 の無敵には効かない。
 	bool bInstantKill = false;
+	// 0 より大きければ、被害は受けた者の最大体力 × この値（重い 1 撃。手引き 01 の手順 3）。守り・速さ・ゆらぎ・受ける側の倍率は通さない（守りの構えだけ半分）。
+	float MaxHpRatio = 0.f;
 	// 攻撃した人の位置（近接・矢・体当たり・投げたたま。魔法は無し）。「後ろからの攻撃」（ロックマン）の判定に使う。
 	bool bHasAttackerLocation = false;
 	FVector AttackerLocation = FVector::ZeroVector;
@@ -135,6 +142,8 @@ struct FEvsDamageRequest
 	EEvsStatusKind Status = EEvsStatusKind::None;
 	float StatusSec = 0.f;
 	float StatusMagnitude = 0.f;
+	// true なら、食らいの動きを出さない（毒。歩くたびにのけぞるのを防ぐ）。
+	bool bNoFlinch = false;
 };
 
 // 回復の要求。被害の処理（UEvsDamageProcessor）がまとめて当てる。最大の体力は超えず、倒れた人は戻さない。
@@ -180,7 +189,7 @@ struct FEvsSpatialEntry
 	int32 UnitId = 0;
 	int32 TypeIndex = 0;
 	EEvsTeam Team = EEvsTeam::Ally;
-	bool bAfflicted = false;	// 悪い状態異常（毒・鈍足）にかかっている
+	bool bAfflicted = false;	// 悪い状態異常（毒）にかかっている
 	bool bBuffed = false;		// 強化がかかっている
 	bool bStopped = false;		// ストップで止まっている（すでに止まっている敵へ、ストップを重ねて唱えないため）
 	bool bMoving = false;		// 動いている（止まっている相手に気づきにくい敵のため。EvsTrait::MovingSpeedCm）
@@ -210,6 +219,8 @@ public:
 	void Reset();
 	void Add(const FEvsSpatialEntry& Entry);
 	int32 Num() const { return Entries.Num(); }
+	// 載っている人物の中で、いちばん大きい体の半径。相手の体の大きさを見込んで探す範囲を決めるときに使う（DEC-423）。
+	float GetMaxRadiusCm() const { return MaxRadiusCm; }
 	const FEvsSpatialEntry* Find(FMassEntityHandle Entity) const;
 
 	// 中心から半径以内（水平距離）の全員について Fn(記録, 水平距離の2乗) を呼ぶ。
@@ -258,6 +269,7 @@ public:
 
 private:
 	TArray<FEvsSpatialEntry> Entries;
+	float MaxRadiusCm = 0.f;
 	TMap<FIntPoint, TArray<int32>> Cells;
 	TMap<FMassEntityHandle, int32> IndexByEntity;
 };
@@ -343,6 +355,11 @@ public:
 	bool SetUnitDamageTakenScale(int32 UnitId, float Scale);
 	// いまの受ける被害の倍率を読む。単位が無ければ false。
 	bool GetUnitDamageTakenScale(int32 UnitId, float& OutScale) const;
+	// 守りの構え（号令「守れ」の輪の中にいる）か（DEC-365・366）。単位が無ければ false。
+	bool IsUnitGuarding(int32 UnitId) const;
+	// ラゴンの影の性質（DEC-365）。倒せない（体力 0 で霧になって戻る）、状態異常と即死が効かない、溜めの長さ、1 撃の割合。
+	// 受ける被害の倍率（SetUnitDamageTakenScale）とは別の欄。
+	bool SetUnitSealTraits(int32 UnitId, bool bUnkillable, bool bStatusImmune, float ChargeSec, float HitMaxHpRatio);
 	// かかっている状態異常の残り時間。かかっていなければ false。
 	bool GetUnitStatus(int32 UnitId, EEvsStatusKind Kind, float& OutRemainingSec) const;
 	// 状態異常で決まる、歩く速さの倍率。
@@ -388,6 +405,7 @@ public:
 	bool GetUnitAttackModes(int32 UnitId, float& OutRangeCm, float& OutMeleeAttack, float& OutMeleeRangeCm) const;
 	bool GetUnitLocation(int32 UnitId, FVector& OutLocation) const;
 	// Location から水平に RadiusCm 以内で、いちばん近い Team の生きている人物を探す（主人公の体当たり。DEC-201）。
+	// 大きい体の人物は、中心ではなく体の触れる点（EvsCombat::TouchPoint）で数え、その点を返す（DEC-423）。FindUnitsInRadius も同じ。
 	bool FindNearestUnit(const FVector& Location, float RadiusCm, EEvsTeam Team, int32& OutUnitId, FVector& OutLocation) const;
 	// 半径の中（水平）にいる、その陣営の立っている人物の位置をすべて。倒れている・隠れている人物は数えない（FindNearestUnit と同じ）。
 	void FindUnitsInRadius(const FVector& Location, float RadiusCm, EEvsTeam Team, TArray<FVector>& OutLocations) const;
@@ -404,6 +422,8 @@ public:
 	float GetLeaderFeetOffsetCm() const { return LeaderFeetOffsetCm; }
 	void SetLeaderLocation(const FVector& Location);
 	FVector GetLeaderLocation() const { return LeaderLocation; }
+	void SetLeaderSpeedCm(float Speed) { LeaderSpeedCm = Speed; }
+	float GetLeaderSpeedCm() const { return LeaderSpeedCm; }
 	FVector2D GetFollowGoal(const FVector2D& From, const FVector2D& Slot, const UEvsGroundSubsystem& Ground) const;
 	// 主人公の正面（水平・長さ 1）。仲間の並び（DEC-193）の向きに使う。
 	void SetLeaderForward(const FVector2D& Forward) { if (!Forward.IsNearlyZero()) { LeaderForward = Forward.GetSafeNormal(); } }
@@ -506,11 +526,16 @@ public:
 	FRandomStream GazeRandom = FRandomStream(20261204);
 	float GazeRollOverride = -1.f;
 	int32 GazeStartCount = 0;	// 前ぶれ（目が光った）の回数
+	int32 ChargeFireCount = 0;	// 溜める人（ラゴンの影）が重い 1 撃を撃った回数（薙ぎ・闇の玉。捨てた溜めは数えない。祈りの掛け合いの合図）
+	int32 BeamStartCount = 0;	// 荷電粒子砲の溜めを始めた回数
+	int32 BeamHitCount = 0;		// 荷電粒子砲の光線が人に当たった回数（1 人に 1 回の照射で最大 Pulses 回）
 	int32 GazeKillCount = 0;	// 即死した人の数
 	int32 GazeResistCount = 0;	// 速さで防いだ数
 	int32 GazeProofCount = 0;	// 即死よけ（せいなるマント）で必ず防いだ数
 	// いま前ぶれ（目が光っている）の最中か（頭上の印・試験用）。
 	bool IsUnitGazeCharging(int32 UnitId) const;
+	// 荷電粒子砲の溜め・照射・戻りの途中か（DEC-421）。
+	bool IsUnitBeaming(int32 UnitId) const;
 	int32 DodgeCount = 0;
 	TMap<int32, double> DodgeUntilByUnit;
 	void NoteDodge(int32 UnitId, double Now);
@@ -524,11 +549,11 @@ public:
 	TArray<FEvsUnitDeath> PendingDeaths;
 	uint8 PendingCombatEventMask = 0;
 	FEvsFrameStats Stats;
-	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms);
-	// 見た目が決めてある種類の人物（種類の番号 → 足元の位置）も一緒に描く（DEC-178）。
-	void UpdateVisuals(const TArray<FTransform>& AllyTransforms, const TArray<FTransform>& EnemyTransforms, const TMap<int32, TArray<FTransform>>& TypedTransforms);
+	void UpdateVisuals(const TArray<FEvsUnitVisualSample>& AllySamples, const TArray<FEvsUnitVisualSample>& EnemySamples);
+	// 見た目が決めてある種類の人物（種類の番号 → 様子）も一緒に描く（DEC-178）。
+	void UpdateVisuals(const TArray<FEvsUnitVisualSample>& AllySamples, const TArray<FEvsUnitVisualSample>& EnemySamples, const TMap<int32, TArray<FEvsTypedVisualSample>>& TypedSamples);
 	// 種類の見た目を決める。決めた種類の人物は、陣営の円柱やマネキンでなく、この形・色・大きさで描く。
-	void SetTypeVisual(int32 TypeIndex, const FEvsTypeVisual& Visual) { TypeVisuals.Add(TypeIndex, Visual); }
+	void SetTypeVisual(int32 TypeIndex, const FEvsTypeVisual& Visual);
 	// 種類の番号 → 種類の ID（GameData の並び順）。行動ブロックの「いちばん近い敵の種類が」に使う（DEC-196）。
 	void SetTypeIds(const TArray<FName>& Ids) { TypeIds = Ids; }
 	const TArray<FName>& GetTypeIds() const { return TypeIds; }
@@ -564,6 +589,7 @@ private:
 	int32 LeaderUnitId = 0;
 	float LeaderFeetOffsetCm = 0.f;
 	FVector LeaderLocation = FVector::ZeroVector;
+	float LeaderSpeedCm = 0.f;
 	TArray<FVector2D> LeaderTrailCm;
 	FVector2D LeaderForward = FVector2D(1.0, 0.0);
 	TArray<FName> TypeIds;

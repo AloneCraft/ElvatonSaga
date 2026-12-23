@@ -1,0 +1,27 @@
+{
+  "id": "ev_ch01_boy",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch01_boy"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "can_report:q_ch01_post", "do": [
+          { "say": "r1", "text": "そこ？ ……じゃあ、まだぼくの負けだ。" },
+          { "report": "q_ch01_post", "text": "これ、あげる。いつも舟、ただで乗せてもらってるから。" }
+        ] },
+        { "when": "can_offer:q_ch01_post", "do": [
+          { "say": "o1", "text": "舟着き場の杭にね、水のしるしがあるんだ。いちばん上のしるし、ぼくより高いかな。" },
+          { "offer": "q_ch01_post", "text": "母ちゃんが、一人で行っちゃだめだって。見てきて。" }
+        ] },
+        { "when": "quest.q_ch01_post", "do": [
+          { "say": "a1", "text": "来年は、ぼくのほうが高いよ。" }
+        ] },
+        { "else": [
+          { "say": "w1", "text": "いちばん上のしるしだよ。" }
+        ] }
+      ]
+    }
+  ]
+}

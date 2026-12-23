@@ -8,14 +8,48 @@
     {
       "choose": [
         { "when": "story.ch01_merchant", "do": [
-          { "say": "l3", "text": "【仮】舟が出ないと、商いもあがったりだ。" }
+          {
+            "choose": [
+              { "when": "can_report:q_ch01_cargo", "do": [
+                { "say": "r1", "text": "さっき着いた荷車が、一度も止まらずに来られたと言ってたよ。" },
+                { "report": "q_ch01_cargo", "text": "捨てた荷より、こっちのほうが高くついてもいい。受け取ってくれ。" }
+              ] },
+              { "when": "can_offer:q_ch01_cargo", "do": [
+                { "say": "o1", "text": "谷の道に魔物が出てね。荷を二つ、道に捨てて逃げてきたよ。" },
+                { "offer": "q_ch01_cargo", "text": "荷はもういい。あとから来る連中が通れるように、追い払ってくれないか。" }
+              ] },
+              { "when": "quest.q_ch01_cargo", "do": [
+                { "say": "a1", "text": "谷の道も、荷車の音が戻ったな。" }
+              ] },
+              { "else": [
+                { "say": "l3", "text": "舟が出ないと、商いもあがったりだ。" }
+              ] }
+            ]
+          }
         ] },
         { "when": "chapter:ch01.3", "do": [
           { "say": "l1", "text": "谷じゃ三日も降られたよ。" },
           { "flag": "story.ch01_merchant" }
         ] },
         { "else": [
-          { "say": "l2", "text": "【仮】上流から着いた荷の、濡れた覆いを外している。" }
+          {
+            "choose": [
+              { "when": "can_report:q_ch01_cargo", "do": [
+                { "say": "r2", "text": "さっき着いた荷車が、一度も止まらずに来られたと言ってたよ。" },
+                { "report": "q_ch01_cargo", "text": "捨てた荷より、こっちのほうが高くついてもいい。受け取ってくれ。" }
+              ] },
+              { "when": "can_offer:q_ch01_cargo", "do": [
+                { "say": "o2", "text": "谷の道に魔物が出てね。荷を二つ、道に捨てて逃げてきたよ。" },
+                { "offer": "q_ch01_cargo", "text": "荷はもういい。あとから来る連中が通れるように、追い払ってくれないか。" }
+              ] },
+              { "when": "quest.q_ch01_cargo", "do": [
+                { "say": "a2", "text": "谷の道も、荷車の音が戻ったな。" }
+              ] },
+              { "else": [
+                { "say": "l2", "text": "上流から着いた荷の、濡れた覆いを外している。" }
+              ] }
+            ]
+          }
         ] }
       ]
     }

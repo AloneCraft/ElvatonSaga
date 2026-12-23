@@ -97,6 +97,22 @@ def set_model(t):
         t['visualScale'] = m[2]
 
 
+# 中ボスは、縦・横・高さとも元の 3 倍で出す（利用者の指示 2026-12-23。DEC-423・426）。体の半径（当たり・押し合い）も同じだけ広げる。
+# 種類 → 元の visualScale、元の radiusM。ゾーンの手下のボス、イド、灯台のシーサーペント。
+BOSS_SIZE = 3
+BOSS_BASE = {
+    'mon_r010': (1.53, .61), 'mon_r044': (1.0, .5), 'mon_r092': (1.49, .6), 'mon_r094': (1.0, .6),
+    'mon_r095': (1.45, .58), 'mon_r096': (1.0, .58), 'mon_r097': (1.0, .6), 'mon_r098': (1.0, .6), 'mon_r099': (1.0, .61),
+    'mon_r100': (1.0, .63), 'mon_r101': (1.51, .6), 'mon_r102': (1.0, .55), 'mon_boss_sea_serpent': (1.7, .7),
+}
+
+
+def set_boss_size(t):
+    if t['id'] in BOSS_BASE:
+        scale, radius = BOSS_BASE[t['id']]
+        t['visualScale'], t['radiusM'] = round(scale * BOSS_SIZE, 2), round(radius * BOSS_SIZE, 2)
+
+
 SHAPES = ['Cube', 'Sphere', 'Cylinder', 'Cone']
 
 
@@ -236,6 +252,9 @@ def main():
     for t in data['types']:
         if t['name'] in DEATH_GAZE_NAME:
             t['deathGaze'] = True
+        # エレメンタルだけの特殊攻撃、荷電粒子砲（DEC-421）。
+        if t['name'] == 'エレメンタル':
+            t['particleBeam'] = True
     # 図鑑に無い敵（原作の ROM の能力の表にだけある。ボスや物語の敵を含む）を、mon_r<行> として足す。
     # 図鑑の番号は 0。お金は ROM に無いので、図鑑の「経験値ごとのお金」の段階（同じ経験値なら同じお金）を当てはめる【仮】。
     # 体力 0 の行（戦う相手ではない）は除く。同じ名前が複数あるときは（2）（3）…を付ける。見た目の色は仮の灰色。
@@ -270,13 +289,18 @@ def main():
             t['evil'] = True  # 邪悪の印（DEC-229・230）
         if t['id'] in MODELS:
             set_model(t)
+        set_boss_size(t)
     apply_traits(data)  # 説明書にある敵の性質（仕様書 05.07.04）
+    # 表示名（DEC-424）。上の表と性質は原作の名前で引くので、最後に付け替える。一覧は Tools/monster_names.json。
+    names = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'monster_names.json'), encoding='utf-8'))
+    for t in data['types']:
+        t['name'] = names.get(t['id'], t['name'])
     open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print('取り込んだ敵の種類', len(monsters), '色を読めた', sum(1 for m in monsters if m['color']), '図鑑に無い敵', len(extra))
 
 
 def apply_models():
-    """専用のモデルの場所と高さだけを unit_types.json へ写す。ほかの値は変えない。"""
+    """専用のモデルの場所と高さ、中ボスの大きさだけを unit_types.json へ写す。ほかの値は変えない。"""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'GameData', 'unit_types.json')
     data = json.load(open(path, encoding='utf-8'))
     found = set()
@@ -284,6 +308,7 @@ def apply_models():
         if t['id'] in MODELS:
             set_model(t)
             found.add(t['id'])
+        set_boss_size(t)
     assert found == set(MODELS), sorted(set(MODELS) - found)
     open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print('専用のモデルを持つ敵', len(found))

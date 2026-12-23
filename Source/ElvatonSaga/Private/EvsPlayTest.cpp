@@ -1074,6 +1074,7 @@ namespace
 		int32 SavedDay = 0;
 		int32 ExpectedInnDays = 0;
 		int32 ExpectedInnGold = 0;
+		int32 SavedInnFee = 0;
 		int32 SavedKills = 0;
 		int32 SavedLevels = 0;
 		int32 SavedQuest = 0;
@@ -2854,11 +2855,12 @@ namespace
 				SavedDay = Progress ? Progress->DayIndex : 0;
 				ExpectedInnDays = (Progress && Progress->TimeOfDayHours >= EvsWorldTime::MorningHour) ? 1 : 0;
 				ExpectedInnGold = SavedGold;
-				if (Party && Inv && SavedGold >= Inn.Price)
+				SavedInnFee = Party ? EvsServices::InnFee(Party->GetRoster(), Inn.Price) : Inn.Price;
+				if (Party && Inv && SavedGold >= SavedInnFee)
 				{
 					FEvsPartyRoster Roster = Party->GetRoster();
 					FEvsInventoryState Items = Inv->GetState();
-					Items.Gold -= Inn.Price;
+					Items.Gold -= SavedInnFee;
 					int32 Paid = 0;
 					for (int32 Day = 0; Day < ExpectedInnDays; ++Day)
 					{
@@ -2868,13 +2870,13 @@ namespace
 				}
 				Tap(EKeys::E);
 			}, nullptr,
-			[this, Inn](FString& D)
+			[this](FString& D)
 			{
 				const UEvsProgressSubsystem* Progress = GameSub<UEvsProgressSubsystem>();
 				const double Hours = Progress ? Progress->TimeOfDayHours : -1.0;
 				const int32 Day = Progress ? Progress->DayIndex : -1;
-				D = FString::Printf(TEXT("所持金 %d → %d（値段 %d・見込み %d）・%d 日目 → %d 日目 %.2f 時"), SavedGold, Gold(), Inn.Price, ExpectedInnGold, SavedDay, Day, Hours);
-				if (SavedGold < Inn.Price)
+				D = FString::Printf(TEXT("所持金 %d → %d（値段 %d・見込み %d）・%d 日目 → %d 日目 %.2f 時"), SavedGold, Gold(), SavedInnFee, ExpectedInnGold, SavedDay, Day, Hours);
+				if (SavedGold < SavedInnFee)
 				{
 					return Gold() == SavedGold && Day == SavedDay;
 				}

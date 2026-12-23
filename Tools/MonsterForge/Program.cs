@@ -38,13 +38,14 @@ switch (cmd)
     {
         var c = Find(args[1])(1024); Report(c.Parts, c.Rig); if (c.Log != "") Console.WriteLine(c.Log); foreach (var k in c.Clips) Console.WriteLine($"{k.Name} {(k.Frames.Count - 1) / k.Fps:0.00} 秒"); Shots(c.Parts, args[2], args.Skip(3), 720, .6f); break;
     }
+    case "check" when Find(args[1])(8).Flat: return Checks.Flat(Find(args[1])(8)) ? 0 : 2; // 平らな面だけの形は、画像と丸い体の検査が当てはまらない
     case "check": return Check.Run(Find(args[1])(512)) == 0 ? 0 : 2; // 形・骨・動きの問題を数字で出す：名前
     case "maps": { var c = Find(args[1])(1024); c.Base.Save(args[2] + "/color.png"); c.Normal.Save(args[2] + "/normal.png"); c.Rm.Save(args[2] + "/rm.png"); break; } // 焼いた画像の確認：名前 出力フォルダー
     case "pose": // 動きの確認：名前 出力.png 視点 動き:割合…（「動き:*8」は 8 こまを等間隔に並べる）
     {
         var c = Find(args[1])(512); var v = args[3].Split(':'); var list = args.Skip(4).SelectMany(a => { var q = a.Split(':'); int n = q[1][0] == '*' ? int.Parse(q[1][1..]) : 0; return n > 0 ? Enumerable.Range(0, n).Select(i => (q[0], i / (n - 1f))) : new[] { (q[0], float.Parse(q[1])) }; }).ToList();
         int size = 400, cols = 4; var sheet = new Img(size * cols, size * ((list.Count + cols - 1) / cols));
-        for (int i = 0; i < list.Count; i++) { var k = c.Clips.First(x => x.Name.EndsWith(list[i].Item1)); var im = new Tracer(Export.Posed(c.Parts, c.Rig, k.Frames[(int)MathF.Round(Math.Clamp(list[i].Item2, 0, 1) * (k.Frames.Count - 1))]).Append(Ground()).ToList()).Render(P(v[0]), P(v[1]), float.Parse(v[2]), size, size, 3, false, .6f); for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) sheet[x + i % cols * size, y + i / cols * size] = im[x, y]; }
+        for (int i = 0; i < list.Count; i++) { var k = c.Clips.First(x => x.Name.EndsWith(list[i].Item1)); var im = new Tracer(FlatNormals(c, Export.Posed(c.Parts, c.Rig, k.Frames[(int)MathF.Round(Math.Clamp(list[i].Item2, 0, 1) * (k.Frames.Count - 1))])).Append(Ground()).ToList()).Render(P(v[0]), P(v[1]), float.Parse(v[2]), size, size, 3, false, .6f); for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) sheet[x + i % cols * size, y + i / cols * size] = im[x, y]; }
         sheet.Save(args[2]); break;
     }
     case "probe": // 絵の 1 点に写っている物を、手前から並べる：名前 視点 動き:割合 横の割合,縦の割合
@@ -68,7 +69,7 @@ switch (cmd)
     }
     case "export": // 書き出し：名前 出力フォルダー
     {
-        var c = Find(args[1])(2048); Export.Write($"{args[2]}/SK_{c.Name}.glb", c.Parts, c.Rig, c.Clips); c.Base.Save($"{args[2]}/T_{c.Name}_BaseColor.png"); c.Normal.Save($"{args[2]}/T_{c.Name}_Normal.png"); c.Rm.Save($"{args[2]}/T_{c.Name}_RM.png"); Report(c.Parts, c.Rig); if (c.Log != "") Console.WriteLine(c.Log); break;
+        var c = Find(args[1])(2048); Export.Write($"{args[2]}/SK_{c.Name}.glb", c.Parts, c.Rig, c.Clips); if (!c.Flat) { c.Base.Save($"{args[2]}/T_{c.Name}_BaseColor.png"); c.Normal.Save($"{args[2]}/T_{c.Name}_Normal.png"); c.Rm.Save($"{args[2]}/T_{c.Name}_RM.png"); } Report(c.Parts, c.Rig); if (c.Log != "") Console.WriteLine(c.Log); break;
     }
     case "ido-look": // イドの骨組みの確認（煙は出ない）：出力.png 視点…
     {
@@ -95,4 +96,5 @@ static Mesh Ground()
     var m = new Mesh { Name = "floor", Mat = new Mat { Name = "floor", Color = new(.055f, .058f, .062f, 1), Roughness = .95f } }; const float r = 6; m.V.AddRange(new Vector3[] { new(-r, 0, -r), new(r, 0, -r), new(r, 0, r), new(-r, 0, r) }); for (int i = 0; i < 4; i++) { m.N.Add(Vector3.UnitY); m.T.Add(new(.5f, .5f)); }
     m.Tri(0, 2, 1); m.Tri(0, 3, 2); return m;
 }
+static IEnumerable<Mesh> FlatNormals(Creature c, List<Mesh> ms) { if (c.Flat) foreach (var m in ms) m.SmoothNormals(); return ms; }
 static void Report(List<Mesh> parts, Rig rig) { foreach (var m in parts) { var (lo, hi) = m.Bounds(); Console.WriteLine($"{m.Name} {m.I.Count / 3} 面 {m.V.Count} 点 {m.Mat.Name} {lo:0.00} 〜 {hi:0.00}"); } if (rig != null) Console.WriteLine($"骨 {rig.B.Count} 本"); }

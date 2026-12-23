@@ -7,6 +7,23 @@
 
 EVSMASS_API DECLARE_LOG_CATEGORY_EXTERN(LogEvsMass, Log, All);
 
+struct FEvsUnitVisualSample
+{
+	FTransform Feet;
+	float SpeedCmPerSec = 0.f;
+};
+
+// 種類ごとの見た目で描く人物の、1 フレーム分の様子（専用のモデルは、移動・攻撃で動きを替える。DEC-391）。
+struct FEvsTypedVisualSample
+{
+	FTransform Feet;
+	float SpeedCmPerSec = 0.f;
+	int32 UnitId = INDEX_NONE;
+	double LastAttackTime = -1.0;
+	double LastHurtTime = -1.0;
+	double BeamStartTime = -1.0;	// 荷電粒子砲の溜めを始めた時刻。撃ち終えて動けるようになるまでの間だけ入る（DEC-421）
+};
+
 // 陣営。
 UENUM()
 enum class EEvsTeam : uint8
@@ -22,6 +39,8 @@ enum class EEvsPartyOrder : uint8
 	Follow,	// 追従
 	Attack,	// 攻撃
 	Hold,	// 待機
+	// DEC-365 で足した（保存の値を変えないよう、後ろへ足す）。
+	Guard,	// 守れ（主人公のまわりの輪で守る。重い 1 撃を半分にする構えは手順 3 で作る）
 };
 
 // 行動ブロックが選ぶ行動（仕様書 08.02）。
@@ -38,8 +57,10 @@ enum class EEvsAction : uint8
 	AttackWeakest,		// いちばん弱った敵を攻撃（気づく距離の中で、体力の割合がいちばん低い敵）
 	Retreat,			// 下がる（いちばん近い敵から離れる）
 	// DEC-202 で足した（保存の値を変えないよう、後ろへ足す）。
-	CureAlly,			// 状態異常にかかった味方を治す（毒・鈍足を消す）
+	CureAlly,			// 毒にかかった味方を治す（毒の重さを下げる。DEC-209）
 	BuffAllies,			// 近くの味方を強める（攻撃が一時的に上がる。強める相手がいない・待ち時間の間は、近い敵を攻撃する）
+	// DEC-366 で足した（保存の値を変えないよう、後ろへ足す）。
+	GuardLeader,		// 主人公のまわりの輪で守る（号令「守れ」。攻撃しない。ブロックの部品にはしない）
 };
 
 // 属性（仕様書 07.04。名前は仮。決定記録 DEC-104）。
@@ -63,6 +84,8 @@ enum class EEvsStatusKind : uint8
 	Stop,		// ストップ（かなしばり。原作の魔法。DEC-209）：時間が過ぎるまで動けず、攻撃・魔法・回復もできない。攻撃を受けても解けない
 	// 表示専用（かかる状態ではない）：デスアイの目が光っている前ぶれの印（頭上の白い印）。
 	DeathGaze,
+	// 表示専用（かかる状態ではない）：影が重い 1 撃を溜めている印（頭上の紫の印。手引き 01 の手順 3）。
+	Charging,
 };
 
 // 魔法を唱えられる人か。威力のある魔法か、状態異常を付ける魔法（ストップなど、被害の無いもの）を持つ人。
@@ -143,10 +166,20 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	int32 HitPoisonLevel = 0;
 	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある（EvsCombat::EvadeChance）。
 	float Agility = 0.f;
-	// デスアイの即死の目を持つ（目が光って 2 秒後に、正面 10m の相手が即死する。EvsCombat::Gaze）。
+	// デスゲイズの即死の目を持つ（目が光って 2 秒後に、正面 10m の相手が即死する。EvsCombat::Gaze）。
 	bool bDeathGaze = false;
+	// 荷電粒子砲を持つ（エレメンタル。EvsCombat::ParticleBeam。DEC-421）。
+	bool bParticleBeam = false;
 	// デスアイの即死を必ず防ぐ（せいなるマント）。無敵（DamageTakenScale 0）と同じ位置で効かなくする。分裂した目の弾（ふつうの被害）は防がない。
 	bool bGazeProof = false;
+	// 倒せない（体力が 0 になると霧になって戻る。ラゴンの影。DEC-365）。
+	bool bUnkillable = false;
+	// 状態異常（毒・ストップ）と即死が効かない（ラゴンの影。DEC-365）。受ける被害の倍率 0（無敵）とは別の欄。
+	bool bStatusImmune = false;
+	// 溜めの長さ（0 なら溜めない。手引き 01 の手順 3）。
+	float ChargeSec = 0.f;
+	// 1 撃の被害を、受けた者の最大体力の割合で出す（0 ならふつうの式。手順 3）。
+	float HitMaxHpRatio = 0.f;
 };
 
 // 1 つの魔法（DEC-213）。人は 8 つまで持てる（戦いの魔法は 7 つ。DEC-218）。
@@ -341,6 +374,7 @@ namespace EvsStatusMark
 		case EEvsStatusKind::Stop: return FLinearColor(0.55f, 0.55f, 0.58f);
 		case EEvsStatusKind::AttackUp: return FLinearColor(0.95f, 0.10f, 0.08f);
 		case EEvsStatusKind::DeathGaze: return FLinearColor::White;	// 目が光る前ぶれ
+		case EEvsStatusKind::Charging: return FLinearColor(0.75f, 0.35f, 1.0f);	// 溜め（毒より明るい紫。手引き 01 の手順 3）
 		default: return FLinearColor::Black;
 		}
 	}
@@ -496,11 +530,22 @@ struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
 	GENERATED_BODY()
 
 	double NextAttackTime = 0.0;
+	double LastAttackTime = -1.0;	// 最後に攻撃を出した時刻（見た目の動きに使う。DEC-391）
+	double LastHurtTime = -1.0;		// 最後に攻撃を受けて体力が減った時刻（食らいの動きに使う。毒は含めない）
 	double NextHealTime = 0.0;	// 魔法の待ち時間は魔法ごと（FEvsSpellSlot::NextTime。DEC-213）
 	// デスアイの即死（bDeathGaze の敵だけ使う）。GazeFireTime が 0 より大きい間が「前ぶれ」で、その時刻に GazeDir の正面を撃つ。
 	double GazeNextTime = 0.0;	// 次に前ぶれを始められる時刻
 	double GazeFireTime = 0.0;	// 前ぶれの終わる（即死を試す）時刻。0 なら前ぶれ中でない
+	// 荷電粒子砲（bParticleBeam の敵だけ使う。DEC-421）。BeamStartTime が 0 以上の間は、溜めか照射か戻りの途中で、動かない。
+	double BeamStartTime = -1.0;
+	double BeamNextTime = 0.0;	// 次に溜め始められる時刻
+	int32 BeamPulsesDone = 0;	// 今回の照射で当てた回数
+	FVector2D BeamDir = FVector2D(1.0, 0.0);	// 溜めの始まりに決めた向き（水平・長さ 1）
 	FVector2D GazeDir = FVector2D(1.0, 0.0);	// 前ぶれを始めたときの、狙う相手への向き（水平・長さ 1）
+	// 霧の終わる時刻（倒せない人物が体力 0 になったあと。DEC-365）。この時刻までは攻撃も被害も受けず、狙われず、見えない。0 なら霧でない。
+	double MistUntil = 0.0;
+	// 溜めの撃つ時刻（溜めの長さ ChargeSec を使う人物だけ。手引き 01 の手順 3）。0 なら溜めていない。
+	double ChargeFireTime = 0.0;
 };
 
 // 敵ごとの性質（仕様書 05.07.04。計算は EvsMonsterTraits.h）。ふつうの人物は既定の値のままで、何も変わらない。
@@ -560,7 +605,7 @@ struct EVSMASS_API FEvsPerceptionFragment : public FMassFragment
 	int32 NearestEnemyTypeIndex = INDEX_NONE;
 	int32 EnemiesNear = 0;		// 10m 以内の敵の数（探すときに数える）
 	float SelfMpPct = -1.f;		// 自分の MP の割合。MP を持たない人は -1
-	// 状態異常（毒・鈍足）にかかった、いちばん近い味方（治療の行動が向かう先。DEC-202）。
+	// 毒にかかった、いちばん近い味方（治療の行動が向かう先。DEC-202）。
 	FMassEntityHandle AfflictedAlly;
 	FVector AfflictedAllyLocation = FVector::ZeroVector;
 	float AfflictedAllyDistanceCm = 0.f;	// 体の端から端までの距離
@@ -585,6 +630,8 @@ struct EVSMASS_API FEvsMoveFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FVector Velocity = FVector::ZeroVector;
+	// 守りの構え（DEC-365・366）：号令「守れ」の輪の位置から 100cm 以内にいる間だけ true。
+	bool bGuarding = false;
 };
 
 // 位置をアクターが決める印（主人公）。移動・攻撃・表示の処理から除く。

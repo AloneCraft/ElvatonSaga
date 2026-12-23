@@ -56,7 +56,7 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() float CharmDamage = 0.f;	// まもりふだ：戦闘のコマンド「たから」で使う大技の被害（【仮】。守りを引かない固定の被害。0 なら大技を持たない。DEC-229 の (14)）
 	UPROPERTY() float CharmRadiusM = 0.f;	// まもりふだ：大技が届く、主人公の周りの半径（m。【仮】）
 	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）
-	UPROPERTY() bool GazeProof = false;	// 防具：付けている人にデスアイの即死の目が効かない（せいなるマント。確率ではなく必ず防ぐ。分裂した目の弾は防がない）
+	UPROPERTY() bool GazeProof = false;	// 防具：付けている人にデスゲイズの即死の目が効かない（せいなるマント。確率ではなく必ず防ぐ。分裂した目の弾は防がない）
 	UPROPERTY() int32 Price = 0;
 	// 装備品：付けると足される能力（仕様書 10.08）。原作の品は原作の値（DEC-220）。仮の品（古びた剣など）は仮。
 	UPROPERTY() float AttackBonus = 0.f;
@@ -175,7 +175,12 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() FName DropItemId;		// お宝の品の ID（items.json の id。空なら落とさない。倒すと確率 EvsDrop::Chance で落とす）
 	UPROPERTY() int32 PoisonLevel = 0;	// 攻撃が当たると付ける毒の重さ（0 なら毒なし。DEC-209）
 	UPROPERTY() float DamageTakenScale = 1.f;	// 受ける被害の倍率（0 なら無敵。ラゴンの影。DEC-230）。けむりだまだけは通る
+	UPROPERTY() bool Unkillable = false;		// 倒せない（体力が 0 になると霧になって戻る。ラゴンの影。DEC-365）
+	UPROPERTY() bool StatusImmune = false;		// 状態異常（毒・ストップ）と即死が効かない（ラゴンの影。DEC-365）
+	UPROPERTY() float ChargeSec = 0.f;			// 溜めの長さ（0 なら溜めない。手引き 01 の手順 3）
+	UPROPERTY() float HitMaxHpRatio = 0.f;		// 1 撃の被害を、受けた者の最大体力の割合で出す（0 ならふつうの式。手順 3）
 	UPROPERTY() bool DeathGaze = false;	// 即死の目（デスアイ。目が光って 2 秒後に、正面 10m の相手が即死する。説明書の伝承 0 章の (2)）
+	UPROPERTY() bool ParticleBeam = false;	// 荷電粒子砲（エレメンタルだけ。溜めのあと、正面へ貫く光線を撃つ。DEC-421）
 	UPROPERTY() bool Evil = false;		// 邪悪の印（魔のものとゾーンの手下のボス。ボアのたねが強く効く。DEC-229・230）
 	// 説明書にある敵の性質（仕様書 05.07.04、説明書の伝承 0 章の (13)。値は【仮】。既定の値はふつうの人物）。
 	UPROPERTY() float WalkSpeedScale = 1.f;		// 歩く速さの倍率（ラドック 1.4・モルタロ 0.7）
@@ -199,6 +204,9 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() FString VisualShape;
 	UPROPERTY() FLinearColor VisualColor = FLinearColor::White;
 	UPROPERTY() float VisualScale = 1.f;
+	// 専用のモデル（DEC-391）：骨付きモデルか Niagara の場所と、大きさ 1 での高さ（m）。空なら VisualShape の仮の形で描く。
+	UPROPERTY() FString VisualModel;
+	UPROPERTY() float VisualModelHeightM = 1.f;
 };
 
 USTRUCT()
@@ -412,7 +420,7 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	// 章の間だけいる人（DEC-320）：from の条件（chapter:<章>.<番号>。DEC-324 から物語の印 story.<印> も）が真になると現れ、until の条件が真になると消える。空なら制限なし。
 	UPROPERTY() FString From;
 	UPROPERTY() FString Until;
-	// 見た目（DEC-321・323）：空なら人。"pin" は木組みの留め具（茶色の杭）、"well" は共同井戸（石の縁と、星の点のある水面）。話しかけると「調べる」。
+	// 見た目（DEC-321・323）：空なら人。"pin" は木組みの留め具（茶色の杭）、"well" は共同井戸（石の縁と、星の点のある水面）。"spot" は何も出さず、レベルの美術にある物を調べる場所にする。話しかけると「調べる」。
 	UPROPERTY() FName Look;
 	// 世界のダンジョン（キー）の中に立つ（DEC-324）。spot は "entrance"（入口のマス）・"mid"（入口と奥の中ほどの部屋）・"far"（いちばん奥の部屋）。
 	// location はその点からのずれ（m）。そのダンジョンが無い世界では出さない。town とは一緒に書かない。

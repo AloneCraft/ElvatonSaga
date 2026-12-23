@@ -202,9 +202,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の ID が空か重複しているか、威力も状態異常も移動もありません"), *Spell.Id.ToString()));
 		}
-		if (!Spell.Travel.IsNone() && Spell.Travel != FName(TEXT("Fly")) && Spell.Travel != FName(TEXT("Step")))
+		if (!Spell.Travel.IsNone() && Spell.Travel != FName(TEXT("Fly")) && Spell.Travel != FName(TEXT("Step")) && Spell.Travel != FName(TEXT("Through")))
 		{
-			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の移動（travel）は Fly か Step だけ使えます（いまは「%s」）"), *Spell.Id.ToString(), *Spell.Travel.ToString()));
+			OutErrors.Add(FString::Printf(TEXT("spells.json: %s の移動（travel）は Fly・Step・Through だけ使えます（いまは「%s」）"), *Spell.Id.ToString(), *Spell.Travel.ToString()));
 		}
 	}
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
@@ -236,6 +236,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		if (!Type.VisualShape.IsEmpty() && Type.VisualShape != TEXT("Cube") && Type.VisualShape != TEXT("Sphere") && Type.VisualShape != TEXT("Cylinder") && Type.VisualShape != TEXT("Cone"))
 		{
 			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の見た目の形「%s」は Cube・Sphere・Cylinder・Cone のどれかにしてください"), *Type.Id.ToString(), *Type.VisualShape));
+		}
+		if (!Type.VisualModel.IsEmpty() && (Type.VisualShape.IsEmpty() || Type.VisualModelHeightM <= 0.f || !FPackageName::DoesPackageExist(Type.VisualModel)))
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の専用のモデル「%s」は、素材が無いか、代わりの形（visualShape）か高さ（visualModelHeightM）が決まっていません"), *Type.Id.ToString(), *Type.VisualModel));
 		}
 	}
 	if (BattleTalk.Common.Num() == 0)
@@ -417,7 +421,15 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TArray<FString> QuestLinkErrors, DialogueErrors, ServiceErrors, QuestChainErrors;
 	EvsDialogue::ValidateTalkers(Scenario.Talkers, DialogueErrors);
 	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
-	EvsQuest::ValidateLinks(Quests, TalkerIds, ItemIds, QuestLinkErrors);
+	TSet<FName> UntilTalkerIds;
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		if (!Talker.Until.IsEmpty())
+		{
+			UntilTalkerIds.Add(Talker.Id);
+		}
+	}
+	EvsQuest::ValidateLinks(Quests, TalkerIds, ItemIds, QuestLinkErrors, UntilTalkerIds);
 	EvsServices::ValidateStock(Scenario.Services, Items, People, ServiceErrors);
 	TArray<FString> TownErrors;
 	EvsTownData::Validate(Towns, Items, People, TownErrors);
@@ -514,6 +526,14 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	for (const FEvsQuestDef& Quest : Quests)
 	{
 		Known.QuestGivers.Add(Quest.Id, Quest.Giver);
+		if (Quest.Kind == EEvsQuestKind::Talk)
+		{
+			Known.QuestTargets.Add(Quest.Id, Quest.TargetTalker);
+		}
+	}
+	for (const FEvsItemDef& Item : Items)
+	{
+		Known.Items.Add(Item.Id);
 	}
 	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
 	{

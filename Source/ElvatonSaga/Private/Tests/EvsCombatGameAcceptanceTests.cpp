@@ -91,14 +91,16 @@ bool FEvsCombatGameAcceptEvilTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("火に強い敵がいる"), FireResistCount > 0);
 	}
 
-	// ラゴンの影：受ける被害の倍率が 1 でない種類は mon_r015・mon_r016 だけで、どちらも 0（無敵）。邪悪の印は無い。
+	// ラゴンの影：受ける被害の倍率が 1 でない種類は mon_r015・mon_r016 だけで、どちらも 0.05（手引き 01 の手順 1。DEC-365）。
+	// 倒せず（霧になって戻る）、状態異常と即死が効かない。邪悪の印は無い。
 	TArray<FName> Shadows;
 	for (const FEvsUnitTypeDef& Type : Data.UnitTypes)
 	{
 		if (Type.DamageTakenScale != 1.f)
 		{
 			Shadows.Add(Type.Id);
-			TestEqual(*FString::Printf(TEXT("%s の受ける被害の倍率は 0（無敵）"), *Type.Id.ToString()), Type.DamageTakenScale, 0.f);
+			TestEqual(*FString::Printf(TEXT("%s の受ける被害の倍率は 0.05（無敵ではない）"), *Type.Id.ToString()), Type.DamageTakenScale, 0.05f);
+			TestTrue(*FString::Printf(TEXT("%s は倒せず、状態異常と即死が効かない"), *Type.Id.ToString()), Type.Unkillable && Type.StatusImmune);
 			TestTrue(*FString::Printf(TEXT("%s は敵で、邪悪の印は無い"), *Type.Id.ToString()), Type.Team == EEvsTeam::Enemy && !Type.Evil);
 		}
 	}

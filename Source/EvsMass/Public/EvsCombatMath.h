@@ -66,6 +66,47 @@ namespace EvsCombat
 		}
 	}
 
+	// 大きい体の敵（中ボス。DEC-423）。体の半径が BigBodyCm を超える分だけ、相手との距離を短く数える
+	// （体の中心ではなく、体の表面に触れる・ぶつかる・矢印で拾えるように）。普通の大きさの人物では 0 で、何も変わらない。
+	constexpr float BigBodyCm = 90.f;
+	inline float BigBodyExtraCm(float RadiusCm) { return FMath::Max(0.f, RadiusCm - BigBodyCm); }
+	// From から見て「触れる点」。中心 Center を、BigBodyExtraCm だけ From の方へ寄せた点。
+	// すでに体の中にいるときは、中心の側へ 2cm の点（奥へは進めず、外へは出られる）。
+	inline FVector TouchPoint(const FVector& From, const FVector& Center, float RadiusCm)
+	{
+		const double Extra = BigBodyExtraCm(RadiusCm);
+		const FVector2D Off(Center - From);
+		const double Dist = Off.Size();
+		if (Extra <= 0.0 || Dist <= 2.0)
+		{
+			return Center;
+		}
+		const FVector2D Near = Off / Dist * FMath::Max(2.0, Dist - Extra);
+		return FVector(From.X + Near.X, From.Y + Near.Y, Center.Z);
+	}
+
+	// エレメンタルの荷電粒子砲（DEC-421）。溜めの始まりに向きを決め、ChargeSec 秒後に、正面へまっすぐ貫く光線を撃つ。
+	// 光に近い速さの粒子なので、撃ってからは速さで避けられない。溜めの間に線の上から離れれば当たらない。値はすべて【仮】。
+	namespace ParticleBeam
+	{
+		constexpr float ChargeSec = 2.f;		// 溜め（形が変わる間）。動かず、向きも変えない。前ぶれのある大技の既定の 2 秒（DEC-344）
+		constexpr float FireSec = 0.6f;			// 光線が出ている間
+		constexpr float RecoverSec = 0.6f;		// 撃ち終えて、もとの形に戻るまで（動かない）
+		constexpr float TotalSec = ChargeSec + FireSec + RecoverSec;	// 動きの素材（AS_名前_Beam）もこの長さで作る
+		constexpr int32 Pulses = 4;				// 光線が出ている間に当たる回数
+		constexpr float PulsePower = 0.7f;		// 1 回の威力（攻撃の強さに掛ける）
+		constexpr float RangeCm = 1800.f;		// 届く距離
+		constexpr float HalfWidthCm = 60.f;		// 光線の中心から左右へ当たる幅
+		constexpr float CooldownSec = 8.f;		// 撃ち終えてから、次に溜め始めるまで
+		// From から Dir（水平・長さ 1）へ伸びる光線の中に、Victim がいるか。
+		inline bool IsInside(const FVector2D& From, const FVector2D& Dir, const FVector2D& Victim)
+		{
+			const FVector2D To = Victim - From;
+			const double Along = FVector2D::DotProduct(To, Dir);
+			return Along >= 0.0 && Along <= RangeCm && FMath::Abs(FVector2D::CrossProduct(Dir, To)) <= HalfWidthCm;
+		}
+	}
+
 	// Roll は 0〜1 の一様な乱数。VarianceMin〜VarianceMax のゆらぎに引き伸ばす。
 	// 攻撃・威力・受ける側の倍率のどれかが 0 以下なら 0 を返す（当たっても被害がない）。
 	EVSMASS_API float ComputeDamage(const FDamageInput& In, float Roll);

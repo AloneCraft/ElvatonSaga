@@ -215,7 +215,7 @@ bool FEvsCombatAcceptDamageTableTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("負の速さの人は外さない"), EvadeChance(-50.f, 0.f), 0.f);
 	TestEqual(TEXT("極端に速くても上限まで"), EvadeChance(1.0e9f, 0.f), MaxEvadeChance);
 
-	// 13.05 デスアイの正面：10m ちょうどを含み、正面の幅（左右 30 度）の外は含まない。
+	// 13.05 デスゲイズの正面：10m ちょうどを含み、正面の幅（左右 30 度）の外は含まない。
 	const FVector2D Eye(0.0, 0.0);
 	const FVector2D East(1.0, 0.0);
 	TestTrue(TEXT("正面 10m ちょうどは正面"), Gaze::IsInFront(Eye, East, FVector2D(Gaze::RangeCm, 0.0)));
@@ -230,7 +230,7 @@ bool FEvsCombatAcceptDamageTableTest::RunTest(const FString& Parameters)
 // ---------------- 12 ダメージ計算（処理を通した補正の重なり）----------------
 
 // 12.02.01：魔法・近接・体当たりの 3 つの道で、補正が重なった被害が、手計算の式と一致する。
-// 補正は「強化（攻撃にかかる）→ 守り（アイアンフィストは半分）→ 受ける倍率（無敵・属性の耐性・後ろから）→ 威力 → ゆらぎ → 四捨五入 → 最低 1」。
+// 補正は「強化（攻撃にかかる）→ 守り（アイアンナックルは半分）→ 受ける倍率（無敵・属性の耐性・後ろから）→ 威力 → ゆらぎ → 四捨五入 → 最低 1」。
 // 乱数は種から同じ列を作って照合する（被害の処理は 1 回の要求につき 1 回だけ乱数を引く）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptDamageOrderTest, "Evs.Mass.Combat.Acceptance.DamageOrder", EvsCombatAcceptFlags)
 bool FEvsCombatAcceptDamageOrderTest::RunTest(const FString& Parameters)
@@ -294,7 +294,7 @@ bool FEvsCombatAcceptDamageOrderTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("被害は目安 26 のゆらぎの範囲（23〜29。実際 %.0f）"), Actual), Actual >= 23.f && Actual <= 29.f);
 	}
 
-	// (2) 近接：アイアンフィストは守りを半分だけ効かせ、受ける側の倍率も掛かる。
+	// (2) 近接：アイアンナックルは守りを半分だけ効かせ、受ける側の倍率も掛かる。
 	{
 		Units->DespawnAllUnits();
 		Units->DamageRandom = FRandomStream(Seed);
@@ -472,6 +472,326 @@ bool FEvsCombatAcceptInvulnerableTest::RunTest(const FString& Parameters)
 		Units->QueueAreaAttack(ShadowAt, 80.f, EEvsTeam::Ally, 100.f, Thrower);
 		TestWorld.Tick(2);
 		TestEqual(TEXT("そのあとの体当たりも、また被害 0"), CbHp(*Units, Shadow), 800.f);
+	}
+	Units->DespawnAllUnits();
+	return true;
+}
+
+// ---------------- 12.04.01 ラゴンの影（手引き 01 手順 1。DEC-365）----------------
+
+// 影は、倒せない（体力 0 で霧になり、5 秒後に戻る）、状態異常と即死が効かない。受ける被害の倍率は 0.05（0 の無敵とは別の欄）。
+// 霧の間は、攻撃も被害も受けず、狙われず、攻撃もしない。倒れた記録（OnUnitDied）は出さない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptSealShadowTest, "Evs.Mass.Combat.Acceptance.SealShadow", EvsCombatAcceptFlags)
+bool FEvsCombatAcceptSealShadowTest::RunTest(const FString& Parameters)
+{
+	FCbWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_idle_seal"), EEvsAction::HoldPosition), Errors);
+	const int32 AttackIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_attack_seal"), EEvsAction::AttackNearest), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), IdleIdx != INDEX_NONE && AttackIdx != INDEX_NONE))
+	{
+		return false;
+	}
+	const FVector ShadowAt(0.0, 0.0, 0.0);
+	const FVector PlainAt(6000.0, 0.0, 0.0);
+	// 影（体力 1000・受ける被害の倍率 0.05・倒せない・状態異常と即死が効かない）と、対照のふつうの敵（体力は多い）。
+	auto SpawnPair = [&](int32& OutShadow, int32& OutPlain)
+	{
+		FEvsUnitSpawnParams Shadow = CbUnit(EEvsTeam::Enemy, ShadowAt, IdleIdx);
+		Shadow.MaxHp = 1000.f;
+		OutShadow = Units->SpawnUnit(Shadow);
+		Units->SetUnitDamageTakenScale(OutShadow, 0.05f);
+		Units->SetUnitSealTraits(OutShadow, true, true, 0.f, 0.f);
+		OutPlain = Units->SpawnUnit(CbUnit(EEvsTeam::Enemy, PlainAt, IdleIdx));
+	};
+
+	// (1) 剣：影には被害が 0.05 倍（ふつうの敵の約 20 分の 1）。毒の剣でも、影に毒は付かない。対照のふつうの敵には毒が付く。
+	{
+		Units->DespawnAllUnits();
+		int32 Shadow = 0, Plain = 0;
+		SpawnPair(Shadow, Plain);
+		for (const FVector& Base : { ShadowAt, PlainAt })
+		{
+			FEvsUnitSpawnParams Sword = CbUnit(EEvsTeam::Ally, Base + FVector(100.0, 0.0, 0.0), AttackIdx);
+			Sword.Attack = 1000.f;
+			Sword.IntervalSec = 0.2f;
+			Sword.HitPoisonLevel = 2;
+			Units->SpawnUnit(Sword);
+		}
+		TestWorld.Tick(60 * 2);
+		const float ShadowLost = 1000.f - CbHp(*Units, Shadow);
+		const float PlainLost = 100000.f - CbHp(*Units, Plain);
+		TestTrue(FString::Printf(TEXT("剣は影に当たる（被害が出る。影 %.1f）"), ShadowLost), ShadowLost > 0.f);
+		TestTrue(FString::Printf(TEXT("剣の影への被害は、ふつうの敵の約 0.05 倍（影 %.1f、対照 %.1f）"), ShadowLost, PlainLost),
+			ShadowLost > 0.f && PlainLost >= ShadowLost * 16.f && PlainLost <= ShadowLost * 24.f);
+		TestEqual(TEXT("毒の剣でも、影に毒は付かない"), Units->GetUnitPoisonLevel(Shadow), 0);
+		TestEqual(TEXT("対照：ふつうの敵には毒が付く"), Units->GetUnitPoisonLevel(Plain), 2);
+	}
+
+	// (2) けむりだま（守りを引かない）は、影にも被害 200 がそのまま通る（0.05 倍にならない）。
+	{
+		Units->DespawnAllUnits();
+		int32 Shadow = 0, Plain = 0;
+		SpawnPair(Shadow, Plain);
+		const int32 Thrower = Units->SpawnUnit(CbUnit(EEvsTeam::Ally, FVector(-500.0, 3000.0, 0.0), IdleIdx));
+		TestWorld.Tick(2);
+		TestTrue(TEXT("けむりだまを影へ投げられる"), Units->QueueThrownBall(FVector(-500.0, 0.0, 0.0), Shadow, 200.f, 2500.f, Thrower, true));
+		TestWorld.Tick(60);
+		TestEqual(TEXT("けむりだまは影に被害 200 が通る"), CbHp(*Units, Shadow), 800.f);
+	}
+
+	// (3) 体力 0 で霧になり、体力は最大に戻る。霧の間は、攻撃も被害も受けず、味方を攻撃しない。倒れた記録は出ず、5 秒後に戻って攻撃する。
+	{
+		Units->DespawnAllUnits();
+		FEvsUnitSpawnParams ShadowParams = CbUnit(EEvsTeam::Enemy, ShadowAt, AttackIdx);
+		ShadowParams.MaxHp = 1000.f;
+		ShadowParams.Attack = 1000.f;
+		const int32 Shadow = Units->SpawnUnit(ShadowParams);
+		Units->SetUnitDamageTakenScale(Shadow, 0.05f);
+		Units->SetUnitSealTraits(Shadow, true, true, 0.f, 0.f);
+		const int32 Dummy = Units->SpawnUnit(CbUnit(EEvsTeam::Ally, FVector(150.0, 0.0, 0.0), IdleIdx));
+		const int32 Thrower = Units->SpawnUnit(CbUnit(EEvsTeam::Ally, FVector(-500.0, 3000.0, 0.0), IdleIdx));
+		int32 Deaths = 0;
+		const FDelegateHandle DiedHandle = Units->OnUnitDied.AddLambda([&Deaths, Shadow](const FEvsUnitDeath& Death)
+		{
+			if (Death.UnitId == Shadow)
+			{
+				++Deaths;
+			}
+		});
+		TestWorld.Tick(2);
+		// 体力を 0 より下へ（けむりだま 5000。守りを引かないので、影にも通る）。
+		TestTrue(TEXT("けむりだまを影へ投げられる"), Units->QueueThrownBall(FVector(-500.0, 0.0, 0.0), Shadow, 5000.f, 2500.f, Thrower, true));
+		TestWorld.Tick(60);
+		float Hp = 0.f, MaxHp = 0.f;
+		TestTrue(TEXT("体力 0 でも、影はいなくならない"), Units->GetUnitHealth(Shadow, Hp, MaxHp));
+		TestEqual(TEXT("体力は最大に戻る"), Hp, 1000.f);
+		TestEqual(TEXT("倒れた記録（OnUnitDied）は出ない"), Deaths, 0);
+
+		// 霧の間（2 秒）：影は味方を攻撃しない。
+		const float DummyAtMistStart = CbHp(*Units, Dummy);
+		TestWorld.Tick(60 * 2);
+		TestEqual(TEXT("霧の間、影は味方を攻撃しない"), CbHp(*Units, Dummy), DummyAtMistStart);
+
+		// 霧の間（もう 1 秒）：ふつうのけむりでない被害（300 の投げたま）も、影には通らない。
+		TestTrue(TEXT("霧の間に、たまを影へ投げられる"), Units->QueueThrownBall(FVector(-500.0, 0.0, 0.0), Shadow, 300.f, 2500.f, Thrower, false));
+		TestWorld.Tick(60);
+		TestEqual(TEXT("霧の間、影は被害を受けない（体力は最大のまま）"), CbHp(*Units, Shadow), 1000.f);
+
+		// 霧が明けたあと（5 秒を過ぎ、さらに 2 秒）：影は戻り、味方を攻撃する。
+		TestWorld.Tick(60 * 3);
+		TestTrue(TEXT("5 秒のあと、影が戻って味方を攻撃する（味方の体力が減る）"), CbHp(*Units, Dummy) < DummyAtMistStart);
+		TestTrue(TEXT("5 秒のあと、影は生きている"), CbAlive(*Units, Shadow));
+		TestEqual(TEXT("倒れた記録は、最後まで出ない"), Deaths, 0);
+		Units->OnUnitDied.Remove(DiedHandle);
+	}
+
+	// (4) 状態異常（ストップ）と即死が、影には付かない。対照のふつうの敵には、同じ要求で付く（即死も通る）。
+	{
+		Units->DespawnAllUnits();
+		int32 Shadow = 0, Plain = 0;
+		SpawnPair(Shadow, Plain);
+		const int32 Thrower = Units->SpawnUnit(CbUnit(EEvsTeam::Ally, FVector(-500.0, 3000.0, 0.0), IdleIdx));
+		TestWorld.Tick(2);
+		FMassEntityHandle ShadowEntity;
+		FMassEntityHandle PlainEntity;
+		TestTrue(TEXT("影とふつうの敵の実体を引ける"), Units->GetUnitEntityHandle(Shadow, ShadowEntity) && Units->GetUnitEntityHandle(Plain, PlainEntity));
+		auto StopRequest = [Thrower](const FMassEntityHandle& Target)
+		{
+			FEvsDamageRequest Req;
+			Req.Target = Target;
+			Req.Input.Attack = 50.f;
+			Req.Input.PowerScale = 1.f;
+			Req.AttackerUnitId = Thrower;
+			Req.Status = EEvsStatusKind::Stop;
+			Req.StatusSec = 5.f;
+			return Req;
+		};
+		Units->DamageRequests.Add(StopRequest(ShadowEntity));
+		Units->DamageRequests.Add(StopRequest(PlainEntity));
+		TestWorld.Tick(2);
+		TestTrue(TEXT("対照：ふつうの敵にはストップが付く"), CbHasStatus(*Units, Plain, EEvsStatusKind::Stop));
+		TestFalse(TEXT("ストップは影に付かない"), CbHasStatus(*Units, Shadow, EEvsStatusKind::Stop));
+
+		auto KillRequest = [Thrower](const FMassEntityHandle& Target)
+		{
+			FEvsDamageRequest Req;
+			Req.Target = Target;
+			Req.AttackerUnitId = Thrower;
+			Req.bInstantKill = true;
+			return Req;
+		};
+		const int32 KillsBefore = Units->GazeKillCount;
+		Units->DamageRequests.Add(KillRequest(ShadowEntity));
+		TestWorld.Tick(2);
+		TestTrue(TEXT("即死は影に効かない（体力が残る）"), CbAlive(*Units, Shadow));
+		TestEqual(TEXT("影への即死は数えられない"), Units->GazeKillCount, KillsBefore);
+		Units->DamageRequests.Add(KillRequest(PlainEntity));
+		TestWorld.Tick(2);
+		TestEqual(TEXT("対照：ふつうの敵には即死が通る"), Units->GazeKillCount, KillsBefore + 1);
+	}
+	Units->DespawnAllUnits();
+	return true;
+}
+
+// ---------------- 手引き 01 手順 3：影の溜めと重い 1 撃 ----------------
+
+// 影は 6 秒に 1 回、2 秒溜めて撃つ。薙ぎ（6m 以内・前方 180°）と闇の玉（6m より遠く 25m 以内・1 人）。被害は最大体力の 0.9 倍、守りの構えなら半分。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptSealShadowStrikeTest, "Evs.Mass.Combat.Acceptance.SealShadowStrike", EvsCombatAcceptFlags)
+bool FEvsCombatAcceptSealShadowStrikeTest::RunTest(const FString& Parameters)
+{
+	FCbWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_idle_strike"), EEvsAction::HoldPosition), Errors);
+	const int32 AttackIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_attack_strike"), EEvsAction::AttackNearest), Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), IdleIdx != INDEX_NONE && AttackIdx != INDEX_NONE))
+	{
+		return false;
+	}
+	const FVector ShadowAt(0.0, 0.0, 0.0);
+
+	// 影：届く距離 6m（rangeM 6）、6 秒に 1 回（intervalSec 6）、溜め 2 秒、1 撃は受けた者の最大体力の 0.9 倍（手引き 01 の 2 節）。
+	auto SpawnShadow = [&](float SpeedCm)
+	{
+		FEvsUnitSpawnParams Params = CbUnit(EEvsTeam::Enemy, ShadowAt, AttackIdx);
+		Params.RangeCm = 600.f;
+		Params.IntervalSec = 6.f;
+		Params.SpeedCm = SpeedCm;
+		const int32 Shadow = Units->SpawnUnit(Params);
+		Units->SetUnitDamageTakenScale(Shadow, 0.05f);
+		Units->SetUnitSealTraits(Shadow, true, true, 2.f, 0.9f);
+		return Shadow;
+	};
+	// 仲間：最大体力 1000。
+	auto SpawnAlly = [&](const FVector& At, int32 PersonId, float SpeedCm)
+	{
+		FEvsUnitSpawnParams Params = CbUnit(EEvsTeam::Ally, At, IdleIdx);
+		Params.MaxHp = 1000.f;
+		Params.PersonId = PersonId;
+		Params.SpeedCm = SpeedCm;
+		return Units->SpawnUnit(Params);
+	};
+	// 溜めの印（頭上の紫の印）が出ているか。影だけが溜めるので、どれかに出ていれば影が溜めている。
+	auto ChargingShown = [&]()
+	{
+		TArray<FEvsStatusMark> Marks;
+		Units->CollectStatusMarks(Marks);
+		for (const FEvsStatusMark& Mark : Marks)
+		{
+			if (Mark.Kind == EEvsStatusKind::Charging)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// (1) 6m 以内の仲間（前方）は、被害 900（最大体力 1000 × 0.9）。溜めは 2 秒、溜めの始まりから次の溜めまで 6 秒。
+	{
+		Units->DespawnAllUnits();
+		SpawnShadow(0.f);
+		const int32 Ally = SpawnAlly(FVector(300.0, 0.0, 0.0), 0, 0.f);
+		TArray<float> ChargeStarts;
+		float FirstHitSec = -1.f;
+		bool bWasCharging = false;
+		float Hp = 1000.f;
+		for (int32 Frame = 1; Frame <= 60 * 7; ++Frame)
+		{
+			TestWorld.Tick(1);
+			const float Sec = Frame / 60.f;
+			const bool bCharging = ChargingShown();
+			if (bCharging && !bWasCharging)
+			{
+				ChargeStarts.Add(Sec);
+			}
+			bWasCharging = bCharging;
+			const float NowHp = CbHp(*Units, Ally);
+			if (NowHp < Hp && FirstHitSec < 0.f)
+			{
+				FirstHitSec = Sec;
+			}
+			Hp = NowHp;
+		}
+		TestTrue(TEXT("7 秒の間に溜めが 2 回始まる"), ChargeStarts.Num() >= 2);
+		if (ChargeStarts.Num() >= 2)
+		{
+			const float Gap = ChargeStarts[1] - ChargeStarts[0];
+			TestTrue(FString::Printf(TEXT("次の溜めは、前の溜めの始まりから 6 秒後（実際 %.2f 秒）"), Gap), Gap >= 5.9f && Gap <= 6.1f);
+		}
+		TestTrue(FString::Printf(TEXT("最初の被害は溜めの始まりから 2 秒後（実際 %.2f 秒後）"), ChargeStarts.Num() > 0 ? FirstHitSec - ChargeStarts[0] : -1.f),
+			ChargeStarts.Num() > 0 && FirstHitSec >= 0.f && FirstHitSec - ChargeStarts[0] >= 1.95f && FirstHitSec - ChargeStarts[0] <= 2.1f);
+		TestEqual(TEXT("6m 以内の仲間の被害は 900（最大体力 1000 × 0.9）"), CbHp(*Units, Ally), 100.f);
+	}
+
+	// (2) 守りの構えの仲間は、被害 450（900 の半分）。守りの構えは、号令「守れ」で主人公のまわりの輪に立ったときの印。
+	{
+		Units->DespawnAllUnits();
+		Units->SetLeaderLocation(ShadowAt);
+		SpawnShadow(0.f);
+		const int32 Ally = SpawnAlly(FVector(300.0, 0.0, 0.0), 100, 450.f);
+		Units->SetPartyOrder(EEvsPartyOrder::Guard);
+		TestWorld.Tick(60);
+		TestTrue(TEXT("前提：仲間は守りの構えの印を持つ"), Units->IsUnitGuarding(Ally));
+		TestWorld.Tick(60 * 4);
+		TestEqual(TEXT("守りの構えの仲間の被害は 450（900 の半分）"), CbHp(*Units, Ally), 550.f);
+		Units->SetPartyOrder(EEvsPartyOrder::Follow);
+	}
+
+	// (3) 10m 離れた仲間には闇の玉が届き、1 人だけに当たる。溜めの間、影は動かない（影は届く距離より遠いので、溜めがなければ近づく）。
+	{
+		Units->DespawnAllUnits();
+		const int32 Shadow = SpawnShadow(450.f);
+		const int32 Far = SpawnAlly(FVector(1000.0, 0.0, 0.0), 0, 0.f);
+		const int32 Other = SpawnAlly(FVector(1000.0, 300.0, 0.0), 0, 0.f);
+		bool bPinnedSet = false;
+		FVector Pinned = FVector::ZeroVector;
+		int32 ChargeFrames = 0;
+		int32 MovedWhileCharging = 0;
+		for (int32 Frame = 1; Frame <= 60 * 4; ++Frame)
+		{
+			TestWorld.Tick(1);
+			const bool bCharging = ChargingShown();
+			FVector Loc = FVector::ZeroVector;
+			Units->GetUnitLocation(Shadow, Loc);
+			if (bCharging)
+			{
+				++ChargeFrames;
+				if (!bPinnedSet)
+				{
+					Pinned = Loc;
+					bPinnedSet = true;
+				}
+				else if (!Loc.Equals(Pinned, 0.5))
+				{
+					++MovedWhileCharging;
+				}
+			}
+		}
+		TestTrue(TEXT("影が溜める（紫の印が出る）"), bPinnedSet);
+		TestTrue(FString::Printf(TEXT("溜めは約 2 秒（%d コマ）"), ChargeFrames), ChargeFrames >= 115 && ChargeFrames <= 125);
+		TestEqual(TEXT("溜めの間、影は動かない（動いたコマ数）"), MovedWhileCharging, 0);
+		TestEqual(TEXT("10m の仲間は闇の玉で被害 900"), CbHp(*Units, Far), 100.f);
+		TestEqual(TEXT("闇の玉は 1 人だけに当たる（もう 1 人の仲間は無傷）"), CbHp(*Units, Other), 1000.f);
 	}
 	Units->DespawnAllUnits();
 	return true;
@@ -922,7 +1242,7 @@ bool FEvsCombatAcceptStatusTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// ---------------- 13.05 デスアイ ----------------
+// ---------------- 13.05 デスゲイズ ----------------
 
 // 13.05.01：既存の Evs.Mass.Sim.DeathGaze が確かめていない所。次に目が光るまでの待ち時間、正面に並んだ複数人（敵の仲間は撃たない）、
 // ストップで前ぶれが消えること。

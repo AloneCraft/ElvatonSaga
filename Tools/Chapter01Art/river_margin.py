@@ -107,6 +107,57 @@ def debris(geometry,layers,excluded,*,frame=FRAME,profile=None,half_length=25,ha
                 yield 'HovsBeachRock',px,py,rng.uniform(.06,.20),direction
 
 
+def wrack(geometry,layers,excluded,*,frame=FRAME,profile=None,half_length=25,half_width=25):
+    """流木の片側に、引っかかった細枝と砂礫の小さな帯を作る。"""
+    density = (profile or {}).get('wrackDensity',0)
+    if not 0 <= density <= 2:
+        raise ValueError('流木の周りの堆積密度は0～2です')
+    if not density:
+        return
+    sample = margin_sample(geometry,layers,excluded)
+    for _,x,y,length,yaw in driftwood(geometry,layers,excluded,frame=frame,profile=profile,
+                                       half_length=half_length,half_width=half_width):
+        rng = Random(round(x*100)*73856093 ^ round(y*100)*19349663 ^ 2357)
+        c,s = cos(radians(yaw)),sin(radians(yaw))
+        side = rng.choice((-1,1))
+        snag = length*rng.uniform(-.38,.38)
+        # 枝は一端を流木に寄せる。細かい礫ほど帯の外側に広がる。
+        for i in range(round(density*rng.randint(18,37))):
+            choice = rng.random()
+            if choice < .17:
+                key = 'MossyLog'
+                size = rng.uniform(.36,.95)*min(length,1.)
+                angle = side*rng.uniform(18,74)
+                along = snag+rng.uniform(-.19,.19)+.4*size*cos(radians(angle))
+                across = side*.11*length+.4*size*sin(radians(angle))
+            else:
+                key = rng.choice(('DeadLeaves_04','DeadLeaves_10')) if choice<.37 else 'HovsBeachRock'
+                along = snag+rng.gauss(0,.24)*length
+                across = side*(.12*length+abs(rng.gauss(0,.22)))
+                size = rng.uniform(.14,.34) if key.startswith('Dead') else rng.uniform(.04,.18)/(1+abs(across))
+                angle = rng.uniform(-180,180)
+            px,py = x+c*along-s*across,y+s*along+c*across
+            direction = yaw+angle
+            dx,dy = .5*size*cos(radians(direction)),.5*size*sin(radians(direction))
+            if all(on_waterline(sample,px+t*dx,py+t*dy) for t in (0,-1,1,-.5,.5)):
+                yield key,px,py,size,direction
+
+
+def seat_wrack(u,world,ignore,mesh,key,x,y,size,yaw):
+    """流木の長さを残して枝の断面を細くし、接地面を補正する。"""
+    if key!='MossyLog':
+        return seat_point(u,world,ignore,mesh,key,x,y,size,yaw)
+    bounds=mesh.get_bounds()
+    t=seat_point(u,world,ignore,mesh,key,x,y,size,yaw)
+    scale=t.scale3d.x
+    thin=.20+.15*abs(sin(37*x+53*y))
+    pivot=bounds.origin
+    base=pivot.z-.69*bounds.box_extent.z
+    t.translation += t.rotation.rotate_vector(u.Vector(-pivot.x,-pivot.y*thin,base*(1-thin))*scale)
+    t.scale3d=u.Vector(scale,scale*thin,scale*thin)
+    return t
+
+
 def points(geometry, layers, excluded, *, frame=FRAME, with_driftwood=False, debris_profile=None,
            half_length=25, half_width=25):
     sample = margin_sample(geometry,layers,excluded)
@@ -152,6 +203,8 @@ def points(geometry, layers, excluded, *, frame=FRAME, with_driftwood=False, deb
     if with_driftwood:
         yield from debris(geometry,layers,excluded,frame=frame,profile=debris_profile,
                           half_length=half_length,half_width=half_width)
+        yield from wrack(geometry,layers,excluded,frame=frame,profile=debris_profile,
+                         half_length=half_length,half_width=half_width)
 
 
 def owner(actors, *, label=LABEL, tag=TAG):
@@ -202,6 +255,28 @@ def verify(u, actors, geometry, layers, excluded, *, with_driftwood=False, debri
     return actual
 
 
+def seat_batches(u,world,actors,geometry,layers,excluded,placements,*,reach=None,
+                 with_driftwood=False,debris_profile=None):
+    """ブラシの一時表示と保存で同じ接地位置・枝の太さを使う。"""
+    area = {} if reach is None else reach.distribution
+    # 第1章の砂州には立体の描画面がある。地域版では既存地形の当たりに接地する。
+    bar = PaintedBar(FRAME,geometry,layers,150,75,.16,ridges=True) if reach is None else None
+    ignore = [actor for actor in actors if not isinstance(actor,u.LandscapeProxy)]
+    batches, meshes = defaultdict(list), {}
+    extra = sum(1 for _ in wrack(geometry,layers,excluded,profile=debris_profile,**area)) if with_driftwood else 0
+    for index,(key,x,y,size,yaw) in enumerate(placements):
+        if key not in meshes:
+            meshes[key] = u.load_asset(mesh_path(key))
+            if not meshes[key]:
+                raise RuntimeError(mesh_path(key))
+        seat = seat_wrack if index>=len(placements)-extra else seat_point
+        transform = seat(u,world,ignore,meshes[key],key,x,y,size,yaw)
+        if bar is not None:
+            transform.translation += u.Vector(0,0,bar.height(x,y))
+        batches[key].append(transform)
+    return meshes,batches
+
+
 def install(u, world, actors, geometry, layers, excluded, *, replace=False, with_driftwood=False,
             debris_profile=None, reach=None):
     label, tag = (LABEL,TAG) if reach is None else (reach.label,reach.tag)
@@ -217,19 +292,7 @@ def install(u, world, actors, geometry, layers, excluded, *, replace=False, with
         if previous and not api.destroy_actor(previous):
             raise RuntimeError('不要になった川岸の小物を取り除けません')
         return Counter()
-    # 第1章の砂州には立体の描画面がある。地域版では既存地形の当たりに接地する。
-    bar = PaintedBar(FRAME,geometry,layers,150,75,.16,ridges=True) if reach is None else None
-    ignore = [actor for actor in actors if not isinstance(actor,u.LandscapeProxy)]
-    batches, meshes = defaultdict(list), {}
-    for key,x,y,size,yaw in placements:
-        if key not in meshes:
-            meshes[key] = u.load_asset(mesh_path(key))
-            if not meshes[key]:
-                raise RuntimeError(mesh_path(key))
-        transform = seat_point(u,world,ignore,meshes[key],key,x,y,size,yaw)
-        if bar is not None:
-            transform.translation += u.Vector(0,0,bar.height(x,y))
-        batches[key].append(transform)
+    meshes,batches = seat_batches(u,world,actors,geometry,layers,excluded,placements,reach=reach,**options)
     subsystem = u.get_engine_subsystem(u.SubobjectDataSubsystem)
     cx,cy = area.get('frame',FRAME)['position_m'][:2]
     actor = api.spawn_actor_from_class(u.Actor,u.Vector(cx*100,cy*100,0))

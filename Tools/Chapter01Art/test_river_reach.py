@@ -41,6 +41,15 @@ class TestRiverReach(TestCase):
         options = dict(with_driftwood=True,debris_profile=data['river_debris_profile'],**reach.distribution)
         placed = list(points(geometry,state.applied,protected,**options))
         self.assertTrue(any(row[0]=='MossyLog' for row in placed))
+        options['debris_profile'] = dict(options['debris_profile'],wrackDensity=1.)
+        dense = list(points(geometry,state.applied,protected,**options))
+        self.assertEqual(placed,dense[:len(placed)])
+        extra = dense[len(placed):]
+        self.assertEqual({row[0] for row in extra},
+                         {'MossyLog','HovsBeachRock','DeadLeaves_04','DeadLeaves_10'})
+        blocked = dict(state.applied,Trail=bytes([255])*len(protected))
+        self.assertFalse(list(points(geometry,blocked,protected,**options)))
+        placed = dense
         self.assertEqual(placed,list(points(geometry,state.applied,protected,**options)))
         self.assertFalse(list(points(geometry,state.applied,bytes([1])*len(protected),**options)))
         yaw = radians(reach.yaw)

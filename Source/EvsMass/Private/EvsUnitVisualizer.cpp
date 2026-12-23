@@ -22,13 +22,13 @@ namespace
 	// マネキンがあるときの、足元の陣営の円盤（直径 90cm・厚さ 4cm）。
 	const FVector DiscScale(0.9, 0.9, 0.04);
 	const double DiscHalfHeightCm = 2.0;
-	// これより速く動いていれば歩くアニメーション（1 回の更新で 2cm 以上）。
-	const double WalkThresholdCm = 2.0;
 }
 
 AEvsUnitVisualizer::AEvsUnitVisualizer()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// 倒れた者の後始末がある間だけ動かす（EvsCreatureVisuals.cpp）。
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 
 	auto MakeMesh = [this](const TCHAR* Name)
@@ -93,6 +93,7 @@ void AEvsUnitVisualizer::BeginPlay()
 	EnemyModel = EvsVisual::LoadMannequin(true);
 	IdleAnim = EvsVisual::LoadMannequinAnim(TEXT("Idle"));
 	WalkAnim = EvsVisual::LoadMannequinAnim(TEXT("Walk"));
+	JogAnim = EvsVisual::LoadMannequinAnim(TEXT("Jog"));
 	DodgeAnim = EvsVisual::LoadMannequinAnim(TEXT("Dodge"));
 	if (!AllyModel || !EnemyModel)
 	{
@@ -108,20 +109,21 @@ void AEvsUnitVisualizer::BeginPlay()
 	}
 }
 
-void AEvsUnitVisualizer::SetTypedInstances(const TMap<int32, TArray<FTransform>>& FeetByType, const TMap<int32, FEvsTypeVisual>& Visuals)
+void AEvsUnitVisualizer::SetTypedInstances(const TMap<int32, TArray<FEvsTypedVisualSample>>& SamplesByType, const TMap<int32, FEvsTypeVisual>& Visuals, const TSet<int32>& DiedUnitIds)
 {
+	SetCreatures(SamplesByType, Visuals, DiedUnitIds);
 	// この呼び出しに無い種類は消す。
 	for (TPair<int32, TObjectPtr<UInstancedStaticMeshComponent>>& Pair : TypeMeshes)
 	{
-		if (Pair.Value && !FeetByType.Contains(Pair.Key) && Pair.Value->GetInstanceCount() > 0)
+		if (Pair.Value && !SamplesByType.Contains(Pair.Key) && Pair.Value->GetInstanceCount() > 0)
 		{
 			Pair.Value->ClearInstances();
 		}
 	}
-	for (const TPair<int32, TArray<FTransform>>& Pair : FeetByType)
+	for (const TPair<int32, TArray<FEvsTypedVisualSample>>& Pair : SamplesByType)
 	{
 		const FEvsTypeVisual* Visual = Visuals.Find(Pair.Key);
-		if (!Visual)
+		if (!Visual || CreatureModels.FindRef(Pair.Key).Asset)	// 専用のモデルで描いた種類は除く
 		{
 			continue;
 		}
@@ -143,8 +145,9 @@ void AEvsUnitVisualizer::SetTypedInstances(const TMap<int32, TArray<FTransform>>
 		}
 		// 基本の形は 1m の大きさで中心が原点。足元に底を合わせる。
 		Scratch.Reset(Pair.Value.Num());
-		for (const FTransform& Feet : Pair.Value)
+		for (const FEvsTypedVisualSample& Sample : Pair.Value)
 		{
+			const FTransform& Feet = Sample.Feet;
 			Scratch.Add(FTransform(Feet.GetRotation(), Feet.GetLocation() + FVector(0.0, 0.0, 50.0 * Visual->Scale), FVector(Visual->Scale)));
 		}
 		if (Mesh->GetInstanceCount() != Scratch.Num())
@@ -165,7 +168,7 @@ int32 AEvsUnitVisualizer::GetTypedInstanceCount(int32 TypeIndex) const
 	return (Mesh && *Mesh) ? (*Mesh)->GetInstanceCount() : 0;
 }
 
-void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FTransform>& FeetTransforms)
+void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FEvsUnitVisualSample>& Samples)
 {
 	UInstancedStaticMeshComponent* Mesh = (Team == EEvsTeam::Ally) ? AllyMesh : EnemyMesh;
 	if (!Mesh)
@@ -189,10 +192,10 @@ void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FTransform>& F
 			}
 		}
 		TArray<TPair<double, int32>> ByDistance;
-		ByDistance.Reserve(FeetTransforms.Num());
-		for (int32 I = 0; I < FeetTransforms.Num(); ++I)
+		ByDistance.Reserve(Samples.Num());
+		for (int32 I = 0; I < Samples.Num(); ++I)
 		{
-			ByDistance.Add({ FVector::DistSquared2D(FeetTransforms[I].GetLocation(), Focus), I });
+			ByDistance.Add({ FVector::DistSquared2D(Samples[I].Feet.GetLocation(), Focus), I });
 		}
 		const int32 Count = FMath::Min(MaxBodiesPerTeam, ByDistance.Num());
 		if (Count < ByDistance.Num())
@@ -205,11 +208,11 @@ void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FTransform>& F
 		}
 		Nearest.Sort();
 	}
-	Scratch.Reset(FeetTransforms.Num());
+	Scratch.Reset(Samples.Num());
 	int32 NearCursor = 0;
-	for (int32 I = 0; I < FeetTransforms.Num(); ++I)
+	for (int32 I = 0; I < Samples.Num(); ++I)
 	{
-		const FTransform& Feet = FeetTransforms[I];
+		const FTransform& Feet = Samples[I].Feet;
 		const bool bHasBody = NearCursor < Nearest.Num() && Nearest[NearCursor] == I;
 		NearCursor += bHasBody ? 1 : 0;
 		// マネキンで描く人は足元の円盤、それ以外は人の大きさの円柱。
@@ -220,7 +223,7 @@ void AEvsUnitVisualizer::SetInstances(EEvsTeam Team, const TArray<FTransform>& F
 	}
 	if (bModels)
 	{
-		UpdateBodies(Team, FeetTransforms, Nearest);
+		UpdateBodies(Team, Samples, Nearest);
 	}
 	if (Mesh->GetInstanceCount() != Scratch.Num())
 	{
@@ -360,12 +363,10 @@ int32 AEvsUnitVisualizer::GetInstanceCount(EEvsTeam Team) const
 	return Mesh ? Mesh->GetInstanceCount() : 0;
 }
 
-void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& FeetTransforms, const TArray<int32>& Nearest)
+void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FEvsUnitVisualSample>& Samples, const TArray<int32>& Nearest)
 {
 	const bool bAlly = Team == EEvsTeam::Ally;
 	TArray<TObjectPtr<USkeletalMeshComponent>>& Bodies = bAlly ? AllyBodies : EnemyBodies;
-	TArray<FVector>& Last = bAlly ? AllyLast : EnemyLast;
-	TArray<bool>& Walking = bAlly ? AllyWalking : EnemyWalking;
 	TArray<double>& DodgeUntil = bAlly ? AllyDodgeUntil : EnemyDodgeUntil;
 	TArray<FPlayNote>& Notes = bAlly ? AllyNotes : EnemyNotes;
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
@@ -428,8 +429,6 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 			Body->PlayAnimation(IdleAnim, true);
 		}
 		Bodies.Add(Body);
-		Last.Add(FVector::ZeroVector);
-		Walking.Add(false);
 		DodgeUntil.Add(-1.0);
 		Notes.AddDefaulted();
 	}
@@ -443,21 +442,19 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 			{
 				Body->SetVisibility(false);
 			}
-			Last[K] = FVector::ZeroVector;
+			DodgeUntil[K] = -1.0;
 			continue;
 		}
 		if (!Body->IsVisible())
 		{
 			Body->SetVisibility(true);
 		}
-		const FTransform& T = FeetTransforms[Nearest[K]];
+		const FEvsUnitVisualSample& Sample = Samples[Nearest[K]];
+		const FTransform& T = Sample.Feet;
 		const FVector Feet = T.GetLocation();
 		// モデルの正面は +Y なので、人物の向き（+X）へ合わせて -90 度回す。
 		const FRotator Facing = T.GetRotation().Rotator() + FRotator(0.0, -90.0, 0.0);
 		Body->SetWorldLocationAndRotation(Feet, Facing);
-		// 部品の受け持ちが別の人へ移ったとき（前の位置から大きく離れた）は、歩いたとはみなさない。
-		const double Moved = FVector::Dist2D(Feet, Last[K]);
-		const bool bWalk = !Last[K].IsZero() && Moved > WalkThresholdCm && Moved < 300.0;
 		// 攻撃をよけた人（DEC-213）は、よける動きを少しの間流す。その間は歩き・待機に戻さない。
 		const bool bDodging = DodgeAnim && DodgeLocations.ContainsByPredicate([&Feet](const FVector& D) { return FVector::DistSquared2D(D, Feet) < 25.0; });
 		if (bDodging && Now >= DodgeUntil[K])
@@ -467,22 +464,25 @@ void AEvsUnitVisualizer::UpdateBodies(EEvsTeam Team, const TArray<FTransform>& F
 		}
 		if (Now < DodgeUntil[K])
 		{
-			Last[K] = Feet;
 			continue;
 		}
-		if (DodgeUntil[K] >= 0.0)
+		DodgeUntil[K] = -1.0;
+		const FName Motion(EvsVisual::PickLocomotionAnim(Sample.SpeedCmPerSec));
+		static const FName Walk(TEXT("Walk"));
+		static const FName Jog(TEXT("Jog"));
+		UAnimSequence* Anim = IdleAnim;
+		if (Motion == Jog && JogAnim)
 		{
-			DodgeUntil[K] = -1.0;
-			Walking[K] = !bWalk;	// 流し終えたら、いまの速さに合う動きへ戻す
+			Anim = JogAnim;
 		}
-		if (bWalk != Walking[K])
+		else if ((Motion == Walk || Motion == Jog) && WalkAnim)
 		{
-			if (UAnimSequence* Anim = bWalk ? WalkAnim : IdleAnim)
-			{
-				PlayLogged(Body, Anim, true, Notes[K]);
-			}
-			Walking[K] = bWalk;
+			Anim = WalkAnim;
 		}
-		Last[K] = Feet;
+		const UAnimSingleNodeInstance* Single = Body->GetSingleNodeInstance();
+		if (Anim && (!Single || Single->GetAnimationAsset() != Anim))
+		{
+			PlayLogged(Body, Anim, true, Notes[K]);
+		}
 	}
 }

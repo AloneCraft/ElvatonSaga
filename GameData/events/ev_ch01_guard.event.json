@@ -8,14 +8,34 @@
     {
       "choose": [
         { "when": "story.ch01_gate", "do": [
-          { "say": "l3", "text": "【仮】王がお待ちだ。石段を上れ。" }
+          {
+            "choose": [
+              { "when": "can_report:q_ch01_basket", "do": [
+                { "say": "b1", "text": "……また忘れたのか、あいつは。" },
+                { "say": "b2", "text": "助かった。今日は昼抜きかと思ったぞ。" }
+              ] },
+              { "else": [
+                { "say": "l3", "text": "王がお待ちだ。石段を上れ。" }
+              ] }
+            ]
+          }
         ] },
         { "when": "chapter:ch01.6", "do": [
           { "say": "l1", "text": "どうした、息を切らして。" },
           { "flag": "story.ch01_gate" }
         ] },
         { "else": [
-          { "say": "l2", "text": "【仮】サイナス城の門だ。用が無ければ通れんぞ。" }
+          {
+            "choose": [
+              { "when": "can_report:q_ch01_basket", "do": [
+                { "say": "b3", "text": "……また忘れたのか、あいつは。" },
+                { "say": "b4", "text": "助かった。今日は昼抜きかと思ったぞ。" }
+              ] },
+              { "else": [
+                { "say": "l2", "text": "サイナス城の門だ。用が無ければ通れんぞ。" }
+              ] }
+            ]
+          }
         ] }
       ]
     }

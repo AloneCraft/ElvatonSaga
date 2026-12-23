@@ -180,6 +180,20 @@ bool FEvsGameGrowthTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ラゴンの影を出す条件（手引き 01 の手順 4。ワールドなし）：神殿の中で、第 8 章を終えていて、まだ封じていないとき。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameSealShadowRuleTest, "Evs.Game.Rules.SealShadowRule", EvsGameTestFlags)
+bool FEvsGameSealShadowRuleTest::RunTest(const FString& Parameters)
+{
+	const FName Ch08(TEXT("ch08"));
+	TestFalse(TEXT("第 8 章の手順 2 では出ない"), EvsSeal::ShouldShowShadows(Ch08, 1, false, true));
+	TestFalse(TEXT("第 8 章の手順 3 の途中（3 つ目を始めたところ）では出ない"), EvsSeal::ShouldShowShadows(Ch08, 2, false, true));
+	TestTrue(TEXT("第 8 章を終えると、神殿の中で出る"), EvsSeal::ShouldShowShadows(Ch08, 3, false, true));
+	TestFalse(TEXT("第 7 章では出ない"), EvsSeal::ShouldShowShadows(FName(TEXT("ch07")), 3, false, true));
+	TestFalse(TEXT("封じたあとは出ない"), EvsSeal::ShouldShowShadows(Ch08, 3, true, true));
+	TestFalse(TEXT("神殿の外では出ない"), EvsSeal::ShouldShowShadows(Ch08, 3, false, false));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePartyTest, "Evs.Game.Rules.Party", EvsGameTestFlags)
 bool FEvsGamePartyTest::RunTest(const FString& Parameters)
 {
@@ -487,7 +501,7 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
 			&& Zena->Attack == 110.f && Zena->Defense == 145.f && Zena->Agility == 110.f && Zena->Character);
 		// 魔法（DEC-213）：ゼナはフレア・ザン・メタフレア・メタザン、神官はフレアとストップ。
-		TestEqual(TEXT("魔法の定義は 10 つ（戦闘の 8 つ：フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ・タイフーン。DEC-218・229。と、移動のフライとステップ）"), Data.Spells.Num(), 10);
+		TestEqual(TEXT("魔法の定義は 11 つ（戦闘の 8 つ：フレア・ザン・サンダー・メタフレア・メタザン・メタサンダー・ストップ・タイフーン。DEC-218・229。と、移動のフライ・ステップ・スルー。DEC-380）"), Data.Spells.Num(), 11);
 		TestEqual(TEXT("戦闘の魔法は 8 つ（移動のフライは数えない）"), Data.Spells.FilterByPredicate([](const FEvsSpellDef& S) { return S.Travel.IsNone(); }).Num(), 8);
 		{
 			// タイフーン（DEC-229 の (12)）：敵 1 人にいちばん強い魔法（威力【仮】5）。メタサンダーは大勢向けのまま。
@@ -518,12 +532,11 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		const FEvsSpellDef* StopDef = Data.FindSpell(TEXT("stop"));
 		TestTrue(TEXT("ストップは 400 MP（原作の資料）"), StopDef && StopDef->MpCost == 400.f && StopDef->Status == EEvsStatusKind::Stop);
 		TestTrue(TEXT("ゼナは 4 つの魔法を持つ（ストップは巻物で覚える。DEC-218・224）"), Zena && Zena->Spells.Num() == 4 && !Zena->Spells.Contains(FName(TEXT("stop"))));
-		// 巻物の品物（DEC-224）：覚える魔法が spells.json にある。値段はギルドで売る 3 種（ストップ・サンダー・メタサンダー）は 0 より大きく、売らないなぞのまきもの（タイフーン）だけ 0（売れない）。
+		// 巻物の品物（DEC-224）：覚える魔法が spells.json にある。値段はどれも 0（売らない。神殿で受け取るか宝箱で見つける。DEC-387）。
 		for (const TCHAR* ScrollId : { TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder"), TEXT("scroll_typhoon") })
 		{
 			const FEvsItemDef* Scroll = Data.FindItem(ScrollId);
-			const bool bSoldAtGuild = FName(ScrollId) != FName(TEXT("scroll_typhoon"));
-			TestTrue(FString::Printf(TEXT("%s は覚える魔法を持つ巻物で、値段はギルドで売るなら 0 より大きく、売らないなら 0"), ScrollId), Scroll && EvsScroll::IsScroll(*Scroll) && Data.FindSpell(Scroll->LearnSpell) && (Scroll->Price > 0) == bSoldAtGuild && Scroll->Jobs.Num() > 0);
+			TestTrue(FString::Printf(TEXT("%s は覚える魔法を持つ巻物で、値段は 0（売らない）"), ScrollId), Scroll && EvsScroll::IsScroll(*Scroll) && Data.FindSpell(Scroll->LearnSpell) && Scroll->Price == 0 && Scroll->Jobs.Num() > 0);
 		}
 		const FEvsItemDef* StopScroll = Data.FindItem(TEXT("scroll_stop"));
 		TestTrue(TEXT("ストップの巻物は神官だけ（魔導師・主人公は不可）"), StopScroll && StopScroll->LearnSpell == FName(TEXT("stop")) && StopScroll->Jobs.Num() == 1 && StopScroll->Jobs[0] == EEvsJob::Priest);
@@ -976,6 +989,7 @@ bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("見せる名前：数字の 1"), EvsSettings::KeyDisplayName(TEXT("One")), FString(TEXT("1")));
 	TestEqual(TEXT("見せる名前：文字のキーはそのまま"), EvsSettings::KeyDisplayName(TEXT("K")), FString(TEXT("K")));
 	TestFalse(TEXT("移動のキー（W）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("W"), Error));
+	TestFalse(TEXT("号令のキー（4・5）は割り当てられない（DEC-345）"), EvsSettings::Bind(Settings, Potion, TEXT("Four"), Error) || EvsSettings::Bind(Settings, Potion, TEXT("Five"), Error));
 	TestFalse(TEXT("ほかの操作が使っているキー（E）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("E"), Error));
 	TestTrue(TEXT("空いているキー（K）は割り当てられる"), EvsSettings::Bind(Settings, Potion, TEXT("K"), Error) && EvsSettings::KeyFor(Settings, Potion) == FName(TEXT("K")));
 	const int32 Pause = 2;
@@ -1552,12 +1566,12 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 			{
 				++Book;
 				WithVisual += Units->HasTypeVisual(Index) ? 1 : 0;
-				Lady = T.Name == TEXT("デスレディ") ? &T : Lady;
+				Lady = T.Name == TEXT("デスガール") ? &T : Lady;
 			}
 		}
 		TestEqual(TEXT("図鑑の敵は 84 種"), Book, 84);
 		TestEqual(TEXT("図鑑の敵はすべて見た目が決まっている"), WithVisual, 84);
-		TestTrue(TEXT("デスレディは原作の HP 2100・EXP 129 で、戦闘の HP も原作のまま"), Lady && Lady->OriginalHp == 2100 && Lady->OriginalExp == 129 && Lady->ExpReward == 129 && Lady->MaxHp == 2100.f);
+		TestTrue(TEXT("デスガールは原作の HP 2100・EXP 129 で、戦闘の HP も原作のまま"), Lady && Lady->OriginalHp == 2100 && Lady->OriginalExp == 129 && Lady->ExpReward == 129 && Lady->MaxHp == 2100.f);
 		// コマンドの開閉と選択。
 		TestFalse(TEXT("最初は閉じている"), Battle->IsCommandOpen());
 		Battle->ToggleCommand();
@@ -1772,6 +1786,10 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		const int32 AlliesBefore = Units->GetAliveCount(EEvsTeam::Ally);
 		// 前の試験が残した自動の記録を消してから泊まる（泊まった後に記録が作られることを確かめるため）。
 		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)), false, true, true);
+		// 宿代は同行している人数 × 50（DEC-386）。戦闘不能の 1 人は数えない。
+		const int32 InnGuests = Party->GetRoster().Members.FilterByPredicate([](const FEvsPartyMember& M) { return M.State == EEvsMemberState::Active; }).Num();
+		TestEqual(TEXT("戦闘不能の 1 人のほかは、みな同行している（試験の前提）"), InnGuests, Party->GetRoster().Members.Num() - 1);
+		Inventory->AddGold(InnGuests * 50 - 50);	// 泊まった後の所持金が 120 になるようにする
 		TestTrue(FString::Printf(TEXT("宿に泊まれる（%s）"), *Message), GameMode->UseService(TEXT("inn_a"), Message));
 		float Hp = 0.f;
 		float MaxHp = 0.f;
@@ -1779,7 +1797,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("泊まると重い毒（重さ 3）もすべて治る（DEC-209）"), Units->GetUnitPoisonLevel(HurtUnit), 0);
 		const FEvsPartyMember* NotRevived = EvsParty::Find(Party->GetRoster(), DownedId);
 		TestTrue(TEXT("泊まっても戦闘不能の仲間は戻らない（DEC-174）"), NotRevived && NotRevived->State == EEvsMemberState::Down);
-		TestEqual(TEXT("お金が 50 減る（原作の宿代。DEC-221）"), Inventory->GetState().Gold, 120);
+		TestEqual(TEXT("お金が、同行している人数 × 50 減る（DEC-386）"), Inventory->GetState().Gold, 120);
 		UEvsSaveSubsystem* Save = World->GetGameInstance()->GetSubsystem<UEvsSaveSubsystem>();
 		TestTrue(TEXT("自動試験の枠の名前には「autotest_」が付く（利用者の記録を上書きしない）"), UEvsSaveSubsystem::SlotName(0).StartsWith(TEXT("autotest_")));
 		TestTrue(TEXT("泊まると、自動の枠に記録される（DEC-186）"), Save && Save->DoesSlotExist(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)));
@@ -2431,7 +2449,7 @@ bool FEvsGameBehaviorEditTypesTest::RunTest(const FString& Parameters)
 		UnitTypes.Add(Type);
 	};
 	AddType(TEXT("hero"), TEXT("主人公"), EEvsTeam::Ally);
-	AddType(TEXT("worm"), TEXT("アイレスワーム"), EEvsTeam::Enemy);
+	AddType(TEXT("worm"), TEXT("アイレスウォーム"), EEvsTeam::Enemy);
 	AddType(TEXT("bat"), TEXT("こうもり"), EEvsTeam::Enemy);
 	const FEvsBehaviorEditTypes Types = EvsBehaviorEdit::MakeTypes(UnitTypes);
 	TestTrue(TEXT("敵の種類だけを、並び順に集める"), Types.EnemyTypes.Num() == 2 && Types.EnemyTypes[0] == FName(TEXT("worm")) && Types.EnemyTypes[1] == FName(TEXT("bat")));
@@ -2458,7 +2476,7 @@ bool FEvsGameBehaviorEditTypesTest::RunTest(const FString& Parameters)
 	Program.Blocks[0].Param = 10.f;
 	TestTrue(TEXT("敵の数は 10 の次が 1"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].Param == 1.f);
 	TestTrue(TEXT("敵の数 → 敵の種類（最初の敵）"), EvsBehaviorEdit::CycleCondition(Program, 1, Message, &Types) && Cond() == EEvsCondition::NearestEnemyTypeIs && Program.Blocks[0].EnemyType == FName(TEXT("worm")));
-	TestTrue(TEXT("敵の種類は名前で出る"), EvsBehaviorEdit::ConditionText(Program.Blocks[0], &Types).Contains(TEXT("アイレスワーム")));
+	TestTrue(TEXT("敵の種類は名前で出る"), EvsBehaviorEdit::ConditionText(Program.Blocks[0], &Types).Contains(TEXT("アイレスウォーム")));
 	TestTrue(TEXT("敵の種類を次の敵へ回せる"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].EnemyType == FName(TEXT("bat")));
 	TestTrue(TEXT("最後の敵の次は最初の敵（味方の種類は選ばない）"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message, &Types) && Program.Blocks[0].EnemyType == FName(TEXT("worm")));
 	TestFalse(TEXT("種類の一覧が無いと、敵の種類は変えられない"), EvsBehaviorEdit::ChangeBlock(Program, 1, Message));
@@ -2743,10 +2761,10 @@ bool FEvsGameWorldTimeLoopTest::RunTest(const FString& Parameters)
 	{
 		Time->SetHours(8.0);
 		const double PitchBefore = Time->GetSunPitchDeg();
-		// エンジンは 1 フレームで進む時間に上限（0.4 秒）を設けているので、0.25 秒ずつ 240 フレーム進める（合わせて 60 秒 = ゲームの 1 時間）。
-		for (int32 Frame = 0; Frame < 240; ++Frame)
+		// 1 コマで進む時間には上限（0.1 秒。DEC-348）があるので、0.1 秒ずつ 600 コマ進める（合わせて 60 秒 = ゲームの 1 時間）。
+		for (int32 Frame = 0; Frame < 600; ++Frame)
 		{
-			Wrapper.TickTestWorld(0.25f);
+			Wrapper.TickTestWorld(0.1f);
 		}
 		TestTrue(FString::Printf(TEXT("ワールドを進めると時刻が進む（%.2f 時）"), Time->GetHours()), FMath::IsNearlyEqual(Time->GetHours(), 9.0, 0.05));
 		TestTrue(TEXT("時刻が進むと太陽が高くなる（朝）"), Time->GetSunPitchDeg() < PitchBefore);
@@ -2807,8 +2825,8 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 	}
 	for (TActorIterator<AEvsServicePoint> It(World); It; ++It)
 	{
-		// 使い方：ふだんは「E で使う」。雇い場は段を選んで雇うので「E で雇う」（DEC-239）。
-		TestTrue(*FString::Printf(TEXT("施設の名前に、使い方（E で使う・E で雇う）が出る：%s"), *It->GetLabel()), It->GetLabel().Contains(TEXT("E で使う")) || It->GetLabel().Contains(TEXT("E で雇う")));
+		// 使い方：ふだんは「E で使う」。雇い場は段を選んで雇うので「E で雇う」（DEC-239）。宿は人数と額を出して「E で泊まる」（DEC-386）。
+		TestTrue(*FString::Printf(TEXT("施設の名前に、使い方（E で使う・E で雇う・E で泊まる）が出る：%s"), *It->GetLabel()), It->GetLabel().Contains(TEXT("E で使う")) || It->GetLabel().Contains(TEXT("E で泊まる")) || It->GetLabel().Contains(TEXT("E で雇う")));
 		if (It->GetLabel().Contains(TEXT("雇い場")))
 		{
 			TestTrue(TEXT("雇い場の案内に、1 日の維持費が出る（DEC-177）"), It->GetLabel().Contains(FString::Printf(TEXT("いじひ 1 日 %d"), EvsServices::UpkeepFor(1))));
@@ -3044,13 +3062,13 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 	};
 
 	// 1. 歩く速さ・攻撃の間隔・与える被害の倍率。
-	const FEvsUnitTypeDef* Raddock = Find(TEXT("mon_002"), TEXT("ラドック"));
-	const FEvsUnitTypeDef* Mortaro = Find(TEXT("mon_033"), TEXT("モルタロ"));
+	const FEvsUnitTypeDef* Raddock = Find(TEXT("mon_002"), TEXT("ラドッグ"));
+	const FEvsUnitTypeDef* Mortaro = Find(TEXT("mon_033"), TEXT("ミツクビリュウ"));
 	const FEvsUnitTypeDef* Cyclops = Find(TEXT("mon_051"), TEXT("サイクロプス"));
 	if (Raddock && Mortaro && Cyclops)
 	{
-		TestTrue(TEXT("ラドックは足が速い（歩く速さ 1.4 倍）"), FMath::IsNearlyEqual(SpeedRatio(*Raddock), 1.4f, 0.001f) && Params(*Raddock).SpeedCm > Raddock->SpeedM * 100.f);
-		TestTrue(TEXT("モルタロは歩くのが遅く（0.7 倍）、攻撃の間隔は短い（0.8 倍）"),
+		TestTrue(TEXT("ラドッグは足が速い（歩く速さ 1.4 倍）"), FMath::IsNearlyEqual(SpeedRatio(*Raddock), 1.4f, 0.001f) && Params(*Raddock).SpeedCm > Raddock->SpeedM * 100.f);
+		TestTrue(TEXT("ミツクビリュウは歩くのが遅く（0.7 倍）、攻撃の間隔は短い（0.8 倍）"),
 			FMath::IsNearlyEqual(SpeedRatio(*Mortaro), 0.7f, 0.001f) && FMath::IsNearlyEqual(IntervalRatio(*Mortaro), 0.8f, 0.001f));
 		TestTrue(TEXT("サイクロプスは間隔が長く（2 倍）、重い一撃（被害 1.8 倍）"),
 			FMath::IsNearlyEqual(IntervalRatio(*Cyclops), 2.f, 0.001f) && FMath::IsNearlyEqual(AttackRatio(*Cyclops), 1.8f, 0.001f));
@@ -3064,9 +3082,9 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("気づく距離 60m の敵は、100m 以内で動く行動プログラム（enemy_chaser）を使う（enemy_default は 40m）"),
 			Knight->Behavior == TEXT("enemy_chaser") && Data.Behaviors.ContainsByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("enemy_chaser"); }));
 	}
-	if (const FEvsUnitTypeDef* Guard = Find(TEXT("mon_083"), TEXT("ガールデン")))
+	if (const FEvsUnitTypeDef* Guard = Find(TEXT("mon_083"), TEXT("ガーディアン")))
 	{
-		TestTrue(TEXT("ガールデンは持ち場から 20m までしか追わない"), Guard->LeashM == 20.f && Params(*Guard).LeashCm == 2000.f);
+		TestTrue(TEXT("ガーディアンは持ち場から 20m までしか追わない"), Guard->LeashM == 20.f && Params(*Guard).LeashCm == 2000.f);
 	}
 
 	// 3. 隠れて待つ・動かない。
@@ -3077,38 +3095,38 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("サンドマンは 5m、サンドワームは 2m まで近づくまで隠れている"),
 			Params(*Sandman).HiddenRevealCm == 500.f && Params(*Sandworm).HiddenRevealCm == 200.f);
 	}
-	if (const FEvsUnitTypeDef* Trifid = Find(TEXT("mon_010"), TEXT("トリフィド")))
+	if (const FEvsUnitTypeDef* Trifid = Find(TEXT("mon_010"), TEXT("トリフィード")))
 	{
-		TestTrue(TEXT("トリフィドは動かない"), Trifid->Stationary && Params(*Trifid).bStationary);
+		TestTrue(TEXT("トリフィードは動かない"), Trifid->Stationary && Params(*Trifid).bStationary);
 	}
 
 	// 4. 動いている者だけを狙う。
-	if (const FEvsUnitTypeDef* Mouse = Find(TEXT("mon_030"), TEXT("ビッグマウス")))
+	if (const FEvsUnitTypeDef* Mouse = Find(TEXT("mon_030"), TEXT("ヒュージマウス")))
 	{
-		TestTrue(TEXT("ビッグマウスは、止まっている相手に気づく距離が半分"), Params(*Mouse).StillAggroScale == 0.5f);
+		TestTrue(TEXT("ヒュージマウスは、止まっている相手に気づく距離が半分"), Params(*Mouse).StillAggroScale == 0.5f);
 	}
 
 	// 5. 守りを半分だけ効かせる・後ろからの攻撃。
-	if (const FEvsUnitTypeDef* Fist = Find(TEXT("mon_081"), TEXT("アイアンフィスト")))
+	if (const FEvsUnitTypeDef* Fist = Find(TEXT("mon_081"), TEXT("アイアンナックル")))
 	{
-		TestTrue(TEXT("アイアンフィストの攻撃は、守りを半分だけ効かせる"), Params(*Fist).DefenseEffectScale == 0.5f);
+		TestTrue(TEXT("アイアンナックルの攻撃は、守りを半分だけ効かせる"), Params(*Fist).DefenseEffectScale == 0.5f);
 	}
-	if (const FEvsUnitTypeDef* Rockman = Find(TEXT("mon_049"), TEXT("ロックマン")))
+	if (const FEvsUnitTypeDef* Rockman = Find(TEXT("mon_049"), TEXT("ロックヒューマノイド")))
 	{
-		TestTrue(TEXT("ロックマンは、後ろから攻撃されると被害が 1.5 倍"), Params(*Rockman).BackDamageScale == 1.5f);
+		TestTrue(TEXT("ロックヒューマノイドは、後ろから攻撃されると被害が 1.5 倍"), Params(*Rockman).BackDamageScale == 1.5f);
 	}
 
 	// 6. 離れた所へ届く音の攻撃。
-	if (const FEvsUnitTypeDef* Skull = Find(TEXT("mon_077"), TEXT("ボーンヘッド")))
+	if (const FEvsUnitTypeDef* Skull = Find(TEXT("mon_077"), TEXT("スカルヘッド")))
 	{
 		const FEvsUnitSpawnParams P = Params(*Skull);
-		TestTrue(TEXT("ボーンヘッドは、8m まで届く音の攻撃（弾を飛ばさない）"), P.bSonic && P.RangeCm == 800.f);
+		TestTrue(TEXT("スカルヘッドは、8m まで届く音の攻撃（弾を飛ばさない）"), P.bSonic && P.RangeCm == 800.f);
 	}
 
 	// 7. 群れ。
-	if (const FEvsUnitTypeDef* Pack = Find(TEXT("mon_036"), TEXT("イルガルーン")))
+	if (const FEvsUnitTypeDef* Pack = Find(TEXT("mon_036"), TEXT("イルガルン")))
 	{
-		TestTrue(TEXT("イルガルーンは 8〜12 体の群れで出す"), Pack->PackMin == 8 && Pack->PackMax == 12);
+		TestTrue(TEXT("イルガルンは 8〜12 体の群れで出す"), Pack->PackMin == 8 && Pack->PackMax == 12);
 		bool bAllInRange = true;
 		for (int32 Seed = 0; Seed < 40; ++Seed)
 		{
@@ -3118,19 +3136,19 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("場面に 3 体と書いてあっても、群れの数（8〜12）で出す"), bAllInRange);
 	}
 
-	// 8. 敵の魔法（説明書の伝承 4 の N：DEC-182 の「図鑑の敵は魔法を唱えない」をロックとフレイアの 2 種だけ変える）。
+	// 8. 敵の魔法（説明書の伝承 4 の N：DEC-182 の「図鑑の敵は魔法を唱えない」をロックとフレイヤの 2 種だけ変える）。
 	const FEvsUnitTypeDef* Rock = Find(TEXT("mon_012"), TEXT("ロック"));
-	const FEvsUnitTypeDef* Freya = Find(TEXT("mon_028"), TEXT("フレイア"));
+	const FEvsUnitTypeDef* Freya = Find(TEXT("mon_028"), TEXT("フレイヤ"));
 	if (Rock && Freya)
 	{
 		FEvsUnitSpawnParams RockParams = Params(*Rock);
 		EvsGameplay::AddSpells(RockParams, *Rock, Data.Spells);
 		TestTrue(TEXT("ロックはフレアを唱える（魔法の枠にフレアがある）"), RockParams.Spells.Num() == 1 && RockParams.Spells[0].Id == FName(TEXT("flare")) && RockParams.Spells[0].Power > 0.f);
 		TestTrue(TEXT("魔法を唱える敵は、魔法を唱える行動プログラム（enemy_caster）を使う"), Rock->Behavior == TEXT("enemy_caster") && Freya->Behavior == TEXT("enemy_caster"));
-		TestTrue(TEXT("フレイアは 6m まで近づくと唱え始める"), Freya->Spells.Num() == 1 && Freya->SpellStartM == 6.f && Params(*Freya).SpellStartCm == 600.f);
+		TestTrue(TEXT("フレイヤは 6m まで近づくと唱え始める"), Freya->Spells.Num() == 1 && Freya->SpellStartM == 6.f && Params(*Freya).SpellStartCm == 600.f);
 	}
 
-	// 不変条件：性質を持つのは説明書に書かれた 15 種（と、持ち場だけを持つ章の敵）だけで、魔法を持つ敵はロックとフレイアだけ。ほかの敵・味方は既定の値のまま。
+	// 不変条件：性質を持つのは説明書に書かれた 15 種（と、持ち場だけを持つ章の敵）だけで、魔法を持つ敵はロックとフレイヤだけ。ほかの敵・味方は既定の値のまま。
 	const TSet<FName> Listed = { TEXT("mon_002"), TEXT("mon_033"), TEXT("mon_051"), TEXT("mon_026"), TEXT("mon_083"), TEXT("mon_046"), TEXT("mon_r013"), TEXT("mon_010"),
 		TEXT("mon_030"), TEXT("mon_081"), TEXT("mon_049"), TEXT("mon_077"), TEXT("mon_036"), TEXT("mon_012"), TEXT("mon_028") };
 	int32 Strays = 0;
@@ -3159,11 +3177,11 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		if (Type.Team == EEvsTeam::Enemy && Type.Id.ToString().StartsWith(TEXT("mon_")) && Type.Spells.Num() > 0)
 		{
 			++SpellCasters;
-			TestTrue(*FString::Printf(TEXT("%s が魔法を持つのは、ロックとフレイアだけ"), *Type.Id.ToString()), Type.Id == FName(TEXT("mon_012")) || Type.Id == FName(TEXT("mon_028")));
+			TestTrue(*FString::Printf(TEXT("%s が魔法を持つのは、ロックとフレイヤだけ"), *Type.Id.ToString()), Type.Id == FName(TEXT("mon_012")) || Type.Id == FName(TEXT("mon_028")));
 		}
 	}
 	TestEqual(TEXT("説明書に無い敵に性質は付いていない"), Strays, 0);
-	TestEqual(TEXT("魔法を唱える図鑑の敵は 2 種（ロック・フレイア）"), SpellCasters, 2);
+	TestEqual(TEXT("魔法を唱える図鑑の敵は 2 種（ロック・フレイヤ）"), SpellCasters, 2);
 	return true;
 }
 

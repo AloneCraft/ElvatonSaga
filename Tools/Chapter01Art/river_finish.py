@@ -5,10 +5,9 @@ from shingle_bands import HLSL as SHINGLE_MASK, check as check_shingle
 
 DESCRIPTION = 'Evs river sediment finish'
 INPUTS = ('World', 'Base', 'Rough', 'Sand', 'Bed', 'Moisture', 'Trail', 'Shingle')
-SHADER = """float2 riverOffset = (World.xy - float2(-80400.0, -310140.0)) * 0.01;
-float regionWeight = 1.0 - smoothstep(19.0, 25.0, max(abs(riverOffset.x), abs(riverOffset.y)));
-float coverage = regionWeight * smoothstep(0.12, 0.73, Bed) * (1.0 - saturate(Trail));
-float along = dot(riverOffset, float2(0.7508, -0.6605));
+ORIGIN = """float2 riverOffset = (World.xy - float2(-80400.0, -310140.0)) * 0.01;
+"""
+SEDIMENT = """float along = dot(riverOffset, float2(0.7508, -0.6605));
 float across = dot(riverOffset, float2(0.6605, 0.7508));
 float trough = smoothstep(0.36, 0.78, Shingle);
 float ripple = 0.5 + 0.5 * sin(across * 5.4 + along * 0.21 + 0.7 * sin(along * 1.1));
@@ -21,9 +20,16 @@ sediment *= 1.0 - 0.32 * damp;
 float roughness = lerp(0.89, 0.44, damp);
 return float4(lerp(Base, sediment, coverage), lerp(Rough, roughness, coverage));
 """
+TRIAL_SHADER = ORIGIN + """float regionWeight = 1.0 - smoothstep(19.0, 25.0, max(abs(riverOffset.x), abs(riverOffset.y)));
+float coverage = regionWeight * smoothstep(0.12, 0.73, Bed) * (1.0 - saturate(Trail));
+""" + SEDIMENT
+
+# 保存済みの上流試験版と同じ模様を保ち、適用範囲は川底と道の塗装から決める。
+SHADER = ORIGIN + """float coverage = smoothstep(0.12, 0.73, Bed) * (1.0 - saturate(Trail));
+""" + SEDIMENT
 
 
-def apply(u, material, *, verify=False):
+def apply(u, material, *, verify=False, painted_extent=False):
     ed = u.MaterialEditingLibrary
     nodes = list(ed.get_material_expressions(material))
     check_shingle(u, material)
@@ -35,10 +41,17 @@ def apply(u, material, *, verify=False):
         and node.get_editor_property('description') == DESCRIPTION
     ]
     if existing or verify:
-        if (len(existing) != 1 or existing[0].get_editor_property('code') != SHADER
+        if (len(existing) != 1 or existing[0].get_editor_property('code') not in (SHADER, TRIAL_SHADER)
                 or list(ed.get_inputs_for_material_expression(material, color)) != existing
                 or list(ed.get_inputs_for_material_expression(material, roughness)) != existing):
             raise RuntimeError('川底の仕上げの接続が異なります '+material.get_name())
+        if painted_extent and existing[0].get_editor_property('code') == TRIAL_SHADER:
+            if verify:
+                raise RuntimeError('川底の仕上げが上流の試験範囲に限定されています '+material.get_name())
+            existing[0].set_editor_property('code', SHADER)
+            ed.recompile_material(material)
+            apply(u, material, verify=True, painted_extent=True)
+            return True
         return False
 
     deposits, = [node for node in nodes if isinstance(node, u.MaterialExpressionCustom)
@@ -76,7 +89,7 @@ def apply(u, material, *, verify=False):
         for i, name in enumerate(('Riverbed', 'RiverMoisture', 'Trail'))
     }
     expression = create(u.MaterialExpressionCustom, -600, 13800,
-                        description=DESCRIPTION, code=SHADER,
+                        description=DESCRIPTION, code=SHADER if painted_extent else TRIAL_SHADER,
                         output_type=u.CustomMaterialOutputType.CMOT_FLOAT4)
     pins = []
     for name in INPUTS:
@@ -94,6 +107,6 @@ def apply(u, material, *, verify=False):
     if not (ed.connect_material_property(rgb, '', props.MP_BASE_COLOR)
             and ed.connect_material_property(alpha, '', props.MP_ROUGHNESS)):
         raise RuntimeError('砂と泥の出力を接続できません '+material.get_name())
-    apply(u, material, verify=True)
+    apply(u, material, verify=True, painted_extent=painted_extent)
     ed.recompile_material(material)
     return True

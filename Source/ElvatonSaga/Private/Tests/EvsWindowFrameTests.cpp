@@ -1,7 +1,6 @@
-// 窓の枠（原作のファミコン版の窓に合わせる。EvsWindowFrame）の試験。画面なし。
-// 守ること：中は透けない黒、縁は白い線、角は丸い。
 #include "Misc/AutomationTest.h"
-#include "Styling/SlateBrush.h"
+#include "EvsGameRules.h"
+#include "EvsGameSubsystems.h"
 #include "EvsTalkWindowWidget.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -9,19 +8,79 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWindowFrameTest, "Evs.Game.Ui.WindowFrame", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FEvsWindowFrameTest::RunTest(const FString& Parameters)
 {
-	const FSlateBrush* Frame = EvsWindowFrame::Brush();
-	if (!TestNotNull(TEXT("枠の絵がある"), Frame))
+	using namespace EvsWindowFrame;
+	constexpr float Full = 500.f;
+	const float Initial = RevealWidth(Full, 0.0);
+	const float Middle = RevealWidth(Full, OpenSeconds * 0.5);
+	TestTrue(TEXT("中央に出す窓は細い幅から始まる"), Initial > 0.f && Initial < Full * 0.1f);
+	TestTrue(TEXT("時間に合わせて左右に開く"), Initial < Middle && Middle < Full);
+	TestEqual(TEXT("指定の時間で窓幅に達する"), RevealWidth(Full, OpenSeconds), Full);
+	TestEqual(TEXT("開いた後の窓幅は一定"), RevealWidth(Full, OpenSeconds * 2.0), Full);
+	TestEqual(TEXT("開始前は初期幅にとどまる"), RevealWidth(Full, -1.0), Initial);
+	TestEqual(TEXT("正面の白枠は補助線の4倍"), Thick, Thin * 4.f);
+	TestTrue(TEXT("細い線と正面の枠の間に黒い間隔がある"), Thin > 0.f && Gap > 0.f);
+	return true;
+}
+
+// 会話の窓に、折り返した台詞が切れずに入る。字体か字の大きさを変えたとき、窓の幅が置いていかれるのを見つける。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTalkTextFitsTest, "Evs.Game.Ui.TalkTextFits", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+bool FEvsTalkTextFitsTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
 	{
 		return false;
 	}
-	TestEqual(TEXT("同じ絵をみんなで使う"), EvsWindowFrame::Brush(), Frame);
-	TestEqual(TEXT("角の丸い箱として描く"), Frame->DrawAs, ESlateBrushDrawType::RoundedBox);
-	const FLinearColor Fill = Frame->TintColor.GetSpecifiedColor();
-	TestTrue(TEXT("中は透けない黒"), Fill.R == 0.f && Fill.G == 0.f && Fill.B == 0.f && Fill.A == 1.f);
-	const FLinearColor Line = Frame->OutlineSettings.Color.GetSpecifiedColor();
-	TestTrue(TEXT("縁は白"), Line.R == 1.f && Line.G == 1.f && Line.B == 1.f && Line.A == 1.f);
-	TestTrue(TEXT("縁の線に太さがある"), Frame->OutlineSettings.Width >= 2.f);
-	TestTrue(TEXT("角が丸い"), Frame->OutlineSettings.CornerRadii.X > 0.f && Frame->OutlineSettings.CornerRadii.W > 0.f);
+	const FVector2D Size = EvsWindowFrame::TalkTextSize();
+	TestTrue(TEXT("字の幅を測れる"), EvsWindowFrame::MeasureTalkText(TEXT("国")) > 1.f);
+	int32 Lines = 0;
+	float Widest = 0.f;
+	auto CheckText = [&](const FString& Text)
+	{
+		for (const FString& Page : EvsTalkWindow::SplitPages(Text))
+		{
+			TArray<FString> Rows;
+			Page.ParseIntoArray(Rows, TEXT("\n"), false);
+			TestTrue(TEXT("1 枚は決めた行数まで"), Rows.Num() <= EvsTalkWindow::LinesPerPage);
+			for (const FString& Row : Rows)
+			{
+				const float Width = EvsWindowFrame::MeasureTalkText(Row);
+				Widest = FMath::Max(Widest, Width);
+				++Lines;
+				if (Width > Size.X)
+				{
+					AddError(FString::Printf(TEXT("窓からはみ出す（%.0f > %.0f）：%s"), Width, Size.X, *Row));
+				}
+			}
+		}
+	};
+	TFunction<void(const TArray<FEvsEventCommand>&)> Walk = [&](const TArray<FEvsEventCommand>& Commands)
+	{
+		for (const FEvsEventCommand& C : Commands)
+		{
+			CheckText(C.Text);
+			Walk(C.Then);
+			Walk(C.Else);
+			Walk(C.Cases);
+		}
+	};
+	for (const FEvsEventDef& Event : Data.Events)
+	{
+		Walk(Event.Do);
+	}
+	for (const FEvsChapterDef& Chapter : Data.Chapters.Chapters)
+	{
+		for (const FEvsChapterStepDef& Step : Chapter.Steps)
+		{
+			for (const FEvsChapterLineDef& Line : Step.Scene)
+			{
+				CheckText(Line.Text);
+			}
+		}
+	}
+	TestTrue(TEXT("台詞を数多く確かめた"), Lines > 100);
+	AddInfo(FString::Printf(TEXT("台詞の行 %d。いちばん広い行 %.0f、窓の幅 %.0f"), Lines, Widest, Size.X));
 	return true;
 }
 

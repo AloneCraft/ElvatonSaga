@@ -11,6 +11,7 @@
 #include "EvsPerfRecord.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsUnitVisualizer.h"
+#include "NiagaraComponent.h"
 #include "EvsWorldActors.h"
 #include "EngineUtils.h"
 
@@ -277,6 +278,69 @@ bool FEvsMassSpatialHashTest::RunTest(const FString& Parameters)
 // ---------------- 小さな戦闘（処理のつながりの確認）----------------
 
 // 回復（仕様書 07.07・08.05）：支援役は、弱った味方へ近づいて回復し、最大の体力を超えない。待ち時間を守る。
+// 回復は 1 回ごとに四捨五入して当てる（DEC-344）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassHealRoundTest, "Evs.Mass.Sim.HealRound", EvsMassTestFlags)
+bool FEvsMassHealRoundTest::RunTest(const FString& Parameters)
+{
+	for (const TPair<float, float>& Case : { TPair<float, float>(24.6f, 65.f), TPair<float, float>(24.4f, 64.f) })
+	{
+		FEvsMassTestWorld TestWorld;
+		if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+		{
+			TestWorld.Wrapper.ForwardErrorMessages(this);
+			return false;
+		}
+		UEvsUnitSubsystem* Units = TestWorld.Units();
+		FEvsBehaviorProgram HealProgram;
+		HealProgram.Name = TEXT("test_heal_round");
+		HealProgram.Root = { 1, 3 };
+		HealProgram.Blocks = { MakeIf(1, EEvsCondition::AllyHpBelow, 100.f, { 2 }, {}), MakeAction(2, EEvsAction::HealWeakestAlly), MakeAction(3, EEvsAction::HoldPosition) };
+		TArray<FString> Errors;
+		FEvsUnitSpawnParams Params;
+		Params.Team = EEvsTeam::Ally;
+		Params.MaxHp = 100.f;
+		Params.RangeCm = 300.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.AggroCm = 2000.f;
+		Params.HealPower = Case.Key;
+		Params.HealCooldownSec = 1.f;
+		Params.BehaviorIndex = Units->RegisterBehaviorProgram(HealProgram, Errors);
+		Units->SpawnUnit(Params);
+		Params.Location = FVector(200.0, 0.0, 0.0);
+		Params.HealPower = 0.f;
+		const int32 Hurt = Units->SpawnUnit(Params);
+		Units->SetUnitHealth(Hurt, 40.f);
+		for (int32 Frame = 0; Frame < 60 * 10 && Units->HealCount == 0; ++Frame)
+		{
+			TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+		}
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		TestTrue(*FString::Printf(TEXT("回復 %.1f は四捨五入され、体力 40 → %.0f"), Case.Key, Case.Value), Units->HealCount == 1 && Units->GetUnitHealth(Hurt, Hp, MaxHp) && Hp == Case.Value);
+		Units->DespawnAllUnits();
+	}
+	return true;
+}
+
+// 1 コマでゲームの時間が進むのは 0.1 秒まで（DEC-348。Config/DefaultGame.ini の MaxUndilatedFrameTime）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassFrameCapTest, "Evs.Mass.Sim.FrameTimeCap", EvsMassTestFlags)
+bool FEvsMassFrameCapTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UWorld* World = TestWorld.Wrapper.GetTestWorld();
+	TestWorld.Wrapper.TickTestWorld(1.f);
+	TestTrue(*FString::Printf(TEXT("1 秒かかったコマでも、ゲームの時間は 0.1 秒まで（%.3f）"), World->GetDeltaSeconds()), World->GetDeltaSeconds() <= 0.1f + UE_KINDA_SMALL_NUMBER);
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	TestTrue(TEXT("ふつうのコマは縮まない"), FMath::IsNearlyEqual(World->GetDeltaSeconds(), 1.f / 60.f, 0.001f));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassHealTest, "Evs.Mass.Sim.Heal", EvsMassTestFlags)
 bool FEvsMassHealTest::RunTest(const FString& Parameters)
 {
@@ -469,7 +533,7 @@ bool FEvsMassFollowBarrierTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 支援の治療と強化（仕様書 07.08、決定記録 DEC-202）：状態異常の味方へ近づいて毒と鈍足を消し、近くの味方を強める。
+// 支援の治療と強化（仕様書 07.08、決定記録 DEC-202）：毒にかかった味方へ近づいて毒を下げ、近くの味方を強める。
 // 2 人の支援役が同じ人を同じ時に治さない・強めない。強化は攻撃を上げ、続く時間で切れる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassSupportTest, "Evs.Mass.Sim.SupportCureBuff", EvsMassTestFlags)
 bool FEvsMassSupportTest::RunTest(const FString& Parameters)
@@ -705,6 +769,115 @@ bool FEvsMassOrderHoldTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("全員が主人公の後ろにいて、左右に分かれる（後ろ %d 人・左 %d 人・右 %d 人／%d 人）"), Behind, Left, Right, Allies.Num()),
 		Behind == Allies.Num() && Left >= 2 && Right >= 2);
+	return true;
+}
+
+// 号令「守れ」（DEC-365・366）：仲間は主人公のまわりの輪（半径 3m・並びの番号 × 45°）に立ち、守りの構えの印を持つ。輪の中では攻撃しない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassGuardRingTest, "Evs.Mass.Sim.GuardRing", EvsMassTestFlags)
+bool FEvsMassGuardRingTest::RunTest(const FString& Parameters)
+{
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	// 仲間の行動は「攻撃」。号令「守れ」のときだけ、輪で守る形に変わる（攻撃は選ばれない）。
+	FEvsBehaviorProgram Program;
+	Program.Name = TEXT("test_guard_ring");
+	Program.Root = { 1 };
+	Program.Blocks = { MakeAction(1, EEvsAction::AttackNearest) };
+	TArray<FString> Errors;
+	const int32 Index = Units->RegisterBehaviorProgram(Program, Errors);
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), Index != INDEX_NONE))
+	{
+		return false;
+	}
+	Units->SetLeaderLocation(FVector(0.0, 0.0, 0.0));
+	TArray<int32> Mates;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		FEvsUnitSpawnParams Params;
+		Params.PersonId = 100 + I;
+		Params.Team = EEvsTeam::Ally;
+		Params.Location = FVector(-600.0 - I * 50.0, I * 40.0, 0.0);
+		Params.MaxHp = 100.f;
+		Params.SpeedCm = 450.f;
+		Params.RadiusCm = 40.f;
+		Params.BehaviorIndex = Index;
+		Mates.Add(Units->SpawnUnit(Params));
+	}
+	// 輪の位置にいるか（主人公から 200〜400cm、並びの番号 × 45° に ±20°）と、守りの構えの印を、全員について確かめる。
+	auto CheckRing = [&](const FVector& Center, const TCHAR* Label)
+	{
+		bool bDistOk = true;
+		bool bAngleOk = true;
+		bool bGuardOk = true;
+		for (const int32 Id : Mates)
+		{
+			FVector L = FVector::ZeroVector;
+			Units->GetUnitLocation(Id, L);
+			const FVector2D Rel(L.X - Center.X, L.Y - Center.Y);
+			const double Expected = 45.0 * Units->GetUnitFormationSlot(Id);
+			const double Actual = FMath::RadiansToDegrees(FMath::Atan2(Rel.Y, Rel.X));
+			const double Delta = FMath::Fmod(Actual - Expected + 540.0, 360.0) - 180.0;
+			bDistOk = bDistOk && Rel.Size() >= 200.0 && Rel.Size() <= 400.0;
+			bAngleOk = bAngleOk && FMath::Abs(Delta) <= 20.0;
+			bGuardOk = bGuardOk && Units->IsUnitGuarding(Id);
+		}
+		TestTrue(FString::Printf(TEXT("%s：仲間は主人公から 300cm（±100cm）の輪に立つ"), Label), bDistOk);
+		TestTrue(FString::Printf(TEXT("%s：並びの番号 × 45° の向きに立つ（±20°）"), Label), bAngleOk);
+		TestTrue(FString::Printf(TEXT("%s：4 人とも守りの構えの印を持つ"), Label), bGuardOk);
+	};
+	Units->SetPartyOrder(EEvsPartyOrder::Guard);
+	for (int32 Frame = 0; Frame < 60 * 10; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	CheckRing(FVector(0.0, 0.0, 0.0), TEXT("守れ・10 秒後"));
+
+	// 輪の中に敵を 1 体置いても、仲間は攻撃せず、輪から出ない（敵は動かない人物として置く）。
+	FVector FirstLocation = FVector::ZeroVector;
+	Units->GetUnitLocation(Mates[0], FirstLocation);
+	FEvsUnitSpawnParams EnemyParams;
+	EnemyParams.Team = EEvsTeam::Enemy;
+	EnemyParams.Location = FirstLocation + FVector(400.0, 0.0, 0.0);
+	EnemyParams.MaxHp = 100.f;
+	EnemyParams.BehaviorIndex = INDEX_NONE;
+	const int32 Enemy = Units->SpawnUnit(EnemyParams);
+	for (int32 Frame = 0; Frame < 60 * 5; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	float EnemyHp = 0.f;
+	float EnemyMaxHp = 0.f;
+	Units->GetUnitHealth(Enemy, EnemyHp, EnemyMaxHp);
+	TestEqual(TEXT("輪の仲間は、400cm の所の敵を攻撃しない（敵の体力は減らない）"), EnemyHp, EnemyMaxHp);
+	CheckRing(FVector(0.0, 0.0, 0.0), TEXT("敵がいても"));
+	Units->DespawnUnit(Enemy);
+
+	// 主人公が 500cm 動いても、輪も付いてくる。
+	Units->SetLeaderLocation(FVector(500.0, 0.0, 0.0));
+	for (int32 Frame = 0; Frame < 60 * 10; ++Frame)
+	{
+		TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	}
+	CheckRing(FVector(500.0, 0.0, 0.0), TEXT("主人公が動いた後"));
+
+	// 追従に戻すと、守りの構えの印が外れる（次の 1 コマで外れる）。
+	Units->SetPartyOrder(EEvsPartyOrder::Follow);
+	TestWorld.Wrapper.TickTestWorld(1.f / 60.f);
+	bool bAllOff = true;
+	for (const int32 Id : Mates)
+	{
+		bAllOff = bAllOff && !Units->IsUnitGuarding(Id);
+	}
+	TestTrue(TEXT("追従に戻すと、守りの構えの印が外れる"), bAllOff);
 	return true;
 }
 
@@ -1225,6 +1398,214 @@ bool FEvsMassTypeVisualTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("見た目を決めた種類は、その種類の束で 3 体"), Visualizer->GetTypedInstanceCount(9000), 3);
 		TestEqual(TEXT("決めていない種類は、陣営の束で 1 体"), Visualizer->GetInstanceCount(EEvsTeam::Enemy), 1);
 	}
+	return true;
+}
+
+// 専用のモデルを持つ敵（DEC-391）：1 体ずつモデルで描き、攻撃で動きを替え、倒れたら倒れる動きのあとで消える。読めないモデルは仮の形で描く。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassCreatureVisualTest, "Evs.Mass.Sim.CreatureVisual", EvsMassTestFlags)
+bool FEvsMassCreatureVisualTest::RunTest(const FString& Parameters)
+{
+	const FString EldaPath(TEXT("/Game/Characters/Creatures/Elda/Meshes/SK_Elda"));
+	TestEqual(TEXT("動きの場所は、モデルの場所から決まる"), EvsVisual::CreatureClipPath(EldaPath, TEXT("Walk")), FString(TEXT("/Game/Characters/Creatures/Elda/Animations/AS_Elda_Walk")));
+	TestTrue(TEXT("骨付きモデルの名前でなければ、動きの場所は空"), EvsVisual::CreatureClipPath(TEXT("/Game/Characters/Creatures/Ido/NS_Ido"), TEXT("Walk")).IsEmpty() && EvsVisual::CreatureClipPath(TEXT("SK_Elda"), TEXT("Walk")).IsEmpty());
+	TestEqual(TEXT("体に付ける炎の場所は、モデルの場所から決まる"), EvsVisual::CreatureEffectPath(TEXT("/Game/Characters/Creatures/Freya/Meshes/SK_Freya")), FString(TEXT("/Game/Characters/Creatures/Freya/NS_Freya")));
+	TestTrue(TEXT("骨付きモデルの名前でなければ、体に付ける炎の場所は空"), EvsVisual::CreatureEffectPath(TEXT("/Game/Characters/Creatures/Ido/NS_Ido")).IsEmpty());
+	FEvsMassTestWorld TestWorld;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), TestWorld.Start()))
+	{
+		TestWorld.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = TestWorld.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 AttackIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_attack_cv"), EEvsAction::AttackNearest), Errors);
+	const int32 IdleIndex = Units->RegisterBehaviorProgram(MakeSingleAction(TEXT("test_idle_cv"), EEvsAction::HoldPosition), Errors);
+	FEvsTypeVisual Elda;
+	Elda.Model = EldaPath;
+	Elda.ModelHeightM = 1.65f;
+	Elda.Scale = 2.f;
+	TestEqual(TEXT("専用のモデルの高さは、モデルの高さ × 大きさ"), Elda.HeightCm(), 330.f);
+	FEvsTypeVisual Ido;
+	Ido.Model = TEXT("/Game/Characters/Creatures/Ido/NS_Ido");
+	FEvsTypeVisual Plain;
+	Plain.Scale = 2.f;
+	TestEqual(TEXT("仮の形の高さは、1m × 大きさ"), Plain.HeightCm(), 200.f);
+	Units->SetTypeVisual(9100, Elda);
+	Units->SetTypeVisual(9101, Ido);
+	Units->SetTypeVisual(9102, Plain);
+	FEvsTypeVisual Worm;
+	Worm.Model = TEXT("/Game/Characters/Creatures/EyelessWorm/Meshes/SK_EyelessWorm");
+	Worm.ModelHeightM = 1.1f;
+	Units->SetTypeVisual(9103, Worm);
+	FEvsTypeVisual Freya;
+	Freya.Model = TEXT("/Game/Characters/Creatures/Freya/Meshes/SK_Freya");
+	Freya.ModelHeightM = 1.7f;
+	Units->SetTypeVisual(9104, Freya);
+	auto Spawn = [&](EEvsTeam Team, const FVector& At, int32 Type, int32 Behavior)
+	{
+		FEvsUnitSpawnParams Params = MakeTestUnit(Team, At, Behavior);
+		Params.TypeIndex = Type;
+		return Units->SpawnUnit(Params);
+	};
+	const int32 EldaId = Spawn(EEvsTeam::Enemy, FVector(0.0, 0.0, 0.0), 9100, AttackIndex);
+	const int32 EldaFarId = Spawn(EEvsTeam::Enemy, FVector(9000.0, 0.0, 0.0), 9100, IdleIndex);
+	const int32 IdoId = Spawn(EEvsTeam::Enemy, FVector(-9000.0, 0.0, 0.0), 9101, IdleIndex);
+	Spawn(EEvsTeam::Enemy, FVector(-9000.0, 4000.0, 0.0), 9102, IdleIndex);
+	const int32 WormId = Spawn(EEvsTeam::Enemy, FVector(-9000.0, 9000.0, 0.0), 9103, IdleIndex);
+	const int32 FreyaId = Spawn(EEvsTeam::Enemy, FVector(-9000.0, -9000.0, 0.0), 9104, IdleIndex);
+	auto Step = [&](int32 Frames) { for (int32 I = 0; I < Frames; ++I) { TestWorld.Wrapper.TickTestWorld(1.f / 60.f); } };
+	Step(5);
+	const AEvsUnitVisualizer* Visualizer = nullptr;
+	for (TActorIterator<AEvsUnitVisualizer> It(TestWorld.Wrapper.GetTestWorld()); It; ++It)
+	{
+		Visualizer = *It;
+	}
+	if (!UEvsUnitSubsystem::ShouldShowVisuals())
+	{
+		AddInfo(TEXT("この起動では見た目を作らない。モデルの数は確かめない"));
+		return true;
+	}
+	if (!TestNotNull(TEXT("見た目の部品がある"), Visualizer))
+	{
+		return false;
+	}
+	TestEqual(TEXT("エルダは 2 体ともモデルで描く"), Visualizer->GetCreatureCount(9100), 2);
+	TestEqual(TEXT("イドは煙のモデルで描く"), Visualizer->GetCreatureCount(9101), 1);
+	const FEvsCreatureBody* FreyaBody = Visualizer->FindCreature(FreyaId);
+	if (TestTrue(TEXT("フレイヤは、骨付きの顔に炎が付く"), FreyaBody && FreyaBody->Component && FreyaBody->Effect && FreyaBody->Effect != FreyaBody->Component))
+	{
+		TestTrue(TEXT("炎は顔の骨に付いている"), FreyaBody->Effect->GetAttachParent() == FreyaBody->Component && FreyaBody->Effect->GetAttachSocketName() == FName(TEXT("body")));
+		TestTrue(TEXT("待機の間、炎の原点は顔のモデルの原点の近くにある"), FVector::Dist(FreyaBody->Effect->GetComponentLocation(), FreyaBody->Component->GetComponentLocation()) < 25.0);
+	}
+	const FEvsCreatureBody* PlainBody = Visualizer->FindCreature(WormId);
+	TestTrue(TEXT("炎の無いモデルには、何も付かない"), PlainBody && !PlainBody->Effect);
+	TestTrue(TEXT("モデルで描く種類は、仮の形を重ねない"), Visualizer->GetTypedInstanceCount(9100) == 0 && Visualizer->GetTypedInstanceCount(9101) == 0);
+	TestEqual(TEXT("モデルの無い種類は、いままでどおり仮の形"), Visualizer->GetTypedInstanceCount(9102), 1);
+	auto Playing = [&](int32 UnitId) { const FEvsCreatureBody* Body = Visualizer->FindCreature(UnitId); return Body && Body->Playing ? Body->Playing->GetName() : FString(); };
+	TestEqual(TEXT("止まっている間は待機の動き"), Playing(EldaFarId), FString(TEXT("AS_Elda_Idle")));
+	// 攻撃を受けると食らいの動きになり、終わると待機へ戻る。毒では動かない。イド（煙）は、後ろへ押されて戻る。
+	auto Hit = [&](int32 UnitId)
+	{
+		FEvsDamageRequest Request;
+		TestTrue(TEXT("実体を引ける"), Units->GetUnitEntityHandle(UnitId, Request.Target));
+		Request.Input.Attack = 1.f;
+		Request.bFixedDamage = true;
+		Units->DamageRequests.Add(Request);
+	};
+	auto HurtStart = [&](int32 UnitId) { const FEvsCreatureBody* Body = Visualizer->FindCreature(UnitId); return Body ? Body->HurtStart : 0.0; };
+	const double NeverHurt = HurtStart(WormId);
+	TestTrue(TEXT("毒を付けられる"), Units->AddUnitStatus(WormId, EEvsStatusKind::Poison, 1.f, 2.f));
+	Step(1);
+	for (int32 I = 1; I <= 9; ++I)
+	{
+		Units->SetUnitLocation(WormId, FVector(-9000.0 + I * 100.0, 9000.0, 0.0));
+		Step(1);
+	}
+	Step(3);
+	float WormHp = 0.f;
+	float WormMaxHp = 0.f;
+	Units->GetUnitHealth(WormId, WormHp, WormMaxHp);
+	TestTrue(TEXT("歩くと、毒で体力が減っている"), WormHp < WormMaxHp);
+	TestEqual(TEXT("毒の被害では、食らいの動きにならない"), HurtStart(WormId), NeverHurt);
+	Units->CureUnitPoison(WormId, 100);
+	Units->SetUnitDamageTakenScale(WormId, 0.f);
+	Hit(WormId);
+	Step(3);
+	TestEqual(TEXT("被害が 0 なら、食らいの動きにならない"), HurtStart(WormId), NeverHurt);
+	Units->SetUnitDamageTakenScale(WormId, 1.f);
+	Hit(WormId);
+	Hit(EldaFarId);
+	Hit(IdoId);
+	const double IdoRest = Visualizer->FindCreature(IdoId)->Component->GetComponentLocation().X;
+	Step(3);
+	TestEqual(TEXT("攻撃を受けると、食らいの動きになる"), Playing(WormId), FString(TEXT("AS_EyelessWorm_Hurt")));
+	TestEqual(TEXT("エルダも、食らいの動きになる"), Playing(EldaFarId), FString(TEXT("AS_Elda_Hurt")));
+	Step(1);
+	TestTrue(TEXT("イドは、攻撃を受けると後ろへ押される"), Visualizer->FindCreature(IdoId)->Component->GetComponentLocation().X < IdoRest - 15.0);
+	const double FirstHurt = HurtStart(WormId);
+	Hit(WormId);
+	Step(3);
+	TestEqual(TEXT("食らいの途中で当たっても、始めから流し直さない"), HurtStart(WormId), FirstHurt);
+	Step(60);
+	TestEqual(TEXT("食らいが終わると、待機へ戻る"), Playing(WormId), FString(TEXT("AS_EyelessWorm_Idle")));
+	TestTrue(TEXT("イドも、元の場所へ戻る"), FMath::Abs(Visualizer->FindCreature(IdoId)->Component->GetComponentLocation().X - IdoRest) < 1.0);
+	// 相手をすぐそばに出すと、攻撃の動きになる。
+	FEvsUnitSpawnParams Dummy = MakeTestUnit(EEvsTeam::Ally, FVector(100.0, 0.0, 0.0), IdleIndex);
+	Dummy.MaxHp = 1.0e6f;
+	Units->SpawnUnit(Dummy);
+	bool bAttacked = false;
+	for (int32 I = 0; I < 180 && !bAttacked; ++I)
+	{
+		Step(1);
+		bAttacked = Playing(EldaId) == TEXT("AS_Elda_Attack");
+	}
+	TestTrue(TEXT("攻撃を出すと、攻撃の動きになる"), bAttacked);
+	TestEqual(TEXT("離れたもう 1 体は待機のまま"), Playing(EldaFarId), FString(TEXT("AS_Elda_Idle")));
+	// 攻撃と食らいの前後：攻撃を出した直後は中断しない。当たる瞬間を過ぎれば食らいになる。次の攻撃は食らいより優先する。
+	const int32 BiterId = Spawn(EEvsTeam::Enemy, FVector(-30000.0, 0.0, 0.0), 9103, AttackIndex);
+	FEvsUnitSpawnParams Prey = MakeTestUnit(EEvsTeam::Ally, FVector(-29900.0, 0.0, 0.0), IdleIndex);
+	Prey.MaxHp = 1.0e6f;
+	Units->SpawnUnit(Prey);
+	Step(2);
+	auto NextAttack = [&]()
+	{
+		const FEvsCreatureBody* Before = Visualizer->FindCreature(BiterId);
+		const double Old = Before ? Before->AttackStart : 0.0;
+		for (int32 I = 1; I <= 300; ++I)
+		{
+			Step(1);
+			const FEvsCreatureBody* Body = Visualizer->FindCreature(BiterId);
+			if (Body && Body->AttackStart > Old)
+			{
+				return I;
+			}
+		}
+		return 0;
+	};
+	NextAttack();
+	TestEqual(TEXT("ワームも攻撃の動きになる"), Playing(BiterId), FString(TEXT("AS_EyelessWorm_Attack")));
+	Hit(BiterId);
+	Step(3);
+	TestEqual(TEXT("攻撃を出した直後に当たっても、攻撃を続ける"), Playing(BiterId), FString(TEXT("AS_EyelessWorm_Attack")));
+	const int32 Interval = NextAttack();
+	if (TestTrue(FString::Printf(TEXT("次の攻撃まで間がある（%d こま）"), Interval), Interval > 30))
+	{
+		// 3 こま進めた後から数えたので、攻撃の間隔は Interval + 3。次の攻撃の少し前に当てる。
+		Step(Interval - 3);
+		Hit(BiterId);
+		Step(2);
+		TestEqual(TEXT("攻撃の合間に当たると、食らいの動きになる"), Playing(BiterId), FString(TEXT("AS_EyelessWorm_Hurt")));
+		TestTrue(TEXT("すぐ次の攻撃が来る"), NextAttack() < 15);
+		TestEqual(TEXT("食らいの途中でも、次の攻撃を流す"), Playing(BiterId), FString(TEXT("AS_EyelessWorm_Attack")));
+		Step(18);
+		Hit(BiterId);
+		Step(2);
+		TestEqual(TEXT("当たる瞬間を過ぎた後に当たると、食らいの動きになる"), Playing(BiterId), FString(TEXT("AS_EyelessWorm_Hurt")));
+	}
+	// 片付けた人物は、倒れる動きを流さず、すぐ消える。
+	Units->DespawnUnit(EldaFarId);
+	Step(2);
+	TestTrue(TEXT("片付けた人物はすぐ消える"), Visualizer->GetCreatureCount(9100) == 1 && Visualizer->GetCreatureCount(9100, true) == 0);
+	// 種類 9100・9101 はゲームのデータに無いので、報酬の警告が 1 回ずつ出る。
+	AddExpectedMessage(TEXT("がマスターデータにありません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2, false);
+	// 倒れた人物は、倒れる動きの間だけ残り、そのあと消える。
+	for (const int32 Id : { EldaId, IdoId })
+	{
+		FEvsDamageRequest Kill;
+		TestTrue(TEXT("実体を引ける"), Units->GetUnitEntityHandle(Id, Kill.Target));
+		Kill.Input.Attack = 1.0e7f;
+		Kill.bFixedDamage = true;
+		Kill.AttackerAgility = -1.f;
+		Units->DamageRequests.Add(Kill);
+	}
+	Step(3);
+	TestTrue(TEXT("倒れた直後は、倒れる動きのまま残る"), Visualizer->GetCreatureCount(9100, true) == 1 && Visualizer->GetCreatureCount(9101, true) == 1 && Visualizer->GetCreatureCount(9100) == 0);
+	Step(200);
+	TestTrue(TEXT("倒れる動きが終わると消える"), Visualizer->GetCreatureCount(9100, true) == 0 && Visualizer->GetCreatureCount(9101, true) == 0);
 	return true;
 }
 
@@ -1881,7 +2262,7 @@ bool FEvsMassEvadeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// デスアイの即死（説明書の伝承 0 章の (2)）：目が光って 2 秒後に、その時の正面 10m の相手が即死する。
+// デスゲイズの即死（説明書の伝承 0 章の (2)）：目が光って 2 秒後に、その時の正面 10m の相手が即死する。
 // 前ぶれの間に正面から外れれば当たらない。防ぐ確率 = 速さ ÷ 400（上限 0.6）。無敵の相手には効かない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMassDeathGazeTest, "Evs.Mass.Sim.DeathGaze", EvsMassTestFlags)
 bool FEvsMassDeathGazeTest::RunTest(const FString& Parameters)
@@ -2527,7 +2908,7 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("2m 以内に近づくと、本体が出る"), Units->IsUnitRevealed(WormId));
 	}
 
-	// ---- 動かない（トリフィド）----
+	// ---- 動かない（トリフィード）----
 	{
 		auto Run = [&](bool bStationary, FVector& OutAt, float& OutAllyHp)
 		{
@@ -2554,7 +2935,7 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("動かない敵は、近くへ来た者だけを攻撃する"), AllyHp < 100000.f);
 	}
 
-	// ---- 動いている者だけを狙う（ビッグマウス：止まっている相手に気づく距離が半分）----
+	// ---- 動いている者だけを狙う（ヒュージマウス：止まっている相手に気づく距離が半分）----
 	{
 		auto Run = [&](float StillScale, bool bAllyMoves)
 		{
@@ -2574,11 +2955,11 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 			return PosOf(MouseId).X;
 		};
 		TestTrue(TEXT("対照：ふつうの敵は、止まっている 20m 先の相手にも気づいて歩く"), Run(1.f, false) > 100.f);
-		TestTrue(TEXT("ビッグマウスは、止まっている 20m 先の相手に気づかない"), Run(0.5f, false) < 20.f);
-		TestTrue(TEXT("ビッグマウスは、動いている 20m 先の相手には気づいて歩く"), Run(0.5f, true) > 100.f);
+		TestTrue(TEXT("ヒュージマウスは、止まっている 20m 先の相手に気づかない"), Run(0.5f, false) < 20.f);
+		TestTrue(TEXT("ヒュージマウスは、動いている 20m 先の相手には気づいて歩く"), Run(0.5f, true) > 100.f);
 	}
 
-	// ---- 持ち場から離れない（ガールデン：追う距離の上限 20m）----
+	// ---- 持ち場から離れない（ガーディアン：追う距離の上限 20m）----
 	{
 		auto Run = [&](float LeashCm, float& OutMaxX, float& OutReturnX)
 		{
@@ -2607,8 +2988,8 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		Run(0.f, MaxX, ReturnX);
 		TestTrue(TEXT("対照：上限の無い敵は、30m 先の相手を追う"), MaxX > 300.f);
 		const float InsideX = Run(2000.f, MaxX, ReturnX);
-		TestTrue(TEXT("ガールデンは、持ち場から 30m 先の相手を追わない"), MaxX < 20.f);
-		TestTrue(TEXT("ガールデンは、持ち場から 15m の相手は追う"), InsideX > 900.f);
+		TestTrue(TEXT("ガーディアンは、持ち場から 30m 先の相手を追わない"), MaxX < 20.f);
+		TestTrue(TEXT("ガーディアンは、持ち場から 15m の相手は追う"), InsideX > 900.f);
 		TestTrue(TEXT("相手が上限の外へ出たら、追うのをやめて持ち場へ戻る"), ReturnX < 400.f);
 	}
 
@@ -2632,7 +3013,7 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("気づく距離の外へ逃げた相手を、長く追う（長く追う敵 X=%.0f、ふつうの敵 X=%.0f）"), KeepX, ControlX), KeepX > ControlX + 300.0);
 	}
 
-	// ---- 守りを半分だけ効かせる（アイアンフィスト）----
+	// ---- 守りを半分だけ効かせる（アイアンナックル）----
 	{
 		auto DamageWith = [&](float DefenseScale)
 		{
@@ -2653,10 +3034,10 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		const float Pierce = DamageWith(0.5f);
 		TestTrue(FString::Printf(TEXT("守り 100 の相手に、ふつうの攻撃は当たる（被害 %.0f）"), Plain), Plain > 0.f);
 		// 被害 = 攻撃 × 100 ÷ (100 + 守り)。守りが 100 なら 50、50 なら 66.7（ゆらぎは同じ）。
-		TestTrue(FString::Printf(TEXT("アイアンフィストは、守りの半分しか効かず、被害が約 1.33 倍になる（%.0f → %.0f）"), Plain, Pierce), Plain > 0.f && Pierce / Plain > 1.28f && Pierce / Plain < 1.38f);
+		TestTrue(FString::Printf(TEXT("アイアンナックルは、守りの半分しか効かず、被害が約 1.33 倍になる（%.0f → %.0f）"), Plain, Pierce), Plain > 0.f && Pierce / Plain > 1.28f && Pierce / Plain < 1.38f);
 	}
 
-	// ---- 後ろからの攻撃で被害が増える（ロックマン）----
+	// ---- 後ろからの攻撃で被害が増える（ロックヒューマノイド）----
 	{
 		auto DamageFrom = [&](bool bDecoyInFront, float BackScale)
 		{
@@ -2668,7 +3049,7 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 			const int32 AttackerId = Units->SpawnUnit(MakeAlly(FVector(-300.0, 0.0, 0.0)));
 			if (bDecoyInFront)
 			{
-				Units->SpawnUnit(MakeAlly(FVector(200.0, 0.0, 0.0)));	// ロックマンが狙う（向く）相手。攻撃する人は、その反対側
+				Units->SpawnUnit(MakeAlly(FVector(200.0, 0.0, 0.0)));	// ロックヒューマノイドが狙う（向く）相手。攻撃する人は、その反対側
 			}
 			Tick(40);	// 狙う相手が決まる
 			Units->DamageRandom = FRandomStream(5);
@@ -2682,10 +3063,10 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		const float Back = DamageFrom(true, 1.5f);		// 別の相手を向いていて、攻撃した人は背中側
 		const float BackPlain = DamageFrom(true, 1.f);	// 対照：ふつうの敵は、背中側からでも変わらない
 		TestTrue(FString::Printf(TEXT("向き合った攻撃は、ふつうの被害（%.0f）"), Front), Front > 0.f && FMath::IsNearlyEqual(Front, BackPlain, 1.f));
-		TestTrue(FString::Printf(TEXT("ロックマンは、背中側からの攻撃で被害が 1.5 倍になる（%.0f → %.0f）"), Front, Back), Front > 0.f && Back / Front > 1.45f && Back / Front < 1.55f);
+		TestTrue(FString::Printf(TEXT("ロックヒューマノイドは、背中側からの攻撃で被害が 1.5 倍になる（%.0f → %.0f）"), Front, Back), Front > 0.f && Back / Front > 1.45f && Back / Front < 1.55f);
 	}
 
-	// ---- 離れた所へ届く音の攻撃（ボーンヘッド 8m）----
+	// ---- 離れた所へ届く音の攻撃（スカルヘッド 8m）----
 	{
 		auto Run = [&](bool bSonic, bool& bSawProjectile, float& OutX)
 		{
@@ -2711,7 +3092,7 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		Run(false, bArrow, X);
 		TestTrue(TEXT("対照：届く距離 8m のふつうの敵は、弾（矢）を飛ばし、近づかれたら下がる"), bArrow && X < -50.f);
 		const bool bHurt = Run(true, bArrow, X);
-		TestTrue(TEXT("ボーンヘッドの音の攻撃は、その場で相手に届く"), bHurt);
+		TestTrue(TEXT("スカルヘッドの音の攻撃は、その場で相手に届く"), bHurt);
 		TestFalse(TEXT("音の攻撃は、弾を飛ばさない"), bArrow);
 		TestTrue(TEXT("音の攻撃の敵は、近づかれても下がらない"), FMath::Abs(X) < 50.f);
 		// 8m 先でも届く。
@@ -2725,7 +3106,7 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("音の攻撃は、6.7m 先の相手にも届く"), HpOf(FarAlly) < 100000.f);
 	}
 
-	// ---- 魔法を唱え始める距離（フレイア 6m）と、魔法を唱える敵（ロック）----
+	// ---- 魔法を唱え始める距離（フレイヤ 6m）と、魔法を唱える敵（ロック）----
 	{
 		auto FirstCastGapCm = [&](float StartCm, int32& OutCasts)
 		{
@@ -2760,8 +3141,8 @@ bool FEvsMassMonsterTraitsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("ロック：魔法を持つ敵は、フレアを唱える"), Casts > 0);
 		TestTrue(FString::Printf(TEXT("対照：距離の指定が無い敵は、遠くから唱える（%.0f cm）"), ControlGap), ControlGap > 800.f);
 		const float Gap = FirstCastGapCm(600.f, Casts);
-		TestTrue(TEXT("フレイア：近づいてから、魔法を唱える"), Casts > 0);
-		TestTrue(FString::Printf(TEXT("フレイアは、6m まで近づくまで唱えない（最初に唱えた距離 %.0f cm）"), Gap), Gap > 0.f && Gap <= 620.f);
+		TestTrue(TEXT("フレイヤ：近づいてから、魔法を唱える"), Casts > 0);
+		TestTrue(FString::Printf(TEXT("フレイヤは、6m まで近づくまで唱えない（最初に唱えた距離 %.0f cm）"), Gap), Gap > 0.f && Gap <= 620.f);
 	}
 
 	Units->DespawnAllUnits();

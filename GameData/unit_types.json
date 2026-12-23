@@ -414,7 +414,7 @@
     },
     {
       "id": "mon_001",
-      "name": "アイレスワーム",
+      "name": "アイレスウォーム",
       "team": "Enemy",
       "maxHp": 400,
       "attack": 30,
@@ -446,7 +446,7 @@
     },
     {
       "id": "mon_002",
-      "name": "ラドック",
+      "name": "ラドッグ",
       "team": "Enemy",
       "maxHp": 500,
       "attack": 48,
@@ -480,7 +480,7 @@
     },
     {
       "id": "mon_003",
-      "name": "アッピルダ",
+      "name": "アッピルッダ",
       "team": "Enemy",
       "maxHp": 500,
       "attack": 32,
@@ -512,7 +512,7 @@
     },
     {
       "id": "mon_004",
-      "name": "メタフロッグ",
+      "name": "メタルフロッグ",
       "team": "Enemy",
       "maxHp": 500,
       "attack": 67,
@@ -544,7 +544,7 @@
     },
     {
       "id": "mon_005",
-      "name": "ゴソ",
+      "name": "ゴソゴソ",
       "team": "Enemy",
       "maxHp": 600,
       "attack": 36,
@@ -576,7 +576,7 @@
     },
     {
       "id": "mon_006",
-      "name": "スコーピオン",
+      "name": "スコルピオン",
       "team": "Enemy",
       "maxHp": 1000,
       "attack": 48,
@@ -608,7 +608,7 @@
     },
     {
       "id": "mon_007",
-      "name": "ファイアアーマン",
+      "name": "ファイアーマン",
       "team": "Enemy",
       "maxHp": 450,
       "attack": 45,
@@ -640,7 +640,7 @@
     },
     {
       "id": "mon_008",
-      "name": "ブパ",
+      "name": "プパ",
       "team": "Enemy",
       "maxHp": 1000,
       "attack": 65,
@@ -672,7 +672,7 @@
     },
     {
       "id": "mon_009",
-      "name": "ゴレム",
+      "name": "ゴーレム",
       "team": "Enemy",
       "maxHp": 1100,
       "attack": 50,
@@ -704,7 +704,7 @@
     },
     {
       "id": "mon_010",
-      "name": "トリフィド",
+      "name": "トリフィード",
       "team": "Enemy",
       "maxHp": 700,
       "attack": 52,
@@ -806,7 +806,7 @@
     },
     {
       "id": "mon_013",
-      "name": "シープヘッド",
+      "name": "シープヘッダ",
       "team": "Enemy",
       "maxHp": 1900,
       "attack": 115,
@@ -839,7 +839,7 @@
     },
     {
       "id": "mon_014",
-      "name": "フットビスト",
+      "name": "フットビースト",
       "team": "Enemy",
       "maxHp": 700,
       "attack": 45,
@@ -871,7 +871,7 @@
     },
     {
       "id": "mon_015",
-      "name": "スウィムキラー",
+      "name": "スイムキラー",
       "team": "Enemy",
       "maxHp": 600,
       "attack": 60,
@@ -903,7 +903,7 @@
     },
     {
       "id": "mon_016",
-      "name": "オクトクルース",
+      "name": "オクトクルス",
       "team": "Enemy",
       "maxHp": 1000,
       "attack": 80,
@@ -967,7 +967,7 @@
     },
     {
       "id": "mon_018",
-      "name": "イビルシェル",
+      "name": "エビルシェル",
       "team": "Enemy",
       "maxHp": 800,
       "attack": 80,
@@ -1027,12 +1027,13 @@
         "a": 1.0
       },
       "visualScale": 1.0,
+      "particleBeam": true,
       "visualModel": "/Game/Characters/Creatures/Elemental/Meshes/SK_Elemental",
-      "visualModelHeightM": 1.69
+      "visualModelHeightM": 1.79
     },
     {
       "id": "mon_020",
-      "name": "バットキング",
+      "name": "ジャイアントバット",
       "team": "Enemy",
       "maxHp": 1400,
       "attack": 80,
@@ -1064,7 +1065,7 @@
     },
     {
       "id": "mon_021",
-      "name": "メーバ",
+      "name": "アメーバ",
       "team": "Enemy",
       "maxHp": 800,
       "attack": 50,
@@ -1129,7 +1130,7 @@
     },
     {
       "id": "mon_023",
-      "name": "ハンドラ",
+      "name": "ハンドラー",
       "team": "Enemy",
       "maxHp": 1250,
       "attack": 80,
@@ -1162,7 +1163,7 @@
     },
     {
       "id": "mon_024",
-      "name": "メタスライム",
+      "name": "メタルスライム",
       "team": "Enemy",
       "maxHp": 1400,
       "attack": 85,
@@ -1194,7 +1195,7 @@
     },
     {
       "id": "mon_025",
-      "name": "ヌト",
+      "name": "ヌトヌト",
       "team": "Enemy",
       "maxHp": 700,
       "attack": 70,
@@ -1260,7 +1261,7 @@
     },
     {
       "id": "mon_027",
-      "name": "ゲト",
+      "name": "ゲトゲト",
       "team": "Enemy",
       "maxHp": 800,
       "attack": 72,
@@ -1292,7 +1293,7 @@
     },
     {
       "id": "mon_028",
-      "name": "フレイア",
+      "name": "フレイヤ",
       "team": "Enemy",
       "maxHp": 1000,
       "attack": 70,
@@ -1328,7 +1329,7 @@
     },
     {
       "id": "mon_029",
-      "name": "デスアーント",
+      "name": "デスアント",
       "team": "Enemy",
       "maxHp": 900,
       "attack": 80,
@@ -1360,7 +1361,7 @@
     },
     {
       "id": "mon_030",
-      "name": "ビッグマウス",
+      "name": "ヒュージマウス",
       "team": "Enemy",
       "maxHp": 1800,
       "attack": 90,
@@ -1459,7 +1460,7 @@
     },
     {
       "id": "mon_033",
-      "name": "モルタロ",
+      "name": "ミツクビリュウ",
       "team": "Enemy",
       "maxHp": 1600,
       "attack": 82,
@@ -1526,7 +1527,7 @@
     },
     {
       "id": "mon_035",
-      "name": "アナコンダル",
+      "name": "アナコンダ",
       "team": "Enemy",
       "maxHp": 1200,
       "attack": 85,
@@ -1558,7 +1559,7 @@
     },
     {
       "id": "mon_036",
-      "name": "イルガルーン",
+      "name": "イルガルン",
       "team": "Enemy",
       "maxHp": 1400,
       "attack": 90,
@@ -1626,7 +1627,7 @@
     },
     {
       "id": "mon_038",
-      "name": "ハイドゴート",
+      "name": "ハイドゴースト",
       "team": "Enemy",
       "maxHp": 1400,
       "attack": 85,
@@ -1722,7 +1723,7 @@
     },
     {
       "id": "mon_041",
-      "name": "サラマンダ",
+      "name": "サラマンダー",
       "team": "Enemy",
       "maxHp": 1800,
       "attack": 100,
@@ -1755,7 +1756,7 @@
     },
     {
       "id": "mon_042",
-      "name": "グーパ",
+      "name": "グーパー",
       "team": "Enemy",
       "maxHp": 1000,
       "attack": 88,
@@ -1788,7 +1789,7 @@
     },
     {
       "id": "mon_043",
-      "name": "ブラハレット",
+      "name": "ブラックハレット",
       "team": "Enemy",
       "maxHp": 1550,
       "attack": 90,
@@ -1821,7 +1822,7 @@
     },
     {
       "id": "mon_044",
-      "name": "アンモン",
+      "name": "アンモナイト",
       "team": "Enemy",
       "maxHp": 1900,
       "attack": 110,
@@ -1853,7 +1854,7 @@
     },
     {
       "id": "mon_045",
-      "name": "ペタ",
+      "name": "ペタペタ",
       "team": "Enemy",
       "maxHp": 2000,
       "attack": 110,
@@ -1918,7 +1919,7 @@
     },
     {
       "id": "mon_047",
-      "name": "ビッグビー",
+      "name": "ビッグホーネット",
       "team": "Enemy",
       "maxHp": 1750,
       "attack": 125,
@@ -1951,7 +1952,7 @@
     },
     {
       "id": "mon_048",
-      "name": "カメン",
+      "name": "仮面",
       "team": "Enemy",
       "maxHp": 1800,
       "attack": 110,
@@ -1984,7 +1985,7 @@
     },
     {
       "id": "mon_049",
-      "name": "ロックマン",
+      "name": "ロックヒューマノイド",
       "team": "Enemy",
       "maxHp": 2500,
       "attack": 125,
@@ -2018,7 +2019,7 @@
     },
     {
       "id": "mon_050",
-      "name": "アクアピート",
+      "name": "アクアピード",
       "team": "Enemy",
       "maxHp": 1850,
       "attack": 90,
@@ -2085,7 +2086,7 @@
     },
     {
       "id": "mon_052",
-      "name": "グリュフォン",
+      "name": "グリフォン",
       "team": "Enemy",
       "maxHp": 2300,
       "attack": 125,
@@ -2117,7 +2118,7 @@
     },
     {
       "id": "mon_053",
-      "name": "シーモン",
+      "name": "シーモンスター",
       "team": "Enemy",
       "maxHp": 2000,
       "attack": 130,
@@ -2149,7 +2150,7 @@
     },
     {
       "id": "mon_054",
-      "name": "パプル",
+      "name": "バブル",
       "team": "Enemy",
       "maxHp": 1900,
       "attack": 120,
@@ -2181,7 +2182,7 @@
     },
     {
       "id": "mon_055",
-      "name": "ハンマーヘッド",
+      "name": "ヘッドハンマー",
       "team": "Enemy",
       "maxHp": 1850,
       "attack": 110,
@@ -2214,7 +2215,7 @@
     },
     {
       "id": "mon_056",
-      "name": "ブラックアイ",
+      "name": "ダークアイ",
       "team": "Enemy",
       "maxHp": 2150,
       "attack": 125,
@@ -2246,7 +2247,7 @@
     },
     {
       "id": "mon_057",
-      "name": "ビトル",
+      "name": "ビートル",
       "team": "Enemy",
       "maxHp": 1850,
       "attack": 118,
@@ -2278,7 +2279,7 @@
     },
     {
       "id": "mon_058",
-      "name": "キングビトル",
+      "name": "キングビートル",
       "team": "Enemy",
       "maxHp": 2050,
       "attack": 121,
@@ -2311,7 +2312,7 @@
     },
     {
       "id": "mon_059",
-      "name": "デスメイル",
+      "name": "デスアーマー",
       "team": "Enemy",
       "maxHp": 2100,
       "attack": 123,
@@ -2344,7 +2345,7 @@
     },
     {
       "id": "mon_060",
-      "name": "インレスピータ",
+      "name": "インレスブレイン",
       "team": "Enemy",
       "maxHp": 2000,
       "attack": 125,
@@ -2410,7 +2411,7 @@
     },
     {
       "id": "mon_062",
-      "name": "ゴア",
+      "name": "ゴアゴア",
       "team": "Enemy",
       "maxHp": 1800,
       "attack": 105,
@@ -2442,7 +2443,7 @@
     },
     {
       "id": "mon_063",
-      "name": "ケーブワム",
+      "name": "ケーブワーム",
       "team": "Enemy",
       "maxHp": 1111,
       "attack": 110,
@@ -2474,7 +2475,7 @@
     },
     {
       "id": "mon_064",
-      "name": "ラッドホーン",
+      "name": "ラットホーン",
       "team": "Enemy",
       "maxHp": 1900,
       "attack": 113,
@@ -2507,7 +2508,7 @@
     },
     {
       "id": "mon_065",
-      "name": "ケーブフライ",
+      "name": "ケーブモス",
       "team": "Enemy",
       "maxHp": 2222,
       "attack": 120,
@@ -2539,7 +2540,7 @@
     },
     {
       "id": "mon_066",
-      "name": "ダークマスター",
+      "name": "ブラックマスター",
       "team": "Enemy",
       "maxHp": 1650,
       "attack": 120,
@@ -2571,7 +2572,7 @@
     },
     {
       "id": "mon_067",
-      "name": "トリフィドG",
+      "name": "ドリフィドグレート",
       "team": "Enemy",
       "maxHp": 2100,
       "attack": 133,
@@ -2604,7 +2605,7 @@
     },
     {
       "id": "mon_068",
-      "name": "デスナイト",
+      "name": "スカルナイト",
       "team": "Enemy",
       "maxHp": 2100,
       "attack": 138,
@@ -2637,7 +2638,7 @@
     },
     {
       "id": "mon_069",
-      "name": "ラッドマウス",
+      "name": "ラットマウス",
       "team": "Enemy",
       "maxHp": 1900,
       "attack": 130,
@@ -2669,7 +2670,7 @@
     },
     {
       "id": "mon_070",
-      "name": "クローン",
+      "name": "ホムンクルス",
       "team": "Enemy",
       "maxHp": 1830,
       "attack": 128,
@@ -2702,7 +2703,7 @@
     },
     {
       "id": "mon_071",
-      "name": "ボール",
+      "name": "ボールズ",
       "team": "Enemy",
       "maxHp": 1850,
       "attack": 125,
@@ -2734,7 +2735,7 @@
     },
     {
       "id": "mon_072",
-      "name": "ケムタ",
+      "name": "ケムタスパイダー",
       "team": "Enemy",
       "maxHp": 2050,
       "attack": 140,
@@ -2766,7 +2767,7 @@
     },
     {
       "id": "mon_073",
-      "name": "デスアイ",
+      "name": "デスゲイズ",
       "team": "Enemy",
       "maxHp": 2150,
       "attack": 155,
@@ -2801,7 +2802,7 @@
     },
     {
       "id": "mon_074",
-      "name": "ハンドアイ",
+      "name": "ハンドゲイズ",
       "team": "Enemy",
       "maxHp": 2000,
       "attack": 135,
@@ -2834,7 +2835,7 @@
     },
     {
       "id": "mon_075",
-      "name": "デスレディ",
+      "name": "デスガール",
       "team": "Enemy",
       "maxHp": 2100,
       "attack": 120,
@@ -2866,7 +2867,7 @@
     },
     {
       "id": "mon_076",
-      "name": "ピクセル",
+      "name": "アンデッドナイト",
       "team": "Enemy",
       "maxHp": 2600,
       "attack": 170,
@@ -2900,7 +2901,7 @@
     },
     {
       "id": "mon_077",
-      "name": "ボーンヘッド",
+      "name": "スカルヘッド",
       "team": "Enemy",
       "maxHp": 2200,
       "attack": 145,
@@ -2934,7 +2935,7 @@
     },
     {
       "id": "mon_078",
-      "name": "トラコン",
+      "name": "ドラゴン",
       "team": "Enemy",
       "maxHp": 2200,
       "attack": 140,
@@ -2966,7 +2967,7 @@
     },
     {
       "id": "mon_079",
-      "name": "ズダルード",
+      "name": "ズタルード",
       "team": "Enemy",
       "maxHp": 2350,
       "attack": 180,
@@ -2999,7 +3000,7 @@
     },
     {
       "id": "mon_080",
-      "name": "ガグラム",
+      "name": "ガーゴイル",
       "team": "Enemy",
       "maxHp": 2200,
       "attack": 140,
@@ -3031,7 +3032,7 @@
     },
     {
       "id": "mon_081",
-      "name": "アイアンフィスト",
+      "name": "アイアンナックル",
       "team": "Enemy",
       "maxHp": 2300,
       "attack": 180,
@@ -3065,7 +3066,7 @@
     },
     {
       "id": "mon_082",
-      "name": "ナイトゴート",
+      "name": "ナイトゴースト",
       "team": "Enemy",
       "maxHp": 2100,
       "attack": 140,
@@ -3097,7 +3098,7 @@
     },
     {
       "id": "mon_083",
-      "name": "ガールデン",
+      "name": "ガーディアン",
       "team": "Enemy",
       "maxHp": 2400,
       "attack": 150,
@@ -3131,7 +3132,7 @@
     },
     {
       "id": "mon_084",
-      "name": "ウルブィ",
+      "name": "ウルフィー",
       "team": "Enemy",
       "maxHp": 2350,
       "attack": 175,
@@ -3172,7 +3173,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.61,
+      "radiusM": 1.83,
       "aggroM": 35,
       "expReward": 200,
       "goldReward": 5800,
@@ -3189,7 +3190,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.53,
+      "visualScale": 4.59,
       "visualModel": "/Game/Characters/Creatures/Ido/NS_Ido",
       "visualModelHeightM": 1.75
     },
@@ -3232,8 +3233,8 @@
       "attack": 250,
       "defense": 255,
       "agility": 255,
-      "rangeM": 1.4,
-      "intervalSec": 1.3,
+      "rangeM": 6.0,
+      "intervalSec": 6.0,
       "speedM": 3.8,
       "radiusM": 0.72,
       "aggroM": 35,
@@ -3253,7 +3254,11 @@
         "a": 1.0
       },
       "visualScale": 1.0,
-      "damageTakenScale": 0,
+      "damageTakenScale": 0.05,
+      "unkillable": true,
+      "statusImmune": true,
+      "chargeSec": 2.0,
+      "hitMaxHpRatio": 0.9,
       "visualModel": "/Game/Characters/Creatures/LagonShadow1/Meshes/SK_LagonShadow1",
       "visualModelHeightM": 2.9
     },
@@ -3265,8 +3270,8 @@
       "attack": 230,
       "defense": 255,
       "agility": 250,
-      "rangeM": 1.4,
-      "intervalSec": 1.3,
+      "rangeM": 6.0,
+      "intervalSec": 6.0,
       "speedM": 3.8,
       "radiusM": 0.72,
       "aggroM": 35,
@@ -3286,7 +3291,11 @@
         "a": 1.0
       },
       "visualScale": 1.0,
-      "damageTakenScale": 0,
+      "damageTakenScale": 0.05,
+      "unkillable": true,
+      "statusImmune": true,
+      "chargeSec": 2.0,
+      "hitMaxHpRatio": 0.9,
       "visualModel": "/Game/Characters/Creatures/LagonShadow2/Meshes/SK_LagonShadow2",
       "visualModelHeightM": 3.18
     },
@@ -3301,7 +3310,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.5,
+      "radiusM": 1.5,
       "aggroM": 35,
       "expReward": 20,
       "goldReward": 600,
@@ -3318,7 +3327,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Zalma/Meshes/SK_Zalma",
       "visualModelHeightM": 2.42
@@ -3364,7 +3373,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.6,
+      "radiusM": 1.8,
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
@@ -3381,10 +3390,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.49,
-      "evil": true,
+      "visualScale": 4.47,
       "visualModel": "/Game/Characters/Creatures/Elda/Meshes/SK_Elda",
-      "visualModelHeightM": 1.35
+      "visualModelHeightM": 1.35,
+      "evil": true
     },
     {
       "id": "mon_r093",
@@ -3430,7 +3439,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.6,
+      "radiusM": 1.8,
       "aggroM": 35,
       "expReward": 255,
       "goldReward": 6800,
@@ -3447,7 +3456,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Alanas/Meshes/SK_Alanas",
       "visualModelHeightM": 2.25
@@ -3463,7 +3472,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.58,
+      "radiusM": 1.74,
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
@@ -3480,7 +3489,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.45,
+      "visualScale": 4.35,
       "evil": true
     },
     {
@@ -3494,7 +3503,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.58,
+      "radiusM": 1.74,
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
@@ -3511,7 +3520,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Delran1/Meshes/SK_Delran1",
       "visualModelHeightM": 1.07
@@ -3527,7 +3536,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.6,
+      "radiusM": 1.8,
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
@@ -3544,7 +3553,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Delran2/Meshes/SK_Delran2",
       "visualModelHeightM": 1.68
@@ -3560,7 +3569,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.6,
+      "radiusM": 1.8,
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
@@ -3577,7 +3586,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Delran3/Meshes/SK_Delran3",
       "visualModelHeightM": 1.9
@@ -3593,7 +3602,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.61,
+      "radiusM": 1.83,
       "aggroM": 35,
       "expReward": 255,
       "goldReward": 6800,
@@ -3610,7 +3619,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Delran4/Meshes/SK_Delran4",
       "visualModelHeightM": 2.29
@@ -3626,7 +3635,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.63,
+      "radiusM": 1.89,
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
@@ -3643,7 +3652,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Agura/Meshes/SK_Agura",
       "visualModelHeightM": 2.55
@@ -3659,7 +3668,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.6,
+      "radiusM": 1.8,
       "aggroM": 35,
       "expReward": 255,
       "goldReward": 6800,
@@ -3676,7 +3685,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.51,
+      "visualScale": 4.53,
       "evil": true
     },
     {
@@ -3690,7 +3699,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.55,
+      "radiusM": 1.65,
       "aggroM": 35,
       "expReward": 80,
       "goldReward": 2200,
@@ -3707,7 +3716,7 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.0,
+      "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Aira/Meshes/SK_Aira",
       "visualModelHeightM": 1.87
@@ -3723,7 +3732,7 @@
       "rangeM": 1.4,
       "intervalSec": 1.3,
       "speedM": 3.8,
-      "radiusM": 0.7,
+      "radiusM": 2.1,
       "aggroM": 35,
       "expReward": 120,
       "goldReward": 3600,
@@ -3740,7 +3749,7 @@
         "b": 0.55,
         "a": 1.0
       },
-      "visualScale": 1.7,
+      "visualScale": 5.1,
       "evil": true
     },
     {

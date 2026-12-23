@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "MassProcessor.h"
 #include "MassEntityQuery.h"
+#include "EvsMassTypes.h"
 #include "EvsUnitProcessors.generated.h"
 
 // 人物を毎フレーム動かす処理。順序と役割は 仕様書/実装仕様/全体骨格.md「Processor の順序」。
@@ -99,7 +100,7 @@ protected:
 	FMassEntityQuery EntityQuery;
 };
 
-// 4.5 状態異常の時間を進め、毒の被害を出し、鈍足の速さの倍率を決める（ゲームスレッド）。
+// 4.5 状態異常の時間を進め、毒の被害を出し、ストップの間の速さの倍率を決める（ゲームスレッド）。
 UCLASS()
 class EVSMASS_API UEvsStatusProcessor : public UMassProcessor
 {
@@ -124,7 +125,7 @@ protected:
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 	FMassEntityQuery EntityQuery;
 
-	TArray<FTransform> AllyTransforms;
-	TArray<FTransform> EnemyTransforms;
-	TMap<int32, TArray<FTransform>> TypedTransforms;	// 見た目が決めてある種類（DEC-178）
+	TArray<FEvsUnitVisualSample> AllySamples;
+	TArray<FEvsUnitVisualSample> EnemySamples;
+	TMap<int32, TArray<FEvsTypedVisualSample>> TypedSamples;	// 見た目が決めてある種類（DEC-178）
 };

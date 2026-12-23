@@ -229,6 +229,9 @@ def run():
             if '-evsbarriervariety' in flags:
                 from barrier_outcrops import verify as verify_barrier
                 verify_barrier(u,actors,tools/'Registration',log)
+            if '-evsriverlogseat' in flags:
+                from river_log_seat import align as align_logs
+                align_logs(u,world,actors,lab,tools/'Registration',log,verify=True)
             if '-evsforestfloor' in flags:
                 from forest_floor import verify as verify_forest
                 verify_forest(u,actors,state.geometry,plants,log,saved.get('forest'))
@@ -452,6 +455,9 @@ def run():
         api=u.get_editor_subsystem(u.EditorActorSubsystem)
         barrier_art(u,world,api.get_all_level_actors(),tools/'Registration',log)
         actors=api.get_all_level_actors()
+    if stage in ('refresh','rebuild','chapter') and '-evsriverlogseat' in cmd:
+        from river_log_seat import align as align_logs
+        align_logs(u,world,actors,lab,tools/'Registration',log)
     if stage in ('refresh','rebuild','chapter'):
         from upper_grove import GROVES,active,barrier_lines,protected,update as grove_update
         for key,enabled in active(u,actors,saved).items():

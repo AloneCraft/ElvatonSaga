@@ -657,6 +657,7 @@ bool FEvsDataAcceptanceDanglingTest::RunTest(const FString& Parameters)
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 0, TEXT("targetUnitType"), DtaStr(NoType), { TEXT("quests.json"), TEXT("q_first_hunt"), NoType }));
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 0, TEXT("rewardItem"), DtaStr(NoItem), { TEXT("quests.json"), TEXT("q_first_hunt"), NoItem }));
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 0, TEXT("giver"), DtaStr(TEXT("no_such_talker")), { TEXT("quests.json"), TEXT("q_first_hunt"), TEXT("no_such_talker") }));
+	Cases.Add(DtaSet(TEXT("scenario_minimal.json"), TEXT("talkers"), 0, TEXT("until"), DtaStr(TEXT("chapter:ch03.1")), { TEXT("quests.json"), TEXT("q_first_hunt"), TEXT("talker_a"), TEXT("until") }));
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 1, TEXT("requiresQuest"), DtaStr(TEXT("no_such_quest")), { TEXT("quests.json"), TEXT("q_message"), TEXT("no_such_quest") }));
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 0, TEXT("requiresQuest"), DtaStr(TEXT("q_first_hunt")), { TEXT("quests.json"), TEXT("q_first_hunt"), TEXT("輪") }));
 	// 場面 → 敵の種類・宝箱の中身・施設の品と人物

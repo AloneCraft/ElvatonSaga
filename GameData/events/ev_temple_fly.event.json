@@ -1,0 +1,26 @@
+{
+  "id": "ev_temple_fly",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "temple_gine"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.temple_scroll_fly", "do": [
+          { "say": "d1", "text": "ギネの 導きが あらんことを。" }
+        ] },
+        { "when": "room:scroll_fly", "do": [
+          { "say": "t1", "text": "ギネの 教えを 受けた者に、この巻物を 授けよう。" },
+          { "say": "t2", "text": "フライは、行きたい神殿の町へ 飛べる魔法だ。" },
+          { "say": "t3", "text": "フライのまきものを 受け取った。" },
+          { "additem": "scroll_fly" },
+          { "flag": "story.temple_scroll_fly" }
+        ] },
+        { "else": [
+          { "say": "f1", "text": "その巻物は これ以上 持てぬようだ。持ち物を 空けて、また来なさい。" }
+        ] }
+      ]
+    }
+  ]
+}

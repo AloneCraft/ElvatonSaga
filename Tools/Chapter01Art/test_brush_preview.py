@@ -22,6 +22,16 @@ def brush(values,geometry,cx,cy,radius,layer,amount):
 
 
 class TestBrush(TestCase):
+    def test_river_preview_includes_rotated_shore_and_skips_far_edits(self):
+        from river_reach import RiverReach
+        reach=RiverReach('B',(-947,-3010),45,8,6)
+        for layer in ('BankGrowth','Riverbed','Trail','RiverMoisture'):
+            for x,y,affected in ((10,10,True),(11,15,True),(32,28,False)):
+                changed=brush(self.weights,self.geo,x,y,0,layer,255)
+                self.assertEqual(brush_preview.river_changed(self.geo,reach,self.weights,changed),affected)
+                self.assertEqual(brush_preview.river_changed(self.geo,reach,changed,self.weights),affected)
+        self.assertFalse(brush_preview.river_changed(self.geo,reach,self.weights,self.weights))
+
     def setUp(self):
         self.geo=dict(size=[33,29],origin=[-967,-3030],spacing=2)
         self.weights={k:bytes(33*29) for k in ('ForestFloor','Meadow','Trail','BankGrowth','Riverbed','RiverMoisture')}

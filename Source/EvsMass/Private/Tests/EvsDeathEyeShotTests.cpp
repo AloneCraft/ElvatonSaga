@@ -1,4 +1,4 @@
-// デスアイの分裂した目の弾（利用者の決定 2026-12-05。説明書の「体を分裂させて武器にする」）の試験。
+// デスゲイズの分裂した目の弾（利用者の決定 2026-12-05。説明書の「体を分裂させて武器にする」）の試験。
 // 遠距離（届く距離 5m 以上）は矢と同じ仕組みで弾を飛ばす。即死の目（Evs.Mass.Sim.DeathGaze）はこれまでどおり。
 // 前ぶれ（目が光ってから 2 秒）の間は弾を撃たない、という選び方もここで確かめる。
 // 注意：同じ名前の入れ物が他の試験のファイルとぶつからないよう（まとめ読み込みのため）、このファイルの補助には De の頭を付ける。
@@ -75,7 +75,7 @@ namespace
 		return Program;
 	}
 
-	// 動かないデスアイ。EvsGameplay::MakeSpawnParams が mon_073 に作る指定（遠くは目の弾・近くは体当たり）と同じ形にしてある。
+	// 動かないデスゲイズ。EvsGameplay::MakeSpawnParams が mon_073 に作る指定（遠くは目の弾・近くは体当たり）と同じ形にしてある。
 	FEvsUnitSpawnParams DeEye(const FVector& Location, int32 Behavior)
 	{
 		FEvsUnitSpawnParams Eye;

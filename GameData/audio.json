@@ -370,8 +370,8 @@
       "kind": "music",
       "stepSec": 0.13392857142857142,
       "status": "provisional",
-      "asset": "/Game/Evs/Audio/Quartz/SurroundTheme_4_4_78bpm_17bars_NoBakedTail.SurroundTheme_4_4_78bpm_17bars_NoBakedTail",
-      "note": "地上の曲。ハ長調の軽い行進。このゲームのために作った仮の曲",
+      "asset": "/Game/Evs/Audio/Music/BGM_Field_FarPlains.BGM_Field_FarPlains",
+      "note": "地上の曲。ト長調の行進。弦の刻みにホルンと金管。このゲームのために新しく作曲（DEC-396）。素材が無いときの戻り先は、ハ長調の軽い合成の行進",
       "tracks": [
         {
           "wave": "pulse25",
@@ -408,8 +408,8 @@
       "kind": "music",
       "stepSec": 0.15625,
       "status": "provisional",
-      "asset": "/Game/Evs/Audio/Quartz/Tavern_02_4_8_96bpm_32bars_NoTail.Tavern_02_4_8_96bpm_32bars_NoTail",
-      "note": "町の曲。ト長調の穏やかな曲。このゲームのために作った仮の曲",
+      "asset": "/Game/Evs/Audio/Music/BGM_Town_MorningSquare.BGM_Town_MorningSquare",
+      "note": "町の曲。ヘ長調の円舞。笛とハープから弦の合奏へ。このゲームのために新しく作曲（DEC-396）。素材が無いときの戻り先は、ト長調の穏やかな合成の曲",
       "tracks": [
         {
           "wave": "pulse25",
@@ -439,8 +439,8 @@
       "kind": "music",
       "stepSec": 0.1,
       "status": "provisional",
-      "asset": "/Game/Evs/Audio/Quartz/Barg_High_Core_v1_4_4_112bpm_16bars.Barg_High_Core_v1_4_4_112bpm_16bars",
-      "note": "戦闘の曲。イ短調の速い曲。このゲームのために作った仮の曲",
+      "asset": "/Game/Evs/Audio/Music/BGM_Battle_ClashOfSteel.BGM_Battle_ClashOfSteel",
+      "note": "戦闘の曲。ホ短調の速い曲。金管・合唱・太鼓。このゲームのために新しく作曲（DEC-396）。素材が無いときの戻り先は、イ短調の速い合成の曲",
       "tracks": [
         {
           "wave": "pulse25",
@@ -477,8 +477,8 @@
       "kind": "music",
       "stepSec": 0.15,
       "status": "provisional",
-      "asset": "/Game/Evs/Audio/Quartz/SurroundTheme_4_4_78bpm_17bars_NoBakedTail.SurroundTheme_4_4_78bpm_17bars_NoBakedTail",
-      "note": "題名の曲。仮に地上の曲と同じ素材（SurroundTheme）を当てた（利用者の決定 2026-12-06。耳で確かめて差し替える）。素材が無いときの戻り先は、ニ長調の短い合成の曲",
+      "asset": "/Game/Evs/Audio/Music/BGM_Title_Oath.BGM_Title_Oath",
+      "note": "題名の曲。ニ短調の静かな出だしから合唱と金管の総奏へ。このゲームのために新しく作曲（DEC-396）。素材が無いときの戻り先は、ニ長調の短い合成の曲",
       "tracks": [
         {
           "wave": "pulse25",

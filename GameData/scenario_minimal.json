@@ -935,6 +935,34 @@
       "town": "TWN-000801"
     },
     {
+      "id": "ch01_okami",
+      "name": "魚屋のおかみ",
+      "location": {
+        "x": -12,
+        "y": -7
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch01_boy",
+      "name": "市場の男の子",
+      "location": {
+        "x": -5,
+        "y": -3
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "ch01_post",
+      "name": "舟着き場の杭",
+      "location": {
+        "x": 49.16,
+        "y": -29.96
+      },
+      "town": "TWN-000801",
+      "look": "spot"
+    },
+    {
       "id": "ch02_king",
       "name": "サイナス王",
       "location": {
@@ -1489,6 +1517,61 @@
       "town": "TWN-000008",
       "from": "chapter:ch08.4",
       "look": "wellclear"
+    },
+    {
+      "id": "temple_gine",
+      "name": "ギネの神官",
+      "location": {
+        "x": 12,
+        "y": 12
+      },
+      "town": "TWN-000801"
+    },
+    {
+      "id": "temple_gura_thunder",
+      "name": "グラの神官",
+      "location": {
+        "x": 10,
+        "y": 10
+      },
+      "town": "TWN-000006"
+    },
+    {
+      "id": "temple_gura_meta",
+      "name": "グラの神官",
+      "location": {
+        "x": 14,
+        "y": 10
+      },
+      "town": "TWN-000006"
+    },
+    {
+      "id": "temple_marun",
+      "name": "マルンの神官",
+      "location": {
+        "x": 10,
+        "y": 10
+      },
+      "town": "TWN-000043"
+    },
+    {
+      "id": "temple_garu",
+      "name": "ガルの神官",
+      "location": {
+        "x": 14,
+        "y": 10
+      },
+      "town": "TWN-000043"
+    },
+    {
+      "id": "temple_galeria_typhoon",
+      "name": "ハーンの神官",
+      "location": {
+        "x": -33,
+        "y": -21
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch08.4"
     }
   ],
   "dungeons": [

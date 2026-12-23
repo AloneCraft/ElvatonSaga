@@ -1,0 +1,19 @@
+{
+  "id": "ev_ch01_post",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch01_post"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "can_report:q_ch01_post", "do": [
+          { "say": "l1", "text": "いちばん上のしるしは、主人公の胸の高さにあった。" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "杭に、水のしるしがいくつも残っている。" }
+        ] }
+      ]
+    }
+  ]
+}

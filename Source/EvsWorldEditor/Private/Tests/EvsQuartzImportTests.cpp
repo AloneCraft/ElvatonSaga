@@ -70,7 +70,8 @@ bool FEvsQuartzPickTest::RunTest(const FString& Parameters)
 		TSet<FString> Used;
 		for (const FEvsAudioCueDef& Cue : Audio.Cues)
 		{
-			if (Cue.Asset.IsEmpty())
+			// 曲は、このゲームのために作った物（/Game/Evs/Audio/Music）で、Quartz の一覧には載せない（DEC-396）。
+			if (Cue.Asset.IsEmpty() || Cue.Asset.StartsWith(TEXT("/Game/Evs/Audio/Music/")))
 			{
 				continue;
 			}

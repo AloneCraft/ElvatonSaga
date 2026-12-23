@@ -416,34 +416,27 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 24);
 
 	// マジックギルド（5-2・5-3）。
-	struct FTnsScroll
-	{
-		const TCHAR* Id;
-		TArray<int32> Guilds;
-		int32 Price;
-	};
-	const TArray<FTnsScroll> Scrolls = {
-		{ TEXT("scroll_stop"), { 3 }, 800 }, { TEXT("scroll_step"), { 6, 8 }, 2500 }, { TEXT("scroll_thunder"), { 3, 6 }, 1500 },
-		{ TEXT("scroll_fly"), { 8, 54 }, 3000 }, { TEXT("scroll_meta_thunder"), { 54, 23 }, 6000 } };
 	for (const int32 Tag : { 3, 8, 6, 54, 23 })
 	{
 		TestTrue(*FString::Printf(TEXT("札 %d：ギルドの売店はスレトのつめを売る"), Tag), TnsSells(S, Tag, TEXT("guildshop"), TEXT("ball_sureto")));
 		const FEvsServiceDef* Guild = TnsFind(S, Tag, TEXT("guild"));
 		TestTrue(*FString::Printf(TEXT("札 %d：ギルドの生き返らせは 1 人 50"), Tag), Guild && Guild->Kind == EEvsServiceKind::Guild && Guild->Price == 50);
 	}
-	for (const FTnsScroll& Scroll : Scrolls)
+	// まきものはどこでも売らない。値段は 0（DEC-387）。
+	int32 ScrollCount = 0;
+	for (const FEvsItemDef& Item : Data.Items)
 	{
-		for (const int32 Tag : { 3, 8, 6, 54, 23 })
+		if (!EvsScroll::IsScroll(Item) && Item.GrantsTravel.IsNone())
 		{
-			TestEqual(*FString::Printf(TEXT("%s を売るのは一覧のギルドだけ（札 %d）"), Scroll.Id, Tag), TnsSells(S, Tag, TEXT("guildshop"), Scroll.Id), Scroll.Guilds.Contains(Tag));
+			continue;
 		}
-		const FEvsItemDef* Def = Data.FindItem(Scroll.Id);
-		TestTrue(*FString::Printf(TEXT("%s の値段は一覧の値（【仮】）"), Scroll.Id), Def && Def->Price == Scroll.Price);
+		++ScrollCount;
+		TestTrue(*FString::Printf(TEXT("%s はどこでも売らず、値段は 0"), *Item.Id.ToString()),
+			Item.Price == 0 && !S.ContainsByPredicate([&Item](const FEvsServiceDef& X) { return X.Items.Contains(Item.Id); }));
 	}
-	TestTrue(TEXT("なぞのまきもの（タイフーン）はどこでも売らない（値段 0 のまま）"),
-		!S.ContainsByPredicate([](const FEvsServiceDef& X) { return X.Items.Contains(FName(TEXT("scroll_typhoon"))); }) && Data.FindItem(TEXT("scroll_typhoon")) && Data.FindItem(TEXT("scroll_typhoon"))->Price == 0);
-	TestTrue(TEXT("ギルドの売店以外では、スレトのつめも巻物も売らない"),
-		!S.ContainsByPredicate([](const FEvsServiceDef& X) { return !X.Id.ToString().EndsWith(TEXT("_guildshop")) && (X.Items.Contains(FName(TEXT("ball_sureto"))) || X.Items.Contains(FName(TEXT("scroll_fly")))); }));
+	TestEqual(TEXT("まきものは 7 つ（覚えさせる 4・移動の魔法 3）"), ScrollCount, 7);
+	TestTrue(TEXT("ギルドの売店以外では、スレトのつめを売らない"),
+		!S.ContainsByPredicate([](const FEvsServiceDef& X) { return !X.Id.ToString().EndsWith(TEXT("_guildshop")) && X.Items.Contains(FName(TEXT("ball_sureto"))); }));
 
 	// 宿・保管所・雇い場。
 	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
@@ -476,7 +469,7 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("せいなるともしび・うみのたま：貴重品（値段 0・売れない）"), Light && Pearl && Light->Kind == EEvsItemKind::KeyItem && Pearl->Kind == EEvsItemKind::KeyItem && Light->Price == 0 && Pearl->Price == 0);
 	const FEvsUnitTypeDef* Serpent = Data.FindUnitType(TEXT("mon_boss_sea_serpent"));
 	TestTrue(TEXT("シーサーペント：敵・名前・図鑑の番号なし（図鑑の 84 種に入れない）"), Serpent && Serpent->Team == EEvsTeam::Enemy && Serpent->Name == TEXT("シーサーペント") && Serpent->BookNo == 0 && Serpent->MaxHp > 0.f);
-	TestTrue(TEXT("シーサーペントは図鑑の水系の大きな敵（ハンマーヘッド 1850・パプル 1900 など）より体力が高く、終盤の敵（2600 前後）より低い"),
+	TestTrue(TEXT("シーサーペントは図鑑の水系の大きな敵（ヘッドハンマー 1850・バブル 1900 など）より体力が高く、終盤の敵（2600 前後）より低い"),
 		Serpent && Serpent->MaxHp > 1900.f && Serpent->MaxHp < 2600.f);
 	return true;
 }

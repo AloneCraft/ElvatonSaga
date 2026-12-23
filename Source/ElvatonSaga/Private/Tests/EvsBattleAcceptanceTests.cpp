@@ -283,7 +283,7 @@ bool FEvsBattleDropAcceptanceTest::RunTest(const FString& Parameters)
 	int32 GruntIndex = INDEX_NONE;
 	int32 DropperIndex = INDEX_NONE;
 	const FEvsUnitTypeDef* Grunt = Rig.Type(TEXT("enemy_grunt"), GruntIndex);
-	const FEvsUnitTypeDef* Dropper = Rig.Type(TEXT("mon_002"), DropperIndex);	// ラドック：がんやく（丸薬）を落とす
+	const FEvsUnitTypeDef* Dropper = Rig.Type(TEXT("mon_002"), DropperIndex);	// ラドッグ：がんやく（丸薬）を落とす
 	if (TestNotNull(TEXT("落とさない敵 enemy_grunt がある"), Grunt) && TestNotNull(TEXT("落とす敵 mon_002 がある"), Dropper)
 		&& TestTrue(TEXT("mon_002 の落とす品は potion（がんやく）"), Dropper->DropItemId == FName(TEXT("potion"))) && TestTrue(TEXT("enemy_grunt は落とす品を持たない"), Grunt->DropItemId.IsNone()))
 	{

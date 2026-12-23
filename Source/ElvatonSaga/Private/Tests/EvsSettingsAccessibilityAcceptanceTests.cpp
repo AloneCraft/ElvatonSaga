@@ -445,7 +445,7 @@ bool FEvsSettingsA11yNotColorOnlyTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("毒・ストップ・攻撃が上がるの印は、形がすべて違う"), Shapes.Num(), 3);
 	TestEqual(TEXT("記号もすべて違う"), Symbols.Num(), 3);
-	TestTrue(TEXT("デスアイの前ぶれは球"), ShapeOf(EEvsStatusKind::DeathGaze) == EMarkShape::Sphere);
+	TestTrue(TEXT("デスゲイズの前ぶれは球"), ShapeOf(EEvsStatusKind::DeathGaze) == EMarkShape::Sphere);
 
 	TestEqual(TEXT("状態の名前の前に記号が付く"), WithSymbols(TEXT("ストップ・どく（レクト）・こうげきアップ")),
 		FString(TEXT("■ストップ・▼どく（レクト）・▲こうげきアップ")));

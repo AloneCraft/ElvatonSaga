@@ -10,6 +10,7 @@
 | アッピルッダ（`mon_003`。図鑑の表記は「アッピルダ」） | 同上。血を吸ってふくれた大ヒル | `Appirudda.cs` |
 
 | フレイア（`mon_028`） | 顔は骨付きモデルと 5 つの動き。炎の髪・火の粉・吐く火は Niagara（`NS_Freya`）で、顔の骨に付く | `Freya.cs`・`ue_freya_niagara.py` |
+| エレメンタル（`mon_019`） | 超立方体。16 個の角が骨で、四次元の回転を三次元へ映した位置へ動かす。動きは 5 つと、荷電粒子砲（`AS_Elemental_Beam`）。光線は Niagara（`NS_Elemental`） | `Elemental.cs`・`Checks.cs`・`ue_elemental.py` |
 | 図鑑と、ドット絵のあるボスの残り全部 | 骨付きモデルと 5 つの動き。形も模様も動きも、すべてコードで作る | 敵ごとに 1 ファイル（`Golem.cs`・`Alanas.cs` など） |
 
 どの敵がどのモデルを使うかは [`Tools/monster_models.json`](../monster_models.json) にある（番号 → モデルの場所・高さ・大きさの倍率）。
@@ -35,7 +36,7 @@
 
 ## 体に付ける Niagara
 
-`…/名前/Meshes/SK_名前` の隣に `…/名前/NS_名前` を置くと、ゲームが `body` の骨に付ける（`EvsCreatureVisuals.cpp`）。原点と向きはモデルと同じにする。渡す値は `User.Fury`（攻撃 0〜1）・`User.Hurt`（食らい 0〜1）・`User.Fade`（倒れた後 1→0）。
+`…/名前/Meshes/SK_名前` の隣に `…/名前/NS_名前` を置くと、ゲームが `body` の骨に付ける（`EvsCreatureVisuals.cpp`）。原点と向きはモデルと同じにする。渡す値は `User.Fury`（攻撃 0〜1）・`User.Hurt`（食らい 0〜1）・`User.Fade`（倒れた後 1→0）。動きに `AS_名前_Beam` がある敵（エレメンタルだけ）には、`User.Charge`（溜め 0→1）と `User.Beam`（光線の強さ 0〜1）も渡す。
 
 `2エッダPBR.glb` は使えない。荒さの画像が入っておらず、書き出しで止まる。
 
@@ -45,6 +46,7 @@
 2. UE のエディターで取り込む。イドだけは NiagaraToolsets プラグインが要る。Python から次の順に呼ぶ。
    - 骨付きモデルの敵（イドとエルダを除く全部）：`ue_import.creature(出力の場所, 名前)` → `ue_materials.build_creature(名前)` → 遠くで使う軽い形を `regenerate_lod(モデル, 4)` で作る。名前は `.cs` のファイル名
    - フレイア：上の手順の後に、`ue_freya_niagara.flame_material()` → `ue_freya_niagara.build()` → 待つ → `ue_freya_niagara.finish()` → 待って保存する。材質がイドの煙の画像を使うので、イドを先に取り込む
+   - エレメンタル：`ue_elemental.load(出力の場所)` → `ue_elemental.build()` → 待つ → `ue_elemental.finish()` → 待って保存する。材質も `load` が作る。`ue_import.creature` は使わない。イドの煙の画像を使うので、イドを先に取り込む。溜め・照射・戻りの長さは、`Elemental.cs` と C++ の `EvsCombat::ParticleBeam` で同じにする
    - エルダ：`ue_import.elda(出力の場所)` → `ue_materials.build_elda()` → 遠くで使う軽い形を `regenerate_lod(モデル, 4)` で作る
    - イド：`ue_import.ido(出力の場所)` → `ue_materials.build_ido()` → `ue_ido_niagara.build()` → **計算の組み立てが終わるのを待つ** → `ue_ido_niagara.finish()` → もう一度待って保存する
 3. ゲームでの表示は `GameData/unit_types.json` の `visualModel` と `visualModelHeightM` で決まる。値は `Tools/monster_models.json` に書き、`python Tools/import_monsters.py --models` で写す。

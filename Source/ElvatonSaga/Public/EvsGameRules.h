@@ -316,7 +316,8 @@ namespace EvsQuest
 	// 参照と報酬の検査（13.01・13.06・12.07。DEC-183）：依頼人（Giver）と話す・護衛の相手が話せる人にいる、集める品物が品物にある、
 	// 依頼人も自動の受注も無いクエスト（出せない）、場所の半径が 0 以下、報酬の数が負、報酬の品物と数の片方だけ（渡らない）、
 	// 報酬の品物の数が持てる上限（99）を超える（渡せない）。問題があれば理由を足して false。報酬の品物が品物にあるかは、読み込みの側が見る。
-	ELVATONSAGA_API bool ValidateLinks(const TArray<FEvsQuestDef>& Defs, const TSet<FName>& TalkerIds, const TSet<FName>& ItemIds, TArray<FString>& OutErrors);
+	// UntilTalkerIds は、消える条件（until）を持つ話せる人。依頼人と相手が章の途中で消えると果たせなくなるので、誤りにする（DEC-349）。
+	ELVATONSAGA_API bool ValidateLinks(const TArray<FEvsQuestDef>& Defs, const TSet<FName>& TalkerIds, const TSet<FName>& ItemIds, TArray<FString>& OutErrors, const TSet<FName>& UntilTalkerIds = TSet<FName>());
 	// 報告したあとで、報酬の品物を持ち物へ入れられるか（同じ品は 99 個まで。DEC-174）。集める品物を渡した後の数で数える。
 	// 入れられないときは報告させず、クエストは報告待ちのまま残す（報酬を失わない）。報酬の品物が無ければ常に true。
 	ELVATONSAGA_API bool RewardFits(const FEvsInventoryState& Inventory, const FEvsQuestDef& Def);
@@ -548,6 +549,8 @@ namespace EvsServices
 	ELVATONSAGA_API bool Sell(FEvsInventoryState& Inventory, const FEvsItemDef& Item, FString& OutError);
 	// 宿に泊まる（お金を払う）。回復そのものは呼び出し側が行う。
 	ELVATONSAGA_API bool PayInn(FEvsInventoryState& Inventory, int32 Price, FString& OutError);
+	// 宿泊料（DEC-386）：同行している人数 × 1 人分の額。戦闘不能と一時離脱の人は泊まって回復しないので数えない。
+	ELVATONSAGA_API int32 InnFee(const FEvsPartyRoster& Roster, int32 PricePerPerson);
 	// 雇う（原作どおり、値段の段を選ぶ）。TierRank は雇える階級（1〜5）で、その段の値段を払い、その階級・始めの経験値（5・15・60・140・300）から始まる。
 	// 名簿にいる人・主人公・雇えない階級は雇えない。お金が足りなければ false（何も変えない）。
 	ELVATONSAGA_API bool Hire(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const FEvsPersonDef& Person, const FEvsGrowthTable& Table, int32 TierRank, FString& OutError);
@@ -900,7 +903,7 @@ namespace EvsPadInput
 		OpenMenu,	// メニューを開く（Tab）
 		Back,		// 戻る・閉じる（右クリック・Esc）
 		CursorUp, CursorDown, TabPrev, TabNext,	// 選ぶ（↑ ↓ ← →）
-		OrderFollow, OrderAttack, OrderHold,	// 号令（1・2・3）
+		OrderFollow, OrderAttack, OrderHold, OrderGuard,	// 号令（1・2・3）
 	};
 	inline EPadAct ResolveA(bool bFree) { return bFree ? EPadAct::ThrowBall : EPadAct::Confirm; }
 	inline EPadAct ResolveB(bool bFree) { return bFree ? EPadAct::OpenMenu : EPadAct::Back; }
@@ -1088,6 +1091,9 @@ namespace EvsTravel
 	inline constexpr double LandingClearM = 1.5;	// 人・施設の目印から、これより近い所には降りない
 	ELVATONSAGA_API FVector2D FindLandingSpotM(const FVector2D& CenterM, double MaxRadiusM, TFunctionRef<bool(const FVector2D&)> IsFree, bool& bOutFound);
 
+	// 移動の魔法の品（GrantsTravel）を手に入れたときに立てる、パーティー全体の「覚えた」印。知らない名前なら NAME_None。
+	ELVATONSAGA_API FName LearnFlagFor(FName GrantsTravel);
+
 	// フライの習得（原作の ROM どおり。区画 14 の $D95B：拾うとパーティー全体の印が立つ。職の制限は無い）。
 	// 進行の印 magic.fly。フライの品（GrantsTravel が Fly）を宝箱から拾うと立つ。人ごとの「覚えている魔法」には載せない。
 	ELVATONSAGA_API bool FlyLearned(const TArray<FName>& Flags);
@@ -1140,6 +1146,18 @@ namespace EvsTravel
 	// ステップ（魔法）を唱えられるか。同行中でない・まだ覚えていない（bLearned が偽）・ダンジョンの外・入口を覚えていない・MP が足りないときは、理由を OutError へ。
 	// Spell は travel が Step の魔法の定義。MP の値は説明書にも原作にも無い【仮】で、定義のデータに従う。
 	ELVATONSAGA_API bool CanCastStep(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, EEvsPlaceKind Kind, bool bHasDungeonEntrance, FString& OutError);
+
+	// ---- スルー（魔法。利用者の決定 2026-12-22：唱えると 15 秒のあいだ、決まった壁を貫通できる。扉は開かない。MP は 30【仮】）----
+	// 壁を貫通できる時間（秒）。
+	inline constexpr double ThroughSec = 15.0;
+	// スルーの習得（フライ・ステップと同じ：巻物を拾うとパーティー全体の印 magic.through が立ち、誰でも唱えられる）。
+	ELVATONSAGA_API bool ThroughLearned(const TArray<FName>& Flags);
+	ELVATONSAGA_API void LearnThrough(TArray<FName>& Flags);
+	// スルーを唱えられるか。同行中でない・まだ覚えていない（bLearned が偽）・MP が足りないときは、理由を OutError へ。
+	// 場所の制限は無い（戦闘中は唱えられないが、それは呼ぶ側が断る）。Spell は travel が Through の魔法の定義。
+	ELVATONSAGA_API bool CanCastThrough(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, FString& OutError);
+	// いま貫通できるか。唱えた時刻から数えた終わりの時刻（UntilSec）より前なら貫通できる。
+	inline bool ThroughActive(double NowSec, double UntilSec) { return NowSec < UntilSec; }
 }
 
 // ---- 世界のレベルで出す敵の群れの出どころ（利用者の決定 2026-12-06：図鑑の敵はレベルエディターで置く）----
@@ -1179,4 +1197,12 @@ namespace EvsChestSource
 	// 名前（Id）が前の宝箱と重なる宝箱、品が ItemIds に無い・中身の無い・個数が 1〜99 でない世界の宝箱は出さず、理由を OutSkipped に足す
 	// （開けた記録は名前で持つので、同じ名前の箱を 2 つ出さない）。
 	ELVATONSAGA_API void Resolve(const TArray<FEvsWorldChest>& WorldChests, const TArray<FEvsChestDef>& ScenarioChests, const FVector2D& ScenarioOrigin, const TSet<FName>& ItemIds, TArray<FEvsChestDef>& OutChests, TArray<FString>& OutSkipped);
+}
+
+// ラゴンの影を封印の間に出すかどうか（手引き 01 の手順 4。DEC-365）。
+namespace EvsSeal
+{
+	// 神殿の中にいて、第 8 章を終えていて、まだ封じていないとき真。第 8 章の手順は 3 つ（GameData/chapters.json）。
+	// ChapterStep は 0 から数えるので、3 で章を終えた。「最後の手順に来た」だけでは真にしない（EvsChapter::AtLeast は使わない）。
+	ELVATONSAGA_API bool ShouldShowShadows(FName ChapterId, int32 ChapterStep, bool bSealed, bool bHeroInTemple);
 }

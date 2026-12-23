@@ -1,0 +1,498 @@
+// ゲームモード：号令・組・役割・装備・行動プログラム。
+#include "EvsGameFrameworkInternal.h"
+
+using namespace EvsGameInternal;
+
+bool AEvsGameMode::IssueOrderAll(EEvsPartyOrder Order, FString& OutMessage)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Units || !Party)
+	{
+		OutMessage = TEXT("号令を出せません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	EEvsPartyOrder Global = Units->GetPartyOrder();
+	EvsParty::OrderAll(Roster, Global, Order);
+	Party->SetRoster(Roster);
+	Units->SetPartyOrder(Global);
+	SyncPartyOrders();
+	OutMessage = FString::Printf(TEXT("号令（全体）：%s"), EvsParty::OrderName(Order));
+	return true;
+}
+
+bool AEvsGameMode::IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		OutMessage = TEXT("号令を出せません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, Party->GetSelectedPersonId());
+	if (!Member || Member->Protagonist)
+	{
+		OutMessage = TEXT("号令を出せません：仲間を選んでください（主人公には出せません）");
+		return false;
+	}
+	FString Error;
+	if (Party->IsOrderToSquad())
+	{
+		const int32 Squad = Member->Squad;
+		const int32 Count = EvsParty::OrderSquad(Roster, Squad, Order);
+		OutMessage = FString::Printf(TEXT("号令（%d 組・%d 人）：%s"), Squad, Count, EvsParty::OrderName(Order));
+	}
+	else
+	{
+		const FString Name = Member->Name;
+		if (!EvsParty::OrderPerson(Roster, Member->PersonId, Order, Error))
+		{
+			OutMessage = TEXT("号令を出せません：") + Error;
+			return false;
+		}
+		OutMessage = FString::Printf(TEXT("号令（%s）：%s"), *Name, EvsParty::OrderName(Order));
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	return true;
+}
+
+int32 AEvsGameMode::OrderPersons(const TArray<int32>& Persons, EEvsPartyOrder Order, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Units)
+	{
+		OutMessage = TEXT("号令を出せません：仕組みがそろっていません");
+		return 0;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	TArray<FString> Names;
+	for (const int32 PersonId : Persons)
+	{
+		const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+		FString Error;
+		if (Member && !Member->Protagonist)
+		{
+			const FString Name = Member->Name;
+			if (EvsParty::OrderPerson(Roster, PersonId, Order, Error))
+			{
+				Names.Add(Name);
+				Units->ClearPersonCommand(PersonId);
+			}
+		}
+	}
+	if (Names.Num() == 0)
+	{
+		OutMessage = TEXT("号令を出せません：仲間を選んでください（主人公には出せません）");
+		return 0;
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	OutMessage = Names.Num() == 1
+		? FString::Printf(TEXT("号令（%s）：%s"), *Names[0], EvsParty::OrderName(Order))
+		: FString::Printf(TEXT("号令（選んだ %d 人）：%s"), Names.Num(), EvsParty::OrderName(Order));
+	return Names.Num();
+}
+
+int32 AEvsGameMode::SendPersonsTo(const TArray<int32>& Persons, const FVector& Point, FString& OutMessage)
+{
+	const int32 Count = OrderPersons(Persons, EEvsPartyOrder::Hold, OutMessage);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Count == 0 || !Units || !Party)
+	{
+		return 0;
+	}
+	int32 Index = 0;
+	for (const int32 PersonId : Persons)
+	{
+		const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
+		if (Member && !Member->Protagonist)
+		{
+			const FVector2D At = EvsMouseInput::GoalSpread(FVector2D(Point), Index++);
+			Units->SetPersonGoal(PersonId, FVector(At.X, At.Y, Point.Z));
+		}
+	}
+	OutMessage = Count == 1 ? TEXT("指した所へ行って待つ") : FString::Printf(TEXT("選んだ %d 人が、指した所へ行って待つ"), Count);
+	return Count;
+}
+
+int32 AEvsGameMode::SendPersonsAgainst(const TArray<int32>& Persons, int32 EnemyUnitId, FString& OutMessage)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	float Hp = 0.f, MaxHp = 0.f;
+	if (!Units || !Units->GetUnitHealth(EnemyUnitId, Hp, MaxHp) || Hp <= 0.f)
+	{
+		OutMessage = TEXT("その敵はもういない");
+		return 0;
+	}
+	const int32 Count = OrderPersons(Persons, EEvsPartyOrder::Attack, OutMessage);
+	if (Count == 0)
+	{
+		return 0;
+	}
+	int32 Focused = 0;
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	for (const int32 PersonId : Persons)
+	{
+		const FEvsPartyMember* Member = Party ? EvsParty::Find(Party->GetRoster(), PersonId) : nullptr;
+		if (Member && !Member->Protagonist)
+		{
+			Focused += Units->SetPersonFocus(PersonId, EnemyUnitId) ? 1 : 0;
+		}
+	}
+	OutMessage = Count == 1 ? TEXT("指した敵を攻める") : FString::Printf(TEXT("選んだ %d 人が、指した敵を攻める"), Count);
+	return Focused > 0 ? Count : 0;
+}
+
+bool AEvsGameMode::ClearOrderFromPartyScreen(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		OutMessage = TEXT("号令を取り消せません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, Party->GetSelectedPersonId());
+	if (!Member)
+	{
+		OutMessage = TEXT("号令を取り消せません：仲間を選んでください");
+		return false;
+	}
+	const FString Name = Member->Name;
+	FString Error;
+	if (!EvsParty::ClearOrder(Roster, Member->PersonId, Error))
+	{
+		OutMessage = TEXT("号令を取り消せません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	OutMessage = FString::Printf(TEXT("%s の個別の号令を取り消しました（全体の号令：%s に従います）"), *Name, EvsParty::OrderName(Units ? Units->GetPartyOrder() : EEvsPartyOrder::Follow));
+	return true;
+}
+
+bool AEvsGameMode::CycleSelectedSquad(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const int32 PersonId = Party->GetSelectedPersonId();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	FString Error;
+	const int32 Next = Member ? Member->Squad % EvsParty::SquadCount + 1 : 1;
+	if (!Member || !EvsParty::SetSquad(Roster, PersonId, Next, Error))
+	{
+		OutMessage = TEXT("組を変えられません：") + (Member ? Error : FString(TEXT("仲間を選んでください")));
+		return false;
+	}
+	const FString Name = Member->Name;
+	Party->SetRoster(Roster);
+	Party->SelectPerson(PersonId);	// 組で絞り込んでいると一覧から外れることがある。そのときは一覧の先頭を選ぶ
+	OutMessage = FString::Printf(TEXT("%s を %d 組へ移しました"), *Name, Next);
+	return true;
+}
+
+bool AEvsGameMode::CycleSelectedRole(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Master)
+	{
+		return false;
+	}
+	const TArray<FEvsUnitTypeDef>& Types = Master->Get().UnitTypes;
+	FEvsPartyRoster Roster = Party->GetRoster();
+	const int32 PersonId = Party->GetSelectedPersonId();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	const TArray<const FEvsUnitTypeDef*> Roles = EvsParty::RoleTypes(Types);
+	if (!Member || Roles.Num() == 0)
+	{
+		OutMessage = TEXT("役割を変えられません：仲間を選んでください");
+		return false;
+	}
+	const FName Current = EvsParty::RoleOf(*Member, Types);
+	const int32 At = Roles.IndexOfByPredicate([Current](const FEvsUnitTypeDef* T) { return T->Id == Current; });
+	const FEvsUnitTypeDef* Next = Roles[(At == INDEX_NONE ? 0 : At + 1) % Roles.Num()];
+	FString Error;
+	if (!EvsParty::SetRole(Roster, PersonId, Next->Id, Types, Error))
+	{
+		OutMessage = TEXT("役割を変えられません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	// 動いていれば、行動プログラムをすぐ付け替える。
+	const FEvsPartyMember* Changed = EvsParty::Find(Party->GetRoster(), PersonId);
+	const FEvsUnitTypeDef* OwnType = Changed ? Master->Get().FindUnitType(Changed->UnitType) : nullptr;
+	const int32 UnitId = FindCompanionUnitId(PersonId);
+	if (Units && UnitId != 0 && OwnType && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Changed, *OwnType))))
+	{
+		OutMessage = FString::Printf(TEXT("%s の役割を %s にしましたが、動いている人物へ反映できませんでした"), *Changed->Name, *Next->Name);
+		return false;
+	}
+	OutMessage = FString::Printf(TEXT("%s の役割を %s にしました（行動の型が変わります）"), Changed ? *Changed->Name : TEXT(""), *Next->Name);
+	return true;
+}
+
+bool AEvsGameMode::CycleEquipForSelected(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party || !Inventory || !Master)
+	{
+		OutMessage = TEXT("装備できません：仕組みがそろっていません");
+		return false;
+	}
+	const TArray<FEvsItemDef>& Defs = Master->Get().Items;
+	const EEvsEquipSlot Slot = static_cast<EEvsEquipSlot>(Party->GetEquipSlot());
+	const int32 PersonId = Party->GetSelectedPersonId();
+	// 写しの上で付け替え、成り立ってから書き戻す（DEC-088）。
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("装備できません：人を選んでください");
+		return false;
+	}
+	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("戦闘中は装備を付け替えられません");	// 原作どおり（DEC-174）
+		return false;
+	}
+	const EEvsJob Job = EvsEquipment::JobOf(*Member, Master->Get().UnitTypes);
+	if (!EvsEquipment::SlotUsable(Job, Slot))
+	{
+		OutMessage = FString::Printf(TEXT("%s（%s）は%sを持てません"), *Member->Name, EvsEquipment::JobName(Job), EvsEquipment::SlotName(Slot));
+		return false;
+	}
+	const FName Next = EvsEquipment::NextChoice(*Member, Items, Defs, Slot, Job);
+	FString Error;
+	if (Next.IsNone())
+	{
+		if (!EvsEquipment::Unequip(*Member, Items, Slot))
+		{
+			OutMessage = FString::Printf(TEXT("%s の%sに付けられる物を持っていません"), *Member->Name, EvsEquipment::SlotName(Slot));
+			return false;
+		}
+		OutMessage = FString::Printf(TEXT("%s の%sを外しました"), *Member->Name, EvsEquipment::SlotName(Slot));
+	}
+	else
+	{
+		const FEvsItemDef* Def = Defs.FindByPredicate([Next](const FEvsItemDef& Item) { return Item.Id == Next; });
+		if (!Def || !EvsEquipment::Equip(*Member, Items, *Def, Error))
+		{
+			OutMessage = TEXT("装備できません：") + Error;
+			return false;
+		}
+		OutMessage = FString::Printf(TEXT("%s の%sに %s を付けました"), *Member->Name, EvsEquipment::SlotName(Slot), *Def->Name);
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	RefreshMemberStats(PersonId);
+	return true;
+}
+
+void AEvsGameMode::SyncPartyOrders()
+{
+	UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (Units && Party)
+	{
+		Units->SetPersonOrders(EvsParty::PersonOrders(Party->GetRoster()));
+	}
+}
+
+bool AEvsGameMode::ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	TArray<FString> Errors;
+	if (!Units || Units->RegisterBehaviorProgram(Program, Errors) == INDEX_NONE)
+	{
+		OutError = FString::Join(Errors, TEXT(" / "));
+		return false;
+	}
+	return true;
+}
+
+bool AEvsGameMode::MakePersonalBehaviorForSelected(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Edit || !Master)
+	{
+		OutMessage = TEXT("この人だけのプログラムを作れません：仕組みがそろっていません");
+		return false;
+	}
+	const int32 PersonId = Party->GetSelectedPersonId();
+	const TArray<FEvsBehaviorProgram> SavedPrograms = Edit->GetPrograms();
+	FEvsPartyRoster Roster = Party->GetRoster();
+	if (!Edit->MakePersonalProgram(Roster, PersonId, OutMessage))
+	{
+		return false;
+	}
+	// 動いている人物へ反映する。反映できなければ、編集中の中身も名簿も元のまま。
+	const FEvsBehaviorProgram* Made = Edit->GetPrograms().FindByPredicate([PersonId](const FEvsBehaviorProgram& P) { return P.Name == EvsParty::PersonalProgramName(PersonId); });
+	FString Error;
+	if (!Made || !ApplyBehaviorProgram(*Made, Error))
+	{
+		Edit->RestorePrograms(SavedPrograms);
+		OutMessage = TEXT("この人だけのプログラムを作れませんでした（反映できないので、元のままです）：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
+	const int32 UnitId = FindCompanionUnitId(PersonId);
+	if (Units && Member && UnitId != 0 && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(Member->BehaviorOverride)))
+	{
+		OutMessage += TEXT("　（動いている人物へは、まだ反映できていません）");
+	}
+	return true;
+}
+
+bool AEvsGameMode::ClearPersonalBehaviorForSelected(FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Edit || !Master)
+	{
+		OutMessage = TEXT("この人だけのプログラムをやめられません：仕組みがそろっていません");
+		return false;
+	}
+	const int32 PersonId = Party->GetSelectedPersonId();
+	FEvsPartyRoster Roster = Party->GetRoster();
+	if (!Edit->ClearPersonalProgram(Roster, PersonId, OutMessage))
+	{
+		return false;
+	}
+	Party->SetRoster(Roster);
+	const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
+	const FEvsUnitTypeDef* Type = Member ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
+	const int32 UnitId = FindCompanionUnitId(PersonId);
+	if (Units && Member && Type && UnitId != 0 && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Member, *Type))))
+	{
+		OutMessage += TEXT("　（動いている人物へは、まだ反映できていません）");
+	}
+	return true;
+}
+
+int32 AEvsGameMode::GetProtagonistPersonId() const
+{
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsPartyMember* Protagonist = Party ? EvsParty::FindProtagonist(Party->GetRoster()) : nullptr;
+	return Protagonist ? Protagonist->PersonId : 0;
+}
+
+bool AEvsGameMode::EquipBest(int32 PersonId, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party || !Inventory || !Master)
+	{
+		OutMessage = TEXT("装備できません：仕組みがそろっていません");
+		return false;
+	}
+	// 写しの上で付け替え、すべて成り立ってから書き戻す。
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("装備できません：その人は名簿にいません");
+		return false;
+	}
+	const TArray<FEvsItemDef>& Defs = Master->Get().Items;
+	auto Score = [&Defs](FName Id)
+	{
+		const FEvsItemDef* Def = Id.IsNone() ? nullptr : Defs.FindByPredicate([Id](const FEvsItemDef& Item) { return Item.Id == Id; });
+		return Def ? Def->AttackBonus + Def->DefenseBonus + Def->MaxHpBonus : -1.f;
+	};
+	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("戦闘中は装備を付け替えられません");	// 原作どおり（DEC-174）
+		return false;
+	}
+	const EEvsJob Job = EvsEquipment::JobOf(*Member, Master->Get().UnitTypes);
+	TArray<FString> Changed;
+	for (int32 Index = 0; Index < static_cast<int32>(EEvsEquipSlot::Count); ++Index)
+	{
+		const EEvsEquipSlot Slot = static_cast<EEvsEquipSlot>(Index);
+		if (!EvsEquipment::SlotUsable(Job, Slot))
+		{
+			continue;
+		}
+		const FEvsItemDef* Best = EvsEquipment::FindBest(Items, Defs, Slot, Job);
+		FString Error;
+		if (Best && Score(Best->Id) > Score(EvsEquipment::GetEquipped(*Member, Slot)) && EvsEquipment::Equip(*Member, Items, *Best, Error))
+		{
+			Changed.Add(FString::Printf(TEXT("%s：%s"), EvsEquipment::SlotName(Slot), *Best->Name));
+		}
+	}
+	if (Changed.Num() == 0)
+	{
+		OutMessage = FString::Printf(TEXT("%s：付け替える装備がありません"), *Member->Name);
+		return false;
+	}
+	const FString Name = Member->Name;
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	RefreshMemberStats(PersonId);
+	OutMessage = FString::Printf(TEXT("%s が装備しました（%s）"), *Name, *FString::Join(Changed, TEXT("・")));
+	return true;
+}
+
+bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsPartyMember* Member = Party ? EvsParty::Find(Party->GetRoster(), PersonId) : nullptr;
+	int32 TypeIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Type = (Member && Master) ? Master->Get().FindUnitType(Member->UnitType, &TypeIndex) : nullptr;
+	if (!Units || !Type)
+	{
+		return false;
+	}
+	const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, *Member, INDEX_NONE, Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
+	int32 UnitId = 0;
+	AEvsPlayerCharacter* Hero = nullptr;
+	if (Member->Protagonist)
+	{
+		for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+		{
+			Hero = *It;
+			UnitId = Hero->GetUnitId();
+		}
+	}
+	else if (const int32* Found = CompanionUnitByPerson.Find(PersonId))
+	{
+		UnitId = *Found;
+	}
+	if (UnitId == 0 || !Units->SetUnitCombatStats(UnitId, Params.MaxHp, Params.Attack, Params.Defense)
+		|| !Units->SetUnitAttackModes(UnitId, Params.RangeCm, Params.MeleeAttack, Params.MeleeRangeCm)
+		|| !Units->SetUnitAgility(UnitId, Params.Agility)
+		|| !Units->SetUnitGazeProof(UnitId, Params.bGazeProof))
+	{
+		return false;
+	}
+	if (Hero)
+	{
+		Hero->SetAttackPower(Params.Attack);
+	}
+	return true;
+}

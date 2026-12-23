@@ -59,6 +59,24 @@ def brush_masks(lab,registry,saved,state):
     return excluded,enabled
 
 
+def river_changed(geometry,reach,old,new):
+    """岸から外れた筆跡ではその区間の再配置を省く。補間の隣接点も含む。"""
+    from math import ceil, floor, hypot
+    ox,oy = geometry['origin']
+    w,h = geometry['size']
+    step = geometry['spacing']
+    cx,cy = reach.center
+    radius = hypot(reach.half_length,reach.half_width)+2*step+2
+    left,right = max(0,floor((cx-radius-ox)/step)),min(w,ceil((cx+radius-ox)/step)+1)
+    if right<=left:
+        return False
+    for row in range(max(0,floor((cy-radius-oy)/step)),min(h,ceil((cy+radius-oy)/step)+1)):
+        span = slice(row*w+left,row*w+right)
+        if any(old[name][span]!=new[name][span] for name in old):
+            return True
+    return False
+
+
 def attach():
     import unreal as u
     from brush_tiles import check,name,occupied,seat_batches
@@ -84,7 +102,19 @@ def attach():
     watch_floor=bool(cover_actors(u,actors)) or saved.get('pcg_groundcover',False)
     watch_meadow=bool(cover_actors(u,actors,patch=True)) or saved.get('pcg_meadow',False)
     groves=[grove.GROVES[key] for key,enabled in grove.active(u,actors,saved).items() if enabled]
-    session=Session(base,excluded,occupied(u,actors),watch_paint=watch_floor or watch_meadow or bool(groves))
+    import river_margin
+    from river_reach import resolve
+    banks={}
+    if saved.get('river_reaches'):
+        sketch=json.loads((lab/'WorldData/W1/sketch.json').read_text(encoding='utf-8-sig'))
+        protected=river_margin.mask(excluded,original_paint.manual)
+        for key,record in saved['river_reaches'].items():
+            reach=resolve(sketch,key,record['river'],record['distance_m'],record['length_m'])
+            options=dict(with_driftwood=True,debris_profile=record['profile'])
+            initial=list(river_margin.points(base.geometry,base.applied,protected,**reach.distribution,**options))
+            banks[reach.label]=(reach,options,initial)
+    current_banks={label:initial for label,(_,_,initial) in banks.items()}
+    session=Session(base,excluded,occupied(u,actors),watch_paint=watch_floor or watch_meadow or bool(groves) or bool(banks))
     check(u,actors,session.points)
     original=session.points.copy()
     previews={}
@@ -141,9 +171,16 @@ def attach():
     if read()!=base.applied:raise RuntimeError('地図と塗装の記録に差があります。先に手編集を退避してください')
     def log(*args):u.log(' '.join(map(str,args)))
     def apply(points,patch):
-        nonlocal current_cover,current_grove
+        nonlocal current_cover,current_grove,current_banks
         observed=read()
         if observed!=session.pending:raise RuntimeError('配置中に筆跡が変化しました')
+        if observed==base.applied:
+            # 全層が起動時の塗装に戻った場合は、隠していた保存済みの配置をそのまま使う。
+            close()
+            current_cover=original_cover
+            current_grove=original_grove
+            current_banks={label:initial for label,(_,_,initial) in banks.items()}
+            return
         actors=api.get_all_level_actors()
         existing_tiles=check(u,actors,original) if patch.changed else {}
         saved_tiles={block:actor for block in patch.changed if (actor:=existing_tiles.get(name(block)))}
@@ -177,6 +214,32 @@ def attach():
                 if following_grove[spec]!=original_grove[spec]:
                     prepared.update(seat_batches(u,world,actors,{spec.label:following_grove[spec]},
                                                  resolve_mesh=grove.mesh_for))
+        following_banks=current_banks.copy()
+        bank_mask=None
+        for label,(reach,options,initial) in banks.items():
+            if not river_changed(base.geometry,reach,session.state.applied,observed):
+                continue
+            if not river_changed(base.geometry,reach,base.applied,observed):
+                if current_banks[label]!=initial:
+                    following_banks[label]=initial
+                    cover_changed.add(label)
+                continue
+            if bank_mask is None:
+                paint,_=plan(base.geometry,observed,base.applied,None,original_paint)
+                bank_mask=river_margin.mask(excluded,paint.manual)
+            rows=list(river_margin.points(base.geometry,observed,bank_mask,**reach.distribution,**options))
+            if rows==current_banks[label]:
+                continue
+            following_banks[label]=rows
+            cover_changed.add(label)
+            if rows!=initial:
+                actor=river_margin.owner(actors,label=label,tag=reach.tag)
+                river_margin.unchanged(u,actor)
+                if actor:
+                    saved_tiles[label]=actor
+                meshes,batches=river_margin.seat_batches(u,world,actors,base.geometry,observed,bank_mask,
+                                                         rows,reach=reach,**options)
+                prepared[label]=[(meshes[key],values) for key,values in batches.items()]
         created={}
         try:
             for block,batches in prepared.items():
@@ -198,6 +261,7 @@ def attach():
                     actor.set_is_temporarily_hidden_in_editor(True)
         current_cover=following
         current_grove=following_grove
+        current_banks=following_banks
         log('変更区画',len(patch.changed),'群落・林床',len(cover_changed))
     def refresh():
         return session.sample(read(),apply)

@@ -1,0 +1,25 @@
+{
+  "id": "ev_temple_typhoon",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "temple_galeria_typhoon"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.temple_scroll_typhoon", "do": [
+          { "say": "d1", "text": "ハーンの 導きが あらんことを。" }
+        ] },
+        { "when": "room:scroll_typhoon", "do": [
+          { "say": "t1", "text": "古い巻物だ。中身は 分からぬが、強い力を 感じる。" },
+          { "say": "t2", "text": "なぞのまきものを 受け取った。" },
+          { "additem": "scroll_typhoon" },
+          { "flag": "story.temple_scroll_typhoon" }
+        ] },
+        { "else": [
+          { "say": "f1", "text": "その巻物は これ以上 持てぬようだ。持ち物を 空けて、また来なさい。" }
+        ] }
+      ]
+    }
+  ]
+}

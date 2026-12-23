@@ -1,0 +1,608 @@
+// ゲームモード：宿・店・ギルド・まきもの・維持費・記録。
+#include "EvsGameFrameworkInternal.h"
+
+using namespace EvsGameInternal;
+
+void AEvsGameMode::HealAllAllies()
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Units)
+	{
+		return;
+	}
+	TArray<int32> UnitIds;
+	CompanionUnitByPerson.GenerateValueArray(UnitIds);
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		UnitIds.Add(It->GetUnitId());
+	}
+	for (const int32 UnitId : UnitIds)
+	{
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		if (UnitId != 0 && Units->GetUnitHealth(UnitId, Hp, MaxHp))
+		{
+			Units->SetUnitHealth(UnitId, MaxHp);
+		}
+		float Mp = 0.f;
+		float MaxMp = 0.f;
+		if (UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp))
+		{
+			Units->SetUnitMp(UnitId, MaxMp);	// 宿では MP も回復する（原作どおり。DEC-177）
+		}
+		if (UnitId != 0)
+		{
+			Units->CureUnitPoison(UnitId, TNumericLimits<int32>::Max());	// 宿では毒もすべて治る（DEC-209）
+		}
+	}
+}
+
+int32 AEvsGameMode::HealAlliesAtSpring()
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Units)
+	{
+		return 0;
+	}
+	TArray<int32> UnitIds;
+	CompanionUnitByPerson.GenerateValueArray(UnitIds);
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		UnitIds.Add(It->GetUnitId());
+	}
+	// 体力だけを写して、純粋な決まりで全快させ、体力だけを書き戻す（MP と毒は触らない）。
+	TArray<int32> Ids;
+	TArray<EvsSpring::FVitals> Party;
+	for (const int32 UnitId : UnitIds)
+	{
+		EvsSpring::FVitals Vitals;
+		if (UnitId != 0 && Units->GetUnitHealth(UnitId, Vitals.Hp, Vitals.MaxHp))
+		{
+			Ids.Add(UnitId);
+			Party.Add(Vitals);
+		}
+	}
+	const int32 Healed = EvsSpring::Apply(Party);
+	for (int32 Index = 0; Index < Ids.Num(); ++Index)
+	{
+		Units->SetUnitHealth(Ids[Index], Party[Index].Hp);
+	}
+	return Healed;
+}
+
+bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	if (!Def || !Inventory || !Party)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	// 写しの上で決まりを通し、成り立ったときだけ書き戻す。
+	FEvsInventoryState Items = Inventory->GetState();
+	FString Error;
+	switch (Def->Kind)
+	{
+	case EEvsServiceKind::Shop:
+	{
+		// 原作の店と同じく、品と値段の一覧を開く（DEC-181）。買うのは一覧で選んで Enter。
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (GetShopItems(Def->Id).Num() == 0 || !Flow || !Flow->OpenShop(Def->Id))
+		{
+			OutMessage = Def->Name + TEXT("：いまは売る物がありません");
+			return false;
+		}
+		OutMessage = Def->Name + TEXT("：なにを かいますか？");
+		return true;
+	}
+	case EEvsServiceKind::Inn:
+	{
+		const int32 Fee = EvsServices::InnFee(Party->GetRoster(), Def->Price);
+		if (!EvsServices::PayInn(Items, Fee, Error))
+		{
+			OutMessage = Def->Name + TEXT("：") + Error;
+			return false;
+		}
+		Inventory->SetState(Items);
+		HealAllAllies();
+		// 泊まると次の朝になる（利用者の決定 2026-12-06）。日が変われば傭兵の維持費も払う（DEC-177）。
+		if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
+		{
+			Time->SleepUntilMorning();
+		}
+		// 原作どおり、宿では戦闘不能の仲間は戻らない（マジックギルドで生き返らせる。DEC-174）。
+		const int32 Down = EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down);
+		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。朝になり、全員が回復した%s"), *Def->Name, Fee,
+			Down > 0 ? *FString::Printf(TEXT("（戦闘不能の仲間 %d 人はマジックギルドで生き返らせる）"), Down) : TEXT(""));
+		if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+		{
+			Audio->RequestCue(TEXT("Inn"));
+		}
+		AutoSave(TEXT("宿に泊まった"));
+		return true;
+	}
+	case EEvsServiceKind::Spring:
+	{
+		// いずみ（DEC-229 の (11)）：お金は要らない。体力だけが全快し、毒と MP は戻らない。
+		const int32 Healed = HealAlliesAtSpring();
+		OutMessage = Healed > 0 ? FString::Printf(TEXT("%s：同行している %d 人の体力が全快した（毒と MP は戻らない）"), *Def->Name, Healed)
+			: FString::Printf(TEXT("%s：体力を戻す人はいない"), *Def->Name);
+		return Healed > 0;
+	}
+	case EEvsServiceKind::CharmPriest:
+	{
+		// 札の神官（DEC-298）：札が無いときだけ 1 枚くれる。お金は要らない。
+		FName Given;
+		if (!EvsCharm::Grant(Items, Master->Get().Items, Given, Error))
+		{
+			OutMessage = Def->Name + TEXT("：") + Error;
+			return false;
+		}
+		Inventory->SetState(Items);
+		const FEvsItemDef* Charm = Master->Get().FindItem(Given);
+		OutMessage = FString::Printf(TEXT("%s：%s を 1 まい もらった"), *Def->Name, Charm ? *Charm->Name : *Given.ToString());
+		return true;
+	}
+	case EEvsServiceKind::SoulVault:
+	{
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		// 魂の保管所：まず「なにを しますか？」（きろくする・ふえにきろくする・フライをとうろくする）を出す。
+		if (!Flow || !Flow->OpenGuildMenu(Def->Id, true))
+		{
+			OutMessage = Def->Name + TEXT("：いまは使えません");
+			return false;
+		}
+		OutMessage = Def->Name + TEXT("：なにを しますか？");
+		return true;
+	}
+	case EEvsServiceKind::Guild:
+	{
+		// マジックギルド（DEC-190）：まず「なにを しますか？」（いきかえらせる・きろくする）を出す。勝手に生き返らせない。
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (!Flow || !Flow->OpenGuildMenu(Def->Id))
+		{
+			OutMessage = Def->Name + TEXT("：いまは使えません");
+			return false;
+		}
+		OutMessage = Def->Name + TEXT("：なにを しますか？");
+		return true;
+	}
+	case EEvsServiceKind::Recruiter:
+	{
+		FEvsPartyRoster Roster = Party->GetRoster();
+		for (const int32 PersonId : Def->People)
+		{
+			const FEvsPersonDef* Person = Master->Get().People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+			if (!Person || EvsParty::Find(Roster, PersonId))
+			{
+				continue;
+			}
+			// 値段の段は、遊んでいる間に ←→ で選んでおく（原作どおり、雇うときに段を選ぶ）。
+			const int32 Tier = Party->GetRecruitTier();
+			const FEvsMercRankDef* TierDef = EvsGrowth::RankDef(Master->Get().Growth, Tier);
+			if (!EvsServices::Hire(Roster, Items, *Person, Master->Get().Growth, Tier, Error))
+			{
+				OutMessage = Def->Name + TEXT("：") + Error;
+				return false;
+			}
+			Party->SetRoster(Roster);
+			Inventory->SetState(Items);
+			SpawnMissingCompanions();
+			OutMessage = FString::Printf(TEXT("%s：%s を %s の段（%d）で雇った"), *Def->Name, *Person->Name, TierDef ? *TierDef->Name : TEXT(""), TierDef ? TierDef->HirePrice : 0);
+			return true;
+		}
+		OutMessage = FString::Printf(TEXT("%s：いま雇える人はいません"), *Def->Name);
+		return false;
+	}
+	default:
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+}
+
+bool AEvsGameMode::LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsItemDef* Item = Master ? Master->Get().FindItem(ItemId) : nullptr;
+	if (!Party || !Inventory || !Item)
+	{
+		OutMessage = TEXT("使えません：仕組みがそろっていません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member)
+	{
+		OutMessage = TEXT("覚えさせる人がいません");
+		return false;
+	}
+	if (!EvsScroll::Learn(*Member, Items, Master->Get().UnitTypes, Master->Get().Spells, *Item, OutMessage))
+	{
+		return false;	// 断ったときは名簿も持ち物も書き換えない
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	return true;
+}
+
+int32 AEvsGameMode::PayMercenaryUpkeep()
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Inventory)
+	{
+		return 0;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	int32 Paid = 0;
+	const TArray<TPair<int32, FString>> Dismissed = EvsServices::PayUpkeep(Roster, Items, Paid);
+	if (Paid == 0 && Dismissed.Num() == 0)
+	{
+		return 0;	// 傭兵がいない
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	TArray<FString> Names;
+	for (const TPair<int32, FString>& Gone : Dismissed)
+	{
+		if (const int32* UnitId = CompanionUnitByPerson.Find(Gone.Key))
+		{
+			if (Units)
+			{
+				Units->DespawnUnit(*UnitId);
+			}
+			CompanionUnitByPerson.Remove(Gone.Key);
+		}
+		Names.Add(Gone.Value);
+	}
+	SyncPartyOrders();	// 去った傭兵への号令を、人物の側の表からも消す（仕様書 06.03.03）
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		Notice->Post(Dismissed.Num() > 0
+			? FString::Printf(TEXT("傭兵の維持費 %d を払った。お金が足りず %s が去った"), Paid, *FString::Join(Names, TEXT("・")))
+			: FString::Printf(TEXT("傭兵の維持費 %d を払った"), Paid));
+	}
+	return Dismissed.Num();
+}
+
+bool AEvsGameMode::SaveToSlotIndex(int32 Index, FString& OutMessage)
+{
+	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
+	const FString Slot = UEvsSaveSubsystem::SlotName(Index);
+	if (IsMeetingForCheck())
+	{
+		OutMessage = TEXT("記録できませんでした：敵を確かめる起動では 記録できない");	// 遊んでいる記録を上書きしないため
+		return false;
+	}
+	if (!Save || Slot.IsEmpty())
+	{
+		OutMessage = TEXT("記録できませんでした：枠がありません");
+		return false;
+	}
+	// 飛んでいる間は記録しない（空中の位置を残すと、読み込んだときに空中から始まる。DEC-340）。
+	if (bFlying)
+	{
+		OutMessage = TEXT("記録できませんでした：飛んでいる間は 記録できない");
+		return false;
+	}
+	// 主人公の足元。主人公のアクターがいない（自動試験）なら、主人公の人物の位置。
+	FVector Location = FVector::ZeroVector;
+	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		Location = Units->GetLeaderLocation();
+	}
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		Location = It->GetFeetLocation();
+	}
+	SyncPoisonToRoster();	// 仲間の毒の重さを、記録の前に名簿へ写す（DEC-209）
+	FString Error;
+	if (!Save->SaveToSlot(Slot, Location, Error))
+	{
+		OutMessage = FString::Printf(TEXT("記録できませんでした：%s"), *Error);
+		return false;
+	}
+	OutMessage = Index == EvsSave::AutoSlotIndex ? FString(TEXT("自動で記録しました")) : FString::Printf(TEXT("%d に記録しました"), Index + 1);
+	return true;
+}
+
+bool AEvsGameMode::AutoSave(const TCHAR* Reason)
+{
+	FString Message;
+	const bool bSaved = SaveToSlotIndex(EvsSave::AutoSlotIndex, Message);
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		Notice->Post(FString::Printf(TEXT("%s（%s）"), *Message, Reason));
+	}
+	return bSaved;
+}
+
+bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
+{
+	UEvsSaveSubsystem* Save = GetGameSubsystem<UEvsSaveSubsystem>(this);
+	const FString Slot = UEvsSaveSubsystem::SlotName(Index);
+	if (!Save || Slot.IsEmpty())
+	{
+		OutMessage = TEXT("読み込めませんでした：枠がありません");
+		return false;
+	}
+	// 飛んでいる間は読み込まない（飛ぶ処理が、読み込んだ位置を上書きしてしまう。DEC-340）。
+	if (bFlying)
+	{
+		OutMessage = TEXT("読み込めませんでした：飛んでいる間は 読み込めない");
+		return false;
+	}
+	FString Error;
+	FVector Location;
+	if (!Save->LoadFromSlot(Slot, Location, Error))
+	{
+		OutMessage = FString::Printf(TEXT("読み込めませんでした：%s"), *Error);
+		return false;
+	}
+	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
+	{
+		It->SetActorLocation(Location + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>(); Units && !Units->GetLeaderActor())
+	{
+		Units->SetLeaderLocation(Location);	// 主人公のアクターのいない自動試験
+	}
+	if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
+	{
+		Time->OnWorldStateReplaced();	// 天候の固定は保存しないので、読み込みで解く
+	}
+	RegisterBehaviors();	// 保存した行動プログラムを登録し直す
+	RebuildUnitsFromState();
+	// 護衛で連れていた人は、置かれた場所へ戻す（連れている間なら、次の確かめで主人公の後ろへ移る）。
+	for (AEvsTalker* Talker : Talkers)
+	{
+		if (Talker)
+		{
+			Talker->ResetToHome();
+		}
+	}
+	ResetDialogue();	// 会話の窓と読み返しは保存しない（DEC-291）
+	OutMessage = Index == EvsSave::AutoSlotIndex ? FString(TEXT("自動の記録から始めます")) : FString::Printf(TEXT("%d の記録から始めます"), Index + 1);
+	return true;
+}
+
+bool AEvsGameMode::ReviveAtGuild(FName GuildId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([GuildId](const FEvsServiceDef& Service) { return Service.Id == GuildId; }) : nullptr;
+	if (!Def || Def->Kind != EEvsServiceKind::Guild || !Inventory || !Party)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	int32 Revived = 0;
+	FString Error;
+	if (!EvsServices::ReviveAtGuild(Roster, Items, Def->Price, Revived, Error))
+	{
+		OutMessage = Def->Name + TEXT("：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	SpawnMissingCompanions();
+	const int32 Left = EvsParty::CountByState(Roster, EEvsMemberState::Down);
+	OutMessage = FString::Printf(TEXT("%s：%d 人を生き返らせた（%d 払った）%s"), *Def->Name, Revived, Revived * Def->Price,
+		Left > 0 ? *FString::Printf(TEXT("。お金が足りず %d 人は戦闘不能のまま"), Left) : TEXT(""));
+	return true;
+}
+
+bool AEvsGameMode::ConfirmGuildMenu(FString& OutMessage)
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::GuildMenu)
+	{
+		return false;
+	}
+	if (Flow->GetState().GuildPane != EEvsGuildPane::Root)
+	{
+		return ConfirmTownChoice(OutMessage);	// フライの行き先・消す町の選び
+	}
+	if (Flow->GetState().bGuildVault)
+	{
+		// 魂の保管所：きろくする・ふえにきろくする・フライをとうろくする。
+		const FName VaultId = Flow->GetState().GuildId;
+		switch (Flow->GetState().GuildCursor)
+		{
+		case EvsScreenFlow::VaultFluteRow:
+			return RecordFluteAtVault(VaultId, OutMessage);
+		case EvsScreenFlow::VaultFlyRow:
+			return RegisterFlyAtVault(VaultId, OutMessage);
+		default:
+			break;
+		}
+		Flow->CloseGuildMenu();
+		if (!Flow->OpenSaveSlots(false))
+		{
+			OutMessage = TEXT("いまは記録できません");
+			return false;
+		}
+		OutMessage = TEXT("どこに きろくしますか？");
+		return true;
+	}
+	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildFluteRow)
+	{
+		return RecordFluteAtVault(Flow->GetState().GuildId, OutMessage);
+	}
+	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildFlyRow)
+	{
+		return RegisterFlyAtVault(Flow->GetState().GuildId, OutMessage);
+	}
+	if (Flow->GetState().GuildCursor == EvsScreenFlow::GuildSaveRow)
+	{
+		// きろくする：ギルドの選択を閉じて、記録の枠の画面へ（閉じると遊びへ戻る）。
+		Flow->CloseGuildMenu();
+		if (!Flow->OpenSaveSlots(false))
+		{
+			OutMessage = TEXT("いまは記録できません");
+			return false;
+		}
+		OutMessage = TEXT("どこに きろくしますか？");
+		return true;
+	}
+	// いきかえらせる：生き返らせても、続けて記録できるよう、ギルドの選択は開いたままにする。
+	return ReviveAtGuild(Flow->GetState().GuildId, OutMessage);
+}
+
+bool AEvsGameMode::ConfirmSaveSlot(FString& OutMessage)
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::SaveSlots)
+	{
+		return false;
+	}
+	const int32 Index = Flow->GetState().SlotCursor;
+	if (Flow->GetState().bSlotsLoad)
+	{
+		return Flow->ContinueFromSlot(Index, OutMessage);
+	}
+	const bool bSaved = SaveToSlotIndex(Index, OutMessage);
+	if (bSaved)
+	{
+		Flow->CloseSaveSlots();
+	}
+	return bSaved;
+}
+
+TArray<const FEvsItemDef*> AEvsGameMode::GetShopItems(FName ServiceId) const
+{
+	TArray<const FEvsItemDef*> Result;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	if (!Def || Def->Kind != EEvsServiceKind::Shop)
+	{
+		return Result;
+	}
+	for (const FName ItemId : Def->Items)
+	{
+		if (const FEvsItemDef* Item = Master->Get().Items.FindByPredicate([ItemId](const FEvsItemDef& D) { return D.Id == ItemId; }))
+		{
+			Result.Add(Item);
+		}
+	}
+	return Result;
+}
+
+bool AEvsGameMode::BuyFromShop(FName ServiceId, int32 Index, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	const TArray<const FEvsItemDef*> Items = GetShopItems(ServiceId);
+	if (!Def || !Inventory || !Items.IsValidIndex(Index))
+	{
+		OutMessage = TEXT("いまは買えません");
+		return false;
+	}
+	FEvsInventoryState State = Inventory->GetState();
+	FString Error;
+	if (!EvsServices::Buy(State, *Items[Index], Error))
+	{
+		OutMessage = Def->Name + TEXT("：") + Error;
+		return false;
+	}
+	Inventory->SetState(State);
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("Buy"));
+	}
+	OutMessage = FString::Printf(TEXT("%s：%s を %d で買った（残り %d）"), *Def->Name, *Items[Index]->Name, Items[Index]->Price, State.Gold);
+	return true;
+}
+
+bool AEvsGameMode::BuyAtShopCursor(FString& OutMessage)
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Shop)
+	{
+		OutMessage = TEXT("店の一覧が開いていません");
+		return false;
+	}
+	return BuyFromShop(Flow->GetState().ShopId, Flow->GetState().ShopCursor, OutMessage);
+}
+
+TArray<const FEvsItemDef*> AEvsGameMode::GetSellableItems() const
+{
+	TArray<const FEvsItemDef*> Result;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	if (!Master || !Inventory)
+	{
+		return Result;
+	}
+	for (const FEvsItemDef& Item : Master->Get().Items)
+	{
+		if (Inventory->GetCount(Item.Id) > 0 && EvsServices::SellPrice(Item) > 0)
+		{
+			Result.Add(&Item);
+		}
+	}
+	return Result;
+}
+
+bool AEvsGameMode::SellAtShop(FName ServiceId, int32 Index, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& Service) { return Service.Id == ServiceId; }) : nullptr;
+	const TArray<const FEvsItemDef*> Items = GetSellableItems();
+	if (!Def || Def->Kind != EEvsServiceKind::Shop || !Inventory || !Items.IsValidIndex(Index))
+	{
+		OutMessage = TEXT("いまは売れません");
+		return false;
+	}
+	FEvsInventoryState State = Inventory->GetState();
+	FString Error;
+	if (!EvsServices::Sell(State, *Items[Index], Error))
+	{
+		OutMessage = Def->Name + TEXT("：") + Error;
+		return false;
+	}
+	Inventory->SetState(State);
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCue(TEXT("Sell"));
+	}
+	OutMessage = FString::Printf(TEXT("%s：%s を %d で売った（所持金 %d）"), *Def->Name, *Items[Index]->Name, EvsServices::SellPrice(*Items[Index]), State.Gold);
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
+	{
+		Flow->ClampShopCursor(GetSellableItems().Num());
+	}
+	return true;
+}
+
+bool AEvsGameMode::ConfirmAtShopCursor(FString& OutMessage)
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Shop)
+	{
+		return false;
+	}
+	return Flow->GetState().bShopSelling ? SellAtShop(Flow->GetState().ShopId, Flow->GetState().ShopCursor, OutMessage) : BuyAtShopCursor(OutMessage);
+}
+
+int32 AEvsGameMode::GetShopListCount() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Flow || Flow->GetState().Screen != EEvsScreen::Shop)
+	{
+		return 0;
+	}
+	return Flow->GetState().bShopSelling ? GetSellableItems().Num() : GetShopItems(Flow->GetState().ShopId).Num();
+}

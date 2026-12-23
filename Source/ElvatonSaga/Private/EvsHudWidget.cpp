@@ -1,5 +1,6 @@
 #include "EvsHudWidget.h"
 #include "EvsTalkWindowWidget.h"
+#include "EvsUiFont.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
@@ -25,6 +26,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Input/SButton.h"
@@ -66,7 +68,7 @@ namespace
 
 	FSlateFontInfo HudFont(int32 Size)
 	{
-		return FCoreStyle::GetDefaultFontStyle("Regular", Size);
+		return EvsUi::Font(Size);
 	}
 
 	const TCHAR* OrderName(EEvsPartyOrder Order)
@@ -75,6 +77,7 @@ namespace
 		{
 		case EEvsPartyOrder::Attack: return TEXT("攻撃");
 		case EEvsPartyOrder::Hold: return TEXT("待機");
+		case EEvsPartyOrder::Guard: return TEXT("守れ");
 		case EEvsPartyOrder::Follow:
 		default: return TEXT("追従");
 		}
@@ -91,6 +94,14 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 			[
 				Content
 			];
+	};
+
+	// 封印の祈り（手引き 01 の手順 5）：祈っている間だけ、画面の上に題と進みの帯を出す。
+	auto SealMode = [this]() -> const AEvsGameMode*
+	{
+		const AEvsHUD* Hud = OwnerHud.Get();
+		UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+		return World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
 	};
 
 	ChildSlot
@@ -130,6 +141,51 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				MakePanel(
 					SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor(1.f, 0.9f, 0.5f))
 					.Text(this, &SEvsHudWidget::GetChapterText))
+			]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(16.f)
+		[
+			SNew(SBox).Visibility_Lambda([this, SealMode]()
+			{
+				const AEvsGameMode* GameMode = SealMode();
+				return GameMode && GameMode->IsSealPraying() ? GetPlayingHudVisibility() : EVisibility::Collapsed;
+			})
+			[
+				MakePanel(
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+					[
+						SNew(STextBlock).Font(HudFont(16)).ColorAndOpacity(FLinearColor::White)
+						.Text(FText::FromString(TEXT("ふういんの　いのり")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+					[
+						// 帯：暗い土台の上に、進みの分だけ色を塗る。攻撃を受けて進みが止まっている間は灰色。
+						SNew(SBox).WidthOverride(320.f).HeightOverride(14.f)
+						[
+							SNew(SOverlay)
+							+ SOverlay::Slot()
+							[
+								SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.6f))
+							]
+							+ SOverlay::Slot().HAlign(HAlign_Left)
+							[
+								SNew(SBox).WidthOverride_Lambda([SealMode]()
+								{
+									const AEvsGameMode* GameMode = SealMode();
+									return GameMode ? 320.f * GameMode->GetSealProgress01() : 0.f;
+								})
+								[
+									SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+									.BorderBackgroundColor_Lambda([SealMode]()
+									{
+										const AEvsGameMode* GameMode = SealMode();
+										return GameMode && GameMode->IsSealPaused() ? FLinearColor(0.55f, 0.55f, 0.55f) : FLinearColor(1.f, 0.9f, 0.5f);
+									})
+								]
+							]
+						]
+					])
 			]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f)
@@ -319,7 +375,15 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
 						[
-							SAssignNew(MenuListRows, SVerticalBox)
+							// 字が大きくても、下のボタンと案内が画面に収まるように、行は巻ける。
+							SNew(SBox).MaxDesiredHeight_Lambda([this]() { return FOptionalSize(1080.f / GetTextScale() - 410.f); })
+							[
+								SAssignNew(MenuListScroll, SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									SAssignNew(MenuListRows, SVerticalBox)
+								]
+							]
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
 						[
@@ -328,7 +392,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 						[
-							SAssignNew(MenuActions, SHorizontalBox)
+							SAssignNew(MenuActions, SWrapBox).PreferredSize_Lambda([this]() { return 1920.f / GetTextScale() - 220.f; })
 						]
 					]
 					// 設定の行（DEC-188・DEC-191）：クリックで選べる行にする。
@@ -342,17 +406,27 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 						})
 						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SAssignNew(SettingsRows, SVerticalBox)
+							// 字が大きくても画面に収まるように、行は巻けるようにする（画面の高さは 1080 単位を文字の倍率で割った分）。
+							SNew(SBox).MaxDesiredHeight_Lambda([this]() { return FOptionalSize(1080.f / GetTextScale() - 360.f); })
+							[
+								SAssignNew(SettingsScroll, SScrollBox)
+								+ SScrollBox::Slot()
+								[
+									SAssignNew(SettingsRows, SVerticalBox)
+								]
+							]
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 						[
 							SNew(STextBlock).Font(HudFont(13)).ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 							.Text_Lambda([this]() { return GetChoiceFooter(EChoiceBox::Settings); })
+							.WrapTextAt_Lambda([this]() { return 1920.f / GetTextScale() - 220.f; })
 						]
 					]
 					+ SVerticalBox::Slot().FillHeight(1.f).VAlign(VAlign_Bottom).Padding(0.f, 14.f, 0.f, 0.f)
 					[
 						SNew(STextBlock).Font(HudFont(11)).ColorAndOpacity(FLinearColor(0.75f, 0.75f, 0.75f))
+							.WrapTextAt_Lambda([this]() { return 1920.f / GetTextScale() - 220.f; })
 						.Text(FText::FromString(TEXT("上の項目はクリックか ← → で切り替える / 右クリック・Tab・Esc 閉じる（メニューの間はゲームが止まる）/ 装備・行動の項目では Enter で操作")))
 					]
 				]
@@ -1155,6 +1229,14 @@ EVisibility SEvsHudWidget::GetPlayingHudVisibility() const
 
 float SEvsHudWidget::GetTextScale() const
 {
+#if !UE_BUILD_SHIPPING
+	// 【検証用】-EvsTextScale=1.5：設定を変えずに、大きい字での収まりを撮影して確かめる。
+	float Override = 0.f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("EvsTextScale="), Override) && Override > 0.f)
+	{
+		return Override;
+	}
+#endif
 	const AEvsHUD* Hud = OwnerHud.Get();
 	UGameInstance* GameInstance = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetGameInstance() : nullptr;
 	const UEvsSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
@@ -1384,7 +1466,7 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		const AEvsPlayerController* Controller = GetEvsController();
 		OutFooter = Controller && Controller->IsCapturingKey() ? TEXT("割り当てるキーを押してください（Esc・右クリックでやめる）")
 			: TEXT("クリック：値は 1 段上がる（いちばん上の次は最小）・キーの行は押したキーを割り当てる\n↑↓ えらぶ / ←→ 変える / Enter 決める / Delete その行だけ既定へ\n変えた値はすぐ効く。Esc で閉じるとそのまま決まる。「取り消して閉じる」で開いたときの値へ戻す");
-		OutFooter += TEXT("\n記録は「たましいのほかんじょ」とマジックギルドで（DEC-186）");
+		OutFooter += TEXT("\n記録は「たましいのほかんじょ」とマジックギルドで");
 		return EChoiceBox::Settings;
 	}
 	case EEvsScreen::Playing:
@@ -1485,8 +1567,17 @@ void SEvsHudWidget::RefreshChoiceRows()
 	}
 	if (Key == ChoiceKey)
 	{
+		// キーで選びが動いたら、その行が見える所まで巻く。
+		const TSharedPtr<SScrollBox> Scroll = Box == EChoiceBox::Settings ? SettingsScroll : Box == EChoiceBox::MenuList ? MenuListScroll : nullptr;
+		const TSharedPtr<SVerticalBox> ScrollRows = Box == EChoiceBox::Settings ? SettingsRows : MenuListRows;
+		if (Selected != ScrolledRow && Scroll.IsValid() && ScrollRows.IsValid() && Selected >= 0 && Selected < ScrollRows->NumSlots())
+		{
+			ScrolledRow = Selected;
+			Scroll->ScrollDescendantIntoView(ScrollRows->GetSlot(Selected).GetWidget(), false);
+		}
 		return;
 	}
+	ScrolledRow = -1;
 	ChoiceKey = Key;
 	for (const TSharedPtr<SVerticalBox>& Target : { MainRows, TitleRows, BattleRows, SettingsRows, MenuListRows })
 	{
@@ -1523,7 +1614,7 @@ void SEvsHudWidget::RefreshChoiceRows()
 		for (const TPair<const TCHAR*, const TCHAR*>& Action : Actions)
 		{
 			const FName ActionId(Action.Value);
-			MenuActions->AddSlot().AutoWidth().Padding(0.f, 0.f, 6.f, 0.f)
+			MenuActions->AddSlot().Padding(0.f, 0.f, 6.f, 4.f)
 			[
 				SNew(SButton)
 				.ContentPadding(FMargin(6.f, 2.f))

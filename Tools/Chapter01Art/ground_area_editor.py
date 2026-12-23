@@ -90,7 +90,8 @@ def save_town_paint(u, world, previous, destination):
 
 
 def apply_river_reach(u, world, sketch, previous, region_id, *, river_id=None, distance_m=None,
-                      length_m=None, debris_blueprint=None, stone_bars=None, wet_stones=None):
+                      length_m=None, debris_blueprint=None, stone_bars=None, wet_stones=None,
+                      wrack_density=None):
     """現在の地表を読み、指定した川区間の小物と再適用の記録を更新する。"""
     import river_margin
     import river_stone_bars
@@ -117,6 +118,13 @@ def apply_river_reach(u, world, sketch, previous, region_id, *, river_id=None, d
     else:
         blueprint = debris_blueprint or WOODLAND
         profile = debris_profile(u,blueprint)
+    # 枝と小石の量は区間ごとに保持し、流木の子Blueprintを替えても引き継ぐ。
+    if wrack_density is None and prior is not None:
+        wrack_density = prior['profile'].get('wrackDensity')
+    if wrack_density is not None:
+        if not 0 <= wrack_density <= 2:
+            raise ValueError('流木の周りの堆積密度は0～2です')
+        profile = dict(profile,wrackDensity=wrack_density)
 
     state = PaintState.restore(previous['data'])
     edited = capture_paint(_editor(land,lab,read_only=True),previous['rect'],state)

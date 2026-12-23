@@ -1085,7 +1085,7 @@
         {
           "id": "ENM-001443",
           "unitType": "mon_r102",
-          "count": 4,
+          "count": 1,
           "center":
           {
             "x": 1219,
@@ -2046,7 +2046,7 @@
         {
           "id": "ENM-001498",
           "unitType": "mon_r100",
-          "count": 3,
+          "count": 1,
           "center":
           {
             "x": -3209,
@@ -2278,7 +2278,7 @@
         {
           "id": "ENM-001683",
           "unitType": "mon_r102",
-          "count": 3,
+          "count": 1,
           "center":
           {
             "x": 1320,

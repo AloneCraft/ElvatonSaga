@@ -315,6 +315,7 @@ private:
 	void OnOrderFollow();
 	void OnOrderAttack();
 	void OnOrderHold();
+	void OnOrderGuard();	// 号令「守れ」（キー 6。DEC-365・366）
 	void OnOrderGoHere();
 	void OnOrderAttackThis();
 	void OnToggleInventory();
@@ -487,6 +488,7 @@ private:
 	TMap<FName, FKey> AppliedKeys;
 	bool bCapturingKey = false;
 	bool bMouseUi = false;
+	int32 SeenBeamCount = 0;	// お知らせを出した、荷電粒子砲の溜めの回数（DEC-421）
 	int32 SeenGazeCount = 0;	// お知らせを出した、デスアイの前ぶれの回数（増えたら「目が光った」と出す）
 	FVector2D LastHoverMouse = FVector2D::ZeroVector;	// 最後に「乗った」を見たときのマウスの位置
 	// マウスが前に「乗った」を見たときから動いたか（動いていなければ、選びを変えない）。
@@ -503,6 +505,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderAttackAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderHoldAction;
+	UPROPERTY() TObjectPtr<UInputAction> OrderGuardAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderGoHereAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderAttackThisAction;
 	UPROPERTY() TObjectPtr<UInputAction> InventoryAction;
@@ -670,6 +673,19 @@ public:
 	void UpdateSceneMark();
 	// 章の敵（DEC-325）：出ているべき敵を出し、そうでない敵を消す。ストップで止まった敵は止め続ける。
 	void UpdateChapterFoes();
+	// 封印の間（手引き 01 の手順 4。DEC-365）：神殿の中で第 8 章を終え、まだ封じていなければ影を 2 体出す。出る条件が偽になったら消す（死なせない）。
+	void UpdateSealRoom();
+	// いま出している封印の影の数（試験で使う）。
+	int32 GetSealShadowCount() const { return SealShadowUnits.Num(); }
+	// 封印の祈り（手引き 01 の手順 5。DEC-365）：ひかりのしるしを使うと始まる。条件がそろわなければ、理由の文を OutMessage に入れて false。
+	bool TryStartSealPrayer(FString& OutMessage);
+	// 祈りの毎フレームの処理（主人公の Tick から。UpdateTalkerPresence のあと）。時間は祈りの時計（DeltaSeconds の合計）で数える。
+	void UpdateSealPrayer(float DeltaSeconds);
+	bool IsSealPraying() const { return bSealPraying; }
+	// 祈りの進み（0〜1）。
+	float GetSealProgress01() const;
+	// 攻撃を受けて進みが止まっている間か。
+	bool IsSealPaused() const { return bSealPraying && SealClockSec < SealPauseUntil; }
 	// 章の敵の単位の番号（出ていなければ 0）。試験と遊びの試験で使う。
 	int32 GetChapterFoeUnit(FName FoeId) const;
 	// 章の敵の逃げ場の動き（DEC-326）：0 戦う・1 逃げ場へ走る・2 逃げ場で体力を取り戻す。
@@ -756,6 +772,8 @@ public:
 	// ダンジョンの範囲。場面を組み立てるとき仮の場面のダンジョン（SpawnDungeons）から集める。試験の場は SetTravelDungeons で差し替える。
 	void SetTravelDungeons(const TArray<EvsTravel::FDungeonSite>& InDungeons) { TravelDungeons = InDungeons; }
 	const TArray<EvsTravel::FDungeonSite>& GetTravelDungeons() const { return TravelDungeons; }
+	// 封印の間を試験の場で決める（ダンジョンの Id と部屋の中心の m）。ふつうは UpdateSealRoom が世界のダンジョンの「ragon_temple」から求める。
+	void SetSealRoom(FName DungeonId, const FVector2D& CenterM) { SealDungeonId = DungeonId; SealCenterM = CenterM; bSealRoomKnown = true; }
 	const TArray<TObjectPtr<class AEvsDungeonActor>>& GetDungeonActors() const { return DungeonActors; }
 	// ダンジョンへ入った瞬間に入口（中へ入る直前に外で最後に立っていた位置）を進行の印へ覚え、外にいる間は忘れる。
 	// 0.25 秒ごとの確認（UpdateQuestGoals）から呼ばれる。ダンジョンの円が無ければ何もしない。試験からも呼べる。
@@ -796,6 +814,16 @@ public:
 	// ダンジョンの中で入口を覚えていれば、すぐ入口の外へ出る（輪と同じ。仲間も一緒）。唱え手は MP がいちばん多い人【仮】。
 	// まだ覚えていない・戦闘中・ダンジョンの外・入口が分からない・MP が足りないときは、理由を入れて false（MP は減らない）。
 	bool CastStep(FString& OutMessage);
+	// スルー（魔法）を唱える（持ち物の画面で「スルーのまきもの」を選ぶと呼ばれる）。拾うと全体の印が立ち、誰でも唱えられる（MP 30【仮】）。
+	// 唱えると 15 秒のあいだ、AEvsThroughWall（決まった壁）の当たりが無くなり、通り抜けられる。扉は開かない（15 秒たつと元の壁に戻る）。
+	// 唱え手は MP がいちばん多い人【仮】。まだ覚えていない・戦闘中・MP が足りないときは、理由を入れて false（MP は減らない）。
+	// 貫通中にもう一度唱えると、終わりの時刻を唱えた時点から 15 秒後へ数え直す（MP は使う）。
+	bool CastThrough(FString& OutMessage);
+	// いま壁を貫通できるか（スルーを唱えてから 15 秒のあいだ）。世界の時計で数える。
+	bool IsThroughActive() const;
+	// 貫通の終わりの世界の時刻（秒）。唱えていなければ 0。試験用に値を直接決めることもできる。
+	double GetThroughUntilSec() const { return ThroughUntilSec; }
+	void SetThroughUntilSec(double WorldSec) { ThroughUntilSec = WorldSec; }
 	// 空を飛んでいる間か。飛んでいる間は、操作と戦闘が止まっている（画面が Flying）。
 	bool IsFlying() const { return bFlying; }
 	// 飛びを ElapsedSec 秒進める（自動では、止まらない時計が毎フレーム呼ぶ。試験からも呼べる）。着いたら飛びを終える。
@@ -864,6 +892,10 @@ private:
 	int32 HealAlliesAtSpring();
 	void HandleBattleStateChanged(bool bInBattle);
 	void SetupAutoShot();
+	// 【検証用】-EvsMeet か -EvsShotUnits での起動か（敵の見た目を手で確かめる。題名・仲間・記録を省く）。
+	static bool IsMeetingForCheck();
+	// 【検証用】その種類の敵を、主人公の前へ並べて出す。出した人物の番号を返す。
+	TArray<int32> SpawnAheadForCheck(const TArray<FString>& Ids, double AheadCm);
 	// 窓のある実行なら題名画面を出す（自動試験・検証用の起動では出さない）。
 	void SetupTitleScreen();
 	void SpawnBenchArmies(int32 AllyCount, int32 EnemyCount);
@@ -965,6 +997,24 @@ private:
 	FVector2D StartTownPlazaM = FVector2D::ZeroVector;	// 始めの町の広場の中心（m。世界の座標）
 	TArray<EvsTravel::FTownSite> TravelTowns;	//笛・フライの行き先と、保管所の町を決めるのに使う町の円（m）
 	TArray<EvsTravel::FDungeonSite> TravelDungeons;	// ダンジョンの円（m）。輪・ステップが使える場所の種類を決める
+	FName SealDungeonId;	// 封印の間のダンジョン（ラゴン神殿。FDungeonSite::Id と同じ名前）
+	FVector2D SealCenterM = FVector2D::ZeroVector;	// 封印の中心（m。封印の間の中心）
+	bool bSealRoomKnown = false;	// 封印の間が分かっている（ラゴン神殿の無い世界では偽のまま。影は出ない）
+	TArray<int32> SealShadowUnits;	// いま出している封印の影の単位（空なら出していない。保存しない）
+	// 封印の祈り（保存しない。読み込むと祈りをやめた状態になる）。時間は祈りの時計 SealClockSec（始めると 0 から、DeltaSeconds の合計）で数える。
+	bool bSealPraying = false;
+	double SealClockSec = 0.0;
+	double SealProgressSec = 0.0;	// 祈りの進み（秒）。攻撃を受けた間は進まない
+	double SealPauseUntil = 0.0;	// この時刻（祈りの時計）まで進みが止まる
+	float SealLastHeroHp = 0.f;	// 前のフレームの主人公の体力（減ったかを見る）
+	bool bSealBanterShown = false;	// 掛け合いを 2 行とも出した
+	double SealBanterSecondAt = -1.0;	// 2 行目を出す時刻（祈りの時計。負なら 1 行目がまだ）
+	int32 SealStrikeCountAtStart = 0;	// 祈りを始めたときの UEvsUnitSubsystem::ChargeFireCount
+	bool bSealScenePending = false;	// 封じたあとの場面を出す順番待ち（戦闘が終わるまで待つ。保存しない）
+	// 封じたあとの場面（3 行）を会話の窓に出す。
+	void ShowSealScene();
+	// 祈りを終えて、影を消し、印 story.ragon_sealed を立てる（祈りの状態は消す）。封じたあとの場面は戦闘が終わってから出す（DEC-365 (7)）。
+	void FinishSealPrayer();
 	EvsTravel::FEntranceWatch EntranceWatch;
 	// 入口の外（足元の位置 cm の水平座標）へ、主人公と同行中の仲間を移す（地面の高さへ。入口の記憶は消す）。
 	bool ReturnToEntrance(const FVector2D& EntranceCm);
@@ -991,6 +1041,7 @@ private:
 	FTSTicker::FDelegateHandle AudioSceneTicker;
 	TMap<int32, double> FlightCompanionZOffsetCm;	// 仲間の単位ID → 主人公の足元との高さの差（飛ぶ前）
 	int32 PendingFlyCasterPerson = 0;	// フライの行き先を選んでいる間の、唱える人
+	double ThroughUntilSec = 0.0;		// スルーで壁を貫通できる終わりの世界の時刻（秒）。保存しない（15 秒だけの効き目）
 	FName PendingFlyRegisterTown;		// 「どの町を消すか」を選んでいる間の、新しく登録する町
 	bool bSceneBuilt = false;
 };

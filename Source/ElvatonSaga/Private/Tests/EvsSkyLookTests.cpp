@@ -118,40 +118,40 @@ bool FEvsSkyLookLoopTest::RunTest(const FString& Parameters)
 		Time->SetHours(12.0);
 		Time->FixWeather(EEvsWeather::Clear);
 		Time->SnapLook();
-		Wrapper.TickTestWorld(0.25f);
+		Wrapper.TickTestWorld(0.1f);
 		TestEqual(TEXT("晴れでは雨粒を降らさない"), Time->GetActiveRainDrops(), 0);
 		TestFalse(TEXT("晴れで落ち着いている間は、移り変わりの途中ではない"), Time->IsWeatherTransitioning());
 		const double ClearSun = Time->GetCurrentWeatherParams().SunScale;
 
 		Time->FixWeather(EEvsWeather::Rain);
-		// 0.25 秒ずつ 4 回（1 秒）：まだ移り変わりの途中で、前と後の間にいる。
-		for (int32 Frame = 0; Frame < 4; ++Frame)
+		// 0.1 秒ずつ 10 回（1 秒。1 コマの上限は 0.1 秒。DEC-348）：まだ移り変わりの途中で、前と後の間にいる。
+		for (int32 Frame = 0; Frame < 10; ++Frame)
 		{
-			Wrapper.TickTestWorld(0.25f);
+			Wrapper.TickTestWorld(0.1f);
 		}
 		const EvsSkyLook::FWeatherParams Mid = Time->GetCurrentWeatherParams();
 		TestTrue(TEXT("天候が変わった直後は、移り変わりの途中"), Time->IsWeatherTransitioning());
 		TestTrue(FString::Printf(TEXT("途中の太陽の通り %.2f は、晴れと雨の間"), Mid.SunScale), Mid.SunScale < ClearSun && Mid.SunScale > EvsSkyLook::ParamsFor(EEvsWeather::Rain).SunScale);
 		TestTrue(TEXT("雨粒の部品が作られた"), Time->HasRainComponent());
-		for (int32 Frame = 0; Frame < 24; ++Frame)
+		for (int32 Frame = 0; Frame < 60; ++Frame)
 		{
-			Wrapper.TickTestWorld(0.25f);
+			Wrapper.TickTestWorld(0.1f);
 		}
 		TestFalse(TEXT("数秒たてば移り変わりは終わる"), Time->IsWeatherTransitioning());
 		TestEqual(TEXT("雨では雨粒が最大数降る"), Time->GetActiveRainDrops(), EvsSkyLook::MaxRainDrops);
 		TestTrue(TEXT("雨では太陽の通りが雨の値"), FMath::IsNearlyEqual(Time->GetCurrentWeatherParams().SunScale, EvsSkyLook::ParamsFor(EEvsWeather::Rain).SunScale, 1e-6));
 
 		Time->FixWeather(EEvsWeather::Clear);
-		for (int32 Frame = 0; Frame < 28; ++Frame)
+		for (int32 Frame = 0; Frame < 70; ++Frame)
 		{
-			Wrapper.TickTestWorld(0.25f);
+			Wrapper.TickTestWorld(0.1f);
 		}
 		TestEqual(TEXT("晴れに戻れば雨粒は 0"), Time->GetActiveRainDrops(), 0);
 		TestTrue(TEXT("晴れに戻れば太陽の通りも戻る"), FMath::IsNearlyEqual(Time->GetCurrentWeatherParams().SunScale, ClearSun, 1e-6));
 
 		// 時刻を飛ばしても（宿・読み込み）、落ちずに見た目が合う。
 		Time->SetHours(0.0);
-		Wrapper.TickTestWorld(0.25f);
+		Wrapper.TickTestWorld(0.1f);
 		TestTrue(TEXT("夜でも明るさの下限を割らない"), EvsSkyLook::Brightness(Time->GetCurrentLook()) > EvsSkyLook::NightBrightnessFloor);
 		Time->ReleaseWeatherFix();
 	}

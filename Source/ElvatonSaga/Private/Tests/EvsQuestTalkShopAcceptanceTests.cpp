@@ -390,6 +390,21 @@ bool FEvsQtsQuestRewardRulesTest::RunTest(const FString& Parameters)
 	FEvsQuestDef BadGiver = Base;
 	BadGiver.Giver = TEXT("x");
 	Check(BadGiver, TEXT("依頼人「x」"), TEXT("依頼人が話せる人にいない"));
+	{
+		// 消える条件（until）を持つ人は、依頼人にも相手にもできない（DEC-349）。
+		const TSet<FName> Leaving = { TEXT("t") };
+		TArray<FString> Errors;
+		FEvsQuestDef LeavingGiver = Base;
+		LeavingGiver.Giver = TEXT("t");
+		TestTrue(TEXT("消える人が依頼人なら誤り"), !EvsQuest::ValidateLinks({ LeavingGiver }, Talkers, Items, Errors, Leaving) && QtsHasError(Errors, TEXT("依頼人「t」")) && QtsHasError(Errors, TEXT("until")));
+		Errors.Reset();
+		FEvsQuestDef LeavingTarget = Base;
+		LeavingTarget.Giver = NAME_None;
+		LeavingTarget.AutoAccept = true;
+		LeavingTarget.Kind = EEvsQuestKind::Talk;
+		LeavingTarget.TargetTalker = TEXT("t");
+		TestTrue(TEXT("消える人が話す相手なら誤り"), !EvsQuest::ValidateLinks({ LeavingTarget }, Talkers, Items, Errors, Leaving) && QtsHasError(Errors, TEXT("相手「t」")));
+	}
 	FEvsQuestDef BadTalk = Base;
 	BadTalk.Kind = EEvsQuestKind::Talk;
 	BadTalk.TargetTalker = TEXT("x");
@@ -795,6 +810,152 @@ namespace
 }
 
 // 03.05.01・03.05.03・14.10.01：話す→話者と台詞、依頼と状況の台詞の順、はじめからで戻ること（ワールドあり）。
+// 神殿でまきものを受け取る（DEC-379・387）：最後まで聞くと 1 つもらえ、二度目は台詞だけ。途中で閉じるともらえない。持てなければ、あとでもらえる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTempleScrollTest, "Evs.Game.Talk.Acceptance.TempleScroll", QtsFlags)
+bool FEvsQtsTempleScrollTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	struct FTemple { const TCHAR* Priest; const TCHAR* Scroll; const TCHAR* Learned; };
+	const FTemple Temples[] = {
+		{ TEXT("temple_gine"), TEXT("scroll_fly"), TEXT("magic.fly") }, { TEXT("temple_garu"), TEXT("scroll_step"), TEXT("magic.step") },
+		{ TEXT("temple_gura_thunder"), TEXT("scroll_thunder"), nullptr }, { TEXT("temple_gura_meta"), TEXT("scroll_meta_thunder"), nullptr },
+		{ TEXT("temple_marun"), TEXT("scroll_stop"), nullptr }, { TEXT("temple_galeria_typhoon"), TEXT("scroll_typhoon"), nullptr } };
+	double T = FPlatformTime::Seconds() + 10.0;
+	FString Speaker, Line;
+	auto ReadToEnd = [&]()
+	{
+		int32 Lines = 1;
+		for (int32 Guard = 0; Guard < 40; ++Guard)
+		{
+			T += 10.0;
+			const EvsTalkWindow::EStep Step = Rig.GameMode->AdvanceDialogue(T);
+			Lines += Step == EvsTalkWindow::EStep::NextLine ? 1 : 0;
+			if (Step == EvsTalkWindow::EStep::Closed)
+			{
+				return Lines;
+			}
+		}
+		return -1;
+	};
+	for (const FTemple& Temple : Temples)
+	{
+		const FString Name = Temple.Scroll;
+		const FName Flag(*(TEXT("story.temple_") + Name));
+		const FEvsTalkerDef* Priest = Rig.Master->Get().Scenario.Talkers.FindByPredicate([&Temple](const FEvsTalkerDef& D) { return D.Id == FName(Temple.Priest); });
+		TestTrue(*FString::Printf(TEXT("%s：神官は町に立つ"), *Name), Priest && !Priest->Town.IsEmpty());
+		Rig.SetInventory(0, Temple.Scroll, EvsInventory::MaxStack);
+		TestTrue(*FString::Printf(TEXT("%s：話せる"), *Name), Rig.GameMode->Talk(Temple.Priest, Speaker, Line));
+		TestTrue(*FString::Printf(TEXT("%s：もう持てないときは、台詞 1 つだけで印も立たない"), *Name), ReadToEnd() == 1 && !Rig.Progress->HasFlag(Flag));
+		Rig.SetInventory(0);
+		Rig.GameMode->Talk(Temple.Priest, Speaker, Line);
+		Rig.GameMode->CloseDialogue();
+		TestTrue(*FString::Printf(TEXT("%s：途中で閉じるともらえない"), *Name), Rig.Inventory->GetCount(Temple.Scroll) == 0 && !Rig.Progress->HasFlag(Flag));
+		Rig.GameMode->Talk(Temple.Priest, Speaker, Line);
+		TestTrue(*FString::Printf(TEXT("%s：最後まで聞くと 1 つもらえる"), *Name), ReadToEnd() >= 2 && Rig.Inventory->GetCount(Temple.Scroll) == 1 && Rig.Progress->HasFlag(Flag));
+		if (Temple.Learned)
+		{
+			TestTrue(*FString::Printf(TEXT("%s：移動の魔法は、受け取ると全員が覚える"), *Name), Rig.Progress->HasFlag(Temple.Learned));
+		}
+		Rig.GameMode->Talk(Temple.Priest, Speaker, Line);
+		TestTrue(*FString::Printf(TEXT("%s：二度目は台詞 1 つだけで、増えない"), *Name), ReadToEnd() == 1 && Rig.Inventory->GetCount(Temple.Scroll) == 1);
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+// 第 1 章の寄り道 3 つ（脚本は 第01章_舟の出ない朝/寄り道.md）：受ける → 果たす → 報告する。断っても、また頼まれる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsChapterErrandsTest, "Evs.Game.Talk.Acceptance.ChapterErrands", QtsFlags)
+bool FEvsQtsChapterErrandsTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	double T = FPlatformTime::Seconds() + 10.0;
+	FString Speaker, Line, Message;
+	// 話しかけて、窓が閉じるか依頼の画面が開くまでの台詞をつなげて返す。
+	auto TalkAll = [&](const TCHAR* Who)
+	{
+		FString All;
+		if (!Rig.GameMode->Talk(Who, Speaker, Line))
+		{
+			return All;
+		}
+		All = Line;
+		for (int32 Guard = 0; Guard < 40 && Rig.Flow->GetState().Screen != EEvsScreen::QuestOffer; ++Guard)
+		{
+			T += 10.0;
+			const EvsTalkWindow::EStep Step = Rig.GameMode->AdvanceDialogue(T);
+			if (Step == EvsTalkWindow::EStep::Closed)
+			{
+				break;
+			}
+			FString Shown;
+			bool bDone = false;
+			if (Step == EvsTalkWindow::EStep::NextLine && Rig.GameMode->GetDialogueView(Speaker, Shown, bDone, T + 5.0))
+			{
+				All += TEXT("|") + Shown;
+			}
+		}
+		return All;
+	};
+	auto AcceptFrom = [&](const TCHAR* Giver, const TCHAR* Quest)
+	{
+		TalkAll(Giver);
+		TestTrue(*FString::Printf(TEXT("%s：話すと頼まれる"), Quest), Rig.Flow->GetState().Screen == EEvsScreen::QuestOffer);
+		TestTrue(*FString::Printf(TEXT("%s：断れる"), Quest), Rig.GameMode->DeclineQuestOffer(Message) && Rig.State(Quest) == EEvsQuestState::Inactive);
+		Rig.GameMode->CloseDialogue();
+		TalkAll(Giver);
+		TestTrue(*FString::Printf(TEXT("%s：断ったあとも、また頼まれて受けられる"), Quest), Rig.GameMode->AcceptQuestOffer(Message) && Rig.State(Quest) == EEvsQuestState::Active);
+		Rig.GameMode->CloseDialogue();
+	};
+
+	// 頼み手も届け先も、章が進んでもいなくならない（DEC-349）。
+	for (const TCHAR* Id : { TEXT("ch01_okami"), TEXT("ch01_boy"), TEXT("ch01_merchant"), TEXT("ch01_guard"), TEXT("ch01_post") })
+	{
+		const FEvsTalkerDef* Def = Rig.Master->Get().Scenario.Talkers.FindByPredicate([Id](const FEvsTalkerDef& D) { return D.Id == FName(Id); });
+		TestTrue(*FString::Printf(TEXT("%s は、サイナス城下にいつもいる"), Id), Def && Def->Town == TEXT("TWN-000801") && Def->From.IsEmpty() && Def->Until.IsEmpty());
+	}
+
+	// 1. 忘れた籠：門衛に話すと届く。
+	Rig.SetInventory(0);
+	TestFalse(TEXT("受ける前の門衛は、籠の話をしない"), TalkAll(TEXT("ch01_guard")).Contains(TEXT("忘れたのか")));
+	AcceptFrom(TEXT("ch01_okami"), TEXT("q_ch01_basket"));
+	TestTrue(TEXT("届ける前のおかみは、届け先を教える"), TalkAll(TEXT("ch01_okami")).Contains(TEXT("石段の下")));
+	TestTrue(TEXT("門衛が籠を受け取る"), TalkAll(TEXT("ch01_guard")).Contains(TEXT("また忘れたのか")) && Rig.State(TEXT("q_ch01_basket")) == EEvsQuestState::Completed);
+	TalkAll(TEXT("ch01_okami"));
+	TestTrue(TEXT("おかみに知らせると、お金 50 をもらう"), Rig.State(TEXT("q_ch01_basket")) == EEvsQuestState::Rewarded && Rig.Gold() == 50);
+	TestTrue(TEXT("終わったあとのおかみ"), TalkAll(TEXT("ch01_okami")).Contains(TEXT("車へ縛っとくよ")) && Rig.Gold() == 50);
+	TestFalse(TEXT("終わったあとの門衛は、いつもの台詞に戻る"), TalkAll(TEXT("ch01_guard")).Contains(TEXT("忘れたのか")));
+
+	// 2. 杭のしるし：杭を調べる。お金は無く、がんやくを 1 つ。
+	TestFalse(TEXT("受ける前の杭は、高さを言わない"), TalkAll(TEXT("ch01_post")).Contains(TEXT("胸の高さ")));
+	AcceptFrom(TEXT("ch01_boy"), TEXT("q_ch01_post"));
+	TestTrue(TEXT("杭を調べると、しるしの高さが分かる"), TalkAll(TEXT("ch01_post")).Contains(TEXT("胸の高さ")) && Rig.State(TEXT("q_ch01_post")) == EEvsQuestState::Completed);
+	TalkAll(TEXT("ch01_boy"));
+	TestTrue(TEXT("男の子から、がんやくを 1 つもらう（お金は増えない）"), Rig.State(TEXT("q_ch01_post")) == EEvsQuestState::Rewarded && Rig.Inventory->GetCount(TEXT("potion")) == 1 && Rig.Gold() == 50);
+
+	// 3. 捨ててきた荷：受けたあとに倒したフットビーストを 5 体（城下の東に群れが 2 つある）。
+	Rig.Quest->NotifyKill(TEXT("mon_014"));
+	AcceptFrom(TEXT("ch01_merchant"), TEXT("q_ch01_cargo"));
+	TestEqual(TEXT("受ける前に倒した分は数えない"), Rig.Count(TEXT("q_ch01_cargo")), 0);
+	for (const TCHAR* Kind : { TEXT("mon_014"), TEXT("mon_001"), TEXT("mon_014"), TEXT("mon_014"), TEXT("mon_021"), TEXT("mon_014") })
+	{
+		Rig.Quest->NotifyKill(Kind);
+	}
+	TestTrue(TEXT("ほかの種類は数えず、4 体では、まだ果たしていない"), Rig.State(TEXT("q_ch01_cargo")) == EEvsQuestState::Active && Rig.Count(TEXT("q_ch01_cargo")) == 4);
+	Rig.Quest->NotifyKill(TEXT("mon_014"));
+	TalkAll(TEXT("ch01_merchant"));
+	TestTrue(TEXT("5 体倒して商人に知らせると、お金 100 をもらう"), Rig.State(TEXT("q_ch01_cargo")) == EEvsQuestState::Rewarded && Rig.Gold() == 150);
+	Rig.Close(*this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsTalkLoopTest, "Evs.Game.Talk.Acceptance.Loop", QtsFlags)
 bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 {
@@ -1127,6 +1288,15 @@ bool FEvsQtsShopRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("0 円の宿は払わずに成り立つ"), EvsServices::PayInn(Inn, 0, Error) && Inn.Gold == 7);
 	TestFalse(TEXT("負の宿代は断る"), EvsServices::PayInn(Inn, -1, Error));
 	TestEqual(TEXT("断ったとき、お金は変わらない"), Inn.Gold, 7);
+	// 宿泊料：同行中の人だけを数える。戦闘不能と一時離脱の人の分は取らない（DEC-386）。
+	{
+		FEvsPartyRoster Guests;
+		for (const EEvsMemberState State : { EEvsMemberState::Active, EEvsMemberState::Active, EEvsMemberState::Down, EEvsMemberState::Away })
+		{
+			Guests.Members.AddDefaulted_GetRef().State = State;
+		}
+		TestEqual(TEXT("同行 2 人・戦闘不能 1 人・離脱 1 人なら 2 人分"), EvsServices::InnFee(Guests, 50), 100);
+	}
 
 	// 12.05：雇う（DEC-239）。値段は人ごとではなく、選んだ値段の段で決まる。ちょうどなら雇え、1 足りなければ名簿もお金も変えない。
 	// 同じ人は二度雇えない。雇った人は傭兵で、選んだ段の階級から始まる。段の表は試験用の仮の表（本物の値は mercenary_ranks.json）。
@@ -1393,19 +1563,23 @@ bool FEvsQtsShopLoopTest::RunTest(const FString& Parameters)
 	const int32 CompanionUnit = Companion ? Rig.GameMode->FindCompanionUnitId(Companion->PersonId) : 0;
 	if (TestTrue(TEXT("宿と、ワールドにいる仲間がいる（試験の前提）"), InnDef && CompanionUnit != 0))
 	{
+		// 宿泊料は、同行している人数 × 1 人分（DEC-386）。
+		const int32 Guests = EvsParty::CountByState(Rig.Party->GetRoster(), EEvsMemberState::Active);
+		const int32 InnFee = InnDef->Price * Guests;
+		TestTrue(TEXT("主人公と仲間がいるので、宿泊料は 1 人分より高い（試験の前提）"), Guests >= 2 && InnFee > InnDef->Price);
 		float Hp = 0.f;
 		float MaxHp = 0.f;
 		Rig.Units->SetUnitHealth(CompanionUnit, 1.f);
-		Rig.SetInventory(InnDef->Price - 1);
+		Rig.SetInventory(InnFee - 1);
 		TestFalse(TEXT("宿代が 1 足りなければ泊まれない"), Rig.GameMode->UseService(TEXT("inn_a"), Message));
-		TestTrue(TEXT("お金も体力も変わらない"), Rig.Gold() == InnDef->Price - 1 && Rig.Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp == 1.f);
+		TestTrue(TEXT("お金も体力も変わらない"), Rig.Gold() == InnFee - 1 && Rig.Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp == 1.f);
 		// 夜に泊まると、次の日の朝になる（利用者の決定 2026-12-06）。泊まれなかったときは時刻も変わらない。
 		Rig.Progress->TimeOfDayHours = 21.5;
 		const int32 DayBefore = Rig.Progress->DayIndex;
-		Rig.SetInventory(InnDef->Price - 1);
+		Rig.SetInventory(InnFee - 1);
 		Rig.GameMode->UseService(TEXT("inn_a"), Message);
 		TestTrue(TEXT("泊まれなかったとき、時刻も日も変わらない"), Rig.Progress->TimeOfDayHours == 21.5 && Rig.Progress->DayIndex == DayBefore);
-		Rig.SetInventory(InnDef->Price);
+		Rig.SetInventory(InnFee);
 		TestTrue(FString::Printf(TEXT("宿代がちょうどなら泊まれる（%s）"), *Message), Rig.GameMode->UseService(TEXT("inn_a"), Message));
 		TestEqual(TEXT("宿代が引かれる"), Rig.Gold(), 0);
 		TestTrue(TEXT("体力が最大へ戻る"), Rig.Units->GetUnitHealth(CompanionUnit, Hp, MaxHp) && Hp == MaxHp);
@@ -1414,7 +1588,7 @@ bool FEvsQtsShopLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("泊まった知らせに、朝になったことが出る"), Message.Contains(TEXT("朝になり")));
 		// 夜明け前に泊まると、同じ日の朝になる。
 		Rig.Progress->TimeOfDayHours = 3.0;
-		Rig.SetInventory(InnDef->Price);
+		Rig.SetInventory(InnFee);
 		Rig.GameMode->UseService(TEXT("inn_a"), Message);
 		TestTrue(TEXT("夜明け前に泊まると、同じ日の朝になる"), Rig.Progress->DayIndex == DayBefore + 1 && Rig.Progress->TimeOfDayHours == EvsWorldTime::MorningHour);
 	}

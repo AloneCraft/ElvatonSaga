@@ -321,7 +321,7 @@ bool FEvsAudioDataTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("音 %s は仮の譜と明記されている"), *Cue.Id.ToString()), Cue.Status == TEXT("provisional"));
 	}
 
-	// 素材（Quartz）を当てた音：書き方が正しく、譜（合成）も持っている（素材が無いときの戻り先）。
+	// 素材（曲は Music、効果音は Quartz）を当てた音：書き方が正しく、譜（合成）も持っている（素材が無いときの戻り先）。
 	{
 		int32 AssetCues = 0;
 		for (const FEvsAudioCueDef& Cue : File.Cues)
@@ -329,7 +329,8 @@ bool FEvsAudioDataTest::RunTest(const FString& Parameters)
 			if (!Cue.Asset.IsEmpty())
 			{
 				++AssetCues;
-				TestTrue(FString::Printf(TEXT("音 %s の素材のパスの書き方が正しい（%s）"), *Cue.Id.ToString(), *Cue.Asset), EvsAudio::IsValidAssetPath(Cue.Asset) && Cue.Asset.StartsWith(TEXT("/Game/Evs/Audio/Quartz/")));
+				TestTrue(FString::Printf(TEXT("音 %s の素材のパスの書き方が正しい（%s）"), *Cue.Id.ToString(), *Cue.Asset), EvsAudio::IsValidAssetPath(Cue.Asset) && Cue.Asset.StartsWith(Cue.Kind == TEXT("music") ? TEXT("/Game/Evs/Audio/Music/") : TEXT("/Game/Evs/Audio/Quartz/")));
+				TestTrue(FString::Printf(TEXT("音 %s の素材が実際にある（%s）"), *Cue.Id.ToString(), *Cue.Asset), FPackageName::DoesPackageExist(EvsAudio::AssetPackageOf(Cue.Asset)));
 				EvsChiptune::FScore Score;
 				FString Error;
 				TestTrue(FString::Printf(TEXT("音 %s は素材が無いときの戻り先の譜を持つ"), *Cue.Id.ToString()), EvsAudio::BuildScore(Cue, Score, Error));

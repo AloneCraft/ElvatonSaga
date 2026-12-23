@@ -1,0 +1,27 @@
+{
+  "id": "ev_ch01_okami",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch01_okami"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "can_report:q_ch01_basket", "do": [
+          { "say": "r1", "text": "笑ってたかい？" },
+          { "report": "q_ch01_basket", "text": "なら、よかった。ほら、駄賃だよ。" }
+        ] },
+        { "when": "can_offer:q_ch01_basket", "do": [
+          { "say": "o1", "text": "うちの人、車だけ引いてっちまって。門衛さんの昼の魚が、まだここにあるんだよ。" },
+          { "offer": "q_ch01_basket", "text": "城の門まで、頼めるかい？" }
+        ] },
+        { "when": "quest.q_ch01_basket", "do": [
+          { "say": "a1", "text": "明日は、籠を先に車へ縛っとくよ。" }
+        ] },
+        { "else": [
+          { "say": "w1", "text": "門衛さんは、城の石段の下にいるよ。" }
+        ] }
+      ]
+    }
+  ]
+}

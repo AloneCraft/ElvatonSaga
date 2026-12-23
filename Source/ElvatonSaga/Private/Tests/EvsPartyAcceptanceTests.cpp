@@ -385,6 +385,40 @@ bool FEvsPartyAcceptRosterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 号令「守れ」（DEC-365・366）：名前が「守れ」。全員へ出すと全員の号令が守れ。保存して読み直しても守れのまま。古い値（0〜2）もそのまま読める。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyGuardOrderTest, "Evs.Game.Party.GuardOrder", EvsPartyAcceptance::Flags)
+bool FEvsPartyGuardOrderTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FString Error;
+	TestEqual(TEXT("号令「守れ」の名前は守れ"), FString(EvsParty::OrderName(EEvsPartyOrder::Guard)), FString(TEXT("守れ")));
+
+	FEvsPartyRoster Roster = MakeRoster(10);
+	EEvsPartyOrder Global = EEvsPartyOrder::Follow;
+	EvsParty::OrderAll(Roster, Global, EEvsPartyOrder::Guard);
+	TestEqual(TEXT("全体へ守れを出すと、全体の号令が守れ"), Global, EEvsPartyOrder::Guard);
+	bool bAllGuard = true;
+	for (const FEvsPartyMember& Member : Roster.Members)
+	{
+		bAllGuard = bAllGuard && EvsParty::EffectiveOrder(Member, Global) == EEvsPartyOrder::Guard;
+	}
+	TestTrue(TEXT("全員の号令が守れ"), bAllGuard);
+
+	// 0〜3（3 が守れ）を保存して読み直し、号令と名簿が変わらないことを確かめる。
+	for (const int32 Value : { 0, 1, 2, 3 })
+	{
+		FEvsSaveData Data;
+		Data.Roster = Roster;
+		Data.PartyOrder = static_cast<EEvsPartyOrder>(Value);
+		FString Json;
+		FEvsSaveData Loaded;
+		TestTrue(FString::Printf(TEXT("号令の値 %d を保存して読み直せる"), Value), EvsSave::ToJson(Data, Json) && EvsSave::FromJson(Json, Loaded, Error));
+		TestEqual(FString::Printf(TEXT("号令の値 %d は保存の前後で一致する"), Value), Loaded.PartyOrder, Data.PartyOrder);
+		TestEqual(FString::Printf(TEXT("号令の値 %d では名簿も一致する"), Value), Fingerprint(Loaded.Roster), Fingerprint(Roster));
+	}
+	return true;
+}
+
 // ---------------- 06.07・06.08・14.04：組・号令・役割・一覧の決まり（ワールドなし）----------------
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyAcceptOrdersTest, "Evs.Game.Party.Acceptance.Orders", EvsPartyAcceptance::Flags)

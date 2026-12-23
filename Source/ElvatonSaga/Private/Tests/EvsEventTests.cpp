@@ -158,7 +158,8 @@ bool FEvsEventValidateTest::RunTest(const FString& Parameters)
 {
 	EvsEvent::FKnown Known;
 	Known.Talkers = { TEXT("a"), TEXT("b") };
-	Known.QuestGivers = { { TEXT("q"), TEXT("a") }, { TEXT("qb"), TEXT("b") } };
+	Known.QuestGivers = { { TEXT("q"), TEXT("a") }, { TEXT("qb"), TEXT("b") }, { TEXT("qt"), TEXT("b") } };
+	Known.QuestTargets = { { TEXT("qt"), TEXT("a") } };
 	auto Load = [&](const FString& Do, const TCHAR* Id = TEXT("ev_t"), const TCHAR* Who = TEXT("a"))
 	{
 		FEvsEventDef D;
@@ -209,6 +210,9 @@ bool FEvsEventValidateTest::RunTest(const FString& Parameters)
 	Check({ Load(TEXT("{ \"offer\": \"none\" }")) }, TEXT("ありません"), TEXT("無いクエストの依頼"));
 	Check({ Load(TEXT("{ \"report\": \"qb\" }")) }, TEXT("依頼人"), TEXT("ほかの人のクエストの報告"));
 	Check({ Load(Say + TEXT(", { \"if\": \"can_offer:qb\", \"then\": [ { \"say\": \"l2\", \"text\": \"a\" } ] }")) }, TEXT("依頼人"), TEXT("ほかの人のクエストを条件にする"));
+	Check({ Load(Say + TEXT(", { \"if\": \"can_report:qt\", \"then\": [ { \"say\": \"l2\", \"text\": \"a\" } ] }")) }, nullptr, TEXT("話すクエストの相手は、果たしたかを条件にできる"));
+	Check({ Load(Say + TEXT(", { \"if\": \"can_offer:qt\", \"then\": [ { \"say\": \"l2\", \"text\": \"a\" } ] }")) }, TEXT("依頼人"), TEXT("相手でも、依頼できるかは条件にできない"));
+	Check({ Load(TEXT("{ \"report\": \"qt\" }")) }, TEXT("依頼人"), TEXT("相手でも、報告は受けられない"));
 	return true;
 }
 
@@ -317,6 +321,46 @@ bool FEvsEventRunnerTest::RunTest(const FString& Parameters)
 }
 
 // 保存の形（編集画面の保存）：読んで書き直しても変わらない。手で書いた形も、一度保存すれば決まった形にそろう。
+// 品を渡す命令（additem）と、持てるかの条件（room:）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventAddItemTest, "Evs.Game.Event.AddItem", EvtFlags)
+bool FEvsEventAddItemTest::RunTest(const FString& Parameters)
+{
+	auto Load = [this](const TCHAR* Item)
+	{
+		FEvsEventDef Event;
+		TArray<FEvsEventError> Errors;
+		EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"ev_i\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ { \"if\": \"room:%s\", \"then\": [ { \"additem\": \"%s\" }, { \"say\": \"l1\", \"text\": \"渡した\" } ], \"else\": [ { \"say\": \"l2\", \"text\": \"持てない\" } ] } ] }"), Item, Item),
+			TEXT("ev_i.event.json"), Event, Errors);
+		TestEqual(TEXT("読める"), Errors.Num(), 0);
+		return Event;
+	};
+	const FEvsEventDef Good = Load(TEXT("herb"));
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a") };
+	Known.Items = { TEXT("herb") };
+	TArray<FEvsEventError> Errors;
+	TestTrue(TEXT("ある品なら通る"), EvsEvent::Validate({ Good }, Known, Errors));
+	TestFalse(TEXT("無い品は、命令も条件も誤り"), EvsEvent::Validate({ Load(TEXT("no_such")) }, Known, Errors));
+	TestEqual(TEXT("誤りは 2 つ"), Errors.Num(), 2);
+	for (const bool bRoom : { true, false })
+	{
+		TArray<FName> Added;
+		EvsEvent::FContext Context;
+		Context.HasRoom = [bRoom](FName) { return bRoom; };
+		Context.AddItem = [&Added](FName Item) { Added.Add(Item); };
+		EvsEvent::FRunner Runner;
+		FName Who;
+		FString Text;
+		Runner.Start(Good, Context, Who, Text);
+		TestTrue(TEXT("持てるときだけ、品を 1 度渡す"), bRoom ? Added.Num() == 1 && Added[0] == FName(TEXT("herb")) && Text == TEXT("渡した") : Added.Num() == 0 && Text == TEXT("持てない"));
+	}
+	FEvsEventDef Again;
+	Errors.Reset();
+	const FString Json = EvsEvent::ToJson(Good);
+	TestTrue(TEXT("書き出して読み直しても同じ文"), EvsEvent::Parse(Json, TEXT("ev_i.event.json"), Again, Errors) && EvsEvent::ToJson(Again) == Json);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventToJsonTest, "Evs.Game.Event.ToJson", EvtFlags)
 bool FEvsEventToJsonTest::RunTest(const FString& Parameters)
 {

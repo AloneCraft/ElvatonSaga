@@ -1,0 +1,26 @@
+{
+  "id": "ev_temple_stop",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "temple_marun"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.temple_scroll_stop", "do": [
+          { "say": "d1", "text": "マルンの 導きが あらんことを。" }
+        ] },
+        { "when": "room:scroll_stop", "do": [
+          { "say": "t1", "text": "マルンの 教えを 受けた者に、この巻物を 授けよう。" },
+          { "say": "t2", "text": "ストップは、敵の動きを しばらく 止める魔法だ。" },
+          { "say": "t3", "text": "ストップのまきものを 受け取った。" },
+          { "additem": "scroll_stop" },
+          { "flag": "story.temple_scroll_stop" }
+        ] },
+        { "else": [
+          { "say": "f1", "text": "その巻物は これ以上 持てぬようだ。持ち物を 空けて、また来なさい。" }
+        ] }
+      ]
+    }
+  ]
+}
