@@ -1,0 +1,28 @@
+using System.Numerics;
+using static System.MathF;
+using static MonsterForge.Shape;
+using static MonsterForge.Stuffs;
+
+namespace MonsterForge;
+
+/// <summary>デスマスク（031）。目の穴の奥で橙の火が燃える、古い黄金の死者の面。金のかけらと火の粉が周りを回る。</summary>
+public static class DeathMask
+{
+    public static Creature Make(int size)
+    {
+        static Vector3 V(float x, float y, float z) => new(x, y, z); Vector3 gold = new(.95f, .60f, .13f), old = new(.50f, .24f, .040f), soot = new(.018f, .012f, .010f), fire = new(1, .30f, .02f), yellow = new(1, .78f, .12f); const float K = .62f; var c = V(0, 1.32f, 0);
+        var rig = new Rig(); rig.Add("root", null, default); rig.Add("body", "root", c, .2f); rig.Add("half_l", "body", c + V(.08f, 0, .05f), .1f); rig.Add("half_r", "body", c + V(-.08f, 0, .05f), .1f); const int N = 9; var home = new Vector3[N]; for (int i = 0; i < N; i++) { float a = i * 2 * PI / N + .3f; home[i] = c + V(.46f * Sin(a), .50f * Cos(a), .10f * Sin(i * 2.4f)); rig.Add("bit" + i, "root", home[i], .05f, home[i] + V(0, .05f, 0)); }
+        var b = new Builder("DeathMask", rig, 14500) { AoSize = .08f }; var hidden = new Builder("x", rig, 100); var head = hidden.Head(c, K, new Folk.Look { Jaw = .92f, Brow = 1.25f, Nose = 1.05f, Mouth = 1.1f, Eye = 1.45f, Cheek = 1.25f, NoEars = true }, "body");
+        var brim = Custom(p => { var q = (p - c) / K; float e = new Vector2(q.X / .355f, (q.Y - .03f) / .515f).Length() - 1; return (Max(Abs(e) * .36f - .035f, Abs(q.Z - .10f) - .035f)) * K * .8f; }, c - V(.3f, .4f, .1f), c + V(.3f, .4f, .2f)).Bump(.01f, p => .006f * Cos(Atan2(p.X, p.Y - c.Y) * 34)); var mask = head.Cut(Box(c + V(0, 0, -.44f), V(1, 1, .47f))).Cut(Egg(c + V(0, 0, -.02f), V(.17f, .25f, .165f)), .01f).Add(brim, .012f); foreach (int s in new[] { 1, -1 }) mask = mask.Cut(Egg(c + V(.130f * s, .015f, .33f) * K, V(.075f, .040f, .16f) * K).Turn(Vector3.UnitZ, 12 * s, c + V(.13f * s, .015f, .33f) * K).Tag(s > 0 ? "eye_l" : "eye_r"), .006f); mask = mask.Cut(Egg(c + V(.17f, .40f, .25f) * K, V(.06f, .09f, .2f) * K), .004f); // 欠けた額
+        var metal = Metal(gold, .25f, .28f).Also(s => -.0022f * Cracks(s, .11f, .0022f, 5, .5f) + .0016f * s.Noise(.018f) - .003f * Step(.006f, .002f, Abs((s.P.Y - c.Y) - .185f)), (s, t) => { float flake = Step(.12f, .30f, s.Fbm(.07f, 4, 9)); t.Color = Mix(t.Color, old, .60f * flake); t.Metal *= 1 - .5f * flake; t.Color = Mix(t.Color, soot, .85f * Cracks(s, .11f, .0022f, 5, .5f) + .6f * (1 - s.Ao)); float eye = Max(s.Near("eye_l", .010f), s.Near("eye_r", .010f)); t.Color = Mix(t.Color, fire, .8f * eye); t.Glow = .7f * eye; if (s.N.Z < -.3f) t.Color = Mix(t.Color, soot, .7f); return t; });
+        float Split(Vector3 p) => p.X - .012f - .012f * Sin((p.Y - c.Y) * 38) - .006f * Sin((p.Y - c.Y) * 91); foreach (int s in new[] { 1, -1 }) b.Add(s > 0 ? "mask_l" : "mask_r", mask.And(Custom(p => (.0012f - s * Split(p)) * .75f, c - V(.4f, .5f, .3f), c + V(.4f, .5f, .4f)), .001f), metal, s > 0 ? "half_l" : "half_r", 0, 1.4f).Max = 3200;
+        var burn = new Stuff { Paint = s => { float k = Step(-.2f, .5f, s.Fbm(.03f, 3, 2)); return new(Mix(fire, yellow, k), .5f, 1, 0, 1.6f + 1.2f * k); } }; foreach (int s in new[] { 1, -1 }) b.Add("ember", Egg(c + V(.125f * s, .005f, .235f) * K, V(.090f, .060f, .040f) * K).Bump(.01f, p => .008f * Sdf.Noise(p * 40)), burn, s > 0 ? "half_l" : "half_r").Max = 220;
+        b.Add("smoke", Join(.05f, Egg(c + V(0, .02f, -.03f), V(.145f, .215f, .115f)), Rod((c + V(0, .06f, -.10f), .10f), (c + V(.02f, .10f, -.22f), .055f), (c + V(-.02f, .16f, -.32f), .005f))).Bump(.03f, p => .020f * Sdf.Noise(p * 14)), new Stuff { Paint = s => new(Mix(soot, fire * .25f, .35f * Step(.2f, .6f, s.Noise(.05f))), 1, 1, .1f, .05f) }, "body").Max = 900;
+        for (int i = 0; i < N; i++) { var at = home[i]; for (int k = 0; k < 2; k++) { float g = .040f - .014f * k; var o = at + V(.05f * k * Sin(i * 3f), -.075f * k, .02f * k); var line = new Vector2[] { new(-g, -g * .5f), new(g * .2f, -g), new(g, -g * .1f), new(g * .5f, g * .9f), new(-g * .6f, g * .7f) }; b.Add("shard", Plate(line, .010f, .002f, q => 6 * q.LengthSquared()).Turn(Vector3.UnitY, 70 * Sin(i * 1.3f + k)).Turn(Vector3.UnitX, 40 * Sin(i * 2.1f)).Turn(Vector3.UnitZ, i * 47).Move(o), metal, "bit" + i).Max = 70; } var d = at + V(.035f * Cos(i * 2f), .055f, .02f); b.Add("spark", Rod((d, .012f), (d + V(0, .018f, 0), .009f), (d + V(.004f, .05f, 0), .001f)), burn, "bit" + i).Max = 60; }
+        var f = new Props { IdleSec = 3.2f, Cycle = .9f, DeathSec = 1.6f, Crumbles = false }; var h = new Hovering { Bob = .04f, Tilt = 7, Lean = 18, Reach = .5f, Fall = 1.5f, Lie = V(-84, 0, 0) }; f.Act = (p, n, t) =>
+        {
+            var e = h.Move(p, f, n, t); float spin = e.Live > 0 ? e.W * 360 / (2 * PI) : 0; p.R[1] = p.R[1] * Props.Ry(360 * Sdf.Smooth(0, 1, n == "Hurt" ? t / .5f : 0)); var core = p.T[1]; float apart = Sdf.Smooth(.60f, .95f, n == "Death" ? t : 0); foreach (int s in new[] { 1, -1 }) { int k = rig[s > 0 ? "half_l" : "half_r"]; p.T[k] = V(.09f * s * apart, 0, 0); p.R[k] = Props.Rz(-13 * s * apart); }
+            for (int i = 0; i < N; i++) { int k = rig["bit" + i]; var o = home[i] - c; float step = e.Live > 0 ? e.W : 0; float a = Atan2(o.X, o.Y) + step, r = 1 - .45f * e.Back + .30f * e.Hit + .75f * e.Hurt; var at = V(.46f * Sin(a) * r, .50f * Cos(a) * r, o.Z + .05f * Sin(2 * step + i) - .05f * Sin((float)i) - .06f * (1 - Cos(a)) * e.Walk); float d = n == "Death" ? t : 0, g = Math.Clamp((d - .03f * i) / .55f, 0, 1); p.T[k] = c + at - home[i] + core * (1 - g) - V(0, (c.Y + at.Y - .035f) * g * g, 0) + V(o.X, 0, .25f * Sin(i * 1.7f)) * .6f * g; p.R[k] = Props.Ry(spin * (i % 2 == 0 ? 1 : -1)) * Props.Rx(70 * g); }
+        }; return b.Make(size, (r, q) => f.Clips("DeathMask", r, q));
+    }
+}

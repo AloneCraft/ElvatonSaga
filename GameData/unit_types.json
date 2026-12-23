@@ -440,7 +440,9 @@
         "b": 0.946,
         "a": 1.0
       },
-      "visualScale": 0.8
+      "visualScale": 0.8,
+      "visualModel": "/Game/Characters/Creatures/EyelessWorm/Meshes/SK_EyelessWorm",
+      "visualModelHeightM": 1.12
     },
     {
       "id": "mon_002",
@@ -471,8 +473,10 @@
         "b": 0.61,
         "a": 1.0
       },
-      "visualScale": 0.84,
-      "walkSpeedScale": 1.4
+      "visualScale": 1.0,
+      "walkSpeedScale": 1.4,
+      "visualModel": "/Game/Characters/Creatures/RadDog/Meshes/SK_RadDog",
+      "visualModelHeightM": 1.17
     },
     {
       "id": "mon_003",
@@ -502,7 +506,9 @@
         "b": 0.044,
         "a": 1.0
       },
-      "visualScale": 0.84
+      "visualScale": 0.84,
+      "visualModel": "/Game/Characters/Creatures/Appirudda/Meshes/SK_Appirudda",
+      "visualModelHeightM": 1.28
     },
     {
       "id": "mon_004",
@@ -532,7 +538,9 @@
         "b": 0.025,
         "a": 1.0
       },
-      "visualScale": 0.84
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/MetaFrog/Meshes/SK_MetaFrog",
+      "visualModelHeightM": 1.06
     },
     {
       "id": "mon_005",
@@ -562,7 +570,9 @@
         "b": 0.398,
         "a": 1.0
       },
-      "visualScale": 0.87
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Goso/Meshes/SK_Goso",
+      "visualModelHeightM": 1.19
     },
     {
       "id": "mon_006",
@@ -592,7 +602,9 @@
         "b": 0.341,
         "a": 1.0
       },
-      "visualScale": 1.02
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Scorpion/Meshes/SK_Scorpion",
+      "visualModelHeightM": 1.34
     },
     {
       "id": "mon_007",
@@ -622,7 +634,9 @@
         "b": 0.113,
         "a": 1.0
       },
-      "visualScale": 0.82
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/FireMan/Meshes/SK_FireMan",
+      "visualModelHeightM": 1.76
     },
     {
       "id": "mon_008",
@@ -652,7 +666,9 @@
         "b": 0.165,
         "a": 1.0
       },
-      "visualScale": 1.02
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Pupa/Meshes/SK_Pupa",
+      "visualModelHeightM": 1.45
     },
     {
       "id": "mon_009",
@@ -682,7 +698,9 @@
         "b": 0.143,
         "a": 1.0
       },
-      "visualScale": 1.05
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Golem/Meshes/SK_Golem",
+      "visualModelHeightM": 2.41
     },
     {
       "id": "mon_010",
@@ -712,8 +730,10 @@
         "b": 0.044,
         "a": 1.0
       },
-      "visualScale": 0.91,
-      "stationary": true
+      "visualScale": 1.0,
+      "stationary": true,
+      "visualModel": "/Game/Characters/Creatures/Triffid/Meshes/SK_Triffid",
+      "visualModelHeightM": 1.28
     },
     {
       "id": "mon_011",
@@ -744,7 +764,9 @@
         "b": 0.438,
         "a": 1.0
       },
-      "visualScale": 0.91
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Merman/Meshes/SK_Merman",
+      "visualModelHeightM": 1.41
     },
     {
       "id": "mon_012",
@@ -775,10 +797,12 @@
         "b": 0.089,
         "a": 1.0
       },
-      "visualScale": 0.95,
+      "visualScale": 1.0,
       "spells": [
         "flare"
-      ]
+      ],
+      "visualModel": "/Game/Characters/Creatures/LivingRock/Meshes/SK_LivingRock",
+      "visualModelHeightM": 1.7
     },
     {
       "id": "mon_013",
@@ -809,7 +833,9 @@
         "b": 0.556,
         "a": 1.0
       },
-      "visualScale": 1.35
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/SheepHead/Meshes/SK_SheepHead",
+      "visualModelHeightM": 2.26
     },
     {
       "id": "mon_014",
@@ -839,7 +865,9 @@
         "b": 0.868,
         "a": 1.0
       },
-      "visualScale": 0.91
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/FootBeast/Meshes/SK_FootBeast",
+      "visualModelHeightM": 1.49
     },
     {
       "id": "mon_015",
@@ -869,7 +897,9 @@
         "b": 0.886,
         "a": 1.0
       },
-      "visualScale": 0.87
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/SwimKiller/Meshes/SK_SwimKiller",
+      "visualModelHeightM": 1.32
     },
     {
       "id": "mon_016",
@@ -899,7 +929,9 @@
         "b": 0.047,
         "a": 1.0
       },
-      "visualScale": 1.02
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/OctoCruise/Meshes/SK_OctoCruise",
+      "visualModelHeightM": 2.0
     },
     {
       "id": "mon_017",
@@ -929,7 +961,9 @@
         "b": 0.482,
         "a": 1.0
       },
-      "visualScale": 0.95
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Larva/Meshes/SK_Larva",
+      "visualModelHeightM": 2.0
     },
     {
       "id": "mon_018",
@@ -959,7 +993,9 @@
         "b": 0.508,
         "a": 1.0
       },
-      "visualScale": 0.95
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/EvilShell/Meshes/SK_EvilShell",
+      "visualModelHeightM": 1.32
     },
     {
       "id": "mon_019",
@@ -990,7 +1026,9 @@
         "b": 0.642,
         "a": 1.0
       },
-      "visualScale": 0.95
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Elemental/Meshes/SK_Elemental",
+      "visualModelHeightM": 1.69
     },
     {
       "id": "mon_020",
@@ -1020,7 +1058,9 @@
         "b": 0.966,
         "a": 1.0
       },
-      "visualScale": 1.16
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/BatKing/Meshes/SK_BatKing",
+      "visualModelHeightM": 1.38
     },
     {
       "id": "mon_021",
@@ -1051,7 +1091,9 @@
         "b": 0.633,
         "a": 1.0
       },
-      "visualScale": 0.95
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Moeba/Meshes/SK_Moeba",
+      "visualModelHeightM": 1.35
     },
     {
       "id": "mon_022",
@@ -1081,7 +1123,9 @@
         "b": 0.078,
         "a": 1.0
       },
-      "visualScale": 0.84
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Mushling/Meshes/SK_Mushling",
+      "visualModelHeightM": 0.96
     },
     {
       "id": "mon_023",
@@ -1112,7 +1156,9 @@
         "b": 0.733,
         "a": 1.0
       },
-      "visualScale": 1.11
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Handra/Meshes/SK_Handra",
+      "visualModelHeightM": 1.23
     },
     {
       "id": "mon_024",
@@ -1142,7 +1188,9 @@
         "b": 0.046,
         "a": 1.0
       },
-      "visualScale": 1.16
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/MetaSlime/Meshes/SK_MetaSlime",
+      "visualModelHeightM": 0.46
     },
     {
       "id": "mon_025",
@@ -1172,7 +1220,9 @@
         "b": 0.696,
         "a": 1.0
       },
-      "visualScale": 0.91
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/NutoSlug/Meshes/SK_NutoSlug",
+      "visualModelHeightM": 0.58
     },
     {
       "id": "mon_026",
@@ -1203,8 +1253,10 @@
         "b": 0.901,
         "a": 1.0
       },
-      "visualScale": 1.05,
-      "aggroKeepScale": 1.5
+      "visualScale": 1.0,
+      "aggroKeepScale": 1.5,
+      "visualModel": "/Game/Characters/Creatures/IceKnight/Meshes/SK_IceKnight",
+      "visualModelHeightM": 1.97
     },
     {
       "id": "mon_027",
@@ -1234,7 +1286,9 @@
         "b": 0.021,
         "a": 1.0
       },
-      "visualScale": 0.95
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/GetoCaterpillar/Meshes/SK_GetoCaterpillar",
+      "visualModelHeightM": 0.81
     },
     {
       "id": "mon_028",
@@ -1264,11 +1318,13 @@
         "b": 0.898,
         "a": 1.0
       },
-      "visualScale": 1.02,
+      "visualScale": 1.0,
       "spells": [
         "flare"
       ],
-      "spellStartM": 6
+      "spellStartM": 6,
+      "visualModel": "/Game/Characters/Creatures/Freya/Meshes/SK_Freya",
+      "visualModelHeightM": 1.95
     },
     {
       "id": "mon_029",
@@ -1298,7 +1354,9 @@
         "b": 0.555,
         "a": 1.0
       },
-      "visualScale": 0.98
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/DeathAnt/Meshes/SK_DeathAnt",
+      "visualModelHeightM": 1.0
     },
     {
       "id": "mon_030",
@@ -1329,8 +1387,10 @@
         "b": 0.198,
         "a": 1.0
       },
-      "visualScale": 1.31,
-      "stillAggroScale": 0.5
+      "visualScale": 1.0,
+      "stillAggroScale": 0.5,
+      "visualModel": "/Game/Characters/Creatures/BigMouth/Meshes/SK_BigMouth",
+      "visualModelHeightM": 1.63
     },
     {
       "id": "mon_031",
@@ -1360,8 +1420,10 @@
         "b": 0.12,
         "a": 1.0
       },
-      "visualScale": 0.95,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/DeathMask/Meshes/SK_DeathMask",
+      "visualModelHeightM": 1.9
     },
     {
       "id": "mon_032",
@@ -1391,7 +1453,9 @@
         "b": 0.198,
         "a": 1.0
       },
-      "visualScale": 1.05
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Dodo/Meshes/SK_Dodo",
+      "visualModelHeightM": 1.16
     },
     {
       "id": "mon_033",
@@ -1421,9 +1485,11 @@
         "b": 0.156,
         "a": 1.0
       },
-      "visualScale": 1.24,
+      "visualScale": 1.0,
       "walkSpeedScale": 0.7,
-      "intervalScale": 0.8
+      "intervalScale": 0.8,
+      "visualModel": "/Game/Characters/Creatures/Mortaro/Meshes/SK_Mortaro",
+      "visualModelHeightM": 1.24
     },
     {
       "id": "mon_034",
@@ -1454,7 +1520,9 @@
         "b": 0.2,
         "a": 1.0
       },
-      "visualScale": 1.27
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Centaur/Meshes/SK_Centaur",
+      "visualModelHeightM": 2.3
     },
     {
       "id": "mon_035",
@@ -1484,7 +1552,9 @@
         "b": 0.821,
         "a": 1.0
       },
-      "visualScale": 1.09
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Anacondal/Meshes/SK_Anacondal",
+      "visualModelHeightM": 0.95
     },
     {
       "id": "mon_036",
@@ -1515,9 +1585,11 @@
         "b": 0.183,
         "a": 1.0
       },
-      "visualScale": 1.16,
+      "visualScale": 1.0,
       "packMin": 8,
-      "packMax": 12
+      "packMax": 12,
+      "visualModel": "/Game/Characters/Creatures/Irugaroon/Meshes/SK_Irugaroon",
+      "visualModelHeightM": 1.16
     },
     {
       "id": "mon_037",
@@ -1548,7 +1620,9 @@
         "b": 0.719,
         "a": 1.0
       },
-      "visualScale": 1.2
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/DeathMaster/Meshes/SK_DeathMaster",
+      "visualModelHeightM": 2.08
     },
     {
       "id": "mon_038",
@@ -1578,7 +1652,9 @@
         "b": 0.023,
         "a": 1.0
       },
-      "visualScale": 1.16
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/HideGoat/Meshes/SK_HideGoat",
+      "visualModelHeightM": 1.65
     },
     {
       "id": "mon_039",
@@ -1608,7 +1684,9 @@
         "b": 0.068,
         "a": 1.0
       },
-      "visualScale": 1.13
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Kerberos/Meshes/SK_Kerberos",
+      "visualModelHeightM": 1.7
     },
     {
       "id": "mon_040",
@@ -1638,7 +1716,9 @@
         "b": 0.248,
         "a": 1.0
       },
-      "visualScale": 1.24
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Hydra/Meshes/SK_Hydra",
+      "visualModelHeightM": 1.9
     },
     {
       "id": "mon_041",
@@ -1669,7 +1749,9 @@
         "b": 0.401,
         "a": 1.0
       },
-      "visualScale": 1.31
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Salamander/Meshes/SK_Salamander",
+      "visualModelHeightM": 0.75
     },
     {
       "id": "mon_042",
@@ -1700,7 +1782,9 @@
         "b": 0.149,
         "a": 1.0
       },
-      "visualScale": 1.02
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/GoopaStar/Meshes/SK_GoopaStar",
+      "visualModelHeightM": 1.5
     },
     {
       "id": "mon_043",
@@ -1731,7 +1815,9 @@
         "b": 0.496,
         "a": 1.0
       },
-      "visualScale": 1.22
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/BlackHamletGhost/Meshes/SK_BlackHamletGhost",
+      "visualModelHeightM": 2.01
     },
     {
       "id": "mon_044",
@@ -1761,7 +1847,9 @@
         "b": 0.014,
         "a": 1.0
       },
-      "visualScale": 1.35
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Ammon/Meshes/SK_Ammon",
+      "visualModelHeightM": 2.04
     },
     {
       "id": "mon_045",
@@ -1791,7 +1879,9 @@
         "b": 0.403,
         "a": 1.0
       },
-      "visualScale": 1.38
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/PetaSucker/Meshes/SK_PetaSucker",
+      "visualModelHeightM": 1.4
     },
     {
       "id": "mon_046",
@@ -1821,8 +1911,10 @@
         "b": 0.089,
         "a": 1.0
       },
-      "visualScale": 1.38,
-      "hiddenRevealM": 5
+      "visualScale": 1.0,
+      "hiddenRevealM": 5,
+      "visualModel": "/Game/Characters/Creatures/Sandman/Meshes/SK_Sandman",
+      "visualModelHeightM": 2.1
     },
     {
       "id": "mon_047",
@@ -1853,7 +1945,9 @@
         "b": 0.191,
         "a": 1.0
       },
-      "visualScale": 1.29
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/BigBee/Meshes/SK_BigBee",
+      "visualModelHeightM": 1.41
     },
     {
       "id": "mon_048",
@@ -1884,7 +1978,9 @@
         "b": 0.78,
         "a": 1.0
       },
-      "visualScale": 1.31
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/KamenMask/Meshes/SK_KamenMask",
+      "visualModelHeightM": 1.98
     },
     {
       "id": "mon_049",
@@ -1915,8 +2011,10 @@
         "b": 0.081,
         "a": 1.0
       },
-      "visualScale": 1.56,
-      "backDamageScale": 1.5
+      "visualScale": 1.0,
+      "backDamageScale": 1.5,
+      "visualModel": "/Game/Characters/Creatures/RockMan/Meshes/SK_RockMan",
+      "visualModelHeightM": 2.67
     },
     {
       "id": "mon_050",
@@ -1946,7 +2044,9 @@
         "b": 0.345,
         "a": 1.0
       },
-      "visualScale": 1.33
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/AquaPede/Meshes/SK_AquaPede",
+      "visualModelHeightM": 1.64
     },
     {
       "id": "mon_051",
@@ -1977,9 +2077,11 @@
         "b": 0.432,
         "a": 1.0
       },
-      "visualScale": 1.42,
+      "visualScale": 1.0,
       "intervalScale": 2.0,
-      "dealtDamageScale": 1.8
+      "dealtDamageScale": 1.8,
+      "visualModel": "/Game/Characters/Creatures/Cyclops/Meshes/SK_Cyclops",
+      "visualModelHeightM": 3.28
     },
     {
       "id": "mon_052",
@@ -2009,7 +2111,9 @@
         "b": 0.649,
         "a": 1.0
       },
-      "visualScale": 1.49
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Gryphon/Meshes/SK_Gryphon",
+      "visualModelHeightM": 2.62
     },
     {
       "id": "mon_053",
@@ -2039,7 +2143,9 @@
         "b": 0.228,
         "a": 1.0
       },
-      "visualScale": 1.38
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/SeaMon/Meshes/SK_SeaMon",
+      "visualModelHeightM": 2.05
     },
     {
       "id": "mon_054",
@@ -2069,7 +2175,9 @@
         "b": 0.543,
         "a": 1.0
       },
-      "visualScale": 1.35
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/PapulOcto/Meshes/SK_PapulOcto",
+      "visualModelHeightM": 2.2
     },
     {
       "id": "mon_055",
@@ -2100,7 +2208,9 @@
         "b": 0.952,
         "a": 1.0
       },
-      "visualScale": 1.33
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Hammerhead/Meshes/SK_Hammerhead",
+      "visualModelHeightM": 2.33
     },
     {
       "id": "mon_056",
@@ -2130,7 +2240,9 @@
         "b": 0.897,
         "a": 1.0
       },
-      "visualScale": 1.44
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/BlackEye/Meshes/SK_BlackEye",
+      "visualModelHeightM": 2.43
     },
     {
       "id": "mon_057",
@@ -2160,7 +2272,9 @@
         "b": 0.021,
         "a": 1.0
       },
-      "visualScale": 1.33
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Bitoru/Meshes/SK_Bitoru",
+      "visualModelHeightM": 0.78
     },
     {
       "id": "mon_058",
@@ -2191,7 +2305,9 @@
         "b": 0.02,
         "a": 1.0
       },
-      "visualScale": 1.4
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/KingBitoru/Meshes/SK_KingBitoru",
+      "visualModelHeightM": 1.13
     },
     {
       "id": "mon_059",
@@ -2222,7 +2338,9 @@
         "b": 0.787,
         "a": 1.0
       },
-      "visualScale": 1.42
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/DeathMail/Meshes/SK_DeathMail",
+      "visualModelHeightM": 1.93
     },
     {
       "id": "mon_060",
@@ -2253,7 +2371,9 @@
         "b": 0.676,
         "a": 1.0
       },
-      "visualScale": 1.38
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/BrainGazer/Meshes/SK_BrainGazer",
+      "visualModelHeightM": 1.85
     },
     {
       "id": "mon_061",
@@ -2284,7 +2404,9 @@
         "b": 0.722,
         "a": 1.0
       },
-      "visualScale": 1.18
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Nosferatu/Meshes/SK_Nosferatu",
+      "visualModelHeightM": 1.87
     },
     {
       "id": "mon_062",
@@ -2314,7 +2436,9 @@
         "b": 0.692,
         "a": 1.0
       },
-      "visualScale": 1.31
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/GoaGrub/Meshes/SK_GoaGrub",
+      "visualModelHeightM": 0.97
     },
     {
       "id": "mon_063",
@@ -2344,7 +2468,9 @@
         "b": 0.888,
         "a": 1.0
       },
-      "visualScale": 1.06
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/CaveWorm/Meshes/SK_CaveWorm",
+      "visualModelHeightM": 1.18
     },
     {
       "id": "mon_064",
@@ -2375,7 +2501,9 @@
         "b": 0.059,
         "a": 1.0
       },
-      "visualScale": 1.35
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/RadHorn/Meshes/SK_RadHorn",
+      "visualModelHeightM": 2.09
     },
     {
       "id": "mon_065",
@@ -2405,7 +2533,9 @@
         "b": 0.507,
         "a": 1.0
       },
-      "visualScale": 1.46
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/CaveFly/Meshes/SK_CaveFly",
+      "visualModelHeightM": 1.63
     },
     {
       "id": "mon_066",
@@ -2435,7 +2565,9 @@
         "b": 0.753,
         "a": 1.0
       },
-      "visualScale": 1.25
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/DarkMaster/Meshes/SK_DarkMaster",
+      "visualModelHeightM": 2.0
     },
     {
       "id": "mon_067",
@@ -2466,7 +2598,9 @@
         "b": 0.045,
         "a": 1.0
       },
-      "visualScale": 1.42
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/TriffidG/Meshes/SK_TriffidG",
+      "visualModelHeightM": 2.43
     },
     {
       "id": "mon_068",
@@ -2497,7 +2631,9 @@
         "b": 0.338,
         "a": 1.0
       },
-      "visualScale": 1.42
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/DeathKnight/Meshes/SK_DeathKnight",
+      "visualModelHeightM": 1.96
     },
     {
       "id": "mon_069",
@@ -2527,7 +2663,9 @@
         "b": 0.08,
         "a": 1.0
       },
-      "visualScale": 1.35
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/RadMouth/Meshes/SK_RadMouth",
+      "visualModelHeightM": 1.38
     },
     {
       "id": "mon_070",
@@ -2558,7 +2696,9 @@
         "b": 0.762,
         "a": 1.0
       },
-      "visualScale": 1.32
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/CloneHusk/Meshes/SK_CloneHusk",
+      "visualModelHeightM": 1.5
     },
     {
       "id": "mon_071",
@@ -2588,7 +2728,9 @@
         "b": 0.903,
         "a": 1.0
       },
-      "visualScale": 1.33
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/BallChain/Meshes/SK_BallChain",
+      "visualModelHeightM": 1.26
     },
     {
       "id": "mon_072",
@@ -2618,7 +2760,9 @@
         "b": 0.109,
         "a": 1.0
       },
-      "visualScale": 1.4
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Kemuta/Meshes/SK_Kemuta",
+      "visualModelHeightM": 1.01
     },
     {
       "id": "mon_073",
@@ -2648,10 +2792,12 @@
         "b": 0.294,
         "a": 1.0
       },
-      "visualScale": 1.44,
+      "visualScale": 1.0,
       "deathGaze": true,
       "eyeShotRangeM": 9,
-      "eyeShotDamageScale": 0.5
+      "eyeShotDamageScale": 0.5,
+      "visualModel": "/Game/Characters/Creatures/DeathEye/Meshes/SK_DeathEye",
+      "visualModelHeightM": 2.04
     },
     {
       "id": "mon_074",
@@ -2682,7 +2828,9 @@
         "b": 0.383,
         "a": 1.0
       },
-      "visualScale": 1.38
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/HandEye/Meshes/SK_HandEye",
+      "visualModelHeightM": 1.75
     },
     {
       "id": "mon_075",
@@ -2712,7 +2860,9 @@
         "b": 0.954,
         "a": 1.0
       },
-      "visualScale": 1.42
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/DeathLady/Meshes/SK_DeathLady",
+      "visualModelHeightM": 1.78
     },
     {
       "id": "mon_076",
@@ -2743,8 +2893,10 @@
         "b": 0.771,
         "a": 1.0
       },
-      "visualScale": 1.6,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Pixel/Meshes/SK_Pixel",
+      "visualModelHeightM": 2.11
     },
     {
       "id": "mon_077",
@@ -2774,9 +2926,11 @@
         "b": 0.757,
         "a": 1.0
       },
-      "visualScale": 1.45,
+      "visualScale": 1.0,
       "evil": true,
-      "soundRangeM": 8
+      "soundRangeM": 8,
+      "visualModel": "/Game/Characters/Creatures/BoneHead/Meshes/SK_BoneHead",
+      "visualModelHeightM": 1.8
     },
     {
       "id": "mon_078",
@@ -2806,7 +2960,9 @@
         "b": 0.142,
         "a": 1.0
       },
-      "visualScale": 1.45
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Torakon/Meshes/SK_Torakon",
+      "visualModelHeightM": 1.41
     },
     {
       "id": "mon_079",
@@ -2837,7 +2993,9 @@
         "b": 0.013,
         "a": 1.0
       },
-      "visualScale": 1.51
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Zudarude/Meshes/SK_Zudarude",
+      "visualModelHeightM": 2.08
     },
     {
       "id": "mon_080",
@@ -2867,7 +3025,9 @@
         "b": 0.903,
         "a": 1.0
       },
-      "visualScale": 1.45
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Gagram/Meshes/SK_Gagram",
+      "visualModelHeightM": 2.02
     },
     {
       "id": "mon_081",
@@ -2898,8 +3058,10 @@
         "b": 0.72,
         "a": 1.0
       },
-      "visualScale": 1.49,
-      "defenseEffectScale": 0.5
+      "visualScale": 1.0,
+      "defenseEffectScale": 0.5,
+      "visualModel": "/Game/Characters/Creatures/IronFist/Meshes/SK_IronFist",
+      "visualModelHeightM": 2.1
     },
     {
       "id": "mon_082",
@@ -2929,7 +3091,9 @@
         "b": 0.026,
         "a": 1.0
       },
-      "visualScale": 1.42
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/NightGhost/Meshes/SK_NightGhost",
+      "visualModelHeightM": 1.12
     },
     {
       "id": "mon_083",
@@ -2959,9 +3123,11 @@
         "b": 0.037,
         "a": 1.0
       },
-      "visualScale": 1.53,
+      "visualScale": 1.0,
       "evil": true,
-      "leashM": 20
+      "leashM": 20,
+      "visualModel": "/Game/Characters/Creatures/Garlden/Meshes/SK_Garlden",
+      "visualModelHeightM": 2.53
     },
     {
       "id": "mon_084",
@@ -2991,7 +3157,9 @@
         "b": 0.884,
         "a": 1.0
       },
-      "visualScale": 1.51
+      "visualScale": 1.0,
+      "visualModel": "/Game/Characters/Creatures/Wolvy/Meshes/SK_Wolvy",
+      "visualModelHeightM": 2.2
     },
     {
       "id": "mon_r010",
@@ -3021,7 +3189,9 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.53
+      "visualScale": 1.53,
+      "visualModel": "/Game/Characters/Creatures/Ido/NS_Ido",
+      "visualModelHeightM": 1.75
     },
     {
       "id": "mon_r013",
@@ -3082,8 +3252,10 @@
         "b": 0.06,
         "a": 1.0
       },
-      "visualScale": 1.8,
-      "damageTakenScale": 0
+      "visualScale": 1.0,
+      "damageTakenScale": 0,
+      "visualModel": "/Game/Characters/Creatures/LagonShadow1/Meshes/SK_LagonShadow1",
+      "visualModelHeightM": 2.9
     },
     {
       "id": "mon_r016",
@@ -3113,8 +3285,10 @@
         "b": 0.06,
         "a": 1.0
       },
-      "visualScale": 1.8,
-      "damageTakenScale": 0
+      "visualScale": 1.0,
+      "damageTakenScale": 0,
+      "visualModel": "/Game/Characters/Creatures/LagonShadow2/Meshes/SK_LagonShadow2",
+      "visualModelHeightM": 3.18
     },
     {
       "id": "mon_r044",
@@ -3144,8 +3318,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.25,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Zalma/Meshes/SK_Zalma",
+      "visualModelHeightM": 2.42
     },
     {
       "id": "mon_r065",
@@ -3206,7 +3382,9 @@
         "a": 1.0
       },
       "visualScale": 1.49,
-      "evil": true
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Elda/Meshes/SK_Elda",
+      "visualModelHeightM": 1.35
     },
     {
       "id": "mon_r093",
@@ -3236,8 +3414,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.45,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Skeleton/Meshes/SK_Skeleton",
+      "visualModelHeightM": 1.8
     },
     {
       "id": "mon_r094",
@@ -3267,8 +3447,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.51,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Alanas/Meshes/SK_Alanas",
+      "visualModelHeightM": 2.25
     },
     {
       "id": "mon_r095",
@@ -3329,8 +3511,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.45,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Delran1/Meshes/SK_Delran1",
+      "visualModelHeightM": 1.07
     },
     {
       "id": "mon_r097",
@@ -3360,8 +3544,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.49,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Delran2/Meshes/SK_Delran2",
+      "visualModelHeightM": 1.68
     },
     {
       "id": "mon_r098",
@@ -3391,8 +3577,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.51,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Delran3/Meshes/SK_Delran3",
+      "visualModelHeightM": 1.9
     },
     {
       "id": "mon_r099",
@@ -3422,8 +3610,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.53,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Delran4/Meshes/SK_Delran4",
+      "visualModelHeightM": 2.29
     },
     {
       "id": "mon_r100",
@@ -3453,8 +3643,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.56,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Agura/Meshes/SK_Agura",
+      "visualModelHeightM": 2.55
     },
     {
       "id": "mon_r101",
@@ -3515,8 +3707,10 @@
         "b": 0.6,
         "a": 1.0
       },
-      "visualScale": 1.36,
-      "evil": true
+      "visualScale": 1.0,
+      "evil": true,
+      "visualModel": "/Game/Characters/Creatures/Aira/Meshes/SK_Aira",
+      "visualModelHeightM": 1.87
     },
     {
       "id": "mon_boss_sea_serpent",

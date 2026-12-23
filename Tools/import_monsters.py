@@ -4,7 +4,7 @@
 # 経験値・強さ・守り・速さ・毒の重さは、原作の ROM から取り出した GameData/original/rom_units.json を使う。
 # 使い方：python -I Tools/import_monsters.py <mhtml のあるフォルダー>
 # 何度流しても同じ結果になる（mon_ で始まる種類だけを作り直す）。
-import email, glob, html, json, re, struct, sys, zlib
+import email, glob, html, json, os, re, struct, sys, zlib
 from email import policy
 
 HP_SCALE = 1.0  # 戦闘で使う HP ＝ 原作の HP（原作は細かい攻撃を何度も当てて倒す。利用者の決定。DEC-178）
@@ -82,6 +82,19 @@ def apply_traits(data):
     missing = set(MONSTER_TRAITS) - names
     if missing:
         sys.exit('敵の性質を付けられない敵（名前が見つからない）：%s' % '・'.join(sorted(missing)))
+
+
+# 専用のモデルを持つ敵（DEC-391・DEC-416）：種類 → 素材の場所、大きさ 1 での高さ（m）、（あれば）大きさ。無い敵は仮の形で描く。
+# 実物の大きさで作ったモデルは、大きさを 1 にする（強さから決めた仮の形の大きさを重ねない）。
+# 一覧は Tools/monster_models.json。1 体足したら `python Tools/import_monsters.py --models` で unit_types.json へ写す
+MODELS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'monster_models.json'), encoding='utf-8'))
+
+
+def set_model(t):
+    m = MODELS[t['id']]
+    t['visualModel'], t['visualModelHeightM'] = m[:2]
+    if len(m) > 2:
+        t['visualScale'] = m[2]
 
 
 SHAPES = ['Cube', 'Sphere', 'Cylinder', 'Cone']
@@ -255,10 +268,26 @@ def main():
     for t in data['types']:
         if t['id'].startswith('mon_') and re.sub(r'（\d+）$', '', t['name']) in EVIL_NAME:
             t['evil'] = True  # 邪悪の印（DEC-229・230）
+        if t['id'] in MODELS:
+            set_model(t)
     apply_traits(data)  # 説明書にある敵の性質（仕様書 05.07.04）
     open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print('取り込んだ敵の種類', len(monsters), '色を読めた', sum(1 for m in monsters if m['color']), '図鑑に無い敵', len(extra))
 
 
+def apply_models():
+    """専用のモデルの場所と高さだけを unit_types.json へ写す。ほかの値は変えない。"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'GameData', 'unit_types.json')
+    data = json.load(open(path, encoding='utf-8'))
+    found = set()
+    for t in next(v for v in data.values() if isinstance(v, list)):
+        if t['id'] in MODELS:
+            set_model(t)
+            found.add(t['id'])
+    assert found == set(MODELS), sorted(set(MODELS) - found)
+    open(path, 'w', encoding='utf-8', newline='\n').write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+    print('専用のモデルを持つ敵', len(found))
+
+
 if __name__ == '__main__':
-    main()
+    apply_models() if '--models' in sys.argv else main()

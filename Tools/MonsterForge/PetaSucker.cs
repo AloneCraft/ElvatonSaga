@@ -1,0 +1,23 @@
+using System.Numerics;
+using static System.MathF;
+using static MonsterForge.Shape;
+using static MonsterForge.Stuffs;
+
+namespace MonsterForge;
+
+/// <summary>ペタ（045）。正面の大きな桃色の吸盤で「ぺたっ」と吸いつく、苔緑のナメクジの怪物。左右で太さの違う目の柄を持つ。</summary>
+public static class PetaSucker
+{
+    public static Creature Make(int size)
+    {
+        static Vector3 V(float x, float y, float z) => new(x, y, z); Vector3 moss = new(.13f, .40f, .010f), dark = new(.022f, .085f, .010f), pink = new(.95f, .56f, .46f), rose = new(.62f, .20f, .19f), blue = new(.07f, .09f, .82f), night = new(.015f, .015f, .16f);
+        (Vector3 c, Vector3 n, float r, int dots) front = (V(-.06f, .53f, .47f), Vector3.Normalize(V(-.06f, .12f, 1)), .385f, 15), left = (V(.57f, .46f, .06f), Vector3.Normalize(V(1, .10f, .35f)), .215f, 11), right = (V(-.57f, .46f, .04f), Vector3.Normalize(V(-1, .10f, .30f)), .215f, 11); var discs = new[] { front, left, right };
+        var body = Join(.12f, Egg(V(0, .50f, -.05f), V(.54f, .50f, .46f)), Egg(V(.04f, .80f, -.05f), V(.42f, .27f, .36f)), Custom(p => Gel.Film(new Vector2(p.X / 1.12f, p.Z).Length() - .62f - .035f * Sin(7 * Atan2(p.X, p.Z)) - .02f * Sin(12 * Atan2(p.X, p.Z)), p.Y, .055f), V(-.85f, -.08f, -.75f), V(.85f, .1f, .75f))).Bump(.012f, p => .010f * Sdf.Noise(p * 14)); body = body.Add(Gel.Drip(.03f, (V(-.27f, .90f, .02f), .125f), (V(-.36f, 1.02f, .05f), .095f), (V(-.40f, 1.10f, .06f), .110f)), .06f).Add(Gel.Drip(.03f, (V(.22f, .92f, .0f), .20f), (V(.31f, 1.08f, .02f), .145f), (V(.35f, 1.24f, .05f), .155f)), .08f);
+        (float d, float a, float h) At((Vector3 c, Vector3 n, float r, int dots) q, Vector3 p) { var v = p - q.c; float h = Vector3.Dot(v, q.n); var f = v - q.n * h; var u = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, q.n)); var w = Vector3.Cross(q.n, u); return (f.Length() / q.r, Atan2(Vector3.Dot(f, u), Vector3.Dot(f, w)), h); }
+        foreach (var q in discs) { body = body.Add(Cone(q.c - q.n * .16f, q.c, q.r * .86f, q.r * .98f, .03f), .04f).Add(Ring(q.c, q.n, q.r * .90f, q.r * .13f), .03f).Cut(Egg(q.c + q.n * q.r * .16f, V(1, 1, 1) * q.r * .30f).Stretch(V(1, 1, 1), q.c), .03f).Cut(Limb(q.c + q.n * .05f, q.c - q.n * q.r * .42f, q.r * .24f, q.r * .15f), .03f); var u = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, q.n)); var w = Vector3.Cross(q.n, u); for (int i = 0; i < q.dots; i++) { float a = i * 2 * PI / q.dots; body = body.Add(Ball(q.c + (u * Sin(a) + w * Cos(a)) * q.r * .90f + q.n * q.r * .10f, q.r * .078f), .008f); } } body = body.And(Box(V(0, 2, 0), V(3, 2, 3)), .015f);
+        var eyes = new[] { (V(-.415f, 1.115f, .125f), .088f), (V(.345f, 1.265f, .155f), .122f) }; foreach (var (e, r) in eyes) body = body.Cut(Ball(e + V(-.01f, 0, .02f), r * 1.03f), .012f);
+        var skin = Slime(moss, dark, .25f).Also(s => { var c = Cells(s.P / .085f); return .006f * Step(.32f, .05f, c.d1) * (discs.Min(q => At(q, s.P).h < -.05f ? 9 : At(q, s.P).d) > 1.05f ? 1 : 0); }, (s, t) => { t.Color = Mix(moss, dark, .55f * Step(.1f, .5f, s.Fbm(.15f, 4, 3)) + .45f * (1 - s.Ao)); t.Color = Mix(t.Color, new(.40f, .72f, .07f), .5f * Step(.3f, .9f, s.Up)); t.Rough = .22f; t.Glow = 0; foreach (var q in discs) { var (d, a, h) = At(q, s.P); if (h < -q.r * .55f || d > 1.12f) continue; float in1 = Step(1.06f, 1.0f, d) * Step(-.07f, -.03f, h + (d < .5f ? 1 : 0)); var col = Mix(pink, rose, .55f * Step(.4f, .05f, Abs(Sin(a * q.dots * .5f + PI / 2))) * Step(.95f, .6f, d) * Step(.3f, .45f, d) + .35f * (1 - s.Ao)); col = Mix(col, blue, Step(.40f, .34f, d)); col = Mix(col, night, Step(.22f, .10f, d)); float k = a * q.dots / (2 * PI); k = Abs(k - Round(k)); float dot = Step(.105f, .075f, new Vector2(k * 2 * PI / q.dots * .90f, d - .90f).Length()); col = Mix(col, blue, dot); t.Color = Mix(t.Color, col, in1); t.Rough = .2f; } return t; });
+        var rig = new Rig(); rig.Add("root", null, default); var goo = new Blob { Attack = Gulp.Engulf, Weight = .6f, Reach = .75f, PuddleHigh = .20f, PuddleWide = 1.32f }; goo.Bones(rig, body, 25, V(-.40f, 1.12f, .05f), V(.35f, 1.30f, .04f), V(.29f, 1.02f, 0), V(-.06f, .53f, .45f), V(-.06f, .85f, .40f), V(-.38f, .5f, .40f), V(.27f, .5f, .42f), V(-.06f, .20f, .44f), V(.55f, .46f, .05f), V(-.55f, .46f, .05f), V(.6f, .03f, .3f), V(-.6f, .03f, .3f), V(0, .03f, -.55f)); var b = new Builder("PetaSucker", rig, 14500) { AoSize = .16f }; b.Add("body", body, skin).Weight = goo.Soft; b.Focus(front.c, .42f, 1.4f); foreach (var (e, r) in eyes) b.Eye("eye", e, r, V(-.35f, 0, 1), new(.70f, .28f, .24f), "root", .34f, false, 0, pink).Weight = goo.Hold(e + V(0, 0, -.06f));
+        b.Folds("body"); return b.Make(size, (r, m) => goo.Clips("PetaSucker", r, m));
+    }
+}

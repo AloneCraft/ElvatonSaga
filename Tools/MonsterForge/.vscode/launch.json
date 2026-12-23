@@ -1,0 +1,107 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "イドの骨組みを見る",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/../../Work/MonsterForge/bin/Debug/net11.0-windows/MonsterForge.dll",
+      "cwd": "${workspaceFolder}/../..",
+      "console": "internalConsole",
+      "args": [
+        "ido-look",
+        "Work/MonsterForge/ido.png",
+        "0,1,3.3:0,.98,0:27",
+        "2.4,1.25,2.15:0,.98,0:27"
+      ]
+    },
+    {
+      "name": "イドを書き出す",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/../../Work/MonsterForge/bin/Debug/net11.0-windows/MonsterForge.dll",
+      "cwd": "${workspaceFolder}/../..",
+      "console": "internalConsole",
+      "args": [
+        "export-ido",
+        "Work/MonsterForge/out/Ido"
+      ]
+    },
+    {
+      "name": "エルダを書き出す",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/../../Work/MonsterForge/bin/Debug/net11.0-windows/MonsterForge.dll",
+      "cwd": "${workspaceFolder}/../..",
+      "console": "internalConsole",
+      "args": [
+        "export-elda",
+        "仕様書/Webからダウンロード/エッダ.glb",
+        "Work/MonsterForge/out/Elda"
+      ]
+    },
+    {
+      "name": "アイレスワームの動きを見る",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/../../Work/MonsterForge/bin/Debug/net11.0-windows/MonsterForge.dll",
+      "cwd": "${workspaceFolder}/../..",
+      "console": "internalConsole",
+      "args": [
+        "pose",
+        "EyelessWorm",
+        "Work/MonsterForge/EyelessWorm.png",
+        "2.6,1.2,1.9:0,.6,0:32",
+        "Attack:*8"
+      ]
+    },
+    {
+      "name": "アイレスワームを書き出す",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/../../Work/MonsterForge/bin/Debug/net11.0-windows/MonsterForge.dll",
+      "cwd": "${workspaceFolder}/../..",
+      "console": "internalConsole",
+      "args": [
+        "export",
+        "EyelessWorm",
+        "Work/MonsterForge/out/EyelessWorm"
+      ]
+    },
+    {
+      "name": "アッピルッダの動きを見る",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/../../Work/MonsterForge/bin/Debug/net11.0-windows/MonsterForge.dll",
+      "cwd": "${workspaceFolder}/../..",
+      "console": "internalConsole",
+      "args": [
+        "pose",
+        "Appirudda",
+        "Work/MonsterForge/Appirudda.png",
+        "2.6,1.2,1.9:0,.6,0:32",
+        "Attack:*8"
+      ]
+    },
+    {
+      "name": "アッピルッダを書き出す",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/../../Work/MonsterForge/bin/Debug/net11.0-windows/MonsterForge.dll",
+      "cwd": "${workspaceFolder}/../..",
+      "console": "internalConsole",
+      "args": [
+        "export",
+        "Appirudda",
+        "Work/MonsterForge/out/Appirudda"
+      ]
+    }
+  ]
+}

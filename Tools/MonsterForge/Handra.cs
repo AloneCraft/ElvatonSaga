@@ -1,0 +1,26 @@
+using System.Numerics;
+using static System.MathF;
+using static MonsterForge.Shape;
+using static MonsterForge.Stuffs;
+
+namespace MonsterForge;
+
+/// <summary>ハンドラ（023）。胴の代わりにどくろのような大きな顔があり、細い腕と短い足の先が、どれも巨大なかぎ爪の手になった灰色の怪物。</summary>
+public static class Handra
+{
+    public static Creature Make(int size)
+    {
+        static Vector3 V(float x, float y, float z) => new(x, y, z); Vector3 gray = new(.50f, .50f, .49f), dark = new(.085f, .083f, .090f), pale = new(.80f, .79f, .75f);
+        var j = new Biped { Pelvis = V(0, .54f, -.03f), Spine = V(0, .64f, -.03f), Chest = V(0, .80f, 0), Neck = V(0, 1.10f, -.05f), Head = V(0, 1.13f, -.05f), Crown = V(0, 1.22f, -.05f), Clav = V(.16f, 1.06f, -.04f), Shoulder = V(.31f, 1.05f, -.04f), Elbow = V(.56f, 1.00f, -.05f), Wrist = V(.80f, 1.08f, .02f), Knuckle = V(1.02f, 1.13f, .09f), Hip = V(.17f, .50f, 0), Knee = V(.25f, .31f, .07f), Ankle = V(.25f, .13f, -.02f), Ball = V(.26f, .05f, .12f), Toe = V(.26f, .03f, .26f) };
+        j.Attack = Strike.SlamBoth; j.Death = Fall.Back; j.Weight = .4f; j.Hunch = 4; j.Crouch = .04f; j.Cycle = .6f; j.Lift = .3f; j.Swing = .4f; j.HandL = V(.62f, .52f, .34f); j.HandR = V(.66f, .74f, .30f); j.ElbowL = j.ElbowR = V(1, -.7f, -.2f); j.ShoulderLift = 25; var rig = j.Build(fingers: true, toes: false); j.Draft(.05f, .08f, V(.36f, .32f, .30f)); var b = new Builder("Handra", rig, 21000) { AoSize = .15f };
+        // 顔：上が広く、あごへ細る。後ろは頭骨と背骨のこぶ
+        var face = Join(.08f, Egg(V(0, 1.00f, -.03f), V(.37f, .23f, .29f)), Egg(V(0, .80f, .01f), V(.28f, .24f, .24f)), Egg(V(0, .60f, .09f), V(.155f, .115f, .15f)), Egg(V(.21f, .86f, .15f), V(.105f, .075f, .09f)).Both(), Rod((V(.31f, 1.06f, .16f), .040f), (V(.18f, 1.00f, .245f), .050f), (V(.05f, .93f, .275f), .042f)).Both(), Rod((V(0, 1.00f, .25f), .040f), (V(0, .87f, .29f), .045f), (V(0, .79f, .315f), .052f))); face = face.Cut(Rod((V(.255f, .985f, .24f), .040f), (V(.165f, .925f, .275f), .070f), (V(.095f, .885f, .295f), .046f)).Both(), .025f).Cut(Limb(V(.030f, .775f, .37f), V(.022f, .80f, .28f), .016f, .010f).Both(), .012f).Cut(Egg(V(0, .655f, .27f), V(.080f, .046f, .11f)), .02f).Add(Join(0, Enumerable.Range(0, 6).Select(i => Egg(V(0, 1.16f - .115f * i, -.27f - .05f * Sin(i * .75f)), V(.036f, .042f, .050f))).ToArray()), .035f);
+        var S = j.Shoulder; var E = j.Elbow; var W = j.Wrist; var limb = Join(.03f, Rod((S + V(-.08f, 0, 0), .085f), (Vector3.Lerp(S, E, .5f), .052f), (E, .050f)), Rod((E, .049f), (Vector3.Lerp(E, W, .35f), .055f), (W, .046f)), Rod((j.Hip + V(-.02f, .08f, 0), .115f), (j.Knee, .075f), (j.Ankle, .075f)));
+        // 手：丸く大きな甲、前へ垂れる 3 本と親指。足も同じ手の形
+        var tips = new List<(Vector3 at, Vector3 dir, Vector3 up, float k, string bone)>(); var palm = Egg(W + V(.12f, .035f, .04f), V(.150f, .085f, .135f)); var hand = palm; for (int i = 0; i < 4; i++) { bool thumb = i == 3; float z = thumb ? .13f : .02f + .10f * (1 - i); var a = W + (thumb ? V(.05f, 0, .10f) : V(.19f, .05f, z)); var m = a + (thumb ? V(.04f, -.05f, .12f) : V(.13f, .045f, z * .45f)); var e = m + (thumb ? V(.05f, -.07f, .055f) : V(.075f, -.085f, z * .3f)); hand = hand.Add(Rod((a, .048f), (Vector3.Lerp(a, m, .55f), .033f), (m, .041f), (Vector3.Lerp(m, e, .6f), .029f), (e, .031f)), .035f); var d = Vector3.Normalize(e - m + V(0, -.05f, 0)); foreach (int s in new[] { 1, -1 }) tips.Add((e with { X = e.X * s }, d with { X = d.X * s }, V(.7f * s, .7f, 0), 1, thumb ? s > 0 ? "hand_l" : "hand_r" : s > 0 ? "finger_l" : "finger_r")); }
+        Shape foot = Egg(V(.255f, .095f, .07f), V(.115f, .075f, .14f)); for (int i = 0; i < 3; i++) { var a = V(.255f + .075f * (i - 1), .085f, .15f); var m = V(.26f + .115f * (i - 1), .075f, .25f - .02f * Abs(i - 1)); var e = m + V(.012f * (i - 1), -.038f, .055f); foot = foot.Add(Rod((a, .045f), (m, .036f), (e, .029f)), .03f); foreach (int s in new[] { 1, -1 }) tips.Add((e with { X = e.X * s }, V(.1f * (i - 1) * s, -.16f, 1), Vector3.UnitY, .62f, s > 0 ? "foot_l" : "foot_r")); }
+        var skin = Skin(gray, dark, .8f, .5f, 1.2f).Also(s => .003f * s.Fbm(.035f, 4, 2) + .004f * Step(.30f, .05f, Abs(Sin(Atan2(s.P.Y - W.Y, s.P.Z - W.Z) * 5))) * Step(W.X, W.X + .08f, Abs(s.P.X)), (s, t) => { t.Color = Mix(t.Color, pale, .7f * Step(.10f, .45f, s.Edge) + .35f * Step(.4f, 1, s.Up)); t.Color = Mix(t.Color, dark, .75f * (1 - s.Ao) + .35f * Step(.1f, .5f, s.Fbm(.09f, 4, 6))); float eye = Step(.10f, .055f, Vector3.Distance(V(Abs(s.P.X), s.P.Y, s.P.Z), V(.155f, .925f, .235f))); t.Color = Mix(t.Color, new(.012f, .010f, .012f), .9f * eye + .9f * Step(.085f, .05f, Vector3.Distance(s.P, V(0, .655f, .235f)))); t.Rough = .62f; return t; });
+        b.Add("body", face.Add(Join(.03f, limb, hand, foot).Both(), .055f), skin, "*").Weight = null; b.Focus(V(0, .85f, .25f), .28f, 1.5f); foreach (int s in new[] { 1, -1 }) b.Add("spark", Ball(V(.135f * s, .912f, .232f), .017f), new Stuff { Paint = _ => new(new(1, .92f, .72f), .4f, 1, 0, 2.6f) }, "chest").Max = 60;
+        b.Claws("claw", .20f, .027f, new(.88f, .85f, .74f), .28f, tips.ToArray()); b.Teeth("teeth", 7, s => V(.055f * Sin((s - .5f) * PI), .69f, .215f + .045f * Cos((s - .5f) * PI)), s => V(0, -1, .1f), s => V((s - .5f) * 2, 0, .7f), .040f, .010f, "chest"); return b.Make(size, (r, m) => j.Clips("Handra", r, m));
+    }
+}

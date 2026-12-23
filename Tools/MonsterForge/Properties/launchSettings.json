@@ -1,0 +1,39 @@
+{
+  "profiles": {
+    "イドの骨組みを見る": {
+      "commandName": "Project",
+      "commandLineArgs": "ido-look Work/MonsterForge/ido.png 0,1,3.3:0,.98,0:27 2.4,1.25,2.15:0,.98,0:27",
+      "workingDirectory": "$(ProjectDir)../.."
+    },
+    "イドを書き出す": {
+      "commandName": "Project",
+      "commandLineArgs": "export-ido Work/MonsterForge/out/Ido",
+      "workingDirectory": "$(ProjectDir)../.."
+    },
+    "エルダを書き出す": {
+      "commandName": "Project",
+      "commandLineArgs": "export-elda 仕様書/Webからダウンロード/エッダ.glb Work/MonsterForge/out/Elda",
+      "workingDirectory": "$(ProjectDir)../.."
+    },
+    "アイレスワームの動きを見る": {
+      "commandName": "Project",
+      "commandLineArgs": "pose EyelessWorm Work/MonsterForge/EyelessWorm.png 2.6,1.2,1.9:0,.6,0:32 Attack:*8",
+      "workingDirectory": "$(ProjectDir)../.."
+    },
+    "アイレスワームを書き出す": {
+      "commandName": "Project",
+      "commandLineArgs": "export EyelessWorm Work/MonsterForge/out/EyelessWorm",
+      "workingDirectory": "$(ProjectDir)../.."
+    },
+    "アッピルッダの動きを見る": {
+      "commandName": "Project",
+      "commandLineArgs": "pose Appirudda Work/MonsterForge/Appirudda.png 2.6,1.2,1.9:0,.6,0:32 Attack:*8",
+      "workingDirectory": "$(ProjectDir)../.."
+    },
+    "アッピルッダを書き出す": {
+      "commandName": "Project",
+      "commandLineArgs": "export Appirudda Work/MonsterForge/out/Appirudda",
+      "workingDirectory": "$(ProjectDir)../.."
+    }
+  }
+}

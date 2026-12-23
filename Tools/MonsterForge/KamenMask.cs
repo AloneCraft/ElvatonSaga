@@ -1,0 +1,29 @@
+using System.Numerics;
+using static System.MathF;
+using static MonsterForge.Shape;
+using static MonsterForge.Stuffs;
+
+namespace MonsterForge;
+
+/// <summary>カメン（048）。だ円の白い枠の中の闇から、牙のある白い鬼面が出入りする呪いの仮面。緑の細い目だけは、いつも闇に光る。</summary>
+public static class KamenMask
+{
+    public static Creature Make(int size)
+    {
+        static Vector3 V(float x, float y, float z) => new(x, y, z); Vector3 white = new(.90f, .90f, .88f), blue = new(.34f, .46f, .92f), green = new(.22f, .85f, .02f), black = new(.006f, .006f, .010f); var c = V(0, 1.42f, 0);
+        var rig = new Rig(); rig.Add("root", null, default); rig.Add("body", "root", c, .3f); rig.Add("face", "body", c + V(0, 0, .05f), .2f, c + V(0, 0, .3f)); for (int i = 0; i < 4; i++) { var a = c + V(.16f * (i - 1.5f), -.05f + .12f * (i % 2), -.18f); rig.Add("wisp" + i, "body", a, .04f, a + V(0, -.05f, -.4f)); }
+        var b = new Builder("KamenMask", rig, 13500) { AoSize = .12f }; var bone = Bone(white, new(.45f, .42f, .36f), .5f).Also(s => -.0025f * Cracks(s, .15f, .0028f, 3, .45f), (s, t) => { t.Color = Mix(t.Color, new(.10f, .10f, .16f), .8f * Cracks(s, .15f, .0028f, 3, .45f)); t.Color = Mix(t.Color, blue, .62f * Step(-.02f, .16f, s.P.X + .25f * (s.P.Y - c.Y) + .02f * s.Noise(.05f)) * (.6f + .4f * Step(.1f, .8f, s.N.X))); t.Color = Mix(t.Color, black, .85f * s.Near("eye", .010f) + .6f * (1 - s.Ao)); t.Rough = .22f; return t; });
+        var frame = Custom(p => { var q = p - c; float e = (new Vector2(q.X / .385f, q.Y / .505f).Length() - 1) * .42f; return (new Vector2(e, (q.Z - .02f) * .75f).Length() - .043f) * .85f; }, c - V(.47f, .60f, .1f), c + V(.47f, .60f, .14f)).Bump(.008f, p => .006f * Cos(Atan2(p.X, p.Y - c.Y) * 24) * Step(-.02f, .04f, p.Z)).Cut(Egg(c + V(-.33f, -.33f, .06f), V(.035f, .05f, .08f)), .01f); b.Add("frame", frame, bone, "body").Max = 2600;
+        b.Add("dark", Egg(c + V(0, 0, -.11f), V(.375f, .495f, .150f)).Bump(.03f, p => p.Z < -.1f ? .03f * Sdf.Noise(p * 8) : 0), new Stuff { Paint = s => new(black, 1, 1, 0, 0) }, "body").Max = 1100;
+        Shape Slit(int s, float z) => Rod((c + V(.075f * s, .035f, z), .008f), (c + V(.130f * s, .070f, z), .026f), (c + V(.225f * s, .128f, z - .02f), .005f)); var glow = new Stuff { Paint = s => new(Mix(green, new(.75f, 1, .45f), Step(.02f, .0f, Abs(s.N.Z - 1))), .4f, 1, 0, 2.6f) }; foreach (int s in new[] { 1, -1 }) { b.Add("gleam", Slit(s, .020f).Stretch(V(1, 1, .5f), c + V(0, 0, .02f)), glow, "body").Max = 120; b.Add("iris", Slit(s, .150f).Stretch(V(1, 1, .7f), c + V(0, 0, .15f)), glow, "face").Max = 120; }
+        // 鬼面：盛り上がる額、眉間へ下りる V 字、短い鼻、ほおの角、下へ突き出る牙
+        var o = c + V(0, 0, .03f); var oni = Join(.05f, Egg(o + V(0, .06f, 0), V(.295f, .355f, .160f)), Egg(o + V(0, .235f, .065f), V(.180f, .155f, .105f)), Egg(o + V(.155f, -.105f, .075f), V(.115f, .085f, .080f)).Both(), Egg(o + V(0, -.195f, .09f), V(.150f, .080f, .075f))).Add(Join(.02f, Limb(o + V(0, .060f, .175f), o + V(.140f, .150f, .165f), .042f, .038f), Limb(o + V(.14f, .15f, .165f), o + V(.255f, .235f, .06f), .038f, .018f)).Both(), .025f).Add(Limb(o + V(0, .05f, .165f), o + V(0, -.065f, .20f), .030f, .044f).Add(Ball(o + V(.040f, -.075f, .175f), .030f).Both(), .02f), .025f);
+        foreach (int s in new[] { 1, -1 }) oni = oni.Cut(Rod((c + V(.070f * s, .030f, .19f), .020f), (c + V(.130f * s, .068f, .18f), .042f), (c + V(.235f * s, .130f, .14f), .012f)).Stretch(V(1, 1, 1.4f), c + V(0, 0, .18f)).Tag("eye"), .012f).Cut(Egg(o + V(.026f * s, -.095f, .215f), V(.016f, .016f, .035f)), .006f); oni = oni.Cut(Box(o + V(0, -.36f, .1f), V(.4f, .10f, .4f), .01f), .02f).Cut(Egg(o + V(0, -.275f, .14f), V(.115f, .035f, .09f)), .02f).Cut(Egg(o + V(0, .02f, -.05f), V(.25f, .31f, .13f)), .01f).Bump(.006f, p => -.006f * Pow(Max(0, Cos((p.Y - o.Y - .22f - .35f * Abs(p.X)) * 105)), 4) * Step(.17f, .22f, p.Y - o.Y) * Step(.36f, .30f, p.Y - o.Y)); b.Add("oni", oni, bone, "face", 0, 1.3f).Max = 4200;
+        var fang = Fang(new(.96f, .95f, .88f), new(.70f, .66f, .52f), .3f); foreach (int s in new[] { 1, -1 }) { b.Add("fang", Horn(o + V(.105f * s, -.225f, .115f), o + V(.130f * s, -.36f, .175f), o + V(.100f * s, -.50f, .165f), .036f, .8f), fang, "face").Max = 200; b.Add("cheek", Horn(o + V(.215f * s, -.115f, .055f), o + V(.32f * s, -.135f, .085f), o + V(.42f * s, -.085f, .10f), .042f, .8f), bone, "face").Max = 160; for (int i = 0; i < 2; i++) b.Add("tooth", Horn(o + V((.022f + .036f * i) * s, -.235f, .145f - .006f * i), o + V((.022f + .036f * i) * s, -.265f, .150f - .006f * i), o + V((.022f + .036f * i) * s, -.292f, .148f), .016f, .8f), fang, "face").Max = 60; }
+        for (int i = 0; i < 4; i++) { var a = c + V(.16f * (i - 1.5f), -.05f + .12f * (i % 2), -.18f); float l = .34f + .10f * (i % 2); b.Add("wisp", Rod((a, .060f), (a + V(.03f, .02f, -l * .4f), .046f), (a + V(-.03f, -.05f, -l * .8f), .022f), (a + V(.02f, -.03f, -l * 1.15f), .002f)), new Stuff { Paint = s => new(Mix(black, new(.05f, .05f, .09f), Step(.1f, .5f, s.Noise(.03f))), 1, 1, .1f, 0) }, "wisp" + i).Max = 190; }
+        var f = new Props { IdleSec = 3.2f, Cycle = .9f, DeathSec = 1.5f, Crumbles = false }; var h = new Hovering { Bob = .05f, Tilt = 5, Lean = 16, Reach = .42f, Fall = 1.6f, Lie = V(-80, 0, 12) }; f.Act = (p, n, t) =>
+        {
+            var e = h.Move(p, f, n, t); p.R[1] = p.R[1] * Props.Rx(-360 * Sdf.Smooth(0, 1, n == "Hurt" ? t / .5f : 0)); float sink = n == "Walk" ? 1 : n == "Idle" ? .5f - .5f * Cos(e.W) : 0; if (n == "Walk") sink = 1; p.T[rig["face"]] = V(0, 0, -.27f * sink * (n == "Idle" ? .45f : 1) - .30f * e.Back + .30f * e.Hit - .16f * e.Down); p.R[rig["face"]] = Props.Rx(-14 * e.Hit); for (int i = 0; i < 4; i++) p.R[rig["wisp" + i]] = Props.Ry(14 * Sin(e.W * 2 + i * 1.8f) + 24 * e.Hurt) * Props.Rx(9 * Sin(e.W + i) + 12 * e.Hit);
+        }; return b.Make(size, (r, q) => f.Clips("KamenMask", r, q));
+    }
+}
