@@ -16,6 +16,9 @@
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsScreenFlowSubsystem.h"
+#include "Framework/Application/SlateApplication.h"
+#include "EvsPlayerControllerTestAccess.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -185,6 +188,227 @@ namespace EvsPartyAcceptance
 			return true;
 		}
 	};
+}
+
+// ---------------- 手引き 06：管理画面と戦闘の表示（DEC-344・345・369・370・374・375・378）----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyDisplayNamesTest, "Evs.Game.Party.DisplayNames", EvsPartyAcceptance::Flags)
+bool FEvsPartyDisplayNamesTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FEvsPartyRoster Roster;
+	FString Error;
+	EvsParty::AddMember(Roster, MakePerson(1, TEXT("主人公"), true), Error);
+	EvsParty::AddMember(Roster, MakePerson(12, TEXT("兵士"), false), Error);
+	EvsParty::AddMember(Roster, MakePerson(15, TEXT("兵士"), false), Error);
+	EvsParty::AddMember(Roster, MakePerson(20, TEXT(""), false), Error);
+	EvsParty::AddMember(Roster, MakePerson(21, TEXT(""), false), Error);
+	auto Name = [&Roster](int32 Id) { return EvsPartyView::DisplayName(Roster, *EvsParty::Find(Roster, Id)); };
+	TestEqual(TEXT("同じ名前の人には番号が付く"), Name(12), FString(TEXT("兵士 #12")));
+	TestEqual(TEXT("もう 1 人にも付く"), Name(15), FString(TEXT("兵士 #15")));
+	TestEqual(TEXT("1 人だけの名前には付かない"), Name(1), FString(TEXT("主人公")));
+	TestEqual(TEXT("名前が空でも落ちない"), Name(20), FString(TEXT(" #20")));
+	EvsParty::RemoveMember(Roster, 12, Error);
+	TestEqual(TEXT("1 人になれば、番号は消える"), Name(15), FString(TEXT("兵士")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyFarFromLeaderTest, "Evs.Game.Party.FarFromLeader", EvsPartyAcceptance::Flags)
+bool FEvsPartyFarFromLeaderTest::RunTest(const FString& Parameters)
+{
+	auto Far = [](double X, double Y, double Z) { return EvsParty::IsFarFromLeader(FVector::ZeroVector, FVector(X, Y, Z)); };
+	TestFalse(TEXT("99m は離れていない"), Far(9900.0, 0.0, 0.0));
+	TestFalse(TEXT("ちょうど 100m は離れていない"), Far(10000.0, 0.0, 0.0));
+	TestTrue(TEXT("101m は離れている"), Far(10100.0, 0.0, 0.0));
+	TestFalse(TEXT("高さの違いは数えない"), Far(0.0, 0.0, 20000.0));
+	TestTrue(TEXT("斜めでも、水平の長さで測る"), Far(7100.0, 7100.0, 0.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyMemberStatsTest, "Evs.Game.Party.MemberStats", EvsPartyAcceptance::Flags)
+bool FEvsPartyMemberStatsTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const FEvsMasterData& Data = Rig.Master->Get();
+	// 画面の合計が、動いている人物の能力と同じになるか。
+	auto Check = [this, &Data](const FEvsPartyMember& Member, const TCHAR* What)
+	{
+		const FEvsUnitTypeDef* Type = Data.FindUnitType(Member.UnitType);
+		if (!TestNotNull(What, Type))
+		{
+			return EvsPartyView::FMemberStats();
+		}
+		const EvsPartyView::FMemberStats Stats = EvsPartyView::MemberStats(Member, Type, Data.Growth, Data.Items);
+		const FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, 0, Member, INDEX_NONE, Data.Items, Data.Spells, Data.Growth);
+		TestTrue(FString::Printf(TEXT("%s：合計が、動いている人物の能力と同じ（体力 %.1f・%.1f、強さ %.1f・%.1f、守り %.1f・%.1f、速さ %.1f・%.1f）"), What,
+			Stats.MaxHp.Total(), Params.MaxHp, Stats.Attack.Total(), Params.Attack, Stats.Defense.Total(), Params.Defense, Stats.Agility.Total(), Params.Agility),
+			FMath::IsNearlyEqual(Stats.MaxHp.Total(), Params.MaxHp) && FMath::IsNearlyEqual(Stats.Attack.Total(), Params.Attack)
+			&& FMath::IsNearlyEqual(Stats.Defense.Total(), Params.Defense) && FMath::IsNearlyEqual(Stats.Agility.Total(), Params.Agility));
+		return Stats;
+	};
+	const FEvsItemDef* Sword = Data.Items.FindByPredicate([](const FEvsItemDef& Item) { return Item.Kind == EEvsItemKind::Weapon && Item.AttackBonus > 0.f; });
+	const FEvsItemDef* Armor = Data.Items.FindByPredicate([](const FEvsItemDef& Item) { return Item.Kind == EEvsItemKind::Armor && Item.DefenseBonus > 0.f; });
+	const FEvsPartyMember* Jino = EvsParty::Find(Rig.Party->GetRoster(), 3);
+	const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Rig.Party->GetRoster());
+	if (TestTrue(TEXT("剣・鎧・ジノー・主人公がある"), Sword && Armor && Jino && Hero))
+	{
+		FEvsPartyMember Member = *Jino;
+		Member.Weapon = Member.Bow = Member.Shield = Member.Armor = Member.Helmet = NAME_None;
+		const EvsPartyView::FMemberStats Bare = Check(Member, TEXT("何も付けない仲間"));
+		Member.Weapon = Sword->Id;
+		Member.Armor = Armor->Id;
+		const EvsPartyView::FMemberStats Dressed = Check(Member, TEXT("剣と鎧を付けた仲間"));
+		TestTrue(TEXT("装備は基礎を変えず、装備の分に入る"), Dressed.Attack.Base == Bare.Attack.Base && Dressed.Attack.Equip == Sword->AttackBonus + Armor->AttackBonus && Bare.Attack.Equip == 0.f);
+
+		FEvsPartyMember Merc = Member;
+		Merc.bMercenary = true;
+		Merc.Rank = 1;
+		const EvsPartyView::FMemberStats Rank1 = Check(Merc, TEXT("階級 1 の傭兵"));
+		Merc.Rank = 3;
+		const EvsPartyView::FMemberStats Rank3 = Check(Merc, TEXT("階級 3 の傭兵"));
+		TestTrue(TEXT("傭兵の基礎は階級で変わる"), Rank3.MaxHp.Base != Rank1.MaxHp.Base && Rank3.MaxHp.Base == EvsGrowth::RankDef(Data.Growth, 3)->Hp);
+		TestTrue(TEXT("傭兵のレベルの文に、階級の名前が出る"), EvsPartyView::LevelText(Merc, Data.Growth).Contains(EvsGrowth::RankName(Data.Growth, 3)));
+
+		FEvsPartyMember Lead = *Hero;
+		Lead.Level = 0;
+		Lead.Exp = 0;
+		const EvsPartyView::FMemberStats Lv0 = Check(Lead, TEXT("レベル 0 の主人公"));
+		const FString Next = FString::FromInt(EvsGrowth::LevelMinExp(Data.Growth, 1));
+		TestEqual(TEXT("次のレベルまでの経験値"), EvsPartyView::LevelText(Lead, Data.Growth), FString::Printf(TEXT("Lv 0（次のレベルまで あと %s）"), *Next));
+		Lead.Level = 10;
+		const EvsPartyView::FMemberStats Lv10 = Check(Lead, TEXT("レベル 10 の主人公"));
+		TestEqual(TEXT("主人公の基礎の体力は、レベル 10 で 160 増える"), Lv10.MaxHp.Base - Lv0.MaxHp.Base, 160.f);
+		Lead.Level = EvsGrowth::MaxLevel;
+		TestEqual(TEXT("レベルがいちばん上"), EvsPartyView::LevelText(Lead, Data.Growth), FString(TEXT("Lv 200（いちばん上）")));
+		TestEqual(TEXT("仲間のレベル"), EvsPartyView::LevelText(*Jino, Data.Growth), FString::Printf(TEXT("Lv %d（レベルは上がらない）"), Jino->Level));
+	}
+	const EvsPartyView::FMemberStats Unknown = EvsPartyView::MemberStats(FEvsPartyMember(), nullptr, Data.Growth, Data.Items);
+	TestEqual(TEXT("種類が見つからない人でも落ちない"), Unknown.MaxHp.Total(), 0.f);
+	EvsPartyView::FStatLine Line;
+	Line.Base = 47.f;
+	Line.Equip = 10.f;
+	TestEqual(TEXT("能力の文"), EvsPartyView::StatText(TEXT("強さ"), Line), FString(TEXT("強さ 47 + 10 = 57")));
+
+	// 表と詳しい欄に出る：離れた仲間の印、選んだ人の名前と能力。
+	UGameInstance* GameInstance = Rig.World->GetGameInstance();
+	Rig.GatherCompanions();
+	auto StateOf = [GameInstance](int32 PersonId)
+	{
+		EvsMenuGrid::FModel Model;
+		EvsMenuGrid::Build(GameInstance, EvsMenuGrid::Party, Model);
+		const EvsGrid::FRow* Row = Model.Find(PersonId);
+		const int32 Column = Model.Columns.IndexOfByPredicate([](const EvsGrid::FColumn& C) { return C.Id == TEXT("state"); });
+		return Row && Row->Cells.IsValidIndex(Column) ? Row->Cells[Column].Text : FString(TEXT("行がない"));
+	};
+	const int32 JinoUnit = Rig.GameMode->FindCompanionUnitId(3);
+	if (TestTrue(TEXT("ジノーがワールドにいる"), JinoUnit != 0))
+	{
+		TestFalse(TEXT("近くにいれば、印は出ない"), StateOf(3).Contains(EvsParty::FarMark()));
+		Rig.Units->SetUnitLocation(JinoUnit, Rig.Leader + FVector(15000.0, 0.0, 0.0));
+		TestTrue(TEXT("150m 離れると「はなれている」と出る"), StateOf(3).Contains(TEXT("はなれている")));
+		Rig.Party->SelectPerson(3);
+		const FString Detail = EvsMenuGrid::PersonDetail(GameInstance);
+		TestTrue(FString::Printf(TEXT("詳しい欄に、名前・体力・能力・状態・号令が出る（%s）"), *Detail),
+			Detail.Contains(EvsParty::Find(Rig.Party->GetRoster(), 3)->Name) && Detail.Contains(TEXT("体力")) && Detail.Contains(TEXT("強さ")) && Detail.Contains(TEXT("状態：なし")) && Detail.Contains(TEXT("号令：")));
+	}
+	Rig.Party->SelectPerson(Rig.GameMode->GetProtagonistPersonId());
+	const FString HeroDetail = EvsMenuGrid::PersonDetail(GameInstance);
+	TestTrue(FString::Printf(TEXT("主人公には、組と号令を出さない（%s）"), *HeroDetail), HeroDetail.Contains(TEXT("主人公")) && !HeroDetail.Contains(TEXT("号令")) && !HeroDetail.Contains(TEXT(" 組")));
+	Rig.Close(*this);
+	return true;
+}
+
+// 号令「この敵を攻める」で指した敵に印を出す（DEC-370）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudTargetMarkTest, "Evs.Game.Hud.Acceptance.TargetMark", EvsPartyAcceptance::Flags)
+bool FEvsHudTargetMarkTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	Rig.GatherCompanions();
+	TestEqual(TEXT("指していなければ、印は無い"), AEvsHUD::OrderedEnemies(*Rig.Units).Num(), 0);
+	FEvsUnitSpawnParams Params;
+	Params.Team = EEvsTeam::Enemy;
+	Params.MaxHp = 1000.f;
+	Params.Location = Rig.Leader + FVector(4000.0, 0.0, 0.0);
+	const int32 Enemy = Rig.Units->SpawnUnit(Params);
+	Rig.Tick(FrameSec);
+	TArray<int32> Persons;
+	for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
+	{
+		if (!Member.Protagonist && Persons.Num() < 2 && Rig.GameMode->FindCompanionUnitId(Member.PersonId) != 0)
+		{
+			Persons.Add(Member.PersonId);
+		}
+	}
+	FString Message;
+	TestTrue(TEXT("2 人に、敵を指して攻めさせる"), Persons.Num() == 2 && Rig.GameMode->SendPersonsAgainst(Persons, Enemy, Message) == 2);
+	TestTrue(TEXT("2 人が同じ敵を指しても、印は 1 つ"), AEvsHUD::OrderedEnemies(*Rig.Units) == TArray<int32>{ Enemy });
+	Rig.GameMode->OrderPersons(Persons, EEvsPartyOrder::Follow, Message);
+	TestEqual(TEXT("号令が変わると、印は消える"), AEvsHUD::OrderedEnemies(*Rig.Units).Num(), 0);
+	Rig.GameMode->SendPersonsAgainst(Persons, Enemy, Message);
+	Rig.Units->DespawnUnit(Enemy);
+	Rig.Tick(FrameSec);
+	TestEqual(TEXT("敵がいなくなると、印は消える"), AEvsHUD::OrderedEnemies(*Rig.Units).Num(), 0);
+	Rig.Close(*this);
+	return true;
+}
+
+// いつも出す 3 つの窓は、合わせて画面の 4 分の 1 まで（DEC-378。横 1280 × 縦 720、文字の大きさは標準）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudWindowBudgetTest, "Evs.Game.Hud.Acceptance.WindowBudget", EvsPartyAcceptance::Flags)
+bool FEvsHudWindowBudgetTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+	{
+		AddInfo(TEXT("測れなかった：画面の部品を作る仕組みがない"));
+		return true;
+	}
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UGameInstance* GameInstance = Rig.World->GetGameInstance();
+	Rig.World->GetSubsystem<UEvsScreenFlowSubsystem>()->StartNewGame();
+	UEvsQuestSubsystem* Quest = GameInstance->GetSubsystem<UEvsQuestSubsystem>();
+	FEvsQuestLog Log = Quest->GetLog();
+	for (const FEvsQuestDef& Def : Rig.Master->Get().Quests)
+	{
+		if (Log.Quests.FilterByPredicate([](const FEvsQuestProgress& P) { return P.State != EEvsQuestState::Inactive; }).Num() < 3)
+		{
+			EvsQuest::Accept(Log, Def);
+		}
+	}
+	Quest->SetLog(Log);
+	UEvsNoticeSubsystem* Notice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>();
+	for (const TCHAR* Line : { TEXT("やくそうを 3 個 手に入れた"), TEXT("ジノーが 戦闘不能に なった"), TEXT("ローランの町に 着いた") })
+	{
+		Notice->Post(Line);
+	}
+	AEvsHUD* Hud = Rig.World->SpawnActor<AEvsHUD>();
+	const FIntPoint Screen(1280, 720);
+	const TArray<FVector2D> Sizes = Hud->MeasureAlwaysOnWindows(Screen);
+	double Area = 0.0;
+	for (const FVector2D& Size : Sizes)
+	{
+		AddInfo(FString::Printf(TEXT("窓 %.0f × %.0f ピクセル"), Size.X, Size.Y));
+		Area += Size.X * Size.Y;
+		TestTrue(TEXT("窓が画面の横からはみ出さない"), Size.X > 0.0 && Size.X <= Screen.X);
+	}
+	const double Limit = Screen.X * Screen.Y * EvsHud::AlwaysOnWindowShare;
+	TestTrue(TEXT("状態とお知らせの窓が出ている"), Sizes.Num() >= 2);
+	TestTrue(FString::Printf(TEXT("3 つの窓の合計 %.0f が、画面の 4 分の 1（%.0f）に収まる"), Area, Limit), Area <= Limit);
+	Rig.Close(*this);
+	return true;
 }
 
 // ---------------- 06.01・06.02・06.03：所属・人数・加入と離脱・保持（ワールドなし）----------------
@@ -1302,6 +1526,88 @@ bool FEvsPartyGridViewTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("主人公のマスには選択肢が無い"), EvsMenuGrid::CellChoices(GameInstance, Model, Rig.GameMode->GetProtagonistPersonId(), Order).Num(), 0);
 	Grid->ClearSelection();
+	Rig.Close(*this);
+	return true;
+}
+
+// DEC-369(7)：号令の輪の「守れ」。コントローラーとキーボードの輪の間だけゲームを止める。
+// 手元の遊び手がいない試験の世界では、エンジンの一時停止が効かない。ここでは止める要求を確かめ、実際に止まることは遊びの試験で確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsOrderAcceptRingGuardTest, "Evs.Game.Order.Acceptance.RingGuard", EvsPartyAcceptance::Flags)
+bool FEvsOrderAcceptRingGuardTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	using FAccess = FEvsPlayerControllerTestAccess;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UEvsScreenFlowSubsystem* Flow = Rig.World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEvsPlayerController* Controller = Rig.World->SpawnActor<AEvsPlayerController>(AEvsPlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("画面の流れ"), Flow) || !TestNotNull(TEXT("操作役"), Controller))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	FString Message;
+	FVector2D Center;
+	auto IsOpen = [&]() { return Controller->GetRingCenter(Center); };
+	auto Count = [&Rig](EEvsPartyOrder Order)
+	{
+		int32 Found = 0;
+		for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
+		{
+			Found += !Member.Protagonist && Rig.GameMode->FindCompanionUnitId(Member.PersonId) != 0 && Rig.Units->GetOrderFor(Member.PersonId) == Order ? 1 : 0;
+		}
+		return Found;
+	};
+	TestTrue(TEXT("全体へ追従を出しておく"), Rig.GameMode->IssueOrderAll(EEvsPartyOrder::Follow, Message));
+
+	// キーボード：R で開き、← で最後の「守れ」、Enter で決める。
+	FAccess::ToggleKeyRing(*Controller);
+	TestTrue(TEXT("R で輪が開き、ゲームを止める"), IsOpen() && Controller->IsKeyRing() && Flow->IsHoldingForRing());
+	FAccess::TabPrev(*Controller);
+	TestEqual(TEXT("← で最後の「守れ」を指す"), Controller->GetKeyRingItem(), static_cast<int32>(EvsMouseInput::ERingItem::Guard));
+	FAccess::Pause(*Controller);
+	TestTrue(TEXT("輪の間は、一時停止のキーで動き出さない"), Flow->IsHoldingForRing());
+	FAccess::Confirm(*Controller);
+	FAccess::EndOfFrame(*Controller);
+	TestEqual(TEXT("Enter で、仲間 10 人の号令が守れになる"), Count(EEvsPartyOrder::Guard), 10);
+	TestTrue(TEXT("決めると輪が閉じ、止めるのをやめる"), !IsOpen() && !Flow->IsHoldingForRing());
+
+	// コントローラー：RT で開き、右スティックで「守れ」の向き、RT を離して決める。
+	TestTrue(TEXT("全体を追従へ戻す"), Rig.GameMode->IssueOrderAll(EEvsPartyOrder::Follow, Message));
+	FAccess::PadRingBegin(*Controller);
+	TestTrue(TEXT("RT で輪が開き、ゲームを止める"), IsOpen() && Controller->IsPadRing() && Flow->IsHoldingForRing());
+	const FVector2D Dir = (EvsMouseInput::RingItemCenter(FVector2D::ZeroVector, static_cast<int32>(EvsMouseInput::ERingItem::Guard))).GetSafeNormal();
+	FAccess::PadRingEnd(*Controller, FVector2D(Dir.X, -Dir.Y));
+	TestEqual(TEXT("RT を離すと、仲間 10 人の号令が守れになる"), Count(EEvsPartyOrder::Guard), 10);
+	TestTrue(TEXT("輪が閉じ、止めるのをやめる"), !IsOpen() && !Flow->IsHoldingForRing());
+	FAccess::PadRingBegin(*Controller);
+	FAccess::PadRingEnd(*Controller, FVector2D::ZeroVector);
+	TestTrue(TEXT("何も指さずに離しても、止めたまま残らない"), !IsOpen() && !Flow->IsHoldingForRing());
+
+	// Esc は輪を閉じるだけで、メニューは開かない。
+	FAccess::ToggleKeyRing(*Controller);
+	FAccess::Menu(*Controller);
+	TestTrue(TEXT("Esc で輪だけが閉じ、止めるのをやめる"), !IsOpen() && !Flow->IsHoldingForRing() && Flow->GetState().Screen == EEvsScreen::Playing);
+
+	// 輪の間にコントローラーが外れる：輪を閉じてメニューを開く。閉じれば、止める要求は残らない。
+	FAccess::PadRingBegin(*Controller);
+	Controller->HandleGamepadLost();
+	TestTrue(TEXT("コントローラーが外れると、輪が閉じてメニューが開く"), !IsOpen() && !Flow->IsHoldingForRing() && Flow->IsHoldingGame());
+	Flow->CloseMenu();
+	TestTrue(TEXT("メニューを閉じれば、何も止めていない"), !Flow->IsHoldingGame() && !Flow->IsHoldingForRing());
+
+	// マウスの輪は止めない。
+	const FEvsPartyMember* First = Rig.Party->GetRoster().Members.FindByPredicate([&Rig](const FEvsPartyMember& M) { return !M.Protagonist && Rig.GameMode->FindCompanionUnitId(M.PersonId) != 0; });
+	if (TestNotNull(TEXT("仲間が 1 人いる"), First))
+	{
+		FAccess::OpenMouseRing(*Controller, { First->PersonId });
+		TestTrue(TEXT("マウスの輪は、開いてもゲームを止めない"), IsOpen() && !Flow->IsHoldingForRing());
+	}
 	Rig.Close(*this);
 	return true;
 }

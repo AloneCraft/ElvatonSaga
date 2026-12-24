@@ -9,6 +9,7 @@ void UEvsScreenFlowSubsystem::EnterTitle()
 {
 	State.Screen = EEvsScreen::Title;
 	State.Tab = EEvsMenuTab::Party;
+	ResetTitleCursor();
 	HoldGame();
 }
 
@@ -68,6 +69,11 @@ bool UEvsScreenFlowSubsystem::OpenSaveSlots(bool bLoad)
 	{
 		return false;
 	}
+	// いちばん新しい記録の枠を選んで始める（DEC-345(4)）。記録するときは、書ける手動の枠の中で選ぶ。
+	if (const int32 Newest = FindNewestSlot(bLoad ? EvsSave::SlotCount : EvsSave::ManualSlotCount); Newest != INDEX_NONE)
+	{
+		State.SlotCursor = Newest;
+	}
 	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
 	{
 		Battle->CloseCommand();
@@ -115,6 +121,7 @@ bool UEvsScreenFlowSubsystem::ReturnToTitle()
 		return false;
 	}
 	bReturnedToTitle = true;
+	ResetTitleCursor();
 	HoldGame();
 	return true;
 }
@@ -269,6 +276,57 @@ bool UEvsScreenFlowSubsystem::CloseQuestOffer()
 bool UEvsScreenFlowSubsystem::CycleTab(int32 Direction)
 {
 	return EvsScreenFlow::CycleTab(State, Direction);
+}
+
+int32 UEvsScreenFlowSubsystem::FindNewestSlot(int32 Count) const
+{
+	const UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	const UEvsSaveSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UEvsSaveSubsystem>() : nullptr;
+	if (!Save)
+	{
+		return INDEX_NONE;
+	}
+	TArray<FEvsSaveSummary> Summaries;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		Summaries.Add(Save->ReadSummary(UEvsSaveSubsystem::SlotName(Index)));
+	}
+	return EvsSave::NewestSlot(Summaries);
+}
+
+void UEvsScreenFlowSubsystem::ResetTitleCursor()
+{
+	State.TitleCursor = FindNewestSlot(EvsSave::SlotCount) != INDEX_NONE ? 1 : 0;
+}
+
+void UEvsScreenFlowSubsystem::HoldGameForRing()
+{
+	UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	if (bRingHolding || bHolding || !Battle)
+	{
+		return;
+	}
+	bWasPausedBeforeRing = Battle->IsPaused();
+	Battle->SetPaused(true);
+	bRingHolding = true;
+}
+
+void UEvsScreenFlowSubsystem::ReleaseGameForRing()
+{
+	if (!bRingHolding)
+	{
+		return;
+	}
+	bRingHolding = false;
+	if (bHolding)
+	{
+		bWasPausedBeforeHold = bWasPausedBeforeRing;	// 輪の間に画面が開いた：画面を閉じたとき、輪の前の止め方へ戻す
+		return;
+	}
+	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	{
+		Battle->SetPaused(bWasPausedBeforeRing);
+	}
 }
 
 void UEvsScreenFlowSubsystem::HoldGame()

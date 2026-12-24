@@ -336,3 +336,75 @@ FString EvsPartyView::LostSelectionNotice(const FString& Name)
 {
 	return FString::Printf(TEXT("%s は 一覧に いません"), Name.IsEmpty() ? TEXT("選んでいた人") : *Name);
 }
+
+bool EvsParty::IsFarFromLeader(const FVector& LeaderCm, const FVector& MemberCm)
+{
+	return FVector::DistSquared2D(LeaderCm, MemberCm) > FMath::Square(FarFromLeaderCm);
+}
+
+const TCHAR* EvsParty::FarMark()
+{
+	return TEXT("はなれている");
+}
+
+FString EvsPartyView::DisplayName(const FEvsPartyRoster& Roster, const FEvsPartyMember& Member)
+{
+	int32 Same = 0;
+	for (const FEvsPartyMember& Other : Roster.Members)
+	{
+		Same += Other.Name == Member.Name ? 1 : 0;
+	}
+	return Same >= 2 ? FString::Printf(TEXT("%s #%d"), *Member.Name, Member.PersonId) : Member.Name;
+}
+
+EvsPartyView::FMemberStats EvsPartyView::MemberStats(const FEvsPartyMember& Member, const FEvsUnitTypeDef* Type, const FEvsGrowthTable& Growth, const TArray<FEvsItemDef>& Items)
+{
+	FMemberStats Out;
+	if (Type)
+	{
+		Out.MaxHp.Base = Type->MaxHp;
+		Out.Attack.Base = Type->Attack;
+		Out.Defense.Base = Type->Defense;
+		Out.Agility.Base = Type->Agility;
+		Out.MaxMp = Type->MaxMp;
+		// 傭兵は、種類の値の代わりに階級の表の値を使う（DEC-174）。
+		if (const FEvsMercRankDef* Rank = Member.bMercenary ? EvsGrowth::RankDef(Growth, Member.Rank) : nullptr)
+		{
+			Out.MaxHp.Base = Rank->Hp;
+			Out.Attack.Base = Rank->Strength;
+			Out.Defense.Base = Rank->Defense;
+			Out.Agility.Base = Rank->Agility;
+		}
+		if (Member.Protagonist)
+		{
+			const EvsGrowth::FHeroGrowth Up = EvsGrowth::HeroGrowth(Member.Level);
+			Out.MaxHp.Base += Up.MaxHp;
+			Out.Attack.Base += Up.Attack;
+			Out.Defense.Base += Up.Defense;
+			Out.Agility.Base += Up.Agility;
+		}
+	}
+	const FEvsEquipBonus Bonus = EvsEquipment::Sum(Member, Items);
+	Out.MaxHp.Equip = Bonus.MaxHp;
+	Out.Attack.Equip = Bonus.Attack;
+	Out.Defense.Equip = Bonus.Defense;
+	Out.Agility.Equip = Bonus.Agility;
+	return Out;
+}
+
+FString EvsPartyView::StatText(const TCHAR* Name, const FStatLine& Line)
+{
+	return FString::Printf(TEXT("%s %.0f + %.0f = %.0f"), Name, Line.Base, Line.Equip, Line.Total());
+}
+
+FString EvsPartyView::LevelText(const FEvsPartyMember& Member, const FEvsGrowthTable& Growth)
+{
+	if (Member.Protagonist)
+	{
+		return Member.Level >= EvsGrowth::MaxLevel
+			? FString::Printf(TEXT("Lv %d（いちばん上）"), Member.Level)
+			: FString::Printf(TEXT("Lv %d（次のレベルまで あと %d）"), Member.Level, FMath::Max(0, EvsGrowth::LevelMinExp(Growth, Member.Level + 1) - Member.Exp));
+	}
+	const FString Rank = Member.bMercenary ? FString::Printf(TEXT("傭兵・%s　"), *EvsGrowth::RankName(Growth, Member.Rank)) : FString();
+	return Rank + FString::Printf(TEXT("Lv %d（レベルは上がらない）"), Member.Level);
+}

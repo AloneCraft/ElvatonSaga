@@ -83,6 +83,7 @@ namespace
 		{
 		case EEvsElement::Fire: return Stat.ResistFire;
 		case EEvsElement::Ice: return Stat.ResistIce;
+		// 水・雷・属性なしは耐性の欄が無く、常に 1。
 		default: return 1.f;
 		}
 	}

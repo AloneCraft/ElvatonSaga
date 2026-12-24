@@ -44,6 +44,12 @@ void AEvsHUD::DrawHUD()
 	{
 		return;
 	}
+	auto DrawMark = [this](float X, float Y, float W, float H, const FLinearColor& Color)
+	{
+		DrawLine(X - W, Y - H, X + W, Y - H, Color, 3.f);
+		DrawLine(X + W, Y - H, X, Y, Color, 3.f);
+		DrawLine(X, Y, X - W, Y - H, Color, 3.f);
+	};
 	for (const int32 PersonId : PC->GetSelectedPersons())
 	{
 		FVector Feet;
@@ -61,10 +67,40 @@ void AEvsHUD::DrawHUD()
 		const bool bCandidate = PC->IsPadSelecting() && PersonId == PC->GetPadCandidate();
 		const FLinearColor Color = bCandidate ? FLinearColor(1.f, 0.82f, 0.3f, 1.f) : Edge;
 		const float W = bCandidate ? 13.f : 9.f, H = bCandidate ? 17.f : 12.f;
-		DrawLine(X - W, Y - H, X + W, Y - H, Color, 3.f);
-		DrawLine(X + W, Y - H, X, Y, Color, 3.f);
-		DrawLine(X, Y, X - W, Y - H, Color, 3.f);
+		DrawMark(X, Y, W, H, Color);
 	}
+	// 号令「この敵を攻める」で指した敵の頭の上に、同じ形の赤い印（DEC-370）。倒れるか、号令が変わると消える。
+	for (const int32 EnemyId : OrderedEnemies(*Units))
+	{
+		FVector Feet;
+		if (Units->GetUnitLocation(EnemyId, Feet))
+		{
+			const FVector At = Project(Feet + FVector(0.0, 0.0, 230.0));
+			if (At.Z > 0.0)
+			{
+				DrawMark(At.X, At.Y, 9.f, 12.f, FLinearColor(1.f, 0.35f, 0.3f, 1.f));
+			}
+		}
+	}
+}
+
+TArray<int32> AEvsHUD::OrderedEnemies(const UEvsUnitSubsystem& Units)
+{
+	TArray<int32> Out;
+	for (const TPair<int32, FMassEntityHandle>& Focus : Units.GetPersonFocus())
+	{
+		if (const int32 EnemyId = Units.GetPersonFocusUnitId(Focus.Key))
+		{
+			Out.AddUnique(EnemyId);
+		}
+	}
+	return Out;
+}
+
+TArray<FVector2D> AEvsHUD::MeasureAlwaysOnWindows(FIntPoint ScreenPx)
+{
+	const TSharedRef<SEvsHudWidget> Target = Widget.IsValid() ? Widget.ToSharedRef() : SNew(SEvsHudWidget).OwnerHud(this);
+	return Target->MeasureAlwaysOnWindows(ScreenPx);
 }
 
 void AEvsHUD::BeginPlay()

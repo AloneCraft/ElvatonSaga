@@ -22,6 +22,8 @@ public:
 
 	void Construct(const FArguments& InArgs);
 	void ReleaseGuideArrows();
+	// いつも出す窓（左上・右上・左下）のうち、いま見えているものの大きさ（ピクセル）。画面がこの大きさのとき（DEC-378）。
+	TArray<FVector2D> MeasureAlwaysOnWindows(FIntPoint ScreenPx) const;
 	// 調べられる物の頭上に名前を描く（利用者が、箱が何かを見分けられるように）。
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
@@ -98,6 +100,7 @@ private:
 	const struct FSlateBrush* GetPaperMapBrush() const;
 
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
+	TSharedPtr<class SBox> AlwaysOnBoxes[3];
 	// 紙の地図の流れ（カメラの一人称への移動と、紙を広げる動き。EvsPaperCameraRig）。閉じる間も続けるため、メニューの状態とは別に持つ。
 	FEvsPaperCameraRig PaperCamera;
 	TSharedPtr<class SEvsGrid> Grid;	// 仲間・装備・持ち物の表（DEC-428）

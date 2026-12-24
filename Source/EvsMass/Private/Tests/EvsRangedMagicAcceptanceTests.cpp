@@ -408,7 +408,7 @@ bool FEvsAccMagicAreaTest::RunTest(const FString& Parameters)
 }
 
 // 07.04.03.01 同時に巻き込む対象・07.04.04.01 水の属性。属性ごとの受ける被害の倍率（耐性）。
-// 耐性の欄があるのは火と氷だけ。水・属性なしは、耐性の欄に関係なく倍率 1（水への耐性の欄はまだ無い。DEC-229 の (8)）。
+// 耐性の欄があるのは火と氷だけ。水・雷・属性なしは、耐性の欄に関係なく倍率 1（水への耐性の欄はまだ無い。DEC-229 の (8)）。
 // 同じ範囲に、普通の人・火に半分の人・氷に半分の人・火を完全に防ぐ人（倍率 0）を置いて、同じ魔法を 1 回当てる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsAccMagicElementTest, "Evs.Mass.MagicElement.Acceptance", EvsRmFlags)
 bool FEvsAccMagicElementTest::RunTest(const FString& Parameters)
@@ -441,6 +441,7 @@ bool FEvsAccMagicElementTest::RunTest(const FString& Parameters)
 		{ EEvsElement::Fire, TEXT("火"), EExpect::Full, EExpect::Half, EExpect::Full, EExpect::Zero },
 		{ EEvsElement::Ice, TEXT("氷"), EExpect::Full, EExpect::Full, EExpect::Half, EExpect::Full },
 		{ EEvsElement::Water, TEXT("水"), EExpect::Full, EExpect::Full, EExpect::Full, EExpect::Full },
+		{ EEvsElement::Lightning, TEXT("雷"), EExpect::Full, EExpect::Full, EExpect::Full, EExpect::Full },
 		{ EEvsElement::None, TEXT("属性なし"), EExpect::Full, EExpect::Full, EExpect::Full, EExpect::Full },
 	};
 	for (const FElementCase& Case : Cases)

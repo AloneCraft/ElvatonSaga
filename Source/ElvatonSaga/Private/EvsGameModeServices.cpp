@@ -370,6 +370,13 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 		}
 	}
 	ResetDialogue();	// 会話の窓と読み返しは保存しない（DEC-291）
+	// 保存の行動プログラムが読めずに使わなかったら、数だけ 1 行で知らせる（DEC-369。理由はログに出ている）。
+	const UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this);
+	if (const int32 Dropped = Edit ? Edit->GetLoadErrors().Num() : 0; Notice && Dropped > 0)
+	{
+		Notice->Post(FString::Printf(TEXT("読めない行動プログラムが %d 個あったので、初めの設定を使います"), Dropped));
+	}
 	OutMessage = Index == EvsSave::AutoSlotIndex ? FString(TEXT("自動の記録から始めます")) : FString::Printf(TEXT("%d の記録から始めます"), Index + 1);
 	return true;
 }

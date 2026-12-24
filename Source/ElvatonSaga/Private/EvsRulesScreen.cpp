@@ -196,6 +196,31 @@ bool EvsScreenFlow::MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction)
 	return true;
 }
 
+bool EvsScreenFlow::MoveTitleCursor(FEvsScreenFlowState& State, int32 Direction)
+{
+	if (State.Screen != EEvsScreen::Title || Direction == 0)
+	{
+		return false;
+	}
+	State.TitleCursor = State.TitleCursor == 0 ? 1 : 0;	// 2 行なので、どちらへ動かしても隣
+	return true;
+}
+
+int32 EvsInputRepeat::Step(FState& State, bool bDown, double DeltaSec)
+{
+	if (!bDown)
+	{
+		State = FState();
+		return 0;
+	}
+	State.HeldSec += FMath::Max(0.0, DeltaSec);
+	constexpr double Slack = 1e-6;	// 刻みの足し算の誤差で、ちょうどの時刻を逃さない
+	const int32 Due = State.HeldSec + Slack < DelaySec ? 0 : 1 + FMath::FloorToInt32((State.HeldSec - DelaySec + Slack) / IntervalSec);
+	const int32 Count = FMath::Max(0, Due - State.Fired);
+	State.Fired += Count;
+	return Count;
+}
+
 bool EvsScreenFlow::OpenGuildMenu(FEvsScreenFlowState& State, FName GuildId, bool bVault)
 {
 	if (State.Screen != EEvsScreen::Playing || GuildId.IsNone())

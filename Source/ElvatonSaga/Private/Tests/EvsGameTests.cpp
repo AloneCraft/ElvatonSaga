@@ -522,13 +522,19 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		const FEvsSpellDef* Thunder = Data.FindSpell(TEXT("thunder"));
 		TestTrue(TEXT("威力はフレア 1・ザン 2・サンダー 3、MP は 0・5・80（原作の資料。DEC-218）"), Flare && Zan && Thunder
 			&& Flare->Power == 1.f && Zan->Power == 2.f && Thunder->Power == 3.f && Flare->MpCost == 0.f && Zan->MpCost == 5.f && Thunder->MpCost == 80.f);
-			// 属性（DEC-229 の (8)）：フレアとメタフレアは水（海）。ザンは炎のまま。サンダーの雷の属性は今回は作らない（属性なしのまま）。
+			// 属性（DEC-229 の (8)）：フレアとメタフレアは水（海）。ザンは炎のまま。サンダーとメタサンダーは雷（DEC-344(4)）。
 			const FEvsSpellDef* MetaFlare = Data.FindSpell(TEXT("meta_flare"));
 			const FEvsSpellDef* MetaZan = Data.FindSpell(TEXT("meta_zan"));
 			const FEvsSpellDef* MetaThunder = Data.FindSpell(TEXT("meta_thunder"));
 			TestTrue(TEXT("フレアとメタフレアは水の属性"), Flare->Element == EEvsElement::Water && MetaFlare && MetaFlare->Element == EEvsElement::Water);
 			TestTrue(TEXT("ザンとメタザンは炎のまま"), Zan->Element == EEvsElement::Fire && MetaZan && MetaZan->Element == EEvsElement::Fire);
-			TestTrue(TEXT("サンダーとメタサンダーは属性なしのまま"), Thunder->Element == EEvsElement::None && MetaThunder && MetaThunder->Element == EEvsElement::None);
+			TestTrue(TEXT("サンダーとメタサンダーは雷の属性"), Thunder->Element == EEvsElement::Lightning && MetaThunder && MetaThunder->Element == EEvsElement::Lightning);
+			int32 LightningSpells = 0;
+			for (const FEvsSpellDef& Spell : Data.Spells)
+			{
+				LightningSpells += Spell.Element == EEvsElement::Lightning ? 1 : 0;
+			}
+			TestEqual(TEXT("雷の魔法はこの 2 つだけ"), LightningSpells, 2);
 		const FEvsSpellDef* StopDef = Data.FindSpell(TEXT("stop"));
 		TestTrue(TEXT("ストップは 400 MP（原作の資料）"), StopDef && StopDef->MpCost == 400.f && StopDef->Status == EEvsStatusKind::Stop);
 		TestTrue(TEXT("ゼナは 4 つの魔法を持つ（ストップは巻物で覚える。DEC-218・224）"), Zena && Zena->Spells.Num() == 4 && !Zena->Spells.Contains(FName(TEXT("stop"))));
@@ -1221,6 +1227,38 @@ bool FEvsGameEquipJobsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 装備を替える前に見せる「いま → 付けた後（差）」（DEC-345・374・375）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipPreviewTest, "Evs.Game.Rules.EquipPreview", EvsGameTestFlags)
+bool FEvsGameEquipPreviewTest::RunTest(const FString& Parameters)
+{
+	TArray<FEvsItemDef> Items;
+	auto Add = [&Items](const TCHAR* Id, EEvsItemKind Kind, float Attack, float Agility)
+	{
+		FEvsItemDef& Item = Items.AddDefaulted_GetRef();
+		Item.Id = Id;
+		Item.Kind = Kind;
+		Item.AttackBonus = Attack;
+		Item.AgilityBonus = Agility;
+	};
+	Add(TEXT("sword_10"), EEvsItemKind::Weapon, 10.f, 0.f);
+	Add(TEXT("sword_25"), EEvsItemKind::Weapon, 25.f, 3.f);
+	Add(TEXT("bow_8"), EEvsItemKind::Bow, 8.f, 0.f);
+	FEvsPartyMember Member;
+	Member.Weapon = TEXT("sword_10");
+	EvsPartyView::FMemberStats Stats;
+	Stats.Attack.Base = 47.f;
+	const EvsEquipment::FPreview Up = EvsEquipment::PreviewChange(Member, EEvsEquipSlot::Weapon, TEXT("sword_25"), Items);
+	TestTrue(TEXT("強い剣との差"), Up.After.Attack - Up.Now.Attack == 15.f && Up.After.Agility - Up.Now.Agility == 3.f);
+	TestEqual(TEXT("文は、基礎を足した合計と差"), EvsEquipment::PreviewText(Stats, EEvsEquipSlot::Weapon, Up),
+		FString(TEXT("攻撃 57 → 72（+15）　守り 0 → 0（±0）　最大体力 0 → 0（±0）　速さ 0 → 3（+3）")));
+	const EvsEquipment::FPreview Off = EvsEquipment::PreviewChange(Member, EEvsEquipSlot::Weapon, NAME_None, Items);
+	TestTrue(TEXT("外すと、剣の分だけ減る"), Off.After.Attack == 0.f && EvsEquipment::PreviewText(Stats, EEvsEquipSlot::Weapon, Off).Contains(TEXT("攻撃 57 → 47（-10）")));
+	const EvsEquipment::FPreview Bow = EvsEquipment::PreviewChange(Member, EEvsEquipSlot::Bow, TEXT("bow_8"), Items);
+	TestTrue(TEXT("弓の欄では、弓の攻撃を比べる"), EvsEquipment::PreviewText(Stats, EEvsEquipSlot::Bow, Bow).StartsWith(TEXT("攻撃 0 → 8（+8）")));
+	TestTrue(TEXT("元の人は変わらない"), Member.Weapon == TEXT("sword_10") && Member.Bow.IsNone());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameEquipmentRulesTest, "Evs.Game.Rules.Equipment", EvsGameTestFlags)
 bool FEvsGameEquipmentRulesTest::RunTest(const FString& Parameters)
 {
@@ -1839,7 +1877,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 		SlotsFlow->OpenMenu(EEvsMenuTab::Settings);
 		TestTrue(TEXT("メニューから題名へ戻れる"), SlotsFlow->ReturnToTitle() && SlotsFlow->GetState().Screen == EEvsScreen::Title && SlotsFlow->IsHoldingGame());
 		TestTrue(FString::Printf(TEXT("題名の「つづきから」で枠の一覧が開く（%s）"), *Message), SlotsFlow->ContinueGame(Message) && SlotsFlow->GetState().Screen == EEvsScreen::SaveSlots && SlotsFlow->GetState().bSlotsLoad);
-		SlotsFlow->MoveSlotCursor(1);
+		TestEqual(TEXT("枠の一覧は、いちばん新しい記録の 2 を選んで始まる（DEC-345）"), SlotsFlow->GetState().SlotCursor, 1);
 		SlotsFlow->MoveSlotCursor(1);
 		TestFalse(FString::Printf(TEXT("記録の無い 3 は選べず、枠の画面のまま（%s）"), *Message), GameMode->ConfirmSaveSlot(Message) || SlotsFlow->GetState().Screen != EEvsScreen::SaveSlots);
 		SlotsFlow->MoveSlotCursor(-1);

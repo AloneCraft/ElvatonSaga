@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "EvsMouseInput.h"
+#include "EvsGameRules.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -153,6 +154,11 @@ bool FEvsMouseRingTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("「ここへ行く」は地面を指す"), (int32)PointModeFor(ERingItem::GoHere), (int32)EPointMode::GoHere);
 		TestEqual(TEXT("「この敵を攻める」は敵を指す"), (int32)PointModeFor(ERingItem::AttackThis), (int32)EPointMode::AttackThis);
+		TestEqual(TEXT("輪の項目は 6 つ"), RingItemCount, 6);
+		TestEqual(TEXT("6 つ目は「守れ」"), FString(RingLabel(ERingItem::Guard)), FString(TEXT("守れ")));
+		TestTrue(TEXT("「守れ」は守れの号令を出す"), OrderForItem(ERingItem::Guard) == TOptional<EEvsPartyOrder>(EEvsPartyOrder::Guard));
+		TestFalse(TEXT("「ここへ行く」はすぐには号令を出さない"), OrderForItem(ERingItem::GoHere).IsSet());
+		TestEqual(TEXT("「守れ」は指さない"), (int32)PointModeFor(ERingItem::Guard), (int32)EPointMode::None);
 		TestEqual(TEXT("ふつうの号令は指さない"), (int32)PointModeFor(ERingItem::Attack), (int32)EPointMode::None);
 		TestTrue(TEXT("行き先に地面は合う"), PointAccepts(EPointMode::GoHere, EPick::Ground));
 		TestFalse(TEXT("行き先に敵は合わない"), PointAccepts(EPointMode::GoHere, EPick::Enemy));
@@ -251,7 +257,7 @@ bool FEvsKeyCommandTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("先頭から ← で最後へ"), StepRingItem(0, -1), Last);
 	TestEqual(TEXT("指していないときの →"), StepRingItem(INDEX_NONE, 1), 0);
 	TestEqual(TEXT("指していないときの ←"), StepRingItem(INDEX_NONE, -1), Last);
-	// 5 回進めると元へ戻る（項目の数だけ並ぶ）。
+	// 項目の数だけ進めると元へ戻る。
 	int32 Item = 2;
 	for (int32 I = 0; I < EvsMouseInput::RingItemCount; ++I)
 	{
@@ -264,7 +270,25 @@ bool FEvsKeyCommandTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("4 はここへ行く"), RingItemForNumber(4), static_cast<int32>(EvsMouseInput::ERingItem::GoHere));
 	TestEqual(TEXT("5 はこの敵を攻める"), RingItemForNumber(5), static_cast<int32>(EvsMouseInput::ERingItem::AttackThis));
 	TestEqual(TEXT("0 は何も選ばない"), RingItemForNumber(0), INDEX_NONE);
-	TestEqual(TEXT("6 は何も選ばない"), RingItemForNumber(6), INDEX_NONE);
+	TestEqual(TEXT("6 は何も選ばない（「守れ」に数字の近道は無い）"), RingItemForNumber(6), INDEX_NONE);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsInputRepeatTest, "Evs.Game.Rules.InputRepeat", EvsMouseTestFlags)
+bool FEvsInputRepeatTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsInputRepeat;
+	// 押し続けると 0.4 秒後から 0.08 秒ごと（DEC-378）。
+	FState State;
+	TestEqual(TEXT("0.39 秒までは 0 回"), Step(State, true, 0.39), 0);
+	TestEqual(TEXT("0.4 秒で 1 回"), Step(State, true, 0.01), 1);
+	TestEqual(TEXT("0.47 秒ではまだ"), Step(State, true, 0.07), 0);
+	TestEqual(TEXT("0.48 秒でもう 1 回"), Step(State, true, 0.01), 1);
+	TestEqual(TEXT("離すと 0 回"), Step(State, false, 0.5), 0);
+	TestEqual(TEXT("押し直すと、また 0.4 秒待つ"), Step(State, true, 0.39), 0);
+	TestEqual(TEXT("押し直してから 0.4 秒で 1 回"), Step(State, true, 0.01), 1);
+	FState Long;
+	TestEqual(TEXT("1 コマが 1 秒でも、進んだ分をまとめて返す（0.4 秒の 1 回と、残り 0.6 秒の 7 回）"), Step(Long, true, 1.0), 8);
 	return true;
 }
 

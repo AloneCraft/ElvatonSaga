@@ -742,6 +742,8 @@ bool FEvsDataAcceptanceMalformedTest::RunTest(const FString& Parameters)
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 0, TEXT("kind"), DtaStr(TEXT("NoSuchKind")), { TEXT("quests.json"), TEXT("JSON として解釈できません") }));
 	Cases.Add(DtaSet(TEXT("scenario_minimal.json"), TEXT("services"), 0, TEXT("kind"), DtaStr(TEXT("NoSuchKind")), { TEXT("scenario_minimal.json"), TEXT("JSON として解釈できません") }));
 	Cases.Add(DtaSet(TEXT("spells.json"), TEXT("spells"), 0, TEXT("element"), DtaStr(TEXT("NoSuchElement")), { TEXT("spells.json"), TEXT("JSON として解釈できません") }));
+	Cases.Add(DtaSet(TEXT("items.json"), TEXT("items"), 0, TEXT("ballElement"), DtaStr(TEXT("NoSuchElement")), { TEXT("items.json"), TEXT("JSON として解釈できません") }));
+	Cases.Add(DtaSet(TEXT("unit_types.json"), TEXT("types"), 0, TEXT("spellElement"), DtaStr(TEXT("NoSuchElement")), { TEXT("unit_types.json"), TEXT("JSON として解釈できません") }));
 	DtaRunCases(*this, TEXT("MalformedFiles"), Cases);
 	DtaCleanUp();
 	return true;

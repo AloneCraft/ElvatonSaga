@@ -30,7 +30,8 @@ void AEvsPlayerController::OnInteract()
 
 void AEvsPlayerController::OnPause()
 {
-	if (!CanUseGameplayInput())
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!CanUseGameplayInput() || (Flow && Flow->IsHoldingForRing()))	// 輪が止めている間は、輪を閉じるまで動かさない
 	{
 		return;
 	}
@@ -55,12 +56,6 @@ void AEvsPlayerController::OnOrderHold()
 	IssueRingKey(3);
 }
 
-void AEvsPlayerController::OnOrderGuard()
-{
-	// 守れは輪の号令（数字 1〜3）と違い、輪を開かず、直接出す（DEC-366）。
-	IssueOrderKey(EEvsPartyOrder::Guard);
-}
-
 void AEvsPlayerController::OnOrderGoHere()
 {
 	IssueRingKey(4);
@@ -80,13 +75,12 @@ void AEvsPlayerController::IssueRingKey(int32 Number)
 		return;
 	}
 	const ERingItem RingItem = static_cast<ERingItem>(Item);
-	const bool bOrder = RingItem == ERingItem::Follow || RingItem == ERingItem::Attack || RingItem == ERingItem::Hold;
-	const EEvsPartyOrder Orders[] = { EEvsPartyOrder::Follow, EEvsPartyOrder::Attack, EEvsPartyOrder::Hold };
+	const TOptional<EEvsPartyOrder> Order = OrderForItem(RingItem);
 	if (IsPartyTabOpen())
 	{
-		if (bOrder)
+		if (Order)
 		{
-			IssueOrderKey(Orders[Item]);
+			IssueOrderKey(*Order);
 		}
 		return;
 	}
@@ -94,9 +88,9 @@ void AEvsPlayerController::IssueRingKey(int32 Number)
 	{
 		return;
 	}
-	if (!bRingOpen && SelectedPersons.Num() == 0 && bOrder)
+	if (!bRingOpen && SelectedPersons.Num() == 0 && Order)
 	{
-		IssueOrderKey(Orders[Item]);
+		IssueOrderKey(*Order);
 		return;
 	}
 	if (!bRingOpen)
@@ -111,6 +105,7 @@ void AEvsPlayerController::IssueRingKey(int32 Number)
 	UE_LOG(LogEvsGame, Log, TEXT("キーボード：数字キー %d・相手 %d 人（輪 %d）"), Number, RingPersons.Num(), bRingOpen);
 	bRingOpen = false;
 	bKeyRing = false;
+	UpdateRingPause();
 	PointMode = EPointMode::None;
 	StopMouseWalk();
 	ChooseRingItem(RingItem);
@@ -276,6 +271,7 @@ void AEvsPlayerController::OpenKeyRing()
 	bKeyRing = true;
 	KeyRingItem = 0;
 	StopMouseWalk();
+	UpdateRingPause();
 	UE_LOG(LogEvsGame, Log, TEXT("キーボード：R で号令の輪を開いた・相手 %d 人（選び %d 人）"), RingPersons.Num(), SelectedPersons.Num());
 	Notify(TEXT("号令を選ぶ"));
 }
@@ -385,7 +381,8 @@ void AEvsPlayerController::OnToggleInventory()
 {
 	// 持ち物は、メニューの「持ち物」の項目で見る。
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-	if (Flow && Flow->GetState().Screen != EEvsScreen::Title)
+	const bool bOpening = Flow && Flow->GetState().Screen != EEvsScreen::Menu;
+	if (Flow && Flow->GetState().Screen != EEvsScreen::Title && !(bOpening && IsMenuOpeningBlocked()))
 	{
 		Flow->ToggleMenu(EEvsMenuTab::Items);
 		EndScrollTarget();
@@ -400,17 +397,53 @@ bool AEvsPlayerController::CanUseGameplayInput() const
 	return (!Flow || Flow->AllowsGameplayInput()) && !(Battle && Battle->IsCommandOpen());
 }
 
+bool AEvsPlayerController::IsMenuOpeningBlocked() const
+{
+	const AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	return bPaperCameraBusy || (GameMode && GameMode->IsSceneCameraAway()) || (Flow && Flow->GetState().Screen == EEvsScreen::Flying);
+}
+
 void AEvsPlayerController::OnConfirm()
+{
+	if (bConfirmQueued)
+	{
+		return;
+	}
+	// 1 コマの中で決定と取消のどちらが先に届くかは決まっていない。入力の処理が終わったあとに回る刻みまで待って見分ける。
+	bConfirmQueued = true;
+	ConfirmFrame = GFrameCounter;
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		ResolveQueuedConfirm();
+		return false;
+	}));
+}
+
+void AEvsPlayerController::ResolveQueuedConfirm()
+{
+	if (!bConfirmQueued)
+	{
+		return;
+	}
+	bConfirmQueued = false;
+	if (LastCancelFrame != ConfirmFrame)
+	{
+		RunConfirm();
+	}
+}
+
+void AEvsPlayerController::RunConfirm()
 {
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
 	if (!Flow)
 	{
 		return;
 	}
-	// 題名で Enter：名前の画面を通らず、すぐ「はじめから」で遊び始める（DEC-216）。
+	// 題名で Enter：選んでいる行を決める（DEC-370(3)）。「はじめから」は名前の画面を通らず、すぐ遊び始める（DEC-216）。
 	if (Flow->GetState().Screen == EEvsScreen::Title)
 	{
-		StartNewFromTitle();
+		ClickChoice(Flow->GetState().TitleCursor);
 		return;
 	}
 	// キーボードの号令の輪が開いていれば、Enter で指している項目を選ぶ（DEC-296）。
@@ -419,6 +452,7 @@ void AEvsPlayerController::OnConfirm()
 		const int32 Item = KeyRingItem;
 		bRingOpen = false;
 		bKeyRing = false;
+		UpdateRingPause();
 		ChooseRingItem(static_cast<EvsMouseInput::ERingItem>(Item));
 		return;
 	}
@@ -512,6 +546,11 @@ void AEvsPlayerController::OnConfirm()
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
 	if (GameMode && Edit && IsBehaviorTabOpen())
 	{
+		if (Edit->IsResetRowSelected())
+		{
+			GameMode->ResetSelectedBehavior();	// お知らせは出さない（DEC-375）
+			return;
+		}
 		FEvsBehaviorProgram Changed;
 		FString Message;
 		FString Error;
@@ -566,6 +605,7 @@ void AEvsPlayerController::OnMenu()
 	{
 		return;
 	}
+	LastCancelFrame = GFrameCounter;
 	// 遊んでいる間の Esc・Tab：号令の輪や指している途中なら、メニューを開かずにやめる。
 	// Ctrl を押したまま選んでいる途中なら、選びを消す（DEC-296）。
 	if (Flow->GetState().Screen == EEvsScreen::Playing)
@@ -584,6 +624,11 @@ void AEvsPlayerController::OnMenu()
 			Notify(TEXT("選びを消した"));
 			return;
 		}
+	}
+	// 開けない間は、音も知らせも出さずに何もしない。閉じる側は止めない。
+	if ((Flow->GetState().Screen == EEvsScreen::Playing || Flow->GetState().Screen == EEvsScreen::Flying) && IsMenuOpeningBlocked())
+	{
+		return;
 	}
 	// メニューを開くときは決定、画面を閉じる・戻るときは取り消しの音。
 	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
@@ -662,6 +707,10 @@ void AEvsPlayerController::OnCursorUp()
 	{
 		ShopFlow->MoveShopCursor(-1, ShopMode->GetShopListCount());
 	}
+	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::Title)
+	{
+		ShopFlow->MoveTitleCursor(-1);
+	}
 	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::SaveSlots)
 	{
 		ShopFlow->MoveSlotCursor(-1);
@@ -716,6 +765,10 @@ void AEvsPlayerController::OnCursorDown()
 	if (ShopFlow && ShopMode && ShopFlow->GetState().Screen == EEvsScreen::Shop)
 	{
 		ShopFlow->MoveShopCursor(1, ShopMode->GetShopListCount());
+	}
+	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::Title)
+	{
+		ShopFlow->MoveTitleCursor(1);
 	}
 	else if (ShopFlow && ShopFlow->GetState().Screen == EEvsScreen::SaveSlots)
 	{

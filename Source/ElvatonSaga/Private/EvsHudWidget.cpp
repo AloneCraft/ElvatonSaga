@@ -24,6 +24,7 @@
 #include "Algo/Reverse.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -116,7 +117,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		SNew(SOverlay)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(16.f)
 		[
-			SNew(SBox).Visibility(this, &SEvsHudWidget::GetPlayingHudVisibility)
+			SAssignNew(AlwaysOnBoxes[0], SBox).Visibility(this, &SEvsHudWidget::GetPlayingHudVisibility)
 			[
 			MakePanel(
 				SNew(SVerticalBox)
@@ -136,7 +137,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(16.f)
 		[
 			// 物語の章といまの目的（右上に 1 行。DEC-318）。章が無い世界・遊びの画面でないときは出さない。
-			SNew(SBox).Visibility_Lambda([this]()
+			SAssignNew(AlwaysOnBoxes[1], SBox).Visibility_Lambda([this]()
 			{
 				const EVisibility Playing = GetPlayingHudVisibility();
 				return Playing == EVisibility::Collapsed || GetChapterText().IsEmpty() ? EVisibility::Collapsed : Playing;
@@ -195,7 +196,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(16.f)
 		[
 			// 出すお知らせが無いときは、空の枠を残さない。
-			SNew(SBox).Visibility_Lambda([this]()
+			SAssignNew(AlwaysOnBoxes[2], SBox).Visibility_Lambda([this]()
 			{
 				const EVisibility Playing = GetPlayingHudVisibility();
 				return Playing == EVisibility::Collapsed || GetNoticeLines().Num() == 0 ? EVisibility::Collapsed : Playing;
@@ -378,7 +379,8 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 							SAssignNew(Grid, SEvsGrid)
 							.Visibility_Lambda([this]() { return EvsMenuGrid::ScreenOf(GetGameInstanceOfHud()).IsNone() ? EVisibility::Collapsed : EVisibility::Visible; })
 							.GameInstance(GetGameInstanceOfHud())
-							.MaxHeight_Lambda([this]() { return 1080.f / GetTextScale() - 410.f; })
+							// 仲間は、表の下に詳しい欄（4 行）が入る分だけ低くする。
+							.MaxHeight_Lambda([this]() { return 1080.f / GetTextScale() - (EvsMenuGrid::ScreenOf(GetGameInstanceOfHud()) == EvsMenuGrid::Party ? 450.f : 410.f); })
 							.OnRowHover_Lambda([this](int32 Id) { if (AEvsPlayerController* PC = GetEvsController()) { PC->HoverMenuRow(Id); } })
 							.OnRowClick_Lambda([this](int32 Id) { if (AEvsPlayerController* PC = GetEvsController()) { PC->ClickMenuRow(Id); } })
 						]
@@ -793,7 +795,7 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 				FLinearColor::White, Top + 1);
 		}
 	}
-	// 行き先（◇）と攻める敵（赤い ◎）の印。
+	// 行き先（◇）の印。攻める敵の赤い ▼ は AEvsHUD::DrawHUD が描く（DEC-370）。
 	if (const UEvsUnitSubsystem* MarkUnits = World->GetSubsystem<UEvsUnitSubsystem>())
 	{
 		const FSlateFontInfo MarkFont = HudFont(16);
@@ -803,19 +805,6 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			if (Controller->ProjectWorldLocationToScreen(Goal.Value + FVector(0.0, 0.0, 20.0), At, true))
 			{
 				DrawLabel(TEXT("◇"), At, MarkFont, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(0.55f, 0.85f, 1.f, 0.9f), Top + 1);
-			}
-		}
-		TSet<int32> Marked;
-		for (const TPair<int32, FMassEntityHandle>& Focus : MarkUnits->GetPersonFocus())
-		{
-			const int32 EnemyId = MarkUnits->GetPersonFocusUnitId(Focus.Key);
-			FVector Feet;
-			FVector2D At;
-			if (EnemyId != 0 && !Marked.Contains(EnemyId) && MarkUnits->GetUnitLocation(EnemyId, Feet)
-				&& Controller->ProjectWorldLocationToScreen(Feet + FVector(0.0, 0.0, 240.0), At, true))
-			{
-				Marked.Add(EnemyId);
-				DrawLabel(TEXT("◎"), At, MarkFont, FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(1.f, 0.35f, 0.3f, 1.f), Top + 1);
 			}
 		}
 	}
@@ -982,13 +971,15 @@ FString SEvsHudWidget::SelectedPartyLines(UWorld* World, const FEvsPartyRoster& 
 	{
 		const FEvsPartyMember& Member = *Picked[0];
 		const int32 UnitId = GameMode->FindCompanionUnitId(Member.PersonId);
-		float Hp = 0.f, MaxHp = 0.f, Mp = 0.f, MaxMp = 0.f;
-		const bool bHp = UnitId != 0 && Units->GetUnitHealth(UnitId, Hp, MaxHp);
-		const bool bMp = UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp);
-		return FString::Printf(TEXT("\n選んだ仲間：%s  Lv %d  %s%s%s  号令：%s"), *Member.Name, Member.Level, *Member.Role,
-			bHp ? *FString::Printf(TEXT("  体力 %d / %d"), FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp)) : TEXT(""),
-			bMp ? *FString::Printf(TEXT("  MP %.0f / %.0f"), Mp, MaxMp) : TEXT(""),
-			EvsParty::OrderName(EvsParty::EffectiveOrder(Member, Units->GetPartyOrder())));
+		EvsHud::FSelectedMember Card;
+		Card.Name = Member.Name;
+		Card.Level = Member.Level;
+		Card.Role = Member.Role;
+		Card.bHasHp = UnitId != 0 && Units->GetUnitHealth(UnitId, Card.Hp, Card.MaxHp);
+		Card.bHasMp = UnitId != 0 && Units->GetUnitMp(UnitId, Card.Mp, Card.MaxMp);
+		Card.StatusNames = UnitId != 0 ? EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)) : FString();
+		Card.OrderName = EvsParty::OrderName(EvsParty::EffectiveOrder(Member, Units->GetPartyOrder()));
+		return TEXT("\n") + EvsHud::SelectedMemberLine(Card);
 	}
 	TArray<FString> Names;
 	for (int32 Index = 0; Index < Picked.Num() && Index < 4; ++Index)
@@ -1296,6 +1287,7 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		const bool bCanContinue = Flow->CanContinue();
 		OutHeader = Flow->IsGameOver() ? TEXT("ゲームオーバー") : TEXT("");
 		OutRows = { TEXT("はじめから"), bCanContinue ? TEXT("つづきから（記録を選ぶ）") : TEXT("つづきから（記録がありません）") };
+		OutSelected = State.TitleCursor;
 		return EChoiceBox::Title;
 	}
 	case EEvsScreen::QuestOffer:
@@ -1677,6 +1669,7 @@ void SEvsHudWidget::BuildPartyModel(FString& OutHeader, TArray<FString>& OutRows
 	{
 		OutHeader += FString::Printf(TEXT("\n並べ替え：%s　絞り込み：%s"), EvsPartyView::SortName(Party->GetSort()), *EvsPartyView::FilterName(Party->GetFilter()));
 	}
+	OutFooter = EvsMenuGrid::PersonDetail(GameInstance);
 }
 
 void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& OutRows, TArray<int32>& OutIds, int32& OutSelected, FString& OutFooter) const
@@ -1693,6 +1686,27 @@ void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& Out
 	}
 	// 装備の画面（DEC-173）。中身は表（DEC-428）。
 	OutHeader = TEXT("装備");
+	// 付け替えの候補の能力の変わり方：矢印を乗せている候補。選択肢を開いていなければ、キーで選んでいる欄の次の候補。
+	OutFooter = Grid.IsValid() ? Grid->GetHoverPreview() : FString();
+	if (OutFooter.IsEmpty())
+	{
+		OutFooter = EvsMenuGrid::EquipPreview(GameInstance);
+	}
+}
+
+TArray<FVector2D> SEvsHudWidget::MeasureAlwaysOnWindows(FIntPoint ScreenPx) const
+{
+	const float Dpi = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(ScreenPx);
+	TArray<FVector2D> Out;
+	for (const TSharedPtr<SBox>& Box : AlwaysOnBoxes)
+	{
+		if (Box.IsValid() && Box->GetVisibility() != EVisibility::Collapsed)
+		{
+			Box->SlatePrepass(Dpi);
+			Out.Add(FVector2D(Box->GetDesiredSize()) * Dpi);
+		}
+	}
+	return Out;
 }
 
 void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -1700,6 +1714,10 @@ void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurre
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	// 紙の地図の流れ（カメラが目の位置へ寄る→紙が開く→たたむ→カメラが戻る）。ゲームが止まっていても進む（画面の刻みで進める）。
 	PaperCamera.Update(GetEvsController(), IsPaperMapShown(), InDeltaTime);
+	if (AEvsPlayerController* PC = GetEvsController())
+	{
+		PC->SetPaperCameraBusy(PaperCamera.GetScene().Phase != EEvsPaperScenePhase::Idle);
+	}
 	UpdateGuideArrows();
 	RefreshBehaviorBox();
 	RefreshChoiceRows();
@@ -1925,6 +1943,16 @@ void SEvsHudWidget::RefreshBehaviorBox()
 					.Text(FText::FromString(Text))
 				]
 			]
+		];
+	}
+	// いちばん下の「初めに戻す」（DEC-370）。
+	if (Edit->HasResetRow())
+	{
+		const bool bSelected = Edit->IsResetRowSelected();
+		BehaviorBox->AddSlot().AutoHeight().Padding(0.f, 10.f, 0.f, 2.f)
+		[
+			SNew(STextBlock).Font(HudFont(15)).ColorAndOpacity(bSelected ? FLinearColor(1.f, 0.9f, 0.5f) : FLinearColor::White)
+			.Text(FText::FromString(FString(bSelected ? TEXT("▶ ") : TEXT("　 ")) + TEXT("初めに戻す")))
 		];
 	}
 	// この人が使えない行動のブロック（番号・つながっている場所つき）。色だけに頼らず、文でも出す。

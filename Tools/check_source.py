@@ -10,6 +10,8 @@
 # 決まり 3：自動試験（IMPLEMENT_…AUTOMATION_TEST）は `#if WITH_DEV_AUTOMATION_TESTS` などの試験の範囲の中に書く。
 #   範囲の外にあると、開発用のビルドでは通るが、出荷用の構成（Shipping）のビルドで止まる
 #   （2026-12-07：EvsGameTests.cpp の途中に #endif があり、後から足した試験が範囲の外に出ていた）。
+# 決まり 4：モジュールの依存は上から下への一方向（実装仕様「全体骨格」の表。DEC-348）。
+#   ほかのモジュールの Public/ にあるヘッダーを読み込むとき、その向きが ALLOWED に無ければ誤り。
 import os
 import re
 import sys
@@ -21,6 +23,14 @@ PATTERN = re.compile(_PATH + r'\s*(?:\.|->)\s*(Add|AddUnique|Push|Emplace|Emplac
 TEST_NAME = re.compile(r'IMPLEMENT_[A-Z_]*AUTOMATION_TEST\s*\(\s*\w+\s*,\s*"([^"]+)"')
 TEST_GUARD = re.compile(r'WITH_DEV_AUTOMATION_TESTS|WITH_AUTOMATION_TESTS|WITH_EDITOR')
 EXTS = ('.cpp', '.h', '.inl')
+INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"')
+ALLOWED = {
+    'EvsWorldCore': set(),
+    'EvsWorldRuntime': {'EvsWorldCore'},
+    'EvsMass': {'EvsWorldCore', 'EvsWorldRuntime'},
+    'ElvatonSaga': {'EvsWorldCore', 'EvsWorldRuntime', 'EvsMass'},
+    'EvsWorldEditor': {'EvsWorldCore', 'EvsWorldRuntime', 'EvsMass', 'ElvatonSaga'},
+}
 
 
 def walk_sources(root):
@@ -31,8 +41,27 @@ def walk_sources(root):
                 yield os.path.join(folder, name)
 
 
+def collect_public_headers(root):
+    """ヘッダーのファイル名 → それを Public/ に持つモジュールの集合。"""
+    owners = {}
+    for module in ALLOWED:
+        for path in walk_sources(os.path.join(root, module, 'Public')):
+            if path.endswith('.h'):
+                owners.setdefault(os.path.basename(path), set()).add(module)
+    return owners
+
+
+def find_wrong_owner(module, header, owners):
+    """依存してはいけない相手のヘッダーなら、その相手の名前。よければ None（同じ名前が 2 か所にあって疑わしいときは通す）。"""
+    found = owners.get(header, set())
+    if module not in ALLOWED or not found or module in found or found & ALLOWED[module]:
+        return None
+    return sorted(found)[0]
+
+
 def find_problems(root):
     problems = []
+    owners = collect_public_headers(root)
     tests = {}
     for path in walk_sources(root):
         rel = os.path.relpath(path, root).replace('\\', '/')
@@ -47,6 +76,13 @@ def find_problems(root):
                     stack.pop()
                 if TEST_NAME.search(code) and not any(stack):
                     problems.append('%s:%d: 試験が試験の範囲（#if WITH_DEV_AUTOMATION_TESTS など）の外にあります（出荷用の構成で止まる）' % (rel, number))
+                include = INCLUDE.match(code)
+                if include:
+                    module = rel.split('/', 1)[0]
+                    header = os.path.basename(include.group(1))
+                    other = find_wrong_owner(module, header, owners)
+                    if other:
+                        problems.append('%s:%d: モジュール %s が、依存してよくない %s のヘッダー %s を読み込んでいます（全体骨格の依存の向き）' % (rel, number, module, other, header))
                 if PATTERN.search(code):
                     problems.append('%s:%d: 配列の要素を同じ配列へそのまま足しています（先に別の変数へ写す）：%s' % (rel, number, line.strip()))
                 m = TEST_NAME.search(code)

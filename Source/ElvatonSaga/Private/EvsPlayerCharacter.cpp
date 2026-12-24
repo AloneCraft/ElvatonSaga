@@ -19,6 +19,34 @@ namespace
 		}
 		Avatar->PlayAnimation(Anim, false);
 	}
+
+	// カプセルの中心から胸まで（地面から約 130cm）。
+	const FVector InteractChestOffset(0.0, 0.0, 40.0);
+
+	// 主人公の胸から相手の中心まで線を引き、壁・建物・地形などに当たれば true（遮られている。DEC-346(12)）。
+	bool IsInteractSightBlocked(const UWorld* World, const FVector& From, const AActor* Target, const TArray<const AActor*>& IgnoredActors)
+	{
+		FVector Center, Extent;
+		Target->GetActorBounds(true, Center, Extent);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(EvsInteractSight), false);
+		Params.AddIgnoredActors(IgnoredActors);
+		FHitResult Hit;
+		return World->LineTraceSingleByChannel(Hit, From, Center, ECC_Visibility, Params);
+	}
+
+	// 調べられる物をすべて集める。互いの視線は遮らないので、線を引くときはどれも無視する。
+	TArray<AActor*> CollectInteractables(const UWorld* World)
+	{
+		TArray<AActor*> Found;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (IsValid(*It) && It->Implements<UEvsInteractable>())
+			{
+				Found.Add(*It);
+			}
+		}
+		return Found;
+	}
 }
 
 AEvsPlayerCharacter::AEvsPlayerCharacter()
@@ -198,6 +226,11 @@ void AEvsPlayerCharacter::MoveWorld(const FVector2D& InDirection)
 
 void AEvsPlayerCharacter::LookInput(const FVector2D& Value)
 {
+	// 右スティックもマウスもここを通るので、台本の場面の間はここで止める。
+	if (const AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>(); GameMode && GameMode->IsCameraLockedByScript())
+	{
+		return;
+	}
 	if (!Value.IsNearlyZero())
 	{
 		bCameraResetting = false;	// 戻る途中でも、手で動かせばそちらに従う
@@ -456,20 +489,37 @@ AActor* AEvsPlayerCharacter::FindInteractTarget() const
 	}
 	TArray<AActor*> Actors;
 	TArray<EvsInteract::FCandidate> Candidates;
-	for (TActorIterator<AActor> It(World); It; ++It)
+	const TArray<AActor*> Interactables = CollectInteractables(World);
+	TArray<const AActor*> Ignored(Interactables);
+	Ignored.Add(this);
+	for (AActor* Actor : Interactables)
 	{
-		if (!It->Implements<UEvsInteractable>() || !IsValid(*It))
+		// 半径の外は PickTarget が選ばないので、線を引かない（画面の印のために毎フレーム呼ばれる）。
+		if (FVector2D::Distance(FVector2D(GetActorLocation()), FVector2D(Actor->GetActorLocation())) > InteractRadiusCm
+			|| IsInteractSightBlocked(World, GetActorLocation() + InteractChestOffset, Actor, Ignored))
 		{
 			continue;
 		}
 		EvsInteract::FCandidate Candidate;
-		Candidate.Location = FVector2D(It->GetActorLocation());
-		Candidate.Name = It->GetName();
+		Candidate.Location = FVector2D(Actor->GetActorLocation());
+		Candidate.Name = Actor->GetName();
 		Candidates.Add(Candidate);
-		Actors.Add(*It);
+		Actors.Add(Actor);
 	}
 	const int32 Index = EvsInteract::PickTarget(FVector2D(GetActorLocation()), FVector2D(GetActorForwardVector()), Candidates, InteractRadiusCm);
 	return Actors.IsValidIndex(Index) ? Actors[Index] : nullptr;
+}
+
+bool AEvsPlayerCharacter::IsInteractSightBlockedTo(const AActor* Target) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !IsValid(Target))
+	{
+		return true;
+	}
+	TArray<const AActor*> Ignored(CollectInteractables(World));
+	Ignored.Add(this);
+	return IsInteractSightBlocked(World, GetActorLocation() + InteractChestOffset, Target, Ignored);
 }
 
 bool AEvsPlayerCharacter::Interact(FString& OutMessage)

@@ -698,4 +698,185 @@ bool FEvsBehaviorEditAcceptanceLoopTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 手引き 07：Ctrl+Z の取り消し・「初めに戻す」の行・読めなかったプログラムのお知らせ（DEC-345・369・370・375）。
+namespace EvsBehaviorEditAcceptance
+{
+	struct FEditRig
+	{
+		FTestWorldWrapper Wrapper;
+		AEvsGameMode* GameMode = nullptr;
+		UEvsUnitSubsystem* Units = nullptr;
+		UEvsBehaviorEditSubsystem* Edit = nullptr;
+		UEvsNoticeSubsystem* Notice = nullptr;
+		const UEvsMasterDataSubsystem* Master = nullptr;
+
+		bool Open(FAutomationTestBase& Test)
+		{
+			if (!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+			{
+				Close(Test);
+				return false;
+			}
+			UWorld* World = Wrapper.GetTestWorld();
+			GameMode = World->GetAuthGameMode<AEvsGameMode>();
+			Units = World->GetSubsystem<UEvsUnitSubsystem>();
+			Edit = World->GetGameInstance()->GetSubsystem<UEvsBehaviorEditSubsystem>();
+			Notice = World->GetGameInstance()->GetSubsystem<UEvsNoticeSubsystem>();
+			Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+			const bool bReady = GameMode && Units && Edit && Notice && Master;
+			Test.TestTrue(TEXT("要る仕組みがそろう"), bReady);
+			if (!bReady)
+			{
+				Close(Test);
+			}
+			return bReady;
+		}
+		void Close(FAutomationTestBase& Test)
+		{
+			Wrapper.ForwardErrorMessages(&Test);
+			Wrapper.DestroyTestWorld(true);
+		}
+		const FEvsBehaviorProgram& Selected() const { return Edit->GetPrograms()[Edit->GetSelectedProgram()]; }
+		const FEvsBehaviorProgram* InMaster(const FString& Name) const { return Master->Get().Behaviors.FindByPredicate([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; }); }
+		int32 RunningBlocks(const FString& Name) const
+		{
+			const int32 Index = Units->FindBehaviorProgram(Name);
+			return Index == INDEX_NONE ? -1 : Units->GetPrograms()[Index].Blocks.Num();
+		}
+		// 行動を 1 つ足して、動いている人物へ反映する。
+		bool AddOne()
+		{
+			FEvsBehaviorProgram Changed;
+			FString Text;
+			return Edit->AddAfterSelected(EEvsBlockKind::Action, Changed, Text) && GameMode->ApplyBehaviorProgram(Changed, Text);
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBehaviorEditUndoTest, "Evs.Game.BehaviorEdit.Undo", EvsBehaviorEditAcceptance::Flags)
+bool FEvsBehaviorEditUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsBehaviorEditAcceptance;
+	FEditRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	TestFalse(TEXT("編集していなければ、取り消す物は無い"), Rig.GameMode->UndoBehaviorEdit());
+	Rig.Edit->SelectProgramNamed(TEXT("companion_fighter"));
+	const FEvsBehaviorProgram Before = Rig.Selected();
+	const int32 Running = Rig.RunningBlocks(Before.Name);
+	TestTrue(TEXT("行を足せる"), Rig.AddOne());
+	TestTrue(TEXT("足した分が、動いている側にもある"), Rig.RunningBlocks(Before.Name) == Running + 1);
+	TestTrue(TEXT("取り消せる"), Rig.GameMode->UndoBehaviorEdit());
+	TestTrue(TEXT("編集中の中身が、足す前と同じ"), SameProgram(Rig.Selected(), Before));
+	TestEqual(TEXT("動いている側も、足す前と同じ数"), Rig.RunningBlocks(Before.Name), Running);
+	TestFalse(TEXT("戻せるのは直前の 1 回だけ"), Rig.GameMode->UndoBehaviorEdit());
+	TestTrue(TEXT("新しく編集すれば、また戻せる"), Rig.AddOne() && Rig.GameMode->UndoBehaviorEdit() && SameProgram(Rig.Selected(), Before));
+
+	TestTrue(TEXT("足してから「はじめから」にする"), Rig.AddOne());
+	Rig.Edit->ResetToMaster();
+	TestFalse(TEXT("「はじめから」の後は、前の編集を取り消せない"), Rig.GameMode->UndoBehaviorEdit());
+	TestTrue(TEXT("足してから記録の中身を読む"), Rig.AddOne());
+	const TArray<FEvsBehaviorProgram> Saved = Rig.Edit->GetPrograms();
+	Rig.Edit->SetPrograms(Saved);
+	TestFalse(TEXT("読み込んだ後は、前の編集を取り消せない"), Rig.GameMode->UndoBehaviorEdit());
+	Rig.Close(*this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBehaviorEditResetOneTest, "Evs.Game.BehaviorEdit.ResetOne", EvsBehaviorEditAcceptance::Flags)
+bool FEvsBehaviorEditResetOneTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsBehaviorEditAcceptance;
+	FEditRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	// 2 つの役割を変えておく。
+	Rig.Edit->SelectProgramNamed(TEXT("companion_support"));
+	TestTrue(TEXT("支援役へ足せる"), Rig.AddOne());
+	const FEvsBehaviorProgram Support = Rig.Selected();
+	Rig.Edit->SelectProgramNamed(TEXT("companion_fighter"));
+	TestFalse(TEXT("変えていなければ、戻す物は無い"), Rig.GameMode->ResetSelectedBehavior());
+	TestTrue(TEXT("前衛へ足せる"), Rig.AddOne());
+	const FEvsBehaviorProgram Edited = Rig.Selected();
+
+	// いちばん下の行。
+	Rig.Edit->MoveCursor(1000);
+	TestTrue(TEXT("一覧のいちばん下は「初めに戻す」の行"), Rig.Edit->IsResetRowSelected() && Rig.Edit->GetSelectedLine() == EvsBehaviorEdit::Flatten(Edited).Num());
+	FEvsBehaviorProgram Changed;
+	FString Text;
+	TestFalse(TEXT("その行では、足せない・消せない"), Rig.Edit->AddAfterSelected(EEvsBlockKind::Action, Changed, Text) || Rig.Edit->RemoveSelected(Changed, Text));
+	TestTrue(TEXT("断られても中身は変わらない"), SameProgram(Rig.Selected(), Edited));
+
+	TestTrue(TEXT("戻せる"), Rig.GameMode->ResetSelectedBehavior());
+	const FEvsBehaviorProgram* Master = Rig.InMaster(TEXT("companion_fighter"));
+	TestTrue(TEXT("マスターデータと同じ中身になる"), Master && SameProgram(Rig.Selected(), *Master));
+	TestTrue(TEXT("動いている側も初めの数になる"), Master && Rig.RunningBlocks(TEXT("companion_fighter")) == Master->Blocks.Num());
+	TestTrue(TEXT("行は「初めに戻す」のまま"), Rig.Edit->IsResetRowSelected());
+	const FEvsBehaviorProgram* SupportNow = Rig.Edit->GetPrograms().FindByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("companion_support"); });
+	TestTrue(TEXT("ほかの役割は変わらない"), SupportNow && SameProgram(*SupportNow, Support));
+	TestTrue(TEXT("Ctrl+Z で、戻す前の中身になる"), Rig.GameMode->UndoBehaviorEdit() && SameProgram(Rig.Selected(), Edited));
+
+	// この人だけのプログラムには、行が無い。
+	UEvsPartySubsystem* Party = Rig.Wrapper.GetTestWorld()->GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
+	Party->SelectPerson(3);
+	Rig.Edit->FollowPerson(3);
+	TestTrue(TEXT("ジノーだけのプログラムを作れる"), Rig.GameMode->MakePersonalBehaviorForSelected(Text) && Rig.Selected().Name == TEXT("person_3"));
+	Rig.Edit->MoveCursor(1000);
+	TestFalse(TEXT("「初めに戻す」の行は無い"), Rig.Edit->HasResetRow() || Rig.Edit->IsResetRowSelected());
+	TestFalse(TEXT("何も起きない"), Rig.GameMode->ResetSelectedBehavior());
+	Rig.Close(*this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBehaviorEditLoadNoticeTest, "Evs.Game.BehaviorEdit.LoadNotice", EvsBehaviorEditAcceptance::Flags)
+bool FEvsBehaviorEditLoadNoticeTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsBehaviorEditAcceptance;
+	FEditRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AddExpectedMessage(TEXT("は成り立たないので使いません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3, false);
+	// Names の役割のプログラムを壊して記録し、読み込んだ後のお知らせのうち、読めなかった知らせだけを返す。
+	auto LoadBroken = [this, &Rig](const TArray<FString>& Names)
+	{
+		Rig.Edit->ResetToMaster();
+		TArray<FEvsBehaviorProgram> Programs = Rig.Edit->GetPrograms();
+		for (FEvsBehaviorProgram& Program : Programs)
+		{
+			if (Names.Contains(Program.Name))
+			{
+				Program.Blocks[0].Then.Add(999);	// 無いブロックを指す
+			}
+		}
+		Rig.Edit->RestorePrograms(Programs);
+		FString Text;
+		TestTrue(TEXT("記録できる"), Rig.GameMode->SaveToSlotIndex(0, Text));
+		Rig.Edit->ResetToMaster();
+		TArray<FString> Before;
+		Rig.Notice->GetRecent(100, Before);
+		TestTrue(TEXT("読み込める"), Rig.GameMode->LoadFromSlotIndex(0, Text));
+		TestEqual(TEXT("使わなかった数"), Rig.Edit->GetLoadErrors().Num(), Names.Num());
+		TArray<FString> After;
+		Rig.Notice->GetRecent(100, After);
+		After.SetNum(FMath::Max(0, After.Num() - Before.Num()));	// 新しい順なので、先頭が増えた分
+		return After.FilterByPredicate([](const FString& Line) { return Line.Contains(TEXT("読めない行動プログラム")); });
+	};
+	TestEqual(TEXT("壊れていなければ、知らせない"), LoadBroken({}).Num(), 0);
+	const TArray<FString> One = LoadBroken({ TEXT("companion_guard") });
+	TestTrue(TEXT("1 つ壊れていれば、1 個と知らせる"), One.Num() == 1 && One[0] == TEXT("読めない行動プログラムが 1 個あったので、初めの設定を使います"));
+	const FEvsBehaviorProgram* Guard = Rig.Edit->GetPrograms().FindByPredicate([](const FEvsBehaviorProgram& P) { return P.Name == TEXT("companion_guard"); });
+	TestTrue(TEXT("盾役はマスターデータの中身に戻る"), Guard && SameProgram(*Guard, *Rig.InMaster(TEXT("companion_guard"))));
+	const TArray<FString> Two = LoadBroken({ TEXT("companion_guard"), TEXT("companion_support") });
+	TestTrue(TEXT("2 つでも、お知らせは 1 回"), Two.Num() == 1 && Two[0].Contains(TEXT("2 個")));
+	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(0)), false, true, true);
+	Rig.Close(*this);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

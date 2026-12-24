@@ -54,14 +54,16 @@ namespace EvsMenuGrid
 			const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
 			const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
 			const EEvsPartyOrder Global = Units ? Units->GetPartyOrder() : EEvsPartyOrder::Follow;
+			auto AddState = [](FString& Text, const FString& More) { Text += (Text.IsEmpty() || More.IsEmpty() ? TEXT("") : TEXT("・")) + More; };
 			for (const FEvsPartyMember& Member : PartyData.GetRoster().Members)
 			{
 				EvsGrid::FRow& Row = Out.Rows.AddDefaulted_GetRef();
 				Row.Id = Member.PersonId;
+				const FString Name = EvsPartyView::DisplayName(PartyData.GetRoster(), Member);
 				FString StateText = Member.State == EEvsMemberState::Down ? TEXT("戦闘不能") : TEXT("");
 				if (Member.Protagonist)
 				{
-					Row.Cells = { Member.Name, FString(), EvsGrid::FCell(FString::FromInt(Member.Level), Member.Level), FString(), FString(TEXT("主人公")), FString(), StateText, FString() };
+					Row.Cells = { Name, FString(), EvsGrid::FCell(FString::FromInt(Member.Level), Member.Level), FString(), FString(TEXT("主人公")), FString(), StateText, FString() };
 					continue;
 				}
 				EvsGrid::FCell Mp;
@@ -73,12 +75,16 @@ namespace EvsMenuGrid
 					{
 						Mp = EvsGrid::FCell(FString::Printf(TEXT("%.0f/%.0f"), Now, Max), Now);	// DEC-177
 					}
-					const FString Marks = EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId));	// 状態の名前（DEC-226）
-					StateText += (StateText.IsEmpty() || Marks.IsEmpty() ? TEXT("") : TEXT("・")) + Marks;
+					AddState(StateText, EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)));	// 状態の名前（DEC-226）
+					FVector At;
+					if (Units->GetUnitLocation(UnitId, At) && EvsParty::IsFarFromLeader(Units->GetLeaderLocation(), At))
+					{
+						AddState(StateText, EvsParty::FarMark());
+					}
 				}
 				const FString Rank = (Member.bMercenary && Master) ? EvsGrowth::RankName(Master->Get().Growth, Member.Rank) : FString();
 				const FString Order = FString(EvsParty::OrderName(EvsParty::EffectiveOrder(Member, Global))) + (Member.bHasOrder ? TEXT("（個別）") : TEXT(""));
-				Row.Cells = { Member.Name, Mp, EvsGrid::FCell(FString::FromInt(Member.Level), Member.Level),
+				Row.Cells = { Name, Mp, EvsGrid::FCell(FString::FromInt(Member.Level), Member.Level),
 					EvsGrid::FCell(FString::Printf(TEXT("%d 組"), Member.Squad), Member.Squad), Member.Role, Order, StateText, Rank };
 			}
 		}
@@ -170,6 +176,14 @@ namespace EvsMenuGrid
 				Out.Add(RowId);
 			}
 			return Out;
+		}
+
+		// 装備を替えると、能力がどう変わるか（DEC-345）。
+		FString PreviewOf(const UEvsMasterDataSubsystem& Master, const FEvsPartyMember& Member, EEvsEquipSlot Slot, FName NextItem)
+		{
+			const FEvsMasterData& Data = Master.Get();
+			const EvsPartyView::FMemberStats Stats = EvsPartyView::MemberStats(Member, Data.FindUnitType(Member.UnitType), Data.Growth, Data.Items);
+			return EvsEquipment::PreviewText(Stats, Slot, EvsEquipment::PreviewChange(Member, Slot, NextItem, Data.Items));
 		}
 
 		bool IsProtagonist(const UGameInstance* GameInstance, int32 PersonId)
@@ -342,10 +356,74 @@ namespace EvsMenuGrid
 			{
 				const FName ItemId = Item.Id;
 				Add(Item.Name, [GameMode, Persons, Slot, ItemId](FString& M) { return GameMode->EquipPersons(Persons, Slot, ItemId, M); });
+				Out.Last().Preview = PreviewOf(*Master, *Member, Slot, ItemId);
 			}
 		}
 		Add(TEXT("外す"), [GameMode, Persons, Slot](FString& M) { return GameMode->EquipPersons(Persons, Slot, NAME_None, M); });
+		Out.Last().Preview = PreviewOf(*Master, *Member, Slot, NAME_None);
 		return Out;
+	}
+
+	FString PersonDetail(const UGameInstance* GameInstance)
+	{
+		const UEvsPartySubsystem* PartyData = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+		const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+		const FEvsPartyMember* Member = PartyData ? EvsParty::Find(PartyData->GetRoster(), PartyData->GetSelectedPersonId()) : nullptr;
+		if (!Member || !Master)
+		{
+			return FString();
+		}
+		const FEvsMasterData& Data = Master->Get();
+		UWorld* World = WorldOf(GameInstance);
+		const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+		const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+		const EvsPartyView::FMemberStats Stats = EvsPartyView::MemberStats(*Member, Data.FindUnitType(Member->UnitType), Data.Growth, Data.Items);
+		const int32 UnitId = !Units ? 0 : Member->Protagonist ? Units->GetLeaderUnitId() : GameMode ? GameMode->FindCompanionUnitId(Member->PersonId) : 0;
+		// いまの体力と MP は動いている人物から。ワールドにいなければ、いちばん多いときの値だけ。
+		float Hp = 0.f, MaxHp = 0.f, Mp = 0.f, MaxMp = 0.f;
+		const FString HpText = UnitId != 0 && Units->GetUnitHealth(UnitId, Hp, MaxHp)
+			? FString::Printf(TEXT("体力 %d / %d"), FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp)) : FString::Printf(TEXT("体力 %.0f"), Stats.MaxHp.Total());
+		const FString MpText = UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp)
+			? FString::Printf(TEXT("　MP %.0f / %.0f"), Mp, MaxMp) : Stats.MaxMp > 0.f ? FString::Printf(TEXT("　MP %.0f"), Stats.MaxMp) : FString();
+		FString Status = Member->State == EEvsMemberState::Down ? FString(TEXT("戦闘不能")) : UnitId != 0 ? EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)) : FString();
+		if (Status.IsEmpty())
+		{
+			Status = TEXT("なし");
+		}
+		FString Text = FString::Printf(TEXT("%s　%s　%s　%s\n%s%s　%s\n%s　%s　%s\n状態：%s"),
+			*EvsPartyView::DisplayName(PartyData->GetRoster(), *Member), EvsEquipment::JobName(EvsEquipment::JobOf(*Member, Data.UnitTypes)),
+			Member->Protagonist ? TEXT("主人公") : *Member->Role, *EvsPartyView::LevelText(*Member, Data.Growth),
+			*HpText, *MpText, *EvsPartyView::StatText(TEXT("最大体力"), Stats.MaxHp),
+			*EvsPartyView::StatText(TEXT("強さ"), Stats.Attack), *EvsPartyView::StatText(TEXT("守り"), Stats.Defense), *EvsPartyView::StatText(TEXT("速さ"), Stats.Agility),
+			*Status);
+		if (!Member->Protagonist)
+		{
+			Text += FString::Printf(TEXT("　%d 組　号令：%s"), Member->Squad, EvsParty::OrderName(EvsParty::EffectiveOrder(*Member, Units ? Units->GetPartyOrder() : EEvsPartyOrder::Follow)));
+		}
+		return Text;
+	}
+
+	FString EquipPreview(const UGameInstance* GameInstance)
+	{
+		const UEvsPartySubsystem* PartyData = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
+		const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+		const UEvsInventorySubsystem* Inventory = GameInstance ? GameInstance->GetSubsystem<UEvsInventorySubsystem>() : nullptr;
+		const FEvsPartyMember* Member = PartyData ? EvsParty::Find(PartyData->GetRoster(), PartyData->GetSelectedPersonId()) : nullptr;
+		if (!Member || !Master || !Inventory)
+		{
+			return FString();
+		}
+		const FEvsMasterData& Data = Master->Get();
+		const EEvsEquipSlot Slot = static_cast<EEvsEquipSlot>(PartyData->GetEquipSlot());
+		const EEvsJob Job = EvsEquipment::JobOf(*Member, Data.UnitTypes);
+		const FName Now = EvsEquipment::GetEquipped(*Member, Slot);
+		const FName Next = EvsEquipment::NextChoice(*Member, Inventory->GetState(), Data.Items, Slot, Job);
+		if (!EvsEquipment::SlotUsable(Job, Slot) || (Now.IsNone() && Next.IsNone()))
+		{
+			return FString();
+		}
+		auto NameOf = [&Data](FName Id) { const FEvsItemDef* Item = Id.IsNone() ? nullptr : Data.FindItem(Id); return Item ? Item->Name : FString(TEXT("なし")); };
+		return FString::Printf(TEXT("%s　%s：%s → %s\n%s"), *Member->Name, EvsEquipment::SlotName(Slot), *NameOf(Now), *NameOf(Next), *PreviewOf(*Master, *Member, Slot, Next));
 	}
 
 	TArray<FChoice> HeaderChoices(UGameInstance* GameInstance, const FModel& Model, int32 Column)

@@ -2321,7 +2321,7 @@ namespace
 				FVector2D Center;
 				const bool bOpen = C && C->GetRingCenter(Center);
 				D = FString::Printf(TEXT("輪 %d・コントローラーの輪 %d・指している項目 %d（2 待機）"), bOpen, C && C->IsPadRing(), C ? C->GetPadRingItem() : -9);
-				return bOpen && C->IsPadRing() && C->GetPadRingItem() == static_cast<int32>(EvsMouseInput::ERingItem::Hold);
+				return bOpen && C->IsPadRing() && WorldPaused() && C->GetPadRingItem() == static_cast<int32>(EvsMouseInput::ERingItem::Hold);	// 輪の間はゲームが止まる（DEC-369(7)）
 			}, 0.2, 5.0, TEXT("pad_ring") });
 		Steps.Add({ TEXT("コントローラー：RT を離すと、選んだ 2 人の号令が待機になる"),
 			[this]() { MouseStepFrame = 0; },
@@ -2589,7 +2589,7 @@ namespace
 				const bool bOpen = C && C->GetRingCenter(Center);
 				D = FString::Printf(TEXT("輪 %d・キーボードの輪 %d・指している項目 %d（2 待機）・待機の数字キー「%s」"), bOpen, C && C->IsKeyRing(), C ? C->GetKeyRingItem() : -9,
 					C ? *C->GetRingItemKeyName(static_cast<int32>(EvsMouseInput::ERingItem::Hold)) : TEXT(""));
-				return bOpen && C->IsKeyRing() && C->GetKeyRingItem() == static_cast<int32>(EvsMouseInput::ERingItem::Hold)
+				return bOpen && C->IsKeyRing() && WorldPaused() && C->GetKeyRingItem() == static_cast<int32>(EvsMouseInput::ERingItem::Hold)
 					&& C->GetRingItemKeyName(static_cast<int32>(EvsMouseInput::ERingItem::Hold)) == TEXT("3");
 			}, 0.2, 5.0, TEXT("key_ring") });
 		Steps.Add({ TEXT("キーボード：Enter で決めると、選んだ 2 人の号令が待機になる"),
@@ -3047,7 +3047,7 @@ namespace
 				D = FString::Printf(TEXT("画面 %d（5 枠）・読み込み %d"), (int32)Screen(), F && F->GetState().bSlotsLoad);
 				return Screen() == EEvsScreen::SaveSlots && F && F->GetState().bSlotsLoad;
 			} });
-		Steps.Add({ TEXT("Enter で 1 の記録から始めると、記録したときに戻る"), [this]() { Tap(EKeys::Enter); }, nullptr,
+		Steps.Add({ TEXT("Enter で 1 の記録から始めると、記録したときに戻る"), [this]() { WorldSub<UEvsScreenFlowSubsystem>()->SetSlotCursor(0); Tap(EKeys::Enter); }, nullptr,
 			[this, Potion, Inn](FString& D)
 			{
 				const double Dist = FVector2D::Distance(SavedPos, HeroPos());

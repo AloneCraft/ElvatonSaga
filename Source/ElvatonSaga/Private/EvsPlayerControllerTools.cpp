@@ -344,6 +344,15 @@ void AEvsPlayerController::OnBehaviorAddIf()
 	}
 }
 
+void AEvsPlayerController::OnBehaviorUndo()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (GameMode && IsCtrlDown() && IsBehaviorTabOpen())
+	{
+		GameMode->UndoBehaviorEdit();	// お知らせは出さない（DEC-375）
+	}
+}
+
 void AEvsPlayerController::OnBehaviorRemove()
 {
 	// 設定の項目で値かキーの行を選んでいれば、その行だけを既定へ戻す（Delete）。

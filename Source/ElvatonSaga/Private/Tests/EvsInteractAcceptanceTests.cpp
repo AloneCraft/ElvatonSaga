@@ -1,7 +1,8 @@
 // 物を調べる（仕様書 11.05）の受入の試験。利用者の決定（2026-12-06）：調べる半径の中で、主人公の向いている方を優先し、同じくらいなら近い方を選ぶ。
 // 選ばれる物は、画面で名前を明るくして「E」と揺れる「▼」を付ける（見た目は手での確認）。
 // 確かめるのは外から見える結果だけ：選ばれる相手・調べた結果（持ち物と宝箱の印）。
-// 確かめない案：遮蔽物越しの操作（いまは壁を見ない）、施錠扉・仕掛けへの同時要求（扉の鍵と仕掛けがまだ無い。宝箱の鍵は無い：DEC-246）。
+// 壁越しの物を選ばないこと（DEC-346(12)・374(2)）は Occlusion で確かめる。
+// 確かめない案：施錠扉・仕掛けへの同時要求（扉の鍵と仕掛けがまだ無い。宝箱の鍵は無い：DEC-246）。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
@@ -9,6 +10,7 @@
 #include "EvsGameRules.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
+#include "EvsWorldActors.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -123,6 +125,67 @@ bool FEvsInteractAcceptanceWorldTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("東の宝箱から 3.5m 離れると選ばない"), Hero->FindInteractTarget() == nullptr);
 	TestFalse(TEXT("範囲の外では何も調べられない"), Hero->Interact(Message));
 	TestEqual(TEXT("範囲の外では「近くに調べられるものはない」"), Message, FString(TEXT("近くに調べられるものはない")));
+
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// 11.05.01：壁・建物に遮られた物は選ばず、扉の開口越しなら選べる。マウスで話しに行く道が使う判定も同じ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsInteractAcceptanceOcclusionTest, "Evs.Game.Interact.Acceptance.Occlusion", EvsInteractAcceptance::Flags)
+bool FEvsInteractAcceptanceOcclusionTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	const FVector Here(200000.0, 200000.0, 0.0);
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEvsPlayerCharacter* Hero = World->SpawnActor<AEvsPlayerCharacter>(AEvsPlayerCharacter::StaticClass(), Here, FRotator::ZeroRotator, Params);
+	auto SpawnChest = [&](const FVector& Offset, const TCHAR* Id)
+	{
+		AEvsChest* Chest = World->SpawnActor<AEvsChest>(Here + Offset, FRotator::ZeroRotator, Params);
+		FEvsChestDef Def;
+		Def.Id = Id;
+		Def.Item = TEXT("potion");
+		Def.Count = 1;
+		Chest->Setup(Def);
+		return Chest;
+	};
+	AEvsChest* Front = SpawnChest(FVector(200.0, 0.0, 0.0), TEXT("occlusion_front"));
+	TestTrue(TEXT("壁が無ければ、正面の宝箱を選ぶ"), Hero->FindInteractTarget() == Front && !Hero->IsInteractSightBlockedTo(Front));
+	AEvsGeneratedActor* Wall = World->SpawnActor<AEvsGeneratedActor>(Here + FVector(100.0, 0.0, -100.0), FRotator::ZeroRotator, Params);
+	Wall->BuildSolidBox(FVector(0.3, 1.5, 3.0), FLinearColor::Gray);
+	TestTrue(TEXT("壁の向こうの宝箱は選ばない"), Hero->FindInteractTarget() == nullptr);
+	TestTrue(TEXT("マウスで話しに行く道の判定も遮られている"), Hero->IsInteractSightBlockedTo(Front));
+	FString Message;
+	TestFalse(TEXT("壁越しには調べられない"), Hero->Interact(Message));
+	TestEqual(TEXT("壁越しでは「近くに調べられるものはない」"), Message, FString(TEXT("近くに調べられるものはない")));
+	AEvsChest* Side = SpawnChest(FVector(150.0, 250.0, 0.0), TEXT("occlusion_side"));
+	TestTrue(TEXT("近い物が壁の向こうなら、遮られない遠い物を選ぶ"), Hero->FindInteractTarget() == Side);
+	Side->Destroy();
+	Wall->Destroy();
+	TestTrue(TEXT("壁が消えれば、また選べる"), Hero->FindInteractTarget() == Front);
+	// 調べられる物どうしは遮らない。
+	AEvsChest* Between = SpawnChest(FVector(100.0, 0.0, 0.0), TEXT("occlusion_between"));
+	TestFalse(TEXT("間に別の宝箱があっても遮られない"), Hero->IsInteractSightBlockedTo(Front));
+	Between->Destroy();
+	Front->Destroy();
+	// 建物：扉の開口越しは通り、横の壁越しは通らない。
+	AEvsGeneratedActor* House = World->SpawnActor<AEvsGeneratedActor>(Here, FRotator::ZeroRotator, Params);
+	House->BuildBuilding(FVector(6.0, 6.0, 3.5), FEvsBuildingShape(), FLinearColor::Gray);
+	AEvsChest* Inside = SpawnChest(FVector(250.0, 0.0, 45.0), TEXT("occlusion_inside"));
+	AEvsChest* ByWall = SpawnChest(FVector(0.0, 200.0, 45.0), TEXT("occlusion_by_wall"));
+	Hero->SetActorLocationAndRotation(Here + FVector(450.0, 0.0, 105.0), FRotator(0.0, 180.0, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+	TestTrue(TEXT("扉の開口越しなら、建物の中の宝箱を選べる"), Hero->FindInteractTarget() == Inside);
+	Hero->SetActorLocationAndRotation(Here + FVector(0.0, 400.0, 105.0), FRotator(0.0, -90.0, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+	TestTrue(TEXT("横の壁越しには選べない"), Hero->FindInteractTarget() == nullptr && Hero->IsInteractSightBlockedTo(ByWall));
 
 	Wrapper.ForwardErrorMessages(this);
 	Wrapper.DestroyTestWorld(true);

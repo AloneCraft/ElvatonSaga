@@ -463,6 +463,40 @@ bool AEvsGameMode::ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FStr
 	return true;
 }
 
+bool AEvsGameMode::UndoBehaviorEdit()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	FEvsBehaviorProgram Restored;
+	if (!Edit || !Edit->RevertLastEdit(Restored))
+	{
+		return false;
+	}
+	FString Error;
+	if (!ApplyBehaviorProgram(Restored, Error))
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("元に戻した行動プログラムを反映できません: %s"), *Error);
+	}
+	return true;
+}
+
+bool AEvsGameMode::ResetSelectedBehavior()
+{
+	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);
+	FEvsBehaviorProgram Changed;
+	if (!Edit || !Edit->ResetSelectedToMaster(Changed))
+	{
+		return false;
+	}
+	FString Error;
+	if (!ApplyBehaviorProgram(Changed, Error))
+	{
+		Edit->RevertLastEdit();	// 動いている人物は元のまま。編集中の中身も合わせる
+		UE_LOG(LogEvsGame, Warning, TEXT("初めに戻した行動プログラムを反映できません: %s"), *Error);
+		return false;
+	}
+	return true;
+}
+
 bool AEvsGameMode::MakePersonalBehaviorForSelected(FString& OutMessage)
 {
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);

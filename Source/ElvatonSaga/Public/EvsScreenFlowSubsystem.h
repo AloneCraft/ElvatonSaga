@@ -43,6 +43,7 @@ public:
 	// 記録の枠の画面（DEC-186）。記録は遊んでいるとき、読み込みは題名のとき。開いている間はゲームを止める。
 	bool OpenSaveSlots(bool bLoad);
 	bool CloseSaveSlots();
+	bool MoveTitleCursor(int32 Direction) { return EvsScreenFlow::MoveTitleCursor(State, Direction); }
 	bool MoveSlotCursor(int32 Direction) { return EvsScreenFlow::MoveSlotCursor(State, Direction); }
 	// マウスで行を直接選ぶ（DEC-191）。範囲の外は何もしない。
 	void SetShopCursor(int32 Index, int32 Count) { if (State.Screen == EEvsScreen::Shop && Index >= 0 && Index < Count) { State.ShopCursor = Index; } }
@@ -79,10 +80,19 @@ public:
 	bool AllowsGameplayInput() const { return EvsScreenFlow::AllowsGameplayInput(State); }
 	// 題名・メニュー・店の一覧のためにゲームを止める要求を出しているか。
 	bool IsHoldingGame() const { return bHolding; }
+	// 号令の輪（コントローラー・キーボード）を開いている間だけ、ゲームを止める（DEC-369(7)）。何度呼んでもよい。
+	// 画面のために止めている間（IsHoldingGame）は、輪の側からは止めも動かしもしない。
+	void HoldGameForRing();
+	void ReleaseGameForRing();
+	bool IsHoldingForRing() const { return bRingHolding; }
 
 private:
 	void HoldGame();
 	void ReleaseGame();
+	// 題名の最初の選び：読める記録があれば「つづきから」、無ければ「はじめから」。
+	void ResetTitleCursor();
+	// 先頭から Count 枠のうち、いちばん新しい記録の枠。読める記録が無ければ INDEX_NONE。
+	int32 FindNewestSlot(int32 Count) const;
 
 	// 何も呼ばれていないワールド（自動試験など）では、遊ぶ画面から始める。
 	FEvsScreenFlowState State = { EEvsScreen::Playing, EEvsMenuTab::Party };
@@ -90,4 +100,6 @@ private:
 	bool bGameOver = false;
 	bool bReturnedToTitle = false;	// メニューから題名へ戻った（次の「はじめから」で状態を最初に戻す）
 	bool bWasPausedBeforeHold = false;
+	bool bRingHolding = false;
+	bool bWasPausedBeforeRing = false;
 };

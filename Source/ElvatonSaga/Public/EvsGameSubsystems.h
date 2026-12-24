@@ -362,6 +362,13 @@ public:
 	bool OutdentSelected(FEvsBehaviorProgram& OutChanged, FString& OutMessage);
 	// 直近の編集（成功したもの）を取り消し、その編集の前の中身へ戻す。動いている人物へ反映できなかったときに使う。戻せたら true。
 	bool RevertLastEdit();
+	// 同じことをして、戻した後のプログラムを OutRestored へ入れる（動いている人物へ反映し直すため）。
+	bool RevertLastEdit(FEvsBehaviorProgram& OutRestored);
+	// 「初めに戻す」の行（DEC-370）：マスターデータに同じ名前があるプログラムの、一覧のいちばん下にある。この人だけのプログラムには無い。
+	bool HasResetRow() const { return MasterOfSelected() != nullptr; }
+	bool IsResetRowSelected() const;
+	// 選んでいるプログラム 1 つを、マスターデータの中身へ戻す。もう同じ中身なら何もせず false。戻した分は RevertLastEdit で取り消せる。
+	bool ResetSelectedToMaster(FEvsBehaviorProgram& OutChanged);
 
 	// ---- 「仲間」の欄で選んだ人の引き継ぎと、この人だけのプログラム（仕様書 08.09・14.07、DEC-106・111）----
 	// その人が使っているプログラムの名前（名簿の上書き、なければ種類の行動）。主人公・名簿にいない人・プログラムの無い人は空。
@@ -384,6 +391,7 @@ public:
 private:
 	// 選んでいる行のブロックの ID（「そうでなければ」の行や、行が無ければ -1）。
 	int32 SelectedBlockId() const;
+	const FEvsBehaviorProgram* MasterOfSelected() const;
 	// 編集した後に、選ぶ行をそのブロックへ合わせ、メッセージを整える。
 	bool FinishEdit(bool bChanged, int32 FocusBlockId, FEvsBehaviorProgram& OutChanged, FString& OutMessage);
 	// プログラムの持ち主：この人だけのプログラム（person_<ID>）はその人。bIncludeFollowed なら、引き継いだ人がいま使っているプログラムもその人。

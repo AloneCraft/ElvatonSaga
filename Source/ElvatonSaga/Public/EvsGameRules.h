@@ -68,6 +68,25 @@ namespace EvsHud
 	};
 	// 仲間の体力の行：「仲間の体力 230 / 400（いちばん低い ジノー 25%）」。戦闘不能（体力 0）の人も数える。仲間がいなければ空。
 	ELVATONSAGA_API FString PartyHealthLine(const TArray<FMemberHealth>& Members);
+	// 選んだ仲間が 1 人のときの札（DEC-292・369）：「選んだ仲間：名前  Lv N  役割  体力 a / b  MP c / d（状態）  号令：…」。
+	// 体力・MP が取れない人と、状態の無い人は、その分を出さない。
+	struct FSelectedMember
+	{
+		FString Name;
+		int32 Level = 1;
+		FString Role;
+		bool bHasHp = false;
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		bool bHasMp = false;
+		float Mp = 0.f;
+		float MaxMp = 0.f;
+		FString StatusNames;
+		FString OrderName;
+	};
+	ELVATONSAGA_API FString SelectedMemberLine(const FSelectedMember& Member);
+	// いつも出す窓（左上・右上・左下）が占めてよい広さの、画面に対する割合（DEC-378）。
+	inline constexpr float AlwaysOnWindowShare = 0.25f;
 }
 
 // 入力（仕様書 15.01〜15.04、利用者の決定 2026-12-06）：スティックの遊びは 2 割で固定。反対向きのキーは打ち消し合い、斜めでもまっすぐと同じ速さ。
@@ -241,6 +260,11 @@ namespace EvsParty
 	// 個別のプログラムの名前（person_<人物ID>）。
 	ELVATONSAGA_API FString PersonalProgramName(int32 PersonId);
 
+	// 主人公から水平に 100m より離れた仲間は、管理画面の状態に「はなれている」と出す（DEC-344・378）。高さは見ない。
+	inline constexpr double FarFromLeaderCm = 10000.0;
+	ELVATONSAGA_API bool IsFarFromLeader(const FVector& LeaderCm, const FVector& MemberCm);
+	ELVATONSAGA_API const TCHAR* FarMark();
+
 	// ---- 部隊・号令・役割（仕様書 06.06〜06.08、DEC-161・171）。主人公は組・号令・役割の対象にしない ----
 	inline constexpr int32 SquadCount = 4;
 	ELVATONSAGA_API bool SetSquad(FEvsPartyRoster& Roster, int32 PersonId, int32 Squad, FString& OutError);
@@ -288,6 +312,30 @@ namespace EvsPartyView
 	ELVATONSAGA_API int32 SettleSelection(const TArray<int32>& Rows, int32 SelectedPersonId, bool& bOutLost);
 	// 選んでいた人が一覧から消えたときのお知らせの文。
 	ELVATONSAGA_API FString LostSelectionNotice(const FString& Name);
+	// 「仲間」の表に出す名前。名簿に同じ名前の人が 2 人以上いるときだけ「兵士 #12」のように人物の番号を付ける（DEC-375）。
+	ELVATONSAGA_API FString DisplayName(const FEvsPartyRoster& Roster, const FEvsPartyMember& Member);
+
+	// 人物の詳しい欄（DEC-345）：能力は「基礎 + 装備 = 合計」。合計は、動いている人物の能力（EvsGameplay::MakeMemberSpawnParams）と同じ。
+	struct FStatLine
+	{
+		float Base = 0.f;
+		float Equip = 0.f;
+		float Total() const { return Base + Equip; }
+	};
+	struct FMemberStats
+	{
+		FStatLine MaxHp;
+		FStatLine Attack;		// 弓の強さは含めない（DEC-374）
+		FStatLine Defense;
+		FStatLine Agility;
+		float MaxMp = 0.f;		// 0 なら MP を持たない
+	};
+	// Type が null なら、能力は装備の分だけ。
+	ELVATONSAGA_API FMemberStats MemberStats(const FEvsPartyMember& Member, const FEvsUnitTypeDef* Type, const FEvsGrowthTable& Growth, const TArray<FEvsItemDef>& Items);
+	// 「強さ 47 + 10 = 57」。
+	ELVATONSAGA_API FString StatText(const TCHAR* Name, const FStatLine& Line);
+	// 主人公は「Lv 3（次のレベルまで あと 12）」、いちばん上なら「Lv 200（いちばん上）」。仲間は「Lv 1（レベルは上がらない）」、傭兵は階級の名前を添える。
+	ELVATONSAGA_API FString LevelText(const FEvsPartyMember& Member, const FEvsGrowthTable& Growth);
 }
 
 namespace EvsQuest
@@ -396,6 +444,8 @@ namespace EvsSave
 	ELVATONSAGA_API FString SlotBaseName(int32 Index);
 	// 要約を作る（名簿の主人公の名前とレベル、日時、遊んだ時間）。
 	ELVATONSAGA_API FEvsSaveSummary Summarize(const FEvsSaveData& Data);
+	// 読める記録のうち、いちばん新しい枠の番号（DEC-345(4)）。同じ日時なら番号の小さい方。読める記録が無ければ INDEX_NONE。
+	ELVATONSAGA_API int32 NewestSlot(const TArray<FEvsSaveSummary>& Summaries);
 
 	ELVATONSAGA_API bool ToJson(const FEvsSaveData& Data, FString& OutJson);
 	// 新しすぎる版・壊れた内容は読み込まず、理由を返す。
@@ -457,6 +507,15 @@ namespace EvsEquipment
 	// 画面で付け替えるときの次の候補（DEC-173）：その欄に付けられる物を、いま付いている物と持ち物からマスターデータの順に並べ、
 	// いま付いている物の次を返す。最後の次は「外す」（NAME_None）。何も付いていなければ最初の物。候補が無ければ NAME_None。
 	ELVATONSAGA_API FName NextChoice(const FEvsPartyMember& Member, const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job = EEvsJob::Commoner);
+	// その欄を NextItem に替えたとき（NAME_None は外す）の、替える前と後の装備の分。Member は変えない。
+	struct FPreview
+	{
+		FEvsEquipBonus Now;
+		FEvsEquipBonus After;
+	};
+	ELVATONSAGA_API FPreview PreviewChange(const FEvsPartyMember& Member, EEvsEquipSlot Slot, FName NextItem, const TArray<FEvsItemDef>& Items);
+	// 「攻撃 57 → 72（+15）　守り …　最大体力 …　速さ …」（DEC-345）。値は基礎を足した合計。弓の欄では、攻撃に弓の攻撃を出す。
+	ELVATONSAGA_API FString PreviewText(const EvsPartyView::FMemberStats& Stats, EEvsEquipSlot Slot, const FPreview& Preview);
 }
 
 // 戦闘のコマンド（DEC-175・176。原作の「くすり・たま・まほう・たから・はなす・ようへい」。にげるは移動で逃げるので無い）。
@@ -806,6 +865,7 @@ struct FEvsScreenFlowState
 {
 	EEvsScreen Screen = EEvsScreen::Title;
 	EEvsMenuTab Tab = EEvsMenuTab::Party;
+	int32 TitleCursor = 0;	// 題名で選んでいる行（0 はじめから・1 つづきから。DEC-345(1)）
 	FName ShopId;		// 開いている店（店の一覧のときだけ意味がある）
 	int32 ShopCursor = 0;	// 店の一覧で選んでいる品の番号
 	FName OfferQuestId;	// 受けるかを聞いているクエスト（依頼の画面のときだけ意味がある）
@@ -820,6 +880,20 @@ struct FEvsScreenFlowState
 	EEvsGuildPane GuildPane = EEvsGuildPane::Root;
 	int32 GuildChoiceCount = 0;	// 行き先・消す町の選び（Root 以外）の行の数。GuildCursor は 0〜この数-1
 };
+
+// 押し続けたときの連続入力（DEC-345(12)・DEC-378）。題名・メニュー・店など、画面の中の ↑↓←→ にだけ使う。
+namespace EvsInputRepeat
+{
+	inline constexpr double DelaySec = 0.4;		// 押してから、くり返しが始まるまで
+	inline constexpr double IntervalSec = 0.08;	// くり返しの間隔
+	struct FState
+	{
+		double HeldSec = 0.0;
+		int32 Fired = 0;
+	};
+	// 時間を進め、この刻みで動かす回数を返す。押した瞬間の 1 回は数えない（入力の知らせが出す）。離すと最初に戻る。
+	ELVATONSAGA_API int32 Step(FState& State, bool bDown, double DeltaSec);
+}
 
 namespace EvsScreenFlow
 {
@@ -845,6 +919,8 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API bool CloseSaveSlots(FEvsScreenFlowState& State);
 	// 枠の画面で ↑↓。端で反対の端へ回る（記録は 3 枠、読み込みは自動を入れて 4 枠）。
 	ELVATONSAGA_API bool MoveSlotCursor(FEvsScreenFlowState& State, int32 Direction);
+	// 題名で ↑↓（DEC-345(1)）。2 行を回る。題名のときだけ動く。
+	ELVATONSAGA_API bool MoveTitleCursor(FEvsScreenFlowState& State, int32 Direction);
 	// マジックギルドの選択（DEC-190）：遊んでいるときだけ開ける。↑↓ で 2 つを回る。閉じると遊びへ戻る。
 	inline constexpr int32 GuildReviveRow = 0;
 	inline constexpr int32 GuildSaveRow = 1;
@@ -902,7 +978,7 @@ namespace EvsPadInput
 		OpenMenu,	// メニューを開く（Tab）
 		Back,		// 戻る・閉じる（右クリック・Esc）
 		CursorUp, CursorDown, TabPrev, TabNext,	// 選ぶ（↑ ↓ ← →）
-		OrderFollow, OrderAttack, OrderHold, OrderGuard,	// 号令（1・2・3）
+		OrderFollow, OrderAttack, OrderHold,	// 号令（1・2・3）
 	};
 	inline EPadAct ResolveA(bool bFree) { return bFree ? EPadAct::ThrowBall : EPadAct::Confirm; }
 	inline EPadAct ResolveB(bool bFree) { return bFree ? EPadAct::OpenMenu : EPadAct::Back; }

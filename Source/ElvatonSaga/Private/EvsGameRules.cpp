@@ -103,6 +103,24 @@ EvsHud::FShow EvsHud::ShowFor(EScene Scene)
 	return Show;
 }
 
+FString EvsHud::SelectedMemberLine(const FSelectedMember& Member)
+{
+	FString Text = FString::Printf(TEXT("選んだ仲間：%s  Lv %d  %s"), *Member.Name, Member.Level, *Member.Role);
+	if (Member.bHasHp)
+	{
+		Text += FString::Printf(TEXT("  体力 %d / %d"), FMath::CeilToInt32(Member.Hp), FMath::CeilToInt32(Member.MaxHp));
+	}
+	if (Member.bHasMp)
+	{
+		Text += FString::Printf(TEXT("  MP %.0f / %.0f"), Member.Mp, Member.MaxMp);
+	}
+	if (!Member.StatusNames.IsEmpty())
+	{
+		Text += FString::Printf(TEXT("（%s）"), *Member.StatusNames);
+	}
+	return Text + TEXT("  号令：") + Member.OrderName;
+}
+
 FString EvsHud::PartyHealthLine(const TArray<FMemberHealth>& Members)
 {
 	if (Members.Num() == 0)
@@ -832,7 +850,6 @@ namespace
 		{ TEXT("order_follow"), TEXT("号令：追従"), TEXT("One") },
 		{ TEXT("order_attack"), TEXT("号令：攻撃"), TEXT("Two") },
 		{ TEXT("order_hold"), TEXT("号令：待機"), TEXT("Three") },
-		{ TEXT("order_guard"), TEXT("号令：守れ"), TEXT("Six") },
 		{ TEXT("command"), TEXT("戦闘のコマンド"), TEXT("C") },
 		{ TEXT("inventory"), TEXT("持ち物"), TEXT("I") },
 	};
@@ -1110,6 +1127,22 @@ bool EvsSettings::FromJson(const FString& Json, FEvsSettings& OutSettings)
 	Clamp(Parsed);
 	OutSettings = Parsed;
 	return true;
+}
+
+int32 EvsSave::NewestSlot(const TArray<FEvsSaveSummary>& Summaries)
+{
+	int32 Best = INDEX_NONE;
+	FDateTime BestAt;
+	for (int32 Index = 0; Index < Summaries.Num(); ++Index)
+	{
+		FDateTime At;
+		if (Summaries[Index].bReadable && FDateTime::ParseIso8601(*Summaries[Index].SavedAt, At) && (Best == INDEX_NONE || At > BestAt))
+		{
+			Best = Index;
+			BestAt = At;
+		}
+	}
+	return Best;
 }
 
 FString EvsSave::SlotBaseName(int32 Index)

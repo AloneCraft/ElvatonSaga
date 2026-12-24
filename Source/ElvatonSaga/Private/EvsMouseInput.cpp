@@ -150,7 +150,20 @@ namespace EvsMouseInput
 		case ERingItem::Hold: return TEXT("待機");
 		case ERingItem::GoHere: return TEXT("ここへ行く");
 		case ERingItem::AttackThis: return TEXT("この敵を攻める");
+		case ERingItem::Guard: return TEXT("守れ");
 		default: return TEXT("");
+		}
+	}
+
+	TOptional<EEvsPartyOrder> OrderForItem(ERingItem Item)
+	{
+		switch (Item)
+		{
+		case ERingItem::Follow: return EEvsPartyOrder::Follow;
+		case ERingItem::Attack: return EEvsPartyOrder::Attack;
+		case ERingItem::Hold: return EEvsPartyOrder::Hold;
+		case ERingItem::Guard: return EEvsPartyOrder::Guard;
+		default: return {};
 		}
 	}
 
@@ -300,6 +313,6 @@ namespace EvsKeyCommand
 
 	int32 RingItemForNumber(int32 Number)
 	{
-		return Number >= 1 && Number <= EvsMouseInput::RingItemCount ? Number - 1 : INDEX_NONE;
+		return Number >= 1 && Number <= ShortcutCount ? Number - 1 : INDEX_NONE;
 	}
 }

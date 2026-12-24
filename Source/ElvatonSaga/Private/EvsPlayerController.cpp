@@ -56,7 +56,6 @@ void AEvsPlayerController::EnsureInputObjects()
 	OrderFollowAction = MakeAction(TEXT("IA_OrderFollow"), EInputActionValueType::Boolean, true);
 	OrderAttackAction = MakeAction(TEXT("IA_OrderAttack"), EInputActionValueType::Boolean, true);
 	OrderHoldAction = MakeAction(TEXT("IA_OrderHold"), EInputActionValueType::Boolean, true);
-	OrderGuardAction = MakeAction(TEXT("IA_OrderGuard"), EInputActionValueType::Boolean, true);
 	OrderGoHereAction = MakeAction(TEXT("IA_OrderGoHere"), EInputActionValueType::Boolean, true);
 	OrderAttackThisAction = MakeAction(TEXT("IA_OrderAttackThis"), EInputActionValueType::Boolean, true);
 	InventoryAction = MakeAction(TEXT("IA_Inventory"), EInputActionValueType::Boolean, true);
@@ -81,6 +80,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	BehaviorAddActionAction = MakeAction(TEXT("IA_BehaviorAddAction"), EInputActionValueType::Boolean, true);
 	BehaviorAddIfAction = MakeAction(TEXT("IA_BehaviorAddIf"), EInputActionValueType::Boolean, true);
 	BehaviorRemoveAction = MakeAction(TEXT("IA_BehaviorRemove"), EInputActionValueType::Boolean, true);
+	BehaviorUndoAction = MakeAction(TEXT("IA_BehaviorUndo"), EInputActionValueType::Boolean, true);
 	BehaviorMoveUpAction = MakeAction(TEXT("IA_BehaviorMoveUp"), EInputActionValueType::Boolean, true);
 	BehaviorMoveDownAction = MakeAction(TEXT("IA_BehaviorMoveDown"), EInputActionValueType::Boolean, true);
 	BehaviorCycleConditionAction = MakeAction(TEXT("IA_BehaviorCycleCondition"), EInputActionValueType::Boolean, true);
@@ -146,7 +146,6 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(OrderFollowAction, EKeys::One);
 	MappingContext->MapKey(OrderAttackAction, EKeys::Two);
 	MappingContext->MapKey(OrderHoldAction, EKeys::Three);
-	MappingContext->MapKey(OrderGuardAction, EKeys::Six);	// 号令「守れ」（DEC-365）
 	MappingContext->MapKey(OrderGoHereAction, EKeys::Four);		// 「ここへ行く」（DEC-296。号令の輪の 4 番目）
 	MappingContext->MapKey(OrderAttackThisAction, EKeys::Five);	// 「この敵を攻める」（輪の 5 番目）
 	// F5・F9 の保存と読み込みはやめた。記録は保管所とギルドで、読み込みは題名の「つづきから」で行う（DEC-186）。
@@ -171,6 +170,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(BehaviorAddActionAction, EKeys::N);
 	MappingContext->MapKey(BehaviorAddIfAction, EKeys::F);
 	MappingContext->MapKey(BehaviorRemoveAction, EKeys::Delete);
+	MappingContext->MapKey(BehaviorUndoAction, EKeys::Z);	// Ctrl を押しているときだけ効く
 	MappingContext->MapKey(BehaviorMoveUpAction, EKeys::PageUp);
 	MappingContext->MapKey(BehaviorMoveDownAction, EKeys::PageDown);
 	MappingContext->MapKey(BehaviorCycleConditionAction, EKeys::V);
@@ -240,7 +240,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	const TPair<const TCHAR*, UInputAction*> Rebindable[] = {
 		{ TEXT("interact"), InteractAction },
 		{ TEXT("pause"), PauseAction }, { TEXT("order_follow"), OrderFollowAction },
-		{ TEXT("order_attack"), OrderAttackAction }, { TEXT("order_hold"), OrderHoldAction }, { TEXT("order_guard"), OrderGuardAction }, { TEXT("command"), ContinueAction },
+		{ TEXT("order_attack"), OrderAttackAction }, { TEXT("order_hold"), OrderHoldAction }, { TEXT("command"), ContinueAction },
 		{ TEXT("inventory"), InventoryAction },
 	};
 	for (const auto& Row : Rebindable)
@@ -475,7 +475,6 @@ void AEvsPlayerController::RunMenuAction(FName Action)
 	if (Action == TEXT("order_follow")) { OnOrderFollow(); }
 	else if (Action == TEXT("order_attack")) { OnOrderAttack(); }
 	else if (Action == TEXT("order_hold")) { OnOrderHold(); }
-	else if (Action == TEXT("order_guard")) { OnOrderGuard(); }
 	else if (Action == TEXT("squad")) { OnPartySquad(); }
 	else if (Action == TEXT("role")) { OnPartyRole(); }
 	else if (Action == TEXT("sort")) { OnPartySort(); }
@@ -648,6 +647,7 @@ void AEvsPlayerController::BackFromScreen()
 	{
 		return;
 	}
+	LastCancelFrame = GFrameCounter;
 	if (bCapturingKey)
 	{
 		bCapturingKey = false;
@@ -750,7 +750,6 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(OrderFollowAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderFollow);
 	Input->BindAction(OrderAttackAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderAttack);
 	Input->BindAction(OrderHoldAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderHold);
-	Input->BindAction(OrderGuardAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderGuard);
 	Input->BindAction(OrderGoHereAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderGoHere);
 	Input->BindAction(OrderAttackThisAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderAttackThis);
 	Input->BindAction(InventoryAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnToggleInventory);
@@ -773,6 +772,7 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(BehaviorAddActionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorAddAction);
 	Input->BindAction(BehaviorAddIfAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorAddIf);
 	Input->BindAction(BehaviorRemoveAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorRemove);
+	Input->BindAction(BehaviorUndoAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorUndo);
 	Input->BindAction(BehaviorMoveUpAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveUp);
 	Input->BindAction(BehaviorMoveDownAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorMoveDown);
 	Input->BindAction(BehaviorCycleConditionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnBehaviorCycleCondition);
@@ -834,6 +834,11 @@ void AEvsPlayerController::BeginPlay()
 	}
 	ApplyKeySettings();
 	ApplyPlayInputMode();
+	InputRepeatTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaSec)
+	{
+		TickInputRepeat(DeltaSec);
+		return true;
+	}));
 	// コントローラーの抜き差し（仕様書 15.03.03）。
 	DeviceConnectionHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddUObject(this, &AEvsPlayerController::OnInputDeviceConnectionChange);
 }
@@ -853,6 +858,8 @@ void AEvsPlayerController::ApplyPlayInputMode()
 void AEvsPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(DeviceConnectionHandle);
+	FTSTicker::RemoveTicker(InputRepeatTicker);
+	CloseRingAndPoint();	// 輪のために止めたまま残さない
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -869,6 +876,7 @@ void AEvsPlayerController::HandleGamepadLost()
 {
 	// 押していたボタン・スティックは離した扱いにする（押されたまま残らない）。
 	FlushPressedKeys();
+	CloseRingAndPoint();
 	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
 	if (Flow && EvsInput::ShouldPauseOnPadLost(Flow->GetState().Screen == EEvsScreen::Playing, IsCommandWindowOpen()))
 	{
@@ -994,8 +1002,35 @@ void AEvsPlayerController::RunPadAct(uint8 Act)
 	case EAct::OrderFollow: OnOrderFollow(); break;
 	case EAct::OrderAttack: OnOrderAttack(); break;
 	case EAct::OrderHold: OnOrderHold(); break;
-	case EAct::OrderGuard: OnOrderGuard(); break;
 	default: break;
+	}
+}
+
+void AEvsPlayerController::TickInputRepeat(float DeltaSec)
+{
+	const FKey Keys[][3] = {
+		{ EKeys::Up, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up },
+		{ EKeys::Down, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down },
+		{ EKeys::Left, EKeys::Gamepad_DPad_Left, EKeys::Gamepad_LeftStick_Left },
+		{ EKeys::Right, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_LeftStick_Right },
+	};
+	// 遊んでいる間の号令・カメラと、キーの割り当てを待っている間には効かせない。戦闘のコマンドの窓は上下だけで選ぶ。
+	const bool bInScreen = !IsFreePlay() && !bCapturingKey;
+	const bool bCommand = IsCommandWindowOpen();
+	for (int32 Dir = 0; Dir < UE_ARRAY_COUNT(InputRepeats); ++Dir)
+	{
+		const bool bUsable = bInScreen && !(bCommand && Dir >= 2);
+		const bool bDown = bUsable && (IsInputKeyDown(Keys[Dir][0]) || IsInputKeyDown(Keys[Dir][1]) || IsInputKeyDown(Keys[Dir][2]));
+		for (int32 Count = EvsInputRepeat::Step(InputRepeats[Dir], bDown, DeltaSec); Count > 0; --Count)
+		{
+			switch (Dir)
+			{
+			case 0: OnCursorUp(); break;
+			case 1: OnCursorDown(); break;
+			case 2: OnTabPrev(); break;
+			default: OnTabNext(); break;
+			}
+		}
 	}
 }
 

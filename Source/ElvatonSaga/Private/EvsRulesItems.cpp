@@ -127,6 +127,30 @@ FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEv
 	return Bonus;
 }
 
+EvsEquipment::FPreview EvsEquipment::PreviewChange(const FEvsPartyMember& Member, EEvsEquipSlot Slot, FName NextItem, const TArray<FEvsItemDef>& Items)
+{
+	FEvsPartyMember Copy = Member;
+	SlotRef(Copy, Slot) = NextItem;
+	return { Sum(Member, Items), Sum(Copy, Items) };
+}
+
+FString EvsEquipment::PreviewText(const EvsPartyView::FMemberStats& Stats, EEvsEquipSlot Slot, const FPreview& Preview)
+{
+	auto Line = [](const TCHAR* Name, float Base, float Now, float After)
+	{
+		const int32 A = FMath::RoundToInt32(Base + Now), B = FMath::RoundToInt32(Base + After);
+		return FString::Printf(TEXT("%s %d → %d（%s）"), Name, A, B, A == B ? TEXT("±0") : *FString::Printf(TEXT("%+d"), B - A));
+	};
+	// 弓の攻撃は強さに足さない（DEC-374）ので、弓の欄では弓の攻撃だけを比べる。
+	const FString Attack = Slot == EEvsEquipSlot::Bow
+		? Line(TEXT("攻撃"), 0.f, Preview.Now.BowAttack, Preview.After.BowAttack)
+		: Line(TEXT("攻撃"), Stats.Attack.Base, Preview.Now.Attack, Preview.After.Attack);
+	return FString::Join(TArray<FString>{ Attack,
+		Line(TEXT("守り"), Stats.Defense.Base, Preview.Now.Defense, Preview.After.Defense),
+		Line(TEXT("最大体力"), Stats.MaxHp.Base, Preview.Now.MaxHp, Preview.After.MaxHp),
+		Line(TEXT("速さ"), Stats.Agility.Base, Preview.Now.Agility, Preview.After.Agility) }, TEXT("　"));
+}
+
 const FEvsItemDef* EvsEquipment::FindBest(const FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, EEvsEquipSlot Slot, EEvsJob Job)
 {
 	const FEvsItemDef* Best = nullptr;

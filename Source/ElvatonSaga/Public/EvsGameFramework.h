@@ -178,7 +178,10 @@ public:
 	// 近くの調べられるものを調べる。
 	bool Interact(FString& OutMessage);
 	// E で調べる相手（調べる半径の中で、向いている方を優先し、同じくらいなら近い方。仕様書 11.05）。無ければ nullptr。画面の印も同じ相手に付ける。
+	// 壁や建物に遮られた物は選ばない（DEC-346(12)）。
 	AActor* FindInteractTarget() const;
+	// 胸から相手の中心までが、壁・建物・地形に遮られていれば true。調べられる物どうしは遮らない。
+	bool IsInteractSightBlockedTo(const AActor* Target) const;
 
 	// 自分を人物（Entity）として登録し直す。開始時と、読み込みの後に呼ぶ。
 	void RegisterUnit();
@@ -243,10 +246,13 @@ private:
 // ---------------- 入力（仕様書 15.01・15.02）----------------
 // 入力の定義はコードで作る（アセットを使わない）。割り当ての変更（仕様書 15.07）はまだない。
 
+struct FEvsPlayerControllerTestAccess;
+
 UCLASS()
 class ELVATONSAGA_API AEvsPlayerController : public APlayerController
 {
 	GENERATED_BODY()
+	friend FEvsPlayerControllerTestAccess;	// 自動試験が、キーやボタンの行いを直に呼ぶため（Private/Tests）
 public:
 	// 窓での確認の画面の状態（HUD が読む）。
 	const FEvsReviewState& GetReview() const { return Review; }
@@ -260,6 +266,10 @@ public:
 	// コントローラーが外れたとき（仕様書 15.03.03、利用者の決定 2026-12-06）：押していた入力を離した扱いにし、
 	// 遊んでいる間ならメニューを開いてゲームを止め、知らせる。機器の抜き差しの知らせから呼ぶ（試験からも呼べる）。
 	void HandleGamepadLost();
+	// 紙の地図のカメラが動いている間（画面の側が毎コマ知らせる）。遊びへ戻る途中にメニューを開かせない（DEC-345）。
+	void SetPaperCameraBusy(bool bBusy) { bPaperCameraBusy = bBusy; }
+	// 台本のカメラ・紙の地図・空を飛んでいる間は、メニューを開けない。
+	bool IsMenuOpeningBlocked() const;
 	// 試験で割り当て（スティックの遊びなど）を確かめるため。
 	const UInputMappingContext* GetInputMappingContext() const { return MappingContext; }
 	// マウスの層（DEC-292）。試験は矢印の位置を差し替えられる（窓の無い起動では本物の矢印が無い）。空にすると本物の矢印に戻る。
@@ -315,7 +325,6 @@ private:
 	void OnOrderFollow();
 	void OnOrderAttack();
 	void OnOrderHold();
-	void OnOrderGuard();	// 号令「守れ」（キー 6。DEC-365・366）
 	void OnOrderGoHere();
 	void OnOrderAttackThis();
 	void OnToggleInventory();
@@ -357,9 +366,20 @@ public:
 	// 遊ぶときの入力の型（矢印を出したまま、押している間だけマウスを窓に閉じ込める）。DEC-292。
 	void ApplyPlayInputMode();
 private:
+	// 決定。同じコマに取消が来ていたら取消を優先するため、コマの終わりまで待ってから行う（DEC-345(14)）。
 	void OnConfirm();
+	void ResolveQueuedConfirm();	// 待っている決定を、取消が来ていなければ行う
+	void RunConfirm();
+	uint64 LastCancelFrame = MAX_uint64;	// 取消が最後に届いたコマ
+	uint64 ConfirmFrame = 0;			// 待っている決定が届いたコマ
+	bool bConfirmQueued = false;
 	void OnContinue();
 	void OnMenu();
+	// 押し続けたときの連続入力（EvsInputRepeat）。画面の中だけ。ゲームが止まっていても進むよう、エンジンの刻みで回す。
+	void TickInputRepeat(float DeltaSec);
+	EvsInputRepeat::FState InputRepeats[4];	// 上・下・左・右
+	FTSTicker::FDelegateHandle InputRepeatTicker;
+	bool bPaperCameraBusy = false;
 	void OnTabNext();
 	void OnTabPrev();
 	// 遊んでいる間の ←→：雇い場で雇うときの値段の段（階級 1〜5）を次・前へ回し、選んだ段をお知らせへ出す。
@@ -398,6 +418,7 @@ private:
 	void OnBehaviorAddAction();
 	void OnBehaviorAddIf();
 	void OnBehaviorRemove();
+	void OnBehaviorUndo();	// Ctrl+Z
 	void OnBehaviorMoveUp();
 	void OnBehaviorMoveDown();
 	void OnBehaviorCycleCondition();
@@ -429,7 +450,9 @@ private:
 	void OpenRing(const FVector2D& At);
 	void ChooseRingItem(EvsMouseInput::ERingItem Item);
 	void RunPointClick(const FVector2D& Screen);
-	void CloseRingAndPoint() { bRingOpen = false; PointMode = EvsMouseInput::EPointMode::None; RingPersons.Reset(); bPadRing = false; bPointByPad = false; PadMarkerEnemy = 0; bKeyRing = false; }
+	void CloseRingAndPoint();
+	// コントローラー・キーボードの輪を開いている間だけゲームを止める（マウスの輪は止めない。DEC-369(7)）。輪の開け閉めのたびに呼ぶ。
+	void UpdateRingPause();
 	// 号令の相手：選んでいる仲間。誰も選んでいなければ、いる仲間の全員（DEC-295）。
 	TArray<int32> OrderTargets() const;
 	// 画面の真ん中にいちばん近い仲間（選び始めの候補）。いなければ 0。
@@ -504,7 +527,6 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> OrderFollowAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderAttackAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderHoldAction;
-	UPROPERTY() TObjectPtr<UInputAction> OrderGuardAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderGoHereAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderAttackThisAction;
 	UPROPERTY() TObjectPtr<UInputAction> InventoryAction;
@@ -542,6 +564,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddActionAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddIfAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorRemoveAction;
+	UPROPERTY() TObjectPtr<UInputAction> BehaviorUndoAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveUpAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorMoveDownAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorCycleConditionAction;
@@ -584,6 +607,10 @@ class ELVATONSAGA_API AEvsHUD : public AHUD
 public:
 	// マウスで選んだ仲間の頭の上の印と、左ドラッグの囲みの四角を描く（DEC-292）。
 	virtual void DrawHUD() override;
+	// 号令で指されている敵（重なりなし）。頭の上に赤い ▼ を出す（DEC-370）。
+	static TArray<int32> OrderedEnemies(const UEvsUnitSubsystem& Units);
+	// いつも出す窓の大きさ（ピクセル）。画面なしの実行では、測るためだけに部品を作る。
+	TArray<FVector2D> MeasureAlwaysOnWindows(FIntPoint ScreenPx);
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -689,6 +716,9 @@ public:
 	// 章の敵の逃げ場の動き（DEC-326）：0 戦う・1 逃げ場へ走る・2 逃げ場で体力を取り戻す。
 	int32 GetChapterFoeRefugeMode(FName FoeId) const;
 	bool IsSceneCameraAway() const { return bSceneCameraAway; }
+	void SetSceneCameraAwayForTest(bool bAway) { bSceneCameraAway = bAway; }
+	// 台本の場面の間は、カメラを手で動かせない。町の人との会話の間は動かせる（DEC-345）。
+	bool IsCameraLockedByScript() const { return bSceneCameraAway || (IsDialogueOpen() && GetDialogueTalker().IsNone()); }
 	// 話せる人の町の中心（m）。町を持たない人なら false。
 	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
 	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水。DEC-321）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
@@ -845,6 +875,10 @@ public:
 	// 「行動」の欄が引き継いでいる人（「仲間」の欄で選んだ人）に、その人だけのプログラムを作る・やめる（DEC-106・111）。
 	// 名簿・編集中のプログラム・動いている人物の 3 つを一緒に変える。反映できなければ全部元のまま。
 	bool MakePersonalBehaviorForSelected(FString& OutMessage);
+	// 直前の 1 回の編集を取り消し、動いている人物へ反映し直す（DEC-345）。取り消す物が無ければ false。
+	bool UndoBehaviorEdit();
+	// 選んでいる役割のプログラム 1 つを初めの中身へ戻し、動いている人物へ反映する（DEC-370）。変わらなければ false。
+	bool ResetSelectedBehavior();
 	bool ClearPersonalBehaviorForSelected(FString& OutMessage);
 	// いま会話の窓に出している台詞（全文）と話す人。窓が閉じていれば false。
 	bool GetCurrentDialogue(FString& OutSpeaker, FString& OutLine) const;

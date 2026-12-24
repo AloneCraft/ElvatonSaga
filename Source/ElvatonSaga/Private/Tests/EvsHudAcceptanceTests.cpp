@@ -28,6 +28,28 @@ namespace EvsHudAcceptance
 	}
 }
 
+// 選んだ仲間が 1 人のときの札（DEC-292・369）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudAcceptanceSelectedCardTest, "Evs.Game.Hud.Acceptance.SelectedCard", EvsHudAcceptance::HudFlags)
+bool FEvsHudAcceptanceSelectedCardTest::RunTest(const FString& Parameters)
+{
+	EvsHud::FSelectedMember Card;
+	Card.Name = TEXT("ジノー");
+	Card.Level = 1;
+	Card.Role = TEXT("前衛");
+	Card.OrderName = TEXT("ついて来い");
+	TestEqual(TEXT("体力も MP も取れない人"), EvsHud::SelectedMemberLine(Card), FString(TEXT("選んだ仲間：ジノー  Lv 1  前衛  号令：ついて来い")));
+	Card.bHasHp = true;
+	Card.Hp = 50.2f;
+	Card.MaxHp = 100.f;
+	TestEqual(TEXT("MP の無い人には、MP を出さない"), EvsHud::SelectedMemberLine(Card), FString(TEXT("選んだ仲間：ジノー  Lv 1  前衛  体力 51 / 100  号令：ついて来い")));
+	Card.StatusNames = TEXT("▼どく");
+	Card.bHasMp = true;
+	Card.Mp = 3.f;
+	Card.MaxMp = 8.f;
+	TestEqual(TEXT("状態があれば、体力と MP の後ろに出す"), EvsHud::SelectedMemberLine(Card), FString(TEXT("選んだ仲間：ジノー  Lv 1  前衛  体力 51 / 100  MP 3 / 8（▼どく）  号令：ついて来い")));
+	return true;
+}
+
 // 14.02.03：お知らせの数・時間・まとめ方。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudAcceptanceNoticesTest, "Evs.Game.Hud.Acceptance.Notices", EvsHudAcceptance::HudFlags)
 bool FEvsHudAcceptanceNoticesTest::RunTest(const FString& Parameters)

@@ -173,6 +173,7 @@ void AEvsPlayerController::OnPadRingBegin()
 	bRingOpen = true;
 	bPadRing = true;
 	StopMouseWalk();
+	UpdateRingPause();
 	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：RT で号令の輪を開いた・相手 %d 人（選び %d 人）"), RingPersons.Num(), SelectedPersons.Num());
 }
 
@@ -202,6 +203,7 @@ void AEvsPlayerController::OnPadRingEnd()
 	}
 	bPadRing = false;
 	bRingOpen = false;
+	UpdateRingPause();
 	bPointByPad = true;	// 行き先・攻める敵を選んだら、地面の印で指す
 	ChooseRingItem(static_cast<EvsMouseInput::ERingItem>(Item));
 	bPointByPad = PointMode != EvsMouseInput::EPointMode::None;
@@ -522,6 +524,7 @@ void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
 		const int32 Index = RingItemAt(RingCenter, Screen);
 		bRingOpen = false;
 		bKeyRing = false;
+		UpdateRingPause();
 		if (Index == INDEX_NONE)
 		{
 			RingPersons.Reset();
@@ -631,6 +634,35 @@ void AEvsPlayerController::OpenRing(const FVector2D& At)
 	UE_LOG(LogEvsGame, Log, TEXT("マウス：号令の輪を開いた（%.0f, %.0f）・相手 %d 人"), RingCenter.X, RingCenter.Y, RingPersons.Num());
 }
 
+void AEvsPlayerController::CloseRingAndPoint()
+{
+	bRingOpen = false;
+	PointMode = EvsMouseInput::EPointMode::None;
+	RingPersons.Reset();
+	bPadRing = false;
+	bPointByPad = false;
+	PadMarkerEnemy = 0;
+	bKeyRing = false;
+	UpdateRingPause();
+}
+
+void AEvsPlayerController::UpdateRingPause()
+{
+	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	if (!Flow)
+	{
+		return;
+	}
+	if (bRingOpen && (bPadRing || bKeyRing))
+	{
+		Flow->HoldGameForRing();
+	}
+	else
+	{
+		Flow->ReleaseGameForRing();
+	}
+}
+
 void AEvsPlayerController::ChooseRingItem(EvsMouseInput::ERingItem Item)
 {
 	using namespace EvsMouseInput;
@@ -642,12 +674,9 @@ void AEvsPlayerController::ChooseRingItem(EvsMouseInput::ERingItem Item)
 	}
 	UE_LOG(LogEvsGame, Log, TEXT("マウス：号令の輪で「%s」を選んだ"), RingLabel(Item));
 	FString Message;
-	switch (Item)
+	const TOptional<EEvsPartyOrder> Order = OrderForItem(Item);
+	if (!Order)
 	{
-	case ERingItem::Follow: GameMode->OrderPersons(RingPersons, EEvsPartyOrder::Follow, Message); break;
-	case ERingItem::Attack: GameMode->OrderPersons(RingPersons, EEvsPartyOrder::Attack, Message); break;
-	case ERingItem::Hold: GameMode->OrderPersons(RingPersons, EEvsPartyOrder::Hold, Message); break;
-	default:
 		// 行き先・攻める敵は、次の左クリックで指す。
 		PointMode = PointModeFor(Item);
 		if (bPointByPad)
@@ -657,6 +686,7 @@ void AEvsPlayerController::ChooseRingItem(EvsMouseInput::ERingItem Item)
 		Notify(PointMode == EPointMode::GoHere ? TEXT("行き先の地面をクリック") : TEXT("攻める敵をクリック"));
 		return;
 	}
+	GameMode->OrderPersons(RingPersons, *Order, Message);
 	Notify(Message);
 	RingPersons.Reset();
 }
@@ -818,6 +848,10 @@ void AEvsPlayerController::TickMouse()
 	{
 		AActor* Actor = MouseWalkActor.Get();
 		StopMouseWalk();
+		if (Hero->IsInteractSightBlockedTo(Actor))
+		{
+			return;	// 壁の向こうの相手とは話さない（キーで話すときと同じ。DEC-374(2)）
+		}
 		if (IEvsInteractable* Interactable = Cast<IEvsInteractable>(Actor))
 		{
 			FString Message;

@@ -166,10 +166,10 @@ bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yOldFileTest, "Evs.Game.Settings.Acceptance.OldFile", SettingsA11yFlags)
 bool FEvsSettingsA11yOldFileTest::RunTest(const FString& Parameters)
 {
-	const FString OldJson = TEXT("{ \"Version\": 1, \"MasterVolume\": 60, \"MusicVolume\": 50, \"SfxVolume\": 40, \"TextSize\": 1, \"CameraSpeed\": 120, \"bInvertY\": true, \"Keys\": { \"potion\": \"J\", \"pause\": \"K\" } }");
+	const FString OldJson = TEXT("{ \"Version\": 1, \"MasterVolume\": 60, \"MusicVolume\": 50, \"SfxVolume\": 40, \"TextSize\": 1, \"CameraSpeed\": 120, \"bInvertY\": true, \"Keys\": { \"potion\": \"J\", \"order_guard\": \"H\", \"pause\": \"K\" } }");
 	FEvsSettings Loaded;
 	TestTrue(TEXT("古い設定のファイルを読める"), EvsSettings::FromJson(OldJson, Loaded));
-	TestTrue(TEXT("古い項目はそのまま（やめた回復薬のキーは捨てる）"), Loaded.Keys.Num() == 1 && Loaded.MasterVolume == 60 && Loaded.TextSize == 1 && Loaded.CameraSpeed == 120 && Loaded.bInvertY && EvsSettings::KeyFor(Loaded, 1) == FName(TEXT("K")));
+	TestTrue(TEXT("古い項目はそのまま（やめた回復薬と「守れ」のキーは捨てる）"), Loaded.Keys.Num() == 1 && Loaded.MasterVolume == 60 && Loaded.TextSize == 1 && Loaded.CameraSpeed == 120 && Loaded.bInvertY && EvsSettings::KeyFor(Loaded, 1) == FName(TEXT("K")));
 	TestTrue(TEXT("新しい項目は既定（字幕は切る・点滅はふつう）"), !Loaded.bSubtitles && Loaded.FlashReduce == 0);
 
 	FEvsSettings Source;

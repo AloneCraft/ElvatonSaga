@@ -805,6 +805,7 @@ void UEvsBehaviorEditSubsystem::ResetToMaster()
 {
 	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
 	Programs = Master ? Master->Get().Behaviors : TArray<FEvsBehaviorProgram>();
+	bHasUndo = false;	// 「はじめから」の後に、前の遊びの編集を戻さない
 	SelectedProgram = 0;
 	SelectedLine = 0;
 }
@@ -854,7 +855,7 @@ void UEvsBehaviorEditSubsystem::MoveCursor(int32 Direction)
 	{
 		return;
 	}
-	const int32 Count = EvsBehaviorEdit::Flatten(Programs[SelectedProgram]).Num();
+	const int32 Count = EvsBehaviorEdit::Flatten(Programs[SelectedProgram]).Num() + (HasResetRow() ? 1 : 0);
 	SelectedLine = Count > 0 ? FMath::Clamp(SelectedLine + Direction, 0, Count - 1) : 0;
 }
 
@@ -943,6 +944,10 @@ bool UEvsBehaviorEditSubsystem::RunEdit(FEditOp Op, FEvsBehaviorProgram& OutChan
 		return false;
 	}
 	FEvsBehaviorProgram& Program = Programs[SelectedProgram];
+	if (Program.Blocks.Num() > 0 && IsResetRowSelected())
+	{
+		return false;	// 「初めに戻す」の行には、足す・消す・動かす相手のブロックが無い
+	}
 	const FEvsBehaviorProgram Before = Program;
 	const FEvsPartyMember* Member = nullptr;
 	const FEvsUnitTypeDef* Type = nullptr;
@@ -962,7 +967,44 @@ bool UEvsBehaviorEditSubsystem::RunEdit(FEditOp Op, FEvsBehaviorProgram& OutChan
 	return FinishEdit(bChanged, Focus, OutChanged, OutMessage);
 }
 
+const FEvsBehaviorProgram* UEvsBehaviorEditSubsystem::MasterOfSelected() const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (!Master || !Programs.IsValidIndex(SelectedProgram))
+	{
+		return nullptr;
+	}
+	const FString& Name = Programs[SelectedProgram].Name;
+	return Master->Get().Behaviors.FindByPredicate([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; });
+}
+
+bool UEvsBehaviorEditSubsystem::IsResetRowSelected() const
+{
+	return HasResetRow() && SelectedLine >= EvsBehaviorEdit::Flatten(Programs[SelectedProgram]).Num();
+}
+
+bool UEvsBehaviorEditSubsystem::ResetSelectedToMaster(FEvsBehaviorProgram& OutChanged)
+{
+	const FEvsBehaviorProgram* Master = MasterOfSelected();
+	if (!Master || FEvsBehaviorProgram::StaticStruct()->CompareScriptStruct(Master, &Programs[SelectedProgram], PPF_None))
+	{
+		return false;
+	}
+	UndoProgram = Programs[SelectedProgram];
+	bHasUndo = true;
+	Programs[SelectedProgram] = *Master;
+	SelectedLine = EvsBehaviorEdit::Flatten(*Master).Num();	// 同じ行を選んだまま
+	OutChanged = *Master;
+	return true;
+}
+
 bool UEvsBehaviorEditSubsystem::RevertLastEdit()
+{
+	FEvsBehaviorProgram Ignored;
+	return RevertLastEdit(Ignored);
+}
+
+bool UEvsBehaviorEditSubsystem::RevertLastEdit(FEvsBehaviorProgram& OutRestored)
 {
 	if (!bHasUndo)
 	{
@@ -975,6 +1017,7 @@ bool UEvsBehaviorEditSubsystem::RevertLastEdit()
 		return false;
 	}
 	*Current = UndoProgram;
+	OutRestored = UndoProgram;
 	const int32 Lines = EvsBehaviorEdit::Flatten(*Current).Num();
 	SelectedLine = FMath::Clamp(SelectedLine, 0, FMath::Max(0, Lines - 1));
 	return true;

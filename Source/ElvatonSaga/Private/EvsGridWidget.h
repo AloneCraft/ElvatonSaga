@@ -26,6 +26,8 @@ public:
 	void Leave();
 	// 中身を読み直す（変わったときだけ作り直す）。
 	void Refresh();
+	// 開いている選択肢のうち、矢印を乗せている候補の説明（装備の能力の変わり方）。無ければ空。
+	FString GetHoverPreview() const { return Menu.IsValid() ? HoverPreview : FString(); }
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
@@ -41,7 +43,7 @@ private:
 	int32 ColumnAt(const FVector2D& Screen) const;
 	void Click(const FVector2D& Screen);
 	void ShowMenu(const FVector2D& Screen, const TSharedRef<SWidget>& Content);
-	TSharedRef<SWidget> MakeChoiceMenu(const TArray<EvsMenuGrid::FChoice>& Choices, const TSharedPtr<SVerticalBox>& Into = nullptr) const;
+	TSharedRef<SWidget> MakeChoiceMenu(const TArray<EvsMenuGrid::FChoice>& Choices, const TSharedPtr<SVerticalBox>& Into = nullptr);
 	TSharedRef<SWidget> MakeHeaderMenu(int32 Column);
 
 	TWeakObjectPtr<UGameInstance> GameInstance;
@@ -58,6 +60,7 @@ private:
 	TArray<TSharedPtr<SWidget>> HeaderCells;
 	TArray<TSharedPtr<SWidget>> RowWidgets;
 	TWeakPtr<IMenu> Menu;
+	FString HoverPreview;
 
 	bool bPressed = false;
 	bool bDragging = false;

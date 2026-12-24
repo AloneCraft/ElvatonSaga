@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EvsMassTypes.h"
 
 // マウスの層（DEC-292）：マウスのボタンの押し方とクリックした先を、遊びの操作に読み替える。
 // 機器ごとの層（コントローラーは EvsPadInput、キーボードは設定のキーの割り当て）が、同じ遊びの操作へつながる。
@@ -138,10 +139,13 @@ namespace EvsMouseInput
 		Hold,		// 待機
 		GoHere,		// ここへ行く（地面を指す。着いたらそこで待機）
 		AttackThis,	// この敵を攻める（敵を指す）
+		Guard,		// 守れ（主人公のまわりで守る。DEC-369(7)）
 		Count
 	};
 	constexpr int32 RingItemCount = static_cast<int32>(ERingItem::Count);
 	ELVATONSAGA_API const TCHAR* RingLabel(ERingItem Item);
+	// 項目がすぐ出す号令。指す項目（ここへ行く・この敵を攻める）なら空。
+	ELVATONSAGA_API TOptional<EEvsPartyOrder> OrderForItem(ERingItem Item);
 	// 項目の真ん中（画面の点）。いちばん上から時計回りに並べる。
 	ELVATONSAGA_API FVector2D RingItemCenter(const FVector2D& RingCenter, int32 Index);
 	// 指した項目。どれも指していなければ INDEX_NONE。
@@ -187,6 +191,8 @@ namespace EvsKeyCommand
 {
 	// 輪の項目を Step（+1 時計回り・-1 反時計回り）へ進める。端で回り込む。いま何も指していなければ、+1 は先頭・-1 は最後。
 	ELVATONSAGA_API int32 StepRingItem(int32 Current, int32 Step);
+	// 数字の近道は 5 つだけ。「守れ」は輪の中で選ぶ（DEC-369(7)）。
+	inline constexpr int32 ShortcutCount = 5;
 	// 数字キー（1〜5）が選ぶ輪の項目（1 追従・2 攻撃・3 待機・4 ここへ行く・5 この敵を攻める）。合わなければ INDEX_NONE。
 	ELVATONSAGA_API int32 RingItemForNumber(int32 Number);
 }

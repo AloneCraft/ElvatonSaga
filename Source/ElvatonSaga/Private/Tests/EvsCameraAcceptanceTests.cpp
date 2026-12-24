@@ -212,4 +212,61 @@ bool FEvsCameraAcceptanceWorldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// DEC-345：台本の場面の間は、カメラを手で動かせない。町の人との会話の間は動かせる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCameraAcceptanceScriptLockTest, "Evs.Game.Camera.Acceptance.ScriptLock", EvsCameraAcceptance::Flags)
+bool FEvsCameraAcceptanceScriptLockTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector Here(200000.0, -200000.0, 5000.0);
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	AEvsPlayerCharacter* Hero = World->SpawnActor<AEvsPlayerCharacter>(AEvsPlayerCharacter::StaticClass(), Here, FRotator::ZeroRotator, Params);
+	AEvsPlayerController* Controller = World->SpawnActor<AEvsPlayerController>(AEvsPlayerController::StaticClass(), Here, FRotator::ZeroRotator, Params);
+	AEvsTalker* Villager = GameMode ? GameMode->FindTalker(TEXT("talker_a")) : nullptr;
+	if (!TestNotNull(TEXT("進行役"), GameMode) || !TestNotNull(TEXT("主人公"), Hero) || !TestNotNull(TEXT("操作役"), Controller) || !TestNotNull(TEXT("仮の村人"), Villager))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Controller->SetAsLocalPlayerController();	// 手元の遊び手でないと、エンジンが視点の入力を捨てる
+	Controller->Possess(Hero);
+	// カメラの操作を 1 回送り、向きへ足す量が入ったか。
+	auto CanLook = [Hero, Controller]()
+	{
+		Controller->RotationInput = FRotator::ZeroRotator;
+		Hero->LookInput(FVector2D(10.0, 0.0));
+		const bool bMoved = !Controller->RotationInput.IsNearlyZero();
+		Controller->RotationInput = FRotator::ZeroRotator;
+		return bMoved;
+	};
+	TestTrue(TEXT("ふだんは動かせる"), CanLook());
+	GameMode->SetSceneCameraAwayForTest(true);
+	TestFalse(TEXT("台本がカメラを動かしている間は動かせない"), CanLook());
+	GameMode->SetSceneCameraAwayForTest(false);
+	TestTrue(TEXT("カメラが戻れば動かせる"), CanLook());
+
+	const FVector Touch = Villager->GetActorLocation() - FVector(80.0, 0.0, 0.0);
+	TestTrue(TEXT("町の人と話し始める"), GameMode->UpdateDialogue(Touch, FVector2D(1.0, 0.0)) && GameMode->IsDialogueOpen() && !GameMode->GetDialogueTalker().IsNone());
+	TestTrue(TEXT("町の人との会話の間は動かせる"), CanLook());
+
+	FEvsChapterLineDef Line;
+	Line.Text = TEXT("鐘が鳴る。");
+	GameMode->ShowScene({ Line });
+	TestTrue(TEXT("場面の窓が開く（相手はいない）"), GameMode->IsDialogueOpen() && GameMode->GetDialogueTalker().IsNone());
+	TestFalse(TEXT("場面の窓の間は、カメラが主人公の所にあっても動かせない"), CanLook());
+
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 #endif

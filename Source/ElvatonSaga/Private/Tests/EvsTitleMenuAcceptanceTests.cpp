@@ -2,7 +2,7 @@
 // 利用者の決定 2026-12-06：題名の右下に版を出す・選んでいた人が一覧から消えたら知らせて先頭へ移す）で外から確かめられるものを確かめる。
 // 確かめるのは外から見える結果だけ：画面の状態・ゲームを止める要求・記録のファイル・選んでいる人・お知らせ。
 // 確かめない案：言語の変更と表示倍率での欠落・重なり（ローカライズが無い。表示の大きさは手での確認 H-11〜H-18）、
-// 題名の項目を ↑↓ で選ぶ形（未決。いまはキーで分ける。DEC-186）、未適用の編集を保持する期間（行動の編集は即時に反映する。DEC-110）。
+// 未適用の編集を保持する期間（行動の編集は即時に反映する。DEC-110）。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
@@ -14,6 +14,7 @@
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
 #include "EvsScreenFlowSubsystem.h"
+#include "EvsPlayerControllerTestAccess.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -124,8 +125,8 @@ bool FEvsTitleAcceptancePathsTest::RunTest(const FString& Parameters)
 
 	// 読めない記録：一覧には「読めない」と出し、選んでも何も変えず、消さない（DEC-186 ④）。
 	const FString Broken = TEXT("{ これは記録ではない");
-	// 読めない記録を読むと、JSON の読み取りが警告を出す（一覧の要約と、選んだときの読み込みで 1 回ずつ）。数が変われば気づけるよう、回数を決めて宣言する。
-	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2, false);
+	// 読めない記録を読むたびに、JSON の読み取りが警告を出す（題名へ移る 1 回・一覧を開く 2 回・一覧の要約・選んだときの読み込み）。数が変われば気づけるよう、回数を決めて宣言する。
+	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 5, false);
 	TestTrue(TEXT("1 の枠に読めない記録を置ける"), FFileHelper::SaveStringToFile(Broken, *Rig.SlotPath(0), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 	TestTrue(TEXT("読めない記録でも、在ることは分かるので「つづきから」で一覧を開ける"), Rig.Flow->CanContinue() && Rig.Flow->ContinueGame(Message)
 		&& Rig.Flow->GetState().Screen == EEvsScreen::SaveSlots && Rig.Flow->GetState().bSlotsLoad);
@@ -151,7 +152,7 @@ bool FEvsTitleAcceptancePathsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("題名へ戻れる"), Rig.ToTitle());
 	TestTrue(TEXT("正しい記録があれば「つづきから」で一覧を開ける"), Rig.Flow->ContinueGame(Message) && Rig.Flow->GetState().Screen == EEvsScreen::SaveSlots);
 	TestTrue(TEXT("一覧の要約で、2 の枠は読める"), Rig.Save->ReadSummary(UEvsSaveSubsystem::SlotName(1)).bReadable);
-	Rig.Flow->MoveSlotCursor(1);
+	TestEqual(TEXT("一覧は、読める記録のうちいちばん新しい 2 の枠を選んで始まる"), Rig.Flow->GetState().SlotCursor, 1);
 	TestTrue(FString::Printf(TEXT("2 の枠を選ぶとその記録から始まる（%s）"), *Message), Rig.GameMode->ConfirmSaveSlot(Message) && Rig.Flow->GetState().Screen == EEvsScreen::Playing);
 	TestEqual(TEXT("所持金が記録したときに戻る"), Rig.Inventory->GetState().Gold, SavedGold);
 	TestTrue(TEXT("読み込んでも、読めない記録はそのまま"), FFileHelper::LoadFileToString(After, *Rig.SlotPath(0)) && After == Broken);
@@ -186,8 +187,8 @@ bool FEvsTitleAcceptanceOnceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("題名では遊びの入力を受けない"), Rig.Flow->AllowsGameplayInput());
 
 	// 読み込みの失敗：読めない記録を選んでも題名へ戻れ、そこから始められる。決定の処理中のまま残らない。
-	// 読めない記録を読むたびに JSON の読み取りが警告を出す（下の連打で 3 回）。数が変われば気づけるよう、回数を決めて宣言する。
-	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3, false);
+	// 読めない記録を読むたびに JSON の読み取りが警告を出す（下の連打で 3 回・一覧を開く 2 回・題名へ移る 1 回）。数が変われば気づけるよう、回数を決めて宣言する。
+	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 6, false);
 	FFileHelper::SaveStringToFile(FString(TEXT("壊れた記録")), *Rig.SlotPath(0), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	TestTrue(TEXT("「つづきから」で一覧を開ける"), Rig.Flow->ContinueGame(Message));
 	int32 Loaded = 0;
@@ -204,10 +205,210 @@ bool FEvsTitleAcceptanceOnceTest::RunTest(const FString& Parameters)
 	FString Error;
 	TestTrue(FString::Printf(TEXT("2 の枠に記録できる（%s）"), *Error), Rig.Save->SaveToSlot(UEvsSaveSubsystem::SlotName(1), FVector::ZeroVector, Error));
 	TestTrue(TEXT("題名へ戻り、一覧を開ける"), Rig.ToTitle() && Rig.Flow->ContinueGame(Message));
-	Rig.Flow->MoveSlotCursor(1);
+	Rig.Flow->SetSlotCursor(1);
 	TestTrue(TEXT("2 の枠から始まる"), Rig.GameMode->ConfirmSaveSlot(Message));
 	TestFalse(TEXT("始まった後に続けて選んでも、もう一度読み込まない"), Rig.GameMode->ConfirmSaveSlot(Message) || Rig.Flow->ContinueFromSlot(1, Message));
 	TestTrue(TEXT("遊ぶ画面のまま"), Rig.Flow->GetState().Screen == EEvsScreen::Playing && !Rig.Flow->IsHoldingGame());
+	Rig.Close(*this);
+	return true;
+}
+
+namespace EvsTitleMenuAcceptance
+{
+	AEvsPlayerController* SpawnController(UWorld* World)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		return World->SpawnActor<AEvsPlayerController>(AEvsPlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	}
+}
+
+// 14.01.03（DEC-345(1)・DEC-370(3)）：題名の 2 行を ↑↓ で選び、選んだ行を決める。読める記録があれば「つづきから」から始まる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTitleAcceptanceCursorTest, "Evs.Game.Title.Acceptance.Cursor", Flags)
+bool FEvsTitleAcceptanceCursorTest::RunTest(const FString& Parameters)
+{
+	using FAccess = FEvsPlayerControllerTestAccess;
+	FRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AEvsPlayerController* Controller = SpawnController(Rig.World);
+	if (!TestNotNull(TEXT("操作役"), Controller))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	auto Cursor = [&Rig]() { return Rig.Flow->GetState().TitleCursor; };
+	TestFalse(TEXT("題名でなければ動かない"), Rig.Flow->MoveTitleCursor(1));
+	Rig.Flow->EnterTitle();
+	TestEqual(TEXT("記録が無ければ「はじめから」を選んで始まる"), Cursor(), 0);
+	TestTrue(TEXT("↓ で「つづきから」、もう一度 ↓ で「はじめから」へ回る"), Rig.Flow->MoveTitleCursor(1) && Cursor() == 1 && Rig.Flow->MoveTitleCursor(1) && Cursor() == 0);
+	TestTrue(TEXT("↑ でも回る"), Rig.Flow->MoveTitleCursor(-1) && Cursor() == 1 && Rig.Flow->MoveTitleCursor(-1) && Cursor() == 0);
+	FAccess::CursorDown(*Controller);
+	TestEqual(TEXT("↓ のキーで動く"), Cursor(), 1);
+	FAccess::CursorUp(*Controller);
+	TestEqual(TEXT("↑ のキーで戻る"), Cursor(), 0);
+	FAccess::Pad(*Controller, EvsPadInput::EPadAct::CursorDown);
+	TestEqual(TEXT("コントローラーの下でも動く"), Cursor(), 1);
+	FAccess::CursorUp(*Controller);
+	FAccess::Confirm(*Controller);
+	FAccess::EndOfFrame(*Controller);
+	TestTrue(TEXT("「はじめから」を選んで Enter を押すと、遊び始める"), Rig.Flow->GetState().Screen == EEvsScreen::Playing);
+
+	FString Error;
+	TestTrue(FString::Printf(TEXT("1 の枠に記録できる（%s）"), *Error), Rig.Save->SaveToSlot(UEvsSaveSubsystem::SlotName(0), FVector::ZeroVector, Error));
+	TestTrue(TEXT("題名へ戻れる"), Rig.ToTitle());
+	TestEqual(TEXT("読める記録があれば「つづきから」を選んで始まる"), Cursor(), 1);
+	FAccess::Confirm(*Controller);
+	FAccess::EndOfFrame(*Controller);
+	TestTrue(TEXT("「つづきから」を選んで Enter を押すと、記録の一覧が開き、新しく始まらない"), Rig.Flow->GetState().Screen == EEvsScreen::SaveSlots && Rig.Flow->GetState().bSlotsLoad);
+	Rig.Close(*this);
+	return true;
+}
+
+// 14.01.03（DEC-345(4)）：記録の一覧は、いちばん新しい記録の枠を選んで始まる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsScreenAcceptanceSlotNewestTest, "Evs.Game.Screen.Acceptance.SlotNewest", Flags)
+bool FEvsScreenAcceptanceSlotNewestTest::RunTest(const FString& Parameters)
+{
+	auto Make = [](const TCHAR* At, bool bReadable = true) { FEvsSaveSummary S; S.bExists = true; S.bReadable = bReadable; S.SavedAt = At; return S; };
+	const TCHAR* Old = TEXT("2026-12-01T10:00:00.000Z");
+	const TCHAR* Mid = TEXT("2026-12-02T10:00:00.000Z");
+	const TCHAR* New = TEXT("2026-12-03T10:00:00.000Z");
+	TestEqual(TEXT("いちばん新しい枠"), EvsSave::NewestSlot({ Make(Old), Make(New), Make(Mid) }), 1);
+	TestEqual(TEXT("自動の枠が新しければ自動の枠"), EvsSave::NewestSlot({ Make(Old), Make(Mid), FEvsSaveSummary(), Make(New) }), 3);
+	TestEqual(TEXT("読めない枠は、新しくても選ばない"), EvsSave::NewestSlot({ Make(Old), Make(New, false), Make(Mid) }), 2);
+	TestEqual(TEXT("日時が読めない枠は選ばない"), EvsSave::NewestSlot({ Make(TEXT("あした")), Make(Old) }), 1);
+	TestEqual(TEXT("同じ日時なら番号の小さい方"), EvsSave::NewestSlot({ FEvsSaveSummary(), Make(New), Make(New) }), 1);
+	TestEqual(TEXT("読める記録が無ければ、無し"), EvsSave::NewestSlot({ FEvsSaveSummary(), Make(New, false) }), (int32)INDEX_NONE);
+	TestEqual(TEXT("枠が無くても落ちない"), EvsSave::NewestSlot({}), (int32)INDEX_NONE);
+
+	FRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	// 記録のファイルの日時だけを書き換えて、枠ごとの新しさを決める。
+	auto Write = [&Rig, this](int32 Index, const TCHAR* At)
+	{
+		FString Error, Json;
+		FEvsSaveData Data;
+		const FString Path = Rig.SlotPath(Index);
+		return TestTrue(FString::Printf(TEXT("%d の枠に記録できる（%s）"), Index + 1, *Error), Rig.Save->SaveToSlot(UEvsSaveSubsystem::SlotName(Index), FVector::ZeroVector, Error)
+			&& FFileHelper::LoadFileToString(Json, *Path) && EvsSave::FromJson(Json, Data, Error))
+			&& (Data.SavedAt = At, EvsSave::ToJson(Data, Json)) && FFileHelper::SaveStringToFile(Json, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	};
+	TestTrue(TEXT("3 つの枠を用意できる"), Write(0, Old) && Write(2, Mid) && Write(EvsSave::AutoSlotIndex, New));
+	TestTrue(TEXT("記録する一覧を開ける"), Rig.Flow->OpenSaveSlots(false));
+	TestEqual(TEXT("記録するときは、自動の枠が新しくても、手動の枠の中から選ぶ"), Rig.Flow->GetState().SlotCursor, 2);
+	Rig.Flow->CloseSaveSlots();
+	Rig.Flow->EnterTitle();
+	TestTrue(TEXT("読み込む一覧を開ける"), Rig.Flow->OpenSaveSlots(true));
+	TestEqual(TEXT("読み込むときは、自動の枠も比べる"), Rig.Flow->GetState().SlotCursor, EvsSave::AutoSlotIndex);
+	Rig.Close(*this);
+	return true;
+}
+
+// DEC-345(14)：決定と取消が同じコマに届いたら、取消を優先する。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsScreenAcceptanceCancelFirstTest, "Evs.Game.Screen.Acceptance.CancelFirst", Flags)
+bool FEvsScreenAcceptanceCancelFirstTest::RunTest(const FString& Parameters)
+{
+	using FAccess = FEvsPlayerControllerTestAccess;
+	FRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AEvsPlayerController* Controller = SpawnController(Rig.World);
+	if (!TestNotNull(TEXT("操作役"), Controller))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	auto OpenTitleRow = [&Rig]()
+	{
+		Rig.Flow->OpenMenu(EEvsMenuTab::Settings);
+		Rig.Flow->SetSettingsCursor(EvsSettings::TitleRow());
+	};
+	OpenTitleRow();
+	FAccess::Confirm(*Controller);
+	FAccess::Menu(*Controller);
+	FAccess::EndOfFrame(*Controller);
+	TestTrue(TEXT("決定のあとに取消が来たら、題名へ戻らず、メニューが閉じる"), Rig.Flow->GetState().Screen == EEvsScreen::Playing);
+	OpenTitleRow();
+	Controller->BackFromScreen();
+	FAccess::Confirm(*Controller);
+	FAccess::EndOfFrame(*Controller);
+	TestTrue(TEXT("取消（右クリック）のあとに決定が来ても、取消が勝つ"), Rig.Flow->GetState().Screen == EEvsScreen::Playing);
+
+	// 次のコマ：前のコマの取消は、もう関係しない。
+	const uint64 Saved = GFrameCounter;
+	++GFrameCounter;
+	OpenTitleRow();
+	FAccess::Confirm(*Controller);
+	TestTrue(TEXT("決定は、コマの終わりまで待つ"), Rig.Flow->GetState().Screen == EEvsScreen::Menu);
+	FAccess::EndOfFrame(*Controller);
+	TestTrue(TEXT("決定だけなら題名へ戻る"), Rig.Flow->GetState().Screen == EEvsScreen::Title);
+	// 1 コマに 2 回来ても、決定は 1 回だけ。2 回動けば、題名から記録の一覧か遊ぶ画面へ進む。
+	Rig.Flow->StartNewGame();
+	OpenTitleRow();
+	FAccess::Confirm(*Controller);
+	FAccess::Confirm(*Controller);
+	FAccess::EndOfFrame(*Controller);
+	FAccess::EndOfFrame(*Controller);
+	TestTrue(TEXT("同じコマに 2 回来ても、決定は 1 回だけ"), Rig.Flow->GetState().Screen == EEvsScreen::Title);
+	GFrameCounter = Saved;
+	Rig.Close(*this);
+	return true;
+}
+
+// DEC-345：台本のカメラ・紙の地図・空を飛んでいる間は、メニューを開けない。開いているメニューは閉じられる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsScreenAcceptanceMenuLockTest, "Evs.Game.Screen.Acceptance.MenuLock", Flags)
+bool FEvsScreenAcceptanceMenuLockTest::RunTest(const FString& Parameters)
+{
+	using FAccess = FEvsPlayerControllerTestAccess;
+	FRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AEvsPlayerController* Controller = SpawnController(Rig.World);
+	if (!TestNotNull(TEXT("操作役"), Controller))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	auto IsPlaying = [&Rig]() { return Rig.Flow->GetState().Screen == EEvsScreen::Playing && !Rig.Flow->IsHoldingGame(); };
+	auto IsMenu = [&Rig]() { return Rig.Flow->GetState().Screen == EEvsScreen::Menu; };
+	Rig.GameMode->SetSceneCameraAwayForTest(true);
+	FAccess::Menu(*Controller);
+	TestTrue(TEXT("台本のカメラの間、Esc でメニューは開かず、ゲームも止まらない"), IsPlaying());
+	FAccess::Inventory(*Controller);
+	TestTrue(TEXT("台本のカメラの間、持ち物も開かない"), IsPlaying());
+	Rig.GameMode->SetSceneCameraAwayForTest(false);
+	FAccess::Menu(*Controller);
+	TestTrue(TEXT("カメラが戻れば開く"), IsMenu());
+	Rig.GameMode->SetSceneCameraAwayForTest(true);
+	FAccess::Menu(*Controller);
+	TestTrue(TEXT("開いているメニューは、台本のカメラの間でも閉じられる"), IsPlaying());
+	Rig.GameMode->SetSceneCameraAwayForTest(false);
+
+	Controller->SetPaperCameraBusy(true);
+	FAccess::Menu(*Controller);
+	FAccess::Inventory(*Controller);
+	TestTrue(TEXT("紙の地図のカメラが動いている間は開かない"), IsPlaying());
+	Controller->SetPaperCameraBusy(false);
+	FAccess::Inventory(*Controller);
+	TestTrue(TEXT("動き終われば持ち物が開く"), IsMenu());
+	Controller->SetPaperCameraBusy(true);
+	FAccess::Inventory(*Controller);
+	TestTrue(TEXT("開いている持ち物は閉じられる"), IsPlaying());
+	Controller->SetPaperCameraBusy(false);
+
+	Rig.Flow->OpenFlight();
+	FAccess::Menu(*Controller);
+	TestTrue(TEXT("空を飛んでいる間は開かない"), Rig.Flow->GetState().Screen == EEvsScreen::Flying);
+	Rig.Flow->CloseFlight();
 	Rig.Close(*this);
 	return true;
 }

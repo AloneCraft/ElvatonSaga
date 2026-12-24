@@ -432,15 +432,19 @@ void SEvsGrid::ShowMenu(const FVector2D& Screen, const TSharedRef<SWidget>& Cont
 	Menu = FSlateApplication::Get().PushMenu(SharedThis(this), FWidgetPath(), Framed, Screen, FPopupTransitionEffect(FPopupTransitionEffect::None), false);
 }
 
-TSharedRef<SWidget> SEvsGrid::MakeChoiceMenu(const TArray<EvsMenuGrid::FChoice>& Choices, const TSharedPtr<SVerticalBox>& Into) const
+TSharedRef<SWidget> SEvsGrid::MakeChoiceMenu(const TArray<EvsMenuGrid::FChoice>& Choices, const TSharedPtr<SVerticalBox>& Into)
 {
 	const TSharedRef<SVerticalBox> Box = Into.IsValid() ? Into.ToSharedRef() : SNew(SVerticalBox);
+	HoverPreview.Reset();
+	const TWeakPtr<SEvsGrid> WeakThis = SharedThis(this);
 	for (const EvsMenuGrid::FChoice& Choice : Choices)
 	{
 		const TFunction<void()> Run = Choice.Run;
+		const FString Preview = Choice.Preview.IsEmpty() ? FString() : Choice.Label + TEXT("\n") + Choice.Preview;
 		Box->AddSlot().AutoHeight()
 		[
 			SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").ContentPadding(FMargin(10.f, 3.f))
+			.OnHovered_Lambda([WeakThis, Preview]() { if (const TSharedPtr<SEvsGrid> This = WeakThis.Pin()) { This->HoverPreview = Preview; } })
 			.OnClicked_Lambda([Run]()
 			{
 				Run();
