@@ -1,5 +1,7 @@
 // 操作役：キーごとの行い（調べる・号令・メニュー）。
 #include "EvsGameFrameworkInternal.h"
+#include "EvsGridSubsystem.h"
+#include "EvsMenuGrid.h"
 
 using namespace EvsGameInternal;
 
@@ -122,7 +124,12 @@ void AEvsPlayerController::IssueOrderKey(EEvsPartyOrder Order)
 		return;
 	}
 	FString Message;
-	if (IsPartyTabOpen())
+	const UEvsGridSubsystem* Grid = GetGameSubsystem<UEvsGridSubsystem>(this);
+	if (IsPartyTabOpen() && Grid && Grid->GetSelection(EvsMenuGrid::Party).Num() > 1)
+	{
+		GameMode->OrderPersons(Grid->GetSelection(EvsMenuGrid::Party).Array(), Order, Message);	// 矩形で選んだ人（DEC-428）
+	}
+	else if (IsPartyTabOpen())
 	{
 		GameMode->IssueOrderFromPartyScreen(Order, Message);
 	}
@@ -176,9 +183,19 @@ void AEvsPlayerController::OnEquipBest()
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	if (GameMode && Party && IsMenuTabOpen(EEvsMenuTab::Equipment))
 	{
-		FString Message;
-		GameMode->EquipBest(Party->GetSelectedPersonId(), Message);
-		Notify(Message);
+		// 矩形で何人か選んでいれば、その全員に（DEC-428）。
+		const UEvsGridSubsystem* Grid = GetGameSubsystem<UEvsGridSubsystem>(this);
+		TArray<int32> Persons = Grid ? Grid->GetSelection(EvsMenuGrid::Equip).Array() : TArray<int32>();
+		if (Persons.Num() < 2)
+		{
+			Persons = { Party->GetSelectedPersonId() };
+		}
+		for (const int32 PersonId : Persons)
+		{
+			FString Message;
+			GameMode->EquipBest(PersonId, Message);
+			Notify(Message);
+		}
 	}
 }
 
@@ -260,7 +277,7 @@ void AEvsPlayerController::OpenKeyRing()
 	KeyRingItem = 0;
 	StopMouseWalk();
 	UE_LOG(LogEvsGame, Log, TEXT("キーボード：R で号令の輪を開いた・相手 %d 人（選び %d 人）"), RingPersons.Num(), SelectedPersons.Num());
-	Notify(TEXT("← → で号令を選び Enter で決める（数字キーでもよい・Esc でやめる）"));
+	Notify(TEXT("号令を選ぶ"));
 }
 
 bool AEvsPlayerController::IsCtrlDown() const
@@ -286,7 +303,7 @@ bool AEvsPlayerController::HandleKeyArrow(uint8 Dir)
 		bKeySelecting = true;
 		PadKept = SelectedPersons;
 		PadCandidate = 0;
-		Notify(TEXT("Ctrl を押したまま ← → で仲間を選ぶ・↑ で足す・↓ で写っている全員・Esc で選びを消す"));
+		Notify(TEXT("仲間を選ぶ"));
 		if (PadKept.Num() == 0)
 		{
 			// まだ誰も選んでいなければ、最初の左右は画面の真ん中にいちばん近い仲間を候補にするだけ。
@@ -312,7 +329,7 @@ void AEvsPlayerController::TickKeys()
 		UE_LOG(LogEvsGame, Log, TEXT("キーボード：Ctrl を離した・選んだ %d 人"), SelectedPersons.Num());
 		if (SelectedPersons.Num() > 0)
 		{
-			Notify(FString::Printf(TEXT("仲間を %d 人 選んだ（R で号令の輪・数字キーで号令）"), SelectedPersons.Num()));
+			Notify(FString::Printf(TEXT("仲間を %d 人 選んだ"), SelectedPersons.Num()));
 		}
 	}
 	if (bKeyRing && !IsFreePlay())
@@ -675,7 +692,7 @@ void AEvsPlayerController::OnCursorUp()
 	}
 	else if (Party && IsMenuTabOpen(EEvsMenuTab::Items))
 	{
-		Party->MoveItemCursor(-1, OwnedItemCount());
+		EvsMenuGrid::MoveItemCursor(GetGameInstance(), -1);
 	}
 }
 
@@ -730,7 +747,7 @@ void AEvsPlayerController::OnCursorDown()
 	}
 	else if (Party && IsMenuTabOpen(EEvsMenuTab::Items))
 	{
-		Party->MoveItemCursor(1, OwnedItemCount());
+		EvsMenuGrid::MoveItemCursor(GetGameInstance(), 1);
 	}
 }
 
@@ -820,17 +837,3 @@ void AEvsPlayerController::CycleRecruitTierByKey(int32 Direction)
 	}
 }
 
-void AEvsPlayerController::OnUsePotion()
-{
-	if (!CanUseGameplayInput())
-	{
-		return;
-	}
-	if (AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
-	{
-		// がんやくは同行中の全員に効く（DEC-174）。
-		FString Message;
-		GameMode->UseHealItemOnParty(PotionItemId, Message);
-		Notify(Message);
-	}
-}

@@ -93,10 +93,8 @@ EvsHud::FShow EvsHud::ShowFor(EScene Scene)
 		Show.bFullStatus = false;
 		Show.bQuests = false;
 		Show.bNotices = false;
-		Show.bHelp = false;
 		break;
 	case EScene::Battle:
-		Show.bHelp = false;
 		Show.bPartyHealth = true;
 		break;
 	default:
@@ -830,7 +828,6 @@ namespace
 	};
 	const FEvsKeyRow GKeyRows[] = {
 		{ TEXT("interact"), TEXT("調べる・話す"), TEXT("E") },
-		{ TEXT("potion"), TEXT("回復薬"), TEXT("Q") },
 		{ TEXT("pause"), TEXT("一時停止"), TEXT("P") },
 		{ TEXT("order_follow"), TEXT("号令：追従"), TEXT("One") },
 		{ TEXT("order_attack"), TEXT("号令：攻撃"), TEXT("Two") },

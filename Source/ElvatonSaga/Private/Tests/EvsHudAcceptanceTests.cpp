@@ -66,13 +66,13 @@ bool FEvsHudAcceptanceScenesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("戦闘中は戦闘"), EvsHud::SceneFor(true, false) == EvsHud::EScene::Battle);
 	TestTrue(TEXT("会話は戦闘より先"), EvsHud::SceneFor(true, true) == EvsHud::EScene::Talk);
 	const EvsHud::FShow Explore = EvsHud::ShowFor(EvsHud::EScene::Explore);
-	TestTrue(TEXT("探索中は全部出す（仲間の体力の行は出さない）"), Explore.bFullStatus && Explore.bQuests && Explore.bNotices && Explore.bHelp && !Explore.bPartyHealth);
+	TestTrue(TEXT("探索中は全部出す（仲間の体力の行は出さない）"), Explore.bFullStatus && Explore.bQuests && Explore.bNotices && !Explore.bPartyHealth);
 	const EvsHud::FShow Battle = EvsHud::ShowFor(EvsHud::EScene::Battle);
-	TestTrue(TEXT("戦闘中は仲間の体力を出し、操作の案内を隠す"), Battle.bFullStatus && Battle.bPartyHealth && !Battle.bHelp && Battle.bNotices);
+	TestTrue(TEXT("戦闘中は仲間の体力を出し"), Battle.bFullStatus && Battle.bPartyHealth && Battle.bNotices);
 	const EvsHud::FShow Talk = EvsHud::ShowFor(EvsHud::EScene::Talk);
-	TestTrue(TEXT("会話中は体力だけ（クエスト・お知らせ・案内を隠す）"), !Talk.bFullStatus && !Talk.bQuests && !Talk.bNotices && !Talk.bHelp);
+	TestTrue(TEXT("会話中は体力だけ（クエスト・お知らせを隠す）"), !Talk.bFullStatus && !Talk.bQuests && !Talk.bNotices);
 	// 会話が終われば（探索へ戻れば）、隠したものは戻る。
-	TestTrue(TEXT("会話の後は全部戻る"), EvsHud::ShowFor(EvsHud::SceneFor(false, false)).bHelp);
+	TestTrue(TEXT("会話の後は全部戻る"), EvsHud::ShowFor(EvsHud::SceneFor(false, false)).bNotices);
 
 	// 仲間の体力の行：合計と、いちばん低い人の割合。戦闘不能の人も数える。
 	TestEqual(TEXT("仲間がいなければ空"), EvsHud::PartyHealthLine({}), FString());

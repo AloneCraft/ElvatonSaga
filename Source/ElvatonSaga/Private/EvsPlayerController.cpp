@@ -60,7 +60,6 @@ void AEvsPlayerController::EnsureInputObjects()
 	OrderGoHereAction = MakeAction(TEXT("IA_OrderGoHere"), EInputActionValueType::Boolean, true);
 	OrderAttackThisAction = MakeAction(TEXT("IA_OrderAttackThis"), EInputActionValueType::Boolean, true);
 	InventoryAction = MakeAction(TEXT("IA_Inventory"), EInputActionValueType::Boolean, true);
-	PotionAction = MakeAction(TEXT("IA_Potion"), EInputActionValueType::Boolean, false);
 	// 題名とメニューの操作。ゲームを止めている間に使うので、止まっていても受ける。
 	ConfirmAction = MakeAction(TEXT("IA_Confirm"), EInputActionValueType::Boolean, true);
 	ContinueAction = MakeAction(TEXT("IA_Continue"), EInputActionValueType::Boolean, true);
@@ -152,7 +151,6 @@ void AEvsPlayerController::EnsureInputObjects()
 	MappingContext->MapKey(OrderAttackThisAction, EKeys::Five);	// 「この敵を攻める」（輪の 5 番目）
 	// F5・F9 の保存と読み込みはやめた。記録は保管所とギルドで、読み込みは題名の「つづきから」で行う（DEC-186）。
 	MappingContext->MapKey(InventoryAction, EKeys::I);
-	MappingContext->MapKey(PotionAction, EKeys::Q);
 	MappingContext->MapKey(ConfirmAction, EKeys::Enter);
 	MappingContext->MapKey(ContinueAction, EKeys::C);
 	MappingContext->MapKey(MenuAction, EKeys::Tab);
@@ -241,7 +239,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	// 設定で変えられる操作（DEC-188）。上で既定のキーを割り当てたので、それを「いまのキー」として覚える。
 	const TPair<const TCHAR*, UInputAction*> Rebindable[] = {
 		{ TEXT("interact"), InteractAction },
-		{ TEXT("potion"), PotionAction }, { TEXT("pause"), PauseAction }, { TEXT("order_follow"), OrderFollowAction },
+		{ TEXT("pause"), PauseAction }, { TEXT("order_follow"), OrderFollowAction },
 		{ TEXT("order_attack"), OrderAttackAction }, { TEXT("order_hold"), OrderHoldAction }, { TEXT("order_guard"), OrderGuardAction }, { TEXT("command"), ContinueAction },
 		{ TEXT("inventory"), InventoryAction },
 	};
@@ -484,7 +482,6 @@ void AEvsPlayerController::RunMenuAction(FName Action)
 	else if (Action == TEXT("filter")) { OnPartyFilter(); }
 	else if (Action == TEXT("target")) { OnPartyOrderTarget(); }
 	else if (Action == TEXT("clear_order")) { OnPartyClearOrder(); }
-	else if (Action == TEXT("potion")) { OnUsePotion(); }
 	else if (Action == TEXT("slot_prev")) { OnProgramPrev(); }
 	else if (Action == TEXT("slot_next")) { OnProgramNext(); }
 	else if (Action == TEXT("equip_best")) { OnEquipBest(); }
@@ -757,7 +754,6 @@ void AEvsPlayerController::SetupInputComponent()
 	Input->BindAction(OrderGoHereAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderGoHere);
 	Input->BindAction(OrderAttackThisAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnOrderAttackThis);
 	Input->BindAction(InventoryAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnToggleInventory);
-	Input->BindAction(PotionAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnUsePotion);
 	Input->BindAction(ConfirmAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnConfirm);
 	Input->BindAction(ContinueAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnContinue);
 	Input->BindAction(MenuAction, ETriggerEvent::Started, this, &AEvsPlayerController::OnMenu);

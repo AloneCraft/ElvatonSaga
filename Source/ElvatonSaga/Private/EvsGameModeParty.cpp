@@ -223,23 +223,161 @@ bool AEvsGameMode::CycleSelectedRole(FString& OutMessage)
 	const FName Current = EvsParty::RoleOf(*Member, Types);
 	const int32 At = Roles.IndexOfByPredicate([Current](const FEvsUnitTypeDef* T) { return T->Id == Current; });
 	const FEvsUnitTypeDef* Next = Roles[(At == INDEX_NONE ? 0 : At + 1) % Roles.Num()];
-	FString Error;
-	if (!EvsParty::SetRole(Roster, PersonId, Next->Id, Types, Error))
+	return SetPersonsRole({ PersonId }, Next->Id, OutMessage);
+}
+
+bool AEvsGameMode::SetPersonsRole(const TArray<int32>& Persons, FName RoleType, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party || !Master)
+	{
+		return false;
+	}
+	const TArray<FEvsUnitTypeDef>& Types = Master->Get().UnitTypes;
+	const FEvsUnitTypeDef* Wanted = Master->Get().FindUnitType(RoleType);
+	const FString RoleName = Wanted ? Wanted->Name : RoleType.ToString();
+	TArray<FString> Names;
+	FString Error, NotApplied;
+	for (const int32 PersonId : Persons)
+	{
+		FEvsPartyRoster Roster = Party->GetRoster();
+		if (!EvsParty::SetRole(Roster, PersonId, RoleType, Types, Error))
+		{
+			continue;
+		}
+		Party->SetRoster(Roster);
+		// 動いていれば、行動プログラムをすぐ付け替える。
+		const FEvsPartyMember* Changed = EvsParty::Find(Party->GetRoster(), PersonId);
+		const FEvsUnitTypeDef* OwnType = Changed ? Master->Get().FindUnitType(Changed->UnitType) : nullptr;
+		const int32 UnitId = FindCompanionUnitId(PersonId);
+		if (Units && UnitId != 0 && OwnType && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Changed, *OwnType))))
+		{
+			NotApplied = Changed->Name;
+		}
+		Names.Add(Changed ? Changed->Name : FString());
+	}
+	if (Names.Num() == 0)
 	{
 		OutMessage = TEXT("役割を変えられません：") + Error;
 		return false;
 	}
-	Party->SetRoster(Roster);
-	// 動いていれば、行動プログラムをすぐ付け替える。
-	const FEvsPartyMember* Changed = EvsParty::Find(Party->GetRoster(), PersonId);
-	const FEvsUnitTypeDef* OwnType = Changed ? Master->Get().FindUnitType(Changed->UnitType) : nullptr;
-	const int32 UnitId = FindCompanionUnitId(PersonId);
-	if (Units && UnitId != 0 && OwnType && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Changed, *OwnType))))
+	if (!NotApplied.IsEmpty())
 	{
-		OutMessage = FString::Printf(TEXT("%s の役割を %s にしましたが、動いている人物へ反映できませんでした"), *Changed->Name, *Next->Name);
+		OutMessage = FString::Printf(TEXT("%s の役割を %s にしましたが、動いている人物へ反映できませんでした"), *NotApplied, *RoleName);
 		return false;
 	}
-	OutMessage = FString::Printf(TEXT("%s の役割を %s にしました（行動の型が変わります）"), Changed ? *Changed->Name : TEXT(""), *Next->Name);
+	OutMessage = Names.Num() == 1
+		? FString::Printf(TEXT("%s の役割を %s にしました（行動の型が変わります）"), *Names[0], *RoleName)
+		: FString::Printf(TEXT("選んだ %d 人の役割を %s にしました"), Names.Num(), *RoleName);
+	return true;
+}
+
+bool AEvsGameMode::SetPersonsSquad(const TArray<int32>& Persons, int32 Squad, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	TArray<FString> Names;
+	FString Error;
+	for (const int32 PersonId : Persons)
+	{
+		if (EvsParty::SetSquad(Roster, PersonId, Squad, Error))
+		{
+			Names.Add(EvsParty::Find(Roster, PersonId)->Name);
+		}
+	}
+	if (Names.Num() == 0)
+	{
+		OutMessage = TEXT("組を変えられません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	OutMessage = Names.Num() == 1
+		? FString::Printf(TEXT("%s を %d 組へ移しました"), *Names[0], Squad)
+		: FString::Printf(TEXT("選んだ %d 人を %d 組へ移しました"), Names.Num(), Squad);
+	return true;
+}
+
+bool AEvsGameMode::ClearPersonsOrder(const TArray<int32>& Persons, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	int32 Count = 0;
+	FString Error;
+	for (const int32 PersonId : Persons)
+	{
+		Count += EvsParty::ClearOrder(Roster, PersonId, Error) ? 1 : 0;
+	}
+	if (Count == 0)
+	{
+		OutMessage = TEXT("号令を取り消せません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	SyncPartyOrders();
+	OutMessage = FString::Printf(TEXT("%d 人が、全体の号令に従います"), Count);
+	return true;
+}
+
+bool AEvsGameMode::EquipPersons(const TArray<int32>& Persons, EEvsEquipSlot Slot, FName Item, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Party || !Inventory || !Master)
+	{
+		OutMessage = TEXT("装備できません：仕組みがそろっていません");
+		return false;
+	}
+	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("戦闘中は装備を付け替えられません");	// 原作どおり（DEC-174）
+		return false;
+	}
+	const TArray<FEvsItemDef>& Defs = Master->Get().Items;
+	const FEvsItemDef* Def = Item.IsNone() ? nullptr : Defs.FindByPredicate([Item](const FEvsItemDef& I) { return I.Id == Item; });
+	// 写しの上で付け替え、まとめて書き戻す（DEC-088）。
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	TArray<int32> Changed;
+	FString Name, Error;
+	for (const int32 PersonId : Persons)
+	{
+		FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+		if (!Member || !EvsEquipment::SlotUsable(EvsEquipment::JobOf(*Member, Master->Get().UnitTypes), Slot))
+		{
+			continue;
+		}
+		if (Def ? EvsEquipment::GetEquipped(*Member, Slot) != Item && EvsEquipment::Equip(*Member, Items, *Def, Error) : EvsEquipment::Unequip(*Member, Items, Slot))
+		{
+			Changed.Add(PersonId);
+			Name = Member->Name;
+		}
+	}
+	if (Changed.Num() == 0)
+	{
+		OutMessage = Error.IsEmpty() ? TEXT("付け替える装備がありません") : TEXT("装備できません：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	for (const int32 PersonId : Changed)
+	{
+		RefreshMemberStats(PersonId);
+	}
+	const FString Who = Changed.Num() == 1 ? Name : FString::Printf(TEXT("%d 人"), Changed.Num());
+	OutMessage = Def ? FString::Printf(TEXT("%s の%sに %s を付けました"), *Who, EvsEquipment::SlotName(Slot), *Def->Name)
+		: FString::Printf(TEXT("%s の%sを外しました"), *Who, EvsEquipment::SlotName(Slot));
 	return true;
 }
 

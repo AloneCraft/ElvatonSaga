@@ -1,4 +1,6 @@
 #include "EvsGameSubsystems.h"
+#include "EvsGridSubsystem.h"
+#include "EvsMenuGrid.h"
 #include "EvsDungeonPlacement.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsGameRules.h"
@@ -1258,7 +1260,8 @@ void UEvsPartySubsystem::SettleSelection(const FString& NameBefore)
 
 TArray<int32> UEvsPartySubsystem::GetRows() const
 {
-	return EvsPartyView::Rows(Roster, Sort, Filter);
+	// 表の見出しで並べ替え・絞り込みをしていれば、その順（DEC-428）。
+	return EvsMenuGrid::ApplyPersonView(GetGameInstance(), EvsPartyView::Rows(Roster, Sort, Filter));
 }
 
 int32 UEvsPartySubsystem::GetSelectedPersonId() const
@@ -1269,6 +1272,11 @@ int32 UEvsPartySubsystem::GetSelectedPersonId() const
 void UEvsPartySubsystem::CycleSort()
 {
 	SelectedPersonId = GetSelectedPersonId();
+	// キーの並べ替えは、見出しで選んだ並べ替えより後から来た指示なので、見出しの方をやめる。
+	if (UEvsGridSubsystem* Grid = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsGridSubsystem>() : nullptr)
+	{
+		Grid->View(EvsMenuGrid::Party).SortColumn = NAME_None;
+	}
 	Sort = static_cast<EEvsPartySort>((static_cast<int32>(Sort) + 1) % static_cast<int32>(EEvsPartySort::Count));
 	SelectedPersonId = GetSelectedPersonId();
 }

@@ -140,7 +140,7 @@ bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 	Changed.FlashReduce = 2;
 	Changed.TalkSpeed = 0;
 	FString Error;
-	TestTrue(TEXT("回復薬のキーを K にした"), EvsSettings::Bind(Changed, 1, TEXT("K"), Error));
+	TestTrue(TEXT("一時停止のキーを K にした"), EvsSettings::Bind(Changed, 1, TEXT("K"), Error));
 
 	const FEvsSettings Before = Changed;
 	TestTrue(TEXT("全体の音量だけを戻す"), EvsSettings::ResetItem(Changed, 0) && Changed.MasterVolume == FEvsSettings().MasterVolume);
@@ -154,7 +154,7 @@ bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("値の行をすべて戻すと、値は既定と同じ"), Changed.MasterVolume == 100 && Changed.MusicVolume == 80 && Changed.SfxVolume == 80 && Changed.TextSize == 0
 		&& Changed.CameraSpeed == 100 && !Changed.bInvertY && !Changed.bSubtitles && Changed.FlashReduce == 0 && Changed.TalkSpeed == 1);
 	TestEqual(TEXT("値の行を戻してもキーは残る"), EvsSettings::KeyFor(Changed, 1), FName(TEXT("K")));
-	TestTrue(TEXT("キーの行を戻すと、回復薬のキーが既定の Q になる"), EvsSettings::ResetItem(Changed, EvsSettings::FirstKeyRow() + 1) && EvsSettings::KeyFor(Changed, 1) == FName(TEXT("Q")));
+	TestTrue(TEXT("キーの行を戻すと、一時停止のキーが既定の P になる"), EvsSettings::ResetItem(Changed, EvsSettings::FirstKeyRow() + 1) && EvsSettings::KeyFor(Changed, 1) == FName(TEXT("P")));
 	TestFalse(TEXT("既定のキーの行は「変わらない」"), EvsSettings::ResetItem(Changed, EvsSettings::FirstKeyRow() + 1));
 	TestFalse(TEXT("「すべて既定に戻す」の行は項目ではない"), EvsSettings::ResetItem(Changed, EvsSettings::ResetRow()));
 	TestFalse(TEXT("範囲の外の行は何もしない"), EvsSettings::ResetItem(Changed, -1) || EvsSettings::ResetItem(Changed, EvsSettings::RowCount() + 3));
@@ -166,10 +166,10 @@ bool FEvsSettingsA11yResetItemTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSettingsA11yOldFileTest, "Evs.Game.Settings.Acceptance.OldFile", SettingsA11yFlags)
 bool FEvsSettingsA11yOldFileTest::RunTest(const FString& Parameters)
 {
-	const FString OldJson = TEXT("{ \"Version\": 1, \"MasterVolume\": 60, \"MusicVolume\": 50, \"SfxVolume\": 40, \"TextSize\": 1, \"CameraSpeed\": 120, \"bInvertY\": true, \"Keys\": { \"potion\": \"K\" } }");
+	const FString OldJson = TEXT("{ \"Version\": 1, \"MasterVolume\": 60, \"MusicVolume\": 50, \"SfxVolume\": 40, \"TextSize\": 1, \"CameraSpeed\": 120, \"bInvertY\": true, \"Keys\": { \"potion\": \"J\", \"pause\": \"K\" } }");
 	FEvsSettings Loaded;
 	TestTrue(TEXT("古い設定のファイルを読める"), EvsSettings::FromJson(OldJson, Loaded));
-	TestTrue(TEXT("古い項目はそのまま"), Loaded.MasterVolume == 60 && Loaded.TextSize == 1 && Loaded.CameraSpeed == 120 && Loaded.bInvertY && EvsSettings::KeyFor(Loaded, 1) == FName(TEXT("K")));
+	TestTrue(TEXT("古い項目はそのまま（やめた回復薬のキーは捨てる）"), Loaded.Keys.Num() == 1 && Loaded.MasterVolume == 60 && Loaded.TextSize == 1 && Loaded.CameraSpeed == 120 && Loaded.bInvertY && EvsSettings::KeyFor(Loaded, 1) == FName(TEXT("K")));
 	TestTrue(TEXT("新しい項目は既定（字幕は切る・点滅はふつう）"), !Loaded.bSubtitles && Loaded.FlashReduce == 0);
 
 	FEvsSettings Source;
@@ -220,7 +220,7 @@ bool FEvsSettingsA11yCancelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("文字の大きさが開いたときへ戻る"), Settings->Get().TextSize, Opened.TextSize);
 	TestFalse(TEXT("字幕が開いたときへ戻る"), Settings->Get().bSubtitles);
 	TestEqual(TEXT("点滅の強さが開いたときへ戻る"), Settings->Get().FlashReduce, 0);
-	TestEqual(TEXT("キーが開いたときへ戻る（回復薬は既定の Q）"), EvsSettings::KeyFor(Settings->Get(), 1), FName(TEXT("Q")));
+	TestEqual(TEXT("キーが開いたときへ戻る（一時停止は既定の P）"), EvsSettings::KeyFor(Settings->Get(), 1), FName(TEXT("P")));
 	TestFalse(TEXT("取り消した後は編集の区切りが無い"), Settings->IsEditSessionOpen());
 	TestFalse(TEXT("続けて取り消しても何も起きない"), Settings->CancelEditSession());
 

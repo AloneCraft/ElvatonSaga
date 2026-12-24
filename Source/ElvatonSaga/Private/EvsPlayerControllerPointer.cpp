@@ -62,7 +62,7 @@ void AEvsPlayerController::OnPadSelectBegin()
 		ApplyPadSelection();
 	}
 	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：LT で選び始めた・選んだ %d 人"), SelectedPersons.Num());
-	Notify(TEXT("十字キーの左右で仲間を選ぶ・上で足す・下で写っている全員・B で選びを消す"));
+	Notify(TEXT("仲間を選ぶ"));
 }
 
 int32 AEvsPlayerController::CenterCandidate() const
@@ -124,7 +124,7 @@ void AEvsPlayerController::OnPadSelectEnd()
 	UE_LOG(LogEvsGame, Log, TEXT("コントローラー：LT を離した・選んだ %d 人"), SelectedPersons.Num());
 	if (SelectedPersons.Num() > 0)
 	{
-		Notify(FString::Printf(TEXT("仲間を %d 人 選んだ（RT で号令の輪）"), SelectedPersons.Num()));
+		Notify(FString::Printf(TEXT("仲間を %d 人 選んだ"), SelectedPersons.Num()));
 	}
 }
 
@@ -654,7 +654,7 @@ void AEvsPlayerController::ChooseRingItem(EvsMouseInput::ERingItem Item)
 		{
 			return;	// コントローラーの輪から：知らせは呼んだ側（地面の印の使い方）が出す
 		}
-		Notify(PointMode == EPointMode::GoHere ? TEXT("行き先の地面をクリック（右クリックでやめる）") : TEXT("攻める敵をクリック（右クリックでやめる）"));
+		Notify(PointMode == EPointMode::GoHere ? TEXT("行き先の地面をクリック") : TEXT("攻める敵をクリック"));
 		return;
 	}
 	Notify(Message);
@@ -673,7 +673,7 @@ void AEvsPlayerController::RunPointClick(const FVector2D& Screen)
 	if (!GameMode || !PointAccepts(PointMode, Pick))
 	{
 		// 合わないものを指した：指し方はそのまま（もう一度指せる）。
-		Notify(PointMode == EPointMode::GoHere ? TEXT("地面をクリックしてください（右クリックでやめる）") : TEXT("敵をクリックしてください（右クリックでやめる）"));
+		Notify(PointMode == EPointMode::GoHere ? TEXT("地面をクリックしてください") : TEXT("敵をクリックしてください"));
 		return;
 	}
 	FString Message;

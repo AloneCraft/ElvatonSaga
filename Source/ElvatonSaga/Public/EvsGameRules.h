@@ -57,7 +57,6 @@ namespace EvsHud
 		bool bFullStatus = true;	// 所持金・たま・時刻などを含む状態の全部（false なら体力だけ）
 		bool bQuests = true;
 		bool bNotices = true;
-		bool bHelp = true;
 		bool bPartyHealth = false;	// 仲間の体力の行（戦闘中に目立たせる）
 	};
 	ELVATONSAGA_API FShow ShowFor(EScene Scene);

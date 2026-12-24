@@ -108,7 +108,7 @@ namespace
 				{ TEXT("E で宿に泊まる"), TEXT("inn") },
 				{ TEXT("記録から始める"), TEXT("load") },
 				{ TEXT("E でギルドを使うと"), TEXT("guild") },
-				{ TEXT("「回復薬」のキーの行を選ぶ"), TEXT("settings") },
+				{ TEXT("「一時停止」のキーの行を選ぶ"), TEXT("settings") },
 			};
 			for (const auto& Row : Table)
 			{
@@ -3018,8 +3018,8 @@ namespace
 		Steps.Add(CursorStep(TEXT("↓ で「カメラの速さ」の行を選ぶ"), []() { return 4; }));
 		Steps.Add({ TEXT("→ でカメラを速くする（100% → 110%）"), [this]() { Tap(EKeys::Right); }, nullptr,
 			[SettingsNow](FString& D) { D = FString::Printf(TEXT("カメラの速さ %d%%"), SettingsNow().CameraSpeed); return SettingsNow().CameraSpeed == 110; } });
-		Steps.Add(CursorStep(TEXT("↓ で「回復薬」のキーの行を選ぶ"), []() { return EvsSettings::FirstKeyRow() + 1; }));
-		Steps.Add({ TEXT("Enter のあと K を押すと、回復薬が K になる"), [this]() { Tap(EKeys::Enter); }, nullptr,
+		Steps.Add(CursorStep(TEXT("↓ で「一時停止」のキーの行を選ぶ"), []() { return EvsSettings::FirstKeyRow() + 1; }));
+		Steps.Add({ TEXT("Enter のあと K を押すと、一時停止が K になる"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[this, SettingsNow](FString& D)
 			{
 				const AEvsPlayerController* PC = Cast<AEvsPlayerController>(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
@@ -3027,15 +3027,15 @@ namespace
 				{
 					TapAgain(EKeys::K);
 				}
-				D = FString::Printf(TEXT("回復薬のキー %s・待ち %d"), *EvsSettings::KeyFor(SettingsNow(), 1).ToString(), PC && PC->IsCapturingKey());
+				D = FString::Printf(TEXT("一時停止のキー %s・待ち %d"), *EvsSettings::KeyFor(SettingsNow(), 1).ToString(), PC && PC->IsCapturingKey());
 				return EvsSettings::KeyFor(SettingsNow(), 1) == FName(TEXT("K"));
 			}, 0.6 });
 		Steps.Add(CursorStep(TEXT("↓ で「すべて既定に戻す」の行を選ぶ"), []() { return EvsSettings::ResetRow(); }));
-		Steps.Add({ TEXT("Enter で既定に戻す（カメラ 100%・回復薬 Q）"), [this]() { Tap(EKeys::Enter); }, nullptr,
+		Steps.Add({ TEXT("Enter で既定に戻す（カメラ 100%・一時停止 P）"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[SettingsNow](FString& D)
 			{
-				D = FString::Printf(TEXT("カメラの速さ %d%%・回復薬のキー %s"), SettingsNow().CameraSpeed, *EvsSettings::KeyFor(SettingsNow(), 1).ToString());
-				return SettingsNow().CameraSpeed == 100 && EvsSettings::KeyFor(SettingsNow(), 1) == FName(TEXT("Q"));
+				D = FString::Printf(TEXT("カメラの速さ %d%%・一時停止のキー %s"), SettingsNow().CameraSpeed, *EvsSettings::KeyFor(SettingsNow(), 1).ToString());
+				return SettingsNow().CameraSpeed == 100 && EvsSettings::KeyFor(SettingsNow(), 1) == FName(TEXT("P"));
 			} });
 		Steps.Add(CursorStep(TEXT("↓ で「題名へ戻る」の行を選ぶ"), []() { return EvsSettings::TitleRow(); }));
 		Steps.Add({ TEXT("Enter で題名へ戻る"), [this]() { Tap(EKeys::Enter); }, nullptr,

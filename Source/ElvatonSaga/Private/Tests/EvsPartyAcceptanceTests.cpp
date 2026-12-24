@@ -4,6 +4,8 @@
 // 確かめない案：一時離脱（物語の仕組みが無く、状態の値だけがある）、複数人の組の一括変更と「満員」（人数の上限と一括の方式が未決）、
 // 搬送・救助、分断された人物の「最後に試みた合流方法」の表示、隊列の空き枠の詰め直し（DEC-193 のまま詰めない）、壁を挟んだ遅れの再合流（DEC-198 で直さない仕様）。
 // 隊列の形（06.04）と狭い通路（DEC-203：並び方は変えない）は、並びの式の性質だけを確かめる。
+#include "../EvsGridSubsystem.h"
+#include "../EvsMenuGrid.h"
 #include "Misc/AutomationTest.h"
 #include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
@@ -1231,6 +1233,75 @@ bool FEvsPartyAcceptClearOrderLoopTest::RunTest(const FString& Parameters)
 	Rig.Party->SelectPerson(Rig.GameMode->GetProtagonistPersonId());
 	TestFalse(TEXT("(06.08.03) 主人公には理由を出して何もしない"), Rig.GameMode->ClearOrderFromPartyScreen(Message) || Message.IsEmpty());
 	TestEqual(TEXT("(06.08.03) 断られたあとも名簿は元のまま"), Fingerprint(Rig.Party->GetRoster()), Before);
+	Rig.Close(*this);
+	return true;
+}
+
+// ---------------- DEC-428：仲間の表の並べ替え・絞り込みと、まとめての変更 ----------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyGridViewTest, "Evs.Game.Party.GridView", EvsPartyAcceptance::Flags)
+bool FEvsPartyGridViewTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	Rig.GatherCompanions();
+	Rig.Tick(1.f);
+	UGameInstance* GameInstance = Rig.Party->GetGameInstance();
+	UEvsGridSubsystem* Grid = GameInstance->GetSubsystem<UEvsGridSubsystem>();
+	TArray<int32> Companions;
+	for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
+	{
+		if (!Member.Protagonist)
+		{
+			Companions.Add(Member.PersonId);
+		}
+	}
+	if (!TestTrue(TEXT("仲間が 2 人以上いる"), Companions.Num() >= 2) || !TestNotNull(TEXT("表の仕組みがある"), Grid))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	FString Message;
+	const TArray<int32> Two = { Companions[0], Companions[1] };
+	TestTrue(TEXT("2 人をまとめて 3 組へ"), Rig.GameMode->SetPersonsSquad(Two, 3, Message));
+	EvsGrid::ClickHeader(Grid->View(EvsMenuGrid::Party), TEXT("squad"));
+	EvsGrid::ClickHeader(Grid->View(EvsMenuGrid::Party), TEXT("squad"));
+	const TArray<int32> Sorted = Rig.Party->GetRows();
+	TestTrue(TEXT("組の見出しで大きい順にすると、3 組の 2 人が先頭"), Sorted.Num() >= 2 && Two.Contains(Sorted[0]) && Two.Contains(Sorted[1]));
+	EvsGrid::SetShown(Grid->View(EvsMenuGrid::Party), TEXT("squad"), TEXT("3 組"), false);
+	TestFalse(TEXT("3 組の印を外すと、2 人は一覧に出ない（キーの操作の一覧も同じ）"), Rig.Party->GetRows().Contains(Two[0]) || Rig.Party->GetRows().Contains(Two[1]));
+	Grid->View(EvsMenuGrid::Party) = EvsGrid::FView();
+
+	EvsMenuGrid::FModel Model;
+	TestTrue(TEXT("表を作れる"), EvsMenuGrid::Build(GameInstance, EvsMenuGrid::Party, Model));
+	TestEqual(TEXT("表の行は名簿の人数"), Model.Shown.Num(), Rig.Party->GetRoster().Members.Num());
+	const int32 Order = Model.Columns.IndexOfByPredicate([](const EvsGrid::FColumn& C) { return C.Id == TEXT("order"); });
+	Grid->SetSelection(EvsMenuGrid::Party, TSet<int32>(Two));
+	TArray<EvsMenuGrid::FChoice> Choices = EvsMenuGrid::HeaderChoices(GameInstance, Model, Order);
+	if (TestEqual(TEXT("見出しの行動は 追従・攻撃・待機"), Choices.Num(), 3))
+	{
+		Choices[2].Run();
+		const FEvsPartyMember* First = EvsParty::Find(Rig.Party->GetRoster(), Two[0]);
+		TestTrue(TEXT("選んだ人に待機が付く"), First && First->bHasOrder && First->Order == EEvsPartyOrder::Hold);
+		int32 Others = 0;
+		for (const int32 Id : Companions)
+		{
+			Others += !Two.Contains(Id) && EvsParty::Find(Rig.Party->GetRoster(), Id)->bHasOrder ? 1 : 0;
+		}
+		TestEqual(TEXT("選んでいない人には付かない"), Others, 0);
+	}
+	Choices = EvsMenuGrid::CellChoices(GameInstance, Model, Two[0], Order);
+	if (TestEqual(TEXT("行動のマスは 追従・攻撃・待機・全体に合わせる"), Choices.Num(), 4))
+	{
+		Choices[3].Run();
+		TestFalse(TEXT("選び全員の個別の号令が消える"), EvsParty::Find(Rig.Party->GetRoster(), Two[0])->bHasOrder || EvsParty::Find(Rig.Party->GetRoster(), Two[1])->bHasOrder);
+	}
+	TestEqual(TEXT("主人公のマスには選択肢が無い"), EvsMenuGrid::CellChoices(GameInstance, Model, Rig.GameMode->GetProtagonistPersonId(), Order).Num(), 0);
+	Grid->ClearSelection();
 	Rig.Close(*this);
 	return true;
 }

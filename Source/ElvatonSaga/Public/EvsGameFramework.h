@@ -357,7 +357,6 @@ public:
 	// 遊ぶときの入力の型（矢印を出したまま、押している間だけマウスを窓に閉じ込める）。DEC-292。
 	void ApplyPlayInputMode();
 private:
-	void OnUsePotion();
 	void OnConfirm();
 	void OnContinue();
 	void OnMenu();
@@ -509,7 +508,6 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> OrderGoHereAction;
 	UPROPERTY() TObjectPtr<UInputAction> OrderAttackThisAction;
 	UPROPERTY() TObjectPtr<UInputAction> InventoryAction;
-	UPROPERTY() TObjectPtr<UInputAction> PotionAction;
 	UPROPERTY() TObjectPtr<UInputAction> ConfirmAction;
 	UPROPERTY() TObjectPtr<UInputAction> ContinueAction;
 	UPROPERTY() TObjectPtr<UInputAction> MenuAction;
@@ -724,6 +722,12 @@ public:
 	bool ClearOrderFromPartyScreen(FString& OutMessage);
 	// 選んだ人の組を次へ（1→2→3→4→1）。
 	bool CycleSelectedSquad(FString& OutMessage);
+	// 表から、何人かをまとめて変える（DEC-428）。主人公と名簿にいない人は飛ばす。1 人も変えられなければ偽。
+	bool SetPersonsSquad(const TArray<int32>& Persons, int32 Squad, FString& OutMessage);
+	bool SetPersonsRole(const TArray<int32>& Persons, FName RoleType, FString& OutMessage);
+	bool ClearPersonsOrder(const TArray<int32>& Persons, FString& OutMessage);
+	// Item が None なら、その欄を外す。品が足りなくなったら、残りの人は変えない。
+	bool EquipPersons(const TArray<int32>& Persons, EEvsEquipSlot Slot, FName Item, FString& OutMessage);
 	// 選んだ人の役割（行動の型）を次へ。動いていれば行動プログラムをすぐ付け替える。
 	bool CycleSelectedRole(FString& OutMessage);
 	// 名簿の人ごとの号令を、ワールドの人物へ渡す。

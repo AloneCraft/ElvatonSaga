@@ -6,6 +6,7 @@
 #include "EvsGameRules.h"
 
 class AEvsHUD;
+namespace EvsColumns { struct FLayout; }
 class SVerticalBox;
 class UStaticMeshComponent;
 
@@ -63,7 +64,7 @@ private:
 	FText GetChoiceHeader(EChoiceBox Box) const;
 	FText GetChoiceFooter(EChoiceBox Box) const;
 	void RefreshChoiceRows();
-	TSharedRef<class SWidget> MakeChoiceRow(int32 Index, const FString& Text, EChoiceBox Box, int32 Id);
+	TSharedRef<class SWidget> MakeChoiceRow(int32 Index, const FString& Text, const EvsColumns::FLayout& Layout, EChoiceBox Box, int32 Id);
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	FText GetMenuBodyText() const;
 
@@ -87,7 +88,6 @@ private:
 	float GetTextScale() const;
 	// メニューの項目の並び（クリックで移る。DEC-191）。
 	TSharedRef<class SWidget> MakeTabs();
-	FText GetHelpText() const;
 	class AEvsPlayerController* GetEvsController() const;
 	// マウスで選んだ仲間の札の行（無ければ空）。状態の欄の最後に足す（DEC-292）。
 	FString SelectedPartyLines(UWorld* World, const struct FEvsPartyRoster& Roster, const class UEvsUnitSubsystem* Units) const;
@@ -100,6 +100,9 @@ private:
 	TWeakObjectPtr<AEvsHUD> OwnerHud;
 	// 紙の地図の流れ（カメラの一人称への移動と、紙を広げる動き。EvsPaperCameraRig）。閉じる間も続けるため、メニューの状態とは別に持つ。
 	FEvsPaperCameraRig PaperCamera;
+	TSharedPtr<class SEvsGrid> Grid;	// 仲間・装備・持ち物の表（DEC-428）
+	bool bGridWasShown = false;
+	class UGameInstance* GetGameInstanceOfHud() const;
 	TSharedPtr<SVerticalBox> BehaviorBox;
 	TSharedPtr<SVerticalBox> MainRows;
 	TSharedPtr<SVerticalBox> TitleRows;

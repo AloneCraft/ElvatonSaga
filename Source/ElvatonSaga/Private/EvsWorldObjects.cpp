@@ -345,7 +345,7 @@ FString AEvsServicePoint::GetLabel() const
 		const FEvsMercRankDef* Tier = (TierParty && TierMaster) ? EvsGrowth::RankDef(TierMaster->Get().Growth, TierParty->GetRecruitTier()) : nullptr;
 		if (Tier)
 		{
-			return FString::Printf(TEXT("%s（%s・E で雇う・←→ で段を選ぶ：%s %d・いじひ 1 日 %d から）"), *Def.Name, Kind, *Tier->Name, Tier->HirePrice, EvsServices::UpkeepFor(Tier->Rank));
+			return FString::Printf(TEXT("%s（%s・E で雇う：◀%s %d▶・いじひ 1 日 %d から）"), *Def.Name, Kind, *Tier->Name, Tier->HirePrice, EvsServices::UpkeepFor(Tier->Rank));
 		}
 		return FString::Printf(TEXT("%s（%s・E で使う・いじひ 1 日 %d から）"), *Def.Name, Kind, EvsServices::UpkeepFor(1));
 	}

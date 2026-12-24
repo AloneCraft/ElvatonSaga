@@ -983,20 +983,20 @@ bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("値の行でなければ回らない"), EvsSettings::Cycle(Clicked, EvsSettings::TitleRow()));
 
 	FString Error;
-	const int32 Potion = 1;
-	TestEqual(TEXT("回復薬の既定は Q"), EvsSettings::KeyFor(Settings, Potion), FName(TEXT("Q")));
+	const int32 Pause = 1;
+	TestEqual(TEXT("一時停止の既定は P"), EvsSettings::KeyFor(Settings, Pause), FName(TEXT("P")));
 	TestEqual(TEXT("見せる名前：スペース"), EvsSettings::KeyDisplayName(TEXT("SpaceBar")), FString(TEXT("スペース")));
 	TestEqual(TEXT("見せる名前：数字の 1"), EvsSettings::KeyDisplayName(TEXT("One")), FString(TEXT("1")));
 	TestEqual(TEXT("見せる名前：文字のキーはそのまま"), EvsSettings::KeyDisplayName(TEXT("K")), FString(TEXT("K")));
-	TestFalse(TEXT("移動のキー（W）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("W"), Error));
-	TestFalse(TEXT("号令のキー（4・5）は割り当てられない（DEC-345）"), EvsSettings::Bind(Settings, Potion, TEXT("Four"), Error) || EvsSettings::Bind(Settings, Potion, TEXT("Five"), Error));
-	TestFalse(TEXT("ほかの操作が使っているキー（E）は割り当てられない"), EvsSettings::Bind(Settings, Potion, TEXT("E"), Error));
-	TestTrue(TEXT("空いているキー（K）は割り当てられる"), EvsSettings::Bind(Settings, Potion, TEXT("K"), Error) && EvsSettings::KeyFor(Settings, Potion) == FName(TEXT("K")));
-	const int32 Pause = 2;
-	TestEqual(TEXT("一時停止の既定は P"), EvsSettings::KeyFor(Settings, Pause), FName(TEXT("P")));
-	TestTrue(TEXT("元の Q は空いたので、ほかの操作に使える"), EvsSettings::Bind(Settings, Pause, TEXT("Q"), Error));
-	TestFalse(TEXT("K はいま回復薬が使っている"), EvsSettings::Bind(Settings, Pause, TEXT("K"), Error));
-	TestTrue(TEXT("既定のキーへ戻すと、変えた記録から消える"), EvsSettings::Bind(Settings, Pause, TEXT("P"), Error) && !Settings.Keys.Contains(EvsSettings::KeyId(Pause)));
+	TestFalse(TEXT("移動のキー（W）は割り当てられない"), EvsSettings::Bind(Settings, Pause, TEXT("W"), Error));
+	TestFalse(TEXT("号令のキー（4・5）は割り当てられない（DEC-345）"), EvsSettings::Bind(Settings, Pause, TEXT("Four"), Error) || EvsSettings::Bind(Settings, Pause, TEXT("Five"), Error));
+	TestFalse(TEXT("ほかの操作が使っているキー（E）は割り当てられない"), EvsSettings::Bind(Settings, Pause, TEXT("E"), Error));
+	TestTrue(TEXT("空いているキー（K）は割り当てられる"), EvsSettings::Bind(Settings, Pause, TEXT("K"), Error) && EvsSettings::KeyFor(Settings, Pause) == FName(TEXT("K")));
+	const int32 Follow = 2;
+	TestEqual(TEXT("号令：追従の既定は 1"), EvsSettings::KeyFor(Settings, Follow), FName(TEXT("One")));
+	TestTrue(TEXT("元の P は空いたので、ほかの操作に使える"), EvsSettings::Bind(Settings, Follow, TEXT("P"), Error));
+	TestFalse(TEXT("K はいま一時停止が使っている"), EvsSettings::Bind(Settings, Follow, TEXT("K"), Error));
+	TestTrue(TEXT("既定のキーへ戻すと、変えた記録から消える"), EvsSettings::Bind(Settings, Follow, TEXT("One"), Error) && !Settings.Keys.Contains(EvsSettings::KeyId(Follow)));
 	// 攻撃・回避のキーは無くなった（DEC-201）。前の版の設定に残っていても捨てる。
 	FEvsSettings OldSave;
 	OldSave.Keys.Add(TEXT("attack"), TEXT("K"));
@@ -1007,7 +1007,7 @@ bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
 	FString Json;
 	FEvsSettings Loaded;
 	TestTrue(TEXT("JSON にできる"), EvsSettings::ToJson(Settings, Json));
-	TestTrue(TEXT("JSON から戻せる"), EvsSettings::FromJson(Json, Loaded) && Loaded.CameraSpeed == 50 && Loaded.bInvertY && EvsSettings::KeyFor(Loaded, Potion) == FName(TEXT("K")));
+	TestTrue(TEXT("JSON から戻せる"), EvsSettings::FromJson(Json, Loaded) && Loaded.CameraSpeed == 50 && Loaded.bInvertY && EvsSettings::KeyFor(Loaded, Pause) == FName(TEXT("K")));
 	// 壊れた JSON を読ませると、エンジンが「読めない」と記録する（予定どおり）。
 	AddExpectedMessage(TEXT("Unable to parse"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	TestFalse(TEXT("壊れた JSON は読まない"), EvsSettings::FromJson(TEXT("{ broken"), Loaded));
