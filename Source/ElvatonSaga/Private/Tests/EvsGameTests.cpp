@@ -3371,11 +3371,14 @@ bool FEvsGameCharmRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("まもりふだ：たからの品で、売れない（値段 0）"), Charm->Kind == EEvsItemKind::KeyItem && Charm->Name == TEXT("まもりふだ") && Charm->Price == 0);
 	TestTrue(TEXT("【仮】大技は周り 8m に被害 500"), Charm->CharmDamage == 500.f && Charm->CharmRadiusM == 8.f && EvsCharm::IsCharm(*Charm));
 	int32 Others = 0;
+	int32 Daily = 0;
 	for (const FEvsItemDef& Item : Data.Items)
 	{
-		Others += (Item.Id != Charm->Id && EvsCharm::IsCharm(Item)) ? 1 : 0;
+		Others += (Item.Id != Charm->Id && EvsCharm::IsCharm(Item) && !Item.CharmDaily) ? 1 : 0;
+		Daily += Item.CharmDaily ? 1 : 0;
 	}
-	TestEqual(TEXT("大技を持つ品はまもりふだだけ（戦いで使えるたからはこれだけ）"), Others, 0);
+	TestEqual(TEXT("使うと減る大技の品はまもりふだだけ"), Others, 0);
+	TestTrue(TEXT("1 日に 1 回の大技の品は、星のまもりふだ 1 つ（DEC-412・457）"), Daily == 1 && !Charm->CharmDaily);
 
 	// 被害：守りを引かない固定の値。最低 1。
 	TestEqual(TEXT("被害は品物の欄の値そのまま"), EvsCharm::Damage(*Charm), 500.f);

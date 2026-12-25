@@ -318,6 +318,9 @@ struct EVSWORLDCORE_API FEvsWorldChest
 	UPROPERTY() FString Id;
 	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;	// 世界座標［m］
 	UPROPERTY() TArray<FEvsWorldChestItem> Items;			// 1 行以上
+	// 開く印（DEC-457）：この進行の印が立つまで開かない（例 "story.boss_hoshi_cave"）。印は敵の種類の defeatFlag が立てる。
+	// 空なら初めから開く。空のときは JSON に書かない。
+	UPROPERTY() FString OpenFlag;
 };
 
 // 宝箱の一覧（chests.json）。1 つも無い世界は、このファイルを持たない（敵の群れと同じ扱い）。

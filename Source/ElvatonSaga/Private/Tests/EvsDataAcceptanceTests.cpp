@@ -686,6 +686,8 @@ bool FEvsDataAcceptanceRangeTest::RunTest(const FString& Parameters)
 	Cases.Add(DtaSet(TEXT("unit_types.json"), TEXT("types"), 0, TEXT("intervalSec"), DtaNum(0), { TEXT("unit_types.json"), TEXT("hero") }));
 	Cases.Add(DtaSet(TEXT("unit_types.json"), TEXT("types"), 0, TEXT("expReward"), DtaNum(-1), { TEXT("unit_types.json"), TEXT("hero"), TEXT("expReward") }));
 	Cases.Add(DtaSet(TEXT("unit_types.json"), TEXT("types"), 0, TEXT("visualShape"), DtaStr(TEXT("Pyramid")), { TEXT("unit_types.json"), TEXT("hero"), TEXT("Pyramid") }));
+	Cases.Add(DtaSet(TEXT("unit_types.json"), TEXT("types"), 0, TEXT("defeatFlag"), DtaStr(TEXT("story.boss_test")), { TEXT("unit_types.json"), TEXT("hero"), TEXT("defeatFlag") }));	// 敵でない種類に、倒すと立つ印（DEC-457）
+	Cases.Add(DtaSet(TEXT("items.json"), TEXT("items"), 0, TEXT("charmDaily"), MakeShared<FJsonValueBoolean>(true), { TEXT("items.json"), TEXT("charmDaily") }));	// 大技を持たない品に、1 日に 1 回（DEC-457）
 	Cases.Add(DtaSet(TEXT("people.json"), TEXT("people"), 0, TEXT("level"), DtaNum(-1), { TEXT("people.json"), TEXT("level") }));
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 0, TEXT("targetCount"), DtaNum(0), { TEXT("quests.json"), TEXT("q_first_hunt") }));
 	Cases.Add(DtaSet(TEXT("quests.json"), TEXT("quests"), 0, TEXT("rewardGold"), DtaNum(-1), { TEXT("quests.json"), TEXT("q_first_hunt") }));

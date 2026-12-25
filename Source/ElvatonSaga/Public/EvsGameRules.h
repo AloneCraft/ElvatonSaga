@@ -585,7 +585,13 @@ namespace EvsCharm
 	ELVATONSAGA_API float Damage(const FEvsItemDef& Item);
 	// 起点（主人公の足元）から、水平の距離が半径（m）以内の敵の単位ID を、近い順（同じなら ID 順）に集める。境目はふくむ。高さは見ない。
 	ELVATONSAGA_API TArray<int32> PickTargets(const FVector& Origin, float RadiusM, const TArray<EvsBall::FCandidate>& Candidates);
-	// 札の神官（DEC-298）：まもりふだを 1 枚も持っていなければ、マスターデータの最初の札を 1 枚足して true。
+	// 1 日に 1 回の札（CharmDaily。DEC-457）：使った日の印 charm.day.<品の ID>.<日> で数える。日は進行の DayIndex。
+	ELVATONSAGA_API bool UsedToday(const FEvsItemDef& Item, const TArray<FName>& Flags, int32 DayIndex);
+	// 今日使ったと書く。同じ品の古い日の印は消す（印は品ごとに 1 つ）。
+	ELVATONSAGA_API void MarkUsed(const FEvsItemDef& Item, TArray<FName>& Flags, int32 DayIndex);
+	// 使う札を選ぶ：今日まだ使っていない 1 日に 1 回の札、無ければ使うと減る札。どちらも無ければ nullptr。
+	ELVATONSAGA_API const FEvsItemDef* PickToUse(const TArray<const FEvsItemDef*>& OwnedCharms, const TArray<FName>& Flags, int32 DayIndex);
+	// 札の神官（DEC-298）：使うと減る札を 1 枚も持っていなければ、マスターデータの最初の札を 1 枚足して true（1 日に 1 回の札は数えず、渡さない）。
 	// 持っている（原作どおり持てるのは 1 枚ずつ）・札の品が無いときは何も変えずに false と理由。
 	ELVATONSAGA_API bool Grant(FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, FName& OutItem, FString& OutReason);
 }
@@ -1287,6 +1293,8 @@ namespace EvsChestSource
 	// 名前（Id）が前の宝箱と重なる宝箱、品が ItemIds に無い・中身の無い・個数が 1〜99 でない世界の宝箱は出さず、理由を OutSkipped に足す
 	// （開けた記録は名前で持つので、同じ名前の箱を 2 つ出さない）。
 	ELVATONSAGA_API void Resolve(const TArray<FEvsWorldChest>& WorldChests, const TArray<FEvsChestDef>& ScenarioChests, const FVector2D& ScenarioOrigin, const TSet<FName>& ItemIds, TArray<FEvsChestDef>& OutChests, TArray<FString>& OutSkipped);
+	// 開く印を確かめる（DEC-457）：その印を立てる敵（defeatFlag）がいない宝箱は、永遠に開かなくなるので、初めから開く箱に直して理由を OutWarnings に足す。
+	ELVATONSAGA_API void DropDeadOpenFlags(TArray<FEvsChestDef>& Chests, const TArray<FEvsUnitTypeDef>& UnitTypes, TArray<FString>& OutWarnings);
 }
 
 // ラゴンの影を封印の間に出すかどうか（手引き 01 の手順 4。DEC-365）。

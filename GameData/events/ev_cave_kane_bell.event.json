@@ -1,0 +1,10 @@
+{
+  "id": "ev_cave_kane_bell",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "cave_kane_bell"
+  },
+  "do": [
+    { "say": "l1", "text": "氷の奥に鐘がある。だれを呼ぶ鐘だったのだろう。" }
+  ]
+}

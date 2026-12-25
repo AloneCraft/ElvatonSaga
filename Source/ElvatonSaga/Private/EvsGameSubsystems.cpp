@@ -274,6 +274,10 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: %s の大技の被害（charmDamage）と半径（charmRadiusM）が正しくありません（被害があるなら半径も 0 より大きく）"), *Item.Id.ToString()));
 		}
+		if (Item.CharmDaily && (Item.Kind != EEvsItemKind::KeyItem || !EvsCharm::IsCharm(Item)))
+		{
+			OutErrors.Add(FString::Printf(TEXT("items.json: %s の 1 日に 1 回（charmDaily）は、大技の欄を持つたから（KeyItem）だけに書けます"), *Item.Id.ToString()));
+		}
 		if (!Item.GrantsTravel.IsNone() && !Spells.ContainsByPredicate([&Item](const FEvsSpellDef& S) { return S.Travel == Item.GrantsTravel; }))
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: %s の移動の魔法（grantsTravel）「%s」に当たる魔法が spells.json にありません"), *Item.Id.ToString(), *Item.GrantsTravel.ToString()));
@@ -302,8 +306,18 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		}
 	}
 	TSet<FName> TypeIds;
+	TSet<FName> DefeatFlags;
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
 	{
+		if (!Type.DefeatFlag.IsNone())
+		{
+			bool bSameFlag = false;
+			DefeatFlags.Add(Type.DefeatFlag, &bSameFlag);
+			if (bSameFlag || Type.Team != EEvsTeam::Enemy || !Type.DefeatFlag.ToString().StartsWith(TEXT("story.")))
+			{
+				OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の倒すと立つ印（defeatFlag）「%s」は、敵だけに、story. で始まる重ならない名前で書いてください"), *Type.Id.ToString(), *Type.DefeatFlag.ToString()));
+			}
+		}
 		bool bAlready = false;
 		TypeIds.Add(Type.Id, &bAlready);
 		if (Type.Id.IsNone() || bAlready)

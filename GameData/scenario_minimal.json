@@ -1880,6 +1880,61 @@
       },
       "town": "TWN-000805",
       "from": "story.dolf_mountain"
+    },
+    {
+      "id": "cave_tegata_wall",
+      "name": "手形の壁",
+      "location": {
+        "x": 10,
+        "y": 0
+      },
+      "dungeon": "tegata_cave",
+      "spot": "exit",
+      "look": "slab"
+    },
+    {
+      "id": "cave_fune_side",
+      "name": "古い船",
+      "location": {
+        "x": 8,
+        "y": 0
+      },
+      "dungeon": "fune_cave",
+      "spot": "exit",
+      "look": "ship"
+    },
+    {
+      "id": "cave_kane_bell",
+      "name": "凍った鐘",
+      "location": {
+        "x": 8,
+        "y": 0
+      },
+      "dungeon": "kane_cave",
+      "spot": "exit",
+      "look": "bell"
+    },
+    {
+      "id": "cave_hoshi_stone",
+      "name": "黒い星の石",
+      "location": {
+        "x": 8,
+        "y": 0
+      },
+      "dungeon": "hoshi_cave",
+      "spot": "exit",
+      "look": "starstone"
+    },
+    {
+      "id": "cave_hoshi_stele",
+      "name": "石碑",
+      "location": {
+        "x": 8,
+        "y": -8
+      },
+      "dungeon": "hoshi_cave",
+      "spot": "exit",
+      "look": "slab"
     }
   ],
   "dungeons": [

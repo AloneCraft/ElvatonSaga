@@ -254,14 +254,14 @@ bool EvsDialogue::ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<F
 		{
 			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の名前（話者）が空"), *Id));
 		}
-		static const TSet<FName> Looks = { TEXT("pin"), TEXT("well"), TEXT("gate"), TEXT("light"), TEXT("stairs"), TEXT("stars"), TEXT("wellclear"), TEXT("spot") };
+		static const TSet<FName> Looks = { TEXT("pin"), TEXT("well"), TEXT("gate"), TEXT("light"), TEXT("stairs"), TEXT("stars"), TEXT("wellclear"), TEXT("spot"), TEXT("slab"), TEXT("ship"), TEXT("bell"), TEXT("starstone") };
 		if (!Talker.Look.IsNone() && !Looks.Contains(Talker.Look))
 		{
-			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の見た目（look）「%s」は、空か pin・well・wellclear・gate・light・stairs・stars・spot にしてください"), *Id, *Talker.Look.ToString()));
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の見た目（look）「%s」は、空か pin・well・wellclear・gate・light・stairs・stars・spot・slab・ship・bell・starstone にしてください"), *Id, *Talker.Look.ToString()));
 		}
-		if (!Talker.Dungeon.IsEmpty() && (!Talker.Town.IsEmpty() || (Talker.Spot != TEXT("entrance") && Talker.Spot != TEXT("mid") && Talker.Spot != TEXT("far"))))
+		if (!Talker.Dungeon.IsEmpty() && (!Talker.Town.IsEmpty() || (Talker.Spot != TEXT("entrance") && Talker.Spot != TEXT("mid") && Talker.Spot != TEXT("far") && Talker.Spot != TEXT("exit"))))
 		{
-			OutErrors.Add(FString::Printf(TEXT("話せる人 %s はダンジョンの中に立つので、town を書かず、spot を entrance・mid・far のどれかにしてください"), *Id));
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s はダンジョンの中に立つので、town を書かず、spot を entrance・mid・far・exit のどれかにしてください"), *Id));
 		}
 	}
 	return OutErrors.Num() == Before;

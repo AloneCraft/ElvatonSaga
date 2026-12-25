@@ -1,0 +1,10 @@
+{
+  "id": "ev_cave_hoshi_stone",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "cave_hoshi_stone"
+  },
+  "do": [
+    { "say": "l1", "text": "まだ、かすかに温かい。" }
+  ]
+}

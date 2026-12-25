@@ -8,12 +8,16 @@
 #include "Engine/GameInstance.h"
 #include "EvsDungeon.h"
 #include "EvsDungeonGimmick.h"
+#include "EvsDungeonPlacement.h"
+#include "EvsEvents.h"
 #include "EvsDungeonActor.h"
 #include "EvsIceBridge.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
 #include "EvsWorldActors.h"
+#include "EvsWorldDoc.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -597,6 +601,158 @@ bool FEvsEwdIceBridgeTest::RunTest(const FString& Parameters)
 	Inventory->SetState(FEvsInventoryState());
 	Wrapper.ForwardErrorMessages(this);
 	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// 倒したら二度と出ない敵と、倒すまで開かない宝箱（DEC-412・457。星の落ちた穴の星の巨人）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdStarGiantTest, "Evs.Game.WorldDungeons.StarGiant", EwdFlags)
+bool FEvsEwdStarGiantTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる（世界情報つき）"), Wrapper.CreateTestWorld(EWorldType::Game)))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsMasterDataSubsystem* Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsInventorySubsystem* Inventory = World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+	UEvsProgressSubsystem* Progress = World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
+	if (!TestTrue(TEXT("ゲームの部品がそろう"), Info && Master && Inventory && Progress))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	const FName Flag(TEXT("story.boss_hoshi_cave")), StarCharm(TEXT("key_hoshi_no_mamorifuda"));
+	int32 GiantType = INDEX_NONE;
+	const FEvsUnitTypeDef* Giant = Master->Get().FindUnitType(TEXT("mon_boss_star_giant"), &GiantType);
+	if (!TestNotNull(TEXT("星の巨人がいる"), Giant))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	TestTrue(TEXT("星の巨人：体力 3000・攻撃 220・守り 220・経験値 255・お金 0（【仮】）"), Giant->Name == TEXT("星の巨人") && Giant->MaxHp == 3000.f && Giant->Attack == 220.f && Giant->Defense == 220.f
+		&& Giant->ExpReward == 255 && Giant->GoldReward == 0 && Giant->DefeatFlag == Flag);
+	Progress->SetFlags(TArray<FName>());
+	Inventory->SetState(FEvsInventoryState());
+	Info->WorldId = Master->Get().Scenario.WorldId;
+	FEvsTownAnchor Anchor;
+	Anchor.TownId = TEXT("EWD-TOWN");
+	Anchor.Name = TEXT("試験の町");
+	Anchor.RadiusM = 40.0;
+	Info->Towns.Add(Anchor);
+	Info->StartTownId = Anchor.TownId;
+	FEvsWorldDungeon Dungeon = EwdDungeon();
+	Dungeon.EnemyGroups[0].UnitType = TEXT("mon_boss_star_giant");
+	Dungeon.EnemyGroups[0].Count = 1;
+	Dungeon.Chests[0].Items[0].Item = StarCharm.ToString();
+	Dungeon.Chests[0].OpenFlag = Flag.ToString();
+	Info->Dungeons.Add(Dungeon);
+	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	AEvsChest* Chest = nullptr;
+	for (TActorIterator<AEvsChest> It(World); It; ++It)
+	{
+		if (It->GetChestId() == FName(*Dungeon.Chests[0].Id)) { Chest = *It; }
+	}
+	if (!TestTrue(TEXT("進行役・ユニット・宝箱がある"), GameMode && Units && Chest))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	FString Message;
+	TestTrue(TEXT("倒す前の箱は閉じている"), Chest->IsLocked() && Chest->GetLabel() == TEXT("宝箱（閉じている）"));
+	TestFalse(TEXT("倒す前の箱は開かない"), Chest->Interact(nullptr, Message));
+	TestTrue(TEXT("何も手に入らず、開けた印も付かない"), Inventory->GetCount(StarCharm) == 0 && !Chest->IsEmpty() && !Message.IsEmpty());
+
+	GameMode->RebuildUnitsFromState();
+	const int32 WithGiant = Units->GetAliveCount(EEvsTeam::Enemy);
+	GameMode->RebuildUnitsFromState();
+	TestEqual(TEXT("倒さずに読み込むと、星の巨人はまた出る"), Units->GetAliveCount(EEvsTeam::Enemy), WithGiant);
+
+	// ほかの敵を倒しても開かない。
+	FEvsUnitDeath Death;
+	Death.UnitId = 987654;
+	Death.Team = EEvsTeam::Enemy;
+	Master->Get().FindUnitType(TEXT("mon_001"), &Death.TypeIndex);
+	Units->OnUnitDied.Broadcast(Death);
+	TestTrue(TEXT("ほかの敵を倒しても、箱は閉じたまま"), Chest->IsLocked());
+	Death.TypeIndex = GiantType;
+	Units->OnUnitDied.Broadcast(Death);
+	TestTrue(TEXT("星の巨人を倒すと、印が立って箱が開くようになる"), Progress->HasFlag(Flag) && !Chest->IsLocked());
+	TestEqual(TEXT("倒しただけでは、札は手に入らない"), Inventory->GetCount(StarCharm), 0);
+	GameMode->RebuildUnitsFromState();
+	TestEqual(TEXT("倒したあとに読み込むと、星の巨人だけが出ない"), Units->GetAliveCount(EEvsTeam::Enemy), WithGiant - 1);
+	TestTrue(TEXT("読み込んだあとも、箱は開く"), !Chest->IsLocked() && Chest->Interact(nullptr, Message));
+	TestTrue(TEXT("星のまもりふだが 1 つ手に入り、箱は空になる"), Inventory->GetCount(StarCharm) == 1 && Chest->IsEmpty());
+
+	// 印を立てる敵がいない箱は、初めから開く箱に直して知らせる（永遠に開かない箱を作らない）。
+	FEvsChestDef Good, Dead;
+	Good.Id = TEXT("good");
+	Good.OpenFlag = Flag;
+	Dead.Id = TEXT("dead");
+	Dead.OpenFlag = TEXT("story.no_such_boss");
+	TArray<FEvsChestDef> Defs = { Good, Dead };
+	TArray<FString> Warnings;
+	EvsChestSource::DropDeadOpenFlags(Defs, Master->Get().UnitTypes, Warnings);
+	TestTrue(TEXT("立てる敵のいない開く印だけを外す"), Defs[0].OpenFlag == Flag && Defs[1].OpenFlag.IsNone() && Warnings.Num() == 1);
+
+	Progress->SetFlags(TArray<FName>());
+	Inventory->SetState(FEvsInventoryState());
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// 西と北西の洞窟の奥で調べる物（DEC-457。手引き 43 の 3 節）：W2 の洞窟の奥の部屋の床に立ち、宝箱・敵の群れと重ならず、決めた文が出る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdWestCaveThingsTest, "Evs.Game.WorldDungeons.WestCaveThings", EwdFlags)
+bool FEvsEwdWestCaveThingsTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	FEvsWorldDoc Doc;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors))
+		|| !TestTrue(TEXT("W2 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W2")), Doc, Errors)))
+	{
+		return false;
+	}
+	struct FThing { const TCHAR* Id; const TCHAR* Cave; const TCHAR* Line; };
+	const FThing Things[] = {
+		{ TEXT("cave_tegata_wall"), TEXT("tegata_cave"), TEXT("たくさんの手形がある。大きい手も、小さい手も、同じ高さに届こうとしている。") },
+		{ TEXT("cave_fune_side"), TEXT("fune_cave"), TEXT("刻み目が 23 ある。名前は、一つも無い。") },
+		{ TEXT("cave_kane_bell"), TEXT("kane_cave"), TEXT("氷の奥に鐘がある。だれを呼ぶ鐘だったのだろう。") },
+		{ TEXT("cave_hoshi_stone"), TEXT("hoshi_cave"), TEXT("まだ、かすかに温かい。") },
+		{ TEXT("cave_hoshi_stele"), TEXT("hoshi_cave"), TEXT("落ちた星を割り、札にした。空へ帰りたがる星が、札を持つ者のもとへ、仲間を呼ぶ。") },
+	};
+	for (const FThing& Thing : Things)
+	{
+		const FEvsTalkerDef* Def = Data.Scenario.Talkers.FindByPredicate([&Thing](const FEvsTalkerDef& T) { return T.Id == FName(Thing.Id); });
+		const FEvsWorldDungeon* Cave = Doc.Dungeons.Dungeons.FindByPredicate([&Thing](const FEvsWorldDungeon& D) { return D.Key == Thing.Cave; });
+		const FEvsEventDef* Event = Data.FindEvent(FName(Thing.Id), TEXT("talk"));
+		if (!TestTrue(FString(Thing.Id) + TEXT(" と、洞窟と、文がある"), Def && Cave && Event && Def->Dungeon == Thing.Cave && !Def->Look.IsNone()))
+		{
+			continue;
+		}
+		const TArray<FString> Lines = EvsEvent::SayTexts(Event->Do);
+		TestTrue(FString(Thing.Id) + TEXT(" の文は、決めたとおり"), Lines.Num() > 0 && Lines[0] == Thing.Line);
+		FVector2D BaseM;
+		if (!TestTrue(FString(Thing.Id) + TEXT(" の点が決まる"), EvsDungeonPlacement::TalkerSpot(Cave->Layout, Def->Spot, BaseM)))
+		{
+			continue;
+		}
+		const FVector2D At = BaseM + Def->Location;
+		const FIntPoint Cell = EvsDungeon::CellAtM(Cave->Layout, At);
+		TestTrue(FString(Thing.Id) + TEXT(" は、部屋の床に立つ"), EvsDungeon::CellAt(Cave->Layout, Cell.X, Cell.Y) == EvsDungeon::Room);
+		for (const FEvsWorldChest& Chest : Cave->Chests) { TestTrue(FString(Thing.Id) + TEXT(" は、宝箱と重ならない"), FVector2D::Distance(Chest.Center, At) >= 6.0); }
+		for (const FEvsWorldEnemyGroup& Group : Cave->EnemyGroups) { TestTrue(FString(Thing.Id) + TEXT(" は、敵の群れと重ならない"), FVector2D::Distance(Group.Center, At) >= 6.0); }
+	}
 	return true;
 }
 

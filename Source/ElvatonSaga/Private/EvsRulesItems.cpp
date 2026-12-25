@@ -694,12 +694,12 @@ FName EvsBall::ResolveSelected(FName Selected, const TArray<const FEvsItemDef*>&
 bool EvsCharm::Grant(FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, FName& OutItem, FString& OutReason)
 {
 	OutItem = NAME_None;
-	if (Owned(Inventory, Items).Num() > 0)
+	if (Owned(Inventory, Items).ContainsByPredicate([](const FEvsItemDef* Item) { return !Item->CharmDaily; }))
 	{
 		OutReason = TEXT("まもりふだは もう持っている。使ったら また来なさい");
 		return false;
 	}
-	const FEvsItemDef* Charm = Items.FindByPredicate([](const FEvsItemDef& Item) { return IsCharm(Item); });
+	const FEvsItemDef* Charm = Items.FindByPredicate([](const FEvsItemDef& Item) { return IsCharm(Item) && !Item.CharmDaily; });
 	if (!Charm || !EvsInventory::Add(Inventory, Charm->Id, 1))
 	{
 		OutReason = TEXT("いまは まもりふだを出せない");
@@ -745,6 +745,43 @@ bool EvsCharm::CanUse(const FEvsItemDef& Item, int32 CountOwned, bool bHeroAlive
 		return false;
 	}
 	return true;
+}
+
+namespace
+{
+	FString EvsCharmDayPrefix(const FEvsItemDef& Item)
+	{
+		return FString::Printf(TEXT("charm.day.%s."), *Item.Id.ToString());
+	}
+}
+
+bool EvsCharm::UsedToday(const FEvsItemDef& Item, const TArray<FName>& Flags, int32 DayIndex)
+{
+	return Item.CharmDaily && Flags.Contains(FName(*(EvsCharmDayPrefix(Item) + FString::FromInt(DayIndex))));
+}
+
+void EvsCharm::MarkUsed(const FEvsItemDef& Item, TArray<FName>& Flags, int32 DayIndex)
+{
+	const FString Prefix = EvsCharmDayPrefix(Item);
+	Flags.RemoveAll([&Prefix](const FName& Flag) { return Flag.ToString().StartsWith(Prefix); });
+	Flags.Add(FName(*(Prefix + FString::FromInt(DayIndex))));
+}
+
+const FEvsItemDef* EvsCharm::PickToUse(const TArray<const FEvsItemDef*>& OwnedCharms, const TArray<FName>& Flags, int32 DayIndex)
+{
+	const FEvsItemDef* Plain = nullptr;
+	for (const FEvsItemDef* Item : OwnedCharms)
+	{
+		if (Item->CharmDaily && !UsedToday(*Item, Flags, DayIndex))
+		{
+			return Item;
+		}
+		if (!Item->CharmDaily && !Plain)
+		{
+			Plain = Item;
+		}
+	}
+	return Plain;
 }
 
 float EvsCharm::Damage(const FEvsItemDef& Item)

@@ -71,6 +71,9 @@ public:
 	// 受け取った ItemId の行を、まだ受け取っていない形に戻す（氷の橋の人形が箱へ戻る。DEC-456）。ほかの行はそのまま。戻したら true。
 	bool PutBack(FName ItemId);
 	FName GetChestId() const { return Def.Id; }
+	// まだ開かない箱か（開く印が立っていない。DEC-457）。
+	bool IsLocked() const;
+	FName GetOpenFlag() const { return Def.OpenFlag; }
 
 protected:
 	virtual void BeginPlay() override;

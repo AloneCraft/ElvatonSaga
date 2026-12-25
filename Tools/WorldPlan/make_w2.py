@@ -124,7 +124,7 @@ for n in north['dungeons']:
     to = n.get('exitTo')
     dg['dungeons'].append({'id': new('DGN', n), 'key': n['key'], 'name': n['name'], 'kind': n['kind'], 'tier': n['tier'],
         'layout': {'id': n['key'], 'width': len(rows[0]), 'height': len(rows), 'cellM': CELL, 'originM': {'x': ox, 'y': oy}, 'seed': 0, 'generatorVersion': 1, 'rows': rows},
-        'chests': [{'id': new('CHS', c), 'center': at(c), 'items': c['items']} for c in n['chests']],
+        'chests': [{'id': new('CHS', c), 'center': at(c), 'items': c['items'], **({'openFlag': c['openFlag']} if 'openFlag' in c else {})} for c in n['chests']],
         'enemyGroups': [{'id': new('ENM', g), 'unitType': g['unitType'], 'count': g['count'], 'center': at(g), 'spreadM': 6} for g in n['enemyGroups']],
         'gimmicks': n['gimmicks'], 'bHasExitTo': bool(to), 'exitToX': to['x'] if to else 0, 'exitToY': to['y'] if to else 0})
     if n.get('twoWay'): dg['dungeons'][-1]['bExitTwoWay'] = True         # 両口（DEC-437）

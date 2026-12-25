@@ -1857,4 +1857,92 @@ bool FEvsGiGazeProofAcceptTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 星のまもりふだ（DEC-412・457。手引き 32 の手順 6）：無くならず、ゲームの 1 日に 1 回だけ使える大技の札。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiStarCharmAcceptTest, "Evs.Game.Item.Acceptance.StarCharm", EvsGiAcceptFlags)
+bool FEvsGiStarCharmAcceptTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	const FEvsItemDef* Star = Data.FindItem(TEXT("key_hoshi_no_mamorifuda"));
+	const FEvsItemDef* Plain = Data.FindItem(TEXT("key_mamorifuda"));
+	if (!TestTrue(TEXT("星のまもりふだと、まもりふだがある"), Star && Plain))
+	{
+		return false;
+	}
+	TestTrue(TEXT("星のまもりふだ：売れないたからで、大技は周り 8m に被害 500、1 日に 1 回"), Star->Name == TEXT("星のまもりふだ") && Star->Kind == EEvsItemKind::KeyItem && Star->Price == 0
+		&& Star->CharmDamage == 500.f && Star->CharmRadiusM == 8.f && Star->CharmDaily && EvsCharm::IsCharm(*Star));
+
+	// 使った日の数え方。印は品ごとに 1 つだけ残り、ほかの印は消さない。
+	TArray<FName> Flags = { FName(TEXT("story.boss_hoshi_cave")) };
+	TestFalse(TEXT("使う前は、今日まだ使っていない"), EvsCharm::UsedToday(*Star, Flags, 1));
+	EvsCharm::MarkUsed(*Star, Flags, 1);
+	TestTrue(TEXT("使った日は、もう使った"), EvsCharm::UsedToday(*Star, Flags, 1));
+	TestFalse(TEXT("次の日は、また使える"), EvsCharm::UsedToday(*Star, Flags, 2));
+	EvsCharm::MarkUsed(*Star, Flags, 12);
+	TestTrue(TEXT("12 日目に使ったあと、1 日目の印は消え、2 日目の印と取り違えない"), EvsCharm::UsedToday(*Star, Flags, 12) && !EvsCharm::UsedToday(*Star, Flags, 1) && !EvsCharm::UsedToday(*Star, Flags, 2));
+	TestTrue(TEXT("残る印は、ほかの印と、使った日の 1 つ"), Flags.Num() == 2 && Flags.Contains(FName(TEXT("story.boss_hoshi_cave"))));
+	TestFalse(TEXT("使うと減る札に、日の決まりは無い"), EvsCharm::UsedToday(*Plain, { FName(TEXT("charm.day.key_mamorifuda.12")) }, 12));
+
+	// 選び方：今日まだ使っていない星の札 → 使うと減る札 → 無し。
+	const TArray<const FEvsItemDef*> Both = { Plain, Star };
+	TestTrue(TEXT("両方あれば、星の札が先"), EvsCharm::PickToUse(Both, {}, 12) == Star);
+	TestTrue(TEXT("星の札を使った日は、使うと減る札"), EvsCharm::PickToUse(Both, Flags, 12) == Plain);
+	TestTrue(TEXT("次の日は、また星の札が先"), EvsCharm::PickToUse(Both, Flags, 13) == Star);
+	TestNull(TEXT("星の札だけなら、使った日は使える札が無い"), EvsCharm::PickToUse({ Star }, Flags, 12));
+
+	// 札の神官：星の札だけを持つ人にも、使うと減る札を 1 枚くれる。
+	FEvsInventoryState Bag;
+	EvsInventory::Add(Bag, Star->Id, 1);
+	FName Given;
+	FString Reason;
+	TestTrue(TEXT("星の札だけなら、神官がまもりふだをくれる"), EvsCharm::Grant(Bag, Data.Items, Given, Reason) && Given == Plain->Id);
+	TestFalse(TEXT("まもりふだを持っていれば、くれない"), EvsCharm::Grant(Bag, Data.Items, Given, Reason));
+	FEvsInventoryState Empty;
+	TestFalse(TEXT("神官は、星の札は渡さない"), EvsCharm::Grant(Empty, { *Star }, Given, Reason));
+
+	// ゲームの中：敵がいなければ使ったことにならない。当たれば札は残り、その日はもう使えず、日が変われば使える。
+	FGiRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	Rig.Progress->SetFlags(TArray<FName>());
+	Rig.Progress->DayIndex = 5;
+	Rig.Inventory->SetState(FEvsInventoryState());
+	Rig.Inventory->AddItem(Star->Id, 1);
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEvsPlayerCharacter* Hero = Rig.World->SpawnActor<AEvsPlayerCharacter>(AEvsPlayerCharacter::StaticClass(), Rig.Leader, FRotator::ZeroRotator, SpawnParams);
+	if (TestNotNull(TEXT("主人公"), Hero))
+	{
+		Rig.Tick(0.1f);
+		TestTrue(TEXT("主人公の人物がいる"), Rig.Units->GetLeaderUnitId() != 0);
+		const FName Today(TEXT("charm.day.key_hoshi_no_mamorifuda.5"));
+		FString Message;
+		TestFalse(TEXT("周りに敵がいなければ使えない"), Rig.GameMode->UseMamorifuda(Message));
+		TestFalse(TEXT("使えなかったときは、使ったことにならない"), Rig.Progress->HasFlag(Today));
+		int32 TypeIndex = INDEX_NONE;
+		Rig.Master->Get().FindUnitType(TEXT("mon_001"), &TypeIndex);
+		Rig.SpawnEnemy(TypeIndex, FVector(300.0, 0.0, 0.0), GiBigHp);
+		Rig.Tick(0.1f);
+		TestTrue(TEXT("敵がいれば使える"), Rig.GameMode->UseMamorifuda(Message));
+		TestTrue(TEXT("使っても札は減らず、残りの枚数を言わない"), Rig.Inventory->GetCount(Star->Id) == 1 && !Message.Contains(TEXT("残り")));
+		TestTrue(TEXT("使った日の印が付く（進行の印なので、保存に入る）"), Rig.Progress->HasFlag(Today));
+		TestFalse(TEXT("同じ日の 2 回目は使えない"), Rig.GameMode->UseMamorifuda(Message));
+		TestTrue(TEXT("もう使ったと分かる"), Message.Contains(TEXT("もう使った")));
+		Rig.Inventory->AddItem(Plain->Id, 1);
+		TestTrue(TEXT("星の札を使った日も、まもりふだは使えて 1 枚減る"), Rig.GameMode->UseMamorifuda(Message) && Rig.Inventory->GetCount(Plain->Id) == 0 && Rig.Inventory->GetCount(Star->Id) == 1);
+		Rig.Progress->DayIndex = 6;
+		TestTrue(TEXT("次の日は、星の札をまた使える"), Rig.GameMode->UseMamorifuda(Message));
+		TestTrue(TEXT("前の日の印は残らない"), !Rig.Progress->HasFlag(Today) && Rig.Inventory->GetCount(Star->Id) == 1);
+	}
+	Rig.Progress->SetFlags(TArray<FName>());
+	Rig.Inventory->SetState(FEvsInventoryState());
+	Rig.Close(*this);
+	return true;
+}
+
 #endif

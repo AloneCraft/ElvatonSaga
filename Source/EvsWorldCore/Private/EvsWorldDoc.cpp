@@ -89,6 +89,11 @@ namespace
 		{
 			Object->RemoveField(TEXT("bExitTwoWay"));
 		}
+		FString OpenFlagValue;
+		if (Object->TryGetStringField(TEXT("openFlag"), OpenFlagValue) && OpenFlagValue.IsEmpty())
+		{
+			Object->RemoveField(TEXT("openFlag"));	// 宝箱の開く印（DEC-457）
+		}
 		double TerracesValue = 0.0;
 		if (Object->TryGetNumberField(TEXT("terraces"), TerracesValue) && TerracesValue == 0.0)
 		{
@@ -862,6 +867,10 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		if (Chest.Items.Num() == 0)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の items が空です（1 行以上）"), *Chest.Id));
+		}
+		if (!Chest.OpenFlag.IsEmpty() && !Chest.OpenFlag.StartsWith(TEXT("story.")))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の openFlag は story. で始めます: %s"), *Chest.Id, *Chest.OpenFlag));
 		}
 		for (const FEvsWorldChestItem& Line : Chest.Items)
 		{

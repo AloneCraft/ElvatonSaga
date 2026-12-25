@@ -12352,8 +12352,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/05_貴重品/01_貴重品の分類.md",
-      "sha256": "438193d29b10cfa18fdcf8b039e8500fca9f2a67c666f14523687fd4ca7ced59",
-      "size_bytes": 4604
+      "sha256": "fab269917d7b8211fa0a9dcbe936d458f2e448e852f617a8f6614f7b581b5cdf",
+      "size_bytes": 4628
     },
     {
       "spec_id": "EVS-SPEC-000391",
@@ -12380,8 +12380,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/05_貴重品/02_保有状態と用途.md",
-      "sha256": "5344344ee52f14666d2dd6810c00b9456c25208f4902529e6f6c4a4fa239ec09",
-      "size_bytes": 4699
+      "sha256": "b369061cf9e17024021c5199a86ad5bed4772021ef0c20c9c14578eddc30aee3",
+      "size_bytes": 4738
     },
     {
       "spec_id": "EVS-SPEC-000392",
@@ -39988,8 +39988,8 @@
         "DEC-227"
       ],
       "path": "10_装備・アイテム/05_貴重品/04_たからの品（船・札・書・像・カギ・巻物）.md",
-      "sha256": "c9fa24c423ca57f2a6aff91cb81642e75b4ece4b7c778713350a770781e952ba",
-      "size_bytes": 7794
+      "sha256": "9a176d1b0ab6cda5b22053b1a701c99db7c048f9a8aca95a41d6e56b39214732",
+      "size_bytes": 7960
     },
     {
       "spec_id": "EVS-SPEC-001534",

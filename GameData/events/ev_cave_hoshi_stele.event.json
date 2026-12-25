@@ -1,0 +1,10 @@
+{
+  "id": "ev_cave_hoshi_stele",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "cave_hoshi_stele"
+  },
+  "do": [
+    { "say": "l1", "text": "落ちた星を割り、札にした。空へ帰りたがる星が、札を持つ者のもとへ、仲間を呼ぶ。" }
+  ]
+}

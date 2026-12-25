@@ -117,6 +117,29 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 			}
 		}
 	}
+	else if (Def.Look == TEXT("slab") || Def.Look == TEXT("ship") || Def.Look == TEXT("bell") || Def.Look == TEXT("starstone"))
+	{
+		// 洞窟の奥で調べる物（DEC-457）：石の板（手形の壁・石碑）・古い船・氷の中の鐘・黒い星の石。【暫定】専用の素材が来るまで、色を付けた単純な形で代わりにする。
+		struct FShape { const TCHAR* Path; FVector Size; FLinearColor Color; };
+		const FShape Shape = Def.Look == TEXT("slab") ? FShape{ TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(0.4, 2.4, 2.2), FLinearColor(0.32f, 0.29f, 0.25f) }
+			: Def.Look == TEXT("ship") ? FShape{ TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(2.4, 8.0, 1.6), FLinearColor(0.16f, 0.10f, 0.06f) }
+			: Def.Look == TEXT("bell") ? FShape{ TEXT("/Engine/BasicShapes/Cone.Cone"), FVector(1.8, 1.8, 2.2), FLinearColor(0.55f, 0.75f, 0.85f) }
+			: FShape{ TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(1.6, 1.6, 1.4), FLinearColor(0.02f, 0.02f, 0.03f) };
+		if (UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, Shape.Path))
+		{
+			Mesh->SetStaticMesh(Loaded);
+			Mesh->SetWorldScale3D(Shape.Size);
+		}
+		if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Shape.Color))
+		{
+			Mesh->SetMaterial(0, Material);
+		}
+		AddActorWorldOffset(FVector(0.0, 0.0, Shape.Size.Z * 50.0 - 90.0));	// 話せる人は地面 + 0.9m に置かれる。底を地面に合わせる
+		HomeLocation = GetActorLocation();
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
+		UE_LOG(LogTemp, Display, TEXT("【暫定】%s は、専用の素材が無いので単純な形で出しています"), *Def.Name);
+	}
 	else if (Def.Look == TEXT("well") || Def.Look == TEXT("wellclear"))
 	{
 		// 共同井戸（DEC-323）：石の井戸の縁と暗い水面。水面には、昼でも消えない星の点がある（脚本 5-2）。
@@ -442,12 +465,18 @@ void AEvsChest::RefreshVisual()
 	const TArray<int32> Taken = GetTaken();
 	const bool bEmpty = EvsChest::IsEmpty(EvsChest::Contents(Def), Taken);
 	const bool bTouched = bEmpty || Taken.ContainsByPredicate([](int32 N) { return N > 0; });
-	// 【暫定】見た目は色だけ：閉じた箱は赤茶、一部だけ受け取った箱は少し暗く、空の箱はもっと暗い。
-	const FLinearColor Color = bEmpty ? FLinearColor(0.12f, 0.08f, 0.05f) : (bTouched ? FLinearColor(0.30f, 0.12f, 0.05f) : FLinearColor(0.50f, 0.18f, 0.06f));	// 赤茶色（黄色の店と見分ける）
+	// 【暫定】見た目は色だけ：閉じた箱は赤茶、一部だけ受け取った箱は少し暗く、空の箱はもっと暗い。まだ開かない箱は暗い紫（DEC-457）。
+	const FLinearColor Color = IsLocked() ? FLinearColor(0.16f, 0.06f, 0.22f) : bEmpty ? FLinearColor(0.12f, 0.08f, 0.05f) : (bTouched ? FLinearColor(0.30f, 0.12f, 0.05f) : FLinearColor(0.50f, 0.18f, 0.06f));	// 赤茶色（黄色の店と見分ける）
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
 	}
+}
+
+bool AEvsChest::IsLocked() const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	return !Def.OpenFlag.IsNone() && !(Progress && Progress->HasFlag(Def.OpenFlag));
 }
 
 bool AEvsChest::PutBack(FName ItemId)
@@ -487,6 +516,10 @@ bool AEvsChest::PutBack(FName ItemId)
 
 FString AEvsChest::GetLabel() const
 {
+	if (IsLocked())
+	{
+		return TEXT("宝箱（閉じている）");
+	}
 	const TArray<int32> Taken = GetTaken();
 	if (EvsChest::IsEmpty(EvsChest::Contents(Def), Taken))
 	{
@@ -503,6 +536,11 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 	if (!Progress || !Inventory || !Master)
 	{
 		OutMessage = TEXT("いまは調べられません");
+		return false;
+	}
+	if (IsLocked())
+	{
+		OutMessage = TEXT("ふたが動かない。強い力で閉じられている。");	// 【仮】の文（DEC-457。手引き 36）
 		return false;
 	}
 	const TArray<FEvsChestEntry> Contents = EvsChest::Contents(Def);

@@ -272,9 +272,21 @@ bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
 		OutMessage = TEXT("いまは使えません");
 		return false;
 	}
-	// 持っている札のうち、マスターデータの順で最初の物。1 枚も無ければ、大技を持つ品の最初の物で理由を出す。
+	// 使う札は PickToUse で選ぶ（今日まだ使っていない星の札が先。DEC-457）。1 枚も無ければ、大技を持つ品の最初の物で理由を出す。
 	const TArray<const FEvsItemDef*> Owned = EvsCharm::Owned(Inventory->GetState(), Master->Get().Items);
-	const FEvsItemDef* Charm = Owned.Num() > 0 ? Owned[0] : nullptr;
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	TArray<FName> Flags;
+	if (Progress)
+	{
+		Progress->GetFlags(Flags);
+	}
+	const int32 Day = Progress ? Progress->DayIndex : 0;
+	const FEvsItemDef* Charm = EvsCharm::PickToUse(Owned, Flags, Day);
+	if (!Charm && Owned.Num() > 0)
+	{
+		OutMessage = FString::Printf(TEXT("たから：%sは きょうは もう使った"), *Owned[0]->Name);	// 【仮】の文
+		return false;
+	}
 	if (!Charm)
 	{
 		for (const FEvsItemDef& Item : Master->Get().Items)
@@ -320,7 +332,12 @@ bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
 			++Hit;
 		}
 	}
-	if (Hit == 0 || !Inventory->RemoveItem(Charm->Id, 1))
+	if (Hit > 0 && Charm->CharmDaily && Progress)
+	{
+		EvsCharm::MarkUsed(*Charm, Flags, Day);	// 無くならない代わりに、使った日を残す（保存される）
+		Progress->SetFlags(Flags);
+	}
+	if (Hit == 0 || (!Charm->CharmDaily && !Inventory->RemoveItem(Charm->Id, 1)))
 	{
 		OutMessage = FString::Printf(TEXT("たから：%s の大技が届く所（%.0fm）に敵がいない"), *Charm->Name, Charm->CharmRadiusM);
 		return false;
@@ -329,7 +346,11 @@ bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
 	{
 		Audio->RequestCue(TEXT("Spell"));
 	}
-	OutMessage = FString::Printf(TEXT("%s の大技！ 周りの敵 %d 体に %.0f の被害（残り %d 枚）"), *Charm->Name, Hit, Damage, Inventory->GetCount(Charm->Id));
+	OutMessage = FString::Printf(TEXT("%s の大技！ 周りの敵 %d 体に %.0f の被害"), *Charm->Name, Hit, Damage);
+	if (!Charm->CharmDaily)
+	{
+		OutMessage += FString::Printf(TEXT("（残り %d 枚）"), Inventory->GetCount(Charm->Id));
+	}
 	return true;
 }
 

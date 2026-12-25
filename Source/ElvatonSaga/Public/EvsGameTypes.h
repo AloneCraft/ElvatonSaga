@@ -54,6 +54,7 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() EEvsElement BallElement = EEvsElement::None;	// たま：属性（スレトのつめ＝火。敵のその属性の耐性の倍率が被害に掛かる。DEC-305）
 	UPROPERTY() float EvilMultiplier = 1.f;	// たま：邪悪の印のある敵への被害の倍率（ボアのたね 3。1 ならふつう。DEC-229）
 	UPROPERTY() float CharmDamage = 0.f;	// まもりふだ：戦闘のコマンド「たから」で使う大技の被害（【仮】。守りを引かない固定の被害。0 なら大技を持たない。DEC-229 の (14)）
+	UPROPERTY() bool CharmDaily = false;	// まもりふだ：使っても無くならず、ゲームの 1 日に 1 回だけ使える（星のまもりふだ。DEC-412・457）
 	UPROPERTY() float CharmRadiusM = 0.f;	// まもりふだ：大技が届く、主人公の周りの半径（m。【仮】）
 	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）
 	UPROPERTY() bool GazeProof = false;	// 防具：付けている人にデスゲイズの即死の目が効かない（せいなるマント。確率ではなく必ず防ぐ。分裂した目の弾は防がない）
@@ -200,6 +201,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() int32 PackMax = 0;				// 群れで出す数の上限（0 なら群れでない。イルガルーン 12）
 	UPROPERTY() float SpellStartM = 0.f;		// 魔法を唱え始める距離（0 なら制限なし。フレイア 6m）
 	UPROPERTY() int32 BookNo = 0;		// 図鑑の番号
+	UPROPERTY() FName DefeatFlag;		// 倒すと立つ進行の印。立ったら二度と出ない（星の巨人。DEC-457）。空ならふつうの敵
 	// 仮の見た目（DEC-178）。VisualShape が空なら、陣営の円柱やマネキンで描く。Cube・Sphere・Cylinder・Cone。
 	UPROPERTY() FString VisualShape;
 	UPROPERTY() FLinearColor VisualColor = FLinearColor::White;
@@ -367,6 +369,7 @@ struct ELVATONSAGA_API FEvsChestDef
 	UPROPERTY() FName Item;
 	UPROPERTY() int32 Count = 1;
 	UPROPERTY() TArray<FEvsChestEntry> Items;
+	UPROPERTY() FName OpenFlag;	// この印が立つまで開かない（DEC-457）。空なら初めから開く
 };
 
 // 町の施設（仕様書 12.02 店・12.04 宿・12.05 雇用）。【暫定】形だけ：近づいて調べると、決まった1つの操作をする。

@@ -758,7 +758,7 @@ bool FEvsChapterStageTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("見た目 pin は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
 	Pin.Look = TEXT("well");
 	TestTrue(TEXT("見た目 well（共同井戸）は通る"), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));
-	for (const TCHAR* Look : { TEXT("gate"), TEXT("light"), TEXT("stairs"), TEXT("spot") })
+	for (const TCHAR* Look : { TEXT("gate"), TEXT("light"), TEXT("stairs"), TEXT("spot"), TEXT("slab"), TEXT("ship"), TEXT("bell"), TEXT("starstone") })
 	{
 		Pin.Look = Look;
 		TestTrue(FString::Printf(TEXT("見た目 %s は通る"), Look), EvsDialogue::ValidateTalkers(Talkers, TalkerErrors));

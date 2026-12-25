@@ -646,6 +646,7 @@ void AEvsGameMode::SpawnEnemies()
 	TArray<EvsEnemySource::FPlacedGroup> Groups;
 	EnemySource = EvsEnemySource::Resolve(LevelEnemyGroups, Master->Get().Scenario.EnemyGroups, ScenarioOrigin, Groups);
 	EnemyGroupCount = Groups.Num();
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
 	UE_LOG(LogEvsGame, Display, TEXT("敵の群れの出どころ：%s（群れ %d）"), EvsEnemySource::SourceName(EnemySource), EnemyGroupCount);
 	for (const EvsEnemySource::FPlacedGroup& Group : Groups)
 	{
@@ -658,6 +659,10 @@ void AEvsGameMode::SpawnEnemies()
 				UE_LOG(LogEvsGame, Warning, TEXT("世界の文書の敵の群れの種類「%s」が unit_types.json にありません。この群れは出しません"), *Group.UnitType.ToString());
 			}
 			continue;
+		}
+		if (!Type->DefeatFlag.IsNone() && Progress && Progress->HasFlag(Type->DefeatFlag))
+		{
+			continue;	// 倒したら二度と出ない敵（星の巨人。DEC-457）
 		}
 		const int32 BehaviorIndex = FindBehaviorIndex(Type->Behavior);
 		// 群れで出す敵（イルガルーン：8〜12 体）は、場面に書いた数が群れの範囲に入らなければ、群れの数にする（仕様書 05.07.04）。
@@ -704,6 +709,7 @@ void AEvsGameMode::SpawnChests()
 	TArray<FEvsChestDef> Defs;
 	TArray<FString> Skipped;
 	EvsChestSource::Resolve(LevelChests, Master->Get().Scenario.Chests, ScenarioOrigin, ItemIds, Defs, Skipped);
+	EvsChestSource::DropDeadOpenFlags(Defs, Master->Get().UnitTypes, Skipped);
 	for (const FString& Reason : Skipped)
 	{
 		UE_LOG(LogEvsGame, Warning, TEXT("%s"), *Reason);
@@ -769,6 +775,31 @@ void AEvsGameMode::HandleUnitDied(const FEvsUnitDeath& Death)
 						Progress->SetFlag(Foe.Flag);
 						UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s を倒しました（印 %s）"), *Foe.Id.ToString(), *Foe.Flag.ToString());
 					}
+				}
+			}
+		}
+	}
+	// 倒したら二度と出ない敵（DEC-457）：印を立て、その印で開く宝箱の見た目を直して知らせる。
+	if (Death.Team == EEvsTeam::Enemy && Master && Progress && Master->Get().UnitTypes.IsValidIndex(Death.TypeIndex))
+	{
+		const FName Flag = Master->Get().UnitTypes[Death.TypeIndex].DefeatFlag;
+		if (!Flag.IsNone() && !Progress->HasFlag(Flag))
+		{
+			Progress->SetFlag(Flag);
+			bool bUnlocked = false;
+			for (AEvsChest* Chest : Chests)
+			{
+				if (Chest && Chest->GetOpenFlag() == Flag)
+				{
+					Chest->RefreshVisual();
+					bUnlocked = true;
+				}
+			}
+			if (bUnlocked)
+			{
+				if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+				{
+					Notice->Post(TEXT("奥で、宝箱のふたが動いた"));	// 【仮】の文（手引き 36）
 				}
 			}
 		}

@@ -360,6 +360,177 @@
      "item": ""
     }
    ]
+  },
+  {
+   "no": 1941,
+   "key": "tegata_cave",
+   "name": "手形の洞窟",
+   "kind": "cave",
+   "tier": 6,
+   "entrance": {"x": -88, "y": -3198},
+   "rows": [
+    "#################",
+    "#####...#########",
+    "#####.X.#########",
+    "#####...#########",
+    "######+##########",
+    "#####...#####...#",
+    "#####...+++++...#",
+    "#####...#####...#",
+    "######+##########",
+    "#####...#####...#",
+    "#####...+++++...#",
+    "#####...#####...#",
+    "######+##########",
+    "#####...#########",
+    "#####...#########",
+    "#####...#########",
+    "######E##########"
+   ],
+   "chests": [
+    {"no": 1942, "col": 15, "row": 9, "items": [{"item": "eq_mahou_fuudo", "count": 1}]},
+    {"no": 1943, "col": 15, "row": 5, "items": [{"item": "potion", "count": 4}]},
+    {"no": 1944, "col": 15, "row": 7, "items": [{"item": "ball_boa", "count": 2}]}
+   ],
+   "enemyGroups": [
+    {"no": 1945, "unitType": "mon_082", "count": 4, "col": 6, "row": 6},
+    {"no": 1946, "unitType": "mon_078", "count": 3, "col": 14, "row": 6},
+    {"no": 1947, "unitType": "mon_077", "count": 4, "col": 14, "row": 10}
+   ],
+   "gimmicks": [
+    {"id": "door1", "kind": "door", "col": 10, "row": 10, "target": "", "item": ""},
+    {"id": "rock1", "kind": "rock", "col": 6, "row": 10, "target": "", "item": ""},
+    {"id": "plate1", "kind": "plate", "col": 5, "row": 10, "target": "door1", "item": ""}
+   ]
+  },
+  {
+   "no": 1948,
+   "key": "fune_cave",
+   "name": "帰らぬ船の洞窟",
+   "kind": "cave",
+   "tier": 6,
+   "entrance": {"x": -2536, "y": -3288},
+   "rows": [
+    "#################",
+    "#########...#####",
+    "#########.X.#####",
+    "#########...#####",
+    "##########+######",
+    "#...#####...#####",
+    "#...+++++...#####",
+    "#...#####...#####",
+    "##########+######",
+    "#...#####...#####",
+    "#...+++++...#####",
+    "#...#####...#####",
+    "##########+######",
+    "#########...#####",
+    "#########...#####",
+    "#########...#####",
+    "##########E######"
+   ],
+   "chests": [
+    {"no": 1949, "col": 1, "row": 5, "items": [{"item": "tool_kagi", "count": 1}]},
+    {"no": 1950, "col": 1, "row": 9, "items": [{"item": "eq_mahou_manto", "count": 1}]},
+    {"no": 1951, "col": 1, "row": 11, "items": [{"item": "ball_boa", "count": 2}]},
+    {"no": 1952, "col": 9, "row": 5, "items": [{"item": "potion", "count": 4}]}
+   ],
+   "enemyGroups": [
+    {"no": 1953, "unitType": "mon_073", "count": 3, "col": 10, "row": 6},
+    {"no": 1954, "unitType": "mon_081", "count": 4, "col": 10, "row": 10},
+    {"no": 1955, "unitType": "mon_081", "count": 3, "col": 2, "row": 10}
+   ],
+   "gimmicks": [
+    {"id": "lock1", "kind": "lock", "col": 8, "row": 10, "target": "", "item": "tool_kagi"}
+   ]
+  },
+  {
+   "no": 1956,
+   "key": "kane_cave",
+   "name": "凍った鐘の洞窟",
+   "kind": "cave",
+   "tier": 6,
+   "entrance": {"x": 6191, "y": -2663},
+   "rows": [
+    "#################",
+    "#####...#########",
+    "#####.X.#########",
+    "#####...#########",
+    "######+##########",
+    "#####...#####...#",
+    "#####...+++++...#",
+    "#####...##+##...#",
+    "##########+######",
+    "#########...#####",
+    "#########...#####",
+    "#########...#####",
+    "##########+######",
+    "#...#####...#####",
+    "#...+++++...#####",
+    "#...#####...#####",
+    "##########E######"
+   ],
+   "chests": [
+    {"no": 1957, "col": 15, "row": 5, "items": [{"item": "eq_silver_mail", "count": 1}]},
+    {"no": 1958, "col": 15, "row": 7, "items": [{"item": "ball_kemuri", "count": 3}]},
+    {"no": 1959, "col": 1, "row": 13, "items": [{"item": "potion", "count": 4}]}
+   ],
+   "enemyGroups": [
+    {"no": 1960, "unitType": "mon_076", "count": 4, "col": 10, "row": 10},
+    {"no": 1961, "unitType": "mon_083", "count": 3, "col": 6, "row": 6},
+    {"no": 1962, "unitType": "mon_076", "count": 3, "col": 14, "row": 6}
+   ],
+   "gimmicks": [
+    {"id": "door1", "kind": "door", "col": 12, "row": 6, "target": "", "item": ""},
+    {"id": "switch1", "kind": "switch", "col": 2, "row": 14, "target": "door1", "item": ""}
+   ]
+  },
+  {
+   "no": 1963,
+   "key": "hoshi_cave",
+   "name": "星の落ちた穴",
+   "kind": "cave",
+   "tier": 6,
+   "entrance": {"x": 4192, "y": -5254},
+   "rows": [
+    "#################",
+    "#####...#####...#",
+    "#####...+++++.X.#",
+    "#####...#####...#",
+    "######+##########",
+    "#####...#####...#",
+    "#####...+++++...#",
+    "#####...#####...#",
+    "######+##########",
+    "#...#...#####...#",
+    "#...+...+++++...#",
+    "#...#...#####...#",
+    "######+##########",
+    "#####...#########",
+    "#####...#########",
+    "#####...#########",
+    "######E##########"
+   ],
+   "chests": [
+    {"no": 1964, "col": 1, "row": 9, "items": [{"item": "tool_kagi", "count": 1}]},
+    {"no": 1965, "col": 15, "row": 1, "items": [{"item": "key_hoshi_no_mamorifuda", "count": 1}], "openFlag": "story.boss_hoshi_cave"},
+    {"no": 1966, "col": 15, "row": 5, "items": [{"item": "potion", "count": 4}]},
+    {"no": 1967, "col": 15, "row": 7, "items": [{"item": "ball_boa", "count": 2}]}
+   ],
+   "enemyGroups": [
+    {"no": 1968, "unitType": "mon_079", "count": 4, "col": 14, "row": 10},
+    {"no": 1969, "unitType": "mon_084", "count": 4, "col": 14, "row": 6},
+    {"no": 1970, "unitType": "mon_079", "count": 3, "col": 6, "row": 2},
+    {"no": 1971, "unitType": "mon_boss_star_giant", "count": 1, "col": 14, "row": 3}
+   ],
+   "gimmicks": [
+    {"id": "lock1", "kind": "lock", "col": 10, "row": 10, "target": "", "item": "tool_kagi"},
+    {"id": "door1", "kind": "door", "col": 6, "row": 8, "target": "", "item": ""},
+    {"id": "switch1", "kind": "switch", "col": 15, "row": 10, "target": "door1", "item": ""},
+    {"id": "door2", "kind": "door", "col": 10, "row": 2, "target": "", "item": ""},
+    {"id": "rock1", "kind": "rock", "col": 6, "row": 6, "target": "", "item": ""},
+    {"id": "plate1", "kind": "plate", "col": 5, "row": 6, "target": "door2", "item": ""}
+   ]
   }
  ],
  "enemies": [

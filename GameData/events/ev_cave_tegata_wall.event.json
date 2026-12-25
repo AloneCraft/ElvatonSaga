@@ -1,0 +1,10 @@
+{
+  "id": "ev_cave_tegata_wall",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "cave_tegata_wall"
+  },
+  "do": [
+    { "say": "l1", "text": "たくさんの手形がある。大きい手も、小さい手も、同じ高さに届こうとしている。" }
+  ]
+}

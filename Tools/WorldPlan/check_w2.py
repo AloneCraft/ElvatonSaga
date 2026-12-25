@@ -27,6 +27,7 @@ ok(W['nextSerial'] > max(int(i.rsplit('-', 1)[1]) for i in ids if i.rsplit('-', 
 # ---- 品と敵の名前が実際にあるか
 text = lambda p: open(p, encoding='utf-8-sig').read()
 IT, UT = text('GameData/items.json'), text('GameData/unit_types.json')
+UTL = json.loads(UT)['types']
 for c in CH['chests'] + [c for d in DG['dungeons'] for c in d['chests']]:
     ok(c['items'], f'{c["id"]} が空')
     for l in c['items']: ok(f'"{l["item"]}"' in IT and 1 <= l['count'] <= 99, f'{c["id"]} の品 {l}')
@@ -137,7 +138,26 @@ for d in DG['dungeons']:
         door = {(g['col'], g['row']) for g in d['gimmicks'] if g['kind'] == 'door'}; sw = {(g['col'], g['row']) for g in d['gimmicks'] if g['kind'] == 'switch'}
         ok(all(cell(*p) == '+' for p in door) and all(cell(*p) in '.+' for p in sw), f'{d["key"]} の仕掛けのマス')
         n = next((n for n in north['dungeons'] if n['key'] == d['key']), None)      # 無ければ、W1 から写した坑道（DEC-454）。扉は横道だけなので、出口は開いたまま
-        if door: ok(sw <= reach(door) and not (n and set(ex) & reach(door)), f'{d["key"]} の扉とスイッチの関係')
+        # 解く：届くスイッチ・岩のある洞窟の板で扉を開け、手に入れたカギで鍵穴（隣に立てば開く）を開ける。ゲームの EvsDungeonGimmick::Solvable と同じ順（DEC-457）
+        G = d['gimmicks']; pos = lambda g: (g['col'], g['row']); shut = {g['id']: pos(g) for g in G if g['kind'] in ('door', 'lock')}; rock = any(g['kind'] == 'rock' for g in G); opened = []
+        at_ = lambda x: (int((x['center']['y'] - o['y']) // l['cellM']), int((o['x'] - x['center']['x']) // l['cellM']))
+        ok(all(cell(*pos(g)) == '+' for g in G if g['kind'] == 'lock') and all(cell(*pos(g)) == '.' for g in G if g['kind'] in ('rock', 'plate')), f'{d["key"]} の鍵穴・岩・板のマス')
+        while True:
+            s = reach(set(shut.values())); held = {i['item'] for c in d['chests'] if at_(c) in s for i in c['items']}
+            go = {g['target'] for g in G if (g['kind'] == 'switch' or g['kind'] == 'plate' and rock) and pos(g) in s} \
+                | {g['id'] for g in G if g['kind'] == 'lock' and g['item'] in held and any((g['col'] + a, g['row'] + b_) in s for a, b_ in ((0, 1), (0, -1), (1, 0), (-1, 0)))}
+            go &= set(shut)
+            if not go: break
+            for k in go: del shut[k]
+            opened.append(sorted(go))
+        if n: ok(not shut and set(ex) <= s, f'{d["key"]} の仕掛けが解けない：{sorted(shut)}')
+        if n and n['no'] in (1919, 1925): ok(not door or not set(ex) & reach(door), f'{d["key"]} の扉を開けずに奥へ行ける')     # 手形と鐘の洞窟は、扉が横道にある（手引き 43）
+        for g in G:     # 岩は、板の並びへ押せること：岩の両どなりの、板と反対の側に立てる
+            if g['kind'] == 'rock' and n:
+                p = next(pos(q) for q in G if q['kind'] == 'plate' and (q['col'] == g['col'] or q['row'] == g['row'])); dx_, dy_ = (p[0] > g['col']) - (p[0] < g['col']), (p[1] > g['row']) - (p[1] < g['row'])
+                ok(cell(g['col'] - dx_, g['row'] - dy_) in ('.', '+'), f'{d["key"]} の岩を押せない')
+        for c in d['chests']:
+            if 'openFlag' in c: ok(any(t.get('defeatFlag') == c['openFlag'] for g in d['enemyGroups'] for t in UTL if t['id'] == g['unitType']), f'{d["key"]} の {c["id"]} を開ける敵がいない')
         for x in d['chests'] + d['enemyGroups']:
             c = (int((x['center']['y'] - o['y']) // l['cellM']), int((o['x'] - x['center']['x']) // l['cellM'])); ok(cell(*c) == '.' and c not in sw, f'{d["key"]} の {x["id"]} が部屋の床でない')
         ok(all(cls(x, y) not in (SEA, LAKE) for x in range(int(b[0]) + 4, int(b[1]), 8) for y in range(int(b[2]) + 4, int(b[3]), 8)), f'{d["key"]} が水にかかる')
