@@ -343,6 +343,7 @@ namespace
 	const TCHAR* EvsEvCanReport = TEXT("can_report:");
 	const TCHAR* EvsEvCanOffer = TEXT("can_offer:");
 	const TCHAR* EvsEvRoom = TEXT("room:");
+	const TCHAR* EvsEvItem = TEXT("item:");
 }
 
 FString FEvsEventError::ToString() const
@@ -580,9 +581,9 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 						CheckQuest(C, FName(*Quest), TEXT("条件"));
 					}
 				}
-				else if (C.Cond.StartsWith(EvsEvRoom))
+				else if (C.Cond.StartsWith(EvsEvRoom) || C.Cond.StartsWith(EvsEvItem))
 				{
-					if (!Known.Items.Contains(FName(*C.Cond.RightChop(FCString::Strlen(EvsEvRoom)))))
+					if (!Known.Items.Contains(FName(*C.Cond.RightChop(C.Cond.Find(TEXT(":")) + 1))))
 					{
 						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」の品がありません"), *C.Cond));
 					}
@@ -621,7 +622,7 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				}
 				else if (!C.Cond.StartsWith(TEXT("event.")))
 				{
-					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・terrain.quicksand・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>・room:<品>）"), *C.Cond));
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・terrain.quicksand・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>・room:<品>・item:<品>）"), *C.Cond));
 				}
 				break;
 			}
@@ -940,6 +941,10 @@ bool EvsEvent::FRunner::Test(const FString& Cond, const FContext& Context) const
 	if (Cond.StartsWith(EvsEvRoom))
 	{
 		return Context.HasRoom && Context.HasRoom(FName(*Cond.RightChop(FCString::Strlen(EvsEvRoom))));
+	}
+	if (Cond.StartsWith(EvsEvItem))
+	{
+		return Context.HasItem && Context.HasItem(FName(*Cond.RightChop(FCString::Strlen(EvsEvItem))));
 	}
 	FName Chapter;
 	int32 Number = 0;

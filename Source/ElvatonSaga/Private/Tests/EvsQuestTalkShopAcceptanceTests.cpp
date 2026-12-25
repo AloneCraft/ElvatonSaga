@@ -989,8 +989,12 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	{
 		FString CurrentSpeaker, CurrentLine;
 		TestTrue(*FString::Printf(TEXT("%s に話せる"), *Def.Id.ToString()), Rig.GameMode->Talk(Def.Id, Speaker, Line));
-		TestEqual(*FString::Printf(TEXT("%s の話者は定義の名前"), *Def.Id.ToString()), Speaker, Def.Name);
-		TestTrue(*FString::Printf(TEXT("%s の会話が画面の表示と同じ（話者も本文も）"), *Def.Id.ToString()), Rig.GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentSpeaker == Def.Name && CurrentLine == Line);
+		// 主人公の台詞で始まる会話（山仕事の人に「山を下りてくれ」。DEC-443）だけは、主人公の名前。
+		const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk"));
+		const bool bHeroFirst = Event && Event->Do.Num() > 0 && Event->Do[0].Kind == EEvsEventCommand::Say && Event->Do[0].Who == EvsEvent::HeroSpeaker;
+		const FString Expect = bHeroFirst ? Rig.GameMode->GetHeroDisplayName() : Def.Name;
+		TestEqual(*FString::Printf(TEXT("%s の話者は定義の名前"), *Def.Id.ToString()), Speaker, Expect);
+		TestTrue(*FString::Printf(TEXT("%s の会話が画面の表示と同じ（話者も本文も）"), *Def.Id.ToString()), Rig.GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentSpeaker == Expect && CurrentLine == Line);
 		Rig.DeclineIfOffered();
 	}
 	{

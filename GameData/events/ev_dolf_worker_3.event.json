@@ -1,0 +1,12 @@
+{
+  "id": "ev_dolf_worker_3",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_worker_3"
+  },
+  "do": [
+    { "say": "l1", "who": "hero", "text": "山を下りてくれ。ここは、危なくなる" },
+    { "say": "l2", "text": "静かすぎると思っていたんだ。すぐ下りる" },
+    { "flag": "story.dolf_down_3" }
+  ]
+}

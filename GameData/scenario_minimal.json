@@ -1572,6 +1572,98 @@
       },
       "town": "TWN-000008",
       "from": "chapter:ch08.4"
+    },
+    {
+      "id": "dolf_stone",
+      "name": "星の石碑",
+      "location": {
+        "x": 20.6,
+        "y": 268.4
+      },
+      "town": "TWN-000037",
+      "look": "spot"
+    },
+    {
+      "id": "dolf_elder",
+      "name": "ネヴァの老人",
+      "location": {
+        "x": 8.6,
+        "y": 70.4
+      },
+      "town": "TWN-000037"
+    },
+    {
+      "id": "dolf_worker_1",
+      "name": "山仕事の人",
+      "location": {
+        "x": 140.6,
+        "y": 340.4
+      },
+      "town": "TWN-000037",
+      "from": "chapter:ch08.4",
+      "until": "story.dolf_down_1"
+    },
+    {
+      "id": "dolf_worker_2",
+      "name": "山仕事の人",
+      "location": {
+        "x": 178.6,
+        "y": 376.4
+      },
+      "town": "TWN-000037",
+      "from": "chapter:ch08.4",
+      "until": "story.dolf_down_2"
+    },
+    {
+      "id": "dolf_worker_3",
+      "name": "山仕事の人",
+      "location": {
+        "x": 235.6,
+        "y": 420.4
+      },
+      "town": "TWN-000037",
+      "from": "chapter:ch08.4",
+      "until": "story.dolf_down_3"
+    },
+    {
+      "id": "dolf_foot_1",
+      "name": "山仕事の人",
+      "location": {
+        "x": 50.6,
+        "y": 230.4
+      },
+      "town": "TWN-000037",
+      "from": "story.dolf_down_1"
+    },
+    {
+      "id": "dolf_foot_2",
+      "name": "山仕事の人",
+      "location": {
+        "x": 54.6,
+        "y": 224.4
+      },
+      "town": "TWN-000037",
+      "from": "story.dolf_down_2"
+    },
+    {
+      "id": "dolf_foot_3",
+      "name": "山仕事の人",
+      "location": {
+        "x": 48.6,
+        "y": 218.4
+      },
+      "town": "TWN-000037",
+      "from": "story.dolf_down_3"
+    },
+    {
+      "id": "dolf_port",
+      "name": "ドルフの人",
+      "location": {
+        "x": 8,
+        "y": 8
+      },
+      "town": "TWN-000805",
+      "from": "story.dolf_mountain"
     }
   ],
   "dungeons": [

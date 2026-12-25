@@ -34,11 +34,17 @@
       "connectionId": "CON-001067",
       "angleDeg": -174.81,
       "angleFixed": false
+    },
+    {
+      "id": "GAT-002004",
+      "connectionId": "CON-002003",
+      "angleDeg": 78.530000000000001,
+      "angleFixed": false
     }
   ],
   "streets": [
     {
-      "id": "STR-001070",
+      "id": "STR-002006",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -58,7 +64,7 @@
       "gateId": "GAT-000650"
     },
     {
-      "id": "STR-001071",
+      "id": "STR-002007",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -78,7 +84,7 @@
       "gateId": "GAT-000810"
     },
     {
-      "id": "STR-001072",
+      "id": "STR-002008",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -96,28 +102,29 @@
         }
       ],
       "gateId": "GAT-001068"
+    },
+    {
+      "id": "STR-002009",
+      "kind": "main",
+      "widthM": 8,
+      "points": [
+        {
+          "x": 2.7839999999999998,
+          "y": 13.720000000000001
+        },
+        {
+          "x": 10.446999999999999,
+          "y": 45.838000000000001
+        },
+        {
+          "x": 15.907999999999999,
+          "y": 78.402000000000001
+        }
+      ],
+      "gateId": "GAT-002004"
     }
   ],
   "buildings": [
-    {
-      "id": "BLD-000659",
-      "name": "",
-      "type": "Shop",
-      "placement": "Auto",
-      "localPos":
-      {
-        "x": -1.427,
-        "y": 19.949000000000002
-      },
-      "localYawDeg": -85.909999999999997,
-      "streetId": "",
-      "worldPos":
-      {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
     {
       "id": "BLD-000666",
       "name": "",
@@ -281,7 +288,26 @@
         "y": 6.6980000000000004
       },
       "localYawDeg": -99.780000000000001,
-      "streetId": "STR-001071",
+      "streetId": "",
+      "worldPos":
+      {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-002010",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos":
+      {
+        "x": -9.5850000000000009,
+        "y": 17.553999999999998
+      },
+      "localYawDeg": -61.359999999999999,
+      "streetId": "",
       "worldPos":
       {
         "x": 0,

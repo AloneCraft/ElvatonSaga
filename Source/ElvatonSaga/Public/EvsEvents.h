@@ -71,7 +71,7 @@ namespace EvsEvent
 		TMap<FName, FName> QuestTargets;	// 話すクエスト → 相手（相手のイベントは、can_report で「届いた」を見分けられる）
 		TMap<FName, int32> Chapters;		// 章 → 手順の数（条件 chapter:<章>.<番号> を確かめる）
 		TSet<FName> StoryFlags;				// イベントのほかに立つ物語の印（章の筋の手順の印。DEC-320）
-		TSet<FName> Items;					// 品（命令 additem と条件 room:<品> を確かめる）
+		TSet<FName> Items;					// 品（命令 additem と条件 room:<品>・item:<品> を確かめる）
 		TSet<FName> TownTalkers;			// 町を持つ話せる人（カメラの命令は、相手の町の中心を基準にする。DEC-323）
 	};
 	// 全部のイベントを一緒に確かめる（中身と指す先）：ID の重なり・同じ人に話しかけのイベントが二つ・台詞の ID の重なり・空の本文・
@@ -118,6 +118,7 @@ namespace EvsEvent
 		TFunction<bool(FName, FString&)> Offer;		// 依頼の画面を開く。窓に出す文（題と説明）を返す
 		TFunction<bool(FName, int32)> AtChapter;	// 章の手順まで来ているか（条件 chapter:<章>.<番号>。DEC-318）
 		TFunction<bool(FName)> HasRoom;				// その品をもう 1 つ持てるか（条件 room:<品>）
+		TFunction<bool(FName)> HasItem;				// その品を 1 つ以上持っているか（条件 item:<品>。DEC-443）
 		TFunction<void(FName)> AddItem;				// その品を 1 つ持ち物へ入れる
 		TFunction<void(FName)> Warp;				// イベントが終わったら、主人公をこの話せる人のそばへ移す（DEC-321）
 		TFunction<void(const FString&)> Camera;		// 次の台詞から、カメラを地点へ移す（"x,y" か "hero"。DEC-323）

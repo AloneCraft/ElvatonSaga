@@ -88,13 +88,16 @@ for c in R['connections']:
     if q and c['fromTown'] in town: f = town[c['fromTown']]; ok(math.dist((q['x'], q['y']), (f['center']['x'], f['center']['y'])) > f['radiusM'] and max(abs(q['x']), abs(q['y'])) <= HALF, f'{c["id"]} の終わりの点')
     ok(len(c['waypoints']) <= (256 if c.get('trail') else 8), f'{c["id"]} の折れ点が多い')
 gate = lambda t, a: (t['center']['x'] + t['radiusM'] * math.cos(math.radians(a)), t['center']['y'] + t['radiusM'] * math.sin(math.radians(a)))
+CUT = [(p['widthM'] / 2, [(v['x'], v['y']) for v in p['points']]) for p in SK.get('passes', [])]
+cut = lambda q: any(psd(q, *e) <= h for h, l in CUT for e in zip(l, l[1:]))        # 峠・割れ目の床の上は、高い山の分類でも平らに削ってある（DEC-440・443）
 def walk(name, pts, sides):                 # 6m ごとに、中心と両脇 5m を見る
     total = high = 0
     for a, b in zip(pts, pts[1:]):
         n = max(1, int(math.dist(a, b) / 6)); total += math.dist(a, b); s = (-(b[1] - a[1]) / math.dist(a, b), (b[0] - a[0]) / math.dist(a, b))
         for i in range(n + 1):
             p = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
-            for o in sides: ok(cls(p[0] + s[0] * o, p[1] + s[1] * o) not in (SEA, LAKE, PEAK), f'{name} が水か高い山を踏む {tuple(round(v) for v in p)}')
+            for o in sides:
+                q = (p[0] + s[0] * o, p[1] + s[1] * o); ok(cls(*q) not in ((SEA, LAKE) if cut(q) else (SEA, LAKE, PEAK)), f'{name} が水か高い山を踏む {tuple(round(v) for v in p)}')
             high += cls(*p) == MOUNT
             for r in SK['rivers']:
                 q = [(v['x'], v['y']) for v in r['points']]

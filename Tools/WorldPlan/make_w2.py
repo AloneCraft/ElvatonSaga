@@ -17,7 +17,8 @@ def shift(o):
         return o
     if isinstance(o, list): return [shift(v) for v in o]
     return o
-w = load(f'{SRC}/world.json'); serial = w['nextSerial']
+w = load(f'{SRC}/world.json')
+serial = 1883                 # 北の番号の始まり。W1 の番号が進んでもずらさない（北は 1883〜2000。W1 はその後、2001 から使っている。DEC-443）
 for n in ('sketch', 'chests', 'enemies', 'dungeons', 'protect'): save(f'{DST}/{n}.json', shift(load(f'{SRC}/{n}.json')))
 r = load(f'{SRC}/roads.json')
 for c in r['connections']:
@@ -91,7 +92,7 @@ def new(prefix, o):                          # 番号は w2_north.json の no。
     used.add(o['no']); return f'{prefix}-{o["no"]:06d}'
 bare = lambda o: {k: v for k, v in o.items() if k != 'no'}
 for f in north['fords']: next(v for v in sk['rivers'] if v['name'] == f['river']).setdefault('fords', []).append({k: v for k, v in f.items() if k != 'river'})   # 浅瀬（DEC-440）
-sk['passes'] = [{'id': new('PAS', p), **bare(p)} for p in north['passes']]                                                                               # 峠（DEC-440）
+sk['passes'] = sk.get('passes', []) + [{'id': new('PAS', p), **bare(p)} for p in north['passes']]                                                             # 峠（DEC-440）
 save(f'{DST}/sketch.json', sk)
 num = lambda v: int(v) if v == int(v) else v
 names = {load(p)['name']: load(p)['id'] for p in glob.glob(f'{SRC}/towns/*.json')}
@@ -128,9 +129,9 @@ for n in north['dungeons']:
         'gimmicks': n['gimmicks'], 'bHasExitTo': bool(to), 'exitToX': to['x'] if to else 0, 'exitToY': to['y'] if to else 0})
     if n.get('twoWay'): dg['dungeons'][-1]['bExitTwoWay'] = True         # 両口（DEC-437）
 save(f'{DST}/enemies.json', e); save(f'{DST}/chests.json', ch); save(f'{DST}/dungeons.json', dg)
-serial = max(used) + 1
+assert max(used) <= 2000, '北の番号が 2000 を越えた。2001 からは W1 が使う'
 print('峠', len(sk['passes']), '・浅瀬', len(north['fords']))
-w.update(worldId='W2', name='W2', sizeM=16128, nextSerial=serial); save(f'{DST}/world.json', w)
+w.update(worldId='W2', name='W2', sizeM=16128, nextSerial=max(w['nextSerial'], max(used) + 1)); save(f'{DST}/world.json', w)
 # ゲームは表をゆがめて読む。起伏のノイズの原点を W1 の中心に合わせると、南は W1 と同じ地形になる（DEC-439）。
 # 北は、そのまま書くと海岸や山が最大 200m ずれるので、ゆがみを打ち消した表を書く（DEC-438）。南との境から 400m は、つなぎ目がずれないよう弱める。
 info = load(f'{DST}/terrain.json'); info['noiseOriginM'] = {'x': DX, 'y': DY}; save(f'{DST}/terrain.json', info)

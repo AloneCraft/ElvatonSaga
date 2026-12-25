@@ -650,7 +650,7 @@ void SEvsEventPanel::RefreshDetails()
 		Field(TEXT("移す先の人"), MakePicker(Names(Model.GetTalkers()), C->Name.ToString(), [Commit](const FString& V) { Commit(EEvsEvField::Name, V); }));
 		break;
 	case EEvsEventCommand::AddItem:
-		Note(TEXT("品を渡す：品の ID（items.json）を書きます。持てないときのために、条件 room:<品> で先に分けておきます。"));
+		Note(TEXT("品を渡す：品の ID（items.json）を書きます。持てないときのために、条件 room:<品> で先に分けておきます（持っているかは item:<品>）。"));
 		TextField(TEXT("品の ID"), EEvsEvField::Name, C->Name.ToString(), false);
 		break;
 	case EEvsEventCommand::Camera:

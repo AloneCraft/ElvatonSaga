@@ -1,0 +1,10 @@
+{
+  "id": "ev_dolf_stone",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_stone"
+  },
+  "do": [
+    { "say": "l1", "text": "星の印が　きざまれている" }
+  ]
+}

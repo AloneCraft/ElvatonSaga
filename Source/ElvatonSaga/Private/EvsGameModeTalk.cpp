@@ -60,6 +60,11 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 		const UEvsInventorySubsystem* Inventory = Self.IsValid() ? GetGameSubsystem<UEvsInventorySubsystem>(Self.Get()) : nullptr;
 		return Inventory && EvsInventory::HasRoom(Inventory->GetState(), ItemId, 1);
 	};
+	Context.HasItem = [Self](FName ItemId)
+	{
+		const UEvsInventorySubsystem* Inventory = Self.IsValid() ? GetGameSubsystem<UEvsInventorySubsystem>(Self.Get()) : nullptr;
+		return Inventory && EvsInventory::GetCount(Inventory->GetState(), ItemId) > 0;
+	};
 	Context.AddItem = [Self](FName ItemId)
 	{
 		UEvsInventorySubsystem* Inventory = Self.IsValid() ? GetGameSubsystem<UEvsInventorySubsystem>(Self.Get()) : nullptr;

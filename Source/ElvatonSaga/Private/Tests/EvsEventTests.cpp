@@ -358,6 +358,30 @@ bool FEvsEventAddItemTest::RunTest(const FString& Parameters)
 	Errors.Reset();
 	const FString Json = EvsEvent::ToJson(Good);
 	TestTrue(TEXT("書き出して読み直しても同じ文"), EvsEvent::Parse(Json, TEXT("ev_i.event.json"), Again, Errors) && EvsEvent::ToJson(Again) == Json);
+
+	// 持っているかの条件（item:<品>。DEC-443）。
+	auto LoadHave = [this](const TCHAR* Item)
+	{
+		FEvsEventDef Event;
+		TArray<FEvsEventError> ParseErrors;
+		EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"ev_i\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ { \"if\": \"item:%s\", \"then\": [ { \"say\": \"l1\", \"text\": \"持っている\" } ], \"else\": [ { \"say\": \"l2\", \"text\": \"持っていない\" } ] } ] }"), Item),
+			TEXT("ev_i.event.json"), Event, ParseErrors);
+		TestEqual(TEXT("item: の条件を読める"), ParseErrors.Num(), 0);
+		return Event;
+	};
+	Errors.Reset();
+	TestTrue(TEXT("item: の品があれば通る"), EvsEvent::Validate({ LoadHave(TEXT("herb")) }, Known, Errors));
+	TestFalse(TEXT("item: の品が無ければ誤り"), EvsEvent::Validate({ LoadHave(TEXT("no_such")) }, Known, Errors));
+	for (const bool bHave : { true, false })
+	{
+		EvsEvent::FContext Context;
+		Context.HasItem = [bHave](FName Item) { return bHave && Item == FName(TEXT("herb")); };
+		EvsEvent::FRunner Runner;
+		FName Who;
+		FString Text;
+		Runner.Start(LoadHave(TEXT("herb")), Context, Who, Text);
+		TestEqual(TEXT("持っているかで台詞が分かれる"), Text, FString(bHave ? TEXT("持っている") : TEXT("持っていない")));
+	}
 	return true;
 }
 

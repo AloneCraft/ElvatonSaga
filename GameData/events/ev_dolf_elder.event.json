@@ -1,0 +1,28 @@
+{
+  "id": "ev_dolf_elder",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_elder"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.dolf_mountain", "do": [
+          { "say": "l1", "text": "ほんとうに、降ったねえ。……みんな、下りていて、よかった" }
+        ] },
+        { "when": "item:key_mamorifuda", "do": [
+          { "say": "l2", "text": "札をかざせば、星が降ると言うがね" }
+        ] },
+        { "when": "chapter:ch08.4", "do": [
+          { "say": "l3", "text": "札をかざせば、星が降ると言うがね" },
+          { "say": "l4", "text": "持っておいき。うちの棚で、三代ほこりをかぶっていた" },
+          { "say": "l5", "text": "まもりふだを　受け取った。" },
+          { "additem": "key_mamorifuda" }
+        ] },
+        { "else": [
+          { "say": "l6", "text": "札をかざせば、星が降ると言うがね" }
+        ] }
+      ]
+    }
+  ]
+}

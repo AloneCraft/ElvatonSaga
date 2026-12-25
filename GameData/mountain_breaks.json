@@ -3,6 +3,8 @@
     {
       "id": "dolf",
       "world": "W1",
+      "talker": "dolf_stone",
+      "polygon": [ { "x": -2150, "y": -2540 }, { "x": -2150, "y": -2420 }, { "x": -2250, "y": -2420 }, { "x": -2250, "y": -2540 } ],
       "useRadiusM": 3,
       "from": "chapter:ch08.4",
       "needFlags": [

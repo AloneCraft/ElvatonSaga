@@ -1,0 +1,10 @@
+{
+  "id": "ev_dolf_port",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_port"
+  },
+  "do": [
+    { "say": "l1", "text": "道ができた！　けがをした者は、いないよ" }
+  ]
+}

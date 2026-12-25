@@ -1,7 +1,8 @@
 // 塞ぐ山を、品を使って崩す仕組みの試験（ドルフの山崩し。DEC-406〜408・441・442。手引き 38）。
 // 確かめるのは外から見える結果：表の断り方、崩れるまで入れないこと、石碑の前で条件がそろったときだけ札が 1 枚減って山が開き台詞が出ること、
-// 断るときは札も印も変わらないこと、印を消すと閉じ、戻すと開くこと（はじめから・読み込み）、見た目の部品が入れ替わること。
+// 断るときは札も印も変わらないこと、世界のデータで、崩すまでドルフへ歩いて行けないこと、印を消すと閉じ、戻すと開くこと（はじめから・読み込み）、見た目の部品が入れ替わること。
 #include "Misc/AutomationTest.h"
+#include "Async/ParallelFor.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -13,6 +14,8 @@
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsWorldDoc.h"
+#include "EvsWorldGen.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -120,7 +123,7 @@ bool FEvsMountainBreakValidateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 実際の表。場所はあとで足すので、あるかどうかは決めつけない。
+// 実際の表と、山にいる人・石碑・台本。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMountainBreakDataTest, "Evs.Game.MountainBreak.Data", EvsMountainBreakTest::Flags)
 bool FEvsMountainBreakDataTest::RunTest(const FString& Parameters)
 {
@@ -145,6 +148,141 @@ bool FEvsMountainBreakDataTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("第 8 章を終えると使える"), EvsChapter::IsPresent(Data.Chapters, TEXT("ch08"), 3, Dolf->From, FString()));
 	TestTrue(TEXT("崩したあとの台詞がある"), Dolf->Scene.Num() > 0);
 	TestFalse(TEXT("山の表に誤りが無い"), Data.EventErrors.ContainsByPredicate([](const FEvsEventError& E) { return E.File.Contains(TEXT("mountain_breaks.json")); }));
+	TestTrue(TEXT("場所がある（DEC-443）"), Dolf->HasPlace() && Dolf->World == TEXT("W1"));
+	// 山の上の人は、頼むと印が立っていなくなり、同じ印でふもとに現れる。
+	for (int32 Number = 1; Number <= 3; ++Number)
+	{
+		const FString Flag = FString::Printf(TEXT("story.dolf_down_%d"), Number);
+		const FName UpId(*FString::Printf(TEXT("dolf_worker_%d"), Number)), FootId(*FString::Printf(TEXT("dolf_foot_%d"), Number));
+		const FEvsTalkerDef* Up = Data.Scenario.Talkers.FindByPredicate([UpId](const FEvsTalkerDef& T) { return T.Id == UpId; });
+		const FEvsTalkerDef* Foot = Data.Scenario.Talkers.FindByPredicate([FootId](const FEvsTalkerDef& T) { return T.Id == FootId; });
+		TestTrue(UpId.ToString() + TEXT(" は、第 8 章のあと、頼むまで山にいる"), Up && Up->From == Dolf->From && Up->Until == Flag);
+		TestTrue(FootId.ToString() + TEXT(" は、頼んだあと、ふもとにいる"), Foot && Foot->From == Flag && Foot->Until.IsEmpty());
+		TArray<FName> Set;
+		if (const FEvsEventDef* Event = Data.FindEvent(UpId, TEXT("talk")))
+		{
+			EvsEvent::CollectFlags(*Event, Set);
+		}
+		TestTrue(UpId.ToString() + TEXT(" と話すと、下ろした印が立つ"), Set.Contains(FName(*Flag)));
+	}
+	return true;
+}
+
+// 世界のデータで：崩すまで、ネヴァからドルフへ歩いて行けない（60 度の坂を登れるとしても）。崩すと、30 度以下の坂だけで行ける。
+// 山にいる人・石碑・老人には、崩す前に、30 度以下の坂だけで会いに行ける。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMountainBreakWorldRouteTest, "Evs.Game.MountainBreak.WorldRoute", EvsMountainBreakTest::Flags)
+bool FEvsMountainBreakWorldRouteTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	FEvsWorldDoc Doc;
+	if (!TestTrue(TEXT("実際のマスターデータが読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	const FEvsMountainBreakDef* Dolf = Data.MountainBreaks.Breaks.FindByPredicate([](const FEvsMountainBreakDef& D) { return D.Id == FName(TEXT("dolf")); });
+	if (!TestTrue(TEXT("ドルフの山に場所がある"), Dolf && Dolf->HasPlace()) ||
+		!TestTrue(TEXT("世界を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / Dolf->World), Doc, Errors)))
+	{
+		return false;
+	}
+	const FEvsTownDef* NevaTown = Doc.FindTown(TEXT("TWN-000037"));
+	const FEvsTownDef* DolfTown = Doc.FindTown(TEXT("TWN-000805"));
+	if (!TestTrue(TEXT("ネヴァとドルフがある"), NevaTown && DolfTown))
+	{
+		return false;
+	}
+	const FVector2D Neva = NevaTown->Center, Harbor = DolfTown->Center;
+	FEvsMountainRegion Region;
+	Region.Id = TEXT("dolf");
+	for (const FEvsFootingPoint& Point : Dolf->Polygon)
+	{
+		Region.PolygonM.Add(FVector2D(Point.X, Point.Y));
+	}
+	UEvsGroundSubsystem* Ground = NewObject<UEvsGroundSubsystem>(GetTransientPackage());
+	Ground->SetMountainRegions({ Region });
+
+	// 2 つの町のまわりを 2m の升に分け、出来上がりの地面の高さをとる。
+	const double CellM = 2.0, MinX = -2700.0, MinY = -3100.0;
+	const int32 CountX = 600, CountY = 675;
+	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+	const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+	const FEvsGenTerrain Terrain(Base, Plan);
+	auto At = [CountY](int32 X, int32 Y) { return X * CountY + Y; };
+	auto CenterOf = [=](int32 X, int32 Y) { return FVector2D(MinX + (X + 0.5) * CellM, MinY + (Y + 0.5) * CellM); };
+	auto CellOf = [=](const FVector2D& P) { return FIntPoint(static_cast<int32>((P.X - MinX) / CellM), static_cast<int32>((P.Y - MinY) / CellM)); };
+	TArray<float> Height;
+	Height.SetNumUninitialized(CountX * CountY);
+	ParallelFor(CountX, [&](int32 X)
+	{
+		for (int32 Y = 0; Y < CountY; ++Y)
+		{
+			const FVector2D P = CenterOf(X, Y);
+			Height[At(X, Y)] = static_cast<float>(Terrain.HeightM(P.X, P.Y));
+		}
+	});
+	// Start から、足元の傾きが MaxDeg 以下で、海でなく、閉じた山でもない升だけを通って着ける範囲。
+	const double WadeM = Doc.Terrain.SeaLevelM - 0.3;
+	auto Reach = [&](const FVector2D& Start, double MaxDeg)
+	{
+		const double MaxGrade = FMath::Tan(FMath::DegreesToRadians(MaxDeg));
+		TArray<bool> Seen;
+		Seen.Init(false, CountX * CountY);
+		auto CanStand = [&](int32 X, int32 Y)
+		{
+			const double GradeX = (Height[At(X + 1, Y)] - Height[At(X - 1, Y)]) / (2.0 * CellM);
+			const double GradeY = (Height[At(X, Y + 1)] - Height[At(X, Y - 1)]) / (2.0 * CellM);
+			const FVector2D P = CenterOf(X, Y);
+			return Height[At(X, Y)] > WadeM && GradeX * GradeX + GradeY * GradeY <= MaxGrade * MaxGrade && !Ground->IsMountainBlockedAt(P.X * 100.0, P.Y * 100.0);
+		};
+		TArray<FIntPoint> Queue;
+		Queue.Add(CellOf(Start));
+		Seen[At(Queue[0].X, Queue[0].Y)] = true;
+		for (int32 Head = 0; Head < Queue.Num(); ++Head)
+		{
+			const FIntPoint Cell = Queue[Head];
+			for (int32 DX = -1; DX <= 1; ++DX)
+			{
+				for (int32 DY = -1; DY <= 1; ++DY)
+				{
+					const FIntPoint Next(Cell.X + DX, Cell.Y + DY);
+					if (Next.X >= 1 && Next.Y >= 1 && Next.X < CountX - 1 && Next.Y < CountY - 1 && !Seen[At(Next.X, Next.Y)] && CanStand(Next.X, Next.Y))
+					{
+						Seen[At(Next.X, Next.Y)] = true;
+						Queue.Add(Next);
+					}
+				}
+			}
+		}
+		return Seen;
+	};
+	auto Has = [&](const TArray<bool>& Seen, const FVector2D& P) { const FIntPoint Cell = CellOf(P); return static_cast<bool>(Seen[At(Cell.X, Cell.Y)]); };
+
+	const TArray<bool> FromHarbor = Reach(Harbor, 60.0);
+	TestFalse(TEXT("崩す前は、60 度の坂を登れるとしても、ドルフとネヴァの間を歩けない"), Has(FromHarbor, Neva));
+	bool bReachesEdge = false;	// 見ている範囲の外を回る道も無いこと
+	for (int32 X = 1; X < CountX - 1; ++X) { bReachesEdge |= FromHarbor[At(X, 1)] || FromHarbor[At(X, CountY - 2)]; }
+	for (int32 Y = 1; Y < CountY - 1; ++Y) { bReachesEdge |= FromHarbor[At(1, Y)] || FromHarbor[At(CountX - 2, Y)]; }
+	TestFalse(TEXT("崩す前は、ドルフから遠回りしても出られない"), bReachesEdge);
+
+	const TArray<bool> FromNeva = Reach(Neva, 30.0);
+	int32 Visited = 0;
+	for (const TCHAR* Id : { TEXT("dolf_stone"), TEXT("dolf_elder"), TEXT("dolf_worker_1"), TEXT("dolf_worker_2"), TEXT("dolf_worker_3"), TEXT("dolf_foot_1"), TEXT("dolf_foot_2"), TEXT("dolf_foot_3") })
+	{
+		const FName TalkerId(Id);
+		const FEvsTalkerDef* Talker = Data.Scenario.Talkers.FindByPredicate([TalkerId](const FEvsTalkerDef& T) { return T.Id == TalkerId; });
+		if (!TestTrue(FString(Id) + TEXT(" がネヴァの人として いる"), Talker && Talker->Town == NevaTown->Id))
+		{
+			continue;
+		}
+		const FVector2D P = Neva + FVector2D(Talker->Location.X, Talker->Location.Y);
+		TestTrue(FString(Id) + TEXT(" へ、崩す前に歩いて行ける"), Has(FromNeva, P));
+		++Visited;
+	}
+	TestEqual(TEXT("8 人とも確かめた"), Visited, 8);
+
+	Ground->SetMountainBroken(TEXT("dolf"), true);
+	TestTrue(TEXT("崩すと、30 度以下の坂だけでドルフへ行ける"), Has(Reach(Neva, 30.0), Harbor));
 	return true;
 }
 
