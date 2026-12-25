@@ -270,6 +270,20 @@ bool FEvsTvlRulesTest::RunTest(const FString& Parameters)
 }
 
 // 保管所での記録・登録、笛とフライで飛ぶ、仲間も着く、保存の往復（ワールドあり）。
+// 記録の儀式の文と、カメラの位置（DEC-343(1)・369(1)・375(5)）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTvlRitualRulesTest, "Evs.Game.Rules.Ritual", TvlFlags)
+bool FEvsTvlRitualRulesTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("笛の文"), EvsTravel::RitualNotice(false, TEXT("甲")), FString(TEXT("「甲」を 笛に 刻んだ")));
+	TestEqual(TEXT("笛の上書きの文"), EvsTravel::RitualNotice(false, TEXT("甲"), TEXT("乙")), FString(TEXT("「甲」を 笛に 刻んだ（前の記録「乙」は消えた）")));
+	TestEqual(TEXT("フライの文"), EvsTravel::RitualNotice(true, TEXT("甲")), FString(TEXT("「甲」を フライの 行き先に 刻んだ")));
+	TestEqual(TEXT("フライの入れ替えの文"), EvsTravel::RitualNotice(true, TEXT("甲"), TEXT("乙")), FString(TEXT("「乙」を 消して、「甲」を フライの 行き先に 刻んだ")));
+	const FVector Eye = EvsTravel::RitualEyeCm(FVector::ZeroVector, 0.0);
+	TestTrue(TEXT("30m 離れて、上から見下ろす"), FMath::IsNearlyEqual(Eye.Size(), 3000.0, 1.0) && Eye.Z > 0.0 && Eye.X < 0.0);
+	TestTrue(TEXT("東を向いていれば、西へ下がる"), EvsTravel::RitualEyeCm(FVector::ZeroVector, 90.0).Y < -1000.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTvlWorldFlowTest, "Evs.Game.Travel.Acceptance.WorldFlow", TvlFlags)
 bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 {
@@ -398,6 +412,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 			return !M.Protagonist && M.PersonId != ExceptPerson && T && T->Job == Job && U != 0 && Units->GetUnitMp(U, CheckMp, CheckMax) && CheckMax >= 20.f;
 		});
 	};
+	GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });	// 神官は始めの名簿にいない（DEC-355(1)）
 	const FEvsPartyMember* MageMember = FindCaster(EEvsJob::Mage, 0);
 	const int32 MagePerson = MageMember ? MageMember->PersonId : 0;
 	const int32 MageUnit = MagePerson != 0 ? GameMode->FindCompanionUnitId(MagePerson) : 0;
@@ -477,14 +492,33 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());
 	TestEqual(TEXT("何も記録・登録されていない"), GetFlags().Num(), 0);
 
+	// 記録の儀式（DEC-343(1)）：記録が済むと、操作を受けない画面で町の広場を 3 秒見せ、曲を始めから流す。終えたら、続きのために選びを開き直す。
+	const UEvsAudioSubsystem* RitualAudio = World->GetGameInstance()->GetSubsystem<UEvsAudioSubsystem>();
+	int32 RitualMusic = RitualAudio->GetMusicRestartCount();
+	auto TvlRitual = [&](FName Service, int32 Row, const FString& Expected)
+	{
+		TestEqual(TEXT("記録の文"), Message, Expected);
+		TestTrue(TEXT("儀式が始まり、操作を受けない画面になり、曲を流し直す"), GameMode->IsRitualActive() && Flow->GetState().Screen == EEvsScreen::Flying && RitualAudio->GetMusicRestartCount() == ++RitualMusic);
+		TestFalse(TEXT("儀式の間は飛び始めない"), GameMode->FlyToPlace(FVector2D::ZeroVector));
+		GameMode->AdvanceRitual(2.9);
+		TestTrue(TEXT("2.9 秒ではまだ続く"), GameMode->IsRitualActive());
+		GameMode->AdvanceRitual(0.2);
+		TestTrue(TEXT("3 秒で終わり、遊びへ戻る"), !GameMode->IsRitualActive() && Flow->GetState().Screen == EEvsScreen::Playing && !Flow->IsHoldingGame());
+		GameMode->UseService(Service, Message);
+		Flow->SetGuildCursor(Row);
+	};
+	const auto TvlName = [&](int32 Index) { return GameMode->GetTownName(Towns[Index]); };
+
 	// 笛の記録：保管所で、1 か所。新しく記録すると上書き。
 	SetTowns(1);
 	Flow->SetGuildCursor(EvsScreenFlow::VaultFluteRow);
 	TestTrue(FString::Printf(TEXT("町 1 にある保管所で、笛に記録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
-	TestTrue(TEXT("笛の記録が町 1 になる。選びは開いたまま"), EvsTravel::FluteTown(GetFlags()) == Towns[1] && Flow->GetState().Screen == EEvsScreen::GuildMenu);
+	TestTrue(TEXT("笛の記録が町 1 になる"), EvsTravel::FluteTown(GetFlags()) == Towns[1]);
+	TvlRitual(Vault, EvsScreenFlow::VaultFluteRow, EvsTravel::RitualNotice(false, TvlName(1)));
 	SetTowns(2);
 	TestTrue(FString::Printf(TEXT("町 2 にある保管所で記録し直すと、上書きされる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
 	TestTrue(TEXT("笛の記録は町 2 だけ（1 か所）"), EvsTravel::FluteTown(GetFlags()) == Towns[2] && GetFlags().Num() == 1);
+	TvlRitual(Vault, EvsScreenFlow::VaultFluteRow, EvsTravel::RitualNotice(false, TvlName(2), TvlName(1)));
 	Flow->CloseGuildMenu();
 	SetTowns(0);
 
@@ -533,6 +567,7 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	GameMode->UseService(Vault, Message);
 	Flow->SetGuildCursor(EvsScreenFlow::VaultFluteRow);
 	TestTrue(FString::Printf(TEXT("町 1 の保管所で、笛に記録し直せる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message) && EvsTravel::FluteTown(GetFlags()) == Towns[1]);
+	TvlRitual(Vault, EvsScreenFlow::VaultFluteRow, EvsTravel::RitualNotice(false, TvlName(1), TvlName(2)));
 	Flow->CloseGuildMenu();
 	SetTowns(0);
 	TestTrue(TEXT("主人公はまだ町 2 の中にいる"), GameMode->GetCurrentTownId() == Towns[2]);
@@ -565,13 +600,17 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	Flow->SetGuildCursor(EvsScreenFlow::VaultFlyRow);
 	TestTrue(FString::Printf(TEXT("町 1 を登録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
 	TestTrue(TEXT("町 1 が登録された"), EvsTravel::FlyTowns(GetFlags()) == TArray<FName>({ Towns[1] }));
+	TvlRitual(Vault, EvsScreenFlow::VaultFlyRow, EvsTravel::RitualNotice(true, TvlName(1)));
 	Message.Reset();
 	TestFalse(TEXT("同じ町は、もう登録してある"), GameMode->ConfirmGuildMenu(Message));
+	TestFalse(TEXT("記録が起きなければ、儀式も無い"), GameMode->IsRitualActive());
 	TestFalse(TEXT("理由が出る"), Message.IsEmpty());
 	SetTowns(2);
 	TestTrue(FString::Printf(TEXT("町 2 を登録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
+	TvlRitual(Vault, EvsScreenFlow::VaultFlyRow, EvsTravel::RitualNotice(true, TvlName(2)));
 	SetTowns(3);
 	TestTrue(FString::Printf(TEXT("町 3 を登録できる（3 か所目。%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
+	TvlRitual(Vault, EvsScreenFlow::VaultFlyRow, EvsTravel::RitualNotice(true, TvlName(3)));
 	TestTrue(TEXT("3 か所が登録された"), EvsTravel::FlyTowns(GetFlags()) == TArray<FName>({ Towns[1], Towns[2], Towns[3] }));
 	SetTowns(4);
 	Message.Reset();
@@ -583,7 +622,8 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 	Message.Reset();
 	TestTrue(FString::Printf(TEXT("町 2 を消して町 4 を登録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
 	TestTrue(TEXT("登録は町 1・3・4 になる"), EvsTravel::FlyTowns(GetFlags()) == TArray<FName>({ Towns[1], Towns[3], Towns[4] }));
-	TestTrue(TEXT("入れ替えたあとは、保管所の行へ戻る"), Flow->GetState().GuildPane == EEvsGuildPane::Root && Flow->GetState().Screen == EEvsScreen::GuildMenu);
+	TvlRitual(Vault, EvsScreenFlow::VaultFlyRow, EvsTravel::RitualNotice(true, TvlName(4), TvlName(2)));
+	TestTrue(TEXT("次に開いた選びは、保管所の行から"), Flow->GetState().GuildPane == EEvsGuildPane::Root && Flow->GetState().Screen == EEvsScreen::GuildMenu);
 	TestTrue(TEXT("笛の記録は、フライの登録の影響を受けない（町 1）"), EvsTravel::FluteTown(GetFlags()) == Towns[1]);
 	// 選びをやめても（Esc）、登録は変わらない。
 	SetTowns(2);
@@ -611,19 +651,24 @@ bool FEvsTvlWorldFlowTest::RunTest(const FString& Parameters)
 		SetTowns(-3);
 		Flow->SetGuildCursor(EvsScreenFlow::GuildFluteRow);
 		TestTrue(FString::Printf(TEXT("町 3 にあるギルドで、笛に記録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message) && EvsTravel::FluteTown(GetFlags()) == Towns[3]);
+		TvlRitual(TEXT("guild_a"), EvsScreenFlow::GuildFluteRow, EvsTravel::RitualNotice(false, TvlName(3)));
 		SetTowns(-2);
 		TestTrue(TEXT("町 2 にあるギルドで記録し直すと、上書きされる（笛の記録は 1 か所）"), GameMode->ConfirmGuildMenu(Message) && EvsTravel::FluteTown(GetFlags()) == Towns[2]);
-		Flow->SetGuildCursor(EvsScreenFlow::GuildFlyRow);
+		TvlRitual(TEXT("guild_a"), EvsScreenFlow::GuildFlyRow, EvsTravel::RitualNotice(false, TvlName(2), TvlName(3)));
 		TestTrue(FString::Printf(TEXT("町 2 をフライに登録できる（%s）"), *Message), GameMode->ConfirmGuildMenu(Message));
+		TvlRitual(TEXT("guild_a"), EvsScreenFlow::GuildFlyRow, EvsTravel::RitualNotice(true, TvlName(2)));
 		SetTowns(-3);
 		TestTrue(TEXT("町 3 を登録できる"), GameMode->ConfirmGuildMenu(Message));
+		TvlRitual(TEXT("guild_a"), EvsScreenFlow::GuildFlyRow, EvsTravel::RitualNotice(true, TvlName(3)));
 		SetTowns(-1);
 		TestTrue(TEXT("町 1 を登録できる（3 か所目）"), GameMode->ConfirmGuildMenu(Message));
+		TvlRitual(TEXT("guild_a"), EvsScreenFlow::GuildFlyRow, EvsTravel::RitualNotice(true, TvlName(1)));
 		SetTowns(-4);
 		TestTrue(TEXT("4 か所目は、どれを消すかの選びが開く"), GameMode->ConfirmGuildMenu(Message) && Flow->GetState().GuildPane == EEvsGuildPane::FlyTownReplace && EvsScreenFlow::GuildRowCount(Flow->GetState()) == 3);
 		Flow->SetGuildCursor(0);	// 町 1 を消す
-		TestTrue(TEXT("町 1 を消して町 4 を登録できる。ギルドの選びのフライの行へ戻る"), GameMode->ConfirmGuildMenu(Message)
-			&& EvsTravel::FlyTowns(GetFlags()) == TArray<FName>({ Towns[2], Towns[3], Towns[4] }) && Flow->GetState().GuildPane == EEvsGuildPane::Root && Flow->GetState().GuildCursor == EvsScreenFlow::GuildFlyRow);
+		TestTrue(TEXT("町 1 を消して町 4 を登録できる"), GameMode->ConfirmGuildMenu(Message)
+			&& EvsTravel::FlyTowns(GetFlags()) == TArray<FName>({ Towns[2], Towns[3], Towns[4] }));
+		TvlRitual(TEXT("guild_a"), EvsScreenFlow::GuildFlyRow, EvsTravel::RitualNotice(true, TvlName(4), TvlName(1)));
 		// ギルドの「いきかえらせる」「きろくする」は、これまでどおり働く。
 		Flow->SetGuildCursor(EvsScreenFlow::GuildSaveRow);
 		TestTrue(TEXT("ギルドの「きろくする」で記録の枠の画面へ移る"), GameMode->ConfirmGuildMenu(Message) && Flow->GetState().Screen == EEvsScreen::SaveSlots);

@@ -1,0 +1,47 @@
+{
+  "id": "ev_fate_brazier",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "fate_brazier"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_seed", "do": [
+          { "playCinematic": "SEQ_FateTower_Lamp" },
+          { "say": "l1", "text": "【仮】種火を移す。火が育ち、暗い壁が、下から明るくなっていく。" },
+          { "say": "p1", "text": "鐘は二度鳴り、橋が落ちる。" },
+          {
+            "choose": [
+              { "when": "chapter:ch05.3", "do": [] },
+              { "else": [
+                { "say": "n1", "who": "ch05_tower_noban", "text": "……これは、あの夜だ。だが、すすは何百年も前のものだ" }
+              ] }
+            ]
+          },
+          { "say": "p2", "text": "井戸の底に、星が落ちる。" },
+          { "say": "p3", "text": "光が、階段を閉じる。" },
+          { "say": "p4", "text": "ひとりが、門の内に残る。" },
+          { "say": "l2", "text": "【仮】顔はすすで見えない。赤い肩だけが分かる。背中の火で影が伸び、その人の形に重なった。" },
+          { "say": "p5", "text": "ひとりの名が、石に残る。" },
+          { "say": "l3", "text": "【仮】石碑の名は、すすで読めない。" },
+          {
+            "choose": [
+              { "when": "chapter:ch05.3", "do": [] },
+              { "else": [
+                { "say": "n2", "who": "ch05_tower_noban", "text": "ひとりが残り、ひとりの名が残る。……急ごう。まだ、星の話が先だ" }
+              ] }
+            ]
+          },
+          { "say": "h1", "who": "hero", "text": "絵には、荷車を押す人が描いてない。一人じゃ、できないことばかりなのに" },
+          { "say": "l4", "text": "【仮】火皿で育った火を、小さな炉に移した。『ローラのひ』を手に入れた。" },
+          { "additem": "key_rora_no_hi" },
+          { "flag": "story.ch05_lamp" }
+        ] },
+        { "else": [
+          { "say": "e1", "text": "【仮】火皿は空だ。まわりの壁は、すすで真っ黒だ。" }
+        ] }
+      ]
+    }
+  ]
+}

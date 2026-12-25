@@ -160,6 +160,53 @@ bool FEvsTitleAcceptancePathsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 19.07.03・20.08.02（DEC-348）：GameData が読めないときは、題名に理由を出し、「はじめから」も「つづきから」も始めない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTitleAcceptanceDataErrorTest, "Evs.Game.Title.Acceptance.DataError", Flags)
+bool FEvsTitleAcceptanceDataErrorTest::RunTest(const FString& Parameters)
+{
+	// 出す文の決まり。
+	TestEqual(TEXT("読めていれば、何も出さない"), EvsScreenFlow::DataErrorLines(true, {}).Num(), 0);
+	TArray<FString> Lines = EvsScreenFlow::DataErrorLines(false, {});
+	TestTrue(TEXT("理由が無くても、始められないことは出す"), Lines.Num() == 1 && !Lines[0].IsEmpty());
+	Lines = EvsScreenFlow::DataErrorLines(false, { TEXT("a"), TEXT("b\nc"), FString::ChrN(500, TEXT('x')), TEXT("d"), TEXT("e") });
+	if (TestEqual(TEXT("見出し・理由 3 つ・残りの数"), Lines.Num(), 5))
+	{
+		TestTrue(TEXT("理由は読んだ順。改行は 1 行に収める"), Lines[1] == TEXT("a") && Lines[2] == TEXT("b c"));
+		TestTrue(TEXT("長い理由は切る"), Lines[3].Len() == EvsScreenFlow::DataErrorMaxChars + 1);
+		TestTrue(TEXT("残りの数を出す"), Lines[4].Contains(TEXT("2")));
+	}
+
+	FRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UEvsMasterDataSubsystem* Master = Rig.World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	FString Message;
+	TestTrue(TEXT("つづきから始められる記録を置ける"), Rig.GameMode->SaveToSlotIndex(0, Message));
+	TestEqual(TEXT("ふだんは理由が出ない"), Rig.Flow->GetDataErrorLines().Num(), 0);
+	TestTrue(TEXT("題名へ移れる"), Rig.ToTitle());
+
+	// データの無いフォルダーを読ませる（利用者の GameData には触れない）。
+	AddExpectedMessagePlain(TEXT("マスターデータ: "), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
+	TestFalse(TEXT("データの無いフォルダーは読めない"), Master->LoadFromDirectory(FPaths::ProjectDir() / TEXT("Work/TestTemp/NoSuchGameData")));
+	const TArray<FString> Reason = Rig.Flow->GetDataErrorLines();
+	TestTrue(TEXT("見出しと、読めなかった理由が出る"), Reason.Num() > 1 && Reason[1].Contains(TEXT("読めません")));
+	const int32 Gold = Rig.Inventory->GetState().Gold;
+	TestFalse(TEXT("「はじめから」は始まらない"), Rig.Flow->StartNewGame());
+	TestFalse(TEXT("記録があっても「つづきから」は始まらない"), Rig.Flow->ContinueGame(Message));
+	TestTrue(FString::Printf(TEXT("「つづきから」で出る文は、題名の見出しと同じ（%s）"), *Message), Reason.Num() > 0 && Message == Reason[0]);
+	TestTrue(TEXT("題名のまま、ゲームは止まったまま"), Rig.Flow->GetState().Screen == EEvsScreen::Title && Rig.Flow->IsHoldingGame());
+	TestEqual(TEXT("ゲームの状態は変わらない"), Rig.Inventory->GetState().Gold, Gold);
+
+	// 読めるようになれば、ふだんどおり始められる。
+	TestTrue(TEXT("データを読み直せる"), Master->LoadFromDirectory(UEvsMasterDataSubsystem::GetGameDataDirectory()));
+	TestEqual(TEXT("理由は消える"), Rig.Flow->GetDataErrorLines().Num(), 0);
+	TestTrue(TEXT("「はじめから」で遊べる"), Rig.Flow->StartNewGame() && Rig.Flow->GetState().Screen == EEvsScreen::Playing);
+	Rig.Close(*this);
+	return true;
+}
+
 // 14.01.03.01：決定の連打・設定からの復帰・読み込みの失敗で、画面が移るのは 1 回だけで、失敗の後も操作できる画面へ戻り、止めたままにしない。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTitleAcceptanceOnceTest, "Evs.Game.Title.Acceptance.Once", Flags)
 bool FEvsTitleAcceptanceOnceTest::RunTest(const FString& Parameters)
@@ -260,6 +307,8 @@ bool FEvsTitleAcceptanceCursorTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("1 の枠に記録できる（%s）"), *Error), Rig.Save->SaveToSlot(UEvsSaveSubsystem::SlotName(0), FVector::ZeroVector, Error));
 	TestTrue(TEXT("題名へ戻れる"), Rig.ToTitle());
 	TestEqual(TEXT("読める記録があれば「つづきから」を選んで始まる"), Cursor(), 1);
+	TestTrue(TEXT("「はじめから」を選んだまま記録の一覧を開き、閉じると「つづきから」に戻る"),
+		Rig.Flow->MoveTitleCursor(-1) && Cursor() == 0 && Rig.Flow->OpenSaveSlots(true) && Rig.Flow->CloseSaveSlots() && Cursor() == 1);
 	FAccess::Confirm(*Controller);
 	FAccess::EndOfFrame(*Controller);
 	TestTrue(TEXT("「つづきから」を選んで Enter を押すと、記録の一覧が開き、新しく始まらない"), Rig.Flow->GetState().Screen == EEvsScreen::SaveSlots && Rig.Flow->GetState().bSlotsLoad);
@@ -267,7 +316,7 @@ bool FEvsTitleAcceptanceCursorTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 14.01.03（DEC-345(4)）：記録の一覧は、いちばん新しい記録の枠を選んで始まる。
+// 14.01.03（DEC-345(1)）：記録の一覧は、いちばん新しい記録の枠を選んで始まる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsScreenAcceptanceSlotNewestTest, "Evs.Game.Screen.Acceptance.SlotNewest", Flags)
 bool FEvsScreenAcceptanceSlotNewestTest::RunTest(const FString& Parameters)
 {
@@ -309,7 +358,7 @@ bool FEvsScreenAcceptanceSlotNewestTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// DEC-345(14)：決定と取消が同じコマに届いたら、取消を優先する。
+// DEC-345(12)：決定と取消が同じコマに届いたら、取消を優先する。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsScreenAcceptanceCancelFirstTest, "Evs.Game.Screen.Acceptance.CancelFirst", Flags)
 bool FEvsScreenAcceptanceCancelFirstTest::RunTest(const FString& Parameters)
 {

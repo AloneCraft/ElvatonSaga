@@ -11,6 +11,10 @@ struct FEvsUnitVisualSample
 {
 	FTransform Feet;
 	float SpeedCmPerSec = 0.f;
+	int32 UnitId = INDEX_NONE;
+	double LastMeleeTime = -1.0;	// 最後に近くの攻撃を出した時刻と、出した回数（攻撃の動きに使う。DEC-345）
+	int32 MeleeCount = 0;
+	bool bFocused = false;			// 号令「この敵を攻める」で指されている敵（枠に関係なく人の形で描く。DEC-348・370(2)）
 };
 
 // 種類ごとの見た目で描く人物の、1 フレーム分の様子（専用のモデルは、移動・攻撃で動きを替える。DEC-391）。
@@ -71,8 +75,8 @@ enum class EEvsElement : uint8
 	Fire,	// 火（仮）
 	Ice,	// 氷（仮）
 	// DEC-229 の (8) で足した（保存の値を変えないよう、後ろへ足す）。
-	Water,	// 水（海）：フレア・メタフレア。耐性の欄はまだ無く、被害の倍率は 1（普通）
-	Lightning,	// 雷（DEC-344(4)）：サンダー・メタサンダー。耐性の欄は作らず、被害の倍率は 1（水と同じ）
+	Water,	// 水（海）：フレア・メタフレア。受ける倍率を変えるのは防具だけ（ウロコのよろい。DEC-417）。敵の種類には欄が無い
+	Lightning,	// 雷（DEC-344(4)）：サンダー・メタサンダー。耐性の欄は作らず、被害の倍率は 1
 };
 
 // 状態異常の種類（仕様書 07.13。名前は仮。決定記録 DEC-104）。
@@ -163,6 +167,11 @@ struct EVSMASS_API FEvsCombatStatsFragment : public FMassFragment
 	// 属性ごとの受ける被害の倍率（耐性。1 なら普通、0.5 なら半分）。
 	float ResistFire = 1.f;
 	float ResistIce = 1.f;
+	float ResistWater = 1.f;
+	float AquaticScale = 1.f;	// 攻める側：水の魔物への近接と体当たりの被害の倍率（トライデント。DEC-417(2)）
+	bool bAquatic = false;		// 受ける側：水の魔物か
+	bool bBoss = false;			// ボスか（しおかぜのふえで気づく距離が縮まない。DEC-417(1)）
+	float ResistMagic = 1.f;	// 魔法の被害の倍率（属性の倍率と両方かかる。0 なら魔法を受けない。DEC-379(6)）
 	// 攻撃（近接・矢）が当たると付ける毒の重さ。0 なら付けない（原作の図鑑の敵。DEC-209）。
 	int32 HitPoisonLevel = 0;
 	// 速さ（すばやさ。DEC-213）：高いと、近接・矢・体当たりが外れることがある（EvsCombat::EvadeChance）。
@@ -222,6 +231,7 @@ struct EVSMASS_API FEvsSpellFragment : public FMassFragment
 	float MaxMp = 0.f;
 	float Mp = 0.f;
 	float MpCost = 0.f;
+	float SpellAttack = 0.f;	// 魔法だけに使う強さ（0 なら、ふつうの攻撃の強さを使う。アグーラ。DEC-442）
 };
 
 namespace EvsSpell
@@ -532,6 +542,8 @@ struct EVSMASS_API FEvsAttackStateFragment : public FMassFragment
 
 	double NextAttackTime = 0.0;
 	double LastAttackTime = -1.0;	// 最後に攻撃を出した時刻（見た目の動きに使う。DEC-391）
+	double LastMeleeTime = -1.0;	// 最後に近くの攻撃を出した時刻（人の形の攻撃の動きに使う。弓・魔法・離れた所へ届く音の攻撃は含めない。DEC-345）
+	int32 MeleeCount = 0;			// 近くの攻撃を出した回数（攻撃の動きを替えるのに使う）
 	double LastHurtTime = -1.0;		// 最後に攻撃を受けて体力が減った時刻（食らいの動きに使う。毒は含めない）
 	double NextHealTime = 0.0;	// 魔法の待ち時間は魔法ごと（FEvsSpellSlot::NextTime。DEC-213）
 	// デスアイの即死（bDeathGaze の敵だけ使う）。GazeFireTime が 0 より大きい間が「前ぶれ」で、その時刻に GazeDir の正面を撃つ。
@@ -557,6 +569,8 @@ struct EVSMASS_API FEvsTraitFragment : public FMassFragment
 
 	FVector Home = FVector::ZeroVector;		// 持ち場（生まれた場所）
 	float LeashCm = 0.f;					// 持ち場から追う距離の上限（0 なら制限なし。ガールデン）
+	// まだ気づいていない間の、気づく距離（DEC-397(6)）。0 ならふつうの敵。相手に気づくか傷を負うと 0 になり、あとは種類の気づく距離で動く。
+	float UnawareAggroCm = 0.f;
 	float AggroKeepScale = 1.f;				// 一度気づいた相手を見失う距離の倍率（アイスナイト）
 	float StillAggroScale = 1.f;			// 止まっている相手に気づく距離の倍率（ビッグマウス）
 	float HiddenRevealCm = 0.f;				// 0 より大きければ、相手がこの距離まで近づくまで隠れている（サンドマン・サンドワーム）
@@ -565,7 +579,7 @@ struct EVSMASS_API FEvsTraitFragment : public FMassFragment
 	float DefenseEffectScale = 1.f;			// この人の攻撃が、相手の守りをどれだけ効かせるか（アイアンフィスト 0.5）
 	float BackDamageScale = 1.f;			// 後ろから攻撃されたときに受ける被害の倍率（ロックマン）
 	bool bSonic = false;					// 離れた所へ届く音の攻撃（弾を飛ばさず、その場で届く。ボーンヘッド）
-	float SpellStartCm = 0.f;				// 魔法を唱え始める距離（0 なら制限なし。フレイア）
+	float SpellStartCm = 0.f;				// 魔法を唱え始める距離（0 なら制限なし。フレイヤ）
 	// 動いている者かを知るための、前のフレームの位置（SpatialHash の処理が書く）。
 	FVector LastLocation = FVector::ZeroVector;
 	bool bHasLastLocation = false;

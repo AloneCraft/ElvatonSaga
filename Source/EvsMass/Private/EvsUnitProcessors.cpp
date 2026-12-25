@@ -83,7 +83,8 @@ namespace
 		{
 		case EEvsElement::Fire: return Stat.ResistFire;
 		case EEvsElement::Ice: return Stat.ResistIce;
-		// 水・雷・属性なしは耐性の欄が無く、常に 1。
+		case EEvsElement::Water: return Stat.ResistWater;
+		// 雷・属性なしは耐性の欄が無く、常に 1。
 		default: return 1.f;
 		}
 	}
@@ -225,6 +226,7 @@ void UEvsSpatialHashProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 			Entry.Entity = ChunkContext.GetEntity(It);
 			Entry.Location = Here;
 			Entry.bMoving = Now < Trait.MovingUntil;
+			Entry.bUnaware = Trait.UnawareAggroCm > 0.f;
 			Entry.RadiusCm = StatList[It].RadiusCm;
 			Entry.Defense = StatList[It].Defense;
 			Entry.HpPct = HealthList[It].Hp / HealthList[It].MaxHp * 100.f;
@@ -284,9 +286,10 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 	FEvsScopedProcessorTimer Timer(Units->Stats, EEvsProcessorId::Targeting);
 	const FEvsSpatialHash& Hash = Units->SpatialHash;
 	const double Now = Context.GetWorld()->GetTimeSeconds();
+	const float NoticeScale = Units->GetEnemyNoticeScale();	// しおかぜのふえ（ボスには掛けない。DEC-417(1)）
 	const TMap<int32, FMassEntityHandle>& Focus = Units->GetPersonFocus();	// 人ごとの狙う敵（号令の輪。DEC-293）
 
-	EntityQuery.ForEachEntityChunk(Context, [&Hash, Now, &Focus](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [Units, &Hash, Now, &Focus, NoticeScale](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FEvsUnitFragment> UnitList = ChunkContext.GetFragmentView<FEvsUnitFragment>();
@@ -308,6 +311,7 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			FEvsPerceptionFragment& Perception = PerceptionList[It];
 			FEvsTraitFragment& Trait = TraitList[It];
 			const FVector2D Home2D(Trait.Home);
+			const float AggroCm = Stat.AggroCm * ((Unit.Team == EEvsTeam::Enemy && !Stat.bBoss) ? NoticeScale : 1.f);
 
 			if (AttackList[It].MistUntil > Now)
 			{
@@ -339,12 +343,31 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				Target.NextSearchTime = Now;
 			}
 
+			if (Trait.UnawareAggroCm > 0.f && HealthList[It].Hp < HealthList[It].MaxHp)
+			{
+				// 傷を負えば、相手が遠くても目を覚ます（遠くから矢だけで倒せないように）。
+				Trait.UnawareAggroCm = 0.f;
+				Target.NextSearchTime = Now;
+			}
+
 			if (Now >= Target.NextSearchTime)
 			{
 				Target.NextSearchTime = Now + TargetSearchIntervalSec;
 				const FEvsSpatialEntry* Best = nullptr;
 				double BestDistSq = TNumericLimits<double>::Max();
 				const FEvsSpatialEntry* WeakestEnemy = nullptr;
+				// ストップで止まっていない敵だけの、いちばん近い敵と、いちばん弱った敵（DEC-379(4)）。
+				const FEvsSpatialEntry* NearestActive = nullptr;
+				double NearestActiveDistSq = TNumericLimits<double>::Max();
+				const FEvsSpatialEntry* WeakestActive = nullptr;
+				auto IsNearer = [](double DistSq, const FEvsSpatialEntry& Entry, double BestSq, const FEvsSpatialEntry* Current)
+				{
+					return DistSq < BestSq || (DistSq == BestSq && Current && Entry.UnitId < Current->UnitId);
+				};
+				auto IsWeaker = [](const FEvsSpatialEntry& Entry, const FEvsSpatialEntry* Current)
+				{
+					return !Current || Entry.HpPct < Current->HpPct || (Entry.HpPct == Current->HpPct && Entry.UnitId < Current->UnitId);
+				};
 				int32 EnemiesNear = 0;
 				float WeakestAlly = 100.f;
 				const FEvsSpatialEntry* WeakEntry = nullptr;
@@ -361,21 +384,40 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 					}
 					if (Entry.Team != Unit.Team)
 					{
+						if (Unit.Team == EEvsTeam::Ally && Entry.bUnaware)
+						{
+							return;	// 戦わずに通れるように、味方からは手を出さない（主人公の攻撃と号令は別）
+						}
+						// 多階建てのダンジョンの、違う階の相手。仲間は気に取られない【仮】。敵は、同じ階の相手がいなければ階段を通って追う。
+						const double FloorGap = Units->FloorGapCm(Entry.Location, Location);
+						if (Unit.Team == EEvsTeam::Ally && FloorGap > 0.0)
+						{
+							return;
+						}
+						const double OrderSq = DistSq + FMath::Square(FloorGap);
 						// 気づく距離：止まっている相手には近くでしか気づかない敵（ビッグマウス）がいる。持ち場から離れない敵（ガールデン）は、持ち場の外の相手を狙わない。
-						const bool bNoticed = DistSq <= FMath::Square<double>(EvsTrait::NoticeCm(Stat.AggroCm, Trait.StillAggroScale, Entry.bMoving))
-							&& EvsTrait::WithinLeash(Trait.LeashCm, Home2D, FVector2D(Entry.Location));
+						const bool bNoticed = DistSq <= FMath::Square<double>(EvsTrait::NoticeCm(AggroCm, Trait.StillAggroScale, Entry.bMoving))
+							&& EvsTrait::WithinLeash(Trait.LeashCm, Home2D, FVector2D(Entry.Location))
+							&& (Trait.UnawareAggroCm <= 0.f || DistSq <= FMath::Square<double>(Trait.UnawareAggroCm));
 						// 同じ距離なら単位ID の小さい方を選び、結果を一意にする。
-						if (bNoticed &&
-							(DistSq < BestDistSq || (DistSq == BestDistSq && Best && Entry.UnitId < Best->UnitId)))
+						if (bNoticed && IsNearer(OrderSq, Entry, BestDistSq, Best))
 						{
 							Best = &Entry;
-							BestDistSq = DistSq;
+							BestDistSq = OrderSq;
 						}
 						// いちばん弱った敵（体力の割合がいちばん低い。同じなら単位ID の小さい方。DEC-196）。
-						if (bNoticed &&
-							(!WeakestEnemy || Entry.HpPct < WeakestEnemy->HpPct || (Entry.HpPct == WeakestEnemy->HpPct && Entry.UnitId < WeakestEnemy->UnitId)))
+						if (bNoticed && IsWeaker(Entry, WeakestEnemy))
 						{
 							WeakestEnemy = &Entry;
+						}
+						if (bNoticed && !Entry.bStopped && IsNearer(OrderSq, Entry, NearestActiveDistSq, NearestActive))
+						{
+							NearestActive = &Entry;
+							NearestActiveDistSq = OrderSq;
+						}
+						if (bNoticed && !Entry.bStopped && IsWeaker(Entry, WeakestActive))
+						{
+							WeakestActive = &Entry;
 						}
 						EnemiesNear += DistSq <= FMath::Square<double>(EvsBehavior::EnemiesNearRadiusCm) ? 1 : 0;
 					}
@@ -402,11 +444,15 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				{
 					const FEvsSpatialEntry* Prev = Hash.Find(Target.Target);
 					if (Prev && Prev->Team != Unit.Team
-						&& FVector::DistSquaredXY(Prev->Location, Location) <= FMath::Square<double>(EvsTrait::KeepCm(Stat.AggroCm, Trait.AggroKeepScale))
+						&& FVector::DistSquaredXY(Prev->Location, Location) <= FMath::Square<double>(EvsTrait::KeepCm(AggroCm, Trait.AggroKeepScale))
 						&& EvsTrait::WithinLeash(Trait.LeashCm, Home2D, FVector2D(Prev->Location)))
 					{
 						Best = Prev;
 					}
+				}
+				if (Best)
+				{
+					Trait.UnawareAggroCm = 0.f;	// 気づいた。もう眠りへは戻らない【仮】
 				}
 				Perception.bHasAfflictedAlly = Afflicted != nullptr;
 				if (Afflicted)
@@ -424,7 +470,11 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				Perception.NearestEnemy = Best ? Best->Entity : FMassEntityHandle();
 				Perception.NearestEnemyTypeIndex = Best ? Best->TypeIndex : INDEX_NONE;
 				// 「いちばん弱った敵を攻撃」を選んでいる人は、弱った敵を狙う。それ以外は近い敵（DEC-196）。
-				const FEvsSpatialEntry* Chosen = (BehaviorList[It].Action == EEvsAction::AttackWeakest && WeakestEnemy) ? WeakestEnemy : Best;
+				// 仲間は、ストップで止まった敵より、動いている敵を先に狙う。動いている敵がいなければ止まった敵を狙う（DEC-379(4)）。
+				const bool bPreferActive = Unit.Team == EEvsTeam::Ally && NearestActive;
+				const FEvsSpatialEntry* Nearest = bPreferActive ? NearestActive : Best;
+				const FEvsSpatialEntry* Weakest = bPreferActive ? WeakestActive : WeakestEnemy;
+				const FEvsSpatialEntry* Chosen = (BehaviorList[It].Action == EEvsAction::AttackWeakest && Weakest) ? Weakest : Nearest;
 				// 号令の輪で「この敵を攻める」と指された人は、気づく距離に関わらずその敵を狙う（DEC-293）。
 				// 近くに気づいた敵がいなければ、その敵を「見えている敵」にもする（行動ブロックが攻撃を選べるように）。
 				if (Focus.Num() > 0 && Unit.PersonId != 0)
@@ -462,7 +512,7 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				{
 					Target.TargetLocation = Entry->Location;
 					Target.TargetDefense = Entry->Defense;
-					Target.DistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Entry->Location, Location)) - Entry->RadiusCm - Stat.RadiusCm);
+					Target.DistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Entry->Location, Location) + Units->FloorGapCm(Entry->Location, Location)) - Entry->RadiusCm - Stat.RadiusCm);
 				}
 				else
 				{
@@ -478,7 +528,7 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				if (Ally && Ally->HpPct < 100.f && Ally->HpPct > 0.f)
 				{
 					Perception.WeakestAllyLocation = Ally->Location;
-					Perception.WeakestAllyDistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Ally->Location, Location)) - Ally->RadiusCm - Stat.RadiusCm);
+					Perception.WeakestAllyDistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Ally->Location, Location) + Units->FloorGapCm(Ally->Location, Location)) - Ally->RadiusCm - Stat.RadiusCm);
 				}
 				else
 				{
@@ -493,7 +543,7 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 				if (Ally && Ally->bAfflicted)
 				{
 					Perception.AfflictedAllyLocation = Ally->Location;
-					Perception.AfflictedAllyDistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Ally->Location, Location)) - Ally->RadiusCm - Stat.RadiusCm);
+					Perception.AfflictedAllyDistanceCm = FMath::Max(0.f, static_cast<float>(FVector::DistXY(Ally->Location, Location) + Units->FloorGapCm(Ally->Location, Location)) - Ally->RadiusCm - Stat.RadiusCm);
 				}
 				else
 				{
@@ -514,6 +564,7 @@ void UEvsTargetingProcessor::Execute(FMassEntityManager& EntityManager, FMassExe
 			}
 			Perception.bHasEnemy = Nearest != nullptr;
 			Perception.NearestEnemyLocation = Nearest ? Nearest->Location : FVector::ZeroVector;
+			// 行動を選ぶための距離には、階の差を足さない（足すと「近くに敵がいる」が成り立たず、階段で追わなくなる）。攻撃が届くかは Target.DistanceCm で見る。
 			Perception.EnemyDistanceCm = Nearest ? FMath::Max(0.f, static_cast<float>(FVector::DistXY(Nearest->Location, Location)) - Nearest->RadiusCm - Stat.RadiusCm) : 0.f;
 			Perception.SelfHpPct = HealthList[It].Hp / HealthList[It].MaxHp * 100.f;
 			const FEvsSpellFragment& Spell = SpellList[It];
@@ -675,8 +726,9 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 
 	const bool bAllySpells = Units->AreAllySpellsAllowed();
 	const TArray<FEvsDungeonLayout>& Dungeons = Units->GetDungeons();
+	const TArray<double>& DungeonBaseZ = Units->GetDungeonBaseZCm();
 	const TMap<int32, FVector>& PersonGoals = Units->GetPersonGoals();	// 人ごとの行き先（号令の輪。DEC-293）
-	EntityQuery.ForEachEntityChunk(Context, [Units, &Hash, &LeaderLocation, &LeaderForward, LeaderSpeed, Ground, bHasTerrain, DeltaTime, Now, bAllySpells, &Dungeons, &PersonGoals](FMassExecutionContext& ChunkContext)
+	EntityQuery.ForEachEntityChunk(Context, [Units, &Hash, &LeaderLocation, &LeaderForward, LeaderSpeed, Ground, bHasTerrain, DeltaTime, Now, bAllySpells, &Dungeons, &DungeonBaseZ, &PersonGoals](FMassExecutionContext& ChunkContext)
 	{
 		const TArrayView<FTransformFragment> Transforms = ChunkContext.GetMutableFragmentView<FTransformFragment>();
 		const TArrayView<FEvsMoveFragment> MoveList = ChunkContext.GetMutableFragmentView<FEvsMoveFragment>();
@@ -744,12 +796,17 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			// 行動から、向かう先と、止まる距離を決める。Goal は向かう点（離れる動きには無い）。洞窟の中の道に使う。
 			FVector2D Desired = FVector2D::ZeroVector;
 			FVector2D Goal = FVector2D(Location);
+			// 目指す相手や主人公のいる所。多階建てのダンジョンで、向かう階を決める（並び位置の点は壁や吹き抜けに落ちることがあるので使わない）。
+			FVector GoalAnchor = Location;
+			bool bHasAnchor = false;
+			const auto SetAnchor = [&GoalAnchor, &bHasAnchor](const FVector& At) { GoalAnchor = At; bHasAnchor = true; };
 			bool bAtRing = false;	// 号令「守れ」の輪の位置から 100cm 以内（守りの構え。DEC-366）
 			switch (Action)
 			{
 			case EEvsAction::CastSpell:
 				if (Target.bHasTarget && Target.DistanceCm > EvsTrait::CastApproachCm(Spell.RangeCm, Trait.SpellStartCm))
 				{
+					SetAnchor(Target.TargetLocation);
 					Goal = FVector2D(Target.TargetLocation);
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
@@ -768,6 +825,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			case EEvsAction::AttackWeakest:
 				if (Target.bHasTarget && Target.DistanceCm > Stat.RangeCm * 0.8f)
 				{
+					SetAnchor(Target.TargetLocation);
 					Goal = FVector2D(Target.TargetLocation);
 					Desired = FVector2D(Target.TargetLocation - Location).GetSafeNormal() * Speed;
 				}
@@ -784,6 +842,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				const FEvsPerceptionFragment& Perception = PerceptionList[It];
 				if (Perception.bHasWeakAlly && Perception.WeakestAllyDistanceCm > Stat.RangeCm * 0.8f)
 				{
+					SetAnchor(Perception.WeakestAllyLocation);
 					Goal = FVector2D(Perception.WeakestAllyLocation);
 					Desired = FVector2D(Perception.WeakestAllyLocation - Location).GetSafeNormal() * Speed;
 				}
@@ -795,6 +854,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				const FEvsPerceptionFragment& Perception = PerceptionList[It];
 				if (Perception.bHasAfflictedAlly && Perception.AfflictedAllyDistanceCm > Stat.RangeCm * 0.8f)
 				{
+					SetAnchor(Perception.AfflictedAllyLocation);
 					Goal = FVector2D(Perception.AfflictedAllyLocation);
 					Desired = FVector2D(Perception.AfflictedAllyLocation - Location).GetSafeNormal() * Speed;
 				}
@@ -803,6 +863,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			case EEvsAction::FollowLeader:
 			{
 				// 主人公の斜め後ろの並び位置（V の字。DEC-193）へ向かう。
+				SetAnchor(LeaderLocation);
 				const FVector2D Slot = FVector2D(LeaderLocation) + EvsFormation::SlotOffset(Unit.FormationSlot, LeaderForward);
 				const FVector2D From(Location);
 				const FVector2D FollowGoal = Ground ? Units->GetFollowGoal(From, Slot, *Ground) : Slot;
@@ -825,6 +886,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			{
 				// 主人公のまわりの輪（号令「守れ」。DEC-366）。並びの番号 × 45° の向きに、輪の半径で立つ。
 				// 輪は 8 人で 1 周し、9 人目からは 1.5m ずつ外へ広がる。道と止まり方は FollowLeader と同じ。
+				SetAnchor(LeaderLocation);
 				const int32 Slot = FMath::Max(Unit.FormationSlot, 0);
 				const double Angle = FMath::DegreesToRadians(45.0 * Slot);
 				const FVector2D Turned(LeaderForward.X * FMath::Cos(Angle) - LeaderForward.Y * FMath::Sin(Angle), LeaderForward.X * FMath::Sin(Angle) + LeaderForward.Y * FMath::Cos(Angle));
@@ -854,6 +916,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				const FVector2D ToHome = FVector2D(Trait.Home - Location);
 				if (ToHome.Size() > 100.0)
 				{
+					SetAnchor(Trait.Home);
 					Goal = FVector2D(Trait.Home);
 					Desired = ToHome.GetSafeNormal() * Speed;
 				}
@@ -865,6 +928,7 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				if (const FVector* PersonGoal = PersonGoals.Find(Unit.PersonId))
 				{
 					MaxSpeed = Speed;
+					SetAnchor(*PersonGoal);
 					const FVector2D ToGoal = FVector2D(*PersonGoal - Location);
 					const double GoalDist = ToGoal.Size();
 					if (GoalDist > PersonGoalArriveCm)
@@ -880,15 +944,36 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			}
 
 			// 洞窟の中と出入りでは、向かう点の代わりに、歩けるマスをたどる道の次の点へ向かう（壁を抜けない）。
-			if (Dungeons.Num() > 0 && !Desired.IsNearlyZero() && !Goal.Equals(FVector2D(Location)))
+			const bool bMoving = !Desired.IsNearlyZero() && !Goal.Equals(FVector2D(Location));
+			if (Dungeons.Num() > 0 && (bMoving || bHasAnchor))
 			{
 				const FVector2D FromM = FVector2D(Location) * 0.01;
 				const FVector2D GoalM = Goal * 0.01;
-				for (const FEvsDungeonLayout& Dungeon : Dungeons)
+				for (int32 DungeonIndex = 0; DungeonIndex < Dungeons.Num(); ++DungeonIndex)
 				{
+					const FEvsDungeonLayout& Dungeon = Dungeons[DungeonIndex];
 					if (EvsDungeon::ContainsM(Dungeon, FromM) || EvsDungeon::ContainsM(Dungeon, GoalM))
 					{
-						const FVector2D WayM = EvsDungeon::NextWaypointM(Dungeon, FromM, GoalM);
+						int32 FromFloor = 0;
+						int32 GoalFloor = 0;
+						if (bHasAnchor && EvsDungeon::FloorCount(Dungeon) > 1)
+						{
+							const FVector2D AnchorM = FVector2D(GoalAnchor) * 0.01;
+							FromFloor = EvsDungeon::FloorAtHeightM(Dungeon, FromM, (Location.Z - DungeonBaseZ[DungeonIndex]) * 0.01);
+							GoalFloor = EvsDungeon::FloorAtHeightM(Dungeon, AnchorM, (GoalAnchor.Z - DungeonBaseZ[DungeonIndex]) * 0.01);
+							if (FromFloor != GoalFloor)
+							{
+								// 違う階：真下や真上に着いていても、階段へ向かう。
+								const FVector2D StairWayM = EvsDungeon::NextWaypointM(Dungeon, FromM, FromFloor, AnchorM, GoalFloor);
+								Desired = (StairWayM - FromM).GetSafeNormal() * MaxSpeed;
+								break;
+							}
+						}
+						if (!bMoving)
+						{
+							break;
+						}
+						const FVector2D WayM = EvsDungeon::NextWaypointM(Dungeon, FromM, FromFloor, GoalM, GoalFloor);
 						if (!WayM.Equals(GoalM))
 						{
 							Desired = (WayM - FromM).GetSafeNormal() * Desired.Size();
@@ -902,9 +987,9 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			FVector2D Push = FVector2D::ZeroVector;
 			Hash.ForEachInRadius(Location, Stat.RadiusCm + FMath::Max(150.0, Hash.GetMaxRadiusCm() + 20.0), [&](const FEvsSpatialEntry& Entry, double DistSq)
 			{
-				if (Entry.UnitId == Unit.UnitId)
+				if (Entry.UnitId == Unit.UnitId || Units->FloorGapCm(Entry.Location, Location) > 0.0)
 				{
-					return;
+					return;	// 違う階の人とは押し合わない
 				}
 				const double MinDist = Stat.RadiusCm + Entry.RadiusCm + 20.0;
 				if (DistSq >= MinDist * MinDist)
@@ -934,13 +1019,15 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 			Move.Velocity = FMath::Lerp(Move.Velocity, DesiredVelocity, FMath::Min(1.f, DeltaTime * 8.f));
 			FVector Next = Location + Move.Velocity * DeltaTime;
 			// 洞窟の壁のマスへは入らない（壁に沿って滑る）。止めた分は速さからも除く（押し続けて壁に食い込まない）。
-			for (const FEvsDungeonLayout& Dungeon : Dungeons)
+			for (int32 DungeonIndex = 0; DungeonIndex < Dungeons.Num(); ++DungeonIndex)
 			{
+				const FEvsDungeonLayout& Dungeon = Dungeons[DungeonIndex];
 				const FVector2D FromM = FVector2D(Location) * 0.01;
 				const FVector2D ToM = FVector2D(Next) * 0.01;
 				if (EvsDungeon::ContainsM(Dungeon, FromM) || EvsDungeon::ContainsM(Dungeon, ToM))
 				{
-					const FVector2D ClampedM = EvsDungeon::ClampMoveM(Dungeon, FromM, ToM);
+					const int32 Floor = EvsDungeon::FloorCount(Dungeon) > 1 ? EvsDungeon::FloorAtHeightM(Dungeon, FromM, (Location.Z - DungeonBaseZ[DungeonIndex]) * 0.01) : 0;
+					const FVector2D ClampedM = EvsDungeon::ClampMoveM(Dungeon, FromM, ToM, Floor);
 					if (!ClampedM.Equals(ToM))
 					{
 						Next.X = ClampedM.X * 100.0;
@@ -970,7 +1057,12 @@ void UEvsSteeringProcessor::Execute(FMassEntityManager& EntityManager, FMassExec
 				}
 			}
 			Location = Next;
-			if (bHasTerrain)
+			double UpperZ = 0.0;
+			if (Ground && Ground->GetUpperFloorZ(Location.X, Location.Y, Location.Z, UpperZ))
+			{
+				Location.Z = UpperZ;	// 多階建てのダンジョンの階段と 2 階以上の床
+			}
+			else if (bHasTerrain)
 			{
 				Location.Z = Ground->GetGroundZ(Location.X, Location.Y);
 			}
@@ -1087,7 +1179,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 					{
 						const FVector2D To = FVector2D(Entry.Location - Self);
 						const double Dist = To.Size();
-						if (Entry.Team == Own || (Dist >= 1.0 && FVector2D::DotProduct(To / Dist, Aim) < CosHalf))
+						if (Entry.Team == Own || Units->FloorGapCm(Entry.Location, Self) > 0.0 || (Dist >= 1.0 && FVector2D::DotProduct(To / Dist, Aim) < CosHalf))
 						{
 							return;
 						}
@@ -1123,7 +1215,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 					{
 						if (Beam.BeamPulsesDone == 0)
 						{
-							Units->NoteCombatEvent(EEvsCombatEvent::Spell);
+							Units->NoteCombatEventAt(EEvsCombatEvent::Spell, Transforms[It].GetTransform().GetLocation());
 						}
 						++Beam.BeamPulsesDone;
 						const EEvsTeam Own = UnitList[It].Team;
@@ -1132,7 +1224,8 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						const float Attack = Stat.Attack * AttackScale;
 						Units->SpatialHash.ForEachInRadius(Transforms[It].GetTransform().GetLocation(), EvsCombat::ParticleBeam::RangeCm, [&](const FEvsSpatialEntry& Entry, double)
 						{
-							if (Entry.Team == Own || !EvsCombat::ParticleBeam::IsInside(Self, Dir, FVector2D(Entry.Location)))
+							if (Entry.Team == Own || !EvsCombat::ParticleBeam::IsInside(Self, Dir, FVector2D(Entry.Location))
+								|| Units->FloorGapCm(Entry.Location, Transforms[It].GetTransform().GetLocation()) > 0.0)
 							{
 								return;
 							}
@@ -1179,7 +1272,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						const FVector2D Dir = Gaze.GazeDir;
 						Units->SpatialHash.ForEachInRadius(Eye, EvsCombat::Gaze::RangeCm, [&](const FEvsSpatialEntry& Entry, double)
 						{
-							if (Entry.Team != Own && EvsCombat::Gaze::IsInFront(FVector2D(Eye), Dir, FVector2D(Entry.Location)))
+							if (Entry.Team != Own && EvsCombat::Gaze::IsInFront(FVector2D(Eye), Dir, FVector2D(Entry.Location)) && Units->FloorGapCm(Entry.Location, Eye) <= 0.0)
 							{
 								FEvsDamageRequest Kill;
 								Kill.Target = Entry.Entity;
@@ -1226,7 +1319,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						});
 						bAllAlreadyStopped = InRange > 0 && NotStopped == 0;
 					}
-					if (!bAllAlreadyStopped && Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm && EvsTrait::CanCast(Trait.SpellStartCm, Target.DistanceCm))	// 唱え始める距離がある敵（フレイア：6m）は、そこまで近づかないと唱えない
+					if (!bAllAlreadyStopped && Target.bHasTarget && Target.DistanceCm <= Spell.RangeCm && EvsTrait::CanCast(Trait.SpellStartCm, Target.DistanceCm))	// 唱え始める距離がある敵（フレイヤ：6m）は、そこまで近づかないと唱えない
 					{
 						// 相手の足元を中心に、範囲の魔法を出す（仕様書 07.04）。
 						Spell.Slots[Spell.ActiveSlot].NextTime = Now + Spell.CooldownSec;
@@ -1237,11 +1330,12 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						FEvsAreaAttack Area;
 						Area.Center = Target.TargetLocation;
 						Area.RadiusCm = Spell.RadiusCm;
-						Area.Attack = Stat.Attack * AttackScale;
+						Area.Attack = (Spell.SpellAttack > 0.f ? Spell.SpellAttack : Stat.Attack) * AttackScale;	// 魔法だけの強さを持つ敵（アグーラ）は、それを使う
 						Area.AttackerUnitId = UnitList[It].UnitId;
 						Area.AttackerTeam = UnitList[It].Team;
 						Area.PowerScale = Spell.Power;
 						Area.Element = Spell.Element;
+						Area.bMagic = true;
 						Area.Status = Spell.Status;
 						Area.StatusSec = Spell.StatusSec;
 						Area.StatusMagnitude = Spell.StatusMagnitude;
@@ -1252,9 +1346,15 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 						Orb.SpeedCm = UEvsUnitSubsystem::SpellSpeedCm;
 						Orb.bArea = true;
 						Orb.Area = Area;
+						if (Spell.Element == EEvsElement::Fire)
+						{
+							// ザン・メタザンは、上から落ちる火の玉に見せる（DEC-344）。
+							Orb.Start = Muzzle;
+							Orb.FallHeightCm = Units->FireFallHeightCm(Target.TargetLocation);
+						}
 						Units->Projectiles.Add(Orb);
 						++Units->SpellCastCount;
-						Units->NoteCombatEvent(EEvsCombatEvent::Spell);
+						Units->NoteCombatEventAt(EEvsCombatEvent::Spell, Muzzle);
 					}
 					continue;
 				}
@@ -1300,7 +1400,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				const int32 SupporterId = UnitList[It].UnitId;
 				Units->SpatialHash.ForEachInRadius(Center, EvsSupport::BuffRadiusCm, [&](const FEvsSpatialEntry& Entry, double)
 				{
-					if (Entry.Team != Team || Entry.bBuffed || BuffedThisFrame.Contains(Entry.Entity))
+					if (Entry.Team != Team || Entry.bBuffed || BuffedThisFrame.Contains(Entry.Entity) || Units->FloorGapCm(Entry.Location, Center) > 0.0)
 					{
 						return;
 					}
@@ -1337,6 +1437,10 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 				AttackList[It].NextAttackTime = Now + Stat.IntervalSec;
 				continue;
 			}
+			if (Stat.Attack <= 0.f && Stat.MeleeAttack <= 0.f)
+			{
+				continue;	// 攻撃の強さが無い人（アグーラ）は、体当たりも矢も出さない。攻撃の動きも、相手がよける動きも出ない（DEC-442）
+			}
 			AttackList[It].NextAttackTime = Now + Stat.IntervalSec;
 			AttackList[It].LastAttackTime = Now;
 			FEvsDamageRequest Request;
@@ -1344,6 +1448,11 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			// 弓と剣の両方を持つ人は、剣の届く所では剣で斬る（DEC-174）。
 			// 離れた所へ届く音の攻撃（ボーンヘッド）は、弾を飛ばさず、その場で届く。
 			const bool bMelee = Stat.RangeCm < RangedMinRangeCm || (Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) || Trait.bSonic;
+			if (bMelee && !Trait.bSonic)
+			{
+				AttackList[It].LastMeleeTime = Now;
+				++AttackList[It].MeleeCount;
+			}
 			Request.Input.Attack = ((Stat.MeleeAttack > 0.f && Target.DistanceCm <= Stat.MeleeRangeCm) ? Stat.MeleeAttack : Stat.Attack) * AttackScale;
 			// 相手の守りを一部しか効かせない攻撃（アイアンフィスト：守りの半分）。
 			Request.Input.Defense = EvsTrait::EffectiveDefense(Target.TargetDefense, Trait.DefenseEffectScale);
@@ -1360,6 +1469,7 @@ void UEvsAttackProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			}
 			if (bMelee)
 			{
+				Request.AquaticScale = Stat.AquaticScale;	// 矢には載せない（遠くの攻撃に武器の分は入れない。DEC-174）
 				Requests.Add(Request);
 				continue;
 			}
@@ -1453,9 +1563,9 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	{
 		Units->SpatialHash.ForEachInRadius(Area.Center, Area.RadiusCm + FMath::Max(100.0, static_cast<double>(Units->SpatialHash.GetMaxRadiusCm())), [&](const FEvsSpatialEntry& Entry, double DistSq)
 		{
-			if (Entry.Team == Area.AttackerTeam || Entry.UnitId == Area.AttackerUnitId)
+			if (Entry.Team == Area.AttackerTeam || Entry.UnitId == Area.AttackerUnitId || Units->FloorGapCm(Entry.Location, Area.Center) > 0.0)
 			{
-				return;
+				return;	// 範囲の攻撃も、床は抜けない
 			}
 			const double Reach = Area.RadiusCm + Entry.RadiusCm;
 			if (DistSq > Reach * Reach)
@@ -1469,6 +1579,8 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			Request.Input.PowerScale = Area.PowerScale;
 			Request.AttackerUnitId = Area.AttackerUnitId;
 			Request.Element = Area.Element;
+			Request.AquaticScale = Area.AquaticScale;
+			Request.bMagic = Area.bMagic;
 			Request.Status = Area.Status;
 			Request.StatusSec = Area.StatusSec;
 			Request.StatusMagnitude = Area.StatusMagnitude;
@@ -1597,7 +1709,11 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 					continue;
 				}
 				EvsCombat::FDamageInput Input = Request.Input;
-				Input.TakenScale *= (Request.bPierceInvulnerable ? 1.f : Stat.DamageTakenScale) * ResistFor(Stat, Request.Element);
+				Input.TakenScale *= (Request.bPierceInvulnerable ? 1.f : Stat.DamageTakenScale) * ResistFor(Stat, Request.Element) * (Request.bMagic ? Stat.ResistMagic : 1.f);
+				if (Stat.bAquatic)
+				{
+					Input.TakenScale *= Request.AquaticScale;
+				}
 				// 後ろからの攻撃は被害が増える（ロックマン）。正面は、狙っている相手の向き（無ければ体の向き）。
 				if (Request.bHasAttackerLocation && TraitList[It].BackDamageScale != 1.f)
 				{
@@ -1639,7 +1755,7 @@ void UEvsDamageProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 			{
 				AttackList[It].LastHurtTime = Now;
 			}
-			Units->NoteCombatEvent(UnitList[It].Team == EEvsTeam::Ally ? EEvsCombatEvent::AllyHurt : EEvsCombatEvent::EnemyHit);
+			Units->NoteCombatEventAt(UnitList[It].Team == EEvsTeam::Ally ? EEvsCombatEvent::AllyHurt : EEvsCombatEvent::EnemyHit, Transforms[It].GetTransform().GetLocation());
 			if (Health.Hp > 0.f)
 			{
 				continue;
@@ -1833,7 +1949,13 @@ void UEvsVisualSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 	}
 
 	const double Now = Context.GetWorld()->GetTimeSeconds();
-	EntityQuery.ForEachEntityChunk(Context, [this, Units, Now](FMassExecutionContext& ChunkContext)
+	// 号令「この敵を攻める」で指されている敵（DEC-348・370(2)）。
+	TSet<FMassEntityHandle> Focused;
+	for (const TPair<int32, FMassEntityHandle>& Pair : Units->GetPersonFocus())
+	{
+		Focused.Add(Pair.Value);
+	}
+	EntityQuery.ForEachEntityChunk(Context, [this, Units, Now, &Focused](FMassExecutionContext& ChunkContext)
 	{
 		const TConstArrayView<FTransformFragment> Transforms = ChunkContext.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FEvsMoveFragment> Moves = ChunkContext.GetFragmentView<FEvsMoveFragment>();
@@ -1860,8 +1982,9 @@ void UEvsVisualSyncProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 				TypedSamples.FindOrAdd(UnitList[It].TypeIndex).Add({ Transforms[It].GetTransform(), static_cast<float>(Moves[It].Velocity.Size2D()), UnitList[It].UnitId, AttackList[It].LastAttackTime, AttackList[It].LastHurtTime, AttackList[It].BeamStartTime });
 				continue;
 			}
+			const bool bFocused = Focused.Num() > 0 && UnitList[It].Team == EEvsTeam::Enemy && Focused.Contains(ChunkContext.GetEntity(It));
 			(UnitList[It].Team == EEvsTeam::Ally ? AllySamples : EnemySamples).Add(
-				{ Transforms[It].GetTransform(), static_cast<float>(Moves[It].Velocity.Size2D()) });
+				{ Transforms[It].GetTransform(), static_cast<float>(Moves[It].Velocity.Size2D()), UnitList[It].UnitId, AttackList[It].LastMeleeTime, AttackList[It].MeleeCount, bFocused });
 		}
 	});
 	Units->UpdateVisuals(AllySamples, EnemySamples, TypedSamples);

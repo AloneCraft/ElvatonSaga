@@ -3,14 +3,19 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Ewd の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "HAL/FileManager.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsDungeon.h"
 #include "EvsDungeonGimmick.h"
 #include "EvsDungeonActor.h"
+#include "EvsThroughWall.h"
 #include "EvsGameFramework.h"
+#include "EvsGameRules.h"
 #include "EvsGameSubsystems.h"
+#include "EvsScreenFlowSubsystem.h"
+#include "EvsUnitSubsystem.h"
 #include "EvsWorldActors.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -203,6 +208,91 @@ namespace
 }
 
 // 仕掛け（DEC-310）：閉じた扉は壁として組み立てられ、スイッチを踏むと開き、鍵穴は隣で鍵を持つときだけ開いて鍵が 1 つ減る。
+// 隠し扉（DEC-346(14)・347(11)）：調べる点から開ける。スルーの間は、仲間の道も通れる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdSecretTest, "Evs.Game.WorldDungeons.Secret", EwdFlags)
+bool FEvsEwdSecretTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsMasterDataSubsystem* Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsInventorySubsystem* Inventory = World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+	UEvsProgressSubsystem* Progress = World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	Progress->SetFlags(TArray<FName>());
+	AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
+	Info->WorldId = Master->Get().Scenario.WorldId;
+	FEvsTownAnchor Anchor;
+	Anchor.TownId = TEXT("EWD-TOWN");
+	Anchor.Name = TEXT("試験の町");
+	Anchor.RadiusM = 40.0;
+	Info->Towns.Add(Anchor);
+	Info->StartTownId = Anchor.TownId;
+	FEvsWorldDungeon Dungeon = EwdDungeon();
+	Dungeon.Chests.Reset();
+	Dungeon.EnemyGroups.Reset();
+	Dungeon.Gimmicks = { EwdGimmick(TEXT("hide1"), TEXT("secret"), 3, 2, TEXT(""), TEXT("key_fuuin_no_sho")) };
+	Info->Dungeons.Add(Dungeon);
+	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	const auto Count = [World](UClass* Class)
+	{
+		int32 Found = 0;
+		for (TActorIterator<AActor> It(World, Class); It; ++It) { Found += IsValid(*It) ? 1 : 0; }
+		return Found;
+	};
+	const auto PlacedCell = [&]() -> TCHAR
+	{
+		for (const FEvsDungeonLayout& Layout : Units->GetDungeons())
+		{
+			if (Layout.Id == Dungeon.Layout.Id) { return EvsDungeon::CellAt(Layout, 3, 2); }
+		}
+		return TEXT('?');
+	};
+	const int32 Walls = GameMode->GetDungeonActors().Last()->GetWallCount();
+	TestEqual(TEXT("隠し扉の壁は 1 つ"), Count(AEvsThroughWall::StaticClass()), 1);
+	TestEqual(TEXT("調べる点は、壁の両側に 1 つずつ"), Count(AEvsSecretDoorPoint::StaticClass()), 2);
+	TestEqual(TEXT("仲間の道でも壁"), PlacedCell(), EvsDungeon::Wall);
+	GameMode->SetThroughUntilSec(World->GetTimeSeconds() + 15.0);
+	GameMode->UpdateDungeonGimmicks();
+	TestEqual(TEXT("スルーの間は、仲間の道が通じる"), PlacedCell(), EvsDungeon::Corridor);
+	TestEqual(TEXT("壁は開いていない（印も立たない）"), GameMode->GetOpenGimmicks(Dungeon.Id).Num(), 0);
+	GameMode->SetThroughUntilSec(0.0);
+	GameMode->UpdateDungeonGimmicks();
+	TestEqual(TEXT("切れると、また壁"), PlacedCell(), EvsDungeon::Wall);
+
+	const auto Examine = [&](FString& Message)
+	{
+		for (TActorIterator<AEvsSecretDoorPoint> It(World); It; ++It)
+		{
+			if (IsValid(*It)) { return It->Interact(nullptr, Message); }
+		}
+		return false;
+	};
+	FString Message;
+	Inventory->SetState(FEvsInventoryState());
+	TestTrue(TEXT("本が無ければ開かず、手がかりの文が出る"), !Examine(Message) && Message.Contains(TEXT("かぜを")) && GameMode->GetOpenGimmicks(Dungeon.Id).Num() == 0);
+	FEvsInventoryState State;
+	State.Items.Add(TEXT("key_fuuin_no_sho"), 1);
+	Inventory->SetState(State);
+	TestTrue(TEXT("本を持って調べると開く"), Examine(Message) && GameMode->GetOpenGimmicks(Dungeon.Id).Contains(TEXT("hide1")));
+	TestEqual(TEXT("本は減らない"), Inventory->GetCount(TEXT("key_fuuin_no_sho")), 1);
+	TestTrue(TEXT("開いた印が残る（保存される）"), Progress->HasFlag(TEXT("gimmick_open:DGN-000001:hide1")));
+	TestTrue(TEXT("壁と、調べる点が消え、仲間の道も通じる"), Count(AEvsThroughWall::StaticClass()) == 0 && Count(AEvsSecretDoorPoint::StaticClass()) == 0 && PlacedCell() == EvsDungeon::Corridor);
+	TestEqual(TEXT("ふつうの壁の数は変わらない"), GameMode->GetDungeonActors().Last()->GetWallCount(), Walls);
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdGimmickTest, "Evs.Game.WorldDungeons.Gimmicks", EwdFlags)
 bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 {
@@ -328,6 +418,279 @@ bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
 	}
+	return true;
+}
+
+namespace
+{
+	// 世界のダンジョンを置いて、ゲームを始めた世界。
+	struct FEwdRig
+	{
+		FTestWorldWrapper Wrapper;
+		AEvsGameMode* GameMode = nullptr;
+		UEvsUnitSubsystem* Units = nullptr;
+		UEvsScreenFlowSubsystem* Flow = nullptr;
+		UEvsInventorySubsystem* Inventory = nullptr;
+		UEvsProgressSubsystem* Progress = nullptr;
+		UEvsPartySubsystem* Party = nullptr;
+
+		bool Open(FAutomationTestBase& Test, const TArray<FEvsWorldDungeon>& Dungeons)
+		{
+			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)))
+			{
+				Close(Test);
+				return false;
+			}
+			UWorld* World = Wrapper.GetTestWorld();
+			UGameInstance* Instance = World->GetGameInstance();
+			const UEvsMasterDataSubsystem* Master = Instance->GetSubsystem<UEvsMasterDataSubsystem>();
+			Inventory = Instance->GetSubsystem<UEvsInventorySubsystem>();
+			Progress = Instance->GetSubsystem<UEvsProgressSubsystem>();
+			Party = Instance->GetSubsystem<UEvsPartySubsystem>();
+			AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
+			if (!Test.TestTrue(TEXT("世界情報と、記録の仕組みがある"), Info && Master && Inventory && Progress && Party))
+			{
+				Close(Test);
+				return false;
+			}
+			Progress->SetFlags(TArray<FName>());
+			Info->WorldId = Master->Get().Scenario.WorldId;
+			FEvsTownAnchor Anchor;
+			Anchor.TownId = TEXT("EWD-TOWN");
+			Anchor.Name = TEXT("試験の町");
+			Anchor.RadiusM = 40.0;
+			Info->Towns.Add(Anchor);
+			Info->StartTownId = Anchor.TownId;
+			Info->Dungeons = Dungeons;
+			const bool bBegan = Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld());
+			GameMode = World->GetAuthGameMode<AEvsGameMode>();
+			Units = World->GetSubsystem<UEvsUnitSubsystem>();
+			Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+			if (!bBegan || !Test.TestTrue(TEXT("進行役・人物の表・画面の流れがある"), GameMode && Units && Flow))
+			{
+				Close(Test);
+				return false;
+			}
+			return true;
+		}
+		void Close(FAutomationTestBase& Test)
+		{
+			Wrapper.ForwardErrorMessages(&Test);
+			Wrapper.DestroyTestWorld(true);
+		}
+		void Put(const FVector2D& M) { Units->SetLeaderLocation(FVector(M.X * 100.0, M.Y * 100.0, 0.0)); }
+		// 先頭の人を置き、0.25 秒ごとの確かめを 1 回する。
+		void Step(const FVector2D& M)
+		{
+			Put(M);
+			GameMode->UpdateQuestGoals();
+		}
+		bool IsAt(const FVector2D& M) const { return FVector2D(Units->GetLeaderLocation()).Equals(M * 100.0, 1.0); }
+		bool EntranceIs(const FVector2D& M) const
+		{
+			TArray<FName> Flags;
+			Progress->GetFlags(Flags);
+			FVector2D Cm;
+			return EvsTravel::EntranceOf(Flags, Cm) && Cm.Equals(M * 100.0, 1.0);
+		}
+	};
+}
+
+// 減らない鍵（DEC-358(8)・371(4)）：あんこくのしょは扉を開けても残る。おうごんのカギは 1 つ減る。どちらも、開いた印が残る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdKeepKeyTest, "Evs.Game.WorldDungeons.KeepKey", EwdFlags)
+bool FEvsEwdKeepKeyTest::RunTest(const FString& Parameters)
+{
+	const FName Book(TEXT("key_ankoku_no_sho"));
+	for (const FName KeyId : { Book, FName(TEXT("key_ougon_no_kagi")) })
+	{
+		const bool bKeep = KeyId == Book;
+		const FString Who = KeyId.ToString();
+		FEvsWorldDungeon Dungeon = EwdDungeon();
+		Dungeon.Chests.Reset();
+		Dungeon.EnemyGroups.Reset();
+		Dungeon.Gimmicks = { EwdGimmick(TEXT("gate2"), TEXT("lock"), 3, 2, TEXT(""), *Who) };
+		FEwdRig Rig;
+		if (!Rig.Open(*this, { Dungeon }))
+		{
+			return false;
+		}
+		const FVector2D BesideM = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(3, 3));
+		FEvsInventoryState Bag;
+		Rig.Inventory->SetState(Bag);
+		Rig.Put(BesideM);
+		Rig.GameMode->UpdateDungeonGimmicks();
+		TestEqual(Who + TEXT("：持っていなければ開かない"), Rig.GameMode->GetOpenGimmicks(Dungeon.Id).Num(), 0);
+		Bag.Items.Add(KeyId, 1);
+		Rig.Inventory->SetState(Bag);
+		Rig.GameMode->UpdateDungeonGimmicks();
+		TestTrue(Who + TEXT("：持って隣に立つと開く"), Rig.GameMode->GetOpenGimmicks(Dungeon.Id).Contains(TEXT("gate2")));
+		TestEqual(Who + TEXT("：残りの数"), Rig.Inventory->GetCount(KeyId), bKeep ? 1 : 0);
+		TestTrue(Who + TEXT("：開いた印が残る（保存される）"), Rig.Progress->HasFlag(TEXT("gimmick_open:DGN-000001:gate2")));
+		if (bKeep)
+		{
+			const UEvsMasterDataSubsystem* Master = Rig.Wrapper.GetTestWorld()->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+			for (const FEvsItemDef& Item : Master->Get().Items)
+			{
+				TestTrue(Item.Id.ToString() + TEXT("：減らない鍵の印は、あんこくのしょだけ"), Item.KeepWhenOpening == (Item.Id == Book));
+			}
+			if (const FEvsItemDef* Def = Master->Get().FindItem(Book); TestNotNull(TEXT("あんこくのしょの定義"), Def))
+			{
+				TArray<FString> Errors;
+				EvsItemCheck::Effects(*Def, Errors);
+				TestEqual(TEXT("検査：貴重品の印は通る"), Errors.Num(), 0);
+				FEvsItemDef Bad = *Def;
+				Bad.Kind = EEvsItemKind::Consumable;
+				EvsItemCheck::Effects(Bad, Errors);
+				TestTrue(TEXT("検査：貴重品でない品の印は断る"), Errors.ContainsByPredicate([](const FString& E) { return E.Contains(TEXT("keepWhenOpening")); }));
+			}
+		}
+		Rig.Close(*this);
+	}
+	return true;
+}
+
+// 両方の口から入れる洞窟（DEC-413(2)。旅立ちの洞窟）：出口の先の口へ歩いて入ると、出口の隣に着く。印の無い坑道は、いままでどおり一方通行。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdBackEntranceTest, "Evs.Game.WorldDungeons.BackEntrance", EwdFlags)
+bool FEvsEwdBackEntranceTest::RunTest(const FString& Parameters)
+{
+	// 口の判定（ワールドなし）。
+	{
+		EvsTravel::FDungeonSite Site;
+		Site.bHasExitTo = true;
+		Site.bEnterFromExit = true;
+		Site.ExitToM = FVector2D(100.0, 0.0);
+		const FVector2D In(100.0, 0.0), Out(100.0, 5.0), Far(100.0, 200.0);
+		TestEqual(TEXT("ダンジョンが無ければ、口も無い"), EvsTravel::FindMouthEntered(Out, In, {}), static_cast<int32>(INDEX_NONE));
+		TestEqual(TEXT("外から中へ"), EvsTravel::FindMouthEntered(Out, In, { Site }), 0);
+		TestEqual(TEXT("中に立ち続けている"), EvsTravel::FindMouthEntered(In, In, { Site }), static_cast<int32>(INDEX_NONE));
+		TestEqual(TEXT("中から外へ"), EvsTravel::FindMouthEntered(In, Out, { Site }), static_cast<int32>(INDEX_NONE));
+		TestEqual(TEXT("遠くから移された"), EvsTravel::FindMouthEntered(Far, In, { Site }), static_cast<int32>(INDEX_NONE));
+		Site.bEnterFromExit = false;
+		TestEqual(TEXT("一方通行の口"), EvsTravel::FindMouthEntered(Out, In, { Site }), static_cast<int32>(INDEX_NONE));
+	}
+
+	const FVector2D MouthM(-900.0, 900.0);
+	const FVector2D OneWayMouthM(-900.0, -900.0);
+	const FVector2D Aside(10.0, 0.0);
+	FEvsWorldDungeon Both = EwdDungeon();
+	Both.Chests.Reset();
+	Both.EnemyGroups.Reset();
+	Both.bHasExitTo = true;
+	Both.ExitToX = MouthM.X;
+	Both.ExitToY = MouthM.Y;
+	FEvsWorldDungeon OneWay = Both;
+	OneWay.Id = TEXT("DGN-000010");
+	OneWay.Key = TEXT("ewd2");
+	OneWay.Layout.Id = TEXT("ewd2");
+	OneWay.ExitToX = OneWayMouthM.X;
+	OneWay.ExitToY = OneWayMouthM.Y;
+	EvsDungeon::PlaceEntranceAt(OneWay.Layout, FVector2D(-300.0, -600.0));
+	Both.bEnterFromExit = true;
+	FEwdRig Rig;
+	if (!Rig.Open(*this, { Both, OneWay }))
+	{
+		return false;
+	}
+	Rig.GameMode->SetTravelTowns({});
+	TestFalse(TEXT("始めに、会話の窓は開いていない（開いていると口から入れない）"), Rig.GameMode->IsDialogueOpen());
+	const FVector2D ExitM = EvsDungeon::CellCenterM(Both.Layout, FIntPoint(3, 1));
+	const FVector2D InsideM = EvsDungeon::CellCenterM(Both.Layout, FIntPoint(4, 1));	// 出口の北は壁なので、東の床
+	const auto Kind = [&Rig]() { return Rig.GameMode->GetCurrentPlaceKind(); };
+
+	Rig.Step(MouthM + Aside);
+	TestTrue(TEXT("口の外では何も起きない"), Rig.IsAt(MouthM + Aside) && Kind() == EEvsPlaceKind::Overworld);
+	const FVector2D EdgeM = MouthM + FVector2D(1.0, 0.0);
+	Rig.Step(EdgeM);
+	TestTrue(TEXT("口へ歩いて入ると、出口の隣のマスに着く"), Rig.IsAt(InsideM) && Kind() == EEvsPlaceKind::Dungeon);
+	TestTrue(TEXT("入口の記憶は、入った側の口"), Rig.EntranceIs(EdgeM));
+	int32 Companions = 0;
+	for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
+	{
+		const int32 UnitId = Member.Protagonist ? 0 : Rig.GameMode->FindCompanionUnitId(Member.PersonId);
+		FVector Where;
+		if (UnitId != 0 && Rig.Units->GetUnitLocation(UnitId, Where))
+		{
+			++Companions;
+			TestTrue(Member.Name + TEXT(" も一緒に、同じマスに着く"), EvsDungeon::CellAtM(Both.Layout, FVector2D(Where) * 0.01) == FIntPoint(4, 1));
+		}
+	}
+	TestTrue(TEXT("同行中の仲間がいる"), Companions > 0);
+	Rig.GameMode->UpdateQuestGoals();
+	TestTrue(TEXT("着いた直後に、また外へ出ない"), Rig.IsAt(InsideM));
+
+	Rig.Step(ExitM);
+	TestTrue(TEXT("出口のマスへ歩くと、口へ出る"), Rig.IsAt(MouthM) && Kind() == EEvsPlaceKind::Overworld);
+	Rig.GameMode->UpdateQuestGoals();
+	Rig.Step(EdgeM);
+	TestTrue(TEXT("口の中に立っている間は、入り直さない"), Rig.IsAt(EdgeM));
+	Rig.Step(MouthM + Aside);
+	Rig.Step(MouthM);
+	TestTrue(TEXT("一度離れて歩いて戻れば、また入れる"), Rig.IsAt(InsideM));
+
+	// いのりのわ：入った側の口へ戻り、そのまま入り直さない。
+	FEvsInventoryState Bag;
+	Bag.Items.Add(TEXT("tool_inori_no_wa"), 1);
+	Rig.Inventory->SetState(Bag);
+	FString Message;
+	TestTrue(TEXT("中で輪を使える"), Rig.GameMode->UseTravelItem(TEXT("tool_inori_no_wa"), Message));
+	Rig.GameMode->UpdateQuestGoals();
+	TestTrue(TEXT("輪で、入った側の口へ戻る"), Rig.IsAt(MouthM) && Kind() == EEvsPlaceKind::Overworld);
+
+	// もう一方の口（南の入口）から歩いて入ると、そちらを覚える。
+	const FVector2D FrontM = EvsDungeon::CellCenterM(Both.Layout, FIntPoint(3, 4));
+	const FVector2D FrontOutsideM = FrontM - FVector2D(8.0, 0.0);
+	Rig.Step(FrontOutsideM);
+	Rig.Step(FrontM);
+	TestTrue(TEXT("南の入口からも、いままでどおり入れる"), Rig.IsAt(FrontM) && Rig.EntranceIs(FrontOutsideM));
+
+	// 遠くから移されて口に着いたときは、入らない。
+	Rig.Step(MouthM + FVector2D(500.0, 0.0));
+	Rig.Step(MouthM);
+	TestTrue(TEXT("遠くから移されて着いても、入らない"), Rig.IsAt(MouthM));
+
+	// メニューを開いている間は入らない。閉じると、そこで入る。
+	Rig.Step(MouthM + Aside);
+	TestTrue(TEXT("メニューを開ける"), Rig.Flow->OpenMenu(EEvsMenuTab::Items));
+	Rig.Step(MouthM);
+	TestTrue(TEXT("メニューの間は入らない"), Rig.IsAt(MouthM));
+	Rig.Flow->CloseMenu();
+	Rig.GameMode->UpdateQuestGoals();
+	TestTrue(TEXT("閉じると、そこで入る"), Rig.IsAt(InsideM));
+
+	// 画面があるとき：まっ暗になってから移す。暗くなる途中では二度始めない。
+	Rig.Step(MouthM + Aside);
+	Rig.Put(MouthM);
+	Rig.Flow->SetFadeForcedOnForTest(true);
+	TestTrue(TEXT("暗転を始める"), Rig.GameMode->UpdateDungeonBackEntrance() && Rig.Flow->IsFading());
+	TestTrue(TEXT("暗くなるまでは動かさない"), Rig.IsAt(MouthM));
+	TestFalse(TEXT("暗転の間は、二度始めない"), Rig.GameMode->UpdateDungeonBackEntrance());
+	for (int32 Frame = 0; Frame < 600 && Rig.Flow->IsFading(); ++Frame)
+	{
+		Rig.Flow->AdvanceFade(1.f / 60.f);
+	}
+	Rig.Flow->SetFadeForcedOnForTest(false);
+	TestTrue(TEXT("明けると、中にいる"), !Rig.Flow->IsFading() && Rig.IsAt(InsideM) && Rig.EntranceIs(MouthM));
+
+	// 印の無い坑道の口は、出るだけ。
+	Rig.Step(OneWayMouthM + Aside);
+	Rig.Step(OneWayMouthM);
+	TestTrue(TEXT("一方通行の坑道の口からは入れない"), Rig.IsAt(OneWayMouthM));
+
+	// 記録：口の中で残して読み込んでも、勝手に入らない。利用者の記録に触れない（自動試験の枠の名前を確かめてから使う）。
+	const FString Slot = UEvsSaveSubsystem::SlotName(0);
+	if (TestTrue(TEXT("自動試験の枠"), Slot.StartsWith(TEXT("autotest_"))))
+	{
+		Rig.Step(MouthM + FVector2D(500.0, 0.0));
+		Rig.Step(MouthM);
+		TestTrue(TEXT("口の中で記録できる"), Rig.GameMode->SaveToSlotIndex(0, Message));
+		Rig.Step(MouthM + Aside);
+		TestTrue(TEXT("読み込める"), Rig.GameMode->LoadFromSlotIndex(0, Message));
+		const FVector2D LoadedM = FVector2D(Rig.Units->GetLeaderLocation()) * 0.01;
+		Rig.GameMode->UpdateQuestGoals();
+		TestTrue(TEXT("読み込んだ場所から動かない"), Rig.IsAt(LoadedM) && Kind() == EEvsPlaceKind::Overworld);
+		IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot), false, true, true);
+	}
+	Rig.Close(*this);
 	return true;
 }
 

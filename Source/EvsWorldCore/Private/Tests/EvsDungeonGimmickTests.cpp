@@ -165,6 +165,29 @@ bool FEvsEdgRockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 隠し扉（DEC-346(14)）：閉じていれば壁、開けば通路。出口への道には置けず、寄り道の枝にだけ置ける。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdgSecretTest, "Evs.Core.DungeonGimmick.Secret", EdgFlags)
+bool FEvsEdgSecretTest::RunTest(const FString& Parameters)
+{
+	const FEvsDungeonLayout Layout = EdgLayout();
+	const TArray<FEvsWorldGimmick> OnPath = { EdgMake(TEXT("h"), TEXT("secret"), 3, TEXT(""), TEXT("key_fuuin_no_sho")) };
+	TArray<FString> Errors;
+	TestTrue(TEXT("通路に置ける"), EvsDungeonGimmick::Validate(Layout, OnPath, Errors));
+	TestEqual(TEXT("閉じていれば壁"), EvsDungeon::CellAt(EvsDungeonGimmick::RuntimeLayout(Layout, OnPath, {}), 3, 1), EvsDungeon::Wall);
+	TestEqual(TEXT("開けば通路"), EvsDungeon::CellAt(EvsDungeonGimmick::RuntimeLayout(Layout, OnPath, { TEXT("h") }), 3, 1), EvsDungeon::Corridor);
+	TestFalse(TEXT("部屋には置けない"), EvsDungeonGimmick::Validate(Layout, { EdgMake(TEXT("h"), TEXT("secret"), 2, TEXT(""), TEXT("k")) }, Errors));
+	TestFalse(TEXT("開ける品が要る"), EvsDungeonGimmick::Validate(Layout, { EdgMake(TEXT("h"), TEXT("secret"), 3) }, Errors));
+	TestFalse(TEXT("出口への道に置くと、品を持っていても断る"), EvsDungeonGimmick::Solvable(Layout, OnPath, { TEXT("key_fuuin_no_sho") }));
+	FEvsDungeonLayout Branch = Layout;
+	Branch.Height = 5;
+	Branch.Rows = { TEXT("#######"), TEXT("E+.+.+X"), TEXT("##+####"), TEXT("##..###"), TEXT("#######") };
+	FEvsWorldGimmick Side = OnPath[0];
+	Side.Col = 2;
+	Side.Row = 2;
+	TestTrue(TEXT("寄り道の枝なら置ける"), EvsDungeonGimmick::Validate(Branch, { Side }, Errors) && EvsDungeonGimmick::Solvable(Branch, { Side }, {}));
+	return true;
+}
+
 // 関門（DEC-313）：入口にいちばん近い、塞ぐと出口へ届かなくなる通路に、王のゆるしの鍵で開く鍵穴を置く。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdgGateTest, "Evs.Core.DungeonGimmick.Gate", EdgFlags)
 bool FEvsEdgGateTest::RunTest(const FString& Parameters)

@@ -3,6 +3,24 @@
 
 namespace EvsAudio
 {
+	bool IsSpatialEvent(FName Event)
+	{
+		static const TSet<FName> Spatial = { TEXT("PlayerAttack"), TEXT("BallThrow"), TEXT("Spell"), TEXT("EnemyHit"), TEXT("AllyHurt"), TEXT("EnemyDown"), TEXT("AllyDown") };
+		return Spatial.Contains(Event);
+	}
+
+	FSoundAttenuationSettings MakeSfxAttenuation()
+	{
+		FSoundAttenuationSettings Settings;
+		Settings.bAttenuate = true;
+		Settings.bSpatialize = true;
+		Settings.DistanceAlgorithm = EAttenuationDistanceModel::Linear;
+		Settings.AttenuationShape = EAttenuationShape::Sphere;
+		Settings.AttenuationShapeExtents = FVector(SpatialFullCm, 0.0, 0.0);
+		Settings.FalloffDistance = SpatialSilentCm - SpatialFullCm;
+		return Settings;
+	}
+
 	const TArray<FName>& RequiredEvents()
 	{
 		static const TArray<FName> Events = {
@@ -30,6 +48,18 @@ namespace EvsAudio
 	{
 		static const TArray<FName> Scenes = { TEXT("Field"), TEXT("Town"), TEXT("Battle"), TEXT("Title"), TEXT("GameOver") };
 		return Scenes;
+	}
+
+	const TArray<FName>& OptionalScenes()
+	{
+		static const TArray<FName> Scenes = { TEXT("Boss"), TEXT("FinalBoss") };
+		return Scenes;
+	}
+
+	EFoe FoeOf(const FEvsUnitTypeDef& Type)
+	{
+		static const FName FinalId(TEXT("ch08_zone"));	// 第 8 章の最後の敵、ゾーン
+		return Type.Id == FinalId ? EFoe::Final : Type.Boss ? EFoe::Boss : EFoe::Normal;
 	}
 
 	FString CaptionFor(const FEvsSettings& Settings, FName Event)
@@ -72,13 +102,17 @@ namespace EvsAudio
 		return (Package.Mid(SlashAt + 1) == Object && !Object.Contains(TEXT("."))) ? Package : FString();
 	}
 
-	FName SceneOf(bool bInBattle, bool bInTown, bool bOnTitle, bool bGameOver)
+	FName SceneOf(bool bInBattle, bool bInTown, bool bOnTitle, bool bGameOver, EFoe Foe)
 	{
 		if (bOnTitle)
 		{
 			return bGameOver ? FName(TEXT("GameOver")) : FName(TEXT("Title"));
 		}
-		return bInBattle ? FName(TEXT("Battle")) : (bInTown ? FName(TEXT("Town")) : FName(TEXT("Field")));
+		if (bInBattle)
+		{
+			return Foe == EFoe::Final ? FName(TEXT("FinalBoss")) : Foe == EFoe::Boss ? FName(TEXT("Boss")) : FName(TEXT("Battle"));
+		}
+		return bInTown ? FName(TEXT("Town")) : FName(TEXT("Field"));
 	}
 
 	FName CueForEvent(const FEvsAudioFile& File, FName Event)
@@ -90,7 +124,12 @@ namespace EvsAudio
 	FName MusicForScene(const FEvsAudioFile& File, FName Scene)
 	{
 		const FEvsAudioSceneDef* Def = File.Scenes.FindByPredicate([Scene](const FEvsAudioSceneDef& S) { return S.Scene == Scene; });
-		return Def ? Def->Music : NAME_None;
+		if (Def)
+		{
+			return Def->Music;
+		}
+		// 曲を当てていないボスの場面は、1 つ下の場面の曲で代える。
+		return Scene == TEXT("FinalBoss") ? MusicForScene(File, TEXT("Boss")) : Scene == TEXT("Boss") ? MusicForScene(File, TEXT("Battle")) : NAME_None;
 	}
 
 	const FEvsAudioCueDef* FindCue(const FEvsAudioFile& File, FName Cue)
@@ -203,6 +242,14 @@ namespace EvsAudio
 			if (Count != 1)
 			{
 				OutErrors.Add(FString::Printf(TEXT("audio.json: 場面「%s」は、ちょうど 1 つの曲へ当ててください（いまは %d 個）"), *Required.ToString(), Count));
+			}
+		}
+		for (const FName Optional : OptionalScenes())
+		{
+			const int32 Count = Algo::CountIf(File.Scenes, [Optional](const FEvsAudioSceneDef& S) { return S.Scene == Optional; });
+			if (Count > 1)
+			{
+				OutErrors.Add(FString::Printf(TEXT("audio.json: 場面「%s」に当てる曲は 1 つまでにしてください（いまは %d 個）"), *Optional.ToString(), Count));
 			}
 		}
 		for (const FEvsAudioSceneDef& Scene : File.Scenes)

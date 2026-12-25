@@ -3,6 +3,8 @@ rem Package the game for Win64. Does not use the screen.
 rem Arg1 = output folder (default: Work\Package for Development, Work\Package-Shipping for Shipping; Work is untracked). Log: Work\Logs\package_latest.log (UTF-8; package_latest-Shipping.log for Shipping)
 rem Arg2 or env EVS_PACKAGE_CONFIG = Development (default) or Shipping. Shipping drops the dev-only launch flags and verification code
 rem (UE_BUILD_SHIPPING), is inspected with --config Shipping, and is zipped as ElvatonSaga-Shipping.zip. Development keeps ElvatonSaga.zip.
+rem The documents in Distribution\ and the window font (ExternalFonts\) are copied into the output before the inspection.
+rem EVS_PACKAGE_EVSGAME_FONT=1 also puts in the font made from the original ROM (default: left out until the rights are checked).
 rem Parallel compile jobs: EVS_BUILD_JOBS (default 5). Shared machine rule: all AI chats together use at most 16 logical CPUs.
 rem The progress is shown in the window and also written to the log. When started by double-click, the window waits for a key at the end
 rem (set EVS_NO_PAUSE=1 to skip). Saved as CP932 + CRLF so the Japanese messages show in cmd.
@@ -45,12 +47,17 @@ set RESULT=0
 findstr /C:"BUILD SUCCESSFUL" "%LOG%" >nul
 if errorlevel 1 set RESULT=1
 if not "%RESULT%"=="0" goto inspected
+rem Copy the documents, the window font and its license next to the packaged game, so that both the inspection and the zip cover them.
+python -I "%~dp0package_inspect.py" add-files "%OUT%"
+if errorlevel 1 set RESULT=1
+if not "%RESULT%"=="0" goto inspected
 rem Inspect the output: required files present, no dev-only files or dev launch flags (Tools\package_inspect.py). Fails the package on a problem.
 python -I "%~dp0package_inspect.py" inspect "%OUT%" --config %CONFIG% --out "%~dp0..\Work\Logs\package_manifest%SUFFIX%.json" --report "%~dp0..\Work\Logs\package_inspect_latest%SUFFIX%.txt"
 if errorlevel 1 set RESULT=1
 if not "%RESULT%"=="0" goto inspected
 rem Put the inspected package into one zip to hand out (user decision 2026-12-06). Unzip and run ElvatonSaga\ElvatonSaga.exe.
-python -I "%~dp0package_inspect.py" zip "%OUT%" --out "%OUT%\ElvatonSaga%SUFFIX%.zip" --config %CONFIG%
+rem The record (SHA-256, size, config, version, commit) is written next to the zip, not into it.
+python -I "%~dp0package_inspect.py" zip "%OUT%" --out "%OUT%\ElvatonSaga%SUFFIX%.zip" --record "%OUT%\ElvatonSaga%SUFFIX%_record.json" --config %CONFIG%
 if errorlevel 1 set RESULT=1
 :inspected
 echo.
@@ -60,6 +67,7 @@ goto done
 :ok
 echo 書き出しが終わりました。起動するには %OUT%\Windows\ElvatonSaga.exe を実行します。
 echo 配る zip：%OUT%\ElvatonSaga%SUFFIX%.zip（展開して ElvatonSaga\ElvatonSaga.exe を起動）
+echo zip の見分けの記録（SHA-256 など）：%OUT%\ElvatonSaga%SUFFIX%_record.json
 :done
 echo package result %RESULT%
 if defined EVS_NO_PAUSE goto end

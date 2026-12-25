@@ -134,8 +134,15 @@ public:
 	// 地点 (X, Y)［m］が湖か。高さと同じく、ゆがめた位置で分類の表を読む（湖の画素の重みを双線形補間して 0.5 以上）。DEC-315。
 	bool IsLakeAt(double X, double Y) const;
 
+	// 地点 (X, Y)［m］から海までの、およその距離［m］（画素から求めた値。海の中は 0。海が無い・空の地図は 1.0e6）。DEC-417(1)。
+	double SeaDistanceM(double X, double Y) const;
+
 	// 湖の水面の高さ［m］：平地の高さより LakeWaterBelowPlainM 低い（湖の底は平地より LakeDepthM 低い）。DEC-315。
 	double LakeWaterLevelM() const { return Settings.PlainHeightM - LakeWaterBelowPlainM; }
+	// 地点 (X, Y)［m］の地面の高さが GroundM のとき、歩いて入れない水か（海面か、湖の中では湖の水面より WaterBlockDepthM 以上低い）。
+	// ゲーム（主人公・仲間・敵の歩き）と、町の立地の検査（CHK-03）が同じ判定を使う（DEC-316・342）。
+	bool IsBlockedWaterAt(double X, double Y, double GroundM) const;
+	static constexpr double WaterBlockDepthM = 0.3;	// 【仮】岸の際の浅い所は歩ける
 	static constexpr double LakeWaterBelowPlainM = 2.0;	// 【仮】湖の深さは LakeDepthM - 2m（いまは 4m）
 
 private:

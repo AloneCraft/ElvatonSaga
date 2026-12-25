@@ -45,6 +45,7 @@ private:
 
 	FText GetStatusText() const;
 	FText GetQuestText() const;
+	FText GetDebugSelectedText() const;	// 開発用：選んだ 1 人の体力・行動・選んだブロック（AEvsHUD::DebugSelectedText）
 	FText GetChapterText() const;	// 物語の章といまの目的（DEC-318）
 	FText GetNoticeText() const;
 	// 画面表示の場面と、場面ごとに出すもの（仕様書 14.02、EvsHud）。
@@ -87,6 +88,7 @@ private:
 	EVisibility GetTitleVisibility() const;
 	EVisibility GetMenuVisibility() const;
 	EVisibility GetPlayingHudVisibility() const;
+	bool IsInCinematic() const;	// 台本の映像の途中（台詞の目印で止まっている間は、会話の窓だけを出す）
 	float GetTextScale() const;
 	// メニューの項目の並び（クリックで移る。DEC-191）。
 	TSharedRef<class SWidget> MakeTabs();
@@ -96,6 +98,10 @@ private:
 	const class UEvsScreenFlowSubsystem* GetFlow() const;
 	// 紙の地図（DEC-195）。焼いた版を読めているときだけ絵を出す。主人公の位置や目的地は重ねない（DEC-205）。
 	class UEvsPaperMapSubsystem* GetPaperMap() const;
+	// 紙の地図の丸に書く、ひとことの入力（DEC-374(5)）。
+	TSharedPtr<class SEditableTextBox> PaperNote;
+	int32 PaperNoteMark = INDEX_NONE;	// 入力を出している丸（変わったときだけ、字と入力先を入れ替える）
+	void UpdatePaperNote();
 	bool IsPaperMapShown() const;
 	const struct FSlateBrush* GetPaperMapBrush() const;
 
@@ -121,4 +127,5 @@ private:
 	float SmoothedFps = 0.f;	// 状態の欄に出す fps（なめらかにした値）
 	// 最後に作った並びの内容（プログラムの番号・名前・選んだ行・各行の ID と深さと文）。違えば作り直す。
 	FString BehaviorKey;
+	bool bRowsRebuilt = false;	// この刻みで、選べる行か行動の行を作り直した
 };

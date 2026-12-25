@@ -15,6 +15,12 @@ namespace
 	TAutoConsoleVariable<int32> CVarChapterStart(
 		TEXT("evs.Chapter.Start"), 1,
 		TEXT("1: はじめからを第 1 章の町（サイナス城下の市場口）で始める（遊びの試験の起動では使わない）。0: 仮の場面で始める。"));
+
+#if !UE_BUILD_SHIPPING
+	TAutoConsoleVariable<int32> CVarDebugShowSelected(
+		TEXT("Evs.Debug.ShowSelected"), 0,
+		TEXT("1: 選んだ仲間が 1 人のとき、体力・行動・選んだブロックを画面の右下に出す（開発用）。0: 出さない。"));
+#endif
 }
 
 void AEvsHUD::DrawHUD()
@@ -97,6 +103,39 @@ TArray<int32> AEvsHUD::OrderedEnemies(const UEvsUnitSubsystem& Units)
 	return Out;
 }
 
+FString AEvsHUD::DebugSelectedText(const UWorld* World, const TArray<int32>& SelectedPersons)
+{
+#if UE_BUILD_SHIPPING
+	return FString();
+#else
+	if (CVarDebugShowSelected.GetValueOnGameThread() == 0 || !World || SelectedPersons.Num() != 1)
+	{
+		return FString();
+	}
+	const AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	const UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(World);
+	const FEvsPartyMember* Member = Party ? EvsParty::Find(Party->GetRoster(), SelectedPersons[0]) : nullptr;
+	if (!GameMode || !Units || !Member)
+	{
+		return FString();
+	}
+	EvsHud::FDebugPerson Person;
+	Person.PersonId = Member->PersonId;
+	Person.Name = Member->Name;
+	const int32 UnitId = GameMode->FindCompanionUnitId(Member->PersonId);
+	EEvsAction Action = EEvsAction::None;
+	Person.bInWorld = UnitId != 0 && Units->GetUnitHealth(UnitId, Person.Hp, Person.MaxHp) && Units->GetUnitAction(UnitId, Action, Person.BlockId);
+	if (Person.bInWorld)
+	{
+		Person.ActionName = EvsBehaviorEdit::ActionName(Action);
+		const int32 Program = Units->GetUnitProgram(UnitId);
+		Person.ProgramName = Units->GetPrograms().IsValidIndex(Program) ? Units->GetPrograms()[Program].Name : FString();
+	}
+	return EvsHud::DebugPersonText(Person);
+#endif
+}
+
 TArray<FVector2D> AEvsHUD::MeasureAlwaysOnWindows(FIntPoint ScreenPx)
 {
 	const TSharedRef<SEvsHudWidget> Target = Widget.IsValid() ? Widget.ToSharedRef() : SNew(SEvsHudWidget).OwnerHud(this);
@@ -112,6 +151,12 @@ void AEvsHUD::BeginPlay()
 		return;	// 画面なしの実行では表示を作らない
 	}
 	SAssignNew(Widget, SEvsHudWidget).OwnerHud(this);
+	// 台本の映像を流している間は、表示をすべて隠す（DEC-374(8)）。台詞の目印で止まっている間は、会話の窓だけを出す（残りは SEvsHudWidget が隠す）。
+	Widget->SetVisibility(TAttribute<EVisibility>::CreateWeakLambda(this, [this, Shown = Widget->GetVisibility()]()
+	{
+		const AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+		return GameMode && GameMode->IsCinematicPlaying() && !GameMode->IsDialogueOpen() ? EVisibility::Hidden : Shown;
+	}));
 	Viewport->AddViewportWidgetContent(Widget.ToSharedRef(), 10);
 }
 
@@ -177,6 +222,20 @@ void AEvsGameMode::BuildScene()
 	{
 		LevelChests.Append(Dungeon.Chests);
 		LevelEnemyGroups.Append(Dungeon.EnemyGroups);
+	}
+	if (const UEvsMasterDataSubsystem* BossMaster = GetGameSubsystem<UEvsMasterDataSubsystem>(this))
+	{
+		TArray<FString> Skipped;
+		EvsDungeonBoss::Resolve(BossMaster->Get().DungeonBosses, LevelDungeons, DungeonBossSpots, Skipped);
+		for (const FString& Reason : Skipped)
+		{
+			UE_LOG(LogEvsGame, Display, TEXT("ボスを置きません：%s"), *Reason);
+		}
+		EvsDungeonFoe::Resolve(BossMaster->Get().DungeonFoes, LevelDungeons, DungeonFoeSpots, Skipped);
+		for (const FString& Reason : Skipped)
+		{
+			UE_LOG(LogEvsGame, Display, TEXT("ダンジョンの強敵を置きません：%s"), *Reason);
+		}
 	}
 	if (!Scenario.WorldId.IsEmpty() && !LevelInfo)
 	{
@@ -277,7 +336,7 @@ void AEvsGameMode::BuildScene()
 		{
 			EvsTravel::FTownSite Site;
 			Site.Id = FName(*Anchor.TownId);
-			Site.Name = Anchor.Name;
+			Site.Name = EvsTownData::ShownTownName(Master->Get().Towns, Anchor.Name);	// 画面に出す名前（DEC-364）
 			Site.Center = Anchor.PlazaM;
 			Site.RadiusM = Anchor.RadiusM;
 			TravelTowns.Add(Site);
@@ -290,6 +349,24 @@ void AEvsGameMode::BuildScene()
 		FootingUnits->SetFootingAreas(EvsFootingData::Select(Master->Get().Footing, LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"))));
 	}
 	TerrainWorldId = LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"));
+	// 塞ぐ山：この世界の、場所のある行だけ。印に合わせて開けるのは ApplyChapterWorldChanges。
+	if (UEvsGroundSubsystem* MountainGround = World->GetSubsystem<UEvsGroundSubsystem>())
+	{
+		TArray<FEvsMountainRegion> Regions;
+		for (const FEvsMountainBreakDef& Break : Master->Get().MountainBreaks.Breaks)
+		{
+			if (Break.World == TerrainWorldId && Break.HasPlace())
+			{
+				FEvsMountainRegion& Region = Regions.AddDefaulted_GetRef();
+				Region.Id = Break.Id.ToString();
+				for (const FEvsFootingPoint& Point : Break.Polygon)
+				{
+					Region.PolygonM.Add(FVector2D(Point.X, Point.Y));
+				}
+			}
+		}
+		MountainGround->SetMountainRegions(Regions);
+	}
 	if (LevelInfo)
 	{
 		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;
@@ -395,6 +472,12 @@ int32 AEvsGameMode::FindBehaviorIndex(const FString& Name) const
 	return Units ? Units->FindBehaviorProgram(Name) : INDEX_NONE;
 }
 
+int32 AEvsGameMode::FindMemberBehaviorIndex(const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type) const
+{
+	const int32 Own = FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, Type));
+	return Own != INDEX_NONE ? Own : FindBehaviorIndex(Type.Behavior);
+}
+
 void AEvsGameMode::ApplyTownFacilities(const AEvsWorldInfo* LevelInfo)
 {
 	UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
@@ -455,6 +538,7 @@ void AEvsGameMode::SpawnServices()
 			Services.Add(Point);
 		}
 	}
+	SpawnTimeGates();
 }
 
 void AEvsGameMode::SpawnTalkers()
@@ -499,9 +583,15 @@ void AEvsGameMode::SpawnTalkers()
 		}
 		FVector Location((BaseM.X + Def.Location.X) * 100.0, (BaseM.Y + Def.Location.Y) * 100.0, 0.0);
 		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 90.0;
+		if (Def.Look == TEXT("ferryboatfloat"))
+		{
+			// 町を通る川の水面は、町の基準の地面より 1.0m 低い。舟の底は、その 0.35m 下【仮】。
+			const double TownZ = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(BaseM.X * 100.0, BaseM.Y * 100.0) : 0.0;
+			Location.Z = TownZ - 100.0 - 35.0 + 90.0;
+		}
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (AEvsTalker* Talker = GetWorld()->SpawnActor<AEvsTalker>(Location, FRotator::ZeroRotator, Params))
+		if (AEvsTalker* Talker = GetWorld()->SpawnActor<AEvsTalker>(Location, FRotator(0.0, Def.YawDeg, 0.0), Params))
 		{
 			Talker->Setup(Def);
 			Talkers.Add(Talker);
@@ -573,6 +663,105 @@ void AEvsGameMode::UpdateAudioScene() const
 	Audio->SetPlace(!GetCurrentTownId().IsNone());
 }
 
+int32 AEvsGameMode::AddPeopleToRoster(const TArray<int32>& PersonIds)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Master || !Party)
+	{
+		return 0;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	int32 Added = 0;
+	for (const int32 PersonId : PersonIds)
+	{
+		const FEvsPersonDef* Person = Master->Get().People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+		FString Error;	// もういる人は断られる。二重に加わらないだけで、誤りではない
+		Added += Person && EvsParty::AddMember(Roster, *Person, Error) ? 1 : 0;
+	}
+	if (Added > 0)
+	{
+		Party->SetRoster(Roster);
+		SpawnMissingCompanions();
+	}
+	return Added;
+}
+
+int32 AEvsGameMode::GiveChapterItems(const TArray<FName>& ItemIds, const FString& From, bool bNotify)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this);
+	if (!Master || !Progress || !Inventory)
+	{
+		return 0;
+	}
+	int32 Given = 0;
+	for (const FName ItemId : ItemIds)
+	{
+		const FEvsItemDef* Item = Master->Get().FindItem(ItemId);
+		const FName Flag = EvsChapter::GiftFlag(ItemId);
+		if (!Item || Progress->HasFlag(Flag))
+		{
+			continue;
+		}
+		if (Inventory->GetCount(ItemId) > 0)
+		{
+			Progress->SetFlag(Flag);
+			continue;
+		}
+		if (!Inventory->AddItem(ItemId, 1))
+		{
+			continue;
+		}
+		Progress->SetFlag(Flag);
+		++Given;
+		if (bNotify && Notice)
+		{
+			Notice->Post(From.IsEmpty() ? FString::Printf(TEXT("%s を手に入れた"), *Item->Name) : FString::Printf(TEXT("%s から %s を受け取った"), *From, *Item->Name));
+		}
+	}
+	return Given;
+}
+
+bool AEvsGameMode::SetMemberAway(int32 PersonId)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	FEvsPartyRoster Roster = Party ? Party->GetRoster() : FEvsPartyRoster();
+	FString Error;
+	if (!Party || !EvsParty::SetAway(Roster, PersonId, Error))
+	{
+		return false;
+	}
+	Party->SetRoster(Roster);
+	int32 UnitId = 0;
+	if (CompanionUnitByPerson.RemoveAndCopyValue(PersonId, UnitId))
+	{
+		if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+		{
+			Units->DespawnUnit(UnitId);
+		}
+	}
+	SyncPartyOrders();
+	return true;
+}
+
+bool AEvsGameMode::ReturnMember(int32 PersonId)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	FEvsPartyRoster Roster = Party ? Party->GetRoster() : FEvsPartyRoster();
+	FString Error;
+	if (!Party || !EvsParty::ReturnFromAway(Roster, PersonId, Error))
+	{
+		return false;
+	}
+	Party->SetRoster(Roster);
+	SpawnMissingCompanions();
+	SyncPartyOrders();
+	return true;
+}
+
 int32 AEvsGameMode::SpawnMissingCompanions()
 {
 	if (IsMeetingForCheck())
@@ -609,14 +798,24 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			UE_LOG(LogEvsGame, Error, TEXT("%s の単位の種類「%s」がありません。ワールドへ出せません"), *Member.Name, *Member.UnitType.ToString());
 			continue;
 		}
-		FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, FindBehaviorIndex(EvsParty::BehaviorNameFor(Member, *Type)), Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, FindMemberBehaviorIndex(Member, *Type), Master->Get().Items, Master->Get().Spells, Master->Get().Growth);
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;
 		const FVector2D Offset = ScatterOffset(Slot, 400.f);
 		Params.Location = FVector(Around.X + Offset.X, Around.Y + Offset.Y, Around.Z);
+		int32 Dungeon = 0;
+		int32 Floor = 0;
+		int32 NearDungeon = 0;
+		int32 NearFloor = 0;
+		if (Ground && Ground->GetFloorAt(Around.X, Around.Y, Around.Z, Dungeon, Floor)
+			&& !(Ground->GetFloorAt(Params.Location.X, Params.Location.Y, Around.Z, NearDungeon, NearFloor) && NearDungeon == Dungeon && NearFloor == Floor))
+		{
+			// 多階建ての中で、散らした先が壁・吹き抜け・別の階になる：主人公の足元に出す。
+			Params.Location = Around;
+		}
 		if (Ground && Ground->HasTerrain())
 		{
-			Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
+			Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y, Around.Z);
 		}
 		const int32 NewUnitId = Units->SpawnUnit(Params);
 		if (NewUnitId != 0)
@@ -665,7 +864,7 @@ void AEvsGameMode::SpawnEnemies()
 		{
 			FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, BehaviorIndex);
 			Params.Team = EEvsTeam::Enemy;
-			EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);	// ロック・フレイアは魔法を唱える（DEC-182 の変更。説明書の伝承 4 の N）
+			EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);	// ロック・フレイヤ（説明書の伝承 4 の N）と、ボス（DEC-442）は魔法を唱える
 			const FVector2D Offset = ScatterOffset(Index, Group.SpreadM * 100.f);
 			Params.Location = FVector(Group.CenterM.X * 100.0 + Offset.X, Group.CenterM.Y * 100.0 + Offset.Y, 0.0);
 			if (Ground && Ground->HasTerrain())
@@ -700,7 +899,21 @@ void AEvsGameMode::SpawnChests()
 	}
 	TArray<FEvsChestDef> Defs;
 	TArray<FString> Skipped;
-	EvsChestSource::Resolve(LevelChests, Master->Get().Scenario.Chests, ScenarioOrigin, ItemIds, Defs, Skipped);
+	// ダンジョンに足す宝箱（DEC-398・399）と、入れ替えで出さない世界の宝箱。
+	TArray<FEvsChestDef> DungeonDefs;
+	TArray<FString> HiddenIds;
+	EvsDungeonChest::Resolve(Master->Get().DungeonChests, LevelDungeons, ScenarioOrigin, DungeonDefs, HiddenIds, Skipped);
+	const TArray<FEvsWorldChest> ShownChests = LevelChests.FilterByPredicate([&HiddenIds](const FEvsWorldChest& C) { return !HiddenIds.Contains(C.Id); });
+	EvsChestSource::Resolve(ShownChests, Master->Get().Scenario.Chests, ScenarioOrigin, ItemIds, Defs, Skipped);
+	for (const FEvsChestDef& DungeonDef : DungeonDefs)
+	{
+		if (Defs.ContainsByPredicate([&DungeonDef](const FEvsChestDef& D) { return D.Id == DungeonDef.Id; }))
+		{
+			Skipped.Add(FString::Printf(TEXT("ダンジョンの宝箱 %s を出しません：同じ名前の宝箱があります"), *DungeonDef.Id.ToString()));
+			continue;
+		}
+		Defs.Add(DungeonDef);
+	}
 	for (const FString& Reason : Skipped)
 	{
 		UE_LOG(LogEvsGame, Warning, TEXT("%s"), *Reason);
@@ -732,12 +945,16 @@ void AEvsGameMode::HandleCombatEvent(EEvsCombatEvent Event)
 	{
 		return;
 	}
-	switch (Event)
+	const FName Cue = Event == EEvsCombatEvent::EnemyHit ? TEXT("EnemyHit") : Event == EEvsCombatEvent::AllyHurt ? TEXT("AllyHurt") : TEXT("Spell");
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	FVector Location;
+	if (Units && Units->GetCombatEventLocation(Event, Location))
 	{
-	case EEvsCombatEvent::EnemyHit: Audio->RequestCue(TEXT("EnemyHit")); break;
-	case EEvsCombatEvent::AllyHurt: Audio->RequestCue(TEXT("AllyHurt")); break;
-	case EEvsCombatEvent::Spell: Audio->RequestCue(TEXT("Spell")); break;
-	default: break;
+		Audio->RequestCueAt(Cue, Location);
+	}
+	else
+	{
+		Audio->RequestCue(Cue);
 	}
 }
 
@@ -770,6 +987,8 @@ void AEvsGameMode::HandleUnitDied(const FEvsUnitDeath& Death)
 			}
 		}
 	}
+	HandleDungeonBossDied(Death.UnitId);
+	HandleDungeonFoeDied(Death.UnitId);
 	if (Death.Team == EEvsTeam::Ally && Death.PersonId > 0)
 	{
 		CompanionUnitByPerson.Remove(Death.PersonId);
@@ -836,6 +1055,7 @@ void AEvsGameMode::ResetForNewGame()
 		Progress->DayIndex = 0;
 		Progress->ChapterId = EvsChapter::FirstChapter;
 		Progress->ChapterStep = 0;
+		Progress->PaperMarks.Reset();
 	}
 	if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
 	{
@@ -952,10 +1172,17 @@ void AEvsGameMode::RebuildUnitsFromState()
 		return;
 	}
 	Units->DespawnAllUnits();
+	ClearSeaQuiet();	// はじめからと読み込みは、どちらもここを通る。笛の残り時間は保存しない
 	CompanionUnitByPerson.Reset();
 	ChapterFoeUnits.Reset();	// 章の敵は UpdateChapterFoes が出し直す
 	ChapterFoeLost.Reset();
 	ChapterFoeRuns.Reset();
+	DungeonBossUnits.Reset();	// ボスは UpdateDungeonBosses が、立っている印のとおりの姿で出し直す
+	DungeonBossForm.Reset();
+	DungeonBossLost.Reset();
+	DungeonBossNextAt.Reset();
+	DungeonFoeUnits.Reset();	// 倒した印は消さない（読み込みを繰り返して稼げないように）
+	DungeonFoeLost.Reset();
 	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
 	{
 		It->RegisterUnit();

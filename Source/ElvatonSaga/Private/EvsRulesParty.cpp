@@ -337,6 +337,35 @@ FString EvsPartyView::LostSelectionNotice(const FString& Name)
 	return FString::Printf(TEXT("%s は 一覧に いません"), Name.IsEmpty() ? TEXT("選んでいた人") : *Name);
 }
 
+bool EvsParty::SetAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError)
+{
+	FEvsPartyMember* Member = Find(Roster, PersonId);
+	if (!Member || Member->Protagonist || Member->State == EEvsMemberState::Away)
+	{
+		OutError = !Member ? TEXT("名簿にいません") : Member->Protagonist ? TEXT("主人公は離脱できません") : TEXT("もう離脱中です");
+		return false;
+	}
+	Member->State = EEvsMemberState::Away;
+	return true;
+}
+
+bool EvsParty::ReturnFromAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError)
+{
+	FEvsPartyMember* Member = Find(Roster, PersonId);
+	if (!Member || Member->State != EEvsMemberState::Away)
+	{
+		OutError = TEXT("離脱中の人ではありません");
+		return false;
+	}
+	Member->State = EEvsMemberState::Active;
+	return true;
+}
+
+const TCHAR* EvsParty::StateName(EEvsMemberState State)
+{
+	return State == EEvsMemberState::Down ? TEXT("戦闘不能") : State == EEvsMemberState::Away ? TEXT("離脱中") : TEXT("");
+}
+
 bool EvsParty::IsFarFromLeader(const FVector& LeaderCm, const FVector& MemberCm)
 {
 	return FVector::DistSquared2D(LeaderCm, MemberCm) > FMath::Square(FarFromLeaderCm);

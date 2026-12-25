@@ -2,11 +2,22 @@
 #include "EvsGameFrameworkInternal.h"
 #include "EvsGridSubsystem.h"
 #include "EvsMenuGrid.h"
+#include "EvsPaperMapSubsystem.h"
 
 using namespace EvsGameInternal;
 
 void AEvsPlayerController::OnInteract()
 {
+	if (GetOpenPaperMap())
+	{
+		return;	// 紙の地図では調べない（コントローラーの X は TickPaperMapPad が見る）
+	}
+	// 一時停止の間は調べない。ただし、世界を止めて見せる場面の台詞は送れる。
+	const UEvsScreenFlowSubsystem* StageFlow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (GetWorld()->IsPaused() && !(StageFlow && StageFlow->IsHoldingForScene()))
+	{
+		return;
+	}
 	if (!CanUseGameplayInput())
 	{
 		return;
@@ -31,7 +42,7 @@ void AEvsPlayerController::OnInteract()
 void AEvsPlayerController::OnPause()
 {
 	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-	if (!CanUseGameplayInput() || (Flow && Flow->IsHoldingForRing()))	// 輪が止めている間は、輪を閉じるまで動かさない
+	if (!CanUseGameplayInput() || (Flow && (Flow->IsHoldingForRing() || Flow->IsHoldingForScene())))	// 輪や場面が止めている間は、それが終わるまで動かさない
 	{
 		return;
 	}
@@ -54,6 +65,23 @@ void AEvsPlayerController::OnOrderAttack()
 void AEvsPlayerController::OnOrderHold()
 {
 	IssueRingKey(3);
+}
+
+bool AEvsPlayerController::HasActiveOrder() const
+{
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	return Units && (Units->GetPartyOrder() != EEvsPartyOrder::Follow || Units->GetPersonOrders().Num() > 0);
+}
+
+void AEvsPlayerController::OnOrderClear()
+{
+	AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>();
+	if (GameMode && CanUseGameplayInput())
+	{
+		FString Message;
+		GameMode->IssueOrderAll(EEvsPartyOrder::Follow, Message);
+		Notify(Message);
+	}
 }
 
 void AEvsPlayerController::OnOrderGoHere()
@@ -369,11 +397,24 @@ void AEvsPlayerController::OnPartyClearOrder()
 void AEvsPlayerController::StartNewFromTitle()
 {
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-	if (Flow && Flow->StartNewGame())
+	if (Flow && Flow->GetState().Screen == EEvsScreen::Title)
 	{
-		// 名前の画面は無い。主人公の名は伏せたまま、すぐ遊び始める（DEC-216）。
-		ApplyPlayInputMode();
-		Notify(TEXT("はじめから始めます"));
+		// データが読めないときは、暗くする前に止める（DEC-348）。
+		if (const TArray<FString> DataError = Flow->GetDataErrorLines(); DataError.Num() > 0)
+		{
+			Notify(DataError[0]);
+			return;
+		}
+		Flow->FadeThen([WeakThis = TWeakObjectPtr<AEvsPlayerController>(this), Flow]()
+		{
+			AEvsPlayerController* This = WeakThis.Get();
+			if (Flow->StartNewGame() && This)
+			{
+				// 名前の画面は無い。主人公の名は伏せたまま、すぐ遊び始める（DEC-216）。
+				This->ApplyPlayInputMode();
+				This->Notify(TEXT("はじめから始めます"));
+			}
+		}, true);
 	}
 }
 
@@ -401,7 +442,7 @@ bool AEvsPlayerController::IsMenuOpeningBlocked() const
 {
 	const AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
 	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
-	return bPaperCameraBusy || (GameMode && GameMode->IsSceneCameraAway()) || (Flow && Flow->GetState().Screen == EEvsScreen::Flying);
+	return bPaperCameraBusy || (GameMode && (GameMode->IsSceneCameraAway() || GameMode->IsCinematicPlaying())) || (Flow && Flow->GetState().Screen == EEvsScreen::Flying);
 }
 
 void AEvsPlayerController::OnConfirm()
@@ -444,6 +485,12 @@ void AEvsPlayerController::RunConfirm()
 	if (Flow->GetState().Screen == EEvsScreen::Title)
 	{
 		ClickChoice(Flow->GetState().TitleCursor);
+		return;
+	}
+	// 記録の儀式は、決めるボタンで終わる。
+	if (AEvsGameMode* RitualMode = GetWorld()->GetAuthGameMode<AEvsGameMode>(); RitualMode && RitualMode->IsRitualActive())
+	{
+		RitualMode->EndRitual();
 		return;
 	}
 	// キーボードの号令の輪が開いていれば、Enter で指している項目を選ぶ（DEC-296）。
@@ -598,6 +645,13 @@ void AEvsPlayerController::OnContinue()
 	Notify(Message);
 }
 
+bool AEvsPlayerController::TrySkipScript()
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	return Flow && Flow->GetState().Screen == EEvsScreen::Playing && GameMode && GameMode->SkipScript();
+}
+
 void AEvsPlayerController::OnMenu()
 {
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
@@ -606,6 +660,10 @@ void AEvsPlayerController::OnMenu()
 		return;
 	}
 	LastCancelFrame = GFrameCounter;
+	if (TrySkipScript())
+	{
+		return;
+	}
 	// 遊んでいる間の Esc・Tab：号令の輪や指している途中なら、メニューを開かずにやめる。
 	// Ctrl を押したまま選んでいる途中なら、選びを消す（DEC-296）。
 	if (Flow->GetState().Screen == EEvsScreen::Playing)

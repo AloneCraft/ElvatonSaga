@@ -1,0 +1,16 @@
+{
+  "id": "ev_folk_neris",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_neris"
+  },
+  "do": [
+    {
+      "if": "story.rumor_decree_town30",
+      "then": [
+        { "say": "d1", "text": "【仮】お触れのあと、怪我をした人が門で待たされなくなった。手当てが、間に合う。" }
+      ]
+    },
+    { "say": "l1", "text": "噛まれたのは、いつ。どこ。先にそれだけ教えて。" }
+  ]
+}

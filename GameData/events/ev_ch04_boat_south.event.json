@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch04_boat_south",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_boat_south"
+  },
+  "do": [
+    { "say": "l1", "text": "継いだ綱で、岸につながれている。" }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "note": "塞ぐ山（DEC-406〜408・439）。person は、自分の札で崩す仲間（7＝ゼン）。talker と polygon は、場所が決まるまで書かない（書いていない山は世界に出ない）。文は【仮】。",
+  "breaks": [
+    {
+      "id": "dolf", "world": "W1", "person": 7, "from": "chapter:ch05.1",
+      "needFlags": ["story.dolf_down_1", "story.dolf_down_2", "story.dolf_down_3"],
+      "askText": "ゼンの　まもりふだで　山を　くずしますか？",
+      "flag": "story.dolf_mountain",
+      "absentScene": [ { "who": "hero", "text": "ゼンが動けるようになったら、また来よう。" } ],
+      "needScene": [ { "who": "ゼン", "text": "山に、まだ人がいます。" } ],
+      "scene": [
+        { "who": "hero", "text": "……三人とも、無事か。" },
+        { "who": "", "text": "ふもとで、三人が手を振っている。" },
+        { "who": "ゼン", "text": "……割ったのは、札です。わたしの力では、この岩ひとつ砕けない。" },
+        { "who": "ゼン", "text": "いつか、札に頼らずに砕きます。" }
+      ]
+    }
+  ]
+}

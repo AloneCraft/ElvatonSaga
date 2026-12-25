@@ -3,12 +3,15 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Edp の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "EvsChestPlacement.h"
 #include "EvsDungeon.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsDungeonPlacement.h"
 #include "EvsEnemyPlacement.h"
 #include "EvsVegetation.h"
+#include "EvsWorldCli.h"
 #include "EvsWorldChestCheck.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEdit.h"
@@ -135,6 +138,11 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 			continue;
 		}
 		TestTrue(FString::Printf(TEXT("%s の宝箱は 2〜4（DEC-286）：%d"), *Entry.Key, Chests), Chests >= 2 && Chests <= 4);
+		TestTrue(FString::Printf(TEXT("%s の関門の鍵 %s が items.json にある"), *Entry.Key, *Entry.Gate), Entry.Gate.IsEmpty() || ItemIds.Contains(Entry.Gate));
+		for (const FEvsDungeonGateSpot& Spot : Entry.ExtraGates)
+		{
+			TestTrue(FString::Printf(TEXT("%s の関門の鍵 %s が items.json にある"), *Entry.Key, *Spot.Item), ItemIds.Contains(Spot.Item));
+		}
 		for (const TArray<FEvsWorldChestItem>& Lines : Entry.Equipment)
 		{
 			for (const FEvsWorldChestItem& Line : Lines)
@@ -281,6 +289,7 @@ bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
 	Dungeon.bHasExitTo = true;	// 出口の先（DEC-333）
 	Dungeon.ExitToX = -250.0;
 	Dungeon.ExitToY = 125.5;
+	Dungeon.bEnterFromExit = true;	// その口からも入れる（DEC-413(2)）
 	EvsDungeon::PlaceEntranceAt(Dungeon.Layout, FVector2D(-300.0, 200.0));
 	FEvsWorldChest Chest;
 	FEvsWorldChestItem Line;
@@ -328,6 +337,20 @@ bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
 			&& EvsDungeon::Hash(L.Layout) == EvsDungeon::Hash(Added.Layout) && L.Chests.Num() == 1 && L.Chests[0].Id == Added.Chests[0].Id
 			&& L.Chests[0].Center.Equals(Added.Chests[0].Center, 1e-6) && L.EnemyGroups.Num() == 1 && L.EnemyGroups[0].Id == Added.EnemyGroups[0].Id);
 		TestTrue(TEXT("出口の先が往復で変わらない"), L.bHasExitTo && FMath::IsNearlyEqual(L.ExitToX, -250.0) && FMath::IsNearlyEqual(L.ExitToY, 125.5));
+		TestTrue(TEXT("口からも入れる印が往復で変わらない"), L.bEnterFromExit);
+	}
+	{
+		// 印の無いダンジョンは、欄を書かない（いまある dungeons.json を 1 文字も変えない）。欄の無いファイルは、入れない口として読む。
+		const FString OneWayDir = Dir / TEXT("OneWay");
+		FEvsWorldDoc OneWay = Doc;
+		OneWay.Dungeons.Dungeons[0].bEnterFromExit = false;
+		TArray<FString> OneWayErrors;
+		FString Text;
+		FEvsWorldDoc OneWayLoaded;
+		TestTrue(TEXT("一方通行のダンジョンを書いて読める"), EvsWorldDocIO::Save(OneWayDir, OneWay, OneWayErrors)
+			&& FFileHelper::LoadFileToString(Text, *(OneWayDir / TEXT("dungeons.json"))) && EvsWorldDocIO::Load(OneWayDir, OneWayLoaded, OneWayErrors));
+		TestFalse(TEXT("印の無いときは欄を書かない"), Text.Contains(TEXT("EnterFromExit")));
+		TestTrue(TEXT("欄が無ければ一方通行"), OneWayLoaded.Dungeons.Dungeons.Num() == 1 && OneWayLoaded.Dungeons.Dungeons[0].bHasExitTo && !OneWayLoaded.Dungeons.Dungeons[0].bEnterFromExit);
 	}
 
 	// 形の確かめ：段 0、並びの入口が無い、野の宝箱と同じ名前は誤り。
@@ -348,6 +371,18 @@ bool FEvsEdpRoundTripTest::RunTest(const FString& Parameters)
 		TArray<FString> FarErrors;
 		TestFalse(TEXT("出口の先が世界の外なら、確かめで不合格"), EvsWorldDocOps::Validate(FarExit, FarErrors));
 		TestTrue(TEXT("出口の先の誤りを言う"), FString::Join(FarErrors, TEXT("\n")).Contains(TEXT("出口の先")));
+		FEvsWorldDoc NoMouth = Doc;
+		NoMouth.Dungeons.Dungeons[0].bHasExitTo = false;
+		TArray<FString> MouthErrors;
+		TestFalse(TEXT("出口の先が無いのに口から入れる印があれば、不合格"), EvsWorldDocOps::Validate(NoMouth, MouthErrors));
+		TestTrue(TEXT("口の誤りを言う"), FString::Join(MouthErrors, TEXT("\n")).Contains(TEXT("口からは入れません")));
+		FEvsWorldDoc InnerMouth = Doc;
+		const FVector2D InsideM = EvsDungeon::BoundsCenterM(InnerMouth.Dungeons.Dungeons[0].Layout);
+		InnerMouth.Dungeons.Dungeons[0].ExitToX = InsideM.X;
+		InnerMouth.Dungeons.Dungeons[0].ExitToY = InsideM.Y;
+		MouthErrors.Reset();
+		TestFalse(TEXT("口が自分の並びの中なら、不合格"), EvsWorldDocOps::Validate(InnerMouth, MouthErrors));
+		TestTrue(TEXT("口の場所の誤りを言う"), FString::Join(MouthErrors, TEXT("\n")).Contains(TEXT("自分の並びの中")));
 	}
 
 	// 植生：並び全体の長方形の内には立てない。
@@ -661,6 +696,211 @@ bool FEvsEdpSpecialCellsTest::RunTest(const FString& Parameters)
 	}
 	const FEvsDungeonPlanEntry* Selen = Rules.Find(TEXT("selen_cave"));
 	TestTrue(TEXT("セレンの洞窟に地底湖が 3 マス"), Selen && Selen->UnderLake.Num() == 3);
+	return true;
+}
+
+// 階の数の欄（DEC-377）：表の "floors" と、命令の floors= を読む。書かなければ 1 階。書き間違いは断る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpFloorsTest, "Evs.Core.DungeonPlacement.Floors", EdpFlags)
+bool FEvsEdpFloorsTest::RunTest(const FString& Parameters)
+{
+	const auto Parse = [](const FString& Field, FEvsDungeonPlacementRules& Out)
+	{
+		FString Error;
+		return EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\":[{\"key\":\"k\",\"name\":\"n\"") + Field + TEXT("}]}"), Out, Error);
+	};
+	FEvsDungeonPlacementRules Rules;
+	TestTrue(TEXT("floors を書かなければ 1 階"), Parse(TEXT(""), Rules) && Rules.Dungeons[0].Floors == 1);
+	TestTrue(TEXT("floors 3 を読む"), Parse(TEXT(",\"floors\":3"), Rules) && Rules.Dungeons[0].Floors == 3);
+	for (const TCHAR* Bad : { TEXT("0"), TEXT("-1"), TEXT("2.5"), TEXT("\"2\""), TEXT("null"), TEXT("true"), TEXT("3000000000") })
+	{
+		FEvsDungeonPlacementRules Unused;
+		TestFalse(FString::Printf(TEXT("floors %s は断る"), Bad), Parse(FString(TEXT(",\"floors\":")) + Bad, Unused));
+	}
+	int32 Floors = 7;
+	TestTrue(TEXT("命令の値 2 を読む"), EvsDungeonPlacement::ParseFloors(TEXT("2"), Floors) && Floors == 2);
+	for (const TCHAR* Bad : { TEXT(""), TEXT("0"), TEXT("-2"), TEXT("2.5"), TEXT("2f"), TEXT("二"), TEXT("99999999999999999999") })
+	{
+		TestFalse(FString::Printf(TEXT("命令の値「%s」は断る"), Bad), EvsDungeonPlacement::ParseFloors(Bad, Floors));
+	}
+	TestEqual(TEXT("断ったときは、前の値を変えない"), Floors, 2);
+	return true;
+}
+
+namespace
+{
+	// 入口（西）→ 通路 (1,1) → 部屋 (2,1) → 通路 (3,1) → 部屋 (4,1) → 出口 (5,1)。部屋 (2,1) の南の通路 (2,2) の先に、行き止まりの奥の部屋。
+	FEvsDungeonLayout EdpGateLayout()
+	{
+		FEvsDungeonLayout Layout;
+		Layout.Id = TEXT("edp_gate");
+		Layout.Width = 7;
+		Layout.Height = 5;
+		Layout.CellM = 8.0;
+		Layout.Rows = { TEXT("#######"), TEXT("E+.+.X#"), TEXT("##+####"), TEXT("##..###"), TEXT("#######") };
+		return Layout;
+	}
+}
+
+// 2 つ目からの関門（DEC-358(8)）：決まったマスに、決まった鍵の鍵穴を足す。守る物の無い所には置かない。二度目は足さない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpExtraGatesTest, "Evs.Core.DungeonPlacement.ExtraGates", EdpFlags)
+bool FEvsEdpExtraGatesTest::RunTest(const FString& Parameters)
+{
+	const FString Json = TEXT("{\"dungeons\":[{\"key\":\"g\",\"name\":\"奥の扉\",\"gate\":\"key_a\",\"extraGates\":[{\"item\":\"key_b\",\"col\":3,\"row\":1},{\"item\":\"key_c\",\"col\":2,\"row\":2}]}]}");
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	if (!TestTrue(TEXT("extraGates のある表を読める：") + Error, EvsDungeonPlacement::ParseRules(Json, Rules, Error)) || !TestEqual(TEXT("関門は 2 つ"), Rules.Dungeons[0].ExtraGates.Num(), 2))
+	{
+		return false;
+	}
+	const FEvsDungeonPlanEntry& Entry = Rules.Dungeons[0];
+	TestTrue(TEXT("品とマスを読む"), Entry.ExtraGates[1].Item == TEXT("key_c") && Entry.ExtraGates[1].Cell == FIntPoint(2, 2));
+	for (const TCHAR* Bad : { TEXT("null"), TEXT("{}"), TEXT("[1]"), TEXT("[{\"col\":1,\"row\":1}]"), TEXT("[{\"item\":\"\",\"col\":1,\"row\":1}]"), TEXT("[{\"item\":\"key_b\",\"col\":1}]") })
+	{
+		FEvsDungeonPlacementRules Unused;
+		TestFalse(FString::Printf(TEXT("extraGates %s は断る"), Bad), EvsDungeonPlacement::ParseRules(FString(TEXT("{\"dungeons\":[{\"key\":\"g\",\"name\":\"n\",\"extraGates\":")) + Bad + TEXT("}]}"), Unused, Error));
+	}
+
+	const auto GateAt = [](const FEvsWorldDungeon& D, const TCHAR* Id) -> const FEvsWorldGimmick*
+	{
+		return D.Gimmicks.FindByPredicate([Id](const FEvsWorldGimmick& G) { return G.Id == Id; });
+	};
+	FEvsWorldDungeon Dungeon;
+	Dungeon.Key = Entry.Key;
+	Dungeon.Name = Entry.Name;
+	Dungeon.Kind = TEXT("cave");
+	Dungeon.Layout = EdpGateLayout();
+	EvsDungeon::PlaceEntranceAt(Dungeon.Layout, FVector2D(-300.0, 200.0));
+	const FEvsWorldDungeon Empty = Dungeon;
+	TArray<FEvsEnemyPlacementSkip> Skipped;
+	EvsDungeonPlacement::PlaceGimmick(Dungeon, Entry, Skipped);
+	TestTrue(TEXT("入口の関門と、決まったマスの関門 2 つが付き、飛ばしたものは無い"), Dungeon.Gimmicks.Num() == 3 && Skipped.Num() == 0);
+	const FEvsWorldGimmick* First = GateAt(Dungeon, TEXT("gate1"));
+	const FEvsWorldGimmick* Second = GateAt(Dungeon, TEXT("gate2"));
+	const FEvsWorldGimmick* Third = GateAt(Dungeon, TEXT("gate3"));
+	if (!TestTrue(TEXT("Id は gate1・gate2・gate3"), First && Second && Third))
+	{
+		return false;
+	}
+	TestTrue(TEXT("それぞれの鍵が違う"), First->Item == TEXT("key_a") && Second->Item == TEXT("key_b") && Third->Item == TEXT("key_c"));
+	TestTrue(TEXT("決まったマスに付く"), Second->Col == 3 && Second->Row == 1 && Third->Col == 2 && Third->Row == 2);
+	TArray<FString> Errors;
+	TestTrue(TEXT("形が正しい"), EvsDungeonGimmick::Validate(Dungeon.Layout, Dungeon.Gimmicks, Errors));
+	TestTrue(TEXT("鍵がそろえば解ける"), EvsDungeonGimmick::Solvable(Dungeon.Layout, Dungeon.Gimmicks, { TEXT("key_a"), TEXT("key_b") }));
+	TestFalse(TEXT("2 つ目の鍵が無ければ、出口へ着けない"), EvsDungeonGimmick::Solvable(Dungeon.Layout, Dungeon.Gimmicks, { TEXT("key_a"), TEXT("key_c") }));
+	TestEqual(TEXT("二度目は足さない"), EvsDungeonPlacement::PlaceExtraGates(Dungeon, Entry, Skipped), 0);
+	TestTrue(TEXT("二度目は、理由も残さず、いまの仕掛けのまま"), Skipped.Num() == 0 && Dungeon.Gimmicks.Num() == 3);
+
+	// 置けないマス：理由を残し、後ろの関門の Id はずれない。
+	const auto TryCell = [&Empty](const FEvsDungeonLayout& Layout, const FIntPoint& Cell, TArray<FEvsEnemyPlacementSkip>& Out)
+	{
+		FEvsDungeonPlanEntry One;
+		One.Key = TEXT("g");
+		One.ExtraGates.Add({ TEXT("key_b"), Cell });
+		One.Lava.Add(FIntPoint(3, 1));
+		FEvsWorldDungeon Work = Empty;
+		Work.Layout = Layout;
+		return EvsDungeonPlacement::PlaceExtraGates(Work, One, Out);
+	};
+	for (const FIntPoint& Cell : { FIntPoint(2, 1), FIntPoint(0, 0), FIntPoint(-1, 1), FIntPoint(99, 99), FIntPoint(0, 1), FIntPoint(5, 1) })
+	{
+		TArray<FEvsEnemyPlacementSkip> Out;
+		TestTrue(FString::Printf(TEXT("通路でないマス（%d, %d）には置かず、理由を残す"), Cell.X, Cell.Y), TryCell(EdpGateLayout(), Cell, Out) == 0 && Out.Num() == 1 && Out[0].Reason.Contains(TEXT("通路")));
+	}
+	TArray<FEvsEnemyPlacementSkip> LavaOut;
+	TestTrue(TEXT("溶岩と同じ通路には置かない"), TryCell(EdpGateLayout(), FIntPoint(3, 1), LavaOut) == 0 && LavaOut.Num() == 1 && LavaOut[0].Reason.Contains(TEXT("溶岩")));
+	TArray<FEvsEnemyPlacementSkip> LoopOut;
+	TestTrue(TEXT("回り道のある通路には置かない（守る物が無い）"), TryCell(EdpLayout(), FIntPoint(5, 3), LoopOut) == 0 && LoopOut.Num() == 1 && LoopOut[0].Reason.Contains(TEXT("別の道")));
+	FEvsDungeonPlanEntry Mixed = Entry;
+	Mixed.Gate.Reset();
+	Mixed.ExtraGates[0].Cell = FIntPoint(2, 1);	// 部屋：置けない
+	FEvsWorldDungeon MixedDungeon = Empty;
+	TArray<FEvsEnemyPlacementSkip> MixedOut;
+	EvsDungeonPlacement::PlaceGimmick(MixedDungeon, Mixed, MixedOut);
+	TestTrue(TEXT("1 つ目が置けなくても、2 つ目の Id は gate3 のまま"), MixedDungeon.Gimmicks.Num() == 1 && GateAt(MixedDungeon, TEXT("gate3")) != nullptr && MixedOut.Num() == 1);
+
+	// 命令 placeGimmicks：いまある世界のダンジョンに足す。もう付いている世界では何も足さない（dry：書かずに、置いた数だけを見る）。
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("TestOut") / TEXT("Edp") / TEXT("ExtraGates"));
+	IFileManager::Get().DeleteDirectory(*Root, false, true);
+	const FString RulesPath = Root / TEXT("rules.json");
+	TestTrue(TEXT("試験の表を書ける"), FFileHelper::SaveStringToFile(Json, *RulesPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+	const auto PlacedBy = [&](const TCHAR* WorldId, const FEvsWorldDungeon& Start) -> int32
+	{
+		FEvsWorldDoc Doc;
+		FEvsGenPlan Plan;
+		EdpWorld(Doc, Plan);
+		Doc.World.WorldId = WorldId;
+		Doc.Towns.Reset();
+		FString DungeonId, AddError;
+		TArray<FString> SaveErrors;
+		if (!TestTrue(FString(TEXT("試験の世界を書ける：")) + WorldId, EvsWorldEdit::AddDungeon(Doc, Start, DungeonId, AddError) && EvsWorldDocIO::Save(Root / WorldId, Doc, SaveErrors)))
+		{
+			return INDEX_NONE;
+		}
+		TMap<FString, FString> Args;
+		Args.Add(TEXT("world"), WorldId);
+		Args.Add(TEXT("op"), TEXT("placeGimmicks"));
+		Args.Add(TEXT("rules"), RulesPath);
+		Args.Add(TEXT("dry"), TEXT("1"));
+		const FEvsCliResult Run = EvsWorldCli::Run(Root, Args);
+		int32 Placed = INDEX_NONE;
+		return Run.Report.IsValid() && Run.Report->TryGetNumberField(TEXT("placed"), Placed) ? Placed : INDEX_NONE;
+	};
+	TestEqual(TEXT("仕掛けの無い世界には、関門を 3 つ付ける"), PlacedBy(TEXT("EDPGATE1"), Empty), 3);
+	TestEqual(TEXT("もう付いている世界には、何も足さない"), PlacedBy(TEXT("EDPGATE2"), Dungeon), 0);
+	return true;
+}
+
+// 出口の先の口から入る印と、入った人が立つマス（DEC-413(2)）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpBackEntranceTest, "Evs.Core.DungeonPlacement.BackEntrance", EdpFlags)
+bool FEvsEdpBackEntranceTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonPlacementRules Rules;
+	FString Error;
+	const FString Both = TEXT("{\"searchRadiusM\":300,\"searchStepM\":8,\"dungeons\":[{\"key\":\"a\",\"name\":\"A\",\"exitTo\":{\"x\":900,\"y\":-900},\"enterFromExit\":true},{\"key\":\"b\",\"name\":\"B\",\"exitTo\":{\"x\":-900,\"y\":-900}}]}");
+	if (!TestTrue(TEXT("enterFromExit のある表を読める：") + Error, EvsDungeonPlacement::ParseRules(Both, Rules, Error)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("書いたものだけが、口からも入れる"), Rules.Dungeons[0].bEnterFromExit && !Rules.Dungeons[1].bEnterFromExit);
+	FEvsDungeonPlacementRules Unused;
+	TestFalse(TEXT("出口の先が無いのに書いたら断る"), EvsDungeonPlacement::ParseRules(TEXT("{\"dungeons\":[{\"key\":\"a\",\"name\":\"A\",\"enterFromExit\":true}]}"), Unused, Error));
+	FEvsEnemyPlacementRules EnemyRules;
+	FEvsChestPlacementRules ChestRules;
+	EdpSideRules(EnemyRules, ChestRules);
+	FEvsWorldDoc Doc;
+	FEvsGenPlan Plan;
+	EdpWorld(Doc, Plan);
+	TMap<FString, FEvsDungeonLayout> Layouts;
+	Layouts.Add(TEXT("a"), EdpLayout());
+	Layouts.Add(TEXT("b"), EdpLayout());
+	const FEvsDungeonPlacementResult R = EvsDungeonPlacement::Place(Doc, Plan, [](double, double) { return 20.0; }, Rules, EnemyRules, ChestRules, Layouts);
+	TestTrue(TEXT("印は、置いたダンジョンへ写る"), R.Dungeons.Num() == 2 && R.Dungeons[0].bEnterFromExit && !R.Dungeons[1].bEnterFromExit);
+
+	// 出口は (5,2)。隣は、北 (5,1) と西 (4,2) が部屋、南 (5,3) が通路、東は壁。
+	FEvsWorldDungeon Dungeon;
+	Dungeon.Layout = EdpLayout();
+	const auto Pick = [&Dungeon](const TArray<FIntPoint>& Lava, const TArray<FIntPoint>& Lake)
+	{
+		FIntVector Cell(-1, -1, -1);
+		return EvsDungeonPlacement::BackEntranceCell(Dungeon, Lava, Lake, Cell) ? Cell : FIntVector(-1, -1, -1);
+	};
+	TestTrue(TEXT("何も無ければ、北の部屋の床"), Pick({}, {}) == FIntVector(5, 1, 0));
+	TestTrue(TEXT("溶岩を避ける"), Pick({ FIntPoint(5, 1) }, {}) == FIntVector(4, 2, 0));
+	FEvsWorldEnemyGroup Group;
+	Group.Center = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(5, 1));
+	Dungeon.EnemyGroups.Add(Group);
+	TestTrue(TEXT("敵の群れを避ける"), Pick({}, {}) == FIntVector(4, 2, 0));
+	TestTrue(TEXT("地底湖には立たせず、残る通路へ"), Pick({}, { FIntPoint(5, 1), FIntPoint(4, 2) }) == FIntVector(5, 3, 0));
+	FEvsWorldGimmick Lock;
+	Lock.Id = TEXT("lock1");
+	Lock.Kind = EvsDungeonGimmick::Lock;
+	Lock.Col = 5;
+	Lock.Row = 3;
+	Lock.Item = TEXT("tool_kagi");
+	Dungeon.Gimmicks.Add(Lock);
+	TestTrue(TEXT("残りが鍵穴だけなら、立てる所は無い"), Pick({}, { FIntPoint(5, 1), FIntPoint(4, 2) }) == FIntVector(-1, -1, -1));
+	Dungeon.Layout.Rows[2][5] = EvsDungeon::Room;
+	TestTrue(TEXT("出口の無い並びでは、立てる所は無い"), Pick({}, {}) == FIntVector(-1, -1, -1));
 	return true;
 }
 

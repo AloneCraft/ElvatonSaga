@@ -50,6 +50,25 @@ bool FEvsHudAcceptanceSelectedCardTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 19.11.02（DEC-348）：開発用の、選んだ 1 人の文。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudAcceptanceDebugPersonTest, "Evs.Game.Hud.Acceptance.DebugPersonText", EvsHudAcceptance::HudFlags)
+bool FEvsHudAcceptanceDebugPersonTest::RunTest(const FString& Parameters)
+{
+	EvsHud::FDebugPerson Person;
+	Person.PersonId = 3;
+	Person.Name = TEXT("ジノー");
+	Person.Hp = 12.f;
+	Person.ActionName = TEXT("近い敵を攻撃する");
+	TestEqual(TEXT("世界にいなければ、体力や行動を出さない"), EvsHud::DebugPersonText(Person), FString(TEXT("【開発用】3 ジノー\n世界にいない")));
+	Person.bInWorld = true;
+	Person.MaxHp = 100.f;
+	TestEqual(TEXT("ブロックもプログラムも無いとき"), EvsHud::DebugPersonText(Person), FString(TEXT("【開発用】3 ジノー\n体力 12.0 / 100.0\n行動 近い敵を攻撃する\nブロック なし（プログラム なし）")));
+	Person.BlockId = 0;
+	Person.ProgramName = TEXT("fighter");
+	TestTrue(TEXT("0 番のブロックも、番号として出す"), EvsHud::DebugPersonText(Person).Contains(TEXT("ブロック 0（プログラム fighter）")));
+	return true;
+}
+
 // 14.02.03：お知らせの数・時間・まとめ方。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudAcceptanceNoticesTest, "Evs.Game.Hud.Acceptance.Notices", EvsHudAcceptance::HudFlags)
 bool FEvsHudAcceptanceNoticesTest::RunTest(const FString& Parameters)
@@ -76,6 +95,66 @@ bool FEvsHudAcceptanceNoticesTest::RunTest(const FString& Parameters)
 	Lines = EvsHud::VisibleNotices({ HudNotice(TEXT("fresh"), 96.5), HudNotice(TEXT("fading"), 95.5) }, Now);
 	TestTrue(TEXT("3.5 秒前は濃い"), Lines.Num() == 2 && FMath::IsNearlyEqual(Lines[0].Alpha, 1.f));
 	TestTrue(FString::Printf(TEXT("4.5 秒前は半分の濃さ（%.2f）"), Lines.Num() == 2 ? Lines[1].Alpha : -1.f), Lines.Num() == 2 && FMath::IsNearlyEqual(Lines[1].Alpha, 0.5f, 0.01f));
+	return true;
+}
+
+// 14.09.03：味方 10・50・100 × 敵 20・100・200 の戦いで、お知らせが 3 行に収まり、続けて来た同じ文がまとまる。
+// 大勢が一度に倒れた、いちばん重なる場合（全員のお知らせが 5 秒の内に来る）で確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudAcceptanceBattleNoticesTest, "Evs.Game.Hud.Acceptance.BattleNotices", EvsHudAcceptance::HudFlags)
+bool FEvsHudAcceptanceBattleNoticesTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsHudAcceptance;
+	const double Now = 100.0;
+	constexpr int32 ShownFromLog = 20;	// 画面が新しい順に取り出す件数（SEvsHudWidget::GetNoticeLines）
+	// 古い順に並べたお知らせを、画面と同じように新しい順の 20 件にして、行にする。
+	auto Show = [Now](const TArray<FString>& OldestFirst)
+	{
+		TArray<EvsHud::FNoticeIn> NewestFirst;
+		for (int32 Index = OldestFirst.Num() - 1; Index >= 0 && NewestFirst.Num() < ShownFromLog; --Index)
+		{
+			NewestFirst.Add(HudNotice(*OldestFirst[Index], Now - 1.0));
+		}
+		return EvsHud::VisibleNotices(NewestFirst, Now);
+	};
+	for (const int32 Allies : { 10, 50, 100 })
+	{
+		for (const int32 Enemies : { 20, 100, 200 })
+		{
+			const FString Which = FString::Printf(TEXT("味方 %d・敵 %d"), Allies, Enemies);
+			const FString Loot(TEXT("どくけし を手に入れた"));
+			TArray<FString> AlliesDown;
+			for (int32 Index = 0; Index < Allies; ++Index)
+			{
+				AlliesDown.Add(FString::Printf(TEXT("傭兵%d が戦闘不能になった"), Index + 1));
+			}
+			// 味方が全員倒れた後に、敵の数だけ同じ品を拾う：品の 1 行にまとまる。
+			TArray<FString> Log = AlliesDown;
+			for (int32 Index = 0; Index < Enemies; ++Index)
+			{
+				Log.Add(Loot);
+			}
+			TArray<EvsHud::FNoticeLine> Lines = Show(Log);
+			TestTrue(Which + TEXT("：同じ品は 1 行にまとまる"), Lines.Num() == 1 && Lines[0].Text == Loot + FString::Printf(TEXT("（×%d）"), ShownFromLog));
+			// 逆の順：違う人の名前はまとまらないので、新しい 3 人だけ。
+			Log.Reset();
+			for (int32 Index = 0; Index < Enemies; ++Index)
+			{
+				Log.Add(Loot);
+			}
+			Log.Append(AlliesDown);
+			Lines = Show(Log);
+			TestTrue(Which + TEXT("：3 行に収まり、最後に倒れた人がいちばん新しい"), Lines.Num() == EvsHud::NoticeLines && Lines[0].Text == AlliesDown.Last());
+			// 最後の 2 人の間に品を拾っても、3 行に収まり、品はまとまる。
+			Log = AlliesDown;
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				Log.Insert(Loot, Log.Num() - 1);
+			}
+			Lines = Show(Log);
+			TestTrue(Which + TEXT("：混ざっても 3 行で、同じ品はまとまる"), Lines.Num() == EvsHud::NoticeLines && Lines[0].Text == AlliesDown.Last()
+				&& Lines[1].Text == Loot + TEXT("（×3）") && Lines[2].Text == AlliesDown[AlliesDown.Num() - 2]);
+		}
+	}
 	return true;
 }
 

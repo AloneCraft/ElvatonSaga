@@ -602,6 +602,41 @@ bool FEvsWorldCheckT1Test::RunTest(const FString& Parameters)
 }
 
 // ゲームで使う世界 W1 でも、検査の誤りが出ない（DEC-158：街道が端の町の中を通って自動の建物にかかっていたのを、この試験で守る）。
+// 町の円とまわり 20m に、入れない水があれば CHK-03（DEC-342）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldCheckTownLakeTest, "Evs.Core.WorldCheck.TownLake", EvsWorldCheckTestFlags)
+bool FEvsWorldCheckTownLakeTest::RunTest(const FString& Parameters)
+{
+	auto Wet = [this](double TownY, bool bLake)
+	{
+		FEvsWorldDoc Doc = WcMakeDoc();
+		if (bLake)
+		{
+			// 西の端から 8 列（504m）が湖。湖の岸は Y = -2016 + 504 = -1512 のあたり。
+			FEvsTerrainMask Mask;
+			Mask.Init(64, 64, EEvsTerrainClass::Plain);
+			for (int32 Row = 0; Row < 64; ++Row)
+			{
+				for (int32 Column = 0; Column < 8; ++Column)
+				{
+					Mask.Set(Column, Row, EEvsTerrainClass::Lake);
+				}
+			}
+			Doc.Terrain.TerrainMask = TEXT("wc_mask.evsmask");
+			Doc.TerrainMaskData = MakeShared<const FEvsTerrainMask>(MoveTemp(Mask));
+		}
+		WcAddTown(Doc, 0.0, TownY, 80.0);
+		return EvsWorldCheck::Run(Doc, EvsWorldGen::BuildPlan(Doc)).ContainsByPredicate([](const FEvsCheckIssue& I)
+		{
+			return I.CheckId == TEXT("CHK-03") && I.Severity == EEvsCheckSeverity::Error && I.ToString().Contains(TEXT("入れない水の点"));
+		});
+	};
+	TestTrue(TEXT("湖の真上の町は落ちる"), Wet(-1700.0, true));
+	TestTrue(TEXT("町の端が湖にかかれば落ちる"), Wet(-1512.0 + 40.0, true));
+	TestFalse(TEXT("湖から十分に離れれば通る"), Wet(-1200.0, true));
+	TestFalse(TEXT("地図画像から作っていない世界では、水の検査をしない"), Wet(-1700.0, false));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldCheckW1Test, "Evs.Core.WorldCheck.W1", EvsWorldCheckTestFlags)
 bool FEvsWorldCheckW1Test::RunTest(const FString& Parameters)
 {
@@ -613,8 +648,18 @@ bool FEvsWorldCheckW1Test::RunTest(const FString& Parameters)
 	}
 	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	int32 Warnings = 0;
+	// 湖にかかっていると分かっていて、W1 の置き直し（人間か Codex の作業。DEC-342(2)）を待っている町。直ったら、ここから消す。
+	const TSet<FString> WaitingTowns = { TEXT("ラバン城"), TEXT("イシュ") };
 	for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
 	{
+		if (Issue.CheckId == TEXT("CHK-03") && Issue.ToString().Contains(TEXT("入れない水の点")))
+		{
+			if (const FEvsTownDef* Town = Doc.FindTown(Issue.TargetId); Town && WaitingTowns.Contains(Town->Name))
+			{
+				AddInfo(FString::Printf(TEXT("置き直しを待っている町：%s"), *Issue.ToString()));
+				continue;
+			}
+		}
 		if (Issue.Severity == EEvsCheckSeverity::Error)
 		{
 			AddError(FString::Printf(TEXT("W1 に誤りが出ました：%s"), *Issue.ToString()));
@@ -625,6 +670,85 @@ bool FEvsWorldCheckW1Test::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("W1 の注意 %d 件"), Warnings));
+	return true;
+}
+
+namespace
+{
+	// 試験用の 2 階建て（9×7）。1 階の (2, 3) から東へ上り、2 階の (4, 3) に降りる。(3〜5, 1) と (7, 3〜5) は両方の階に床がある。
+	FEvsDungeonLayout WcTwoFloors()
+	{
+		FEvsDungeonLayout L;
+		L.Id = TEXT("two_floors");
+		L.Width = 9;
+		L.Height = 7;
+		L.CellM = 8.0;
+		L.Rows = { TEXT("#########"), TEXT("#...X...#"), TEXT("#.#####.#"), TEXT("E+^^###.#"), TEXT("#######.#"), TEXT("#######.#"), TEXT("#########") };
+		FEvsDungeonFloor Upper;
+		Upper.Rows = { TEXT("#########"), TEXT("###...###"), TEXT("####+####"), TEXT("##vv+...#"), TEXT("#######.#"), TEXT("#######.#"), TEXT("#########") };
+		L.UpperFloors.Add(Upper);
+		FEvsDungeonStair Stair;
+		Stair.Col = 2;
+		Stair.Row = 3;
+		Stair.Dir = 1;
+		L.Stairs.Add(Stair);
+		return L;
+	}
+}
+
+// 多階建てのダンジョンの敷地は平らであること（DEC-377）。1 階だけのダンジョンは見ない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldCheckDungeonFloorsTest, "Evs.Core.DungeonFloors.WorldCheck", EvsWorldCheckTestFlags)
+bool FEvsWorldCheckDungeonFloorsTest::RunTest(const FString& Parameters)
+{
+	auto CountD1 = [](bool bUpper, bool bMountain)
+	{
+		FEvsWorldDoc Doc = WcMakeDoc();
+		FEvsWorldDungeon Dungeon;
+		Dungeon.Id = TEXT("DGN-000001");
+		Dungeon.Name = TEXT("試しの塔");
+		Dungeon.Layout = WcTwoFloors();
+		if (!bUpper)
+		{
+			Dungeon.Layout.UpperFloors.Reset();
+			Dungeon.Layout.Stairs.Reset();
+			Dungeon.Layout.Rows[3] = TEXT("E+#####.#");
+		}
+		// 町の敷地は、元の地面の傾きを残してならされる。いちばん傾きの小さい所に置く。
+		FVector2D SiteM = FVector2D::ZeroVector;
+		double BestSlope = TNumericLimits<double>::Max();
+		for (int32 I = 0; !bMountain && I < 400; ++I)
+		{
+			FEvsTownDef Probe;
+			Probe.Center = FVector2D(-1500.0 + 150.0 * (I % 20), -1500.0 + 150.0 * (I / 20));
+			Probe.RadiusM = 200.0;
+			const double Slope = EvsWorldGen::FitTownPad(Doc.MakeTerrainSampler(), Probe).MeanSlope;
+			if (Slope < BestSlope)
+			{
+				BestSlope = Slope;
+				SiteM = Probe.Center;
+			}
+		}
+		EvsDungeon::PlaceEntranceAt(Dungeon.Layout, SiteM);
+		Doc.Dungeons.Dungeons.Add(Dungeon);
+		if (bMountain)
+		{
+			WcAddMountain(Doc, 0.0, 200.0, 400.0, 100.0);
+		}
+		else
+		{
+			WcAddTown(Doc, SiteM.X, SiteM.Y, 200.0);
+		}
+		const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
+		int32 Count = 0;
+		for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
+		{
+			Count += Issue.CheckId == TEXT("CHK-D1") && Issue.TargetId == TEXT("DGN-000001") ? 1 : 0;
+		}
+		return Count;
+	};
+	TestEqual(TEXT("平らな敷地の 2 階建ては誤りにならない"), CountD1(true, false), 0);
+	TestEqual(TEXT("山の斜面の 2 階建ては誤りになる"), CountD1(true, true), 1);
+	TestEqual(TEXT("1 階だけなら、斜面でも誤りにならない"), CountD1(false, true), 0);
 	return true;
 }
 

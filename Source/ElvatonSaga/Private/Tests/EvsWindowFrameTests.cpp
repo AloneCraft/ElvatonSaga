@@ -79,6 +79,13 @@ bool FEvsTalkTextFitsTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
+	for (const FEvsBookDef& Book : Data.Books.Books)
+	{
+		for (const FString& Page : Book.Pages)
+		{
+			CheckText(Page);
+		}
+	}
 	TestTrue(TEXT("台詞を数多く確かめた"), Lines > 100);
 	AddInfo(FString::Printf(TEXT("台詞の行 %d。いちばん広い行 %.0f、窓の幅 %.0f"), Lines, Widest, Size.X));
 	return true;

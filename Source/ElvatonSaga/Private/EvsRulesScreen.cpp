@@ -171,6 +171,10 @@ bool EvsScreenFlow::OpenSaveSlots(FEvsScreenFlowState& State, bool bLoad)
 	State.Screen = EEvsScreen::SaveSlots;
 	State.bSlotsLoad = bLoad;
 	State.SlotCursor = 0;
+	if (bLoad)
+	{
+		State.TitleCursor = 1;	// 記録の一覧を閉じると「つづきから」へ戻る（DEC-345(1)）
+	}
 	return true;
 }
 
@@ -213,7 +217,8 @@ int32 EvsInputRepeat::Step(FState& State, bool bDown, double DeltaSec)
 		State = FState();
 		return 0;
 	}
-	State.HeldSec += FMath::Max(0.0, DeltaSec);
+	// 重いコマの時間をそのまま足すと、1 回たたいただけで「押し続けた」ことになり、選びが飛ぶ。
+	State.HeldSec += FMath::Clamp(DeltaSec, 0.0, MaxStepSec);
 	constexpr double Slack = 1e-6;	// 刻みの足し算の誤差で、ちょうどの時刻を逃さない
 	const int32 Due = State.HeldSec + Slack < DelaySec ? 0 : 1 + FMath::FloorToInt32((State.HeldSec - DelaySec + Slack) / IntervalSec);
 	const int32 Count = FMath::Max(0, Due - State.Fired);
@@ -287,6 +292,36 @@ bool EvsScreenFlow::OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count)
 	State.bGuildVault = false;
 	State.GuildPane = EEvsGuildPane::FlyTownCast;
 	State.GuildChoiceCount = Count;
+	return true;
+}
+
+bool EvsScreenFlow::OpenShipChoice(FEvsScreenFlowState& State, int32 Count)
+{
+	if (!OpenFlyTownChoice(State, Count))
+	{
+		return false;
+	}
+	State.GuildPane = EEvsGuildPane::ShipPort;
+	return true;
+}
+
+bool EvsScreenFlow::OpenTavernHire(FEvsScreenFlowState& State, int32 Count)
+{
+	if (!OpenFlyTownChoice(State, Count))
+	{
+		return false;
+	}
+	State.GuildPane = EEvsGuildPane::TavernHire;
+	return true;
+}
+
+bool EvsScreenFlow::OpenMountainAsk(FEvsScreenFlowState& State)
+{
+	if (!OpenFlyTownChoice(State, 2))
+	{
+		return false;
+	}
+	State.GuildPane = EEvsGuildPane::MountainAsk;
 	return true;
 }
 
@@ -400,6 +435,28 @@ FString EvsScreenFlow::ProjectVersion()
 	FString Version;
 	GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version, GGameIni);
 	return Version;
+}
+
+TArray<FString> EvsScreenFlow::DataErrorLines(bool bLoaded, const TArray<FString>& Errors)
+{
+	TArray<FString> Lines;
+	if (bLoaded)
+	{
+		return Lines;
+	}
+	Lines.Add(TEXT("ゲームのデータを読めないため、始められません"));
+	const int32 Shown = FMath::Min(Errors.Num(), DataErrorMaxReasons);
+	for (int32 Index = 0; Index < Shown; ++Index)
+	{
+		// 理由の中の改行は、1 行に収める。
+		const FString Reason = Errors[Index].Replace(TEXT("\r"), TEXT("")).Replace(TEXT("\n"), TEXT(" "));
+		Lines.Add(Reason.Len() > DataErrorMaxChars ? Reason.Left(DataErrorMaxChars) + TEXT("…") : Reason);
+	}
+	if (Errors.Num() > Shown)
+	{
+		Lines.Add(FString::Printf(TEXT("ほか %d 件"), Errors.Num() - Shown));
+	}
+	return Lines;
 }
 
 FString EvsScreenFlow::VersionText(const FString& ProjectVersion)

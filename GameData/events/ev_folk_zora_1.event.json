@@ -1,0 +1,19 @@
+{
+  "id": "ev_folk_zora_1",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_zora_1"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_louida_prophecy", "do": [
+          { "say": "p1", "text": "封印の間の扉は、カギでは開かぬ。あんこくのしょが要る。悪霊の森の洞窟の奥で、イドが守っておる。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "【仮】ここは、星の神クエサリスの町じゃ。夜は灯を減らして、みなで空を見る。" }
+        ] }
+      ]
+    }
+  ]
+}

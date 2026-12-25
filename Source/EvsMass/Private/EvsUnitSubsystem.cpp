@@ -150,7 +150,9 @@ void UEvsUnitSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	if (const UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
-		for (UObject* Asset : TArray<UObject*>{ EvsVisual::LoadMannequin(false), EvsVisual::LoadMannequin(true), EvsVisual::LoadMannequinAnim(TEXT("Idle")), EvsVisual::LoadMannequinAnim(TEXT("Walk")), EvsVisual::LoadMannequinAnim(TEXT("Jog")) })
+		for (UObject* Asset : TArray<UObject*>{ EvsVisual::LoadMannequin(false), EvsVisual::LoadMannequin(true), EvsVisual::LoadMannequinAnim(TEXT("Idle")), EvsVisual::LoadMannequinAnim(TEXT("Walk")), EvsVisual::LoadMannequinAnim(TEXT("Jog")),
+			EvsVisual::LoadMannequinAnim(TEXT("Dodge")), EvsVisual::LoadMannequinAnim(TEXT("Attack1")), EvsVisual::LoadMannequinAnim(TEXT("Attack2")), EvsVisual::LoadMannequinAnim(TEXT("Attack3")),
+			EvsVisual::LoadMannequinAnim(TEXT("AttackCharged")), EvsVisual::LoadMannequinAnim(TEXT("Death")) })
 		{
 			if (Asset)
 			{
@@ -268,6 +270,11 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Stat.HealCooldownSec = FMath::Max(0.1f, Params.HealCooldownSec);
 	Stat.ResistFire = FMath::Max(0.f, Params.ResistFire);
 	Stat.ResistIce = FMath::Max(0.f, Params.ResistIce);
+	Stat.ResistMagic = FMath::Max(0.f, Params.ResistMagic);
+	Stat.ResistWater = FMath::Max(0.f, Params.ResistWater);
+	Stat.AquaticScale = FMath::Max(0.f, Params.AquaticScale);
+	Stat.bAquatic = Params.bAquatic;
+	Stat.bBoss = Params.bBoss;
 	Stat.HitPoisonLevel = FMath::Max(0, Params.HitPoisonLevel);
 	Stat.Agility = FMath::Max(0.f, Params.Agility);
 	Stat.bDeathGaze = Params.bDeathGaze;
@@ -279,6 +286,7 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	Trait.Home = Params.Location;
 	Trait.LeashCm = FMath::Max(0.f, Params.LeashCm);
 	Trait.AggroKeepScale = FMath::Max(1.f, Params.AggroKeepScale);
+	Trait.UnawareAggroCm = FMath::Max(0.f, Params.UnawareAggroCm);
 	Trait.StillAggroScale = FMath::Clamp(Params.StillAggroScale, 0.f, 1.f);
 	Trait.HiddenRevealCm = FMath::Max(0.f, Params.HiddenRevealCm);
 	Trait.bRevealed = Trait.HiddenRevealCm <= 0.f;
@@ -291,6 +299,7 @@ int32 UEvsUnitSubsystem::SpawnUnit(const FEvsUnitSpawnParams& Params)
 	FEvsSpellFragment& Spell = EntityManager->GetFragmentDataChecked<FEvsSpellFragment>(Entity);
 	Spell.MaxMp = FMath::Max(0.f, Params.MaxMp);
 	Spell.Mp = Spell.MaxMp;
+	Spell.SpellAttack = FMath::Max(0.f, Params.SpellAttack);
 	Spell.SlotCount = 0;
 	auto AddSlot = [&Spell](const FEvsSpellSlot& In)
 	{
@@ -364,6 +373,7 @@ void UEvsUnitSubsystem::DespawnAllUnits()
 	}
 	Units.Reset();
 	UsedAllySlots.Reset();
+	EnemyNoticeScale = 1.f;
 	AliveCount[0] = AliveCount[1] = 0;
 	LeaderUnitId = 0;
 	LeaderActor.Reset();
@@ -434,6 +444,19 @@ bool UEvsUnitSubsystem::GetUnitDamageTakenScale(int32 UnitId, float& OutScale) c
 	}
 	OutScale = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).DamageTakenScale;
 	return true;
+}
+
+int32 UEvsUnitSubsystem::GetUnitTargetUnitId(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 0;
+	}
+	const FEvsTargetFragment& Target = EntityManager->GetFragmentDataChecked<FEvsTargetFragment>(Record->Entity);
+	const FEvsUnitFragment* Unit = Target.bHasTarget && EntityManager->IsEntityValid(Target.Target) ? EntityManager->GetFragmentDataPtr<FEvsUnitFragment>(Target.Target) : nullptr;
+	return Unit ? Unit->UnitId : 0;
 }
 
 bool UEvsUnitSubsystem::IsUnitGuarding(int32 UnitId) const
@@ -845,7 +868,7 @@ void UEvsUnitSubsystem::FindUnitsInRadius(const FVector& Location, float RadiusC
 		}
 		const FVector At = EvsCombat::TouchPoint(Location, EntityManager->GetFragmentDataChecked<FTransformFragment>(Pair.Value.Entity).GetTransform().GetLocation(),
 			EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Pair.Value.Entity).RadiusCm);
-		if (FVector::DistSquared2D(At, Location) <= RadiusSq)
+		if (FVector::DistSquared2D(At, Location) <= RadiusSq && FloorGapCm(At, Location) <= 0.0)
 		{
 			OutLocations.Add(At);
 		}
@@ -1117,6 +1140,7 @@ void UEvsUnitSubsystem::QueueAreaAttack(const FVector& Center, float RadiusCm, E
 	Area.AttackerUnitId = AttackerUnitId;
 	// ゲームの決まりごとからの範囲の攻撃は、主人公の体当たり（DEC-201）。体の攻撃なので、速さで外れることがある（DEC-213）。
 	Area.AttackerAgility = GetUnitAgility(AttackerUnitId);
+	Area.AquaticScale = GetUnitAquaticScale(AttackerUnitId);
 	// 攻撃した人の位置（後ろからの攻撃の判定。仕様書 05.07.04）。
 	Area.bHasOrigin = GetUnitLocation(AttackerUnitId, Area.Origin);
 	AreaAttacks.Add(Area);
@@ -1227,6 +1251,59 @@ bool UEvsUnitSubsystem::GetUnitGazeProof(int32 UnitId) const
 	return EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).bGazeProof;
 }
 
+bool UEvsUnitSubsystem::SetUnitResists(int32 UnitId, float Fire, float Ice, float Water)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	FEvsCombatStatsFragment& Stat = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity);
+	Stat.ResistFire = FMath::Max(0.f, Fire);
+	Stat.ResistIce = FMath::Max(0.f, Ice);
+	Stat.ResistWater = FMath::Max(0.f, Water);
+	return true;
+}
+
+bool UEvsUnitSubsystem::GetUnitResists(int32 UnitId, float& Fire, float& Ice, float& Water) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	const FEvsCombatStatsFragment& Stat = EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity);
+	Fire = Stat.ResistFire;
+	Ice = Stat.ResistIce;
+	Water = Stat.ResistWater;
+	return true;
+}
+
+bool UEvsUnitSubsystem::SetUnitAquaticScale(int32 UnitId, float Scale)
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return false;
+	}
+	EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).AquaticScale = FMath::Max(0.f, Scale);
+	return true;
+}
+
+float UEvsUnitSubsystem::GetUnitAquaticScale(int32 UnitId) const
+{
+	const FUnitRecord* Record = Units.Find(UnitId);
+	FMassEntityManager* EntityManager = GetEntityManager();
+	if (!Record || !EntityManager || !EntityManager->IsEntityValid(Record->Entity))
+	{
+		return 1.f;
+	}
+	return EntityManager->GetFragmentDataChecked<FEvsCombatStatsFragment>(Record->Entity).AquaticScale;
+}
+
 bool UEvsUnitSubsystem::IsUnitDodging(int32 UnitId) const
 {
 	const double* Until = DodgeUntilByUnit.Find(UnitId);
@@ -1308,15 +1385,15 @@ void UEvsUnitSubsystem::UpdateVisuals(const TArray<FEvsUnitVisualSample>& AllySa
 			}
 			DodgeLocations.Add(EntityManager->GetFragmentDataChecked<FTransformFragment>(Record->Entity).GetTransform().GetLocation());
 		}
-		Visualizer->SetDodgeLocations(DodgeLocations);
-		Visualizer->SetInstances(EEvsTeam::Ally, AllySamples);
-		Visualizer->SetInstances(EEvsTeam::Enemy, EnemySamples);
-		// 倒れた者は、見た目の側で倒れる動きを流してから消す（DEC-391）。
+		// 倒れた者は、見た目の側で倒れる動きを流してから消す（DEC-345・391）。
 		TSet<int32> DiedUnitIds;
 		for (const FEvsUnitDeath& Death : PendingDeaths)
 		{
 			DiedUnitIds.Add(Death.UnitId);
 		}
+		Visualizer->SetDodgeLocations(DodgeLocations);
+		Visualizer->SetInstances(EEvsTeam::Ally, AllySamples, DiedUnitIds);
+		Visualizer->SetInstances(EEvsTeam::Enemy, EnemySamples, DiedUnitIds);
 		Visualizer->SetTypedInstances(TypedSamples, TypeVisuals, DiedUnitIds);
 		Visualizer->SetProjectiles(Projectiles);
 		Visualizer->SetStatusMarks(StatusMarks);
@@ -1362,8 +1439,59 @@ void UEvsUnitSubsystem::Tick(float DeltaTime)
 		{
 			if (Mask & (1u << Kind))
 			{
+				CombatEventLocation[Kind] = PendingCombatEventLocation[Kind];
+				PendingCombatEventLocation[Kind].Reset();
 				OnCombatEvent.Broadcast(static_cast<EEvsCombatEvent>(Kind));
 			}
 		}
 	}
+}
+
+void UEvsUnitSubsystem::NoteCombatEventAt(EEvsCombatEvent Event, const FVector& Location)
+{
+	NoteCombatEvent(Event);
+	TOptional<FVector>& Kept = PendingCombatEventLocation[static_cast<int32>(Event)];
+	const FVector Leader = GetLeaderLocation();
+	if (!Kept.IsSet() || FVector::DistSquared(Leader, Location) < FVector::DistSquared(Leader, Kept.GetValue()))
+	{
+		Kept = Location;
+	}
+}
+
+bool UEvsUnitSubsystem::GetCombatEventLocation(EEvsCombatEvent Event, FVector& OutLocation) const
+{
+	const TOptional<FVector>& Kept = CombatEventLocation[static_cast<int32>(Event)];
+	OutLocation = Kept.Get(FVector::ZeroVector);
+	return Kept.IsSet();
+}
+
+void UEvsUnitSubsystem::SetDungeons(const TArray<FEvsDungeonLayout>& InDungeons, const TArray<double>& InBaseZCm)
+{
+	Dungeons = InDungeons;
+	DungeonBaseZCm = InBaseZCm;
+	DungeonBaseZCm.SetNumZeroed(Dungeons.Num());
+	bHasFloors = Dungeons.ContainsByPredicate([](const FEvsDungeonLayout& L) { return EvsDungeon::FloorCount(L) > 1; });
+}
+
+float UEvsUnitSubsystem::FireFallHeightCm(const FVector& Aim) const
+{
+	const FVector2D AimM = FVector2D(Aim) * 0.01;
+	return Dungeons.ContainsByPredicate([&AimM](const FEvsDungeonLayout& L) { return EvsDungeon::ContainsM(L, AimM); }) ? FireFallInDungeonCm : FireFallCm;
+}
+
+double UEvsUnitSubsystem::FloorGapCm(const FVector& A, const FVector& B) const
+{
+	// 階の差の半分より近ければ、同じ階か階段の上（ここで返ることがほとんど）。
+	if (!bHasFloors || FMath::Abs(A.Z - B.Z) < EvsDungeon::FloorHeightM * 50.0)
+	{
+		return 0.0;
+	}
+	for (const FEvsDungeonLayout& L : Dungeons)
+	{
+		if (EvsDungeon::FloorCount(L) > 1 && EvsDungeon::ContainsM(L, FVector2D(A) * 0.01) && EvsDungeon::ContainsM(L, FVector2D(B) * 0.01))
+		{
+			return OtherFloorCm;
+		}
+	}
+	return 0.0;
 }

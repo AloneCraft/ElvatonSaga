@@ -56,7 +56,7 @@ namespace EvsTrait
 		return FVector2D::DotProduct(To / Dist, Facing) <= -FMath::Cos(FMath::DegreesToRadians(BackHalfAngleDeg));
 	}
 
-	// 魔法を唱え始められる距離（体の端から端）か。StartCm が 0 以下なら制限なし（フレイア：6m まで近づくと唱え始める）。
+	// 魔法を唱え始められる距離（体の端から端）か。StartCm が 0 以下なら制限なし（フレイヤ：6m まで近づくと唱え始める）。
 	inline bool CanCast(float StartCm, float DistCm)
 	{
 		return StartCm <= 0.f || DistCm <= StartCm;

@@ -83,6 +83,11 @@ namespace
 		{
 			Object->RemoveField(TEXT("closed"));
 		}
+		bool bEnterFromExitValue = false;
+		if (Object->TryGetBoolField(TEXT("bEnterFromExit"), bEnterFromExitValue) && !bEnterFromExitValue)
+		{
+			Object->RemoveField(TEXT("bEnterFromExit"));	// 一方通行の坑道と、ふつうのダンジョン（DEC-413(2)）
+		}
 		const TArray<TSharedPtr<FJsonValue>>* Barriers = nullptr;
 		if (Object->TryGetArrayField(TEXT("barriers"), Barriers) && Barriers->Num() == 0)
 		{
@@ -92,6 +97,14 @@ namespace
 		if (Object->TryGetArrayField(TEXT("landslides"), Landslides) && Landslides->Num() == 0)
 		{
 			Object->RemoveField(TEXT("landslides"));
+		}
+		for (const TCHAR* FloorKey : { TEXT("upperFloors"), TEXT("stairs") })	// 1 階だけのダンジョン（DEC-377）
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Floors = nullptr;
+			if (Object->TryGetArrayField(FloorKey, Floors) && Floors->Num() == 0)
+			{
+				Object->RemoveField(FloorKey);
+			}
 		}
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Object->Values)
 		{
@@ -435,9 +448,9 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		CheckId(R.Id, TEXT("川"));
 		CheckRange(R.WidthM, 6.0, 60.0, R.Id, TEXT("widthM"));
 		CheckRange(R.DepthM, 1.0, 6.0, R.Id, TEXT("depthM"));
-		if (R.Points.Num() < 2 || R.Points.Num() > 32)
+		if (R.Points.Num() < 2 || R.Points.Num() > 128)
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s の points は 2〜32 点です: %d"), *R.Id, R.Points.Num()));
+			OutErrors.Add(FString::Printf(TEXT("%s の points は 2〜128 点です: %d"), *R.Id, R.Points.Num()));
 		}
 		for (const FVector2D& P : R.Points)
 		{
@@ -730,6 +743,14 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 			&& (!IsFiniteNumber(Dungeon.ExitToX) || !IsFiniteNumber(Dungeon.ExitToY) || FMath::Abs(Dungeon.ExitToX) > Half || FMath::Abs(Dungeon.ExitToY) > Half))
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の出口の先が世界の範囲の外です"), *Dungeon.Id));
+		}
+		if (Dungeon.bEnterFromExit && !Dungeon.bHasExitTo)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s は出口の先が無いので、出口の先の口からは入れません"), *Dungeon.Id));
+		}
+		else if (Dungeon.bEnterFromExit && EvsDungeon::ContainsM(Dungeon.Layout, FVector2D(Dungeon.ExitToX, Dungeon.ExitToY)))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の出口の先の口が、自分の並びの中にあります"), *Dungeon.Id));
 		}
 		for (const FEvsWorldChest& Chest : Dungeon.Chests) { AllChests.Add(&Chest); }
 		for (const FEvsWorldEnemyGroup& Group : Dungeon.EnemyGroups)

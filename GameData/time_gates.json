@@ -1,0 +1,9 @@
+{
+  "note": "時の門（DEC-358(3)・373(2)）。at は町の広場の中心からのずれ [x, y]（m）。置き場所が決まるまで書かない（書いていない門は世界に出ない）。",
+  "gates": [
+    { "id": "gate_galeria", "town": "ガレリア", "link": "gate_hesuka", "flag": "story.lana_talked" },
+    { "id": "gate_hesuka", "town": "ヘスカ", "link": "gate_galeria", "flag": "story.lana_talked" },
+    { "id": "gate_roran", "town": "ローラン", "link": "gate_arkasas", "flag": "story.lana_talked" },
+    { "id": "gate_arkasas", "town": "アーカサス城下", "link": "gate_roran", "flag": "story.lana_talked" }
+  ]
+}

@@ -353,6 +353,19 @@ int32 EvsTravel::FindDungeonAt(const FVector2D& PosM, const TArray<FDungeonSite>
 	return Best;
 }
 
+int32 EvsTravel::FindMouthEntered(const FVector2D& PrevM, const FVector2D& NowM, const TArray<FDungeonSite>& Dungeons)
+{
+	if (FVector2D::Distance(PrevM, NowM) > MouthMaxStepM)
+	{
+		return INDEX_NONE;
+	}
+	return Dungeons.IndexOfByPredicate([&PrevM, &NowM](const FDungeonSite& Site)
+	{
+		return Site.bHasExitTo && Site.bEnterFromExit
+			&& FVector2D::Distance(PrevM, Site.ExitToM) > MouthRadiusM && FVector2D::Distance(NowM, Site.ExitToM) <= MouthRadiusM;
+	});
+}
+
 namespace
 {
 	const TCHAR* const EvsTravelEntrancePrefix = TEXT("dungeon.entrance.");
@@ -461,6 +474,20 @@ bool EvsTravel::ThroughLearned(const TArray<FName>& Flags)
 void EvsTravel::LearnThrough(TArray<FName>& Flags)
 {
 	Flags.AddUnique(FName(TEXT("magic.through")));
+}
+
+FString EvsTravel::RitualNotice(bool bFly, const FString& TownName, const FString& Replaced)
+{
+	if (bFly)
+	{
+		return (Replaced.IsEmpty() ? FString() : FString::Printf(TEXT("「%s」を 消して、"), *Replaced)) + FString::Printf(TEXT("「%s」を フライの 行き先に 刻んだ"), *TownName);
+	}
+	return FString::Printf(TEXT("「%s」を 笛に 刻んだ"), *TownName) + (Replaced.IsEmpty() ? FString() : FString::Printf(TEXT("（前の記録「%s」は消えた）"), *Replaced));
+}
+
+FVector EvsTravel::RitualEyeCm(const FVector& TargetCm, double YawDeg)
+{
+	return TargetCm - FRotator(EvsCamera::FlightPitch, YawDeg, 0.0).Vector() * EvsCamera::FlightArmCm;
 }
 
 bool EvsTravel::CanCastThrough(const FEvsPartyMember& Caster, bool bLearned, const FEvsSpellDef& Spell, float CurrentMp, FString& OutError)

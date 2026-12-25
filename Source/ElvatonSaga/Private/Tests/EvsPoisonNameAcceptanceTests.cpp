@@ -109,6 +109,10 @@ bool FEvsPoisonNameSaveAcceptanceTest::RunTest(const FString& Parameters)
 	UEvsInventorySubsystem* Inventory = World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
 	UEvsSaveSubsystem* Save = World->GetGameInstance()->GetSubsystem<UEvsSaveSubsystem>();
 	const int32 JinoId = 3;	// 名簿の仲間ジノー
+	if (GameMode)
+	{
+		GameMode->AddPeopleToRoster({ JinoId });	// 始めの名簿にはいない（DEC-355(1)）
+	}
 	const int32 Jino = GameMode ? GameMode->FindCompanionUnitId(JinoId) : 0;
 	if (!TestNotNull(TEXT("記録"), Save) || !TestNotNull(TEXT("戦闘の仕組み"), Battle) || !TestNotNull(TEXT("持ち物"), Inventory) || !TestTrue(TEXT("ジノーがワールドにいる"), Jino != 0))
 	{

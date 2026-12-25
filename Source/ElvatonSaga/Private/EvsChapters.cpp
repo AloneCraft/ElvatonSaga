@@ -1,4 +1,6 @@
 #include "EvsChapters.h"
+#include "EvsGameRules.h"
+#include "EvsGameTypes.h"
 
 bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryFlags, TArray<FString>& OutErrors)
 {
@@ -21,6 +23,21 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 		if (Chapter.Steps.Num() == 0)
 		{
 			OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s に手順（steps）がありません"), *Name));
+		}
+		if (!Chapter.StartFlag.IsNone())
+		{
+			if (&Chapter == &File.Chapters[0])
+			{
+				OutErrors.Add(FString::Printf(TEXT("chapters.json: 最初の章 %s に、始まる印（startFlag）は書けません（はじめからが始まらない）"), *Name));
+			}
+			if (!Chapter.StartFlag.ToString().StartsWith(TEXT("story.")))
+			{
+				OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の始まる印（startFlag）「%s」は story. で始めてください"), *Name, *Chapter.StartFlag.ToString()));
+			}
+			else if (StoryFlags.Num() > 0 && !StoryFlags.Contains(Chapter.StartFlag))
+			{
+				OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の始まる印（startFlag）「%s」を立てる物がありません（始まらない章）"), *Name, *Chapter.StartFlag.ToString()));
+			}
 		}
 		const int32 AllStrandSteps = Chapter.Steps.FilterByPredicate([](const FEvsChapterStepDef& S) { return S.AllStrands; }).Num();
 		if ((Chapter.Strands.Num() > 0) != (AllStrandSteps == 1) || AllStrandSteps > 1)
@@ -58,10 +75,18 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 			{
 				OutErrors.Add(Where + TEXT(" の目的（goal）が空です"));
 			}
+			if (!Step.Town.IsEmpty() && !Step.Town.StartsWith(TEXT("TWN-")))
+			{
+				OutErrors.Add(Where + FString::Printf(TEXT(" の行き先の町（town）「%s」は、町の ID（TWN-）にしてください"), *Step.Town));
+			}
 			const bool bPlace = Step.RadiusM > 0.0;
 			if (Step.AllStrands ? (bPlace || Step.Flags.Num() > 0) : (bPlace == (Step.Flags.Num() > 0)))
 			{
 				OutErrors.Add(Where + (Step.AllStrands ? TEXT(" は筋を全部終えると済む手順なので、印（flags）と場所を書かないでください") : TEXT(" は、印（flags）か場所（place と radiusM）のどちらか一方で済むようにしてください")));
+			}
+			if (Step.AllFlags && Step.Flags.Num() < 2)
+			{
+				OutErrors.Add(Where + TEXT(" の allFlags は、印（flags）が 2 つ以上あるときだけ書いてください"));
 			}
 			if (Step.SetHours >= 24.0 || (Step.SetHours < 0.0 && Step.SetHours != -1.0))
 			{
@@ -119,6 +144,10 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 				{
 					OutErrors.Add(FString::Printf(TEXT("%s の世界の変化「%s」は bridgeSpan:<橋の ID> か riverRefill:<川の ID> にしてください"), *Where, *Change));
 				}
+				else if (Kind == EWorldChange::MountainBreak)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s に世界の変化「%s」は書けません（mountain_breaks.json の印が決める）"), *Where, *Change));
+				}
 			}
 			if (!Step.HeroName.IsEmpty() && Step.HeroName.TrimStartAndEnd() != Step.HeroName)
 			{
@@ -138,9 +167,18 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 			{
 				OutErrors.Add(Where + TEXT(" の倒すと立つ印（flag）は story. で始めてください"));
 			}
-			if (Chapter.Town.IsEmpty())
+			if (Chapter.Town.IsEmpty() && Foe.Town.IsEmpty() && Foe.Dungeon.IsEmpty())
 			{
 				OutErrors.Add(Where + TEXT(" の場所は町の中心からのずれですが、章の町（town）がありません"));
+			}
+			if (!Foe.Town.IsEmpty() && !Foe.Dungeon.IsEmpty())
+			{
+				OutErrors.Add(Where + TEXT(" に、町（town）とダンジョン（dungeon）は一緒に書けません"));
+			}
+			const bool bSpotKnown = Foe.Spot == FName(TEXT("entrance")) || Foe.Spot == FName(TEXT("mid")) || Foe.Spot == FName(TEXT("far"));
+			if (Foe.Dungeon.IsEmpty() ? !Foe.Spot.IsNone() : !bSpotKnown)
+			{
+				OutErrors.Add(Where + TEXT(" の spot は、ダンジョン（dungeon）があるときだけ、entrance・mid・far のどれかを書いてください"));
 			}
 			if (Foe.RefugeBelow < 0.0 || Foe.RefugeBelow >= 1.0 || (Foe.RefugeBelow > 0.0 && Foe.RefugeBlockM <= 0.0))
 			{
@@ -204,6 +242,7 @@ bool EvsChapter::ParseWorldChange(const FString& Change, EWorldChange& OutKind, 
 	}
 	if (Kind == TEXT("bridgeSpan")) { OutKind = EWorldChange::BridgeSpan; return true; }
 	if (Kind == TEXT("riverRefill")) { OutKind = EWorldChange::RiverRefill; return true; }
+	if (Kind == TEXT("mountainBreak")) { OutKind = EWorldChange::MountainBreak; return true; }
 	return false;
 }
 
@@ -234,6 +273,135 @@ void EvsChapter::CollectWorldChanges(const FEvsChapterFile& File, FName CurrentC
 	}
 }
 
+bool EvsChapter::ValidateJoiners(const FEvsChapterFile& File, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	TSet<int32> Seen;
+	auto Check = [&](const FEvsChapterDef& Chapter, const TArray<FEvsChapterStepDef>& Steps, const FString& Where)
+	{
+		for (int32 Index = 0; Index < Steps.Num(); ++Index)
+		{
+			for (const int32 Id : Steps[Index].JoinPeople)
+			{
+				const FEvsPersonDef* Person = People.FindByPredicate([Id](const FEvsPersonDef& P) { return P.PersonId == Id; });
+				bool bTwice = false;
+				Seen.Add(Id, &bTwice);
+				const TCHAR* Reason = !Person ? TEXT("people.json にいない人") : Person->Protagonist ? TEXT("主人公")
+					: Person->InitiallyJoined ? TEXT("始めから仲間の人") : bTwice ? TEXT("ほかの手順でも加わる人") : nullptr;
+				if (Reason)
+				{
+					OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の%s手順 %d の joinPeople に、%s（%d）が書いてあります"), *Chapter.Id.ToString(), *Where, Index + 1, Reason, Id));
+				}
+			}
+		}
+	};
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		Check(Chapter, Chapter.Steps, FString());
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			Check(Chapter, Strand.Steps, FString::Printf(TEXT("筋 %s の"), *Strand.Id.ToString()));
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
+// いまの進みまでに済んだ手順（筋の手順も）を、章の並びの順に渡す。知らない章なら何もしない。
+static void ForEachDoneStep(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TFunctionRef<bool(FName)> HasFlag, TFunctionRef<void(const FEvsChapterStepDef&)> Visit)
+{
+	if (!EvsChapter::Find(File, CurrentChapter))
+	{
+		return;
+	}
+	auto Take = [&Visit](const TArray<FEvsChapterStepDef>& Steps, int32 Done)
+	{
+		for (int32 Index = 0; Index < FMath::Min(Done, Steps.Num()); ++Index)
+		{
+			Visit(Steps[Index]);
+		}
+	};
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		const bool bCurrent = Chapter.Id == CurrentChapter;
+		Take(Chapter.Steps, bCurrent ? CurrentStep : Chapter.Steps.Num());
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			Take(Strand.Steps, bCurrent ? EvsChapter::StrandStep(Chapter, Strand, HasFlag) : Strand.Steps.Num());
+		}
+		if (bCurrent)
+		{
+			return;
+		}
+	}
+}
+
+void EvsChapter::CollectJoiners(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TFunctionRef<bool(FName)> HasFlag, TArray<int32>& OutPersonIds)
+{
+	OutPersonIds.Reset();
+	ForEachDoneStep(File, CurrentChapter, CurrentStep, HasFlag, [&OutPersonIds](const FEvsChapterStepDef& Step)
+	{
+		for (const int32 Id : Step.JoinPeople)
+		{
+			OutPersonIds.AddUnique(Id);
+		}
+	});
+}
+
+bool EvsChapter::ValidateGifts(const FEvsChapterFile& File, const TArray<FEvsItemDef>& Items, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	TSet<FName> Seen;
+	auto Check = [&](const FEvsChapterDef& Chapter, const TArray<FEvsChapterStepDef>& Steps, const FString& Where)
+	{
+		for (int32 Index = 0; Index < Steps.Num(); ++Index)
+		{
+			const FString Owner = FString::Printf(TEXT("chapters.json: 章 %s の%s手順 %d"), *Chapter.Id.ToString(), *Where, Index + 1);
+			for (const FName Id : Steps[Index].GiveItems)
+			{
+				const FEvsItemDef* Item = Items.FindByPredicate([Id](const FEvsItemDef& I) { return I.Id == Id; });
+				bool bTwice = false;
+				Seen.Add(Id, &bTwice);
+				const TCHAR* Reason = !Item ? TEXT("items.json に無い品") : Item->Kind != EEvsItemKind::KeyItem ? TEXT("貴重品でない品")
+					: bTwice ? TEXT("ほかの手順でも渡す品") : nullptr;
+				if (Reason)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s の giveItems に、%s（%s）が書いてあります"), *Owner, Reason, *Id.ToString()));
+				}
+			}
+			if (Steps[Index].GiveItems.Num() == 0 && !Steps[Index].GiveFrom.IsEmpty())
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s に、giveItems が無いのに giveFrom が書いてあります"), *Owner));
+			}
+		}
+	};
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		Check(Chapter, Chapter.Steps, FString());
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			Check(Chapter, Strand.Steps, FString::Printf(TEXT("筋 %s の"), *Strand.Id.ToString()));
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
+void EvsChapter::CollectGifts(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TFunctionRef<bool(FName)> HasFlag, TArray<FName>& OutItemIds)
+{
+	OutItemIds.Reset();
+	ForEachDoneStep(File, CurrentChapter, CurrentStep, HasFlag, [&OutItemIds](const FEvsChapterStepDef& Step)
+	{
+		for (const FName Id : Step.GiveItems)
+		{
+			OutItemIds.AddUnique(Id);
+		}
+	});
+}
+
+FName EvsChapter::GiftFlag(FName ItemId)
+{
+	return FName(*FString::Printf(TEXT("chapterGift.%s"), *ItemId.ToString()));
+}
+
 const FEvsChapterDef* EvsChapter::Find(const FEvsChapterFile& File, FName ChapterId)
 {
 	return File.Chapters.FindByPredicate([ChapterId](const FEvsChapterDef& Chapter) { return Chapter.Id == ChapterId; });
@@ -243,6 +411,12 @@ const FEvsChapterDef* EvsChapter::Next(const FEvsChapterFile& File, FName Chapte
 {
 	const int32 Index = File.Chapters.IndexOfByPredicate([ChapterId](const FEvsChapterDef& Chapter) { return Chapter.Id == ChapterId; });
 	return Index != INDEX_NONE && File.Chapters.IsValidIndex(Index + 1) ? &File.Chapters[Index + 1] : nullptr;
+}
+
+const FEvsChapterDef* EvsChapter::NextReady(const FEvsChapterFile& File, FName ChapterId, TFunctionRef<bool(FName)> HasFlag)
+{
+	const FEvsChapterDef* Chapter = Next(File, ChapterId);
+	return Chapter && (Chapter->StartFlag.IsNone() || HasFlag(Chapter->StartFlag)) ? Chapter : nullptr;
 }
 
 bool EvsChapter::PlaceWorldM(const FEvsChapterStepDef& Step, const FVector2D& TownCenterM, bool bHasTown, FVector2D& OutM)
@@ -262,12 +436,14 @@ bool EvsChapter::PlaceWorldM(const FEvsChapterStepDef& Step, const FVector2D& To
 
 bool EvsChapter::IsStepDone(const FEvsChapterStepDef& Step, TFunctionRef<bool(FName)> HasFlag, const FVector2D& HeroM, const FVector2D& TownCenterM, bool bHasTown)
 {
+	int32 Raised = 0;
 	for (const FName Flag : Step.Flags)
 	{
-		if (HasFlag(Flag))
-		{
-			return true;
-		}
+		Raised += HasFlag(Flag) ? 1 : 0;
+	}
+	if (Raised > 0 && (!Step.AllFlags || Raised == Step.Flags.Num()))
+	{
+		return true;
 	}
 	FVector2D PlaceM;
 	return Step.RadiusM > 0.0 && PlaceWorldM(Step, TownCenterM, bHasTown, PlaceM) && FVector2D::Distance(HeroM, PlaceM) <= Step.RadiusM;
@@ -355,6 +531,11 @@ void EvsChapter::CollectFoeFlags(const FEvsChapterFile& File, TSet<FName>& OutFl
 bool EvsChapter::IsFoePresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FEvsChapterFoeDef& Foe, TFunctionRef<bool(FName)> HasFlag)
 {
 	return !HasFlag(Foe.Flag) && IsPresent(File, CurrentChapter, CurrentStep, Foe.From, Foe.Until, HasFlag);
+}
+
+void EvsChapter::CollectCodeFlags(TSet<FName>& OutFlags)
+{
+	OutFlags.Add(EvsSeal::SealedFlag);
 }
 
 void EvsChapter::CollectAutoFlags(const FEvsChapterFile& File, TSet<FName>& OutFlags)
@@ -458,6 +639,41 @@ FString EvsChapter::HudLine(const FEvsChapterDef& Chapter, int32 Step, TFunction
 		}
 	}
 	return Open.Num() > 0 ? Line + TEXT("（") + FString::Join(Open, TEXT("／")) + TEXT("）") : Line;
+}
+
+// 【仮】占い師の台詞（DEC-371(2)）
+TArray<FEvsChapterLineDef> EvsChapter::FortuneLines(const FEvsChapterDef& Chapter, int32 Step, TFunctionRef<bool(FName)> HasFlag, const FString& PlaceTownName)
+{
+	TArray<FEvsChapterLineDef> Lines;
+	auto Say = [&Lines](const FString& Text)
+	{
+		FEvsChapterLineDef& Line = Lines.AddDefaulted_GetRef();
+		Line.Who = TEXT("占い師");
+		Line.Text = Text;
+	};
+	Say(TEXT("……水晶に、あなたの行く先がうつっている。"));
+	if (!Chapter.Steps.IsValidIndex(Step))
+	{
+		Say(TEXT("いまは、見えるものがない。"));
+		return Lines;
+	}
+	Say(FString::Printf(TEXT("次にすることは、「%s」。"), *Chapter.Steps[Step].Goal));
+	if (Chapter.Steps[Step].AllStrands)
+	{
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			const int32 Done = StrandStep(Chapter, Strand, HasFlag);
+			if (Strand.Steps.IsValidIndex(Done))
+			{
+				Say(FString::Printf(TEXT("%sでは、「%s」。"), *Strand.Name, *Strand.Steps[Done].Goal));
+			}
+		}
+	}
+	if (!PlaceTownName.IsEmpty())
+	{
+		Say(FString::Printf(TEXT("行き先は、%sのあたりだ。"), *PlaceTownName));
+	}
+	return Lines;
 }
 
 FString EvsChapter::HudLine(const FEvsChapterDef& Chapter, int32 Step)

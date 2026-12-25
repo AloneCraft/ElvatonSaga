@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "EvsMassTypes.h"
 
+struct FEvsPartyRoster;
+
 // マウスの層（DEC-292）：マウスのボタンの押し方とクリックした先を、遊びの操作に読み替える。
 // 機器ごとの層（コントローラーは EvsPadInput、キーボードは設定のキーの割り当て）が、同じ遊びの操作へつながる。
 // ここはエンジンに触れない決まりだけを持ち、自動試験で確かめる（Evs.Game.Rules.MouseInput）。
@@ -104,6 +106,8 @@ namespace EvsMouseInput
 	ELVATONSAGA_API void ApplyClickSelect(TArray<int32>& InOutSelected, int32 PersonId, bool bShift);
 	// 囲みで選ぶ。Shift なら今の選びに足す（重ならない）。
 	ELVATONSAGA_API void ApplyBoxSelect(TArray<int32>& InOutSelected, const TArray<int32>& InBox, bool bShift);
+	// 倒れた・離れている・名簿にいない人を、選びから外す（DEC-345）。残る人の並びは変えない。
+	ELVATONSAGA_API void DropUnavailable(TArray<int32>& InOutPersons, const FEvsPartyRoster& Roster);
 
 	// ---------------- 号令の輪（DEC-293） ----------------
 	// 選んだ仲間を左ダブルクリックすると、矢印の所に号令の輪が開く。
@@ -158,6 +162,8 @@ namespace EvsMouseInput
 	inline EPointMode PointModeFor(ERingItem Item) { return Item == ERingItem::GoHere ? EPointMode::GoHere : Item == ERingItem::AttackThis ? EPointMode::AttackThis : EPointMode::None; }
 	// 指したものが、いまの指し方に合うか（行き先は地面、攻める相手は敵）。
 	inline bool PointAccepts(EPointMode Mode, EPick Pick) { return (Mode == EPointMode::GoHere && Pick == EPick::Ground) || (Mode == EPointMode::AttackThis && Pick == EPick::Enemy); }
+	// その指し方で拾ってよい人物の側か。敵を指すときは、敵を囲む仲間を拾わない。
+	inline bool PointCanPick(EPointMode Mode, EEvsTeam Team) { return Mode != EPointMode::AttackThis || Team == EEvsTeam::Enemy; }
 	// 何人もに行き先を指したときの、Index 番目の人の行き先。0 番は指した点、あとは周りの輪へ順に（重ならない）。
 	ELVATONSAGA_API FVector2D GoalSpread(const FVector2D& PointCm, int32 Index);
 }

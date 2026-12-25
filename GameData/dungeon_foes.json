@@ -1,0 +1,5 @@
+{
+  "foes": [
+    { "id": "foe_unmei_sheep", "dungeon": "tower_unmei", "unit": "mon_013", "spot": "mid", "offset": { "x": 8, "y": -8 }, "noticeM": 8, "returnAtInn": true }
+  ]
+}

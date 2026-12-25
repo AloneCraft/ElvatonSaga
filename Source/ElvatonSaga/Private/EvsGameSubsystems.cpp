@@ -1,4 +1,6 @@
 #include "EvsGameSubsystems.h"
+#include "EvsBenchPlan.h"
+#include "EvsCinematic.h"
 #include "EvsGridSubsystem.h"
 #include "EvsMenuGrid.h"
 #include "EvsDungeonPlacement.h"
@@ -91,6 +93,49 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("special_terrain.json"), SpecialFile, OutErrors);
 	}
+	// 時の門（DEC-358）。表が無ければ門は無い。
+	FEvsTimeGateFile GateFile;
+	if (FPaths::FileExists(Directory / TEXT("time_gates.json")))
+	{
+		ReadJsonFile(Directory / TEXT("time_gates.json"), GateFile, OutErrors);
+	}
+	// 塞ぐ山（DEC-406〜408）。表が無ければ塞ぐ山は無い。
+	FEvsMountainBreakFile MountainFile;
+	if (FPaths::FileExists(Directory / TEXT("mountain_breaks.json")))
+	{
+		ReadJsonFile(Directory / TEXT("mountain_breaks.json"), MountainFile, OutErrors);
+	}
+	// ダンジョンの奥のボス（DEC-355(3)）。表が無ければボスはいない。
+	FEvsDungeonBossFile BossFile;
+	if (FPaths::FileExists(Directory / TEXT("dungeon_bosses.json")))
+	{
+		ReadJsonFile(Directory / TEXT("dungeon_bosses.json"), BossFile, OutErrors);
+	}
+	// ダンジョンに 1 体だけ置く強敵（DEC-397(6)）。表が無ければいない。
+	FEvsDungeonFoeFile DungeonFoeFile;
+	if (FPaths::FileExists(Directory / TEXT("dungeon_foes.json")))
+	{
+		ReadJsonFile(Directory / TEXT("dungeon_foes.json"), DungeonFoeFile, OutErrors);
+	}
+	// ダンジョンに足す宝箱（DEC-398・399）。表が無ければ足さない。
+	FEvsDungeonChestFile DungeonChestFile;
+	if (FPaths::FileExists(Directory / TEXT("dungeon_chests.json")))
+	{
+		ReadJsonFile(Directory / TEXT("dungeon_chests.json"), DungeonChestFile, OutErrors);
+	}
+	// 読む品の本文。表が無ければ、読める品は無い。
+	FEvsBookFile BookFile;
+	if (FPaths::FileExists(Directory / TEXT("books.json")))
+	{
+		ReadJsonFile(Directory / TEXT("books.json"), BookFile, OutErrors);
+	}
+	// うわさが町へ伝わる日数（DEC-433）。表が無ければ、うわさは無い。
+	FEvsRumorFile RumorFile;
+	if (FPaths::FileExists(Directory / TEXT("rumors.json")))
+	{
+		ReadJsonFile(Directory / TEXT("rumors.json"), RumorFile, OutErrors);
+	}
+	TSet<FString> PlanKeys;
 	// ダンジョンの溶岩と地底湖（DEC-327）。置き方の表が無ければ無し。読めないときは断る。
 	TMap<FString, TArray<FIntPoint>> LavaCells;
 	TMap<FString, TArray<FIntPoint>> LakeCells;
@@ -104,6 +149,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		}
 		for (const FEvsDungeonPlanEntry& Entry : PlanRules.Dungeons)
 		{
+			PlanKeys.Add(Entry.Key);
 			if (Entry.Lava.Num() > 0)
 			{
 				LavaCells.Add(Entry.Key, Entry.Lava);
@@ -156,6 +202,14 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	SpecialTerrain = MoveTemp(SpecialFile);
 	DungeonLava = MoveTemp(LavaCells);
 	DungeonLake = MoveTemp(LakeCells);
+	TimeGates = MoveTemp(GateFile);
+	MountainBreaks = MoveTemp(MountainFile);
+	DungeonBosses = MoveTemp(BossFile);
+	DungeonChests = MoveTemp(DungeonChestFile);
+	DungeonFoes = MoveTemp(DungeonFoeFile);
+	Books = MoveTemp(BookFile);
+	Rumors = MoveTemp(RumorFile);
+	DungeonPlanKeys = MoveTemp(PlanKeys);
 	BattleTalk = MoveTemp(TalkFile);
 	Spells = MoveTemp(SpellFile.Spells);
 	Audio = MoveTemp(AudioFile);
@@ -263,6 +317,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: たま %s の被害（ballDamage）が 0 以下です"), *Item.Id.ToString()));
 		}
+		EvsItemCheck::Effects(Item, OutErrors);
 		if (Item.CharmDamage < 0.f || Item.CharmRadiusM < 0.f || (Item.CharmDamage > 0.f && Item.CharmRadiusM <= 0.f))
 		{
 			OutErrors.Add(FString::Printf(TEXT("items.json: %s の大技の被害（charmDamage）と半径（charmRadiusM）が正しくありません（被害があるなら半径も 0 より大きく）"), *Item.Id.ToString()));
@@ -311,10 +366,15 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		{
 			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の数値が正しくありません"), *Type.Id.ToString()));
 		}
+		if (Type.ResistMagic < 0.f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の魔法の耐性（resistMagic）は 0 以上にしてください"), *Type.Id.ToString()));
+		}
 		// 説明書にある敵の性質（仕様書 05.07.04）の値の検査。
 		if (Type.WalkSpeedScale <= 0.f || Type.IntervalScale <= 0.f || Type.DealtDamageScale <= 0.f || Type.AggroKeepScale < 1.f
 			|| Type.StillAggroScale < 0.f || Type.StillAggroScale > 1.f || Type.DefenseEffectScale < 0.f || Type.DefenseEffectScale > 1.f
 			|| Type.BackDamageScale < 0.f || Type.LeashM < 0.f || Type.HiddenRevealM < 0.f || Type.SoundRangeM < 0.f || Type.SpellStartM < 0.f
+			|| Type.SpellAttack < 0.f || Type.SpellIntervalSec < 0.f
 			|| Type.EyeShotRangeM < 0.f || Type.EyeShotDamageScale <= 0.f)
 		{
 			OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の敵の性質の値が正しくありません（倍率は 0 より大きく、見失う距離の倍率は 1 以上、止まっている相手に気づく倍率・守りを効かせる割合は 0〜1）"), *Type.Id.ToString()));
@@ -443,6 +503,32 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TArray<FString> FootingErrors;
 	EvsFootingData::Validate(Footing, FootingErrors);
 	AddWithFile(TEXT("footing_areas.json"), FootingErrors);
+	TSet<FString> TownNames;
+	for (const FEvsTownFacilityDef& Town : Towns.Towns)
+	{
+		TownNames.Add(EvsTownData::ShownName(Town));	// 門は、町を画面に出す名前で引く（AEvsGameMode::GetTimeGatePositionM）
+	}
+	TArray<FString> GateErrors;
+	EvsTimeGate::Validate(TimeGates, TownNames, GateErrors);
+	AddWithFile(TEXT("time_gates.json"), GateErrors);
+	TArray<FString> MountainErrors;
+	EvsMountainBreak::Validate(MountainBreaks, People, MountainErrors);
+	AddWithFile(TEXT("mountain_breaks.json"), MountainErrors);
+	TArray<FString> BossErrors;
+	EvsDungeonBoss::Validate(DungeonBosses, UnitTypes, Items, DungeonPlanKeys, Chapters, BossErrors);
+	AddWithFile(TEXT("dungeon_bosses.json"), BossErrors);
+	TArray<FString> DungeonChestErrors;
+	EvsDungeonChest::Validate(DungeonChests, Items, DungeonPlanKeys, DungeonBosses, DungeonChestErrors);
+	AddWithFile(TEXT("dungeon_chests.json"), DungeonChestErrors);
+	TArray<FString> DungeonFoeErrors;
+	EvsDungeonFoe::Validate(DungeonFoes, UnitTypes, DungeonPlanKeys, DungeonFoeErrors);
+	AddWithFile(TEXT("dungeon_foes.json"), DungeonFoeErrors);
+	TArray<FString> BookErrors;
+	EvsBook::Validate(Books, Items, BookErrors);
+	AddWithFile(TEXT("books.json"), BookErrors);
+	TArray<FString> RumorErrors;
+	EvsRumor::Validate(Rumors, Towns.Towns, RumorErrors);
+	AddWithFile(TEXT("rumors.json"), RumorErrors);
 	TArray<FString> SpecialErrors;
 	EvsSpecialTerrain::Validate(SpecialTerrain, SpecialErrors);
 	AddWithFile(TEXT("special_terrain.json"), SpecialErrors);
@@ -537,11 +623,25 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	{
 		Known.Items.Add(Item.Id);
 	}
+	for (const FEvsPersonDef& Person : People)
+	{
+		Known.People.Add(Person.PersonId);
+	}
 	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
 	{
 		Known.Chapters.Add(Chapter.Id, Chapter.Steps.Num());
 	}
 	EvsChapter::CollectAutoFlags(Chapters, Known.StoryFlags);
+	EvsChapter::CollectCodeFlags(Known.StoryFlags);
+	EvsRumor::CollectTownFlags(Rumors, Known.StoryFlags);	// うわさが町に伝わった印（日を数えて決まる）
+	for (const FEvsDungeonBossDef& Boss : DungeonBosses.Bosses)
+	{
+		Known.StoryFlags.Add(Boss.Flag);	// ダンジョンのボスを倒すと立つ印（灯台の火皿。DEC-431）
+	}
+#if WITH_EDITOR
+	// シーケンスの中（役と目印）は、作っている間だけ確かめる。配布物では、起動のたびに映像を全部読むことになるので見ない。
+	Known.Cinematic = [](FName Name, EvsEvent::FCinematicNames& Out) { return EvsCinematic::ReadNames(Name, Out); };
+#endif
 	return Known;
 }
 
@@ -570,6 +670,7 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 		StoryFlags.Append(Flags);
 	}
 	EvsChapter::CollectFoeFlags(Chapters, StoryFlags);	// 章の敵を倒すと立つ印（DEC-325）
+	EvsChapter::CollectCodeFlags(StoryFlags);
 	StoryFlags.Add(NAME_None);	// 空でない印の集まりにして、確かめを必ず行う
 	// 人の from・until に書ける印：イベントが立てる印と、筋の手順が済むと立つ印 story.<章>_<筋>_<番号>（DEC-320・324）。
 	TSet<FName> PresenceFlags = StoryFlags;
@@ -612,12 +713,47 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 			}
 		}
 	}
+	TArray<FString> MountainErrors;
+	EvsMountainBreak::ValidateLinks(MountainBreaks, Scenario.Talkers, Events, Chapters, MountainErrors);
+	for (const FString& Message : MountainErrors)
+	{
+		FEvsEventError E;
+		E.File = TEXT("GameData/mountain_breaks.json");
+		E.Message = Message;
+		EventErrors.Add(E);
+	}
+	TArray<FString> RumorErrors;
+	EvsRumor::ValidateLinks(Rumors, StoryFlags, RumorErrors);
+	for (const FString& Message : RumorErrors)
+	{
+		FEvsEventError E;
+		E.File = TEXT("GameData/rumors.json");
+		E.Message = Message;
+		EventErrors.Add(E);
+	}
 	TArray<FString> ChapterErrors;
 	EvsChapter::Validate(Chapters, StoryFlags, ChapterErrors);
+	// 店にあとから並ぶ品の印も、どれかのイベントが立てる（立たなければ、ずっと並ばない）。
+	for (const FEvsTownFacilityDef& Town : Towns.Towns)
+	{
+		if (!Town.WeaponShopAfter.Flag.IsNone() && !StoryFlags.Contains(Town.WeaponShopAfter.Flag))
+		{
+			FEvsEventError E;
+			E.File = TEXT("GameData/towns.json");
+			E.Message = FString::Printf(TEXT("町「%s」の weaponShopAfter の印「%s」を立てるイベントがありません"), *Town.Name, *Town.WeaponShopAfter.Flag.ToString());
+			EventErrors.Add(E);
+		}
+	}
+	EvsChapter::ValidateJoiners(Chapters, People, ChapterErrors);
+	EvsChapter::ValidateGifts(Chapters, Items, ChapterErrors);
 	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
 	{
 		for (const FEvsChapterFoeDef& Foe : Chapter.Foes)
 		{
+			if (!Foe.Dungeon.IsEmpty() && !DungeonPlanKeys.Contains(Foe.Dungeon))
+			{
+				ChapterErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の敵「%s」のダンジョン「%s」が world_dungeon_plan.json にありません"), *Chapter.Id.ToString(), *Foe.Id.ToString(), *Foe.Dungeon));
+			}
 			const FEvsUnitTypeDef* Type = FindUnitType(Foe.Unit);
 			if (!Type || Type->Team != EEvsTeam::Enemy)
 			{
@@ -669,8 +805,14 @@ FString UEvsMasterDataSubsystem::GetGameDataDirectory()
 void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	LoadFromDirectory(GetGameDataDirectory());
+}
+
+bool UEvsMasterDataSubsystem::LoadFromDirectory(const FString& Directory)
+{
 	LoadErrors.Reset();
-	bLoaded = Data.LoadFrom(GetGameDataDirectory(), LoadErrors);
+	Data = FEvsMasterData();	// 読み直しで、前の中身を残さない
+	bLoaded = Data.LoadFrom(Directory, LoadErrors);
 	LoadedServices = Data.Scenario.Services;
 	for (const FString& Error : LoadErrors)
 	{
@@ -685,6 +827,22 @@ void UEvsMasterDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		UE_LOG(LogEvsGame, Log, TEXT("マスターデータを読みました：品物 %d、単位の種類 %d、人物 %d、クエスト %d、行動プログラム %d"),
 			Data.Items.Num(), Data.UnitTypes.Num(), Data.People.Num(), Data.Quests.Num(), Data.Behaviors.Num());
 	}
+	return bLoaded;
+}
+
+int32 UEvsMasterDataSubsystem::ReloadEvents(const FString& Directory)
+{
+	if (!bLoaded)
+	{
+		return 0;
+	}
+	Data.LoadEvents(Directory);
+	for (const FEvsEventError& Error : Data.EventErrors)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("イベント: %s"), *Error.ToString());	// 直している途中の誤りなので、警告にする
+	}
+	UE_LOG(LogEvsGame, Display, TEXT("イベントを読み直しました：%d（誤り %d）"), Data.Events.Num(), Data.EventErrors.Num());
+	return Data.EventErrors.Num();
 }
 
 // ---------------- UEvsSettingsSubsystem ----------------
@@ -1110,7 +1268,8 @@ FString UEvsBehaviorEditSubsystem::ProgramNameOfPerson(int32 PersonId) const
 	{
 		return FString();
 	}
-	return EvsParty::BehaviorNameFor(*Member, *Type);
+	const FString Name = EvsParty::BehaviorNameFor(*Member, *Type);
+	return GetPrograms().ContainsByPredicate([&Name](const FEvsBehaviorProgram& P) { return P.Name == Name; }) ? Name : Type->Behavior;
 }
 
 bool UEvsBehaviorEditSubsystem::SelectProgramNamed(const FString& Name)
@@ -1711,7 +1870,8 @@ bool UEvsQuestSubsystem::Report(FName QuestId, FString& OutMessage)
 	}
 	GrantReward(*Def);
 	OnChanged.Broadcast();
-	OutMessage = FString::Printf(TEXT("クエスト報告：%s（報酬 %d ゴールド）"), *Def->Title, Def->RewardGold);
+	OutMessage = EvsQuest::HasReward(*Def) ? FString::Printf(TEXT("クエスト報告：%s（報酬 %d ゴールド）"), *Def->Title, Def->RewardGold)
+		: FString::Printf(TEXT("クエスト報告：%s"), *Def->Title);
 	return true;
 }
 
@@ -1781,7 +1941,8 @@ void UEvsQuestSubsystem::GrantReward(const FEvsQuestDef& Def)
 	}
 	if (UEvsNoticeSubsystem* Notice = GameInstance->GetSubsystem<UEvsNoticeSubsystem>())
 	{
-		Notice->Post(FString::Printf(TEXT("クエスト達成：%s（報酬 %d ゴールド）"), *Def.Title, Def.RewardGold));
+		Notice->Post(EvsQuest::HasReward(Def) ? FString::Printf(TEXT("クエスト達成：%s（報酬 %d ゴールド）"), *Def.Title, Def.RewardGold)
+			: FString::Printf(TEXT("クエスト達成：%s"), *Def.Title));
 	}
 }
 
@@ -1798,6 +1959,10 @@ FString UEvsSaveSubsystem::GetSlotPrefix()
 	if (FParse::Param(FCommandLine::Get(), TEXT("EvsPlayTest")))
 	{
 		return TEXT("playtest_");
+	}
+	if (EvsBenchPlan::UsesOwnSlots(FCommandLine::Get()))
+	{
+		return TEXT("bench_");	// 計測の起動。利用者の記録と設定に触らない
 	}
 #endif
 	return GIsAutomationTesting ? TEXT("autotest_") : TEXT("");
@@ -1849,6 +2014,7 @@ bool UEvsSaveSubsystem::SaveToSlot(const FString& Slot, const FVector& PlayerLoc
 	UGameInstance* GameInstance = GetGameInstance();
 	FEvsSaveData Data;
 	Data.FormatVersion = EvsSave::CurrentFormatVersion;
+	Data.StoryRevision = EvsSave::CurrentStoryRevision;
 	Data.SavedAt = FDateTime::Now().ToIso8601();
 	Data.PlayerLocation = PlayerLocation;
 	Data.Roster = GameInstance->GetSubsystem<UEvsPartySubsystem>()->GetRoster();
@@ -1865,6 +2031,7 @@ bool UEvsSaveSubsystem::SaveToSlot(const FString& Slot, const FVector& PlayerLoc
 	Data.TimeOfDayHours = Progress->TimeOfDayHours;
 	Data.ChapterId = Progress->ChapterId;
 	Data.ChapterStep = Progress->ChapterStep;
+	Data.PaperMarks = Progress->PaperMarks;
 	Data.DayIndex = Progress->DayIndex;
 
 	FString Json;
@@ -1914,6 +2081,29 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	}
 	UGameInstance* GameInstance = GetGameInstance();
 	EvsEquipment::MigrateLegacyAccessory(Data.Roster, Data.Inventory);	// 装飾品の欄は無くなった（DEC-174）
+	// いまのデータに無い人物と品を外す。人物の種類が無ければ、ここで断る（まだ何も変えていない。DEC-344・348）。
+	const UEvsMasterDataSubsystem* Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
+	if (Master && Master->IsLoaded())
+	{
+		EvsSave::FDataFix Fix;
+		if (!EvsSave::FitToData(Data, Master->Get().People, Master->Get().UnitTypes, Master->Get().Items, Fix, OutError))
+		{
+			return false;
+		}
+		if (Fix.RemovedPeople.Num() > 0)
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("記録の人物がデータに無いので、名簿から外しました（%d 人）：%s"), Fix.RemovedPeople.Num(), *FString::Join(Fix.RemovedPeople, TEXT("、")));
+		}
+		if (Fix.RemovedItemCount > 0)
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("記録の品がデータに無いので、外しました（%d 個）：%s"), Fix.RemovedItemCount,
+				*FString::JoinBy(Fix.UnknownItems, TEXT("、"), [](const FName& Id) { return Id.ToString(); }));
+		}
+		if (Fix.LostGearCount > 0)
+		{
+			UE_LOG(LogEvsGame, Warning, TEXT("外した人の装備のうち、持ち物がいっぱいで戻せない分を失いました（%d 個）"), Fix.LostGearCount);
+		}
+	}
 	GameInstance->GetSubsystem<UEvsPartySubsystem>()->ClearSelection();	// 前の遊びの選びは、読み込んだ名簿で探さない
 	GameInstance->GetSubsystem<UEvsPartySubsystem>()->SetRoster(Data.Roster);
 	GameInstance->GetSubsystem<UEvsInventorySubsystem>()->SetState(Data.Inventory);
@@ -1924,8 +2114,16 @@ bool UEvsSaveSubsystem::LoadFromSlot(const FString& Slot, FVector& OutPlayerLoca
 	Progress->PlayTimeSec = Data.PlayTimeSec;
 	Progress->TimeOfDayHours = FMath::Clamp(Data.TimeOfDayHours, 0.0, 23.999);
 	Progress->DayIndex = FMath::Max(0, Data.DayIndex);
-	Progress->ChapterId = Data.ChapterId.IsNone() ? EvsChapter::FirstChapter : Data.ChapterId;
+	// 章の ID が無い・一覧に無い記録は、第 1 章に戻す（DEC-369(8)）。手順と印は変えない。章の一覧が読めていないときは、確かめずに使う。
+	const bool bUnknownChapter = !Data.ChapterId.IsNone() && Master && Master->IsLoaded() && Master->Get().Chapters.Chapters.Num() > 0
+		&& !EvsChapter::Find(Master->Get().Chapters, Data.ChapterId);
+	if (bUnknownChapter)
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("記録の章「%s」が一覧にありません。第 1 章に戻します"), *Data.ChapterId.ToString());
+	}
+	Progress->ChapterId = Data.ChapterId.IsNone() || bUnknownChapter ? EvsChapter::FirstChapter : Data.ChapterId;
 	Progress->ChapterStep = FMath::Max(0, Data.ChapterStep);
+	Progress->PaperMarks = Data.PaperMarks;
 	if (UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
 	{
 		Units->SetPartyOrder(Data.PartyOrder);
@@ -2056,9 +2254,17 @@ EvsAudio::ESource UEvsAudioSubsystem::GetSourceFor(FName CueId)
 	return LoadAsset(*Cue) ? EvsAudio::ESource::Asset : EvsAudio::ESource::Chip;
 }
 
-bool UEvsAudioSubsystem::RequestCue(FName Event)
+void UEvsAudioSubsystem::RestartMusic()
+{
+	++MusicRestartCount;
+	StartMusic();
+}
+
+bool UEvsAudioSubsystem::RequestCueInternal(FName Event, const FVector* Location)
 {
 	++RequestCount;
+	LastRequestEvent = Event;
+	LastRequestLocation = Location ? TOptional<FVector>(*Location) : TOptional<FVector>();
 	// 戦闘の出入りは、鳴らせるかにかかわらず場面を替える。
 	if (Event == TEXT("BattleStart") || Event == TEXT("BattleEnd"))
 	{
@@ -2093,10 +2299,34 @@ bool UEvsAudioSubsystem::RequestCue(FName Event)
 		}
 		return false;
 	}
-	return PlaySfx(*Cue);
+	if (Location)
+	{
+		// 聞き手は主人公（DEC-345）。
+		const UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
+		const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+		if (Units && !EvsAudio::IsAudible(Units->GetLeaderLocation(), *Location))
+		{
+			return false;
+		}
+	}
+	return PlaySfx(*Cue, Location);
 }
 
-bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
+UAudioComponent* UEvsAudioSubsystem::SpawnSfx(UWorld* World, USoundBase* Sound, float Gain, const FVector* Location)
+{
+	if (!Location)
+	{
+		return UGameplayStatics::SpawnSound2D(World, Sound, Gain, 1.f, 0.f, nullptr, true, true);
+	}
+	if (!SfxAttenuation)
+	{
+		SfxAttenuation = NewObject<USoundAttenuation>(this);
+		SfxAttenuation->Attenuation = EvsAudio::MakeSfxAttenuation();
+	}
+	return UGameplayStatics::SpawnSoundAtLocation(World, Sound, *Location, FRotator::ZeroRotator, Gain, 1.f, 0.f, SfxAttenuation, nullptr, true);
+}
+
+bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue, const FVector* Location)
 {
 	const UEvsSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;
 	UWorld* World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
@@ -2122,7 +2352,7 @@ bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
 	// 素材があればそれを鳴らす。無ければ譜の合成へ戻る。
 	if (USoundWave* Asset = LoadAsset(Cue))
 	{
-		if (UAudioComponent* AssetComponent = UGameplayStatics::SpawnSound2D(World, Asset, Gain, 1.f, 0.f, nullptr, true, true))
+		if (UAudioComponent* AssetComponent = SpawnSfx(World, Asset, Gain, Location))
 		{
 			FEvsActiveSfx AssetActive;
 			AssetActive.Component = AssetComponent;
@@ -2151,7 +2381,7 @@ bool UEvsAudioSubsystem::PlaySfx(const FEvsAudioCueDef& Cue)
 	Wave->Duration = LengthSec;	// 手続き型の音は既定で終わらないので、長さを決めて終わらせる
 	Wave->bLooping = false;
 	QueuePcm(Wave, *Pcm);
-	UAudioComponent* Component = UGameplayStatics::SpawnSound2D(World, Wave, Gain, 1.f, 0.f, nullptr, true, true);
+	UAudioComponent* Component = SpawnSfx(World, Wave, Gain, Location);
 	if (!Component)
 	{
 		return false;
@@ -2237,6 +2467,18 @@ void UEvsAudioSubsystem::SetScreen(bool bNewOnTitle, bool bNewGameOver)
 	}
 }
 
+void UEvsAudioSubsystem::SetBattleFoe(EvsAudio::EFoe NewFoe)
+{
+	if (NewFoe != BattleFoe)
+	{
+		BattleFoe = NewFoe;
+		if (bInBattle)
+		{
+			UpdateMusic();
+		}
+	}
+}
+
 void UEvsAudioSubsystem::UpdateMusic()
 {
 	const FEvsAudioFile* Data = GetAudioData();
@@ -2275,9 +2517,30 @@ void UEvsAudioSubsystem::StopMusic()
 	MusicSource = EvsAudio::ESource::None;
 }
 
+void UEvsAudioSubsystem::SetMusicSuspended(bool bSuspended)
+{
+	if (bSuspended == bMusicSuspended)
+	{
+		return;
+	}
+	bMusicSuspended = bSuspended;
+	if (bSuspended)
+	{
+		StopMusic();
+	}
+	else
+	{
+		UpdateMusic();
+	}
+}
+
 void UEvsAudioSubsystem::StartMusic()
 {
 	StopMusic();
+	if (bMusicSuspended)
+	{
+		return;	// 映像の間は鳴らさない（曲の名前だけ替わる。音量の変更で呼ばれたときも同じ）
+	}
 	const FEvsAudioFile* Data = GetAudioData();
 	const FEvsAudioCueDef* Cue = (Data && !CurrentMusic.IsNone()) ? EvsAudio::FindCue(*Data, CurrentMusic) : nullptr;
 	const UEvsSettingsSubsystem* Settings = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvsSettingsSubsystem>() : nullptr;

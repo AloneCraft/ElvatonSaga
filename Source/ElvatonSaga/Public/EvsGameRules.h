@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
+#include "InputCoreTypes.h"
 #include "EvsGameTypes.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsWorldDoc.h"
@@ -85,8 +87,42 @@ namespace EvsHud
 		FString OrderName;
 	};
 	ELVATONSAGA_API FString SelectedMemberLine(const FSelectedMember& Member);
+	// 開発用（DEC-348）：選んだ 1 人の体力・行動・選んだブロックの文。世界にいなければ、そう書く（古い値は出さない）。
+	struct FDebugPerson
+	{
+		int32 PersonId = 0;
+		FString Name;
+		bool bInWorld = false;
+		float Hp = 0.f;
+		float MaxHp = 0.f;
+		FString ActionName;
+		int32 BlockId = -1;		// 選んだブロックの番号。無ければ -1（号令などで、ブロックによらず決まった行動）
+		FString ProgramName;	// 使っている行動プログラム。無ければ空
+	};
+	ELVATONSAGA_API FString DebugPersonText(const FDebugPerson& Person);
 	// いつも出す窓（左上・右上・左下）が占めてよい広さの、画面に対する割合（DEC-378）。
 	inline constexpr float AlwaysOnWindowShare = 0.25f;
+}
+
+// 暗転（DEC-345・375・378）：0.5 秒で暗くし、まっ暗な 1 コマを出してから中身を切り替え、0.5 秒で明ける。
+namespace EvsFade
+{
+	inline constexpr double OutSec = 0.5;
+	inline constexpr double InSec = 0.5;
+	inline constexpr double MaxStepSec = 0.1;	// 切り替えの直後の長い 1 コマで、明ける動きが飛ばないように
+	enum class EPhase : uint8 { Idle, Out, Hold, In };
+	struct FState
+	{
+		EPhase Phase = EPhase::Idle;
+		double PhaseSec = 0.0;
+	};
+	// 黒い板の濃さ（0〜1）。
+	ELVATONSAGA_API float Alpha(const FState& State);
+	// 始める。もう始まっていれば何もせず false。
+	ELVATONSAGA_API bool Begin(FState& State);
+	enum class EStep : uint8 { None, RunSwitch };
+	// 時間を進める。RunSwitch を返したとき、呼ぶ側が中身を切り替える。
+	ELVATONSAGA_API EStep Advance(FState& State, double DeltaSec);
 }
 
 // 入力（仕様書 15.01〜15.04、利用者の決定 2026-12-06）：スティックの遊びは 2 割で固定。反対向きのキーは打ち消し合い、斜めでもまっすぐと同じ速さ。
@@ -109,6 +145,12 @@ namespace EvsSceneCamera
 	inline constexpr float BlendSec = 1.2f;							// 次の地点・主人公へ移る時間
 	inline const FVector OffsetCm(-1800.0, 1400.0, 1300.0);		// 見る地点からの目の位置（南東の斜め上。X が北・Y が東）
 	inline constexpr double WarpBesideCm = 150.0;				// 渡し舟で移すとき、移す先の人からの距離
+	// 地点が物で隠れるときに試す見下ろす角度（度）。向きと距離はそのままで、だんだん真上に寄せる（DEC-345）【仮】。
+	inline constexpr float RaisedPitchDeg[] = { 45.f, 60.f, 75.f, 85.f };
+	// 目の位置（見る地点からのずれ）の候補。先頭はふだんの位置（OffsetCm）。
+	ELVATONSAGA_API TArray<FVector> EyeOffsetsCm();
+	// 目の位置：候補のうち、隠れていない最初の所。どこからも見えなければ、いちばん真上に近い所。
+	ELVATONSAGA_API FVector PickEyeCm(const FVector& Target, TFunctionRef<bool(const FVector& Eye)> IsHidden);
 }
 
 namespace EvsCamera
@@ -250,6 +292,12 @@ namespace EvsParty
 	// 主人公は外せない。
 	ELVATONSAGA_API bool RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API int32 CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State);
+	// 物語の一時離脱（DEC-344(15)）：名簿には残り、世界からいなくなる。主人公・名簿にいない人・もう離脱中の人は断る。
+	ELVATONSAGA_API bool SetAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
+	// 離脱中の人を戻す。離脱の前に倒れていても、同行中に戻る【仮】。
+	ELVATONSAGA_API bool ReturnFromAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
+	// 管理画面の状態の欄の文（戦闘不能・離脱中。同行中なら空）。
+	ELVATONSAGA_API const TCHAR* StateName(EEvsMemberState State);
 	// 戦闘の後、自分で体力が戻り毒が消える人か（傭兵で、同行中の人だけ。物語の仲間と主人公は戻らない。DEC-229）。
 	ELVATONSAGA_API bool RecoversAfterBattle(const FEvsPartyMember& Member);
 	ELVATONSAGA_API const FEvsPartyMember* FindProtagonist(const FEvsPartyRoster& Roster);
@@ -356,6 +404,8 @@ namespace EvsQuest
 	ELVATONSAGA_API bool NotifyLocation(FEvsQuestLog& Log, const FEvsQuestDef& Def, const FVector2D& LocationM);
 	// 集める：いま持っている数で進み具合を決める。目標の数を持てば報告待ち、減れば進行中へ戻す。状態か数が変われば true。
 	ELVATONSAGA_API bool UpdateCollect(FEvsQuestLog& Log, const FEvsQuestDef& Def, int32 OwnedCount);
+	// 報酬（お金・品・経験値）が 1 つでもあるか。無い依頼では、報酬の文を出さない。
+	ELVATONSAGA_API bool HasReward(const FEvsQuestDef& Def);
 	// 報告待ちのクエストを「報酬を受け取った」にする。受け取れるのは一度だけ。
 	ELVATONSAGA_API bool ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def);
 	// クエストの定義を確かめる：知らない前提、前提の輪（どれも受けられなくなる）、目標の抜け。問題があれば理由を足して false。
@@ -368,9 +418,13 @@ namespace EvsQuest
 	// 報告したあとで、報酬の品物を持ち物へ入れられるか（同じ品は 99 個まで。DEC-174）。集める品物を渡した後の数で数える。
 	// 入れられないときは報告させず、クエストは報告待ちのまま残す（報酬を失わない）。報酬の品物が無ければ常に true。
 	ELVATONSAGA_API bool RewardFits(const FEvsInventoryState& Inventory, const FEvsQuestDef& Def);
-	// クエストの進み具合の 1 行（HUD とメニューの「クエスト」。14.11）。倒す・集めるは数、ほかは「進行中」。
-	// 報告待ちは依頼人の名前を添える（GiverName が空なら添えない）。未発生は空の文字。
+	// クエストの進み具合の 1 行（HUD とメニューの「クエスト」。14.11）。「状態  題名」の形で、頭に状態を書く（DEC-438）。
+	// 後ろに、進行中の倒す・集めるは数、報告待ちは依頼人の名前を添える（GiverName が空なら添えない）。未発生は空の文字。
+	// 空白 2 つが、画面で列をそろえる区切りになる。
 	ELVATONSAGA_API FString ProgressLine(const FEvsQuestDef& Def, const FEvsQuestProgress& Progress, const FString& GiverName);
+	// 一覧に出す順（DEC-345）：報告待ち → 進行中 → 達成。同じ状態の中は、受けた順のまま。未発生は入れない。記録の並びは変えない。
+	// 返す物は Log の中を指すので、Log を変えたら使わない。
+	ELVATONSAGA_API TArray<const FEvsQuestProgress*> DisplayOrder(const FEvsQuestLog& Log);
 }
 
 // 保存の枠の中身の要約（題名の「つづきから」と、記録の画面で並べる。DEC-186）。
@@ -436,15 +490,20 @@ namespace EvsSettings
 namespace EvsSave
 {
 	inline constexpr int32 CurrentFormatVersion = 1;
+	// 章の手順の並びの版。手順を章の途中に足したら上げ、MigrateStory に読みかえを足す。1：第 5 章の頭に 2 つ足した（DEC-397）。
+	inline constexpr int32 CurrentStoryRevision = 1;
 	// 枠（DEC-186）：手で記録する枠が 3 つ（0〜2）と、自動の枠が 1 つ（3）。
 	inline constexpr int32 ManualSlotCount = 3;
 	inline constexpr int32 AutoSlotIndex = 3;
+	// 読み込んだ位置が入れない所だったとき（DEC-348(2)）：近くを探す半径と、地面の高さが合っているとみなす差。
+	inline constexpr double RelocateRadiusM = 30.0;
+	inline constexpr double GroundSnapCm = 100.0;
 	inline constexpr int32 SlotCount = 4;
 	// 枠の番号からファイルの名前の元（slot1〜slot3・auto）。範囲の外は空。
 	ELVATONSAGA_API FString SlotBaseName(int32 Index);
 	// 要約を作る（名簿の主人公の名前とレベル、日時、遊んだ時間）。
 	ELVATONSAGA_API FEvsSaveSummary Summarize(const FEvsSaveData& Data);
-	// 読める記録のうち、いちばん新しい枠の番号（DEC-345(4)）。同じ日時なら番号の小さい方。読める記録が無ければ INDEX_NONE。
+	// 読める記録のうち、いちばん新しい枠の番号（DEC-345(1)）。同じ日時なら番号の小さい方。読める記録が無ければ INDEX_NONE。
 	ELVATONSAGA_API int32 NewestSlot(const TArray<FEvsSaveSummary>& Summaries);
 
 	ELVATONSAGA_API bool ToJson(const FEvsSaveData& Data, FString& OutJson);
@@ -453,6 +512,23 @@ namespace EvsSave
 	// 手で書き換えた保存などの、ありえない値を範囲へ収める（利用者の決定 2026-12-06）。直した数を返す。
 	// お金・クエストの数・経験値・毒の重さ・遊んだ時間の負は 0、品の個数は 1〜99（0 以下は品を消す）、主人公のレベルは 0〜200、経験値は上限まで、日は 0 以上。
 	ELVATONSAGA_API int32 ClampValues(FEvsSaveData& Data);
+	// 古い保存の手順の番号を、いまの並びに合わせる。先へ進んだ人は戻さず、足した手順の印も立てない（あとから見に行ける）。
+	ELVATONSAGA_API void MigrateStory(FEvsSaveData& Data);
+
+	// 記録の人物と品を、いまのマスターデータに合わせた結果（警告に出す分）。
+	struct FDataFix
+	{
+		TArray<FString> RemovedPeople;	// 名簿から外した人（番号と名前）
+		TArray<FName> UnknownItems;		// マスターデータに無くて外した品（重ならない）
+		int32 RemovedItemCount = 0;		// その品を外した数の合計（身に付けていた分も数える）
+		int32 LostGearCount = 0;		// 外した人の装備のうち、99 個を超えて持ち物へ戻せなかった数
+	};
+	// 記録の人物と品が、いまのマスターデータにあるかを確かめる（DEC-344・348）。順は次のとおり。
+	// ① 人物の表に無い人は名簿から外す（別の人へ置き換えない。主人公は外さない）。付けていた品は持ち物へ戻す【仮】。
+	// ② 残った人の種類が、種類の表に無ければ断る（false。Data は変えず、理由を返す）。
+	// ③ 品の表に無い品は、持ち物からも、身に付けた欄からも外す。
+	// 中身が空の表は「読めていない」とみなし、その確かめを飛ばす。
+	ELVATONSAGA_API bool FitToData(FEvsSaveData& Data, const TArray<FEvsPersonDef>& People, const TArray<FEvsUnitTypeDef>& UnitTypes, const TArray<FEvsItemDef>& Items, FDataFix& OutFix, FString& OutError);
 }
 
 // 装備（仕様書 10.08・10.09）。【暫定】形だけ：欄は3つ、効果は能力の足し算だけ。
@@ -474,6 +550,11 @@ struct FEvsEquipBonus
 	float MaxHp = 0.f;
 	float Agility = 0.f;		// 速さ（DEC-213）
 	bool bGazeProof = false;	// デスアイの即死を必ず防ぐ品を付けている（せいなるマント）
+	// 付けている品の倍率を掛け合わせたもの（ウロコのよろい・トライデント。DEC-417）。
+	float FireTaken = 1.f;
+	float IceTaken = 1.f;
+	float WaterTaken = 1.f;
+	float AquaticScale = 1.f;
 	float WeaponAttack = 0.f;	// そのうち武器の欄（剣・杖）の分
 	bool bHasWeapon = false;	// 武器の欄に何か付いている
 	float BowAttack = 0.f;		// 弓の攻撃（DEC-174）
@@ -570,6 +651,7 @@ namespace EvsBall
 
 // まもりふだの大技（DEC-229 の (14)）。戦闘のコマンド「たから」で使う、1 回きりの大技。
 // 主人公の周りの敵すべてに、守りを引かない固定の被害を与え、札を 1 枚減らす。ふだんの攻撃は体当たりのまま（DEC-201）。
+// 星のまもりふだ（charmDaily）は同じ大技で、減らない代わりに 1 日 1 回だけ（DEC-412(4)）。
 // 被害と半径は品物の欄（charmDamage・charmRadiusM）が持つ【仮】。札をくれる神官は作らない（人物と町は利用者が決める）。
 namespace EvsCharm
 {
@@ -585,7 +667,14 @@ namespace EvsCharm
 	ELVATONSAGA_API float Damage(const FEvsItemDef& Item);
 	// 起点（主人公の足元）から、水平の距離が半径（m）以内の敵の単位ID を、近い順（同じなら ID 順）に集める。境目はふくむ。高さは見ない。
 	ELVATONSAGA_API TArray<int32> PickTargets(const FVector& Origin, float RadiusM, const TArray<EvsBall::FCandidate>& Candidates);
+	// 1 日 1 回の札（CharmDaily）を今日使ったか。進行の印 charm.day.<品の ID>.<日> で見る。
+	ELVATONSAGA_API bool UsedToday(const FEvsItemDef& Item, const TArray<FName>& Flags, int32 DayIndex);
+	// 今日使った印を付ける。古い日の印は消すので、品ごとに 1 つだけ残る。
+	ELVATONSAGA_API void MarkUsed(const FEvsItemDef& Item, TArray<FName>& Flags, int32 DayIndex);
+	// 使う札：今日まだ使える星の札を先に（減らないため）、無ければ普通の札。どちらも無ければ空【仮】。
+	ELVATONSAGA_API const FEvsItemDef* PickToUse(const TArray<const FEvsItemDef*>& OwnedCharms, const TArray<FName>& Flags, int32 DayIndex);
 	// 札の神官（DEC-298）：まもりふだを 1 枚も持っていなければ、マスターデータの最初の札を 1 枚足して true。
+	// 星の札は別の品なので、持っているかにも、渡す品にも数えない（DEC-412(4)）。
 	// 持っている（原作どおり持てるのは 1 枚ずつ）・札の品が無いときは何も変えずに false と理由。
 	ELVATONSAGA_API bool Grant(FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, FName& OutItem, FString& OutReason);
 }
@@ -619,6 +708,8 @@ namespace EvsServices
 	// 1 日分の維持費を払う。払えなければ、階級の高い傭兵から（同じなら名簿の後ろから）去らせ、残りの全員分を払う。
 	// 去った人の人物ID と名前を返す。払った額を OutPaid へ。
 	ELVATONSAGA_API TArray<TPair<int32, FString>> PayUpkeep(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32& OutPaid);
+	// 傭兵に暇を出す（DEC-347(16)・371(3)）：持たせていた装備を持ち物へ戻し、名簿から外す。返金は無い。できなければ何も変えずに理由を返す。
+	ELVATONSAGA_API bool Dismiss(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API bool ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError);
 	// 施設の定義の検査（12.02・12.05）：施設の ID が空か重なる、店に品が無い・同じ品が二度ある・値段が 0 以下の品（ただで買える）がある、
 	// 宿とギルドの値段が負、雇い場に人がいない・同じ人が二度いる・主人公か始めから仲間の人（雇えない）がいる。雇う値段は人ごとではなく段ごと（mercenary_ranks.json。DEC-239）なので、ここでは見ない。
@@ -820,7 +911,7 @@ namespace EvsGameplay
 	// 傭兵の体力・強さ・守り・速さは、階級の表の値（原作）に装備の分を足した値にする。主人公はレベルの分（HeroGrowth）を足す（DEC-217）。
 	// 持っている魔法（Type.Spells）は SpellDefs から写す（DEC-213）。
 	ELVATONSAGA_API FEvsUnitSpawnParams MakeMemberSpawnParams(const FEvsUnitTypeDef& Type, int32 TypeIndex, const FEvsPartyMember& Member, int32 BehaviorIndex, const TArray<FEvsItemDef>& Items, const TArray<FEvsSpellDef>& SpellDefs, const FEvsGrowthTable& Growth);
-	// 種類の持つ魔法（Type.Spells）を、定義から人物の魔法の枠へ写す（DEC-213）。定義に無い魔法は飛ばす。
+	// 種類の持つ魔法（Type.Spells）を、定義から人物の魔法の枠へ写す（DEC-213）。定義に無い魔法は飛ばす。種類が撃つ間隔（SpellIntervalSec）を持てば、待ち時間をそれに替える（DEC-442）。
 	ELVATONSAGA_API void AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs);
 	// 魔法の ID の並びから写す版（名簿の人は、種類の魔法に巻物で覚えた魔法を足した並びで写す。DEC-224）。
 	ELVATONSAGA_API void AddSpells(FEvsUnitSpawnParams& Params, const TArray<FName>& SpellIds, const TArray<FEvsSpellDef>& SpellDefs);
@@ -846,6 +937,9 @@ enum class EEvsGuildPane : uint8
 	Root,			// ギルドの「いきかえらせる・きろくする」／保管所の「きろくする・ふえにきろくする・フライをとうろくする」
 	FlyTownCast,	// フライを唱えたあと：行き先を、登録した町から選ぶ
 	FlyTownReplace,	// フライの登録が 3 か所で埋まっているとき：どの町を消すかを選ぶ
+	ShipPort,		// せいなるふねの行き先：桟橋のある町から選ぶ
+	TavernHire,		// 酒場で傭兵を雇う：値段の段を選ぶ（DEC-415）
+	MountainAsk,	// 星の石碑で、山を崩すかを聞く：はい・いいえ（DEC-439）
 };
 
 enum class EEvsMenuTab : uint8
@@ -886,6 +980,7 @@ namespace EvsInputRepeat
 {
 	inline constexpr double DelaySec = 0.4;		// 押してから、くり返しが始まるまで
 	inline constexpr double IntervalSec = 0.08;	// くり返しの間隔
+	inline constexpr double MaxStepSec = 0.1;	// 1 コマで数える時間の上限。重いコマの間、本当に押していたかは分からない
 	struct FState
 	{
 		double HeldSec = 0.0;
@@ -902,6 +997,11 @@ namespace EvsScreenFlow
 	// 題名から「つづきから」。保存があるときだけ移れる（読み込みそのものは呼び出し側が行う）。
 	ELVATONSAGA_API bool CanContinue(const FEvsScreenFlowState& State, bool bSaveExists);
 	ELVATONSAGA_API bool Continue(FEvsScreenFlowState& State, bool bSaveExists);
+	// ゲームのデータ（GameData）が読めないとき、題名に出す文（DEC-348）。先頭は見出し、続きは理由。読めていれば空。
+	// 理由は初めの DataErrorMaxReasons 個だけで、長い理由は切る【仮】。残りは「ほか N 件」と書く（全部はログに出ている）。
+	inline constexpr int32 DataErrorMaxReasons = 3;
+	inline constexpr int32 DataErrorMaxChars = 120;
+	ELVATONSAGA_API TArray<FString> DataErrorLines(bool bLoaded, const TArray<FString>& Errors);
 	// 遊んでいるときだけメニューを開ける。
 	ELVATONSAGA_API bool OpenMenu(FEvsScreenFlowState& State, EEvsMenuTab Tab);
 	ELVATONSAGA_API bool CloseMenu(FEvsScreenFlowState& State);
@@ -939,6 +1039,13 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API int32 GuildRowCount(const FEvsScreenFlowState& State);
 	// フライの行き先（FlyTownCast）を選ぶ画面を、遊んでいるときに開く。Count は登録した町の数（1 以上）。
 	ELVATONSAGA_API bool OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count);
+	// せいなるふねの行き先（ShipPort）を選ぶ画面を、遊んでいるときに開く。Count は行き先の数（1 以上）。
+	ELVATONSAGA_API bool OpenShipChoice(FEvsScreenFlowState& State, int32 Count);
+	// 酒場で雇う段（TavernHire）を選ぶ画面を、遊んでいるときに開く。Count は段の数（1 以上）。
+	ELVATONSAGA_API bool OpenTavernHire(FEvsScreenFlowState& State, int32 Count);
+	// 山を崩すかを聞く「はい・いいえ」（MountainAsk）を、遊んでいるときに開く。
+	inline constexpr int32 MountainYesRow = 0;
+	ELVATONSAGA_API bool OpenMountainAsk(FEvsScreenFlowState& State);
 	// 開いている保管所・ギルドの選択を、「どの町を消すか」の選び（FlyTownReplace）へ切り替える。
 	ELVATONSAGA_API bool SwitchToFlyReplace(FEvsScreenFlowState& State, int32 Count);
 	// 保管所の選択の最初の行へ戻す（選びをやめたとき）。
@@ -979,9 +1086,22 @@ namespace EvsPadInput
 		Back,		// 戻る・閉じる（右クリック・Esc）
 		CursorUp, CursorDown, TabPrev, TabNext,	// 選ぶ（↑ ↓ ← →）
 		OrderFollow, OrderAttack, OrderHold,	// 号令（1・2・3）
+		OrderClear,	// 全員の号令を取り消す（DEC-379(7)）
 	};
 	inline EPadAct ResolveA(bool bFree) { return bFree ? EPadAct::ThrowBall : EPadAct::Confirm; }
-	inline EPadAct ResolveB(bool bFree) { return bFree ? EPadAct::OpenMenu : EPadAct::Back; }
+	// B：遊んでいる間は、号令が出ていれば取り消し、出ていなければメニューを開く。
+	inline EPadAct ResolveB(bool bFree, bool bOrderActive = false) { return !bFree ? EPadAct::Back : bOrderActive ? EPadAct::OrderClear : EPadAct::OpenMenu; }
+	// 管理画面の「行動」で、コントローラーのボタンに当てる編集（DEC-379(7)。固定）。
+	enum class EBehaviorPadAct : uint8 { None, Add, AddIf, Remove, Indent, Outdent, CycleCondition };
+	inline EBehaviorPadAct ResolveBehaviorKey(const FKey& Key)
+	{
+		return Key == EKeys::Gamepad_FaceButton_Top ? EBehaviorPadAct::Add
+			: Key == EKeys::Gamepad_LeftTrigger ? EBehaviorPadAct::AddIf
+			: Key == EKeys::Gamepad_FaceButton_Left ? EBehaviorPadAct::Remove
+			: Key == EKeys::Gamepad_RightShoulder ? EBehaviorPadAct::Indent
+			: Key == EKeys::Gamepad_LeftShoulder ? EBehaviorPadAct::Outdent
+			: Key == EKeys::Gamepad_RightThumbstick ? EBehaviorPadAct::CycleCondition : EBehaviorPadAct::None;
+	}
 	// 十字キー：遊んでいる間は左・上・右が号令（追従・攻撃・待機）。下は何もしない。
 	// 左スティックの上下左右（bFromStick）：遊んでいる間は何もしない（スティックは歩くのに使う）。
 	// 戦闘のコマンドの窓が開いている間は、上下だけで選ぶ（窓は左右に動かさない）。
@@ -1069,6 +1189,32 @@ enum class EEvsTravelTool : uint8
 	Step,		// ステップ（魔法）
 };
 
+// しおかぜのふえ（DEC-417(1)）：海のそばの野で吹くと、しばらくのあいだ、ボスでない敵の気づく距離が縮む。
+namespace EvsSeaQuiet
+{
+	ELVATONSAGA_API bool IsFlute(const FEvsItemDef& Item);
+	// 使えるか。使えないときは OutError へ理由。品は減らさない。
+	ELVATONSAGA_API bool CanUse(const FEvsItemDef& Item, int32 CountOwned, EEvsPlaceKind Place, double SeaDistanceM, FString& OutError);
+	// いまの気づく距離の倍率。切れている・ダンジョンの中・海から遠いときは 1。
+	ELVATONSAGA_API float NoticeScale(const FEvsItemDef& Item, double LeftSec, EEvsPlaceKind Place, double SeaDistanceM);
+}
+
+// 品の効き目の欄の検査（読み込みで使う）。誤りがあれば OutErrors へ足す。
+namespace EvsItemCheck
+{
+	ELVATONSAGA_API void Effects(const FEvsItemDef& Item, TArray<FString>& OutErrors);
+}
+
+// せいなるふね（DEC-346(6)・372(3)・376(5)(6)）：持っていれば、桟橋で行き先を選び、桟橋のある町どうしを何度でも移れる。
+namespace EvsShip
+{
+	inline const FName ShipItem(TEXT("key_seinaru_fune"));
+
+	ELVATONSAGA_API bool CanBoard(const FEvsInventoryState& Inventory, FString& OutError);
+	// FromPier から行ける桟橋（別の町のもの。1 つの町に 1 つ。並びは施設の並び）。
+	ELVATONSAGA_API TArray<FEvsServiceDef> Destinations(const TArray<FEvsServiceDef>& Services, FName FromPier);
+}
+
 namespace EvsTravel
 {
 	// 町の範囲（円）。中心と半径は世界のデータの町（FEvsTownDef の Center・RadiusM）と同じ単位（m）。
@@ -1145,6 +1291,11 @@ namespace EvsTravel
 	// 【仮】定数。原作の資料にも決定記録にも高さ・速さ・時間の決まりが無い。
 	inline constexpr double FlightClearanceCm = 1000.0;			// 頂点は、道のりでいちばん高い地面より、これだけ上（10m）
 	inline constexpr double FlightMinApexCm = 10000.0;			// ただし頂点は、始めと終わりの高い方より最低これだけ上（100m）。近い所・同じ所でも、空を飛ぶ感じにする
+	inline constexpr double RitualSec = 3.0;					// 記録の儀式で、町の広場を見せる時間（秒。DEC-343(1)）
+	// 記録したときの文。Replaced は、消える前の町の名前（無ければ空。【仮】の言い方）。
+	ELVATONSAGA_API FString RitualNotice(bool bFly, const FString& TownName, const FString& Replaced = FString());
+	// 広場の点を、飛ぶときと同じ距離・見下ろしで見る目の位置。
+	ELVATONSAGA_API FVector RitualEyeCm(const FVector& TargetCm, double YawDeg);
 	inline constexpr double FlightSec = 6.0;					// 飛ぶ時間（秒）。距離によらず一定。ゆっくり加速し、頂点で最高速になり、ゆっくり降りる
 	inline constexpr double FlightSampleStepCm = 500.0;		// 地面の高さを調べる間隔（道のりに沿って）
 	struct FFlightPlan
@@ -1189,10 +1340,19 @@ namespace EvsTravel
 		FVector2D ExitCellM = FVector2D::ZeroVector;	// 出口のマスの中心（m）
 		double ExitCellHalfM = 0.0;	// 出口のマスの半分の大きさ（m）
 		FVector2D ExitToM = FVector2D::ZeroVector;	// 出る先（m）
+		int32 FloorCount = 1;	// 階の数。2 以上なら、出口は主人公の高さも見る（DEC-377）
+		double ExitFloorZCm = 0.0;	// 出口のある階の床の高さ（FloorCount が 2 以上のときだけ使う）
 		FVector2D HalfSizeM = FVector2D::ZeroVector;	// 長方形の半分の大きさ（X は南北、Y は東西）。どちらも正なら、円の代わりにこちらを使う
+		bool bEnterFromExit = false;	// 出口の先（ExitToM）の口からも入れる（DEC-413(2)）
+		FVector2D BackEntranceM = FVector2D::ZeroVector;	// 口から入った人が立つ点（m。出口のマスの隣）
 	};
 	// 点を含むダンジョンの番号。無ければ INDEX_NONE。範囲が重なるときは中心がいちばん近いもの。大きさ 0 以下の範囲は数えない。
 	ELVATONSAGA_API int32 FindDungeonAt(const FVector2D& PosM, const TArray<FDungeonSite>& Dungeons);
+	inline constexpr double MouthRadiusM = 3.0;	// 出口の先の口の大きさ（半径 m）【仮】
+	inline constexpr double MouthMaxStepM = 30.0;	// 1 回の確かめ（0.25 秒）で動く距離の上限（m）。これより遠くへ動いたら、歩いたのではなく移された【仮】
+	// 歩いて口へ入ったダンジョンの番号：PrevM が口の円の外、NowM が中で、口から入れるもの。無ければ INDEX_NONE。
+	// 口の中に立ち続けている間と、飛んだ・読み込んだなどで遠くから移されて口に着いたときは、入ったことにしない。
+	ELVATONSAGA_API int32 FindMouthEntered(const FVector2D& PrevM, const FVector2D& NowM, const TArray<FDungeonSite>& Dungeons);
 
 	// 入ったダンジョンの入口の記憶（外へ出る先。cm）。進行の印 dungeon.entrance.<X>.<Y>（整数 cm）に 1 つだけ載せる。保存の形は変わらない。
 	// 古い保存（この印が無い）は、入口を覚えていない扱いで読める。
@@ -1277,6 +1437,8 @@ namespace EvsChestSource
 // ラゴンの影を封印の間に出すかどうか（手引き 01 の手順 4。DEC-365）。
 namespace EvsSeal
 {
+	// 封じた印。祈りを終えると、コードが立てる（FinishSealPrayer）。
+	inline const FName SealedFlag(TEXT("story.ragon_sealed"));
 	// 神殿の中にいて、第 8 章を終えていて、まだ封じていないとき真。第 8 章の手順は 3 つ（GameData/chapters.json）。
 	// ChapterStep は 0 から数えるので、3 で章を終えた。「最後の手順に来た」だけでは真にしない（EvsChapter::AtLeast は使わない）。
 	ELVATONSAGA_API bool ShouldShowShadows(FName ChapterId, int32 ChapterStep, bool bSealed, bool bHeroInTemple);

@@ -1,0 +1,25 @@
+{
+  "chests": [
+    { "id": "dch_evil_forest_book", "dungeon": "evil_forest_cave", "spot": "far", "offset": { "x": -8, "y": -8 },
+      "items": [ { "item": "key_ankoku_no_sho", "count": 1 } ], "openFlag": "story.boss_evil_forest_cave" },
+    { "id": "dch_aranas_sword", "dungeon": "aranas_tower", "spot": "far", "offset": { "x": -8, "y": -8 },
+      "items": [ { "item": "eq_sword", "count": 1 } ] },
+    { "id": "dch_aranas_boa", "dungeon": "aranas_tower", "spot": "far", "offset": { "x": -8, "y": 32 },
+      "items": [ { "item": "ball_boa", "count": 20 } ] },
+    { "id": "dch_aranas_kemuri", "dungeon": "aranas_tower", "spot": "far", "offset": { "x": -16, "y": 24 },
+      "items": [ { "item": "ball_kemuri", "count": 3 } ] },
+    { "id": "dch_selen_jumon", "dungeon": "selen_cave", "spot": "far", "offset": { "x": -16, "y": -8 },
+      "items": [ { "item": "key_jumon_no_sho", "count": 1 } ] },
+    { "id": "dch_elda_suishou", "dungeon": "elda_tower", "spot": "far", "offset": { "x": -16, "y": -8 },
+      "items": [ { "item": "key_suishou_dama", "count": 1 } ] },
+    { "id": "dch_yuria_niji", "dungeon": "yuria_cave", "spot": "far", "offset": { "x": -16, "y": -8 },
+      "items": [ { "item": "key_niji_no_tane", "count": 1 } ] },
+    { "id": "dch_okeanos_light", "dungeon": "okeanos_lighthouse", "spot": "far", "offset": { "x": -16, "y": -24 },
+      "items": [ { "item": "key_seinaru_tomoshibi", "count": 1 } ] },
+    { "id": "dch_okeanos_pearl", "dungeon": "okeanos_lighthouse", "spot": "far", "offset": { "x": -16, "y": -8 },
+      "items": [ { "item": "key_fune_no_shinju", "count": 1 } ], "openFlag": "story.boss_okeanos_lighthouse" }
+  ],
+  "hide": [
+    { "dungeon": "aranas_tower", "chests": ["CHS-001700", "CHS-001701"] }
+  ]
+}

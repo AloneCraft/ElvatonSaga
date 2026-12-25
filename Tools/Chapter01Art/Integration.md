@@ -256,7 +256,7 @@ W1の復元と再読込の引数に `-EvsRefillWater` を加える。`refill_wat
 
 町のカットと魚屋の荷車の間に、岸越しに舟着き場を望む2.5秒を加えた。町側の土手で舟底と泥の接点を隠し、船べりと桟橋を先に見せる。舟が泥に着いて動かないことは脚本どおり、魚屋と下りたあとの `ch01.2` の既存カットで見せる。本体W1 `407aa875` をDX12・SM6のゲームモードで起動し、5カットの描画、朝露の落下、通常終了と途中停止後の視点・移動の復帰を確認した。[描画と操作復帰](../../Work/Scratch/OpeningRiver1218/installed-capture.json)・[舟着き場のカット](../../Work/Screens/OpeningRiver1218/Installed/Opening/0240.png)。
 
-Windowsの書き出しでは `Config/DefaultGame.ini` の `DirectoriesToAlwaysCook` で `/Game/Evs/Art/Ground/Sequences` を含める。現在のゲーム側にはこれらへの参照がないため、この指定で演出4本と朝露のメッシュ・材質3点を先に配布物へ含める。Windows Developmentの配布コンテナを開き、各パッケージが入っていることを確認した。ゲーム側の接続では表の起点から対象の `Level Sequence` を読む。再生開始・終了・スキップの処理はゲーム側で扱う。[書き出し設定](../../Config/DefaultGame.ini)・[配布コンテナの検査](../../Work/Scratch/Chapter01WindowsCinema1218/inventory.json)。
+Windowsの書き出しでは、イベントの台本の `playCinematic` が指す演出だけを配布物へ含める（`EvsEventCook`。DEC-291）。置き場のフォルダーをまとめて含める指定は、2026-12-25 に外した。演出4本は、まだどの台本からも指していないため、いまの配布物には入らない。台本で指すと、朝露のメッシュ・材質も含めて自動で入る（書き出しての確認はこれから）。ゲーム側の接続では表の起点から対象の `Level Sequence` を読む。再生開始・終了・スキップの処理はゲーム側で扱う。[一覧の作り方](../../仕様書/実装仕様/手引き/42_配布するシーケンスの一覧.md)。
 
 ### ゲーム側の接続候補
 

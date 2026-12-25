@@ -62,6 +62,11 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float HealCooldownSec = 3.f;
 	float ResistFire = 1.f;
 	float ResistIce = 1.f;
+	float ResistMagic = 1.f;
+	float ResistWater = 1.f;
+	float AquaticScale = 1.f;	// 水の魔物への近接と体当たりの被害の倍率（トライデント）
+	bool bAquatic = false;		// 水の魔物か
+	bool bBoss = false;			// ボスか（しおかぜのふえが効かない）
 	float SpellPower = 0.f;
 	float SpellRadiusCm = 300.f;
 	float SpellRangeCm = 1500.f;
@@ -80,6 +85,7 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	// 説明書にある敵の性質（仕様書 05.07.04。FEvsTraitFragment の写し。既定はふつうの人物）
 	float LeashCm = 0.f;
 	float AggroKeepScale = 1.f;
+	float UnawareAggroCm = 0.f;	// 0 より大きければ、まだ気づいていない敵として出す（FEvsTraitFragment の同じ名前）
 	float StillAggroScale = 1.f;
 	float HiddenRevealCm = 0.f;
 	bool bStationary = false;
@@ -87,6 +93,7 @@ struct EVSMASS_API FEvsUnitSpawnParams
 	float BackDamageScale = 1.f;
 	bool bSonic = false;
 	float SpellStartCm = 0.f;
+	float SpellAttack = 0.f;	// 魔法だけに使う強さ（FEvsSpellFragment の同じ名前。0 なら Attack を使う。DEC-442）
 	// 持っている魔法（8 つまで。DEC-213・218）。空で、上の Spell* の欄に魔法があれば、それを 1 つの魔法として持つ（前の書き方）。
 	TArray<FEvsSpellSlot> Spells;
 	int32 BehaviorIndex = 0;
@@ -138,6 +145,8 @@ struct FEvsDamageRequest
 	bool bHasAttackerLocation = false;
 	FVector AttackerLocation = FVector::ZeroVector;
 	EEvsElement Element = EEvsElement::None;
+	float AquaticScale = 1.f;	// 受ける側が水の魔物のときに掛ける倍率（近接と体当たりだけに載せる。矢・たま・魔法は 1 のまま）
+	bool bMagic = false;	// 魔法の被害か（受ける側の魔法の倍率が掛かる。近接・矢・体当たり・たま・毒は偽）
 	// 当たったときに付ける状態異常（被害が 0 なら付けない）。
 	EEvsStatusKind Status = EEvsStatusKind::None;
 	float StatusSec = 0.f;
@@ -171,6 +180,8 @@ struct FEvsAreaAttack
 	EEvsTeam AttackerTeam = EEvsTeam::Ally;
 	float PowerScale = 1.f;
 	EEvsElement Element = EEvsElement::None;
+	bool bMagic = false;			// FEvsDamageRequest と同じ
+	float AquaticScale = 1.f;		// FEvsDamageRequest と同じ
 	EEvsStatusKind Status = EEvsStatusKind::None;
 	float StatusSec = 0.f;
 	float StatusMagnitude = 0.f;
@@ -191,6 +202,7 @@ struct FEvsSpatialEntry
 	EEvsTeam Team = EEvsTeam::Ally;
 	bool bAfflicted = false;	// 悪い状態異常（毒）にかかっている
 	bool bBuffed = false;		// 強化がかかっている
+	bool bUnaware = false;		// まだ気づいていない敵（味方は自分から狙わず、戦闘の始まりにも数えない。DEC-397(6)）
 	bool bStopped = false;		// ストップで止まっている（すでに止まっている敵へ、ストップを重ねて唱えないため）
 	bool bMoving = false;		// 動いている（止まっている相手に気づきにくい敵のため。EvsTrait::MovingSpeedCm）
 };
@@ -202,6 +214,8 @@ struct FEvsProjectile
 	FVector Location = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;	// 見た目の向き（最後に進んだ向き）
 	FVector AimPoint = FVector::ZeroVector;
+	FVector Start = FVector::ZeroVector;	// 撃ち出した所（FallHeightCm を使う玉だけ）
+	float FallHeightCm = 0.f;	// 0 より大きければ、狙った所の真上この高さから落ちて見える（ザン・メタザン。DEC-344）。位置と着く時刻は変えない
 	FMassEntityHandle Target;
 	float SpeedCm = 3000.f;
 	bool bArea = false;
@@ -355,6 +369,8 @@ public:
 	bool SetUnitDamageTakenScale(int32 UnitId, float Scale);
 	// いまの受ける被害の倍率を読む。単位が無ければ false。
 	bool GetUnitDamageTakenScale(int32 UnitId, float& OutScale) const;
+	// いま狙っている相手の単位ID。狙っていなければ 0。
+	int32 GetUnitTargetUnitId(int32 UnitId) const;
 	// 守りの構え（号令「守れ」の輪の中にいる）か（DEC-365・366）。単位が無ければ false。
 	bool IsUnitGuarding(int32 UnitId) const;
 	// ラゴンの影の性質（DEC-365）。倒せない（体力 0 で霧になって戻る）、状態異常と即死が効かない、溜めの長さ、1 撃の割合。
@@ -392,6 +408,15 @@ public:
 	// 即死よけ（せいなるマント）を読む・変える。装備を付け替えたときに使う。
 	bool SetUnitGazeProof(int32 UnitId, bool bGazeProof);
 	bool GetUnitGazeProof(int32 UnitId) const;
+	// 火・氷・水の受ける被害の倍率を読む・変える。装備を付け替えたときに使う（ウロコのよろい）。
+	bool SetUnitResists(int32 UnitId, float Fire, float Ice, float Water);
+	bool GetUnitResists(int32 UnitId, float& Fire, float& Ice, float& Water) const;
+	// 水の魔物への被害の倍率を読む・変える（トライデント）。人がいなければ 1。
+	bool SetUnitAquaticScale(int32 UnitId, float Scale);
+	float GetUnitAquaticScale(int32 UnitId) const;
+	// ボスでない敵が相手に気づく距離の倍率（0〜1。しおかぜのふえ）。人物をすべて消すと 1 に戻る。
+	void SetEnemyNoticeScale(float Scale) { EnemyNoticeScale = FMath::Clamp(Scale, 0.f, 1.f); }
+	float GetEnemyNoticeScale() const { return EnemyNoticeScale; }
 	// 攻撃をよけている最中か（よけてから EvsCombat::DodgeShowSec の間。よける動きを見せるのに使う）。
 	bool IsUnitDodging(int32 UnitId) const;
 	// 状態異常を付ける（試験と、ゲームの決まりごとから。人物の処理の最中には使わない）。付けたら true。
@@ -464,7 +489,12 @@ public:
 	bool AreAllySpellsAllowed() const { return bAllySpellsAllowed; }
 	// ダンジョンの並び（世界に置いた位置つき。利用者の決定「洞窟だけ道をたどる」）：この中と出入りでは、仲間と敵が歩けるマスをたどり、壁のマスへ入らない。
 	// ゲームスレッドで、人物の処理が動いていないときに呼ぶ（場面を組み立てるとき）。
-	void SetDungeons(const TArray<FEvsDungeonLayout>& InDungeons) { Dungeons = InDungeons; }
+	// BaseZCm は、同じ順の 1 階の床の高さ［cm］。足りない分は 0（階が 1 つなら使わない）。
+	void SetDungeons(const TArray<FEvsDungeonLayout>& InDungeons, const TArray<double>& InBaseZCm = TArray<double>());
+	const TArray<double>& GetDungeonBaseZCm() const { return DungeonBaseZCm; }
+	// 多階建ての中で、違う階にいる 2 点の間に足す距離［cm］（床ごしに攻撃や回復が届かないように、とても遠く扱う）。同じ階・外は 0。
+	double FloorGapCm(const FVector& A, const FVector& B) const;
+	static constexpr double OtherFloorCm = 1000000.0;
 	const TArray<FEvsDungeonLayout>& GetDungeons() const { return Dungeons; }
 	// 単位の人物ID（名簿の人。敵や、もういない単位は 0）。倒した人に経験値を配るときに使う（DEC-174）。
 	int32 GetUnitPersonId(int32 UnitId) const;
@@ -499,11 +529,17 @@ public:
 	FEvsOnCombatEvent OnCombatEvent;
 	// 人物の処理（Processor）が、起きたことを記す。配るのは Tick。
 	void NoteCombatEvent(EEvsCombatEvent Event) { PendingCombatEventMask |= static_cast<uint8>(1u << static_cast<uint8>(Event)); }
+	// 起きた場所つきで記す（位置付きの音。DEC-345(15)）。同じコマの同じ種類は、主人公にいちばん近い場所を残す。
+	void NoteCombatEventAt(EEvsCombatEvent Event, const FVector& Location);
+	// 最後に配った（配っている）その種類の出来事の場所。場所つきで来ていなければ false。
+	bool GetCombatEventLocation(EEvsCombatEvent Event, FVector& OutLocation) const;
 
 	// ---- 人物の処理（Processor）だけが使う ----
 	FEvsSpatialHash SpatialHash;
 	uint64 SpatialHashFrame = 0;
 	TArray<FEvsDungeonLayout> Dungeons;
+	TArray<double> DungeonBaseZCm;
+	bool bHasFloors = false;	// 階が 2 つ以上のダンジョンがある
 	TArray<FEvsFootingArea> FootingAreas;
 	TArray<FEvsDamageRequest> DamageRequests;
 	TArray<FEvsHealRequest> HealRequests;
@@ -546,8 +582,14 @@ public:
 	static constexpr float ArrowSpeedCm = 3000.f;
 	static constexpr float SpellSpeedCm = 2000.f;
 	static constexpr float ProjectileHeightCm = 120.f;
+	// 上から落ちる火の玉（ザン・メタザン。DEC-344）の、落ち始めの高さ【仮】。ダンジョンの中は、天井（床から 5.7m）より下から落とす。
+	static constexpr float FireFallCm = 1200.f;
+	static constexpr float FireFallInDungeonCm = 500.f;
+	float FireFallHeightCm(const FVector& Aim) const;
 	TArray<FEvsUnitDeath> PendingDeaths;
 	uint8 PendingCombatEventMask = 0;
+	TOptional<FVector> PendingCombatEventLocation[static_cast<int32>(EEvsCombatEvent::Count)];
+	TOptional<FVector> CombatEventLocation[static_cast<int32>(EEvsCombatEvent::Count)];
 	FEvsFrameStats Stats;
 	void UpdateVisuals(const TArray<FEvsUnitVisualSample>& AllySamples, const TArray<FEvsUnitVisualSample>& EnemySamples);
 	// 見た目が決めてある種類の人物（種類の番号 → 様子）も一緒に描く（DEC-178）。
@@ -587,6 +629,7 @@ private:
 
 	TWeakObjectPtr<AActor> LeaderActor;
 	int32 LeaderUnitId = 0;
+	float EnemyNoticeScale = 1.f;
 	float LeaderFeetOffsetCm = 0.f;
 	FVector LeaderLocation = FVector::ZeroVector;
 	float LeaderSpeedCm = 0.f;

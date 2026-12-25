@@ -1,0 +1,5 @@
+{
+  "json.schemas": [
+    { "fileMatch": ["/GameData/events/*.event.json"], "url": "./GameData/events/event.schema.json" }
+  ]
+}

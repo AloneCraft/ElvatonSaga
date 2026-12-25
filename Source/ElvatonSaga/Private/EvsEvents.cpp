@@ -139,6 +139,52 @@ namespace
 			return bOk;
 		}
 
+		// 映像の役の当てはめ：{ "role": 役の名前, "who": 当てはめる人 } の並び。
+		void ReadRoles(const TSharedPtr<FJsonValue>& Value, int32 Offset, TArray<FEvsEventRole>& Out)
+		{
+			if (!Value.IsValid() || Value->Type != EJson::Array)
+			{
+				Error(Offset, TEXT("「cast」は役の並び（[ { \"role\": 役の名前, \"who\": 当てはめる人 }, ... ]）にしてください"));
+				return;
+			}
+			for (const TSharedPtr<FJsonValue>& Item : Value->AsArray())
+			{
+				if (!Item.IsValid() || Item->Type != EJson::Object)
+				{
+					Error(Offset, TEXT("cast の役は { ... } にしてください"));
+					continue;
+				}
+				FEvsEventRole Role;
+				bool bRole = false, bWho = false;
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Item->AsObject()->Values)
+				{
+					const int32 At = Keys.Take(Field.Key);
+					FString Name;
+					if (Field.Key == TEXT("role"))
+					{
+						bRole = true;
+						ReadString(Field.Value, At, TEXT("role"), Name);
+						Role.Role = Name.IsEmpty() ? NAME_None : FName(*Name);
+					}
+					else if (Field.Key == TEXT("who"))
+					{
+						bWho = true;
+						ReadString(Field.Value, At, TEXT("who"), Name);
+						Role.Who = Name.IsEmpty() ? NAME_None : FName(*Name);
+					}
+					else
+					{
+						Error(At, FString::Printf(TEXT("cast の役に「%s」は書けません（書けるのは role と who）"), *Field.Key));
+					}
+				}
+				if (!bRole || !bWho)
+				{
+					Error(Offset, TEXT("cast の役には role（役の名前）と who（当てはめる人）が要ります"));
+				}
+				Out.Add(Role);
+			}
+		}
+
 		// choose の場合の並び：{ "when": 条件, "do": [ ... ] } を上から、最後に { "else": [ ... ] } を 1 つまで。
 		void ReadCases(const TSharedPtr<FJsonValue>& Value, int32 Offset, FEvsEventCommand& Out)
 		{
@@ -210,20 +256,24 @@ namespace
 			}
 		}
 
-		bool ReadCommand(const TSharedPtr<FJsonValue>& Value, int32 ParentOffset, FEvsEventCommand& Out)
+		static const TMap<FString, EEvsEventCommand>& KindTable()
 		{
-			if (!Value.IsValid() || Value->Type != EJson::Object)
-			{
-				Error(ParentOffset, TEXT("命令は { ... } にしてください"));
-				return false;
-			}
 			static const TMap<FString, EEvsEventCommand> KindKeys = {
 				{ TEXT("say"), EEvsEventCommand::Say }, { TEXT("if"), EEvsEventCommand::If }, { TEXT("flag"), EEvsEventCommand::Flag },
 				{ TEXT("unflag"), EEvsEventCommand::Unflag }, { TEXT("offer"), EEvsEventCommand::Offer }, { TEXT("report"), EEvsEventCommand::Report },
 				{ TEXT("choose"), EEvsEventCommand::Choose }, { TEXT("warp"), EEvsEventCommand::Warp },
 				{ TEXT("camera"), EEvsEventCommand::Camera }, { TEXT("additem"), EEvsEventCommand::AddItem },
+				{ TEXT("removeitem"), EEvsEventCommand::RemoveItem }, { TEXT("addgold"), EEvsEventCommand::AddGold },
+				{ TEXT("join"), EEvsEventCommand::Join },
+				{ TEXT("away"), EEvsEventCommand::Away }, { TEXT("return"), EEvsEventCommand::Return },
+				{ TEXT("playCinematic"), EEvsEventCommand::PlayCinematic },
 			};
-			// 種類ごとに書ける項目。
+			return KindKeys;
+		}
+
+		// 種類ごとに書ける項目。
+		static const TMap<EEvsEventCommand, TArray<FString>>& FieldTable()
+		{
 			static const TMap<EEvsEventCommand, TArray<FString>> Allowed = {
 				{ EEvsEventCommand::Say, { TEXT("say"), TEXT("who"), TEXT("text") } },
 				{ EEvsEventCommand::If, { TEXT("if"), TEXT("then"), TEXT("else") } },
@@ -234,8 +284,26 @@ namespace
 				{ EEvsEventCommand::Choose, { TEXT("choose") } },
 				{ EEvsEventCommand::Warp, { TEXT("warp") } },
 				{ EEvsEventCommand::Camera, { TEXT("camera") } },
-				{ EEvsEventCommand::AddItem, { TEXT("additem") } },
+				{ EEvsEventCommand::AddItem, { TEXT("additem"), TEXT("count") } },
+				{ EEvsEventCommand::RemoveItem, { TEXT("removeitem"), TEXT("count") } },
+				{ EEvsEventCommand::AddGold, { TEXT("addgold") } },
+				{ EEvsEventCommand::Join, { TEXT("join") } },
+				{ EEvsEventCommand::Away, { TEXT("away") } },
+				{ EEvsEventCommand::Return, { TEXT("return") } },
+				{ EEvsEventCommand::PlayCinematic, { TEXT("playCinematic"), TEXT("cast"), TEXT("lines") } },
 			};
+			return Allowed;
+		}
+
+		bool ReadCommand(const TSharedPtr<FJsonValue>& Value, int32 ParentOffset, FEvsEventCommand& Out)
+		{
+			if (!Value.IsValid() || Value->Type != EJson::Object)
+			{
+				Error(ParentOffset, TEXT("命令は { ... } にしてください"));
+				return false;
+			}
+			const TMap<FString, EEvsEventCommand>& KindKeys = KindTable();
+			const TMap<EEvsEventCommand, TArray<FString>>& Allowed = FieldTable();
 			const TSharedPtr<FJsonObject> Object = Value->AsObject();
 			// 項目の位置を、出てくる順に当てる（入れ子の命令の位置もずれないよう、全部の項目を順にたどる）。
 			TMap<FString, int32> Offsets;
@@ -255,7 +323,7 @@ namespace
 					++KindCount;
 				}
 				// 入れ子の塊は、ここで読む（中の項目の位置を順に当てるため）。
-				if (Field.Key == TEXT("then") || Field.Key == TEXT("accepted"))
+				if (Field.Key == TEXT("then") || Field.Key == TEXT("accepted") || Field.Key == TEXT("lines"))
 				{
 					ReadBlock(Field.Value, At, *Field.Key, Out.Then);
 				}
@@ -267,10 +335,14 @@ namespace
 				{
 					ReadCases(Field.Value, At, Out);
 				}
+				else if (Field.Key == TEXT("cast"))
+				{
+					ReadRoles(Field.Value, At, Out.Roles);
+				}
 			}
 			if (KindCount != 1)
 			{
-				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp・camera・additem）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
+				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp・camera・additem・removeitem・addgold・join・away・return・playCinematic）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
 				return false;
 			}
 			bool bOk = true;
@@ -313,6 +385,19 @@ namespace
 			{
 				bOk &= ReadString(Text, Offsets.FindRef(TEXT("text")), TEXT("text"), Out.Text);
 			}
+			if (const TSharedPtr<FJsonValue> Count = Object->TryGetField(TEXT("count")))
+			{
+				double Number = 0.0;
+				if (Count->Type != EJson::Number || !Count->TryGetNumber(Number) || Number != FMath::FloorToDouble(Number) || Number < 1.0 || Number > 9999.0)
+				{
+					Error(Offsets.FindRef(TEXT("count")), TEXT("「count」は 1 以上の整数にしてください"));
+					bOk = false;
+				}
+				else
+				{
+					Out.Count = static_cast<int32>(Number);
+				}
+			}
 			return bOk;
 		}
 	};
@@ -329,6 +414,54 @@ namespace
 		return false;
 	}
 
+	// カメラを使う台本の、命令の順番（DEC-349(12)・370(4)）：状態を変える命令のあとに来る台詞・カメラを Report へ渡す。
+	// 場合の枝どうしは互いに影響しない。依頼の返事の枝の台詞は、依頼そのものとは順番を比べない。
+	void EvsEvCheckStateAtEnd(const TArray<FEvsEventCommand>& Block, bool& bStateSeen, TFunctionRef<void(const FEvsEventCommand&)> Report)
+	{
+		for (const FEvsEventCommand& C : Block)
+		{
+			if (bStateSeen && (C.Kind == EEvsEventCommand::Say || C.Kind == EEvsEventCommand::Camera || C.Kind == EEvsEventCommand::PlayCinematic))
+			{
+				Report(C);
+			}
+			bool bAny = bStateSeen;
+			auto Branch = [&bAny, bBefore = bStateSeen, &Report](const TArray<FEvsEventCommand>& Inner)
+			{
+				bool bSeen = bBefore;
+				EvsEvCheckStateAtEnd(Inner, bSeen, Report);
+				bAny |= bSeen;
+			};
+			for (const FEvsEventCommand& Case : C.Cases)
+			{
+				Branch(Case.Then);
+			}
+			if (C.Kind != EEvsEventCommand::PlayCinematic)	// 映像の途中の台詞は、映像そのものの順番だけを見る
+			{
+				Branch(C.Then);
+			}
+			Branch(C.Else);
+			switch (C.Kind)
+			{
+			case EEvsEventCommand::Flag:
+			case EEvsEventCommand::Unflag:
+			case EEvsEventCommand::Warp:
+			case EEvsEventCommand::Report:
+			case EEvsEventCommand::Offer:
+			case EEvsEventCommand::AddItem:
+			case EEvsEventCommand::RemoveItem:
+			case EEvsEventCommand::AddGold:
+			case EEvsEventCommand::Join:
+			case EEvsEventCommand::Away:
+			case EEvsEventCommand::Return:
+				bAny = true;
+				break;
+			default:
+				break;
+			}
+			bStateSeen = bAny;
+		}
+	}
+
 	void EvsEvForEach(const TArray<FEvsEventCommand>& Block, TFunctionRef<void(const FEvsEventCommand&)> Visit)
 	{
 		for (const FEvsEventCommand& Command : Block)
@@ -343,6 +476,7 @@ namespace
 	const TCHAR* EvsEvCanReport = TEXT("can_report:");
 	const TCHAR* EvsEvCanOffer = TEXT("can_offer:");
 	const TCHAR* EvsEvRoom = TEXT("room:");
+	const TCHAR* EvsEvItemCond = TEXT("item:");	// その品を 1 つ以上持っている
 }
 
 FString FEvsEventError::ToString() const
@@ -431,13 +565,13 @@ bool EvsEvent::Parse(const FString& Text, const FString& File, FEvsEventDef& Out
 					for (const TSharedPtr<FJsonValue>& By : StartField.Value->AsArray())
 					{
 						const FString Name = By.IsValid() && By->Type == EJson::String ? By->AsString() : FString();
-						if (Name == TEXT("talk") || Name == TEXT("bump"))
+						if (Name == TEXT("talk") || Name == TEXT("bump") || Name == TEXT("use"))
 						{
 							Out.By.AddUnique(FName(*Name));
 						}
 						else
 						{
-							Parser.Error(StartAt, FString::Printf(TEXT("きっかけ「%s」は使えません（使えるのは talk・bump）"), *Name));
+							Parser.Error(StartAt, FString::Printf(TEXT("きっかけ「%s」は使えません（使えるのは talk・bump・use）"), *Name));
 						}
 					}
 				}
@@ -521,7 +655,9 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 		{
 			Error(Event, Event.StartLine, 1, TEXT("命令が 1 つもありません"));
 		}
-		if (!EvsEvHas(Event.Do, [](const FEvsEventCommand& C) { return C.Kind == EEvsEventCommand::Say || C.Kind == EEvsEventCommand::Offer || C.Kind == EEvsEventCommand::Report; }))
+		// 品を使うだけの台本は、映像と印だけのことがある（塞ぐ山の石碑。台詞は表の scene で出す）。
+		const bool bUseOnly = Event.By.Num() == 1 && Event.By[0] == FName(TEXT("use"));
+		if (!bUseOnly && !EvsEvHas(Event.Do, [](const FEvsEventCommand& C) { return C.Kind == EEvsEventCommand::Say || C.Kind == EEvsEventCommand::Offer || C.Kind == EEvsEventCommand::Report; }))
 		{
 			Error(Event, Event.StartLine, 1, TEXT("窓に出す台詞（say・offer・report）が 1 つもありません"));
 		}
@@ -538,6 +674,14 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				Error(Event, C.Line, C.Column, FString::Printf(TEXT("%sのクエスト「%s」の依頼人は「%s」で、このイベントの相手「%s」と違います"), What, *Quest.ToString(), *Giver->ToString(), *Event.Who.ToString()));
 			}
 		};
+		if (UsesCamera(Event))
+		{
+			bool bStateSeen = false;
+			EvsEvCheckStateAtEnd(Event.Do, bStateSeen, [&](const FEvsEventCommand& C)
+			{
+				Error(Event, C.Line, C.Column, TEXT("カメラか映像を使う台本では、状態を変える命令（flag・unflag・warp・report・offer・additem・removeitem・addgold・join・away・return）は、台詞・カメラ・映像のあと、最後にまとめて書いてください（飛ばしたときも同じ状態にするため）"));
+			});
+		}
 		EvsEvForEach(Event.Do, [&](const FEvsEventCommand& C)
 		{
 			switch (C.Kind)
@@ -587,6 +731,13 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」の品がありません"), *C.Cond));
 					}
 				}
+				else if (C.Cond.StartsWith(EvsEvItemCond))
+				{
+					if (!Known.Items.Contains(FName(*C.Cond.RightChop(FCString::Strlen(EvsEvItemCond)))))
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」の品がありません"), *C.Cond));
+					}
+				}
 				else if (C.Cond.StartsWith(TEXT("quest.")))
 				{
 					if (!Known.QuestGivers.Contains(FName(*C.Cond.RightChop(6))))
@@ -621,7 +772,7 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 				}
 				else if (!C.Cond.StartsWith(TEXT("event.")))
 				{
-					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・terrain.quicksand・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>・room:<品>）"), *C.Cond));
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("条件「%s」が分かりません（使えるのは quest.<クエスト>・story.<印>・event.<イベント>・terrain.quicksand・can_report:<クエスト>・can_offer:<クエスト>・chapter:<章>.<手順の番号>・room:<品>・item:<品>）"), *C.Cond));
 				}
 				break;
 			}
@@ -650,10 +801,87 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 					Error(Event, C.Line, C.Column, FString::Printf(TEXT("移す先の話せる人「%s」がいません"), *C.Name.ToString()));
 				}
 				break;
+			case EEvsEventCommand::PlayCinematic:
+			{
+				if (C.Name.IsNone())
+				{
+					Error(Event, C.Line, C.Column, TEXT("映像の名前が空です"));
+				}
+				TSet<FName> RoleNames;
+				for (const FEvsEventRole& R : C.Roles)
+				{
+					bool bSameRole = false;
+					RoleNames.Add(R.Role, &bSameRole);
+					if (R.Role.IsNone())
+					{
+						Error(Event, C.Line, C.Column, TEXT("役の名前（role）が空です"));
+					}
+					else if (bSameRole)
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("役「%s」が 2 回当てはめられています"), *R.Role.ToString()));
+					}
+					if (R.Who != EvsEvent::HeroSpeaker && !Known.Talkers.Contains(R.Who))
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("役「%s」に当てはめる人「%s」はいません"), *R.Role.ToString(), *R.Who.ToString()));
+					}
+				}
+				TSet<FName> InnerLines;
+				for (const FEvsEventCommand& Inner : C.Then)
+				{
+					if (Inner.Kind != EEvsEventCommand::Say)
+					{
+						Error(Event, Inner.Line, Inner.Column, TEXT("映像の中（lines）に書けるのは台詞（say）だけです"));
+					}
+					InnerLines.Add(Inner.Id);
+				}
+				// 資産がまだ無いことは誤りにしない（遊びでは飛ばして進む）。あれば、役と目印が合っているかを見る。
+				FCinematicNames InSequence;
+				if (C.Name.IsNone() || !Known.Cinematic || !Known.Cinematic(C.Name, InSequence))
+				{
+					break;
+				}
+				for (const FEvsEventRole& R : C.Roles)
+				{
+					if (!R.Role.IsNone() && !InSequence.Roles.Contains(R.Role))
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("映像「%s」に、役「%s」がありません（シーケンスの人物に、この名前の札を付けます）"), *C.Name.ToString(), *R.Role.ToString()));
+					}
+				}
+				for (const FName LineId : InSequence.Lines)
+				{
+					if (!InnerLines.Contains(LineId))
+					{
+						Error(Event, C.Line, C.Column, FString::Printf(TEXT("映像「%s」の目印 line:%s が指す台詞が、この命令の中（lines）にありません"), *C.Name.ToString(), *LineId.ToString()));
+					}
+				}
+				for (const FEvsEventCommand& Inner : C.Then)
+				{
+					if (Inner.Kind == EEvsEventCommand::Say && !Inner.Id.IsNone() && !InSequence.Lines.Contains(Inner.Id))
+					{
+						Error(Event, Inner.Line, Inner.Column, FString::Printf(TEXT("映像「%s」の再生の範囲に、台詞「%s」の目印（line:%s）がありません。目印が無いと、この台詞は出ません"), *C.Name.ToString(), *Inner.Id.ToString(), *Inner.Id.ToString()));
+					}
+				}
+				break;
+			}
 			case EEvsEventCommand::AddItem:
+			case EEvsEventCommand::RemoveItem:
 				if (!Known.Items.Contains(C.Name))
 				{
-					Error(Event, C.Line, C.Column, FString::Printf(TEXT("渡す品「%s」がありません"), *C.Name.ToString()));
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("%s品「%s」がありません"), C.Kind == EEvsEventCommand::AddItem ? TEXT("渡す") : TEXT("減らす"), *C.Name.ToString()));
+				}
+				break;
+			case EEvsEventCommand::AddGold:
+				if (const FString Amount = C.Name.ToString(); FCString::Atoi(*Amount) < 1 || FCString::Atoi(*Amount) > MaxAddGold || Amount != FString::FromInt(FCString::Atoi(*Amount)))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("お金の額「%s」が違います（1 以上 %d 以下の数字を \" \" で囲んで書きます）"), *Amount, MaxAddGold));
+				}
+				break;
+			case EEvsEventCommand::Join:
+			case EEvsEventCommand::Away:
+			case EEvsEventCommand::Return:
+				if (const FString Id = C.Name.ToString(); !Id.IsNumeric() || !Known.People.Contains(FCString::Atoi(*Id)))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("人物 ID「%s」の人がいません（people.json の personId の数字を書きます）"), *Id));
 				}
 				break;
 			case EEvsEventCommand::Camera:
@@ -777,6 +1005,12 @@ namespace
 		case EEvsEventCommand::Warp: return TEXT("warp");
 		case EEvsEventCommand::Camera: return TEXT("camera");
 		case EEvsEventCommand::AddItem: return TEXT("additem");
+		case EEvsEventCommand::RemoveItem: return TEXT("removeitem");
+		case EEvsEventCommand::AddGold: return TEXT("addgold");
+		case EEvsEventCommand::Join: return TEXT("join");
+		case EEvsEventCommand::Away: return TEXT("away");
+		case EEvsEventCommand::Return: return TEXT("return");
+		case EEvsEventCommand::PlayCinematic: return TEXT("playCinematic");
 		}
 		return TEXT("say");
 	}
@@ -847,12 +1081,32 @@ namespace
 				Blocks.Add({ TEXT("declined"), &C.Else });
 			}
 		}
+		else if (C.Kind == EEvsEventCommand::PlayCinematic)
+		{
+			if (C.Roles.Num() > 0)
+			{
+				TArray<FString> Roles;
+				for (const FEvsEventRole& R : C.Roles)
+				{
+					Roles.Add(FString::Printf(TEXT("{ \"role\": %s, \"who\": %s }"), *EvsEvQuote(NameText(R.Role)), *EvsEvQuote(NameText(R.Who))));
+				}
+				Scalars.Add({ TEXT("cast"), TEXT("[") + FString::Join(Roles, TEXT(", ")) + TEXT("]") });
+			}
+			if (C.Then.Num() > 0)
+			{
+				Blocks.Add({ TEXT("lines"), &C.Then });
+			}
+		}
 		if (Blocks.Num() == 0)
 		{
 			TArray<FString> Parts;
 			for (const TPair<FString, FString>& S : Scalars)
 			{
 				Parts.Add(FString::Printf(TEXT("\"%s\": %s"), *S.Key, *S.Value));
+			}
+			if (C.Count != 1)
+			{
+				Parts.Add(FString::Printf(TEXT("\"count\": %d"), C.Count));	// 品の命令だけが持つ
 			}
 			return TEXT("{ ") + FString::Join(Parts, TEXT(", ")) + TEXT(" }");
 		}
@@ -925,10 +1179,49 @@ FName EvsEvent::OnceFlag(FName EventId)
 	return FName(*(TEXT("event.") + EventId.ToString()));
 }
 
+bool EvsEvent::IsQuietFlag(FName Flag)
+{
+	const FString Name = Flag.ToString();
+	for (const TCHAR* Head : { TEXT("story.temple_scroll_"), TEXT("story.folk_"), TEXT("story.ch04_boat_"), TEXT("story.fate_") })
+	{
+		if (Name.StartsWith(Head))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+TMap<FString, TArray<FString>> EvsEvent::CommandFields()
+{
+	TMap<FString, TArray<FString>> Out;
+	for (const TPair<FString, EEvsEventCommand>& Pair : FEvsEvParser::KindTable())
+	{
+		Out.Add(Pair.Key, FEvsEvParser::FieldTable().FindRef(Pair.Value));
+	}
+	return Out;
+}
+
+const TCHAR* EvsEvent::CinematicRoot()
+{
+	return TEXT("/Game/Evs/Art/Ground/Sequences/");
+}
+
+FString EvsEvent::CinematicObjectPath(const FString& Name)
+{
+	const FString Path = Name.StartsWith(TEXT("/")) ? Name : CinematicRoot() + Name;
+	return Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPaths::GetCleanFilename(Path);
+}
+
 // ---------------- FRunner ----------------
 
 bool EvsEvent::FRunner::Test(const FString& Cond, const FContext& Context) const
 {
+	bool bTrial = false;
+	if (Context.TrialCondition && Context.TrialCondition(Cond, bTrial))
+	{
+		return bTrial;
+	}
 	if (Cond.StartsWith(EvsEvCanReport))
 	{
 		return Context.CanReport && Context.CanReport(FName(*Cond.RightChop(FCString::Strlen(EvsEvCanReport))));
@@ -940,6 +1233,10 @@ bool EvsEvent::FRunner::Test(const FString& Cond, const FContext& Context) const
 	if (Cond.StartsWith(EvsEvRoom))
 	{
 		return Context.HasRoom && Context.HasRoom(FName(*Cond.RightChop(FCString::Strlen(EvsEvRoom))));
+	}
+	if (Cond.StartsWith(EvsEvItemCond))
+	{
+		return Context.HasItem && Context.HasItem(FName(*Cond.RightChop(FCString::Strlen(EvsEvItemCond))));
 	}
 	FName Chapter;
 	int32 Number = 0;
@@ -963,6 +1260,63 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Start(const FEvsEventDef& InEvent, c
 	return Run(Context, OutWho, OutText);
 }
 
+bool EvsEvent::FRunner::FindFrames(const TArray<FEvsEventCommand>& Block, int32 Line, int32 Column, TArray<FFrame>& OutFrames)
+{
+	for (int32 I = 0; I < Block.Num(); ++I)
+	{
+		const FEvsEventCommand& C = Block[I];
+		if (C.Line == Line && C.Column == Column)
+		{
+			OutFrames.Add({ &Block, I });
+			return true;
+		}
+		if (C.Kind == EEvsEventCommand::PlayCinematic)
+		{
+			// 映像の途中の台詞は、映像の中でしか出ないので、その映像の始めから流す。
+			if (EvsEvHas(C.Then, [Line, Column](const FEvsEventCommand& Inner) { return Inner.Line == Line && Inner.Column == Column; }))
+			{
+				OutFrames.Add({ &Block, I });
+				return true;
+			}
+			continue;
+		}
+		OutFrames.Add({ &Block, I + 1 });	// 中の塊を終えたら、この命令の次へ進む
+		for (const FEvsEventCommand& Case : C.Cases)
+		{
+			if (Case.Line == Line && Case.Column == Column)
+			{
+				OutFrames.Add({ &Case.Then, 0 });
+				return true;
+			}
+			if (FindFrames(Case.Then, Line, Column, OutFrames))
+			{
+				return true;
+			}
+		}
+		if (FindFrames(C.Then, Line, Column, OutFrames) || FindFrames(C.Else, Line, Column, OutFrames))
+		{
+			return true;
+		}
+		OutFrames.Pop();
+	}
+	return false;
+}
+
+bool EvsEvent::FRunner::StartFrom(const FEvsEventDef& InEvent, int32 Line, int32 Column, const FContext& Context, EStop& OutStop, FName& OutWho, FString& OutText)
+{
+	Stop();
+	OutStop = EStop::Finished;
+	Current = InEvent;
+	if (!FindFrames(Current.Do, Line, Column, Stack))
+	{
+		Stop();
+		return false;
+	}
+	bRunning = true;
+	OutStop = Run(Context, OutWho, OutText);
+	return true;
+}
+
 EvsEvent::FRunner::EStop EvsEvent::FRunner::Continue(const FContext& Context, FName& OutWho, FString& OutText)
 {
 	if (!bRunning)
@@ -973,6 +1327,16 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Continue(const FContext& Context, FN
 	{
 		return EStop::WaitOffer;	// 依頼の返事を待っている間は進めない
 	}
+	return bWaitingCinematic ? EStop::WaitCinematic : Run(Context, OutWho, OutText);
+}
+
+EvsEvent::FRunner::EStop EvsEvent::FRunner::FinishCinematic(const FContext& Context, FName& OutWho, FString& OutText)
+{
+	if (!bRunning || !bWaitingCinematic)
+	{
+		return bRunning ? EStop::Line : EStop::Finished;
+	}
+	bWaitingCinematic = false;
 	return Run(Context, OutWho, OutText);
 }
 
@@ -992,10 +1356,29 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Decide(bool bAccepted, const FContex
 	return Run(Context, OutWho, OutText);
 }
 
+EvsEvent::FRunner::EStop EvsEvent::FRunner::Skip(const FContext& Context, FName& OutWho, FString& OutText)
+{
+	if (!bRunning)
+	{
+		return EStop::Finished;
+	}
+	bSkipping = true;
+	bWaitingCinematic = false;
+	return PendingOffer ? EStop::WaitOffer : Run(Context, OutWho, OutText);
+}
+
+bool EvsEvent::UsesCamera(const FEvsEventDef& Event)
+{
+	return EvsEvHas(Event.Do, [](const FEvsEventCommand& C) { return C.Kind == EEvsEventCommand::Camera || C.Kind == EEvsEventCommand::PlayCinematic; });
+}
+
 void EvsEvent::FRunner::Stop()
 {
+	bWaitingCinematic = false;
+	bSkipping = false;
 	Stack.Reset();
 	PendingOffer = nullptr;
+	Shown = nullptr;
 	WaitingOffer = NAME_None;
 	bRunning = false;
 	Current = FEvsEventDef();
@@ -1016,8 +1399,13 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 		switch (C.Kind)
 		{
 		case EEvsEventCommand::Say:
+			if (bSkipping)
+			{
+				break;
+			}
 			OutWho = C.Who.IsNone() ? Current.Who : C.Who;
 			OutText = C.Text;
+			Shown = &C;
 			return EStop::Line;
 		case EEvsEventCommand::If:
 		{
@@ -1055,19 +1443,47 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 			if (Context.Warp) { Context.Warp(C.Name); }
 			break;
 		case EEvsEventCommand::Camera:
-			if (Context.Camera) { Context.Camera(C.Text); }
+			if (Context.Camera && !bSkipping) { Context.Camera(C.Text); }
+			break;
+		case EEvsEventCommand::PlayCinematic:
+			if (!bSkipping && Context.PlayCinematic && Context.PlayCinematic(C))
+			{
+				bWaitingCinematic = true;
+				Shown = &C;
+				return EStop::WaitCinematic;
+			}
 			break;
 		case EEvsEventCommand::AddItem:
-			if (Context.AddItem) { Context.AddItem(C.Name); }
+			if (Context.AddItem) { Context.AddItem(C.Name, C.Count); }
+			break;
+		case EEvsEventCommand::RemoveItem:
+			if (Context.RemoveItem) { Context.RemoveItem(C.Name, C.Count); }
+			break;
+		case EEvsEventCommand::AddGold:
+			if (Context.AddGold) { Context.AddGold(FCString::Atoi(*C.Name.ToString())); }
+			break;
+		case EEvsEventCommand::Join:
+			if (Context.Join) { Context.Join(FCString::Atoi(*C.Name.ToString())); }
+			break;
+		case EEvsEventCommand::Away:
+			if (Context.Away) { Context.Away(FCString::Atoi(*C.Name.ToString())); }
+			break;
+		case EEvsEventCommand::Return:
+			if (Context.Return) { Context.Return(FCString::Atoi(*C.Name.ToString())); }
 			break;
 		case EEvsEventCommand::Report:
 		{
 			FString Reward;
 			const bool bReported = Context.Report && Context.Report(C.Name, Reward);
+			if (bSkipping)
+			{
+				break;
+			}
 			OutWho = Current.Who;
 			OutText = bReported
 				? FString::Printf(TEXT("%s（%s）"), C.Text.IsEmpty() ? TEXT("【仮】ありがとう。お礼です。") : *C.Text, *Reward)
 				: FString::Printf(TEXT("【仮】%s"), *Reward);
+			Shown = &C;
 			return EStop::Line;
 		}
 		case EEvsEventCommand::Offer:
@@ -1078,6 +1494,7 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 				OutWho = Current.Who;
 				OutText = C.Text.IsEmpty() ? OfferText : C.Text;
 				PendingOffer = &C;
+				Shown = &C;
 				WaitingOffer = C.Name;
 				return EStop::WaitOffer;
 			}

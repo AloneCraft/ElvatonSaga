@@ -1,0 +1,38 @@
+{
+  "id": "ev_folk_ish_mother",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_ish_mother"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_ish_pendant", "do": [
+          {
+            "if": "story.rumor_decree_town15",
+            "then": [
+              { "say": "d1", "text": "【仮】サイナスの王さまのお触れのおかげで、あとから逃げてきた人たちも、門の中へ入れてもらえました。" }
+            ]
+          },
+          { "say": "a1", "text": "【仮】夜になると、子どもたちに、あの人の話をします。もう、泣かずに聞けるようになりました。" }
+        ] },
+        { "when": "item:key_pendant", "do": [
+          { "say": "g1", "text": "【仮】そのペンダント……。いっしょに逃げた人が、首にかけていた物です。" },
+          { "say": "g2", "text": "【仮】追手が来たとき、あの人は子どもたちを先に行かせて、ひとりで道に残りました。" },
+          { "say": "g3", "text": "【仮】持ってきてくれて、ありがとう。これで、あの人のことを話してやれます。" },
+          { "removeitem": "key_pendant" },
+          { "flag": "story.folk_ish_pendant" }
+        ] },
+        { "else": [
+          {
+            "if": "story.rumor_decree_town15",
+            "then": [
+              { "say": "d2", "text": "【仮】サイナスの王さまのお触れのおかげで、あとから逃げてきた人たちも、門の中へ入れてもらえました。" }
+            ]
+          },
+          { "say": "l1", "text": "【仮】東から、子どもたちを連れて逃げてきました。はぐれた人を、ここで待っています。" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -52,6 +52,7 @@ EVIL_NAME = {'ピクセル', 'デスマスク', 'ボーンヘッド', 'ガール
 # 欄の意味は Source/ElvatonSaga/Public/EvsGameTypes.h の FEvsUnitTypeDef を見る。
 # behavior の enemy_chaser は敵が 100m 以内なら動くプログラム（気づく距離 60m の敵が、40m を超えても動けるように）、
 # enemy_caster は敵が 40m 以内なら魔法を唱える（待ち時間の間は近い敵を攻撃する）プログラム（behaviors.json）。
+# フレイア（表示名フレイヤ）の魔法は、原作に合わせてザン（DEC-442）。
 MONSTER_TRAITS = {
     'ラドック': {'walkSpeedScale': 1.4},
     'モルタロ': {'walkSpeedScale': 0.7, 'intervalScale': 0.8},
@@ -69,8 +70,28 @@ MONSTER_TRAITS = {
     'デスアイ': {'eyeShotRangeM': 9, 'eyeShotDamageScale': 0.5},
     'イルガルーン': {'packMin': 8, 'packMax': 12},
     'ロック': {'spells': ['flare'], 'behavior': 'enemy_caster'},
-    'フレイア': {'spells': ['flare'], 'spellStartM': 6, 'behavior': 'enemy_caster'},
+    'フレイア': {'spells': ['zan'], 'spellStartM': 6, 'behavior': 'enemy_caster'},
 }
+
+
+# ボスの魔法（DEC-442）。番号付きの名前があるので、種類の id で引く。原作で魔法を使わないボスは、ここに書かない。
+# enemy_caster は、待ち時間の間は近い敵へ体当たりする（毒の爪も）。
+# アグーラだけは、傷を負うまで撃たない enemy_provoked_caster。とても遅く、攻撃は 0 なので体当たりをしない。
+# 撃ち始める条件・speedM・spellAttack・spellIntervalSec は【仮】。値の決め方は 仕様書/実装仕様/手引き/48_ボスの魔法.md。
+# 章の敵（光の番人・ゾーン）は、この台本の対象外。GameData/unit_types.json に直に書いてある。
+BOSS_SPELLS = {
+    'mon_r044': {'spells': ['zan'], 'behavior': 'enemy_caster'},           # ザルマ
+    'mon_r092': {'spells': ['thunder'], 'behavior': 'enemy_caster'},       # エルダ
+    'mon_r094': {'spells': ['meta_thunder'], 'behavior': 'enemy_caster'},  # アラナス
+    'mon_r099': {'spells': ['meta_thunder'], 'behavior': 'enemy_caster'},  # デルラン（4）
+    'mon_r100': {'spells': ['meta_thunder'], 'behavior': 'enemy_provoked_caster', 'speedM': 0.6, 'spellAttack': 300, 'spellIntervalSec': 5},  # アグーラ
+    'mon_r102': {'spells': ['meta_flare'], 'behavior': 'enemy_caster'},    # アイラ
+    'mon_boss_sea_serpent': {'spells': ['meta_flare'], 'behavior': 'enemy_caster'},  # シーサーペント
+}
+
+
+def set_boss_spells(t):
+    t.update(BOSS_SPELLS.get(t['id'], {}))
 
 
 def apply_traits(data):
@@ -291,6 +312,8 @@ def main():
             set_model(t)
         set_boss_size(t)
     apply_traits(data)  # 説明書にある敵の性質（仕様書 05.07.04）
+    for t in data['types']:
+        set_boss_spells(t)  # ボスの魔法（DEC-442）
     # 表示名（DEC-424）。上の表と性質は原作の名前で引くので、最後に付け替える。一覧は Tools/monster_names.json。
     names = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'monster_names.json'), encoding='utf-8'))
     for t in data['types']:

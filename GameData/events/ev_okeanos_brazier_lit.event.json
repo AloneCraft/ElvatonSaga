@@ -1,0 +1,10 @@
+{
+  "id": "ev_okeanos_brazier_lit",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "okeanos_brazier_lit"
+  },
+  "do": [
+    { "say": "l1", "text": "【仮】火は、静かに燃えている。光が、海の遠くまで届いている。" }
+  ]
+}

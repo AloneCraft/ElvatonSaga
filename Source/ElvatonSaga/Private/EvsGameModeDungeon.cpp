@@ -1,7 +1,37 @@
 // ゲームモード：ダンジョン・仕掛け・特別な地形。
 #include "EvsGameFrameworkInternal.h"
+#include "EvsThroughWall.h"
 
 using namespace EvsGameInternal;
+
+double AEvsGameMode::DungeonBaseZCm(const FEvsDungeonLayout& Layout) const
+{
+	const UEvsGroundSubsystem* Ground = GetWorld() ? GetWorld()->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	const TArray<FIntPoint> In = EvsDungeon::FindCells(Layout, EvsDungeon::Entrance);
+	if (!Ground || !Ground->HasTerrain() || In.Num() == 0)
+	{
+		return 0.0;
+	}
+	const FVector2D InCm = EvsDungeon::CellCenterM(Layout, In[0]) * 100.0;
+	return Ground->GetGroundZ(InCm.X, InCm.Y);
+}
+
+void AEvsGameMode::PublishDungeonLayouts()
+{
+	TArray<double> BaseZ;
+	for (const FEvsDungeonLayout& Layout : PlacedLayouts)
+	{
+		BaseZ.Add(EvsDungeon::FloorCount(Layout) > 1 ? DungeonBaseZCm(Layout) : 0.0);
+	}
+	if (UEvsUnitSubsystem* DungeonUnits = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+	{
+		DungeonUnits->SetDungeons(PlacedLayouts, BaseZ);
+	}
+	if (UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>())
+	{
+		Ground->SetFloorDungeons(PlacedLayouts, BaseZ);
+	}
+}
 
 void AEvsGameMode::SpawnDungeons()
 {
@@ -82,6 +112,7 @@ void AEvsGameMode::SpawnDungeons()
 			Rocks.GenerateValueArray(RockCells);
 			Actor->SetRockCells(RockCells);
 			Actor->SetSpecialCells(LavaCells, LakeCells);
+			Actor->SetSecretCells(SyncSecretDoors(Dungeon));
 			Actor->Build(PlayLayout, GroundZ);
 			GimmickActorIndex.Add(Dungeon.Id, DungeonActors.Num());
 			DungeonActors.Add(Actor);
@@ -94,13 +125,28 @@ void AEvsGameMode::SpawnDungeons()
 		Site.HalfSizeM = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
 		if (Dungeon.bHasExitTo)
 		{
-			const TArray<FIntPoint> ExitCells = EvsDungeon::FindCells(Dungeon.Layout, EvsDungeon::Exit);
-			if (ExitCells.Num() > 0)
+			FIntVector ExitNode;
+			if (EvsDungeon::FindExit(Dungeon.Layout, ExitNode))
 			{
 				Site.bHasExitTo = true;
-				Site.ExitCellM = EvsDungeon::CellCenterM(Dungeon.Layout, ExitCells[0]);
+				Site.FloorCount = EvsDungeon::FloorCount(Dungeon.Layout);
+				Site.ExitFloorZCm = Site.FloorCount > 1 ? DungeonBaseZCm(Dungeon.Layout) + ExitNode.Z * EvsDungeon::FloorHeightM * 100.0 : 0.0;
+				Site.ExitCellM = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(ExitNode.X, ExitNode.Y));
 				Site.ExitCellHalfM = Dungeon.Layout.CellM * 0.5;
 				Site.ExitToM = FVector2D(Dungeon.ExitToX, Dungeon.ExitToY);
+				if (Dungeon.bEnterFromExit)
+				{
+					FIntVector BackCell;
+					if (EvsDungeonPlacement::BackEntranceCell(Dungeon, LavaCells, LakeCells, BackCell))
+					{
+						Site.bEnterFromExit = true;
+						Site.BackEntranceM = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(BackCell.X, BackCell.Y));
+					}
+					else
+					{
+						UE_LOG(LogEvsGame, Warning, TEXT("ダンジョン %s（%s）は、出口の隣に立てるマスが無いので、出口の先の口からは入れません"), *Dungeon.Id, *Dungeon.Name);
+					}
+				}
 			}
 		}
 		TravelDungeons.Add(Site);
@@ -157,11 +203,8 @@ void AEvsGameMode::SpawnDungeons()
 		UE_LOG(LogEvsGame, Display, TEXT("ダンジョン：世界のダンジョン %d と仮の場面のダンジョン %d を組み立てました"), LevelDungeons.Num(), Data.Scenario.Dungeons.Num());
 	}
 	// 仲間と敵は、洞窟の中では歩けるマスをたどり、壁を通り抜けない（利用者の決定「洞窟だけ道をたどる」）。
-	if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())
-	{
-		DungeonUnits->SetDungeons(Placed);
-	}
 	PlacedLayouts = Placed;
+	PublishDungeonLayouts();
 }
 
 const TSet<FString>& AEvsGameMode::GetOpenGimmicks(const FString& DungeonId) const
@@ -198,6 +241,7 @@ void AEvsGameMode::RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon)
 			TArray<FIntPoint> RockCells;
 			Rocks.GenerateValueArray(RockCells);
 			DungeonActors[*ActorIndex]->SetRockCells(RockCells);
+			DungeonActors[*ActorIndex]->SetSecretCells(SyncSecretDoors(Dungeon));
 			DungeonActors[*ActorIndex]->Build(PlayLayout, GroundZ);
 		}
 	}
@@ -205,13 +249,145 @@ void AEvsGameMode::RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon)
 	{
 		if (PlacedLayouts.IsValidIndex(*PlacedIndex))
 		{
+			// スルーの間は、隠し扉を通路にした並びを渡す（仲間がついて来られる）。見た目と当たりは、上の並びのまま。
 			PlacedLayouts[*PlacedIndex] = PlayLayout;
-			if (UEvsUnitSubsystem* DungeonUnits = World->GetSubsystem<UEvsUnitSubsystem>())
+			if (IsThroughActive())
 			{
-				DungeonUnits->SetDungeons(PlacedLayouts);
+				for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
+				{
+					if (G.Kind == EvsDungeonGimmick::Secret && PlacedLayouts[*PlacedIndex].Rows.IsValidIndex(G.Row) && PlacedLayouts[*PlacedIndex].Rows[G.Row].IsValidIndex(G.Col))
+					{
+						PlacedLayouts[*PlacedIndex].Rows[G.Row][G.Col] = EvsDungeon::Corridor;
+					}
+				}
+			}
+			PublishDungeonLayouts();
+		}
+	}
+}
+
+TArray<FIntPoint> AEvsGameMode::SyncSecretDoors(const FEvsWorldDungeon& Dungeon)
+{
+	TArray<FIntPoint> Closed;
+	UWorld* World = GetWorld();
+	const UEvsGroundSubsystem* Ground = World ? World->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	const auto GroundZ = [Ground](const FVector2D& Cm) { return Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Cm.X, Cm.Y) : 0.0; };
+	for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
+	{
+		if (!World || G.Kind != EvsDungeonGimmick::Secret)
+		{
+			continue;
+		}
+		TArray<TWeakObjectPtr<AActor>>& Actors = SecretActors.FindOrAdd(Dungeon.Id + TEXT(":") + G.Id);
+		const TSet<FString>* Open = OpenGimmicks.Find(Dungeon.Id);
+		if (Open && Open->Contains(G.Id))
+		{
+			for (const TWeakObjectPtr<AActor>& Actor : Actors)
+			{
+				if (Actor.IsValid()) { Actor->Destroy(); }
+			}
+			Actors.Reset();
+			continue;
+		}
+		const FIntPoint Cell(G.Col, G.Row);
+		Closed.Add(Cell);
+		if (Actors.Num() > 0)
+		{
+			continue;
+		}
+		const double Half = Dungeon.Layout.CellM * 50.0;
+		const FVector2D Center = EvsDungeon::CellCenterM(Dungeon.Layout, Cell) * 100.0;
+		double Low = GroundZ(Center);
+		double High = Low;
+		for (const FVector2D Corner : { FVector2D(-Half, -Half), FVector2D(-Half, Half), FVector2D(Half, -Half), FVector2D(Half, Half) })
+		{
+			Low = FMath::Min(Low, GroundZ(Center + Corner));
+			High = FMath::Max(High, GroundZ(Center + Corner));
+		}
+		Low -= AEvsDungeonActor::WallBelowCm;
+		High += AEvsDungeonActor::WallAboveCm;
+		if (AEvsThroughWall* Wall = World->SpawnActor<AEvsThroughWall>(FVector(Center, (Low + High) * 0.5), FRotator::ZeroRotator))
+		{
+			Wall->SetHalfExtentCm(FVector(Half, Half, (High - Low) * 0.5));
+			Wall->SetColor(AEvsDungeonActor::WallColor);
+			Actors.Add(Wall);
+		}
+		for (const FIntPoint& Step : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+		{
+			const FIntPoint Next = Cell + Step;
+			if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(Dungeon.Layout, Next.X, Next.Y)))
+			{
+				continue;
+			}
+			// 壁の面から 60cm 手前。壁の中に置くと、壁にさえぎられて調べられない。
+			const FVector2D Toward = (EvsDungeon::CellCenterM(Dungeon.Layout, Next) * 100.0 - Center).GetSafeNormal();
+			const FVector2D At = Center + Toward * (Half + 60.0);
+			if (AEvsSecretDoorPoint* Point = World->SpawnActor<AEvsSecretDoorPoint>(FVector(At, GroundZ(At) + 100.0), FRotator::ZeroRotator))
+			{
+				Point->Setup(Dungeon.Id, G.Id);
+				Actors.Add(Point);
 			}
 		}
 	}
+	return Closed;
+}
+
+void AEvsGameMode::PushCompanionsOutOfSecrets(const FEvsWorldDungeon& Dungeon)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const TSet<FString>& Open = OpenGimmicks.FindOrAdd(Dungeon.Id);
+	const FEvsDungeonLayout Now = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, Open, RockAt.Find(Dungeon.Id));
+	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
+	{
+		FVector Location;
+		if (!Units || !Units->GetUnitLocation(Pair.Value, Location) || !EvsDungeon::ContainsM(Dungeon.Layout, FVector2D(Location) * 0.01))
+		{
+			continue;
+		}
+		const FVector2D AtM = FVector2D(Location) * 0.01;
+		const FIntPoint Cell = EvsDungeon::CellAtM(Dungeon.Layout, AtM);
+		if (!Dungeon.Gimmicks.ContainsByPredicate([&](const FEvsWorldGimmick& G) { return G.Kind == EvsDungeonGimmick::Secret && !Open.Contains(G.Id) && FIntPoint(G.Col, G.Row) == Cell; }))
+		{
+			continue;
+		}
+		double BestSq = TNumericLimits<double>::Max();
+		FVector2D BestM = AtM;
+		for (const FIntPoint& Step : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+		{
+			const FIntPoint Next = Cell + Step;
+			const FVector2D NextM = EvsDungeon::CellCenterM(Dungeon.Layout, Next);
+			if (EvsDungeon::IsWalkable(EvsDungeon::CellAt(Now, Next.X, Next.Y)) && FVector2D::DistSquared(NextM, AtM) < BestSq)
+			{
+				BestSq = FVector2D::DistSquared(NextM, AtM);
+				BestM = NextM;
+			}
+		}
+		Units->SetUnitLocation(Pair.Value, FVector(BestM * 100.0, Location.Z));
+	}
+}
+
+bool AEvsGameMode::TryOpenSecret(const FString& DungeonId, const FString& GimmickId, FString& OutMessage)
+{
+	const FEvsWorldDungeon* Dungeon = LevelDungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Id == DungeonId; });
+	const FEvsWorldGimmick* Secret = Dungeon ? Dungeon->Gimmicks.FindByPredicate([&GimmickId](const FEvsWorldGimmick& G) { return G.Id == GimmickId && G.Kind == EvsDungeonGimmick::Secret; }) : nullptr;
+	if (!Secret || OpenGimmicks.FindOrAdd(DungeonId).Contains(GimmickId))
+	{
+		return false;
+	}
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	if (!Inventory || Inventory->GetCount(FName(*Secret->Item)) <= 0)
+	{
+		OutMessage = TEXT("かべの むこうから かぜを かんじる");	// 【仮】
+		return false;
+	}
+	OpenGimmicks[DungeonId].Add(GimmickId);
+	if (UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this))
+	{
+		Progress->SetFlag(FName(*FString::Printf(TEXT("gimmick_open:%s:%s"), *DungeonId, *GimmickId)));
+	}
+	RebuildGimmickDungeon(*Dungeon);
+	OutMessage = TEXT("かくしとびらが ひらいた");	// 【仮】
+	return true;
 }
 
 void AEvsGameMode::UpdateDungeonGimmicks()
@@ -220,6 +396,7 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
 	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
 	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
 	if (!Units || LevelDungeons.Num() == 0)
 	{
 		return;
@@ -228,11 +405,19 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 	const FVector2D LeaderM(Leader.X * 0.01, Leader.Y * 0.01);
 	// 開いた扉は、進行の印として保存される（鍵を使って開けたあと、読み込み直しても閉じ直らないため。DEC-312）。
 	const auto FlagOf = [](const FEvsWorldDungeon& D, const FString& GimmickId) { return FName(*FString::Printf(TEXT("gimmick_open:%s:%s"), *D.Id, *GimmickId)); };
+	const bool bThrough = IsThroughActive();
+	const bool bThroughChanged = bThrough != bThroughInLayouts;
+	bThroughInLayouts = bThrough;
 	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
 	{
 		if (Dungeon.Gimmicks.Num() == 0)
 		{
 			continue;
+		}
+		if (bThroughChanged && Dungeon.Gimmicks.ContainsByPredicate([](const FEvsWorldGimmick& G) { return G.Kind == EvsDungeonGimmick::Secret; }))
+		{
+			if (!bThrough) { PushCompanionsOutOfSecrets(Dungeon); }
+			RebuildGimmickDungeon(Dungeon);
 		}
 		TSet<FString>& Open = OpenGimmicks.FindOrAdd(Dungeon.Id);
 		TMap<FString, FIntPoint>& Rocks = RockAt.FindOrAdd(Dungeon.Id);
@@ -241,7 +426,7 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 		{
 			for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
 			{
-				if ((G.Kind == EvsDungeonGimmick::Door || G.Kind == EvsDungeonGimmick::Lock) && !Open.Contains(G.Id) && Progress->HasFlag(FlagOf(Dungeon, G.Id)))
+				if ((G.Kind == EvsDungeonGimmick::Door || G.Kind == EvsDungeonGimmick::Lock || G.Kind == EvsDungeonGimmick::Secret) && !Open.Contains(G.Id) && Progress->HasFlag(FlagOf(Dungeon, G.Id)))
 				{
 					Open.Add(G.Id);	// 読み込んだ保存の、開いた扉
 					bChanged = true;
@@ -276,6 +461,13 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 			if (bChanged) { RebuildGimmickDungeon(Dungeon); }
 			continue;
 		}
+		if (EvsDungeon::FloorCount(Dungeon.Layout) > 1
+			&& FMath::Abs(Leader.Z - DungeonBaseZCm(Dungeon.Layout)) > EvsDungeon::FloorHeightM * 50.0)
+		{
+			// 仕掛けは 1 階にだけある。上の階にいる間は、真下の仕掛けを動かさない。
+			if (bChanged) { RebuildGimmickDungeon(Dungeon); }
+			continue;
+		}
 		const FIntPoint Cell = EvsDungeon::CellAtM(Dungeon.Layout, LeaderM);
 		for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
 		{
@@ -287,7 +479,16 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 				&& FMath::Abs(Cell.X - G.Col) + FMath::Abs(Cell.Y - G.Row) == 1)
 			{
 				FEvsInventoryState State = Inventory->GetState();
-				if (EvsInventory::Remove(State, FName(*G.Item), 1))	// 鍵穴のすぐ隣で、鍵を持っている：使って開ける
+				const FName KeyId(*G.Item);
+				const FEvsItemDef* Key = Master ? Master->Get().FindItem(KeyId) : nullptr;
+				if (Key && Key->KeepWhenOpening)
+				{
+					if (EvsInventory::GetCount(State, KeyId) > 0)
+					{
+						OpenDoor(G.Id);	// 減らない鍵（あんこくのしょ。DEC-371(4)）
+					}
+				}
+				else if (EvsInventory::Remove(State, KeyId, 1))	// 鍵穴のすぐ隣で、鍵を持っている：使って開ける
 				{
 					Inventory->SetState(State);
 					OpenDoor(G.Id);
@@ -523,7 +724,9 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 
 	const FEvsSpecialTerrainFile& Terrain = Master->Get().SpecialTerrain;
 	// 流砂：踏むと飲み込まれ、近くの町の外れで目覚める（説明書。持ち物や体力は変わらない）。
-	if (const FEvsQuicksandDef* Sand = EvsSpecialTerrain::QuicksandAt(Terrain, TerrainWorldId, HeroM))
+	const UEvsInventorySubsystem* SandInventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const bool bSandWarded = SandInventory && SandInventory->GetCount(EvsSpecialTerrain::QuicksandWardItem()) > 0;
+	if (const FEvsQuicksandDef* Sand = EvsSpecialTerrain::QuicksandSwallowing(Terrain, TerrainWorldId, HeroM, bSandWarded))
 	{
 		const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Sand](const EvsTravel::FTownSite& Site) { return Site.Id == FName(*Sand->Town); });
 		if (Town)

@@ -50,6 +50,7 @@ bool FEvsEntityHandoffAcceptanceTest::RunTest(const FString& Parameters)
 
 	// 記録する前：ジノー（人物 3）を組 2 にし、毒の重さ 2 にする。
 	const int32 JinoId = 3;
+	GameMode->AddPeopleToRoster({ JinoId });	// 始めの名簿にはいない（DEC-355(1)）
 	FEvsPartyRoster Roster = Party->GetRoster();
 	FEvsPartyMember* Jino = Roster.Members.FindByPredicate([JinoId](const FEvsPartyMember& M) { return M.PersonId == JinoId; });
 	if (!TestNotNull(TEXT("ジノーが名簿にいる"), Jino))

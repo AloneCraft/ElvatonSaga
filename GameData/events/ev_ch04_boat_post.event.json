@@ -1,0 +1,27 @@
+{
+  "id": "ev_ch04_boat_post",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_boat_post"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_boat_done", "do": [
+          { "say": "l1", "text": "舟をつなぐ杭だ。" }
+        ] },
+        { "when": "story.ch04_boat_rope", "do": [
+          { "say": "l2", "who": "ch02_scribe", "text": "札には何と書きますか。" },
+          { "say": "l3", "who": "hero", "text": "……渡し舟、と。" },
+          { "say": "l4", "text": "綱を解き、竿で岸を押す。舟は南の岸へ渡った。" },
+          { "say": "l5", "text": "南の杭に綱を掛けると、最初の客が乗りこんだ。" },
+          { "flag": "story.ch04_boat_done" },
+          { "warp": "ch04_ferry_s" }
+        ] },
+        { "else": [
+          { "say": "l6", "text": "舟をつなぐ杭だ。" }
+        ] }
+      ]
+    }
+  ]
+}

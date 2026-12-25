@@ -4,9 +4,33 @@
 #include "EvsDungeon.generated.h"
 
 // ダンジョンの並び（仕様書 04.09・22.08、利用者の決定 2026-12-08）：レベルエディターで WFC（決まりに沿って部品を並べる作り方）を使って作り、
-// 結果をこのデータとして保存する。ゲームはこのデータを読んで、仮の箱で壁と床を組み立てる。1 階だけで、1 マスは 8m 四方。
+// 結果をこのデータとして保存する。ゲームはこのデータを読んで、仮の箱で壁と床を組み立てる。1 マスは 8m 四方。
 // 世界の向きは +X が北・+Y が東（M1-01）。行 0 が北の端、列 0 が西の端で、マス（列 c・行 r）の中心は OriginM ＋（−(r＋0.5)×CellM, (c＋0.5)×CellM）。
-// マスは 1 文字で、行（北から南）ごとに並べる：'#' 壁、'.' 部屋の床、'+' 通路、'E' 入口、'X' 出口（いのりの輪の円など）。
+// マスは 1 文字で、行（北から南）ごとに並べる：'#' 壁、'.' 部屋の床、'+' 通路、'E' 入口、'X' 出口（いのりの輪の円など）、'^' 上り階段、'v' 吹き抜け（下の階の階段の真上。歩けない）。
+// 階（DEC-373(4)・377）：1 階は Rows、2 階以上は UpperFloors（大きさは 1 階と同じで、真上に重なる）。欄の無い古い文書は 1 階だけとして読む。
+
+// 2 階以上の 1 階分。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsDungeonFloor
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TArray<FString> Rows;
+};
+
+// 階段 1 つ。幅 1 マス・長さ 2 マスで、1 階分（FloorHeightM）上る。
+// 下の階の 2 マス（Low と Low＋向き）が '^'、上の階の同じ 2 マスが 'v'。その先の Low＋2×向き が、上の階の降り口。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsDungeonStair
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Floor = 0;	// 下端のある階（0 が 1 階）
+	UPROPERTY() int32 Col = 0;	// 下端のマス（列）
+	UPROPERTY() int32 Row = 0;	// 下端のマス（行）
+	UPROPERTY() int32 Dir = 0;	// 上る向き。0 北（行が減る）・1 東（列が増える）・2 南・3 西
+};
+
 USTRUCT()
 struct EVSWORLDCORE_API FEvsDungeonLayout
 {
@@ -20,6 +44,8 @@ struct EVSWORLDCORE_API FEvsDungeonLayout
 	UPROPERTY() int32 Seed = 0;	// WFC に渡した種
 	UPROPERTY() int32 GeneratorVersion = 1;	// 作り方の版（変えたら、同じ種でも別の結果として扱う）
 	UPROPERTY() TArray<FString> Rows;
+	UPROPERTY() TArray<FEvsDungeonFloor> UpperFloors;	// 2 階以上（空なら 1 階だけ）
+	UPROPERTY() TArray<FEvsDungeonStair> Stairs;
 };
 
 namespace EvsDungeon
@@ -29,23 +55,42 @@ namespace EvsDungeon
 	inline constexpr TCHAR Corridor = TEXT('+');
 	inline constexpr TCHAR Entrance = TEXT('E');
 	inline constexpr TCHAR Exit = TEXT('X');
+	inline constexpr TCHAR StairUp = TEXT('^');
+	inline constexpr TCHAR StairVoid = TEXT('v');
+	inline constexpr double FloorHeightM = 6.0;	// 1 階の高さ【仮】（DEC-377(3)）
+	inline constexpr int32 StairCells = 2;	// 階段の長さ（マス）【仮】
+	inline constexpr double SlabThicknessM = 0.3;	// 上の階の床の板の厚み
+	inline constexpr double WalkToleranceM = 1.0;	// 歩く面を選ぶ余裕
+	inline constexpr double FlatToleranceM = 0.45;	// 多階建ての敷地が平らとみなす差（主人公が登れる段差）
 
 	// マス（列 X・行 Y）の文字。範囲の外は壁。
 	EVSWORLDCORE_API TCHAR CellAt(const FEvsDungeonLayout& Layout, int32 X, int32 Y);
-	// 歩けるマスか（壁以外）。
+	// 階つき（0 が 1 階）。階の範囲の外も壁。
+	EVSWORLDCORE_API TCHAR CellAt(const FEvsDungeonLayout& Layout, int32 X, int32 Y, int32 Floor);
+	inline int32 FloorCount(const FEvsDungeonLayout& Layout) { return 1 + Layout.UpperFloors.Num(); }
+	// 階の行。範囲の外は空。
+	EVSWORLDCORE_API const TArray<FString>& RowsOf(const FEvsDungeonLayout& Layout, int32 Floor);
+	// 向きの 1 マス分（FEvsDungeonStair::Dir）。
+	EVSWORLDCORE_API FIntPoint StairStep(int32 Dir);
+	// 歩けるマスか（壁と吹き抜け以外）。
 	EVSWORLDCORE_API bool IsWalkable(TCHAR Cell);
 	// その文字のマスの位置をすべて（行の順、左から）。
 	EVSWORLDCORE_API TArray<FIntPoint> FindCells(const FEvsDungeonLayout& Layout, TCHAR Cell);
+	// 最初の出口（1 階から順に探す）。（列, 行, 階）。
+	EVSWORLDCORE_API bool FindExit(const FEvsDungeonLayout& Layout, FIntVector& OutExit);
 	// From から歩けるマスをたどって届くマス（上下左右の 4 方向）。From が歩けなければ空。
 	EVSWORLDCORE_API TSet<FIntPoint> Reachable(const FEvsDungeonLayout& Layout, const FIntPoint& From);
+	// 全部の階をたどる版。点は（列, 行, 階）。階段の上端のマス（下の階）と、降り口（上の階）もつなぐ。
+	EVSWORLDCORE_API TSet<FIntVector> ReachableAll(const FEvsDungeonLayout& Layout, const FIntVector& From);
 
 	struct FCheck
 	{
 		bool bOk = false;
-		int32 UnreachableWalkable = 0;	// 入口から届かない歩けるマスの数（行き止まりの小部屋。0 が望ましいが、成り立たなくはない）
+		int32 UnreachableWalkable = 0;	// 入口から届かない歩けるマスの数（全部の階。行き止まりの小部屋。0 が望ましいが、成り立たなくはない）
 		TArray<FString> Errors;	// 成り立たない理由（形・入口・出口・届かない出口）
 	};
 	// 成り立つか：行の数と長さが大きさと合う、使える文字だけ、入口がちょうど 1 つで外の縁にある、出口が 1 つ以上、入口からすべての出口へ届く。
+	// 階が 2 つ以上なら：各階の大きさが同じ、入口は 1 階だけ、階段の 2 マス・吹き抜け・乗り口・降り口・両横の壁が Stairs と合う。
 	EVSWORLDCORE_API FCheck Check(const FEvsDungeonLayout& Layout);
 
 	// 部屋：部屋の床（'.'）と出口（'X'）が上下左右でつながったまとまり。宝箱・敵・ボスを置く場所の候補。
@@ -82,8 +127,18 @@ namespace EvsDungeon
 	// 中から外：入口のマスへ向かい、入口に着いたら入口の 1 マス外へ。外から中：入口の 1 マス外へ向かい、そこからは入口のマス。
 	// 目指すマスが壁なら、そこにいちばん近い歩けるマス（同じ近さなら行・列の小さい方）。道が無ければ GoalM のまま（壁で止まる）。
 	EVSWORLDCORE_API FVector2D NextWaypointM(const FEvsDungeonLayout& Layout, const FVector2D& FromM, const FVector2D& GoalM);
+	// 階つき。違う階へは階段を通る。外との出入りは 1 階の入口だけ。
+	EVSWORLDCORE_API FVector2D NextWaypointM(const FEvsDungeonLayout& Layout, const FVector2D& FromM, int32 FromFloor, const FVector2D& GoalM, int32 GoalFloor);
 	// FromM から ToM へ動くとき、壁のマスへ入るなら、入らない向きの分だけ動く（X だけ・Y だけの順に試し、どちらも入るなら動かない）。
 	EVSWORLDCORE_API FVector2D ClampMoveM(const FEvsDungeonLayout& Layout, const FVector2D& FromM, const FVector2D& ToM);
+	// 階つき（Floor は FromM の階）。吹き抜けへも入らない。階段の上端と降り口の間の乗り移りは止めない。
+	EVSWORLDCORE_API FVector2D ClampMoveM(const FEvsDungeonLayout& Layout, const FVector2D& FromM, const FVector2D& ToM, int32 Floor);
+
+	// 歩く面の高さ（1 階の床からの m）。RefHeightM（いまいる高さ）＋WalkToleranceM 以下の面のうち、いちばん高いもの。
+	// 無ければいちばん低い面。壁・吹き抜けだけの所と範囲の外は false。
+	EVSWORLDCORE_API bool WalkSurfaceM(const FEvsDungeonLayout& Layout, const FVector2D& PosM, double RefHeightM, double& OutHeightM, int32& OutFloor);
+	// その高さにいるときの階（面が無ければ 0）。階段の上は、下の階。
+	EVSWORLDCORE_API int32 FloorAtHeightM(const FEvsDungeonLayout& Layout, const FVector2D& PosM, double RefHeightM);
 
 	// 中身（大きさ・マスの大きさ・位置・種・版・行）から作る指紋。同じ入力から同じ並びができたかを比べる。
 	EVSWORLDCORE_API FString Hash(const FEvsDungeonLayout& Layout);

@@ -348,6 +348,8 @@ struct EVSWORLDCORE_API FEvsWorldDungeon
 	UPROPERTY() bool bHasExitTo = false;
 	UPROPERTY() double ExitToX = 0.0;
 	UPROPERTY() double ExitToY = 0.0;
+	// 出口の先の口からも入れるか（DEC-413(2)。旅立ちの洞窟）。立てなければ、口は出るだけの一方通行。
+	UPROPERTY() bool bEnterFromExit = false;
 };
 
 // ダンジョンの一覧（dungeons.json）。1 つも無い世界は、このファイルを持たない（敵の群れ・宝箱と同じ扱い）。

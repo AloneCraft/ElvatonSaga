@@ -9,7 +9,7 @@ public class ElvatonSaga : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "Slate", "SlateCore", "ApplicationCore",
 			"Json", "JsonUtilities", "MassCore", "MassEntity",
-			"EvsWorldCore", "EvsWorldRuntime", "EvsMass", "DeveloperSettings"
+			"EvsWorldCore", "EvsWorldRuntime", "EvsMass", "DeveloperSettings", "RHI", "LevelSequence", "MovieScene"
 		});
 	}
 }

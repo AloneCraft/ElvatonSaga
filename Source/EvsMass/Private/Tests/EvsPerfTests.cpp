@@ -419,6 +419,113 @@ bool FEvsPerfConditionKeyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 描画を含むコマの時間の列（DEC-348(8)）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPerfFrameTimeRecorderTest, "Evs.Mass.Perf.FrameTimeRecorder", PftFlags)
+bool FEvsPerfFrameTimeRecorderTest::RunTest(const FString& Parameters)
+{
+	FEvsFrameTimeRecorder Recorder;
+	Recorder.OnFrame(1.0);
+	TestEqual(TEXT("始める前は記録しない"), Recorder.GetSeries().Num(), 0);
+	auto Feed = [&Recorder]() { for (const double Now : { 0.0, 0.016, 0.033, 0.060 }) { Recorder.OnFrame(Now); } };
+	Recorder.Start(100);
+	Recorder.OnFrame(0.0);
+	TestEqual(TEXT("最初の 1 回は基準だけ"), Recorder.GetSeries().Num(), 0);
+	Recorder.Start(100);
+	Feed();
+	if (TestEqual(TEXT("コマは 3 つ"), Recorder.GetSeries().Num(), 3))
+	{
+		TestTrue(TEXT("16・17・27ms"), PftNear(Recorder.GetSeries()[0], 16.0, 0.001) && PftNear(Recorder.GetSeries()[1], 17.0, 0.001) && PftNear(Recorder.GetSeries()[2], 27.0, 0.001));
+	}
+	TestFalse(TEXT("上限までは切れない"), Recorder.IsTruncated());
+	Recorder.Start(2);
+	Feed();
+	TestTrue(TEXT("上限を超えた分は足さず、印を残す"), Recorder.GetSeries().Num() == 2 && Recorder.IsTruncated());
+	Recorder.Start(2);
+	TestTrue(TEXT("始め直すと空になる"), Recorder.GetSeries().Num() == 0 && !Recorder.IsTruncated() && Recorder.IsRecording());
+	Recorder.Stop();
+	Feed();
+	TestTrue(TEXT("止めたら足さない"), Recorder.GetSeries().Num() == 0 && !Recorder.IsRecording());
+	return true;
+}
+
+// 描画ありの記録だけに合否を付け、2 回とも目標内なら合格にする（DEC-378）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPerfRenderedJudgeTest, "Evs.Mass.Perf.RenderedJudge", PftFlags)
+bool FEvsPerfRenderedJudgeTest::RunTest(const FString& Parameters)
+{
+	FEvsPerfCondition Condition;
+	TestFalse(TEXT("描画なしの記録は、合否を付けない"), EvsPerf::IsJudgeable(Condition));
+	Condition.bRendering = true;
+	TestTrue(TEXT("描画ありなら、合否を付ける"), EvsPerf::IsJudgeable(Condition));
+	auto Flat = [&Condition](float Ms)
+	{
+		TArray<float> Series;
+		Series.Init(Ms, 100);
+		return FEvsPerfRecord::FromFrameTimes(Series, false, Condition, {}, 33.4);
+	};
+	const FEvsPerfRecord Fast = Flat(16.f);
+	TestTrue(TEXT("列と平均がそのまま入る"), Fast.TotalSeries.Num() == 100 && Fast.TotalSeries[0] == 16.f && PftNear(Fast.TotalSummary.MeanMs, 16.0, 0.0001) && Fast.Channels.Num() == 0);
+	TestTrue(TEXT("普通の場面：16ms が 2 回で合格"), EvsPerf::JudgeTwice(Fast.TotalSummary, Fast.TotalSummary, EvsPerf::UserTargetNormal()));
+	TestFalse(TEXT("普通の場面：1 回が 18ms なら不合格"), EvsPerf::JudgeTwice(Fast.TotalSummary, Flat(18.f).TotalSummary, EvsPerf::UserTargetNormal()));
+	TestFalse(TEXT("順が逆でも不合格"), EvsPerf::JudgeTwice(Flat(18.f).TotalSummary, Fast.TotalSummary, EvsPerf::UserTargetNormal()));
+	const FEvsPerfRecord Big = Flat(30.f);
+	TestTrue(TEXT("大きな戦闘：30ms が 2 回で合格"), EvsPerf::JudgeTwice(Big.TotalSummary, Big.TotalSummary, EvsPerf::UserTargetBigBattle()));
+	return true;
+}
+
+// メモリの判定（DEC-348(9)・352(3)・378）：最大・GPU・30 分の増え方。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPerfMemoryJudgeTest, "Evs.Mass.Perf.MemoryJudge", PftFlags)
+bool FEvsPerfMemoryJudgeTest::RunTest(const FString& Parameters)
+{
+	constexpr uint64 MB = 1024ull * 1024;
+	constexpr uint64 GB = 1024ull * MB;
+	TestTrue(TEXT("ちょうど 8GB は良い"), EvsPerf::JudgeMemory({}, 8 * GB, true).bPeakOk);
+	TestFalse(TEXT("8GB を 1 バイトでも超えれば悪い"), EvsPerf::JudgeMemory({}, 8 * GB + 1, true).bPeakOk);
+
+	FEvsMemorySample One;
+	One.UsedPhysicalBytes = 9 * GB;
+	One.GpuTextureBytes = 12 * GB + 1;
+	const FEvsMemoryVerdict Drawn = EvsPerf::JudgeMemory({ One }, GB, true);
+	TestTrue(TEXT("標本の最大も見る"), !Drawn.bPeakOk && Drawn.PeakBytes == 9 * GB);
+	TestTrue(TEXT("GPU は 12GB を超えれば悪い"), Drawn.bGpuJudged && !Drawn.bGpuOk);
+	TestFalse(TEXT("描画なしなら GPU は判定しない"), EvsPerf::JudgeMemory({ One }, GB, false).bGpuJudged);
+	TestFalse(TEXT("30 分に足りなければ、増え方は判定しない"), Drawn.bGrowthJudged);
+
+	// 始めの 5 分で 4GB から 5GB へ増え、そのあとは、後半 10 分だけ TailMB 増える。SpikeAt 秒に 1 秒だけ 500MB 跳ねる。
+	auto Run = [&](double TailMB, int32 SpikeAt = -1)
+	{
+		TArray<FEvsMemorySample> Samples;
+		for (int32 Second = 0; Second <= 1800; ++Second)
+		{
+			FEvsMemorySample& Sample = Samples.AddDefaulted_GetRef();
+			Sample.Seconds = Second;
+			Sample.UsedPhysicalBytes = 4 * GB + static_cast<uint64>(GB * FMath::Min(1.0, Second / 300.0)) + static_cast<uint64>(TailMB * MB * FMath::Max(0.0, (Second - 1200) / 600.0))
+				+ (Second == SpikeAt ? 500 * MB : 0);
+		}
+		return EvsPerf::JudgeMemory(Samples, 0, false);
+	};
+	const FEvsMemoryVerdict Flat = Run(0.0);
+	TestTrue(TEXT("始めの増えは数えない"), Flat.bGrowthJudged && Flat.bGrowthOk && FMath::Abs(Flat.GrowthBytes) < static_cast<int64>(MB));
+	TestFalse(TEXT("10 分で 120MB の増えは悪い"), Run(120.0).bGrowthOk);
+	TestTrue(TEXT("10 分で 95MB の増えは良い"), Run(95.0).bGrowthOk);
+	TestTrue(TEXT("途中の一時の波では変わらない"), Run(0.0, 1500).bGrowthOk && Run(0.0, 1795).bGrowthOk);
+	return true;
+}
+
+// 待ち時間の判定（仕様書 20.06.02・20.06.03）：3 回の中央値を目標と比べる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPerfWaitJudgeTest, "Evs.Mass.Perf.WaitJudge", PftFlags)
+bool FEvsPerfWaitJudgeTest::RunTest(const FString& Parameters)
+{
+	const FEvsWaitVerdict Three = EvsPerf::JudgeWait({ 40.0, 8.0, 9.0 }, 10.0);
+	TestTrue(TEXT("1 回だけ遅くても、中央値 9 秒で合格"), Three.bJudged && Three.bOk && Three.Count == 3 && PftNear(Three.MedianSeconds, 9.0));
+	TestFalse(TEXT("2 回遅ければ不合格"), EvsPerf::JudgeWait({ 40.0, 8.0, 11.0 }, 10.0).bOk);
+	TestTrue(TEXT("目標ちょうどは合格"), EvsPerf::JudgeWait({ 10.0, 10.0, 10.0 }, 10.0).bOk);
+	const FEvsWaitVerdict Missing = EvsPerf::JudgeWait({ 5.0, -1.0, 7.0 }, 10.0);
+	TestTrue(TEXT("測れなかった回があれば判定しない（合格にもしない）"), !Missing.bJudged && !Missing.bOk && Missing.Count == 2 && PftNear(Missing.MedianSeconds, 6.0));
+	const FEvsWaitVerdict None = EvsPerf::JudgeWait({}, 10.0);
+	TestTrue(TEXT("値が無ければ判定しない"), !None.bJudged && !None.bOk && None.Count == 0 && None.MedianSeconds == 0.0);
+	return true;
+}
+
 // 動いている環境の記録と、計測の道具の負荷。値の大小で合否を決めない（機械で変わる）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPerfEnvironmentTest, "Evs.Mass.Perf.Environment", PftFlags)
 bool FEvsPerfEnvironmentTest::RunTest(const FString& Parameters)

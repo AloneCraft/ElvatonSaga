@@ -208,6 +208,122 @@ bool FEvsBattleRangeAcceptanceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// しおかぜのふえ（DEC-417(1)）：感知と同じ倍率が、戦闘の始まる距離にも掛かる。ボスには掛からない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBattleSeaQuietTest, "Evs.Game.Battle.SeaQuiet", EvsBattleAcceptFlags)
+bool FEvsBattleSeaQuietTest::RunTest(const FString& Parameters)
+{
+	FBattleRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const TSet<FName> Bosses = {
+		TEXT("mon_r010"), TEXT("mon_r044"), TEXT("mon_r092"), TEXT("mon_r094"), TEXT("mon_r095"), TEXT("mon_r096"), TEXT("mon_r097"), TEXT("mon_r098"),
+		TEXT("mon_r099"), TEXT("mon_r100"), TEXT("mon_r101"), TEXT("mon_r102"), TEXT("mon_boss_sea_serpent"), TEXT("ch07_light_guardian"), TEXT("ch08_zone") };
+	int32 Marked = 0;
+	for (const FEvsUnitTypeDef& UnitType : Rig.Master->Get().UnitTypes)
+	{
+		Marked += UnitType.Boss ? 1 : 0;
+		TestEqual(*FString::Printf(TEXT("種類 %s：ボスの印（ラゴンの影には無い）"), *UnitType.Id.ToString()), UnitType.Boss, Bosses.Contains(UnitType.Id));
+	}
+	TestEqual(TEXT("ボスの印は 15 種"), Marked, 15);
+
+	int32 GruntIndex = INDEX_NONE;
+	int32 BossIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Grunt = Rig.Type(TEXT("enemy_grunt"), GruntIndex);
+	const FEvsUnitTypeDef* Boss = Rig.Type(TEXT("mon_r010"), BossIndex);
+	if (TestTrue(TEXT("ふつうの敵とボスは、どちらも 35m で気づく"), Grunt && Boss && Grunt->AggroM == 35.f && Boss->AggroM == 35.f))
+	{
+		TestTrue(TEXT("ボスを出すと、印が渡る"), EvsGameplay::MakeSpawnParams(*Boss, BossIndex, 1, INDEX_NONE, FEvsEquipBonus()).bBoss);
+		Rig.SettleToExploring();
+		const FVector At20M(2000.0, 0.0, 0.0);
+		Rig.Units->SetEnemyNoticeScale(0.5f);
+		const int32 GruntId = Rig.SpawnEnemy(GruntIndex, At20M);
+		Rig.Tick(1.f);
+		TestTrue(TEXT("倍率 0.5：20m の敵では戦闘が始まらない"), !Rig.Battle->IsInBattle() && Rig.Battle->GetNearbyEnemyCount() == 0);
+		Rig.Units->SetEnemyNoticeScale(1.f);
+		Rig.Tick(0.5f);
+		TestTrue(TEXT("倍率 1：同じ敵で戦闘が始まる"), Rig.Battle->IsInBattle());
+		Rig.Units->SetEnemyNoticeScale(0.5f);
+		Rig.Tick(4.f);
+		TestFalse(TEXT("戦闘中に 0.5 になれば、見失って終わる"), Rig.Battle->IsInBattle());
+		Rig.Remove(GruntId);
+		Rig.SpawnEnemy(BossIndex, At20M);
+		Rig.Tick(1.f);
+		TestTrue(TEXT("ボスなら、0.5 でも戦闘が始まる"), Rig.Battle->IsInBattle());
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+// ボスと最後の敵の曲の場面（DEC-345）：気づく距離に入ったボスで替わり、同じ戦闘の間は下がらず、戦闘が終わると戻る。
+// 曲はまだ足していないので、鳴る曲はふつうの戦闘の曲のまま（代わりの曲。決まりは Evs.Game.Audio.Scene.Rule）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBattleBossSceneTest, "Evs.Game.Battle.BossScene", EvsBattleAcceptFlags)
+bool FEvsBattleBossSceneTest::RunTest(const FString& Parameters)
+{
+	FBattleRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UGameInstance* GameInstance = Rig.World->GetGameInstance();
+	UEvsAudioSubsystem* Audio = GameInstance ? GameInstance->GetSubsystem<UEvsAudioSubsystem>() : nullptr;
+	int32 GruntIndex = INDEX_NONE;
+	int32 BossIndex = INDEX_NONE;
+	int32 ZoneIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Grunt = Rig.Type(TEXT("enemy_grunt"), GruntIndex);
+	const FEvsUnitTypeDef* Boss = Rig.Type(TEXT("mon_r010"), BossIndex);
+	const FEvsUnitTypeDef* Zone = Rig.Type(TEXT("ch08_zone"), ZoneIndex);
+	if (TestNotNull(TEXT("音の仕組み"), Audio) && TestTrue(TEXT("ふつうの敵・ボス・ゾーンの種類がある"), Grunt && Boss && Zone))
+	{
+		const FName BattleScene(TEXT("Battle"));
+		const FName BossScene(TEXT("Boss"));
+		const FName FinalScene(TEXT("FinalBoss"));
+		auto Near = [](const FEvsUnitTypeDef& Type) { return FVector(Type.AggroM * 50.f, 0.0, 0.0); };	// 気づく距離の半分
+		Rig.SettleToExploring();
+		TestTrue(TEXT("戦闘の外では、相手の格は「ふつう」"), !Rig.Battle->IsInBattle() && Rig.Battle->GetBattleFoe() == EvsAudio::EFoe::Normal);
+
+		// ふつうの敵だけなら、ふつうの戦闘。遠くのボスは数えない。
+		const int32 GruntId = Rig.SpawnEnemy(GruntIndex, Near(*Grunt));
+		const int32 BossId = Rig.SpawnEnemy(BossIndex, FVector(0.0, EvsBattle::EnemyHoldRadiusCm(Boss->AggroM * 100.f, Boss->AggroKeepScale, true) + 2000.f, 0.0));
+		Rig.Tick(0.5f);
+		TestEqual(TEXT("ふつうの敵との戦いは、ふつうの戦闘の場面（気づいていないボスは数えない）"), Audio->GetScene(), BattleScene);
+		const FName BattleMusic = Audio->GetCurrentMusic();
+		TestFalse(TEXT("戦闘の曲がある"), BattleMusic.IsNone());
+
+		// ボスが加わると、ボスの場面。曲を当てていないので、曲は替わらない。
+		Rig.MoveUnit(BossId, FVector(0.0, Boss->AggroM * 50.f, 0.0));
+		Rig.Tick(0.5f);
+		TestEqual(TEXT("ボスが加わると、ボスの場面"), Audio->GetScene(), BossScene);
+		TestEqual(TEXT("ボスの曲を当てていない間は、戦闘の曲のまま"), Audio->GetCurrentMusic(), EvsAudio::MusicForScene(Rig.Master->Get().Audio, BossScene));
+
+		// ボスが消えても、同じ戦闘の間はボスの場面のまま（次の姿が出るまでの間など）。
+		Rig.Remove(BossId);
+		Rig.Tick(4.f);
+		TestTrue(TEXT("ふつうの敵が残り、戦闘が続く"), Rig.Battle->IsInBattle());
+		TestEqual(TEXT("同じ戦闘の間は、ボスの場面のまま"), Audio->GetScene(), BossScene);
+		Rig.Remove(GruntId);
+		Rig.Tick(4.f);
+		TestTrue(TEXT("戦闘が終わると、相手の格は「ふつう」へ戻る"), !Rig.Battle->IsInBattle() && Rig.Battle->GetBattleFoe() == EvsAudio::EFoe::Normal);
+		TestTrue(TEXT("戦闘が終わると、戦闘の場面ではない"), Audio->GetScene() != BossScene && Audio->GetScene() != BattleScene);
+		const int32 SecondId = Rig.SpawnEnemy(GruntIndex, Near(*Grunt));
+		Rig.Tick(0.5f);
+		TestEqual(TEXT("次のふつうの戦いは、ふつうの戦闘の場面"), Audio->GetScene(), BattleScene);
+		Rig.Remove(SecondId);
+		Rig.Tick(4.f);
+
+		// 最後の敵は、始めから最後の敵の場面。
+		const int32 ZoneId = Rig.SpawnEnemy(ZoneIndex, Near(*Zone));
+		Rig.Tick(0.5f);
+		TestEqual(TEXT("ゾーンとの戦いは、最後の敵の場面"), Audio->GetScene(), FinalScene);
+		Rig.Remove(ZoneId);
+		Rig.Tick(4.f);
+		TestFalse(TEXT("後片付け：戦闘は終わる"), Rig.Battle->IsInBattle());
+	}
+	Rig.Close(*this);
+	return true;
+}
+
 // U18：隠れている敵（サンドマン・サンドワーム）は、現れるまで人物の表に入らない。だから戦闘の始まりにも終わりにも数えない。現れたら数える。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBattleHiddenAcceptanceTest, "Evs.Game.Battle.Acceptance.Hidden", EvsBattleAcceptFlags)
 bool FEvsBattleHiddenAcceptanceTest::RunTest(const FString& Parameters)

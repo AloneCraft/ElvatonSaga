@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "EvsGameFramework.h"
 #include "EvsThroughWall.generated.h"
 
 class UStaticMeshComponent;
@@ -19,6 +20,8 @@ public:
 
 	// 壁の大きさ（cm。半分の長さ）。ふだんの形は箱。
 	void SetHalfExtentCm(const FVector& HalfExtentCm);
+	// 見た目の色（隠し扉は、まわりの壁と同じ色にする）。
+	void SetColor(const FLinearColor& Color);
 
 	// いま通り抜けられる状態か（当たりが無い）。
 	bool IsPassing() const { return bPassing; }
@@ -34,4 +37,19 @@ private:
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
 	bool bPassing = false;
+};
+
+// 隠し扉を調べる点。壁の手前に置く。見た目も名前も出さない（隠し扉だと分からないように）。
+UCLASS()
+class ELVATONSAGA_API AEvsSecretDoorPoint : public AActor, public IEvsInteractable
+{
+	GENERATED_BODY()
+public:
+	AEvsSecretDoorPoint();
+	void Setup(const FString& InDungeonId, const FString& InGimmickId) { DungeonId = InDungeonId; GimmickId = InGimmickId; }
+	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+
+private:
+	FString DungeonId;
+	FString GimmickId;
 };

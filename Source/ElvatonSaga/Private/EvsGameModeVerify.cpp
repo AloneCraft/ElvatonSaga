@@ -1,8 +1,59 @@
 // ゲームモード：検証用の撮影と測定。
 #include "EvsGameFrameworkInternal.h"
 #include "Camera/CameraActor.h"
+#include "Dom/JsonObject.h"
+#include "EvsBenchRun.h"
+#include "EvsPerfRecord.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 using namespace EvsGameInternal;
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	void WriteBenchJson(const TSharedRef<FJsonObject>& Object, const FString& FileName)
+	{
+		EvsBenchRun::WriteJson(Object, EvsBenchRun::OutputPath(FileName));
+	}
+
+	// 描画込みのコマの時間を、大きな戦闘の目標で判定して書く（DEC-348(8)）。
+	void WriteBenchFrameTimes(const FEvsFrameTimeRecorder& Recorder, int32 Allies, int32 Enemies)
+	{
+		constexpr double LongFrameMs = 33.4;	// 大きな戦闘の目標 33.3ms の少し上
+		FEvsPerfCondition Condition;
+		EvsPerf::FillEnvironment(Condition);
+		Condition.Scene = TEXT("bench100v200");
+		Condition.Allies = Allies;
+		Condition.Enemies = Enemies;
+		Condition.bVisuals = true;
+		Condition.Note = TEXT("描画を含む 1 コマの実時間（12〜20 秒）。画面を出さない実行");
+		const FEvsPerfRecord Record = FEvsPerfRecord::FromFrameTimes(Recorder.GetSeries(), Recorder.IsTruncated(), Condition, {}, LongFrameMs);
+		TSharedPtr<FJsonObject> Object;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Record.ToJson(false));
+		if (!FJsonSerializer::Deserialize(Reader, Object) || !Object.IsValid())
+		{
+			return;
+		}
+		const bool bJudged = EvsPerf::IsJudgeable(Condition) && Record.TotalSummary.IncludedFrames > 0;
+		Object->SetBoolField(TEXT("judged"), bJudged);
+		Object->SetStringField(TEXT("verdict"), bJudged ? EvsPerf::VerdictName(EvsPerf::Judge(Record.TotalSummary, EvsPerf::UserTargetBigBattle())) : TEXT("not_judged"));
+		EvsBenchRun::AddRunFields(Object.ToSharedRef(), 100, 200);	// 出した人数（SetupAutoShot）。生き残りの数は回ごとに違うので、2 回の比べにはこちらを使う
+		WriteBenchJson(Object.ToSharedRef(), TEXT("bench_perf_latest.json"));
+		int32 Run = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("EvsBenchRun="), Run) && Run > 0)
+		{
+			WriteBenchJson(Object.ToSharedRef(), FString::Printf(TEXT("bench_perf_run%d.json"), Run));
+		}
+	}
+
+	void WriteBenchMemory(const TArray<FEvsMemorySample>& Samples)
+	{
+		const TSharedRef<FJsonObject> Object = EvsBenchRun::MakeMemoryJson(Samples, TEXT("戦闘を出して立っているだけの目安。町と野外の往復などは入っていない。GPU はテクスチャの分だけ"));
+		WriteBenchJson(Object, TEXT("bench_memory_latest.json"));
+	}
+}
+#endif
 
 void AEvsGameMode::SetupTitleScreen()
 {
@@ -38,6 +89,13 @@ void AEvsGameMode::SetupTitleScreen()
 	TWeakObjectPtr<UEvsScreenFlowSubsystem> WeakFlow = Flow;
 	TWeakObjectPtr<UEvsBattleSubsystem> WeakBattle = World->GetSubsystem<UEvsBattleSubsystem>();
 	TWeakObjectPtr<AEvsGameMode> WeakMode = this;
+	const auto Turn = [WeakFlow](int32 Direction, int32 Times)
+	{
+		for (int32 Index = 0; WeakFlow.IsValid() && Index < Times; ++Index)
+		{
+			WeakFlow->CycleTab(Direction);
+		}
+	};
 	auto Report = [WeakFlow, WeakBattle](const TCHAR* Label)
 	{
 		const bool bPaused = WeakBattle.IsValid() && WeakBattle->IsPaused();
@@ -86,9 +144,22 @@ void AEvsGameMode::SetupTitleScreen()
 		{ 11.0, Shot(TEXT("screens_5_menu_settings.png"), TEXT("メニュー：設定")) },
 		{ 11.3, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->CycleTab(-1); WeakFlow->CycleTab(-1); WeakFlow->CycleTab(-1); } } },	// 設定 → 地図 → 行動 → 会話
 		{ 11.6, Shot(TEXT("screens_6_menu_talklog.png"), TEXT("メニュー：会話")) },
-		{ 12.0, [WeakFlow, Report]() { if (WeakFlow.IsValid()) { WeakFlow->CloseMenu(); } Report(TEXT("メニューを閉じた")); } },
+		{ 11.8, [WeakMode, Turn]()
+			{
+				Turn(1, 1);	// 会話 → 行動。いちばん下の「初めに戻す」の行まで送る
+				if (UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(WeakMode.Get()))
+				{
+					Edit->MoveCursor(1000);
+				}
+			} },
+		{ 12.4, Shot(TEXT("screens_7_menu_behavior.png"), TEXT("メニュー：行動")) },
+		{ 12.6, [Turn]() { Turn(1, 1); } },	// 行動 → 地図
+		{ 13.4, Shot(TEXT("screens_8_menu_map.png"), TEXT("メニュー：地図")) },
+		{ 13.6, [Turn]() { Turn(-1, 4); } },	// 地図 → 装備
+		{ 14.2, Shot(TEXT("screens_9_menu_equipment.png"), TEXT("メニュー：装備")) },
+		{ 14.6, [WeakFlow, Report]() { if (WeakFlow.IsValid()) { WeakFlow->CloseMenu(); } Report(TEXT("メニューを閉じた")); } },
 		// 利用者が P キーで止めてからメニューを開いて閉じると、止めたままになるか。
-		{ 13.0, [WeakFlow, WeakBattle, Report]()
+		{ 15.6, [WeakFlow, WeakBattle, Report]()
 			{
 				if (WeakFlow.IsValid() && WeakBattle.IsValid())
 				{
@@ -103,14 +174,16 @@ void AEvsGameMode::SetupTitleScreen()
 				}
 				Report(TEXT("利用者が再開した"));
 			} },
-		{ 15.0, []() { FPlatformMisc::RequestExit(false); } },
+		{ 17.6, []() { FPlatformMisc::RequestExit(false); } },
 	};
-	const double Start = FPlatformTime::Seconds();
+	// 1 コマで進める時間に上限を置き、1 コマに 1 手順だけ行う。起動の直後の長いコマで、残りの手順が 1 度に済んでしまわないように。
+	constexpr double MaxStepSec = 0.05;
 	TSharedRef<int32> Next = MakeShared<int32>(0);
-	FTSTicker::GetCoreTicker().AddTicker(TEXT("EvsShotScreens"), 0.f, [Steps, Start, Next](float) -> bool
+	TSharedRef<double> Elapsed = MakeShared<double>(0.0);
+	FTSTicker::GetCoreTicker().AddTicker(TEXT("EvsShotScreens"), 0.f, [Steps, Elapsed, Next](float DeltaSec) -> bool
 	{
-		const double Elapsed = FPlatformTime::Seconds() - Start;
-		while (*Next < Steps.Num() && Elapsed >= Steps[*Next].Time)
+		*Elapsed += FMath::Min(static_cast<double>(DeltaSec), MaxStepSec);
+		if (*Next < Steps.Num() && *Elapsed >= Steps[*Next].Time)
 		{
 			Steps[(*Next)++].Action();
 		}
@@ -163,6 +236,7 @@ TArray<int32> AEvsGameMode::SpawnAheadForCheck(const TArray<FString>& Ids, doubl
 			continue;
 		}
 		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, FindBehaviorIndex(Type->Behavior));
+		EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);	// 魔法を持つ敵（ボスなど）は、ここでも唱える
 		Params.Location = Units->GetLeaderLocation() + Forward * (AheadCm + BigCm) + Right * ((Index - (Ids.Num() - 1) * 0.5) * (380.0 + BigCm * 2.0));
 		Params.Location.Z = Ground ? Ground->GetGroundZ(Params.Location.X, Params.Location.Y) : Params.Location.Z;
 		Spawned.Add(Units->SpawnUnit(Params));
@@ -175,6 +249,13 @@ TArray<int32> AEvsGameMode::SpawnAheadForCheck(const TArray<FString>& Ids, doubl
 //                  10 秒後に、主人公を最初の敵の群れの手前へ移して号令を「攻撃」にする。
 //   -EvsBench    : -EvsAutoShot に加えて、3 秒後に味方 100・敵 200 を主人公の前へ出して戦わせ、
 //                  12〜20 秒の平均の速さを Work/CombatProto/bench_latest.json へ書く（主人公は移さない）。
+//                  描画込みのコマの時間と合否は bench_perf_latest.json へ書く。-EvsBenchRun=番号 を足すと、bench_perf_run番号.json にも残す（2 回測るため）。
+//   -EvsMemMinutes=分 : -EvsBench と一緒に使う。終わりをその分だけ延ばし、1 秒ごとのメモリの標本から bench_memory_latest.json を書く。
+//   -EvsBenchScene=walk・town・battle・round : -EvsBench と一緒に使う。上の戦闘の代わりに、その場面を測る（中身は EvsBenchRun.cpp。仕様書 20.01.01）。
+//                  walk は第 1 章の林縁から川底までの往復、town はサイナス城下の固定の視点、battle は人数の段階。5 秒待って 60 秒測り、bench_場面_latest.json へ書く（画像は撮らない）。
+//                  round は、野外・町・戦闘・メニュー・記録・読み込みを -EvsMemMinutes 分（無ければ 30）繰り返し、メモリの増え方を見る（仕様書 20.02.03）。
+//   -EvsBenchPeople=30・100・300・600 : 戦闘の人数（味方と敵の合計）。-EvsBenchScene が無ければ battle とみなす（仕様書 20.04.03）。
+//   -EvsBenchWait : 題名を出して始め、起動・はじめから・読み込みの待ち時間を測る（Tools/wait_times.py が 3 回起動する。仕様書 20.06）。
 //   -EvsShotTalk=人,人 : -EvsAutoShot と一緒に使う。主人公を、その人の前へ順に移して話しかけ、Work/Screens/talk_人.png へ撮って終わる（人の置き場所と台詞の窓の確かめ）。
 //   -EvsShotUnits=種類,種類 : -EvsAutoShot と一緒に使う。その敵を主人公の前へ出し、待機・攻撃・食らい・倒れるを Work/Screens/units_番号.png へ撮って終わる。
 //   -EvsMeet=種類,種類 : 利用者が手で確かめるための起動（Tools/meet_monsters.bat）。題名を出さずに始め、その敵を主人公の前へ出す。全部倒すと、また出す。終了はしない。
@@ -185,6 +266,10 @@ void AEvsGameMode::SetupAutoShot()
 #if UE_BUILD_SHIPPING
 	return;	// 出荷用の構成では、検証用の起動引数を受け付けない（DEC-268）
 #else
+	if (EvsBenchRun::StartWait(this))
+	{
+		return;
+	}
 	FString MeetUnits;
 	if (FParse::Value(FCommandLine::Get(), TEXT("EvsMeet="), MeetUnits, false))
 	{
@@ -217,6 +302,10 @@ void AEvsGameMode::SetupAutoShot()
 	if (!bBench && !FParse::Param(FCommandLine::Get(), TEXT("EvsAutoShot")))
 	{
 		return;
+	}
+	if (bBench && EvsBenchRun::StartScene(this))
+	{
+		return;	// 場面を選んだ計測。引数の無い -EvsBench は、下のいままでの大きな戦闘のまま
 	}
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Screens"));
 	const FString Prefix = bBench ? TEXT("bench") : TEXT("autoshot");
@@ -397,14 +486,28 @@ void AEvsGameMode::SetupAutoShot()
 		uint64 StartFrame = 0;
 	};
 	const TSharedRef<FMeasure> Measure = MakeShared<FMeasure>();
-	Timers.SetTimer(MeasureStartHandle, FTimerDelegate::CreateWeakLambda(this, [Measure]()
+	// 描画込みのコマの時間（DEC-348(8)）。記録している間だけ、毎コマ時刻を渡す。
+	const TSharedRef<FEvsFrameTimeRecorder> Recorder = MakeShared<FEvsFrameTimeRecorder>();
+	Timers.SetTimer(MeasureStartHandle, FTimerDelegate::CreateWeakLambda(this, [Measure, Recorder, bBench]()
 	{
 		Measure->StartSeconds = FPlatformTime::Seconds();
 		Measure->StartFrame = GFrameCounter;
+		if (bBench)
+		{
+			constexpr int32 MaxFrames = 20000;	// 8 秒に十分な余裕
+			Recorder->Start(MaxFrames);
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Recorder](float)
+			{
+				Recorder->OnFrame(FPlatformTime::Seconds());
+				return Recorder->IsRecording();
+			}));
+		}
 	}), 12.f, false);
 
-	Timers.SetTimer(SecondShotHandle, FTimerDelegate::CreateWeakLambda(this, [this, Dir, Prefix, Measure, bBench]()
+	const TSharedRef<bool> bMeasured = MakeShared<bool>(false);
+	Timers.SetTimer(SecondShotHandle, FTimerDelegate::CreateWeakLambda(this, [this, Dir, Prefix, Measure, Recorder, bBench, bMeasured]()
 	{
+		Recorder->Stop();	// 画面の保存の重さを入れないよう、先に止める
 		const double Elapsed = FPlatformTime::Seconds() - Measure->StartSeconds;
 		const uint64 Frames = GFrameCounter - Measure->StartFrame;
 		const double Fps = Elapsed > 0.0 ? Frames / Elapsed : 0.0;
@@ -420,17 +523,44 @@ void AEvsGameMode::SetupAutoShot()
 			bBench ? TEXT("bench100v200") : TEXT("autoshot"), Fps, Frames, Elapsed, Allies, Enemies, ProcessorMs);
 		FFileHelper::SaveStringToFile(Report, *(FPaths::ProjectDir() / TEXT("Work") / TEXT("CombatProto") / (bBench ? TEXT("bench_latest.json") : TEXT("autoshot_latest.json"))),
 			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		if (bBench)
+		{
+			WriteBenchFrameTimes(*Recorder, Allies, Enemies);
+		}
 		FScreenshotRequest::RequestScreenshot(Dir / (Prefix + TEXT("_2.png")), true, false);
+		*bMeasured = true;
 	}), 20.f, false);
 
 	// 終了だけは、ゲームの時間ではなく実時間で数える。途中で主人公が倒れてゲームオーバーになると
 	// ゲームが一時停止し、ゲームの時間のタイマーが止まって、いつまでも終わらなくなるため（DEC-180）。
-	const double ExitAt = FPlatformTime::Seconds() + 24.0;
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([ExitAt](float)
+	// 起動直後の長いコマでは、ゲームの時間が実時間より遅れる。測り終える前に閉じないよう、測り終わるまで GraceSec だけ待つ。
+	float MemoryMinutes = 0.f;
+	if (bBench)
 	{
-		if (FPlatformTime::Seconds() < ExitAt)
+		FParse::Value(FCommandLine::Get(), TEXT("EvsMemMinutes="), MemoryMinutes);
+	}
+	const double BeginAt = FPlatformTime::Seconds();
+	const double ExitAt = BeginAt + 24.0 + FMath::Max(0.f, MemoryMinutes) * 60.0;
+	const TSharedRef<TArray<FEvsMemorySample>> MemorySamples = MakeShared<TArray<FEvsMemorySample>>();
+	if (MemoryMinutes > 0.f)
+	{
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([MemorySamples, BeginAt](float)
+		{
+			MemorySamples->Add(EvsBenchRun::TakeMemorySample(BeginAt));
+			return true;
+		}), static_cast<float>(EvsPerf::MemorySampleIntervalSec));
+	}
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([ExitAt, MemorySamples, bMeasured](float)
+	{
+		constexpr double GraceSec = 60.0;
+		const double Now = FPlatformTime::Seconds();
+		if (Now < ExitAt || (!*bMeasured && Now < ExitAt + GraceSec))
 		{
 			return true;
+		}
+		if (MemorySamples->Num() > 0)
+		{
+			WriteBenchMemory(*MemorySamples);
 		}
 		FPlatformMisc::RequestExit(false);
 		return false;

@@ -12,7 +12,8 @@ struct FEvsWorldDoc;
 struct FEvsPaperMapBakeOptions
 {
 	FString WorldId;			// アセット名と PNG の名前に使う
-	int32 ImageSize = 2048;		// 正方形の一辺［画素］。印刷用は 4096 以上が目安（仕様書 14.08.04）
+	int32 ImageSize = 2048;		// 正方形の一辺［画素］（ゲームで使う絵と、同じ大きさの PNG）
+	int32 PrintImageSize = 0;	// 0 より大きければ、この大きさの印刷用の PNG も書く（DEC-374(6)。丸とひとことは入らない）
 	FString PngDir;				// PNG の書き出し先。空なら <プロジェクト>/Saved/PaperMap
 	bool bWritePng = true;
 	bool bWriteAsset = true;	// 偽なら PNG だけ（アセットを作らない。試験用）
@@ -27,12 +28,15 @@ struct FEvsPaperMapBakeResult
 	int32 Version = 0;			// 焼いた版の番号（1 から）
 	FString PackageName;		// 例 /Game/Evs/Maps/PaperMap/T_PaperMap_W1_v003（アセットを作ったときだけ）
 	FString PngPath;			// 書き出した PNG（書いたときだけ）
+	FString PrintPngPath;		// 書き出した印刷用の PNG（書いたときだけ）
 	bool bActivated = false;	// ゲームで使う版にしたか
 	int32 ImageSize = 0;
 };
 
 namespace EvsPaperMapBake
 {
+	inline constexpr int32 DefaultPrintImageSize = 4096;
+
 	// アセットを置く場所と名前。
 	EVSWORLDEDITOR_API FString PackageFolder();
 	EVSWORLDEDITOR_API FString AssetNameFor(const FString& WorldId, int32 Version);
@@ -45,6 +49,9 @@ namespace EvsPaperMapBake
 
 	// 次の版の番号。アセットか PNG が既にある番号は飛ばす（前の版を消さない）。
 	EVSWORLDEDITOR_API int32 NextVersion(const FString& WorldId, bool bCheckAsset, const FString& PngDir);
+
+	// 町の名前を、画面に出す名前（GameData/towns.json の displayName。DEC-364）に替えた写し。札に使う。
+	EVSWORLDEDITOR_API FEvsWorldDoc WithShownTownNames(const FEvsWorldDoc& Doc);
 
 	// 焼く：Doc から絵を作り、PNG とアセットを残す。画面なしでも動く（コマンドレット op=papermap と同じ処理）。
 	EVSWORLDEDITOR_API FEvsPaperMapBakeResult Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapBakeOptions& Options);

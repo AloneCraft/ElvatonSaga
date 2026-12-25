@@ -33,7 +33,7 @@ void AEvsGameMode::UpdateSealRoom()
 	const FVector Leader = Units->GetLeaderLocation();
 	const int32 DungeonIndex = EvsTravel::FindDungeonAt(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), TravelDungeons);
 	const bool bHeroInTemple = bSealRoomKnown && TravelDungeons.IsValidIndex(DungeonIndex) && TravelDungeons[DungeonIndex].Id == SealDungeonId;
-	const bool bShow = EvsSeal::ShouldShowShadows(Progress->ChapterId, Progress->ChapterStep, Progress->HasFlag(TEXT("story.ragon_sealed")), bHeroInTemple);
+	const bool bShow = EvsSeal::ShouldShowShadows(Progress->ChapterId, Progress->ChapterStep, Progress->HasFlag(EvsSeal::SealedFlag), bHeroInTemple);
 
 	if (!bShow)
 	{
@@ -140,6 +140,102 @@ bool AEvsGameMode::TryStartSealPrayer(FString& OutMessage)
 	return true;
 }
 
+bool AEvsGameMode::ExamineMountainStone(FName TalkerId, FString& OutSpeaker, FString& OutLine)
+{
+	UWorld* World = GetWorld();
+	const UEvsBattleSubsystem* Battle = World ? World->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	UEvsScreenFlowSubsystem* Flow = World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Flow || !Progress || !Party || !Master || (Battle && Battle->IsInBattle()) || Dialogue.IsOpen() || EventRunner.IsRunning() || IsCinematicPlaying() || bFlying || bRitual)
+	{
+		return false;
+	}
+	auto HasFlag = [Progress](FName Flag) { return Progress->HasFlag(Flag); };
+	const FEvsMountainBreakDef* Break = Master->Get().MountainBreaks.Breaks.FindByPredicate([&](const FEvsMountainBreakDef& B)
+	{
+		return B.HasPlace() && B.Talker == TalkerId && B.World == TerrainWorldId && !HasFlag(B.Flag);
+	});
+	const AEvsTalker* Stone = Break ? FindTalker(TalkerId) : nullptr;
+	const FEvsPartyMember* Breaker = Break ? EvsParty::Find(Party->GetRoster(), Break->Person) : nullptr;
+	if (!Stone || !Stone->IsPresent() || !Breaker
+		|| !EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Break->From, FString(), HasFlag))
+	{
+		return false;
+	}
+	// 仲間は名簿から消えないので、生き返るか戻れば崩せる（行き止まりにならない）。
+	const bool bAbsent = Breaker->State != EEvsMemberState::Active;
+	if (bAbsent || Break->NeedFlags.ContainsByPredicate([&HasFlag](FName Flag) { return !HasFlag(Flag); }))
+	{
+		ShowScene(bAbsent ? Break->AbsentScene : Break->NeedScene);
+		return GetCurrentDialogue(OutSpeaker, OutLine);
+	}
+	if (!Flow->OpenMountainAsk())
+	{
+		return false;
+	}
+	MountainAskId = Break->Id;
+	return true;
+}
+
+FString AEvsGameMode::GetMountainAskText() const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsMountainBreakDef* Break = Master ? EvsMountainBreak::Find(Master->Get().MountainBreaks, MountainAskId) : nullptr;
+	return Break ? Break->AskText : FString();
+}
+
+bool AEvsGameMode::ConfirmMountainAsk(FString& OutMessage)
+{
+	OutMessage.Reset();
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsMountainBreakDef* Break = Master ? EvsMountainBreak::Find(Master->Get().MountainBreaks, MountainAskId) : nullptr;
+	if (!Flow || !Progress)
+	{
+		return false;
+	}
+	const bool bYes = Flow->GetState().GuildCursor == EvsScreenFlow::MountainYesRow;
+	Flow->CloseGuildMenu();	// 画面が開いたままだと、映像がすぐに閉じる
+	MountainAskId = NAME_None;
+	if (!bYes || !Break)
+	{
+		return !bYes;
+	}
+	MountainScenePending = Break->Id;
+	FString Speaker;
+	FString Line;
+	StartTalkEvent(Break->Talker, EvsMountainBreak::UseTrigger, Speaker, Line);
+	// 映像の資産が無いと台本はその場で終わり、戻り値は偽になる。成否は、印が立ったか、台本が動いているかで見る。
+	if (!Progress->HasFlag(Break->Flag) && !EventRunner.IsRunning())
+	{
+		MountainScenePending = NAME_None;
+		OutMessage = TEXT("なにも　おこらない");
+		return false;
+	}
+	return true;
+}
+
+void AEvsGameMode::UpdateMountainScene()
+{
+	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	if (MountainScenePending.IsNone() || Dialogue.IsOpen() || EventRunner.IsRunning() || IsCinematicPlaying() || (Battle && Battle->IsInBattle()))
+	{
+		return;
+	}
+	const FName Id = MountainScenePending;
+	MountainScenePending = NAME_None;
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsMountainBreakDef* Break = Master ? EvsMountainBreak::Find(Master->Get().MountainBreaks, Id) : nullptr;
+	if (Break && Progress && Progress->HasFlag(Break->Flag))	// 途中で閉じた台本は印を立てていないので、何も出さない
+	{
+		ShowScene(Break->Scene, nullptr);
+	}
+}
+
 float AEvsGameMode::GetSealProgress01() const
 {
 	return bSealPraying ? static_cast<float>(FMath::Clamp(SealProgressSec / EvsSeal::PrayerSec, 0.0, 1.0)) : 0.f;
@@ -242,7 +338,7 @@ void AEvsGameMode::FinishSealPrayer()
 	SealShadowUnits.Reset();
 	if (Progress)
 	{
-		Progress->SetFlag(TEXT("story.ragon_sealed"));
+		Progress->SetFlag(EvsSeal::SealedFlag);
 	}
 	bSealPraying = false;
 	bSealScenePending = true;
@@ -271,7 +367,7 @@ int32 AEvsGameMode::GetChapterFoeRefugeMode(FName FoeId) const
 	return Run ? Run->Mode : 0;
 }
 
-void AEvsGameMode::UpdateFoeRefuge(const FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& TownM)
+void AEvsGameMode::UpdateFoeRefuge(const FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& BaseM)
 {
 	UWorld* World = GetWorld();
 	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
@@ -287,7 +383,7 @@ void AEvsGameMode::UpdateFoeRefuge(const FEvsChapterFoeDef& Foe, int32 Unit, con
 	const double Now = World->GetTimeSeconds();
 	const double Dt = Run.LastTime < 0.0 ? 0.0 : FMath::Clamp(Now - Run.LastTime, 0.0, 0.2);
 	Run.LastTime = Now;
-	const FVector2D RefugeCm = (TownM + Foe.Refuge) * 100.0;
+	const FVector2D RefugeCm = (BaseM + Foe.Refuge) * 100.0;
 	// 逃げ場のそばに味方（主人公か仲間）がいるか。
 	bool bGuarded = false;
 	TArray<int32> Allies;
@@ -395,7 +491,7 @@ void AEvsGameMode::UpdateChapterFoes()
 			}
 			if (!bAlive)
 			{
-				// 出ていない（初め・読み直し・単位を全部消したあと）：町の決まった場所に出す。町の無い世界では出さない。
+				// 出ていない（初め・読み直し・単位を全部消したあと）：決まった場所に出す。その町・ダンジョンの無い世界では出さない。
 				// 出していた敵が消えたばかりなら、倒れた知らせ（HandleUnitDied）を 1 秒待つ。知らせより先に出し直すと、印が立たない。
 				const double Now = World->GetTimeSeconds();
 				if (Unit != 0)
@@ -421,15 +517,21 @@ void AEvsGameMode::UpdateChapterFoes()
 				}
 				int32 TypeIndex = INDEX_NONE;
 				const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Foe.Unit, &TypeIndex);
-				FVector2D TownM;
-				if (!Type || !GetChapterTownCenterM(Chapter, TownM))
+				FVector2D BaseM;
+				const bool bPlaced = GetChapterFoeBaseM(Chapter, Foe, BaseM);
+				if (!bPlaced && !(Foe.Town.IsEmpty() && Foe.Dungeon.IsEmpty()) && !ChapterFoePlaceWarned.Contains(Foe.Id))
+				{
+					ChapterFoePlaceWarned.Add(Foe.Id);
+					UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s を出しません：%s がこの世界にありません"), *Foe.Id.ToString(), Foe.Dungeon.IsEmpty() ? *Foe.Town : *Foe.Dungeon);
+				}
+				if (!Type || !bPlaced)
 				{
 					continue;
 				}
 				FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, FindBehaviorIndex(Type->Behavior));
 				Params.Team = EEvsTeam::Enemy;
 				EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);
-				const FVector2D AtM = TownM + Foe.Place;
+				const FVector2D AtM = BaseM + Foe.Place;
 				Params.Location = FVector(AtM.X * 100.0, AtM.Y * 100.0, 0.0);
 				if (Ground && Ground->HasTerrain())
 				{
@@ -440,6 +542,12 @@ void AEvsGameMode::UpdateChapterFoes()
 				{
 					continue;
 				}
+				// 受け方の設定は、ダンジョンのボスと同じに当てる（値を書いていない種類では何も変わらない）。
+				if (Type->DamageTakenScale != 1.f)
+				{
+					Units->SetUnitDamageTakenScale(Unit, Type->DamageTakenScale);
+				}
+				Units->SetUnitSealTraits(Unit, Type->Unkillable, Type->StatusImmune, Type->ChargeSec, Type->HitMaxHpRatio);
 				UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s（%s）を出しました（%.1f, %.1f）"), *Foe.Id.ToString(), *Type->Name, AtM.X, AtM.Y);
 				ChapterFoeRuns.Remove(Foe.Id);	// 出し直した敵は、逃げ場の動きを初めから
 			}
@@ -448,12 +556,254 @@ void AEvsGameMode::UpdateChapterFoes()
 			{
 				Units->AddUnitStatus(Unit, EEvsStatusKind::Stop, 600.f, 0.f);	// ノバンのストップ（出ている間ずっと）
 			}
-			FVector2D FoeTownM;
-			if (Foe.RefugeBelow > 0.0 && GetChapterTownCenterM(Chapter, FoeTownM))
+			FVector2D RefugeBaseM;
+			if (Foe.RefugeBelow > 0.0 && GetChapterFoeBaseM(Chapter, Foe, RefugeBaseM))
 			{
-				UpdateFoeRefuge(Foe, Unit, FoeTownM);
+				UpdateFoeRefuge(Foe, Unit, RefugeBaseM);
 			}
 		}
+	}
+}
+
+void AEvsGameMode::UpdateDungeonBosses()
+{
+	UWorld* World = GetWorld();
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Progress || !Master || !Units || DungeonBossSpots.Num() == 0)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	auto HasFlag = [Progress](FName Flag) { return Progress->HasFlag(Flag); };
+	for (const EvsDungeonBoss::FBossSpot& Spot : DungeonBossSpots)
+	{
+		const FEvsDungeonBossDef& Boss = Spot.Def;
+		int32& Unit = DungeonBossUnits.FindOrAdd(Boss.Id);
+		float Hp = 0.f, MaxHp = 0.f;
+		bool bAlive = Unit != 0 && Units->GetUnitHealth(Unit, Hp, MaxHp);
+		const int32 Form = EvsDungeonBoss::CurrentForm(Boss.Flag, 1 + Boss.NextUnits.Num(), HasFlag);
+		const bool bWanted = Form >= 0 && EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Boss.From, FString(), HasFlag);
+		if (bAlive && (!bWanted || DungeonBossForm.FindRef(Boss.Id) != Form))
+		{
+			Units->DespawnUnit(Unit);	// 進みが戻った（はじめから・読み込み）
+			bAlive = false;
+			Unit = 0;
+		}
+		if (!bWanted)
+		{
+			Unit = 0;
+			continue;
+		}
+		if (bAlive)
+		{
+			continue;
+		}
+		// 出していたボスが消えたばかりなら、倒れた知らせ（HandleUnitDied）を 1 秒待つ（章の敵と同じ）。
+		if (Unit != 0)
+		{
+			DungeonBossLost.Add(Unit, TPair<FName, double>(Boss.Id, Now));
+			Unit = 0;
+		}
+		bool bJustLost = false;
+		for (TMap<int32, TPair<FName, double>>::TIterator It(DungeonBossLost); It; ++It)
+		{
+			if (Now - It.Value().Value > 1.0)
+			{
+				It.RemoveCurrent();
+			}
+			else
+			{
+				bJustLost |= It.Value().Key == Boss.Id;
+			}
+		}
+		const double* NextAt = DungeonBossNextAt.Find(Boss.Id);
+		if (bJustLost || (NextAt && Now < *NextAt))
+		{
+			continue;
+		}
+		int32 TypeIndex = INDEX_NONE;
+		const FEvsUnitTypeDef* Type = Master->Get().FindUnitType(Form == 0 ? Boss.Unit : Boss.NextUnits[Form - 1], &TypeIndex);
+		if (!Type)
+		{
+			continue;	// 読み込みの検査で断っているので、ふつうは来ない
+		}
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, FindBehaviorIndex(Type->Behavior));
+		Params.Team = EEvsTeam::Enemy;
+		EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);
+		Params.Location = FVector(Spot.CenterM.X * 100.0, Spot.CenterM.Y * 100.0, 0.0);
+		if (Ground && Ground->HasTerrain())
+		{
+			Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
+		}
+		Unit = Units->SpawnUnit(Params);
+		if (Unit == 0)
+		{
+			continue;
+		}
+		if (Type->DamageTakenScale != 1.f)
+		{
+			Units->SetUnitDamageTakenScale(Unit, Type->DamageTakenScale);
+		}
+		Units->SetUnitSealTraits(Unit, Type->Unkillable, Type->StatusImmune, Type->ChargeSec, Type->HitMaxHpRatio);
+		DungeonBossForm.Add(Boss.Id, Form);
+		DungeonBossNextAt.Remove(Boss.Id);
+		UE_LOG(LogEvsGame, Display, TEXT("ダンジョンのボス %s（%s・姿 %d）を出しました（%.1f, %.1f）"), *Boss.Id.ToString(), *Type->Name, Form + 1, Spot.CenterM.X, Spot.CenterM.Y);
+	}
+}
+
+void AEvsGameMode::UpdateDungeonFoes()
+{
+	UWorld* World = GetWorld();
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Progress || !Master || !Units || DungeonFoeSpots.Num() == 0)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+	for (const EvsDungeonFoe::FFoeSpot& Spot : DungeonFoeSpots)
+	{
+		const FEvsDungeonFoeDef& Foe = Spot.Def;
+		int32& Unit = DungeonFoeUnits.FindOrAdd(Foe.Id);
+		float Hp = 0.f, MaxHp = 0.f;
+		const bool bAlive = Unit != 0 && Units->GetUnitHealth(Unit, Hp, MaxHp);
+		if (Progress->HasFlag(EvsDungeonFoe::DownFlag(Foe.Id)))
+		{
+			if (bAlive)
+			{
+				Units->DespawnUnit(Unit);
+			}
+			Unit = 0;
+			continue;
+		}
+		if (bAlive)
+		{
+			continue;
+		}
+		// 消えたばかりなら、倒れた知らせ（HandleUnitDied）を 1 秒待つ（ボスと同じ）。
+		if (Unit != 0)
+		{
+			DungeonFoeLost.Add(Unit, TPair<FName, double>(Foe.Id, Now));
+			Unit = 0;
+		}
+		bool bJustLost = false;
+		for (TMap<int32, TPair<FName, double>>::TIterator It(DungeonFoeLost); It; ++It)
+		{
+			if (Now - It.Value().Value > 1.0)
+			{
+				It.RemoveCurrent();
+			}
+			else
+			{
+				bJustLost |= It.Value().Key == Foe.Id;
+			}
+		}
+		int32 TypeIndex = INDEX_NONE;
+		const FEvsUnitTypeDef* Type = bJustLost ? nullptr : Master->Get().FindUnitType(Foe.Unit, &TypeIndex);
+		if (!Type)
+		{
+			continue;
+		}
+		FEvsUnitSpawnParams Params = EvsGameplay::MakeSpawnParams(*Type, TypeIndex, 1, FindBehaviorIndex(Type->Behavior));
+		Params.Team = EEvsTeam::Enemy;
+		Params.UnawareAggroCm = Foe.NoticeM * 100.f;	// 種類の気づく距離（Params.AggroCm）は、目を覚ましたあとに使う
+		EvsGameplay::AddSpells(Params, *Type, Master->Get().Spells);
+		Params.Location = FVector(Spot.PosM.X * 100.0, Spot.PosM.Y * 100.0, 0.0);
+		if (Ground && Ground->HasTerrain())
+		{
+			Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
+		}
+		Unit = Units->SpawnUnit(Params);
+		if (Unit == 0)
+		{
+			continue;
+		}
+		if (Type->DamageTakenScale != 1.f)
+		{
+			Units->SetUnitDamageTakenScale(Unit, Type->DamageTakenScale);
+		}
+		Units->SetUnitSealTraits(Unit, Type->Unkillable, Type->StatusImmune, Type->ChargeSec, Type->HitMaxHpRatio);
+		UE_LOG(LogEvsGame, Display, TEXT("ダンジョンの強敵 %s（%s）を出しました（%.1f, %.1f）"), *Foe.Id.ToString(), *Type->Name, Spot.PosM.X, Spot.PosM.Y);
+	}
+}
+
+void AEvsGameMode::HandleDungeonFoeDied(int32 UnitId)
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	TPair<FName, double> Lost;
+	FName FoeId;
+	if (DungeonFoeLost.RemoveAndCopyValue(UnitId, Lost))
+	{
+		FoeId = Lost.Key;	// 消えたのを先に見つけていた
+	}
+	else if (const FName* Found = UnitId != 0 ? DungeonFoeUnits.FindKey(UnitId) : nullptr)
+	{
+		FoeId = *Found;
+		DungeonFoeUnits.Add(FoeId, 0);
+	}
+	if (Progress && !FoeId.IsNone())
+	{
+		Progress->SetFlag(EvsDungeonFoe::DownFlag(FoeId));
+	}
+}
+
+void AEvsGameMode::HandleDungeonBossDied(int32 UnitId)
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	TPair<FName, double> Lost;
+	const bool bLost = DungeonBossLost.RemoveAndCopyValue(UnitId, Lost);	// 消えたのを先に見つけていたボス
+	const EvsDungeonBoss::FBossSpot* Spot = DungeonBossSpots.FindByPredicate([&](const EvsDungeonBoss::FBossSpot& S)
+	{
+		return bLost ? S.Def.Id == Lost.Key : UnitId != 0 && DungeonBossUnits.FindRef(S.Def.Id) == UnitId;
+	});
+	if (!Spot || !Progress)
+	{
+		return;
+	}
+	const FEvsDungeonBossDef& Boss = Spot->Def;
+	DungeonBossUnits.Add(Boss.Id, 0);
+	const int32 Form = DungeonBossForm.FindRef(Boss.Id) + 1;	// 1 から
+	const int32 FormCount = 1 + Boss.NextUnits.Num();
+	if (Form < FormCount)
+	{
+		Progress->SetFlag(EvsDungeonBoss::FormFlag(Boss.Flag, Form));
+		DungeonBossNextAt.Add(Boss.Id, GetWorld()->GetTimeSeconds() + EvsDungeonBoss::NextFormDelaySec);
+	}
+	else
+	{
+		Progress->SetFlag(Boss.Flag);
+		// 倒すまで開かない宝箱（DEC-398）が、その場で開けられるようになる。
+		bool bLidMoved = false;
+		for (AEvsChest* Chest : Chests)
+		{
+			if (Chest && Chest->GetOpenFlag() == Boss.Flag)
+			{
+				Chest->RefreshVisual();
+				bLidMoved = true;
+			}
+		}
+		if (UEvsNoticeSubsystem* LidNotice = bLidMoved ? GetGameSubsystem<UEvsNoticeSubsystem>(this) : nullptr)
+		{
+			LidNotice->Post(TEXT("【仮】奥で、宝箱のふたが動いた"));
+		}
+	}
+	UE_LOG(LogEvsGame, Display, TEXT("ダンジョンのボス %s の姿 %d / %d を倒しました"), *Boss.Id.ToString(), Form, FormCount);
+	// 倒すと必ず手に入る品。貴重品は 1 個まで。
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	if (Boss.RewardItem.IsNone() || Form != (Boss.RewardForm == 0 ? FormCount : Boss.RewardForm) || !Inventory || Inventory->GetCount(Boss.RewardItem) > 0 || !Inventory->AddItem(Boss.RewardItem, 1))
+	{
+		return;
+	}
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsItemDef* Item = Master ? Master->Get().FindItem(Boss.RewardItem) : nullptr;
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this); Notice && Item)
+	{
+		Notice->Post(FString::Printf(TEXT("%s を手に入れた"), *Item->Name));
 	}
 }
 
@@ -468,6 +818,19 @@ void AEvsGameMode::ApplyChapterWorldChanges()
 	TArray<FString> All;
 	TSet<FString> Done;
 	EvsChapter::CollectWorldChanges(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, All, Done);
+	// 塞ぐ山は、章の手順でなく表の印で決まる。その世界に無い橋や川の当て直しに待たされないよう、先に当てる。
+	for (const FEvsMountainBreakDef& Break : Master->Get().MountainBreaks.Breaks)
+	{
+		if (Break.World == TerrainWorldId && Break.HasPlace())
+		{
+			const FString Change = TEXT("mountainBreak:") + Break.Id.ToString();
+			All.Insert(Change, 0);
+			if (Progress->HasFlag(Break.Flag))
+			{
+				Done.Add(Change);
+			}
+		}
+	}
 	// 当てた形と違う分だけ当て直す（初めは全部。はじめからで元へ戻す分も）。世界情報がまだ地面の仕組みに登録されていない・その世界に無い
 	// 変化は、当てたことにせず、1 秒おきに当て直す。
 	const double Now = GetWorld()->GetRealTimeSeconds();
@@ -485,9 +848,13 @@ void AEvsGameMode::ApplyChapterWorldChanges()
 		{
 			continue;
 		}
-		const bool bFound = Kind == EvsChapter::EWorldChange::BridgeSpan
-			? EvsStoryWorld::SetBridgeSpanRemoved(GetWorld(), Id, bOn)
-			: EvsStoryWorld::SetRiverRefilled(GetWorld(), Id, bOn);
+		bool bFound = false;
+		switch (Kind)
+		{
+		case EvsChapter::EWorldChange::BridgeSpan: bFound = EvsStoryWorld::SetBridgeSpanRemoved(GetWorld(), Id, bOn); break;
+		case EvsChapter::EWorldChange::RiverRefill: bFound = EvsStoryWorld::SetRiverRefilled(GetWorld(), Id, bOn); break;
+		case EvsChapter::EWorldChange::MountainBreak: bFound = EvsStoryWorld::SetMountainBroken(GetWorld(), Id, bOn); break;
+		}
 		if (bFound)
 		{
 			AppliedWorldChanges.Add(Change, bOn);
@@ -501,6 +868,110 @@ void AEvsGameMode::ApplyChapterWorldChanges()
 	}
 }
 
+ACameraActor* AEvsGameMode::EnsureSceneCamera()
+{
+	if (!SceneCamera)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SceneCamera = GetWorld()->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (SceneCamera)
+		{
+			SceneCamera->GetCameraComponent()->bConstrainAspectRatio = false;
+			SceneCamera->GetCameraComponent()->SetFieldOfView(70.f);
+		}
+	}
+	return SceneCamera;
+}
+
+bool AEvsGameMode::BeginRitual(FName TownId)
+{
+	UWorld* World = GetWorld();
+	UEvsScreenFlowSubsystem* Flow = World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
+	if (!Flow || !Town || bFlying || bRitual)
+	{
+		return false;
+	}
+	if (Flow->GetState().Screen == EEvsScreen::GuildMenu)
+	{
+		Flow->CloseGuildMenu();
+	}
+	if (!Flow->OpenFlight())	// 飛ぶ間と同じ画面：操作を受けず、ゲームは止まる
+	{
+		return false;
+	}
+	bRitual = true;
+	RitualElapsedSec = 0.0;
+	if (AEvsPlayerController* PC = Cast<AEvsPlayerController>(World->GetFirstPlayerController()); PC && EnsureSceneCamera())
+	{
+		const FVector2D PlaceCm = GetLandingM(*Town) * 100.0;
+		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+		const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(PlaceCm.X, PlaceCm.Y) : (PC->GetPawn() ? PC->GetPawn()->GetActorLocation().Z : 0.0);
+		const FVector Target(PlaceCm, GroundCm + 150.0);
+		const FVector Eye = EvsTravel::RitualEyeCm(Target, PC->GetControlRotation().Yaw);
+		SceneCamera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
+		PC->SetViewTargetWithBlend(SceneCamera, 0.f);
+		PC->SetFullTickWhenPaused(true);
+	}
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RestartMusic();
+	}
+	// 儀式の間はゲームを止めるので、止まらない時計で進める。
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaSec)
+	{
+		AdvanceRitual(DeltaSec);
+		return bRitual;
+	}));
+	return true;
+}
+
+void AEvsGameMode::AdvanceRitual(double DeltaSec)
+{
+	if (bRitual)
+	{
+		RitualElapsedSec += FMath::Max(DeltaSec, 0.0);
+		if (RitualElapsedSec >= EvsTravel::RitualSec)
+		{
+			EndRitual();
+		}
+	}
+}
+
+void AEvsGameMode::EndRitual()
+{
+	if (!bRitual)
+	{
+		return;
+	}
+	bRitual = false;
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr)
+	{
+		Flow->CloseFlight();
+	}
+	if (AEvsPlayerController* PC = GetWorld() ? Cast<AEvsPlayerController>(GetWorld()->GetFirstPlayerController()) : nullptr)
+	{
+		PC->SetFullTickWhenPaused(false);
+		if (PC->GetPawn())
+		{
+			PC->SetViewTargetWithBlend(PC->GetPawn(), EvsSceneCamera::BlendSec, VTBlend_Cubic);
+		}
+	}
+}
+
+FVector AEvsGameMode::PickSceneEyeCm(const FVector& Target) const
+{
+	const UWorld* World = GetWorld();
+	return EvsSceneCamera::PickEyeCm(Target, [World, &Target](const FVector& Eye)
+	{
+		// 動かない物だけを見る（主人公・話せる人・仲間は数えない）。見る地点を含む物は、見せたい物そのものなので数えない。
+		TArray<FHitResult> Hits;
+		World->LineTraceMultiByObjectType(Hits, Target, Eye, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(EvsSceneEye), false));
+		return Hits.ContainsByPredicate([](const FHitResult& Hit) { return !Hit.bStartPenetrating; });
+	});
+}
+
 void AEvsGameMode::UpdateSceneCamera()
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -508,6 +979,14 @@ void AEvsGameMode::UpdateSceneCamera()
 	if (!PC || !HeroPawn)
 	{
 		return;
+	}
+	if (bRitual)
+	{
+		return;	// 記録の儀式が、町の広場を見せている
+	}
+	if (CinematicPlayer && Dialogue.IsOpen())
+	{
+		return;	// 台詞の目印で止まった映像の絵を見せている
 	}
 	auto ReturnToHero = [this, PC, HeroPawn]()
 	{
@@ -577,26 +1056,15 @@ void AEvsGameMode::UpdateSceneCamera()
 		ReturnToHero();
 		return;
 	}
-	if (!SceneCamera)
-	{
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		SceneCamera = GetWorld()->SpawnActor<ACameraActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-		if (SceneCamera)
-		{
-			SceneCamera->GetCameraComponent()->bConstrainAspectRatio = false;
-			SceneCamera->GetCameraComponent()->SetFieldOfView(70.f);
-		}
-	}
-	if (!SceneCamera)
+	if (!EnsureSceneCamera())
 	{
 		return;
 	}
-	// 地点を、南東の斜め上から見下ろす【仮】。地面の高さは歩く面の表から。
+	// 地点を、南東の斜め上から見下ろす【仮】。物で隠れるときは真上寄りに上げる。地面の高さは歩く面の表から。
 	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
 	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(TargetM.X * 100.0, TargetM.Y * 100.0) : HeroPawn->GetActorLocation().Z;
 	const FVector Target(TargetM.X * 100.0, TargetM.Y * 100.0, GroundCm + 150.0);
-	const FVector Eye = Target + EvsSceneCamera::OffsetCm;
+	const FVector Eye = PickSceneEyeCm(Target);
 	SceneCamera->SetActorLocationAndRotation(Eye, (Target - Eye).Rotation());
 	PC->SetViewTargetWithBlend(SceneCamera, EvsSceneCamera::BlendSec, VTBlend_Cubic);
 	bSceneCameraAway = true;

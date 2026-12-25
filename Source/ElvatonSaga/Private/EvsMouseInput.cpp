@@ -1,4 +1,5 @@
 #include "EvsMouseInput.h"
+#include "EvsGameTypes.h"
 
 namespace EvsMouseInput
 {
@@ -118,6 +119,17 @@ namespace EvsMouseInput
 		{
 			InOutSelected.AddUnique(Id);
 		}
+	}
+
+	void DropUnavailable(TArray<int32>& InOutPersons, const FEvsPartyRoster& Roster)
+	{
+		InOutPersons.RemoveAll([&Roster](int32 PersonId)
+		{
+			return !Roster.Members.ContainsByPredicate([PersonId](const FEvsPartyMember& Member)
+			{
+				return Member.PersonId == PersonId && Member.State == EEvsMemberState::Active;
+			});
+		});
 	}
 
 	EAllyClick ResolveAllyClick(FAllyClickMemo& Memo, const TArray<int32>& Selected, int32 PersonId, const FVector2D& At, double NowSec, bool bShift)

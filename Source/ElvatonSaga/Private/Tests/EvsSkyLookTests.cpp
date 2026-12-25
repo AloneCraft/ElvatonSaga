@@ -6,6 +6,8 @@
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsGameRules.h"
+#include "EvsGameFramework.h"
+#include "EvsUnitSubsystem.h"
 #include "EvsSkyLook.h"
 #include "EvsWorldTimeSubsystem.h"
 
@@ -23,6 +25,13 @@ bool FEvsSkyLookRulesTest::RunTest(const FString& Parameters)
 	using namespace EvsSkyLook;
 	const FLook Noon = Compute(12.0, EEvsWeather::Clear);
 	const FLook Midnight = Compute(0.0, EEvsWeather::Clear);
+
+	// 屋根の下では雨粒を出さない（DEC-346(10)）。
+	TestEqual(TEXT("屋根の下は 0"), RainDropCountUnder(1.0, true), 0);
+	for (const double Amount : { 0.0, 0.3, 1.0 })
+	{
+		TestEqual(TEXT("屋根の外は、雨の量のとおり"), RainDropCountUnder(Amount, false), RainDropCount(Amount));
+	}
 
 	// (a) 昼は夜より明るい。
 	TestTrue(TEXT("昼は夜より明るい"), Brightness(Noon) > Brightness(Midnight) * 2.0);
@@ -139,6 +148,26 @@ bool FEvsSkyLookLoopTest::RunTest(const FString& Parameters)
 		}
 		TestFalse(TEXT("数秒たてば移り変わりは終わる"), Time->IsWeatherTransitioning());
 		TestEqual(TEXT("雨では雨粒が最大数降る"), Time->GetActiveRainDrops(), EvsSkyLook::MaxRainDrops);
+		// 屋根の下（建物・ダンジョンの中）では止み、出るとまた降る。空の見た目は変えない（DEC-346(10)）。
+		Time->SetUnderRoofOverride(true);
+		for (int32 Frame = 0; Frame < 3; ++Frame) { Wrapper.TickTestWorld(0.1f); }
+		TestEqual(TEXT("屋根の下では雨粒が 0"), Time->GetActiveRainDrops(), 0);
+		TestEqual(TEXT("天候は雨のまま"), Time->GetEffectiveWeather(), EEvsWeather::Rain);
+		Time->SetUnderRoofOverride(TOptional<bool>());
+		if (AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>())
+		{
+			EvsTravel::FDungeonSite Site;
+			Site.Id = TEXT("roof_test");
+			Site.HalfSizeM = FVector2D(20.0, 20.0);
+			const FVector Leader = World->GetSubsystem<UEvsUnitSubsystem>()->GetLeaderLocation();
+			Site.Center = FVector2D(Leader.X * 0.01, Leader.Y * 0.01);
+			GameMode->SetTravelDungeons({ Site });
+			for (int32 Frame = 0; Frame < 3; ++Frame) { Wrapper.TickTestWorld(0.1f); }
+			TestTrue(TEXT("ダンジョンの中は屋根の下"), Time->IsUnderRoof() && Time->GetActiveRainDrops() == 0);
+			GameMode->SetTravelDungeons({});
+		}
+		for (int32 Frame = 0; Frame < 3; ++Frame) { Wrapper.TickTestWorld(0.1f); }
+		TestEqual(TEXT("外へ出ると、また降る"), Time->GetActiveRainDrops(), EvsSkyLook::MaxRainDrops);
 		TestTrue(TEXT("雨では太陽の通りが雨の値"), FMath::IsNearlyEqual(Time->GetCurrentWeatherParams().SunScale, EvsSkyLook::ParamsFor(EEvsWeather::Rain).SunScale, 1e-6));
 
 		Time->FixWeather(EEvsWeather::Clear);

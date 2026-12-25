@@ -55,6 +55,17 @@ struct ELVATONSAGA_API FEvsItemDef
 	UPROPERTY() float EvilMultiplier = 1.f;	// たま：邪悪の印のある敵への被害の倍率（ボアのたね 3。1 ならふつう。DEC-229）
 	UPROPERTY() float CharmDamage = 0.f;	// まもりふだ：戦闘のコマンド「たから」で使う大技の被害（【仮】。守りを引かない固定の被害。0 なら大技を持たない。DEC-229 の (14)）
 	UPROPERTY() float CharmRadiusM = 0.f;	// まもりふだ：大技が届く、主人公の周りの半径（m。【仮】）
+	UPROPERTY() bool CharmDaily = false;	// 星のまもりふだ：使っても無くならず、ゲームの中の 1 日に 1 回だけ使える（DEC-412(4)）
+	UPROPERTY() bool KeepWhenOpening = false;	// 貴重品：鍵穴の扉を開けても減らない（あんこくのしょ。DEC-371(4)）。ほかの鍵は 1 つ減る
+	// 防具：付けている人が受ける火・氷・水の被害の倍率（ウロコのよろい 0.75。1 ならふつう。DEC-417(3)・418）。
+	UPROPERTY() float FireTakenScale = 1.f;
+	UPROPERTY() float IceTakenScale = 1.f;
+	UPROPERTY() float WaterTakenScale = 1.f;
+	UPROPERTY() float AquaticMultiplier = 1.f;	// 武器：水の魔物への近接と体当たりの被害の倍率（トライデント 1.5。DEC-417(2)）
+	// しおかぜのふえ：効く秒数（0 なら笛ではない）、海からの距離の上限（m）、敵の気づく距離の倍率（DEC-417(1)。値は【仮】）。
+	UPROPERTY() float SeaQuietSec = 0.f;
+	UPROPERTY() float SeaQuietRangeM = 0.f;
+	UPROPERTY() float SeaQuietNoticeScale = 1.f;
 	UPROPERTY() float AgilityBonus = 0.f;	// 装備品：付けると足される速さ（すばやさ。DEC-213）
 	UPROPERTY() bool GazeProof = false;	// 防具：付けている人にデスゲイズの即死の目が効かない（せいなるマント。確率ではなく必ず防ぐ。分裂した目の弾は防がない）
 	UPROPERTY() int32 Price = 0;
@@ -79,7 +90,7 @@ USTRUCT()
 struct ELVATONSAGA_API FEvsTalkSpecial
 {
 	GENERATED_BODY()
-	UPROPERTY() FString Speaker;	// 決まった敵の表示名（話す相手の名前と同じなら、この台詞を出す。DEC-230）。「親の仇」は役名で、どの敵とも結び付けない
+	UPROPERTY() FString Speaker;	// 決まった敵の表示名（話す相手の名前と同じなら、この台詞を出す。DEC-230）。原作の「親の仇」の台詞は、ザルマに結び付ける（DEC-347）
 	UPROPERTY() FString Line;
 };
 
@@ -154,6 +165,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float HealCooldownSec = 3.f;	// 回復の待ち時間（DEC-105）
 	UPROPERTY() float ResistFire = 1.f;		// 火の被害の倍率（耐性。仮の値）
 	UPROPERTY() float ResistIce = 1.f;		// 氷の被害の倍率（耐性。仮の値）
+	UPROPERTY() float ResistMagic = 1.f;	// 魔法の被害の倍率（属性の倍率と両方かかる。いまは全員 1。DEC-379(6)(7)）
 	// 魔法（仕様書 07.04、DEC-104・105）。SpellPower が 0 なら魔法を使わない。値は仮。
 	UPROPERTY() float SpellPower = 0.f;
 	UPROPERTY() float SpellRadiusM = 3.f;
@@ -181,6 +193,8 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float HitMaxHpRatio = 0.f;		// 1 撃の被害を、受けた者の最大体力の割合で出す（0 ならふつうの式。手順 3）
 	UPROPERTY() bool DeathGaze = false;	// 即死の目（デスアイ。目が光って 2 秒後に、正面 10m の相手が即死する。説明書の伝承 0 章の (2)）
 	UPROPERTY() bool ParticleBeam = false;	// 荷電粒子砲（エレメンタルだけ。溜めのあと、正面へ貫く光線を撃つ。DEC-421）
+	UPROPERTY() bool Aquatic = false;	// 水の魔物の印（トライデントが強く効く。DEC-417(2)。取り込みの台本 Tools/import_monsters.py にも同じ一覧がある）
+	UPROPERTY() bool Boss = false;		// ボスの印（しおかぜのふえが効かない。DEC-417(1)）
 	UPROPERTY() bool Evil = false;		// 邪悪の印（魔のものとゾーンの手下のボス。ボアのたねが強く効く。DEC-229・230）
 	// 説明書にある敵の性質（仕様書 05.07.04、説明書の伝承 0 章の (13)。値は【仮】。既定の値はふつうの人物）。
 	UPROPERTY() float WalkSpeedScale = 1.f;		// 歩く速さの倍率（ラドック 1.4・モルタロ 0.7）
@@ -198,7 +212,9 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float EyeShotDamageScale = 1.f;	// 目の弾の攻撃力の倍率（体当たりの攻撃力に掛ける。デスアイ 0.5【仮】）
 	UPROPERTY() int32 PackMin = 0;				// 群れで出す数の下限（イルガルーン 8）
 	UPROPERTY() int32 PackMax = 0;				// 群れで出す数の上限（0 なら群れでない。イルガルーン 12）
-	UPROPERTY() float SpellStartM = 0.f;		// 魔法を唱え始める距離（0 なら制限なし。フレイア 6m）
+	UPROPERTY() float SpellStartM = 0.f;		// 魔法を唱え始める距離（0 なら制限なし。フレイヤ 6m）
+	UPROPERTY() float SpellAttack = 0.f;		// 魔法だけに使う強さ（0 なら attack を使う。アグーラ。DEC-442）
+	UPROPERTY() float SpellIntervalSec = 0.f;	// 魔法を撃つ間隔（0 なら spells.json の待ち時間を使う。アグーラ。DEC-442）
 	UPROPERTY() int32 BookNo = 0;		// 図鑑の番号
 	// 仮の見た目（DEC-178）。VisualShape が空なら、陣営の円柱やマネキンで描く。Cube・Sphere・Cylinder・Cone。
 	UPROPERTY() FString VisualShape;
@@ -230,6 +246,8 @@ struct ELVATONSAGA_API FEvsPersonDef
 	UPROPERTY() int32 Level = 0;
 	// 始めから仲間か。false の人は、雇い場で雇うと仲間になる（仕様書 12.05）。
 	UPROPERTY() bool InitiallyJoined = true;
+	// 酒場の窓に出す、雇う前の台詞（DEC-415）。空なら出さない。
+	UPROPERTY() FString HireLine;
 	// 傭兵の値段は人ごとには持たない。雇うときに値段の段（FEvsMercRankDef の HirePrice）を選ぶ（原作どおり）。
 	// 初期装備（DEC-220）。名簿に加えたとき、この品を付けた状態にする。空なら何も付けない。
 	UPROPERTY() FName Weapon;
@@ -354,7 +372,7 @@ struct ELVATONSAGA_API FEvsChestEntry
 	UPROPERTY() int32 Count = 1;
 };
 
-// 宝箱（仕様書 11.06、DEC-246）。中身は決まった品だけで、くじは使わない。鍵は無く、調べれば開く。
+// 宝箱（仕様書 11.06、DEC-246）。中身は決まった品だけで、くじは使わない。鍵は無く、調べれば開く。ただし、ボスを倒すまで開かない箱がある（DEC-398）。
 // 中身は items（何行でもよい）か、1 行だけなら item と count で書く。items があれば item と count は使わない。
 // Id はワールドの中で変えない名前で、開けた記録（進行の印）はこの名前で持つ。
 USTRUCT()
@@ -367,6 +385,7 @@ struct ELVATONSAGA_API FEvsChestDef
 	UPROPERTY() FName Item;
 	UPROPERTY() int32 Count = 1;
 	UPROPERTY() TArray<FEvsChestEntry> Items;
+	UPROPERTY() FName OpenFlag;	// この印が立つまで開かない（DEC-398）。空なら初めから開く
 };
 
 // 町の施設（仕様書 12.02 店・12.04 宿・12.05 雇用）。【暫定】形だけ：近づいて調べると、決まった1つの操作をする。
@@ -380,6 +399,9 @@ enum class EEvsServiceKind : uint8
 	SoulVault,	// たましいのほかんじょ：記録する（原作どおり。手で記録できるのはこことギルドだけ。DEC-186）
 	Spring,		// いずみ：触れると同行中の全員の体力が全快する。毒と MP は戻らない（DEC-229 の (11)）
 	CharmPriest,	// 札の神官：まもりふだを持っていなければ 1 枚くれる。何度でも（原作のラムルーン神殿のカロン。DEC-298）
+	Fortune,	// 酒場の占い師：お金を払うと、次の手順の目的と行き先の町を教える（DEC-347(14)・371(2)）
+	Pier,		// 桟橋：せいなるふねを持っていれば、桟橋のある別の町へ一行で移る（DEC-372(3)・376(5)(6)）
+	TavernHire,	// 酒場で傭兵を雇う（DEC-415）
 };
 
 USTRUCT()
@@ -392,8 +414,11 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() EEvsServiceKind Kind = EEvsServiceKind::Shop;
 	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
 	UPROPERTY() TArray<FName> Items;	// 店：売る物の並び
+	// 店：この印が立つと、並びの後ろに足す品（DEC-397(4)）。印が空なら無し。
+	UPROPERTY() FName AfterFlag;
+	UPROPERTY() TArray<FName> AfterItems;
 	UPROPERTY() int32 Price = 0;		// 宿：泊まる値段。ギルド：1 人を生き返らせる値段
-	UPROPERTY() TArray<int32> People;	// 雇い場：雇える人の並び（人物ID）
+	UPROPERTY() TArray<int32> People;	// 雇い場・酒場：雇える人の並び（人物ID）
 	// 魂の保管所：この保管所がある町の ID（世界の町の ID）。空なら、保管所の位置を含む町。どちらも町でなければ、町は登録できない（DEC-214）。
 	UPROPERTY() FName Town;
 	// 真なら、Location を「始めの町の広場の中心からのずれ（m）」として置く（世界のレベルに始めの町があるとき。無ければ、ふだんどおり場面の基準から）。
@@ -420,8 +445,10 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	// 章の間だけいる人（DEC-320）：from の条件（chapter:<章>.<番号>。DEC-324 から物語の印 story.<印> も）が真になると現れ、until の条件が真になると消える。空なら制限なし。
 	UPROPERTY() FString From;
 	UPROPERTY() FString Until;
-	// 見た目（DEC-321・323）：空なら人。"pin" は木組みの留め具（茶色の杭）、"well" は共同井戸（石の縁と、星の点のある水面）。"spot" は何も出さず、レベルの美術にある物を調べる場所にする。話しかけると「調べる」。
+	// 見た目（DEC-321・323）：空なら人。"pin" は木組みの留め具（茶色の杭）、"well" は共同井戸（石の縁と、星の点のある水面）。"brazier"・"brazierlit" は石の火皿（火なし・火あり）。"spot" は何も出さず、レベルの美術にある物を調べる場所にする。話しかけると「調べる」。
+	// "ferryboat" は地面に置いた渡し舟、"ferryboatfloat" は町を通る川に浮いた渡し舟（DEC-409）。
 	UPROPERTY() FName Look;
+	UPROPERTY() float YawDeg = 0.f;	// 置く向き（度）
 	// 世界のダンジョン（キー）の中に立つ（DEC-324）。spot は "entrance"（入口のマス）・"mid"（入口と奥の中ほどの部屋）・"far"（いちばん奥の部屋）。
 	// location はその点からのずれ（m）。そのダンジョンが無い世界では出さない。town とは一緒に書かない。
 	UPROPERTY() FString Dungeon;
@@ -590,6 +617,16 @@ struct ELVATONSAGA_API FEvsSettings
 };
 
 // 保存データ（Saved/SaveGames/<枠>.json）。
+// 紙の地図に書いた丸 1 つ（DEC-205・374(5)）。世界の位置に付くので、地図の絵を焼き直しても同じ場所に残る。
+USTRUCT()
+struct ELVATONSAGA_API FEvsPaperMark
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FVector2D At = FVector2D::ZeroVector;	// 世界の位置（m）
+	UPROPERTY() FString Note;							// ひとこと（空でもよい）
+};
+
 USTRUCT()
 struct ELVATONSAGA_API FEvsSaveData
 {
@@ -613,4 +650,8 @@ struct ELVATONSAGA_API FEvsSaveData
 	// 物語の章といまの手順（0 から。DEC-318）。古い保存に無ければ、第 1 章の最初の手順（保存の形の版は上げない）。
 	UPROPERTY() FName ChapterId = FName(TEXT("ch01"));
 	UPROPERTY() int32 ChapterStep = 0;
+	// 章の手順の並びの版。古い保存に無ければ 0 で、読むときに番号を読みかえる（EvsSave::MigrateStory）。
+	UPROPERTY() int32 StoryRevision = 0;
+	// 紙の地図の丸（DEC-205）。古い保存に無ければ 0 個。
+	UPROPERTY() TArray<FEvsPaperMark> PaperMarks;
 };

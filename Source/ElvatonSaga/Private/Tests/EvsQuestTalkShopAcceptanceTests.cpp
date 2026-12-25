@@ -13,11 +13,19 @@
 #include "JsonObjectConverter.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
+#include "EngineUtils.h"
 #include "EvsGameRules.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "LevelSequence.h"
+#include "LevelSequenceActor.h"
+#include "LevelSequencePlayer.h"
+#include "MovieScene.h"
+#include "MovieSceneMarkedFrame.h"
+#include "MovieSceneObjectBindingID.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -445,15 +453,54 @@ bool FEvsQtsQuestRewardRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("未発生は一覧に出さない（空の文）"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")).IsEmpty());
 	Progress.State = EEvsQuestState::Active;
 	Progress.Count = 3;
-	TestEqual(TEXT("倒す：進行中は数を出す"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  3 / 10")));
+	TestEqual(TEXT("倒す：進行中は、頭に状態、後ろに数"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("進行中  魔物退治  3 / 10")));
 	FEvsQuestDef Reach = Hunt;
 	Reach.Kind = EEvsQuestKind::Reach;
-	TestEqual(TEXT("たどり着く：進行中は「進行中」"), EvsQuest::ProgressLine(Reach, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  進行中")));
+	TestEqual(TEXT("たどり着く：数は出さない"), EvsQuest::ProgressLine(Reach, Progress, TEXT("依頼人")), FString(TEXT("進行中  魔物退治")));
 	Progress.State = EEvsQuestState::Completed;
-	TestEqual(TEXT("報告待ちは依頼人の名前を添える"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  報告待ち（依頼人 へ）")));
-	TestEqual(TEXT("依頼人の名前が分からなければ添えない"), EvsQuest::ProgressLine(Hunt, Progress, FString()), FString(TEXT("クエスト：魔物退治  報告待ち")));
+	TestEqual(TEXT("報告待ちは依頼人の名前を添える"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("報告待ち  魔物退治  （依頼人 へ）")));
+	TestEqual(TEXT("依頼人の名前が分からなければ添えない"), EvsQuest::ProgressLine(Hunt, Progress, FString()), FString(TEXT("報告待ち  魔物退治")));
 	Progress.State = EEvsQuestState::Rewarded;
-	TestEqual(TEXT("報酬を受け取ったら達成"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("クエスト：魔物退治  達成")));
+	TestEqual(TEXT("報酬を受け取ったら達成"), EvsQuest::ProgressLine(Hunt, Progress, TEXT("依頼人")), FString(TEXT("達成  魔物退治")));
+	return true;
+}
+
+// 14.11.01（DEC-345）：一覧は 報告待ち → 進行中 → 達成 の順。同じ状態の中は受けた順で、記録の並びは変えない（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsDisplayOrderTest, "Evs.Game.Quest.Acceptance.DisplayOrder", QtsFlags)
+bool FEvsQtsDisplayOrderTest::RunTest(const FString& Parameters)
+{
+	auto Ids = [](const FEvsQuestLog& Log)
+	{
+		FString Text;
+		for (const FEvsQuestProgress* Progress : EvsQuest::DisplayOrder(Log))
+		{
+			Text += Progress->Id.ToString() + TEXT(" ");
+		}
+		return Text.TrimEnd();
+	};
+	FEvsQuestLog Log;
+	TestEqual(TEXT("何も受けていなければ、空"), Ids(Log), FString());
+	auto Add = [&Log](const TCHAR* Id, EEvsQuestState State)
+	{
+		FEvsQuestProgress Progress;
+		Progress.Id = Id;
+		Progress.State = State;
+		Log.Quests.Add(Progress);
+	};
+	Add(TEXT("done_z"), EEvsQuestState::Rewarded);
+	Add(TEXT("going_z"), EEvsQuestState::Active);
+	Add(TEXT("none"), EEvsQuestState::Inactive);
+	Add(TEXT("wait_z"), EEvsQuestState::Completed);
+	Add(TEXT("done_a"), EEvsQuestState::Rewarded);
+	Add(TEXT("going_a"), EEvsQuestState::Active);
+	Add(TEXT("wait_a"), EEvsQuestState::Completed);
+	TestEqual(TEXT("報告待ち → 進行中 → 達成。同じ状態は受けた順。未発生は出さない"), Ids(Log), FString(TEXT("wait_z wait_a going_z going_a done_z done_a")));
+	TestTrue(TEXT("記録の並びは変わらない"), Log.Quests.Num() == 7 && Log.Quests[0].Id == FName(TEXT("done_z")) && Log.Quests[6].Id == FName(TEXT("wait_a")));
+	if (FEvsQuestProgress* Going = EvsQuest::Find(Log, TEXT("going_a")))
+	{
+		Going->State = EEvsQuestState::Completed;
+	}
+	TestEqual(TEXT("目標に届くと、報告待ちの並びへ移る"), Ids(Log), FString(TEXT("wait_z going_a wait_a going_z done_z done_a")));
 	return true;
 }
 
@@ -633,7 +680,7 @@ bool FEvsQtsQuestLoopTest::RunTest(const FString& Parameters)
 	// 一覧の 1 行（14.11）：状態と数が、判定の結果と同じ。
 	{
 		const FEvsQuestProgress* P = EvsQuest::Find(Rig.Quest->GetLog(), Hunt->Id);
-		TestEqual(TEXT("一覧の行は進行中の数を出す"), P ? EvsQuest::ProgressLine(*Hunt, *P, TEXT("仮の村人")) : FString(), FString::Printf(TEXT("クエスト：%s  9 / %d"), *Hunt->Title, Hunt->TargetCount));
+		TestEqual(TEXT("一覧の行は進行中の数を出す"), P ? EvsQuest::ProgressLine(*Hunt, *P, TEXT("仮の村人")) : FString(), FString::Printf(TEXT("進行中  %s  9 / %d"), *Hunt->Title, Hunt->TargetCount));
 	}
 	Rig.KillMany(TEXT("mon_001"), 1);
 	TestEqual(TEXT("10 体で報告待ち"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Completed);
@@ -1042,18 +1089,28 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	// 物語の進み具合：初めて話した人ごとに 1 つだけ進む。同じ人と何度話しても増えない。はじめからで戻る。
 	Rig.GameMode->ResetForNewGame();
 	int32 Expected = 0;
+	// 品を渡すか受け取るまで立たない印（条件 item:・room: の中だけにある印。ローラのひ・ゆうしゃのしるし・ペンダント・船乗りのお礼など）は、話すだけのこの試験では数えない。
+	TFunction<bool(const TArray<FEvsEventCommand>&)> HasTalkFlag;
+	HasTalkFlag = [&HasTalkFlag](const TArray<FEvsEventCommand>& Block) -> bool
+	{
+		for (const FEvsEventCommand& C : Block)
+		{
+			const bool bNeedsItem = C.Kind == EEvsEventCommand::If && (C.Cond.StartsWith(TEXT("item:")) || C.Cond.StartsWith(TEXT("room:")));
+			if ((C.Kind == EEvsEventCommand::Flag && C.Name.ToString().StartsWith(TEXT("story."))) || HasTalkFlag(C.Cases) || (!bNeedsItem && HasTalkFlag(C.Then)) || HasTalkFlag(C.Else))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
 	for (const FEvsTalkerDef& Def : Talkers)
 	{
 		if (!Def.Town.IsEmpty() || !Def.Dungeon.IsEmpty())
 		{
 			continue;	// 章の人・ダンジョンの中の人はこの世界にいない（話せない）
 		}
-		TArray<FName> EventFlags;
-		if (const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk")))
-		{
-			EvsEvent::CollectFlags(*Event, EventFlags);
-		}
-		Expected += EventFlags.ContainsByPredicate([](FName F) { return F.ToString().StartsWith(TEXT("story.")); }) ? 1 : 0;
+		const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk"));
+		Expected += Event && HasTalkFlag(Event->Do) ? 1 : 0;
 	}
 	for (int32 Round = 0; Round < 2; ++Round)
 	{
@@ -1436,6 +1493,304 @@ bool FEvsQtsShopRulesTest::RunTest(const FString& Parameters)
 }
 
 // 12.02・12.03・12.05：実際の GameData の店・宿・雇い場の整合（ワールドなし）。
+// 台本の映像（DEC-374(8)・377(7)）：流れる間は待ち、曲を止める。終わると・飛ばすと続きへ進み、曲が戻る。資産が無ければ止まらない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsCinematicTest, "Evs.Game.EventCinematic.Play", QtsFlags)
+bool FEvsQtsCinematicTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	// 試しの映像：中身の無い 0.2 秒のシーケンス（保存しない）。
+	ULevelSequence* Sequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("LS_EvsQtsTest"), RF_Transient);
+	Sequence->Initialize();
+	Sequence->GetMovieScene()->SetPlaybackRange(FFrameNumber(0), (0.2 * Sequence->GetMovieScene()->GetTickResolution()).FloorToFrame().Value);
+	TStrongObjectPtr<ULevelSequence> Keep(Sequence);
+	UEvsAudioSubsystem* Audio = Rig.GameMode->GetGameInstance()->GetSubsystem<UEvsAudioSubsystem>();
+	auto AddEvent = [&](const TCHAR* Who, const FString& Asset)
+	{
+		FEvsEventDef Event;
+		TArray<FEvsEventError> Errors;
+		TestTrue(TEXT("試しの台本を読める"), EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"ev_%s\", \"start\": { \"by\": [\"talk\"], \"who\": \"%s\" }, \"do\": [ { \"say\": \"l1\", \"text\": \"まえ\" },"
+			" { \"playCinematic\": \"%s\" }, { \"say\": \"l2\", \"text\": \"あと\" }, { \"flag\": \"story.%s\" } ] }"), Who, Who, *Asset, Who), *FString::Printf(TEXT("ev_%s.event.json"), Who), Event, Errors));
+		const_cast<FEvsMasterData&>(Rig.Master->Get()).Events.Add(Event);	// この試験の世界だけのデータ
+	};
+	AddEvent(TEXT("qts_movie"), Sequence->GetPathName());
+	AddEvent(TEXT("qts_none"), TEXT("LS_NotThere"));
+	FString Speaker, Line;
+	double Now = FPlatformTime::Seconds();	// 窓を開いた時刻は実の時計なので、それより後から始める
+	auto Send = [&]() { Rig.GameMode->AdvanceDialogue(Now += 100.0); Rig.GameMode->AdvanceDialogue(Now += 100.0); };	// 全部出して、送る
+	auto Shows = [&](const TCHAR* Want) { FString Text; bool bDone = false; return Rig.GameMode->GetDialogueView(Speaker, Text, bDone, Now += 100.0) && Text.Contains(Want); };
+
+	const FName MusicBefore = Audio ? Audio->GetCurrentMusic() : NAME_None;
+	TestTrue(TEXT("台本が始まる"), Rig.GameMode->Talk(TEXT("qts_movie"), Speaker, Line));
+	Rig.GameMode->AdvanceDialogue(Now += 100.0);
+	if (!Rig.GameMode->IsCinematicPlaying()) { Rig.GameMode->AdvanceDialogue(Now += 100.0); }
+	if (TestTrue(TEXT("台詞を送ると映像が始まり、窓は閉じる"), Rig.GameMode->IsCinematicPlaying() && !Rig.GameMode->IsDialogueOpen()))
+	{
+		TestTrue(TEXT("曲は止まる（場面の曲の名前は覚えたまま）"), Audio && Audio->IsMusicSuspended() && !Audio->IsMusicPlaying() && Audio->GetCurrentMusic() == MusicBefore);
+		Rig.GameMode->UpdateCinematic();
+		TestTrue(TEXT("終わるまでは進まない"), Rig.GameMode->IsCinematicPlaying() && !Rig.GameMode->IsDialogueOpen());
+		Rig.GameMode->UpdateStageHold();
+		TestTrue(TEXT("映像の間は、世界の時間を止める"), Rig.Flow->IsHoldingForScene());
+		TestTrue(TEXT("映像の間は、カメラを手で動かせない"), Rig.GameMode->IsCameraLockedByScript());
+		for (int32 Frame = 0; Frame < 60 && Rig.GameMode->IsCinematicPlaying(); ++Frame)
+		{
+			Rig.Wrapper.TickTestWorld(1.f / 30.f);
+			Rig.GameMode->UpdateCinematic();
+		}
+		TestTrue(TEXT("終わると次の台詞が出る"), !Rig.GameMode->IsCinematicPlaying() && Shows(TEXT("あと")));
+		Rig.GameMode->UpdateStageHold();
+		TestTrue(TEXT("映像のあとも、台本が続く間は止めたまま"), Rig.Flow->IsHoldingForScene());
+		TestTrue(TEXT("曲が戻る"), Audio && !Audio->IsMusicSuspended());
+	}
+	Rig.GameMode->CloseDialogue();
+	Rig.GameMode->UpdateStageHold();
+	TestFalse(TEXT("台本が終わると、止めるのをやめる"), Rig.Flow->IsHoldingForScene());
+	TestFalse(TEXT("台本が終わると、カメラを手で動かせる"), Rig.GameMode->IsCameraLockedByScript());
+
+	// 映像の途中で飛ばす。
+	Rig.GameMode->Talk(TEXT("qts_movie"), Speaker, Line);
+	Rig.GameMode->AdvanceDialogue(Now += 100.0);
+	if (!Rig.GameMode->IsCinematicPlaying()) { Rig.GameMode->AdvanceDialogue(Now += 100.0); }
+	TestTrue(TEXT("飛ばすと映像が止まり、台本は最後まで進む"), Rig.GameMode->IsCinematicPlaying() && Rig.GameMode->SkipScript() && !Rig.GameMode->IsCinematicPlaying()
+		&& !Rig.GameMode->IsDialogueOpen() && Rig.Progress->HasFlag(TEXT("story.qts_movie")));
+	TestTrue(TEXT("飛ばしても曲が戻る"), Audio && !Audio->IsMusicSuspended());
+	Rig.GameMode->UpdateCinematic();
+	TestFalse(TEXT("飛ばした後は、何も出ない"), Rig.GameMode->IsDialogueOpen());
+
+	// 資産が無い。
+	Rig.GameMode->Talk(TEXT("qts_none"), Speaker, Line);
+	Rig.GameMode->AdvanceDialogue(Now += 100.0);
+	if (!Shows(TEXT("あと"))) { Rig.GameMode->AdvanceDialogue(Now += 100.0); }
+	TestTrue(TEXT("資産が無ければ、止まらずに次の台詞が出る。曲も止めない"), !Rig.GameMode->IsCinematicPlaying() && Shows(TEXT("あと")) && Audio && !Audio->IsMusicSuspended());
+	Rig.GameMode->CloseDialogue();
+	Rig.Close(*this);
+	return true;
+}
+
+// 台詞の目印と役の当てはめ（DEC-291(7)。手引き 43）：目印で止まって台詞を出し、送ると続きが流れる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsCinematicMarksTest, "Evs.Game.EventCinematic.Marks", QtsFlags)
+bool FEvsQtsCinematicMarksTest::RunTest(const FString& Parameters)
+{
+	using EStep = EvsTalkWindow::EStep;
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	// 試しの映像（保存しない）：1 秒。始まりに m1、0.3 秒に m2 と m3。役は「門衛」だけ。
+	ULevelSequence* Sequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("LS_EvsQtsMarks"), RF_Transient);
+	Sequence->Initialize();
+	TStrongObjectPtr<ULevelSequence> Keep(Sequence);
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	auto TickAt = [MovieScene](double Seconds) { return (Seconds * MovieScene->GetTickResolution()).FloorToFrame(); };
+	MovieScene->SetPlaybackRange(FFrameNumber(0), TickAt(1.0).Value);
+	auto Mark = [&](const TCHAR* Label, double Seconds)
+	{
+		FMovieSceneMarkedFrame Frame(TickAt(Seconds));
+		Frame.Label = Label;
+		MovieScene->AddMarkedFrame(Frame);
+	};
+	Mark(TEXT("line:m2"), 0.3);
+	Mark(TEXT("line:m3"), 0.3);
+	Mark(TEXT("覚え書き"), 0.1);
+	Mark(TEXT("line:m1"), 0.0);
+	const FName Guard(TEXT("門衛"));
+	MovieScene->TagBinding(Guard, UE::MovieScene::FFixedObjectBindingID(MovieScene->AddPossessable(TEXT("Guard"), AEvsTalker::StaticClass()), MovieSceneSequenceID::Root));
+
+	FEvsEventDef Event;
+	TArray<FEvsEventError> Errors;
+	TestTrue(TEXT("試しの台本を読める"), EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"ev_qts_marks\", \"start\": { \"by\": [\"talk\"], \"who\": \"qts_marks\" }, \"do\": [ { \"say\": \"l1\", \"text\": \"まえ\" },"
+		" { \"playCinematic\": \"%s\", \"cast\": [{ \"role\": \"門衛\", \"who\": \"talker_a\" }, { \"role\": \"無い役\", \"who\": \"talker_a\" }],"
+		" \"lines\": [ { \"say\": \"m1\", \"text\": \"一つ目\" }, { \"say\": \"m2\", \"text\": \"二つ目\" }, { \"say\": \"m3\", \"text\": \"三つ目\" } ] },"
+		" { \"say\": \"l2\", \"text\": \"あと\" }, { \"flag\": \"story.qts_marks\" } ] }"), *Sequence->GetPathName()), TEXT("ev_qts_marks.event.json"), Event, Errors));
+	const_cast<FEvsMasterData&>(Rig.Master->Get()).Events.Add(Event);	// この試験の世界だけのデータ
+	UEvsAudioSubsystem* Audio = Rig.GameMode->GetGameInstance()->GetSubsystem<UEvsAudioSubsystem>();
+	FString Speaker, Line;
+	double Now = FPlatformTime::Seconds();
+	auto Send = [&]()	// 窓の文を全部出して、1 回だけ送る
+	{
+		EStep Step = Rig.GameMode->AdvanceDialogue(Now += 100.0);
+		return Step == EStep::ShowAll ? Rig.GameMode->AdvanceDialogue(Now += 100.0) : Step;
+	};
+	auto Shows = [&](const TCHAR* Want) { FString Text; bool bDone = false; return Rig.GameMode->GetDialogueView(Speaker, Text, bDone, Now += 100.0) && Text.Contains(Want); };
+	auto Player = [&]() -> ULevelSequencePlayer*	// いま流れているか、止まっている映像
+	{
+		for (TActorIterator<ALevelSequenceActor> It(Rig.World); It; ++It)
+		{
+			ULevelSequencePlayer* Found = It->GetSequencePlayer();
+			if (Found && Found->GetSequence() == Sequence && (Found->IsPlaying() || Found->IsPaused()))
+			{
+				return Found;
+			}
+		}
+		return nullptr;
+	};
+	auto Begin = [&]()	// 1 つ目の台詞が出る所まで
+	{
+		Rig.GameMode->UpdateStageHold();	// 前の台本が終わったので、止めるのをやめる
+		Rig.Progress->SetFlags({});
+		Rig.GameMode->Talk(TEXT("qts_marks"), Speaker, Line);
+		Send();
+		Rig.GameMode->UpdateCinematic();
+		return Rig.GameMode->IsCinematicPlaying() && Shows(TEXT("一つ目"));
+	};
+	auto RunUntil = [&](TFunctionRef<bool()> Done)
+	{
+		for (int32 Frame = 0; Frame < 120 && !Done(); ++Frame)
+		{
+			Rig.Wrapper.TickTestWorld(1.f / 30.f);
+			Rig.GameMode->UpdateCinematic();
+		}
+		return Done();
+	};
+
+	if (TestTrue(TEXT("始まりの目印なら、映像の始めで台詞が出る"), Begin()))
+	{
+		AEvsTalker* Villager = Rig.GameMode->FindTalker(TEXT("talker_a"));
+		const FMovieSceneObjectBindingIDs* Tagged = MovieScene->AllTaggedBindings().Find(Guard);
+		ULevelSequencePlayer* Movie = Player();
+		if (TestTrue(TEXT("映像は止まっていて、役と村人がいる"), Movie && Movie->IsPaused() && Villager && Tagged && Tagged->IDs.Num() == 1))
+		{
+			const TArray<UObject*> Bound = Movie->GetBoundObjects(Tagged->IDs[0]);
+			TestTrue(TEXT("役「門衛」は村人になる"), Bound.Num() == 1 && Bound[0] == Villager);
+		}
+		TestTrue(TEXT("台詞の間も曲は止めたまま"), Audio && Audio->IsMusicSuspended());
+		Rig.GameMode->UpdateStageHold();
+		TestTrue(TEXT("台詞の間も世界の時間は止めたまま"), Rig.Flow->IsHoldingForScene());
+		Rig.GameMode->UpdateDialogue(FVector(9.0e6, 9.0e6, 0.0), FVector2D::ZeroVector);
+		TestTrue(TEXT("映像の途中の台詞は、離れても閉じない"), Rig.GameMode->IsDialogueOpen());
+		RunUntil([]() { return false; });
+		TestTrue(TEXT("送るまでは、何コマたっても進まない"), Rig.GameMode->IsCinematicPlaying() && Shows(TEXT("一つ目")));
+
+		TestTrue(TEXT("送ると窓が閉じ、続きが流れる"), Send() == EStep::Closed && !Rig.GameMode->IsDialogueOpen() && Rig.GameMode->IsCinematicPlaying() && Player() && Player()->IsPlaying());
+		TestTrue(TEXT("次の目印で、次の台詞が出る"), RunUntil([&]() { return Rig.GameMode->IsDialogueOpen(); }) && Shows(TEXT("二つ目")));
+		Movie = Player();
+		TestTrue(TEXT("止まったのは目印の時刻"), Movie && Movie->IsPaused() && FMath::IsNearlyEqual(Movie->GetCurrentTime().AsSeconds(), 0.3, 0.02));
+		TestTrue(TEXT("同じ時刻の目印は、続けて次の台詞を出す"), Send() == EStep::NextLine && Shows(TEXT("三つ目")));
+		TestTrue(TEXT("最後の台詞を送ると、残りが流れる"), Send() == EStep::Closed && Rig.GameMode->IsCinematicPlaying() && !Rig.GameMode->IsDialogueOpen());
+		TestTrue(TEXT("映像が終わると、映像の次の台詞が出る"), RunUntil([&]() { return !Rig.GameMode->IsCinematicPlaying(); }) && Shows(TEXT("あと")));
+		TestTrue(TEXT("曲が戻る"), Audio && !Audio->IsMusicSuspended());
+		Send();
+		TestTrue(TEXT("台本の残りも行う"), !Rig.GameMode->IsDialogueOpen() && Rig.Progress->HasFlag(TEXT("story.qts_marks")));
+	}
+	Rig.GameMode->CloseDialogue();
+
+	// 目印で止まっている所から飛ばす。
+	if (TestTrue(TEXT("もう一度、始めの台詞から流れる"), Begin()))
+	{
+		TestTrue(TEXT("飛ばすと映像も窓も閉じ、台本は最後まで進む"), Rig.GameMode->SkipScript() && !Rig.GameMode->IsCinematicPlaying() && !Rig.GameMode->IsDialogueOpen()
+			&& Rig.Progress->HasFlag(TEXT("story.qts_marks")) && !Player());
+		TestTrue(TEXT("飛ばしても曲が戻る"), Audio && !Audio->IsMusicSuspended());
+		Rig.GameMode->UpdateCinematic();
+		TestFalse(TEXT("飛ばした後は、残りの台詞が出ない"), Rig.GameMode->IsDialogueOpen());
+	}
+	// 次の目印へ流れている途中で飛ばす：目印の絵で止まらず、最後の絵まで進む（役の人を途中の場所に残さない）。
+	if (TestTrue(TEXT("飛ばした後も、また始めの台詞から流れる"), Begin()))
+	{
+		Send();
+		Rig.Wrapper.TickTestWorld(1.f / 30.f);
+		Rig.GameMode->UpdateCinematic();
+		ULevelSequencePlayer* Movie = Player();
+		if (TestTrue(TEXT("次の目印の手前を流れている"), Movie && Movie->IsPlaying() && Movie->GetCurrentTime().AsSeconds() < 0.3))
+		{
+			double Shown = 0.0;	// 絵にした時刻のうち、いちばん後（秒）
+			const FFrameRate Rate = Movie->GetFrameRate();
+			Movie->OnSequenceUpdated().AddLambda([&Shown, Rate](const UMovieSceneSequencePlayer&, FFrameTime Current, FFrameTime) { Shown = FMath::Max(Shown, Rate.AsSeconds(Current)); });
+			TestTrue(TEXT("流れている途中でも飛ばせる"), Rig.GameMode->SkipScript() && !Rig.GameMode->IsCinematicPlaying() && !Rig.GameMode->IsDialogueOpen()
+				&& Rig.Progress->HasFlag(TEXT("story.qts_marks")) && Audio && !Audio->IsMusicSuspended());
+			Movie->OnSequenceUpdated().Clear();
+			TestTrue(FString::Printf(TEXT("最後の絵まで進む（%.2f 秒）"), Shown), Shown > 0.9);
+		}
+	}
+	// 目印で止まっている所で閉じる。
+	if (TestTrue(TEXT("飛ばした後も、始めから流れる"), Begin()))
+	{
+		Rig.GameMode->CloseDialogue();
+		Rig.GameMode->UpdateCinematic();
+		TestTrue(TEXT("途中で閉じると、残りの命令は行わない"), !Rig.GameMode->IsCinematicPlaying() && !Rig.GameMode->IsDialogueOpen() && !Rig.Progress->HasFlag(TEXT("story.qts_marks")) && Audio && !Audio->IsMusicSuspended());
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+// 演出を飛ばす（DEC-349(12)・370(4)）：カメラを使う台本と、カメラのある章の場面だけ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsSkipScriptTest, "Evs.Game.Talk.Acceptance.SkipScript", QtsFlags)
+bool FEvsQtsSkipScriptTest::RunTest(const FString& Parameters)
+{
+	FQtsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	FString Speaker, Line, Message;
+	const FName Temple(TEXT("story.ch05_temple"));
+	Rig.Progress->SetFlags({});
+	if (TestTrue(TEXT("カメラを使う台本が始まる"), Rig.GameMode->Talk(TEXT("ch05_clerk"), Speaker, Line)))
+	{
+		const int32 History = Rig.GameMode->GetDialogueHistory().Num();
+		TestTrue(TEXT("飛ばせる"), Rig.GameMode->CanSkipScript() && !Rig.Progress->HasFlag(Temple));
+		Rig.GameMode->UpdateStageHold();
+		TestTrue(TEXT("カメラの台本の間は、世界の時間を止める"), Rig.Flow->IsHoldingForScene());
+		TestTrue(TEXT("飛ばすと窓が閉じ、印は立つ"), Rig.GameMode->SkipScript() && !Rig.GameMode->IsDialogueOpen() && Rig.Progress->HasFlag(Temple));
+		Rig.GameMode->UpdateStageHold();
+		TestFalse(TEXT("飛ばすと、止めるのをやめる"), Rig.Flow->IsHoldingForScene());
+		TestEqual(TEXT("見ていない台詞は、読み返しに足さない"), Rig.GameMode->GetDialogueHistory().Num(), History);
+		TestTrue(TEXT("もう一度話しかけられる"), Rig.GameMode->Talk(TEXT("ch05_clerk"), Speaker, Line) && Line.Contains(TEXT("水路図")));
+		Rig.GameMode->CloseDialogue();
+	}
+	if (TestTrue(TEXT("カメラを使わない会話が始まる"), Rig.GameMode->Talk(TEXT("talker_a"), Speaker, Line)))
+	{
+		Rig.GameMode->UpdateStageHold();
+		TestFalse(TEXT("ふつうの会話では、時間を止めない"), Rig.Flow->IsHoldingForScene());
+		TestTrue(TEXT("ふつうの会話は飛ばせず、窓も閉じない"), !Rig.GameMode->CanSkipScript() && !Rig.GameMode->SkipScript() && Rig.GameMode->IsDialogueOpen());
+		TestTrue(TEXT("依頼の画面を閉じる"), Rig.GameMode->DeclineQuestOffer(Message) && Rig.Flow->GetState().Screen == EEvsScreen::Playing);	// 残すと、次の台本が依頼の画面を開けない
+		Rig.GameMode->CloseDialogue();
+	}
+	TestFalse(TEXT("窓が無ければ何もしない"), Rig.GameMode->SkipScript());
+
+	// 依頼を含む台本：返事は必ず待ち、返事のあとは残りを飛ばす。
+	{
+		FEvsEventDef Event;
+		TArray<FEvsEventError> Errors;
+		TestTrue(TEXT("試しの台本を読める"), EvsEvent::Parse(TEXT("{ \"id\": \"ev_qts\", \"start\": { \"by\": [\"talk\"], \"who\": \"qts_giver\" }, \"do\": [ { \"camera\": \"hero\" }, { \"say\": \"l1\", \"text\": \"あ\" },"
+			" { \"offer\": \"q_first_hunt\", \"accepted\": [ { \"say\": \"l2\", \"text\": \"い\" }, { \"flag\": \"story.qts\" } ], \"declined\": [] } ] }"), TEXT("ev_qts.event.json"), Event, Errors));
+		const_cast<FEvsMasterData&>(Rig.Master->Get()).Events.Add(Event);	// この試験の世界だけのデータ
+		Rig.Quest->SetLog(FEvsQuestLog());
+		TestTrue(TEXT("依頼のある台本が始まる"), Rig.GameMode->Talk(TEXT("qts_giver"), Speaker, Line));
+		TestTrue(TEXT("飛ばすと、依頼の画面で止まる"), Rig.GameMode->SkipScript() && Rig.Flow->GetState().Screen == EEvsScreen::QuestOffer && !Rig.Progress->HasFlag(TEXT("story.qts")));
+		const bool bAccepted = Rig.GameMode->AcceptQuestOffer(Message);
+		TestTrue(FString::Printf(TEXT("依頼を受けられる（%s）"), *Message), bAccepted);
+		TestTrue(TEXT("受けると残りが進む"), Rig.Progress->HasFlag(TEXT("story.qts")));
+		TestFalse(TEXT("受けると窓が閉じる"), Rig.GameMode->IsDialogueOpen());
+	}
+
+	// 章の場面。
+	const FEvsChapterDef* Chapter = EvsChapter::Find(Rig.Master->Get().Chapters, TEXT("ch04"));
+	if (TestNotNull(TEXT("第 4 章"), Chapter))
+	{
+		EvsTravel::FTownSite Town;
+		Town.Id = FName(*Chapter->Town);
+		Town.Center = FVector2D(500.0, 500.0);
+		Town.RadiusM = 100.0;
+		Rig.GameMode->SetTravelTowns({ Town });
+		FEvsChapterLineDef Plain;
+		Plain.Who = TEXT("hero");
+		Plain.Text = TEXT("ふつうの行");
+		FEvsChapterLineDef Camera = Plain;
+		Camera.Camera = TEXT("10,10");
+		Rig.GameMode->ShowScene({ Plain, Camera }, Chapter);
+		TestTrue(TEXT("カメラのある場面は飛ばせる"), Rig.GameMode->CanSkipScript() && Rig.GameMode->SkipScript() && !Rig.GameMode->IsDialogueOpen());
+		Rig.GameMode->ShowScene({ Plain, Plain }, Chapter);
+		TestTrue(TEXT("カメラも光る線も無い場面は飛ばせない"), !Rig.GameMode->SkipScript() && Rig.GameMode->IsDialogueOpen());
+		Rig.GameMode->CloseDialogue();
+	}
+	Rig.Close(*this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQtsShopDataTest, "Evs.Game.Shop.Acceptance.Data", QtsFlags)
 bool FEvsQtsShopDataTest::RunTest(const FString& Parameters)
 {
@@ -1471,7 +1826,7 @@ bool FEvsQtsShopDataTest::RunTest(const FString& Parameters)
 			CheapestShopPrice = FMath::Min(CheapestShopPrice, Item->Price);
 			// 買って売り戻すと必ず損をする（お金を増やす往復が無い）。
 			TestTrue(*FString::Printf(TEXT("%s を買って売り戻すと、お金が減る（買値 %d・売値 %d）"), *Item->Name, Item->Price, EvsServices::SellPrice(*Item)), Item->Price > EvsServices::SellPrice(*Item));
-			// けむりだまは、どの店にも並ばない（DEC-231。仮の宝箱に置く）。
+			// けむりだまは、仮の場面のどの店にも並ばない（DEC-231。仮の宝箱に置く。町で売るのはアルデラだけ。DEC-363(3)）。
 			TestTrue(*FString::Printf(TEXT("店 %s にけむりだまは並ばない"), *Service.Id.ToString()), ItemId != FName(TEXT("ball_kemuri")));
 		}
 	}
@@ -1591,6 +1946,17 @@ bool FEvsQtsShopLoopTest::RunTest(const FString& Parameters)
 		Rig.SetInventory(InnFee);
 		Rig.GameMode->UseService(TEXT("inn_a"), Message);
 		TestTrue(TEXT("夜明け前に泊まると、同じ日の朝になる"), Rig.Progress->DayIndex == DayBefore + 1 && Rig.Progress->TimeOfDayHours == EvsWorldTime::MorningHour);
+		// お触れのあとは、宿の主人が声をかける。宿代は同じ（DEC-363）。
+		TestFalse(TEXT("お触れの前は、宿の主人は何も言わない"), Message.Contains(TEXT("お触れ")));
+		const FName Decree(TEXT("story.folk_sinas_decree"));
+		Rig.Progress->SetFlag(Decree);
+		Rig.SetInventory(InnFee - 1);
+		TestFalse(TEXT("お触れのあとも、宿代が 1 足りなければ泊まれない"), Rig.GameMode->UseService(TEXT("inn_a"), Message));
+		TestFalse(TEXT("泊まれなかったときは、声をかけない"), Message.Contains(TEXT("お触れ")));
+		Rig.SetInventory(InnFee);
+		TestTrue(TEXT("お触れのあとに泊まれる"), Rig.GameMode->UseService(TEXT("inn_a"), Message));
+		TestTrue(TEXT("宿の主人が「お触れの若者だね」と言い、宿代は同じ"), Message.Contains(TEXT("お触れの若者だね")) && Rig.Gold() == 0);
+		Rig.Progress->ClearFlag(Decree);
 	}
 
 	// 12.05：雇い場。雇う値段が 1 足りなければ雇えず、名簿もお金も変わらない。ちょうどなら雇えて、名簿とワールドに入る。

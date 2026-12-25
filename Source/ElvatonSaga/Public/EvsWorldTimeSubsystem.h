@@ -39,6 +39,9 @@ public:
 	// 天候の固定（物語や演出が天候を決める。【仮】固定している間は、時刻による自然な変化で上書きしない）。
 	// 固定すると、いまの見た目から 4 秒かけてその天候へ移る。もう固定していれば天候だけを替える。
 	void FixWeather(EEvsWeather Weather);
+	// 主人公が屋根の下（ダンジョンの中か、頭の上に物がある）にいるか。雨粒の出し方だけに使う（DEC-346(10)）。
+	bool IsUnderRoof() const { return bUnderRoof; }
+	void SetUnderRoofOverride(TOptional<bool> Value) { UnderRoofOverride = Value; }	// 試験用
 	// 固定を解く。その時刻の自然な天候へ、同じく 4 秒かけて戻る。固定していなければ何もしない。
 	void ReleaseWeatherFix();
 	bool IsWeatherFixed() const { return FixedWeather.IsSet(); }
@@ -55,6 +58,8 @@ public:
 	// 見た目の状態（試験用）：いま適用している天候の度合い・見た目の値・降っている雨粒の数。
 	const EvsSkyLook::FWeatherParams& GetCurrentWeatherParams() const { return CurrentParams; }
 	EvsSkyLook::FLook GetCurrentLook() const { return EvsSkyLook::Compute(GetHours(), CurrentParams); }
+	// 外の光の目安：いまの時刻と天候の太陽・月・空の光を合わせた強さ。中の暗さが、主人公のまわりの光をこれに合わせる（DEC-436）。
+	double GetOutdoorLight() const { return BaseSunIntensity * EvsSkyLook::Brightness(GetCurrentLook()); }
 	bool IsWeatherTransitioning() const { return TransitionAlpha < 1.0; }
 	int32 GetActiveRainDrops() const { return ActiveRainDrops; }
 	bool HasRainComponent() const { return RainMesh != nullptr; }
@@ -70,6 +75,7 @@ private:
 	void EnsureMoon();
 	void EnsureRain();
 	void UpdateRain(float DeltaTime);
+	void UpdateRoofCheck(float DeltaTime);
 	FVector GetRainCenter() const;
 	void CaptureBases();
 
@@ -103,5 +109,8 @@ private:
 	TWeakObjectPtr<AActor> RainActor;
 	TArray<FVector> RainOffsets;	// 中心から見た水平の位置（x, y）と、落ちている高さ（z。0 が中心の高さ、上に RainHeightCm まで）
 	int32 ActiveRainDrops = 0;
+	bool bUnderRoof = false;
+	float RoofCheckTimer = 0.f;
+	TOptional<bool> UnderRoofOverride;
 	bool bRainMeshMissing = false;
 };

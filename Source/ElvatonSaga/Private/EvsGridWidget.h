@@ -25,7 +25,7 @@ public:
 	// 表を出さない画面になったら、開いている選択肢と選びをやめる。
 	void Leave();
 	// 中身を読み直す（変わったときだけ作り直す）。
-	void Refresh();
+	bool Refresh();	// 作り直したら true
 	// 開いている選択肢のうち、矢印を乗せている候補の説明（装備の能力の変わり方）。無ければ空。
 	FString GetHoverPreview() const { return Menu.IsValid() ? HoverPreview : FString(); }
 

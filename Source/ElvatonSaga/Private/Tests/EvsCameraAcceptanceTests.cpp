@@ -7,6 +7,7 @@
 #include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
+#include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
@@ -212,7 +213,94 @@ bool FEvsCameraAcceptanceWorldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// DEC-345：台本の場面の間は、カメラを手で動かせない。町の人との会話の間は動かせる。
+// DEC-345：台本のカメラは、見る地点が物で隠れるときだけ、向きと距離を変えずに真上寄りへ上がる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCameraAcceptanceSceneEyeTest, "Evs.Game.Camera.Acceptance.SceneEye", EvsCameraAcceptance::Flags)
+bool FEvsCameraAcceptanceSceneEyeTest::RunTest(const FString& Parameters)
+{
+	using EvsSceneCamera::OffsetCm;
+	// (1) 候補の並び。
+	const TArray<FVector> Offsets = EvsSceneCamera::EyeOffsetsCm();
+	if (!TestEqual(TEXT("(1) 候補は、ふだんの位置と、上げた位置の合わせて 5 つ"), Offsets.Num(), 1 + static_cast<int32>(UE_ARRAY_COUNT(EvsSceneCamera::RaisedPitchDeg))))
+	{
+		return false;
+	}
+	TestTrue(TEXT("(1) 先頭はふだんの位置"), Offsets[0].Equals(OffsetCm, 0.01));
+	for (int32 I = 1; I < Offsets.Num(); ++I)
+	{
+		TestTrue(FString::Printf(TEXT("(1) %d 番目は前より高い"), I), Offsets[I].Z > Offsets[I - 1].Z);
+		TestTrue(FString::Printf(TEXT("(1) %d 番目も、距離と向きは同じ"), I), FMath::IsNearlyEqual(Offsets[I].Size(), OffsetCm.Size(), 0.1) && Offsets[I].GetSafeNormal2D().Equals(OffsetCm.GetSafeNormal2D(), 0.001));
+	}
+	const FVector Somewhere(100.0, 200.0, 300.0);
+	int32 Asked = 0;
+	TestTrue(TEXT("(1) 隠れていなければ、ふだんの位置（1 回だけ調べる）"),
+		EvsSceneCamera::PickEyeCm(Somewhere, [&Asked](const FVector&) { ++Asked; return false; }).Equals(Somewhere + OffsetCm, 0.01) && Asked == 1);
+	TestTrue(TEXT("(1) どこからも見えなければ、いちばん真上に近い所"), EvsSceneCamera::PickEyeCm(Somewhere, [](const FVector&) { return true; }).Equals(Somewhere + Offsets.Last(), 0.01));
+
+	// (2) ゲームの中の物で。
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	const AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("進行役"), GameMode) || !TestNotNull(TEXT("箱の形を読める"), Cube))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	const FVector Target(200000.0, -200000.0, 5000.0);	// 場面のデータの物から遠い空中
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	// 中心 Center・大きさ SizeM（m）の、動かない箱（建物の代わり）。
+	auto PlaceBox = [&](const FVector& Center, const FVector& SizeM)
+	{
+		AStaticMeshActor* Box = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Center, FRotator::ZeroRotator, Params);
+		Box->SetMobility(EComponentMobility::Movable);
+		Box->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		Box->SetActorScale3D(SizeM);
+		Box->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+		return Box;
+	};
+	const FVector Side = OffsetCm.GetSafeNormal2D();
+	const FVector Usual = Target + OffsetCm;
+	TestTrue(TEXT("(2) 何も無ければ、ふだんの位置"), GameMode->PickSceneEyeCm(Target).Equals(Usual, 0.01));
+
+	// 見る地点の 6m 南東に、地点より 4m 高い建物：ふだんの位置（見下ろす角度 約 30 度）からは隠れ、45 度なら見える。
+	AStaticMeshActor* House = PlaceBox(Target + Side * 600.0, FVector(2.0, 2.0, 8.0));
+	const FVector OverHouse = GameMode->PickSceneEyeCm(Target);
+	TestTrue(FString::Printf(TEXT("(2) 建物で隠れると、真上寄りへ上がる（高さ %.0fcm）"), OverHouse.Z - Target.Z), OverHouse.Equals(Target + Offsets[1], 0.01));
+	FHitResult Hit;
+	TestFalse(TEXT("(2) 上げた位置からは、地点が見える"), World->LineTraceSingleByObjectType(Hit, OverHouse, Target, FCollisionObjectQueryParams(ECC_WorldStatic)));
+
+	// もっと高い建物なら、もっと上げる。
+	House->SetActorScale3D(FVector(2.0, 2.0, 20.0));
+	const FVector OverTower = GameMode->PickSceneEyeCm(Target);
+	TestTrue(FString::Printf(TEXT("(2) 高い建物なら、もっと上げる（高さ %.0fcm）"), OverTower.Z - Target.Z), OverTower.Z > OverHouse.Z + 1.0);
+	House->Destroy();
+	TestTrue(TEXT("(2) 建物が無くなれば、ふだんの位置"), GameMode->PickSceneEyeCm(Target).Equals(Usual, 0.01));
+
+	// 見る地点を含む物（見せたい物そのもの）は、隠す物に数えない。
+	AStaticMeshActor* Subject = PlaceBox(Target, FVector(1.0, 1.0, 3.0));
+	TestTrue(TEXT("(2) 見せたい物そのものでは、上げない"), GameMode->PickSceneEyeCm(Target).Equals(Usual, 0.01));
+	Subject->Destroy();
+
+	// 人（動く物）が前にいても、上げない。
+	AEvsPlayerCharacter* Hero = World->SpawnActor<AEvsPlayerCharacter>(AEvsPlayerCharacter::StaticClass(), Target + OffsetCm * 0.2, FRotator::ZeroRotator, Params);
+	TestNotNull(TEXT("(2) 主人公を置ける"), Hero);
+	TestTrue(TEXT("(2) 主人公が前にいても、上げない"), GameMode->PickSceneEyeCm(Target).Equals(Usual, 0.01));
+
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
+// DEC-345(14)：台本の場面の間は、カメラを手で動かせない（回す・寄り引き・後ろへ戻す）。終われば前の距離と向きのまま、また動かせる。
+// 町の人との会話の間は動かせる。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCameraAcceptanceScriptLockTest, "Evs.Game.Camera.Acceptance.ScriptLock", EvsCameraAcceptance::Flags)
 bool FEvsCameraAcceptanceScriptLockTest::RunTest(const FString& Parameters)
 {
@@ -248,21 +336,64 @@ bool FEvsCameraAcceptanceScriptLockTest::RunTest(const FString& Parameters)
 		Controller->RotationInput = FRotator::ZeroRotator;
 		return bMoved;
 	};
+	// 1 目盛り引いて、希望の距離が変わったか。変わったら元へ戻す。
+	auto CanZoom = [Hero]()
+	{
+		const float Before = Hero->GetDesiredArmLength();
+		Hero->ZoomInput(-1.f);
+		const bool bMoved = !FMath::IsNearlyEqual(Hero->GetDesiredArmLength(), Before);
+		if (bMoved)
+		{
+			Hero->ZoomInput(1.f);
+		}
+		return bMoved;
+	};
+	// 後ろへ戻す操作が始まったか。始まったら、動き出す前にやめる。
+	auto CanReset = [Hero]()
+	{
+		Hero->BeginCameraReset();
+		const bool bStarted = Hero->IsCameraResetting();
+		Hero->SetCameraHeld(false);
+		return bStarted;
+	};
+	const FRotator ViewBefore(-20.0, 35.0, 0.0);
+	Controller->SetControlRotation(ViewBefore);
+	Hero->ZoomInput(-2.f);
+	const float ArmBefore = Hero->GetDesiredArmLength();
+	TestTrue(TEXT("試す前に、標準の距離から引いておく"), ArmBefore > EvsCamera::ArmDefaultCm + 1.f);
+
 	TestTrue(TEXT("ふだんは動かせる"), CanLook());
+	TestTrue(TEXT("ふだんは寄り引きできる"), CanZoom());
+	TestTrue(TEXT("ふだんは後ろへ戻せる"), CanReset());
 	GameMode->SetSceneCameraAwayForTest(true);
 	TestFalse(TEXT("台本がカメラを動かしている間は動かせない"), CanLook());
+	TestFalse(TEXT("台本がカメラを動かしている間は寄り引きできない"), CanZoom());
+	TestFalse(TEXT("台本がカメラを動かしている間は後ろへ戻せない"), CanReset());
 	GameMode->SetSceneCameraAwayForTest(false);
 	TestTrue(TEXT("カメラが戻れば動かせる"), CanLook());
+	TestTrue(TEXT("カメラが戻れば寄り引きできる"), CanZoom());
+	TestTrue(TEXT("カメラが戻れば後ろへ戻せる"), CanReset());
 
 	const FVector Touch = Villager->GetActorLocation() - FVector(80.0, 0.0, 0.0);
 	TestTrue(TEXT("町の人と話し始める"), GameMode->UpdateDialogue(Touch, FVector2D(1.0, 0.0)) && GameMode->IsDialogueOpen() && !GameMode->GetDialogueTalker().IsNone());
 	TestTrue(TEXT("町の人との会話の間は動かせる"), CanLook());
+	TestTrue(TEXT("町の人との会話の間は寄り引きできる"), CanZoom());
+	TestTrue(TEXT("町の人との会話の間は後ろへ戻せる"), CanReset());
 
 	FEvsChapterLineDef Line;
 	Line.Text = TEXT("鐘が鳴る。");
 	GameMode->ShowScene({ Line });
 	TestTrue(TEXT("場面の窓が開く（相手はいない）"), GameMode->IsDialogueOpen() && GameMode->GetDialogueTalker().IsNone());
 	TestFalse(TEXT("場面の窓の間は、カメラが主人公の所にあっても動かせない"), CanLook());
+	TestFalse(TEXT("場面の窓の間は寄り引きできない"), CanZoom());
+	TestFalse(TEXT("場面の窓の間は後ろへ戻せない"), CanReset());
+
+	GameMode->CloseDialogue();
+	TestEqual(TEXT("場面が終わっても、希望の距離は前のまま"), Hero->GetDesiredArmLength(), ArmBefore);
+	TestTrue(TEXT("場面が終わっても、向きは前のまま"), Controller->GetControlRotation().Equals(ViewBefore, 0.01));
+	TestTrue(TEXT("場面が終われば動かせる"), CanLook());
+	TestTrue(TEXT("場面が終われば寄り引きできる"), CanZoom());
+	TestTrue(TEXT("場面が終われば後ろへ戻せる"), CanReset());
 
 	Wrapper.ForwardErrorMessages(this);
 	Wrapper.DestroyTestWorld(true);

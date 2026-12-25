@@ -883,6 +883,11 @@ double FEvsMaskTerrain::Fbm(double X, double Y, double WavelengthM, int32 Octave
 	return Norm > 0.0 ? Sum / Norm : 0.0;
 }
 
+bool FEvsMaskTerrain::IsBlockedWaterAt(double X, double Y, double GroundM) const
+{
+	return GroundM <= Settings.SeaLevelM - WaterBlockDepthM || (GroundM <= LakeWaterLevelM() - WaterBlockDepthM && IsLakeAt(X, Y));
+}
+
 bool FEvsMaskTerrain::IsLakeAt(double InX, double InY) const
 {
 	if (Width <= 0 || Height <= 0 || LakeField.Num() != Width * Height)
@@ -893,6 +898,18 @@ bool FEvsMaskTerrain::IsLakeAt(double InX, double InY) const
 	double Y = InY;
 	WarpPoint(InX, InY, X, Y);
 	return Bilinear(LakeField, X, Y) >= 0.5;
+}
+
+double FEvsMaskTerrain::SeaDistanceM(double InX, double InY) const
+{
+	if (Width <= 0 || Height <= 0 || SeaDistField.Num() != Width * Height)
+	{
+		return 1.0e6;
+	}
+	double X = InX;
+	double Y = InY;
+	WarpPoint(InX, InY, X, Y);
+	return Bilinear(SeaDistField, X, Y);
 }
 
 void FEvsMaskTerrain::WarpPoint(double X, double Y, double& OutX, double& OutY) const

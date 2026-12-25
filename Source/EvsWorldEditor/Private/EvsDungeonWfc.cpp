@@ -14,22 +14,35 @@ namespace
 	constexpr int32 SideW = 8;
 	constexpr int32 AllSides = SideN | SideE | SideS | SideW;
 
-	enum class EKind : uint8 { Corridor, Room };	// 通路の開き方 0 は岩
+	enum class EKind : uint8 { Corridor, Room, StairLow, StairHigh };	// 通路の開き方 0 は岩。階段は下の階（Low）と上の階（High）で 1 組
 
 	struct FModule
 	{
 		EKind Kind = EKind::Corridor;
 		int32 Mask = 0;
+		int32 Dir = 0;	// 階段の上る向き（EvsDungeon::StairStep）
 	};
+
+	// 向きの辺（0 北・1 東・2 南・3 西）。
+	int32 SideOf(int32 Dir)
+	{
+		constexpr int32 Sides[] = { SideN, SideE, SideS, SideW };
+		return Sides[Dir & 3];
+	}
 
 	// WFC は部品を物の場所（SoftObjectPath）で区別するので、部品ごとに別の名前を付ける（読み込みはしない）。
 	FWaveFunctionCollapseOption OptionFor(const FModule& M)
 	{
+		if (M.Kind == EKind::StairLow || M.Kind == EKind::StairHigh)
+		{
+			const FString Stair = FString::Printf(TEXT("EvsDungeonStair%s%d"), M.Kind == EKind::StairLow ? TEXT("Low") : TEXT("High"), M.Dir);
+			return FWaveFunctionCollapseOption(FString::Printf(TEXT("/Game/Evs/DungeonWfc/%s.%s"), *Stair, *Stair));
+		}
 		const FString Name = FString::Printf(TEXT("EvsDungeon%s%02d"), M.Kind == EKind::Room ? TEXT("Room") : TEXT("Corridor"), M.Mask);
 		return FWaveFunctionCollapseOption(FString::Printf(TEXT("/Game/Evs/DungeonWfc/%s.%s"), *Name, *Name));
 	}
 
-	TArray<FModule> AllModules()
+	TArray<FModule> AllModules(int32 Floors)
 	{
 		TArray<FModule> Modules;
 		for (int32 Mask = 0; Mask <= AllSides; ++Mask)
@@ -40,12 +53,17 @@ namespace
 		{
 			Modules.Add({ EKind::Room, Mask });
 		}
+		for (int32 Dir = 0; Floors > 1 && Dir < 4; ++Dir)
+		{
+			Modules.Add({ EKind::StairLow, SideOf(Dir + 2), Dir });	// 乗り口は、上る向きの反対側
+			Modules.Add({ EKind::StairHigh, SideOf(Dir), Dir });	// 降り口は、上る向きの先
+		}
 		return Modules;
 	}
 
-	bool ModuleOf(const FWaveFunctionCollapseOption& Option, FModule& Out)
+	bool ModuleOf(const FWaveFunctionCollapseOption& Option, int32 Floors, FModule& Out)
 	{
-		for (const FModule& M : AllModules())
+		for (const FModule& M : AllModules(Floors))
 		{
 			if (Option == OptionFor(M))
 			{
@@ -74,7 +92,7 @@ namespace
 	{
 		UWaveFunctionCollapseModel* Model = NewObject<UWaveFunctionCollapseModel>(GetTransientPackage());
 		Model->TileSize = EvsDungeonWfc::ModuleCells * P.CellM * 100.0;
-		const TArray<FModule> Modules = AllModules();
+		const TArray<FModule> Modules = AllModules(P.Floors);
 		for (const FModule& A : Modules)
 		{
 			FWaveFunctionCollapseAdjacencyToOptionsMap Entry;
@@ -90,16 +108,57 @@ namespace
 				}
 				Entry.AdjacencyToOptionsMap.Add(Pair.Adjacency, Allowed);
 			}
-			Entry.Weight = A.Kind == EKind::Room ? P.RoomWeight / 15.0f : A.Mask == 0 ? P.RockWeight : P.CorridorWeight / 15.0f;
+			if (P.Floors > 1)
+			{
+				// 上下の決まり：階段の下と上は、同じ向きの 1 組だけが重なる。ほかの部品の上下には、階段の片割れが来ない。
+				FWaveFunctionCollapseOptions Above;
+				FWaveFunctionCollapseOptions Below;
+				for (const FModule& B : Modules)
+				{
+					const bool bPairUp = A.Kind == EKind::StairLow && B.Kind == EKind::StairHigh && A.Dir == B.Dir;
+					const bool bPairDown = A.Kind == EKind::StairHigh && B.Kind == EKind::StairLow && A.Dir == B.Dir;
+					if (bPairUp || (A.Kind != EKind::StairLow && B.Kind != EKind::StairHigh))
+					{
+						Above.Options.Add(OptionFor(B));
+					}
+					if (bPairDown || (A.Kind != EKind::StairHigh && B.Kind != EKind::StairLow))
+					{
+						Below.Options.Add(OptionFor(B));
+					}
+				}
+				Entry.AdjacencyToOptionsMap.Add(EWaveFunctionCollapseAdjacency::Up, Above);
+				Entry.AdjacencyToOptionsMap.Add(EWaveFunctionCollapseAdjacency::Down, Below);
+			}
+			Entry.Weight = A.Kind == EKind::StairLow || A.Kind == EKind::StairHigh ? P.StairWeight / 4.0f : A.Kind == EKind::Room ? P.RoomWeight / 15.0f : A.Mask == 0 ? P.RockWeight : P.CorridorWeight / 15.0f;
 			Model->Constraints.Add(OptionFor(A), Entry);
 		}
 		return Model;
+	}
+
+	// 階段の部品の中の、下端のマス。上る向きの先と手前が、部品の辺のまん中の列・行（1）にそろう。
+	FIntPoint StairLowCell(int32 Dir)
+	{
+		constexpr int32 Forward = 1;
+		constexpr int32 Backward = 2;
+		return FIntPoint(Dir == 3 ? Backward : Forward, Dir == 0 ? Backward : Forward);
 	}
 
 	// 部品 1 つを 4×4 マスへ書く（左上 = Origin）。東と南の 1 列は部品の境の壁で、開いた辺だけ戸口・道を通す。
 	void WriteModule(TArray<FString>& Rows, const FIntPoint& Origin, const FModule& M)
 	{
 		const auto Put = [&Rows, &Origin](int32 X, int32 Y, TCHAR C) { Rows[Origin.Y + Y][Origin.X + X] = C; };
+		if (M.Kind == EKind::StairLow || M.Kind == EKind::StairHigh)
+		{
+			const FIntPoint Step = EvsDungeon::StairStep(M.Dir);
+			const FIntPoint Low = StairLowCell(M.Dir);
+			for (int32 I = 0; I < EvsDungeon::StairCells; ++I)
+			{
+				Put(Low.X + Step.X * I, Low.Y + Step.Y * I, M.Kind == EKind::StairLow ? EvsDungeon::StairUp : EvsDungeon::StairVoid);
+			}
+			const FIntPoint Door = M.Kind == EKind::StairLow ? Low - Step : Low + Step * EvsDungeon::StairCells;	// 乗り口か降り口
+			Put(Door.X, Door.Y, EvsDungeon::Corridor);
+			return;
+		}
 		if (M.Kind == EKind::Room)
 		{
 			for (int32 Y = 0; Y < 3; ++Y)
@@ -154,9 +213,9 @@ namespace
 
 bool EvsDungeonWfc::SolveOnce(const FParams& P, int32 Seed, FEvsDungeonLayout& OutLayout, FString& OutError)
 {
-	if (P.ModulesX < 2 || P.ModulesY < 2 || P.EntranceModuleX < 0 || P.EntranceModuleX >= P.ModulesX)
+	if (P.ModulesX < 2 || P.ModulesY < 2 || P.EntranceModuleX < 0 || P.EntranceModuleX >= P.ModulesX || P.Floors < 1)
 	{
-		OutError = TEXT("部品の数は東西・南北とも 2 以上、入口の部品は南の列の中");
+		OutError = TEXT("部品の数は東西・南北とも 2 以上、入口の部品は南の列の中、階は 1 以上");
 		return false;
 	}
 	UWaveFunctionCollapseSubsystem* Wfc = GEditor ? GEditor->GetEditorSubsystem<UWaveFunctionCollapseSubsystem>() : nullptr;
@@ -167,23 +226,30 @@ bool EvsDungeonWfc::SolveOnce(const FParams& P, int32 Seed, FEvsDungeonLayout& O
 	}
 	const int32 GridX = P.ModulesX + 2;	// 外周の 1 周を足した WFC の大きさ
 	const int32 GridY = P.ModulesY + 2;
+	// 2 階以上なら、いちばん下といちばん上に岩だけの層を足す（階段が、無い階へ抜けない）。
+	const int32 GridZ = P.Floors > 1 ? P.Floors + 2 : 1;
+	const int32 FirstZ = P.Floors > 1 ? 1 : 0;	// 1 階のある層
 	FRestoreWfc Restore(Wfc);
 	TStrongObjectPtr<UWaveFunctionCollapseModel> Model(BuildModel(P));
 	Wfc->WFCModel = Model.Get();
-	Wfc->Resolution = FIntVector(GridX, GridY, 1);
+	Wfc->Resolution = FIntVector(GridX, GridY, GridZ);
 	Wfc->OriginLocation = FVector::ZeroVector;
 	Wfc->Orientation = FRotator::ZeroRotator;
 	Wfc->bUseEmptyBorder = false;
 	Wfc->StarterOptions.Reset();
 	const FIntPoint EntranceRing(P.EntranceModuleX + 1, GridY - 1);
-	for (int32 Y = 0; Y < GridY; ++Y)
+	for (int32 Z = 0; Z < GridZ; ++Z)
 	{
-		for (int32 X = 0; X < GridX; ++X)
+		const bool bRockLayer = Z < FirstZ || Z >= FirstZ + P.Floors;
+		for (int32 Y = 0; Y < GridY; ++Y)
 		{
-			if (X == 0 || Y == 0 || X == GridX - 1 || Y == GridY - 1)
+			for (int32 X = 0; X < GridX; ++X)
 			{
-				const FModule Pinned = FIntPoint(X, Y) == EntranceRing ? FModule{ EKind::Corridor, SideN } : FModule{ EKind::Corridor, 0 };
-				Wfc->StarterOptions.Add(FIntVector(X, Y, 0), OptionFor(Pinned));
+				if (bRockLayer || X == 0 || Y == 0 || X == GridX - 1 || Y == GridY - 1)
+				{
+					const FModule Pinned = Z == FirstZ && FIntPoint(X, Y) == EntranceRing ? FModule{ EKind::Corridor, SideN } : FModule{ EKind::Corridor, 0 };
+					Wfc->StarterOptions.Add(FIntVector(X, Y, Z), OptionFor(Pinned));
+				}
 			}
 		}
 	}
@@ -198,7 +264,7 @@ bool EvsDungeonWfc::SolveOnce(const FParams& P, int32 Seed, FEvsDungeonLayout& O
 		const ELogVerbosity::Type Before = LogWFC.GetVerbosity();
 		LogWFC.SetVerbosity(ELogVerbosity::Fatal);
 		Wfc->InitializeWFC(Tiles, Remaining);
-		bSolved = Tiles.Num() == GridX * GridY && Wfc->ObservationPropagation(Tiles, Remaining, Queue, Seed);
+		bSolved = Tiles.Num() == GridX * GridY * GridZ && Wfc->ObservationPropagation(Tiles, Remaining, Queue, Seed);
 		LogWFC.SetVerbosity(Before);
 	}
 	if (!bSolved)
@@ -215,20 +281,40 @@ bool EvsDungeonWfc::SolveOnce(const FParams& P, int32 Seed, FEvsDungeonLayout& O
 	L.CellM = P.CellM;
 	L.OriginM = P.OriginM;
 	L.Seed = Seed;
-	L.GeneratorVersion = GeneratorVersion;
+	L.GeneratorVersion = P.Floors > 1 ? GeneratorVersion2 : GeneratorVersion;
 	L.Rows.Init(FString::ChrN(L.Width, EvsDungeon::Wall), L.Height);
-	for (int32 My = 0; My < P.ModulesY; ++My)
+	L.UpperFloors.SetNum(P.Floors - 1);
+	for (int32 Floor = 0; Floor < P.Floors; ++Floor)
 	{
-		for (int32 Mx = 0; Mx < P.ModulesX; ++Mx)
+		if (Floor > 0)
 		{
-			const FWaveFunctionCollapseTile& Tile = Tiles[(My + 1) * GridX + (Mx + 1)];	// WFC の並びは X が速く回る
-			FModule M;
-			if (Tile.RemainingOptions.Num() != 1 || !ModuleOf(Tile.RemainingOptions[0], M))
+			L.UpperFloors[Floor - 1].Rows.Init(FString::ChrN(L.Width, EvsDungeon::Wall), L.Height);
+		}
+		TArray<FString>& Rows = Floor == 0 ? L.Rows : L.UpperFloors[Floor - 1].Rows;
+		for (int32 My = 0; My < P.ModulesY; ++My)
+		{
+			for (int32 Mx = 0; Mx < P.ModulesX; ++Mx)
 			{
-				OutError = FString::Printf(TEXT("種 %d：部品 (%d, %d) が 1 つに決まっていません"), Seed, Mx, My);
-				return false;
+				const FWaveFunctionCollapseTile& Tile = Tiles[((FirstZ + Floor) * GridY + My + 1) * GridX + (Mx + 1)];	// WFC の並びは X が速く回り、次が Y、次が Z
+				FModule M;
+				if (Tile.RemainingOptions.Num() != 1 || !ModuleOf(Tile.RemainingOptions[0], P.Floors, M))
+				{
+					OutError = FString::Printf(TEXT("種 %d：部品 (%d, %d) が 1 つに決まっていません"), Seed, Mx, My);
+					return false;
+				}
+				const FIntPoint Origin(1 + ModuleCells * Mx, 1 + ModuleCells * My);
+				WriteModule(Rows, Origin, M);
+				if (M.Kind == EKind::StairLow)
+				{
+					const FIntPoint Low = Origin + StairLowCell(M.Dir);
+					FEvsDungeonStair Stair;
+					Stair.Floor = Floor;
+					Stair.Col = Low.X;
+					Stair.Row = Low.Y;
+					Stair.Dir = M.Dir;
+					L.Stairs.Add(Stair);
+				}
 			}
-			WriteModule(L.Rows, FIntPoint(1 + ModuleCells * Mx, 1 + ModuleCells * My), M);
 		}
 	}
 	const FIntPoint EntranceCell(1 + ModuleCells * P.EntranceModuleX + 1, L.Height - 1);
@@ -240,15 +326,33 @@ bool EvsDungeonWfc::SolveOnce(const FParams& P, int32 Seed, FEvsDungeonLayout& O
 	L.Rows[EntranceCell.Y][EntranceCell.X] = EvsDungeon::Entrance;
 
 	// 入口から届かない床は壁で埋める（宝箱や敵を置けない場所を残さない）。
-	const TSet<FIntPoint> Reached = EvsDungeon::Reachable(L, EntranceCell);
-	for (int32 Y = 0; Y < L.Height; ++Y)
+	const TSet<FIntVector> Reached = EvsDungeon::ReachableAll(L, FIntVector(EntranceCell.X, EntranceCell.Y, 0));
+	TSet<FIntVector> Voids;	// 残す階段の真上の吹き抜け
+	L.Stairs.RemoveAll([&Reached](const FEvsDungeonStair& S) { return !Reached.Contains(FIntVector(S.Col, S.Row, S.Floor)); });
+	for (const FEvsDungeonStair& S : L.Stairs)
 	{
-		for (int32 X = 0; X < L.Width; ++X)
+		const FIntPoint Step = EvsDungeon::StairStep(S.Dir);
+		Voids.Add(FIntVector(S.Col, S.Row, S.Floor + 1));
+		Voids.Add(FIntVector(S.Col + Step.X, S.Row + Step.Y, S.Floor + 1));
+	}
+	for (int32 Floor = 0; Floor < P.Floors; ++Floor)
+	{
+		TArray<FString>& Rows = Floor == 0 ? L.Rows : L.UpperFloors[Floor - 1].Rows;
+		for (int32 Y = 0; Y < L.Height; ++Y)
 		{
-			if (!Reached.Contains(FIntPoint(X, Y)))
+			for (int32 X = 0; X < L.Width; ++X)
 			{
-				L.Rows[Y][X] = EvsDungeon::Wall;
+				const FIntVector Node(X, Y, Floor);
+				if (!Reached.Contains(Node) && !Voids.Contains(Node))
+				{
+					Rows[Y][X] = EvsDungeon::Wall;
+				}
 			}
+		}
+		if (Floor > 0 && !L.Stairs.ContainsByPredicate([Floor](const FEvsDungeonStair& S) { return S.Floor == Floor - 1; }))
+		{
+			OutError = FString::Printf(TEXT("種 %d：%d 階へ上る階段がありません"), Seed, Floor + 1);
+			return false;
 		}
 	}
 

@@ -20,6 +20,13 @@ namespace
 		Avatar->PlayAnimation(Anim, false);
 	}
 
+	// 台本の場面の間か。手でカメラを動かす操作は全部これを見て止める。場面のあとは、前の距離と向きのまま映る（DEC-345(14)）。
+	bool EvsPlcCameraLocked(const UWorld* InWorld)
+	{
+		const AEvsGameMode* Mode = InWorld ? InWorld->GetAuthGameMode<AEvsGameMode>() : nullptr;
+		return Mode && Mode->IsCameraLockedByScript();
+	}
+
 	// カプセルの中心から胸まで（地面から約 130cm）。
 	const FVector InteractChestOffset(0.0, 0.0, 40.0);
 
@@ -28,6 +35,10 @@ namespace
 	{
 		FVector Center, Extent;
 		Target->GetActorBounds(true, Center, Extent);
+		if (Extent.IsZero())
+		{
+			Center = Target->GetActorLocation();	// 当たりの無い相手（隠し扉を調べる点）は、大きさが取れず中心が原点になる
+		}
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(EvsInteractSight), false);
 		Params.AddIgnoredActors(IgnoredActors);
 		FHitResult Hit;
@@ -227,7 +238,7 @@ void AEvsPlayerCharacter::MoveWorld(const FVector2D& InDirection)
 void AEvsPlayerCharacter::LookInput(const FVector2D& Value)
 {
 	// 右スティックもマウスもここを通るので、台本の場面の間はここで止める。
-	if (const AEvsGameMode* GameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>(); GameMode && GameMode->IsCameraLockedByScript())
+	if (EvsPlcCameraLocked(GetWorld()))
 	{
 		return;
 	}
@@ -241,12 +252,17 @@ void AEvsPlayerCharacter::LookInput(const FVector2D& Value)
 
 void AEvsPlayerCharacter::ZoomInput(float Value)
 {
+	// ホイールも LB・RB もここを通る。
+	if (EvsPlcCameraLocked(GetWorld()))
+	{
+		return;
+	}
 	DesiredArmCm = EvsCamera::ZoomStep(DesiredArmCm, Value);
 }
 
 void AEvsPlayerCharacter::BeginCameraReset()
 {
-	if (!Controller || bCameraHeld)
+	if (!Controller || bCameraHeld || EvsPlcCameraLocked(GetWorld()))
 	{
 		return;
 	}
@@ -385,7 +401,7 @@ bool AEvsPlayerCharacter::TryBumpAttack()
 	}
 	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
 	{
-		Audio->RequestCue(TEXT("PlayerAttack"));
+		Audio->RequestCueAt(TEXT("PlayerAttack"), GetActorLocation());
 	}
 	return true;
 }

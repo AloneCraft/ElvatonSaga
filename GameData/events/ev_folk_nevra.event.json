@@ -1,0 +1,20 @@
+{
+  "id": "ev_folk_nevra",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_nevra"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.rumor_decree_town8", "do": [
+          { "say": "d1", "text": "【仮】町に、足音が増えたね。サイナスのお触れで、逃げてきた人を迎えているのさ。" }
+        ] },
+        { "when": "story.rumor_latonia_town8", "do": [
+          { "say": "k1", "text": "【仮】ラトニアの都が、夜のうちに落ちたよ。東から来る足音は、どれも急いで、疲れているね。" }
+        ] }
+      ]
+    },
+    { "say": "l1", "text": "地図は貸せないよ。耳を貸しな。道は、言葉で覚えるものさ。" }
+  ]
+}

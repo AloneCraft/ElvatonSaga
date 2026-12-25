@@ -7,6 +7,15 @@
   "do": [
     {
       "choose": [
+        { "when": "story.ch04_boat_ask_scribe", "do": [
+          { "say": "b1", "text": "橋が架かるまで両岸に一つずつ、と王は仰せです。ですが、舟があと一隻。" },
+          { "say": "b2", "text": "奥に古い渡し舟が一隻、伏せたまま眠っています。継ぎ目が割れて、水に入れたら沈みます。" },
+          { "say": "b3", "who": "hero", "text": "割れてるのは継ぎ目だけだ。板は生きてる。" },
+          { "say": "b4", "text": "では、北の窯場へ運ばせます。" },
+          { "unflag": "story.ch04_boat_ask_scribe" },
+          { "flag": "story.ch04_boat_found" },
+          { "flag": "story.ch04_boat_ask_ena" }
+        ] },
         { "when": "story.ch04_armor", "do": [
           { "say": "l6", "text": "鎧はお預かりしています。札は、ここに結んであります。" }
         ] },

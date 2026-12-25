@@ -1,0 +1,19 @@
+{
+  "id": "ev_folk_okeanos_3",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_okeanos_3"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_okeanos_light", "do": [
+          { "say": "a1", "text": "【仮】『うみのたま』は だれも みたことの ない いいつたえ。 きりを はらって くれたのは とうだいの ひ でした" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "みなみの しんでんに ねむる 『うみのたま』さえ あれば このきりも はれるだろうに……" }
+        ] }
+      ]
+    }
+  ]
+}

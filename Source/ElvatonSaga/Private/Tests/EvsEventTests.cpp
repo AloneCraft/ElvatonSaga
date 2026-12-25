@@ -31,6 +31,9 @@ namespace
 		TSet<FName> Offerable;
 		TArray<FName> Opened;
 		TArray<FName> Reported;
+		TMap<FName, int32> Items;
+		TArray<int32> Gold;		// 渡したお金（命令ごと）
+		TArray<FString> People;	// 「加」「離」「戻」と人物 ID
 
 		EvsEvent::FContext Context()
 		{
@@ -41,6 +44,13 @@ namespace
 			C.CanReport = [this](FName Q) { return Reportable.Contains(Q); };
 			C.CanOffer = [this](FName Q) { return Offerable.Contains(Q); };
 			C.Report = [this](FName Q, FString& Out) { Reported.Add(Q); Reportable.Remove(Q); Out = TEXT("100 G"); return true; };
+			C.HasItem = [this](FName I) { return Items.FindRef(I) > 0; };
+			C.AddItem = [this](FName I, int32 N) { Items.FindOrAdd(I) += N; };
+			C.RemoveItem = [this](FName I, int32 N) { Items.FindOrAdd(I) -= N; };
+			C.AddGold = [this](int32 N) { Gold.Add(N); };
+			C.Join = [this](int32 P) { People.Add(FString::Printf(TEXT("加%d"), P)); };
+			C.Away = [this](int32 P) { People.Add(FString::Printf(TEXT("離%d"), P)); };
+			C.Return = [this](int32 P) { People.Add(FString::Printf(TEXT("戻%d"), P)); };
 			C.Offer = [this](FName Q, FString& Out) { Opened.Add(Q); Out = TEXT("【依頼】") + Q.ToString(); return true; };
 			return C;
 		}
@@ -320,6 +330,260 @@ bool FEvsEventRunnerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 映像の命令（DEC-374(8)）：読む・書く・確かめる・待つ・飛ばす。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventCinematicRunnerTest, "Evs.Game.EventCinematic.Runner", EvtFlags)
+bool FEvsEventCinematicRunnerTest::RunTest(const FString& Parameters)
+{
+	using EStop = EvsEvent::FRunner::EStop;
+	const FString Source = TEXT("{ \"id\": \"ev_t\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ { \"playCinematic\": \"LS_A\" }, { \"say\": \"l1\", \"text\": \"l1\" }, { \"flag\": \"story.x\" } ] }");
+	FEvsEventDef Event;
+	TArray<FEvsEventError> Errors;
+	if (!TestTrue(TEXT("読める"), EvtParse(Source, Event, Errors) && Event.Do.Num() == 3 && Event.Do[0].Kind == EEvsEventCommand::PlayCinematic && Event.Do[0].Name == TEXT("LS_A")))
+	{
+		return false;
+	}
+	FEvsEventDef Again;
+	const FString Json = EvsEvent::ToJson(Event);
+	TestTrue(TEXT("書いて読み直しても同じ"), EvtParse(Json, Again, Errors) && EvsEvent::ToJson(Again) == Json && Json.Contains(TEXT("\"playCinematic\": \"LS_A\"")));
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a") };
+	TestTrue(TEXT("確かめに通る"), EvsEvent::Validate({ Event }, Known, Errors));
+	FEvsEventDef Empty = Event;
+	Empty.Do[0].Name = NAME_None;
+	TestTrue(TEXT("名前が空なら誤り"), !EvsEvent::Validate({ Empty }, Known, Errors) && EvtFind(Errors, TEXT("映像の名前")) != nullptr);
+	TestTrue(TEXT("映像を使う台本は飛ばせる"), EvsEvent::UsesCamera(Event));
+
+	FName Who;
+	FString Text;
+	for (const bool bHasAsset : { true, false })
+	{
+		FEvtGame Game;
+		TArray<FName> Played;
+		EvsEvent::FContext C = Game.Context();
+		C.PlayCinematic = [&Played, bHasAsset](const FEvsEventCommand& Movie) { Played.Add(Movie.Name); return bHasAsset; };
+		EvsEvent::FRunner Runner;
+		Text.Reset();
+		const EStop First = Runner.Start(Event, C, Who, Text);
+		TestEqual(TEXT("映像を 1 回始める"), Played.Num(), 1);
+		if (!bHasAsset)
+		{
+			TestTrue(TEXT("資産が無ければ、止まらずに次の台詞へ進む"), First == EStop::Line && Text == TEXT("l1"));
+			continue;
+		}
+		TestTrue(TEXT("映像を待つ"), First == EStop::WaitCinematic && Text.IsEmpty());
+		TestTrue(TEXT("待つ間は、送っても進まない"), Runner.Continue(C, Who, Text) == EStop::WaitCinematic && Text.IsEmpty());
+		TestTrue(TEXT("終わると次の台詞"), Runner.FinishCinematic(C, Who, Text) == EStop::Line && Text == TEXT("l1"));
+		Text.Reset();
+		Runner.FinishCinematic(C, Who, Text);
+		TestTrue(TEXT("終わりの合図が二度来ても進まない"), Text.IsEmpty() && !Game.Flags.Contains(TEXT("story.x")));
+		// 映像の途中で飛ばす。
+		Runner.Start(Event, C, Who, Text);
+		Text.Reset();
+		TestTrue(TEXT("映像の途中で飛ばすと最後まで進む"), Runner.Skip(C, Who, Text) == EStop::Finished && Text.IsEmpty() && Game.Flags.Contains(TEXT("story.x")));
+		TestTrue(TEXT("飛ばした後の終わりの合図は何もしない"), Runner.FinishCinematic(C, Who, Text) == EStop::Finished && Text.IsEmpty());
+	}
+	return true;
+}
+
+// 映像の役の当てはめと途中の台詞（DEC-291(7)。手引き 43）：読み書き・書き方の誤り・シーケンスとの食い違い・途中から流す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventCinematicLinesTest, "Evs.Game.EventCinematic.Lines", EvtFlags)
+bool FEvsEventCinematicLinesTest::RunTest(const FString& Parameters)
+{
+	using EStop = EvsEvent::FRunner::EStop;
+	// 映像の命令に続く項目だけを変えて、台本の文を作る。
+	auto Source = [](const TCHAR* Rest)
+	{
+		return FString::Printf(TEXT("{ \"id\": \"ev_t\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ { \"playCinematic\": \"LS_A\"%s }, { \"say\": \"z\", \"text\": \"あと\" } ] }"), Rest);
+	};
+	const TCHAR* Good = TEXT(", \"cast\": [{ \"role\": \"主人公\", \"who\": \"hero\" }, { \"role\": \"門衛\", \"who\": \"b\" }], \"lines\": [ { \"say\": \"l1\", \"who\": \"b\", \"text\": \"とまれ\" }, { \"say\": \"l2\", \"text\": \"よし\" } ]");
+	FEvsEventDef Event;
+	TArray<FEvsEventError> Errors;
+	if (!TestTrue(TEXT("役と途中の台詞を読める"), EvtParse(Source(Good), Event, Errors) && Event.Do.Num() == 2 && Event.Do[0].Roles.Num() == 2 && Event.Do[0].Then.Num() == 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("役の名前と人"), Event.Do[0].Roles[0].Role == TEXT("主人公") && Event.Do[0].Roles[0].Who == EvsEvent::HeroSpeaker && Event.Do[0].Roles[1].Role == TEXT("門衛") && Event.Do[0].Roles[1].Who == TEXT("b"));
+	const FString Json = EvsEvent::ToJson(Event);
+	FEvsEventDef Again;
+	TestTrue(TEXT("書いて読み直しても同じ"), EvtParse(Json, Again, Errors) && EvsEvent::ToJson(Again) == Json && Again.Do[0].Roles.Num() == 2 && Again.Do[0].Then.Num() == 2);
+	FEvsEventDef Plain;
+	EvtParse(Source(TEXT("")), Plain, Errors);
+	const FString PlainJson = EvsEvent::ToJson(Plain);
+	TestTrue(TEXT("書いていない項目は、書き出さない"), !PlainJson.Contains(TEXT("cast")) && !PlainJson.Contains(TEXT("lines")));
+
+	// 書き方の誤り。
+	auto Refuses = [&](const TCHAR* Rest, const TCHAR* Part, const TCHAR* What)
+	{
+		FEvsEventDef Bad;
+		TArray<FEvsEventError> BadErrors;
+		TestTrue(What, !EvtParse(Source(Rest), Bad, BadErrors) && EvtFind(BadErrors, Part) != nullptr);
+	};
+	Refuses(TEXT(", \"cast\": \"hero\""), TEXT("cast"), TEXT("cast が並びでなければ誤り"));
+	Refuses(TEXT(", \"cast\": [{ \"role\": \"門衛\" }]"), TEXT("who"), TEXT("当てはめる人が無ければ誤り"));
+	Refuses(TEXT(", \"cast\": [{ \"role\": \"門衛\", \"who\": \"b\", \"x\": 1 }]"), TEXT("書けません"), TEXT("知らない項目は誤り"));
+
+	// 中身と、シーケンスとの食い違い。
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a"), TEXT("b") };
+	EvsEvent::FCinematicNames Names;
+	Names.Roles = { TEXT("主人公"), TEXT("門衛") };
+	Names.Lines = { TEXT("l1"), TEXT("l2") };
+	bool bHasAsset = true;
+	Known.Cinematic = [&Names, &bHasAsset](FName Name, EvsEvent::FCinematicNames& Out) { Out = Names; return bHasAsset && Name == TEXT("LS_A"); };
+	auto Finds = [&](const FEvsEventDef& Def, const TCHAR* Part)
+	{
+		TArray<FEvsEventError> Found;
+		return !EvsEvent::Validate({ Def }, Known, Found) && EvtFind(Found, Part) != nullptr;
+	};
+	auto Passes = [&](const FEvsEventDef& Def) { TArray<FEvsEventError> Found; return EvsEvent::Validate({ Def }, Known, Found); };
+	TestTrue(TEXT("シーケンスと合っていれば通る"), Passes(Event));
+	FEvsEventDef Bad = Event;
+	Bad.Do[0].Roles[1].Who = TEXT("nobody");
+	TestTrue(TEXT("いない人は誤り"), Finds(Bad, TEXT("nobody")));
+	Bad = Event;
+	Bad.Do[0].Roles[1].Role = TEXT("主人公");
+	TestTrue(TEXT("同じ役を 2 回当てはめると誤り"), Finds(Bad, TEXT("2 回")));
+	Bad = Event;
+	Bad.Do[0].Then[1].Kind = EEvsEventCommand::Flag;
+	Bad.Do[0].Then[1].Name = TEXT("story.x");
+	TestTrue(TEXT("映像の中に台詞でない命令があれば誤り"), Finds(Bad, TEXT("台詞（say）だけ")));
+	Names.Roles = { TEXT("主人公") };
+	TestTrue(TEXT("シーケンスに無い役は誤り"), Finds(Event, TEXT("役「門衛」がありません")));
+	Names.Roles.Add(TEXT("門衛"));
+	Names.Lines = { TEXT("l1"), TEXT("l2"), TEXT("l9") };
+	TestTrue(TEXT("無い台詞を指す目印は誤り"), Finds(Event, TEXT("line:l9")));
+	Names.Lines = { TEXT("l1") };
+	TestTrue(TEXT("目印の無い台詞は誤り"), Finds(Event, TEXT("台詞「l2」の目印")));
+	bHasAsset = false;
+	TestTrue(TEXT("シーケンスがまだ無いことは誤りにしない"), Passes(Event));
+
+	// 映像の中の台詞から流すと、その映像の始めから。命令ごと渡る。
+	FEvtGame Game;
+	EvsEvent::FContext C = Game.Context();
+	int32 Played = 0, LineCount = 0;
+	C.PlayCinematic = [&Played, &LineCount](const FEvsEventCommand& Movie) { ++Played; LineCount = Movie.Then.Num(); return true; };
+	EvsEvent::FRunner Runner;
+	EStop Stop = EStop::Finished;
+	FName Who;
+	FString Text;
+	TestTrue(TEXT("映像の中の台詞から始められる"), Runner.StartFrom(Again, Again.Do[0].Then[1].Line, Again.Do[0].Then[1].Column, C, Stop, Who, Text) && Stop == EStop::WaitCinematic);
+	TestTrue(TEXT("映像を 1 回だけ、台詞と一緒に始める"), Played == 1 && LineCount == 2);
+	TestTrue(TEXT("終わると、映像の次の台詞へ進む"), Runner.FinishCinematic(C, Who, Text) == EStop::Line && Text == TEXT("あと"));
+	return true;
+}
+
+// 台本を飛ばす（DEC-349(12)）：台詞とカメラだけ省き、印・報告・場所の移し・品は全部行う。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventSkipTest, "Evs.Game.Event.SkipRunner", EvtFlags)
+bool FEvsEventSkipTest::RunTest(const FString& Parameters)
+{
+	using EStop = EvsEvent::FRunner::EStop;
+	auto Load = [&](const FString& Do)
+	{
+		FEvsEventDef D;
+		TArray<FEvsEventError> E;
+		EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"ev_t\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ %s ] }"), *Do), EvtFile, D, E);
+		TestEqual(TEXT("試しの JSON は読める"), E.Num(), 0);
+		return D;
+	};
+	auto Say = [](const TCHAR* Id) { return FString::Printf(TEXT("{ \"say\": \"%s\", \"text\": \"%s\" }"), Id, Id); };
+	FName Who;
+	FString Text;
+	{
+		FEvtGame Game;
+		TArray<FName> Warps, Added;
+		TArray<FString> Cameras;
+		EvsEvent::FContext C = Game.Context();
+		C.Warp = [&Warps](FName N) { Warps.Add(N); };
+		C.AddItem = [&Added](FName N, int32) { Added.Add(N); };
+		C.Camera = [&Cameras](const FString& S) { Cameras.Add(S); };
+		const FEvsEventDef Event = Load(FString::Printf(TEXT("{ \"camera\": \"1,2\" }, %s, { \"camera\": \"3,4\" }, %s, { \"flag\": \"story.x\" }, %s, { \"additem\": \"potion\" }, { \"warp\": \"b\" }"), *Say(TEXT("l1")), *Say(TEXT("l2")), *Say(TEXT("l3"))));
+		EvsEvent::FRunner Runner;
+		TestTrue(TEXT("始めの台詞で止まる"), Runner.Start(Event, C, Who, Text) == EStop::Line && Text == TEXT("l1"));
+		Text.Reset();
+		TestTrue(TEXT("飛ばすと終わりまで進み、台詞は返らない"), Runner.Skip(C, Who, Text) == EStop::Finished && Text.IsEmpty() && !Runner.IsRunning());
+		TestTrue(TEXT("印・品・場所の移しは行う"), Game.Flags.Contains(TEXT("story.x")) && Added.Num() == 1 && Warps.Num() == 1);
+		TestTrue(TEXT("飛ばした後のカメラは動かさない"), Cameras.Num() == 1);
+		Text.Reset();
+		TestTrue(TEXT("次に始めたときは、また台詞が出る"), Runner.Start(Event, C, Who, Text) == EStop::Line && !Runner.IsSkipping());
+	}
+	{
+		FEvtGame Game;
+		EvsEvent::FRunner Runner;
+		Runner.Start(Load(Say(TEXT("l1")) + TEXT(", { \"report\": \"q\" }, { \"flag\": \"story.x\" }")), Game.Context(), Who, Text);
+		Text.Reset();
+		TestTrue(TEXT("報告は行い、お礼の台詞は返さない"), Runner.Skip(Game.Context(), Who, Text) == EStop::Finished && Text.IsEmpty() && Game.Reported.Num() == 1 && Game.Flags.Contains(TEXT("story.x")));
+	}
+	{
+		FEvtGame Game;
+		EvsEvent::FRunner Runner;
+		Runner.Start(Load(FString::Printf(TEXT("%s, { \"offer\": \"q\", \"accepted\": [ %s, { \"flag\": \"story.yes\" } ], \"declined\": [ { \"flag\": \"story.no\" } ] }"), *Say(TEXT("l1")), *Say(TEXT("l2")))), Game.Context(), Who, Text);
+		TestTrue(TEXT("依頼では止まり、依頼の文を返す"), Runner.Skip(Game.Context(), Who, Text) == EStop::WaitOffer && Text.Contains(TEXT("依頼")));
+		Text.Reset();
+		TestTrue(TEXT("返事の前に、もう一度飛ばしても進まない"), Runner.Skip(Game.Context(), Who, Text) == EStop::WaitOffer && Text.IsEmpty());
+		TestTrue(TEXT("返事のあとは残りを飛ばす"), Runner.Decide(true, Game.Context(), Who, Text) == EStop::Finished && Text.IsEmpty());
+		TestTrue(TEXT("受けた側だけが行われる"), Game.Flags.Contains(TEXT("story.yes")) && !Game.Flags.Contains(TEXT("story.no")));
+	}
+	// 条件の枝は、飛ばしても飛ばさなくても同じ。
+	const FEvsEventDef Branches = Load(FString::Printf(TEXT("%s, { \"if\": \"story.a\", \"then\": [ { \"flag\": \"story.x\" } ], \"else\": [ { \"flag\": \"story.y\" } ] },"
+		" { \"choose\": [ { \"when\": \"story.x\", \"do\": [ { \"camera\": \"hero\" }, { \"flag\": \"story.z\" } ] }, { \"else\": [ { \"flag\": \"story.w\" } ] } ] }"), *Say(TEXT("l1"))));
+	for (const bool bHasA : { false, true })
+	{
+		FEvtGame Played, Skipped;
+		if (bHasA)
+		{
+			Played.Flags.Add(TEXT("story.a"));
+			Skipped.Flags.Add(TEXT("story.a"));
+		}
+		EvtPlay(Branches, Played);
+		EvsEvent::FRunner Runner;
+		Runner.Start(Branches, Skipped.Context(), Who, Text);
+		Runner.Skip(Skipped.Context(), Who, Text);
+		TestTrue(TEXT("飛ばしても、立つ印は同じ"), Played.Flags.Num() == Skipped.Flags.Num() && Played.Flags.Includes(Skipped.Flags));
+	}
+	TestTrue(TEXT("入れ子の中のカメラも見つける"), EvsEvent::UsesCamera(Branches));
+	TestFalse(TEXT("カメラの無い台本"), EvsEvent::UsesCamera(Load(Say(TEXT("l1")))));
+	return true;
+}
+
+// カメラを使う台本では、状態を変える命令を最後に書く（DEC-370(4)。ふつうの会話は対象外）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventStateAtEndTest, "Evs.Game.Event.StateAtEnd", EvtFlags)
+bool FEvsEventStateAtEndTest::RunTest(const FString& Parameters)
+{
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a") };
+	Known.TownTalkers = { TEXT("a") };
+	Known.QuestGivers = { { TEXT("q"), TEXT("a") } };
+	// 命令を 1 行に 1 つ書き、順番の誤りの行（1 が最初の命令）を返す。
+	auto Lines = [&](const TArray<FString>& Do)
+	{
+		FEvsEventDef D;
+		TArray<FEvsEventError> E;
+		EvsEvent::Parse(TEXT("{ \"id\": \"ev_t\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [\n") + FString::Join(Do, TEXT(",\n")) + TEXT("\n] }"), EvtFile, D, E);
+		TestEqual(TEXT("試しの JSON は読める"), E.Num(), 0);
+		EvsEvent::Validate({ D }, Known, E);
+		TArray<int32> Found;
+		for (const FEvsEventError& One : E)
+		{
+			if (One.Message.Contains(TEXT("最後にまとめて")))
+			{
+				Found.Add(One.Line - 1);
+			}
+		}
+		return Found;
+	};
+	const FString Camera = TEXT("{ \"camera\": \"hero\" }");
+	const FString Flag = TEXT("{ \"flag\": \"story.x\" }");
+	auto Say = [](const TCHAR* Id) { return FString::Printf(TEXT("{ \"say\": \"%s\", \"text\": \"%s\" }"), Id, Id); };
+	TestEqual(TEXT("最後に印なら誤り無し"), Lines({ Camera, Say(TEXT("l1")), Flag }).Num(), 0);
+	TestTrue(TEXT("印のあとの台詞は、その行の誤り"), Lines({ Camera, Flag, Say(TEXT("l1")) }) == TArray<int32>({ 3 }));
+	TestEqual(TEXT("カメラの無い会話は対象外"), Lines({ Flag, Say(TEXT("l1")) }).Num(), 0);
+	TestTrue(TEXT("場合の枝は、ほかの枝を巻き込まない"), Lines({ Camera, FString::Printf(TEXT("{ \"choose\": [ { \"when\": \"story.x\", \"do\": [ %s,\n%s ] },\n{ \"else\": [ %s ] } ] }"), *Flag, *Say(TEXT("l1")), *Say(TEXT("l2"))) }) == TArray<int32>({ 3 }));
+	const FString Offer = FString::Printf(TEXT("{ \"offer\": \"q\", \"accepted\": [ %s ], \"declined\": [] }"), *Say(TEXT("l1")));
+	TestEqual(TEXT("依頼の返事の台詞は、誤りにしない"), Lines({ Camera, Offer }).Num(), 0);
+	TestTrue(TEXT("依頼のあとの台詞は誤り"), Lines({ Camera, Offer, Say(TEXT("l2")) }) == TArray<int32>({ 3 }));
+	return true;
+}
+
 // 保存の形（編集画面の保存）：読んで書き直しても変わらない。手で書いた形も、一度保存すれば決まった形にそろう。
 // 品を渡す命令（additem）と、持てるかの条件（room:）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventAddItemTest, "Evs.Game.Event.AddItem", EvtFlags)
@@ -347,7 +611,7 @@ bool FEvsEventAddItemTest::RunTest(const FString& Parameters)
 		TArray<FName> Added;
 		EvsEvent::FContext Context;
 		Context.HasRoom = [bRoom](FName) { return bRoom; };
-		Context.AddItem = [&Added](FName Item) { Added.Add(Item); };
+		Context.AddItem = [&Added](FName Item, int32) { Added.Add(Item); };
 		EvsEvent::FRunner Runner;
 		FName Who;
 		FString Text;
@@ -358,6 +622,115 @@ bool FEvsEventAddItemTest::RunTest(const FString& Parameters)
 	Errors.Reset();
 	const FString Json = EvsEvent::ToJson(Good);
 	TestTrue(TEXT("書き出して読み直しても同じ文"), EvsEvent::Parse(Json, TEXT("ev_i.event.json"), Again, Errors) && EvsEvent::ToJson(Again) == Json);
+	return true;
+}
+
+// 品を足す・減らす命令と条件 item:、お金を増やす命令 addgold、仲間の命令 join・away・return（DEC-344(15)・355・431・437）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventItemPartyTest, "Evs.Game.Event.ItemPartyCommands", EvtFlags)
+bool FEvsEventItemPartyTest::RunTest(const FString& Parameters)
+{
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a") };
+	Known.Items = { TEXT("herb") };
+	Known.People = { 3 };
+	auto Load = [](const FString& Do, TArray<FEvsEventError>& Errors)
+	{
+		FEvsEventDef D;
+		EvsEvent::Parse(FString::Printf(TEXT("{ \"id\": \"ev_t\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ %s, { \"say\": \"end\", \"text\": \"終\" } ] }"), *Do), EvtFile, D, Errors);
+		return D;
+	};
+	const FString Good = TEXT("{ \"additem\": \"herb\", \"count\": 2 }, { \"if\": \"item:herb\", \"then\": [ { \"say\": \"l1\", \"text\": \"有\" } ], \"else\": [ { \"say\": \"l2\", \"text\": \"無\" } ] },"
+		" { \"removeitem\": \"herb\", \"count\": 2 }, { \"if\": \"item:herb\", \"then\": [ { \"say\": \"l3\", \"text\": \"有\" } ], \"else\": [ { \"say\": \"l4\", \"text\": \"無\" } ] },"
+		" { \"join\": \"3\" }, { \"away\": \"3\" }, { \"return\": \"3\" }, { \"additem\": \"herb\" }, { \"addgold\": \"10\" }, { \"addgold\": \"10000\" }");
+	TArray<FEvsEventError> Errors;
+	const FEvsEventDef Event = Load(Good, Errors);
+	TestTrue(TEXT("正しい台本は通る"), Errors.Num() == 0 && EvsEvent::Validate({ Event }, Known, Errors));
+	FEvtGame Game;
+	TestEqual(TEXT("持っているときと、いないときで台詞が分かれる"), EvtPlay(Event, Game), FString(TEXT("有 | 無 | 終")));
+	TestEqual(TEXT("個数を省くと 1 つ"), Game.Items.FindRef(TEXT("herb")), 1);
+	TestTrue(TEXT("お金の命令は、書いた額を 1 度ずつ渡す"), Game.Gold == TArray<int32>({ 10, 10000 }));
+	TestTrue(TEXT("仲間の命令は、人物 ID を渡して順に呼ぶ"), Game.People == TArray<FString>({ TEXT("加3"), TEXT("離3"), TEXT("戻3") }));
+	const FString Json = EvsEvent::ToJson(Event);
+	FEvsEventDef Again;
+	TArray<FEvsEventError> AgainErrors;
+	TestTrue(TEXT("書き出して読み直しても同じ文"), EvsEvent::Parse(Json, EvtFile, Again, AgainErrors) && EvsEvent::ToJson(Again) == Json && Json.Contains(TEXT("\"count\": 2")) && !Json.Contains(TEXT("\"count\": 1")));
+
+	auto Bad = [&](const TCHAR* Do, const TCHAR* Part)
+	{
+		TArray<FEvsEventError> E;
+		const FEvsEventDef D = Load(Do, E);
+		EvsEvent::Validate({ D }, Known, E);
+		TestNotNull(Do, EvtFind(E, Part));
+	};
+	Bad(TEXT("{ \"additem\": \"herb\", \"count\": 0 }"), TEXT("1 以上"));
+	Bad(TEXT("{ \"flag\": \"story.x\", \"count\": 2 }"), TEXT("書けません"));
+	Bad(TEXT("{ \"removeitem\": \"none\" }"), TEXT("減らす品"));
+	Bad(TEXT("{ \"if\": \"item:none\", \"then\": [ { \"flag\": \"story.x\" } ] }"), TEXT("品がありません"));
+	for (const TCHAR* Amount : { TEXT("0"), TEXT("-10"), TEXT("ten"), TEXT("010"), TEXT("1000000"), TEXT("") })
+	{
+		Bad(*FString::Printf(TEXT("{ \"addgold\": \"%s\" }"), Amount), TEXT("お金の額"));
+	}
+	Bad(TEXT("{ \"addgold\": 10 }"), TEXT("addgold"));
+	Bad(TEXT("{ \"join\": \"jino\" }"), TEXT("人物 ID"));
+	Bad(TEXT("{ \"away\": \"99\" }"), TEXT("人物 ID"));
+	Bad(TEXT("{ \"return\": \"99\" }"), TEXT("人物 ID"));
+	return true;
+}
+
+// カロンのつえをノバンに渡す（DEC-372(2)・376(3)）：どの時期のノバンにも渡せる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventKaronStaffTest, "Evs.Game.Event.KaronStaff", EvtFlags)
+bool FEvsEventKaronStaffTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("実データを読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	const FName Staff = TEXT("key_karon_no_tsue");
+	int32 Nobans = 0;
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		if (Talker.Name != TEXT("ノバン") || !Data.Events.ContainsByPredicate([&](const FEvsEventDef& E) { return E.Who == Talker.Id && EvsEvent::ToJson(E).Contains(Staff.ToString()); }))
+		{
+			continue;
+		}
+		++Nobans;
+		const FEvsEventDef* Event = Data.Events.FindByPredicate([&Talker](const FEvsEventDef& E) { return E.Who == Talker.Id; });
+		FEvtGame Game;
+		Game.Items.Add(Staff, 1);
+		const FString Shown = EvtPlay(*Event, Game);
+		TestTrue(FString::Printf(TEXT("%s：2 行の会話のあと、つえが消え、印は立たない"), *Talker.Id.ToString()),
+			Shown.Contains(TEXT("カロンのつえか")) && Shown.Contains(TEXT("神殿に納めて")) && Game.Items.FindRef(Staff) == 0 && Game.Flags.Num() == 0);
+		TestFalse(FString::Printf(TEXT("%s：次は、ふだんの会話"), *Talker.Id.ToString()), EvtPlay(*Event, Game).Contains(TEXT("カロンのつえか")));
+	}
+	TestEqual(TEXT("渡せるノバンは 10 か所"), Nobans, 10);
+	const FEvsTalkerDef* After = Data.Scenario.Talkers.FindByPredicate([](const FEvsTalkerDef& T) { return T.Id == TEXT("after_ch08_noban"); });
+	TestTrue(TEXT("第 8 章のあとのノバンは、ずっといる"), After && After->From == TEXT("chapter:ch08.3") && After->Until.IsEmpty());
+	return true;
+}
+
+// ふねのしんじゅを渡すと、せいなるふねをもらえる（DEC-355(5)）。ドルフの神官が世界に置かれるまで、イベントは試験の中に持つ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventShinjuTest, "Evs.Game.Event.ShinjuExchange", EvtFlags)
+bool FEvsEventShinjuTest::RunTest(const FString& Parameters)
+{
+	const FName Pearl = TEXT("key_fune_no_shinju");
+	const FName Ship = TEXT("key_seinaru_fune");
+	FEvsEventDef Event;
+	TArray<FEvsEventError> Errors;
+	EvsEvent::Parse(TEXT("{ \"id\": \"ev_dolf_priest\", \"start\": { \"by\": [\"talk\"], \"who\": \"a\" }, \"do\": [ { \"choose\": [")
+		TEXT("{ \"when\": \"item:key_fune_no_shinju\", \"do\": [ { \"say\": \"l1\", \"text\": \"船を授けよう\" }, { \"removeitem\": \"key_fune_no_shinju\" }, { \"additem\": \"key_seinaru_fune\" } ] },")
+		TEXT("{ \"when\": \"item:key_seinaru_fune\", \"do\": [ { \"say\": \"l3\", \"text\": \"船は桟橋で\" } ] },")
+		TEXT("{ \"else\": [ { \"say\": \"l4\", \"text\": \"珠を待っている\" } ] } ] } ] }"), TEXT("ev_dolf_priest.event.json"), Event, Errors);
+	if (!TestEqual(TEXT("イベントを読める"), Errors.Num(), 0))
+	{
+		return false;
+	}
+	FEvtGame Game;
+	TestTrue(TEXT("珠が無ければ、待っている話"), EvtPlay(Event, Game).Contains(TEXT("珠を待っている")) && Game.Items.FindRef(Ship) == 0);
+	Game.Items.Add(Pearl, 1);
+	TestTrue(TEXT("珠を渡すと、珠が消えて船が 1 つ増える"), EvtPlay(Event, Game).Contains(TEXT("船を授けよう")) && Game.Items.FindRef(Pearl) == 0 && Game.Items.FindRef(Ship) == 1);
+	TestTrue(TEXT("船を持っていれば、桟橋の話だけ"), EvtPlay(Event, Game).Contains(TEXT("船は桟橋で")) && Game.Items.FindRef(Ship) == 1);
 	return true;
 }
 

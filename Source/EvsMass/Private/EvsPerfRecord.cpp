@@ -193,6 +193,105 @@ EEvsPerfVerdict EvsPerf::Judge(const FEvsPerfSummary& Summary, const FEvsPerfCri
 	return Summary.MeanMs <= Criteria.ToleranceMeanMs ? EEvsPerfVerdict::Tolerable : EEvsPerfVerdict::Fail;
 }
 
+void FEvsFrameTimeRecorder::Start(int32 InMaxFrames)
+{
+	Series.Reset();
+	LastSeconds = -1.0;
+	MaxFrames = InMaxFrames;
+	bRecording = true;
+	bTruncated = false;
+}
+
+void FEvsFrameTimeRecorder::OnFrame(double NowSeconds)
+{
+	if (!bRecording)
+	{
+		return;
+	}
+	if (LastSeconds >= 0.0)
+	{
+		if (Series.Num() >= MaxFrames)
+		{
+			bTruncated = true;
+			return;
+		}
+		Series.Add(static_cast<float>((NowSeconds - LastSeconds) * 1000.0));
+	}
+	LastSeconds = NowSeconds;
+}
+
+bool EvsPerf::IsJudgeable(const FEvsPerfCondition& Condition)
+{
+	return Condition.bRendering;
+}
+
+bool EvsPerf::JudgeTwice(const FEvsPerfSummary& First, const FEvsPerfSummary& Second, const FEvsPerfCriteria& Criteria)
+{
+	return Judge(First, Criteria) == EEvsPerfVerdict::Pass && Judge(Second, Criteria) == EEvsPerfVerdict::Pass;
+}
+
+FEvsMemoryVerdict EvsPerf::JudgeMemory(const TArray<FEvsMemorySample>& Samples, uint64 PeakUsedPhysicalBytes, bool bRendering)
+{
+	FEvsMemoryVerdict Out;
+	Out.PeakBytes = PeakUsedPhysicalBytes;
+	for (const FEvsMemorySample& Sample : Samples)
+	{
+		Out.PeakBytes = FMath::Max(Out.PeakBytes, Sample.UsedPhysicalBytes);
+		Out.GpuPeakBytes = FMath::Max(Out.GpuPeakBytes, Sample.GpuTextureBytes);
+	}
+	Out.bPeakOk = Out.PeakBytes <= MemoryMaxBytes;
+	Out.bGpuJudged = bRendering && Samples.Num() > 0;
+	Out.bGpuOk = Out.bGpuJudged && Out.GpuPeakBytes <= GpuMemoryMaxBytes;
+	const double End = Samples.Num() > 0 ? Samples.Last().Seconds : 0.0;
+	if (End >= MemoryRunSeconds)
+	{
+		const double Begin = FMath::Max(MemoryWarmupSeconds, End - MemoryGrowthWindowSeconds);
+		auto Average = [&Samples](double From, double To)
+		{
+			double Sum = 0.0;
+			int32 Count = 0;
+			for (const FEvsMemorySample& Sample : Samples)
+			{
+				if (Sample.Seconds >= From && Sample.Seconds <= To)
+				{
+					Sum += static_cast<double>(Sample.UsedPhysicalBytes);
+					++Count;
+				}
+			}
+			return Count > 0 ? Sum / Count : -1.0;
+		};
+		const double Before = Average(Begin, Begin + MemoryAverageSeconds);
+		const double After = Average(End - MemoryAverageSeconds, End);
+		Out.bGrowthJudged = Before >= 0.0 && After >= 0.0;
+		Out.GrowthBytes = Out.bGrowthJudged ? static_cast<int64>(After - Before) : 0;
+		Out.bGrowthOk = Out.bGrowthJudged && Out.GrowthBytes <= MemoryGrowthMaxBytes;
+	}
+	return Out;
+}
+
+FEvsWaitVerdict EvsPerf::JudgeWait(const TArray<double>& Seconds, double MaxSeconds)
+{
+	TArray<double> Valid;
+	for (const double Value : Seconds)
+	{
+		if (FMath::IsFinite(Value) && Value >= 0.0)
+		{
+			Valid.Add(Value);
+		}
+	}
+	Valid.Sort();
+	FEvsWaitVerdict Out;
+	Out.Count = Valid.Num();
+	if (Valid.Num() > 0)
+	{
+		const int32 Middle = Valid.Num() / 2;
+		Out.MedianSeconds = Valid.Num() % 2 == 1 ? Valid[Middle] : (Valid[Middle - 1] + Valid[Middle]) * 0.5;
+	}
+	Out.bJudged = Valid.Num() >= WaitRuns;
+	Out.bOk = Out.bJudged && Out.MedianSeconds <= MaxSeconds;
+	return Out;
+}
+
 const TCHAR* EvsPerf::VerdictName(EEvsPerfVerdict Verdict)
 {
 	switch (Verdict)
@@ -501,6 +600,18 @@ bool FEvsPerfRecord::FromJson(const FString& Json, FEvsPerfRecord& OutRecord)
 	Record.Recompute();
 	OutRecord = MoveTemp(Record);
 	return true;
+}
+
+FEvsPerfRecord FEvsPerfRecord::FromFrameTimes(const TArray<float>& FrameMs, bool bTruncated, const FEvsPerfCondition& Condition, const TArray<FEvsPerfExclusion>& Exclusions, double LongFrameMs)
+{
+	FEvsPerfRecord Record;
+	Record.Condition = Condition;
+	Record.Exclusions = Exclusions;
+	Record.LongFrameMs = LongFrameMs;
+	Record.TotalSeries = FrameMs;
+	Record.bSeriesTruncated = bTruncated;
+	Record.Recompute();
+	return Record;
 }
 
 FEvsPerfRecord FEvsPerfRecord::FromFrameStats(const FEvsFrameStats& Stats, const FEvsPerfCondition& Condition, const TArray<FEvsPerfExclusion>& Exclusions, double LongFrameMs)

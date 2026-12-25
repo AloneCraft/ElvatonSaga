@@ -11,6 +11,8 @@
 #include "EvsGameRules.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
+#include "EvsPlayerControllerTestAccess.h"
+#include "EvsScreenFlowSubsystem.h"
 #include "EvsUnitSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -488,6 +490,7 @@ bool FEvsBehaviorEditAcceptanceLoopTest::RunTest(const FString& Parameters)
 	const int32 JinoId = 3;		// ジノー：魔法も回復の力も持たない（comp_jino）
 	const int32 KaronId = 4;	// カロン：支援役（comp_karon）
 	const int32 ZenId = 7;		// ゼン：魔導師（comp_zen）
+	GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });	// 始めの名簿にはいないので足す（DEC-355(1)）
 	if (!TestTrue(TEXT("ジノー・カロン・ゼンが名簿にいる"), EvsParty::Find(Party->GetRoster(), JinoId) && EvsParty::Find(Party->GetRoster(), KaronId) && EvsParty::Find(Party->GetRoster(), ZenId)))
 	{
 		Wrapper.DestroyTestWorld(true);
@@ -661,7 +664,7 @@ bool FEvsBehaviorEditAcceptanceLoopTest::RunTest(const FString& Parameters)
 		// 別の状態にしてから読み込む（編集も名簿も初めの状態へ）。
 		Edit->ResetToMaster();
 		Party->ResetToInitial();
-		TestTrue(TEXT("(保存) 初めの状態では、ジノーだけのプログラムは無い"), FindProgram(TEXT("person_3")) == nullptr && EvsParty::Find(Party->GetRoster(), JinoId)->BehaviorOverride.IsEmpty());
+		TestTrue(TEXT("(保存) 初めの状態では、ジノーだけのプログラムは無い"), FindProgram(TEXT("person_3")) == nullptr && !EvsParty::Find(Party->GetRoster(), JinoId));
 		TestTrue(FString::Printf(TEXT("(保存) 読み込める（%s）"), *Message), GameMode->LoadFromSlotIndex(0, Message));
 		TestTrue(TEXT("(保存) 読み込むと、ジノーの上書きが person_3 に戻る"), EvsParty::Find(Party->GetRoster(), JinoId)->BehaviorOverride == TEXT("person_3"));
 		const FEvsBehaviorProgram* Loaded = FindProgram(TEXT("person_3"));
@@ -822,6 +825,7 @@ bool FEvsBehaviorEditResetOneTest::RunTest(const FString& Parameters)
 
 	// この人だけのプログラムには、行が無い。
 	UEvsPartySubsystem* Party = Rig.Wrapper.GetTestWorld()->GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
+	Rig.GameMode->AddPeopleToRoster({ 3 });	// ジノーは始めの名簿にいない（DEC-355(1)）
 	Party->SelectPerson(3);
 	Rig.Edit->FollowPerson(3);
 	TestTrue(TEXT("ジノーだけのプログラムを作れる"), Rig.GameMode->MakePersonalBehaviorForSelected(Text) && Rig.Selected().Name == TEXT("person_3"));
@@ -874,7 +878,80 @@ bool FEvsBehaviorEditLoadNoticeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("盾役はマスターデータの中身に戻る"), Guard && SameProgram(*Guard, *Rig.InMaster(TEXT("companion_guard"))));
 	const TArray<FString> Two = LoadBroken({ TEXT("companion_guard"), TEXT("companion_support") });
 	TestTrue(TEXT("2 つでも、お知らせは 1 回"), Two.Num() == 1 && Two[0].Contains(TEXT("2 個")));
+	// その人だけのプログラムが捨てられていたら、役割のプログラムで動く。
+	Rig.Edit->ResetToMaster();
+	const UEvsPartySubsystem* Party = Rig.Wrapper.GetTestWorld()->GetGameInstance()->GetSubsystem<UEvsPartySubsystem>();
+	const FEvsPartyMember* Friend = Party->GetRoster().Members.FindByPredicate([](const FEvsPartyMember& M) { return !M.Protagonist; });
+	const FEvsUnitTypeDef* FriendType = Friend && Rig.Master ? Rig.Master->Get().FindUnitType(Friend->UnitType) : nullptr;
+	if (TestNotNull(TEXT("仲間の種類"), FriendType))
+	{
+		FEvsPartyMember Lost = *Friend;
+		Lost.BehaviorOverride = TEXT("person_lost");
+		TestTrue(TEXT("読めないプログラムの人は、役割のプログラムで動く"), Rig.GameMode->FindMemberBehaviorIndex(Lost, *FriendType) != INDEX_NONE
+			&& Rig.GameMode->FindMemberBehaviorIndex(Lost, *FriendType) == Rig.GameMode->FindMemberBehaviorIndex(*Friend, *FriendType));
+	}
 	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(0)), false, true, true);
+	Rig.Close(*this);
+	return true;
+}
+
+// コントローラー（DEC-379(7)）：「行動」の画面での編集と、B での号令の取り消し。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBehaviorEditPadTest, "Evs.Game.Input.Acceptance.BehaviorPad", EvsBehaviorEditAcceptance::Flags)
+bool FEvsBehaviorEditPadTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsBehaviorEditAcceptance;
+	FEditRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UWorld* World = Rig.Wrapper.GetTestWorld();
+	UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	AEvsPlayerController* Controller = World->SpawnActor<AEvsPlayerController>();
+	if (!TestTrue(TEXT("画面の流れと操作役"), Flow && Controller))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	auto Press = [Controller](const FKey& Key) { return Controller->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f)); };
+	Rig.Edit->SelectProgramNamed(TEXT("companion_fighter"));
+	const int32 Before = Rig.Selected().Blocks.Num();
+	Press(EKeys::Gamepad_FaceButton_Top);
+	TestEqual(TEXT("遊んでいる間の Y は、行動を変えない"), Rig.Selected().Blocks.Num(), Before);
+
+	TestTrue(TEXT("「行動」の画面を開く"), Flow->OpenMenu(EEvsMenuTab::Behavior) && Flow->GetState().Tab == EEvsMenuTab::Behavior);
+	Rig.Edit->SelectProgramNamed(TEXT("companion_fighter"));
+	Press(EKeys::Gamepad_LeftTrigger);
+	TestEqual(TEXT("LT で「もし」と、その中の「その場で待つ」が増える"), Rig.Selected().Blocks.Num(), Before + 2);
+	TestTrue(TEXT("増えたのは「もし」"), Rig.Selected().Blocks.Last(1).Kind == EEvsBlockKind::If);
+	const int32 IfId = Rig.Selected().Blocks.Last(1).Id;
+	Press(EKeys::Gamepad_FaceButton_Top);
+	TestEqual(TEXT("Y で行動が増える"), Rig.Selected().Blocks.Num(), Before + 3);
+	const int32 NewId = Rig.Selected().Blocks.Last().Id;
+	auto IsInside = [&]()
+	{
+		const FEvsBehaviorBlock* If = Rig.Selected().Blocks.FindByPredicate([IfId](const FEvsBehaviorBlock& Block) { return Block.Id == IfId; });
+		return If && (If->Then.Contains(NewId) || If->Else.Contains(NewId));
+	};
+	const bool bStartsInside = IsInside();
+	Press(bStartsInside ? EKeys::Gamepad_LeftShoulder : EKeys::Gamepad_RightShoulder);
+	TestTrue(TEXT("RB で「もし」の中へ、LB で外へ（1 回目）"), IsInside() != bStartsInside);
+	Press(bStartsInside ? EKeys::Gamepad_RightShoulder : EKeys::Gamepad_LeftShoulder);
+	TestTrue(TEXT("逆のボタンで元へ戻る"), IsInside() == bStartsInside);
+	Press(EKeys::Gamepad_FaceButton_Left);
+	TestEqual(TEXT("X で、選んだ行動が消える"), Rig.Selected().Blocks.Num(), Before + 2);
+	TestTrue(TEXT("R3 は行動の画面が受ける"), Press(EKeys::Gamepad_RightThumbstick));
+	TestTrue(TEXT("画面を閉じる"), Flow->CloseMenu());
+
+	// B：号令の取り消し。
+	FString Message;
+	TestFalse(TEXT("始めは、号令は出ていない"), FEvsPlayerControllerTestAccess::HasOrder(*Controller));
+	Rig.GameMode->IssueOrderAll(EEvsPartyOrder::Attack, Message);
+	TestTrue(TEXT("全体の号令が出ている"), FEvsPlayerControllerTestAccess::HasOrder(*Controller));
+	FEvsPlayerControllerTestAccess::PadB(*Controller);
+	TestTrue(TEXT("B で全員が追従へ戻り、メニューは開かない"), !FEvsPlayerControllerTestAccess::HasOrder(*Controller) && Rig.Units->GetPartyOrder() == EEvsPartyOrder::Follow && Flow->GetState().Screen == EEvsScreen::Playing);
+	FEvsPlayerControllerTestAccess::PadB(*Controller);
+	TestTrue(TEXT("号令が出ていなければ、B でメニューが開く"), Flow->GetState().Screen == EEvsScreen::Menu);
 	Rig.Close(*this);
 	return true;
 }

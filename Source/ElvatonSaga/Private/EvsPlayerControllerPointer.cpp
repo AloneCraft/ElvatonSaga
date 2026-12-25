@@ -216,7 +216,6 @@ void AEvsPlayerController::OnPadRingEnd()
 		const FVector From = Hero ? Hero->GetActorLocation() : FVector::ZeroVector;
 		const double Yaw = FMath::DegreesToRadians(GetControlRotation().Yaw);
 		PadMarker = From + FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0) * EvsPadCommand::MarkerStartCm;
-		Notify(PointMode == EvsMouseInput::EPointMode::GoHere ? TEXT("左スティックで印を行き先へ動かし、A で決める（B でやめる）") : TEXT("左スティックで印を敵へ合わせ、A で決める（B でやめる）"));
 	}
 }
 
@@ -289,7 +288,7 @@ void AEvsPlayerController::RunPadPoint()
 	else
 	{
 		// 敵に合っていない：指し方はそのまま（もう一度合わせられる）。
-		Notify(TEXT("印を敵へ近づけてください（B でやめる）"));
+		Notify(TEXT("敵に合っていない"));
 		return;
 	}
 	Notify(Message);
@@ -330,7 +329,7 @@ bool AEvsPlayerController::GetSelectBox(FBox2D& OutBox) const
 	return true;
 }
 
-EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32& OutUnitId, AActor*& OutActor, FVector& OutGround) const
+EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32& OutUnitId, AActor*& OutActor, FVector& OutGround, EvsMouseInput::EPointMode Mode) const
 {
 	using EvsMouseInput::EPick;
 	OutUnitId = 0;
@@ -377,7 +376,7 @@ EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32
 	}
 	OutGround = Hit.ImpactPoint;
 	// 話す・調べる相手（アクター）に当たった。
-	if (AActor* HitActor = Hit.GetActor(); HitActor && HitActor->Implements<UEvsInteractable>())
+	if (AActor* HitActor = Hit.GetActor(); HitActor && Mode != EvsMouseInput::EPointMode::AttackThis && HitActor->Implements<UEvsInteractable>())
 	{
 		OutActor = HitActor;
 		return EPick::Talkable;
@@ -392,7 +391,7 @@ EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32
 		const int32 Leader = Units->GetLeaderUnitId();
 		Units->SpatialHash.ForEachInRadius(Hit.ImpactPoint, EvsMouseInput::PickSearchCm, [&](const FEvsSpatialEntry& Entry, double)
 		{
-			if (Entry.UnitId == Leader)
+			if (Entry.UnitId == Leader || !EvsMouseInput::PointCanPick(Mode, Entry.Team))
 			{
 				return;
 			}
@@ -698,7 +697,7 @@ void AEvsPlayerController::RunPointClick(const FVector2D& Screen)
 	int32 UnitId = 0;
 	AActor* Actor = nullptr;
 	FVector Ground;
-	const EPick Pick = PickAt(Screen, UnitId, Actor, Ground);
+	const EPick Pick = PickAt(Screen, UnitId, Actor, Ground, PointMode);
 	UE_LOG(LogEvsGame, Log, TEXT("マウス：指した先 %d・人物 %d・指し方 %d"), (int32)Pick, UnitId, (int32)PointMode);
 	if (!GameMode || !PointAccepts(PointMode, Pick))
 	{
@@ -750,9 +749,26 @@ void AEvsPlayerController::FinishBoxSelect(const FVector2D& From, const FVector2
 	Notify(Inside.Num() > 0 ? FString::Printf(TEXT("仲間を %d 人 選んだ"), SelectedPersons.Num()) : FString(TEXT("囲んだ中に仲間がいない")));
 }
 
+void AEvsPlayerController::DropUnavailablePersons()
+{
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		return;
+	}
+	for (TArray<int32>* Persons : { &SelectedPersons, &PadKept, &RingPersons })
+	{
+		EvsMouseInput::DropUnavailable(*Persons, Party->GetRoster());
+	}
+	TArray<int32> Candidate = { PadCandidate };
+	EvsMouseInput::DropUnavailable(Candidate, Party->GetRoster());
+	PadCandidate = Candidate.Num() > 0 ? PadCandidate : 0;
+}
+
 void AEvsPlayerController::TickMouse()
 {
 	using namespace EvsMouseInput;
+	DropUnavailablePersons();
 	// 何人も選んでいる中の 1 人を 1 回だけクリックした：ダブルクリックでなかったので、その人だけに選び直す。
 	if (PendingNarrowPerson != 0 && ShouldNarrowNow(AllyClickMemo, GetWorld()->GetRealTimeSeconds()))
 	{

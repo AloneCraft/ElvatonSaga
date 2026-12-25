@@ -31,9 +31,11 @@ struct FEvsApplyResult
 	double DirtyFraction = 1.0;			// 汚れ範囲の面積の割合（全部なら 1）
 	TArray<FEvsCheckIssue> PostIssues;	// 反映の後の検査（CHK-U2・U3）の誤り
 	int32 VegetationInstances = 0;
+	double PlanSeconds = 0.0;		// 計画と地形の表を作る
 	double HeightSeconds = 0.0;
 	double MergeSeconds = 0.0;
 	double ActorSeconds = 0.0;
+	double TotalSeconds = 0.0;		// 反映の始めから終わりまで（上の 4 つに入らない分も含む）
 };
 
 namespace EvsWorldApplier

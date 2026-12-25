@@ -51,6 +51,10 @@ namespace EvsSkyLook
 	ELVATONSAGA_API double Brightness(const FLook& Look);
 	// 雨の量 0..1 から、降らせる雨粒の数。0 のときだけ 0。
 	ELVATONSAGA_API int32 RainDropCount(double RainAmount);
+	// 屋根の下（建物・ダンジョンの中）なら 0（DEC-346(10)）。
+	inline int32 RainDropCountUnder(double RainAmount, bool bUnderRoof) { return bUnderRoof ? 0 : RainDropCount(RainAmount); }
+	inline constexpr double RoofCheckUpCm = 5000.0;			// 頭の上を調べる高さ
+	inline constexpr float RoofCheckIntervalSec = 0.1f;		// 調べる間隔
 	// 色の相の赤み（赤 - 青）。朝夕の赤みの確認に使う。
 	inline double Warmth(const FLinearColor& Color) { return static_cast<double>(Color.R) - static_cast<double>(Color.B); }
 }

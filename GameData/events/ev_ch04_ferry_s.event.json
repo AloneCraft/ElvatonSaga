@@ -5,7 +5,51 @@
     "who": "ch04_ferry_s"
   },
   "do": [
-    { "say": "l1", "text": "北の岸へ渡すよ。乗りな。" },
+    {
+      "choose": [
+        { "when": "can_report:q_ch04_bowls", "do": [
+          {
+            "choose": [
+              { "when": "story.folk_bowls_given", "do": [
+                { "say": "r1", "text": "椀は、窯に着いたかい。" },
+                { "report": "q_ch04_bowls", "text": "その器は、渡し賃を受けるのに使いな。……さあ、乗りな。" }
+              ] },
+              { "else": [
+                { "say": "r2", "text": "椀は、まだ窯に着いてないのかい。北の岸へ渡すよ。" }
+              ] }
+            ]
+          }
+        ] },
+        { "when": "quest.q_ch04_bowls", "do": [
+          { "say": "a1", "text": "銭のある客は、あの器に入れていくよ。乗りな。" }
+        ] },
+        { "when": "chapter:ch04.7", "do": [
+          {
+            "choose": [
+              { "when": "can_offer:q_ch04_bowls", "do": [
+                { "say": "o1", "text": "避難の夜に、北へ持って帰れなかった椀が残ってる。窯場の家のものだ。" },
+                {
+                  "offer": "q_ch04_bowls",
+                  "text": "北へ渡るなら、エナの窯まで届けてもらえるか。",
+                  "accepted": [
+                    { "say": "o2", "text": "頼むよ。割れ物だ、ゆっくり漕ぐ。" }
+                  ],
+                  "declined": [
+                    { "say": "o3", "text": "そうか。なら、このまま渡すよ。" }
+                  ]
+                }
+              ] },
+              { "else": [
+                { "say": "l2", "text": "北の岸へ渡すよ。乗りな。" }
+              ] }
+            ]
+          }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "北の岸へ渡すよ。乗りな。" }
+        ] }
+      ]
+    },
     { "warp": "ch04_ferry_n" }
   ]
 }

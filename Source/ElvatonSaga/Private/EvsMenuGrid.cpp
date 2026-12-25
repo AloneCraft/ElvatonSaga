@@ -60,7 +60,7 @@ namespace EvsMenuGrid
 				EvsGrid::FRow& Row = Out.Rows.AddDefaulted_GetRef();
 				Row.Id = Member.PersonId;
 				const FString Name = EvsPartyView::DisplayName(PartyData.GetRoster(), Member);
-				FString StateText = Member.State == EEvsMemberState::Down ? TEXT("戦闘不能") : TEXT("");
+				FString StateText = EvsParty::StateName(Member.State);
 				if (Member.Protagonist)
 				{
 					Row.Cells = { Name, FString(), EvsGrid::FCell(FString::FromInt(Member.Level), Member.Level), FString(), FString(TEXT("主人公")), FString(), StateText, FString() };
@@ -331,6 +331,17 @@ namespace EvsMenuGrid
 				}
 				Add(TEXT("全体に合わせる"), [GameMode, Persons](FString& M) { return GameMode->ClearPersonsOrder(Persons, M); });
 			}
+			else if (Id == TEXT("merc"))
+			{
+				// 傭兵に暇を出す（DEC-376(2)）。押した 1 人だけ。名前を出して確かめる。
+				const UEvsPartySubsystem* PartyData = GameInstance->GetSubsystem<UEvsPartySubsystem>();
+				const FEvsPartyMember* Member = PartyData ? EvsParty::Find(PartyData->GetRoster(), RowId) : nullptr;
+				if (Member && Member->bMercenary)
+				{
+					Add(FString::Printf(TEXT("%s と わかれる"), *Member->Name), [GameMode, RowId](FString& M) { return GameMode->DismissMercenary(RowId, M); });
+					Add(TEXT("やめる"), [](FString&) { return false; });
+				}
+			}
 			return Out;
 		}
 		EEvsEquipSlot Slot;
@@ -385,7 +396,7 @@ namespace EvsMenuGrid
 			? FString::Printf(TEXT("体力 %d / %d"), FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp)) : FString::Printf(TEXT("体力 %.0f"), Stats.MaxHp.Total());
 		const FString MpText = UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp)
 			? FString::Printf(TEXT("　MP %.0f / %.0f"), Mp, MaxMp) : Stats.MaxMp > 0.f ? FString::Printf(TEXT("　MP %.0f"), Stats.MaxMp) : FString();
-		FString Status = Member->State == EEvsMemberState::Down ? FString(TEXT("戦闘不能")) : UnitId != 0 ? EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)) : FString();
+		FString Status = Member->State != EEvsMemberState::Active ? FString(EvsParty::StateName(Member->State)) : UnitId != 0 ? EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)) : FString();
 		if (Status.IsEmpty())
 		{
 			Status = TEXT("なし");
@@ -399,6 +410,16 @@ namespace EvsMenuGrid
 		if (!Member->Protagonist)
 		{
 			Text += FString::Printf(TEXT("　%d 組　号令：%s"), Member->Squad, EvsParty::OrderName(EvsParty::EffectiveOrder(*Member, Units ? Units->GetPartyOrder() : EEvsPartyOrder::Follow)));
+		}
+		TArray<FString> SpellNames;
+		for (const FName SpellId : EvsScroll::SpellsOf(*Member, Data.FindUnitType(Member->UnitType)))
+		{
+			const FEvsSpellDef* Spell = Data.Spells.FindByPredicate([SpellId](const FEvsSpellDef& S) { return S.Id == SpellId; });
+			SpellNames.Add(Spell ? Spell->Name : SpellId.ToString());
+		}
+		if (SpellNames.Num() > 0)
+		{
+			Text += TEXT("\n魔法：") + FString::Join(SpellNames, TEXT("・"));
 		}
 		return Text;
 	}

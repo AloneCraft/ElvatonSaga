@@ -11,6 +11,10 @@
 #include "EvsGameFramework.h"
 #include "EvsBattleSubsystem.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsGroundSubsystem.h"
+#include "EvsMapImport.h"
+#include "EvsTerrain.h"
+#include "HAL/FileManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -1773,6 +1777,435 @@ bool FEvsGiEquipInBattleAcceptTest::RunTest(const FString& Parameters)
 		const FEvsPartyMember* HeroAfter = EvsParty::Find(Rig.Party->GetRoster(), HeroId);
 		TestTrue(TEXT("てつのつるぎが付き、前の武器は袋へ戻る（総数は変わらない）"), HeroAfter && HeroAfter->Weapon == Tetsu->Id && Rig.Inventory->GetCount(Tetsu->Id) == 0);
 	}
+	Rig.Close(*this);
+	return true;
+}
+
+namespace
+{
+	// 品の効き目の検査が、この品を断るか。
+	bool GiRejected(const FEvsItemDef& Item)
+	{
+		TArray<FString> Errors;
+		EvsItemCheck::Effects(Item, Errors);
+		return Errors.Num() > 0;
+	}
+
+	// 世界に出ている仲間のうち、その品を付けられる人（いなければ 0）。
+	int32 GiFindWearer(const FGiRig& Rig, const FEvsItemDef& Item)
+	{
+		Rig.GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });
+		FString Reason;
+		for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
+		{
+			const FEvsUnitTypeDef* Type = Rig.Master->Get().FindUnitType(Member.UnitType);
+			if (!Member.Protagonist && Type && EvsEquipment::CanEquip(Type->Job, Item, Reason) && Rig.GameMode->FindCompanionUnitId(Member.PersonId) != 0)
+			{
+				return Member.PersonId;
+			}
+		}
+		return 0;
+	}
+
+	// 名簿の装備の欄を書き換え、いま出ている人へ当て直す。
+	bool GiWear(const FGiRig& Rig, int32 PersonId, FName FEvsPartyMember::* Slot, FName ItemId)
+	{
+		FEvsPartyRoster Roster = Rig.Party->GetRoster();
+		FEvsPartyMember* Member = Roster.Members.FindByPredicate([PersonId](const FEvsPartyMember& M) { return M.PersonId == PersonId; });
+		if (!Member)
+		{
+			return false;
+		}
+		Member->*Slot = ItemId;
+		Rig.Party->SetRoster(Roster);
+		return Rig.GameMode->RefreshMemberStats(PersonId);
+	}
+}
+
+// ウロコのよろい（DEC-417(3)・418）：受ける火・氷・水の被害が 0.75 倍。被害そのものは Evs.Mass.Combat.Acceptance.WaterTaken で確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiScaleArmorAcceptTest, "Evs.Game.Item.Acceptance.ScaleArmor", EvsGiAcceptFlags)
+bool FEvsGiScaleArmorAcceptTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	const FName ScaleId(TEXT("eq_uroko_yoroi"));
+	for (const FEvsItemDef& Item : Data.Items)
+	{
+		const float Want = Item.Id == ScaleId ? 0.75f : 1.f;
+		TestTrue(*FString::Printf(TEXT("品 %s：火・氷・水の倍率はどれも %.2f"), *Item.Id.ToString(), Want),
+			Item.FireTakenScale == Want && Item.IceTakenScale == Want && Item.WaterTakenScale == Want);
+	}
+	const FEvsItemDef* Scale = Data.FindItem(ScaleId);
+	int32 TypeIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Type = Data.FindUnitType(TEXT("merc_soldier"), &TypeIndex);
+	if (!TestNotNull(TEXT("ウロコのよろいがある"), Scale) || !TestNotNull(TEXT("傭兵の種類がある"), Type))
+	{
+		return false;
+	}
+	FEvsPartyMember Member;
+	Member.PersonId = 12;
+	Member.UnitType = Type->Id;
+	Member.Level = 1;
+	auto Make = [&]() { return EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, INDEX_NONE, Data.Items, Data.Spells, Data.Growth); };
+	const FEvsUnitSpawnParams Bare = Make();
+	TestTrue(TEXT("付けていなければ、火・氷・水とも 1"), Bare.ResistFire == 1.f && Bare.ResistIce == 1.f && Bare.ResistWater == 1.f);
+	Member.Armor = ScaleId;
+	const FEvsUnitSpawnParams Worn = Make();
+	TestTrue(TEXT("付けると、火・氷・水とも 0.75"), Worn.ResistFire == 0.75f && Worn.ResistIce == 0.75f && Worn.ResistWater == 0.75f);
+	TestEqual(TEXT("魔法の倍率は変わらない"), Worn.ResistMagic, Bare.ResistMagic);
+	Member.Armor = NAME_None;
+	const FEvsUnitSpawnParams Off = Make();
+	TestTrue(TEXT("外すと 1 に戻る"), Off.ResistFire == 1.f && Off.ResistIce == 1.f && Off.ResistWater == 1.f);
+
+	TestFalse(TEXT("検査：いまのよろいは通る"), GiRejected(*Scale));
+	FEvsItemDef Bad = *Scale;
+	Bad.WaterTakenScale = 1.1f;
+	TestTrue(TEXT("検査：1.1 は断る"), GiRejected(Bad));
+	Bad = *Scale;
+	Bad.FireTakenScale = -0.1f;
+	TestTrue(TEXT("検査：負の値は断る"), GiRejected(Bad));
+	Bad = *Scale;
+	Bad.Kind = EEvsItemKind::Weapon;
+	TestTrue(TEXT("検査：武器に書いた倍率は断る"), GiRejected(Bad));
+
+	FGiRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const int32 Person = GiFindWearer(Rig, *Scale);
+	if (TestTrue(TEXT("よろいを付けられる仲間が、世界に出ている"), Person != 0))
+	{
+		const int32 UnitId = Rig.GameMode->FindCompanionUnitId(Person);
+		auto Resists = [&](float Want)
+		{
+			float Fire = 0.f;
+			float Ice = 0.f;
+			float Water = 0.f;
+			return Rig.Units->GetUnitResists(UnitId, Fire, Ice, Water) && Fire == Want && Ice == Want && Water == Want;
+		};
+		TestTrue(TEXT("世界：付ける前は 1"), GiWear(Rig, Person, &FEvsPartyMember::Armor, NAME_None) && Resists(1.f));
+		TestTrue(TEXT("世界：付け替えると、すぐ 0.75"), GiWear(Rig, Person, &FEvsPartyMember::Armor, ScaleId) && Resists(0.75f));
+		TestTrue(TEXT("世界：外すと、すぐ 1"), GiWear(Rig, Person, &FEvsPartyMember::Armor, NAME_None) && Resists(1.f));
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+// トライデント（DEC-417(2)）：水の魔物 8 種へ 1.5 倍。被害そのものは Evs.Mass.Combat.Acceptance.AquaticScale で確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiTridentAcceptTest, "Evs.Game.Item.Acceptance.Trident", EvsGiAcceptFlags)
+bool FEvsGiTridentAcceptTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	const TSet<FName> Aquatic = { TEXT("mon_011"), TEXT("mon_015"), TEXT("mon_016"), TEXT("mon_018"), TEXT("mon_050"), TEXT("mon_053"), TEXT("mon_055"), TEXT("mon_boss_sea_serpent") };
+	int32 Marked = 0;
+	for (const FEvsUnitTypeDef& UnitType : Data.UnitTypes)
+	{
+		Marked += UnitType.Aquatic ? 1 : 0;
+		TestEqual(*FString::Printf(TEXT("種類 %s：水の魔物の印"), *UnitType.Id.ToString()), UnitType.Aquatic, Aquatic.Contains(UnitType.Id));
+	}
+	TestEqual(TEXT("水の魔物は 8 種"), Marked, 8);
+	const FName TridentId(TEXT("eq_trident"));
+	for (const FEvsItemDef& Item : Data.Items)
+	{
+		TestEqual(*FString::Printf(TEXT("品 %s：水の魔物への倍率"), *Item.Id.ToString()), Item.AquaticMultiplier, Item.Id == TridentId ? 1.5f : 1.f);
+	}
+	const FEvsItemDef* Trident = Data.FindItem(TridentId);
+	int32 TypeIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Type = Data.FindUnitType(TEXT("merc_soldier"), &TypeIndex);
+	int32 MermanIndex = INDEX_NONE;
+	const FEvsUnitTypeDef* Merman = Data.FindUnitType(TEXT("mon_011"), &MermanIndex);
+	if (!TestNotNull(TEXT("トライデントがある"), Trident) || !TestNotNull(TEXT("傭兵の種類がある"), Type) || !TestNotNull(TEXT("マーマンがある"), Merman))
+	{
+		return false;
+	}
+	FEvsPartyMember Member;
+	Member.PersonId = 12;
+	Member.UnitType = Type->Id;
+	Member.Level = 1;
+	auto ScaleOf = [&]() { return EvsGameplay::MakeMemberSpawnParams(*Type, TypeIndex, Member, INDEX_NONE, Data.Items, Data.Spells, Data.Growth).AquaticScale; };
+	TestEqual(TEXT("付けていなければ 1"), ScaleOf(), 1.f);
+	Member.Weapon = TridentId;
+	TestEqual(TEXT("付けると 1.5"), ScaleOf(), 1.5f);
+	Member.Weapon = NAME_None;
+	TestEqual(TEXT("外すと 1"), ScaleOf(), 1.f);
+	TestTrue(TEXT("マーマンを出すと、水の魔物の印が渡る"), EvsGameplay::MakeSpawnParams(*Merman, MermanIndex, 1, INDEX_NONE, FEvsEquipBonus()).bAquatic);
+
+	TestFalse(TEXT("検査：いまのトライデントは通る"), GiRejected(*Trident));
+	FEvsItemDef Bad = *Trident;
+	Bad.AquaticMultiplier = 0.9f;
+	TestTrue(TEXT("検査：1 より小さい倍率は断る"), GiRejected(Bad));
+	Bad = *Trident;
+	Bad.Kind = EEvsItemKind::Bow;
+	TestTrue(TEXT("検査：武器でない品の倍率は断る"), GiRejected(Bad));
+
+	FGiRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const int32 Person = GiFindWearer(Rig, *Trident);
+	if (TestTrue(TEXT("トライデントを持てる仲間が、世界に出ている"), Person != 0))
+	{
+		const int32 UnitId = Rig.GameMode->FindCompanionUnitId(Person);
+		TestTrue(TEXT("世界：持ち替えると、すぐ 1.5"), GiWear(Rig, Person, &FEvsPartyMember::Weapon, TridentId) && Rig.Units->GetUnitAquaticScale(UnitId) == 1.5f);
+		TestTrue(TEXT("世界：外すと、すぐ 1"), GiWear(Rig, Person, &FEvsPartyMember::Weapon, NAME_None) && Rig.Units->GetUnitAquaticScale(UnitId) == 1.f);
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+// しおかぜのふえ（DEC-417(1)）：海のそばの野で吹くと、3 分のあいだ敵の気づく距離が半分。使えない所では断り、減らない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiSeaFluteAcceptTest, "Evs.Game.Item.Acceptance.SeaFlute", EvsGiAcceptFlags)
+bool FEvsGiSeaFluteAcceptTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	const FName FluteId(TEXT("tool_shiokaze_no_fue"));
+	const FEvsItemDef* Flute = Data.FindItem(FluteId);
+	if (!TestNotNull(TEXT("しおかぜのふえがある"), Flute))
+	{
+		return false;
+	}
+	// (1) 決まり。
+	using P = EEvsPlaceKind;
+	FString Error;
+	TestTrue(TEXT("笛は 180 秒・200m・0.5 倍"), EvsSeaQuiet::IsFlute(*Flute) && Flute->SeaQuietSec == 180.f && Flute->SeaQuietRangeM == 200.f && Flute->SeaQuietNoticeScale == 0.5f);
+	const FEvsItemDef* Wind = Data.FindItem(TEXT("tool_kaze_no_fue"));
+	TestTrue(TEXT("かぜのふえは、この笛ではない"), Wind && !EvsSeaQuiet::IsFlute(*Wind));
+	TestTrue(TEXT("野で、海から 200m ちょうどなら使える"), EvsSeaQuiet::CanUse(*Flute, 1, P::Overworld, 200.0, Error));
+	TestTrue(TEXT("201m なら使えない"), !EvsSeaQuiet::CanUse(*Flute, 1, P::Overworld, 201.0, Error) && Error == TEXT("しおかぜのふえ：海が 遠すぎる"));
+	TestTrue(TEXT("町では使えない"), !EvsSeaQuiet::CanUse(*Flute, 1, P::Town, 10.0, Error) && Error == TEXT("しおかぜのふえ：ここでは 潮風が とどかない"));
+	TestTrue(TEXT("ダンジョンでは使えない"), !EvsSeaQuiet::CanUse(*Flute, 1, P::Dungeon, 10.0, Error) && Error == TEXT("しおかぜのふえ：ここでは 潮風が とどかない"));
+	Error.Reset();
+	TestTrue(TEXT("0 本では使えない"), !EvsSeaQuiet::CanUse(*Flute, 0, P::Overworld, 10.0, Error) && !Error.IsEmpty());
+	TestEqual(TEXT("残り 180 秒は 0.5"), EvsSeaQuiet::NoticeScale(*Flute, 180.0, P::Overworld, 200.0), 0.5f);
+	TestEqual(TEXT("残り 0.1 秒も 0.5"), EvsSeaQuiet::NoticeScale(*Flute, 0.1, P::Overworld, 0.0), 0.5f);
+	TestEqual(TEXT("0 秒で 1"), EvsSeaQuiet::NoticeScale(*Flute, 0.0, P::Overworld, 0.0), 1.f);
+	TestEqual(TEXT("ダンジョンの中は 1"), EvsSeaQuiet::NoticeScale(*Flute, 100.0, P::Dungeon, 0.0), 1.f);
+	TestEqual(TEXT("海から 201m は 1"), EvsSeaQuiet::NoticeScale(*Flute, 100.0, P::Overworld, 201.0), 1.f);
+
+	// (2) 世界の中。西の端だけが海の地図（1 画素 63m。海は 2 列）。
+	FGiRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UEvsGroundSubsystem* Ground = Rig.World->GetSubsystem<UEvsGroundSubsystem>();
+	UEvsNoticeSubsystem* Notice = Rig.World->GetGameInstance()->GetSubsystem<UEvsNoticeSubsystem>();
+	if (!TestNotNull(TEXT("地面の仕組みがある"), Ground) || !TestNotNull(TEXT("お知らせがある"), Notice))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	Rig.GameMode->SetTravelTowns({});
+	Rig.GameMode->SetTravelDungeons({});
+	const FVector Shore(0.0, -179550.0, 0.0);	// 海の画素から 2 画素（126m）
+	const FVector Inland(0.0, 0.0, 0.0);
+	auto Count = [&]() { return Rig.Inventory->GetCount(FluteId); };
+	auto Stopped = [&]()
+	{
+		TArray<FString> Messages;
+		Notice->GetRecent(100, Messages);
+		return Messages.FilterByPredicate([](const FString& M) { return M == TEXT("潮風が やんだ"); }).Num();
+	};
+	auto Goto = [&](const FVector& Where)
+	{
+		Rig.Units->SetLeaderLocation(Where);
+		Rig.GameMode->UpdateSeaQuiet();
+	};
+	FEvsInventoryState Bag;
+	Bag.Items.Add(FluteId, 3);
+	Rig.Inventory->SetState(Bag);
+	FString Message;
+	Rig.Units->SetLeaderLocation(Shore);
+	TestTrue(TEXT("塗り分けの無い世界は、海が遠い扱い。減らない"), !Rig.GameMode->UseSeaFlute(FluteId, Message) && Count() == 3);
+
+	using C = EEvsTerrainClass;
+	FEvsTerrainMask Mask;
+	Mask.Init(64, 64, C::Plain);
+	for (int32 Row = 0; Row < 64; ++Row)
+	{
+		Mask.Set(0, Row, C::Sea);
+		Mask.Set(1, Row, C::Sea);
+	}
+	FEvsMaskTerrainSettings Settings;
+	Settings.Seed = 5;
+	Settings.NoiseAmplitudeM = 0.0;
+	Settings.WarpAmplitudeM = 0.0;
+	Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(FEvsTerrainSettings(), TArray<FEvsMountainDef>(), EvsMapImport::MakeMaskTerrain(Mask, 4032.0, Settings)));
+
+	Rig.Units->SetLeaderLocation(Inland);
+	TestTrue(TEXT("海から遠い野では断り、減らない"), !Rig.GameMode->UseSeaFlute(FluteId, Message) && Count() == 3 && Message == TEXT("しおかぜのふえ：海が 遠すぎる"));
+	Rig.Units->SetLeaderLocation(Shore);
+	EvsTravel::FDungeonSite Cave;
+	Cave.Id = TEXT("gi_cave");
+	Cave.Center = FVector2D(Shore.X * 0.01, Shore.Y * 0.01);
+	Cave.RadiusM = 20.0;
+	Rig.GameMode->SetTravelDungeons({ Cave });
+	TestTrue(TEXT("ダンジョンの中では断り、減らない"), !Rig.GameMode->UseSeaFlute(FluteId, Message) && Count() == 3 && Rig.Units->GetEnemyNoticeScale() == 1.f);
+	Rig.GameMode->SetTravelDungeons({});
+
+	// 持ち物の画面から吹く。
+	const TArray<const FEvsItemDef*> Owned = EvsInventoryView::Owned(Rig.Inventory->GetState(), Rig.Master->Get().Items);
+	const int32 Cursor = Owned.IndexOfByPredicate([FluteId](const FEvsItemDef* Item) { return Item->Id == FluteId; });
+	Rig.Party->SetItemCursor(Cursor, Owned.Num());
+	TestTrue(TEXT("海のそばの野なら吹ける"), Rig.GameMode->UseSelectedItem(Message));
+	TestEqual(TEXT("吹いた文"), Message, FString(TEXT("しおかぜのふえを ふいた。潮風が 気配を かくす")));
+	TestTrue(TEXT("1 本減り、敵の気づく距離が 0.5 倍"), Count() == 2 && Rig.Units->GetEnemyNoticeScale() == 0.5f);
+	const double Now = Rig.World->GetTimeSeconds();
+	TestTrue(TEXT("終わりは 180 秒後"), FMath::IsNearlyEqual(Rig.GameMode->GetSeaQuietUntilSec(), Now + 180.0, 0.01));
+	Goto(Inland);
+	TestEqual(TEXT("海から離れると 1"), Rig.Units->GetEnemyNoticeScale(), 1.f);
+	Goto(Shore);
+	TestEqual(TEXT("時間のうちに戻れば、また 0.5"), Rig.Units->GetEnemyNoticeScale(), 0.5f);
+	Rig.GameMode->SetTravelDungeons({ Cave });
+	Goto(Shore);
+	TestEqual(TEXT("ダンジョンの中では 1"), Rig.Units->GetEnemyNoticeScale(), 1.f);
+	Rig.GameMode->SetTravelDungeons({});
+
+	Rig.GameMode->SetSeaQuietUntilSec(Now + 30.0);
+	TestTrue(TEXT("重ねて吹ける"), Rig.GameMode->UseSeaFlute(FluteId, Message) && Count() == 1);
+	TestTrue(TEXT("残りは足し合わせず、180 秒に戻る"), FMath::IsNearlyEqual(Rig.GameMode->GetSeaQuietUntilSec(), Now + 180.0, 0.01));
+
+	// 切れる：ゲームの定期の確かめ（UpdateQuestGoals）から気づき、お知らせは 1 回だけ。
+	const int32 StoppedBefore = Stopped();
+	Rig.GameMode->SetSeaQuietUntilSec(Now);
+	Rig.GameMode->UpdateQuestGoals();
+	Rig.GameMode->UpdateQuestGoals();
+	TestTrue(TEXT("時間が来ると 1 に戻り、お知らせが 1 回出る"), Rig.Units->GetEnemyNoticeScale() == 1.f && Stopped() == StoppedBefore + 1);
+
+	// 人物の出し直し（はじめから・読み込み）で切れる。お知らせは出ない。
+	Rig.Units->SetLeaderLocation(Shore);
+	TestTrue(TEXT("最後の 1 本を吹く"), Rig.GameMode->UseSeaFlute(FluteId, Message) && Count() == 0 && Rig.Units->GetEnemyNoticeScale() == 0.5f);
+	Rig.GameMode->RebuildUnitsFromState();
+	Goto(Shore);
+	TestTrue(TEXT("出し直すと効き目が切れ、お知らせは出ない"), Rig.Units->GetEnemyNoticeScale() == 1.f && Rig.GameMode->GetSeaQuietUntilSec() == 0.0 && Stopped() == StoppedBefore + 1);
+	TestTrue(TEXT("0 本では吹けない"), !Rig.GameMode->UseSeaFlute(FluteId, Message) && Rig.Units->GetEnemyNoticeScale() == 1.f);
+	Rig.Close(*this);
+	return true;
+}
+
+// 星のまもりふだ（DEC-412(4)）：まもりふだと同じ大技。無くならず、ゲームの中の 1 日に 1 回だけ使える。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGiStarCharmAcceptTest, "Evs.Game.Item.Acceptance.StarCharm", EvsGiAcceptFlags)
+bool FEvsGiStarCharmAcceptTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!GiLoadMaster(*this, Data))
+	{
+		return false;
+	}
+	const FName StarId(TEXT("key_hoshi_no_mamorifuda"));
+	const FName PlainId(TEXT("key_mamorifuda"));
+	const FEvsItemDef* Star = Data.FindItem(StarId);
+	if (!TestNotNull(TEXT("星のまもりふだがある"), Star))
+	{
+		return false;
+	}
+	TestTrue(TEXT("貴重品で、売れない"), Star->Kind == EEvsItemKind::KeyItem && Star->Price == 0 && Star->CharmDaily);
+	TestFalse(TEXT("検査：いまの札は通る"), GiRejected(*Star));
+	FEvsItemDef Bad = *Star;
+	Bad.CharmDamage = 0.f;
+	TestTrue(TEXT("検査：大技の無い品の charmDaily は断る"), GiRejected(Bad));
+	Bad = *Star;
+	Bad.Kind = EEvsItemKind::Consumable;
+	TestTrue(TEXT("検査：貴重品でない品の charmDaily は断る"), GiRejected(Bad));
+
+	// 札の神官：星だけを持つ人にも、普通の札を 1 枚くれる。
+	FEvsInventoryState StarOnly;
+	StarOnly.Items.Add(StarId, 1);
+	FName Given;
+	FString Reason;
+	TestTrue(TEXT("星だけを持つ人にも、神官が普通の札をくれる"), EvsCharm::Grant(StarOnly, Data.Items, Given, Reason) && Given == PlainId && EvsInventory::GetCount(StarOnly, PlainId) == 1);
+	TestFalse(TEXT("普通の札を持っていれば、くれない"), EvsCharm::Grant(StarOnly, Data.Items, Given, Reason));
+
+	FGiRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	// 試験の世界には主人公の体が無いので、動かない味方を主人公の人物として使う。
+	FEvsUnitSpawnParams Body;
+	Body.Team = EEvsTeam::Ally;
+	Body.Location = Rig.Leader;
+	Body.MaxHp = GiBigHp;
+	Body.Attack = 0.f;
+	Body.SpeedCm = 0.f;
+	Body.bActorDriven = true;
+	Rig.Units->SetLeaderActor(nullptr, Rig.Units->SpawnUnit(Body), 0.f);
+
+	auto SetBag = [&](int32 Stars, int32 Plains)
+	{
+		FEvsInventoryState Bag;
+		if (Stars > 0) { Bag.Items.Add(StarId, Stars); }
+		if (Plains > 0) { Bag.Items.Add(PlainId, Plains); }
+		Rig.Inventory->SetState(Bag);
+	};
+	auto DayMarks = [&]()
+	{
+		TArray<FName> Flags;
+		Rig.Progress->GetFlags(Flags);
+		return Flags.FilterByPredicate([](const FName& Flag) { return Flag.ToString().StartsWith(TEXT("charm.day.")); });
+	};
+	FString Message;
+	Rig.Progress->DayIndex = 1;
+	Rig.Progress->TimeOfDayHours = 12.0;
+	SetBag(1, 0);
+	Rig.Tick(0.1f);
+	TestFalse(TEXT("敵がいなければ外れる"), Rig.GameMode->UseMamorifuda(Message));
+	TestEqual(TEXT("外れたら、使ったことにならない"), DayMarks().Num(), 0);
+
+	int32 GruntIndex = INDEX_NONE;
+	Rig.Master->Get().FindUnitType(TEXT("enemy_grunt"), &GruntIndex);
+	Rig.SpawnEnemy(GruntIndex, FVector(300.0, 0.0, 0.0), GiBigHp);
+	Rig.Tick(0.1f);
+	TestTrue(*FString::Printf(TEXT("1 日目に使える（%s）"), *Message), Rig.GameMode->UseMamorifuda(Message));
+	TestTrue(TEXT("星は減らず、文に残りの枚数が出ない"), Rig.Inventory->GetCount(StarId) == 1 && !Message.Contains(TEXT("残り")));
+	TestFalse(TEXT("その日の 2 回目は断る"), Rig.GameMode->UseMamorifuda(Message));
+	TestEqual(TEXT("断る文"), Message, FString(TEXT("たから：星のまもりふだは きょうは もう使った")));
+
+	// 0 時から 6 時の間に眠っても同じ日。6 時より後に眠ると次の日。
+	Rig.Progress->TimeOfDayHours = 1.0;
+	EvsWorldTime::SleepUntilMorning(Rig.Progress->TimeOfDayHours, Rig.Progress->DayIndex);
+	TestFalse(TEXT("0 時から 6 時の間に眠っても、まだ使えない"), Rig.GameMode->UseMamorifuda(Message));
+	Rig.Progress->TimeOfDayHours = 20.0;
+	EvsWorldTime::SleepUntilMorning(Rig.Progress->TimeOfDayHours, Rig.Progress->DayIndex);
+	TestTrue(TEXT("次の日は使える"), Rig.GameMode->UseMamorifuda(Message));
+	TestTrue(TEXT("印は、使った日の 1 つだけ残る"), DayMarks().Num() == 1 && DayMarks()[0] == FName(TEXT("charm.day.key_hoshi_no_mamorifuda.2")));
+
+	// 両方を持つ：星、普通の札の順。
+	++Rig.Progress->DayIndex;
+	SetBag(1, 1);
+	TestTrue(TEXT("始めは星を使い、普通の札は減らない"), Rig.GameMode->UseMamorifuda(Message) && Rig.Inventory->GetCount(PlainId) == 1);
+	TestTrue(TEXT("次は普通の札を使い、1 枚減る"), Rig.GameMode->UseMamorifuda(Message) && Rig.Inventory->GetCount(PlainId) == 0 && Rig.Inventory->GetCount(StarId) == 1);
+	TestFalse(TEXT("どちらも使えなければ断る"), Rig.GameMode->UseMamorifuda(Message));
+
+	// 記録して読んでも、使った日が残る。
+	UEvsSaveSubsystem* Save = Rig.World->GetGameInstance()->GetSubsystem<UEvsSaveSubsystem>();
+	const FString Slot = UEvsSaveSubsystem::GetSlotPrefix() + TEXT("starcharm");
+	FString Error;
+	FVector Where = FVector::ZeroVector;
+	const int32 UsedDay = Rig.Progress->DayIndex;
+	if (TestNotNull(TEXT("記録の仕組みがある"), Save) && TestTrue(TEXT("記録できる"), Save->SaveToSlot(Slot, Rig.Leader, Error)))
+	{
+		Rig.Progress->SetFlags({});
+		Rig.Progress->DayIndex = 0;
+		TestTrue(TEXT("読み込める"), Save->LoadFromSlot(Slot, Where, Error));
+		TArray<FName> Flags;
+		Rig.Progress->GetFlags(Flags);
+		TestTrue(TEXT("読み込んでも、その日に使ったことが残る"), Rig.Progress->DayIndex == UsedDay && EvsCharm::UsedToday(*Star, Flags, UsedDay) && !EvsCharm::UsedToday(*Star, Flags, UsedDay + 1));
+	}
+	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot));
 	Rig.Close(*this);
 	return true;
 }

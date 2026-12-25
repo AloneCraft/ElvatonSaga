@@ -119,6 +119,41 @@ namespace
 	}
 }
 
+// 湖にかかる町は、湖の外の候補へ動かせる（DEC-342(2)）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldFixTownLakeTest, "Evs.Core.WorldFix.TownLake", EvsFixTestFlags)
+bool FEvsWorldFixTownLakeTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc = EvsFixMakeDoc();
+	FEvsTerrainMask Mask;
+	Mask.Init(64, 64, EEvsTerrainClass::Plain);
+	for (int32 Row = 0; Row < 64; ++Row)
+	{
+		for (int32 Column = 0; Column < 8; ++Column)
+		{
+			Mask.Set(Column, Row, EEvsTerrainClass::Lake);
+		}
+	}
+	Doc.Terrain.TerrainMask = TEXT("fix_mask.evsmask");
+	Doc.TerrainMaskData = MakeShared<const FEvsTerrainMask>(MoveTemp(Mask));
+	const FString Town = EvsFixAddTown(Doc, 0.0, -Doc.World.SizeM * 0.375, 80.0);	// 湖の岸の上
+	const TArray<FEvsCheckIssue> Issues = EvsFixRun(Doc);
+	if (!TestTrue(TEXT("湖の岸の上の町は CHK-03 で落ちる"), EvsFixHasError(Issues, { TEXT("CHK-03") }, Town)))
+	{
+		return false;
+	}
+	const TArray<FEvsFixSuggestion> Fixes = EvsWorldFix::Suggest(Doc, Issues);
+	const FEvsFixSuggestion* Fix = EvsFixFind(Fixes, TEXT("MoveTown"), Town);
+	if (TestNotNull(TEXT("動かす候補が出る"), Fix))
+	{
+		FEvsWorldDoc Work = Doc;
+		FString Error;
+		TestTrue(TEXT("候補へ動かすと CHK-03 が消える"), EvsWorldFix::Apply(Work, *Fix, Error) && !EvsFixHasError(EvsFixRun(Work), { TEXT("CHK-03") }, Town));
+		TestTrue(TEXT("候補は湖から離れる向き"), Fix->Position.Y > Doc.FindTown(Town)->Center.Y);
+	}
+	TestTrue(TEXT("同じ入力からは同じ候補"), EvsFixSameList(Fixes, EvsWorldFix::Suggest(Doc, Issues)));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldFixBasicTest, "Evs.Core.WorldFix.Basic", EvsFixTestFlags)
 bool FEvsWorldFixBasicTest::RunTest(const FString& Parameters)
 {

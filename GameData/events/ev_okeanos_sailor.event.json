@@ -1,0 +1,27 @@
+{
+  "id": "ev_okeanos_sailor",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "okeanos_sailor"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_okeanos_thanks", "do": [
+          { "say": "l1", "text": "【仮】きりの ない うみは ひさしぶりだ。 この ひが あれば もう まよわない" }
+        ] },
+        { "when": "room:eq_mahou_tate", "do": [
+          { "say": "g1", "text": "【仮】とうだいの ひが みえた！ きりが はれて やっと みなとへ かえって こられたよ" },
+          { "say": "g2", "text": "【仮】あんたが まものを たおして ひを ともして くれたのか。 これは ふねのりからの おれいだ" },
+          { "say": "g3", "text": "【仮】『まほうのたて』と 10000 G を うけとって くれ" },
+          { "additem": "eq_mahou_tate" },
+          { "addgold": "10000" },
+          { "flag": "story.folk_okeanos_thanks" }
+        ] },
+        { "else": [
+          { "say": "n1", "text": "【仮】おれいを わたしたいが 『まほうのたて』は もう もちきれない ようだな。 へらしたら また きてくれ" }
+        ] }
+      ]
+    }
+  ]
+}

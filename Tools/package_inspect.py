@@ -5,8 +5,14 @@
   inspect <配布物の置き場> [--config Development|Shipping] [--out 一覧.json] [--report 報告.txt]
       一覧を作り、検査する。検査に失敗したら終了コード 1。
       置き場は、ElvatonSaga.exe があるフォルダ（Work/Package/Windows）でも、その親（Work/Package）でもよい。
+  add-files <配布物の置き場>
+      書き出した物へ、同梱の文書（プロジェクトの Distribution/）と、窓の書体・その使用許諾の文（ExternalFonts/）を写す。
+      元に無い物は、前に写した古い物を配布物から外す（足りないことは inspect が見つける）。
   diff <一覧A.json> <一覧B.json>
-      2 つの一覧を比べる。ファイルまたは識別情報が違えば終了コード 1（違うファイルを示す）。
+      2 つの一覧を比べる。フォルダごとの大きさの差も出す。ファイルまたは識別情報が違えば終了コード 1（違うファイルを示す）。
+  zip <配布物の置き場> --out <zip> [--record 記録.json]
+      検査に合格した配布物を 1 つの zip にする。--record を渡すと、zip の SHA-256・大きさ・構成・版・コミットを書く。
+      記録は zip の中には入れない。
 
 終了コード：0 = 合格・同じ、1 = 検査の失敗・違いあり、2 = 引数や読み込みの誤り。
 
@@ -20,10 +26,17 @@
         GameData の JSON（基本の一覧と、プロジェクトの GameData にあるもの全部）が読める形で揃っていること。
         プロジェクトの GameData と中身が違うものがあれば失敗（古い書き出しの見逃しを防ぐ）。
   混入：開発用の起動引数（-EvsAutoShot など）を書いた起動の文書、試験・Work・Saved・中間生成物の置き場、
-        遊びの試験が残す物（playtest_*）、記録（.log）、ダンプ（.dmp）、ソース（.cpp など）が入っていれば失敗。
+        遊びの試験と計測が残す物（playtest_*・bench_slot*・bench_auto*・bench_EvsSettings.json）、記録（.log）、ダンプ（.dmp）、ソース（.cpp など）が入っていれば失敗。
         .pdb は、出荷用の構成では失敗、開発用の構成では警告（開発用の書き出しには入る）。
   出荷用の構成だけ：実行ファイル（ルートと Binaries の中）に開発用の起動引数の名前（EvsAutoShot など。ASCII と UTF-16 の両方）が
         残っていれば失敗（ソースで UE_BUILD_SHIPPING により外した物が、本当にバイナリへ入っていないことの確かめ）。
+  同梱の文書と書体（DEC-348・354）：出荷用の構成では失敗、開発用の構成では警告にする。
+        文書 3 つ（遊び方と必要な環境・更新履歴・素材の表記）があり、プロジェクトの Distribution/ と同じ中身であること。
+        更新履歴に、DefaultGame.ini の ProjectVersion と同じ版の節があること。
+        窓の書体（M PLUS Rounded 1c）と、その使用許諾の全文があること。
+  構成によらず失敗：書体を作るときの見本の絵、許していない EvsGame の書体（原作の ROM の字形から作った物。権利の確認が済むまで
+        配らない。DEC-065・389）。環境変数 EVS_PACKAGE_EVSGAME_FONT=1 か --allow-evsgame-font で許すと警告になる。
+  大きさ：展開した後の合計が 10GB を超えたら警告（20.05.02）。
 """
 import argparse
 import datetime
@@ -33,6 +46,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -65,9 +79,32 @@ SCAN_NAMES = ('uecommandline.txt',)
 SCAN_MAX_BYTES = 1024 * 1024
 
 FORBIDDEN_DIRS = {'work', 'tests', 'test', 'automation', 'testreports', 'intermediate', 'scratch', 'screens', 'source'}
-FORBIDDEN_NAME_GLOBS = ['playtest_*', '*.log', '*.dmp', '*.cpp', '*.h', '*.cs', '*.obj', '*.ilk', '*.exp', '*.lib']
+FORBIDDEN_NAME_GLOBS = ['playtest_*', 'bench_slot*', 'bench_auto*', 'bench_EvsSettings.json', '*.log', '*.dmp', '*.cpp', '*.h', '*.cs', '*.obj', '*.ilk', '*.exp', '*.lib']
 # 書き出しの道具が作る Saved 下の物で、混入と見なさない
 SAVED_ALLOWED = ['engine/saved/config/windows/manifest.ini']
+
+
+# 配布物に添える文書（21.01.03）。プロジェクトの Distribution/ に置き、配布物では ElvatonSaga.exe と同じ所に並べる。
+DOC_SOURCE_DIR = 'Distribution'
+DOC_HOWTO = '遊び方と必要な環境.txt'
+DOC_HISTORY = '更新履歴.txt'
+DOC_CREDITS = '素材の表記.txt'
+PACKAGE_DOCS = (DOC_HOWTO, DOC_HISTORY, DOC_CREDITS)
+# 更新履歴の版の見出し。例「■ 版 0.1.0（最初の版）」
+HISTORY_HEADING_RE = re.compile(r'^■[ \u3000]*版[ \u3000]*([0-9]+(?:\.[0-9]+)*)', re.MULTILINE)
+
+# 窓の書体（DEC-354・389）。ゲームは <プロジェクト>/ExternalFonts/ から読む（EvsUiFont.cpp）。
+FONT_DIR = 'ExternalFonts'
+FONT_FILE = 'MPLUSRounded1c-Regular.ttf'
+FONT_LICENSE = 'MPLUSRounded1c-OFL.txt'
+# 使用許諾の全文に必ずある見出し。書体の中の短い表記だけを写した物を、全文と取り違えないために見る
+FONT_LICENSE_WORDS = ('SIL OPEN FONT LICENSE', 'PERMISSION & CONDITIONS')
+EVSGAME_FONT_GLOB = 'evsgame-*.ttf'
+FONT_SAMPLE_GLOB = 'hiragana_sample.*'
+EVSGAME_ENV = 'EVS_PACKAGE_EVSGAME_FONT'
+
+# 展開した後の大きさの上限（20.05.02、10GB【仮】）
+MAX_UNPACKED_BYTES = 10 * 1024 ** 3
 
 
 def posix(path):
@@ -151,7 +188,70 @@ def game_exe_name(config):
     return EXE if config != 'Shipping' else '%s-Win64-Shipping.exe' % PROJECT_NAME
 
 
-def inspect_files(root, rows, config, platform_dir, project_root):
+def read_package_text(path):
+    """同梱の文書を読む。読めなければ None。"""
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            return f.read()
+    except (OSError, ValueError):
+        return None
+
+
+def check_documents(root, by_lower, project_root, problems, warnings):
+    """同梱の文書（21.01.03・21.04.03・21.05.03）。足りない物は problems に、知らせるだけの物は warnings に足す。"""
+    texts = {}
+    for name in PACKAGE_DOCS:
+        row = by_lower.get(name.lower())
+        if row is None or row[1] == 0:
+            problems.append('同梱の文書がありません：%s' % name)
+            continue
+        texts[name] = read_package_text(os.path.join(root, row[0]))
+        if texts[name] is None:
+            problems.append('同梱の文書が UTF-8 として読めません：%s' % name)
+            continue
+        source = os.path.join(project_root, DOC_SOURCE_DIR, name) if project_root else None
+        if source and os.path.isfile(source) and sha256_of(source) != row[2]:
+            problems.append('同梱の文書がプロジェクトの %s/%s と違います（古い書き出しの疑い）' % (DOC_SOURCE_DIR, name))
+    history = texts.get(DOC_HISTORY)
+    if history is not None:
+        version = read_project_version(project_root) if project_root else None
+        if not version:
+            problems.append('ゲームの版（ProjectVersion）が読めないので、更新履歴と照らせません')
+        elif version not in HISTORY_HEADING_RE.findall(history):
+            problems.append('更新履歴に、いまの版の節がありません：版 %s（%s）' % (version, DOC_HISTORY))
+    credit = texts.get(DOC_CREDITS)
+    # 「未確認」という言葉の説明（かぎかっこ付き）は数えない
+    unconfirmed = (credit or '').replace('「未確認」', '').count('未確認')
+    if unconfirmed:
+        warnings.append('素材の表記に未確認の欄が %d か所残っています（配る前に利用者が確かめる）：%s' % (unconfirmed, DOC_CREDITS))
+
+
+def check_fonts(root, rows, by_lower, allow_evsgame, problems, errors, warnings):
+    """窓の書体と使用許諾の文（DEC-354(2)）。足りない物は problems に、入っていてはいけない物は errors に足す。"""
+    font_dir = '%s/%s/' % (PROJECT_NAME, FONT_DIR)
+    font = by_lower.get((font_dir + FONT_FILE).lower())
+    if font is None or font[1] == 0:
+        problems.append('窓の書体がありません（標準の書体で出てしまう）：%s%s' % (font_dir, FONT_FILE))
+    text = None
+    licence = by_lower.get((font_dir + FONT_LICENSE).lower())
+    if licence is not None:
+        text = read_package_text(os.path.join(root, licence[0]))
+    if not text or not text.strip():
+        problems.append('書体の使用許諾の文がありません：%s%s' % (font_dir, FONT_LICENSE))
+    elif any(word not in text.upper() for word in FONT_LICENSE_WORDS):
+        problems.append('書体の使用許諾の文が、全文に見えません：%s%s' % (font_dir, FONT_LICENSE))
+    for row in rows:
+        base = row[0].lower().rsplit('/', 1)[-1]
+        if fnmatch.fnmatch(base, FONT_SAMPLE_GLOB):
+            errors.append('書体を作るときの見本の絵が混ざっています：%s' % row[0])
+        elif fnmatch.fnmatch(base, EVSGAME_FONT_GLOB):
+            if allow_evsgame:
+                warnings.append('原作の字形から作った書体が入っています（配る前に権利の確認が要る）：%s' % row[0])
+            else:
+                errors.append('原作の字形から作った書体が、許していないのに入っています：%s' % row[0])
+
+
+def inspect_files(root, rows, config, platform_dir, project_root, allow_evsgame=False, max_bytes=MAX_UNPACKED_BYTES):
     """検査して (errors, warnings) を返す。どれも「どのファイルか」を含む文字列。"""
     errors, warnings = [], []
     rels = [r[0] for r in rows]
@@ -200,6 +300,17 @@ def inspect_files(root, rows, config, platform_dir, project_root):
             continue
         if name in source_hash and by_rel[row][2] != source_hash[name]:
             errors.append('GameData がプロジェクトの GameData/%s と違います（古い書き出しの疑い）：%s' % (name, row))
+
+    # --- 同梱の文書と、窓の書体（足りない物は、出荷用では失敗、開発用では警告）---
+    by_lower = {r[0].lower(): r for r in rows}
+    problems = errors if config == 'Shipping' else warnings
+    check_documents(root, by_lower, project_root, problems, warnings)
+    check_fonts(root, rows, by_lower, allow_evsgame, problems, errors, warnings)
+
+    # --- 展開した後の大きさ ---
+    total = sum(r[1] for r in rows)
+    if total > max_bytes:
+        warnings.append('展開した後の大きさが上限を超えています：%s バイト（上限 %s バイト）' % (format(total, ','), format(max_bytes, ',')))
 
     # --- 原作の ROM から作ったデータ（利用者の決定 2026-12-06：権利の確認が済むまで、警告だけにする）---
     original = [rel for rel in rels if rel.lower().startswith(ORIGINAL_DATA_PREFIX)]
@@ -296,7 +407,7 @@ def cmd_inspect(args):
     project_root = os.path.abspath(args.project_root)
     out_path = os.path.abspath(args.out) if args.out else None
     rows = list_files(root, skip=[out_path] if out_path else [])
-    errors, warnings = inspect_files(root, rows, args.config, args.platform, project_root)
+    errors, warnings = inspect_files(root, rows, args.config, args.platform, project_root, args.allow_evsgame_font, args.max_bytes)
     manifest = build_manifest(root, rows, args, project_root, errors, warnings)
     if out_path:
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
@@ -317,6 +428,64 @@ def cmd_inspect(args):
         with open(args.report, 'w', encoding='utf-8', newline='\n') as f:
             f.write(text + '\n')
     return 1 if errors else 0
+
+
+def cmd_add_files(args):
+    """書き出した物へ、同梱の文書・窓の書体・使用許諾の文を写す。検査と zip の前に 1 回呼ぶ（Tools/package.bat）。"""
+    root = find_package_root(args.package)
+    if root is None:
+        print('配布物の置き場に %s がありません：%s' % (EXE, args.package))
+        return 1
+    project_root = os.path.abspath(args.project_root)
+    font_source = os.path.join(project_root, FONT_DIR)
+    font_target = os.path.join(root, PROJECT_NAME, FONT_DIR)
+    pairs = [(os.path.join(project_root, DOC_SOURCE_DIR, name), os.path.join(root, name)) for name in PACKAGE_DOCS]
+    pairs += [(os.path.join(font_source, name), os.path.join(font_target, name)) for name in (FONT_FILE, FONT_LICENSE)]
+    # EvsGame は、許したときだけ写す。許していないときは、前の書き出しで入れた物も外す。
+    names = set()
+    for folder in (font_source, font_target):
+        if os.path.isdir(folder):
+            names |= {n for n in os.listdir(folder) if fnmatch.fnmatch(n.lower(), EVSGAME_FONT_GLOB)}
+    for name in sorted(names):
+        pairs.append((os.path.join(font_source, name) if args.allow_evsgame_font else None, os.path.join(font_target, name)))
+    try:
+        for source, target in pairs:
+            rel = posix(os.path.relpath(target, root))
+            if source and os.path.isfile(source):
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(source, target)
+                print('写しました：%s' % rel)
+                continue
+            if os.path.isfile(target):
+                os.remove(target)
+                print('前の書き出しの物を外しました：%s' % rel)
+            if source:
+                print('元のファイルがありません：%s' % source)
+    except OSError as error:
+        print('配布物へ写せませんでした：%s' % error)
+        return 1
+    return 0
+
+
+def folder_of(path, depth=3):
+    """大きさをまとめるフォルダ。上から depth 段まで（例 ElvatonSaga/Content/Paks）。"""
+    parts = path.split('/')[:-1][:depth]
+    return '/'.join(parts) if parts else '（いちばん上）'
+
+
+def folder_size_lines(a_files, b_files):
+    """フォルダごとの大きさ（前・後・差）の表（20.05.03）。"""
+    sizes = {}
+    for side, files in ((0, a_files), (1, b_files)):
+        for f in files:
+            sizes.setdefault(folder_of(f['path']), [0, 0])[side] += f['size']
+    lines = ['フォルダごとの大きさ（バイト）：前 / 後 / 差']
+    for folder in sorted(sizes):
+        before, after = sizes[folder]
+        lines.append('  %s：%s / %s / %s' % (folder, format(before, ','), format(after, ','), format(after - before, '+,')))
+    before, after = (sum(s[side] for s in sizes.values()) for side in (0, 1))
+    lines.append('  合計：%s / %s / %s' % (format(before, ','), format(after, ','), format(after - before, '+,')))
+    return lines
 
 
 def cmd_diff(args):
@@ -344,6 +513,7 @@ def cmd_diff(args):
             diffs.append('中身が違います：%s（%d -> %d バイト）' % (path, fa[path]['size'], fb[path]['size']))
     for d in diffs:
         print(d)
+    print('\n'.join(folder_size_lines(a.get('files', []), b.get('files', []))))
     print('比べた結果：%s' % ('同じ' if not diffs else '違いが %d 件' % len(diffs)))
     return 1 if diffs else 0
 
@@ -357,8 +527,10 @@ def cmd_zip(args):
         print('配布物の置き場に %s がありません：%s' % (EXE, args.package))
         return 1
     out_path = os.path.abspath(args.out)
-    rows = list_files(root, skip=[out_path])
-    errors, _warnings = inspect_files(root, rows, args.config, args.platform, os.path.abspath(args.project_root))
+    record_path = os.path.abspath(args.record) if args.record else None
+    project_root = os.path.abspath(args.project_root)
+    rows = list_files(root, skip=[out_path, record_path] if record_path else [out_path])
+    errors, _warnings = inspect_files(root, rows, args.config, args.platform, project_root, args.allow_evsgame_font)
     if errors:
         for e in errors:
             print('  失敗：%s' % e)
@@ -374,9 +546,43 @@ def cmd_zip(args):
             with open(os.path.join(root, rel), 'rb') as src, z.open(info, 'w') as dst:
                 for chunk in iter(lambda: src.read(1024 * 1024), b''):
                     dst.write(chunk)
+    # 前の zip の記録が、新しい zip の隣に残らないようにする（この後で止まっても、食い違う組にならない）
+    if record_path and os.path.isfile(record_path):
+        os.remove(record_path)
     os.replace(temp_path, out_path)
+    digest = sha256_of(out_path)
     print('zip を作りました：%s（ファイル %d 個、%.1f MB）' % (out_path, len(rows), os.path.getsize(out_path) / 1048576.0))
+    print('zip の SHA-256：%s' % digest)
+    if record_path:
+        write_zip_record(record_path, out_path, digest, rows, args, project_root)
+        print('zip の記録：%s' % record_path)
     return 0
+
+
+def write_zip_record(record_path, zip_path, digest, rows, args, project_root):
+    """どの zip かを後で見分けるための記録（21.02.03）。zip の外に置く。"""
+    commit = run_git(project_root, 'rev-parse', 'HEAD')
+    status = run_git(project_root, 'status', '--porcelain') if commit else None
+    record = {
+        'schema': SCHEMA,
+        'zip': os.path.basename(zip_path),
+        'sha256': digest,
+        'zip_bytes': os.path.getsize(zip_path),
+        'config': args.config,
+        'platform': args.platform,
+        'project_version': read_project_version(project_root),
+        'commit': commit,
+        'git_dirty': bool(status) if status is not None else None,
+        'file_count': len(rows),
+        'unpacked_bytes': sum(r[1] for r in rows),
+        'created_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+    if commit is None:
+        print('  警告：ゲームの版（git のコミット）を取れませんでした')
+    os.makedirs(os.path.dirname(record_path), exist_ok=True)
+    with open(record_path, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(record, f, ensure_ascii=False, indent=1, sort_keys=True)
+        f.write('\n')
 
 
 def main(argv=None):
@@ -386,6 +592,10 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
     here = os.path.dirname(os.path.abspath(__file__))
+
+    def add_font_option(command):
+        command.add_argument('--allow-evsgame-font', action='store_true', default=os.environ.get(EVSGAME_ENV) == '1')
+
     parser = argparse.ArgumentParser(description='配布物の一覧と検査')
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('inspect')
@@ -396,7 +606,14 @@ def main(argv=None):
     p.add_argument('--report')
     p.add_argument('--project-root', default=os.path.dirname(here))
     p.add_argument('--engine-root', default=os.environ.get('EVS_ENGINE_ROOT', 'G:/Program Files/Epic Games/UE_5.8'))
+    p.add_argument('--max-bytes', type=int, default=MAX_UNPACKED_BYTES)
+    add_font_option(p)
     p.set_defaults(func=cmd_inspect)
+    s = sub.add_parser('add-files')
+    s.add_argument('package')
+    s.add_argument('--project-root', default=os.path.dirname(here))
+    add_font_option(s)
+    s.set_defaults(func=cmd_add_files)
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
@@ -404,9 +621,11 @@ def main(argv=None):
     z = sub.add_parser('zip')
     z.add_argument('package')
     z.add_argument('--out', required=True)
+    z.add_argument('--record')
     z.add_argument('--config', choices=['Development', 'Shipping'], default='Development')
     z.add_argument('--platform', default='Win64')
     z.add_argument('--project-root', default=os.path.dirname(here))
+    add_font_option(z)
     z.set_defaults(func=cmd_zip)
     try:
         args = parser.parse_args(argv)

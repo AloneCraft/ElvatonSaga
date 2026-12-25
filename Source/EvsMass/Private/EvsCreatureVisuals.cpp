@@ -1,7 +1,8 @@
 // 専用のモデルを持つ種類の人物を、1 体ずつ描く（AEvsUnitVisualizer の一部。DEC-391）。
-// 骨付きモデル（エルダなど）は待機・移動・攻撃・食らい・倒れるの動きを流す。Niagara（イド）は、揺れ・突進・怒りの光・消え方をここで決める。
+// 骨付きモデル（エルダなど）は待機・移動・攻撃・食らい・倒れるの動きを、0.2 秒でつないで流す（EvsBlendAnimInstance.h）。Niagara（イド）は、揺れ・突進・怒りの光・消え方をここで決める。
 // 骨付きモデルの隣に NS_名前 があれば（フレイア）、body の骨に付けて、同じ値（Fury・Hurt・Fade）を渡す。
 #include "EvsUnitVisualizer.h"
+#include "EvsBlendAnimInstance.h"
 #include "EvsCombatMath.h"
 #include "EvsUnitSubsystem.h"
 #include "Animation/AnimSequence.h"
@@ -162,8 +163,10 @@ void AEvsUnitVisualizer::SetCreatures(const TMap<int32, TArray<FEvsTypedVisualSa
 					USkeletalMeshComponent* Skinned = NewObject<USkeletalMeshComponent>(this);
 					Skinned->SetSkeletalMesh(Mesh);
 					Skinned->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					Skinned->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipAllBones;	// 見た目だけなので、骨を物理へ写さない（エディターでは当たりなしでも物理の体ができ、毎コマの写しが重い）
 					Skinned->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 					Skinned->bEnableUpdateRateOptimizations = true;
+					UEvsBlendAnimInstance::Install(*Skinned);
 					Body.Component = Skinned;
 				}
 				else
@@ -242,7 +245,7 @@ void AEvsUnitVisualizer::SetCreatures(const TMap<int32, TArray<FEvsTypedVisualSa
 				// 攻撃や食らいが続くときは、同じ動きでも始めから流し直す。
 				if (Anim && (Body.Playing != Anim || (bOnce && Body.PlayedStart != Start)))
 				{
-					Skinned->PlayAnimation(Anim, !bOnce);
+					UEvsBlendAnimInstance::PlayMotion(*Skinned, *Anim, !bOnce, Body.Playing != nullptr);	// 現れて最初の動きだけは混ぜない
 					if (bAttacking)
 					{
 						Skinned->SetPosition(AttackSkipSec, false);
@@ -285,7 +288,7 @@ void AEvsUnitVisualizer::SetCreatures(const TMap<int32, TArray<FEvsTypedVisualSa
 			Body.GoneAt = Now + BodyGoneSec + (Death ? Death->GetPlayLength() : 0.f);
 			if (Death)
 			{
-				Skinned->PlayAnimation(Death, false);
+				UEvsBlendAnimInstance::PlayMotion(*Skinned, *Death, false, true);
 			}
 		}
 		else
@@ -307,7 +310,9 @@ void AEvsUnitVisualizer::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	// 倒れた者の後始末だけをする。人物が 1 人もいなくなると SetCreatures は呼ばれないので、ここで進める。
 	const double Now = GetWorld()->GetTimeSeconds();
-	bool bAny = false;
+	const bool bAllyFallen = ClearFallen(EEvsTeam::Ally, Now);	// 人の形で描いていた人（EvsUnitVisualizer.cpp）
+	const bool bEnemyFallen = ClearFallen(EEvsTeam::Enemy, Now);
+	bool bAny = bAllyFallen || bEnemyFallen;
 	for (auto It = Creatures.CreateIterator(); It; ++It)
 	{
 		FEvsCreatureBody& Body = It.Value();

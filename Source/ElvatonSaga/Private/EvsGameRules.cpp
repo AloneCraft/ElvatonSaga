@@ -1,4 +1,5 @@
 #include "EvsGameRules.h"
+#include "EvsPaperMarks.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Algo/StableSort.h"
 #include "JsonObjectConverter.h"
@@ -103,6 +104,56 @@ EvsHud::FShow EvsHud::ShowFor(EScene Scene)
 	return Show;
 }
 
+float EvsFade::Alpha(const FState& State)
+{
+	switch (State.Phase)
+	{
+	case EPhase::Out: return static_cast<float>(FMath::Clamp(State.PhaseSec / OutSec, 0.0, 1.0));
+	case EPhase::Hold: return 1.f;
+	case EPhase::In: return static_cast<float>(1.0 - FMath::Clamp(State.PhaseSec / InSec, 0.0, 1.0));
+	default: return 0.f;
+	}
+}
+
+bool EvsFade::Begin(FState& State)
+{
+	if (State.Phase != EPhase::Idle)
+	{
+		return false;
+	}
+	State = { EPhase::Out, 0.0 };
+	return true;
+}
+
+EvsFade::EStep EvsFade::Advance(FState& State, double DeltaSec)
+{
+	const double Step = FMath::Clamp(DeltaSec, 0.0, MaxStepSec);
+	switch (State.Phase)
+	{
+	case EPhase::Out:
+		State.PhaseSec += Step;
+		if (State.PhaseSec >= OutSec)
+		{
+			State = { EPhase::Hold, 0.0 };
+		}
+		break;
+	case EPhase::Hold:
+		// まっ暗な絵が 1 コマ出てから切り替える。
+		State = { EPhase::In, 0.0 };
+		return EStep::RunSwitch;
+	case EPhase::In:
+		State.PhaseSec += Step;
+		if (State.PhaseSec >= InSec)
+		{
+			State = FState();
+		}
+		break;
+	default:
+		break;
+	}
+	return EStep::None;
+}
+
 FString EvsHud::SelectedMemberLine(const FSelectedMember& Member)
 {
 	FString Text = FString::Printf(TEXT("選んだ仲間：%s  Lv %d  %s"), *Member.Name, Member.Level, *Member.Role);
@@ -119,6 +170,17 @@ FString EvsHud::SelectedMemberLine(const FSelectedMember& Member)
 		Text += FString::Printf(TEXT("（%s）"), *Member.StatusNames);
 	}
 	return Text + TEXT("  号令：") + Member.OrderName;
+}
+
+FString EvsHud::DebugPersonText(const FDebugPerson& Person)
+{
+	const FString Head = FString::Printf(TEXT("【開発用】%d %s"), Person.PersonId, *Person.Name);
+	if (!Person.bInWorld)
+	{
+		return Head + TEXT("\n世界にいない");
+	}
+	return Head + FString::Printf(TEXT("\n体力 %.1f / %.1f\n行動 %s\nブロック %s（プログラム %s）"), Person.Hp, Person.MaxHp, *Person.ActionName,
+		Person.BlockId >= 0 ? *FString::FromInt(Person.BlockId) : TEXT("なし"), Person.ProgramName.IsEmpty() ? TEXT("なし") : *Person.ProgramName);
 }
 
 FString EvsHud::PartyHealthLine(const TArray<FMemberHealth>& Members)
@@ -183,6 +245,33 @@ bool EvsInput::ShouldPauseOnPadLost(bool bPlayingScreen, bool bCommandWindowOpen
 FString EvsInput::PadLostNotice()
 {
 	return TEXT("コントローラーが外れました。つなぎ直すか、キーボードでメニューを閉じると続けます");
+}
+
+TArray<FVector> EvsSceneCamera::EyeOffsetsCm()
+{
+	TArray<FVector> Offsets = { OffsetCm };
+	const FVector Side = OffsetCm.GetSafeNormal2D();
+	const double Length = OffsetCm.Size();
+	for (const float Pitch : RaisedPitchDeg)
+	{
+		const double Rad = FMath::DegreesToRadians(static_cast<double>(Pitch));
+		Offsets.Add(Side * (Length * FMath::Cos(Rad)) + FVector(0.0, 0.0, Length * FMath::Sin(Rad)));
+	}
+	return Offsets;
+}
+
+FVector EvsSceneCamera::PickEyeCm(const FVector& Target, TFunctionRef<bool(const FVector& Eye)> IsHidden)
+{
+	FVector Eye = Target;
+	for (const FVector& Offset : EyeOffsetsCm())
+	{
+		Eye = Target + Offset;
+		if (!IsHidden(Eye))
+		{
+			break;
+		}
+	}
+	return Eye;
 }
 
 float EvsCamera::ClampPitch(float PitchDeg)
@@ -737,6 +826,11 @@ bool EvsQuest::Validate(const TArray<FEvsQuestDef>& Defs, TArray<FString>& OutEr
 	return OutErrors.Num() == Before;
 }
 
+bool EvsQuest::HasReward(const FEvsQuestDef& Def)
+{
+	return Def.RewardGold > 0 || Def.RewardExp > 0 || (!Def.RewardItem.IsNone() && Def.RewardItemCount > 0);
+}
+
 bool EvsQuest::ClaimReward(FEvsQuestLog& Log, const FEvsQuestDef& Def)
 {
 	FEvsQuestProgress* Progress = Find(Log, Def.Id);
@@ -822,16 +916,32 @@ FString EvsQuest::ProgressLine(const FEvsQuestDef& Def, const FEvsQuestProgress&
 	{
 	case EEvsQuestState::Active:
 		return (Def.Kind == EEvsQuestKind::KillCount || Def.Kind == EEvsQuestKind::Collect)
-			? FString::Printf(TEXT("クエスト：%s  %d / %d"), *Def.Title, Progress.Count, Def.TargetCount)
-			: FString::Printf(TEXT("クエスト：%s  進行中"), *Def.Title);
+			? FString::Printf(TEXT("進行中  %s  %d / %d"), *Def.Title, Progress.Count, Def.TargetCount)
+			: FString::Printf(TEXT("進行中  %s"), *Def.Title);
 	case EEvsQuestState::Completed:
-		return GiverName.IsEmpty() ? FString::Printf(TEXT("クエスト：%s  報告待ち"), *Def.Title)
-			: FString::Printf(TEXT("クエスト：%s  報告待ち（%s へ）"), *Def.Title, *GiverName);
+		return GiverName.IsEmpty() ? FString::Printf(TEXT("報告待ち  %s"), *Def.Title)
+			: FString::Printf(TEXT("報告待ち  %s  （%s へ）"), *Def.Title, *GiverName);
 	case EEvsQuestState::Rewarded:
-		return FString::Printf(TEXT("クエスト：%s  達成"), *Def.Title);
+		return FString::Printf(TEXT("達成  %s"), *Def.Title);
 	default:
 		return FString();
 	}
+}
+
+TArray<const FEvsQuestProgress*> EvsQuest::DisplayOrder(const FEvsQuestLog& Log)
+{
+	TArray<const FEvsQuestProgress*> Order;
+	for (const EEvsQuestState State : { EEvsQuestState::Completed, EEvsQuestState::Active, EEvsQuestState::Rewarded })
+	{
+		for (const FEvsQuestProgress& Progress : Log.Quests)
+		{
+			if (Progress.State == State)
+			{
+				Order.Add(&Progress);
+			}
+		}
+	}
+	return Order;
 }
 
 // ---------------- 保存 ----------------
@@ -1207,8 +1317,24 @@ bool EvsSave::FromJson(const FString& Json, FEvsSaveData& OutData, FString& OutE
 	{
 		UE_LOG(LogEvsGame, Warning, TEXT("保存データのありえない値を %d 件、範囲へ収めて読みました（お金・品の数・クエストの数・レベル・経験値など）"), Clamped);
 	}
+	MigrateStory(Data);
 	OutData = MoveTemp(Data);
 	return true;
+}
+
+void EvsSave::MigrateStory(FEvsSaveData& Data)
+{
+	if (Data.StoryRevision >= 1)
+	{
+		return;
+	}
+	// 0（ガレリアに着く前）は 0 のまま：足した手順から始まる。
+	constexpr int32 AddedSteps = 2;
+	if (Data.ChapterId == FName(TEXT("ch05")) && Data.ChapterStep >= 1)
+	{
+		Data.ChapterStep = FMath::Min(Data.ChapterStep, TNumericLimits<int32>::Max() - AddedSteps) + AddedSteps;
+	}
+	Data.StoryRevision = 1;
 }
 
 int32 EvsSave::ClampValues(FEvsSaveData& Data)
@@ -1249,7 +1375,108 @@ int32 EvsSave::ClampValues(FEvsSaveData& Data)
 	Fix(Data.PlayTimeSec, 0.0, TNumericLimits<double>::Max());
 	Fix(Data.DayIndex, 0, TNumericLimits<int32>::Max());
 	Fix(Data.ChapterStep, 0, TNumericLimits<int32>::Max());
+	Fixed += EvsPaperMarks::Clamp(Data.PaperMarks);
 	return Fixed;
+}
+
+bool EvsSave::FitToData(FEvsSaveData& Data, const TArray<FEvsPersonDef>& People, const TArray<FEvsUnitTypeDef>& UnitTypes, const TArray<FEvsItemDef>& Items, FDataFix& OutFix, FString& OutError)
+{
+	OutFix = FDataFix();
+	FEvsPartyRoster Roster = Data.Roster;
+	FEvsInventoryState Bag = Data.Inventory;
+	FDataFix Fix;
+
+	TSet<FName> ItemIds;
+	for (const FEvsItemDef& Item : Items)
+	{
+		ItemIds.Add(Item.Id);
+	}
+	const auto IsUnknownItem = [&ItemIds](FName Id)
+	{
+		return ItemIds.Num() > 0 && !ItemIds.Contains(Id);
+	};
+	const auto NoteUnknown = [&Fix](FName Id, int32 Count)
+	{
+		Fix.UnknownItems.AddUnique(Id);
+		Fix.RemovedItemCount += Count;
+	};
+	// 身に付けた品の欄（装飾品は古い記録にだけ残る）。
+	const auto GearSlots = [](FEvsPartyMember& Member)
+	{
+		return TArray<FName*, TInlineAllocator<6>>({ &Member.Weapon, &Member.Bow, &Member.Shield, &Member.Armor, &Member.Helmet, &Member.Accessory });
+	};
+
+	// ① 人物の表に無い人を外す。種類の確かめより先に行う（無い人は種類も無いことが多く、それで読み込みを断らないため）。
+	if (People.Num() > 0)
+	{
+		for (int32 Index = 0; Index < Roster.Members.Num();)
+		{
+			FEvsPartyMember& Member = Roster.Members[Index];
+			const int32 PersonId = Member.PersonId;
+			if (Member.Protagonist || People.ContainsByPredicate([PersonId](const FEvsPersonDef& Person) { return Person.PersonId == PersonId; }))
+			{
+				++Index;
+				continue;
+			}
+			for (const FName* Gear : GearSlots(Member))
+			{
+				if (Gear->IsNone())
+				{
+					continue;
+				}
+				if (IsUnknownItem(*Gear))
+				{
+					NoteUnknown(*Gear, 1);
+				}
+				else if (!EvsInventory::Add(Bag, *Gear, 1))
+				{
+					++Fix.LostGearCount;
+				}
+			}
+			Fix.RemovedPeople.Add(FString::Printf(TEXT("%d %s"), PersonId, *Member.Name));
+			Roster.Members.RemoveAt(Index);
+		}
+	}
+
+	// ② 残った人の種類。
+	if (UnitTypes.Num() > 0)
+	{
+		for (const FEvsPartyMember& Member : Roster.Members)
+		{
+			const FName Type = Member.UnitType;
+			if (!UnitTypes.ContainsByPredicate([Type](const FEvsUnitTypeDef& Def) { return Def.Id == Type; }))
+			{
+				OutError = FString::Printf(TEXT("記録の人物「%s」の種類「%s」が、ゲームのデータにありません"), *Member.Name, *Type.ToString());
+				return false;
+			}
+		}
+	}
+
+	// ③ 品の表に無い品。
+	for (auto It = Bag.Items.CreateIterator(); It; ++It)
+	{
+		if (IsUnknownItem(It->Key))
+		{
+			NoteUnknown(It->Key, It->Value);
+			It.RemoveCurrent();
+		}
+	}
+	for (FEvsPartyMember& Member : Roster.Members)
+	{
+		for (FName* Gear : GearSlots(Member))
+		{
+			if (!Gear->IsNone() && IsUnknownItem(*Gear))
+			{
+				NoteUnknown(*Gear, 1);
+				*Gear = NAME_None;
+			}
+		}
+	}
+
+	Data.Roster = MoveTemp(Roster);
+	Data.Inventory = MoveTemp(Bag);
+	OutFix = MoveTemp(Fix);
+	return true;
 }
 
 // ---------------- 人物の生成 ----------------
@@ -1279,8 +1506,13 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.AggroCm = Type.AggroM * 100.f;
 	Params.HealPower = Type.HealPower * Scale;
 	Params.HealCooldownSec = Type.HealCooldownSec;
-	Params.ResistFire = Type.ResistFire;
-	Params.ResistIce = Type.ResistIce;
+	Params.ResistFire = Type.ResistFire * Bonus.FireTaken;
+	Params.ResistIce = Type.ResistIce * Bonus.IceTaken;
+	Params.ResistWater = Bonus.WaterTaken;	// 敵の種類には水の効きやすさを付けない（DEC-344(4)）ので、装備の分だけ
+	Params.AquaticScale = Bonus.AquaticScale;
+	Params.bAquatic = Type.Aquatic;
+	Params.bBoss = Type.Boss;
+	Params.ResistMagic = Type.ResistMagic;
 	Params.SpellPower = Type.SpellPower;
 	Params.SpellRadiusCm = Type.SpellRadiusM * 100.f;
 	Params.SpellRangeCm = Type.SpellRangeM * 100.f;
@@ -1323,6 +1555,7 @@ FEvsUnitSpawnParams EvsGameplay::MakeSpawnParams(const FEvsUnitTypeDef& Type, in
 	Params.DefenseEffectScale = Type.DefenseEffectScale;
 	Params.BackDamageScale = Type.BackDamageScale;
 	Params.SpellStartCm = Type.SpellStartM * 100.f;
+	Params.SpellAttack = Type.SpellAttack * Scale * Type.DealtDamageScale;	// 強さの倍率は、ふつうの攻撃と同じに掛ける
 	Params.BehaviorIndex = BehaviorIndex;
 	return Params;
 }

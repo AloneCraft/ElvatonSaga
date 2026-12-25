@@ -47,8 +47,27 @@ struct ELVATONSAGA_API FEvsPaperPose
 	float Dim = 0.f;			// 後ろを暗くする濃さ（0〜1）
 };
 
+// 紙のどこを、どれだけ近くで見ているか（DEC-345）。
+struct ELVATONSAGA_API FEvsPaperView
+{
+	double Zoom = 1.0;								// 1〜3
+	FVector2D Center = FVector2D(0.5, 0.5);			// 画面のまん中に来る紙の点（0〜1）
+};
+
 namespace EvsPaperUnfold
 {
+	inline constexpr double MaxZoom = 3.0;
+	inline constexpr double ZoomPerNotch = 1.15;	// ホイール 1 目盛りの拡大【仮】
+
+	// 拡大を 1〜3 に収め、紙が画面から離れすぎない中心にする（1 倍では動かせない）。
+	ELVATONSAGA_API FEvsPaperView ClampView(const FEvsPaperView& View);
+	// Anchor（紙の点）を画面の同じ所に置いたまま、Notches 目盛り拡大する（負で縮小）。
+	ELVATONSAGA_API FEvsPaperView ZoomAt(const FEvsPaperView& View, const FVector2D& Anchor, double Notches);
+	// 拡大とずらしを入れて、紙の点を画面の位置へ。
+	ELVATONSAGA_API FVector2D ProjectView(const FEvsPaperPose& Pose, const FEvsPaperUnfoldSettings& Settings, const FEvsPaperView& View, const FVector2D& Uv);
+	// ProjectView の逆。紙が潰れているときは false。紙の外の点も、紙の面を延長した所の値で返す（0〜1 の外になる）。
+	ELVATONSAGA_API bool UnprojectView(const FEvsPaperPose& Pose, const FEvsPaperUnfoldSettings& Settings, const FEvsPaperView& View, const FVector2D& Screen, FVector2D& OutUv);
+
 	// 0〜1 のなめらかな進み（出だしが速く、終わりがゆるやか）。範囲外は 0・1 に収める。
 	ELVATONSAGA_API float Ease(float T);
 

@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch04_boat_north",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_boat_north"
+  },
+  "do": [
+    { "say": "l1", "text": "舟は、水に浮いている。" }
+  ]
+}

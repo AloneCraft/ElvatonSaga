@@ -99,25 +99,67 @@ int32 AEvsGameMode::OrderPersons(const TArray<int32>& Persons, EEvsPartyOrder Or
 
 int32 AEvsGameMode::SendPersonsTo(const TArray<int32>& Persons, const FVector& Point, FString& OutMessage)
 {
-	const int32 Count = OrderPersons(Persons, EEvsPartyOrder::Hold, OutMessage);
 	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	// 先に 1 人ごとの行き先を決め、入れない所になった人には号令を出さない（前の号令と行き先のまま。DEC-345）。
+	TArray<int32> Going;
+	TArray<FVector> Goals;
+	int32 Blocked = 0;
+	int32 Index = 0;
+	for (const int32 PersonId : Persons)
+	{
+		const FEvsPartyMember* Member = Party ? EvsParty::Find(Party->GetRoster(), PersonId) : nullptr;
+		if (!Member || Member->Protagonist)
+		{
+			continue;
+		}
+		const FVector2D At = EvsMouseInput::GoalSpread(FVector2D(Point), Index++);
+		const FVector Goal(At.X, At.Y, Point.Z);
+		if (!CanStandAtGoal(Goal, Point))
+		{
+			++Blocked;
+			continue;
+		}
+		Going.Add(PersonId);
+		Goals.Add(Goal);
+	}
+	if (Going.Num() == 0 && Blocked > 0)
+	{
+		OutMessage = TEXT("指した所には行けない");
+		return 0;
+	}
+	const int32 Count = OrderPersons(Going, EEvsPartyOrder::Hold, OutMessage);
 	if (Count == 0 || !Units || !Party)
 	{
 		return 0;
 	}
-	int32 Index = 0;
-	for (const int32 PersonId : Persons)
+	for (int32 GoalIndex = 0; GoalIndex < Going.Num(); ++GoalIndex)
 	{
-		const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
-		if (Member && !Member->Protagonist)
-		{
-			const FVector2D At = EvsMouseInput::GoalSpread(FVector2D(Point), Index++);
-			Units->SetPersonGoal(PersonId, FVector(At.X, At.Y, Point.Z));
-		}
+		Units->SetPersonGoal(Going[GoalIndex], Goals[GoalIndex]);
 	}
-	OutMessage = Count == 1 ? TEXT("指した所へ行って待つ") : FString::Printf(TEXT("選んだ %d 人が、指した所へ行って待つ"), Count);
+	OutMessage = Count == 1 && Blocked == 0 ? TEXT("指した所へ行って待つ") : FString::Printf(TEXT("選んだ %d 人が、指した所へ行って待つ"), Count);
+	if (Blocked > 0)
+	{
+		OutMessage += FString::Printf(TEXT("（%d 人は行けない）"), Blocked);
+	}
 	return Count;
+}
+
+bool AEvsGameMode::CanStandAtGoal(const FVector& Goal, const FVector& Point) const
+{
+	const FVector2D GoalM = FVector2D(Goal) * 0.01;
+	if (IsPositionOpen(GoalM, false, &Goal.Z, nullptr))
+	{
+		return true;
+	}
+	// 坂では、指した点からずれた所の地面の高さが違う。その分だけ足元を動かして、もう一度見る（地面そのものに当てない）。
+	const UEvsGroundSubsystem* Ground = GetWorld() ? GetWorld()->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	if (!Ground || !Ground->HasTerrain())
+	{
+		return false;
+	}
+	const double FeetZ = Point.Z + Ground->GetGroundZ(Goal.X, Goal.Y, Point.Z) - Ground->GetGroundZ(Point.X, Point.Y, Point.Z);
+	return IsPositionOpen(GoalM, false, &FeetZ, nullptr);
 }
 
 int32 AEvsGameMode::SendPersonsAgainst(const TArray<int32>& Persons, int32 EnemyUnitId, FString& OutMessage)
@@ -252,7 +294,7 @@ bool AEvsGameMode::SetPersonsRole(const TArray<int32>& Persons, FName RoleType, 
 		const FEvsPartyMember* Changed = EvsParty::Find(Party->GetRoster(), PersonId);
 		const FEvsUnitTypeDef* OwnType = Changed ? Master->Get().FindUnitType(Changed->UnitType) : nullptr;
 		const int32 UnitId = FindCompanionUnitId(PersonId);
-		if (Units && UnitId != 0 && OwnType && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Changed, *OwnType))))
+		if (Units && UnitId != 0 && OwnType && !Units->SetUnitProgram(UnitId, FindMemberBehaviorIndex(*Changed, *OwnType)))
 		{
 			NotApplied = Changed->Name;
 		}
@@ -354,6 +396,11 @@ bool AEvsGameMode::EquipPersons(const TArray<int32>& Persons, EEvsEquipSlot Slot
 	for (const int32 PersonId : Persons)
 	{
 		FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+		if (Member && Member->State == EEvsMemberState::Away)
+		{
+			Error = EvsParty::StateName(Member->State);
+			continue;
+		}
 		if (!Member || !EvsEquipment::SlotUsable(EvsEquipment::JobOf(*Member, Master->Get().UnitTypes), Slot))
 		{
 			continue;
@@ -401,6 +448,11 @@ bool AEvsGameMode::CycleEquipForSelected(FString& OutMessage)
 	if (!Member)
 	{
 		OutMessage = TEXT("装備できません：人を選んでください");
+		return false;
+	}
+	if (Member->State == EEvsMemberState::Away)
+	{
+		OutMessage = TEXT("装備できません：離脱中");
 		return false;
 	}
 	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsInBattle())
@@ -555,7 +607,7 @@ bool AEvsGameMode::ClearPersonalBehaviorForSelected(FString& OutMessage)
 	const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), PersonId);
 	const FEvsUnitTypeDef* Type = Member ? Master->Get().FindUnitType(Member->UnitType) : nullptr;
 	const int32 UnitId = FindCompanionUnitId(PersonId);
-	if (Units && Member && Type && UnitId != 0 && !Units->SetUnitProgram(UnitId, FindBehaviorIndex(EvsParty::BehaviorNameFor(*Member, *Type))))
+	if (Units && Member && Type && UnitId != 0 && !Units->SetUnitProgram(UnitId, FindMemberBehaviorIndex(*Member, *Type)))
 	{
 		OutMessage += TEXT("　（動いている人物へは、まだ反映できていません）");
 	}
@@ -586,6 +638,11 @@ bool AEvsGameMode::EquipBest(int32 PersonId, FString& OutMessage)
 	if (!Member)
 	{
 		OutMessage = TEXT("装備できません：その人は名簿にいません");
+		return false;
+	}
+	if (Member->State == EEvsMemberState::Away)
+	{
+		OutMessage = TEXT("装備できません：離脱中");
 		return false;
 	}
 	const TArray<FEvsItemDef>& Defs = Master->Get().Items;
@@ -658,7 +715,9 @@ bool AEvsGameMode::RefreshMemberStats(int32 PersonId)
 	if (UnitId == 0 || !Units->SetUnitCombatStats(UnitId, Params.MaxHp, Params.Attack, Params.Defense)
 		|| !Units->SetUnitAttackModes(UnitId, Params.RangeCm, Params.MeleeAttack, Params.MeleeRangeCm)
 		|| !Units->SetUnitAgility(UnitId, Params.Agility)
-		|| !Units->SetUnitGazeProof(UnitId, Params.bGazeProof))
+		|| !Units->SetUnitGazeProof(UnitId, Params.bGazeProof)
+		|| !Units->SetUnitResists(UnitId, Params.ResistFire, Params.ResistIce, Params.ResistWater)
+		|| !Units->SetUnitAquaticScale(UnitId, Params.AquaticScale))
 	{
 		return false;
 	}

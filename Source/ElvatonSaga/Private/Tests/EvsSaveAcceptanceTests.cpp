@@ -19,6 +19,9 @@
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsGroundSubsystem.h"
+#include "EvsMapImport.h"
+#include "EvsTerrain.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -878,6 +881,304 @@ bool FEvsSvsWriteFailureTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("記録し直した状態"), Rig.Canon(), Canon2);
 	TestFalse(TEXT("書きかけが残らない"), FPaths::FileExists(BlockPath));
 
+	Rig.Close(*this);
+	return true;
+}
+
+// 記録の位置の直し（DEC-348(2)）：入れない所なら、近く、だめなら笛に記録した町へ。入れる所は動かさない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSvsLoadPlacementTest, "Evs.Game.Save.Acceptance.LoadPlacement", SvsFlags)
+bool FEvsSvsLoadPlacementTest::RunTest(const FString& Parameters)
+{
+	FSvsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AddExpectedMessagePlain(TEXT("移す先の町が分かりません"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	UEvsGroundSubsystem* Ground = Rig.World->GetSubsystem<UEvsGroundSubsystem>();
+	auto Reload = [&](const FVector& Cm)
+	{
+		FString Message;
+		Rig.Units->SetLeaderLocation(Cm);
+		TestTrue(TEXT("記録できる"), Rig.GameMode->SaveToSlotIndex(0, Message));
+		Rig.Units->SetLeaderLocation(FVector(77700.0, 77700.0, 0.0));
+		TestTrue(TEXT("読み込める"), Rig.GameMode->LoadFromSlotIndex(0, Message));
+		return FVector(Rig.Units->GetLeaderLocation());
+	};
+	// 試しの世界の地面は平らでないので、記録する高さは地面に合わせる。
+	const FVector Plain(30000.0, -30000.0, Ground->GetGroundZ(30000.0, -30000.0) + 50.0);
+	TestTrue(TEXT("ふつうの位置は、高さも含めて変わらない"), Reload(Plain).Equals(Plain, 1.0));
+	FVector2D TalkerM;
+	if (TestTrue(TEXT("話す人がいる"), Rig.GameMode->GetTalkerLocationM(TEXT("talker_a"), TalkerM)))
+	{
+		const FVector2D BesideCm(TalkerM.X * 100.0 + 120.0, TalkerM.Y * 100.0);
+		const FVector Beside(BesideCm, Ground->GetGroundZ(BesideCm.X, BesideCm.Y));
+		TestFalse(TEXT("人のそばは、降りる所には選ばない"), Rig.GameMode->IsLandingFree(FVector2D(Beside) * 0.01));
+		TestTrue(TEXT("人のそばで残した記録は動かさない"), Reload(Beside).Equals(Beside, 1.0));
+	}
+
+	// 倒木・大岩の列のそば。
+	Ground->SetBarrierSegments({ FVector2D(300.0, -350.0), FVector2D(300.0, -250.0) });
+	const FVector ByLog(30050.0, -30000.0, 0.0);
+	const FVector OffLog = Reload(ByLog);
+	TestTrue(FString::Printf(TEXT("列のそばの記録は、列から離れた近くへ直る（%s）"), *OffLog.ToCompactString()),
+		!Ground->IsNearBarrier(OffLog.X, OffLog.Y) && FVector::Dist2D(ByLog, OffLog) <= EvsSave::RelocateRadiusM * 100.0 + 1.0);
+	Ground->SetBarrierSegments({});
+
+	// 中央の約 1km 四方が湖の世界。
+	using C = EEvsTerrainClass;
+	FEvsTerrainMask Mask;
+	Mask.Init(64, 64, C::Plain);
+	for (int32 Y = 24; Y < 40; ++Y)
+	{
+		for (int32 X = 24; X < 40; ++X)
+		{
+			Mask.Set(X, Y, C::Lake);
+		}
+	}
+	FEvsMaskTerrainSettings Settings;
+	Settings.Seed = 5;
+	Settings.NoiseAmplitudeM = 0.0;
+	Settings.WarpAmplitudeM = 0.0;
+	FEvsTerrainSettings TerrainSettings;
+	Ground->SetSampler(MakeShared<const FEvsTerrainSampler, ESPMode::ThreadSafe>(TerrainSettings, TArray<FEvsMountainDef>(), EvsMapImport::MakeMaskTerrain(Mask, 4032.0, Settings)));
+	double ShoreY = 0.0;
+	while (ShoreY < 100000.0 && Ground->IsDeepWaterAt(0.0, ShoreY))
+	{
+		ShoreY += 100.0;
+	}
+	const FVector Wet(0.0, ShoreY - 1000.0, 0.0);
+	const FVector Dry = Reload(Wet);
+	TestTrue(TEXT("岸の近くの水の中は、水でない所へ直る"), Ground->IsDeepWaterAt(Wet.X, Wet.Y) && !Ground->IsDeepWaterAt(Dry.X, Dry.Y));
+	TestTrue(FString::Printf(TEXT("元の位置から 30m 以内（%.0fcm）"), FVector::Dist2D(Wet, Dry)), FVector::Dist2D(Wet, Dry) <= EvsSave::RelocateRadiusM * 100.0 + 1.0);
+	TestTrue(TEXT("地面の高さに立つ"), FMath::IsNearlyEqual(Dry.Z, Ground->GetGroundZ(Dry.X, Dry.Y), 1.0));
+
+	// 湖の真ん中：近くに立てる所が無い。
+	const FVector Middle(0.0, 0.0, 0.0);
+	Rig.Progress->SetFlags({});
+	TestTrue(TEXT("笛の記録も始めの町も無い世界では、位置を変えない"), Reload(Middle).Equals(Middle, 1.0));
+	EvsTravel::FTownSite Town;
+	Town.Id = TEXT("svs_town");
+	Town.Name = TEXT("試しの町");
+	Town.Center = FVector2D(1200.0, 1200.0);
+	Town.RadiusM = 50.0;
+	Rig.GameMode->SetTravelTowns({ Town });
+	TArray<FName> Flags;
+	EvsTravel::RecordFlute(Flags, Town.Id);
+	Rig.Progress->SetFlags(Flags);
+	const FVector2D LandingCm = Rig.GameMode->GetLandingM(Town) * 100.0;
+	TestTrue(TEXT("笛に記録した町の、降りる所に立つ"), FVector2D(Reload(Middle)).Equals(LandingCm, 1.0));
+	Rig.Close(*this);
+	return true;
+}
+
+// 章の ID が見つからない記録（DEC-369(8)）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSvsLoadChapterTest, "Evs.Game.Save.Acceptance.LoadChapterFallback", SvsFlags)
+bool FEvsSvsLoadChapterTest::RunTest(const FString& Parameters)
+{
+	FSvsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AddExpectedMessagePlain(TEXT("第 1 章に戻します"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	auto Check = [&](FName Saved, FName Expected)
+	{
+		FString Message;
+		const TArray<FName> Flags = { TEXT("story.svs") };
+		Rig.Progress->ChapterId = Saved;
+		Rig.Progress->ChapterStep = 2;
+		Rig.Progress->SetFlags(Flags);
+		TestTrue(TEXT("記録できる"), Rig.GameMode->SaveToSlotIndex(0, Message));
+		Rig.Progress->ChapterId = TEXT("ch02");
+		Rig.Progress->ChapterStep = 0;
+		Rig.Progress->SetFlags({});
+		TestTrue(TEXT("読み込める"), Rig.GameMode->LoadFromSlotIndex(0, Message));
+		TestEqual(*FString::Printf(TEXT("記録の章「%s」"), *Saved.ToString()), Rig.Progress->ChapterId, Expected);
+		TestTrue(TEXT("手順と印は変わらない"), Rig.Progress->ChapterStep == 2 && Rig.Progress->HasFlag(TEXT("story.svs")));
+	};
+	Check(TEXT("ch99"), TEXT("ch01"));
+	Check(TEXT("ch03"), TEXT("ch03"));
+	Check(NAME_None, TEXT("ch01"));
+	Rig.Close(*this);
+	return true;
+}
+
+// ================= 記録にあって、いまのデータに無い物 =================
+
+namespace
+{
+	FEvsPartyMember SvsMember(int32 Id, const TCHAR* Name, FName Type, bool bProtagonist = false)
+	{
+		FEvsPartyMember Member;
+		Member.PersonId = Id;
+		Member.Name = Name;
+		Member.UnitType = Type;
+		Member.Protagonist = bProtagonist;
+		return Member;
+	}
+
+	TArray<int32> SvsIds(const FEvsPartyRoster& Roster)
+	{
+		TArray<int32> Ids;
+		for (const FEvsPartyMember& Member : Roster.Members)
+		{
+			Ids.Add(Member.PersonId);
+		}
+		return Ids;
+	}
+}
+
+// 06.01.03・18.02.03（DEC-344・348）：無い人物は外す → 残った人の種類が無ければ断る → 無い品を外す、の決まり（ワールドなし）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSvsFitToDataTest, "Evs.Game.Save.Acceptance.FitToData", SvsFlags)
+bool FEvsSvsFitToDataTest::RunTest(const FString& Parameters)
+{
+	const FName Fighter(TEXT("ally_fighter"));
+	const TArray<FEvsPersonDef> People = { SvsPerson(1, TEXT("主人公"), true), SvsPerson(2, TEXT("カルド"), false), SvsPerson(3, TEXT("ミレイ"), false) };
+	TArray<FEvsUnitTypeDef> Types;
+	Types.AddDefaulted_GetRef().Id = TEXT("hero");
+	Types.AddDefaulted_GetRef().Id = Fighter;
+	TArray<FEvsItemDef> Items;
+	Items.AddDefaulted_GetRef().Id = TEXT("potion");
+	Items.AddDefaulted_GetRef().Id = TEXT("sword_a");
+	Items.AddDefaulted_GetRef().Id = TEXT("shield_a");
+
+	FEvsSaveData Good;
+	Good.Roster.Members = { SvsMember(1, TEXT("主人公"), TEXT("hero"), true), SvsMember(2, TEXT("カルド"), Fighter), SvsMember(3, TEXT("ミレイ"), Fighter) };
+	Good.Roster.Members[1].Squad = 3;
+	Good.Roster.Members[1].Weapon = TEXT("sword_a");
+	Good.Inventory.Gold = 50;
+	Good.Inventory.Items.Add(TEXT("potion"), 5);
+
+	EvsSave::FDataFix Fix;
+	FString Error;
+	{
+		FEvsSaveData Data = Good;
+		TestTrue(TEXT("全部がデータにある記録は読める"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+		TestEqual(TEXT("全部がデータにある記録は、何も変わらない"), SvsCanon(Data), SvsCanon(Good));
+		TestTrue(TEXT("直した物は無い"), Fix.RemovedPeople.Num() == 0 && Fix.UnknownItems.Num() == 0 && Fix.RemovedItemCount == 0 && Fix.LostGearCount == 0);
+	}
+	{
+		// 無い人は種類も無いことが多い。種類を理由に、記録の全部を断らない。
+		FEvsSaveData Data = Good;
+		FEvsPartyMember Gone = SvsMember(900, TEXT("消えた人"), TEXT("no_such_type"));
+		Gone.Weapon = TEXT("sword_a");
+		Gone.Shield = TEXT("shield_a");
+		Gone.Armor = TEXT("ghost_armor");
+		Data.Roster.Members.Insert(Gone, 1);
+		TestTrue(TEXT("データに無い人がいる記録も読める"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+		TestTrue(TEXT("無い人だけが外れ、ほかの人の並びは変わらない"), SvsIds(Data.Roster) == TArray<int32>({ 1, 2, 3 }));
+		TestEqual(TEXT("残った人の組は変わらない"), Data.Roster.Members[1].Squad, 3);
+		TestTrue(TEXT("外した人の番号と名前が分かる"), Fix.RemovedPeople.Num() == 1 && Fix.RemovedPeople[0].Contains(TEXT("900")) && Fix.RemovedPeople[0].Contains(TEXT("消えた人")));
+		TestTrue(TEXT("外した人の装備は持ち物へ戻る"), EvsInventory::GetCount(Data.Inventory, TEXT("sword_a")) == 1 && EvsInventory::GetCount(Data.Inventory, TEXT("shield_a")) == 1);
+		TestTrue(TEXT("外した人の、データに無い装備は戻さず、数に入れる"), EvsInventory::GetCount(Data.Inventory, TEXT("ghost_armor")) == 0 && Fix.RemovedItemCount == 1);
+		// 二度目は、もう直す物が無い。
+		const FString Once = SvsCanon(Data);
+		TestTrue(TEXT("直した記録は、もう一度確かめても読める"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+		TestTrue(TEXT("二度目は何も変わらない"), SvsCanon(Data) == Once && Fix.RemovedPeople.Num() == 0 && Fix.RemovedItemCount == 0);
+	}
+	{
+		FEvsSaveData Data = Good;
+		FEvsPartyMember Gone = SvsMember(900, TEXT("消えた人"), Fighter);
+		Gone.Weapon = TEXT("sword_a");
+		Data.Roster.Members.Add(Gone);
+		Data.Inventory.Items.Add(TEXT("sword_a"), EvsInventory::MaxStack);
+		TestTrue(TEXT("持ち物がいっぱいでも読める"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+		TestTrue(TEXT("99 個を超えて持たず、戻せなかった数が分かる"), EvsInventory::GetCount(Data.Inventory, TEXT("sword_a")) == EvsInventory::MaxStack && Fix.LostGearCount == 1);
+	}
+	{
+		// 種類が無い人が残るなら断る。先に外せる人や品があっても、記録は 1 つも変えない。
+		FEvsSaveData Data = Good;
+		Data.Roster.Members[2].UnitType = TEXT("no_such_type");
+		Data.Roster.Members.Add(SvsMember(900, TEXT("消えた人"), Fighter));
+		Data.Inventory.Items.Add(TEXT("ghost"), 2);
+		const FString Before = SvsCanon(Data);
+		TestFalse(TEXT("人物の種類が無い記録は断る"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+		TestTrue(FString::Printf(TEXT("理由に、人の名前と種類が出る（%s）"), *Error), Error.Contains(TEXT("ミレイ")) && Error.Contains(TEXT("no_such_type")));
+		TestEqual(TEXT("断ったら、渡した記録は変わらない"), SvsCanon(Data), Before);
+		TestTrue(TEXT("断ったら、直した数も返さない"), Fix.RemovedPeople.Num() == 0 && Fix.RemovedItemCount == 0);
+		Data = Good;
+		Data.Roster.Members[0].UnitType = NAME_None;
+		TestFalse(TEXT("主人公の種類が無い記録も断る"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+	}
+	{
+		FEvsSaveData Data = Good;
+		Data.Roster.Members[0].PersonId = 777;
+		TestTrue(TEXT("主人公の番号が表に無くても読める"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+		TestTrue(TEXT("主人公は外さない"), Data.Roster.Members.Num() == 3 && Data.Roster.Members[0].Protagonist && Fix.RemovedPeople.Num() == 0);
+	}
+	{
+		FEvsSaveData Data = Good;
+		Data.Inventory.Items.Add(TEXT("ghost"), 4);
+		Data.Roster.Members[1].Weapon = TEXT("ghost");
+		Data.Roster.Members[2].Accessory = TEXT("charm");
+		TestTrue(TEXT("データに無い品がある記録も読める"), EvsSave::FitToData(Data, People, Types, Items, Fix, Error));
+		TestTrue(TEXT("無い品だけが、持ち物から外れる"), Data.Inventory.Items.Num() == 1 && EvsInventory::GetCount(Data.Inventory, TEXT("potion")) == 5 && Data.Inventory.Gold == 50);
+		TestTrue(TEXT("身に付けていた無い品は、欄が空になる"), Data.Roster.Members[1].Weapon.IsNone() && Data.Roster.Members[2].Accessory.IsNone());
+		TestEqual(TEXT("外した数（持ち物 4・身に付けた 2）"), Fix.RemovedItemCount, 6);
+		TestEqual(TEXT("外した品の種類は重ならない"), Fix.UnknownItems.Num(), 2);
+	}
+	{
+		// 表が空（読めていない）なら、確かめない。全部を失わせない。
+		FEvsSaveData Data = Good;
+		TestTrue(TEXT("表が空なら断らない"), EvsSave::FitToData(Data, {}, {}, {}, Fix, Error));
+		TestEqual(TEXT("表が空なら、何も外さない"), SvsCanon(Data), SvsCanon(Good));
+		FEvsSaveData Empty;
+		TestTrue(TEXT("名簿も持ち物も空の記録で壊れない"), EvsSave::FitToData(Empty, People, Types, Items, Fix, Error));
+	}
+	return true;
+}
+
+// 同じことを、枠のファイルを読んで確かめる：外したら警告が 1 回ずつ出る。断ったら、ゲームの状態も記録のファイルも変わらない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSvsUnknownDataLoadTest, "Evs.Game.Save.Acceptance.UnknownDataLoad", SvsFlags)
+bool FEvsSvsUnknownDataLoadTest::RunTest(const FString& Parameters)
+{
+	FSvsRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	AddExpectedMessagePlain(TEXT("名簿から外しました（1 人）"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("記録の品がデータに無いので、外しました（3 個）"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	Rig.Apply(1);
+	const FString Clean = Rig.Canon();
+	// ふつうに記録したファイルに、データに無い人と品を書き足す。
+	FString Json, Message, Error;
+	FEvsSaveData Saved;
+	TestTrue(TEXT("元の記録ができる"), Rig.GameMode->SaveToSlotIndex(0, Message) && EvsSave::FromJson(SvsRead(SvsPath(0)), Saved, Error));
+	Saved.Roster.Members.Add(SvsMember(900, TEXT("消えた人"), TEXT("no_such_type")));
+	Saved.Inventory.Items.Add(TEXT("svs_no_such_item"), 3);
+	EvsSave::ToJson(Saved, Json);
+	TestTrue(TEXT("試験の記録を置ける"), SvsWrite(SvsPath(0), Json));
+
+	Rig.Apply(4);
+	TestTrue(FString::Printf(TEXT("データに無い人と品がある記録を読める（%s）"), *Message), Rig.GameMode->LoadFromSlotIndex(0, Message));
+	TestEqual(TEXT("無い人と品だけが外れ、ほかは記録したとおり"), Rig.Canon(), Clean);
+	TestEqual(TEXT("読んでも、記録のファイルは変わらない"), SvsRead(SvsPath(0)), Json);
+	TestEqual(TEXT("外した人は、世界にも出ない"), Rig.GameMode->FindCompanionUnitId(900), 0);
+	// 記録し直して読むと、もう警告は出ない（警告の回数は上で 1 回ずつと決めている）。
+	TestTrue(TEXT("記録し直せる"), Rig.GameMode->SaveToSlotIndex(0, Message));
+	TestTrue(TEXT("記録し直した物を読める"), Rig.GameMode->LoadFromSlotIndex(0, Message));
+	TestEqual(TEXT("二度目も同じ状態"), Rig.Canon(), Clean);
+
+	// 名簿に残る人の種類が無い記録は断る。
+	FEvsPartyMember* Mate = Saved.Roster.Members.FindByPredicate([](const FEvsPartyMember& M) { return !M.Protagonist && M.PersonId != 900; });
+	if (TestNotNull(TEXT("記録に仲間がいる"), Mate))
+	{
+		Mate->UnitType = TEXT("no_such_type");
+		FString Bad;
+		EvsSave::ToJson(Saved, Bad);
+		TestTrue(TEXT("種類の無い記録を置ける"), SvsWrite(SvsPath(1), Bad));
+		Rig.Apply(5);
+		const FString Before = Rig.Canon();
+		const int32 AlliesBefore = Rig.Units->GetAliveCount(EEvsTeam::Ally);
+		TestFalse(TEXT("人物の種類が無い記録は読み込めない"), Rig.GameMode->LoadFromSlotIndex(1, Message));
+		TestTrue(FString::Printf(TEXT("理由が出る（%s）"), *Message), Message.Contains(TEXT("読み込めませんでした")) && Message.Contains(TEXT("no_such_type")));
+		TestEqual(TEXT("断ったら、状態は変わらない"), Rig.Canon(), Before);
+		TestEqual(TEXT("断ったら、人物は出し直されない"), Rig.Units->GetAliveCount(EEvsTeam::Ally), AlliesBefore);
+		TestEqual(TEXT("断っても、記録のファイルは変わらない"), SvsRead(SvsPath(1)), Bad);
+	}
 	Rig.Close(*this);
 	return true;
 }

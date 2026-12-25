@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "EvsGameTypes.h"
 #include "EvsChiptune.h"
+#include "Sound/SoundAttenuation.h"
 #include "EvsAudioTypes.generated.h"
 
 // 音のデータ（GameData/audio.json。仕様書 17）。ゲームの出来事の名前 → 音の名前、場面の名前 → 曲の名前、
@@ -66,6 +67,17 @@ namespace EvsAudio
 	ELVATONSAGA_API const TArray<FName>& RequiredEvents();
 	// 曲を切り替える場面の名前。audio.json はこの全部に曲を当てる。
 	ELVATONSAGA_API const TArray<FName>& RequiredScenes();
+	// 曲を当てても当てなくてもよい場面：ボス（Boss）と最後の敵（FinalBoss）の戦闘（DEC-345）。当てていなければ、FinalBoss → Boss → Battle の順に、当ててある曲を使う。
+	ELVATONSAGA_API const TArray<FName>& OptionalScenes();
+
+	// 戦っている相手の格（後ろほど強い）。戦闘の曲を選ぶのに使う。
+	enum class EFoe : uint8
+	{
+		Normal,	// ふつうの敵
+		Boss,	// ボスの印のある敵
+		Final,	// 最後の敵（ゾーン）
+	};
+	ELVATONSAGA_API EFoe FoeOf(const FEvsUnitTypeDef& Type);
 
 	// 音の出どころ：素材（Asset）か、譜（合成）か。
 	enum class ESource : uint8
@@ -81,16 +93,16 @@ namespace EvsAudio
 	ELVATONSAGA_API FString AssetPackageOf(const FString& Path);
 
 	// 場面（曲を替える単位）。上から先に当たったものを採る：
-	//   題名の画面でゲームオーバーの後なら GameOver、題名の画面なら Title、戦闘中なら Battle、町の中なら Town、それ以外は Field（地上）。
+	//   題名の画面でゲームオーバーの後なら GameOver、題名の画面なら Title、戦闘中なら Battle（相手の格 Foe によって Boss か FinalBoss）、町の中なら Town、それ以外は Field（地上）。
 	// 題名とゲームオーバーの画面は、ゲームが止まっているので戦闘・町より優先する。bGameOver は題名の画面のときだけ見る
 	// （ゲームオーバーの後に遊び直すと、画面が題名でなくなるので GameOver ではなくなる）。
-	ELVATONSAGA_API FName SceneOf(bool bInBattle, bool bInTown, bool bOnTitle = false, bool bGameOver = false);
+	ELVATONSAGA_API FName SceneOf(bool bInBattle, bool bInTown, bool bOnTitle = false, bool bGameOver = false, EFoe Foe = EFoe::Normal);
 
 	// 字幕（設定の「音の字幕」。耳で聞けなくても出来事が分かるように、お知らせの行へ出す文字）。
 	// 設定が切れているか、字幕を付けない出来事（剣・当たる音・メニューの音など、数が多いか画面で分かるもの）なら空。
 	ELVATONSAGA_API FString CaptionFor(const FEvsSettings& Settings, FName Event);
 
-	// 表を引く。無ければ NAME_None。
+	// 表を引く。無ければ NAME_None（曲を当てていない Boss と FinalBoss だけは、上の順で代わりの曲を返す）。
 	ELVATONSAGA_API FName CueForEvent(const FEvsAudioFile& File, FName Event);
 	ELVATONSAGA_API FName MusicForScene(const FEvsAudioFile& File, FName Scene);
 	ELVATONSAGA_API const FEvsAudioCueDef* FindCue(const FEvsAudioFile& File, FName Cue);
@@ -104,6 +116,15 @@ namespace EvsAudio
 
 	// 音量の倍率（0〜1）。全体 × 曲か効果音（それぞれ 0〜100 を 100 で割る）。どちらかが 0 なら 0（無音）。
 	ELVATONSAGA_API float Gain(const FEvsSettings& Settings, bool bMusic);
+
+	// ---- 位置付きの戦いの音（DEC-345(15)・374(3)）----
+	constexpr float SpatialFullCm = 500.f;		// ここまでは全音量
+	constexpr float SpatialSilentCm = 4000.f;	// ここから聞こえない（敵が気づく距離と同じ）
+	// 起きた場所から鳴らす出来事か（体当たり・たま・魔法・当たる・被害・敵と味方が倒れる）。ほかは位置を持たない。
+	ELVATONSAGA_API bool IsSpatialEvent(FName Event);
+	ELVATONSAGA_API FSoundAttenuationSettings MakeSfxAttenuation();
+	// 聞こえる距離か。聞こえない音は部品を作らない（同時に鳴る数の上限を使わないため）。
+	inline bool IsAudible(const FVector& ListenerCm, const FVector& SourceCm) { return FVector::Dist(ListenerCm, SourceCm) < SpatialSilentCm; }
 
 	// ---- 同時に鳴る効果音の調停（画面なしで試せる純粋な関数）----
 	constexpr int32 MaxActiveSfx = 8;			// 同時に鳴らす効果音の数

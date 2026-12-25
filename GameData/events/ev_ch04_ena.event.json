@@ -7,8 +7,31 @@
   "do": [
     {
       "choose": [
+        { "when": "story.ch04_boat_ask_ena", "do": [
+          { "say": "b1", "text": "窯で、水に濡れても割れない土を焼いてきたの。継ぎ目なら、うちの土が持つ。" },
+          { "say": "b2", "who": "ch04_boat_boy", "text": "この舟、また浮くの？" },
+          { "say": "b3", "who": "hero", "text": "浮くようにする。人を乗せる舟だ。" },
+          { "unflag": "story.ch04_boat_ask_ena" },
+          { "flag": "story.ch04_boat_clay" }
+        ] },
         { "when": "story.ch04_ena", "do": [
-          { "say": "l5", "text": "……城へ戻るなら、舟はあっちよ。" }
+          {
+            "choose": [
+              { "when": "story.folk_bowls_given", "do": [
+                { "say": "c5", "text": "椀は、棚に戻した。……舟はあっちよ。" }
+              ] },
+              { "when": "can_report:q_ch04_bowls", "do": [
+                { "say": "c1", "who": "hero", "text": "あの夜、持って帰れなかった椀だ。渡し舟で運んできた。" },
+                { "say": "c2", "text": "……一つ、ひびが入ってる。" },
+                { "say": "c3", "text": "これは、あんたが持っていって。" },
+                { "say": "c4", "text": "水を入れなきゃ、まだ使える。" },
+                { "flag": "story.folk_bowls_given" }
+              ] },
+              { "else": [
+                { "say": "l5", "text": "……城へ戻るなら、舟はあっちよ。" }
+              ] }
+            ]
+          }
         ] },
         { "when": "chapter:ch04.5", "do": [
           { "say": "l1", "who": "hero", "text": "トマが綱を切った。舟の人は岸に上がった。" },

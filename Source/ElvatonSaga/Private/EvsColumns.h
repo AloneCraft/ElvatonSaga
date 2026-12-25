@@ -37,7 +37,7 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
-	void Refresh();
+	bool Refresh();	// 作り直したら true
 
 	TAttribute<FText> Text;
 	FSlateFontInfo Font;

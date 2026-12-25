@@ -92,6 +92,31 @@ bool FEvsMouseInputTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("囲みは選び直し"), Sel == TArray<int32>({ 3 }));
 	ApplyBoxSelect(Sel, {}, false);
 	TestEqual(TEXT("何も囲まなければ選びが空になる"), Sel.Num(), 0);
+
+	// 倒れた・離れている・名簿にいない人は、選びから外れる（DEC-345）。
+	{
+		FEvsPartyRoster Roster;
+		auto Add = [&Roster](int32 Id, EEvsMemberState State)
+		{
+			FEvsPartyMember& Member = Roster.Members.AddDefaulted_GetRef();
+			Member.PersonId = Id;
+			Member.State = State;
+		};
+		Add(2, EEvsMemberState::Active);
+		Add(3, EEvsMemberState::Down);
+		Add(4, EEvsMemberState::Active);
+		Add(5, EEvsMemberState::Away);
+		Sel = { 4, 3, 9, 5, 2 };
+		DropUnavailable(Sel, Roster);
+		TestTrue(TEXT("動ける人だけが、選んだ順のまま残る"), Sel == TArray<int32>({ 4, 2 }));
+		DropUnavailable(Sel, Roster);
+		TestTrue(TEXT("もう一度でも変わらない"), Sel == TArray<int32>({ 4, 2 }));
+		Roster.Members.Reset();
+		DropUnavailable(Sel, Roster);
+		TestEqual(TEXT("名簿が空なら、選びも空"), Sel.Num(), 0);
+		DropUnavailable(Sel, Roster);
+		TestEqual(TEXT("空の選びでも落ちない"), Sel.Num(), 0);
+	}
 	return true;
 }
 
@@ -165,6 +190,9 @@ bool FEvsMouseRingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("攻める相手に敵は合う"), PointAccepts(EPointMode::AttackThis, EPick::Enemy));
 		TestFalse(TEXT("攻める相手に仲間は合わない"), PointAccepts(EPointMode::AttackThis, EPick::Ally));
 		TestFalse(TEXT("指していなければ何も合わない"), PointAccepts(EPointMode::None, EPick::Ground));
+		TestFalse(TEXT("攻める相手を指すときは、敵を囲む仲間を拾わない"), PointCanPick(EPointMode::AttackThis, EEvsTeam::Ally));
+		TestTrue(TEXT("攻める相手を指すときは、敵を拾う"), PointCanPick(EPointMode::AttackThis, EEvsTeam::Enemy));
+		TestTrue(TEXT("指していないときは、仲間も拾う"), PointCanPick(EPointMode::None, EEvsTeam::Ally));
 	}
 	// 行き先の散らし方：重ならず、近い順に外へ。
 	{
@@ -280,15 +308,26 @@ bool FEvsInputRepeatTest::RunTest(const FString& Parameters)
 	using namespace EvsInputRepeat;
 	// 押し続けると 0.4 秒後から 0.08 秒ごと（DEC-378）。
 	FState State;
-	TestEqual(TEXT("0.39 秒までは 0 回"), Step(State, true, 0.39), 0);
-	TestEqual(TEXT("0.4 秒で 1 回"), Step(State, true, 0.01), 1);
-	TestEqual(TEXT("0.47 秒ではまだ"), Step(State, true, 0.07), 0);
-	TestEqual(TEXT("0.48 秒でもう 1 回"), Step(State, true, 0.01), 1);
+	auto Hold = [&State](double Seconds)	// 0.01 秒ずつ押し続け、動いた回数を返す
+	{
+		int32 Count = 0;
+		for (int32 Tick = FMath::RoundToInt32(Seconds / 0.01); Tick > 0; --Tick)
+		{
+			Count += Step(State, true, 0.01);
+		}
+		return Count;
+	};
+	TestEqual(TEXT("0.39 秒までは 0 回"), Hold(0.39), 0);
+	TestEqual(TEXT("0.4 秒で 1 回"), Hold(0.01), 1);
+	TestEqual(TEXT("0.47 秒ではまだ"), Hold(0.07), 0);
+	TestEqual(TEXT("0.48 秒でもう 1 回"), Hold(0.01), 1);
+	TestEqual(TEXT("1 秒までに、合わせて 8 回"), Hold(0.52), 6);
 	TestEqual(TEXT("離すと 0 回"), Step(State, false, 0.5), 0);
-	TestEqual(TEXT("押し直すと、また 0.4 秒待つ"), Step(State, true, 0.39), 0);
-	TestEqual(TEXT("押し直してから 0.4 秒で 1 回"), Step(State, true, 0.01), 1);
-	FState Long;
-	TestEqual(TEXT("1 コマが 1 秒でも、進んだ分をまとめて返す（0.4 秒の 1 回と、残り 0.6 秒の 7 回）"), Step(Long, true, 1.0), 8);
+	TestEqual(TEXT("押し直すと、また 0.4 秒待つ"), Hold(0.39), 0);
+	TestEqual(TEXT("押し直してから 0.4 秒で 1 回"), Hold(0.01), 1);
+	// 画面が引っかかった間に 1 回たたいただけなら、くり返しにしない（遊びの試験で、画像を撮った直後の↓が 2 つ進んだ）。
+	FState Heavy;
+	TestEqual(TEXT("重いコマに当たっても、1 回たたいた分だけ"), Step(Heavy, true, 1.0) + Step(Heavy, true, 1.0) + Step(Heavy, false, 0.02), 0);
 	return true;
 }
 

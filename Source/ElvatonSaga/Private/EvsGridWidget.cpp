@@ -73,13 +73,13 @@ void SEvsGrid::Leave()
 	bPressed = bDragging = false;
 }
 
-void SEvsGrid::Refresh()
+bool SEvsGrid::Refresh()
 {
 	UEvsGridSubsystem* Grid = GridOf(GameInstance);
 	const FName Screen = EvsMenuGrid::ScreenOf(GameInstance.Get());
 	if (!Grid || !EvsMenuGrid::Build(GameInstance.Get(), Screen, Model))
 	{
-		return;
+		return false;
 	}
 	const EvsGrid::FView& View = Grid->View(Screen);
 	const UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
@@ -101,7 +101,7 @@ void SEvsGrid::Refresh()
 	}
 	if (Now == Key)
 	{
-		return;
+		return false;
 	}
 	Key = Now;
 
@@ -187,12 +187,16 @@ void SEvsGrid::Refresh()
 		RowWidgets.Add(Line);
 		Rows->AddSlot().AutoHeight()[Line];
 	}
+	return true;
 }
 
 void SEvsGrid::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-	Refresh();
+	if (Refresh())
+	{
+		SlatePrepass(AllottedGeometry.Scale);	// 測り直さないと、作り直したコマだけ字が重なる
+	}
 	// 矢印キーで選びが動いたら、その行が見える所まで巻く。
 	const int32 At = Model.Shown.Find(Model.Cursor);
 	if (Model.Cursor != ScrolledTo && RowWidgets.IsValidIndex(At))

@@ -95,6 +95,10 @@ public:
 	// 既にある世界のレベルを作る（光源を置き、全再生成して GetWorldLevelPath へ保存する。DEC-143）。T1 は作らない。
 	// 同じ名前のレベルがあれば、bOverwrite が真のときだけ作り直す。
 	bool BuildWorldLevel(const FString& WorldId, bool bOverwrite, FString& OutSummary, TArray<FString>& OutErrors);
+	// 全再生成にかかる時間を測り、1 回につき 1 つの JSON を OutDir（空なら Work/Reports/WorldBuildTiming）へ書く（DEC-374(7)・377(8)）。
+	// BuildWorldLevel と同じ作り方を、保存しない新しいレベルの中で行う。レベルのファイルも世界のデータも書かない。合否は付けない。
+	// bWriteLandscape が false なら、高さを書かない（画面なしの自動試験用）。
+	bool MeasureBuildWorld(const FString& WorldId, bool bWriteLandscape, const FString& OutDir, FString& OutFile, FString& OutSummary, TArray<FString>& OutErrors);
 	// 世界のレベルの置き場（/Game/Evs/Maps/L_EvsWorld_<世界ID>）。
 	static FString GetWorldLevelPath(const FString& WorldId);
 
@@ -270,6 +274,8 @@ private:
 	bool EditDoc(TFunctionRef<bool(FEvsWorldDoc&)> Op, FString& OutError);
 	// 開いている世界のために、新しいレベルに光源を置き、全再生成して LevelPath へ保存する。
 	bool BuildLevelForOpenWorld(const FString& LevelPath, TArray<FString>& OutErrors);
+	// 同じことを、保存の手前まで行う。作れなければ nullptr。
+	UWorld* FillLevelForOpenWorld(bool bWriteLandscape, TArray<FString>& OutErrors);
 	void ClearUndo();
 
 	static constexpr int32 MaxUndoDepth = 100;

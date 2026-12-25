@@ -4,6 +4,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsMonsterTraits.h"
+#include "EvsAudioTypes.h"
 #include "EvsBattleSubsystem.generated.h"
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FEvsOnBattleStateChanged, bool /*bInBattle*/);
@@ -67,6 +68,8 @@ public:
 	void SetSelectedBall(FName ItemId) { SelectedBall = ItemId; }
 	int32 GetNearbyEnemyCount() const { return NearbyEnemies; }
 	int32 GetTotalKills() const { return TotalKills; }
+	// この戦闘で近くに来た相手のうち、いちばん強い格。戦闘の間は下げない（ボスの次の姿が出るまでの間も、曲を替えないため。DEC-345）。戦闘の外では「ふつう」。
+	EvsAudio::EFoe GetBattleFoe() const { return BattleFoe; }
 	// 倒した敵の落とし物の乱数。種と確率は試験で決められる（既定は種 20261206・確率 EvsDrop::Chance。確率に負を渡すと既定に戻る）。同じ種なら、同じ順に倒したとき同じ結果になる。
 	void SetDropSeed(int64 Seed) { DropSeed = Seed; }
 	void SetDropChance(float Chance) { DropChance = Chance; }
@@ -98,6 +101,7 @@ private:
 	bool bInBattle = false;
 	bool bMercenaryMode = false;
 	int32 NearbyEnemies = 0;
+	EvsAudio::EFoe BattleFoe = EvsAudio::EFoe::Normal;
 	int32 TotalKills = 0;
 	int64 DropSeed = 20261206;
 	float DropChance = -1.f;	// 負なら既定（EvsDrop::Chance）

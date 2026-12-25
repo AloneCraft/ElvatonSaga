@@ -80,14 +80,16 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 		Master = GameInstance->GetSubsystem<UEvsMasterDataSubsystem>();
 	}
 	const TArray<FEvsUnitTypeDef>* Types = Master ? &Master->Get().UnitTypes : nullptr;
-	auto HoldRadiusOf = [this, Types](int32 TypeIndex)
+	// しおかぜのふえ：感知の処理と同じ倍率を掛ける。片方だけだと、追って来ない敵で戦闘が始まる（DEC-417(1)）。
+	const float NoticeScale = Units->GetEnemyNoticeScale();
+	auto HoldRadiusOf = [this, Types, NoticeScale](int32 TypeIndex)
 	{
 		if (Types && Types->IsValidIndex(TypeIndex))
 		{
 			const FEvsUnitTypeDef& Type = (*Types)[TypeIndex];
-			return EvsBattle::EnemyHoldRadiusCm(Type.AggroM * 100.f, Type.AggroKeepScale, bInBattle);
+			return EvsBattle::EnemyHoldRadiusCm(Type.AggroM * 100.f * (Type.Boss ? 1.f : NoticeScale), Type.AggroKeepScale, bInBattle);
 		}
-		return EvsBattle::EnemyHoldRadiusCm(FallbackAggroCm, 1.f, bInBattle);
+		return EvsBattle::EnemyHoldRadiusCm(FallbackAggroCm * NoticeScale, 1.f, bInBattle);
 	};
 	// 表を引く半径は、敵の種類のうち最も遠い距離にそろえる（その外には、どの敵の距離も届かない）。
 	float SearchRadiusCm = FallbackAggroCm;
@@ -102,11 +104,16 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 		}
 	}
 	NearbyEnemies = 0;
-	Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), SearchRadiusCm, [this, &HoldRadiusOf](const FEvsSpatialEntry& Entry, double DistSq)
+	EvsAudio::EFoe NearbyFoe = EvsAudio::EFoe::Normal;
+	Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), SearchRadiusCm, [this, &HoldRadiusOf, &NearbyFoe, Types](const FEvsSpatialEntry& Entry, double DistSq)
 	{
-		if (Entry.Team == EEvsTeam::Enemy && DistSq <= FMath::Square<double>(HoldRadiusOf(Entry.TypeIndex)))
+		if (Entry.Team == EEvsTeam::Enemy && !Entry.bUnaware && DistSq <= FMath::Square<double>(HoldRadiusOf(Entry.TypeIndex)))
 		{
 			++NearbyEnemies;
+			if (Types && Types->IsValidIndex(Entry.TypeIndex))
+			{
+				NearbyFoe = FMath::Max(NearbyFoe, EvsAudio::FoeOf((*Types)[Entry.TypeIndex]));
+			}
 		}
 	});
 	if (NearbyEnemies > 0)
@@ -114,6 +121,13 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 		LastEnemySeenTime = Now;
 	}
 	const bool bNowInBattle = (Now - LastEnemySeenTime) < LeaveDelaySec;
+	// 曲を選ぶための相手の格。戦闘に入る合図より先に知らせ、ふつうの戦闘の曲をはさまない。
+	BattleFoe = bNowInBattle ? FMath::Max(BattleFoe, NearbyFoe) : EvsAudio::EFoe::Normal;
+	UEvsAudioSubsystem* Audio = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UEvsAudioSubsystem>() : nullptr;
+	if (Audio && bNowInBattle)
+	{
+		Audio->SetBattleFoe(BattleFoe);
+	}
 	if (bNowInBattle != bInBattle)
 	{
 		bInBattle = bNowInBattle;
@@ -122,12 +136,10 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 			ExitMercenaryMode();	// 戦闘が終わると、ようへいモードを抜ける
 		}
 		OnBattleStateChanged.Broadcast(bInBattle);
-		if (UGameInstance* GameInstance = World->GetGameInstance())
+		if (Audio)
 		{
-			if (UEvsAudioSubsystem* Audio = GameInstance->GetSubsystem<UEvsAudioSubsystem>())
-			{
-				Audio->RequestCue(bInBattle ? TEXT("BattleStart") : TEXT("BattleEnd"));
-			}
+			Audio->RequestCue(bInBattle ? TEXT("BattleStart") : TEXT("BattleEnd"));
+			Audio->SetBattleFoe(BattleFoe);	// 終わった後は「ふつう」へ戻す（合図より先に戻すと、終わる間際にふつうの戦闘の曲が鳴る）
 		}
 	}
 
@@ -138,7 +150,10 @@ void UEvsBattleSubsystem::Tick(float DeltaTime)
 		bCommandOpen = false;
 		if (UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>())
 		{
-			Flow->EnterGameOver();
+			if (!Flow->FadeThen([Flow]() { Flow->EnterGameOver(); }))
+			{
+				Flow->EnterGameOver();
+			}
 		}
 	}
 }
@@ -196,7 +211,7 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	{
 		if (Audio)
 		{
-			Audio->RequestCue(TEXT("AllyDown"));
+			Audio->RequestCueAt(TEXT("AllyDown"), Death.Location);
 		}
 		// 主人公が倒れたら、少し待ってゲームオーバー（DEC-175・176）。
 		if (LeaderDownTime < 0.0)
@@ -214,7 +229,7 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	{
 		if (Audio)
 		{
-			Audio->RequestCue(TEXT("AllyDown"));
+			Audio->RequestCueAt(TEXT("AllyDown"), Death.Location);
 		}
 		if (Party && Death.PersonId > 0)
 		{
@@ -224,7 +239,7 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 			Party->MarkFallen(Death.PersonId, bRemoved);
 			if (bRemoved && Notice)
 			{
-				Notice->Post(FString::Printf(TEXT("傭兵 %s が倒れた（雇い場で雇い直せる）"), *FallenName));
+				Notice->Post(FString::Printf(TEXT("傭兵 %s が倒れた（雇い直せる）"), *FallenName));
 			}
 			else if (const FEvsPartyMember* Member = EvsParty::Find(Party->GetRoster(), Death.PersonId))
 			{
@@ -311,7 +326,7 @@ void UEvsBattleSubsystem::HandleUnitDied(const FEvsUnitDeath& Death)
 	}
 	if (Audio)
 	{
-		Audio->RequestCue(TEXT("EnemyDown"));
+		Audio->RequestCueAt(TEXT("EnemyDown"), Death.Location);
 	}
 }
 

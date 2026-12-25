@@ -46,6 +46,7 @@ const TCHAR* EvsBehaviorEdit::ActionName(EEvsAction Action)
 	case EEvsAction::CastSpell: return TEXT("魔法を使う");
 	case EEvsAction::CureAlly: return TEXT("状態異常の味方を治す");
 	case EEvsAction::BuffAllies: return TEXT("近くの味方を強める");
+	case EEvsAction::GuardLeader: return TEXT("主人公のまわりで守る");	// 号令「守れ」の間だけ。ブロックには選べない
 	case EEvsAction::None:
 	default: return TEXT("何もしない");
 	}

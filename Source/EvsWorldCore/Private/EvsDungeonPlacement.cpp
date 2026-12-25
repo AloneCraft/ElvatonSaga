@@ -59,6 +59,29 @@ bool EvsDungeonPlacement::ReadRules(const FString& Path, FEvsDungeonPlacementRul
 	return ParseRules(Text, OutRules, OutError);
 }
 
+bool EvsDungeonPlacement::ParseFloors(const FString& Text, int32& OutFloors)
+{
+	int64 Value = 0;
+	for (const TCHAR C : Text)
+	{
+		if (C < TEXT('0') || C > TEXT('9'))
+		{
+			return false;
+		}
+		Value = Value * 10 + (C - TEXT('0'));
+		if (Value > MAX_int32)
+		{
+			return false;
+		}
+	}
+	if (Value < 1)
+	{
+		return false;	// 空の文字も、ここで断る
+	}
+	OutFloors = static_cast<int32>(Value);
+	return true;
+}
+
 bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlacementRules& OutRules, FString& OutError)
 {
 	TSharedPtr<FJsonObject> Root;
@@ -112,9 +135,43 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		Obj->TryGetStringField(TEXT("where"), Entry.Where);
 		if (Obj->TryGetNumberField(TEXT("tier"), N)) { Entry.Tier = static_cast<int32>(N); }
 		if (Obj->TryGetNumberField(TEXT("modules"), N)) { Entry.Modules = static_cast<int32>(N); }
+		if (const TSharedPtr<FJsonValue> FloorsValue = Obj->TryGetField(TEXT("floors")); FloorsValue.IsValid())
+		{
+			// 書き間違いを 1 階だけとして通さない（1 階の並びは後から階を足せず、作り直しになる）。
+			N = 0.0;
+			if (FloorsValue->Type != EJson::Number || !FloorsValue->TryGetNumber(N) || N < 1.0 || N > MAX_int32 || N != FMath::FloorToDouble(N))
+			{
+				OutError = FString::Printf(TEXT("ダンジョン %s の floors は 1 以上の整数にしてください"), *Entry.Key);
+				return false;
+			}
+			Entry.Floors = static_cast<int32>(N);
+		}
 		if (Obj->TryGetNumberField(TEXT("extraChests"), N)) { Entry.ExtraChests = static_cast<int32>(N); }
 		Obj->TryGetStringField(TEXT("gimmick"), Entry.Gimmick);
 		Obj->TryGetStringField(TEXT("gate"), Entry.Gate);
+		if (Obj->HasField(TEXT("extraGates")))
+		{
+			const TArray<TSharedPtr<FJsonValue>>* GateValues = nullptr;
+			bool bGatesOk = Obj->TryGetArrayField(TEXT("extraGates"), GateValues);
+			for (int32 Index = 0; bGatesOk && Index < GateValues->Num(); ++Index)
+			{
+				const TSharedPtr<FJsonObject>* GateObj = nullptr;
+				FEvsDungeonGateSpot Spot;
+				bGatesOk = (*GateValues)[Index].IsValid() && (*GateValues)[Index]->TryGetObject(GateObj)
+					&& (*GateObj)->TryGetStringField(TEXT("item"), Spot.Item) && !Spot.Item.IsEmpty()
+					&& (*GateObj)->HasTypedField<EJson::Number>(TEXT("col")) && (*GateObj)->HasTypedField<EJson::Number>(TEXT("row"));
+				if (bGatesOk)
+				{
+					Spot.Cell = FIntPoint(static_cast<int32>((*GateObj)->GetNumberField(TEXT("col"))), static_cast<int32>((*GateObj)->GetNumberField(TEXT("row"))));
+					Entry.ExtraGates.Add(MoveTemp(Spot));
+				}
+			}
+			if (!bGatesOk)
+			{
+				OutError = FString::Printf(TEXT("ダンジョン %s の extraGates の要素は {\"item\": 持ち物, \"col\": 列, \"row\": 行} にしてください"), *Entry.Key);
+				return false;
+			}
+		}
 		Obj->TryGetBoolField(TEXT("spring"), Entry.bSpring);
 		for (const TPair<const TCHAR*, TArray<FIntPoint>*> Cells : { TPair<const TCHAR*, TArray<FIntPoint>*>(TEXT("lava"), &Entry.Lava), TPair<const TCHAR*, TArray<FIntPoint>*>(TEXT("underLake"), &Entry.UnderLake) })
 		{
@@ -144,6 +201,12 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		{
 			Entry.bHasExitTo = true;
 			Entry.ExitToM = FVector2D((*ExitTo)->GetNumberField(TEXT("x")), (*ExitTo)->GetNumberField(TEXT("y")));
+		}
+		Obj->TryGetBoolField(TEXT("enterFromExit"), Entry.bEnterFromExit);
+		if (Entry.bEnterFromExit && !Entry.bHasExitTo)
+		{
+			OutError = FString::Printf(TEXT("ダンジョン %s の enterFromExit には、出口の先（exitTo）が要ります"), *Entry.Key);
+			return false;
 		}
 		const TArray<TSharedPtr<FJsonValue>>* ChestValues = nullptr;
 		if (Obj->TryGetArrayField(TEXT("equipment"), ChestValues))
@@ -396,12 +459,87 @@ bool EvsDungeonPlacement::PlaceGate(FEvsWorldDungeon& Dungeon, const FEvsDungeon
 	return true;
 }
 
+int32 EvsDungeonPlacement::PlaceExtraGates(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FEvsEnemyPlacementSkip>& OutSkipped)
+{
+	int32 Added = 0;
+	const FEvsDungeonLayout Walkable = WithLakeWalls(Dungeon.Layout, Entry.UnderLake);
+	const TArray<FIntPoint> Entrances = EvsDungeon::FindCells(Walkable, EvsDungeon::Entrance);
+	for (int32 Index = 0; Index < Entry.ExtraGates.Num(); ++Index)
+	{
+		const FEvsDungeonGateSpot& Spot = Entry.ExtraGates[Index];
+		// 開けた印は Id で保存されるので、Id は置けたかどうかによらず表の順で決める（後ろの関門の Id がずれない）。
+		const FString Id = FString::Printf(TEXT("gate%d"), Index + 2);
+		if (Dungeon.Gimmicks.ContainsByPredicate([&Id](const FEvsWorldGimmick& G) { return G.Id == Id; }))
+		{
+			continue;
+		}
+		const auto Skip = [&](const FString& Why)
+		{
+			OutSkipped.Add({ Entry.Key, FString::Printf(TEXT("関門 %s（列 %d・行 %d）を置かなかった：%s"), *Id, Spot.Cell.X, Spot.Cell.Y, *Why) });
+		};
+		if (EvsDungeon::CellAt(Dungeon.Layout, Spot.Cell.X, Spot.Cell.Y) != EvsDungeon::Corridor)
+		{
+			Skip(TEXT("1 階の通路のマスではありません"));
+			continue;
+		}
+		const auto AtCell = [&Dungeon, &Spot](const FVector2D& PosM) { return EvsDungeon::CellAtM(Dungeon.Layout, PosM) == Spot.Cell; };
+		if (EvsDungeonGimmick::FindAt(Dungeon.Gimmicks, Spot.Cell.X, Spot.Cell.Y) || Entry.Lava.Contains(Spot.Cell) || Entry.UnderLake.Contains(Spot.Cell)
+			|| Dungeon.Chests.ContainsByPredicate([&AtCell](const FEvsWorldChest& C) { return AtCell(C.Center); })
+			|| Dungeon.EnemyGroups.ContainsByPredicate([&AtCell](const FEvsWorldEnemyGroup& G) { return AtCell(G.Center); }))
+		{
+			Skip(TEXT("ほかの仕掛け・宝箱・敵の群れ・溶岩・地底湖と同じマスです"));
+			continue;
+		}
+		// 守る物のある扉か：塞ぐと、部屋の床か出口が 1 つでも入口から切り離される。
+		bool bGuards = false;
+		if (Entrances.Num() == 1)
+		{
+			const FIntVector From(Entrances[0].X, Entrances[0].Y, 0);
+			FEvsDungeonLayout Closed = Walkable;
+			Closed.Rows[Spot.Cell.Y][Spot.Cell.X] = EvsDungeon::Wall;
+			const TSet<FIntVector> Left = EvsDungeon::ReachableAll(Closed, From);
+			for (const FIntVector& Node : EvsDungeon::ReachableAll(Walkable, From))
+			{
+				const TCHAR Cell = EvsDungeon::CellAt(Walkable, Node.X, Node.Y, Node.Z);
+				bGuards |= (Cell == EvsDungeon::Room || Cell == EvsDungeon::Exit) && !Left.Contains(Node);
+			}
+		}
+		if (!bGuards)
+		{
+			Skip(TEXT("塞いでも、奥の部屋へ別の道で行けるか、奥に部屋がありません"));
+			continue;
+		}
+		FEvsWorldGimmick Gate;
+		Gate.Id = Id;
+		Gate.Kind = EvsDungeonGimmick::Lock;
+		Gate.Col = Spot.Cell.X;
+		Gate.Row = Spot.Cell.Y;
+		Gate.Item = Spot.Item;
+		TArray<FEvsWorldGimmick> Trial = Dungeon.Gimmicks;
+		Trial.Add(Gate);
+		TSet<FString> Keys;
+		for (const FEvsWorldGimmick& G : Trial)
+		{
+			if (!G.Item.IsEmpty()) { Keys.Add(G.Item); }
+		}
+		if (!EvsDungeonGimmick::Solvable(Dungeon.Layout, Trial, Keys))
+		{
+			Skip(TEXT("入口から出口まで解けなくなります"));
+			continue;
+		}
+		Dungeon.Gimmicks = MoveTemp(Trial);
+		++Added;
+	}
+	return Added;
+}
+
 void EvsDungeonPlacement::PlaceGimmick(FEvsWorldDungeon& Dungeon, const FEvsDungeonPlanEntry& Entry, TArray<FEvsEnemyPlacementSkip>& OutSkipped)
 {
 	Dungeon.Gimmicks.Reset();
 	if (Entry.Gimmick.IsEmpty())
 	{
 		PlaceGate(Dungeon, Entry, OutSkipped);
+		PlaceExtraGates(Dungeon, Entry, OutSkipped);
 		return;
 	}
 	TSet<FIntPoint> Avoid;
@@ -425,6 +563,7 @@ void EvsDungeonPlacement::PlaceGimmick(FEvsWorldDungeon& Dungeon, const FEvsDung
 		Dungeon.Chests.Add(MoveTemp(KeyChest));
 	}
 	PlaceGate(Dungeon, Entry, OutSkipped);
+	PlaceExtraGates(Dungeon, Entry, OutSkipped);
 }
 
 bool EvsDungeonPlacement::SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D& OutM)
@@ -449,6 +588,49 @@ bool EvsDungeonPlacement::SpringSpot(const FEvsWorldDungeon& Dungeon, FVector2D&
 	}
 	OutM = BestM;
 	return Best != nullptr;
+}
+
+bool EvsDungeonPlacement::BackEntranceCell(const FEvsWorldDungeon& Dungeon, const TArray<FIntPoint>& LavaCells, const TArray<FIntPoint>& LakeCells, FIntVector& OutCell)
+{
+	const FEvsDungeonLayout& Layout = Dungeon.Layout;
+	FIntVector Exit;
+	if (!EvsDungeon::FindExit(Layout, Exit))
+	{
+		return false;
+	}
+	bool bFound = false;
+	int32 BestScore = 0;
+	for (const FIntPoint& Step : { FIntPoint(0, -1), FIntPoint(1, 0), FIntPoint(0, 1), FIntPoint(-1, 0) })
+	{
+		const FIntPoint Cell(Exit.X + Step.X, Exit.Y + Step.Y);
+		const TCHAR C = EvsDungeon::CellAt(Layout, Cell.X, Cell.Y, Exit.Z);
+		if (C != EvsDungeon::Room && C != EvsDungeon::Corridor)
+		{
+			continue;
+		}
+		int32 Score = C == EvsDungeon::Room ? 0 : 1;
+		if (Exit.Z == 0)	// 仕掛け・中身・説明書の地形は 1 階だけにある
+		{
+			if (EvsDungeonGimmick::FindAt(Dungeon.Gimmicks, Cell.X, Cell.Y) || LakeCells.Contains(Cell))
+			{
+				continue;
+			}
+			const auto AtCell = [&Layout, &Cell](const FVector2D& PosM) { return EvsDungeon::CellAtM(Layout, PosM) == Cell; };
+			if (LavaCells.Contains(Cell)
+				|| Dungeon.Chests.ContainsByPredicate([&AtCell](const FEvsWorldChest& Chest) { return AtCell(Chest.Center); })
+				|| Dungeon.EnemyGroups.ContainsByPredicate([&AtCell](const FEvsWorldEnemyGroup& Group) { return AtCell(Group.Center); }))
+			{
+				Score += 2;
+			}
+		}
+		if (!bFound || Score < BestScore)
+		{
+			bFound = true;
+			BestScore = Score;
+			OutCell = FIntVector(Cell.X, Cell.Y, Exit.Z);
+		}
+	}
+	return bFound;
 }
 
 bool EvsDungeonPlacement::TalkerSpot(const FEvsDungeonLayout& Layout, const FString& Spot, FVector2D& OutM)
@@ -514,6 +696,7 @@ FEvsDungeonPlacementResult EvsDungeonPlacement::Place(const FEvsWorldDoc& Doc, c
 		Dungeon.bHasExitTo = Entry.bHasExitTo;
 		Dungeon.ExitToX = Entry.ExitToM.X;
 		Dungeon.ExitToY = Entry.ExitToM.Y;
+		Dungeon.bEnterFromExit = Entry.bEnterFromExit;
 		FString Why;
 		if (!FindSite(Doc, Plan, HeightM, Rules, Entry.AtM, Taken, Dungeon.Layout, Why))
 		{

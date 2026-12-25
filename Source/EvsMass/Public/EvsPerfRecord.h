@@ -97,8 +97,79 @@ struct EVSMASS_API FEvsPerfCriteria
 	double MaxP95Ms = 0.0;		// 95 分位のコマの上限（遅い方から 5% のコマでもこの時間以内）。0 なら見ない
 };
 
+// 描画を含む 1 コマの時間の列を作る（時刻の差。DEC-348(8)）。時刻は呼ぶ側が渡す。
+class EVSMASS_API FEvsFrameTimeRecorder
+{
+public:
+	void Start(int32 InMaxFrames);
+	void OnFrame(double NowSeconds);	// 始めの 1 回は基準の時刻を覚えるだけ
+	void Stop() { bRecording = false; }
+	bool IsRecording() const { return bRecording; }
+	bool IsTruncated() const { return bTruncated; }
+	const TArray<float>& GetSeries() const { return Series; }
+
+private:
+	TArray<float> Series;
+	double LastSeconds = -1.0;
+	int32 MaxFrames = 0;
+	bool bRecording = false;
+	bool bTruncated = false;
+};
+
+// メモリの標本 1 点（DEC-348(9)）。
+struct EVSMASS_API FEvsMemorySample
+{
+	double Seconds = 0.0;			// 計測を始めてからの秒
+	uint64 UsedPhysicalBytes = 0;
+	uint64 GpuTextureBytes = 0;		// テクスチャの分だけ（バッファと描画先は入らない）
+};
+
+struct EVSMASS_API FEvsMemoryVerdict
+{
+	bool bPeakOk = false;
+	bool bGpuJudged = false;	// 描画ありのときだけ判定する
+	bool bGpuOk = false;
+	bool bGrowthJudged = false;	// 30 分以上走ったときだけ判定する
+	bool bGrowthOk = false;
+	uint64 PeakBytes = 0;
+	uint64 GpuPeakBytes = 0;
+	int64 GrowthBytes = 0;
+};
+
+// 待ち時間（起動・はじめから・記録の読み込み）の判定（仕様書 20.06）。
+struct EVSMASS_API FEvsWaitVerdict
+{
+	int32 Count = 0;			// 使えた値の数（負の値と数でない値は、測れなかった回として除く）
+	double MedianSeconds = 0.0;	// 使えた値の中央値。無ければ 0
+	bool bJudged = false;		// 値が WaitRuns 個そろったときだけ判定する
+	bool bOk = false;
+};
+
 namespace EvsPerf
 {
+	// 待ち時間の目標（20.06.02。起動は【仮】）と、測る回数（20.06.03【仮】）。
+	inline constexpr double WaitBootMaxSeconds = 30.0;
+	inline constexpr double WaitNewGameMaxSeconds = 20.0;
+	inline constexpr double WaitLoadMaxSeconds = 10.0;
+	inline constexpr int32 WaitRuns = 3;
+	// 待ち時間の中央値を目標と比べる。目標ちょうどは合格。
+	EVSMASS_API FEvsWaitVerdict JudgeWait(const TArray<double>& Seconds, double MaxSeconds);
+
+	// メモリの上限と測り方（DEC-352(3)・378）。
+	inline constexpr uint64 MemoryMaxBytes = 8ull * 1024 * 1024 * 1024;
+	inline constexpr uint64 GpuMemoryMaxBytes = 12ull * 1024 * 1024 * 1024;
+	inline constexpr int64 MemoryGrowthMaxBytes = 100ll * 1024 * 1024;
+	inline constexpr double MemoryRunSeconds = 1800.0;
+	inline constexpr double MemoryWarmupSeconds = 300.0;
+	inline constexpr double MemoryGrowthWindowSeconds = 600.0;
+	inline constexpr double MemorySampleIntervalSec = 1.0;
+	inline constexpr double MemoryAverageSeconds = 30.0;	// 増え方は、この長さの平均どうしで比べる（一時の波を拾わない）
+
+	// 合否を付けてよい記録か（描画ありのときだけ）。
+	EVSMASS_API bool IsJudgeable(const FEvsPerfCondition& Condition);
+	// 同じ条件で 2 回測り、2 回とも目標内なら合格（DEC-378）。
+	EVSMASS_API bool JudgeTwice(const FEvsPerfSummary& First, const FEvsPerfSummary& Second, const FEvsPerfCriteria& Criteria);
+	EVSMASS_API FEvsMemoryVerdict JudgeMemory(const TArray<FEvsMemorySample>& Samples, uint64 PeakUsedPhysicalBytes, bool bRendering);
 	// 小さい順に並んだ列から順位法で分位を返す。空なら 0。
 	EVSMASS_API double Percentile(const TArray<double>& SortedAscending, double Percent);
 	EVSMASS_API bool IsExcluded(const TArray<FEvsPerfExclusion>& Exclusions, int32 Frame);
@@ -142,5 +213,7 @@ struct EVSMASS_API FEvsPerfRecord
 	FString ToJson(bool bIncludeSeries) const;
 	static bool FromJson(const FString& Json, FEvsPerfRecord& OutRecord);
 	// 人物の処理の記録（FEvsFrameStats の列）から作る。FEvsFrameStats::bRecordSeries を true にして集めておくこと。
+	// 描画を含むコマの時間の列（FEvsFrameTimeRecorder）から作る。内訳は無い。
+	static FEvsPerfRecord FromFrameTimes(const TArray<float>& FrameMs, bool bTruncated, const FEvsPerfCondition& Condition, const TArray<FEvsPerfExclusion>& Exclusions, double LongFrameMs);
 	static FEvsPerfRecord FromFrameStats(const FEvsFrameStats& Stats, const FEvsPerfCondition& Condition, const TArray<FEvsPerfExclusion>& Exclusions, double LongFrameMs);
 };

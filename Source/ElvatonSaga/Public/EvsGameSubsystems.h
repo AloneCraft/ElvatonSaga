@@ -6,12 +6,19 @@
 #include "EvsBehavior.h"
 #include "EvsGameRules.h"
 #include "EvsAudioTypes.h"
+#include "EvsBookData.h"
 #include "EvsTownData.h"
 #include "EvsFootingData.h"
+#include "EvsDungeonBossData.h"
+#include "EvsDungeonChestData.h"
+#include "EvsDungeonFoeData.h"
 #include "EvsDungeon.h"
 #include "EvsEvents.h"
 #include "EvsChapters.h"
 #include "EvsSpecialTerrain.h"
+#include "EvsTimeGate.h"
+#include "EvsMountainBreak.h"
+#include "EvsRumor.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -42,6 +49,14 @@ struct ELVATONSAGA_API FEvsMasterData
 	// 世界のダンジョンは置いた後に表を読み直さないので、ゲームはここから名前で引く。
 	TMap<FString, TArray<FIntPoint>> DungeonLava;
 	TMap<FString, TArray<FIntPoint>> DungeonLake;
+	FEvsTimeGateFile TimeGates;				// 時の門（time_gates.json。DEC-358）
+	FEvsMountainBreakFile MountainBreaks;	// 塞ぐ山（mountain_breaks.json。DEC-406〜408）
+	FEvsDungeonBossFile DungeonBosses;		// ダンジョンの奥のボス（dungeon_bosses.json。DEC-355(3)）
+	FEvsDungeonChestFile DungeonChests;		// ダンジョンに足す宝箱（dungeon_chests.json。DEC-398・399）
+	FEvsBookFile Books;						// 読む品の本文（books.json）
+	FEvsRumorFile Rumors;					// うわさが町へ伝わる日数（rumors.json。DEC-433）
+	FEvsDungeonFoeFile DungeonFoes;			// ダンジョンに 1 体だけ置く強敵（dungeon_foes.json。DEC-397(6)）
+	TSet<FString> DungeonPlanKeys;			// world_dungeon_plan.json の名前（key）すべて。ボスの表の検査に使う
 	FEvsTownFile Towns;				// 町ごとの施設と品ぞろえ（towns.json。無くてもよい。世界のレベルで始めるとき、町の名前で世界の町と照合して施設を出す）
 	// イベントと会話（GameData/events/*.event.json。DEC-291）。誤りのあるイベントは入れず、誤りは EventErrors に残す
 	// （ほかのデータと違い、読み込み全体は断らない。そのイベントだけ動かさない）。
@@ -57,7 +72,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	const FEvsUnitTypeDef* FindUnitType(FName Id, int32* OutIndex = nullptr) const;
 	const FEvsQuestDef* FindQuest(FName Id) const;
 	const FEvsSpellDef* FindSpell(FName Id) const;
-	// 話せる人に、そのきっかけ（talk・bump）で始まるイベント。
+	// 話せる人に、そのきっかけ（talk・bump・use）で始まるイベント。
 	const FEvsEventDef* FindEvent(FName Who, FName By) const { return EvsEvent::FindFor(Events, Who, By); }
 	// イベントを読み直す（GameData/events だけ）。話せる人とクエストは読んである前提。
 	void LoadEvents(const FString& Directory);
@@ -72,6 +87,8 @@ class ELVATONSAGA_API UEvsMasterDataSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	// 指定したフォルダーから読み直す。起動時は GameData/ を読む（ほかのフォルダーを渡すのは、読めないときを確かめる試験だけ）。
+	bool LoadFromDirectory(const FString& Directory);
 
 	bool IsLoaded() const { return bLoaded; }
 	const TArray<FString>& GetLoadErrors() const { return LoadErrors; }
@@ -80,8 +97,14 @@ public:
 	// 場面の施設（Get().Scenario.Services）を、世界のレベルの町のデータから作った施設に差し替える／読み込んだままの仮の場面の施設に戻す。
 	// 場面を組み立てるたびに（AEvsGameMode::BuildScene）、先に戻してから、町のデータを使う世界のときだけ差し替える。
 	void SetActiveServices(const TArray<FEvsServiceDef>& Services) { Data.Scenario.Services = Services; }
+	void SetTimeGates(const FEvsTimeGateFile& Gates) { Data.TimeGates = Gates; }	// 試験で、置き場所を付けて差し替える
+	void SetMountainBreaks(const FEvsMountainBreakFile& Breaks) { Data.MountainBreaks = Breaks; }	// 試験で、場所を付けて差し替える
 	void RestoreLoadedServices() { Data.Scenario.Services = LoadedServices; }
 	const TArray<FEvsServiceDef>& GetLoadedServices() const { return LoadedServices; }
+
+	// イベントだけを読み直す（遊んでいる最中に JSON を直したとき。DEC-291。次に話しかけたときから新しい中身になる）。誤りの数を返す。
+	// 動いている最中のイベントは、始めたときの中身のまま終わりまで進む（EvsEvent::FRunner が写しを持つ）。
+	int32 ReloadEvents(const FString& Directory);
 
 	static FString GetGameDataDirectory();
 
@@ -163,6 +186,8 @@ public:
 	// ゲームの中の時刻と日（UEvsWorldTimeSubsystem が進める。保存の対象）。
 	double TimeOfDayHours = 8.0;
 	int32 DayIndex = 0;
+	// 紙の地図に書いた丸（DEC-205。保存の対象）。
+	TArray<FEvsPaperMark> PaperMarks;
 
 private:
 	TSet<FName> Flags;
@@ -439,15 +464,28 @@ public:
 
 	// 出来事の音を鳴らす。実際に鳴らせたら true。知らない出来事・音量 0・音を出す装置が無いときは false（鳴ったことにしない）。
 	// BattleStart・BattleEnd は、鳴らせるかにかかわらず場面（戦闘かどうか）を切り替え、曲を替える。
-	bool RequestCue(FName Event);
+	bool RequestCue(FName Event) { return RequestCueInternal(Event, nullptr); }
+	// 起きた場所から鳴らす（DEC-345(15)）。位置を持たない出来事なら RequestCue と同じ。40m 以上離れていれば鳴らさない（false）。
+	bool RequestCueAt(FName Event, const FVector& Location) { return RequestCueInternal(Event, EvsAudio::IsSpatialEvent(Event) ? &Location : nullptr); }
+	// 直近の依頼が場所つきだったか（試験用）。
+	bool GetLastRequestLocation(FVector& OutLocation) const { OutLocation = LastRequestLocation.Get(FVector::ZeroVector); return LastRequestLocation.IsSet(); }
+	FName GetLastRequestEvent() const { return LastRequestEvent; }
+	// いまの場面の曲を、始めから流し直す（記録の儀式。DEC-343(1)）。
+	void RestartMusic();
+	// 映像のあいだ曲を止める・戻す（DEC-377(7)）。止めている間も場面の曲の名前は替わり、戻すとその曲が始めから鳴る。効果音は止めない。
+	void SetMusicSuspended(bool bSuspended);
+	bool IsMusicSuspended() const { return bMusicSuspended; }
+	int32 GetMusicRestartCount() const { return MusicRestartCount; }
 	int32 GetRequestCount() const { return RequestCount; }
 
 	// 町の中にいるか（場面を地上と町で切り替える）。
 	void SetPlace(bool bInTown);
 	// 題名の画面か、そのうちゲームオーバーの後か（題名とゲームオーバーの曲に切り替える）。ゲームの側が、画面の状態を読んで知らせる。
 	void SetScreen(bool bOnTitle, bool bAfterGameOver);
-	// いまの場面（Field・Town・Battle・Title・GameOver）と、その場面の曲の名前（装置が無くても決まる）。
-	FName GetScene() const { return EvsAudio::SceneOf(bInBattle, bInTown, bOnTitle, bGameOver); }
+	// 戦っている相手の格（ボス・最後の敵なら、戦闘の曲を替える。DEC-345）。戦闘の仕組みが、戦闘の間に知らせる。
+	void SetBattleFoe(EvsAudio::EFoe NewFoe);
+	// いまの場面（Field・Town・Battle・Boss・FinalBoss・Title・GameOver）と、その場面の曲の名前（装置が無くても決まる）。
+	FName GetScene() const { return EvsAudio::SceneOf(bInBattle, bInTown, bOnTitle, bGameOver, BattleFoe); }
 	FName GetCurrentMusic() const { return CurrentMusic; }
 	// 曲が装置で実際に鳴っているか。
 	bool IsMusicPlaying() const;
@@ -476,7 +514,9 @@ private:
 	FPcmPtr GetPcm(const FEvsAudioCueDef& Cue);
 	// 音の素材を読む（読めなければ null。結果は覚える）。
 	USoundWave* LoadAsset(const FEvsAudioCueDef& Cue);
-	bool PlaySfx(const FEvsAudioCueDef& Cue);
+	bool RequestCueInternal(FName Event, const FVector* Location);
+	bool PlaySfx(const FEvsAudioCueDef& Cue, const FVector* Location);
+	UAudioComponent* SpawnSfx(UWorld* World, USoundBase* Sound, float Gain, const FVector* Location);
 	void UpdateMusic();
 	void StartMusic();
 	void StopMusic();
@@ -498,8 +538,14 @@ private:
 	FDelegateHandle SettingsChangedHandle;
 	FName CurrentMusic;
 	int32 RequestCount = 0;
+	int32 MusicRestartCount = 0;
+	FName LastRequestEvent;
+	TOptional<FVector> LastRequestLocation;
+	UPROPERTY() TObjectPtr<USoundAttenuation> SfxAttenuation;	// 位置付きの音の減り方（コードで作る）
 	bool bInBattle = false;
 	bool bInTown = false;
 	bool bOnTitle = false;
 	bool bGameOver = false;
+	EvsAudio::EFoe BattleFoe = EvsAudio::EFoe::Normal;
+	bool bMusicSuspended = false;
 };

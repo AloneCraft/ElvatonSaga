@@ -1,0 +1,49 @@
+{
+  "id": "ev_folk_reort",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_reort"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.fate_steel", "do": [
+          {
+            "if": "story.rumor_decree_town9",
+            "then": [
+              { "say": "d1", "text": "【仮】お触れで、東から人が来た。鍋と鍬を直す仕事が増えたが、悪くない。" }
+            ]
+          },
+          { "say": "a1", "text": "名は彫らん。直した日だけ彫る。次に直す者が助かる。" }
+        ] },
+        { "when": "item:key_rora_no_hi", "do": [
+          {
+            "choose": [
+              { "when": "room:eq_hagane_tsurugi", "do": [
+                { "say": "s1", "text": "いい火だ。これなら鋼が打てる。" },
+                { "say": "s2", "text": "最初の一本は、あんたが持っていけ。" },
+                { "say": "s3", "text": "【仮】店にも、鋼を並べておく。" },
+                { "removeitem": "key_rora_no_hi" },
+                { "additem": "eq_hagane_tsurugi" },
+                { "flag": "story.fate_steel" }
+              ] },
+              { "else": [
+                { "say": "r1", "text": "【仮】剣が持ちきれんだろう。荷を空けてから来い。" }
+              ] }
+            ]
+          }
+        ] },
+        { "else": [
+          {
+            "if": "story.rumor_decree_town9",
+            "then": [
+              { "say": "d2", "text": "【仮】お触れで、東から人が来た。鍋と鍬を直す仕事が増えたが、悪くない。" }
+            ]
+          },
+          { "say": "l1", "text": "名は彫らん。直した日だけ彫る。次に直す者が助かる。" },
+          { "say": "l2", "text": "【仮】鋼を打つには、火が弱い。ローランの灯なら、と昔から言うがな。" }
+        ] }
+      ]
+    }
+  ]
+}

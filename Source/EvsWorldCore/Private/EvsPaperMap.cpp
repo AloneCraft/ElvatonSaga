@@ -255,6 +255,23 @@ FVector2D EvsPaperMap::WorldToPixel(const FEvsPaperMapSettings& Settings, double
 	return FVector2D(Margin + (WorldPoint.Y + Half) / Size * Area, Margin + (Half - WorldPoint.X) / Size * Area);
 }
 
+FVector2D EvsPaperMap::PixelToWorld(const FEvsPaperMapSettings& Settings, double WorldSizeM, const FVector2D& Pixel)
+{
+	const int32 S = ClampedImageSize(Settings);
+	const int32 Margin = FMath::Clamp(FMath::RoundToInt(S * Settings.MarginFraction), 0, S / 4);
+	const double Area = static_cast<double>(S - 2 * Margin);
+	const double Size = FMath::Max(1.0, WorldSizeM);
+	const double Half = Size * 0.5;
+	return FVector2D(Half - (Pixel.Y - Margin) / Area * Size, (Pixel.X - Margin) / Area * Size - Half);
+}
+
+int32 EvsPaperMap::GridSizeFor(const FEvsPaperMapSettings& Settings)
+{
+	const int32 S = ClampedImageSize(Settings);
+	const int32 Margin = FMath::Clamp(FMath::RoundToInt(S * Settings.MarginFraction), 0, S / 4);
+	return FMath::Min(S - 2 * Margin, 2048);
+}
+
 FEvsPaperMapInput EvsPaperMap::MakeInput(const FEvsWorldDoc& Doc, int32 GridN)
 {
 	FEvsPaperMapInput Input;
@@ -629,10 +646,7 @@ TArray<FIntPoint> EvsPaperMap::PlaceTownLabels(const TArray<FVector2D>& Centers,
 
 FEvsPaperMapImage EvsPaperMap::Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapSettings& Settings, const FEvsPaperMapTextRasterizer& TextRasterizer)
 {
-	const int32 S = ClampedImageSize(Settings);
-	const int32 Margin = FMath::Clamp(FMath::RoundToInt(S * Settings.MarginFraction), 0, S / 4);
-	const int32 Area = S - 2 * Margin;
-	FEvsPaperMapInput Input = MakeInput(Doc, FMath::Min(Area, 2048));
+	FEvsPaperMapInput Input = MakeInput(Doc, GridSizeFor(Settings));
 	Input.TextRasterizer = TextRasterizer;
 	return Render(Input, Settings);
 }

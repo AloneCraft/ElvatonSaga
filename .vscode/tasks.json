@@ -1,0 +1,36 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "イベントの確かめ（エディターを開いていないとき）",
+      "type": "process",
+      "command": "cmd.exe",
+      "args": ["/c", "${workspaceFolder}\\Tools\\event_check.bat"],
+      "group": "test",
+      "problemMatcher": {
+        "owner": "evs-event",
+        "source": "イベントの確かめ",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": { "regexp": "^(.+)\\((\\d+),(\\d+)\\): error: (.*)$", "file": 1, "line": 2, "column": 3, "message": 4 }
+      }
+    },
+    {
+      "label": "イベントの見張り（エディターを開いているとき）",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-Command",
+        "$p = '${workspaceFolder}\\Work\\Logs\\event_watch.log'; while (-not (Test-Path $p)) { Start-Sleep 1 }; Get-Content -Encoding UTF8 -Wait $p"
+      ],
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "evs-event",
+        "source": "イベントの確かめ",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": { "regexp": "^(.+)\\((\\d+),(\\d+)\\): error: (.*)$", "file": 1, "line": 2, "column": 3, "message": 4 },
+        "background": { "activeOnStart": true, "beginsPattern": "^\\[check begin\\]", "endsPattern": "^\\[check end\\]" }
+      }
+    }
+  ]
+}

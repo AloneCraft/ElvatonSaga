@@ -18,6 +18,22 @@ namespace
 		}
 		return nullptr;
 	}
+
+	// 同じ印の物を全部、出す（見せて当たりを付ける）か隠す。見つけた数を返す。
+	int32 SetAllGeneratedShown(UWorld* World, const FString& SemanticId, bool bShown)
+	{
+		int32 Count = 0;
+		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+		{
+			if (It->SemanticId == SemanticId)
+			{
+				It->SetActorHiddenInGame(!bShown);
+				It->SetActorEnableCollision(bShown);
+				++Count;
+			}
+		}
+		return Count;
+	}
 }
 
 void EvsStoryWorld::CollectFromPlan(const FEvsGenPlan& Plan, TArray<FEvsStoryRiver>& OutRivers, TArray<FEvsStoryBridge>& OutBridges)
@@ -76,6 +92,22 @@ bool EvsStoryWorld::SetBridgeSpanRemoved(UWorld* World, const FString& BridgeId,
 	{
 		Span->SetActorHiddenInGame(bRemoved);
 		Span->SetActorEnableCollision(!bRemoved);
+	}
+	return true;
+}
+
+bool EvsStoryWorld::SetMountainBroken(UWorld* World, const FString& Id, bool bBroken)
+{
+	UEvsGroundSubsystem* Ground = World ? World->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	if (!Ground || !Ground->SetMountainBroken(Id, bBroken))
+	{
+		return false;
+	}
+	const int32 Before = SetAllGeneratedShown(World, Id + TEXT("/mountain_before"), !bBroken);
+	const int32 After = SetAllGeneratedShown(World, Id + TEXT("/mountain_after"), bBroken);
+	if (Before == 0 || After == 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("塞ぐ山 %s の部品がそろっていません（崩れる前 %d・後 %d）。通れる・通れないだけを切り替えます"), *Id, Before, After);
 	}
 	return true;
 }

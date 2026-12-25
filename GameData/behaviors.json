@@ -656,6 +656,67 @@
           "else": []
         }
       ]
+    },
+    {
+      "name": "enemy_provoked_caster",
+      "root": [
+        1
+      ],
+      "blocks": [
+        {
+          "id": 1,
+          "kind": "If",
+          "condition": "EnemyWithin",
+          "param": 40,
+          "action": "None",
+          "then": [
+            2
+          ],
+          "else": [
+            3
+          ]
+        },
+        {
+          "id": 2,
+          "kind": "If",
+          "condition": "SelfHpBelow",
+          "param": 100,
+          "action": "None",
+          "then": [
+            4
+          ],
+          "else": [
+            5
+          ]
+        },
+        {
+          "id": 3,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "HoldPosition",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 4,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "CastSpell",
+          "then": [],
+          "else": []
+        },
+        {
+          "id": 5,
+          "kind": "Action",
+          "condition": "Always",
+          "param": 0,
+          "action": "AttackNearest",
+          "then": [],
+          "else": []
+        }
+      ]
     }
   ]
 }

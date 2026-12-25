@@ -1,5 +1,7 @@
 // WFC でダンジョンの並びを作る試験（EvsDungeonWfc）。エディターの WFC の仕組みを使うが、ワールドやファイルには触れない。
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "EvsDungeonWfc.h"
 #include "Editor.h"
 #include "WaveFunctionCollapseSubsystem.h"
@@ -105,6 +107,89 @@ bool FEvsDungeonWfcParamsTest::RunTest(const FString& Parameters)
 	EvsDungeonWfc::SolveOnce(P, 1, L, Error);
 	TestEqual(TEXT("解いたあと WFC の大きさの設定が元に戻る"), Wfc->Resolution, ResolutionBefore);
 	TestTrue(TEXT("解いたあと固定の部品が残らない"), Wfc->StarterOptions.IsEmpty());
+	return true;
+}
+
+// 2 階建て（DEC-377）：形が成り立ち、階段があり、同じ種からは同じ並びになる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonWfcFloorsTest, "Evs.Editor.DungeonWfc.Floors", EvsDunWfcTestFlags)
+bool FEvsDungeonWfcFloorsTest::RunTest(const FString& Parameters)
+{
+	EvsDungeonWfc::FParams P;
+	P.Id = TEXT("two_floors");
+	P.Floors = 2;
+	int32 StartSeed = 1;
+	TSet<int32> Dirs;
+	for (int32 Round = 0; Round < 3; ++Round)
+	{
+		FEvsDungeonLayout L;
+		int32 Tries = 0;
+		TArray<FString> Errors;
+		if (!TestTrue(FString::Printf(TEXT("上限 200 回までに 2 階建てができる（%d つ目）"), Round + 1), EvsDungeonWfc::Generate(P, StartSeed, 200, L, Tries, Errors)))
+		{
+			for (const FString& Text : Errors) { AddError(Text); }
+			return false;
+		}
+		AddInfo(FString::Printf(TEXT("種 %d（%d 回目）で通った。階段 %d"), L.Seed, Tries, L.Stairs.Num()));
+		for (int32 F = 0; F < EvsDungeon::FloorCount(L); ++F)
+		{
+			for (const FString& Row : EvsDungeon::RowsOf(L, F)) { AddInfo(FString::Printf(TEXT("%d 階 %s"), F + 1, *Row)); }
+		}
+		const EvsDungeon::FCheck Check = EvsDungeon::Check(L);
+		TestTrue(TEXT("成り立つ"), Check.bOk);
+		TestEqual(TEXT("入口から届かない床は残らない"), Check.UnreachableWalkable, 0);
+		TestEqual(TEXT("2 階ある"), EvsDungeon::FloorCount(L), 2);
+		TestTrue(TEXT("階段がある"), L.Stairs.Num() > 0);
+		TestEqual(TEXT("作り方の版は 2"), L.GeneratorVersion, EvsDungeonWfc::GeneratorVersion2);
+		for (const FEvsDungeonStair& S : L.Stairs) { Dirs.Add(S.Dir); }
+		FEvsDungeonLayout Again;
+		FString Error;
+		TestTrue(TEXT("同じ種でもう一度解ける"), EvsDungeonWfc::SolveOnce(P, L.Seed, Again, Error));
+		TestEqual(TEXT("同じ種からは同じ並び"), EvsDungeon::Hash(Again), EvsDungeon::Hash(L));
+		StartSeed = L.Seed + 1;
+	}
+	AddInfo(FString::Printf(TEXT("出てきた階段の向きは %d 通り"), Dirs.Num()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonWfcFloorsReachTest, "Evs.Editor.DungeonWfc.FloorsReach", EvsDunWfcTestFlags)
+bool FEvsDungeonWfcFloorsReachTest::RunTest(const FString& Parameters)
+{
+	EvsDungeonWfc::FParams P;
+	P.Id = TEXT("two_floors_reach");
+	P.Floors = 2;
+	FEvsDungeonLayout L;
+	int32 Tries = 0;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("2 階建てができる"), EvsDungeonWfc::Generate(P, 500, 200, L, Tries, Errors)))
+	{
+		return false;
+	}
+	const FIntPoint In = EvsDungeon::FindCells(L, EvsDungeon::Entrance)[0];
+	const TSet<FIntVector> Seen = EvsDungeon::ReachableAll(L, FIntVector(In.X, In.Y, 0));
+	const TArray<FIntPoint> Exits = EvsDungeon::FindCells(L, EvsDungeon::Exit);
+	TestTrue(TEXT("出口は 1 階に 1 つで、入口から届く"), Exits.Num() == 1 && Seen.Contains(FIntVector(Exits[0].X, Exits[0].Y, 0)));
+	bool bUpper = false;
+	for (const FIntVector& Node : Seen) { bUpper |= Node.Z == 1; }
+	TestTrue(TEXT("2 階へも歩いて行ける"), bUpper);
+	return true;
+}
+
+// 1 階だけの作り方は、階を足す前と 1 文字も変わらない（仮の洞窟の並びは、足す前に種 1 で作ったもの）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonWfcOneFloorTest, "Evs.Editor.DungeonWfc.OneFloorUnchanged", EvsDunWfcTestFlags)
+bool FEvsDungeonWfcOneFloorTest::RunTest(const FString& Parameters)
+{
+	FString Json;
+	FString Error;
+	FEvsDungeonLayout Before;
+	if (!TestTrue(TEXT("前に作った並びを読める"), FFileHelper::LoadFileToString(Json, *(FPaths::ProjectDir() / TEXT("GameData/dungeons/test_cave.json"))) && EvsDungeon::FromJson(Json, Before, Error)))
+	{
+		return false;
+	}
+	EvsDungeonWfc::FParams P;
+	P.Id = Before.Id;
+	FEvsDungeonLayout Now;
+	TestTrue(TEXT("同じ種で解ける"), EvsDungeonWfc::SolveOnce(P, Before.Seed, Now, Error));
+	TestEqual(TEXT("前と同じ並び"), EvsDungeon::Hash(Now), EvsDungeon::Hash(Before));
 	return true;
 }
 

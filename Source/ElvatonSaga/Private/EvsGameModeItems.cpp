@@ -37,7 +37,7 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		Units->SpatialHash.ForEachInRadius(Center, 1000.f, [&](const FEvsSpatialEntry& Entry, double)
 		{
 			const double D = FVector::DistSquared(Entry.Location, Center);
-			if (Entry.Team == EEvsTeam::Enemy && D < Best)
+			if (Entry.Team == EEvsTeam::Enemy && D < Best && Units->FloorGapCm(Entry.Location, Center) <= 0.0)
 			{
 				Best = D;
 				Nearest = Entry.UnitId;
@@ -76,7 +76,7 @@ bool AEvsGameMode::ExecuteBattleCommand(EEvsBattleCommand Command, FString& OutM
 		OutMessage = Units->AreAllySpellsAllowed() ? TEXT("まほう：魔法を使え（魔導師が MP を使って唱える）") : TEXT("まほう：なにもつかわない（魔法を唱えさせない）");
 		return true;
 	case EEvsBattleCommand::Treasure:
-		// 戦いで使えるたからはまもりふだだけ（原作どおり。DEC-229 の (14)）。
+		// 戦いで使えるたからは、まもりふだ（原作どおり。DEC-229 の (14)）と、星のまもりふだ（DEC-412(4)）だけ。
 		return UseMamorifuda(OutMessage);
 	case EEvsBattleCommand::Mercenary:
 	{
@@ -204,7 +204,7 @@ bool AEvsGameMode::ThrowBallAt(int32 ForcedTargetId, FString& OutMessage, bool& 
 	TMap<int32, float> ElementById;	// たまの属性に対する敵の耐性の倍率（DEC-305）
 	Units->SpatialHash.ForEachInRadius(Origin, EvsBall::RangeCm, [&](const FEvsSpatialEntry& Entry, double)
 	{
-		if (Entry.Team == EEvsTeam::Enemy)
+		if (Entry.Team == EEvsTeam::Enemy && Units->FloorGapCm(Entry.Location, Origin) <= 0.0)
 		{
 			Candidates.Add({ Entry.UnitId, Entry.Location });
 			DefenseById.Add(Entry.UnitId, Entry.Defense);
@@ -251,7 +251,7 @@ bool AEvsGameMode::ThrowBallAt(int32 ForcedTargetId, FString& OutMessage, bool& 
 	}
 	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
 	{
-		Audio->RequestCue(TEXT("BallThrow"));
+		Audio->RequestCueAt(TEXT("BallThrow"), Units->GetLeaderLocation());
 	}
 	const int32 Left = Inventory->GetCount(Ball->Id);
 	if (Left <= 0)
@@ -272,9 +272,22 @@ bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
 		OutMessage = TEXT("いまは使えません");
 		return false;
 	}
-	// 持っている札のうち、マスターデータの順で最初の物。1 枚も無ければ、大技を持つ品の最初の物で理由を出す。
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	if (!Progress)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	TArray<FName> Flags;
+	Progress->GetFlags(Flags);
+	// 今日まだ使える星の札、次に普通の札。1 枚も無ければ、大技を持つ品の最初の物で理由を出す。
 	const TArray<const FEvsItemDef*> Owned = EvsCharm::Owned(Inventory->GetState(), Master->Get().Items);
-	const FEvsItemDef* Charm = Owned.Num() > 0 ? Owned[0] : nullptr;
+	const FEvsItemDef* Charm = EvsCharm::PickToUse(Owned, Flags, Progress->DayIndex);
+	if (!Charm && Owned.Num() > 0)
+	{
+		OutMessage = FString::Printf(TEXT("たから：%sは きょうは もう使った"), *Owned[0]->Name);
+		return false;
+	}
 	if (!Charm)
 	{
 		for (const FEvsItemDef& Item : Master->Get().Items)
@@ -305,7 +318,7 @@ bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
 	TArray<EvsBall::FCandidate> Candidates;
 	Units->SpatialHash.ForEachInRadius(Origin, static_cast<double>(Charm->CharmRadiusM) * 100.0, [&](const FEvsSpatialEntry& Entry, double)
 	{
-		if (Entry.Team == EEvsTeam::Enemy)
+		if (Entry.Team == EEvsTeam::Enemy && Units->FloorGapCm(Entry.Location, Origin) <= 0.0)
 		{
 			Candidates.Add({ Entry.UnitId, Entry.Location });
 		}
@@ -320,16 +333,27 @@ bool AEvsGameMode::UseMamorifuda(FString& OutMessage)
 			++Hit;
 		}
 	}
-	if (Hit == 0 || !Inventory->RemoveItem(Charm->Id, 1))
+	if (Hit == 0)
 	{
 		OutMessage = FString::Printf(TEXT("たから：%s の大技が届く所（%.0fm）に敵がいない"), *Charm->Name, Charm->CharmRadiusM);
 		return false;
 	}
+	FString LeftText;
+	if (Charm->CharmDaily)
+	{
+		EvsCharm::MarkUsed(*Charm, Flags, Progress->DayIndex);
+		Progress->SetFlags(Flags);
+	}
+	else
+	{
+		Inventory->RemoveItem(Charm->Id, 1);	// 枚数は CanUse で確かめてある
+		LeftText = FString::Printf(TEXT("（残り %d 枚）"), Inventory->GetCount(Charm->Id));
+	}
 	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
 	{
-		Audio->RequestCue(TEXT("Spell"));
+		Audio->RequestCueAt(TEXT("Spell"), Units->GetLeaderLocation());
 	}
-	OutMessage = FString::Printf(TEXT("%s の大技！ 周りの敵 %d 体に %.0f の被害（残り %d 枚）"), *Charm->Name, Hit, Damage, Inventory->GetCount(Charm->Id));
+	OutMessage = FString::Printf(TEXT("%s の大技！ 周りの敵 %d 体に %.0f の被害%s"), *Charm->Name, Hit, Damage, *LeftText);
 	return true;
 }
 
@@ -352,6 +376,40 @@ bool AEvsGameMode::UseHealItemOnParty(FName ItemId, FString& OutMessage)
 		UnitIds.Add(Pair.Value);
 	}
 	return Battle->UseHealItemOnUnits(ItemId, UnitIds, OutMessage);
+}
+
+bool AEvsGameMode::ReadBook(FName ItemId, FString& OutMessage)
+{
+	const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsBookDef* Book = Master ? EvsBook::Find(Master->Get().Books, ItemId) : nullptr;
+	const FEvsItemDef* Item = Master ? Master->Get().FindItem(ItemId) : nullptr;
+	if (!Flow || !Book || !Item || !Inventory || Inventory->GetCount(ItemId) <= 0)
+	{
+		OutMessage = TEXT("つかえません");
+		return false;
+	}
+	if ((Battle && Battle->IsInBattle()) || Dialogue.IsOpen() || EventRunner.IsRunning() || IsCinematicPlaying() || bFlying || bRitual)
+	{
+		OutMessage = TEXT("いまは　つかえない");
+		return false;
+	}
+	if (Flow->GetState().Screen == EEvsScreen::Menu)
+	{
+		Flow->CloseMenu();	// 会話の窓は遊ぶ画面でしか送れない
+	}
+	TArray<FEvsChapterLineDef> Lines;
+	for (const FString& Page : Book->Pages)
+	{
+		FEvsChapterLineDef& Line = Lines.AddDefaulted_GetRef();
+		Line.Who = Item->Name;
+		Line.Text = Page;
+	}
+	ShowScene(Lines);
+	OutMessage.Reset();
+	return true;
 }
 
 bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
@@ -387,6 +445,11 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 	{
 		return TryStartSealPrayer(OutMessage);
 	}
+	// 読む品：本文を会話の窓で読む。
+	if (EvsBook::Find(Master->Get().Books, Selected->Id))
+	{
+		return ReadBook(Selected->Id, OutMessage);
+	}
 	if (EvsScroll::IsScroll(*Selected) && MutableParty)
 	{
 		MutableParty->BeginScrollTarget(Selected->Id);
@@ -405,6 +468,10 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 	if (!Selected->GrantsTravel.IsNone())
 	{
 		return CastFly(OutMessage);
+	}
+	if (EvsSeaQuiet::IsFlute(*Selected))
+	{
+		return UseSeaFlute(Selected->Id, OutMessage);
 	}
 	// 笛・輪：場所の種類で使えるかを確かめ、使えれば飛ぶ（DEC-229 の (4)）。
 	if (EvsTravel::ToolOfItem(Selected->Id) != EEvsTravelTool::None)

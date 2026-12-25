@@ -49,6 +49,16 @@ bool FEvsGamePadInputTest::RunTest(const FString& Parameters)
 	// B と右クリック：遊んでいる間はメニューを開く。画面と戦闘のコマンドの窓では戻る。
 	Eq(TEXT("遊んでいる間の B はメニューを開く"), ResolveB(true), EPadAct::OpenMenu);
 	Eq(TEXT("画面の B は戻る"), ResolveB(false), EPadAct::Back);
+	Eq(TEXT("号令が出ている間の B は、号令の取り消し"), ResolveB(true, true), EPadAct::OrderClear);
+	Eq(TEXT("画面の B は、号令が出ていても戻る"), ResolveB(false, true), EPadAct::Back);
+	// 「行動」の画面のボタン（DEC-379(7)）。
+	using EEdit = EBehaviorPadAct;
+	TestTrue(TEXT("行動の画面：Y 足す・LT もしを足す・X 消す・RB 入れる・LB 出す・R3 魔法の切り替え"),
+		ResolveBehaviorKey(EKeys::Gamepad_FaceButton_Top) == EEdit::Add && ResolveBehaviorKey(EKeys::Gamepad_LeftTrigger) == EEdit::AddIf
+		&& ResolveBehaviorKey(EKeys::Gamepad_FaceButton_Left) == EEdit::Remove && ResolveBehaviorKey(EKeys::Gamepad_RightShoulder) == EEdit::Indent
+		&& ResolveBehaviorKey(EKeys::Gamepad_LeftShoulder) == EEdit::Outdent && ResolveBehaviorKey(EKeys::Gamepad_RightThumbstick) == EEdit::CycleCondition);
+	TestTrue(TEXT("RT・A・B は、行動の画面でも変えない"), ResolveBehaviorKey(EKeys::Gamepad_RightTrigger) == EEdit::None
+		&& ResolveBehaviorKey(EKeys::Gamepad_FaceButton_Bottom) == EEdit::None && ResolveBehaviorKey(EKeys::Gamepad_FaceButton_Right) == EEdit::None);
 	// 十字キー：遊んでいる間は左・上・右が号令。下は何もしない。
 	Eq(TEXT("十字キーの左は追従"), ResolveDir(EPadDir::Left, false, true, false), EPadAct::OrderFollow);
 	Eq(TEXT("十字キーの上は攻撃"), ResolveDir(EPadDir::Up, false, true, false), EPadAct::OrderAttack);
@@ -495,7 +505,7 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 			TestTrue(*FString::Printf(TEXT("%s に邪悪の印は無い"), Id), Plain && !Plain->Evil);
 		}
 	}
-	TestEqual(TEXT("人物は 43 人（主人公・原作の仲間 10 人・原作の名前の傭兵 32 人。DEC-213。バコタとタッカは原作の ROM の名前の一覧から足した）"), Data.People.Num(), 43);
+	TestEqual(TEXT("人物は 44 人（主人公・原作の仲間 10 人・原作の名前の傭兵 32 人と、本作で足した傭兵バルバロス（DEC-415）。DEC-213。バコタとタッカは原作の ROM の名前の一覧から足した）"), Data.People.Num(), 44);
 	{
 		const FEvsUnitTypeDef* Zena = Data.FindUnitType(TEXT("comp_zena"));
 		TestTrue(TEXT("原作の仲間の能力は表の値（ゼナ：体力 2400・MP 4000・強さ 110・守り 145・速さ 110）"), Zena && Zena->MaxHp == 2400.f && Zena->MaxMp == 4000.f
@@ -624,7 +634,7 @@ bool FEvsGameProvisionalStockTest::RunTest(const FString& Parameters)
 	}
 	for (const FEvsServiceDef& Service : Data.Scenario.Services)
 	{
-		TestFalse(*FString::Printf(TEXT("けむりだまは店（%s）で売らない（DEC-229 の (5)）"), *Service.Id.ToString()), Service.Items.Contains(FName(TEXT("ball_kemuri"))));
+		TestFalse(*FString::Printf(TEXT("けむりだまは仮の場面の店（%s）で売らない（DEC-231。売るのはアルデラだけ）"), *Service.Id.ToString()), Service.Items.Contains(FName(TEXT("ball_kemuri"))));
 	}
 	for (const TCHAR* ChestItem : { TEXT("ball_kemuri"), TEXT("scroll_stop"), TEXT("scroll_thunder"), TEXT("scroll_meta_thunder"), TEXT("scroll_typhoon"), TEXT("key_mamorifuda"), TEXT("eq_seinaru_manto") })
 	{
@@ -732,6 +742,7 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("主人公は初期装備を付けて始まる（武器 %s・鎧 %s・盾 %s）"), StartHero ? *StartHero->Weapon.ToString() : TEXT("?"), StartHero ? *StartHero->Armor.ToString() : TEXT("?"), StartHero ? *StartHero->Shield.ToString() : TEXT("?")),
 				StartHero && StartHero->Weapon == FName(TEXT("eq_tanken")) && StartHero->Armor == FName(TEXT("eq_nuno_fuku")) && StartHero->Shield == FName(TEXT("eq_setomono_tate")));
 		}
+		GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });	// 群れとの戦いは、物語の仲間がそろった人数で確かめる（DEC-355(1)）
 		const int32 ExpectedCompanions = Party->GetRoster().Members.Num() - 1;
 
 		TestTrue(TEXT("場面が組み立てられている"), GameMode->IsSceneBuilt());
@@ -1036,6 +1047,153 @@ bool FEvsGameSettingsRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("項目の並びの行から ↑ で一番下（題名へ戻る）へ"), Flow.SettingsCursor, EvsSettings::TitleRow());
 	EvsScreenFlow::CycleTab(Flow, 1);
 	TestEqual(TEXT("項目を移ると、行は項目の並びに戻る"), Flow.SettingsCursor, -1);
+	return true;
+}
+
+// 暗転の時計（DEC-345・378）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameFadeRulesTest, "Evs.Game.Rules.Fade", EvsGameTestFlags)
+bool FEvsGameFadeRulesTest::RunTest(const FString& Parameters)
+{
+	EvsFade::FState State;
+	TestEqual(TEXT("始めは暗くない"), EvsFade::Alpha(State), 0.f);
+	TestTrue(TEXT("始められる"), EvsFade::Begin(State));
+	TestFalse(TEXT("二重には始まらない"), EvsFade::Begin(State));
+	const double Dt = 1.0 / 60.0;
+	double Sec = 0.0, SwitchAt = -1.0, EndAt = -1.0;
+	int32 Switches = 0;
+	bool bOrder = true;
+	float Last = 0.f, BeforeSwitch = 0.f;
+	for (int32 Frame = 0; Frame < 120 && EndAt < 0.0; ++Frame)
+	{
+		const float Before = EvsFade::Alpha(State);
+		Sec += Dt;
+		if (EvsFade::Advance(State, Dt) == EvsFade::EStep::RunSwitch)
+		{
+			++Switches;
+			SwitchAt = Sec;
+			BeforeSwitch = Before;
+		}
+		const float Now = EvsFade::Alpha(State);
+		bOrder &= Switches == 0 ? Now >= Last : Now <= Last;
+		Last = Now;
+		EndAt = State.Phase == EvsFade::EPhase::Idle ? Sec : -1.0;
+	}
+	TestEqual(TEXT("切り替えは 1 回だけ"), Switches, 1);
+	TestTrue(FString::Printf(TEXT("切り替えは 0.5 秒の後（%.3f 秒）"), SwitchAt), SwitchAt >= 0.5 && SwitchAt <= 0.5 + 2.01 * Dt);
+	TestTrue(FString::Printf(TEXT("終わるのは 1 秒の後（%.3f 秒）"), EndAt), EndAt >= 1.0 && EndAt <= 1.0 + 3.01 * Dt);
+	TestTrue(TEXT("暗くなり続け、切り替えの後は明け続ける"), bOrder && Last == 0.f);
+	TestEqual(TEXT("切り替えの前のコマは、まっ暗"), BeforeSwitch, 1.f);
+
+	// 重い読み込みの直後の長い 1 コマ。
+	TestTrue(TEXT("終われば、また始められる"), EvsFade::Begin(State));
+	int32 Guard = 0;
+	while (EvsFade::Advance(State, 0.1) != EvsFade::EStep::RunSwitch && ++Guard < 100) {}
+	EvsFade::Advance(State, 3.0);
+	TestTrue(TEXT("3 秒の 1 コマが来ても、明ける動きは飛ばない"), State.Phase == EvsFade::EPhase::In && EvsFade::Alpha(State) > 0.7f);
+	return true;
+}
+
+// 暗転を使う所（DEC-345・375）。画面なしの実行で、暗転だけを働かせて確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameFlowFadeTest, "Evs.Game.Flow.Fade", EvsGameTestFlags)
+bool FEvsGameFlowFadeTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	UEvsProgressSubsystem* Progress = World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	UEvsInventorySubsystem* Inventory = World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+	UEvsNoticeSubsystem* Notice = World->GetGameInstance()->GetSubsystem<UEvsNoticeSubsystem>();
+	auto Run = [Flow](double Sec) { for (double T = 0.0; T < Sec; T += 1.0 / 60.0) { Flow->AdvanceFade(1.f / 60.f); } };
+	int32 Calls = 0;
+	TestTrue(TEXT("暗転を出さない実行では、その場で切り替える"), Flow->FadeThen([&Calls]() { ++Calls; }) && Calls == 1 && !Flow->IsFading());
+
+	Flow->SetFadeForcedOnForTest(true);
+	Calls = 0;
+	float AlphaAtSwitch = 0.f;
+	bool bTextInHold = false, bTextOutside = false;
+	TestTrue(TEXT("暗転を始められる"), Flow->FadeThen([&]() { ++Calls; }, true));
+	TestTrue(TEXT("すぐには切り替えない・操作を受けない"), Calls == 0 && Flow->IsFading() && !Flow->AllowsGameplayInput());
+	TestFalse(TEXT("始まっている間の 2 つ目は受けない"), Flow->FadeThen([&Calls]() { Calls += 100; }));
+	for (int32 Frame = 0; Frame < 90 && Flow->IsFading(); ++Frame)
+	{
+		const float Before = Flow->GetFadeAlpha();
+		const bool bText = Flow->IsLoadingTextShown();
+		(Before >= 1.f ? bTextInHold : bTextOutside) |= bText;
+		const int32 CallsBefore = Calls;
+		Flow->AdvanceFade(1.f / 60.f);
+		AlphaAtSwitch = Calls != CallsBefore ? Before : AlphaAtSwitch;
+	}
+	TestTrue(TEXT("切り替えは 1 回だけ、まっ暗なとき"), Calls == 1 && AlphaAtSwitch == 1.f);
+	TestTrue(TEXT("「読み込み中…」は、まっ暗な間だけ"), bTextInHold && !bTextOutside);
+	TestTrue(TEXT("終わると、操作を受ける"), !Flow->IsFading() && Flow->AllowsGameplayInput());
+	Flow->FadeThen([]() {});
+	bool bAnyText = false;
+	for (int32 Frame = 0; Frame < 90; ++Frame) { bAnyText |= Flow->IsLoadingTextShown(); Flow->AdvanceFade(1.f / 60.f); }
+	TestFalse(TEXT("次の暗転に、前の文字が残らない"), bAnyText);
+
+	// 宿：暗くなるまで朝にならない。暗転の間に 2 度目は払わない。
+	FEvsInventoryState Items = Inventory->GetState();
+	Items.Gold = 5000;
+	Inventory->SetState(Items);
+	Progress->TimeOfDayHours = 20.0;
+	const int32 Day = Progress->DayIndex;
+	FString Message;
+	TestTrue(FString::Printf(TEXT("宿に泊まれる（%s）"), *Message), GameMode->UseService(TEXT("inn_a"), Message));
+	const int32 GoldAfter = Inventory->GetState().Gold;
+	TestTrue(TEXT("まだ夜のまま"), Progress->DayIndex == Day && Progress->TimeOfDayHours == 20.0);
+	TestFalse(TEXT("暗転の間に、もう一度は泊まれない"), GameMode->UseService(TEXT("inn_a"), Message));
+	TestEqual(TEXT("お金は 1 回分だけ"), Inventory->GetState().Gold, GoldAfter);
+	Run(1.2);
+	TestTrue(TEXT("明けると、次の日の朝"), Progress->DayIndex == Day + 1 && Progress->TimeOfDayHours < 12.0);
+
+	// ダンジョンの入口：外から入ったときだけ。
+	EvsTravel::FDungeonSite Site;
+	Site.Id = TEXT("fade_dungeon");
+	Site.Center = FVector2D(3000.0, 0.0);
+	Site.HalfSizeM = FVector2D(20.0, 20.0);
+	GameMode->SetTravelDungeons({ Site });
+	auto Walk = [&](double X)
+	{
+		Units->SetLeaderLocation(FVector(X * 100.0, 0.0, 0.0));
+		GameMode->UpdateDungeonEntrance();
+		const bool bFade = Flow->IsFading();
+		Run(1.2);
+		return bFade;
+	};
+	TestFalse(TEXT("外では暗転しない"), Walk(2900.0));
+	TestTrue(TEXT("入ると暗転する"), Walk(3000.0));
+	TestFalse(TEXT("中にいる間は暗転しない"), Walk(3005.0));
+	TestFalse(TEXT("出るときは暗転しない"), Walk(2900.0));
+
+	// 主人公が倒れた後：まっ暗になるまで題名にならない。
+	Flow->FadeThen([Flow]() { Flow->EnterGameOver(); });
+	TestTrue(TEXT("暗くなる途中は、遊ぶ画面のまま"), Flow->GetState().Screen == EEvsScreen::Playing);
+	Run(1.2);
+	TestTrue(TEXT("ゲームオーバーの題名へ移る"), Flow->GetState().Screen == EEvsScreen::Title && Flow->IsGameOver());
+
+	// つづきから：読めない枠では、題名の枠の画面のまま、理由を知らせる。
+	TestTrue(TEXT("枠の画面を開ける"), Flow->OpenSaveSlots(true));
+	Flow->SetSlotCursor(2);
+	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(2)), false, true, true);
+	TestTrue(TEXT("選ぶと暗転が始まる"), GameMode->ConfirmSaveSlot(Message) && Flow->IsFading() && Message.IsEmpty());
+	Run(1.2);
+	TArray<FString> Lines;
+	Notice->GetRecent(1, Lines);
+	TestTrue(TEXT("読めなければ枠の画面のまま、理由が出る"), Flow->GetState().Screen == EEvsScreen::SaveSlots && Lines.Num() == 1 && Lines[0].Contains(TEXT("読み込めませんでした")));
+	IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(EvsSave::AutoSlotIndex)), false, true, true);
+
+	// 途中でワールドが無くなっても落ちない。
+	Flow->FadeThen([]() {});
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
 	return true;
 }
 
@@ -1569,11 +1727,11 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("台詞は意味のない言葉の表から選ぶ"), EvsBattleCommand::PickTalkLine(Talk, 0.f) == TEXT("ぬるぬる") && EvsBattleCommand::PickTalkLine(Talk, 0.99f) == TEXT("ズルズル"));
 	TestTrue(TEXT("表が空なら台詞は無い"), EvsBattleCommand::PickTalkLine(FEvsBattleTalkFile(), 0.5f).IsEmpty());
 	// 名前が合う敵には決まった台詞、合わなければふつうの台詞（DEC-230）。
-	Talk.Special = { FEvsTalkSpecial{ TEXT("アイラ"), TEXT("わたしはアイラ　わたしに　かてるものか！") }, FEvsTalkSpecial{ TEXT("親の仇"), TEXT("住民への挑発（結び付けない）") } };
+	Talk.Special = { FEvsTalkSpecial{ TEXT("アイラ"), TEXT("わたしはアイラ　わたしに　かてるものか！") }, FEvsTalkSpecial{ TEXT("ザルマ"), TEXT("いかにも") } };
 	TestEqual(TEXT("名前が合えば、決まった台詞"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("アイラ")), FString(TEXT("わたしはアイラ　わたしに　かてるものか！")));
-	TestEqual(TEXT("名前が合わなければ、ふつうの台詞"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("ザルマ")), FString(TEXT("ぬるぬる")));
+	TestEqual(TEXT("ほかの敵の台詞は混ざらない"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("ザルマ")), FString(TEXT("いかにも")));
+	TestEqual(TEXT("名前が合わなければ、ふつうの台詞"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("デルラン（1）")), FString(TEXT("ぬるぬる")));
 	TestEqual(TEXT("名前を渡さなければ、ふつうの台詞"), EvsBattleCommand::PickTalkLine(Talk, 0.99f), FString(TEXT("ズルズル")));
-	TestEqual(TEXT("役名「親の仇」は、どの敵の名前とも一致しない"), EvsBattleCommand::PickTalkLine(Talk, 0.f, TEXT("デルラン（1）")), FString(TEXT("ぬるぬる")));
 
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
@@ -1594,6 +1752,13 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("戦闘"), Battle) && TestNotNull(TEXT("画面の流れ"), Flow))
 	{
 		TestTrue(TEXT("台詞のデータを読める（意味のない言葉が 17 個以上）"), Master->Get().BattleTalk.Common.Num() >= 17);
+		// 決まった台詞の話す人は、みな実際にいる敵（名前が違うと、一度も出ない）。「親の仇」の台詞はザルマが言う（DEC-347）。
+		for (const FEvsTalkSpecial& Special : Master->Get().BattleTalk.Special)
+		{
+			TestTrue(FString::Printf(TEXT("決まった台詞を話す「%s」という敵がいる"), *Special.Speaker),
+				Master->Get().UnitTypes.ContainsByPredicate([&Special](const FEvsUnitTypeDef& T) { return T.Team == EEvsTeam::Enemy && T.Name == Special.Speaker; }));
+		}
+		TestTrue(TEXT("ザルマに話すと、親の仇の台詞"), EvsBattleCommand::PickTalkLine(Master->Get().BattleTalk, 0.f, TEXT("ザルマ")).Contains(TEXT("お前の親は")));
 		// 原作の図鑑の敵（DEC-178）：84 種が読め、原作の値と仮の見た目を持ち、見た目が Mass に渡っている。
 		int32 Book = 0, WithVisual = 0;
 		const FEvsUnitTypeDef* Lady = nullptr;
@@ -3174,7 +3339,7 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("場面に 3 体と書いてあっても、群れの数（8〜12）で出す"), bAllInRange);
 	}
 
-	// 8. 敵の魔法（説明書の伝承 4 の N：DEC-182 の「図鑑の敵は魔法を唱えない」をロックとフレイヤの 2 種だけ変える）。
+	// 8. 敵の魔法（説明書の伝承 4 の N：DEC-182 の「図鑑の敵は魔法を唱えない」を、ロックとフレイヤについて変える）。ボスの魔法は Evs.Game.BossSpell.Table。
 	const FEvsUnitTypeDef* Rock = Find(TEXT("mon_012"), TEXT("ロック"));
 	const FEvsUnitTypeDef* Freya = Find(TEXT("mon_028"), TEXT("フレイヤ"));
 	if (Rock && Freya)
@@ -3183,10 +3348,10 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 		EvsGameplay::AddSpells(RockParams, *Rock, Data.Spells);
 		TestTrue(TEXT("ロックはフレアを唱える（魔法の枠にフレアがある）"), RockParams.Spells.Num() == 1 && RockParams.Spells[0].Id == FName(TEXT("flare")) && RockParams.Spells[0].Power > 0.f);
 		TestTrue(TEXT("魔法を唱える敵は、魔法を唱える行動プログラム（enemy_caster）を使う"), Rock->Behavior == TEXT("enemy_caster") && Freya->Behavior == TEXT("enemy_caster"));
-		TestTrue(TEXT("フレイヤは 6m まで近づくと唱え始める"), Freya->Spells.Num() == 1 && Freya->SpellStartM == 6.f && Params(*Freya).SpellStartCm == 600.f);
+		TestTrue(TEXT("フレイヤはザンを、6m まで近づくと唱え始める（DEC-442）"), Freya->Spells.Num() == 1 && Freya->Spells[0] == FName(TEXT("zan")) && Freya->SpellStartM == 6.f && Params(*Freya).SpellStartCm == 600.f);
 	}
 
-	// 不変条件：性質を持つのは説明書に書かれた 15 種（と、持ち場だけを持つ章の敵）だけで、魔法を持つ敵はロックとフレイヤだけ。ほかの敵・味方は既定の値のまま。
+	// 不変条件：性質を持つのは説明書に書かれた 15 種（と、持ち場だけを持つ章の敵）だけで、ボスのほかに魔法を持つ敵はロックとフレイヤだけ。ほかの敵・味方は既定の値のまま。
 	const TSet<FName> Listed = { TEXT("mon_002"), TEXT("mon_033"), TEXT("mon_051"), TEXT("mon_026"), TEXT("mon_083"), TEXT("mon_046"), TEXT("mon_r013"), TEXT("mon_010"),
 		TEXT("mon_030"), TEXT("mon_081"), TEXT("mon_049"), TEXT("mon_077"), TEXT("mon_036"), TEXT("mon_012"), TEXT("mon_028") };
 	int32 Strays = 0;
@@ -3205,21 +3370,21 @@ bool FEvsGameMonsterTraitsDataTest::RunTest(const FString& Parameters)
 			Plain.LeashM = 0.f;
 			TestTrue(*FString::Printf(TEXT("章の敵 %s は持ち場を持ち、ほかの性質は既定のまま"), *Type.Id.ToString()), Type.LeashM > 0.f && Plain.WalkSpeedScale == 1.f && Plain.IntervalScale == 1.f && Plain.DealtDamageScale == 1.f
 				&& Plain.AggroKeepScale == 1.f && Plain.HiddenRevealM == 0.f && !Plain.Stationary && Plain.StillAggroScale == 1.f && Plain.DefenseEffectScale == 1.f
-				&& Plain.BackDamageScale == 1.f && Plain.SoundRangeM == 0.f && Plain.PackMax == 0 && Plain.SpellStartM == 0.f && Plain.Spells.Num() == 0);
+				&& Plain.BackDamageScale == 1.f && Plain.SoundRangeM == 0.f && Plain.PackMax == 0 && Plain.SpellStartM == 0.f);
 		}
 		if (!bPlain && !Listed.Contains(Type.Id) && !bChapterFoe)
 		{
 			++Strays;
 			AddError(FString::Printf(TEXT("%s に、説明書に無い敵の性質が付いている"), *Type.Id.ToString()));
 		}
-		if (Type.Team == EEvsTeam::Enemy && Type.Id.ToString().StartsWith(TEXT("mon_")) && Type.Spells.Num() > 0)
+		if (Type.Team == EEvsTeam::Enemy && Type.Id.ToString().StartsWith(TEXT("mon_")) && !Type.Boss && Type.Spells.Num() > 0)
 		{
 			++SpellCasters;
-			TestTrue(*FString::Printf(TEXT("%s が魔法を持つのは、ロックとフレイヤだけ"), *Type.Id.ToString()), Type.Id == FName(TEXT("mon_012")) || Type.Id == FName(TEXT("mon_028")));
+			TestTrue(*FString::Printf(TEXT("%s：ボスのほかに魔法を持つのは、ロックとフレイヤだけ"), *Type.Id.ToString()), Type.Id == FName(TEXT("mon_012")) || Type.Id == FName(TEXT("mon_028")));
 		}
 	}
 	TestEqual(TEXT("説明書に無い敵に性質は付いていない"), Strays, 0);
-	TestEqual(TEXT("魔法を唱える図鑑の敵は 2 種（ロック・フレイヤ）"), SpellCasters, 2);
+	TestEqual(TEXT("ボスのほかに魔法を唱える敵は 2 種（ロック・フレイヤ）"), SpellCasters, 2);
 	return true;
 }
 
@@ -3371,11 +3536,17 @@ bool FEvsGameCharmRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("まもりふだ：たからの品で、売れない（値段 0）"), Charm->Kind == EEvsItemKind::KeyItem && Charm->Name == TEXT("まもりふだ") && Charm->Price == 0);
 	TestTrue(TEXT("【仮】大技は周り 8m に被害 500"), Charm->CharmDamage == 500.f && Charm->CharmRadiusM == 8.f && EvsCharm::IsCharm(*Charm));
 	int32 Others = 0;
+	int32 Daily = 0;
 	for (const FEvsItemDef& Item : Data.Items)
 	{
-		Others += (Item.Id != Charm->Id && EvsCharm::IsCharm(Item)) ? 1 : 0;
+		Others += (Item.Id != Charm->Id && EvsCharm::IsCharm(Item) && !Item.CharmDaily) ? 1 : 0;
+		Daily += Item.CharmDaily ? 1 : 0;
 	}
-	TestEqual(TEXT("大技を持つ品はまもりふだだけ（戦いで使えるたからはこれだけ）"), Others, 0);
+	// DEC-412(4) で星のまもりふだ（1 日 1 回、減らない）が増えた。
+	TestEqual(TEXT("使うと減る大技の品は、まもりふだだけ"), Others, 0);
+	const FEvsItemDef* Star = Data.FindItem(TEXT("key_hoshi_no_mamorifuda"));
+	TestTrue(TEXT("1 日 1 回の札は、星のまもりふだ 1 つだけ。大技はまもりふだと同じ"), Daily == 1 && Star && Star->CharmDaily && EvsCharm::IsCharm(*Star)
+		&& Star->CharmDamage == Charm->CharmDamage && Star->CharmRadiusM == Charm->CharmRadiusM && !Charm->CharmDaily);
 
 	// 被害：守りを引かない固定の値。最低 1。
 	TestEqual(TEXT("被害は品物の欄の値そのまま"), EvsCharm::Damage(*Charm), 500.f);

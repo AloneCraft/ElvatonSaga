@@ -156,6 +156,32 @@ bool FEvsSpecialTerrainRulesTest::RunTest(const FString& Parameters)
 }
 
 // 実際の表：流砂はハダルの近くに 3 つ（どれも町と街道から離れ、運ばれる先はハダル）。霧の海は W1 の端から 300m。
+// まほうのくつを持っていれば、流砂に飲まれない（DEC-355(5)）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsQuicksandWardTest, "Evs.Game.SpecialTerrain.QuicksandWard", EvsSpecialTerrainTest::Flags)
+bool FEvsQuicksandWardTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("実データを読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	TestNotNull(TEXT("まほうのくつが品の表にある"), Data.FindItem(EvsSpecialTerrain::QuicksandWardItem()));
+	TestTrue(TEXT("流砂がある"), Data.SpecialTerrain.Quicksands.Num() > 0);
+	for (const FEvsQuicksandDef& Sand : Data.SpecialTerrain.Quicksands)
+	{
+		FVector2D Center = FVector2D::ZeroVector;
+		for (const auto& Point : Sand.Polygon)
+		{
+			Center += FVector2D(Point.X, Point.Y) / Sand.Polygon.Num();
+		}
+		TestTrue(TEXT("持っていなければ飲まれ、持っていれば飲まれない"), EvsSpecialTerrain::QuicksandSwallowing(Data.SpecialTerrain, Sand.World, Center, false) != nullptr
+			&& EvsSpecialTerrain::QuicksandSwallowing(Data.SpecialTerrain, Sand.World, Center, true) == nullptr);
+		TestNull(TEXT("別の世界では飲まれない"), EvsSpecialTerrain::QuicksandSwallowing(Data.SpecialTerrain, TEXT("W0"), Center, false));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsSpecialTerrainDataTest, "Evs.Game.SpecialTerrain.Data", EvsSpecialTerrainTest::Flags)
 bool FEvsSpecialTerrainDataTest::RunTest(const FString& Parameters)
 {

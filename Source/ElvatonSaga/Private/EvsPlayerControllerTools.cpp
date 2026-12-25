@@ -320,6 +320,29 @@ void AEvsPlayerController::ReportBehaviorEdit(bool bChanged, const FEvsBehaviorP
 	Notify(Text);
 }
 
+bool AEvsPlayerController::HandleBehaviorPadKey(const FInputKeyEventArgs& Params)
+{
+	using EAct = EvsPadInput::EBehaviorPadAct;
+	const EAct Act = EvsPadInput::ResolveBehaviorKey(Params.Key);
+	if (Act == EAct::None || !IsBehaviorTabOpen())
+	{
+		return false;
+	}
+	if (Params.Event == IE_Pressed)
+	{
+		switch (Act)
+		{
+		case EAct::Add: OnBehaviorAddAction(); break;
+		case EAct::AddIf: OnBehaviorAddIf(); break;
+		case EAct::Remove: OnBehaviorRemove(); break;
+		case EAct::Indent: OnBehaviorIndent(); break;
+		case EAct::Outdent: OnBehaviorOutdent(); break;
+		default: OnBehaviorCycleCondition(); break;
+		}
+	}
+	return true;	// 押す・放すとも渡さない（調べる・カメラ・仲間を選ぶが一緒に動かないように）
+}
+
 void AEvsPlayerController::OnBehaviorAddAction()
 {
 	UEvsBehaviorEditSubsystem* Edit = GetGameSubsystem<UEvsBehaviorEditSubsystem>(this);

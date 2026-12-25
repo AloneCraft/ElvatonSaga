@@ -230,6 +230,17 @@ bool FEvsMapImportLakeTest::RunTest(const FString& Parameters)
 			Mask.Set(X, Y, C::Lake);	// 中央の約 1km 四方が湖
 		}
 	}
+	{
+		// 入れない水の境目：水面より 0.3m 低い所から（DEC-316）。湖の外では湖の水面を見ない。
+		FEvsMaskTerrainSettings Flat;
+		Flat.NoiseAmplitudeM = 0.0;
+		Flat.WarpAmplitudeM = 0.0;
+		const FEvsMaskTerrain Terrain(Mask, WorldSizeM, Flat);
+		const double Lake = Terrain.LakeWaterLevelM();
+		TestTrue(TEXT("湖の中：水面より 0.3m 低ければ入れない、0.2m なら入れる"), Terrain.IsBlockedWaterAt(0.0, 0.0, Lake - 0.301) && !Terrain.IsBlockedWaterAt(0.0, 0.0, Lake - 0.2));
+		TestFalse(TEXT("湖の外：湖の水面より低くても陸"), Terrain.IsBlockedWaterAt(1500.0, 1500.0, Lake - 1.0));
+		TestTrue(TEXT("海面より 0.3m 低ければ、どこでも入れない"), Terrain.IsBlockedWaterAt(1500.0, 1500.0, Flat.SeaLevelM - 0.301));
+	}
 	for (const double Warp : {0.0, 200.0})
 	{
 		FEvsMaskTerrainSettings Settings;
@@ -261,6 +272,49 @@ bool FEvsMapImportLakeTest::RunTest(const FString& Parameters)
 		TestTrue(Tag + TEXT("湖と判定する所がある"), LakePoints > 1000);
 		TestEqual(Tag + TEXT("湖と判定した所で、地面が水面以上の点の数"), DryLake, 0);
 	}
+	return true;
+}
+
+// 海までの距離（DEC-417(1)。しおかぜのふえが使う）：画素から求めた近似なので、1 画素の誤差の中で合えばよい。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportSeaDistanceTest, "Evs.Core.MapImport.SeaDistance", EvsMapImportFileTestFlags)
+bool FEvsMapImportSeaDistanceTest::RunTest(const FString& Parameters)
+{
+	using C = EEvsTerrainClass;
+	constexpr int32 Size = 64;
+	constexpr double WorldSizeM = 4032.0;
+	constexpr double CellM = WorldSizeM / Size;	// 63m
+	FEvsMaskTerrainSettings Flat;
+	Flat.NoiseAmplitudeM = 0.0;
+	Flat.WarpAmplitudeM = 0.0;
+
+	FEvsTerrainMask Mask;
+	Mask.Init(Size, Size, C::Plain);
+	for (int32 Row = 0; Row < Size; ++Row)
+	{
+		Mask.Set(0, Row, C::Sea);	// 西の端の 2 列だけが海
+		Mask.Set(1, Row, C::Sea);
+	}
+	const FEvsMaskTerrain Terrain(Mask, WorldSizeM, Flat);
+	const double ShoreY = -WorldSizeM * 0.5 + 2.0 * CellM;	// 海の画素の東の端
+	TestEqual(TEXT("海の中は 0"), Terrain.SeaDistanceM(0.0, -WorldSizeM * 0.5 + CellM), 0.0);
+	double Last = -1.0;
+	double Worst = 0.0;
+	bool bGrows = true;
+	for (double Y = ShoreY + CellM; Y < 1900.0; Y += CellM)
+	{
+		const double Got = Terrain.SeaDistanceM(100.0, Y);
+		bGrows &= Got > Last;
+		Worst = FMath::Max(Worst, FMath::Abs(Got - (Y - ShoreY)));
+		Last = Got;
+	}
+	TestTrue(TEXT("離れるほど大きい"), bGrows);
+	TestTrue(FString::Printf(TEXT("誤差は 1 画素の中（最大 %.1fm）"), Worst), Worst <= CellM);
+
+	FEvsTerrainMask LakeOnly;
+	LakeOnly.Init(Size, Size, C::Plain);
+	LakeOnly.Set(32, 32, C::Lake);
+	TestTrue(TEXT("湖だけの地図は、とても遠い"), FEvsMaskTerrain(LakeOnly, WorldSizeM, Flat).SeaDistanceM(0.0, 0.0) > 1.0e5);
+	TestTrue(TEXT("空の地図は、とても遠い"), FEvsMaskTerrain(FEvsTerrainMask(), WorldSizeM, Flat).SeaDistanceM(0.0, 0.0) > 1.0e5);
 	return true;
 }
 

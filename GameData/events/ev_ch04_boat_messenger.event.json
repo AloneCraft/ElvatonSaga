@@ -1,0 +1,53 @@
+{
+  "id": "ev_ch04_boat_messenger",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_boat_messenger"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "can_report:q_ch04_boat", "do": [
+          {
+            "choose": [
+              { "when": "story.ch04_boat_done", "do": [
+                { "say": "r1", "text": "南の岸にも、舟が着きましたね。" },
+                { "report": "q_ch04_boat", "text": "これで、両岸に一隻ずつです。王に伝えます。" }
+              ] },
+              { "else": [
+                { "say": "r2", "text": "舟は、まだ北の岸ですか。" }
+              ] }
+            ]
+          }
+        ] },
+        { "when": "quest.q_ch04_boat", "do": [
+          { "say": "a1", "text": "どちらの岸でも、待つ人が減りました。" }
+        ] },
+        { "when": "story.ch04_boat_accept", "do": [
+          { "say": "w1", "text": "城の書記が、倉を見ています。" }
+        ] },
+        { "when": "chapter:ch05.4", "do": [
+          { "say": "n1", "text": "渡し場は、いまの一隻で回しています。" }
+        ] },
+        { "when": "can_offer:q_ch04_boat", "do": [
+          { "say": "o1", "text": "渡し場を両岸に置けと、王の仰せです。ですが、舟が足りません。" },
+          {
+            "offer": "q_ch04_boat",
+            "text": "もう一隻を用意するのを、手伝ってもらえますか。",
+            "accepted": [
+              { "flag": "story.ch04_boat_accept" },
+              { "flag": "story.ch04_boat_ask_scribe" },
+              { "say": "o2", "text": "助かります。城の書記に、倉を開けさせています。" }
+            ],
+            "declined": [
+              { "say": "o3", "text": "分かりました。お気をつけて。" }
+            ]
+          }
+        ] },
+        { "else": [
+          { "say": "e1", "text": "渡し場は、両岸に要ります。" }
+        ] }
+      ]
+    }
+  ]
+}

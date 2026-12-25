@@ -1,6 +1,8 @@
 #include "EvsPaperMapBake.h"
+#include "EvsGameSubsystems.h"
 #include "EvsPaperMap.h"
 #include "EvsPaperMapSubsystem.h"
+#include "EvsTownData.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -163,6 +165,19 @@ int32 EvsPaperMapBake::NextVersion(const FString& WorldId, bool bCheckAsset, con
 	return 0;
 }
 
+FEvsWorldDoc EvsPaperMapBake::WithShownTownNames(const FEvsWorldDoc& Doc)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors);	// 読めなければ町のデータは空で、世界の名前のまま
+	FEvsWorldDoc Shown = Doc;
+	for (FEvsTownDef& Town : Shown.Towns)
+	{
+		Town.Name = EvsTownData::ShownTownName(Data.Towns, Town.Name);
+	}
+	return Shown;
+}
+
 FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapBakeOptions& Options)
 {
 	FEvsPaperMapBakeResult Result;
@@ -181,7 +196,8 @@ FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvs
 
 	FEvsPaperMapSettings Settings;
 	Settings.ImageSize = Options.ImageSize;
-	const FEvsPaperMapImage Image = EvsPaperMap::Bake(Doc, Settings, Options.bTownLabels ? FEvsPaperMapTextRasterizer(&EvsPaperMapRasterizeText) : FEvsPaperMapTextRasterizer());
+	const FEvsWorldDoc Drawn = Options.bTownLabels ? WithShownTownNames(Doc) : Doc;
+	const FEvsPaperMapImage Image = EvsPaperMap::Bake(Drawn, Settings, Options.bTownLabels ? FEvsPaperMapTextRasterizer(&EvsPaperMapRasterizeText) : FEvsPaperMapTextRasterizer());
 	Result.Version = Version;
 	Result.ImageSize = Image.Width;
 
@@ -193,6 +209,18 @@ FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvs
 			return Result;
 		}
 		Result.PngPath = PngPath;
+	}
+	if (Options.PrintImageSize > 0)
+	{
+		FEvsPaperMapSettings Print = Settings;
+		Print.ImageSize = Options.PrintImageSize;
+		const FEvsPaperMapImage PrintImage = EvsPaperMap::Bake(Drawn, Print, Options.bTownLabels ? FEvsPaperMapTextRasterizer(&EvsPaperMapRasterizeText) : FEvsPaperMapTextRasterizer());
+		const FString PrintPath = EvsPaperMapPngPath(PngDir, Options.WorldId, Version).Replace(TEXT(".png"), TEXT("_print.png"));
+		if (!WritePng(PrintImage, PrintPath, Result.Error))
+		{
+			return Result;
+		}
+		Result.PrintPngPath = PrintPath;
 	}
 
 	if (Options.bWriteAsset)
@@ -238,7 +266,7 @@ FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvs
 		if (Options.bActivate || !IFileManager::Get().FileExists(*ConfigPath))
 		{
 			FString ConfigError;
-			if (!EvsPaperMapView::WriteConfig(ConfigPath, PackageName, ConfigError))
+			if (!EvsPaperMapView::WriteConfig(ConfigPath, PackageName, ConfigError, Doc.World.SizeM))
 			{
 				Result.Error = ConfigError;
 				return Result;
@@ -283,6 +311,10 @@ FString EvsPaperMapBake::DescribeResult(const FEvsPaperMapBakeResult& Result)
 	{
 		Text += TEXT("・PNG ") + Result.PngPath;
 	}
+	if (!Result.PrintPngPath.IsEmpty())
+	{
+		Text += TEXT("・印刷用 PNG ") + Result.PrintPngPath;
+	}
 	Text += Result.bActivated ? TEXT("・ゲームで使う版にしました") : TEXT("・ゲームで使う版は変えていません");
 	return Text;
 }
@@ -315,6 +347,7 @@ static FAutoConsoleCommand GEvsBakePaperMapCommand(
 		}
 		FEvsPaperMapBakeOptions Options;
 		Options.WorldId = Args[0];
+		Options.PrintImageSize = EvsPaperMapBake::DefaultPrintImageSize;
 		if (Args.Num() >= 2 && FCString::Atoi(*Args[1]) > 0)
 		{
 			Options.ImageSize = FCString::Atoi(*Args[1]);

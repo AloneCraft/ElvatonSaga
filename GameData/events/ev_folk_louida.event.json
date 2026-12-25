@@ -1,0 +1,23 @@
+{
+  "id": "ev_folk_louida",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_louida"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_louida_prophecy", "do": [
+          { "say": "a1", "text": "【仮】ゾラの町へ行け。あんこくのしょと、ひかりのしるし。そして、ルーナとゼナ。忘れるな。" }
+        ] },
+        { "when": "item:key_yuusha_no_shirushi", "do": [
+          { "say": "p1", "text": "ゾラの町へ行き、話を聞け。ラゴンの影を鎮めるには、あんこくのしょとひかりのしるし、そして 2 人の仲間（ルーナとゼナ）が要る。" },
+          { "flag": "story.folk_louida_prophecy" }
+        ] },
+        { "else": [
+          { "say": "r1", "text": "ゆうしゃのしるしを持ってこなければ、話すことはない。" }
+        ] }
+      ]
+    }
+  ]
+}

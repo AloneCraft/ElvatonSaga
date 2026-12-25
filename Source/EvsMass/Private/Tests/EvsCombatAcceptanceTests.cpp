@@ -1129,6 +1129,245 @@ bool FEvsCombatAcceptSupportTest::RunTest(const FString& Parameters)
 // 13.01〜04：状態は毒・ストップ・強化。毒だけを治しても、ほかの状態と、その結果（動けない・攻撃の倍率）は残る。
 // ストップは攻撃を受けても解けない。毒の連続付与は重さの大きい方を取り、時間では消えない。毒の名前は
 // ミニサコ →（どくけしで）レクトコ → ドヌイ → 治る。保存して読み込むとレクトコはレクトに戻る。
+// 仲間は、ストップで止まった敵を後回しにする（DEC-379(4)）。敵の側は、相手の止まり方を見ない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptStoppedLastTest, "Evs.Mass.Combat.Acceptance.StoppedLast", EvsCombatAcceptFlags)
+bool FEvsCombatAcceptStoppedLastTest::RunTest(const FString& Parameters)
+{
+	FCbWorld TestWorld;
+	UEvsUnitSubsystem* Units = TestWorld.Start() ? TestWorld.Units() : nullptr;
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_idle_stopped"), EEvsAction::HoldPosition), Errors);
+	const int32 WeakIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_weak_stopped"), EEvsAction::AttackWeakest), Errors);
+	// 狙う人 1 人と、近い相手・遠い相手。止める相手を選んで、狙いを見る。
+	auto Aim = [&](EEvsTeam Seeker, int32 Behavior, bool bStopNear, bool bStopFar, float StopSec = 60.f, int32 Frames = 90)
+	{
+		Units->DespawnAllUnits();
+		const EEvsTeam Other = Seeker == EEvsTeam::Ally ? EEvsTeam::Enemy : EEvsTeam::Ally;
+		const int32 Near = Units->SpawnUnit(CbUnit(Other, FVector(500.0, 0.0, 0.0), IdleIdx));
+		const int32 Far = Units->SpawnUnit(CbUnit(Other, FVector(2000.0, 0.0, 0.0), IdleIdx));
+		if (bStopNear) { Units->AddUnitStatus(Near, EEvsStatusKind::Stop, StopSec, 0.f); }
+		if (bStopFar) { Units->AddUnitStatus(Far, EEvsStatusKind::Stop, StopSec, 0.f); }
+		if (Behavior == WeakIdx)
+		{
+			Units->QueueAreaAttack(FVector(500.0, 0.0, 0.0), 80.f, Seeker, 50000.f, 0);	// 近い相手を弱らせる
+		}
+		TestWorld.Tick(2);
+		const int32 Id = Units->SpawnUnit(CbUnit(Seeker, FVector::ZeroVector, Behavior));
+		TestWorld.Tick(Frames);
+		const int32 Target = Units->GetUnitTargetUnitId(Id);
+		return Target == Near ? 1 : Target == Far ? 2 : 0;
+	};
+	const EEvsTeam Ally = EEvsTeam::Ally;
+	TestEqual(TEXT("だれも止まっていなければ、近い敵"), Aim(Ally, IdleIdx, false, false), 1);
+	TestEqual(TEXT("近い敵が止まっていれば、動いている遠い敵"), Aim(Ally, IdleIdx, true, false), 2);
+	TestEqual(TEXT("みんな止まっていれば、近い敵"), Aim(Ally, IdleIdx, true, true), 1);
+	TestEqual(TEXT("ストップが切れれば、近い敵へ戻る"), Aim(Ally, IdleIdx, true, false, 1.f, 180), 1);
+	TestEqual(TEXT("弱った敵を狙う人：止まっていなければ、弱った近い敵"), Aim(Ally, WeakIdx, false, false), 1);
+	TestEqual(TEXT("弱った敵を狙う人：弱った敵が止まっていれば、動いている敵"), Aim(Ally, WeakIdx, true, false), 2);
+	TestEqual(TEXT("敵の側は、止まった相手でも近ければ狙う"), Aim(EEvsTeam::Enemy, IdleIdx, true, false), 1);
+	Units->DespawnAllUnits();
+	return true;
+}
+
+// 敵ごとの魔法の倍率（DEC-379(6)）：属性の倍率と両方かかる。0 なら被害も状態も受けない。魔法でない攻撃には掛からない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptResistMagicTest, "Evs.Mass.Combat.Acceptance.ResistMagic", EvsCombatAcceptFlags)
+bool FEvsCombatAcceptResistMagicTest::RunTest(const FString& Parameters)
+{
+	FCbWorld TestWorld;
+	UEvsUnitSubsystem* Units = TestWorld.Start() ? TestWorld.Units() : nullptr;
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_idle_resist"), EEvsAction::HoldPosition), Errors);
+	const int32 CastIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_cast_resist"), EEvsAction::CastSpell), Errors);
+	FEvsUnitSpawnParams Caster = CbUnit(EEvsTeam::Enemy, FVector::ZeroVector, CastIdx);
+	Caster.Attack = 1000.f;
+	Caster.SpellPower = 1.f;
+	Caster.SpellElement = EEvsElement::Fire;
+	Caster.SpellRadiusCm = 500.f;
+	Caster.SpellRangeCm = 1500.f;
+	Caster.SpellCooldownSec = 100.f;
+	Caster.SpellStatus = EEvsStatusKind::Stop;
+	Caster.SpellStatusSec = 60.f;
+	Units->SpawnUnit(Caster);
+	auto Target = [&](double Y, float Magic, float Fire)
+	{
+		FEvsUnitSpawnParams Params = CbUnit(EEvsTeam::Ally, FVector(1000.0, Y, 0.0), IdleIdx);
+		Params.ResistMagic = Magic;
+		Params.ResistFire = Fire;
+		return Units->SpawnUnit(Params);
+	};
+	const int32 Normal = Target(0.0, 1.f, 1.f);
+	const int32 Half = Target(100.0, 0.5f, 1.f);
+	const int32 Quarter = Target(-100.0, 0.5f, 0.5f);
+	const int32 Immune = Target(200.0, 0.f, 1.f);
+	TestWorld.Tick(60 * 4);
+	auto Lost = [&](int32 Id) { return 100000.f - CbHp(*Units, Id); };
+	auto InRange = [&](const TCHAR* Who, int32 Id, float Scale)
+	{
+		const float Got = Lost(Id);
+		TestTrue(FString::Printf(TEXT("%s：被害 %.0f は 1000 × %.2f の 0.9〜1.1 倍"), Who, Got, Scale), Got >= 1000.f * Scale * 0.9f - 1.f && Got <= 1000.f * Scale * 1.1f + 1.f);
+	};
+	InRange(TEXT("普通の人"), Normal, 1.f);
+	InRange(TEXT("魔法に半分の人"), Half, 0.5f);
+	InRange(TEXT("魔法にも火にも半分の人"), Quarter, 0.25f);
+	TestTrue(TEXT("魔法を受けない人は、被害も状態も無い"), Lost(Immune) == 0.f && !CbHasStatus(*Units, Immune, EEvsStatusKind::Stop));
+	TestTrue(TEXT("普通の人は止まる"), CbHasStatus(*Units, Normal, EEvsStatusKind::Stop));
+	// 魔法でない攻撃（体当たりと同じ道）。
+	const float Before = Lost(Immune);
+	Units->QueueAreaAttack(FVector(1000.0, 200.0, 0.0), 60.f, EEvsTeam::Enemy, 1000.f, 0);
+	TestWorld.Tick(2);
+	TestTrue(TEXT("魔法でない攻撃は、そのまま受ける"), Lost(Immune) - Before >= 899.f);
+	Units->DespawnAllUnits();
+	return true;
+}
+
+// 水の被害の倍率（ウロコのよろい。DEC-417(3)・418）：魔法の倍率と両方かかる。雷と属性なしは減らない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptWaterTakenTest, "Evs.Mass.Combat.Acceptance.WaterTaken", EvsCombatAcceptFlags)
+bool FEvsCombatAcceptWaterTakenTest::RunTest(const FString& Parameters)
+{
+	FCbWorld TestWorld;
+	UEvsUnitSubsystem* Units = TestWorld.Start() ? TestWorld.Units() : nullptr;
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_idle_water"), EEvsAction::HoldPosition), Errors);
+	const int32 CastIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_cast_water"), EEvsAction::CastSpell), Errors);
+	// 1000 の魔法を 1 回当て、普通の人・よろいの人・よろいと魔法半分の人の被害を見る。
+	auto CastOnce = [&](const TCHAR* Name, EEvsElement Element, float WornScale)
+	{
+		Units->DespawnAllUnits();
+		FEvsUnitSpawnParams Caster = CbUnit(EEvsTeam::Enemy, FVector::ZeroVector, CastIdx);
+		Caster.Attack = 1000.f;
+		Caster.SpellPower = 1.f;
+		Caster.SpellElement = Element;
+		Caster.SpellRadiusCm = 500.f;
+		Caster.SpellRangeCm = 1500.f;
+		Caster.SpellCooldownSec = 100.f;
+		Units->SpawnUnit(Caster);
+		auto Target = [&](double Y, float Taken, float Magic)
+		{
+			FEvsUnitSpawnParams Params = CbUnit(EEvsTeam::Ally, FVector(1000.0, Y, 0.0), IdleIdx);
+			Params.ResistFire = Taken;
+			Params.ResistIce = Taken;
+			Params.ResistWater = Taken;
+			Params.ResistMagic = Magic;
+			return Units->SpawnUnit(Params);
+		};
+		const int32 Normal = Target(0.0, 1.f, 1.f);
+		const int32 Worn = Target(100.0, 0.75f, 1.f);
+		const int32 Both = Target(-100.0, 0.75f, 0.5f);
+		TestWorld.Tick(60 * 4);
+		auto InRange = [&](const TCHAR* Who, int32 Id, float Scale)
+		{
+			const float Got = 100000.f - CbHp(*Units, Id);
+			TestTrue(FString::Printf(TEXT("%s・%s：被害 %.0f は 1000 × %.3f の 0.9〜1.1 倍"), Name, Who, Got, Scale), Got >= 1000.f * Scale * 0.9f - 1.f && Got <= 1000.f * Scale * 1.1f + 1.f);
+		};
+		InRange(TEXT("普通の人"), Normal, 1.f);
+		InRange(TEXT("よろいの人"), Worn, WornScale);
+		InRange(TEXT("よろいと魔法半分の人"), Both, WornScale * 0.5f);
+	};
+	CastOnce(TEXT("水"), EEvsElement::Water, 0.75f);
+	CastOnce(TEXT("雷"), EEvsElement::Lightning, 1.f);
+	CastOnce(TEXT("属性なし"), EEvsElement::None, 1.f);
+
+	// 付け替えのときに使う関数。負は 0 に収める。
+	const int32 Changed = Units->SpawnUnit(CbUnit(EEvsTeam::Ally, FVector(5000.0, 0.0, 0.0), IdleIdx));
+	float Fire = 0.f;
+	float Ice = 0.f;
+	float Water = 0.f;
+	TestTrue(TEXT("倍率を変えて読める"), Units->SetUnitResists(Changed, 0.75f, 0.5f, -1.f) && Units->GetUnitResists(Changed, Fire, Ice, Water) && Fire == 0.75f && Ice == 0.5f && Water == 0.f);
+	TestFalse(TEXT("いない人の倍率は変えられない"), Units->SetUnitResists(0, 1.f, 1.f, 1.f));
+	Units->DespawnAllUnits();
+	return true;
+}
+
+// 水の魔物への倍率（トライデント。DEC-417(2)）：近接と体当たりだけに効き、矢には効かない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptAquaticScaleTest, "Evs.Mass.Combat.Acceptance.AquaticScale", EvsCombatAcceptFlags)
+bool FEvsCombatAcceptAquaticScaleTest::RunTest(const FString& Parameters)
+{
+	FCbWorld TestWorld;
+	UEvsUnitSubsystem* Units = TestWorld.Start() ? TestWorld.Units() : nullptr;
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	TArray<FString> Errors;
+	const int32 IdleIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_idle_aquatic"), EEvsAction::HoldPosition), Errors);
+	const int32 AttackIdx = Units->RegisterBehaviorProgram(CbSingleAction(TEXT("cb_attack_aquatic"), EEvsAction::AttackNearest), Errors);
+	auto Check = [&](const TCHAR* Name, float Got, float Scale)
+	{
+		TestTrue(FString::Printf(TEXT("%s：被害 %.0f は 1000 × %.1f の 0.9〜1.1 倍"), Name, Got, Scale), Got >= 1000.f * Scale * 0.9f - 1.f && Got <= 1000.f * Scale * 1.1f + 1.f);
+	};
+	// 弓と剣を持つ人が、Distance の敵へ始めの 1 撃を当てたときの被害。近ければ剣、遠ければ矢。
+	auto FirstHit = [&](float Scale, bool bAquatic, double Distance)
+	{
+		Units->DespawnAllUnits();
+		FEvsUnitSpawnParams Attacker = CbUnit(EEvsTeam::Ally, FVector::ZeroVector, AttackIdx);
+		Attacker.Attack = 1000.f;
+		Attacker.RangeCm = 1500.f;
+		Attacker.MeleeAttack = 1000.f;
+		Attacker.MeleeRangeCm = 150.f;
+		Attacker.IntervalSec = 100.f;
+		Attacker.AquaticScale = Scale;
+		Units->SpawnUnit(Attacker);
+		FEvsUnitSpawnParams Foe = CbUnit(EEvsTeam::Enemy, FVector(Distance, 0.0, 0.0), IdleIdx);
+		Foe.Attack = 0.f;
+		Foe.bAquatic = bAquatic;
+		const int32 FoeId = Units->SpawnUnit(Foe);
+		float Lost = 0.f;
+		for (int32 Frame = 0; Frame < 60 * 5 && Lost <= 0.f; ++Frame)
+		{
+			TestWorld.Tick(1);
+			Lost = 100000.f - CbHp(*Units, FoeId);
+		}
+		return Lost;
+	};
+	Check(TEXT("近接・水の魔物"), FirstHit(1.5f, true, 100.0), 1.5f);
+	Check(TEXT("近接・ほかの敵"), FirstHit(1.5f, false, 100.0), 1.f);
+	Check(TEXT("同じ人の矢・水の魔物"), FirstHit(1.5f, true, 1000.0), 1.f);
+	Check(TEXT("倍率 1 の人の近接・水の魔物"), FirstHit(1.f, true, 100.0), 1.f);
+	Check(TEXT("倍率 1 の人の近接・ほかの敵"), FirstHit(1.f, false, 100.0), 1.f);
+
+	// 主人公の体当たり（範囲の攻撃）。1 回の攻撃に、水の魔物とほかの敵を両方入れる。
+	auto Tackle = [&](float Scale, float& OutAquatic, float& OutOther)
+	{
+		Units->DespawnAllUnits();
+		const int32 HeroId = Units->SpawnUnit(CbUnit(EEvsTeam::Ally, FVector::ZeroVector, IdleIdx));
+		Units->SetUnitAquaticScale(HeroId, Scale);
+		FEvsUnitSpawnParams Foe = CbUnit(EEvsTeam::Enemy, FVector(2000.0, 100.0, 0.0), IdleIdx);
+		Foe.Attack = 0.f;
+		const int32 Other = Units->SpawnUnit(Foe);
+		Foe.Location.Y = -100.0;
+		Foe.bAquatic = true;
+		const int32 Aquatic = Units->SpawnUnit(Foe);
+		TestWorld.Tick(2);
+		Units->QueueAreaAttack(FVector(2000.0, 0.0, 0.0), 200.f, EEvsTeam::Ally, 1000.f, HeroId);
+		TestWorld.Tick(2);
+		OutAquatic = 100000.f - CbHp(*Units, Aquatic);
+		OutOther = 100000.f - CbHp(*Units, Other);
+	};
+	float ToAquatic = 0.f;
+	float ToOther = 0.f;
+	Tackle(1.5f, ToAquatic, ToOther);
+	Check(TEXT("体当たり・水の魔物"), ToAquatic, 1.5f);
+	Check(TEXT("体当たり・ほかの敵"), ToOther, 1.f);
+	Tackle(1.f, ToAquatic, ToOther);
+	Check(TEXT("倍率 1 の体当たり・水の魔物"), ToAquatic, 1.f);
+	Check(TEXT("倍率 1 の体当たり・ほかの敵"), ToOther, 1.f);
+	TestEqual(TEXT("いない人の倍率は 1"), Units->GetUnitAquaticScale(0), 1.f);
+	Units->DespawnAllUnits();
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsCombatAcceptStatusTest, "Evs.Mass.Combat.Acceptance.Status", EvsCombatAcceptFlags)
 bool FEvsCombatAcceptStatusTest::RunTest(const FString& Parameters)
 {

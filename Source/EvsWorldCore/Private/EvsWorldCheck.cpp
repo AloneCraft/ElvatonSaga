@@ -1,4 +1,5 @@
 #include "EvsWorldCheck.h"
+#include "EvsMapImport.h"
 #include "EvsWalkGrid.h"
 #include "EvsVegetation.h"
 #include "EvsCoreLog.h"
@@ -14,6 +15,8 @@ namespace EvsWorldCheckImpl
 	constexpr double SiteMeanSlopeMax = 0.15;		// 町の立地：平均勾配の上限
 	constexpr double SiteCutFillMaxM = 12.0;		// 町の立地：切土・盛土の上限
 	constexpr double SiteRiverMarginM = 20.0;		// 川との余裕
+	constexpr double SiteWaterMarginM = 20.0;		// 町の円に足して、入れない水が無いかを調べる幅（DEC-342・378）
+	constexpr double SiteWaterStepM = 10.0;			// そのとき調べる点の間隔
 	constexpr double SiteTownGapM = 100.0;			// 町どうしの余裕
 	constexpr double SiteBlendM = 40.0;				// 保護範囲との判定に足す幅
 	constexpr double SiteWorldMarginM = 100.0;		// 世界の端までの余裕
@@ -452,10 +455,58 @@ namespace EvsWorldCheckImpl
 		return (Def && Def->Placement == EEvsPlacement::WorldFixed) ? TEXT("世界固定の建物") : TEXT("手で置いた建物");
 	}
 
+	// ---------------- CHK-D1 多階建てのダンジョンの敷地（DEC-377）----------------
+	void CheckDungeonFloors(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
+	{
+		if (!Ctx.Doc.Dungeons.Dungeons.ContainsByPredicate([](const FEvsWorldDungeon& D) { return EvsDungeon::FloorCount(D.Layout) > 1; }))
+		{
+			return;
+		}
+		const FEvsGenTerrain Final(Ctx.Base, Ctx.Plan);
+		for (const FEvsWorldDungeon& Dungeon : Ctx.Doc.Dungeons.Dungeons)
+		{
+			const FEvsDungeonLayout& L = Dungeon.Layout;
+			const TArray<FIntPoint> In = EvsDungeon::FindCells(L, EvsDungeon::Entrance);
+			if (EvsDungeon::FloorCount(L) < 2 || In.Num() != 1)
+			{
+				continue;
+			}
+			const FVector2D EntranceM = EvsDungeon::CellCenterM(L, In[0]);
+			const double Base = Final.HeightM(EntranceM.X, EntranceM.Y);
+			double Worst = 0.0;
+			FVector2D WorstM = EntranceM;
+			for (int32 Y = 0; Y < L.Height; ++Y)
+			{
+				for (int32 X = 0; X < L.Width; ++X)
+				{
+					if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(L, X, Y)))
+					{
+						continue;
+					}
+					const FVector2D P = EvsDungeon::CellCenterM(L, FIntPoint(X, Y));
+					const double Off = FMath::Abs(Final.HeightM(P.X, P.Y) - Base);
+					if (Off > Worst)
+					{
+						Worst = Off;
+						WorstM = P;
+					}
+				}
+			}
+			if (Worst > EvsDungeon::FlatToleranceM)
+			{
+				AddIssue(Out, TEXT("CHK-D1"), EEvsCheckSeverity::Error, Dungeon.Id, {},
+					FString::Printf(TEXT("多階建てのダンジョン %s の敷地が平らでない（最大の差 %.2f m、許す差 %.2f m）"), *Dungeon.Name, Worst, EvsDungeon::FlatToleranceM), &WorstM);
+			}
+		}
+	}
+
 	// ---------------- CHK-03 町の立地 ----------------
 	void CheckTownSites(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
 	{
 		const FEvsWorldDoc& Doc = Ctx.Doc;
+		// 水は、町のならし・川・街道まで掛けた最終の地面で見る（ならす前の高さだと、湖の上の広場が陸に見える）。
+		const FEvsMaskTerrain* MaskTerrain = Ctx.Base.GetMaskTerrain();
+		const FEvsGenTerrain Final(Ctx.Base, Ctx.Plan);
 		for (int32 TownIndex = 0; TownIndex < Doc.Towns.Num(); ++TownIndex)
 		{
 			const FEvsTownDef& Town = Doc.Towns[TownIndex];
@@ -487,6 +538,39 @@ namespace EvsWorldCheckImpl
 			{
 				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
 					FString::Printf(TEXT("町「%s」の地面の高さ %.1fm が、水面 %.1fm より上にありません（水の上の町）"), *Town.Name, Fitted.HeightM, Doc.Terrain.SeaLevelM), &C);
+			}
+
+			// 町の円と、そのまわり 20m に、歩いて入れない水（海・湖）が無い（DEC-342）。点ごとではなく、町ごとに 1 件にまとめる。
+			if (MaskTerrain)
+			{
+				const double Range = R + SiteWaterMarginM;
+				const int32 Reach = FMath::FloorToInt32(Range / SiteWaterStepM);
+				int32 Points = 0;
+				int32 Wet = 0;
+				FVector2D FirstWet = C;
+				for (int32 I = -Reach; I <= Reach; ++I)
+				{
+					for (int32 J = -Reach; J <= Reach; ++J)
+					{
+						const FVector2D Offset(I * SiteWaterStepM, J * SiteWaterStepM);
+						if (Offset.Size() > Range)
+						{
+							continue;
+						}
+						++Points;
+						const FVector2D P = C + Offset;
+						if (MaskTerrain->IsBlockedWaterAt(P.X, P.Y, Final.HeightM(P.X, P.Y)))
+						{
+							FirstWet = Wet == 0 ? P : FirstWet;
+							++Wet;
+						}
+					}
+				}
+				if (Wet > 0)
+				{
+					AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
+						FString::Printf(TEXT("町「%s」の中心から %.0fm の円の中に、入れない水の点が %d 点（全 %d 点中）あります"), *Town.Name, Range, Wet, Points), &FirstWet);
+				}
 			}
 
 			// 川の中心線から radiusM + widthM/2 + 20 以上離れる。
@@ -1550,6 +1634,7 @@ TArray<FEvsCheckIssue> EvsWorldCheck::Run(const FEvsWorldDoc& Doc, const FEvsGen
 	EvsWorldCheckImpl::CheckRivers(Ctx, Issues);
 	EvsWorldCheckImpl::CheckKeepTerrainConflicts(Ctx, Issues);
 	EvsWorldCheckImpl::CheckWalkPaths(Ctx, Issues);
+	EvsWorldCheckImpl::CheckDungeonFloors(Ctx, Issues);
 	return Issues;
 }
 

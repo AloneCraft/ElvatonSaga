@@ -82,7 +82,7 @@
     {
       "id": "q_lagon_permit",
       "title": "封印の間へのゆるし",
-      "description": "ラゴン王に、どくけしを 3 つ 差し出し、身を きよめる（報告のときに渡す）。",
+      "description": "アルデラの老王に、どくけしを 3 つ 差し出し、身を きよめる（報告のときに渡す）。",
       "kind": "Collect",
       "giver": "lagon_king",
       "targetItem": "antidote",
@@ -113,6 +113,26 @@
       "rewardItem": "potion",
       "rewardItemCount": 1,
       "rewardExp": 15
+    },
+    {
+      "id": "q_ch04_boat",
+      "title": "両岸の渡し舟",
+      "description": "渡し場を両岸に置くため、もう一隻の舟を用意する。",
+      "kind": "Talk",
+      "giver": "ch04_boat_messenger",
+      "targetTalker": "ch04_boat_post",
+      "rewardGold": 0,
+      "rewardExp": 0
+    },
+    {
+      "id": "q_ch04_bowls",
+      "title": "北へ帰る椀",
+      "description": "避難の夜に南へ残った椀を、渡し舟でエナの窯へ届ける。",
+      "kind": "Talk",
+      "giver": "ch04_ferry_s",
+      "targetTalker": "ch04_ena",
+      "rewardGold": 0,
+      "rewardExp": 0
     },
     {
       "id": "q_ch01_cargo",

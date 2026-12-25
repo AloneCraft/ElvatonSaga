@@ -29,6 +29,72 @@ void UEvsGroundSubsystem::ClearSampler()
 	check(IsInGameThread());
 	Sampler.Reset();
 	Grid.Reset();
+	FloorDungeons.Reset();
+}
+
+void UEvsGroundSubsystem::SetFloorDungeons(const TArray<FEvsDungeonLayout>& Layouts, const TArray<double>& BaseZCmList)
+{
+	check(IsInGameThread());
+	TSharedRef<TArray<FEvsFloorDungeon>, ESPMode::ThreadSafe> Found = MakeShared<TArray<FEvsFloorDungeon>, ESPMode::ThreadSafe>();
+	for (int32 Index = 0; Index < Layouts.Num(); ++Index)
+	{
+		if (EvsDungeon::FloorCount(Layouts[Index]) > 1)
+		{
+			FEvsFloorDungeon Entry;
+			Entry.Layout = Layouts[Index];
+			Entry.BaseZCm = BaseZCmList.IsValidIndex(Index) ? BaseZCmList[Index] : 0.0;
+			Found->Add(MoveTemp(Entry));
+		}
+	}
+	FloorDungeons.Reset();
+	if (Found->Num() > 0)
+	{
+		FloorDungeons = Found;
+	}
+}
+
+bool UEvsGroundSubsystem::FindFloorSurface(double XCm, double YCm, double ReferenceZCm, int32& OutDungeonIndex, int32& OutFloor, double& OutHeightM) const
+{
+	if (!FloorDungeons.IsValid())
+	{
+		return false;
+	}
+	const FVector2D PosM(XCm * 0.01, YCm * 0.01);
+	for (int32 Index = 0; Index < FloorDungeons->Num(); ++Index)
+	{
+		const FEvsFloorDungeon& Dungeon = (*FloorDungeons)[Index];
+		if (EvsDungeon::ContainsM(Dungeon.Layout, PosM))
+		{
+			OutDungeonIndex = Index;
+			return EvsDungeon::WalkSurfaceM(Dungeon.Layout, PosM, (ReferenceZCm - Dungeon.BaseZCm) * 0.01, OutHeightM, OutFloor);
+		}
+	}
+	return false;
+}
+
+bool UEvsGroundSubsystem::GetFloorAt(double XCm, double YCm, double ReferenceZCm, int32& OutDungeonIndex, int32& OutFloor) const
+{
+	double HeightM = 0.0;
+	return FindFloorSurface(XCm, YCm, ReferenceZCm, OutDungeonIndex, OutFloor, HeightM);
+}
+
+bool UEvsGroundSubsystem::GetUpperFloorZ(double XCm, double YCm, double ReferenceZCm, double& OutZCm) const
+{
+	int32 Index = 0;
+	int32 Floor = 0;
+	double HeightM = 0.0;
+	if (!FindFloorSurface(XCm, YCm, ReferenceZCm, Index, Floor, HeightM) || HeightM <= 0.0)
+	{
+		return false;
+	}
+	OutZCm = (*FloorDungeons)[Index].BaseZCm + HeightM * 100.0;
+	return true;
+}
+
+double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm, double ReferenceZCm) const
+{
+	double Z = 0.0;
+	return GetUpperFloorZ(XCm, YCm, ReferenceZCm, Z) ? Z : GetGroundZ(XCm, YCm);
 }
 
 void UEvsGroundSubsystem::SetHeightGrid(TSharedPtr<const FEvsHeightGrid, ESPMode::ThreadSafe> InGrid)
@@ -52,7 +118,91 @@ double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 
 bool UEvsGroundSubsystem::HasWaterRule() const
 {
-	return (Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr) || BarrierSegmentsM.Num() >= 2 || RefilledRivers.Num() > 0 || RemovedSpans.Num() > 0;
+	return (Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr) || BarrierSegmentsM.Num() >= 2 || RefilledRivers.Num() > 0 || RemovedSpans.Num() > 0
+		|| MountainRegions.ContainsByPredicate([this](const FEvsMountainRegion& R) { return !BrokenMountains.Contains(R.Id); });
+}
+
+void UEvsGroundSubsystem::SetMountainRegions(const TArray<FEvsMountainRegion>& InRegions)
+{
+	check(IsInGameThread());
+	MountainRegions = InRegions;
+	for (auto It = BrokenMountains.CreateIterator(); It; ++It)
+	{
+		const FString& Id = *It;
+		if (!MountainRegions.ContainsByPredicate([&Id](const FEvsMountainRegion& R) { return R.Id == Id; })) { It.RemoveCurrent(); }
+	}
+}
+
+bool UEvsGroundSubsystem::SetMountainBroken(const FString& Id, bool bBroken)
+{
+	check(IsInGameThread());
+	if (!MountainRegions.ContainsByPredicate([&Id](const FEvsMountainRegion& R) { return R.Id == Id; }))
+	{
+		return false;
+	}
+	if (bBroken) { BrokenMountains.Add(Id); } else { BrokenMountains.Remove(Id); }
+	return true;
+}
+
+bool UEvsGroundSubsystem::IsMountainBlockedAt(double XCm, double YCm) const
+{
+	const FVector2D P(XCm * 0.01, YCm * 0.01);
+	for (const FEvsMountainRegion& Region : MountainRegions)
+	{
+		if (BrokenMountains.Contains(Region.Id))
+		{
+			continue;
+		}
+		bool bInside = false;
+		const TArray<FVector2D>& Points = Region.PolygonM;
+		for (int32 Index = 0, Last = Points.Num() - 1; Index < Points.Num(); Last = Index++)
+		{
+			const FVector2D& A = Points[Index];
+			const FVector2D& B = Points[Last];
+			if ((A.Y > P.Y) != (B.Y > P.Y) && P.X < (B.X - A.X) * (P.Y - A.Y) / (B.Y - A.Y) + A.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		if (bInside)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UEvsGroundSubsystem::EntersMountain(const FVector2D& FromCm, const FVector2D& ToCm) const
+{
+	if (MountainRegions.Num() == 0 || IsMountainBlockedAt(FromCm.X, FromCm.Y))
+	{
+		return false;
+	}
+	if (IsMountainBlockedAt(ToCm.X, ToCm.Y))
+	{
+		return true;
+	}
+	const FVector2D P = FromCm * 0.01;
+	const FVector2D Q = ToCm * 0.01;
+	const auto Cross = [](const FVector2D& U, const FVector2D& V) { return U.X * V.Y - U.Y * V.X; };
+	for (const FEvsMountainRegion& Region : MountainRegions)
+	{
+		if (BrokenMountains.Contains(Region.Id))
+		{
+			continue;
+		}
+		const TArray<FVector2D>& Points = Region.PolygonM;
+		for (int32 Index = 0, Last = Points.Num() - 1; Index < Points.Num(); Last = Index++)
+		{
+			const FVector2D& A = Points[Last];
+			const FVector2D& B = Points[Index];
+			if (((Cross(B - A, P - A) > 0.0) != (Cross(B - A, Q - A) > 0.0)) && ((Cross(Q - P, A - P) > 0.0) != (Cross(Q - P, B - P) > 0.0)))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void UEvsGroundSubsystem::SetStoryGeometry(const TArray<FEvsStoryRiver>& InRivers, const TArray<FEvsStoryBridge>& InBridges)
@@ -216,6 +366,10 @@ bool UEvsGroundSubsystem::CrossesBarrier(const FVector2D& FromCm, const FVector2
 
 bool UEvsGroundSubsystem::IsBarrierObstructing(const FVector2D& FromCm, const FVector2D& ToCm) const
 {
+	if (EntersMountain(FromCm, ToCm))
+	{
+		return true;	// 仲間が山ごしの道を選ばない
+	}
 	const FVector2D FromM = FromCm * 0.01;
 	const FVector2D ToM = ToCm * 0.01;
 	const double BlockSq = FMath::Square(BarrierBlockM);
@@ -248,7 +402,7 @@ bool UEvsGroundSubsystem::IsBarrierObstructing(const FVector2D& FromCm, const FV
 
 bool UEvsGroundSubsystem::IsBlockedAt(double XCm, double YCm) const
 {
-	return IsDeepWaterAt(XCm, YCm) || IsNearBarrier(XCm, YCm);
+	return IsDeepWaterAt(XCm, YCm) || IsNearBarrier(XCm, YCm) || IsMountainBlockedAt(XCm, YCm);
 }
 
 bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
@@ -262,14 +416,13 @@ bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
 	{
 		return false;
 	}
-	const double GroundM = GetGroundZ(XCm, YCm) * 0.01;
-	const double XM = XCm * 0.01;
-	const double YM = YCm * 0.01;
-	if (GroundM <= MaskTerrain->GetSettings().SeaLevelM - WaterBlockDepthM)
-	{
-		return true;
-	}
-	return GroundM <= MaskTerrain->LakeWaterLevelM() - WaterBlockDepthM && MaskTerrain->IsLakeAt(XM, YM);
+	return MaskTerrain->IsBlockedWaterAt(XCm * 0.01, YCm * 0.01, GetGroundZ(XCm, YCm) * 0.01);
+}
+
+double UEvsGroundSubsystem::SeaDistanceM(double XCm, double YCm) const
+{
+	const FEvsMaskTerrain* MaskTerrain = Sampler.IsValid() ? Sampler->GetMaskTerrain() : nullptr;
+	return MaskTerrain ? MaskTerrain->SeaDistanceM(XCm * 0.01, YCm * 0.01) : 1.0e6;
 }
 
 FVector2D UEvsGroundSubsystem::ClampMoveOutOfWater(const FVector2D& FromCm, const FVector2D& ToCm) const
@@ -280,11 +433,11 @@ FVector2D UEvsGroundSubsystem::ClampMoveOutOfWater(const FVector2D& FromCm, cons
 	}
 	if (IsBlockedAt(FromCm.X, FromCm.Y))
 	{
-		// すでに通れない所にいる（置かれた所が水や列のそば）なら閉じ込めない。ただし列の線そのものは越えさせない。
-		return CrossesBarrier(FromCm, ToCm) ? FromCm : ToCm;
+		// すでに通れない所にいる（置かれた所が水や列のそば）なら閉じ込めない。ただし列の線そのものと、塞ぐ山へは越えさせない。
+		return CrossesBarrier(FromCm, ToCm) || EntersMountain(FromCm, ToCm) ? FromCm : ToCm;
 	}
 	// 行き先が通れない所か、動きの線が倒木・大岩の列を横切るなら止める（一度の動きで列を飛び越えさせない）。
-	const auto Blocked = [this, &FromCm](const FVector2D& To) { return IsBlockedAt(To.X, To.Y) || CrossesBarrier(FromCm, To); };
+	const auto Blocked = [this, &FromCm](const FVector2D& To) { return IsBlockedAt(To.X, To.Y) || CrossesBarrier(FromCm, To) || EntersMountain(FromCm, To); };
 	if (!Blocked(ToCm))
 	{
 		return ToCm;
@@ -849,6 +1002,8 @@ UAnimSequence* EvsVisual::LoadMannequinAnim(const TCHAR* Name)
 		: N == TEXT("Jog") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd")
 		// よける動き（DEC-213）。【仮】後ろへ下がる走りの動きで代える（よけ専用の素材が無いため）。
 		: N == TEXT("Dodge") ? TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd.MF_Unarmed_Jog_Bwd")
+		// 倒れる動き（DEC-345）。【仮】前へ倒れる 1 本だけを使う。
+		: N == TEXT("Death") ? TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01")
 		: TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle");
 	return LoadObject<UAnimSequence>(nullptr, Path);
 }

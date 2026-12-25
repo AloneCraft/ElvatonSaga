@@ -270,4 +270,189 @@ bool FEvsDungeonJsonTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace
+{
+	// 試験用の 2 階建て（9×7）。1 階の (2, 3) から東へ上り、2 階の (4, 3) に降りる。(3〜5, 1) と (7, 3〜5) は両方の階に床がある。
+	FEvsDungeonLayout EvsDunTestTwoFloors()
+	{
+		FEvsDungeonLayout L;
+		L.Id = TEXT("two_floors");
+		L.Width = 9;
+		L.Height = 7;
+		L.CellM = 8.0;
+		L.Rows = { TEXT("#########"), TEXT("#...X...#"), TEXT("#.#####.#"), TEXT("E+^^###.#"), TEXT("#######.#"), TEXT("#######.#"), TEXT("#########") };
+		FEvsDungeonFloor Upper;
+		Upper.Rows = { TEXT("#########"), TEXT("###...###"), TEXT("####+####"), TEXT("##vv+...#"), TEXT("#######.#"), TEXT("#######.#"), TEXT("#########") };
+		L.UpperFloors.Add(Upper);
+		FEvsDungeonStair Stair;
+		Stair.Col = 2;
+		Stair.Row = 3;
+		Stair.Dir = 1;
+		L.Stairs.Add(Stair);
+		return L;
+	}
+
+	FVector2D EvsDunTestAt(const FEvsDungeonLayout& L, int32 X, int32 Y)
+	{
+		return EvsDungeon::CellCenterM(L, FIntPoint(X, Y));
+	}
+}
+
+// 階（DEC-377）：読み書きで階と階段が残る。階の欄が無い古い文書は 1 階だけ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonFloorsJsonTest, "Evs.Core.DungeonFloors.Json", EvsDunTestFlags)
+bool FEvsDungeonFloorsJsonTest::RunTest(const FString& Parameters)
+{
+	const FEvsDungeonLayout L = EvsDunTestTwoFloors();
+	FString Json;
+	FString Error;
+	FEvsDungeonLayout Back;
+	TestTrue(TEXT("書いて読める"), EvsDungeon::ToJson(L, Json) && EvsDungeon::FromJson(Json, Back, Error));
+	TestEqual(TEXT("階の数が残る"), EvsDungeon::FloorCount(Back), 2);
+	TestTrue(TEXT("2 階の行が残る"), Back.UpperFloors.Num() == 1 && Back.UpperFloors[0].Rows == L.UpperFloors[0].Rows);
+	TestTrue(TEXT("階段が残る"), Back.Stairs.Num() == 1 && Back.Stairs[0].Col == 2 && Back.Stairs[0].Row == 3 && Back.Stairs[0].Dir == 1 && Back.Stairs[0].Floor == 0);
+	TestTrue(TEXT("階の欄の無い古い文書を読める"), EvsDungeon::FromJson(TEXT("{\"id\":\"old\",\"width\":3,\"height\":3,\"cellM\":8,\"rows\":[\"#E#\",\"#X#\",\"###\"]}"), Back, Error));
+	TestEqual(TEXT("古い文書は 1 階だけ"), EvsDungeon::FloorCount(Back), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonFloorsCheckTest, "Evs.Core.DungeonFloors.Check", EvsDunTestFlags)
+bool FEvsDungeonFloorsCheckTest::RunTest(const FString& Parameters)
+{
+	const EvsDungeon::FCheck Good = EvsDungeon::Check(EvsDunTestTwoFloors());
+	TestTrue(FString::Printf(TEXT("正しい 2 階建ては通る（%s）"), *FString::Join(Good.Errors, TEXT(" / "))), Good.bOk);
+	TestEqual(TEXT("届かない床は無い"), Good.UnreachableWalkable, 0);
+	auto Rejects = [this](const TCHAR* What, const TCHAR* Reason, TFunctionRef<void(FEvsDungeonLayout&)> Break)
+	{
+		FEvsDungeonLayout L = EvsDunTestTwoFloors();
+		Break(L);
+		const EvsDungeon::FCheck R = EvsDungeon::Check(L);
+		TestTrue(FString::Printf(TEXT("%s は断る（%s）"), What, *FString::Join(R.Errors, TEXT(" / "))),
+			!R.bOk && R.Errors.ContainsByPredicate([Reason](const FString& E) { return E.Contains(Reason); }));
+	};
+	Rejects(TEXT("2 階の入口"), TEXT("入口は 1 階だけ"), [](FEvsDungeonLayout& L) { L.UpperFloors[0].Rows[5][7] = EvsDungeon::Entrance; });
+	Rejects(TEXT("階の行の数の違い"), TEXT("行の数"), [](FEvsDungeonLayout& L) { L.UpperFloors[0].Rows.Pop(); });
+	Rejects(TEXT("階の行の長さの違い"), TEXT("長さ"), [](FEvsDungeonLayout& L) { L.UpperFloors[0].Rows[1] += TEXT("#"); });
+	Rejects(TEXT("使えない文字"), TEXT("使えない文字"), [](FEvsDungeonLayout& L) { L.UpperFloors[0].Rows[1][4] = TEXT('Z'); });
+	Rejects(TEXT("真上が吹き抜けでない階段"), TEXT("吹き抜け"), [](FEvsDungeonLayout& L) { L.UpperFloors[0].Rows[3][3] = EvsDungeon::Room; });
+	Rejects(TEXT("階段の文字が無い階段"), TEXT("上り階段"), [](FEvsDungeonLayout& L) { L.Rows[3][3] = EvsDungeon::Corridor; });
+	Rejects(TEXT("降り口が壁の階段"), TEXT("降り口"), [](FEvsDungeonLayout& L) { L.UpperFloors[0].Rows[3][4] = EvsDungeon::Wall; });
+	Rejects(TEXT("横が通路の階段"), TEXT("横が壁"), [](FEvsDungeonLayout& L) { L.Rows[4][2] = EvsDungeon::Corridor; });
+	Rejects(TEXT("無い階へ上る階段"), TEXT("範囲の外"), [](FEvsDungeonLayout& L) { L.Stairs[0].Floor = 1; });
+	Rejects(TEXT("表に無い階段の文字"), TEXT("どの階段にも属していません"), [](FEvsDungeonLayout& L) { L.Stairs.Reset(); });
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonFloorsReachTest, "Evs.Core.DungeonFloors.Reach", EvsDunTestFlags)
+bool FEvsDungeonFloorsReachTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonLayout L = EvsDunTestTwoFloors();
+	L.Rows[1][4] = EvsDungeon::Room;
+	L.UpperFloors[0].Rows[5][7] = EvsDungeon::Exit;
+	TestTrue(TEXT("2 階だけに出口がある並びも、階段で届くので通る"), EvsDungeon::Check(L).bOk);
+	const TSet<FIntVector> Seen = EvsDungeon::ReachableAll(L, FIntVector(0, 3, 0));
+	TestTrue(TEXT("入口から 2 階の出口へ届く"), Seen.Contains(FIntVector(7, 5, 1)));
+	TestFalse(TEXT("吹き抜けは歩くマスに入らない"), Seen.Contains(FIntVector(3, 3, 1)));
+	const TSet<FIntVector> Down = EvsDungeon::ReachableAll(L, FIntVector(7, 5, 1));
+	TestTrue(TEXT("2 階から入口へも戻れる"), Down.Contains(FIntVector(0, 3, 0)));
+	L.Stairs.Reset();
+	TestFalse(TEXT("階段が無ければ届かない"), EvsDungeon::ReachableAll(L, FIntVector(0, 3, 0)).Contains(FIntVector(7, 5, 1)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonFloorsHashTest, "Evs.Core.DungeonFloors.Hash", EvsDunTestFlags)
+bool FEvsDungeonFloorsHashTest::RunTest(const FString& Parameters)
+{
+	FEvsDungeonLayout L = EvsDunTestTwoFloors();
+	const FString Two = EvsDungeon::Hash(L);
+	L.UpperFloors[0].Rows[5][7] = EvsDungeon::Wall;
+	TestNotEqual(TEXT("2 階の行が変われば、指紋が変わる"), EvsDungeon::Hash(L), Two);
+	L = EvsDunTestTwoFloors();
+	L.Stairs[0].Dir = 3;
+	TestNotEqual(TEXT("階段が変われば、指紋が変わる"), EvsDungeon::Hash(L), Two);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonFloorsSurfaceTest, "Evs.Core.DungeonFloors.Surface", EvsDunTestFlags)
+bool FEvsDungeonFloorsSurfaceTest::RunTest(const FString& Parameters)
+{
+	const FEvsDungeonLayout L = EvsDunTestTwoFloors();
+	auto Expect = [this, &L](const TCHAR* What, const FVector2D& P, double Ref, double Height, int32 Floor)
+	{
+		double H = -1.0;
+		int32 F = -1;
+		TestTrue(FString::Printf(TEXT("%s に立てる"), What), EvsDungeon::WalkSurfaceM(L, P, Ref, H, F));
+		TestTrue(FString::Printf(TEXT("%s の高さは %.2f（出た値 %.2f）"), What, Height, H), FMath::IsNearlyEqual(H, Height, 0.01));
+		TestEqual(FString::Printf(TEXT("%s の階"), What), F, Floor);
+	};
+	const FVector2D Overlap = EvsDunTestAt(L, 7, 4);
+	Expect(TEXT("重なる床（1 階にいる）"), Overlap, 0.0, 0.0, 0);
+	Expect(TEXT("重なる床（2 階にいる）"), Overlap, 6.0, 6.0, 1);
+	const FVector2D LowEdge = EvsDunTestAt(L, 2, 3) - FVector2D(0.0, 3.999);	// 東が +Y
+	Expect(TEXT("階段の下端"), LowEdge, 0.0, 0.0, 0);
+	Expect(TEXT("階段の中ほど"), LowEdge + FVector2D(0.0, 8.0), 3.0, 3.0, 0);
+	Expect(TEXT("階段の上端"), LowEdge + FVector2D(0.0, 15.99), 5.5, 6.0, 0);
+	Expect(TEXT("降り口"), EvsDunTestAt(L, 4, 3), 6.0, 6.0, 1);
+	double H = 0.0;
+	int32 F = 0;
+	TestFalse(TEXT("両方の階が壁の所には立てない"), EvsDungeon::WalkSurfaceM(L, EvsDunTestAt(L, 0, 0), 0.0, H, F));
+	TestFalse(TEXT("範囲の外は答えない"), EvsDungeon::WalkSurfaceM(L, EvsDunTestAt(L, -5, 3), 0.0, H, F));
+	const FEvsDungeonLayout One = EvsDunTestMake({ TEXT("#E#"), TEXT("#X#"), TEXT("###") });
+	TestTrue(TEXT("1 階だけの並びは、いつも 0"), EvsDungeon::WalkSurfaceM(One, EvsDunTestAt(One, 1, 1), 50.0, H, F) && H == 0.0 && F == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonFloorsPathTest, "Evs.Core.DungeonFloors.Path", EvsDunTestFlags)
+bool FEvsDungeonFloorsPathTest::RunTest(const FString& Parameters)
+{
+	const FEvsDungeonLayout L = EvsDunTestTwoFloors();
+	// 1 歩 0.5m で、道の点と壁の止めを両方使って歩く。高さは歩く面に合わせる。
+	auto Walk = [this, &L](const TCHAR* What, const FVector2D& From, double FromHeight, const FVector2D& Goal, int32 GoalFloor)
+	{
+		FVector2D P = From;
+		double Height = FromHeight;
+		double MaxStep = 0.0;
+		for (int32 Step = 0; Step < 600 && !(FVector2D::Distance(P, Goal) < 0.6 && EvsDungeon::FloorAtHeightM(L, P, Height) == GoalFloor); ++Step)
+		{
+			const int32 Floor = EvsDungeon::FloorAtHeightM(L, P, Height);
+			const FVector2D Way = EvsDungeon::NextWaypointM(L, P, Floor, Goal, GoalFloor);
+			P = EvsDungeon::ClampMoveM(L, P, P + (Way - P).GetClampedToMaxSize(0.5), Floor);
+			double Next = 0.0;
+			int32 At = 0;
+			if (!TestTrue(FString::Printf(TEXT("%s：壁や吹き抜けに入らない"), What), EvsDungeon::WalkSurfaceM(L, P, Height, Next, At)))
+			{
+				return;
+			}
+			MaxStep = FMath::Max(MaxStep, FMath::Abs(Next - Height));
+			Height = Next;
+		}
+		TestTrue(FString::Printf(TEXT("%s：着く（残り %.1f m・階 %d）"), What, FVector2D::Distance(P, Goal), EvsDungeon::FloorAtHeightM(L, P, Height) + 1),
+			FVector2D::Distance(P, Goal) < 0.6 && EvsDungeon::FloorAtHeightM(L, P, Height) == GoalFloor);
+		TestTrue(FString::Printf(TEXT("%s：高さはなめらかに変わる（1 歩で最大 %.2f m）"), What, MaxStep), MaxStep < 0.4);
+	};
+	Walk(TEXT("1 階の乗り口から 2 階の奥へ"), EvsDunTestAt(L, 1, 3), 0.0, EvsDunTestAt(L, 7, 5), 1);
+	Walk(TEXT("2 階の奥から 1 階の真下へ"), EvsDunTestAt(L, 7, 5), 6.0, EvsDunTestAt(L, 7, 5), 0);
+	const FVector2D Outside = EvsDunTestAt(L, -3, 3);
+	TestTrue(TEXT("2 階から外へは、まず階段へ向かう"), EvsDungeon::NextWaypointM(L, EvsDunTestAt(L, 4, 3), 1, Outside, 0).Equals(EvsDunTestAt(L, 3, 3), 0.01));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDungeonFloorsClampTest, "Evs.Core.DungeonFloors.Clamp", EvsDunTestFlags)
+bool FEvsDungeonFloorsClampTest::RunTest(const FString& Parameters)
+{
+	const FEvsDungeonLayout L = EvsDunTestTwoFloors();
+	const FVector2D Top = EvsDunTestAt(L, 3, 3);
+	const FVector2D Landing = EvsDunTestAt(L, 4, 3);
+	const FVector2D EdgeM(0.0, 3.9);
+	TestTrue(TEXT("階段の上端から降り口へは止まらない"), EvsDungeon::ClampMoveM(L, Top + EdgeM, Landing - EdgeM, 0).Equals(Landing - EdgeM));
+	TestTrue(TEXT("降り口から階段の上端へも止まらない"), EvsDungeon::ClampMoveM(L, Landing - EdgeM, Top + EdgeM, 1).Equals(Top + EdgeM));
+	TestTrue(TEXT("階段の横の壁では止まる"), EvsDungeon::ClampMoveM(L, Top, Top + FVector2D(4.5, 0.0), 0).Equals(Top));
+	FEvsDungeonLayout Wide = L;
+	Wide.UpperFloors[0].Rows[2][3] = EvsDungeon::Room;	// 試しに、吹き抜けの横へ床を足す
+	const FVector2D Beside = EvsDunTestAt(Wide, 3, 2);
+	TestTrue(TEXT("横の床から吹き抜けへは落ちない"), EvsDungeon::ClampMoveM(Wide, Beside, Beside - FVector2D(4.5, 0.0), 1).Equals(Beside));
+	const FVector2D Under = EvsDunTestAt(L, 7, 3);
+	TestTrue(TEXT("2 階の床の真下の 1 階は歩ける"), EvsDungeon::ClampMoveM(L, Under, Under - FVector2D(4.5, 0.0), 0).Equals(Under - FVector2D(4.5, 0.0)));
+	return true;
+}
+
 #endif

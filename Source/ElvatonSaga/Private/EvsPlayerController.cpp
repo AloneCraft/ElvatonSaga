@@ -1,5 +1,6 @@
 // 操作役：入力の登録と、画面の行の選び。
 #include "EvsGameFrameworkInternal.h"
+#include "EvsPaperMapSubsystem.h"
 
 using namespace EvsGameInternal;
 
@@ -50,7 +51,7 @@ void AEvsPlayerController::EnsureInputObjects()
 	LookAction = MakeAction(TEXT("IA_Look"), EInputActionValueType::Axis2D, true);
 	ZoomAction = MakeAction(TEXT("IA_Zoom"), EInputActionValueType::Axis1D, true);
 	CameraResetAction = MakeAction(TEXT("IA_CameraReset"), EInputActionValueType::Boolean, false);
-	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean, false);
+	InteractAction = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean, true);
 	PauseAction = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean, true);
 	// 号令・持ち物の表示は、一時停止の間も出せる（決定記録 DEC-037）。
 	OrderFollowAction = MakeAction(TEXT("IA_OrderFollow"), EInputActionValueType::Boolean, true);
@@ -290,9 +291,29 @@ void AEvsPlayerController::ApplyKeySettings()
 
 bool AEvsPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	// 暗転の間は、新しく押したキーとボタンを受けない（離したことは伝える。押したままと見なさないため）。
+	if (const UEvsScreenFlowSubsystem* FadeFlow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+		FadeFlow && FadeFlow->IsFading() && (Params.Event == IE_Pressed || Params.Event == IE_Repeat || Params.Event == IE_DoubleClick))
+	{
+		return true;
+	}
+	// 台本の映像の間は、飛ばす操作（Esc・右クリック・B）だけを受ける（DEC-374(8)）。台詞の目印で止まっている間は、ふつうの会話と同じに受ける。
+	if (AEvsGameMode* CinemaMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+		CinemaMode && CinemaMode->IsCinematicPlaying() && !CinemaMode->IsDialogueOpen() && (Params.Event == IE_Pressed || Params.Event == IE_Repeat || Params.Event == IE_DoubleClick))
+	{
+		if (Params.Event == IE_Pressed && (Params.Key == EKeys::Escape || Params.Key == EKeys::RightMouseButton || Params.Key == EKeys::Gamepad_FaceButton_Right))
+		{
+			CinemaMode->SkipScript();
+		}
+		return true;
+	}
 	if (HandleDevUiPadKey(Params))
 	{
 		return true;	// テスト用メニューのゲームパッド操作
+	}
+	if (!bCapturingKey && HandleBehaviorPadKey(Params))
+	{
+		return true;
 	}
 	// キーの割り当ての待ち（DEC-188）：次に押されたキーを、選んだ操作へ割り当てる。Esc でやめる。
 	if (bCapturingKey && Params.Event == IE_Pressed && !Params.Key.IsAnalog())
@@ -331,6 +352,15 @@ void AEvsPlayerController::PlayerTick(float DeltaTime)
 	TickPad(DeltaTime);
 	TickKeys();
 	Super::PlayerTick(DeltaTime);
+	if (AEvsGameMode* StageGameMode = GetWorld()->GetAuthGameMode<AEvsGameMode>())
+	{
+		StageGameMode->UpdateStageHold();
+	}
+	// 音の聞き手は、いつも主人公の位置（向きはカメラ）。演出でカメラが離れても変えない（DEC-345）。
+	if (const APawn* Listener = GetPawn())
+	{
+		SetAudioListenerOverride(nullptr, Listener->GetActorLocation(), PlayerCameraManager ? PlayerCameraManager->GetCameraRotation() : GetControlRotation());
+	}
 	SyncBehaviorTarget();
 	// 設定の項目を開いている間だけ、開いたときの値を控える（「取り消して閉じる」用）。閉じる・ほかの項目へ移ると控えを捨てる（決めたことになる）。
 	if (UEvsSettingsSubsystem* EditSettings = GetGameSubsystem<UEvsSettingsSubsystem>(this))
@@ -648,6 +678,10 @@ void AEvsPlayerController::BackFromScreen()
 		return;
 	}
 	LastCancelFrame = GFrameCounter;
+	if (TrySkipScript())
+	{
+		return;
+	}
 	if (bCapturingKey)
 	{
 		bCapturingKey = false;
@@ -837,6 +871,7 @@ void AEvsPlayerController::BeginPlay()
 	InputRepeatTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaSec)
 	{
 		TickInputRepeat(DeltaSec);
+		TickPaperMapPad(DeltaSec);
 		return true;
 	}));
 	// コントローラーの抜き差し（仕様書 15.03.03）。
@@ -860,6 +895,7 @@ void AEvsPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(DeviceConnectionHandle);
 	FTSTicker::RemoveTicker(InputRepeatTicker);
 	CloseRingAndPoint();	// 輪のために止めたまま残さない
+	ClearAudioListenerOverride();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -892,7 +928,7 @@ AEvsPlayerCharacter* AEvsPlayerController::GetEvsCharacter() const
 
 void AEvsPlayerController::Notify(const FString& Message) const
 {
-	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this); Notice && !Message.IsEmpty())
 	{
 		Notice->Post(Message);
 	}
@@ -1002,12 +1038,47 @@ void AEvsPlayerController::RunPadAct(uint8 Act)
 	case EAct::OrderFollow: OnOrderFollow(); break;
 	case EAct::OrderAttack: OnOrderAttack(); break;
 	case EAct::OrderHold: OnOrderHold(); break;
+	case EAct::OrderClear: OnOrderClear(); break;
 	default: break;
+	}
+}
+
+UEvsPaperMapSubsystem* AEvsPlayerController::GetOpenPaperMap() const
+{
+	UEvsPaperMapSubsystem* Map = GetGameSubsystem<UEvsPaperMapSubsystem>(this);
+	return Map && Map->IsSheetOpen() ? Map : nullptr;
+}
+
+void AEvsPlayerController::TickPaperMapPad(float DeltaSec)
+{
+	UEvsPaperMapSubsystem* Map = GetOpenPaperMap();
+	if (!Map)
+	{
+		return;
+	}
+	constexpr double CursorPerSec = 700.0;	// 【仮】
+	constexpr double NotchesPerSec = 6.0;	// 【仮】
+	float X = 0.f;
+	float Y = 0.f;
+	GetInputAnalogStickState(EControllerAnalogStick::CAS_LeftStick, X, Y);
+	if (const FVector2D Stick(X, -Y); Stick.Size() > EvsPadCommand::StickDeadZone)
+	{
+		Map->MovePadCursor(Stick * (CursorPerSec * DeltaSec));
+	}
+	const double Zoom = (IsInputKeyDown(EKeys::Gamepad_RightShoulder) ? 1.0 : 0.0) - (IsInputKeyDown(EKeys::Gamepad_LeftShoulder) ? 1.0 : 0.0);
+	if (Zoom != 0.0)
+	{
+		Map->PadZoom(Zoom * NotchesPerSec * DeltaSec);
+	}
+	if (WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left))
+	{
+		Map->PadRemove();	// X。地図の間はゲームが止まり、「調べる」の操作は届かないので、ここで見る
 	}
 }
 
 void AEvsPlayerController::TickInputRepeat(float DeltaSec)
 {
+	const bool bPaperMap = GetOpenPaperMap() != nullptr;	// 紙の地図の間、左スティックは矢印を動かす
 	const FKey Keys[][3] = {
 		{ EKeys::Up, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up },
 		{ EKeys::Down, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_LeftStick_Down },
@@ -1020,7 +1091,7 @@ void AEvsPlayerController::TickInputRepeat(float DeltaSec)
 	for (int32 Dir = 0; Dir < UE_ARRAY_COUNT(InputRepeats); ++Dir)
 	{
 		const bool bUsable = bInScreen && !(bCommand && Dir >= 2);
-		const bool bDown = bUsable && (IsInputKeyDown(Keys[Dir][0]) || IsInputKeyDown(Keys[Dir][1]) || IsInputKeyDown(Keys[Dir][2]));
+		const bool bDown = bUsable && (IsInputKeyDown(Keys[Dir][0]) || IsInputKeyDown(Keys[Dir][1]) || (!bPaperMap && IsInputKeyDown(Keys[Dir][2])));
 		for (int32 Count = EvsInputRepeat::Step(InputRepeats[Dir], bDown, DeltaSec); Count > 0; --Count)
 		{
 			switch (Dir)
@@ -1036,6 +1107,11 @@ void AEvsPlayerController::TickInputRepeat(float DeltaSec)
 
 void AEvsPlayerController::OnPadA()
 {
+	if (UEvsPaperMapSubsystem* Map = GetOpenPaperMap())
+	{
+		Map->PadClick();
+		return;
+	}
 	if (bPointByPad && PointMode != EvsMouseInput::EPointMode::None && IsFreePlay())
 	{
 		RunPadPoint();	// 地面の印で行き先・攻める敵を決める（DEC-295）
@@ -1046,6 +1122,12 @@ void AEvsPlayerController::OnPadA()
 
 void AEvsPlayerController::OnPadB()
 {
+	// 演出の途中なら、輪・選び・号令の取り消しより先に、演出を飛ばす。
+	if (TrySkipScript())
+	{
+		LastCancelFrame = GFrameCounter;
+		return;
+	}
 	if (IsFreePlay())
 	{
 		// コントローラーの号令（DEC-295）：指すのをやめる・輪をやめる・選びを消す。メニューは開かない。
@@ -1070,11 +1152,15 @@ void AEvsPlayerController::OnPadB()
 			return;
 		}
 	}
-	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveB(IsFreePlay())));
+	RunPadAct(static_cast<uint8>(EvsPadInput::ResolveB(IsFreePlay(), HasActiveOrder())));
 }
 
 void AEvsPlayerController::OnPadDir(uint8 Dir, bool bFromStick)
 {
+	if (bFromStick && GetOpenPaperMap())
+	{
+		return;
+	}
 	if (IsFreePlay() && (bPadSelecting || bPadRing || (bPointByPad && PointMode != EvsMouseInput::EPointMode::None)))
 	{
 		// LT を押している間の十字キーは仲間を選ぶ。輪・指している間は、十字キー・左スティックの号令を出さない。

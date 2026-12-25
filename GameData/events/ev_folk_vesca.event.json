@@ -1,0 +1,20 @@
+{
+  "id": "ev_folk_vesca",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_vesca"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.rumor_decree_town48", "do": [
+          { "say": "d1", "text": "【仮】今夜は風が強い。お触れも出たことだし、港の灯は消さずにおくよ。" }
+        ] },
+        { "when": "story.rumor_bridge_town48", "do": [
+          { "say": "b1", "text": "【仮】サイナスの橋が流れたってね。鐘が二度鳴る前に、みんな高い所へ上がっていたそうだ。いい引き際だよ。" }
+        ] }
+      ]
+    },
+    { "say": "l1", "text": "霧の前で舵を返した。だから、全員で帰ってこられたのさ。" }
+  ]
+}

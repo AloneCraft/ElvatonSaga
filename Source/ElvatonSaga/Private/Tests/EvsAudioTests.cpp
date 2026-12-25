@@ -12,6 +12,7 @@
 #include "EvsChiptune.h"
 #include "EvsAudioTypes.h"
 #include "EvsGameSubsystems.h"
+#include "EvsUnitSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -431,6 +432,60 @@ bool FEvsAudioSceneRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("町の中は町"), EvsAudio::SceneOf(false, true), FName(TEXT("Town")));
 	TestEqual(TEXT("戦闘中は戦闘"), EvsAudio::SceneOf(true, false), FName(TEXT("Battle")));
 	TestEqual(TEXT("町の中でも戦闘中は戦闘"), EvsAudio::SceneOf(true, true), FName(TEXT("Battle")));
+
+	// ボスと最後の敵（DEC-345）：戦闘の間だけ替わる。題名とゲームオーバーは、相手が誰でも優先。
+	using EvsAudio::EFoe;
+	TestEqual(TEXT("ボスとの戦闘はボス"), EvsAudio::SceneOf(true, false, false, false, EFoe::Boss), FName(TEXT("Boss")));
+	TestEqual(TEXT("町の中でも、ボスとの戦闘はボス"), EvsAudio::SceneOf(true, true, false, false, EFoe::Boss), FName(TEXT("Boss")));
+	TestEqual(TEXT("最後の敵との戦闘は最後の敵"), EvsAudio::SceneOf(true, false, false, false, EFoe::Final), FName(TEXT("FinalBoss")));
+	TestEqual(TEXT("戦闘中でなければ、相手の格は見ない"), EvsAudio::SceneOf(false, true, false, false, EFoe::Final), FName(TEXT("Town")));
+	TestEqual(TEXT("題名の画面は、ボスとの戦闘の印が残っていても題名"), EvsAudio::SceneOf(true, false, true, false, EFoe::Boss), FName(TEXT("Title")));
+	TestEqual(TEXT("最後の敵に負けた後はゲームオーバー"), EvsAudio::SceneOf(true, false, true, true, EFoe::Final), FName(TEXT("GameOver")));
+
+	FEvsUnitTypeDef Type;
+	Type.Id = TEXT("mon_r010");
+	TestTrue(TEXT("ボスの印が無ければ、ふつうの敵"), EvsAudio::FoeOf(Type) == EFoe::Normal);
+	Type.Boss = true;
+	TestTrue(TEXT("ボスの印があれば、ボス"), EvsAudio::FoeOf(Type) == EFoe::Boss);
+	Type.Id = TEXT("ch08_zone");
+	TestTrue(TEXT("ゾーンは最後の敵"), EvsAudio::FoeOf(Type) == EFoe::Final);
+
+	// 曲の選び方：当てていない場面は、1 つ下の場面の曲で代える。
+	FEvsAudioFile File;
+	auto Assign = [&File](const TCHAR* Scene, const TCHAR* Music)
+	{
+		FEvsAudioSceneDef& Def = File.Scenes.AddDefaulted_GetRef();
+		Def.Scene = Scene;
+		Def.Music = Music;
+	};
+	TestTrue(TEXT("何も当てていなければ、曲は無い"), EvsAudio::MusicForScene(File, TEXT("FinalBoss")).IsNone());
+	Assign(TEXT("Battle"), TEXT("m_battle"));
+	TestEqual(TEXT("ボスの曲が無ければ、戦闘の曲"), EvsAudio::MusicForScene(File, TEXT("Boss")), FName(TEXT("m_battle")));
+	TestEqual(TEXT("最後の敵の曲もボスの曲も無ければ、戦闘の曲"), EvsAudio::MusicForScene(File, TEXT("FinalBoss")), FName(TEXT("m_battle")));
+	Assign(TEXT("Boss"), TEXT("m_boss"));
+	TestEqual(TEXT("ボスの曲を当てると、ボスの曲"), EvsAudio::MusicForScene(File, TEXT("Boss")), FName(TEXT("m_boss")));
+	TestEqual(TEXT("最後の敵の曲が無ければ、ボスの曲"), EvsAudio::MusicForScene(File, TEXT("FinalBoss")), FName(TEXT("m_boss")));
+	Assign(TEXT("FinalBoss"), TEXT("m_final"));
+	TestEqual(TEXT("最後の敵の曲を当てると、その曲"), EvsAudio::MusicForScene(File, TEXT("FinalBoss")), FName(TEXT("m_final")));
+	TestEqual(TEXT("ふつうの戦闘の曲は変わらない"), EvsAudio::MusicForScene(File, TEXT("Battle")), FName(TEXT("m_battle")));
+	TestTrue(TEXT("ほかの場面は、代わりの曲を使わない"), EvsAudio::MusicForScene(File, TEXT("Field")).IsNone());
+
+	// データの検査：ボスの曲は無くてもよく、2 つ以上は誤り。
+	auto CountErrors = [&File](const TCHAR* Scene)
+	{
+		TArray<FString> Errors;
+		EvsAudio::Validate(File, Errors);
+		const FString Needle = FString::Printf(TEXT("場面「%s」に当てる曲は 1 つまで"), Scene);
+		int32 Count = 0;
+		for (const FString& Error : Errors)
+		{
+			Count += Error.Contains(Needle) ? 1 : 0;
+		}
+		return Count;
+	};
+	TestEqual(TEXT("ボスの曲が 1 つなら誤りでない"), CountErrors(TEXT("Boss")), 0);
+	Assign(TEXT("Boss"), TEXT("m_boss2"));
+	TestEqual(TEXT("ボスの曲が 2 つなら誤り"), CountErrors(TEXT("Boss")), 1);
 	return true;
 }
 
@@ -620,6 +675,72 @@ bool FEvsAudioArbitrationRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("重要度は 1〜5 に収める（下）"), EvsAudio::ClampSfxPriority(-3), EvsAudio::MinSfxPriority);
 	TestEqual(TEXT("重要度は 1〜5 に収める（上）"), EvsAudio::ClampSfxPriority(99), EvsAudio::MaxSfxPriority);
 	TestEqual(TEXT("範囲内はそのまま"), EvsAudio::ClampSfxPriority(3), 3);
+	return true;
+}
+
+// 位置付きの戦いの音（DEC-345(15)・374(3)）：どの出来事が位置を持つか、距離でどう小さくなるか、倒れた場所が渡るか。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsAudioSpatialRuleTest, "Evs.Game.Audio.Spatial.Rule", AudioTestFlags)
+bool FEvsAudioSpatialRuleTest::RunTest(const FString& Parameters)
+{
+	int32 Spatial = 0;
+	for (const FName Event : EvsAudio::RequiredEvents())
+	{
+		Spatial += EvsAudio::IsSpatialEvent(Event) ? 1 : 0;
+	}
+	TestEqual(TEXT("位置を持つ出来事は 7 つ"), Spatial, 7);
+	for (const TCHAR* Plain : { TEXT("ChestOpen"), TEXT("MenuConfirm"), TEXT("LevelUp"), TEXT("BattleStart"), TEXT("Buy") })
+	{
+		TestFalse(FString::Printf(TEXT("%s は位置を持たない"), Plain), EvsAudio::IsSpatialEvent(Plain));
+	}
+	const FSoundAttenuationSettings Settings = EvsAudio::MakeSfxAttenuation();
+	TestTrue(TEXT("向きが付く"), Settings.bSpatialize && Settings.bAttenuate);
+	const auto At = [&Settings](double Meters) { return Settings.Evaluate(FTransform::Identity, FVector(Meters * 100.0, 0.0, 0.0)); };
+	TestEqual(TEXT("4m は全音量"), At(4.0), 1.f, 0.001f);
+	TestEqual(TEXT("5m は全音量"), At(5.0), 1.f, 0.001f);
+	TestEqual(TEXT("20m は 1 - 15/35"), At(20.0), 1.f - 15.f / 35.f, 0.001f);
+	TestEqual(TEXT("40m は無音"), At(40.0), 0.f, 0.001f);
+	TestTrue(TEXT("39m は鳴らし、40m からは鳴らさない"), EvsAudio::IsAudible(FVector::ZeroVector, FVector(3900.0, 0.0, 0.0)) && !EvsAudio::IsAudible(FVector::ZeroVector, FVector(4000.0, 0.0, 0.0)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsAudioSpatialDownTest, "Evs.Game.Audio.Spatial.DownCue", AudioTestFlags)
+bool FEvsAudioSpatialDownTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
+		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsAudioSubsystem* Audio = World->GetGameInstance()->GetSubsystem<UEvsAudioSubsystem>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	const auto Die = [&](EEvsTeam Team, bool bActor, const TCHAR* Expected)
+	{
+		FEvsUnitDeath Death;
+		Death.UnitId = 987654;
+		Death.Team = Team;
+		Death.bActorDriven = bActor;
+		Death.Location = FVector(1000.0, 2000.0, 0.0);
+		Units->OnUnitDied.Broadcast(Death);
+		FVector At;
+		TestTrue(FString::Printf(TEXT("%s は、倒れた場所つきで頼まれる"), Expected), Audio->GetLastRequestEvent() == Expected && Audio->GetLastRequestLocation(At) && At.Equals(Death.Location));
+	};
+	Die(EEvsTeam::Ally, false, TEXT("AllyDown"));
+	Die(EEvsTeam::Enemy, false, TEXT("EnemyDown"));
+	Die(EEvsTeam::Ally, true, TEXT("AllyDown"));
+	FVector At;
+	Audio->RequestCueAt(TEXT("ChestOpen"), FVector(100.0));
+	TestFalse(TEXT("位置を持たない出来事は、場所を捨てる"), Audio->GetLastRequestLocation(At));
+
+	// 曲の流し直し（記録の儀式）：数えるだけで、場面と曲は変わらない。
+	const int32 Before = Audio->GetMusicRestartCount();
+	const FName Music = Audio->GetCurrentMusic();
+	Audio->RestartMusic();
+	TestTrue(TEXT("流し直しを数え、曲は同じ"), Audio->GetMusicRestartCount() == Before + 1 && Audio->GetCurrentMusic() == Music);
+	Wrapper.DestroyTestWorld(true);
 	return true;
 }
 

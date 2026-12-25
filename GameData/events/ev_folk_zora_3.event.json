@@ -1,0 +1,19 @@
+{
+  "id": "ev_folk_zora_3",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_zora_3"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_louida_prophecy", "do": [
+          { "say": "p1", "text": "ゼナの洞窟の者は、すいしょうだまを見せねば心を開かない。エルダの塔の地下に眠っているそうだ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "【仮】武器屋の剣を見たかい。おれには、まだ重くて持てないんだ。" }
+        ] }
+      ]
+    }
+  ]
+}

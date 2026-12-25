@@ -388,4 +388,67 @@ bool FEvsAccPathTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 敵の気づく距離の倍率（しおかぜのふえ。DEC-417(1)）：ボスでない敵だけが縮む。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsAccNoticeScaleTest, "Evs.Mass.Sense.NoticeScale", EvsSnFlags)
+bool FEvsAccNoticeScaleTest::RunTest(const FString& Parameters)
+{
+	EvsAcc::FWorld World;
+	if (!TestTrue(TEXT("試験用のワールドを開始できる"), World.Start()))
+	{
+		World.Wrapper.ForwardErrorMessages(this);
+		return false;
+	}
+	UEvsUnitSubsystem* Units = World.Units();
+	if (!TestNotNull(TEXT("人物のサブシステムがある"), Units))
+	{
+		return false;
+	}
+	const int32 SenseIndex = EvsAcc::Register(*Units, EvsAcc::EnemyWithinOr(TEXT("acc_notice_sense"), 100000.f, EEvsAction::AttackNearest, EEvsAction::HoldPosition));
+	const int32 IdleIndex = EvsAcc::Register(*Units, EvsAcc::OneAction(TEXT("acc_notice_idle"), EEvsAction::HoldPosition));
+	if (!TestTrue(TEXT("行動プログラムを登録できる"), SenseIndex != INDEX_NONE && IdleIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	// 動かない観察者（気づく距離 30m）が、CentreDist の相手に気づくか。
+	int32 ObserverId = 0;
+	auto Notices = [&](EEvsTeam Team, bool bBoss, float Scale, double CentreDist)
+	{
+		Units->DespawnAllUnits();
+		FEvsUnitSpawnParams Observer = EvsAcc::Unit(Team, 0.0, 0.0, SenseIndex);
+		Observer.SpeedCm = 0.f;
+		Observer.bBoss = bBoss;
+		ObserverId = Units->SpawnUnit(Observer);
+		FEvsUnitSpawnParams Other = EvsAcc::Unit(Team == EEvsTeam::Ally ? EEvsTeam::Enemy : EEvsTeam::Ally, CentreDist, 0.0, IdleIndex);
+		Other.SpeedCm = 0.f;
+		Units->SpawnUnit(Other);
+		Units->SetEnemyNoticeScale(Scale);	// 人物をすべて消すと 1 に戻るので、出した後に決める
+		World.Tick(90);
+		return EvsAcc::ActionOf(*Units, ObserverId) == EEvsAction::AttackNearest;
+	};
+	const EEvsTeam Enemy = EEvsTeam::Enemy;
+	TestTrue(TEXT("倍率 0.5：敵は 15m ちょうどに気づく"), Notices(Enemy, false, 0.5f, 1500.0));
+	TestFalse(TEXT("倍率 0.5：敵は 15.01m には気づかない"), Notices(Enemy, false, 0.5f, 1501.0));
+	TestTrue(TEXT("倍率 0.5：ボスは 30m のまま"), Notices(Enemy, true, 0.5f, 3000.0));
+	TestTrue(TEXT("倍率 0.5：味方の気づく距離は 30m のまま"), Notices(EEvsTeam::Ally, false, 0.5f, 3000.0));
+	TestTrue(TEXT("倍率 1：敵は 30m に気づく"), Notices(Enemy, false, 1.f, 3000.0));
+	TestFalse(TEXT("倍率 1：敵は 30.01m には気づかない"), Notices(Enemy, false, 1.f, 3001.0));
+
+	// すでに気づいている敵も、縮んだ距離の外なら見失う。戻せばまた気づく。
+	TestTrue(TEXT("25m の相手に気づいている"), Notices(Enemy, false, 1.f, 2500.0));
+	Units->SetEnemyNoticeScale(0.5f);
+	World.Tick(90);
+	TestTrue(TEXT("0.5 倍にすると見失う"), EvsAcc::ActionOf(*Units, ObserverId) == EEvsAction::HoldPosition);
+	Units->SetEnemyNoticeScale(1.f);
+	World.Tick(90);
+	TestTrue(TEXT("1 に戻すと、また気づく"), EvsAcc::ActionOf(*Units, ObserverId) == EEvsAction::AttackNearest);
+
+	Units->SetEnemyNoticeScale(3.f);
+	TestEqual(TEXT("倍率は 1 を超えない"), Units->GetEnemyNoticeScale(), 1.f);
+	Units->SetEnemyNoticeScale(-1.f);
+	TestEqual(TEXT("倍率は 0 を下回らない"), Units->GetEnemyNoticeScale(), 0.f);
+	Units->DespawnAllUnits();
+	TestEqual(TEXT("人物をすべて消すと 1 に戻る"), Units->GetEnemyNoticeScale(), 1.f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

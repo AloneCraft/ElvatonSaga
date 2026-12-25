@@ -1,0 +1,14 @@
+{
+  "id": "ev_ch04_boat_helper",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_boat_helper"
+  },
+  "do": [
+    { "say": "l1", "text": "橋脚の陰で見つけました。……切れ端だけです。" },
+    { "say": "l2", "who": "ch04_ena", "text": "……舟を繋ぐのに使って。" },
+    { "say": "l3", "who": "hero", "text": "いいのか。" },
+    { "say": "l4", "who": "ch04_ena", "text": "綱は、舟につなぐものでしょう。" },
+    { "flag": "story.ch04_boat_rope" }
+  ]
+}

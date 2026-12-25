@@ -1,11 +1,12 @@
 {
   "guildRevivePrice": 50,
+  "fortunePrice": 100,
   "towns": [
     {
       "tag": 30,
       "name": "サイナス城下",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "SoulVault", "Recruiter"],
+      "facilities": ["Inn", "ItemShop", "SoulVault", "Recruiter", "Pier"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue"],
       "recruits": [12, 13, 14, 15, 16, 17, 18, 19]
     },
@@ -28,7 +29,7 @@
       "tag": 25,
       "name": "ローラン",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "Tavern"],
+      "facilities": ["Inn", "ItemShop", "Tavern", "Pier"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"]
     },
     {
@@ -43,7 +44,7 @@
       "tag": 40,
       "name": "ネヴァ",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop"],
+      "facilities": ["Inn", "ItemShop", "Pier"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
     },
     {
@@ -56,8 +57,10 @@
     {
       "tag": 56,
       "name": "オケアノス",
+      "tavernName": "人魚のなみだ",
+      "tavernRecruits": [44],
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern", "Pier"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi", "tool_shiokaze_no_fue"],
       "weaponShop": ["eq_trident", "eq_uroko_yoroi"]
     },
@@ -65,7 +68,7 @@
       "tag": 48,
       "name": "ドルフ",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern", "Pier"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"],
       "weaponShop": ["eq_leather_knife", "eq_ki_yumi", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_ki_tate", "eq_glass_tsue", "eq_madou_boushi", "eq_tetsu_yumi", "eq_tetsu_kabuto", "eq_tetsu_tate"]
     },
@@ -75,7 +78,8 @@
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "WeaponShop"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"],
-      "weaponShop": ["eq_tetsu_tsurugi", "eq_tetsu_yumi", "eq_tetsu_yoroi", "eq_tetsu_kabuto", "eq_tetsu_tate", "eq_glass_tsue", "eq_madou_manto", "eq_madou_boushi", "eq_hagane_tsurugi", "eq_hagane_tate", "eq_suisho_tsue", "eq_katana"]
+      "weaponShop": ["eq_tetsu_tsurugi", "eq_tetsu_yumi", "eq_tetsu_yoroi", "eq_tetsu_kabuto", "eq_tetsu_tate", "eq_glass_tsue", "eq_madou_manto", "eq_madou_boushi", "eq_suisho_tsue", "eq_katana"],
+      "weaponShopAfter": { "flag": "story.fate_steel", "items": ["eq_hagane_tsurugi", "eq_hagane_tate"] }
     },
     {
       "tag": 13,
@@ -95,7 +99,7 @@
       "tag": 6,
       "name": "サーラ",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Pier"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_kagi"],
       "weaponShop": ["eq_saara_tsurugi", "eq_saara_yoroi", "eq_saara_kabuto", "eq_saara_tate", "eq_mahou_manto", "eq_mahou_fuudo", "eq_mahou_tate", "eq_silver_mail"],
       "guildShop": ["ball_sureto"]
@@ -112,7 +116,7 @@
       "tag": 14,
       "name": "ネレイア",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern"],
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern", "Pier"],
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"],
       "weaponShop": ["eq_leather_knife", "eq_ki_yumi", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_ki_tate", "eq_glass_tsue", "eq_madou_boushi", "eq_tetsu_yumi", "eq_tetsu_kabuto", "eq_tetsu_tate"]
     },
@@ -210,7 +214,13 @@
       "weaponShop": ["eq_tetsu_tsurugi", "eq_hagane_tsurugi", "eq_hagane_yumi", "eq_tetsu_yoroi", "eq_hagane_yoroi", "eq_tetsu_kabuto", "eq_hagane_kabuto", "eq_hagane_tate", "eq_madou_manto", "eq_suisho_tsue"]
     },
     {
-      "tag": 60, "name": "ラゴン城", "innPrice": 50, "facilities": ["Inn"]
+      "tag": 60,
+      "name": "ラゴン城",
+      "displayName": "アルデラ",
+      "innPrice": 50,
+      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault"],
+      "itemShop": ["potion", "antidote", "ball_adan", "ball_kemuri", "ball_boa", "tool_kagi"],
+      "weaponShop": ["eq_sword", "eq_katana", "eq_ruby_tsue", "eq_uroko_yoroi", "eq_mahou_tate", "eq_mahou_fuudo", "eq_seinaru_manto"]
     }
   ]
 }

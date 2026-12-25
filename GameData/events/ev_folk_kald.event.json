@@ -1,0 +1,20 @@
+{
+  "id": "ev_folk_kald",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_kald"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.rumor_decree_town39", "do": [
+          { "say": "d1", "text": "【仮】サイナスの王さまのお触れが来てな。逃げてきた者を、うちの納屋に泊めとる。" }
+        ] },
+        { "when": "story.rumor_bridge_town39", "do": [
+          { "say": "b1", "text": "【仮】サイナスで鐘が三度鳴って、橋が丸ごと流れたそうな。町じゅうの者が、山のてっぺんまで登ったと聞いとる。" }
+        ] }
+      ]
+    },
+    { "say": "l1", "text": "鍵は七つ、扉は六つ。残る一つは、壁の向こうだと聞いとる。" }
+  ]
+}

@@ -70,6 +70,62 @@ FVector2D EvsPaperUnfold::ProjectPoint(const FEvsPaperPose& Pose, const FEvsPape
 	return FVector2D(Px * Scale, Py * Scale + Pose.OffsetY);
 }
 
+FEvsPaperView EvsPaperUnfold::ClampView(const FEvsPaperView& View)
+{
+	FEvsPaperView Out;
+	Out.Zoom = FMath::Clamp(View.Zoom, 1.0, MaxZoom);
+	const double Range = 0.5 * (1.0 - 1.0 / Out.Zoom);
+	Out.Center.X = FMath::Clamp(View.Center.X, 0.5 - Range, 0.5 + Range);
+	Out.Center.Y = FMath::Clamp(View.Center.Y, 0.5 - Range, 0.5 + Range);
+	return Out;
+}
+
+FEvsPaperView EvsPaperUnfold::ZoomAt(const FEvsPaperView& View, const FVector2D& Anchor, double Notches)
+{
+	FEvsPaperView Out;
+	Out.Zoom = FMath::Clamp(View.Zoom * FMath::Pow(ZoomPerNotch, Notches), 1.0, MaxZoom);
+	Out.Center = Anchor - (Anchor - View.Center) * (View.Zoom / Out.Zoom);
+	return ClampView(Out);
+}
+
+FVector2D EvsPaperUnfold::ProjectView(const FEvsPaperPose& Pose, const FEvsPaperUnfoldSettings& Settings, const FEvsPaperView& View, const FVector2D& Uv)
+{
+	FEvsPaperPose Near = Pose;
+	Near.WidthScale *= static_cast<float>(View.Zoom);
+	Near.HeightScale *= static_cast<float>(View.Zoom);
+	return ProjectPoint(Near, Settings, static_cast<float>(Uv.X - View.Center.X + 0.5), static_cast<float>(Uv.Y - View.Center.Y + 0.5));
+}
+
+bool EvsPaperUnfold::UnprojectView(const FEvsPaperPose& Pose, const FEvsPaperUnfoldSettings& Settings, const FEvsPaperView& View, const FVector2D& Screen, FVector2D& OutUv)
+{
+	const double W = Pose.WidthScale * View.Zoom;
+	const double H = Pose.HeightScale * View.Zoom;
+	const double CosP = FMath::Cos(FMath::DegreesToRadians(Pose.PitchDeg));
+	const double CosY = FMath::Cos(FMath::DegreesToRadians(Pose.YawDeg));
+	if (W < 0.01 || H < 0.01 || CosP < 0.01 || CosY < 0.01)
+	{
+		return false;
+	}
+	// 投影は「画面 = 紙の面の点 × 目までの距離 ÷（目までの距離 + 奥行き）」。奥行きも紙の面の点の一次式なので、倍率 K を先に解ける。
+	const double Dist = FMath::Max(0.5, static_cast<double>(Settings.CameraDistance));
+	const double Rx1 = Screen.X / CosY;
+	const double Ry1 = (Screen.Y - Pose.OffsetY) / CosP;
+	const double Depth1 = Rx1 * FMath::Sin(FMath::DegreesToRadians(Pose.YawDeg)) - Ry1 * FMath::Sin(FMath::DegreesToRadians(Pose.PitchDeg));
+	const double Denominator = 1.0 - Depth1 / Dist;
+	if (Denominator < 0.01)
+	{
+		return false;
+	}
+	const double K = 1.0 / Denominator;
+	const double Rx = Rx1 * K;
+	const double Ry = Ry1 * K;
+	const double Roll = FMath::DegreesToRadians(Pose.RollDeg);
+	const double X = Rx * FMath::Cos(Roll) + Ry * FMath::Sin(Roll);
+	const double Y = -Rx * FMath::Sin(Roll) + Ry * FMath::Cos(Roll);
+	OutUv = FVector2D(X / W, Y / H) + View.Center;
+	return true;
+}
+
 bool EvsPaperUnfold::IsVisible(const FEvsPaperUnfoldState& State)
 {
 	return State.Phase != EEvsPaperUnfoldPhase::Closed && State.Progress > 0.01f;

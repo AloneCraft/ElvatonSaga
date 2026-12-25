@@ -3,6 +3,7 @@
 #include "EvsWorldTimeSubsystem.h"
 #include "EvsGameSubsystems.h"
 #include "EvsGameRules.h"
+#include "EvsGameFramework.h"
 #include "Engine/GameInstance.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
@@ -14,6 +15,7 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Camera/PlayerCameraManager.h"
@@ -191,6 +193,7 @@ void UEvsWorldTimeSubsystem::UpdateLook(float DeltaTime)
 		bApplyLookNow = false;
 		ApplyLook(EvsSkyLook::Compute(GetHours(), CurrentParams));
 	}
+	UpdateRoofCheck(DeltaTime);
 	UpdateRain(DeltaTime);
 }
 
@@ -317,9 +320,44 @@ void UEvsWorldTimeSubsystem::EnsureRain()
 	RainMesh = Mesh;
 }
 
+void UEvsWorldTimeSubsystem::UpdateRoofCheck(float DeltaTime)
+{
+	RoofCheckTimer += DeltaTime;
+	if (RoofCheckTimer < EvsSkyLook::RoofCheckIntervalSec - UE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	RoofCheckTimer = 0.f;
+	if (UnderRoofOverride.IsSet())
+	{
+		bUnderRoof = UnderRoofOverride.GetValue();
+		return;
+	}
+	bUnderRoof = false;
+	UWorld* World = GetWorld();
+	// ダンジョンには天井の当たりが無いので、場所の種類で決める。
+	if (const AEvsGameMode* GameMode = World ? World->GetAuthGameMode<AEvsGameMode>() : nullptr; GameMode && GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Dungeon)
+	{
+		bUnderRoof = true;
+		return;
+	}
+	const APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
+	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	if (!Pawn)
+	{
+		return;
+	}
+	// 頭の上に物があれば屋根の下。木と草（まとめて描く部品）は屋根にしない。
+	const FVector Start = Pawn->GetActorLocation();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(EvsRoofCheck), false, Pawn);
+	TArray<FHitResult> Hits;
+	World->LineTraceMultiByObjectType(Hits, Start, Start + FVector(0.0, 0.0, EvsSkyLook::RoofCheckUpCm), FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	bUnderRoof = Hits.ContainsByPredicate([](const FHitResult& Hit) { return !Cast<UHierarchicalInstancedStaticMeshComponent>(Hit.GetComponent()); });
+}
+
 void UEvsWorldTimeSubsystem::UpdateRain(float DeltaTime)
 {
-	const int32 Count = EvsSkyLook::RainDropCount(CurrentParams.RainAmount);
+	const int32 Count = EvsSkyLook::RainDropCountUnder(CurrentParams.RainAmount, bUnderRoof);
 	if (Count <= 0 && ActiveRainDrops <= 0)
 	{
 		return;	// 降っていなくて、まだ出してもいない：何も作らない

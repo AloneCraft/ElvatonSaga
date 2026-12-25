@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch05_loran_envoy",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch05_loran_envoy"
+  },
+  "do": [
+    { "say": "l1", "text": "【仮】町長に、井戸の話を聞いてもらいましょう。" }
+  ]
+}

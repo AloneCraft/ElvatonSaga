@@ -2,6 +2,9 @@
 #include "EvsSpecialTerrain.h"
 #include "EvsSpecialTerrainActor.h"
 #include "Algo/Reverse.h"
+#include "EvsBenchPlan.h"
+#include "EvsBenchRun.h"
+#include "Dom/JsonObject.h"
 #include "EvsGroundSubsystem.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
@@ -22,6 +25,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMemory.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
@@ -79,17 +83,48 @@ namespace
 		{
 		}
 
+		// 2 時間の周（仕様書 20.08.03）で使う。終わりの知らせ先が空なら、いままでどおり結果のファイルを書いてゲームを終わらせる。
+		struct FOutcome
+		{
+			FString Summary;
+			FString Abort;			// 途中で止まった訳（最後まで回ったなら空）
+			TArray<FString> Lines;	// 段階ごとの結果
+			int32 Steps = 0;
+			int32 Failed = 0;
+		};
+		TFunction<void(const FOutcome&)> OnFinished;
+		bool bTakeShots = true;
+
 		void Run()
 		{
 			BuildSteps();
-			AssignShots();
+			if (bTakeShots)
+			{
+				AssignShots();
+			}
+			RunSteps();
+		}
+
+		// 周と周の間：障害を入れて遊びが続けられることを確かめ、RestoreView があれば、次の周のために題名へ戻す。
+		void RunGap(const TArray<EvsBenchPlan::EFault>& Faults, const TOptional<FRotator>& RestoreView)
+		{
+			AddFaultSteps(Faults);
+			if (RestoreView.IsSet())
+			{
+				AddRestoreStep(RestoreView.GetValue());
+			}
+			RunSteps();
+		}
+
+	private:
+		void RunSteps()
+		{
 			UE_LOG(LogEvsGame, Display, TEXT("遊びの試験：%d 段階を始めます（キーは作り物の入力として操作役へ渡す）"), Steps.Num());
 			RunStart = FPlatformTime::Seconds();
 			TSharedRef<FPlayTestRunner> Self = AsShared();
 			FTSTicker::GetCoreTicker().AddTicker(TEXT("EvsPlayTest"), 0.f, [Self](float) { return Self->Tick(); });
 		}
 
-	private:
 		// ---------------- 画面の画像 ----------------
 
 		// 場面が変わる所だけ撮る。最後の段階は、撮り終える前に終了するので撮らない。
@@ -125,6 +160,10 @@ namespace
 
 		void Shot(const FString& Name)
 		{
+			if (!bTakeShots)
+			{
+				return;
+			}
 			const FString Path = ShotDir() / FString::Printf(TEXT("%02d_%s.png"), Index + 1, *Name);
 			FScreenshotRequest::RequestScreenshot(Path, true, false);
 			UE_LOG(LogEvsGame, Display, TEXT("遊びの試験：画像を撮る %s"), *Path);
@@ -378,7 +417,8 @@ namespace
 		}
 		// 主人公の前の地面で、矢印で指しても人（仲間・敵）に当たらない点を探す。まっすぐ前から左右へ順にずらして試す。
 		// 仲間の並びは毎回すこし違うので、決まった 1 点だと仲間を指してしまうことがある（GPU の試験の版で起きた）。
-		FVector ClearGroundAhead(double DistCm) const
+		// GoalCount が 1 以上なら、その人数ぶんの行き先が全部、立てる所になる点を選ぶ（箱などに重なると、その人には号令が出ない）。
+		FVector ClearGroundAhead(double DistCm, int32 GoalCount = 0) const
 		{
 			const AEvsPlayerCharacter* H = Hero();
 			const AEvsPlayerController* C = EvsController();
@@ -403,7 +443,12 @@ namespace
 					continue;
 				}
 				bool bClear = true;
-				if (U)
+				const AEvsGameMode* Mode = GameMode.Get();
+				for (int32 GoalIndex = 0; bClear && Mode && GoalIndex < GoalCount; ++GoalIndex)
+				{
+					bClear = Mode->CanStandAtGoal(FVector(EvsMouseInput::GoalSpread(FVector2D(At), GoalIndex), At.Z), At);
+				}
+				if (U && bClear)
 				{
 					U->SpatialHash.ForEachInRadius(At, 1000.0, [&](const FEvsSpatialEntry& Entry, double)
 					{
@@ -507,6 +552,7 @@ namespace
 		// ダブルクリックで指し続ける人物（0 なら矢印を動かさない）。
 		int32 MouseFollowUnit = 0;
 		bool MouseRingWasOpen = false;
+		double MouseRetryAt = -1.0;	// 押し直す時刻（段の初めからの秒。負なら押し直さない）
 		FRotator PadSavedView = FRotator::ZeroRotator;	// コントローラーの輪の前のカメラの向き（後片付けで戻す）
 		FVector PadHeroBefore = FVector::ZeroVector;
 		double PadStickFrom = -1.0;	// 印を動かす段で、左スティックを倒し始めた時（段の始まりからの秒）
@@ -937,6 +983,11 @@ namespace
 				Finish(FString());
 				return false;
 			}
+			// 暗転の間は押下が捨てられ、画面もまだ切り替わらない。明け終わるまで、確かめも次の段も待つ。
+			if (const UEvsScreenFlowSubsystem* FadeFlow = WorldSub<UEvsScreenFlowSubsystem>(); FadeFlow && FadeFlow->IsFading())
+			{
+				return true;
+			}
 			FPlayStep& Step = Steps[Index];
 			const double Now = FPlatformTime::Seconds();
 			if (!bStarted)
@@ -944,6 +995,8 @@ namespace
 				bStarted = true;
 				bUpdateFinished = false;
 				StepStart = Now;
+				StepWaitSec = 0.0;
+				LastTickAt = Now;
 				if (Step.Begin)
 				{
 					Step.Begin();
@@ -951,7 +1004,10 @@ namespace
 				return true;
 			}
 			const double Elapsed = Now - StepStart;
-			bool bReady = Elapsed >= Step.MinWaitSec;
+			// 重いコマの間、ゲームの中の時間はほとんど進まない。実際の時間で待つと、動きが終わる前に確かめてしまう。
+			StepWaitSec += FMath::Min(Now - LastTickAt, 1.0 / 30.0);
+			LastTickAt = Now;
+			bool bReady = StepWaitSec >= Step.MinWaitSec;
 			if (Step.Update && !bUpdateFinished)
 			{
 				const bool bDone = Step.Update(Elapsed);
@@ -996,6 +1052,185 @@ namespace
 			return true;
 		}
 
+		// ---------------- 周と周の間（2 時間の周だけ。仕様書 20.08.03）----------------
+
+		// 開いている窓と画面を 1 つずつ閉じる。遊ぶ画面で動いていれば true。
+		bool CloseToPlaying()
+		{
+			UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
+			AEvsGameMode* Mode = GameMode.Get();
+			if (!Flow || !Mode)
+			{
+				return false;
+			}
+			if (Mode->IsCinematicPlaying() && Mode->SkipScript())
+			{
+				return false;
+			}
+			if (Mode->IsDialogueOpen())
+			{
+				Mode->CloseDialogue();
+				return false;
+			}
+			switch (EvsBenchPlan::NextRestore(Flow->GetState().Screen))
+			{
+			case EvsBenchPlan::ERestore::OpenMenu: return !WorldPaused();	// 遊ぶ画面
+			case EvsBenchPlan::ERestore::ReturnToTitle: Flow->CloseMenu(); return false;
+			case EvsBenchPlan::ERestore::CloseSaveSlots: Flow->CloseSaveSlots(); return false;
+			case EvsBenchPlan::ERestore::CloseShop: Flow->CloseShop(); return false;
+			case EvsBenchPlan::ERestore::CloseGuildMenu: Flow->CloseGuildMenu(); return false;
+			case EvsBenchPlan::ERestore::CloseQuestOffer: Flow->CloseQuestOffer(); return false;
+			default: return false;
+			}
+		}
+		static FString SlotPath(int32 Slot) { return UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(Slot)); }
+		static void DeleteSlots()
+		{
+			for (int32 Slot = 0; Slot < EvsSave::SlotCount; ++Slot)
+			{
+				IFileManager::Get().Delete(*SlotPath(Slot), false, true, true);
+			}
+		}
+		// いまの状態を枠 1 へ記録し、中身を文にして返す（書いた時刻は除く）。記録できなければ空。
+		FString StateText()
+		{
+			FString Message;
+			FString Json;
+			FEvsSaveData Data;
+			if (!GameMode->SaveToSlotIndex(0, Message) || !FFileHelper::LoadFileToString(Json, *SlotPath(0)) || !EvsSave::FromJson(Json, Data, Message))
+			{
+				return FString();
+			}
+			Data.SavedAt.Reset();
+			FString Text;
+			return EvsSave::ToJson(Data, Text) ? Text : FString();
+		}
+		// 障害の後も、W の入力が主人公に届く（壁ぎわでも分かるよう、位置ではなく加速で見る）。
+		void AddStillPlayableStep(const FString& After)
+		{
+			Steps.Add({ After + TEXT("の後も、W で動ける"),
+				[this]() { bMoveAccepted = false; BeginHold(); Press(EKeys::W); },
+				[this](double)
+				{
+					bMoveAccepted |= Hero() && !Hero()->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
+					return UpdateHold(1.0);
+				},
+				[this](FString& D) { D = FString::Printf(TEXT("動きの入力が届いた %d・止まっている %d"), bMoveAccepted, WorldPaused()); return bMoveAccepted && !WorldPaused(); }, 0.0, 30.0 });
+		}
+		void AddFaultSteps(const TArray<EvsBenchPlan::EFault>& Faults)
+		{
+			if (Faults.Num() > 0)
+			{
+				Steps.Add({ TEXT("障害の準備：窓を閉じて、遊ぶ画面にする"), nullptr, [this](double) { return CloseToPlaying(); },
+					[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); }, 0.0, 30.0 });
+			}
+			for (const EvsBenchPlan::EFault Fault : Faults)
+			{
+				switch (Fault)
+				{
+				case EvsBenchPlan::EFault::SaveFailure:
+					Steps.Add({ TEXT("障害：記録の失敗では、前の記録がそのまま残り、書けなかったと分かる"),
+						[this]()
+						{
+							// 書きかけのファイルと同じ名前のフォルダーを置いて、書けなくする（利用者の枠には触らない）。
+							const FString Block = SlotPath(0) + TEXT(".tmp");
+							FString Message;
+							FString Before;
+							FString After;
+							FaultMessage.Reset();
+							bFaultOk = GameMode->SaveToSlotIndex(0, Message) && FFileHelper::LoadFileToString(Before, *SlotPath(0)) && IFileManager::Get().MakeDirectory(*Block, true);
+							bFaultOk = bFaultOk && !GameMode->SaveToSlotIndex(0, FaultMessage);
+							IFileManager::Get().DeleteDirectory(*Block, false, true);
+							const UEvsSaveSubsystem* Save = GameSub<UEvsSaveSubsystem>();
+							bFaultOk = bFaultOk && FFileHelper::LoadFileToString(After, *SlotPath(0)) && After == Before
+								&& Save && Save->ReadSummary(UEvsSaveSubsystem::SlotName(0)).bReadable;
+						}, nullptr,
+						[this](FString& D) { D = FString::Printf(TEXT("前の記録が残った %d・文 %s"), bFaultOk, *FaultMessage); return bFaultOk && FaultMessage.Contains(TEXT("記録できませんでした")); } });
+					AddStillPlayableStep(TEXT("記録の失敗"));
+					Steps.Add({ TEXT("記録の失敗の後、もう一度記録すると書ける"), [this]() { bFaultOk = GameMode->SaveToSlotIndex(0, FaultMessage); }, nullptr,
+						[this](FString& D) { D = FaultMessage; return bFaultOk; } });
+					break;
+				case EvsBenchPlan::EFault::BrokenSave:
+					Steps.Add({ TEXT("障害：壊れた記録は読めず、いまの遊びは変わらない"),
+						[this]()
+						{
+							const FString Before = StateText();
+							FaultMessage.Reset();
+							bFaultOk = !Before.IsEmpty() && FFileHelper::SaveStringToFile(TEXT("{ \"FormatVersion\": 1, \"Roster\": "), *SlotPath(1), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+							bFaultOk = bFaultOk && !GameMode->LoadFromSlotIndex(1, FaultMessage) && StateText() == Before;
+							IFileManager::Get().Delete(*SlotPath(1), false, true, true);
+						}, nullptr,
+						[this](FString& D) { D = FString::Printf(TEXT("変わらない %d・文 %s"), bFaultOk, *FaultMessage); return bFaultOk && FaultMessage.Contains(TEXT("読み込めませんでした")); } });
+					AddStillPlayableStep(TEXT("壊れた記録"));
+					break;
+				case EvsBenchPlan::EFault::PadLost:
+					Steps.Add({ TEXT("障害：コントローラーが抜けると、メニューが開いて止まり、知らせが出る"),
+						[this]() { if (AEvsPlayerController* Evs = EvsController()) { Evs->HandleGamepadLost(); } }, nullptr,
+						[this](FString& D)
+						{
+							D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d・お知らせ %s"), (int32)Screen(), WorldPaused(), *RecentNotices());
+							return Screen() == EEvsScreen::Menu && WorldPaused() && RecentNotices().Contains(TEXT("コントローラーが外れました"));
+						} });
+					Steps.Add({ TEXT("コントローラーが抜けた後、Esc でメニューを閉じると動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
+						[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊ぶ）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
+					AddStillPlayableStep(TEXT("コントローラーが抜けた"));
+					break;
+				default:
+					break;
+				}
+			}
+		}
+		// 次の周が前の周と同じ所から始まるよう、記録・設定・カメラを戻し、メニューから題名へ戻る。
+		// 名簿・持ち物・進行・主人公の場所は、題名の「はじめから」が最初へ戻す（AEvsGameMode::ResetForNewGame）。
+		void AddRestoreStep(const FRotator& View)
+		{
+			Steps.Add({ TEXT("次の周の準備：記録と設定を消し、題名へ戻る"),
+				[this, View]()
+				{
+					PointerOff();
+					DeleteSlots();	// 読める記録があると、題名が「つづきから」を選んで始まる
+					if (UEvsSettingsSubsystem* Settings = GameSub<UEvsSettingsSubsystem>())
+					{
+						Settings->ResetToDefaults();
+					}
+					if (Hero() && PC())
+					{
+						Hero()->ZoomInput(EvsCamera::ArmMaxCm);	// 下限（標準の距離）まで寄せる
+						PC()->SetControlRotation(View);
+					}
+				},
+				[this](double)
+				{
+					UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
+					if (!Flow)
+					{
+						return false;
+					}
+					switch (EvsBenchPlan::NextRestore(Flow->GetState().Screen))
+					{
+					case EvsBenchPlan::ERestore::Done: return true;
+					case EvsBenchPlan::ERestore::ReturnToTitle: Flow->ReturnToTitle(); return false;
+					case EvsBenchPlan::ERestore::OpenMenu:
+						if (CloseToPlaying())
+						{
+							if (Hero())
+							{
+								Hero()->ZoomInput(EvsCamera::ArmMaxCm);	// 下限（標準の距離）まで寄せる。場面の窓の間は効かないので、窓を閉じてから
+							}
+							Flow->OpenMenu(EEvsMenuTab::Settings);
+						}
+						return false;
+					default: CloseToPlaying(); return false;
+					}
+				},
+				[this](FString& D)
+				{
+					const UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
+					D = FString::Printf(TEXT("画面 %d（0 題名）・止まっている %d・つづきから %d（0 選べない）"), (int32)Screen(), WorldPaused(), Flow && Flow->CanContinue());
+					return Screen() == EEvsScreen::Title && WorldPaused() && Flow && !Flow->CanContinue();
+				}, 0.0, 30.0 });
+		}
+
 		void Finish(const FString& Abort)
 		{
 			if (!Abort.IsEmpty())
@@ -1005,6 +1240,12 @@ namespace
 			}
 			const FString Summary = FString::Printf(TEXT("遊びの試験の結果：%d 段階のうち 不合格 %d"), Steps.Num(), Failed);
 			UE_LOG(LogEvsGame, Display, TEXT("%s"), *Summary);
+			if (OnFinished)
+			{
+				ReleaseAll();
+				OnFinished({ Summary, Abort, Lines, Steps.Num(), Failed });
+				return;
+			}
 			const FString OutPath = ResultPath();
 			const FString Text = FString(Failed == 0 ? TEXT("PASS") : TEXT("FAIL")) + TEXT("\n") + Summary + TEXT("\n") + FString::Join(Lines, TEXT("\n")) + TEXT("\n");
 			FFileHelper::SaveStringToFile(Text, *OutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
@@ -1040,6 +1281,8 @@ namespace
 		// 歩く速さは秒速 6m から 1.6m に変わった（DEC-336・BaseWalkSpeedCm 600 → 160）。歩く段階の制限時間と押し続けの時間は、この比で延ばす。
 		static constexpr double WalkTimeScale = 600.0 / 160.0;
 		double StepStart = 0.0;
+		double StepWaitSec = 0.0;	// 段が始まってから待った時間。1 コマは 1/30 秒までしか数えない
+		double LastTickAt = 0.0;
 
 		// 段階をまたいで覚えておく値
 		FVector2D SavedPos = FVector2D::ZeroVector;
@@ -1090,6 +1333,163 @@ namespace
 		float SavedParam = 0.f;
 		// 体当たりの回数（戦闘の段階の始め）
 		int32 SavedBumps = 0;
+		// メニューの間に、マウスの操作がゲームへ届かないかの段（仕様書 15.02.03）
+		int32 SavedBalls = 0;
+		// 周と周の間の障害の段（仕様書 20.08.03）
+		bool bFaultOk = false;
+		bool bMoveAccepted = false;
+		FString FaultMessage;
+	};
+
+	// ---------------- 2 時間の周（-EvsPlayTestMinutes。仕様書 20.08.01〜20.08.03）----------------
+
+	// 遊びの試験の 1 周を繰り返し、周と周の間に障害を入れる。1 秒ごとにメモリを読み、1 分ごとに 1 行、周ごとにまとめを書く。
+	class FSoakRunner : public TSharedFromThis<FSoakRunner>
+	{
+	public:
+		FSoakRunner(AEvsGameMode* InGameMode, double Minutes) : GameMode(InGameMode), TotalSeconds(Minutes * 60.0) {}
+
+		void Run()
+		{
+			StartAt = FPlatformTime::Seconds();
+			const APlayerController* Controller = GameMode->GetWorld()->GetFirstPlayerController();
+			StartView = Controller ? Controller->GetControlRotation() : FRotator::ZeroRotator;
+			for (const FString& File : { MinutePath(), JsonPath() })
+			{
+				IFileManager::Get().Delete(*File, false, true, true);	// 前の回の結果と取り違えないように
+			}
+			const TSharedRef<FSoakRunner> Self = AsShared();
+			FTSTicker::GetCoreTicker().AddTicker(TEXT("EvsPlayTestSoak"), static_cast<float>(EvsPerf::MemorySampleIntervalSec), [Self](float) { return Self->Sample(); });
+			StartLap();
+		}
+
+	private:
+		static FString MinutePath() { return FPaths::GetPath(ResultPath()) / TEXT("soak_minutes.jsonl"); }
+		static FString JsonPath() { return FPaths::GetPath(ResultPath()) / TEXT("soak.json"); }
+		double Elapsed() const { return FPlatformTime::Seconds() - StartAt; }
+
+		bool Sample()
+		{
+			if (bFinished)
+			{
+				return false;
+			}
+			const FEvsMemorySample Now = EvsBenchRun::TakeMemorySample(StartAt);
+			Samples.Add(Now);
+			if (Now.Seconds >= NextMinute * 60.0)
+			{
+				EvsBenchRun::AppendMinuteLine(MinutePath(), GameMode.Get(), Now, LapsDone + 1, bInGap ? TEXT("周の間") : TEXT("遊び"));
+				NextMinute = FMath::FloorToInt32(Now.Seconds / 60.0) + 1;
+			}
+			return true;
+		}
+
+		void StartLap()
+		{
+			bInGap = false;
+			const TSharedRef<FPlayTestRunner> Lap = MakeShared<FPlayTestRunner>(GameMode.Get());
+			Lap->bTakeShots = LapsDone == 0;	// 画像は 1 周目だけ（重ねて撮ると、記録の置き場所と時間を使う）
+			Lap->OnFinished = [Self = AsShared()](const FPlayTestRunner::FOutcome& Outcome) { Self->OnLapFinished(Outcome); };
+			Lap->Run();
+		}
+
+		void OnLapFinished(const FPlayTestRunner::FOutcome& Outcome)
+		{
+			++LapsDone;
+			AddOutcome(FString::Printf(TEXT("%d 周目"), LapsDone), Outcome);
+			if (!Outcome.Abort.IsEmpty())
+			{
+				Finish(FString::Printf(TEXT("%d 周目が途中で止まった：%s"), LapsDone, *Outcome.Abort));
+				return;
+			}
+			bMore = EvsBenchPlan::ShouldStartSoakLap(LapsDone, Elapsed(), TotalSeconds);
+			const TArray<EvsBenchPlan::EFault> Faults = EvsBenchPlan::FaultsDue(FaultsDone, Elapsed(), TotalSeconds, !bMore);
+			if (!bMore && Faults.Num() == 0)
+			{
+				Finish(FString());
+				return;
+			}
+			FaultsDone += Faults.Num();
+			FString Name = FString::Printf(TEXT("%d 周目の後"), LapsDone);
+			for (const EvsBenchPlan::EFault Fault : Faults)
+			{
+				Name += FString(TEXT("・")) + EvsBenchPlan::FaultName(Fault);
+			}
+			bInGap = true;
+			const TSharedRef<FPlayTestRunner> Gap = MakeShared<FPlayTestRunner>(GameMode.Get());
+			Gap->bTakeShots = false;
+			Gap->OnFinished = [Self = AsShared(), Name](const FPlayTestRunner::FOutcome& GapOutcome) { Self->OnGapFinished(Name, GapOutcome); };
+			Gap->RunGap(Faults, bMore ? TOptional<FRotator>(StartView) : TOptional<FRotator>());
+		}
+
+		void OnGapFinished(const FString& Name, const FPlayTestRunner::FOutcome& Outcome)
+		{
+			AddOutcome(Name, Outcome);
+			if (!Outcome.Abort.IsEmpty())
+			{
+				Finish(FString::Printf(TEXT("%sで止まった：%s"), *Name, *Outcome.Abort));
+			}
+			else if (bMore)
+			{
+				StartLap();
+			}
+			else
+			{
+				Finish(FString());
+			}
+		}
+
+		// まとめを 1 行足す。不合格の段は、いつ・何の操作だったかを追えるよう、そのまま残す（20.08.03.01）。
+		void AddOutcome(const FString& Name, const FPlayTestRunner::FOutcome& Outcome)
+		{
+			FailedSteps += Outcome.Failed;
+			Lines.Add(FString::Printf(TEXT("%s（始めから %.0f 秒・メモリ %.2f GB）：%s"), *Name, Elapsed(),
+				FPlatformMemory::GetStats().UsedPhysical / (1024.0 * 1024.0 * 1024.0), *Outcome.Summary));
+			for (const FString& Line : Outcome.Lines)
+			{
+				if (Line.Contains(TEXT("→ 不合格")) || Line.StartsWith(TEXT("中断")))
+				{
+					Lines.Add(TEXT("  ") + Line);
+				}
+			}
+			UE_LOG(LogEvsGame, Display, TEXT("長い遊びの試験：%s"), *Lines.Last());
+		}
+
+		void Finish(const FString& StopReason)
+		{
+			bFinished = true;
+			FEvsMemoryVerdict Memory;
+			const TSharedRef<FJsonObject> Object = EvsBenchRun::MakeMemoryJson(Samples, TEXT("遊びの試験を繰り返した。GPU はテクスチャの分だけ"), &Memory);
+			const bool bStopped = !StopReason.IsEmpty() || FailedSteps > 0;
+			const bool bPass = EvsBenchPlan::JudgeRound(bStopped, Memory) != EvsBenchPlan::EResult::Fail;	// 短い確かめで増え方を判定できないだけなら、不合格にしない
+			const FString Summary = FString::Printf(TEXT("長い遊びの試験：%d 周・%.1f 分・不合格の段 %d・障害 %d 種・メモリの増え方の判定 %s%s"), LapsDone, Elapsed() / 60.0, FailedSteps, FaultsDone,
+				!Memory.bGrowthJudged ? TEXT("なし（30 分に足りない）") : Memory.bGrowthOk ? TEXT("合格") : TEXT("不合格"), StopReason.IsEmpty() ? TEXT("") : *(TEXT("・") + StopReason));
+			Object->SetStringField(TEXT("verdict"), bPass ? TEXT("pass") : TEXT("fail"));
+			Object->SetStringField(TEXT("stopped"), StopReason);
+			Object->SetNumberField(TEXT("requestedMinutes"), TotalSeconds / 60.0);
+			Object->SetNumberField(TEXT("lapsDone"), LapsDone);
+			Object->SetNumberField(TEXT("faultsDone"), FaultsDone);
+			Object->SetNumberField(TEXT("failedSteps"), FailedSteps);
+			EvsBenchRun::WriteJson(Object, JsonPath());
+			const FString Text = FString(bPass ? TEXT("PASS") : TEXT("FAIL")) + TEXT("\n") + Summary + TEXT("\n") + FString::Join(Lines, TEXT("\n")) + TEXT("\n");
+			FFileHelper::SaveStringToFile(Text, *ResultPath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			UE_LOG(LogEvsGame, Display, TEXT("%s"), *Summary);
+			FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 1);
+		}
+
+		TWeakObjectPtr<AEvsGameMode> GameMode;
+		double TotalSeconds = 0.0;
+		double StartAt = 0.0;
+		FRotator StartView = FRotator::ZeroRotator;
+		TArray<FEvsMemorySample> Samples;
+		TArray<FString> Lines;
+		int32 LapsDone = 0;
+		int32 FaultsDone = 0;
+		int32 FailedSteps = 0;
+		int32 NextMinute = 0;
+		bool bInGap = false;
+		bool bMore = false;
+		bool bFinished = false;
 	};
 
 	void FPlayTestRunner::BuildSteps()
@@ -1127,6 +1527,22 @@ namespace
 		Steps.Add({ TEXT("題名で W を押しても、主人公は動かない"),
 			[this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
 			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 1.0 });
+		// 途中で止まった前の回の記録が残っていると、題名は「つづきから」を選んで始まる（その記録は、この試験の始めに消している）。
+		Steps.Add({ TEXT("題名で ↑ を押して「はじめから」を選ぶ"),
+			[this]()
+			{
+				const UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
+				if (Flow && Flow->GetState().TitleCursor != 0)
+				{
+					Tap(EKeys::Up);
+				}
+			}, nullptr,
+			[this](FString& D)
+			{
+				const UEvsScreenFlowSubsystem* Flow = WorldSub<UEvsScreenFlowSubsystem>();
+				D = FString::Printf(TEXT("選んでいる行 %d（0 はじめから）"), Flow ? Flow->GetState().TitleCursor : -1);
+				return Flow && Flow->GetState().TitleCursor == 0;
+			}, 0.5 });
 		Steps.Add({ TEXT("Enter で「はじめから」を選ぶと、名前の画面を通らず遊び始める（主人公の名前は伏せたまま「主人公」。DEC-216）"), [this]() { Tap(EKeys::Enter); }, nullptr,
 			[this](FString& D)
 			{
@@ -1138,6 +1554,17 @@ namespace
 				return Screen() == EEvsScreen::Playing && !WorldPaused() && Hero && Hero->Name == TEXT("主人公")
 					&& Hero->Weapon == FName(TEXT("eq_tanken")) && Hero->Armor == FName(TEXT("eq_nuno_fuku")) && Hero->Shield == FName(TEXT("eq_setomono_tate"));
 			}, 0.5 });
+
+		// 物語の仲間は章の手順で加わる（DEC-355(1)）。この試験は章を進めないので、先に 8 人を足しておく。
+		Steps.Add({ TEXT("試験の準備：物語の仲間 8 人を加える"),
+			[this]()
+			{
+				if (AEvsGameMode* Mode = GameMode.Get())
+				{
+					Mode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });
+				}
+			}, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("名簿 %d 人（11 のはず）"), RosterCount()); return RosterCount() == 11; }, 0.5 });
 
 		// 2. 歩く・カメラ
 		Steps.Add({ TEXT("W を押し続けると、カメラの前へ歩く"),
@@ -1265,6 +1692,41 @@ namespace
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Menu && WorldPaused(); } });
 		Steps.Add({ TEXT("メニューの間は W を押しても動かない"), [this]() { SavedPos = HeroPos(); Press(EKeys::W); }, nullptr,
 			[this](FString& D) { const double Moved = FVector2D::Distance(SavedPos, HeroPos()); D = FString::Printf(TEXT("動いた距離 %.0fcm"), Moved); return Moved < 10.0; }, 0.8 });
+		// メニューの上で押した左ボタンとホイールが、うしろのゲームへ届かない（仕様書 15.02.01・15.02.03）。
+		Steps.Add({ TEXT("マウス：メニューの行を左クリックしても、主人公は歩き出さず、たまも減らない"),
+			[this]()
+			{
+				if (UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>())
+				{
+					Inv->AddItem(TEXT("ball_adan"), 1);	// 投げる物が無いと「減らない」を確かめられない（この段の終わりに戻す）
+				}
+				SavedBalls = ItemCount(TEXT("ball_adan"));
+				SavedPos = HeroPos();
+				const UEvsPartySubsystem* P = GameSub<UEvsPartySubsystem>();
+				const TArray<int32> Rows = P ? P->GetRows() : TArray<int32>();
+				if (AEvsPlayerController* C = EvsController(); C && Rows.Num() > 1)
+				{
+					C->ClickMenuRow(Rows[1]);
+				}
+				PointAt(ViewSize() * 0.5);
+				Tap(EKeys::LeftMouseButton);
+			}, nullptr,
+			[this](FString& D)
+			{
+				PointerOff();
+				const int32 Balls = ItemCount(TEXT("ball_adan"));
+				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
+				const bool bWalk = !EvsController() || EvsController()->HasMouseWalk();
+				if (UEvsInventorySubsystem* Inv = GameSub<UEvsInventorySubsystem>())
+				{
+					Inv->RemoveItem(TEXT("ball_adan"), 1);
+				}
+				D = FString::Printf(TEXT("動いた距離 %.0fcm・マウスで歩く %d・たま %d → %d・画面 %d（2 メニュー）"), Moved, bWalk, SavedBalls, Balls, (int32)Screen());
+				return SavedBalls > 0 && Balls == SavedBalls && Moved < 10.0 && !bWalk && Screen() == EEvsScreen::Menu;
+			}, 0.8 });
+		Steps.Add({ TEXT("マウス：メニューの間にホイールを回しても、カメラの距離は変わらない"),
+			[this]() { SavedArm = ArmLength(); SendKey(EKeys::MouseWheelAxis, IE_Axis, -1.f); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f → %.0f"), SavedArm, ArmLength()); return SavedArm > 0.f && FMath::IsNearlyEqual(ArmLength(), SavedArm, 0.1f); }, 0.3 });
 		// パーティーの管理（仕様書 06.07・06.08・14.04、DEC-171）。メニューは「仲間」の項目で開く。
 		// マウス（DEC-191）：一覧の行のクリックでその人を選び、「号令の相手」のボタンで相手が切り替わる（2 回で元に戻す）。
 		Steps.Add({ TEXT("マウス：仲間の一覧の 3 人目の行をクリックすると、その人を選ぶ"),
@@ -1651,9 +2113,24 @@ namespace
 			} });
 		Steps.Add({ TEXT("Esc でメニューを閉じると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
+		Steps.Add({ TEXT("メニューを閉じた後は、ホイールでカメラの距離がまた変わる"),
+			[this]() { SavedArm = ArmLength(); SendKey(EKeys::MouseWheelAxis, IE_Axis, -1.f); }, nullptr,
+			[this](FString& D)
+			{
+				const float After = ArmLength();
+				if (Hero())
+				{
+					Hero()->ZoomInput((After - SavedArm) / EvsCamera::ZoomStepCm);	// 後ろの段のために元の距離へ戻す
+				}
+				D = FString::Printf(TEXT("腕の長さ %.0f → %.0f"), SavedArm, After);
+				return After > SavedArm + 1.f;
+			}, 0.3 });
 
 		// コントローラーと右クリック（DEC-222）：遊んでいる間の B・右クリックでメニューが開き、メニューでは十字キーで選び、B・右クリックで閉じる。
 		// 十字キーの上で号令が変わる。キーボードの段と同じ入力の仕組みを通る（作り物のキー入力でコントローラーのキーも送れる）。
+		// 号令が出ている間の B は、先に号令を取り消す（DEC-379(7)）。ここまでの段で、仲間に別々の号令が出ている。
+		Steps.Add({ TEXT("コントローラー：号令が出ている間の B は、号令を取り消し、メニューは開かない"), [this]() { Tap(EKeys::Gamepad_FaceButton_Right); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（1 遊び）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
 		Steps.Add({ TEXT("コントローラー：遊んでいる間に B でメニューが開き、ゲームが止まる"), [this]() { Tap(EKeys::Gamepad_FaceButton_Right); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d（2 メニュー）・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Menu && WorldPaused(); } });
 		Steps.Add({ TEXT("コントローラー：メニューで十字キーの下を押すと、選ぶ人が変わる"),
@@ -1789,6 +2266,10 @@ namespace
 				D = FString::Printf(TEXT("先まで %.0f cm・歩きの途中 %d・会話の窓 %d"), FVector2D::Distance(HeroPos(), FVector2D(MouseWalkTarget)), C && C->HasMouseWalk(), GM && GM->IsDialogueOpen());
 				return FVector2D::Distance(HeroPos(), FVector2D(MouseWalkTarget)) < 150.0;
 			}, 0.3, 10.0 });
+		// 仲間をクリックする試験と囲んで選ぶ試験は、仲間が画面に写っている前提。標準の距離（0.9m）では後ろ寄りの仲間が写りにくいので、先に引いて写す。
+		Steps.Add({ TEXT("仲間を選ぶ準備：ホイールを後ろへ 3 目盛り回して、仲間が写る距離まで引く"),
+			[this]() { SendKey(EKeys::MouseWheelAxis, IE_Axis, -3.f); }, nullptr,
+			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f"), ArmLength()); return ArmLength() > 400.f; }, 0.3 });
 		Steps.Add({ TEXT("マウス：仲間を左クリックすると、その仲間が選ばれる（DEC-292）"),
 			[this]()
 			{
@@ -1825,10 +2306,6 @@ namespace
 				D = FString::Printf(TEXT("指した人 %d・選んだ人 %s"), MousePickedPerson, C ? *FString::JoinBy(C->GetSelectedPersons(), TEXT(","), [](int32 Id) { return FString::FromInt(Id); }) : TEXT("-"));
 				return MousePickedPerson != 0 && C && C->GetSelectedPersons() == TArray<int32>({ MousePickedPerson });
 			}, 0.3, 5.0, TEXT("mouse_select_one") });
-		// 囲んで選ぶ試験は、仲間が画面に写っている前提。標準の距離（0.9m）では後ろ寄りの仲間が写りにくいので、先に引いて写す。
-		Steps.Add({ TEXT("囲んで選ぶ準備：ホイールを後ろへ 3 目盛り回して、仲間が写る距離まで引く"),
-			[this]() { SendKey(EKeys::MouseWheelAxis, IE_Axis, -3.f); }, nullptr,
-			[this](FString& D) { D = FString::Printf(TEXT("腕の長さ %.0f"), ArmLength()); return ArmLength() > 400.f; }, 0.3 });
 		Steps.Add({ TEXT("マウス：左ドラッグで画面全体を囲むと、写っている仲間がまとめて選ばれる（DEC-292）"),
 			[this]()
 			{
@@ -1887,7 +2364,7 @@ namespace
 				}
 				else if (MouseStepFrame == 8)
 				{
-					MouseWalkTarget = ClearGroundAhead(900.0);
+					MouseWalkTarget = ClearGroundAhead(900.0, EvsController() ? EvsController()->GetSelectedPersons().Num() : 0);
 					PointAtWorld(MouseWalkTarget);
 					Tap(EKeys::LeftMouseButton);
 				}
@@ -1969,13 +2446,40 @@ namespace
 					PointAtUnit(UnitId);
 				}
 				MouseFollowUnit = UnitId;
+				MouseRetryAt = -1.0;
 			},
-			[this](double)
+			[this](double Elapsed)
 			{
+				// 仲間は歩くので、押す直前にほかの仲間が前へ入ると、別の人を押すことがある。そのときは輪を閉じ、ダブルクリックの間を空けて押し直す。
+				if (MouseRetryAt >= 0.0)
+				{
+					if (Elapsed < MouseRetryAt)
+					{
+						return false;
+					}
+					MouseRetryAt = -1.0;
+					MouseStepFrame = 0;
+					if (FindVisibleCompanion(MousePickedPerson, MouseFollowUnit))
+					{
+						PointAtUnit(MouseFollowUnit);
+					}
+				}
 				++MouseStepFrame;
 				DoubleClickStep(MouseStepFrame);
 				if (MouseStepFrame == 10)
 				{
+					const AEvsPlayerController* C = EvsController();
+					FVector2D Center;
+					const bool bOpen = C && C->GetRingCenter(Center);
+					if (!bOpen || !C->GetSelectedPersons().Contains(MousePickedPerson))
+					{
+						if (bOpen)
+						{
+							Tap(EKeys::RightMouseButton);
+						}
+						MouseRetryAt = Elapsed + 1.0;
+						return false;
+					}
 					PointAtRingItem(EvsMouseInput::ERingItem::Follow);
 					Tap(EKeys::LeftMouseButton);
 				}
@@ -1988,7 +2492,7 @@ namespace
 				const int32 Order = U ? (int32)U->GetOrderFor(MousePickedPerson) : -1;
 				D = FString::Printf(TEXT("人 %d の行き先 %d・号令 %d（0 追従）・お知らせ %s"), MousePickedPerson, bGoal, Order, *RecentNotices(1));
 				return MousePickedPerson != 0 && !bGoal && Order == (int32)EEvsPartyOrder::Follow && RecentNotices(1).Contains(TEXT("追従"));
-			}, 0.3, 5.0 });
+			}, 0.3, 10.0 });
 		Steps.Add({ TEXT("マウス：地面を左クリックすると、選びが消える（後片付け。矢印も本物へ戻す）"),
 			[this]()
 			{
@@ -2223,7 +2727,8 @@ namespace
 				PointAtUnit(BallEnemyId);
 				Tap(EKeys::LeftMouseButton);
 			},
-			[this](double) { return BallEnemyHp() < BallEnemyHpBefore; },
+			// 仲間の攻撃でも敵の体力は減るので、たまが減って、たまの分の被害が入るまで待つ。
+			[this](double) { return ItemCount(TEXT("ball_adan")) < BallCountBefore && BallEnemyHp() <= BallEnemyHpBefore - 20.f; },
 			[this](FString& D)
 			{
 				D = FString::Printf(TEXT("アダン %d → %d・敵の体力 %.0f → %.0f"), BallCountBefore, ItemCount(TEXT("ball_adan")), BallEnemyHpBefore, BallEnemyHp());
@@ -2840,7 +3345,17 @@ namespace
 		Steps.Add({ TEXT("Esc で店を出ると、ゲームが動き出す"), [this]() { Tap(EKeys::Escape); }, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("画面 %d・止まっている %d"), (int32)Screen(), WorldPaused()); return Screen() == EEvsScreen::Playing && !WorldPaused(); } });
 		Steps.Add(WalkStep(FString::Printf(TEXT("「%s」まで歩く"), *Recruiter.Name), [this, Recruiter]() { return SvcM(Recruiter); }, 150.0, 30.0));
-		Steps.Add({ TEXT("E で雇う（所持金から雇う値段を払う）"), [this]() { SavedCount = RosterCount(); SavedGold = Gold(); Tap(EKeys::E); }, nullptr,
+		Steps.Add({ TEXT("E で雇う（所持金から雇う値段を払う）"), [this]()
+			{
+				// 歩く途中で町の人にぶつかると会話の窓が開き、E は会話を送るほうに使われる。
+				if (AEvsGameMode* Mode = GameMode.Get())
+				{
+					Mode->CloseDialogue();
+				}
+				SavedCount = RosterCount();
+				SavedGold = Gold();
+				Tap(EKeys::E);
+			}, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("名簿 %d → %d 人・所持金 %d → %d"), SavedCount, RosterCount(), SavedGold, Gold()); return RosterCount() == SavedCount + 1 && Gold() <= SavedGold; } });
 
 		// 9. 宿
@@ -3600,6 +4115,12 @@ void EvsPlayTest::Start(AEvsGameMode* GameMode)
 	IFileManager::Get().Delete(*UEvsSettingsSubsystem::GetSettingsPath(), false, true, true);
 	// 前回の画像を消す（今回の様子だけを残す）。
 	IFileManager::Get().DeleteDirectory(*ShotDir(), false, true);
+	double SoakMinutes = 0.0;
+	if (EvsBenchPlan::ReadSoakMinutes(FCommandLine::Get(), SoakMinutes))
+	{
+		MakeShared<FSoakRunner>(GameMode, SoakMinutes)->Run();
+		return;
+	}
 	MakeShared<FPlayTestRunner>(GameMode)->Run();
 }
 #endif	// UE_BUILD_SHIPPING

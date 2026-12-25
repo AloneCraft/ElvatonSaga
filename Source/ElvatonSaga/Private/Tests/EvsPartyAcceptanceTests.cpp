@@ -7,6 +7,8 @@
 #include "../EvsGridSubsystem.h"
 #include "../EvsMenuGrid.h"
 #include "Misc/AutomationTest.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
@@ -16,6 +18,8 @@
 #include "EvsGameSubsystems.h"
 #include "EvsGameFramework.h"
 #include "EvsUnitSubsystem.h"
+#include "EvsGroundSubsystem.h"
+#include "EvsMouseInput.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "EvsPlayerControllerTestAccess.h"
@@ -123,6 +127,7 @@ namespace EvsPartyAcceptance
 				Wrapper.DestroyTestWorld(true);
 				return false;
 			}
+			GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });	// 物語の仲間がそろった状態で確かめる（始めはルーナとゼナだけ。DEC-355(1)）
 			Leader = Units->GetLeaderLocation() + FVector(0.0, -100000.0, 0.0);
 			Units->SetLeaderLocation(Leader);
 			return true;
@@ -1103,6 +1108,196 @@ bool FEvsPartyAcceptOrdersLoopTest::RunTest(const FString& Parameters)
 
 // ---------------- 06.03・06.10：戦闘不能・生き返り・雇って離れる（ワールドあり）----------------
 
+// 仲間は、章の手順が済むたびに加わる（DEC-355(1)）。記録を読むと、済んだ手順の分が足りなければ足す。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyChapterJoinTest, "Evs.Game.Party.Acceptance.ChapterJoin", EvsPartyAcceptance::Flags)
+bool FEvsPartyChapterJoinTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const int32 Jino = 3, Wanyui = 2, Luna = 10, Zena = 11;
+	UEvsProgressSubsystem* Progress = Rig.World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	Rig.Party->ResetToInitial();
+	Rig.GameMode->RebuildUnitsFromState();
+	auto Has = [&Rig](int32 Id) { return EvsParty::Find(Rig.Party->GetRoster(), Id) != nullptr; };
+	TestTrue(TEXT("始めは、物語の仲間がまだいない"), !Has(Jino) && !Has(Wanyui) && Has(Luna) && Has(Zena));
+	Progress->ChapterId = EvsChapter::FirstChapter;
+	Progress->ChapterStep = 0;
+	Progress->SetFlags({ TEXT("story.ch01_fish") });
+	TestTrue(TEXT("第 1 章の手順 1 が済む"), Rig.GameMode->UpdateChapter(Rig.Leader));
+	TestTrue(TEXT("ジノーが名簿に入り、世界に出る。ほかの人はまだ"), Has(Jino) && Rig.GameMode->FindCompanionUnitId(Jino) != 0 && !Has(Wanyui));
+	const int32 Count = Rig.Party->GetRoster().Members.Num();
+	TestEqual(TEXT("同じ人をもう一度加えても増えない"), Rig.GameMode->AddPeopleToRoster({ Jino }), 0);
+
+	const FString SlotPath = UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(0));
+	FString Message;
+	auto Reload = [&]() { return Rig.GameMode->SaveToSlotIndex(0, Message) && Rig.GameMode->LoadFromSlotIndex(0, Message); };
+	TestTrue(TEXT("記録して読んでも、人数は同じ"), Reload() && Rig.Party->GetRoster().Members.Num() == Count && Rig.GameMode->FindCompanionUnitId(Jino) != 0);
+
+	// 名簿が足りない記録（第 2 章の手順 1 まで進んでいる）。
+	Rig.Party->ResetToInitial();
+	Progress->ChapterId = TEXT("ch02");
+	Progress->ChapterStep = 1;
+	TestTrue(TEXT("足りない人が足される"), Reload() && Has(Jino) && Has(Wanyui) && !Has(4));
+
+	// 先の人まで名簿にいる古い記録は、減らさない。
+	Rig.GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });
+	Progress->ChapterId = EvsChapter::FirstChapter;
+	Progress->ChapterStep = 0;
+	const int32 Everyone = Rig.Party->GetRoster().Members.Num();
+	TestTrue(TEXT("始めから全員いる古い記録は、そのまま続く"), Reload() && Rig.Party->GetRoster().Members.Num() == Everyone);
+	IFileManager::Get().Delete(*SlotPath, false, true, true);
+	Rig.Close(*this);
+	return true;
+}
+
+// 物語の一時離脱（DEC-344(15)）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyAwayTest, "Evs.Game.Party.Acceptance.Away", EvsPartyAcceptance::Flags)
+bool FEvsPartyAwayTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const int32 Karon = 4;
+	Rig.GameMode->AddPeopleToRoster({ Karon });
+	auto State = [&Rig]() { const FEvsPartyMember* M = EvsParty::Find(Rig.Party->GetRoster(), 4); return M ? M->State : EEvsMemberState::Down; };
+	const FEvsPartyMember* Hero = EvsParty::FindProtagonist(Rig.Party->GetRoster());
+	TestFalse(TEXT("主人公は離脱できない"), Hero && Rig.GameMode->SetMemberAway(Hero->PersonId));
+	TestFalse(TEXT("名簿にいない人は離脱できない"), Rig.GameMode->SetMemberAway(999));
+	TestFalse(TEXT("同行中の人は、戻せない"), Rig.GameMode->ReturnMember(Karon));
+	TestTrue(TEXT("カロンが離脱する"), Rig.GameMode->SetMemberAway(Karon) && State() == EEvsMemberState::Away && Rig.GameMode->FindCompanionUnitId(Karon) == 0);
+	TestFalse(TEXT("二重には離脱しない"), Rig.GameMode->SetMemberAway(Karon));
+	TestEqual(TEXT("加わる手順が後から来ても、二重に足さない"), Rig.GameMode->AddPeopleToRoster({ Karon }), 0);
+
+	Rig.Inventory->AddItem(TEXT("eq_tanken"), 1);
+	const int32 Swords = Rig.Inventory->GetCount(TEXT("eq_tanken"));
+	FString Message;
+	Rig.Party->SelectPerson(Karon);
+	TestTrue(TEXT("表からの付け替えは断られる"), !Rig.GameMode->EquipPersons({ Karon }, EEvsEquipSlot::Weapon, TEXT("eq_tanken"), Message) && Message.Contains(TEXT("離脱中")));
+	TestTrue(TEXT("1 つずつの付け替えも断られる"), !Rig.GameMode->CycleEquipForSelected(Message) && Message.Contains(TEXT("離脱中")));
+	TestTrue(TEXT("まとめて付けるのも断られる"), !Rig.GameMode->EquipBest(Karon, Message) && Message.Contains(TEXT("離脱中")));
+	TestEqual(TEXT("持ち物は減らない"), Rig.Inventory->GetCount(TEXT("eq_tanken")), Swords);
+	TestTrue(TEXT("管理画面の説明に「離脱中」と出る"), EvsMenuGrid::PersonDetail(Rig.World->GetGameInstance()).Contains(TEXT("離脱中")));
+
+	const FString SlotPath = UEvsSaveSubsystem::GetSlotPath(UEvsSaveSubsystem::SlotName(0));
+	TestTrue(TEXT("記録して読んでも離脱中のままで、世界に出ない"), Rig.GameMode->SaveToSlotIndex(0, Message) && Rig.GameMode->LoadFromSlotIndex(0, Message)
+		&& State() == EEvsMemberState::Away && Rig.GameMode->FindCompanionUnitId(Karon) == 0);
+	TestTrue(TEXT("戻すと同行中になり、世界に出る"), Rig.GameMode->ReturnMember(Karon) && State() == EEvsMemberState::Active && Rig.GameMode->FindCompanionUnitId(Karon) != 0);
+	IFileManager::Get().Delete(*SlotPath, false, true, true);
+	Rig.Close(*this);
+	return true;
+}
+
+// 傭兵に暇を出す（DEC-347(16)・371(3)・376(2)）：装備は持ち物へ戻り、戻せないときは何も変わらない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMercenaryDismissTest, "Evs.Game.Mercenary.Dismiss", EvsPartyAcceptance::Flags)
+bool FEvsMercenaryDismissTest::RunTest(const FString& Parameters)
+{
+	auto Merc = [](int32 Id)
+	{
+		FEvsPartyMember M;
+		M.PersonId = Id;
+		M.Name = TEXT("傭兵");
+		M.bMercenary = true;
+		M.Weapon = TEXT("w");
+		M.Shield = TEXT("s");
+		return M;
+	};
+	FEvsPartyRoster Roster;
+	Roster.Members = { Merc(101), Merc(102), Merc(103) };
+	Roster.Members[2].bMercenary = false;
+	FEvsInventoryState Bag;
+	Bag.Gold = 70;
+	Bag.Items.Add(TEXT("s"), EvsInventory::MaxStack - 1);
+	FString Error;
+	TestTrue(TEXT("1 人目は別れられ、装備が戻る"), EvsServices::Dismiss(Roster, Bag, {}, 101, Error) && !EvsParty::Find(Roster, 101) && Bag.Items.FindRef(TEXT("w")) == 1 && Bag.Items.FindRef(TEXT("s")) == EvsInventory::MaxStack);
+	TestEqual(TEXT("お金は返らない"), Bag.Gold, 70);
+	TestTrue(TEXT("盾が持てないので、2 人目は断られる。剣も戻らない"), !EvsServices::Dismiss(Roster, Bag, {}, 102, Error) && EvsParty::Find(Roster, 102) && Bag.Items.FindRef(TEXT("w")) == 1 && Error.Contains(TEXT("いっぱい")));
+	TestTrue(TEXT("傭兵でない人とは別れられない"), !EvsServices::Dismiss(Roster, Bag, {}, 103, Error) && Error.Contains(TEXT("傭兵ではない")));
+	TestFalse(TEXT("いない人とは別れられない"), EvsServices::Dismiss(Roster, Bag, {}, 999, Error));
+	return true;
+}
+
+// 仲間の表から別れる。占い師の払いと話も、同じ場で確かめる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMercenaryDismissWorldTest, "Evs.Game.Mercenary.DismissWorld", EvsPartyAcceptance::Flags)
+bool FEvsMercenaryDismissWorldTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UGameInstance* GameInstance = Rig.World->GetGameInstance();
+	const FEvsPersonDef* Found = Rig.Master->Get().People.FindByPredicate([&Rig](const FEvsPersonDef& P)
+	{
+		return !P.Protagonist && !P.InitiallyJoined && P.PersonId > 11 && !EvsParty::Find(Rig.Party->GetRoster(), P.PersonId);
+	});
+	if (!TestNotNull(TEXT("雇える傭兵がいる"), Found))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	// people.json の傭兵は武器を持たない。武器が戻ることを見るため、写しに剣を持たせて雇う。
+	FEvsPersonDef Armed = *Found;
+	Armed.Weapon = TEXT("old_sword");
+	const FEvsPersonDef* Person = &Armed;
+	const int32 Id = Person->PersonId;
+	FString Message;
+	auto HireAgain = [&]()
+	{
+		FEvsPartyRoster Roster = Rig.Party->GetRoster();
+		FEvsInventoryState Bag = Rig.Inventory->GetState();
+		Bag.Gold = 5000;
+		const bool bHired = EvsServices::Hire(Roster, Bag, *Person, Rig.Master->Get().Growth, 1, Message);
+		Rig.Party->SetRoster(Roster);
+		Rig.Inventory->SetState(Bag);
+		Rig.GameMode->SpawnMissingCompanions();
+		return bHired && Rig.GameMode->FindCompanionUnitId(Id) != 0;
+	};
+	TestTrue(TEXT("傭兵を雇う"), HireAgain());
+	auto Choices = [&](int32 PersonId)
+	{
+		EvsMenuGrid::FModel Model;
+		EvsMenuGrid::Build(GameInstance, EvsMenuGrid::Party, Model);
+		return EvsMenuGrid::CellChoices(GameInstance, Model, PersonId, Model.Columns.IndexOfByPredicate([](const EvsGrid::FColumn& C) { return C.Id == TEXT("merc"); }));
+	};
+	TestEqual(TEXT("物語の仲間には「わかれる」が出ない"), Choices(10).Num(), 0);
+	const int32 Before = Rig.Inventory->GetCount(Person->Weapon);
+	TArray<EvsMenuGrid::FChoice> Menu = Choices(Id);
+	if (TestTrue(TEXT("傭兵のマスに「わかれる・やめる」が出る"), Menu.Num() == 2 && Menu[0].Label.Contains(TEXT("わかれる"))))
+	{
+		Menu[1].Run();
+		TestNotNull(TEXT("「やめる」では別れない"), EvsParty::Find(Rig.Party->GetRoster(), Id));
+		Menu[0].Run();
+		TestTrue(TEXT("別れると、名簿と世界からいなくなり、武器が戻る"), !EvsParty::Find(Rig.Party->GetRoster(), Id) && Rig.GameMode->FindCompanionUnitId(Id) == 0 && Rig.Inventory->GetCount(Person->Weapon) == Before + 1);
+	}
+	TestTrue(TEXT("もう一度雇える"), HireAgain());
+
+	// 酒場の占い師：100 G 払うと話が出る。足りなければ何も起きない。
+	FEvsServiceDef Fortune;
+	Fortune.Id = TEXT("fortune_t");
+	Fortune.Name = TEXT("占い師");
+	Fortune.Kind = EEvsServiceKind::Fortune;
+	Fortune.Price = 100;
+	GameInstance->GetSubsystem<UEvsMasterDataSubsystem>()->SetActiveServices({ Fortune });
+	UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
+	const int32 StepBefore = Progress->ChapterStep;
+	FEvsInventoryState Bag = Rig.Inventory->GetState();
+	Bag.Gold = 150;
+	Rig.Inventory->SetState(Bag);
+	TestTrue(TEXT("占ってもらえる"), Rig.GameMode->UseService(Fortune.Id, Message) && Rig.Inventory->GetState().Gold == 50 && Rig.GameMode->IsDialogueOpen());
+	TestTrue(TEXT("お金が足りなければ断られ、減らない"), !Rig.GameMode->UseService(Fortune.Id, Message) && Rig.Inventory->GetState().Gold == 50 && Message.Contains(TEXT("お金が足りません")));
+	TestEqual(TEXT("占っても章は進まない"), Progress->ChapterStep, StepBefore);
+	Rig.Close(*this);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyAcceptLifecycleLoopTest, "Evs.Game.Party.Acceptance.LifecycleLoop", EvsPartyAcceptance::Flags)
 bool FEvsPartyAcceptLifecycleLoopTest::RunTest(const FString& Parameters)
 {
@@ -1364,11 +1559,12 @@ bool FEvsPartyAcceptSlotsLoopTest::RunTest(const FString& Parameters)
 		EnemyParams.SpeedCm = 0.f;
 		const int32 EnemyId = Rig.Units->SpawnUnit(EnemyParams);
 		FVector At = FVector::ZeroVector;
-		if (EnemyId != 0 && Rig.Locate(PersonId, At))
+		// 速さの高い人はよけることがある（DEC-213）ので、倒れるまで繰り返す。
+		for (int32 Try = 0; Try < 30 && EnemyId != 0 && Rig.Locate(PersonId, At); ++Try)
 		{
 			Rig.Units->QueueAreaAttack(At, 30.f, EEvsTeam::Enemy, 1000000.f, EnemyId);
+			Rig.Tick(0.5f);
 		}
-		Rig.Tick(0.5f);
 		Rig.Units->DespawnUnit(EnemyId);
 		Rig.Tick(4.f);
 	};
@@ -1608,6 +1804,157 @@ bool FEvsOrderAcceptRingGuardTest::RunTest(const FString& Parameters)
 		FAccess::OpenMouseRing(*Controller, { First->PersonId });
 		TestTrue(TEXT("マウスの輪は、開いてもゲームを止めない"), IsOpen() && !Flow->IsHoldingForRing());
 	}
+	Rig.Close(*this);
+	return true;
+}
+
+// 19.11.02（DEC-348）：開発用の、選んだ 1 人の表示。初めは出ず、1 人だけ選んだときの今の値を出し、ゲームの状態を変えない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudDebugSelectedTest, "Evs.Game.Hud.Acceptance.DebugSelected", EvsPartyAcceptance::Flags)
+bool FEvsHudDebugSelectedTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	IConsoleVariable* Show = IConsoleManager::Get().FindConsoleVariable(TEXT("Evs.Debug.ShowSelected"));
+	if (!TestNotNull(TEXT("切り替えの変数がある"), Show))
+	{
+		return false;
+	}
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	const int32 Before = Show->GetInt();
+	Rig.GatherCompanions();
+	Rig.Tick(0.5f);
+	const int32 UnitId = Rig.GameMode->FindCompanionUnitId(3);
+	auto Text = [&Rig](const TArray<int32>& Persons) { return AEvsHUD::DebugSelectedText(Rig.World, Persons); };
+	Show->Set(0, ECVF_SetByCode);
+	TestTrue(TEXT("切ってある間は出ない"), Text({ 3 }).IsEmpty());
+
+	EEvsAction Action = EEvsAction::None, ActionAfter = EEvsAction::None;
+	int32 BlockId = -1, BlockAfter = -1;
+	TestTrue(TEXT("仲間の行動を読める"), Rig.Units->GetUnitAction(UnitId, Action, BlockId));
+	const FString RosterBefore = Fingerprint(Rig.Party->GetRoster());
+	const EEvsPartyOrder OrderBefore = Rig.Units->GetOrderFor(3);
+
+	Show->Set(1, ECVF_SetByCode);
+	TestTrue(TEXT("体力を決めておく"), Rig.Units->SetUnitHealth(UnitId, 5.f));
+	const FString Shown = Text({ 3 });
+	TestTrue(FString::Printf(TEXT("今の体力と行動が出る（%s）"), *Shown), Shown.Contains(TEXT("体力 5.0 /")) && Shown.Contains(EvsBehaviorEdit::ActionName(Action)));
+	TestTrue(TEXT("選んだブロックの番号が出る"), Shown.Contains(BlockId >= 0 ? FString::Printf(TEXT("ブロック %d（"), BlockId) : FString(TEXT("ブロック なし"))));
+	TestTrue(TEXT("誰も選んでいない・2 人選んだ・名簿にいない人では出ない"), Text({}).IsEmpty() && Text({ 3, 4 }).IsEmpty() && Text({ 999 }).IsEmpty());
+	Rig.Units->GetUnitAction(UnitId, ActionAfter, BlockAfter);
+	TestTrue(TEXT("表示しても、行動・号令・名簿は変わらない"), ActionAfter == Action && BlockAfter == BlockId && Rig.Units->GetOrderFor(3) == OrderBefore
+		&& Fingerprint(Rig.Party->GetRoster()) == RosterBefore);
+	Show->Set(Before, ECVF_SetByCode);
+	Rig.Close(*this);
+	return true;
+}
+
+// 15.06.02（DEC-345）：「ここへ行く」は、行ける人にだけ出し、行けない人数を知らせる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsOrderAcceptGoBlockedTest, "Evs.Game.Order.Acceptance.GoBlocked", EvsPartyAcceptance::Flags)
+bool FEvsOrderAcceptGoBlockedTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UEvsGroundSubsystem* Ground = Rig.World->GetSubsystem<UEvsGroundSubsystem>();
+	if (!TestNotNull(TEXT("地面"), Ground))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	FString Message;
+	auto Reset = [&]() { return Rig.GameMode->IssueOrderAll(EEvsPartyOrder::Follow, Message) && Rig.Units->GetPersonGoals().Num() == 0; };
+	auto IsSent = [&Rig](int32 PersonId) { return Rig.Units->GetOrderFor(PersonId) == EEvsPartyOrder::Hold && Rig.Units->GetPersonGoals().Contains(PersonId); };
+	auto IsLeft = [&Rig](int32 PersonId) { return Rig.Units->GetOrderFor(PersonId) == EEvsPartyOrder::Follow && !Rig.Units->GetPersonGoals().Contains(PersonId); };
+	const FVector Point = Rig.Leader + FVector(1000.0, 0.0, 0.0);
+
+	TestTrue(TEXT("全体を追従にしておく"), Reset());
+	TestEqual(TEXT("何も無い所へは、選んだ 3 人とも行く"), Rig.GameMode->SendPersonsTo({ 2, 3, 4 }, Point, Message), 3);
+	TestTrue(TEXT("3 人とも待機と行き先になる"), IsSent(2) && IsSent(3) && IsSent(4));
+	TestFalse(FString::Printf(TEXT("全員行けるときは、行けない人数を出さない（%s）"), *Message), Message.Contains(TEXT("行けない")));
+
+	// 2 人目の行き先だけが、倒木・大岩の列のそばになるように、列を置く（列から 1.2m 以内は歩けない）。
+	const FVector2D Second = EvsMouseInput::GoalSpread(FVector2D(Point), 1);
+	const double LineX = Second.X * 0.01 + 0.6;
+	Ground->SetBarrierSegments({ FVector2D(LineX, Point.Y * 0.01 - 20.0), FVector2D(LineX, Point.Y * 0.01 + 20.0) });
+	TestTrue(TEXT("追従へ戻す"), Reset());
+	TestEqual(TEXT("1 人が行けないなら、2 人にだけ出す"), Rig.GameMode->SendPersonsTo({ 2, 3, 4 }, Point, Message), 2);
+	TestTrue(TEXT("行ける 2 人は待機と行き先になる"), IsSent(2) && IsSent(4));
+	TestTrue(TEXT("行けない人は、前の号令のまま"), IsLeft(3));
+	TestTrue(FString::Printf(TEXT("行く人数と行けない人数が分かる（%s）"), *Message), Message.Contains(TEXT("2 人が")) && Message.Contains(TEXT("1 人は行けない")));
+
+	// 全員が行けない所（列の上）。
+	TestTrue(TEXT("追従へ戻す"), Reset());
+	const FVector OnLine(LineX * 100.0, Point.Y, Point.Z);
+	TestEqual(TEXT("1 人だけ選んで行けない所を指すと、出さない"), Rig.GameMode->SendPersonsTo({ 2 }, OnLine, Message), 0);
+	TestTrue(FString::Printf(TEXT("行けないことを知らせ、号令は変わらない（%s）"), *Message), Message.Contains(TEXT("行けない")) && IsLeft(2));
+	TestEqual(TEXT("主人公だけ・名簿にいない人だけなら、今までどおり断る"), Rig.GameMode->SendPersonsTo({ 1, 999 }, Point, Message), 0);
+	TestTrue(FString::Printf(TEXT("理由は「仲間を選ぶ」（%s）"), *Message), Message.Contains(TEXT("仲間を選んで")));
+
+	// 列が無くなれば、また行ける。
+	Ground->SetBarrierSegments({});
+	TestEqual(TEXT("列が無くなれば、行ける"), Rig.GameMode->SendPersonsTo({ 2 }, OnLine, Message), 1);
+	TestEqual(TEXT("1 人のときの文"), Message, FString(TEXT("指した所へ行って待つ")));
+
+	// 店や話す人のそば（1.2m）でも、重ならなければ行ける。
+	FVector2D TalkerM;
+	if (TestTrue(TEXT("話す人がいる"), Rig.GameMode->GetTalkerLocationM(TEXT("talker_a"), TalkerM)))
+	{
+		const FVector2D BesideCm(TalkerM.X * 100.0 + 120.0, TalkerM.Y * 100.0);
+		TestEqual(TEXT("話す人のそばへ行ける"), Rig.GameMode->SendPersonsTo({ 2 }, FVector(BesideCm, Ground->GetGroundZ(BesideCm.X, BesideCm.Y)), Message), 1);
+	}
+	Rig.Close(*this);
+	return true;
+}
+
+// 15.06.01（DEC-345）：選んでいる仲間が倒れる・去ると、選びから外れる。輪の相手がいなくなれば、輪も閉じる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsOrderAcceptSelectionDropTest, "Evs.Game.Order.Acceptance.SelectionDrop", EvsPartyAcceptance::Flags)
+bool FEvsOrderAcceptSelectionDropTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	using FAccess = FEvsPlayerControllerTestAccess;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEvsPlayerController* Controller = Rig.World->SpawnActor<AEvsPlayerController>(AEvsPlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("操作役"), Controller))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	FVector2D Center;
+	bool bRemoved = false;
+	FAccess::Select(*Controller, { 4, 2, 3 });
+	FAccess::TickMouse(*Controller);
+	TestTrue(TEXT("元気な仲間は、選んだ順のまま残る"), Controller->GetSelectedPersons() == TArray<int32>({ 4, 2, 3 }));
+	TestTrue(TEXT("2 番の仲間が倒れる"), Rig.Party->MarkFallen(2, bRemoved));
+	FAccess::TickMouse(*Controller);
+	TestTrue(TEXT("倒れた人だけが、選びから外れる"), Controller->GetSelectedPersons() == TArray<int32>({ 4, 3 }));
+	TestTrue(TEXT("生き返っても、勝手には選び直さない"), Rig.Party->SetMemberState(2, EEvsMemberState::Active));
+	FAccess::TickMouse(*Controller);
+	TestTrue(TEXT("選びはそのまま"), Controller->GetSelectedPersons() == TArray<int32>({ 4, 3 }));
+
+	// 輪：1 人が去っても残りの人で開いたまま、全員いなくなれば閉じる。
+	FAccess::OpenMouseRing(*Controller, { 4, 3 });
+	TestTrue(TEXT("輪が開いている"), Controller->GetRingCenter(Center));
+	FEvsPartyRoster Roster = Rig.Party->GetRoster();
+	FString Error;
+	TestTrue(TEXT("4 番の仲間が名簿から去る"), EvsParty::RemoveMember(Roster, 4, Error));
+	Rig.Party->SetRoster(Roster);
+	FAccess::TickMouse(*Controller);
+	TestTrue(TEXT("残りの 1 人を選んだまま、輪は開いている"), Controller->GetSelectedPersons() == TArray<int32>({ 3 }) && Controller->GetRingCenter(Center));
+	Rig.Party->MarkFallen(3, bRemoved);
+	FAccess::TickMouse(*Controller);
+	TestTrue(TEXT("最後の 1 人が倒れると、選びが空になり、輪も閉じる"), Controller->GetSelectedPersons().Num() == 0 && !Controller->GetRingCenter(Center));
 	Rig.Close(*this);
 	return true;
 }

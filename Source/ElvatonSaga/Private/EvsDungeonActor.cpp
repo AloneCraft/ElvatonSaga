@@ -5,6 +5,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EvsWorldActors.h"
 
+const FLinearColor AEvsDungeonActor::WallColor(0.32f, 0.28f, 0.25f);
+
 AEvsDungeonActor::AEvsDungeonActor()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -14,6 +16,14 @@ AEvsDungeonActor::AEvsDungeonActor()
 	Walls->SetupAttachment(Root);
 	Walls->SetMobility(EComponentMobility::Movable);	// 動かない壁だが、遊んでいる最中に作るので光の焼き込みは使わない
 	Walls->SetCollisionProfileName(TEXT("BlockAll"));
+	Slabs = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Slabs"));
+	Slabs->SetupAttachment(Root);
+	Slabs->SetMobility(EComponentMobility::Movable);
+	Slabs->SetCollisionProfileName(TEXT("BlockAll"));
+	Ramps = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Ramps"));
+	Ramps->SetupAttachment(Root);
+	Ramps->SetMobility(EComponentMobility::Movable);
+	Ramps->SetCollisionProfileName(TEXT("BlockAll"));
 	Rocks = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Rocks"));
 	Rocks->SetupAttachment(Root);
 	Rocks->SetMobility(EComponentMobility::Movable);
@@ -58,10 +68,87 @@ int32 AEvsDungeonActor::GetWallCount() const
 	return Walls ? Walls->GetInstanceCount() : 0;
 }
 
+int32 AEvsDungeonActor::GetSlabCount() const
+{
+	return Slabs ? Slabs->GetInstanceCount() : 0;
+}
+
+int32 AEvsDungeonActor::GetRampCount() const
+{
+	return Ramps ? Ramps->GetInstanceCount() : 0;
+}
+
+void AEvsDungeonActor::BuildUpperFloors(double BaseZCm)
+{
+	const double CellCm = Layout.CellM * 100.0;
+	const double StoryCm = EvsDungeon::FloorHeightM * 100.0;
+	const double ThickCm = EvsDungeon::SlabThicknessM * 100.0;
+	for (int32 F = 1; F < EvsDungeon::FloorCount(Layout); ++F)
+	{
+		const double FloorZ = BaseZCm + F * StoryCm;
+		for (int32 Y = 0; Y < Layout.Height; ++Y)
+		{
+			for (int32 X = 0; X < Layout.Width; ++X)
+			{
+				const TCHAR Cell = EvsDungeon::CellAt(Layout, X, Y, F);
+				if (Cell == EvsDungeon::StairVoid)
+				{
+					continue;	// 階段が通り抜ける穴
+				}
+				const FVector2D CenterCm = EvsDungeon::CellCenterM(Layout, FIntPoint(X, Y)) * 100.0;
+				Slabs->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterCm.X, CenterCm.Y, FloorZ - ThickCm * 0.5),
+					FVector(CellCm / 100.0, CellCm / 100.0, ThickCm / 100.0)), true);
+				if (Cell != EvsDungeon::Wall)
+				{
+					continue;
+				}
+				// 歩けるマスに接する壁。吹き抜けに接する壁も立てる（階段の上端から、壁のマスの板の上へ出られないように）。
+				bool bNeeded = false;
+				for (int32 Dy = -1; Dy <= 1 && !bNeeded; ++Dy)
+				{
+					for (int32 Dx = -1; Dx <= 1 && !bNeeded; ++Dx)
+					{
+						const TCHAR Near = EvsDungeon::CellAt(Layout, X + Dx, Y + Dy, F);
+						bNeeded = EvsDungeon::IsWalkable(Near) || Near == EvsDungeon::StairVoid;
+					}
+				}
+				if (bNeeded)
+				{
+					Walls->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterCm.X, CenterCm.Y, FloorZ + (StoryCm - ThickCm) * 0.5),
+						FVector(CellCm / 100.0, CellCm / 100.0, (StoryCm + ThickCm) / 100.0)), true);
+				}
+			}
+		}
+	}
+	// 階段：傾けた薄い箱。上の面が、下の階の床から上の階の床までまっすぐ上る。
+	const double RunCm = EvsDungeon::StairCells * CellCm;
+	const double Angle = FMath::Atan2(StoryCm, RunCm);
+	for (const FEvsDungeonStair& Stair : Layout.Stairs)
+	{
+		const FIntPoint Step = EvsDungeon::StairStep(Stair.Dir);
+		const FVector2D LowCm = EvsDungeon::CellCenterM(Layout, FIntPoint(Stair.Col, Stair.Row)) * 100.0;
+		const FVector2D TopCm = EvsDungeon::CellCenterM(Layout, FIntPoint(Stair.Col + Step.X, Stair.Row + Step.Y)) * 100.0;
+		const FVector2D Up = (TopCm - LowCm).GetSafeNormal();
+		const FRotator Rotation(FMath::RadiansToDegrees(Angle), FMath::RadiansToDegrees(FMath::Atan2(Up.Y, Up.X)), 0.0);
+		const FVector Surface((LowCm.X + TopCm.X) * 0.5, (LowCm.Y + TopCm.Y) * 0.5, BaseZCm + (Stair.Floor + 0.5) * StoryCm);
+		const FVector Center = Surface - Rotation.Quaternion().GetUpVector() * (ThickCm * 0.5);
+		Ramps->AddInstance(FTransform(Rotation, Center, FVector(FMath::Sqrt(RunCm * RunCm + StoryCm * StoryCm) / 100.0, CellCm / 100.0, ThickCm / 100.0)), true);
+	}
+}
+
 void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<double(double XCm, double YCm)> GroundZ)
 {
 	Layout = InLayout;
+	const bool bFloors = EvsDungeon::FloorCount(Layout) > 1;
+	double BaseZCm = 0.0;	// 1 階の床の高さ（入口のマスの中心の地面）
+	if (const TArray<FIntPoint> In = EvsDungeon::FindCells(Layout, EvsDungeon::Entrance); bFloors && In.Num() > 0)
+	{
+		const FVector2D InCm = EvsDungeon::CellCenterM(Layout, In[0]) * 100.0;
+		BaseZCm = GroundZ(InCm.X, InCm.Y);
+	}
 	Walls->ClearInstances();
+	Slabs->ClearInstances();
+	Ramps->ClearInstances();
 	Rocks->ClearInstances();
 	Lava->ClearInstances();
 	Lake->ClearInstances();
@@ -87,9 +174,13 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 			Lake->SetMaterial(0, Deep);	// 地底湖の暗い水【仮】
 		}
 		Walls->SetStaticMesh(Cube);
-		if (UMaterialInstanceDynamic* Stone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.32f, 0.28f, 0.25f)))
+		Slabs->SetStaticMesh(Cube);
+		Ramps->SetStaticMesh(Cube);
+		if (UMaterialInstanceDynamic* Stone = EvsVisual::MakeColorMaterial(this, WallColor))
 		{
 			Walls->SetMaterial(0, Stone);
+			Slabs->SetMaterial(0, Stone);
+			Ramps->SetMaterial(0, Stone);
 		}
 	}
 	const double CellCm = Layout.CellM * 100.0;
@@ -112,6 +203,10 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 				LakeBlock->AddInstance(FTransform(FRotator::ZeroRotator, FVector(LakeCm.X, LakeCm.Y, LakeGround + 150.0),
 					FVector(CellCm / 100.0, CellCm / 100.0, 3.0)), true);
 				continue;
+			}
+			if (SecretCells.Contains(FIntPoint(X, Y)))
+			{
+				continue;	// 隠し扉：壁の箱は AEvsThroughWall が受け持つ
 			}
 			if (RockCells.Contains(FIntPoint(X, Y)))
 			{
@@ -144,11 +239,16 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 				High = FMath::Max(High, Z);
 			}
 			const double Bottom = Low - WallBelowCm;
-			const double Top = High + WallAboveCm;
+			// 多階建ての 1 階の壁は、2 階の床の板の中で終わる（上の面を板とそろえると、ちらつく）。
+			const double Top = bFloors ? BaseZCm + (EvsDungeon::FloorHeightM - EvsDungeon::SlabThicknessM * 0.5) * 100.0 : High + WallAboveCm;
 			// 元の箱は一辺 100cm で、中心が原点。
 			Walls->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterCm.X, CenterCm.Y, (Bottom + Top) * 0.5),
 				FVector(CellCm / 100.0, CellCm / 100.0, (Top - Bottom) / 100.0)), true);
 		}
+	}
+	if (bFloors)
+	{
+		BuildUpperFloors(BaseZCm);
 	}
 	for (const FIntPoint& Cell : LavaCells)
 	{
@@ -157,12 +257,13 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 		Lava->AddInstance(FTransform(FRotator::ZeroRotator, FVector(LavaCm.X, LavaCm.Y, GroundZ(LavaCm.X, LavaCm.Y) + 3.0),
 			FVector(CellCm * 0.9 / 100.0, CellCm * 0.9 / 100.0, 0.04)), true);
 	}
-	const TArray<FIntPoint> Exits = EvsDungeon::FindCells(Layout, EvsDungeon::Exit);
-	if (Cylinder && Exits.Num() > 0)
+	FIntVector ExitNode;
+	if (Cylinder && EvsDungeon::FindExit(Layout, ExitNode))
 	{
-		const FVector2D ExitCm = EvsDungeon::CellCenterM(Layout, Exits[0]) * 100.0;
+		const FVector2D ExitCm = EvsDungeon::CellCenterM(Layout, FIntPoint(ExitNode.X, ExitNode.Y)) * 100.0;
+		const double ExitFloorZ = ExitNode.Z > 0 ? BaseZCm + ExitNode.Z * EvsDungeon::FloorHeightM * 100.0 : GroundZ(ExitCm.X, ExitCm.Y);
 		ExitMark->SetStaticMesh(Cylinder);
-		ExitMark->SetWorldLocation(FVector(ExitCm.X, ExitCm.Y, GroundZ(ExitCm.X, ExitCm.Y) + 5.0));
+		ExitMark->SetWorldLocation(FVector(ExitCm.X, ExitCm.Y, ExitFloorZ + 5.0));
 		ExitMark->SetWorldScale3D(FVector(CellCm * 0.6 / 100.0, CellCm * 0.6 / 100.0, 0.05));
 		if (UMaterialInstanceDynamic* Glow = EvsVisual::MakeColorMaterial(this, FLinearColor(0.35f, 0.75f, 1.0f)))
 		{

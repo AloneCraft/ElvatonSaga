@@ -51,6 +51,12 @@ void AEvsGameMode::UpdateDungeonEntrance()
 	const bool bInDungeon = EvsTravel::FindDungeonAt(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), TravelDungeons) != INDEX_NONE;
 	TArray<FName> Flags;
 	Progress->GetFlags(Flags);
+	// 外から歩いて入ったときだけ暗転する（DEC-280・345。出るときは暗転しない）。切り替える中身は無い。
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		Flow && Flow->GetState().Screen == EEvsScreen::Playing && bInDungeon && !EntranceWatch.bWasInside && EntranceWatch.bHasOutside)
+	{
+		Flow->FadeThen([]() {});
+	}
 	if (EntranceWatch.Observe(bInDungeon, FVector2D(Leader.X, Leader.Y), Flags))
 	{
 		Progress->SetFlags(Flags);
@@ -73,6 +79,10 @@ bool AEvsGameMode::UpdateDungeonExitTo()
 		{
 			continue;
 		}
+		if (Site.FloorCount > 1 && FMath::Abs(Leader.Z - Site.ExitFloorZCm) > EvsDungeon::FloorHeightM * 50.0)
+		{
+			continue;	// 出口の真上か真下の、別の階
+		}
 		// 出る先は、ダンジョンの外（並びの長方形の外）。外なら、出たあと同じ出口を踏み直さない。
 		if (!ReturnToEntrance(Site.ExitToM * 100.0))
 		{
@@ -85,6 +95,66 @@ bool AEvsGameMode::UpdateDungeonExitTo()
 		return true;
 	}
 	return false;
+}
+
+bool AEvsGameMode::CanUseDungeonMouth() const
+{
+	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	return !bFlying && !bRitual && !Dialogue.IsOpen() && !EventRunner.IsRunning() && !IsCinematicPlaying() && !(Battle && Battle->IsInBattle());
+}
+
+bool AEvsGameMode::UpdateDungeonBackEntrance()
+{
+	UWorld* World = GetWorld();
+	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	UEvsScreenFlowSubsystem* Flow = World ? World->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	if (!Units || !Flow || !Flow->AllowsGameplayInput() || !CanUseDungeonMouth())
+	{
+		return false;	// 位置も覚え直さない：口の中で戦闘や会話が終わったら、そこで入る
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	const FVector2D NowM(Leader.X * 0.01, Leader.Y * 0.01);
+	const int32 Index = bMouthLastKnown ? EvsTravel::FindMouthEntered(MouthLastM, NowM, TravelDungeons) : INDEX_NONE;
+	bMouthLastKnown = true;
+	MouthLastM = NowM;
+	if (Index == INDEX_NONE || EvsTravel::FindDungeonAt(NowM, TravelDungeons) != INDEX_NONE)
+	{
+		return false;
+	}
+	// まっ暗になってから移す（外から入るときの暗転。DEC-280・345）。
+	return Flow->FadeThen([WeakThis = TWeakObjectPtr<AEvsGameMode>(this), Site = TravelDungeons[Index]]()
+	{
+		AEvsGameMode* This = WeakThis.Get();
+		if (This && This->CanUseDungeonMouth())
+		{
+			This->EnterDungeonFromExit(Site);
+		}
+	});
+}
+
+void AEvsGameMode::EnterDungeonFromExit(const EvsTravel::FDungeonSite& Site)
+{
+	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Units)
+	{
+		return;
+	}
+	UpdateDungeonEntrance();	// いま外で立っている位置を、見張りに覚えさせる
+	const FVector Start = Units->GetLeaderLocation();
+	const FVector2D InsideCm = Site.BackEntranceM * 100.0;
+	const bool bFloors = Site.FloorCount > 1;
+	CaptureCompanionZOffsets(Start);
+	if (bFloors)
+	{
+		// 階の床は平らなので、外の坂での高さの差は持ち込まない（下の階へ落とさない）。
+		for (auto& Pair : FlightCompanionZOffsetCm) { Pair.Value = 0.0; }
+	}
+	const double FloorZ = bFloors ? Site.ExitFloorZCm : (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(InsideCm.X, InsideCm.Y) : Start.Z);
+	ApplyFlightPosition(FVector(InsideCm.X, InsideCm.Y, FloorZ));
+	bMouthLastKnown = true;
+	MouthLastM = Site.BackEntranceM;
+	UpdateDungeonEntrance();	// 中へ入ったので、入口を覚える
 }
 
 void AEvsGameMode::CaptureCompanionZOffsets(const FVector& Start)
@@ -126,6 +196,8 @@ bool AEvsGameMode::ReturnToEntrance(const FVector2D& EntranceCm)
 		Progress->SetFlags(Flags);
 	}
 	UpdateDungeonEntrance();	// 外へ出たので、見張りも外にいる状態へ
+	bMouthLastKnown = true;	// 着いた所が口の中でも、一度離れて歩いて入り直すまでは入らない
+	MouthLastM = EntranceCm * 0.01;
 	return true;
 }
 
@@ -161,6 +233,123 @@ FString AEvsGameMode::DescribeFluteTown() const
 	}
 	const FName Town = EvsTravel::FluteTown(Flags);
 	return Town.IsNone() ? FString() : GetTownName(Town);
+}
+
+TArray<FString> AEvsGameMode::DescribeShipDestinations() const
+{
+	TArray<FString> Names;
+	if (const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this))
+	{
+		for (const FEvsServiceDef& Pier : EvsShip::Destinations(Master->Get().Scenario.Services, ShipFromPier))
+		{
+			Names.Add(GetTownName(Pier.Town));
+		}
+	}
+	return Names;
+}
+
+bool AEvsGameMode::ConfirmShipChoice(FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	if (!Master || !Inventory || !Flow || !EvsShip::CanBoard(Inventory->GetState(), OutMessage))
+	{
+		return false;
+	}
+	const TArray<FEvsServiceDef> Piers = EvsShip::Destinations(Master->Get().Scenario.Services, ShipFromPier);
+	const int32 Index = Flow->GetState().GuildCursor;
+	if (!Piers.IsValidIndex(Index))
+	{
+		OutMessage = TEXT("行き先を 選べません");
+		return false;
+	}
+	// お金・時刻・MP・品は減らさない（決めに無い）。
+	const FString Town = GetTownName(Piers[Index].Town);
+	Flow->CloseGuildMenu();
+	ShipFromPier = NAME_None;
+	WarpPartyNear(GetServicePositionM(Piers[Index]) * 100.0, 0.0, Town + TEXT(" の桟橋"));
+	OutMessage = Town + TEXT("の　桟橋に　ついた");
+	return true;
+}
+
+bool AEvsGameMode::GetTimeGatePositionM(const FEvsTimeGateDef& Gate, FVector2D& OutM) const
+{
+	const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([&Gate](const EvsTravel::FTownSite& T) { return T.Name == Gate.Town; });
+	if (!Town || !Gate.HasPlace())
+	{
+		return false;
+	}
+	OutM = Town->Center + FVector2D(Gate.At[0], Gate.At[1]);
+	return true;
+}
+
+void AEvsGameMode::SpawnTimeGates()
+{
+	for (AEvsTimeGatePoint* Old : TimeGates)
+	{
+		if (Old)
+		{
+			Old->Destroy();
+		}
+	}
+	TimeGates.Reset();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	if (!Master)
+	{
+		return;
+	}
+	for (const FEvsTimeGateDef& Gate : Master->Get().TimeGates.Gates)
+	{
+		FVector2D PlaceM;
+		if (!GetTimeGatePositionM(Gate, PlaceM))
+		{
+			continue;	// 置き場所がまだ決まっていない門は出さない
+		}
+		FVector Location(PlaceM.X * 100.0, PlaceM.Y * 100.0, 0.0);
+		Location.Z = (Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Location.X, Location.Y) : 0.0) + 160.0;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AEvsTimeGatePoint* Point = GetWorld()->SpawnActor<AEvsTimeGatePoint>(Location, FRotator::ZeroRotator, Params))
+		{
+			Point->Setup(Gate.Id);
+			TimeGates.Add(Point);
+		}
+	}
+}
+
+bool AEvsGameMode::UseTimeGate(FName GateId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	const FEvsTimeGateDef* Gate = Master ? EvsTimeGate::Find(Master->Get().TimeGates, GateId) : nullptr;
+	const FEvsTimeGateDef* Link = Gate ? EvsTimeGate::Find(Master->Get().TimeGates, Gate->Link) : nullptr;
+	if (!Link || !Progress || bFlying || (Battle && Battle->IsInBattle()))
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	if (!EvsTimeGate::CanUse(*Gate, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, OutMessage))
+	{
+		return false;
+	}
+	FVector2D PlaceM;
+	if (!GetTimeGatePositionM(*Link, PlaceM))
+	{
+		// 相手の門の置き場所がまだ無ければ、相手の町の降りる所へ。
+		const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Link](const EvsTravel::FTownSite& T) { return T.Name == Link->Town; });
+		if (!Town)
+		{
+			OutMessage = TEXT("いまは使えません");
+			return false;
+		}
+		PlaceM = GetLandingM(*Town);
+	}
+	WarpPartyNear(PlaceM * 100.0, 0.0, Link->Town + TEXT(" の時の門"));
+	OutMessage = Link->Town + TEXT("の　門に　ついた");
+	return true;
 }
 
 FVector2D AEvsGameMode::GetServicePositionM(const FEvsServiceDef& Def) const
@@ -203,8 +392,8 @@ bool AEvsGameMode::RecordFluteAtVault(FName VaultId, FString& OutMessage)
 	const FName Before = EvsTravel::FluteTown(Flags);
 	EvsTravel::RecordFlute(Flags, Town);
 	Progress->SetFlags(Flags);
-	OutMessage = FString::Printf(TEXT("%s：かぜのふえに「%s」を 記録した%s"), *Vault->Name, *GetTownName(Town),
-		!Before.IsNone() && Before != Town ? *FString::Printf(TEXT("（前の記録「%s」は消えた）"), *GetTownName(Before)) : TEXT(""));
+	OutMessage = EvsTravel::RitualNotice(false, GetTownName(Town), !Before.IsNone() && Before != Town ? GetTownName(Before) : FString());
+	BeginRitual(Town);
 	return true;
 }
 
@@ -231,7 +420,8 @@ bool AEvsGameMode::RegisterFlyAtVault(FName VaultId, FString& OutMessage)
 	{
 	case EvsTravel::ERegisterFly::Added:
 		Progress->SetFlags(Flags);
-		OutMessage = FString::Printf(TEXT("%s：フライに「%s」を 登録した（%d / %d）"), *Vault->Name, *GetTownName(Town), EvsTravel::FlyTowns(Flags).Num(), EvsTravel::MaxFlyTowns);
+		OutMessage = EvsTravel::RitualNotice(true, GetTownName(Town));
+		BeginRitual(Town);
 		return true;
 	case EvsTravel::ERegisterFly::AlreadyRegistered:
 		OutMessage = FString::Printf(TEXT("%s：「%s」は もう フライに 登録してある"), *Vault->Name, *GetTownName(Town));
@@ -260,6 +450,11 @@ bool AEvsGameMode::BeginFlight(FName TownId)
 
 bool AEvsGameMode::IsLandingFree(const FVector2D& PosM, FString* OutReason) const
 {
+	return IsPositionOpen(PosM, true, nullptr, OutReason);
+}
+
+bool AEvsGameMode::IsPositionOpen(const FVector2D& PosM, bool bClearOfMarkers, const double* FeetZCm, FString* OutReason) const
+{
 	auto Fail = [OutReason](const TCHAR* Reason) { if (OutReason) { *OutReason = Reason; } return false; };
 	UWorld* World = GetWorld();
 	if (!World)
@@ -270,7 +465,7 @@ bool AEvsGameMode::IsLandingFree(const FVector2D& PosM, FString* OutReason) cons
 	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
 	if (Ground && Ground->HasWaterRule() && Ground->IsBlockedAt(Cm.X, Cm.Y))
 	{
-		return Fail(Ground->IsDeepWaterAt(Cm.X, Cm.Y) ? TEXT("入れない水") : TEXT("倒木・大岩の列のそば"));
+		return Fail(Ground->IsDeepWaterAt(Cm.X, Cm.Y) ? TEXT("入れない水") : Ground->IsMountainBlockedAt(Cm.X, Cm.Y) ? TEXT("崩れていない山") : TEXT("倒木・大岩の列のそば"));
 	}
 	// ダンジョンの並びの範囲なら、壁のマスには降りない（町の中のほこらなど）。
 	for (const FEvsWorldDungeon& D : LevelDungeons)
@@ -280,7 +475,9 @@ bool AEvsGameMode::IsLandingFree(const FVector2D& PosM, FString* OutReason) cons
 		if (FMath::Abs(Off.X) <= Half.X && FMath::Abs(Off.Y) <= Half.Y)
 		{
 			const FIntPoint Cell = EvsDungeon::CellAtM(D.Layout, PosM);
-			if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(D.Layout, Cell.X, Cell.Y)))
+			// 高さが分かるときは、その階で見る（多階建て）。
+			const int32 Floor = FeetZCm && EvsDungeon::FloorCount(D.Layout) > 1 ? EvsDungeon::FloorAtHeightM(D.Layout, PosM, (*FeetZCm - DungeonBaseZCm(D.Layout)) * 0.01) : 0;
+			if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(D.Layout, Cell.X, Cell.Y, Floor)))
 			{
 				return Fail(TEXT("ダンジョンの壁"));
 			}
@@ -290,20 +487,20 @@ bool AEvsGameMode::IsLandingFree(const FVector2D& PosM, FString* OutReason) cons
 	const double ClearCm = EvsTravel::LandingClearM * 100.0;
 	for (const AEvsTalker* Talker : Talkers)
 	{
-		if (Talker && FVector2D::DistSquared(FVector2D(Talker->GetActorLocation()), Cm) < ClearCm * ClearCm)
+		if (bClearOfMarkers && Talker && FVector2D::DistSquared(FVector2D(Talker->GetActorLocation()), Cm) < ClearCm * ClearCm)
 		{
 			return Fail(TEXT("人の目印のそば"));
 		}
 	}
 	for (const AEvsServicePoint* Point : Services)
 	{
-		if (Point && FVector2D::DistSquared(FVector2D(Point->GetActorLocation()), Cm) < ClearCm * ClearCm)
+		if (bClearOfMarkers && Point && FVector2D::DistSquared(FVector2D(Point->GetActorLocation()), Cm) < ClearCm * ClearCm)
 		{
 			return Fail(TEXT("施設の目印のそば"));
 		}
 	}
 	// 建物・屋台・小物：主人公の体（カプセル）を立たせて、動かない物に重なるかを調べる。
-	const double GroundCm = Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Cm.X, Cm.Y) : 0.0;
+	const double GroundCm = FeetZCm ? *FeetZCm : Ground && Ground->HasTerrain() ? Ground->GetGroundZ(Cm.X, Cm.Y) : 0.0;
 	float Radius = 42.f;
 	float HalfHeight = 96.f;
 	TArray<const AActor*> Ignore;
@@ -784,6 +981,101 @@ bool AEvsGameMode::CastStep(FString& OutMessage)
 	return true;
 }
 
+double AEvsGameMode::LeaderSeaDistanceM() const
+{
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsGroundSubsystem* Ground = GetWorld() ? GetWorld()->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	if (!Units || !Ground)
+	{
+		return 1.0e6;
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	return Ground->SeaDistanceM(Leader.X, Leader.Y);
+}
+
+bool AEvsGameMode::UseSeaFlute(FName ItemId, FString& OutMessage)
+{
+	UWorld* World = GetWorld();
+	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsItemDef* Item = Master ? Master->Get().FindItem(ItemId) : nullptr;
+	if (!Units || !Inventory || !Item || !EvsSeaQuiet::IsFlute(*Item))
+	{
+		OutMessage = TEXT("使えません");
+		return false;
+	}
+	float LeaderHp = 0.f;
+	float LeaderMaxHp = 0.f;
+	if (Units->GetLeaderUnitId() != 0 && Units->GetUnitHealth(Units->GetLeaderUnitId(), LeaderHp, LeaderMaxHp) && LeaderHp <= 0.f)
+	{
+		OutMessage = TEXT("主人公が倒れているので使えない");
+		return false;
+	}
+	if (bFlying)
+	{
+		OutMessage = TEXT("いまは 飛んでいる");
+		return false;
+	}
+	if (!EvsSeaQuiet::CanUse(*Item, Inventory->GetCount(ItemId), GetCurrentPlaceKind(), LeaderSeaDistanceM(), OutMessage))
+	{
+		return false;
+	}
+	if (!Inventory->RemoveItem(ItemId, 1))
+	{
+		OutMessage = TEXT("その品物を 持っていない");
+		return false;
+	}
+	// 重ねて吹いたら、残りは足さずに始めの長さへ戻す【仮】。世界の時計なので、メニューで止まっている間は減らない。
+	SeaQuietItem = ItemId;
+	SeaQuietUntil = World->GetTimeSeconds() + Item->SeaQuietSec;
+	UpdateSeaQuiet();
+	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
+	{
+		Audio->RequestCueAt(TEXT("Spell"), Units->GetLeaderLocation());
+	}
+	OutMessage = FString::Printf(TEXT("%sを ふいた。潮風が 気配を かくす"), *Item->Name);
+	return true;
+}
+
+void AEvsGameMode::UpdateSeaQuiet()
+{
+	if (SeaQuietItem.IsNone())
+	{
+		return;
+	}
+	const UWorld* World = GetWorld();
+	UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsItemDef* Item = Master ? Master->Get().FindItem(SeaQuietItem) : nullptr;
+	if (!Units || !Item)
+	{
+		ClearSeaQuiet();
+		return;
+	}
+	const double LeftSec = SeaQuietUntil - World->GetTimeSeconds();
+	if (LeftSec <= 0.0)
+	{
+		ClearSeaQuiet();
+		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		{
+			Notice->Post(TEXT("潮風が やんだ"));
+		}
+		return;
+	}
+	Units->SetEnemyNoticeScale(EvsSeaQuiet::NoticeScale(*Item, LeftSec, GetCurrentPlaceKind(), LeaderSeaDistanceM()));
+}
+
+void AEvsGameMode::ClearSeaQuiet()
+{
+	SeaQuietItem = NAME_None;
+	SeaQuietUntil = 0.0;
+	if (UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr)
+	{
+		Units->SetEnemyNoticeScale(1.f);
+	}
+}
+
 bool AEvsGameMode::IsThroughActive() const
 {
 	const UWorld* World = GetWorld();
@@ -883,9 +1175,11 @@ bool AEvsGameMode::ConfirmTownChoice(FString& OutMessage)
 			return false;
 		}
 		Progress->SetFlags(Flags);
-		OutMessage = FString::Printf(TEXT("「%s」を 消して、「%s」を フライに 登録した"), *GetTownName(Old), *GetTownName(PendingFlyRegisterTown));
+		const FName Added = PendingFlyRegisterTown;
+		OutMessage = EvsTravel::RitualNotice(true, GetTownName(Added), GetTownName(Old));
 		PendingFlyRegisterTown = NAME_None;
 		Flow->BackToGuildRoot();
+		BeginRitual(Added);
 		return true;
 	}
 	// フライの行き先：唱えた人と、その時の MP・場所をもう一度確かめてから飛ぶ。

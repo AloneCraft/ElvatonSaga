@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Misc/FrameTime.h"
 #include "EvsReviewChecks.h"
 #include "EvsDevMap.h"
 #include "GameFramework/GameModeBase.h"
@@ -15,6 +16,8 @@
 #include "EvsGameRules.h"
 #include "EvsEvents.h"
 #include "EvsChapters.h"
+#include "EvsDungeonBossData.h"
+#include "EvsDungeonFoeData.h"
 #include "EvsGameFramework.generated.h"
 
 enum class EEvsCombatEvent : uint8;
@@ -57,6 +60,10 @@ class ELVATONSAGA_API AEvsChest : public AActor, public IEvsInteractable
 public:
 	AEvsChest();
 	void Setup(const FEvsChestDef& InDef);
+	// ボスを倒すまで開かない箱（DEC-398）が、まだ閉じているか。毎回ボスの印から決め、箱の側に印を持たない（食い違わないように）。
+	bool IsLocked() const;
+	FName GetOpenFlag() const { return Def.OpenFlag; }
+	FLinearColor GetShownColor() const { return ShownColor; }	// いまの見た目の色（試験で使う）
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
 	virtual FString GetLabel() const override;
 	// 全部受け取った印（「chest.<Id>」）。
@@ -74,6 +81,7 @@ protected:
 private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
 	FEvsChestDef Def;
+	FLinearColor ShownColor = FLinearColor::Black;
 };
 
 // 町の施設（仕様書 12.02・12.04・12.05）。近づいて調べると、進行役の UseService を呼ぶ。
@@ -95,6 +103,26 @@ protected:
 private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
 	FEvsServiceDef Def;
+};
+
+// 時の門（DEC-349(13)・358）。調べると、対になった町の門へ一行で移る。【暫定】見た目は水色の板（光る門は美術の作業）。
+UCLASS()
+class ELVATONSAGA_API AEvsTimeGatePoint : public AActor, public IEvsInteractable
+{
+	GENERATED_BODY()
+public:
+	AEvsTimeGatePoint();
+	void Setup(FName InGateId) { GateId = InGateId; }
+	FName GetGateId() const { return GateId; }
+	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;
+	virtual FString GetLabel() const override;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
+	FName GateId;
 };
 
 // 話せる人。調べると、進行役の Talk を呼ぶ。【暫定】見た目は水色の柱。
@@ -270,6 +298,7 @@ public:
 	void SetPaperCameraBusy(bool bBusy) { bPaperCameraBusy = bBusy; }
 	// 台本のカメラ・紙の地図・空を飛んでいる間は、メニューを開けない。
 	bool IsMenuOpeningBlocked() const;
+	bool TrySkipScript();	// 遊ぶ画面で演出の途中なら、飛ばして true
 	// 試験で割り当て（スティックの遊びなど）を確かめるため。
 	const UInputMappingContext* GetInputMappingContext() const { return MappingContext; }
 	// マウスの層（DEC-292）。試験は矢印の位置を差し替えられる（窓の無い起動では本物の矢印が無い）。空にすると本物の矢印に戻る。
@@ -325,6 +354,8 @@ private:
 	void OnOrderFollow();
 	void OnOrderAttack();
 	void OnOrderHold();
+	void OnOrderClear();	// 全員の号令を取り消す（追従へ戻す）
+	bool HasActiveOrder() const;	// 追従のほかの号令か、だれかだけへの号令が出ているか
 	void OnOrderGoHere();
 	void OnOrderAttackThis();
 	void OnToggleInventory();
@@ -366,7 +397,7 @@ public:
 	// 遊ぶときの入力の型（矢印を出したまま、押している間だけマウスを窓に閉じ込める）。DEC-292。
 	void ApplyPlayInputMode();
 private:
-	// 決定。同じコマに取消が来ていたら取消を優先するため、コマの終わりまで待ってから行う（DEC-345(14)）。
+	// 決定。同じコマに取消が来ていたら取消を優先するため、コマの終わりまで待ってから行う（DEC-345(12)）。
 	void OnConfirm();
 	void ResolveQueuedConfirm();	// 待っている決定を、取消が来ていなければ行う
 	void RunConfirm();
@@ -377,6 +408,9 @@ private:
 	void OnMenu();
 	// 押し続けたときの連続入力（EvsInputRepeat）。画面の中だけ。ゲームが止まっていても進むよう、エンジンの刻みで回す。
 	void TickInputRepeat(float DeltaSec);
+	// 紙の地図が広がっている間のコントローラー（DEC-374(5)）：左スティックで矢印、LB・RB で縮小・拡大。
+	class UEvsPaperMapSubsystem* GetOpenPaperMap() const;
+	void TickPaperMapPad(float DeltaSec);
 	EvsInputRepeat::FState InputRepeats[4];	// 上・下・左・右
 	FTSTicker::FDelegateHandle InputRepeatTicker;
 	bool bPaperCameraBusy = false;
@@ -440,10 +474,13 @@ private:
 	void OnSecondaryDown();
 	void OnSecondaryUp();
 	void TickMouse();
+	// 倒れた・去った仲間を、選び・選んでいる途中の候補・輪の相手から外す（DEC-345）。TickMouse の初めに呼ぶ。
+	void DropUnavailablePersons();
 	bool GetPointer(FVector2D& Out) const;
 	bool IsShiftDown() const;
 	// 画面の点の下にあるもの。人物なら OutUnitId、話す相手なら OutActor、地面に当たれば OutGround。
-	EvsMouseInput::EPick PickAt(const FVector2D& Screen, int32& OutUnitId, AActor*& OutActor, FVector& OutGround) const;
+	// Mode が「この敵を攻める」なら、敵を囲む仲間や話す相手は拾わず、その点に近い敵を探す。
+	EvsMouseInput::EPick PickAt(const FVector2D& Screen, int32& OutUnitId, AActor*& OutActor, FVector& OutGround, EvsMouseInput::EPointMode Mode = EvsMouseInput::EPointMode::None) const;
 	void RunPrimaryClick(const FVector2D& Screen);
 	void FinishBoxSelect(const FVector2D& From, const FVector2D& To);
 	// 号令の輪（DEC-293）。
@@ -560,6 +597,7 @@ private:
 	bool HandleDevUiClick();
 	// ゲームパッドで、テスト用メニューを開閉・操作する。使ったキーは true（ほかの操作へは渡さない）。
 	bool HandleDevUiPadKey(const FInputKeyEventArgs& Params);
+	bool HandleBehaviorPadKey(const FInputKeyEventArgs& Params);	// 「行動」の画面のボタン。受けたら true（ほかの働きへ渡さない）
 	UPROPERTY() TObjectPtr<UInputAction> ProgramNextAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddActionAction;
 	UPROPERTY() TObjectPtr<UInputAction> BehaviorAddIfAction;
@@ -609,6 +647,9 @@ public:
 	virtual void DrawHUD() override;
 	// 号令で指されている敵（重なりなし）。頭の上に赤い ▼ を出す（DEC-370）。
 	static TArray<int32> OrderedEnemies(const UEvsUnitSubsystem& Units);
+	// 開発用（DEC-348）：選んでいるのが 1 人だけのとき、その人の体力・行動・選んだブロックの文。ほかは空。読むだけで、何も変えない。
+	// コンソールの変数 Evs.Debug.ShowSelected が 1 の間だけ出す（既定は 0）。出荷用の構成では、いつも空。
+	static FString DebugSelectedText(const UWorld* World, const TArray<int32>& SelectedPersons);
 	// いつも出す窓の大きさ（ピクセル）。画面なしの実行では、測るためだけに部品を作る。
 	TArray<FVector2D> MeasureAlwaysOnWindows(FIntPoint ScreenPx);
 protected:
@@ -636,6 +677,14 @@ public:
 
 	// 同行中の名簿どおりに、まだワールドにいない仲間を出す。出した人数を返す。
 	int32 SpawnMissingCompanions();
+	// 人を名簿へ加え、世界に出す（章の手順・台本の join）。もういる人は何もしない。加えた人数を返す。
+	int32 AddPeopleToRoster(const TArray<int32>& PersonIds);
+	// 章の手順で渡す品を、持ち物へ 1 つずつ入れる。渡した印がある品と、もう持っている品は増やさない。
+	// bNotify なら、入った品を From（空なら名を出さない）と一緒に知らせる。入れた数を返す。
+	int32 GiveChapterItems(const TArray<FName>& ItemIds, const FString& From, bool bNotify);
+	// 物語の一時離脱（DEC-344(15)）と、戻すこと。
+	bool SetMemberAway(int32 PersonId);
+	bool ReturnMember(int32 PersonId);
 	// 読み込みの後など、ワールドの人物と宝箱を、いまの状態に合わせて出し直す。
 	void RebuildUnitsFromState();
 	// 仲間（主人公を含む）の、いまの毒の重さを名簿へ写す（記録の前）／名簿の毒の重さを人物へ戻す（人物を出し直した後）。DEC-209
@@ -676,6 +725,24 @@ public:
 	bool IsDialogueOpen() const { return Dialogue.IsOpen(); }
 	FName GetDialogueTalker() const { return Dialogue.IsOpen() ? DialogueTalker : NAME_None; }
 	void CloseDialogue();
+	// 演出を飛ばす（DEC-349(12)・370(4)）：カメラを使う台本と、カメラか光る線のある章の場面だけ。
+	// 残りの台詞とカメラを省き、状態を変える命令は全部行う。依頼があれば返事を待つ。飛ばしたら true。
+	bool CanSkipScript() const;
+	bool SkipScript();
+	// 試しの場（イベントの編集画面の「流す」。DEC-291(5)。EvsEventPie から呼ぶ）：題名を抜け、主人公を相手のそばへ置き、渡されたイベントを流す。
+	// 相手がこの世界にいなければ、理由を入れて false。呼んだあとは、このワールドが終わるまで記録を書かず、物語の章も進めない【仮】。
+	// 試しの印は、台本がその状態を変えるまで、このワールドのどのイベントにも効く（続けて話しかけても同じ分かれ道を通る）。
+	bool StartEventTrial(const FEvsEventTrial& Trial, FString& OutError);
+	bool IsTrialSession() const { return bTrialSession; }
+	bool IsEventTrialRunning() const { return bTrialSession && (EventRunner.IsRunning() || Dialogue.IsOpen() || CinematicPlayer != nullptr); }
+	// 台本の映像（シーケンサー。DEC-374(8)）の途中か。流れている間は、画面の表示を隠し、飛ばす操作だけを受ける。
+	// 台詞の目印で止まって窓を出している間（IsDialogueOpen も真）も、映像の途中に数える。その間は会話の窓だけを見せ、送る操作も受ける。
+	bool IsCinematicPlaying() const { return CinematicPlayer != nullptr; }
+	// 映像が終わったかを見て、終わっていれば台本の続きへ進める（毎コマ）。
+	void UpdateCinematic();
+	// 映像とカメラの台本の間は、世界の時間を止める（DEC-349(12)）。毎フレーム、操作の係から。
+	// 止まっている間は主人公が動かないので、映像の終わりとカメラの切り替えもここで見る。
+	void UpdateStageHold();
 	// 窓に出すもの：話す人、いまの枚の見えている文、出し終えたか（▼）。閉じていれば false。
 	bool GetDialogueView(FString& OutSpeaker, FString& OutVisibleText, bool& bOutPageDone, double Now = -1.0) const;
 	// 読み返し（古い順、EvsTalkWindow::HistoryMax 件まで）。保存には入れない。
@@ -695,15 +762,31 @@ public:
 	void ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter = nullptr);
 	// 場面の行のカメラ（DEC-321）：窓の行が変わったら、その行のカメラへなめらかに移す。窓が閉じたら主人公へ戻す。主人公から毎フレーム。
 	void UpdateSceneCamera();
+	// 場面のカメラの目の位置（cm）。ふだんは南東の斜め上。地点が建物や壁などの動かない物で隠れるときは、見える所まで真上寄りに上げる（DEC-345）。
+	FVector PickSceneEyeCm(const FVector& Target) const;
 	void UpdateSceneMark();
 	// 章の敵（DEC-325）：出ているべき敵を出し、そうでない敵を消す。ストップで止まった敵は止め続ける。
 	void UpdateChapterFoes();
+	// ダンジョンの奥のボス（DEC-355(3)）：出ているべき姿を出し、そうでない姿を消す。
+	void UpdateDungeonBosses();
+	int32 GetDungeonBossUnit(FName BossId) const { const int32* Unit = DungeonBossUnits.Find(BossId); return Unit ? *Unit : 0; }
+	void SetDungeonBossSpots(const TArray<EvsDungeonBoss::FBossSpot>& InSpots) { DungeonBossSpots = InSpots; }	// 試験で場所を差し替える
+	// ダンジョンに 1 体だけ置く強敵（DEC-397(6)）：倒した印が無ければ出し、あれば消す。
+	void UpdateDungeonFoes();
+	int32 GetDungeonFoeUnit(FName FoeId) const { const int32* Unit = DungeonFoeUnits.Find(FoeId); return Unit ? *Unit : 0; }
+	const TArray<EvsDungeonFoe::FFoeSpot>& GetDungeonFoeSpots() const { return DungeonFoeSpots; }
+	void SetDungeonFoeSpots(const TArray<EvsDungeonFoe::FFoeSpot>& InSpots) { DungeonFoeSpots = InSpots; }	// 試験で場所を差し替える
 	// 封印の間（手引き 01 の手順 4。DEC-365）：神殿の中で第 8 章を終え、まだ封じていなければ影を 2 体出す。出る条件が偽になったら消す（死なせない）。
 	void UpdateSealRoom();
 	// いま出している封印の影の数（試験で使う）。
 	int32 GetSealShadowCount() const { return SealShadowUnits.Num(); }
 	// 封印の祈り（手引き 01 の手順 5。DEC-365）：ひかりのしるしを使うと始まる。条件がそろわなければ、理由の文を OutMessage に入れて false。
 	bool TryStartSealPrayer(FString& OutMessage);
+	// 塞ぐ山の石碑を調べたとき（DEC-408・439）。崩す仲間がいれば、「はい・いいえ」で聞くか、まだ崩せないわけの台詞を出して true。
+	// 石碑でない・時期の前・仲間になる前・もう崩した、なら何もせず false（ふつうの台本で話す）。
+	bool ExamineMountainStone(FName TalkerId, FString& OutSpeaker, FString& OutLine);
+	// 「はい・いいえ」の窓の、上の文（画面が、窓を開いている間だけ呼ぶ）。
+	FString GetMountainAskText() const;
 	// 祈りの毎フレームの処理（主人公の Tick から。UpdateTalkerPresence のあと）。時間は祈りの時計（DeltaSeconds の合計）で数える。
 	void UpdateSealPrayer(float DeltaSeconds);
 	bool IsSealPraying() const { return bSealPraying; }
@@ -717,16 +800,18 @@ public:
 	int32 GetChapterFoeRefugeMode(FName FoeId) const;
 	bool IsSceneCameraAway() const { return bSceneCameraAway; }
 	void SetSceneCameraAwayForTest(bool bAway) { bSceneCameraAway = bAway; }
-	// 台本の場面の間は、カメラを手で動かせない。町の人との会話の間は動かせる（DEC-345）。
-	bool IsCameraLockedByScript() const { return bSceneCameraAway || (IsDialogueOpen() && GetDialogueTalker().IsNone()); }
+	// 台本の場面と映像の間は、カメラを手で動かせない（回す・寄り引き・後ろへ戻す）。町の人との会話の間は動かせる（DEC-345）。
+	bool IsCameraLockedByScript() const { return bSceneCameraAway || IsCinematicPlaying() || (IsDialogueOpen() && GetDialogueTalker().IsNone()); }
 	// 話せる人の町の中心（m）。町を持たない人なら false。
 	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
-	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水。DEC-321）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
+	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水・塞ぐ山。DEC-321・406）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
 	void ApplyChapterWorldChanges();
 	// 主人公の名（仲間の一覧の主人公の名。名を明かす前は「主人公」）。
 	FString GetHeroDisplayName() const;
 	// 章の町の中心（m）。町が無い世界なら false。
 	bool GetChapterTownCenterM(const FEvsChapterDef& Chapter, FVector2D& OutM) const;
+	// 章の敵の位置の基準（m）。その町・ダンジョンがいまの世界に無ければ false。
+	bool GetChapterFoeBaseM(const FEvsChapterDef& Chapter, const FEvsChapterFoeDef& Foe, FVector2D& OutM) const;
 	// 依頼の画面で、受ける（Enter）・断る（Esc）。断っても、また話せば受けられる。
 	bool AcceptQuestOffer(FString& OutMessage);
 	bool DeclineQuestOffer(FString& OutMessage);
@@ -744,6 +829,7 @@ public:
 	bool IssueOrderFromPartyScreen(EEvsPartyOrder Order, FString& OutMessage);
 	// マウスで選んだ仲間（人物の番号）への号令（号令の輪。DEC-293）。主人公と名簿にいない人は飛ばす。号令を出せた人数を返す。
 	// OrderPersons は追従・攻撃・待機（行き先と狙う敵は消す）。SendPersonsTo は待機にして指した点へ（人ごとに少しずらす）。
+	// その人の行き先が入れない所（水・壁・物の中など）なら、その人には出さず、人数を知らせる（DEC-345）。
 	// SendPersonsAgainst は攻撃にしてその敵を狙わせる。
 	int32 OrderPersons(const TArray<int32>& Persons, EEvsPartyOrder Order, FString& OutMessage);
 	int32 SendPersonsTo(const TArray<int32>& Persons, const FVector& Point, FString& OutMessage);
@@ -764,6 +850,10 @@ public:
 	void SyncPartyOrders();
 	// 傭兵の 1 日分の維持費を払う（DEC-177）。払えずに去った傭兵は、ワールドからも消す。去った人数を返す。
 	int32 PayMercenaryUpkeep();
+	// 傭兵に暇を出す（DEC-376(2)）。装備は持ち物へ戻る。戦闘中と、戻す品が持てないときは断る。
+	bool DismissMercenary(int32 PersonId, FString& OutMessage);
+	// 占い師が言う行き先の町の名前。分からなければ空。
+	FString GetFortunePlaceTownName(const struct FEvsChapterDef& Chapter, int32 Step) const;
 	// 装備の画面（DEC-173）：選んだ人の、選んだ欄を次の候補へ付け替える（最後の次は外す）。能力はすぐ反映する。
 	bool CycleEquipForSelected(FString& OutMessage);
 	// 戦闘のコマンドを実行する（DEC-175・176）。結果の文を OutMessage へ入れる。できなければ理由を入れて false。
@@ -780,11 +870,23 @@ public:
 	bool ThrowBallAt(int32 TargetUnitId, FString& OutMessage, bool& OutTooFar);
 	// まもりふだの大技（戦闘のコマンド「たから」。DEC-229 の (14)）：主人公の周りの敵すべてに、守りを引かない固定の被害を与え、札を 1 枚減らす。
 	// 札が無い・主人公が倒れている・周りに敵がいないときは使わず（札も減らず）、理由を OutMessage へ入れて false。
+	// 星のまもりふだは減らず、使った日を進行の印に残す（DEC-412(4)）。
 	bool UseMamorifuda(FString& OutMessage);
+	// しおかぜのふえ（DEC-417(1)）：海のそばの野で吹く。使えない所では断り、品は減らさない。
+	bool UseSeaFlute(FName ItemId, FString& OutMessage);
+	// 笛の効き目を、いまの場所と残りの時間に合わせる（UpdateQuestGoals から呼ぶ）。
+	void UpdateSeaQuiet();
+	// 効き目を消す（お知らせは出さない）。
+	void ClearSeaQuiet();
+	// 効き目の終わりの世界の時刻（秒）。吹いていなければ 0。試験用に値を直接決めることもできる。
+	double GetSeaQuietUntilSec() const { return SeaQuietUntil; }
+	void SetSeaQuietUntilSec(double WorldSec) { SeaQuietUntil = WorldSec; }
 	// 回復の品を 1 つ使い、主人公とワールドにいる仲間の全員を回復する（DEC-174）。
 	bool UseHealItemOnParty(FName ItemId, FString& OutMessage);
 	// 持ち物の画面：選んだ品物を使う（回復の品は全員に効く。DEC-173・174）。
 	bool UseSelectedItem(FString& OutMessage);
+	// 読む品（books.json）を開く。持ち物の画面を閉じて、会話の窓に本文を出す。品は減らない。
+	bool ReadBook(FName ItemId, FString& OutMessage);
 	// 巻物を、選んだ 1 人に使って魔法を覚えさせる（DEC-224）。覚えられなければ理由を入れて false（巻物は減らない）。
 	// 覚えた魔法は名簿に残り、次に出撃・再出現したときから魔法の枠に入る。
 	bool LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage);
@@ -797,6 +899,10 @@ public:
 	FVector2D GetLandingM(const EvsTravel::FTownSite& Town, bool* bOutMoved = nullptr, bool* bOutFound = nullptr) const;
 	// 降りてよい所か：入れない水・倒木と大岩の列・ダンジョンの壁・建物や小物（主人公の体が重なる）・人と施設の目印のそばでない。
 	bool IsLandingFree(const FVector2D& PosM, FString* OutReason = nullptr) const;
+	// 立てる所か。bClearOfMarkers なら人・施設の目印のそばも避ける。FeetZCm があれば、地形の高さの代わりにその高さで体の重なりを調べる（橋・ダンジョンの床）。
+	bool IsPositionOpen(const FVector2D& PosM, bool bClearOfMarkers, const double* FeetZCm, FString* OutReason) const;
+	// 「ここへ行く」の、1 人の行き先（Goal。cm）に立てるか。Point は指した点（坂での高さの差を直すのに使う）。
+	bool CanStandAtGoal(const FVector& Goal, const FVector& Point) const;
 	// 町ごとの降りる所をログに出す（場面を組み立てた後に 1 回）。
 	void LogLandingSpots() const;
 	// テスト用のミニマップから、任意の町の位置へ風の笛で飛ぶ（m）。
@@ -814,9 +920,14 @@ public:
 	void UpdateDungeonEntrance();
 	// 先頭の人が、出口の先を持つダンジョン（坑道）の出口のマスに立っていたら、その先へ出る（DEC-333）。出たら true。
 	bool UpdateDungeonExitTo();
-	// ダンジョンの仕掛け（DEC-309・310）：主人公が踏んだスイッチの扉を開け、鍵穴のすぐ隣で鍵を持っていれば開ける（鍵は 1 つ減る）。
+	// 先頭の人が、出口の先の口（FDungeonSite::bEnterFromExit）へ外から歩いて入ったら、暗転して出口の隣のマスへ移す（DEC-413(2)）。入ったら true。
+	// 入口の記憶は、口の外で最後に立っていた位置になる（いのりのわ・ステップは、入った側の口へ戻る）。0.25 秒ごとの確認から呼ばれる。
+	bool UpdateDungeonBackEntrance();
+	// ダンジョンの仕掛け（DEC-309・310）：主人公が踏んだスイッチの扉を開け、鍵穴のすぐ隣で鍵を持っていれば開ける（鍵は 1 つ減る。品の印 KeepWhenOpening があれば減らない）。
 	// 開いたら並びと壁の見た目を作り直す。0.25 秒ごとの確認（UpdateQuestGoals）から呼ばれる。仕掛けのあるダンジョンが無ければ何もしない。試験からも呼べる。
 	void UpdateDungeonGimmicks();
+	// 隠し扉を調べた：決まった品（ふういんのしょ）を持っていれば開く。品は減らない。開いた印は保存される（DEC-346(14)・347(11)）。
+	bool TryOpenSecret(const FString& DungeonId, const FString& GimmickId, FString& OutMessage);
 	// 開いている扉・鍵穴の Id（世界のダンジョンの Id ごと）。試験が見る。
 	const TSet<FString>& GetOpenGimmicks(const FString& DungeonId) const;
 	// 押す岩の、いまのマス（岩の Id → マス）。始めは仕掛けの一覧のとおり。ダンジョンを出ると始めへ戻る（DEC-312）。
@@ -860,12 +971,25 @@ public:
 	void SetThroughUntilSec(double WorldSec) { ThroughUntilSec = WorldSec; }
 	// 空を飛んでいる間か。飛んでいる間は、操作と戦闘が止まっている（画面が Flying）。
 	bool IsFlying() const { return bFlying; }
+	// 記録の儀式（DEC-343(1)）：笛・フライに町を記録したとき、その町の広場を 3 秒見せ、曲を始めから流す。決めるボタンで終わる。
+	bool BeginRitual(FName TownId);
+	void AdvanceRitual(double DeltaSec);
+	void EndRitual();
+	bool IsRitualActive() const { return bRitual; }
 	// 飛びを ElapsedSec 秒進める（自動では、止まらない時計が毎フレーム呼ぶ。試験からも呼べる）。着いたら飛びを終える。
 	void AdvanceFlight(double DeltaSec);
 	// いまの飛びの道のり（飛んでいる間だけ意味がある）。
 	const EvsTravel::FFlightPlan& GetFlightPlan() const { return FlightPlan; }
 	// 登録した町の名前の並び・笛の記録の町の名前（画面に出す）。
 	TArray<FString> DescribeFlyTowns() const;
+	// せいなるふねの行き先の町の名前の並び（行き先を選んでいる間だけ中身がある）。
+	TArray<FString> DescribeShipDestinations() const;
+	// 酒場で雇う窓の文：雇う人の名前・台詞・所持金と、値段の段ごとの行。雇う人がいなければ空。
+	void DescribeTavernHire(FString& OutHeader, TArray<FString>& OutRows) const;
+	// 時の門をくぐる。門を開く印が立っていなければ、理由を返して何もしない。
+	bool UseTimeGate(FName GateId, FString& OutMessage);
+	// 位置の決まっている時の門を、世界に出し直す（SpawnServices から呼ぶ）。
+	void SpawnTimeGates();
 	FString DescribeFluteTown() const;
 	// 選びの画面（フライの行き先・消す町）で、選んでいる行を決める。ConfirmGuildMenu から呼ぶ。
 	bool ConfirmTownChoice(FString& OutMessage);
@@ -889,6 +1013,8 @@ public:
 	// 確認用バッチからだけ使える一行の移動。
 	UFUNCTION(BlueprintCallable, Category="確認")
 	bool MovePartyForChapterPreview(const FVector& GroundLocation);
+	// 仲間の行動プログラムの番号。その人だけのものが読めずに捨てられていたら、役割のもの（DEC-369(6)）。
+	int32 FindMemberBehaviorIndex(const FEvsPartyMember& Member, const FEvsUnitTypeDef& Type) const;
 	// ワールドに出ている仲間の単位ID。いなければ 0。
 	int32 FindCompanionUnitId(int32 PersonId) const { const int32* Found = CompanionUnitByPerson.Find(PersonId); return Found ? *Found : 0; }
 
@@ -896,6 +1022,9 @@ public:
 	// 枠の番号（0〜2 は手で記録する枠、3 は自動の枠。DEC-186）へ記録する・から読み込む。
 	bool SaveToSlotIndex(int32 Index, FString& OutMessage);
 	bool LoadFromSlotIndex(int32 Index, FString& OutMessage);
+	// 読み込んだ位置（足元。cm）を、立てる所に直す（DEC-348(2)）。近く → 笛に記録した町（無ければ始めの町）の順。
+	// OutHow は、どう決めたか：kept（そのまま）・snapped（高さだけ）・nearby・town・failed（直せない）。
+	FVector ResolveLoadedLocation(const FVector& SavedCm, FString& OutHow) const;
 	// 自動の枠へ記録する（宿に泊まった後・クエストを報告した後）。
 	bool AutoSave(const TCHAR* Reason);
 	// 枠の画面で Enter：記録なら選んだ枠へ記録し、読み込みなら選んだ枠から始める。
@@ -915,7 +1044,9 @@ public:
 private:
 	void BuildScene();
 	void RegisterBehaviors();
+public:
 	int32 FindBehaviorIndex(const FString& Name) const;
+private:
 	void SpawnEnemies();
 	void SpawnChests();
 	// 仮の場面のダンジョン（scenario_minimal.json の dungeons）を仮の箱で組み立て、輪・ステップの範囲（TravelDungeons）に載せる。
@@ -945,6 +1076,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;
 	UPROPERTY() TArray<TObjectPtr<class AEvsDungeonActor>> DungeonActors;
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
+	UPROPERTY() TArray<TObjectPtr<AEvsTimeGatePoint>> TimeGates;
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
 	FTimerHandle QuestGoalTimer;
 	// 会話の窓（DEC-291）。
@@ -954,11 +1086,34 @@ private:
 	// ぶつかって話した（または話しかけた）相手。一度 BumpRearmCm より離れるまで、ぶつかっても話し始めない。
 	FName BumpBlockedTalker;
 	void ResetDialogue();
-	// イベント（DEC-291）：話せる人のイベントを始め（By は talk・bump）、命令を進める。台詞は 1 つずつ会話の窓に出す。
+	// イベント（DEC-291）：話せる人のイベントを始め（By は talk・bump・use）、命令を進める。台詞は 1 つずつ会話の窓に出す。
 	EvsEvent::FRunner EventRunner;
 	bool StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker, FString& OutLine);
+	bool StartCinematic(const FEvsEventCommand& Command);
+	void EndCinematic();	// 映像を最後の絵まで進めて止め、曲を戻す
+	UPROPERTY() TObjectPtr<class ULevelSequencePlayer> CinematicPlayer;
+	UPROPERTY() TObjectPtr<class ALevelSequenceActor> CinematicActor;
+	// 映像の途中で出す台詞（目印の早い順。DEC-291(7)）。
+	struct FCinematicLine
+	{
+		FFrameTime At;	// 映像の時刻（映像の表示の速さで数える）
+		FName Who;
+		FString Text;
+	};
+	TArray<FCinematicLine> CinematicLines;
+	int32 NextCinematicLine = 0;
+	void CastCinematicRoles(const FEvsEventCommand& Command);	// 役に、その場の人を当てはめる
+	bool RunCinematic();		// 次の台詞の目印まで（無ければ最後まで）流す。もうその時刻に来ていれば、台詞を出して true
+	void ShowCinematicLine();	// 次の台詞を会話の窓に出す
+	void ContinueAfterOffer(bool bAccepted);	// 依頼の返事のあと、台本の続きを進める
 	void ShowEventLine(FName Who, const FString& Text);
 	EvsEvent::FContext MakeEventContext();
+	// 試しの場（StartEventTrial）。どれも保存しない。
+	bool bTrialSession = false;
+	FName TrialTalker;	// 章の間だけの人でも、試しの間はいるものとして出す
+	TMap<FString, bool> TrialConditions;	// 試しの印（条件 → 当てはまるか）
+	void PrepareTrialState();	// 報告・依頼・品の命令が動くように、試しの印に合わせてクエストと持ち物を用意する
+	void ApplyTrialConditions(EvsEvent::FContext& Context);
 	// 台本の warp（渡し舟。DEC-321）：イベントが終わって窓が閉じたら、主人公と仲間をこの人のそばへ移す。
 	FName PendingWarpTalker;
 	void ApplyPendingWarp();
@@ -1007,7 +1162,18 @@ private:
 		double LastTime = -1.0;
 	};
 	TMap<FName, FChapterFoeRun> ChapterFoeRuns;
-	void UpdateFoeRefuge(const struct FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& TownM);
+	void HandleDungeonBossDied(int32 UnitId);
+	void HandleDungeonFoeDied(int32 UnitId);
+	TArray<EvsDungeonFoe::FFoeSpot> DungeonFoeSpots;	// この世界にいる強敵と場所
+	TMap<FName, int32> DungeonFoeUnits;			// 強敵の ID → 出している単位の番号
+	TMap<int32, TPair<FName, double>> DungeonFoeLost;	// ChapterFoeLost と同じ役目
+	TArray<EvsDungeonBoss::FBossSpot> DungeonBossSpots;	// この世界にいるボスと場所
+	TMap<FName, int32> DungeonBossUnits;		// ボスの ID → 出している単位の番号
+	TMap<FName, int32> DungeonBossForm;			// ボスの ID → 出している姿の番号（0 から）
+	TMap<int32, TPair<FName, double>> DungeonBossLost;	// ChapterFoeLost と同じ役目
+	TMap<FName, double> DungeonBossNextAt;		// ボスの ID → 次の姿を出してよい時刻
+	void UpdateFoeRefuge(const struct FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& BaseM);
+	TSet<FName> ChapterFoePlaceWarned;	// 書いた町・ダンジョンがこの世界に無いと、ログに 1 度書いた敵
 	FString EventCameraSpec;			// 会話の台本の camera 命令で決めた地点（DEC-323）
 	FString AppliedEventCameraSpec;		// いまカメラを向けている台本の地点
 	UPROPERTY() TObjectPtr<ACameraActor> SceneCamera;
@@ -1023,9 +1189,19 @@ private:
 	FString PushHoldKey;	// いま押そうとしている岩（ダンジョン:岩）と、続けて向いている確認の回数
 	int32 PushHoldCount = 0;
 	void RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon);
+	// 閉じた隠し扉の壁と、調べる点を、いまの開き具合に合わせて置く・消す。壁を置いたマスを返す。
+	TArray<FIntPoint> SyncSecretDoors(const FEvsWorldDungeon& Dungeon);
+	// スルーが切れたとき、閉じた隠し扉のマスにいた仲間を、隣の歩けるマスへ出す（主人公は AEvsThroughWall が出す）。
+	void PushCompanionsOutOfSecrets(const FEvsWorldDungeon& Dungeon);
+	TMap<FString, TArray<TWeakObjectPtr<AActor>>> SecretActors;	// 「ダンジョン:隠し扉」→ 壁と、調べる点
+	bool bThroughInLayouts = false;	// 仲間・敵へ渡した並びが、スルーの間のもの（隠し扉を通れる）か
 	TMap<FString, TSet<FString>> OpenGimmicks;	// 世界のダンジョンの Id → 開いた扉・鍵穴の Id（仕掛け。DEC-310。保存には入れない【仮】）
 	TMap<FString, int32> GimmickPlacedIndex;	// 世界のダンジョンの Id → 仲間・敵へ渡した並び（Placed）の番号
 	TMap<FString, int32> GimmickActorIndex;	// 世界のダンジョンの Id → DungeonActors の番号
+	// 並びと 1 階の床の高さを、人物の表（歩く道）と地面の仕組み（階の高さ）へ渡す。
+	void PublishDungeonLayouts();
+	// 1 階の床の高さ［cm］（入口のマスの中心の地面）。
+	double DungeonBaseZCm(const FEvsDungeonLayout& Layout) const;
 	TArray<FEvsDungeonLayout> PlacedLayouts;	// 仲間・敵へ渡している並び（仕掛けが開くたびに作り直す）
 	EvsEnemySource::ESource EnemySource = EvsEnemySource::ESource::Scenario;
 	int32 EnemyGroupCount = 0;
@@ -1048,12 +1224,22 @@ private:
 	bool bSealBanterShown = false;	// 掛け合いを 2 行とも出した
 	double SealBanterSecondAt = -1.0;	// 2 行目を出す時刻（祈りの時計。負なら 1 行目がまだ）
 	int32 SealStrikeCountAtStart = 0;	// 祈りを始めたときの UEvsUnitSubsystem::ChargeFireCount
+	FName MountainScenePending;	// 割れたあとの台詞を出す順番待ちの山（mountain_breaks.json の ID。保存しない）
+	void UpdateMountainScene();
+	FName MountainAskId;	// 崩すかを聞いている山（同じ ID。窓を開いている間だけ意味がある）
+	bool ConfirmMountainAsk(FString& OutMessage);
 	bool bSealScenePending = false;	// 封じたあとの場面を出す順番待ち（戦闘が終わるまで待つ。保存しない）
 	// 封じたあとの場面（3 行）を会話の窓に出す。
 	void ShowSealScene();
 	// 祈りを終えて、影を消し、印 story.ragon_sealed を立てる（祈りの状態は消す）。封じたあとの場面は戦闘が終わってから出す（DEC-365 (7)）。
 	void FinishSealPrayer();
 	EvsTravel::FEntranceWatch EntranceWatch;
+	// 口から入る動きをしてよい時か（飛んでいる・儀式・戦闘・会話・台本の間は入れない）。
+	bool CanUseDungeonMouth() const;
+	// 主人公と同行中の仲間を、口から入ったダンジョンの中へ移す。
+	void EnterDungeonFromExit(const EvsTravel::FDungeonSite& Site);
+	bool bMouthLastKnown = false;	// 直前の確かめの位置を知っているか（読み込んだ直後は知らない。保存しない）
+	FVector2D MouthLastM = FVector2D::ZeroVector;	// 直前の確かめの、先頭の人の位置（m）
 	// 入口の外（足元の位置 cm の水平座標）へ、主人公と同行中の仲間を移す（地面の高さへ。入口の記憶は消す）。
 	bool ReturnToEntrance(const FVector2D& EntranceCm);
 	// 仲間の単位ID → 主人公の足元との高さの差、を FlightCompanionZOffsetCm へ控える（Start は主人公の足元）。
@@ -1070,6 +1256,9 @@ private:
 	// 飛んでいる間の位置を、主人公と同行中の仲間へ写す。
 	void ApplyFlightPosition(const FVector& FeetCm);
 	bool bFlying = false;
+	bool bRitual = false;
+	double RitualElapsedSec = 0.0;
+	class ACameraActor* EnsureSceneCamera();
 	EvsTravel::FFlightPlan FlightPlan;
 	double FlightElapsedSec = 0.0;
 	FTSTicker::FDelegateHandle FlightTicker;
@@ -1078,7 +1267,19 @@ private:
 	void UpdateAudioScene() const;
 	FTSTicker::FDelegateHandle AudioSceneTicker;
 	TMap<int32, double> FlightCompanionZOffsetCm;	// 仲間の単位ID → 主人公の足元との高さの差（飛ぶ前）
+	FName ShipFromPier;					// せいなるふねの行き先を選んでいる間の、乗る桟橋の施設
+	bool ConfirmShipChoice(FString& OutMessage);
+	FName TavernService;				// 酒場の窓を開いている間の、施設と雇う人
+	int32 TavernPerson = 0;
+	bool ConfirmTavernHire(FString& OutMessage);
+	// 雇い場と酒場の、雇う処理。雇えなければ何も変えず、理由を入れて false。
+	bool HireMercenary(const FEvsServiceDef& Def, int32 PersonId, int32 Tier, FString& OutMessage);
+	// 時の門の位置（世界の m）。門の at か町が無ければ false。
+	bool GetTimeGatePositionM(const struct FEvsTimeGateDef& Gate, FVector2D& OutM) const;
 	int32 PendingFlyCasterPerson = 0;	// フライの行き先を選んでいる間の、唱える人
+	double LeaderSeaDistanceM() const;
+	FName SeaQuietItem;					// 効いている笛の品（無ければ None）
+	double SeaQuietUntil = 0.0;			// 笛の効き目の終わりの世界の時刻（秒）。保存しない【仮】
 	double ThroughUntilSec = 0.0;		// スルーで壁を貫通できる終わりの世界の時刻（秒）。保存しない（15 秒だけの効き目）
 	FName PendingFlyRegisterTown;		// 「どの町を消すか」を選んでいる間の、新しく登録する町
 	bool bSceneBuilt = false;

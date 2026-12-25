@@ -70,6 +70,97 @@ int32 AEvsGameMode::HealAlliesAtSpring()
 	return Healed;
 }
 
+namespace
+{
+	// 施設の並びのうち、名簿にいない先頭の人。いなければ 0。
+	int32 FindHirable(const FEvsServiceDef& Service, const TArray<FEvsPersonDef>& People, const FEvsPartyRoster& Roster)
+	{
+		const int32* Found = Service.People.FindByPredicate([&People, &Roster](int32 Id)
+		{
+			return !EvsParty::Find(Roster, Id) && People.ContainsByPredicate([Id](const FEvsPersonDef& P) { return P.PersonId == Id; });
+		});
+		return Found ? *Found : 0;
+	}
+}
+
+bool AEvsGameMode::HireMercenary(const FEvsServiceDef& Def, int32 PersonId, int32 Tier, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsPersonDef* Person = Master ? Master->Get().People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; }) : nullptr;
+	if (!Person || !Inventory || !Party)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	FString Error;
+	if (!EvsServices::Hire(Roster, Items, *Person, Master->Get().Growth, Tier, Error))
+	{
+		OutMessage = Def.Name + TEXT("：") + Error;
+		return false;
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	SpawnMissingCompanions();
+	const FEvsMercRankDef* TierDef = EvsGrowth::RankDef(Master->Get().Growth, Tier);
+	OutMessage = FString::Printf(TEXT("%s：%s を %s の段（%d）で雇った"), *Def.Name, *Person->Name, TierDef ? *TierDef->Name : TEXT(""), TierDef ? TierDef->HirePrice : 0);
+	return true;
+}
+
+void AEvsGameMode::DescribeTavernHire(FString& OutHeader, TArray<FString>& OutRows) const
+{
+	OutHeader.Reset();
+	OutRows.Reset();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const FEvsPersonDef* Person = Master ? Master->Get().People.FindByPredicate([this](const FEvsPersonDef& P) { return P.PersonId == TavernPerson; }) : nullptr;
+	if (!Person || !Inventory)
+	{
+		return;
+	}
+	OutHeader = Person->Name;
+	if (!Person->HireLine.IsEmpty())
+	{
+		// 窓の上の文は自動で折り返さないので、文の切れ目で改行する。
+		FString Line = Person->HireLine;
+		Line.ReplaceInline(TEXT("。"), TEXT("。\n"));
+		Line.RemoveFromEnd(TEXT("\n"));
+		OutHeader += FString::Printf(TEXT("\n「%s」"), *Line);
+	}
+	OutHeader += FString::Printf(TEXT("\nしょじきん %d G"), Inventory->GetState().Gold);
+	for (const int32 Rank : EvsGrowth::HireRanks(Master->Get().Growth))
+	{
+		if (const FEvsMercRankDef* Tier = EvsGrowth::RankDef(Master->Get().Growth, Rank))
+		{
+			OutRows.Add(FString::Printf(TEXT("%s\t%d\tG\t1 日\t%d\tG"), *Tier->Name, Tier->HirePrice, EvsServices::UpkeepFor(Rank)));
+		}
+	}
+}
+
+bool AEvsGameMode::ConfirmTavernHire(FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([this](const FEvsServiceDef& S) { return S.Id == TavernService && S.Kind == EEvsServiceKind::TavernHire; }) : nullptr;
+	const TArray<int32> Ranks = Master ? EvsGrowth::HireRanks(Master->Get().Growth) : TArray<int32>();
+	if (!Flow || !Def || !Def->People.Contains(TavernPerson) || !Ranks.IsValidIndex(Flow->GetState().GuildCursor))
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	if (!HireMercenary(*Def, TavernPerson, Ranks[Flow->GetState().GuildCursor], OutMessage))
+	{
+		return false;	// お金が足りないときは、ほかの段を選べるように開いたままにする【仮】
+	}
+	Flow->CloseGuildMenu();
+	TavernService = NAME_None;
+	TavernPerson = 0;
+	return true;
+}
+
 bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 {
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
@@ -100,6 +191,11 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	}
 	case EEvsServiceKind::Inn:
 	{
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (Flow && Flow->IsFading())
+		{
+			return false;	// もう泊まっている（二重に払わない）
+		}
 		const int32 Fee = EvsServices::InnFee(Party->GetRoster(), Def->Price);
 		if (!EvsServices::PayInn(Items, Fee, Error))
 		{
@@ -108,20 +204,51 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		}
 		Inventory->SetState(Items);
 		HealAllAllies();
-		// 泊まると次の朝になる（利用者の決定 2026-12-06）。日が変われば傭兵の維持費も払う（DEC-177）。
-		if (UEvsWorldTimeSubsystem* Time = GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
-		{
-			Time->SleepUntilMorning();
-		}
 		// 原作どおり、宿では戦闘不能の仲間は戻らない（マジックギルドで生き返らせる。DEC-174）。
 		const int32 Down = EvsParty::CountByState(Party->GetRoster(), EEvsMemberState::Down);
 		OutMessage = FString::Printf(TEXT("%s：%d 払って泊まった。朝になり、全員が回復した%s"), *Def->Name, Fee,
 			Down > 0 ? *FString::Printf(TEXT("（戦闘不能の仲間 %d 人はマジックギルドで生き返らせる）"), Down) : TEXT(""));
+		// サイナスの王のお触れがその町に伝わったあとは、宿の主人が声をかける。宿代は変えない（DEC-363・433）。
+		const UEvsProgressSubsystem* InnProgress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+		TArray<FName> InnMarks;
+		if (InnProgress)
+		{
+			InnProgress->GetFlags(InnMarks);
+		}
+		if (InnProgress && EvsRumor::HasReachedService(Master->Get().Rumors, FName(TEXT("story.folk_sinas_decree")), Def->Id, InnMarks, InnProgress->DayIndex))
+		{
+			OutMessage += TEXT("。宿の主人「お触れの若者だね」");
+		}
 		if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
 		{
 			Audio->RequestCue(TEXT("Inn"));
 		}
-		AutoSave(TEXT("宿に泊まった"));
+		// 泊まると次の朝になる（利用者の決定 2026-12-06）。日が変われば傭兵の維持費も払う（DEC-177）。自動の記録は、朝の時刻で残す。
+		auto Sleep = [WeakThis = TWeakObjectPtr<AEvsGameMode>(this)]()
+		{
+			if (AEvsGameMode* This = WeakThis.Get())
+			{
+				if (UEvsWorldTimeSubsystem* Time = This->GetWorld()->GetSubsystem<UEvsWorldTimeSubsystem>())
+				{
+					Time->SleepUntilMorning();
+				}
+				// 宿で戻る強敵（DEC-397(6)）。記録より先に印を消す（あとだと、読んだときに倒れたままになる）。
+				const UEvsMasterDataSubsystem* FoeMaster = GetGameSubsystem<UEvsMasterDataSubsystem>(This);
+				UEvsProgressSubsystem* FoeProgress = GetGameSubsystem<UEvsProgressSubsystem>(This);
+				if (FoeMaster && FoeProgress)
+				{
+					for (const FEvsDungeonFoeDef& Foe : FoeMaster->Get().DungeonFoes.Foes)
+					{
+						if (Foe.ReturnAtInn)
+						{
+							FoeProgress->ClearFlag(EvsDungeonFoe::DownFlag(Foe.Id));
+						}
+					}
+				}
+				This->AutoSave(TEXT("宿に泊まった"));
+			}
+		};
+		Flow ? static_cast<void>(Flow->FadeThen(Sleep)) : Sleep();
 		return true;
 	}
 	case EEvsServiceKind::Spring:
@@ -144,6 +271,56 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		Inventory->SetState(Items);
 		const FEvsItemDef* Charm = Master->Get().FindItem(Given);
 		OutMessage = FString::Printf(TEXT("%s：%s を 1 まい もらった"), *Def->Name, Charm ? *Charm->Name : *Given.ToString());
+		return true;
+	}
+	case EEvsServiceKind::Fortune:
+	{
+		// 酒場の占い師（DEC-371(2)）：何度でも占える。占っても、進み具合は変わらない。
+		const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+		const FEvsChapterDef* Chapter = Progress ? EvsChapter::Find(Master->Get().Chapters, Progress->ChapterId) : nullptr;
+		if (!Chapter)
+		{
+			OutMessage = TEXT("いまは使えません");
+			return false;
+		}
+		if (!EvsInventory::SpendGold(Items, Def->Price))
+		{
+			OutMessage = FString::Printf(TEXT("%s：お金が足りません（占いは %d G）"), *Def->Name, Def->Price);
+			return false;
+		}
+		const FString Name = Def->Name;
+		Inventory->SetState(Items);
+		ShowScene(EvsChapter::FortuneLines(*Chapter, Progress->ChapterStep, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, GetFortunePlaceTownName(*Chapter, Progress->ChapterStep)));
+		OutMessage = Name + TEXT("：占ってもらった");
+		return true;
+	}
+	case EEvsServiceKind::Pier:
+	{
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+		if (!Flow || bFlying || (Battle && Battle->IsInBattle()))
+		{
+			OutMessage = Def->Name + TEXT("：いまは使えません");
+			return false;
+		}
+		if (!EvsShip::CanBoard(Items, Error))
+		{
+			OutMessage = Def->Name + TEXT("：") + Error;
+			return false;
+		}
+		const int32 Count = EvsShip::Destinations(Master->Get().Scenario.Services, Def->Id).Num();
+		if (Count == 0)
+		{
+			OutMessage = Def->Name + TEXT("：行ける港が無い");
+			return false;
+		}
+		if (!Flow->OpenShipChoice(Count))
+		{
+			OutMessage = Def->Name + TEXT("：いまは使えません");
+			return false;
+		}
+		ShipFromPier = Def->Id;
+		OutMessage = TEXT("せいなるふね：どの町へ いきますか？");
 		return true;
 	}
 	case EEvsServiceKind::SoulVault:
@@ -172,30 +349,40 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	}
 	case EEvsServiceKind::Recruiter:
 	{
-		FEvsPartyRoster Roster = Party->GetRoster();
-		for (const int32 PersonId : Def->People)
+		const int32 PersonId = FindHirable(*Def, Master->Get().People, Party->GetRoster());
+		if (PersonId == 0)
 		{
-			const FEvsPersonDef* Person = Master->Get().People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
-			if (!Person || EvsParty::Find(Roster, PersonId))
-			{
-				continue;
-			}
-			// 値段の段は、遊んでいる間に ←→ で選んでおく（原作どおり、雇うときに段を選ぶ）。
-			const int32 Tier = Party->GetRecruitTier();
-			const FEvsMercRankDef* TierDef = EvsGrowth::RankDef(Master->Get().Growth, Tier);
-			if (!EvsServices::Hire(Roster, Items, *Person, Master->Get().Growth, Tier, Error))
-			{
-				OutMessage = Def->Name + TEXT("：") + Error;
-				return false;
-			}
-			Party->SetRoster(Roster);
-			Inventory->SetState(Items);
-			SpawnMissingCompanions();
-			OutMessage = FString::Printf(TEXT("%s：%s を %s の段（%d）で雇った"), *Def->Name, *Person->Name, TierDef ? *TierDef->Name : TEXT(""), TierDef ? TierDef->HirePrice : 0);
-			return true;
+			OutMessage = FString::Printf(TEXT("%s：いま雇える人はいません"), *Def->Name);
+			return false;
 		}
-		OutMessage = FString::Printf(TEXT("%s：いま雇える人はいません"), *Def->Name);
-		return false;
+		// 値段の段は、遊んでいる間に ←→ で選んでおく（原作どおり、雇うときに段を選ぶ）。
+		return HireMercenary(*Def, PersonId, Party->GetRecruitTier(), OutMessage);
+	}
+	case EEvsServiceKind::TavernHire:
+	{
+		// 雇う前に台詞と値段を見せるため、雇い場と違って窓で段を選ぶ（DEC-415）。
+		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+		if (!Flow || bFlying || (Battle && Battle->IsInBattle()))
+		{
+			OutMessage = Def->Name + TEXT("：いまは使えません");
+			return false;
+		}
+		const int32 PersonId = FindHirable(*Def, Master->Get().People, Party->GetRoster());
+		if (PersonId == 0)
+		{
+			OutMessage = Def->Name + TEXT("：いま雇える人はいません");
+			return false;
+		}
+		if (!Flow->OpenTavernHire(EvsGrowth::HireRanks(Master->Get().Growth).Num()))
+		{
+			OutMessage = Def->Name + TEXT("：いまは使えません");
+			return false;
+		}
+		TavernService = Def->Id;
+		TavernPerson = PersonId;
+		OutMessage.Reset();
+		return true;
 	}
 	default:
 		OutMessage = TEXT("いまは使えません");
@@ -228,6 +415,71 @@ bool AEvsGameMode::LearnScroll(FName ItemId, int32 PersonId, FString& OutMessage
 	}
 	Party->SetRoster(Roster);
 	Inventory->SetState(Items);
+	return true;
+}
+
+FString AEvsGameMode::GetFortunePlaceTownName(const FEvsChapterDef& Chapter, int32 Step) const
+{
+	FVector2D TownM = FVector2D::ZeroVector;
+	const bool bHasTown = GetChapterTownCenterM(Chapter, TownM);
+	FVector2D PlaceM;
+	if (Chapter.Steps.IsValidIndex(Step) && Chapter.Steps[Step].RadiusM > 0.0 && TravelTowns.Num() > 0 && EvsChapter::PlaceWorldM(Chapter.Steps[Step], TownM, bHasTown, PlaceM))
+	{
+		// 町の外の場所は、いちばん近い町の名で言う。
+		const EvsTravel::FTownSite* Best = &TravelTowns[0];
+		for (const EvsTravel::FTownSite& Town : TravelTowns)
+		{
+			if (FVector2D::DistSquared(Town.Center, PlaceM) < FVector2D::DistSquared(Best->Center, PlaceM))
+			{
+				Best = &Town;
+			}
+		}
+		const int32 Inside = EvsTravel::FindTownAt(PlaceM, TravelTowns);
+		return GetTownName(TravelTowns.IsValidIndex(Inside) ? TravelTowns[Inside].Id : Best->Id);
+	}
+	if (Chapter.Steps.IsValidIndex(Step) && !Chapter.Steps[Step].Town.IsEmpty())
+	{
+		return GetTownName(FName(*Chapter.Steps[Step].Town));
+	}
+	return bHasTown ? GetTownName(FName(*Chapter.Town)) : FString();
+}
+
+bool AEvsGameMode::DismissMercenary(int32 PersonId, FString& OutMessage)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (!Party || !Inventory || !Master)
+	{
+		OutMessage = TEXT("いまは使えません");
+		return false;
+	}
+	if (Battle && Battle->IsInBattle())
+	{
+		OutMessage = TEXT("戦闘中は わかれられない");	// 【仮】
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FEvsInventoryState Items = Inventory->GetState();
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	const FString Name = Member ? Member->Name : FString();
+	if (!EvsServices::Dismiss(Roster, Items, Master->Get().Items, PersonId, OutMessage))
+	{
+		return false;
+	}
+	Party->SetRoster(Roster);
+	Inventory->SetState(Items);
+	int32 UnitId = 0;
+	if (CompanionUnitByPerson.RemoveAndCopyValue(PersonId, UnitId))
+	{
+		if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
+		{
+			Units->DespawnUnit(UnitId);
+		}
+	}
+	SyncPartyOrders();
+	OutMessage = FString::Printf(TEXT("%s に ひまを だした"), *Name);	// 【仮】
 	return true;
 }
 
@@ -282,10 +534,20 @@ bool AEvsGameMode::SaveToSlotIndex(int32 Index, FString& OutMessage)
 		OutMessage = TEXT("記録できませんでした：敵を確かめる起動では 記録できない");	// 遊んでいる記録を上書きしないため
 		return false;
 	}
+	if (bTrialSession)
+	{
+		OutMessage = TEXT("記録できませんでした：イベントの試しの場では 記録できない");	// 遊んでいる記録を上書きしないため
+		return false;
+	}
 	if (!Save || Slot.IsEmpty())
 	{
 		OutMessage = TEXT("記録できませんでした：枠がありません");
 		return false;
+	}
+	// 暗転の途中なら、送るはずの時刻を先に送る（送る前の時刻で残さない）。
+	if (UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>())
+	{
+		Flow->RunPendingSwitch();
 	}
 	// 飛んでいる間は記録しない（空中の位置を残すと、読み込んだときに空中から始まる。DEC-340）。
 	if (bFlying)
@@ -316,6 +578,10 @@ bool AEvsGameMode::SaveToSlotIndex(int32 Index, FString& OutMessage)
 
 bool AEvsGameMode::AutoSave(const TCHAR* Reason)
 {
+	if (bTrialSession)
+	{
+		return false;	// イベントの試しの場では、自動の記録もしない（お知らせも出さない）
+	}
 	FString Message;
 	const bool bSaved = SaveToSlotIndex(EvsSave::AutoSlotIndex, Message);
 	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
@@ -323,6 +589,52 @@ bool AEvsGameMode::AutoSave(const TCHAR* Reason)
 		Notice->Post(FString::Printf(TEXT("%s（%s）"), *Message, Reason));
 	}
 	return bSaved;
+}
+
+FVector AEvsGameMode::ResolveLoadedLocation(const FVector& SavedCm, FString& OutHow) const
+{
+	const UEvsGroundSubsystem* Ground = GetWorld() ? GetWorld()->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	const bool bTerrain = Ground && Ground->HasTerrain();
+	const FVector2D PosM = FVector2D(SavedCm) * 0.01;
+	auto OnGround = [&](const FVector2D& P) { return FVector(P.X * 100.0, P.Y * 100.0, bTerrain ? Ground->GetGroundZ(P.X * 100.0, P.Y * 100.0) : SavedCm.Z); };
+	if (IsPositionOpen(PosM, false, &SavedCm.Z, nullptr))
+	{
+		// ダンジョンの床は地形の高さと別なので、触らない。
+		const bool bInDungeon = LevelDungeons.ContainsByPredicate([&PosM](const FEvsWorldDungeon& D)
+		{
+			const FVector2D Off = PosM - EvsDungeon::BoundsCenterM(D.Layout);
+			const FVector2D Half = EvsDungeon::BoundsHalfSizeM(D.Layout);
+			return FMath::Abs(Off.X) <= Half.X && FMath::Abs(Off.Y) <= Half.Y;
+		});
+		const FVector Snapped = OnGround(PosM);
+		const bool bKeep = bInDungeon || FMath::Abs(Snapped.Z - SavedCm.Z) <= EvsSave::GroundSnapCm;
+		OutHow = bKeep ? TEXT("kept") : TEXT("snapped");
+		return bKeep ? SavedCm : Snapped;
+	}
+	bool bFound = false;
+	const FVector2D Near = EvsTravel::FindLandingSpotM(PosM, EvsSave::RelocateRadiusM, [this](const FVector2D& P) { return IsPositionOpen(P, false, nullptr, nullptr); }, bFound);
+	if (bFound)
+	{
+		OutHow = TEXT("nearby");
+		return OnGround(Near);
+	}
+	// 「最後に記録した町」は、笛への記録（保存に入る印）。無ければ始めの町【仮】。
+	TArray<FName> Flags;
+	if (const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this))
+	{
+		Progress->GetFlags(Flags);
+	}
+	const FName Recorded = EvsTravel::FluteTown(Flags);
+	const FName TownId = !Recorded.IsNone() ? Recorded : bHasStartTown ? StartTownId : NAME_None;
+	const EvsTravel::FTownSite* Town = TownId.IsNone() ? nullptr : TravelTowns.FindByPredicate([TownId](const EvsTravel::FTownSite& T) { return T.Id == TownId; });
+	if (Town)
+	{
+		OutHow = TEXT("town");
+		return OnGround(GetLandingM(*Town));
+	}
+	OutHow = TEXT("failed");
+	UE_LOG(LogEvsGame, Warning, TEXT("記録の位置（%s）は入れない所ですが、移す先の町が分かりません。そのまま使います"), *SavedCm.ToCompactString());
+	return SavedCm;
 }
 
 bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
@@ -347,6 +659,15 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 		OutMessage = FString::Printf(TEXT("読み込めませんでした：%s"), *Error);
 		return false;
 	}
+	bMouthLastKnown = false;	// 読み込んだ場所が口の中でも、歩いて入ったことにしない
+	FString How;
+	const FVector SavedLocation = Location;
+	ApplyChapterWorldChanges();	// 崩した山の道の上で記録したとき、閉じたままの山とみなして別の所へ移さない
+	Location = ResolveLoadedLocation(SavedLocation, How);
+	if (Location != SavedLocation)
+	{
+		UE_LOG(LogEvsGame, Display, TEXT("記録の位置を直しました（%s）：%s → %s"), *How, *SavedLocation.ToCompactString(), *Location.ToCompactString());
+	}
 	for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
 	{
 		It->SetActorLocation(Location + FVector(0.0, 0.0, It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.0), false, nullptr, ETeleportType::TeleportPhysics);
@@ -360,6 +681,19 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 		Time->OnWorldStateReplaced();	// 天候の固定は保存しないので、読み込みで解く
 	}
 	RegisterBehaviors();	// 保存した行動プログラムを登録し直す
+	// 済んだ手順で加わるはずの人が名簿にいなければ足す（足すだけで、外さない。古い記録の 10 人はそのまま）。
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this); Progress && Master)
+	{
+		auto HasFlag = [Progress](FName Flag) { return Progress->HasFlag(Flag); };
+		TArray<int32> Joiners;
+		EvsChapter::CollectJoiners(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, HasFlag, Joiners);
+		AddPeopleToRoster(Joiners);
+		// 済んだ手順で渡すはずの品も、渡した印が無ければ足す（この仕組みができる前の記録）。
+		TArray<FName> Gifts;
+		EvsChapter::CollectGifts(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, HasFlag, Gifts);
+		GiveChapterItems(Gifts, FString(), false);
+	}
 	RebuildUnitsFromState();
 	// 護衛で連れていた人は、置かれた場所へ戻す（連れている間なら、次の確かめで主人公の後ろへ移る）。
 	for (AEvsTalker* Talker : Talkers)
@@ -368,6 +702,10 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 		{
 			Talker->ResetToHome();
 		}
+	}
+	if (UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>(); Units && !Units->GetLeaderActor())
+	{
+		Units->SetLeaderLocation(Location);	// 出し直しは始めの場所へ戻すので、読み込んだ位置にもう一度置く（主人公のアクターのいない自動試験）
 	}
 	ResetDialogue();	// 会話の窓と読み返しは保存しない（DEC-291）
 	// 保存の行動プログラムが読めずに使わなかったら、数だけ 1 行で知らせる（DEC-369。理由はログに出ている）。
@@ -416,6 +754,18 @@ bool AEvsGameMode::ConfirmGuildMenu(FString& OutMessage)
 	if (!Flow || Flow->GetState().Screen != EEvsScreen::GuildMenu)
 	{
 		return false;
+	}
+	if (Flow->GetState().GuildPane == EEvsGuildPane::ShipPort)
+	{
+		return ConfirmShipChoice(OutMessage);
+	}
+	if (Flow->GetState().GuildPane == EEvsGuildPane::TavernHire)
+	{
+		return ConfirmTavernHire(OutMessage);
+	}
+	if (Flow->GetState().GuildPane == EEvsGuildPane::MountainAsk)
+	{
+		return ConfirmMountainAsk(OutMessage);
 	}
 	if (Flow->GetState().GuildPane != EEvsGuildPane::Root)
 	{
@@ -477,7 +827,22 @@ bool AEvsGameMode::ConfirmSaveSlot(FString& OutMessage)
 	const int32 Index = Flow->GetState().SlotCursor;
 	if (Flow->GetState().bSlotsLoad)
 	{
-		return Flow->ContinueFromSlot(Index, OutMessage);
+		if (!Flow->UsesFade())
+		{
+			return Flow->ContinueFromSlot(Index, OutMessage);
+		}
+		// 暗くしてから読む。読めなければ枠の画面のまま明け、理由をお知らせに出す。
+		OutMessage.Reset();
+		return Flow->FadeThen([WeakThis = TWeakObjectPtr<AEvsGameMode>(this), Flow, Index]()
+		{
+			FString Message;
+			Flow->ContinueFromSlot(Index, Message);
+			UEvsNoticeSubsystem* Notice = WeakThis.IsValid() ? GetGameSubsystem<UEvsNoticeSubsystem>(WeakThis.Get()) : nullptr;
+			if (Notice && !Message.IsEmpty())
+			{
+				Notice->Post(Message);
+			}
+		}, true);
 	}
 	const bool bSaved = SaveToSlotIndex(Index, OutMessage);
 	if (bSaved)
@@ -496,7 +861,13 @@ TArray<const FEvsItemDef*> AEvsGameMode::GetShopItems(FName ServiceId) const
 	{
 		return Result;
 	}
-	for (const FName ItemId : Def->Items)
+	TArray<FName> Stock = Def->Items;
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	if (!Def->AfterFlag.IsNone() && Progress && Progress->HasFlag(Def->AfterFlag))
+	{
+		Stock.Append(Def->AfterItems);	// 後ろに足す（買うときの番号がずれない）
+	}
+	for (const FName ItemId : Stock)
 	{
 		if (const FEvsItemDef* Item = Master->Get().Items.FindByPredicate([ItemId](const FEvsItemDef& D) { return D.Id == ItemId; }))
 		{

@@ -1,6 +1,9 @@
 #include "EvsEventPanel.h"
+#include "EvsEventPie.h"
+#include "EvsEventSequencer.h"
 #include "EvsGameRules.h"
 #include "EvsTalkWindowWidget.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
@@ -16,6 +19,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
@@ -40,6 +44,12 @@ namespace
 		{ EEvsEventCommand::Warp, TEXT("場所を移す（渡し舟）") },
 		{ EEvsEventCommand::Camera, TEXT("カメラを動かす") },
 		{ EEvsEventCommand::AddItem, TEXT("品を渡す") },
+		{ EEvsEventCommand::RemoveItem, TEXT("品を減らす") },
+		{ EEvsEventCommand::AddGold, TEXT("お金を渡す") },
+		{ EEvsEventCommand::Join, TEXT("仲間に加える") },
+		{ EEvsEventCommand::Away, TEXT("仲間を一時離脱させる") },
+		{ EEvsEventCommand::Return, TEXT("離脱中の仲間を戻す") },
+		{ EEvsEventCommand::PlayCinematic, TEXT("映像を流す") },
 	};
 	const FLinearColor EvsEpErrorColor(1.f, 0.35f, 0.3f);
 
@@ -97,9 +107,18 @@ void SEvsEventPanel::Construct(const FArguments& InArgs)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)
 			[ Button(TEXT("作る"), TEXT("新しいイベントを作ります（保存するとファイルができます）"), FOnClicked::CreateSP(this, &SEvsEventPanel::ClickNewEvent)) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)
+			[ Button(TEXT("流す"), TEXT("試しの場を始め、このイベントを始めから流します"), FOnClicked::CreateLambda([this]() { return ClickPlay(false); })) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 4.f, 0.f)
+			[ Button(TEXT("ここから流す"), TEXT("試しの場を始め、選んだ命令から流します（手前の命令は行いません）"), FOnClicked::CreateLambda([this]() { return ClickPlay(true); })) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)
+			[ Button(TEXT("シーケンサーで開く"), TEXT("選んだ「映像を流す」のシーケンスを、シーケンサーで開きます"), FOnClicked::CreateSP(this, &SEvsEventPanel::ClickOpenSequencer)) ]
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[ SNew(STextBlock).Text_Lambda([this]() { return EvsEpText(Status); }) ]
 		]
+		// 試しの印：選んだイベントの条件ごとに、当てはまることにするか。
+		+ SVerticalBox::Slot().AutoHeight().Padding(4.f, 0.f, 4.f, 4.f)
+		[ SAssignNew(TrialBox, SBox) ]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
 			SNew(SSplitter).Orientation(Orient_Vertical)
@@ -176,6 +195,10 @@ void SEvsEventPanel::Construct(const FArguments& InArgs)
 						[ Button(TEXT("↑"), TEXT("同じ塊の中で 1 つ上へ"), FOnClicked::CreateLambda([this]() { return ClickMove(-1); })) ]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)
 						[ Button(TEXT("↓"), TEXT("同じ塊の中で 1 つ下へ"), FOnClicked::CreateLambda([this]() { return ClickMove(1); })) ]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 2.f, 0.f)
+						[ Button(TEXT("入れる"), TEXT("すぐ上の「もし」「場合を選ぶ」「依頼」の、中身のある最後の塊の終わりへ入れます。台詞は、すぐ上の「映像を流す」の中へも入れられます"), FOnClicked::CreateSP(this, &SEvsEventPanel::ClickPushIn)) ]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 8.f, 0.f)
+						[ Button(TEXT("出す"), TEXT("いまの塊から、塊を持つ命令のすぐ後ろへ出します"), FOnClicked::CreateSP(this, &SEvsEventPanel::ClickPullOut)) ]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 2.f, 0.f)
 						[ Button(TEXT("写す"), TEXT("選んだ命令を、中の塊ごと写します"), FOnClicked::CreateSP(this, &SEvsEventPanel::ClickCopy)) ]
 						+ SHorizontalBox::Slot().AutoWidth()
@@ -268,7 +291,7 @@ void SEvsEventPanel::Construct(const FArguments& InArgs)
 									})
 								]
 								+ SVerticalBox::Slot().AutoHeight()
-								[ Button(TEXT("▼ 送る"), TEXT("次の枚へ（最後の枚なら最初へ）"), FOnClicked::CreateLambda([this]() { NextPreviewPage(); return FReply::Handled(); })) ]
+								[ Button(TEXT("▼ 送る"), TEXT("次の枚へ。最後の枚なら、試しの印の分かれ道で次に出る台詞へ（もう無ければ最初の枚へ）"), FOnClicked::CreateLambda([this]() { NextPreviewPage(); return FReply::Handled(); })) ]
 							]
 						]
 					]
@@ -380,6 +403,35 @@ void SEvsEventPanel::RefreshRows(const FEvsEvPath* KeepPath, EEvsEvRow KeepKind)
 	}
 	SelectedRow = INDEX_NONE;
 	SelectRow(Select != INDEX_NONE ? Select : 0);
+	RefreshTrial();
+}
+
+void SEvsEventPanel::RefreshTrial()
+{
+	if (!TrialBox.IsValid())
+	{
+		return;
+	}
+	const TArray<FString> Conds = Model.GetTrialConditions();
+	const TSharedRef<SWrapBox> Box = SNew(SWrapBox).UseAllottedSize(true);
+	Box->AddSlot().Padding(0.f, 0.f, 12.f, 0.f).VAlign(VAlign_Center)
+	[ SNew(STextBlock).Text(Conds.Num() > 0 ? LOCTEXT("Trial", "試しの印") : LOCTEXT("NoTrial", "試しの印：このイベントに分かれ道はありません")) ];
+	for (const FString& Cond : Conds)
+	{
+		Box->AddSlot().Padding(0.f, 0.f, 12.f, 0.f)
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([this, Cond]() { return Model.IsTrialOn(Cond) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([this, Cond](ECheckBoxState S) { SetTrial(Cond, S == ECheckBoxState::Checked); })
+			[ SNew(STextBlock).Text(EvsEpText(Cond)) ]
+		];
+	}
+	TrialBox->SetContent(Box);
+}
+
+void SEvsEventPanel::SetTrial(const FString& Cond, bool bOn)
+{
+	Model.SetTrial(Cond, bOn);
 }
 
 bool SEvsEventPanel::SelectEvent(FName EventId)
@@ -437,10 +489,23 @@ void SEvsEventPanel::RefreshPreview()
 
 void SEvsEventPanel::NextPreviewPage()
 {
-	if (PreviewPages.Num() > 0)
+	if (PreviewPages.IsValidIndex(PreviewPage + 1))
 	{
-		PreviewPage = (PreviewPage + 1) % PreviewPages.Num();
+		++PreviewPage;
+		return;
 	}
+	const FEvsEvRow* Row = GetRow();
+	FEvsEvPath Next;
+	if (Row && (Row->Kind == EEvsEvRow::Command || Row->Kind == EEvsEvRow::Start) && Model.FindNextShown(Row->Kind == EEvsEvRow::Command ? Row->Path : FEvsEvPath(), Next))
+	{
+		const int32 Index = RowItems.IndexOfByPredicate([&Next](const TSharedPtr<FEvsEvRow>& R) { return R->Kind == EEvsEvRow::Command && R->Path == Next; });
+		if (Index != INDEX_NONE)
+		{
+			SelectRow(Index);
+			return;
+		}
+	}
+	PreviewPage = 0;
 }
 
 FString SEvsEventPanel::GetPreviewText() const
@@ -564,19 +629,20 @@ void SEvsEventPanel::RefreshDetails()
 		Note(FString::Printf(TEXT("イベント %s（%s）"), *Def.Id.ToString(), *Doc->File));
 		const bool bTalk = Def.By.Contains(FName(TEXT("talk")));
 		const bool bBump = Def.By.Contains(FName(TEXT("bump")));
+		const bool bUse = Def.By.Contains(FName(TEXT("use")));
 		const FName Who = Def.Who;
 		const bool bOnce = Def.bOnce;
-		auto SetStart = [this](FName W, bool T, bool B, bool O)
+		auto SetStart = [this](FName W, bool T, bool B, bool U, bool O)
 		{
-			Defer([this, W, T, B, O]()
+			Defer([this, W, T, B, U, O]()
 			{
-				Model.SetStart(W, T, B, O, Status);
+				Model.SetStart(W, T, B, O, Status, U);
 				RefreshDocs();
 				RefreshRows();	// 始まりの行（いつも 1 行目）を選び直す
 			});
 		};
 		Field(TEXT("相手（話せる人）"), MakePicker(Names(Model.GetTalkers()), FString::Printf(TEXT("%s（%s）"), *Model.TalkerName(Who), *Who.ToString()),
-			[SetStart, bTalk, bBump, bOnce](const FString& V) { SetStart(FName(*V), bTalk, bBump, bOnce); }));
+			[SetStart, bTalk, bBump, bUse, bOnce](const FString& V) { SetStart(FName(*V), bTalk, bBump, bUse, bOnce); }));
 		auto Check = [&](const TCHAR* Label, bool bValue, TFunction<void(bool)> OnSet)
 		{
 			Box->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
@@ -586,9 +652,10 @@ void SEvsEventPanel::RefreshDetails()
 				[ SNew(STextBlock).Text(EvsEpText(Label)) ]
 			];
 		};
-		Check(TEXT("話しかけて始まる（E・クリック）"), bTalk, [SetStart, Who, bBump, bOnce](bool V) { SetStart(Who, V, bBump, bOnce); });
-		Check(TEXT("ぶつかって始まる"), bBump, [SetStart, Who, bTalk, bOnce](bool V) { SetStart(Who, bTalk, V, bOnce); });
-		Check(TEXT("一度だけ（済むと印 event.<ID> が立つ）"), bOnce, [SetStart, Who, bTalk, bBump](bool V) { SetStart(Who, bTalk, bBump, V); });
+		Check(TEXT("話しかけて始まる（E・クリック）"), bTalk, [SetStart, Who, bBump, bUse, bOnce](bool V) { SetStart(Who, V, bBump, bUse, bOnce); });
+		Check(TEXT("ぶつかって始まる"), bBump, [SetStart, Who, bTalk, bUse, bOnce](bool V) { SetStart(Who, bTalk, V, bUse, bOnce); });
+		Check(TEXT("品を使って始まる"), bUse, [SetStart, Who, bTalk, bBump, bOnce](bool V) { SetStart(Who, bTalk, bBump, V, bOnce); });
+		Check(TEXT("一度だけ（済むと印 event.<ID> が立つ）"), bOnce, [SetStart, Who, bTalk, bBump, bUse](bool V) { SetStart(Who, bTalk, bBump, bUse, V); });
 		DetailsBox->SetContent(Box);
 		return;
 	}
@@ -615,6 +682,15 @@ void SEvsEventPanel::RefreshDetails()
 		Field(TEXT("話す人"), MakePicker(Who, C->Who.IsNone() ? FString(TEXT("（イベントの相手）")) : C->Who.ToString(),
 			[Commit](const FString& V) { Commit(EEvsEvField::Who, V.StartsWith(TEXT("（")) ? FString() : V); }));
 		TextField(TEXT("本文（入力欄から離れると決まります）"), EEvsEvField::Text, C->Text, true);
+		if (Model.FindCinematicOf(Path))
+		{
+			Note(TEXT("映像の途中で出す台詞：シーケンスの目印の所で映像を止めて、窓を出します。シーケンサーで時間を合わせてから、目印を置きます。"));
+			Box->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0.f, 4.f)
+			[
+				SNew(SButton).Text(LOCTEXT("PlaceMark", "この台詞の目印をシーケンスに置く"))
+				.OnClicked_Lambda([this]() { Defer([this]() { ClickPlaceMark(); }); return FReply::Handled(); })
+			];
+		}
 		break;
 	}
 	case EEvsEventCommand::If:
@@ -652,6 +728,46 @@ void SEvsEventPanel::RefreshDetails()
 	case EEvsEventCommand::AddItem:
 		Note(TEXT("品を渡す：品の ID（items.json）を書きます。持てないときのために、条件 room:<品> で先に分けておきます。"));
 		TextField(TEXT("品の ID"), EEvsEvField::Name, C->Name.ToString(), false);
+		break;
+	case EEvsEventCommand::RemoveItem:
+		Note(TEXT("品を減らす：品の ID（items.json）を書きます。持っているかは、条件 item:<品> で先に分けておきます。"));
+		TextField(TEXT("品の ID"), EEvsEvField::Name, C->Name.ToString(), false);
+		break;
+	case EEvsEventCommand::AddGold:
+		Note(TEXT("お金を渡す：1 以上の数字を書きます。二度渡さないように、印（story.〜）で先に分けておきます。"));
+		TextField(TEXT("額（G）"), EEvsEvField::Name, C->Name.ToString(), false);
+		break;
+	case EEvsEventCommand::Join:
+	case EEvsEventCommand::Away:
+	case EEvsEventCommand::Return:
+		Note(TEXT("仲間の命令：人物 ID（people.json の personId の数字）を書きます。"));
+		TextField(TEXT("人物 ID"), EEvsEvField::Name, C->Name.ToString(), false);
+		break;
+	case EEvsEventCommand::PlayCinematic:
+		Note(TEXT("映像を流す：シーケンスの資産の名前を書きます（/Game/Evs/Art/Ground/Sequences の中。下のフォルダーなら「フォルダー/名前」）。終わるまで次へ進みません。資産がまだ無ければ、遊びでは飛ばして進みます。"));
+		TextField(TEXT("映像の名前"), EEvsEvField::Name, C->Name.ToString(), false);
+		if (const TArray<FEvsEvCastRow> CastRows = Model.GetCast(Path); CastRows.Num() > 0)
+		{
+			Note(TEXT("役の当てはめ：シーケンスの人物に付けた役の名前ごとに、その場の誰にするかを選びます。当てはめなければ、シーケンスの中の人物のまま流れます。"));
+			TArray<FString> People = { TEXT("（当てはめない）"), EvsEvent::HeroSpeaker.ToString() };
+			People.Append(Names(Model.GetTalkers()));
+			for (const FEvsEvCastRow& CastRow : CastRows)
+			{
+				const FName Role = CastRow.Role;
+				const FString Label = FString::Printf(TEXT("役「%s」%s"), *Role.ToString(), CastRow.bInSequence ? TEXT("") : TEXT("（今のシーケンスには無い）"));
+				Field(*Label, MakePicker(People, CastRow.Who.IsNone() ? People[0] : CastRow.Who.ToString(), [this, Path, Role](const FString& V)
+				{
+					const FName Chosen = V.StartsWith(TEXT("（")) ? FName() : FName(*V);
+					Defer([this, Path, Role, Chosen]()
+					{
+						FString Message;
+						const bool bOk = Model.SetCast(Path, Role, Chosen, Message);
+						AfterEdit(bOk, Path, Message);
+					});
+				}));
+			}
+		}
+		Note(TEXT("映像の途中で出す台詞は、この命令の中（◇）に足します。"));
 		break;
 	case EEvsEventCommand::Camera:
 		Note(TEXT("カメラを動かす：次の台詞から、カメラを地点へなめらかに移して見下ろします。地点は相手の町の中心からのずれ「x,y」（m。x が北・y が東）か、主人公へ戻す「hero」。イベントが終わると主人公へ戻ります（DEC-323）。"));
@@ -728,6 +844,183 @@ FReply SEvsEventPanel::ClickMove(int32 Delta)
 	const bool bOk = Row && Model.Move(*Row, Delta, Select, Status);
 	AfterEdit(bOk, Select, Status);
 	return FReply::Handled();
+}
+
+FReply SEvsEventPanel::ClickPushIn()
+{
+	const FEvsEvRow* Row = GetRow();
+	FEvsEvPath Select;
+	const bool bOk = Row && Model.PushIn(*Row, Select, Status);
+	AfterEdit(bOk, Select, Row ? Status : FString(TEXT("塊に入れる命令を選んでください")));
+	return FReply::Handled();
+}
+
+FReply SEvsEventPanel::ClickPullOut()
+{
+	const FEvsEvRow* Row = GetRow();
+	FEvsEvPath Select;
+	const bool bOk = Row && Model.PullOut(*Row, Select, Status);
+	AfterEdit(bOk, Select, Row ? Status : FString(TEXT("塊から出す命令を選んでください")));
+	return FReply::Handled();
+}
+
+bool SEvsEventPanel::MakeTrial(bool bFromHere, FEvsEventTrial& Out)
+{
+	const FEvsEvRow* Row = GetRow();
+	if (bFromHere && (!Row || (Row->Kind != EEvsEvRow::Command && Row->Kind != EEvsEvRow::Start)))
+	{
+		Status = TEXT("流し始める命令を選んでください");
+		return false;
+	}
+	const FEvsEvPath Path = Row ? Row->Path : FEvsEvPath();
+	const EEvsEvRow Kind = Row ? Row->Kind : EEvsEvRow::Start;
+	Model.RecheckAll();	// 確かめたあとに、シーケンサーで役や目印が変わっているかもしれない
+	if (!Model.MakeTrial(bFromHere && Kind == EEvsEvRow::Command ? Path : FEvsEvPath(), Out, Status))
+	{
+		RefreshDocs();	// いま見つかった誤りを、一覧と行にも出す
+		RefreshRows(&Path, Kind);
+		return false;
+	}
+	return true;
+}
+
+FReply SEvsEventPanel::ClickOpenSequencer()
+{
+	const FEvsEvRow* Row = GetRow();
+	FString Name;
+	if (Model.GetCinematicToOpen(Row ? *Row : FEvsEvRow(), Name, Status))
+	{
+		EvsEventSequencer::Open(Name, Status);
+	}
+	return FReply::Handled();
+}
+
+FReply SEvsEventPanel::ClickPlaceMark()
+{
+	const FEvsEvRow* Row = GetRow();
+	const FEvsEvPath Path = Row && Row->Kind == EEvsEvRow::Command ? Row->Path : FEvsEvPath();
+	const FEvsEventCommand* Line = Model.FindCommand(Path);
+	const FEvsEventCommand* Movie = Line && Line->Kind == EEvsEventCommand::Say ? Model.FindCinematicOf(Path) : nullptr;
+	if (!Movie)
+	{
+		Status = TEXT("映像の中の台詞を選んでください");
+		return FReply::Handled();
+	}
+	if (EvsEventSequencer::PlaceMarkNow(Movie->Name.ToString(), Line->Id, Status))
+	{
+		Model.RecheckAll();	// 「目印がありません」の誤りを消す
+		RefreshDocs();
+		RefreshRows(&Path, EEvsEvRow::Command);
+	}
+	return FReply::Handled();
+}
+
+FReply SEvsEventPanel::ClickPlay(bool bFromHere)
+{
+	FEvsEventTrial Trial;
+	if (!MakeTrial(bFromHere, Trial))
+	{
+		return FReply::Handled();	// 誤りがあれば、聞く前に止める
+	}
+	if (Model.HasDirty())
+	{
+		// 無人の実行では「やめる」になる（保存も試しの場も始めない）。
+		const EAppReturnType::Type Answer = FMessageDialog::Open(EAppMsgType::YesNoCancel, EAppReturnType::Cancel,
+			LOCTEXT("PlayAsk", "保存していない直しがあります。\n\nはい：先に全部保存してから流す\nいいえ：保存せず、いまの画面の文で流す\nキャンセル：流さない"), LOCTEXT("PlayAskTitle", "EVS イベント"));
+		if (Answer != EAppReturnType::Yes && Answer != EAppReturnType::No)
+		{
+			Status = TEXT("流すのをやめました");
+			return FReply::Handled();
+		}
+		if (Answer == EAppReturnType::Yes)
+		{
+			ClickSave();
+			if (Model.HasDirty())
+			{
+				return FReply::Handled();	// 書けなかったものがある（理由は状態の文に出ている）
+			}
+		}
+	}
+	const TWeakPtr<SEvsEventPanel> Weak = SharedThis(this);
+	FString Message;
+	EvsEventPie::Start(Trial, [Weak](const FString& Text)
+	{
+		if (const TSharedPtr<SEvsEventPanel> Panel = Weak.Pin())
+		{
+			Panel->Status = Text;
+		}
+	}, Message);
+	Status = Message;
+	return FReply::Handled();
+}
+
+void SEvsEventPanel::TakeDiskChanges()
+{
+	FEvsEventDiskChanges Changes = Model.FindDiskChanges();
+	if (Changes.IsEmpty())
+	{
+		return;
+	}
+	if (Model.GetDoc() && Changes.Changed.Contains(Model.GetDoc()->File))
+	{
+		// 開いているイベントが変わった。打ちかけの文を「保存していない直し」に数えてから、もう一度比べる。
+		CommitTyping();
+		Changes = Model.FindDiskChanges();
+	}
+	bool bKeepMine = true;	// 聞けないとき・閉じたときは、保存していない直しを捨てない
+	if (Changes.Conflicts.Num() > 0)
+	{
+		bKeepMine = FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::Yes,
+			FText::Format(LOCTEXT("DiskAsk", "保存していない直しがあるイベントが、ほかで書き換えられました。\n\n{0}\n\nはい：この画面の直しを残す（保存すると、ファイルを上書きする）\nいいえ：この画面の直しを捨て、ファイルの中身にする"),
+				EvsEpText(FString::Join(Changes.Conflicts, TEXT("\n")))), LOCTEXT("DiskAskTitle", "EVS イベント")) != EAppReturnType::No;
+	}
+	const FEvsEvRow* Row = GetRow();
+	const FEvsEvPath Path = Row ? Row->Path : FEvsEvPath();
+	const EEvsEvRow Kind = Row ? Row->Kind : EEvsEvRow::Start;
+	const FString OpenFile = Model.GetDoc() ? Model.GetDoc()->File : FString();
+	const FString OpenText = Model.GetDoc() ? Model.GetDoc()->Text : FString();
+	Model.ApplyDiskChanges(bKeepMine, Status);
+	RefreshDocs();
+	RefreshRowsIfChanged(OpenFile, OpenText, Path, Kind);
+}
+
+void SEvsEventPanel::CommitTyping()
+{
+	if (FSlateApplication::IsInitialized() && HasFocusedDescendants())
+	{
+		FSlateApplication::Get().ClearKeyboardFocus(EFocusCause::Cleared);
+	}
+}
+
+void SEvsEventPanel::RefreshRowsIfChanged(const FString& OpenFile, const FString& OpenText, const FEvsEvPath& Path, EEvsEvRow Kind)
+{
+	// 開いているイベントが前と同じなら、詳しい欄を作り直さない（作り直すと、打ちかけの文が消える）。
+	const FEvsEventDoc* Doc = Model.GetDoc();
+	if (!Doc || Doc->File != OpenFile || !Doc->Text.Equals(OpenText, ESearchCase::CaseSensitive))
+	{
+		RefreshRows(&Path, Kind);
+	}
+}
+
+int32 SEvsEventPanel::RenameCinematic(const FString& OldObjectPath, const FString& NewObjectPath, FString& OutMessage)
+{
+	if (Model.GetDoc() && Model.GetDoc()->Text.Contains(TEXT("playCinematic")))
+	{
+		CommitTyping();	// 開いているイベントも書き直されるかもしれない
+	}
+	const FString OpenFile = Model.GetDoc() ? Model.GetDoc()->File : FString();
+	const FString OpenText = Model.GetDoc() ? Model.GetDoc()->Text : FString();
+	const int32 Count = Model.RenameCinematic(OldObjectPath, NewObjectPath, OutMessage);
+	if (Count > 0)
+	{
+		const FEvsEvRow* Row = GetRow();
+		const FEvsEvPath Path = Row ? Row->Path : FEvsEvPath();
+		const EEvsEvRow Kind = Row ? Row->Kind : EEvsEvRow::Start;
+		Status = OutMessage;
+		RefreshDocs();
+		RefreshRowsIfChanged(OpenFile, OpenText, Path, Kind);
+	}
+	return Count;
 }
 
 FReply SEvsEventPanel::ClickCopy()

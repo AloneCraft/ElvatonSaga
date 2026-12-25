@@ -1884,6 +1884,7 @@ bool FEvsMassStopSpellTest::RunTest(const FString& Parameters)
 	FEvsUnitSpawnParams Fighter = MakeTestUnit(EEvsTeam::Ally, FVector(1000.0, 120.0, 0.0), AttackIndex);
 	Fighter.SpeedCm = 0.f;
 	Fighter.MaxHp = 1000.f;
+	Fighter.AggroCm = 200.f;	// 無敵の敵（2.7m 先）には気づかせない。仲間は、止まった敵より動ける敵を先に狙うため（DEC-379(4)）
 	const int32 FighterId = Units->SpawnUnit(Fighter);
 
 	for (int32 Frame = 0; Frame < 60 * 3 && Units->SpellCastCount == 0; ++Frame)

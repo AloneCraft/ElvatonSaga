@@ -1,0 +1,19 @@
+{
+  "id": "ev_folk_okeanos_1",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_okeanos_1"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_okeanos_light", "do": [
+          { "say": "a1", "text": "【仮】きりが はれて うみのむこうが みえるように なったわい。 もうひとつの たいりくも ゆめでは ないのう" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "うみのむこうには もうひとつの たいりくが あるというが いまは だれも わたれない……" }
+        ] }
+      ]
+    }
+  ]
+}

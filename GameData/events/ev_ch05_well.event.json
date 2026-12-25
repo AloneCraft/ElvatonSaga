@@ -10,7 +10,7 @@
         { "when": "story.ch05_well", "do": [
           { "say": "l3", "text": "汲み取りは止めてある。水面の奥に、まだ星の点が見える。" }
         ] },
-        { "when": "chapter:ch05.3", "do": [
+        { "when": "chapter:ch05.5", "do": [
           { "say": "l1", "text": "井戸の縁に立った。昼の光の中で、水面の奥に小さな点が光っている。" },
           { "flag": "story.ch05_well" }
         ] },

@@ -660,11 +660,14 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		Result.Error = TEXT("書き込む先のレベルがありません");
 		return Result;
 	}
+	const double ApplyStart = FPlatformTime::Seconds();
 	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	Result.PlanHash = EvsWorldGen::PlanHash(Plan);
 	// 基本地形の計算（分類があれば分類の高さ、なければ山地の楕円）。分類つきは表を作るので、1回だけ作って使い回す。
 	const FEvsTerrainSampler BaseSampler = Doc.MakeTerrainSampler();
 	const FEvsGenTerrain Terrain(BaseSampler, Plan);	// 最終の高さ：基本地形 → 川 → 町のならし → 街道（G7）
+
+	Result.PlanSeconds = FPlatformTime::Seconds() - ApplyStart;
 
 	// 0. レベルの世界情報へ分類を渡す（ゲームの中の地面の高さに使う）。分類が無い世界では、あれば分類を空にする。
 	ApplyWorldInfo(World, Doc, Plan, Terrain);
@@ -1039,6 +1042,7 @@ FEvsApplyResult EvsApplyImpl(UWorld* World, const FEvsWorldDoc& Doc, bool bWrite
 		It->AppliedPlanHash = Result.PlanHash;
 		break;
 	}
+	Result.TotalSeconds = FPlatformTime::Seconds() - ApplyStart;
 	UE_LOG(LogEvsEditor, Display, TEXT("反映%s：街路 %d・街道 %d・川 %d・橋 %d・建物 %d（置けなかった建物 %d）、計画 %s。高さ %.2f 秒・合成 %.2f 秒・生成物 %.2f 秒"),
 		Dirty ? TEXT("（増分）") : TEXT(""), Result.Streets, Result.Highways, Result.Rivers, Result.Bridges, Result.Buildings, Result.Unplaced, *Result.PlanHash, Result.HeightSeconds, Result.MergeSeconds, Result.ActorSeconds);
 	return Result;

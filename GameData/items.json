@@ -933,6 +933,19 @@
       "maxHpBonus": 0
     },
     {
+      "id": "key_hoshi_no_mamorifuda",
+      "name": "星のまもりふだ",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "charmDamage": 500,
+      "charmRadiusM": 8,
+      "charmDaily": true,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
+    },
+    {
       "id": "key_rora_no_hi",
       "name": "ローラのひ",
       "kind": "KeyItem",
@@ -1106,6 +1119,7 @@
       "id": "key_ankoku_no_sho",
       "name": "あんこくのしょ",
       "kind": "KeyItem",
+      "keepWhenOpening": true,
       "healAmount": 0,
       "price": 0,
       "attackBonus": 0,
@@ -1155,6 +1169,7 @@
     {
       "id": "eq_trident",
       "name": "トライデント",
+      "aquaticMultiplier": 1.5,
       "kind": "Weapon",
       "healAmount": 0,
       "price": 5500,
@@ -1169,6 +1184,9 @@
     {
       "id": "eq_uroko_yoroi",
       "name": "ウロコのよろい",
+      "fireTakenScale": 0.75,
+      "iceTakenScale": 0.75,
+      "waterTakenScale": 0.75,
       "kind": "Armor",
       "healAmount": 0,
       "price": 6500,
@@ -1183,6 +1201,9 @@
     {
       "id": "tool_shiokaze_no_fue",
       "name": "しおかぜのふえ",
+      "seaQuietSec": 180,
+      "seaQuietRangeM": 200,
+      "seaQuietNoticeScale": 0.5,
       "kind": "Consumable",
       "healAmount": 0,
       "price": 300,

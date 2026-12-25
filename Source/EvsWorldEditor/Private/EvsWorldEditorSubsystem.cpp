@@ -1,6 +1,8 @@
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsDungeonWfc.h"
 #include "EvsPassagePie.h"
+#include "EvsPerfRecord.h"
+#include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -186,12 +188,27 @@ bool UEvsWorldEditorSubsystem::CreateNewWorld(const FString& WorldId, const FStr
 
 bool UEvsWorldEditorSubsystem::BuildLevelForOpenWorld(const FString& LevelPath, TArray<FString>& OutErrors)
 {
+	UWorld* World = FillLevelForOpenWorld(true, OutErrors);
+	if (!World)
+	{
+		return false;
+	}
+	if (!UEditorLoadingAndSavingUtils::SaveMap(World, LevelPath))
+	{
+		OutErrors.Add(FString::Printf(TEXT("レベル %s を保存できません"), *LevelPath));
+		return false;
+	}
+	return true;
+}
+
+UWorld* UEvsWorldEditorSubsystem::FillLevelForOpenWorld(bool bWriteLandscape, TArray<FString>& OutErrors)
+{
 	// 新しいレベルに光源を置く（生成物の印は付けない。全再生成でも消さない）。
 	UWorld* World = UEditorLoadingAndSavingUtils::NewBlankMap(false);
 	if (!World)
 	{
 		OutErrors.Add(TEXT("新しいレベルを作れません"));
-		return false;
+		return nullptr;
 	}
 	if (ADirectionalLight* Sun = World->SpawnActor<ADirectionalLight>(FVector(0.0, 0.0, 50000.0), FRotator(-40.0, 135.0, 0.0)))
 	{
@@ -221,19 +238,96 @@ bool UEvsWorldEditorSubsystem::BuildLevelForOpenWorld(const FString& LevelPath, 
 		Fog->SetActorLabel(TEXT("EVS_Fog"));
 	}
 
-	// 全再生成（Landscape・世界情報も置く）して、レベルを保存する。
-	const FEvsApplyResult Applied = RegenerateAll();
+	// 全再生成（Landscape・世界情報も置く）。
+	AppliedDoc.Reset();
+	const FEvsApplyResult Applied = ApplyToLevel(bWriteLandscape);
 	if (!Applied.bOk)
 	{
 		OutErrors.Add(TEXT("反映できません：") + Applied.Error);
-		return false;
+		return nullptr;
 	}
 	EvsWorldApplier::WriteGroundGrid(World, Doc);	// ゲームの人物が歩く面の高さ（DEC-143）
-	if (!UEditorLoadingAndSavingUtils::SaveMap(World, LevelPath))
+	return World;
+}
+
+namespace
+{
+	// いまのコミットの印。Git の中のファイルを読むだけ（分からなければ空）。
+	FString EvsReadCommitMark()
 	{
-		OutErrors.Add(FString::Printf(TEXT("レベル %s を保存できません"), *LevelPath));
+		const FString Git = FPaths::ProjectDir() / TEXT(".git");
+		FString Head;
+		if (!FFileHelper::LoadFileToString(Head, *(Git / TEXT("HEAD"))))
+		{
+			return FString();
+		}
+		Head.TrimStartAndEndInline();
+		if (Head.RemoveFromStart(TEXT("ref: ")))
+		{
+			FString Commit;
+			return FFileHelper::LoadFileToString(Commit, *(Git / Head)) ? Commit.TrimStartAndEnd() : FString();
+		}
+		return Head;
+	}
+}
+
+bool UEvsWorldEditorSubsystem::MeasureBuildWorld(const FString& WorldId, bool bWriteLandscape, const FString& OutDir, FString& OutFile, FString& OutSummary, TArray<FString>& OutErrors)
+{
+	if (!OpenWorld(WorldId, OutErrors))
+	{
 		return false;
 	}
+	const double Start = FPlatformTime::Seconds();
+	if (!FillLevelForOpenWorld(bWriteLandscape, OutErrors))
+	{
+		return false;
+	}
+	const double Total = FPlatformTime::Seconds() - Start;
+
+	const TSharedRef<FJsonObject> Seconds = MakeShared<FJsonObject>();
+	Seconds->SetNumberField(TEXT("plan"), LastApply.PlanSeconds);
+	Seconds->SetNumberField(TEXT("height"), LastApply.HeightSeconds);
+	Seconds->SetNumberField(TEXT("merge"), LastApply.MergeSeconds);
+	Seconds->SetNumberField(TEXT("actors"), LastApply.ActorSeconds);
+	Seconds->SetNumberField(TEXT("apply"), LastApply.TotalSeconds);
+	Seconds->SetNumberField(TEXT("total"), Total);	// 反映の後の検査と、歩く面の高さの書き込みも入る
+	FEvsPerfCondition Condition;
+	EvsPerf::FillEnvironment(Condition);
+	const TSharedRef<FJsonObject> Environment = MakeShared<FJsonObject>();
+	Environment->SetStringField(TEXT("build"), Condition.Build);
+	Environment->SetStringField(TEXT("engine"), Condition.Engine);
+	Environment->SetStringField(TEXT("platform"), Condition.Platform);
+	Environment->SetStringField(TEXT("cpu"), Condition.Cpu);
+	Environment->SetStringField(TEXT("gpu"), Condition.Gpu);
+	Environment->SetNumberField(TEXT("cores"), Condition.Cores);
+	Environment->SetBoolField(TEXT("rendering"), Condition.bRendering);
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("world"), WorldId);
+	Root->SetNumberField(TEXT("sizeM"), Doc.World.SizeM);
+	Root->SetStringField(TEXT("planHash"), LastApply.PlanHash);
+	Root->SetBoolField(TEXT("landscape"), bWriteLandscape);
+	Root->SetStringField(TEXT("at"), FDateTime::Now().ToIso8601());
+	Root->SetStringField(TEXT("commit"), EvsReadCommitMark());
+	Root->SetObjectField(TEXT("seconds"), Seconds);
+	Root->SetObjectField(TEXT("environment"), Environment);
+
+	const FString Dir = OutDir.IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work/Reports/WorldBuildTiming")) : OutDir;
+	const FString Base = Dir / FString::Printf(TEXT("%s_%s"), *WorldId, *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+	OutFile = Base + TEXT(".json");
+	for (int32 Number = 2; FPaths::FileExists(OutFile); ++Number)
+	{
+		OutFile = FString::Printf(TEXT("%s_%d.json"), *Base, Number);	// 前の記録を上書きしない
+	}
+	FString Text;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
+	FJsonSerializer::Serialize(Root, Writer);
+	if (!FFileHelper::SaveStringToFile(Text, *OutFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		OutErrors.Add(TEXT("計測の記録を書けません：") + OutFile);
+		return false;
+	}
+	OutSummary = FString::Printf(TEXT("%s（%d m）の全再生成：合計 %.1f 秒（計画 %.1f・高さ %.1f・合成 %.1f・生成物 %.1f）。記録 %s"),
+		*WorldId, Doc.World.SizeM, Total, LastApply.PlanSeconds, LastApply.HeightSeconds, LastApply.MergeSeconds, LastApply.ActorSeconds, *OutFile);
 	return true;
 }
 
@@ -1087,7 +1181,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 {
 	// 中身は生成コアの EvsWorldCli（試験からも呼べる）。ここは引数を読んで、報告をファイルと記録へ出すだけ。
 	TMap<FString, FString> Args;
-	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer"), TEXT("seed"), TEXT("tries"), TEXT("rules"), TEXT("enemyRules"), TEXT("chestRules"), TEXT("only"), TEXT("redo"), TEXT("rect"), TEXT("step") })
+	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer"), TEXT("seed"), TEXT("tries"), TEXT("floors"), TEXT("rules"), TEXT("enemyRules"), TEXT("chestRules"), TEXT("only"), TEXT("redo"), TEXT("rect"), TEXT("step") })
 	{
 		FString Value;
 		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
@@ -1115,7 +1209,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	if (Args.FindRef(TEXT("op")) == TEXT("dungeon"))
 	{
 		// ダンジョンの並びを WFC で作り、ファイルへ書く（利用者の決定 2026-12-08）。中身は EvsDungeonWfc::Generate（試験と同じ）。
-		// 例：-run=EvsWorld -op=dungeon -name=test_cave [-seed=1] [-tries=50] [-out=<書き出し先。省略は GameData/dungeons/<name>.json>]
+		// 例：-run=EvsWorld -op=dungeon -name=test_cave [-seed=1] [-tries=50] [-floors=2] [-out=<書き出し先。省略は GameData/dungeons/<name>.json>]
 		const FString Name = Args.FindRef(TEXT("name"));
 		if (Name.IsEmpty())
 		{
@@ -1124,6 +1218,11 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 		}
 		EvsDungeonWfc::FParams DungeonParams;
 		DungeonParams.Id = Name;
+		if (Args.Contains(TEXT("floors")) && !EvsDungeonPlacement::ParseFloors(Args.FindRef(TEXT("floors")), DungeonParams.Floors))
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("-floors=<階の数> は 1 以上の整数にしてください：%s"), *Args.FindRef(TEXT("floors")));
+			return 2;
+		}
 		const int32 Seed = Args.Contains(TEXT("seed")) ? FCString::Atoi(*Args.FindRef(TEXT("seed"))) : 1;
 		const int32 Tries = Args.Contains(TEXT("tries")) ? FCString::Atoi(*Args.FindRef(TEXT("tries"))) : 50;
 		FEvsDungeonLayout Layout;
@@ -1146,7 +1245,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 		{
 			UE_LOG(LogEvsEditor, Display, TEXT("%s"), *Row);
 		}
-		UE_LOG(LogEvsEditor, Display, TEXT("ダンジョン %s を書きました：種 %d（%d 回目）・部屋 %d・%s"), *Name, Layout.Seed, Used, EvsDungeon::Spots(Layout).Num(), *OutPath);
+		UE_LOG(LogEvsEditor, Display, TEXT("ダンジョン %s を書きました：種 %d（%d 回目）・%d 階・部屋 %d・%s"), *Name, Layout.Seed, Used, EvsDungeon::FloorCount(Layout), EvsDungeon::Spots(Layout).Num(), *OutPath);
 		return 0;
 	}
 	if (Args.FindRef(TEXT("op")) == TEXT("papermap"))
@@ -1160,6 +1259,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 			Options.ImageSize = FCString::Atoi(*Args.FindRef(TEXT("size")));
 		}
 		Options.PngDir = Args.FindRef(TEXT("png"));
+		Options.PrintImageSize = FCString::Atoi(*Args.FindRef(TEXT("print")));	// -print=4096 で印刷用の PNG も書く
 		Options.bActivate = FParse::Param(*Params, TEXT("activate"));
 		// -noasset：見た目を確かめるための PNG だけを書き、アセットもゲームで使う版も変えない。
 		Options.bWriteAsset = !FParse::Param(*Params, TEXT("noasset"));
@@ -1180,12 +1280,13 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 		? EvsMapImportEditor::RunImportCli(Args.Contains(TEXT("root")) ? Args.FindRef(TEXT("root")) : WorldsRoot, Args)
 		: EvsWorldCli::Run(WorldsRoot, Args, [](const FEvsDungeonPlanEntry& Entry, FEvsDungeonLayout& OutLayout, FString& OutError)
 		{
-			// 世界のダンジョンの並び（DEC-290）：部品の数は表の modules、入口は南の縁のまん中の部品。
+			// 世界のダンジョンの並び（DEC-290）：部品の数は表の modules、階の数は表の floors、入口は南の縁のまん中の部品。
 			// 種は名前（key）から決める（同じ種だと、同じ大きさのダンジョンがみな同じ形になるため）。
 			EvsDungeonWfc::FParams DungeonParams;
 			DungeonParams.Id = Entry.Key;
 			DungeonParams.ModulesX = Entry.Modules;
 			DungeonParams.ModulesY = Entry.Modules;
+			DungeonParams.Floors = Entry.Floors;
 			DungeonParams.EntranceModuleX = Entry.Modules / 2;
 			int32 Used = 0;
 			TArray<FString> Errors;
@@ -1949,6 +2050,32 @@ static FAutoConsoleCommand GEvsBuildWorldLevelCommand(
 		else
 		{
 			UE_LOG(LogEvsEditor, Error, TEXT("レベルを作れません：%s"), *FString::Join(Errors, TEXT(" / ")));
+		}
+	}));
+
+// 使い方：Evs.MeasureBuildWorld <worldId>
+// 全再生成の時間を測って記録する（DEC-374(7)）。何も保存しない。終わると、開いているのは保存していない計測用のレベルになる。
+static FAutoConsoleCommand GEvsMeasureBuildWorldCommand(
+	TEXT("Evs.MeasureBuildWorld"),
+	TEXT("世界の全再生成の時間を測り、Work/Reports/WorldBuildTiming へ記録する（保存はしない）。使い方: Evs.MeasureBuildWorld <worldId>"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+		if (!Subsystem || Args.Num() < 1)
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("使い方: Evs.MeasureBuildWorld <worldId>"));
+			return;
+		}
+		FString File;
+		FString Summary;
+		TArray<FString> Errors;
+		if (Subsystem->MeasureBuildWorld(Args[0], true, FString(), File, Summary, Errors))
+		{
+			UE_LOG(LogEvsEditor, Display, TEXT("計測しました：%s"), *Summary);
+		}
+		else
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("計測できません：%s"), *FString::Join(Errors, TEXT(" / ")));
 		}
 	}));
 

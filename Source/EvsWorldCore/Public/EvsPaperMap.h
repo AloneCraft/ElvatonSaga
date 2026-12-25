@@ -97,6 +97,12 @@ namespace EvsPaperMap
 	// 世界座標［m］から、画像の画素の座標（小数。画素の中心が +0.5）。地図の外へも延長する。
 	EVSWORLDCORE_API FVector2D WorldToPixel(const FEvsPaperMapSettings& Settings, double WorldSizeM, const FVector2D& WorldPoint);
 
+	// WorldToPixel の逆。画素の座標から世界座標［m］。
+	EVSWORLDCORE_API FVector2D PixelToWorld(const FEvsPaperMapSettings& Settings, double WorldSizeM, const FVector2D& Pixel);
+
+	// 高さの格子の一辺。絵の地図の部分の画素数に合わせるが、2048 より細かくしない（印刷用の大きな絵でも同じ。DEC-345(8)）。
+	EVSWORLDCORE_API int32 GridSizeFor(const FEvsPaperMapSettings& Settings);
+
 	// 世界の文書から元のデータを作る。GridN は高さの格子の一辺（8〜4096 に収める）。
 	// 地形は MakeTerrainSampler（分類があればその高さ、なければ山地の楕円）。森は分類の「森」か、意味データの森の楕円。
 	// 川は rivers、街道は「町の中心 → 経由点 → 町の中心」、町は円。作りかけの文書（町・川が無い、地形の分類が無い）でも作れる。

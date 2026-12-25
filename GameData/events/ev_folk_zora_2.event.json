@@ -1,0 +1,25 @@
+{
+  "id": "ev_folk_zora_2",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_zora_2"
+  },
+  "do": [
+    {
+      "if": "story.rumor_decree_town45",
+      "then": [
+        { "say": "d1", "text": "サイナスの王さまのお触れが出たよ。逃げてきた人を泊めてやれってさ。" }
+      ]
+    },
+    {
+      "choose": [
+        { "when": "story.folk_louida_prophecy", "do": [
+          { "say": "p1", "text": "【仮】ユリア神殿の巫女ルーナさまは、闇を鎮める祈りを知っておられる。けれど祈るのは、ひかりのしるしを持つ人だそうだよ。" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "【仮】旅の人は、まず水をお飲み。遠くから来た顔をしているよ。" }
+        ] }
+      ]
+    }
+  ]
+}

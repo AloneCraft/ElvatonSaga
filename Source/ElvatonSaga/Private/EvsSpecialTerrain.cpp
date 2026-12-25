@@ -6,6 +6,16 @@ FName EvsSpecialTerrain::LavaWardItem()
 	return FName(TEXT("key_salamander_no_kawa"));
 }
 
+FName EvsSpecialTerrain::QuicksandWardItem()
+{
+	return FName(TEXT("key_mahou_no_kutsu"));
+}
+
+const FEvsQuicksandDef* EvsSpecialTerrain::QuicksandSwallowing(const FEvsSpecialTerrainFile& File, const FString& WorldId, const FVector2D& PosM, bool bWarded)
+{
+	return bWarded ? nullptr : QuicksandAt(File, WorldId, PosM);
+}
+
 bool EvsSpecialTerrain::Validate(const FEvsSpecialTerrainFile& File, TArray<FString>& OutErrors)
 {
 	const int32 Before = OutErrors.Num();

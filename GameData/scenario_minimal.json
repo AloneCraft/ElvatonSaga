@@ -889,7 +889,7 @@
     },
     {
       "id": "lagon_king",
-      "name": "ラゴン城の王",
+      "name": "アルデラの老王",
       "nearService": "town60_inn",
       "location": {
         "x": 0,
@@ -1183,6 +1183,157 @@
       "until": "chapter:ch05.1"
     },
     {
+      "id": "ch04_boat_messenger",
+      "name": "王の使い",
+      "town": "TWN-000801",
+      "location": {
+        "x": 23,
+        "y": 0
+      },
+      "from": "chapter:ch05.1"
+    },
+    {
+      "id": "ch04_boat_hull",
+      "name": "古い渡し舟",
+      "town": "TWN-000801",
+      "location": {
+        "x": 57.5,
+        "y": -36
+      },
+      "yawDeg": 106,
+      "look": "ferryboat",
+      "from": "story.ch04_boat_found",
+      "until": "story.ch04_boat_rope"
+    },
+    {
+      "id": "ch04_boat_boy",
+      "name": "窯場の少年",
+      "town": "TWN-000801",
+      "location": {
+        "x": 59.5,
+        "y": -30.5
+      },
+      "from": "story.ch04_boat_found",
+      "until": "story.ch04_boat_rope"
+    },
+    {
+      "id": "ch04_boat_helper",
+      "name": "橋番の手伝い",
+      "town": "TWN-000801",
+      "location": {
+        "x": 55,
+        "y": -30
+      },
+      "from": "story.ch04_boat_mended",
+      "until": "story.ch04_boat_rope"
+    },
+    {
+      "id": "ch04_boat_north",
+      "name": "渡し舟",
+      "town": "TWN-000801",
+      "location": {
+        "x": 48.2,
+        "y": -20
+      },
+      "yawDeg": 106,
+      "look": "ferryboatfloat",
+      "from": "story.ch04_boat_rope",
+      "until": "story.ch04_boat_done"
+    },
+    {
+      "id": "ch04_boat_post",
+      "name": "舫い杭",
+      "town": "TWN-000801",
+      "location": {
+        "x": 52.4,
+        "y": -21
+      },
+      "look": "pin",
+      "from": "story.ch04_boat_rope"
+    },
+    {
+      "id": "ch04_boat_south",
+      "name": "渡し舟",
+      "town": "TWN-000801",
+      "location": {
+        "x": 39.5,
+        "y": -20
+      },
+      "yawDeg": 106,
+      "look": "ferryboatfloat",
+      "from": "story.ch04_boat_done"
+    },
+    {
+      "id": "ch05_loran_envoy",
+      "name": "中央神殿の使い",
+      "location": {
+        "x": 5,
+        "y": 3.5
+      },
+      "nearService": "town25_pier",
+      "from": "chapter:ch05.1",
+      "until": "chapter:ch05.2"
+    },
+    {
+      "id": "ch05_loran_noban",
+      "name": "ノバン",
+      "location": {
+        "x": 5,
+        "y": 0.5
+      },
+      "nearService": "town25_pier",
+      "from": "chapter:ch05.1",
+      "until": "chapter:ch05.2"
+    },
+    {
+      "id": "fate_brazier",
+      "name": "空の火皿",
+      "location": {
+        "x": -8,
+        "y": -8
+      },
+      "dungeon": "tower_unmei",
+      "spot": "far",
+      "until": "story.ch05_lamp",
+      "look": "brazier"
+    },
+    {
+      "id": "fate_brazier_lit",
+      "name": "火皿",
+      "location": {
+        "x": -8,
+        "y": -8
+      },
+      "dungeon": "tower_unmei",
+      "spot": "far",
+      "from": "story.ch05_lamp",
+      "look": "brazierlit"
+    },
+    {
+      "id": "fate_mural",
+      "name": "壁画",
+      "location": {
+        "x": -16,
+        "y": -8
+      },
+      "dungeon": "tower_unmei",
+      "spot": "far",
+      "from": "story.ch05_lamp",
+      "look": "spot"
+    },
+    {
+      "id": "ch05_tower_noban",
+      "name": "ノバン",
+      "location": {
+        "x": 0,
+        "y": -8
+      },
+      "dungeon": "tower_unmei",
+      "spot": "far",
+      "from": "story.ch05_seed",
+      "until": "chapter:ch05.3"
+    },
+    {
       "id": "ch05_envoy",
       "name": "中央神殿の使い",
       "location": {
@@ -1190,7 +1341,7 @@
         "y": -57
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.1",
+      "from": "chapter:ch05.3",
       "until": "chapter:ch06.1"
     },
     {
@@ -1201,8 +1352,8 @@
         "y": -44
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.1",
-      "until": "chapter:ch05.3"
+      "from": "chapter:ch05.3",
+      "until": "chapter:ch05.5"
     },
     {
       "id": "ch05_well",
@@ -1212,7 +1363,7 @@
         "y": -16
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.1",
+      "from": "chapter:ch05.3",
       "look": "well",
       "until": "chapter:ch08.4"
     },
@@ -1224,7 +1375,7 @@
         "y": -12.5
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.1"
+      "from": "chapter:ch05.3"
     },
     {
       "id": "ch05_resident",
@@ -1234,8 +1385,8 @@
         "y": -14
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.1",
-      "until": "chapter:ch05.4"
+      "from": "chapter:ch05.3",
+      "until": "chapter:ch05.6"
     },
     {
       "id": "ch05_noban",
@@ -1245,8 +1396,8 @@
         "y": -17
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.1",
-      "until": "chapter:ch05.4"
+      "from": "chapter:ch05.3",
+      "until": "chapter:ch05.6"
     },
     {
       "id": "ch05_clerk",
@@ -1256,7 +1407,7 @@
         "y": -26
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.4"
+      "from": "chapter:ch05.6"
     },
     {
       "id": "ch05_noban_temple",
@@ -1266,7 +1417,7 @@
         "y": -23.5
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.4",
+      "from": "chapter:ch05.6",
       "until": "chapter:ch06.1"
     },
     {
@@ -1277,7 +1428,7 @@
         "y": -12
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.4",
+      "from": "chapter:ch05.6",
       "until": "chapter:ch06.1"
     },
     {
@@ -1288,7 +1439,7 @@
         "y": -15
       },
       "town": "TWN-000008",
-      "from": "chapter:ch05.4",
+      "from": "chapter:ch05.6",
       "until": "chapter:ch06.1"
     },
     {
@@ -1498,6 +1649,16 @@
       "until": "chapter:ch08.3"
     },
     {
+      "id": "after_ch08_noban",
+      "name": "ノバン",
+      "location": {
+        "x": -29,
+        "y": -23
+      },
+      "town": "TWN-000008",
+      "from": "chapter:ch08.3"
+    },
+    {
       "id": "ch08_carrier",
       "name": "水運びの先頭",
       "location": {
@@ -1517,6 +1678,223 @@
       "town": "TWN-000008",
       "from": "chapter:ch08.4",
       "look": "wellclear"
+    },
+    {
+      "id": "folk_kald",
+      "name": "カルド",
+      "location": {
+        "x": -5,
+        "y": -4
+      },
+      "nearService": "town39_item"
+    },
+    {
+      "id": "folk_rovan",
+      "name": "ロヴァン",
+      "location": {
+        "x": -2,
+        "y": 3
+      },
+      "nearService": "town30_recruit"
+    },
+    {
+      "id": "folk_teo",
+      "name": "テオ",
+      "location": {
+        "x": -4,
+        "y": -5
+      },
+      "nearService": "town13_item",
+      "from": "chapter:ch05.1"
+    },
+    {
+      "id": "folk_neris",
+      "name": "ネリス",
+      "location": {
+        "x": 3,
+        "y": -4
+      },
+      "nearService": "town30_item"
+    },
+    {
+      "id": "folk_nevra",
+      "name": "ネヴラ",
+      "location": {
+        "x": 2.5,
+        "y": 1.5
+      },
+      "nearService": "town8_fortune"
+    },
+    {
+      "id": "folk_vesca",
+      "name": "ヴェスカ",
+      "location": {
+        "x": 3,
+        "y": 2
+      },
+      "nearService": "town48_pier"
+    },
+    {
+      "id": "folk_rikke",
+      "name": "リッケ",
+      "location": {
+        "x": -3,
+        "y": -3
+      },
+      "nearService": "town27_inn",
+      "from": "chapter:ch04.4"
+    },
+    {
+      "id": "folk_reort",
+      "name": "レオルト",
+      "location": {
+        "x": -2,
+        "y": 3
+      },
+      "nearService": "town9_weapon"
+    },
+    {
+      "id": "folk_mayor",
+      "name": "ローランの町長",
+      "location": {
+        "x": 3,
+        "y": 2
+      },
+      "nearService": "town25_pier"
+    },
+    {
+      "id": "folk_ish_mother",
+      "name": "避難民の母",
+      "location": {
+        "x": -5,
+        "y": -4
+      },
+      "nearService": "town15_item",
+      "from": "chapter:ch05.1"
+    },
+    {
+      "id": "folk_louida",
+      "name": "ルイーダ",
+      "location": {
+        "x": 4,
+        "y": 3
+      },
+      "nearService": "town35_weapon"
+    },
+    {
+      "id": "folk_zora_1",
+      "name": "ゾラの老人",
+      "location": {
+        "x": -5,
+        "y": -4
+      },
+      "nearService": "town45_item"
+    },
+    {
+      "id": "folk_zora_2",
+      "name": "ゾラの女",
+      "location": {
+        "x": 4,
+        "y": 3
+      },
+      "nearService": "town45_weapon"
+    },
+    {
+      "id": "folk_zora_3",
+      "name": "ゾラの若者",
+      "location": {
+        "x": 4,
+        "y": -2
+      },
+      "nearService": "town45_vault"
+    },
+    {
+      "id": "folk_zora_4",
+      "name": "旅人",
+      "location": {
+        "x": -4,
+        "y": -3
+      },
+      "nearService": "town45_inn"
+    },
+    {
+      "id": "folk_okeanos_1",
+      "name": "オケアノスの老人",
+      "location": {
+        "x": -4,
+        "y": -4
+      },
+      "nearService": "town56_item"
+    },
+    {
+      "id": "folk_okeanos_2",
+      "name": "オケアノスの漁師",
+      "location": {
+        "x": 3.5,
+        "y": -1
+      },
+      "nearService": "town56_pier"
+    },
+    {
+      "id": "folk_okeanos_3",
+      "name": "オケアノスの女",
+      "location": {
+        "x": 4,
+        "y": 4
+      },
+      "nearService": "town56_weapon"
+    },
+    {
+      "id": "okeanos_sailor",
+      "name": "オケアノスの船乗り",
+      "location": {
+        "x": 3.5,
+        "y": 2
+      },
+      "nearService": "town56_pier",
+      "from": "story.folk_okeanos_light"
+    },
+    {
+      "id": "okeanos_brazier",
+      "name": "灯台の火皿",
+      "location": {
+        "x": -8,
+        "y": 8
+      },
+      "dungeon": "okeanos_lighthouse",
+      "spot": "far",
+      "until": "story.folk_okeanos_light",
+      "look": "brazier"
+    },
+    {
+      "id": "okeanos_brazier_lit",
+      "name": "灯台の火皿",
+      "location": {
+        "x": -8,
+        "y": 8
+      },
+      "dungeon": "okeanos_lighthouse",
+      "spot": "far",
+      "from": "story.folk_okeanos_light",
+      "look": "brazierlit"
+    },
+    {
+      "id": "folk_barsheeza",
+      "name": "バルシーザ",
+      "location": {
+        "x": -5,
+        "y": -4
+      },
+      "nearService": "town30_item"
+    },
+    {
+      "id": "folk_kuko",
+      "name": "クコ",
+      "location": {
+        "x": -3,
+        "y": -5.5
+      },
+      "nearService": "town30_item"
     },
     {
       "id": "temple_gine",

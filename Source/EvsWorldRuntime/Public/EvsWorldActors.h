@@ -38,7 +38,7 @@ namespace EvsVisual
 	// 【暫定】正式な人物のモデルが決まるまで使う（仕様書 16.02）。読めなければ null を返し、呼ぶ側は円柱に戻す（成功を装わない）。
 	// 足元が原点で、正面はモデルの +Y。キャラクターの向き（+X）に合わせるには -90 度回す。
 	EVSWORLDRUNTIME_API USkeletalMesh* LoadMannequin(bool bQuinn);
-	// 1 本のアニメーション。Name は "Idle"・"Walk"・"Jog"、体当たりの攻撃の "Attack1"・"Attack2"・"Attack3"・"AttackCharged"（DEC-201）。
+	// 1 本のアニメーション。Name は "Idle"・"Walk"・"Jog"、体当たりの攻撃の "Attack1"・"Attack2"・"Attack3"・"AttackCharged"（DEC-201）、よける "Dodge"（DEC-213）、倒れる "Death"（DEC-345）。
 	EVSWORLDRUNTIME_API UAnimSequence* LoadMannequinAnim(const TCHAR* Name);
 	// 水平の速さ（cm/秒）から、流す 1 本のアニメーションの名前を選ぶ（DEC-192）："Idle"・"Walk"・"Jog"。
 	// 止まっている（IdleBelowCm 未満）→ Idle、構えの速さくらいまで（JogFromCm 未満）→ Walk、それより速い → Jog。

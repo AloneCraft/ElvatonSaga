@@ -110,6 +110,10 @@ FEvsEquipBonus EvsEquipment::Sum(const FEvsPartyMember& Member, const TArray<FEv
 			Bonus.MaxHp += Item->MaxHpBonus;
 			Bonus.Agility += Item->AgilityBonus;
 			Bonus.bGazeProof = Bonus.bGazeProof || Item->GazeProof;
+			Bonus.FireTaken *= Item->FireTakenScale;
+			Bonus.IceTaken *= Item->IceTakenScale;
+			Bonus.WaterTaken *= Item->WaterTakenScale;
+			Bonus.AquaticScale *= Item->AquaticMultiplier;
 			if (Id == Member.Bow)
 			{
 				Bonus.BowAttack += Item->AttackBonus;	// 弓の攻撃は遠くの攻撃だけに効く（DEC-174）
@@ -309,6 +313,36 @@ bool EvsServices::ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inv
 	return true;
 }
 
+bool EvsShip::CanBoard(const FEvsInventoryState& Inventory, FString& OutError)
+{
+	if (EvsInventory::GetCount(Inventory, ShipItem) > 0)
+	{
+		return true;
+	}
+	OutError = TEXT("せいなるふねを　もっていない");
+	return false;
+}
+
+TArray<FEvsServiceDef> EvsShip::Destinations(const TArray<FEvsServiceDef>& Services, FName FromPier)
+{
+	const FEvsServiceDef* From = Services.FindByPredicate([FromPier](const FEvsServiceDef& S) { return S.Id == FromPier && S.Kind == EEvsServiceKind::Pier; });
+	TArray<FEvsServiceDef> Out;
+	if (!From)
+	{
+		return Out;
+	}
+	TSet<FName> Seen = { From->Town };
+	for (const FEvsServiceDef& Service : Services)
+	{
+		if (Service.Kind == EEvsServiceKind::Pier && !Seen.Contains(Service.Town))
+		{
+			Seen.Add(Service.Town);
+			Out.Add(Service);
+		}
+	}
+	return Out;
+}
+
 bool EvsServices::ValidateStock(const TArray<FEvsServiceDef>& Services, const TArray<FEvsItemDef>& Items, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)
 {
 	const int32 Before = OutErrors.Num();
@@ -349,11 +383,15 @@ bool EvsServices::ValidateStock(const TArray<FEvsServiceDef>& Services, const TA
 		}
 		case EEvsServiceKind::Inn:
 		case EEvsServiceKind::Guild:
+		case EEvsServiceKind::Fortune:
 			if (Service.Price < 0)
 			{
 				OutErrors.Add(FString::Printf(TEXT("施設 %s の値段が負"), *Id));
 			}
 			break;
+		case EEvsServiceKind::Pier:
+			break;
+		case EEvsServiceKind::TavernHire:
 		case EEvsServiceKind::Recruiter:
 		{
 			if (Service.People.Num() == 0)
@@ -468,7 +506,16 @@ TArray<int32> EvsGrowth::HireRanks(const FEvsGrowthTable& Table)
 
 void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const FEvsUnitTypeDef& Type, const TArray<FEvsSpellDef>& SpellDefs)
 {
+	const int32 First = Params.Spells.Num();
 	AddSpells(Params, Type.Spells, SpellDefs);
+	if (Type.SpellIntervalSec > 0.f)
+	{
+		// 種類が撃つ間隔を決めているとき（アグーラ。DEC-442）は、足した魔法の待ち時間をそれに替える。
+		for (int32 Index = First; Index < Params.Spells.Num(); ++Index)
+		{
+			Params.Spells[Index].CooldownSec = Type.SpellIntervalSec;
+		}
+	}
 }
 
 void EvsGameplay::AddSpells(FEvsUnitSpawnParams& Params, const TArray<FName>& SpellIds, const TArray<FEvsSpellDef>& SpellDefs)
@@ -694,12 +741,12 @@ FName EvsBall::ResolveSelected(FName Selected, const TArray<const FEvsItemDef*>&
 bool EvsCharm::Grant(FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, FName& OutItem, FString& OutReason)
 {
 	OutItem = NAME_None;
-	if (Owned(Inventory, Items).Num() > 0)
+	if (Owned(Inventory, Items).ContainsByPredicate([](const FEvsItemDef* Item) { return !Item->CharmDaily; }))
 	{
 		OutReason = TEXT("まもりふだは もう持っている。使ったら また来なさい");
 		return false;
 	}
-	const FEvsItemDef* Charm = Items.FindByPredicate([](const FEvsItemDef& Item) { return IsCharm(Item); });
+	const FEvsItemDef* Charm = Items.FindByPredicate([](const FEvsItemDef& Item) { return IsCharm(Item) && !Item.CharmDaily; });
 	if (!Charm || !EvsInventory::Add(Inventory, Charm->Id, 1))
 	{
 		OutReason = TEXT("いまは まもりふだを出せない");
@@ -778,6 +825,116 @@ TArray<int32> EvsCharm::PickTargets(const FVector& Origin, float RadiusM, const 
 		Result.Add(Hit.Value);
 	}
 	return Result;
+}
+
+namespace
+{
+	FString EvsCharmDayPrefix(const FEvsItemDef& Item)
+	{
+		return FString::Printf(TEXT("charm.day.%s."), *Item.Id.ToString());
+	}
+}
+
+bool EvsCharm::UsedToday(const FEvsItemDef& Item, const TArray<FName>& Flags, int32 DayIndex)
+{
+	return Item.CharmDaily && Flags.Contains(FName(*(EvsCharmDayPrefix(Item) + FString::FromInt(DayIndex))));
+}
+
+void EvsCharm::MarkUsed(const FEvsItemDef& Item, TArray<FName>& Flags, int32 DayIndex)
+{
+	const FString Prefix = EvsCharmDayPrefix(Item);
+	Flags.RemoveAll([&Prefix](const FName& Flag) { return Flag.ToString().StartsWith(Prefix); });
+	Flags.Add(FName(*(Prefix + FString::FromInt(DayIndex))));
+}
+
+const FEvsItemDef* EvsCharm::PickToUse(const TArray<const FEvsItemDef*>& OwnedCharms, const TArray<FName>& Flags, int32 DayIndex)
+{
+	const FEvsItemDef* Plain = nullptr;
+	for (const FEvsItemDef* Item : OwnedCharms)
+	{
+		if (Item->CharmDaily)
+		{
+			if (!UsedToday(*Item, Flags, DayIndex))
+			{
+				return Item;
+			}
+		}
+		else if (!Plain)
+		{
+			Plain = Item;
+		}
+	}
+	return Plain;
+}
+
+// ---------------- EvsSeaQuiet ----------------
+
+bool EvsSeaQuiet::IsFlute(const FEvsItemDef& Item)
+{
+	return Item.SeaQuietSec > 0.f;
+}
+
+bool EvsSeaQuiet::CanUse(const FEvsItemDef& Item, int32 CountOwned, EEvsPlaceKind Place, double SeaDistanceM, FString& OutError)
+{
+	if (!IsFlute(Item) || CountOwned <= 0)
+	{
+		OutError = TEXT("その品物を 持っていない");
+		return false;
+	}
+	if (Place != EEvsPlaceKind::Overworld)
+	{
+		OutError = FString::Printf(TEXT("%s：ここでは 潮風が とどかない"), *Item.Name);
+		return false;
+	}
+	if (SeaDistanceM > Item.SeaQuietRangeM)
+	{
+		OutError = FString::Printf(TEXT("%s：海が 遠すぎる"), *Item.Name);
+		return false;
+	}
+	return true;
+}
+
+float EvsSeaQuiet::NoticeScale(const FEvsItemDef& Item, double LeftSec, EEvsPlaceKind Place, double SeaDistanceM)
+{
+	const bool bWorks = IsFlute(Item) && LeftSec > 0.0 && Place != EEvsPlaceKind::Dungeon && SeaDistanceM <= Item.SeaQuietRangeM;
+	return bWorks ? Item.SeaQuietNoticeScale : 1.f;
+}
+
+// ---------------- EvsItemCheck ----------------
+
+void EvsItemCheck::Effects(const FEvsItemDef& Item, TArray<FString>& OutErrors)
+{
+	bool bTakenRange = true;
+	bool bTakenPlain = true;
+	for (const float Scale : { Item.FireTakenScale, Item.IceTakenScale, Item.WaterTakenScale })
+	{
+		bTakenRange &= Scale >= 0.f && Scale <= 1.f;
+		bTakenPlain &= Scale == 1.f;
+	}
+	if (!bTakenRange)
+	{
+		OutErrors.Add(FString::Printf(TEXT("items.json: %s の受ける被害の倍率（fireTakenScale・iceTakenScale・waterTakenScale）は 0 以上 1 以下にしてください"), *Item.Id.ToString()));
+	}
+	if (!bTakenPlain && Item.Kind != EEvsItemKind::Armor)
+	{
+		OutErrors.Add(FString::Printf(TEXT("items.json: %s の受ける被害の倍率は、防具（Armor）だけに書けます"), *Item.Id.ToString()));
+	}
+	if (Item.AquaticMultiplier < 1.f)
+	{
+		OutErrors.Add(FString::Printf(TEXT("items.json: %s の水の魔物への倍率（aquaticMultiplier）は 1 以上にしてください"), *Item.Id.ToString()));
+	}
+	if (Item.AquaticMultiplier != 1.f && Item.Kind != EEvsItemKind::Weapon)
+	{
+		OutErrors.Add(FString::Printf(TEXT("items.json: %s の水の魔物への倍率は、武器（Weapon）だけに書けます"), *Item.Id.ToString()));
+	}
+	if (Item.CharmDaily && (Item.Kind != EEvsItemKind::KeyItem || !EvsCharm::IsCharm(Item)))
+	{
+		OutErrors.Add(FString::Printf(TEXT("items.json: %s の 1 日 1 回の印（charmDaily）は、大技の欄を持つ貴重品（KeyItem）だけに書けます"), *Item.Id.ToString()));
+	}
+	if (Item.KeepWhenOpening && Item.Kind != EEvsItemKind::KeyItem)
+	{
+		OutErrors.Add(FString::Printf(TEXT("items.json: %s の減らない鍵の印（keepWhenOpening）は、貴重品（KeyItem）だけに書けます"), *Item.Id.ToString()));
+	}
 }
 
 const TCHAR* EvsBattleCommand::Name(EEvsBattleCommand Command)
@@ -877,6 +1034,29 @@ TArray<TPair<int32, FString>> EvsServices::PayUpkeep(FEvsPartyRoster& Roster, FE
 		EvsInventory::SpendGold(Inventory, OutPaid);
 	}
 	return Dismissed;
+}
+
+bool EvsServices::Dismiss(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, int32 PersonId, FString& OutError)
+{
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	if (!Member || !Member->bMercenary)
+	{
+		OutError = Member ? FString::Printf(TEXT("%s は傭兵ではないので、わかれられません"), *Member->Name) : FString(TEXT("その人は名簿にいません"));
+		return false;
+	}
+	FEvsInventoryState Next = Inventory;	// 1 つでも戻せなければ、何も変えない
+	for (const FName ItemId : { Member->Weapon, Member->Bow, Member->Shield, Member->Armor, Member->Helmet, Member->Accessory })
+	{
+		if (!ItemId.IsNone() && !EvsInventory::Add(Next, ItemId, 1))
+		{
+			const FEvsItemDef* Item = Items.FindByPredicate([ItemId](const FEvsItemDef& D) { return D.Id == ItemId; });
+			OutError = FString::Printf(TEXT("持ち物がいっぱいで、%s を戻せません"), Item ? *Item->Name : *ItemId.ToString());
+			return false;
+		}
+	}
+	Inventory = Next;
+	Roster.Members.RemoveAll([PersonId](const FEvsPartyMember& M) { return M.PersonId == PersonId; });
+	return true;
 }
 
 // ---------------- 主人公の体当たり（DEC-201） ----------------

@@ -7,6 +7,11 @@
   "do": [
     {
       "choose": [
+        { "when": "item:key_karon_no_tsue", "do": [
+          { "say": "kt1", "text": "【仮】それは……カロンのつえか。偽りの姿が、持っていたのだな。" },
+          { "say": "kt2", "text": "【仮】私が預かろう。神殿に納めて、二度と人の手には渡さぬ。" },
+          { "removeitem": "key_karon_no_tsue" }
+        ] },
         { "when": "story.ch05_temple", "do": [
           { "say": "l2", "text": "地下への階段だ。下から確かめよう。" }
         ] },

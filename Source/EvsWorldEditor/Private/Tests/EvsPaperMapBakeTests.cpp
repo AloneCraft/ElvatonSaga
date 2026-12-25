@@ -84,6 +84,17 @@ bool FEvsEditorPaperMapPngTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("前の版の PNG は残っている"), IFileManager::Get().FileExists(*First.PngPath));
 	TestTrue(TEXT("新しい版の PNG がある"), IFileManager::Get().FileExists(*Second.PngPath) && Second.PngPath != First.PngPath);
 
+	// 印刷用：別の大きさの PNG がもう 1 枚出る。ふだんの PNG の大きさは変わらない（DEC-374(6)）。
+	TestTrue(TEXT("頼まなければ印刷用は出ない"), Second.PrintPngPath.IsEmpty());
+	FEvsPaperMapBakeOptions PrintOptions = Options;
+	PrintOptions.PrintImageSize = 600;
+	const FEvsPaperMapBakeResult Print = EvsPaperMapBake::Bake(Doc, PrintOptions);
+	TestTrue(TEXT("印刷用は、頼んだ大きさ"), Print.bOk && ReadPngSize(Print.PrintPngPath, Width, Height) && Width == 600 && Height == 600);
+	TestTrue(TEXT("ふだんの PNG は、いつもの大きさ"), ReadPngSize(Print.PngPath, Width, Height) && Width == 300);
+	FEvsPaperMapSettings Large;
+	Large.ImageSize = EvsPaperMapBake::DefaultPrintImageSize;
+	TestEqual(TEXT("印刷用でも、高さの格子は 2048 まで"), EvsPaperMap::GridSizeFor(Large), 2048);
+
 	// 世界 ID に使えない文字は断る（アセット名・ファイル名に使うので、パスの区切りなどを通さない）。
 	FEvsPaperMapBakeOptions Bad = Options;
 	Bad.WorldId = TEXT("../T1");
@@ -92,6 +103,26 @@ bool FEvsEditorPaperMapPngTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("空の世界 ID は断る"), EvsPaperMapBake::Bake(Doc, Bad).bOk);
 	TestTrue(TEXT("英数字と _ - は通る"), EvsPaperMapBake::IsValidWorldId(TEXT("W1_a-2")));
 	TestEqual(TEXT("アセット名"), EvsPaperMapBake::AssetNameFor(TEXT("W1"), 3), FString(TEXT("T_PaperMap_W1_v003")));
+	return true;
+}
+
+// 札に書く町の名前：世界の「ラゴン城」は、画面に出す名前「アルデラ」になる（DEC-364）。ほかの町と、もとの文書は変わらない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEditorPaperMapShownNameTest, "Evs.Editor.PaperMap.ShownName", EvsPaperMapBakeTestFlags)
+bool FEvsEditorPaperMapShownNameTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Doc;
+	for (const TCHAR* Name : { TEXT("ラゴン城"), TEXT("ミレト"), TEXT("データに無い町") })
+	{
+		Doc.Towns.AddDefaulted_GetRef().Name = Name;
+	}
+	const FEvsWorldDoc Shown = EvsPaperMapBake::WithShownTownNames(Doc);
+	if (TestEqual(TEXT("町の数は同じ"), Shown.Towns.Num(), 3))
+	{
+		TestEqual(TEXT("ラゴン城は アルデラ と書く"), Shown.Towns[0].Name, FString(TEXT("アルデラ")));
+		TestEqual(TEXT("ほかの町は変わらない"), Shown.Towns[1].Name, FString(TEXT("ミレト")));
+		TestEqual(TEXT("町のデータに無い町は、世界の名前のまま"), Shown.Towns[2].Name, FString(TEXT("データに無い町")));
+	}
+	TestEqual(TEXT("もとの文書は変えない"), Doc.Towns[0].Name, FString(TEXT("ラゴン城")));
 	return true;
 }
 

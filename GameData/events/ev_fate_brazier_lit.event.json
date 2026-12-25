@@ -1,0 +1,10 @@
+{
+  "id": "ev_fate_brazier_lit",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "fate_brazier_lit"
+  },
+  "do": [
+    { "say": "l1", "text": "【仮】火は、静かに燃えている。" }
+  ]
+}

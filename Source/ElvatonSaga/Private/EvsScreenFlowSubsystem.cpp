@@ -5,6 +5,63 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 
+bool UEvsScreenFlowSubsystem::UsesFade() const
+{
+	return bFadeForcedOn || (GetWorld() && GetWorld()->GetGameViewport());
+}
+
+bool UEvsScreenFlowSubsystem::FadeThen(TFunction<void()> Switch, bool bShowLoading)
+{
+	if (!UsesFade())
+	{
+		Switch();
+		return true;
+	}
+	if (!EvsFade::Begin(Fade))
+	{
+		return false;
+	}
+	PendingSwitch = MoveTemp(Switch);
+	bFadeShowsLoading = bShowLoading;
+	FTSTicker::RemoveTicker(FadeTicker);
+	FadeTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaSec)
+	{
+		AdvanceFade(DeltaSec);
+		return IsFading();
+	}));
+	return true;
+}
+
+void UEvsScreenFlowSubsystem::AdvanceFade(float DeltaSec)
+{
+	if (EvsFade::Advance(Fade, DeltaSec) == EvsFade::EStep::RunSwitch)
+	{
+		RunPendingSwitch();
+	}
+	if (!IsFading())
+	{
+		bFadeShowsLoading = false;
+	}
+}
+
+void UEvsScreenFlowSubsystem::RunPendingSwitch()
+{
+	if (PendingSwitch)
+	{
+		// 呼ぶ前に空にする（中から記録しても、二重に呼ばない）。
+		const TFunction<void()> Switch = MoveTemp(PendingSwitch);
+		PendingSwitch = nullptr;
+		Switch();
+	}
+}
+
+void UEvsScreenFlowSubsystem::Deinitialize()
+{
+	FTSTicker::RemoveTicker(FadeTicker);
+	PendingSwitch = nullptr;
+	Super::Deinitialize();
+}
+
 void UEvsScreenFlowSubsystem::EnterTitle()
 {
 	State.Screen = EEvsScreen::Title;
@@ -19,8 +76,19 @@ void UEvsScreenFlowSubsystem::EnterGameOver()
 	EnterTitle();
 }
 
+TArray<FString> UEvsScreenFlowSubsystem::GetDataErrorLines() const
+{
+	const UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	const UEvsMasterDataSubsystem* Master = GameInstance ? GameInstance->GetSubsystem<UEvsMasterDataSubsystem>() : nullptr;
+	return Master ? EvsScreenFlow::DataErrorLines(Master->IsLoaded(), Master->GetLoadErrors()) : TArray<FString>();
+}
+
 bool UEvsScreenFlowSubsystem::StartNewGame()
 {
+	if (GetDataErrorLines().Num() > 0)
+	{
+		return false;	// データが無いまま遊び始めない（理由は題名に出ている）
+	}
 	if (!EvsScreenFlow::StartNew(State))
 	{
 		return false;
@@ -50,6 +118,11 @@ bool UEvsScreenFlowSubsystem::CanContinue() const
 bool UEvsScreenFlowSubsystem::ContinueGame(FString& OutMessage)
 {
 	// 題名の「つづきから」（C）：枠の一覧を開き、Enter で選んだ枠から始める（DEC-186）。
+	if (const TArray<FString> DataError = GetDataErrorLines(); DataError.Num() > 0)
+	{
+		OutMessage = DataError[0];
+		return false;
+	}
 	if (!CanContinue())
 	{
 		OutMessage = TEXT("つづきから始められる記録がありません");
@@ -69,7 +142,7 @@ bool UEvsScreenFlowSubsystem::OpenSaveSlots(bool bLoad)
 	{
 		return false;
 	}
-	// いちばん新しい記録の枠を選んで始める（DEC-345(4)）。記録するときは、書ける手動の枠の中で選ぶ。
+	// いちばん新しい記録の枠を選んで始める（DEC-345(1)）。記録するときは、書ける手動の枠の中で選ぶ。
 	if (const int32 Newest = FindNewestSlot(bLoad ? EvsSave::SlotCount : EvsSave::ManualSlotCount); Newest != INDEX_NONE)
 	{
 		State.SlotCursor = Newest;
@@ -201,6 +274,36 @@ bool UEvsScreenFlowSubsystem::OpenFlyTownChoice(int32 Count)
 	return true;
 }
 
+bool UEvsScreenFlowSubsystem::OpenShipChoice(int32 Count)
+{
+	if (!EvsScreenFlow::OpenShipChoice(State, Count))
+	{
+		return false;
+	}
+	HoldGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::OpenTavernHire(int32 Count)
+{
+	if (!EvsScreenFlow::OpenTavernHire(State, Count))
+	{
+		return false;
+	}
+	HoldGame();
+	return true;
+}
+
+bool UEvsScreenFlowSubsystem::OpenMountainAsk()
+{
+	if (!EvsScreenFlow::OpenMountainAsk(State))
+	{
+		return false;
+	}
+	HoldGame();
+	return true;
+}
+
 bool UEvsScreenFlowSubsystem::OpenFlight()
 {
 	if (!EvsScreenFlow::OpenFlight(State))
@@ -301,31 +404,44 @@ void UEvsScreenFlowSubsystem::ResetTitleCursor()
 
 void UEvsScreenFlowSubsystem::HoldGameForRing()
 {
-	UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
-	if (bRingHolding || bHolding || !Battle)
-	{
-		return;
-	}
-	bWasPausedBeforeRing = Battle->IsPaused();
-	Battle->SetPaused(true);
-	bRingHolding = true;
+	SetPlayHold(RingHold, true);
 }
 
 void UEvsScreenFlowSubsystem::ReleaseGameForRing()
 {
-	if (!bRingHolding)
+	SetPlayHold(RingHold, false);
+}
+
+void UEvsScreenFlowSubsystem::SetPlayHold(uint8 Reason, bool bOn)
+{
+	UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	if (((PlayHolds & Reason) != 0) == bOn || (bOn && (bHolding || !Battle)))
 	{
 		return;
 	}
-	bRingHolding = false;
+	if (bOn)
+	{
+		if (PlayHolds == 0)
+		{
+			bWasPausedBeforePlayHold = Battle->IsPaused();
+			Battle->SetPaused(true);
+		}
+		PlayHolds |= Reason;
+		return;
+	}
+	PlayHolds &= ~Reason;
+	if (PlayHolds != 0)
+	{
+		return;
+	}
 	if (bHolding)
 	{
-		bWasPausedBeforeHold = bWasPausedBeforeRing;	// 輪の間に画面が開いた：画面を閉じたとき、輪の前の止め方へ戻す
+		bWasPausedBeforeHold = bWasPausedBeforePlayHold;	// 止めている間に画面が開いた：画面を閉じたとき、その前の止め方へ戻す
 		return;
 	}
-	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	if (Battle)
 	{
-		Battle->SetPaused(bWasPausedBeforeRing);
+		Battle->SetPaused(bWasPausedBeforePlayHold);
 	}
 }
 

@@ -1,5 +1,7 @@
 #include "EvsThroughWall.h"
 #include "EvsGameFramework.h"
+#include "EvsWorldActors.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -25,6 +27,27 @@ void AEvsThroughWall::SetHalfExtentCm(const FVector& HalfExtentCm)
 {
 	// 基本の箱は 1 辺 100cm なので、半分の長さを 50 で割った倍率にする。
 	Mesh->SetWorldScale3D(HalfExtentCm / 50.0);
+}
+
+void AEvsThroughWall::SetColor(const FLinearColor& Color)
+{
+	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
+	{
+		Mesh->SetMaterial(0, Material);
+	}
+}
+
+AEvsSecretDoorPoint::AEvsSecretDoorPoint()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+	SetActorHiddenInGame(true);
+}
+
+bool AEvsSecretDoorPoint::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
+{
+	AEvsGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	return Mode && Mode->TryOpenSecret(DungeonId, GimmickId, OutMessage);
 }
 
 void AEvsThroughWall::RefreshPassing()

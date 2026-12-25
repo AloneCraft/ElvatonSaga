@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Containers/Ticker.h"
 #include "EvsGameRules.h"
 #include "EvsScreenFlowSubsystem.generated.h"
 
@@ -22,6 +23,10 @@ class ELVATONSAGA_API UEvsScreenFlowSubsystem : public UWorldSubsystem
 public:
 	// 題名画面を出す。ゲームの開始時に、窓のある実行でだけ呼ぶ（自動試験・検証用の起動では呼ばない）。
 	void EnterTitle();
+
+	// ゲームのデータ（GameData）が読めないときの、題名に出す文（先頭は見出し、続きは理由）。読めていれば空。
+	// 空でない間は、「はじめから」も「つづきから」も始めない（DEC-348）。
+	TArray<FString> GetDataErrorLines() const;
 
 	bool StartNewGame();
 	// ゲームオーバー（DEC-176）：題名画面へ戻り、ゲームを止める。題名に「ゲームオーバー」と出す。
@@ -65,6 +70,9 @@ public:
 	bool MoveGuildCursor(int32 Direction) { return EvsScreenFlow::MoveGuildCursor(State, Direction); }
 	// フライの行き先の選び（唱えたあと）。保管所の選びを「どの町を消すか」へ切り替える・最初へ戻す。いずれもゲームは止まったまま。
 	bool OpenFlyTownChoice(int32 Count);
+	bool OpenShipChoice(int32 Count);
+	bool OpenTavernHire(int32 Count);
+	bool OpenMountainAsk();
 	bool SwitchToFlyReplace(int32 Count) { return EvsScreenFlow::SwitchToFlyReplace(State, Count); }
 	bool BackToGuildRoot() { return EvsScreenFlow::BackToGuildRoot(State); }
 	// 空を飛んでいる間（DEC-211）：操作と戦闘を止める（ゲームを止める要求を出す）。
@@ -77,22 +85,49 @@ public:
 	void ClampShopCursor(int32 ItemCount) { EvsScreenFlow::ClampShopCursor(State, ItemCount); }
 
 	const FEvsScreenFlowState& GetState() const { return State; }
-	bool AllowsGameplayInput() const { return EvsScreenFlow::AllowsGameplayInput(State); }
+	bool AllowsGameplayInput() const { return EvsScreenFlow::AllowsGameplayInput(State) && !IsFading(); }
+
+	// 暗転（EvsFade）：暗くし、まっ暗になったら Switch を 1 回だけ呼び、明ける。始まっている間に呼ぶと、何もせず false。
+	// 画面の無い実行（自動試験）では、暗転を出さず、その場で Switch を呼ぶ。bShowLoading なら、まっ暗な間だけ「読み込み中…」を出す。
+	// 暗転の間は操作を受けない（AEvsPlayerController::InputKey と、画面の板が止める）。
+	bool FadeThen(TFunction<void()> Switch, bool bShowLoading = false);
+	bool UsesFade() const;
+	void AdvanceFade(float DeltaSec);
+	// 切り替えを待っていれば、いますぐ行う（記録の前に、送るはずの時刻を先に送るため）。
+	void RunPendingSwitch();
+	bool IsFading() const { return Fade.Phase != EvsFade::EPhase::Idle; }
+	float GetFadeAlpha() const { return EvsFade::Alpha(Fade); }
+	bool IsLoadingTextShown() const { return bFadeShowsLoading && Fade.Phase == EvsFade::EPhase::Hold; }
+	void SetFadeForcedOnForTest(bool bOn) { bFadeForcedOn = bOn; }
+	virtual void Deinitialize() override;
 	// 題名・メニュー・店の一覧のためにゲームを止める要求を出しているか。
 	bool IsHoldingGame() const { return bHolding; }
 	// 号令の輪（コントローラー・キーボード）を開いている間だけ、ゲームを止める（DEC-369(7)）。何度呼んでもよい。
 	// 画面のために止めている間（IsHoldingGame）は、輪の側からは止めも動かしもしない。
 	void HoldGameForRing();
 	void ReleaseGameForRing();
-	bool IsHoldingForRing() const { return bRingHolding; }
+	bool IsHoldingForRing() const { return (PlayHolds & RingHold) != 0; }
+	// 映像とカメラの台本の間、世界の時間を止める（DEC-349(12)）。何度呼んでもよい。
+	void SetSceneHold(bool bOn) { SetPlayHold(SceneHold, bOn); }
+	bool IsHoldingForScene() const { return (PlayHolds & SceneHold) != 0; }
 
 private:
 	void HoldGame();
 	void ReleaseGame();
+	// 遊ぶ画面のまま止める理由。1 つでもある間は止め、全部なくなったら、止める前の止め方へ戻す。
+	static constexpr uint8 RingHold = 1;
+	static constexpr uint8 SceneHold = 2;
+	void SetPlayHold(uint8 Reason, bool bOn);
 	// 題名の最初の選び：読める記録があれば「つづきから」、無ければ「はじめから」。
 	void ResetTitleCursor();
 	// 先頭から Count 枠のうち、いちばん新しい記録の枠。読める記録が無ければ INDEX_NONE。
 	int32 FindNewestSlot(int32 Count) const;
+
+	EvsFade::FState Fade;
+	TFunction<void()> PendingSwitch;
+	FTSTicker::FDelegateHandle FadeTicker;	// 題名・メニューでゲームが止まっている間も進む時計
+	bool bFadeShowsLoading = false;
+	bool bFadeForcedOn = false;
 
 	// 何も呼ばれていないワールド（自動試験など）では、遊ぶ画面から始める。
 	FEvsScreenFlowState State = { EEvsScreen::Playing, EEvsMenuTab::Party };
@@ -100,6 +135,6 @@ private:
 	bool bGameOver = false;
 	bool bReturnedToTitle = false;	// メニューから題名へ戻った（次の「はじめから」で状態を最初に戻す）
 	bool bWasPausedBeforeHold = false;
-	bool bRingHolding = false;
-	bool bWasPausedBeforeRing = false;
+	uint8 PlayHolds = 0;
+	bool bWasPausedBeforePlayHold = false;
 };

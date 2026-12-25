@@ -1,0 +1,32 @@
+{
+  "id": "ev_okeanos_brazier",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "okeanos_brazier"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.boss_okeanos_lighthouse", "do": [
+          {
+            "choose": [
+              { "when": "item:key_seinaru_tomoshibi", "do": [
+                { "say": "l1", "text": "【仮】『せいなるともしび』を、火皿に移す。小さな火が、ゆっくりと大きくなっていく。" },
+                { "say": "l2", "text": "【仮】光が、海へ伸びた。町を閉ざしていた霧が、沖のほうからほどけていく。" },
+                { "say": "l3", "text": "【仮】霧が晴れた。入り江のむこうに、海が見える。" },
+                { "removeitem": "key_seinaru_tomoshibi" },
+                { "flag": "story.folk_okeanos_light" }
+              ] },
+              { "else": [
+                { "say": "e2", "text": "【仮】火皿は冷たい。ふつうの火は、霧に消されてしまう。灯すための、特別な火が要る。" }
+              ] }
+            ]
+          }
+        ] },
+        { "else": [
+          { "say": "e1", "text": "【仮】火皿の火は、消えている。冷たい霧が、低くたまっている。" }
+        ] }
+      ]
+    }
+  ]
+}

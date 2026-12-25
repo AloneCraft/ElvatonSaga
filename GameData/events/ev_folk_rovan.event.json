@@ -1,0 +1,16 @@
+{
+  "id": "ev_folk_rovan",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_rovan"
+  },
+  "do": [
+    {
+      "if": "story.rumor_latonia_town30",
+      "then": [
+        { "say": "k1", "text": "【仮】ラトニアの都が落ちた。門に残った兵は、十人とも、百人とも聞く。数の合わん話は、半分だけ信じろ。" }
+      ]
+    },
+    { "say": "l1", "text": "退くのは最後でいい。先に行く者の数を、数えておけ。" }
+  ]
+}

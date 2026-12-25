@@ -1,0 +1,114 @@
+{
+  "id": "ev_folk_mayor",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_mayor"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch05_lamp", "do": [
+          {
+            "choose": [
+              { "when": "story.folk_mayor_decree", "do": [
+                {
+                  "choose": [
+                    { "when": "story.folk_mayor_ship", "do": [
+                      { "say": "c1", "text": "東から逃げてきた人には、塩の小屋を空けた。足りなければ、帆で屋根を張るさ。" }
+                    ] },
+                    { "when": "item:key_seinaru_fune", "do": [
+                      { "flag": "story.folk_mayor_ship" },
+                      { "say": "c2", "text": "いい船だね。桟橋は、いつでも空けておくよ。" }
+                    ] },
+                    { "else": [
+                      { "say": "c3", "text": "東から逃げてきた人には、塩の小屋を空けた。足りなければ、帆で屋根を張るさ。" }
+                    ] }
+                  ]
+                }
+              ] },
+              { "when": "story.rumor_decree_town25", "do": [
+                { "flag": "story.folk_mayor_decree" },
+                { "say": "d1", "text": "お触れは読んだよ。門を閉ざすな、とね。" },
+                { "say": "d2", "text": "うちは、戸を閉めたことが無い。開けておくのは、得意なのさ。" }
+              ] },
+              { "else": [
+                {
+                  "choose": [
+                    { "when": "story.folk_mayor_ship", "do": [
+                      { "say": "e1", "text": "東から逃げてきた人には、塩の小屋を空けた。足りなければ、帆で屋根を張るさ。" }
+                    ] },
+                    { "when": "item:key_seinaru_fune", "do": [
+                      { "flag": "story.folk_mayor_ship" },
+                      { "say": "e2", "text": "いい船だね。桟橋は、いつでも空けておくよ。" }
+                    ] },
+                    { "else": [
+                      { "say": "e3", "text": "東から逃げてきた人には、塩の小屋を空けた。足りなければ、帆で屋根を張るさ。" }
+                    ] }
+                  ]
+                }
+              ] }
+            ]
+          }
+        ] },
+        { "when": "story.ch05_seed", "do": [
+          { "say": "f1", "text": "【仮】昔、ローラという人が、帰らない舟のために浜で火を焚き続けた。人が集まって、この町になったのさ。" },
+          { "say": "f2", "text": "【仮】塔は、運命の塔だよ。火皿が空のままだ。" }
+        ] },
+        { "when": "chapter:ch05.3", "do": [
+          { "say": "o1", "text": "【仮】塔の壁に、古い絵があってね。すすで真っ黒さ。だから、火が要る。" },
+          { "say": "o2", "text": "持っておいき。ローラの灯は、分けても減らない" },
+          { "flag": "story.folk_mayor_met" },
+          { "flag": "story.ch05_seed" }
+        ] },
+        { "when": "chapter:ch05.1", "do": [
+          { "say": "g1", "who": "ch05_loran_envoy", "text": "ガレリアの井戸に、昼でも星が映るのです" },
+          { "say": "g2", "text": "井戸に星？　塔の壁に、そんな絵があったと聞いたよ" },
+          { "say": "g3", "who": "ch05_loran_noban", "text": "その絵を、見られますか" },
+          { "say": "g4", "text": "すすで真っ黒さ。だから、火が要る" },
+          { "say": "g5", "text": "持っておいき。ローラの灯は、分けても減らない" },
+          { "flag": "story.folk_mayor_met" },
+          { "flag": "story.ch05_seed" }
+        ] },
+        { "else": [
+          {
+            "choose": [
+              { "when": "story.folk_mayor_ship", "do": [
+                {
+                  "choose": [
+                    { "when": "chapter:ch05.1", "do": [
+                      { "say": "a1", "text": "東から逃げてきた人には、塩の小屋を空けた。足りなければ、帆で屋根を張るさ。" }
+                    ] },
+                    { "else": [
+                      { "say": "a2", "text": "朝は魚、昼は塩。空を見てから、その日の仕事を決めるんだ。" }
+                    ] }
+                  ]
+                }
+              ] },
+              { "when": "story.folk_mayor_met", "do": [
+                {
+                  "choose": [
+                    { "when": "item:key_seinaru_fune", "do": [
+                      { "flag": "story.folk_mayor_ship" },
+                      { "say": "s1", "text": "いい船だね。桟橋は、いつでも空けておくよ。" }
+                    ] },
+                    { "when": "chapter:ch05.1", "do": [
+                      { "say": "b1", "text": "東から逃げてきた人には、塩の小屋を空けた。足りなければ、帆で屋根を張るさ。" }
+                    ] },
+                    { "else": [
+                      { "say": "b2", "text": "朝は魚、昼は塩。空を見てから、その日の仕事を決めるんだ。" }
+                    ] }
+                  ]
+                }
+              ] },
+              { "else": [
+                { "flag": "story.folk_mayor_met" },
+                { "say": "m1", "text": "ローランへようこそ。王も城も無い、塩と魚の港だよ。" },
+                { "say": "m2", "text": "町長といっても、浜の寄り合いの世話役さ。" }
+              ] }
+            ]
+          }
+        ] }
+      ]
+    }
+  ]
+}

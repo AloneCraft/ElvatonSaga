@@ -1,0 +1,10 @@
+{
+  "id": "ev_ch04_boat_boy",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_boat_boy"
+  },
+  "do": [
+    { "say": "l1", "text": "この舟、また浮くの？" }
+  ]
+}

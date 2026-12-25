@@ -2,7 +2,9 @@
 #include "Misc/CoreDelegates.h"
 #include "EvsWorldEditorSubsystem.h"
 #include "EvsWorldPanel.h"
+#include "EvsEventCook.h"
 #include "EvsEventPanel.h"
+#include "EvsEventWatch.h"
 #include "EvsWorldEdit.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -32,6 +34,7 @@ class FEvsWorldEditorModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		EvsEventCook::Start();	// 書き出しは画面なしで動くので、タブの登録とは別に、ここでつなぐ
 		// 読み込みは Default の時期（画面なしの入口 UEvsWorldCommandlet を、コマンドレットを探す前に見つけられるように。DEC-157）。
 		// タブの登録は、エンジンの起動が終わってから行う（前は PostEngineInit の時期に読み込んで、すぐ登録していた）。
 		if (GEngine && GEngine->IsInitialized())
@@ -73,6 +76,7 @@ public:
 		{
 			TSharedRef<SEvsEventPanel> Panel = SNew(SEvsEventPanel);
 			TWeakPtr<SEvsEventPanel> Weak = Panel;
+			EvsEventWatch::SetPanel(Weak);
 			return SNew(SDockTab)
 				.TabRole(ETabRole::NomadTab)
 				.Label_Lambda([Weak]()
@@ -88,11 +92,14 @@ public:
 		.SetTooltipText(LOCTEXT("EventTabTooltip", "ELVATON SAGA のイベントと会話の編集画面（GameData/events の JSON を直す）"))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory());
 		bTabRegistered = true;
+		EvsEventWatch::Start();
 	}
 
 	virtual void ShutdownModule() override
 	{
 		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		EvsEventWatch::Stop();
+		EvsEventCook::Stop();
 		if (bTabRegistered && FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(EvsWorldTabName);

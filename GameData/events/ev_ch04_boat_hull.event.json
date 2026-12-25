@@ -1,0 +1,24 @@
+{
+  "id": "ev_ch04_boat_hull",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "ch04_boat_hull"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ch04_boat_mended", "do": [
+          { "say": "l1", "text": "継ぎ目は、土でふさがっている。" }
+        ] },
+        { "when": "story.ch04_boat_clay", "do": [
+          { "say": "l2", "text": "割れた継ぎ目に、粘土を押し込む。舟尻から、舟首へ。" },
+          { "say": "l3", "text": "最後の継ぎ目が、ふさがった。" },
+          { "flag": "story.ch04_boat_mended" }
+        ] },
+        { "else": [
+          { "say": "l4", "text": "板はしっかりしている。継ぎ目だけが割れている。" }
+        ] }
+      ]
+    }
+  ]
+}

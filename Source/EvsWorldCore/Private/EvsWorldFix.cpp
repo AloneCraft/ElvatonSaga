@@ -174,6 +174,40 @@ namespace EvsWorldFixImpl
 		return !HasErrorFor(Issues, { TEXT("CHK-03") }, TownId);
 	}
 
+	// 安い判定の 1 つ：町の円とまわり 20m に、入れない水があるか（CHK-03 と同じ点・同じならし方。川と街道だけは入れず、全検査に任せる）。
+	// これが無いと、湖にかかる候補だけで全検査の回数を使い切ってしまう。
+	bool IsPadInWater(FContext& Ctx, const FEvsGenTownPad& Pad)
+	{
+		constexpr double StepM = 10.0;
+		constexpr double MarginM = 20.0;	// EvsWorldCheck.cpp の SiteWaterMarginM と同じ値
+		const FEvsMaskTerrain* MaskTerrain = Ctx.Base().GetMaskTerrain();
+		const double RangeM = Pad.RadiusM + MarginM;
+		const int32 Reach = MaskTerrain ? FMath::FloorToInt32(RangeM / StepM) : -1;
+		for (int32 I = -Reach; I <= Reach; ++I)
+		{
+			for (int32 J = -Reach; J <= Reach; ++J)
+			{
+				const FVector2D Offset(I * StepM, J * StepM);
+				const double Distance = Offset.Size();
+				if (Distance > RangeM)
+				{
+					continue;
+				}
+				const FVector2D P = Pad.CenterM + Offset;
+				double GroundM = Pad.GroundHeightAt(P);
+				if (Distance > Pad.RadiusM)
+				{
+					GroundM = FMath::Lerp(GroundM, Ctx.Base().BaseHeight(P.X, P.Y), FMath::SmoothStep(0.0, 1.0, (Distance - Pad.RadiusM) / EvsWorldGen::PadBlendM));
+				}
+				if (MaskTerrain->IsBlockedWaterAt(P.X, P.Y, GroundM))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	// 近く（400m 以内）から探す。見つかって候補を足したら true。
 	bool SuggestTownNear(FContext& Ctx, const FEvsCheckIssue& Issue, TArray<FEvsFixSuggestion>& Out)
 	{
@@ -249,6 +283,10 @@ namespace EvsWorldFixImpl
 				Probe.Center = C;
 				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
 				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > SiteCutFillMaxM || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
+				{
+					continue;
+				}
+				if (IsPadInWater(Ctx, Pad))
 				{
 					continue;
 				}
@@ -389,6 +427,10 @@ namespace EvsWorldFixImpl
 				Probe.Center = C;
 				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
 				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > SiteCutFillMaxM || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
+				{
+					continue;
+				}
+				if (IsPadInWater(Ctx, Pad))
 				{
 					continue;
 				}

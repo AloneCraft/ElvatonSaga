@@ -13,6 +13,7 @@ namespace EvsDungeonGimmick
 	inline constexpr const TCHAR* Lock = TEXT("lock");
 	inline constexpr const TCHAR* Rock = TEXT("rock");		// 押す岩：部屋のマスに置く。押すと 1 マス動く。動かすまでは壁と同じ（DEC-312）
 	inline constexpr const TCHAR* Plate = TEXT("plate");	// 板：部屋のマス。岩がのると Target の扉が開く
+	inline constexpr const TCHAR* Secret = TEXT("secret");	// 隠し扉：通路のマス。ふつうの壁に見える。Item を持って調べると開く（減らない）。スルーの間は通り抜けられる（DEC-346(14)・347(11)）
 
 	// 岩の置き場所（RockAt。無ければ始めの場所）のマスも壁にする。
 	// 閉じている扉・鍵穴のマスを '#' にした並びを返す。OpenIds に入っている Id の扉・鍵穴は、そのまま通路。
@@ -20,12 +21,13 @@ namespace EvsDungeonGimmick
 	// 岩の置き場所の始め：岩の Id → マス。
 	EVSWORLDCORE_API TMap<FString, FIntPoint> InitialRocks(const TArray<FEvsWorldGimmick>& Gimmicks);
 
-	// 形の検査：種類が door・switch・lock のどれか、Id が重ならない、扉と鍵穴は通路 '+'、スイッチは部屋 '.' か通路、
-	// 同じマスに 2 つ置かない、スイッチの Target が扉、鍵穴には Item がある。
+	// 形の検査：種類が決まったどれか、Id が重ならない、扉・鍵穴・隠し扉は通路 '+'、スイッチは部屋 '.' か通路、
+	// 同じマスに 2 つ置かない、スイッチの Target が扉、鍵穴と隠し扉には Item がある。
 	EVSWORLDCORE_API bool Validate(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, TArray<FString>& OutErrors);
 
 	// 解ける並びか：入口から始めて、届くスイッチを踏んで扉を開け、持ち物の鍵（HeldItems）で鍵穴を開けることを繰り返して、すべての出口へ届く。
 	// 届かないスイッチが開ける扉は開かない（スイッチが自分の扉の向こうにあると、詰む）。
+	// 隠し扉は開かないものとして数える（出口への道に置くと断る。寄り道の枝だけに置ける）。
 	EVSWORLDCORE_API bool Solvable(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& HeldItems);
 
 	// 並びに仕掛けを 1 組置く（DEC-310）。Mode は "switch"（スイッチと扉）か "lock"（鍵穴と、扉の手前の宝箱に入れる鍵）。

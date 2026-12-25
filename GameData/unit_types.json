@@ -737,6 +737,7 @@
     },
     {
       "id": "mon_011",
+      "aquatic": true,
       "name": "マーマン",
       "team": "Enemy",
       "maxHp": 700,
@@ -871,6 +872,7 @@
     },
     {
       "id": "mon_015",
+      "aquatic": true,
       "name": "スイムキラー",
       "team": "Enemy",
       "maxHp": 600,
@@ -903,6 +905,7 @@
     },
     {
       "id": "mon_016",
+      "aquatic": true,
       "name": "オクトクルス",
       "team": "Enemy",
       "maxHp": 1000,
@@ -967,6 +970,7 @@
     },
     {
       "id": "mon_018",
+      "aquatic": true,
       "name": "エビルシェル",
       "team": "Enemy",
       "maxHp": 800,
@@ -1321,7 +1325,7 @@
       },
       "visualScale": 1.0,
       "spells": [
-        "flare"
+        "zan"
       ],
       "spellStartM": 6,
       "visualModel": "/Game/Characters/Creatures/Freya/Meshes/SK_Freya",
@@ -2019,6 +2023,7 @@
     },
     {
       "id": "mon_050",
+      "aquatic": true,
       "name": "アクアピード",
       "team": "Enemy",
       "maxHp": 1850,
@@ -2118,6 +2123,7 @@
     },
     {
       "id": "mon_053",
+      "aquatic": true,
       "name": "シーモンスター",
       "team": "Enemy",
       "maxHp": 2000,
@@ -2182,6 +2188,7 @@
     },
     {
       "id": "mon_055",
+      "aquatic": true,
       "name": "ヘッドハンマー",
       "team": "Enemy",
       "maxHp": 1850,
@@ -3164,6 +3171,7 @@
     },
     {
       "id": "mon_r010",
+      "boss": true,
       "name": "イド",
       "team": "Enemy",
       "maxHp": 2400,
@@ -3301,6 +3309,7 @@
     },
     {
       "id": "mon_r044",
+      "boss": true,
       "name": "ザルマ",
       "team": "Enemy",
       "maxHp": 1650,
@@ -3314,7 +3323,7 @@
       "aggroM": 35,
       "expReward": 20,
       "goldReward": 600,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 1650,
       "originalExp": 20,
       "dropItem": "",
@@ -3330,7 +3339,10 @@
       "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Zalma/Meshes/SK_Zalma",
-      "visualModelHeightM": 2.42
+      "visualModelHeightM": 2.42,
+      "spells": [
+        "zan"
+      ]
     },
     {
       "id": "mon_r065",
@@ -3364,6 +3376,7 @@
     },
     {
       "id": "mon_r092",
+      "boss": true,
       "name": "エルダ",
       "team": "Enemy",
       "maxHp": 2300,
@@ -3377,7 +3390,7 @@
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 2300,
       "originalExp": 0,
       "dropItem": "",
@@ -3393,7 +3406,10 @@
       "visualScale": 4.47,
       "visualModel": "/Game/Characters/Creatures/Elda/Meshes/SK_Elda",
       "visualModelHeightM": 0.82,
-      "evil": true
+      "evil": true,
+      "spells": [
+        "thunder"
+      ]
     },
     {
       "id": "mon_r093",
@@ -3430,6 +3446,7 @@
     },
     {
       "id": "mon_r094",
+      "boss": true,
       "name": "アラナス",
       "team": "Enemy",
       "maxHp": 2350,
@@ -3443,7 +3460,7 @@
       "aggroM": 35,
       "expReward": 255,
       "goldReward": 6800,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 2350,
       "originalExp": 255,
       "dropItem": "",
@@ -3459,10 +3476,14 @@
       "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Alanas/Meshes/SK_Alanas",
-      "visualModelHeightM": 2.25
+      "visualModelHeightM": 2.25,
+      "spells": [
+        "meta_thunder"
+      ]
     },
     {
       "id": "mon_r095",
+      "boss": true,
       "name": "カロンの姿をしたもの（1）",
       "team": "Enemy",
       "maxHp": 2200,
@@ -3494,6 +3515,7 @@
     },
     {
       "id": "mon_r096",
+      "boss": true,
       "name": "デルラン（1）",
       "team": "Enemy",
       "maxHp": 2200,
@@ -3527,6 +3549,7 @@
     },
     {
       "id": "mon_r097",
+      "boss": true,
       "name": "デルラン（2）",
       "team": "Enemy",
       "maxHp": 2300,
@@ -3560,6 +3583,7 @@
     },
     {
       "id": "mon_r098",
+      "boss": true,
       "name": "デルラン（3）",
       "team": "Enemy",
       "maxHp": 2350,
@@ -3593,6 +3617,7 @@
     },
     {
       "id": "mon_r099",
+      "boss": true,
       "name": "デルラン（4）",
       "team": "Enemy",
       "maxHp": 2400,
@@ -3606,7 +3631,7 @@
       "aggroM": 35,
       "expReward": 255,
       "goldReward": 6800,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 2400,
       "originalExp": 255,
       "dropItem": "",
@@ -3622,10 +3647,14 @@
       "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Delran4/Meshes/SK_Delran4",
-      "visualModelHeightM": 2.29
+      "visualModelHeightM": 2.29,
+      "spells": [
+        "meta_thunder"
+      ]
     },
     {
       "id": "mon_r100",
+      "boss": true,
       "name": "アグーラ",
       "team": "Enemy",
       "maxHp": 2500,
@@ -3634,12 +3663,12 @@
       "agility": 210,
       "rangeM": 1.4,
       "intervalSec": 1.3,
-      "speedM": 3.8,
+      "speedM": 0.6,
       "radiusM": 1.89,
       "aggroM": 35,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "enemy_default",
+      "behavior": "enemy_provoked_caster",
       "originalHp": 2500,
       "originalExp": 0,
       "dropItem": "",
@@ -3655,10 +3684,16 @@
       "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Agura/Meshes/SK_Agura",
-      "visualModelHeightM": 2.55
+      "visualModelHeightM": 2.55,
+      "spells": [
+        "meta_thunder"
+      ],
+      "spellAttack": 300,
+      "spellIntervalSec": 5
     },
     {
       "id": "mon_r101",
+      "boss": true,
       "name": "カロンの姿をしたもの（2）",
       "team": "Enemy",
       "maxHp": 2350,
@@ -3690,6 +3725,7 @@
     },
     {
       "id": "mon_r102",
+      "boss": true,
       "name": "アイラ",
       "team": "Enemy",
       "maxHp": 1950,
@@ -3703,7 +3739,7 @@
       "aggroM": 35,
       "expReward": 80,
       "goldReward": 2200,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 1950,
       "originalExp": 80,
       "dropItem": "",
@@ -3719,10 +3755,15 @@
       "visualScale": 3.0,
       "evil": true,
       "visualModel": "/Game/Characters/Creatures/Aira/Meshes/SK_Aira",
-      "visualModelHeightM": 1.87
+      "visualModelHeightM": 1.87,
+      "spells": [
+        "meta_flare"
+      ]
     },
     {
       "id": "mon_boss_sea_serpent",
+      "aquatic": true,
+      "boss": true,
       "name": "シーサーペント",
       "team": "Enemy",
       "maxHp": 2300,
@@ -3736,7 +3777,7 @@
       "aggroM": 35,
       "expReward": 120,
       "goldReward": 3600,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "originalHp": 2300,
       "originalExp": 120,
       "dropItem": "",
@@ -3750,10 +3791,14 @@
         "a": 1.0
       },
       "visualScale": 5.1,
-      "evil": true
+      "evil": true,
+      "spells": [
+        "meta_flare"
+      ]
     },
     {
       "id": "ch07_light_guardian",
+      "boss": true,
       "name": "光の番人",
       "team": "Enemy",
       "maxHp": 400,
@@ -3767,7 +3812,7 @@
       "aggroM": 12,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "bookNo": 0,
       "visualShape": "Cylinder",
       "visualColor": {
@@ -3778,10 +3823,14 @@
       },
       "visualScale": 1.5,
       "evil": false,
-      "leashM": 6
+      "leashM": 6,
+      "spells": [
+        "thunder"
+      ]
     },
     {
       "id": "ch08_zone",
+      "boss": true,
       "name": "ゾーン",
       "team": "Enemy",
       "maxHp": 1600,
@@ -3795,7 +3844,7 @@
       "aggroM": 20,
       "expReward": 0,
       "goldReward": 0,
-      "behavior": "enemy_default",
+      "behavior": "enemy_caster",
       "bookNo": 0,
       "visualShape": "Cylinder",
       "visualColor": {
@@ -3806,7 +3855,10 @@
       },
       "visualScale": 1.9,
       "evil": true,
-      "leashM": 14
+      "leashM": 14,
+      "spells": [
+        "meta_thunder"
+      ]
     }
   ]
 }

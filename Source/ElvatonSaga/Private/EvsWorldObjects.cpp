@@ -67,6 +67,32 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 		Avatar->SetVisibility(false);
 		Mesh->SetVisibility(true);
 	}
+	else if (Def.Look == TEXT("ferryboat") || Def.Look == TEXT("ferryboatfloat"))
+	{
+		// 2 隻目の渡し舟（DEC-409）：専用の形ができるまで、いまの渡し舟の形をそのまま使う。原点は船底の中央。
+		AddActorWorldOffset(FVector(0.0, 0.0, -90.0));
+		if (UStaticMesh* Boat = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Evs/Art/Morning/MorningFerry.MorningFerry"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			// BeginPlay が円柱の大きさと水色の材質を入れているので、舟の元のものへ戻す。
+			Mesh->SetStaticMesh(Boat);
+			Mesh->SetWorldScale3D(FVector::OneVector);
+			Mesh->EmptyOverrideMaterials();
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("渡し舟の形（/Game/Evs/Art/Morning/MorningFerry）を読めません。箱で代わりに出します"));
+			AddActorWorldOffset(FVector(0.0, 0.0, 45.0));	// 箱は中心が原点
+			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Mesh->SetWorldScale3D(FVector(8.0, 3.2, 0.9));
+		}
+		HomeLocation = GetActorLocation();
+		if (Def.Look == TEXT("ferryboatfloat"))
+		{
+			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
+	}
 	else if (Def.Look == TEXT("spot"))
 	{
 		// レベルの美術にある物（舟着き場の杭など）を調べる場所：名札だけを出し、形も当たりも足さない。
@@ -159,6 +185,38 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 				break;
 			}
 			AddPart(TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(Star.X, Star.Y, 37.0), FVector(0.06), FLinearColor(1.0f, 0.95f, 0.65f));
+		}
+	}
+	else if (Def.Look == TEXT("brazier") || Def.Look == TEXT("brazierlit"))
+	{
+		// 運命の塔の火皿（DEC-397。大きさと色は【仮】）：本物の形ができるまでの石の円柱。火は、上にのせた橙の球で表す。
+		AddActorWorldOffset(FVector(0.0, 0.0, -45.0));	// 高さ 0.9m を地面から立てる（話せる人は地面 + 0.9m に置かれる）
+		HomeLocation = GetActorLocation();
+		if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+		{
+			Mesh->SetStaticMesh(Cylinder);
+			Mesh->SetWorldScale3D(FVector(1.2, 1.2, 0.9));
+		}
+		if (UMaterialInstanceDynamic* Stone = EvsVisual::MakeColorMaterial(this, FLinearColor(0.30f, 0.28f, 0.26f)))
+		{
+			Mesh->SetMaterial(0, Stone);
+		}
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
+		if (Def.Look == TEXT("brazierlit"))
+		{
+			UStaticMeshComponent* Flame = NewObject<UStaticMeshComponent>(this);
+			Flame->SetupAttachment(Mesh);
+			Flame->SetUsingAbsoluteScale(true);
+			Flame->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Flame->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+			Flame->RegisterComponent();
+			Flame->SetWorldLocation(GetActorLocation() + FVector(0.0, 0.0, 60.0));
+			Flame->SetWorldScale3D(FVector(0.5));
+			if (UMaterialInstanceDynamic* Orange = EvsVisual::MakeColorMaterial(this, FLinearColor(1.0f, 0.45f, 0.08f)))
+			{
+				Flame->SetMaterial(0, Orange);
+			}
 		}
 	}
 	else if (Def.Look == TEXT("stars"))
@@ -326,6 +384,18 @@ void AEvsServicePoint::BeginPlay()
 	{
 		Color = FLinearColor(0.95f, 0.9f, 0.6f);
 	}
+	else if (Def.Kind == EEvsServiceKind::Fortune)
+	{
+		Color = FLinearColor(0.35f, 0.15f, 0.55f);
+	}
+	else if (Def.Kind == EEvsServiceKind::TavernHire)
+	{
+		Color = FLinearColor(0.55f, 0.30f, 0.15f);	// 【仮】
+	}
+	else if (Def.Kind == EEvsServiceKind::Pier)
+	{
+		Color = FLinearColor(0.10f, 0.35f, 0.55f);
+	}
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -336,7 +406,7 @@ FString AEvsServicePoint::GetLabel() const
 {
 	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場")
 		: Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる・記録する") : Def.Kind == EEvsServiceKind::SoulVault ? TEXT("記録する")
-		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : Def.Kind == EEvsServiceKind::CharmPriest ? TEXT("まもりふだをもらう") : TEXT("店");
+		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : Def.Kind == EEvsServiceKind::CharmPriest ? TEXT("まもりふだをもらう") : Def.Kind == EEvsServiceKind::Fortune ? TEXT("占う") : Def.Kind == EEvsServiceKind::Pier ? TEXT("船に乗る") : Def.Kind == EEvsServiceKind::TavernHire ? TEXT("酒場") : TEXT("店");
 	if (Def.Kind == EEvsServiceKind::Recruiter)
 	{
 		// 雇う前に、選んでいる値段の段と維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。
@@ -370,6 +440,39 @@ bool AEvsServicePoint::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 		return false;
 	}
 	return GameMode->UseService(Def.Id, OutMessage);
+}
+
+AEvsTimeGatePoint::AEvsTimeGatePoint()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(Mesh);
+	Mesh->SetMobility(EComponentMobility::Movable);
+}
+
+void AEvsTimeGatePoint::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		Mesh->SetStaticMesh(Cube);
+		Mesh->SetWorldScale3D(FVector(0.3, 2.4, 3.2));
+	}
+	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, FLinearColor(0.45f, 0.85f, 1.0f)))
+	{
+		Mesh->SetMaterial(0, Material);
+	}
+}
+
+FString AEvsTimeGatePoint::GetLabel() const
+{
+	return TEXT("時の門");
+}
+
+bool AEvsTimeGatePoint::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
+{
+	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	return GameMode && GameMode->UseTimeGate(GateId, OutMessage);
 }
 
 AEvsChest::AEvsChest()
@@ -437,13 +540,21 @@ bool AEvsChest::IsEmpty() const
 	return EvsChest::IsEmpty(EvsChest::Contents(Def), GetTaken());
 }
 
+bool AEvsChest::IsLocked() const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	return !Def.OpenFlag.IsNone() && !(Progress && Progress->HasFlag(Def.OpenFlag));
+}
+
 void AEvsChest::RefreshVisual()
 {
 	const TArray<int32> Taken = GetTaken();
 	const bool bEmpty = EvsChest::IsEmpty(EvsChest::Contents(Def), Taken);
 	const bool bTouched = bEmpty || Taken.ContainsByPredicate([](int32 N) { return N > 0; });
 	// 【暫定】見た目は色だけ：閉じた箱は赤茶、一部だけ受け取った箱は少し暗く、空の箱はもっと暗い。
-	const FLinearColor Color = bEmpty ? FLinearColor(0.12f, 0.08f, 0.05f) : (bTouched ? FLinearColor(0.30f, 0.12f, 0.05f) : FLinearColor(0.50f, 0.18f, 0.06f));	// 赤茶色（黄色の店と見分ける）
+	// まだ開かない箱は暗い紫【仮】。
+	const FLinearColor Color = IsLocked() ? FLinearColor(0.16f, 0.06f, 0.24f) : bEmpty ? FLinearColor(0.12f, 0.08f, 0.05f) : (bTouched ? FLinearColor(0.30f, 0.12f, 0.05f) : FLinearColor(0.50f, 0.18f, 0.06f));	// 赤茶色（黄色の店と見分ける）
+	ShownColor = Color;
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -452,6 +563,10 @@ void AEvsChest::RefreshVisual()
 
 FString AEvsChest::GetLabel() const
 {
+	if (IsLocked())
+	{
+		return TEXT("宝箱（閉じている）");	// 【仮】
+	}
 	const TArray<int32> Taken = GetTaken();
 	if (EvsChest::IsEmpty(EvsChest::Contents(Def), Taken))
 	{
@@ -468,6 +583,11 @@ bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 	if (!Progress || !Inventory || !Master)
 	{
 		OutMessage = TEXT("いまは調べられません");
+		return false;
+	}
+	if (IsLocked())
+	{
+		OutMessage = TEXT("【仮】ふたが動かない。強い力で閉じられている。");	// 箱に鍵は無い（DEC-247）ので、鍵が要るとは読ませない
 		return false;
 	}
 	const TArray<FEvsChestEntry> Contents = EvsChest::Contents(Def);

@@ -839,8 +839,8 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 				return Fail(2, FString::Printf(TEXT("ダンジョン %s を足せません：%s"), *D.Key, *AddError));
 			}
 			const FVector2D Entrance = EvsDungeon::CellCenterM(D.Layout, EvsDungeon::FindCells(D.Layout, EvsDungeon::Entrance)[0]);
-			R.Messages.Add(FString::Printf(TEXT("%s %s（%s・段 %d）：入口 (%.0f, %.0f)・%d×%d マス・部屋 %d・宝箱 %d・群れ %d"), *NewId, *D.Name, *D.Key, D.Tier,
-				Entrance.X, Entrance.Y, D.Layout.Width, D.Layout.Height, EvsDungeon::Spots(D.Layout).Num(), D.Chests.Num(), D.EnemyGroups.Num()));
+			R.Messages.Add(FString::Printf(TEXT("%s %s（%s・段 %d）：入口 (%.0f, %.0f)・%d×%d マス・%d 階・部屋 %d・宝箱 %d・群れ %d"), *NewId, *D.Name, *D.Key, D.Tier,
+				Entrance.X, Entrance.Y, D.Layout.Width, D.Layout.Height, EvsDungeon::FloorCount(D.Layout), EvsDungeon::Spots(D.Layout).Num(), D.Chests.Num(), D.EnemyGroups.Num()));
 		}
 		R.Report->SetArrayField(TEXT("skipped"), SkipLog);
 		R.Report->SetNumberField(TEXT("dungeons"), Doc.Dungeons.Dungeons.Num());
@@ -870,7 +870,8 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 	if (Op == TEXT("placeGimmicks"))
 	{
 		// いまあるダンジョンに、置き方の表（rules=<パス>。既定は GameData/world_dungeon_plan.json）の gimmick のとおり仕掛けを付ける（DEC-310・312）。
-		// 並びも宝箱の ID も変えない（lock のときだけ、鍵の宝箱を 1 つ足す）。すでに仕掛けのあるダンジョンは飛ばす。dry なら保存しない。
+		// 関門（gate・extraGates）は、すでにある仕掛けを残して、まだ無い分だけ足す。
+		// 並びも宝箱の ID も変えない（lock のときだけ、鍵の宝箱を 1 つ足す）。すでに仕掛けのあるダンジョンは、gimmick を飛ばす。dry なら保存しない。
 		FEvsDungeonPlacementRules Rules;
 		FString RulesError;
 		if (!EvsDungeonPlacement::ReadRules(Args.Contains(TEXT("rules")) ? Args.FindRef(TEXT("rules")) : EvsDungeonPlacement::DefaultRulesPath(), Rules, RulesError))
@@ -930,6 +931,31 @@ FEvsCliResult EvsWorldCli::Run(const FString& WorldsRoot, const TMap<FString, FS
 			}
 			++Placed;
 			R.Messages.Add(FString::Printf(TEXT("%s %s：仕掛け %s を置いた%s"), *DungeonId, *Work.Name, *Entry->Gimmick, bKey ? TEXT("（鍵の宝箱を足した）") : TEXT("")));
+		}
+		// 2 つ目からの関門（extraGates）：上で仕掛けを置き終えてから足す（上の置き方が、これに左右されない）。
+		for (const FString& DungeonId : DungeonIds)
+		{
+			const FEvsWorldDungeon* Existing = Doc.Dungeons.Dungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Id == DungeonId; });
+			const FEvsDungeonPlanEntry* Entry = Existing ? Rules.Find(Existing->Key) : nullptr;
+			if (!Entry || Entry->ExtraGates.Num() == 0)
+			{
+				continue;
+			}
+			FEvsWorldDungeon Work = *Existing;
+			TArray<FEvsEnemyPlacementSkip> Skipped;
+			const int32 Added = EvsDungeonPlacement::PlaceExtraGates(Work, *Entry, Skipped);
+			for (const FEvsEnemyPlacementSkip& S : Skipped) { R.Messages.Add(FString::Printf(TEXT("置かなかった：%s（%s）"), *S.Where, *S.Reason)); }
+			if (Added == 0)
+			{
+				continue;
+			}
+			FString EditError;
+			if (!EvsWorldEdit::SetDungeonGimmicks(Doc, DungeonId, Work.Gimmicks, nullptr, EditError))
+			{
+				return Fail(2, FString::Printf(TEXT("ダンジョン %s に関門を付けられません：%s"), *Work.Key, *EditError));
+			}
+			Placed += Added;
+			R.Messages.Add(FString::Printf(TEXT("%s %s：決まったマスの関門を %d 置いた"), *DungeonId, *Work.Name, Added));
 		}
 		R.Report->SetNumberField(TEXT("placed"), Placed);
 		const FEvsGenPlan FinalPlan = EvsWorldGen::BuildPlan(Doc);

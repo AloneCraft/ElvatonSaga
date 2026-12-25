@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "EvsDungeon.h"
 #include "EvsTerrain.h"
 #include "EvsWorldActors.h"
 #include "EvsGroundSubsystem.generated.h"
@@ -34,6 +35,13 @@ struct FEvsHeightGrid
 	}
 };
 
+// 塞ぐ山の範囲（世界の m の多角形。DEC-406〜408）。
+struct FEvsMountainRegion
+{
+	FString Id;
+	TArray<FVector2D> PolygonM;
+};
+
 // 地面の高さを答える。人物（MassEntity）の移動が、どのスレッドからでも問い合わせる。
 // 地形の計算式（FEvsTerrainSampler）をそのまま使うので、ナビメッシュが無い野外でも高さが分かる。
 //
@@ -54,21 +62,32 @@ public:
 
 	bool HasTerrain() const { return Sampler.IsValid() || Grid.IsValid(); }
 
-	// 位置［cm］から地面の高さ［cm］を返す。地形が無ければ 0。
+	// 位置［cm］から地面の高さ［cm］を返す。地形が無ければ 0。地形の高さで、ダンジョンの階は考えない（地形に置く物に使う）。
 	double GetGroundZ(double XCm, double YCm) const;
+
+	// ---- 多階建てのダンジョン（DEC-377）----
+	// 階が 2 つ以上のものだけを覚える。BaseZCmList は、同じ順の 1 階の床の高さ［cm］。ゲームスレッドから、人物の処理が動いていないときに呼ぶ。
+	void SetFloorDungeons(const TArray<FEvsDungeonLayout>& Layouts, const TArray<double>& BaseZCmList);
+	// 人物の足の高さ。ReferenceZCm（いまの高さ）に近い階の床か階段。多階建ての外と 1 階の床は、2 引数版と同じ。
+	double GetGroundZ(double XCm, double YCm, double ReferenceZCm) const;
+	// 2 階以上の床か階段の上なら、その高さ。それ以外（地形の高さに従う所）は false。
+	bool GetUpperFloorZ(double XCm, double YCm, double ReferenceZCm, double& OutZCm) const;
+	// 多階建てのどれ（覚えた順）の、何階（0 が 1 階）にいるか。外・壁の中は false。
+	bool GetFloorAt(double XCm, double YCm, double ReferenceZCm, int32& OutDungeonIndex, int32& OutFloor) const;
 
 	TSharedPtr<const FEvsTerrainSampler, ESPMode::ThreadSafe> GetSampler() const { return Sampler; }
 
 	// ---- 水へ入らない（DEC-316。利用者の答え「岸で止める」）----
 	// 地形の塗り分けのある世界だけ。海（海面より低い所）と湖（IsLakeAt で、湖の水面より低い所）で、
-	// 地面が水面より WaterBlockDepthM 以上低い所へは、主人公も仲間も敵も歩いて入れない。川は前からどおり（橋で渡る）。
-	static constexpr double WaterBlockDepthM = 0.3;	// 【仮】岸の際の浅い所は歩ける
+	// 地面が水面より FEvsMaskTerrain::WaterBlockDepthM 以上低い所へは、主人公も仲間も敵も歩いて入れない。川は前からどおり（橋で渡る）。
 	// 1 回の動きがこれより長いのは、瞬間の移動（フライ・旅の行き先など）とみなし、止めない。
 	static constexpr double WaterTeleportCm = 500.0;
-	// 水か倒木・大岩の列の、どちらかの決まりがあるか。
+	// 水か、倒木・大岩の列か、閉じた山の決まりがあるか。
 	bool HasWaterRule() const;
 	// 位置［cm］が、入れない水か。
 	bool IsDeepWaterAt(double XCm, double YCm) const;
+	// 位置［cm］から海までの、およその距離［m］。湖は海に数えない。塗り分けの無い世界は「海なし」で 1.0e6。
+	double SeaDistanceM(double XCm, double YCm) const;
 	// ---- 倒木・大岩の列（DEC-317）----
 	// 線分（端点を 2 つずつ。m）から BarrierBlockM 以内へは、主人公も仲間も敵も入れない。
 	static constexpr double BarrierBlockM = 1.2;	// EvsBarrier::BlockDistanceM と同じ（列の太さの半分 0.8m + 体の半径 0.4m）
@@ -78,7 +97,7 @@ public:
 	bool CrossesBarrier(const FVector2D& FromCm, const FVector2D& ToCm) const;
 	// 仲間の経路選び用。列の線と、その歩けない幅の両方を調べる。
 	bool IsBarrierObstructing(const FVector2D& FromCm, const FVector2D& ToCm) const;
-	// 入れない水か、倒木・大岩の列のそばか。
+	// 入れない水か、倒木・大岩の列のそばか、崩れていない山の中か。
 	bool IsBlockedAt(double XCm, double YCm) const;
 	// From から To［cm］への動きを、入れない水と倒木・大岩の列へ入らないように直す。To が入れない水なら、X だけ・Y だけ動かして岸に沿わせ、
 	// どちらもだめなら From のまま。From がすでに水の中（置かれた所が水）なら直さない（閉じ込めない）。
@@ -96,10 +115,27 @@ public:
 	bool HasStoryRiver(const FString& RiverId) const { return StoryRivers.ContainsByPredicate([&RiverId](const FEvsStoryRiver& R) { return R.RiverId == RiverId; }); }
 	bool HasStoryBridgeSpan(const FString& BridgeId) const { return StoryBridges.ContainsByPredicate([&BridgeId](const FEvsStoryBridge& B) { return B.BridgeId == BridgeId && B.SpanM > 0.0; }); }
 	static constexpr double BridgeEdgeM = 0.5;	// 【仮】橋の上とみなす幅は、橋の幅の半分にこの余裕を足した所まで（歩く面の高さの表の橋面と同じ）
+	// ---- 塞ぐ山（DEC-406〜408）：崩れるまで、多角形の中へは主人公も仲間も敵も入れない ----
+	// 登録しただけの山は閉じている。登録し直しても、同じ ID の崩れた印は保つ。登録から消えた ID の印は消す。ゲームスレッドだけ。
+	void SetMountainRegions(const TArray<FEvsMountainRegion>& InRegions);
+	// 崩す／戻す。登録に無ければ何もせず false。何度呼んでも同じ状態になる。
+	bool SetMountainBroken(const FString& Id, bool bBroken);
+	bool IsMountainBroken(const FString& Id) const { return BrokenMountains.Contains(Id); }
+	// 位置［cm］が、崩れていない山の中か。
+	bool IsMountainBlockedAt(double XCm, double YCm) const;
+	// From から To［cm］への動きで、崩れていない山へ入るか（角を飛び越える動きも）。From がすでに中なら偽（閉じ込めない）。
+	bool EntersMountain(const FVector2D& FromCm, const FVector2D& ToCm) const;
 	// 戻った水か、外した橋の真ん中の範囲か（位置は cm）。外していない橋の上は、水が戻っても false。
 	bool IsStoryWaterAt(double XCm, double YCm) const;
 
 private:
+	struct FEvsFloorDungeon
+	{
+		FEvsDungeonLayout Layout;
+		double BaseZCm = 0.0;
+	};
+	bool FindFloorSurface(double XCm, double YCm, double ReferenceZCm, int32& OutDungeonIndex, int32& OutFloor, double& OutHeightM) const;
+	TSharedPtr<const TArray<FEvsFloorDungeon>, ESPMode::ThreadSafe> FloorDungeons;
 	TSharedPtr<const FEvsTerrainSampler, ESPMode::ThreadSafe> Sampler;
 	TSharedPtr<const FEvsHeightGrid, ESPMode::ThreadSafe> Grid;
 	TArray<FVector2D> BarrierSegmentsM;
@@ -107,4 +143,6 @@ private:
 	TArray<FEvsStoryBridge> StoryBridges;
 	TSet<FString> RefilledRivers;
 	TSet<FString> RemovedSpans;
+	TArray<FEvsMountainRegion> MountainRegions;
+	TSet<FString> BrokenMountains;
 };

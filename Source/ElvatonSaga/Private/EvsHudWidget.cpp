@@ -13,6 +13,7 @@
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsPaperMapSubsystem.h"
 #include "EvsPaperSheetWidget.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "EvsPaperCameraRig.h"
 #include "EvsWorldTimeSubsystem.h"
 #include "EvsWorldActors.h"
@@ -211,6 +212,18 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 				)
 			]
 		]
+#if !UE_BUILD_SHIPPING
+		// 開発用（DEC-348）：選んだ 1 人の体力・行動・選んだブロック。Evs.Debug.ShowSelected が 1 の間だけ右下に出す。
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(16.f)
+		[
+			SNew(SBox).Visibility_Lambda([this]() { return GetDebugSelectedText().IsEmpty() ? EVisibility::Collapsed : GetPlayingHudVisibility(); })
+			[
+				MakePanel(
+					SNew(STextBlock).Font(HudFont(14)).ColorAndOpacity(FLinearColor::White)
+					.Text(this, &SEvsHudWidget::GetDebugSelectedText))
+			]
+		]
+#endif
 		// 会話の窓（DEC-291）：形は SEvsTalkWindow（イベントの編集画面のプレビューと同じ部品）。
 		// 1 枚 3 行で、字を 1 文字ずつ出し、出し終えると右下の ▼ が点滅する。送るか離れるまで消えない。
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(16.f, 16.f, 16.f, 110.f)
@@ -448,6 +461,44 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 			.Brush_Lambda([this]() { return GetPaperMapBrush(); })
 			.Pose_Lambda([this]() { return EvsPaperUnfold::MakePose(PaperCamera.GetScene().Unfold, PaperCamera.GetSettings().Unfold); })
 			.Settings(PaperCamera.GetSettings().Unfold)
+			.Map_Lambda([this]() { return GetPaperMap(); })
+			.Font(HudFont(16))
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 0.f, 60.f)
+		[
+			SNew(SBox).WidthOverride(720.f)
+			.Visibility_Lambda([this]() { const UEvsPaperMapSubsystem* Map = GetPaperMap(); return Map && Map->GetEditingMark() != INDEX_NONE ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				SAssignNew(PaperNote, SEditableTextBox).Font(HudFont(18)).MaximumLength(EvsPaperMarks::MaxNote)
+				.ForegroundColor(FLinearColor::FromSRGBColor(FColor(74, 40, 20))).FocusedForegroundColor(FLinearColor::FromSRGBColor(FColor(74, 40, 20)))
+				.BackgroundColor(FLinearColor::FromSRGBColor(FColor(240, 228, 200)))
+				.AllowContextMenu(false)
+				.OnTextChanged_Lambda([this](const FText& Text) { if (UEvsPaperMapSubsystem* Map = GetPaperMap(); Map && Map->GetEditingMark() != INDEX_NONE) { Map->SetPendingNote(Text.ToString()); } })
+				.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type Type) { if (UEvsPaperMapSubsystem* Map = GetPaperMap(); Map && Type == ETextCommit::OnEnter) { Map->EndNote(true); } })
+				.OnKeyDownHandler_Lambda([this](const FGeometry&, const FKeyEvent& Event)
+				{
+					UEvsPaperMapSubsystem* Map = GetPaperMap();
+					const FKey Key = Event.GetKey();
+					if (Map && (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_FaceButton_Bottom))
+					{
+						Map->EndNote(Key == EKeys::Gamepad_FaceButton_Bottom);
+						return FReply::Handled();
+					}
+					return FReply::Unhandled();
+				})
+			]
+		]
+		// 暗転（EvsFade）：いちばん手前の黒い板。出ている間はクリックも受け止める。
+		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
+		[
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 24.f, 16.f))
+			.BorderBackgroundColor_Lambda([this]() { const UEvsScreenFlowSubsystem* F = GetFlow(); return FLinearColor(0.f, 0.f, 0.f, F ? F->GetFadeAlpha() : 0.f); })
+			.Visibility_Lambda([this]() { const UEvsScreenFlowSubsystem* F = GetFlow(); return F && F->IsFading() ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				SNew(STextBlock).Font(HudFont(16)).ColorAndOpacity(FLinearColor::White).Text(FText::FromString(TEXT("読み込み中…")))
+				.Visibility_Lambda([this]() { const UEvsScreenFlowSubsystem* F = GetFlow(); return F && F->IsLoadingTextShown() ? EVisibility::HitTestInvisible : EVisibility::Hidden; })
+			]
 		]
 		]
 	];
@@ -456,6 +507,10 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
+	if (IsInCinematic())
+	{
+		return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);	// 名前や印は描かない
+	}
 	// 名前は、ほかの表示（パネル・題名・メニュー）より下の層に描く。
 	const AEvsHUD* Hud = OwnerHud.Get();
 	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
@@ -495,6 +550,10 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			if (!Interactable || (Pawn && DistanceSquared > FMath::Square(LabelRangeCm)))
 			{
 				continue;
+			}
+			if (Interactable->GetLabel().IsEmpty())
+			{
+				continue;	// 名前の無い相手（隠し扉を調べる点）には、札も矢印も出さない
 			}
 			const bool bTarget = *It == Target;
 			FString Label = bTarget ? TEXT("E  ") + Interactable->GetLabel() : Interactable->GetLabel();
@@ -836,13 +895,13 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 	}
 	else if (bPadMarker)
 	{
-		// コントローラーで指している間：地面の印（＋）と、合わせた敵の印（赤い ◎）、使い方の札（DEC-295）。
+		// コントローラーで指している間：地面の印（＋）と、合わせた敵の印（赤い ◎）、何を指しているかの札（DEC-295・427）。
 		const bool bGo = EvsPc->GetPointMode() == EvsMouseInput::EPointMode::GoHere;
 		FVector2D At;
 		if (Controller->ProjectWorldLocationToScreen(Marker + FVector(0.0, 0.0, 20.0), At, true))
 		{
 			DrawLabel(TEXT("＋"), At, HudFont(26), FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(1.f, 0.82f, 0.3f, 1.f), Top + 1);
-			const FString Hint = bGo ? TEXT("行き先：A で決める・B でやめる") : MarkerEnemy != 0 ? TEXT("この敵：A で決める・B でやめる") : TEXT("印を敵へ近づける・B でやめる");
+			const FString Hint = bGo ? TEXT("行き先") : MarkerEnemy != 0 ? TEXT("この敵") : TEXT("攻める敵");
 			DrawLabel(Hint, At + FVector2D(0.f, 44.f) * Scale, HudFont(13), FLinearColor(0.f, 0.f, 0.f, 0.7f), FLinearColor(1.f, 0.95f, 0.7f, 1.f), Top + 1);
 		}
 		FVector Feet;
@@ -989,6 +1048,13 @@ FString SEvsHudWidget::SelectedPartyLines(UWorld* World, const FEvsPartyRoster& 
 	return FString::Printf(TEXT("\n選んだ仲間 %d 人：%s%s"), Picked.Num(), *FString::Join(Names, TEXT("・")), Picked.Num() > 4 ? TEXT("ほか") : TEXT(""));
 }
 
+FText SEvsHudWidget::GetDebugSelectedText() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const AEvsPlayerController* PC = GetEvsController();
+	return Hud && PC ? FText::FromString(AEvsHUD::DebugSelectedText(Hud->GetWorld(), PC->GetSelectedPersons())) : FText::GetEmpty();
+}
+
 FText SEvsHudWidget::GetChapterText() const
 {
 	const AEvsHUD* Hud = OwnerHud.Get();
@@ -1009,10 +1075,11 @@ FText SEvsHudWidget::GetQuestText() const
 		return FText::GetEmpty();
 	}
 	FString Text;
-	for (const FEvsQuestProgress& Progress : Quest->GetLog().Quests)
+	for (const FEvsQuestProgress* Entry : EvsQuest::DisplayOrder(Quest->GetLog()))
 	{
+		const FEvsQuestProgress& Progress = *Entry;
 		const FEvsQuestDef* Def = Master->Get().FindQuest(Progress.Id);
-		if (!Def || Progress.State == EEvsQuestState::Inactive)
+		if (!Def)
 		{
 			continue;
 		}
@@ -1020,7 +1087,7 @@ FText SEvsHudWidget::GetQuestText() const
 		{
 			Text += TEXT("\n");
 		}
-		// 数で進むもの（倒す・集める）は数を、ほかは「進行中」を出す。報告待ちは依頼人の名前を添える（DEC-183。文は EvsQuest::ProgressLine）。
+		// 行の頭に状態、次に題名、あとに数か依頼人の名前（DEC-183・438。文は EvsQuest::ProgressLine）。
 		const FEvsTalkerDef* Giver = Master->Get().Scenario.Talkers.FindByPredicate([Def](const FEvsTalkerDef& T) { return T.Id == Def->Giver; });
 		Text += EvsQuest::ProgressLine(*Def, Progress, Giver ? Giver->Name : FString()).Replace(TEXT("  "), TEXT("\t"));
 	}
@@ -1210,7 +1277,14 @@ EVisibility SEvsHudWidget::GetPlayingHudVisibility() const
 	// 題名と、題名から開いた「つづきから」の枠の画面では、遊ぶ画面の表示を隠す。
 	const bool bTitleLike = Flow && (Flow->GetState().Screen == EEvsScreen::Title
 		|| (Flow->GetState().Screen == EEvsScreen::SaveSlots && Flow->GetState().bSlotsLoad));
-	return bTitleLike ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+	return bTitleLike || IsInCinematic() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+}
+
+bool SEvsHudWidget::IsInCinematic() const
+{
+	const AEvsHUD* Hud = OwnerHud.Get();
+	const AEvsGameMode* GameMode = Hud && Hud->GetWorld() ? Hud->GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	return GameMode && GameMode->IsCinematicPlaying();
 }
 
 float SEvsHudWidget::GetTextScale() const
@@ -1288,6 +1362,13 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		OutHeader = Flow->IsGameOver() ? TEXT("ゲームオーバー") : TEXT("");
 		OutRows = { TEXT("はじめから"), bCanContinue ? TEXT("つづきから（記録を選ぶ）") : TEXT("つづきから（記録がありません）") };
 		OutSelected = State.TitleCursor;
+		// データが読めないときは、見出しと理由を出す（DEC-348）。
+		if (TArray<FString> DataError = Flow->GetDataErrorLines(); DataError.Num() > 0)
+		{
+			OutHeader = DataError[0];
+			DataError.RemoveAt(0);
+			OutFooter = FString::Join(DataError, TEXT("\n"));
+		}
 		return EChoiceBox::Title;
 	}
 	case EEvsScreen::QuestOffer:
@@ -1298,7 +1379,11 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		{
 			return EChoiceBox::None;
 		}
-		OutHeader = FString::Printf(TEXT("【依頼】%s\n%s\n\n報酬：%d G"), *Def->Title, *Def->Description, Def->RewardGold);
+		OutHeader = FString::Printf(TEXT("【依頼】%s\n%s"), *Def->Title, *Def->Description);
+		if (EvsQuest::HasReward(*Def))
+		{
+			OutHeader += FString::Printf(TEXT("\n\n報酬：%d G"), Def->RewardGold);
+		}
 		if (const FEvsItemDef* RewardItem = Def->RewardItem.IsNone() ? nullptr : Master->Get().FindItem(Def->RewardItem))
 		{
 			OutHeader += FString::Printf(TEXT("・%s ×%d"), *RewardItem->Name, Def->RewardItemCount);
@@ -1316,6 +1401,29 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		// マジックギルド（DEC-190）：いきかえらせる（値段と戦闘不能の人数）・きろくする。
 		const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
 		const FName GuildId = State.GuildId;
+		if (State.GuildPane == EEvsGuildPane::ShipPort)
+		{
+			OutHeader = TEXT("せいなるふね\nどの町へ いきますか？");
+			OutRows = GameMode ? GameMode->DescribeShipDestinations() : TArray<FString>();
+			OutSelected = State.GuildCursor;
+			return EChoiceBox::Main;
+		}
+		if (State.GuildPane == EEvsGuildPane::TavernHire)
+		{
+			if (GameMode)
+			{
+				GameMode->DescribeTavernHire(OutHeader, OutRows);
+			}
+			OutSelected = State.GuildCursor;
+			return EChoiceBox::Main;
+		}
+		if (State.GuildPane == EEvsGuildPane::MountainAsk)
+		{
+			OutHeader = GameMode ? GameMode->GetMountainAskText() : FString();
+			OutRows = { TEXT("はい"), TEXT("いいえ") };
+			OutSelected = State.GuildCursor;
+			return EChoiceBox::Main;
+		}
 		if (State.GuildPane != EEvsGuildPane::Root)
 		{
 			// フライの行き先（唱えたあと）／登録が 3 か所で埋まっているときの、消す町の選び。登録した町の並びを出す。
@@ -1562,6 +1670,7 @@ void SEvsHudWidget::RefreshChoiceRows()
 	}
 	ScrolledRow = -1;
 	ChoiceKey = Key;
+	bRowsRebuilt = true;
 	for (const TSharedPtr<SVerticalBox>& Target : { MainRows, TitleRows, BattleRows, SettingsRows, MenuListRows })
 	{
 		if (Target.IsValid())
@@ -1627,6 +1736,10 @@ FReply SEvsHudWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoin
 {
 	// 右クリックは「戻る」（Esc と同じ。DEC-191）。矢印を出している間だけ。
 	AEvsPlayerController* PC = GetEvsController();
+	if (const UEvsScreenFlowSubsystem* Flow = GetFlow(); Flow && Flow->IsFading())
+	{
+		return FReply::Handled();	// 暗転の間は、何も受けない
+	}
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && PC && PC->IsMouseUiActive())
 	{
 		PC->BackFromScreen();
@@ -1694,6 +1807,31 @@ void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& Out
 	}
 }
 
+void SEvsHudWidget::UpdatePaperNote()
+{
+	UEvsPaperMapSubsystem* Map = GetPaperMap();
+	if (!Map)
+	{
+		return;
+	}
+	Map->SetSheetOpen(PaperCamera.GetScene().Unfold.Phase == EEvsPaperUnfoldPhase::Open);
+	const int32 Mark = Map->GetEditingMark();
+	if (Mark == PaperNoteMark || !PaperNote.IsValid())
+	{
+		return;
+	}
+	PaperNoteMark = Mark;
+	if (Mark != INDEX_NONE)
+	{
+		PaperNote->SetText(FText::FromString(Map->GetMarks()[Mark].Note));
+		FSlateApplication::Get().SetKeyboardFocus(PaperNote, EFocusCause::SetDirectly);
+	}
+	else
+	{
+		FSlateApplication::Get().SetAllUserFocusToGameViewport();	// 字を書き終えたら、キーとボタンをゲームへ戻す
+	}
+}
+
 TArray<FVector2D> SEvsHudWidget::MeasureAlwaysOnWindows(FIntPoint ScreenPx) const
 {
 	const float Dpi = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(ScreenPx);
@@ -1718,9 +1856,15 @@ void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurre
 	{
 		PC->SetPaperCameraBusy(PaperCamera.GetScene().Phase != EEvsPaperScenePhase::Idle);
 	}
+	UpdatePaperNote();
 	UpdateGuideArrows();
 	RefreshBehaviorBox();
 	RefreshChoiceRows();
+	if (bRowsRebuilt)
+	{
+		bRowsRebuilt = false;
+		SlatePrepass(AllottedGeometry.Scale);	// 測り直さないと、作り直したコマだけ字が重なる
+	}
 	const bool bGrid = !EvsMenuGrid::ScreenOf(GetGameInstanceOfHud()).IsNone();
 	if (!bGrid && bGridWasShown && Grid.IsValid())
 	{
@@ -1879,6 +2023,7 @@ void SEvsHudWidget::RefreshBehaviorBox()
 		return;
 	}
 	BehaviorKey = Key;
+	bRowsRebuilt = true;
 
 	BehaviorBox->ClearChildren();
 	if (!bValid)

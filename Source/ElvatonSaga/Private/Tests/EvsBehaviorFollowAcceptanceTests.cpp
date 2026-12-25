@@ -46,6 +46,7 @@ bool FEvsBehaviorFollowAcceptanceTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const int32 JinoId = 3;	// ジノー：前衛の仲間（comp_jino）
+	GameMode->AddPeopleToRoster({ JinoId });	// 始めの名簿にはいない（DEC-355(1)）
 	const int32 JinoUnit = GameMode->FindCompanionUnitId(JinoId);
 	if (!TestTrue(TEXT("ジノーが名簿にいて、ワールドに出ている"), EvsParty::Find(Party->GetRoster(), JinoId) && JinoUnit != 0))
 	{

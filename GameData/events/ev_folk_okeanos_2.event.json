@@ -1,0 +1,19 @@
+{
+  "id": "ev_folk_okeanos_2",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_okeanos_2"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.folk_okeanos_light", "do": [
+          { "say": "a1", "text": "【仮】うみの まものは もう おらん。 とうだいの ひを めじるしに また ふねを だせるのじゃ" }
+        ] },
+        { "else": [
+          { "say": "l1", "text": "ゾーンの てしたの うみの まものが あらわれ うみは あれくるい わしらの ふねは すべて しずめられたのじゃ" }
+        ] }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 
 namespace
 {
-	bool EdgIsDoorKind(const FString& Kind) { return Kind == EvsDungeonGimmick::Door || Kind == EvsDungeonGimmick::Lock; }
+	bool EdgIsDoorKind(const FString& Kind) { return Kind == EvsDungeonGimmick::Door || Kind == EvsDungeonGimmick::Lock || Kind == EvsDungeonGimmick::Secret; }
 }
 
 FEvsDungeonLayout EvsDungeonGimmick::RuntimeLayout(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& OpenIds, const TMap<FString, FIntPoint>* RockAt)
@@ -54,9 +54,9 @@ bool EvsDungeonGimmick::Validate(const FEvsDungeonLayout& Layout, const TArray<F
 	for (const FEvsWorldGimmick& G : Gimmicks)
 	{
 		const FString Who = FString::Printf(TEXT("仕掛け %s"), *G.Id);
-		if (G.Kind != Door && G.Kind != Switch && G.Kind != Lock && G.Kind != Rock && G.Kind != Plate)
+		if (G.Kind != Door && G.Kind != Switch && G.Kind != Lock && G.Kind != Rock && G.Kind != Plate && G.Kind != Secret)
 		{
-			OutErrors.Add(Who + TEXT("の種類は door・switch・lock・rock・plate のどれか：") + G.Kind);
+			OutErrors.Add(Who + TEXT("の種類は door・switch・lock・rock・plate・secret のどれか：") + G.Kind);
 			continue;
 		}
 		if (G.Id.IsEmpty() || Ids.Contains(G.Id))
@@ -73,7 +73,7 @@ bool EvsDungeonGimmick::Validate(const FEvsDungeonLayout& Layout, const TArray<F
 		const TCHAR Cell = EvsDungeon::CellAt(Layout, G.Col, G.Row);
 		if (EdgIsDoorKind(G.Kind) && Cell != EvsDungeon::Corridor)
 		{
-			OutErrors.Add(Who + TEXT("（扉・鍵穴）は通路のマスに置く"));
+			OutErrors.Add(Who + TEXT("（扉・鍵穴・隠し扉）は通路のマスに置く"));
 		}
 		if (G.Kind == Switch && Cell != EvsDungeon::Room && Cell != EvsDungeon::Corridor)
 		{
@@ -83,9 +83,9 @@ bool EvsDungeonGimmick::Validate(const FEvsDungeonLayout& Layout, const TArray<F
 		{
 			OutErrors.Add(Who + TEXT("（岩・板）は部屋のマスに置く"));
 		}
-		if (G.Kind == Lock && G.Item.IsEmpty())
+		if ((G.Kind == Lock || G.Kind == Secret) && G.Item.IsEmpty())
 		{
-			OutErrors.Add(Who + TEXT("（鍵穴）には使う持ち物（item）が要る"));
+			OutErrors.Add(Who + TEXT("（鍵穴・隠し扉）には使う持ち物（item）が要る"));
 		}
 	}
 	for (const FEvsWorldGimmick& G : Gimmicks)

@@ -1,0 +1,16 @@
+{
+  "id": "ev_folk_rikke",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "folk_rikke"
+  },
+  "do": [
+    {
+      "if": "story.rumor_decree_town27",
+      "then": [
+        { "say": "d1", "text": "【仮】お触れの紙を見たの。逃げてきた人を泊めてあげて、って書いてあるって聞いたの。" }
+      ]
+    },
+    { "say": "l1", "text": "鐘は二回。一回目で歩いて、二回目でみんな座ったの。" }
+  ]
+}

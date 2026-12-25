@@ -128,15 +128,19 @@ void SEvsColumnText::Construct(const FArguments& InArgs)
 void SEvsColumnText::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-	Refresh();
+	if (Refresh())
+	{
+		// 刻みは、字の大きさを測ったあとに来る。測り直さないと、そのコマだけ全部の字が左上に重なる。
+		SlatePrepass(AllottedGeometry.Scale);
+	}
 }
 
-void SEvsColumnText::Refresh()
+bool SEvsColumnText::Refresh()
 {
 	const FString Now = Text.Get().ToString();
 	if (Now == Shown)
 	{
-		return;
+		return false;
 	}
 	Shown = Now;
 	Rows->ClearChildren();
@@ -150,4 +154,5 @@ void SEvsColumnText::Refresh()
 			EvsColumns::MakeLine(Line, Layout, Font, Color)
 		];
 	}
+	return true;
 }
