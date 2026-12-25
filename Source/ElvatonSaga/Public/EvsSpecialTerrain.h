@@ -19,6 +19,18 @@ struct ELVATONSAGA_API FEvsQuicksandDef
 	UPROPERTY() TArray<FEvsFootingPoint> Polygon;	// 流砂の形（点が 3 つ以上）
 };
 
+// 霧の海の内側の四角（m。X が北・Y が東）。
+USTRUCT()
+struct ELVATONSAGA_API FEvsFogBox
+{
+	GENERATED_BODY()
+
+	UPROPERTY() double MinX = 0.0;
+	UPROPERTY() double MinY = 0.0;
+	UPROPERTY() double MaxX = 0.0;
+	UPROPERTY() double MaxY = 0.0;
+};
+
 USTRUCT()
 struct ELVATONSAGA_API FEvsFogSeaDef
 {
@@ -27,6 +39,10 @@ struct ELVATONSAGA_API FEvsFogSeaDef
 	UPROPERTY() FString World;
 	// 霧の海の内側の四角の半分の大きさ（m。世界の中心から）。これより外の深い海が霧の海。
 	UPROPERTY() double InsideHalfM = 0.0;
+	// 霧の内側を、世界の端でなく陸のまわりに狭める四角（どれかの中なら内側。DEC-441）。空なら上の四角だけ。
+	UPROPERTY() TArray<FEvsFogBox> Boxes;
+	// 立つと霧が晴れる進行の印（DEC-441）。晴れると壁が消え、Boxes の外へも出られる。世界の端（InsideHalfM）は越えられないまま。空なら晴れない。
+	UPROPERTY() FName Until;
 };
 
 USTRUCT()
@@ -73,8 +89,20 @@ namespace EvsSpecialTerrain
 
 	// 霧の海の表（世界の ID が合うもの）。無ければ nullptr。
 	ELVATONSAGA_API const FEvsFogSeaDef* FogSeaFor(const FEvsSpecialTerrainFile& File, const FString& WorldId);
-	// 内側の四角の外か（深い海かどうかは呼ぶ側が確かめる）。
-	ELVATONSAGA_API bool OutsideFogLine(const FEvsFogSeaDef& Fog, const FVector2D& PosM);
-	// 霧に押し戻した位置：内側の四角の縁から、さらに PushInM 内へ。
-	ELVATONSAGA_API FVector2D PushBackFromFog(const FEvsFogSeaDef& Fog, const FVector2D& PosM, double PushInM = 4.0);
+	// 霧が晴れたか（Until の印が立っているか）。
+	ELVATONSAGA_API bool IsFogLifted(const FEvsFogSeaDef& Fog, TFunctionRef<bool(FName)> HasFlag);
+	// 進めない海か（深い海かどうかは呼ぶ側が確かめる）。晴れたあとは、世界の端の外だけ。
+	ELVATONSAGA_API bool OutsideFogLine(const FEvsFogSeaDef& Fog, const FVector2D& PosM, bool bLifted = false);
+	// 押し戻した位置：いちばん近い内側の四角の縁から、さらに PushInM 内へ。
+	ELVATONSAGA_API FVector2D PushBackFromFog(const FEvsFogSeaDef& Fog, const FVector2D& PosM, bool bLifted = false, double PushInM = 4.0);
+
+	// 霧の壁のひと区切り（深い海の所にだけ立てるかは、呼ぶ側が決める）。
+	struct FFogWall
+	{
+		FVector2D AtM = FVector2D::ZeroVector;
+		FVector2D OutDir = FVector2D::ZeroVector;	// 霧の外の向き
+		bool bLight = false;						// 外の空に、霧の奥の光を置く区切りか
+	};
+	// 霧の内側の外まわりの壁。四角どうしが重なる所や、隣り合う境には立てない。
+	ELVATONSAGA_API TArray<FFogWall> FogWalls(const FEvsFogSeaDef& Fog, double SegmentM, int32 LightEverySegments);
 }

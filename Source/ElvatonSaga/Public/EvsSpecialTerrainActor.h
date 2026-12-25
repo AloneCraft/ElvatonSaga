@@ -26,6 +26,9 @@ public:
 
 	int32 GetQuicksandCount() const;
 	int32 GetFogSegmentCount() const;
+	// 霧の壁と奥の光を見せる・隠す（物語で霧が晴れたとき。DEC-441）。
+	void SetFogVisible(bool bVisible);
+	bool IsFogVisible() const;
 
 	static constexpr double FogHeightCm = 6000.0;	// 霧の壁の高さ【仮】
 	static constexpr double FogSegmentM = 64.0;		// 霧の壁の区切りの長さ

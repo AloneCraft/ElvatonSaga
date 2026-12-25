@@ -87,3 +87,17 @@ int32 AEvsSpecialTerrainActor::GetFogSegmentCount() const
 {
 	return Fogs->GetInstanceCount();
 }
+
+void AEvsSpecialTerrainActor::SetFogVisible(bool bVisible)
+{
+	if (IsFogVisible() != bVisible)
+	{
+		Fogs->SetVisibility(bVisible);
+		Lights->SetVisibility(bVisible);
+	}
+}
+
+bool AEvsSpecialTerrainActor::IsFogVisible() const
+{
+	return Fogs->GetVisibleFlag();
+}

@@ -151,6 +151,44 @@ bool FEvsSpecialTerrainRulesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("西の外は霧"), EvsSpecialTerrain::OutsideFogLine(Fog, FVector2D(0.0, -1200.0)));
 		TestTrue(TEXT("押し戻すと、縁から 4m 内へ"), EvsSpecialTerrain::PushBackFromFog(Fog, FVector2D(1100.0, -1200.0)).Equals(FVector2D(996.0, -996.0), 0.01));
 		TestTrue(TEXT("中の点は動かさない"), EvsSpecialTerrain::PushBackFromFog(Fog, FVector2D(10.0, 20.0)).Equals(FVector2D(10.0, 20.0), 0.01));
+		// 壁：1 辺 2000m を 64m で区切ると 32 枚。4 辺で 128 枚、光は 6 枚ごとに 1 つ（1 辺 5 つ）。
+		TArray<EvsSpecialTerrain::FFogWall> Walls = EvsSpecialTerrain::FogWalls(Fog, 64.0, 6);
+		TestEqual(TEXT("四角の 4 辺に壁が立つ"), Walls.Num(), 128);
+		TestEqual(TEXT("光は 1 辺に 5 つ"), Walls.FilterByPredicate([](const EvsSpecialTerrain::FFogWall& W) { return W.bLight; }).Num(), 20);
+		TestTrue(TEXT("最初の壁は北の辺の西の端"), Walls[0].AtM.Equals(FVector2D(1000.0, -968.0), 0.01) && Walls[0].OutDir.Equals(FVector2D(1.0, 0.0), 0.01));
+		TestFalse(TEXT("until が無い霧は晴れない"), EvsSpecialTerrain::IsFogLifted(Fog, [](FName) { return true; }));
+
+		// 陸のまわりの霧（DEC-441）：四角 2 つが隣り合い、間は通れて、外だけ霧。印が立つと世界の端だけが残る。
+		Fog.Until = TEXT("story.test_fog");
+		FEvsFogBox South;
+		South.MinX = -640.0; South.MinY = 0.0; South.MaxX = 0.0; South.MaxY = 640.0;
+		FEvsFogBox North = South;
+		North.MinX = 0.0; North.MaxX = 640.0;
+		Fog.Boxes = { South, North };
+		TestTrue(TEXT("until のある霧は、印で晴れる"), EvsSpecialTerrain::IsFogLifted(Fog, [](FName Flag) { return Flag == FName(TEXT("story.test_fog")); }));
+		TestFalse(TEXT("印が無ければ晴れない"), EvsSpecialTerrain::IsFogLifted(Fog, [](FName) { return false; }));
+		TestFalse(TEXT("四角どうしの境は霧でない"), EvsSpecialTerrain::OutsideFogLine(Fog, FVector2D(0.0, 300.0)));
+		TestTrue(TEXT("西の海は霧"), EvsSpecialTerrain::OutsideFogLine(Fog, FVector2D(300.0, -50.0)));
+		TestFalse(TEXT("晴れると西の海へ出られる"), EvsSpecialTerrain::OutsideFogLine(Fog, FVector2D(300.0, -50.0), true));
+		TestTrue(TEXT("晴れても世界の端は越えられない"), EvsSpecialTerrain::OutsideFogLine(Fog, FVector2D(300.0, -1001.0), true));
+		TestTrue(TEXT("いちばん近い四角へ押し戻す"), EvsSpecialTerrain::PushBackFromFog(Fog, FVector2D(300.0, -50.0)).Equals(FVector2D(300.0, 4.0), 0.01));
+		TestTrue(TEXT("晴れたあとは世界の端から押し戻す"), EvsSpecialTerrain::PushBackFromFog(Fog, FVector2D(300.0, -1100.0), true).Equals(FVector2D(300.0, -996.0), 0.01));
+		Walls = EvsSpecialTerrain::FogWalls(Fog, 64.0, 6);
+		TestEqual(TEXT("外まわり 6 辺だけに壁が立つ（境には立てない）"), Walls.Num(), 60);
+		TestFalse(TEXT("境の上に壁が無い"), Walls.ContainsByPredicate([](const EvsSpecialTerrain::FFogWall& W) { return W.AtM.X == 0.0; }));
+
+		FEvsSpecialTerrainFile File;
+		TArray<FString> Errors;
+		File.FogSeas = { Fog };
+		TestTrue(TEXT("正しい四角と印は通る"), EvsSpecialTerrain::Validate(File, Errors));
+		File.FogSeas[0].Until = TEXT("terrain.fog");
+		TestFalse(TEXT("story. でない印は断る"), EvsSpecialTerrain::Validate(File, Errors));
+		File.FogSeas[0] = Fog;
+		File.FogSeas[0].Boxes[0].MaxX = -700.0;
+		TestFalse(TEXT("逆さの四角は断る"), EvsSpecialTerrain::Validate(File, Errors));
+		File.FogSeas[0] = Fog;
+		File.FogSeas[0].Boxes[0].MinX = -1001.0;
+		TestFalse(TEXT("世界の端からはみ出す四角は断る"), EvsSpecialTerrain::Validate(File, Errors));
 	}
 	return true;
 }
@@ -182,6 +220,23 @@ bool FEvsSpecialTerrainDataTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("W1 に霧の海がある"), Fog))
 	{
 		TestEqual(TEXT("霧の海は世界の端（4032m）から 300m"), Fog->InsideHalfM, 3732.0);
+		TestTrue(TEXT("W1 の霧は晴れない"), Fog->Until.IsNone());
+	}
+	// W2（南と北のある世界）：陸と、北の口から行ける洞窟は霧の内側。輪の島々と西の外海は、沖の霧が晴れるまで外側（DEC-441）。
+	const FEvsFogSeaDef* Wide = EvsSpecialTerrain::FogSeaFor(Terrain, TEXT("W2"));
+	if (TestNotNull(TEXT("W2 に霧の海がある"), Wide))
+	{
+		TestEqual(TEXT("晴れる印"), Wide->Until, FName(TEXT("story.ch09_sea_fog")));
+		for (const FVector2D& Inside : { FVector2D(-750.0, 3913.0), FVector2D(-6128.0, 1831.0), FVector2D(772.0, 3520.0), FVector2D(775.0, 4860.0), FVector2D(2072.0, 6194.0),
+			FVector2D(-4.0, -3146.0), FVector2D(-2500.0, -3036.0), FVector2D(6595.0, -2603.0) })
+		{
+			TestFalse(FString::Printf(TEXT("(%.0f, %.0f) は霧の内側"), Inside.X, Inside.Y), EvsSpecialTerrain::OutsideFogLine(*Wide, Inside));
+		}
+		for (const FVector2D& Outside : { FVector2D(4500.0, -5100.0), FVector2D(-3000.0, -6000.0), FVector2D(-6000.0, -1200.0) })
+		{
+			TestTrue(FString::Printf(TEXT("(%.0f, %.0f) は、晴れるまで霧の外"), Outside.X, Outside.Y), EvsSpecialTerrain::OutsideFogLine(*Wide, Outside));
+			TestFalse(FString::Printf(TEXT("(%.0f, %.0f) へは、晴れると出られる"), Outside.X, Outside.Y), EvsSpecialTerrain::OutsideFogLine(*Wide, Outside, true));
+		}
 	}
 	TestTrue(TEXT("ラゴンの神殿の溶岩が 2 マス"), Data.DungeonLava.FindRef(TEXT("ragon_temple")).Num() == 2);
 	TestTrue(TEXT("セレンの洞窟の地底湖が 3 マス"), Data.DungeonLake.FindRef(TEXT("selen_cave")).Num() == 3);

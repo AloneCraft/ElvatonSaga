@@ -404,29 +404,19 @@ void AEvsGameMode::SpawnSpecialTerrain()
 	// 霧の壁：霧の海の線の上の、深い海の所だけに立てる（陸が世界の端まで来ている所には立てない）。
 	if (const FEvsFogSeaDef* Fog = EvsSpecialTerrain::FogSeaFor(Terrain, TerrainWorldId); Fog && Ground && Ground->HasTerrain())
 	{
-		const double Step = AEvsSpecialTerrainActor::FogSegmentM;
-		const double Half = Fog->InsideHalfM;
-		const int32 Count = FMath::CeilToInt32(Half * 2.0 / Step);
-		for (int32 Side = 0; Side < 4; ++Side)
+		for (const EvsSpecialTerrain::FFogWall& Wall : EvsSpecialTerrain::FogWalls(*Fog, AEvsSpecialTerrainActor::FogSegmentM, AEvsSpecialTerrainActor::FogLightEverySegments))
 		{
-			for (int32 I = 0; I < Count; ++I)
+			if (!Ground->IsDeepWaterAt(Wall.AtM.X * 100.0, Wall.AtM.Y * 100.0))
 			{
-				const double T = -Half + (I + 0.5) * Step;
-				// 0 北・1 南（東西に伸びる）・2 東・3 西（南北に伸びる）
-				const FVector2D At = Side == 0 ? FVector2D(Half, T) : Side == 1 ? FVector2D(-Half, T) : Side == 2 ? FVector2D(T, Half) : FVector2D(T, -Half);
-				if (Ground->IsDeepWaterAt(At.X * 100.0, At.Y * 100.0))
+				continue;
+			}
+			if (AEvsSpecialTerrainActor* A = GetActor())
+			{
+				const double SeaCm = GroundZ(Wall.AtM.X * 100.0, Wall.AtM.Y * 100.0);
+				A->AddFogSegment(Wall.AtM, Wall.OutDir.X == 0.0, AEvsSpecialTerrainActor::FogSegmentM, SeaCm);
+				if (Wall.bLight)	// 霧の奥の光：何区切りかごとに、霧の線の外の空に光の玉を置く。
 				{
-					if (AEvsSpecialTerrainActor* A = GetActor())
-					{
-						A->AddFogSegment(At, Side >= 2, Step, GroundZ(At.X * 100.0, At.Y * 100.0));
-						// 霧の奥の光：何区切りかごとに、霧の線の外の空に光の玉を置く。
-						if (I % AEvsSpecialTerrainActor::FogLightEverySegments == AEvsSpecialTerrainActor::FogLightEverySegments / 2)
-						{
-							const double Out = AEvsSpecialTerrainActor::FogLightOutsideM;
-							const FVector2D Beyond = At + (Side == 0 ? FVector2D(Out, 0.0) : Side == 1 ? FVector2D(-Out, 0.0) : Side == 2 ? FVector2D(0.0, Out) : FVector2D(0.0, -Out));
-							A->AddFogLight(Beyond, GroundZ(At.X * 100.0, At.Y * 100.0));
-						}
-					}
+					A->AddFogLight(Wall.AtM + Wall.OutDir * AEvsSpecialTerrainActor::FogLightOutsideM, SeaCm);
 				}
 			}
 		}
@@ -549,17 +539,23 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 		}
 		UE_LOG(LogEvsGame, Warning, TEXT("流砂 %s の運ばれる先の町 %s が、この世界にありません"), *Sand->Id.ToString(), *Sand->Town);
 	}
-	// 霧の海：世界の端の深い海は、霧で先へ進めない（押し戻す）。
+	// 霧の海：霧の線の外の深い海へは進めない（押し戻す）。物語で霧が晴れると、壁が消え、世界の端だけが残る（DEC-441）。
 	if (const FEvsFogSeaDef* Fog = EvsSpecialTerrain::FogSeaFor(Terrain, TerrainWorldId))
 	{
-		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
-		if (EvsSpecialTerrain::OutsideFogLine(*Fog, HeroM) && Ground && Ground->IsDeepWaterAt(Feet.X, Feet.Y))
+		const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+		const bool bLifted = EvsSpecialTerrain::IsFogLifted(*Fog, [Progress](FName Flag) { return Progress && Progress->HasFlag(Flag); });
+		if (SpecialTerrainActor)
 		{
-			const FVector2D BackM = EvsSpecialTerrain::PushBackFromFog(*Fog, HeroM);
+			SpecialTerrainActor->SetFogVisible(!bLifted);	// 読み込みと「はじめから」でも、印のとおりに戻る
+		}
+		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+		if (EvsSpecialTerrain::OutsideFogLine(*Fog, HeroM, bLifted) && Ground && Ground->IsDeepWaterAt(Feet.X, Feet.Y))
+		{
+			const FVector2D BackM = EvsSpecialTerrain::PushBackFromFog(*Fog, HeroM, bLifted);
 			Hero->SetActorLocation(FVector(BackM.X * 100.0, BackM.Y * 100.0, Hero->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
 			if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
 			{
-				Notice->Post(TEXT("霧が深く、この先へは進めない"));
+				Notice->Post(bLifted ? TEXT("この先は、まだ海図が無い") : TEXT("霧が深く、この先へは進めない"));
 			}
 		}
 	}
