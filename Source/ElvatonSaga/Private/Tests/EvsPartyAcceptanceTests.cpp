@@ -1938,6 +1938,8 @@ bool FEvsOrderAcceptGoBlockedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("1 人が行けないなら、2 人にだけ出す"), Rig.GameMode->SendPersonsTo({ 2, 3, 4 }, Point, Message), 2);
 	TestTrue(TEXT("行ける 2 人は待機と行き先になる"), IsSent(2) && IsSent(4));
 	TestTrue(TEXT("行けない人は、前の号令のまま"), IsLeft(3));
+	FString Reason;
+	TestTrue(TEXT("行けない所は、理由も分かる（ログに出す）"), !Rig.GameMode->CanStandAtGoal(FVector(Second, Point.Z), Point, &Reason) && !Reason.IsEmpty());
 	TestTrue(FString::Printf(TEXT("行く人数と行けない人数が分かる（%s）"), *Message), Message.Contains(TEXT("2 人が")) && Message.Contains(TEXT("1 人は行けない")));
 
 	// 全員が行けない所（列の上）。

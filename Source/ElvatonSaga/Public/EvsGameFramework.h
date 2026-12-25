@@ -920,8 +920,8 @@ public:
 	bool IsLandingFree(const FVector2D& PosM, FString* OutReason = nullptr) const;
 	// 立てる所か。bClearOfMarkers なら人・施設の目印のそばも避ける。FeetZCm があれば、地形の高さの代わりにその高さで体の重なりを調べる（橋・ダンジョンの床）。
 	bool IsPositionOpen(const FVector2D& PosM, bool bClearOfMarkers, const double* FeetZCm, FString* OutReason) const;
-	// 「ここへ行く」の、1 人の行き先（Goal。cm）に立てるか。Point は指した点（坂での高さの差を直すのに使う）。
-	bool CanStandAtGoal(const FVector& Goal, const FVector& Point) const;
+	// 「ここへ行く」の、1 人の行き先（Goal。cm）に立てるか。Point は指した点（坂での高さの差を直すのに使う）。立てないときは、OutReason に理由を入れる。
+	bool CanStandAtGoal(const FVector& Goal, const FVector& Point, FString* OutReason = nullptr) const;
 	// 町ごとの降りる所をログに出す（場面を組み立てた後に 1 回）。
 	void LogLandingSpots() const;
 	// テスト用のミニマップから、任意の町の位置へ風の笛で飛ぶ（m）。

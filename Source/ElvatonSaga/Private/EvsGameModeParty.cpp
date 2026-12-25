@@ -115,8 +115,9 @@ int32 AEvsGameMode::SendPersonsTo(const TArray<int32>& Persons, const FVector& P
 		}
 		const FVector2D At = EvsMouseInput::GoalSpread(FVector2D(Point), Index++);
 		const FVector Goal(At.X, At.Y, Point.Z);
-		if (!CanStandAtGoal(Goal, Point))
+		if (FString Reason; !CanStandAtGoal(Goal, Point, &Reason))
 		{
+			UE_LOG(LogEvsGame, Display, TEXT("ここへ行く：人物 %d は行けない（%s）。行き先 %s・指した点 %s"), PersonId, *Reason, *Goal.ToCompactString(), *Point.ToCompactString());
 			++Blocked;
 			continue;
 		}
@@ -145,10 +146,10 @@ int32 AEvsGameMode::SendPersonsTo(const TArray<int32>& Persons, const FVector& P
 	return Count;
 }
 
-bool AEvsGameMode::CanStandAtGoal(const FVector& Goal, const FVector& Point) const
+bool AEvsGameMode::CanStandAtGoal(const FVector& Goal, const FVector& Point, FString* OutReason) const
 {
 	const FVector2D GoalM = FVector2D(Goal) * 0.01;
-	if (IsPositionOpen(GoalM, false, &Goal.Z, nullptr))
+	if (IsPositionOpen(GoalM, false, &Goal.Z, OutReason))
 	{
 		return true;
 	}
@@ -159,7 +160,7 @@ bool AEvsGameMode::CanStandAtGoal(const FVector& Goal, const FVector& Point) con
 		return false;
 	}
 	const double FeetZ = Point.Z + Ground->GetGroundZ(Goal.X, Goal.Y, Point.Z) - Ground->GetGroundZ(Point.X, Point.Y, Point.Z);
-	return IsPositionOpen(GoalM, false, &FeetZ, nullptr);
+	return IsPositionOpen(GoalM, false, &FeetZ, OutReason);
 }
 
 int32 AEvsGameMode::SendPersonsAgainst(const TArray<int32>& Persons, int32 EnemyUnitId, FString& OutMessage)

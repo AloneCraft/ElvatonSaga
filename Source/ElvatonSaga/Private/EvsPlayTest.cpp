@@ -432,7 +432,12 @@ namespace
 			FVector First = FVector::ZeroVector;
 			for (const double Offset : { 0.0, 25.0, -25.0, 50.0, -50.0, 75.0, -75.0 })
 			{
-				const FVector At = Feet + FRotator(0.0, ControlYaw() + Offset, 0.0).Vector() * DistCm;
+				FVector At = Feet + FRotator(0.0, ControlYaw() + Offset, 0.0).Vector() * DistCm;
+				// 坂では、足元の高さのままだと、矢印が当たる地面が調べた点からずれる。
+				if (const UEvsGroundSubsystem* Ground = WorldSub<UEvsGroundSubsystem>(); Ground && Ground->HasTerrain())
+				{
+					At.Z = Ground->GetGroundZ(At.X, At.Y, Feet.Z);
+				}
 				if (First.IsZero())
 				{
 					First = At;
@@ -466,6 +471,17 @@ namespace
 				}
 			}
 			return First;
+		}
+		// 歩く速さを測り始める。WalkSpeed() は、そこからの平均の速さ（cm/秒）を返す。
+		void StartWalk()
+		{
+			WalkStartedPos = HeroPos();
+			WalkStartedAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		}
+		double WalkSpeed() const
+		{
+			const double Sec = GetWorld() ? GetWorld()->GetTimeSeconds() - WalkStartedAt : 0.0;
+			return Sec > 0.0 ? FVector2D::Distance(WalkStartedPos, HeroPos()) / Sec : 0.0;
 		}
 		// 左ボタンのダブルクリックを 1 コマずつ送る（押す・離す・押す・離す）。終わって 3 コマ待ったら true。
 		// 人物をダブルクリックする。1 回目を押す直前に、矢印を MouseFollowUnit の体へ合わせ直す（人は歩くので、
@@ -1308,10 +1324,12 @@ namespace
 		float BallEnemyHpBefore = 0.f;
 		int32 BallCountBefore = 0;
 		FName SoldItem;		// 店で売った品（DEC-184）
-		double WalkedBeforeLoad = 0.0;
+		double WalkedBeforeLoad = 0.0;	// 記録の後、読み込む前に S で歩けた速さ（cm/秒。ゲームの中の時間で測る）
+		double WalkStartedAt = 0.0;
+		FVector2D WalkStartedPos = FVector2D::ZeroVector;
 		// 古い入力の段（仕様書 15.04、DEC：画面から戻ったとき古い入力で動かない）：段の進み具合と、画面を閉じたときの位置。
 		int32 StaleStage = 0;
-		FVector2D StaleClosedAt = FVector2D::ZeroVector;	// 記録の後、読み込む前に S で 1 秒歩けた距離（cm）
+		FVector2D StaleClosedAt = FVector2D::ZeroVector;
 		int32 SoldPrice = 0;
 		int32 SavedGold = 0;
 		int32 SavedDay = 0;
@@ -3489,12 +3507,13 @@ namespace
 				return FPaths::FileExists(Path) && Screen() == EEvsScreen::Playing && !WorldPaused() && ViewIsLit();
 			} });
 		Steps.Add({ TEXT("記録の後に S で歩いて、記録した位置から離れる"),
-			[this]() { Press(EKeys::S); }, nullptr,
+			[this]() { StartWalk(); Press(EKeys::S); }, nullptr,
 			[this](FString& D)
 			{
-				WalkedBeforeLoad = FVector2D::Distance(SavedPos, HeroPos());
-				D = FString::Printf(TEXT("記録した位置から %.0fcm・カメラの向き %.0f 度・位置 (%.0f, %.0f)cm"), WalkedBeforeLoad, ControlYaw(), HeroPos().X, HeroPos().Y);
-				return WalkedBeforeLoad > 100.0;
+				WalkedBeforeLoad = WalkSpeed();
+				const double Away = FVector2D::Distance(SavedPos, HeroPos());
+				D = FString::Printf(TEXT("記録した位置から %.0fcm・速さ %.0fcm/秒・カメラの向き %.0f 度・位置 (%.0f, %.0f)cm"), Away, WalkedBeforeLoad, ControlYaw(), HeroPos().X, HeroPos().Y);
+				return Away > 100.0;
 			}, 1.0 });
 		Steps.Add({ TEXT("Tab でメニューを開き、← で「設定」へ移る"), [this]() { Release(EKeys::S); Tap(EKeys::Tab); },
 			[this](double Elapsed)
@@ -3579,13 +3598,15 @@ namespace
 				return Dist < 100.0 && Gold() == SavedGold && ItemCount(Potion) == SavedPotions && ViewIsLit() && Screen() == EEvsScreen::Playing && !WorldPaused();
 			}, 1.0 });
 		// 記録した位置は保管所の箱のそばで、S の向きは箱に少し引っかかることがある（読み込む前も 113cm だった）。
-		// 確かめたいのは「読み込んだ後も、読み込む前と同じように歩ける」こと。読み込む前に同じ場所から同じ向きへ歩けた距離と比べる。
-		Steps.Add({ TEXT("読み込んだ後も、読み込む前に歩けた向き（S）へ同じように歩ける"), [this]() { SavedPos = HeroPos(); Press(EKeys::S); }, nullptr,
+		// 確かめたいのは「読み込んだ後も、読み込む前と同じように歩ける」こと。読み込む前に同じ場所から同じ向きへ歩けた速さと比べる。
+		// 距離で比べると、重いコマで片方だけ長く測ったときに、正しく歩けていても落ちる（2 時間の試験の 31 周目）。
+		Steps.Add({ TEXT("読み込んだ後も、読み込む前に歩けた向き（S）へ同じように歩ける"), [this]() { StartWalk(); Press(EKeys::S); }, nullptr,
 			[this](FString& D)
 			{
-				const double Moved = FVector2D::Distance(SavedPos, HeroPos());
-				D = FString::Printf(TEXT("動いた距離 %.0fcm（読み込む前は %.0fcm）・カメラの向き %.0f 度・位置 (%.0f, %.0f)cm"), Moved, WalkedBeforeLoad, ControlYaw(), HeroPos().X, HeroPos().Y);
-				return Moved > 100.0 && Moved >= WalkedBeforeLoad * 0.7;
+				const double Moved = FVector2D::Distance(WalkStartedPos, HeroPos());
+				const double Speed = WalkSpeed();
+				D = FString::Printf(TEXT("動いた距離 %.0fcm・速さ %.0fcm/秒（読み込む前は %.0fcm/秒）・カメラの向き %.0f 度・位置 (%.0f, %.0f)cm"), Moved, Speed, WalkedBeforeLoad, ControlYaw(), HeroPos().X, HeroPos().Y);
+				return Moved > 100.0 && Speed >= WalkedBeforeLoad * 0.7;
 			}, 1.0 });
 		// 画面から戻ったときに古い入力で動かない（仕様書 15.04）。主人公が少し歩くので、ほかの段の道すじを変えないよう最後に置く。：W を押したまま画面を開き、開いている間に W を離してから閉じる。
 		// 閉じた後に主人公が歩き続けていれば、離したことが届かず押したままになっている。
