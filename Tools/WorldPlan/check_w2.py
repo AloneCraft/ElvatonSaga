@@ -136,13 +136,14 @@ for d in DG['dungeons']:
         ok(len(reach()) == sum(ch != '#' for r in rows for ch in r), f'{d["key"]} に届かないマスがある')
         door = {(g['col'], g['row']) for g in d['gimmicks'] if g['kind'] == 'door'}; sw = {(g['col'], g['row']) for g in d['gimmicks'] if g['kind'] == 'switch'}
         ok(all(cell(*p) == '+' for p in door) and all(cell(*p) in '.+' for p in sw), f'{d["key"]} の仕掛けのマス')
-        if door: ok(sw <= reach(door) and not set(ex) & reach(door), f'{d["key"]} の扉とスイッチの関係')
+        n = next((n for n in north['dungeons'] if n['key'] == d['key']), None)      # 無ければ、W1 から写した坑道（DEC-454）。扉は横道だけなので、出口は開いたまま
+        if door: ok(sw <= reach(door) and not (n and set(ex) & reach(door)), f'{d["key"]} の扉とスイッチの関係')
         for x in d['chests'] + d['enemyGroups']:
             c = (int((x['center']['y'] - o['y']) // l['cellM']), int((o['x'] - x['center']['x']) // l['cellM'])); ok(cell(*c) == '.' and c not in sw, f'{d["key"]} の {x["id"]} が部屋の床でない')
         ok(all(cls(x, y) not in (SEA, LAKE) for x in range(int(b[0]) + 4, int(b[1]), 8) for y in range(int(b[2]) + 4, int(b[3]), 8)), f'{d["key"]} が水にかかる')
-        n = next(n for n in north['dungeons'] if n['key'] == d['key']); e = (o['x'] - (en[0][1] + .5) * l['cellM'], o['y'] + (en[0][0] + .5) * l['cellM'])
-        ok(e == (n['entrance']['x'], n['entrance']['y']), f'{d["key"]} の入口 {e}')
-        if d['bHasExitTo']: ok(cls(d['exitToX'], d['exitToY']) in (PLAIN, FOREST, SAND), f'{d["key"]} の出口の先が歩けない')
+        e = (o['x'] - (en[0][1] + .5) * l['cellM'], o['y'] + (en[0][0] + .5) * l['cellM'])
+        ok(not n or e == (n['entrance']['x'], n['entrance']['y']), f'{d["key"]} の入口 {e}')
+        if n and d['bHasExitTo']: ok(cls(d['exitToX'], d['exitToY']) in (PLAIN, FOREST, SAND), f'{d["key"]} の出口の先が歩けない')
         if d.get('bExitTwoWay'):            # 両口（DEC-437）：入ったときに立つマスと、外の口の位置
             c, r = ex[0]; near = [(c + a, r + b_) for a, b_ in ((0, 1), (0, -1), (1, 0), (-1, 0)) if cell(c + a, r + b_) in ('.', '+')]
             ok(d['bHasExitTo'] and near and near[0] not in door | sw and not (b[0] <= d['exitToX'] <= b[1] and b[2] <= d['exitToY'] <= b[3]), f'{d["key"]} の両口')

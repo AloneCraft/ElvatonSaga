@@ -4176,8 +4176,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/07_城・要塞/概要.md",
-      "sha256": "de2d4bd7ab74d6ad595c6338b327b204687aa0942af2df0d0fbc6dd8e305822d",
-      "size_bytes": 11835
+      "sha256": "b7df8e8ad508b59eb13f99f67757377b561c33bbc943d0703de704cd7b37786b",
+      "size_bytes": 11862
     },
     {
       "spec_id": "EVS-SPEC-000115",
@@ -4271,8 +4271,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/07_城・要塞/03_周辺地形との接続.md",
-      "sha256": "246ab1513f1627b2967f116ef868cdb584ede8a7cfe60c4808154df1040ae4bb",
-      "size_bytes": 5790
+      "sha256": "0bc9386a0d3323e18de327be1c9d58c380659ebc73b8fe3ce26043fe7192a0c4",
+      "size_bytes": 5789
     },
     {
       "spec_id": "EVS-SPEC-000118",

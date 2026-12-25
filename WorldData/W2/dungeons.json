@@ -1984,8 +1984,8 @@
         "height": 17,
         "cellM": 8,
         "originM": {
-          "x": -776,
-          "y": 4390
+          "x": -993,
+          "y": 4048
         },
         "seed": 88339,
         "generatorVersion": 1,
@@ -2013,8 +2013,8 @@
         {
           "id": "CHS-001600",
           "center": {
-            "x": -884,
-            "y": 4506
+            "x": -1101,
+            "y": 4164
           },
           "items": [
             {
@@ -2026,8 +2026,8 @@
         {
           "id": "CHS-001601",
           "center": {
-            "x": -860,
-            "y": 4442
+            "x": -1077,
+            "y": 4100
           },
           "items": [
             {
@@ -2666,6 +2666,538 @@
       "bHasExitTo": true,
       "exitToX": -6020,
       "exitToY": 6292
+    },
+    {
+      "id": "DGN-002021",
+      "key": "ice_tunnel",
+      "name": "氷の坑道",
+      "kind": "cave",
+      "tier": 3,
+      "layout": {
+        "id": "ice_tunnel",
+        "width": 17,
+        "height": 17,
+        "cellM": 8,
+        "originM": {
+          "x": -1214,
+          "y": 2810
+        },
+        "seed": 59992,
+        "generatorVersion": 1,
+        "rows": [
+          "#################",
+          "#...#...#...#####",
+          "#.X.+...+...+++##",
+          "#...#...#...##+##",
+          "##########+###+##",
+          "##########+###+##",
+          "##########+###+##",
+          "##########+###+##",
+          "##########+###+##",
+          "#########...##+##",
+          "#########...+++##",
+          "#########...#####",
+          "##########+######",
+          "#####...#...#####",
+          "#####...+...#####",
+          "#####...#...#####",
+          "##########E######"
+        ]
+      },
+      "chests": [
+        {
+          "id": "CHS-002022",
+          "center": {
+            "x": -1322,
+            "y": 2854
+          },
+          "items": [
+            {
+              "item": "key_ice_doll",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "id": "CHS-002023",
+          "center": {
+            "x": -1290,
+            "y": 2886
+          },
+          "items": [
+            {
+              "item": "potion",
+              "count": 3
+            }
+          ]
+        },
+        {
+          "id": "CHS-002024",
+          "center": {
+            "x": -1242,
+            "y": 2830
+          },
+          "items": [
+            {
+              "item": "ball_boa",
+              "count": 2
+            }
+          ]
+        }
+      ],
+      "enemyGroups": [
+        {
+          "id": "ENM-002025",
+          "unitType": "mon_042",
+          "count": 4,
+          "center": {
+            "x": -1330,
+            "y": 2862
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002026",
+          "unitType": "mon_026",
+          "count": 3,
+          "center": {
+            "x": -1298,
+            "y": 2894
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002027",
+          "unitType": "mon_065",
+          "count": 3,
+          "center": {
+            "x": -1234,
+            "y": 2862
+          },
+          "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 14,
+          "row": 8,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 10,
+          "row": 2,
+          "target": "door1",
+          "item": ""
+        },
+        {
+          "id": "bridge1",
+          "kind": "lock",
+          "col": 10,
+          "row": 6,
+          "target": "",
+          "item": "key_ice_doll"
+        }
+      ],
+      "bHasExitTo": true,
+      "exitToX": -1655,
+      "exitToY": 2761,
+      "bExitTwoWay": true
+    },
+    {
+      "id": "DGN-002028",
+      "key": "elda_tunnel",
+      "name": "エルダの坑道",
+      "kind": "cave",
+      "tier": 4,
+      "layout": {
+        "id": "elda_tunnel",
+        "width": 17,
+        "height": 17,
+        "cellM": 8,
+        "originM": {
+          "x": -2562,
+          "y": 5516
+        },
+        "seed": 59992,
+        "generatorVersion": 1,
+        "rows": [
+          "#################",
+          "#...#############",
+          "#.X.#############",
+          "#...#############",
+          "##+##############",
+          "##+##...#####...#",
+          "##+++...+++++...#",
+          "#####...##+##...#",
+          "##########+######",
+          "#########...#####",
+          "#########...#####",
+          "#########...#####",
+          "##########+######",
+          "#########...#####",
+          "#########...#####",
+          "#########...#####",
+          "##########E######"
+        ]
+      },
+      "chests": [
+        {
+          "id": "CHS-002029",
+          "center": {
+            "x": -2606,
+            "y": 5640
+          },
+          "items": [
+            {
+              "item": "potion",
+              "count": 4
+            }
+          ]
+        },
+        {
+          "id": "CHS-002030",
+          "center": {
+            "x": -2622,
+            "y": 5640
+          },
+          "items": [
+            {
+              "item": "ball_boa",
+              "count": 2
+            }
+          ]
+        },
+        {
+          "id": "CHS-002031",
+          "center": {
+            "x": -2606,
+            "y": 5560
+          },
+          "items": [
+            {
+              "item": "antidote",
+              "count": 3
+            }
+          ]
+        }
+      ],
+      "enemyGroups": [
+        {
+          "id": "ENM-002032",
+          "unitType": "mon_031",
+          "count": 4,
+          "center": {
+            "x": -2646,
+            "y": 5600
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002033",
+          "unitType": "mon_047",
+          "count": 4,
+          "center": {
+            "x": -2614,
+            "y": 5568
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002034",
+          "unitType": "mon_065",
+          "count": 4,
+          "center": {
+            "x": -2614,
+            "y": 5632
+          },
+          "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 12,
+          "row": 6,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 9,
+          "row": 13,
+          "target": "door1",
+          "item": ""
+        }
+      ],
+      "bHasExitTo": true,
+      "exitToX": -2659,
+      "exitToY": 5005,
+      "bExitTwoWay": true
+    },
+    {
+      "id": "DGN-002035",
+      "key": "agura_tunnel",
+      "name": "アグーラの坑道",
+      "kind": "cave",
+      "tier": 5,
+      "layout": {
+        "id": "agura_tunnel",
+        "width": 17,
+        "height": 17,
+        "cellM": 8,
+        "originM": {
+          "x": -3614,
+          "y": 5022
+        },
+        "seed": 59992,
+        "generatorVersion": 1,
+        "rows": [
+          "#################",
+          "#...#####...#####",
+          "#.X.+++++...#####",
+          "#...##+##...#####",
+          "######+##########",
+          "#####...#########",
+          "#####...#########",
+          "#####...#########",
+          "######+##########",
+          "#####...#####...#",
+          "#####...+++++...#",
+          "#####...#####...#",
+          "######+##########",
+          "#####...#########",
+          "#####...#########",
+          "#####...#########",
+          "######E##########"
+        ]
+      },
+      "chests": [
+        {
+          "id": "CHS-002036",
+          "center": {
+            "x": -3626,
+            "y": 5114
+          },
+          "items": [
+            {
+              "item": "tool_kagi",
+              "count": 1
+            }
+          ]
+        },
+        {
+          "id": "CHS-002037",
+          "center": {
+            "x": -3690,
+            "y": 5146
+          },
+          "items": [
+            {
+              "item": "potion",
+              "count": 4
+            }
+          ]
+        },
+        {
+          "id": "CHS-002038",
+          "center": {
+            "x": -3706,
+            "y": 5146
+          },
+          "items": [
+            {
+              "item": "ball_kemuri",
+              "count": 3
+            }
+          ]
+        }
+      ],
+      "enemyGroups": [
+        {
+          "id": "ENM-002039",
+          "unitType": "mon_020",
+          "count": 4,
+          "center": {
+            "x": -3666,
+            "y": 5074
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002040",
+          "unitType": "mon_049",
+          "count": 4,
+          "center": {
+            "x": -3634,
+            "y": 5106
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002041",
+          "unitType": "mon_082",
+          "count": 4,
+          "center": {
+            "x": -3698,
+            "y": 5138
+          },
+          "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "lock1",
+          "kind": "lock",
+          "col": 8,
+          "row": 10,
+          "target": "",
+          "item": "tool_kagi"
+        }
+      ],
+      "bHasExitTo": true,
+      "exitToX": -3317,
+      "exitToY": 4499,
+      "bExitTwoWay": true
+    },
+    {
+      "id": "DGN-002042",
+      "key": "aranas_tunnel",
+      "name": "アラナスの坑道",
+      "kind": "cave",
+      "tier": 5,
+      "layout": {
+        "id": "aranas_tunnel",
+        "width": 17,
+        "height": 17,
+        "cellM": 8,
+        "originM": {
+          "x": -696,
+          "y": 878
+        },
+        "seed": 59992,
+        "generatorVersion": 1,
+        "rows": [
+          "#################",
+          "#####...#########",
+          "#####.X.#########",
+          "#####...#########",
+          "######+##########",
+          "#...##+##...#####",
+          "#...+++++...#####",
+          "#...#####...#####",
+          "##########+######",
+          "#########...#####",
+          "#########...#####",
+          "#########...#####",
+          "##########+######",
+          "#...#####...#####",
+          "#...+++++...#####",
+          "#...#####...#####",
+          "##########E######"
+        ]
+      },
+      "chests": [
+        {
+          "id": "CHS-002043",
+          "center": {
+            "x": -804,
+            "y": 890
+          },
+          "items": [
+            {
+              "item": "potion",
+              "count": 4
+            }
+          ]
+        },
+        {
+          "id": "CHS-002044",
+          "center": {
+            "x": -820,
+            "y": 890
+          },
+          "items": [
+            {
+              "item": "ball_boa",
+              "count": 2
+            }
+          ]
+        },
+        {
+          "id": "CHS-002045",
+          "center": {
+            "x": -740,
+            "y": 954
+          },
+          "items": [
+            {
+              "item": "antidote",
+              "count": 3
+            }
+          ]
+        }
+      ],
+      "enemyGroups": [
+        {
+          "id": "ENM-002046",
+          "unitType": "mon_020",
+          "count": 4,
+          "center": {
+            "x": -780,
+            "y": 962
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002047",
+          "unitType": "mon_082",
+          "count": 4,
+          "center": {
+            "x": -748,
+            "y": 898
+          },
+          "spreadM": 6
+        },
+        {
+          "id": "ENM-002048",
+          "unitType": "mon_060",
+          "count": 4,
+          "center": {
+            "x": -812,
+            "y": 898
+          },
+          "spreadM": 6
+        }
+      ],
+      "gimmicks": [
+        {
+          "id": "door1",
+          "kind": "door",
+          "col": 8,
+          "row": 14,
+          "target": "",
+          "item": ""
+        },
+        {
+          "id": "switch1",
+          "kind": "switch",
+          "col": 1,
+          "row": 6,
+          "target": "door1",
+          "item": ""
+        }
+      ],
+      "bHasExitTo": true,
+      "exitToX": -827,
+      "exitToY": 601,
+      "bExitTwoWay": true
     },
     {
       "id": "DGN-001919",
