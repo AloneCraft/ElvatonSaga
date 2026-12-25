@@ -182,7 +182,7 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 		const FTownRef& World = WorldTowns[Found];
 		MatchedWorldIds.Add(World.Id);
 
-		// 出す施設の並び。宿は扉の外へ、残りは広場の中心のまわりに等間隔で置く。
+		// 出す施設の並び。宿（AtDoors の町では店と保管所も）は扉の外へ、残りは広場の中心のまわりに等間隔で置く。
 		TArray<FEvsServiceDef> Made;
 		auto Has = [&Town](const TCHAR* Facility) { return Town.Facilities.Contains(Facility); };
 		if (Has(TEXT("Inn")))
@@ -239,18 +239,44 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 			Result.NotBuiltFacilities += IsNotBuilt(Facility) ? 1 : 0;
 		}
 
+		// 建物の扉の外へ置く施設なら、その扉。無ければ nullptr（広場のまわりに置く）。
+		const int32 ItemAt = Town.Facilities.IndexOfByKey(FString(TEXT("ItemShop")));
+		const int32 WeaponAt = Town.Facilities.IndexOfByKey(FString(TEXT("WeaponShop")));
+		auto DoorOf = [&Town, &World, ItemAt, WeaponAt](const FEvsServiceDef& Def) -> const FVector2D*
+		{
+			auto At = [](const TArray<FVector2D>& Doors, int32 Index) { return Doors.IsValidIndex(Index) ? &Doors[Index] : nullptr; };
+			if (Def.Kind == EEvsServiceKind::Inn)
+			{
+				return At(World.InnDoorsM, 0);
+			}
+			if (!Town.AtDoors)
+			{
+				return nullptr;
+			}
+			const FString Id = Def.Id.ToString();
+			if (Id.EndsWith(TEXT("_item")))
+			{
+				return At(World.ShopDoorsM, WeaponAt != INDEX_NONE && WeaponAt < ItemAt ? 1 : 0);
+			}
+			if (Id.EndsWith(TEXT("_weapon")))
+			{
+				return At(World.ShopDoorsM, ItemAt != INDEX_NONE && ItemAt < WeaponAt ? 1 : 0);
+			}
+			return Def.Kind == EEvsServiceKind::SoulVault ? At(World.HallDoorsM, 0) : nullptr;
+		};
+
 		constexpr double RingRadiusM = 10.0;
 		int32 RingIndex = 0;
 		int32 RingCount = 0;
 		for (const FEvsServiceDef& Def : Made)
 		{
-			RingCount += (Def.Kind == EEvsServiceKind::Inn && World.InnDoorsM.Num() > 0) ? 0 : 1;
+			RingCount += DoorOf(Def) ? 0 : 1;
 		}
 		for (FEvsServiceDef& Def : Made)
 		{
-			if (Def.Kind == EEvsServiceKind::Inn && World.InnDoorsM.Num() > 0)
+			if (const FVector2D* Door = DoorOf(Def))
 			{
-				Def.Location = World.InnDoorsM[0] - World.PlazaM;
+				Def.Location = *Door - World.PlazaM;
 			}
 			else
 			{

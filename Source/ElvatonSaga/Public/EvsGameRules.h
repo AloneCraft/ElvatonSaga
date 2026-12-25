@@ -1292,6 +1292,8 @@ namespace EvsChestSource
 // ラゴンの影を封印の間に出すかどうか（手引き 01 の手順 4。DEC-365）。
 namespace EvsSeal
 {
+	// 影を封じると立つ印。祈りを終えたときにゲームが立てる。台本の条件にも使える（アルデラの人の台詞。DEC-455）。
+	inline FName SealedFlag() { return FName(TEXT("story.ragon_sealed")); }
 	// 神殿の中にいて、第 8 章を終えていて、まだ封じていないとき真。第 8 章の手順は 3 つ（GameData/chapters.json）。
 	// ChapterStep は 0 から数えるので、3 で章を終えた。「最後の手順に来た」だけでは真にしない（EvsChapter::AtLeast は使わない）。
 	ELVATONSAGA_API bool ShouldShowShadows(FName ChapterId, int32 ChapterStep, bool bSealed, bool bHeroInTemple);

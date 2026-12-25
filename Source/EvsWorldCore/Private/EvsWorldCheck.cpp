@@ -13,7 +13,6 @@ namespace EvsWorldCheckImpl
 	// ---------------- 定数（03_生成規則.md の定数表） ----------------
 	constexpr double PadFlatnessMaxM = 0.05;		// 段の中の高さのばらつきの上限（CHK-05）
 	constexpr double SiteMeanSlopeMax = 0.15;		// 町の立地：平均勾配の上限
-	constexpr double SiteCutFillMaxM = 12.0;		// 町の立地：切土・盛土の上限
 	constexpr double SiteRiverMarginM = 20.0;		// 川との余裕
 	constexpr double SiteTownGapM = 100.0;			// 町どうしの余裕
 	constexpr double SiteBlendM = 40.0;				// 保護範囲との判定に足す幅
@@ -479,10 +478,11 @@ namespace EvsWorldCheckImpl
 				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
 					FString::Printf(TEXT("町「%s」の土地の平均勾配が %.1f%% で、上限 %.0f%% を超えています"), *Town.Name, Fitted.MeanSlope * 100.0, SiteMeanSlopeMax * 100.0), &C);
 			}
-			if (Fitted.MaxCutFillM > SiteCutFillMaxM)
+			const double CutFillLimitM = EvsWorldGen::SiteCutFillLimitM(Fitted.TerraceCount);
+			if (Fitted.MaxCutFillM > CutFillLimitM)
 			{
 				AddIssue(Out, TEXT("CHK-03"), EEvsCheckSeverity::Error, Town.Id, {},
-					FString::Printf(TEXT("町「%s」を基準面にならすと、切土・盛土が最大 %.1fm になり、上限 %.0fm を超えています"), *Town.Name, Fitted.MaxCutFillM, SiteCutFillMaxM), &C);
+					FString::Printf(TEXT("町「%s」を基準面にならすと、切土・盛土が最大 %.1fm になり、上限 %.0fm を超えています"), *Town.Name, Fitted.MaxCutFillM, CutFillLimitM), &C);
 			}
 
 			// 町の地面（ならした面の高さ）は、海・湖の水面より上にある（湖の底は平らで、傾きと高低差の検査を通ってしまうため。DEC-300）。

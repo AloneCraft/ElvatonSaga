@@ -161,13 +161,19 @@ namespace
 			Anchor.PlazaM = Plaza ? Plaza->CenterM : Town.Center;
 			Anchor.HeightM = Terrain.HeightM(Anchor.PlazaM.X, Anchor.PlazaM.Y);
 			Anchor.RadiusM = Town.RadiusM;
+			if (Town.Terraces >= 2)
+			{
+				// 段々の町は広場がいちばん上の段にある。ゲームは広場を中心とする円で「町の中」を決めるので、下の段まで入るように広げる（DEC-455）。
+				Anchor.RadiusM += FVector2D::Distance(Anchor.PlazaM, Town.Center);
+			}
 			Anchor.Group = GroupOf.FindRef(Town.Id);
 			for (const FEvsGenBuilding& B : Plan.Buildings)
 			{
-				if (B.TownId == Town.Id && B.Type == EEvsBuildingType::Inn)
+				if (B.TownId == Town.Id && (B.Type == EEvsBuildingType::Inn || B.Type == EEvsBuildingType::Shop || B.Type == EEvsBuildingType::Hall))
 				{
 					const double Yaw = FMath::DegreesToRadians(B.WorldYawDeg);
-					Anchor.InnDoorsM.Add(B.WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (B.SizeM.X * 0.5 + 1.5));
+					TArray<FVector2D>& Doors = B.Type == EEvsBuildingType::Inn ? Anchor.InnDoorsM : (B.Type == EEvsBuildingType::Shop ? Anchor.ShopDoorsM : Anchor.HallDoorsM);
+					Doors.Add(B.WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (B.SizeM.X * 0.5 + 1.5));
 				}
 				else if (B.TownId == Town.Id && B.Type == EEvsBuildingType::Castle)
 				{

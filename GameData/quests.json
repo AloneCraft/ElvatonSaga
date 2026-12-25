@@ -82,7 +82,7 @@
     {
       "id": "q_lagon_permit",
       "title": "封印の間へのゆるし",
-      "description": "ラゴン王に、どくけしを 3 つ 差し出し、身を きよめる（報告のときに渡す）。",
+      "description": "アルデラの老王に、どくけしを 3 つ 差し出し、身を きよめる（報告のときに渡す）。",
       "kind": "Collect",
       "giver": "lagon_king",
       "targetItem": "antidote",

@@ -755,145 +755,361 @@
     {
       "id": "lagon_01",
       "name": "衛兵",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": 7.5,
-        "y": 0
+        "x": 131,
+        "y": -86.9
       }
     },
     {
       "id": "lagon_02",
       "name": "衛兵",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": 9,
-        "y": 4.3
+        "x": -7.1,
+        "y": -4.7
       }
     },
     {
       "id": "lagon_03",
       "name": "衛兵",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": 3.1,
-        "y": 3.9
+        "x": 97.9,
+        "y": -81.3
       }
     },
     {
       "id": "lagon_04",
       "name": "侍女",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": 1.7,
-        "y": 7.3
+        "x": 0.9,
+        "y": 8
       }
     },
     {
       "id": "lagon_05",
       "name": "神官",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": -2.2,
-        "y": 9.7
+        "x": -14.5,
+        "y": -35.2
       }
     },
     {
       "id": "lagon_06",
       "name": "神官",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": -3.1,
-        "y": 3.9
+        "x": 15.5,
+        "y": 6
       }
     },
     {
       "id": "lagon_07",
       "name": "学者",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": -6.8,
-        "y": 3.3
+        "x": 36.6,
+        "y": -60.1
       }
     },
     {
       "id": "lagon_08",
       "name": "子ども",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": -10,
-        "y": 0
+        "x": 57,
+        "y": -30.5
       }
     },
     {
       "id": "lagon_09",
       "name": "子ども",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": -4.5,
-        "y": -2.2
+        "x": 62.2,
+        "y": -13.2
       }
     },
     {
       "id": "lagon_10",
       "name": "農夫",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": -4.7,
-        "y": -5.9
+        "x": 15.7,
+        "y": -68.4
       }
     },
     {
       "id": "lagon_11",
       "name": "兵士見習い",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": -2.2,
-        "y": -9.7
+        "x": 70.7,
+        "y": -40.5
       }
     },
     {
       "id": "lagon_12",
       "name": "老婆",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": 1.1,
-        "y": -4.9
+        "x": 70.3,
+        "y": -64.9
       }
     },
     {
       "id": "lagon_13",
       "name": "行商人",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": 4.7,
-        "y": -5.9
+        "x": 106.4,
+        "y": -117.2
       }
     },
     {
       "id": "lagon_14",
       "name": "門番",
-      "nearService": "town60_inn",
+      "town": "TWN-001602",
       "location": {
-        "x": 9,
-        "y": -4.3
+        "x": 122.7,
+        "y": -98.2
       }
     },
     {
-      "id": "hadar_01",
-      "name": "ハダルの老人",
-      "nearService": "town13_inn",
+      "id": "lagon_15",
+      "name": "宿のおかみ",
+      "town": "TWN-001602",
       "location": {
-        "x": 6,
-        "y": -5
+        "x": 118.6,
+        "y": -103.8
+      }
+    },
+    {
+      "id": "lagon_16",
+      "name": "荷運び",
+      "town": "TWN-001602",
+      "location": {
+        "x": 132.9,
+        "y": -80.9
+      }
+    },
+    {
+      "id": "lagon_17",
+      "name": "山道の案内人",
+      "town": "TWN-001602",
+      "location": {
+        "x": 120,
+        "y": -76.4
+      }
+    },
+    {
+      "id": "lagon_18",
+      "name": "石切り",
+      "town": "TWN-001602",
+      "location": {
+        "x": 136.9,
+        "y": -51.6
+      }
+    },
+    {
+      "id": "lagon_19",
+      "name": "武器屋の弟子",
+      "town": "TWN-001602",
+      "location": {
+        "x": 82.5,
+        "y": -97.3
+      }
+    },
+    {
+      "id": "lagon_20",
+      "name": "鍛冶屋",
+      "town": "TWN-001602",
+      "location": {
+        "x": 73.2,
+        "y": -88
+      }
+    },
+    {
+      "id": "lagon_21",
+      "name": "老人",
+      "town": "TWN-001602",
+      "location": {
+        "x": 106.7,
+        "y": -64.2
+      }
+    },
+    {
+      "id": "lagon_22",
+      "name": "子ども",
+      "town": "TWN-001602",
+      "location": {
+        "x": 105.8,
+        "y": -45
+      }
+    },
+    {
+      "id": "lagon_23",
+      "name": "子どもの母親",
+      "town": "TWN-001602",
+      "location": {
+        "x": 116.1,
+        "y": -51.3
+      }
+    },
+    {
+      "id": "lagon_24",
+      "name": "洗濯の娘",
+      "town": "TWN-001602",
+      "location": {
+        "x": 74.5,
+        "y": -110
+      }
+    },
+    {
+      "id": "lagon_25",
+      "name": "道具屋の客",
+      "town": "TWN-001602",
+      "location": {
+        "x": 95,
+        "y": -31
+      }
+    },
+    {
+      "id": "lagon_26",
+      "name": "薬草つみ",
+      "town": "TWN-001602",
+      "location": {
+        "x": 62.6,
+        "y": -75.4
+      }
+    },
+    {
+      "id": "lagon_27",
+      "name": "木こり",
+      "town": "TWN-001602",
+      "location": {
+        "x": 52.6,
+        "y": -89.1
+      }
+    },
+    {
+      "id": "lagon_28",
+      "name": "若者",
+      "town": "TWN-001602",
+      "location": {
+        "x": 103.9,
+        "y": -18.8
+      }
+    },
+    {
+      "id": "lagon_29",
+      "name": "老人",
+      "town": "TWN-001602",
+      "location": {
+        "x": 29.7,
+        "y": -71.2
+      }
+    },
+    {
+      "id": "lagon_30",
+      "name": "先生",
+      "town": "TWN-001602",
+      "location": {
+        "x": 76.7,
+        "y": -5.2
+      }
+    },
+    {
+      "id": "lagon_31",
+      "name": "農夫の妻",
+      "town": "TWN-001602",
+      "location": {
+        "x": 20.5,
+        "y": -71.9
+      }
+    },
+    {
+      "id": "lagon_32",
+      "name": "羊飼い",
+      "town": "TWN-001602",
+      "location": {
+        "x": 91,
+        "y": 17.8
+      }
+    },
+    {
+      "id": "lagon_33",
+      "name": "織り手",
+      "town": "TWN-001602",
+      "location": {
+        "x": 11,
+        "y": -42.7
+      }
+    },
+    {
+      "id": "lagon_34",
+      "name": "パン焼き",
+      "town": "TWN-001602",
+      "location": {
+        "x": 41.6,
+        "y": -0.7
+      }
+    },
+    {
+      "id": "lagon_35",
+      "name": "隠居",
+      "town": "TWN-001602",
+      "location": {
+        "x": 2.1,
+        "y": -54.8
+      }
+    },
+    {
+      "id": "lagon_36",
+      "name": "歌うたい",
+      "town": "TWN-001602",
+      "location": {
+        "x": 13.9,
+        "y": -20
+      }
+    },
+    {
+      "id": "lagon_37",
+      "name": "兵士の妻",
+      "town": "TWN-001602",
+      "location": {
+        "x": 23.9,
+        "y": -6.3
+      }
+    },
+    {
+      "id": "lagon_38",
+      "name": "書記",
+      "town": "TWN-001602",
+      "location": {
+        "x": -0.8,
+        "y": 14.2
+      }
+    },
+    {
+      "id": "lagon_39",
+      "name": "庭師",
+      "town": "TWN-001602",
+      "location": {
+        "x": 16.6,
+        "y": 17.6
       }
     },
     {
       "id": "lagon_king",
-      "name": "ラゴン城の王",
-      "nearService": "town60_inn",
+      "name": "アルデラの老王",
+      "town": "TWN-001602",
       "location": {
-        "x": 0,
-        "y": -9
+        "x": -5.7,
+        "y": 4.1
       }
     },
     {

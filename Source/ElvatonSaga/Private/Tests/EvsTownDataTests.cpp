@@ -88,7 +88,7 @@ bool FEvsTownDataLoadTest::RunTest(const FString& Parameters)
 		return Number;
 	};
 	TestEqual(TEXT("宿は全 28 町"), Count(TEXT("Inn")), 28);
-	TestEqual(TEXT("神殿と魂の保管所は 8 町"), Count(TEXT("SoulVault")), 8);
+	TestEqual(TEXT("神殿と魂の保管所は 9 町（アルデラは館の中。DEC-455）"), Count(TEXT("SoulVault")), 9);
 	TestEqual(TEXT("マジックギルドは 5 町"), Count(TEXT("Guild")), 5);
 	TestEqual(TEXT("雇い場は 3 町"), Count(TEXT("Recruiter")), 3);
 	TestEqual(TEXT("酒場は 7 町"), Count(TEXT("Tavern")), 7);
@@ -326,6 +326,36 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("ほかの施設は、広場の中心から 10m の円に、互いに 4m より離して置く"), bApart);
 	}
+
+	// (7) atDoors の町（アルデラ。DEC-455）：武器屋・道具屋は店の扉の外へ（facilities に書いた順）、保管所は館の扉の外へ置く。扉が無い世界では、広場のまわりに置く。
+	{
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, false);
+		const int32 Index = Data.Towns.Towns.IndexOfByPredicate([](const FEvsTownFacilityDef& T) { return T.Tag == 60; });
+		if (TestTrue(TEXT("アルデラは atDoors"), Index != INDEX_NONE && Data.Towns.Towns[Index].AtDoors))
+		{
+			const FEvsServiceDef* Ring = nullptr;
+			const EvsTownData::FBuildResult NoDoors = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+			Ring = TnsFind(NoDoors.Services, 60, TEXT("weapon"));
+			TestTrue(TEXT("扉が無い世界では、武器屋は広場から 10m の円に置く"), Ring && FMath::IsNearlyEqual(Ring->Location.Size(), 10.0, 0.01));
+			const FVector2D Plaza = World[Index].PlazaM;
+			World[Index].ShopDoorsM = { Plaza + FVector2D(90.0, -80.0), Plaza + FVector2D(80.0, -40.0) };
+			World[Index].HallDoorsM = { Plaza + FVector2D(-8.0, -24.0) };
+			const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+			auto At = [&Result](const TCHAR* Suffix, const FVector2D& Want)
+			{
+				const FEvsServiceDef* Service = TnsFind(Result.Services, 60, Suffix);
+				return Service && Service->Location.Equals(Want, 0.01);
+			};
+			TestTrue(TEXT("武器屋は 1 つ目の店の扉の外"), At(TEXT("weapon"), FVector2D(90.0, -80.0)));
+			TestTrue(TEXT("道具屋は 2 つ目の店の扉の外"), At(TEXT("item"), FVector2D(80.0, -40.0)));
+			TestTrue(TEXT("保管所は館の扉の外"), At(TEXT("vault"), FVector2D(-8.0, -24.0)));
+		}
+		const int32 Morto = Data.Towns.Towns.IndexOfByPredicate([](const FEvsTownFacilityDef& T) { return T.Tag == 27; });
+		World[Morto].ShopDoorsM = { World[Morto].PlazaM + FVector2D(30.0, 0.0) };
+		const EvsTownData::FBuildResult Plain = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+		const FEvsServiceDef* MortoShop = TnsFind(Plain.Services, 27, TEXT("item"));
+		TestTrue(TEXT("atDoors でない町は、店の扉があっても広場のまわりのまま"), MortoShop && FMath::IsNearlyEqual(MortoShop->Location.Size(), 10.0, 0.01));
+	}
 	return true;
 }
 
@@ -372,7 +402,11 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 		{ TEXT("eq_saara_tsurugi"), TEXT("eq_saara_yoroi"), TEXT("eq_saara_kabuto"), TEXT("eq_saara_tate"), TEXT("eq_mahou_manto"), TEXT("eq_mahou_fuudo"), TEXT("eq_mahou_tate"), TEXT("eq_silver_mail") }));
 	TestTrue(TEXT("オケアノスの武器屋はトライデントとウロコのよろい"), TnsStockIs(TnsFind(S, 56, TEXT("weapon")), { TEXT("eq_trident"), TEXT("eq_uroko_yoroi") }));
 	TestTrue(TEXT("サイナス城下に武器屋は置かない（決定）"), TnsFind(S, 30, TEXT("weapon")) == nullptr);
-	TestTrue(TEXT("かたなはオルファンだけ"), TnsSells(S, 9, TEXT("weapon"), TEXT("eq_katana")) && !S.ContainsByPredicate([](const FEvsServiceDef& X) { return !(X.Id == TEXT("town9_weapon")) && X.Items.Contains(FName(TEXT("eq_katana"))); }));
+	TestTrue(TEXT("アルデラの武器屋は終盤の 7 品（DEC-363）"), TnsStockIs(TnsFind(S, 60, TEXT("weapon")),
+		{ TEXT("eq_sword"), TEXT("eq_katana"), TEXT("eq_ruby_tsue"), TEXT("eq_uroko_yoroi"), TEXT("eq_mahou_tate"), TEXT("eq_mahou_fuudo"), TEXT("eq_seinaru_manto") }));
+	TestTrue(TEXT("アルデラの道具屋は 6 品（DEC-363）"), TnsStockIs(TnsFind(S, 60, TEXT("item")),
+		{ TEXT("potion"), TEXT("antidote"), TEXT("ball_adan"), TEXT("ball_kemuri"), TEXT("ball_boa"), TEXT("tool_kagi") }));
+	TestTrue(TEXT("かたなはオルファンとアルデラだけ"), TnsSells(S, 9, TEXT("weapon"), TEXT("eq_katana")) && !S.ContainsByPredicate([](const FEvsServiceDef& X) { return !(X.Id == TEXT("town9_weapon") || X.Id == TEXT("town60_weapon")) && X.Items.Contains(FName(TEXT("eq_katana"))); }));
 	// 値段 0 の品（レオン・ひかり・ゆうしゃ・グラの装備・いかずちのつえ）はどの店にも無い。
 	bool bNoLegend = true;
 	for (const FEvsServiceDef& Service : S)
@@ -397,13 +431,13 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("%s の道具屋は がんやく・どくけし・アダンのみ を売る"), *Name),
 			TnsSells(S, Tag, TEXT("item"), TEXT("potion")) && TnsSells(S, Tag, TEXT("item"), TEXT("antidote")) && TnsSells(S, Tag, TEXT("item"), TEXT("ball_adan")));
 		TestEqual(*FString::Printf(TEXT("%s：カギは札 30 を除く道具屋で売る"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("tool_kagi")), Tag != 30);
-		TestEqual(*FString::Printf(TEXT("%s：かぜのふえは神殿のある町だけ"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("tool_kaze_no_fue")), Town.Facilities.Contains(TEXT("SoulVault")));
+		TestEqual(*FString::Printf(TEXT("%s：かぜのふえは神殿のある町だけ（アルデラを除く。DEC-363）"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("tool_kaze_no_fue")), Town.Facilities.Contains(TEXT("SoulVault")) && Tag != 60);
 		TestEqual(*FString::Printf(TEXT("%s：クコの水は札 21 だけ"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("kuko_water")), Tag == 21);
 		TestEqual(*FString::Printf(TEXT("%s：しおかぜのふえはオケアノスだけ"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("tool_shiokaze_no_fue")), Tag == 56);
-		TestFalse(*FString::Printf(TEXT("%s：けむりだまは売らない"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("ball_kemuri")));
+		TestEqual(*FString::Printf(TEXT("%s：けむりだまはアルデラだけ（DEC-363）"), *Name), TnsSells(S, Tag, TEXT("item"), TEXT("ball_kemuri")), Tag == 60);
 	}
 	const TSet<int32> Seaside = { 25, 14, 18, 56, 44, 48 };
-	const TSet<int32> South = { 45, 39, 54 };
+	const TSet<int32> South = { 45, 39, 54, 60 };
 	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
 	{
 		if (Town.Facilities.Contains(TEXT("ItemShop")))
@@ -412,8 +446,8 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 			TestEqual(*FString::Printf(TEXT("%s：ボアのたねは南の町だけ"), *Town.Name), TnsSells(S, Town.Tag, TEXT("item"), TEXT("ball_boa")), South.Contains(Town.Tag));
 		}
 	}
-	TestTrue(TEXT("道具屋は、道具屋のある町（24 町。アッシュの村とラバン城を足した）の分だけ出る（カリュオンは町のデータに無く、アイスパレス・ヘスカ・ドロス島には道具屋が無い）"),
-		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 24);
+	TestTrue(TEXT("道具屋は、道具屋のある町（25 町。アッシュの村・ラバン城・アルデラを足した）の分だけ出る（カリュオンは町のデータに無く、アイスパレス・ヘスカ・ドロス島には道具屋が無い）"),
+		S.FilterByPredicate([](const FEvsServiceDef& X) { return X.Id.ToString().EndsWith(TEXT("_item")); }).Num() == 25);
 
 	// マジックギルド（5-2・5-3）。
 	for (const int32 Tag : { 3, 8, 6, 54, 23 })
@@ -449,7 +483,7 @@ bool FEvsTownDataStockTest::RunTest(const FString& Parameters)
 	{
 		Vaults += Service.Kind == EEvsServiceKind::SoulVault ? 1 : 0;
 	}
-	TestEqual(TEXT("魂の保管所は 8 つ"), Vaults, 8);
+	TestEqual(TEXT("魂の保管所は 9 つ"), Vaults, 9);
 	TestTrue(TEXT("雇い場は、サイナス城下 8 人・ラムルーン 12 人・シバイ 12 人"),
 		TnsFind(S, 30, TEXT("recruit")) && TnsFind(S, 30, TEXT("recruit"))->People.Num() == 8
 		&& TnsFind(S, 3, TEXT("recruit")) && TnsFind(S, 3, TEXT("recruit"))->People.Num() == 12
@@ -607,9 +641,26 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ラバン城の人々は 26 人（城の建物 22 より少し多い）"), CastlePeople, 26);
 	const FEvsQuestDef* Tribute = Data.Quests.FindByPredicate([](const FEvsQuestDef& Q) { return Q.Id == FName(TEXT("q_raban_tribute")); });
 	TestTrue(TEXT("王の頼み事は、がんやくの献上で、褒美はあかのたま"), Tribute && Tribute->RewardItem == FName(TEXT("key_aka_no_tama")) && Tribute->TargetItem == FName(TEXT("potion")));
-	// ラゴン城の王と人々（DEC-313）：王 1 人と城の人々 14 人は、ラゴン城（札 60）の宿のそばに立ち、話すと台詞がある。店は宿だけ。
+	// アルデラの老王と町の人々（DEC-313・452・455）：40 人が町（TWN-001602）に立つ。台詞は、はじめ・第 8 章のあと・影を封じたあとの 3 段。
+	// 「ラゴン」の名は、影を封じるまで出さない（ネタバレになるため。DEC-361）。「ラゴン城」はどこにも出さない。
 	int32 LagonPeople = 0;
 	bool bLagonKing = false;
+	const FString SealedCond = EvsSeal::SealedFlag().ToString();
+	const FString AfterCond = TEXT("chapter:ch08.4");
+	// 命令の並びを奥まで見て、影を封じたあと以外の台詞に「ラゴン」が出ないこと（どこにも「ラゴン城」が出ないこと）と、出てくる条件を調べる。
+	auto Walk = [&SealedCond](auto&& Self, const TArray<FEvsEventCommand>& Block, bool bSealed, TSet<FString>& Conds) -> bool
+	{
+		bool bOk = true;
+		for (const FEvsEventCommand& C : Block)
+		{
+			Conds.Add(C.Cond);
+			bOk &= !C.Text.Contains(TEXT("ラゴン城")) && (bSealed || !C.Text.Contains(TEXT("ラゴン")));
+			bOk &= Self(Self, C.Then, bSealed || (C.bCase && C.Cond == SealedCond), Conds);
+			bOk &= Self(Self, C.Else, bSealed, Conds);
+			bOk &= Self(Self, C.Cases, bSealed, Conds);
+		}
+		return bOk;
+	};
 	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
 	{
 		const FString Id = Talker.Id.ToString();
@@ -617,16 +668,22 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		TestEqual(Id + TEXT(" はラゴン城（町の札 60）の宿のそばに立つ"), Talker.NearService.ToString(), FString(TEXT("town60_inn")));
+		TestEqual(Id + TEXT(" はアルデラの町に立つ"), Talker.Town, FString(TEXT("TWN-001602")));
 		const FEvsEventDef* Event = Data.FindEvent(Talker.Id, TEXT("talk"));
 		TestTrue(Id + TEXT(" に話すと台詞がある"), Event != nullptr && Event->Do.Num() > 0);
+		if (Event)
+		{
+			TSet<FString> Conds;
+			TestTrue(Id + TEXT(" は、影を封じるまでラゴンの名を出さない"), Walk(Walk, Event->Do, false, Conds));
+			TestTrue(Id + TEXT(" の台詞は、第 8 章のあとと、影を封じたあとで変わる"), Conds.Contains(AfterCond) && Conds.Contains(SealedCond));
+		}
 		if (Id == TEXT("lagon_king")) { bLagonKing = true; } else { ++LagonPeople; }
 	}
-	TestTrue(TEXT("ラゴン城に王がいる"), bLagonKing);
-	TestEqual(TEXT("ラゴン城の人々は 14 人"), LagonPeople, 14);
+	TestTrue(TEXT("アルデラに老王がいる"), bLagonKing);
+	TestEqual(TEXT("アルデラの人々は、老王のほかに 39 人"), LagonPeople, 39);
 	const FEvsQuestDef* Permit = Data.Quests.FindByPredicate([](const FEvsQuestDef& Q) { return Q.Id == FName(TEXT("q_lagon_permit")); });
 	TestTrue(TEXT("王の頼み事は、どくけし 3 つで、褒美は神殿の関門を開ける おうごんのカギ"), Permit && Permit->TargetItem == FName(TEXT("antidote")) && Permit->TargetCount == 3 && Permit->RewardItem == FName(TEXT("key_ougon_no_kagi")));
-	TestTrue(TEXT("ラゴン城には宿だけ（道具屋・武器屋は無い）"), TnsFind(Built.Services, 60, TEXT("inn")) != nullptr && TnsFind(Built.Services, 60, TEXT("item")) == nullptr && TnsFind(Built.Services, 60, TEXT("weapon")) == nullptr);
+	TestTrue(TEXT("アルデラに宿・道具屋・武器屋・保管所がある"), TnsFind(Built.Services, 60, TEXT("inn")) && TnsFind(Built.Services, 60, TEXT("item")) && TnsFind(Built.Services, 60, TEXT("weapon")) && TnsFind(Built.Services, 60, TEXT("vault")));
 	const FEvsServiceDef* Armory = TnsFind(Built.Services, 11, TEXT("weapon"));
 	TestTrue(TEXT("ラバン城に武器屋がある"), Armory && Armory->Kind == EEvsServiceKind::Shop && Armory->Items.Num() == 10);
 	return true;

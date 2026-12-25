@@ -12,7 +12,7 @@ namespace
 	const EAutomationTestFlags ReviewTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter;
 }
 
-// 一覧は手での確認の「未」の 33 件。番号は重ならず、すべて H- で始まる。ラゴン城の位置（H-261）は矢印に使える。
+// 一覧は手での確認の「未」の 33 件。番号は重ならず、すべて H- で始まる。アルデラの位置（H-261）は矢印に使える。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsReviewChecksTableTest, "Evs.Game.Review.Checks.Table", ReviewTestFlags)
 bool FEvsReviewChecksTableTest::RunTest(const FString& Parameters)
 {
@@ -34,12 +34,12 @@ bool FEvsReviewChecksTableTest::RunTest(const FString& Parameters)
 	{
 		if (FString(Item.Id) == TEXT("H-261")) { Castle = &Item; }
 	}
-	TestNotNull(TEXT("H-261（ラゴン城）がある"), Castle);
+	TestNotNull(TEXT("H-261（アルデラ）がある"), Castle);
 	if (Castle)
 	{
-		TestTrue(TEXT("ラゴン城には矢印の場所がある"), Castle->bHasPosition);
-		TestEqual(TEXT("ラゴン城の位置（cm・X）"), Castle->PositionCm.X, -204000.0);
-		TestEqual(TEXT("ラゴン城の位置（cm・Y）"), Castle->PositionCm.Y, 231200.0);
+		TestTrue(TEXT("アルデラには矢印の場所がある"), Castle->bHasPosition);
+		TestEqual(TEXT("アルデラの位置（cm・X）"), Castle->PositionCm.X, -206000.0);
+		TestEqual(TEXT("アルデラの位置（cm・Y）"), Castle->PositionCm.Y, 231200.0);
 	}
 
 	// 札の神官（H-234）はラムルーンの神殿。町の中心（WorldData/W1/towns/TWN-000003.json）と合わせる。

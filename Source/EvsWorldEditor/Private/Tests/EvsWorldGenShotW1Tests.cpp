@@ -356,7 +356,7 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		AddWarning(TEXT("サイナス城下（TWN-000801）が無いので、川の画像を省いた"));
 	}
 
-	// (g) 南東の山の中の段々のラゴン城（DEC-330）。段と壁と坂の道が見えるよう、2 方向の斜め上から。
+	// (g) 南東の山の中の段々の町アルデラ（仕様書の呼び名はラゴン城。DEC-330・455）。段と壁と坂の道が見えるよう、2 方向の斜め上から。
 	if (const FEvsTownDef* Ragon = Doc.FindTown(TEXT("TWN-001602")))
 	{
 		Views.Add(ObliqueView(TEXT("W1_RagonCastle"), TargetCm(Ragon->Center, 0.0), 230.0, 35.0, 135.0, 60.0f));
@@ -364,10 +364,10 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 	}
 	else
 	{
-		AddWarning(TEXT("ラゴン城（TWN-001602）が無いので、段々の城の画像を省いた"));
+		AddWarning(TEXT("アルデラ（TWN-001602）が無いので、段々の城の画像を省いた"));
 	}
 
-	// (h) ミレトからラゴン城へ登る山道（DEC-332）。山の斜面の折り返しが見えるよう、2 方向の斜め上から。
+	// (h) ミレトからアルデラへ登る山道（DEC-332）。山の斜面の折り返しが見えるよう、2 方向の斜め上から。
 	{
 		const FEvsTownDef* Miret = Doc.FindTown(TEXT("TWN-000036"));
 		const FEvsTownDef* RagonTown = Doc.FindTown(TEXT("TWN-001602"));
@@ -379,7 +379,7 @@ bool FEvsWorldGenShotW1Test::RunTest(const FString& Parameters)
 		}
 		else
 		{
-			AddWarning(TEXT("ミレト（TWN-000036）かラゴン城が無いので、山道の画像を省いた"));
+			AddWarning(TEXT("ミレト（TWN-000036）かアルデラが無いので、山道の画像を省いた"));
 		}
 	}
 

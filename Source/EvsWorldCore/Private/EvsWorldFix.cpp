@@ -15,7 +15,6 @@ namespace EvsWorldFixImpl
 	constexpr double BuildingMaxM = 20.0;			// 建物の探索の最大（仕様）
 	constexpr int32 BuildingFullCheckCap = 24;		// 建物：全検査を回す候補の数の上限（04。DEC-170）
 	constexpr double SiteMeanSlopeMax = 0.15;		// EvsWorldCheck.cpp の CHK-03 と同じ値
-	constexpr double SiteCutFillMaxM = 12.0;
 	constexpr double SiteRiverMarginM = 20.0;
 	constexpr double SiteTownGapM = 100.0;
 	constexpr double SiteBlendM = 40.0;
@@ -248,7 +247,7 @@ namespace EvsWorldFixImpl
 				}
 				Probe.Center = C;
 				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
-				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > SiteCutFillMaxM || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
+				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > EvsWorldGen::SiteCutFillLimitM(Pad.TerraceCount) || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
 				{
 					continue;
 				}
@@ -388,7 +387,7 @@ namespace EvsWorldFixImpl
 				}
 				Probe.Center = C;
 				const FEvsGenTownPad Pad = EvsWorldGen::FitTownPad(Ctx.Base(), Probe);
-				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > SiteCutFillMaxM || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
+				if ((Pad.TerraceCount < 2 && Pad.MeanSlope > SiteMeanSlopeMax) || Pad.MaxCutFillM > EvsWorldGen::SiteCutFillLimitM(Pad.TerraceCount) || Pad.MaxTerraceWallM > EvsWorldGen::TerraceWallMaxM)
 				{
 					continue;
 				}

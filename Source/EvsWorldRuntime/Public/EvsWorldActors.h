@@ -62,6 +62,8 @@ struct EVSWORLDRUNTIME_API FEvsTownAnchor
 	UPROPERTY() double RadiusM = 0.0;
 	UPROPERTY() int32 Group = 0;						// 街道でつながった組の番号（同じ番号どうしは行き来できる）
 	UPROPERTY() TArray<FVector2D> InnDoorsM;			// 宿の扉の外（扉の中心から外へ 1.5m）
+	UPROPERTY() TArray<FVector2D> ShopDoorsM;			// 店の扉の外（町のファイルの建物の並び順。DEC-455）
+	UPROPERTY() TArray<FVector2D> HallDoorsM;			// 館の扉の外（同じ。DEC-455）
 	UPROPERTY() TArray<FVector2D> CastleStairFootsM;	// 城の階段の下（城の底面の正面の縁から外へ 1.5m。世界座標 m）。城門の門番が立つ所の目安。城が無い町は空
 	UPROPERTY() TArray<FVector2D> CastleGatesM;		// 城門の中心（階段の上。地面より EvsCastle::StepRiseM × StairSteps 高い。世界座標 m）
 	UPROPERTY() TArray<FVector2D> CastleRampFootsM;		// 城の脇の坂の下（底面の正面の縁の上。坂の中心線。地面の高さ。世界座標 m）。城が無い町は空

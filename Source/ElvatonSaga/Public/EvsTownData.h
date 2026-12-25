@@ -23,6 +23,9 @@ struct ELVATONSAGA_API FEvsTownFacilityDef
 	UPROPERTY() TArray<FName> WeaponShop;	// 武器屋の品
 	UPROPERTY() TArray<FName> GuildShop;	// マジックギルドの売店の品（スレトのつめ・巻物）
 	UPROPERTY() TArray<int32> Recruits;		// 雇い場で雇える人（人物ID）
+	// 真なら、道具屋と武器屋は店の扉の外、保管所は館の扉の外へ置く（アルデラ。DEC-455）。店の扉は、facilities に書いた順に使う。
+	// 偽なら、広場のまわりに置く。扉が足りないとき（作り直す前のレベル）も、広場のまわりに置く。
+	UPROPERTY() bool AtDoors = false;
 };
 
 USTRUCT()
@@ -43,6 +46,8 @@ namespace EvsTownData
 		FString Name;
 		FVector2D PlazaM = FVector2D::ZeroVector;
 		TArray<FVector2D> InnDoorsM;	// 宿の扉の外（あれば、宿はそこへ置く）
+		TArray<FVector2D> ShopDoorsM;	// 店の扉の外（町の建物の並び順。AtDoors の町だけ使う）
+		TArray<FVector2D> HallDoorsM;	// 館の扉の外（同じ）
 	};
 
 	struct FBuildResult

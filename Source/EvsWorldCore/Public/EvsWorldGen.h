@@ -232,6 +232,10 @@ namespace EvsWorldGen
 	inline constexpr double StairLaneHalfWidthM = 4.0;	// 階段の道（登る向きの中央の帯）の半幅。この中は段をつなぐ坂になる。【仮】
 	inline constexpr double TerraceWallBlendM = 1.5;	// 段の境目で、隣の段の高さへ移る幅（急な壁になる）。【仮】
 	inline constexpr double TerraceWallMaxM = 14.0;		// 隣り合う段の高さの差の上限（CHK-03）。【仮】
+	// 町をならすときの切土・盛土の上限（CHK-03 と、町の場所の直しの候補）。段々の町は、段の幅の中の山の傾きをならすので、上限を別に持つ（DEC-452・455）。
+	inline constexpr double SiteCutFillMaxM = 12.0;
+	inline constexpr double SiteCutFillTerracedMaxM = 22.0;	// 【仮】
+	inline constexpr double SiteCutFillLimitM(int32 TerraceCount) { return TerraceCount >= 2 ? SiteCutFillTerracedMaxM : SiteCutFillMaxM; }
 	inline constexpr double TerraceKeepoutM = 3.0;		// 建物を、段の境目と階段の道から離す距離。【仮】
 	// 段の境の石垣（DEC-331）。断面は、下の段の側へ傾いた正面・上の段より高い天端・背面の四角。
 	inline constexpr double TerraceWallSampleStepM = 2.0;	// 境に沿った標本の間隔

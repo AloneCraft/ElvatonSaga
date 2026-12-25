@@ -210,7 +210,13 @@
       "weaponShop": ["eq_tetsu_tsurugi", "eq_hagane_tsurugi", "eq_hagane_yumi", "eq_tetsu_yoroi", "eq_hagane_yoroi", "eq_tetsu_kabuto", "eq_hagane_kabuto", "eq_hagane_tate", "eq_madou_manto", "eq_suisho_tsue"]
     },
     {
-      "tag": 60, "name": "ラゴン城", "innPrice": 50, "facilities": ["Inn"]
+      "tag": 60,
+      "name": "アルデラ",
+      "innPrice": 50,
+      "facilities": ["Inn", "WeaponShop", "ItemShop", "SoulVault"],
+      "atDoors": true,
+      "itemShop": ["potion", "antidote", "ball_adan", "ball_kemuri", "ball_boa", "tool_kagi"],
+      "weaponShop": ["eq_sword", "eq_katana", "eq_ruby_tsue", "eq_uroko_yoroi", "eq_mahou_tate", "eq_mahou_fuudo", "eq_seinaru_manto"]
     }
   ]
 }

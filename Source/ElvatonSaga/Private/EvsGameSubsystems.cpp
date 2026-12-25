@@ -556,6 +556,7 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	{
 		Known.StoryFlags.Add(Def.Flag);	// 山を崩すと立つ印（台本の条件に使える。DEC-442）
 	}
+	Known.StoryFlags.Add(EvsSeal::SealedFlag());	// 影を封じると立つ印（DEC-455）
 	return Known;
 }
 

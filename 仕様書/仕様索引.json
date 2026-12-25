@@ -4176,8 +4176,8 @@
       ],
       "decision_ids": [],
       "path": "04_ワールド/07_城・要塞/概要.md",
-      "sha256": "b7df8e8ad508b59eb13f99f67757377b561c33bbc943d0703de704cd7b37786b",
-      "size_bytes": 11862
+      "sha256": "0f3b07c9022323e8a8394f707f726cb5b7b4c526fd424ce6c44fbaa6c348fbed",
+      "size_bytes": 11785
     },
     {
       "spec_id": "EVS-SPEC-000115",
@@ -39935,8 +39935,8 @@
         "DEC-214"
       ],
       "path": "10_装備・アイテム/04_消耗品/04_品の由来と効き目（説明書の伝承）.md",
-      "sha256": "3a3c554f9380310a42046521c88ad69a9aa473ae71cf72219d001e655097e87b",
-      "size_bytes": 6179
+      "sha256": "e47c1b09e63f8dd0b9bff1e0a72269f4cb5fcf447aa240b028a30c4f8bf10f5e",
+      "size_bytes": 6249
     },
     {
       "spec_id": "EVS-SPEC-001532",
@@ -40245,8 +40245,8 @@
         "DEC-221"
       ],
       "path": "12_経済/02_店舗/04_品ごとに売る店と、占い所・酒場.md",
-      "sha256": "cfa3e1ec005af29c9bf73563e6a300473147a67d323b58969fa2c43573fe551d",
-      "size_bytes": 5077
+      "sha256": "47180491e91cc86a6a5e2c949c432738961c94fa588d8466b0879f5650ea36a1",
+      "size_bytes": 5147
     },
     {
       "spec_id": "EVS-SPEC-001544",
@@ -40265,8 +40265,8 @@
       "related_ids": [],
       "decision_ids": [],
       "path": "12_経済/02_店舗/04_品ごとに売る店と、占い所・酒場/01_ボアのたねは南の町だけ.md",
-      "sha256": "cdf829bd1cd04c08ce450a6870f23b466e651341f3676a3f3e8df39398a9a769",
-      "size_bytes": 1304
+      "sha256": "d02b943cfbde8fb021c69aa59e7d27506a4fcc1ce10be69c84ed55b1ba9b4624",
+      "size_bytes": 1350
     },
     {
       "spec_id": "EVS-SPEC-001545",

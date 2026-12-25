@@ -413,6 +413,8 @@ void AEvsGameMode::ApplyTownFacilities(const AEvsWorldInfo* LevelInfo)
 		Ref.Name = Anchor.Name;
 		Ref.PlazaM = Anchor.PlazaM;
 		Ref.InnDoorsM = Anchor.InnDoorsM;
+		Ref.ShopDoorsM = Anchor.ShopDoorsM;
+		Ref.HallDoorsM = Anchor.HallDoorsM;
 		WorldTowns.Add(Ref);
 	}
 	const EvsTownData::FBuildResult Result = EvsTownData::Build(Master->Get().Towns, WorldTowns, StartTownId, Master->GetLoadedServices());

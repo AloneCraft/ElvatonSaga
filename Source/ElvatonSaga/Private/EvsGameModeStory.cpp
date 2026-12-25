@@ -33,7 +33,7 @@ void AEvsGameMode::UpdateSealRoom()
 	const FVector Leader = Units->GetLeaderLocation();
 	const int32 DungeonIndex = EvsTravel::FindDungeonAt(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), TravelDungeons);
 	const bool bHeroInTemple = bSealRoomKnown && TravelDungeons.IsValidIndex(DungeonIndex) && TravelDungeons[DungeonIndex].Id == SealDungeonId;
-	const bool bShow = EvsSeal::ShouldShowShadows(Progress->ChapterId, Progress->ChapterStep, Progress->HasFlag(TEXT("story.ragon_sealed")), bHeroInTemple);
+	const bool bShow = EvsSeal::ShouldShowShadows(Progress->ChapterId, Progress->ChapterStep, Progress->HasFlag(EvsSeal::SealedFlag()), bHeroInTemple);
 
 	if (!bShow)
 	{
@@ -242,7 +242,7 @@ void AEvsGameMode::FinishSealPrayer()
 	SealShadowUnits.Reset();
 	if (Progress)
 	{
-		Progress->SetFlag(TEXT("story.ragon_sealed"));
+		Progress->SetFlag(EvsSeal::SealedFlag());
 	}
 	bSealPraying = false;
 	bSealScenePending = true;
