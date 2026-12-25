@@ -146,6 +146,8 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 		OutMessage = FString::Printf(TEXT("%s：%s を 1 まい もらった"), *Def->Name, Charm ? *Charm->Name : *Given.ToString());
 		return true;
 	}
+	case EEvsServiceKind::Pier:
+		return BoardAtPier(*Def, OutMessage);
 	case EEvsServiceKind::SoulVault:
 	{
 		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
@@ -419,7 +421,7 @@ bool AEvsGameMode::ConfirmGuildMenu(FString& OutMessage)
 	}
 	if (Flow->GetState().GuildPane != EEvsGuildPane::Root)
 	{
-		return ConfirmTownChoice(OutMessage);	// フライの行き先・消す町の選び
+		return ConfirmTownChoice(OutMessage);	// フライと船の行き先・消す町の選び
 	}
 	if (Flow->GetState().bGuildVault)
 	{

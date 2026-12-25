@@ -82,6 +82,13 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 			Progress->SetFlag(LearnFlag);
 		}
 	};
+	Context.RemoveItem = [Self](FName ItemId)
+	{
+		if (UEvsInventorySubsystem* Inventory = Self.IsValid() ? GetGameSubsystem<UEvsInventorySubsystem>(Self.Get()) : nullptr)
+		{
+			Inventory->RemoveItem(ItemId, 1);
+		}
+	};
 	Context.AtChapter = [Self](FName Chapter, int32 StepNumber)
 	{
 		const UEvsProgressSubsystem* Progress = Self.IsValid() ? GetGameSubsystem<UEvsProgressSubsystem>(Self.Get()) : nullptr;

@@ -62,6 +62,8 @@
 #include "EvsDungeonGimmick.h"
 #include "EvsDungeonActor.h"
 #include "EvsIceBridge.h"
+#include "EvsPier.h"
+#include "EvsShip.h"
 #include "EvsSpecialTerrainActor.h"
 
 namespace EvsGameInternal

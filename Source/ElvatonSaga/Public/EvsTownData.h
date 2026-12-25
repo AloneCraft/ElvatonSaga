@@ -26,6 +26,7 @@ struct ELVATONSAGA_API FEvsTownFacilityDef
 	// 真なら、道具屋と武器屋は店の扉の外、保管所は館の扉の外へ置く（アルデラ。DEC-455）。店の扉は、facilities に書いた順に使う。
 	// 偽なら、広場のまわりに置く。扉が足りないとき（作り直す前のレベル）も、広場のまわりに置く。
 	UPROPERTY() bool AtDoors = false;
+	UPROPERTY() FEvsPierDef Pier;	// 桟橋の置き場所（facilities に Pier がある町だけ。DEC-459）
 };
 
 USTRUCT()
@@ -35,6 +36,7 @@ struct ELVATONSAGA_API FEvsTownFile
 
 	UPROPERTY() int32 GuildRevivePrice = 50;	// マジックギルドの生き返らせ 1 人
 	UPROPERTY() TArray<FEvsTownFacilityDef> Towns;
+	UPROPERTY() TArray<FEvsPierDef> FarPiers;	// 町でない桟橋（ユリア島・輪の島々。DEC-459）
 };
 
 namespace EvsTownData
@@ -72,4 +74,7 @@ namespace EvsTownData
 	// 町のデータを使うのは、照合できた町が 1 つ以上あるとき。使うときは仮の場面の施設は出さない（ただし始めの町に町のデータが無ければ、
 	// 仮の場面の「始めの町に置く施設」だけ残す）。照合が合わない町は警告を出して飛ばす。
 	ELVATONSAGA_API FBuildResult Build(const FEvsTownFile& File, const TArray<FTownRef>& WorldTowns, FName StartTownId, const TArray<FEvsServiceDef>& ScenarioServices);
+
+	// この世界にある、町でない桟橋の施設（DEC-459）。
+	ELVATONSAGA_API TArray<FEvsServiceDef> FarPierServices(const FEvsTownFile& File, const FString& WorldId);
 }

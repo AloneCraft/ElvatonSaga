@@ -40,6 +40,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
 #include "EvsReviewChecks.h"
+#include "EvsShip.h"
 
 namespace
 {
@@ -1316,6 +1317,13 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		// マジックギルド（DEC-190）：いきかえらせる（値段と戦闘不能の人数）・きろくする。
 		const UEvsPartySubsystem* Party = GameInstance ? GameInstance->GetSubsystem<UEvsPartySubsystem>() : nullptr;
 		const FName GuildId = State.GuildId;
+		if (State.GuildPane == EEvsGuildPane::ShipPort)
+		{
+			OutHeader = EvsShip::ChoiceHeader(!GameMode || GameMode->IsSeaFogged());
+			OutRows = GameMode ? GameMode->DescribeShipDestinations() : TArray<FString>();
+			OutSelected = State.GuildCursor;
+			return EChoiceBox::Main;
+		}
 		if (State.GuildPane != EEvsGuildPane::Root)
 		{
 			// フライの行き先（唱えたあと）／登録が 3 か所で埋まっているときの、消す町の選び。登録した町の並びを出す。

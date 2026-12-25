@@ -320,7 +320,6 @@ bool FEvsEventRunnerTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 保存の形（編集画面の保存）：読んで書き直しても変わらない。手で書いた形も、一度保存すれば決まった形にそろう。
 // 品を渡す命令（additem）と、持てるかの条件（room:）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventAddItemTest, "Evs.Game.Event.AddItem", EvtFlags)
 bool FEvsEventAddItemTest::RunTest(const FString& Parameters)
@@ -385,6 +384,66 @@ bool FEvsEventAddItemTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 人に品を渡す命令（removeitem。DEC-459）と、ドルフの神官（本物の台本）：ふねのしんじゅを受け取り、せいなるふねをくれる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventShinjuExchangeTest, "Evs.Game.Event.ShinjuExchange", EvtFlags)
+bool FEvsEventShinjuExchangeTest::RunTest(const FString& Parameters)
+{
+	const FString Label = TEXT("GameData/events/ev_dolf_priest.event.json");
+	const FString File = UEvsMasterDataSubsystem::GetGameDataDirectory() / TEXT("events") / TEXT("ev_dolf_priest.event.json");
+	FString Text;
+	FEvsEventDef Event;
+	TArray<FEvsEventError> Errors;
+	if (!TestTrue(TEXT("神官の台本を読める"), FFileHelper::LoadFileToString(Text, *File) && EvsEvent::Parse(Text, Label, Event, Errors) && Errors.Num() == 0))
+	{
+		return false;
+	}
+	const FName Pearl(TEXT("key_fune_no_shinju"));
+	const FName Ship(TEXT("key_seinaru_fune"));
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("dolf_priest") };
+	Known.Items = { Pearl, Ship };
+	TestTrue(TEXT("品があれば検査を通る"), EvsEvent::Validate({ Event }, Known, Errors) && Errors.Num() == 0);
+	Known.Items = { Ship };
+	TestFalse(TEXT("取り上げる品が無ければ誤り"), EvsEvent::Validate({ Event }, Known, Errors));
+	TestNotNull(TEXT("命令の誤りとして、取り上げる品を示す"), EvtFind(Errors, TEXT("取り上げる品「key_fune_no_shinju」")));
+
+	// 台詞の本文を並べ、持ち物の変わり方を記す。
+	TSet<FName> Bag;
+	int32 LinesBefore = -1;	// 品が動いたときまでに出ていた台詞の数
+	auto Play = [&]()
+	{
+		EvsEvent::FContext Context;
+		TArray<FString> Shown;
+		Context.HasItem = [&Bag](FName Item) { return Bag.Contains(Item); };
+		Context.AddItem = [&](FName Item) { Bag.Add(Item); LinesBefore = Shown.Num(); };
+		Context.RemoveItem = [&Bag](FName Item) { Bag.Remove(Item); };
+		EvsEvent::FRunner Runner;
+		FName Who;
+		FString Line;
+		EvsEvent::FRunner::EStop Stop = Runner.Start(Event, Context, Who, Line);
+		for (int32 Guard = 0; Guard < 20 && Stop != EvsEvent::FRunner::EStop::Finished; ++Guard)
+		{
+			Shown.Add(Line);
+			Line.Reset();
+			Stop = Runner.Continue(Context, Who, Line);
+		}
+		return FString::Join(Shown, TEXT(" | "));
+	};
+	TestTrue(TEXT("何も持っていなければ、珠を待っていると言うだけ"), Play().Contains(TEXT("珠をもつ者を待っている")) && Bag.Num() == 0);
+	Bag = { Pearl };
+	TestTrue(TEXT("しんじゅを渡すと、船を授ける"), Play().Contains(TEXT("せいなるふねを　受け取った")));
+	TestTrue(TEXT("しんじゅは消え、船が 1 つ増える"), Bag.Num() == 1 && Bag.Contains(Ship));
+	TestEqual(TEXT("品が動くのは、台詞を最後まで読んでから"), LinesBefore, 3);
+	const FString Again = Play();
+	TestTrue(TEXT("船を持っていれば、使い方を言うだけ"), Again.Contains(TEXT("桟橋で使うといい")) && !Again.Contains(TEXT("授けよう")) && Bag.Num() == 1 && Bag.Contains(Ship));
+
+	FEvsEventDef Reread;
+	const FString Json = EvsEvent::ToJson(Event);
+	TestTrue(TEXT("書き出して読み直しても同じ文"), EvsEvent::Parse(Json, Label, Reread, Errors) && EvsEvent::ToJson(Reread) == Json && Json.Contains(TEXT("\"removeitem\": \"key_fune_no_shinju\"")));
+	return true;
+}
+
+// 保存の形（編集画面の保存）：読んで書き直しても変わらない。手で書いた形も、一度保存すれば決まった形にそろう。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventToJsonTest, "Evs.Game.Event.ToJson", EvtFlags)
 bool FEvsEventToJsonTest::RunTest(const FString& Parameters)
 {

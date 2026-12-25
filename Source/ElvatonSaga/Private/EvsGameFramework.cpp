@@ -425,7 +425,9 @@ void AEvsGameMode::ApplyTownFacilities(const AEvsWorldInfo* LevelInfo)
 	UE_LOG(LogEvsGame, Display, TEXT("%s"), *Result.Summary);
 	if (Result.bUseTownData)
 	{
-		Master->SetActiveServices(Result.Services);
+		TArray<FEvsServiceDef> All = Result.Services;
+		All.Append(EvsTownData::FarPierServices(Master->Get().Towns, LevelInfo->WorldId));	// 町でない桟橋（DEC-459）
+		Master->SetActiveServices(All);
 	}
 }
 
@@ -445,6 +447,14 @@ void AEvsGameMode::SpawnServices()
 		}
 	}
 	Services.Reset();
+	for (AEvsPier* Old : Piers)
+	{
+		if (Old)
+		{
+			Old->Destroy();
+		}
+	}
+	Piers.Reset();
 	for (const FEvsServiceDef& Def : Master->Get().Scenario.Services)
 	{
 		const FVector2D PlaceM = GetServicePositionM(Def);
@@ -456,6 +466,14 @@ void AEvsGameMode::SpawnServices()
 		{
 			Point->Setup(Def);
 			Services.Add(Point);
+		}
+		if (Def.Kind == EEvsServiceKind::Pier && Def.Pier.Drawn && Ground && Ground->HasTerrain())
+		{
+			if (AEvsPier* Pier = GetWorld()->SpawnActor<AEvsPier>(FVector(PlaceM.X * 100.0, PlaceM.Y * 100.0, 0.0), FRotator::ZeroRotator, Params))
+			{
+				Pier->Setup(Def, PlaceM, [Ground](double XCm, double YCm) { return Ground->GetGroundZ(XCm, YCm); });
+				Piers.Add(Pier);
+			}
 		}
 	}
 }

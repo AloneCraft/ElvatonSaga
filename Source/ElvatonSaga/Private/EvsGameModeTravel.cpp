@@ -195,6 +195,10 @@ FVector2D AEvsGameMode::GetServicePositionM(const FEvsServiceDef& Def) const
 			return Town->Center + Def.Location;
 		}
 	}
+	if (Def.AtWorld)
+	{
+		return Def.Location;	// 町でない桟橋（DEC-459）
+	}
 	return (Def.AtStartTown && bHasStartTown ? StartTownPlazaM : ScenarioOrigin) + Def.Location;
 }
 
@@ -887,6 +891,10 @@ bool AEvsGameMode::ConfirmTownChoice(FString& OutMessage)
 	{
 		return false;
 	}
+	if (Flow->GetState().GuildPane == EEvsGuildPane::ShipPort)
+	{
+		return ConfirmShipChoice(OutMessage);
+	}
 	TArray<FName> Flags;
 	Progress->GetFlags(Flags);
 	const TArray<FName> Registered = EvsTravel::FlyTowns(Flags);
@@ -932,5 +940,91 @@ bool AEvsGameMode::ConfirmTownChoice(FString& OutMessage)
 	Units->SetUnitMp(UnitId, Mp - Spell->MpCost);
 	PendingFlyCasterPerson = 0;
 	OutMessage = FString::Printf(TEXT("フライを 唱えた。「%s」へ 飛んでいく"), *GetTownName(Destination));
+	return true;
+}
+
+// ---- 船（手引き 22。DEC-459）----
+
+TArray<const FEvsServiceDef*> AEvsGameMode::FindShipDestinations() const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	if (!Master || !Progress)
+	{
+		return {};
+	}
+	return EvsShip::Destinations(Master->Get().Scenario.Services, PendingShipFromPier, [Progress](FName Flag) { return Progress->HasFlag(Flag); });
+}
+
+bool AEvsGameMode::IsSeaFogged() const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	return !Progress || !Progress->HasFlag(EvsShip::SeaFogFlag);
+}
+
+TArray<FString> AEvsGameMode::DescribeShipDestinations() const
+{
+	TArray<FString> Names;
+	for (const FEvsServiceDef* Pier : FindShipDestinations())
+	{
+		Names.Add(Pier->Town.IsNone() ? Pier->Pier.Name : GetTownName(Pier->Town));
+	}
+	return Names;
+}
+
+bool AEvsGameMode::BoardAtPier(const FEvsServiceDef& Pier, FString& OutMessage)
+{
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	const UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	if (!Inventory || !Flow || bFlying || (Battle && Battle->IsInBattle()))
+	{
+		OutMessage = Pier.Name + TEXT("：いまは使えません");
+		return false;
+	}
+	FString Reason;
+	if (!EvsShip::CanBoard(Inventory->GetState(), Reason))
+	{
+		OutMessage = Pier.Name + TEXT("：") + Reason;
+		return false;
+	}
+	PendingShipFromPier = Pier.Id;
+	const int32 Count = FindShipDestinations().Num();
+	if (Count == 0)
+	{
+		OutMessage = Pier.Name + TEXT("：行ける港が無い");
+		return false;
+	}
+	if (!Flow->OpenShipChoice(Count))
+	{
+		OutMessage = Pier.Name + TEXT("：いまは使えません");
+		return false;
+	}
+	OutMessage = TEXT("せいなるふね：どの町へ いきますか？");
+	return true;
+}
+
+bool AEvsGameMode::ConfirmShipChoice(FString& OutMessage)
+{
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld() ? GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>() : nullptr;
+	if (!Inventory || !Flow || Flow->GetState().Screen != EEvsScreen::GuildMenu || Flow->GetState().GuildPane != EEvsGuildPane::ShipPort || !EvsShip::CanBoard(Inventory->GetState(), OutMessage))
+	{
+		return false;
+	}
+	const TArray<const FEvsServiceDef*> Ports = FindShipDestinations();
+	const int32 Index = Flow->GetState().GuildCursor;
+	if (!Ports.IsValidIndex(Index))
+	{
+		OutMessage = TEXT("行き先を 選べません");
+		return false;
+	}
+	const FString Name = DescribeShipDestinations()[Index];
+	const FVector2D PlaceM = GetServicePositionM(*Ports[Index]);
+	Flow->CloseGuildMenu();
+	PendingShipFromPier = NAME_None;
+	// お金・時間・品は減らさない（せいなるふねは何度でも使える）。
+	WarpPartyNear(PlaceM * 100.0, 0.0, Name + TEXT(" の桟橋"));
+	OutMessage = Name + TEXT("の　桟橋に　ついた");
 	return true;
 }

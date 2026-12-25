@@ -201,6 +201,20 @@ bool UEvsScreenFlowSubsystem::OpenFlyTownChoice(int32 Count)
 	return true;
 }
 
+bool UEvsScreenFlowSubsystem::OpenShipChoice(int32 Count)
+{
+	if (!EvsScreenFlow::OpenShipChoice(State, Count))
+	{
+		return false;
+	}
+	if (UEvsBattleSubsystem* Battle = GetWorld() ? GetWorld()->GetSubsystem<UEvsBattleSubsystem>() : nullptr)
+	{
+		Battle->CloseCommand();
+	}
+	HoldGame();
+	return true;
+}
+
 bool UEvsScreenFlowSubsystem::OpenFlight()
 {
 	if (!EvsScreenFlow::OpenFlight(State))

@@ -173,6 +173,17 @@ bool FEvsTownDataValidateTest::RunTest(const FString& Parameters)
 		F.Towns[0].Recruits.Add(Other->Recruits[0]);
 	}, Errors));
 
+	// 桟橋（DEC-459）。町 0 はサイナス城下（桟橋がある）、町 2 はモルト（無い）。
+	Errors.Reset();
+	TestFalse(TEXT("桟橋の施設があるのに場所が無ければ断る"), Broken([](FEvsTownFile& F) { F.Towns[0].Pier = FEvsPierDef(); }, Errors));
+	TestTrue(TEXT("断りの文が、桟橋を示す"), TnsHasError(Errors, TEXT("桟橋")));
+	Errors.Reset();
+	TestFalse(TEXT("桟橋の施設が無いのに場所があれば断る"), Broken([](FEvsTownFile& F) { F.Towns[2].Pier.Location = FVector2D(50.0, 0.0); }, Errors));
+	Errors.Reset();
+	TestFalse(TEXT("町でない桟橋が、同じ世界に同じ ID で二度あれば断る"), Broken([](FEvsTownFile& F) { const FEvsPierDef Same = F.FarPiers[0]; F.FarPiers.Add(Same); }, Errors));
+	Errors.Reset();
+	TestFalse(TEXT("町でない桟橋の印は story. で始める"), Broken([](FEvsTownFile& F) { F.FarPiers[0].Flag = TEXT("yuria_risen"); }, Errors));
+
 	Errors.Reset();
 	TestFalse(TEXT("雇い場の施設が無いのに雇える人がいれば断る"), Broken([](FEvsTownFile& F) { F.Towns[1].Recruits.Add(40); }, Errors));
 	return true;
@@ -556,6 +567,77 @@ bool FEvsTownDataSpringCharmTest::RunTest(const FString& Parameters)
 	FEvsInventoryState Empty;
 	TestFalse(TEXT("札の品が無いデータでは、何もくれない"), EvsCharm::Grant(Empty, NoCharm, Given, Reason));
 	TestEqual(TEXT("何も足さない"), Empty.Items.Num(), 0);
+	return true;
+}
+
+// 桟橋の施設（手引き 22。DEC-459）：Pier のある町にだけ出て、決めた場所に置く。ほかの施設の並びは変えない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataPierTest, "Evs.Game.TownData.Pier", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataPierTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsTownFile File;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		FEvsTownFacilityDef Town;
+		Town.Tag = Index + 1;
+		Town.Name = FString::Printf(TEXT("町%d"), Index + 1);
+		Town.Facilities = { TEXT("Inn"), TEXT("Spring") };
+		if (Index != 1)
+		{
+			Town.Facilities.Add(TEXT("Pier"));
+			Town.Pier.Location = FVector2D(100.0 + Index, -40.0);
+			Town.Pier.YawDeg = 90.0;
+			Town.Pier.WaterM = 18.0;
+		}
+		File.Towns.Add(Town);
+	}
+	TArray<FString> Errors;
+	TestTrue(TEXT("Pier は知っている施設"), EvsTownData::Validate(File, {}, {}, Errors));
+	const TArray<FEvsServiceDef> Services = EvsTownData::Build(File, TnsWorldTowns(File, false), NAME_None, {}).Services;
+	int32 Piers = 0;
+	for (const FEvsServiceDef& Service : Services)
+	{
+		Piers += Service.Kind == EEvsServiceKind::Pier ? 1 : 0;
+	}
+	TestEqual(TEXT("桟橋は 2 つ"), Piers, 2);
+	const FEvsServiceDef* First = TnsFind(Services, 1, TEXT("pier"));
+	const FEvsServiceDef* Third = TnsFind(Services, 3, TEXT("pier"));
+	TestTrue(TEXT("Pier の無い町には出ない"), TnsFind(Services, 2, TEXT("pier")) == nullptr);
+	TestTrue(TEXT("町の広場からのずれで、決めた場所に置く"), First && Third && First->AtTown && Third->AtTown && First->Location.Equals(FVector2D(100.0, -40.0)) && Third->Location.Equals(FVector2D(102.0, -40.0)));
+	TestTrue(TEXT("名前と、向きと水面も渡る"), First && First->Name == TEXT("町1の桟橋") && First->Pier.YawDeg == 90.0 && First->Pier.WaterM == 18.0);
+	const FEvsServiceDef* WithPier = TnsFind(Services, 1, TEXT("spring"));
+	const FEvsServiceDef* NoPier = TnsFind(Services, 2, TEXT("spring"));
+	TestTrue(TEXT("桟橋があっても、広場のまわりの施設の場所は変わらない"), WithPier && NoPier && WithPier->Location.Equals(NoPier->Location));
+	return true;
+}
+
+// 実際の町のデータの桟橋：決めた 7 つの町だけ（DEC-376(5)・413）。町でない桟橋は、世界ごとに決めた物だけ（DEC-446・451）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataPierListTest, "Evs.Game.TownData.PierList", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataPierListTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("実際のマスターデータが読める"), TnsLoad(Data, Errors)))
+	{
+		return false;
+	}
+	TMap<int32, FString> Want = { { 30, TEXT("サイナス城下") }, { 25, TEXT("ローラン") }, { 40, TEXT("ネヴァ") }, { 56, TEXT("オケアノス") }, { 48, TEXT("ドルフ") }, { 14, TEXT("ネレイア") }, { 6, TEXT("サーラ") } };
+	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+	{
+		if (Town.Facilities.Contains(TEXT("Pier")))
+		{
+			const FString* Name = Want.Find(Town.Tag);
+			TestTrue(Town.Name + TEXT(" は桟橋のある町"), Name && *Name == Town.Name);
+			Want.Remove(Town.Tag);
+		}
+	}
+	TestEqual(TEXT("桟橋の足りない町は無い"), Want.Num(), 0);
+	const TArray<FEvsServiceDef> South = EvsTownData::FarPierServices(Data.Towns, TEXT("W1"));
+	const TArray<FEvsServiceDef> Both = EvsTownData::FarPierServices(Data.Towns, TEXT("W2"));
+	TestTrue(TEXT("W1 はユリア島だけ"), South.Num() == 1 && South[0].Id == TEXT("pier_yuria") && South[0].AtWorld && South[0].Location.Equals(FVector2D(-1614.0, 36.0)));
+	TestTrue(TEXT("W2 はユリア島と輪の島々"), Both.Num() == 2 && Both[0].Id == TEXT("pier_yuria") && Both[1].Id == TEXT("pier_ring_isles") && Both[1].Location.Equals(FVector2D(4094.0, -5236.0)));
+	TestEqual(TEXT("ほかの世界には無い"), EvsTownData::FarPierServices(Data.Towns, TEXT("T1")).Num(), 0);
 	return true;
 }
 

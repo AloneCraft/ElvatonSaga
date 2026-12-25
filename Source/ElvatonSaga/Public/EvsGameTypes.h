@@ -383,6 +383,24 @@ enum class EEvsServiceKind : uint8
 	SoulVault,	// たましいのほかんじょ：記録する（原作どおり。手で記録できるのはこことギルドだけ。DEC-186）
 	Spring,		// いずみ：触れると同行中の全員の体力が全快する。毒と MP は戻らない（DEC-229 の (11)）
 	CharmPriest,	// 札の神官：まもりふだを持っていなければ 1 枚くれる。何度でも（原作のラムルーン神殿のカロン。DEC-298）
+	Pier,		// 桟橋：せいなるふねを持っていれば、ほかの桟橋を選んで一行全員で移る（DEC-372(3)・459。EvsShip）
+};
+
+// 桟橋の置き場所（手引き 22。DEC-459）。町の桟橋は towns.json の町の pier、町でない桟橋（ユリア島・輪の島々）は farPiers に書く。
+USTRUCT()
+struct ELVATONSAGA_API FEvsPierDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// 調べる所（m）。町の桟橋は広場の中心からのずれ、farPiers は世界の座標。歩いて着ける岸の上
+	UPROPERTY() double YawDeg = 0.0;	// 水の方を指す向き（世界の X が 0 度、Y が 90 度）
+	UPROPERTY() double WaterM = 0.0;	// 水面の高さ（m。海は 0、湖は 18）
+	UPROPERTY() bool Drawn = true;		// 仮の石段・板・舟を出すか。偽は、レベルに桟橋の美術がある所（サイナスの舟着き場）
+	// ここから下は farPiers だけが使う。
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;	// 行き先の一覧に出す名前
+	UPROPERTY() FString World;	// この桟橋のある世界（W1・W2）。ほかの世界では出さない
+	UPROPERTY() FName Flag;		// この印が立つまで、行き先の一覧に出さない
 };
 
 USTRUCT()
@@ -404,6 +422,9 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() bool AtStartTown = false;
 	// 真なら、Location を「Town の町の広場の中心からのずれ（m）」として置く（町のデータ GameData/towns.json から作った施設。EvsTownData::Build）。
 	UPROPERTY() bool AtTown = false;
+	// 真なら、Location を世界の座標（m）として置く（町でない桟橋。DEC-459）。
+	UPROPERTY() bool AtWorld = false;
+	UPROPERTY() FEvsPierDef Pier;	// 桟橋だけ：向き・水面・行き先に出す条件（場所は Location を使う）
 };
 
 // 話せる人（仕様書 03 物語・14.10 会話）。置き場所と名前だけ。話すと何が起きるか（台詞・印・依頼）は

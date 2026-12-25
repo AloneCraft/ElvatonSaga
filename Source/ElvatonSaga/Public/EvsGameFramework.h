@@ -28,6 +28,7 @@ class UStaticMeshComponent;
 class UInputAction;
 class UInputMappingContext;
 class AEvsPlayerCharacter;
+class AEvsPier;
 class SEvsHudWidget;
 enum class EEvsMenuTab : uint8;	// EvsGameRules.h
 enum class EEvsBattleCommand : uint8;	// EvsGameRules.h
@@ -886,6 +887,11 @@ public:
 	FString DescribeFluteTown() const;
 	// 選びの画面（フライの行き先・消す町）で、選んでいる行を決める。ConfirmGuildMenu から呼ぶ。
 	bool ConfirmTownChoice(FString& OutMessage);
+	// 船の行き先（手引き 22。DEC-459）：いま調べた桟橋から行ける所の名前の並びと、選んでいる行へ一行全員で移ること（ConfirmTownChoice から呼ぶ）。
+	TArray<FString> DescribeShipDestinations() const;
+	bool ConfirmShipChoice(FString& OutMessage);
+	// 沖の霧がまだ晴れていないか（船の行き先の一覧に添える）。
+	bool IsSeaFogged() const;
 
 	// 行動プログラムを、動いている人物へ反映する（名前が同じものを置き換える）。成り立たなければ何も変えず（動いている人物は元のプログラムのまま）、理由（ブロックの番号つき）を返す。
 	bool ApplyBehaviorProgram(const FEvsBehaviorProgram& Program, FString& OutError);
@@ -964,6 +970,7 @@ private:
 	UPROPERTY() TMap<FString, TObjectPtr<class AEvsIceBridge>> IceBridges;	// 「ダンジョンの Id:仕掛けの Id」→ 氷の橋（DEC-456）
 	TMap<FString, EvsIceBridge::FState> IceBridgeStates;	// 同じ名前 → いまの様子（保存しない。ダンジョンを出ると谷に戻る）
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
+	UPROPERTY() TArray<TObjectPtr<AEvsPier>> Piers;	// 桟橋の仮の見た目（DEC-459）
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
 	FTimerHandle QuestGoalTimer;
 	// 会話の窓（DEC-291）。
@@ -1107,6 +1114,10 @@ private:
 	FTSTicker::FDelegateHandle AudioSceneTicker;
 	TMap<int32, double> FlightCompanionZOffsetCm;	// 仲間の単位ID → 主人公の足元との高さの差（飛ぶ前）
 	int32 PendingFlyCasterPerson = 0;	// フライの行き先を選んでいる間の、唱える人
+	FName PendingShipFromPier;			// 船の行き先を選んでいる間の、乗る桟橋（施設の ID。保存しない）
+	// いま調べた桟橋から行ける桟橋（施設の並び順）。
+	TArray<const FEvsServiceDef*> FindShipDestinations() const;
+	bool BoardAtPier(const FEvsServiceDef& Pier, FString& OutMessage);
 	double ThroughUntilSec = 0.0;		// スルーで壁を貫通できる終わりの世界の時刻（秒）。保存しない（15 秒だけの効き目）
 	FName PendingFlyRegisterTown;		// 「どの町を消すか」を選んでいる間の、新しく登録する町
 	bool bSceneBuilt = false;

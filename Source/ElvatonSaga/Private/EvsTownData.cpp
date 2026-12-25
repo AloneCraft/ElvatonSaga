@@ -4,7 +4,7 @@ namespace
 {
 	const TCHAR* const KnownFacilities[] = {
 		TEXT("Inn"), TEXT("ItemShop"), TEXT("WeaponShop"), TEXT("SoulVault"), TEXT("Guild"), TEXT("Recruiter"),
-		TEXT("Tavern"), TEXT("Clinic"), TEXT("SmallTemple"), TEXT("Spring"), TEXT("CharmPriest") };
+		TEXT("Tavern"), TEXT("Clinic"), TEXT("SmallTemple"), TEXT("Spring"), TEXT("CharmPriest"), TEXT("Pier") };
 
 	bool IsKnownFacility(const FString& Facility)
 	{
@@ -126,6 +126,10 @@ bool EvsTownData::Validate(const FEvsTownFile& File, const TArray<FEvsItemDef>& 
 		CheckStock(Town, TEXT("itemShop（道具屋の品）"), Town.ItemShop, Seen.Contains(TEXT("ItemShop")), Items, OutErrors);
 		CheckStock(Town, TEXT("weaponShop（武器屋の品）"), Town.WeaponShop, Seen.Contains(TEXT("WeaponShop")), Items, OutErrors);
 		CheckStock(Town, TEXT("guildShop（ギルドの売店の品）"), Town.GuildShop, Seen.Contains(TEXT("Guild")) && Town.GuildShop.Num() > 0, Items, OutErrors);
+		if (Seen.Contains(TEXT("Pier")) == Town.Pier.Location.IsNearlyZero())
+		{
+			OutErrors.Add(FString::Printf(TEXT("町「%s」は、施設の Pier（桟橋）と pier の location（桟橋の場所）のどちらか片方しかありません"), *Town.Name));
+		}
 		if (Seen.Contains(TEXT("Recruiter")) != (Town.Recruits.Num() > 0))
 		{
 			OutErrors.Add(FString::Printf(TEXT("町「%s」は、雇い場と recruits（雇える人）のどちらか片方しかありません"), *Town.Name));
@@ -147,6 +151,20 @@ bool EvsTownData::Validate(const FEvsTownFile& File, const TArray<FEvsItemDef>& 
 			{
 				OutErrors.Add(FString::Printf(TEXT("町「%s」の人 %d は主人公か始めから仲間で、雇えません"), *Town.Name, PersonId));
 			}
+		}
+	}
+	TSet<FString> FarIds;
+	for (const FEvsPierDef& Pier : File.FarPiers)
+	{
+		bool bTwice = false;
+		FarIds.Add(Pier.World + TEXT(":") + Pier.Id.ToString(), &bTwice);
+		if (Pier.Id.IsNone() || Pier.Name.IsEmpty() || Pier.World.IsEmpty() || bTwice)
+		{
+			OutErrors.Add(FString::Printf(TEXT("farPiers の桟橋「%s」（%s）は、id・name・world のどれかが空か、同じ世界に同じ id が二度あります"), *Pier.Id.ToString(), *Pier.Name));
+		}
+		if (!Pier.Flag.IsNone() && !Pier.Flag.ToString().StartsWith(TEXT("story.")))
+		{
+			OutErrors.Add(FString::Printf(TEXT("farPiers の桟橋「%s」の flag「%s」は story. で始めてください"), *Pier.Id.ToString(), *Pier.Flag.ToString()));
 		}
 	}
 	return OutErrors.Num() == Before;
@@ -286,6 +304,14 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 			}
 			Result.Services.Add(Def);
 		}
+		if (Has(TEXT("Pier")))
+		{
+			// 桟橋は水ぎわにあるので、広場のまわりの輪に数えない（ほかの施設の並びも変えない）。
+			FEvsServiceDef Pier = MakeService(Town.Tag, TEXT("pier"), FString::Printf(TEXT("%sの桟橋"), *Town.Name), EEvsServiceKind::Pier, World.Id);
+			Pier.Location = Town.Pier.Location;
+			Pier.Pier = Town.Pier;
+			Result.Services.Add(Pier);
+		}
 	}
 
 	Result.bUseTownData = Result.MatchedTowns > 0;
@@ -316,4 +342,25 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 		Result.MatchedTowns, Result.SkippedTowns, Result.Services.Num(), Result.NotBuiltFacilities,
 		Result.bKeptStartPlaceholders ? TEXT("（始めの町の仮の施設だけ残した）") : TEXT(""));
 	return Result;
+}
+
+TArray<FEvsServiceDef> EvsTownData::FarPierServices(const FEvsTownFile& File, const FString& WorldId)
+{
+	TArray<FEvsServiceDef> Out;
+	for (const FEvsPierDef& Pier : File.FarPiers)
+	{
+		if (Pier.World != WorldId)
+		{
+			continue;
+		}
+		FEvsServiceDef Def;
+		Def.Id = Pier.Id;
+		Def.Name = Pier.Name + TEXT("の桟橋");
+		Def.Kind = EEvsServiceKind::Pier;
+		Def.Location = Pier.Location;
+		Def.AtWorld = true;
+		Def.Pier = Pier;
+		Out.Add(Def);
+	}
+	return Out;
 }

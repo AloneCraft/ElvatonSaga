@@ -753,6 +753,15 @@
       }
     },
     {
+      "id": "hadar_01",
+      "name": "ハダルの老人",
+      "nearService": "town13_inn",
+      "location": {
+        "x": 6,
+        "y": -5
+      }
+    },
+    {
       "id": "lagon_01",
       "name": "衛兵",
       "town": "TWN-001602",
@@ -1880,6 +1889,15 @@
       },
       "town": "TWN-000805",
       "from": "story.dolf_mountain"
+    },
+    {
+      "id": "dolf_priest",
+      "name": "ドルフの神官",
+      "nearService": "town48_pier",
+      "location": {
+        "x": -3,
+        "y": 2
+      }
     },
     {
       "id": "cave_tegata_wall",

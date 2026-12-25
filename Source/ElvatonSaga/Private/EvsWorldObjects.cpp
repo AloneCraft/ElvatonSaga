@@ -324,6 +324,10 @@ void AEvsServicePoint::BeginPlay()
 		Mesh->SetStaticMesh(Cube);
 		Mesh->SetWorldScale3D(FVector(1.6, 1.6, 2.2));
 	}
+	if (Def.Kind == EEvsServiceKind::Pier)
+	{
+		Mesh->SetWorldScale3D(FVector(0.3, 0.3, 2.2));	// 桟橋の目印の杭（桟橋そのものは AEvsPier）
+	}
 	FLinearColor Color(0.85f, 0.75f, 0.15f);
 	if (Def.Kind == EEvsServiceKind::Inn)
 	{
@@ -349,6 +353,10 @@ void AEvsServicePoint::BeginPlay()
 	{
 		Color = FLinearColor(0.95f, 0.9f, 0.6f);
 	}
+	else if (Def.Kind == EEvsServiceKind::Pier)
+	{
+		Color = FLinearColor(0.10f, 0.40f, 0.50f);
+	}
 	if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Color))
 	{
 		Mesh->SetMaterial(0, Material);
@@ -359,7 +367,7 @@ FString AEvsServicePoint::GetLabel() const
 {
 	const TCHAR* Kind = Def.Kind == EEvsServiceKind::Inn ? TEXT("宿") : Def.Kind == EEvsServiceKind::Recruiter ? TEXT("雇い場")
 		: Def.Kind == EEvsServiceKind::Guild ? TEXT("生き返らせる・記録する") : Def.Kind == EEvsServiceKind::SoulVault ? TEXT("記録する")
-		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : Def.Kind == EEvsServiceKind::CharmPriest ? TEXT("まもりふだをもらう") : TEXT("店");
+		: Def.Kind == EEvsServiceKind::Spring ? TEXT("体力が全快する") : Def.Kind == EEvsServiceKind::CharmPriest ? TEXT("まもりふだをもらう") : Def.Kind == EEvsServiceKind::Pier ? TEXT("船に乗る") : TEXT("店");
 	if (Def.Kind == EEvsServiceKind::Recruiter)
 	{
 		// 雇う前に、選んでいる値段の段と維持費が分かるように出す（DEC-177：ゲームの中の 1 日ごとに、傭兵の全員分を払う。階級が上がると高くなる）。

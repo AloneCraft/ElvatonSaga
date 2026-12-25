@@ -65,6 +65,7 @@ public:
 	bool MoveGuildCursor(int32 Direction) { return EvsScreenFlow::MoveGuildCursor(State, Direction); }
 	// フライの行き先の選び（唱えたあと）。保管所の選びを「どの町を消すか」へ切り替える・最初へ戻す。いずれもゲームは止まったまま。
 	bool OpenFlyTownChoice(int32 Count);
+	bool OpenShipChoice(int32 Count);	// 船の行き先の選び（桟橋を調べたあと。DEC-459）
 	bool SwitchToFlyReplace(int32 Count) { return EvsScreenFlow::SwitchToFlyReplace(State, Count); }
 	bool BackToGuildRoot() { return EvsScreenFlow::BackToGuildRoot(State); }
 	// 空を飛んでいる間（DEC-211）：操作と戦闘を止める（ゲームを止める要求を出す）。

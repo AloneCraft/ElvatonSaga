@@ -290,6 +290,16 @@ bool EvsScreenFlow::OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count)
 	return true;
 }
 
+bool EvsScreenFlow::OpenShipChoice(FEvsScreenFlowState& State, int32 Count)
+{
+	if (!OpenFlyTownChoice(State, Count))	// 開く条件と初めの行は、フライの行き先と同じ
+	{
+		return false;
+	}
+	State.GuildPane = EEvsGuildPane::ShipPort;
+	return true;
+}
+
 bool EvsScreenFlow::SwitchToFlyReplace(FEvsScreenFlowState& State, int32 Count)
 {
 	if (State.Screen != EEvsScreen::GuildMenu || State.GuildId.IsNone() || State.GuildPane != EEvsGuildPane::Root || Count <= 0)

@@ -852,6 +852,7 @@ enum class EEvsGuildPane : uint8
 	Root,			// ギルドの「いきかえらせる・きろくする」／保管所の「きろくする・ふえにきろくする・フライをとうろくする」
 	FlyTownCast,	// フライを唱えたあと：行き先を、登録した町から選ぶ
 	FlyTownReplace,	// フライの登録が 3 か所で埋まっているとき：どの町を消すかを選ぶ
+	ShipPort,		// 桟橋を調べたあと：船の行き先を選ぶ（DEC-459）
 };
 
 enum class EEvsMenuTab : uint8
@@ -945,6 +946,8 @@ namespace EvsScreenFlow
 	ELVATONSAGA_API int32 GuildRowCount(const FEvsScreenFlowState& State);
 	// フライの行き先（FlyTownCast）を選ぶ画面を、遊んでいるときに開く。Count は登録した町の数（1 以上）。
 	ELVATONSAGA_API bool OpenFlyTownChoice(FEvsScreenFlowState& State, int32 Count);
+	// 船の行き先（ShipPort）を選ぶ画面を、遊んでいるときに開く。Count は行ける桟橋の数（1 以上）。
+	ELVATONSAGA_API bool OpenShipChoice(FEvsScreenFlowState& State, int32 Count);
 	// 開いている保管所・ギルドの選択を、「どの町を消すか」の選び（FlyTownReplace）へ切り替える。
 	ELVATONSAGA_API bool SwitchToFlyReplace(FEvsScreenFlowState& State, int32 Count);
 	// 保管所の選択の最初の行へ戻す（選びをやめたとき）。
