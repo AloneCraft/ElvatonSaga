@@ -1,0 +1,13 @@
+{
+  "bosses": [
+    { "id": "boss_karyuon_tower", "dungeon": "karyuon_tower", "unit": "mon_r044", "from": "chapter:ch05.1", "flag": "story.boss_karyuon_tower", "rewardItem": "key_oukan" },
+    { "id": "boss_old_gate", "dungeon": "old_gate", "unit": "mon_r102", "from": "chapter:ch05.1", "flag": "story.boss_old_gate", "rewardItem": "key_pendant" },
+    { "id": "boss_yuria_cave", "dungeon": "yuria_cave", "unit": "mon_r096", "nextUnits": ["mon_r097", "mon_r098", "mon_r099"], "from": "chapter:ch05.1", "flag": "story.boss_yuria_cave", "rewardItem": "key_mahou_no_kutsu", "rewardForm": 1 },
+    { "id": "boss_ragon_tunnel", "dungeon": "ragon_tunnel", "unit": "mon_r095", "from": "chapter:ch05.1", "flag": "story.boss_ragon_tunnel" },
+    { "id": "boss_elda_tower", "dungeon": "elda_tower", "unit": "mon_r092", "from": "chapter:ch05.1", "flag": "story.boss_elda_tower", "rewardItem": "key_majo_no_shirushi" },
+    { "id": "boss_aranas_tower", "dungeon": "aranas_tower", "unit": "mon_r094", "from": "chapter:ch05.1", "flag": "story.boss_aranas_tower" },
+    { "id": "boss_gorgon_maze", "dungeon": "gorgon_maze", "unit": "mon_r101", "from": "chapter:ch05.1", "flag": "story.boss_gorgon_maze", "rewardItem": "key_karon_no_tsue" },
+    { "id": "boss_agura_tower", "dungeon": "agura_tower", "unit": "mon_r100", "from": "chapter:ch05.1", "flag": "story.boss_agura_tower" },
+    { "id": "boss_evil_forest_cave", "dungeon": "evil_forest_cave", "unit": "mon_r010", "from": "chapter:ch05.1", "flag": "story.boss_evil_forest_cave" }
+  ]
+}

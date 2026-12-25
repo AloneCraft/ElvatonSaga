@@ -65,6 +65,16 @@ int32 EvsSpecialTerrain::LavaDamage(double Seconds, bool bWarded, double& Carry)
 	return Whole;
 }
 
+FName EvsSpecialTerrain::QuicksandWardItem()
+{
+	return FName(TEXT("key_mahou_no_kutsu"));
+}
+
+const FEvsQuicksandDef* EvsSpecialTerrain::QuicksandSwallowing(const FEvsSpecialTerrainFile& File, const FString& WorldId, const FVector2D& PosM, bool bWarded)
+{
+	return bWarded ? nullptr : QuicksandAt(File, WorldId, PosM);
+}
+
 FName EvsSpecialTerrain::QuicksandCarriedFlag()
 {
 	return FName(TEXT("terrain.quicksand"));

@@ -731,8 +731,10 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 	}
 
 	const FEvsSpecialTerrainFile& Terrain = Master->Get().SpecialTerrain;
-	// 流砂：踏むと飲み込まれ、近くの町の外れで目覚める（説明書。持ち物や体力は変わらない）。
-	if (const FEvsQuicksandDef* Sand = EvsSpecialTerrain::QuicksandAt(Terrain, TerrainWorldId, HeroM))
+	// 流砂：踏むと飲み込まれ、近くの町の外れで目覚める（説明書。持ち物や体力は変わらない）。まほうのくつを持っていれば飲まれない（DEC-355(5)）。
+	const UEvsInventorySubsystem* SandInventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const bool bSandWarded = SandInventory && SandInventory->GetCount(EvsSpecialTerrain::QuicksandWardItem()) > 0;
+	if (const FEvsQuicksandDef* Sand = EvsSpecialTerrain::QuicksandSwallowing(Terrain, TerrainWorldId, HeroM, bSandWarded))
 	{
 		const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([Sand](const EvsTravel::FTownSite& Site) { return Site.Id == FName(*Sand->Town); });
 		if (Town)

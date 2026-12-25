@@ -15,6 +15,7 @@
 #include "EvsMountainBreak.h"
 #include "EvsTimeGate.h"
 #include "EvsYuriaIsland.h"
+#include "EvsDungeonBossData.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -44,6 +45,8 @@ struct ELVATONSAGA_API FEvsMasterData
 	FEvsMountainBreakFile MountainBreaks;	// 塞ぐ山と、崩す決まり（mountain_breaks.json。DEC-442）
 	FEvsTimeGateFile TimeGates;				// 時の門（time_gates.json。DEC-460）
 	FEvsYuriaIslandFile YuriaIsland;		// ユリア島の霧・虹の橋・神殿（yuria_island.json。DEC-460）
+	FEvsDungeonBossFile DungeonBosses;		// ダンジョンの奥のボス（dungeon_bosses.json。DEC-462）
+	TSet<FString> DungeonPlanKeys;			// world_dungeon_plan.json にあるダンジョンの名前（key）
 	// ダンジョンの溶岩と地底湖のマス（world_dungeon_plan.json の lava・underLake。名前（key）ごと。DEC-327）。
 	// 世界のダンジョンは置いた後に表を読み直さないので、ゲームはここから名前で引く。
 	TMap<FString, TArray<FIntPoint>> DungeonLava;

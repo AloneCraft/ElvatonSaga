@@ -16,6 +16,7 @@
 #include "EvsEvents.h"
 #include "EvsChapters.h"
 #include "EvsDungeonGimmick.h"
+#include "EvsDungeonBossData.h"
 #include "EvsGameFramework.generated.h"
 
 enum class EEvsCombatEvent : uint8;
@@ -737,6 +738,13 @@ public:
 	int32 GetChapterFoeUnit(FName FoeId) const;
 	// 章の敵の逃げ場の動き（DEC-326）：0 戦う・1 逃げ場へ走る・2 逃げ場で体力を取り戻す。
 	int32 GetChapterFoeRefugeMode(FName FoeId) const;
+	// ダンジョンの奥のボス（手引き 12。DEC-462）：出ているべき姿を出し、そうでない姿を消す（主人公から毎フレーム）。
+	void UpdateDungeonBosses();
+	// そのボスの、いま出している単位の番号（出ていなければ 0）。
+	int32 GetDungeonBossUnit(FName BossId) const;
+	// 試験用：ボスと立つ所を差し替える（ダンジョンの無い世界で確かめる）。
+	void SetDungeonBossSpots(const TArray<EvsDungeonBoss::FBossSpot>& InSpots) { DungeonBossSpots = InSpots; ResetDungeonBossRuns(); }
+	const TArray<EvsDungeonBoss::FBossSpot>& GetDungeonBossSpots() const { return DungeonBossSpots; }
 	bool IsSceneCameraAway() const { return bSceneCameraAway; }
 	void SetSceneCameraAwayForTest(bool bAway) { bSceneCameraAway = bAway; }
 	// 台本の場面の間は、カメラを手で動かせない。町の人との会話の間は動かせる（DEC-345）。
@@ -1068,6 +1076,27 @@ private:
 		double LastTime = -1.0;
 	};
 	TMap<FName, FChapterFoeRun> ChapterFoeRuns;
+	// ダンジョンの奥のボス（DEC-462）。どの姿まで倒したかは進行の印で決まるので、ここは保存しない。
+	TArray<EvsDungeonBoss::FBossSpot> DungeonBossSpots;	// この世界に出すボスと、立つ所
+	struct FDungeonBossRun
+	{
+		int32 Unit = 0;			// 出している単位の番号
+		int32 Form = 0;			// 出している姿（0 から）
+		double NextAt = 0.0;	// この時刻までは、次の姿を出さない
+	};
+	struct FDungeonBossGone
+	{
+		FName Boss;
+		int32 Form = 0;
+		double Time = 0.0;
+	};
+	TMap<FName, FDungeonBossRun> DungeonBossRuns;
+	TMap<int32, FDungeonBossGone> DungeonBossLost;	// いなくなった単位の番号 → どのボスのどの姿か（ChapterFoeLost と同じ理由）
+	void ResolveDungeonBosses();
+	void ResetDungeonBossRuns();
+	void HandleDungeonBossDied(int32 UnitId);
+	// この世界にボスとして出す敵の種類か（どの姿でも）。
+	bool IsDungeonBossType(FName UnitType) const;
 	void UpdateFoeRefuge(const struct FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& TownM);
 	FString EventCameraSpec;			// 会話の台本の camera 命令で決めた地点（DEC-323）
 	FString AppliedEventCameraSpec;		// いまカメラを向けている台本の地点

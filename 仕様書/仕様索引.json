@@ -9474,8 +9474,8 @@
       ],
       "decision_ids": [],
       "path": "07_戦闘/16_ボス戦/01_固有行動と対処.md",
-      "sha256": "681de8169de7f32e602c63f314c2c4c2dab850a542182bb949ddf50664c83fb3",
-      "size_bytes": 10169
+      "sha256": "8a1cb529ed3b25bf9ab80d584cc146f1fa4144f29f3d81dc8ec4a46ceb3d50a8",
+      "size_bytes": 10324
     },
     {
       "spec_id": "EVS-SPEC-000291",
@@ -12464,8 +12464,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/06_ストーリーアイテム/01_物語上の役割.md",
-      "sha256": "15266230ebeac3b4214ff862e24eb6144644b43b58291d0c9c4d0a8fdd1ab161",
-      "size_bytes": 13788
+      "sha256": "78a8b7e749826bea08da3caf3c373bf12ed4cf12353a087b424066d0d58682ec",
+      "size_bytes": 13864
     },
     {
       "spec_id": "EVS-SPEC-000395",

@@ -178,6 +178,7 @@ void AEvsGameMode::BuildScene()
 		LevelChests.Append(Dungeon.Chests);
 		LevelEnemyGroups.Append(Dungeon.EnemyGroups);
 	}
+	ResolveDungeonBosses();
 	if (!Scenario.WorldId.IsEmpty() && !LevelInfo)
 	{
 		// 自動の試験は空の試験の世界で場面を組み立てるので、代わりの地形は想定どおり（知らせだけ）。実際のゲームでは警告にする。
@@ -771,6 +772,12 @@ void AEvsGameMode::SpawnEnemies()
 		{
 			continue;	// 倒したら二度と出ない敵（星の巨人。DEC-457）
 		}
+		if (Group.bFromWorld && IsDungeonBossType(Group.UnitType))
+		{
+			// ボスは決まったダンジョンに 1 体だけ（DEC-355）。世界の文書の群れにいる同じ敵は出さない（DEC-462）。
+			UE_LOG(LogEvsGame, Display, TEXT("ボスの種類「%s」の群れ（%.0f, %.0f）は出しません"), *Group.UnitType.ToString(), Group.CenterM.X, Group.CenterM.Y);
+			continue;
+		}
 		const int32 BehaviorIndex = FindBehaviorIndex(Type->Behavior);
 		// 群れで出す敵（イルガルーン：8〜12 体）は、場面に書いた数が群れの範囲に入らなければ、群れの数にする（仕様書 05.07.04）。
 		const int32 PackSeed = FMath::RoundToInt(Group.PackSeedBase.X * 7.f + Group.PackSeedBase.Y * 13.f);
@@ -921,6 +928,7 @@ void AEvsGameMode::HandleUnitDied(const FEvsUnitDeath& Death)
 			}
 		}
 	}
+	HandleDungeonBossDied(Death.UnitId);
 	if (Death.Team == EEvsTeam::Ally && Death.PersonId > 0)
 	{
 		CompanionUnitByPerson.Remove(Death.PersonId);
@@ -1110,6 +1118,7 @@ void AEvsGameMode::RebuildUnitsFromState()
 	ChapterFoeUnits.Reset();	// 章の敵は UpdateChapterFoes が出し直す
 	ChapterFoeLost.Reset();
 	ChapterFoeRuns.Reset();
+	ResetDungeonBossRuns();	// ボスは UpdateDungeonBosses が、倒していない姿から出し直す
 	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
 	{
 		It->RegisterUnit();

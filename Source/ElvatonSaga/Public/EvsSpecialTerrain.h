@@ -60,6 +60,8 @@ namespace EvsSpecialTerrain
 	inline constexpr double LavaDamagePerSec = 50.0;
 	// 溶岩を平気で歩ける品（利用者の答え。原作どおり敵のサラマンダが落とす。DEC-269）。
 	ELVATONSAGA_API FName LavaWardItem();
+	// 流砂に飲まれなくなる品（まほうのくつ。デルランの 1 つ目の姿を倒すと手に入る。DEC-355(5)・376(1)）。ぬかるみ・岩場・湿原の遅さは変えない。
+	ELVATONSAGA_API FName QuicksandWardItem();
 	// 流砂に運ばれた先：町の円の外へ、これだけ出た所【仮】。
 	inline constexpr double OutskirtsOutsideM = 12.0;
 	// 流砂に運ばれたことを覚える進行の印（ハダルの町の人が話を変える。イベントの条件では terrain.quicksand）。
@@ -83,6 +85,8 @@ namespace EvsSpecialTerrain
 
 	// 位置（m）が入っている流砂（世界の ID が合うもの）。無ければ nullptr。
 	ELVATONSAGA_API const FEvsQuicksandDef* QuicksandAt(const FEvsSpecialTerrainFile& File, const FString& WorldId, const FVector2D& PosM);
+	// その位置で飲み込む流砂。まほうのくつを持っていれば（bWarded）いつも nullptr。
+	ELVATONSAGA_API const FEvsQuicksandDef* QuicksandSwallowing(const FEvsSpecialTerrainFile& File, const FString& WorldId, const FVector2D& PosM, bool bWarded);
 
 	// 町の外れ：町の中心から FromM の向きへ、町の半径 + OutskirtsOutsideM の所（FromM が中心と同じなら南）。
 	ELVATONSAGA_API FVector2D OutskirtsM(const FVector2D& TownCenterM, double TownRadiusM, const FVector2D& FromM);

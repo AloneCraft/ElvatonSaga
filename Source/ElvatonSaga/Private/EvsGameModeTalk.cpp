@@ -343,6 +343,7 @@ void AEvsGameMode::UpdateTalkerPresence()
 	ShowPendingMountainScene();
 	UpdateYuriaIsland();
 	UpdateChapterFoes();
+	UpdateDungeonBosses();
 	UpdateSealRoom();
 	UpdateSceneCamera();
 	UpdateSceneMark();

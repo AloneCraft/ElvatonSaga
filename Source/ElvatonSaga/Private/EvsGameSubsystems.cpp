@@ -108,6 +108,13 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("yuria_island.json"), IslandFile, OutErrors);
 	}
+	// ダンジョンの奥のボス（DEC-462）。無くてもよい。あるのに読めない・形が誤っているときは断る。
+	FEvsDungeonBossFile BossFile;
+	if (FPaths::FileExists(Directory / TEXT("dungeon_bosses.json")))
+	{
+		ReadJsonFile(Directory / TEXT("dungeon_bosses.json"), BossFile, OutErrors);
+	}
+	TSet<FString> PlanKeys;
 	// ダンジョンの溶岩と地底湖（DEC-327）。置き方の表が無ければ無し。読めないときは断る。
 	TMap<FString, TArray<FIntPoint>> LavaCells;
 	TMap<FString, TArray<FIntPoint>> LakeCells;
@@ -121,6 +128,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		}
 		for (const FEvsDungeonPlanEntry& Entry : PlanRules.Dungeons)
 		{
+			PlanKeys.Add(Entry.Key);
 			if (Entry.Lava.Num() > 0)
 			{
 				LavaCells.Add(Entry.Key, Entry.Lava);
@@ -174,6 +182,8 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	MountainBreaks = MoveTemp(MountainFile);
 	TimeGates = MoveTemp(GateFile);
 	YuriaIsland = MoveTemp(IslandFile);
+	DungeonBosses = MoveTemp(BossFile);
+	DungeonPlanKeys = MoveTemp(PlanKeys);
 	DungeonLava = MoveTemp(LavaCells);
 	DungeonLake = MoveTemp(LakeCells);
 	BattleTalk = MoveTemp(TalkFile);
@@ -505,6 +515,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TArray<FString> IslandErrors;
 	EvsYuriaIsland::Validate(YuriaIsland, ItemIds, IslandErrors);
 	AddWithFile(TEXT("yuria_island.json"), IslandErrors);
+	TArray<FString> BossErrors;
+	EvsDungeonBoss::Validate(DungeonBosses, UnitTypes, Items, DungeonPlanKeys, Chapters, BossErrors);
+	AddWithFile(TEXT("dungeon_bosses.json"), BossErrors);
 	AddWithFile(TEXT("quests.json"), QuestChainErrors);
 
 	// 数値の範囲（仕様書 18.05.03）。負の値段・負の量・0 以下の個数など、遊びで意味を成さない値を、ファイルと項目を示して断る。
@@ -646,6 +659,7 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 		Known.StoryFlags.Add(Def.BridgeFlag);	// 虹の橋が架かると立つ印（DEC-460）
 	}
 	Known.StoryFlags.Add(EvsSeal::SealedFlag());	// 影を封じると立つ印（DEC-455）
+	EvsDungeonBoss::CollectFlags(DungeonBosses, Known.StoryFlags);	// ダンジョンのボスを倒すと立つ印（DEC-462）
 	return Known;
 }
 
@@ -695,6 +709,7 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 	{
 		PresenceFlags.Add(Def.BridgeFlag);
 	}
+	EvsDungeonBoss::CollectFlags(DungeonBosses, PresenceFlags);	// ダンジョンのボスを倒すと立つ印
 	// 時の門の開く印と、島が現れる印は、どれかのイベントが立てる（立たなければ、ずっと閉じたまま。DEC-460）。
 	auto NeedRaised = [this, &StoryFlags](const TCHAR* File, const FString& Owner, FName Flag)
 	{
