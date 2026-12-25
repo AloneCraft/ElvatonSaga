@@ -1115,12 +1115,13 @@ void AEvsGameMode::ResetForNewGame()
 		Units->SetPersonOrders({});
 		Units->SetAllySpellsAllowed(true);
 	}
-	RebuildUnitsFromState();
+	// 主人公を先に出発点へ戻す。仲間は主人公のそばに出るので、後で戻すと、前に遊んでいた場所に取り残される。
 	if (UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>())
 	{
 		Battle->CloseCommand();
 		Battle->RespawnLeader();
 	}
+	RebuildUnitsFromState();
 	// 護衛で連れていた人も、置かれた場所へ戻す。
 	for (AEvsTalker* Talker : Talkers)
 	{

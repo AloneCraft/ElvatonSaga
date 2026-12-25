@@ -1,11 +1,11 @@
-# 原作の ROM から取り出した品物の値（GameData/original/rom_items.json。Tools/extract_original_rom.py が作る）を、
+# 原作の ROM から取り出した品物の値（ExternalData/original/rom_items.json。Tools/extract_original_rom.py が作る）を、
 # GameData/items.json の同じ名前の品へ取り込む。武器（剣・杖・弓）は attackBonus、防具（鎧・兜・盾）は defenseBonus、
 # 持てる職業は jobs（全員が持てる品は空の並び）、値段は price。名前が ROM に無い品（仮の品・たま・薬）は変えない。
 # 使い方：python -I Tools/import_original_items.py
 import json, sys
 
 ITEMS = 'GameData/items.json'
-ROM = 'GameData/original/rom_items.json'
+ROM = 'ExternalData/original/rom_items.json'
 WEAPON = {'Weapon', 'Staff', 'Bow'}
 ARMOR = {'Armor', 'Helmet', 'Shield'}
 

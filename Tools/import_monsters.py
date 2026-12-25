@@ -1,7 +1,7 @@
 # 原作のモンスター図鑑（利用者が保存したページ。G:\UE\5.8\ミネルバトンサーガ\ の .mhtml）から、
 # 敵の種類を GameData/unit_types.json へ取り込む（DEC-178）。
 # 図鑑から取り込むのは、名前・HP・お宝（お金と落とす品）と、画像の平均の色だけ。説明文や画像そのものは写さない。
-# 経験値・強さ・守り・速さ・毒の重さは、原作の ROM から取り出した GameData/original/rom_units.json を使う。
+# 経験値・強さ・守り・速さ・毒の重さは、原作の ROM から取り出した ExternalData/original/rom_units.json を使う。
 # 使い方：python -I Tools/import_monsters.py <mhtml のあるフォルダー>
 # 何度流しても同じ結果になる（mon_ で始まる種類だけを作り直す）。
 import email, glob, html, json, os, re, struct, sys, zlib
@@ -10,7 +10,7 @@ from email import policy
 HP_SCALE = 1.0  # 戦闘で使う HP ＝ 原作の HP（原作は細かい攻撃を何度も当てて倒す。利用者の決定。DEC-178）
 
 
-# 敵の強さ・守り・速さ・経験値・毒の重さは、原作の ROM から取り出した値（GameData/original/rom_units.json。
+# 敵の強さ・守り・速さ・経験値・毒の重さは、原作の ROM から取り出した値（ExternalData/original/rom_units.json。
 # Tools/extract_original_rom.py が作る）を使う。DEC-219 の仮の式は使わない。図鑑と ROM が違うときは ROM を正とする。
 # 図鑑と ROM で名前の書き方が違う敵は、ここで結び付ける（左が図鑑、右が ROM）。
 ROM_NAME = {'ビッグマウス': 'ビックマウス', 'ノスフェラトゥ': 'ノスフェラトウ', 'ガグラム': 'カグラム',
@@ -29,7 +29,7 @@ DROP_ITEM_ID = {
 
 
 def load_rom_units():
-    path = 'GameData/original/rom_units.json'
+    path = 'ExternalData/original/rom_units.json'
     units = json.load(open(path, encoding='utf-8'))['units']
     return {u['name']: u for u in units if not u['companion']}
 
@@ -281,7 +281,7 @@ def main():
     # 体力 0 の行（戦う相手ではない）は除く。同じ名前が複数あるときは（2）（3）…を付ける。見た目の色は仮の灰色。
     in_book = {ROM_NAME.get(m['name'], m['name']) for m in monsters}
     steps = sorted({(t['originalExp'], t['goldReward']) for t in data['types'] if t['id'].startswith('mon_')})
-    extra = [u for u in json.load(open('GameData/original/rom_units.json', encoding='utf-8'))['units']
+    extra = [u for u in json.load(open('ExternalData/original/rom_units.json', encoding='utf-8'))['units']
              if not u['companion'] and u['name'] not in in_book and u['hp'] > 0]
     seen = {}
     for k, u in enumerate(extra):

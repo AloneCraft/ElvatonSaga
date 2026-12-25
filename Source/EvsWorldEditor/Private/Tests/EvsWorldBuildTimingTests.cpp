@@ -46,6 +46,7 @@ bool FEvsWorldBuildTimingTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("世界の名前"), Root->GetStringField(TEXT("world")), World);
 		TestTrue(TEXT("大きさ・計画の印・時刻"), Root->GetNumberField(TEXT("sizeM")) > 0.0 && !Root->GetStringField(TEXT("planHash")).IsEmpty() && !Root->GetStringField(TEXT("at")).IsEmpty());
+		TestEqual(TEXT("小さな世界は、合否を付けない"), Root->GetStringField(TEXT("verdict")), FString(TEXT("not_judged")));
 		TestTrue(TEXT("機械の名前"), !Root->GetObjectField(TEXT("environment"))->GetStringField(TEXT("cpu")).IsEmpty());
 		const TSharedPtr<FJsonObject> Seconds = Root->GetObjectField(TEXT("seconds"));
 		double Sum = 0.0;
@@ -60,6 +61,11 @@ bool FEvsWorldBuildTimingTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("合計は段階の和より小さくない（和 %.3f・反映 %.3f・合計 %.3f）"), Sum, Apply, Seconds->GetNumberField(TEXT("total"))),
 			Apply + 0.001 >= Sum && Seconds->GetNumberField(TEXT("total")) + 0.001 >= Apply);
 	}
+	// 合否は、南の世界を地形まで作ったときだけ付く（DEC-457）。
+	TestEqual(TEXT("ちょうど 120 秒は合格"), UEvsWorldEditorSubsystem::JudgeBuildWorld(TEXT("W1"), true, 120.0), FString(TEXT("pass")));
+	TestEqual(TEXT("120 秒を超えたら不合格"), UEvsWorldEditorSubsystem::JudgeBuildWorld(TEXT("W1"), true, 120.1), FString(TEXT("fail")));
+	TestEqual(TEXT("地形を作らない回は、判定しない"), UEvsWorldEditorSubsystem::JudgeBuildWorld(TEXT("W1"), false, 10.0), FString(TEXT("not_judged")));
+	TestEqual(TEXT("ほかの世界は、判定しない"), UEvsWorldEditorSubsystem::JudgeBuildWorld(TEXT("W2"), true, 500.0), FString(TEXT("not_judged")));
 	Subsystem->ClearGenerated();
 	Files.DeleteDirectory(*Dir, false, true);
 	return true;

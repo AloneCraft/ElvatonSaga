@@ -271,6 +271,15 @@ namespace
 	}
 }
 
+FString UEvsWorldEditorSubsystem::JudgeBuildWorld(const FString& WorldId, bool bWriteLandscape, double TotalSeconds)
+{
+	if (!bWriteLandscape || WorldId != TEXT("W1"))
+	{
+		return TEXT("not_judged");
+	}
+	return TotalSeconds <= BuildWorldLimitSeconds ? TEXT("pass") : TEXT("fail");
+}
+
 bool UEvsWorldEditorSubsystem::MeasureBuildWorld(const FString& WorldId, bool bWriteLandscape, const FString& OutDir, FString& OutFile, FString& OutSummary, TArray<FString>& OutErrors)
 {
 	if (!OpenWorld(WorldId, OutErrors))
@@ -306,6 +315,9 @@ bool UEvsWorldEditorSubsystem::MeasureBuildWorld(const FString& WorldId, bool bW
 	Root->SetNumberField(TEXT("sizeM"), Doc.World.SizeM);
 	Root->SetStringField(TEXT("planHash"), LastApply.PlanHash);
 	Root->SetBoolField(TEXT("landscape"), bWriteLandscape);
+	const FString Verdict = JudgeBuildWorld(WorldId, bWriteLandscape, Total);
+	Root->SetStringField(TEXT("verdict"), Verdict);
+	Root->SetNumberField(TEXT("limitSeconds"), BuildWorldLimitSeconds);
 	Root->SetStringField(TEXT("at"), FDateTime::Now().ToIso8601());
 	Root->SetStringField(TEXT("commit"), EvsReadCommitMark());
 	Root->SetObjectField(TEXT("seconds"), Seconds);
@@ -326,8 +338,9 @@ bool UEvsWorldEditorSubsystem::MeasureBuildWorld(const FString& WorldId, bool bW
 		OutErrors.Add(TEXT("計測の記録を書けません：") + OutFile);
 		return false;
 	}
-	OutSummary = FString::Printf(TEXT("%s（%d m）の全再生成：合計 %.1f 秒（計画 %.1f・高さ %.1f・合成 %.1f・生成物 %.1f）。記録 %s"),
-		*WorldId, Doc.World.SizeM, Total, LastApply.PlanSeconds, LastApply.HeightSeconds, LastApply.MergeSeconds, LastApply.ActorSeconds, *OutFile);
+	OutSummary = FString::Printf(TEXT("%s（%d m）の全再生成：合計 %.1f 秒（計画 %.1f・高さ %.1f・合成 %.1f・生成物 %.1f）。%s。記録 %s"),
+		*WorldId, Doc.World.SizeM, Total, LastApply.PlanSeconds, LastApply.HeightSeconds, LastApply.MergeSeconds, LastApply.ActorSeconds,
+		Verdict == TEXT("pass") ? TEXT("合格（120 秒以内）") : Verdict == TEXT("fail") ? TEXT("不合格（120 秒を超えた）") : TEXT("判定しない"), *OutFile);
 	return true;
 }
 

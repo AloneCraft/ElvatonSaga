@@ -15,6 +15,7 @@
 #include "EvsGameFramework.h"
 #include "EvsScreenFlowSubsystem.h"
 #include "EvsPlayerControllerTestAccess.h"
+#include "EvsUnitSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -268,6 +269,47 @@ namespace EvsTitleMenuAcceptance
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		return World->SpawnActor<AEvsPlayerController>(AEvsPlayerController::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator, Params);
 	}
+}
+
+// 14.01・DEC-186：遠くまで歩いてから題名へ戻り、「はじめから」を選ぶと、主人公も始めの仲間も出発点にそろう。
+// 前は、仲間が前に遊んでいた場所に取り残された（2 時間の遊びの試験の 2 周目で見つかった）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTitleAcceptanceRestartPartyTest, "Evs.Game.Title.Acceptance.RestartParty", Flags)
+bool FEvsTitleAcceptanceRestartPartyTest::RunTest(const FString& Parameters)
+{
+	FRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UEvsUnitSubsystem* Units = Rig.World->GetSubsystem<UEvsUnitSubsystem>();
+	const FVector Start = Units ? Units->GetLeaderLocation() : FVector::ZeroVector;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEvsPlayerCharacter* Hero = Rig.World->SpawnActor<AEvsPlayerCharacter>(AEvsPlayerCharacter::StaticClass(), Start + FVector(0.0, 0.0, 200.0), FRotator::ZeroRotator, Params);
+	if (TestNotNull(TEXT("人物の仕組み"), Units) && TestNotNull(TEXT("主人公"), Hero) && TestTrue(TEXT("遊ぶ画面から始まる"), Rig.Flow->GetState().Screen == EEvsScreen::Playing))
+	{
+		Hero->SetActorLocation(Start + FVector(300000.0, 200000.0, 200.0), false, nullptr, ETeleportType::TeleportPhysics);
+		TestTrue(TEXT("題名へ戻り、もう一度はじめから"), Rig.ToTitle() && Rig.Flow->StartNewGame());
+		TestTrue(TEXT("主人公は出発点にいる"), FVector::Dist2D(Hero->GetActorLocation(), Start) < 100.0);
+		int32 Companions = 0;
+		for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
+		{
+			if (Member.Protagonist)
+			{
+				continue;
+			}
+			++Companions;
+			FVector At = FVector::ZeroVector;
+			const bool bFound = Units->GetUnitLocation(Rig.GameMode->FindCompanionUnitId(Member.PersonId), At);
+			TestTrue(FString::Printf(TEXT("人物 %d は主人公のそばにいる（%.0f cm）"), Member.PersonId, FVector::Dist2D(At, Hero->GetActorLocation())),
+				bFound && FVector::Dist2D(At, Hero->GetActorLocation()) < 2000.0);
+		}
+		TestTrue(TEXT("始めの仲間がいる"), Companions > 0);
+		float Hp = 0.f, MaxHp = 0.f;
+		TestTrue(TEXT("主人公の体力は満ちている"), Units->GetUnitHealth(Hero->GetUnitId(), Hp, MaxHp) && Hp > 0.f && FMath::IsNearlyEqual(Hp, MaxHp));
+	}
+	Rig.Close(*this);
+	return true;
 }
 
 // 14.01.03（DEC-345(1)・DEC-370(3)）：題名の 2 行を ↑↓ で選び、選んだ行を決める。読める記録があれば「つづきから」から始まる。

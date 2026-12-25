@@ -1,12 +1,13 @@
 # 原作（ファミコン版『ミネルバトンサーガ ラゴンの復活』）の ROM から、事実のデータ（名前と数値）だけを取り出し、
-# GameData/original/ の JSON に書く。ROM は読むだけで、動かさない・書き換えない。ROM そのものはプロジェクトに入れない。
+# ExternalData/original/ の JSON に書く。ROM は読むだけで、動かさない・書き換えない。ROM そのものはプロジェクトに入れない。
+# 取り出した JSON も、Git と配布物には入れない（DEC-455。.gitignore で外し、書き出しの検査が混入を失敗にする）。
 # 使い方：python -I Tools/extract_original_rom.py <ROM のパス>
 # 対象の ROM：改造されていない元の形（iNES の見出し、マッパー 80）。指紋（SHA1）が違えば止まる。
 # 表の場所と意味は、命令を読み解いて確かめた（仕様書/実装仕様/原作の資料.md の「原作の ROM」）。
 import hashlib, json, os, sys
 
 EXPECTED_SHA1 = '10fb4589aab0f9f5ea04ba0ffe089ed2e2c2855c'
-OUT_DIR = os.path.join(os.path.dirname(__file__), '..', 'GameData', 'original')
+OUT_DIR = os.path.join(os.path.dirname(__file__), '..', 'ExternalData', 'original')
 
 # 文字の絵（CHR の最後のページ）から読み取った、番号と文字の対応
 ROWS = {

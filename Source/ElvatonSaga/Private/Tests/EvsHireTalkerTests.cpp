@@ -229,7 +229,7 @@ bool FEvsHireTalkerWorldTest::RunTest(const FString& Parameters)
 	const FString ChosenName = Rig.GameMode->FindTalker(HtkId(Chosen))->GetDef().Name;
 	FString Message, Header;
 	TArray<FString> Rows;
-	TestTrue(TEXT("名札は「話す」"), Rig.GameMode->FindTalker(HtkId(Chosen))->GetLabel().Contains(ChosenName) && Rig.GameMode->FindTalker(HtkId(Chosen))->GetLabel().Contains(TEXT("話す")));
+	TestEqual(TEXT("名札は、名前だけ"), Rig.GameMode->FindTalker(HtkId(Chosen))->GetLabel(), ChosenName);
 	Rig.SetGold(99);
 	TestTrue(TEXT("話すと、雇う窓が開く"), Rig.Speak(Chosen, Message) && Rig.WindowOpen());
 	Rig.GameMode->DescribeTavernHire(Header, Rows);

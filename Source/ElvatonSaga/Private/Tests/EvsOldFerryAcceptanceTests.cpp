@@ -344,7 +344,7 @@ bool FEvsOfyLookTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("%s：舟の底が、置く所の高さに合い、向きが残る"), Look),
 			FMath::IsNearlyZero(Talker->GetActorLocation().Z, 0.1) && FMath::IsNearlyEqual(Talker->GetActorRotation().Yaw, 106.0, 0.1));
-		TestTrue(FString::Printf(TEXT("%s：名札は「調べる」"), Look), Talker->GetLabel().Contains(TEXT("調べる")));
+		TestEqual(FString::Printf(TEXT("%s：名札は、名前だけ"), Look), Talker->GetLabel(), Talker->GetDef().Name);
 		Talker->Destroy();
 	}
 	Rig.Close(*this);

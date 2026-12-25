@@ -36,6 +36,7 @@
         窓の書体（M PLUS Rounded 1c）と、その使用許諾の全文があること。
   構成によらず失敗：書体を作るときの見本の絵、許していない EvsGame の書体（原作の ROM の字形から作った物。権利の確認が済むまで
         配らない。DEC-065・389）。環境変数 EVS_PACKAGE_EVSGAME_FONT=1 か --allow-evsgame-font で許すと警告になる。
+  構成によらず失敗：原作の ROM から取り出した値（rom_*.json。DEC-455）。
   大きさ：展開した後の合計が 10GB を超えたら警告（20.05.02）。
 """
 import argparse
@@ -55,7 +56,8 @@ SCHEMA = 1
 PROJECT_NAME = 'ElvatonSaga'
 EXE = PROJECT_NAME + '.exe'
 ZIP_TOP = PROJECT_NAME
-ORIGINAL_DATA_PREFIX = 'elvatonsaga/gamedata/original/'
+# 原作の ROM から取り出した値（DEC-455）。元の置き場所（GameData/original）と、取り出す台本が付ける名前（rom_*.json）の両方で探す。
+ORIGINAL_DATA_RE = re.compile(r'(?:^|/)(?:gamedata|externaldata)/original/|(?:^|/)rom_[^/]*\.json$', re.IGNORECASE)
 
 # 配布物に必ず要る GameData の JSON（プロジェクトの GameData にあるものは、さらに全部要る）。
 CORE_GAMEDATA = [
@@ -312,10 +314,10 @@ def inspect_files(root, rows, config, platform_dir, project_root, allow_evsgame=
     if total > max_bytes:
         warnings.append('展開した後の大きさが上限を超えています：%s バイト（上限 %s バイト）' % (format(total, ','), format(max_bytes, ',')))
 
-    # --- 原作の ROM から作ったデータ（利用者の決定 2026-12-06：権利の確認が済むまで、警告だけにする）---
-    original = [rel for rel in rels if rel.lower().startswith(ORIGINAL_DATA_PREFIX)]
+    # --- 原作の ROM から作ったデータ（利用者の決定 2026-12-25：配布物に入れない。DEC-455）---
+    original = [rel for rel in rels if ORIGINAL_DATA_RE.search(rel)]
     if original:
-        warnings.append('原作の ROM から作ったデータが %d 個入っています（権利の確認が済むまで、配る前に見直す）：%s ほか' % (len(original), original[0]))
+        errors.append('原作の ROM から作ったデータが %d 個入っています（配布物には入れない。ExternalData/original に置く）：%s ほか' % (len(original), original[0]))
 
     # --- 出荷用の構成：実行ファイルに開発用の起動引数の名前が残っていないこと ---
     if config == 'Shipping':

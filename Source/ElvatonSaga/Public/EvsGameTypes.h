@@ -264,7 +264,7 @@ struct ELVATONSAGA_API FEvsPeopleFile
 	UPROPERTY() TArray<FEvsPersonDef> People;
 };
 
-// 傭兵の階級の表（GameData/mercenary_ranks.json。原作の ROM の値。GameData/original/rom_mercenaries.json の写し）。
+// 傭兵の階級の表（GameData/mercenary_ranks.json。原作の ROM の値。ExternalData/original/rom_mercenaries.json の写し）。
 // 階級は経験値で決まり、MinExp 以上で上がる。雇えるのは HirePrice が 1 以上の階級（1〜5）で、雇うとその階級・HireStartExp から始まる。
 // 体力・強さ・守り・速さは階級ごとに決まった値で、倍率ではない。
 USTRUCT()

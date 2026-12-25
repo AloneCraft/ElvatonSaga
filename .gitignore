@@ -29,3 +29,6 @@ __pycache__/
 # ROM の字形から作った書体は、権利の確認（DEC-065）が済むまで入れない
 ExternalFonts/EvsGame-*.ttf
 ExternalFonts/hiragana_sample.jpg
+
+# 原作の ROM から取り出した値は、入れない。手元にだけ置く（DEC-455）
+ExternalData/original/

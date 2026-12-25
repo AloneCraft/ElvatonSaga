@@ -307,9 +307,7 @@ FString AEvsTalker::GetLabel() const
 	{
 		return FString();
 	}
-	// 物は「調べる」、人（光る人の姿の神ハーンも）は「話す」。
-	const bool bPerson = Def.Look.IsNone() || Def.Look == TEXT("light");
-	return FString::Printf(TEXT("%s（E で%s）"), *Def.Name, bPerson ? TEXT("話す") : TEXT("調べる"));
+	return Def.Name;	// 操作の説明は付けない（DEC-458）
 }
 
 bool AEvsTalker::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
@@ -424,9 +422,9 @@ FString AEvsServicePoint::GetLabel() const
 		const FEvsMercRankDef* Tier = (TierParty && TierMaster) ? EvsGrowth::RankDef(TierMaster->Get().Growth, TierParty->GetRecruitTier()) : nullptr;
 		if (Tier)
 		{
-			return FString::Printf(TEXT("%s（%s・E で雇う：◀%s %d▶・いじひ 1 日 %d から）"), *Def.Name, Kind, *Tier->Name, Tier->HirePrice, EvsServices::UpkeepFor(Tier->Rank));
+			return FString::Printf(TEXT("%s（%s・◀%s %d▶・いじひ 1 日 %d から）"), *Def.Name, Kind, *Tier->Name, Tier->HirePrice, EvsServices::UpkeepFor(Tier->Rank));
 		}
-		return FString::Printf(TEXT("%s（%s・E で使う・いじひ 1 日 %d から）"), *Def.Name, Kind, EvsServices::UpkeepFor(1));
+		return FString::Printf(TEXT("%s（%s・いじひ 1 日 %d から）"), *Def.Name, Kind, EvsServices::UpkeepFor(1));
 	}
 	if (Def.Kind == EEvsServiceKind::Inn)
 	{
@@ -434,10 +432,10 @@ FString AEvsServicePoint::GetLabel() const
 		if (const UEvsPartySubsystem* InnParty = GetGameSubsystem<UEvsPartySubsystem>(this))
 		{
 			const int32 Fee = EvsServices::InnFee(InnParty->GetRoster(), Def.Price);
-			return FString::Printf(TEXT("%s（%s・E で泊まる・%d 人で %d）"), *Def.Name, Kind, EvsParty::CountByState(InnParty->GetRoster(), EEvsMemberState::Active), Fee);
+			return FString::Printf(TEXT("%s（%s・%d 人で %d）"), *Def.Name, Kind, EvsParty::CountByState(InnParty->GetRoster(), EEvsMemberState::Active), Fee);
 		}
 	}
-	return FString::Printf(TEXT("%s（%s・E で使う）"), *Def.Name, Kind);
+	return FString::Printf(TEXT("%s（%s）"), *Def.Name, Kind);
 }
 
 bool AEvsServicePoint::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
@@ -581,7 +579,7 @@ FString AEvsChest::GetLabel() const
 	{
 		return TEXT("宝箱（空）");
 	}
-	return Taken.ContainsByPredicate([](int32 N) { return N > 0; }) ? FString(TEXT("宝箱（まだ中身がある・E で受け取る）")) : FString(TEXT("宝箱（E で開ける）"));
+	return Taken.ContainsByPredicate([](int32 N) { return N > 0; }) ? FString(TEXT("宝箱（まだ中身がある）")) : FString(TEXT("宝箱"));
 }
 
 bool AEvsChest::Interact(AEvsPlayerCharacter* By, FString& OutMessage)

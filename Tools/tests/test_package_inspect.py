@@ -131,12 +131,18 @@ class PackageInspectTest(unittest.TestCase):
         self.assertIn('zip は作りません', text)
         self.assertFalse(os.path.exists(out))
 
-    def test_original_rom_data_only_warns(self):
-        write(os.path.join(self.pkg, 'ElvatonSaga', 'GameData', 'original', 'rom_units.json'), '{}')
+    def test_original_rom_data_fails(self):
+        # 元の置き場所でも、GameData の直下へ写した場合でも見つける（DEC-455）。
+        for parts in (('original', 'rom_units.json'), ('rom_items.json',)):
+            path = os.path.join(self.pkg, 'ElvatonSaga', 'GameData', *parts)
+            write(path, '{}')
+            code, text = self.inspect()
+            self.assertEqual(code, 1, text)
+            self.assertIn('原作の ROM から作ったデータが 1 個', text)
+            os.remove(path)
         code, text = self.inspect()
         self.assertEqual(code, 0, text)
-        self.assertIn('原作の ROM から作ったデータが 1 個', text)
-        self.assertIn('警告', text)
+        self.assertNotIn('原作の ROM から作ったデータ', text)
 
     # --- 欠けている ---
     def test_missing_files_are_named(self):

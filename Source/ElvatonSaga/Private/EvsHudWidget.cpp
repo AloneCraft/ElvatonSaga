@@ -525,7 +525,7 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 		const FSlateFontInfo TargetFont = HudFont(17);
 		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const float Scale = AllottedGeometry.Scale > 0.f ? AllottedGeometry.Scale : 1.f;
-		// E で調べる相手（仕様書 11.05、利用者の決定 2026-12-06）：その名前だけ明るくして「E」を付け、上で「▼」を揺らす。ほかの名前は薄く出す。
+		// E で調べる相手（仕様書 11.05、利用者の決定 2026-12-06）：その名前だけ大きく明るくして縁取り、上で「▼」を揺らす。ほかの名前は薄く出す。押すキーは書かない（DEC-458）。
 		const AEvsPlayerCharacter* Player = Cast<AEvsPlayerCharacter>(Pawn);
 		const AActor* Target = Player ? Player->FindInteractTarget() : nullptr;
 		const double Now = World->GetRealTimeSeconds();
@@ -556,7 +556,7 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 				continue;	// 名前の無い相手（隠し扉を調べる点）には、札も矢印も出さない
 			}
 			const bool bTarget = *It == Target;
-			FString Label = bTarget ? TEXT("E  ") + Interactable->GetLabel() : Interactable->GetLabel();
+			FString Label = Interactable->GetLabel();
 			FVector Origin;
 			FVector Extent;
 			It->GetActorBounds(true, Origin, Extent);

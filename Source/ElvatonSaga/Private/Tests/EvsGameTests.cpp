@@ -571,7 +571,7 @@ bool FEvsGameMasterDataTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("傭兵は原作の名前で、始めは仲間でない（雇うときに値段の段を選ぶ）"), FirstMerc && FirstMerc->Name == TEXT("ユラト") && !FirstMerc->InitiallyJoined);
 	}
 	{
-		// 原作の武器・防具（DEC-220）。強さ・守り・持てる職業・値段は原作の ROM の値（DEC-227。GameData/original/rom_items.json）。
+		// 原作の武器・防具（DEC-220）。強さ・守り・持てる職業・値段は原作の ROM の値（DEC-227。ExternalData/original/rom_items.json）。
 		// 本作で足した武器・防具（原作の ROM に無い。値は【仮】。レオンの時代の町 DEC-283 のオケアノス）は数えない。
 		const TSet<FName> AddedInThisGame = { FName(TEXT("eq_trident")), FName(TEXT("eq_uroko_yoroi")) };
 		int32 OriginalCount = 0;
@@ -3009,6 +3009,7 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 		if (const IEvsInteractable* Interactable = Cast<IEvsInteractable>(*It))
 		{
 			(Interactable->GetLabel().IsEmpty() ? Unlabeled : Labeled)++;
+			TestFalse(FString::Printf(TEXT("札に、押すキーを書かない（DEC-458）：%s"), *Interactable->GetLabel()), Interactable->GetLabel().Contains(TEXT("E で")));
 		}
 	}
 	TestTrue(FString::Printf(TEXT("調べられる物がある（%d 個）"), Labeled), Labeled > 0);
@@ -3021,15 +3022,14 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 	}
 	if (TestNotNull(TEXT("宝箱がある"), Chest))
 	{
-		TestTrue(TEXT("開ける前は「E で開ける」"), Chest->GetLabel().Contains(TEXT("E で開ける")));
+		TestEqual(TEXT("開ける前は、名前だけ"), Chest->GetLabel(), FString(TEXT("宝箱")));
 		FString Message;
 		TestTrue(TEXT("宝箱を開けられる"), Chest->Interact(nullptr, Message));
 		TestTrue(TEXT("開けた後は「空」"), Chest->GetLabel().Contains(TEXT("空")));
 	}
 	for (TActorIterator<AEvsServicePoint> It(World); It; ++It)
 	{
-		// 使い方：ふだんは「E で使う」。雇い場は段を選んで雇うので「E で雇う」（DEC-239）。宿は人数と額を出して「E で泊まる」（DEC-386）。
-		TestTrue(*FString::Printf(TEXT("施設の名前に、使い方（E で使う・E で雇う・E で泊まる）が出る：%s"), *It->GetLabel()), It->GetLabel().Contains(TEXT("E で使う")) || It->GetLabel().Contains(TEXT("E で泊まる")) || It->GetLabel().Contains(TEXT("E で雇う")));
+		TestTrue(*FString::Printf(TEXT("施設の札に、名前と種類が出る：%s"), *It->GetLabel()), It->GetLabel().Contains(TEXT("（")) && !It->GetLabel().StartsWith(TEXT("（")));
 		if (It->GetLabel().Contains(TEXT("雇い場")))
 		{
 			TestTrue(TEXT("雇い場の案内に、1 日の維持費が出る（DEC-177）"), It->GetLabel().Contains(FString::Printf(TEXT("いじひ 1 日 %d"), EvsServices::UpkeepFor(1))));

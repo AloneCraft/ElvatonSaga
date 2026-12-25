@@ -149,7 +149,7 @@ bool FEvsChestAcceptanceWorldTest::RunTest(const FString& Parameters)
 	}
 	Big->Setup(BigDef);
 	Small->Setup(SmallDef);
-	TestEqual(TEXT("開ける前の名前"), Big->GetLabel(), FString(TEXT("宝箱（E で開ける）")));
+	TestEqual(TEXT("開ける前の名前"), Big->GetLabel(), FString(TEXT("宝箱")));
 
 	// 満杯に近い（がんやく 97 個）：剣は 1 本、がんやくは 2 個だけ受け取り、3 個は箱に残る。
 	FEvsInventoryState Start;
@@ -162,13 +162,13 @@ bool FEvsChestAcceptanceWorldTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("剣 1 本と、がんやく 99 個"), Inventory->GetCount(TEXT("old_sword")) == 1 && Inventory->GetCount(TEXT("potion")) == 99);
 	TestFalse(TEXT("残りがあるので、空の印は立たない"), Progress->HasFlag(Big->GetFlagName()));
 	TestTrue(TEXT("受け取った数は行ごとの印で持つ（全部受け取った剣の行も）"), Progress->HasFlag(EvsChest::TakenFlag(BigDef.Id, 1, 2)) && Progress->HasFlag(EvsChest::TakenFlag(BigDef.Id, 0, 1)));
-	TestEqual(TEXT("残りのある箱の名前"), Big->GetLabel(), FString(TEXT("宝箱（まだ中身がある・E で受け取る）")));
+	TestEqual(TEXT("残りのある箱の名前"), Big->GetLabel(), FString(TEXT("宝箱（まだ中身がある）")));
 	TestFalse(TEXT("99 個のままでは、残りを受け取れない"), Big->Interact(nullptr, Message));
 	TestTrue(FString::Printf(TEXT("受け取れない理由が出る（%s）"), *Message), Message.Contains(TEXT("持ち物がいっぱい")));
 	TestEqual(TEXT("受け取れなかったとき、剣も増えない（もう 1 本もらえない）"), Inventory->GetCount(TEXT("old_sword")), 1);
 
 	// 別の箱は別々：小さい箱は、大きい箱を開けたことと関係なく閉じたまま。
-	TestEqual(TEXT("同じ見た目の別の箱は、閉じたまま"), Small->GetLabel(), FString(TEXT("宝箱（E で開ける）")));
+	TestEqual(TEXT("同じ見た目の別の箱は、閉じたまま"), Small->GetLabel(), FString(TEXT("宝箱")));
 
 	// 保存してから、残りをもらい、読み込む：記録したときの残り（3 個）に戻る。
 	FString Error;
