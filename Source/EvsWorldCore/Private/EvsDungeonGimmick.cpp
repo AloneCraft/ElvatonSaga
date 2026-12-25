@@ -87,6 +87,14 @@ bool EvsDungeonGimmick::Validate(const FEvsDungeonLayout& Layout, const TArray<F
 		{
 			OutErrors.Add(Who + TEXT("（鍵穴）には使う持ち物（item）が要る"));
 		}
+		if (EvsIceBridge::IsBridge(G))
+		{
+			const auto Open = [&Layout, &G](int32 Dx, int32 Dy) { return EvsDungeon::IsWalkable(EvsDungeon::CellAt(Layout, G.Col + Dx, G.Row + Dy)); };
+			if (!(Open(-1, 0) && Open(1, 0)) && !(Open(0, -1) && Open(0, 1)))
+			{
+				OutErrors.Add(Who + TEXT("（氷の橋）は、まっすぐ渡れる通路のマスに置く"));
+			}
+		}
 	}
 	for (const FEvsWorldGimmick& G : Gimmicks)
 	{
@@ -338,4 +346,126 @@ bool EvsDungeonGimmick::PlaceGate(const FEvsDungeonLayout& Layout, const TArray<
 	OutGate.Row = Best.Y;
 	OutGate.Item = Item;
 	return true;
+}
+
+// ---------------- EvsIceBridge ----------------
+
+bool EvsIceBridge::IsBridge(const FEvsWorldGimmick& Gimmick)
+{
+	return Gimmick.Kind == EvsDungeonGimmick::Lock && Gimmick.Item == ItemId;
+}
+
+EvsIceBridge::EEvent EvsIceBridge::Step(FState& State, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell, int32 HeldCount, double NowSec)
+{
+	const FIntPoint ToBridge = FIntPoint(Bridge.Col, Bridge.Row) - HeroCell;
+	switch (State.Phase)
+	{
+	case EPhase::Broken:
+		if (FMath::Abs(ToBridge.X) + FMath::Abs(ToBridge.Y) != 1)
+		{
+			State.bToldNeed = false;	// 離れた：次に来たら、また知らせる
+			return EEvent::None;
+		}
+		if (HeldCount <= 0)
+		{
+			const bool bTold = State.bToldNeed;
+			State.bToldNeed = true;
+			return bTold ? EEvent::None : EEvent::NeedItem;
+		}
+		State = FState();
+		State.Phase = EPhase::Building;
+		State.Dir = ToBridge;
+		State.BuildStartSec = NowSec;
+		return EEvent::UseItem;
+	case EPhase::Building:
+		if (NowSec - State.BuildStartSec < BuildSec)
+		{
+			return EEvent::None;
+		}
+		State.Phase = EPhase::Whole;
+		return EEvent::Opened;
+	case EPhase::Whole:
+		State.bStepped |= ToBridge == FIntPoint(0, 0);
+		if (!State.bStepped || -(ToBridge.X * State.Dir.X + ToBridge.Y * State.Dir.Y) < PastCells)
+		{
+			return EEvent::None;	// まだ渡り終えていない（引き返しても、橋は残る）
+		}
+		State = FState();
+		return EEvent::Collapsed;
+	}
+	return EEvent::None;
+}
+
+bool EvsIceBridge::ItemGoesBack(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& OpenIds, int32 HeldCount)
+{
+	const TArray<FIntPoint> Entrances = EvsDungeon::FindCells(Layout, EvsDungeon::Entrance);
+	if (HeldCount > 0 || Entrances.Num() != 1)
+	{
+		return false;
+	}
+	TSet<FString> Open = OpenIds;
+	for (const FEvsWorldGimmick& G : Gimmicks)
+	{
+		if (IsBridge(G)) { Open.Remove(G.Id); }
+	}
+	const FEvsDungeonLayout Now = EvsDungeonGimmick::RuntimeLayout(Layout, Gimmicks, Open);
+	const TSet<FIntPoint> Reach = EvsDungeon::Reachable(Now, Entrances[0]);
+	for (const FEvsWorldGimmick& G : Gimmicks)
+	{
+		if (!IsBridge(G)) { continue; }
+		bool bThis = false, bBeyond = false;	// 橋の隣に、入口から行ける所と、行けない所がある
+		for (const FIntPoint& D : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+		{
+			const FIntPoint Next = FIntPoint(G.Col, G.Row) + D;
+			if (EvsDungeon::IsWalkable(EvsDungeon::CellAt(Now, Next.X, Next.Y)))
+			{
+				(Reach.Contains(Next) ? bThis : bBeyond) = true;
+			}
+		}
+		if (bThis && bBeyond) { return true; }
+	}
+	return false;
+}
+
+double EvsIceBridge::RowPlaced(double Progress, int32 Row)
+{
+	return FMath::Clamp(Progress * Rows - Row, 0.0, 1.0);
+}
+
+double EvsIceBridge::RowDropCm(double Sec, int32 Row)
+{
+	const double Falling = FMath::Max(0.0, Sec - 0.12 * Row);
+	return 490.0 * Falling * Falling;
+}
+
+FVector2D EvsIceBridge::WorldDir(const FIntPoint& CellDir)
+{
+	return FVector2D(-CellDir.Y, CellDir.X);
+}
+
+EvsIceBridge::FPose EvsIceBridge::MakePose(const FVector2D& CenterCm, const FVector2D& Along, double CellCm, TFunctionRef<double(double XCm, double YCm)> GroundZ)
+{
+	const double Half = CellCm * 0.5;
+	const FVector2D Side(-Along.Y, Along.X);
+	const auto At = [&](double A, double S)
+	{
+		const FVector2D P = CenterCm + Along * A + Side * S;
+		return GroundZ(P.X, P.Y);
+	};
+	const double Back = At(-Half, 0.0);
+	const double Front = At(Half, 0.0);
+	double Lift = 0.0;
+	for (int32 I = -2; I <= 2; ++I)
+	{
+		for (int32 J = -2; J <= 2; ++J)
+		{
+			const double A = Half * 0.5 * I;
+			Lift = FMath::Max(Lift, At(A, Half * 0.5 * J) - FMath::Lerp(Back, Front, (A + Half) / CellCm));
+		}
+	}
+	FPose Pose;
+	Pose.CenterCm = FVector(CenterCm.X, CenterCm.Y, (Back + Front) * 0.5 + Lift);
+	Pose.PitchDeg = FMath::RadiansToDegrees(FMath::Atan2(Front - Back, CellCm));
+	Pose.YawDeg = FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X));
+	return Pose;
 }

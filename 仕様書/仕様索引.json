@@ -13833,8 +13833,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/08_仕掛け/概要.md",
-      "sha256": "585a9f4c6b34ec411cf7b8e4373ab22110fddd9eccfc4d0b773240586346f45d",
-      "size_bytes": 6439
+      "sha256": "25c0e164e9ef0cea67212e724527c3e8eb98081ddeb6dbf444ecffcec593c72c",
+      "size_bytes": 6529
     },
     {
       "spec_id": "EVS-SPEC-000443",
@@ -13917,8 +13917,8 @@
       ],
       "decision_ids": [],
       "path": "11_探索/08_仕掛け/03_解除・再作動の扱い.md",
-      "sha256": "607575417476a00c2e59e7664c73726ecb38a74f07f091751084252b753c28ed",
-      "size_bytes": 4871
+      "sha256": "c5bc9bae667f45dd09ec7618a768fef353ff3e3a88702434f26f74846e939102",
+      "size_bytes": 5083
     },
     {
       "spec_id": "EVS-SPEC-000446",
@@ -40090,8 +40090,8 @@
         "DEC-229"
       ],
       "path": "11_探索/08_仕掛け/04_扉の種類と氷の橋.md",
-      "sha256": "f0c28f2867701e0d5f0ad892987ce1e858854b8b58d828d603634bab7e54c151",
-      "size_bytes": 5915
+      "sha256": "6cb929c2e8d0cc36db6a7ee9d4fd979281cd2385448152e4331520e3ba2cf11f",
+      "size_bytes": 6263
     },
     {
       "spec_id": "EVS-SPEC-001538",

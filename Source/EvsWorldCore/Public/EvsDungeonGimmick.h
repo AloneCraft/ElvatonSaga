@@ -43,3 +43,56 @@ namespace EvsDungeonGimmick
 	// そのマスの仕掛け（無ければ nullptr）。
 	EVSWORLDCORE_API const FEvsWorldGimmick* FindAt(const TArray<FEvsWorldGimmick>& Gimmicks, int32 Col, int32 Row);
 }
+
+// 氷の橋（手引き 40 の 4 節。DEC-229・445・456）：データは鍵穴（lock）のままで、使う品がアイスドールのもの。
+// ふだんは深い谷で通れない。隣のマスでアイスドールを 1 つ使うと、小人が橋を組む。渡り終えると、後ろで崩れて元の谷に戻る。
+// 開いた印は残さない。ダンジョンを出ても谷に戻る。
+namespace EvsIceBridge
+{
+	inline constexpr const TCHAR* ItemId = TEXT("key_ice_doll");
+	inline constexpr double BuildSec = 3.0;		// 組み終わるまで（秒）【仮】
+	inline constexpr int32 PastCells = 2;		// 橋のマスからこれだけ先へ進むと「渡り終えた」
+
+	enum class EPhase : uint8 { Broken, Building, Whole };
+	enum class EEvent : uint8
+	{
+		None,
+		NeedItem,	// 谷の手前に来たが、アイスドールが無い（離れるまで 1 度だけ）
+		UseItem,	// アイスドールを 1 つ減らし、組み始める
+		Opened,		// 組み終わった：通れる
+		Collapsed,	// 渡り終えた：また通れない
+	};
+	struct FState
+	{
+		EPhase Phase = EPhase::Broken;
+		FIntPoint Dir = FIntPoint(0, 0);	// 組み始めた側から橋のマスへの向き
+		double BuildStartSec = 0.0;
+		bool bStepped = false;	// 組み終わったあと、橋のマスにのった
+		bool bToldNeed = false;
+	};
+
+	EVSWORLDCORE_API bool IsBridge(const FEvsWorldGimmick& Gimmick);
+	// 主人公がダンジョンの中にいる間、続けて呼ぶ。HeldCount は持っているアイスドールの数。UseItem を返したら、呼んだ側が 1 つ減らす。
+	EVSWORLDCORE_API EEvent Step(FState& State, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell, int32 HeldCount, double NowSec);
+	// 使った人形を、手前の箱へ戻すか。人形を持たず、橋が無いと先へ行けないとき（横の扉がまだ開いていない）に真。主人公が外にいる間だけ使う。
+	EVSWORLDCORE_API bool ItemGoesBack(const FEvsDungeonLayout& Layout, const TArray<FEvsWorldGimmick>& Gimmicks, const TSet<FString>& OpenIds, int32 HeldCount);
+
+	// 見せ方。橋は、組み始めた側から順に Rows 列で組む。
+	inline constexpr int32 Rows = 8;
+	inline constexpr double FallSec = 1.8;		// 全部の列が見えなくなるまで（秒）
+	// 組んでいる途中の Row 列目の出来具合（0 まだ無い〜1 はまった）。Progress は 0〜1。
+	EVSWORLDCORE_API double RowPlaced(double Progress, int32 Row);
+	// 崩れ始めてから Sec 秒後に、Row 列目が落ちた深さ（cm）。始めの列から順に落ちる。
+	EVSWORLDCORE_API double RowDropCm(double Sec, int32 Row);
+
+	// 橋のマスに置く板の向き。渡る道の向き（世界の XY で長さ 1）を前にして、両端の地面の高さに合わせて傾け、途中の地面が板の上に出ないだけ持ち上げる。
+	struct FPose
+	{
+		FVector CenterCm = FVector::ZeroVector;
+		double PitchDeg = 0.0;
+		double YawDeg = 0.0;
+	};
+	EVSWORLDCORE_API FPose MakePose(const FVector2D& CenterCm, const FVector2D& Along, double CellCm, TFunctionRef<double(double XCm, double YCm)> GroundZ);
+	// 並びのマスの差（列, 行）を、世界の XY の向きにする（行が増えるのは南 -X、列が増えるのは東 +Y）。
+	EVSWORLDCORE_API FVector2D WorldDir(const FIntPoint& CellDir);
+}

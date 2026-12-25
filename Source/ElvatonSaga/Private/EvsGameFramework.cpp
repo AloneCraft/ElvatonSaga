@@ -954,6 +954,7 @@ void AEvsGameMode::RebuildUnitsFromState()
 	{
 		return;
 	}
+	ResetGimmicksForLoadedState();
 	Units->DespawnAllUnits();
 	CompanionUnitByPerson.Reset();
 	ChapterFoeUnits.Reset();	// 章の敵は UpdateChapterFoes が出し直す

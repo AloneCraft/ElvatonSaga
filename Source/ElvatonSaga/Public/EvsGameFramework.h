@@ -15,6 +15,7 @@
 #include "EvsGameRules.h"
 #include "EvsEvents.h"
 #include "EvsChapters.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsGameFramework.generated.h"
 
 enum class EEvsCombatEvent : uint8;
@@ -67,6 +68,9 @@ public:
 	bool IsEmpty() const;
 	// 進行の印に合わせて見た目を直す（読み込みの後に呼ぶ）。
 	void RefreshVisual();
+	// 受け取った ItemId の行を、まだ受け取っていない形に戻す（氷の橋の人形が箱へ戻る。DEC-456）。ほかの行はそのまま。戻したら true。
+	bool PutBack(FName ItemId);
+	FName GetChestId() const { return Def.Id; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -827,6 +831,8 @@ public:
 	void UpdateDungeonGimmicks();
 	// 開いている扉・鍵穴の Id（世界のダンジョンの Id ごと）。試験が見る。
 	const TSet<FString>& GetOpenGimmicks(const FString& DungeonId) const;
+	// 氷の橋の見た目と当たり（無ければ nullptr）。試験が見る。
+	class AEvsIceBridge* GetIceBridge(const FString& DungeonId, const FString& GimmickId) const;
 	// 押す岩の、いまのマス（岩の Id → マス）。始めは仕掛けの一覧のとおり。ダンジョンを出ると始めへ戻る（DEC-312）。
 	TMap<FString, FIntPoint> GetRockPositions(const FString& DungeonId) const;
 	// 主人公のいる町の ID。町の外なら NAME_None。
@@ -952,6 +958,8 @@ private:
 	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
 	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;
 	UPROPERTY() TArray<TObjectPtr<class AEvsDungeonActor>> DungeonActors;
+	UPROPERTY() TMap<FString, TObjectPtr<class AEvsIceBridge>> IceBridges;	// 「ダンジョンの Id:仕掛けの Id」→ 氷の橋（DEC-456）
+	TMap<FString, EvsIceBridge::FState> IceBridgeStates;	// 同じ名前 → いまの様子（保存しない。ダンジョンを出ると谷に戻る）
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
 	FTimerHandle QuestGoalTimer;
@@ -1031,7 +1039,13 @@ private:
 	FString PushHoldKey;	// いま押そうとしている岩（ダンジョン:岩）と、続けて向いている確認の回数
 	int32 PushHoldCount = 0;
 	void RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon);
-	TMap<FString, TSet<FString>> OpenGimmicks;	// 世界のダンジョンの Id → 開いた扉・鍵穴の Id（仕掛け。DEC-310。保存には入れない【仮】）
+	// 氷の橋（DEC-456）。UpdateDungeonGimmicks が使う。
+	EvsIceBridge::EEvent UpdateIceBridge(const FEvsWorldDungeon& Dungeon, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell);	// 主人公が中にいる間
+	bool CloseIceBridges(const FEvsWorldDungeon& Dungeon);	// 主人公が外にいる間：谷に戻し、要るなら人形を箱へ戻す。通れる所が変わったら true
+	void PullUnitsOffIceBridge(const FEvsWorldDungeon& Dungeon, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell, const FIntPoint& Dir);	// 崩れたとき、取り残された仲間と、橋の上の敵
+	void ResetGimmicksForLoadedState();	// 読み込み・はじめから：前の進みで開いた扉と、氷の橋を閉じる
+	void ShowIceBridgeScene();
+	TMap<FString, TSet<FString>> OpenGimmicks;	// 世界のダンジョンの Id → 開いた扉・鍵穴の Id（仕掛け。DEC-310。保存は進行の印。DEC-312。氷の橋だけは印を残さない）
 	TMap<FString, int32> GimmickPlacedIndex;	// 世界のダンジョンの Id → 仲間・敵へ渡した並び（Placed）の番号
 	TMap<FString, int32> GimmickActorIndex;	// 世界のダンジョンの Id → DungeonActors の番号
 	TArray<FEvsDungeonLayout> PlacedLayouts;	// 仲間・敵へ渡している並び（仕掛けが開くたびに作り直す）

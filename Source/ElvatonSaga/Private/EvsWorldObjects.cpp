@@ -450,6 +450,41 @@ void AEvsChest::RefreshVisual()
 	}
 }
 
+bool AEvsChest::PutBack(FName ItemId)
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const TArray<FEvsChestEntry> Contents = EvsChest::Contents(Def);
+	TArray<int32> Taken = GetTaken();
+	bool bBack = false;
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
+	{
+		if (Contents[Row].Item == ItemId && Taken[Row] > 0)
+		{
+			Taken[Row] = 0;
+			bBack = true;
+		}
+	}
+	if (!Progress || !bBack)
+	{
+		return false;
+	}
+	// 空の印をやめ、残りの行の受け取った数だけを書き直す。
+	Progress->ClearFlag(GetFlagName());
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
+	{
+		for (int32 Count = 1; Count <= Contents[Row].Count; ++Count)
+		{
+			Progress->ClearFlag(EvsChest::TakenFlag(Def.Id, Row, Count));
+		}
+		if (Taken[Row] > 0)
+		{
+			Progress->SetFlag(EvsChest::TakenFlag(Def.Id, Row, Taken[Row]));
+		}
+	}
+	RefreshVisual();
+	return true;
+}
+
 FString AEvsChest::GetLabel() const
 {
 	const TArray<int32> Taken = GetTaken();

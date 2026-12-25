@@ -9,6 +9,8 @@
 #include "EvsDungeon.h"
 #include "EvsDungeonGimmick.h"
 #include "EvsDungeonActor.h"
+#include "EvsIceBridge.h"
+#include "EvsUnitSubsystem.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
 #include "EvsWorldActors.h"
@@ -419,6 +421,182 @@ bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
 	}
+	return true;
+}
+
+// 氷の橋（手引き 40 の 5 節。DEC-456）：品が無いと渡れない・使うと 1 つ減る・渡り終えると閉じる・スイッチで横の扉が開く・箱へ戻る条件。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdIceBridgeTest, "Evs.Game.DungeonGimmick.IceBridge", EwdFlags)
+bool FEvsEwdIceBridgeTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsMasterDataSubsystem* Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	UEvsInventorySubsystem* Inventory = World->GetGameInstance()->GetSubsystem<UEvsInventorySubsystem>();
+	UEvsProgressSubsystem* Progress = World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
+	if (!TestNotNull(TEXT("世界情報"), Info) || !TestNotNull(TEXT("マスターデータ"), Master) || !TestNotNull(TEXT("持ち物"), Inventory) || !TestNotNull(TEXT("進行の印"), Progress))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Progress->SetFlags(TArray<FName>());
+	Inventory->SetState(FEvsInventoryState());
+	Info->WorldId = Master->Get().Scenario.WorldId;
+	FEvsTownAnchor Anchor;
+	Anchor.TownId = TEXT("EWD-TOWN");
+	Anchor.Name = TEXT("試験の町");
+	Anchor.RadiusM = 40.0;
+	Info->Towns.Add(Anchor);
+	Info->StartTownId = Anchor.TownId;
+	// 列 3 をまっすぐ北へ：入口 (3,6) → 橋 (3,4) → 渡った先 (3,2)。横道（列 1）は扉 (1,4) でふさがり、スイッチ (3,1) で開く。
+	FEvsWorldDungeon Dungeon = EwdDungeon();
+	Dungeon.EnemyGroups.Reset();
+	Dungeon.Layout.Height = 7;
+	Dungeon.Layout.Rows = {
+		TEXT("#######"),
+		TEXT("#+++X##"),
+		TEXT("#+#+###"),
+		TEXT("#+#+###"),
+		TEXT("#+#+###"),
+		TEXT("#++.###"),
+		TEXT("###E###"),
+	};
+	EvsDungeon::PlaceEntranceAt(Dungeon.Layout, FVector2D(-300.0, 300.0));
+	Dungeon.Chests.SetNum(1);
+	Dungeon.Chests[0].Center = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(2, 5));
+	Dungeon.Chests[0].Items[0].Item = EvsIceBridge::ItemId;
+	FEvsWorldChestItem Extra;
+	Extra.Item = TEXT("potion");
+	Extra.Count = 1;
+	Dungeon.Chests[0].Items.Add(Extra);
+	Dungeon.Gimmicks = { EwdGimmick(TEXT("door1"), TEXT("door"), 1, 4), EwdGimmick(TEXT("switch1"), TEXT("switch"), 3, 1, TEXT("door1")),
+		EwdGimmick(TEXT("bridge1"), TEXT("lock"), 3, 4, TEXT(""), EvsIceBridge::ItemId) };
+	Info->Dungeons.Add(Dungeon);
+	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+	AEvsIceBridge* Bridge = GameMode ? GameMode->GetIceBridge(Dungeon.Id, TEXT("bridge1")) : nullptr;
+	AEvsChest* Chest = nullptr;
+	for (TActorIterator<AEvsChest> It(World); It; ++It)
+	{
+		if (It->GetChestId() == FName(*Dungeon.Chests[0].Id)) { Chest = *It; }
+	}
+	if (!TestNotNull(TEXT("ユニット"), Units) || !TestNotNull(TEXT("氷の橋が置かれる"), Bridge) || !TestNotNull(TEXT("宝箱"), Chest))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	const auto CellCm = [&](int32 Col, int32 Row)
+	{
+		const FVector2D M = EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(Col, Row));
+		return FVector(M.X * 100.0, M.Y * 100.0, 0.0);
+	};
+	const auto StandAt = [&](int32 Col, int32 Row)
+	{
+		Units->SetLeaderLocation(CellCm(Col, Row));
+		GameMode->UpdateDungeonGimmicks();
+	};
+	const auto Leave = [&]()
+	{
+		Units->SetLeaderLocation(FVector(1.0e7, 1.0e7, 0.0));
+		GameMode->UpdateDungeonGimmicks();
+	};
+	const auto Wait = [&](double Sec)
+	{
+		for (double T = 0.0; T < Sec; T += 0.05) { Wrapper.TickTestWorld(0.05f); }
+	};
+	const auto IsOpen = [&](const TCHAR* Id) { return GameMode->GetOpenGimmicks(Dungeon.Id).Contains(Id); };
+	const FName Doll(EvsIceBridge::ItemId);
+	const FName ChestId(*Dungeon.Chests[0].Id);
+	const auto TakeDoll = [&]()	// 箱から人形だけを受け取った形（薬は残す）
+	{
+		FEvsInventoryState State;
+		State.Items.Add(Doll, 1);
+		Inventory->SetState(State);
+		Progress->SetFlag(EvsChest::TakenFlag(ChestId, 0, 1));
+	};
+	const auto BuildAndOpen = [&]()
+	{
+		StandAt(3, 5);
+		GameMode->CloseDialogue();
+		Wait(EvsIceBridge::BuildSec + 0.2);
+		StandAt(3, 5);
+	};
+
+	StandAt(3, 5);
+	TestFalse(TEXT("アイスドールが無いと渡れない"), IsOpen(TEXT("bridge1")) || Bridge->IsPassable());
+	Leave();
+	TestEqual(TEXT("箱を開ける前は、戻す物が無い"), Chest->GetTaken()[0], 0);
+
+	TakeDoll();
+	StandAt(3, 5);
+	TestEqual(TEXT("使うと 1 つ減る"), Inventory->GetCount(Doll), 0);
+	TestFalse(TEXT("組んでいる間は、まだ渡れない"), IsOpen(TEXT("bridge1")) || Bridge->IsPassable());
+	FString Speaker, Text;
+	bool bPageDone = false;
+	TestTrue(TEXT("小人の場面が出る"), GameMode->GetDialogueView(Speaker, Text, bPageDone));
+	GameMode->CloseDialogue();
+	Wait(EvsIceBridge::BuildSec + 0.2);
+	StandAt(3, 5);
+	TestTrue(TEXT("組み終わると渡れる"), IsOpen(TEXT("bridge1")) && Bridge->IsPassable());
+	TestEqual(TEXT("氷の板が全部見える"), Bridge->GetShownRows(), EvsIceBridge::Rows);
+	TestFalse(TEXT("開いた印は残さない"), Progress->HasFlag(FName(TEXT("gimmick_open:DGN-000001:bridge1"))));
+
+	StandAt(3, 4);
+	StandAt(3, 3);
+	TestTrue(TEXT("すぐ先では、まだ崩れない"), IsOpen(TEXT("bridge1")));
+	StandAt(3, 2);
+	TestFalse(TEXT("渡り終えると閉じる"), IsOpen(TEXT("bridge1")) || Bridge->IsPassable());
+	Wait(EvsIceBridge::FallSec + 0.2);
+	TestEqual(TEXT("氷の板は消える"), Bridge->GetShownRows(), 0);
+	TestEqual(TEXT("中にいる間は、箱へ戻さない"), Chest->GetTaken()[0], 1);
+
+	Leave();
+	TestEqual(TEXT("スイッチを踏まずに外へ出ると、箱へ戻る"), Chest->GetTaken()[0], 0);
+
+	TakeDoll();
+	Leave();
+	TestEqual(TEXT("持っていれば、箱へ戻さない"), Chest->GetTaken()[0], 1);
+	BuildAndOpen();
+	TestTrue(TEXT("もう一度組める"), IsOpen(TEXT("bridge1")));
+	Leave();
+	TestFalse(TEXT("渡らずに外へ出ても、谷に戻る"), IsOpen(TEXT("bridge1")) || Bridge->IsPassable());
+	TestEqual(TEXT("そのときも箱へ戻る"), Chest->GetTaken()[0], 0);
+
+	TakeDoll();
+	Progress->ClearFlag(EvsChest::TakenFlag(ChestId, 0, 1));
+	Progress->SetFlag(EvsChest::EmptyFlag(ChestId));	// 薬も受け取った、空の箱
+	BuildAndOpen();
+	Leave();
+	TestTrue(TEXT("空の箱でも、人形だけが戻る"), Chest->GetTaken()[0] == 0 && Chest->GetTaken()[1] == 1 && !Chest->IsEmpty());
+
+	TakeDoll();
+	BuildAndOpen();
+	StandAt(3, 4);
+	StandAt(3, 2);
+	StandAt(3, 1);
+	TestTrue(TEXT("渡った先のスイッチで、横の扉が開く"), IsOpen(TEXT("door1")));
+	TestTrue(TEXT("横の扉は印に残る"), Progress->HasFlag(FName(TEXT("gimmick_open:DGN-000001:door1"))));
+	Leave();
+	TestEqual(TEXT("横の扉が開いたら、箱へ戻さない"), Chest->GetTaken()[0], 1);
+
+	// 前の進みの扉は、印の無い状態を読み込むと閉じる。
+	Progress->SetFlags(TArray<FName>());
+	GameMode->RebuildUnitsFromState();
+	GameMode->UpdateDungeonGimmicks();
+	TestFalse(TEXT("印の無い状態を読み込むと、横の扉も閉じる"), IsOpen(TEXT("door1")));
+	Inventory->SetState(FEvsInventoryState());
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
 	return true;
 }
 
