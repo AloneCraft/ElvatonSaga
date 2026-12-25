@@ -238,6 +238,20 @@ int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 	return Count;
 }
 
+bool EvsDialogue::ValidateTalkerPeople(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	for (const FEvsTalkerDef& Talker : Talkers)
+	{
+		const FEvsPersonDef* Person = People.FindByPredicate([&Talker](const FEvsPersonDef& P) { return P.PersonId == Talker.Person; });
+		if (Talker.Person != 0 && (!Person || Person->Protagonist || Person->InitiallyJoined))
+		{
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の person %d は、people.json の、主人公でも始めから仲間でもない人にしてください"), *Talker.Id.ToString(), Talker.Person));
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
 bool EvsDialogue::ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<FString>& OutErrors)
 {
 	const int32 Before = OutErrors.Num();

@@ -4,6 +4,7 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Egs の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsGameRules.h"
@@ -125,7 +126,7 @@ bool FEvsEgsSourceInGameTest::RunTest(const FString& Parameters)
 	{
 		FTestWorldWrapper Wrapper;
 		if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-			!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+			!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 		{
 			Wrapper.ForwardErrorMessages(this);
 			Wrapper.DestroyTestWorld(true);
@@ -169,7 +170,7 @@ bool FEvsEgsSourceInGameTest::RunTest(const FString& Parameters)
 		Info->StartTownId = Anchor.TownId;
 		Info->EnemyGroups.Add(EgsWorldGroup(TEXT("ENM-000001"), TEXT("mon_001"), 3, 60.0, 70.0, 5.0));
 		Info->EnemyGroups.Add(EgsWorldGroup(TEXT("ENM-000002"), TEXT("mon_003"), 2, -60.0, 70.0, 5.0));
-		if (TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		if (TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 		{
 			AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
 			if (TestNotNull(TEXT("進行役"), GameMode))

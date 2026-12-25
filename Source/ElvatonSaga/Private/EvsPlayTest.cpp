@@ -1139,6 +1139,16 @@ namespace
 					&& Hero->Weapon == FName(TEXT("eq_tanken")) && Hero->Armor == FName(TEXT("eq_nuno_fuku")) && Hero->Shield == FName(TEXT("eq_setomono_tate"));
 			}, 0.5 });
 
+		// 物語の仲間は章の途中で加わる（DEC-461）。遊びの試験の場面では、いままでどおり全員がいる形で確かめる。
+		Steps.Add({ TEXT("（試験の用意）物語の仲間を全員加える"), [this]() { if (GameMode.IsValid()) { GameMode->AddEveryoneForCheck(); } }, nullptr,
+			[this](FString& D)
+			{
+				const UEvsMasterDataSubsystem* M = GameSub<UEvsMasterDataSubsystem>();
+				const int32 Want = M ? M->Get().GetStoryPeople().Num() + 1 : 0;
+				D = FString::Printf(TEXT("名簿 %d 人（主人公と物語の仲間で %d 人のはず）"), RosterCount(), Want);
+				return Want > 1 && RosterCount() == Want;
+			}, 0.5 });
+
 		// 2. 歩く・カメラ
 		Steps.Add({ TEXT("W を押し続けると、カメラの前へ歩く"),
 			[this]() { SavedPos = HeroPos(); SavedYaw = ControlYaw(); BeginHold(); Press(EKeys::W); },

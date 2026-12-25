@@ -647,6 +647,15 @@ public:
 
 	// 同行中の名簿どおりに、まだワールドにいない仲間を出す。出した人数を返す。
 	int32 SpawnMissingCompanions();
+	// 仲間の加わり（DEC-461）。名簿へ加えて、世界へも出す（bSpawn が偽なら名簿だけ。このあと人物を出し直すとき）。もう名簿にいる人（離脱中・戦闘不能も）は何もしない。加えたら true。
+	bool AddPersonToRoster(int32 PersonId, bool bSpawn = true);
+	// 物語の一時離脱：名簿に残したまま、世界から消す。戻すと、主人公のそばへ出る。お知らせは出さない（DEC-375(5)）。
+	bool SetMemberAway(int32 PersonId);
+	bool ReturnMember(int32 PersonId);
+	// 済んだ章の手順の joinPeople のうち、名簿に足りない人を足す（読み込みの後。世界へは、このあとの出し直しで出る）。外すことはしない。足した人数を返す。
+	int32 ReapplyChapterJoiners();
+	// 【検証用】物語で仲間になる人を、全員いま加える（自動試験・遊びの試験・画面の撮影で使う。出荷用の構成では何もしない）。
+	void AddEveryoneForCheck();
 	// 読み込みの後など、ワールドの人物と宝箱を、いまの状態に合わせて出し直す。
 	void RebuildUnitsFromState();
 	// 仲間（主人公を含む）の、いまの毒の重さを名簿へ写す（記録の前）／名簿の毒の重さを人物へ戻す（人物を出し直した後）。DEC-209
@@ -702,6 +711,8 @@ public:
 	FString GetChapterHudLine() const;
 	// 章の間だけいる人を、いまの章に合わせて出し入れする（主人公から毎フレーム。DEC-320）。
 	void UpdateTalkerPresence();
+	// いま、その人が自分の場所に立っているはずか：章と印の条件（from・until）を満たし、仲間になる人（person。DEC-461）なら、まだ名簿にいない。
+	bool IsTalkerPresent(const FEvsTalkerDef& Def) const;
 	// 場面の台詞を会話の窓に出す（話す相手のいない窓。離れても閉じない）。Chapter は行のカメラの地点の基準（章の町。DEC-321）。
 	void ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter = nullptr);
 	// 場面の行のカメラ（DEC-321）：窓の行が変わったら、その行のカメラへなめらかに移す。窓が閉じたら主人公へ戻す。主人公から毎フレーム。
@@ -1011,6 +1022,8 @@ private:
 	FName PendingWarpTalker;
 	void ApplyPendingWarp();
 	// 一行を BaseCm（cm）のそばの空いた所へ移す（渡し舟・流砂。主人公・先頭の位置・仲間）。Where は記録に出す行き先。
+	// 主人公や仲間を置ける所か：入れない水でなく、倒木・大岩の列のそばでも、ダンジョンの壁のマスでもない。
+	bool IsFreeForParty(const FVector2D& Cm) const;
 	void WarpPartyNear(const FVector2D& BaseCm, double FallbackGroundCm, const FString& Where);
 	void SpawnSpecialTerrain();		// 流砂の円と霧の壁の見た目を出す
 	UPROPERTY() TObjectPtr<class AEvsSpecialTerrainActor> SpecialTerrainActor;

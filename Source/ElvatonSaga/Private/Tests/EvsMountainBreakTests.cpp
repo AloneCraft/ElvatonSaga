@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Async/ParallelFor.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -429,7 +430,7 @@ bool FEvsMountainBreakUseTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

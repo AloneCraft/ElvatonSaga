@@ -1,13 +1,15 @@
 // パーティーの管理（仕様書 06 の 06.01〜06.10 と 14.04 の 4 段目）の受入の試験。
 // 各節の「受入条件案」のうち、いまの実装（DEC-160・161・171・174・193・198・203・213）で外から確かめられるものを確かめる。
 // 確かめるのは外から見える結果だけ：名簿・組・号令・役割の値、一覧に出る人、動いている人物の位置と行動プログラム、人物の側の号令の表。
-// 確かめない案：一時離脱（物語の仕組みが無く、状態の値だけがある）、複数人の組の一括変更と「満員」（人数の上限と一括の方式が未決）、
+// 物語の加わりと一時離脱（DEC-461）は、最後の 2 つの試験で確かめる。
+// 確かめない案：複数人の組の一括変更と「満員」（人数の上限と一括の方式が未決）、
 // 搬送・救助、分断された人物の「最後に試みた合流方法」の表示、隊列の空き枠の詰め直し（DEC-193 のまま詰めない）、壁を挟んだ遅れの再合流（DEC-198 で直さない仕様）。
 // 隊列の形（06.04）と狭い通路（DEC-203：並び方は変えない）は、並びの式の性質だけを確かめる。
 #include "../EvsGridSubsystem.h"
 #include "../EvsMenuGrid.h"
 #include "Misc/AutomationTest.h"
 #include "EvsTestTiming.h"
+#include "EvsTestParty.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -17,6 +19,7 @@
 #include "EvsGameFramework.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsScreenFlowSubsystem.h"
+#include "HAL/FileManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "EvsPlayerControllerTestAccess.h"
 
@@ -102,7 +105,7 @@ namespace EvsPartyAcceptance
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);
@@ -379,6 +382,7 @@ bool FEvsHudWindowBudgetTest::RunTest(const FString& Parameters)
 	}
 	UGameInstance* GameInstance = Rig.World->GetGameInstance();
 	Rig.World->GetSubsystem<UEvsScreenFlowSubsystem>()->StartNewGame();
+	EvsTestParty::JoinEveryone(Rig.World);
 	UEvsQuestSubsystem* Quest = GameInstance->GetSubsystem<UEvsQuestSubsystem>();
 	FEvsQuestLog Log = Quest->GetLog();
 	for (const FEvsQuestDef& Def : Rig.Master->Get().Quests)
@@ -1608,6 +1612,180 @@ bool FEvsOrderAcceptRingGuardTest::RunTest(const FString& Parameters)
 		FAccess::OpenMouseRing(*Controller, { First->PersonId });
 		TestTrue(TEXT("マウスの輪は、開いてもゲームを止めない"), IsOpen() && !Flow->IsHoldingForRing());
 	}
+	Rig.Close(*this);
+	return true;
+}
+
+// ---------------- DEC-461：章の途中の加わりと、物語の一時離脱（ワールドあり）----------------
+
+namespace EvsPartyAcceptance
+{
+	// 試験の枠（「autotest_」の付いたもの）だけを消す。
+	void DeleteTestSlot(int32 Index)
+	{
+		if (const FString Slot = UEvsSaveSubsystem::SlotName(Index); Slot.StartsWith(TEXT("autotest_")))
+		{
+			IFileManager::Get().Delete(*UEvsSaveSubsystem::GetSlotPath(Slot), false, true, true);
+		}
+	}
+
+	TArray<int32> PeopleOf(const UEvsPartySubsystem& Party)
+	{
+		TArray<int32> Out;
+		for (const FEvsPartyMember& Member : Party.GetRoster().Members) { Out.Add(Member.PersonId); }
+		return Out;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyAcceptChapterJoinTest, "Evs.Game.Party.Acceptance.ChapterJoin", EvsPartyAcceptance::Flags)
+bool FEvsPartyAcceptChapterJoinTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UEvsProgressSubsystem* Progress = Rig.Party->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	if (!TestNotNull(TEXT("進行"), Progress) || !TestTrue(TEXT("自動試験の枠の名前には「autotest_」が付く"), UEvsSaveSubsystem::SlotName(0).StartsWith(TEXT("autotest_"))))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	FString Message;
+	const int32 Gino = 3, Luna = 10;
+	const int32 Everyone = Rig.Party->GetRoster().Members.Num();
+	TestEqual(TEXT("試験の補助で全員を加えると、主人公と 10 人"), Everyone, 11);
+	TestTrue(FString::Printf(TEXT("全員がいる記録を作れる（%s）"), *Message), Rig.GameMode->SaveToSlotIndex(1, Message));
+
+	Rig.GameMode->ResetForNewGame();
+	TestTrue(TEXT("はじめからは主人公 1 人"), PeopleOf(*Rig.Party) == TArray<int32>({ Rig.GameMode->GetProtagonistPersonId() }) && Rig.Units->GetAliveCount(EEvsTeam::Ally) <= 1);
+
+	// 第 1 章の最初の手順が済むと、ジノーが加わる。
+	const FEvsChapterDef* One = EvsChapter::Find(Rig.Master->Get().Chapters, Progress->ChapterId);
+	if (!TestTrue(TEXT("第 1 章の最初の手順で、ジノーが加わる決まり"), One && One->Steps.Num() > 0 && One->Steps[0].JoinPeople == TArray<int32>({ Gino })))
+	{
+		Rig.Close(*this);
+		return false;
+	}
+	TestFalse(TEXT("手順の印がそろう前は、何も起きない"), Rig.GameMode->UpdateChapter(Rig.Leader));
+	for (const FName Flag : One->Steps[0].Flags) { Progress->SetFlag(Flag); }
+	TestTrue(TEXT("印がそろうと、手順が済む"), Rig.GameMode->UpdateChapter(Rig.Leader) && Progress->ChapterStep == 1);
+	TestTrue(TEXT("ジノーが名簿に加わり、世界にもいる"), PeopleOf(*Rig.Party).Num() == 2 && Rig.Party->GetRoster().Members.Last().PersonId == Gino && Rig.GameMode->FindCompanionUnitId(Gino) != 0);
+	Rig.Tick(0.2f);
+	TestTrue(TEXT("主人公のそばに出る"), Rig.DistanceToLeader(Gino) >= 0.0 && Rig.DistanceToLeader(Gino) < 1500.0);
+	const int32 GinoUnit = Rig.GameMode->FindCompanionUnitId(Gino);
+	TestTrue(TEXT("もう一度加えようとしても、何も起きない"), !Rig.GameMode->AddPersonToRoster(Gino) && PeopleOf(*Rig.Party).Num() == 2 && Rig.GameMode->FindCompanionUnitId(Gino) == GinoUnit);
+	TestFalse(TEXT("いない人は加えられない"), Rig.GameMode->AddPersonToRoster(999));
+	Rig.GameMode->CloseDialogue();
+
+	// 保存と読み込み：加わった人が、育ったまま残る。
+	FEvsPartyRoster Grown = Rig.Party->GetRoster();
+	EvsParty::Find(Grown, Gino)->Squad = 3;
+	Rig.Party->SetRoster(Grown);
+	TestTrue(FString::Printf(TEXT("記録できる（%s）"), *Message), Rig.GameMode->SaveToSlotIndex(0, Message));
+	Rig.GameMode->ResetForNewGame();
+	TestEqual(TEXT("はじめからで、また主人公だけ"), PeopleOf(*Rig.Party).Num(), 1);
+	TestTrue(FString::Printf(TEXT("読み込める（%s）"), *Message), Rig.GameMode->LoadFromSlotIndex(0, Message));
+	const FEvsPartyMember* Back = EvsParty::Find(Rig.Party->GetRoster(), Gino);
+	TestTrue(TEXT("ジノーがいて、組も世界の姿も戻る。2 人には増えない"), Back && Back->Squad == 3 && PeopleOf(*Rig.Party).Num() == 2 && Rig.GameMode->FindCompanionUnitId(Gino) != 0);
+
+	// 名簿が足りない記録（手順は済んでいるのに、その人がいない）は、読み込みで足す。
+	FEvsPartyRoster Short = Rig.Party->GetRoster();
+	Short.Members.RemoveAll([Gino](const FEvsPartyMember& M) { return M.PersonId == Gino; });
+	Rig.Party->SetRoster(Short);
+	TestTrue(TEXT("足りない名簿で記録し、読み込むと、ジノーが足される"), Rig.GameMode->SaveToSlotIndex(0, Message) && Rig.GameMode->LoadFromSlotIndex(0, Message)
+		&& PeopleOf(*Rig.Party).Num() == 2 && EvsParty::Find(Rig.Party->GetRoster(), Gino) && Rig.GameMode->FindCompanionUnitId(Gino) != 0);
+
+	// 前の版の記録（始めから 10 人いた）は、第 1 章の始まりでも減らない。
+	TestTrue(TEXT("全員がいる古い記録は、読み込んでも減らない"), Rig.GameMode->LoadFromSlotIndex(1, Message) && Progress->ChapterStep == 0 && PeopleOf(*Rig.Party).Num() == Everyone);
+
+	// ルーナの立ち位置：章と、名簿にいるかどうかで決まる。
+	const FEvsTalkerDef* LunaDef = Rig.Master->Get().Scenario.Talkers.FindByPredicate([Luna](const FEvsTalkerDef& T) { return T.Person == Luna; });
+	if (TestNotNull(TEXT("ルーナは話せる人としている"), LunaDef))
+	{
+		Progress->ChapterId = TEXT("ch08");
+		Progress->ChapterStep = 4;
+		TestFalse(TEXT("もう仲間なら、神殿には立たない（古い記録でも二重に出ない）"), Rig.GameMode->IsTalkerPresent(*LunaDef));
+		Rig.GameMode->ResetForNewGame();
+		TestFalse(TEXT("第 1 章では、神殿にまだいない"), Rig.GameMode->IsTalkerPresent(*LunaDef));
+		Progress->ChapterId = TEXT("ch08");
+		Progress->ChapterStep = 4;
+		TestTrue(TEXT("その章まで進むと、神殿に立つ"), Rig.GameMode->IsTalkerPresent(*LunaDef));
+		TestTrue(TEXT("加わると、神殿から消える"), Rig.GameMode->AddPersonToRoster(Luna) && !Rig.GameMode->IsTalkerPresent(*LunaDef));
+	}
+	DeleteTestSlot(0);
+	DeleteTestSlot(1);
+	Rig.Close(*this);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyAcceptAwayTest, "Evs.Game.Party.Acceptance.Away", EvsPartyAcceptance::Flags)
+bool FEvsPartyAcceptAwayTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	// 決まり（ワールドなし）。
+	{
+		FEvsPartyRoster Roster;
+		FString Error;
+		EvsParty::AddMember(Roster, MakePerson(1, TEXT("主"), true), Error);
+		EvsParty::AddMember(Roster, MakePerson(2, TEXT("甲"), false), Error);
+		TestTrue(TEXT("主人公・いない人は離脱できない"), !EvsParty::SetAway(Roster, 1, Error) && !EvsParty::SetAway(Roster, 9, Error));
+		TestTrue(TEXT("離脱していない人は戻せない"), !EvsParty::ReturnFromAway(Roster, 2, Error));
+		EvsParty::Find(Roster, 2)->State = EEvsMemberState::Down;
+		TestTrue(TEXT("倒れている人も離脱でき、二度目は断る"), EvsParty::SetAway(Roster, 2, Error) && !EvsParty::SetAway(Roster, 2, Error) && Roster.Members.Num() == 2);
+		TestTrue(TEXT("戻ると、同行中になる"), EvsParty::ReturnFromAway(Roster, 2, Error) && EvsParty::Find(Roster, 2)->State == EEvsMemberState::Active);
+		TestTrue(TEXT("状態の名前"), EvsParty::StateText(EEvsMemberState::Away) == TEXT("離脱中") && EvsParty::StateText(EEvsMemberState::Down) == TEXT("戦闘不能") && EvsParty::StateText(EEvsMemberState::Active).IsEmpty());
+	}
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	FString Message;
+	const int32 Karon = 4;
+	const int32 Count = Rig.Party->GetRoster().Members.Num();
+	const int32 Allies = Rig.Units->GetAliveCount(EEvsTeam::Ally);
+	const int32 OldUnit = Rig.GameMode->FindCompanionUnitId(Karon);
+	Rig.Units->AddUnitStatus(OldUnit, EEvsStatusKind::Poison, 1.f, 2.f);	// 毒のまま離れる
+	TestTrue(TEXT("離脱させられる"), OldUnit != 0 && Rig.GameMode->SetMemberAway(Karon));
+	TestTrue(TEXT("世界から消える"), Rig.GameMode->FindCompanionUnitId(Karon) == 0 && Rig.Units->GetAliveCount(EEvsTeam::Ally) == Allies - 1);
+	TestTrue(TEXT("名簿には離脱中で残る"), Rig.Party->GetRoster().Members.Num() == Count && EvsParty::Find(Rig.Party->GetRoster(), Karon)->State == EEvsMemberState::Away);
+	TestTrue(TEXT("二度目・主人公・いない人は何も起きない"), !Rig.GameMode->SetMemberAway(Karon) && !Rig.GameMode->SetMemberAway(Rig.GameMode->GetProtagonistPersonId()) && !Rig.GameMode->SetMemberAway(999));
+	TestFalse(TEXT("離脱中の人を、もう一度加えることはできない"), Rig.GameMode->AddPersonToRoster(Karon));
+
+	// 一覧に「離脱中」と出る。
+	EvsMenuGrid::FModel Model;
+	EvsMenuGrid::Build(Rig.Party->GetGameInstance(), EvsMenuGrid::Party, Model);
+	const int32 StateColumn = Model.Columns.IndexOfByPredicate([](const EvsGrid::FColumn& C) { return C.Id == TEXT("state"); });
+	const EvsGrid::FRow* Row = Model.Find(Karon);
+	TestTrue(TEXT("仲間の一覧の状態は「離脱中」"), Row && Row->Cells.IsValidIndex(StateColumn) && Row->Cells[StateColumn].Text == TEXT("離脱中"));
+
+	// 装備は、3 つのどの操作でも替えられない。
+	const FEvsPartyMember Before = *EvsParty::Find(Rig.Party->GetRoster(), Karon);
+	for (int32 Slot = 0; Slot < static_cast<int32>(EEvsEquipSlot::Count); ++Slot)
+	{
+		Message.Reset();
+		if (EvsEquipment::SlotUsable(EvsEquipment::JobOf(Before, Rig.Master->Get().UnitTypes), static_cast<EEvsEquipSlot>(Slot)))
+		{
+			TestTrue(FString::Printf(TEXT("装備の種類 %d を外せない（%s）"), Slot, *Message), !Rig.GameMode->EquipPersons({ Karon }, static_cast<EEvsEquipSlot>(Slot), NAME_None, Message) && Message.Contains(TEXT("離脱中")));
+		}
+	}
+	TestTrue(TEXT("おまかせも断る"), !Rig.GameMode->EquipBest(Karon, Message) && Message.Contains(TEXT("離脱中")));
+	Rig.Party->SelectPerson(Karon);
+	TestTrue(TEXT("1 つずつ替えるのも断る"), !Rig.GameMode->CycleEquipForSelected(Message) && Message.Contains(TEXT("離脱中")));
+
+	// 保存と読み込みで、離脱中のまま。出し直しでも世界には出ない。
+	TestTrue(FString::Printf(TEXT("記録して読み込める（%s）"), *Message), Rig.GameMode->SaveToSlotIndex(0, Message) && Rig.GameMode->LoadFromSlotIndex(0, Message));
+	TestTrue(TEXT("読み込んでも離脱中で、世界にいない"), EvsParty::Find(Rig.Party->GetRoster(), Karon)->State == EEvsMemberState::Away && Rig.GameMode->FindCompanionUnitId(Karon) == 0);
+
+	TestTrue(TEXT("戻せる"), Rig.GameMode->ReturnMember(Karon));
+	const FEvsPartyMember* After = EvsParty::Find(Rig.Party->GetRoster(), Karon);
+	TestTrue(TEXT("同行中に戻り、世界に出る。組・レベル・装備は離れたときのまま"), After->State == EEvsMemberState::Active && Rig.GameMode->FindCompanionUnitId(Karon) != 0
+		&& After->Squad == Before.Squad && After->Level == Before.Level && After->Weapon == Before.Weapon && After->Armor == Before.Armor);
+	TestEqual(TEXT("毒の重さも離れたときのまま"), Rig.Units->GetUnitPoisonLevel(Rig.GameMode->FindCompanionUnitId(Karon)), 2);
+	TestFalse(TEXT("戻った人を、もう一度は戻せない"), Rig.GameMode->ReturnMember(Karon));
+	DeleteTestSlot(0);
 	Rig.Close(*this);
 	return true;
 }

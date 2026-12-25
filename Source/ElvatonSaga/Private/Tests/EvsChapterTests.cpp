@@ -1346,4 +1346,133 @@ bool FEvsChapterSaveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 章の途中で加わる仲間（joinPeople。DEC-461）：いつ誰がいるはずか、書き間違いの検査、本物のデータ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterJoinersTest, "Evs.Game.Chapter.Joiners", ChpFlags)
+bool FEvsChapterJoinersTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		for (const FString& E : Errors) { AddInfo(E); }
+		return false;
+	}
+	int32 FromStart = 0;
+	for (const FEvsPersonDef& Person : Data.People) { FromStart += Person.Protagonist || Person.InitiallyJoined ? 1 : 0; }
+	TestEqual(TEXT("はじめからいるのは主人公だけ"), FromStart, 1);
+
+	TSet<FName> Flags;
+	auto Joined = [&](const TCHAR* Chapter, int32 Step)
+	{
+		TArray<int32> People;
+		EvsChapter::CollectJoiners(Data.Chapters, FName(Chapter), Step, [&Flags](FName Flag) { return Flags.Contains(Flag); }, People);
+		return People;
+	};
+	TestTrue(TEXT("始まりは誰も加わっていない"), Joined(TEXT("ch01"), 0) == TArray<int32>());
+	TestTrue(TEXT("第 1 章の最初の手順が済むとジノー"), Joined(TEXT("ch01"), 1) == TArray<int32>({ 3 }));
+	TestTrue(TEXT("第 2 章の始まりはまだジノーだけ"), Joined(TEXT("ch02"), 0) == TArray<int32>({ 3 }));
+	TestTrue(TEXT("王の話の後にワンユイ"), Joined(TEXT("ch02"), 1) == TArray<int32>({ 3, 2 }));
+	TestTrue(TEXT("第 3 章の筋がどちらも進んでいなければ、増えない"), Joined(TEXT("ch03"), 0) == TArray<int32>({ 3, 2 }));
+	Flags = { EvsChapter::StrandFlag(ChpCh03, TEXT("signal"), 1) };
+	TestTrue(TEXT("合図の筋を先に進めると、先にカロンが加わる"), Joined(TEXT("ch03"), 0) == TArray<int32>({ 3, 2, 4 }));
+	Flags.Add(EvsChapter::StrandFlag(ChpCh03, TEXT("south"), 1));
+	TestTrue(TEXT("南の筋も進めると、ルーもいる"), Joined(TEXT("ch03"), 0).Contains(5) && Joined(TEXT("ch03"), 0).Num() == 4);
+	Flags.Reset();
+	TestTrue(TEXT("後の章では、前の章の筋の人は印によらずいる"), Joined(TEXT("ch04"), 0).Num() == 4 && Joined(TEXT("ch04"), 5).Num() == 4 && Joined(TEXT("ch04"), 6).Contains(6));
+	TestTrue(TEXT("第 8 章では 8 人（ルーナとゼナは章では加わらない）"), Joined(TEXT("ch08"), 0).Num() == 8 && !Joined(TEXT("ch08"), 4).Contains(10) && !Joined(TEXT("ch08"), 4).Contains(11));
+	TestTrue(TEXT("知らない章なら空"), Joined(TEXT("ch99"), 3).Num() == 0);
+	TestTrue(TEXT("物語で仲間になるのは、章の 8 人と、ルーナ・ゼナ"), Data.GetStoryPeople() == TArray<int32>({ 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }));
+
+	// 加わる手順の場面で、その人が最後に話す（誰が加わったかが台詞で分かる。お知らせは出さない）。
+	int32 Lines = 0;
+	auto CheckScene = [&](const FEvsChapterStepDef& Step)
+	{
+		for (const int32 PersonId : Step.JoinPeople)
+		{
+			const FEvsPersonDef* Person = Data.People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+			const int32 Last = Step.Scene.FindLastByPredicate([](const FEvsChapterLineDef& L) { return !L.Who.IsEmpty(); });
+			TestTrue(FString::Printf(TEXT("人物 %d は、加わる手順の場面の最後に話す"), PersonId), Person && Last != INDEX_NONE && Step.Scene[Last].Who == Person->Name);
+			++Lines;
+		}
+	};
+	for (const FEvsChapterDef& Chapter : Data.Chapters.Chapters)
+	{
+		for (const FEvsChapterStepDef& Step : Chapter.Steps) { CheckScene(Step); }
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			for (const FEvsChapterStepDef& Step : Strand.Steps) { CheckScene(Step); }
+		}
+	}
+	TestEqual(TEXT("加わる手順は 8 か所"), Lines, 8);
+
+	// 検査：無い人・主人公・始めから仲間・二度加わる人は誤り。
+	auto Check = [&](TFunctionRef<void(FEvsChapterFile&, TArray<FEvsPersonDef>&)> Break, const TCHAR* Part)
+	{
+		FEvsChapterFile File = Data.Chapters;
+		TArray<FEvsPersonDef> People = Data.People;
+		Break(File, People);
+		TArray<FString> Found;
+		const bool bOk = EvsChapter::ValidateJoiners(File, People, Found);
+		return *Part ? !bOk && Found.Num() == 1 && Found[0].Contains(Part) : bOk && Found.Num() == 0;
+	};
+	TestTrue(TEXT("本物のデータは通る"), Check([](FEvsChapterFile&, TArray<FEvsPersonDef>&) {}, TEXT("")));
+	TestTrue(TEXT("無い人は誤り"), Check([](FEvsChapterFile& F, TArray<FEvsPersonDef>&) { F.Chapters[0].Steps[1].JoinPeople = { 999 }; }, TEXT("無い人 999")));
+	TestTrue(TEXT("主人公は誤り"), Check([](FEvsChapterFile& F, TArray<FEvsPersonDef>&) { F.Chapters[0].Steps[1].JoinPeople = { 1 }; }, TEXT("主人公か始めから仲間の人 1")));
+	TestTrue(TEXT("始めから仲間の人は誤り"), Check([](FEvsChapterFile&, TArray<FEvsPersonDef>& P) { for (FEvsPersonDef& Person : P) { Person.InitiallyJoined |= Person.PersonId == 3; } }, TEXT("主人公か始めから仲間の人 3")));
+	TestTrue(TEXT("筋の手順との二重も誤り"), Check([](FEvsChapterFile& F, TArray<FEvsPersonDef>&) { F.Chapters[2].Strands[0].Steps[1].JoinPeople = { 3 }; }, TEXT("ほかの手順でも加わる人 3")));
+
+	// 話せる人の person も同じ決まり。
+	TArray<FEvsTalkerDef> Talkers = Data.Scenario.Talkers.FilterByPredicate([](const FEvsTalkerDef& T) { return T.Person != 0; });
+	TArray<FString> TalkerErrors;
+	TestTrue(TEXT("仲間になる話せる人は 2 人で、検査を通る"), Talkers.Num() == 2 && EvsDialogue::ValidateTalkerPeople(Talkers, Data.People, TalkerErrors));
+	for (const int32 Bad : { 1, 999 })
+	{
+		TalkerErrors.Reset();
+		Talkers[0].Person = Bad;
+		TestTrue(FString::Printf(TEXT("person が %d なら誤り"), Bad), !EvsDialogue::ValidateTalkerPeople(Talkers, Data.People, TalkerErrors) && TalkerErrors.Num() == 1);
+	}
+	return true;
+}
+
+// 名前の出る 2 つの台詞（DEC-355(2)・461）：第 5 章でザルマ、第 6 章でエルダ。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsChapterNamedLinesTest, "Evs.Game.Chapter.NamedLines", ChpFlags)
+bool FEvsChapterNamedLinesTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("GameData を読める"), Data.LoadFrom(UEvsMasterDataSubsystem::GetGameDataDirectory(), Errors)))
+	{
+		return false;
+	}
+	auto Says = [](const FEvsChapterStepDef& Step, const TCHAR* Who, const TCHAR* Part)
+	{
+		return Step.Scene.ContainsByPredicate([&](const FEvsChapterLineDef& L) { return L.Who == Who && L.Text.Contains(Part); });
+	};
+	const FEvsChapterDef* Five = EvsChapter::Find(Data.Chapters, ChpCh05);
+	const FEvsChapterDef* Six = EvsChapter::Find(Data.Chapters, ChpCh06);
+	const FEvsChapterStrandDef* Temple = Six ? Six->Strands.FindByPredicate([](const FEvsChapterStrandDef& S) { return S.Id == FName(TEXT("temple")); }) : nullptr;
+	if (!TestTrue(TEXT("第 5 章と、第 6 章の神殿の筋がある"), Five && Five->Steps.Num() > 0 && Temple && Temple->Steps.Num() > 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("第 5 章の始めの場面で、水運びの先頭がザルマの名を言う"), Says(Five->Steps[0], TEXT("水運びの先頭"), TEXT("ザルマ")));
+	TestTrue(TEXT("第 6 章の神殿の場面で、ハーンがエルダの名を言う"), Says(Temple->Steps[2], TEXT("ハーン"), TEXT("エルダ")));
+	auto Clean = [this](const FEvsChapterStepDef& Step)
+	{
+		for (const FEvsChapterLineDef& Line : Step.Scene)
+		{
+			TestFalse(FString::Printf(TEXT("台詞の本文に、覚え書きの印を入れない：%s"), *Line.Text), Line.Text.Contains(TEXT("【仮】")));
+		}
+	};
+	for (const FEvsChapterDef& Chapter : Data.Chapters.Chapters)
+	{
+		for (const FEvsChapterStepDef& Step : Chapter.Steps) { Clean(Step); }
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			for (const FEvsChapterStepDef& Step : Strand.Steps) { Clean(Step); }
+		}
+	}
+	return true;
+}
+
 #endif

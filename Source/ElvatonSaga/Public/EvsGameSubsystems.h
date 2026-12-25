@@ -69,6 +69,8 @@ struct ELVATONSAGA_API FEvsMasterData
 	void LoadEvents(const FString& Directory);
 	// イベントを確かめるときに要る、話せる人とクエスト（依頼人）の名前（イベントの編集画面も使う）。
 	EvsEvent::FKnown MakeEventKnown() const;
+	// 物語で仲間になる人（章の手順の joinPeople と、話せる人の person）の人物 ID。小さい順（DEC-461）。
+	TArray<int32> GetStoryPeople() const;
 };
 
 // マスターデータ（仕様書 18.05）。起動時に GameData/ を読む。

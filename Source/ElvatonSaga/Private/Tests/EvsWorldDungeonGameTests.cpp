@@ -3,6 +3,7 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Ewd の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -92,7 +93,7 @@ bool FEvsEwdInGameTest::RunTest(const FString& Parameters)
 	Info->StartTownId = Anchor.TownId;
 	const FEvsWorldDungeon Dungeon = EwdDungeon();
 	Info->Dungeons.Add(Dungeon);
-	if (TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		int32 Actors = 0;
 		for (TActorIterator<AEvsDungeonActor> It(World); It; ++It)
@@ -161,7 +162,7 @@ bool FEvsEwdExitToTest::RunTest(const FString& Parameters)
 	EvsDungeon::PlaceEntranceAt(Plain.Layout, FVector2D(-300.0, -600.0));
 	Info->Dungeons.Add(WithExit);
 	Info->Dungeons.Add(Plain);
-	if (TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
 		UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
@@ -263,7 +264,7 @@ bool FEvsEwdTwoWayTest::RunTest(const FString& Parameters)
 	TwoWay.ExitToX = Mouth.X;
 	TwoWay.ExitToY = Mouth.Y;
 	Info->Dungeons.Add(TwoWay);
-	if (TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
 		UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
@@ -348,7 +349,7 @@ bool FEvsEwdGimmickTest::RunTest(const FString& Parameters)
 			Dungeon.Gimmicks = { EwdGimmick(TEXT("door1"), TEXT("door"), 3, 2), EwdGimmick(TEXT("switch1"), TEXT("switch"), 1, 3, TEXT("door1")) };
 		}
 		Info->Dungeons.Add(Dungeon);
-		if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		if (!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 		{
 			Wrapper.DestroyTestWorld(true);
 			continue;
@@ -481,7 +482,7 @@ bool FEvsEwdIceBridgeTest::RunTest(const FString& Parameters)
 	Dungeon.Gimmicks = { EwdGimmick(TEXT("door1"), TEXT("door"), 1, 4), EwdGimmick(TEXT("switch1"), TEXT("switch"), 3, 1, TEXT("door1")),
 		EwdGimmick(TEXT("bridge1"), TEXT("lock"), 3, 4, TEXT(""), EvsIceBridge::ItemId) };
 	Info->Dungeons.Add(Dungeon);
-	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.DestroyTestWorld(true);
 		return false;
@@ -650,7 +651,7 @@ bool FEvsEwdStarGiantTest::RunTest(const FString& Parameters)
 	Dungeon.Chests[0].Items[0].Item = StarCharm.ToString();
 	Dungeon.Chests[0].OpenFlag = Flag.ToString();
 	Info->Dungeons.Add(Dungeon);
-	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.DestroyTestWorld(true);
 		return false;

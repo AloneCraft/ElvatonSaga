@@ -358,6 +358,11 @@ bool AEvsGameMode::EquipPersons(const TArray<int32>& Persons, EEvsEquipSlot Slot
 		{
 			continue;
 		}
+		if (Member->State == EEvsMemberState::Away)
+		{
+			Error = TEXT("離脱中");	// 物語の一時離脱（DEC-344(15)・461）
+			continue;
+		}
 		if (Def ? EvsEquipment::GetEquipped(*Member, Slot) != Item && EvsEquipment::Equip(*Member, Items, *Def, Error) : EvsEquipment::Unequip(*Member, Items, Slot))
 		{
 			Changed.Add(PersonId);
@@ -401,6 +406,11 @@ bool AEvsGameMode::CycleEquipForSelected(FString& OutMessage)
 	if (!Member)
 	{
 		OutMessage = TEXT("装備できません：人を選んでください");
+		return false;
+	}
+	if (Member->State == EEvsMemberState::Away)
+	{
+		OutMessage = TEXT("装備できません：離脱中");	// 物語の一時離脱（DEC-344(15)・461）
 		return false;
 	}
 	if (const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>(); Battle && Battle->IsInBattle())
@@ -586,6 +596,11 @@ bool AEvsGameMode::EquipBest(int32 PersonId, FString& OutMessage)
 	if (!Member)
 	{
 		OutMessage = TEXT("装備できません：その人は名簿にいません");
+		return false;
+	}
+	if (Member->State == EEvsMemberState::Away)
+	{
+		OutMessage = TEXT("装備できません：離脱中");
 		return false;
 	}
 	const TArray<FEvsItemDef>& Defs = Master->Get().Items;

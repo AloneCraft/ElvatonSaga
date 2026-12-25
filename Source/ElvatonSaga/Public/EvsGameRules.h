@@ -249,7 +249,13 @@ namespace EvsParty
 	ELVATONSAGA_API bool AddMember(FEvsPartyRoster& Roster, const FEvsPersonDef& Person, FString& OutError);
 	// 主人公は外せない。
 	ELVATONSAGA_API bool RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
+	// 物語の一時離脱（DEC-344(15)・461）。名簿には残す。主人公・名簿にいない人・もう離脱中の人は断る（何も変えない）。倒れている人も離脱できる。
+	ELVATONSAGA_API bool SetAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
+	// 離脱から戻す。倒れて離脱した人も、動ける形（同行中）で戻る。離脱中でない人は断る。
+	ELVATONSAGA_API bool ReturnFromAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError);
 	ELVATONSAGA_API int32 CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State);
+	// 一覧と人の詳しい画面に出す状態の名前（戦闘不能・離脱中。同行中は空）。
+	ELVATONSAGA_API FString StateText(EEvsMemberState State);
 	// 戦闘の後、自分で体力が戻り毒が消える人か（傭兵で、同行中の人だけ。物語の仲間と主人公は戻らない。DEC-229）。
 	ELVATONSAGA_API bool RecoversAfterBattle(const FEvsPartyMember& Member);
 	ELVATONSAGA_API const FEvsPartyMember* FindProtagonist(const FEvsPartyRoster& Roster);
@@ -709,6 +715,8 @@ namespace EvsDialogue
 	ELVATONSAGA_API int32 CountStoryFlags(const TArray<FName>& Flags);
 	// 話せる人の定義の検査：ID が空か重なる、名前（話者）が空。台詞・印・依頼はイベントの側（EvsEvent::Validate）が見る。
 	ELVATONSAGA_API bool ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<FString>& OutErrors);
+	// 仲間になる人（person）の検査（DEC-461）：people.json に無い人・主人公・始めから仲間の人は誤り（始めから名簿にいると、一度も出ない）。
+	ELVATONSAGA_API bool ValidateTalkerPeople(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors);
 }
 
 // 行動ブロックの編集（仕様書 14.07）。【暫定】形だけ：入れ子の一覧で見て、選んだブロックを1段ずつ変える。

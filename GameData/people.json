@@ -17,7 +17,7 @@
       "unitType": "comp_wanyui",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 3,
@@ -25,7 +25,7 @@
       "unitType": "comp_jino",
       "role": "商人",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 4,
@@ -33,7 +33,7 @@
       "unitType": "comp_karon",
       "role": "神官",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 5,
@@ -41,7 +41,7 @@
       "unitType": "comp_ru",
       "role": "旅人",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 6,
@@ -49,7 +49,7 @@
       "unitType": "comp_izamu",
       "role": "神官",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 7,
@@ -57,7 +57,7 @@
       "unitType": "comp_zen",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 8,
@@ -65,7 +65,7 @@
       "unitType": "comp_moggu",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 9,
@@ -73,7 +73,7 @@
       "unitType": "comp_teruna",
       "role": "魔導師",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 10,
@@ -81,7 +81,7 @@
       "unitType": "comp_runa",
       "role": "巫女",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 11,
@@ -89,7 +89,7 @@
       "unitType": "comp_zena",
       "role": "大魔導師",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 12,

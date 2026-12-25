@@ -51,7 +51,7 @@ bool FEvsEventEditorModelTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	// 仮の場面の 3 人と、いずみの詩人 6 人（DEC-298・DEC-300・DEC-302）、ラバン城の王と人々 27 人（DEC-305）、アルデラの老王と人々 40 人（DEC-313・455）、ハダルの老人 1 人（DEC-328）、ドルフの山の人々 9（DEC-442）と、章と神殿の人々。
-	TestTrue(TEXT("イベントが 156 件、誤りなし、直していない"), Model.GetDocs().Num() == 156 && Model.GetAllErrors().Num() == 0 && !Model.HasDirty());
+	TestTrue(TEXT("イベントが 168 件、誤りなし、直していない"), Model.GetDocs().Num() == 168 && Model.GetAllErrors().Num() == 0 && !Model.HasDirty());
 	TestTrue(TEXT("村人のイベントを選べる"), Model.SelectDoc(Model.FindDoc(TEXT("ev_talker_a"))));
 
 	// 命令の並び：始まり・命令・場合・見出し・終わりの印。行の番号は JSON の行。
@@ -139,6 +139,25 @@ bool FEvsEventEditorModelTest::RunTest(const FString& Parameters)
 	Again.Load(Dir, Message);
 	Again.SelectDoc(Again.FindDoc(TEXT("ev_talker_a")));
 	TestTrue(TEXT("読み直すと保存した文と同じ"), Again.GetDoc() && Again.GetDoc()->Text == Edited && Again.GetAllErrors().Num() == 0);
+
+	// 品を取り上げる命令（DEC-459）と、仲間の命令（DEC-461）：選んで直せて、一覧に名前が出る。
+	{
+		FEvsEventEditModel Luna;
+		Luna.Load(Dir, Message);
+		TestTrue(TEXT("ルーナの台本を選べる"), Luna.SelectDoc(Luna.FindDoc(TEXT("ev_luna"))));
+		TArray<FEvsEvRow> LunaRows = Luna.BuildRows();
+		const int32 JoinRow = EvsEdtFindRow(LunaRows, [](const FEvsEvRow& R) { return R.Kind == EEvsEvRow::Command && R.Label == TEXT("仲間に加わる：10（ルーナ）"); });
+		if (TestTrue(TEXT("加わる命令の行に、人の名前が出る"), JoinRow != INDEX_NONE))
+		{
+			const FEvsEvPath JoinPath = LunaRows[JoinRow].Path;
+			TestTrue(TEXT("人物 ID を直せる"), Luna.SetField(JoinPath, EEvsEvField::Name, TEXT("99"), Message) && Luna.GetAllErrors().Num() > 0);
+			Luna.SetField(JoinPath, EEvsEvField::Name, TEXT("10"), Message);
+			TestTrue(TEXT("直し戻すと誤りが消える"), Luna.GetAllErrors().Num() == 0 && !Luna.HasDirty());
+			FEvsEvPath Take;
+			TestTrue(TEXT("品を取り上げる命令を足し、品を選べる"), Luna.Insert(LunaRows[JoinRow], EEvsEventCommand::RemoveItem, Take, Message)
+				&& Luna.SetField(Take, EEvsEvField::Name, TEXT("key_suishou_dama"), Message) && Luna.GetAllErrors().Num() == 0);
+		}
+	}
 
 	// 新しいイベント：ID の書き方と重なりを断る。相手が同じきっかけのイベントを持てば誤り。
 	TestFalse(TEXT("大文字や - の入った ID は断る"), Again.NewEvent(TEXT("Ev-1"), TEXT("talker_a"), Message));

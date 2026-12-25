@@ -456,7 +456,6 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	};
 	TArray<FString> QuestLinkErrors, DialogueErrors, ServiceErrors, QuestChainErrors;
 	EvsDialogue::ValidateTalkers(Scenario.Talkers, DialogueErrors);
-	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
 	TSet<FName> UntilTalkerIds;
 	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
 	{
@@ -469,9 +468,26 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	EvsServices::ValidateStock(Scenario.Services, Items, People, ServiceErrors);
 	TArray<FString> TownErrors;
 	EvsTownData::Validate(Towns, Items, People, TownErrors);
+	EvsChapter::ValidateJoiners(Chapters, People, OutErrors);
+	EvsDialogue::ValidateTalkerPeople(Scenario.Talkers, People, DialogueErrors);
+	// 物語で加わる人は、傭兵として雇えない（DEC-461）。
+	{
+		const TArray<int32> StoryPeople = GetStoryPeople();
+		for (const FEvsTownFacilityDef& Town : Towns.Towns)
+		{
+			for (const int32 PersonId : Town.Recruits)
+			{
+				if (StoryPeople.Contains(PersonId))
+				{
+					TownErrors.Add(FString::Printf(TEXT("町「%s」の雇える人 %d は、物語で仲間になる人です"), *Town.Name, PersonId));
+				}
+			}
+		}
+	}
 	// クエストのつながり（前提の抜けや輪・目標の抜け。13.07）。ここで断る（読み込んだ後に黙って使わせない）。
 	EvsQuest::Validate(Quests, QuestChainErrors);
 	AddWithFile(TEXT("quests.json"), QuestLinkErrors);
+	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
 	AddWithFile(TEXT("scenario_minimal.json"), ServiceErrors);
 	AddWithFile(TEXT("towns.json"), TownErrors);
 	TArray<FString> FootingErrors;
@@ -557,6 +573,35 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	return true;
 }
 
+TArray<int32> FEvsMasterData::GetStoryPeople() const
+{
+	TArray<int32> Out;
+	auto Add = [&Out](const TArray<FEvsChapterStepDef>& Steps)
+	{
+		for (const FEvsChapterStepDef& Step : Steps)
+		{
+			Out.Append(Step.JoinPeople);
+		}
+	};
+	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
+	{
+		Add(Chapter.Steps);
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			Add(Strand.Steps);
+		}
+	}
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		if (Talker.Person != 0)
+		{
+			Out.Add(Talker.Person);
+		}
+	}
+	Out.Sort();
+	return Out;
+}
+
 EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 {
 	EvsEvent::FKnown Known;
@@ -579,6 +624,13 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	for (const FEvsItemDef& Item : Items)
 	{
 		Known.Items.Add(Item.Id);
+	}
+	for (const FEvsPersonDef& Person : People)
+	{
+		if (!Person.Protagonist)
+		{
+			Known.People.Add(Person.PersonId);
+		}
 	}
 	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
 	{

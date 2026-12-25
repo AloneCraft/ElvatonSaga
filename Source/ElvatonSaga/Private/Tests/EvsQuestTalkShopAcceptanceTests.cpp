@@ -7,6 +7,7 @@
 #include "Misc/AutomationTest.h"
 #include "HAL/PlatformFileManager.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -97,7 +98,7 @@ namespace
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);
@@ -680,6 +681,7 @@ bool FEvsQtsQuestLoopTest::RunTest(const FString& Parameters)
 
 	// 13.04.03：途中で保存して読み直す。進行中の数・報告待ち・報酬を受け取った事実が戻り、二重に受け取れない。
 	Rig.GameMode->ResetForNewGame();
+	EvsTestParty::JoinEveryone(Rig.World);
 	TestEqual(TEXT("はじめからで、受け取った印も消える"), Rig.Progress->HasFlag(EvsQuest::DoneFlagName(TEXT("q_first_hunt"))) ? 1 : 0, 0);
 	TestTrue(TEXT("はじめからの後に受け直せる"), Rig.TalkAndAccept(TEXT("talker_a"), TEXT("q_first_hunt")));
 	Rig.KillMany(TEXT("mon_001"), 4);
@@ -697,6 +699,7 @@ bool FEvsQtsQuestLoopTest::RunTest(const FString& Parameters)
 	const int32 GoldRewarded = Rig.Gold();
 	TestTrue(FString::Printf(TEXT("報酬を受け取った後で記録できる（%s）"), *Message), Rig.GameMode->SaveToSlotIndex(1, Message));
 	Rig.GameMode->ResetForNewGame();
+	EvsTestParty::JoinEveryone(Rig.World);
 	TestEqual(TEXT("はじめからで、依頼は受ける前に戻る"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Inactive);
 	TestTrue(FString::Printf(TEXT("読み込める（%s）"), *Message), Rig.GameMode->LoadFromSlotIndex(1, Message));
 	TestEqual(TEXT("報酬を受け取った事実が戻る"), Rig.State(TEXT("q_first_hunt")), EEvsQuestState::Rewarded);
@@ -981,7 +984,7 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	const TArray<FEvsServiceDef>& RigServices = Rig.Master->Get().Scenario.Services;
 	const int32 Placeable = Talkers.FilterByPredicate([&RigServices](const FEvsTalkerDef& T)
 	{
-		return T.Town.IsEmpty() && T.Dungeon.IsEmpty() && (T.NearService.IsNone() || RigServices.ContainsByPredicate([&T](const FEvsServiceDef& S) { return S.Id == T.NearService; }));
+		return T.Town.IsEmpty() && T.Dungeon.IsEmpty() && T.Place.IsNone() && (T.NearService.IsNone() || RigServices.ContainsByPredicate([&T](const FEvsServiceDef& S) { return S.Id == T.NearService; }));
 	}).Num();
 	TestNull(TEXT("町の無い世界には、章の人（魚屋）は出ない"), Rig.GameMode->FindTalker(TEXT("ch01_fishmonger")));
 	TestEqual(TEXT("場面の話せる人のうち、置き場所のある人の数だけ、ゲームにいる"), Rig.GameMode->GetTalkerCount(), Placeable);
@@ -1048,9 +1051,9 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	int32 Expected = 0;
 	for (const FEvsTalkerDef& Def : Talkers)
 	{
-		if (!Def.Town.IsEmpty() || !Def.Dungeon.IsEmpty())
+		if (!Def.Town.IsEmpty() || !Def.Dungeon.IsEmpty() || !Def.Place.IsNone())
 		{
-			continue;	// 章の人・ダンジョンの中の人はこの世界にいない（話せない）
+			continue;	// 章の人・ダンジョンと神殿の中の人はこの世界にいない（話せない）
 		}
 		TArray<FName> EventFlags;
 		if (const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk")))

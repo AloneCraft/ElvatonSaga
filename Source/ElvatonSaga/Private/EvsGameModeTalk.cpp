@@ -59,6 +59,10 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 			Self->EventCameraSpec = Spec;	// 次に窓へ出る台詞から、カメラを移す（DEC-323）
 		}
 	};
+	// 仲間の加わり・一時離脱・戻り（DEC-461）。お知らせは出さない（DEC-375(5)）。
+	Context.Join = [Self](int32 PersonId) { if (Self.IsValid()) { Self->AddPersonToRoster(PersonId); } };
+	Context.Away = [Self](int32 PersonId) { if (Self.IsValid()) { Self->SetMemberAway(PersonId); } };
+	Context.Return = [Self](int32 PersonId) { if (Self.IsValid()) { Self->ReturnMember(PersonId); } };
 	Context.HasRoom = [Self](FName ItemId)
 	{
 		const UEvsInventorySubsystem* Inventory = Self.IsValid() ? GetGameSubsystem<UEvsInventorySubsystem>(Self.Get()) : nullptr;
@@ -302,6 +306,24 @@ FString AEvsGameMode::GetChapterHudLine() const
 	return Chapter ? EvsChapter::HudLine(*Chapter, Progress->ChapterStep, [Progress](FName Flag) { return Progress->HasFlag(Flag); }) : FString();
 }
 
+bool AEvsGameMode::IsTalkerPresent(const FEvsTalkerDef& Def) const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Progress || !Master)
+	{
+		return true;
+	}
+	// 仲間になる人は、名簿にいる間は、ここには立たない（DEC-461）。
+	if (Def.Person != 0 && Party && EvsParty::Find(Party->GetRoster(), Def.Person))
+	{
+		return false;
+	}
+	return EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def.From, Def.Until,
+		[Progress](FName Flag) { return Progress->HasFlag(Flag); });
+}
+
 void AEvsGameMode::UpdateTalkerPresence()
 {
 	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
@@ -314,9 +336,7 @@ void AEvsGameMode::UpdateTalkerPresence()
 	{
 		if (Talker)
 		{
-			const FEvsTalkerDef& Def = Talker->GetDef();
-			Talker->SetPresent(EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def.From, Def.Until,
-				[Progress](FName Flag) { return Progress->HasFlag(Flag); }));
+			Talker->SetPresent(IsTalkerPresent(Talker->GetDef()));
 		}
 	}
 	ApplyChapterWorldChanges();
@@ -361,30 +381,33 @@ void AEvsGameMode::ApplyPendingWarp()
 	WarpPartyNear(FVector2D(To->GetActorLocation()), To->GetActorLocation().Z - 90.0, FString::Printf(TEXT("%s のそば"), *TalkerId.ToString()));
 }
 
+bool AEvsGameMode::IsFreeForParty(const FVector2D& Cm) const
+{
+	// ダンジョンの並びの範囲なら、壁のマスにも置かない（DEC-324。壁の箱の中に入ってしまう）。
+	const FVector2D PM = Cm / 100.0;
+	for (const FEvsWorldDungeon& D : LevelDungeons)
+	{
+		const FVector2D Off = PM - EvsDungeon::BoundsCenterM(D.Layout);
+		const FVector2D Half = EvsDungeon::BoundsHalfSizeM(D.Layout);
+		if (FMath::Abs(Off.X) <= Half.X && FMath::Abs(Off.Y) <= Half.Y)
+		{
+			const FIntPoint Cell = EvsDungeon::CellAtM(D.Layout, PM);
+			if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(D.Layout, Cell.X, Cell.Y)))
+			{
+				return false;
+			}
+		}
+	}
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	return !Ground || !Ground->HasWaterRule() || !Ground->IsBlockedAt(Cm.X, Cm.Y);
+}
+
 void AEvsGameMode::WarpPartyNear(const FVector2D& BaseCm, double FallbackGroundCm, const FString& Where)
 {
 	// 移す先のそばで、入れない水でなく、倒木・大岩の列のそばでもない所（8 方向を順に見る）。
 	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
 	const FVector2D Base = BaseCm;
-	// ダンジョンの並びの範囲なら、壁のマスにも移さない（DEC-324。壁の箱の中に入ってしまう）。
-	auto FreeAt = [this, Ground](const FVector2D& P)
-	{
-		const FVector2D PM = P / 100.0;
-		for (const FEvsWorldDungeon& D : LevelDungeons)
-		{
-			const FVector2D Off = PM - EvsDungeon::BoundsCenterM(D.Layout);
-			const FVector2D Half = EvsDungeon::BoundsHalfSizeM(D.Layout);
-			if (FMath::Abs(Off.X) <= Half.X && FMath::Abs(Off.Y) <= Half.Y)
-			{
-				const FIntPoint Cell = EvsDungeon::CellAtM(D.Layout, PM);
-				if (!EvsDungeon::IsWalkable(EvsDungeon::CellAt(D.Layout, Cell.X, Cell.Y)))
-				{
-					return false;
-				}
-			}
-		}
-		return !Ground || !Ground->HasWaterRule() || !Ground->IsBlockedAt(P.X, P.Y);
-	};
+	const auto FreeAt = [this](const FVector2D& P) { return IsFreeForParty(P); };
 	FVector2D Spot = Base;
 	for (int32 Dir = 0; Dir < 8; ++Dir)
 	{
@@ -535,6 +558,11 @@ bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
 		{
 			Party->SetProtagonistName(Step.HeroName);
 		}
+	}
+	// この手順で加わる人（DEC-461）。加わったことは台詞で分かるので、お知らせは出さない（DEC-375(5)）。
+	for (const int32 PersonId : Step.JoinPeople)
+	{
+		AddPersonToRoster(PersonId);
 	}
 	// 時刻を送る（「その日の夜」「翌朝」）。空と明るさは時刻の仕組みが合わせる。
 	if (Step.NextDay)

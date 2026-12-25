@@ -5,6 +5,7 @@
 // 確かめない案：画面で見たなめらかさ（手での確認）、機器ごとの感度（設定のカメラの速さ 1 つ。DEC-188）、画角の変更（距離だけを変える）。
 #include "Misc/AutomationTest.h"
 #include "EvsTestTiming.h"
+#include "EvsTestParty.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
@@ -91,7 +92,7 @@ bool FEvsCameraAcceptanceWorldTest::RunTest(const FString& Parameters)
 	using namespace EvsCameraAcceptance;
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -218,7 +219,7 @@ bool FEvsCameraAcceptanceScriptLockTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

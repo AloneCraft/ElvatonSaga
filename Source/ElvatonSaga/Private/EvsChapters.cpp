@@ -1,4 +1,5 @@
 #include "EvsChapters.h"
+#include "EvsGameTypes.h"
 
 bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryFlags, TArray<FString>& OutErrors)
 {
@@ -303,6 +304,81 @@ bool EvsChapter::AtLeast(const FEvsChapterFile& File, FName CurrentChapter, int3
 		return Current > Wanted;
 	}
 	return CurrentStep >= File.Chapters[Wanted].Steps.Num() || CurrentStep + 1 >= StepNumber;
+}
+
+bool EvsChapter::ValidateJoiners(const FEvsChapterFile& File, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	TSet<int32> Seen;
+	auto Check = [&People, &OutErrors, &Seen](const FString& Where, const FEvsChapterStepDef& Step)
+	{
+		for (const int32 PersonId : Step.JoinPeople)
+		{
+			bool bTwice = false;
+			Seen.Add(PersonId, &bTwice);
+			const FEvsPersonDef* Person = People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+			if (!Person)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の joinPeople に、people.json に無い人 %d があります"), *Where, PersonId));
+			}
+			else if (Person->Protagonist || Person->InitiallyJoined)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の joinPeople に、主人公か始めから仲間の人 %d があります"), *Where, PersonId));
+			}
+			else if (bTwice)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の joinPeople に、ほかの手順でも加わる人 %d があります"), *Where, PersonId));
+			}
+		}
+	};
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		const FString Name = FString::Printf(TEXT("chapters.json: 章 %s"), *Chapter.Id.ToString());
+		for (int32 Index = 0; Index < Chapter.Steps.Num(); ++Index)
+		{
+			Check(FString::Printf(TEXT("%s の手順 %d"), *Name, Index + 1), Chapter.Steps[Index]);
+		}
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			for (int32 Index = 0; Index < Strand.Steps.Num(); ++Index)
+			{
+				Check(FString::Printf(TEXT("%s の筋 %s の手順 %d"), *Name, *Strand.Id.ToString(), Index + 1), Strand.Steps[Index]);
+			}
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
+void EvsChapter::CollectJoiners(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TFunctionRef<bool(FName)> HasFlag, TArray<int32>& OutPersonIds)
+{
+	OutPersonIds.Reset();
+	if (!Find(File, CurrentChapter))
+	{
+		return;
+	}
+	auto Collect = [&OutPersonIds](const TArray<FEvsChapterStepDef>& Steps, int32 Done)
+	{
+		for (int32 Index = 0; Index < FMath::Min(Done, Steps.Num()); ++Index)
+		{
+			for (const int32 PersonId : Steps[Index].JoinPeople)
+			{
+				OutPersonIds.AddUnique(PersonId);
+			}
+		}
+	};
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		const bool bCurrent = Chapter.Id == CurrentChapter;
+		Collect(Chapter.Steps, bCurrent ? CurrentStep : Chapter.Steps.Num());
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			Collect(Strand.Steps, bCurrent ? StrandStep(Chapter, Strand, HasFlag) : Strand.Steps.Num());
+		}
+		if (bCurrent)
+		{
+			return;	// 後の章はまだ
+		}
+	}
 }
 
 FName EvsChapter::StrandFlag(FName ChapterId, FName StrandId, int32 Number)

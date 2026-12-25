@@ -443,6 +443,84 @@ bool FEvsEventShinjuExchangeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 仲間の命令（join・away・return。DEC-461）と、ルーナ・ゼナの本物の台本。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventPartyCommandsTest, "Evs.Game.Event.PartyCommands", EvtFlags)
+bool FEvsEventPartyCommandsTest::RunTest(const FString& Parameters)
+{
+	const FString Good = TEXT("{\n  \"id\": \"ev_t\",\n  \"start\": {\n    \"by\": [\"talk\"],\n    \"who\": \"a\"\n  },\n  \"do\": [\n"
+		"    { \"say\": \"l1\", \"text\": \"行こう。\" },\n    { \"join\": \"10\" },\n    { \"away\": \"3\" },\n    { \"return\": \"4\" }\n  ]\n}\n");
+	EvsEvent::FKnown Known;
+	Known.Talkers = { TEXT("a"), TEXT("luna"), TEXT("zena") };
+	Known.Items = { TEXT("key_suishou_dama") };
+	Known.People = { 3, 4, 10, 11 };
+	TArray<FEvsEventError> Errors;
+	FEvsEventDef Event;
+	const bool bGood = EvtParse(Good, Event, Errors) && EvsEvent::Validate({ Event }, Known, Errors) && Errors.Num() == 0;
+	TestTrue(FString::Printf(TEXT("3 つの命令を読めて、検査を通る（%s）"), Errors.Num() > 0 ? *Errors[0].ToString() : TEXT("")), bGood);
+	TestEqual(TEXT("書き出しても同じ文"), EvsEvent::ToJson(Event), Good);
+
+	// 台詞の本文と、仲間の動きを、起きた順に並べる。
+	TSet<FName> Bag;
+	auto Play = [&Bag](const FEvsEventDef& Def)
+	{
+		TArray<FString> Log;
+		EvsEvent::FContext Context;
+		Context.HasItem = [&Bag](FName Item) { return Bag.Contains(Item); };
+		Context.AddItem = [&Bag](FName Item) { Bag.Add(Item); };
+		Context.RemoveItem = [&Bag](FName Item) { Bag.Remove(Item); };
+		Context.Join = [&Log](int32 Id) { Log.Add(FString::Printf(TEXT("join %d"), Id)); };
+		Context.Away = [&Log](int32 Id) { Log.Add(FString::Printf(TEXT("away %d"), Id)); };
+		Context.Return = [&Log](int32 Id) { Log.Add(FString::Printf(TEXT("return %d"), Id)); };
+		EvsEvent::FRunner Runner;
+		FName Who;
+		FString Line;
+		EvsEvent::FRunner::EStop Stop = Runner.Start(Def, Context, Who, Line);
+		for (int32 Guard = 0; Guard < 20 && Stop != EvsEvent::FRunner::EStop::Finished; ++Guard)
+		{
+			Log.Add(Line);
+			Line.Reset();
+			Stop = Runner.Continue(Context, Who, Line);
+		}
+		return Log;
+	};
+	TestEqual(TEXT("人物 ID つきで、書いた順に呼ぶ"), FString::Join(Play(Event), TEXT(" | ")), FString(TEXT("行こう。 | join 10 | away 3 | return 4")));
+
+	// 数字でない値・知らない人・主人公は、その行の誤り。
+	for (const TCHAR* Bad : { TEXT("luna"), TEXT("99"), TEXT("1"), TEXT("010") })
+	{
+		FEvsEventDef Broken;
+		TArray<FEvsEventError> Found;
+		const FString Text = Good.Replace(TEXT("\"join\": \"10\""), *FString::Printf(TEXT("\"join\": \"%s\""), Bad));
+		TestTrue(FString::Printf(TEXT("join の「%s」は誤り"), Bad), EvtParse(Text, Broken, Found) && !EvsEvent::Validate({ Broken }, Known, Found) && EvtFind(Found, TEXT("仲間の人物 ID")));
+	}
+
+	// 本物の台本：加わるのは、台詞を全部読んだ後（先に加わると、話の途中でその場の人が消える）。
+	auto Load = [&](const TCHAR* Name, FEvsEventDef& Out)
+	{
+		const FString Label = FString(TEXT("GameData/events/")) + Name;
+		FString Text;
+		TArray<FEvsEventError> Found;
+		return FFileHelper::LoadFileToString(Text, *(UEvsMasterDataSubsystem::GetGameDataDirectory() / TEXT("events") / Name)) && EvsEvent::Parse(Text, Label, Out, Found)
+			&& EvsEvent::Validate({ Out }, Known, Found) && Found.Num() == 0 && EvsEvent::ToJson(Out) == Text.Replace(TEXT("\r\n"), TEXT("\n"));
+	};
+	FEvsEventDef Luna, Zena;
+	if (!TestTrue(TEXT("ルーナの台本を読める（書き出しても同じ文）"), Load(TEXT("ev_luna.event.json"), Luna)) || !TestTrue(TEXT("ゼナの台本を読める（書き出しても同じ文）"), Load(TEXT("ev_zena.event.json"), Zena)))
+	{
+		return false;
+	}
+	auto JoinsLast = [](const TArray<FString>& Log, const TCHAR* Join)
+	{
+		return Log.Num() > 1 && Log.Last() == Join && Log.FilterByPredicate([](const FString& L) { return L.StartsWith(TEXT("join")); }).Num() == 1;
+	};
+	TestTrue(TEXT("ルーナは、台詞の最後に加わる"), JoinsLast(Play(Luna), TEXT("join 10")));
+	const TArray<FString> Empty = Play(Zena);
+	TestTrue(TEXT("すいしょうだまが無ければ、ゼナは加わらず、玉のある所を教える"), Empty.Num() > 1 && Empty.Last().Contains(TEXT("すいしょうだま")) && Empty.Last().Contains(TEXT("エルダの塔")));
+	Bag = { FName(TEXT("key_suishou_dama")) };
+	TestTrue(TEXT("すいしょうだまがあれば、ゼナは台詞の最後に加わる"), JoinsLast(Play(Zena), TEXT("join 11")));
+	TestTrue(TEXT("すいしょうだまは取り上げない"), Bag.Num() == 1);
+	return true;
+}
+
 // 保存の形（編集画面の保存）：読んで書き直しても変わらない。手で書いた形も、一度保存すれば決まった形にそろう。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventToJsonTest, "Evs.Game.Event.ToJson", EvtFlags)
 bool FEvsEventToJsonTest::RunTest(const FString& Parameters)

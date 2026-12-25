@@ -16,6 +16,7 @@
 #include "EvsAudioTypes.h"
 #include "EvsMassTypes.h"
 #include "EvsTestTiming.h"
+#include "EvsTestParty.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -36,7 +37,7 @@ namespace EvsSettingsA11yAcc
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);

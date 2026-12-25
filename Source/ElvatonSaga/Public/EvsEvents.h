@@ -20,6 +20,9 @@ enum class EEvsEventCommand : uint8
 	Camera,	// 次の台詞から、カメラを地点へ移す（Text が "x,y"：相手の町の中心からのずれ m。"hero" で主人公へ戻す。DEC-323）
 	AddItem,	// 品（Name）を 1 つ持ち物へ入れる（神殿でまきものを受け取る。DEC-379・387）
 	RemoveItem,	// 品（Name）を 1 つ持ち物から取り上げる（人に渡す品。DEC-355(5)・459）
+	Join,	// 人（Name が人物 ID の数字）が仲間に加わる（DEC-461）
+	Away,	// 仲間（Name が人物 ID の数字）が一時離脱する。名簿には残る（DEC-344(15)・461）
+	Return,	// 離脱中の仲間（Name が人物 ID の数字）が戻る（DEC-461）
 };
 
 struct ELVATONSAGA_API FEvsEventCommand
@@ -29,7 +32,7 @@ struct ELVATONSAGA_API FEvsEventCommand
 	FName Who;			// say：話す人（省くとイベントの相手。"hero" は主人公）
 	FString Text;		// say：本文。report・offer：省けば決まった文。camera：地点（"x,y" か "hero"）
 	FString Cond;		// if：条件
-	FName Name;			// flag・unflag：印。offer・report：クエスト。warp：移す先の話せる人。additem・removeitem：品
+	FName Name;			// flag・unflag：印。offer・report：クエスト。warp：移す先の話せる人。additem・removeitem：品。join・away・return：人物 ID の数字
 	TArray<FEvsEventCommand> Then;	// if の then、offer の accepted
 	TArray<FEvsEventCommand> Else;	// if の else、offer の declined、choose の else
 	TArray<FEvsEventCommand> Cases;	// choose の場合（1 つずつ Kind は If・bCase は真。Cond が when、Then が do）
@@ -73,6 +76,7 @@ namespace EvsEvent
 		TMap<FName, int32> Chapters;		// 章 → 手順の数（条件 chapter:<章>.<番号> を確かめる）
 		TSet<FName> StoryFlags;				// イベントのほかに立つ物語の印（章の筋の手順の印。DEC-320）
 		TSet<FName> Items;					// 品（命令 additem・removeitem と条件 room:<品>・item:<品> を確かめる）
+		TSet<int32> People;					// 仲間になれる人（主人公を除く人物 ID。命令 join・away・return を確かめる）
 		TSet<FName> TownTalkers;			// 町を持つ話せる人（カメラの命令は、相手の町の中心を基準にする。DEC-323）
 	};
 	// 全部のイベントを一緒に確かめる（中身と指す先）：ID の重なり・同じ人に話しかけのイベントが二つ・台詞の ID の重なり・空の本文・
@@ -122,6 +126,9 @@ namespace EvsEvent
 		TFunction<bool(FName)> HasItem;				// その品を 1 つ以上持っているか（条件 item:<品>。DEC-443）
 		TFunction<void(FName)> AddItem;				// その品を 1 つ持ち物へ入れる
 		TFunction<void(FName)> RemoveItem;			// その品を 1 つ持ち物から取り上げる（無ければ何もしない）
+		TFunction<void(int32)> Join;				// この人（人物 ID）を仲間に加える（もういれば何もしない）
+		TFunction<void(int32)> Away;				// この仲間を一時離脱させる
+		TFunction<void(int32)> Return;				// 離脱中の仲間を戻す
 		TFunction<void(FName)> Warp;				// イベントが終わったら、主人公をこの話せる人のそばへ移す（DEC-321）
 		TFunction<void(const FString&)> Camera;		// 次の台詞から、カメラを地点へ移す（"x,y" か "hero"。DEC-323）
 	};

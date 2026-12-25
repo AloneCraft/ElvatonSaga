@@ -4,6 +4,7 @@
 // 確かめない案：鍵・罠・二人同時の操作・開ける途中の中断（鍵が無く、開けるのは一瞬で終わるため。DEC-246）、抽選（くじは使わない）。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "HAL/FileManager.h"
@@ -114,7 +115,7 @@ bool FEvsChestAcceptanceWorldTest::RunTest(const FString& Parameters)
 	using namespace EvsChestAcceptance;
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

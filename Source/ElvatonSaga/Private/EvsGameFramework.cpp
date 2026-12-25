@@ -622,7 +622,10 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 		Params.PersonId = Member.PersonId;
 		Params.Team = EEvsTeam::Ally;
 		const FVector2D Offset = ScatterOffset(Slot, 400.f);
-		Params.Location = FVector(Around.X + Offset.X, Around.Y + Offset.Y, Around.Z);
+		// 水やダンジョンの壁の中には出さず、主人公の足元へ出す（物語の途中で、狭い所でも加わる。DEC-461）。
+		const FVector2D At = FVector2D(Around) + Offset;
+		const bool bFree = IsFreeForParty(At) && (!Ground || !Ground->IsBarrierObstructing(FVector2D(Around), At));
+		Params.Location = bFree ? FVector(At.X, At.Y, Around.Z) : Around;
 		if (Ground && Ground->HasTerrain())
 		{
 			Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y);
@@ -636,6 +639,104 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 	}
 	SyncPartyOrders();	// 組・1 人への号令を、出した人物にも効かせる（DEC-171）
 	return Spawned;
+}
+
+bool AEvsGameMode::AddPersonToRoster(int32 PersonId, bool bSpawn)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsPersonDef* Person = Master ? Master->Get().People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; }) : nullptr;
+	if (!Party || !Person || EvsParty::Find(Party->GetRoster(), PersonId))
+	{
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FString Error;
+	if (!EvsParty::AddMember(Roster, *Person, Error))
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("仲間を加えられません: %s"), *Error);
+		return false;
+	}
+	Party->SetRoster(Roster);
+	if (bSpawn)
+	{
+		SpawnMissingCompanions();
+	}
+	UE_LOG(LogEvsGame, Display, TEXT("%s が仲間に加わりました"), *Person->Name);
+	return true;
+}
+
+bool AEvsGameMode::SetMemberAway(int32 PersonId)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (!Party)
+	{
+		return false;
+	}
+	SyncPoisonToRoster();	// 戻ったとき、毒の重さを離れたときのままにする
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FString Error;
+	if (!EvsParty::SetAway(Roster, PersonId, Error))
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("離脱させられません: %s"), *Error);
+		return false;
+	}
+	Party->SetRoster(Roster);
+	if (const int32* UnitId = CompanionUnitByPerson.Find(PersonId))
+	{
+		if (Units)
+		{
+			Units->DespawnUnit(*UnitId);
+		}
+		CompanionUnitByPerson.Remove(PersonId);
+	}
+	SyncPartyOrders();
+	return true;
+}
+
+bool AEvsGameMode::ReturnMember(int32 PersonId)
+{
+	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	if (!Party)
+	{
+		return false;
+	}
+	FEvsPartyRoster Roster = Party->GetRoster();
+	FString Error;
+	if (!EvsParty::ReturnFromAway(Roster, PersonId, Error))
+	{
+		UE_LOG(LogEvsGame, Warning, TEXT("戻せません: %s"), *Error);
+		return false;
+	}
+	Party->SetRoster(Roster);
+	SpawnMissingCompanions();
+	// 毒のまま離れた人は、毒のまま戻る。
+	const FEvsPartyMember* Member = EvsParty::Find(Roster, PersonId);
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	if (const int32 UnitId = FindCompanionUnitId(PersonId); Units && UnitId != 0 && Member->PoisonLevel > 0)
+	{
+		Units->AddUnitStatus(UnitId, EEvsStatusKind::Poison, 1.f, static_cast<float>(Member->PoisonLevel));
+	}
+	return true;
+}
+
+int32 AEvsGameMode::ReapplyChapterJoiners()
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	if (!Progress || !Master)
+	{
+		return 0;
+	}
+	TArray<int32> People;
+	EvsChapter::CollectJoiners(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, [Progress](FName Flag) { return Progress->HasFlag(Flag); }, People);
+	int32 Added = 0;
+	for (const int32 PersonId : People)
+	{
+		Added += AddPersonToRoster(PersonId, false) ? 1 : 0;
+	}
+	return Added;
 }
 
 void AEvsGameMode::SpawnEnemies()

@@ -4,6 +4,7 @@
 // 戦闘中の編集は、メニューが世界を止めるので常に止まった間の編集になる（DEC-037・175 ⑥）。この試験は止まった間の編集（メニューの操作が呼ぶ処理）を確かめる。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "HAL/FileManager.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -466,7 +467,7 @@ bool FEvsBehaviorEditAcceptanceLoopTest::RunTest(const FString& Parameters)
 	using namespace EvsBehaviorEditAcceptance;
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -661,6 +662,7 @@ bool FEvsBehaviorEditAcceptanceLoopTest::RunTest(const FString& Parameters)
 		// 別の状態にしてから読み込む（編集も名簿も初めの状態へ）。
 		Edit->ResetToMaster();
 		Party->ResetToInitial();
+		EvsTestParty::JoinEveryone(World);
 		TestTrue(TEXT("(保存) 初めの状態では、ジノーだけのプログラムは無い"), FindProgram(TEXT("person_3")) == nullptr && EvsParty::Find(Party->GetRoster(), JinoId)->BehaviorOverride.IsEmpty());
 		TestTrue(FString::Printf(TEXT("(保存) 読み込める（%s）"), *Message), GameMode->LoadFromSlotIndex(0, Message));
 		TestTrue(TEXT("(保存) 読み込むと、ジノーの上書きが person_3 に戻る"), EvsParty::Find(Party->GetRoster(), JinoId)->BehaviorOverride == TEXT("person_3"));
@@ -712,7 +714,7 @@ namespace EvsBehaviorEditAcceptance
 
 		bool Open(FAutomationTestBase& Test)
 		{
-			if (!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+			if (!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 			{
 				Close(Test);
 				return false;

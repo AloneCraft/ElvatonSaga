@@ -12,6 +12,7 @@
 #include "EvsBattleSubsystem.h"
 #include "EvsUnitSubsystem.h"
 #include "EvsTestTiming.h"
+#include "EvsTestParty.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -65,7 +66,7 @@ bool FEvsMercenaryAcceptanceWorldTest::RunTest(const FString& Parameters)
 	using EvsTestTiming::FrameSec;
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

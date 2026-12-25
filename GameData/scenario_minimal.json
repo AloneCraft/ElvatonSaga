@@ -338,6 +338,17 @@
       "count": 1,
       "dungeon": "yuria_cave",
       "spot": "far"
+    },
+    {
+      "id": "elda_suishou_dama",
+      "location": {
+        "x": -16,
+        "y": -8
+      },
+      "item": "key_suishou_dama",
+      "count": 1,
+      "dungeon": "elda_tower",
+      "spot": "far"
     }
   ],
   "services": [
@@ -2010,6 +2021,29 @@
         "y": -14
       },
       "town": "TWN-000032"
+    },
+    {
+      "id": "luna",
+      "name": "ルーナ",
+      "location": {
+        "x": 16,
+        "y": -10
+      },
+      "place": "yuria_temple",
+      "from": "chapter:ch08.4",
+      "person": 10
+    },
+    {
+      "id": "zena",
+      "name": "ゼナ",
+      "location": {
+        "x": -16,
+        "y": -8
+      },
+      "dungeon": "zena_cave",
+      "spot": "far",
+      "from": "chapter:ch08.4",
+      "person": 11
     }
   ],
   "dungeons": [

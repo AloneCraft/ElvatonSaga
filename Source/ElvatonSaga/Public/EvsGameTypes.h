@@ -457,6 +457,8 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	UPROPERTY() FString Spot;
 	// 決まった場所に立つ（DEC-460）。いまは "yuria_temple"（ユリア神殿の中心。GameData/yuria_island.json）だけ。無い世界では出さない。
 	UPROPERTY() FName Place;
+	// 0 でなければ、この人は仲間になる人（people.json の人物 ID。DEC-461）。名簿にいる間は、ここには立たない。
+	UPROPERTY() int32 Person = 0;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。

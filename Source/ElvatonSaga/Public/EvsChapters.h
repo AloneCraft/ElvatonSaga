@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "EvsChapters.generated.h"
 
+struct FEvsPersonDef;
+
 // 物語の章（実装計画 段階5・DEC-318）。正本は GameData/chapters.json。
 // 章は手順の並び。手順は「物語の印が立った」か「ある場所に着いた」で済み、済むと次の手順へ進む。
 // 画面の隅には、章の名前といまの手順の目的を 1 行で出す。
@@ -48,6 +50,8 @@ struct ELVATONSAGA_API FEvsChapterStepDef
 	// 済んだあと、世界をこの形にする（DEC-321）。"bridgeSpan:<橋の ID>"（橋の真ん中が抜ける）・"riverRefill:<川の ID>"（干上がった川に水が戻る）。
 	// 読み込みのときも、済んだ手順の分を当て直す。
 	UPROPERTY() TArray<FString> WorldChanges;
+	// 済んだとき、名簿へ加わる仲間の人物 ID（people.json。DEC-355(1)・461）。読み込みのときも、足りない人だけ足す。
+	UPROPERTY() TArray<int32> JoinPeople;
 };
 
 // 筋：好きな順に進められる、手順の並び（第 3 章の「三筋」。DEC-320）。筋の手順が済むと、印
@@ -177,6 +181,12 @@ namespace EvsChapter
 	// 章のデータに書かれた世界の変化の全部と、いまの進み（CurrentChapter のいまの手順 CurrentStep）までに済んだ手順の分（OutDone）。
 	// 章の並びで CurrentChapter より前の章の手順と、CurrentChapter の CurrentStep より前の手順が済んだもの。
 	ELVATONSAGA_API void CollectWorldChanges(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TArray<FString>& OutAll, TSet<FString>& OutDone);
+
+	// 手順の joinPeople を確かめる：people.json に無い人・主人公・始めから仲間の人・章のデータの中で二度加わる人は誤り。
+	ELVATONSAGA_API bool ValidateJoiners(const FEvsChapterFile& File, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors);
+	// いまの進みまでに加わっているはずの人（章の並びの順、同じ章では手順、筋の順）。前の章は全部、いまの章は済んだ手順と、筋の済んだ手順の分。
+	// いまの章が一覧に無ければ空。
+	ELVATONSAGA_API void CollectJoiners(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, TFunctionRef<bool(FName)> HasFlag, TArray<int32>& OutPersonIds);
 
 	// 話せる人がいまいるか：from（空なら初めから）の条件が真で、until（空なら終わりまで）の条件が偽。条件は chapter:<章>.<番号>。
 	ELVATONSAGA_API bool IsPresent(const FEvsChapterFile& File, FName CurrentChapter, int32 CurrentStep, const FString& From, const FString& Until);

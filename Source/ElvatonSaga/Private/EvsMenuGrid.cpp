@@ -60,7 +60,7 @@ namespace EvsMenuGrid
 				EvsGrid::FRow& Row = Out.Rows.AddDefaulted_GetRef();
 				Row.Id = Member.PersonId;
 				const FString Name = EvsPartyView::DisplayName(PartyData.GetRoster(), Member);
-				FString StateText = Member.State == EEvsMemberState::Down ? TEXT("戦闘不能") : TEXT("");
+				FString StateText = EvsParty::StateText(Member.State);
 				if (Member.Protagonist)
 				{
 					Row.Cells = { Name, FString(), EvsGrid::FCell(FString::FromInt(Member.Level), Member.Level), FString(), FString(TEXT("主人公")), FString(), StateText, FString() };
@@ -385,7 +385,7 @@ namespace EvsMenuGrid
 			? FString::Printf(TEXT("体力 %d / %d"), FMath::CeilToInt32(Hp), FMath::CeilToInt32(MaxHp)) : FString::Printf(TEXT("体力 %.0f"), Stats.MaxHp.Total());
 		const FString MpText = UnitId != 0 && Units->GetUnitMp(UnitId, Mp, MaxMp)
 			? FString::Printf(TEXT("　MP %.0f / %.0f"), Mp, MaxMp) : Stats.MaxMp > 0.f ? FString::Printf(TEXT("　MP %.0f"), Stats.MaxMp) : FString();
-		FString Status = Member->State == EEvsMemberState::Down ? FString(TEXT("戦闘不能")) : UnitId != 0 ? EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)) : FString();
+		FString Status = Member->State != EEvsMemberState::Active ? EvsParty::StateText(Member->State) : UnitId != 0 ? EvsStatusMark::WithSymbols(Units->GetUnitStatusText(UnitId)) : FString();
 		if (Status.IsEmpty())
 		{
 			Status = TEXT("なし");

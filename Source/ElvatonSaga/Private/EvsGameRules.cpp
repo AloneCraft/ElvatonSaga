@@ -532,6 +532,45 @@ bool EvsParty::RemoveMember(FEvsPartyRoster& Roster, int32 PersonId, FString& Ou
 	return true;
 }
 
+bool EvsParty::SetAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError)
+{
+	FEvsPartyMember* Member = Find(Roster, PersonId);
+	if (!Member)
+	{
+		OutError = FString::Printf(TEXT("人物 %d は名簿にいません"), PersonId);
+		return false;
+	}
+	if (Member->Protagonist)
+	{
+		OutError = TEXT("主人公は離脱できません");
+		return false;
+	}
+	if (Member->State == EEvsMemberState::Away)
+	{
+		OutError = FString::Printf(TEXT("%s はもう離脱中です"), *Member->Name);
+		return false;
+	}
+	Member->State = EEvsMemberState::Away;
+	return true;
+}
+
+bool EvsParty::ReturnFromAway(FEvsPartyRoster& Roster, int32 PersonId, FString& OutError)
+{
+	FEvsPartyMember* Member = Find(Roster, PersonId);
+	if (!Member || Member->State != EEvsMemberState::Away)
+	{
+		OutError = FString::Printf(TEXT("人物 %d は離脱中ではありません"), PersonId);
+		return false;
+	}
+	Member->State = EEvsMemberState::Active;
+	return true;
+}
+
+FString EvsParty::StateText(EEvsMemberState State)
+{
+	return State == EEvsMemberState::Down ? TEXT("戦闘不能") : State == EEvsMemberState::Away ? TEXT("離脱中") : TEXT("");
+}
+
 int32 EvsParty::CountByState(const FEvsPartyRoster& Roster, EEvsMemberState State)
 {
 	int32 Count = 0;

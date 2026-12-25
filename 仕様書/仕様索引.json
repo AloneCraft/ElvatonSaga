@@ -5235,8 +5235,8 @@
       ],
       "decision_ids": [],
       "path": "05_キャラクター/02_仲間/01_仲間として採用する人物一覧.md",
-      "sha256": "323ed4c343b448234bba0bed6d6c99bc533c3533052274b4b1dd603c8124a3b0",
-      "size_bytes": 9703
+      "sha256": "581dcb5178ab57d0ffe0628e84d81d031a82239472eeb8ab10594afa7319a1e1",
+      "size_bytes": 9935
     },
     {
       "spec_id": "EVS-SPEC-000149",
@@ -6397,8 +6397,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/概要.md",
-      "sha256": "935a5d137dba690f75c07c6d6b7788fcc9054e75d64f0dfd6a27b511fecaa9e9",
-      "size_bytes": 18202
+      "sha256": "d2f17d833f0cff5cc993b7abfa8178332549062919ecf622f46e71f789d3fa52",
+      "size_bytes": 18300
     },
     {
       "spec_id": "EVS-SPEC-000188",
@@ -6733,8 +6733,8 @@
       ],
       "decision_ids": [],
       "path": "06_パーティー/03_加入・離脱/02_一時離脱と復帰.md",
-      "sha256": "80b09eda10fcadebaf94b5e3ed9d18d6fa0843a34c2e732aab013cd1ae2ca30f",
-      "size_bytes": 5387
+      "sha256": "5b806f9106cd178bdd350374273dd39c9536309a9689c05280417045b4bc7152",
+      "size_bytes": 5480
     },
     {
       "spec_id": "EVS-SPEC-000199",
@@ -12464,8 +12464,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/06_ストーリーアイテム/01_物語上の役割.md",
-      "sha256": "a5f71b435721aa0c700c1afaa0482d8d6eb85acf8dc3703430d8e82b99f08245",
-      "size_bytes": 13654
+      "sha256": "15266230ebeac3b4214ff862e24eb6144644b43b58291d0c9c4d0a8fdd1ab161",
+      "size_bytes": 13788
     },
     {
       "spec_id": "EVS-SPEC-000395",

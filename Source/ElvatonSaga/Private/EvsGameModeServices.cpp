@@ -362,6 +362,7 @@ bool AEvsGameMode::LoadFromSlotIndex(int32 Index, FString& OutMessage)
 		Time->OnWorldStateReplaced();	// 天候の固定は保存しないので、読み込みで解く
 	}
 	RegisterBehaviors();	// 保存した行動プログラムを登録し直す
+	ReapplyChapterJoiners();	// 済んだ手順で加わるはずの人が足りなければ足す（DEC-461）
 	RebuildUnitsFromState();
 	// 護衛で連れていた人は、置かれた場所へ戻す（連れている間なら、次の確かめで主人公の後ろへ移る）。
 	for (AEvsTalker* Talker : Talkers)

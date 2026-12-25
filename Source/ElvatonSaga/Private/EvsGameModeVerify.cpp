@@ -55,7 +55,11 @@ void AEvsGameMode::SetupTitleScreen()
 	};
 	TArray<FStep> Steps = {
 		{ 3.0, Shot(TEXT("screens_1_title.png"), TEXT("題名")) },
-		{ 4.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->StartNewGame(); } } },
+		{ 4.0, [WeakFlow, WeakMode]()
+			{
+				if (WeakFlow.IsValid()) { WeakFlow->StartNewGame(); }
+				if (AEvsGameMode* Mode = WeakMode.Get()) { Mode->AddEveryoneForCheck(); }	// 仲間の一覧に人が並ぶ画像を撮る
+			} },
 		{ 5.0, Shot(TEXT("screens_2_playing.png"), TEXT("はじめから")) },
 		// 会話の窓（DEC-291）：依頼人の 2m 手前へ移り、依頼を受けてから話し直して、ふだんの台詞を窓に出す。
 		{ 5.2, [WeakMode]()
@@ -119,6 +123,19 @@ void AEvsGameMode::SetupTitleScreen()
 #else
 	(void)bShotScreens;
 #endif	// !UE_BUILD_SHIPPING
+}
+
+void AEvsGameMode::AddEveryoneForCheck()
+{
+#if !UE_BUILD_SHIPPING
+	if (const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this))
+	{
+		for (const int32 PersonId : Master->Get().GetStoryPeople())
+		{
+			AddPersonToRoster(PersonId);
+		}
+	}
+#endif
 }
 
 bool AEvsGameMode::IsMeetingForCheck()

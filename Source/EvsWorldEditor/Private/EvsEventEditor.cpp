@@ -253,6 +253,11 @@ TArray<FEvsEvRow> FEvsEventEditModel::BuildRows() const
 		const FEvsQuestDef* Q = Master.FindQuest(Quest);
 		return Q ? FString::Printf(TEXT("%s（%s）"), *Quest.ToString(), *Q->Title) : Quest.ToString();
 	};
+	auto PersonName = [this](FName Id)
+	{
+		const FEvsPersonDef* P = Master.People.FindByPredicate([&Id](const FEvsPersonDef& Def) { return FString::FromInt(Def.PersonId) == Id.ToString(); });
+		return P ? FString::Printf(TEXT("%s（%s）"), *Id.ToString(), *P->Name) : Id.ToString();
+	};
 	auto Label = [&](const FEvsEventCommand& C)
 	{
 		switch (C.Kind)
@@ -268,6 +273,10 @@ TArray<FEvsEvRow> FEvsEventEditModel::BuildRows() const
 		case EEvsEventCommand::Report: return FString::Printf(TEXT("報告：%s"), *QuestTitle(C.Name));
 		case EEvsEventCommand::Warp: return FString::Printf(TEXT("終わったら %s のそばへ移す"), *TalkerName(C.Name));
 		case EEvsEventCommand::AddItem: return FString::Printf(TEXT("品を渡す：%s"), *C.Name.ToString());
+		case EEvsEventCommand::RemoveItem: return FString::Printf(TEXT("品を取り上げる：%s"), *C.Name.ToString());
+		case EEvsEventCommand::Join: return FString::Printf(TEXT("仲間に加わる：%s"), *PersonName(C.Name));
+		case EEvsEventCommand::Away: return FString::Printf(TEXT("一時離脱する：%s"), *PersonName(C.Name));
+		case EEvsEventCommand::Return: return FString::Printf(TEXT("離脱から戻る：%s"), *PersonName(C.Name));
 		case EEvsEventCommand::Camera: return C.Text == TEXT("hero") ? FString(TEXT("カメラを主人公へ戻す")) : FString::Printf(TEXT("カメラを町の (%s) m へ移す"), *C.Text);
 		}
 		return FString();
@@ -630,6 +639,8 @@ bool FEvsEventEditModel::SetField(const FEvsEvPath& Path, EEvsEvField Field, con
 	const bool bSay = C->Kind == EEvsEventCommand::Say;
 	const bool bQuest = C->Kind == EEvsEventCommand::Offer || C->Kind == EEvsEventCommand::Report;
 	const bool bFlag = C->Kind == EEvsEventCommand::Flag || C->Kind == EEvsEventCommand::Unflag;
+	const bool bItem = C->Kind == EEvsEventCommand::AddItem || C->Kind == EEvsEventCommand::RemoveItem;
+	const bool bPerson = C->Kind == EEvsEventCommand::Join || C->Kind == EEvsEventCommand::Away || C->Kind == EEvsEventCommand::Return;
 	switch (Field)
 	{
 	case EEvsEvField::Id:
@@ -649,7 +660,7 @@ bool FEvsEventEditModel::SetField(const FEvsEvPath& Path, EEvsEvField Field, con
 		C->Cond = Trimmed;
 		break;
 	case EEvsEvField::Name:
-		if (!bFlag && !bQuest && C->Kind != EEvsEventCommand::Warp && C->Kind != EEvsEventCommand::AddItem) { OutMessage = TEXT("印・クエスト・移す先・渡す品は、印の命令と依頼・報告と場所を移す命令と品を渡す命令にだけあります"); return false; }
+		if (!bFlag && !bQuest && !bItem && !bPerson && C->Kind != EEvsEventCommand::Warp) { OutMessage = TEXT("印・クエスト・移す先・品・仲間は、印の命令と依頼・報告と場所を移す命令と品の命令と仲間の命令にだけあります"); return false; }
 		C->Name = Trimmed.IsEmpty() ? NAME_None : FName(*Trimmed);
 		break;
 	}

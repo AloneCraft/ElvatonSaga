@@ -3,6 +3,7 @@
 // 種は切れ目でだけ減り、橋は印のとおりに出て、読み直しても残ること、台本が品と印を決めたとおりに動かすこと。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -355,6 +356,32 @@ bool FEvsWorldRainbowTest::RunTest(const FString& Parameters)
 			for (const FEvsWorldGimmick& Gimmick : Cave->Gimmicks) { bApart = bApart && !(Gimmick.Col == Cell.X && Gimmick.Row == Cell.Y); }
 			TestTrue(W + TEXT("箱は、ほかの箱と仕掛けに重ならない"), bApart);
 		}
+
+		// ゼナと、すいしょうだまの箱（DEC-461）：ダンジョンの奥の部屋の、歩ける升の真ん中。元の箱と仕掛けに重ならず、敵の群れの中でもない。
+		auto CheckSpot = [&](const FString& What, const FString& DungeonId, const FString& Spot, const FVector2D& Offset)
+		{
+			const FEvsWorldDungeon* Dungeon = Doc.Dungeons.Dungeons.FindByPredicate([&DungeonId](const FEvsWorldDungeon& D) { return D.Key == DungeonId; });
+			FVector2D CenterM;
+			if (!TestTrue(W + What + TEXT("の部屋がある"), Dungeon && EvsDungeonPlacement::TalkerSpot(Dungeon->Layout, Spot, CenterM)))
+			{
+				return;
+			}
+			const FVector2D At = CenterM + Offset;
+			const FIntPoint Cell = EvsDungeon::CellAtM(Dungeon->Layout, At);
+			TestTrue(W + What + TEXT("は歩ける升の真ん中"), EvsDungeon::IsWalkable(EvsDungeon::CellAt(Dungeon->Layout, Cell.X, Cell.Y)) && FVector2D::Distance(At, EvsDungeon::CellCenterM(Dungeon->Layout, Cell)) < 0.1);
+			bool bApart = true;
+			for (const FEvsWorldChest& Other : Dungeon->Chests) { bApart = bApart && FVector2D::Distance(Other.Center, At) > 4.0; }
+			for (const FEvsWorldGimmick& Gimmick : Dungeon->Gimmicks) { bApart = bApart && !(Gimmick.Col == Cell.X && Gimmick.Row == Cell.Y); }
+			for (const FEvsWorldEnemyGroup& Group : Dungeon->EnemyGroups) { bApart = bApart && FVector2D::Distance(Group.Center, At) > Group.SpreadM; }
+			TestTrue(W + What + TEXT("は、箱・仕掛け・敵の群れに重ならない"), bApart);
+		};
+		const FEvsTalkerDef* Zena = Data.Scenario.Talkers.FindByPredicate([](const FEvsTalkerDef& T) { return T.Id == FName(TEXT("zena")); });
+		const FEvsChestDef* Ball = Data.Scenario.Chests.FindByPredicate([](const FEvsChestDef& C) { return C.Item == FName(TEXT("key_suishou_dama")); });
+		if (TestTrue(TEXT("ゼナと、すいしょうだまの箱がある"), Zena && Ball))
+		{
+			CheckSpot(TEXT("ゼナ"), Zena->Dungeon, Zena->Spot, FVector2D(Zena->Location.X, Zena->Location.Y));
+			CheckSpot(TEXT("すいしょうだまの箱"), Ball->Dungeon, Ball->Spot, FVector2D(Ball->Location.X, Ball->Location.Y));
+		}
 	}
 	return true;
 }
@@ -366,7 +393,7 @@ bool FEvsYuriaPlantTest::RunTest(const FString& Parameters)
 	using namespace EvsYuriaIslandTest;
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithEveryone(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

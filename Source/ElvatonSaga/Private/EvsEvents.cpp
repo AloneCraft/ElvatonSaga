@@ -222,7 +222,8 @@ namespace
 				{ TEXT("unflag"), EEvsEventCommand::Unflag }, { TEXT("offer"), EEvsEventCommand::Offer }, { TEXT("report"), EEvsEventCommand::Report },
 				{ TEXT("choose"), EEvsEventCommand::Choose }, { TEXT("warp"), EEvsEventCommand::Warp },
 				{ TEXT("camera"), EEvsEventCommand::Camera }, { TEXT("additem"), EEvsEventCommand::AddItem },
-				{ TEXT("removeitem"), EEvsEventCommand::RemoveItem },
+				{ TEXT("removeitem"), EEvsEventCommand::RemoveItem }, { TEXT("join"), EEvsEventCommand::Join },
+				{ TEXT("away"), EEvsEventCommand::Away }, { TEXT("return"), EEvsEventCommand::Return },
 			};
 			// 種類ごとに書ける項目。
 			static const TMap<EEvsEventCommand, TArray<FString>> Allowed = {
@@ -237,6 +238,9 @@ namespace
 				{ EEvsEventCommand::Camera, { TEXT("camera") } },
 				{ EEvsEventCommand::AddItem, { TEXT("additem") } },
 				{ EEvsEventCommand::RemoveItem, { TEXT("removeitem") } },
+				{ EEvsEventCommand::Join, { TEXT("join") } },
+				{ EEvsEventCommand::Away, { TEXT("away") } },
+				{ EEvsEventCommand::Return, { TEXT("return") } },
 			};
 			const TSharedPtr<FJsonObject> Object = Value->AsObject();
 			// 項目の位置を、出てくる順に当てる（入れ子の命令の位置もずれないよう、全部の項目を順にたどる）。
@@ -272,7 +276,7 @@ namespace
 			}
 			if (KindCount != 1)
 			{
-				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp・camera・additem・removeitem）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
+				Error(First, KindCount == 0 ? TEXT("命令の種類（say・if・choose・flag・unflag・offer・report・warp・camera・additem・removeitem・join・away・return）がありません") : TEXT("1 つの命令に種類が 2 つ以上あります"));
 				return false;
 			}
 			bool bOk = true;
@@ -660,6 +664,14 @@ bool EvsEvent::Validate(const TArray<FEvsEventDef>& Events, const FKnown& Known,
 					Error(Event, C.Line, C.Column, FString::Printf(TEXT("%s品「%s」がありません"), C.Kind == EEvsEventCommand::AddItem ? TEXT("渡す") : TEXT("取り上げる"), *C.Name.ToString()));
 				}
 				break;
+			case EEvsEventCommand::Join:
+			case EEvsEventCommand::Away:
+			case EEvsEventCommand::Return:
+				if (const int32 PersonId = FCString::Atoi(*C.Name.ToString()); FString::FromInt(PersonId) != C.Name.ToString() || !Known.People.Contains(PersonId))
+				{
+					Error(Event, C.Line, C.Column, FString::Printf(TEXT("仲間の人物 ID「%s」がありません（people.json の personId の数字。主人公は書けません）"), *C.Name.ToString()));
+				}
+				break;
 			case EEvsEventCommand::Camera:
 			{
 				bool bHero = false;
@@ -782,6 +794,9 @@ namespace
 		case EEvsEventCommand::Camera: return TEXT("camera");
 		case EEvsEventCommand::AddItem: return TEXT("additem");
 		case EEvsEventCommand::RemoveItem: return TEXT("removeitem");
+		case EEvsEventCommand::Join: return TEXT("join");
+		case EEvsEventCommand::Away: return TEXT("away");
+		case EEvsEventCommand::Return: return TEXT("return");
 		}
 		return TEXT("say");
 	}
@@ -1071,6 +1086,15 @@ EvsEvent::FRunner::EStop EvsEvent::FRunner::Run(const FContext& Context, FName& 
 			break;
 		case EEvsEventCommand::RemoveItem:
 			if (Context.RemoveItem) { Context.RemoveItem(C.Name); }
+			break;
+		case EEvsEventCommand::Join:
+			if (Context.Join) { Context.Join(FCString::Atoi(*C.Name.ToString())); }
+			break;
+		case EEvsEventCommand::Away:
+			if (Context.Away) { Context.Away(FCString::Atoi(*C.Name.ToString())); }
+			break;
+		case EEvsEventCommand::Return:
+			if (Context.Return) { Context.Return(FCString::Atoi(*C.Name.ToString())); }
 			break;
 		case EEvsEventCommand::Report:
 		{

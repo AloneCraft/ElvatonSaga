@@ -40,6 +40,10 @@ namespace
 		{ EEvsEventCommand::Warp, TEXT("場所を移す（渡し舟）") },
 		{ EEvsEventCommand::Camera, TEXT("カメラを動かす") },
 		{ EEvsEventCommand::AddItem, TEXT("品を渡す") },
+		{ EEvsEventCommand::RemoveItem, TEXT("品を取り上げる") },
+		{ EEvsEventCommand::Join, TEXT("仲間に加わる") },
+		{ EEvsEventCommand::Away, TEXT("仲間が一時離脱する") },
+		{ EEvsEventCommand::Return, TEXT("離脱した仲間が戻る") },
 	};
 	const FLinearColor EvsEpErrorColor(1.f, 0.35f, 0.3f);
 
@@ -652,6 +656,17 @@ void SEvsEventPanel::RefreshDetails()
 	case EEvsEventCommand::AddItem:
 		Note(TEXT("品を渡す：品の ID（items.json）を書きます。持てないときのために、条件 room:<品> で先に分けておきます（持っているかは item:<品>）。"));
 		TextField(TEXT("品の ID"), EEvsEvField::Name, C->Name.ToString(), false);
+		break;
+	case EEvsEventCommand::RemoveItem:
+		Note(TEXT("品を取り上げる：品の ID（items.json）を書きます。持っていなければ何も起きません。持っているかは、条件 item:<品> で先に分けておきます。"));
+		TextField(TEXT("品の ID"), EEvsEvField::Name, C->Name.ToString(), false);
+		break;
+	case EEvsEventCommand::Join:
+	case EEvsEventCommand::Away:
+	case EEvsEventCommand::Return:
+		Note(C->Kind == EEvsEventCommand::Join ? TEXT("仲間に加わる：もう仲間の人なら何も起きません。話している本人が加わると、その場の人は消えるので、台詞の後に書きます。")
+			: C->Kind == EEvsEventCommand::Away ? TEXT("一時離脱：名簿に残したまま、世界から消えます。装備は替えられません。") : TEXT("離脱から戻る：主人公のそばへ出ます。"));
+		TextField(TEXT("人物 ID（people.json の personId の数字）"), EEvsEvField::Name, C->Name.ToString(), false);
 		break;
 	case EEvsEventCommand::Camera:
 		Note(TEXT("カメラを動かす：次の台詞から、カメラを地点へなめらかに移して見下ろします。地点は相手の町の中心からのずれ「x,y」（m。x が北・y が東）か、主人公へ戻す「hero」。イベントが終わると主人公へ戻ります（DEC-323）。"));
