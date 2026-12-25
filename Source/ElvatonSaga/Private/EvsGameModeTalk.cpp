@@ -35,8 +35,12 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 		});
 		// 山にいる人を下ろした印は、台詞で分かるので知らせない（DEC-442）。
 		const bool bMountainFlag = FlagMaster && FlagMaster->Get().MountainBreaks.Breaks.ContainsByPredicate([Flag](const FEvsMountainBreakDef& Def) { return Def.NeedFlags.Contains(Flag); });
+		// 島が現れた印・時の門が開いた印・じゅもんのしょを預けた印・予言を聞いた印も、台詞で分かるので知らせない（DEC-460）。
+		const bool bIslandFlag = FlagMaster && (FlagMaster->Get().TimeGates.Gates.ContainsByPredicate([Flag](const FEvsTimeGateDef& Def) { return Def.Flag == Flag; })
+			|| FlagMaster->Get().YuriaIsland.Islands.ContainsByPredicate([Flag](const FEvsYuriaIslandDef& Def) { return Def.RisenFlag == Flag; })
+			|| Flag == FName(TEXT("story.sara_book")) || Flag == FName(TEXT("story.louida_prophecy")));
 		// 神殿でまきものを受け取った印は、台詞が受け取りを伝えるので知らせない（DEC-379・387）。
-		if (Notice && !bChapterFlag && !bMountainFlag && Flag.ToString().StartsWith(TEXT("story.")) && !Flag.ToString().StartsWith(TEXT("story.temple_scroll_")))
+		if (Notice && !bChapterFlag && !bMountainFlag && !bIslandFlag && Flag.ToString().StartsWith(TEXT("story.")) && !Flag.ToString().StartsWith(TEXT("story.temple_scroll_")))
 		{
 			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
 		}
@@ -317,6 +321,7 @@ void AEvsGameMode::UpdateTalkerPresence()
 	}
 	ApplyChapterWorldChanges();
 	ShowPendingMountainScene();
+	UpdateYuriaIsland();
 	UpdateChapterFoes();
 	UpdateSealRoom();
 	UpdateSceneCamera();

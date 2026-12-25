@@ -317,6 +317,27 @@
       },
       "item": "scroll_fly",
       "count": 1
+    },
+    {
+      "id": "galeria_megamizou",
+      "location": {
+        "x": -52,
+        "y": -49
+      },
+      "item": "key_megamizou",
+      "count": 1,
+      "town": "TWN-000008"
+    },
+    {
+      "id": "yuria_niji_no_tane",
+      "location": {
+        "x": -16,
+        "y": 8
+      },
+      "item": "key_niji_no_tane",
+      "count": 1,
+      "dungeon": "yuria_cave",
+      "spot": "far"
     }
   ],
   "services": [
@@ -1953,6 +1974,42 @@
       "dungeon": "hoshi_cave",
       "spot": "exit",
       "look": "slab"
+    },
+    {
+      "id": "doros_priest",
+      "name": "ドロス島の神官",
+      "location": {
+        "x": 3,
+        "y": -6
+      },
+      "town": "TWN-000804"
+    },
+    {
+      "id": "lana",
+      "name": "女神ラナ",
+      "location": {
+        "x": 0,
+        "y": 0
+      },
+      "place": "yuria_temple"
+    },
+    {
+      "id": "gura",
+      "name": "グラ",
+      "location": {
+        "x": -14,
+        "y": 57
+      },
+      "town": "TWN-000043"
+    },
+    {
+      "id": "louida",
+      "name": "ルイーダ",
+      "location": {
+        "x": -38,
+        "y": -14
+      },
+      "town": "TWN-000032"
     }
   ],
   "dungeons": [

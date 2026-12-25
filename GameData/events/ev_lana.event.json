@@ -1,0 +1,62 @@
+{
+  "id": "ev_lana",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "lana"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.ragon_sealed", "do": [
+          { "say": "l1", "text": "長い夜が、明けましたね。海の音が、ここまで聞こえます。" }
+        ] },
+        { "when": "item:key_hikari_no_shirushi", "do": [
+          { "say": "l2", "text": "そのしるしは、祈る人の手の中でだけ光ります。落とさないように。" }
+        ] },
+        { "when": "story.lana_talked", "do": [
+          {
+            "choose": [
+              { "when": "item:key_midori_no_tama", "do": [
+                {
+                  "choose": [
+                    { "when": "item:key_aka_no_tama", "do": [
+                      {
+                        "choose": [
+                          { "when": "item:key_ao_no_tama", "do": [
+                            { "say": "l3", "text": "……そろえたのですね。手を、開いて。" },
+                            { "say": "l4", "text": "三つの色が、溶けあっていきます。……白い光が、一つ。" },
+                            { "say": "l5", "text": "ひかりのしるしを　受け取った。" },
+                            { "removeitem": "key_midori_no_tama" },
+                            { "removeitem": "key_aka_no_tama" },
+                            { "removeitem": "key_ao_no_tama" },
+                            { "additem": "key_hikari_no_shirushi" }
+                          ] },
+                          { "else": [
+                            { "say": "l6", "text": "緑と、赤と、青。三つのたまを、そろえていらっしゃい。ばらばらの光では、影に届きません。" }
+                          ] }
+                        ]
+                      }
+                    ] },
+                    { "else": [
+                      { "say": "l7", "text": "緑と、赤と、青。三つのたまを、そろえていらっしゃい。ばらばらの光では、影に届きません。" }
+                    ] }
+                  ]
+                }
+              ] },
+              { "else": [
+                { "say": "l8", "text": "緑と、赤と、青。三つのたまを、そろえていらっしゃい。ばらばらの光では、影に届きません。" }
+              ] }
+            ]
+          }
+        ] },
+        { "else": [
+          { "say": "l9", "text": "……橋を渡る足音を、長いこと聞きませんでした。" },
+          { "say": "l10", "text": "わたしはラナ。この岬が海から生まれたときから、ここにいます。" },
+          { "say": "l11", "text": "町と町のあいだに、古い門が四つ眠っています。起こしておきましょう。" },
+          { "say": "l12", "text": "……石の戸が、四つとも開きました。遠くの音が、聞こえますか。" },
+          { "flag": "story.lana_talked" }
+        ] }
+      ]
+    }
+  ]
+}

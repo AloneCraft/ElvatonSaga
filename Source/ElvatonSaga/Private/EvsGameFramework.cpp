@@ -488,27 +488,13 @@ void AEvsGameMode::SpawnTalkers()
 	}
 	for (const FEvsTalkerDef& Def : Master->Get().Scenario.Talkers)
 	{
-		FVector2D BaseM = ScenarioOrigin;
-		if (!Def.Town.IsEmpty())
+		// 町・ダンジョン・神殿に立つ人：それが無い世界（仮の世界・試験の世界）では出さない。
+		FVector2D BaseM;
+		if (!FindPlaceBaseM(Def.Town, Def.Dungeon, Def.Spot, Def.Place, BaseM))
 		{
-			// 物語の章の人：世界のその町の中心からのずれ。町が無い世界（仮の世界・試験の世界）では出さない。
-			const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([&Def](const EvsTravel::FTownSite& T) { return T.Id == FName(*Def.Town); });
-			if (!Town)
-			{
-				continue;
-			}
-			BaseM = Town->Center;
+			continue;
 		}
-		else if (!Def.Dungeon.IsEmpty())
-		{
-			// 世界のダンジョンの中に立つ人（第 6 章の古い水路。DEC-324）：そのダンジョンが無い世界では出さない。
-			const FEvsWorldDungeon* In = LevelDungeons.FindByPredicate([&Def](const FEvsWorldDungeon& D) { return D.Key == Def.Dungeon; });
-			if (!In || !EvsDungeonPlacement::TalkerSpot(In->Layout, Def.Spot, BaseM))
-			{
-				continue;
-			}
-		}
-		else if (!Def.NearService.IsNone())
+		if (Def.Town.IsEmpty() && Def.Dungeon.IsEmpty() && !Def.NearService.IsNone())
 		{
 			// 施設のそばに立つ人（いずみの詩人）：その施設が無い世界（町のデータを使わない試験の世界など）では出さない。
 			const FEvsServiceDef* Near = Master->Get().Scenario.Services.FindByPredicate([&Def](const FEvsServiceDef& S) { return S.Id == Def.NearService; });
@@ -563,7 +549,9 @@ void AEvsGameMode::StartPlay()
 	SpawnChests();
 	SpawnDungeons();
 	SpawnSpecialTerrain();
+	SpawnYuriaIsland();
 	SpawnServices();
+	SpawnTimeGates();
 	SpawnTalkers();
 	GetWorldTimerManager().SetTimer(QuestGoalTimer, this, &AEvsGameMode::UpdateQuestGoals, 0.25f, true);
 	SetupTitleScreen();
@@ -724,9 +712,19 @@ void AEvsGameMode::SpawnChests()
 	{
 		ItemIds.Add(Item.Id);
 	}
+	// 町やダンジョンの中に置く場面の宝箱（DEC-460）は、場面の基準からのずれに直す。その町やダンジョンが無い世界では出さない。
+	TArray<FEvsChestDef> ScenarioChests;
+	for (const FEvsChestDef& Def : Master->Get().Scenario.Chests)
+	{
+		FVector2D BaseM;
+		if (FindPlaceBaseM(Def.Town, Def.Dungeon, Def.Spot, NAME_None, BaseM))
+		{
+			ScenarioChests.Add_GetRef(Def).Location = BaseM + Def.Location - ScenarioOrigin;
+		}
+	}
 	TArray<FEvsChestDef> Defs;
 	TArray<FString> Skipped;
-	EvsChestSource::Resolve(LevelChests, Master->Get().Scenario.Chests, ScenarioOrigin, ItemIds, Defs, Skipped);
+	EvsChestSource::Resolve(LevelChests, ScenarioChests, ScenarioOrigin, ItemIds, Defs, Skipped);
 	EvsChestSource::DropDeadOpenFlags(Defs, Master->Get().UnitTypes, Skipped);
 	for (const FString& Reason : Skipped)
 	{
@@ -734,7 +732,7 @@ void AEvsGameMode::SpawnChests()
 	}
 	if (LevelChests.Num() > 0)
 	{
-		UE_LOG(LogEvsGame, Display, TEXT("宝箱：世界の宝箱 %d と仮の場面の宝箱 %d から、%d を出します"), LevelChests.Num(), Master->Get().Scenario.Chests.Num(), Defs.Num());
+		UE_LOG(LogEvsGame, Display, TEXT("宝箱：世界の宝箱 %d と仮の場面の宝箱 %d から、%d を出します"), LevelChests.Num(), ScenarioChests.Num(), Defs.Num());
 	}
 	for (const FEvsChestDef& Def : Defs)
 	{
@@ -1004,6 +1002,8 @@ void AEvsGameMode::RebuildUnitsFromState()
 		return;
 	}
 	ResetGimmicksForLoadedState();
+	bRainbowPlanted = false;
+	UpdateYuriaIsland();	// 虹の橋の上で記録していても落ちないよう、人を置く前に床を架ける（DEC-460）
 	Units->DespawnAllUnits();
 	CompanionUnitByPerson.Reset();
 	ChapterFoeUnits.Reset();	// 章の敵は UpdateChapterFoes が出し直す

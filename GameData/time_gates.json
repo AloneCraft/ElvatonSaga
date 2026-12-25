@@ -1,0 +1,8 @@
+{
+  "gates": [
+    { "id": "gate_galeria", "town": "TWN-000008", "link": "gate_hesuka", "flag": "story.lana_talked", "at": { "x": -2, "y": -64 } },
+    { "id": "gate_hesuka", "town": "TWN-000043", "link": "gate_galeria", "flag": "story.lana_talked", "at": { "x": -11, "y": 63 } },
+    { "id": "gate_roran", "town": "TWN-000024", "link": "gate_arkasas", "flag": "story.lana_talked", "at": { "x": 32, "y": -55 } },
+    { "id": "gate_arkasas", "town": "TWN-000032", "link": "gate_roran", "flag": "story.lana_talked", "at": { "x": 7, "y": 64 } }
+  ]
+}

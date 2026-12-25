@@ -370,6 +370,11 @@ struct ELVATONSAGA_API FEvsChestDef
 	UPROPERTY() int32 Count = 1;
 	UPROPERTY() TArray<FEvsChestEntry> Items;
 	UPROPERTY() FName OpenFlag;	// この印が立つまで開かない（DEC-457）。空なら初めから開く
+	// 世界の文書を変えずに、世界の町やダンジョンへ置く宝箱（DEC-460）。書き方は話せる人と同じ：town はその町の中心から、
+	// dungeon と spot はその部屋の点からのずれが Location になる。その町やダンジョンが無い世界では出さない。
+	UPROPERTY() FString Town;
+	UPROPERTY() FString Dungeon;
+	UPROPERTY() FString Spot;
 };
 
 // 町の施設（仕様書 12.02 店・12.04 宿・12.05 雇用）。【暫定】形だけ：近づいて調べると、決まった1つの操作をする。
@@ -450,6 +455,8 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	// location はその点からのずれ（m）。そのダンジョンが無い世界では出さない。town とは一緒に書かない。
 	UPROPERTY() FString Dungeon;
 	UPROPERTY() FString Spot;
+	// 決まった場所に立つ（DEC-460）。いまは "yuria_temple"（ユリア神殿の中心。GameData/yuria_island.json）だけ。無い世界では出さない。
+	UPROPERTY() FName Place;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。

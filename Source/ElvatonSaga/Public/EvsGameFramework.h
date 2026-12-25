@@ -29,6 +29,9 @@ class UInputAction;
 class UInputMappingContext;
 class AEvsPlayerCharacter;
 class AEvsPier;
+class AEvsRainbowBridge;
+class AEvsTimeGate;
+class AEvsYuriaTemple;
 class SEvsHudWidget;
 enum class EEvsMenuTab : uint8;	// EvsGameRules.h
 enum class EEvsBattleCommand : uint8;	// EvsGameRules.h
@@ -735,6 +738,19 @@ public:
 	// 塞ぐ山の目印の前で、持ち物の画面から品を使う。使えれば、品が 1 つ減り、印が立ち、山が開いて、場面の台詞が出る。
 	// 使えなければ、品も印も変えず、理由の文を OutMessage に入れて false。
 	bool TryBreakMountain(FName ItemId, FString& OutMessage);
+	// ---- 時の門とユリア島（手引き 24・41。DEC-460）----
+	// 時の門を、町のある世界に出す（前に出した門は消す）。
+	void SpawnTimeGates();
+	// 時の門をくぐる：開いていれば、対になった町の門のそばへ一行全員が移る。戦闘中・飛んでいる間・会話の間は断る。
+	bool UseTimeGate(FName GateId, FString& OutMessage);
+	const TArray<TObjectPtr<AEvsTimeGate>>& GetTimeGates() const { return TimeGates; }
+	// いまの世界のユリア島（虹の橋・神殿・島を囲む霧）を出す（前に出した物は消す）。
+	void SpawnYuriaIsland();
+	// 印に合わせて、時の門・島を囲む霧・虹の橋を当て直す。毎フレームと、読み込みの直後（人を置く前）に呼ぶ。
+	void UpdateYuriaIsland();
+	// 岬の道の切れ目で、持ち物の画面から「にじのたね」を使う。使えれば、品が 1 つ減り、印が立ち、橋が架かって、台詞が出る。
+	bool TryPlantRainbow(FName ItemId, FString& OutMessage);
+	const AEvsRainbowBridge* GetRainbowBridge() const;
 	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水。DEC-321。塞ぐ山。DEC-442）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
 	void ApplyChapterWorldChanges();
 	// 主人公の名（仲間の一覧の主人公の名。名を明かす前は「主人公」）。
@@ -972,6 +988,12 @@ private:
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
 	UPROPERTY() TArray<TObjectPtr<AEvsPier>> Piers;	// 桟橋の仮の見た目（DEC-459）
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
+	UPROPERTY() TArray<TObjectPtr<AEvsTimeGate>> TimeGates;
+	UPROPERTY() TObjectPtr<AEvsRainbowBridge> RainbowBridge;
+	UPROPERTY() TObjectPtr<AEvsYuriaTemple> YuriaTemple;
+	bool bRainbowPlanted = false;	// 種を使った直後：橋が伸びるところを見せ、台詞を出す（保存しない）
+	// 話せる人と宝箱の基準の位置（m）：町の中心・ダンジョンの部屋・決まった場所（どれも空なら場面の基準）。いまの世界に無ければ false。
+	bool FindPlaceBaseM(const FString& Town, const FString& Dungeon, const FString& Spot, FName Place, FVector2D& OutBaseM) const;
 	FTimerHandle QuestGoalTimer;
 	// 会話の窓（DEC-291）。
 	EvsTalkWindow::FState Dialogue;

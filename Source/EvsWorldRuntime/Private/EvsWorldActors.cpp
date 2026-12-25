@@ -39,15 +39,36 @@ void UEvsGroundSubsystem::SetHeightGrid(TSharedPtr<const FEvsHeightGrid, ESPMode
 
 double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 {
+	double GroundCm = 0.0;
 	if (const FEvsHeightGrid* Heights = Grid.Get())
 	{
-		return Heights->Sample(XCm * 0.01, YCm * 0.01) * 100.0;
+		GroundCm = Heights->Sample(XCm * 0.01, YCm * 0.01) * 100.0;
 	}
-	if (const FEvsTerrainSampler* Terrain = Sampler.Get())
+	else if (const FEvsTerrainSampler* Terrain = Sampler.Get())
 	{
-		return Terrain->BaseHeight(XCm * 0.01, YCm * 0.01) * 100.0;
+		GroundCm = Terrain->BaseHeight(XCm * 0.01, YCm * 0.01) * 100.0;
 	}
-	return 0.0;
+	for (const FEvsRaisedDeck& Deck : RaisedDecks)
+	{
+		double DeckM = 0.0;
+		if (Deck.HeightAt(FVector2D(XCm * 0.01, YCm * 0.01), DeckM))
+		{
+			GroundCm = FMath::Max(GroundCm, DeckM * 100.0);
+		}
+	}
+	return GroundCm;
+}
+
+void UEvsGroundSubsystem::SetRaisedDecks(const TArray<FEvsRaisedDeck>& InDecks)
+{
+	check(IsInGameThread());
+	RaisedDecks = InDecks;
+}
+
+bool UEvsGroundSubsystem::IsOnRaisedDeck(double XCm, double YCm) const
+{
+	const FVector2D PosM(XCm * 0.01, YCm * 0.01);
+	return RaisedDecks.ContainsByPredicate([&PosM](const FEvsRaisedDeck& Deck) { double Unused = 0.0; return Deck.HeightAt(PosM, Unused); });
 }
 
 bool UEvsGroundSubsystem::HasWaterRule() const
@@ -359,7 +380,7 @@ bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
 	{
 		return false;
 	}
-	const double GroundM = GetGroundZ(XCm, YCm) * 0.01;
+	const double GroundM = GetGroundZ(XCm, YCm) * 0.01;	// 架かっている橋の床の上では、床の高さ（DEC-460）
 	const double XM = XCm * 0.01;
 	const double YM = YCm * 0.01;
 	if (GroundM <= MaskTerrain->GetSettings().SeaLevelM - WaterBlockDepthM)

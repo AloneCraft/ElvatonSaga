@@ -12464,8 +12464,8 @@
       ],
       "decision_ids": [],
       "path": "10_装備・アイテム/06_ストーリーアイテム/01_物語上の役割.md",
-      "sha256": "8c1a89c05459493df8900d231d7dcdacb4b8344d30b23a157b85ff75ba6abc2d",
-      "size_bytes": 13592
+      "sha256": "a5f71b435721aa0c700c1afaa0482d8d6eb85acf8dc3703430d8e82b99f08245",
+      "size_bytes": 13654
     },
     {
       "spec_id": "EVS-SPEC-000395",
@@ -40348,8 +40348,8 @@
         "DEC-229"
       ],
       "path": "03_ストーリー/04_イベント/04_記号になったものを本来の姿で作る場面.md",
-      "sha256": "b1dd8222e334052c169ef2a86d1b1984583f2ed212f1b463ceb3c02d6331b820",
-      "size_bytes": 5883
+      "sha256": "a3bd34004d5ee69e9be13b1fb3b6e1b387fb17ac2e470ea4dcce9ccc29634b78",
+      "size_bytes": 5908
     },
     {
       "spec_id": "EVS-SPEC-001548",

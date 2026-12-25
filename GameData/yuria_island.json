@@ -1,0 +1,42 @@
+{
+  "islands": [
+    {
+      "world": "W1",
+      "risenFlag": "story.yuria_risen",
+      "fog": { "minX": -1472, "minY": -448, "maxX": -928, "maxY": -96 },
+      "useAt": { "x": -1733, "y": -177 },
+      "useRadiusM": 4,
+      "item": "key_niji_no_tane",
+      "bridgeFlag": "story.yuria_rainbow",
+      "bridgeFrom": { "x": -1733, "y": -177 },
+      "bridgeTo": { "x": -1409.5, "y": -270.3 },
+      "bridgeWidthM": 6,
+      "bridgeArchM": 12,
+      "bridgeScene": [
+        { "who": "", "text": "種は、土に落ちる前に光った。" },
+        { "who": "", "text": "七つの色が、切れた道の先から空へ伸び、霧の晴れた海をまたいで、小さな島へ下りた。" },
+        { "who": "hero", "text": "……踏める。橋だ。" }
+      ],
+      "temple": { "x": -1186, "y": -280 }
+    },
+    {
+      "world": "W2",
+      "risenFlag": "story.yuria_risen",
+      "fog": { "minX": -5504, "minY": 3584, "maxX": -4960, "maxY": 3936 },
+      "useAt": { "x": -5765, "y": 3855 },
+      "useRadiusM": 4,
+      "item": "key_niji_no_tane",
+      "bridgeFlag": "story.yuria_rainbow",
+      "bridgeFrom": { "x": -5765, "y": 3855 },
+      "bridgeTo": { "x": -5441.5, "y": 3761.7 },
+      "bridgeWidthM": 6,
+      "bridgeArchM": 12,
+      "bridgeScene": [
+        { "who": "", "text": "種は、土に落ちる前に光った。" },
+        { "who": "", "text": "七つの色が、切れた道の先から空へ伸び、霧の晴れた海をまたいで、小さな島へ下りた。" },
+        { "who": "hero", "text": "……踏める。橋だ。" }
+      ],
+      "temple": { "x": -5218, "y": 3752 }
+    }
+  ]
+}

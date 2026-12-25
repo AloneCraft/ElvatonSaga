@@ -97,6 +97,17 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("mountain_breaks.json"), MountainFile, OutErrors);
 	}
+	// 時の門とユリア島（DEC-460）。無くてもよい。あるのに読めない・形が誤っているときは断る。
+	FEvsTimeGateFile GateFile;
+	if (FPaths::FileExists(Directory / TEXT("time_gates.json")))
+	{
+		ReadJsonFile(Directory / TEXT("time_gates.json"), GateFile, OutErrors);
+	}
+	FEvsYuriaIslandFile IslandFile;
+	if (FPaths::FileExists(Directory / TEXT("yuria_island.json")))
+	{
+		ReadJsonFile(Directory / TEXT("yuria_island.json"), IslandFile, OutErrors);
+	}
 	// ダンジョンの溶岩と地底湖（DEC-327）。置き方の表が無ければ無し。読めないときは断る。
 	TMap<FString, TArray<FIntPoint>> LavaCells;
 	TMap<FString, TArray<FIntPoint>> LakeCells;
@@ -161,6 +172,8 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Footing = MoveTemp(FootingFile);
 	SpecialTerrain = MoveTemp(SpecialFile);
 	MountainBreaks = MoveTemp(MountainFile);
+	TimeGates = MoveTemp(GateFile);
+	YuriaIsland = MoveTemp(IslandFile);
 	DungeonLava = MoveTemp(LavaCells);
 	DungeonLake = MoveTemp(LakeCells);
 	BattleTalk = MoveTemp(TalkFile);
@@ -470,6 +483,12 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TArray<FString> MountainErrors;
 	EvsMountainBreak::Validate(MountainBreaks, ItemIds, MountainErrors);
 	AddWithFile(TEXT("mountain_breaks.json"), MountainErrors);
+	TArray<FString> GateErrors;
+	EvsTimeGate::Validate(TimeGates, {}, GateErrors);	// 町の ID は世界のレベルの物なので、試験（Evs.Game.TimeGate.Data）が確かめる
+	AddWithFile(TEXT("time_gates.json"), GateErrors);
+	TArray<FString> IslandErrors;
+	EvsYuriaIsland::Validate(YuriaIsland, ItemIds, IslandErrors);
+	AddWithFile(TEXT("yuria_island.json"), IslandErrors);
 	AddWithFile(TEXT("quests.json"), QuestChainErrors);
 
 	// 数値の範囲（仕様書 18.05.03）。負の値段・負の量・0 以下の個数など、遊びで意味を成さない値を、ファイルと項目を示して断る。
@@ -570,6 +589,10 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	{
 		Known.StoryFlags.Add(Def.Flag);	// 山を崩すと立つ印（台本の条件に使える。DEC-442）
 	}
+	for (const FEvsYuriaIslandDef& Def : YuriaIsland.Islands)
+	{
+		Known.StoryFlags.Add(Def.BridgeFlag);	// 虹の橋が架かると立つ印（DEC-460）
+	}
 	Known.StoryFlags.Add(EvsSeal::SealedFlag());	// 影を封じると立つ印（DEC-455）
 	return Known;
 }
@@ -615,6 +638,29 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 	for (const FEvsMountainBreakDef& Def : MountainBreaks.Breaks)
 	{
 		PresenceFlags.Add(Def.Flag);	// 山を崩すと立つ印
+	}
+	for (const FEvsYuriaIslandDef& Def : YuriaIsland.Islands)
+	{
+		PresenceFlags.Add(Def.BridgeFlag);
+	}
+	// 時の門の開く印と、島が現れる印は、どれかのイベントが立てる（立たなければ、ずっと閉じたまま。DEC-460）。
+	auto NeedRaised = [this, &StoryFlags](const TCHAR* File, const FString& Owner, FName Flag)
+	{
+		if (!StoryFlags.Contains(Flag))
+		{
+			FEvsEventError E;
+			E.File = File;
+			E.Message = FString::Printf(TEXT("%s の印「%s」を立てるイベントがありません"), *Owner, *Flag.ToString());
+			EventErrors.Add(E);
+		}
+	};
+	for (const FEvsTimeGateDef& Def : TimeGates.Gates)
+	{
+		NeedRaised(TEXT("GameData/time_gates.json"), TEXT("時の門 ") + Def.Id.ToString(), Def.Flag);
+	}
+	for (const FEvsYuriaIslandDef& Def : YuriaIsland.Islands)
+	{
+		NeedRaised(TEXT("GameData/yuria_island.json"), TEXT("ユリア島 ") + Def.World, Def.RisenFlag);
 	}
 	// 場所のある山：目印の人がいて、時期の章があり、下ろした印をどれかのイベントが立てる（DEC-442）。
 	for (const FEvsMountainBreakDef& Def : MountainBreaks.Breaks)

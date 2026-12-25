@@ -1,0 +1,26 @@
+{
+  "id": "ev_louida",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "louida"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.louida_prophecy", "do": [
+          { "say": "l1", "text": "ゾラの町へ、お行き。話の続きは、そこにある。" }
+        ] },
+        { "when": "item:key_yuusha_no_shirushi", "do": [
+          { "say": "l2", "text": "……グラのしるしだね。なら、話そう。" },
+          { "say": "l3", "text": "ゾラの町へ行き、話を聞け。" },
+          { "say": "l4", "text": "城の奥の影を鎮めるには、あんこくのしょと、ひかりのしるし。それから、二人の仲間が要る。" },
+          { "say": "l5", "text": "ルーナと、ゼナ。二人とも、もう、おまえの名を知っているよ。" },
+          { "flag": "story.louida_prophecy" }
+        ] },
+        { "else": [
+          { "say": "l6", "text": "ゆうしゃのしるしを持ってこなければ、話すことはない。" }
+        ] }
+      ]
+    }
+  ]
+}

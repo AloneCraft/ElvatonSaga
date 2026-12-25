@@ -127,7 +127,14 @@ bool FEvsEcsInGameTest::RunTest(const FString& Parameters)
 			const FVector L = It->GetActorLocation();
 			bFoundWorldChest |= FVector2D(L.X, L.Y).Equals(FVector2D(16000.0, 17000.0), 1.0);
 		}
-		TestEqual(TEXT("出た宝箱の数が、正しい世界の宝箱 1 と場面の宝箱の数の和"), Count, 1 + Master->Get().Scenario.Chests.Num());
+		// 世界の町やダンジョンの中に置く場面の宝箱（DEC-460）は、この試験の世界にその町が無いので出ない。
+		int32 Placed = 0;
+		for (const FEvsChestDef& Def : Master->Get().Scenario.Chests)
+		{
+			Placed += Def.Town.IsEmpty() && Def.Dungeon.IsEmpty() ? 1 : 0;
+		}
+		TestTrue(TEXT("町やダンジョンの中に置く宝箱がある"), Placed < Master->Get().Scenario.Chests.Num());
+		TestEqual(TEXT("出た宝箱の数が、正しい世界の宝箱 1 と、場面に置く宝箱の数の和"), Count, 1 + Placed);
 		TestTrue(TEXT("世界の宝箱は世界座標 (160, 170) m に出る"), bFoundWorldChest);
 	}
 	Wrapper.ForwardErrorMessages(this);

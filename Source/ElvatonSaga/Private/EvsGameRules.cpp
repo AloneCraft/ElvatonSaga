@@ -367,6 +367,10 @@ bool EvsChest::Validate(const TArray<FEvsChestDef>& Chests, const TSet<FName>& I
 		{
 			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱の名前「%s」が空か、ほかの宝箱と重なっています"), *Chest.Id.ToString()));
 		}
+		if (!Chest.Dungeon.IsEmpty() && (!Chest.Town.IsEmpty() || (Chest.Spot != TEXT("entrance") && Chest.Spot != TEXT("mid") && Chest.Spot != TEXT("far") && Chest.Spot != TEXT("exit"))))
+		{
+			OutErrors.Add(FString::Printf(TEXT("scenario_minimal.json: 宝箱 %s はダンジョンの中に置くので、town を書かず、spot を entrance・mid・far・exit のどれかにしてください"), *Chest.Id.ToString()));
+		}
 		for (const FEvsChestEntry& Entry : Contents(Chest))
 		{
 			if (!ItemIds.Contains(Entry.Item))
