@@ -7,7 +7,7 @@
 
 2026-12-19 の本体W1は `faca8c5b`。林縁の川岸に木片と礫を加えた `407aa875` に、山崩れ側の砂州の乾湿を調整する専用材質を適用した。以下の各段階のハッシュは個別作業の検証記録。再生成するときは作業開始時の本体W1と塗装記録を先に確認する。[砂州の反映記録](../../Work/Scratch/SandbarMoisture1219/installed.json)・[木片と礫の反映記録](../../Work/Scratch/RiverDriftwood1218/installed.json)。
 
-坑道・山道・石垣を含む 10c7571 の地図（SHA256 3333ec9a9c5dbfdcdf638b76d76ea37334b9d886371c20b3cdf32b021129f9ad）に第1章の美術を再適用した。最初の美術反映後は a5bba3f2。山崩れ寄りの砂州に浅い筋と堆積を加えた復元後の地図 a837b86d に、山崩れ側の砂州の乾湿を加えたW1（692bfa6a）に川岸と林床の植生の寸法差を加えたW1は e332a49e0c4f7041fab4db4ac57932fe82d4f07514db848a0262d01345bf195f。上流の岩棚66個を含む。W1の朝の太陽は方位64度、高さ29度。再生成で同じ角度を適用し、時刻・天候の明るさと色の処理を維持する。群落・川岸・林床は、同じ座標から根元を保った下草の高さと広がりを計算する。専用材質 M_EvsSandbarBanks を一緒に移す。舟側には従来の材質を使う。砂州の三角形数と当たりを維持し、砂利と植生は描画面の高さに追従する。再生成時は群落と川岸が同じ高さの計算を使う。0f6a340 の案内表示を維持。この時点では比較撮影用の細砂利を保存しなかった。移行前の本体の控えは Work/Scratch/Unify1217/backup に保管。
+坑道・山道・石垣を含む 60d9264 の地図（SHA256 3333ec9a9c5dbfdcdf638b76d76ea37334b9d886371c20b3cdf32b021129f9ad）に第1章の美術を再適用した。最初の美術反映後は a5bba3f2。山崩れ寄りの砂州に浅い筋と堆積を加えた復元後の地図 a837b86d に、山崩れ側の砂州の乾湿を加えたW1（692bfa6a）に川岸と林床の植生の寸法差を加えたW1は e332a49e0c4f7041fab4db4ac57932fe82d4f07514db848a0262d01345bf195f。上流の岩棚66個を含む。W1の朝の太陽は方位64度、高さ29度。再生成で同じ角度を適用し、時刻・天候の明るさと色の処理を維持する。群落・川岸・林床は、同じ座標から根元を保った下草の高さと広がりを計算する。専用材質 M_EvsSandbarBanks を一緒に移す。舟側には従来の材質を使う。砂州の三角形数と当たりを維持し、砂利と植生は描画面の高さに追従する。再生成時は群落と川岸が同じ高さの計算を使う。3d0d1e3 の案内表示を維持。この時点では比較撮影用の細砂利を保存しなかった。移行前の本体の控えは Work/Scratch/Unify1217/backup に保管。
 
 試用した MAE Beech Forest の元パックは `Saved/IntegrationArchive/2026-12-18/MAEBeechForest-source` に退避。現在の W1 用に移した素材は `Content/Evs/Art/Forest` にあり、通常の再生成は `-EvsVegNoAssetPack` を使う。
 
@@ -49,11 +49,11 @@ WindowsのDX12・SM6向けに、Naniteを有効にしたメッシュで使う材
 
 ## 以前の地図で検証した配置
 
-RingCheck の地図は Content/Evs/Maps/L_EvsWorld_W1.umap。生成元 dd0bc35、計画 395b7865da589ff1、適用後の地図 SHA256 は b2f653e90e6608b91daa0c66412386c421d505425aef48e4d9e5721ad44f005b。湖面は /Game/Evs/Art/Ground/M_EvsLakeClear。全湖を持つ EVS_LakeSurface_LAKES で三角形の材質番号だけを第1章の水域で1にする。既存の番号0を維持し、元の当たりは無効のまま。第1章の湖面は Single Layer Water。水位、他の湖、干上がった川底は維持する。
+RingCheck の地図は Content/Evs/Maps/L_EvsWorld_W1.umap。生成元 13ab674、計画 395b7865da589ff1、適用後の地図 SHA256 は b2f653e90e6608b91daa0c66412386c421d505425aef48e4d9e5721ad44f005b。湖面は /Game/Evs/Art/Ground/M_EvsLakeClear。全湖を持つ EVS_LakeSurface_LAKES で三角形の材質番号だけを第1章の水域で1にする。既存の番号0を維持し、元の当たりは無効のまま。第1章の湖面は Single Layer Water。水位、他の湖、干上がった川底は維持する。
 
 破損した車輪は Morning_WheelBroken（DynamicMeshActor）。元の Morning_Wheel と同じ中心に置き、元の表示をエディターとゲームの双方で無効にする。両方とも当たりなし。車輪の材質は /Game/Evs/Art/Ground/ の M_EvsWornCrimson、M_EvsWornCedar、M_EvsWornIron。地図を移す際はこれら3点と M_EvsLakeClear を含める。車輪の反映前は Work/Scratch/Install-Wheel/original.umap、川岸の反映前は Work/Scratch/Install-Edge/original.umap。
 
-今回の元地図は Work/Scratch/Install-dd0bc35/original.umap に退避。Git LFS の dd0bc35 の地図と同じ。復旧時も利用者の編集を失わないよう、編集停止と現行ファイルの退避を先に行う。現行ハッシュが変わった場合は旧版の地図をそのまま戻さない。
+今回の元地図は Work/Scratch/Install-dd0bc35/original.umap に退避。Git LFS の 13ab674 の地図と同じ。復旧時も利用者の編集を失わないよう、編集停止と現行ファイルの退避を先に行う。現行ハッシュが変わった場合は旧版の地図をそのまま戻さない。
 
 ## 山肌
 

@@ -30,7 +30,7 @@ W1を作り直したときは、生成済みのW1と本フォルダー、Content
 
 ## 共有W1の現状（2026-12-17）
 
-本体の /Game/Evs/Maps/L_EvsWorld_W1 を開く。10c7571 の坑道入り生成地図に外観を適用済み。Landscape モードの Paint で編集レイヤー Layer と Circle Brush を選ぶ。EVS_Generated は地形生成側が管理する。ForestFloor は林床、Riverbed は川底、RiverMoisture は湿り、Meadow は草地、Trail は道、BankGrowth は岸の草。独立した重みなので他の層を残す必要がある。別アクターの石や大きな草木の更新は下記の塗装試験と引き継ぎの手順を使う。
+本体の /Game/Evs/Maps/L_EvsWorld_W1 を開く。60d9264 の坑道入り生成地図に外観を適用済み。Landscape モードの Paint で編集レイヤー Layer と Circle Brush を選ぶ。EVS_Generated は地形生成側が管理する。ForestFloor は林床、Riverbed は川底、RiverMoisture は湿り、Meadow は草地、Trail は道、BankGrowth は岸の草。独立した重みなので他の層を残す必要がある。別アクターの石や大きな草木の更新は下記の塗装試験と引き継ぎの手順を使う。
 
 塗装の保護、再生成、章演出への接続は [W1の反映と引き継ぎ](Integration.md) を参照。既存の章の外観がある地図で初回の全再適用を行わない。
 
