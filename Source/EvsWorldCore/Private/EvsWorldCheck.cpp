@@ -1,6 +1,7 @@
 #include "EvsWorldCheck.h"
 #include "EvsWalkGrid.h"
 #include "EvsVegetation.h"
+#include "EvsMapImport.h"
 #include "EvsCoreLog.h"
 
 // 検査の規則は 04_自動整合と検査.md の「検査の一覧」と、03_生成規則.md の各段の「条件」に従う。
@@ -1231,29 +1232,19 @@ namespace EvsWorldCheckImpl
 		auto IsOutside = [&Ctx](const FVector2D& P) { return FMath::Abs(P.X) > Ctx.Half || FMath::Abs(P.Y) > Ctx.Half; };
 		// 塗り分け（地形の分類）の無い世界（T1）では、下の 2 つは常に偽で、従来の決まり（両端が世界の外）のまま。
 		const FEvsTerrainMask* Mask = Doc.TerrainMaskData.IsValid() && Doc.TerrainMaskData->Width > 0 && Doc.TerrainMaskData->Height > 0 ? Doc.TerrainMaskData.Get() : nullptr;
-		auto ClassAt = [&Ctx, Mask](const FVector2D& P)
-		{
-			// 画素の式は FEvsMaskTerrain::Bilinear と同じ（行 0 が北 = +X、列 0 が西 = -Y）。
-			const int32 PX = FMath::FloorToInt32((P.Y + Ctx.Half) / (Ctx.Half * 2.0 / Mask->Width));
-			const int32 PY = FMath::FloorToInt32((Ctx.Half - P.X) / (Ctx.Half * 2.0 / Mask->Height));
-			return Mask->Get(PX, PY);
-		};
 		auto IsSea = [&](const FVector2D& P)
 		{
-			return Mask && (ClassAt(P) == EEvsTerrainClass::Sea || Ctx.Base.BaseHeight(P.X, P.Y) <= Doc.Terrain.SeaLevelM);
+			return Mask && Ctx.Base.BaseHeight(P.X, P.Y) <= Doc.Terrain.SeaLevelM;
 		};
-		auto IsLake = [&](const FVector2D& P)
+		// 海・湖・山は、分類の表の画素でなく、出来上がる地形で見る（表は輪郭をゆがめて読むので、画素とは最大 200m ずれる。DEC-439）。
+		const FEvsMaskTerrain* MaskTerrain = Mask ? Ctx.Base.GetMaskTerrain() : nullptr;
+		auto IsLake = [MaskTerrain](const FVector2D& P)
 		{
-			return Mask && ClassAt(P) == EEvsTerrainClass::Lake;
+			return MaskTerrain && MaskTerrain->IsLakeAt(P.X, P.Y);
 		};
 		auto IsLakeOrMountain = [&](const FVector2D& P)
 		{
-			if (!Mask)
-			{
-				return false;
-			}
-			const EEvsTerrainClass Class = ClassAt(P);
-			return Class == EEvsTerrainClass::Lake || Class == EEvsTerrainClass::Mountain || Class == EEvsTerrainClass::HighMountain;
+			return MaskTerrain && (MaskTerrain->IsLakeAt(P.X, P.Y) || MaskTerrain->IsMountainAt(P.X, P.Y));
 		};
 		for (int32 RiverIndex = 0; RiverIndex < Doc.Sketch.Rivers.Num(); ++RiverIndex)
 		{

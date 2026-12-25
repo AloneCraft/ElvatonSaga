@@ -128,6 +128,7 @@ struct EVSWORLDCORE_API FEvsTerrainMaskInfo
 
 	UPROPERTY() double SeaLevelM = 0.0;		// 海と湖の水面の高さ
 	UPROPERTY() FString TerrainMask;		// 世界のフォルダの中の分類ファイルの名前（空なら分類を使わない）
+	UPROPERTY() FVector2D NoiseOriginM = FVector2D::ZeroVector;	// 起伏のノイズの原点（DEC-439）。0 なら書かない
 };
 
 USTRUCT()

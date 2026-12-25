@@ -45,8 +45,44 @@ def thin(pts, most=32):                      # 川の折れ点は 32 点まで�
         k = sorted(keep); keep.add(max(((off(pts[a], pts[i], pts[b]), -i) for a, b in zip(k, k[1:]) for i in range(a + 1, b)))[1] * -1)
     k = sorted(keep); far = max([off(pts[a], pts[i], pts[b]) for a, b in zip(k, k[1:]) for i in range(a + 1, b)], default=0)
     return [pts[i] for i in k], far
+P = bytearray(open('Work/WorldPlan/world_plan_mask.raw', 'rb').read()); S1 = open(f'{SRC}/terrain_mask.evsmask', 'rb').read()[16:]
+same = all(P[(1024 + i) * 2048 + 1024:(1024 + i) * 2048 + 2048] == S1[i * 1024:(i + 1) * 1024] for i in range(1024)); print('右下は W1 の分類と同じ', same); assert same
+P = np.frombuffer(P, 'u1').reshape(2048, 2048).copy(); P[P == 10] = 3     # 雪は、いまの道具に分類が無いので平地にする
+assert P.max() <= 9
+C = 16128 / 2048; X, Y = warp.pixels(2048, C); G = P.copy()             # G は、出来てほしい北の地形（地図のまま）
+north_side = (X > 0) | (Y < 0)              # W1 を置いた右下の外
+def near(way, r):                           # 折れ線から r m 以内の画素
+    hit = np.zeros(G.shape, bool)
+    for (ax, ay), (bx, by) in zip(way, way[1:]):
+        i0, i1 = sorted(int(np.clip((8064 - v) / C, 0, 2047)) for v in (max(ax, bx) + r + C, min(ax, bx) - r - C)); j0, j1 = sorted(int(np.clip((v + 8064) / C, 0, 2047)) for v in (min(ay, by) - r - C, max(ay, by) + r + C))
+        s = np.s_[i0:i1 + 1, j0:j1 + 1]; x, y = X[s], Y[s]; q = (bx - ax) ** 2 + (by - ay) ** 2
+        k = np.clip(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / q, 0, 1) if q else 0
+        hit[s] |= np.hypot(x - ax - k * (bx - ax), y - ay - k * (by - ay)) <= r
+    return hit & north_side
+xy = lambda pts: [(p['x'], p['y']) for p in pts]
+def flatten(way, r): G[near(way, r) & ((G == 5) | (G == 6))] = 3        # 山を平地にする。海岸線は変えない
+for z in north['clearMountain']: flatten(xy(z['points']), z['halfWidthM'])
+rivers = load('Work/WorldPlan/north_rivers.json')
+at = lambda x, y: (int(np.clip((8064 - x) / C, 0, 2047)), int(np.clip((y + 8064) / C, 0, 2047)))
+def to_sea(pts):                            # 海へ届いたら、そこで終える。入り江を渡って陸へ上がる川は、水面が海の高さのまま陸を深く掘る
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        n = max(1, int(math.hypot(b['x'] - a['x'], b['y'] - a['y']) / 8)); run = 0
+        for k in range(n + 1):
+            x, y = a['x'] + (b['x'] - a['x']) * k / n, a['y'] + (b['y'] - a['y']) * k / n; run = run + 1 if G[at(x, y)] == 1 else 0
+            if run == 4: return pts[:i + 1] + [{'x': round(x), 'y': round(y)}]
+    return pts
+for v in rivers: v['points'] = to_sea(v['points'])
+for v in rivers: flatten(xy(v['points']), 75)                           # 川の谷。山を貫くと、川床を深く掘ることになる
+for v in rivers:                                                       # 川の始まりは、いちばん近い湖か山（検査 CHK-12）
+    a = v['points'][0]; d = np.hypot(X - a['x'], Y - a['y'])
+    def inner(m, n):                        # 縁から n 画素より内側
+        for _ in range(n): m = m & np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1)
+        return m
+    d = np.where(inner(G == 2, 2) | inner((G == 5) | (G == 6), 2) & north_side, d, np.inf); i = np.unravel_index(d.argmin(), d.shape)
+    print(f'川 {v["name"]} の始まりを {d[i]:.0f}m 動かした'); assert d[i] < 400
+    if d[i] > 8: v['points'].insert(0, {'x': round(float(X[i])), 'y': round(float(Y[i]))})
 sk = load(f'{DST}/sketch.json')              # 北の川（north_terrain.py が作る）
-for v in load('Work/WorldPlan/north_rivers.json'):
+for v in rivers:
     q, far = thin(v['points']); print(f'川 {v["name"]}：折れ点 {len(v["points"])} → {len(q)}、ずれは最大 {far:.0f}m')
     sk['rivers'].append({'id': f'RIV-{serial:06d}', 'name': v['name'], 'widthM': v['widthM'], 'depthM': 2, 'points': q}); serial += 1
 save(f'{DST}/sketch.json', sk)
@@ -59,6 +95,8 @@ num = lambda v: int(v) if v == int(v) else v
 names = {load(p)['name']: load(p)['id'] for p in glob.glob(f'{SRC}/towns/*.json')}
 idof = lambda name: town[name]['id'] if name in town else names[name]       # 北の町か、南の町
 con = {}
+for x in north['dropWaypoints']:             # 南の道のうち、W2 だけ折れ点を消す所
+    w1 = next(c for c in r['connections'] if c['id'] == x['road'])['waypoints']; w1.remove(x['at'])
 for x in north['roads']:
     con[x['key']] = new('CON', x)
     c = {'id': con[x['key']], 'fromTown': idof(x['from']), 'toTown': idof(x['to']) if 'to' in x else '', 'widthM': x['widthM'],
@@ -91,23 +129,13 @@ save(f'{DST}/enemies.json', e); save(f'{DST}/chests.json', ch); save(f'{DST}/dun
 serial = max(used) + 1
 p = north['pending']; print('まだ入れていない物：峠', len(p['passes']), '・浅瀬', len(p['fords']))
 w.update(worldId='W2', name='W2', sizeM=16128, nextSerial=serial); save(f'{DST}/world.json', w)
-P = bytearray(open('Work/WorldPlan/world_plan_mask.raw', 'rb').read()); S1 = open(f'{SRC}/terrain_mask.evsmask', 'rb').read()[16:]
-same = all(P[(1024 + i) * 2048 + 1024:(1024 + i) * 2048 + 2048] == S1[i * 1024:(i + 1) * 1024] for i in range(1024)); print('右下は W1 の分類と同じ', same); assert same
-P = np.frombuffer(P, 'u1').reshape(2048, 2048).copy(); P[P == 10] = 3     # 雪は、いまの道具に分類が無いので平地にする
-assert P.max() <= 9
-# ゲームは表をゆがめて読む。そのまま書くと、海岸や山が最大 200m ずれて、町や道と合わない（DEC-438）。
-# 先に「出来てほしい地形」G を作り（南は W1 のゲームの地形、北は地図のまま）、ゆがみを打ち消した表を書く。
-C = 16128 / 2048; X, Y = warp.pixels(2048, C); G = P.copy()
-for z in north['clearMountain']:                    # 道を通すために、山を平地にする所。海岸線は変えない
-    way = [(p['x'], p['y']) for p in z['points']]
-    for (ax, ay), (bx, by) in zip(way, way[1:]):
-        k = np.clip(((X - ax) * (bx - ax) + (Y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2), 0, 1)
-        G[(np.hypot(X - ax - k * (bx - ax), Y - ay - k * (by - ay)) <= z['halfWidthM']) & ((G == 5) | (G == 6))] = 3
-q = np.s_[1024:, 1024:]; x, y = X[q], Y[q]; dx, dy = warp.offset(x - DX, y - DY, w['seed'])
-f = np.clip(np.minimum(-x, y) / 400, 0, 1)          # W1 の北と西の端では、つなぎ目がずれないよう 400m かけて弱める
-G[q] = warp.read(np.frombuffer(S1, 'u1').reshape(1024, 1024), C, x - DX + dx * f, y - DY + dy * f)
-px, py, e = warp.inverse(X, Y, w['seed']); print(f'ゆがみの打ち消しの残り {e:.2f}m'); assert e < .5
-P = warp.read(G, C, px, py)
-dx, dy = warp.offset(X, Y, w['seed']); print(f'出来る地形と違う画素 {(warp.read(P, C, X + dx, Y + dy) != G).mean() * 100:.2f}%')
+# ゲームは表をゆがめて読む。起伏のノイズの原点を W1 の中心に合わせると、南は W1 と同じ地形になる（DEC-439）。
+# 北は、そのまま書くと海岸や山が最大 200m ずれるので、ゆがみを打ち消した表を書く（DEC-438）。南との境から 400m は、つなぎ目がずれないよう弱める。
+info = load(f'{DST}/terrain.json'); info['noiseOriginM'] = {'x': DX, 'y': DY}; save(f'{DST}/terrain.json', info)
+px, py, e = warp.inverse(X - DX, Y - DY, w['seed']); print(f'ゆがみの打ち消しの残り {e:.2f}m'); assert e < .5
+f = np.clip(np.hypot(np.maximum(X, 0), np.maximum(-Y, 0)) / 400, 0, 1); T = warp.read(G, C, X + (px + DX - X) * f, Y + (py + DY - Y) * f)
+T[1024:, 1024:] = np.frombuffer(S1, 'u1').reshape(1024, 1024); P = T
+dx, dy = warp.offset(X - DX, Y - DY, w['seed']); far = np.hypot(np.maximum(X, 0), np.maximum(-Y, 0)) > 650
+print(f'出来る地形と違う画素（境から 650m より北と西） {(warp.read(P, C, X + dx, Y + dy) != G)[far].mean() * 100:.2f}%')
 with open(f'{DST}/terrain_mask.evsmask', 'wb') as f: f.write(b'EVSMASK1' + struct.pack('<II', 2048, 2048) + P.tobytes())
 print('分類', sorted(Counter(P.ravel().tolist()).items())); print('町', len(glob.glob(f'{DST}/towns/*.json')))

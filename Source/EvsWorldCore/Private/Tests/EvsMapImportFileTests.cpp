@@ -6,6 +6,7 @@
 #include "EvsMapImport.h"
 #include "EvsTerrain.h"
 #include "EvsWorldDoc.h"
+#include "EvsWorldGen.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -261,6 +262,89 @@ bool FEvsMapImportLakeTest::RunTest(const FString& Parameters)
 		TestTrue(Tag + TEXT("湖と判定する所がある"), LakePoints > 1000);
 		TestEqual(Tag + TEXT("湖と判定した所で、地面が水面以上の点の数"), DryLake, 0);
 	}
+	return true;
+}
+
+// 起伏のノイズの原点（DEC-439）：小さい世界を大きい世界へずらして置き、原点をずらした先に合わせると、同じ地形になる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMapImportNoiseOriginTest, "Evs.Core.MapImport.NoiseOrigin", EvsMapImportFileTestFlags)
+bool FEvsMapImportNoiseOriginTest::RunTest(const FString& Parameters)
+{
+	// 小さい世界（64 画素・4032m）を、大きい世界（128 画素・8064m）の右下（南東）に置く。左上は全部、平地。
+	constexpr int32 SmallSize = 64;
+	constexpr double SmallM = 4032.0;
+	const FVector2D Origin(-SmallM * 0.5, SmallM * 0.5);
+	const FEvsTerrainMask Small = MifMakeSmallMask(SmallSize);
+	FEvsTerrainMask Big;
+	Big.Init(SmallSize * 2, SmallSize * 2, EEvsTerrainClass::Plain);
+	for (int32 Y = 0; Y < SmallSize; ++Y)
+	{
+		for (int32 X = 0; X < SmallSize; ++X)
+		{
+			Big.Set(X + SmallSize, Y + SmallSize, Small.Get(X, Y));
+		}
+	}
+	FEvsMaskTerrainSettings Settings;
+	Settings.Seed = 5;
+	const FEvsMaskTerrain A(Small, SmallM, Settings);
+	FEvsMaskTerrainSettings Moved = Settings;
+	Moved.NoiseOriginM = Origin;
+	const FEvsMaskTerrain B(Big, SmallM * 2.0, Moved);
+	const FEvsMaskTerrain C(Big, SmallM * 2.0, Settings);
+
+	double WorstMoved = 0.0;
+	double WorstPlain = 0.0;
+	int32 Mountains = 0;
+	int32 ClassMismatch = 0;
+	int32 LowMountains = 0;
+	// 世界の端の近くは、隣の分類が入るので比べない。
+	for (double X = -1000.0; X <= 1000.0; X += 40.0)
+	{
+		for (double Y = -1000.0; Y <= 1000.0; Y += 40.0)
+		{
+			const double Height = A.HeightM(X, Y);
+			WorstMoved = FMath::Max(WorstMoved, FMath::Abs(B.HeightM(X + Origin.X, Y + Origin.Y) - Height));
+			WorstPlain = FMath::Max(WorstPlain, FMath::Abs(C.HeightM(X + Origin.X, Y + Origin.Y) - Height));
+			const bool bMountain = A.IsMountainAt(X, Y);
+			Mountains += bMountain ? 1 : 0;
+			ClassMismatch += (bMountain != B.IsMountainAt(X + Origin.X, Y + Origin.Y) || A.IsLakeAt(X, Y) != B.IsLakeAt(X + Origin.X, Y + Origin.Y)) ? 1 : 0;
+			// 高い所（平地の高さ＋60m より上）は、山と判定される。
+			LowMountains += (Height > Settings.PlainHeightM + 60.0 && !bMountain) ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("原点を合わせると同じ高さ（差の最大 %.6fm）"), WorstMoved), WorstMoved < 1.0e-3);
+	TestTrue(FString::Printf(TEXT("原点を合わせないと違う地形になる（差の最大 %.1fm）"), WorstPlain), WorstPlain > 1.0);
+	TestTrue(TEXT("山と判定する所がある"), Mountains > 0);
+	TestEqual(TEXT("山と湖の判定が、ずらした先でも同じ"), ClassMismatch, 0);
+	TestEqual(TEXT("高い所は山と判定する"), LowMountains, 0);
+
+	// 原点は terrain.json に往復し、0 なら書かない。地形の入力（計画ハッシュの元）にも入る。
+	const FString Dir = MifTempDir(TEXT("NoiseOrigin"));
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	FEvsWorldDoc Doc;
+	Doc.World.WorldId = TEXT("MIN");
+	Doc.World.SizeM = 8064;
+	Doc.Terrain.TerrainMask = TEXT("terrain_mask.evsmask");
+	Doc.TerrainMaskData = MakeShared<const FEvsTerrainMask>(Big);
+	TArray<FString> Errors;
+	FString Text;
+	TestTrue(TEXT("原点 0 で保存できる"), EvsWorldDocIO::Save(Dir, Doc, Errors));
+	MifReadText(Dir / TEXT("terrain.json"), Text);
+	TestFalse(TEXT("原点が 0 なら書かない"), Text.Contains(TEXT("noiseOriginM")));
+	auto TerrainHash = [&Doc]()
+	{
+		return EvsWorldGen::PlanHashInRect(Doc, EvsWorldGen::BuildPlan(Doc), FBox2D(FVector2D(-500.0, -500.0), FVector2D(500.0, 500.0)));
+	};
+	const FString HashBefore = TerrainHash();
+	Doc.Terrain.NoiseOriginM = Origin;
+	TestNotEqual(TEXT("原点を変えると計画ハッシュが変わる"), TerrainHash(), HashBefore);
+	TestTrue(TEXT("原点つきで保存できる"), EvsWorldDocIO::Save(Dir, Doc, Errors));
+	FEvsWorldDoc Back;
+	if (TestTrue(TEXT("原点つきを読める"), EvsWorldDocIO::Load(Dir, Back, Errors)))
+	{
+		TestTrue(TEXT("原点が往復する"), Back.Terrain.NoiseOriginM == Origin && Back.MakeMaskTerrainSettings().NoiseOriginM == Origin);
+	}
+	for (const FString& Error : Errors) { AddError(Error); }
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	return true;
 }
 

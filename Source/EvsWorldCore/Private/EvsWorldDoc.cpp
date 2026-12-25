@@ -79,6 +79,11 @@ namespace
 			Object->RemoveField(TEXT("hasToPoint"));
 			Object->RemoveField(TEXT("toPoint"));
 		}
+		const TSharedPtr<FJsonObject>* NoiseOrigin = nullptr;
+		if (Object->TryGetObjectField(TEXT("noiseOriginM"), NoiseOrigin) && (*NoiseOrigin)->GetNumberField(TEXT("x")) == 0.0 && (*NoiseOrigin)->GetNumberField(TEXT("y")) == 0.0)
+		{
+			Object->RemoveField(TEXT("noiseOriginM"));
+		}
 		bool bTwoWayValue = false;
 		if (Object->TryGetBoolField(TEXT("bExitTwoWay"), bTwoWayValue) && !bTwoWayValue)
 		{
@@ -234,6 +239,7 @@ FEvsMaskTerrainSettings FEvsWorldDoc::MakeMaskTerrainSettings() const
 	Settings.Seed = World.Seed;
 	Settings.SeaLevelM = Terrain.SeaLevelM;
 	Settings.PlainHeightM = World.PlainBaseHeightM;
+	Settings.NoiseOriginM = Terrain.NoiseOriginM;
 	return Settings;
 }
 
@@ -402,6 +408,8 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	}
 	const double Half = Doc.World.SizeM * 0.5;
 	CheckNumber(Doc.Terrain.SeaLevelM, TEXT("terrain"), TEXT("seaLevelM"));
+	CheckNumber(Doc.Terrain.NoiseOriginM.X, TEXT("terrain"), TEXT("noiseOriginM.x"));
+	CheckNumber(Doc.Terrain.NoiseOriginM.Y, TEXT("terrain"), TEXT("noiseOriginM.y"));
 	if (!Doc.Terrain.TerrainMask.IsEmpty())
 	{
 		// 世界のフォルダの中のファイル名だけを許す（フォルダの外を指さない）。

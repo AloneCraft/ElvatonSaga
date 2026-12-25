@@ -242,6 +242,7 @@ namespace
 			|| !EvsDirtyNear(Before.World.GridSpacingM, After.World.GridSpacingM)
 			|| !EvsDirtyNear(Before.Terrain.SeaLevelM, After.Terrain.SeaLevelM)
 			|| Before.Terrain.TerrainMask != After.Terrain.TerrainMask
+			|| !Before.Terrain.NoiseOriginM.Equals(After.Terrain.NoiseOriginM, 1e-6)
 			|| !EvsDirtySameMask(Before.TerrainMaskData, After.TerrainMaskData);
 	}
 

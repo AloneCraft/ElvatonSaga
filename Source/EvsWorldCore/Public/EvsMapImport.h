@@ -134,6 +134,9 @@ public:
 	// 地点 (X, Y)［m］が湖か。高さと同じく、ゆがめた位置で分類の表を読む（湖の画素の重みを双線形補間して 0.5 以上）。DEC-315。
 	bool IsLakeAt(double X, double Y) const;
 
+	// 地点 (X, Y)［m］が山か。高さと同じ読み方で、山の分の高さがあれば true。
+	bool IsMountainAt(double X, double Y) const;
+
 	// 湖の水面の高さ［m］：平地の高さより LakeWaterBelowPlainM 低い（湖の底は平地より LakeDepthM 低い）。DEC-315。
 	double LakeWaterLevelM() const { return Settings.PlainHeightM - LakeWaterBelowPlainM; }
 	static constexpr double LakeWaterBelowPlainM = 2.0;	// 【仮】湖の深さは LakeDepthM - 2m（いまは 4m）
@@ -147,6 +150,9 @@ private:
 
 	// 分類の表を読む位置を、勾配ノイズでずらす（WarpAmplitudeM が 0 ならそのまま）。
 	void WarpPoint(double X, double Y, double& OutX, double& OutY) const;
+
+	// 起伏のノイズを読む位置（Settings.NoiseOriginM からの位置）。
+	FVector2D NoisePoint(double X, double Y) const { return FVector2D(X - Settings.NoiseOriginM.X, Y - Settings.NoiseOriginM.Y); }
 
 	FEvsMaskTerrainSettings Settings;
 	int32 Width = 0;

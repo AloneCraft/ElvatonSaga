@@ -75,6 +75,8 @@ struct EVSWORLDCORE_API FEvsMaskTerrainSettings
 	// 谷：山の高さを最大でこの割合だけ下げる筋を刻む（0〜1）。0 で刻まない。山の高い所ほど深く刻まれる。
 	UPROPERTY() double ValleyDepthFraction = 0.25;
 	UPROPERTY() double ValleyWavelengthM = 500.0;
+	// 起伏のノイズの原点（世界の m。DEC-439）。別の世界の地形をずらして置いた世界で、元と同じ起伏にするために使う。0 なら世界の中心。
+	UPROPERTY() FVector2D NoiseOriginM = FVector2D::ZeroVector;
 };
 
 // 地形の分類から作った高さ（EvsMapImport.h）。作った後は中身を変えないので、共有して使う。

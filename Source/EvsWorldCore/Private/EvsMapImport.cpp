@@ -868,6 +868,7 @@ FEvsMaskTerrain::FEvsMaskTerrain(const FEvsTerrainMask& InMask, double InWorldSi
 
 double FEvsMaskTerrain::Fbm(double X, double Y, double WavelengthM, int32 Octaves, uint64 Layer) const
 {
+	const FVector2D N = NoisePoint(X, Y);
 	double Sum = 0.0;
 	double Norm = 0.0;
 	double Amplitude = 1.0;
@@ -875,7 +876,7 @@ double FEvsMaskTerrain::Fbm(double X, double Y, double WavelengthM, int32 Octave
 	for (int32 Octave = 0; Octave < Octaves; ++Octave)
 	{
 		// 段ごとに別の層（種の混ぜ方）を使う。
-		Sum += NoiseSampler.NoiseValue(X, Y, Wavelength, Layer + static_cast<uint64>(Octave)) * Amplitude;
+		Sum += NoiseSampler.NoiseValue(N.X, N.Y, Wavelength, Layer + static_cast<uint64>(Octave)) * Amplitude;
 		Norm += Amplitude;
 		Amplitude *= 0.5;
 		Wavelength *= 0.5;
@@ -893,6 +894,18 @@ bool FEvsMaskTerrain::IsLakeAt(double InX, double InY) const
 	double Y = InY;
 	WarpPoint(InX, InY, X, Y);
 	return Bilinear(LakeField, X, Y) >= 0.5;
+}
+
+bool FEvsMaskTerrain::IsMountainAt(double InX, double InY) const
+{
+	if (Width <= 0 || Height <= 0 || MountainField.Num() != Width * Height)
+	{
+		return false;
+	}
+	double X = InX;
+	double Y = InY;
+	WarpPoint(InX, InY, X, Y);
+	return Bilinear(MountainField, X, Y) > 0.0;
 }
 
 void FEvsMaskTerrain::WarpPoint(double X, double Y, double& OutX, double& OutY) const
@@ -936,6 +949,7 @@ double FEvsMaskTerrain::HeightM(double InX, double InY) const
 	double X = InX;
 	double Y = InY;
 	WarpPoint(InX, InY, X, Y);
+	const FVector2D N = NoisePoint(X, Y);
 
 	// 海岸の重み（海 0、海岸でなめらかに 1 へ）。距離に細かいノイズを足して浜の形を崩す。
 	// 足す量は、海に近いほど小さくして（海の画素の中では 0）、海の中が持ち上がらないようにする。
@@ -954,12 +968,12 @@ double FEvsMaskTerrain::HeightM(double InX, double InY) const
 	if (Mountain > 0.0 || High > 0.0)
 	{
 		// 尾根の筋で、山の高さを頂上の 0.65〜1 倍の間で変える（G1 と同じ式）。
-		double Factor = 0.65 + 0.35 * NoiseSampler.RidgeValue(X, Y);
+		double Factor = 0.65 + 0.35 * NoiseSampler.RidgeValue(N.X, N.Y);
 		if (Settings.ValleyDepthFraction > 0.0 && Settings.MountainPeakM > 0.0)
 		{
 			// 谷：|ノイズ| が 0 に近い筋を谷とし、山の高さを最大 ValleyDepthFraction だけ下げる。
 			// 山が高い所ほど深く刻む（山の高さの割合を掛ける）。掛ける数は 1 以下なので、刻んで高くなることはない。
-			const double Channel = 1.0 - EvsMapSmoothStep01(FMath::Abs(NoiseSampler.NoiseValue(X, Y, Settings.ValleyWavelengthM, 4000)) / 0.6);
+			const double Channel = 1.0 - EvsMapSmoothStep01(FMath::Abs(NoiseSampler.NoiseValue(N.X, N.Y, Settings.ValleyWavelengthM, 4000)) / 0.6);
 			const double Share = FMath::Clamp(Mountain / Settings.MountainPeakM, 0.0, 1.0);
 			Factor *= 1.0 - FMath::Clamp(Settings.ValleyDepthFraction, 0.0, 1.0) * Channel * Share;
 		}
@@ -969,7 +983,7 @@ double FEvsMaskTerrain::HeightM(double InX, double InY) const
 	{
 		// 小さな凹凸は、山の中ほど大きくする（G1 と同じく最大 3 倍）。
 		const double MountainMask = Settings.MountainPeakM > 0.0 ? FMath::Clamp(Mountain / Settings.MountainPeakM, 0.0, 1.0) : 0.0;
-		Result += NoiseSampler.BaseHeight(X, Y) * CoastWeight * (1.0 + 2.0 * MountainMask);
+		Result += NoiseSampler.BaseHeight(N.X, N.Y) * CoastWeight * (1.0 + 2.0 * MountainMask);
 	}
 	return Result;
 }

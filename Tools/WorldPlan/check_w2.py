@@ -14,7 +14,7 @@ T = [load(p) for p in sorted(glob.glob(f'{D}/towns/*.json'))]; town = {t['id']: 
 north = load('Tools/WorldPlan/data/w2_north.json'); first = min(x['no'] for x in north['roads'])
 N, HALF = 2048, W['sizeM'] / 2; S = W['sizeM'] / N
 M = np.frombuffer(open(f'{D}/terrain_mask.evsmask', 'rb').read()[16:], 'u1').reshape(N, N)
-X, Y = warp.pixels(N, S); dx, dy = warp.offset(X, Y, W['seed']); M = warp.read(M, S, X + dx, Y + dy).tobytes()     # ゲームと同じく、ゆがめた位置で読む（DEC-438）
+X, Y = warp.pixels(N, S); o = load(f'{D}/terrain.json')['noiseOriginM']; dx, dy = warp.offset(X - o['x'], Y - o['y'], W['seed']); M = warp.read(M, S, X + dx, Y + dy).tobytes()     # ゲームと同じく、ゆがめた位置で読む（DEC-438）
 SEA, LAKE, PLAIN, FOREST, MOUNT, PEAK, SAND = 1, 2, 3, 4, 5, 6, 7
 cls = lambda x, y: M[int((HALF - x) / S) * N + int((y + HALF) / S)]
 # ---- 番号

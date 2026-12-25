@@ -2536,6 +2536,10 @@ FString EvsWorldGenInternal::DescribeTerrainInputs(const FEvsWorldDoc& Doc)
 	{
 		MaskHash = CityHash64(reinterpret_cast<const char*>(Doc.TerrainMaskData->Classes.GetData()), Doc.TerrainMaskData->Classes.Num());
 		Text += FString::Printf(TEXT("T|%s|%lld|%dx%d|%016llx\n"), *Doc.Terrain.TerrainMask, Mm(Doc.Terrain.SeaLevelM), Doc.TerrainMaskData->Width, Doc.TerrainMaskData->Height, MaskHash);
+		if (!Doc.Terrain.NoiseOriginM.IsZero())
+		{
+			Text += FString::Printf(TEXT("N|%lld|%lld\n"), Mm(Doc.Terrain.NoiseOriginM.X), Mm(Doc.Terrain.NoiseOriginM.Y));	// 使う世界だけ（ほかの世界の計画ハッシュを変えない）
+		}
 	}
 	TArray<const FEvsMountainDef*> Mountains;
 	for (const FEvsMountainDef& M : Doc.Sketch.Mountains) { Mountains.Add(&M); }
