@@ -33,8 +33,10 @@ EvsEvent::FContext AEvsGameMode::MakeEventContext()
 			auto InSteps = [Flag](const TArray<FEvsChapterStepDef>& Steps) { return Steps.ContainsByPredicate([Flag](const FEvsChapterStepDef& Step) { return Step.Flags.Contains(Flag); }); };
 			return InSteps(Chapter.Steps) || Chapter.Strands.ContainsByPredicate([&InSteps](const FEvsChapterStrandDef& Strand) { return InSteps(Strand.Steps); });
 		});
+		// 山にいる人を下ろした印は、台詞で分かるので知らせない（DEC-442）。
+		const bool bMountainFlag = FlagMaster && FlagMaster->Get().MountainBreaks.Breaks.ContainsByPredicate([Flag](const FEvsMountainBreakDef& Def) { return Def.NeedFlags.Contains(Flag); });
 		// 神殿でまきものを受け取った印は、台詞が受け取りを伝えるので知らせない（DEC-379・387）。
-		if (Notice && !bChapterFlag && Flag.ToString().StartsWith(TEXT("story.")) && !Flag.ToString().StartsWith(TEXT("story.temple_scroll_")))
+		if (Notice && !bChapterFlag && !bMountainFlag && Flag.ToString().StartsWith(TEXT("story.")) && !Flag.ToString().StartsWith(TEXT("story.temple_scroll_")))
 		{
 			Notice->Post(TEXT("物語が進んだ（【仮】中身は未作成）"));
 		}
@@ -206,6 +208,7 @@ void AEvsGameMode::ResetDialogue()
 	EventRunner.Stop();
 	DialogueTalker = NAME_None;
 	BumpBlockedTalker = NAME_None;
+	MountainScenePending = NAME_None;
 	DialogueHistory.Reset();
 }
 
@@ -301,6 +304,7 @@ void AEvsGameMode::UpdateTalkerPresence()
 		}
 	}
 	ApplyChapterWorldChanges();
+	ShowPendingMountainScene();
 	UpdateChapterFoes();
 	UpdateSealRoom();
 	UpdateSceneCamera();

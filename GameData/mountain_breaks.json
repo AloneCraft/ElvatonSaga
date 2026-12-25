@@ -1,0 +1,25 @@
+{
+  "breaks": [
+    {
+      "id": "dolf",
+      "world": "W1",
+      "useRadiusM": 3,
+      "from": "chapter:ch08.4",
+      "needFlags": [
+        "story.dolf_down_1",
+        "story.dolf_down_2",
+        "story.dolf_down_3"
+      ],
+      "needText": "まだ　やまに　ひとが　いる",
+      "item": "key_mamorifuda",
+      "flag": "story.dolf_mountain",
+      "scene": [
+        { "who": "", "text": "昼の空に、星が一つ動いた。二つ、三つと続き、光の柱になって尾根へ落ちた。" },
+        { "who": "", "text": "山の半分が海へ滑り落ち、高い波が沖の白い霧に当たる。割れた霧の向こうに、水平線が見え……すぐに閉じた。" },
+        { "who": "", "text": "土けむりが晴れると、山のあった所に空があった。その先に、港の屋根と帆柱が見える。" },
+        { "who": "hero", "text": "……こんなものを、持って歩いてたのか。" },
+        { "who": "山仕事の人", "text": "いま、見えたか。霧の向こう……海が、続いてた。" }
+      ]
+    }
+  ]
+}

@@ -91,6 +91,12 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("special_terrain.json"), SpecialFile, OutErrors);
 	}
+	// 塞ぐ山（DEC-442）。無くてもよい。あるのに読めない・形が誤っているときは断る。
+	FEvsMountainBreakFile MountainFile;
+	if (FPaths::FileExists(Directory / TEXT("mountain_breaks.json")))
+	{
+		ReadJsonFile(Directory / TEXT("mountain_breaks.json"), MountainFile, OutErrors);
+	}
 	// ダンジョンの溶岩と地底湖（DEC-327）。置き方の表が無ければ無し。読めないときは断る。
 	TMap<FString, TArray<FIntPoint>> LavaCells;
 	TMap<FString, TArray<FIntPoint>> LakeCells;
@@ -154,6 +160,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	Towns = MoveTemp(TownFile);
 	Footing = MoveTemp(FootingFile);
 	SpecialTerrain = MoveTemp(SpecialFile);
+	MountainBreaks = MoveTemp(MountainFile);
 	DungeonLava = MoveTemp(LavaCells);
 	DungeonLake = MoveTemp(LakeCells);
 	BattleTalk = MoveTemp(TalkFile);
@@ -446,6 +453,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TArray<FString> SpecialErrors;
 	EvsSpecialTerrain::Validate(SpecialTerrain, SpecialErrors);
 	AddWithFile(TEXT("special_terrain.json"), SpecialErrors);
+	TArray<FString> MountainErrors;
+	EvsMountainBreak::Validate(MountainBreaks, ItemIds, MountainErrors);
+	AddWithFile(TEXT("mountain_breaks.json"), MountainErrors);
 	AddWithFile(TEXT("quests.json"), QuestChainErrors);
 
 	// 数値の範囲（仕様書 18.05.03）。負の値段・負の量・0 以下の個数など、遊びで意味を成さない値を、ファイルと項目を示して断る。
@@ -542,6 +552,10 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 		Known.Chapters.Add(Chapter.Id, Chapter.Steps.Num());
 	}
 	EvsChapter::CollectAutoFlags(Chapters, Known.StoryFlags);
+	for (const FEvsMountainBreakDef& Def : MountainBreaks.Breaks)
+	{
+		Known.StoryFlags.Add(Def.Flag);	// 山を崩すと立つ印（台本の条件に使える。DEC-442）
+	}
 	return Known;
 }
 
@@ -581,6 +595,44 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 			{
 				PresenceFlags.Add(EvsChapter::StrandFlag(Chapter.Id, Strand.Id, Number));
 			}
+		}
+	}
+	for (const FEvsMountainBreakDef& Def : MountainBreaks.Breaks)
+	{
+		PresenceFlags.Add(Def.Flag);	// 山を崩すと立つ印
+	}
+	// 場所のある山：目印の人がいて、時期の章があり、下ろした印をどれかのイベントが立てる（DEC-442）。
+	for (const FEvsMountainBreakDef& Def : MountainBreaks.Breaks)
+	{
+		if (!Def.HasPlace())
+		{
+			continue;
+		}
+		auto MountainError = [this, &Def](const FString& Message)
+		{
+			FEvsEventError E;
+			E.File = TEXT("GameData/mountain_breaks.json");
+			E.Message = FString::Printf(TEXT("塞ぐ山 %s：%s"), *Def.Id.ToString(), *Message);
+			EventErrors.Add(E);
+		};
+		if (!Scenario.Talkers.ContainsByPredicate([&Def](const FEvsTalkerDef& T) { return T.Id == Def.Talker; }))
+		{
+			MountainError(FString::Printf(TEXT("目印の話せる人 %s がいません"), *Def.Talker.ToString()));
+		}
+		for (const FName Need : Def.NeedFlags)
+		{
+			if (!StoryFlags.Contains(Need))
+			{
+				MountainError(FString::Printf(TEXT("needFlags の印「%s」を立てるイベントがありません"), *Need.ToString()));
+			}
+		}
+		FName FromChapter;
+		int32 FromNumber = 0;
+		const FEvsChapterDef* FromDef = EvsChapter::ParseCondition(Def.From, FromChapter, FromNumber) ? EvsChapter::Find(Chapters, FromChapter) : nullptr;
+		const bool bFromOk = Def.From.IsEmpty() || (Def.From.StartsWith(TEXT("story.")) ? PresenceFlags.Contains(FName(*Def.From)) : FromDef && FromNumber <= FromDef->Steps.Num() + 1);
+		if (!bFromOk)
+		{
+			MountainError(FString::Printf(TEXT("from「%s」の章か手順の番号、または印がありません"), *Def.From));
 		}
 	}
 	// 章の間だけいる人の from・until は、章の条件の形で、ある章と手順を指す。

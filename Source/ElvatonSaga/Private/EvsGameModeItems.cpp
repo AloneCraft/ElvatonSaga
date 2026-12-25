@@ -387,6 +387,11 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 	{
 		return TryStartSealPrayer(OutMessage);
 	}
+	// まもりふだ：塞ぐ山の石碑の前でだけ、山を崩す（戦いの大技は「たから」から。DEC-442）。
+	if (EvsMountainBreak::UsesItem(Master->Get().MountainBreaks, Selected->Id))
+	{
+		return TryBreakMountain(Selected->Id, OutMessage);
+	}
 	if (EvsScroll::IsScroll(*Selected) && MutableParty)
 	{
 		MutableParty->BeginScrollTarget(Selected->Id);

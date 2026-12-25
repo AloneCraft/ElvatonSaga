@@ -471,24 +471,14 @@ void AEvsGameMode::ApplyChapterWorldChanges()
 	// 当てた形と違う分だけ当て直す（初めは全部。はじめからで元へ戻す分も）。世界情報がまだ地面の仕組みに登録されていない・その世界に無い
 	// 変化は、当てたことにせず、1 秒おきに当て直す。
 	const double Now = GetWorld()->GetRealTimeSeconds();
-	for (const FString& Change : All)
+	auto Apply = [this, Now](const FString& Change, bool bOn, TFunctionRef<bool()> SetWorld)
 	{
-		const bool bOn = Done.Contains(Change);
 		const bool* Applied = AppliedWorldChanges.Find(Change);
 		if ((Applied && *Applied == bOn) || (!Applied && Now < WorldChangeRetryAt))
 		{
-			continue;
+			return;
 		}
-		EvsChapter::EWorldChange Kind;
-		FString Id;
-		if (!EvsChapter::ParseWorldChange(Change, Kind, Id))
-		{
-			continue;
-		}
-		const bool bFound = Kind == EvsChapter::EWorldChange::BridgeSpan
-			? EvsStoryWorld::SetBridgeSpanRemoved(GetWorld(), Id, bOn)
-			: EvsStoryWorld::SetRiverRefilled(GetWorld(), Id, bOn);
-		if (bFound)
+		if (SetWorld())
 		{
 			AppliedWorldChanges.Add(Change, bOn);
 			UE_LOG(LogEvsGame, Display, TEXT("世界の変化 %s を%s"), *Change, bOn ? TEXT("当てました") : TEXT("元に戻しました"));
@@ -498,6 +488,125 @@ void AEvsGameMode::ApplyChapterWorldChanges()
 			AppliedWorldChanges.Remove(Change);
 			WorldChangeRetryAt = Now + 1.0;
 		}
+	};
+	// 塞ぐ山は、章の手順でなく、崩した印で決まる（DEC-442）。
+	for (const FEvsMountainBreakDef* Def : EvsMountainBreak::Select(Master->Get().MountainBreaks, TerrainWorldId))
+	{
+		const bool bBroken = Progress->HasFlag(Def->Flag);
+		Apply(TEXT("mountainBreak:") + Def->Id.ToString(), bBroken, [this, Def, bBroken]() { return EvsStoryWorld::SetMountainBroken(GetWorld(), Def->Id.ToString(), bBroken); });
+	}
+	for (const FString& Change : All)
+	{
+		EvsChapter::EWorldChange Kind;
+		FString Id;
+		if (!EvsChapter::ParseWorldChange(Change, Kind, Id))
+		{
+			continue;
+		}
+		const bool bOn = Done.Contains(Change);
+		Apply(Change, bOn, [this, Kind, &Id, bOn]()
+		{
+			return Kind == EvsChapter::EWorldChange::BridgeSpan ? EvsStoryWorld::SetBridgeSpanRemoved(GetWorld(), Id, bOn) : EvsStoryWorld::SetRiverRefilled(GetWorld(), Id, bOn);
+		});
+	}
+}
+
+void AEvsGameMode::RegisterMountains()
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsGroundSubsystem* Ground = GetWorld() ? GetWorld()->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	if (!Master || !Ground)
+	{
+		return;
+	}
+	TArray<FEvsMountainRegion> Regions;
+	for (const FEvsMountainBreakDef* Def : EvsMountainBreak::Select(Master->Get().MountainBreaks, TerrainWorldId))
+	{
+		FEvsMountainRegion& Region = Regions.AddDefaulted_GetRef();
+		Region.Id = Def->Id.ToString();
+		for (const FEvsFootingPoint& Point : Def->Polygon)
+		{
+			Region.PolygonM.Add(FVector2D(Point.X, Point.Y));
+		}
+	}
+	Ground->SetMountainRegions(Regions);
+}
+
+bool AEvsGameMode::TryBreakMountain(FName ItemId, FString& OutMessage)
+{
+	UWorld* World = GetWorld();
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const UEvsUnitSubsystem* Units = World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	const UEvsBattleSubsystem* Battle = World ? World->GetSubsystem<UEvsBattleSubsystem>() : nullptr;
+	if (!Master || !Progress || !Inventory || !Units)
+	{
+		OutMessage = TEXT("使えません：仕組みがそろっていません");
+		return false;
+	}
+	if (bFlying || (Battle && Battle->IsInBattle()) || Dialogue.IsOpen() || EventRunner.IsRunning())
+	{
+		OutMessage = TEXT("いまは　つかえない");
+		return false;
+	}
+	auto HasFlag = [Progress](FName Flag) { return Progress->HasFlag(Flag); };
+	OutMessage = TEXT("ここで　つかっても　なにも　おこらない");
+	for (const FEvsMountainBreakDef* Def : EvsMountainBreak::Select(Master->Get().MountainBreaks, TerrainWorldId))
+	{
+		const AEvsTalker* Stone = FindTalker(Def->Talker);
+		if (Def->Item != ItemId || !Stone || !Stone->IsPresent())
+		{
+			continue;
+		}
+		const double DistanceM = FVector2D::Distance(FVector2D(Units->GetLeaderLocation()), FVector2D(Stone->GetActorLocation())) * 0.01;
+		const bool bInTime = EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def->From, FString(), HasFlag);
+		const EvsMountainBreak::EUse Use = EvsMountainBreak::CheckUse(*Def, DistanceM, bInTime, HasFlag);
+		if (Use == EvsMountainBreak::EUse::Nothing)
+		{
+			continue;
+		}
+		if (Use == EvsMountainBreak::EUse::NeedPeople)
+		{
+			OutMessage = Def->NeedText;
+			return false;
+		}
+		if (!Inventory->RemoveItem(ItemId, 1))
+		{
+			OutMessage = TEXT("使えません：品物を持っていません");
+			return false;
+		}
+		Progress->SetFlag(Def->Flag);
+		MountainScenePending = Def->Id;	// 次の更新で山が開き、続けて台詞が出る
+		if (UEvsScreenFlowSubsystem* Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>(); Flow && Flow->GetState().Screen == EEvsScreen::Menu)
+		{
+			Flow->CloseMenu();
+		}
+		const FEvsItemDef* Item = Master->Get().FindItem(ItemId);
+		OutMessage = FString::Printf(TEXT("%sを　かざした"), Item ? *Item->Name : *ItemId.ToString());
+		UE_LOG(LogEvsGame, Display, TEXT("塞ぐ山 %s を崩しました"), *Def->Id.ToString());
+		return true;
+	}
+	return false;
+}
+
+void AEvsGameMode::ShowPendingMountainScene()
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (MountainScenePending.IsNone() || !Master || Dialogue.IsOpen() || EventRunner.IsRunning() || (Battle && Battle->IsInBattle()))
+	{
+		return;	// 戦闘中は会話の窓が閉じるので、終わってから出す
+	}
+	const FName Id = MountainScenePending;
+	if (const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>(); Ground && !Ground->IsMountainBroken(Id.ToString()))
+	{
+		return;	// 台詞の後ろに、崩れる前の山を残さない
+	}
+	MountainScenePending = NAME_None;
+	if (const FEvsMountainBreakDef* Def = Master->Get().MountainBreaks.Breaks.FindByPredicate([Id](const FEvsMountainBreakDef& D) { return D.Id == Id; }))
+	{
+		ShowScene(Def->Scene, nullptr);
 	}
 }
 

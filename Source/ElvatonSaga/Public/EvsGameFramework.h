@@ -721,7 +721,12 @@ public:
 	bool IsCameraLockedByScript() const { return bSceneCameraAway || (IsDialogueOpen() && GetDialogueTalker().IsNone()); }
 	// 話せる人の町の中心（m）。町を持たない人なら false。
 	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
-	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水。DEC-321）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
+	// 塞ぐ山（mountain_breaks.json のうち、いまの世界の、場所のある行。DEC-442）を、地面の仕組みへ登録する。
+	void RegisterMountains();
+	// 塞ぐ山の目印の前で、持ち物の画面から品を使う。使えれば、品が 1 つ減り、印が立ち、山が開いて、場面の台詞が出る。
+	// 使えなければ、品も印も変えず、理由の文を OutMessage に入れて false。
+	bool TryBreakMountain(FName ItemId, FString& OutMessage);
+	// 章の進みに合わせて、世界の変化（橋の真ん中・川の水。DEC-321。塞ぐ山。DEC-442）を当て直す。読み込み・はじめから・手順が済んだときに呼ぶ。
 	void ApplyChapterWorldChanges();
 	// 主人公の名（仲間の一覧の主人公の名。名を明かす前は「主人公」）。
 	FString GetHeroDisplayName() const;
@@ -1050,6 +1055,8 @@ private:
 	bool bSealBanterShown = false;	// 掛け合いを 2 行とも出した
 	double SealBanterSecondAt = -1.0;	// 2 行目を出す時刻（祈りの時計。負なら 1 行目がまだ）
 	int32 SealStrikeCountAtStart = 0;	// 祈りを始めたときの UEvsUnitSubsystem::ChargeFireCount
+	FName MountainScenePending;		// 山を崩したあとの場面を出す順番待ち（塞ぐ山の ID。保存しない）
+	void ShowPendingMountainScene();
 	bool bSealScenePending = false;	// 封じたあとの場面を出す順番待ち（戦闘が終わるまで待つ。保存しない）
 	// 封じたあとの場面（3 行）を会話の窓に出す。
 	void ShowSealScene();

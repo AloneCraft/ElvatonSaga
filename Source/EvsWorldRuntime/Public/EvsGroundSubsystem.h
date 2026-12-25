@@ -34,6 +34,13 @@ struct FEvsHeightGrid
 	}
 };
 
+// 物語で崩れるまで入れない山（DEC-442）。範囲は多角形（世界座標 m。点が 3 つ以上）。
+struct FEvsMountainRegion
+{
+	FString Id;
+	TArray<FVector2D> PolygonM;
+};
+
 // 地面の高さを答える。人物（MassEntity）の移動が、どのスレッドからでも問い合わせる。
 // 地形の計算式（FEvsTerrainSampler）をそのまま使うので、ナビメッシュが無い野外でも高さが分かる。
 //
@@ -65,7 +72,7 @@ public:
 	static constexpr double WaterBlockDepthM = 0.3;	// 【仮】岸の際の浅い所は歩ける
 	// 1 回の動きがこれより長いのは、瞬間の移動（フライ・旅の行き先など）とみなし、止めない。
 	static constexpr double WaterTeleportCm = 500.0;
-	// 水か倒木・大岩の列の、どちらかの決まりがあるか。
+	// 水・倒木や大岩の列・崩れていない山の、どれかの決まりがあるか。
 	bool HasWaterRule() const;
 	// 位置［cm］が、入れない水か。
 	bool IsDeepWaterAt(double XCm, double YCm) const;
@@ -76,9 +83,9 @@ public:
 	bool IsNearBarrier(double XCm, double YCm) const;
 	// From から To［cm］の線が、倒木・大岩の列の線分を横切るか。
 	bool CrossesBarrier(const FVector2D& FromCm, const FVector2D& ToCm) const;
-	// 仲間の経路選び用。列の線と、その歩けない幅の両方を調べる。
+	// 仲間の経路選び用。列の線と、その歩けない幅の両方と、崩れていない山へ入るかを調べる。
 	bool IsBarrierObstructing(const FVector2D& FromCm, const FVector2D& ToCm) const;
-	// 入れない水か、倒木・大岩の列のそばか。
+	// 入れない水か、倒木・大岩の列のそばか、崩れていない山の中か。
 	bool IsBlockedAt(double XCm, double YCm) const;
 	// From から To［cm］への動きを、入れない水と倒木・大岩の列へ入らないように直す。To が入れない水なら、X だけ・Y だけ動かして岸に沿わせ、
 	// どちらもだめなら From のまま。From がすでに水の中（置かれた所が水）なら直さない（閉じ込めない）。
@@ -96,6 +103,17 @@ public:
 	bool HasStoryRiver(const FString& RiverId) const { return StoryRivers.ContainsByPredicate([&RiverId](const FEvsStoryRiver& R) { return R.RiverId == RiverId; }); }
 	bool HasStoryBridgeSpan(const FString& BridgeId) const { return StoryBridges.ContainsByPredicate([&BridgeId](const FEvsStoryBridge& B) { return B.BridgeId == BridgeId && B.SpanM > 0.0; }); }
 	static constexpr double BridgeEdgeM = 0.5;	// 【仮】橋の上とみなす幅は、橋の幅の半分にこの余裕を足した所まで（歩く面の高さの表の橋面と同じ）
+	// ---- 崩れるまで入れない山（DEC-442）----
+	// 山を登録する。登録しただけの山は閉じている。登録し直しても、同じ ID の崩れた印は保ち、無くなった ID の印は消す。
+	void SetMountainRegions(const TArray<FEvsMountainRegion>& InRegions);
+	// 山を崩す／戻す。登録に無い山は何もせず false。何度呼んでも同じ状態になる。
+	bool SetMountainBroken(const FString& Id, bool bBroken);
+	bool IsMountainBroken(const FString& Id) const { return BrokenMountains.Contains(Id); }
+	// 位置［cm］が、崩れていない山の中か。
+	bool IsMountainBlockedAt(double XCm, double YCm) const;
+	// From から To［cm］への動きが、崩れていない山の外から中へ入るか、山を突き抜けるか。すでにその山の中にいるなら false（閉じ込めない）。
+	bool EntersMountain(const FVector2D& FromCm, const FVector2D& ToCm) const;
+
 	// 戻った水か、外した橋の真ん中の範囲か（位置は cm）。外していない橋の上は、水が戻っても false。
 	bool IsStoryWaterAt(double XCm, double YCm) const;
 
@@ -107,4 +125,8 @@ private:
 	TArray<FEvsStoryBridge> StoryBridges;
 	TSet<FString> RefilledRivers;
 	TSet<FString> RemovedSpans;
+	TArray<FEvsMountainRegion> Mountains;
+	TSet<FString> BrokenMountains;
+	TArray<TArray<FVector2D>> ClosedMountainsM;	// 崩れていない山の多角形（登録か印が変わるたびに作り直す。人物の処理が毎回引く）
+	void RebuildClosedMountains();
 };

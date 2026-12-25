@@ -52,7 +52,7 @@ double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 
 bool UEvsGroundSubsystem::HasWaterRule() const
 {
-	return (Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr) || BarrierSegmentsM.Num() >= 2 || RefilledRivers.Num() > 0 || RemovedSpans.Num() > 0;
+	return (Sampler.IsValid() && Sampler->GetMaskTerrain() != nullptr) || BarrierSegmentsM.Num() >= 2 || RefilledRivers.Num() > 0 || RemovedSpans.Num() > 0 || ClosedMountainsM.Num() > 0;
 }
 
 void UEvsGroundSubsystem::SetStoryGeometry(const TArray<FEvsStoryRiver>& InRivers, const TArray<FEvsStoryBridge>& InBridges)
@@ -165,6 +165,106 @@ bool UEvsGroundSubsystem::IsStoryWaterAt(double XCm, double YCm) const
 	return false;
 }
 
+namespace
+{
+	double EvsGroundCross(const FVector2D& U, const FVector2D& V)
+	{
+		return U.X * V.Y - U.Y * V.X;
+	}
+
+	// 線分 PQ が線分 AB を横切るか。
+	bool EvsGroundSegmentsCross(const FVector2D& P, const FVector2D& Q, const FVector2D& A, const FVector2D& B)
+	{
+		const double D1 = EvsGroundCross(B - A, P - A);
+		const double D2 = EvsGroundCross(B - A, Q - A);
+		const double D3 = EvsGroundCross(Q - P, A - P);
+		const double D4 = EvsGroundCross(Q - P, B - P);
+		return ((D1 > 0.0) != (D2 > 0.0)) && ((D3 > 0.0) != (D4 > 0.0));
+	}
+
+	// 点が多角形の中か（EvsFooting::PointInPolygon と同じ数え方。このモジュールからは EvsMass を使えないので、ここに持つ）。
+	bool EvsGroundInPolygon(const TArray<FVector2D>& PolygonM, const FVector2D& P)
+	{
+		bool bInside = false;
+		for (int32 I = 0, J = PolygonM.Num() - 1; I < PolygonM.Num(); J = I++)
+		{
+			const FVector2D& A = PolygonM[I];
+			const FVector2D& B = PolygonM[J];
+			if ((A.Y > P.Y) != (B.Y > P.Y) && P.X < (B.X - A.X) * (P.Y - A.Y) / (B.Y - A.Y) + A.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+}
+
+void UEvsGroundSubsystem::SetMountainRegions(const TArray<FEvsMountainRegion>& InRegions)
+{
+	check(IsInGameThread());
+	Mountains = InRegions;
+	for (auto It = BrokenMountains.CreateIterator(); It; ++It)
+	{
+		if (!Mountains.ContainsByPredicate([&It](const FEvsMountainRegion& M) { return M.Id == *It; })) { It.RemoveCurrent(); }
+	}
+	RebuildClosedMountains();
+}
+
+bool UEvsGroundSubsystem::SetMountainBroken(const FString& Id, bool bBroken)
+{
+	check(IsInGameThread());
+	if (!Mountains.ContainsByPredicate([&Id](const FEvsMountainRegion& M) { return M.Id == Id; }))
+	{
+		return false;
+	}
+	if (bBroken) { BrokenMountains.Add(Id); } else { BrokenMountains.Remove(Id); }
+	RebuildClosedMountains();
+	return true;
+}
+
+void UEvsGroundSubsystem::RebuildClosedMountains()
+{
+	ClosedMountainsM.Reset();
+	for (const FEvsMountainRegion& Mountain : Mountains)
+	{
+		if (Mountain.PolygonM.Num() >= 3 && !BrokenMountains.Contains(Mountain.Id))
+		{
+			ClosedMountainsM.Add(Mountain.PolygonM);
+		}
+	}
+}
+
+bool UEvsGroundSubsystem::IsMountainBlockedAt(double XCm, double YCm) const
+{
+	const FVector2D P(XCm * 0.01, YCm * 0.01);
+	return ClosedMountainsM.ContainsByPredicate([&P](const TArray<FVector2D>& PolygonM) { return EvsGroundInPolygon(PolygonM, P); });
+}
+
+bool UEvsGroundSubsystem::EntersMountain(const FVector2D& FromCm, const FVector2D& ToCm) const
+{
+	const FVector2D P = FromCm * 0.01;
+	const FVector2D Q = ToCm * 0.01;
+	for (const TArray<FVector2D>& PolygonM : ClosedMountainsM)
+	{
+		if (EvsGroundInPolygon(PolygonM, P))
+		{
+			continue;	// この山の中にいる人は、外へ出られる
+		}
+		if (EvsGroundInPolygon(PolygonM, Q))
+		{
+			return true;
+		}
+		for (int32 I = 0, J = PolygonM.Num() - 1; I < PolygonM.Num(); J = I++)
+		{
+			if (EvsGroundSegmentsCross(P, Q, PolygonM[I], PolygonM[J]))
+			{
+				return true;	// 角を飛び越える動き
+			}
+		}
+	}
+	return false;
+}
+
 void UEvsGroundSubsystem::SetBarrierSegments(const TArray<FVector2D>& InPairsM)
 {
 	check(IsInGameThread());
@@ -197,16 +297,9 @@ bool UEvsGroundSubsystem::CrossesBarrier(const FVector2D& FromCm, const FVector2
 {
 	const FVector2D P = FromCm * 0.01;
 	const FVector2D Q = ToCm * 0.01;
-	const auto Cross = [](const FVector2D& U, const FVector2D& V) { return U.X * V.Y - U.Y * V.X; };
 	for (int32 Index = 0; Index + 1 < BarrierSegmentsM.Num(); Index += 2)
 	{
-		const FVector2D& A = BarrierSegmentsM[Index];
-		const FVector2D& B = BarrierSegmentsM[Index + 1];
-		const double D1 = Cross(B - A, P - A);
-		const double D2 = Cross(B - A, Q - A);
-		const double D3 = Cross(Q - P, A - P);
-		const double D4 = Cross(Q - P, B - P);
-		if (((D1 > 0.0) != (D2 > 0.0)) && ((D3 > 0.0) != (D4 > 0.0)))
+		if (EvsGroundSegmentsCross(P, Q, BarrierSegmentsM[Index], BarrierSegmentsM[Index + 1]))
 		{
 			return true;
 		}
@@ -216,6 +309,10 @@ bool UEvsGroundSubsystem::CrossesBarrier(const FVector2D& FromCm, const FVector2
 
 bool UEvsGroundSubsystem::IsBarrierObstructing(const FVector2D& FromCm, const FVector2D& ToCm) const
 {
+	if (EntersMountain(FromCm, ToCm))
+	{
+		return true;
+	}
 	const FVector2D FromM = FromCm * 0.01;
 	const FVector2D ToM = ToCm * 0.01;
 	const double BlockSq = FMath::Square(BarrierBlockM);
@@ -248,7 +345,7 @@ bool UEvsGroundSubsystem::IsBarrierObstructing(const FVector2D& FromCm, const FV
 
 bool UEvsGroundSubsystem::IsBlockedAt(double XCm, double YCm) const
 {
-	return IsDeepWaterAt(XCm, YCm) || IsNearBarrier(XCm, YCm);
+	return IsDeepWaterAt(XCm, YCm) || IsNearBarrier(XCm, YCm) || IsMountainBlockedAt(XCm, YCm);
 }
 
 bool UEvsGroundSubsystem::IsDeepWaterAt(double XCm, double YCm) const
@@ -280,11 +377,11 @@ FVector2D UEvsGroundSubsystem::ClampMoveOutOfWater(const FVector2D& FromCm, cons
 	}
 	if (IsBlockedAt(FromCm.X, FromCm.Y))
 	{
-		// すでに通れない所にいる（置かれた所が水や列のそば）なら閉じ込めない。ただし列の線そのものは越えさせない。
-		return CrossesBarrier(FromCm, ToCm) ? FromCm : ToCm;
+		// すでに通れない所にいる（置かれた所が水や列のそば）なら閉じ込めない。ただし列の線そのものは越えさせず、山へも入れない。
+		return CrossesBarrier(FromCm, ToCm) || EntersMountain(FromCm, ToCm) ? FromCm : ToCm;
 	}
-	// 行き先が通れない所か、動きの線が倒木・大岩の列を横切るなら止める（一度の動きで列を飛び越えさせない）。
-	const auto Blocked = [this, &FromCm](const FVector2D& To) { return IsBlockedAt(To.X, To.Y) || CrossesBarrier(FromCm, To); };
+	// 行き先が通れない所か、動きの線が倒木・大岩の列か、崩れていない山を横切るなら止める（一度の動きで飛び越えさせない）。
+	const auto Blocked = [this, &FromCm](const FVector2D& To) { return IsBlockedAt(To.X, To.Y) || CrossesBarrier(FromCm, To) || EntersMountain(FromCm, To); };
 	if (!Blocked(ToCm))
 	{
 		return ToCm;

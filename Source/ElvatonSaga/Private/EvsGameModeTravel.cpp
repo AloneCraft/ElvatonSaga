@@ -292,7 +292,7 @@ bool AEvsGameMode::IsLandingFree(const FVector2D& PosM, FString* OutReason) cons
 	const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
 	if (Ground && Ground->HasWaterRule() && Ground->IsBlockedAt(Cm.X, Cm.Y))
 	{
-		return Fail(Ground->IsDeepWaterAt(Cm.X, Cm.Y) ? TEXT("入れない水") : TEXT("倒木・大岩の列のそば"));
+		return Fail(Ground->IsDeepWaterAt(Cm.X, Cm.Y) ? TEXT("入れない水") : Ground->IsMountainBlockedAt(Cm.X, Cm.Y) ? TEXT("崩れていない山") : TEXT("倒木・大岩の列のそば"));
 	}
 	// ダンジョンの並びの範囲なら、壁のマスには降りない（町の中のほこらなど）。
 	for (const FEvsWorldDungeon& D : LevelDungeons)

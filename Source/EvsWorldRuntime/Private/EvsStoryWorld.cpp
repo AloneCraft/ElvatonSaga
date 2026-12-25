@@ -18,6 +18,19 @@ namespace
 		}
 		return nullptr;
 	}
+
+	// 同じ SemanticId の生成物を全部、見せて当たりを戻すか、隠して当たりを切る。
+	void ShowGenerated(UWorld* World, const FString& SemanticId, bool bShow)
+	{
+		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+		{
+			if (It->SemanticId == SemanticId)
+			{
+				It->SetActorHiddenInGame(!bShow);
+				It->SetActorEnableCollision(bShow);
+			}
+		}
+	}
 }
 
 void EvsStoryWorld::CollectFromPlan(const FEvsGenPlan& Plan, TArray<FEvsStoryRiver>& OutRivers, TArray<FEvsStoryBridge>& OutBridges)
@@ -93,5 +106,17 @@ bool EvsStoryWorld::SetRiverRefilled(UWorld* World, const FString& RiverId, bool
 		Water->SetActorHiddenInGame(!bRefilled);
 		Water->SetActorEnableCollision(false);
 	}
+	return true;
+}
+
+bool EvsStoryWorld::SetMountainBroken(UWorld* World, const FString& MountainId, bool bBroken)
+{
+	UEvsGroundSubsystem* Ground = World ? World->GetSubsystem<UEvsGroundSubsystem>() : nullptr;
+	if (!Ground || !Ground->SetMountainBroken(MountainId, bBroken))
+	{
+		return false;
+	}
+	ShowGenerated(World, MountainId + TEXT("/mountain_before"), !bBroken);
+	ShowGenerated(World, MountainId + TEXT("/mountain_after"), bBroken);
 	return true;
 }

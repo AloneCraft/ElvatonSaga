@@ -26,4 +26,9 @@ namespace EvsStoryWorld
 	// 外していない橋の上は、今までどおり通れる。外した真ん中は通れない。
 	// その世界に該当の川が無い、または川に水が戻る印（refillable）が無いときは何もせず false。見つかって切り替えたら true。
 	EVSWORLDRUNTIME_API bool SetRiverRefilled(UWorld* World, const FString& RiverId, bool bRefilled);
+
+	// 塞ぐ山を崩す／戻す（DEC-442）。崩すと、山の範囲へ入れるようになり、SemanticId「<山ID>/mountain_before」の生成物を全部隠して当たりを切り、
+	// 「<山ID>/mountain_after」を全部見せて当たりを戻す。生成物が無くても、入れるかどうかは切り替わる。
+	// 山が UEvsGroundSubsystem::SetMountainRegions で登録されていなければ、何もせず false。
+	EVSWORLDRUNTIME_API bool SetMountainBroken(UWorld* World, const FString& MountainId, bool bBroken);
 }

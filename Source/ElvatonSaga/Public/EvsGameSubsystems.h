@@ -12,6 +12,7 @@
 #include "EvsEvents.h"
 #include "EvsChapters.h"
 #include "EvsSpecialTerrain.h"
+#include "EvsMountainBreak.h"
 #include "EvsGameSubsystems.generated.h"
 
 class UAudioComponent;
@@ -38,6 +39,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	TArray<FEvsDungeonLayout> Dungeons;	// 仮の場面のダンジョンの並び（Scenario.Dungeons と同じ順。GameData/dungeons/ から読む）
 	FEvsFootingFile Footing;		// 足場の悪い所（ぬかるみ・岩場。footing_areas.json。無くてもよい。場面を組み立てるとき、いまの世界のものを人物の仕組みへ渡す）
 	FEvsSpecialTerrainFile SpecialTerrain;	// 説明書の地形（流砂・霧の海。special_terrain.json。DEC-327）
+	FEvsMountainBreakFile MountainBreaks;	// 塞ぐ山と、崩す決まり（mountain_breaks.json。DEC-442）
 	// ダンジョンの溶岩と地底湖のマス（world_dungeon_plan.json の lava・underLake。名前（key）ごと。DEC-327）。
 	// 世界のダンジョンは置いた後に表を読み直さないので、ゲームはここから名前で引く。
 	TMap<FString, TArray<FIntPoint>> DungeonLava;
@@ -82,6 +84,8 @@ public:
 	void SetActiveServices(const TArray<FEvsServiceDef>& Services) { Data.Scenario.Services = Services; }
 	void RestoreLoadedServices() { Data.Scenario.Services = LoadedServices; }
 	const TArray<FEvsServiceDef>& GetLoadedServices() const { return LoadedServices; }
+	// 試験用：塞ぐ山の表を差し替える（そのあと AEvsGameMode::RegisterMountains を呼ぶ）。
+	void SetMountainBreaks(const FEvsMountainBreakFile& File) { Data.MountainBreaks = File; }
 
 	static FString GetGameDataDirectory();
 

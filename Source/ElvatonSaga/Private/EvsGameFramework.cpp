@@ -290,6 +290,7 @@ void AEvsGameMode::BuildScene()
 		FootingUnits->SetFootingAreas(EvsFootingData::Select(Master->Get().Footing, LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"))));
 	}
 	TerrainWorldId = LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"));
+	RegisterMountains();
 	if (LevelInfo)
 	{
 		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;
