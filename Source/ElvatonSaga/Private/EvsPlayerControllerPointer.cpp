@@ -381,7 +381,7 @@ EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32
 		OutActor = HitActor;
 		return EPick::Talkable;
 	}
-	// 人物（大勢の人物は当たりを持たない。当たった点の近くの人物を画面に写し、矢印にいちばん近い人を拾う）。主人公は拾わない。
+	// 人物（大勢の人物は当たりを持たない。当たった点の近くか、線の手前にいる人物を画面に写し、矢印にいちばん近い人を拾う）。主人公は拾わない。
 	if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
 	{
 		int32 ViewX = 0, ViewY = 0;
@@ -389,7 +389,7 @@ EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32
 		double Best = EvsMouseInput::PickScreenPxFor(ViewX);
 		EEvsTeam BestTeam = EEvsTeam::Ally;
 		const int32 Leader = Units->GetLeaderUnitId();
-		Units->SpatialHash.ForEachInRadius(Hit.ImpactPoint, EvsMouseInput::PickSearchCm, [&](const FEvsSpatialEntry& Entry, double)
+		auto TryPick = [&](const FEvsSpatialEntry& Entry)
 		{
 			if (Entry.UnitId == Leader || !EvsMouseInput::PointCanPick(Mode, Entry.Team))
 			{
@@ -406,6 +406,15 @@ EvsMouseInput::EPick AEvsPlayerController::PickAt(const FVector2D& Screen, int32
 				Best = Distance;
 				OutUnitId = Entry.UnitId;
 				BestTeam = Entry.Team;
+			}
+		};
+		Units->SpatialHash.ForEachInRadius(Hit.ImpactPoint, EvsMouseInput::PickSearchCm, [&](const FEvsSpatialEntry& Entry, double) { TryPick(Entry); });
+		// 少し先の人の体を指すと、線は体を通り過ぎて、ずっと後ろの地面に当たる。囲みで選ぶのと同じ範囲（主人公から 100m）で、線の手前の人も見る。
+		Units->SpatialHash.ForEachInRadius(Units->GetLeaderLocation(), 10000.0, [&](const FEvsSpatialEntry& Entry, double)
+		{
+			if (EvsMouseInput::IsBeforeHit(Origin, Direction, Hit.ImpactPoint, Entry.Location + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm)))
+			{
+				TryPick(Entry);
 			}
 		});
 		if (OutUnitId != 0)

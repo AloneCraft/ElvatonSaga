@@ -429,9 +429,9 @@ EvsTalkWindow::EStep AEvsGameMode::AdvanceDialogue(double Now)
 	return EvsTalkWindow::EStep::NextLine;
 }
 
-bool AEvsGameMode::StartCinematic(const FEvsEventCommand& Command)
+bool AEvsGameMode::StartCinematic(const FEvsEventCommand& Command, bool bHold)
 {
-	// 名前だけで読むので、台本が指す映像は、書き出しのときに EvsEventCook が配布物へ足す。
+	// 名前だけで読むので、台本と章のデータが指す映像は、書き出しのときに EvsEventCook が配布物へ足す。
 	ULevelSequence* Sequence = EvsCinematic::Find(Command.Name.ToString());
 	FMovieSceneSequencePlaybackSettings Playback;
 	Playback.bDisableMovementInput = true;
@@ -442,7 +442,7 @@ bool AEvsGameMode::StartCinematic(const FEvsEventCommand& Command)
 	ULevelSequencePlayer* Player = Sequence && Sequence->GetMovieScene() ? ULevelSequencePlayer::CreateLevelSequencePlayer(this, Sequence, Playback, Actor) : nullptr;
 	if (!Player)
 	{
-		UE_LOG(LogEvsGame, Display, TEXT("映像「%s」がまだ無いので、台本を先へ進めます"), *EvsEvent::CinematicObjectPath(Command.Name.ToString()));
+		UE_LOG(LogEvsGame, Display, TEXT("映像「%s」がまだ無いので、流さずに先へ進めます"), *EvsEvent::CinematicObjectPath(Command.Name.ToString()));
 		return false;
 	}
 	EvsTalkWindow::Close(Dialogue);
@@ -472,9 +472,10 @@ bool AEvsGameMode::StartCinematic(const FEvsEventCommand& Command)
 		CinematicLines.Add({ FFrameRate::TransformTime(FFrameTime(Mark->Tick), Ticks, Player->GetFrameRate()), Line.Who, Line.Text });
 	}
 	CinematicLines.StableSort([](const FCinematicLine& A, const FCinematicLine& B) { return A.At < B.At; });
-	if (CinematicLines.Num() > 0 && CinematicLines[0].At <= Player->GetCurrentTime().Time)
+	bCinematicHeld = bHold;
+	if (bHold || (CinematicLines.Num() > 0 && CinematicLines[0].At <= Player->GetCurrentTime().Time))
 	{
-		// 始まりの時刻に目印がある：最初の絵を出して止める。台詞は、次に UpdateCinematic が出す。
+		// 暗転を待つか、始まりの時刻に目印がある：最初の絵を出して止める。続きは、次に UpdateCinematic が見る。
 		Player->Play();
 		Player->Pause();
 	}
@@ -543,6 +544,7 @@ void AEvsGameMode::EndCinematic()
 	CinematicPlayer = nullptr;
 	CinematicLines.Reset();
 	NextCinematicLine = 0;
+	bCinematicHeld = false;
 	if (Player->IsPlaying() || Player->IsPaused())	// 台詞の目印で止まっているときも、最後の絵まで進める
 	{
 		Player->Pause();	// 次の目印で止める約束（PlayTo）を消す。残すと、最後へ進めても目印の絵で止まる
@@ -552,6 +554,10 @@ void AEvsGameMode::EndCinematic()
 	{
 		CinematicActor->Destroy();
 		CinematicActor = nullptr;
+	}
+	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController(); PC && PC->PlayerCameraManager)
+	{
+		PC->PlayerCameraManager->SetGameCameraCutThisFrame();	// 主人公の視点へは、場面の切り替えとして戻す（前の絵を引きずらない）
 	}
 	if (UEvsAudioSubsystem* Audio = GetGameSubsystem<UEvsAudioSubsystem>(this))
 	{
@@ -582,6 +588,12 @@ void AEvsGameMode::UpdateStageHold()
 	}
 }
 
+bool AEvsGameMode::HidesHudForCinematic() const
+{
+	const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	return IsCinematicPlaying() && !IsDialogueOpen() && !(Flow && Flow->IsFading());
+}
+
 void AEvsGameMode::UpdateCinematic()
 {
 	// 映像の間に戦闘が始まるか、全滅・題名の画面になったら、会話と同じに途中で閉じる（残りの台本は行わない）。
@@ -589,11 +601,28 @@ void AEvsGameMode::UpdateCinematic()
 	{
 		const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
 		const UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (SceneWindow.Num() > 0 && !(Battle && Battle->IsInBattle()) && Flow && Flow->GetState().Screen == EEvsScreen::Menu)
+		{
+			// コントローラーが抜けてメニューが開いた。手順はもう進んでいて台詞は二度と出ないので、映像だけをやめ、台詞は残す。
+			EndCinematic();
+			OpenSceneWindow();
+			return;
+		}
 		if ((Battle && Battle->IsInBattle()) || (Flow && Flow->GetState().Screen != EEvsScreen::Playing))
 		{
 			CloseDialogue();
 			return;
 		}
+	}
+	if (CinematicPlayer && bCinematicHeld)
+	{
+		const UEvsScreenFlowSubsystem* FadeFlow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+		if (!FadeFlow || !FadeFlow->IsFading())
+		{
+			bCinematicHeld = false;
+			RunCinematic();
+		}
+		return;
 	}
 	if (!CinematicPlayer || CinematicPlayer->IsPlaying() || Dialogue.IsOpen())
 	{
@@ -605,6 +634,11 @@ void AEvsGameMode::UpdateCinematic()
 		return;
 	}
 	EndCinematic();
+	if (SceneWindow.Num() > 0)
+	{
+		OpenSceneWindow();	// 章の映像のあとの台詞
+		return;
+	}
 	FName Who;
 	FString Text;
 	if (EventRunner.IsWaitingCinematic() && EventRunner.FinishCinematic(MakeEventContext(), Who, Text) != EvsEvent::FRunner::EStop::Finished && !Text.IsEmpty())
@@ -616,6 +650,7 @@ void AEvsGameMode::UpdateCinematic()
 void AEvsGameMode::CloseDialogue()
 {
 	EndCinematic();
+	SceneWindow.Reset();
 	EvsTalkWindow::Close(Dialogue);
 	EventRunner.Stop();	// 途中で閉じたイベントの残りは行わない
 }
@@ -642,6 +677,11 @@ bool AEvsGameMode::SkipScript()
 	}
 	UE_LOG(LogEvsGame, Display, TEXT("演出を飛ばしました：%s"), EventRunner.IsRunning() ? *EventRunner.GetEvent()->Id.ToString() : TEXT("章の場面"));
 	EndCinematic();
+	if (SceneWindow.Num() > 0)
+	{
+		OpenSceneWindow();	// 章の映像だけを飛ばし、台詞は出す
+		return true;
+	}
 	FName Who;
 	FString Text;
 	// 章の場面の印・時刻は、場面を出す前に済んでいる（UpdateChapter）ので、窓を閉じるだけでよい。
@@ -678,6 +718,7 @@ void AEvsGameMode::ContinueAfterOffer(bool bAccepted)
 void AEvsGameMode::ResetDialogue()
 {
 	EndCinematic();
+	SceneWindow.Reset();
 	EvsTalkWindow::Close(Dialogue);
 	EventRunner.Stop();
 	DialogueTalker = NAME_None;
@@ -791,11 +832,18 @@ void AEvsGameMode::UpdateTalkerPresence()
 	{
 		return;
 	}
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	for (AEvsTalker* Talker : Talkers)
 	{
 		if (Talker)
 		{
 			const FEvsTalkerDef& Def = Talker->GetDef();
+			if (Def.HirePerson != 0)
+			{
+				// 雇い場の傭兵は、名簿にいない間だけ立つ。倒れても、わかれても、名簿から外れるのでまた立つ（DEC-447）。
+				Talker->SetPresent(Party && !EvsParty::Find(Party->GetRoster(), Def.HirePerson));
+				continue;
+			}
 			Talker->SetPresent((bTrialSession && Def.Id == TrialTalker) || EvsChapter::IsPresent(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep, Def.From, Def.Until,
 				[Progress](FName Flag) { return Progress->HasFlag(Flag); }));
 		}
@@ -923,7 +971,7 @@ FString AEvsGameMode::GetHeroDisplayName() const
 	return Hero && !Hero->Name.IsEmpty() ? Hero->Name : FString(TEXT("主人公"));
 }
 
-void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter)
+void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter, const FString& Cinematic)
 {
 	// 名を明かす前は「主人公」、明かしたあとは仲間の一覧の名（DEC-216・321）。
 	const FString HeroName = GetHeroDisplayName();
@@ -957,12 +1005,35 @@ void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvs
 	{
 		Window.Add({ Line.Who == TEXT("hero") ? HeroName : Line.Who, Line.Text });
 	}
-	if (Window.Num() == 0)
+	if (Window.Num() == 0 && Cinematic.IsEmpty())
 	{
 		return;
 	}
 	EndCinematic();
 	EventRunner.Stop();
+	SceneWindow = MoveTemp(Window);
+	if (!Cinematic.IsEmpty() && AllowsChapterCinematics())
+	{
+		FEvsEventCommand Film;
+		Film.Kind = EEvsEventCommand::PlayCinematic;
+		Film.Name = FName(*Cinematic);
+		if (StartCinematic(Film, true))
+		{
+			DialogueTalker = NAME_None;
+			return;	// 台詞は、映像が終わるか飛ばしたときに出す
+		}
+	}
+	OpenSceneWindow();
+}
+
+void AEvsGameMode::OpenSceneWindow()
+{
+	const TArray<EvsTalkWindow::FLine> Window = MoveTemp(SceneWindow);
+	SceneWindow.Reset();
+	if (Window.Num() == 0)
+	{
+		return;
+	}
 	const UEvsSettingsSubsystem* Settings = GetGameSubsystem<UEvsSettingsSubsystem>(this);
 	EvsTalkWindow::Open(Dialogue, Window, EvsDialogueNow(-1.0), EvsTalkWindow::CharsPerSecond(Settings ? Settings->Get().TalkSpeed : FEvsSettings().TalkSpeed));
 	for (const EvsTalkWindow::FLine& Line : Window)
@@ -970,6 +1041,26 @@ void AEvsGameMode::ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvs
 		EvsTalkWindow::AddHistory(DialogueHistory, Line);
 	}
 	DialogueTalker = NAME_None;	// 相手のいない窓（離れても閉じない）
+}
+
+bool AEvsGameMode::AllowsChapterCinematics() const
+{
+	return bChapterCinematicsForTest || (GetWorld()->GetGameViewport() && EvsChapter::AllowsCinematics(FCommandLine::Get()));
+}
+
+void AEvsGameMode::PlayChapterOpening()
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const FEvsChapterDef* Chapter = Progress && Master ? EvsChapter::Find(Master->Get().Chapters, Progress->ChapterId) : nullptr;
+	FVector2D TownM;
+	// 映像は章の町を写す。町の無い世界（試しのレベル）では流さない。
+	if (Chapter && (bChapterCinematicsForTest || GetChapterTownCenterM(*Chapter, TownM)))
+	{
+		// 映像の間は世界が止まり、主人公の Tick から呼ばれない。まっ暗なうちに、人の出し入れと橋・川を最初の章に合わせておく。
+		UpdateTalkerPresence();
+		ShowScene({}, nullptr, EvsChapter::OpeningCinematic(Master->Get().Chapters, Progress->ChapterId, Progress->ChapterStep));
+	}
 }
 
 bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
@@ -1013,7 +1104,7 @@ bool AEvsGameMode::UpdateChapter(const FVector& HeroFeet)
 		return false;
 	}
 	const FEvsChapterStepDef& Step = *Done.Step;
-	ShowScene(Step.Scene, Chapter);
+	ShowScene(Step.Scene, Chapter, Step.Cinematic);
 	AddPeopleToRoster(Step.JoinPeople);	// 加わる人（DEC-355(1)）。加わる台詞は場面の最後にある
 	GiveChapterItems(Step.GiveItems, Step.GiveFrom, true);
 	// 名を明かす（鎧の預かり札。DEC-216・321）。場面の窓の名は、出したときの名のまま。

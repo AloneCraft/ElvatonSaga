@@ -1,6 +1,18 @@
 #include "EvsChapters.h"
+#include "EvsEvents.h"
 #include "EvsGameRules.h"
 #include "EvsGameTypes.h"
+#include "Misc/PackageName.h"
+#include "Misc/Parse.h"
+
+namespace
+{
+	// 映像の名前の形。まだ無い映像は誤りにしない（流さずに進む）。
+	bool EvsChapterCinematicNameOk(const FString& Name)
+	{
+		return Name.IsEmpty() || FPackageName::IsValidObjectPath(EvsEvent::CinematicObjectPath(Name));
+	}
+}
 
 bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryFlags, TArray<FString>& OutErrors)
 {
@@ -38,6 +50,14 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 			{
 				OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の始まる印（startFlag）「%s」を立てる物がありません（始まらない章）"), *Name, *Chapter.StartFlag.ToString()));
 			}
+		}
+		if (!Chapter.OpeningCinematic.IsEmpty() && &Chapter != &File.Chapters[0])
+		{
+			OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s に、始まりの映像（openingCinematic）は書けません（最初の章だけ。流れない映像）"), *Name));
+		}
+		if (!EvsChapterCinematicNameOk(Chapter.OpeningCinematic))
+		{
+			OutErrors.Add(FString::Printf(TEXT("chapters.json: 章 %s の始まりの映像（openingCinematic）「%s」は、映像の名前になりません"), *Name, *Chapter.OpeningCinematic));
 		}
 		const int32 AllStrandSteps = Chapter.Steps.FilterByPredicate([](const FEvsChapterStepDef& S) { return S.AllStrands; }).Num();
 		if ((Chapter.Strands.Num() > 0) != (AllStrandSteps == 1) || AllStrandSteps > 1)
@@ -110,6 +130,10 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 				{
 					OutErrors.Add(FString::Printf(TEXT("%s の印「%s」を立てるイベントがありません（済まない手順）"), *Where, *Flag.ToString()));
 				}
+			}
+			if (!EvsChapterCinematicNameOk(Step.Cinematic))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の映像（cinematic）「%s」は、映像の名前になりません"), *Where, *Step.Cinematic));
 			}
 			for (const FEvsChapterLineDef& Line : Step.Scene)
 			{
@@ -196,6 +220,64 @@ bool EvsChapter::Validate(const FEvsChapterFile& File, const TSet<FName>& StoryF
 		}
 	}
 	return OutErrors.Num() == Before;
+}
+
+FString EvsChapter::OpeningCinematic(const FEvsChapterFile& File, FName ChapterId, int32 Step)
+{
+	return Step == 0 && File.Chapters.Num() > 0 && File.Chapters[0].Id == ChapterId ? File.Chapters[0].OpeningCinematic : FString();
+}
+
+TArray<FString> EvsChapter::CollectCinematics(const FEvsChapterFile& File)
+{
+	TArray<FString> Names;
+	auto AddName = [&Names](const FString& Name)
+	{
+		if (!Name.IsEmpty())
+		{
+			Names.Add(Name);
+		}
+	};
+	for (const FEvsChapterDef& Chapter : File.Chapters)
+	{
+		AddName(Chapter.OpeningCinematic);
+		for (const FEvsChapterStepDef& Step : Chapter.Steps)
+		{
+			AddName(Step.Cinematic);
+		}
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			for (const FEvsChapterStepDef& Step : Strand.Steps)
+			{
+				AddName(Step.Cinematic);
+			}
+		}
+	}
+	return Names;
+}
+
+bool EvsChapter::AllowsCinematics(const TCHAR* CommandLine)
+{
+#if UE_BUILD_SHIPPING
+	return true;	// 出荷用の構成では、検証用の起動引数を読まない（DEC-268）
+#else
+	// 自動の起動の .bat と wait_times.py は、どれも -unattended を付ける。手で付け忘れても流れないよう、名前でも見る。
+	for (const TCHAR* Name : { TEXT("unattended"), TEXT("EvsPlayTest"), TEXT("EvsBench"), TEXT("EvsBenchWait"), TEXT("EvsAutoShot"), TEXT("EvsShotScreens"), TEXT("EvsVerifyCinema") })
+	{
+		if (FParse::Param(CommandLine, Name))
+		{
+			return false;
+		}
+	}
+	for (const TCHAR* Name : { TEXT("EvsMeet="), TEXT("EvsShotUnits="), TEXT("EvsChapter01Preview=") })
+	{
+		FString Value;
+		if (FParse::Value(CommandLine, Name, Value, false))
+		{
+			return false;
+		}
+	}
+	return true;
+#endif
 }
 
 bool EvsChapter::ParseCamera(const FString& Camera, bool& bOutHero, FVector2D& OutLocalM)

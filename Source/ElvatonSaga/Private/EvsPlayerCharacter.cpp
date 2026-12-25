@@ -510,6 +510,11 @@ AActor* AEvsPlayerCharacter::FindInteractTarget() const
 	Ignored.Add(this);
 	for (AActor* Actor : Interactables)
 	{
+		// いまいない人（章の間だけの人・雇ったあとの傭兵）は、見えないので選ばない（DEC-447）。
+		if (const AEvsTalker* Talker = Cast<AEvsTalker>(Actor); Talker && !Talker->IsPresent())
+		{
+			continue;
+		}
 		// 半径の外は PickTarget が選ばないので、線を引かない（画面の印のために毎フレーム呼ばれる）。
 		if (FVector2D::Distance(FVector2D(GetActorLocation()), FVector2D(Actor->GetActorLocation())) > InteractRadiusCm
 			|| IsInteractSightBlocked(World, GetActorLocation() + InteractChestOffset, Actor, Ignored))

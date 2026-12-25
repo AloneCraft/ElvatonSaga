@@ -1,4 +1,5 @@
 // 画面の描きと、ゲームモードの始まり・人と物の出し入れ・はじめから。
+#include "EvsGameFramework.h"
 #include "EvsGameFrameworkInternal.h"
 #include "EvsCombatMath.h"
 
@@ -78,10 +79,10 @@ void AEvsHUD::DrawHUD()
 	// 号令「この敵を攻める」で指した敵の頭の上に、同じ形の赤い印（DEC-370）。倒れるか、号令が変わると消える。
 	for (const int32 EnemyId : OrderedEnemies(*Units))
 	{
-		FVector Feet;
-		if (Units->GetUnitLocation(EnemyId, Feet))
+		FVector MarkAt;
+		if (GetTargetMarkLocation(*Units, EnemyId, MarkAt))
 		{
-			const FVector At = Project(Feet + FVector(0.0, 0.0, 230.0));
+			const FVector At = Project(MarkAt);
 			if (At.Z > 0.0)
 			{
 				DrawMark(At.X, At.Y, 9.f, 12.f, FLinearColor(1.f, 0.35f, 0.3f, 1.f));
@@ -101,6 +102,30 @@ TArray<int32> AEvsHUD::OrderedEnemies(const UEvsUnitSubsystem& Units)
 		}
 	}
 	return Out;
+}
+
+float AEvsHUD::TargetMarkHeightCm(const FEvsTypeVisual* Visual)
+{
+	constexpr float LowestCm = 230.f;	// ふつうの大きさの敵の印の高さ
+	constexpr float GapCm = 50.f;		// 頭から印まで【仮】
+	constexpr float GapShare = 0.1f;	// 大きな敵は、浮いて上下する幅（イドは高さの 8%）も大きいので、高さに比べて空ける【仮】
+	if (!Visual)
+	{
+		return LowestCm;
+	}
+	const float BodyCm = Visual->HeightCm();
+	return FMath::Max(LowestCm, BodyCm + FMath::Max(GapCm, BodyCm * GapShare));
+}
+
+bool AEvsHUD::GetTargetMarkLocation(const UEvsUnitSubsystem& Units, int32 UnitId, FVector& OutLocation)
+{
+	FVector Feet;
+	if (!Units.GetUnitLocation(UnitId, Feet))
+	{
+		return false;
+	}
+	OutLocation = Feet + FVector(0.0, 0.0, TargetMarkHeightCm(Units.GetTypeVisuals().Find(Units.GetUnitTypeIndex(UnitId))));
+	return true;
 }
 
 FString AEvsHUD::DebugSelectedText(const UWorld* World, const TArray<int32>& SelectedPersons)
@@ -155,7 +180,7 @@ void AEvsHUD::BeginPlay()
 	Widget->SetVisibility(TAttribute<EVisibility>::CreateWeakLambda(this, [this, Shown = Widget->GetVisibility()]()
 	{
 		const AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
-		return GameMode && GameMode->IsCinematicPlaying() && !GameMode->IsDialogueOpen() ? EVisibility::Hidden : Shown;
+		return GameMode && GameMode->HidesHudForCinematic() ? EVisibility::Hidden : Shown;
 	}));
 	Viewport->AddViewportWidgetContent(Widget.ToSharedRef(), 10);
 }
@@ -549,7 +574,10 @@ void AEvsGameMode::SpawnTalkers()
 	{
 		return;
 	}
-	for (const FEvsTalkerDef& Def : Master->Get().Scenario.Talkers)
+	// 雇い場のそばに立つ傭兵（DEC-447）も、町に立つ人と同じ作りで置く。
+	TArray<FEvsTalkerDef> Defs = Master->Get().Scenario.Talkers;
+	Defs.Append(EvsServices::HireTalkers(Master->Get().Scenario.Services, Master->Get().People));
+	for (const FEvsTalkerDef& Def : Defs)
 	{
 		FVector2D BaseM = ScenarioOrigin;
 		if (!Def.Town.IsEmpty())

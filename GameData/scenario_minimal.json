@@ -1782,6 +1782,15 @@
       "nearService": "town35_weapon"
     },
     {
+      "id": "folk_gura",
+      "name": "グラ",
+      "location": {
+        "x": -5,
+        "y": 4
+      },
+      "nearService": "town54_vault"
+    },
+    {
       "id": "folk_zora_1",
       "name": "ゾラの老人",
       "location": {
@@ -1895,6 +1904,15 @@
         "y": -5.5
       },
       "nearService": "town30_item"
+    },
+    {
+      "id": "folk_flute_priest",
+      "name": "笛作りの神官",
+      "location": {
+        "x": 5.8,
+        "y": 0.9
+      },
+      "nearService": "town3_charm"
     },
     {
       "id": "temple_gine",

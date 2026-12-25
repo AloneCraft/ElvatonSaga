@@ -4,12 +4,15 @@
 
 #include "EvsBenchPlan.h"
 #include "EvsGameFrameworkInternal.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformProperties.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "RHI.h"
 #include "RHIStats.h"
 #include "Serialization/JsonReader.h"
@@ -190,9 +193,9 @@ namespace EvsBenchRunInternal
 		}
 
 	private:
-		enum class EStage : uint8 { Boot, Settle, Measure, Round };
+		enum class EStage : uint8 { Boot, Settle, Measure, WriteGpu, Round };
 
-		FString LatestPath() const { return EvsBenchRun::OutputPath(FString::Printf(TEXT("bench_%s_latest.json"), *Name)); }
+		FString LatestPath() const { return EvsBenchRun::OutputPath(ResultFile(Name, EvsBenchRun::IsGpuCaptureRequested())); }
 		FString MinutePath() const { return EvsBenchRun::OutputPath(FString::Printf(TEXT("bench_%s_minutes.jsonl"), *Name)); }
 
 		bool Tick(float DeltaSec)
@@ -210,6 +213,10 @@ namespace EvsBenchRunInternal
 				if (Waited < 3.0 || !Hero())
 				{
 					return Now - RunStart < BootTimeoutSeconds ? true : Fail(TEXT("主人公が出ない"));
+				}
+				if (EvsBenchRun::StopIfScreenDiffers(LatestPath()))
+				{
+					return false;
 				}
 				CloseWindows();
 				ProtectHero();
@@ -238,10 +245,21 @@ namespace EvsBenchRunInternal
 					constexpr int32 MaxFrames = 200000;	// 60 秒に十分な余裕（1 秒 3000 コマ）
 					Recorder.Start(MaxFrames);
 					Recorder.OnFrame(Now);
+					EvsBenchRun::BeginGpuCapture();
 				}
 				return true;
 			case EStage::Measure:
 				return TickMeasure(Now);
+			case EStage::WriteGpu:
+			{
+				constexpr double WriteTimeoutSeconds = 60.0;
+				if (EvsBenchRun::IsGpuCaptureDone())
+				{
+					FPlatformMisc::RequestExitWithStatus(false, 0);
+					return false;
+				}
+				return Now - WriteStart < WriteTimeoutSeconds ? true : Fail(TEXT("GPU の記録を書き終わらない"));
+			}
 			default:
 				return TickRound(Now);
 			}
@@ -323,6 +341,7 @@ namespace EvsBenchRunInternal
 				return true;
 			}
 			Recorder.Stop();
+			EvsBenchRun::EndGpuCapture();
 			return FinishMeasure(Measured, StopReason);
 		}
 
@@ -351,6 +370,11 @@ namespace EvsBenchRunInternal
 			else if (Recorder.IsTruncated()) { WhyNot = TEXT("コマの列が長すぎて途中で切れた"); }
 			else if (Options.Scene == EScene::Walk && FarPointVisits == 0) { WhyNot = TEXT("川底まで歩けていない"); }
 			else if (Options.Scene == EScene::Town && FVector2D::Distance(HeroPos(), MeasureStartPos) > 100.0) { WhyNot = TEXT("固定の視点が動いた"); }
+			const bool bGpuCapture = EvsBenchRun::IsGpuCaptureRequested();
+			if (bGpuCapture && WhyNot.IsEmpty())
+			{
+				WhyNot = EvsBenchRun::GpuNotJudgedReason;
+			}
 			const bool bJudged = WhyNot.IsEmpty();
 			Object->SetBoolField(TEXT("judged"), bJudged);
 			Object->SetStringField(TEXT("verdict"), bJudged ? EvsPerf::VerdictName(EvsPerf::Judge(Record.TotalSummary, Criteria)) : TEXT("not_judged"));
@@ -367,12 +391,18 @@ namespace EvsBenchRunInternal
 			Object->SetNumberField(TEXT("gpuTextureBytes"), static_cast<double>(Memory.GpuTextureBytes));
 			EvsBenchRun::WriteJson(Object.ToSharedRef(), LatestPath());
 			int32 RunNumber = 0;
-			if (FParse::Value(FCommandLine::Get(), TEXT("EvsBenchRun="), RunNumber) && RunNumber > 0)
+			if (!bGpuCapture && FParse::Value(FCommandLine::Get(), TEXT("EvsBenchRun="), RunNumber) && RunNumber > 0)
 			{
 				EvsBenchRun::WriteJson(Object.ToSharedRef(), EvsBenchRun::OutputPath(FString::Printf(TEXT("bench_perf_run%d.json"), RunNumber)));
 			}
 			UE_LOG(LogEvsGame, Display, TEXT("計測：%s 平均 %.2f ms・95%% 点 %.2f ms・%s %s"), *Name, Record.TotalSummary.MeanMs, Record.TotalSummary.P95Ms,
 				*Object->GetStringField(TEXT("verdict")), *WhyNot);
+			if (bGpuCapture)
+			{
+				Stage = EStage::WriteGpu;	// 記録を書き終わってから閉じる
+				WriteStart = FPlatformTime::Seconds();
+				return true;
+			}
 			FPlatformMisc::RequestExitWithStatus(false, 0);	// 測れたら 0。合否は Tools/bench_judge.py が 2 回分で決める
 			return false;
 		}
@@ -631,6 +661,7 @@ namespace EvsBenchRunInternal
 		double RunStart = 0.0;
 		double Waited = 0.0;
 		double MeasureStart = 0.0;
+		double WriteStart = 0.0;
 		FEvsFrameTimeRecorder Recorder;
 		int32 SpawnedAllies = 0;
 		int32 SpawnedEnemies = 0;
@@ -721,6 +752,11 @@ namespace EvsBenchRunInternal
 				// 題名の間も裏の読み込みが続く。人が題名を見て選ぶまでの間として 2 秒待つ【仮】。
 				if (Now - StageStart >= 2.0)
 				{
+					if (const FString Problem = ScreenSizeProblem(EvsBenchRun::ScreenSize()); !Problem.IsEmpty())
+					{
+						BootSeconds = -1.0;	// 条件の違う値を残さない
+						return Finish(Problem);
+					}
 					Enter(EStage::NewGame);
 					PC()->StartNewFromTitle();
 				}
@@ -854,6 +890,42 @@ namespace EvsBenchRunInternal
 	};
 }
 
+bool EvsBenchRun::IsGpuCaptureRequested()
+{
+	return EvsBenchPlan::IsGpuCaptureRequested(FCommandLine::Get());
+}
+
+void EvsBenchRun::BeginGpuCapture()
+{
+	if (!IsGpuCaptureRequested())
+	{
+		return;
+	}
+	// GPU の仕事ごとの時間は、この変数を入れないと列に出ない（初めは 0）。
+	IConsoleVariable* GpuStats = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GPUCsvStatsEnabled"));
+	if (!GpuStats)
+	{
+		UE_LOG(LogEvsGame, Error, TEXT("計測：r.GPUCsvStatsEnabled が無い。GPU の内訳を取れない"));
+		return;
+	}
+	GpuStats->Set(1);
+	FCsvProfiler::Get()->BeginCapture(-1, OutputPath(FString()), TEXT("bench_gpu.csv"));
+}
+
+void EvsBenchRun::EndGpuCapture()
+{
+	if (IsGpuCaptureRequested() && FCsvProfiler::IsCapturing())
+	{
+		FCsvProfiler::Get()->EndCapture();
+	}
+}
+
+bool EvsBenchRun::IsGpuCaptureDone()
+{
+	const FCsvProfiler* Csv = FCsvProfiler::Get();
+	return !IsGpuCaptureRequested() || (!FCsvProfiler::IsCapturing() && !Csv->IsWritingFile() && !Csv->IsEndCapturePending());
+}
+
 FString EvsBenchRun::OutputPath(const FString& FileName)
 {
 	return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("CombatProto") / FileName);
@@ -869,15 +941,52 @@ void EvsBenchRun::WriteJson(const TSharedRef<FJsonObject>& Object, const FString
 	}
 }
 
-void EvsBenchRun::AddRunFields(const TSharedRef<FJsonObject>& Object, int32 SpawnedAllies, int32 SpawnedEnemies)
+FVector2D EvsBenchRun::ScreenSize()
 {
 	FVector2D Size = FVector2D::ZeroVector;
 	if (GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->GetViewportSize(Size);
 	}
+	return Size;
+}
+
+bool EvsBenchRun::StopIfScreenDiffers(const FString& LatestPath)
+{
+	const FString Problem = EvsBenchPlan::ScreenSizeProblem(ScreenSize());
+	if (Problem.IsEmpty())
+	{
+		// 測る条件は、画面の中を描く細かさ 100%（20.01.01）。エンジン任せ（0）だと、1920×1080 では粗く描いて引き伸ばす。
+		if (IConsoleVariable* Percentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+		{
+			Percentage->Set(100.f, ECVF_SetByConsole);
+		}
+		return false;
+	}
+	UE_LOG(LogEvsGame, Error, TEXT("計測をやめました：%s"), *Problem);
+	const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+	Object->SetBoolField(TEXT("judged"), false);
+	Object->SetStringField(TEXT("verdict"), TEXT("not_judged"));
+	Object->SetStringField(TEXT("whyNotJudged"), Problem);
+	AddRunFields(Object, 0, 0);
+	WriteJson(Object, LatestPath);
+	int32 RunNumber = 0;
+	if (!IsGpuCaptureRequested() && FParse::Value(FCommandLine::Get(), TEXT("EvsBenchRun="), RunNumber) && RunNumber > 0)
+	{
+		WriteJson(Object, OutputPath(FString::Printf(TEXT("bench_perf_run%d.json"), RunNumber)));	// Tools/bench_judge.py が理由を出す
+	}
+	FPlatformMisc::RequestExitWithStatus(false, 2);
+	return true;
+}
+
+void EvsBenchRun::AddRunFields(const TSharedRef<FJsonObject>& Object, int32 SpawnedAllies, int32 SpawnedEnemies)
+{
+	const FVector2D Size = ScreenSize();
 	Object->SetNumberField(TEXT("screenWidth"), Size.X);
 	Object->SetNumberField(TEXT("screenHeight"), Size.Y);
+	// 画面の中を描く細かさ（%）。0 は「エンジンに任せる」で、1920×1080 では 100% より粗くなりうる（手引き 16 の 4 節）。
+	const IConsoleVariable* Percentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+	Object->SetNumberField(TEXT("screenPercentage"), Percentage ? Percentage->GetFloat() : -1.0);
 	Object->SetNumberField(TEXT("spawnedAllies"), SpawnedAllies);
 	Object->SetNumberField(TEXT("spawnedEnemies"), SpawnedEnemies);
 }

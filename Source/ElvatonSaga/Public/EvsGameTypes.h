@@ -419,6 +419,7 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() TArray<FName> AfterItems;
 	UPROPERTY() int32 Price = 0;		// 宿：泊まる値段。ギルド：1 人を生き返らせる値段
 	UPROPERTY() TArray<int32> People;	// 雇い場・酒場：雇える人の並び（人物ID）
+	UPROPERTY() TArray<FVector2D> HireSpots;	// 雇い場：傭兵が立つ所（この施設からのずれ。m）。People の先頭から順に 1 人ずつ立つ。空なら立たない（DEC-447）
 	// 魂の保管所：この保管所がある町の ID（世界の町の ID）。空なら、保管所の位置を含む町。どちらも町でなければ、町は登録できない（DEC-214）。
 	UPROPERTY() FName Town;
 	// 真なら、Location を「始めの町の広場の中心からのずれ（m）」として置く（世界のレベルに始めの町があるとき。無ければ、ふだんどおり場面の基準から）。
@@ -453,6 +454,8 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	// location はその点からのずれ（m）。そのダンジョンが無い世界では出さない。town とは一緒に書かない。
 	UPROPERTY() FString Dungeon;
 	UPROPERTY() FString Spot;
+	// 雇い場に立つ傭兵の人物ID（DEC-447）。EvsServices::HireTalkers が入れる。JSON には書かない。0 なら傭兵ではない。
+	int32 HirePerson = 0;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。

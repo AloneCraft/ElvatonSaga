@@ -18,6 +18,14 @@ namespace EvsAudio
 		Settings.AttenuationShape = EAttenuationShape::Sphere;
 		Settings.AttenuationShapeExtents = FVector(SpatialFullCm, 0.0, 0.0);
 		Settings.FalloffDistance = SpatialSilentCm - SpatialFullCm;
+		// 響きへ送る量（ダンジョンの響き。DEC-446）。遠い音ほど、もとの音に対する響きの割合を増やす。値はエンジンの既定【仮】。
+		// 送った音は、響きが付いている間（ダンジョンの中）だけ聞こえる。
+		Settings.bEnableReverbSend = true;
+		Settings.ReverbSendMethod = EReverbSendMethod::Linear;
+		Settings.ReverbWetLevelMin = 0.3f;
+		Settings.ReverbWetLevelMax = 0.95f;
+		Settings.ReverbDistanceMin = SpatialFullCm;
+		Settings.ReverbDistanceMax = SpatialSilentCm;
 		return Settings;
 	}
 

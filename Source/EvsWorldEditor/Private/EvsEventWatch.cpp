@@ -117,6 +117,13 @@ namespace EvsEventWatchImpl
 		}
 	}
 
+	void ShowToast(const FString& Message)
+	{
+		FNotificationInfo Info(FText::FromString(Message));
+		Info.ExpireDuration = 6.f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+
 	void OnAssetRenamed(const FAssetData& Asset, const FString& OldObjectPath)
 	{
 		if (!GState.IsValid() || Asset.AssetClassPath != FTopLevelAssetPath(TEXT("/Script/LevelSequence"), TEXT("LevelSequence")))
@@ -125,6 +132,16 @@ namespace EvsEventWatchImpl
 		}
 		const FString NewObjectPath = Asset.GetObjectPathString();
 		FString Message;
+		// 章のデータにも映像の名前がある。台本を読めないときも合わせるよう、先に行う。
+		if (EvsRenameChapterCinematics(UEvsMasterDataSubsystem::GetGameDataDirectory(), OldObjectPath, NewObjectPath, Message) > 0)
+		{
+			UE_LOG(LogEvsEventWatch, Display, TEXT("%s"), *Message);
+			ShowToast(Message);
+		}
+		else if (!Message.IsEmpty())
+		{
+			UE_LOG(LogEvsEventWatch, Warning, TEXT("%s"), *Message);
+		}
 		int32 Count = 0;
 		if (const TSharedPtr<SEvsEventPanel> Panel = GState->Panel.Pin())
 		{
@@ -143,9 +160,7 @@ namespace EvsEventWatchImpl
 		UE_LOG(LogEvsEventWatch, Display, TEXT("%s"), *Message);
 		if (Count > 0)
 		{
-			FNotificationInfo Info(FText::FromString(Message));
-			Info.ExpireDuration = 6.f;
-			FSlateNotificationManager::Get().AddNotification(Info);
+			ShowToast(Message);
 		}
 	}
 }

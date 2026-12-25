@@ -35,6 +35,12 @@ bool FEvsEventCookListTest::RunTest(const FString& Parameters)
 	const EvsEventCook::FCinematicList None = EvsEventCook::MakeList(Dir, [](const FString&) { return false; });
 	TestEqual(TEXT("映像が 1 つも無ければ、入れる物は無い"), None.Packages.Num(), 0);
 	TestEqual(TEXT("映像が無いことは、誤りにしない"), None.Errors.Num(), 0);
+	// 第 1 章の映像 3 本は、台本でなく章のデータ（chapters.json。DEC-445）が指す。
+	const TArray<FString> ChapterFilms = { Root + TEXT("LS_Evs01_FerryDiscovery"), Root + TEXT("LS_Evs01_LakeReveal"), Root + TEXT("LS_Evs01_MarketMorning") };
+	for (const FString& Film : ChapterFilms)
+	{
+		TestTrue(FString::Printf(TEXT("章が指す %s は、まだ無ければ名前を残す"), *Film), None.Missing.ContainsByPredicate([&Film](const FString& Path) { return Path.StartsWith(Film + TEXT(".")); }));
+	}
 
 	// 試しの台本：上の段・もしの中・場合の中・どれでもなければの中・置き場の外・同じ映像を別の書き方で・まだ無い映像。台詞の文にも名前を書く。
 	const FString Text = TEXT(
@@ -69,7 +75,7 @@ bool FEvsEventCookListTest::RunTest(const FString& Parameters)
 
 	// 台本が 1 つも無い・GameData が無い。
 	Disk.DeleteDirectoryRecursively(*(Dir / TEXT("events")));
-	TestEqual(TEXT("台本が 1 つも無ければ、入れる物は無い"), EvsEventCook::MakeList(Dir, [](const FString&) { return true; }).Packages.Num(), 0);
+	TestTrue(TEXT("台本が 1 つも無ければ、章が指す映像だけが入る"), EvsEventCook::MakeList(Dir, [](const FString&) { return true; }).Packages == ChapterFilms);
 	const EvsEventCook::FCinematicList Nothing = EvsEventCook::MakeList(Scratch / TEXT("NotThere"), [](const FString&) { return true; });
 	TestTrue(TEXT("GameData が無ければ、入れる物は無く、誤りを残す"), Nothing.Packages.Num() == 0 && Nothing.Errors.Num() > 0);
 	IFileManager::Get().DeleteDirectory(*Scratch, false, true);

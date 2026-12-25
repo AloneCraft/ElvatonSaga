@@ -194,6 +194,16 @@ bool FEvsMouseRingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("攻める相手を指すときは、敵を拾う"), PointCanPick(EPointMode::AttackThis, EEvsTeam::Enemy));
 		TestTrue(TEXT("指していないときは、仲間も拾う"), PointCanPick(EPointMode::None, EEvsTeam::Ally));
 	}
+	// 高さ 3m のカメラから、17m 先の仲間の胴（高さ 90cm）を指す。線は仲間を通り過ぎて、5m より後ろの地面に当たる。それでも拾う。
+	{
+		const FVector Eye(0.0, 0.0, 300.0), Body(1700.0, 0.0, PickBodyCm);
+		const FVector Dir = (Body - Eye).GetSafeNormal();
+		const FVector Ground = Eye + Dir * (300.0 / -Dir.Z);
+		TestTrue(TEXT("地面に当たる所は、仲間の足元から 5m より後ろ"), Ground.X - Body.X > PickSearchCm);
+		TestTrue(TEXT("線の手前の仲間は拾う"), IsBeforeHit(Eye, Dir, Ground, Body));
+		TestFalse(TEXT("手前の壁に当たれば、その向こうの仲間は拾わない"), IsBeforeHit(Eye, Dir, Eye + Dir * 1000.0, Body));
+		TestFalse(TEXT("カメラの後ろの人は拾わない"), IsBeforeHit(Eye, Dir, Ground, FVector(-500.0, 0.0, PickBodyCm)));
+	}
 	// 行き先の散らし方：重ならず、近い順に外へ。
 	{
 		const FVector2D P(1000, 2000);

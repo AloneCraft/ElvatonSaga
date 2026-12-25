@@ -6,6 +6,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "EvsDungeonPlacement.h"
+#include "EvsEnemyPlacement.h"
 #include "EvsGameFramework.h"
 #include "EvsGameRules.h"
 #include "EvsGameSubsystems.h"
@@ -222,6 +223,38 @@ bool FEvsBosDataTest::RunTest(const FString& Parameters)
 		TArray<FString> Skipped;
 		EvsDungeonBoss::Resolve(Data.DungeonBosses, Doc.Dungeons.Dungeons, Spots, Skipped);
 		TestEqual(FString::Printf(TEXT("10 か所とも W1 に置ける：%s"), *FString::Join(Skipped, TEXT(" / "))), Spots.Num(), 10);
+	}
+	return true;
+}
+
+// ふつうの敵を置く表（world_enemy_plan.json）に、ボスを入れない（DEC-355(3)・444）。世界を置き直したとき、同じボスが野やほかのダンジョンに出ないように。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBosPlanTest, "Evs.Game.DungeonBoss.NotInEnemyPlan", BosFlags)
+bool FEvsBosPlanTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	FEvsEnemyPlacementRules Rules;
+	FString Error;
+	if (!TestTrue(TEXT("実データを読める"), BosLoad(Data)) || !TestTrue(TEXT("敵の表を読める：") + Error, EvsEnemyPlacement::ReadRules(EvsEnemyPlacement::DefaultRulesPath(), Rules, Error)))
+	{
+		return false;
+	}
+	TSet<FName> BossUnits;
+	for (const FEvsDungeonBossDef& Boss : Data.DungeonBosses.Bosses)
+	{
+		BossUnits.Add(Boss.Unit);
+		BossUnits.Append(Boss.NextUnits);
+	}
+	TestEqual(TEXT("段は 6 つ"), Rules.Tiers.Num(), 6);
+	for (const FEvsEnemyTier& Tier : Rules.Tiers)
+	{
+		TestTrue(FString::Printf(TEXT("段 %d に敵がいる"), Tier.Tier), Tier.Types.Num() > 0);
+		TArray<FString> Types = Tier.Types;
+		Types.Append(Tier.CoastTypes);
+		for (const FString& Type : Types)
+		{
+			const FEvsUnitTypeDef* Unit = Data.FindUnitType(FName(*Type));
+			TestTrue(FString::Printf(TEXT("段 %d の %s は、図鑑にいる敵で、ボスではない"), Tier.Tier, *Type), Unit && !Unit->Boss && !BossUnits.Contains(FName(*Type)));
+		}
 	}
 	return true;
 }

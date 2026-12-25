@@ -413,6 +413,10 @@ void AEvsPlayerController::StartNewFromTitle()
 				// 名前の画面は無い。主人公の名は伏せたまま、すぐ遊び始める（DEC-216）。
 				This->ApplyPlayInputMode();
 				This->Notify(TEXT("はじめから始めます"));
+				if (AEvsGameMode* GameMode = This->GetWorld()->GetAuthGameMode<AEvsGameMode>())
+				{
+					GameMode->PlayChapterOpening();	// 主人公を置き直したあと、明ける前に、始まりの映像を用意する
+				}
 			}
 		}, true);
 	}

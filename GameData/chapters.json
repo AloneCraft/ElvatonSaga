@@ -9,6 +9,7 @@
         "x": -8,
         "y": -30
       },
+      "openingCinematic": "LS_Evs01_MarketMorning",
       "steps": [
         {
           "goal": "魚屋と話す",
@@ -48,6 +49,7 @@
             "y": -32
           },
           "radiusM": 8,
+          "cinematic": "LS_Evs01_FerryDiscovery",
           "scene": [
             {
               "who": "",
@@ -95,6 +97,7 @@
           },
           "world": true,
           "radiusM": 14,
+          "cinematic": "LS_Evs01_LakeReveal",
           "scene": [
             {
               "who": "",

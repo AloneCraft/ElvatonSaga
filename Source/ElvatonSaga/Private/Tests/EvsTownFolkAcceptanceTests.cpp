@@ -1,4 +1,4 @@
-// 町に立つ人（創作人物 8 名・ローランの町長・予言者ルイーダ・ゾラの 4 人・イシュの避難民の母・オケアノスの住民・バルシーザとクコ。DEC-283・355・359・363・410・411・432）と、サイナスの王のお触れの受入の試験。画面なし・ワールドなし。
+// 町に立つ人（創作人物 8 名・ローランの町長・予言者ルイーダ・ゾラの 4 人・イシュの避難民の母・オケアノスの住民・バルシーザとクコ・グラ・笛作りの神官・雇い場の傭兵。DEC-283・355・358・359・363・410・411・432・444・447）と、サイナスの王のお触れの受入の試験。画面なし・ワールドなし。
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Tfk の頭を付ける。
 #include "Misc/AutomationTest.h"
 
@@ -111,6 +111,7 @@ namespace
 		FName Chapter = TEXT("ch01");
 		int32 Step = 0;	// 0 が手順 1
 		int32 Today = 0;	// うわさが町へ伝わる日を数える（DEC-433）
+		int32 Given = 0;	// もらった品の延べの数
 
 		// MaxLines は、その数の台詞が出たところで窓を閉じる（途中でやめる）。
 		TArray<FString> Talk(FName Who, FName By = TEXT("talk"), int32 MaxLines = MAX_int32)
@@ -137,7 +138,7 @@ namespace
 			};
 			C.ClearFlag = [this](FName F) { Flags.Remove(F); };
 			C.HasItem = [this](FName Item) { return Items.Contains(Item); };
-			C.AddItem = [this](FName Item, int32) { Items.Add(Item); };
+			C.AddItem = [this](FName Item, int32 Count) { Items.Add(Item); Given += Count; };
 			C.RemoveItem = [this](FName Item, int32) { Items.Remove(Item); };
 			C.AtChapter = [this](FName Ch, int32 Number) { return EvsChapter::AtLeast(Data->Chapters, Chapter, Step, Ch, Number); };
 			EvsEvent::FRunner Runner;
@@ -168,6 +169,87 @@ namespace
 			Step = StepNumber - 1;
 		}
 	};
+
+	// 立ち位置：いまの世界のその町で、建物・街路・施設・町の人・雇い場の傭兵と重ならない。
+	void TfkCheckPlace(FAutomationTestBase& Test, const FEvsMasterData& Data, const TCHAR* TownName, const TArray<FName>& People, double PeopleGapM)
+	{
+		FEvsWorldDoc Doc;
+		TArray<FString> Errors;
+		if (!Test.TestTrue(TEXT("世界 W1 を読める"), EvsWorldDocIO::Load(FPaths::ProjectDir() / TEXT("WorldData/W1"), Doc, Errors)))
+		{
+			return;
+		}
+		const FEvsTownDef* Town = Doc.Towns.FindByPredicate([TownName](const FEvsTownDef& T) { return T.Name == TownName; });
+		if (!Test.TestNotNull(FString::Printf(TEXT("%s がある"), TownName), Town))
+		{
+			return;
+		}
+		EvsTownData::FTownRef Ref;
+		Ref.Id = FName(*Town->Id);
+		Ref.Name = Town->Name;
+		for (const FEvsBuildingDef& Building : Town->Buildings)
+		{
+			if (Building.Type == EEvsBuildingType::Inn)
+			{
+				// 宿の扉の外（正面へ、奥行の半分と 1.5m）。世界のレベルに置くときと同じ。
+				const double Yaw = FMath::DegreesToRadians(Building.LocalYawDeg);
+				Ref.InnDoorsM.Add(Building.LocalPos + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (EvsWorldDocOps::BuildingSizeM(Building.Type).Y * 0.5 + 1.5));
+			}
+		}
+		const TArray<FEvsServiceDef> Services = EvsTownData::Build(Data.Towns, { Ref }, NAME_None, {}).Services;
+		TArray<FEvsTalkerDef> Everyone = Data.Scenario.Talkers;
+		Everyone.Append(EvsServices::HireTalkers(Services, Data.People));
+		auto PlaceOf = [&](const FEvsTalkerDef& Talker, FVector2D& OutM)
+		{
+			if (Talker.Town == Town->Id)
+			{
+				OutM = FVector2D(Talker.Location);
+				return true;
+			}
+			const FEvsServiceDef* Near = Services.FindByPredicate([&Talker](const FEvsServiceDef& S) { return S.Id == Talker.NearService; });
+			OutM = Near ? FVector2D(Near->Location) + FVector2D(Talker.Location) : FVector2D::ZeroVector;
+			return Near != nullptr;
+		};
+		for (const FName Who : People)
+		{
+			const FEvsTalkerDef* Talker = Everyone.FindByPredicate([Who](const FEvsTalkerDef& T) { return T.Id == Who; });
+			FVector2D At;
+			if (!Talker || !Test.TestTrue(TEXT("立ち位置が決まる"), PlaceOf(*Talker, At)))
+			{
+				continue;
+			}
+			for (const FEvsBuildingDef& Building : Town->Buildings)
+			{
+				const FVector2D Local = (At - Building.LocalPos).GetRotated(-Building.LocalYawDeg);
+				const FVector Size = EvsWorldDocOps::BuildingSizeM(Building.Type);	// （幅, 奥行, 高さ）。正面は奥行の向き
+				const double Gap = FVector2D(FMath::Max(0.0, FMath::Abs(Local.X) - Size.Y * 0.5), FMath::Max(0.0, FMath::Abs(Local.Y) - Size.X * 0.5)).Size();
+				Test.TestTrue(FString::Printf(TEXT("%s は建物 %s から 1.5m 以上（%.1fm）"), *Talker->Name, *Building.Id, Gap), Gap >= 1.5);
+			}
+			for (const FEvsStreetDef& Street : Town->Streets)
+			{
+				for (int32 Index = 1; Index < Street.Points.Num(); ++Index)
+				{
+					const FVector2D A = Street.Points[Index - 1];
+					const FVector2D Along = Street.Points[Index] - A;
+					const double Share = Along.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(At - A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
+					Test.TestTrue(FString::Printf(TEXT("%s は街路 %s の外"), *Talker->Name, *Street.Id), FVector2D::Distance(At, A + Along * Share) > Street.WidthM * 0.5);
+				}
+			}
+			for (const FEvsServiceDef& Service : Services)
+			{
+				// 話せる範囲は 3m。施設の前（2.5m まで）に立ったとき、この人が先に選ばれないだけ離す。
+				Test.TestTrue(FString::Printf(TEXT("%s は %s から 5.5m 以上"), *Talker->Name, *Service.Name), FVector2D::Distance(At, FVector2D(Service.Location)) >= 5.5);
+			}
+			for (const FEvsTalkerDef& Other : Everyone)
+			{
+				FVector2D OtherAt;
+				if (Other.Id != Who && PlaceOf(Other, OtherAt))
+				{
+					Test.TestTrue(FString::Printf(TEXT("%s と %s は %.1fm 以上離れている"), *Talker->Name, *Other.Name, PeopleGapM), FVector2D::Distance(At, OtherAt) >= PeopleGapM);
+				}
+			}
+		}
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTfkQuietFlagTest, "Evs.Game.TownFolk.QuietFlag", TfkFlags)
@@ -534,81 +616,122 @@ bool FEvsTfkSagesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("バルシーザは、がんやくの作り方を話す"), Making.Contains(TEXT("がんやく")) && Making.Contains(TEXT("カバズーカ")) && Making.Contains(TEXT("アダン")) && Making.Contains(TEXT("ギネ")));
 	const FString Training = FString::Join(Game.Talk(Daughter), TEXT(""));
 	TestTrue(TEXT("クコは、79 回の朝日と、クコの水が高いわけを話す"), Training.Contains(TEXT("七十九回")) && Training.Contains(TEXT("クコの水")) && Training.Contains(TEXT("高い")));
+	TfkCheckPlace(*this, Data, TEXT("サイナス城下"), { Father, Daughter }, 2.0);
+	return true;
+}
 
-	// 立ち位置：いまの世界のサイナス城下で、建物・街路・施設・町の人と重ならない。
-	FEvsWorldDoc Doc;
-	TArray<FString> Errors;
-	if (!TestTrue(TEXT("世界 W1 を読める"), EvsWorldDocIO::Load(FPaths::ProjectDir() / TEXT("WorldData/W1"), Doc, Errors)))
+// 瞑想センター（ヘスカ）のグラ（DEC-358(5)・444）：話すと、ゆうしゃのしるしを 1 回だけくれる。それで、ルイーダの予言とゾラの手掛かりが聞ける。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTfkGuraTest, "Evs.Game.TownFolk.Gura", TfkFlags)
+bool FEvsTfkGuraTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!TfkLoad(*this, Data))
 	{
 		return false;
 	}
-	const FEvsTownDef* Town = Doc.Towns.FindByPredicate([](const FEvsTownDef& T) { return T.Name == TEXT("サイナス城下"); });
-	if (!TestNotNull(TEXT("サイナス城下がある"), Town))
+	const FName Gura(TEXT("folk_gura"));
+	const FName Louida(TEXT("folk_louida"));
+	const FName Sign(TEXT("key_yuusha_no_shirushi"));
+	const FName Zora[] = { TEXT("folk_zora_1"), TEXT("folk_zora_2"), TEXT("folk_zora_3"), TEXT("folk_zora_4") };
+	TestEqual(TEXT("グラは 1 人"), Data.Scenario.Talkers.FilterByPredicate([Gura](const FEvsTalkerDef& T) { return T.Id == Gura; }).Num(), 1);
+	const FEvsTalkerDef* Def = TfkFind(Data, Gura);
+	if (!TestNotNull(TEXT("グラがいる"), Def))
 	{
 		return false;
 	}
-	EvsTownData::FTownRef Ref;
-	Ref.Id = FName(*Town->Id);
-	Ref.Name = Town->Name;
-	for (const FEvsBuildingDef& Building : Town->Buildings)
+	TestEqual(TEXT("名前"), Def->Name, FString(TEXT("グラ")));
+	TestEqual(TEXT("ヘスカ（札 54）に立つ"), TfkTownTag(Data, TfkServices(Data), *Def), 54);
+
+	FTfkGame Game;
+	Game.Data = &Data;
+	TestTrue(TEXT("はじめからいる"), Game.Present(Gura));
+	const TArray<FString> Refuse = Game.Talk(Louida);
+	TArray<TArray<FString>> Plain;
+	for (const FName Who : Zora)
 	{
-		if (Building.Type == EEvsBuildingType::Inn)
-		{
-			// 宿の扉の外（正面へ、奥行の半分と 1.5m）。世界のレベルに置くときと同じ。
-			const double Yaw = FMath::DegreesToRadians(Building.LocalYawDeg);
-			Ref.InnDoorsM.Add(Building.LocalPos + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (EvsWorldDocOps::BuildingSizeM(Building.Type).Y * 0.5 + 1.5));
-		}
+		Plain.Add(Game.Talk(Who));
 	}
-	const TArray<FEvsServiceDef> Services = EvsTownData::Build(Data.Towns, { Ref }, NAME_None, {}).Services;
-	auto PlaceOf = [&](const FEvsTalkerDef& Talker, FVector2D& OutM)
+
+	Game.Talk(Gura, TEXT("talk"), 1);
+	TestTrue(TEXT("途中でやめると、もらえない"), Game.Items.Num() == 0);
+	const TArray<FString> First = Game.Talk(Gura);
+	TestTrue(TEXT("最後まで聞くと、しるしだけを 1 つもらう"), First.Num() >= 2 && Game.Items.Num() == 1 && Game.Items.Contains(Sign) && Game.Given == 1);
+	TestTrue(TEXT("もらった文と、見せる相手が出る"), First.Last().Contains(TEXT("ゆうしゃのしるし")) && FString::Join(First, TEXT("")).Contains(TEXT("ルイーダ")));
+	const TArray<FString> After = Game.Talk(Gura);
+	TestTrue(TEXT("二度目からは、見せる相手を短く言うだけ"), After.Num() == 1 && After != First && After[0].Contains(TEXT("ルイーダ")));
+	TestTrue(TEXT("何度話しても、ぶつかっても同じで、もう増えない"), Game.Talk(Gura) == After && Game.Talk(Gura, TEXT("bump")) == After && Game.Given == 1);
+
+	const TArray<FString> Told = Game.Talk(Louida);
+	TestTrue(TEXT("そのしるしで、ルイーダが予言する"), Told != Refuse && Told.Num() == 1 && Told[0].Contains(TEXT("ゾラの町へ行き、話を聞け")));
+	for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(Zora)); ++Index)
 	{
-		if (Talker.Town == Town->Id)
-		{
-			OutM = FVector2D(Talker.Location);
-			return true;
-		}
-		const FEvsServiceDef* Near = Services.FindByPredicate([&Talker](const FEvsServiceDef& S) { return S.Id == Talker.NearService; });
-		OutM = Near ? FVector2D(Near->Location) + FVector2D(Talker.Location) : FVector2D::ZeroVector;
-		return Near != nullptr;
-	};
-	for (const FName Who : { Father, Daughter })
+		const TArray<FString> Clue = Game.Talk(Zora[Index]);
+		TestTrue(FString::Printf(TEXT("%s は、ふつうの話でなく手掛かりを話す"), *Zora[Index].ToString()), Clue.Num() == 1 && Clue != Plain[Index]);
+	}
+	TestTrue(TEXT("予言のあとも、しるしは残り、グラは同じ一言"), Game.Items.Contains(Sign) && Game.Talk(Gura) == After);
+
+	TfkCheckPlace(*this, Data, TEXT("ヘスカ"), { Gura }, 5.5);
+	return true;
+}
+
+// ラムルーンの神殿の脇の、笛作りの神官（DEC-447(6)）：語るだけで、品も印も値引きも無い。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTfkFlutePriestTest, "Evs.Game.TownFolk.FlutePriest", TfkFlags)
+bool FEvsTfkFlutePriestTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!TfkLoad(*this, Data))
 	{
-		const FEvsTalkerDef* Talker = TfkFind(Data, Who);
-		FVector2D At;
-		if (!Talker || !TestTrue(TEXT("立ち位置が決まる"), PlaceOf(*Talker, At)))
+		return false;
+	}
+	const FName Priest(TEXT("folk_flute_priest"));
+	TestEqual(TEXT("笛作りの神官は 1 人"), Data.Scenario.Talkers.FilterByPredicate([Priest](const FEvsTalkerDef& T) { return T.Id == Priest; }).Num(), 1);
+	const FEvsTalkerDef* Def = TfkFind(Data, Priest);
+	if (!TestNotNull(TEXT("笛作りの神官がいる"), Def))
+	{
+		return false;
+	}
+	const TArray<FEvsServiceDef> Services = TfkServices(Data);
+	const FEvsServiceDef* Near = Services.FindByPredicate([Def](const FEvsServiceDef& S) { return S.Id == Def->NearService; });
+	TestTrue(TEXT("神殿の神官の施設のそばに立つ"), Near && Near->Kind == EEvsServiceKind::CharmPriest);
+	const int32 Tag = TfkTownTag(Data, Services, *Def);
+	const FEvsTownFacilityDef* Town = Data.Towns.Towns.FindByPredicate([Tag](const FEvsTownFacilityDef& T) { return T.Tag == Tag; });
+	TestTrue(TEXT("その町の道具屋は、かぜの笛を売っている"), Town && Town->ItemShop.Contains(TEXT("tool_kaze_no_fue")));
+
+	FTfkGame Game;
+	Game.Data = &Data;
+	TestTrue(TEXT("はじめからいる"), Game.Present(Priest));
+	const TArray<FString> Lines = Game.Talk(Priest);
+	const FString Whole = FString::Join(Lines, TEXT(""));
+	TestTrue(TEXT("化石から笛を作る話をする"), Lines.Num() >= 2 && Whole.Contains(TEXT("化石")) && Whole.Contains(TEXT("かぜの笛")));
+	TestTrue(TEXT("何度話しても、ぶつかっても同じ"), Game.Talk(Priest) == Lines && Game.Talk(Priest, TEXT("bump")) == Lines);
+	TestTrue(TEXT("印も品も増えない"), Game.Flags.Num() == 0 && Game.Items.Num() == 0);
+	TestFalse(TEXT("依頼人でも、話す目標でもない"), Data.Quests.ContainsByPredicate([Priest](const FEvsQuestDef& Q) { return Q.Giver == Priest || Q.TargetTalker == Priest; }));
+	TfkCheckPlace(*this, Data, TEXT("ラムルーン"), { Priest }, 5.5);
+	return true;
+}
+
+// 雇い場のそばに立つ傭兵の立ち位置（DEC-447）。雇い場や店の前に立ったとき、傭兵が先に選ばれないだけ離れている。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTfkMercenaryPlaceTest, "Evs.Game.TownFolk.MercenaryPlace", TfkFlags)
+bool FEvsTfkMercenaryPlaceTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!TfkLoad(*this, Data))
+	{
+		return false;
+	}
+	const TArray<FEvsTalkerDef> Standing = EvsServices::HireTalkers(TfkServices(Data), Data.People);
+	for (const TPair<const TCHAR*, const TCHAR*>& Hall : { TPair<const TCHAR*, const TCHAR*>(TEXT("サイナス城下"), TEXT("town30_recruit")), TPair<const TCHAR*, const TCHAR*>(TEXT("シバイ"), TEXT("town20_recruit")), TPair<const TCHAR*, const TCHAR*>(TEXT("ラムルーン"), TEXT("town3_recruit")) })
+	{
+		TArray<FName> Here;
+		for (const FEvsTalkerDef& Talker : Standing)
 		{
-			continue;
-		}
-		for (const FEvsBuildingDef& Building : Town->Buildings)
-		{
-			const FVector2D Local = (At - Building.LocalPos).GetRotated(-Building.LocalYawDeg);
-			const FVector Size = EvsWorldDocOps::BuildingSizeM(Building.Type);	// （幅, 奥行, 高さ）。正面は奥行の向き
-			const double Gap = FVector2D(FMath::Max(0.0, FMath::Abs(Local.X) - Size.Y * 0.5), FMath::Max(0.0, FMath::Abs(Local.Y) - Size.X * 0.5)).Size();
-			TestTrue(FString::Printf(TEXT("%s は建物 %s から 1.5m 以上（%.1fm）"), *Talker->Name, *Building.Id, Gap), Gap >= 1.5);
-		}
-		for (const FEvsStreetDef& Street : Town->Streets)
-		{
-			for (int32 Index = 1; Index < Street.Points.Num(); ++Index)
+			if (Talker.NearService == FName(Hall.Value))
 			{
-				const FVector2D A = Street.Points[Index - 1];
-				const FVector2D Along = Street.Points[Index] - A;
-				const double Share = Along.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(At - A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
-				TestTrue(FString::Printf(TEXT("%s は街路 %s の外"), *Talker->Name, *Street.Id), FVector2D::Distance(At, A + Along * Share) > Street.WidthM * 0.5);
+				Here.Add(Talker.Id);
 			}
 		}
-		for (const FEvsServiceDef& Service : Services)
-		{
-			// 話せる範囲は 3m。施設の前（2.5m まで）に立ったとき、この 2 人が先に選ばれないだけ離す。
-			TestTrue(FString::Printf(TEXT("%s は %s から 5.5m 以上"), *Talker->Name, *Service.Name), FVector2D::Distance(At, FVector2D(Service.Location)) >= 5.5);
-		}
-		for (const FEvsTalkerDef& Other : Data.Scenario.Talkers)
-		{
-			FVector2D OtherAt;
-			if (Other.Id != Who && PlaceOf(Other, OtherAt))
-			{
-				TestTrue(FString::Printf(TEXT("%s と %s は 2m 以上離れている"), *Talker->Name, *Other.Name), FVector2D::Distance(At, OtherAt) >= 2.0);
-			}
-		}
+		TestTrue(FString::Printf(TEXT("%s の雇い場に傭兵が立つ"), Hall.Key), Here.Num() > 0);
+		TfkCheckPlace(*this, Data, Hall.Key, Here, 2.0);
 	}
 	return true;
 }

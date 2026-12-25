@@ -904,9 +904,9 @@ int32 SEvsHudWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGe
 			const FString Hint = bGo ? TEXT("行き先") : MarkerEnemy != 0 ? TEXT("この敵") : TEXT("攻める敵");
 			DrawLabel(Hint, At + FVector2D(0.f, 44.f) * Scale, HudFont(13), FLinearColor(0.f, 0.f, 0.f, 0.7f), FLinearColor(1.f, 0.95f, 0.7f, 1.f), Top + 1);
 		}
-		FVector Feet;
-		if (MarkerEnemy != 0 && World->GetSubsystem<UEvsUnitSubsystem>() && World->GetSubsystem<UEvsUnitSubsystem>()->GetUnitLocation(MarkerEnemy, Feet)
-			&& Controller->ProjectWorldLocationToScreen(Feet + FVector(0.0, 0.0, 240.0), At, true))
+		FVector MarkAt;
+		if (MarkerEnemy != 0 && World->GetSubsystem<UEvsUnitSubsystem>() && AEvsHUD::GetTargetMarkLocation(*World->GetSubsystem<UEvsUnitSubsystem>(), MarkerEnemy, MarkAt)
+			&& Controller->ProjectWorldLocationToScreen(MarkAt, At, true))
 		{
 			DrawLabel(TEXT("◎"), At, HudFont(16), FLinearColor(0.f, 0.f, 0.f, 0.f), FLinearColor(1.f, 0.35f, 0.3f, 1.f), Top + 1);
 		}

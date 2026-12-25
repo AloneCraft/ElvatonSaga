@@ -38,7 +38,8 @@ def output_dir(exe):
 def command(exe, number, now):
     """起動の引数。number が 0 なら番号なし（初回だけの回）。"""
     args = [exe] if exe else [EDITOR, os.path.join(PROJECT, 'ElvatonSaga.uproject'), '-game']
-    args += ['-RenderOffscreen', '-ResX=1920', '-ResY=1080', '-unattended', '-nosplash', '-nosound', '-EvsBenchWait',
+    # -ForceRes が無いと、エンジンが 888×500 まで縮める。大きさが違えば、ゲームは測らずに終わる。
+    args += ['-RenderOffscreen', '-ResX=1920', '-ResY=1080', '-ForceRes', '-unattended', '-nosplash', '-nosound', '-EvsBenchWait',
              '-EvsBenchWaitFrom=%.3f' % now]
     if number:
         args.append('-EvsBenchRun=%d' % number)

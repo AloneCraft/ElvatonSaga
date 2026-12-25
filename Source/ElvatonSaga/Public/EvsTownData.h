@@ -35,6 +35,7 @@ struct ELVATONSAGA_API FEvsTownFacilityDef
 	UPROPERTY() FEvsStockAfterDef WeaponShopAfter;	// 武器屋に、あとから並ぶ品（DEC-397(4)）。無ければ空
 	UPROPERTY() TArray<FName> GuildShop;	// マジックギルドの売店の品（スレトのつめ・巻物）
 	UPROPERTY() TArray<int32> Recruits;		// 雇い場で雇える人（人物ID）
+	UPROPERTY() TArray<FVector2D> RecruitSpots;	// 雇い場のそばに傭兵が立つ所（雇い場からのずれ。m）。Recruits の先頭から順に立つ（DEC-447）
 	UPROPERTY() FString TavernName;			// 酒場の名前
 	UPROPERTY() TArray<int32> TavernRecruits;	// 酒場で雇える人（人物ID。雇い場の人とは重ねない）
 };

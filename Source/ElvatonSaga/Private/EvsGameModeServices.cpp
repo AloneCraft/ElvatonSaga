@@ -140,11 +140,40 @@ void AEvsGameMode::DescribeTavernHire(FString& OutHeader, TArray<FString>& OutRo
 	}
 }
 
+bool AEvsGameMode::OpenHireWindow(const FEvsServiceDef& Def, int32 PersonId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
+	const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+	if (!Master || !Flow || bFlying || (Battle && Battle->IsInBattle()) || !Flow->OpenTavernHire(EvsGrowth::HireRanks(Master->Get().Growth).Num()))
+	{
+		OutMessage = Def.Name + TEXT("：いまは使えません");
+		return false;
+	}
+	TavernService = Def.Id;
+	TavernPerson = PersonId;
+	OutMessage.Reset();
+	return true;
+}
+
+bool AEvsGameMode::TalkToHire(FName ServiceId, int32 PersonId, FString& OutMessage)
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([ServiceId](const FEvsServiceDef& S) { return S.Id == ServiceId; }) : nullptr;
+	if (!Def || !Party || !Def->People.Contains(PersonId) || EvsParty::Find(Party->GetRoster(), PersonId))
+	{
+		OutMessage = TEXT("いまは話せません");
+		return false;
+	}
+	return OpenHireWindow(*Def, PersonId, OutMessage);
+}
+
 bool AEvsGameMode::ConfirmTavernHire(FString& OutMessage)
 {
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
 	UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([this](const FEvsServiceDef& S) { return S.Id == TavernService && S.Kind == EEvsServiceKind::TavernHire; }) : nullptr;
+	const FEvsServiceDef* Def = Master ? Master->Get().Scenario.Services.FindByPredicate([this](const FEvsServiceDef& S) { return S.Id == TavernService && (S.Kind == EEvsServiceKind::TavernHire || S.Kind == EEvsServiceKind::Recruiter); }) : nullptr;
 	const TArray<int32> Ranks = Master ? EvsGrowth::HireRanks(Master->Get().Growth) : TArray<int32>();
 	if (!Flow || !Def || !Def->People.Contains(TavernPerson) || !Ranks.IsValidIndex(Flow->GetState().GuildCursor))
 	{
@@ -361,28 +390,13 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 	case EEvsServiceKind::TavernHire:
 	{
 		// 雇う前に台詞と値段を見せるため、雇い場と違って窓で段を選ぶ（DEC-415）。
-		UEvsScreenFlowSubsystem* Flow = GetWorld()->GetSubsystem<UEvsScreenFlowSubsystem>();
-		const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
-		if (!Flow || bFlying || (Battle && Battle->IsInBattle()))
-		{
-			OutMessage = Def->Name + TEXT("：いまは使えません");
-			return false;
-		}
 		const int32 PersonId = FindHirable(*Def, Master->Get().People, Party->GetRoster());
 		if (PersonId == 0)
 		{
 			OutMessage = Def->Name + TEXT("：いま雇える人はいません");
 			return false;
 		}
-		if (!Flow->OpenTavernHire(EvsGrowth::HireRanks(Master->Get().Growth).Num()))
-		{
-			OutMessage = Def->Name + TEXT("：いまは使えません");
-			return false;
-		}
-		TavernService = Def->Id;
-		TavernPerson = PersonId;
-		OutMessage.Reset();
-		return true;
+		return OpenHireWindow(*Def, PersonId, OutMessage);
 	}
 	default:
 		OutMessage = TEXT("いまは使えません");

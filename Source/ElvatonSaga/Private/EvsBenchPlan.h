@@ -35,12 +35,22 @@ namespace EvsBenchPlan
 	FOptions ParseOptions(const TCHAR* CommandLine);
 	// -EvsBenchWait：待ち時間（起動・はじめから・読み込み）を測る起動か。
 	bool IsWaitRequested(const TCHAR* CommandLine);
+	// -EvsBench と -EvsBenchGpu：測る区間の GPU の時間と内訳を、エンジンの CSV の記録で取る起動か。記録そのものが重いので、合否は付けない。
+	bool IsGpuCaptureRequested(const TCHAR* CommandLine);
 	// 利用者の記録と設定に触らないよう、計測用の枠（bench_）を使う起動か。
 	bool UsesOwnSlots(const TCHAR* CommandLine);
 	// 結果の名前（walk・town・battle_300・round）。
 	FString SceneName(const FOptions& Options);
+	// 結果を書くファイルの名前。GPU の内訳を取る起動は別の名前にし、合否の付く結果を上書きしない。
+	FString ResultFile(const FString& Name, bool bGpuCapture);
 
 	// ---------------- 場面の計測 ----------------
+
+	// 目標を決めた画面の大きさ（20.01.01・DEC-259）。違う大きさで測った値には、合否を付けない。
+	inline constexpr int32 ScreenWidth = 1920;
+	inline constexpr int32 ScreenHeight = 1080;
+	// 描いている大きさが条件を満たさないとき、その理由。満たせば空。
+	FString ScreenSizeProblem(const FVector2D& Size);
 
 	inline constexpr double SettleSeconds = 5.0;	// 場面を作ってから、測り始めるまで（20.01.01【仮】）
 	inline constexpr double MeasureSeconds = 60.0;	// 測る長さ（20.01.01【仮】）

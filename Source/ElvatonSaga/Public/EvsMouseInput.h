@@ -26,6 +26,7 @@ namespace EvsMouseInput
 	ELVATONSAGA_API double PickScreenPxFor(double ViewWidthPx);
 	constexpr double PickBodyCm = 90.0;
 	// 拾う人物を探す、地面に当たった点からの範囲（cm）と、矢印から地面を探す長さ（cm）。
+	// 矢印の線が体を通り過ぎて遠くの地面に当たることがあるので、この範囲の外でも、線の手前にいる人は拾う（IsBeforeHit）。
 	constexpr double PickSearchCm = 500.0;
 	constexpr double PickRangeCm = 100000.0;
 	// 右ドラッグで動かした画面の 1 点あたりのカメラの回り（設定の「カメラの速さ」がさらに掛かる）。前のマウスの視点と同じくらいの速さ。【仮】
@@ -162,6 +163,12 @@ namespace EvsMouseInput
 	inline EPointMode PointModeFor(ERingItem Item) { return Item == ERingItem::GoHere ? EPointMode::GoHere : Item == ERingItem::AttackThis ? EPointMode::AttackThis : EPointMode::None; }
 	// 指したものが、いまの指し方に合うか（行き先は地面、攻める相手は敵）。
 	inline bool PointAccepts(EPointMode Mode, EPick Pick) { return (Mode == EPointMode::GoHere && Pick == EPick::Ground) || (Mode == EPointMode::AttackThis && Pick == EPick::Enemy); }
+	// 体の点が、矢印の線の始まり（カメラ）と、線が当たった所の間にあるか。壁の向こうの人を拾わないために見る。
+	inline bool IsBeforeHit(const FVector& Origin, const FVector& Direction, const FVector& HitPoint, const FVector& Body)
+	{
+		const double Along = FVector::DotProduct(Body - Origin, Direction);
+		return Along > 0.0 && Along <= FVector::DotProduct(HitPoint - Origin, Direction);
+	}
 	// その指し方で拾ってよい人物の側か。敵を指すときは、敵を囲む仲間を拾わない。
 	inline bool PointCanPick(EPointMode Mode, EEvsTeam Team) { return Mode != EPointMode::AttackThis || Team == EEvsTeam::Enemy; }
 	// 何人もに行き先を指したときの、Index 番目の人の行き先。0 番は指した点、あとは周りの輪へ順に（重ならない）。

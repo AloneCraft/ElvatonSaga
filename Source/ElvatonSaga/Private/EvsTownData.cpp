@@ -1,4 +1,5 @@
 #include "EvsTownData.h"
+#include "EvsGameRules.h"
 
 namespace
 {
@@ -184,6 +185,10 @@ bool EvsTownData::Validate(const FEvsTownFile& File, const TArray<FEvsItemDef>& 
 		{
 			OutErrors.Add(FString::Printf(TEXT("町「%s」は、雇い場と recruits（雇える人）のどちらか片方しかありません"), *Town.Name));
 		}
+		if (Town.RecruitSpots.Num() > FMath::Min(Town.Recruits.Num(), EvsServices::MaxHireStand))
+		{
+			OutErrors.Add(FString::Printf(TEXT("町「%s」の recruitSpots（傭兵が立つ所）%d か所が、雇える人の数か、上限の %d より多いです"), *Town.Name, Town.RecruitSpots.Num(), EvsServices::MaxHireStand));
+		}
 		const bool bTavern = Seen.Contains(TEXT("Tavern"));
 		if (!bTavern && (!Town.TavernName.IsEmpty() || Town.TavernRecruits.Num() > 0))
 		{
@@ -291,6 +296,7 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 		{
 			FEvsServiceDef Recruit = MakeService(Town.Tag, TEXT("recruit"), FString::Printf(TEXT("%sの雇い場"), *Shown), EEvsServiceKind::Recruiter, World.Id);
 			Recruit.People = Town.Recruits;
+			Recruit.HireSpots = Town.RecruitSpots;
 			Made.Add(Recruit);
 		}
 		if (Has(TEXT("Spring")))

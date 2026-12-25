@@ -422,6 +422,33 @@ bool EvsServices::ValidateStock(const TArray<FEvsServiceDef>& Services, const TA
 	return OutErrors.Num() == Before;
 }
 
+TArray<FEvsTalkerDef> EvsServices::HireTalkers(const TArray<FEvsServiceDef>& Services, const TArray<FEvsPersonDef>& People)
+{
+	TArray<FEvsTalkerDef> Out;
+	for (const FEvsServiceDef& Service : Services)
+	{
+		const int32 Count = Service.Kind == EEvsServiceKind::Recruiter ? FMath::Min3(Service.HireSpots.Num(), Service.People.Num(), MaxHireStand) : 0;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const int32 PersonId = Service.People[Index];
+			const FEvsPersonDef* Person = People.FindByPredicate([PersonId](const FEvsPersonDef& P) { return P.PersonId == PersonId; });
+			if (!Person)
+			{
+				continue;
+			}
+			const FVector2D Spot = Service.HireSpots[Index];
+			FEvsTalkerDef& Talker = Out.AddDefaulted_GetRef();
+			Talker.Id = FName(*FString::Printf(TEXT("hire_%d"), PersonId));
+			Talker.Name = Person->Name;
+			Talker.NearService = Service.Id;
+			Talker.Location = Spot;
+			Talker.YawDeg = static_cast<float>(FMath::RadiansToDegrees(FMath::Atan2(-Spot.Y, -Spot.X)));
+			Talker.HirePerson = PersonId;
+		}
+	}
+	return Out;
+}
+
 EvsGrowth::FExpResult EvsGrowth::AwardExp(FEvsPartyRoster& Roster, int32 Exp, int32 KillerPersonId, const FEvsGrowthTable& Table)
 {
 	FExpResult Result;

@@ -450,7 +450,7 @@ namespace
 				}
 				if (U && bClear)
 				{
-					U->SpatialHash.ForEachInRadius(At, 1000.0, [&](const FEvsSpatialEntry& Entry, double)
+					U->SpatialHash.ForEachInRadius(At, 3000.0, [&](const FEvsSpatialEntry& Entry, double)
 					{
 						FVector2D Body;
 						if (bClear && C->ProjectWorldLocationToScreen(Entry.Location + FVector(0.0, 0.0, EvsMouseInput::PickBodyCm), Body, false)
@@ -2423,7 +2423,10 @@ namespace
 				if (MouseStepFrame == 10)
 				{
 					MouseRingWasOpen = EvsController() && EvsController()->GetRingCenter(MouseRingCenterSeen);
-					Tap(EKeys::RightMouseButton);
+					if (MouseRingWasOpen)	// 輪が無いのに押すとメニューが開いて止まり、あとの段も巻き添えで落ちる
+					{
+						Tap(EKeys::RightMouseButton);
+					}
 				}
 				return MouseStepFrame >= 16;
 			},

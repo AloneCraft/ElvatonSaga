@@ -710,6 +710,10 @@ namespace EvsServices
 	ELVATONSAGA_API TArray<TPair<int32, FString>> PayUpkeep(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32& OutPaid);
 	// 傭兵に暇を出す（DEC-347(16)・371(3)）：持たせていた装備を持ち物へ戻し、名簿から外す。返金は無い。できなければ何も変えずに理由を返す。
 	ELVATONSAGA_API bool Dismiss(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, const TArray<FEvsItemDef>& Items, int32 PersonId, FString& OutError);
+	// 1 つの雇い場のそばに立たせる傭兵の数の上限【仮】（重さと場所のため。DEC-447）。
+	constexpr int32 MaxHireStand = 6;
+	// 雇い場のそばに立つ傭兵（DEC-447）：立つ所のある雇い場ごとに、雇える人の先頭から順に 1 人ずつ。雇い場の方を向く。酒場の人は入らない。
+	ELVATONSAGA_API TArray<FEvsTalkerDef> HireTalkers(const TArray<FEvsServiceDef>& Services, const TArray<FEvsPersonDef>& People);
 	ELVATONSAGA_API bool ReviveAtGuild(FEvsPartyRoster& Roster, FEvsInventoryState& Inventory, int32 PricePerPerson, int32& OutRevived, FString& OutError);
 	// 施設の定義の検査（12.02・12.05）：施設の ID が空か重なる、店に品が無い・同じ品が二度ある・値段が 0 以下の品（ただで買える）がある、
 	// 宿とギルドの値段が負、雇い場に人がいない・同じ人が二度いる・主人公か始めから仲間の人（雇えない）がいる。雇う値段は人ごとではなく段ごと（mercenary_ranks.json。DEC-239）なので、ここでは見ない。

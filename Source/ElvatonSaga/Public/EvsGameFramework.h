@@ -31,6 +31,7 @@ class UInputAction;
 class UInputMappingContext;
 class AEvsPlayerCharacter;
 class SEvsHudWidget;
+struct FEvsTypeVisual;
 enum class EEvsMenuTab : uint8;	// EvsGameRules.h
 enum class EEvsBattleCommand : uint8;	// EvsGameRules.h
 
@@ -647,6 +648,10 @@ public:
 	virtual void DrawHUD() override;
 	// 号令で指されている敵（重なりなし）。頭の上に赤い ▼ を出す（DEC-370）。
 	static TArray<int32> OrderedEnemies(const UEvsUnitSubsystem& Units);
+	// 敵の頭の上に出す印（▼ と、コントローラーで合わせた敵の ◎）の高さ（足元から cm）。大きな敵では体の高さより上（DEC-446）。見た目が決まっていない敵は nullptr。
+	static float TargetMarkHeightCm(const FEvsTypeVisual* Visual);
+	// その敵の印を置く位置。敵がいなければ false。
+	static bool GetTargetMarkLocation(const UEvsUnitSubsystem& Units, int32 UnitId, FVector& OutLocation);
 	// 開発用（DEC-348）：選んでいるのが 1 人だけのとき、その人の体力・行動・選んだブロックの文。ほかは空。読むだけで、何も変えない。
 	// コンソールの変数 Evs.Debug.ShowSelected が 1 の間だけ出す（既定は 0）。出荷用の構成では、いつも空。
 	static FString DebugSelectedText(const UWorld* World, const TArray<int32>& SelectedPersons);
@@ -699,6 +704,8 @@ public:
 	bool EquipBest(int32 PersonId, FString& OutMessage);
 	// 町の施設を使う（店の一覧を開く・宿に泊まる・雇う）。使えたら true。結果の文を OutMessage へ入れる。
 	bool UseService(FName ServiceId, FString& OutMessage);
+	// 雇い場のそばに立つ傭兵に話す（DEC-447）：その人を雇う窓（酒場と同じ窓）を開く。もう名簿にいる人なら開かない。
+	bool TalkToHire(FName ServiceId, int32 PersonId, FString& OutMessage);
 	// 店で売っている品（店の定義の並びのまま。品物の定義が無いものは除く。DEC-181）。
 	TArray<const FEvsItemDef*> GetShopItems(FName ServiceId) const;
 	// 店で、並びの Index 番目の品を 1 つ買う。お金が足りない・持ち切れないときは買わずに理由を返す。
@@ -738,6 +745,8 @@ public:
 	// 台本の映像（シーケンサー。DEC-374(8)）の途中か。流れている間は、画面の表示を隠し、飛ばす操作だけを受ける。
 	// 台詞の目印で止まって窓を出している間（IsDialogueOpen も真）も、映像の途中に数える。その間は会話の窓だけを見せ、送る操作も受ける。
 	bool IsCinematicPlaying() const { return CinematicPlayer != nullptr; }
+	// 映像のために、画面の表示を全部隠すか。暗転の黒い板も表示の中にあるので、暗転の間は隠さない（隠すと、暗い画面が急に消える）。
+	bool HidesHudForCinematic() const;
 	// 映像が終わったかを見て、終わっていれば台本の続きへ進める（毎コマ）。
 	void UpdateCinematic();
 	// 映像とカメラの台本の間は、世界の時間を止める（DEC-349(12)）。毎フレーム、操作の係から。
@@ -759,7 +768,13 @@ public:
 	// 章の間だけいる人を、いまの章に合わせて出し入れする（主人公から毎フレーム。DEC-320）。
 	void UpdateTalkerPresence();
 	// 場面の台詞を会話の窓に出す（話す相手のいない窓。離れても閉じない）。Chapter は行のカメラの地点の基準（章の町。DEC-321）。
-	void ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter = nullptr);
+	// Cinematic（章の映像。DEC-445）があれば先に流し、終わるか飛ばすと台詞を出す。流せなければ、すぐ台詞を出す。
+	void ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter = nullptr, const FString& Cinematic = FString());
+	// 題名の「はじめから」の直後（まっ暗な間）に呼ぶ：最初の章の始まりの映像を、最初の絵で止めておき、明けてから流す（DEC-445）。
+	void PlayChapterOpening();
+	// 章の映像を流してよいか。画面の無い実行（自動試験）と検証用の起動では流さない。試験は SetChapterCinematicsForTest で流す。
+	bool AllowsChapterCinematics() const;
+	void SetChapterCinematicsForTest(bool bOn) { bChapterCinematicsForTest = bOn; }
 	// 場面の行のカメラ（DEC-321）：窓の行が変わったら、その行のカメラへなめらかに移す。窓が閉じたら主人公へ戻す。主人公から毎フレーム。
 	void UpdateSceneCamera();
 	// 場面のカメラの目の位置（cm）。ふだんは南東の斜め上。地点が建物や壁などの動かない物で隠れるときは、見える所まで真上寄りに上げる（DEC-345）。
@@ -984,7 +999,7 @@ public:
 	TArray<FString> DescribeFlyTowns() const;
 	// せいなるふねの行き先の町の名前の並び（行き先を選んでいる間だけ中身がある）。
 	TArray<FString> DescribeShipDestinations() const;
-	// 酒場で雇う窓の文：雇う人の名前・台詞・所持金と、値段の段ごとの行。雇う人がいなければ空。
+	// 酒場と、雇い場の傭兵の、雇う窓の文：雇う人の名前・台詞・所持金と、値段の段ごとの行。雇う人がいなければ空。
 	void DescribeTavernHire(FString& OutHeader, TArray<FString>& OutRows) const;
 	// 時の門をくぐる。門を開く印が立っていなければ、理由を返して何もしない。
 	bool UseTimeGate(FName GateId, FString& OutMessage);
@@ -1089,7 +1104,8 @@ private:
 	// イベント（DEC-291）：話せる人のイベントを始め（By は talk・bump・use）、命令を進める。台詞は 1 つずつ会話の窓に出す。
 	EvsEvent::FRunner EventRunner;
 	bool StartTalkEvent(FName TalkerId, FName By, FString& OutSpeaker, FString& OutLine);
-	bool StartCinematic(const FEvsEventCommand& Command);
+	// bHold なら最初の絵で止めておき、暗転が明けてから流す（章の映像）。
+	bool StartCinematic(const FEvsEventCommand& Command, bool bHold = false);
 	void EndCinematic();	// 映像を最後の絵まで進めて止め、曲を戻す
 	UPROPERTY() TObjectPtr<class ULevelSequencePlayer> CinematicPlayer;
 	UPROPERTY() TObjectPtr<class ALevelSequenceActor> CinematicActor;
@@ -1102,6 +1118,10 @@ private:
 	};
 	TArray<FCinematicLine> CinematicLines;
 	int32 NextCinematicLine = 0;
+	bool bCinematicHeld = false;	// 最初の絵で止め、暗転が明けるのを待っている
+	TArray<EvsTalkWindow::FLine> SceneWindow;	// 章の映像のあとに出す場面の台詞（保存しない）
+	void OpenSceneWindow();		// SceneWindow を会話の窓に出す（空なら何もしない）
+	bool bChapterCinematicsForTest = false;
 	void CastCinematicRoles(const FEvsEventCommand& Command);	// 役に、その場の人を当てはめる
 	bool RunCinematic();		// 次の台詞の目印まで（無ければ最後まで）流す。もうその時刻に来ていれば、台詞を出して true
 	void ShowCinematicLine();	// 次の台詞を会話の窓に出す
@@ -1269,8 +1289,9 @@ private:
 	TMap<int32, double> FlightCompanionZOffsetCm;	// 仲間の単位ID → 主人公の足元との高さの差（飛ぶ前）
 	FName ShipFromPier;					// せいなるふねの行き先を選んでいる間の、乗る桟橋の施設
 	bool ConfirmShipChoice(FString& OutMessage);
-	FName TavernService;				// 酒場の窓を開いている間の、施設と雇う人
+	FName TavernService;				// 雇う窓（酒場・雇い場の傭兵）を開いている間の、施設と雇う人
 	int32 TavernPerson = 0;
+	bool OpenHireWindow(const FEvsServiceDef& Def, int32 PersonId, FString& OutMessage);
 	bool ConfirmTavernHire(FString& OutMessage);
 	// 雇い場と酒場の、雇う処理。雇えなければ何も変えず、理由を入れて false。
 	bool HireMercenary(const FEvsServiceDef& Def, int32 PersonId, int32 Tier, FString& OutMessage);

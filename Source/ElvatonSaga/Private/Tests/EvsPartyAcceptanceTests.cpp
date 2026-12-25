@@ -367,6 +367,58 @@ bool FEvsHudTargetMarkTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 敵の頭の上の印（▼ と ◎）は、大きな敵でも体に埋まらない（DEC-369(12)・370・446）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudTargetMarkHeightTest, "Evs.Game.Hud.Acceptance.TargetMarkHeight", EvsPartyAcceptance::Flags)
+bool FEvsHudTargetMarkHeightTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	TestEqual(TEXT("見た目が決まっていない敵は 230cm"), AEvsHUD::TargetMarkHeightCm(nullptr), 230.f);
+	FEvsTypeVisual Look;
+	Look.Scale = 1.09f;
+	TestEqual(TEXT("専用のモデルが無い小さい敵も 230cm より下げない"), AEvsHUD::TargetMarkHeightCm(&Look), 230.f);
+	Look.Scale = 5.1f;
+	TestTrue(TEXT("専用のモデルが無い大きい敵は、仮の形（高さ 5.1m）の上"), AEvsHUD::TargetMarkHeightCm(&Look) > 510.f);
+
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	// 種類の見た目は、ゲームが GameData から登録した物を使う。
+	auto MarkOverFeet = [this, &Rig](const TCHAR* TypeId, float& OutBodyCm)
+	{
+		int32 TypeIndex = INDEX_NONE;
+		Rig.Master->Get().FindUnitType(FName(TypeId), &TypeIndex);
+		const FEvsTypeVisual* Visual = Rig.Units->GetTypeVisuals().Find(TypeIndex);
+		OutBodyCm = Visual ? Visual->HeightCm() : 0.f;
+		FEvsUnitSpawnParams Params;
+		Params.Team = EEvsTeam::Enemy;
+		Params.TypeIndex = TypeIndex;
+		Params.Location = Rig.Leader + FVector(4000.0, 0.0, 0.0);
+		const int32 Enemy = Rig.Units->SpawnUnit(Params);
+		FVector Feet, Mark;
+		if (!TestTrue(FString::Printf(TEXT("%s の印の位置が決まる"), TypeId), Visual && Rig.Units->GetUnitLocation(Enemy, Feet) && AEvsHUD::GetTargetMarkLocation(*Rig.Units, Enemy, Mark)))
+		{
+			return 0.f;
+		}
+		TestTrue(FString::Printf(TEXT("%s の印は、足元の真上"), TypeId), FVector::Dist2D(Feet, Mark) < 0.1);
+		Rig.Units->DespawnUnit(Enemy);
+		TestFalse(FString::Printf(TEXT("%s がいなくなると、印の位置も無い"), TypeId), AEvsHUD::GetTargetMarkLocation(*Rig.Units, Enemy, Mark));
+		return static_cast<float>(Mark.Z - Feet.Z);
+	};
+	float BodyCm = 0.f;
+	TestEqual(TEXT("ふつうの敵（メタルフロッグ）は 230cm"), MarkOverFeet(TEXT("mon_004"), BodyCm), 230.f, 0.1f);
+	const float Cyclops = MarkOverFeet(TEXT("mon_051"), BodyCm);
+	TestTrue(TEXT("背の高いふつうの敵（サイクロプス 3.3m）は、頭の上"), BodyCm > 230.f && Cyclops >= BodyCm + 49.9f);
+	const float Agura = MarkOverFeet(TEXT("mon_r100"), BodyCm);
+	TestTrue(TEXT("大きなボス（アグーラ）は、頭の上"), BodyCm > 700.f && Agura >= BodyCm + 49.9f);
+	// イドは浮いて上下する。いちばん上がるのは、大きさ 1 で 14cm（EvsCreatureVisuals.cpp の BobCm の 2 倍）× 描く大きさ 4.59。
+	const float Ido = MarkOverFeet(TEXT("mon_r010"), BodyCm);
+	TestTrue(TEXT("浮くボス（イド）は、いちばん上がったときの頭より上"), BodyCm > 700.f && Ido > BodyCm + 14.f * 4.59f);
+	Rig.Close(*this);
+	return true;
+}
+
 // いつも出す 3 つの窓は、合わせて画面の 4 分の 1 まで（DEC-378。横 1280 × 縦 720、文字の大きさは標準）。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsHudWindowBudgetTest, "Evs.Game.Hud.Acceptance.WindowBudget", EvsPartyAcceptance::Flags)
 bool FEvsHudWindowBudgetTest::RunTest(const FString& Parameters)

@@ -84,6 +84,7 @@ class WaitTimesTest(unittest.TestCase):
         self.assertIn('-EvsBenchRun=2', args)
         self.assertIn('-RenderOffscreen', args)
         self.assertNotIn('-nullrhi', args)
+        self.assertIn('-ForceRes', args)
         first = wait_times.command('game.exe', 0, 1.0)
         self.assertEqual(first[0], 'game.exe')
         self.assertFalse([a for a in first if a.startswith('-EvsBenchRun')])

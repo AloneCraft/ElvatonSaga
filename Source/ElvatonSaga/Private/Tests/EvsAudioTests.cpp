@@ -700,6 +700,7 @@ bool FEvsAudioSpatialRuleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("20m は 1 - 15/35"), At(20.0), 1.f - 15.f / 35.f, 0.001f);
 	TestEqual(TEXT("40m は無音"), At(40.0), 0.f, 0.001f);
 	TestTrue(TEXT("39m は鳴らし、40m からは鳴らさない"), EvsAudio::IsAudible(FVector::ZeroVector, FVector(3900.0, 0.0, 0.0)) && !EvsAudio::IsAudible(FVector::ZeroVector, FVector(4000.0, 0.0, 0.0)));
+	TestTrue(TEXT("位置付きの音は、響きへ送る（ダンジョンの響き。DEC-446）"), Settings.bEnableReverbSend && Settings.ReverbSendMethod == EReverbSendMethod::Linear && Settings.ReverbWetLevelMin > 0.f && Settings.ReverbWetLevelMax <= 1.f);
 	return true;
 }
 

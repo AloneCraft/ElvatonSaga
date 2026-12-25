@@ -13,6 +13,7 @@
 #include "EvsMapImport.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
 
 namespace EvsBenchPlanAcceptance
@@ -61,6 +62,49 @@ bool FEvsBenchPlanOptionsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("場面の計測は、計測用の枠を使う"), UsesOwnSlots(TEXT("-EvsBench -EvsBenchScene=round")));
 	TestTrue(TEXT("待ち時間の計測も、計測用の枠を使う"), IsWaitRequested(TEXT("-EvsBenchWait")) && UsesOwnSlots(TEXT("-EvsBenchWait -EvsBenchWaitFrom=1.5")));
 	TestFalse(TEXT("-EvsBenchWaitFrom だけでは、待ち時間を測らない"), IsWaitRequested(TEXT("-EvsBenchWaitFrom=1.5")));
+	return true;
+}
+
+// 頼んだ大きさで描けていない計測（-ForceRes が無く、888×500 で描いていた）に、合否を付けない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBenchPlanScreenSizeTest, "Evs.Game.BenchPlan.ScreenSize", EvsBenchPlanAcceptance::BenchFlags)
+bool FEvsBenchPlanScreenSizeTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsBenchPlan;
+	TestTrue(TEXT("1920×1080 なら測る"), ScreenSizeProblem(FVector2D(1920.0, 1080.0)).IsEmpty());
+	const FString Small = ScreenSizeProblem(FVector2D(888.0, 500.0));
+	TestTrue(TEXT("888×500 は、条件を満たさない。理由に、いまの大きさと、要る大きさが入る"), Small.Contains(TEXT("条件を満たさない")) && Small.Contains(TEXT("888×500")) && Small.Contains(TEXT("1920×1080")));
+	for (const FVector2D& Size : { FVector2D(1920.0, 1079.0), FVector2D(1919.0, 1080.0), FVector2D(1080.0, 1920.0), FVector2D(3840.0, 2160.0), FVector2D::ZeroVector })
+	{
+		TestFalse(FString::Printf(TEXT("%.0f×%.0f も測らない"), Size.X, Size.Y), ScreenSizeProblem(Size).IsEmpty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBenchPlanGpuCaptureTest, "Evs.Game.BenchPlan.GpuCapture", EvsBenchPlanAcceptance::BenchFlags)
+bool FEvsBenchPlanGpuCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsBenchPlan;
+	// 合否を付ける計測には、GPU の記録を混ぜない。
+	TestFalse(TEXT("-EvsBench だけなら取らない"), IsGpuCaptureRequested(TEXT("-EvsBench -EvsBenchRun=1")));
+	TestFalse(TEXT("-EvsBench が無ければ取らない"), IsGpuCaptureRequested(TEXT("-EvsAutoShot -EvsBenchGpu")));
+	TestTrue(TEXT("いままでの戦闘で取れる"), IsGpuCaptureRequested(TEXT("-EvsBench -EvsBenchGpu")));
+	TestTrue(TEXT("GPU の引数だけでは、場面は変わらない"), ParseOptions(TEXT("-EvsBench -EvsBenchGpu")).Scene == EScene::None);
+	for (const TCHAR* Scene : { TEXT("walk"), TEXT("town"), TEXT("battle") })
+	{
+		const FString Line = FString::Printf(TEXT("-EvsBench -EvsBenchScene=%s -EvsBenchGpu"), Scene);
+		TestTrue(FString::Printf(TEXT("%s で取れる"), Scene), IsGpuCaptureRequested(*Line) && ParseOptions(*Line).Error.IsEmpty());
+	}
+	TestFalse(TEXT("30 分の周では取らない（誤りにする）"), ParseOptions(TEXT("-EvsBench -EvsBenchScene=round -EvsBenchGpu")).Error.IsEmpty());
+
+	// 合否の付く結果を上書きしない。
+	TestEqual(TEXT("ふだんの結果の名前は変わらない"), ResultFile(TEXT("walk"), false), FString(TEXT("bench_walk_latest.json")));
+	TestEqual(TEXT("いままでの戦闘の結果の名前も変わらない"), ResultFile(TEXT("perf"), false), FString(TEXT("bench_perf_latest.json")));
+	TestNotEqual(TEXT("GPU の記録は、別の名前"), ResultFile(TEXT("walk"), true), ResultFile(TEXT("walk"), false));
+
+	TestFalse(TEXT("この試験の起動では頼まれていない"), EvsBenchRun::IsGpuCaptureRequested());
+	TestTrue(TEXT("頼まれていなければ、書き終わりを待たない"), EvsBenchRun::IsGpuCaptureDone());
+	// エンジンの版を上げて変数の名前が変わると、内訳が黙って空になる。
+	TestNotNull(TEXT("GPU の仕事ごとの時間を CSV に出す変数がある"), IConsoleManager::Get().FindConsoleVariable(TEXT("r.GPUCsvStatsEnabled")));
 	return true;
 }
 

@@ -23,6 +23,10 @@ struct EVSWORLDEDITOR_API FEvsEventDoc
 	bool IsDirty() const { return !Text.Equals(SavedText, ESearchCase::CaseSensitive); }	// 大文字と小文字だけの直しも数える
 };
 
+// 映像の資産の名前か場所が変わった：章のデータ（GameData/chapters.json）の openingCinematic と cinematic の古い名前だけを書き直す（ほかは 1 字も変えない）。
+// 書き直した数を返す。読めない・書けないときは 0 を返し、理由を OutMessage に入れる。当たる物が無ければ、ファイルに触らず、OutMessage も空。
+EVSWORLDEDITOR_API int32 EvsRenameChapterCinematics(const FString& GameDataDir, const FString& OldObjectPath, const FString& NewObjectPath, FString& OutMessage);
+
 // 命令の場所：イベントの do から、塊（Slot）と番号をたどる。
 enum class EEvsEvSlot : uint8 { Do, Then, Else, Cases };
 struct FEvsEvStep

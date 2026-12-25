@@ -988,6 +988,10 @@ void AEvsGameMode::UpdateSceneCamera()
 	{
 		return;	// 台詞の目印で止まった映像の絵を見せている
 	}
+	if (SceneWindow.Num() > 0)
+	{
+		return;	// 章の映像のあとに出す台詞が待っている。その行のカメラを、先に捨てない
+	}
 	auto ReturnToHero = [this, PC, HeroPawn]()
 	{
 		if (bSceneCameraAway)
@@ -1075,7 +1079,7 @@ void AEvsGameMode::UpdateSceneMark()
 	// 場面の窓（相手のいない窓）が開いていて、いまの行までの mark が "on" の間だけ、地面に閉じた光る線を描く（DEC-324）。
 	const bool bOpen = Dialogue.IsOpen() && DialogueTalker.IsNone() && SceneMarkLines.Num() > 0;
 	const bool bWant = bOpen && EvsChapter::SceneMarkAt(SceneMarkLines, Dialogue.Line);
-	if (!Dialogue.IsOpen())
+	if (!Dialogue.IsOpen() && SceneWindow.Num() == 0)
 	{
 		SceneMarkLines.Reset();
 	}

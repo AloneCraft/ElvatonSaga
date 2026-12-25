@@ -53,6 +53,14 @@ class BenchJudgeTest(unittest.TestCase):
         self.check(free, record(), 'not_judged', '目標は決まっていない')
         self.check({}, {}, 'not_judged')
 
+    def test_wrong_screen_size_is_not_judged(self):
+        # ゲームが、画面の大きさを見て測らずに終わったときの記録（EvsBenchRun::StopIfScreenDiffers）
+        stopped = {'judged': False, 'verdict': 'not_judged', 'whyNotJudged': '条件を満たさない：画面が 888×500', 'screenWidth': 888, 'screenHeight': 500,
+                   'spawnedAllies': 0, 'spawnedEnemies': 0}
+        self.check(stopped, dict(stopped), 'not_judged', '条件を満たさない：画面が 888×500')
+        with open(os.path.join(TOOLS, 'bench.bat'), encoding='utf-8') as f:
+            self.assertIn('-ResX=1920 -ResY=1080 -ForceRes ', f.read())
+
     def test_files_and_exit_codes(self):
         with tempfile.TemporaryDirectory() as folder:
             one, two = os.path.join(folder, '1.json'), os.path.join(folder, '2.json')

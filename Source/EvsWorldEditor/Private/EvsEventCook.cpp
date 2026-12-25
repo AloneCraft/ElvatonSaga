@@ -1,4 +1,5 @@
 #include "EvsEventCook.h"
+#include "EvsChapters.h"
 #include "EvsEvents.h"
 #include "EvsGameSubsystems.h"
 #include "AssetRegistry/AssetData.h"
@@ -38,12 +39,12 @@ namespace EvsEventCookImpl
 			Rule.PackageName = FName(*Package);
 			Rule.InstigatorName = FName(TEXT("EvsEventCook"));
 			Rule.CookRule = UE::Cook::EPackageCookRule::AddToCook;
-			UE_LOG(LogEvsEventCook, Display, TEXT("台本が指す映像を配布物へ入れます：%s"), *Package);
+			UE_LOG(LogEvsEventCook, Display, TEXT("台本か章が指す映像を配布物へ入れます：%s"), *Package);
 		}
 		// まだ無い映像は、遊びでは飛ばして進む。書き出しも止めない。
 		for (const FString& ObjectPath : List.Missing)
 		{
-			UE_LOG(LogEvsEventCook, Display, TEXT("台本が指す映像がまだありません（配布物には入りません）：%s"), *ObjectPath);
+			UE_LOG(LogEvsEventCook, Display, TEXT("台本か章が指す映像がまだありません（配布物には入りません）：%s"), *ObjectPath);
 		}
 		for (const FString& Message : List.Errors)
 		{
@@ -66,6 +67,10 @@ EvsEventCook::FCinematicList EvsEventCook::MakeList(const FString& GameDataDir, 
 	for (const FEvsEventDef& Event : Data.Events)
 	{
 		EvsEventCookImpl::EvsCookCollect(Event.Do, ObjectPaths);
+	}
+	for (const FString& Name : EvsChapter::CollectCinematics(Data.Chapters))
+	{
+		ObjectPaths.Add(EvsEvent::CinematicObjectPath(Name));
 	}
 	for (const FString& ObjectPath : ObjectPaths)
 	{

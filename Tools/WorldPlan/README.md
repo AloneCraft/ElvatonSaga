@@ -9,4 +9,5 @@
 | 手で決めた名前・場所・線 | `data/` |
 | 途中の出力（消してよい） | `Work/WorldPlan/` |
 
+`wrap_edge.py` は、右端で切れる陸の続きを左端に作る（DEC-449）。
 `check_north.py` は、北の地形の確かめ。

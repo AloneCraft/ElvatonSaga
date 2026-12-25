@@ -40,6 +40,10 @@ EvsBenchPlan::FOptions EvsBenchPlan::ParseOptions(const TCHAR* CommandLine)
 	{
 		Options.Error = TEXT("人数は、戦闘の場面だけで選べる");
 	}
+	else if (Options.Scene == EScene::Round && IsGpuCaptureRequested(CommandLine))
+	{
+		Options.Error = TEXT("GPU の内訳は、30 分の周では取らない（記録が大きくなりすぎる）");
+	}
 	float Minutes = 0.f;
 	if (Options.Scene == EScene::Round && FParse::Value(CommandLine, TEXT("EvsMemMinutes="), Minutes) && Minutes > 0.f)
 	{
@@ -51,6 +55,11 @@ EvsBenchPlan::FOptions EvsBenchPlan::ParseOptions(const TCHAR* CommandLine)
 bool EvsBenchPlan::IsWaitRequested(const TCHAR* CommandLine)
 {
 	return FParse::Param(CommandLine, TEXT("EvsBenchWait"));
+}
+
+bool EvsBenchPlan::IsGpuCaptureRequested(const TCHAR* CommandLine)
+{
+	return FParse::Param(CommandLine, TEXT("EvsBench")) && FParse::Param(CommandLine, TEXT("EvsBenchGpu"));
 }
 
 bool EvsBenchPlan::UsesOwnSlots(const TCHAR* CommandLine)
@@ -68,6 +77,19 @@ FString EvsBenchPlan::SceneName(const FOptions& Options)
 	case EScene::Round: return TEXT("round");
 	default: return TEXT("none");
 	}
+}
+
+FString EvsBenchPlan::ResultFile(const FString& Name, bool bGpuCapture)
+{
+	return bGpuCapture ? FString(TEXT("bench_gpu_scene.json")) : FString::Printf(TEXT("bench_%s_latest.json"), *Name);
+}
+
+FString EvsBenchPlan::ScreenSizeProblem(const FVector2D& Size)
+{
+	const int32 Width = FMath::RoundToInt32(Size.X);
+	const int32 Height = FMath::RoundToInt32(Size.Y);
+	return Width == ScreenWidth && Height == ScreenHeight ? FString()
+		: FString::Printf(TEXT("条件を満たさない：画面が %d×%d（%d×%d で測る。起動の引数に -ForceRes があるか）"), Width, Height, ScreenWidth, ScreenHeight);
 }
 
 bool EvsBenchPlan::TargetFor(EScene Scene, int32 People, FEvsPerfCriteria& OutCriteria)

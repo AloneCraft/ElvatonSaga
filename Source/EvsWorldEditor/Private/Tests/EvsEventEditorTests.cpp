@@ -63,8 +63,12 @@ bool FEvsEventEditorModelTest::RunTest(const FString& Parameters)
 		AddError(Message);
 		return false;
 	}
-	// 仮の場面の 3 人と、いずみの詩人 6 人（DEC-298・DEC-300・DEC-302）、ラバン城の王と人々 27 人（DEC-305）、ラゴン城の王と人々 15 人（DEC-313）、ハダルの老人 1 人（DEC-328）、バルシーザとクコ（DEC-432）、灯台の火皿と船乗り（DEC-431）など。
-	TestTrue(TEXT("イベントが 159 件、誤りなし、直していない"), Model.GetDocs().Num() == 159 && Model.GetAllErrors().Num() == 0 && !Model.HasDirty());
+	// 件数はフォルダーのファイルの数と比べる（イベントを足しても、試験を直さずに済む）。
+	TArray<FString> EventFiles;
+	IFileManager::Get().FindFiles(EventFiles, *(Dir / TEXT("events") / TEXT("*.event.json")), true, false);
+	TestTrue(TEXT("イベントのファイルがある"), EventFiles.Num() > 0);
+	TestEqual(TEXT("イベントを全部読む"), Model.GetDocs().Num(), EventFiles.Num());
+	TestTrue(TEXT("誤りなし、直していない"), Model.GetAllErrors().Num() == 0 && !Model.HasDirty());
 	TestTrue(TEXT("村人のイベントを選べる"), Model.SelectDoc(Model.FindDoc(TEXT("ev_talker_a"))));
 
 	// 命令の並び：始まり・命令・場合・見出し・終わりの印。行の番号は JSON の行。
@@ -436,6 +440,44 @@ bool FEvsEventEditorRenameTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("壊れたファイルは書き直さず、知らせる"), Again.RenameCinematic(TEXT("/Game/Other/SEQ_Far.SEQ_Far"), Root + TEXT("SEQ_Back.SEQ_Back"), Message) == 0 && Message.Contains(TEXT("ev_rename")));
 	FFileHelper::LoadFileToString(OnDisk, *File);
 	TestTrue(TEXT("壊れたファイルの中身はそのまま"), OnDisk.Equals(Broken, ESearchCase::CaseSensitive));
+	IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Dir), false, true);
+	return true;
+}
+
+// 映像の名前が変わったとき、章のデータ（chapters.json。DEC-445）も同じ決まりで書き直す。ほかは 1 字も変えない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventEditorRenameChapterTest, "Evs.Editor.Event.RenameChapterCinematic", EvsEdtFlags)
+bool FEvsEventEditorRenameChapterTest::RunTest(const FString& Parameters)
+{
+	const FString Dir = EvsEdtCopyGameData();
+	const FString File = Dir / TEXT("chapters.json");
+	const FString Root = EvsEvent::CinematicRoot();
+	FString Original, OnDisk, Message;
+	if (!TestTrue(TEXT("写しの章のデータを読める"), FFileHelper::LoadFileToString(Original, *File) && Original.Contains(TEXT("\"LS_Evs01_LakeReveal\""))))
+	{
+		return false;
+	}
+	// 本物のデータ：当たる 1 か所だけが変わる。
+	TestEqual(TEXT("関わりの無い資産なら、何も書き直さない"), EvsRenameChapterCinematics(Dir, Root + TEXT("LS_None.LS_None"), Root + TEXT("LS_X.LS_X"), Message), 0);
+	TestTrue(TEXT("知らせも無く、ファイルもそのまま"), Message.IsEmpty() && FFileHelper::LoadFileToString(OnDisk, *File) && OnDisk.Equals(Original, ESearchCase::CaseSensitive));
+	TestEqual(TEXT("湖の映像は 1 か所"), EvsRenameChapterCinematics(Dir, Root + TEXT("LS_Evs01_LakeReveal.LS_Evs01_LakeReveal"), Root + TEXT("Tower/LS_New.LS_New"), Message), 1);
+	FFileHelper::LoadFileToString(OnDisk, *File);
+	TestTrue(TEXT("その名前だけが変わり、ほかは 1 字も変わらない"), OnDisk.Equals(Original.Replace(TEXT("\"LS_Evs01_LakeReveal\""), TEXT("\"Tower/LS_New\"")), ESearchCase::CaseSensitive));
+
+	// 書き方：始まりの映像・「.名前」付き・「/」で始まる場所は直す。似た名前・台詞・ほかの欄は直さない。
+	const FString Mixed = TEXT(
+		"{ \"openingCinematic\": \"LS_Old\",\n"
+		"  \"cinematic\" : \"LS_Old.LS_Old\", \"cinematic\":\"/Game/Evs/Art/Ground/Sequences/LS_Old\",\n"
+		"  \"cinematic\": \"LS_Old2\", \"title\": \"LS_Old\",\n"
+		"  \"text\": \"\\\"cinematic\\\": \\\"LS_Old\\\"\", \"who\": \"cinematic\", \"goal\": \"LS_Old\" }\n");
+	FFileHelper::SaveStringToFile(Mixed, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	TestEqual(TEXT("3 か所を書き直す"), EvsRenameChapterCinematics(Dir, Root + TEXT("LS_Old.LS_Old"), TEXT("/Game/Other/LS_Far.LS_Far"), Message), 3);
+	FFileHelper::LoadFileToString(OnDisk, *File);
+	const FString Expected = Mixed.Replace(TEXT("\"openingCinematic\": \"LS_Old\""), TEXT("\"openingCinematic\": \"/Game/Other/LS_Far\""))
+		.Replace(TEXT("\"LS_Old.LS_Old\""), TEXT("\"/Game/Other/LS_Far.LS_Far\"")).Replace(TEXT("/Game/Evs/Art/Ground/Sequences/LS_Old"), TEXT("/Game/Other/LS_Far"));
+	TestTrue(TEXT("置き場の外へ動いたら場所を全部書き、書き方は保つ"), OnDisk.Equals(Expected, ESearchCase::CaseSensitive));
+
+	IFileManager::Get().Delete(*File);
+	TestTrue(TEXT("読めなければ、ファイルの名前を入れて知らせる"), EvsRenameChapterCinematics(Dir, Root + TEXT("LS_Old.LS_Old"), Root + TEXT("LS_X.LS_X"), Message) == 0 && Message.Contains(TEXT("chapters.json")));
 	IFileManager::Get().DeleteDirectory(*FPaths::GetPath(Dir), false, true);
 	return true;
 }

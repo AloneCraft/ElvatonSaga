@@ -71,6 +71,17 @@ namespace
 		}
 	}
 
+	// 書き直したあとの名前。書き方（映像の置き場からの名前か、「/」で始まる場所か。後ろに「.名前」が付くか）は、もとのまま。
+	FString EvsEdNewCinematicName(const FString& Name, const FString& NewObjectPath)
+	{
+		FString New = Name.Contains(TEXT(".")) ? NewObjectPath : FPaths::GetBaseFilename(NewObjectPath, false);
+		if (!Name.StartsWith(TEXT("/")))
+		{
+			New.RemoveFromStart(EvsEvent::CinematicRoot());
+		}
+		return New;
+	}
+
 	// 文の中の playCinematic の値のうち、古い資産を指すものだけを書き直す（ほかの字には触らない）。書き直した数。
 	int32 EvsEdRenameCinematic(FString& Text, const FEvsEventDef& Def, const FString& OldObjectPath, const FString& NewObjectPath)
 	{
@@ -113,16 +124,10 @@ namespace
 			{
 				return;
 			}
-			// 書き方（映像の置き場からの名前か、「/」で始まる場所か。後ろに「.名前」が付くか）は、もとのまま。
-			FString New = Name.Contains(TEXT(".")) ? NewObjectPath : FPaths::GetBaseFilename(NewObjectPath, false);
-			if (!Name.StartsWith(TEXT("/")))
-			{
-				New.RemoveFromStart(EvsEvent::CinematicRoot());
-			}
 			FSpan& Span = Spans.AddDefaulted_GetRef();
 			Span.Begin = Quote + 1;
 			Span.End = End;
-			Span.Value = New;
+			Span.Value = EvsEdNewCinematicName(Name, NewObjectPath);
 		});
 		Spans.Sort([](const FSpan& A, const FSpan& B) { return A.Begin > B.Begin; });	// 後ろから直すと、前の位置がずれない
 		for (const FSpan& Span : Spans)
@@ -1185,6 +1190,65 @@ int32 FEvsEventEditModel::RenameCinematic(const FString& OldObjectPath, const FS
 	OutMessage = FString::Printf(TEXT("映像の名前の変更（%s → %s）に合わせて、イベントを %d 書き直しました%s"), *OldObjectPath, *NewObjectPath, Renamed,
 		Failed.Num() == 0 ? TEXT("") : *FString::Printf(TEXT("。書き直せなかったもの：%s"), *FString::Join(Failed, TEXT("、"))));
 	return Renamed;
+}
+
+int32 EvsRenameChapterCinematics(const FString& GameDataDir, const FString& OldObjectPath, const FString& NewObjectPath, FString& OutMessage)
+{
+	OutMessage.Reset();
+	const FString Path = GameDataDir / TEXT("chapters.json");
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Path))
+	{
+		OutMessage = FString::Printf(TEXT("章のデータ（%s）を読めないので、映像の名前の変更に合わせられません"), *Path);
+		return 0;
+	}
+	// 引用符の中の字を頭から順に見る。字下げを変えないよう、JSON を組み立て直さず、当たった値の字だけを置きかえる。
+	FString Out;
+	FString Key;	// 直前の引用符の中身。間に「:」と空白だけがあれば、次の引用符がその値
+	int32 Copied = 0;
+	int32 Count = 0;
+	for (int32 At = 0; At < Text.Len(); ++At)
+	{
+		if (Text[At] != TEXT('"'))
+		{
+			if (Text[At] != TEXT(':') && !FChar::IsWhitespace(Text[At]))
+			{
+				Key.Reset();
+			}
+			continue;
+		}
+		int32 End = At + 1;
+		while (End < Text.Len() && Text[End] != TEXT('"'))
+		{
+			End += Text[End] == TEXT('\\') ? 2 : 1;
+		}
+		if (End >= Text.Len())
+		{
+			break;
+		}
+		const FString Word = Text.Mid(At + 1, End - At - 1);
+		if ((Key.Equals(TEXT("openingCinematic"), ESearchCase::CaseSensitive) || Key.Equals(TEXT("cinematic"), ESearchCase::CaseSensitive))
+			&& EvsEvent::CinematicObjectPath(Word).Equals(OldObjectPath, ESearchCase::IgnoreCase))
+		{
+			Out += Text.Mid(Copied, At + 1 - Copied) + EvsEdNewCinematicName(Word, NewObjectPath);
+			Copied = End;
+			++Count;
+		}
+		Key = Word;
+		At = End;
+	}
+	if (Count == 0)
+	{
+		return 0;
+	}
+	Out += Text.Mid(Copied);
+	if (!FFileHelper::SaveStringToFile(Out, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		OutMessage = FString::Printf(TEXT("章のデータ（%s）に書けないので、映像の名前が古いままです：%s"), *Path, *OldObjectPath);
+		return 0;
+	}
+	OutMessage = FString::Printf(TEXT("映像の名前の変更（%s → %s）に合わせて、章のデータ（chapters.json）を %d か所書き直しました"), *OldObjectPath, *NewObjectPath, Count);
+	return Count;
 }
 
 TArray<FString> FEvsEventEditModel::GetTrialConditions() const

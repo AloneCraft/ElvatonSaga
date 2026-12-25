@@ -302,6 +302,11 @@ void AEvsTalker::Tick(float DeltaSeconds)
 
 FString AEvsTalker::GetLabel() const
 {
+	// いまいない人（章の間だけの人・雇ったあとの傭兵）には、画面の名札を出さない（DEC-447）。
+	if (!bPresent)
+	{
+		return FString();
+	}
 	// 物は「調べる」、人（光る人の姿の神ハーンも）は「話す」。
 	const bool bPerson = Def.Look.IsNone() || Def.Look == TEXT("light");
 	return FString::Printf(TEXT("%s（E で%s）"), *Def.Name, bPerson ? TEXT("話す") : TEXT("調べる"));
@@ -310,6 +315,10 @@ FString AEvsTalker::GetLabel() const
 bool AEvsTalker::Interact(AEvsPlayerCharacter* By, FString& OutMessage)
 {
 	AEvsGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AEvsGameMode>() : nullptr;
+	if (bPresent && GameMode && Def.HirePerson != 0)
+	{
+		return GameMode->TalkToHire(Def.NearService, Def.HirePerson, OutMessage);	// 雇い場の傭兵は、雇う窓を開く（DEC-447）
+	}
 	FString Speaker;
 	FString Line;
 	if (!bPresent || !GameMode || !GameMode->Talk(Def.Id, Speaker, Line))

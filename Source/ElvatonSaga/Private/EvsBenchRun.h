@@ -19,10 +19,24 @@ namespace EvsBenchRun
 	// -EvsBenchWait があれば、待ち時間の計測を始めて true。題名画面を出した後に呼ぶ。
 	bool StartWait(AEvsGameMode* GameMode);
 
+	// -EvsBenchGpu：エンジンの CSV の記録（FCsvProfiler）を始める・止める。出力は Work/CombatProto/bench_gpu.csv。頼まれていなければ何もしない。
+	// 表にするのは Tools/bench_gpu.py。
+	bool IsGpuCaptureRequested();
+	void BeginGpuCapture();
+	void EndGpuCapture();
+	// 記録を書き終わったか（頼まれていなければ true）。止めてから書き終わるまで数コマかかるので、終わる前に確かめる。
+	bool IsGpuCaptureDone();
+	// GPU の内訳を取る起動の、合否を付けない理由。
+	inline const TCHAR* const GpuNotJudgedReason = TEXT("GPU の内訳を取る記録が重いので、合否を付けない");
+
 	// Work/CombatProto の下の場所。
 	FString OutputPath(const FString& FileName);
 	void WriteJson(const TSharedRef<FJsonObject>& Object, const FString& Path);
-	// 2 回の記録が同じ条件かを、Tools/bench_judge.py が見分けるための欄：画面の大きさと、出した人数。
+	// いま描いている画面の大きさ（画素）。画面が無ければ 0。
+	FVector2D ScreenSize();
+	// 測り始める前に呼ぶ。画面の大きさが条件と違えば、測らずに、合否なしと理由を LatestPath（と 2 回測るときの記録）へ書き、終わりの番号 2 で閉じて true。
+	bool StopIfScreenDiffers(const FString& LatestPath);
+	// 2 回の記録が同じ条件かを、Tools/bench_judge.py が見分けるための欄：画面の大きさと、出した人数。描く細かさ（screenPercentage）も残す。
 	void AddRunFields(const TSharedRef<FJsonObject>& Object, int32 SpawnedAllies, int32 SpawnedEnemies);
 	// いまのメモリを 1 点読む。BeginAt は計測を始めた時刻（FPlatformTime::Seconds）。
 	FEvsMemorySample TakeMemorySample(double BeginAt);

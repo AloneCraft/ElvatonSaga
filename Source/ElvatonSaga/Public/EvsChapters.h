@@ -41,6 +41,8 @@ struct ELVATONSAGA_API FEvsChapterStepDef
 	UPROPERTY() bool World = false;
 	UPROPERTY() double RadiusM = 0.0;		// 0 なら場所を使わない
 	UPROPERTY() TArray<FEvsChapterLineDef> Scene;
+	// 済んだとき、scene の前に 1 回だけ流す映像（DEC-445。手引き 49）。名前の書き方は台本の playCinematic と同じ。空なら流さない。
+	UPROPERTY() FString Cinematic;
 	// 済んだとき、ゲームの中の時刻を送る（脚本の「その日の夜」「翌朝」。DEC-318 の (6)）。
 	// setHours が 0 以上ならその時刻（0〜24 未満）にし、nextDay が真なら日を 1 つ進める。
 	UPROPERTY() double SetHours = -1.0;
@@ -109,6 +111,7 @@ struct ELVATONSAGA_API FEvsChapterDef
 	UPROPERTY() FName StartFlag;			// この印が立つまで、前の章を終えても始まらない（DEC-401）。空なら続けて始まる
 	UPROPERTY() FString Town;				// 章の町（世界の町の ID）。場所と出発点の基準
 	UPROPERTY() FVector2D Start = FVector2D::ZeroVector;	// はじめからの出発点（m。町の中心からのずれ）
+	UPROPERTY() FString OpeningCinematic;	// 題名の「はじめから」で始めた直後に流す映像（最初の章だけに書ける。DEC-445）
 	UPROPERTY() TArray<FEvsChapterStepDef> Steps;
 	UPROPERTY() FString EndText;			// 章を終えたとき、画面の隅に出す文
 	UPROPERTY() TArray<FEvsChapterStrandDef> Strands;	// 好きな順に進める筋（allStrands の手順で使う）
@@ -141,6 +144,13 @@ namespace EvsChapter
 
 	// 次の章。無いか、始まる印（startFlag）がまだ立っていなければ nullptr。
 	ELVATONSAGA_API const FEvsChapterDef* NextReady(const FEvsChapterFile& File, FName ChapterId, TFunctionRef<bool(FName)> HasFlag);
+
+	// 「はじめから」の直後に流す映像。最初の章の最初の手順にいるときだけ返す（続きから始めたときに流さない）。無ければ空。
+	ELVATONSAGA_API FString OpeningCinematic(const FEvsChapterFile& File, FName ChapterId, int32 Step);
+	// 章のデータが指す映像の名前を、書いた順に全部集める（重なりはそのまま）。配布物へ入れる一覧に使う。
+	ELVATONSAGA_API TArray<FString> CollectCinematics(const FEvsChapterFile& File);
+	// この起動で、章の映像を流してよいか。検証用の起動（画面を見る人のいない起動と、場面を決めて始める起動）では流さない。
+	ELVATONSAGA_API bool AllowsCinematics(const TCHAR* CommandLine);
 
 	// 手順が済んだか。HeroM は主人公の位置（m）、TownCenterM は章の町の中心（町が無ければ bHasTown を偽に）。
 	ELVATONSAGA_API bool IsStepDone(const FEvsChapterStepDef& Step, TFunctionRef<bool(FName)> HasFlag, const FVector2D& HeroM, const FVector2D& TownCenterM, bool bHasTown);

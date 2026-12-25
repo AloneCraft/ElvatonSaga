@@ -2,8 +2,10 @@
 #include "EvsGameFrameworkInternal.h"
 #include "Camera/CameraActor.h"
 #include "Dom/JsonObject.h"
+#include "EvsBenchPlan.h"
 #include "EvsBenchRun.h"
 #include "EvsPerfRecord.h"
+#include "HAL/FileManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -35,13 +37,18 @@ namespace
 		{
 			return;
 		}
-		const bool bJudged = EvsPerf::IsJudgeable(Condition) && Record.TotalSummary.IncludedFrames > 0;
+		const bool bGpuCapture = EvsBenchRun::IsGpuCaptureRequested();
+		const bool bJudged = !bGpuCapture && EvsPerf::IsJudgeable(Condition) && Record.TotalSummary.IncludedFrames > 0;
 		Object->SetBoolField(TEXT("judged"), bJudged);
 		Object->SetStringField(TEXT("verdict"), bJudged ? EvsPerf::VerdictName(EvsPerf::Judge(Record.TotalSummary, EvsPerf::UserTargetBigBattle())) : TEXT("not_judged"));
 		EvsBenchRun::AddRunFields(Object.ToSharedRef(), 100, 200);	// 出した人数（SetupAutoShot）。生き残りの数は回ごとに違うので、2 回の比べにはこちらを使う
-		WriteBenchJson(Object.ToSharedRef(), TEXT("bench_perf_latest.json"));
+		if (bGpuCapture)
+		{
+			Object->SetStringField(TEXT("whyNotJudged"), EvsBenchRun::GpuNotJudgedReason);
+		}
+		WriteBenchJson(Object.ToSharedRef(), EvsBenchPlan::ResultFile(TEXT("perf"), bGpuCapture));
 		int32 Run = 0;
-		if (FParse::Value(FCommandLine::Get(), TEXT("EvsBenchRun="), Run) && Run > 0)
+		if (!bGpuCapture && FParse::Value(FCommandLine::Get(), TEXT("EvsBenchRun="), Run) && Run > 0)
 		{
 			WriteBenchJson(Object.ToSharedRef(), FString::Printf(TEXT("bench_perf_run%d.json"), Run));
 		}
@@ -250,6 +257,8 @@ TArray<int32> AEvsGameMode::SpawnAheadForCheck(const TArray<FString>& Ids, doubl
 //   -EvsBench    : -EvsAutoShot に加えて、3 秒後に味方 100・敵 200 を主人公の前へ出して戦わせ、
 //                  12〜20 秒の平均の速さを Work/CombatProto/bench_latest.json へ書く（主人公は移さない）。
 //                  描画込みのコマの時間と合否は bench_perf_latest.json へ書く。-EvsBenchRun=番号 を足すと、bench_perf_run番号.json にも残す（2 回測るため）。
+//   -EvsBenchGpu : -EvsBench と一緒に使う（-EvsBenchScene も付けられる。round だけは付けられない）。同じ区間の GPU の時間と内訳を bench_gpu.csv へ、場面と条件を bench_gpu_scene.json へ書く。
+//                  合否は付けず、ほかの結果のファイルは書き換えない（-EvsMemMinutes は、一緒に付けても効かない）。Tools/bench_gpu.bat が流して、Tools/bench_gpu.py が表にする（仕様書 20.03.03）。
 //   -EvsMemMinutes=分 : -EvsBench と一緒に使う。終わりをその分だけ延ばし、1 秒ごとのメモリの標本から bench_memory_latest.json を書く。
 //   -EvsBenchScene=walk・town・battle・round : -EvsBench と一緒に使う。上の戦闘の代わりに、その場面を測る（中身は EvsBenchRun.cpp。仕様書 20.01.01）。
 //                  walk は第 1 章の林縁から川底までの往復、town はサイナス城下の固定の視点、battle は人数の段階。5 秒待って 60 秒測り、bench_場面_latest.json へ書く（画像は撮らない）。
@@ -260,6 +269,7 @@ TArray<int32> AEvsGameMode::SpawnAheadForCheck(const TArray<FString>& Ids, doubl
 //   -EvsShotUnits=種類,種類 : -EvsAutoShot と一緒に使う。その敵を主人公の前へ出し、待機・攻撃・食らい・倒れるを Work/Screens/units_番号.png へ撮って終わる。
 //   -EvsMeet=種類,種類 : 利用者が手で確かめるための起動（Tools/meet_monsters.bat）。題名を出さずに始め、その敵を主人公の前へ出す。全部倒すと、また出す。終了はしない。
 //                  仲間は出さず、主人公は体力が減らない。記録はできない（遊んでいる記録を上書きしない）。
+// -EvsBench と -EvsBenchWait は、画面が 1920×1080 でなければ測らずに閉じる（合否なし）。-RenderOffscreen では、-ResX・-ResY と一緒に -ForceRes が要る（手引き 16 の 4 節）。
 // 画面を出さない実行（-RenderOffscreen）で、表示と速さの目安を確かめるために使う。
 void AEvsGameMode::SetupAutoShot()
 {
@@ -450,7 +460,21 @@ void AEvsGameMode::SetupAutoShot()
 
 	if (bBench)
 	{
-		Timers.SetTimer(MoveHandle, FTimerDelegate::CreateWeakLambda(this, [this]() { SpawnBenchArmies(100, 200); }), 3.f, false);
+		Timers.SetTimer(MoveHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			const bool bGpuCapture = EvsBenchRun::IsGpuCaptureRequested();
+			if (!EvsBenchRun::StopIfScreenDiffers(EvsBenchRun::OutputPath(EvsBenchPlan::ResultFile(TEXT("perf"), bGpuCapture))))
+			{
+				SpawnBenchArmies(100, 200);
+				return;
+			}
+			float Minutes = 0.f;
+			if (!bGpuCapture && FParse::Value(FCommandLine::Get(), TEXT("EvsMemMinutes="), Minutes) && Minutes > 0.f)
+			{
+				// メモリも測らずに終わる。前の回の合否を、今回の物と取り違えないように消す。
+				IFileManager::Get().Delete(*EvsBenchRun::OutputPath(TEXT("bench_memory_latest.json")), false, true, true);
+			}
+		}), 3.f, false);
 	}
 	else
 	{
@@ -501,6 +525,7 @@ void AEvsGameMode::SetupAutoShot()
 				Recorder->OnFrame(FPlatformTime::Seconds());
 				return Recorder->IsRecording();
 			}));
+			EvsBenchRun::BeginGpuCapture();
 		}
 	}), 12.f, false);
 
@@ -508,6 +533,8 @@ void AEvsGameMode::SetupAutoShot()
 	Timers.SetTimer(SecondShotHandle, FTimerDelegate::CreateWeakLambda(this, [this, Dir, Prefix, Measure, Recorder, bBench, bMeasured]()
 	{
 		Recorder->Stop();	// 画面の保存の重さを入れないよう、先に止める
+		EvsBenchRun::EndGpuCapture();
+		const bool bGpuCapture = EvsBenchRun::IsGpuCaptureRequested();
 		const double Elapsed = FPlatformTime::Seconds() - Measure->StartSeconds;
 		const uint64 Frames = GFrameCounter - Measure->StartFrame;
 		const double Fps = Elapsed > 0.0 ? Frames / Elapsed : 0.0;
@@ -521,13 +548,19 @@ void AEvsGameMode::SetupAutoShot()
 			TEXT("{\n  \"mode\": \"%s\",\n  \"averageFps\": %.2f,\n  \"frames\": %llu,\n  \"seconds\": %.3f,\n  \"alliesAlive\": %d,\n  \"enemiesAlive\": %d,\n  \"processorAvgMs\": %.4f,\n")
 			TEXT("  \"note\": \"画面を出さない実行（-RenderOffscreen）での参考値。正式な確認は、利用者が窓で実行して行う\"\n}\n"),
 			bBench ? TEXT("bench100v200") : TEXT("autoshot"), Fps, Frames, Elapsed, Allies, Enemies, ProcessorMs);
-		FFileHelper::SaveStringToFile(Report, *(FPaths::ProjectDir() / TEXT("Work") / TEXT("CombatProto") / (bBench ? TEXT("bench_latest.json") : TEXT("autoshot_latest.json"))),
-			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		if (!bGpuCapture)
+		{
+			FFileHelper::SaveStringToFile(Report, *(FPaths::ProjectDir() / TEXT("Work") / TEXT("CombatProto") / (bBench ? TEXT("bench_latest.json") : TEXT("autoshot_latest.json"))),
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		}
 		if (bBench)
 		{
 			WriteBenchFrameTimes(*Recorder, Allies, Enemies);
 		}
-		FScreenshotRequest::RequestScreenshot(Dir / (Prefix + TEXT("_2.png")), true, false);
+		if (!bGpuCapture)	// GPU の記録は止めた後も 1 コマ続くので、画面の保存を混ぜない
+		{
+			FScreenshotRequest::RequestScreenshot(Dir / (Prefix + TEXT("_2.png")), true, false);
+		}
 		*bMeasured = true;
 	}), 20.f, false);
 
@@ -535,7 +568,7 @@ void AEvsGameMode::SetupAutoShot()
 	// ゲームが一時停止し、ゲームの時間のタイマーが止まって、いつまでも終わらなくなるため（DEC-180）。
 	// 起動直後の長いコマでは、ゲームの時間が実時間より遅れる。測り終える前に閉じないよう、測り終わるまで GraceSec だけ待つ。
 	float MemoryMinutes = 0.f;
-	if (bBench)
+	if (bBench && !EvsBenchRun::IsGpuCaptureRequested())	// GPU の記録の分が混ざるので、一緒には測らない
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("EvsMemMinutes="), MemoryMinutes);
 	}
@@ -554,7 +587,7 @@ void AEvsGameMode::SetupAutoShot()
 	{
 		constexpr double GraceSec = 60.0;
 		const double Now = FPlatformTime::Seconds();
-		if (Now < ExitAt || (!*bMeasured && Now < ExitAt + GraceSec))
+		if (Now < ExitAt || ((!*bMeasured || !EvsBenchRun::IsGpuCaptureDone()) && Now < ExitAt + GraceSec))
 		{
 			return true;
 		}
