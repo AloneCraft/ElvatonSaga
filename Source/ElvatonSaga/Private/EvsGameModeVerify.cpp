@@ -227,7 +227,7 @@ void AEvsGameMode::SetupTitleScreen()
 					}
 					if (UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(WeakMode.Get()))
 					{
-						Inventory->AddItem(TEXT("key_world_map"), 1);	// 渡す人は未定なので、ここで持たせる
+						Inventory->AddItem(TEXT("key_world_map"), 1);	// メモルが世界に無く、もらいに行けないので、ここで持たせる
 					}
 				} },
 			{ 16.0, OpenTo(0.3f) },
@@ -327,7 +327,7 @@ TArray<int32> AEvsGameMode::SpawnAheadForCheck(const TArray<FString>& Ids, doubl
 //                  round は、野外・町・戦闘・メニュー・記録・読み込みを -EvsMemMinutes 分（無ければ 30）繰り返し、メモリの増え方を見る（仕様書 20.02.03）。
 //   -EvsBenchPeople=30・100・300・600 : 戦闘の人数（味方と敵の合計）。-EvsBenchScene が無ければ battle とみなす（仕様書 20.04.03）。
 //   -EvsBenchWait : 題名を出して始め、起動・はじめから・読み込みの待ち時間を測る（Tools/wait_times.py が 3 回起動する。仕様書 20.06）。
-//   -EvsShotTalk=人,人 : -EvsAutoShot と一緒に使う。主人公を、その人の前へ順に移して話しかけ、Work/Screens/talk_人.png へ撮って終わる（人の置き場所と台詞の窓の確かめ）。
+//   -EvsShotTalk=人,人 : -EvsAutoShot と一緒に使う。主人公を、その人の前へ順に移して話しかけ、Work/Screens/talk_人.png へ撮って終わる（人の置き場所と台詞の窓の確かめ。宝箱の ID も書ける）。
 //   -EvsShotUnits=種類,種類 : -EvsAutoShot と一緒に使う。その敵を主人公の前へ出し、待機・攻撃・食らい・倒れるを Work/Screens/units_番号.png へ撮って終わる。
 //   -EvsMeet=種類,種類 : 利用者が手で確かめるための起動（Tools/meet_monsters.bat）。題名を出さずに始め、その敵を主人公の前へ出す。全部倒すと、また出す。終了はしない。
 //                  仲間は出さず、主人公は体力が減らない。記録はできない（遊んでいる記録を上書きしない）。
@@ -479,14 +479,15 @@ void AEvsGameMode::SetupAutoShot()
 			At(Base, [this, Id]()
 			{
 				const AEvsTalker* Who = FindTalker(FName(*Id));
+				const TObjectPtr<AEvsChest>* Chest = Chests.FindByPredicate([&Id](const AEvsChest* C) { return C && C->GetChestId() == FName(*Id); });
 				const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
-				if (!Who)
+				if (!Who && !Chest)
 				{
-					UE_LOG(LogEvsGame, Warning, TEXT("検証用：話せる人 %s がいない"), *Id);
+					UE_LOG(LogEvsGame, Warning, TEXT("検証用：話せる人・宝箱 %s がいない"), *Id);
 					return;
 				}
-				const FVector At = Who->GetActorLocation();
-				UE_LOG(LogEvsGame, Display, TEXT("検証用：%s は %s（いる %d）"), *Id, *At.ToString(), Who->IsPresent() ? 1 : 0);
+				const FVector At = Who ? Who->GetActorLocation() : (*Chest)->GetActorLocation();
+				UE_LOG(LogEvsGame, Display, TEXT("検証用：%s は %s（いる %d）"), *Id, *At.ToString(), !Who || Who->IsPresent() ? 1 : 0);
 				for (TActorIterator<AEvsPlayerCharacter> It(GetWorld()); It; ++It)
 				{
 					FVector Location = At + FVector(-180.0, 0.0, 0.0);

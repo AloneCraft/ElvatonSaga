@@ -63,6 +63,7 @@ public:
 	void Setup(const FEvsChestDef& InDef);
 	// ボスを倒すまで開かない箱（DEC-398）が、まだ閉じているか。毎回ボスの印から決め、箱の側に印を持たない（食い違わないように）。
 	bool IsLocked() const;
+	FName GetChestId() const { return Def.Id; }
 	FName GetOpenFlag() const { return Def.OpenFlag; }
 	FLinearColor GetShownColor() const { return ShownColor; }	// いまの見た目の色（試験で使う）
 	virtual bool Interact(AEvsPlayerCharacter* By, FString& OutMessage) override;

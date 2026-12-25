@@ -13,6 +13,7 @@
 ・Copyright 2016 The Rounded M+ Project Authors.
 ・使用許諾：SIL Open Font License, Version 1.1（http://scripts.sil.org/OFL）
 ・許諾の全文：ElvatonSaga\ExternalFonts\MPLUSRounded1c-OFL.txt（まだ入っていない版がある。その版は人に配らない）
+・紙の地図の字は、Yuji Boku（Version 3.002。Copyright 2021 The Yuji Project Authors。SIL Open Font License, Version 1.1）で描いた絵です。書体のファイルは入れていません。
 
 ■ 人物のモデルと動き
 ・Unreal Engine の三人称の雛形のマネキン（Epic Games）

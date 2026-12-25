@@ -42,7 +42,11 @@ if not exist "%OUT%\Windows\ElvatonSaga\Saved" goto savedmoved
 echo 古い Saved を Work\Scratch へ移せませんでした。開いているファイルを閉じてから、もう一度書き出してください：%OUT%\Windows\ElvatonSaga\Saved
 exit /b 1
 :savedmoved
+rem UAT writes UTF-8 (-utf8output), and PowerShell reads the pipe in the code page of the console. Switch it only for this line, or the log turns into broken characters.
+for /f "tokens=2 delims=:" %%c in ('chcp') do set OLDCP=%%c
+chcp 65001 >nul
 call "G:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="%~dp0..\ElvatonSaga.uproject" -platform=Win64 -clientconfig=%CONFIG% %EXTRA_UAT% -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output -nop4 -nocompileeditor -skipbuildeditor -ubtargs="-MaxParallelActions=%EVS_BUILD_JOBS%" 2>&1 | powershell -NoProfile -Command "$w = New-Object IO.StreamWriter($env:LOG, $false, (New-Object Text.UTF8Encoding $false)); try { $input | ForEach-Object { $_; $w.WriteLine($_); $w.Flush() } } finally { $w.Close() }"
+chcp %OLDCP% >nul
 set RESULT=0
 findstr /C:"BUILD SUCCESSFUL" "%LOG%" >nul
 if errorlevel 1 set RESULT=1

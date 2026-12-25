@@ -8,6 +8,8 @@
 #include "EvsGameRules.h"
 #include "Misc/Paths.h"
 #include "EvsGameSubsystems.h"
+#include "EvsDungeon.h"
+#include "EvsDungeonPlacement.h"
 #include "EvsRumor.h"
 #include "EvsTownData.h"
 #include "EvsWorldDoc.h"
@@ -707,6 +709,141 @@ bool FEvsTfkFlutePriestTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("印も品も増えない"), Game.Flags.Num() == 0 && Game.Items.Num() == 0);
 	TestFalse(TEXT("依頼人でも、話す目標でもない"), Data.Quests.ContainsByPredicate([Priest](const FEvsQuestDef& Q) { return Q.Giver == Priest || Q.TargetTalker == Priest; }));
 	TfkCheckPlace(*this, Data, TEXT("ラムルーン"), { Priest }, 5.5);
+	return true;
+}
+
+// メモルの宿の主人（DEC-452）：初めての客に、世界地図を 1 回だけ渡す。メモルが無い今の世界（W1）には立たない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTfkMemolInnkeeperTest, "Evs.Game.TownFolk.MemolInnkeeper", TfkFlags)
+bool FEvsTfkMemolInnkeeperTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!TfkLoad(*this, Data))
+	{
+		return false;
+	}
+	const FName Keeper(TEXT("folk_memol_innkeeper"));
+	const FName WorldMap(TEXT("key_world_map"));
+	const FEvsTalkerDef* Def = TfkFind(Data, Keeper);
+	if (!TestNotNull(TEXT("宿の主人がいる"), Def))
+	{
+		return false;
+	}
+	auto TownName = [this, Def](const TCHAR* WorldId)
+	{
+		FEvsWorldDoc Doc;
+		TArray<FString> Errors;
+		TestTrue(FString::Printf(TEXT("世界 %s を読める"), WorldId), EvsWorldDocIO::Load(FPaths::ProjectDir() / TEXT("WorldData") / WorldId, Doc, Errors));
+		const FEvsTownDef* Town = Doc.Towns.FindByPredicate([Def](const FEvsTownDef& T) { return T.Id == Def->Town; });
+		return Town ? Town->Name : FString();
+	};
+	TestEqual(TEXT("広い世界（W2）では、メモルに立つ"), TownName(TEXT("W2")), FString(TEXT("メモル")));
+	TestTrue(TEXT("いまの世界（W1）には、その町が無い"), TownName(TEXT("W1")).IsEmpty());
+
+	FTfkGame Game;
+	Game.Data = &Data;
+	Game.Talk(Keeper, TEXT("talk"), 2);
+	TestTrue(TEXT("途中でやめると、もらえない"), Game.Items.Num() == 0);
+	const TArray<FString> First = Game.Talk(Keeper);
+	TestTrue(TEXT("最後まで聞くと、世界地図だけを 1 つもらう"), First.Num() >= 2 && Game.Items.Num() == 1 && Game.Items.Contains(WorldMap) && Game.Given == 1);
+	TestTrue(TEXT("もらった文が出る"), First.Num() > 0 && First.Last().Contains(TEXT("世界地図")));
+	const TArray<FString> After = Game.Talk(Keeper);
+	TestTrue(TEXT("二度目からは一言だけ。ぶつかっても、もう増えない"), After.Num() == 1 && After != First && Game.Talk(Keeper, TEXT("bump")) == After && Game.Given == 1);
+
+	int32 Givers = 0;
+	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
+	{
+		FTfkGame Other;
+		Other.Data = &Data;
+		Other.Talk(Talker.Id);
+		Givers += Other.Items.Contains(WorldMap) ? 1 : 0;
+	}
+	TestEqual(TEXT("世界地図をくれるのは、この人だけ"), Givers, 1);
+	return true;
+}
+
+// 氷の宮殿のレーナ（DEC-454）：エルダを倒して手に入る「まじょのしるし」を見せると、ふういんのしょを 1 回だけくれる。印は手元に残る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTfkLenaTest, "Evs.Game.TownFolk.Lena", TfkFlags)
+bool FEvsTfkLenaTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!TfkLoad(*this, Data))
+	{
+		return false;
+	}
+	const FName Lena(TEXT("folk_lena"));
+	const FName Seal(TEXT("key_majo_no_shirushi"));
+	const FName Book(TEXT("key_fuuin_no_sho"));
+	const FEvsTalkerDef* Def = TfkFind(Data, Lena);
+	if (!TestNotNull(TEXT("レーナがいる"), Def))
+	{
+		return false;
+	}
+
+	FTfkGame Game;
+	Game.Data = &Data;
+	const TArray<FString> Waiting = Game.Talk(Lena);
+	TestTrue(TEXT("印が無いと、待っている話だけで、何ももらえない"), Waiting.Num() >= 1 && Game.Items.Num() == 0 && Game.Talk(Lena) == Waiting);
+	Game.Items.Add(Seal);
+	Game.Talk(Lena, TEXT("talk"), 1);
+	TestFalse(TEXT("途中でやめると、もらえない"), Game.Items.Contains(Book));
+	const TArray<FString> First = Game.Talk(Lena);
+	TestTrue(TEXT("印を見せると、本を 1 つもらう"), First.Num() >= 2 && Game.Items.Contains(Book) && Game.Given == 1 && First.Last().Contains(TEXT("ふういんのしょ")));
+	TestTrue(TEXT("印は、塔の関門に使うので手元に残る"), Game.Items.Contains(Seal));
+	const TArray<FString> After = Game.Talk(Lena);
+	TestTrue(TEXT("二度目からは一言だけ。もう増えない"), After.Num() == 1 && Game.Talk(Lena, TEXT("bump")) == After && Game.Given == 1);
+
+	// 立ち位置：いまの世界の洞窟で、泉のある部屋の床の上。泉・詩人・宝箱から離れている。
+	FEvsWorldDoc Doc;
+	TArray<FString> Errors;
+	TestTrue(TEXT("世界 W1 を読める"), EvsWorldDocIO::Load(FPaths::ProjectDir() / TEXT("WorldData/W1"), Doc, Errors));
+	const FEvsWorldDungeon* Cave = Doc.Dungeons.Dungeons.FindByPredicate([](const FEvsWorldDungeon& D) { return D.Key == TEXT("icepalace_cave"); });
+	FVector2D SpringM;
+	if (!TestTrue(TEXT("氷の宮殿の洞窟に、泉の場所がある"), Cave && EvsDungeonPlacement::SpringSpot(*Cave, SpringM)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("その泉のそばに立つ"), Def->NearService, FName(TEXT("dungeon_icepalace_cave_spring")));
+	const FVector2D At = SpringM + FVector2D(Def->Location);
+	const FIntPoint Cell = EvsDungeon::CellAtM(Cave->Layout, At);
+	TestTrue(TEXT("部屋の床の上"), EvsDungeon::CellAt(Cave->Layout, Cell.X, Cell.Y) == EvsDungeon::Room);
+	TestTrue(TEXT("泉から 5.5m 以上"), FVector2D::Distance(At, SpringM) >= 5.5);
+	for (const FEvsTalkerDef& Other : Data.Scenario.Talkers)
+	{
+		if (Other.Id != Lena && Other.NearService == Def->NearService)
+		{
+			TestTrue(TEXT("同じ泉の人から 5.5m 以上"), FVector2D::Distance(FVector2D(Other.Location), FVector2D(Def->Location)) >= 5.5);
+		}
+	}
+	for (const FEvsWorldChest& Chest : Cave->Chests)
+	{
+		TestTrue(TEXT("宝箱から 5.5m 以上"), FVector2D::Distance(At, Chest.Center) >= 5.5);
+	}
+	return true;
+}
+
+// ガレリアの町の西側の宝箱（DEC-453）。建物・街路・施設・町の人と重ならない（町に立つ人と同じ確かめ方）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTfkGaleriaChestTest, "Evs.Game.TownFolk.GaleriaChest", TfkFlags)
+bool FEvsTfkGaleriaChestTest::RunTest(const FString& Parameters)
+{
+	FEvsMasterData Data;
+	if (!TfkLoad(*this, Data))
+	{
+		return false;
+	}
+	const FEvsChestDef* Chest = Data.Scenario.Chests.FindByPredicate([](const FEvsChestDef& C) { return C.Id == TEXT("chest_galeria_megamizou"); });
+	if (!TestNotNull(TEXT("宝箱がある"), Chest))
+	{
+		return false;
+	}
+	TestTrue(TEXT("中身は、めがみぞう 1 つ。初めから開く"), Chest->Item == TEXT("key_megamizou") && Chest->Count == 1 && Chest->Items.Num() == 0 && Chest->OpenFlag.IsNone());
+	TestTrue(TEXT("町の中心より西（+Y が東）"), Chest->Location.Y < -20.0);
+	FEvsTalkerDef Stand;
+	Stand.Id = Chest->Id;
+	Stand.Name = TEXT("宝箱");
+	Stand.Town = Chest->Town;
+	Stand.Location = Chest->Location;
+	Data.Scenario.Talkers.Add(Stand);
+	TfkCheckPlace(*this, Data, TEXT("ガレリア"), { Stand.Id }, 5.5);
 	return true;
 }
 

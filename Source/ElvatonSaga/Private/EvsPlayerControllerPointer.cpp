@@ -549,7 +549,7 @@ void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
 	}
 	int32 UnitId = 0;
 	AActor* Actor = nullptr;
-	FVector Ground;
+	FVector Ground = FVector::ZeroVector;
 	// ダブルクリックの 2 回目は、下に来た相手が替わっていても、1 回目の仲間への物とする。
 	const double NowSec = GetWorld()->GetRealTimeSeconds();
 	const bool bSecond = IsSecondAllyClick(AllyClickMemo, SelectedPersons, Screen, NowSec);

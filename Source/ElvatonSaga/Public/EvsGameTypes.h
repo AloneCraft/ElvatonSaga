@@ -381,6 +381,7 @@ struct ELVATONSAGA_API FEvsChestDef
 	GENERATED_BODY()
 
 	UPROPERTY() FName Id;
+	UPROPERTY() FString Town;	// 世界の町の ID（例 TWN-000008）。書いてあれば、Location はその町の中心からのずれ。町が無い世界では出さない（DEC-453）
 	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// m
 	UPROPERTY() FName Item;
 	UPROPERTY() int32 Count = 1;

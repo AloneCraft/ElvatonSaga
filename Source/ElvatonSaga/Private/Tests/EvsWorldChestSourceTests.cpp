@@ -114,6 +114,11 @@ bool FEvsEcsInGameTest::RunTest(const FString& Parameters)
 	Anchor.RadiusM = 40.0;
 	Info->Towns.Add(Anchor);
 	Info->StartTownId = Anchor.TownId;
+	// 町の中の宝箱（DEC-453）：ガレリアがある世界では、町の中心からのずれの位置に出る。
+	Anchor.TownId = TEXT("TWN-000008");
+	Anchor.Name = TEXT("もう 1 つの試験の町");	// 町のデータと名前が合うと、ほかの町が無いという警告が出るので替える
+	Anchor.PlazaM = FVector2D(500.0, 600.0);
+	Info->Towns.Add(Anchor);
 	Info->Chests.Add(EcsWorldChest(TEXT("CHS-000001"), 160.0, 170.0, TEXT("potion"), 2));
 	Info->Chests.Add(EcsWorldChest(TEXT("CHS-000002"), -160.0, 170.0, TEXT("no_such_item"), 1));	// 出さない（警告だけ）
 	AddExpectedError(TEXT("世界の宝箱 CHS-000002 を出しません"), EAutomationExpectedErrorFlags::Contains, 1);
@@ -121,13 +126,17 @@ bool FEvsEcsInGameTest::RunTest(const FString& Parameters)
 	{
 		int32 Count = 0;
 		bool bFoundWorldChest = false;
+		bool bFoundTownChest = false;
+		const FEvsChestDef* TownChest = Master->Get().Scenario.Chests.FindByPredicate([](const FEvsChestDef& C) { return C.Town == TEXT("TWN-000008"); });
 		for (TActorIterator<AEvsChest> It(World); It; ++It)
 		{
 			++Count;
 			const FVector L = It->GetActorLocation();
 			bFoundWorldChest |= FVector2D(L.X, L.Y).Equals(FVector2D(16000.0, 17000.0), 1.0);
+			bFoundTownChest |= TownChest && FVector2D(L.X, L.Y).Equals((FVector2D(500.0, 600.0) + TownChest->Location) * 100.0, 1.0);
 		}
 		TestEqual(TEXT("出た宝箱の数が、正しい世界の宝箱 1 と場面の宝箱の数の和"), Count, 1 + Master->Get().Scenario.Chests.Num());
+		TestTrue(TEXT("ガレリアの宝箱は、町の中心からのずれの位置に出る"), bFoundTownChest);
 		TestTrue(TEXT("世界の宝箱は世界座標 (160, 170) m に出る"), bFoundWorldChest);
 	}
 	Wrapper.ForwardErrorMessages(this);

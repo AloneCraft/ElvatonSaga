@@ -294,6 +294,9 @@ bool FEvsDchDataTest::RunTest(const FString& Parameters)
 	{
 		TestOnlyIn(Want.Item, Want.Id);
 	}
+	TestOnlyIn(TEXT("key_megamizou"), TEXT("chest_galeria_megamizou"));	// ガレリアの町の西側の宝箱（DEC-453）
+	TestOnlyIn(TEXT("key_fuuin_no_sho"), TEXT("ev_folk_lena"));	// 氷の宮殿のレーナがくれる（DEC-454）
+	TestOnlyIn(TEXT("key_world_map"), TEXT("ev_folk_memol_innkeeper"));	// メモルの宿の主人がくれる（DEC-452）
 	return true;
 }
 

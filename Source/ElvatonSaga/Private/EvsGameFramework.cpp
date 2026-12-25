@@ -932,7 +932,22 @@ void AEvsGameMode::SpawnChests()
 	TArray<FString> HiddenIds;
 	EvsDungeonChest::Resolve(Master->Get().DungeonChests, LevelDungeons, ScenarioOrigin, DungeonDefs, HiddenIds, Skipped);
 	const TArray<FEvsWorldChest> ShownChests = LevelChests.FilterByPredicate([&HiddenIds](const FEvsWorldChest& C) { return !HiddenIds.Contains(C.Id); });
-	EvsChestSource::Resolve(ShownChests, Master->Get().Scenario.Chests, ScenarioOrigin, ItemIds, Defs, Skipped);
+	// 町の中の宝箱（DEC-453）：町の中心からのずれを、場面の基準からのずれに直す。その町が無い世界では出さない（町に立つ人と同じ）。
+	TArray<FEvsChestDef> SceneChests;
+	for (FEvsChestDef Def : Master->Get().Scenario.Chests)
+	{
+		if (!Def.Town.IsEmpty())
+		{
+			const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([&Def](const EvsTravel::FTownSite& T) { return T.Id == FName(*Def.Town); });
+			if (!Town)
+			{
+				continue;
+			}
+			Def.Location += Town->Center - ScenarioOrigin;
+		}
+		SceneChests.Add(MoveTemp(Def));
+	}
+	EvsChestSource::Resolve(ShownChests, SceneChests, ScenarioOrigin, ItemIds, Defs, Skipped);
 	for (const FEvsChestDef& DungeonDef : DungeonDefs)
 	{
 		if (Defs.ContainsByPredicate([&DungeonDef](const FEvsChestDef& D) { return D.Id == DungeonDef.Id; }))

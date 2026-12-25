@@ -317,6 +317,16 @@
       },
       "item": "scroll_fly",
       "count": 1
+    },
+    {
+      "id": "chest_galeria_megamizou",
+      "town": "TWN-000008",
+      "location": {
+        "x": -14,
+        "y": -52
+      },
+      "item": "key_megamizou",
+      "count": 1
     }
   ],
   "services": [
@@ -1913,6 +1923,24 @@
         "y": 0.9
       },
       "nearService": "town3_charm"
+    },
+    {
+      "id": "folk_lena",
+      "name": "レーナ",
+      "location": {
+        "x": -4,
+        "y": -4
+      },
+      "nearService": "dungeon_icepalace_cave_spring"
+    },
+    {
+      "id": "folk_memol_innkeeper",
+      "name": "宿の主人",
+      "location": {
+        "x": 4,
+        "y": 3
+      },
+      "town": "TWN-001884"
     },
     {
       "id": "temple_gine",
