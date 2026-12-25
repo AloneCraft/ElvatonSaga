@@ -29,6 +29,17 @@ namespace
 		return Text + TEXT("\n");
 	}
 
+	// 川の浅瀬の、ハッシュに入れる文。浅瀬の無い川は空（既存の世界のハッシュを変えないため）。
+	FString FordHashText(const FEvsGenRiver& River)
+	{
+		FString Text;
+		for (const FEvsGenFord& Ford : River.Fords)
+		{
+			Text += FString::Printf(TEXT("|ford%lld,%lld,%lld"), FMath::RoundToInt64(Ford.AtS * 1000.0), FMath::RoundToInt64(Ford.HalfLengthM * 1000.0), FMath::RoundToInt64(Ford.WaterDepthM * 1000.0));
+		}
+		return Text;
+	}
+
 	// 町座標の点を世界座標へ。
 	TArray<FVector2D> ToWorld(const FEvsTownDef& Town, const TArray<FVector2D>& LocalPoints)
 	{
@@ -161,6 +172,17 @@ namespace
 		{
 			AddAt(Total);
 		}
+		for (const FEvsFordDef& FordDef : Def.Fords)
+		{
+			FEvsGenFord Ford;
+			Ford.AtS = EvsWorldGen::RiverNearestS(Out, FordDef.At, Ford.OffsetM);
+			const int32 I = FMath::Clamp(FMath::FloorToInt32(Ford.AtS / EvsWorldGen::RiverSpacingM), 0, Out.PointsM.Num() - 2);
+			Ford.AtM = FMath::Lerp(Out.PointsM[I], Out.PointsM[I + 1], FMath::Clamp((Ford.AtS - Out.DistM[I]) / (Out.DistM[I + 1] - Out.DistM[I]), 0.0, 1.0));
+			Ford.HalfLengthM = FordDef.LengthM * 0.5;
+			Ford.WaterDepthM = FordDef.WaterDepthM;
+			Out.Fords.Add(Ford);
+		}
+		Out.Fords.Sort([](const FEvsGenFord& A, const FEvsGenFord& B) { return A.AtS < B.AtS; });
 		return true;
 	}
 
@@ -247,6 +269,114 @@ namespace
 			}
 		}
 	}
+}
+
+double EvsWorldGen::RiverDepthAt(const FEvsGenRiver& River, double S)
+{
+	double Depth = River.DepthM;
+	for (const FEvsGenFord& Ford : River.Fords)
+	{
+		const double Out = FMath::Abs(S - Ford.AtS) - Ford.HalfLengthM;
+		Depth = FMath::Min(Depth, FMath::Lerp(Ford.WaterDepthM, River.DepthM, SmoothStep01(Out / FordBlendM)));
+	}
+	return Depth;
+}
+
+double EvsWorldGen::RiverNearestS(const FEvsGenRiver& River, const FVector2D& P, double& OutDistanceM)
+{
+	OutDistanceM = TNumericLimits<double>::Max();
+	double Best = 0.0;
+	for (int32 I = 0; I + 1 < River.PointsM.Num(); ++I)
+	{
+		const FVector2D AB = River.PointsM[I + 1] - River.PointsM[I];
+		const double LengthSq = AB.SizeSquared();
+		const double T = LengthSq > 0.0 ? FMath::Clamp(FVector2D::DotProduct(P - River.PointsM[I], AB) / LengthSq, 0.0, 1.0) : 0.0;
+		const double D = FVector2D::Distance(P, River.PointsM[I] + AB * T);
+		if (D < OutDistanceM)
+		{
+			OutDistanceM = D;
+			Best = FMath::Lerp(River.DistM[I], River.DistM[I + 1], T);
+		}
+	}
+	return Best;
+}
+
+bool EvsWorldGen::IsOnFord(const FEvsGenRiver& River, const FVector2D& P)
+{
+	if (!River.Fords.ContainsByPredicate([&P, &River](const FEvsGenFord& Ford) { return FVector2D::Distance(P, Ford.AtM) <= Ford.HalfLengthM + River.WidthM; }))
+	{
+		return false;
+	}
+	double Distance = 0.0;
+	const double S = RiverNearestS(River, P, Distance);
+	return River.Fords.ContainsByPredicate([S](const FEvsGenFord& Ford) { return FMath::Abs(S - Ford.AtS) <= Ford.HalfLengthM; });
+}
+
+TArray<FEvsGenWaterSpan> EvsWorldGen::RiverWaterSpans(const FEvsGenRiver& River, double MaxLengthM)
+{
+	TArray<FEvsGenWaterSpan> Result;
+	const double Extra = River.WidthM * 0.5;	// 曲がりの外側を取りこぼさないよう、区間を前後へ延ばす長さ
+	auto PointAt = [&River](int32 First, int32 Last, double S)
+	{
+		int32 I = First;
+		while (I + 1 < Last && River.DistM[I + 1] < S) { ++I; }
+		const double Span = River.DistM[I + 1] - River.DistM[I];
+		return FMath::Lerp(River.PointsM[I], River.PointsM[I + 1], Span > 0.0 ? FMath::Clamp((S - River.DistM[I]) / Span, 0.0, 1.0) : 0.0);
+	};
+	int32 Start = 0;
+	while (Start + 1 < River.PointsM.Num())
+	{
+		int32 End = Start + 1;
+		while (End + 1 < River.PointsM.Num() && River.DistM[End] - River.DistM[Start] < MaxLengthM)
+		{
+			++End;
+		}
+		// 区間から浅瀬を除いた残り。延ばした先も浅瀬へ入れない（Fords は道のりの順）。
+		double From = River.DistM[Start];
+		double Room = Extra;	// 手前へ延ばしてよい長さ
+		auto Add = [&](double To, double RoomAfter)
+		{
+			if (To > From)
+			{
+				FEvsGenWaterSpan Span;
+				Span.A = PointAt(Start, End, From);
+				Span.B = PointAt(Start, End, To);
+				Span.ExtraA = FMath::Clamp(Room, 0.0, Extra);
+				Span.ExtraB = FMath::Clamp(RoomAfter, 0.0, Extra);
+				Span.First = Start;
+				Span.Last = End;
+				Result.Add(Span);
+			}
+		};
+		bool bDone = false;
+		for (const FEvsGenFord& Ford : River.Fords)
+		{
+			const double In = Ford.AtS - Ford.HalfLengthM;
+			const double Out = Ford.AtS + Ford.HalfLengthM;
+			if (Out <= From)
+			{
+				Room = FMath::Min(Extra, From - Out);
+			}
+			else if (In >= River.DistM[End])
+			{
+				Add(River.DistM[End], In - River.DistM[End]);
+				bDone = true;
+				break;
+			}
+			else
+			{
+				Add(In, 0.0);
+				From = Out;
+				Room = 0.0;
+			}
+		}
+		if (!bDone)
+		{
+			Add(River.DistM[End], Extra);
+		}
+		Start = End;
+	}
+	return Result;
 }
 
 // ---------------- FEvsGenTerrain ----------------
@@ -364,7 +494,15 @@ double FEvsGenTerrain::ApplyRiver(int32 RiverIndex, double X, double Y, double H
 		}
 	}
 	const double Half = River.WidthM * 0.5;
-	const double Bed = BestSurface - River.DepthM;
+	double Depth = River.DepthM;
+	// 浅瀬の近くだけ、川の道のりを求めて深さを変える（遠い所では全線分を調べない）。
+	if (BestDistance <= Half + Blend && River.Fords.ContainsByPredicate([&P, &River, Blend](const FEvsGenFord& Ford)
+		{ return FVector2D::Distance(P, Ford.AtM) <= Ford.HalfLengthM + EvsWorldGen::FordBlendM + River.WidthM + Blend; }))
+	{
+		double Distance = 0.0;
+		Depth = EvsWorldGen::RiverDepthAt(River, EvsWorldGen::RiverNearestS(River, P, Distance));
+	}
+	const double Bed = BestSurface - Depth;
 	if (BestDistance <= Half)
 	{
 		return Bed;
@@ -2187,6 +2325,7 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 	using namespace EvsWorldGen;	// 定数と関数（FitTownPad など）を、名前空間の外から使う
 	FEvsGenPlan Plan;
 	const FEvsTerrainSampler BaseTerrain = Doc.MakeTerrainSampler(); // 分類があればその高さ、なければ楕円の山地
+	Plan.Passes = BaseTerrain.GetPasses();
 
 	// 川（G2）は基本地形（G1）だけに依存する。ID の順に扱う。
 	{
@@ -2548,6 +2687,15 @@ FString EvsWorldGenInternal::DescribeTerrainInputs(const FEvsWorldDoc& Doc)
 	{
 		Text += FString::Printf(TEXT("M|%s|%lld,%lld|%lld,%lld|%lld|%lld\n"), *M->Id, Mm(M->Center.X), Mm(M->Center.Y), Mm(M->RadiusM.X), Mm(M->RadiusM.Y), Mm(M->YawDeg), Mm(M->PeakHeightM));
 	}
+	for (const FEvsPassDef& Pass : Doc.Sketch.Passes)	// 峠（DEC-440）。使う世界だけ
+	{
+		Text += FString::Printf(TEXT("PASS|%s|%lld"), *Pass.Id, Mm(Pass.WidthM));
+		for (const FVector2D& P : Pass.Points)
+		{
+			Text += FString::Printf(TEXT("|%lld,%lld"), Mm(P.X), Mm(P.Y));
+		}
+		Text += TEXT("\n");
+	}
 	TArray<const FEvsForestDef*> Forests;
 	for (const FEvsForestDef& F : Doc.Sketch.Forests) { Forests.Add(&F); }
 	Forests.Sort([](const FEvsForestDef& A, const FEvsForestDef& B) { return A.Id < B.Id; });
@@ -2587,7 +2735,7 @@ FString EvsWorldGen::PlanHash(const FEvsGenPlan& Plan)
 		{
 			Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
 		}
-		Text += TEXT("\n");
+		Text += FordHashText(River) + TEXT("\n");
 	}
 	auto AddStrips = [&Text, &Mm](const TArray<FEvsGenStrip>& Strips)
 	{
@@ -2684,7 +2832,16 @@ FString EvsWorldGen::PlanHashInRect(const FEvsWorldDoc& Doc, const FEvsGenPlan& 
 		}
 		Text += FString::Printf(TEXT("R|%s|%lld|%lld%s"), *River.RiverId, Mm(River.WidthM), Mm(River.DepthM), (River.bDry ? (River.bRefillable ? TEXT("|dry|refill") : TEXT("|dry")) : TEXT("")));
 		for (int32 I = 0; I < River.PointsM.Num(); ++I) { Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[I].X), Mm(River.PointsM[I].Y), Mm(River.SurfaceM[I])); }
-		Text += TEXT("\n");
+		Text += FordHashText(River) + TEXT("\n");
+	}
+	for (const FEvsPassShape& Pass : Plan.Passes)
+	{
+		if (Touches(Pass.Box))
+		{
+			Text += FString::Printf(TEXT("PASS|%s|%lld"), *Pass.Id, Mm(Pass.HalfWidthM));
+			for (int32 I = 0; I < Pass.PointsM.Num(); ++I) { Text += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(Pass.PointsM[I].X), Mm(Pass.PointsM[I].Y), Mm(Pass.ProfileM[I])); }
+			Text += TEXT("\n");
+		}
 	}
 	for (const FEvsGenBuilding& Building : Plan.Buildings)
 	{
@@ -2987,6 +3144,16 @@ TMap<FString, FString> EvsWorldGen::PlanHashParts(const FEvsGenPlan& Plan)
 		for (int32 Index = 0; Index < River.PointsM.Num(); ++Index)
 		{
 			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(River.PointsM[Index].X), Mm(River.PointsM[Index].Y), Mm(River.SurfaceM[Index]));
+		}
+		T += FordHashText(River);
+	}
+	for (const FEvsPassShape& Pass : Plan.Passes)
+	{
+		FString& T = Texts.FindOrAdd(TEXT("pass:") + Pass.Id);
+		T += FString::Printf(TEXT("PASS|%lld"), Mm(Pass.HalfWidthM));
+		for (int32 Index = 0; Index < Pass.PointsM.Num(); ++Index)
+		{
+			T += FString::Printf(TEXT("|%lld,%lld,%lld"), Mm(Pass.PointsM[Index].X), Mm(Pass.PointsM[Index].Y), Mm(Pass.ProfileM[Index]));
 		}
 	}
 	TMap<FString, FString> Result;

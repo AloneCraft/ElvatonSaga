@@ -85,12 +85,14 @@ sk = load(f'{DST}/sketch.json')              # 北の川（north_terrain.py が�
 for v in rivers:
     q, far = thin(v['points']); print(f'川 {v["name"]}：折れ点 {len(v["points"])} → {len(q)}、ずれは最大 {far:.0f}m')
     sk['rivers'].append({'id': f'RIV-{serial:06d}', 'name': v['name'], 'widthM': v['widthM'], 'depthM': 2, 'points': q}); serial += 1
-save(f'{DST}/sketch.json', sk)
 used = set()
 def new(prefix, o):                          # 番号は w2_north.json の no。並びの順で付けると、足したときに宝箱を開けた記録などとずれる
     assert o['no'] >= serial and o['no'] not in used, f'番号 {o["no"]} が重なっている'
     used.add(o['no']); return f'{prefix}-{o["no"]:06d}'
 bare = lambda o: {k: v for k, v in o.items() if k != 'no'}
+for f in north['fords']: next(v for v in sk['rivers'] if v['name'] == f['river']).setdefault('fords', []).append({k: v for k, v in f.items() if k != 'river'})   # 浅瀬（DEC-440）
+sk['passes'] = [{'id': new('PAS', p), **bare(p)} for p in north['passes']]                                                                               # 峠（DEC-440）
+save(f'{DST}/sketch.json', sk)
 num = lambda v: int(v) if v == int(v) else v
 names = {load(p)['name']: load(p)['id'] for p in glob.glob(f'{SRC}/towns/*.json')}
 idof = lambda name: town[name]['id'] if name in town else names[name]       # 北の町か、南の町
@@ -127,7 +129,7 @@ for n in north['dungeons']:
     if n.get('twoWay'): dg['dungeons'][-1]['bExitTwoWay'] = True         # 両口（DEC-437）
 save(f'{DST}/enemies.json', e); save(f'{DST}/chests.json', ch); save(f'{DST}/dungeons.json', dg)
 serial = max(used) + 1
-p = north['pending']; print('まだ入れていない物：峠', len(p['passes']), '・浅瀬', len(p['fords']))
+print('峠', len(sk['passes']), '・浅瀬', len(north['fords']))
 w.update(worldId='W2', name='W2', sizeM=16128, nextSerial=serial); save(f'{DST}/world.json', w)
 # ゲームは表をゆがめて読む。起伏のノイズの原点を W1 の中心に合わせると、南は W1 と同じ地形になる（DEC-439）。
 # 北は、そのまま書くと海岸や山が最大 200m ずれるので、ゆがみを打ち消した表を書く（DEC-438）。南との境から 400m は、つなぎ目がずれないよう弱める。

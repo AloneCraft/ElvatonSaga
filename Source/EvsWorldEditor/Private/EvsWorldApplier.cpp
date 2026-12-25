@@ -1528,29 +1528,23 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
 		if (River.bDry) { continue; }	// 干上がった川床は歩ける地面（ナビメッシュから外さない）
-		int32 Start = 0;
 		int32 Part = 0;
-		while (Start + 1 < River.PointsM.Num())
+		for (const FEvsGenWaterSpan& Span : EvsWorldGen::RiverWaterSpans(River, 50.0))	// 浅瀬（DEC-440）の所には箱を置かない
 		{
-			int32 End = Start + 1;
-			while (End + 1 < River.PointsM.Num() && River.DistM[End] - River.DistM[Start] < 50.0)
-			{
-				++End;
-			}
 			double Low = TNumericLimits<double>::Max();
 			double High = TNumericLimits<double>::Lowest();
-			for (int32 I = Start; I <= End; ++I)
+			for (int32 I = Span.First; I <= Span.Last; ++I)
 			{
 				Low = FMath::Min(Low, Terrain.HeightM(River.PointsM[I].X, River.PointsM[I].Y));
 				High = FMath::Max(High, River.SurfaceM[I]);
 			}
 			Low -= 2.0;
 			High += 0.3;
-			const FVector2D A = River.PointsM[Start];
-			const FVector2D B = River.PointsM[End];
+			const FVector2D D = (Span.B - Span.A).GetSafeNormal();
+			const FVector2D A = Span.A - D * Span.ExtraA;	// 曲がりの外側を取りこぼさないよう、前後へ川幅の半分ずつ長く（浅瀬の側は延ばさない）
+			const FVector2D B = Span.B + D * Span.ExtraB;
 			const FVector2D Mid = (A + B) * 0.5;
-			const FVector2D D = (B - A).GetSafeNormal();
-			const double Length = FVector2D::Distance(A, B) + River.WidthM;	// 曲がりの外側を取りこぼさないよう、川幅ぶん長く
+			const double Length = FVector2D::Distance(A, B);
 			const FVector Center(Mid.X * 100.0, Mid.Y * 100.0, (Low + High) * 50.0);
 			ANavModifierVolume* Volume = World->SpawnActor<ANavModifierVolume>(Center, FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)), 0.0));
 			if (Volume)
@@ -1570,7 +1564,6 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 				}
 				++Count;
 			}
-			Start = End;
 		}
 	}
 	return Count;

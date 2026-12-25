@@ -1776,6 +1776,19 @@ bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVecto
 		OutCenterCm = (FromCm + ToCm) * 0.5;
 		ExtentCm = FVector::Dist(FromCm, ToCm) * 0.6;
 	}
+	else if (Doc.Sketch.Passes.ContainsByPredicate([&SemanticId](const FEvsPassDef& P) { return P.Id == SemanticId; }))
+	{
+		// 峠（DEC-440）は取っ手を持たない。通り道の真ん中へ移す。
+		const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+		const FEvsPassShape* Pass = Base.GetPasses().FindByPredicate([&SemanticId](const FEvsPassShape& P) { return P.Id == SemanticId; });
+		if (!Pass)
+		{
+			return false;
+		}
+		const int32 Middle = Pass->PointsM.Num() / 2;
+		OutCenterCm = FVector(Pass->PointsM[Middle] * 100.0, Pass->ProfileM[Middle] * 100.0);
+		ExtentCm = FVector2D::Distance(Pass->PointsM[0], Pass->PointsM.Last()) * 60.0;
+	}
 	else
 	{
 		// 川・保護範囲は点ごとの取っ手（番号つき）だけを持つ。全部の点を囲む範囲の真ん中へ移す（DEC-167）。

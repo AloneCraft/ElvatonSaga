@@ -38,6 +38,8 @@ namespace EvsWorldCheckImpl
 	constexpr double BridgeAngleMinDeg = 60.0;		// 川との角度の下限（上限は 120 度。折り返して 60〜90 で見る）
 	constexpr double RiverSampleStepM = 5.0;
 	constexpr double RiverDigMaxM = 30.0;
+	constexpr double PassEndProbeM = 12.0;			// 峠の端の先を確かめる長さ
+	constexpr double FordOffsetSlackM = 5.0;		// 浅瀬の点が、川の幅の外へ出てよい距離
 	constexpr double RiverSurfaceBelowBaseM = 1.0;	// W(s) = min(W(前), Base − 1.0)
 	constexpr double Eps = 1e-3;
 
@@ -1214,6 +1216,14 @@ namespace EvsWorldCheckImpl
 						FString::Printf(TEXT("川 %s が、地形を残す保護範囲「%s」を通ります（範囲の中では川を掘れません）"), *River.RiverId, *Area.Name), &Area.Polygon[0]);
 				}
 			}
+			for (const FEvsPassShape& Pass : Ctx.Plan.Passes)
+			{
+				if (StripTouchesPolygon(Pass.PointsM, Pass.HalfWidthM * 2.0, Area.Polygon))
+				{
+					AddIssue(Out, TEXT("CHK-13"), EEvsCheckSeverity::Error, Pass.Id, { Area.Id },
+						FString::Printf(TEXT("峠「%s」が、地形を残す保護範囲「%s」を通ります"), *Pass.Name, *Area.Name), &Area.Polygon[0]);
+				}
+			}
 			for (const FEvsGenStrip& Road : Ctx.Plan.Highways)
 			{
 				if (StripTouchesPolygon(Road.PointsM, Road.WidthM, Area.Polygon))
@@ -1422,12 +1432,85 @@ namespace EvsWorldCheckImpl
 		}
 	}
 
+	// ---------------- CHK-13 峠と浅瀬（DEC-440） ----------------
+	// 峠の通り道と、浅瀬の岸から岸までを、最終の高さと歩行格子で歩けるか。
+	void CheckPassesAndFords(const FContext& Ctx, const FEvsGenTerrain& Final, const FEvsWalkGrid& Grid, TArray<FEvsCheckIssue>& Out)
+	{
+		auto HeightAt = [&Final](double X, double Y) { return Final.HeightM(X, Y); };
+		for (const FEvsPassShape& Pass : Ctx.Plan.Passes)
+		{
+			double Worst = 0.0;
+			FVector2D WorstAt = Pass.PointsM[0];
+			for (int32 I = 1; I < Pass.PointsM.Num(); ++I)
+			{
+				FVector2D At;
+				const double Slope = EvsWorldCheck::MaxSlopeAlong(HeightAt, Pass.PointsM[I - 1], Pass.PointsM[I], EvsPass::SpacingM, At);
+				if (Slope > Worst)
+				{
+					Worst = Slope;
+					WorstAt = At;
+				}
+			}
+			if (Worst > TrailProfileSlopeMax)
+			{
+				AddIssue(Out, TEXT("CHK-13"), EEvsCheckSeverity::Error, Pass.Id, {},
+					FString::Printf(TEXT("峠「%s」の坂が %.1f%% で、上限 %.0f%% を超えています"), *Pass.Name, Worst * 100.0, TrailProfileSlopeMax * 100.0), &WorstAt);
+			}
+			if (const FVector2D* Blocked = Pass.PointsM.FindByPredicate([&Grid](const FVector2D& P) { return !Grid.IsWalkable(P); }))
+			{
+				AddIssue(Out, TEXT("CHK-13"), EEvsCheckSeverity::Error, Pass.Id, {},
+					FString::Printf(TEXT("峠「%s」の通り道に、歩けない所があります（水・急な坂・建物）"), *Pass.Name), Blocked);
+			}
+			// 両端の先：峠を出た所が崖だと、着いても先へ進めない。
+			const int32 Last = Pass.PointsM.Num() - 1;
+			for (const TPair<int32, int32>& End : { TPair<int32, int32>(0, 1), TPair<int32, int32>(Last, Last - 1) })
+			{
+				const FVector2D From = Pass.PointsM[End.Key];
+				const FVector2D To = From + (From - Pass.PointsM[End.Value]).GetSafeNormal() * PassEndProbeM;
+				FVector2D At;
+				if (EvsWorldCheck::MaxSlopeAlong(HeightAt, From, To, 1.0, At) > EvsWalkGrid::MaxSlope)
+				{
+					AddIssue(Out, TEXT("CHK-13"), EEvsCheckSeverity::Error, Pass.Id, {},
+						FString::Printf(TEXT("峠「%s」の端のすぐ先が、歩けない急な斜面です。端を平らな所まで延ばしてください"), *Pass.Name), &At);
+				}
+			}
+		}
+		for (const FEvsGenRiver& River : Ctx.Plan.Rivers)
+		{
+			for (const FEvsGenFord& Ford : River.Fords)
+			{
+				const double Half = River.WidthM * 0.5;
+				if (Ford.OffsetM > Half + FordOffsetSlackM)
+				{
+					AddIssue(Out, TEXT("CHK-12"), EEvsCheckSeverity::Error, River.RiverId, {},
+						FString::Printf(TEXT("川「%s」の浅瀬の点が、川の中心線から %.0fm 離れています（川の中の点を指定してください）"), *River.Name, Ford.OffsetM), &Ford.AtM);
+					continue;
+				}
+				// 岸の外から反対の岸の外まで、1m ごとに歩けるか。
+				const int32 I = FMath::Clamp(FMath::FloorToInt32(Ford.AtS / EvsWorldGen::RiverSpacingM), 0, River.PointsM.Num() - 2);
+				const FVector2D Dir = (River.PointsM[I + 1] - River.PointsM[I]).GetSafeNormal();
+				const FVector2D Side(-Dir.Y, Dir.X);
+				const int32 Reach = FMath::CeilToInt32(Half + EvsWorldGen::RiverBankBlendM);
+				for (int32 Step = -Reach; Step <= Reach; ++Step)
+				{
+					const FVector2D P = Ford.AtM + Side * static_cast<double>(Step);
+					if (!Grid.IsWalkable(P))
+					{
+						AddIssue(Out, TEXT("CHK-13"), EEvsCheckSeverity::Error, River.RiverId, {},
+							FString::Printf(TEXT("川「%s」の浅瀬を歩いて渡れません（岸が急か、ほかの物がふさいでいます）"), *River.Name), &P);
+						break;
+					}
+				}
+			}
+		}
+	}
+
 	// ---------------- CHK-09 必須の経路（歩行格子 G8） ----------------
 	// 広場の点は、計画の広場（G4）の中心を近くの歩ける升目へ寄せたもの（歩行格子が覚えている）。
 	void CheckWalkPaths(const FContext& Ctx, TArray<FEvsCheckIssue>& Out)
 	{
 		const FEvsWorldDoc& Doc = Ctx.Doc;
-		if (Doc.Towns.Num() == 0)
+		if (Doc.Towns.Num() == 0 && Ctx.Plan.Passes.Num() == 0 && !Ctx.Plan.Rivers.ContainsByPredicate([](const FEvsGenRiver& R) { return R.Fords.Num() > 0; }))
 		{
 			return;
 		}
@@ -1437,6 +1520,7 @@ namespace EvsWorldCheckImpl
 		CheckEntranceSlopes(Ctx, Final, Out);
 		// CHK-11 植生の干渉は、置き場所を PCG がエディターで決めるので、反映したあとに置かれた植生を読んで確かめる（EvsWorldApplier::CheckApplied）。
 		const FEvsWalkGrid Grid = EvsWalkGrid::BuildWalkGrid(Doc, Ctx.Plan, Final);
+		CheckPassesAndFords(Ctx, Final, Grid, Out);
 		// 前の検査がもう誤りにした対象（経路の無い接続、町の外の建物、入口がふさがれた建物など）は、原因の方で直すので重ねて出さない。
 		auto AlreadyError = [&Out](const FString& Id)
 		{

@@ -364,6 +364,19 @@ FEvsWalkGrid EvsWalkGrid::BuildWalkGridWithHeight(const FEvsWorldDoc& Doc, const
 		EvsWalkForCellsNearPolyline(Strip.PointsM, EvsWalkGrid::HighwayCorridorM, [&B](int32 IX, int32 IY) { B.MarkCovered(IX, IY); });
 	}
 
+	// 峠と浅瀬（DEC-440）は、町や街道から離れていても調べる。
+	for (const FEvsPassShape& Pass : Plan.Passes)
+	{
+		EvsWalkForCellsNearPolyline(Pass.PointsM, EvsWalkGrid::HighwayCorridorM, [&B](int32 IX, int32 IY) { B.MarkCovered(IX, IY); });
+	}
+	for (const FEvsGenRiver& River : Plan.Rivers)
+	{
+		for (const FEvsGenFord& Ford : River.Fords)
+		{
+			EvsWalkForCellsNearPolyline(TArray<FVector2D>({ Ford.AtM, Ford.AtM }), River.WidthM * 0.5 + EvsWalkGrid::HighwayCorridorM, [&B](int32 IX, int32 IY) { B.MarkCovered(IX, IY); });
+		}
+	}
+
 	// 2. 川の水面下（中心線からの距離 <= 幅/2）と、建物の底面に重なる升目。
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
@@ -371,7 +384,13 @@ FEvsWalkGrid EvsWalkGrid::BuildWalkGridWithHeight(const FEvsWorldDoc& Doc, const
 		{
 			continue;	// 干上がった川床は水が無いので、歩ける地面
 		}
-		EvsWalkForCellsNearPolyline(River.PointsM, River.WidthM * 0.5, [&B](int32 IX, int32 IY) { B.MarkExisting(IX, IY, EvsWalkWater); });
+		EvsWalkForCellsNearPolyline(River.PointsM, River.WidthM * 0.5, [&B, &River](int32 IX, int32 IY)
+		{
+			if (!EvsWorldGen::IsOnFord(River, FVector2D(IX + 0.5, IY + 0.5)))	// 浅瀬（DEC-440）は歩いて渡れる
+			{
+				B.MarkExisting(IX, IY, EvsWalkWater);
+			}
+		});
 	}
 	// 倒木・大岩の列（DEC-317）は、建物の底面と同じく通れない升目にする。
 	for (const FEvsBarrierDef& Barrier : Doc.Sketch.Barriers)

@@ -65,6 +65,18 @@ struct EVSWORLDCORE_API FEvsForestDef
 	UPROPERTY() double Density = 0.6;
 };
 
+// 川の浅瀬（DEC-440）：橋が無くても歩いて渡れる所。川床を水面の少し下まで上げる。水面は変えない。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsFordDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector2D At = FVector2D::ZeroVector;	// 渡る所（m）。川の中心線のいちばん近い点へ寄せる
+	UPROPERTY() double LengthM = 14.0;		// 川の流れに沿った長さ（6〜60）
+	UPROPERTY() double WaterDepthM = 0.2;	// 水の深さ（0.05〜0.4）
+};
+
 USTRUCT()
 struct EVSWORLDCORE_API FEvsRiverDef
 {
@@ -80,6 +92,8 @@ struct EVSWORLDCORE_API FEvsRiverDef
 	// 物語の途中で水が戻る川の印（DEC-321）。干上がった川（dry）にだけ書ける。生成は水面の生成物（見えない・当たらない）を作り、
 	// ゲームは SetRiverRefilled で水を戻す。JSON のキーは "refillable"。false のときは書かない
 	UPROPERTY() bool Refillable = false;
+	// 歩いて渡れる浅瀬（DEC-440）。水のある川にだけ書ける。JSON のキーは "fords"。空なら書かない
+	UPROPERTY() TArray<FEvsFordDef> Fords;
 };
 
 // 倒木・大岩の列（DEC-317）：通れない線。主人公・仲間・敵とも越えられない（回り道をさせる）。
@@ -116,6 +130,7 @@ struct EVSWORLDCORE_API FEvsSketch
 	UPROPERTY() TArray<FEvsRiverDef> Rivers;
 	UPROPERTY() TArray<FEvsLandslideDef> Landslides;
 	UPROPERTY() TArray<FEvsBarrierDef> Barriers;	// 倒木・大岩の列（DEC-317）。JSON のキーは "barriers"。空なら書かない	// 山崩れ（DEC-316）。JSON のキーは "landslides"。空なら書かない
+	UPROPERTY() TArray<FEvsPassDef> Passes;		// 峠（DEC-440）。JSON のキーは "passes"。空なら書かない
 	// 地形の分類ファイルの名前（世界のフォルダの中。例 "terrain_mask.evsmask"）。空なら使わず、楕円の山地で地形を作る。空なら書かない
 };
 

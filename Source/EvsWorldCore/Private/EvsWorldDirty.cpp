@@ -167,9 +167,30 @@ namespace
 			&& EvsDirtyNear(A.DeckHeightM, B.DeckHeightM) && EvsDirtyNear(A.WaterMaxM, B.WaterMaxM) && EvsDirtyNear(A.RemovableSpanM, B.RemovableSpanM);
 	}
 
+	bool EvsDirtySameFords(const TArray<FEvsGenFord>& A, const TArray<FEvsGenFord>& B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 I = 0; I < A.Num(); ++I)
+		{
+			if (!EvsDirtyNear(A[I].AtS, B[I].AtS) || !EvsDirtyNear(A[I].HalfLengthM, B[I].HalfLengthM) || !EvsDirtyNear(A[I].WaterDepthM, B[I].WaterDepthM))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool EvsDirtySame(const FEvsPassShape& A, const FEvsPassShape& B)
+	{
+		return A.Id == B.Id && EvsDirtyNear(A.HalfWidthM, B.HalfWidthM) && EvsDirtyNearPoints(A.PointsM, B.PointsM) && EvsDirtyNearValues(A.ProfileM, B.ProfileM);
+	}
+
 	bool EvsDirtySame(const FEvsGenRiver& A, const FEvsGenRiver& B)
 	{
-		return A.RiverId == B.RiverId && EvsDirtyNear(A.WidthM, B.WidthM) && EvsDirtyNear(A.DepthM, B.DepthM) && A.bDry == B.bDry && A.bRefillable == B.bRefillable
+		return A.RiverId == B.RiverId && EvsDirtyNear(A.WidthM, B.WidthM) && EvsDirtyNear(A.DepthM, B.DepthM) && A.bDry == B.bDry && A.bRefillable == B.bRefillable && EvsDirtySameFords(A.Fords, B.Fords)
 			&& EvsDirtyNearPoints(A.PointsM, B.PointsM) && EvsDirtyNearValues(A.SurfaceM, B.SurfaceM);
 	}
 
@@ -440,6 +461,11 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 		[](const FEvsGenRiver& Item) { return Item.RiverId; },
 		[](const FEvsGenRiver& Item) { return EvsDirtyRectRiver(Item); },
 		[](const FEvsGenRiver& Item) { return Item.RiverId; }, Dirty);
+	// 峠（DEC-440。生成物は無く、地面だけ）。
+	EvsDirtyDiff(PlanBefore.Passes, PlanAfter.Passes,
+		[](const FEvsPassShape& Item) { return Item.Id; },
+		[](const FEvsPassShape& Item) { return Item.Box; },
+		NoId, Dirty);
 	// 広場（ID は持たない）。
 	EvsDirtyDiff(PlanBefore.Plazas, PlanAfter.Plazas,
 		[](const FEvsGenPlaza& Item) { return Item.TownId; },

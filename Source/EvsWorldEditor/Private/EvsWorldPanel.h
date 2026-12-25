@@ -706,7 +706,16 @@ private:
 			TSharedPtr<FEvsPanelItem> RiversGroup = Group(WorldItem, TEXT("rivers"), FString::Printf(TEXT("川（%d）"), Doc.Sketch.Rivers.Num()));
 			for (const FEvsRiverDef& River : Doc.Sketch.Rivers)
 			{
-				Leaf(RiversGroup, River.Id, FString::Printf(TEXT("川 %s（%s）幅 %.0fm・制御点 %d"), *River.Name, *River.Id, River.WidthM, River.Points.Num()))->bOther = true;
+				Leaf(RiversGroup, River.Id, FString::Printf(TEXT("川 %s（%s）幅 %.0fm・制御点 %d%s"), *River.Name, *River.Id, River.WidthM, River.Points.Num(),
+					River.Fords.Num() > 0 ? *FString::Printf(TEXT("・浅瀬 %d"), River.Fords.Num()) : TEXT("")))->bOther = true;
+			}
+			if (Doc.Sketch.Passes.Num() > 0)	// 峠（DEC-440）。使う世界だけ
+			{
+				TSharedPtr<FEvsPanelItem> PassesGroup = Group(WorldItem, TEXT("passes"), FString::Printf(TEXT("峠（%d）"), Doc.Sketch.Passes.Num()));
+				for (const FEvsPassDef& Pass : Doc.Sketch.Passes)
+				{
+					Leaf(PassesGroup, Pass.Id, FString::Printf(TEXT("峠 %s（%s）幅 %.0fm・制御点 %d"), *Pass.Name, *Pass.Id, Pass.WidthM, Pass.Points.Num()))->bOther = true;
+				}
 			}
 			TSharedPtr<FEvsPanelItem> MountainsGroup = Group(WorldItem, TEXT("mountains"), FString::Printf(TEXT("山地（%d）"), Doc.Sketch.Mountains.Num()));
 			for (const FEvsMountainDef& M : Doc.Sketch.Mountains)

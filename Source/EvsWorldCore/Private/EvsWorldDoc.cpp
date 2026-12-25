@@ -109,6 +109,14 @@ namespace
 		{
 			Object->RemoveField(TEXT("landslides"));
 		}
+		for (const TCHAR* Key : { TEXT("passes"), TEXT("fords") })	// 峠と、川の浅瀬（DEC-440）
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+			if (Object->TryGetArrayField(Key, Items) && Items->Num() == 0)
+			{
+				Object->RemoveField(Key);
+			}
+		}
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Object->Values)
 		{
 			if (!Field.Value.IsValid())
@@ -250,10 +258,12 @@ FEvsTerrainSampler FEvsWorldDoc::MakeTerrainSampler() const
 		const FEvsMaskTerrainPtr MaskTerrain = EvsMapImport::MakeMaskTerrain(*TerrainMaskData, static_cast<double>(World.SizeM), MakeMaskTerrainSettings());
 		FEvsTerrainSampler Sampler(MakeTerrainSettings(), Sketch.Mountains, MaskTerrain);
 		Sampler.SetLandslides(Sketch.Landslides);
+		Sampler.SetPasses(Sketch.Passes);
 		return Sampler;
 	}
 	FEvsTerrainSampler Sampler(MakeTerrainSettings(), Sketch.Mountains);
 	Sampler.SetLandslides(Sketch.Landslides);
+	Sampler.SetPasses(Sketch.Passes);
 	return Sampler;
 }
 
@@ -455,6 +465,20 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 			CheckRange(P.Y, -Half, Half, B.Id, TEXT("points.y"));
 		}
 	}
+	for (const FEvsPassDef& P : Doc.Sketch.Passes)
+	{
+		CheckId(P.Id, TEXT("峠"));
+		CheckRange(P.WidthM, 4.0, 30.0, P.Id, TEXT("widthM"));
+		if (P.Points.Num() < 2 || P.Points.Num() > 32)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の points は 2〜32 点です: %d"), *P.Id, P.Points.Num()));
+		}
+		for (const FVector2D& Point : P.Points)
+		{
+			CheckRange(Point.X, -Half, Half, P.Id, TEXT("points.x"));
+			CheckRange(Point.Y, -Half, Half, P.Id, TEXT("points.y"));
+		}
+	}
 	for (const FEvsForestDef& F : Doc.Sketch.Forests)
 	{
 		CheckId(F.Id, TEXT("森"));
@@ -477,6 +501,17 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			CheckNumber(P.X, R.Id, TEXT("points.x"));
 			CheckNumber(P.Y, R.Id, TEXT("points.y"));
+		}
+		if (R.Dry && R.Fords.Num() > 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の fords は、水のある川にだけ書けます（干上がった川は、どこでも歩けます）"), *R.Id));
+		}
+		for (const FEvsFordDef& Ford : R.Fords)
+		{
+			CheckRange(Ford.At.X, -Half, Half, R.Id, TEXT("fords.at.x"));
+			CheckRange(Ford.At.Y, -Half, Half, R.Id, TEXT("fords.at.y"));
+			CheckRange(Ford.LengthM, 6.0, 60.0, R.Id, TEXT("fords.lengthM"));
+			CheckRange(Ford.WaterDepthM, 0.05, 0.4, R.Id, TEXT("fords.waterDepthM"));
 		}
 	}
 

@@ -19,7 +19,7 @@ SEA, LAKE, PLAIN, FOREST, MOUNT, PEAK, SAND = 1, 2, 3, 4, 5, 6, 7
 cls = lambda x, y: M[int((HALF - x) / S) * N + int((y + HALF) / S)]
 # ---- 番号
 ids = Counter()
-for i in ([x['id'] for k in ('mountains', 'forests', 'rivers', 'landslides', 'barriers') for x in SK.get(k, [])] + [x['id'] for k in ('connections', 'bridges') for x in R[k]]
+for i in ([x['id'] for k in ('mountains', 'forests', 'rivers', 'landslides', 'barriers', 'passes') for x in SK.get(k, [])] + [x['id'] for k in ('connections', 'bridges') for x in R[k]]
           + [x['id'] for x in E['groups'] + CH['chests'] + PR['areas']] + [t['id'] for t in T] + [x['id'] for t in T for k in ('gates', 'streets', 'buildings') for x in t[k]]
           + [i for d in DG['dungeons'] for i in [d['id']] + [x['id'] for x in d['chests'] + d['enemyGroups']]]): ids[i] += 1
 for i, n in ids.items(): ok(n == 1, f'番号が重なる {i}')
@@ -47,6 +47,15 @@ def gap(A, B):                              # 2 つの凸の形の間。重な�
     cr = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     if any(inside(p, B) for p in A) or any(inside(p, A) for p in B) or any(cr(*e, f[0]) * cr(*e, f[1]) < 0 and cr(*f, e[0]) * cr(*f, e[1]) < 0 for e in ea for f in eb): return 0
     return min([psd(p, *e) for p in A for e in eb] + [psd(p, *e) for p in B for e in ea])
+for r in SK['rivers']:                      # 浅瀬（DEC-440）
+    q = [(v['x'], v['y']) for v in r['points']]
+    for f in r.get('fords', []):
+        ok(not r.get('dry') and 6 <= f['lengthM'] <= 60 and .05 <= f['waterDepthM'] <= .4, f'{f["name"]} の値')
+        ok(min(psd((f['at']['x'], f['at']['y']), *e) for e in zip(q, q[1:])) <= r['widthM'] / 2 + 5, f'{f["name"]} が川から離れている')
+for p in SK.get('passes', []):              # 峠（DEC-440）。坂は UE の検査 CHK-13 が見る
+    q = [(v['x'], v['y']) for v in p['points']]
+    ok(4 <= p['widthM'] <= 30 and 2 <= len(q) <= 32 and max(abs(v) for a in q for v in a) <= HALF, f'{p["name"]} の形')
+    ok(all(cls(*e) not in (SEA, LAKE) for e in (q[0], q[-1])), f'{p["name"]} の端が水の中')
 cid = {c['id']: c for c in R['connections']}
 isnorth = lambda t: t['name'] in {n['name'] for n in north['towns']}
 for t in T:

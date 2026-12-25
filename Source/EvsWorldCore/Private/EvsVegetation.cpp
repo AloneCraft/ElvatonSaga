@@ -28,6 +28,7 @@ namespace
 		Slope,
 		Landslide,
 		Barrier,
+		Pass,
 	};
 
 	const TCHAR* EvsVegWhyText(EEvsVegWhy Why)
@@ -45,6 +46,7 @@ namespace
 		case EEvsVegWhy::Slope:		return TEXT("勾配 35% 超");
 		case EEvsVegWhy::Landslide:	return TEXT("山崩れの小山の上（DEC-316）");
 		case EEvsVegWhy::Barrier:	return TEXT("倒木・大岩の列から 2m 以内（DEC-317）");
+		case EEvsVegWhy::Pass:		return TEXT("峠の中心線から 幅/2 + 2m 以内（DEC-440）");
 		default:					return TEXT("");
 		}
 	}
@@ -216,6 +218,15 @@ namespace
 			}
 		};
 		AddStrips(Plan.Highways, EvsVegetation::HighwayMarginM, EEvsVegWhy::Highway);
+		// 峠（DEC-440）。通り道の真ん中に木が立って、通れなくならないように。
+		TArray<FEvsGenStrip> PassStrips;
+		for (const FEvsPassShape& Pass : Plan.Passes)
+		{
+			FEvsGenStrip& Strip = PassStrips.AddDefaulted_GetRef();
+			Strip.WidthM = Pass.HalfWidthM * 2.0;
+			Strip.PointsM = Pass.PointsM;
+		}
+		AddStrips(PassStrips, EvsVegetation::RiverMarginM, EEvsVegWhy::Pass);
 		for (const FEvsGenRiver& River : Plan.Rivers)
 		{
 			const double Limit = River.WidthM * 0.5 + EvsVegetation::RiverMarginM;
