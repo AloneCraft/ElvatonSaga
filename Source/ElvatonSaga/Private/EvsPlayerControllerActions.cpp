@@ -620,6 +620,10 @@ void AEvsPlayerController::RunConfirm()
 		GameMode->CycleEquipForSelected(Message);
 		Notify(Message);
 	}
+	else if (UEvsPaperMapSubsystem* Maps = GetPaperMapList())
+	{
+		Maps->OpenAtCursor();	// 選んだ地図を開く（DEC-451）
+	}
 	else if (GameMode && IsMenuTabOpen(EEvsMenuTab::Items))
 	{
 		FString Message;
@@ -805,6 +809,10 @@ void AEvsPlayerController::OnCursorUp()
 	{
 		EvsMenuGrid::MoveItemCursor(GetGameInstance(), -1);
 	}
+	else if (UEvsPaperMapSubsystem* Maps = GetPaperMapList())
+	{
+		Maps->MoveListCursor(-1);
+	}
 }
 
 void AEvsPlayerController::OnCursorDown()
@@ -863,6 +871,10 @@ void AEvsPlayerController::OnCursorDown()
 	else if (Party && IsMenuTabOpen(EEvsMenuTab::Items))
 	{
 		EvsMenuGrid::MoveItemCursor(GetGameInstance(), 1);
+	}
+	else if (UEvsPaperMapSubsystem* Maps = GetPaperMapList())
+	{
+		Maps->MoveListCursor(1);
 	}
 }
 

@@ -65,7 +65,7 @@ CORE_GAMEDATA = [
 
 DEV_FLAG_RE = re.compile(rb'-Evs(?:AutoShot|Bench|ShotScreens|PlayTest)\w*', re.IGNORECASE)
 # 実行ファイルの中の名前は、先頭の - が付かない形（FParse::Param に渡す文字列）で入る。ASCII と UTF-16LE の両方を探す。
-DEV_FLAG_WORDS = ('EvsAutoShot', 'EvsBench', 'EvsShotScreens', 'EvsPlayTest')
+DEV_FLAG_WORDS = ('EvsAutoShot', 'EvsBench', 'EvsShotScreens', 'EvsShotMaps', 'EvsPlayTest')
 DEV_FLAG_BINARY_RES = [
     (re.compile(re.escape(word.encode('ascii')), re.IGNORECASE), word)
     for word in DEV_FLAG_WORDS

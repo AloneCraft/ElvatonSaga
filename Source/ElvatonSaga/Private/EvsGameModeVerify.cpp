@@ -4,6 +4,7 @@
 #include "Dom/JsonObject.h"
 #include "EvsBenchPlan.h"
 #include "EvsBenchRun.h"
+#include "EvsPaperMapSubsystem.h"
 #include "EvsPerfRecord.h"
 #include "HAL/FileManager.h"
 #include "Serialization/JsonReader.h"
@@ -68,11 +69,13 @@ void AEvsGameMode::SetupTitleScreen()
 #if UE_BUILD_SHIPPING
 	// 出荷用の構成では、検証用の起動引数を読まない（引数の文字列もバイナリに残さない。DEC-268）。
 	const bool bVerification = false;
+	const bool bShotMaps = false;
 	const bool bShotScreens = false;
 #else
 	const bool bVerification = FParse::Param(FCommandLine::Get(), TEXT("EvsAutoShot")) || FParse::Param(FCommandLine::Get(), TEXT("EvsBench"))
 		|| IsMeetingForCheck();
-	const bool bShotScreens = FParse::Param(FCommandLine::Get(), TEXT("EvsShotScreens"));
+	const bool bShotMaps = FParse::Param(FCommandLine::Get(), TEXT("EvsShotMaps"));
+	const bool bShotScreens = bShotMaps || FParse::Param(FCommandLine::Get(), TEXT("EvsShotScreens"));
 #endif
 	if (!World || !World->GetGameViewport() || (bVerification && !bShotScreens))
 	{
@@ -89,7 +92,7 @@ void AEvsGameMode::SetupTitleScreen()
 	{
 		return;
 	}
-	// 【検証用】-EvsShotScreens：題名 → はじめから → メニューの項目を順に開き、画面を Work/Screens/ へ保存して終了する。
+	// 【検証用】-EvsShotScreens（紙の地図 2 枚だけを撮るときは -EvsShotMaps）：題名 → はじめから → メニューの項目を順に開き、画面を Work/Screens/ へ保存して終了する。
 	// 題名とメニューの間はゲームが止まり、ワールドのタイマーも止まるので、止まらない時計（FTSTicker）で進める。
 	// 各段階で「止まっているか」をログへ書く（自動試験では操作役がいないため、一時停止はここで確かめる）。
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Work") / TEXT("Screens"));
@@ -161,12 +164,12 @@ void AEvsGameMode::SetupTitleScreen()
 			} },
 		{ 12.4, Shot(TEXT("screens_7_menu_behavior.png"), TEXT("メニュー：行動")) },
 		{ 12.6, [Turn]() { Turn(1, 1); } },	// 行動 → 地図
-		{ 13.4, Shot(TEXT("screens_8_menu_map.png"), TEXT("メニュー：地図")) },
-		{ 13.6, [Turn]() { Turn(-1, 4); } },	// 地図 → 装備
-		{ 14.2, Shot(TEXT("screens_9_menu_equipment.png"), TEXT("メニュー：装備")) },
-		{ 14.6, [WeakFlow, Report]() { if (WeakFlow.IsValid()) { WeakFlow->CloseMenu(); } Report(TEXT("メニューを閉じた")); } },
+		{ 14.6, Shot(TEXT("screens_8_menu_map.png"), TEXT("メニュー：地図")) },	// カメラが寄り（0.6 秒）、紙が開ききる（0.9 秒）のを待つ
+		{ 14.8, [Turn]() { Turn(-1, 4); } },	// 地図 → 装備
+		{ 16.6, Shot(TEXT("screens_9_menu_equipment.png"), TEXT("メニュー：装備")) },	// 紙がたたまれるのを待つ
+		{ 17.0, [WeakFlow, Report]() { if (WeakFlow.IsValid()) { WeakFlow->CloseMenu(); } Report(TEXT("メニューを閉じた")); } },
 		// 利用者が P キーで止めてからメニューを開いて閉じると、止めたままになるか。
-		{ 15.6, [WeakFlow, WeakBattle, Report]()
+		{ 18.0, [WeakFlow, WeakBattle, Report]()
 			{
 				if (WeakFlow.IsValid() && WeakBattle.IsValid())
 				{
@@ -181,8 +184,66 @@ void AEvsGameMode::SetupTitleScreen()
 				}
 				Report(TEXT("利用者が再開した"));
 			} },
-		{ 17.6, []() { FPlatformMisc::RequestExit(false); } },
+		{ 20.0, []() { FPlatformMisc::RequestExit(false); } },
 	};
+	if (bShotMaps)
+	{
+		// 【検証用】-EvsShotMaps：紙の地図 2 枚（DEC-451）。開く途中は、紙の開きを決まった所で止めて撮る。
+		TWeakObjectPtr<UEvsPaperMapSubsystem> WeakMap = GetGameSubsystem<UEvsPaperMapSubsystem>(this);
+		const auto OpenTo = [WeakMap](float Limit) { return [WeakMap, Limit]() { if (WeakMap.IsValid()) { WeakMap->SetOpenLimit(Limit); } }; };
+		Steps = TArray<FStep>{
+			{ 4.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->StartNewGame(); } } },
+			{ 6.4, OpenTo(0.3f) },
+			{ 6.6, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->OpenMenu(EEvsMenuTab::Map); } } },
+			{ 9.0, Shot(TEXT("maps_1_south_opening_a.png"), TEXT("南の地図：開く途中 1")) },
+			{ 9.2, OpenTo(0.6f) },
+			{ 10.0, Shot(TEXT("maps_2_south_opening_b.png"), TEXT("南の地図：開く途中 2")) },
+			{ 10.2, OpenTo(0.8f) },
+			{ 11.0, Shot(TEXT("maps_3_south_opening_c.png"), TEXT("南の地図：開く途中 3")) },
+			{ 11.2, OpenTo(1.f) },
+			{ 12.2, Shot(TEXT("maps_4_south_open.png"), TEXT("南の地図：開ききった")) },
+			// 丸を 2 つ。あとで開く世界地図の、同じ場所に出る。
+			{ 12.4, [WeakMap]()
+				{
+					if (!WeakMap.IsValid())
+					{
+						return;
+					}
+					for (const FVector2D& AtM : { FVector2D(-1200.0, -2200.0), FVector2D(1500.0, 1400.0) })
+					{
+						WeakMap->Click(WeakMap->GetProjector().WorldToScreen(AtM));
+						WeakMap->SetPendingNote(TEXT("ここ"));
+						WeakMap->EndNote(true);
+					}
+				} },
+			{ 12.8, Shot(TEXT("maps_5_south_marks.png"), TEXT("南の地図：丸")) },
+			{ 13.0, [WeakMap]() { if (WeakMap.IsValid()) { WeakMap->ZoomAt(WeakMap->GetProjector().WorldToScreen(FVector2D(-1200.0, -2200.0)), 8.0); } } },
+			{ 13.4, Shot(TEXT("maps_6_south_zoom.png"), TEXT("南の地図：拡大")) },
+			{ 13.6, [WeakFlow, WeakMode]()
+				{
+					if (WeakFlow.IsValid())
+					{
+						WeakFlow->CloseMenu();
+					}
+					if (UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(WeakMode.Get()))
+					{
+						Inventory->AddItem(TEXT("key_world_map"), 1);	// 渡す人は未定なので、ここで持たせる
+					}
+				} },
+			{ 16.0, OpenTo(0.3f) },
+			{ 16.2, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->OpenMenu(EEvsMenuTab::Map); } } },
+			{ 17.0, Shot(TEXT("maps_7_list.png"), TEXT("地図を選ぶ一覧")) },
+			{ 17.2, [WeakMap]() { if (WeakMap.IsValid()) { WeakMap->SetListCursor(1); WeakMap->OpenAtCursor(); } } },
+			{ 19.6, Shot(TEXT("maps_8_world_opening_a.png"), TEXT("世界地図：開く途中 1")) },
+			{ 19.8, OpenTo(0.6f) },
+			{ 20.6, Shot(TEXT("maps_9_world_opening_b.png"), TEXT("世界地図：開く途中 2")) },
+			{ 20.8, OpenTo(0.8f) },
+			{ 21.6, Shot(TEXT("maps_10_world_opening_c.png"), TEXT("世界地図：開く途中 3")) },
+			{ 21.8, OpenTo(1.f) },
+			{ 22.8, Shot(TEXT("maps_11_world_open.png"), TEXT("世界地図：開ききった")) },
+			{ 24.8, []() { FPlatformMisc::RequestExit(false); } },
+		};
+	}
 	// 1 コマで進める時間に上限を置き、1 コマに 1 手順だけ行う。起動の直後の長いコマで、残りの手順が 1 度に済んでしまわないように。
 	constexpr double MaxStepSec = 0.05;
 	TSharedRef<int32> Next = MakeShared<int32>(0);
@@ -197,6 +258,7 @@ void AEvsGameMode::SetupTitleScreen()
 		return *Next < Steps.Num();
 	});
 #else
+	(void)bShotMaps;
 	(void)bShotScreens;
 #endif	// !UE_BUILD_SHIPPING
 }

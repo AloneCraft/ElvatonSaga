@@ -261,7 +261,7 @@ bool EvsChapter::AllowsCinematics(const TCHAR* CommandLine)
 	return true;	// 出荷用の構成では、検証用の起動引数を読まない（DEC-268）
 #else
 	// 自動の起動の .bat と wait_times.py は、どれも -unattended を付ける。手で付け忘れても流れないよう、名前でも見る。
-	for (const TCHAR* Name : { TEXT("unattended"), TEXT("EvsPlayTest"), TEXT("EvsBench"), TEXT("EvsBenchWait"), TEXT("EvsAutoShot"), TEXT("EvsShotScreens"), TEXT("EvsVerifyCinema") })
+	for (const TCHAR* Name : { TEXT("unattended"), TEXT("EvsPlayTest"), TEXT("EvsBench"), TEXT("EvsBenchWait"), TEXT("EvsAutoShot"), TEXT("EvsShotScreens"), TEXT("EvsShotMaps"), TEXT("EvsVerifyCinema") })
 	{
 		if (FParse::Param(CommandLine, Name))
 		{

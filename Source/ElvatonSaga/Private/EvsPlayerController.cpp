@@ -446,6 +446,11 @@ void AEvsPlayerController::HoverMenuRow(int32 Id)
 	{
 		return;
 	}
+	if (UEvsPaperMapSubsystem* Maps = GetPaperMapList())
+	{
+		Maps->SetListCursor(Id);
+		return;
+	}
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
@@ -469,6 +474,12 @@ void AEvsPlayerController::HoverMenuRow(int32 Id)
 
 void AEvsPlayerController::ClickMenuRow(int32 Id)
 {
+	if (UEvsPaperMapSubsystem* Maps = GetPaperMapList())
+	{
+		Maps->SetListCursor(Id);	// 地図はクリックで開く
+		Maps->OpenAtCursor();
+		return;
+	}
 	UEvsPartySubsystem* Party = GetGameSubsystem<UEvsPartySubsystem>(this);
 	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
 	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
@@ -1047,6 +1058,12 @@ UEvsPaperMapSubsystem* AEvsPlayerController::GetOpenPaperMap() const
 {
 	UEvsPaperMapSubsystem* Map = GetGameSubsystem<UEvsPaperMapSubsystem>(this);
 	return Map && Map->IsSheetOpen() ? Map : nullptr;
+}
+
+UEvsPaperMapSubsystem* AEvsPlayerController::GetPaperMapList() const
+{
+	UEvsPaperMapSubsystem* Map = GetGameSubsystem<UEvsPaperMapSubsystem>(this);
+	return Map && IsMenuTabOpen(EEvsMenuTab::Map) && Map->IsChoosing() ? Map : nullptr;
 }
 
 void AEvsPlayerController::TickPaperMapPad(float DeltaSec)

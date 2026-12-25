@@ -380,7 +380,8 @@ public:
 	void BackFromScreen();
 	void SelectMenuTab(int32 Index);
 	// メニューの仲間・持ち物・装備の一覧（DEC-191）。Id は人物の ID（仲間・装備）か、持っている品物の並びの番号（持ち物。巻物で覚えさせる人を選んでいる間は人物の ID。DEC-224）。
-	// 乗せると選び、クリックでも選ぶ（持ち物はクリックで使う）。
+	// 地図を選ぶ一覧（DEC-451）では、行の番号。
+	// 乗せると選び、クリックでも選ぶ（持ち物はクリックで使い、地図はクリックで開く）。
 	void HoverMenuRow(int32 Id);
 	void ClickMenuRow(int32 Id);
 	// 一覧の下のボタン：order_follow・order_attack・order_hold・squad・role・sort・filter・target・use・potion・slot_prev・slot_next・equip_next・equip_best。
@@ -411,6 +412,8 @@ private:
 	void TickInputRepeat(float DeltaSec);
 	// 紙の地図が広がっている間のコントローラー（DEC-374(5)）：左スティックで矢印、LB・RB で縮小・拡大。
 	class UEvsPaperMapSubsystem* GetOpenPaperMap() const;
+	// メニューの「地図」で、どの地図を開くかを選んでいる間だけ返す（DEC-451）。
+	class UEvsPaperMapSubsystem* GetPaperMapList() const;
 	void TickPaperMapPad(float DeltaSec);
 	EvsInputRepeat::FState InputRepeats[4];	// 上・下・左・右
 	FTSTicker::FDelegateHandle InputRepeatTicker;

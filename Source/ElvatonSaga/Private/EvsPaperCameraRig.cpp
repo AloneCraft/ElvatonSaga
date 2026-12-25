@@ -10,8 +10,9 @@ FEvsPaperCameraRig::~FEvsPaperCameraRig()
 	Release();
 }
 
-void FEvsPaperCameraRig::Update(APlayerController* Controller, bool bWantOpen, float DeltaSec)
+void FEvsPaperCameraRig::Update(APlayerController* Controller, bool bWantOpen, float DeltaSec, float OpenLimit)
 {
+	Settings.Unfold.OpenLimit = OpenLimit;
 	EvsPaperScene::Step(Scene, bWantOpen, DeltaSec, Settings);
 
 	AEvsPlayerCharacter* Hero = Controller ? Cast<AEvsPlayerCharacter>(Controller->GetPawn()) : nullptr;

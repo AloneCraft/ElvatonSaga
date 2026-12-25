@@ -5,6 +5,7 @@
 // 配布物へ入れるシーケンス（映像）の一覧（DEC-291。イベントと会話の作り 8・11 節、手引き 42）。
 // ゲームは台本の playCinematic と章のデータ（chapters.json。DEC-445）に書いた名前で映像を読むので、書き出しは映像を自分では見つけられない。
 // 書き出すたびに GameData から一覧を作り、台本と章が指す映像だけを足す。
+// 紙の地図の素材も同じ所で足す：paper_map.json が指す版だけ（一覧は EvsPaperMapBake::CookPackages。DEC-450）。
 namespace EvsEventCook
 {
 	struct FCinematicList

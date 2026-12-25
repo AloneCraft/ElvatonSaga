@@ -1,94 +1,204 @@
 #include "EvsPaperMapBake.h"
 #include "EvsGameSubsystems.h"
-#include "EvsPaperMap.h"
+#include "EvsPaperMapMaterial.h"
 #include "EvsPaperMapSubsystem.h"
 #include "EvsTownData.h"
 #include "EvsWorldDoc.h"
 #include "EvsWorldEditorSubsystem.h"
-#include "AssetRegistry/AssetRegistryModule.h"
+#include "Dom/JsonObject.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
-#include "UObject/SavePackage.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Rendering/SlateRenderer.h"
-#include "RenderingThread.h"
-#include "Slate/WidgetRenderer.h"
-#include "Styling/CoreStyle.h"
-#include "TextureResource.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Text/STextBlock.h"
 
 namespace
 {
+	const TCHAR* EvsPaperMapStainSuffix = TEXT("_Stain");
+	const TCHAR* EvsPaperMapReliefSuffix = TEXT("_Relief");
+
+	// ゲームの中で開く地図。題・向き・折り目などは台本（make.py の MAPS と draw.js）が決める。
+	struct FEvsPaperMapKind
+	{
+		const TCHAR* WorldId;
+		const TCHAR* Id;
+		const TCHAR* NeedItem;		// 持っていると開ける物。空なら、はじめから
+		FVector2D WorldOffsetM;		// いま遊ぶ世界（W1）の点を、その地図の世界の点へ直す足し算（Tools/WorldPlan/make_w2.py の DX・DY）
+	};
+
+	const FEvsPaperMapKind* EvsPaperMapFindKind(const FString& WorldId)
+	{
+		static const FEvsPaperMapKind Kinds[] = {
+			{ TEXT("W1"), TEXT("south"), TEXT(""), FVector2D::ZeroVector },
+			{ TEXT("W2"), TEXT("world"), TEXT("key_world_map"), FVector2D(-4032.0, 4032.0) },
+		};
+		for (const FEvsPaperMapKind& Kind : Kinds)
+		{
+			if (WorldId.Equals(Kind.WorldId, ESearchCase::CaseSensitive))
+			{
+				return &Kind;
+			}
+		}
+		return nullptr;
+	}
+
 	FString EvsPaperMapDefaultPngDir()
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PaperMap"));
 	}
 
-	// 町名の札用：文字を Slate で描き、黒地に白の絵の明るさを濃淡にする。画面の描画ができない環境（Slate が無い・描き手が無い）では false を返す。
-	// 字の大きさは Slate の点数で決まるので、高さは「だいたい」（出来た絵の大きさが札の大きさになる）。
-	bool EvsPaperMapRasterizeText(const FString& Text, int32 HeightPx, FEvsPaperMapGlyphMask& Out)
+	FString EvsPaperMapPngPath(const FString& Dir, const FString& WorldId, int32 Version, bool bPrint = false)
 	{
-		if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+		return Dir / FString::Printf(TEXT("PaperMap_%s_v%03d%s.png"), *WorldId, Version, bPrint ? TEXT("_print") : TEXT(""));
+	}
+
+	// 抜けるときに一時フォルダーを消す。
+	struct FEvsPaperMapTempDir
+	{
+		FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("PaperMap") / FGuid::NewGuid().ToString());
+		~FEvsPaperMapTempDir() { IFileManager::Get().DeleteDirectory(*Path, false, true); }
+	};
+
+	// 台本を動かして、終わるまで待つ。失敗したら、台本が書いた「失敗：…」の行を理由にする。
+	bool EvsPaperMapRunScript(const FString& Python, const FString& Params, double TimeoutSeconds, FString& OutError)
+	{
+		void* ReadPipe = nullptr;
+		void* WritePipe = nullptr;
+		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 		{
+			OutError = TEXT("台本の返事を受け取る用意ができません");
 			return false;
 		}
-		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(6, FMath::RoundToInt32(HeightPx * 0.75f)));
-		const FVector2D Measured = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
-		const int32 W = FMath::CeilToInt32(Measured.X) + 4;
-		const int32 H = FMath::CeilToInt32(Measured.Y) + 4;
-		if (W <= 4 || H <= 4 || W > 1024 || H > 256)
+		FProcHandle Process = FPlatformProcess::CreateProc(*Python, *Params, false, true, true, nullptr, 0, nullptr, WritePipe);
+		if (!Process.IsValid())
 		{
+			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+			OutError = FString::Printf(TEXT("Python を動かせません: %s"), *Python);
 			return false;
 		}
-		const TSharedRef<SWidget> Widget = SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor::Black)
-			.Padding(2.f)
-			[
-				SNew(STextBlock).Text(FText::FromString(Text)).Font(Font).ColorAndOpacity(FLinearColor::White)
-			];
-		const FVector2D Size(W, H);
-		const TSharedRef<FWidgetRenderer> Renderer = MakeShared<FWidgetRenderer>(true);
-		UTextureRenderTarget2D* Target = FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, true);
-		if (!Target)
+		FScopedSlowTask Task(1.f, NSLOCTEXT("EvsPaperMap", "Drawing", "紙の地図を描いています（1 分ほど）"));
+		Task.MakeDialog();
+		TArray<uint8> Output;
+		auto Drain = [&Output, ReadPipe]()
 		{
+			TArray<uint8> Piece;
+			if (FPlatformProcess::ReadPipeToArray(ReadPipe, Piece))
+			{
+				Output.Append(Piece);
+			}
+		};
+		const double Start = FPlatformTime::Seconds();
+		bool bTimedOut = false;
+		while (FPlatformProcess::IsProcRunning(Process))
+		{
+			Drain();
+			if (FPlatformTime::Seconds() - Start > TimeoutSeconds)
+			{
+				bTimedOut = true;
+				FPlatformProcess::TerminateProc(Process, true);	// 自分が動かした物（とその子）だけを止める
+				FPlatformProcess::WaitForProc(Process);
+				break;
+			}
+			Task.EnterProgressFrame(0.f);
+			FPlatformProcess::Sleep(0.05f);
+		}
+		Drain();
+		int32 Code = -1;
+		FPlatformProcess::GetProcReturnCode(Process, &Code);
+		FPlatformProcess::CloseProc(Process);
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		if (bTimedOut)
+		{
+			OutError = FString::Printf(TEXT("%.0f 秒たっても描き終わりません"), TimeoutSeconds);
 			return false;
 		}
-		Target->AddToRoot();
-		Renderer->DrawWidget(Target, Widget, Size, 0.016f);	// 1 回目は並べ方を決めるだけなので 2 回描く
-		Renderer->DrawWidget(Target, Widget, Size, 0.016f);
-		FlushRenderingCommands();
-		TArray<FColor> Pixels;
-		const bool bRead = Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
-		Target->RemoveFromRoot();
-		if (!bRead || Pixels.Num() != W * H)
+		if (Code == 0)
 		{
+			return true;
+		}
+		Output.Add(0);
+		FString Text = FString(UTF8_TO_TCHAR(reinterpret_cast<const char*>(Output.GetData()))).TrimStartAndEnd();
+		if (!Text.Split(TEXT("失敗："), nullptr, &OutError, ESearchCase::CaseSensitive, ESearchDir::FromEnd))
+		{
+			OutError = FString::Printf(TEXT("描く台本が止まりました（番号 %d）：%s"), Code, *Text.Right(600));
+		}
+		return false;
+	}
+
+	struct FEvsPaperMapPixels
+	{
+		int32 Width = 0;
+		int32 Height = 0;
+		TArray64<uint8> Bgra;
+	};
+
+	bool EvsPaperMapReadPng(const FString& Path, FEvsPaperMapPixels& Out, FString& OutError)
+	{
+		TArray64<uint8> Bytes;
+		IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		const TSharedPtr<IImageWrapper> Wrapper = Module.CreateImageWrapper(EImageFormat::PNG);
+		if (!FFileHelper::LoadFileToArray(Bytes, *Path) || !Wrapper.IsValid() || !Wrapper->SetCompressed(Bytes.GetData(), Bytes.Num()) || !Wrapper->GetRaw(ERGBFormat::BGRA, 8, Out.Bgra))
+		{
+			OutError = FString::Printf(TEXT("描いた絵を読めません: %s"), *Path);
 			return false;
 		}
-		Out.Width = W;
-		Out.Height = H;
-		Out.Alpha.SetNumUninitialized(W * H);
-		for (int32 I = 0; I < W * H; ++I)
+		Out.Width = static_cast<int32>(Wrapper->GetWidth());
+		Out.Height = static_cast<int32>(Wrapper->GetHeight());
+		if (Out.Width <= 0 || Out.Height <= 0 || Out.Bgra.Num() != static_cast<int64>(Out.Width) * Out.Height * 4)
 		{
-			Out.Alpha[I] = Pixels[I].R;
+			OutError = FString::Printf(TEXT("描いた絵の大きさが合いません: %s"), *Path);
+			return false;
 		}
 		return true;
 	}
 
-	FString EvsPaperMapPngPath(const FString& Dir, const FString& WorldId, int32 Version)
+	bool EvsPaperMapSaveTexture(const FString& AssetName, const FEvsPaperMapPixels& Pixels, EvsPaperMapMaterial::ELayer Layer, FString& OutError)
 	{
-		return Dir / FString::Printf(TEXT("PaperMap_%s_v%03d.png"), *WorldId, Version);
+		const FString PackageName = EvsPaperMapBake::PackageFolder() / AssetName;
+		UPackage* Package = CreatePackage(*PackageName);
+		UTexture2D* Texture = Package ? NewObject<UTexture2D>(Package, *AssetName, RF_Public | RF_Standalone) : nullptr;
+		if (!Texture)
+		{
+			OutError = FString::Printf(TEXT("素材を作れません: %s"), *PackageName);
+			return false;
+		}
+		EvsPaperMapMaterial::SetUpTexture(*Texture, Pixels.Width, Pixels.Height, Pixels.Bgra.GetData(), Layer);
+		return EvsPaperMapMaterial::SaveAsset(*Texture, OutError);
+	}
+
+	bool EvsPaperMapCopyFile(const FString& From, const FString& To, FString& OutError)
+	{
+		IFileManager& Files = IFileManager::Get();
+		Files.MakeDirectory(*FPaths::GetPath(To), true);
+		const FString TempPath = To + TEXT(".tmp");
+		if (Files.Copy(*TempPath, *From) != COPY_OK || !Files.Move(*To, *TempPath, true, true))
+		{
+			Files.Delete(*TempPath);
+			OutError = FString::Printf(TEXT("PNG を書けません: %s"), *To);
+			return false;
+		}
+		return true;
+	}
+
+	// その地図の使う版が、もう設定にあるか。
+	bool EvsPaperMapHasEntry(const FString& ConfigPath, const FString& WorldId)
+	{
+		FString Text;
+		FString Error;
+		TArray<FEvsPaperMapEntry> Entries;
+		return FFileHelper::LoadFileToString(Text, *ConfigPath) && EvsPaperMapView::ParseConfig(Text, Entries, Error)
+			&& Entries.ContainsByPredicate([&WorldId](const FEvsPaperMapEntry& Entry) { return Entry.WorldId == WorldId; });
 	}
 }
 
@@ -102,6 +212,11 @@ FString EvsPaperMapBake::AssetNameFor(const FString& WorldId, int32 Version)
 	return FString::Printf(TEXT("T_PaperMap_%s_v%03d"), *WorldId, Version);
 }
 
+FLinearColor EvsPaperMapBake::DefaultLightDir()
+{
+	return FLinearColor(-0.6f, -0.6f, 1.f, 0.f);	// 台本の LIGHT と同じ
+}
+
 bool EvsPaperMapBake::IsValidWorldId(const FString& WorldId)
 {
 	if (WorldId.IsEmpty())
@@ -110,42 +225,10 @@ bool EvsPaperMapBake::IsValidWorldId(const FString& WorldId)
 	}
 	for (const TCHAR Ch : WorldId)
 	{
-		if (!FChar::IsAlnum(Ch) && Ch != TEXT('_') && Ch != TEXT('-'))
+		if (Ch > 127 || (!FChar::IsAlnum(Ch) && Ch != TEXT('_') && Ch != TEXT('-')))
 		{
 			return false;
 		}
-	}
-	return true;
-}
-
-bool EvsPaperMapBake::WritePng(const FEvsPaperMapImage& Image, const FString& Path, FString& OutError)
-{
-	if (Image.Width <= 0 || Image.Height <= 0 || Image.Pixels.Num() != Image.Width * Image.Height)
-	{
-		OutError = TEXT("画像の大きさと画素の数が合いません");
-		return false;
-	}
-	IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-	const TSharedPtr<IImageWrapper> Wrapper = Module.CreateImageWrapper(EImageFormat::PNG);
-	if (!Wrapper.IsValid() || !Wrapper->SetRaw(Image.Pixels.GetData(), static_cast<int64>(Image.Pixels.Num()) * sizeof(FColor), Image.Width, Image.Height, ERGBFormat::BGRA, 8))
-	{
-		OutError = TEXT("PNG の形にできません");
-		return false;
-	}
-	const TArray64<uint8> Bytes = Wrapper->GetCompressed();
-	IFileManager& Files = IFileManager::Get();
-	Files.MakeDirectory(*FPaths::GetPath(Path), true);
-	const FString TempPath = Path + TEXT(".tmp");
-	if (Bytes.Num() == 0 || !FFileHelper::SaveArrayToFile(Bytes, *TempPath))
-	{
-		OutError = FString::Printf(TEXT("PNG を書けません: %s"), *TempPath);
-		return false;
-	}
-	if (!Files.Move(*Path, *TempPath, true, true))
-	{
-		Files.Delete(*TempPath);
-		OutError = FString::Printf(TEXT("PNG を置き換えられません: %s"), *Path);
-		return false;
 	}
 	return true;
 }
@@ -155,8 +238,11 @@ int32 EvsPaperMapBake::NextVersion(const FString& WorldId, bool bCheckAsset, con
 	const FString Dir = PngDir.IsEmpty() ? EvsPaperMapDefaultPngDir() : PngDir;
 	for (int32 Version = 1; Version < 10000; ++Version)
 	{
-		const bool bAssetTaken = bCheckAsset && FPackageName::DoesPackageExist(PackageFolder() / AssetNameFor(WorldId, Version));
-		const bool bPngTaken = IFileManager::Get().FileExists(*EvsPaperMapPngPath(Dir, WorldId, Version));
+		const FString Package = PackageFolder() / AssetNameFor(WorldId, Version);
+		const bool bAssetTaken = bCheckAsset && (FPackageName::DoesPackageExist(Package)
+			|| FPackageName::DoesPackageExist(Package + EvsPaperMapStainSuffix) || FPackageName::DoesPackageExist(Package + EvsPaperMapReliefSuffix));
+		const bool bPngTaken = IFileManager::Get().FileExists(*EvsPaperMapPngPath(Dir, WorldId, Version))
+			|| IFileManager::Get().FileExists(*EvsPaperMapPngPath(Dir, WorldId, Version, true));
 		if (!bAssetTaken && !bPngTaken)
 		{
 			return Version;
@@ -178,12 +264,70 @@ FEvsWorldDoc EvsPaperMapBake::WithShownTownNames(const FEvsWorldDoc& Doc)
 	return Shown;
 }
 
+bool EvsPaperMapBake::IsGameMap(const FString& WorldId)
+{
+	return EvsPaperMapFindKind(WorldId) != nullptr;
+}
+
+bool EvsPaperMapBake::MakeEntry(const FString& WorldId, const FString& PackageName, const FString& InfoJson, FEvsPaperMapEntry& OutEntry, FString& OutError)
+{
+	const FEvsPaperMapKind* Kind = EvsPaperMapFindKind(WorldId);
+	if (!Kind)
+	{
+		OutError = FString::Printf(TEXT("世界 %s は、ゲームの中で開く地図ではありません"), *WorldId);
+		return false;
+	}
+	TSharedPtr<FJsonObject> Info;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InfoJson), Info) || !Info.IsValid())
+	{
+		OutError = TEXT("描く台本の返事（info.json）を読めません");
+		return false;
+	}
+	auto ReadNumbers = [&Info](const TCHAR* Field)
+	{
+		TArray<double> Numbers;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (Info->TryGetArrayField(Field, Values))
+		{
+			for (const TSharedPtr<FJsonValue>& Value : *Values)
+			{
+				Numbers.Add(Value->AsNumber());
+			}
+		}
+		return Numbers;
+	};
+	FEvsPaperMapEntry Entry;
+	Entry.Id = Kind->Id;
+	Entry.WorldId = WorldId;
+	Entry.Asset = PackageName;
+	Entry.NeedItem = Kind->NeedItem;
+	Entry.WorldOffsetM = Kind->WorldOffsetM;
+	Entry.FoldsV = ReadNumbers(TEXT("foldsV"));
+	Entry.FoldsH = ReadNumbers(TEXT("foldsH"));
+	const TArray<double> Rect = ReadNumbers(TEXT("mapRect"));
+	if (!Info->TryGetStringField(TEXT("title"), Entry.Title) || !Info->TryGetNumberField(TEXT("aspect"), Entry.Aspect)
+		|| !Info->TryGetNumberField(TEXT("worldSizeM"), Entry.WorldSizeM) || !Info->TryGetNumberField(TEXT("age"), Entry.Age)
+		|| Rect.Num() != 4 || Entry.FoldsV.IsEmpty() || Entry.FoldsH.IsEmpty())
+	{
+		OutError = TEXT("描く台本の返事（info.json）に、要る項目がありません");
+		return false;
+	}
+	Entry.MapRect = FVector4(Rect[0], Rect[1], Rect[2], Rect[3]);
+	OutEntry = Entry;
+	return true;
+}
+
 FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvsPaperMapBakeOptions& Options)
 {
 	FEvsPaperMapBakeResult Result;
 	if (!IsValidWorldId(Options.WorldId))
 	{
 		Result.Error = FString::Printf(TEXT("世界 ID に使えない文字があります（英数字・_・- だけ）: %s"), *Options.WorldId);
+		return Result;
+	}
+	if (Options.bActivate && Options.bWriteAsset && !IsGameMap(Options.WorldId))
+	{
+		Result.Error = FString::Printf(TEXT("世界 %s は、ゲームの中で開く地図ではないので、ゲームで使う版にできません"), *Options.WorldId);
 		return Result;
 	}
 	const FString PngDir = Options.PngDir.IsEmpty() ? EvsPaperMapDefaultPngDir() : Options.PngDir;
@@ -193,30 +337,75 @@ FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvs
 		Result.Error = TEXT("空いている版の番号がありません");
 		return Result;
 	}
+	const FString Python = Options.PythonPath.IsEmpty()
+		? FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Python3/Win64/python.exe")) : Options.PythonPath;
+	const FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/PaperMap/make.py"));
+	for (const FString& Needed : { Python, Script })
+	{
+		if (!IFileManager::Get().FileExists(*Needed))
+		{
+			Result.Error = FString::Printf(TEXT("絵を描くのに要る物がありません: %s"), *Needed);
+			return Result;
+		}
+	}
 
-	FEvsPaperMapSettings Settings;
-	Settings.ImageSize = Options.ImageSize;
-	const FEvsWorldDoc Drawn = Options.bTownLabels ? WithShownTownNames(Doc) : Doc;
-	const FEvsPaperMapImage Image = EvsPaperMap::Bake(Drawn, Settings, Options.bTownLabels ? FEvsPaperMapTextRasterizer(&EvsPaperMapRasterizeText) : FEvsPaperMapTextRasterizer());
+	// 世界の文書を、世界のフォルダーの形で書き出す（保存前の編集も入る。正本は触らない）。
+	FEvsPaperMapTempDir Temp;
+	const FString WorldDir = Temp.Path / TEXT("world");
+	const FString OutDir = Options.LayerDir.IsEmpty() ? Temp.Path / TEXT("out") : FPaths::ConvertRelativePathToFull(Options.LayerDir);
+	FEvsWorldDoc Drawn = WithShownTownNames(Doc);
+	Drawn.World.WorldId = Options.WorldId;
+	TArray<FString> Errors;
+	if (!EvsWorldDocIO::Save(WorldDir, Drawn, Errors))
+	{
+		Result.Error = TEXT("世界を台本へ渡せません：") + FString::Join(Errors, TEXT(" / "));
+		return Result;
+	}
+	const int32 PrintWidth = FMath::Max(0, Options.PrintImageSize);
+	const bool bTwice = PrintWidth > 0 && PrintWidth != Options.ImageSize;	// 大きさが違えば、2 回描く
+	FString Params = FString::Printf(TEXT("-I -B -X utf8 \"%s\" %s --world-dir \"%s\" --out \"%s\" --width %d --print-width %d --timeout %d"),
+		*Script, *Options.WorldId, *WorldDir, *OutDir, Options.ImageSize, PrintWidth, FMath::Max(1, FMath::FloorToInt32(Options.TimeoutSeconds * (bTwice ? 0.45 : 0.9))));
+	if (!Options.FontPath.IsEmpty())
+	{
+		Params += FString::Printf(TEXT(" --font \"%s\""), *Options.FontPath);
+	}
+	if (!Options.BrowserPath.IsEmpty())
+	{
+		Params += FString::Printf(TEXT(" --browser \"%s\""), *Options.BrowserPath);
+	}
+	if (!EvsPaperMapRunScript(Python, Params, Options.TimeoutSeconds, Result.Error))
+	{
+		return Result;
+	}
+	const FString CleanPath = OutDir / TEXT("clean.png");
+	FEvsPaperMapPixels Clean;
+	FString Info;
+	if (!EvsPaperMapReadPng(CleanPath, Clean, Result.Error))
+	{
+		return Result;
+	}
+	if (!FFileHelper::LoadFileToString(Info, *(OutDir / TEXT("info.json"))))
+	{
+		Result.Error = TEXT("描く台本の返事（info.json）がありません");
+		return Result;
+	}
 	Result.Version = Version;
-	Result.ImageSize = Image.Width;
+	Result.ImageSize = Clean.Width;
+	Result.ImageHeight = Clean.Height;
 
 	if (Options.bWritePng)
 	{
 		const FString PngPath = EvsPaperMapPngPath(PngDir, Options.WorldId, Version);
-		if (!WritePng(Image, PngPath, Result.Error))
+		if (!EvsPaperMapCopyFile(CleanPath, PngPath, Result.Error))
 		{
 			return Result;
 		}
 		Result.PngPath = PngPath;
 	}
-	if (Options.PrintImageSize > 0)
+	if (PrintWidth > 0)
 	{
-		FEvsPaperMapSettings Print = Settings;
-		Print.ImageSize = Options.PrintImageSize;
-		const FEvsPaperMapImage PrintImage = EvsPaperMap::Bake(Drawn, Print, Options.bTownLabels ? FEvsPaperMapTextRasterizer(&EvsPaperMapRasterizeText) : FEvsPaperMapTextRasterizer());
-		const FString PrintPath = EvsPaperMapPngPath(PngDir, Options.WorldId, Version).Replace(TEXT(".png"), TEXT("_print.png"));
-		if (!WritePng(PrintImage, PrintPath, Result.Error))
+		const FString PrintPath = EvsPaperMapPngPath(PngDir, Options.WorldId, Version, true);
+		if (!EvsPaperMapCopyFile(OutDir / TEXT("print.png"), PrintPath, Result.Error))
 		{
 			return Result;
 		}
@@ -226,49 +415,25 @@ FEvsPaperMapBakeResult EvsPaperMapBake::Bake(const FEvsWorldDoc& Doc, const FEvs
 	if (Options.bWriteAsset)
 	{
 		const FString AssetName = AssetNameFor(Options.WorldId, Version);
-		const FString PackageName = PackageFolder() / AssetName;
-		UPackage* Package = CreatePackage(*PackageName);
-		if (!Package)
+		FEvsPaperMapPixels Stain;
+		FEvsPaperMapPixels Relief;
+		if (!EvsPaperMapReadPng(OutDir / TEXT("stain.png"), Stain, Result.Error) || !EvsPaperMapReadPng(OutDir / TEXT("relief.png"), Relief, Result.Error)
+			|| !EvsPaperMapMaterial::EnsureSaved(Result.Error)
+			|| !EvsPaperMapSaveTexture(AssetName + EvsPaperMapStainSuffix, Stain, EvsPaperMapMaterial::ELayer::Stain, Result.Error)
+			|| !EvsPaperMapSaveTexture(AssetName + EvsPaperMapReliefSuffix, Relief, EvsPaperMapMaterial::ELayer::Relief, Result.Error)
+			|| !EvsPaperMapSaveTexture(AssetName, Clean, EvsPaperMapMaterial::ELayer::Clean, Result.Error))
 		{
-			Result.Error = FString::Printf(TEXT("パッケージを作れません: %s"), *PackageName);
 			return Result;
 		}
-		UTexture2D* Texture = NewObject<UTexture2D>(Package, *AssetName, RF_Public | RF_Standalone);
-		if (!Texture)
-		{
-			Result.Error = FString::Printf(TEXT("テクスチャを作れません: %s"), *PackageName);
-			return Result;
-		}
-		Texture->Source.Init(Image.Width, Image.Height, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Image.Pixels.GetData()));
-		// 地図は拡大して見るので、縮小画像（ミップ）も圧縮もしない。画面の部品（UI）用の扱い。
-		Texture->SRGB = true;
-		Texture->CompressionSettings = TC_EditorIcon;
-		Texture->MipGenSettings = TMGS_NoMipmaps;
-		Texture->LODGroup = TEXTUREGROUP_UI;
-		Texture->NeverStream = true;
-		Texture->PostEditChange();
-		Package->MarkPackageDirty();
-		FAssetRegistryModule::AssetCreated(Texture);
+		Result.PackageName = PackageFolder() / AssetName;
 
-		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
-		FSavePackageArgs SaveArgs;
-		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
-		SaveArgs.SaveFlags = SAVE_NoError;
-		if (!UPackage::SavePackage(Package, Texture, *Filename, SaveArgs))
-		{
-			Result.Error = FString::Printf(TEXT("アセットを保存できません: %s"), *Filename);
-			return Result;
-		}
-		Result.PackageName = PackageName;
-
-		// ゲームで使う版：頼まれたとき、または、まだ使う版が決まっていないとき。
+		// ゲームで使う版：頼まれたとき、または、その地図の使う版がまだ決まっていないとき。
 		const FString ConfigPath = EvsPaperMapView::ConfigPath();
-		if (Options.bActivate || !IFileManager::Get().FileExists(*ConfigPath))
+		if (IsGameMap(Options.WorldId) && (Options.bActivate || !EvsPaperMapHasEntry(ConfigPath, Options.WorldId)))
 		{
-			FString ConfigError;
-			if (!EvsPaperMapView::WriteConfig(ConfigPath, PackageName, ConfigError, Doc.World.SizeM))
+			FEvsPaperMapEntry Entry;
+			if (!MakeEntry(Options.WorldId, Result.PackageName, Info, Entry, Result.Error) || !EvsPaperMapView::WriteEntry(ConfigPath, Entry, Result.Error))
 			{
-				Result.Error = ConfigError;
 				return Result;
 			}
 			Result.bActivated = true;
@@ -296,16 +461,44 @@ FEvsPaperMapBakeResult EvsPaperMapBake::BakeWorld(const FString& WorldsRoot, con
 	return Bake(Doc, Options);
 }
 
+TArray<FString> EvsPaperMapBake::CookPackages(const FString& ConfigText, TFunctionRef<bool(const FString& PackageName)> Exists, TArray<FString>& OutMissing)
+{
+	TArray<FString> Out;
+	if (ConfigText.IsEmpty())
+	{
+		return Out;
+	}
+	TArray<FEvsPaperMapEntry> Entries;
+	FString Error;
+	if (!EvsPaperMapView::ParseConfig(ConfigText, Entries, Error))
+	{
+		OutMissing.Add(Error);
+		return Out;
+	}
+	TArray<FString> Wanted = { EvsPaperMapMaterial::PackageName() };
+	for (const FEvsPaperMapEntry& Entry : Entries)
+	{
+		Wanted.Add(Entry.Asset);
+		Wanted.Add(Entry.Asset + EvsPaperMapStainSuffix);
+		Wanted.Add(Entry.Asset + EvsPaperMapReliefSuffix);
+	}
+	for (const FString& Package : Wanted)
+	{
+		(Exists(Package) ? Out : OutMissing).AddUnique(Package);
+	}
+	return Out;
+}
+
 FString EvsPaperMapBake::DescribeResult(const FEvsPaperMapBakeResult& Result)
 {
 	if (!Result.bOk)
 	{
 		return TEXT("紙の地図を焼けませんでした：") + (Result.Error.IsEmpty() ? FString(TEXT("理由が分かりません")) : Result.Error);
 	}
-	FString Text = FString::Printf(TEXT("紙の地図を焼きました：版 %d（%d 画素）"), Result.Version, Result.ImageSize);
+	FString Text = FString::Printf(TEXT("紙の地図を焼きました：版 %d（%d×%d 画素）"), Result.Version, Result.ImageSize, Result.ImageHeight);
 	if (!Result.PackageName.IsEmpty())
 	{
-		Text += TEXT("・アセット ") + Result.PackageName;
+		Text += TEXT("・素材 ") + Result.PackageName;
 	}
 	if (!Result.PngPath.IsEmpty())
 	{
@@ -333,21 +526,20 @@ FString EvsPaperMapBake::BakeOpenDoc(const FEvsWorldDoc& Doc, bool bWorldOpen, c
 	return DescribeResult(OutResult);
 }
 
-// 使い方：Evs.BakePaperMap <世界ID> [一辺の画素数] [PNG の書き出し先] [activate]
-// 紙の地図を新しい版として焼く（アセット＋PNG）。WorldData は読むだけ。
+// 使い方：Evs.BakePaperMap <世界ID> [横の画素の数] [PNG の書き出し先] [activate]
+// 紙の地図を新しい版として焼く（素材＋PNG）。WorldData は読むだけ。
 static FAutoConsoleCommand GEvsBakePaperMapCommand(
 	TEXT("Evs.BakePaperMap"),
-	TEXT("紙の地図を焼く（14.08.04）。使い方: Evs.BakePaperMap <世界ID> [一辺の画素数=2048] [PNG の書き出し先] [activate]"),
+	TEXT("紙の地図を焼く（14.08.04）。使い方: Evs.BakePaperMap <世界ID> [横の画素の数=4096] [PNG の書き出し先] [activate]"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogEvsEditor, Error, TEXT("使い方: Evs.BakePaperMap <世界ID> [一辺の画素数] [PNG の書き出し先] [activate]"));
+			UE_LOG(LogEvsEditor, Error, TEXT("使い方: Evs.BakePaperMap <世界ID> [横の画素の数] [PNG の書き出し先] [activate]"));
 			return;
 		}
 		FEvsPaperMapBakeOptions Options;
 		Options.WorldId = Args[0];
-		Options.PrintImageSize = EvsPaperMapBake::DefaultPrintImageSize;
 		if (Args.Num() >= 2 && FCString::Atoi(*Args[1]) > 0)
 		{
 			Options.ImageSize = FCString::Atoi(*Args[1]);
@@ -360,11 +552,10 @@ static FAutoConsoleCommand GEvsBakePaperMapCommand(
 		const FEvsPaperMapBakeResult Result = EvsPaperMapBake::BakeWorld(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData")), Options);
 		if (Result.bOk)
 		{
-			UE_LOG(LogEvsEditor, Display, TEXT("紙の地図を焼きました：版 %d・%d 画素・アセット %s・PNG %s・ゲームで使う版にした %s"),
-				Result.Version, Result.ImageSize, *Result.PackageName, *Result.PngPath, Result.bActivated ? TEXT("はい") : TEXT("いいえ"));
+			UE_LOG(LogEvsEditor, Display, TEXT("%s"), *EvsPaperMapBake::DescribeResult(Result));
 		}
 		else
 		{
-			UE_LOG(LogEvsEditor, Error, TEXT("紙の地図を焼けませんでした：%s"), *Result.Error);
+			UE_LOG(LogEvsEditor, Error, TEXT("%s"), *EvsPaperMapBake::DescribeResult(Result));
 		}
 	}));

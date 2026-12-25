@@ -2,8 +2,11 @@
 #include "EvsChapters.h"
 #include "EvsEvents.h"
 #include "EvsGameSubsystems.h"
+#include "EvsPaperMapBake.h"
+#include "EvsPaperMapSubsystem.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/SoftObjectPath.h"
@@ -29,16 +32,40 @@ namespace EvsEventCookImpl
 		}
 	}
 
+	void EvsCookAdd(const FString& Package, TArray<UE::Cook::FPackageCookRule>& InOutRules)
+	{
+		UE::Cook::FPackageCookRule& Rule = InOutRules.AddDefaulted_GetRef();
+		Rule.PackageName = FName(*Package);
+		Rule.InstigatorName = FName(TEXT("EvsEventCook"));
+		Rule.CookRule = UE::Cook::EPackageCookRule::AddToCook;
+	}
+
+	// 紙の地図：設定が指す版の素材と材質だけを入れる。焼いた古い版は入れない。
+	void EvsCookPaperMaps(TArray<UE::Cook::FPackageCookRule>& InOutRules)
+	{
+		FString ConfigText;
+		FFileHelper::LoadFileToString(ConfigText, *EvsPaperMapView::ConfigPath());	// 無ければ空（地図がまだ無い）
+		TArray<FString> Missing;
+		const TArray<FString> Packages = EvsPaperMapBake::CookPackages(ConfigText, [](const FString& Package) { return FPackageName::DoesPackageExist(Package); }, Missing);
+		for (const FString& Package : Packages)
+		{
+			EvsCookAdd(Package, InOutRules);
+		}
+		for (const FString& Message : Missing)
+		{
+			UE_LOG(LogEvsEventCook, Warning, TEXT("紙の地図の素材がありません（配布物に入りません）：%s"), *Message);
+		}
+		UE_LOG(LogEvsEventCook, Display, TEXT("配布物へ入れる紙の地図の素材：%d（無い物 %d）"), Packages.Num(), Missing.Num());
+	}
+
 	void EvsCookOnModify(UE::Cook::ICookInfo&, TArray<UE::Cook::FPackageCookRule>& InOutRules)
 	{
+		EvsCookPaperMaps(InOutRules);
 		const EvsEventCook::FCinematicList List = EvsEventCook::MakeList(UEvsMasterDataSubsystem::GetGameDataDirectory(),
 			[](const FString& ObjectPath) { return EvsEventCook::IsSequenceAsset(ObjectPath); });
 		for (const FString& Package : List.Packages)
 		{
-			UE::Cook::FPackageCookRule& Rule = InOutRules.AddDefaulted_GetRef();
-			Rule.PackageName = FName(*Package);
-			Rule.InstigatorName = FName(TEXT("EvsEventCook"));
-			Rule.CookRule = UE::Cook::EPackageCookRule::AddToCook;
+			EvsCookAdd(Package, InOutRules);
 			UE_LOG(LogEvsEventCook, Display, TEXT("台本か章が指す映像を配布物へ入れます：%s"), *Package);
 		}
 		// まだ無い映像は、遊びでは飛ばして進む。書き出しも止めない。

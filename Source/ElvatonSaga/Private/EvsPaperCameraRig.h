@@ -21,8 +21,8 @@ class FEvsPaperCameraRig
 public:
 	~FEvsPaperCameraRig();
 
-	// 1 刻み進める。bWantOpen は「地図を見せたいか」。
-	void Update(APlayerController* Controller, bool bWantOpen, float DeltaSec);
+	// 1 刻み進める。bWantOpen は「地図を見せたいか」。OpenLimit は、途中の画を撮る検証のときだけ 1 より小さくする。
+	void Update(APlayerController* Controller, bool bWantOpen, float DeltaSec, float OpenLimit = 1.f);
 
 	// 預かっているものを、すべて元へ戻す（HUD が消えるときにも呼ぶ）。
 	void Release();

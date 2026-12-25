@@ -101,6 +101,7 @@ private:
 	// 紙の地図の丸に書く、ひとことの入力（DEC-374(5)）。
 	TSharedPtr<class SEditableTextBox> PaperNote;
 	int32 PaperNoteMark = INDEX_NONE;	// 入力を出している丸（変わったときだけ、字と入力先を入れ替える）
+	void UpdatePaperMap(float DeltaSec);	// どの地図を開くかを決め、カメラと紙を 1 刻み進める
 	void UpdatePaperNote();
 	bool IsPaperMapShown() const;
 	const struct FSlateBrush* GetPaperMapBrush() const;

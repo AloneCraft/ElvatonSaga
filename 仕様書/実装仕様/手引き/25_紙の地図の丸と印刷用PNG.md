@@ -2,13 +2,15 @@
 
 **できた（2026-12-24。試験は合格）。**「調べたこと」「Fact」「いまのコード・データの事実」「確かめた事」と行番号は、作る前のコードのもの。
 
+**2026-12-25 に変わった所**：地図は 2 枚になり、紙は横長で折り目のある形になった。丸の決まりは同じ。絵の作り・素材・画面と世界の位置の計算は、[手引き 52](52_紙の地図2枚.md) を見る。
+
 この手引きは、紙の地図に「丸」と「ひとこと」を書き込めるようにすることと、印刷用の大きな PNG を書き出すことを作る人のためのものである。
 
 - 元にする決定：DEC-374(5)(6)、DEC-376(7)、DEC-345(8)、DEC-205（書き込みは記録に残る）。決定記録が最上位である。
 - この手引きと他の文書が食い違うときは、この手引きを正とする（決定記録とだけは食い違わせない）。
 - 仕様の元：`仕様書/14_UI・UX/08_ワールドマップ画面/04_紙の地図.md`。
 - コードの場所（2026-12-21 時点の名前。行番号は動くので、関数名で探すこと）：
-  - 地図の絵を作る部分：`Source/EvsWorldCore/Public/EvsPaperMap.h`、`Private/EvsPaperMap.cpp`（`Render`、`Bake`、`WorldToPixel`、`AgePaper`）。
+  - 地図の絵を作る部分：`Tools/PaperMap/`（`make.py`・`draw.js`）。2026-12-25 に、手描き風の絵へ替えた（[手引き 52](52_紙の地図2枚.md)）。
   - 焼き込みの道具：`Source/EvsWorldEditor/Private/EvsPaperMapBake.cpp`（PNG を書く）。
   - 遊びの中の表示：`Source/ElvatonSaga/Private/EvsPaperSheetWidget.cpp`、`EvsPaperUnfold.cpp`、`EvsHudWidget.cpp`、`EvsPaperMapSubsystem.cpp`。
   - 記録：`Source/ElvatonSaga/Public/EvsGameTypes.h` の `FEvsSaveData`、`Private/EvsGameRules.cpp` の `FromJson`／`ClampValues`、`Private/EvsGameSubsystems.cpp` の `SaveToSlot`／`LoadFromSlot`。
@@ -47,8 +49,8 @@
 ### 丸の入れ物と位置の変換
 
 - 部品は `ElvatonSaga` の `EvsPaperMarks.h/.cpp`。丸 1 個は、世界の位置（m）とひとこと。足す・消す・書き直すはここで行う。101 個目は断る。ひとことは改行を除き、40 文字で切る。
-- 画面と世界の行き来は `FEvsPaperProjector`。紙の傾きと拡大を合わせて計算する。紙の外と、たたんだ紙の上は「書けない所」と答える。絵の画素から世界へ戻す `EvsPaperMap::PixelToWorld` も足した。
-- 世界の大きさは、地図の設定ファイルの `worldSizeM` から読む（無ければ 4032m）。
+- 画面と世界の行き来は `FEvsPaperProjector`。折れた面の傾きと拡大を合わせて計算する（[手引き 52](52_紙の地図2枚.md) の 4 節）。紙の外・飾りの枠・たたんだ紙の上は「書けない所」と答える。
+- 世界の大きさは、地図の設定ファイルの `worldSizeM` から読む。
 
 ### 記録
 
@@ -63,15 +65,16 @@
 
 ### 印刷用 PNG
 
-- 焼き込みの道具（`EvsPaperMapBake.cpp`）に `PrintImageSize` がある。`-print=4096` を付けると、いつもの絵のほかに、名前の終わりが `_print.png` の大きな絵を書く。
-- 高さの格子は、印刷用でも 2048 まで（`GridSizeFor`）。丸とひとことは入らない（書き出しの道具は記録を読まない）。
+- 焼き込みの道具（`EvsPaperMapBake.cpp`）に `PrintImageSize` がある。何も付けなければ横 4096 で、いつもの絵のほかに、名前の終わりが `_print.png` の全部を重ねた絵を書く。`-print=0` で書かない。
+- 丸とひとことは入らない（書き出しの道具は記録を読まない）。
+- 手で描き足すときは `PaperMap_<世界 ID>_vNNN.png` を元にする。新しい版の素材にするなら、`_Stain` と `_Relief` も同じ版の名前で要る。
 
 ### 試験
 
 - `Evs.Game.PaperMark.Rules`：数と文字数の上限、記録の行き来、古い記録、壊れた記録。
 - `Evs.Game.PaperMark.Project`：位置の行き来、紙の外、拡大の範囲、丸の当たりの大きさ。
 - `Evs.Game.PaperMark.Sheet`：つける・書き直す・やめる・消す・ずらす・100 個のときの断り・コントローラー。
-- `Evs.Editor.PaperMap.PngSize`：書き出す絵の大きさと、格子の上限。
+- `Tools/tests/test_paper_map.py`・`Evs.Editor.PaperMap.*`・`EvsGpu.Editor.PaperMap.Draw`：描く台本と、焼き込み。
 
 ## 4. 作らないもの
 

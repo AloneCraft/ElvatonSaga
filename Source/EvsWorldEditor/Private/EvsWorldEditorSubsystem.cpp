@@ -1251,7 +1251,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	if (Args.FindRef(TEXT("op")) == TEXT("papermap"))
 	{
 		// 紙の地図を焼く（14.08.04）。生成コアの Run はアセットを作れないので、エディター側の同じ処理（Evs.BakePaperMap と共通）を呼ぶ。
-		// 例：-run=EvsWorld -world=W1 -op=papermap -size=2048 -png=<書き出し先> [-activate] [-noasset]
+		// 例：-run=EvsWorld -world=W1 -op=papermap -size=4096 -png=<書き出し先> [-activate] [-noasset]
 		FEvsPaperMapBakeOptions Options;
 		Options.WorldId = Args.FindRef(TEXT("world"));
 		if (FCString::Atoi(*Args.FindRef(TEXT("size"))) > 0)
@@ -1259,7 +1259,10 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 			Options.ImageSize = FCString::Atoi(*Args.FindRef(TEXT("size")));
 		}
 		Options.PngDir = Args.FindRef(TEXT("png"));
-		Options.PrintImageSize = FCString::Atoi(*Args.FindRef(TEXT("print")));	// -print=4096 で印刷用の PNG も書く
+		if (Args.Contains(TEXT("print")))	// 印刷用の PNG の横。-print=0 なら書かない
+		{
+			Options.PrintImageSize = FCString::Atoi(*Args.FindRef(TEXT("print")));
+		}
 		Options.bActivate = FParse::Param(*Params, TEXT("activate"));
 		// -noasset：見た目を確かめるための PNG だけを書き、アセットもゲームで使う版も変えない。
 		Options.bWriteAsset = !FParse::Param(*Params, TEXT("noasset"));
@@ -1269,8 +1272,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 			UE_LOG(LogEvsEditor, Error, TEXT("紙の地図を焼けませんでした：%s"), *Baked.Error);
 			return 2;
 		}
-		UE_LOG(LogEvsEditor, Display, TEXT("紙の地図を焼きました：版 %d・%d 画素・アセット %s・PNG %s・ゲームで使う版にした %s"),
-			Baked.Version, Baked.ImageSize, *Baked.PackageName, *Baked.PngPath, Baked.bActivated ? TEXT("はい") : TEXT("いいえ"));
+		UE_LOG(LogEvsEditor, Display, TEXT("%s"), *EvsPaperMapBake::DescribeResult(Baked));
 		return 0;
 	}
 	// 地図画像の取り込み（M1-09）。専用タブのボタンと同じ関数（EvsMapImportEditor::ImportMapImageAsNewWorld）を通る。

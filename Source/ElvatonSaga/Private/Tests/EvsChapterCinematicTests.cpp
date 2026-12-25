@@ -194,7 +194,7 @@ bool FEvsChapterFilmRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ふつうの起動"), EvsChapter::AllowsCinematics(TEXT("ElvatonSaga.uproject -game -windowed -ResX=1920 -ResY=1080 -log")));
 	TestTrue(TEXT("確認の一覧を出す起動"), EvsChapter::AllowsCinematics(TEXT("ElvatonSaga.uproject -game -EvsReview")));
 	for (const TCHAR* Line : { TEXT("-game -unattended"), TEXT("-game -EvsPlayTest"), TEXT("-game -EvsBench -EvsBenchRun=2"), TEXT("-game -EvsBenchWait -EvsBenchWaitFrom=1.0"), TEXT("-game -EvsAutoShot"),
-		TEXT("-game -EvsShotScreens"), TEXT("-game -EvsVerifyCinema"), TEXT("-game -EvsMeet=mon_r100"), TEXT("-game -EvsShotUnits=mon_r100"), TEXT("-game -EvsChapter01Preview=bank") })
+		TEXT("-game -EvsShotScreens"), TEXT("-game -EvsShotMaps"), TEXT("-game -EvsVerifyCinema"), TEXT("-game -EvsMeet=mon_r100"), TEXT("-game -EvsShotUnits=mon_r100"), TEXT("-game -EvsChapter01Preview=bank") })
 	{
 		TestFalse(FString::Printf(TEXT("検証用の起動（%s）"), Line), EvsChapter::AllowsCinematics(Line));
 	}

@@ -1230,6 +1230,16 @@
       "attackBonus": 0,
       "defenseBonus": 0,
       "maxHpBonus": 0
+    },
+    {
+      "id": "key_world_map",
+      "name": "世界地図",
+      "kind": "KeyItem",
+      "healAmount": 0,
+      "price": 0,
+      "attackBonus": 0,
+      "defenseBonus": 0,
+      "maxHpBonus": 0
     }
   ]
 }

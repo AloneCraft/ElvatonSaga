@@ -23,6 +23,40 @@ namespace
 		}
 		return -1;
 	}
+
+	// 南の地図（縦 3・横 1）と世界地図（縦 2・横 2）の折り目。
+	TArray<FEvsPaperShape> EvsPaperUnfoldTestShapes()
+	{
+		TArray<FEvsPaperShape> Shapes;
+		Shapes.SetNum(2);
+		Shapes[0].FoldsV = { 0.25, 0.5, 0.75 };
+		Shapes[0].FoldsH = { 0.5 };
+		Shapes[1].FoldsV = { 0.3333, 0.6667 };
+		Shapes[1].FoldsH = { 0.3333, 0.6667 };
+		return Shapes;
+	}
+
+	FEvsPaperSurface EvsPaperUnfoldTestSurface(const FEvsPaperShape& Shape, float Progress, const FEvsPaperUnfoldSettings& Settings, const FEvsPaperView& View = FEvsPaperView())
+	{
+		FEvsPaperUnfoldState State;
+		State.Phase = Progress >= 1.f ? EEvsPaperUnfoldPhase::Open : EEvsPaperUnfoldPhase::Opening;
+		State.Progress = Progress;
+		return EvsPaperUnfold::MakeSurface(Shape, EvsPaperUnfold::MakePose(State, Settings), Settings, View);
+	}
+
+	// 見えている形を囲む四角（画面の上）。
+	FBox2D EvsPaperUnfoldTestBounds(const FEvsPaperSurface& Surface)
+	{
+		FBox2D Box(ForceInit);
+		for (const FEvsPaperPanel& Panel : Surface.Panels)
+		{
+			for (const FVector2D& Uv : { Panel.UvMin, Panel.UvMax, FVector2D(Panel.UvMin.X, Panel.UvMax.Y), FVector2D(Panel.UvMax.X, Panel.UvMin.Y) })
+			{
+				Box += Surface.ProjectOn(Panel, Uv);
+			}
+		}
+		return Box;
+	}
 }
 
 // (a) なめらかな進み：端が 0 と 1、増えるだけ、範囲外は収める。
@@ -96,17 +130,25 @@ bool FEvsGamePaperUnfoldStatesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("長い刻みでも、一度に開ききる・範囲を越えない"), State.Phase == EEvsPaperUnfoldPhase::Open && State.Progress == 1.f);
 	EvsPaperUnfold::Step(State, false, 100.f, Settings);
 	TestTrue(TEXT("長い刻みで、一度に閉じきる"), State.Phase == EEvsPaperUnfoldPhase::Closed && State.Progress == 0.f);
+
+	// 検証用の止め：途中の画を撮るために、決まった所で止まる。外すと開ききる。
+	FEvsPaperUnfoldSettings Held = Settings;
+	Held.OpenLimit = 0.6f;
+	EvsPaperUnfold::Step(State, true, 100.f, Held);
+	TestTrue(TEXT("止めた所より先へは開かず、開ききったことにもならない"), State.Phase == EEvsPaperUnfoldPhase::Opening && State.Progress == Held.OpenLimit);
+	EvsPaperUnfold::Step(State, true, 100.f, Settings);
+	TestTrue(TEXT("止めを外すと開ききる"), State.Phase == EEvsPaperUnfoldPhase::Open);
 	return true;
 }
 
-// (d) 姿勢：たたんだ紙は縦に潰れて下にあり、後ろは暗くない。開ききると決まった大きさ・傾き・暗さになる。同じ状態からは同じ姿勢。
+// (d) 姿勢：たたんだ紙は折り重なって画面の下にあり、後ろは暗くない。開ききると決まった大きさ・傾き・暗さになる。同じ状態からは同じ姿勢。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePaperUnfoldPoseTest, "Evs.Game.PaperUnfold.Pose", EvsPaperUnfoldTestFlags)
 bool FEvsGamePaperUnfoldPoseTest::RunTest(const FString& Parameters)
 {
 	const FEvsPaperUnfoldSettings Settings;
 	FEvsPaperUnfoldState Closed;
 	const FEvsPaperPose PoseClosed = EvsPaperUnfold::MakePose(Closed, Settings);
-	TestEqual(TEXT("たたんだ紙は縦に潰れている"), PoseClosed.HeightScale, 0.f);
+	TestTrue(TEXT("たたんだ紙は、縦も横も折り重なっている"), PoseClosed.OpenV == 0.f && PoseClosed.OpenH == 0.f);
 	TestEqual(TEXT("たたんだときは後ろを暗くしない"), PoseClosed.Dim, 0.f);
 	TestTrue(TEXT("たたんだ紙は下にある"), PoseClosed.OffsetY > 0.f);
 
@@ -114,14 +156,15 @@ bool FEvsGamePaperUnfoldPoseTest::RunTest(const FString& Parameters)
 	Open.Phase = EEvsPaperUnfoldPhase::Open;
 	Open.Progress = 1.f;
 	const FEvsPaperPose PoseOpen = EvsPaperUnfold::MakePose(Open, Settings);
-	TestEqual(TEXT("開ききった紙の高さは設定どおり"), PoseOpen.HeightScale, Settings.RestHeight);
+	TestTrue(TEXT("開ききった紙は、縦も横も広がっている"), PoseOpen.OpenV == 1.f && PoseOpen.OpenH == 1.f);
+	TestTrue(TEXT("紙の高さは設定どおりで、開く途中でも変わらない"), PoseOpen.Scale == Settings.RestHeight && PoseClosed.Scale == Settings.RestHeight);
 	TestEqual(TEXT("開ききった紙は持ち上がりが終わっている"), PoseOpen.OffsetY, 0.f);
 	TestEqual(TEXT("開ききったときの暗さは設定どおり"), PoseOpen.Dim, Settings.DimMax);
-	TestTrue(TEXT("画面の大部分を占めるが、いっぱいではない"), PoseOpen.HeightScale >= 0.6f && PoseOpen.HeightScale < 1.f);
+	TestTrue(TEXT("画面の大部分を占めるが、いっぱいではない"), PoseOpen.Scale >= 0.6f && PoseOpen.Scale < 1.f);
 	TestTrue(TEXT("開いた紙は設定の傾きに近い（息づかいの揺れの範囲）"),
 		FMath::Abs(PoseOpen.PitchDeg - Settings.TiltPitchDeg) <= Settings.BreathDeg + 0.001f && FMath::Abs(PoseOpen.YawDeg - Settings.TiltYawDeg) <= Settings.BreathDeg + 0.001f);
 
-	// 開く途中：縦の大きさが増え、位置は上がり、暗さが増える（逆戻りしない）。
+	// 開く途中：折り目が開き、位置は上がり、暗さが増える（逆戻りしない）。
 	bool bMonotone = true;
 	FEvsPaperPose Previous = PoseClosed;
 	for (int32 Index = 1; Index <= 20; ++Index)
@@ -130,10 +173,10 @@ bool FEvsGamePaperUnfoldPoseTest::RunTest(const FString& Parameters)
 		Mid.Phase = EEvsPaperUnfoldPhase::Opening;
 		Mid.Progress = Index / 20.f;
 		const FEvsPaperPose Now = EvsPaperUnfold::MakePose(Mid, Settings);
-		bMonotone = bMonotone && Now.HeightScale >= Previous.HeightScale && Now.OffsetY <= Previous.OffsetY && Now.Dim >= Previous.Dim;
+		bMonotone = bMonotone && Now.OpenH >= Previous.OpenH && Now.OpenV >= Previous.OpenV && Now.OffsetY <= Previous.OffsetY && Now.Dim >= Previous.Dim;
 		Previous = Now;
 	}
-	TestTrue(TEXT("開く途中で、高さ・位置・暗さが一方向に進む"), bMonotone);
+	TestTrue(TEXT("開く途中で、折り目・位置・暗さが一方向に進む"), bMonotone);
 
 	// 息づかい：時計が進むと姿勢がわずかに変わる。揺れは設定の大きさの範囲。
 	FEvsPaperUnfoldState Breathing = Open;
@@ -156,49 +199,96 @@ bool FEvsGamePaperUnfoldPoseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// (e) 投影：開いた紙は画面に収まる。傾けた向き（上の縁が奥・右の縁が奥）が、遠近として縮んで見える。傾きなしなら長方形。
+// (e) 折れた面：折り目で面がつながる。開ききった紙は画面に収まり、面は互い違いに傾く。たたんだ紙は面 1 枚の大きさ。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGamePaperUnfoldProjectTest, "Evs.Game.PaperUnfold.Project", EvsPaperUnfoldTestFlags)
 bool FEvsGamePaperUnfoldProjectTest::RunTest(const FString& Parameters)
 {
 	const FEvsPaperUnfoldSettings Settings;
-	FEvsPaperUnfoldState Open;
-	Open.Phase = EEvsPaperUnfoldPhase::Open;
-	Open.Progress = 1.f;
-	const FEvsPaperPose Pose = EvsPaperUnfold::MakePose(Open, Settings);
-	const FVector2D TL = EvsPaperUnfold::ProjectPoint(Pose, Settings, 0.f, 0.f);
-	const FVector2D TR = EvsPaperUnfold::ProjectPoint(Pose, Settings, 1.f, 0.f);
-	const FVector2D BL = EvsPaperUnfold::ProjectPoint(Pose, Settings, 0.f, 1.f);
-	const FVector2D BR = EvsPaperUnfold::ProjectPoint(Pose, Settings, 1.f, 1.f);
+	for (const FEvsPaperShape& Shape : EvsPaperUnfoldTestShapes())
+	{
+		const int32 Cols = Shape.FoldsV.Num() + 1;
+		const int32 Rows = Shape.FoldsH.Num() + 1;
+		const FString Name = FString::Printf(TEXT("縦 %d・横 %d の折り目："), Cols - 1, Rows - 1);
 
-	// 画面に収まる（画面の短い辺を 1 として、中心から ±0.5 が画面の縁。横長の画面なら横にはさらに余裕がある）。
-	const double MinY = FMath::Min(TL.Y, TR.Y);
-	const double MaxY = FMath::Max(BL.Y, BR.Y);
-	TestTrue(TEXT("開いた紙は、画面の縦に収まる"), MinY > -0.5 && MaxY < 0.5);
-	TestTrue(TEXT("開いた紙は、画面の大部分（縦の 6 割以上）を占める"), MaxY - MinY >= 0.6);
-	TestTrue(TEXT("上の縁は下の縁より上にある"), TL.Y < BL.Y && TR.Y < BR.Y);
-	TestTrue(TEXT("左の縁は右の縁より左にある"), TL.X < TR.X && BL.X < BR.X);
+		// 開いている途中のどこでも、隣の面と、折り目の線の両端で重なる。
+		double Gap = 0.0;
+		bool bInside = true;
+		for (int32 Step = 0; Step <= 20; ++Step)
+		{
+			const FEvsPaperSurface Surface = EvsPaperUnfoldTestSurface(Shape, Step / 20.f, Settings);
+			if (!TestEqual(Name + TEXT("面の数"), Surface.Panels.Num(), Cols * Rows))
+			{
+				return false;
+			}
+			for (const FEvsPaperPanel& A : Surface.Panels)
+			{
+				for (const FEvsPaperPanel& B : Surface.Panels)
+				{
+					if (B.Col == A.Col + 1 && B.Row == A.Row)
+					{
+						Gap = FMath::Max(Gap, (A.Corner + A.AxisU - B.Corner).Size() + (A.Corner + A.AxisU + A.AxisV - B.Corner - B.AxisV).Size());
+					}
+					if (B.Row == A.Row + 1 && B.Col == A.Col)
+					{
+						Gap = FMath::Max(Gap, (A.Corner + A.AxisV - B.Corner).Size() + (A.Corner + A.AxisU + A.AxisV - B.Corner - B.AxisU).Size());
+					}
+				}
+			}
+			const FBox2D Box = EvsPaperUnfoldTestBounds(Surface);
+			bInside = bInside && Box.Min.X >= -0.5 * Shape.Aspect && Box.Max.X <= 0.5 * Shape.Aspect && Box.Min.Y >= -0.5;	// 下は、まだ上がりきっていないので見ない
+		}
+		TestTrue(Name + TEXT("折り目で面がつながる"), Gap < 1.0e-6);
+		TestTrue(Name + TEXT("開く途中で、紙が画面の上・左・右へはみ出さない"), bInside);
 
-	// 遠近：上の縁を奥へ傾けているので、上の縁のほうが短く見える。右の縁を奥へ傾けているので、右の縁のほうが低く（短く）見える。
-	TestTrue(TEXT("上の縁は下の縁より短く見える（上が奥）"), (TR.X - TL.X) < (BR.X - BL.X));
-	TestTrue(TEXT("右の縁は左の縁より短く見える（右が奥）"), (BR.Y - TR.Y) < (BL.Y - TL.Y));
+		// 開ききった紙：画面（縦が ±0.5、横が ±0.5×紙の比）に収まり、大部分を占める。
+		const FEvsPaperSurface Open = EvsPaperUnfoldTestSurface(Shape, 1.f, Settings);
+		const FBox2D OpenBox = EvsPaperUnfoldTestBounds(Open);
+		TestTrue(Name + TEXT("開ききった紙は、画面に収まる"), OpenBox.Min.Y > -0.5 && OpenBox.Max.Y < 0.5 && OpenBox.Min.X > -0.5 * Shape.Aspect && OpenBox.Max.X < 0.5 * Shape.Aspect);
+		TestTrue(Name + TEXT("画面の大部分（縦の 6 割以上）を占める"), OpenBox.GetSize().Y >= 0.6);
+		bool bAllFront = true;
+		bool bAlternate = true;
+		TMap<FIntPoint, const FEvsPaperPanel*> At;
+		for (const FEvsPaperPanel& Panel : Open.Panels)
+		{
+			bAllFront = bAllFront && Panel.bFront;
+			At.Add(FIntPoint(Panel.Col, Panel.Row), &Panel);
+		}
+		for (int32 Col = 0; Col + 1 < Cols; ++Col)
+		{
+			// 隣り合う面は、左上からの光で明るさが違う（折り目が山と谷に見える）。
+			bAlternate = bAlternate && FMath::Abs(At[FIntPoint(Col, 0)]->Shade - At[FIntPoint(Col + 1, 0)]->Shade) > 0.02;
+			bAlternate = bAlternate && (Col + 2 >= Cols || FMath::Abs(At[FIntPoint(Col, 0)]->Shade - At[FIntPoint(Col + 2, 0)]->Shade) < 0.001);
+		}
+		TestTrue(Name + TEXT("開ききると、どの面も絵の側が見える"), bAllFront);
+		TestTrue(Name + TEXT("開ききっても、面は互い違いに傾いている"), bAlternate);
 
-	// 傾けず・揺らさなければ、紙の中心は画面の中心で、長方形に見える（遠近の歪みなし）。
+		// たたんだ紙：折り重なって、面 1 枚分の大きさになる（遠近の分のゆとりを見る）。
+		const FVector2D ClosedSize = EvsPaperUnfoldTestBounds(EvsPaperUnfoldTestSurface(Shape, 0.001f, Settings)).GetSize();
+		TestTrue(Name + TEXT("たたんだ姿は、折り目の数だけ小さい"), ClosedSize.X < OpenBox.GetSize().X / Cols * 1.25 && ClosedSize.Y < OpenBox.GetSize().Y / Rows * 1.25);
+		TestTrue(Name + TEXT("たたんだ紙は、画面の下に隠れている"), EvsPaperUnfoldTestBounds(EvsPaperUnfoldTestSurface(Shape, 0.001f, Settings)).Min.Y > 0.5);
+
+		// 面は奥から手前の順（手前の面をあとに描く）。
+		bool bSorted = true;
+		const FEvsPaperSurface Half = EvsPaperUnfoldTestSurface(Shape, 0.5f, Settings);
+		for (int32 Index = 1; Index < Half.Panels.Num(); ++Index)
+		{
+			bSorted = bSorted && Half.Panels[Index - 1].Depth >= Half.Panels[Index].Depth;
+		}
+		TestTrue(Name + TEXT("描く順は、奥から手前"), bSorted);
+	}
+
+	// 傾けず・揺らさず・折り目が無ければ、紙の中心は画面の中心で、長方形に見える。上を奥へ傾けると、上の縁が短く見える。
 	FEvsPaperUnfoldSettings Flat = Settings;
 	Flat.TiltYawDeg = 0.f;
 	Flat.TiltPitchDeg = 0.f;
 	Flat.BreathDeg = 0.f;
-	const FEvsPaperPose FlatPose = EvsPaperUnfold::MakePose(Open, Flat);
-	const FVector2D FTL = EvsPaperUnfold::ProjectPoint(FlatPose, Flat, 0.f, 0.f);
-	const FVector2D FTR = EvsPaperUnfold::ProjectPoint(FlatPose, Flat, 1.f, 0.f);
-	const FVector2D FBL = EvsPaperUnfold::ProjectPoint(FlatPose, Flat, 0.f, 1.f);
-	const FVector2D Center = EvsPaperUnfold::ProjectPoint(FlatPose, Flat, 0.5f, 0.5f);
-	TestTrue(TEXT("傾けなければ、紙の中心は画面の中心"), FMath::Abs(Center.X) < 1.0e-6 && FMath::Abs(Center.Y) < 1.0e-6);
-	TestTrue(TEXT("傾けなければ、上の縁は水平で、左の縁は垂直"), FMath::Abs(FTL.Y - FTR.Y) < 1.0e-6 && FMath::Abs(FTL.X - FBL.X) < 1.0e-6);
-
-	// たたんだ紙（縦が潰れている）は、上下の縁が同じ位置に重なる。
-	FEvsPaperUnfoldState Closed;
-	const FEvsPaperPose ClosedPose = EvsPaperUnfold::MakePose(Closed, Settings);
-	TestTrue(TEXT("たたんだ紙は、上下の縁が（ほぼ）重なる"), FMath::Abs(EvsPaperUnfold::ProjectPoint(ClosedPose, Settings, 0.5f, 0.f).Y - EvsPaperUnfold::ProjectPoint(ClosedPose, Settings, 0.5f, 1.f).Y) < 1.0e-6);
+	const FEvsPaperSurface Plain = EvsPaperUnfoldTestSurface(FEvsPaperShape(), 1.f, Flat);
+	TestTrue(TEXT("傾けなければ、紙の中心は画面の中心"), Plain.Project(FVector2D(0.5, 0.5)).IsNearlyZero(1.0e-6));
+	TestTrue(TEXT("傾けなければ、縁は水平と垂直"), FMath::Abs(Plain.Project(FVector2D(0.0, 0.0)).Y - Plain.Project(FVector2D(1.0, 0.0)).Y) < 1.0e-6
+		&& FMath::Abs(Plain.Project(FVector2D(0.0, 0.0)).X - Plain.Project(FVector2D(0.0, 1.0)).X) < 1.0e-6);
+	const FEvsPaperSurface Tilted = EvsPaperUnfoldTestSurface(FEvsPaperShape(), 1.f, Settings);
+	TestTrue(TEXT("上の縁は下の縁より短く見える（上が奥）"), Tilted.Project(FVector2D(1.0, 0.0)).X - Tilted.Project(FVector2D(0.0, 0.0)).X < Tilted.Project(FVector2D(1.0, 1.0)).X - Tilted.Project(FVector2D(0.0, 1.0)).X);
+	TestTrue(TEXT("右の縁は左の縁より短く見える（右が奥）"), Tilted.Project(FVector2D(1.0, 1.0)).Y - Tilted.Project(FVector2D(1.0, 0.0)).Y < Tilted.Project(FVector2D(0.0, 1.0)).Y - Tilted.Project(FVector2D(0.0, 0.0)).Y);
 	return true;
 }
 

@@ -115,6 +115,10 @@ void SEvsPaperSheet::PaintMarks(const UEvsPaperMapSubsystem& Sheet, const FGeome
 	const FEvsPaperProjector& Projector = Sheet.GetProjector();
 	for (const FEvsPaperMark& Mark : Sheet.GetMarks())
 	{
+		if (!Projector.IsOnMap(Mark.At))
+		{
+			continue;	// ほかの地図にだけある所の丸
+		}
 		const FVector2D At = Projector.WorldToScreen(Mark.At);
 		constexpr int32 Sides = 24;
 		TArray<FVector2D> Ring;
@@ -170,9 +174,9 @@ int32 SEvsPaperSheet::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 			FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, P.Dim));
 	}
 
-	// 2) 紙の板。絵が無い・つぶれているときは描かない。
+	// 2) 折れた紙。絵が無い・まだ出ていないときは描かない。
 	const FSlateBrush* PaperBrush = Brush.Get(nullptr);
-	if (!PaperBrush || !PaperBrush->GetResourceObject() || P.HeightScale < 0.01f || !FSlateApplication::IsInitialized())
+	if (!PaperBrush || !PaperBrush->GetResourceObject() || P.Scale < 0.01f || !FSlateApplication::IsInitialized())
 	{
 		return LayerId + 1;
 	}
@@ -188,41 +192,56 @@ int32 SEvsPaperSheet::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 		return LayerId + 1;
 	}
 
-	constexpr int32 Cells = 24;	// 遠近の歪みが目立たないように格子にする
 	const UEvsPaperMapSubsystem* Sheet = Map.Get(nullptr);
-	FEvsPaperProjector Projector;
+	FEvsPaperProjector Projector = Sheet ? Sheet->GetProjector() : FEvsPaperProjector();	// 折り目・拡大は、開いている地図のもの
 	Projector.Pose = P;
 	Projector.Settings = Settings;
 	Projector.Size = FVector2D(Size);
-	Projector.View = Sheet ? Sheet->GetProjector().View : FEvsPaperView();
+	const FEvsPaperSurface Surface = Projector.MakeSurface();
+	const double Unit = Projector.Unit();
 	const FSlateRenderTransform& RenderTransform = AllottedGeometry.GetAccumulatedRenderTransform();
 
+	// 面ごとに頂点を分ける：格子の線が必ず折り目の上に来て、明暗が折り目で切り替わる。面は奥から手前の順に並んでいる。
+	constexpr int32 Cells = 8;	// 1 つの面を分ける数。遠近の歪みが目立たないように格子にする
 	TArray<FSlateVertex> Verts;
 	TArray<SlateIndex> Indices;
-	Verts.Reserve((Cells + 1) * (Cells + 1));
-	Indices.Reserve(Cells * Cells * 6);
-	for (int32 Row = 0; Row <= Cells; ++Row)
+	Verts.Reserve(Surface.Panels.Num() * (Cells + 1) * (Cells + 1));
+	Indices.Reserve(Surface.Panels.Num() * Cells * Cells * 6);
+	for (const FEvsPaperPanel& Panel : Surface.Panels)
 	{
-		for (int32 Col = 0; Col <= Cells; ++Col)
+		if (!Panel.bFront)
 		{
-			const float U = static_cast<float>(Col) / Cells;
-			const float V = static_cast<float>(Row) / Cells;
-			const FVector2f Local(Projector.UvToScreen(FVector2D(U, V)));
-			const FVector2f Uv(Proxy->StartUV.X + Proxy->SizeUV.X * U, Proxy->StartUV.Y + Proxy->SizeUV.Y * V);
-			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, Local, Uv, FColor::White));
+			continue;	// 裏が見えている面。すぐ手前か奥に、表の面が重なっている
+		}
+		const int32 First = Verts.Num();
+		const uint8 Bright = static_cast<uint8>(FMath::RoundToInt(255.0 * Panel.Shade));
+		const FColor Tint(Bright, Bright, Bright);
+		for (int32 Row = 0; Row <= Cells; ++Row)
+		{
+			for (int32 Col = 0; Col <= Cells; ++Col)
+			{
+				const FVector2D At = Panel.UvMin + (Panel.UvMax - Panel.UvMin) * FVector2D(static_cast<double>(Col) / Cells, static_cast<double>(Row) / Cells);
+				const FVector2f Local(Projector.Size * 0.5 + Surface.ProjectOn(Panel, At) * Unit);
+				const FVector2f Uv(Proxy->StartUV.X + Proxy->SizeUV.X * static_cast<float>(At.X), Proxy->StartUV.Y + Proxy->SizeUV.Y * static_cast<float>(At.Y));
+				Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(RenderTransform, Local, Uv, Tint));
+			}
+		}
+		for (int32 Row = 0; Row < Cells; ++Row)
+		{
+			for (int32 Col = 0; Col < Cells; ++Col)
+			{
+				const SlateIndex I0 = static_cast<SlateIndex>(First + Row * (Cells + 1) + Col);
+				const SlateIndex I1 = static_cast<SlateIndex>(I0 + 1);
+				const SlateIndex I2 = static_cast<SlateIndex>(I0 + (Cells + 1));
+				const SlateIndex I3 = static_cast<SlateIndex>(I2 + 1);
+				Indices.Add(I0); Indices.Add(I1); Indices.Add(I2);
+				Indices.Add(I1); Indices.Add(I3); Indices.Add(I2);
+			}
 		}
 	}
-	for (int32 Row = 0; Row < Cells; ++Row)
+	if (Verts.Num() == 0)
 	{
-		for (int32 Col = 0; Col < Cells; ++Col)
-		{
-			const SlateIndex I0 = static_cast<SlateIndex>(Row * (Cells + 1) + Col);
-			const SlateIndex I1 = static_cast<SlateIndex>(I0 + 1);
-			const SlateIndex I2 = static_cast<SlateIndex>(I0 + (Cells + 1));
-			const SlateIndex I3 = static_cast<SlateIndex>(I2 + 1);
-			Indices.Add(I0); Indices.Add(I1); Indices.Add(I2);
-			Indices.Add(I1); Indices.Add(I3); Indices.Add(I2);
-		}
+		return LayerId + 1;
 	}
 	FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId + 1, Handle, Verts, Indices, nullptr, 0, 0);
 	if (Sheet && Sheet->IsSheetOpen())

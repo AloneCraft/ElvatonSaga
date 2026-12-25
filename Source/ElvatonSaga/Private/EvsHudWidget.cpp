@@ -378,7 +378,7 @@ void SEvsHudWidget::Construct(const FArguments& InArgs)
 						{
 							const UEvsScreenFlowSubsystem* F = GetFlow();
 							const bool bList = F && F->GetState().Screen == EEvsScreen::Menu
-								&& (F->GetState().Tab == EEvsMenuTab::Party || F->GetState().Tab == EEvsMenuTab::Items || F->GetState().Tab == EEvsMenuTab::Equipment);
+								&& (F->GetState().Tab == EEvsMenuTab::Party || F->GetState().Tab == EEvsMenuTab::Items || F->GetState().Tab == EEvsMenuTab::Equipment || F->GetState().Tab == EEvsMenuTab::Map);
 							return bList ? EVisibility::Visible : EVisibility::Collapsed;
 						})
 						+ SVerticalBox::Slot().AutoHeight()
@@ -1243,13 +1243,8 @@ bool SEvsHudWidget::IsPaperMapShown() const
 	{
 		return false;
 	}
-	UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
-	if (!PaperMap)
-	{
-		return false;
-	}
-	PaperMap->EnsureLoaded();	// 地図の項目を開いたときに初めて、焼いた版を開く
-	return PaperMap->IsReady();
+	const UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
+	return PaperMap && PaperMap->IsReady();	// 開くのは UpdatePaperMap。選ぶ一覧を出している間は、まだ開いていない
 }
 
 const FSlateBrush* SEvsHudWidget::GetPaperMapBrush() const
@@ -1520,6 +1515,23 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		if (State.Tab == EEvsMenuTab::Equipment)
 		{
 			BuildEquipmentModel(OutHeader, OutRows, Ids, OutSelected, OutFooter);
+			return EChoiceBox::MenuList;
+		}
+		if (State.Tab == EEvsMenuTab::Map)
+		{
+			// 開ける地図が 2 枚以上あるときの、選ぶ一覧（DEC-451）。
+			const UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
+			if (!PaperMap || !PaperMap->IsChoosing())
+			{
+				return EChoiceBox::None;
+			}
+			OutHeader = TEXT("地図");
+			for (const int32 Entry : PaperMap->GetOwnedEntries())
+			{
+				Ids.Add(OutRows.Num());
+				OutRows.Add(PaperMap->GetEntries()[Entry].Title);
+			}
+			OutSelected = PaperMap->GetListCursor();
 			return EChoiceBox::MenuList;
 		}
 		if (State.Tab != EEvsMenuTab::Settings)
@@ -1807,6 +1819,16 @@ void SEvsHudWidget::BuildEquipmentModel(FString& OutHeader, TArray<FString>& Out
 	}
 }
 
+void SEvsHudWidget::UpdatePaperMap(float DeltaSec)
+{
+	const UEvsScreenFlowSubsystem* Flow = GetFlow();
+	UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
+	const bool bOnTab = Flow && Flow->GetState().Screen == EEvsScreen::Menu && Flow->GetState().Tab == EEvsMenuTab::Map;
+	// 地図の項目を開いたときに初めて、設定と絵を読む。地図が 2 枚あれば、選ぶまで紙を出さない（DEC-451）。
+	const bool bShow = PaperMap && PaperMap->ShowInMenu(bOnTab, PaperCamera.GetScene().Unfold.Phase == EEvsPaperUnfoldPhase::Closed);
+	PaperCamera.Update(GetEvsController(), bShow, DeltaSec, PaperMap ? PaperMap->GetOpenLimit() : 1.f);
+}
+
 void SEvsHudWidget::UpdatePaperNote()
 {
 	UEvsPaperMapSubsystem* Map = GetPaperMap();
@@ -1851,7 +1873,7 @@ void SEvsHudWidget::Tick(const FGeometry& AllottedGeometry, const double InCurre
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	// 紙の地図の流れ（カメラが目の位置へ寄る→紙が開く→たたむ→カメラが戻る）。ゲームが止まっていても進む（画面の刻みで進める）。
-	PaperCamera.Update(GetEvsController(), IsPaperMapShown(), InDeltaTime);
+	UpdatePaperMap(InDeltaTime);
 	if (AEvsPlayerController* PC = GetEvsController())
 	{
 		PC->SetPaperCameraBusy(PaperCamera.GetScene().Phase != EEvsPaperScenePhase::Idle);
@@ -2226,14 +2248,9 @@ FText SEvsHudWidget::GetMenuBodyText() const
 	case EEvsMenuTab::Behavior: return FText::GetEmpty();
 	case EEvsMenuTab::Map:
 	{
-		// 紙の地図（DEC-195）：絵は別の部品で出す。ここは状態の説明（焼かれていない・読めない・開いた版の名前）。
-		UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
-		if (!PaperMap)
-		{
-			return FText::GetEmpty();
-		}
-		PaperMap->EnsureLoaded();
-		return FText::FromString(PaperMap->GetMessage());
+		// 紙の地図（DEC-195）：絵は別の部品で、選ぶ一覧は下の行で出す。ここは、開けない理由（焼かれていない・焼き直しが要る・読めない）。
+		const UEvsPaperMapSubsystem* PaperMap = GetPaperMap();
+		return PaperMap ? FText::FromString(PaperMap->GetMessage()) : FText::GetEmpty();
 	}
 	case EEvsMenuTab::Settings: return FText::GetEmpty();	// 設定は、クリックできる行で出す（DEC-191）
 	default: return FText::GetEmpty();

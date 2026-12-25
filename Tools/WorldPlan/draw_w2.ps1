@@ -1,4 +1,4 @@
-﻿# W2 の分類・川・街道・町から、紙の地図を描く（UE を使わない。色は 14.08.04 の紙の地図と同じ）
+﻿# W2 の分類・川・街道・町から、確かめ用の地図の絵を描く（UE を使わない。ゲームで開く紙の地図は Tools/PaperMap が描く）
 param([string]$Out,[int]$S=4096)
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.IO; using System.Runtime.InteropServices; using System.Threading.Tasks;
