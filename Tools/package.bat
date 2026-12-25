@@ -1,7 +1,7 @@
 @echo off
 rem Package the game for Win64. Does not use the screen.
 rem Arg1 = output folder (default: Work\Package for Development, Work\Package-Shipping for Shipping; Work is untracked). Log: Work\Logs\package_latest.log (UTF-8; package_latest-Shipping.log for Shipping)
-rem Arg2 or env EVS_PACKAGE_CONFIG = Development (default) or Shipping. Shipping drops the dev-only launch flags and verification code
+rem Arg2, or Arg1 alone, or env EVS_PACKAGE_CONFIG = Development (default) or Shipping. Shipping drops the dev-only launch flags and verification code
 rem (UE_BUILD_SHIPPING), is inspected with --config Shipping, and is zipped as ElvatonSaga-Shipping.zip. Development keeps ElvatonSaga.zip.
 rem The documents in Distribution\ and the window font (ExternalFonts\) are copied into the output before the inspection.
 rem EVS_PACKAGE_EVSGAME_FONT=1 also puts in the font made from the original ROM (default: left out until the rights are checked).
@@ -10,6 +10,10 @@ rem The progress is shown in the window and also written to the log. When starte
 rem (set EVS_NO_PAUSE=1 to skip). Saved as CP932 + CRLF so the Japanese messages show in cmd.
 setlocal
 set CONFIG=%~2
+set OUT=%~1
+rem PowerShell drops an empty "" argument, so a config name given alone would become the output folder. Take it as the config.
+if /I "%~1"=="Shipping" set CONFIG=Shipping& set OUT=
+if /I "%~1"=="Development" set CONFIG=Development& set OUT=
 if "%CONFIG%"=="" set CONFIG=%EVS_PACKAGE_CONFIG%
 if "%CONFIG%"=="" set CONFIG=Development
 set SUFFIX=
@@ -24,7 +28,6 @@ if "%CONFIG%"=="Shipping" goto configok
 echo ç\ê¨ÇÕ Development Ç© Shipping ÇéwíËÇµÇƒÇ≠ÇæÇ≥Ç¢ÅF%CONFIG%
 exit /b 2
 :configok
-set OUT=%~1
 if "%OUT%"=="" set OUT=%~dp0..\Work\Package%SUFFIX%
 if "%EVS_BUILD_JOBS%"=="" set EVS_BUILD_JOBS=5
 set LOG=%~dp0..\Work\Logs\package_latest%SUFFIX%.log
