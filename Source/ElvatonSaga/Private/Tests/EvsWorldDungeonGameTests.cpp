@@ -192,6 +192,97 @@ bool FEvsEwdExitToTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 両口の外の口の見張りの規則（DEC-437）：離れているのを一度見てからでないと入らない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdMouthRulesTest, "Evs.Game.WorldDungeons.MouthRules", EwdFlags)
+bool FEvsEwdMouthRulesTest::RunTest(const FString& Parameters)
+{
+	TArray<EvsTravel::FDungeonSite> Sites;
+	Sites.SetNum(2);
+	Sites[0].Id = FName(TEXT("DGN-000001"));	// 一方通行（坑道）
+	Sites[0].bHasExitTo = true;
+	Sites[0].ExitToM = FVector2D(-100.0, 0.0);
+	Sites[1].Id = FName(TEXT("DGN-000002"));	// 両口
+	Sites[1].bHasExitTo = true;
+	Sites[1].bTwoWay = true;
+	Sites[1].ExitToM = FVector2D(100.0, 0.0);
+	const FVector2D Mouth = Sites[1].ExitToM;
+	const FVector2D Far = Mouth + FVector2D(EvsTravel::MouthLeaveM + 1.0, 0.0);
+	const FVector2D Between = Mouth + FVector2D((EvsTravel::MouthEnterM + EvsTravel::MouthLeaveM) * 0.5, 0.0);
+
+	EvsTravel::FMouthWatch Watch;
+	TestEqual(TEXT("始めから口のそばにいても、入らない（読み込んだ直後）"), Watch.Observe(Mouth, Sites), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("少し離れただけでは、まだ入れる状態にならない"), Watch.Observe(Between, Sites), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("だから、そのまま口へ戻っても入らない"), Watch.Observe(Mouth, Sites), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("離れたときは、まだ入らない"), Watch.Observe(Far, Sites), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("離れてから口へ近づくと、両口の洞窟へ入る"), Watch.Observe(Mouth, Sites), 1);
+	TestEqual(TEXT("続けて 2 度は入らない"), Watch.Observe(Mouth, Sites), static_cast<int32>(INDEX_NONE));
+	Watch.Observe(Far, Sites);
+	Watch.Settle(Mouth, Sites);
+	TestEqual(TEXT("口のそばへ移された直後は、入らない"), Watch.Observe(Mouth, Sites), static_cast<int32>(INDEX_NONE));
+	Watch.Observe(Far, Sites);
+	TestEqual(TEXT("一方通行の洞窟の出る先へ近づいても、入らない"), Watch.Observe(Sites[0].ExitToM, Sites), static_cast<int32>(INDEX_NONE));
+	return true;
+}
+
+// 両口の洞窟を通しで：中から出る → 出た直後は入らない → 離れて戻ると、出口の隣のマスへ入る → 入った直後は出ない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEwdTwoWayTest, "Evs.Game.WorldDungeons.TwoWay", EwdFlags)
+bool FEvsEwdTwoWayTest::RunTest(const FString& Parameters)
+{
+	FTestWorldWrapper Wrapper;
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる（両口）"), Wrapper.CreateTestWorld(EWorldType::Game)))
+	{
+		Wrapper.ForwardErrorMessages(this);
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	UWorld* World = Wrapper.GetTestWorld();
+	UEvsMasterDataSubsystem* Master = World->GetGameInstance()->GetSubsystem<UEvsMasterDataSubsystem>();
+	AEvsWorldInfo* Info = World->SpawnActor<AEvsWorldInfo>();
+	if (!TestNotNull(TEXT("世界情報を置ける"), Info) || !TestNotNull(TEXT("マスターデータ"), Master))
+	{
+		Wrapper.DestroyTestWorld(true);
+		return false;
+	}
+	Info->WorldId = Master->Get().Scenario.WorldId;
+	FEvsTownAnchor Anchor;
+	Anchor.TownId = TEXT("EWD-TOWN");
+	Anchor.Name = TEXT("試験の町");
+	Anchor.RadiusM = 40.0;
+	Info->Towns.Add(Anchor);
+	Info->StartTownId = Anchor.TownId;
+	FEvsWorldDungeon TwoWay = EwdDungeon();
+	const FVector2D Mouth(-900.0, 900.0);
+	TwoWay.bHasExitTo = true;
+	TwoWay.bExitTwoWay = true;
+	TwoWay.ExitToX = Mouth.X;
+	TwoWay.ExitToY = Mouth.Y;
+	Info->Dungeons.Add(TwoWay);
+	if (TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	{
+		AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
+		UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
+		FIntPoint Cell;
+		if (TestNotNull(TEXT("進行役"), GameMode) && TestNotNull(TEXT("単位の台帳"), Units) && TestTrue(TEXT("出口の隣に立つマスがある"), EvsDungeon::FindMouthCell(TwoWay.Layout, Cell)))
+		{
+			auto PutLeader = [Units](const FVector2D& M) { Units->SetLeaderLocation(FVector(M.X * 100.0, M.Y * 100.0, 0.0)); };
+			auto LeaderAt = [Units](const FVector2D& M) { const FVector L = Units->GetLeaderLocation(); return FVector2D(L.X, L.Y).Equals(M * 100.0, 1.0); };
+			PutLeader(EvsDungeon::CellCenterM(TwoWay.Layout, EvsDungeon::FindCells(TwoWay.Layout, EvsDungeon::Exit)[0]));
+			TestTrue(TEXT("出口のマスから、外の口へ出る"), GameMode->UpdateDungeonExitTo() && LeaderAt(Mouth));
+			TestFalse(TEXT("出た直後に、中へ戻されない"), GameMode->UpdateDungeonMouth());
+			PutLeader(Mouth + FVector2D(EvsTravel::MouthLeaveM + 5.0, 0.0));
+			TestFalse(TEXT("離れている間は入らない"), GameMode->UpdateDungeonMouth());
+			PutLeader(Mouth);
+			TestTrue(TEXT("口へ近づくと、中へ入る"), GameMode->UpdateDungeonMouth());
+			TestTrue(TEXT("出口の隣のマスに立つ"), LeaderAt(EvsDungeon::CellCenterM(TwoWay.Layout, Cell)));
+			TestTrue(TEXT("ダンジョンの中にいる"), GameMode->GetCurrentPlaceKind() == EEvsPlaceKind::Dungeon);
+			TestFalse(TEXT("入った直後に、また外へ出ない"), GameMode->UpdateDungeonExitTo());
+		}
+	}
+	Wrapper.ForwardErrorMessages(this);
+	Wrapper.DestroyTestWorld(true);
+	return true;
+}
+
 namespace
 {
 	FEvsWorldGimmick EwdGimmick(const TCHAR* Id, const TCHAR* Kind, int32 Col, int32 Row, const TCHAR* Target = TEXT(""), const TCHAR* Item = TEXT(""))

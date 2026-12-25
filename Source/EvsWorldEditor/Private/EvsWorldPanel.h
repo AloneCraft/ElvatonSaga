@@ -688,6 +688,8 @@ private:
 			{
 				const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
 				const FEvsTownDef* To = Doc.FindTown(Connection.ToTown);
+				const FString EndName = Connection.HasToPoint ? FString::Printf(TEXT("点 (%.0f, %.0f)"), Connection.ToPoint.X, Connection.ToPoint.Y)
+					: (To ? To->Name : Connection.ToTown);
 				FString Extra;
 				if (Connection.Waypoints.Num() > 0)
 				{
@@ -698,7 +700,7 @@ private:
 					Extra += FString::Printf(TEXT("・橋の位置を固定 (%.0f, %.0f)"), Connection.BridgeAt.X, Connection.BridgeAt.Y);
 				}
 				TSharedPtr<FEvsPanelItem> Item = Leaf(RoadsGroup, Connection.Id, FString::Printf(TEXT("街道 %s：%s → %s  幅 %.0fm%s"), *Connection.Id,
-					From ? *From->Name : *Connection.FromTown, To ? *To->Name : *Connection.ToTown, Connection.WidthM, *Extra));
+					From ? *From->Name : *Connection.FromTown, *EndName, Connection.WidthM, *Extra));
 				Item->bRoad = true;
 			}
 			TSharedPtr<FEvsPanelItem> RiversGroup = Group(WorldItem, TEXT("rivers"), FString::Printf(TEXT("川（%d）"), Doc.Sketch.Rivers.Num()));

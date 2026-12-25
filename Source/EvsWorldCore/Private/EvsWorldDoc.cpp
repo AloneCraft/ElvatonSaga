@@ -73,6 +73,17 @@ namespace
 		{
 			Object->RemoveField(TEXT("trail"));
 		}
+		bool bToPointValue = false;
+		if (Object->TryGetBoolField(TEXT("hasToPoint"), bToPointValue) && !bToPointValue)
+		{
+			Object->RemoveField(TEXT("hasToPoint"));
+			Object->RemoveField(TEXT("toPoint"));
+		}
+		bool bTwoWayValue = false;
+		if (Object->TryGetBoolField(TEXT("bExitTwoWay"), bTwoWayValue) && !bTwoWayValue)
+		{
+			Object->RemoveField(TEXT("bExitTwoWay"));
+		}
 		double TerracesValue = 0.0;
 		if (Object->TryGetNumberField(TEXT("terraces"), TerracesValue) && TerracesValue == 0.0)
 		{
@@ -293,6 +304,21 @@ FVector2D EvsWorldDocOps::WorldToTown(const FEvsTownDef& Town, const FVector2D& 
 	const double DX = WorldPos.X - Town.Center.X;
 	const double DY = WorldPos.Y - Town.Center.Y;
 	return FVector2D(DX * C + DY * S, -DX * S + DY * C);
+}
+
+bool EvsWorldDocOps::ConnectionEndM(const FEvsWorldDoc& Doc, const FEvsConnectionDef& Connection, FVector2D& OutEndM)
+{
+	if (Connection.HasToPoint)
+	{
+		OutEndM = Connection.ToPoint;
+		return true;
+	}
+	if (const FEvsTownDef* To = Doc.FindTown(Connection.ToTown))
+	{
+		OutEndM = To->Center;
+		return true;
+	}
+	return false;
 }
 
 FVector EvsWorldDocOps::BuildingSizeM(EEvsBuildingType Type)
@@ -539,7 +565,26 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	{
 		CheckId(Connection.Id, TEXT("街道の接続"));
 		ConnectionIds.Add(Connection.Id);
-		if (!TownIds.Contains(Connection.FromTown) || !TownIds.Contains(Connection.ToTown))
+		if (Connection.HasToPoint)
+		{
+			// 片方の端が点の道（DEC-437）。町の円の中で終わる道は、門から外へ出られない。
+			if (!Connection.ToTown.IsEmpty())
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s は点で終わる道（hasToPoint）なので、toTown は空にします: %s"), *Connection.Id, *Connection.ToTown));
+			}
+			const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
+			if (!From)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の端の町が存在しません: %s"), *Connection.Id, *Connection.FromTown));
+			}
+			CheckRange(Connection.ToPoint.X, -Half, Half, Connection.Id, TEXT("toPoint.x"));
+			CheckRange(Connection.ToPoint.Y, -Half, Half, Connection.Id, TEXT("toPoint.y"));
+			if (From && FVector2D::Distance(From->Center, Connection.ToPoint) <= From->RadiusM)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の toPoint が、出発の町 %s の円の中にあります"), *Connection.Id, *Connection.FromTown));
+			}
+		}
+		else if (!TownIds.Contains(Connection.FromTown) || !TownIds.Contains(Connection.ToTown))
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の端の町が存在しません: %s → %s"), *Connection.Id, *Connection.FromTown, *Connection.ToTown));
 		}
@@ -547,7 +592,9 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の両端が同じ町です"), *Connection.Id));
 		}
-		const FString Pair = Connection.FromTown < Connection.ToTown
+		const FString Pair = Connection.HasToPoint
+			? FString::Printf(TEXT("%s|%.3f,%.3f"), *Connection.FromTown, Connection.ToPoint.X, Connection.ToPoint.Y)
+			: Connection.FromTown < Connection.ToTown
 			? Connection.FromTown + TEXT("|") + Connection.ToTown
 			: Connection.ToTown + TEXT("|") + Connection.FromTown;
 		bool bAlready = false;
@@ -730,6 +777,24 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 			&& (!IsFiniteNumber(Dungeon.ExitToX) || !IsFiniteNumber(Dungeon.ExitToY) || FMath::Abs(Dungeon.ExitToX) > Half || FMath::Abs(Dungeon.ExitToY) > Half))
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の出口の先が世界の範囲の外です"), *Dungeon.Id));
+		}
+		if (Dungeon.bExitTwoWay)
+		{
+			// 両口（DEC-437）：外の口は並びの外にあり、中へ入ったときに立つマスが出口の隣にある（仕掛けのマスには出さない）。
+			FIntPoint MouthCell;
+			if (!Dungeon.bHasExitTo)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の両口（bExitTwoWay）には、出口の先（bHasExitTo）が要ります"), *Dungeon.Id));
+			}
+			else if (FMath::Abs(Dungeon.ExitToX - DungeonCenter.X) <= DungeonHalf.X && FMath::Abs(Dungeon.ExitToY - DungeonCenter.Y) <= DungeonHalf.Y)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の両口の外の口が、自分の並びの中にあります"), *Dungeon.Id));
+			}
+			if (!EvsDungeon::FindMouthCell(Dungeon.Layout, MouthCell)
+				|| Dungeon.Gimmicks.ContainsByPredicate([&MouthCell](const FEvsWorldGimmick& G) { return G.Col == MouthCell.X && G.Row == MouthCell.Y; }))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の両口で入ったときに立つマスが、出口の隣にありません（壁か仕掛けでふさがっています）"), *Dungeon.Id));
+			}
 		}
 		for (const FEvsWorldChest& Chest : Dungeon.Chests) { AllChests.Add(&Chest); }
 		for (const FEvsWorldEnemyGroup& Group : Dungeon.EnemyGroups)

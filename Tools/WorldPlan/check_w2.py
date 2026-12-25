@@ -1,6 +1,8 @@
 # 出来た WorldData/W2 の確かめ。UE の読み込みの検査（EvsWorldDocOps::Validate）の主な決まりと、北の置き場所を見る。
 # 誤りがあれば 1 で終わる。UE の代わりではない（坂の急さ、町の自動の建物、見た目は見ない）。
 import json, math, glob, sys
+import numpy as np
+import terrain_warp as warp
 from collections import deque, Counter
 D = 'WorldData/W2'
 load = lambda p: json.load(open(p, encoding='utf-8-sig'))
@@ -11,7 +13,8 @@ W, SK, R, E, CH, DG, PR = (load(f'{D}/{n}.json') for n in ('world', 'sketch', 'r
 T = [load(p) for p in sorted(glob.glob(f'{D}/towns/*.json'))]; town = {t['id']: t for t in T}
 north = load('Tools/WorldPlan/data/w2_north.json'); first = min(x['no'] for x in north['roads'])
 N, HALF = 2048, W['sizeM'] / 2; S = W['sizeM'] / N
-M = open(f'{D}/terrain_mask.evsmask', 'rb').read()[16:]
+M = np.frombuffer(open(f'{D}/terrain_mask.evsmask', 'rb').read()[16:], 'u1').reshape(N, N)
+X, Y = warp.pixels(N, S); dx, dy = warp.offset(X, Y, W['seed']); M = warp.read(M, S, X + dx, Y + dy).tobytes()     # ゲームと同じく、ゆがめた位置で読む（DEC-438）
 SEA, LAKE, PLAIN, FOREST, MOUNT, PEAK, SAND = 1, 2, 3, 4, 5, 6, 7
 cls = lambda x, y: M[int((HALF - x) / S) * N + int((y + HALF) / S)]
 # ---- 番号
@@ -57,7 +60,7 @@ for t in T:
     near = [(dx, dy) for dx in range(-int(r + 20), int(r + 21), 6) for dy in range(-int(r + 20), int(r + 21), 6) if math.hypot(dx, dy) <= r + 20]
     ok(all(cls(c['x'] + a, c['y'] + b) not in (SEA, LAKE, PEAK) for a, b in near), f'{t["name"]} の円 +20m に水か高い山')
     plaza = min(30, max(14, r * .14)); Q = [rect(b) for b in t['buildings']]
-    gates = [g['angleDeg'] for g in t['gates']] + [p['townGateDeg'] for p in north['pending']['roadsToPoint'] if p['town'] == t['name']]
+    gates = [g['angleDeg'] for g in t['gates']]
     for i, (b, q) in enumerate(zip(t['buildings'], Q)):
         dot = [(0, 0), (.01, 0), (0, .01)]
         ok(gap(q, dot) > plaza, f'{b["name"]} が広場にかかる'); ok(max(math.hypot(*p) for p in q) <= r, f'{b["name"]} が町の円の外')
@@ -70,16 +73,19 @@ for t in T:
 # ---- 道
 pair = set()
 for c in R['connections']:
-    k = frozenset((c['fromTown'], c['toTown'])); ok(k <= set(town) and len(k) == 2 and k not in pair, f'{c["id"]} の端の町'); pair.add(k)
+    q = c.get('toPoint') if c.get('hasToPoint') else None           # 点で終わる道（DEC-437）
+    ok(c.get('trail') or len(c['waypoints']) <= 8, f'{c["id"]} の折れ点が 8 点を超える')
+    k = frozenset((c['fromTown'], (q['x'], q['y']) if q else c['toTown'])); ok(c['fromTown'] in town and (c['toTown'] == '' if q else c['toTown'] in town) and len(k) == 2 and k not in pair, f'{c["id"]} の端'); pair.add(k)
+    if q and c['fromTown'] in town: f = town[c['fromTown']]; ok(math.dist((q['x'], q['y']), (f['center']['x'], f['center']['y'])) > f['radiusM'] and max(abs(q['x']), abs(q['y'])) <= HALF, f'{c["id"]} の終わりの点')
     ok(len(c['waypoints']) <= (256 if c.get('trail') else 8), f'{c["id"]} の折れ点が多い')
 gate = lambda t, a: (t['center']['x'] + t['radiusM'] * math.cos(math.radians(a)), t['center']['y'] + t['radiusM'] * math.sin(math.radians(a)))
-def walk(name, pts):                        # 6m ごとに、中心と両脇 5m を見る
+def walk(name, pts, sides):                 # 6m ごとに、中心と両脇 5m を見る
     total = high = 0
     for a, b in zip(pts, pts[1:]):
         n = max(1, int(math.dist(a, b) / 6)); total += math.dist(a, b); s = (-(b[1] - a[1]) / math.dist(a, b), (b[0] - a[0]) / math.dist(a, b))
         for i in range(n + 1):
             p = (a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
-            for o in (-5, 0, 5): ok(cls(p[0] + s[0] * o, p[1] + s[1] * o) not in (SEA, LAKE, PEAK), f'{name} が水か高い山を踏む {tuple(round(v) for v in p)}')
+            for o in sides: ok(cls(p[0] + s[0] * o, p[1] + s[1] * o) not in (SEA, LAKE, PEAK), f'{name} が水か高い山を踏む {tuple(round(v) for v in p)}')
             high += cls(*p) == MOUNT
             for r in SK['rivers']:
                 q = [(v['x'], v['y']) for v in r['points']]
@@ -87,12 +93,12 @@ def walk(name, pts):                        # 6m ごとに、中心と両脇 5m 
     print(f'道 {name}：{total:.0f}m、うち山の分類 {high * 6}m')
 for c in R['connections']:
     if int(c['id'][4:]) < first: continue
-    a, b = town[c['fromTown']], town[c['toTown']]; ga, gb = (next(g['angleDeg'] for g in t['gates'] if g['connectionId'] == c['id']) for t in (a, b))
-    walk(f'{a["name"]}→{b["name"]}', [gate(a, ga)] + [(p['x'], p['y']) for p in c['waypoints']] + [gate(b, gb)])
-byname = {t['name']: t for t in T}
-for p in north['pending']['roadsToPoint']:
-    t = byname[p['town']]; e = (p['toPoint']['x'], p['toPoint']['y']); a = p.get('townGateDeg', math.degrees(math.atan2(e[1] - t['center']['y'], e[0] - t['center']['x'])))
-    if p['key'] != 'beta_pier': walk(f'（まだ入れていない）{p["town"]}→{p["key"]}', [gate(t, a)] + [(q['x'], q['y']) for q in p['waypoints']] + [e])
+    a, way, q = town[c['fromTown']], [(p['x'], p['y']) for p in c['waypoints']], c.get('toPoint')
+    b = None if q else town[c['toTown']]; end = (q['x'], q['y']) if q else (b['center']['x'], b['center']['y'])
+    def side(t, toward):                    # 門の位置。番号の付いた門が無い町（サーラ）は、相手の方を向く門が自動で付く
+        g = next((g['angleDeg'] for g in t['gates'] if g['connectionId'] == c['id']), None); return gate(t, math.degrees(math.atan2(toward[1] - t['center']['y'], toward[0] - t['center']['x'])) if g is None else g)
+    # 舟着き場の道は水ぎわで終わるので、中心線の両脇は見ない
+    walk(f'{a["name"]}→{b["name"] if b else end}', [side(a, end)] + way + [side(b, (a['center']['x'], a['center']['y'])) if b else end], (0,) if q and any(cls(q['x'] + d, q['y']) in (SEA, LAKE) for d in (-24, 24)) else (-5, 0, 5))
 # ---- 野の群れと宝箱
 for x in E['groups'] + CH['chests']:
     if int(x['id'][4:]) < first: continue
@@ -125,6 +131,9 @@ for d in DG['dungeons']:
         n = next(n for n in north['dungeons'] if n['key'] == d['key']); e = (o['x'] - (en[0][1] + .5) * l['cellM'], o['y'] + (en[0][0] + .5) * l['cellM'])
         ok(e == (n['entrance']['x'], n['entrance']['y']), f'{d["key"]} の入口 {e}')
         if d['bHasExitTo']: ok(cls(d['exitToX'], d['exitToY']) in (PLAIN, FOREST, SAND), f'{d["key"]} の出口の先が歩けない')
+        if d.get('bExitTwoWay'):            # 両口（DEC-437）：入ったときに立つマスと、外の口の位置
+            c, r = ex[0]; near = [(c + a, r + b_) for a, b_ in ((0, 1), (0, -1), (1, 0), (-1, 0)) if cell(c + a, r + b_) in ('.', '+')]
+            ok(d['bHasExitTo'] and near and near[0] not in door | sw and not (b[0] <= d['exitToX'] <= b[1] and b[2] <= d['exitToY'] <= b[3]), f'{d["key"]} の両口')
         for k, v in box: ok(b[1] < v[0] or v[1] < b[0] or b[3] < v[2] or v[3] < b[2], f'{d["key"]} が {k} と重なる')
         for t in T:
             c, r = t['center'], t['radiusM']; ok(math.hypot(max(b[0] - c['x'], 0, c['x'] - b[1]), max(b[2] - c['y'], 0, c['y'] - b[3])) > r, f'{d["key"]} が {t["name"]} と重なる')

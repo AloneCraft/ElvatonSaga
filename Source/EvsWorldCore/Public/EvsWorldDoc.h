@@ -208,6 +208,10 @@ struct EVSWORLDCORE_API FEvsConnectionDef
 	UPROPERTY() FVector2D BridgeAt = FVector2D::ZeroVector;
 	// 山道（DEC-331）：真なら、通れない勾配の判定を「1 回の移動の向きの勾配」で行い、急な面を斜めに横切って折り返しながら登る。道の幅だけが平らな棚になる。JSON のキーは "trail"。偽のときは書かない。
 	UPROPERTY() bool Trail = false;
+	// 片方の端が町でなく点の道（洞窟の口・舟着き場へ向かう道。DEC-437）：真なら ToTown は空で、道は ToPoint（世界の m）で終わる。
+	// 門は FromTown の側にだけできる。JSON のキーは "hasToPoint" と "toPoint"。偽のときは、どちらも書かない。
+	UPROPERTY() bool HasToPoint = false;
+	UPROPERTY() FVector2D ToPoint = FVector2D::ZeroVector;
 };
 
 USTRUCT()
@@ -348,6 +352,9 @@ struct EVSWORLDCORE_API FEvsWorldDungeon
 	UPROPERTY() bool bHasExitTo = false;
 	UPROPERTY() double ExitToX = 0.0;
 	UPROPERTY() double ExitToY = 0.0;
+	// 両口（DEC-437）：立てると、出口の先の点から中へも入れる（出口のマスの隣に出る）。bHasExitTo と一緒にだけ使う。
+	// JSON のキーは "bExitTwoWay"。偽のときは書かない。
+	UPROPERTY() bool bExitTwoWay = false;
 };
 
 // ダンジョンの一覧（dungeons.json）。1 つも無い世界は、このファイルを持たない（敵の群れ・宝箱と同じ扱い）。
@@ -554,6 +561,8 @@ namespace EvsWorldDocOps
 	// 町座標 → 世界座標。
 	EVSWORLDCORE_API FVector2D TownToWorld(const FEvsTownDef& Town, const FVector2D& LocalPos);
 	EVSWORLDCORE_API FVector2D WorldToTown(const FEvsTownDef& Town, const FVector2D& WorldPos);
+	// 接続の終わりの点（世界の m）：町で終わる道は町の中心、点で終わる道は ToPoint。どちらも無ければ false。
+	EVSWORLDCORE_API bool ConnectionEndM(const FEvsWorldDoc& Doc, const FEvsConnectionDef& Connection, FVector2D& OutEndM);
 
 	// 建物の種類ごとの底面の寸法［m］（幅＝正面の長さ、奥行、高さ）。03_生成規則.md の定数表。
 	EVSWORLDCORE_API FVector BuildingSizeM(EEvsBuildingType Type);

@@ -36,6 +36,9 @@ namespace EvsDungeon
 	EVSWORLDCORE_API bool IsWalkable(TCHAR Cell);
 	// その文字のマスの位置をすべて（行の順、左から）。
 	EVSWORLDCORE_API TArray<FIntPoint> FindCells(const FEvsDungeonLayout& Layout, TCHAR Cell);
+	// 両口のダンジョンで、外の口から入ったときに立つマス（DEC-437）：最初の出口のマスの隣の、歩けるマス。南・北・東・西の順に見る。
+	// 出口・入口のマスには立たない（入った直後に、また外へ出ないため）。無ければ false。
+	EVSWORLDCORE_API bool FindMouthCell(const FEvsDungeonLayout& Layout, FIntPoint& OutCell);
 	// From から歩けるマスをたどって届くマス（上下左右の 4 方向）。From が歩けなければ空。
 	EVSWORLDCORE_API TSet<FIntPoint> Reachable(const FEvsDungeonLayout& Layout, const FIntPoint& From);
 

@@ -28,6 +28,12 @@
       "connectionId": "CON-001893",
       "angleDeg": -44,
       "angleFixed": true
+    },
+    {
+      "id": "GAT-001936",
+      "connectionId": "CON-001932",
+      "angleDeg": 15,
+      "angleFixed": true
     }
   ],
   "streets": [],

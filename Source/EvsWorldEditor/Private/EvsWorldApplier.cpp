@@ -1624,10 +1624,10 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckNavPaths(UWorld* World, const FEvsW
 			continue;
 		}
 		const TOptional<FVector2D> A = Plaza(C->FromTown);
-		const TOptional<FVector2D> B = Plaza(C->ToTown);
+		const TOptional<FVector2D> B = C->HasToPoint ? TOptional<FVector2D>(C->ToPoint) : Plaza(C->ToTown);	// 点で終わる道（DEC-437）は、その点まで
 		if (A.IsSet() && B.IsSet())
 		{
-			Try(C->Id, FString::Printf(TEXT("接続 %s（町の広場どうし）"), *C->Id), Ground(A.GetValue(), 1.0), Ground(B.GetValue(), 1.0), A.GetValue());
+			Try(C->Id, FString::Printf(TEXT("接続 %s（%s）"), *C->Id, C->HasToPoint ? TEXT("町の広場から道の終わりの点") : TEXT("町の広場どうし")), Ground(A.GetValue(), 1.0), Ground(B.GetValue(), 1.0), A.GetValue());
 		}
 	}
 	// ② 各建物の扉の内側の点（扉の中心から中へ 1.5m、床の高さ）から、その町の広場へ。

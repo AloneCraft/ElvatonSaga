@@ -278,6 +278,26 @@ TArray<EvsDungeon::FSpot> EvsDungeon::Spots(const FEvsDungeonLayout& Layout)
 	return Result;
 }
 
+bool EvsDungeon::FindMouthCell(const FEvsDungeonLayout& Layout, FIntPoint& OutCell)
+{
+	const TArray<FIntPoint> Exits = FindCells(Layout, Exit);
+	if (Exits.Num() == 0)
+	{
+		return false;
+	}
+	for (const FIntPoint& Step : { FIntPoint(0, 1), FIntPoint(0, -1), FIntPoint(1, 0), FIntPoint(-1, 0) })
+	{
+		const FIntPoint Next = Exits[0] + Step;
+		const TCHAR Cell = CellAt(Layout, Next.X, Next.Y);
+		if (IsWalkable(Cell) && Cell != Exit && Cell != Entrance)
+		{
+			OutCell = Next;
+			return true;
+		}
+	}
+	return false;
+}
+
 FVector2D EvsDungeon::CellCenterM(const FEvsDungeonLayout& Layout, const FIntPoint& Cell)
 {
 	return Layout.OriginM + FVector2D(-(Cell.Y + 0.5) * Layout.CellM, (Cell.X + 0.5) * Layout.CellM);

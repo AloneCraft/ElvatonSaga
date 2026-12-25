@@ -146,6 +146,7 @@ bool EvsWorldScale::ExpandSpacing(FEvsWorldDoc& Doc, int32 Factor, FString& OutE
 			P = Q(P * K);
 		}
 		Connection.BridgeAt = Q(Connection.BridgeAt * K);
+		Connection.ToPoint = Q(Connection.ToPoint * K);
 	}
 	for (FEvsWorldEnemyGroup& Group : Out.Enemies.Groups)
 	{

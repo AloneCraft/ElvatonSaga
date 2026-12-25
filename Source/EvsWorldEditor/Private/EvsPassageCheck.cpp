@@ -219,7 +219,7 @@ bool FEvsPassageRun::Begin(UWorld* World, const FEvsWorldDoc& Doc, const FEvsPas
 	TMap<FString, TArray<TPair<FString, FString>>> Neighbors;	// 町 → (相手, 接続)
 	for (const FEvsGenStrip& Road : Plan.Highways)
 	{
-		if (const FEvsConnectionDef* C = Doc.Roads.Connections.FindByPredicate([&Road](const FEvsConnectionDef& X) { return X.Id == Road.OwnerId; }))
+		if (const FEvsConnectionDef* C = Doc.Roads.Connections.FindByPredicate([&Road](const FEvsConnectionDef& X) { return X.Id == Road.OwnerId && !X.HasToPoint; }))	// 点で終わる道（DEC-437）には相手の町が無い
 		{
 			Neighbors.FindOrAdd(C->FromTown).Add({ C->ToTown, C->Id });
 			Neighbors.FindOrAdd(C->ToTown).Add({ C->FromTown, C->Id });

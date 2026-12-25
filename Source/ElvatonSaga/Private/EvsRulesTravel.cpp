@@ -409,6 +409,41 @@ bool EvsTravel::FEntranceWatch::Observe(bool bInDungeon, const FVector2D& PosCm,
 	return true;
 }
 
+int32 EvsTravel::FMouthWatch::Observe(const FVector2D& LeaderM, const TArray<FDungeonSite>& Dungeons)
+{
+	int32 Found = INDEX_NONE;
+	for (int32 Index = 0; Index < Dungeons.Num(); ++Index)
+	{
+		const FDungeonSite& Site = Dungeons[Index];
+		if (!Site.bHasExitTo || !Site.bTwoWay)
+		{
+			continue;
+		}
+		const double Distance = FVector2D::Distance(LeaderM, Site.ExitToM);
+		if (Distance > MouthLeaveM)
+		{
+			Left.Add(Site.Id);
+		}
+		else if (Found == INDEX_NONE && Distance <= MouthEnterM && Left.Contains(Site.Id))
+		{
+			Left.Remove(Site.Id);
+			Found = Index;
+		}
+	}
+	return Found;
+}
+
+void EvsTravel::FMouthWatch::Settle(const FVector2D& LeaderM, const TArray<FDungeonSite>& Dungeons)
+{
+	for (const FDungeonSite& Site : Dungeons)
+	{
+		if (Site.bTwoWay && FVector2D::Distance(LeaderM, Site.ExitToM) <= MouthLeaveM)
+		{
+			Left.Remove(Site.Id);
+		}
+	}
+}
+
 bool EvsTravel::StepLearned(const TArray<FName>& Flags)
 {
 	return Flags.Contains(FName(TEXT("magic.step")));

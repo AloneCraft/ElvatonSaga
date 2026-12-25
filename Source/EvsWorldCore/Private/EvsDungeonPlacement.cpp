@@ -144,6 +144,7 @@ bool EvsDungeonPlacement::ParseRules(const FString& JsonText, FEvsDungeonPlaceme
 		{
 			Entry.bHasExitTo = true;
 			Entry.ExitToM = FVector2D((*ExitTo)->GetNumberField(TEXT("x")), (*ExitTo)->GetNumberField(TEXT("y")));
+			(*ExitTo)->TryGetBoolField(TEXT("twoWay"), Entry.bExitTwoWay);
 		}
 		const TArray<TSharedPtr<FJsonValue>>* ChestValues = nullptr;
 		if (Obj->TryGetArrayField(TEXT("equipment"), ChestValues))
@@ -514,6 +515,7 @@ FEvsDungeonPlacementResult EvsDungeonPlacement::Place(const FEvsWorldDoc& Doc, c
 		Dungeon.bHasExitTo = Entry.bHasExitTo;
 		Dungeon.ExitToX = Entry.ExitToM.X;
 		Dungeon.ExitToY = Entry.ExitToM.Y;
+		Dungeon.bExitTwoWay = Entry.bExitTwoWay;
 		FString Why;
 		if (!FindSite(Doc, Plan, HeightM, Rules, Entry.AtM, Taken, Dungeon.Layout, Why))
 		{

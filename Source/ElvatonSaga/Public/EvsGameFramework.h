@@ -814,6 +814,8 @@ public:
 	void UpdateDungeonEntrance();
 	// 先頭の人が、出口の先を持つダンジョン（坑道）の出口のマスに立っていたら、その先へ出る（DEC-333）。出たら true。
 	bool UpdateDungeonExitTo();
+	// 先頭の人が、両口のダンジョンの外の口へ近づいたら、出口の隣のマスへ入る（DEC-437）。入ったら true。
+	bool UpdateDungeonMouth();
 	// ダンジョンの仕掛け（DEC-309・310）：主人公が踏んだスイッチの扉を開け、鍵穴のすぐ隣で鍵を持っていれば開ける（鍵は 1 つ減る）。
 	// 開いたら並びと壁の見た目を作り直す。0.25 秒ごとの確認（UpdateQuestGoals）から呼ばれる。仕掛けのあるダンジョンが無ければ何もしない。試験からも呼べる。
 	void UpdateDungeonGimmicks();
@@ -1054,7 +1056,8 @@ private:
 	// 祈りを終えて、影を消し、印 story.ragon_sealed を立てる（祈りの状態は消す）。封じたあとの場面は戦闘が終わってから出す（DEC-365 (7)）。
 	void FinishSealPrayer();
 	EvsTravel::FEntranceWatch EntranceWatch;
-	// 入口の外（足元の位置 cm の水平座標）へ、主人公と同行中の仲間を移す（地面の高さへ。入口の記憶は消す）。
+	EvsTravel::FMouthWatch MouthWatch;	// 両口の外の口の見張り（保存しない。DEC-437）
+	// 入口の外（足元の位置 cm の水平座標）へ、主人公と同行中の仲間を移す（地面の高さへ。入口の記憶は消す）。両口から入るときは、中のマスの中心を渡す。
 	bool ReturnToEntrance(const FVector2D& EntranceCm);
 	// 仲間の単位ID → 主人公の足元との高さの差、を FlightCompanionZOffsetCm へ控える（Start は主人公の足元）。
 	void CaptureCompanionZOffsets(const FVector& Start);

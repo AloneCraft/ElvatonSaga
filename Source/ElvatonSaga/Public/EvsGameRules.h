@@ -1189,6 +1189,8 @@ namespace EvsTravel
 		FVector2D ExitCellM = FVector2D::ZeroVector;	// 出口のマスの中心（m）
 		double ExitCellHalfM = 0.0;	// 出口のマスの半分の大きさ（m）
 		FVector2D ExitToM = FVector2D::ZeroVector;	// 出る先（m）
+		bool bTwoWay = false;	// 両口：出る先の点から中へも入れる（DEC-437）
+		FVector2D MouthInM = FVector2D::ZeroVector;	// 外の口から入ったときに立つマスの中心（m）
 		FVector2D HalfSizeM = FVector2D::ZeroVector;	// 長方形の半分の大きさ（X は南北、Y は東西）。どちらも正なら、円の代わりにこちらを使う
 	};
 	// 点を含むダンジョンの番号。無ければ INDEX_NONE。範囲が重なるときは中心がいちばん近いもの。大きさ 0 以下の範囲は数えない。
@@ -1212,6 +1214,19 @@ namespace EvsTravel
 		bool bWasInside = false;
 		// 印を書き換えたら true。
 		ELVATONSAGA_API bool Observe(bool bInDungeon, const FVector2D& PosCm, TArray<FName>& Flags);
+	};
+
+	// 両口のダンジョンの外の口の見張り（DEC-437）。口（FDungeonSite::ExitToM）へ外から近づいたら、中へ入る。
+	// 口から離れているのを一度見てからでないと入らない。だから、中から出た直後・保存を読み込んだ直後・輪やステップで口へ戻った直後には入らない。
+	inline constexpr double MouthEnterM = 5.0;	// この距離まで近づいたら入る【仮】
+	inline constexpr double MouthLeaveM = 8.0;	// この距離より離れたら、離れたとみなす【仮】
+	struct FMouthWatch
+	{
+		TSet<FName> Left;	// 口から離れているのを見たダンジョン
+		// 入るダンジョンの番号。入らないなら INDEX_NONE。
+		ELVATONSAGA_API int32 Observe(const FVector2D& LeaderM, const TArray<FDungeonSite>& Dungeons);
+		// 口のそばへ移された直後に呼ぶ。その口から離れるまで入らない。
+		ELVATONSAGA_API void Settle(const FVector2D& LeaderM, const TArray<FDungeonSite>& Dungeons);
 	};
 
 	// ステップの習得（フライと同じ：巻物を拾うとパーティー全体の印 magic.step が立ち、誰でも唱えられる。利用者の決定 2026-12-07）。

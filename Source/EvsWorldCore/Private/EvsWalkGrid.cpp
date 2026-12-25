@@ -597,7 +597,16 @@ TArray<FString> EvsWalkGrid::FindUnreachableConnections(const FEvsWorldDoc& Doc,
 	for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
 	{
 		const int32 A = EvsWalkPlazaComponent(Grid, Doc.FindTown(Connection.FromTown));
-		const int32 B = EvsWalkPlazaComponent(Grid, Doc.FindTown(Connection.ToTown));
+		int32 B = -1;
+		FVector2D EndM;
+		if (!Connection.HasToPoint)
+		{
+			B = EvsWalkPlazaComponent(Grid, Doc.FindTown(Connection.ToTown));
+		}
+		else if (Grid.FindNearestWalkable(Connection.ToPoint, EvsWalkGrid::PlazaSnapCells, EndM))
+		{
+			B = Grid.ComponentAt(EndM);	// 点で終わる道（DEC-437）は、その点まで歩いて行けるか
+		}
 		if (A < 0 || A != B)
 		{
 			Result.Add(Connection.Id);

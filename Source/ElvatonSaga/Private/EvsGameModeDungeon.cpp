@@ -101,6 +101,12 @@ void AEvsGameMode::SpawnDungeons()
 				Site.ExitCellM = EvsDungeon::CellCenterM(Dungeon.Layout, ExitCells[0]);
 				Site.ExitCellHalfM = Dungeon.Layout.CellM * 0.5;
 				Site.ExitToM = FVector2D(Dungeon.ExitToX, Dungeon.ExitToY);
+				FIntPoint MouthCell;
+				if (Dungeon.bExitTwoWay && EvsDungeon::FindMouthCell(Dungeon.Layout, MouthCell))
+				{
+					Site.bTwoWay = true;	// 両口（DEC-437）
+					Site.MouthInM = EvsDungeon::CellCenterM(Dungeon.Layout, MouthCell);
+				}
 			}
 		}
 		TravelDungeons.Add(Site);

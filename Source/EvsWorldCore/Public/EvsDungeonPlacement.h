@@ -22,6 +22,7 @@ struct EVSWORLDCORE_API FEvsDungeonPlanEntry
 	FString Where;				// 置き場所の説明（記録用）
 	bool bHasExitTo = false;	// 出口の先を持つか（"exitTo": {"x": 北, "y": 東}。DEC-333。坑道）
 	FVector2D ExitToM = FVector2D::ZeroVector;	// 出口のマスに立ったとき出る世界の点（m）
+	bool bExitTwoWay = false;	// 出る世界の点から中へも入れるか（"exitTo" の中の "twoWay": true。DEC-437）
 	int32 Modules = 4;			// WFC の部品の数（東西・南北とも）
 	TArray<TArray<FEvsWorldChestItem>> Equipment;	// 決まった中身の宝箱（1 つが 1 つの宝箱）
 	int32 ExtraChests = 1;		// 消耗品の宝箱の数（中身は宝箱の表の段から選ぶ）

@@ -1241,12 +1241,14 @@ TArray<FEvsLayoutGate> EvsTownLayout::ResolveGates(const FEvsWorldDoc& Doc, cons
 		{
 			continue;	// この町に触れない、または同じ町どうし
 		}
+		// 相手の位置：町の中心。点で終わる道（DEC-437）は、その点。
 		const FEvsTownDef* Other = Doc.FindTown(bFrom ? Connection.ToTown : Connection.FromTown);
-		if (!Other)
+		FVector2D OtherM = Other ? Other->Center : FVector2D::ZeroVector;
+		if (bFrom ? !EvsWorldDocOps::ConnectionEndM(Doc, Connection, OtherM) : Other == nullptr)
 		{
 			continue;
 		}
-		const FVector2D Delta = Other->Center - Town.Center;
+		const FVector2D Delta = OtherM - Town.Center;
 		const double Bearing = EvsLayNormDeg(EvsLayAngleOf(Delta) - Town.YawDeg);
 
 		FEvsLayGateItem Item;

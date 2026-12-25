@@ -1517,7 +1517,8 @@ namespace
 
 	// 仕上げた線が、通れない所（世界の端・他の町・noRoad・通れない勾配）へ入っていないか。
 	// 川の升目（橋）の中は、勾配を見ない。
-	bool EvsRouteLineOk(FEvsRouteGrid& Grid, const FEvsTownDef& From, const FEvsTownDef& To, const TArray<FVector2D>& Line)
+	// To は、点で終わる道（DEC-437）なら nullptr。
+	bool EvsRouteLineOk(FEvsRouteGrid& Grid, const FEvsTownDef& From, const FEvsTownDef* To, const TArray<FVector2D>& Line)
 	{
 		const FEvsWorldDoc& Doc = Grid.Doc;
 		for (const FVector2D& P : Line)
@@ -1532,8 +1533,12 @@ namespace
 			}
 		}
 		// 両端の町の円の内側（半径 + 2m まで）へ、門から 12m より離れて入る線は通れない（DEC-158）。
-		for (const FEvsTownDef* End : { &From, &To })
+		for (const FEvsTownDef* End : { &From, To })
 		{
+			if (!End)
+			{
+				continue;
+			}
 			for (const FVector2D& P : Line)
 			{
 				if (FVector2D::Distance(P, End->Center) < End->RadiusM + 2.0
@@ -1545,7 +1550,7 @@ namespace
 		}
 		for (const FEvsTownDef& Town : Doc.Towns)
 		{
-			if (Town.Id == From.Id || Town.Id == To.Id)
+			if (Town.Id == From.Id || (To && Town.Id == To->Id))
 			{
 				continue;
 			}
@@ -1590,14 +1595,14 @@ namespace
 		bool bRemoved = false;
 	};
 
-	// 1つの接続の街道を作る。経路が無ければ false（OutFail に記録）。
-	bool EvsRouteConnection(FEvsRouteGrid& Grid, const FEvsConnectionDef& Connection, const FEvsTownDef& From, const FEvsTownDef& To,
+	// 1つの接続の街道を作る。経路が無ければ false（OutFail に記録）。To は、点で終わる道（DEC-437）なら nullptr（End がその点）。
+	bool EvsRouteConnection(FEvsRouteGrid& Grid, const FEvsConnectionDef& Connection, const FEvsTownDef& From, const FEvsTownDef* To,
 		const FVector2D& Start, const FVector2D& End, FEvsGenStrip& OutStrip, FEvsGenUnrouted& OutFail, bool& bOutFallback)
 	{
 		bOutFallback = false;
 		const FEvsWorldDoc& Doc = Grid.Doc;
 		const int32 TownA = static_cast<int32>(&From - Doc.Towns.GetData());
-		const int32 TownB = static_cast<int32>(&To - Doc.Towns.GetData());
+		const int32 TownB = To ? static_cast<int32>(To - Doc.Towns.GetData()) : INDEX_NONE;
 
 		// 門 → 経由点 → 相手の門。
 		TArray<int32> Targets;
@@ -1623,7 +1628,8 @@ namespace
 				OutFail.ConnectionId = Connection.Id;
 				OutFail.ClosestM = Grid.Center(Closest % Grid.N, Closest / Grid.N);
 				OutFail.Reason = FString::Printf(TEXT("通れる升目をたどって、%s へ着けません"),
-					Leg + 2 == Targets.Num() ? *FString::Printf(TEXT("町「%s」の門"), *To.Name) : *FString::Printf(TEXT("経由点 %d"), Leg + 1));
+					Leg + 2 != Targets.Num() ? *FString::Printf(TEXT("経由点 %d"), Leg + 1)
+					: To ? *FString::Printf(TEXT("町「%s」の門"), *To->Name) : TEXT("道の終わりの点"));
 				return false;
 			}
 			for (int32 K = (Leg == 0 ? 0 : 1); K < LegCells.Num(); ++K)
@@ -1686,7 +1692,7 @@ namespace
 		{
 			Pts.RemoveAt(1);
 		}
-		while (Pts.Num() > 2 && !Pts[Pts.Num() - 2].bFixed && FVector2D::Distance(Pts[Pts.Num() - 2].P, To.Center) < To.RadiusM)
+		while (To && Pts.Num() > 2 && !Pts[Pts.Num() - 2].bFixed && FVector2D::Distance(Pts[Pts.Num() - 2].P, To->Center) < To->RadiusM)
 		{
 			Pts.RemoveAt(Pts.Num() - 2);
 		}
@@ -2355,19 +2361,20 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 	for (const FEvsConnectionDef* Connection : Connections)
 	{
 		const FEvsTownDef* From = Doc.FindTown(Connection->FromTown);
-		const FEvsTownDef* To = Doc.FindTown(Connection->ToTown);
-		if (!From || !To)
+		const FEvsTownDef* To = Connection->HasToPoint ? nullptr : Doc.FindTown(Connection->ToTown);	// 点で終わる道（DEC-437）は町を持たない
+		FVector2D EndM;
+		if (!From || !EvsWorldDocOps::ConnectionEndM(Doc, *Connection, EndM))
 		{
 			continue;
 		}
 		TArray<FVector2D> Middle = Connection->Waypoints;
-		const FVector2D FirstTarget = Middle.Num() > 0 ? Middle[0] : To->Center;
+		const FVector2D FirstTarget = Middle.Num() > 0 ? Middle[0] : EndM;
 		const FVector2D LastSource = Middle.Num() > 0 ? Middle.Last() : From->Center;
 		// 門（G4）があればその位置から。無ければ（町の配置に無い接続）町の縁の、最初の目標へ向かう点。
 		const double* FromGate = GateAngles.Find(From->Id + TEXT("|") + Connection->Id);
-		const double* ToGate = GateAngles.Find(To->Id + TEXT("|") + Connection->Id);
+		const double* ToGate = To ? GateAngles.Find(To->Id + TEXT("|") + Connection->Id) : nullptr;
 		const FVector2D Start = FromGate ? EvsTownLayout::GateWorldPos(*From, *FromGate) : From->Center + (FirstTarget - From->Center).GetSafeNormal() * From->RadiusM;
-		const FVector2D End = ToGate ? EvsTownLayout::GateWorldPos(*To, *ToGate) : To->Center + (LastSource - To->Center).GetSafeNormal() * To->RadiusM;
+		const FVector2D End = !To ? EndM : ToGate ? EvsTownLayout::GateWorldPos(*To, *ToGate) : To->Center + (LastSource - To->Center).GetSafeNormal() * To->RadiusM;
 		if (!RouteGrid.IsValid())
 		{
 			RouteGrid = MakeUnique<FEvsRouteGrid>(Doc, BaseTerrain, Plan);
@@ -2375,7 +2382,7 @@ FEvsGenPlan EvsWorldGenInternal::BuildPlanCompleted(const FEvsWorldDoc& Doc, con
 		FEvsGenStrip Strip;
 		FEvsGenUnrouted Failure;
 		bool bFallback = false;
-		if (EvsRouteConnection(*RouteGrid, *Connection, *From, *To, Start, End, Strip, Failure, bFallback))
+		if (EvsRouteConnection(*RouteGrid, *Connection, *From, To, Start, End, Strip, Failure, bFallback))
 		{
 			if (bFallback)
 			{

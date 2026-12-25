@@ -639,11 +639,11 @@ namespace EvsWorldFixImpl
 	FVector2D RouteDirectionAt(const FEvsWorldDoc& Doc, const FEvsConnectionDef& Connection, const FVector2D& P)
 	{
 		const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
-		const FEvsTownDef* To = Doc.FindTown(Connection.ToTown);
+		FVector2D EndM;
 		TArray<FVector2D> Route;
 		if (From) { Route.Add(From->Center); }
 		Route.Append(Connection.Waypoints);
-		if (To) { Route.Add(To->Center); }
+		if (EvsWorldDocOps::ConnectionEndM(Doc, Connection, EndM)) { Route.Add(EndM); }
 		double Best = TNumericLimits<double>::Max();
 		FVector2D Dir = FVector2D::ZeroVector;
 		for (int32 I = 1; I < Route.Num(); ++I)

@@ -821,11 +821,15 @@ namespace EvsWorldCheckImpl
 		for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
 		{
 			const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
-			const FEvsTownDef* To = Doc.FindTown(Connection.ToTown);
-			if (!From || !To)
+			const FEvsTownDef* To = Connection.HasToPoint ? nullptr : Doc.FindTown(Connection.ToTown);
+			if (!From || (!To && !Connection.HasToPoint))
 			{
 				continue;	// 参照切れは CHK-01（EvsWorldDocOps::Validate）の担当
 			}
+			// 終わりの呼び名：町の名前か、点で終わる道（DEC-437）の座標。
+			const FString EndName = To ? FString::Printf(TEXT("町「%s」"), *To->Name) : FString::Printf(TEXT("点 (%.0f, %.0f)"), Connection.ToPoint.X, Connection.ToPoint.Y);
+			TArray<FString> EndIds = { From->Id };
+			if (To) { EndIds.Add(To->Id); }
 			const bool bFound = Plan.Highways.ContainsByPredicate([&Connection](const FEvsGenStrip& Strip) { return Strip.OwnerId == Connection.Id; });
 			if (!bFound)
 			{
@@ -833,13 +837,13 @@ namespace EvsWorldCheckImpl
 				const FEvsGenUnrouted* Failure = Plan.Unrouted.FindByPredicate([&Connection](const FEvsGenUnrouted& U) { return U.ConnectionId == Connection.Id; });
 				if (Failure)
 				{
-					AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Connection.Id, { From->Id, To->Id },
-						FString::Printf(TEXT("街道 %s（町「%s」と町「%s」）の経路がありません。%s（探索が最も近づいた点を示します）"), *Connection.Id, *From->Name, *To->Name, *Failure->Reason), &Failure->ClosestM);
+					AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Connection.Id, EndIds,
+						FString::Printf(TEXT("街道 %s（町「%s」と%s）の経路がありません。%s（探索が最も近づいた点を示します）"), *Connection.Id, *From->Name, *EndName, *Failure->Reason), &Failure->ClosestM);
 				}
 				else
 				{
-					AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Connection.Id, { From->Id, To->Id },
-						FString::Printf(TEXT("街道 %s（町「%s」と町「%s」）の経路が計画にありません"), *Connection.Id, *From->Name, *To->Name), &From->Center);
+					AddIssue(Out, TEXT("CHK-07"), EEvsCheckSeverity::Error, Connection.Id, EndIds,
+						FString::Printf(TEXT("街道 %s（町「%s」と%s）の経路が計画にありません"), *Connection.Id, *From->Name, *EndName), &From->Center);
 				}
 			}
 		}
@@ -1457,6 +1461,8 @@ namespace EvsWorldCheckImpl
 			const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&ConnectionId](const FEvsConnectionDef& C) { return C.Id == ConnectionId; });
 			const FEvsTownDef* From = Connection ? Doc.FindTown(Connection->FromTown) : nullptr;
 			const FEvsTownDef* To = Connection ? Doc.FindTown(Connection->ToTown) : nullptr;
+			const FString EndName = Connection && Connection->HasToPoint ? FString::Printf(TEXT("点 (%.0f, %.0f)"), Connection->ToPoint.X, Connection->ToPoint.Y)
+				: FString::Printf(TEXT("町「%s」"), To ? *To->Name : TEXT("?"));
 			TArray<FString> Related;
 			if (From) { Related.Add(From->Id); }
 			if (To) { Related.Add(To->Id); }
@@ -1518,8 +1524,8 @@ namespace EvsWorldCheckImpl
 				}
 			}
 			AddIssue(Out, TEXT("CHK-09"), EEvsCheckSeverity::Error, ConnectionId, Related,
-				FString::Printf(TEXT("接続 %s：町「%s」と町「%s」の間を歩いて行き来できません（歩行格子で到達できない）%s"), *ConnectionId,
-					From ? *From->Name : TEXT("?"), To ? *To->Name : TEXT("?"), *BreakNote), bBreak ? &BreakAt : (From ? &From->Center : nullptr));
+				FString::Printf(TEXT("接続 %s：町「%s」と%sの間を歩いて行き来できません（歩行格子で到達できない）%s"), *ConnectionId,
+					From ? *From->Name : TEXT("?"), *EndName, *BreakNote), bBreak ? &BreakAt : (From ? &From->Center : nullptr));
 		}
 		// ② 各建物の扉から、その町の広場。
 		for (const FString& BuildingId : EvsWalkGrid::FindUnreachableRooms(Doc, Grid))

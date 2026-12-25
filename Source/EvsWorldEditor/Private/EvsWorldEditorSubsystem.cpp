@@ -1765,13 +1765,16 @@ bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVecto
 	else if (const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&SemanticId](const FEvsConnectionDef& C) { return C.Id == SemanticId; }))
 	{
 		const AEvsHandleActor* From = FindHandle(Connection->FromTown);
-		const AEvsHandleActor* To = FindHandle(Connection->ToTown);
-		if (!From || !To)
+		const AEvsHandleActor* To = Connection->HasToPoint ? nullptr : FindHandle(Connection->ToTown);
+		if (!From || (!To && !Connection->HasToPoint))
 		{
 			return false;
 		}
-		OutCenterCm = (From->GetActorLocation() + To->GetActorLocation()) * 0.5;
-		ExtentCm = FVector::Dist(From->GetActorLocation(), To->GetActorLocation()) * 0.6;
+		// 点で終わる道（DEC-437）は、終わりの点に取っ手が無い。高さは出発の町と同じとみなす。
+		const FVector FromCm = From->GetActorLocation();
+		const FVector ToCm = To ? To->GetActorLocation() : FVector(Connection->ToPoint.X * 100.0, Connection->ToPoint.Y * 100.0, FromCm.Z);
+		OutCenterCm = (FromCm + ToCm) * 0.5;
+		ExtentCm = FVector::Dist(FromCm, ToCm) * 0.6;
 	}
 	else
 	{

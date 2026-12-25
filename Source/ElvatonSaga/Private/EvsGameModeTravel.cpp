@@ -87,6 +87,27 @@ bool AEvsGameMode::UpdateDungeonExitTo()
 	return false;
 }
 
+bool AEvsGameMode::UpdateDungeonMouth()
+{
+	const UEvsUnitSubsystem* Units = GetWorld() ? GetWorld()->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
+	if (!Units || bFlying)	// 空を飛んで口の上を通っても、入らない
+	{
+		return false;
+	}
+	const FVector Leader = Units->GetLeaderLocation();
+	const int32 Index = MouthWatch.Observe(FVector2D(Leader.X * 0.01, Leader.Y * 0.01), TravelDungeons);
+	// 中のマスへ移す。入口の記憶は、口のそばで最後に立っていた位置になる（輪・ステップで、入った口へ戻る）。
+	if (!TravelDungeons.IsValidIndex(Index) || !ReturnToEntrance(TravelDungeons[Index].MouthInM * 100.0))
+	{
+		return false;
+	}
+	if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+	{
+		Notice->Post(TEXT("中へ入った"));
+	}
+	return true;
+}
+
 void AEvsGameMode::CaptureCompanionZOffsets(const FVector& Start)
 {
 	FlightCompanionZOffsetCm.Reset();
@@ -125,7 +146,8 @@ bool AEvsGameMode::ReturnToEntrance(const FVector2D& EntranceCm)
 	{
 		Progress->SetFlags(Flags);
 	}
-	UpdateDungeonEntrance();	// 外へ出たので、見張りも外にいる状態へ
+	UpdateDungeonEntrance();	// 外へ出たので、見張りも外にいる状態へ（両口から中へ入ったときは、中にいる状態へ）
+	MouthWatch.Settle(EntranceCm * 0.01, TravelDungeons);	// 両口のそばへ戻ったら、いったん離れるまで入らない
 	return true;
 }
 

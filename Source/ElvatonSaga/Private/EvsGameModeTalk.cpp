@@ -648,7 +648,10 @@ void AEvsGameMode::UpdateQuestGoals()
 	UEvsQuestSubsystem* Quests = GetGameSubsystem<UEvsQuestSubsystem>(this);
 	const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
 	UpdateDungeonEntrance();	// ダンジョンの円がある所だけ働く
-	UpdateDungeonExitTo();	// 出口の先を持つダンジョン（坑道）だけ働く（DEC-333）
+	if (!UpdateDungeonExitTo())	// 出口の先を持つダンジョン（坑道）だけ働く（DEC-333）
+	{
+		UpdateDungeonMouth();	// 両口のダンジョンだけ働く（DEC-437）
+	}
 	UpdateDungeonGimmicks();	// 仕掛けのあるダンジョンだけ働く（DEC-310）
 	if (!Quests || !Units)
 	{

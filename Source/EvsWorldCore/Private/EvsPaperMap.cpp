@@ -329,8 +329,8 @@ FEvsPaperMapInput EvsPaperMap::MakeInput(const FEvsWorldDoc& Doc, int32 GridN)
 	for (const FEvsConnectionDef& Connection : Doc.Roads.Connections)
 	{
 		const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
-		const FEvsTownDef* To = Doc.FindTown(Connection.ToTown);
-		if (!From || !To)
+		FVector2D EndM;
+		if (!From || !EvsWorldDocOps::ConnectionEndM(Doc, Connection, EndM))
 		{
 			continue;
 		}
@@ -338,7 +338,7 @@ FEvsPaperMapInput EvsPaperMap::MakeInput(const FEvsWorldDoc& Doc, int32 GridN)
 		Line.WidthM = Connection.WidthM;
 		Line.Points.Add(From->Center);
 		Line.Points.Append(Connection.Waypoints);
-		Line.Points.Add(To->Center);
+		Line.Points.Add(EndM);
 		Input.Roads.Add(MoveTemp(Line));
 	}
 	return Input;
