@@ -1,0 +1,492 @@
+{
+ "note": "北オフェーリアの手で決めた値（仕様書/実装仕様/世界の中身_北オフェーリア.md。DEC-431〜434）。座標は W2 の m（x が北、y が東）。町の建物だけは町の中心からのずれ。make_w2.py が読んで WorldData/W2 に入れる。no は番号（ID）で、一度決めたら変えない（宝箱を開けた記録などが番号を使う）。足すときは、いちばん大きい no の次を使う。",
+ "towns": [
+  {
+   "name": "アドル",
+   "center": {"x": 1083, "y": 5997},
+   "radiusM": 130,
+   "buildingQuota": {
+    "House": 13,
+    "Shop": 4,
+    "Inn": 1,
+    "Temple": 1,
+    "Hall": 1
+   },
+   "gates": [
+    {
+     "no": 1894,
+     "road": "adol_memol",
+     "angleDeg": -107
+    },
+    {
+     "no": 1895,
+     "road": "adol_beta",
+     "angleDeg": -44
+    }
+   ],
+   "buildings": [
+    {
+     "no": 1896,
+     "name": "領主の城",
+     "type": "Castle",
+     "x": 0,
+     "y": 34,
+     "yawDeg": 270
+    },
+    {
+     "no": 1897,
+     "name": "アドルの倉",
+     "type": "Hall",
+     "x": -42,
+     "y": 28,
+     "yawDeg": 270
+    }
+   ]
+  },
+  {
+   "name": "メモル",
+   "center": {"x": 760, "y": 4918},
+   "radiusM": 60,
+   "buildingQuota": {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+   },
+   "gates": [
+    {
+     "no": 1898,
+     "road": "adol_memol",
+     "angleDeg": 15
+    }
+   ],
+   "buildings": [
+    {
+     "no": 1899,
+     "name": "メモルの宿",
+     "type": "Inn",
+     "x": 0,
+     "y": 21,
+     "yawDeg": 270
+    }
+   ]
+  },
+  {
+   "name": "ベタ",
+   "center": {"x": 2020, "y": 6194},
+   "radiusM": 60,
+   "buildingQuota": {
+    "House": 7,
+    "Shop": 2,
+    "Inn": 1
+   },
+   "gates": [
+    {
+     "no": 1900,
+     "road": "adol_beta",
+     "angleDeg": -94
+    }
+   ],
+   "buildings": [
+    {
+     "no": 1901,
+     "name": "マレの家",
+     "type": "House",
+     "x": -36,
+     "y": 12,
+     "yawDeg": 270
+    }
+   ]
+  }
+ ],
+ "roads": [
+  {
+   "no": 1892,
+   "key": "adol_memol",
+   "from": "メモル",
+   "to": "アドル",
+   "widthM": 6,
+   "waypoints": [
+    {"x": 862, "y": 4942},
+    {"x": 902, "y": 5005},
+    {"x": 902, "y": 5564},
+    {"x": 980, "y": 5740}
+   ]
+  },
+  {
+   "no": 1893,
+   "key": "adol_beta",
+   "from": "アドル",
+   "to": "ベタ",
+   "widthM": 6,
+   "waypoints": [
+    {"x": 1421, "y": 5674},
+    {"x": 1658, "y": 5674},
+    {"x": 1855, "y": 5477},
+    {"x": 1925, "y": 5485},
+    {"x": 1965, "y": 5600},
+    {"x": 1996, "y": 5839},
+    {"x": 1996, "y": 6060}
+   ]
+  }
+ ],
+ "dungeons": [
+  {
+   "no": 1919,
+   "key": "tabidachi_cave",
+   "name": "旅立ちの洞窟",
+   "kind": "cave",
+   "tier": 5,
+   "entrance": {"x": -256, "y": 3452},
+   "rows": [
+    "#################",
+    "###...###...#####",
+    "###...###.X.#####",
+    "###...###...#####",
+    "####+#####+######",
+    "####+#####+######",
+    "###...####+######",
+    "###...+++++######",
+    "###...###########",
+    "####+############",
+    "####+############",
+    "####+##...###...#",
+    "####+++...+++...#",
+    "#######...###...#",
+    "########+########",
+    "########+########",
+    "########E########"
+   ],
+   "exitTo": {"x": 772, "y": 3520},
+   "chests": [
+    {
+     "no": 1920,
+     "col": 14,
+     "row": 12,
+     "items": [
+      {"item": "potion", "count": 4}
+     ]
+    },
+    {
+     "no": 1921,
+     "col": 4,
+     "row": 2,
+     "items": [
+      {"item": "ball_boa", "count": 2}
+     ]
+    }
+   ],
+   "enemyGroups": [
+    {
+     "no": 1922,
+     "unitType": "mon_020",
+     "count": 4,
+     "col": 14,
+     "row": 12
+    },
+    {
+     "no": 1923,
+     "unitType": "mon_065",
+     "count": 4,
+     "col": 4,
+     "row": 7
+    },
+    {
+     "no": 1924,
+     "unitType": "mon_060",
+     "count": 3,
+     "col": 4,
+     "row": 2
+    }
+   ],
+   "gimmicks": []
+  },
+  {
+   "no": 1925,
+   "key": "mamori_cave",
+   "name": "守りの洞窟",
+   "kind": "cave",
+   "tier": 6,
+   "entrance": {"x": 2674, "y": 5304},
+   "rows": [
+    "#################",
+    "######X....######",
+    "######.....######",
+    "######.....######",
+    "######.....######",
+    "######.....######",
+    "########+########",
+    "########+########",
+    "###...##+##...###",
+    "###...+++++...###",
+    "###...##+##...###",
+    "########+########",
+    "#######...#######",
+    "#######...#######",
+    "#######...#######",
+    "########+########",
+    "########E########"
+   ],
+   "chests": [
+    {
+     "no": 1926,
+     "col": 4,
+     "row": 9,
+     "items": [
+      {"item": "eq_saara_tate", "count": 1}
+     ]
+    },
+    {
+     "no": 1927,
+     "col": 12,
+     "row": 9,
+     "items": [
+      {"item": "ball_kemuri", "count": 2}
+     ]
+    }
+   ],
+   "enemyGroups": [
+    {
+     "no": 1928,
+     "unitType": "mon_076",
+     "count": 3,
+     "col": 4,
+     "row": 9
+    },
+    {
+     "no": 1929,
+     "unitType": "mon_081",
+     "count": 3,
+     "col": 12,
+     "row": 9
+    }
+   ],
+   "gimmicks": [
+    {
+     "id": "door1",
+     "kind": "door",
+     "col": 8,
+     "row": 7,
+     "target": "",
+     "item": ""
+    },
+    {
+     "id": "switch1",
+     "kind": "switch",
+     "col": 13,
+     "row": 9,
+     "target": "door1",
+     "item": ""
+    }
+   ]
+  }
+ ],
+ "enemies": [
+  {
+   "no": 1902,
+   "unitType": "mon_069",
+   "count": 5,
+   "center": {"x": 904, "y": 3964},
+   "spreadM": 13
+  },
+  {
+   "no": 1903,
+   "unitType": "mon_049",
+   "count": 4,
+   "center": {"x": 917, "y": 4426},
+   "spreadM": 13
+  },
+  {
+   "no": 1904,
+   "unitType": "mon_056",
+   "count": 4,
+   "center": {"x": 902, "y": 5226},
+   "spreadM": 13
+  },
+  {
+   "no": 1905,
+   "unitType": "mon_052",
+   "count": 3,
+   "center": {"x": 902, "y": 5565},
+   "spreadM": 13
+  },
+  {
+   "no": 1906,
+   "unitType": "mon_072",
+   "count": 4,
+   "center": {"x": 1430, "y": 6028},
+   "spreadM": 13
+  },
+  {
+   "no": 1907,
+   "unitType": "mon_074",
+   "count": 4,
+   "center": {"x": 1636, "y": 6101},
+   "spreadM": 13
+  },
+  {
+   "no": 1908,
+   "unitType": "mon_067",
+   "count": 4,
+   "center": {"x": 2371, "y": 5982},
+   "spreadM": 13
+  },
+  {
+   "no": 1909,
+   "unitType": "mon_078",
+   "count": 3,
+   "center": {"x": 2516, "y": 5633},
+   "spreadM": 13
+  },
+  {
+   "no": 1910,
+   "unitType": "mon_075",
+   "count": 4,
+   "center": {"x": 1612, "y": 5674},
+   "spreadM": 13
+  },
+  {
+   "no": 1911,
+   "unitType": "mon_053",
+   "count": 3,
+   "center": {"x": 1966, "y": 5611},
+   "spreadM": 13
+  }
+ ],
+ "chests": [
+  {
+   "no": 1912,
+   "center": {"x": 927, "y": 4194},
+   "items": [
+    {"item": "potion", "count": 3}
+   ]
+  },
+  {
+   "no": 1913,
+   "center": {"x": 902, "y": 5396},
+   "items": [
+    {"item": "antidote", "count": 2}
+   ]
+  },
+  {
+   "no": 1914,
+   "center": {"x": 2433, "y": 5804},
+   "items": [
+    {"item": "ball_kemuri", "count": 2}
+   ]
+  },
+  {
+   "no": 1915,
+   "center": {"x": 1812, "y": 5520},
+   "items": [
+    {"item": "ball_boa", "count": 2}
+   ]
+  },
+  {
+   "no": 1916,
+   "center": {"x": 834, "y": 4876},
+   "items": [
+    {"item": "potion", "count": 2}
+   ]
+  },
+  {
+   "no": 1917,
+   "center": {"x": 1056, "y": 6150},
+   "items": [
+    {"item": "ball_kemuri", "count": 1}
+   ]
+  },
+  {
+   "no": 1918,
+   "center": {"x": 2080, "y": 6254},
+   "items": [
+    {"item": "antidote", "count": 3}
+   ]
+  }
+ ],
+ "pending": {
+  "note": "いまの道具の形では表せない物。W2 には入れない。作り足しができたら上の一覧へ移す（同じ文書の 13 節）。",
+  "roadsToPoint": [
+   {
+    "key": "sala_mouth",
+    "town": "サーラ",
+    "toPoint": {"x": -256, "y": 3453},
+    "widthM": 6,
+    "waypoints": []
+   },
+   {
+    "key": "memol_cave",
+    "town": "メモル",
+    "toPoint": {"x": 772, "y": 3520},
+    "widthM": 6,
+    "townGateDeg": -65,
+    "waypoints": [
+     {"x": 917, "y": 4571},
+     {"x": 917, "y": 4249},
+     {"x": 935, "y": 4150},
+     {"x": 925, "y": 4060},
+     {"x": 895, "y": 3920},
+     {"x": 845, "y": 3790},
+     {"x": 815, "y": 3603}
+    ]
+   },
+   {
+    "key": "adol_pier",
+    "town": "アドル",
+    "toPoint": {"x": 1836, "y": 6194},
+    "widthM": 6,
+    "townGateDeg": 15,
+    "waypoints": [
+     {"x": 1469, "y": 6028},
+     {"x": 1547, "y": 6060}
+    ]
+   },
+   {
+    "key": "beta_mamori",
+    "town": "ベタ",
+    "toPoint": {"x": 2664, "y": 5304},
+    "widthM": 6,
+    "townGateDeg": -15,
+    "waypoints": [
+     {"x": 2162, "y": 6105},
+     {"x": 2288, "y": 6091},
+     {"x": 2359, "y": 6028},
+     {"x": 2398, "y": 5879},
+     {"x": 2508, "y": 5642},
+     {"x": 2650, "y": 5480}
+    ]
+   },
+   {
+    "key": "beta_pier",
+    "town": "ベタ",
+    "toPoint": {"x": 1940, "y": 6194},
+    "widthM": 6,
+    "townGateDeg": 180,
+    "waypoints": []
+   }
+  ],
+  "twoWayDungeons": [
+   "tabidachi_cave"
+  ],
+  "passes": [
+   {
+    "name": "入り江の峠",
+    "from": {"x": 1091, "y": 4044},
+    "to": {"x": 1185, "y": 4028}
+   },
+   {
+    "name": "南の峠",
+    "from": {"x": -902, "y": -3343},
+    "to": {"x": -1201, "y": -3327}
+   }
+  ],
+  "fords": [
+   {
+    "name": "長の川の浅瀬",
+    "river": "長の川",
+    "at": {"x": 2209, "y": -138},
+    "lengthM": 14,
+    "waterDepthM": 0.2
+   }
+  ]
+ }
+}

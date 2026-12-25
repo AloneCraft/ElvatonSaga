@@ -7,6 +7,7 @@ Set-Location $Root
 Copy-Item "$w\world_plan_mask.raw" "$w\world_plan_mask_base.raw" -Force
 & $Python -X utf8 "$PSScriptRoot\north_terrain.py"; if ($LASTEXITCODE) { throw 'north_terrain.py が失敗した' }
 & $Python -X utf8 "$PSScriptRoot\make_w2.py"; if ($LASTEXITCODE) { throw 'make_w2.py が失敗した' }
+& $Python -X utf8 "$PSScriptRoot\check_w2.py"; if ($LASTEXITCODE) { throw 'check_w2.py が誤りを見つけた' }
 & "$PSScriptRoot\overview.ps1" -Root $Root
 & "$PSScriptRoot\draw_w2.ps1" -Out "$w\w2_paper.png"
 & "$PSScriptRoot\label_w2.ps1" -In "$w\w2_paper.png" -Out "$w\w2_map.png"

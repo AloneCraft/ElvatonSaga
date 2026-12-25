@@ -433,7 +433,7 @@
     {
       "id": "ENM-001333",
       "unitType": "mon_r100",
-      "count": 3,
+      "count": 1,
       "center": {
         "x": -4024.5,
         "y": 4395.5
@@ -539,6 +539,106 @@
         "y": 2060.5
       },
       "spreadM": 16
+    },
+    {
+      "id": "ENM-001902",
+      "unitType": "mon_069",
+      "count": 5,
+      "center": {
+        "x": 904,
+        "y": 3964
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001903",
+      "unitType": "mon_049",
+      "count": 4,
+      "center": {
+        "x": 917,
+        "y": 4426
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001904",
+      "unitType": "mon_056",
+      "count": 4,
+      "center": {
+        "x": 902,
+        "y": 5226
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001905",
+      "unitType": "mon_052",
+      "count": 3,
+      "center": {
+        "x": 902,
+        "y": 5565
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001906",
+      "unitType": "mon_072",
+      "count": 4,
+      "center": {
+        "x": 1430,
+        "y": 6028
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001907",
+      "unitType": "mon_074",
+      "count": 4,
+      "center": {
+        "x": 1636,
+        "y": 6101
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001908",
+      "unitType": "mon_067",
+      "count": 4,
+      "center": {
+        "x": 2371,
+        "y": 5982
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001909",
+      "unitType": "mon_078",
+      "count": 3,
+      "center": {
+        "x": 2516,
+        "y": 5633
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001910",
+      "unitType": "mon_075",
+      "count": 4,
+      "center": {
+        "x": 1612,
+        "y": 5674
+      },
+      "spreadM": 13
+    },
+    {
+      "id": "ENM-001911",
+      "unitType": "mon_053",
+      "count": 3,
+      "center": {
+        "x": 1966,
+        "y": 5611
+      },
+      "spreadM": 13
     }
   ]
 }

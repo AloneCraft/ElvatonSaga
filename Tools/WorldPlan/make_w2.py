@@ -28,13 +28,61 @@ for n in ('start', 'terrain'): save(f'{DST}/{n}.json', load(f'{SRC}/{n}.json'))
 for p in glob.glob(f'{SRC}/towns/*.json'):       # 町の中の座標は、町の中心からのずれなので動かさない
     t = load(p); t['center'] = shift(t['center']); save(f'{DST}/towns/' + os.path.basename(p), t)
 base = load(f'{SRC}/towns/TWN-000006.json')
-for name, x, y, rad in (('アドル', 5115, 1965, 100), ('メモル', 4792, 886, 60), ('ベタ', 6036, 2162, 60)):   # DEC-413
+north = load('Tools/WorldPlan/data/w2_north.json')   # 北の手で決めた値（DEC-413・431〜434）
+town = {}
+for n in north['towns']:
     t = {k: ([] if isinstance(v, list) else v) for k, v in base.items()}
-    t.update(id=f'TWN-{serial:06d}', name=name, center={'x': x + DX, 'y': y + DY}, radiusM=rad, seed=serial); save(f'{DST}/towns/{t["id"]}.json', t); serial += 1
+    t.update(id=f'TWN-{serial:06d}', name=n['name'], center=n['center'], radiusM=n['radiusM'], seed=serial, buildingQuota=n['buildingQuota']); town[n['name']] = t; serial += 1
+def thin(pts, most=32):                      # 川の折れ点は 32 点まで（EvsWorldDocOps::Validate）。形がいちばん変わらない点から抜く
+    def off(a, p, b):
+        vx, vy = b['x'] - a['x'], b['y'] - a['y']; q = vx * vx + vy * vy
+        t = max(0, min(1, ((p['x'] - a['x']) * vx + (p['y'] - a['y']) * vy) / q)) if q else 0
+        return math.hypot(p['x'] - a['x'] - vx * t, p['y'] - a['y'] - vy * t)
+    keep = {0, len(pts) - 1}
+    while len(keep) < min(most, len(pts)):   # 残す点の間で、線からいちばん離れた点を足していく
+        k = sorted(keep); keep.add(max(((off(pts[a], pts[i], pts[b]), -i) for a, b in zip(k, k[1:]) for i in range(a + 1, b)))[1] * -1)
+    k = sorted(keep); far = max([off(pts[a], pts[i], pts[b]) for a, b in zip(k, k[1:]) for i in range(a + 1, b)], default=0)
+    return [pts[i] for i in k], far
 sk = load(f'{DST}/sketch.json')              # 北の川（north_terrain.py が作る）
-for r in load('Work/WorldPlan/north_rivers.json'):
-    sk['rivers'].append({'id': f'RIV-{serial:06d}', 'name': r['name'], 'widthM': r['widthM'], 'depthM': 2, 'points': r['points']}); serial += 1
+for v in load('Work/WorldPlan/north_rivers.json'):
+    q, far = thin(v['points']); print(f'川 {v["name"]}：折れ点 {len(v["points"])} → {len(q)}、ずれは最大 {far:.0f}m')
+    sk['rivers'].append({'id': f'RIV-{serial:06d}', 'name': v['name'], 'widthM': v['widthM'], 'depthM': 2, 'points': q}); serial += 1
 save(f'{DST}/sketch.json', sk)
+used = set()
+def new(prefix, o):                          # 番号は w2_north.json の no。並びの順で付けると、足したときに宝箱を開けた記録などとずれる
+    assert o['no'] >= serial and o['no'] not in used, f'番号 {o["no"]} が重なっている'
+    used.add(o['no']); return f'{prefix}-{o["no"]:06d}'
+bare = lambda o: {k: v for k, v in o.items() if k != 'no'}
+num = lambda v: int(v) if v == int(v) else v
+con = {}
+for x in north['roads']:
+    con[x['key']] = new('CON', x)
+    r['connections'].append({'id': con[x['key']], 'fromTown': town[x['from']]['id'], 'toTown': town[x['to']]['id'], 'widthM': x['widthM'],
+                             'waypoints': x['waypoints'], 'hasBridgeAt': False, 'bridgeAt': {'x': 0, 'y': 0}})
+save(f'{DST}/roads.json', r)
+for n in north['towns']:
+    t = town[n['name']]
+    t['gates'] = [{'id': new('GAT', g), 'connectionId': con[g['road']], 'angleDeg': g['angleDeg'], 'angleFixed': True} for g in n['gates']]
+    t['buildings'] = [{'id': new('BLD', b), 'name': b['name'], 'type': b['type'], 'placement': 'Manual', 'localPos': {'x': b['x'], 'y': b['y']}, 'localYawDeg': b['yawDeg'],
+                       'streetId': '', 'worldPos': {'x': 0, 'y': 0}, 'worldYawDeg': 0} for b in n['buildings']]
+    save(f'{DST}/towns/{t["id"]}.json', t)
+e, ch, dg = (load(f'{DST}/{n}.json') for n in ('enemies', 'chests', 'dungeons'))
+e['groups'] += [{'id': new('ENM', g), **bare(g)} for g in north['enemies']]
+ch['chests'] += [{'id': new('CHS', c), **bare(c)} for c in north['chests']]
+CELL = 8
+for n in north['dungeons']:
+    rows = n['rows']; row = next(i for i, l in enumerate(rows) if 'E' in l); col = rows[row].index('E')
+    ox, oy = num(n['entrance']['x'] + (row + .5) * CELL), num(n['entrance']['y'] - (col + .5) * CELL)     # 並びの北西の角
+    at = lambda c: {'x': num(ox - (c['row'] + .5) * CELL), 'y': num(oy + (c['col'] + .5) * CELL)}
+    to = n.get('exitTo')
+    dg['dungeons'].append({'id': new('DGN', n), 'key': n['key'], 'name': n['name'], 'kind': n['kind'], 'tier': n['tier'],
+        'layout': {'id': n['key'], 'width': len(rows[0]), 'height': len(rows), 'cellM': CELL, 'originM': {'x': ox, 'y': oy}, 'seed': 0, 'generatorVersion': 1, 'rows': rows},
+        'chests': [{'id': new('CHS', c), 'center': at(c), 'items': c['items']} for c in n['chests']],
+        'enemyGroups': [{'id': new('ENM', g), 'unitType': g['unitType'], 'count': g['count'], 'center': at(g), 'spreadM': 6} for g in n['enemyGroups']],
+        'gimmicks': n['gimmicks'], 'bHasExitTo': bool(to), 'exitToX': to['x'] if to else 0, 'exitToY': to['y'] if to else 0})
+save(f'{DST}/enemies.json', e); save(f'{DST}/chests.json', ch); save(f'{DST}/dungeons.json', dg)
+serial = max(used) + 1
+p = north['pending']; print('まだ入れていない物：点で終わる道', len(p['roadsToPoint']), '・両口の洞窟', len(p['twoWayDungeons']), '・峠', len(p['passes']), '・浅瀬', len(p['fords']))
 w.update(worldId='W2', name='W2', sizeM=16128, nextSerial=serial); save(f'{DST}/world.json', w)
 P = bytearray(open('Work/WorldPlan/world_plan_mask.raw', 'rb').read()); S1 = open(f'{SRC}/terrain_mask.evsmask', 'rb').read()[16:]
 same = all(P[(1024 + i) * 2048 + 1024:(1024 + i) * 2048 + 2048] == S1[i * 1024:(i + 1) * 1024] for i in range(1024)); print('右下は W1 の分類と同じ', same); assert same

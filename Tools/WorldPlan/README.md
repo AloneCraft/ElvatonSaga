@@ -7,6 +7,8 @@
 | 元の地図の画像 | `仕様書/Webからダウンロード/北オフェーリア.jpg` |
 | 右下の地形の元 | `WorldData/W1/terrain_mask.evsmask` |
 | 手で決めた名前・場所・線 | `data/` |
+| 北の町・道・洞窟・敵・宝箱の値 | `data/w2_north.json`（`make_w2.py` が読む。`no` は番号で、一度決めたら変えない） |
 | 途中の出力（消してよい） | `Work/WorldPlan/` |
 
-`check_north.py` は、北の地形の確かめ。
+- `check_north.py` は、北の地形の確かめ。
+- `check_w2.py` は、出来た W2 のデータの確かめ。`python Tools/WorldPlan/check_w2.py` で流し、誤りがあれば 1 で終わる。
