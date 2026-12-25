@@ -722,6 +722,7 @@ public:
 	// 話せる人の町の中心（m）。町を持たない人なら false。
 	bool GetTalkerTownCenterM(FName TalkerId, FVector2D& OutM) const;
 	// 塞ぐ山（mountain_breaks.json のうち、いまの世界の、場所のある行。DEC-442）を、地面の仕組みへ登録する。
+	// 割れる山の部品がレベルに無ければ、仮の岩山も出す（DEC-444）。
 	void RegisterMountains();
 	// 塞ぐ山の目印の前で、持ち物の画面から品を使う。使えれば、品が 1 つ減り、印が立ち、山が開いて、場面の台詞が出る。
 	// 使えなければ、品も印も変えず、理由の文を OutMessage に入れて false。

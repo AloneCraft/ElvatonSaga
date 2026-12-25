@@ -530,6 +530,27 @@ void AEvsGameMode::RegisterMountains()
 		}
 	}
 	Ground->SetMountainRegions(Regions);
+
+	// 割れる山の部品がレベルに無ければ、見えない壁にならないよう、仮の岩山を出す（DEC-444。部品を置けば出なくなる）。
+	EvsStoryWorld::ClearMountainStandIns(GetWorld());
+	for (const FEvsMountainBreakDef* Def : EvsMountainBreak::Select(Master->Get().MountainBreaks, TerrainWorldId))
+	{
+		const FString MountainId = Def->Id.ToString();
+		if (EvsStoryWorld::HasMountainPart(GetWorld(), MountainId))
+		{
+			continue;
+		}
+		TArray<FVector> CornersCm = EvsMountainBreak::StandInRock(Def->Polygon, [Ground](double XM, double YM) { return Ground->GetGroundZ(XM * 100.0, YM * 100.0) * 0.01; });
+		for (FVector& Corner : CornersCm)
+		{
+			Corner *= 100.0;
+		}
+		if (EvsStoryWorld::AddMountainStandIn(GetWorld(), MountainId, CornersCm))
+		{
+			EvsStoryWorld::SetMountainBroken(GetWorld(), MountainId, Ground->IsMountainBroken(MountainId));	// 崩したあとに登録し直しても、出したままにしない
+			UE_LOG(LogEvsGame, Display, TEXT("塞ぐ山 %s の部品（%s/mountain_before）がレベルに無いので、仮の岩山を出しました"), *MountainId, *MountainId);
+		}
+	}
 }
 
 bool AEvsGameMode::TryBreakMountain(FName ItemId, FString& OutMessage)

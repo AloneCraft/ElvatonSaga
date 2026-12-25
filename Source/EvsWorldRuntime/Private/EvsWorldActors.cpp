@@ -666,6 +666,19 @@ void AEvsGeneratedActor::BuildSolidBox(const FVector& SizeM, const FLinearColor&
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
 }
 
+void AEvsGeneratedActor::BuildFacets(const TArray<FVector>& CornersCm, const FLinearColor& Color)
+{
+	FDynamicMesh3 Mesh;
+	for (int32 I = 0; I + 2 < CornersCm.Num(); I += 3)
+	{
+		const int32 A = Mesh.AppendVertex(FVector3d(CornersCm[I]));
+		const int32 B = Mesh.AppendVertex(FVector3d(CornersCm[I + 1]));
+		const int32 C = Mesh.AppendVertex(FVector3d(CornersCm[I + 2]));
+		Mesh.AppendTriangle(A, B, C);
+	}
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+}
+
 void AEvsGeneratedActor::BuildBridge(double LengthM, double WidthM, double StartGroundCm, double EndGroundCm, const TArray<FVector2D>& PiersCm, const FLinearColor& Color)
 {
 	BuildBridgePart(LengthM, WidthM, StartGroundCm, EndGroundCm, PiersCm, Color, 0.0, EEvsBridgePart::Whole);

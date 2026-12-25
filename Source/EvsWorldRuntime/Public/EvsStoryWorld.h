@@ -31,4 +31,14 @@ namespace EvsStoryWorld
 	// 「<山ID>/mountain_after」を全部見せて当たりを戻す。生成物が無くても、入れるかどうかは切り替わる。
 	// 山が UEvsGroundSubsystem::SetMountainRegions で登録されていなければ、何もせず false。
 	EVSWORLDRUNTIME_API bool SetMountainBroken(UWorld* World, const FString& MountainId, bool bBroken);
+
+	// 仮の岩山（DEC-444）。「<山ID>/mountain_before」の部品がレベルに無い間だけ、ゲームの中で同じ SemanticId の物を出す（レベルには保存しない）。
+	// 入れ替えは SetMountainBroken がそのまま行う。
+	inline const FName MountainStandInKind(TEXT("MountainStandIn"));
+	// 出してある仮の岩山を全部消す。
+	EVSWORLDRUNTIME_API void ClearMountainStandIns(UWorld* World);
+	// 崩れる前の部品（仮の岩山も含む）があるか。
+	EVSWORLDRUNTIME_API bool HasMountainPart(UWorld* World, const FString& MountainId);
+	// 三角形の並び（世界の cm。3 点で 1 枚）で仮の岩山を出す。もう部品があるか、形が空なら、何もせず false。
+	EVSWORLDRUNTIME_API bool AddMountainStandIn(UWorld* World, const FString& MountainId, const TArray<FVector>& CornersCm);
 }

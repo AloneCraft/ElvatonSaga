@@ -56,4 +56,9 @@ namespace EvsMountainBreak
 	};
 	// 目印から DistanceM の所で使うとどうなるか。bInTime は From の時期に入っているか。
 	ELVATONSAGA_API EUse CheckUse(const FEvsMountainBreakDef& Def, double DistanceM, bool bInTime, TFunctionRef<bool(FName)> HasFlag);
+
+	// 仮の岩山の形（DEC-444）。割れる山の部品がレベルに無い間だけ使う。ふもとは塞ぐ範囲の線にぴったり合い、そこから中心へ切り立つ。
+	// GroundM は (x, y)［m］の地面の高さ［m］。返すのは三角形の角（世界の m。3 点で 1 枚）で、表は外と上を向く。
+	// 同じ範囲と地面なら、いつも同じ形になる。範囲が 3 点未満なら空。へこんだ形の範囲は考えていない。
+	ELVATONSAGA_API TArray<FVector> StandInRock(const TArray<FEvsFootingPoint>& Polygon, TFunctionRef<double(double, double)> GroundM);
 }

@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "Tests/AutomationCommon.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "UObject/Package.h"
 #include "EvsGroundSubsystem.h"
@@ -326,6 +327,102 @@ bool FEvsMountainBreakGroundTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 仮の岩山の形（DEC-444）：ふもとが塞ぐ範囲の線に合い、範囲からはみ出さず、地面が突き抜けず、すき間なく閉じ、外を向く。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMountainBreakStandInTest, "Evs.Game.MountainBreak.StandIn", EvsMountainBreakTest::Flags)
+bool FEvsMountainBreakStandInTest::RunTest(const FString& Parameters)
+{
+	auto MakeRock = [](const TArray<FVector2D>& Corners, TFunctionRef<double(double, double)> GroundM)
+	{
+		TArray<FEvsFootingPoint> Polygon;
+		for (const FVector2D& Corner : Corners)
+		{
+			FEvsFootingPoint& Point = Polygon.AddDefaulted_GetRef();
+			Point.X = Corner.X;
+			Point.Y = Corner.Y;
+		}
+		return EvsMountainBreak::StandInRock(Polygon, GroundM);
+	};
+	// 南北 100m・東西 120m の割れ目。真ん中が低く、南北の脇が高い。
+	auto Valley = [](double X, double) { return 20.0 + FMath::Max(0.0, FMath::Abs(X) - 15.0) * 1.2; };
+	const TArray<FVector2D> Range = { FVector2D(50.0, -60.0), FVector2D(50.0, 60.0), FVector2D(-50.0, 60.0), FVector2D(-50.0, -60.0) };
+	TArray<FVector2D> Reversed = Range;
+	Swap(Reversed[1], Reversed[3]);
+	for (const TArray<FVector2D>& Corners : { Range, Reversed })
+	{
+		const TArray<FVector> Rock = MakeRock(Corners, Valley);
+		if (!TestTrue(TEXT("三角形ができる"), Rock.Num() > 0 && Rock.Num() % 3 == 0))
+		{
+			continue;
+		}
+		double Highest = 0.0;
+		bool bInside = true;
+		bool bFootOnLine = true;
+		bool bAboveGround = true;
+		int32 FootPoints = 0;
+		for (const FVector& P : Rock)
+		{
+			Highest = FMath::Max(Highest, P.Z);
+			bInside &= FMath::Abs(P.X) <= 50.001 && FMath::Abs(P.Y) <= 60.001;
+			const bool bOnLine = FMath::Abs(FMath::Abs(P.X) - 50.0) < 0.001 || FMath::Abs(FMath::Abs(P.Y) - 60.0) < 0.001;
+			const double Above = P.Z - Valley(P.X, P.Y);
+			if (FMath::Abs(Above) < 0.001)
+			{
+				++FootPoints;
+				bFootOnLine &= bOnLine;
+			}
+			bAboveGround &= bOnLine ? FMath::Abs(Above) < 0.001 || FMath::Abs(Above + 10.0) < 0.001 : Above >= 0.999;
+		}
+		TestTrue(TEXT("塞ぐ範囲からはみ出さない"), bInside);
+		TestTrue(TEXT("地面に付く点は、塞ぐ範囲の線の上にある"), FootPoints > 0 && bFootOnLine);
+		TestTrue(TEXT("ふもとのほかは地面より上。すそは 10m 埋まる"), bAboveGround);
+		TestTrue(TEXT("頂は、割れ目の底から 90m 以上"), Highest >= 110.0);
+
+		// 向かい合う辺は、となりの面が逆向きに 1 度だけ使う（すき間と裏返しが無い）。1 度しか出ないのは、埋まったすその下の辺だけ。
+		auto Key = [](const FVector& P) { return FString::Printf(TEXT("%.3f,%.3f,%.3f"), P.X, P.Y, P.Z); };
+		TMap<FString, int32> Edges;
+		for (int32 I = 0; I < Rock.Num(); I += 3)
+		{
+			for (int32 K = 0; K < 3; ++K)
+			{
+				++Edges.FindOrAdd(Key(Rock[I + K]) + TEXT(">") + Key(Rock[I + (K + 1) % 3]));
+			}
+		}
+		bool bOnce = true;
+		int32 Open = 0;
+		int32 OpenAbove = 0;
+		for (int32 I = 0; I < Rock.Num(); I += 3)
+		{
+			for (int32 K = 0; K < 3; ++K)
+			{
+				const FVector& A = Rock[I + K];
+				const FVector& B = Rock[I + (K + 1) % 3];
+				bOnce &= Edges.FindRef(Key(A) + TEXT(">") + Key(B)) == 1;
+				if (!Edges.Contains(Key(B) + TEXT(">") + Key(A)))
+				{
+					++Open;
+					OpenAbove += A.Z > Valley(A.X, A.Y) - 9.0 || B.Z > Valley(B.X, B.Y) - 9.0 ? 1 : 0;
+				}
+			}
+		}
+		TestTrue(TEXT("となりの面と向きがそろっている"), bOnce);
+		TestTrue(TEXT("地面より上にすき間が無い"), Open > 0 && OpenAbove == 0);
+		// 頂の面の表（左手系：(C - A) × (B - A)）が上を向く。面の向きはそろっているので、1 枚見れば全部が分かる。
+		const int32 Last = Rock.Num() - 3;
+		const FVector U = Rock[Last + 2] - Rock[Last];
+		const FVector V = Rock[Last + 1] - Rock[Last];
+		TestTrue(TEXT("表が外を向く"), U.X * V.Y - U.Y * V.X > 0.0);
+		const TArray<FVector> Again = MakeRock(Corners, Valley);
+		bool bSame = Again.Num() == Rock.Num();
+		for (int32 I = 0; bSame && I < Rock.Num(); ++I)
+		{
+			bSame = Again[I] == Rock[I];
+		}
+		TestTrue(TEXT("いつも同じ形"), bSame);
+	}
+	TestEqual(TEXT("2 点では作らない"), MakeRock({ FVector2D(0.0, 0.0), FVector2D(10.0, 0.0) }, Valley).Num(), 0);
+	return true;
+}
+
 // ゲームの中で：仮の世界の話せる人（talker_a）を石碑の代わりにする。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsMountainBreakUseTest, "Evs.Game.MountainBreak.Use", EvsMountainBreakTest::Flags)
 bool FEvsMountainBreakUseTest::RunTest(const FString& Parameters)
@@ -362,6 +459,19 @@ bool FEvsMountainBreakUseTest::RunTest(const FString& Parameters)
 	File.Breaks = { EvsMountainBreakTest::Mountain(PeakM.X, PeakM.Y, Stone) };
 	Master->SetMountainBreaks(File);
 	GameMode->RegisterMountains();
+	// 部品の無いレベルなので、仮の岩山が 1 つ出る。登録し直しても増えない（DEC-444）。
+	auto Rocks = [World](bool bShownOnly)
+	{
+		int32 Num = 0;
+		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+		{
+			Num += It->SemanticId == TEXT("t/mountain_before") && It->Kind == EvsStoryWorld::MountainStandInKind && (!bShownOnly || (!It->IsHidden() && It->GetActorEnableCollision())) ? 1 : 0;
+		}
+		return Num;
+	};
+	TestEqual(TEXT("仮の岩山が見える"), Rocks(true), 1);
+	GameMode->RegisterMountains();
+	TestEqual(TEXT("登録し直しても 1 つ"), Rocks(false), 1);
 
 	const FName Fuda(TEXT("key_mamorifuda"));
 	const FName Down1(TEXT("story.t_down_1"));
@@ -432,6 +542,9 @@ bool FEvsMountainBreakUseTest::RunTest(const FString& Parameters)
 		GameMode->UpdateTalkerPresence();
 	}
 	TestFalse(TEXT("山が開く"), Closed());
+	TestEqual(TEXT("仮の岩山が消える"), Rocks(true), 0);
+	GameMode->RegisterMountains();
+	TestEqual(TEXT("崩したあとに登録し直しても、岩山は見えない"), Rocks(true), 0);
 	const TArray<EvsTalkWindow::FLine>& History = GameMode->GetDialogueHistory();
 	if (TestEqual(TEXT("台詞が 1 行出る"), History.Num() - HistoryBefore, 1))
 	{
@@ -447,6 +560,7 @@ bool FEvsMountainBreakUseTest::RunTest(const FString& Parameters)
 	Progress->SetFlags({});
 	GameMode->UpdateTalkerPresence();
 	TestTrue(TEXT("印が無ければ閉じる"), Closed());
+	TestEqual(TEXT("印が無ければ、仮の岩山も戻る"), Rocks(true), 1);
 	Progress->SetFlags({ Fallen });
 	GameMode->UpdateTalkerPresence();
 	TestFalse(TEXT("印があれば開いている"), Closed());
@@ -475,6 +589,14 @@ bool FEvsMountainBreakSwapTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("登録の無い山は false"), EvsStoryWorld::SetMountainBroken(World, TEXT("a"), true));
 		Ground->SetMountainRegions({ EvsMountainBreakTest::Region(TEXT("a"), 0.0, 0.0) });
 		TestTrue(TEXT("部品が無くても切り替わる"), EvsStoryWorld::SetMountainBroken(World, TEXT("a"), true) && !Ground->IsBlockedAt(0.0, 0.0));
+		// 仮の岩山（DEC-444）：部品が無い時だけ出て、同じように入れ替わる。
+		const TArray<FVector> Face = { FVector(0.0, 0.0, 0.0), FVector(100.0, 0.0, 0.0), FVector(0.0, 100.0, 0.0) };
+		TestFalse(TEXT("部品はまだ無い"), EvsStoryWorld::HasMountainPart(World, TEXT("a")));
+		TestFalse(TEXT("形が空なら出さない"), EvsStoryWorld::AddMountainStandIn(World, TEXT("a"), {}));
+		TestTrue(TEXT("部品が無ければ出す"), EvsStoryWorld::AddMountainStandIn(World, TEXT("a"), Face) && EvsStoryWorld::HasMountainPart(World, TEXT("a")));
+		TestFalse(TEXT("部品があれば出さない"), EvsStoryWorld::AddMountainStandIn(World, TEXT("a"), Face));
+		EvsStoryWorld::ClearMountainStandIns(World);
+		TestFalse(TEXT("消せる"), EvsStoryWorld::HasMountainPart(World, TEXT("a")));
 		TArray<AEvsGeneratedActor*> Parts;
 		for (const TCHAR* Name : { TEXT("a/mountain_before"), TEXT("a/mountain_before"), TEXT("a/mountain_after"), TEXT("a/mountain_after") })
 		{
@@ -492,6 +614,8 @@ bool FEvsMountainBreakSwapTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("崩れる前：前の部品が 2 つとも見え、後の部品は消えている"), Shown(0) && Shown(1) && Gone(2) && Gone(3));
 			EvsStoryWorld::SetMountainBroken(World, TEXT("a"), true);
 			TestTrue(TEXT("崩れた後：入れ替わる"), Gone(0) && Gone(1) && Shown(2) && Shown(3));
+			EvsStoryWorld::ClearMountainStandIns(World);
+			TestTrue(TEXT("レベルの部品は消さない"), EvsStoryWorld::HasMountainPart(World, TEXT("a")));
 		}
 	}
 	Wrapper.ForwardErrorMessages(this);

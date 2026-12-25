@@ -211,6 +211,8 @@ public:
 
 	// 中の詰まった箱を作る（地面の板など）。底面の中心がアクターの位置。SizeM は (X, Y, 高さ)。
 	void BuildSolidBox(const FVector& SizeM, const FLinearColor& Color);
+	// 三角形の並び（角は cm。アクターの位置からのずれ。3 点で 1 枚）を、面ごとに平らに照らす形で作る（仮の岩山。DEC-444）。
+	void BuildFacets(const TArray<FVector>& CornersCm, const FLinearColor& Color);
 #if WITH_EDITOR
 	// 生成物はビューポートで選べない（意味データから作る物で、直接さわらない。06「生成物アクター」。DEC-163）。
 	virtual bool IsSelectable() const override { return false; }
