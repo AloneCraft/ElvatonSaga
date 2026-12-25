@@ -140,7 +140,12 @@ bool FEvsMouseRingTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("離れた所の 2 回目は輪を開かない"), (int32)ResolveAllyClick(Memo, Sel, 7, FVector2D(100 + DoubleClickPx + 2, 100), 1.1, false), (int32)EAllyClick::Select);
 		Memo = FAllyClickMemo();
 		ResolveAllyClick(Memo, Sel, 7, FVector2D(100, 100), 2.0, false);
-		TestEqual(TEXT("別の人の 2 回目は輪を開かない"), (int32)ResolveAllyClick(Memo, Sel, 8, FVector2D(100, 100), 2.1, false), (int32)EAllyClick::Select);
+		TestTrue(TEXT("2 回目かどうかは、下に来た人や敵を見ずに決まる"), IsSecondAllyClick(Memo, Sel, FVector2D(100, 100), 2.1));
+		TestEqual(TEXT("動いて別の人が下に来ても、選んだ仲間のダブルクリックで輪が開く"), (int32)ResolveAllyClick(Memo, Sel, 8, FVector2D(100, 100), 2.1, false), (int32)EAllyClick::OpenRing);
+		Memo = FAllyClickMemo();
+		ResolveAllyClick(Memo, Sel, 7, FVector2D(100, 100), 3.0, true);
+		TestFalse(TEXT("1 回目で選びから外した仲間では、2 回目にならない"), IsSecondAllyClick(Memo, {}, FVector2D(100, 100), 3.1));
+		TestFalse(TEXT("地面や敵を押しただけでは、2 回目にならない"), IsSecondAllyClick(FAllyClickMemo(), Sel, FVector2D(100, 100), 3.1));
 		// 何人も選んでいる中の 1 人：1 回目では選びを変えず、2 回目で輪。2 回目が来なければあとで選び直す。
 		Sel = { 3, 7, 9 };
 		Memo = FAllyClickMemo();

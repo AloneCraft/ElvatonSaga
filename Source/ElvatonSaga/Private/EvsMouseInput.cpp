@@ -132,13 +132,15 @@ namespace EvsMouseInput
 		});
 	}
 
+	bool IsSecondAllyClick(const FAllyClickMemo& Memo, const TArray<int32>& Selected, const FVector2D& At, double NowSec)
+	{
+		return Memo.PersonId != 0 && Memo.Sec >= 0.0 && NowSec - Memo.Sec <= DoubleClickSec
+			&& FVector2D::Distance(Memo.At, At) <= DoubleClickPx && Selected.Contains(Memo.PersonId);
+	}
+
 	EAllyClick ResolveAllyClick(FAllyClickMemo& Memo, const TArray<int32>& Selected, int32 PersonId, const FVector2D& At, double NowSec, bool bShift)
 	{
-		// 2 回とも選んでいる仲間の上なら、別の人でもダブルクリックとみなす（固まっている仲間の上では、
-		// 同じ所を押しても下の人が入れ替わることがある。遊びの試験で見つけた）。
-		const bool bDouble = Memo.PersonId != 0 && Memo.Sec >= 0.0 && NowSec - Memo.Sec <= DoubleClickSec
-			&& FVector2D::Distance(Memo.At, At) <= DoubleClickPx;
-		if (bDouble && Selected.Contains(PersonId) && Selected.Contains(Memo.PersonId))
+		if (IsSecondAllyClick(Memo, Selected, At, NowSec))
 		{
 			Memo = FAllyClickMemo();
 			return EAllyClick::OpenRing;

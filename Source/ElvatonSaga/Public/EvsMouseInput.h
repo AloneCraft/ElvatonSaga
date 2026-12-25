@@ -132,6 +132,9 @@ namespace EvsMouseInput
 		NarrowLater,	// 何人も選んでいる中の 1 人：ダブルクリックでなかったと分かってから、その人だけに選び直す
 		OpenRing,		// 選んでいる仲間のダブルクリック：号令の輪を開く
 	};
+	// 選んでいる仲間を押したすぐあとに、同じ所をもう一度押したか。2 回目の下に何があるかは見ない
+	// （戦いの中では仲間も敵も動き、矢印を動かさなくても、下に来る相手が替わる）。
+	ELVATONSAGA_API bool IsSecondAllyClick(const FAllyClickMemo& Memo, const TArray<int32>& Selected, const FVector2D& At, double NowSec);
 	// 仲間の上の左クリックを見分け、Memo を更新する。
 	ELVATONSAGA_API EAllyClick ResolveAllyClick(FAllyClickMemo& Memo, const TArray<int32>& Selected, int32 PersonId, const FVector2D& At, double NowSec, bool bShift);
 	// NarrowLater で待っている選び直しを、いま行うか（2 回目のクリックが来ないまま時間が過ぎた）。

@@ -550,7 +550,10 @@ void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
 	int32 UnitId = 0;
 	AActor* Actor = nullptr;
 	FVector Ground;
-	const EPick Pick = PickAt(Screen, UnitId, Actor, Ground);
+	// ダブルクリックの 2 回目は、下に来た相手が替わっていても、1 回目の仲間への物とする。
+	const double NowSec = GetWorld()->GetRealTimeSeconds();
+	const bool bSecond = IsSecondAllyClick(AllyClickMemo, SelectedPersons, Screen, NowSec);
+	const EPick Pick = bSecond ? EPick::Ally : PickAt(Screen, UnitId, Actor, Ground);
 	const bool bHasBall = GameMode && GameMode->GetOwnedBalls().Num() > 0;
 	const EMouseAct Act = ResolveLeftClick(Pick, bHasBall, true);
 	UE_LOG(LogEvsGame, Log, TEXT("マウス：左クリックの先 %d（0 空・1 地面・2 敵・3 仲間・4 話す相手）・人物 %d・操作 %d・地面 (%.0f, %.0f, %.0f)"),
@@ -594,11 +597,11 @@ void AEvsPlayerController::RunPrimaryClick(const FVector2D& Screen)
 	case EMouseAct::SelectAlly:
 		if (const UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>())
 		{
-			const int32 PersonId = Units->GetUnitPersonId(UnitId);
+			const int32 PersonId = bSecond ? AllyClickMemo.PersonId : Units->GetUnitPersonId(UnitId);
 			if (PersonId > 0)
 			{
 				// 選んだ仲間のダブルクリックで号令の輪（DEC-293）。何人も選んでいる中の 1 人は、ダブルクリックでないと分かってから選び直す。
-				switch (ResolveAllyClick(AllyClickMemo, SelectedPersons, PersonId, Screen, GetWorld()->GetRealTimeSeconds(), IsShiftDown()))
+				switch (ResolveAllyClick(AllyClickMemo, SelectedPersons, PersonId, Screen, NowSec, IsShiftDown()))
 				{
 				case EAllyClick::OpenRing:
 					PendingNarrowPerson = 0;
