@@ -223,8 +223,8 @@ bool FEvsWestCaveReachTest::RunTest(const FString& Parameters)
 	}
 	const FEvsWorldDungeon* Hoshi = FindCave(Doc, TEXT("hoshi_cave"));
 	const FVector2D Pier(4094.0, -5236.0);	// 輪の島々の桟橋を置く点（手引き 43）。桟橋そのものは、船（手引き 22）ができてから
-	// 桟橋の上は約 37 度の岸。主人公（50 度まで登れる）は上がれるが、仲間の歩く道（30 度まで）は見つからない。桟橋を作るときに上がり坂を足す（手引き 43 の 7 節）。
-	TestTrue(TEXT("星の落ちた穴の入口へ、桟橋の点から主人公が歩いて来られる"), Hoshi && Has(Reach(Pier, 50.0), EntranceM(*Hoshi)));
+	// 桟橋の上は約 37 度の岸なので、仲間（30 度まで）も上がれる坂を 1 本削ってある（DEC-458、手引き 43 の 7 節）。
+	TestTrue(TEXT("星の落ちた穴の入口へ、桟橋の点から仲間も歩いて来られる"), Hoshi && Has(Reach(Pier, 30.0), EntranceM(*Hoshi)));
 	TestTrue(TEXT("星の落ちた穴へは、船なしでは行けない（島の外から歩いて来られない）"), Hoshi && !Has(FromNorth, EntranceM(*Hoshi)));
 	return true;
 }
