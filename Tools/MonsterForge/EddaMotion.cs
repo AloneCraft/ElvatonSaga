@@ -52,7 +52,7 @@ public static partial class Edda
             Make("AS_Elda_Death", 1.5f, false, (p, t) =>
             {
                 float jolt = Pulse(t, 0, .26f), fall = Sdf.Smooth(.16f, .50f, t); fall *= fall; float land = Pulse(t, .50f, .64f), roll = Sdf.Smooth(.30f, .72f, t), rest = Sdf.Smooth(.45f, .9f, t);
-                p.T[body] = new(.05f * roll, .07f * jolt - .665f * fall + .05f * land, -.08f * jolt); p.Rot(body, Vector3.UnitX, -.38f * jolt - .10f * rest); p.Rot(body, Vector3.UnitZ, 1.30f * roll); p.Rot(head, Vector3.UnitY, .25f * rest); p.Rot(head, Vector3.UnitX, -.25f * jolt);
+                p.T[body] = new(.05f * roll, .07f * jolt - .135f * fall + .05f * land, -.08f * jolt); p.Rot(body, Vector3.UnitX, -.38f * jolt - .10f * rest); p.Rot(body, Vector3.UnitZ, 1.30f * roll); p.Rot(head, Vector3.UnitY, .25f * rest); p.Rot(head, Vector3.UnitX, -.25f * jolt);
                 Hair(p, t, 1, .05f * (1 - rest), .55f * jolt + .40f * fall * (1 - rest) + .16f * rest, 0); Spine(p, t, 1, .08f * (1 - rest), .20f * rest);
             }),
         };

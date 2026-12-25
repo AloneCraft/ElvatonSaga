@@ -3,7 +3,7 @@ using static System.MathF;
 
 namespace MonsterForge;
 
-/// <summary>エッダ（ゲーム内の名前はエルダ）。原作のドット絵に合わせ、桃紫の長い髪を持つ、宙に浮く生首にする。顔だけ Tripo の形を使う。</summary>
+/// <summary>エッダ（ゲーム内の名前はエルダ）。原作のドット絵に合わせ、桃紫の長い髪を持つ、背骨の先が地面に着き、髪が地面に広がる生首にする。顔だけ Tripo の形を使う。</summary>
 public static partial class Edda
 {
     public enum Part { Skin, Chitin, Hair }

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Numerics;
 using MonsterForge;
 
@@ -18,6 +18,16 @@ AppDomain.CurrentDomain.UnhandledException += (_, e) => { var x = (Exception)e.E
 switch (cmd)
 {
     case "view": Shots(Glb.Load(args[1]), args[2], args.Skip(3)); break;
+    case "agul-parts": // マントの切り分けの確認：入力.glb 出力.png 視点…
+    {
+        var m = Glb.Load(args[1])[0]; var cape = Agura.CapeFaces(m);
+        var root = Enumerable.Range(0, m.V.Count).ToArray(); int F(int x) { while (root[x] != x) x = root[x] = root[root[x]]; return x; }
+        var same = new Dictionary<(int, int, int), int>(); for (int i = 0; i < m.V.Count; i++) { var k = ((int)MathF.Round(m.V[i].X * 4000), (int)MathF.Round(m.V[i].Y * 4000), (int)MathF.Round(m.V[i].Z * 4000)); if (same.TryGetValue(k, out int o)) root[F(i)] = F(o); else same[k] = i; }
+        for (int t = 0; t < m.I.Count; t += 3) { root[F(m.I[t])] = F(m.I[t + 1]); root[F(m.I[t + 1])] = F(m.I[t + 2]); }
+        foreach (var g in Enumerable.Range(0, m.I.Count / 3).GroupBy(t => F(m.I[t * 3])).OrderByDescending(g => g.Count()).Take(12)) Console.WriteLine($"塊 {g.Count()} 面 うちマント {g.Count(t => cape[t])}");
+        Mesh Pick(bool c) => new() { Mat = m.Mat, V = m.V, N = m.N, T = m.T, I = Enumerable.Range(0, m.I.Count / 3).Where(t => cape[t] == c).SelectMany(t => new[] { m.I[t * 3], m.I[t * 3 + 1], m.I[t * 3 + 2] }).ToList() };
+        Shots(new() { Pick(false) }, args[2], args.Skip(3)); Shots(new() { Pick(true) }, System.IO.Path.ChangeExtension(args[2], ".cape.png"), args.Skip(3)); break;
+    }
     case "edda-parts": // 部位分けの確認：入力.glb 出力の頭 視点…
     {
         var m = Glb.Load(args[1])[0]; var c = Edda.Classify(m); foreach (var g in c.GroupBy(x => x)) Console.WriteLine($"{g.Key} {g.Count()} 面");
@@ -69,7 +79,7 @@ switch (cmd)
     }
     case "export": // 書き出し：名前 出力フォルダー
     {
-        var c = Find(args[1])(2048); Export.Write($"{args[2]}/SK_{c.Name}.glb", c.Parts, c.Rig, c.Clips); if (!c.Flat) { c.Base.Save($"{args[2]}/T_{c.Name}_BaseColor.png"); c.Normal.Save($"{args[2]}/T_{c.Name}_Normal.png"); c.Rm.Save($"{args[2]}/T_{c.Name}_RM.png"); } Report(c.Parts, c.Rig); if (c.Log != "") Console.WriteLine(c.Log); break;
+        var c = Find(args[1])(2048); Export.Write($"{args[2]}/SK_{c.Name}.glb", c.Parts, c.Rig, c.Clips); if (!c.Flat) { c.Base.Save($"{args[2]}/T_{c.Name}_BaseColor.png"); c.Normal.Save($"{args[2]}/T_{c.Name}_Normal.png"); c.Rm.Save($"{args[2]}/T_{c.Name}_RM.png"); } foreach (var q in c.Parts.Where(q => q.Mat.Name == "Cape")) { q.Mat.Base.Save($"{args[2]}/T_{c.Name}_Cape_BaseColor.png"); q.Mat.Rough.Save($"{args[2]}/T_{c.Name}_Cape_RM.png"); q.Mat.Normal.Save($"{args[2]}/T_{c.Name}_Cape_Normal.png"); } Report(c.Parts, c.Rig); if (c.Log != "") Console.WriteLine(c.Log); break;
     }
     case "ido-look": // イドの骨組みの確認（煙は出ない）：出力.png 視点…
     {

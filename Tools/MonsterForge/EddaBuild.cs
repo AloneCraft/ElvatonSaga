@@ -7,7 +7,7 @@ public static partial class Edda
 {
     public sealed class Model { public List<Mesh> Parts = new(); public Rig Rig = new(); public int Body, Head; public int[] Spine; public int[][] Hang; public Vector3[] HangOut; }
     /// <summary>宙に浮く高さ。形は首の付け根を y=0.27 に置いて作り、最後にこの分だけ持ち上げる。</summary>
-    const float Lift = .55f;
+    const float Lift = .02f;
     const int Chains = 8;                               // 髪を揺らす骨の列（頭のまわりに 8 列、1 列 3 本）
     static readonly float[] HangY = { .47f, .32f, .19f }, SpineY = { .245f, .185f, .125f, .068f };
 
@@ -47,7 +47,7 @@ public static partial class Edda
         }
         var under = UnderHair(); foreach (var v in under.V) { var (j, w) = HairSkin(v); under.J.Add(j); under.Wt.Add(w); }
         var cards = Cards(Locks(), new Mat { Name = "ElderHair", Base = StrandTexture(hairTexture), AlphaTest = true, TwoSided = true, Roughness = .45f }, HairSkin);
-        md.Parts.AddRange(new[] { skin, bones, under, cards }); var up1 = Vector3.UnitY * Lift; foreach (var m in md.Parts) for (int i = 0; i < m.V.Count; i++) m.V[i] += up1; foreach (var b in rig.B.Skip(1)) b.Pos += up1; return md;
+        md.Parts.AddRange(new[] { skin, bones, under, cards }); var up1 = Vector3.UnitY * Lift; foreach (var m in md.Parts) for (int i = 0; i < m.V.Count; i++) m.V[i] += up1; foreach (var b in rig.B.Skip(1)) b.Pos += up1; foreach (var m in md.Parts) for (int i = 0; i < m.V.Count; i++) if (m.V[i].Y < .006f) m.V[i] = m.V[i] with { Y = .006f + m.V[i].Y * .03f }; return md;   // 地面より下になる髪は、地面に沿って広げる
     }
 
     /// <summary>背骨の中心線。首から下へ、しっぽのようにゆるく曲がる。</summary>

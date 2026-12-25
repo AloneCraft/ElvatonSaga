@@ -232,8 +232,43 @@ Rough=rm.g; Ao=rm.r; Scatter=lerp(.98,.72,rm.b); Metal=saturate(1-rm.a); Glow=b*
     return g.done()
 
 
+def cape_settings():
+    """マントの布の決め方（長さは cm、モデルのもとの大きさ）。動ける距離を広げすぎると、裾の広がりが保てず細く垂れる。"""
+    s = u.EvsCapeSettings()
+    for k, v in dict(slope=.35, max_distance=38, backstop_distance=2, backstop_radius=60).items():
+        s.set_editor_property(k, v)
+    s.set_editor_property('config', {'IterationCount': 5, 'SubdivisionCount': 2})
+    return s
+
+
+def creature_cape(name):
+    """布のマント。両面を描き、色の画像の A が無い所（破れと穴）は描かない。照り返しが強いと、日なたで灰色に見える。"""
+    m = material(f'{ROOT}/{name}/Materials/M_{name}_Cape', blend_mode=u.BlendMode.BLEND_MASKED, two_sided=True)
+    m.set_editor_property('used_with_clothing', True)
+    g = Graph(m)
+    t = f'{ROOT}/{name}/Textures/T_{name}_Cape_'
+    c = g.custom('''
+float4 bc=Texture2DSample(Base,BaseSampler,Uv); Rough=Texture2DSample(RM,RMSampler,Uv).g; Mask=bc.a;
+float3 n=UnpackNormalMap(Texture2DSample(Nrm,NrmSampler,Uv)); n.y=-n.y; Normal=normalize(n);
+return bc.rgb*Shade;
+''', F3, {'Uv': (g.uv(0), ''), 'Base': (g.tex(t + 'BaseColor'), ''), 'RM': (g.tex(t + 'RM', MASKS), ''), 'Nrm': (g.tex(t + 'Normal', NORMAL), ''), 'Shade': (g.param('Shade', .6), '')},
+        [('Rough', F1), ('Mask', F1), ('Normal', F3)])
+    for out, prop in (('return', P.MP_BASE_COLOR), ('Rough', P.MP_ROUGHNESS), ('Mask', P.MP_OPACITY_MASK), ('Normal', P.MP_NORMAL)):
+        g.out(c, out, prop)
+    g.value(.08, P.MP_SPECULAR)
+    return g.done()
+
+
 def build_creature(name):
-    assign(f'{ROOT}/{name}/Meshes/SK_{name}', {'Body': creature_body(name)})
+    table = {'Body': creature_body(name)}
+    if EAL.does_asset_exist(f'{ROOT}/{name}/Textures/T_{name}_Cape_BaseColor'):
+        table['Cape'] = creature_cape(name)
+    assign(f'{ROOT}/{name}/Meshes/SK_{name}', table)
+    if 'Cape' in table:  # マントを布にする（Source/EvsWorldEditor の EvsClothTool）
+        mesh = u.load_asset(f'{ROOT}/{name}/Meshes/SK_{name}')
+        error = u.EvsClothTool.setup_cape(mesh, 'Cape', cape_settings())
+        assert not error, error
+        EAL.save_loaded_asset(mesh, False)
 
 
 def assign(path, table):

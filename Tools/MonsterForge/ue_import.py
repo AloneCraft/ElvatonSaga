@@ -1,4 +1,5 @@
 """怪物のモデルを UE へ取り込む。UE のエディターの中で実行する。OUT に MonsterForge の書き出し先を入れて呼ぶ。"""
+import os
 import unreal as u
 
 ROOT = '/Game/Characters/Creatures'
@@ -84,6 +85,9 @@ def creature(out, name):
     _animations(name)
     _textures(out, name, {f'T_{name}_BaseColor': (True, C.TC_DEFAULT, G.TEXTUREGROUP_CHARACTER), f'T_{name}_Normal': (False, C.TC_NORMALMAP, G.TEXTUREGROUP_CHARACTER_NORMAL_MAP),
                           f'T_{name}_RM': (False, C.TC_MASKS, G.TEXTUREGROUP_CHARACTER_SPECULAR)})
+    if os.path.exists(f'{out}/{name}/T_{name}_Cape_BaseColor.png'):  # 布のマント（色の A は破れの透明）
+        _textures(out, name, {f'T_{name}_Cape_BaseColor': (True, C.TC_DEFAULT, G.TEXTUREGROUP_CHARACTER), f'T_{name}_Cape_RM': (False, C.TC_MASKS, G.TEXTUREGROUP_CHARACTER_SPECULAR),
+                              f'T_{name}_Cape_Normal': (False, C.TC_NORMALMAP, G.TEXTUREGROUP_CHARACTER_NORMAL_MAP)})
     _save(name)
 
 
