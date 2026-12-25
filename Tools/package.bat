@@ -45,6 +45,18 @@ if not exist "%OUT%\Windows\ElvatonSaga\Saved" goto savedmoved
 echo 古い Saved を Work\Scratch へ移せませんでした。開いているファイルを閉じてから、もう一度書き出してください：%OUT%\Windows\ElvatonSaga\Saved
 exit /b 1
 :savedmoved
+rem The archive step only writes over the old output, so a file dropped from the project stayed in the package. Put the old output aside first.
+rem It is deleted after a good build and put back after a failed one. Only a folder that looks like our own package is touched.
+set OLDPKG=
+if not exist "%OUT%\Windows\ElvatonSaga.exe" goto oldaside
+if not exist "%OUT%\Windows\Manifest_NonUFSFiles_Win64.txt" goto oldaside
+if exist "%OUT%\Windows_previous\ElvatonSaga.exe" rmdir /s /q "%OUT%\Windows_previous"
+move "%OUT%\Windows" "%OUT%\Windows_previous" >nul
+if not exist "%OUT%\Windows" set OLDPKG=1
+if "%OLDPKG%"=="1" goto oldaside
+echo 前の書き出しをよけられませんでした。開いているファイルを閉じてから、もう一度書き出してください：%OUT%\Windows
+exit /b 1
+:oldaside
 rem UAT writes UTF-8 (-utf8output), and PowerShell reads the pipe in the code page of the console. Switch it only for this line, or the log turns into broken characters.
 for /f "tokens=2 delims=:" %%c in ('chcp') do set OLDCP=%%c
 chcp 65001 >nul
@@ -53,6 +65,12 @@ chcp %OLDCP% >nul
 set RESULT=0
 findstr /C:"BUILD SUCCESSFUL" "%LOG%" >nul
 if errorlevel 1 set RESULT=1
+if not "%OLDPKG%"=="1" goto oldsettled
+if "%RESULT%"=="0" rmdir /s /q "%OUT%\Windows_previous"
+if "%RESULT%"=="0" goto oldsettled
+if exist "%OUT%\Windows" rmdir /s /q "%OUT%\Windows"
+move "%OUT%\Windows_previous" "%OUT%\Windows" >nul
+:oldsettled
 if not "%RESULT%"=="0" goto inspected
 rem Copy the documents, the window font and its license next to the packaged game, so that both the inspection and the zip cover them.
 python -I "%~dp0package_inspect.py" add-files "%OUT%"
