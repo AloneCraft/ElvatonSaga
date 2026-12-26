@@ -4,7 +4,7 @@
 			"id": "south",
 			"worldId": "W1",
 			"title": "南オフェーリア全図",
-			"asset": "/Game/Evs/Maps/PaperMap/T_PaperMap_W1_v001",
+			"asset": "/Game/Evs/Maps/PaperMap/T_PaperMap_W1_v002",
 			"aspect": 1.4143650000000001,
 			"mapRect": [
 				0.035833333333333335,
@@ -32,7 +32,7 @@
 			"id": "world",
 			"worldId": "W2",
 			"title": "世界地図",
-			"asset": "/Game/Evs/Maps/PaperMap/T_PaperMap_W2_v001",
+			"asset": "/Game/Evs/Maps/PaperMap/T_PaperMap_W2_v002",
 			"aspect": 1.4143650000000001,
 			"mapRect": [
 				0.035833333333333335,

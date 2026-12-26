@@ -348,4 +348,93 @@ bool FEvsWorldDirtyGroundOnlyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 地形の分類が狭い範囲だけ変わったら、その周りだけを作り直す。範囲の外の高さは 1 点も変わらない（DEC-494）。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsWorldDirtyMaskTest, "Evs.Core.WorldDirty.Mask", EvsDirtyTestFlags)
+bool FEvsWorldDirtyMaskTest::RunTest(const FString& Parameters)
+{
+	FEvsWorldDoc Before;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("南の世界 W1 を読める"), EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("WorldData") / TEXT("W1")), Before, Errors))
+		|| !TestTrue(TEXT("W1 に地形の分類がある"), Before.TerrainMaskData.IsValid()))
+	{
+		return false;
+	}
+	FEvsGenPlan PlanBefore;
+	EvsWorldComplete::CompleteAndPlan(Before, PlanBefore);
+	const FEvsTerrainMask& Mask = *Before.TerrainMaskData;
+	// 平地が 9×9 画素つづく所を探し、高い山に変える。
+	int32 Corner = INDEX_NONE;
+	for (int32 Y = 0; Y + 9 <= Mask.Height && Corner == INDEX_NONE; ++Y)
+	{
+		for (int32 X = 0; X + 9 <= Mask.Width && Corner == INDEX_NONE; ++X)
+		{
+			bool bPlain = true;
+			for (int32 I = 0; I < 81 && bPlain; ++I)
+			{
+				bPlain = Mask.Classes[(Y + I / 9) * Mask.Width + X + I % 9] == static_cast<uint8>(EEvsTerrainClass::Plain);
+			}
+			Corner = bPlain ? Y * Mask.Width + X : INDEX_NONE;
+		}
+	}
+	if (!TestTrue(TEXT("平地が見つかる"), Corner != INDEX_NONE))
+	{
+		return false;
+	}
+	auto Changed = [&](EEvsTerrainClass Class)
+	{
+		FEvsWorldDoc After = Before;
+		FEvsTerrainMask New = Mask;
+		for (int32 I = 0; I < 81; ++I)
+		{
+			New.Classes[Corner + (I / 9) * Mask.Width + I % 9] = static_cast<uint8>(Class);
+		}
+		After.TerrainMaskData = MakeShared<const FEvsTerrainMask>(MoveTemp(New));
+		return After;
+	};
+	{
+		const FEvsWorldDoc After = Changed(EEvsTerrainClass::HighMountain);
+		const FEvsGenPlan PlanAfter = EvsWorldGen::BuildPlan(After);
+		const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, After, PlanAfter);
+		TestFalse(TEXT("平地を山に変えただけなら、全再生成にならない"), Dirty.bFull);
+		TestTrue(TEXT("作り直す範囲がある"), Dirty.Rects.Num() > 0);
+		TestEqual(TEXT("形の変わった生成物は、全部が作り直す一覧に入る"), EvsDirtyMissedHashChanges(*this, Before, PlanBefore, After, PlanAfter, Dirty), 0);
+		const FEvsTerrainSampler SamplerBefore = Before.MakeTerrainSampler();
+		const FEvsTerrainSampler SamplerAfter = After.MakeTerrainSampler();
+		const FEvsGenTerrain GroundBefore(SamplerBefore, PlanBefore);
+		const FEvsGenTerrain GroundAfter(SamplerAfter, PlanAfter);
+		const double Half = Before.World.SizeM * 0.5;
+		int32 Inside = 0;
+		int32 Outside = 0;
+		for (double X = -Half; X <= Half; X += 16.0)
+		{
+			for (double Y = -Half; Y <= Half; Y += 16.0)
+			{
+				if (FMath::Abs(GroundBefore.HeightM(X, Y) - GroundAfter.HeightM(X, Y)) > 1.0e-4)
+				{
+					++(EvsWorldDirty::Contains(Dirty, FVector2D(X, Y)) ? Inside : Outside);
+				}
+			}
+		}
+		TestTrue(TEXT("範囲の中の高さが変わっている（試験が空振りしていない）"), Inside > 0);
+		TestEqual(TEXT("範囲の外で高さの変わった点の数"), Outside, 0);
+	}
+	// ダンジョンを動かしたら、前と後の並びの範囲を作り直す（植生が立たない範囲が変わる。DEC-290）。
+	if (TestTrue(TEXT("W1 にダンジョンがある"), Before.Dungeons.Dungeons.Num() > 0))
+	{
+		FEvsWorldDoc After = Before;
+		FEvsDungeonLayout& Layout = After.Dungeons.Dungeons[0].Layout;
+		const FVector2D OldCenter = EvsDungeon::BoundsCenterM(Layout);
+		Layout.OriginM += FVector2D(0.0, 600.0);
+		const FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, After, PlanBefore);
+		TestFalse(TEXT("ダンジョン 1 つの移動では全再生成にならない"), Dirty.bFull);
+		TestTrue(TEXT("動かす前の並びの範囲が入る"), EvsWorldDirty::Contains(Dirty, OldCenter));
+		TestTrue(TEXT("動かした後の並びの範囲が入る"), EvsWorldDirty::Contains(Dirty, EvsDungeon::BoundsCenterM(Layout)));
+	}
+	{
+		const FEvsWorldDoc After = Changed(EEvsTerrainClass::Sea);
+		TestTrue(TEXT("海が変わったら全再生成（海岸までの距離が遠くまで変わる）"), EvsWorldDirty::Compute(Before, PlanBefore, After, PlanBefore).bFull);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

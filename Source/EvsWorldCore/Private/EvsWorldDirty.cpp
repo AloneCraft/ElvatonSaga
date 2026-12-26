@@ -136,7 +136,23 @@ namespace
 		return EvsDirtyAroundPoint(Plaza.CenterM, FVector2D(Radius, Radius), EvsDirtyBlendBuildingM);
 	}
 
+	// ダンジョンの並び全体の長方形（ここには植生が立たない。DEC-290）。
+	FBox2D EvsDirtyRectDungeon(const FEvsWorldDungeon& Dungeon)
+	{
+		const FVector2D Center = EvsDungeon::BoundsCenterM(Dungeon.Layout);
+		const FVector2D HalfSize = EvsDungeon::BoundsHalfSizeM(Dungeon.Layout);
+		return FBox2D(Center - HalfSize, Center + HalfSize);
+	}
+
 	// ---- 値の比較 ----
+
+	// ダンジョンは生成物を持たない（中はゲームが作る）。レベルに効くのは、植生が立たない範囲だけ。
+	bool EvsDirtySame(const FEvsWorldDungeon& A, const FEvsWorldDungeon& B)
+	{
+		const FBox2D BoxA = EvsDirtyRectDungeon(A);
+		const FBox2D BoxB = EvsDirtyRectDungeon(B);
+		return EvsDirtyNearV(BoxA.Min, BoxB.Min) && EvsDirtyNearV(BoxA.Max, BoxB.Max);
+	}
 
 	bool EvsDirtySame(const FEvsGenTownPad& A, const FEvsGenTownPad& B)
 	{
@@ -254,6 +270,42 @@ namespace
 		return A->Width == B->Width && A->Height == B->Height && A->Classes == B->Classes;
 	}
 
+	// 分類の違いが、狭い範囲の高さの違いに収まるか。収まるなら、その範囲を返す（同じ分類なら無効な矩形のまま true）。
+	// 山の高さは縁からの距離で決まる（MountainRampM まで）ので、変わった画素から、その幅と、読む位置のずれの分だけ広げる。
+	// 海の画素が変わると、海岸までの距離が遠くまで変わるので、全再生成にする。
+	bool EvsDirtyMaskBox(const FEvsWorldDoc& Before, const FEvsWorldDoc& After, FBox2D& OutBox)
+	{
+		OutBox = FBox2D(ForceInit);
+		if (EvsDirtySameMask(Before.TerrainMaskData, After.TerrainMaskData))
+		{
+			return true;
+		}
+		const FEvsTerrainMask* A = Before.TerrainMaskData.Get();
+		const FEvsTerrainMask* B = After.TerrainMaskData.Get();
+		if (!A || !B || A->Width <= 0 || A->Width != B->Width || A->Height != B->Height || A->Classes.Num() != B->Classes.Num() || A->Classes.Num() != A->Width * A->Height)
+		{
+			return false;
+		}
+		const double SizeM = static_cast<double>(After.World.SizeM);
+		const double CellM = SizeM / A->Width;
+		constexpr uint8 Sea = static_cast<uint8>(EEvsTerrainClass::Sea);
+		for (int32 Index = 0; Index < A->Classes.Num(); ++Index)
+		{
+			if (A->Classes[Index] == B->Classes[Index])
+			{
+				continue;
+			}
+			if (A->Classes[Index] == Sea || B->Classes[Index] == Sea)
+			{
+				return false;
+			}
+			OutBox += FVector2D(SizeM * 0.5 - (Index / A->Width + 0.5) * CellM, (Index % A->Width + 0.5) * CellM - SizeM * 0.5);
+		}
+		const FEvsMaskTerrainSettings Settings = After.MakeMaskTerrainSettings();
+		OutBox = OutBox.ExpandBy(Settings.MountainRampM + FMath::Abs(Settings.WarpAmplitudeM) * 2.0 + CellM * 2.0);
+		return true;
+	}
+
 	// 世界の種・大きさ・地形の設定が違えば、増分にせず全再生成にする。
 	bool EvsDirtyWorldLevelChanged(const FEvsWorldDoc& Before, const FEvsWorldDoc& After)
 	{
@@ -263,8 +315,7 @@ namespace
 			|| !EvsDirtyNear(Before.World.GridSpacingM, After.World.GridSpacingM)
 			|| !EvsDirtyNear(Before.Terrain.SeaLevelM, After.Terrain.SeaLevelM)
 			|| Before.Terrain.TerrainMask != After.Terrain.TerrainMask
-			|| !Before.Terrain.NoiseOriginM.Equals(After.Terrain.NoiseOriginM, 1e-6)
-			|| !EvsDirtySameMask(Before.TerrainMaskData, After.TerrainMaskData);
+			|| !Before.Terrain.NoiseOriginM.Equals(After.Terrain.NoiseOriginM, 1e-6);
 	}
 
 	// ---- 集めた矩形 ----
@@ -420,7 +471,8 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 	const double HalfWorldM = WorldSizeM * 0.5;
 
 	// 世界の種・大きさ・地形の設定が変わったら、範囲を絞らず全再生成にする。
-	if (EvsDirtyWorldLevelChanged(Before, After))
+	FBox2D MaskBox(ForceInit);
+	if (EvsDirtyWorldLevelChanged(Before, After) || !EvsDirtyMaskBox(Before, After, MaskBox))
 	{
 		Result.bFull = true;
 		Result.Rects.Add(FBox2D(FVector2D(-HalfWorldM, -HalfWorldM), FVector2D(HalfWorldM, HalfWorldM)));
@@ -429,6 +481,7 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 	}
 
 	FEvsDirtyCollector Dirty;
+	Dirty.AddRect(MaskBox);	// 地形の分類が狭い範囲だけ変わった所（DEC-494）
 	const auto NoId = [](const auto&) { return FString(); };
 
 	// 町のならし（ID は持たない。高さの変化は範囲で表す）。
@@ -492,6 +545,11 @@ FEvsDirtyArea EvsWorldDirty::Compute(const FEvsWorldDoc& Before, const FEvsGenPl
 	EvsDirtyDiff(Before.Protect.Areas, After.Protect.Areas,
 		[](const FEvsProtectArea& Item) { return Item.Id; },
 		[](const FEvsProtectArea& Item) { return EvsDirtyBoundsOfPoints(Item.Polygon, EvsDirtyBlendBuildingM); },
+		NoId, Dirty);
+
+	EvsDirtyDiff(Before.Dungeons.Dungeons, After.Dungeons.Dungeons,
+		[](const FEvsWorldDungeon& Item) { return Item.Id; },
+		[](const FEvsWorldDungeon& Item) { return EvsDirtyRectDungeon(Item); },
 		NoId, Dirty);
 
 	// 世界の範囲へ切り詰めてから、重なりをまとめる。

@@ -18,6 +18,7 @@ python -X utf8 Tools/PaperMap/make.py W2 --width 2048 --print-width 0
 | `print.png` | 全部を重ねた印刷用の絵 |
 | `info.json` | 地図の枠・折り目・題・町の場所など |
 
+- 地形の分類は、ゲームの地形と同じ「ゆがめた位置」で読む（`make.py` の `warped`。DEC-121・494）。C++ の `FEvsMaskTerrain::WarpPoint` を変えたら、ここも直す。
 - 描く中身は `draw.js`。南と世界で違う所は `pick(南, 世界)` で選ぶ。長さは横 2400 の紙の上の値で書くので、`--width` を変えても絵は同じ。
 - 重ねる式は、`draw.js` の `compose` と、エディターの `EvsPaperMapMaterial.cpp` の 2 か所にある。片方を変えたら、もう片方も同じにする。
 - 材質 `M_PaperMap` は、無いときだけ作る。式を変えたら、エディターで `M_PaperMap` を消してから焼く（消さないと前の式のまま）。

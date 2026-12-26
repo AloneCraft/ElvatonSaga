@@ -648,18 +648,8 @@ bool FEvsWorldCheckW1Test::RunTest(const FString& Parameters)
 	}
 	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	int32 Warnings = 0;
-	// 湖にかかっていると分かっていて、W1 の置き直し（人間か Codex の作業。DEC-342(2)）を待っている町。直ったら、ここから消す。
-	const TSet<FString> WaitingTowns = { TEXT("ラバン城"), TEXT("イシュ") };
 	for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
 	{
-		if (Issue.CheckId == TEXT("CHK-03") && Issue.ToString().Contains(TEXT("入れない水の点")))
-		{
-			if (const FEvsTownDef* Town = Doc.FindTown(Issue.TargetId); Town && WaitingTowns.Contains(Town->Name))
-			{
-				AddInfo(FString::Printf(TEXT("置き直しを待っている町：%s"), *Issue.ToString()));
-				continue;
-			}
-		}
 		if (Issue.Severity == EEvsCheckSeverity::Error)
 		{
 			AddError(FString::Printf(TEXT("W1 に誤りが出ました：%s"), *Issue.ToString()));

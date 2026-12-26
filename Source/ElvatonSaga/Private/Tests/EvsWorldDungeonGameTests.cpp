@@ -808,6 +808,7 @@ bool FEvsEwdIceBridgeTest::RunTest(const FString& Parameters)
 		StandAt(3, 5);
 	};
 
+	Units->DespawnAllUnits();	// 仮の場面の敵と戦いになると、戦いの間は組み始めない決まりで止まる。戦いは、ここでは見ない
 	StandAt(3, 5);
 	TestFalse(TEXT("アイスドールが無いと渡れない"), IsOpen(TEXT("bridge1")) || Bridge->IsPassable());
 	Leave();

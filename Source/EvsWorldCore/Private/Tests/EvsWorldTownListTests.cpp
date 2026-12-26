@@ -113,12 +113,6 @@ bool FEvsWtnW1ListTest::RunTest(const FString& Parameters)
 	const FEvsGenPlan Plan = EvsWorldGen::BuildPlan(Doc);
 	for (const FEvsCheckIssue& Issue : EvsWorldCheck::Run(Doc, Plan))
 	{
-		// 湖にかかっていると分かっていて、置き直しを待っている町（DEC-342(2)）。直ったら、ここから消す（Evs.Core.WorldCheck.W1 と同じ）。
-		const FEvsTownDef* WaitingTown = Issue.CheckId == TEXT("CHK-03") && Issue.ToString().Contains(TEXT("入れない水の点")) ? Doc.FindTown(Issue.TargetId) : nullptr;
-		if (WaitingTown && (WaitingTown->Name == TEXT("ラバン城") || WaitingTown->Name == TEXT("イシュ")))
-		{
-			continue;
-		}
 		if (Issue.Severity == EEvsCheckSeverity::Error)
 		{
 			AddError(FString::Printf(TEXT("W1 に誤りが出ました：%s"), *Issue.ToString()));

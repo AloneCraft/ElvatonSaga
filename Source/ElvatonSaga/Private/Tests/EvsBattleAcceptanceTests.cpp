@@ -220,14 +220,14 @@ bool FEvsBattleSeaQuietTest::RunTest(const FString& Parameters)
 	}
 	const TSet<FName> Bosses = {
 		TEXT("mon_r010"), TEXT("mon_r044"), TEXT("mon_r092"), TEXT("mon_r094"), TEXT("mon_r095"), TEXT("mon_r096"), TEXT("mon_r097"), TEXT("mon_r098"),
-		TEXT("mon_r099"), TEXT("mon_r100"), TEXT("mon_r101"), TEXT("mon_r102"), TEXT("mon_boss_sea_serpent"), TEXT("ch07_light_guardian"), TEXT("ch08_zone") };
+		TEXT("mon_r099"), TEXT("mon_r100"), TEXT("mon_r101"), TEXT("mon_r102"), TEXT("mon_boss_sea_serpent"), TEXT("mon_boss_star_giant"), TEXT("ch07_light_guardian"), TEXT("ch08_zone") };
 	int32 Marked = 0;
 	for (const FEvsUnitTypeDef& UnitType : Rig.Master->Get().UnitTypes)
 	{
 		Marked += UnitType.Boss ? 1 : 0;
 		TestEqual(*FString::Printf(TEXT("種類 %s：ボスの印（ラゴンの影には無い）"), *UnitType.Id.ToString()), UnitType.Boss, Bosses.Contains(UnitType.Id));
 	}
-	TestEqual(TEXT("ボスの印は 15 種"), Marked, 15);
+	TestEqual(TEXT("ボスの印は 16 種"), Marked, 16);
 
 	int32 GruntIndex = INDEX_NONE;
 	int32 BossIndex = INDEX_NONE;

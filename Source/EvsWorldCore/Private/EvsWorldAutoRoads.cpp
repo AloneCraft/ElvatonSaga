@@ -243,7 +243,7 @@ int32 EvsWorldAutoRoads::Connect(FEvsWorldDoc& Doc, const FSettings& Settings, T
 		Pairs.Add(EvsAutoRdPairKey(Existing.FromTown, Existing.ToTown));
 		const int32* From = IndexOfId.Find(Existing.FromTown);
 		const int32* To = IndexOfId.Find(Existing.ToTown);
-		FVector2D EndM;
+		FVector2D EndM = FVector2D::ZeroVector;
 		if (!From || (!To && !EvsWorldDocOps::ConnectionEndM(Doc, Existing, EndM)))
 		{
 			continue;

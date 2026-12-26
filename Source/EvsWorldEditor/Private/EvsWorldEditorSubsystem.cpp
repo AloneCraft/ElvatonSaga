@@ -9,6 +9,11 @@
 #include "EvsWorldCli.h"
 #include "Misc/Crc.h"
 #include "EvsPaperMapBake.h"
+#include "EvsPcgVegetation.h"
+#include "EvsTerrainPaint.h"
+#include "EvsVegetation.h"
+#include "Async/ParallelFor.h"
+#include "Landscape.h"
 #include "EvsWorldDirty.h"
 #include "EvsWorldApplier.h"
 #include "EvsMapImportEditor.h"
@@ -501,6 +506,272 @@ bool UEvsWorldEditorSubsystem::BuildWorldLevel(const FString& WorldId, bool bOve
 		return false;
 	}
 	OutSummary = FString::Printf(TEXT("世界 %s のレベル %s を作りました（町 %d・計画 %s）"), *WorldId, *LevelPath, Doc.Towns.Num(), *LastApply.PlanHash.Left(8));
+	return true;
+}
+
+namespace
+{
+	// 汚れ範囲のうち、地面の高さが本当に変わった所だけを残す。街道の範囲は大きな囲みの四角なので、そのままだと変わらない所まで書き直してしまう。
+	void EvsKeepChangedHeights(const FEvsWorldDoc& Before, const FEvsGenPlan& PlanBefore, const FEvsWorldDoc& After, const FEvsGenPlan& PlanAfter, FEvsDirtyArea& InOut)
+	{
+		const FEvsTerrainSampler SamplerBefore = Before.MakeTerrainSampler();
+		const FEvsTerrainSampler SamplerAfter = After.MakeTerrainSampler();
+		const FEvsGenTerrain GroundBefore(SamplerBefore, PlanBefore);
+		const FEvsGenTerrain GroundAfter(SamplerAfter, PlanAfter);
+		const double Half = After.World.SizeM * 0.5;
+		const double Spacing = After.World.GridSpacingM;
+		const double CellM = Spacing * 32.0;
+		TArray<FBox2D> Cells;
+		TSet<FIntPoint> Seen;
+		for (const FBox2D& Rect : InOut.Rects)
+		{
+			for (int32 X = FMath::FloorToInt32((Rect.Min.X + Half) / CellM); X * CellM - Half < Rect.Max.X; ++X)
+			{
+				for (int32 Y = FMath::FloorToInt32((Rect.Min.Y + Half) / CellM); Y * CellM - Half < Rect.Max.Y; ++Y)
+				{
+					bool bSeen = false;
+					Seen.Add(FIntPoint(X, Y), &bSeen);
+					if (!bSeen)
+					{
+						const FVector2D Min(X * CellM - Half, Y * CellM - Half);
+						Cells.Add(FBox2D(Min, Min + FVector2D(CellM, CellM)));
+					}
+				}
+			}
+		}
+		TArray<uint8> Changed;
+		Changed.SetNumZeroed(Cells.Num());
+		ParallelFor(Cells.Num(), [&](int32 Index)
+		{
+			for (int32 I = 0; I <= 32 && !Changed[Index]; ++I)
+			{
+				for (int32 J = 0; J <= 32; ++J)
+				{
+					const double X = Cells[Index].Min.X + I * Spacing;
+					const double Y = Cells[Index].Min.Y + J * Spacing;
+					if (FMath::Abs(GroundBefore.HeightM(X, Y) - GroundAfter.HeightM(X, Y)) > 1.0e-4)
+					{
+						Changed[Index] = 1;
+						break;
+					}
+				}
+			}
+		});
+		InOut.Rects.Reset();
+		for (int32 Index = 0; Index < Cells.Num(); ++Index)
+		{
+			if (Changed[Index])
+			{
+				InOut.Rects.Add(Cells[Index]);
+			}
+		}
+		InOut.AreaFraction = InOut.Rects.Num() * CellM * CellM / FMath::Square(static_cast<double>(After.World.SizeM));
+	}
+
+	// 植生のタイルのうち、置く物か、その足もとの高さが本当に変わったものだけを残す。
+	bool EvsKeepChangedTiles(UWorld* World, const FEvsWorldDoc& Before, const FEvsGenPlan& PlanBefore, const FEvsWorldDoc& After, const FEvsGenPlan& PlanAfter, FEvsDirtyArea& InOut, FString& OutError)
+	{
+		const FEvsTerrainSampler SamplerBefore = Before.MakeTerrainSampler();
+		const FEvsTerrainSampler SamplerAfter = After.MakeTerrainSampler();
+		const FEvsGenTerrain GroundBefore(SamplerBefore, PlanBefore);
+		const FEvsGenTerrain GroundAfter(SamplerAfter, PlanAfter);
+		const TSharedRef<const EvsVegetation::FRules> RulesBefore = MakeShared<EvsVegetation::FRules>(Before, PlanBefore, GroundBefore);
+		const TSharedRef<const EvsVegetation::FRules> RulesAfter = MakeShared<EvsVegetation::FRules>(After, PlanAfter, GroundAfter);
+		TSet<FIntPoint> Keep;
+		for (const FIntPoint& Tile : InOut.Tiles)
+		{
+			TArray<FEvsVegInstance> A;
+			TArray<FEvsVegInstance> B;
+			if (!EvsPcgVegetation::GenerateTile(World, RulesBefore, Before.World.Seed, Tile, A, OutError) || !EvsPcgVegetation::GenerateTile(World, RulesAfter, After.World.Seed, Tile, B, OutError))
+			{
+				return false;
+			}
+			bool bSame = A.Num() == B.Num();
+			for (int32 I = 0; bSame && I < A.Num(); ++I)
+			{
+				bSame = A[I].Kind == B[I].Kind && A[I].PosM.Equals(B[I].PosM, 1.0e-3) && FMath::IsNearlyEqual(A[I].YawDeg, B[I].YawDeg, 1.0e-3) && FMath::IsNearlyEqual(A[I].Scale, B[I].Scale, 1.0e-4)
+					&& FMath::Abs(GroundBefore.HeightM(A[I].PosM.X, A[I].PosM.Y) - GroundAfter.HeightM(B[I].PosM.X, B[I].PosM.Y)) < 1.0e-3;
+			}
+			if (bSame)
+			{
+				InOut.ActorIds.Remove(FString::Printf(TEXT("VEG_%d_%d"), Tile.X, Tile.Y));
+			}
+			else
+			{
+				Keep.Add(Tile);
+			}
+		}
+		InOut.Tiles = MoveTemp(Keep);
+		return true;
+	}
+}
+
+bool UEvsWorldEditorSubsystem::UpdateWorldLevel(const FString& WorldId, const FString& BeforeDir, bool bSave, FString& OutSummary, TArray<FString>& OutErrors)
+{
+	const FString LevelPath = GetWorldLevelPath(WorldId);
+	if (WorldId == TEXT("T1") || !FPackageName::DoesPackageExist(LevelPath))
+	{
+		OutErrors.Add(FString::Printf(TEXT("レベル %s を直せません（T1 か、レベルがありません）"), *LevelPath));
+		return false;
+	}
+	FEvsWorldDoc Before;
+	if (!EvsWorldDocIO::Load(FPaths::ConvertRelativePathToFull(BeforeDir), Before, OutErrors))
+	{
+		return false;
+	}
+	EvsWorldComplete::Complete(Before);
+	UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(LevelPath);
+	if (!World || !OpenWorld(WorldId, OutErrors))
+	{
+		OutErrors.Add(FString::Printf(TEXT("レベル %s か意味データを開けません"), *LevelPath));
+		return false;
+	}
+	const FEvsGenPlan PlanBefore = EvsWorldGen::BuildPlan(Before);
+	const FEvsGenPlan PlanAfter = EvsWorldGen::BuildPlan(Doc);
+
+	// いまのレベルが、本当に BeforeDir の意味データから作られた物か。地面の高さが違えば、差分の元にできない。
+	TSet<FString> Known;
+	for (const FEvsCheckIssue& Issue : EvsWorldApplier::CheckApplied(World, Before, nullptr))
+	{
+		UE_LOG(LogEvsEditor, Display, TEXT("直す前からある指摘：%s"), *Issue.ToString());
+		Known.Add(Issue.ToString());
+		if (Issue.CheckId == TEXT("CHK-U3"))
+		{
+			OutErrors.Add(TEXT("レベルの地面が、渡された前の意味データと合いません：") + Issue.ToString());
+		}
+	}
+	if (OutErrors.Num() > 0)
+	{
+		return false;
+	}
+	FEvsDirtyArea Dirty = EvsWorldDirty::Compute(Before, PlanBefore, Doc, PlanAfter);
+	if (Dirty.bFull)
+	{
+		OutErrors.Add(TEXT("差分では入れられない違いです（全再生成が要ります）"));
+		return false;
+	}
+	const int32 RawTiles = Dirty.Tiles.Num();
+	EvsKeepChangedHeights(Before, PlanBefore, Doc, PlanAfter, Dirty);
+	FString Error;
+	if (!EvsKeepChangedTiles(World, Before, PlanBefore, Doc, PlanAfter, Dirty, Error))
+	{
+		OutErrors.Add(TEXT("植生を比べられません：") + Error);
+		return false;
+	}
+
+	// 番号だけが変わった建物（自動で建つ建物は、番号を保存していないと、世界の次の番号が進むたびに番号が変わる）。
+	// 形も場所も同じなら作り直さず、番号を付け替える。建物に付けた美術を失わないため。
+	TMap<FString, FString> Renamed;	// 前の番号 → 新しい番号
+	for (const FEvsGenBuilding& Old : PlanBefore.Buildings)
+	{
+		if (PlanAfter.Buildings.ContainsByPredicate([&Old](const FEvsGenBuilding& B) { return B.Id == Old.Id; }))
+		{
+			continue;
+		}
+		const FEvsGenBuilding* New = PlanAfter.Buildings.FindByPredicate([&](const FEvsGenBuilding& B)
+		{
+			return B.TownId == Old.TownId && B.Type == Old.Type && B.WorldPosM.Equals(Old.WorldPosM, 1.0e-3) && FMath::IsNearlyEqual(B.WorldYawDeg, Old.WorldYawDeg, 1.0e-3)
+				&& B.SizeM.Equals(Old.SizeM, 1.0e-3) && B.bHasPad == Old.bHasPad && FMath::IsNearlyEqual(B.PadHeightM, Old.PadHeightM, 1.0e-3)
+				&& !PlanBefore.Buildings.ContainsByPredicate([&B](const FEvsGenBuilding& Other) { return Other.Id == B.Id; });
+		});
+		if (New)
+		{
+			Renamed.Add(Old.Id, New->Id);
+			UE_LOG(LogEvsEditor, Display, TEXT("番号だけを付け替える建物：%s → %s"), *Old.Id, *New->Id);
+		}
+	}
+
+	// レベルにある生成物の形が、新しい意味データの形と違えば作り直す（生成の仕方そのものが変わった分も、ここで拾う）。
+	{
+		const FEvsTerrainSampler Sampler = Doc.MakeTerrainSampler();
+		const FEvsGenTerrain Ground(Sampler, PlanAfter);
+		const TMap<FString, FString> Hashes = EvsWorldGen::ActorInputHashes(PlanAfter, Ground);
+		TSet<FString> Present;
+		for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+		{
+			if (const FString* NewId = Renamed.Find(It->SemanticId))
+			{
+				const FString OldId = It->SemanticId;
+				Dirty.ActorIds.Remove(OldId);
+				Dirty.ActorIds.Remove(*NewId);
+				Present.Add(*NewId);
+				if (bSave)
+				{
+					It->Modify();
+					It->SetActorLabel(It->GetActorLabel().Replace(*OldId, **NewId));
+					It->SemanticId = *NewId;
+					It->InputHash = Hashes.FindRef(*NewId);
+				}
+				continue;
+			}
+			Present.Add(It->SemanticId);
+			const FString* Hash = Hashes.Find(It->SemanticId);
+			const bool bStale = Hash && It->InputHash != *Hash;
+			if (bStale)
+			{
+				Dirty.ActorIds.Add(It->SemanticId);
+			}
+			if (bStale || (!Hash && Dirty.ActorIds.Contains(It->SemanticId)))
+			{
+				const FBox Box = It->GetComponentsBoundingBox(true);
+				UE_LOG(LogEvsEditor, Display, TEXT("作り直す生成物：%s（%s）　範囲 X %.0f〜%.0f・Y %.0f〜%.0f"), *It->SemanticId, *It->GetActorLabel(), Box.Min.X * 0.01, Box.Max.X * 0.01, Box.Min.Y * 0.01, Box.Max.Y * 0.01);
+			}
+		}
+		for (const TPair<FString, FString>& Pair : Hashes)
+		{
+			if (!Present.Contains(Pair.Key) && !Dirty.ActorIds.Contains(Pair.Key))
+			{
+				Dirty.ActorIds.Add(Pair.Key);
+			}
+		}
+	}
+	for (const FBox2D& Rect : Dirty.Rects)
+	{
+		UE_LOG(LogEvsEditor, Verbose, TEXT("書き直す地面：X %.0f〜%.0f・Y %.0f〜%.0f"), Rect.Min.X, Rect.Max.X, Rect.Min.Y, Rect.Max.Y);
+	}
+	FBox2D All(ForceInit);
+	for (const FBox2D& Rect : Dirty.Rects) { All += Rect; }
+	OutSummary = FString::Printf(TEXT("世界 %s：地面 %d 区画（世界の %.2f%%。X %.0f〜%.0f・Y %.0f〜%.0f）・植生のタイル %d（調べたのは %d）・生成物の候補 %d"),
+		*WorldId, Dirty.Rects.Num(), Dirty.AreaFraction * 100.0, All.Min.X, All.Max.X, All.Min.Y, All.Max.Y, Dirty.Tiles.Num(), RawTiles, Dirty.ActorIds.Num());
+	if (!bSave)
+	{
+		return true;
+	}
+
+	LastApply = EvsWorldApplier::ApplyIncremental(World, Doc, Dirty);
+	if (!LastApply.bOk)
+	{
+		OutErrors.Add(TEXT("反映できません：") + LastApply.Error);
+		return false;
+	}
+	// 仮の色付けは分類の色なので、分類が変わったら塗り直す。美術の材質が付いていれば触らない。
+	if (ALandscape* Landscape = EvsWorldApplier::FindLandscape(World); Landscape && Landscape->LandscapeMaterial && Landscape->LandscapeMaterial->GetName().StartsWith(TEXT("EVS_TerrainPaint_Temp")))
+	{
+		EvsTerrainPaint::ApplyToLandscape(Landscape, Doc.TerrainMaskData.Get(), static_cast<double>(Doc.World.SizeM));
+	}
+	LastApply.PostIssues = EvsWorldApplier::CheckApplied(World, Doc, &Dirty);
+	LastApply.PostIssues.Append(EvsWorldApplier::CheckApplied(World, Doc, nullptr));
+	for (const FEvsCheckIssue& Issue : LastApply.PostIssues)
+	{
+		if (!Known.Contains(Issue.ToString()))
+		{
+			OutErrors.AddUnique(TEXT("反映の後の検査：") + Issue.ToString());
+		}
+	}
+	if (OutErrors.Num() > 0)
+	{
+		return false;
+	}
+	EvsWorldApplier::SetAppliedRevision(World, Revision);
+	EvsWorldApplier::WriteGroundGrid(World, Doc);
+	AppliedDoc = Doc;
+	TGuardValue<bool> SavingGuard(bSavingWorld, true);
+	if (!UEditorLoadingAndSavingUtils::SaveMap(World, LevelPath))
+	{
+		OutErrors.Add(FString::Printf(TEXT("レベル %s を保存できません"), *LevelPath));
+		return false;
+	}
+	OutSummary += FString::Printf(TEXT("。保存しました（計画 %s）"), *LastApply.PlanHash.Left(8));
 	return true;
 }
 
@@ -1197,7 +1468,7 @@ int32 UEvsWorldCommandlet::Main(const FString& Params)
 	for (const TCHAR* Key : { TEXT("world"), TEXT("op"), TEXT("script"), TEXT("mode"), TEXT("size"), TEXT("out"), TEXT("png"), TEXT("image"), TEXT("labels"), TEXT("arrange"), TEXT("arrangeseed"), TEXT("name"), TEXT("root"), TEXT("prefer"), TEXT("seed"), TEXT("tries"), TEXT("floors"), TEXT("rules"), TEXT("enemyRules"), TEXT("chestRules"), TEXT("only"), TEXT("redo"), TEXT("rect"), TEXT("step") })
 	{
 		FString Value;
-		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value))
+		if (FParse::Value(*Params, *(FString(Key) + TEXT("=")), Value, false))	// 「,」で切らない（rect=x0,y0,x1,y1 や、名前の並びのため）
 		{
 			Args.Add(Key, Value);
 		}
@@ -2081,6 +2352,31 @@ static FAutoConsoleCommand GEvsBuildWorldLevelCommand(
 		else
 		{
 			UE_LOG(LogEvsEditor, Error, TEXT("レベルを作れません：%s"), *FString::Join(Errors, TEXT(" / ")));
+		}
+	}));
+
+// 使い方：Evs.UpdateWorldLevel <worldId> <前の意味データのフォルダー> [save]
+// いまのレベルへ、意味データの差分だけを入れる（DEC-494）。手で足した美術を残す。save を付けなければ、作り直す物を記録するだけ。
+static FAutoConsoleCommand GEvsUpdateWorldLevelCommand(
+	TEXT("Evs.UpdateWorldLevel"),
+	TEXT("いまのレベルへ、意味データの差分だけを入れる。使い方: Evs.UpdateWorldLevel <worldId> <前の意味データのフォルダー> [save]"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		UEvsWorldEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UEvsWorldEditorSubsystem>() : nullptr;
+		if (!Subsystem || Args.Num() < 2)
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("使い方: Evs.UpdateWorldLevel <worldId> <前の意味データのフォルダー> [save]"));
+			return;
+		}
+		FString Summary;
+		TArray<FString> Errors;
+		if (Subsystem->UpdateWorldLevel(Args[0], Args[1], Args.Num() > 2 && Args[2] == TEXT("save"), Summary, Errors))
+		{
+			UE_LOG(LogEvsEditor, Display, TEXT("レベルの差分：%s"), *Summary);
+		}
+		else
+		{
+			UE_LOG(LogEvsEditor, Error, TEXT("レベルの差分を入れられません（保存していません）：%s　%s"), *FString::Join(Errors, TEXT(" / ")), *Summary);
 		}
 	}));
 

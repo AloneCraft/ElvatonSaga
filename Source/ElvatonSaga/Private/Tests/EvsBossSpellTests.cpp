@@ -2,7 +2,6 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Bsp の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
-#include "EvsTestParty.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
 #include "EvsCombatMath.h"
@@ -36,7 +35,8 @@ namespace
 		{ TEXT("ch08_zone"), TEXT("meta_thunder") },		// ゾーン
 		{ TEXT("mon_r096"), TEXT("") }, { TEXT("mon_r097"), TEXT("") }, { TEXT("mon_r098"), TEXT("") },	// デルラン（1）〜（3）
 		{ TEXT("mon_r095"), TEXT("") }, { TEXT("mon_r101"), TEXT("") },	// カロンの姿をしたもの（1）（2）
-		{ TEXT("mon_r010"), TEXT("") } };					// イド
+		{ TEXT("mon_r010"), TEXT("") },						// イド
+		{ TEXT("mon_boss_star_giant"), TEXT("") } };		// 星の巨人（DEC-412・485）
 
 	bool BspLoad(FAutomationTestBase& Test, FEvsMasterData& Data)
 	{
@@ -68,7 +68,7 @@ namespace
 				SavedAutoBuild = AutoBuild->GetInt();
 				AutoBuild->Set(0);
 			}
-			const bool bStarted = Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper);
+			const bool bStarted = Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld();	// 仲間は入れない（出した敵と勝手に戦い、撃つ条件が変わるため）
 			UWorld* World = Wrapper.GetTestWorld();
 			Units = bStarted && World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
 			if (!Test.TestNotNull(TEXT("試験用のワールドと、人物の表がある"), Units))

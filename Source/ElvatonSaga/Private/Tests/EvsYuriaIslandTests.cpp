@@ -430,10 +430,9 @@ bool FEvsYuriaPlantTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("離れた所では使えない。種も減らない"), !Use() && Message.Contains(TEXT("なにも　おこらない")) && Inventory->GetCount(Seed) == 2 && !Progress->HasFlag(Rainbow));
 
 	Units->SetLeaderLocation(FVector((At.X + 2.0) * 100.0, At.Y * 100.0, 0.0));
-	for (TActorIterator<AEvsPlayerCharacter> It(World); It; ++It)
-	{
-		It->SetActorLocation(FVector((At.X + 2.0) * 100.0, At.Y * 100.0, 100.0), false, nullptr, ETeleportType::TeleportPhysics);
-	}
+	FActorSpawnParameters HeroParams;	// 試験の世界には操作する人がいないので、主人公の体を自分で出す
+	HeroParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	World->SpawnActor<AEvsPlayerCharacter>(AEvsPlayerCharacter::StaticClass(), FVector((At.X + 2.0) * 100.0, At.Y * 100.0, 100.0), FRotator::ZeroRotator, HeroParams);
 	const int32 HistoryBefore = GameMode->GetDialogueHistory().Num();
 	TestTrue(FString::Printf(TEXT("切れ目では使える（%s）"), *Message), Use());
 	TestTrue(TEXT("種が 1 つ減り、印が立つ"), Inventory->GetCount(Seed) == 1 && Progress->HasFlag(Rainbow));

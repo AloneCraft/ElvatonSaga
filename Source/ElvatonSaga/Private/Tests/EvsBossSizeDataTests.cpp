@@ -25,7 +25,7 @@ bool FEvsGameBossSizeDataTest::RunTest(const FString& Parameters)
 		{ TEXT("mon_r010"), 1.53f, .61f }, { TEXT("mon_r044"), 1.f, .5f }, { TEXT("mon_r092"), 1.49f, .6f }, { TEXT("mon_r094"), 1.f, .6f },
 		{ TEXT("mon_r095"), 1.45f, .58f }, { TEXT("mon_r096"), 1.f, .58f }, { TEXT("mon_r097"), 1.f, .6f }, { TEXT("mon_r098"), 1.f, .6f },
 		{ TEXT("mon_r099"), 1.f, .61f }, { TEXT("mon_r100"), 1.f, .63f }, { TEXT("mon_r101"), 1.51f, .6f }, { TEXT("mon_r102"), 1.f, .55f },
-		{ TEXT("mon_boss_sea_serpent"), 1.7f, .7f } };
+		{ TEXT("mon_boss_sea_serpent"), 1.7f, .7f }, { TEXT("mon_boss_star_giant"), 1.f, .63f } };
 	TSet<FName> Bosses;
 	for (const FBase& Base : Bases)
 	{

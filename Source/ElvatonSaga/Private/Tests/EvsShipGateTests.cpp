@@ -259,6 +259,11 @@ bool FEvsTimeGateAcceptanceTest::RunTest(const FString& Parameters)
 		return Count;
 	};
 	FEvsTimeGateFile Gates = Rig.Master->Get().TimeGates;
+	for (FEvsTimeGateDef& Gate : Gates.Gates)
+	{
+		Gate.At.Reset();	// 本物の表には置き場所がある（DEC-488）ので、いったん消す
+	}
+	Rig.Master->SetTimeGates(Gates);
 	Rig.GameMode->SpawnTimeGates();
 	TestEqual(TEXT("置き場所の無い門は、世界に出ない"), CountGates(), 0);
 	for (FEvsTimeGateDef& Gate : Gates.Gates)

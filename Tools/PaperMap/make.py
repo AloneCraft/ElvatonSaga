@@ -8,6 +8,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 PAPER = (2400, 1697)          # draw.js の W・H と同じ
 GRID = 1024                   # 地形の分類を読む細かさ
 PLAIN, FOREST, MOUNTAIN, SNOW = 3, 4, 5, 10
+M64 = 2 ** 64 - 1
+WARP_M, WARP_WAVE_M = 200.0, 1200.0   # FEvsMaskTerrainSettings の WarpAmplitudeM・WarpWavelengthM と同じ
 # 世界ごとの違い。表に無い世界は、南の描き方に「<世界の名前>全図」と書く
 MAPS = {
     'W1': {'style': 'south', 'title': '南オフェーリア全図', 'age': 1.0},
@@ -43,6 +45,67 @@ def read_mask(path):
         raise Fail('地形の分類の大きさが合いません：%s' % path)
     xs = [16 + i * w // GRID for i in range(GRID)]
     return bytearray(b''.join(bytes(b[(y * h // GRID) * w + x] for x in xs) for y in range(GRID)))
+
+
+def _mix(z):
+    z = (z + 0x9E3779B97F4A7C15) & M64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & M64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & M64
+    return z ^ (z >> 31)
+
+
+def warped(mask, size, seed, origin):
+    """分類を、ゲームの地形と同じ「ゆがめた位置」で読み直す（FEvsMaskTerrain::WarpPoint。DEC-121）。
+    しないと、海岸や山が、町と主人公の丸から最大 200m ずれる。式の写しは Tools/WorldPlan/terrain_warp.py にもある。
+    ここはエンジンに付いてくる Python でも動くよう、標準の部品だけで書く。ずれは 8 画素おきに求めて、間を埋める。"""
+    corners = {}
+
+    def corner(ix, iy, layer):
+        key = (ix, iy, layer)
+        if key not in corners:
+            h = _mix(_mix(seed & M64) ^ (ix & M64))
+            h = _mix(h ^ ((iy + 0x632BE59BD9B4E019) & M64))
+            a = (_mix(h ^ ((layer + 0xD6E8FEB86659FD93) & M64)) >> 11) / 2 ** 53 * 2 * math.pi
+            corners[key] = (math.cos(a), math.sin(a))
+        return corners[key]
+
+    def noise(x, y, layer):
+        ix, iy = math.floor(x), math.floor(y)
+        fx, fy = x - ix, y - iy
+        u, v = fx ** 3 * (fx * (fx * 6 - 15) + 10), fy ** 3 * (fy * (fy * 6 - 15) + 10)
+
+        def at(a, b):
+            c = corner(ix + a, iy + b, layer)
+            return c[0] * (fx - a) + c[1] * (fy - b)
+        a, b = at(0, 0), at(0, 1)
+        a += (at(1, 0) - a) * u
+        b += (at(1, 1) - b) * u
+        return (a + (b - a) * v) * 1.41421356237
+
+    def shift(x, y, layer):
+        return WARP_M * sum(noise(x * 2 ** k / WARP_WAVE_M, y * 2 ** k / WARP_WAVE_M, layer + k) * .5 ** k for k in range(3)) / 1.75
+
+    cell, step = size / GRID, 8
+    n = GRID // step + 1
+    # 行 j・列 i の角：x（北）= size/2 − j・step・cell、y（東）= i・step・cell − size/2。ずれを画素の数に直して持つ
+    grid = []
+    for j in range(n):
+        x = size / 2 - j * step * cell - origin[0]
+        ys = [i * step * cell - size / 2 - origin[1] for i in range(n)]
+        grid.append([(-shift(x, y, 2000) / cell, shift(x, y, 2100) / cell) for y in ys])
+    out = bytearray(GRID * GRID)
+    for r in range(GRID):
+        j, g = r // step, (r % step + .5) / step
+        top, low = grid[j], grid[j + 1]
+        for c in range(GRID):
+            i, f = c // step, (c % step + .5) / step
+            a, b, d, e = top[i], top[i + 1], low[i], low[i + 1]
+            dr = (a[0] + (b[0] - a[0]) * f) * (1 - g) + (d[0] + (e[0] - d[0]) * f) * g
+            dc = (a[1] + (b[1] - a[1]) * f) * (1 - g) + (d[1] + (e[1] - d[1]) * f) * g
+            rr = min(GRID - 1, max(0, int(r + .5 + dr)))
+            cc = min(GRID - 1, max(0, int(c + .5 + dc)))
+            out[r * GRID + c] = mask[rr * GRID + cc]
+    return out
 
 
 def sketch_mask(sketch, size):
@@ -123,8 +186,13 @@ def make_job(world, folder, title=None):
     kind = MAPS.get(world) or {'style': 'south', 'title': (head.get('name') or world) + '全図', 'age': 1.0}
     sketch = load(os.path.join(folder, 'sketch.json'))
     terrain = os.path.join(folder, 'terrain.json')
-    file = load(terrain).get('terrainMask') if os.path.exists(terrain) else ''
-    mask = read_mask(os.path.join(folder, file)) if file else sketch_mask(sketch, size)
+    ground = load(terrain) if os.path.exists(terrain) else {}
+    file = ground.get('terrainMask')
+    if file:
+        origin = ground.get('noiseOriginM') or {}
+        mask = warped(read_mask(os.path.join(folder, file)), size, head.get('seed', 1), (origin.get('x', 0), origin.get('y', 0)))
+    else:
+        mask = sketch_mask(sketch, size)
     snow = add_snow(mask, world) if kind['style'] == 'world' else 0
     towns = [load(p) for p in sorted(glob.glob(os.path.join(glob.escape(folder), 'towns', '*.json')))]
     at = {t['id']: [t['center']['x'], t['center']['y']] for t in towns}

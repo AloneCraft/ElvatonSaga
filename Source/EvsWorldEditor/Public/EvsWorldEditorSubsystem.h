@@ -95,6 +95,11 @@ public:
 	// 既にある世界のレベルを作る（光源を置き、全再生成して GetWorldLevelPath へ保存する。DEC-143）。T1 は作らない。
 	// 同じ名前のレベルがあれば、bOverwrite が真のときだけ作り直す。
 	bool BuildWorldLevel(const FString& WorldId, bool bOverwrite, FString& OutSummary, TArray<FString>& OutErrors);
+	// 既にある世界のレベルへ、意味データの差分だけを入れて保存する（DEC-494）。手で足した美術（光源・小物・地面の塗りなど）を残すために使う。
+	// BeforeDir は、いまのレベルを作ったときの意味データのフォルダー（WorldData/<worldId> と同じ中身。git から取り出す）。
+	// 高さが変わった所の Landscape と、形の変わった生成物・植生のタイルだけを書き直す。全再生成が要る違いや、反映の後の検査で新しい誤りが出たときは、保存しない。
+	// bSave が false なら、作り直す物を数えて記録するだけで、何も変えない。
+	bool UpdateWorldLevel(const FString& WorldId, const FString& BeforeDir, bool bSave, FString& OutSummary, TArray<FString>& OutErrors);
 	// 全再生成の時間の合否（DEC-457）。南の世界（W1）を、地形まで作って測ったときだけ、120 秒以内かを見る。ほかは判定しない。
 	// 返すのは pass・fail・not_judged のどれか。
 	static constexpr double BuildWorldLimitSeconds = 120.0;

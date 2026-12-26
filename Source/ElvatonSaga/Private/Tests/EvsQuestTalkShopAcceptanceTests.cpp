@@ -1026,10 +1026,11 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	// 施設のそばに立つ人（いずみの詩人。DEC-298）は、その施設がある世界にだけ出る。
 	// 物語の章の人（town を持つ人。DEC-318）は、その町がある世界にだけ出る（この試験の世界には町が無い）。
 	// ダンジョンの中の人（dungeon を持つ人。DEC-324）も、そのダンジョンがある世界にだけ出る（この試験の世界にはダンジョンが無い）。
+	// ユリア神殿の人（place を持つ人。DEC-488）も、島のある世界にだけ出る。
 	const TArray<FEvsServiceDef>& RigServices = Rig.Master->Get().Scenario.Services;
 	const int32 Placeable = Talkers.FilterByPredicate([&RigServices](const FEvsTalkerDef& T)
 	{
-		return T.Town.IsEmpty() && T.Dungeon.IsEmpty() && (T.NearService.IsNone() || RigServices.ContainsByPredicate([&T](const FEvsServiceDef& S) { return S.Id == T.NearService; }));
+		return T.Town.IsEmpty() && T.Dungeon.IsEmpty() && T.Place.IsNone() && (T.NearService.IsNone() || RigServices.ContainsByPredicate([&T](const FEvsServiceDef& S) { return S.Id == T.NearService; }));
 	}).Num();
 	TestNull(TEXT("町の無い世界には、章の人（魚屋）は出ない"), Rig.GameMode->FindTalker(TEXT("ch01_fishmonger")));
 	TestEqual(TEXT("場面の話せる人のうち、置き場所のある人の数だけ、ゲームにいる"), Rig.GameMode->GetTalkerCount(), Placeable);
@@ -1037,8 +1038,11 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	{
 		FString CurrentSpeaker, CurrentLine;
 		TestTrue(*FString::Printf(TEXT("%s に話せる"), *Def.Id.ToString()), Rig.GameMode->Talk(Def.Id, Speaker, Line));
-		TestEqual(*FString::Printf(TEXT("%s の話者は定義の名前"), *Def.Id.ToString()), Speaker, Def.Name);
-		TestTrue(*FString::Printf(TEXT("%s の会話が画面の表示と同じ（話者も本文も）"), *Def.Id.ToString()), Rig.GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentSpeaker == Def.Name && CurrentLine == Line);
+		// 主人公から話しかける台本（山仕事の人。DEC-471）は、1 行目の話者が、話しかけた相手ではない。
+		const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk"));
+		const bool bOtherFirst = Event && Event->Do.Num() > 0 && Event->Do[0].Kind == EEvsEventCommand::Say && !Event->Do[0].Who.IsNone() && Event->Do[0].Who != Def.Id;
+		TestTrue(*FString::Printf(TEXT("%s の話者は定義の名前（%s）"), *Def.Id.ToString(), *Speaker), bOtherFirst ? !Speaker.IsEmpty() && Speaker != Def.Name : Speaker == Def.Name);
+		TestTrue(*FString::Printf(TEXT("%s の会話が画面の表示と同じ（話者も本文も）"), *Def.Id.ToString()), Rig.GameMode->GetCurrentDialogue(CurrentSpeaker, CurrentLine) && CurrentSpeaker == Speaker && CurrentLine == Line);
 		Rig.DeclineIfOffered();
 	}
 	{
@@ -1104,11 +1108,12 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 		}
 		return false;
 	};
+	auto IsElsewhere = [](const FEvsTalkerDef& T) { return !T.Town.IsEmpty() || !T.Dungeon.IsEmpty() || !T.Place.IsNone(); };	// 章の人・ダンジョンの中の人・神殿の人は、この世界にいない
 	for (const FEvsTalkerDef& Def : Talkers)
 	{
-		if (!Def.Town.IsEmpty() || !Def.Dungeon.IsEmpty())
+		if (IsElsewhere(Def))
 		{
-			continue;	// 章の人・ダンジョンの中の人はこの世界にいない（話せない）
+			continue;
 		}
 		const FEvsEventDef* Event = Rig.Master->Get().FindEvent(Def.Id, TEXT("talk"));
 		Expected += Event && HasTalkFlag(Event->Do) ? 1 : 0;
@@ -1117,6 +1122,7 @@ bool FEvsQtsTalkLoopTest::RunTest(const FString& Parameters)
 	{
 		for (const FEvsTalkerDef& Def : Talkers)
 		{
+			if (IsElsewhere(Def)) { continue; }
 			Rig.GameMode->Talk(Def.Id, Speaker, Line);
 			Rig.DeclineIfOffered();
 		}
