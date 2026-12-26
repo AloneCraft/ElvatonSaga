@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
@@ -143,7 +144,7 @@ bool FEvsDfoNoticeTest::RunTest(const FString& Parameters)
 	Info->Towns.Add(Anchor);
 	Info->StartTownId = Anchor.TownId;
 	Info->Dungeons.Add(Tower);
-	const bool bStarted = Wrapper.BeginPlayInTestWorld();
+	const bool bStarted = EvsTestParty::BeginPlayWithPair(Wrapper);
 	AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();
 	UEvsUnitSubsystem* Units = World->GetSubsystem<UEvsUnitSubsystem>();
 	const UEvsBattleSubsystem* Battle = World->GetSubsystem<UEvsBattleSubsystem>();
@@ -217,7 +218,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsDfoInnReturnTest, "Evs.Game.DungeonFoe.InnR
 bool FEvsDfoInnReturnTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
-	if (!TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

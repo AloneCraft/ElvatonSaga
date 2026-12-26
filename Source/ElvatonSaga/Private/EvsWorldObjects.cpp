@@ -143,6 +143,29 @@ void AEvsTalker::Setup(const FEvsTalkerDef& InDef)
 			}
 		}
 	}
+	else if (Def.Look == TEXT("slab") || Def.Look == TEXT("ship") || Def.Look == TEXT("bell") || Def.Look == TEXT("starstone"))
+	{
+		// 洞窟の奥で調べる物（DEC-485）：石の板（手形の壁・石碑）・古い船・氷の中の鐘・黒い星の石。【暫定】専用の素材が来るまで、色を付けた単純な形で代わりにする。
+		struct FShape { const TCHAR* Path; FVector Size; FLinearColor Color; };
+		const FShape Shape = Def.Look == TEXT("slab") ? FShape{ TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(0.4, 2.4, 2.2), FLinearColor(0.32f, 0.29f, 0.25f) }
+			: Def.Look == TEXT("ship") ? FShape{ TEXT("/Engine/BasicShapes/Cube.Cube"), FVector(2.4, 8.0, 1.6), FLinearColor(0.16f, 0.10f, 0.06f) }
+			: Def.Look == TEXT("bell") ? FShape{ TEXT("/Engine/BasicShapes/Cone.Cone"), FVector(1.8, 1.8, 2.2), FLinearColor(0.55f, 0.75f, 0.85f) }
+			: FShape{ TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(1.6, 1.6, 1.4), FLinearColor(0.02f, 0.02f, 0.03f) };
+		if (UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, Shape.Path))
+		{
+			Mesh->SetStaticMesh(Loaded);
+			Mesh->SetWorldScale3D(Shape.Size);
+		}
+		if (UMaterialInstanceDynamic* Material = EvsVisual::MakeColorMaterial(this, Shape.Color))
+		{
+			Mesh->SetMaterial(0, Material);
+		}
+		AddActorWorldOffset(FVector(0.0, 0.0, Shape.Size.Z * 50.0 - 90.0));	// 話せる人は地面 + 0.9m に置かれる。底を地面に合わせる
+		HomeLocation = GetActorLocation();
+		Avatar->SetVisibility(false);
+		Mesh->SetVisibility(true);
+		UE_LOG(LogTemp, Display, TEXT("【暫定】%s は、専用の素材が無いので単純な形で出しています"), *Def.Name);
+	}
 	else if (Def.Look == TEXT("well") || Def.Look == TEXT("wellclear"))
 	{
 		// 共同井戸（DEC-323）：石の井戸の縁と暗い水面。水面には、昼でも消えない星の点がある（脚本 5-2）。
@@ -366,6 +389,10 @@ void AEvsServicePoint::BeginPlay()
 		Mesh->SetStaticMesh(Cube);
 		Mesh->SetWorldScale3D(FVector(1.6, 1.6, 2.2));
 	}
+	if (Def.Kind == EEvsServiceKind::Pier)
+	{
+		Mesh->SetWorldScale3D(FVector(0.3, 0.3, 2.2));	// 桟橋の目印の杭（桟橋そのものは AEvsPier）
+	}
 	FLinearColor Color(0.85f, 0.75f, 0.15f);
 	if (Def.Kind == EEvsServiceKind::Inn)
 	{
@@ -566,6 +593,41 @@ void AEvsChest::RefreshVisual()
 	{
 		Mesh->SetMaterial(0, Material);
 	}
+}
+
+bool AEvsChest::PutBack(FName ItemId)
+{
+	UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	const TArray<FEvsChestEntry> Contents = EvsChest::Contents(Def);
+	TArray<int32> Taken = GetTaken();
+	bool bBack = false;
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
+	{
+		if (Contents[Row].Item == ItemId && Taken[Row] > 0)
+		{
+			Taken[Row] = 0;
+			bBack = true;
+		}
+	}
+	if (!Progress || !bBack)
+	{
+		return false;
+	}
+	// 空の印をやめ、残りの行の受け取った数だけを書き直す。
+	Progress->ClearFlag(GetFlagName());
+	for (int32 Row = 0; Row < Contents.Num(); ++Row)
+	{
+		for (int32 Count = 1; Count <= Contents[Row].Count; ++Count)
+		{
+			Progress->ClearFlag(EvsChest::TakenFlag(Def.Id, Row, Count));
+		}
+		if (Taken[Row] > 0)
+		{
+			Progress->SetFlag(EvsChest::TakenFlag(Def.Id, Row, Taken[Row]));
+		}
+	}
+	RefreshVisual();
+	return true;
 }
 
 FString AEvsChest::GetLabel() const

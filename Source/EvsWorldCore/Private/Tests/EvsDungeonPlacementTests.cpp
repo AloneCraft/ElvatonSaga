@@ -110,7 +110,7 @@ namespace
 	}
 }
 
-// 置き方の表：本物の表は 19 のダンジョンを持ち（原作の洞窟・塔 18 とラバン城の 2 階。DEC-306）、装備は items.json に、段は敵と宝箱の表にある。形の違う表は断る。
+// 置き方の表：本物の表は 27 のダンジョンを持ち、装備は items.json に、段は敵と宝箱の表にある。形の違う表は断る。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdpRulesTest, "Evs.Core.DungeonPlacement.Rules", EdpFlags)
 bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 {
@@ -120,7 +120,7 @@ bool FEvsEdpRulesTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("ダンジョンは 23（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階と、第 6 章のガレリアの古い水路と、2026-12-16 に山の中へ足したエルダの塔・アグーラの塔と、ミレトからラゴン城へ抜ける坑道）"), Rules.Dungeons.Num(), 23);
+	TestEqual(TEXT("ダンジョンは 27（利用者の決定「原作の洞窟・塔も足す」の 18 と、ラバン城の 2 階と、第 6 章のガレリアの古い水路と、2026-12-16 に山の中へ足したエルダの塔・アグーラの塔と、ミレトからラゴン城へ抜ける坑道と、山の上へ抜ける坑道 4 本。DEC-482）"), Rules.Dungeons.Num(), 27);
 	FEvsEnemyPlacementRules EnemyRules;
 	FEvsChestPlacementRules ChestRules;
 	TestTrue(TEXT("敵の表を読める"), EvsEnemyPlacement::ReadRules(EvsEnemyPlacement::DefaultRulesPath(), EnemyRules, Error));

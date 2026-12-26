@@ -1,8 +1,9 @@
 {
-  "note": "塞ぐ山（DEC-406〜408・439）。person は、自分の札で崩す仲間（7＝ゼン）。talker と polygon は、場所が決まるまで書かない（書いていない山は世界に出ない）。文は【仮】。",
+  "note": "塞ぐ山（DEC-406〜408・439・491）。person は、自分の札で崩す仲間（7＝ゼン）。talker は石碑の人、polygon は塞ぐ範囲（世界の m。手引き 38 の位置）。どちらも書いていない山は世界に出ない。文は【仮】。",
   "breaks": [
     {
-      "id": "dolf", "world": "W1", "person": 7, "from": "chapter:ch05.1",
+      "id": "dolf", "world": "W1", "person": 7, "from": "chapter:ch08.4", "talker": "dolf_stone",
+      "polygon": [ { "x": -2150, "y": -2540 }, { "x": -2150, "y": -2420 }, { "x": -2250, "y": -2420 }, { "x": -2250, "y": -2540 } ],
       "needFlags": ["story.dolf_down_1", "story.dolf_down_2", "story.dolf_down_3"],
       "askText": "ゼンの　まもりふだで　山を　くずしますか？",
       "flag": "story.dolf_mountain",
@@ -12,7 +13,8 @@
         { "who": "hero", "text": "……三人とも、無事か。" },
         { "who": "", "text": "ふもとで、三人が手を振っている。" },
         { "who": "ゼン", "text": "……割ったのは、札です。わたしの力では、この岩ひとつ砕けない。" },
-        { "who": "ゼン", "text": "いつか、札に頼らずに砕きます。" }
+        { "who": "ゼン", "text": "いつか、札に頼らずに砕きます。" },
+        { "who": "山仕事の人", "text": "いま、見えたか。霧の向こう……海が、続いてた。" }
       ]
     }
   ]

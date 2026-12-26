@@ -374,24 +374,7 @@ void AEvsGameMode::BuildScene()
 		FootingUnits->SetFootingAreas(EvsFootingData::Select(Master->Get().Footing, LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"))));
 	}
 	TerrainWorldId = LevelInfo ? LevelInfo->WorldId : FString(TEXT("minimal"));
-	// 塞ぐ山：この世界の、場所のある行だけ。印に合わせて開けるのは ApplyChapterWorldChanges。
-	if (UEvsGroundSubsystem* MountainGround = World->GetSubsystem<UEvsGroundSubsystem>())
-	{
-		TArray<FEvsMountainRegion> Regions;
-		for (const FEvsMountainBreakDef& Break : Master->Get().MountainBreaks.Breaks)
-		{
-			if (Break.World == TerrainWorldId && Break.HasPlace())
-			{
-				FEvsMountainRegion& Region = Regions.AddDefaulted_GetRef();
-				Region.Id = Break.Id.ToString();
-				for (const FEvsFootingPoint& Point : Break.Polygon)
-				{
-					Region.PolygonM.Add(FVector2D(Point.X, Point.Y));
-				}
-			}
-		}
-		MountainGround->SetMountainRegions(Regions);
-	}
+	RegisterMountains();	// 塞ぐ山。印に合わせて開けるのは ApplyChapterWorldChanges
 	if (LevelInfo)
 	{
 		const FString AnchorId = Scenario.AnchorTown.IsEmpty() ? LevelInfo->StartTownId : Scenario.AnchorTown;
@@ -520,6 +503,8 @@ void AEvsGameMode::ApplyTownFacilities(const AEvsWorldInfo* LevelInfo)
 		Ref.Name = Anchor.Name;
 		Ref.PlazaM = Anchor.PlazaM;
 		Ref.InnDoorsM = Anchor.InnDoorsM;
+		Ref.ShopDoorsM = Anchor.ShopDoorsM;
+		Ref.HallDoorsM = Anchor.HallDoorsM;
 		WorldTowns.Add(Ref);
 	}
 	const EvsTownData::FBuildResult Result = EvsTownData::Build(Master->Get().Towns, WorldTowns, StartTownId, Master->GetLoadedServices());
@@ -530,7 +515,9 @@ void AEvsGameMode::ApplyTownFacilities(const AEvsWorldInfo* LevelInfo)
 	UE_LOG(LogEvsGame, Display, TEXT("%s"), *Result.Summary);
 	if (Result.bUseTownData)
 	{
-		Master->SetActiveServices(Result.Services);
+		TArray<FEvsServiceDef> All = Result.Services;
+		All.Append(EvsTownData::FarPierServices(Master->Get().Towns, LevelInfo->WorldId));	// 町でない桟橋（DEC-487）
+		Master->SetActiveServices(All);
 	}
 }
 
@@ -550,6 +537,14 @@ void AEvsGameMode::SpawnServices()
 		}
 	}
 	Services.Reset();
+	for (AEvsPier* Old : Piers)
+	{
+		if (Old)
+		{
+			Old->Destroy();
+		}
+	}
+	Piers.Reset();
 	for (const FEvsServiceDef& Def : Master->Get().Scenario.Services)
 	{
 		const FVector2D PlaceM = GetServicePositionM(Def);
@@ -561,6 +556,14 @@ void AEvsGameMode::SpawnServices()
 		{
 			Point->Setup(Def);
 			Services.Add(Point);
+		}
+		if (Def.Kind == EEvsServiceKind::Pier && Def.Pier.Drawn && Ground && Ground->HasTerrain())
+		{
+			if (AEvsPier* Pier = GetWorld()->SpawnActor<AEvsPier>(FVector(PlaceM.X * 100.0, PlaceM.Y * 100.0, 0.0), FRotator::ZeroRotator, Params))
+			{
+				Pier->Setup(Def, PlaceM, [Ground](double XCm, double YCm) { return Ground->GetGroundZ(XCm, YCm); });
+				Piers.Add(Pier);
+			}
 		}
 	}
 	SpawnTimeGates();
@@ -579,27 +582,13 @@ void AEvsGameMode::SpawnTalkers()
 	Defs.Append(EvsServices::HireTalkers(Master->Get().Scenario.Services, Master->Get().People));
 	for (const FEvsTalkerDef& Def : Defs)
 	{
-		FVector2D BaseM = ScenarioOrigin;
-		if (!Def.Town.IsEmpty())
+		// 町・ダンジョン・神殿に立つ人：それが無い世界（仮の世界・試験の世界）では出さない。
+		FVector2D BaseM;
+		if (!FindPlaceBaseM(Def.Town, Def.Dungeon, Def.Spot, Def.Place, BaseM))
 		{
-			// 物語の章の人：世界のその町の中心からのずれ。町が無い世界（仮の世界・試験の世界）では出さない。
-			const EvsTravel::FTownSite* Town = TravelTowns.FindByPredicate([&Def](const EvsTravel::FTownSite& T) { return T.Id == FName(*Def.Town); });
-			if (!Town)
-			{
-				continue;
-			}
-			BaseM = Town->Center;
+			continue;
 		}
-		else if (!Def.Dungeon.IsEmpty())
-		{
-			// 世界のダンジョンの中に立つ人（第 6 章の古い水路。DEC-324）：そのダンジョンが無い世界では出さない。
-			const FEvsWorldDungeon* In = LevelDungeons.FindByPredicate([&Def](const FEvsWorldDungeon& D) { return D.Key == Def.Dungeon; });
-			if (!In || !EvsDungeonPlacement::TalkerSpot(In->Layout, Def.Spot, BaseM))
-			{
-				continue;
-			}
-		}
-		else if (!Def.NearService.IsNone())
+		if (Def.Town.IsEmpty() && Def.Dungeon.IsEmpty() && !Def.NearService.IsNone())
 		{
 			// 施設のそばに立つ人（いずみの詩人）：その施設が無い世界（町のデータを使わない試験の世界など）では出さない。
 			const FEvsServiceDef* Near = Master->Get().Scenario.Services.FindByPredicate([&Def](const FEvsServiceDef& S) { return S.Id == Def.NearService; });
@@ -660,6 +649,7 @@ void AEvsGameMode::StartPlay()
 	SpawnChests();
 	SpawnDungeons();
 	SpawnSpecialTerrain();
+	SpawnYuriaIsland();
 	SpawnServices();
 	SpawnTalkers();
 	GetWorldTimerManager().SetTimer(QuestGoalTimer, this, &AEvsGameMode::UpdateQuestGoals, 0.25f, true);
@@ -841,6 +831,12 @@ int32 AEvsGameMode::SpawnMissingCompanions()
 			// 多階建ての中で、散らした先が壁・吹き抜け・別の階になる：主人公の足元に出す。
 			Params.Location = Around;
 		}
+		// 水やダンジョンの壁の中、倒木の向こうには出さず、主人公の足元へ出す（物語の途中で、狭い所でも加わる。DEC-489）。
+		const FVector2D At(Params.Location);
+		if (!IsFreeForParty(At) || (Ground && Ground->IsBarrierObstructing(FVector2D(Around), At)))
+		{
+			Params.Location = Around;
+		}
 		if (Ground && Ground->HasTerrain())
 		{
 			Params.Location.Z = Ground->GetGroundZ(Params.Location.X, Params.Location.Y, Around.Z);
@@ -870,6 +866,7 @@ void AEvsGameMode::SpawnEnemies()
 	TArray<EvsEnemySource::FPlacedGroup> Groups;
 	EnemySource = EvsEnemySource::Resolve(LevelEnemyGroups, Master->Get().Scenario.EnemyGroups, ScenarioOrigin, Groups);
 	EnemyGroupCount = Groups.Num();
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
 	UE_LOG(LogEvsGame, Display, TEXT("敵の群れの出どころ：%s（群れ %d）"), EvsEnemySource::SourceName(EnemySource), EnemyGroupCount);
 	for (const EvsEnemySource::FPlacedGroup& Group : Groups)
 	{
@@ -881,6 +878,16 @@ void AEvsGameMode::SpawnEnemies()
 			{
 				UE_LOG(LogEvsGame, Warning, TEXT("世界の文書の敵の群れの種類「%s」が unit_types.json にありません。この群れは出しません"), *Group.UnitType.ToString());
 			}
+			continue;
+		}
+		if (!Type->DefeatFlag.IsNone() && Progress && Progress->HasFlag(Type->DefeatFlag))
+		{
+			continue;	// 倒したら二度と出ない敵（星の巨人。DEC-485）
+		}
+		if (Group.bFromWorld && IsDungeonBossType(Group.UnitType))
+		{
+			// ボスは決まったダンジョンに 1 体だけ（DEC-355）。世界の文書の群れにいる同じ敵は出さない（DEC-490）。
+			UE_LOG(LogEvsGame, Display, TEXT("ボスの種類「%s」の群れ（%.0f, %.0f）は出しません"), *Group.UnitType.ToString(), Group.CenterM.X, Group.CenterM.Y);
 			continue;
 		}
 		const int32 BehaviorIndex = FindBehaviorIndex(Type->Behavior);
@@ -948,6 +955,7 @@ void AEvsGameMode::SpawnChests()
 		SceneChests.Add(MoveTemp(Def));
 	}
 	EvsChestSource::Resolve(ShownChests, SceneChests, ScenarioOrigin, ItemIds, Defs, Skipped);
+	EvsChestSource::DropDeadOpenFlags(Defs, Master->Get().UnitTypes, Skipped);
 	for (const FEvsChestDef& DungeonDef : DungeonDefs)
 	{
 		if (Defs.ContainsByPredicate([&DungeonDef](const FEvsChestDef& D) { return D.Id == DungeonDef.Id; }))
@@ -1026,6 +1034,31 @@ void AEvsGameMode::HandleUnitDied(const FEvsUnitDeath& Death)
 						Progress->SetFlag(Foe.Flag);
 						UE_LOG(LogEvsGame, Display, TEXT("章の敵 %s を倒しました（印 %s）"), *Foe.Id.ToString(), *Foe.Flag.ToString());
 					}
+				}
+			}
+		}
+	}
+	// 倒したら二度と出ない敵（DEC-485）：印を立て、その印で開く宝箱の見た目を直して知らせる。
+	if (Death.Team == EEvsTeam::Enemy && Master && Progress && Master->Get().UnitTypes.IsValidIndex(Death.TypeIndex))
+	{
+		const FName Flag = Master->Get().UnitTypes[Death.TypeIndex].DefeatFlag;
+		if (!Flag.IsNone() && !Progress->HasFlag(Flag))
+		{
+			Progress->SetFlag(Flag);
+			bool bUnlocked = false;
+			for (AEvsChest* Chest : Chests)
+			{
+				if (Chest && Chest->GetOpenFlag() == Flag)
+				{
+					Chest->RefreshVisual();
+					bUnlocked = true;
+				}
+			}
+			if (bUnlocked)
+			{
+				if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+				{
+					Notice->Post(TEXT("奥で、宝箱のふたが動いた"));	// 【仮】の文（手引き 36）
 				}
 			}
 		}
@@ -1215,6 +1248,9 @@ void AEvsGameMode::RebuildUnitsFromState()
 	{
 		return;
 	}
+	ResetGimmicksForLoadedState();
+	bRainbowPlanted = false;
+	UpdateYuriaIsland();	// 虹の橋の上で記録していても落ちないよう、人を置く前に床を架ける（DEC-488）
 	Units->DespawnAllUnits();
 	ClearSeaQuiet();	// はじめからと読み込みは、どちらもここを通る。笛の残り時間は保存しない
 	CompanionUnitByPerson.Reset();

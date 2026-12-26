@@ -16,6 +16,7 @@
 #include "EvsGameRules.h"
 #include "EvsEvents.h"
 #include "EvsChapters.h"
+#include "EvsDungeonGimmick.h"
 #include "EvsDungeonBossData.h"
 #include "EvsDungeonFoeData.h"
 #include "EvsGameFramework.generated.h"
@@ -30,6 +31,9 @@ class UStaticMeshComponent;
 class UInputAction;
 class UInputMappingContext;
 class AEvsPlayerCharacter;
+class AEvsPier;
+class AEvsRainbowBridge;
+class AEvsYuriaTemple;
 class SEvsHudWidget;
 struct FEvsTypeVisual;
 enum class EEvsMenuTab : uint8;	// EvsGameRules.h
@@ -76,6 +80,8 @@ public:
 	bool IsEmpty() const;
 	// 進行の印に合わせて見た目を直す（読み込みの後に呼ぶ）。
 	void RefreshVisual();
+	// 受け取った ItemId の行を、まだ受け取っていない形に戻す（氷の橋の人形が箱へ戻る。DEC-484）。ほかの行はそのまま。戻したら true。
+	bool PutBack(FName ItemId);
 
 protected:
 	virtual void BeginPlay() override;
@@ -771,6 +777,8 @@ public:
 	FString GetChapterHudLine() const;
 	// 章の間だけいる人を、いまの章に合わせて出し入れする（主人公から毎フレーム。DEC-320）。
 	void UpdateTalkerPresence();
+	// いま、その人が自分の場所に立っているはずか：章と印の条件（from・until）を満たし、仲間になる人（person。DEC-489）なら、まだ名簿にいない。
+	bool IsTalkerPresent(const FEvsTalkerDef& Def) const;
 	// 場面の台詞を会話の窓に出す（話す相手のいない窓。離れても閉じない）。Chapter は行のカメラの地点の基準（章の町。DEC-321）。
 	// Cinematic（章の映像。DEC-445）があれば先に流し、終わるか飛ばすと台詞を出す。流せなければ、すぐ台詞を出す。
 	void ShowScene(const TArray<FEvsChapterLineDef>& Lines, const FEvsChapterDef* Chapter = nullptr, const FString& Cinematic = FString());
@@ -795,6 +803,16 @@ public:
 	int32 GetDungeonFoeUnit(FName FoeId) const { const int32* Unit = DungeonFoeUnits.Find(FoeId); return Unit ? *Unit : 0; }
 	const TArray<EvsDungeonFoe::FFoeSpot>& GetDungeonFoeSpots() const { return DungeonFoeSpots; }
 	void SetDungeonFoeSpots(const TArray<EvsDungeonFoe::FFoeSpot>& InSpots) { DungeonFoeSpots = InSpots; }	// 試験で場所を差し替える
+	// ---- ユリア島（手引き 54。DEC-488）----
+	// いまの世界のユリア島（虹の橋・神殿・島を囲む霧）を出す（前に出した物は消す）。
+	void SpawnYuriaIsland();
+	// 印に合わせて、島を囲む霧と虹の橋を当て直す。毎フレームと、読み込みの直後（人を置く前）に呼ぶ。
+	void UpdateYuriaIsland();
+	// 岬の道の切れ目で、持ち物の画面から「にじのたね」を使う。使えれば、品が 1 つ減り、印が立ち、橋が架かって、台詞が出る。
+	bool TryPlantRainbow(FName ItemId, FString& OutMessage);
+	const AEvsRainbowBridge* GetRainbowBridge() const;
+	// 塞ぐ山の場所（mountain_breaks.json）を地面の仕組みへ登録し、割れる山の部品がレベルに無ければ、仮の岩山を出す（DEC-472）。
+	void RegisterMountains();
 	// 封印の間（手引き 01 の手順 4。DEC-365）：神殿の中で第 8 章を終え、まだ封じていなければ影を 2 体出す。出る条件が偽になったら消す（死なせない）。
 	void UpdateSealRoom();
 	// いま出している封印の影の数（試験で使う）。
@@ -949,6 +967,8 @@ public:
 	bool TryOpenSecret(const FString& DungeonId, const FString& GimmickId, FString& OutMessage);
 	// 開いている扉・鍵穴の Id（世界のダンジョンの Id ごと）。試験が見る。
 	const TSet<FString>& GetOpenGimmicks(const FString& DungeonId) const;
+	// 氷の橋の見た目と当たり（無ければ nullptr）。試験が見る。
+	class AEvsIceBridge* GetIceBridge(const FString& DungeonId, const FString& GimmickId) const;
 	// 押す岩の、いまのマス（岩の Id → マス）。始めは仕掛けの一覧のとおり。ダンジョンを出ると始めへ戻る（DEC-312）。
 	TMap<FString, FIntPoint> GetRockPositions(const FString& DungeonId) const;
 	// 主人公のいる町の ID。町の外なら NAME_None。
@@ -1003,6 +1023,8 @@ public:
 	TArray<FString> DescribeFlyTowns() const;
 	// せいなるふねの行き先の町の名前の並び（行き先を選んでいる間だけ中身がある）。
 	TArray<FString> DescribeShipDestinations() const;
+	// 沖の霧がまだ晴れていないか（船の行き先の一覧に添える）。
+	bool IsSeaFogged() const;
 	// 酒場と、雇い場の傭兵の、雇う窓の文：雇う人の名前・台詞・所持金と、値段の段ごとの行。雇う人がいなければ空。
 	void DescribeTavernHire(FString& OutHeader, TArray<FString>& OutRows) const;
 	// 時の門をくぐる。門を開く印が立っていなければ、理由を返して何もしない。
@@ -1094,9 +1116,17 @@ private:
 	UPROPERTY() TObjectPtr<APlayerStart> PlayerStart;
 	UPROPERTY() TArray<TObjectPtr<AEvsChest>> Chests;
 	UPROPERTY() TArray<TObjectPtr<class AEvsDungeonActor>> DungeonActors;
+	UPROPERTY() TMap<FString, TObjectPtr<class AEvsIceBridge>> IceBridges;	// 「ダンジョンの Id:仕掛けの Id」→ 氷の橋（DEC-484）
+	TMap<FString, EvsIceBridge::FState> IceBridgeStates;	// 同じ名前 → いまの様子（保存しない。ダンジョンを出ると谷に戻る）
 	UPROPERTY() TArray<TObjectPtr<AEvsServicePoint>> Services;
+	UPROPERTY() TArray<TObjectPtr<AEvsPier>> Piers;	// 桟橋の仮の見た目（DEC-487）
 	UPROPERTY() TArray<TObjectPtr<AEvsTimeGatePoint>> TimeGates;
 	UPROPERTY() TArray<TObjectPtr<AEvsTalker>> Talkers;
+	UPROPERTY() TObjectPtr<AEvsRainbowBridge> RainbowBridge;
+	UPROPERTY() TObjectPtr<AEvsYuriaTemple> YuriaTemple;
+	bool bRainbowPlanted = false;	// 種を使った直後：橋が伸びるところを見せ、台詞を出す（保存しない）
+	// 話せる人の基準の位置（m）：町の中心・ダンジョンの部屋・決まった場所（どれも空なら場面の基準）。いまの世界に無ければ false。
+	bool FindPlaceBaseM(const FString& Town, const FString& Dungeon, const FString& Spot, FName Place, FVector2D& OutBaseM) const;
 	FTimerHandle QuestGoalTimer;
 	// 会話の窓（DEC-291）。
 	EvsTalkWindow::FState Dialogue;
@@ -1141,6 +1171,8 @@ private:
 	// 台本の warp（渡し舟。DEC-321）：イベントが終わって窓が閉じたら、主人公と仲間をこの人のそばへ移す。
 	FName PendingWarpTalker;
 	void ApplyPendingWarp();
+	// 主人公や仲間を置ける所か：入れない水でなく、倒木・大岩の列のそばでも、ダンジョンの壁のマスでもない。
+	bool IsFreeForParty(const FVector2D& Cm) const;
 	// 一行を BaseCm（cm）のそばの空いた所へ移す（渡し舟・流砂。主人公・先頭の位置・仲間）。Where は記録に出す行き先。
 	void WarpPartyNear(const FVector2D& BaseCm, double FallbackGroundCm, const FString& Where);
 	void SpawnSpecialTerrain();		// 流砂の円と霧の壁の見た目を出す
@@ -1196,6 +1228,8 @@ private:
 	TMap<FName, int32> DungeonBossForm;			// ボスの ID → 出している姿の番号（0 から）
 	TMap<int32, TPair<FName, double>> DungeonBossLost;	// ChapterFoeLost と同じ役目
 	TMap<FName, double> DungeonBossNextAt;		// ボスの ID → 次の姿を出してよい時刻
+	// この世界にボスとして出す敵の種類か（どの姿でも）。
+	bool IsDungeonBossType(FName UnitType) const;
 	void UpdateFoeRefuge(const struct FEvsChapterFoeDef& Foe, int32 Unit, const FVector2D& BaseM);
 	TSet<FName> ChapterFoePlaceWarned;	// 書いた町・ダンジョンがこの世界に無いと、ログに 1 度書いた敵
 	FString EventCameraSpec;			// 会話の台本の camera 命令で決めた地点（DEC-323）
@@ -1213,6 +1247,12 @@ private:
 	FString PushHoldKey;	// いま押そうとしている岩（ダンジョン:岩）と、続けて向いている確認の回数
 	int32 PushHoldCount = 0;
 	void RebuildGimmickDungeon(const FEvsWorldDungeon& Dungeon);
+	// 氷の橋（DEC-484）。UpdateDungeonGimmicks が使う。
+	EvsIceBridge::EEvent UpdateIceBridge(const FEvsWorldDungeon& Dungeon, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell);	// 主人公が中にいる間
+	bool CloseIceBridges(const FEvsWorldDungeon& Dungeon);	// 主人公が外にいる間：谷に戻し、要るなら人形を箱へ戻す。通れる所が変わったら true
+	void PullUnitsOffIceBridge(const FEvsWorldDungeon& Dungeon, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell, const FIntPoint& Dir);	// 崩れたとき、取り残された仲間と、橋の上の敵
+	void ResetGimmicksForLoadedState();	// 読み込み・はじめから：前の進みで開いた扉と、氷の橋を閉じる
+	void ShowIceBridgeScene();
 	// 閉じた隠し扉の壁と、調べる点を、いまの開き具合に合わせて置く・消す。壁を置いたマスを返す。
 	TArray<FIntPoint> SyncSecretDoors(const FEvsWorldDungeon& Dungeon);
 	// スルーが切れたとき、閉じた隠し扉のマスにいた仲間を、隣の歩けるマスへ出す（主人公は AEvsThroughWall が出す）。
@@ -1292,6 +1332,7 @@ private:
 	FTSTicker::FDelegateHandle AudioSceneTicker;
 	TMap<int32, double> FlightCompanionZOffsetCm;	// 仲間の単位ID → 主人公の足元との高さの差（飛ぶ前）
 	FName ShipFromPier;					// せいなるふねの行き先を選んでいる間の、乗る桟橋の施設
+	TArray<FEvsServiceDef> FindShipDestinations(FName FromPier) const;	// その桟橋から行ける桟橋（印の立っていない所は除く）
 	bool ConfirmShipChoice(FString& OutMessage);
 	FName TavernService;				// 雇う窓（酒場・雇い場の傭兵）を開いている間の、施設と雇う人
 	int32 TavernPerson = 0;

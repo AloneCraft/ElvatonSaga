@@ -235,15 +235,25 @@ FString AEvsGameMode::DescribeFluteTown() const
 	return Town.IsNone() ? FString() : GetTownName(Town);
 }
 
+TArray<FEvsServiceDef> AEvsGameMode::FindShipDestinations(FName FromPier) const
+{
+	const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this);
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	return Master ? EvsShip::Destinations(Master->Get().Scenario.Services, FromPier, [Progress](FName Flag) { return Progress && Progress->HasFlag(Flag); }) : TArray<FEvsServiceDef>();
+}
+
+bool AEvsGameMode::IsSeaFogged() const
+{
+	const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+	return !Progress || !Progress->HasFlag(EvsShip::SeaFogFlag);
+}
+
 TArray<FString> AEvsGameMode::DescribeShipDestinations() const
 {
 	TArray<FString> Names;
-	if (const UEvsMasterDataSubsystem* Master = GetGameSubsystem<UEvsMasterDataSubsystem>(this))
+	for (const FEvsServiceDef& Pier : FindShipDestinations(ShipFromPier))
 	{
-		for (const FEvsServiceDef& Pier : EvsShip::Destinations(Master->Get().Scenario.Services, ShipFromPier))
-		{
-			Names.Add(GetTownName(Pier.Town));
-		}
+		Names.Add(Pier.Town.IsNone() ? Pier.Pier.Name : GetTownName(Pier.Town));	// 町でない桟橋は、桟橋の名前（DEC-487）
 	}
 	return Names;
 }
@@ -257,18 +267,18 @@ bool AEvsGameMode::ConfirmShipChoice(FString& OutMessage)
 	{
 		return false;
 	}
-	const TArray<FEvsServiceDef> Piers = EvsShip::Destinations(Master->Get().Scenario.Services, ShipFromPier);
+	const TArray<FEvsServiceDef> Ports = FindShipDestinations(ShipFromPier);
 	const int32 Index = Flow->GetState().GuildCursor;
-	if (!Piers.IsValidIndex(Index))
+	if (!Ports.IsValidIndex(Index))
 	{
 		OutMessage = TEXT("行き先を 選べません");
 		return false;
 	}
 	// お金・時刻・MP・品は減らさない（決めに無い）。
-	const FString Town = GetTownName(Piers[Index].Town);
+	const FString Town = DescribeShipDestinations()[Index];
 	Flow->CloseGuildMenu();
 	ShipFromPier = NAME_None;
-	WarpPartyNear(GetServicePositionM(Piers[Index]) * 100.0, 0.0, Town + TEXT(" の桟橋"));
+	WarpPartyNear(GetServicePositionM(Ports[Index]) * 100.0, 0.0, Town + TEXT(" の桟橋"));
 	OutMessage = Town + TEXT("の　桟橋に　ついた");
 	return true;
 }
@@ -361,6 +371,10 @@ FVector2D AEvsGameMode::GetServicePositionM(const FEvsServiceDef& Def) const
 		{
 			return Town->Center + Def.Location;
 		}
+	}
+	if (Def.AtWorld)
+	{
+		return Def.Location;	// 町でない桟橋（DEC-487）
 	}
 	return (Def.AtStartTown && bHasStartTown ? StartTownPlazaM : ScenarioOrigin) + Def.Location;
 }

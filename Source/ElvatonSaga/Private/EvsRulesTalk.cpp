@@ -1,5 +1,6 @@
 // ゲームの決まり（世界に触れない計算。宣言は EvsGameRules.h）：会話の窓と会話。
 #include "EvsGameRules.h"
+#include "EvsYuriaIsland.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Algo/StableSort.h"
 #include "JsonObjectConverter.h"
@@ -237,6 +238,20 @@ int32 EvsDialogue::CountStoryFlags(const TArray<FName>& Flags)
 	return Count;
 }
 
+bool EvsDialogue::ValidateTalkerPeople(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)
+{
+	const int32 Before = OutErrors.Num();
+	for (const FEvsTalkerDef& Talker : Talkers)
+	{
+		const FEvsPersonDef* Person = People.FindByPredicate([&Talker](const FEvsPersonDef& P) { return P.PersonId == Talker.Person; });
+		if (Talker.Person != 0 && (!Person || Person->Protagonist || Person->InitiallyJoined))
+		{
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の person %d は、people.json の、主人公でも始めから仲間でもない人にしてください"), *Talker.Id.ToString(), Talker.Person));
+		}
+	}
+	return OutErrors.Num() == Before;
+}
+
 bool EvsDialogue::ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<FString>& OutErrors)
 {
 	const int32 Before = OutErrors.Num();
@@ -254,14 +269,18 @@ bool EvsDialogue::ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<F
 		{
 			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の名前（話者）が空"), *Id));
 		}
-		static const TSet<FName> Looks = { TEXT("pin"), TEXT("well"), TEXT("gate"), TEXT("light"), TEXT("stairs"), TEXT("stars"), TEXT("wellclear"), TEXT("ferryboat"), TEXT("ferryboatfloat"), TEXT("brazier"), TEXT("brazierlit"), TEXT("spot") };
+		static const TSet<FName> Looks = { TEXT("pin"), TEXT("well"), TEXT("gate"), TEXT("light"), TEXT("stairs"), TEXT("stars"), TEXT("wellclear"), TEXT("ferryboat"), TEXT("ferryboatfloat"), TEXT("brazier"), TEXT("brazierlit"), TEXT("spot"), TEXT("slab"), TEXT("ship"), TEXT("bell"), TEXT("starstone") };
 		if (!Talker.Look.IsNone() && !Looks.Contains(Talker.Look))
 		{
-			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の見た目（look）「%s」は、空か pin・well・wellclear・ferryboat・ferryboatfloat・brazier・brazierlit・gate・light・stairs・stars・spot にしてください"), *Id, *Talker.Look.ToString()));
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の見た目（look）「%s」は、空か pin・well・wellclear・ferryboat・ferryboatfloat・brazier・brazierlit・gate・light・stairs・stars・spot・slab・ship・bell・starstone にしてください"), *Id, *Talker.Look.ToString()));
 		}
-		if (!Talker.Dungeon.IsEmpty() && (!Talker.Town.IsEmpty() || (Talker.Spot != TEXT("entrance") && Talker.Spot != TEXT("mid") && Talker.Spot != TEXT("far"))))
+		if (!Talker.Dungeon.IsEmpty() && (!Talker.Town.IsEmpty() || (Talker.Spot != TEXT("entrance") && Talker.Spot != TEXT("mid") && Talker.Spot != TEXT("far") && Talker.Spot != TEXT("exit"))))
 		{
-			OutErrors.Add(FString::Printf(TEXT("話せる人 %s はダンジョンの中に立つので、town を書かず、spot を entrance・mid・far のどれかにしてください"), *Id));
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s はダンジョンの中に立つので、town を書かず、spot を entrance・mid・far・exit のどれかにしてください"), *Id));
+		}
+		if (!Talker.Place.IsNone() && (Talker.Place != EvsYuriaIsland::TemplePlace() || !Talker.Town.IsEmpty() || !Talker.Dungeon.IsEmpty() || !Talker.NearService.IsNone()))
+		{
+			OutErrors.Add(FString::Printf(TEXT("話せる人 %s の place は yuria_temple だけです。town・dungeon・nearService とは一緒に書かないでください"), *Id));
 		}
 	}
 	return OutErrors.Num() == Before;

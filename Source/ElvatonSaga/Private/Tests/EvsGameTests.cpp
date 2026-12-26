@@ -1,6 +1,7 @@
 #include "Misc/AutomationTest.h"
 #include "HAL/PlatformFileManager.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -705,7 +706,7 @@ bool FEvsGameMinimalLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -1098,7 +1099,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsGameFlowFadeTest, "Evs.Game.Flow.Fade", Evs
 bool FEvsGameFlowFadeTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
-	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -1202,7 +1203,7 @@ bool FEvsGameScreenFlowHoldTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -1491,7 +1492,7 @@ bool FEvsGameEquipmentLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -1735,7 +1736,7 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -1867,7 +1868,6 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 		// その「はじめから」は、状態をすべて最初に戻す（DEC-179）。
 		UEvsPartySubsystem* Party = GameInstance->GetSubsystem<UEvsPartySubsystem>();
 		UEvsProgressSubsystem* Progress = GameInstance->GetSubsystem<UEvsProgressSubsystem>();
-		const int32 InitialRoster = Party->GetRoster().Members.Num();
 		Inventory->AddGold(777);
 		Inventory->AddItem(TEXT("potion"), 3);
 		Progress->SetFlag(TEXT("test.flag"));
@@ -1879,9 +1879,10 @@ bool FEvsGameBattleCommandLoopTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("はじめからで遊ぶ画面へ戻り、ゲームオーバーが解ける"), Flow->StartNewGame() && !Flow->IsGameOver() && Flow->GetState().Screen == EEvsScreen::Playing);
 		TestTrue(TEXT("はじめからで所持金と持ち物が最初に戻る"), Inventory->GetState().Gold == 0 && Inventory->GetCount(TEXT("potion")) == 0);
 		TestTrue(TEXT("進行の印と日付が最初に戻る"), !Progress->HasFlag(TEXT("test.flag")) && Progress->DayIndex == 0);
-		TestEqual(TEXT("名簿が最初に戻る（雇った傭兵はいない）"), Party->GetRoster().Members.Num(), InitialRoster);
+		TestEqual(TEXT("名簿が最初の主人公 1 人に戻る（雇った傭兵はいない）"), Party->GetRoster().Members.Num(), 1);
 		TestEqual(TEXT("号令が追従に戻る"), Units->GetPartyOrder(), EEvsPartyOrder::Follow);
-		TestTrue(TEXT("仲間がワールドへ出し直される"), Party->GetRoster().Members.ContainsByPredicate([GameMode](const FEvsPartyMember& M) { return !M.Protagonist && GameMode->FindCompanionUnitId(M.PersonId) != 0; }));
+		EvsTestParty::JoinPair(GameMode->GetWorld());
+		TestTrue(TEXT("あとから加わる仲間が、ワールドへ出る"), Party->GetRoster().Members.ContainsByPredicate([GameMode](const FEvsPartyMember& M) { return !M.Protagonist && GameMode->FindCompanionUnitId(M.PersonId) != 0; }));
 		// 主人公がレベルアップしたら、戦いの能力（最大体力・攻撃）がすぐ上がる。
 		// 以前は、傭兵の階級が上がったときしか能力を更新せず、主人公は装備を替えるまで強くならなかった（2026-12-03 に見つけた不具合）。
 		{
@@ -1931,7 +1932,7 @@ bool FEvsGameServicesLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -2127,7 +2128,7 @@ bool FEvsGameDialogueLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -2202,7 +2203,7 @@ bool FEvsGameQuestLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -2815,7 +2816,7 @@ bool FEvsGameBehaviorEditLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -2877,7 +2878,7 @@ bool FEvsGamePoisonSaveLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -2951,7 +2952,7 @@ bool FEvsGameWorldTimeLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -2995,7 +2996,7 @@ bool FEvsGameLabelsTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

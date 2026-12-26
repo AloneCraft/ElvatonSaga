@@ -3,6 +3,7 @@
 // 確かめるのは外から見える結果だけ：人物が選んだ行動・下がる人の一覧・お知らせの文。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsBehavior.h"
@@ -65,7 +66,7 @@ bool FEvsMercenaryAcceptanceWorldTest::RunTest(const FString& Parameters)
 	using EvsTestTiming::FrameSec;
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

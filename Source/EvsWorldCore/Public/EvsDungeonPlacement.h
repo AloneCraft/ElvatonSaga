@@ -117,7 +117,8 @@ namespace EvsDungeonPlacement
 	EVSWORLDCORE_API bool BackEntranceCell(const FEvsWorldDungeon& Dungeon, const TArray<FIntPoint>& LavaCells, const TArray<FIntPoint>& LakeCells, FIntVector& OutCell);
 
 	// 物語の人を立たせる点（世界の m。DEC-324）。"entrance" は入口のマスの中心、"far" は入口からいちばん遠い部屋の中心、
-	// "mid" は入口からの距離がいちばん遠い部屋の半分にいちばん近い部屋の中心（同じなら番号の小さい方）。知らない名前・部屋が無ければ false。
+	// "mid" は入口からの距離がいちばん遠い部屋の半分にいちばん近い部屋の中心（同じなら番号の小さい方）、
+	// "exit" は出口のマスの中心（DEC-485）。知らない名前・部屋が無ければ false。
 	EVSWORLDCORE_API bool TalkerSpot(const FEvsDungeonLayout& Layout, const FString& Spot, FVector2D& OutM);
 
 	// 表の順に、並び（Key → WFC で作った並び。OriginM はどこでもよい）を置き、中身を決める。並びの無い案は飛ばす。

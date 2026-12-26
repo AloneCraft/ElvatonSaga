@@ -5,6 +5,7 @@
 #include "Misc/AutomationTest.h"
 #include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsBattleSubsystem.h"
@@ -38,7 +39,7 @@ namespace
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);

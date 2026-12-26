@@ -331,16 +331,28 @@ TArray<FEvsServiceDef> EvsShip::Destinations(const TArray<FEvsServiceDef>& Servi
 	{
 		return Out;
 	}
-	TSet<FName> Seen = { From->Town };
+	auto KeyOf = [](const FEvsServiceDef& S) { return S.Town.IsNone() ? S.Id : S.Town; };
+	TSet<FName> Seen = { KeyOf(*From) };
 	for (const FEvsServiceDef& Service : Services)
 	{
-		if (Service.Kind == EEvsServiceKind::Pier && !Seen.Contains(Service.Town))
+		if (Service.Kind == EEvsServiceKind::Pier && !Seen.Contains(KeyOf(Service)))
 		{
-			Seen.Add(Service.Town);
+			Seen.Add(KeyOf(Service));
 			Out.Add(Service);
 		}
 	}
 	return Out;
+}
+
+TArray<FEvsServiceDef> EvsShip::Destinations(const TArray<FEvsServiceDef>& Services, FName FromPier, TFunctionRef<bool(FName Flag)> HasFlag)
+{
+	return Destinations(Services, FromPier).FilterByPredicate([&HasFlag](const FEvsServiceDef& S) { return S.Pier.Flag.IsNone() || HasFlag(S.Pier.Flag); });
+}
+
+FString EvsShip::ChoiceHeader(bool bSeaFogged)
+{
+	const FString Header = TEXT("せいなるふね\nどの町へ いきますか？");
+	return bSeaFogged ? Header + TEXT("\n沖は　きりで　でられない") : Header;
 }
 
 bool EvsServices::ValidateStock(const TArray<FEvsServiceDef>& Services, const TArray<FEvsItemDef>& Items, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors)

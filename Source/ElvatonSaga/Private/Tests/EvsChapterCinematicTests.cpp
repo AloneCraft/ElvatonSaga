@@ -2,6 +2,7 @@
 // 映像は、保存しない一時のシーケンスを使う。本物の映像の絵は、画面で手で確かめる。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
@@ -40,7 +41,7 @@ namespace EvsChapterFilm
 		bool Open(FAutomationTestBase& Test, bool bTown = false)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) || (bTown && !PlaceTown(Test))
-				|| !Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				|| !Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Close(Test);
 				return false;

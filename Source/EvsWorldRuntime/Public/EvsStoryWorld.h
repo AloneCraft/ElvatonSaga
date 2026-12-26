@@ -30,4 +30,14 @@ namespace EvsStoryWorld
 	// 塞ぐ山を崩す／戻す（DEC-406〜408）。SemanticId「<山のID>/mountain_before」の物は崩れたら隠して当たりを切り、「<山のID>/mountain_after」の物は逆にする（同じ印の物は全部）。
 	// 地面の問い合わせに登録された山でなければ何もせず false。部品が無くても、地面は切り替えて true。
 	EVSWORLDRUNTIME_API bool SetMountainBroken(UWorld* World, const FString& Id, bool bBroken);
+
+	// 仮の岩山（DEC-472）。「<山ID>/mountain_before」の部品がレベルに無い間だけ、ゲームの中で同じ SemanticId の物を出す（レベルには保存しない）。
+	// 入れ替えは SetMountainBroken がそのまま行う。
+	inline const FName MountainStandInKind(TEXT("MountainStandIn"));
+	// 出してある仮の岩山を全部消す。
+	EVSWORLDRUNTIME_API void ClearMountainStandIns(UWorld* World);
+	// 崩れる前の部品（仮の岩山も含む）があるか。
+	EVSWORLDRUNTIME_API bool HasMountainPart(UWorld* World, const FString& MountainId);
+	// 三角形の並び（世界の cm。3 点で 1 枚）で仮の岩山を出す。もう部品があるか、形が空なら、何もせず false。
+	EVSWORLDRUNTIME_API bool AddMountainStandIn(UWorld* World, const FString& MountainId, const TArray<FVector>& CornersCm);
 }

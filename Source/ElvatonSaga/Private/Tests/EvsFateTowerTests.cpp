@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Dom/JsonObject.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -233,7 +234,7 @@ bool FEvsFatStepsTest::RunTest(const FString& Parameters)
 			Galleria.RadiusM = 40.0;
 			Info->Towns = { Loran, Galleria };
 			Info->StartTownId = Loran.TownId;
-			const AEvsGameMode* GameMode = Wrapper.BeginPlayInTestWorld() ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+			const AEvsGameMode* GameMode = EvsTestParty::BeginPlayWithPair(Wrapper) ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
 			if (TestNotNull(TEXT("進行役"), GameMode))
 			{
 				TestEqual(TEXT("手順 1 の間、占い師はローランと言う"), GameMode->GetFortunePlaceTownName(*Five, 0), FString(TEXT("ローラン")));
@@ -442,7 +443,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsFatSteelTest, "Evs.Game.FateTower.Steel", F
 bool FEvsFatSteelTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
-	if (!TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

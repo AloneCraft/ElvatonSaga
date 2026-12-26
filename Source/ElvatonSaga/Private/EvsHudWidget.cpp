@@ -1398,7 +1398,7 @@ SEvsHudWidget::EChoiceBox SEvsHudWidget::BuildChoiceModel(FString& OutHeader, TA
 		const FName GuildId = State.GuildId;
 		if (State.GuildPane == EEvsGuildPane::ShipPort)
 		{
-			OutHeader = TEXT("せいなるふね\nどの町へ いきますか？");
+			OutHeader = EvsShip::ChoiceHeader(!GameMode || GameMode->IsSeaFogged());
 			OutRows = GameMode ? GameMode->DescribeShipDestinations() : TArray<FString>();
 			OutSelected = State.GuildCursor;
 			return EChoiceBox::Main;

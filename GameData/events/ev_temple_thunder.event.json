@@ -7,6 +7,12 @@
   "do": [
     {
       "choose": [
+        { "when": "item:key_jumon_no_sho", "do": [
+          { "say": "b1", "text": "水の底からでも、神殿を呼びもどす書か。いらぬ日が続けばよいが。ここで、あずかろう。" },
+          { "say": "b2", "text": "じゅもんのしょを　預けた。" },
+          { "removeitem": "key_jumon_no_sho" },
+          { "flag": "story.sara_book" }
+        ] },
         { "when": "story.temple_scroll_thunder", "do": [
           { "say": "d1", "text": "グラの 導きが あらんことを。" }
         ] },

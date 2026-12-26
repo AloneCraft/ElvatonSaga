@@ -2,6 +2,7 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Dfl の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "HAL/FileManager.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
@@ -66,7 +67,7 @@ namespace
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);
@@ -498,7 +499,7 @@ namespace
 			EvsDungeon::PlaceEntranceAt(Dungeon.Layout, FVector2D(-300.0, 300.0));
 			L = Dungeon.Layout;
 			Info->Dungeons.Add(Dungeon);
-			if (!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+			if (!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);

@@ -4,6 +4,7 @@
 // 確かめないもの：画面での見え方（記号の字形・形の見分けやすさ・点滅が目に優しいか）は手での確認。Delete キーの押下は手での確認。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "HAL/FileManager.h"
@@ -36,7 +37,7 @@ namespace EvsSettingsA11yAcc
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);

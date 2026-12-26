@@ -1,6 +1,7 @@
 #include "EvsWorldDoc.h"
 #include "EvsWorldGen.h"
 #include "EvsDungeonGimmick.h"
+#include "EvsDungeonPlacement.h"
 #include "EvsCoreLog.h"
 #include "JsonObjectConverter.h"
 #include "Dom/JsonObject.h"
@@ -73,6 +74,22 @@ namespace
 		{
 			Object->RemoveField(TEXT("trail"));
 		}
+		bool bToPointValue = false;
+		if (Object->TryGetBoolField(TEXT("hasToPoint"), bToPointValue) && !bToPointValue)
+		{
+			Object->RemoveField(TEXT("hasToPoint"));
+			Object->RemoveField(TEXT("toPoint"));
+		}
+		const TSharedPtr<FJsonObject>* NoiseOrigin = nullptr;
+		if (Object->TryGetObjectField(TEXT("noiseOriginM"), NoiseOrigin) && (*NoiseOrigin)->GetNumberField(TEXT("x")) == 0.0 && (*NoiseOrigin)->GetNumberField(TEXT("y")) == 0.0)
+		{
+			Object->RemoveField(TEXT("noiseOriginM"));
+		}
+		FString OpenFlagValue;
+		if (Object->TryGetStringField(TEXT("openFlag"), OpenFlagValue) && OpenFlagValue.IsEmpty())
+		{
+			Object->RemoveField(TEXT("openFlag"));	// 宝箱の開く印（DEC-485）
+		}
 		double TerracesValue = 0.0;
 		if (Object->TryGetNumberField(TEXT("terraces"), TerracesValue) && TerracesValue == 0.0)
 		{
@@ -98,12 +115,13 @@ namespace
 		{
 			Object->RemoveField(TEXT("landslides"));
 		}
-		for (const TCHAR* FloorKey : { TEXT("upperFloors"), TEXT("stairs") })	// 1 階だけのダンジョン（DEC-377）
+		// 1 階だけのダンジョン（DEC-377）と、峠・川の浅瀬（DEC-468）
+		for (const TCHAR* Key : { TEXT("upperFloors"), TEXT("stairs"), TEXT("passes"), TEXT("fords") })
 		{
-			const TArray<TSharedPtr<FJsonValue>>* Floors = nullptr;
-			if (Object->TryGetArrayField(FloorKey, Floors) && Floors->Num() == 0)
+			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+			if (Object->TryGetArrayField(Key, Items) && Items->Num() == 0)
 			{
-				Object->RemoveField(FloorKey);
+				Object->RemoveField(Key);
 			}
 		}
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Field : Object->Values)
@@ -236,6 +254,7 @@ FEvsMaskTerrainSettings FEvsWorldDoc::MakeMaskTerrainSettings() const
 	Settings.Seed = World.Seed;
 	Settings.SeaLevelM = Terrain.SeaLevelM;
 	Settings.PlainHeightM = World.PlainBaseHeightM;
+	Settings.NoiseOriginM = Terrain.NoiseOriginM;
 	return Settings;
 }
 
@@ -246,10 +265,12 @@ FEvsTerrainSampler FEvsWorldDoc::MakeTerrainSampler() const
 		const FEvsMaskTerrainPtr MaskTerrain = EvsMapImport::MakeMaskTerrain(*TerrainMaskData, static_cast<double>(World.SizeM), MakeMaskTerrainSettings());
 		FEvsTerrainSampler Sampler(MakeTerrainSettings(), Sketch.Mountains, MaskTerrain);
 		Sampler.SetLandslides(Sketch.Landslides);
+		Sampler.SetPasses(Sketch.Passes);
 		return Sampler;
 	}
 	FEvsTerrainSampler Sampler(MakeTerrainSettings(), Sketch.Mountains);
 	Sampler.SetLandslides(Sketch.Landslides);
+	Sampler.SetPasses(Sketch.Passes);
 	return Sampler;
 }
 
@@ -306,6 +327,21 @@ FVector2D EvsWorldDocOps::WorldToTown(const FEvsTownDef& Town, const FVector2D& 
 	const double DX = WorldPos.X - Town.Center.X;
 	const double DY = WorldPos.Y - Town.Center.Y;
 	return FVector2D(DX * C + DY * S, -DX * S + DY * C);
+}
+
+bool EvsWorldDocOps::ConnectionEndM(const FEvsWorldDoc& Doc, const FEvsConnectionDef& Connection, FVector2D& OutEndM)
+{
+	if (Connection.HasToPoint)
+	{
+		OutEndM = Connection.ToPoint;
+		return true;
+	}
+	if (const FEvsTownDef* To = Doc.FindTown(Connection.ToTown))
+	{
+		OutEndM = To->Center;
+		return true;
+	}
+	return false;
 }
 
 FVector EvsWorldDocOps::BuildingSizeM(EEvsBuildingType Type)
@@ -389,6 +425,8 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	}
 	const double Half = Doc.World.SizeM * 0.5;
 	CheckNumber(Doc.Terrain.SeaLevelM, TEXT("terrain"), TEXT("seaLevelM"));
+	CheckNumber(Doc.Terrain.NoiseOriginM.X, TEXT("terrain"), TEXT("noiseOriginM.x"));
+	CheckNumber(Doc.Terrain.NoiseOriginM.Y, TEXT("terrain"), TEXT("noiseOriginM.y"));
 	if (!Doc.Terrain.TerrainMask.IsEmpty())
 	{
 		// 世界のフォルダの中のファイル名だけを許す（フォルダの外を指さない）。
@@ -434,6 +472,20 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 			CheckRange(P.Y, -Half, Half, B.Id, TEXT("points.y"));
 		}
 	}
+	for (const FEvsPassDef& P : Doc.Sketch.Passes)
+	{
+		CheckId(P.Id, TEXT("峠"));
+		CheckRange(P.WidthM, 4.0, 30.0, P.Id, TEXT("widthM"));
+		if (P.Points.Num() < 2 || P.Points.Num() > 32)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の points は 2〜32 点です: %d"), *P.Id, P.Points.Num()));
+		}
+		for (const FVector2D& Point : P.Points)
+		{
+			CheckRange(Point.X, -Half, Half, P.Id, TEXT("points.x"));
+			CheckRange(Point.Y, -Half, Half, P.Id, TEXT("points.y"));
+		}
+	}
 	for (const FEvsForestDef& F : Doc.Sketch.Forests)
 	{
 		CheckId(F.Id, TEXT("森"));
@@ -456,6 +508,17 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			CheckNumber(P.X, R.Id, TEXT("points.x"));
 			CheckNumber(P.Y, R.Id, TEXT("points.y"));
+		}
+		if (R.Dry && R.Fords.Num() > 0)
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の fords は、水のある川にだけ書けます（干上がった川は、どこでも歩けます）"), *R.Id));
+		}
+		for (const FEvsFordDef& Ford : R.Fords)
+		{
+			CheckRange(Ford.At.X, -Half, Half, R.Id, TEXT("fords.at.x"));
+			CheckRange(Ford.At.Y, -Half, Half, R.Id, TEXT("fords.at.y"));
+			CheckRange(Ford.LengthM, 6.0, 60.0, R.Id, TEXT("fords.lengthM"));
+			CheckRange(Ford.WaterDepthM, 0.05, 0.4, R.Id, TEXT("fords.waterDepthM"));
 		}
 	}
 
@@ -552,7 +615,26 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 	{
 		CheckId(Connection.Id, TEXT("街道の接続"));
 		ConnectionIds.Add(Connection.Id);
-		if (!TownIds.Contains(Connection.FromTown) || !TownIds.Contains(Connection.ToTown))
+		if (Connection.HasToPoint)
+		{
+			// 片方の端が点の道（DEC-465）。町の円の中で終わる道は、門から外へ出られない。
+			if (!Connection.ToTown.IsEmpty())
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s は点で終わる道（hasToPoint）なので、toTown は空にします: %s"), *Connection.Id, *Connection.ToTown));
+			}
+			const FEvsTownDef* From = Doc.FindTown(Connection.FromTown);
+			if (!From)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の端の町が存在しません: %s"), *Connection.Id, *Connection.FromTown));
+			}
+			CheckRange(Connection.ToPoint.X, -Half, Half, Connection.Id, TEXT("toPoint.x"));
+			CheckRange(Connection.ToPoint.Y, -Half, Half, Connection.Id, TEXT("toPoint.y"));
+			if (From && FVector2D::Distance(From->Center, Connection.ToPoint) <= From->RadiusM)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の toPoint が、出発の町 %s の円の中にあります"), *Connection.Id, *Connection.FromTown));
+			}
+		}
+		else if (!TownIds.Contains(Connection.FromTown) || !TownIds.Contains(Connection.ToTown))
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の端の町が存在しません: %s → %s"), *Connection.Id, *Connection.FromTown, *Connection.ToTown));
 		}
@@ -560,7 +642,9 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の両端が同じ町です"), *Connection.Id));
 		}
-		const FString Pair = Connection.FromTown < Connection.ToTown
+		const FString Pair = Connection.HasToPoint
+			? FString::Printf(TEXT("%s|%.3f,%.3f"), *Connection.FromTown, Connection.ToPoint.X, Connection.ToPoint.Y)
+			: Connection.FromTown < Connection.ToTown
 			? Connection.FromTown + TEXT("|") + Connection.ToTown
 			: Connection.ToTown + TEXT("|") + Connection.FromTown;
 		bool bAlready = false;
@@ -744,13 +828,22 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の出口の先が世界の範囲の外です"), *Dungeon.Id));
 		}
-		if (Dungeon.bEnterFromExit && !Dungeon.bHasExitTo)
+		if (Dungeon.bEnterFromExit)
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s は出口の先が無いので、出口の先の口からは入れません"), *Dungeon.Id));
-		}
-		else if (Dungeon.bEnterFromExit && EvsDungeon::ContainsM(Dungeon.Layout, FVector2D(Dungeon.ExitToX, Dungeon.ExitToY)))
-		{
-			OutErrors.Add(FString::Printf(TEXT("%s の出口の先の口が、自分の並びの中にあります"), *Dungeon.Id));
+			// 両口（DEC-465）：外の口は並びの外にあり、中へ入ったときに立つマスが出口の隣にある。
+			FIntVector BackCell;
+			if (!Dungeon.bHasExitTo)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s は出口の先が無いので、出口の先の口からは入れません"), *Dungeon.Id));
+			}
+			else if (EvsDungeon::ContainsM(Dungeon.Layout, FVector2D(Dungeon.ExitToX, Dungeon.ExitToY)))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の出口の先の口が、自分の並びの中にあります"), *Dungeon.Id));
+			}
+			if (!EvsDungeonPlacement::BackEntranceCell(Dungeon, {}, {}, BackCell))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s の出口の先の口から入ったときに立つマスが、出口の隣にありません（壁か仕掛けでふさがっています）"), *Dungeon.Id));
+			}
 		}
 		for (const FEvsWorldChest& Chest : Dungeon.Chests) { AllChests.Add(&Chest); }
 		for (const FEvsWorldEnemyGroup& Group : Dungeon.EnemyGroups)
@@ -775,6 +868,10 @@ bool EvsWorldDocOps::Validate(const FEvsWorldDoc& Doc, TArray<FString>& OutError
 		if (Chest.Items.Num() == 0)
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s の items が空です（1 行以上）"), *Chest.Id));
+		}
+		if (!Chest.OpenFlag.IsEmpty() && !Chest.OpenFlag.StartsWith(TEXT("story.")))
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s の openFlag は story. で始めます: %s"), *Chest.Id, *Chest.OpenFlag));
 		}
 		for (const FEvsWorldChestItem& Line : Chest.Items)
 		{

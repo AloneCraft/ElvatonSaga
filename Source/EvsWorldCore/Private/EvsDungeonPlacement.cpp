@@ -635,9 +635,9 @@ bool EvsDungeonPlacement::BackEntranceCell(const FEvsWorldDungeon& Dungeon, cons
 
 bool EvsDungeonPlacement::TalkerSpot(const FEvsDungeonLayout& Layout, const FString& Spot, FVector2D& OutM)
 {
-	if (Spot == TEXT("entrance"))
+	if (Spot == TEXT("entrance") || Spot == TEXT("exit"))
 	{
-		const TArray<FIntPoint> Cells = EvsDungeon::FindCells(Layout, EvsDungeon::Entrance);
+		const TArray<FIntPoint> Cells = EvsDungeon::FindCells(Layout, Spot == TEXT("exit") ? EvsDungeon::Exit : EvsDungeon::Entrance);
 		if (Cells.Num() == 0)
 		{
 			return false;

@@ -1,6 +1,7 @@
 // 章の敵を、章の町とは別の町や、ダンジョンの中に出す試験（DEC-401）。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsChapters.h"
@@ -94,7 +95,7 @@ namespace EvsFoePlace
 					Info->StartTownId = TEXT("FP-TOWN-A");
 					const FEvsWorldDungeon Dungeon = Cave();
 					Info->Dungeons.Add(Dungeon);
-					const bool bBegun = Wrapper.BeginPlayInTestWorld();
+					const bool bBegun = EvsTestParty::BeginPlayWithPair(Wrapper);
 					GameMode = World->GetAuthGameMode<AEvsGameMode>();
 					Units = World->GetSubsystem<UEvsUnitSubsystem>();
 					Progress = Instance->GetSubsystem<UEvsProgressSubsystem>();

@@ -33,6 +33,14 @@ void AEvsGameMode::PublishDungeonLayouts()
 	}
 }
 
+namespace
+{
+	FString IceBridgeKey(const FString& DungeonId, const FString& GimmickId)
+	{
+		return DungeonId + TEXT(":") + GimmickId;
+	}
+}
+
 void AEvsGameMode::SpawnDungeons()
 {
 	UWorld* World = GetWorld();
@@ -113,6 +121,21 @@ void AEvsGameMode::SpawnDungeons()
 			Actor->SetRockCells(RockCells);
 			Actor->SetSpecialCells(LavaCells, LakeCells);
 			Actor->SetSecretCells(SyncSecretDoors(Dungeon));
+			TArray<FIntPoint> ChasmCells;
+			for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
+			{
+				if (!EvsIceBridge::IsBridge(G)) { continue; }
+				// 氷の橋（DEC-484）：渡る道の向きは、両隣が歩けるほう。
+				ChasmCells.Add(FIntPoint(G.Col, G.Row));
+				const auto Open = [&Dungeon, &G](int32 Dx, int32 Dy) { return EvsDungeon::IsWalkable(EvsDungeon::CellAt(Dungeon.Layout, G.Col + Dx, G.Row + Dy)); };
+				const FIntPoint Along = Open(0, -1) && Open(0, 1) ? FIntPoint(0, 1) : FIntPoint(1, 0);
+				if (AEvsIceBridge* Bridge = World->SpawnActor<AEvsIceBridge>(FVector::ZeroVector, FRotator::ZeroRotator))
+				{
+					Bridge->Setup(EvsDungeon::CellCenterM(Dungeon.Layout, FIntPoint(G.Col, G.Row)) * 100.0, EvsIceBridge::WorldDir(Along), Dungeon.Layout.CellM * 100.0, GroundZ);
+					IceBridges.Add(IceBridgeKey(Dungeon.Id, G.Id), Bridge);
+				}
+			}
+			Actor->SetChasmCells(ChasmCells);
 			Actor->Build(PlayLayout, GroundZ);
 			GimmickActorIndex.Add(Dungeon.Id, DungeonActors.Num());
 			DungeonActors.Add(Actor);
@@ -390,6 +413,190 @@ bool AEvsGameMode::TryOpenSecret(const FString& DungeonId, const FString& Gimmic
 	return true;
 }
 
+AEvsIceBridge* AEvsGameMode::GetIceBridge(const FString& DungeonId, const FString& GimmickId) const
+{
+	return IceBridges.FindRef(IceBridgeKey(DungeonId, GimmickId));
+}
+
+EvsIceBridge::EEvent AEvsGameMode::UpdateIceBridge(const FEvsWorldDungeon& Dungeon, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell)
+{
+	using namespace EvsIceBridge;
+	const FString Key = IceBridgeKey(Dungeon.Id, Bridge.Id);
+	FState& State = IceBridgeStates.FindOrAdd(Key);
+	UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	if (!Inventory)
+	{
+		return EEvent::None;
+	}
+	if (State.Phase == EPhase::Broken)
+	{
+		// 戦っている間と話している間は、組み始めない（場面の窓が出せない）。
+		const UEvsBattleSubsystem* Battle = GetWorld()->GetSubsystem<UEvsBattleSubsystem>();
+		if (Dialogue.IsOpen() || EventRunner.IsRunning() || (Battle && Battle->IsInBattle()))
+		{
+			return EEvent::None;
+		}
+	}
+	const FName Item(*Bridge.Item);
+	const FIntPoint Dir = State.Dir;	// 崩れると消えるので、先に覚える
+	const EEvent Event = Step(State, Bridge, HeroCell, Inventory->GetCount(Item), GetWorld()->GetTimeSeconds());
+	AEvsIceBridge* Actor = GetIceBridge(Dungeon.Id, Bridge.Id);
+	switch (Event)
+	{
+	case EEvent::NeedItem:
+		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		{
+			Notice->Post(TEXT("深い谷だ。橋は 折れていて 渡れない"));	// 【仮】
+		}
+		break;
+	case EEvent::UseItem:
+	{
+		FEvsInventoryState Items = Inventory->GetState();
+		EvsInventory::Remove(Items, Item, 1);
+		Inventory->SetState(Items);
+		if (Actor) { Actor->BeginBuild(WorldDir(State.Dir)); }
+		ShowIceBridgeScene();
+		break;
+	}
+	case EEvent::Opened:
+		OpenGimmicks.FindOrAdd(Dungeon.Id).Add(Bridge.Id);	// 進行の印には残さない
+		if (Actor) { Actor->FinishBuild(); }
+		break;
+	case EEvent::Collapsed:
+		OpenGimmicks.FindOrAdd(Dungeon.Id).Remove(Bridge.Id);
+		if (Actor) { Actor->Break(true); }
+		PullUnitsOffIceBridge(Dungeon, Bridge, HeroCell, Dir);
+		if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
+		{
+			Notice->Post(TEXT("後ろで 氷の橋が くずれて とけた"));	// 【仮】
+		}
+		break;
+	default:
+		break;
+	}
+	return Event;
+}
+
+bool AEvsGameMode::CloseIceBridges(const FEvsWorldDungeon& Dungeon)
+{
+	TSet<FString>& Open = OpenGimmicks.FindOrAdd(Dungeon.Id);
+	bool bAny = false;
+	bool bChanged = false;
+	for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
+	{
+		if (!EvsIceBridge::IsBridge(G)) { continue; }
+		bAny = true;
+		EvsIceBridge::FState& State = IceBridgeStates.FindOrAdd(IceBridgeKey(Dungeon.Id, G.Id));
+		if (State.Phase != EvsIceBridge::EPhase::Broken)
+		{
+			if (AEvsIceBridge* Actor = GetIceBridge(Dungeon.Id, G.Id)) { Actor->Break(false); }
+		}
+		State = EvsIceBridge::FState();
+		bChanged |= Open.Remove(G.Id) > 0;
+	}
+	const UEvsInventorySubsystem* Inventory = GetGameSubsystem<UEvsInventorySubsystem>(this);
+	const FName Item(EvsIceBridge::ItemId);
+	if (bAny && Inventory && EvsIceBridge::ItemGoesBack(Dungeon.Layout, Dungeon.Gimmicks, Open, Inventory->GetCount(Item)))
+	{
+		for (AEvsChest* Chest : Chests)
+		{
+			if (Chest && Dungeon.Chests.ContainsByPredicate([Chest](const FEvsWorldChest& C) { return FName(*C.Id) == Chest->GetChestId(); }) && Chest->PutBack(Item))
+			{
+				UE_LOG(LogEvsGame, Display, TEXT("ダンジョン %s：使ったアイスドールを、箱 %s へ戻しました"), *Dungeon.Id, *Chest->GetChestId().ToString());
+				break;
+			}
+		}
+	}
+	return bChanged;
+}
+
+void AEvsGameMode::PullUnitsOffIceBridge(const FEvsWorldDungeon& Dungeon, const FEvsWorldGimmick& Bridge, const FIntPoint& HeroCell, const FIntPoint& Dir)
+{
+	UEvsUnitSubsystem* Units = GetWorld()->GetSubsystem<UEvsUnitSubsystem>();
+	const TArray<FIntPoint> Entrances = EvsDungeon::FindCells(Dungeon.Layout, EvsDungeon::Entrance);
+	if (!Units || Entrances.Num() == 0)
+	{
+		return;
+	}
+	const UEvsGroundSubsystem* Ground = GetWorld()->GetSubsystem<UEvsGroundSubsystem>();
+	const FVector Leader = Units->GetLeaderLocation();
+	const auto OnGround = [Ground, &Leader](const FVector2D& P) { return FVector(P.X, P.Y, Ground && Ground->HasTerrain() ? Ground->GetGroundZ(P.X, P.Y) : Leader.Z); };
+	const FEvsDungeonLayout Now = EvsDungeonGimmick::RuntimeLayout(Dungeon.Layout, Dungeon.Gimmicks, OpenGimmicks.FindOrAdd(Dungeon.Id), RockAt.Find(Dungeon.Id));
+	const TSet<FIntPoint> Reach = EvsDungeon::Reachable(Now, HeroCell);
+	// 仲間：主人公の所へ歩いて来られない人は、そばへ移す。
+	int32 Index = 0;
+	for (const TPair<int32, int32>& Pair : CompanionUnitByPerson)
+	{
+		const double Angle = 2.0 * UE_DOUBLE_PI * (Index++) / FMath::Max(CompanionUnitByPerson.Num(), 1);
+		FVector At;
+		if (!Units->GetUnitLocation(Pair.Value, At))
+		{
+			continue;
+		}
+		const FVector2D AtM(At.X * 0.01, At.Y * 0.01);
+		if (Reach.Contains(EvsDungeon::ContainsM(Dungeon.Layout, AtM) ? EvsDungeon::CellAtM(Dungeon.Layout, AtM) : Entrances[0]))
+		{
+			continue;
+		}
+		FVector2D Spot = FVector2D(Leader) + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * 150.0;
+		if (!Reach.Contains(EvsDungeon::CellAtM(Dungeon.Layout, Spot * 0.01)))
+		{
+			Spot = FVector2D(Leader);
+		}
+		Units->SetUnitLocation(Pair.Value, OnGround(Spot));
+	}
+	// 敵：崩れた橋のマスにいるものは、渡ってきた側へ戻す（谷の中に立たせない）。
+	const FIntPoint BridgeCell(Bridge.Col, Bridge.Row);
+	const FVector BridgeCm = OnGround(EvsDungeon::CellCenterM(Dungeon.Layout, BridgeCell) * 100.0);
+	const FVector BackCm = OnGround(EvsDungeon::CellCenterM(Dungeon.Layout, BridgeCell - Dir) * 100.0);
+	for (int32 Guard = 0; Guard < 32; ++Guard)
+	{
+		int32 UnitId = 0;
+		FVector Touch;
+		if (!Units->FindNearestUnit(BridgeCm, static_cast<float>(Dungeon.Layout.CellM * 50.0), EEvsTeam::Enemy, UnitId, Touch) || !Units->SetUnitLocation(UnitId, BackCm))
+		{
+			break;
+		}
+	}
+}
+
+void AEvsGameMode::ShowIceBridgeScene()
+{
+	// 小人たちが氷の橋を組む短い場面。台詞は【仮】。
+	const auto Line = [](const TCHAR* Who, const TCHAR* Text)
+	{
+		FEvsChapterLineDef Def;
+		Def.Who = Who;
+		Def.Text = Text;
+		return Def;
+	};
+	ShowScene({
+		Line(TEXT(""), TEXT("アイスドールが、手の中で小さくふるえた。氷の小人が一人、二人と飛び出し、谷のふちへ駆けていく。")),
+		Line(TEXT(""), TEXT("小人たちは、氷の板を次々にはめて、向こう岸まで橋を渡した。")),
+		Line(TEXT("hero"), TEXT("……すぐに溶けそうだ。急いで渡ろう。")),
+	}, nullptr);
+}
+
+void AEvsGameMode::ResetGimmicksForLoadedState()
+{
+	// 開いた扉は進行の印から、次の確認（UpdateDungeonGimmicks）で開き直す。氷の橋は印を持たないので、谷に戻る。
+	for (const FEvsWorldDungeon& Dungeon : LevelDungeons)
+	{
+		if (Dungeon.Gimmicks.Num() == 0) { continue; }
+		for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
+		{
+			if (AEvsIceBridge* Actor = GetIceBridge(Dungeon.Id, G.Id)) { Actor->Break(false); }
+			IceBridgeStates.Remove(IceBridgeKey(Dungeon.Id, G.Id));
+		}
+		TSet<FString>* Open = OpenGimmicks.Find(Dungeon.Id);
+		if (Open && Open->Num() > 0)
+		{
+			Open->Reset();
+			RebuildGimmickDungeon(Dungeon);
+		}
+	}
+}
+
 void AEvsGameMode::UpdateDungeonGimmicks()
 {
 	UWorld* World = GetWorld();
@@ -426,7 +633,7 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 		{
 			for (const FEvsWorldGimmick& G : Dungeon.Gimmicks)
 			{
-				if ((G.Kind == EvsDungeonGimmick::Door || G.Kind == EvsDungeonGimmick::Lock || G.Kind == EvsDungeonGimmick::Secret) && !Open.Contains(G.Id) && Progress->HasFlag(FlagOf(Dungeon, G.Id)))
+				if ((G.Kind == EvsDungeonGimmick::Door || G.Kind == EvsDungeonGimmick::Lock || G.Kind == EvsDungeonGimmick::Secret) && !EvsIceBridge::IsBridge(G) && !Open.Contains(G.Id) && Progress->HasFlag(FlagOf(Dungeon, G.Id)))
 				{
 					Open.Add(G.Id);	// 読み込んだ保存の、開いた扉
 					bChanged = true;
@@ -457,6 +664,7 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 				Rocks = Start;
 				bChanged = true;
 			}
+			bChanged |= CloseIceBridges(Dungeon);
 			if (PushHoldKey.StartsWith(Dungeon.Id)) { PushHoldKey.Reset(); PushHoldCount = 0; }
 			if (bChanged) { RebuildGimmickDungeon(Dungeon); }
 			continue;
@@ -474,6 +682,11 @@ void AEvsGameMode::UpdateDungeonGimmicks()
 			if (G.Kind == EvsDungeonGimmick::Switch && Cell == FIntPoint(G.Col, G.Row))
 			{
 				OpenDoor(G.Target);	// スイッチを踏んだ：つないだ扉が開く
+			}
+			else if (EvsIceBridge::IsBridge(G))
+			{
+				const EvsIceBridge::EEvent Event = UpdateIceBridge(Dungeon, G, Cell);
+				bChanged |= Event == EvsIceBridge::EEvent::Opened || Event == EvsIceBridge::EEvent::Collapsed;
 			}
 			else if (G.Kind == EvsDungeonGimmick::Lock && !Open.Contains(G.Id) && Inventory
 				&& FMath::Abs(Cell.X - G.Col) + FMath::Abs(Cell.Y - G.Row) == 1)
@@ -599,29 +812,19 @@ void AEvsGameMode::SpawnSpecialTerrain()
 	// 霧の壁：霧の海の線の上の、深い海の所だけに立てる（陸が世界の端まで来ている所には立てない）。
 	if (const FEvsFogSeaDef* Fog = EvsSpecialTerrain::FogSeaFor(Terrain, TerrainWorldId); Fog && Ground && Ground->HasTerrain())
 	{
-		const double Step = AEvsSpecialTerrainActor::FogSegmentM;
-		const double Half = Fog->InsideHalfM;
-		const int32 Count = FMath::CeilToInt32(Half * 2.0 / Step);
-		for (int32 Side = 0; Side < 4; ++Side)
+		for (const EvsSpecialTerrain::FFogWall& Wall : EvsSpecialTerrain::FogWalls(*Fog, AEvsSpecialTerrainActor::FogSegmentM, AEvsSpecialTerrainActor::FogLightEverySegments))
 		{
-			for (int32 I = 0; I < Count; ++I)
+			if (!Ground->IsDeepWaterAt(Wall.AtM.X * 100.0, Wall.AtM.Y * 100.0))
 			{
-				const double T = -Half + (I + 0.5) * Step;
-				// 0 北・1 南（東西に伸びる）・2 東・3 西（南北に伸びる）
-				const FVector2D At = Side == 0 ? FVector2D(Half, T) : Side == 1 ? FVector2D(-Half, T) : Side == 2 ? FVector2D(T, Half) : FVector2D(T, -Half);
-				if (Ground->IsDeepWaterAt(At.X * 100.0, At.Y * 100.0))
+				continue;
+			}
+			if (AEvsSpecialTerrainActor* A = GetActor())
+			{
+				const double SeaCm = GroundZ(Wall.AtM.X * 100.0, Wall.AtM.Y * 100.0);
+				A->AddFogSegment(Wall.AtM, Wall.OutDir.X == 0.0, AEvsSpecialTerrainActor::FogSegmentM, SeaCm);
+				if (Wall.bLight)	// 霧の奥の光：何区切りかごとに、霧の線の外の空に光の玉を置く。
 				{
-					if (AEvsSpecialTerrainActor* A = GetActor())
-					{
-						A->AddFogSegment(At, Side >= 2, Step, GroundZ(At.X * 100.0, At.Y * 100.0));
-						// 霧の奥の光：何区切りかごとに、霧の線の外の空に光の玉を置く。
-						if (I % AEvsSpecialTerrainActor::FogLightEverySegments == AEvsSpecialTerrainActor::FogLightEverySegments / 2)
-						{
-							const double Out = AEvsSpecialTerrainActor::FogLightOutsideM;
-							const FVector2D Beyond = At + (Side == 0 ? FVector2D(Out, 0.0) : Side == 1 ? FVector2D(-Out, 0.0) : Side == 2 ? FVector2D(0.0, Out) : FVector2D(0.0, -Out));
-							A->AddFogLight(Beyond, GroundZ(At.X * 100.0, At.Y * 100.0));
-						}
-					}
+					A->AddFogLight(Wall.AtM + Wall.OutDir * AEvsSpecialTerrainActor::FogLightOutsideM, SeaCm);
 				}
 			}
 		}
@@ -746,17 +949,23 @@ void AEvsGameMode::UpdateSpecialTerrain(float DeltaSeconds)
 		}
 		UE_LOG(LogEvsGame, Warning, TEXT("流砂 %s の運ばれる先の町 %s が、この世界にありません"), *Sand->Id.ToString(), *Sand->Town);
 	}
-	// 霧の海：世界の端の深い海は、霧で先へ進めない（押し戻す）。
+	// 霧の海：霧の線の外の深い海へは進めない（押し戻す）。物語で霧が晴れると、壁が消え、世界の端だけが残る（DEC-469）。
 	if (const FEvsFogSeaDef* Fog = EvsSpecialTerrain::FogSeaFor(Terrain, TerrainWorldId))
 	{
-		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
-		if (EvsSpecialTerrain::OutsideFogLine(*Fog, HeroM) && Ground && Ground->IsDeepWaterAt(Feet.X, Feet.Y))
+		const UEvsProgressSubsystem* Progress = GetGameSubsystem<UEvsProgressSubsystem>(this);
+		const bool bLifted = EvsSpecialTerrain::IsFogLifted(*Fog, [Progress](FName Flag) { return Progress && Progress->HasFlag(Flag); });
+		if (SpecialTerrainActor)
 		{
-			const FVector2D BackM = EvsSpecialTerrain::PushBackFromFog(*Fog, HeroM);
+			SpecialTerrainActor->SetFogVisible(!bLifted);	// 読み込みと「はじめから」でも、印のとおりに戻る
+		}
+		const UEvsGroundSubsystem* Ground = World->GetSubsystem<UEvsGroundSubsystem>();
+		if (EvsSpecialTerrain::OutsideFogLine(*Fog, HeroM, bLifted) && Ground && Ground->IsDeepWaterAt(Feet.X, Feet.Y))
+		{
+			const FVector2D BackM = EvsSpecialTerrain::PushBackFromFog(*Fog, HeroM, bLifted);
 			Hero->SetActorLocation(FVector(BackM.X * 100.0, BackM.Y * 100.0, Hero->GetActorLocation().Z), false, nullptr, ETeleportType::TeleportPhysics);
 			if (UEvsNoticeSubsystem* Notice = GetGameSubsystem<UEvsNoticeSubsystem>(this))
 			{
-				Notice->Post(TEXT("霧が深く、この先へは進めない"));
+				Notice->Post(bLifted ? TEXT("この先は、まだ海図が無い") : TEXT("霧が深く、この先へは進めない"));
 			}
 		}
 	}

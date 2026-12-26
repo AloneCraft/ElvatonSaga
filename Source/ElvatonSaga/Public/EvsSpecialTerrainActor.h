@@ -26,6 +26,16 @@ public:
 
 	int32 GetQuicksandCount() const;
 	int32 GetFogSegmentCount() const;
+	// 霧の壁と奥の光を見せる・隠す（物語で霧が晴れたとき。DEC-469）。
+	void SetFogVisible(bool bVisible);
+	bool IsFogVisible() const;
+
+	// ユリア島を囲む霧（DEC-488）。霧の海とは別に、見せる・隠す。
+	void AddIslandFogSegment(const FVector2D& CenterM, bool bAlongX, double LengthM, double BottomCm);
+	void ClearIslandFog();
+	int32 GetIslandFogCount() const;
+	void SetIslandFogVisible(bool bVisible);
+	bool IsIslandFogVisible() const;
 
 	static constexpr double FogHeightCm = 6000.0;	// 霧の壁の高さ【仮】
 	static constexpr double FogSegmentM = 64.0;		// 霧の壁の区切りの長さ
@@ -38,4 +48,7 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Sands;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Fogs;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Lights;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> IslandFogs;
+
+	void AddFogTo(UInstancedStaticMeshComponent* Part, const FVector2D& CenterM, bool bAlongX, double LengthM, double BottomCm);
 };

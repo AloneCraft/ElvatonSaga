@@ -216,6 +216,7 @@ struct ELVATONSAGA_API FEvsUnitTypeDef
 	UPROPERTY() float SpellAttack = 0.f;		// 魔法だけに使う強さ（0 なら attack を使う。アグーラ。DEC-442）
 	UPROPERTY() float SpellIntervalSec = 0.f;	// 魔法を撃つ間隔（0 なら spells.json の待ち時間を使う。アグーラ。DEC-442）
 	UPROPERTY() int32 BookNo = 0;		// 図鑑の番号
+	UPROPERTY() FName DefeatFlag;		// 倒すと立つ進行の印。立ったら二度と出ない（星の巨人。DEC-485）。空ならふつうの敵
 	// 仮の見た目（DEC-178）。VisualShape が空なら、陣営の円柱やマネキンで描く。Cube・Sphere・Cylinder・Cone。
 	UPROPERTY() FString VisualShape;
 	UPROPERTY() FLinearColor VisualColor = FLinearColor::White;
@@ -405,6 +406,23 @@ enum class EEvsServiceKind : uint8
 	TavernHire,	// 酒場で傭兵を雇う（DEC-415）
 };
 
+// 桟橋の置き場所（手引き 22。DEC-487）。町の桟橋は towns.json の町の pier、町でない桟橋（ユリア島・輪の島々）は farPiers に書く。
+USTRUCT()
+struct ELVATONSAGA_API FEvsPierDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FVector2D Location = FVector2D::ZeroVector;	// 調べる所（m）。町の桟橋は広場の中心からのずれ、farPiers は世界の座標。歩いて着ける岸の上
+	UPROPERTY() double YawDeg = 0.0;	// 水の方を指す向き（世界の X が 0 度、Y が 90 度）
+	UPROPERTY() double WaterM = 0.0;	// 水面の高さ（m。海は 0、湖は 18）
+	UPROPERTY() bool Drawn = true;		// 仮の石段・板・舟を出すか。偽は、レベルに桟橋の美術がある所（サイナスの舟着き場）
+	// ここから下は farPiers だけが使う。
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;	// 行き先の一覧に出す名前
+	UPROPERTY() FString World;	// この桟橋のある世界（W1・W2）。ほかの世界では出さない
+	UPROPERTY() FName Flag;		// この印が立つまで、行き先の一覧に出さない
+};
+
 USTRUCT()
 struct ELVATONSAGA_API FEvsServiceDef
 {
@@ -428,6 +446,9 @@ struct ELVATONSAGA_API FEvsServiceDef
 	UPROPERTY() bool AtStartTown = false;
 	// 真なら、Location を「Town の町の広場の中心からのずれ（m）」として置く（町のデータ GameData/towns.json から作った施設。EvsTownData::Build）。
 	UPROPERTY() bool AtTown = false;
+	// 真なら、Location を世界の座標（m）として置く（町でない桟橋。DEC-487）。
+	UPROPERTY() bool AtWorld = false;
+	UPROPERTY() FEvsPierDef Pier;	// 桟橋だけ：向き・水面・行き先に出す条件（場所は Location を使う）
 };
 
 // 話せる人（仕様書 03 物語・14.10 会話）。置き場所と名前だけ。話すと何が起きるか（台詞・印・依頼）は
@@ -457,6 +478,10 @@ struct ELVATONSAGA_API FEvsTalkerDef
 	UPROPERTY() FString Spot;
 	// 雇い場に立つ傭兵の人物ID（DEC-447）。EvsServices::HireTalkers が入れる。JSON には書かない。0 なら傭兵ではない。
 	int32 HirePerson = 0;
+	// 決まった場所に立つ（DEC-488）。いまは "yuria_temple"（ユリア神殿の中心。GameData/yuria_island.json）だけ。無い世界では出さない。
+	UPROPERTY() FName Place;
+	// 0 でなければ、この人は仲間になる人（people.json の人物 ID。DEC-489）。名簿にいる間は、ここには立たない。
+	UPROPERTY() int32 Person = 0;
 };
 
 // 最小のゲームの場面（GameData/scenario_minimal.json）。

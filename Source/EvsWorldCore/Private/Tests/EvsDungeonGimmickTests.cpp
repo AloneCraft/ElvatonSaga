@@ -208,4 +208,69 @@ bool FEvsEdgGateTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 氷の橋（DEC-484）：鍵穴のうちアイスドールを使うもの。隣で 1 つ使って組み、渡り終えたら崩れる。引き返しただけでは崩れない。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEdgIceBridgeTest, "Evs.Core.DungeonGimmick.IceBridge", EdgFlags)
+bool FEvsEdgIceBridgeTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsIceBridge;
+	const FEvsWorldGimmick Bridge = EdgMake(TEXT("b1"), TEXT("lock"), 3, TEXT(""), ItemId);
+	TestTrue(TEXT("アイスドールの鍵穴は氷の橋"), IsBridge(Bridge));
+	TestFalse(TEXT("ほかの鍵穴は氷の橋でない"), IsBridge(EdgMake(TEXT("l1"), TEXT("lock"), 3, TEXT(""), TEXT("tool_kagi"))));
+	const auto At = [](int32 Col) { return FIntPoint(Col, 1); };
+
+	FState S;
+	TestTrue(TEXT("離れていれば何も起きない"), Step(S, Bridge, At(1), 1, 0.0) == EEvent::None);
+	TestTrue(TEXT("品が無ければ、谷だと知らせる"), Step(S, Bridge, At(2), 0, 0.0) == EEvent::NeedItem);
+	TestTrue(TEXT("知らせるのは 1 度だけ"), Step(S, Bridge, At(2), 0, 0.25) == EEvent::None);
+	Step(S, Bridge, At(1), 0, 0.5);
+	TestTrue(TEXT("離れて戻ると、また知らせる"), Step(S, Bridge, At(2), 0, 0.75) == EEvent::NeedItem);
+
+	TestTrue(TEXT("品があれば使って組み始める"), Step(S, Bridge, At(2), 1, 10.0) == EEvent::UseItem);
+	TestTrue(TEXT("組んでいる間は通れない"), Step(S, Bridge, At(2), 0, 10.0 + BuildSec - 0.1) == EEvent::None && S.Phase == EPhase::Building);
+	TestTrue(TEXT("組み終わると通れる"), Step(S, Bridge, At(2), 0, 10.0 + BuildSec) == EEvent::Opened);
+	TestTrue(TEXT("橋の上では崩れない"), Step(S, Bridge, At(3), 0, 20.0) == EEvent::None);
+	TestTrue(TEXT("引き返しても崩れない"), Step(S, Bridge, At(2), 0, 20.0) == EEvent::None && Step(S, Bridge, At(1), 0, 20.0) == EEvent::None && S.Phase == EPhase::Whole);
+	Step(S, Bridge, At(3), 0, 21.0);
+	TestTrue(TEXT("すぐ隣では、まだ崩れない"), Step(S, Bridge, At(4), 0, 22.0) == EEvent::None);
+	TestTrue(TEXT("2 マス先まで渡ると崩れる"), Step(S, Bridge, At(5), 0, 23.0) == EEvent::Collapsed && S.Phase == EPhase::Broken);
+
+	FState Back;
+	Step(Back, Bridge, At(4), 1, 0.0);
+	Step(Back, Bridge, At(4), 0, BuildSec);
+	Step(Back, Bridge, At(3), 0, 5.0);
+	TestTrue(TEXT("奥から渡るときは、手前の 2 マス先で崩れる"), Step(Back, Bridge, At(2), 0, 6.0) == EEvent::None && Step(Back, Bridge, At(1), 0, 7.0) == EEvent::Collapsed);
+
+	// 箱へ戻す：上の行に、扉 d1 の横道がある並び。
+	FEvsDungeonLayout Layout = EdgLayout();
+	Layout.Rows = { TEXT("##+++##"), TEXT("E+.+.+X"), TEXT("#######") };
+	FEvsWorldGimmick Door = EdgMake(TEXT("d1"), TEXT("door"), 3);
+	Door.Row = 0;
+	const TArray<FEvsWorldGimmick> Both = { Bridge, Door };
+	TestTrue(TEXT("横の扉が閉じていて、品を持っていなければ戻す"), ItemGoesBack(Layout, Both, {}, 0));
+	TestTrue(TEXT("橋が開いたままの印があっても、谷として数える"), ItemGoesBack(Layout, Both, { TEXT("b1") }, 0));
+	TestFalse(TEXT("持っていれば戻さない"), ItemGoesBack(Layout, Both, {}, 1));
+	TestFalse(TEXT("横の扉が開いていれば戻さない"), ItemGoesBack(Layout, Both, { TEXT("d1") }, 0));
+	TestFalse(TEXT("氷の橋が無ければ戻さない"), ItemGoesBack(Layout, { Door }, {}, 0));
+
+	// 置き方の検査：まっすぐ渡れる通路のマスだけ。
+	TArray<FString> Errors;
+	TestTrue(TEXT("まっすぐな通路には置ける"), EvsDungeonGimmick::Validate(EdgLayout(), { Bridge }, Errors));
+	FEvsDungeonLayout Corner = EdgLayout();
+	Corner.Rows = { TEXT("###+###"), TEXT("E+.+###"), TEXT("#######") };
+	Errors.Reset();
+	EvsDungeonGimmick::Validate(Corner, { Bridge }, Errors);
+	TestTrue(TEXT("曲がり角には置けない"), Errors.ContainsByPredicate([](const FString& E) { return E.Contains(TEXT("氷の橋")); }));
+
+	// 見せ方：始めの列から順に組み、順に落ちる。谷の板は、坂に合わせて傾く。
+	TestTrue(TEXT("始めは 1 列も無く、終わりは全部はまる"), RowPlaced(0.0, 0) == 0.0 && RowPlaced(1.0, Rows - 1) == 1.0);
+	TestTrue(TEXT("手前の列から組む"), RowPlaced(0.5, 0) == 1.0 && RowPlaced(0.5, Rows - 1) == 0.0);
+	TestTrue(TEXT("手前の列から落ちる"), RowDropCm(0.0, 0) == 0.0 && RowDropCm(0.6, 0) > RowDropCm(0.6, 3));
+	TestTrue(TEXT("行が増える向きは南、列が増える向きは東"), WorldDir(FIntPoint(0, 1)) == FVector2D(-1.0, 0.0) && WorldDir(FIntPoint(1, 0)) == FVector2D(0.0, 1.0));
+	const FPose Slope = MakePose(FVector2D(1000.0, 2000.0), FVector2D(-1.0, 0.0), 800.0, [](double X, double) { return X * -0.1; });
+	TestTrue(TEXT("坂に合わせて傾き、中心は地面の高さ"), FMath::IsNearlyEqual(Slope.PitchDeg, FMath::RadiansToDegrees(FMath::Atan(0.1)), 0.01) && FMath::IsNearlyEqual(Slope.CenterCm.Z, -100.0, 0.01));
+	const FPose Bump = MakePose(FVector2D(0.0, 0.0), FVector2D(1.0, 0.0), 800.0, [](double X, double Y) { return FMath::Abs(X) < 1.0 && FMath::Abs(Y) < 1.0 ? 30.0 : 0.0; });
+	TestTrue(TEXT("途中の地面が高ければ、その分持ち上げる"), FMath::IsNearlyEqual(Bump.CenterCm.Z, 30.0, 0.01));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

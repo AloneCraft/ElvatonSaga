@@ -3,6 +3,7 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Ecs の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -122,7 +123,7 @@ bool FEvsEcsInGameTest::RunTest(const FString& Parameters)
 	Info->Chests.Add(EcsWorldChest(TEXT("CHS-000001"), 160.0, 170.0, TEXT("potion"), 2));
 	Info->Chests.Add(EcsWorldChest(TEXT("CHS-000002"), -160.0, 170.0, TEXT("no_such_item"), 1));	// 出さない（警告だけ）
 	AddExpectedError(TEXT("世界の宝箱 CHS-000002 を出しません"), EAutomationExpectedErrorFlags::Contains, 1);
-	if (TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		int32 Count = 0;
 		bool bFoundWorldChest = false;

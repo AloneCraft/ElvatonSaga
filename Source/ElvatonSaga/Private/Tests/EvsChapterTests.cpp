@@ -1367,12 +1367,17 @@ bool FEvsChapterJoinersTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("第 7 章の手順 1 で 8 人そろう"), Joined(ChpCh07, 1).Num(), 8);
 	TestTrue(TEXT("知らない章では集めない"), Joined(TEXT("ch99"), 5).Num() == 0);
 
+	TArray<FEvsPersonDef> People = Data.People;	// 本物の表には、始めから仲間の人が主人公しかいない（DEC-489）ので、1 人だけ始めからにする
+	if (FEvsPersonDef* First = People.FindByPredicate([](const FEvsPersonDef& P) { return P.PersonId == 10; }))
+	{
+		First->InitiallyJoined = true;
+	}
 	auto Bad = [&](int32 Id, const TCHAR* Part)
 	{
 		FEvsChapterFile File = Data.Chapters;
 		File.Chapters.Last().Steps[0].JoinPeople.Add(Id);
 		TArray<FString> E;
-		TestTrue(FString::Printf(TEXT("%s は誤り"), Part), !EvsChapter::ValidateJoiners(File, Data.People, E) && E.Num() == 1 && E[0].Contains(Part));
+		TestTrue(FString::Printf(TEXT("%s は誤り"), Part), !EvsChapter::ValidateJoiners(File, People, E) && E.Num() == 1 && E[0].Contains(Part));
 	};
 	Bad(999, TEXT("いない人"));
 	Bad(1, TEXT("主人公"));

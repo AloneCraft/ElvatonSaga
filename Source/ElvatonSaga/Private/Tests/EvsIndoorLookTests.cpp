@@ -3,6 +3,7 @@
 // 画の見え方（暗すぎないか・壁の向こうの漏れ）は、手で見る。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
@@ -35,7 +36,7 @@ namespace EvsIndoorLookTest
 		// 場面のデータの物から遠い所に主人公を置き、晴れの昼にする。
 		bool Open(FAutomationTestBase& Test, const FVector& At)
 		{
-			if (Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) && Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+			if (Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) && Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				World = Wrapper.GetTestWorld();
 				GameMode = World->GetAuthGameMode<AEvsGameMode>();

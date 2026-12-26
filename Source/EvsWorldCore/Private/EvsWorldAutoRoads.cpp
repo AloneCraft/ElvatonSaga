@@ -243,8 +243,23 @@ int32 EvsWorldAutoRoads::Connect(FEvsWorldDoc& Doc, const FSettings& Settings, T
 		Pairs.Add(EvsAutoRdPairKey(Existing.FromTown, Existing.ToTown));
 		const int32* From = IndexOfId.Find(Existing.FromTown);
 		const int32* To = IndexOfId.Find(Existing.ToTown);
-		if (!From || !To)
+		FVector2D EndM;
+		if (!From || (!To && !EvsWorldDocOps::ConnectionEndM(Doc, Existing, EndM)))
 		{
+			continue;
+		}
+		if (!To)
+		{
+			// 点で終わる道（DEC-465）は町をつながないので、つながりと本数には数えない。新しい道と交わらないよう、線だけ入れる。
+			FVector2D From2 = Centers[*From];
+			FString FromId = Existing.FromTown;
+			for (const FVector2D& Waypoint : Existing.Waypoints)
+			{
+				Segs.Add({ From2, Waypoint, FromId, FString() });
+				From2 = Waypoint;
+				FromId.Reset();
+			}
+			Segs.Add({ From2, EndM, FromId, FString() });
 			continue;
 		}
 		Groups.Unite(*From, *To);

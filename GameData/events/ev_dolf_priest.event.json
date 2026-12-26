@@ -1,0 +1,26 @@
+{
+  "id": "ev_dolf_priest",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_priest"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "item:key_fune_no_shinju", "do": [
+          { "say": "l1", "text": "それは、ふねのしんじゅ……。神々の船を呼ぶための珠だ。" },
+          { "say": "l2", "text": "さあ、せいなるふねを授けよう。海の道は、港をつないでいる。" },
+          { "say": "l5", "text": "せいなるふねを　受け取った。" },
+          { "removeitem": "key_fune_no_shinju" },
+          { "additem": "key_seinaru_fune" }
+        ] },
+        { "when": "item:key_seinaru_fune", "do": [
+          { "say": "l3", "text": "船は、桟橋で使うといい。沖の霧は、この船でも越えられぬ。港の者は、毎朝灯を持って縁まで行くがな。" }
+        ] },
+        { "else": [
+          { "say": "l4", "text": "この港では、珠をもつ者を待っている。" }
+        ] }
+      ]
+    }
+  ]
+}

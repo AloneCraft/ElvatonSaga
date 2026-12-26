@@ -1,0 +1,19 @@
+{
+  "id": "ev_dolf_foot_1",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_foot_1"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.dolf_mountain", "do": [
+          { "say": "l1", "text": "みんな無事だ。山で働くのは、道を直してからだな" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "言われたとおり、下りてきたよ" }
+        ] }
+      ]
+    }
+  ]
+}

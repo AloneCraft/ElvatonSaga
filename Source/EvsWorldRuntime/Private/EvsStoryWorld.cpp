@@ -127,3 +127,56 @@ bool EvsStoryWorld::SetRiverRefilled(UWorld* World, const FString& RiverId, bool
 	}
 	return true;
 }
+
+void EvsStoryWorld::ClearMountainStandIns(UWorld* World)
+{
+	if (!World)
+	{
+		return;
+	}
+	TArray<AEvsGeneratedActor*> Old;
+	for (TActorIterator<AEvsGeneratedActor> It(World); It; ++It)
+	{
+		if (It->Kind == MountainStandInKind)
+		{
+			Old.Add(*It);
+		}
+	}
+	for (AEvsGeneratedActor* Part : Old)
+	{
+		Part->Destroy();
+	}
+}
+
+bool EvsStoryWorld::HasMountainPart(UWorld* World, const FString& MountainId)
+{
+	return World && FindGenerated(World, MountainId + TEXT("/mountain_before")) != nullptr;
+}
+
+bool EvsStoryWorld::AddMountainStandIn(UWorld* World, const FString& MountainId, const TArray<FVector>& CornersCm)
+{
+	if (!World || CornersCm.Num() < 3 || HasMountainPart(World, MountainId))
+	{
+		return false;
+	}
+	const FVector Origin = CornersCm[0];
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEvsGeneratedActor* Rock = World->SpawnActor<AEvsGeneratedActor>(Origin, FRotator::ZeroRotator, Params);
+	if (!Rock)
+	{
+		return false;
+	}
+	Rock->SemanticId = MountainId + TEXT("/mountain_before");
+	Rock->Kind = MountainStandInKind;
+	TArray<FVector> LocalCm;
+	LocalCm.Reserve(CornersCm.Num());
+	for (const FVector& Corner : CornersCm)
+	{
+		LocalCm.Add(Corner - Origin);
+	}
+	Rock->MeshComponent->SetCanEverAffectNavigation(false);	// 入れない範囲は地面の仕組みが決める。ナビは作り直さない
+	Rock->BuildFacets(LocalCm, FLinearColor(0.30f, 0.27f, 0.24f));	// 灰茶の岩【仮】
+	return true;
+}

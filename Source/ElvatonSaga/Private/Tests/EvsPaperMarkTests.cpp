@@ -1,6 +1,7 @@
 // 紙の地図の丸とひとこと・拡大とずらし（仕様書 14.08.02・14.08.04、DEC-205・345・374(5)・376(7)）の試験。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsGameRules.h"
@@ -190,7 +191,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPaperMarkSheetTest, "Evs.Game.PaperMark.She
 bool FEvsPaperMarkSheetTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
-	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) || !TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) || !TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.DestroyTestWorld(true);
 		return false;

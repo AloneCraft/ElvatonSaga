@@ -26,6 +26,12 @@ AEvsSpecialTerrainActor::AEvsSpecialTerrainActor()
 	Lights->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Lights->SetCanEverAffectNavigation(false);
 	Lights->CastShadow = false;
+	IslandFogs = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("IslandFogs"));
+	IslandFogs->SetupAttachment(Root);
+	IslandFogs->SetMobility(EComponentMobility::Movable);
+	IslandFogs->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	IslandFogs->SetCanEverAffectNavigation(false);
+	IslandFogs->CastShadow = false;
 }
 
 void AEvsSpecialTerrainActor::AddQuicksand(const FVector2D& CenterM, double RadiusM, double GroundCm)
@@ -45,17 +51,50 @@ void AEvsSpecialTerrainActor::AddQuicksand(const FVector2D& CenterM, double Radi
 
 void AEvsSpecialTerrainActor::AddFogSegment(const FVector2D& CenterM, bool bAlongX, double LengthM, double BottomCm)
 {
-	if (!Fogs->GetStaticMesh())
+	AddFogTo(Fogs, CenterM, bAlongX, LengthM, BottomCm);
+}
+
+void AEvsSpecialTerrainActor::AddIslandFogSegment(const FVector2D& CenterM, bool bAlongX, double LengthM, double BottomCm)
+{
+	AddFogTo(IslandFogs, CenterM, bAlongX, LengthM, BottomCm);
+}
+
+void AEvsSpecialTerrainActor::ClearIslandFog()
+{
+	IslandFogs->ClearInstances();
+}
+
+int32 AEvsSpecialTerrainActor::GetIslandFogCount() const
+{
+	return IslandFogs->GetInstanceCount();
+}
+
+void AEvsSpecialTerrainActor::SetIslandFogVisible(bool bVisible)
+{
+	if (IsIslandFogVisible() != bVisible)
 	{
-		Fogs->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		IslandFogs->SetVisibility(bVisible);
+	}
+}
+
+bool AEvsSpecialTerrainActor::IsIslandFogVisible() const
+{
+	return IslandFogs->GetVisibleFlag();
+}
+
+void AEvsSpecialTerrainActor::AddFogTo(UInstancedStaticMeshComponent* Part, const FVector2D& CenterM, bool bAlongX, double LengthM, double BottomCm)
+{
+	if (!Part->GetStaticMesh())
+	{
+		Part->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 		if (UMaterialInstanceDynamic* Mist = EvsVisual::MakeWaterMaterial(this, FLinearColor(0.85f, 0.88f, 0.92f), 0.6f))
 		{
-			Fogs->SetMaterial(0, Mist);	// 白い霧【仮】
+			Part->SetMaterial(0, Mist);	// 白い霧【仮】
 		}
 	}
 	// 立方体の基本の形は 1 辺 100cm。壁の厚さは 2m。
 	const FVector Scale = bAlongX ? FVector(LengthM, 2.0, FogHeightCm / 100.0) : FVector(2.0, LengthM, FogHeightCm / 100.0);
-	Fogs->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterM.X * 100.0, CenterM.Y * 100.0, BottomCm + FogHeightCm * 0.5), Scale), true);
+	Part->AddInstance(FTransform(FRotator::ZeroRotator, FVector(CenterM.X * 100.0, CenterM.Y * 100.0, BottomCm + FogHeightCm * 0.5), Scale), true);
 }
 
 void AEvsSpecialTerrainActor::AddFogLight(const FVector2D& CenterM, double SeaCm)
@@ -86,4 +125,18 @@ int32 AEvsSpecialTerrainActor::GetQuicksandCount() const
 int32 AEvsSpecialTerrainActor::GetFogSegmentCount() const
 {
 	return Fogs->GetInstanceCount();
+}
+
+void AEvsSpecialTerrainActor::SetFogVisible(bool bVisible)
+{
+	if (IsFogVisible() != bVisible)
+	{
+		Fogs->SetVisibility(bVisible);
+		Lights->SetVisibility(bVisible);
+	}
+}
+
+bool AEvsSpecialTerrainActor::IsFogVisible() const
+{
+	return Fogs->GetVisibleFlag();
 }

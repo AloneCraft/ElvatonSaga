@@ -373,6 +373,36 @@ bool FEvsTownDataChoiceTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("ほかの施設は、広場の中心から 10m の円に、互いに 4m より離して置く"), bApart);
 	}
+
+	// (7) atDoors の町（アルデラ。DEC-483）：武器屋・道具屋は店の扉の外へ（facilities に書いた順）、保管所は館の扉の外へ置く。扉が無い世界では、広場のまわりに置く。
+	{
+		TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, false);
+		const int32 Index = Data.Towns.Towns.IndexOfByPredicate([](const FEvsTownFacilityDef& T) { return T.Tag == 60; });
+		if (TestTrue(TEXT("アルデラは atDoors"), Index != INDEX_NONE && Data.Towns.Towns[Index].AtDoors))
+		{
+			const FEvsServiceDef* Ring = nullptr;
+			const EvsTownData::FBuildResult NoDoors = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+			Ring = TnsFind(NoDoors.Services, 60, TEXT("weapon"));
+			TestTrue(TEXT("扉が無い世界では、武器屋は広場から 10m の円に置く"), Ring && FMath::IsNearlyEqual(Ring->Location.Size(), 10.0, 0.01));
+			const FVector2D Plaza = World[Index].PlazaM;
+			World[Index].ShopDoorsM = { Plaza + FVector2D(90.0, -80.0), Plaza + FVector2D(80.0, -40.0) };
+			World[Index].HallDoorsM = { Plaza + FVector2D(-8.0, -24.0) };
+			const EvsTownData::FBuildResult Result = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+			auto At = [&Result](const TCHAR* Suffix, const FVector2D& Want)
+			{
+				const FEvsServiceDef* Service = TnsFind(Result.Services, 60, Suffix);
+				return Service && Service->Location.Equals(Want, 0.01);
+			};
+			TestTrue(TEXT("武器屋は 1 つ目の店の扉の外"), At(TEXT("weapon"), FVector2D(90.0, -80.0)));
+			TestTrue(TEXT("道具屋は 2 つ目の店の扉の外"), At(TEXT("item"), FVector2D(80.0, -40.0)));
+			TestTrue(TEXT("保管所は館の扉の外"), At(TEXT("vault"), FVector2D(-8.0, -24.0)));
+		}
+		const int32 Morto = Data.Towns.Towns.IndexOfByPredicate([](const FEvsTownFacilityDef& T) { return T.Tag == 27; });
+		World[Morto].ShopDoorsM = { World[Morto].PlazaM + FVector2D(30.0, 0.0) };
+		const EvsTownData::FBuildResult Plain = EvsTownData::Build(Data.Towns, World, StartTown, Scenario);
+		const FEvsServiceDef* MortoShop = TnsFind(Plain.Services, 27, TEXT("item"));
+		TestTrue(TEXT("atDoors でない町は、店の扉があっても広場のまわりのまま"), MortoShop && FMath::IsNearlyEqual(MortoShop->Location.Size(), 10.0, 0.01));
+	}
 	return true;
 }
 
@@ -688,7 +718,7 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("ラバン城の人々は 26 人（城の建物 22 より少し多い）"), CastlePeople, 26);
 	const FEvsQuestDef* Tribute = Data.Quests.FindByPredicate([](const FEvsQuestDef& Q) { return Q.Id == FName(TEXT("q_raban_tribute")); });
 	TestTrue(TEXT("王の頼み事は、がんやくの献上で、褒美はあかのたま"), Tribute && Tribute->RewardItem == FName(TEXT("key_aka_no_tama")) && Tribute->TargetItem == FName(TEXT("potion")));
-	// ラゴン城の王と人々（DEC-313）：王 1 人と城の人々 14 人は、ラゴン城（札 60）の宿のそばに立ち、話すと台詞がある（名前・店・時期ごとの台詞は Evs.Game.Aldera）。
+	// アルデラの老王と町の人々（DEC-313・480）：40 人が町（TWN-001602）に立ち、話すと台詞がある（名前・店・時期ごとの台詞は Evs.Game.Aldera）。
 	int32 LagonPeople = 0;
 	bool bLagonKing = false;
 	for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
@@ -698,17 +728,71 @@ bool FEvsTownDataPoetTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		TestEqual(Id + TEXT(" はラゴン城（町の札 60）の宿のそばに立つ"), Talker.NearService.ToString(), FString(TEXT("town60_inn")));
+		TestEqual(Id + TEXT(" はアルデラの町に立つ"), Talker.Town, FString(TEXT("TWN-001602")));
 		const FEvsEventDef* Event = Data.FindEvent(Talker.Id, TEXT("talk"));
 		TestTrue(Id + TEXT(" に話すと台詞がある"), Event != nullptr && Event->Do.Num() > 0);
 		if (Id == TEXT("lagon_king")) { bLagonKing = true; } else { ++LagonPeople; }
 	}
-	TestTrue(TEXT("ラゴン城に王がいる"), bLagonKing);
-	TestEqual(TEXT("ラゴン城の人々は 14 人"), LagonPeople, 14);
+	TestTrue(TEXT("アルデラに老王がいる"), bLagonKing);
+	TestEqual(TEXT("アルデラの人々は、老王のほかに 39 人"), LagonPeople, 39);
 	const FEvsQuestDef* Permit = Data.Quests.FindByPredicate([](const FEvsQuestDef& Q) { return Q.Id == FName(TEXT("q_lagon_permit")); });
 	TestTrue(TEXT("王の頼み事は、どくけし 3 つで、褒美は神殿の関門を開ける おうごんのカギ"), Permit && Permit->TargetItem == FName(TEXT("antidote")) && Permit->TargetCount == 3 && Permit->RewardItem == FName(TEXT("key_ougon_no_kagi")));
 	const FEvsServiceDef* Armory = TnsFind(Built.Services, 11, TEXT("weapon"));
 	TestTrue(TEXT("ラバン城に武器屋がある"), Armory && Armory->Kind == EEvsServiceKind::Shop && Armory->Items.Num() == 10);
+	return true;
+}
+
+// 桟橋の置き場所（DEC-487）：決めた水ぎわに置き、ほかの施設の並びは変えない。書き間違いは断る。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsTownDataPierPlaceTest, "Evs.Game.TownData.PierPlace", EvsTownDataAcceptance::TnsFlags)
+bool FEvsTownDataPierPlaceTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsTownDataAcceptance;
+	FEvsMasterData Data;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("実際のマスターデータが読める"), TnsLoad(Data, Errors)))
+	{
+		return false;
+	}
+	const TArray<EvsTownData::FTownRef> World = TnsWorldTowns(Data.Towns, false);
+	FEvsTownFile Bare = Data.Towns;
+	for (FEvsTownFacilityDef& Town : Bare.Towns) { Town.Pier = FEvsPierDef(); }
+	const TArray<FEvsServiceDef> Placed = EvsTownData::Build(Data.Towns, World, NAME_None, {}).Services;
+	const TArray<FEvsServiceDef> Ring = EvsTownData::Build(Bare, World, NAME_None, {}).Services;
+	int32 Piers = 0;
+	for (const FEvsTownFacilityDef& Town : Data.Towns.Towns)
+	{
+		const FEvsServiceDef* Pier = TnsFind(Placed, Town.Tag, TEXT("pier"));
+		if (!Pier) { continue; }
+		++Piers;
+		TestTrue(Town.Name + TEXT("：桟橋は決めた場所にあり、向きと水面も渡る"), !Town.Pier.Location.IsZero() && Pier->Location.Equals(Town.Pier.Location, 0.01) && Pier->Pier.YawDeg == Town.Pier.YawDeg && Pier->Pier.WaterM == Town.Pier.WaterM);
+		for (const TCHAR* Other : { TEXT("inn"), TEXT("item"), TEXT("weapon"), TEXT("fortune") })
+		{
+			const FEvsServiceDef* A = TnsFind(Placed, Town.Tag, Other);
+			const FEvsServiceDef* B = TnsFind(Ring, Town.Tag, Other);
+			TestTrue(Town.Name + TEXT("：桟橋を水ぎわへ移しても、ほかの施設は動かない"), !A == !B && (!A || A->Location.Equals(B->Location, 0.01)));
+		}
+	}
+	TestEqual(TEXT("桟橋は 7 つ"), Piers, 7);
+
+	auto Refused = [&Data](TFunctionRef<void(FEvsTownFile&)> Break)
+	{
+		FEvsTownFile File = Data.Towns;
+		Break(File);
+		TArray<FString> Found;
+		return !EvsTownData::Validate(File, Data.Items, Data.People, Found) && Found.Num() == 1;
+	};
+	TestTrue(TEXT("桟橋の施設が無い町に場所があれば断る"), Refused([](FEvsTownFile& F)
+	{
+		F.Towns.FindByPredicate([](const FEvsTownFacilityDef& T) { return !T.Facilities.Contains(TEXT("Pier")); })->Pier.Location = FVector2D(50.0, 0.0);
+	}));
+	TestTrue(TEXT("町でない桟橋が、同じ世界に同じ ID で二度あれば断る"), Refused([](FEvsTownFile& F) { const FEvsPierDef Same = F.FarPiers[0]; F.FarPiers.Add(Same); }));
+	TestTrue(TEXT("町でない桟橋の印は story. で始める"), Refused([](FEvsTownFile& F) { F.FarPiers[0].Flag = TEXT("yuria_risen"); }));
+
+	const TArray<FEvsServiceDef> South = EvsTownData::FarPierServices(Data.Towns, TEXT("W1"));
+	const TArray<FEvsServiceDef> Both = EvsTownData::FarPierServices(Data.Towns, TEXT("W2"));
+	TestTrue(TEXT("W1 はユリア島だけ"), South.Num() == 1 && South[0].Id == TEXT("pier_yuria") && South[0].AtWorld && South[0].Location.Equals(FVector2D(-1614.0, 36.0)));
+	TestTrue(TEXT("W2 はユリア島と輪の島々"), Both.Num() == 2 && Both[0].Id == TEXT("pier_yuria") && Both[1].Id == TEXT("pier_ring_isles") && Both[1].Location.Equals(FVector2D(4094.0, -5236.0)));
+	TestEqual(TEXT("ほかの世界には無い"), EvsTownData::FarPierServices(Data.Towns, TEXT("T1")).Num(), 0);
 	return true;
 }
 

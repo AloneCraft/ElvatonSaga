@@ -4,6 +4,7 @@
 // 戦闘中の編集は、メニューが世界を止めるので常に止まった間の編集になる（DEC-037・175 ⑥）。この試験は止まった間の編集（メニューの操作が呼ぶ処理）を確かめる。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "HAL/FileManager.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -468,7 +469,7 @@ bool FEvsBehaviorEditAcceptanceLoopTest::RunTest(const FString& Parameters)
 	using namespace EvsBehaviorEditAcceptance;
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -715,7 +716,7 @@ namespace EvsBehaviorEditAcceptance
 
 		bool Open(FAutomationTestBase& Test)
 		{
-			if (!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+			if (!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Close(Test);
 				return false;

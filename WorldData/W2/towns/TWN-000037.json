@@ -32,11 +32,17 @@
       "connectionId": "CON-001067",
       "angleDeg": -174.81,
       "angleFixed": false
+    },
+    {
+      "id": "GAT-002004",
+      "connectionId": "CON-002003",
+      "angleDeg": 78.53,
+      "angleFixed": false
     }
   ],
   "streets": [
     {
-      "id": "STR-001070",
+      "id": "STR-002006",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -56,7 +62,7 @@
       "gateId": "GAT-000650"
     },
     {
-      "id": "STR-001071",
+      "id": "STR-002007",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -76,7 +82,7 @@
       "gateId": "GAT-000810"
     },
     {
-      "id": "STR-001072",
+      "id": "STR-002008",
       "kind": "main",
       "widthM": 8,
       "points": [
@@ -94,26 +100,29 @@
         }
       ],
       "gateId": "GAT-001068"
+    },
+    {
+      "id": "STR-002009",
+      "kind": "main",
+      "widthM": 8,
+      "points": [
+        {
+          "x": 2.784,
+          "y": 13.72
+        },
+        {
+          "x": 10.447,
+          "y": 45.838
+        },
+        {
+          "x": 15.908,
+          "y": 78.402
+        }
+      ],
+      "gateId": "GAT-002004"
     }
   ],
   "buildings": [
-    {
-      "id": "BLD-000659",
-      "name": "",
-      "type": "Shop",
-      "placement": "Auto",
-      "localPos": {
-        "x": -1.427,
-        "y": 19.949
-      },
-      "localYawDeg": -85.91,
-      "streetId": "",
-      "worldPos": {
-        "x": 0,
-        "y": 0
-      },
-      "worldYawDeg": 0
-    },
     {
       "id": "BLD-000666",
       "name": "",
@@ -260,7 +269,24 @@
         "y": 6.698
       },
       "localYawDeg": -99.78,
-      "streetId": "STR-001071",
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-002010",
+      "name": "",
+      "type": "Shop",
+      "placement": "Auto",
+      "localPos": {
+        "x": -9.585,
+        "y": 17.554
+      },
+      "localYawDeg": -61.36,
+      "streetId": "",
       "worldPos": {
         "x": 0,
         "y": 0

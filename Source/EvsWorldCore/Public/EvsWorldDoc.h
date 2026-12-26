@@ -65,6 +65,18 @@ struct EVSWORLDCORE_API FEvsForestDef
 	UPROPERTY() double Density = 0.6;
 };
 
+// 川の浅瀬（DEC-468）：橋が無くても歩いて渡れる所。川床を水面の少し下まで上げる。水面は変えない。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsFordDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector2D At = FVector2D::ZeroVector;	// 渡る所（m）。川の中心線のいちばん近い点へ寄せる
+	UPROPERTY() double LengthM = 14.0;		// 川の流れに沿った長さ（6〜60）
+	UPROPERTY() double WaterDepthM = 0.2;	// 水の深さ（0.05〜0.4）
+};
+
 USTRUCT()
 struct EVSWORLDCORE_API FEvsRiverDef
 {
@@ -80,6 +92,8 @@ struct EVSWORLDCORE_API FEvsRiverDef
 	// 物語の途中で水が戻る川の印（DEC-321）。干上がった川（dry）にだけ書ける。生成は水面の生成物（見えない・当たらない）を作り、
 	// ゲームは SetRiverRefilled で水を戻す。JSON のキーは "refillable"。false のときは書かない
 	UPROPERTY() bool Refillable = false;
+	// 歩いて渡れる浅瀬（DEC-468）。水のある川にだけ書ける。JSON のキーは "fords"。空なら書かない
+	UPROPERTY() TArray<FEvsFordDef> Fords;
 };
 
 // 倒木・大岩の列（DEC-317）：通れない線。主人公・仲間・敵とも越えられない（回り道をさせる）。
@@ -116,6 +130,7 @@ struct EVSWORLDCORE_API FEvsSketch
 	UPROPERTY() TArray<FEvsRiverDef> Rivers;
 	UPROPERTY() TArray<FEvsLandslideDef> Landslides;
 	UPROPERTY() TArray<FEvsBarrierDef> Barriers;	// 倒木・大岩の列（DEC-317）。JSON のキーは "barriers"。空なら書かない	// 山崩れ（DEC-316）。JSON のキーは "landslides"。空なら書かない
+	UPROPERTY() TArray<FEvsPassDef> Passes;		// 峠（DEC-468）。JSON のキーは "passes"。空なら書かない
 	// 地形の分類ファイルの名前（世界のフォルダの中。例 "terrain_mask.evsmask"）。空なら使わず、楕円の山地で地形を作る。空なら書かない
 };
 
@@ -128,6 +143,7 @@ struct EVSWORLDCORE_API FEvsTerrainMaskInfo
 
 	UPROPERTY() double SeaLevelM = 0.0;		// 海と湖の水面の高さ
 	UPROPERTY() FString TerrainMask;		// 世界のフォルダの中の分類ファイルの名前（空なら分類を使わない）
+	UPROPERTY() FVector2D NoiseOriginM = FVector2D::ZeroVector;	// 起伏のノイズの原点（DEC-467）。0 なら書かない
 };
 
 USTRUCT()
@@ -208,6 +224,10 @@ struct EVSWORLDCORE_API FEvsConnectionDef
 	UPROPERTY() FVector2D BridgeAt = FVector2D::ZeroVector;
 	// 山道（DEC-331）：真なら、通れない勾配の判定を「1 回の移動の向きの勾配」で行い、急な面を斜めに横切って折り返しながら登る。道の幅だけが平らな棚になる。JSON のキーは "trail"。偽のときは書かない。
 	UPROPERTY() bool Trail = false;
+	// 片方の端が町でなく点の道（洞窟の口・舟着き場へ向かう道。DEC-465）：真なら ToTown は空で、道は ToPoint（世界の m）で終わる。
+	// 門は FromTown の側にだけできる。JSON のキーは "hasToPoint" と "toPoint"。偽のときは、どちらも書かない。
+	UPROPERTY() bool HasToPoint = false;
+	UPROPERTY() FVector2D ToPoint = FVector2D::ZeroVector;
 };
 
 USTRUCT()
@@ -298,6 +318,9 @@ struct EVSWORLDCORE_API FEvsWorldChest
 	UPROPERTY() FString Id;
 	UPROPERTY() FVector2D Center = FVector2D::ZeroVector;	// 世界座標［m］
 	UPROPERTY() TArray<FEvsWorldChestItem> Items;			// 1 行以上
+	// 開く印（DEC-485）：この進行の印が立つまで開かない（例 "story.boss_hoshi_cave"）。印は敵の種類の defeatFlag が立てる。
+	// 空なら初めから開く。空のときは JSON に書かない。
+	UPROPERTY() FString OpenFlag;
 };
 
 // 宝箱の一覧（chests.json）。1 つも無い世界は、このファイルを持たない（敵の群れと同じ扱い）。
@@ -556,6 +579,8 @@ namespace EvsWorldDocOps
 	// 町座標 → 世界座標。
 	EVSWORLDCORE_API FVector2D TownToWorld(const FEvsTownDef& Town, const FVector2D& LocalPos);
 	EVSWORLDCORE_API FVector2D WorldToTown(const FEvsTownDef& Town, const FVector2D& WorldPos);
+	// 接続の終わりの点（世界の m）：町で終わる道は町の中心、点で終わる道は ToPoint。どちらも無ければ false。
+	EVSWORLDCORE_API bool ConnectionEndM(const FEvsWorldDoc& Doc, const FEvsConnectionDef& Connection, FVector2D& OutEndM);
 
 	// 建物の種類ごとの底面の寸法［m］（幅＝正面の長さ、奥行、高さ）。03_生成規則.md の定数表。
 	EVSWORLDCORE_API FVector BuildingSizeM(EEvsBuildingType Type);

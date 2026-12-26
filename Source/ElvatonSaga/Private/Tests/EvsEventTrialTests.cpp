@@ -2,6 +2,7 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Etr の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
@@ -126,7 +127,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsEventTrialSessionTest, "Evs.Game.EventTrial
 bool FEvsEventTrialSessionTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
-	if (!TestTrue(TEXT("ゲームの世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("ゲームの世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -202,7 +203,7 @@ bool FEvsEventReloadTest::RunTest(const FString& Parameters)
 		&& FFileHelper::SaveStringToFile(Text.Replace(Old, TEXT("{ \"offer\": \"q_first_hunt\", \"text\": \"直した依頼の文\" }")), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 
 	FTestWorldWrapper Wrapper;
-	if (TestTrue(TEXT("ゲームの世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+	if (TestTrue(TEXT("ゲームの世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		UWorld* World = Wrapper.GetTestWorld();
 		AEvsGameMode* GameMode = World->GetAuthGameMode<AEvsGameMode>();

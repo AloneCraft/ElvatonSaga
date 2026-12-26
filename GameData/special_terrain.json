@@ -122,6 +122,37 @@
     {
       "world": "W1",
       "insideHalfM": 3732
+    },
+    {
+      "world": "W2",
+      "insideHalfM": 7764,
+      "until": "story.ch09_sea_fog",
+      "boxes": [
+        {
+          "minX": -7764,
+          "minY": -100,
+          "maxX": 300,
+          "maxY": 7764
+        },
+        {
+          "minX": -4300,
+          "minY": -4464,
+          "maxX": 300,
+          "maxY": -100
+        },
+        {
+          "minX": 300,
+          "minY": -5424,
+          "maxX": 2500,
+          "maxY": 7764
+        },
+        {
+          "minX": 2500,
+          "minY": -2700,
+          "maxX": 7764,
+          "maxY": 7764
+        }
+      ]
     }
   ]
 }

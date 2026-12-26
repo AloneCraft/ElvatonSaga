@@ -2,8 +2,8 @@
   "id": "TWN-001884",
   "name": "メモル",
   "center": {
-    "x": 760,
-    "y": 4918
+    "x": 775,
+    "y": 4860
   },
   "yawDeg": 0,
   "radiusM": 60,
@@ -14,7 +14,38 @@
     "Shop": 2,
     "Inn": 1
   },
-  "gates": [],
+  "gates": [
+    {
+      "id": "GAT-001898",
+      "connectionId": "CON-001892",
+      "angleDeg": 15,
+      "angleFixed": true
+    },
+    {
+      "id": "GAT-001935",
+      "connectionId": "CON-001931",
+      "angleDeg": -65,
+      "angleFixed": true
+    }
+  ],
   "streets": [],
-  "buildings": []
+  "buildings": [
+    {
+      "id": "BLD-001899",
+      "name": "メモルの宿",
+      "type": "Inn",
+      "placement": "Manual",
+      "localPos": {
+        "x": 0,
+        "y": 21
+      },
+      "localYawDeg": 270,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    }
+  ]
 }
