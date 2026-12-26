@@ -136,6 +136,8 @@ public:
 
 	// 地点 (X, Y)［m］から海までの、およその距離［m］（画素から求めた値。海の中は 0。海が無い・空の地図は 1.0e6）。DEC-417(1)。
 	double SeaDistanceM(double X, double Y) const;
+	// 地点 (X, Y)［m］が山か。高さと同じ読み方で、山の分の高さがあれば true。
+	bool IsMountainAt(double X, double Y) const;
 
 	// 湖の水面の高さ［m］：平地の高さより LakeWaterBelowPlainM 低い（湖の底は平地より LakeDepthM 低い）。DEC-315。
 	double LakeWaterLevelM() const { return Settings.PlainHeightM - LakeWaterBelowPlainM; }
@@ -154,6 +156,9 @@ private:
 
 	// 分類の表を読む位置を、勾配ノイズでずらす（WarpAmplitudeM が 0 ならそのまま）。
 	void WarpPoint(double X, double Y, double& OutX, double& OutY) const;
+
+	// 起伏のノイズを読む位置（Settings.NoiseOriginM からの位置）。
+	FVector2D NoisePoint(double X, double Y) const { return FVector2D(X - Settings.NoiseOriginM.X, Y - Settings.NoiseOriginM.Y); }
 
 	FEvsMaskTerrainSettings Settings;
 	int32 Width = 0;

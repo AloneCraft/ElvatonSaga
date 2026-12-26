@@ -95,5 +95,6 @@
   "mon_r098": ["/Game/Characters/Creatures/Delran3/Meshes/SK_Delran3", 1.9, 1.0],
   "mon_r099": ["/Game/Characters/Creatures/Delran4/Meshes/SK_Delran4", 2.29, 1.0],
   "mon_r100": ["/Game/Characters/Creatures/Agura/Meshes/SK_Agura", 2.55, 1.0],
-  "mon_r102": ["/Game/Characters/Creatures/Aira/Meshes/SK_Aira", 1.87, 1.0]
+  "mon_r102": ["/Game/Characters/Creatures/Aira/Meshes/SK_Aira", 1.87, 1.0],
+  "mon_boss_star_giant": ["/Game/Characters/Creatures/RockMan/Meshes/SK_RockMan", 2.67, 1.0]
 }

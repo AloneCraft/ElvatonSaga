@@ -5,6 +5,7 @@
 // 未適用の編集を保持する期間（行動の編集は即時に反映する。DEC-110）。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "HAL/FileManager.h"
@@ -46,7 +47,7 @@ namespace EvsTitleMenuAcceptance
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);
@@ -291,6 +292,7 @@ bool FEvsTitleAcceptanceRestartPartyTest::RunTest(const FString& Parameters)
 		Hero->SetActorLocation(Start + FVector(300000.0, 200000.0, 200.0), false, nullptr, ETeleportType::TeleportPhysics);
 		TestTrue(TEXT("題名へ戻り、もう一度はじめから"), Rig.ToTitle() && Rig.Flow->StartNewGame());
 		TestTrue(TEXT("主人公は出発点にいる"), FVector::Dist2D(Hero->GetActorLocation(), Start) < 100.0);
+		EvsTestParty::JoinPair(Rig.World);	// 始めは主人公 1 人なので、加えてから確かめる
 		int32 Companions = 0;
 		for (const FEvsPartyMember& Member : Rig.Party->GetRoster().Members)
 		{
@@ -304,7 +306,7 @@ bool FEvsTitleAcceptanceRestartPartyTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("人物 %d は主人公のそばにいる（%.0f cm）"), Member.PersonId, FVector::Dist2D(At, Hero->GetActorLocation())),
 				bFound && FVector::Dist2D(At, Hero->GetActorLocation()) < 2000.0);
 		}
-		TestTrue(TEXT("始めの仲間がいる"), Companions > 0);
+		TestEqual(TEXT("加えた仲間は 2 人"), Companions, 2);
 		float Hp = 0.f, MaxHp = 0.f;
 		TestTrue(TEXT("主人公の体力は満ちている"), Units->GetUnitHealth(Hero->GetUnitId(), Hp, MaxHp) && Hp > 0.f && FMath::IsNearlyEqual(Hp, MaxHp));
 	}

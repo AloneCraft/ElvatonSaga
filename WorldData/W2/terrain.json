@@ -1,4 +1,8 @@
 {
   "seaLevelM": 0,
-  "terrainMask": "terrain_mask.evsmask"
+  "terrainMask": "terrain_mask.evsmask",
+  "noiseOriginM": {
+    "x": -4032,
+    "y": 4032
+  }
 }

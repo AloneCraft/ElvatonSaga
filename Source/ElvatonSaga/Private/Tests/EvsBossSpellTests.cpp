@@ -2,6 +2,7 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Bsp の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/World.h"
 #include "EvsCombatMath.h"
@@ -67,7 +68,7 @@ namespace
 				SavedAutoBuild = AutoBuild->GetInt();
 				AutoBuild->Set(0);
 			}
-			const bool bStarted = Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld();
+			const bool bStarted = Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper);
 			UWorld* World = Wrapper.GetTestWorld();
 			Units = bStarted && World ? World->GetSubsystem<UEvsUnitSubsystem>() : nullptr;
 			if (!Test.TestNotNull(TEXT("試験用のワールドと、人物の表がある"), Units))

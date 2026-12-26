@@ -81,7 +81,7 @@
       "unitType": "comp_runa",
       "role": "巫女",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 11,
@@ -89,7 +89,7 @@
       "unitType": "comp_zena",
       "role": "大魔導師",
       "protagonist": false,
-      "initiallyJoined": true
+      "initiallyJoined": false
     },
     {
       "personId": 12,

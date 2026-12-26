@@ -1,0 +1,21 @@
+{
+  "id": "ev_dolf_worker_2",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_worker_2"
+  },
+  "do": [
+    { "say": "l1", "who": "hero", "text": "山を下りてくれ。ここは、危なくなる" },
+    {
+      "choose": [
+        { "when": "story.dolf_down_3", "do": [
+          { "say": "l2", "text": "わかった。下りるよ" }
+        ] },
+        { "else": [
+          { "say": "l3", "text": "上に、まだ仲間がいる。先に行くから、声をかけてやってくれ" }
+        ] }
+      ]
+    },
+    { "flag": "story.dolf_down_2" }
+  ]
+}

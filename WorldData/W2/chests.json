@@ -636,6 +636,97 @@
           "count": 2
         }
       ]
+    },
+    {
+      "id": "CHS-001912",
+      "center": {
+        "x": 872,
+        "y": 4226
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "id": "CHS-001913",
+      "center": {
+        "x": 902,
+        "y": 5396
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001914",
+      "center": {
+        "x": 2490,
+        "y": 5850
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001915",
+      "center": {
+        "x": 1786,
+        "y": 5436
+      },
+      "items": [
+        {
+          "item": "ball_boa",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001916",
+      "center": {
+        "x": 849,
+        "y": 4818
+      },
+      "items": [
+        {
+          "item": "potion",
+          "count": 2
+        }
+      ]
+    },
+    {
+      "id": "CHS-001917",
+      "center": {
+        "x": 1056,
+        "y": 6150
+      },
+      "items": [
+        {
+          "item": "ball_kemuri",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "CHS-001918",
+      "center": {
+        "x": 2132,
+        "y": 6254
+      },
+      "items": [
+        {
+          "item": "antidote",
+          "count": 3
+        }
+      ]
     }
   ]
 }

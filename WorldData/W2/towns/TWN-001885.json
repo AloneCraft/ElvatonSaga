@@ -2,7 +2,7 @@
   "id": "TWN-001885",
   "name": "ベタ",
   "center": {
-    "x": 2004,
+    "x": 2072,
     "y": 6194
   },
   "yawDeg": 0,
@@ -14,7 +14,44 @@
     "Shop": 2,
     "Inn": 1
   },
-  "gates": [],
+  "gates": [
+    {
+      "id": "GAT-001900",
+      "connectionId": "CON-001893",
+      "angleDeg": -94,
+      "angleFixed": true
+    },
+    {
+      "id": "GAT-001937",
+      "connectionId": "CON-001933",
+      "angleDeg": -15,
+      "angleFixed": true
+    },
+    {
+      "id": "GAT-001938",
+      "connectionId": "CON-001934",
+      "angleDeg": 180,
+      "angleFixed": true
+    }
+  ],
   "streets": [],
-  "buildings": []
+  "buildings": [
+    {
+      "id": "BLD-001901",
+      "name": "マレの家",
+      "type": "House",
+      "placement": "Manual",
+      "localPos": {
+        "x": -36,
+        "y": 12
+      },
+      "localYawDeg": 270,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    }
+  ]
 }

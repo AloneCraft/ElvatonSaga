@@ -1189,6 +1189,14 @@ bool EvsEvent::IsQuietFlag(FName Flag)
 			return true;
 		}
 	}
+	// 島が現れた印・時の門が開いた印・虹の橋の印・じゅもんのしょを預けた印（DEC-488）。
+	for (const TCHAR* Exact : { TEXT("story.yuria_risen"), TEXT("story.lana_talked"), TEXT("story.yuria_rainbow"), TEXT("story.sara_book") })
+	{
+		if (Name == Exact)
+		{
+			return true;
+		}
+	}
 	return false;
 }
 

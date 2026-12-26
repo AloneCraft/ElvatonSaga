@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
@@ -287,7 +288,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsBwlWorldTest, "Evs.Game.Bowls.World", BwlFl
 bool FEvsBwlWorldTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
-	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) || !TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) || !TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

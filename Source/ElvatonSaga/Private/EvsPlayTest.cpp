@@ -1573,13 +1573,13 @@ namespace
 					&& Hero->Weapon == FName(TEXT("eq_tanken")) && Hero->Armor == FName(TEXT("eq_nuno_fuku")) && Hero->Shield == FName(TEXT("eq_setomono_tate"));
 			}, 0.5 });
 
-		// 物語の仲間は章の手順で加わる（DEC-355(1)）。この試験は章を進めないので、先に 8 人を足しておく。
-		Steps.Add({ TEXT("試験の準備：物語の仲間 8 人を加える"),
+		// 物語の仲間は章の手順で加わる（DEC-355(1)）。この試験は章を進めないので、先に 10 人を足しておく。
+		Steps.Add({ TEXT("試験の準備：物語の仲間 10 人を加える"),
 			[this]()
 			{
 				if (AEvsGameMode* Mode = GameMode.Get())
 				{
-					Mode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });
+					Mode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 });
 				}
 			}, nullptr,
 			[this](FString& D) { D = FString::Printf(TEXT("名簿 %d 人（11 のはず）"), RosterCount()); return RosterCount() == 11; }, 0.5 });

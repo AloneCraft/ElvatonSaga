@@ -450,6 +450,11 @@ bool AEvsGameMode::UseSelectedItem(FString& OutMessage)
 	{
 		return ReadBook(Selected->Id, OutMessage);
 	}
+	// にじのたね：岬の道の切れ目でだけ、虹の橋を架ける（DEC-488）。
+	if (EvsYuriaIsland::UsesItem(Master->Get().YuriaIsland, Selected->Id))
+	{
+		return TryPlantRainbow(Selected->Id, OutMessage);
+	}
 	if (EvsScroll::IsScroll(*Selected) && MutableParty)
 	{
 		MutableParty->BeginScrollTarget(Selected->Id);

@@ -28,6 +28,8 @@ public:
 	// 説明書の地形（DEC-327）。Build の前に渡す。溶岩は床の上の赤い流れ（当たり無し）。
 	// 地底湖は、並びでは壁のマス（歩けない）だが、壁の代わりに床より低い水面と、見えない当たりの箱を出す。
 	void SetSpecialCells(const TArray<FIntPoint>& InLava, const TArray<FIntPoint>& InLake) { LavaCells = InLava; LakeCells = InLake; }
+	// 氷の橋の谷のマス（DEC-484）。Build の前に渡す。谷が閉じている間、並びでは壁のマスだが、壁は出さない（谷と橋は AEvsIceBridge が出す）。
+	void SetChasmCells(const TArray<FIntPoint>& InChasm) { ChasmCells = InChasm; }
 	int32 GetLavaCount() const;
 	int32 GetLakeCount() const;
 	int32 GetRockCount() const;
@@ -55,5 +57,6 @@ private:
 	TArray<FIntPoint> SecretCells;
 	TArray<FIntPoint> LavaCells;
 	TArray<FIntPoint> LakeCells;
+	TArray<FIntPoint> ChasmCells;
 	FEvsDungeonLayout Layout;
 };

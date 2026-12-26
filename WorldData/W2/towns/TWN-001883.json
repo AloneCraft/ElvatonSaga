@@ -6,15 +6,71 @@
     "y": 5997
   },
   "yawDeg": 0,
-  "radiusM": 100,
+  "radiusM": 130,
   "layout": "Organic",
   "seed": 1883,
   "buildingQuota": {
-    "House": 7,
-    "Shop": 2,
-    "Inn": 1
+    "House": 13,
+    "Shop": 4,
+    "Inn": 1,
+    "Temple": 1,
+    "Hall": 1
   },
-  "gates": [],
+  "gates": [
+    {
+      "id": "GAT-001894",
+      "connectionId": "CON-001892",
+      "angleDeg": -107,
+      "angleFixed": true
+    },
+    {
+      "id": "GAT-001895",
+      "connectionId": "CON-001893",
+      "angleDeg": -44,
+      "angleFixed": true
+    },
+    {
+      "id": "GAT-001936",
+      "connectionId": "CON-001932",
+      "angleDeg": 15,
+      "angleFixed": true
+    }
+  ],
   "streets": [],
-  "buildings": []
+  "buildings": [
+    {
+      "id": "BLD-001896",
+      "name": "領主の城",
+      "type": "Castle",
+      "placement": "Manual",
+      "localPos": {
+        "x": 0,
+        "y": 34
+      },
+      "localYawDeg": 270,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    },
+    {
+      "id": "BLD-001897",
+      "name": "アドルの倉",
+      "type": "Hall",
+      "placement": "Manual",
+      "localPos": {
+        "x": -42,
+        "y": 28
+      },
+      "localYawDeg": 270,
+      "streetId": "",
+      "worldPos": {
+        "x": 0,
+        "y": 0
+      },
+      "worldYawDeg": 0
+    }
+  ]
 }

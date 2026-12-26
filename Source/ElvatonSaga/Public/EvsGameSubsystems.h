@@ -16,6 +16,7 @@
 #include "EvsEvents.h"
 #include "EvsChapters.h"
 #include "EvsSpecialTerrain.h"
+#include "EvsYuriaIsland.h"
 #include "EvsTimeGate.h"
 #include "EvsMountainBreak.h"
 #include "EvsRumor.h"
@@ -51,6 +52,7 @@ struct ELVATONSAGA_API FEvsMasterData
 	TMap<FString, TArray<FIntPoint>> DungeonLake;
 	FEvsTimeGateFile TimeGates;				// 時の門（time_gates.json。DEC-358）
 	FEvsMountainBreakFile MountainBreaks;	// 塞ぐ山（mountain_breaks.json。DEC-406〜408）
+	FEvsYuriaIslandFile YuriaIsland;		// ユリア島の霧・虹の橋・神殿（yuria_island.json。DEC-488）
 	FEvsDungeonBossFile DungeonBosses;		// ダンジョンの奥のボス（dungeon_bosses.json。DEC-355(3)）
 	FEvsDungeonChestFile DungeonChests;		// ダンジョンに足す宝箱（dungeon_chests.json。DEC-398・399）
 	FEvsBookFile Books;						// 読む品の本文（books.json）
@@ -78,6 +80,8 @@ struct ELVATONSAGA_API FEvsMasterData
 	void LoadEvents(const FString& Directory);
 	// イベントを確かめるときに要る、話せる人とクエスト（依頼人）の名前（イベントの編集画面も使う）。
 	EvsEvent::FKnown MakeEventKnown() const;
+	// 物語で仲間になる人（章の手順の joinPeople と、話せる人の person）の人物 ID。小さい順（DEC-489）。
+	TArray<int32> GetStoryPeople() const;
 };
 
 // マスターデータ（仕様書 18.05）。起動時に GameData/ を読む。
@@ -99,6 +103,7 @@ public:
 	void SetActiveServices(const TArray<FEvsServiceDef>& Services) { Data.Scenario.Services = Services; }
 	void SetTimeGates(const FEvsTimeGateFile& Gates) { Data.TimeGates = Gates; }	// 試験で、置き場所を付けて差し替える
 	void SetMountainBreaks(const FEvsMountainBreakFile& Breaks) { Data.MountainBreaks = Breaks; }	// 試験で、場所を付けて差し替える
+	void SetYuriaIsland(const FEvsYuriaIslandFile& File) { Data.YuriaIsland = File; }	// 試験で差し替える（そのあと AEvsGameMode::SpawnYuriaIsland を呼ぶ）
 	void RestoreLoadedServices() { Data.Scenario.Services = LoadedServices; }
 	const TArray<FEvsServiceDef>& GetLoadedServices() const { return LoadedServices; }
 

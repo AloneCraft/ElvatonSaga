@@ -1,6 +1,7 @@
 // 雇い場のそばに立つ傭兵（DEC-447）の試験：立つ人・話して雇う・いなくなる・また立つ・記録の読み直し。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
@@ -64,7 +65,7 @@ namespace EvsHireTalkerTest
 						}
 					}
 					Info->StartTownId = TEXT("HTK-30");
-					const bool bBegun = Wrapper.BeginPlayInTestWorld();
+					const bool bBegun = EvsTestParty::BeginPlayWithPair(Wrapper);
 					GameMode = World->GetAuthGameMode<AEvsGameMode>();
 					Units = World->GetSubsystem<UEvsUnitSubsystem>();
 					Flow = World->GetSubsystem<UEvsScreenFlowSubsystem>();

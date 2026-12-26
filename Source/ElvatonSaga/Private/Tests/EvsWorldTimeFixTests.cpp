@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "HAL/FileManager.h"
@@ -180,7 +181,7 @@ bool FEvsWorldTimeJumpLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -269,7 +270,7 @@ bool FEvsWorldTimeBoundaryLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);
@@ -323,7 +324,7 @@ bool FEvsWorldTimeFixLoopTest::RunTest(const FString& Parameters)
 {
 	FTestWorldWrapper Wrapper;
 	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-		!TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+		!TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.ForwardErrorMessages(this);
 		Wrapper.DestroyTestWorld(true);

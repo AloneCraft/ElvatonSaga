@@ -1,6 +1,7 @@
 // せいなるふね（DEC-372(3)・376(5)(6)）と、時の門（DEC-358・373(2)）の試験。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
@@ -57,7 +58,7 @@ namespace EvsShipGate
 
 		bool Open(FAutomationTestBase& Test)
 		{
-			if (Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) && Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+			if (Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) && Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				World = Wrapper.GetTestWorld();
 				UGameInstance* Instance = World->GetGameInstance();

@@ -181,6 +181,10 @@ bool EvsTownData::Validate(const FEvsTownFile& File, const TArray<FEvsItemDef>& 
 		CheckStock(Town, TEXT("weaponShop（武器屋の品）"), Town.WeaponShop, Seen.Contains(TEXT("WeaponShop")), Items, OutErrors);
 		CheckStockAfter(Town, Seen.Contains(TEXT("WeaponShop")), Items, OutErrors);
 		CheckStock(Town, TEXT("guildShop（ギルドの売店の品）"), Town.GuildShop, Seen.Contains(TEXT("Guild")) && Town.GuildShop.Num() > 0, Items, OutErrors);
+		if (!Seen.Contains(TEXT("Pier")) && !Town.Pier.Location.IsNearlyZero())
+		{
+			OutErrors.Add(FString::Printf(TEXT("町「%s」は、施設 Pier（桟橋）が無いのに pier（桟橋の場所）があります"), *Town.Name));
+		}
 		if (Seen.Contains(TEXT("Recruiter")) != (Town.Recruits.Num() > 0))
 		{
 			OutErrors.Add(FString::Printf(TEXT("町「%s」は、雇い場と recruits（雇える人）のどちらか片方しかありません"), *Town.Name));
@@ -219,6 +223,20 @@ bool EvsTownData::Validate(const FEvsTownFile& File, const TArray<FEvsItemDef>& 
 			}
 		}
 	}
+	TSet<FString> FarIds;
+	for (const FEvsPierDef& Pier : File.FarPiers)
+	{
+		bool bTwice = false;
+		FarIds.Add(Pier.World + TEXT(":") + Pier.Id.ToString(), &bTwice);
+		if (Pier.Id.IsNone() || Pier.Name.IsEmpty() || Pier.World.IsEmpty() || bTwice)
+		{
+			OutErrors.Add(FString::Printf(TEXT("farPiers の桟橋「%s」（%s）は、id・name・world のどれかが空か、同じ世界に同じ id が二度あります"), *Pier.Id.ToString(), *Pier.Name));
+		}
+		if (!Pier.Flag.IsNone() && !Pier.Flag.ToString().StartsWith(TEXT("story.")))
+		{
+			OutErrors.Add(FString::Printf(TEXT("farPiers の桟橋「%s」の flag「%s」は story. で始めてください"), *Pier.Id.ToString(), *Pier.Flag.ToString()));
+		}
+	}
 	return OutErrors.Num() == Before;
 }
 
@@ -253,7 +271,7 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 		MatchedWorldIds.Add(World.Id);
 
 		const FString Shown = ShownName(Town);
-		// 出す施設の並び。宿は扉の外へ、残りは広場の中心のまわりに等間隔で置く。
+		// 出す施設の並び。宿（AtDoors の町では店と保管所も）は扉の外へ、残りは広場の中心のまわりに等間隔で置く。
 		TArray<FEvsServiceDef> Made;
 		auto Has = [&Town](const TCHAR* Facility) { return Town.Facilities.Contains(Facility); };
 		if (Has(TEXT("Inn")))
@@ -322,13 +340,41 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 		}
 		if (Has(TEXT("Pier")))
 		{
-			// 桟橋（DEC-376(5)・413）。【仮の置き場所】レベルに桟橋ができるまで、ほかの施設と同じく広場のまわりに置く。
-			Made.Add(MakeService(Town.Tag, TEXT("pier"), FString::Printf(TEXT("%sの桟橋"), *Shown), EEvsServiceKind::Pier, World.Id));
+			// 桟橋（DEC-376(5)・413・487）。置き場所（pier）が書いてあれば、下でその水ぎわへ移す。無ければ、ほかの施設と同じく広場のまわりに置く。
+			FEvsServiceDef Pier = MakeService(Town.Tag, TEXT("pier"), FString::Printf(TEXT("%sの桟橋"), *Shown), EEvsServiceKind::Pier, World.Id);
+			Pier.Pier = Town.Pier;
+			Made.Add(Pier);
 		}
 		for (const FString& Facility : Town.Facilities)
 		{
 			Result.NotBuiltFacilities += IsNotBuilt(Facility) ? 1 : 0;
 		}
+
+		// 建物の扉の外へ置く施設なら、その扉。無ければ nullptr（広場のまわりに置く）。
+		const int32 ItemAt = Town.Facilities.IndexOfByKey(FString(TEXT("ItemShop")));
+		const int32 WeaponAt = Town.Facilities.IndexOfByKey(FString(TEXT("WeaponShop")));
+		auto DoorOf = [&Town, &World, ItemAt, WeaponAt](const FEvsServiceDef& Def) -> const FVector2D*
+		{
+			auto At = [](const TArray<FVector2D>& Doors, int32 Index) { return Doors.IsValidIndex(Index) ? &Doors[Index] : nullptr; };
+			if (Def.Kind == EEvsServiceKind::Inn)
+			{
+				return At(World.InnDoorsM, 0);
+			}
+			if (!Town.AtDoors)
+			{
+				return nullptr;
+			}
+			const FString Id = Def.Id.ToString();
+			if (Id.EndsWith(TEXT("_item")))
+			{
+				return At(World.ShopDoorsM, WeaponAt != INDEX_NONE && WeaponAt < ItemAt ? 1 : 0);
+			}
+			if (Id.EndsWith(TEXT("_weapon")))
+			{
+				return At(World.ShopDoorsM, ItemAt != INDEX_NONE && ItemAt < WeaponAt ? 1 : 0);
+			}
+			return Def.Kind == EEvsServiceKind::SoulVault ? At(World.HallDoorsM, 0) : nullptr;
+		};
 
 		constexpr double RingRadiusM = 10.0;
 		int32 RingIndex = 0;
@@ -346,7 +392,7 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 			{
 				++BetweenCount;
 			}
-			else if (Def.Kind != EEvsServiceKind::Inn || World.InnDoorsM.Num() == 0)
+			else if (!DoorOf(Def))
 			{
 				++RingCount;
 			}
@@ -355,9 +401,9 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 		const int32 PerGap = FMath::DivideAndRoundUp(BetweenCount, Gaps);
 		for (FEvsServiceDef& Def : Made)
 		{
-			if (Def.Kind == EEvsServiceKind::Inn && World.InnDoorsM.Num() > 0)
+			if (const FVector2D* Door = DoorOf(Def))
 			{
-				Def.Location = World.InnDoorsM[0] - World.PlazaM;
+				Def.Location = *Door - World.PlazaM;
 			}
 			else
 			{
@@ -373,6 +419,10 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 				}
 				const double Angle = (2.0 * PI * Slot / Gaps) + 0.5;
 				Def.Location = FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * RingRadiusM;
+				if (Def.Kind == EEvsServiceKind::Pier && !Def.Pier.Location.IsNearlyZero())
+				{
+					Def.Location = Def.Pier.Location;	// 水ぎわ。輪の番号は使ったままにして、ほかの施設を動かさない（広場に立つ人が、施設の場所に合わせて置いてあるため）
+				}
 			}
 			Result.Services.Add(Def);
 		}
@@ -406,4 +456,25 @@ EvsTownData::FBuildResult EvsTownData::Build(const FEvsTownFile& File, const TAr
 		Result.MatchedTowns, Result.SkippedTowns, Result.Services.Num(), Result.NotBuiltFacilities,
 		Result.bKeptStartPlaceholders ? TEXT("（始めの町の仮の施設だけ残した）") : TEXT(""));
 	return Result;
+}
+
+TArray<FEvsServiceDef> EvsTownData::FarPierServices(const FEvsTownFile& File, const FString& WorldId)
+{
+	TArray<FEvsServiceDef> Out;
+	for (const FEvsPierDef& Pier : File.FarPiers)
+	{
+		if (Pier.World != WorldId)
+		{
+			continue;
+		}
+		FEvsServiceDef Def;
+		Def.Id = Pier.Id;
+		Def.Name = Pier.Name + TEXT("の桟橋");
+		Def.Kind = EEvsServiceKind::Pier;
+		Def.Location = Pier.Location;
+		Def.AtWorld = true;
+		Def.Pier = Pier;
+		Out.Add(Def);
+	}
+	return Out;
 }

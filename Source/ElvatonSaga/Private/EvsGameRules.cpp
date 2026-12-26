@@ -1611,6 +1611,7 @@ void EvsChestSource::Resolve(const TArray<FEvsWorldChest>& WorldChests, const TA
 		FEvsChestDef Def;
 		Def.Id = FName(*World.Id);
 		Def.Location = World.Center - ScenarioOrigin;
+		Def.OpenFlag = World.OpenFlag.IsEmpty() ? FName() : FName(*World.OpenFlag);
 		for (const FEvsWorldChestItem& Line : World.Items)
 		{
 			FEvsChestEntry Entry;
@@ -1641,6 +1642,18 @@ void EvsChestSource::Resolve(const TArray<FEvsWorldChest>& WorldChests, const TA
 		}
 		Seen.Add(Def.Id);
 		OutChests.Add(Def);
+	}
+}
+
+void EvsChestSource::DropDeadOpenFlags(TArray<FEvsChestDef>& Chests, const TArray<FEvsUnitTypeDef>& UnitTypes, TArray<FString>& OutWarnings)
+{
+	for (FEvsChestDef& Def : Chests)
+	{
+		if (!Def.OpenFlag.IsNone() && !UnitTypes.ContainsByPredicate([&Def](const FEvsUnitTypeDef& T) { return T.DefeatFlag == Def.OpenFlag; }))
+		{
+			OutWarnings.Add(FString::Printf(TEXT("宝箱 %s の開く印 %s を立てる敵がいないので、初めから開く箱にします"), *Def.Id.ToString(), *Def.OpenFlag.ToString()));
+			Def.OpenFlag = FName();
+		}
 	}
 }
 

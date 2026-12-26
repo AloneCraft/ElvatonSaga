@@ -337,7 +337,7 @@ bool AEvsGameMode::UseService(FName ServiceId, FString& OutMessage)
 			OutMessage = Def->Name + TEXT("：") + Error;
 			return false;
 		}
-		const int32 Count = EvsShip::Destinations(Master->Get().Scenario.Services, Def->Id).Num();
+		const int32 Count = FindShipDestinations(Def->Id).Num();
 		if (Count == 0)
 		{
 			OutMessage = Def->Name + TEXT("：行ける港が無い");

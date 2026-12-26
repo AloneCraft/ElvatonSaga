@@ -42,6 +42,37 @@ struct FEvsMountainRegion
 	TArray<FVector2D> PolygonM;
 };
 
+// 物語の途中で、海や谷の上に架かる橋の床（虹の橋。DEC-488）。まっすぐな線で、床の高さは線に沿って等しい間隔で持つ。
+struct FEvsRaisedDeck
+{
+	FVector2D StartM = FVector2D::ZeroVector;	// 世界座標 m
+	FVector2D EndM = FVector2D::ZeroVector;
+	double HalfWidthM = 0.0;
+	TArray<double> HeightsM;	// 2 個以上。初めが StartM、終わりが EndM の床の高さ［m］
+
+	// 位置［m］が床の上なら、床の高さを OutHeightM へ入れて true。
+	bool HeightAt(const FVector2D& PosM, double& OutHeightM) const
+	{
+		const FVector2D AB = EndM - StartM;
+		const double Length = AB.Size();
+		if (HeightsM.Num() < 2 || Length <= UE_KINDA_SMALL_NUMBER)
+		{
+			return false;
+		}
+		const FVector2D Dir = AB / Length;
+		const double Along = FVector2D::DotProduct(PosM - StartM, Dir);
+		const double Across = FMath::Abs(FVector2D::DotProduct(PosM - StartM, FVector2D(-Dir.Y, Dir.X)));
+		if (Along < 0.0 || Along > Length || Across > HalfWidthM)
+		{
+			return false;
+		}
+		const double At = Along / Length * (HeightsM.Num() - 1);
+		const int32 Index = FMath::Clamp(static_cast<int32>(At), 0, HeightsM.Num() - 2);
+		OutHeightM = FMath::Lerp(HeightsM[Index], HeightsM[Index + 1], At - Index);
+		return true;
+	}
+};
+
 // 地面の高さを答える。人物（MassEntity）の移動が、どのスレッドからでも問い合わせる。
 // 地形の計算式（FEvsTerrainSampler）をそのまま使うので、ナビメッシュが無い野外でも高さが分かる。
 //
@@ -63,6 +94,7 @@ public:
 	bool HasTerrain() const { return Sampler.IsValid() || Grid.IsValid(); }
 
 	// 位置［cm］から地面の高さ［cm］を返す。地形が無ければ 0。地形の高さで、ダンジョンの階は考えない（地形に置く物に使う）。
+	// 架かっている橋の床の上では、床の高さ（地面のほうが高ければ地面）。
 	double GetGroundZ(double XCm, double YCm) const;
 
 	// ---- 多階建てのダンジョン（DEC-377）----
@@ -95,7 +127,7 @@ public:
 	bool IsNearBarrier(double XCm, double YCm) const;
 	// From から To［cm］の線が、倒木・大岩の列の線分を横切るか。
 	bool CrossesBarrier(const FVector2D& FromCm, const FVector2D& ToCm) const;
-	// 仲間の経路選び用。列の線と、その歩けない幅の両方を調べる。
+	// 仲間の経路選び用。列の線と、その歩けない幅の両方と、崩れていない山へ入るかを調べる。
 	bool IsBarrierObstructing(const FVector2D& FromCm, const FVector2D& ToCm) const;
 	// 入れない水か、倒木・大岩の列のそばか、崩れていない山の中か。
 	bool IsBlockedAt(double XCm, double YCm) const;
@@ -125,6 +157,13 @@ public:
 	bool IsMountainBlockedAt(double XCm, double YCm) const;
 	// From から To［cm］への動きで、崩れていない山へ入るか（角を飛び越える動きも）。From がすでに中なら偽（閉じ込めない）。
 	bool EntersMountain(const FVector2D& FromCm, const FVector2D& ToCm) const;
+
+	// ---- 物語の途中で架かる橋の床（DEC-488）----
+	// 架かっている床を入れ替える（空なら、どこにも架かっていない）。床の上では、下が海でも入れない水にならない。
+	void SetRaisedDecks(const TArray<FEvsRaisedDeck>& InDecks);
+	// 位置［cm］が、架かっている橋の床の上か。
+	bool IsOnRaisedDeck(double XCm, double YCm) const;
+
 	// 戻った水か、外した橋の真ん中の範囲か（位置は cm）。外していない橋の上は、水が戻っても false。
 	bool IsStoryWaterAt(double XCm, double YCm) const;
 
@@ -145,4 +184,5 @@ private:
 	TSet<FString> RemovedSpans;
 	TArray<FEvsMountainRegion> MountainRegions;
 	TSet<FString> BrokenMountains;
+	TArray<FEvsRaisedDeck> RaisedDecks;
 };

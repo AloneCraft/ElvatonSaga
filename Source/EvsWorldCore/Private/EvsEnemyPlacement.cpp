@@ -214,7 +214,7 @@ FEvsEnemyPlacementResult EvsEnemyPlacement::Place(const FEvsWorldDoc& Doc, const
 	{
 		const FEvsConnectionDef* Conn = Doc.Roads.Connections.FindByPredicate([Strip](const FEvsConnectionDef& C) { return C.Id == Strip->OwnerId; });
 		const FEvsTownDef* From = Conn ? EvsEnemyFindTown(Doc, Conn->FromTown) : nullptr;
-		const FEvsTownDef* To = Conn ? EvsEnemyFindTown(Doc, Conn->ToTown) : nullptr;
+		const FEvsTownDef* To = Conn ? (Conn->HasToPoint ? From : EvsEnemyFindTown(Doc, Conn->ToTown)) : nullptr;	// 点で終わる道（DEC-465）は、出発の町の段で置く
 		if (From == nullptr || To == nullptr || Strip->PointsM.Num() < 2) { Skip(Strip->OwnerId, TEXT("街道の両端の町が見つかりません")); continue; }
 		TownsWithRoad.Add(From->Id);
 		TownsWithRoad.Add(To->Id);

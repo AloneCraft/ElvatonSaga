@@ -1,0 +1,19 @@
+{
+  "id": "ev_dolf_elder",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "dolf_elder"
+  },
+  "do": [
+    {
+      "choose": [
+        { "when": "story.dolf_mountain", "do": [
+          { "say": "l1", "text": "ほんとうに、降ったねえ。……みんな、下りていて、よかった" }
+        ] },
+        { "else": [
+          { "say": "l2", "text": "札をかざせば、星が降ると言うがね" }
+        ] }
+      ]
+    }
+  ]
+}

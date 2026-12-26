@@ -124,6 +124,7 @@ void AEvsGameMode::SetupTitleScreen()
 	TArray<FStep> Steps = {
 		{ 3.0, Shot(TEXT("screens_1_title.png"), TEXT("題名")) },
 		{ 4.0, [WeakFlow]() { if (WeakFlow.IsValid()) { WeakFlow->StartNewGame(); } } },
+		{ 4.2, [WeakMode]() { if (AEvsGameMode* Mode = WeakMode.Get()) { Mode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }); } } },	// 始めは主人公 1 人なので、一行を写すために加える（DEC-489）
 		{ 5.0, Shot(TEXT("screens_2_playing.png"), TEXT("はじめから")) },
 		// 会話の窓（DEC-291）：依頼人の 2m 手前へ移り、依頼を受けてから話し直して、ふだんの台詞を窓に出す。
 		{ 5.2, [WeakMode]()

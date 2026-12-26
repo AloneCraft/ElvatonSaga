@@ -362,7 +362,7 @@ bool FEvsTfkMayorTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("役の名で呼ぶ"), Def->Name, FString(TEXT("ローランの町長")));
-	TestEqual(TEXT("ローラン（札 25）に立つ"), TfkTownTag(Data, TfkServices(Data), *Def), 25);
+	TestTrue(TEXT("ローランの広場に立つ（桟橋を海ぎわへ移しても、町に残る。DEC-487）"), Def->Town == TEXT("TWN-000024") && Def->NearService.IsNone());
 
 	const TArray<FString> First = { TEXT("ローランへようこそ。王も城も無い、塩と魚の港だよ。"), TEXT("町長といっても、浜の寄り合いの世話役さ。") };
 	const TArray<FString> Usual = { TEXT("朝は魚、昼は塩。空を見てから、その日の仕事を決めるんだ。") };

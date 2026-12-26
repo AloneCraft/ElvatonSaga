@@ -1,0 +1,10 @@
+{
+  "id": "ev_dolf_stone_use",
+  "start": {
+    "by": ["use"],
+    "who": "dolf_stone"
+  },
+  "do": [
+    { "flag": "story.dolf_mountain" }
+  ]
+}

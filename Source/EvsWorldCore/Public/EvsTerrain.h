@@ -32,6 +32,42 @@ struct EVSWORLDCORE_API FEvsLandslideDef
 	UPROPERTY() int32 Boulders = 6;			// 上に置く大岩の数（0〜30）
 };
 
+// 峠（DEC-468）：歩いて越えられない山の尾根や、海へ落ちる急な斜面に、緩い通り道をならす。地面の高さだけを変え、道の色は塗らない。
+// 意味データの sketch.json の "passes"（空なら書かない）。両端の外は、いまの地面のまま。
+USTRUCT()
+struct EVSWORLDCORE_API FEvsPassDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() double WidthM = 8.0;		// 平らな通り道の幅（4〜30）
+	UPROPERTY() TArray<FVector2D> Points;	// 中心線の点（m）。2〜32 点
+};
+
+// 峠の、計算した形。中心線を EvsPass::SpacingM ごとに区切った点と、その高さ。
+struct FEvsPassShape
+{
+	FString Id;
+	FString Name;
+	double HalfWidthM = 4.0;
+	TArray<FVector2D> PointsM;
+	TArray<double> ProfileM;			// 各点の通り道の高さ（PointsM と同じ数）。隣どうしの坂は EvsPass::Slope 以下
+	FBox2D Box = FBox2D(ForceInit);		// 地面を変える範囲
+};
+
+namespace EvsPass
+{
+	inline constexpr double SpacingM = 4.0;			// 中心線の点の間隔
+	inline constexpr double Slope = 0.20;			// 通り道の坂を作るときの上限（検査の上限 22% に、曲がりのぶんの余裕を残す）
+	inline constexpr double SmoothM = 12.0;			// 坂の変わり目を丸める幅の半分
+	inline constexpr double SideSlope = 0.8;		// 通り道の縁のすぐ外の、脇の斜面の傾き。外へ行くほど急になる
+	inline constexpr double SideCurve = 0.05;		// 脇の斜面が急になる割合（縁から e m の所の高さの差の上限は SideSlope × e + SideCurve × e²）
+	inline constexpr double SideMix = 0.3;			// 縁から e m の所で、いちばん近い線分より SideMix × e m 遠い線分まで、高さを混ぜる
+	inline constexpr double ReachM = 60.0;			// 地面を変える、縁からの距離の上限（ここでの高さの差の上限は 228m）
+	inline constexpr double AboveSeaM = 1.5;		// 海のある世界で、通り道を水面より高く保つ量
+}
+
 // 基本地形の設定。数値は 03_生成規則.md の定数表と同じ。
 USTRUCT()
 struct EVSWORLDCORE_API FEvsTerrainSettings
@@ -75,6 +111,8 @@ struct EVSWORLDCORE_API FEvsMaskTerrainSettings
 	// 谷：山の高さを最大でこの割合だけ下げる筋を刻む（0〜1）。0 で刻まない。山の高い所ほど深く刻まれる。
 	UPROPERTY() double ValleyDepthFraction = 0.25;
 	UPROPERTY() double ValleyWavelengthM = 500.0;
+	// 起伏のノイズの原点（世界の m。DEC-467）。別の世界の地形をずらして置いた世界で、元と同じ起伏にするために使う。0 なら世界の中心。
+	UPROPERTY() FVector2D NoiseOriginM = FVector2D::ZeroVector;
 };
 
 // 地形の分類から作った高さ（EvsMapImport.h）。作った後は中身を変えないので、共有して使う。
@@ -106,6 +144,10 @@ public:
 	// 山崩れの盛り上がりの高さ［m］（どの山崩れにもかからなければ 0）。
 	double LandslideHeightM(double X, double Y) const;
 
+	// 峠を足す（DEC-468）。山崩れのあと、共有する前に呼ぶ。通り道の高さは、いまの地面から計算する。
+	void SetPasses(const TArray<FEvsPassDef>& InPasses);
+	const TArray<FEvsPassShape>& GetPasses() const { return Passes; }
+
 	// 尾根の筋の値（0〜1）。G1 の Ridge と同じ式（1 − |勾配ノイズ|、波長 RidgeWavelengthM）。
 	double RidgeValue(double X, double Y) const;
 
@@ -119,9 +161,11 @@ private:
 	};
 
 	double GradientNoise(double X, double Y, uint64 Layer) const;
+	double HeightWithoutPasses(double X, double Y) const;	// 山地か分類の高さ + 山崩れ
 
 	FEvsTerrainSettings Settings;
 	TArray<FMountain> Mountains;
 	FEvsMaskTerrainPtr MaskTerrain; // 作った後は変えない
 	TArray<FEvsLandslideDef> Landslides;
+	TArray<FEvsPassShape> Passes;
 };

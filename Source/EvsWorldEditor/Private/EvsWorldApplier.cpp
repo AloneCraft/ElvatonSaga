@@ -161,13 +161,19 @@ namespace
 			Anchor.PlazaM = Plaza ? Plaza->CenterM : Town.Center;
 			Anchor.HeightM = Terrain.HeightM(Anchor.PlazaM.X, Anchor.PlazaM.Y);
 			Anchor.RadiusM = Town.RadiusM;
+			if (Town.Terraces >= 2)
+			{
+				// 段々の町は広場がいちばん上の段にある。ゲームは広場を中心とする円で「町の中」を決めるので、下の段まで入るように広げる（DEC-483）。
+				Anchor.RadiusM += FVector2D::Distance(Anchor.PlazaM, Town.Center);
+			}
 			Anchor.Group = GroupOf.FindRef(Town.Id);
 			for (const FEvsGenBuilding& B : Plan.Buildings)
 			{
-				if (B.TownId == Town.Id && B.Type == EEvsBuildingType::Inn)
+				if (B.TownId == Town.Id && (B.Type == EEvsBuildingType::Inn || B.Type == EEvsBuildingType::Shop || B.Type == EEvsBuildingType::Hall))
 				{
 					const double Yaw = FMath::DegreesToRadians(B.WorldYawDeg);
-					Anchor.InnDoorsM.Add(B.WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (B.SizeM.X * 0.5 + 1.5));
+					TArray<FVector2D>& Doors = B.Type == EEvsBuildingType::Inn ? Anchor.InnDoorsM : (B.Type == EEvsBuildingType::Shop ? Anchor.ShopDoorsM : Anchor.HallDoorsM);
+					Doors.Add(B.WorldPosM + FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw)) * (B.SizeM.X * 0.5 + 1.5));
 				}
 				else if (B.TownId == Town.Id && B.Type == EEvsBuildingType::Castle)
 				{
@@ -1532,29 +1538,23 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 	for (const FEvsGenRiver& River : Plan.Rivers)
 	{
 		if (River.bDry) { continue; }	// 干上がった川床は歩ける地面（ナビメッシュから外さない）
-		int32 Start = 0;
 		int32 Part = 0;
-		while (Start + 1 < River.PointsM.Num())
+		for (const FEvsGenWaterSpan& Span : EvsWorldGen::RiverWaterSpans(River, 50.0))	// 浅瀬（DEC-468）の所には箱を置かない
 		{
-			int32 End = Start + 1;
-			while (End + 1 < River.PointsM.Num() && River.DistM[End] - River.DistM[Start] < 50.0)
-			{
-				++End;
-			}
 			double Low = TNumericLimits<double>::Max();
 			double High = TNumericLimits<double>::Lowest();
-			for (int32 I = Start; I <= End; ++I)
+			for (int32 I = Span.First; I <= Span.Last; ++I)
 			{
 				Low = FMath::Min(Low, Terrain.HeightM(River.PointsM[I].X, River.PointsM[I].Y));
 				High = FMath::Max(High, River.SurfaceM[I]);
 			}
 			Low -= 2.0;
 			High += 0.3;
-			const FVector2D A = River.PointsM[Start];
-			const FVector2D B = River.PointsM[End];
+			const FVector2D D = (Span.B - Span.A).GetSafeNormal();
+			const FVector2D A = Span.A - D * Span.ExtraA;	// 曲がりの外側を取りこぼさないよう、前後へ川幅の半分ずつ長く（浅瀬の側は延ばさない）
+			const FVector2D B = Span.B + D * Span.ExtraB;
 			const FVector2D Mid = (A + B) * 0.5;
-			const FVector2D D = (B - A).GetSafeNormal();
-			const double Length = FVector2D::Distance(A, B) + River.WidthM;	// 曲がりの外側を取りこぼさないよう、川幅ぶん長く
+			const double Length = FVector2D::Distance(A, B);
 			const FVector Center(Mid.X * 100.0, Mid.Y * 100.0, (Low + High) * 50.0);
 			ANavModifierVolume* Volume = World->SpawnActor<ANavModifierVolume>(Center, FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)), 0.0));
 			if (Volume)
@@ -1574,7 +1574,6 @@ int32 EvsWorldApplier::UpdateNavBounds(UWorld* World, const FEvsWorldDoc& Doc)
 				}
 				++Count;
 			}
-			Start = End;
 		}
 	}
 	return Count;
@@ -1628,10 +1627,10 @@ TArray<FEvsCheckIssue> EvsWorldApplier::CheckNavPaths(UWorld* World, const FEvsW
 			continue;
 		}
 		const TOptional<FVector2D> A = Plaza(C->FromTown);
-		const TOptional<FVector2D> B = Plaza(C->ToTown);
+		const TOptional<FVector2D> B = C->HasToPoint ? TOptional<FVector2D>(C->ToPoint) : Plaza(C->ToTown);	// 点で終わる道（DEC-465）は、その点まで
 		if (A.IsSet() && B.IsSet())
 		{
-			Try(C->Id, FString::Printf(TEXT("接続 %s（町の広場どうし）"), *C->Id), Ground(A.GetValue(), 1.0), Ground(B.GetValue(), 1.0), A.GetValue());
+			Try(C->Id, FString::Printf(TEXT("接続 %s（%s）"), *C->Id, C->HasToPoint ? TEXT("町の広場から道の終わりの点") : TEXT("町の広場どうし")), Ground(A.GetValue(), 1.0), Ground(B.GetValue(), 1.0), A.GetValue());
 		}
 	}
 	// ② 各建物の扉の内側の点（扉の中心から中へ 1.5m、床の高さ）から、その町の広場へ。

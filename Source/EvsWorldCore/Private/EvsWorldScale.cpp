@@ -120,6 +120,17 @@ bool EvsWorldScale::ExpandSpacing(FEvsWorldDoc& Doc, int32 Factor, FString& OutE
 		{
 			P = Q(P * K);
 		}
+		for (FEvsFordDef& Ford : River.Fords)
+		{
+			Ford.At = Q(Ford.At * K);	// 長さと水の深さは、川の幅と同じく変えない
+		}
+	}
+	for (FEvsPassDef& Pass : Out.Sketch.Passes)
+	{
+		for (FVector2D& P : Pass.Points)
+		{
+			P = Q(P * K);
+		}
 	}
 	for (FEvsProtectArea& Area : Out.Protect.Areas)
 	{
@@ -146,6 +157,7 @@ bool EvsWorldScale::ExpandSpacing(FEvsWorldDoc& Doc, int32 Factor, FString& OutE
 			P = Q(P * K);
 		}
 		Connection.BridgeAt = Q(Connection.BridgeAt * K);
+		Connection.ToPoint = Q(Connection.ToPoint * K);
 	}
 	for (FEvsWorldEnemyGroup& Group : Out.Enemies.Groups)
 	{

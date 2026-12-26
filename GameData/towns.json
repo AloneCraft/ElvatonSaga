@@ -1,12 +1,18 @@
 {
   "guildRevivePrice": 50,
   "fortunePrice": 100,
+  "farPiers": [
+    { "id": "pier_yuria", "name": "ユリア島", "world": "W1", "location": { "x": -1614, "y": 36 }, "yawDeg": 310, "waterM": 0, "flag": "story.yuria_risen" },
+    { "id": "pier_yuria", "name": "ユリア島", "world": "W2", "location": { "x": -5646, "y": 4068 }, "yawDeg": 310, "waterM": 0, "flag": "story.yuria_risen" },
+    { "id": "pier_ring_isles", "name": "輪の島々", "world": "W2", "location": { "x": 4094, "y": -5236 }, "yawDeg": 150, "waterM": 0, "flag": "story.ch09_sea_fog" }
+  ],
   "towns": [
     {
       "tag": 30,
       "name": "サイナス城下",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "SoulVault", "Recruiter", "Pier"],
+      "pier": { "location": { "x": 30, "y": -30 }, "yawDeg": 0, "waterM": 18, "drawn": false },
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue"],
       "recruits": [12, 13, 14, 15, 16, 17, 18, 19],
       "recruitSpots": [{ "x": 5.7, "y": -4.5 }, { "x": -4.3, "y": -5 }, { "x": 8.2, "y": -4.3 }, { "x": -4.1, "y": -7.6 }, { "x": 6, "y": -7.2 }, { "x": 8.6, "y": -6.9 }]
@@ -31,6 +37,7 @@
       "name": "ローラン",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "Tavern", "Pier"],
+      "pier": { "location": { "x": -395, "y": 194 }, "yawDeg": 135, "waterM": 0 },
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"]
     },
     {
@@ -46,6 +53,7 @@
       "name": "ネヴァ",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "Pier"],
+      "pier": { "location": { "x": 118, "y": 22 }, "yawDeg": 25, "waterM": 18 },
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kagi"]
     },
     {
@@ -62,6 +70,7 @@
       "tavernRecruits": [44],
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern", "Pier"],
+      "pier": { "location": { "x": -62, "y": -166 }, "yawDeg": 235, "waterM": 0 },
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi", "tool_shiokaze_no_fue"],
       "weaponShop": ["eq_trident", "eq_uroko_yoroi"]
     },
@@ -70,6 +79,7 @@
       "name": "ドルフ",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern", "Pier"],
+      "pier": { "location": { "x": -64, "y": 50 }, "yawDeg": 130, "waterM": 0 },
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"],
       "weaponShop": ["eq_leather_knife", "eq_ki_yumi", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_ki_tate", "eq_glass_tsue", "eq_madou_boushi", "eq_tetsu_yumi", "eq_tetsu_kabuto", "eq_tetsu_tate"]
     },
@@ -101,6 +111,7 @@
       "name": "サーラ",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault", "Guild", "Pier"],
+      "pier": { "location": { "x": -20, "y": -77 }, "yawDeg": 250, "waterM": 0 },
       "itemShop": ["potion", "antidote", "ball_adan", "tool_kaze_no_fue", "tool_kagi"],
       "weaponShop": ["eq_saara_tsurugi", "eq_saara_yoroi", "eq_saara_kabuto", "eq_saara_tate", "eq_mahou_manto", "eq_mahou_fuudo", "eq_mahou_tate", "eq_silver_mail"],
       "guildShop": ["ball_sureto"]
@@ -118,6 +129,7 @@
       "name": "ネレイア",
       "innPrice": 50,
       "facilities": ["Inn", "ItemShop", "WeaponShop", "Tavern", "Pier"],
+      "pier": { "location": { "x": -8, "y": 416 }, "yawDeg": 105, "waterM": 18 },
       "itemShop": ["potion", "antidote", "ball_adan", "tool_inori_no_wa", "tool_kagi"],
       "weaponShop": ["eq_leather_knife", "eq_ki_yumi", "eq_kawa_yoroi", "eq_kawa_kabuto", "eq_ki_tate", "eq_glass_tsue", "eq_madou_boushi", "eq_tetsu_yumi", "eq_tetsu_kabuto", "eq_tetsu_tate"]
     },
@@ -221,7 +233,8 @@
       "name": "ラゴン城",
       "displayName": "アルデラ",
       "innPrice": 50,
-      "facilities": ["Inn", "ItemShop", "WeaponShop", "SoulVault"],
+      "facilities": ["Inn", "WeaponShop", "ItemShop", "SoulVault"],
+      "atDoors": true,
       "itemShop": ["potion", "antidote", "ball_adan", "ball_kemuri", "ball_boa", "tool_kagi"],
       "weaponShop": ["eq_sword", "eq_katana", "eq_ruby_tsue", "eq_uroko_yoroi", "eq_mahou_tate", "eq_mahou_fuudo", "eq_seinaru_manto"]
     }

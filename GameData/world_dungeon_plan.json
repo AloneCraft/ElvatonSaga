@@ -420,8 +420,8 @@
       "kind": "tower",
       "tier": 3,
       "at": {
-        "x": 2900,
-        "y": 250
+        "x": 2675,
+        "y": 100
       },
       "where": "ラバン城（DEC-306。原作の「ラバン城の 2 階のいずみ」。平和な城なので敵はいない）",
       "modules": 4,
@@ -457,10 +457,103 @@
         "x": -2520,
         "y": 2060
       },
-      "where": "ミレトのふもとの洞窟の入口。奥の出口の輪に立つと、山の中のラゴン城の門のそば（山道の終わり）へ出る近道（DEC-333。段は【仮】）",
+      "where": "ミレトのふもとの洞窟の入口。奥の出口の輪に立つと、山の中のアルデラの門のそば（山道の終わり）へ出る近道（DEC-333。段は【仮】）",
       "modules": 4,
       "equipment": [],
       "extraChests": 2
+    },
+    {
+      "key": "ice_tunnel",
+      "exitTo": {
+        "x": 2377,
+        "y": -1271
+      },
+      "enterFromExit": true,
+      "name": "氷の坑道",
+      "kind": "cave",
+      "tier": 3,
+      "at": {
+        "x": 2686,
+        "y": -1138
+      },
+      "where": "オルファンの東。山の上のアイスパレスへ抜ける、両口の坑道（DEC-473・482）。並び・こわれた橋・中身は手で決めた（手引き 53）",
+      "modules": 5,
+      "equipment": [
+        [
+          {
+            "item": "key_ice_doll",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 2
+    },
+    {
+      "key": "elda_tunnel",
+      "gimmick": "switch",
+      "exitTo": {
+        "x": 1373,
+        "y": 973
+      },
+      "enterFromExit": true,
+      "name": "エルダの坑道",
+      "kind": "cave",
+      "tier": 4,
+      "at": {
+        "x": 1338,
+        "y": 1568
+      },
+      "where": "ネレイアの近く。山の上のエルダの塔へ抜ける、両口の坑道（DEC-473・482）。並びと中身は手で決めた（手引き 53）",
+      "modules": 5,
+      "equipment": [],
+      "extraChests": 3
+    },
+    {
+      "key": "agura_tunnel",
+      "gimmick": "lock",
+      "exitTo": {
+        "x": 715,
+        "y": 467
+      },
+      "enterFromExit": true,
+      "name": "アグーラの坑道",
+      "kind": "cave",
+      "tier": 5,
+      "at": {
+        "x": 286,
+        "y": 1042
+      },
+      "where": "ガレリアの東。山の上のアグーラの塔へ抜ける、両口の坑道（DEC-473・482）。並びと中身は手で決めた（手引き 53）",
+      "modules": 5,
+      "equipment": [
+        [
+          {
+            "item": "tool_kagi",
+            "count": 1
+          }
+        ]
+      ],
+      "extraChests": 2
+    },
+    {
+      "key": "aranas_tunnel",
+      "gimmick": "switch",
+      "exitTo": {
+        "x": 3205,
+        "y": -3431
+      },
+      "enterFromExit": true,
+      "name": "アラナスの坑道",
+      "kind": "cave",
+      "tier": 5,
+      "at": {
+        "x": 3204,
+        "y": -3070
+      },
+      "where": "北西の山のふもと。山の上のアラナスの塔へ抜ける、両口の坑道（DEC-473・482）。並びと中身は手で決めた（手引き 53）",
+      "modules": 5,
+      "equipment": [],
+      "extraChests": 3
     }
   ]
 }

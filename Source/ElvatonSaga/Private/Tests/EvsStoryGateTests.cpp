@@ -2,6 +2,7 @@
 // 試しの第 9 章は、試験の世界のマスターデータだけに足す（GameData には、場所ができるまで入れない）。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/Character.h"
@@ -75,7 +76,7 @@ namespace EvsStoryGate
 			TArray<FEvsChapterDef>& Chapters = const_cast<FEvsMasterData&>(Master->Get()).Chapters.Chapters;
 			Chapters.RemoveAll([](const FEvsChapterDef& C) { return C.Number >= 9; });
 			Chapters.Add(Nine());
-			const bool bBegun = Wrapper.BeginPlayInTestWorld();
+			const bool bBegun = EvsTestParty::BeginPlayWithPair(Wrapper);
 			GameMode = World->GetAuthGameMode<AEvsGameMode>();
 			Units = World->GetSubsystem<UEvsUnitSubsystem>();
 			Battle = World->GetSubsystem<UEvsBattleSubsystem>();

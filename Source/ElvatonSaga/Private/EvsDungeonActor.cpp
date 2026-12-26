@@ -193,6 +193,10 @@ void AEvsDungeonActor::Build(const FEvsDungeonLayout& InLayout, TFunctionRef<dou
 			{
 				continue;
 			}
+			if (ChasmCells.Contains(FIntPoint(X, Y)))
+			{
+				continue;	// 氷の橋の谷：見た目と当たりは AEvsIceBridge が持つ
+			}
 			if (LakeCells.Contains(FIntPoint(X, Y)))
 			{
 				// 地底湖：床より 40cm 低い水面と、見えない当たりの箱（人の背より高い）。

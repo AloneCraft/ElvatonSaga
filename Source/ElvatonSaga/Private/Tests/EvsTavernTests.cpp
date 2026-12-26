@@ -1,6 +1,7 @@
 // 酒場「人魚のなみだ」で傭兵バルバロスを雇う（DEC-415）の試験。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
@@ -50,7 +51,7 @@ namespace EvsTavernTest
 
 		bool Open(FAutomationTestBase& Test)
 		{
-			if (Test.TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+			if (Test.TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				UWorld* World = Wrapper.GetTestWorld();
 				UGameInstance* Instance = World->GetGameInstance();

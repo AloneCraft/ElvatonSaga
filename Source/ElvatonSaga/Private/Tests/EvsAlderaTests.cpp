@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Misc/FileHelper.h"
@@ -54,6 +55,11 @@ namespace
 		Ref.Name = WorldName;
 		Ref.PlazaM = PlazaM;
 		Ref.InnDoorsM = InnDoorsM;
+		if (InnDoorsM.Num() > 0)	// 扉のある世界：店 2 軒と館の扉も渡す
+		{
+			Ref.ShopDoorsM = { PlazaM + FVector2D(90.0, -80.0), PlazaM + FVector2D(80.0, -40.0) };
+			Ref.HallDoorsM = { PlazaM + FVector2D(-8.0, -24.0) };
+		}
 		return EvsTownData::Build(File, { Ref }, AldTown, {}).Services;
 	}
 
@@ -137,7 +143,7 @@ namespace
 		TArray<FName> People;
 		for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
 		{
-			if (Talker.NearService == FName(TEXT("town60_inn")))
+			if (Talker.Town == AldTown.ToString())
 			{
 				People.Add(Talker.Id);
 			}
@@ -239,7 +245,7 @@ bool FEvsAldInGameTest::RunTest(const FString& Parameters)
 			Aldera.RadiusM = 60.0;
 			Info->Towns = { Start, Aldera };
 			Info->StartTownId = Start.TownId;
-			const AEvsGameMode* GameMode = Wrapper.BeginPlayInTestWorld() ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
+			const AEvsGameMode* GameMode = EvsTestParty::BeginPlayWithPair(Wrapper) ? World->GetAuthGameMode<AEvsGameMode>() : nullptr;
 			if (TestNotNull(TEXT("進行役"), GameMode))
 			{
 				TestEqual(TEXT("町の名前"), GameMode->GetTownName(AldTown), FString(AldShownName));
@@ -289,27 +295,12 @@ bool FEvsAldShopTest::RunTest(const FString& Parameters)
 		TArray<FString> Errors;
 		TestTrue(Label + TEXT("：品は全部あり、値段が付いている"), EvsServices::ValidateStock(Services, Data.Items, Data.People, Errors) && Errors.Num() == 0);
 
-		// 宿の場所は、店を足す前と同じ（王と 14 人は宿からのずれで立つ）。
+		// 宿の場所は、店を足す前と同じ。
 		FEvsTownFile InnOnly = Data.Towns;
 		FEvsTownFacilityDef* Town = InnOnly.Towns.FindByPredicate([](const FEvsTownFacilityDef& T) { return T.Tag == 60; });
 		Town->Facilities = { TEXT("Inn") };
 		const TArray<FEvsServiceDef> Before = AldServices(InnOnly, AldWorldName, PlazaM, bDoor ? DoorsM : TArray<FVector2D>());
 		TestTrue(Label + TEXT("：宿は動かない"), Before.Num() == 1 && Before[0].Location.Equals(Inn->Location, 0.01));
-
-		int32 People = 0;
-		for (const FEvsTalkerDef& Talker : Data.Scenario.Talkers)
-		{
-			if (Talker.NearService != Inn->Id)
-			{
-				continue;
-			}
-			++People;
-			for (const FEvsServiceDef* Shop : { Item, Weapon, Vault })
-			{
-				TestTrue(FString::Printf(TEXT("%s：%s は %s から 1.8m より離れている"), *Label, *Talker.Id.ToString(), *Shop->Name), FVector2D::Distance(Inn->Location + Talker.Location, Shop->Location) > 1.8);
-			}
-		}
-		TestEqual(Label + TEXT("：宿のそばに王と 14 人"), People, 15);
 	}
 	return true;
 }
@@ -366,8 +357,7 @@ bool FEvsAldPeopleTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const TArray<FName> People = AldPeople(Data);
-	TestEqual(TEXT("王と町の人は 15 人"), People.Num(), 15);
-	const TSet<FName> Changing = { FName(TEXT("lagon_01")), FName(TEXT("lagon_05")), FName(TEXT("lagon_07")) };
+	TestEqual(TEXT("老王と町の人は 40 人"), People.Num(), 40);
 	for (const FName Who : People)
 	{
 		if (Who == AldKing)
@@ -386,7 +376,7 @@ bool FEvsAldPeopleTest::RunTest(const FString& Parameters)
 			}
 			Lines.Add(Text);
 		}
-		TestEqual(FString::Printf(TEXT("%s：台詞の数"), *Who.ToString()), Lines.Num(), Changing.Contains(Who) ? 3 : 1);
+		TestEqual(FString::Printf(TEXT("%s：3 つの時期で台詞が違う（DEC-480）"), *Who.ToString()), Lines.Num(), 3);
 	}
 	FAldGame Gate = AldAt(Data, 0);
 	TestTrue(TEXT("門番は、町の名前を言う"), Gate.Talk(TEXT("lagon_14")).Contains(AldShownName));

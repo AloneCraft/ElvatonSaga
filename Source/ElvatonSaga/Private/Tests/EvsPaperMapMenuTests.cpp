@@ -6,6 +6,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "EvsGameRules.h"
 #include "EvsGameFramework.h"
 #include "EvsGameSubsystems.h"
@@ -224,7 +225,7 @@ bool FEvsGamePaperMapTwoTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	FTestWorldWrapper Wrapper;
-	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) || !TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+	if (!TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) || !TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 	{
 		Wrapper.DestroyTestWorld(true);
 		return false;

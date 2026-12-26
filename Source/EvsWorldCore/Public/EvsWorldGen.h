@@ -61,6 +61,27 @@ struct FEvsGenBuilding
 	double PadHeightM = 0.0;	// 段の高さ＝底面の中心での町の基準面の高さ。床は段 + 0.15m
 };
 
+// 川の浅瀬（DEC-468）。川の道のりで表す。
+struct FEvsGenFord
+{
+	double AtS = 0.0;			// 真ん中の道のり［m］
+	FVector2D AtM = FVector2D::ZeroVector;	// 真ん中の点（川の中心線の上）
+	double HalfLengthM = 7.0;
+	double WaterDepthM = 0.2;
+	double OffsetM = 0.0;		// 指定した点から川の中心線までの距離（離れすぎは CHK-12 の誤り）
+};
+
+// 川の、水で通れない区間の 1 つ（ナビメッシュから外す箱の元。浅瀬は含まない）。A から B への線を、前後へ ExtraA・ExtraB だけ延ばして使う。
+struct FEvsGenWaterSpan
+{
+	FVector2D A = FVector2D::ZeroVector;
+	FVector2D B = FVector2D::ZeroVector;
+	double ExtraA = 0.0;
+	double ExtraB = 0.0;
+	int32 First = 0;	// 区間を含む、中心線の点の番号（First から Last まで）
+	int32 Last = 0;
+};
+
 // 川（G2）。中心線は 5m 間隔の点列。点は世界座標［m］。
 struct FEvsGenRiver
 {
@@ -72,6 +93,7 @@ struct FEvsGenRiver
 	TArray<double> DistM;		// 各点までの道のり s［m］（始点が 0）
 	TArray<double> SurfaceM;	// 各点の水面の高さ W(s)。上流から下流へ決して上がらない
 	double MaxCutM = 0.0;		// 掘る深さ（基本地形 − 川床）の最大。30m を超える川は CHK-12 で不合格にする
+	TArray<FEvsGenFord> Fords;	// 浅瀬（DEC-468）
 	bool bDry = false;			// 干上がった川。川床の掘り下げは同じで、水面は作らず、歩ける地面として扱う
 	bool bRefillable = false;	// 物語の途中で水が戻る川（DEC-321）。水面の生成物（SemanticId「川ID/refill」）を、見えない・当たらない状態で作る
 };
@@ -123,6 +145,7 @@ struct FEvsGenPlan
 {
 	TArray<FEvsGenTownPad> Pads;
 	TArray<FEvsGenRiver> Rivers;
+	TArray<FEvsPassShape> Passes;		// 峠（DEC-468）。高さは基本地形に入っているので、ここは検査・植生・差分のための写し
 	TArray<FEvsGenBridge> Bridges;
 	TArray<FEvsGenStrip> Streets;
 	TArray<FEvsGenStrip> Highways;
@@ -209,6 +232,10 @@ namespace EvsWorldGen
 	inline constexpr double StairLaneHalfWidthM = 4.0;	// 階段の道（登る向きの中央の帯）の半幅。この中は段をつなぐ坂になる。【仮】
 	inline constexpr double TerraceWallBlendM = 1.5;	// 段の境目で、隣の段の高さへ移る幅（急な壁になる）。【仮】
 	inline constexpr double TerraceWallMaxM = 14.0;		// 隣り合う段の高さの差の上限（CHK-03）。【仮】
+	// 町をならすときの切土・盛土の上限（CHK-03 と、町の場所の直しの候補）。段々の町は、段の幅の中の山の傾きをならすので、上限を別に持つ（DEC-480・483）。
+	inline constexpr double SiteCutFillMaxM = 12.0;
+	inline constexpr double SiteCutFillTerracedMaxM = 22.0;	// 【仮】
+	inline constexpr double SiteCutFillLimitM(int32 TerraceCount) { return TerraceCount >= 2 ? SiteCutFillTerracedMaxM : SiteCutFillMaxM; }
 	inline constexpr double TerraceKeepoutM = 3.0;		// 建物を、段の境目と階段の道から離す距離。【仮】
 	// 段の境の石垣（DEC-331）。断面は、下の段の側へ傾いた正面・上の段より高い天端・背面の四角。
 	inline constexpr double TerraceWallSampleStepM = 2.0;	// 境に沿った標本の間隔
@@ -236,6 +263,15 @@ namespace EvsWorldGen
 	inline constexpr double RiverFreeboardM = 1.0;		// 水面は基本地形より 1.0m 以上低い
 	inline constexpr double RiverBankRaiseM = 0.5;		// 岸は水面 + 0.5m まで盛る
 	inline constexpr double RiverMaxCutM = 30.0;		// 掘る深さの上限
+	inline constexpr double FordBlendM = 8.0;			// 浅瀬の前後で、川床をふつうの深さへ戻す長さ（DEC-468）
+	// 川の道のり S の所の水の深さ（浅瀬の中は浅い）。
+	EVSWORLDCORE_API double RiverDepthAt(const FEvsGenRiver& River, double S);
+	// 点から川の中心線の、いちばん近い点の道のり。OutDistanceM はそこまでの距離。
+	EVSWORLDCORE_API double RiverNearestS(const FEvsGenRiver& River, const FVector2D& P, double& OutDistanceM);
+	// 点が浅瀬の区間の中か（川の幅は見ない）。
+	EVSWORLDCORE_API bool IsOnFord(const FEvsGenRiver& River, const FVector2D& P);
+	// 川を、道のり約 MaxLengthM ごとの、水で通れない区間に分ける。浅瀬の所は除く。
+	EVSWORLDCORE_API TArray<FEvsGenWaterSpan> RiverWaterSpans(const FEvsGenRiver& River, double MaxLengthM);
 	inline constexpr double BridgeAbutmentM = 4.0;		// 橋台（両岸へ延ばす長さ）
 	inline constexpr double BridgeClearanceM = 3.0;		// 橋面と水面の間隔の下限
 	inline constexpr double BridgeMaxLengthM = 60.0;	// 橋の長さの上限

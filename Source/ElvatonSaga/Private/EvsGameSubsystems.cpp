@@ -105,6 +105,12 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	{
 		ReadJsonFile(Directory / TEXT("mountain_breaks.json"), MountainFile, OutErrors);
 	}
+	// ユリア島（DEC-488）。表が無ければ島の仕掛けは無い。
+	FEvsYuriaIslandFile IslandFile;
+	if (FPaths::FileExists(Directory / TEXT("yuria_island.json")))
+	{
+		ReadJsonFile(Directory / TEXT("yuria_island.json"), IslandFile, OutErrors);
+	}
 	// ダンジョンの奥のボス（DEC-355(3)）。表が無ければボスはいない。
 	FEvsDungeonBossFile BossFile;
 	if (FPaths::FileExists(Directory / TEXT("dungeon_bosses.json")))
@@ -204,6 +210,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	DungeonLake = MoveTemp(LakeCells);
 	TimeGates = MoveTemp(GateFile);
 	MountainBreaks = MoveTemp(MountainFile);
+	YuriaIsland = MoveTemp(IslandFile);
 	DungeonBosses = MoveTemp(BossFile);
 	DungeonChests = MoveTemp(DungeonChestFile);
 	DungeonFoes = MoveTemp(DungeonFoeFile);
@@ -350,8 +357,18 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 		}
 	}
 	TSet<FName> TypeIds;
+	TSet<FName> DefeatFlags;
 	for (const FEvsUnitTypeDef& Type : UnitTypes)
 	{
+		if (!Type.DefeatFlag.IsNone())
+		{
+			bool bSameFlag = false;
+			DefeatFlags.Add(Type.DefeatFlag, &bSameFlag);
+			if (bSameFlag || Type.Team != EEvsTeam::Enemy || !Type.DefeatFlag.ToString().StartsWith(TEXT("story.")))
+			{
+				OutErrors.Add(FString::Printf(TEXT("unit_types.json: %s の倒すと立つ印（defeatFlag）「%s」は、敵だけに、story. で始まる重ならない名前で書いてください"), *Type.Id.ToString(), *Type.DefeatFlag.ToString()));
+			}
+		}
 		bool bAlready = false;
 		TypeIds.Add(Type.Id, &bAlready);
 		if (Type.Id.IsNone() || bAlready)
@@ -482,6 +499,7 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	};
 	TArray<FString> QuestLinkErrors, DialogueErrors, ServiceErrors, QuestChainErrors;
 	EvsDialogue::ValidateTalkers(Scenario.Talkers, DialogueErrors);
+	EvsDialogue::ValidateTalkerPeople(Scenario.Talkers, People, DialogueErrors);
 	AddWithFile(TEXT("scenario_minimal.json"), DialogueErrors);
 	TSet<FName> UntilTalkerIds;
 	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
@@ -495,6 +513,20 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	EvsServices::ValidateStock(Scenario.Services, Items, People, ServiceErrors);
 	TArray<FString> TownErrors;
 	EvsTownData::Validate(Towns, Items, People, TownErrors);
+	// 物語で加わる人は、傭兵として雇えない（DEC-489）。
+	{
+		const TArray<int32> StoryPeople = GetStoryPeople();
+		for (const FEvsTownFacilityDef& Town : Towns.Towns)
+		{
+			for (const int32 PersonId : Town.Recruits)
+			{
+				if (StoryPeople.Contains(PersonId))
+				{
+					TownErrors.Add(FString::Printf(TEXT("町「%s」の雇える人 %d は、物語で仲間になる人です"), *Town.Name, PersonId));
+				}
+			}
+		}
+	}
 	// クエストのつながり（前提の抜けや輪・目標の抜け。13.07）。ここで断る（読み込んだ後に黙って使わせない）。
 	EvsQuest::Validate(Quests, QuestChainErrors);
 	AddWithFile(TEXT("quests.json"), QuestLinkErrors);
@@ -529,6 +561,9 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	TArray<FString> RumorErrors;
 	EvsRumor::Validate(Rumors, Towns.Towns, RumorErrors);
 	AddWithFile(TEXT("rumors.json"), RumorErrors);
+	TArray<FString> IslandErrors;
+	EvsYuriaIsland::Validate(YuriaIsland, ItemIds, IslandErrors);
+	AddWithFile(TEXT("yuria_island.json"), IslandErrors);
 	TArray<FString> SpecialErrors;
 	EvsSpecialTerrain::Validate(SpecialTerrain, SpecialErrors);
 	AddWithFile(TEXT("special_terrain.json"), SpecialErrors);
@@ -600,6 +635,35 @@ bool FEvsMasterData::LoadFrom(const FString& Directory, TArray<FString>& OutErro
 	return true;
 }
 
+TArray<int32> FEvsMasterData::GetStoryPeople() const
+{
+	TArray<int32> Out;
+	auto Add = [&Out](const TArray<FEvsChapterStepDef>& Steps)
+	{
+		for (const FEvsChapterStepDef& Step : Steps)
+		{
+			Out.Append(Step.JoinPeople);
+		}
+	};
+	for (const FEvsChapterDef& Chapter : Chapters.Chapters)
+	{
+		Add(Chapter.Steps);
+		for (const FEvsChapterStrandDef& Strand : Chapter.Strands)
+		{
+			Add(Strand.Steps);
+		}
+	}
+	for (const FEvsTalkerDef& Talker : Scenario.Talkers)
+	{
+		if (Talker.Person != 0)
+		{
+			Out.Add(Talker.Person);
+		}
+	}
+	Out.Sort();
+	return Out;
+}
+
 EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 {
 	EvsEvent::FKnown Known;
@@ -637,6 +701,17 @@ EvsEvent::FKnown FEvsMasterData::MakeEventKnown() const
 	for (const FEvsDungeonBossDef& Boss : DungeonBosses.Bosses)
 	{
 		Known.StoryFlags.Add(Boss.Flag);	// ダンジョンのボスを倒すと立つ印（灯台の火皿。DEC-431）
+	}
+	for (const FEvsYuriaIslandDef& Def : YuriaIsland.Islands)
+	{
+		Known.StoryFlags.Add(Def.BridgeFlag);	// 虹の橋が架かると立つ印（DEC-488）
+	}
+	for (const FEvsUnitTypeDef& Type : UnitTypes)
+	{
+		if (!Type.DefeatFlag.IsNone())
+		{
+			Known.StoryFlags.Add(Type.DefeatFlag);	// 倒したら二度と出ない敵の印（DEC-485）
+		}
 	}
 #if WITH_EDITOR
 	// シーケンスの中（役と目印）は、作っている間だけ確かめる。配布物では、起動のたびに映像を全部読むことになるので見ない。
@@ -682,6 +757,22 @@ void FEvsMasterData::LoadEvents(const FString& Directory)
 			{
 				PresenceFlags.Add(EvsChapter::StrandFlag(Chapter.Id, Strand.Id, Number));
 			}
+		}
+	}
+	for (const FEvsMountainBreakDef& Def : MountainBreaks.Breaks)
+	{
+		PresenceFlags.Add(Def.Flag);	// 山を崩すと立つ印
+	}
+	for (const FEvsYuriaIslandDef& Def : YuriaIsland.Islands)
+	{
+		PresenceFlags.Add(Def.BridgeFlag);
+		// 島が現れる印は、どれかのイベントが立てる（立たなければ、ずっと霧の中のまま。DEC-488）。
+		if (!StoryFlags.Contains(Def.RisenFlag))
+		{
+			FEvsEventError E;
+			E.File = TEXT("GameData/yuria_island.json");
+			E.Message = FString::Printf(TEXT("ユリア島 %s の印「%s」を立てるイベントがありません"), *Def.World, *Def.RisenFlag.ToString());
+			EventErrors.Add(E);
 		}
 	}
 	// 章の間だけいる人の from・until は、章の条件の形で、ある章と手順を指す。

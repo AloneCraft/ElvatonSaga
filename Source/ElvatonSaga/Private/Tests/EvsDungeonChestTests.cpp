@@ -2,6 +2,7 @@
 // 注意：まとめ読み込みで名前がぶつからないよう、補助の名前には Dch の頭を付ける。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -158,7 +159,7 @@ namespace EvsDungeonChestTest
 					{
 						Dungeon.EnemyGroups.Reset();
 					}
-					if (Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+					if (Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 					{
 						GameMode = World->GetAuthGameMode<AEvsGameMode>();
 						Units = World->GetSubsystem<UEvsUnitSubsystem>();

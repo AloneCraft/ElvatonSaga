@@ -798,6 +798,8 @@ namespace EvsDialogue
 	ELVATONSAGA_API int32 CountStoryFlags(const TArray<FName>& Flags);
 	// 話せる人の定義の検査：ID が空か重なる、名前（話者）が空。台詞・印・依頼はイベントの側（EvsEvent::Validate）が見る。
 	ELVATONSAGA_API bool ValidateTalkers(const TArray<FEvsTalkerDef>& Talkers, TArray<FString>& OutErrors);
+	// 仲間になる人（person）の検査（DEC-489）：people.json に無い人・主人公・始めから仲間の人は誤り（始めから名簿にいると、一度も出ない）。
+	ELVATONSAGA_API bool ValidateTalkerPeople(const TArray<FEvsTalkerDef>& Talkers, const TArray<FEvsPersonDef>& People, TArray<FString>& OutErrors);
 }
 
 // 行動ブロックの編集（仕様書 14.07）。【暫定】形だけ：入れ子の一覧で見て、選んだブロックを1段ずつ変える。
@@ -1213,10 +1215,15 @@ namespace EvsItemCheck
 namespace EvsShip
 {
 	inline const FName ShipItem(TEXT("key_seinaru_fune"));
+	inline const FName SeaFogFlag(TEXT("story.ch09_sea_fog"));	// 沖の霧が晴れた印（DEC-469）
 
 	ELVATONSAGA_API bool CanBoard(const FEvsInventoryState& Inventory, FString& OutError);
 	// FromPier から行ける桟橋（別の町のもの。1 つの町に 1 つ。並びは施設の並び）。
 	ELVATONSAGA_API TArray<FEvsServiceDef> Destinations(const TArray<FEvsServiceDef>& Services, FName FromPier);
+	// 同じ並びから、印のある桟橋（FEvsPierDef::Flag）のうち、まだ印の立っていない所を除く。町でない桟橋（Town が空）は 1 つずつ数える（DEC-487）。
+	ELVATONSAGA_API TArray<FEvsServiceDef> Destinations(const TArray<FEvsServiceDef>& Services, FName FromPier, TFunctionRef<bool(FName Flag)> HasFlag);
+	// 行き先の一覧の見出し。沖の霧が晴れるまでは、出られないことを添える。
+	ELVATONSAGA_API FString ChoiceHeader(bool bSeaFogged);
 }
 
 namespace EvsTravel
@@ -1436,6 +1443,8 @@ namespace EvsChestSource
 	// 名前（Id）が前の宝箱と重なる宝箱、品が ItemIds に無い・中身の無い・個数が 1〜99 でない世界の宝箱は出さず、理由を OutSkipped に足す
 	// （開けた記録は名前で持つので、同じ名前の箱を 2 つ出さない）。
 	ELVATONSAGA_API void Resolve(const TArray<FEvsWorldChest>& WorldChests, const TArray<FEvsChestDef>& ScenarioChests, const FVector2D& ScenarioOrigin, const TSet<FName>& ItemIds, TArray<FEvsChestDef>& OutChests, TArray<FString>& OutSkipped);
+	// 開く印を確かめる（DEC-485）：その印を立てる敵（defeatFlag）がいない宝箱は、永遠に開かなくなるので、初めから開く箱に直して理由を OutWarnings に足す。
+	ELVATONSAGA_API void DropDeadOpenFlags(TArray<FEvsChestDef>& Chests, const TArray<FEvsUnitTypeDef>& UnitTypes, TArray<FString>& OutWarnings);
 }
 
 // ラゴンの影を封印の間に出すかどうか（手引き 01 の手順 4。DEC-365）。

@@ -62,6 +62,8 @@ struct EVSWORLDRUNTIME_API FEvsTownAnchor
 	UPROPERTY() double RadiusM = 0.0;
 	UPROPERTY() int32 Group = 0;						// 街道でつながった組の番号（同じ番号どうしは行き来できる）
 	UPROPERTY() TArray<FVector2D> InnDoorsM;			// 宿の扉の外（扉の中心から外へ 1.5m）
+	UPROPERTY() TArray<FVector2D> ShopDoorsM;			// 店の扉の外（町のファイルの建物の並び順。DEC-483）
+	UPROPERTY() TArray<FVector2D> HallDoorsM;			// 館の扉の外（同じ。DEC-483）
 	UPROPERTY() TArray<FVector2D> CastleStairFootsM;	// 城の階段の下（城の底面の正面の縁から外へ 1.5m。世界座標 m）。城門の門番が立つ所の目安。城が無い町は空
 	UPROPERTY() TArray<FVector2D> CastleGatesM;		// 城門の中心（階段の上。地面より EvsCastle::StepRiseM × StairSteps 高い。世界座標 m）
 	UPROPERTY() TArray<FVector2D> CastleRampFootsM;		// 城の脇の坂の下（底面の正面の縁の上。坂の中心線。地面の高さ。世界座標 m）。城が無い町は空
@@ -211,6 +213,8 @@ public:
 
 	// 中の詰まった箱を作る（地面の板など）。底面の中心がアクターの位置。SizeM は (X, Y, 高さ)。
 	void BuildSolidBox(const FVector& SizeM, const FLinearColor& Color);
+	// 三角形の並び（角は cm。アクターの位置からのずれ。3 点で 1 枚）を、面ごとに平らに照らす形で作る（仮の岩山。DEC-472）。
+	void BuildFacets(const TArray<FVector>& CornersCm, const FLinearColor& Color);
 #if WITH_EDITOR
 	// 生成物はビューポートで選べない（意味データから作る物で、直接さわらない。06「生成物アクター」。DEC-163）。
 	virtual bool IsSelectable() const override { return false; }

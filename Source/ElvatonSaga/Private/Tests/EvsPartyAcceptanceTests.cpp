@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "EvsTestTiming.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
 #include "EvsBehavior.h"
@@ -106,7 +107,7 @@ namespace EvsPartyAcceptance
 		bool Open(FAutomationTestBase& Test)
 		{
 			if (!Test.TestTrue(TEXT("ゲーム用のワールドを作れる"), Wrapper.CreateTestWorld(EWorldType::Game)) ||
-				!Test.TestTrue(TEXT("ゲームを開始できる"), Wrapper.BeginPlayInTestWorld()))
+				!Test.TestTrue(TEXT("ゲームを開始できる"), EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);
@@ -127,7 +128,7 @@ namespace EvsPartyAcceptance
 				Wrapper.DestroyTestWorld(true);
 				return false;
 			}
-			GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });	// 物語の仲間がそろった状態で確かめる（始めはルーナとゼナだけ。DEC-355(1)）
+			GameMode->AddPeopleToRoster({ 2, 3, 4, 5, 6, 7, 8, 9 });	// 物語の仲間がそろった状態で確かめる（始めは主人公だけ。DEC-355(1)）
 			Leader = Units->GetLeaderLocation() + FVector(0.0, -100000.0, 0.0);
 			Units->SetLeaderLocation(Leader);
 			return true;
@@ -436,6 +437,7 @@ bool FEvsHudWindowBudgetTest::RunTest(const FString& Parameters)
 	}
 	UGameInstance* GameInstance = Rig.World->GetGameInstance();
 	Rig.World->GetSubsystem<UEvsScreenFlowSubsystem>()->StartNewGame();
+	EvsTestParty::JoinPair(Rig.World);
 	UEvsQuestSubsystem* Quest = GameInstance->GetSubsystem<UEvsQuestSubsystem>();
 	FEvsQuestLog Log = Quest->GetLog();
 	for (const FEvsQuestDef& Def : Rig.Master->Get().Quests)
@@ -1175,7 +1177,7 @@ bool FEvsPartyChapterJoinTest::RunTest(const FString& Parameters)
 	Rig.Party->ResetToInitial();
 	Rig.GameMode->RebuildUnitsFromState();
 	auto Has = [&Rig](int32 Id) { return EvsParty::Find(Rig.Party->GetRoster(), Id) != nullptr; };
-	TestTrue(TEXT("始めは、物語の仲間がまだいない"), !Has(Jino) && !Has(Wanyui) && Has(Luna) && Has(Zena));
+	TestTrue(TEXT("始めは、物語の仲間がまだいない"), !Has(Jino) && !Has(Wanyui) && !Has(Luna) && !Has(Zena));
 	Progress->ChapterId = EvsChapter::FirstChapter;
 	Progress->ChapterStep = 0;
 	Progress->SetFlags({ TEXT("story.ch01_fish") });
@@ -2009,6 +2011,34 @@ bool FEvsOrderAcceptSelectionDropTest::RunTest(const FString& Parameters)
 	Rig.Party->MarkFallen(3, bRemoved);
 	FAccess::TickMouse(*Controller);
 	TestTrue(TEXT("最後の 1 人が倒れると、選びが空になり、輪も閉じる"), Controller->GetSelectedPersons().Num() == 0 && !Controller->GetRingCenter(Center));
+	Rig.Close(*this);
+	return true;
+}
+
+// ルーナとゼナ（DEC-489）：章と、名簿にいるかどうかで、立ち位置に出る・消える。話すと加わる。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEvsPartyTalkJoinTest, "Evs.Game.Party.Acceptance.TalkJoin", EvsPartyAcceptance::Flags)
+bool FEvsPartyTalkJoinTest::RunTest(const FString& Parameters)
+{
+	using namespace EvsPartyAcceptance;
+	FPartyRig Rig;
+	if (!Rig.Open(*this))
+	{
+		return false;
+	}
+	UEvsProgressSubsystem* Progress = Rig.World->GetGameInstance()->GetSubsystem<UEvsProgressSubsystem>();
+	const int32 Luna = 10;
+	const FEvsTalkerDef* Def = Rig.Master->Get().Scenario.Talkers.FindByPredicate([Luna](const FEvsTalkerDef& T) { return T.Person == Luna; });
+	if (TestTrue(TEXT("ルーナは話せる人としている"), Def && Progress))
+	{
+		auto AtEight = [Progress]() { Progress->ChapterId = TEXT("ch08"); Progress->ChapterStep = 4; };
+		AtEight();
+		TestFalse(TEXT("もう仲間なら、神殿には立たない（古い記録でも二重に出ない）"), Rig.GameMode->IsTalkerPresent(*Def));
+		Rig.GameMode->ResetForNewGame();
+		TestFalse(TEXT("第 1 章では、神殿にまだいない"), Rig.GameMode->IsTalkerPresent(*Def));
+		AtEight();
+		TestTrue(TEXT("その章まで進むと、神殿に立つ"), Rig.GameMode->IsTalkerPresent(*Def));
+		TestTrue(TEXT("加わると、神殿から消える"), Rig.GameMode->AddPeopleToRoster({ Luna }) == 1 && !Rig.GameMode->IsTalkerPresent(*Def));
+	}
 	Rig.Close(*this);
 	return true;
 }

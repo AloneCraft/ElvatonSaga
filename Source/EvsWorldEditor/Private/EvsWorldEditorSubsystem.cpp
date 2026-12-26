@@ -1881,13 +1881,29 @@ bool UEvsWorldEditorSubsystem::FocusViewportOn(const FString& SemanticId, FVecto
 	else if (const FEvsConnectionDef* Connection = Doc.Roads.Connections.FindByPredicate([&SemanticId](const FEvsConnectionDef& C) { return C.Id == SemanticId; }))
 	{
 		const AEvsHandleActor* From = FindHandle(Connection->FromTown);
-		const AEvsHandleActor* To = FindHandle(Connection->ToTown);
-		if (!From || !To)
+		const AEvsHandleActor* To = Connection->HasToPoint ? nullptr : FindHandle(Connection->ToTown);
+		if (!From || (!To && !Connection->HasToPoint))
 		{
 			return false;
 		}
-		OutCenterCm = (From->GetActorLocation() + To->GetActorLocation()) * 0.5;
-		ExtentCm = FVector::Dist(From->GetActorLocation(), To->GetActorLocation()) * 0.6;
+		// 点で終わる道（DEC-465）は、終わりの点に取っ手が無い。高さは出発の町と同じとみなす。
+		const FVector FromCm = From->GetActorLocation();
+		const FVector ToCm = To ? To->GetActorLocation() : FVector(Connection->ToPoint.X * 100.0, Connection->ToPoint.Y * 100.0, FromCm.Z);
+		OutCenterCm = (FromCm + ToCm) * 0.5;
+		ExtentCm = FVector::Dist(FromCm, ToCm) * 0.6;
+	}
+	else if (Doc.Sketch.Passes.ContainsByPredicate([&SemanticId](const FEvsPassDef& P) { return P.Id == SemanticId; }))
+	{
+		// 峠（DEC-468）は取っ手を持たない。通り道の真ん中へ移す。
+		const FEvsTerrainSampler Base = Doc.MakeTerrainSampler();
+		const FEvsPassShape* Pass = Base.GetPasses().FindByPredicate([&SemanticId](const FEvsPassShape& P) { return P.Id == SemanticId; });
+		if (!Pass)
+		{
+			return false;
+		}
+		const int32 Middle = Pass->PointsM.Num() / 2;
+		OutCenterCm = FVector(Pass->PointsM[Middle] * 100.0, Pass->ProfileM[Middle] * 100.0);
+		ExtentCm = FVector2D::Distance(Pass->PointsM[0], Pass->PointsM.Last()) * 60.0;
 	}
 	else
 	{

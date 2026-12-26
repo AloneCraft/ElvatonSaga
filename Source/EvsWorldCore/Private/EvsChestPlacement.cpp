@@ -135,7 +135,7 @@ FEvsChestPlacementResult EvsChestPlacement::Place(const FEvsWorldDoc& Doc, const
 	{
 		const FEvsConnectionDef* Conn = Doc.Roads.Connections.FindByPredicate([Strip](const FEvsConnectionDef& C) { return C.Id == Strip->OwnerId; });
 		const FEvsTownDef* From = Conn ? FindTown(Conn->FromTown) : nullptr;
-		const FEvsTownDef* To = Conn ? FindTown(Conn->ToTown) : nullptr;
+		const FEvsTownDef* To = Conn ? (Conn->HasToPoint ? From : FindTown(Conn->ToTown)) : nullptr;	// 点で終わる道（DEC-465）は、出発の町の段で置く
 		if (From == nullptr || To == nullptr || Strip->PointsM.Num() < 2) { Skip(Strip->OwnerId, TEXT("街道の両端の町が見つかりません")); continue; }
 		for (int32 I = 0; I < Rules.RoadFractions.Num(); ++I)
 		{

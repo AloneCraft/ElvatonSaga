@@ -1,0 +1,11 @@
+{
+  "id": "ev_cave_fune_side",
+  "start": {
+    "by": ["talk", "bump"],
+    "who": "cave_fune_side"
+  },
+  "do": [
+    { "say": "l1", "text": "刻み目が 23 ある。名前は、一つも無い。" },
+    { "say": "l2", "text": "レオンは帳面を開き、「23 人。名は、わからず」と書いた。" }
+  ]
+}

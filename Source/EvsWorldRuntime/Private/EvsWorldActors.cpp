@@ -105,15 +105,36 @@ void UEvsGroundSubsystem::SetHeightGrid(TSharedPtr<const FEvsHeightGrid, ESPMode
 
 double UEvsGroundSubsystem::GetGroundZ(double XCm, double YCm) const
 {
+	double GroundCm = 0.0;
 	if (const FEvsHeightGrid* Heights = Grid.Get())
 	{
-		return Heights->Sample(XCm * 0.01, YCm * 0.01) * 100.0;
+		GroundCm = Heights->Sample(XCm * 0.01, YCm * 0.01) * 100.0;
 	}
-	if (const FEvsTerrainSampler* Terrain = Sampler.Get())
+	else if (const FEvsTerrainSampler* Terrain = Sampler.Get())
 	{
-		return Terrain->BaseHeight(XCm * 0.01, YCm * 0.01) * 100.0;
+		GroundCm = Terrain->BaseHeight(XCm * 0.01, YCm * 0.01) * 100.0;
 	}
-	return 0.0;
+	for (const FEvsRaisedDeck& Deck : RaisedDecks)
+	{
+		double DeckM = 0.0;
+		if (Deck.HeightAt(FVector2D(XCm * 0.01, YCm * 0.01), DeckM))
+		{
+			GroundCm = FMath::Max(GroundCm, DeckM * 100.0);
+		}
+	}
+	return GroundCm;
+}
+
+void UEvsGroundSubsystem::SetRaisedDecks(const TArray<FEvsRaisedDeck>& InDecks)
+{
+	check(IsInGameThread());
+	RaisedDecks = InDecks;
+}
+
+bool UEvsGroundSubsystem::IsOnRaisedDeck(double XCm, double YCm) const
+{
+	const FVector2D PosM(XCm * 0.01, YCm * 0.01);
+	return RaisedDecks.ContainsByPredicate([&PosM](const FEvsRaisedDeck& Deck) { double Unused = 0.0; return Deck.HeightAt(PosM, Unused); });
 }
 
 bool UEvsGroundSubsystem::HasWaterRule() const
@@ -719,6 +740,19 @@ void AEvsGeneratedActor::BuildSolidBox(const FVector& SizeM, const FLinearColor&
 	FDynamicMesh3 Mesh;
 	const FVector3d Half(SizeM.X * 50.0, SizeM.Y * 50.0, 0.0);
 	EvsVisual::AppendBox(Mesh, FVector3d(-Half.X, -Half.Y, 0.0), FVector3d(Half.X, Half.Y, SizeM.Z * 100.0));
+	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
+}
+
+void AEvsGeneratedActor::BuildFacets(const TArray<FVector>& CornersCm, const FLinearColor& Color)
+{
+	FDynamicMesh3 Mesh;
+	for (int32 I = 0; I + 2 < CornersCm.Num(); I += 3)
+	{
+		const int32 A = Mesh.AppendVertex(FVector3d(CornersCm[I]));
+		const int32 B = Mesh.AppendVertex(FVector3d(CornersCm[I + 1]));
+		const int32 C = Mesh.AppendVertex(FVector3d(CornersCm[I + 2]));
+		Mesh.AppendTriangle(A, B, C);
+	}
 	EvsVisual::CommitMesh(MeshComponent, MoveTemp(Mesh), Color);
 }
 

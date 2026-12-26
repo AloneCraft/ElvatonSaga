@@ -1,6 +1,7 @@
 // ダンジョンの奥のボス（DEC-355(3)(5)・372(1)・376(1)・398）の試験。表の検査、出る時期と場所、次の姿、倒した印、品、記録の往復。
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "EvsTestParty.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
@@ -56,7 +57,7 @@ namespace
 
 		bool Open(FAutomationTestBase& Test, const FEvsDungeonBossDef& Def)
 		{
-			if (!Test.TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && Wrapper.BeginPlayInTestWorld()))
+			if (!Test.TestTrue(TEXT("試験の世界を始められる"), Wrapper.CreateTestWorld(EWorldType::Game) && EvsTestParty::BeginPlayWithPair(Wrapper)))
 			{
 				Wrapper.ForwardErrorMessages(&Test);
 				Wrapper.DestroyTestWorld(true);
